@@ -684,20 +684,21 @@
     kick();
   }
 
-  // ---------- 3D Target Reel + Hero Command Dock ----------
+  // ---------- 3D Target Reel (Auto-Play + Click) + Hero Command Dock ----------
   function initHeroReelAndCmds() {
+    var hero = document.querySelector(".k-cover");
     var reel = document.querySelector("[data-k-reel]");
     var tickets = document.querySelectorAll(".k-ticket");
-    var segBtns = document.querySelectorAll("[data-set-target]");
-    var thumb = document.getElementById("k-target-thumb");
     var cmdTabs = document.querySelectorAll(".k-cmd-tab");
     var cmdCode = document.getElementById("k-hero-cmd");
     var cmdCopy = document.getElementById("k-hero-cmd-copy");
     var agentCopy = document.getElementById("k-hero-agent-copy");
-    var replayBtn = document.getElementById("k-intro-replay");
 
     var modes = ["native", "wasi", "jit"];
     var curIdx = 0;
+    var reelHovered = false;
+    var heroVisible = true;
+    var autoTimer = null;
 
     function setTargetMode(mode, syncCmd) {
       var idx = modes.indexOf(mode);
@@ -712,13 +713,6 @@
         tk.setAttribute("data-slot", String(slot));
       });
 
-      segBtns.forEach(function (b) {
-        b.setAttribute("aria-pressed", b.getAttribute("data-set-target") === mode ? "true" : "false");
-      });
-      if (thumb) {
-        thumb.style.transform = "translateX(" + (curIdx * 100) + "%)";
-      }
-
       if (syncCmd && cmdTabs.length && cmdCode) {
         for (var i = 0; i < cmdTabs.length; i++) {
           if (cmdTabs[i].getAttribute("data-cmd-target") === mode) {
@@ -731,23 +725,39 @@
       }
     }
 
+    function scheduleAuto() {
+      clearInterval(autoTimer);
+      if (!tickets.length) return;
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      autoTimer = setInterval(function () {
+        if (document.hidden || !heroVisible || reelHovered) return;
+        if (hero && hero.hasAttribute("data-k-intro-playing")) return;
+        setTargetMode(modes[(curIdx + 1) % modes.length], false);
+      }, 3250);
+    }
+
     if (reel) {
       reel.addEventListener("click", function () {
         setTargetMode(modes[(curIdx + 1) % modes.length], true);
+        scheduleAuto();
       });
       reel.addEventListener("keydown", function (e) {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           setTargetMode(modes[(curIdx + 1) % modes.length], true);
+          scheduleAuto();
         }
       });
+      reel.addEventListener("pointerenter", function () { reelHovered = true; });
+      reel.addEventListener("pointerleave", function () { reelHovered = false; });
     }
 
-    segBtns.forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        setTargetMode(btn.getAttribute("data-set-target"), true);
-      });
-    });
+    if (hero && "IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (entries) {
+        heroVisible = !!(entries[0] && entries[0].isIntersecting);
+      }, { threshold: 0.05 });
+      io.observe(hero);
+    }
 
     cmdTabs.forEach(function (tab) {
       tab.addEventListener("click", function () {
@@ -755,7 +765,10 @@
         tab.setAttribute("aria-selected", "true");
         if (cmdCode) cmdCode.textContent = tab.getAttribute("data-cmd") || "";
         var tgt = tab.getAttribute("data-cmd-target");
-        if (tgt) setTargetMode(tgt, false);
+        if (tgt) {
+          setTargetMode(tgt, false);
+          scheduleAuto();
+        }
       });
     });
 
@@ -779,11 +792,7 @@
       });
     }
 
-    if (replayBtn) {
-      replayBtn.addEventListener("click", function () {
-        playProductIntro(true);
-      });
-    }
+    scheduleAuto();
   }
 
   // ---------- 01: Interactive Live Compiler & Data-Stack Studio ----------

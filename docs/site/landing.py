@@ -220,22 +220,6 @@ def render_landing(root, zh):
         <span class="k-live-dot" aria-hidden="true"></span>
         <span>{_t(zh, "实测 1.19x 领先安全 Rust · 峰值内存省 1.25x · MIT 开源", "1.19x vs Safe Rust · 1.25x Lower Peak RAM · MIT License")}</span>
       </div>
-      <div class="k-rail-controls">
-        <div class="k-target-seg" role="group" aria-label="{_t(zh, "编译目标演示", "Target preview")}">
-          <span class="k-target-thumb" id="k-target-thumb" aria-hidden="true"></span>
-          <button type="button" class="k-target-btn" data-set-target="native" aria-pressed="true">Native</button>
-          <button type="button" class="k-target-btn" data-set-target="wasi" aria-pressed="false">WASI</button>
-          <button type="button" class="k-target-btn" data-set-target="jit" aria-pressed="false">JIT</button>
-        </div>
-        <button type="button" class="k-rail-icon-btn" id="k-motion-toggle" aria-label="{_t(zh, "暂停或播放背景光效", "Pause or play ambient motion")}" title="{_t(zh, "暂停 / 播放背景动效", "Pause / Play motion")}">
-          <svg class="k-icon-pause" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4 3h2.8v10H4zm5.2 0H12v10H9.2z"/></svg>
-          <svg class="k-icon-play" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.8 13 8l-8.5 5.2z"/></svg>
-        </button>
-        <button type="button" class="k-rail-replay" id="k-intro-replay" data-k-hint="{_t(zh, "重新播放 K 建筑线框开场动画", "Replay the K 3D blueprint entrance animation")}">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 1 1.4 3.7M2.5 4v4h4"/></svg>
-          <span>{_t(zh, "重播开场", "Replay")}</span>
-        </button>
-      </div>
     </div>
   </section>
 
