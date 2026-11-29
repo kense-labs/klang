@@ -17,9 +17,11 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
     auto ns = sf->ns;
     auto body = sf->body;
     auto continuation = sf->decorator_result_source ? sf->decorator_next : nullptr;
-    if (sf->IsGeneric() || sf->rets.size() > 1)
-        AsyncLoweringError(ast, sf->line, "async fn needs typed parameters and at most one result");
-    if (sf->name == "main" && sf->ns.empty() && (!sf->params.empty() || !sf->rets.empty()))
+    bool has_untyped = false;
+    for (auto &p : sf->params) if (!p.type) has_untyped = true;
+    if (has_untyped)
+        AsyncLoweringError(ast, sf->line, "async fn needs typed parameters");
+    if (sf->name == "main" && sf->ns.empty() && (!sf->params.empty() || !sf->rets.empty() || !sf->generics.empty()))
         AsyncLoweringError(ast, sf->line, "async fn main() takes no parameters and returns nothing");
     auto named_call = [](Node *n, string_view name) -> Call * {
         auto call = Is<Call>(n);
@@ -33,15 +35,25 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
     };
     auto line = sf->line;
     auto prefix = cat("task#", ast.structs.size());
+    vector<TypeExpr *> gen_args;
+    for (auto &g : sf->generics) {
+        auto gt = ast.NewType(TY_GENERIC, g.line);
+        auto nm = ast.NewDetail<TypeName>();
+        nm->name = g.name;
+        nm->ns = ns;
+        gt->named = nm;
+        gen_args.push_back(gt);
+    }
     auto frame = [&](string_view suffix, const vector<Param> &fields) {
         auto st = new SStruct();
         ast.structs.push_back(st);
         st->name = st->qname = ast.Intern(cat(prefix, suffix));
         st->line = line;
         st->task_frame = true;
+        st->generics = sf->generics;
         if (fields.empty()) st->fields.push_back({ "task#empty", line, {}, ast.inttypes[IS_U8] });
         for (auto &p : fields) st->fields.push_back({ p.name, p.line, {}, p.type });
-        return ast.StructOf(st, {}, line);
+        return ast.StructOf(st, gen_args, line);
     };
     auto literal = [&](TypeExpr *type, const vector<Param> &fields) {
         auto lit = ast.New<StructLit>(line, type);
@@ -56,6 +68,7 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
         fn->name = fn->qname = ast.Intern(cat(prefix, suffix));
         fn->line = line;
         fn->end = sf->end;
+        fn->generics = sf->generics;
         fn->params.push_back({ receiver, line, arg });
         fn->rets = std::move(rets);
         fn->has_rets = !fn->rets.empty();
@@ -145,8 +158,8 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
         if (!n || Is<FnDecl>(n) || Is<FunVal>(n) || Is<Defer>(n)) return;
         if (auto binding = Is<VarDecl>(n); binding && binding->inits.size() == 1 &&
             named_call(binding->inits[0], kTaskAwait) &&
-            (binding->names.size() != 1 || binding->byref || binding->reusable || binding->isconst)) {
-            AsyncLoweringError(ast, binding->line, "an awaited result needs a single value binding");
+            (binding->byref || binding->reusable || binding->isconst)) {
+            AsyncLoweringError(ast, binding->line, "an awaited result needs plain value bindings");
         }
         auto await = named_call(n, kTaskAwait);
         if (!await) {
@@ -164,6 +177,7 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
                 AsyncLoweringError(ast, next->line, "an async decorator continuation is awaited as await next()");
             await->decorator_await = true;
             next->task_stage = continuation;
+            next->tyargs = gen_args;
             // The wrapper cannot name the input fields. Read them only
             // when transferring the continuation to a checked child call.
             for (const auto &p : sf->params)
@@ -201,6 +215,7 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
         reparent(stage);
         auto call = ast.New<Call>(line, ast.New<Ident>(line, stage->name, string_view()));
         call->task_stage = stage;
+        call->tyargs = gen_args;
         call->args.push_back(ast.New<Ident>(line, join->params[0].name, ns));
         join->body->tail = call;
         finish();
@@ -216,6 +231,7 @@ inline void LowerAsyncFunction(Ast &ast, SFunction *sf) {
     reparent(stage);
     auto call = ast.New<Call>(line, ast.New<Ident>(line, stage->name, string_view()));
     call->task_stage = stage;
+    call->tyargs = gen_args;
     call->args.push_back(ast.New<Ident>(line, join->params[0].name, ns));
     join->body->tail = call;
     finish();

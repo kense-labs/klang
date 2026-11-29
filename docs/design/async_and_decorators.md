@@ -350,7 +350,11 @@ Each task has a concrete, statically sized frame type for its function and
 specialization. The compiler knows its result types and reference roots.
 Tasks with owned or copied inputs can be bound to a variable, moved through
 a parameter or result, and composed by generic code. Borrowed inputs use
-the checked invocation above. Explicit task type syntax remains open.
+the checked invocation above. Explicit type-erased task types are written `task<T>`, `task<T, U>`, and
+`task<>`, with implicit boxing at annotations or explicit `own_task(...)`
+conversion and single-owner `.join()`, `await`, `task_scope(...)`, or
+`.cancel()` consumption. Non-blocking, nestable composition is provided by
+`task_join(t0, ...)`, `task_select<E>(t0, ...)`, and `stdlib/tasks.k`.
 Each task has one owner and one consumer. A lexical task scope can own several
 tasks and join or cancel the tasks it owns before leaving the scope.
 The [first-class functions proposal](functions_and_typescript_runtime.md#first-class-function-values)

@@ -1317,8 +1317,8 @@ struct Parser {
                 for (auto &prev : sf->params)
                     if (prev.name == p.name) Error(cat("duplicate parameter name: ", p.name));
                 if (IsNext(T_COLON)) p.type = ParseType();
-                if (p.borrows && (!sf->isextern || p.isvar || !p.type || lex.tok == T_ASSIGN))
-                    Error("borrow requires a typed extern parameter without a default");
+                if (p.borrows && (async || sf->isthread || sf->isexport || p.isvar || !p.type || lex.tok == T_ASSIGN))
+                    Error("borrow requires a typed parameter without a default on a synchronous or extern function");
                 if (IsNext(T_ASSIGN)) {
                     // A default is a value of the parameter's type (§7.1), which
                     // an untyped parameter has only from an argument.
@@ -1643,6 +1643,21 @@ struct Parser {
         }
         switch (lex.tok) {
             case T_IDENT: case T_COLONCOLON: {
+                if (lex.tok == T_IDENT && lex.attr == "task" && lex.PeekTok() == T_LT) {
+                    lex.Next();  // 'task'
+                    Role(R_ANGLE_OPEN);
+                    lex.Next();  // '<'
+                    vector<TypeExpr *> rets;
+                    if (lex.tok != T_GT && lex.tok != T_SHR) {
+                        for (;;) {
+                            rets.push_back(ParseType());
+                            if (!IsNext(T_COMMA)) break;
+                            if (lex.tok == T_GT || lex.tok == T_SHR) break;
+                        }
+                    }
+                    ExpectClosingAngle("task type argument list");
+                    return ast.TaskTypeOf(std::move(rets), line);
+                }
                 string_view written;
                 auto t = NewUnresolvedType(ParseQualifiedName("type", &written), line);
                 t->named->written = written;

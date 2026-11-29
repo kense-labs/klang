@@ -1824,7 +1824,12 @@ def main():
         text = cfile.read_text()
         lines = [i for i, line in enumerate(f.read_text().splitlines(), 1) if "// bce:keep" in line]
         expected = (r"t\d+ > t\d+", r"t\d+ < 0", r"t\d+ < t\d+")
-        for line, want in zip(lines, expected, strict=True):
+        # Keep zip(strict=True)'s length guarantee on Python 3.9 as well.
+        if len(lines) != len(expected):
+            r.fail("partial slice checks",
+                   f"found {len(lines)} // bce:keep lines, expected {len(expected)}")
+            return
+        for line, want in zip(lines, expected):
             check = re.search(r"if \(([^\n]*)\) k_abort\(K_E_SLICE, k_file\d+, "
                               rf"{line}\);", text)
             if not check or not re.fullmatch(want, check[1]):
@@ -2559,8 +2564,8 @@ def main():
         checks.append(("--help", code == 0 and "build" in overview and
                        "--multi-test" not in overview, overview + err))
         pages = overview
-        for cmd in ["run", "build", "check", "fetch", "cache", "cordis", "format", "toolchain", "version", "lsp",
-                    "completion"]:
+        for cmd in ["run", "build", "check", "fetch", "cache", "format", "toolchain", "version", "lsp",
+                    "dap", "completion"]:
             code, out, err = tc.run_capture([exe, cmd, "--help"])
             checks.append((f"{cmd} --help", code == 0 and
                            out.startswith(f"usage: k {cmd}"), out + err))
@@ -2788,6 +2793,86 @@ def main():
             r.fail("deep expressions", str(e))
     r.show_task(deep_expressions)
 
+    def os_spawn():
+        from os_spawn import check_os_spawn
+        try:
+            check_os_spawn(exe, cc, gendir, jit=jit)
+            r.ok("os.spawn: child exit status, stdout/stderr redirection, quoted args, "
+                 "const-literal argv, timeout termination and handle close")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("os.spawn", str(e))
+    r.show_task(os_spawn)
+
+    def async_io():
+        from async_io import check_async_io
+        try:
+            check_async_io(exe, cc, gendir, jit=jit)
+            r.ok("async I/O: cancellable async file read/write/atomic and async TCP "
+                 "accept/connect/read/write across JIT, native and standalone")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("async I/O", str(e))
+    r.show_task(async_io)
+
+    def channel_async():
+        from channel_async import check_channel_async
+        try:
+            check_channel_async(exe, cc, gendir, jit=jit)
+            r.ok("async channel: bounded backpressure, instant cancel, cascade wake, "
+                 "generic Channel<T>, and task<...> integration across JIT, native and standalone")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("async channel", str(e))
+    r.show_task(channel_async)
+
+    def tasks_combinators():
+        from tasks_combinators import check_tasks_combinators
+        try:
+            check_tasks_combinators(exe, cc, gendir, jit=jit)
+            r.ok("async combinators: non-blocking nestable task_join, task_select<E>, "
+                 "stdlib/tasks.k timeouts, channel muxing, and async TCP across JIT, native and standalone")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("async combinators", str(e))
+    r.show_task(tasks_combinators)
+
+    def tensor_dlpack():
+        from tensor_dlpack import check_tensor_dlpack
+        try:
+            check_tensor_dlpack(exe, cc, gendir, jit=jit)
+            r.ok("tensor & DLPack: stdlib/tensor.k views, DLPack v0.8/v1.0 C ABI, "
+                 "async device completion ownership on cancel, Python ctypes, and WASI")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("tensor & DLPack", str(e))
+    r.show_task(tensor_dlpack)
+
+    def wasi_header_abi():
+        from wasi_header_abi import check_wasi_header_abi
+        try:
+            ran_clang = check_wasi_header_abi(exe, gendir)
+            r.ok("wasi header ABI: 32-bit wasm32-wasip1 C emission, debug map" +
+                 (" and clang --target=wasm32-wasip1 layout checks" if ran_clang else ""))
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("wasi header ABI", str(e))
+    r.show_task(wasi_header_abi)
+
+    def debug_lines():
+        from debug_lines import check_debug_lines
+        try:
+            ran_lldb = check_debug_lines(exe, cc, gendir, jit=jit)
+            r.ok("debug lines: --debug #line directives, default -O0, kept locals, "
+                 "explicit -O2 override" + (", and LLDB breakpoints/stepping" if ran_lldb else ""))
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("debug lines", str(e))
+    r.show_task(debug_lines)
+
+    def dap_protocol():
+        from dap_protocol import check_dap_protocol
+        try:
+            ran_dap = check_dap_protocol(exe, cc, gendir)
+            r.ok("dap protocol: --debug .debug.json layout map" +
+                 (", k dap live session (K frames/locals/globals/ADTs/eval/step/exception)" if ran_dap else ""))
+        except (AssertionError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("dap protocol", str(e))
+    r.show_task(dap_protocol)
+
     def copy_elision():
         from copy_elision import check_copy_elision
         try:
@@ -2832,8 +2917,16 @@ def main():
     def format_sweep():
         from format import check_format_sweep
         try:
+            # Only K source trees belong in a K format sweep. In particular,
+            # benchmark scratch files under bench/rust may have a .k suffix
+            # even though their contents are Rust; do not exclude any of the
+            # other benchmark trees, which contain real K programs.
+            bench = HERE.parent / "bench"
+            bench_inputs = [p for p in sorted(bench.iterdir())
+                            if p.is_dir() and p.name not in {"cpp", "rust", "__pycache__"}]
+            bench_inputs.extend(sorted(bench.glob("*.k")))
             summary = check_format_sweep(exe, [HERE.parent / "samples", HERE.parent / "stdlib",
-                                               HERE.parent / "bench", HERE])
+                                               *bench_inputs, HERE])
             r.ok(f"format --verify over samples, stdlib, bench and test: {summary}")
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             r.fail("format --verify", str(e))

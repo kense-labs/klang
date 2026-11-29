@@ -136,7 +136,7 @@ async function run() {
     const other = vscode.Uri.joinPath(folder.uri, 'other program.k');
     await fs.writeFile(other.fsPath, 'fn main() { print("OTHER_JIT_TEST"); }\n');
     await runTask(() => vscode.debug.startDebugging(folder, {
-        type: 'klang', request: 'launch', name: 'JIT explicit file', program: '${workspaceFolder}/other program.k'
+        type: 'klang', request: 'launch', name: 'JIT explicit file', program: '${workspaceFolder}/other program.k', noDebug: true
     }), other.fsPath);
     assert.equal(vscode.debug.activeDebugSession, undefined, 'JIT runs do not create a debugger session');
     console.log('K extension host: editor features, diagnostics, build tasks and JIT run configurations passed.');

@@ -1,0 +1,91 @@
+sum	klang grow-only array	bench/klang/sum.k	1000000	16000000	128000000	
+sum	cpp vector	bench/cpp/sum.cpp	1000000	16000000	128000000	0
+sum	cpp vector+reserve	bench/cpp/sum.cpp	1000000	16000000	128000000	1
+sum	rust Vec, collect	bench/rust/sum.rs	1000000	16000000	128000000	
+push	klang array, typed references	bench/klang/push.k	1000000	16000000	64000000	
+push	cpp vector, indices	bench/cpp/push.cpp	1000000	16000000	64000000	0
+push	cpp vector+reserve, indices	bench/cpp/push.cpp	1000000	16000000	64000000	1
+push	cpp deque, pointers	bench/cpp/push.cpp	1000000	16000000	64000000	2
+push	rust Vec+reserve, indices	bench/rust/push.rs	1000000	16000000	64000000	
+strlist	klang inline strings, owned	bench/klang/strlist.k	200000	2000000	8000000	
+strlist	cpp vector<string>	bench/cpp/strlist.cpp	200000	2000000	8000000	0
+strlist	cpp vector<string_view>	bench/cpp/strlist.cpp	200000	2000000	8000000	1
+strlist	cpp flat offsets	bench/cpp/strlist.cpp	200000	2000000	8000000	2
+strlist	rust Vec<String>	bench/rust/strlist_owned.rs	200000	2000000	8000000	
+strlist	rust Vec<&str>	bench/rust/strlist_borrowed.rs	200000	2000000	8000000	
+records	klang variable enum	bench/klang/records_var.k	500000	4000000	16000000	
+records	cpp virtual + unique_ptr	bench/cpp/records.cpp	500000	4000000	16000000	0
+records	cpp variant + string	bench/cpp/records.cpp	500000	4000000	16000000	1
+records	cpp variant + buffer	bench/cpp/records.cpp	500000	4000000	16000000	2
+records	rust enum + String	bench/rust/records.rs	500000	4000000	16000000	
+tree	klang pool + typed relative refs	bench/klang/tree.k	16	20	24	
+tree	cpp unique_ptr	bench/cpp/tree.cpp	16	20	24	0
+tree	cpp new/delete	bench/cpp/tree.cpp	16	20	24	1
+tree	cpp arena + indices	bench/cpp/tree.cpp	16	20	24	2
+tree	rust Box nodes	bench/rust/tree_box.rs	16	20	24	
+tree	rust arena + indices	bench/rust/tree_arena.rs	16	20	24	
+interp	klang case functions + relative refs	bench/klang/interp.k	16	20	24	
+interp	cpp virtual + unique_ptr	bench/cpp/interp.cpp	16	20	24	0
+interp	cpp variant + arena	bench/cpp/interp.cpp	16	20	24	1
+interp	cpp tagged union + arena	bench/cpp/interp.cpp	16	20	24	2
+interp	rust enum + Box	bench/rust/interp_box.rs	16	20	24	
+interp	rust enum + arena indices	bench/rust/interp_arena.rs	16	20	24	
+graph	klang one-pass, typed relative refs	bench/klang/graph.k	100000	500000	2000000	
+graph	klang CSR two-pass	bench/klang/graph_csr.k	100000	500000	2000000	
+graph	cpp vector<vector>	bench/cpp/graph.cpp	100000	500000	2000000	0
+graph	cpp CSR two-pass	bench/cpp/graph.cpp	100000	500000	2000000	1
+graph	cpp arena + indices	bench/cpp/graph.cpp	100000	500000	2000000	2
+graph	rust Vec<Vec>	bench/rust/graph_nested.rs	100000	500000	2000000	
+graph	rust CSR two-pass	bench/rust/graph_csr.rs	100000	500000	2000000	
+graph	rust arena + indices	bench/rust/graph_arena.rs	100000	500000	2000000	
+words	klang slices + open addressing	bench/klang/words.k	500000	4000000	16000000	
+words	klang std dictionary	bench/klang/words_dictionary.k	500000	4000000	16000000	
+words	cpp unordered_map<string>	bench/cpp/words.cpp	500000	4000000	16000000	0
+words	cpp unordered_map<string_view>	bench/cpp/words.cpp	500000	4000000	16000000	1
+words	cpp open addressing	bench/cpp/words.cpp	500000	4000000	16000000	2
+words	rust HashMap<&str>	bench/rust/words_hashmap.rs	500000	4000000	16000000	
+words	rust open addressing	bench/rust/words_open.rs	500000	4000000	16000000	
+particles	klang AoS, elementwise	bench/klang/particles.k	100000	1000000	4000000	
+particles	klang AoS, per component	bench/klang/particles_scalar.k	100000	1000000	4000000	
+particles	cpp AoS, per component	bench/cpp/particles.cpp	100000	1000000	4000000	0
+particles	cpp AoS, elementwise	bench/cpp/particles.cpp	100000	1000000	4000000	2
+particles	cpp SoA	bench/cpp/particles.cpp	100000	1000000	4000000	1
+particles	rust AoS, elementwise	bench/rust/particles.rs	100000	1000000	4000000	
+particles	rust AoS, per component	bench/rust/particles_scalar.rs	100000	1000000	4000000	
+sexp	klang pool + refs, inline text	bench/klang/sexp.k	20000	100000	300000	
+sexp	cpp unique_ptr + string	bench/cpp/sexp.cpp	20000	100000	300000	0
+sexp	cpp arena + string_view	bench/cpp/sexp.cpp	20000	100000	300000	1
+sexp	rust enum + Box + String	bench/rust/sexp_box.rs	20000	100000	300000	
+sexp	rust arena + &str	bench/rust/sexp_arena.rs	20000	100000	300000	
+lru	klang reusable pool + pool-relative refs	bench/klang/lru.k	2000000	8000000	32000000	
+lru	cpp list + unordered_map	bench/cpp/lru.cpp	2000000	8000000	32000000	0
+lru	cpp arena + open addressing	bench/cpp/lru.cpp	2000000	8000000	32000000	1
+lru	rust HashMap + arena	bench/rust/lru_hashmap.rs	2000000	8000000	32000000	
+lru	rust open addressing + arena	bench/rust/lru_open.rs	2000000	8000000	32000000	
+scene	klang pool + inline child refs	bench/klang/scene.k	12	14	16	
+scene	cpp unique_ptr children	bench/cpp/scene.cpp	12	14	16	0
+scene	cpp arena + child indices	bench/cpp/scene.cpp	12	14	16	1
+scene	rust Box children	bench/rust/scene_box.rs	12	14	16	
+scene	rust arena + child indices	bench/rust/scene_arena.rs	12	14	16	
+calc	klang local pool + return from	bench/klang/calc.k	100000	400000	1600000	
+calc	cpp unique_ptr + exceptions	bench/cpp/calc.cpp	100000	400000	1600000	0
+calc	cpp arena + error codes	bench/cpp/calc.cpp	100000	400000	1600000	1
+calc	rust Box + Result	bench/rust/calc_box.rs	100000	400000	1600000	
+calc	rust arena + Result	bench/rust/calc_arena.rs	100000	400000	1600000	
+bintrees	klang local pool per tree	bench/klang/bintrees.k	15	17	19	
+bintrees	cpp new/delete	bench/cpp/bintrees.cpp	15	17	19	0
+bintrees	cpp vector arena	bench/cpp/bintrees.cpp	15	17	19	1
+bintrees	rust Box	bench/rust/bintrees_box.rs	15	17	19	
+bintrees	rust Vec arena	bench/rust/bintrees_arena.rs	15	17	19	
+respond	klang inline DTO	bench/klang/respond.k	100000	400000	1600000	
+respond	klang streaming	bench/klang/respond_stream.k	100000	400000	1600000	
+respond	cpp DTO + string	bench/cpp/respond.cpp	100000	400000	1600000	0
+respond	cpp streaming	bench/cpp/respond.cpp	100000	400000	1600000	1
+respond	rust DTO + String	bench/rust/respond_dto.rs	100000	400000	1600000	
+respond	rust streaming	bench/rust/respond_stream.rs	100000	400000	1600000	
+blur	klang flat indexing	bench/klang/blur.k	1024	2048	8192	
+blur	klang row slices	bench/klang/blur_rows.k	1024	2048	8192	
+blur	cpp flat indexing	bench/cpp/blur.cpp	1024	2048	8192	0
+blur	cpp row pointers	bench/cpp/blur.cpp	1024	2048	8192	1
+blur	rust flat indexing	bench/rust/blur_index.rs	1024	2048	8192	
+blur	rust row slices	bench/rust/blur_windows.rs	1024	2048	8192	

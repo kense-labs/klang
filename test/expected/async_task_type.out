@@ -1,0 +1,8 @@
+num 17 21 15 12
+own 18 12 6
+void 5
+pair 10 true 18 false
+text alpha:11 beta:22
+nested 28
+cancel_wait 0 true
+auto_cancel 5

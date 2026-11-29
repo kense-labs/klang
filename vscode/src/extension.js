@@ -400,18 +400,22 @@ async function activate(context) {
         else runStatus.hide();
     }
 
-    const jitConfigurations = () => [{ type: 'klang', request: 'launch', name: 'K: Run with JIT', noDebug: true }];
-    // Participate in the native Run configuration picker without claiming a
-    // debugger. Launch the same terminal task, then stop debug resolution.
+    const debugConfigurations = () => [
+        { type: 'klang', request: 'launch', name: 'K: Debug' },
+        { type: 'klang', request: 'launch', name: 'K: Run with JIT', noDebug: true }
+    ];
+    // Launch either the fast JIT terminal task (`noDebug: true`) or the K DAP
+    // adapter (`k dap`, backed by `lldb-dap`) for source-level debugging.
     const launchProvider = {
-        provideDebugConfigurations: jitConfigurations,
+        provideDebugConfigurations: debugConfigurations,
         resolveDebugConfiguration(_folder, config) {
-            return { ...jitConfigurations()[0], ...config, noDebug: true };
+            const base = config && config.noDebug ? debugConfigurations()[1] : debugConfigurations()[0];
+            return { ...base, ...config };
         },
         async resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
             if (!vscode.workspace.isTrusted) return undefined;
             if (config.request !== 'launch') {
-                void vscode.window.showErrorMessage('K supports JIT launch only; attaching a debugger is not available.');
+                void vscode.window.showErrorMessage('K debugging supports launch configurations only.');
                 return undefined;
             }
             const active = vscode.window.activeTextEditor?.document;
@@ -429,16 +433,34 @@ async function activate(context) {
                 uri = (await savedDocument())?.uri;
             }
             if (!uri) {
-                void vscode.window.showErrorMessage('Open a K file or set klang.entryFile to run with JIT.');
+                void vscode.window.showErrorMessage('Open a K file or set klang.entryFile to launch.');
                 return undefined;
             }
             const definition = { type: 'klang', action: 'run', file: uri.fsPath };
-            const cwd = settings(vscode, uri, definition, folder).cwd;
+            const resolved = settings(vscode, uri, definition, folder);
             for (const doc of vscode.workspace.textDocuments) {
-                if (isKlang(doc) && doc.isDirty && cwdOf(doc) === cwd && !await doc.save()) return undefined;
+                if (isKlang(doc) && doc.isDirty && cwdOf(doc) === resolved.cwd && !await doc.save()) return undefined;
             }
-            await vscode.tasks.executeTask(makeTask(definition, uri, folder));
-            return undefined;
+            if (config.noDebug) {
+                await vscode.tasks.executeTask(makeTask(definition, uri, folder));
+                return undefined;
+            }
+            return {
+                ...config,
+                program: uri.fsPath,
+                cwd: config.cwd || resolved.cwd
+            };
+        }
+    };
+    const dapFactory = {
+        createDebugAdapterDescriptor(session) {
+            const program = session.configuration.program;
+            const uri = program ? vscode.Uri.file(program) : (session.workspaceFolder?.uri || vscode.window.activeTextEditor?.document.uri);
+            const resolved = uri ? settings(vscode, uri, {}, session.workspaceFolder) : { compiler: 'k', stdlib: '', cwd: session.workspaceFolder?.uri.fsPath || '' };
+            const args = ['dap'];
+            if (resolved.stdlib) args.push('--stdlib', resolved.stdlib);
+            if (session.configuration.lldbDapPath) args.push('--lldb-dap', session.configuration.lldbDapPath);
+            return new vscode.DebugAdapterExecutable(resolved.compiler, args, resolved.cwd ? { cwd: resolved.cwd } : undefined);
         }
     };
 
@@ -449,7 +471,8 @@ async function activate(context) {
         vscode.languages.onDidChangeDiagnostics(() => { if (server.status !== 'off') updateCheckStatus(); }),
         vscode.workspace.onDidGrantWorkspaceTrust(() => { updateRunStatus(); updateCheckStatus(); void decide(); }),
         vscode.debug.registerDebugConfigurationProvider('klang', launchProvider),
-        vscode.debug.registerDebugConfigurationProvider('klang', { provideDebugConfigurations: jitConfigurations }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
+        vscode.debug.registerDebugConfigurationProvider('klang', { provideDebugConfigurations: debugConfigurations }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
+        vscode.debug.registerDebugAdapterDescriptorFactory('klang', dapFactory),
         vscode.commands.registerCommand('klang.showOutput', () => output.show()),
         vscode.commands.registerCommand('klang.restartServer', () => decide(true)),
         vscode.commands.registerCommand('klang.check', async () => {

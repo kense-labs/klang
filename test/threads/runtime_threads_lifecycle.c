@@ -17,6 +17,17 @@
 #endif
 
 static volatile long live_allocations, live_regions;
+static volatile long reservation_gate, reservation_arrivals;
+/* The stale-size scenario: the first worker to reserve blocks inside the
+   call holding the size it read, the main thread lowers k_region_usable
+   meanwhile, and only then is the reservation refused. A plain write of
+   the halved size would restore the stale, larger value; the CAS must not. */
+static volatile long stale_hold, stale_held, stale_arrivals;
+#ifdef _WIN32
+static __declspec(thread) int reservation_injected;
+#else
+static __thread int reservation_injected;
+#endif
 
 static long counter_add(volatile long *p, long n) {
 #ifdef _WIN32
@@ -57,8 +68,46 @@ static void *counted_realloc(void *p, size_t size) {
     return q;
 }
 
+/* Both workers observe the old size before either failed reservation returns.
+   That used to leave two concurrent plain writes to k_region_usable. */
+static int reject_first_reservation(void) {
+    if (counter_add(&stale_hold, 0)) {
+        /* Stale-size scenario: the first arrival parks holding its size;
+           the second arrival refuses so the main thread can lower the
+           global in between, then the first is refused as well. */
+        if (!reservation_injected) {
+            reservation_injected = 1;
+            counter_add(&stale_arrivals, 1);
+            if (counter_add(&stale_arrivals, 0) == 1) {
+                counter_add(&stale_held, 1);
+                while (counter_add(&stale_hold, 0)) {
+#ifdef _WIN32
+                    Sleep(0);
+#else
+                    usleep(1000);
+#endif
+                }
+            }
+            return 1;
+        }
+        return 0;
+    }
+    if (counter_add(&reservation_gate, 0) == 0 || reservation_injected) return 0;
+    reservation_injected = 1;
+    counter_add(&reservation_arrivals, 1);
+    while (counter_add(&reservation_arrivals, 0) < 2) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        usleep(1000);
+#endif
+    }
+    return 1;
+}
+
 #ifdef _WIN32
 static void *counted_virtual_alloc(void *base, SIZE_T size, DWORD kind, DWORD prot) {
+    if ((kind & MEM_RESERVE) && reject_first_reservation()) return NULL;
     void *p = VirtualAlloc(base, size, kind, prot);
     if (p && (kind & MEM_RESERVE)) counter_add(&live_regions, 1);
     return p;
@@ -73,6 +122,7 @@ static BOOL counted_virtual_free(void *base, SIZE_T size, DWORD kind) {
 #define VirtualFree counted_virtual_free
 #else
 static void *counted_mmap(void *base, size_t size, int prot, int flags, int fd, off_t off) {
+    if (reject_first_reservation()) return MAP_FAILED;
     void *p = mmap(base, size, prot, flags, fd, off);
     if (p != MAP_FAILED) counter_add(&live_regions, 1);
     return p;
@@ -203,6 +253,35 @@ int main(void) {
     K_STACK(0)->top[0] = 99;
     long allocations = counter_add(&live_allocations, 0);
     long regions = counter_add(&live_regions, 0);
+
+    counter_add(&reservation_gate, 1);
+    k_region_usable = 2u << 20;
+    int64_t reducing_a = k_thread_spawn(exercise_stacks, &allocations, sizeof allocations, 0);
+    int64_t reducing_b = k_thread_spawn(exercise_stacks, &allocations, sizeof allocations, 0);
+    k_thread_wait(reducing_a, NULL, NULL, __FILE__, __LINE__);
+    k_thread_wait(reducing_b, NULL, NULL, __FILE__, __LINE__);
+    check(counter_add(&reservation_arrivals, 0) >= 2 && k_region_usable == (1u << 20),
+          "concurrent reservation failures reduce the size once without restoring a stale value");
+    counter_add(&reservation_gate, -1);
+
+    /* A stale reader must not undo a reduction made while it waited. */
+    counter_add(&stale_hold, 1);
+    k_region_usable = 4u << 20;
+    int64_t stale_a = k_thread_spawn(exercise_stacks, &allocations, sizeof allocations, 0);
+    while (counter_add(&stale_held, 0) == 0) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        usleep(1000);
+#endif
+    }
+    k_region_usable = 1u << 20;   /* lowered while stale_a holds 4 MiB */
+    counter_add(&stale_hold, -1);
+    k_thread_wait(stale_a, NULL, NULL, __FILE__, __LINE__);
+    check(k_region_usable == (1u << 20),
+          "a stale reservation failure does not restore a larger region size");
+    k_region_usable = 256u << 10;
+    check_baseline(allocations, regions);
 #ifdef _WIN32
     DWORD handles_before, handles_after;
     check(GetProcessHandleCount(GetCurrentProcess(), &handles_before), "read handle count");
@@ -316,6 +395,6 @@ int main(void) {
     k_rt_stop();
     check(counter_add(&live_allocations, 0) == 0 && counter_add(&live_regions, 0) == 0,
           "the program started again ends as cleanly");
-    puts("runtime thread cleanup ok");
+    puts("runtime thread cleanup and atomic reservation reduction ok");
     return 0;
 }

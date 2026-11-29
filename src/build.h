@@ -128,17 +128,19 @@ struct Builder {
     // (a package's includes and defines) after the usual ones.
     bool CompileObject(const string &src, const string &obj, const string &what,
                        const string &logfile, const vector<string> &extra = {},
-                       bool track_progress = true) const {
+                       bool track_progress = true, const string &depfile = {}) const {
         vector<string> argv = { tc.cc };
         for (auto &f : CFlags()) argv.push_back(f);
         for (auto &f : extra) argv.push_back(f);
         if (tc.style == "msvc") {
             argv.push_back("/c");
+            if (!depfile.empty()) argv.push_back("/showIncludes");
             argv.push_back(src);
             argv.push_back(cat("/Fo:", obj));
             if (opts.debug) argv.push_back(cat("/Fd:", obj, ".pdb"));
         } else {
             argv.push_back("-c");
+            if (!depfile.empty()) argv.insert(argv.end(), { "-MMD", "-MF", depfile, "-MT", obj });
             argv.push_back(src);
             argv.push_back("-o");
             argv.push_back(obj);
@@ -177,7 +179,7 @@ struct Builder {
     // position independent already (native.h).
     bool Link(const string &src, const vector<string> &objects, const vector<string> &rsps,
               const string &exe, const string &builddir, const string &logfile,
-              const vector<string> &extra = {}) const {
+              const vector<string> &extra = {}, const string &natvis_path = {}) const {
         vector<string> argv = { tc.cc };
         for (auto &f : CFlags()) argv.push_back(f);
         for (auto &f : extra) argv.push_back(f);
@@ -189,9 +191,12 @@ struct Builder {
             argv.push_back(src);
             for (auto &o : objects) argv.push_back(o);
             for (auto &r : rsps) argv.push_back(cat("@", r));
-            if (!opts.debug && opts.lto && !opts.wasi) {
+            vector<string> linkflags;
+            if (!opts.debug && opts.lto && !opts.wasi) linkflags.push_back("/LTCG");
+            if (opts.debug && !natvis_path.empty()) linkflags.push_back(cat("/NATVIS:", natvis_path));
+            if (!linkflags.empty()) {
                 argv.push_back("/link");
-                argv.push_back("/LTCG");
+                for (auto &lf : linkflags) argv.push_back(lf);
             }
         } else {
             if (opts.shared) {
@@ -341,7 +346,9 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
                            const vector<string> &nativersps, const string &output,
                            const string &seed_dir,
                            [[maybe_unused]] bool uses_system_headers,
-                           [[maybe_unused]] string_view cordis_identity = {}) {
+                           [[maybe_unused]] string_view extra_identity = {},
+                           const string &debugmap = {},
+                           const string &natvis = {}) {
     Builder b { tc, opts, msgs };
     string runtime;
     optional<FileLock> runtime_lease;
@@ -403,7 +410,7 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         if (uses_system_headers && nativersps.empty() && !runtime.empty() && !opts.shared &&
             !opts.debug && !opts.dryrun)
             cache = ExecutableCache::Open(tc, builddir, cfile, runtime, exe,
-                                          b.CFlags(), b.SystemLibs(), cordis_identity);
+                                          b.CFlags(), b.SystemLibs(), extra_identity);
         if (!cache.dir.empty()) {
             if (cache.Hit()) {
                 fprintf(msgs, "up to date %s\n", exe.c_str());
@@ -460,8 +467,14 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         if (obj.empty()) return 1;
         objects.push_back(std::move(obj));
     }
+    string natvis_path;
+    if (!opts.dryrun && opts.debug && tc.style == "msvc" && !natvis.empty()) {
+        natvis_path = cat(exe, ".natvis");
+        if (!WriteFileMakingDirs(natvis_path, natvis))
+            throw CompileError { cat("cannot write natvis: ", natvis_path) };
+    }
     auto linked = b.Link(input, objects, nativersps, destination, builddir,
-                         cat(builddir, "/cc.log"), extra);
+                         cat(builddir, "/cc.log"), extra, natvis_path);
     #ifdef __APPLE__
         if (!cache.dir.empty()) {
             if (linked) cache.Save(pending->Publish());
@@ -479,6 +492,11 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         if (!valid)
             throw CompileError { "the WASI toolchain did not produce a WebAssembly executable" };
         wasm_output->Publish();
+    }
+    if (!opts.dryrun && opts.debug && !debugmap.empty()) {
+        auto map_path = cat(exe, ".debug.json");
+        if (!WriteFileMakingDirs(map_path, debugmap))
+            throw CompileError { cat("cannot write debug map: ", map_path) };
     }
     if (!opts.dryrun) fprintf(msgs, "built %s\n", exe.c_str());
     return 0;

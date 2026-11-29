@@ -197,6 +197,7 @@ typedef double k_f64 K_ALIGN1;
 
 #if K_NEED_THREADS
 #ifdef _MSC_VER
+#include <intrin.h>
 #define K_TLS __declspec(thread)
 #else
 #define K_TLS __thread
@@ -204,6 +205,41 @@ typedef double k_f64 K_ALIGN1;
 #else
 #define K_TLS
 #endif
+
+/* The process-wide reservation size can shrink on any worker. Atomic loads
+   and a compare/exchange keep concurrent failed reservations well-defined and
+   prevent an older, larger observation from replacing a newer, smaller one. */
+static inline size_t k_region_size_load(size_t *value) {
+#if K_NEED_THREADS
+#ifdef _MSC_VER
+    if (sizeof(size_t) == 8)
+        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+    return (size_t)_InterlockedCompareExchange((volatile long *)value, 0, 0);
+#else
+    return __atomic_load_n(value, __ATOMIC_RELAXED);
+#endif
+#else
+    return *value;
+#endif
+}
+static inline int k_region_size_reduce(size_t *value, size_t observed, size_t reduced) {
+#if K_NEED_THREADS
+#ifdef _MSC_VER
+    if (sizeof(size_t) == 8)
+        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
+                                                    (__int64)reduced, (__int64)observed) == observed;
+    return (size_t)_InterlockedCompareExchange((volatile long *)value,
+                                              (long)reduced, (long)observed) == observed;
+#else
+    return __atomic_compare_exchange_n(value, &observed, reduced, 0,
+                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+#endif
+#else
+    if (*value != observed) return 0;
+    *value = reduced;
+    return 1;
+#endif
+}
 
 /* The linkage of everything the runtime defines outside this file. */
 #ifdef K_SEPARATE_RUNTIME

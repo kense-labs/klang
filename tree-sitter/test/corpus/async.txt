@@ -69,3 +69,43 @@ fn main() {
           (identifier)
           (argument_list
             (identifier)))))))
+
+===================
+Explicit task types
+===================
+
+fn run(a: task<i64>, b: task<i64, bool>, c: task<>) -> task<i64> {
+    c.cancel();
+    return a;
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (task_type
+          (primitive_type)))
+      (parameter
+        (identifier)
+        (task_type
+          (primitive_type)
+          (primitive_type)))
+      (parameter
+        (identifier)
+        (task_type)))
+    (task_type
+      (primitive_type))
+    (block
+      (expression_statement
+        (call_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (argument_list)))
+      (expression_statement
+        (return_expression
+          (identifier))))))

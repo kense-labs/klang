@@ -103,14 +103,16 @@ inline StructInst *TypeCheck::GetStructInst(TypeExpr *t) {
         auto pos = (st->closure || owning_frame) && HasOwnership(ft) ? VT_CAPTURE : VT_FIELD;
         ValidateType(ft, st->line, pos);
         inst->owns |= pos == VT_CAPTURE;
-        if (!st->callable_inline)
+        auto comb_child = st->task_join && st->task_join->task_comb &&
+                          ft->kind == TY_STRUCT && ft->struc->st->task_join;
+        if (!st->callable_inline && !comb_child)
             if (auto zs = ZeroSizeKind(ft))
                 Error(st->line, cat("field ", st->fields[i].name, " of struct ", st->name,
                                     " cannot be ", zs, ": ", TypeStr(ft), " (§3.4)"));
         auto c = ClassOf(ft);
         // An explicitly owned handle has the reference-free physical
         // layout of its C record and can be moved into a task frame.
-        if (st->task_frame && (c != SC_FIXED || (!IsFlat(ft) && !(owning_frame && ft->owns) &&
+        if (st->task_frame && (c != SC_FIXED || (!IsFlat(ft) && !(owning_frame && ft->owns) && !comb_child &&
                                                 !(st->task_join && (TaskInputBorrow(ft) || TaskInputHolder(ft)))))) {
             if (st->task_join && IsRefOrSlice(ft) && !IsRelRef(ft))
                 Error(st->fields[i].line, cat("borrowed task input ", st->fields[i].name,
@@ -449,7 +451,8 @@ inline bool TypeCheck::TaskHolderStorage(TypeExpr *t) {
 inline bool TypeCheck::TaskHolderFields(TypeExpr *t) {
     vector<TypeExpr *> checked;
     auto valid = [&](auto &self, TypeExpr *part) -> bool {
-        if (part->owns || RuntimeCallableType(part)) return false;
+        if (part->owns) return false;
+        if (RuntimeCallableType(part) == part) return true;
         if (IsRefOrSlice(part)) {
             if (IsRelRef(part) || TaskResizeInput(part)) return false;
             auto target = PointeeOf(part);
@@ -484,6 +487,20 @@ inline bool TypeCheck::TaskInputLifetime(const VarDef *v, const FnSpec *spec) {
     if (!v || !spec || !spec->sf->task_stage || spec->params.empty()) return false;
     return (v == spec->params[0] && v->name == kClosureEnv) ||
            (v->task_input_root && v->ownerspec == spec);
+}
+
+inline bool TypeCheck::TaskInputDisjointFromLocal(const VarDef *env, const VarDef *local,
+                                                  bool exact, const FnSpec *spec) {
+    if (!exact || !env || !local || !TaskInputLifetime(env, spec) || env->task_input_root)
+        return false;
+    if (!local->type || local->isglobal || local->isparam || local->task_input_root ||
+        local->ownerspec != spec)
+        return false;
+    if (local->componentowner &&
+        (local->componentowner->isglobal || local->componentowner->isparam ||
+         local->componentowner->task_input_root || local->componentowner->ownerspec != spec))
+        return false;
+    return true;
 }
 
 inline bool TypeCheck::TaskSharedStorage(TypeExpr *t) {
@@ -806,6 +823,7 @@ inline void TypeCheck::ValidateType(TypeExpr *t, Line l, int pos) {
             Error(l, "function value types are compile-time only and cannot be stored");
         case TY_STRUCT:
             if (RuntimeCallableType(t)) ValidateCallableSignature(t, l);
+            if (IsErasedTaskType(t)) ValidateErasedTaskType(t, l);
             // Check placement before instantiation: nested root ownership is
             // unsupported even if the nested type is empty, fixed-only,
             // generic, or the enclosing declaration is itself a root.

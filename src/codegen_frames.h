@@ -397,6 +397,19 @@ inline void CodeGen::CollectSpecs() {
         for (auto sp : livespecs) find_targets(find_targets, sp->body);
         ast.ForEachRootTree([&](Node *n) { find_targets(find_targets, n); });
     }
+    if (!ast.erased_task_layouts.empty()) {
+        auto find_boxes = [&](auto &self, Node *n) -> void {
+            if (!n) return;
+            if (n->task_box_child && n->task_box_erased) {
+                auto key = pair<FnSpec *, FnSpec *> { n->task_box_child, n->task_box_erased };
+                if (!task_boxes.count(key))
+                    task_boxes.emplace(key, Unique("k_task_box_new"));
+            }
+            RunChildren(n, [&](Node *child) { self(self, child); });
+        };
+        for (auto sp : livespecs) find_boxes(find_boxes, sp->body);
+        ast.ForEachRootTree([&](Node *n) { find_boxes(find_boxes, n); });
+    }
     // Scan each finished body once. The call edges are local to this
     // analysis; only the summaries needed by emission survive it. Preserve
     // first-appearance order for captures, which fixes the C parameter order.
@@ -414,6 +427,18 @@ inline void CodeGen::CollectSpecs() {
         auto &si = sinfo[sp];
         auto &calls = callees[sp];
         if (sp->task_cleanup) calls.push_back({ sp->task_cleanup, nullptr });
+        if (sp->sf->task_erased) {
+            si.needssp = true;
+            si.located = true;
+            si.readsalltops = true;
+        }
+        if (sp->sf->task_comb) {
+            for (auto ch : sp->sf->task_comb_children) calls.push_back({ ch, nullptr });
+        }
+        if (sp->sf->task_join && !sp->argtypes.empty() && InitialHasErasedTask(sp->argtypes[0])) {
+            si.needssp = true;
+            si.located = true;
+        }
         set<const VarDef *> seen;
         set<TypeExpr *> namedtypes;
         set<pair<FnSpec *, const Call *>> seencalls;
@@ -459,6 +484,10 @@ inline void CodeGen::CollectSpecs() {
             // (GenAdtAdapted).
             if (auto from = AdtFrom(n)) si.needssp |= NeedsStack(from);
             if (auto c = Is<Call>(n)) {
+                if (c->task_cancel) {
+                    si.needssp = true;
+                    si.readsalltops = true;
+                }
                 if (c->callable_call) {
                     si.needssp = true;
                     si.readsalltops = true;
@@ -974,6 +1003,7 @@ inline string CodeGen::ExpandTopMarkers1(const string &b, TopCachePlan &plan,
     vector<int> lbline;
     for (size_t i = 0, ind0 = 0, ln = 0; i < b.size(); ln++) {
         auto rest = NextLine(b, i, ind0);
+        if (LineIs(rest, "#line ")) continue;
         if (LineIs(rest, LOOPMARK)) {
             auto t = rest.substr(strlen(LOOPMARK));
             auto id = atoi(string(t.substr(1)).c_str());
@@ -1028,6 +1058,11 @@ inline string CodeGen::ExpandTopMarkers1(const string &b, TopCachePlan &plan,
     string out;
     for (size_t i = 0, ind0 = 0; i < b.size();) {
         auto rest = NextLine(b, i, ind0);
+        if (LineIs(rest, "#line ")) {
+            out.append(rest);
+            out += '\n';
+            continue;
+        }
         if (LineIs(rest, LOOPMARK)) {
             auto t = rest.substr(strlen(LOOPMARK));
             auto beg = t[0] == 'b';
@@ -1232,13 +1267,15 @@ inline void CodeGen::SaveBase(bool forlocal, const string &stk, const string &ba
     for (auto i = (int)cscopes.size() - 1; i >= 0; i--) {
         if (forlocal && cscopes[i].kind == SC_STMT) continue;
         auto base = basevar;
+        string init_base;
         if (task_flow && owner && !task_owned) {
             // The local's header is dead on resume. Give its eventual
             // scope exit an independently resettable watermark.
+            init_base = basevar;
             base = T();
             L("uint8_t *", base, " = ", basevar, ";");
         }
-        cscopes[i].saves.push_back({ stk, std::move(base), owner, task_owned });
+        cscopes[i].saves.push_back({ stk, std::move(base), owner, task_owned, std::move(init_base), false });
         return;
     }
     assert(false);

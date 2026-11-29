@@ -1,0 +1,16 @@
+join2 10 20
+join3 1 2 3
+join_void ok
+join_resz Xab 77
+join_flat 5 true 9 false
+boxed_join 30 40
+fixed_select 55 88
+var_pkt 7 payload
+var_pair 42 true
+var_empty ok
+stdlib_join 3 Yab 15
+stdlib_race 200 1
+stdlib_race_any 9 payload
+stdlib_select2 12 payload
+stdlib_select3 33 payload
+nested 123 143

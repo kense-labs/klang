@@ -181,6 +181,7 @@ struct CodeGen {
     bool library = false;
     bool sharedlibrary = false;
     bool checked_data_stacks = false;
+    bool debuglines = false;
     // Measurement only, and unsound: emit the whole `return ... from`
     // machinery but none of the post-call discriminant checks, so a program
     // that never takes a long-distance return still prints the right answer
@@ -238,6 +239,48 @@ struct CodeGen {
     // already (Inliner::AtCallSite).
     map<int, string> filerefs;
     map<pair<int, int>, string> locrefs;
+    map<int, string> debugfiles;
+    int lastlinefile = -1;
+    int lastlineno = -1;
+    size_t lastlinepos = (size_t)-1;
+
+    // Absolute, forward-slash source path for `#line` directives under --debug.
+    const string &DebugFilePath(int fileidx) {
+        auto it = debugfiles.find(fileidx);
+        if (it != debugfiles.end()) return it->second;
+        string f = fileidx >= 0 && fileidx < (int)ast.sources.size()
+                       ? ast.sources[fileidx].first : string();
+        if (!f.empty() && f != "<stdin>") f = AbsolutePath(f);
+        for (auto &c : f) if (c == '\\') c = '/';
+        return debugfiles.emplace(fileidx, std::move(f)).first->second;
+    }
+
+    string LineDirective(Line l) {
+        if (!debuglines || l.line <= 0 || l.fileidx < 0 || l.fileidx >= (int)ast.sources.size())
+            return {};
+        auto &path = DebugFilePath(l.fileidx);
+        if (path.empty()) return {};
+        return cat("#line ", l.line, " ", CStr(path), "\n");
+    }
+
+    // Ends a user-source `#line` span so compiler-generated glue following a
+    // function never inherits lines inside a real `.k` file.
+    string ResetDebugLine() const {
+        return debuglines ? string("#line 1 \"<k-generated>\"\n") : string();
+    }
+
+    void EmitLine(Line l) {
+        if (!debuglines || l.line <= 0 || l.fileidx < 0 || l.fileidx >= (int)ast.sources.size())
+            return;
+        if (l.fileidx == lastlinefile && l.line == lastlineno && body.size() == lastlinepos)
+            return;
+        auto dir = LineDirective(l);
+        if (dir.empty()) return;
+        body += dir;
+        lastlinefile = l.fileidx;
+        lastlineno = l.line;
+        lastlinepos = body.size();
+    }
 
     string FileRef(Line l) {
         auto it = filerefs.find(l.fileidx);
@@ -524,6 +567,7 @@ struct CodeGen {
     map<string, vector<FnSpec *>> callable_targets;
     map<pair<FnSpec *, bool>, string> callable_thunks;
     string callable_code;
+    map<pair<FnSpec *, FnSpec *>, string> task_boxes;
     map<vector<FnSpec *>, string> dispwrappers;
     string dispcode;
 
@@ -654,6 +698,8 @@ struct CodeGen {
         string stack, base;
         const VarDef *owner;
         bool task_owned = false;
+        string init_base;
+        bool initializing = false;
     };
     struct CScope {
         int kind;
@@ -1111,7 +1157,16 @@ struct CodeGen {
             if (auto s = substs.find(n); s != substs.end()) return s->second;
         if (auto it = fillvalues.find(n); it != fillvalues.end())
             return LoadLoc(it->second, it->second.t, n->line);
-        auto x = n->CgX(*this);
+        string x;
+        if (n->task_box_child && !(Is<Call>(n) && Is<Call>(n)->own_task)) {
+            auto saved = n->exprtype;
+            n->exprtype = n->task_box_child->argtypes[0];
+            x = n->CgX(*this);
+            n->exprtype = saved;
+            x = EmitBoxTask(n->task_box_child, n->task_box_erased, x);
+        } else {
+            x = n->CgX(*this);
+        }
         return Spills(n) && !IsCName(x) ? Snapshot(n->exprtype, x) : x;
     }
     string OptPtr(const string &x, TypeExpr *t);
@@ -1127,7 +1182,8 @@ struct CodeGen {
     static bool NestsDeep(Node *n, int levels = SPILLDEPTH);
     bool Spills(Node *n);
     void GenAny(Node *n, Dst d) {
-        if (fillvalues.count(n)) LeafAny(n, d);
+        if (fillvalues.count(n) || (n->task_box_child && !(Is<Call>(n) && Is<Call>(n)->own_task)))
+            LeafAny(n, d);
         else n->CgAny(*this, d);
     }
     void GenStmt2(Node *n) { n->CgStmt(*this); }
@@ -1643,7 +1699,50 @@ struct CodeGen {
     };
     TaskFlowCode *task_flow = nullptr;
     void EmitTaskFlowJoin(FnSpec *owner, FnSpec *stage, TaskCode &task);
-    vector<string> EmitTaskFlowAwait(Call *c);
+    static string TaskResultField(size_t i) { return i == 0 ? "result" : cat("result", i); }
+    static string TaskResultStkField(size_t i) { return cat("result_stk", i); }
+    bool HasTaskResultStacks(FnSpec *sp) {
+        return any_of(sp->rets.begin(), sp->rets.end(), [&](TypeExpr *rt) { return IsBytesT(rt); });
+    }
+    void SetInitializingSaves(const VarDef *owner, bool active) {
+        if (!task_flow || !owner) return;
+        for (auto scope = cscopes.rbegin(); scope != cscopes.rend(); ++scope)
+            for (auto &save : scope->saves)
+                if (save.owner == owner && !save.task_owned) save.initializing = active;
+    }
+    struct InitLastSave {
+        CodeGen &cg;
+        size_t sc = 0, idx = 0;
+        bool active = false;
+        InitLastSave(CodeGen &cg, const string &stk) : cg(cg) {
+            if (!cg.task_flow || cg.cscopes.empty() || cg.cscopes.back().saves.empty()) return;
+            sc = cg.cscopes.size() - 1;
+            idx = cg.cscopes[sc].saves.size() - 1;
+            auto &sv = cg.cscopes[sc].saves[idx];
+            if (sv.stack == stk && !sv.task_owned && !sv.initializing) {
+                sv.initializing = true;
+                active = true;
+            }
+        }
+        ~InitLastSave() {
+            if (active && sc < cg.cscopes.size() && idx < cg.cscopes[sc].saves.size())
+                cg.cscopes[sc].saves[idx].initializing = false;
+        }
+    };
+    void EmitTaskResultFieldDecls(FnSpec *sp, string &out);
+    void EmitTaskResultStackInit(FnSpec *sp, string_view access, string &out, string_view indent = "    ");
+    void EmitTaskResultStackClose(FnSpec *sp, string_view access, string &out, string_view indent = "    ");
+    void EmitTaskResultCloseL(FnSpec *sp, string_view access);
+    void EmitTaskJoinReturn(FnSpec *sp);
+    void EmitErasedTaskJoin(FnSpec *sp);
+    void EmitCombinatorTaskJoin(FnSpec *sp);
+    void EmitTaskBoxes();
+    string EmitBoxTask(FnSpec *child_sp, FnSpec *erased_sp, const string &init_val);
+    bool InitialHasErasedTask(TypeExpr *initial);
+    void EmitCancelErasedInitial(TypeExpr *initial, FnSpec *cleanup, string_view sp_expr,
+                                 string_view at_expr, string &out, string_view indent);
+    vector<string> EmitTaskResultTake(FnSpec *sp, string_view access, Dst d0, vector<Dst> *alldst);
+    vector<string> EmitTaskFlowAwait(Call *c, Dst d0, vector<Dst> *alldst);
     bool TaskOwnsStack(const VarDef *v) { return v->task_storage || (v->task_pinned && IsLargeFixed(v->type)); }
     string BindPinnedTaskLocal(VarDef *v, bool forlocal);
     TypeExpr *TaskOperandType(Node *n);
@@ -1675,7 +1774,7 @@ struct CodeGen {
     void CheckTaskHolderWrite(const Loc &lv, Line line);
     void CheckTaskHolderWrite(const string &address, const string &bytes, Line line);
     void EmitTaskScopeClose(const VarDef *controller);
-    vector<string> EmitTaskScopeOperation(Call *c);
+    vector<string> EmitTaskScopeOperation(Call *c, Dst d0, vector<Dst> *alldst);
     vector<string> TaskScopePollEffects(const TaskScopeCode &scope, Line line);
     // The instruction-set levels above the baseline a simd function has a
     // version for; runtime.h names them (K_SIMD_TARGET1, ...).
@@ -1739,15 +1838,48 @@ struct CodeGen {
     // the types in the first.
     string head;     // Types and data.
     string result;   // Prototypes and code.
+    string runtime_ext_text;
+    string debugmap; // Layout and symbol map JSON emitted under --debug.
+    string natvis;   // Visual Studio Natvis visualizer XML emitted under --debug.
     bool usestasks = false;
     string ExportHeader();
 
+    // Debug layout map collection (codegen_debugmap.h); active only under --debug.
+    struct DebugLocal {
+        string kname, cname, alias_global, alias_global_storage, type;
+        int decl_line = 0, end_line = 0;
+        bool param = false, captured = false, indirect = false;
+        bool direct_pointee = false, for_binder = false;
+    };
+    struct DebugFn {
+        string cname, kname, file;
+        int line = 0, end = 0;
+        vector<DebugLocal> locals;
+    };
+    struct DebugGlobal {
+        string kname, cname, storage, type;
+    };
+    vector<DebugFn> debugfns;
+    vector<DebugGlobal> debugglobals;
+    unordered_map<string, TypeExpr *> debugtypes;
+    vector<string> debugtypeorder;
+    string FormatKTypeName(TypeExpr *t);
+    string RegisterDebugType(TypeExpr *t);
+    string DebugGlobalCName(const VarDef *d, string &storage);
+    void RecordDebugFunction(FnSpec *sp, const string &cname);
+    void RecordDebugGlobals();
+    void BuildDebugMap();
+    void EmitNatvis();
+
     // A function the extern support declares gets no prototype here.
-    CodeGen(Ast &_ast, string_view runtime_ext_text,
+    CodeGen(Ast &_ast, string_view _runtime_ext_text,
             bool _norfcheck = false, bool _library = false, bool _sharedlibrary = false,
-            int64_t _maxstacks = 0, bool _noelide = false, bool _checked_data_stacks = false)
+            int64_t _maxstacks = 0, bool _noelide = false, bool _checked_data_stacks = false,
+            bool _debuglines = false)
         : ast(_ast), library(_library), sharedlibrary(_sharedlibrary),
-          checked_data_stacks(_checked_data_stacks), norfcheck(_norfcheck), noelide(_noelide), maxstacks(_maxstacks) {
+          checked_data_stacks(_checked_data_stacks), debuglines(_debuglines),
+          norfcheck(_norfcheck), noelide(_noelide), maxstacks(_maxstacks),
+          runtime_ext_text(_runtime_ext_text) {
         for (auto t : ast.alltypes)
             if (t->kind == TY_REF && t->ref->pool) poolglobals.insert(t->ref->pool);
         ComputeRelRootMax();
@@ -1767,7 +1899,13 @@ struct CodeGen {
             auto ret = SigRet(sp), params = SigParams(sp, false);
             Append(protos, "static ", FnAttrs(sp), ret, " ", sinfo[sp].cname, "(", params, ");\n");
         }
+        for (const auto &[pair_sp, bname] : task_boxes) {
+            auto rct = CT(pair_sp.second->argtypes[0]);
+            auto ict = CT(pair_sp.first->argtypes[0]);
+            Append(protos, "static ", rct, " ", bname, "(", ict, " init);\n");
+        }
         for (auto sp : livespecs) if (sp->sf->task_join) EmitTaskJoin(sp);
+        EmitTaskBoxes();
         for (auto sp : livespecs) if (!sp->sf->task_join && !sp->sf->task_flow) EmitSpec(sp);
         EmitGlobalInit();
         // Element-run twins requested by call sites, the globals'
@@ -1778,7 +1916,11 @@ struct CodeGen {
         EmitProgramInit();
         EmitExports();
         if (!library) EmitMain();
-        MergeSpecs();
+        if (!debuglines) MergeSpecs();
+        if (debuglines) {
+            RecordDebugGlobals();
+            BuildDebugMap();
+        }
         if (usesthreads) predefs = "#define K_NEED_THREADS 1\n";
         if (ast.has_task_loans) predefs += "#define K_NEED_TASK_LOANS 1\n";
         if (ast.has_task_resize_loans) predefs += "#define K_NEED_TASK_RESIZE_LOANS 1\n";

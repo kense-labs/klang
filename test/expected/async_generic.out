@@ -1,0 +1,11 @@
+i32 30
+i64 350
+f64 3.75
+id 77
+dbl 42
+zero 0
+sum 10
+swap true 9
+chain 10
+scope 7 2.0
+cleanup 99

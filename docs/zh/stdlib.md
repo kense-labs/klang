@@ -14,6 +14,10 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [net](#net)
+- [channel](#channel)
+- [tasks](#tasks)
+- [tensor](#tensor)
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
@@ -27,7 +31,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下包含二十个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
+标准库在 `stdlib/` 下包含二十四个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -52,7 +56,7 @@
 * 适用 UFCS：`xs.sort()`、`d.insert(k, v)`、`r.rand_int(6)`。
 * 按*值*接收元素的函数（`push_n`、`insert_at`、`fill`、`heap_push`）不能接收包含自相对引用的值，因为这些值无法复制（规范 §3.9）。请原地构造它们。
 * 移动元素的函数（`swap_at`、`reverse`、`shuffle`、`sort`、`stable_sort`、`fill`、`copy_from`、`insert_at`、`remove_at`、`swap_remove`、`retain`、`dedup` 以及各堆函数）会移动元素自身（包括引用）：`reverse(refs)` 会重排引用数组，而它们所指的对象保持不变；指向不可复制值的引用数组（规范 §3.9）同样可以排序。这些函数按泛型代码的常规方式使用 `.=` 存储整个元素（规范 §3.8）。相对引用数组（自相对引用或 `in pool`）也以相同方式重排。`T` 局部变量或参数保存的是普通引用，每次将该引用存回元素时都会重新编码。对于自相对链接，这要求该链接指向所属元素的根对象内部（规范 §3.9），而在其自身数组内移动的链接满足这一条件。`swap(a, b)` 交换 `a` 和 `b` 所指的值。`remove_at`、`swap_remove` 和 `heap_pop` 返回被移除值的副本；若元素是引用，则返回其所指对象的副本。按值传递引用元素（`insert_at`、`heap_push`）时写作 `&x`，此时 `T` 为引用类型。`stable_sort` 可以对 `in pool` 链接数组排序，但其临时数组无法保存自相对链接的副本（规范 §3.9）。
-* `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
+* `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
 <a id="std"></a>
 ## std
@@ -707,6 +711,20 @@ fn time() -> f64                                     // 自纪元以来的秒数
 fn clock() -> f64                                    // 单调递增，高精度
 fn time_ns() -> i64         fn clock_ns() -> i64
 fn sleep(seconds: f64)      fn sleep_ms(ms: i64)
+async fn delay_ms(ms: i64) -> i32                    // 可取消异步定时器（完成返回 0，取消返回 -1）
+fn timer_open(ms: i64) -> own TimerTask              fn timer_discard(t: own TimerTask)
+fn spawn(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> i64
+fn wait(id: u64) -> i32     fn child_close(id: u64)
+async fn spawn_async(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> i32
+fn spawn_task_open(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> own SpawnTask
+fn spawn_task_discard(t: own SpawnTask)
+async fn read_file_async(path: const u8[:], out: u8[>..]&) -> bool
+async fn write_file_async(path: const u8[:], data: const u8[:]) -> bool
+async fn write_file_atomic_async(path: const u8[:], data: const u8[:]) -> bool
+fn file_read_task_open(path: const u8[:]) -> own FileReadTask
+fn file_read_task_discard(t: own FileReadTask)
+fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> own FileWriteTask
+fn file_write_task_discard(t: own FileWriteTask)
 fn random_seed() -> u64                              // 熵源，用于 rng
 fn random_bytes(out: u8[:]) -> bool                  // 密码学安全；false 表示操作系统未提供
 ```
@@ -737,6 +755,24 @@ fn copy_to_stdout(path: const u8[:]) -> bool {
 ```
 
 `trim_memory` 请求操作系统丢弃调用方线程程序中每一个当前数据栈顶之外的完整内存页，包括其全局数据和已结束作用域留下的临时空间。它会保留活跃值、借用视图、受限数组容量和虚拟地址保留区；后续的栈增长可正常工作。它不会影响其他工作线程。建议在大型工作负载之后（例如替换文档之后）调用，而不是在每次临时值之后调用。普通作用域退出会保留内存页以供低开销复用，而被精简的内存页在栈再次增长进入时会触发一次缺页异常。
+
+<a id="child-processes"></a>
+### 子进程
+
+`spawn(argv, out, err, timeout_ms)` 在 POSIX 与 Windows 平台上启动子进程（在 WASI 目标上显式返回 `-1`）。`argv` 是由 NUL 字节分隔参数的扁平字节切片，并以额外的空参数（末尾 `0`）结束；运行时会复制该切片且不会修改调用方缓冲区。非空的 `out` / `err` 路径会将子进程标准输出或标准错误重定向至对应文件，为空则继承父进程流。启动成功返回正整数不透明句柄 ID，失败返回 `-1`。
+
+`wait(id)` 等待子进程退出（当 `timeout_ms > 0` 且超时后终止子进程），返回退出码，或因信号终止时返回 `128 + signal`（超时强杀返回 `137`），对无效或已关闭 ID 返回 `-1`。在关闭前重复调用 `wait` 返回同一缓存状态。`child_close(id)` 确保回收子进程并释放句柄记录，此后该 ID 失效。
+
+<a id="cancellable-async-timers-subprocesses-and-file-io"></a>
+### 可取消异步定时器、子进程与文件 I/O
+
+`async fn delay_ms(ms)` 通过宿主唤醒原语将当前任务挂起 `ms` 毫秒（正常到期返回 `0`，取消返回 `-1`）。当 `task_scope` 取消正在竞速的 `delay_ms(...)` 时，运行时会立即唤醒并释放定时器，无需等待剩余时长。
+
+`async fn spawn_async(argv, out, err, timeout_ms)` 在首次轮询时才启动子进程（因此在启动前取消任务不会派生任何子进程），在不阻塞调用方线程的情况下等待子进程退出或 `timeout_ms` 超时，并返回子进程退出码（信号终止为 `128 + signal`，超时强杀为 `137`，启动失败或 WASI 返回 `-1`）。若任务或外层 `task_scope` 在子进程运行期间被取消，运行时会立即终止子进程（POSIX 使用 `SIGKILL`，Windows 使用 `TerminateProcess`）并在释放句柄前回收该进程，避免僵尸进程。
+
+`async fn read_file_async(path, out)` 在工作线程中按 64 KiB 分块读取 `path` 到堆传输缓冲区（每块之间检查取消标记），完成后在调用方 K 线程上将字节追加到 `out`，保证后台线程绝不触碰 K 数据栈；失败或取消时不追加任何内容并返回 `false`（已存在的 0 字节文件返回 `true`）。`async fn write_file_async(path, data)` 与 `async fn write_file_atomic_async(path, data)` 按 64 KiB 分块在后台写入，若在首次轮询前被取消则绝不创建目标文件；原子写入先写入同目录临时文件、刷盘后再重命名覆盖，并在出错或取消时清理临时文件。在 WASI 或未启用任务等待的单线程 standalone 构建中，这些 API 会在首次轮询时同步执行，同时保持启动前取消语义。
+
+当需要在 `await` 或 `defer` 之间显式管理所有权时，也可直接使用底层线性句柄 `TimerTask`（`timer_open` / `timer_discard`）、`SpawnTask`（`spawn_task_open` / `spawn_task_discard`）、`FileReadTask`（`file_read_task_open` / `file_read_task_discard`）和 `FileWriteTask`（`file_write_task_open` / `file_write_task_discard`）。
 
 这些内存页会被立即释放。Windows 会解除其提交（decommit），从而一并归还提交内存量（commit charge）；Linux 会立即将其从常驻集中移除。macOS 则会在相同地址处以全新的匿名内存替换每个保留区未使用的后缀部分。在三大平台上，再次增长的栈都会获得全新的清零页。macOS 的精简覆盖完整的未使用保留区，因此普通增长无需运行时追踪或信号处理。返回 `false` 表示至少有一个操作系统请求失败。
 
@@ -775,7 +811,171 @@ if !read_file(str(resource_dir(), "data/map.wad"), wad) {
 
 若无法确定该目录，返回字符串的形态会触发中止；接受构建器的重载则会返回 `false` 且不追加任何内容。原生发现机制支持 Windows、Linux 和 macOS。该目录用于存放随附资产，不保证可写。用户提供的路径、输出和存档可继续使用普通文件操作及其选定位置。
 
-`exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。v1 中暂不包含子进程和网络功能；当程序需要时，可通过 `extern fn` 引入。
+`exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。TCP 与 Unix 域套接字原语请导入 [`net`](#net)。
+
+<a id="net"></a>
+## net
+
+面向 POSIX 的轻量 TCP 与 Unix 域套接字原语（`namespace net;`），以及基于 ABI v1 外部完成任务实现的可取消异步 TCP 操作：
+
+```klang
+fn net::connect_unix(path: const u8[:]) -> i64
+fn net::connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64
+fn net::listen_tcp(host: const u8[:], port: i32) -> i64
+fn net::local_port(handle: i64) -> i32
+fn net::accept(listener: i64, timeout_ms: i32) -> i64
+fn net::read(handle: i64, out: u8[>..]&, max: i64) -> i64
+fn net::read_some(handle: i64, out: u8[>..]&, max: i64) -> i64
+fn net::write(handle: i64, data: const u8[:]) -> i64
+fn net::write_some(handle: i64, data: const u8[:]) -> i64
+fn net::write_all(handle: i64, data: const u8[:]) -> bool
+fn net::poll_read(handle: i64, timeout_ms: i32) -> i32
+fn net::set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool
+fn net::shutdown_write(handle: i64) -> bool
+fn net::close(handle: i64)
+fn net::outbound_ip(out: u8[>..]&) -> bool
+
+async fn net::accept_async(listener: i64, timeout_ms: i32) -> i64
+async fn net::connect_tcp_async(host: const u8[:], port: i32, timeout_ms: i32) -> i64
+async fn net::wait_readable_async(handle: i64, timeout_ms: i32) -> i32
+async fn net::wait_writable_async(handle: i64, timeout_ms: i32) -> i32
+async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64
+async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
+```
+
+正整数句柄表示已打开的套接字或监听器（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`；`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`；`net::write_async` 将 `wait_writable_async` 与非阻塞 `write_some` 分块交替推进，确保同一 `task_scope` 中的并发收发任务不会因套接字缓冲区写满而死锁。在 POSIX 上，取消挂起中的 `accept_async`、`connect_tcp_async`、`wait_readable_async`、`wait_writable_async`、`read_async` 或 `write_async` 会通过私有 self-pipe 立即唤醒工作线程，自动关闭尚未交付给 K 的新建连接句柄，并保持调用方持有的监听器与已连接套接字完好可用。需要显式管理句柄所有权时，也可直接使用 `net::AcceptTask`、`net::ConnectTask` 与 `net::NetPollTask`（配合 `*_open` / `*_discard`）。在 Windows 与 WASI 上，套接字原语当前返回 `-1`/`false`。
+
+<a id="channel"></a>
+## channel
+
+基于引用计数运行时队列与 ABI v1 外部完成任务实现的有界 FIFO 异步背压通道（`namespace channel;`，零后台线程，支持即时取消、级联唤醒与跨 OS 线程安全）：
+
+```klang
+struct channel::ByteChannel { id: u64 }
+struct channel::Channel<T> { id: u64 }
+enum channel::Recv<T> { Value { item: T }, Empty, Closed }
+
+fn channel::open_bytes(capacity: i64, max_chunk_bytes: i64 = 1048576) -> channel::ByteChannel
+fn channel::close(ch: channel::ByteChannel)
+fn channel::release(ch: channel::ByteChannel)
+fn channel::is_closed(ch: channel::ByteChannel) -> bool
+fn channel::len(ch: channel::ByteChannel) -> i64
+fn channel::capacity(ch: channel::ByteChannel) -> i64
+fn channel::try_send(ch: channel::ByteChannel, data: const u8[:]) -> i32
+fn channel::try_recv(ch: channel::ByteChannel, out: u8[>..]&) -> i32
+fn channel::send_async(ch: channel::ByteChannel, data: const u8[:]) -> task<bool>
+async fn channel::recv_async(ch: channel::ByteChannel, out: u8[>..]&) -> bool
+async fn channel::recv_async(ch: channel::ByteChannel) -> u8[>..], bool
+
+fn channel::open<T>(capacity: i64, max_item_bytes: i64 = 0) -> channel::Channel<T>
+fn channel::close<T>(ch: channel::Channel<T>)
+fn channel::release<T>(ch: channel::Channel<T>)
+fn channel::is_closed<T>(ch: channel::Channel<T>) -> bool
+fn channel::len<T>(ch: channel::Channel<T>) -> i64
+fn channel::capacity<T>(ch: channel::Channel<T>) -> i64
+fn channel::try_send<T>(ch: channel::Channel<T>, value: T) -> i32
+fn channel::send_async<T>(ch: channel::Channel<T>, value: T) -> task<bool>
+fn channel::try_recv<T>(ch: channel::Channel<T>) -> T, i32
+async fn channel::recv_async<T>(ch: channel::Channel<T>) -> T, bool
+fn channel::try_recv_any<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
+async fn channel::recv_any_async<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
+```
+
+`ByteChannel` 传输原始字节分块并支持可选的单块上限（`max_chunk_bytes <= 0` 表示不限制）。`Channel<T>` 借助 K 内置的 `to_bytes`/`from_bytes` 序列化帧格式传输任意可序列化类型——包括基础标量、定长结构体、变长数组（`u8[]`）、可变大小结构体以及带负载枚举。定长类型 `T` 可直接使用 `try_recv` / `recv_async`；包括变长类型在内的任意类型均可使用返回 `channel::Recv<T>..` 的 `try_recv_any` / `recv_any_async`。
+
+`try_send` 成功入队返回 `1`，队列已满返回 `0`，已关闭、超长或无效句柄返回 `-1`；`try_recv` 成功接收返回 `1`，空队列返回 `0`，已关闭且排空返回 `-1`。`send_async` 会将负载拷贝或序列化到拥有所有权的 `task<bool>` 中，调用方无需在挂起期间保持缓冲区借用；取消阻塞中的 `send_async` 或 `recv_async` 会立即脱离等待队列而不丢失或破坏已缓冲数据，并向其他等待任务级联唤醒。`close` 标记流结束并允许接收方按 FIFO 顺序排空剩余数据；`release` 将句柄从运行时句柄表摘除并唤醒所有活跃等待者，待在途任务全部退出后自动回收内存。
+
+<a id="tasks"></a>
+## tasks
+
+基于 `task_join`、`task_select<E>` 与 `os::delay_ms` 构建的非阻塞、可嵌套异步任务组合原语（`namespace tasks;`）：
+
+```klang
+enum tasks::Timed<T> { Done { value: T }, TimedOut }
+enum tasks::TimedVoid { Done, TimedOut }
+enum tasks::Race<T> { First { value: T }, Second { value: T } }
+enum tasks::Select2<A, B> { First { value: A }, Second { value: B } }
+enum tasks::Select3<A, B, C> { First { value: A }, Second { value: B }, Third { value: C } }
+
+async fn tasks::sleep_ms_async(ms: i64)
+
+fn tasks::join2<A, B>(a: task<A>, b: task<B>) -> task<A, B>
+fn tasks::join3<A, B, C>(a: task<A>, b: task<B>, c: task<C>) -> task<A, B, C>
+fn tasks::join2_void(a: task<>, b: task<>) -> task<>
+
+async fn tasks::timeout<T>(t: task<T>, ms: i64) -> T, bool
+fn tasks::timeout_any<T>(t: task<T>, ms: i64) -> task<tasks::Timed<T>..>
+async fn tasks::timeout_void(t: task<>, ms: i64) -> bool
+async fn tasks::timeout_bytes(t: task<u8[>..]>, ms: i64) -> u8[>..], bool
+
+async fn tasks::race<T>(a: task<T>, b: task<T>) -> T, i32
+fn tasks::race_any<T>(a: task<T>, b: task<T>) -> task<tasks::Race<T>..>
+fn tasks::select2<A, B>(a: task<A>, b: task<B>) -> task<tasks::Select2<A, B>..>
+fn tasks::select3<A, B, C>(a: task<A>, b: task<B>, c: task<C>) -> task<tasks::Select3<A, B, C>..>
+```
+
+每个组合原语均返回非阻塞任务并完整参与托管就绪（`arm`/waker），可直接 `await` 于任意 `async fn` 中或嵌套在 `task_scope` / `task_join` / `task_select` 内，不会阻塞驱动线程上的兄弟任务。超时或竞态结束时，落选分支会在返回前立即取消并完成排空。无借用输入的具体 `async fn` 调用会自动隐式装箱匹配 `task<...>` 形参。定长结果可使用 `timeout` / `race`，可变长字节缓冲区可使用 `timeout_bytes`，定长或变长非可变长类型（包括 `channel::Recv<T>..`、`u8[]` 与可变大小结构体）可使用 `timeout_any` / `race_any` / `select2` / `select3`。
+
+<a id="tensor"></a>
+## tensor
+
+张量元数据、最高 8 维（`MAX_RANK = 8`）步幅视图、受检 CPU 访问以及零拷贝 DLPack v0.8（`DLManagedTensor`）与 v1.0（`DLManagedTensorVersioned`）所有权交换（`namespace tensor;`）：
+
+```klang
+struct tensor::DType { code: u8, bits: u8, lanes: u16 }
+struct tensor::Device { kind: i32, id: i32 }
+struct tensor::TensorView {
+    dtype: DType, device: Device, ndim: i32,
+    shape: i64[8], strides: i64[8],
+    byte_offset: u64, data_ptr: u64, flags: u64,
+}
+struct tensor::ManagedTensor { token: u64 }
+
+// DType 与 Device 构造器
+fn tensor::dtype(code: u8, bits: u8, lanes: u16 = 1) -> tensor::DType
+fn tensor::dtype_f32() -> tensor::DType        // 亦含 dtype_f64、dtype_f16、dtype_bf16、
+                                               // dtype_i8..u64、dtype_bool、dtype_fp8_e4m3fn、dtype_fp8_e5m2
+fn tensor::itemsize(dt: tensor::DType) -> i64
+fn tensor::device(kind: i32, id: i32 = 0) -> tensor::Device
+fn tensor::cpu() -> tensor::Device             // 亦含 cuda、cuda_host、metal、vulkan、rocm、webgpu
+
+// 纯零拷贝视图变换
+fn tensor::numel(v: tensor::TensorView) -> i64
+fn tensor::nbytes(v: tensor::TensorView) -> i64
+fn tensor::is_contiguous(v: tensor::TensorView) -> bool
+fn tensor::is_read_only(v: tensor::TensorView) -> bool
+fn tensor::offset_bytes(v: tensor::TensorView, indices: const i64[:]) -> u64, bool
+fn tensor::transpose(v: tensor::TensorView, axis0: i32, axis1: i32) -> tensor::TensorView, bool
+fn tensor::permute(v: tensor::TensorView, order: const i32[:]) -> tensor::TensorView, bool
+fn tensor::slice_axis(v: tensor::TensorView, axis: i32, start: i64, end: i64, step: i64 = 1) -> tensor::TensorView, bool
+fn tensor::squeeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
+fn tensor::unsqueeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
+fn tensor::reshape(v: tensor::TensorView, new_shape: const i64[:]) -> tensor::TensorView, bool
+fn tensor::broadcast_shape(a: tensor::TensorView, b: tensor::TensorView) -> i64[8], i32, bool
+
+// 线性拥有型 ManagedTensor 生命周期、受检 CPU 读写与 DLPack 零拷贝交换
+fn tensor::alloc_cpu(dt: tensor::DType, shape: const i64[:]) -> own tensor::ManagedTensor
+fn tensor::from_f32(shape: const i64[:], values: const f32[:]) -> own tensor::ManagedTensor  // 亦含 from_f64、from_i64、from_i32、from_u8
+fn tensor::release(t: own tensor::ManagedTensor)
+fn tensor::is_valid(borrow t: tensor::ManagedTensor) -> bool
+fn tensor::view(borrow t: tensor::ManagedTensor) -> tensor::TensorView
+fn tensor::read_bytes(borrow t: tensor::ManagedTensor, offset: u64, dst: u8[:]) -> bool
+fn tensor::write_bytes(borrow t: tensor::ManagedTensor, offset: u64, src: const u8[:]) -> bool
+fn tensor::get_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:]) -> f32, bool  // 亦含 get_f64、get_i64、get_i32、get_u8
+fn tensor::set_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:], val: f32) -> bool  // 亦含 set_f64、set_i64、set_i32、set_u8
+fn tensor::copy_to_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, out: f32[>..]&) -> bool
+
+fn tensor::from_dlpack_v0(ptr: u64) -> own tensor::ManagedTensor
+fn tensor::from_dlpack_v1(ptr: u64) -> own tensor::ManagedTensor
+fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor) -> u64
+fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor, v: tensor::TensorView) -> u64
+fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, read_only: bool = false) -> u64
+fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, v: tensor::TensorView, read_only: bool = false) -> u64
+fn tensor::delete_dlpack_v0(ptr: u64)
+fn tensor::delete_dlpack_v1(ptr: u64)
+```
+
+`ManagedTensor` 是线性 `own` 资源句柄：每次分配或导入的 DLPack 胶囊都必须通过 `release`、`defer tensor::release(t)`、`into_dlpack_v0` 或 `into_dlpack_v1` 精确消费一次。CPU 分配自动采用 64 字节对齐并进行边界校验；非 CPU 设备张量（如 `metal`、`cuda`、`vulkan`、`webgpu`）保留其不透明设备指针、设备编号、视图变换与链式外部 `deleter`，同时安全拒绝宿主字节读写。DLPack v1.0 的 `FLAG_READ_ONLY` 在 CPU 写入时强制生效，并在再次导出时保持只读属性。
 
 <a id="ffi"></a>
 ## ffi

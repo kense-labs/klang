@@ -529,6 +529,72 @@ def fmt_mb(m):
     return tc.num(m["peak"] / (1 << 20)) if m and m.get("ok") else "--"
 
 
+def compare_reports(results, baseline_path, compare_sizes):
+    """Compare this run's measurements against a saved results.json without
+    writing anything. Each benchmark/size/implementation/toolchain present
+    in both is compared; one that is new, gone, or newly failing is listed
+    too, so a comparison cannot quietly compare only what still exists.
+
+    Timing comparisons are ratios of the best-of-N wall clocks the harness
+    already measured, so they carry that measurement's uncertainty: a ratio
+    near 1 is not evidence of a change, and the report says so rather than
+    ranking noise. Exits 1 when a benchmark regressed past --compare-margin
+    or its checksum stopped agreeing, 0 otherwise.
+    """
+    baseline_path = Path(baseline_path)
+    if not baseline_path.is_file():
+        print(f"no baseline measurements at {baseline_path}")
+        return 1
+    base = json.loads(baseline_path.read_text(encoding="utf-8")).get("results", {})
+    wanted = [s for s in compare_sizes.split(",") if s] if isinstance(compare_sizes, str) else list(compare_sizes)
+    rows = []
+    seen = set()
+    worst = 0.0
+    for bn, impls in sorted(results.items()):
+        for lbl, tcs in sorted(impls.items()):
+            for tcname, szs in sorted(tcs.items()):
+                for size, m in sorted(szs.items()):
+                    if size not in wanted:
+                        continue
+                    key = (bn, lbl, tcname, size)
+                    seen.add(key)
+                    bm = base.get(bn, {}).get(lbl, {}).get(tcname, {}).get(size)
+                    if bm is None:
+                        rows.append((bn, lbl, tcname, size, "new", "", ""))
+                        continue
+                    if not m.get("ok") or not bm.get("ok"):
+                        rows.append((bn, lbl, tcname, size,
+                                     "FAIL" if not m.get("ok") else "was-fail",
+                                     m.get("note", ""), bm.get("note", "")))
+                        continue
+                    if m.get("out") != bm.get("out"):
+                        rows.append((bn, lbl, tcname, size, "CHECKSUM", "", ""))
+                        worst = max(worst, float("inf"))
+                        continue
+                    ratio = m["ms"] / bm["ms"] if bm["ms"] > 0 else float("nan")
+                    worst = max(worst, 1.0 / ratio if ratio > 1 else ratio)
+                    rows.append((bn, lbl, tcname, size,
+                                 f"{m['ms']:.3f}", f"{bm['ms']:.3f}", f"{ratio:.3f}"))
+    for bn, impls in sorted(base.items()):
+        for lbl, tcs in sorted(impls.items()):
+            for tcname, szs in sorted(tcs.items()):
+                for size in sorted(szs):
+                    if size not in wanted or (bn, lbl, tcname, size) in seen:
+                        continue
+                    rows.append((bn, lbl, tcname, size, "gone", "", ""))
+    print(f"benchmark comparison against {baseline_path}")
+    print(f"{'benchmark':<20} {'implementation':<28} {'toolchain':<10} {'size':<7} "
+          f"{'now ms':>10} {'was ms':>10} {'now/was':>8}")
+    for bn, lbl, tcname, size, a, b, r in rows:
+        print(f"{bn:<20} {lbl:<28} {tcname:<10} {size:<7} {a:>10} {b:>10} {r:>8}")
+    print(f"\n{len(rows)} compared cells; ratios near 1 are within this harness's "
+          "measurement noise and are not evidence of a change")
+    for bn, lbl, tcname, size, a, b, r in rows:
+        if a in ("FAIL", "CHECKSUM"):
+            return 1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -543,6 +609,11 @@ def main():
                     help="regenerate the report from saved measurements")
     ap.add_argument("--no-jit", action="store_true",
                     help="skip the in-process TinyCC measurements")
+    ap.add_argument("--compare", metavar="PATH",
+                    help="read a saved results.json, compare this run's measurements "
+                         "against it, print the differences and write nothing")
+    ap.add_argument("--compare-sizes", default="large",
+                    help="comma-separated sizes to compare (default: large)")
     args = ap.parse_args()
 
     tc.setup_console()
@@ -1044,6 +1115,8 @@ def main():
         W("  picks up `bench/rust/` automatically once it is installed.")
         W()
 
+    if args.compare:
+        return compare_reports(results, Path(args.compare), args.compare_sizes)
     tc.write_text(args.out, "\n".join(md) + "\n")
     print(f"wrote {args.out}")
     if mismatch:

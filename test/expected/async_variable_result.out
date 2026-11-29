@@ -1,0 +1,14 @@
+sync s7
+msg Mabc
+nums 3 5 15 25
+pkt 4 p4
+expr 60
+vararr 4 5 20
+pair Pab 27
+twovar Va 14
+generic GK 11 22
+decorated D!
+chainT 33BabcTa
+chainF 33BabcFab
+scope Sab Pab 12
+done

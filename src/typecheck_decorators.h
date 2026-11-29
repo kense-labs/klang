@@ -41,6 +41,8 @@ inline void TypeCheck::CheckDecoratorApplications() {
                 else if (st->decorator_target == DecoratorTarget::Function) required = "a synchronous K fn";
                 Error(application.at, cat("decorator ", st->qname, " requires ", required));
             }
+            if (sf && any_of(sf->params.begin(), sf->params.end(), [](const Param &p) { return p.borrows; }))
+                Error(application.at, cat("decorator ", st->qname, " cannot decorate a function with borrow parameters"));
             if (auto signature = st->decorator_signature; signature && signature->fn->has_sig) {
                 const auto &results = sf->async_body ? sf->async_rets : sf->rets;
                 const auto &sig = *signature->fn;

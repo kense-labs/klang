@@ -83,7 +83,7 @@ TinyCC 为测试生成的 C 代码提供了第三种 C 实现，能够暴露出�
 <a id="backtraces-and-bounds-checking"></a>
 ### 回溯与边界检查
 
-`config.h` 关闭了 TinyCC 自身的回溯与边界检查功能，因为它们背后的支持目标文件需要完整的 Windows SDK 头文件，而 TinyCC 并未自带这些头文件。因此，生成代码内部发生崩溃时会导致整个编译器进程直接终止，且没有符号化调用栈。由于在 ELF 和 Mach-O 目标上构建这些目标文件时不需要 `windows.h`，这两项功能其实可以仅在这两个目标平台上启用。
+`config.h` 为内存运行模式启用了 `CONFIG_TCC_BACKTRACE`（无需 `bt-exe.o` 或 `bt-log.o`，因此在暂存的 TinyCC 目录中不依赖 Windows SDK 头文件），同时保持边界检查（`CONFIG_TCC_BCHECK`）关闭。在 `k run --debug` 下，TinyCC 会根据 `#line` 记录内存中的行号与函数表，在 K 运行时检查失败（`k_fail`/`k_panic`）和原生崩溃时均输出 K 源码调用栈回溯，且 K 自身的数据栈缺页/溢出处理程序依然优先执行；普通发布模式 `k run` 不启用 `-bt`，保持零额外开销。
 
 <a id="macos"></a>
 ### macOS

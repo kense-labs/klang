@@ -21,6 +21,8 @@
 (field_declaration name: (identifier) @variable.other.member)
 (field_expression field: (identifier) @variable.other.member)
 (field_initializer name: (identifier) @variable.other.member)
+(destructuring_field field: (identifier) @variable.other.member)
+(named_argument name: (identifier) @variable.parameter)
 (storage_name field: (identifier) @variable.other.member)
 
 (namespace_declaration name: (identifier) @namespace)
@@ -54,12 +56,16 @@
 (variant_constant name: (identifier) @type)
 (variant_constant name: (scoped_identifier name: (identifier) @type))
 (primitive_type) @type.builtin
+(task_type "task" @type.builtin)
 
 (enum_variant name: (identifier) @constant)
 (variant_type variant: (identifier) @constant)
 (struct_literal variant: (identifier) @constant)
 (variant_constant variant: (identifier) @constant)
+(implicit_variant variant: (identifier) @constant)
+(implicit_variant_literal variant: (identifier) @constant)
 (variant_pattern variant: (identifier) @constant)
+(pattern_list variant: (identifier) @constant)
 (pattern_list (identifier) @constant)
 (range_pattern (identifier) @constant)
 (negative_pattern (identifier) @constant)
@@ -101,6 +107,8 @@
   "namespace"
   "block"
   "defer"
+  "errdefer"
+  "using"
   "fields"
   "decorated"
   "variants"
@@ -153,7 +161,7 @@
   "++" "--"
   "->" "=>"
   ".."
-  "?"
+  "?" "?." "??"
 ] @operator
 
 [

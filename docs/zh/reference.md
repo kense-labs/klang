@@ -2753,6 +2753,77 @@ fn main() {
 可拷贝的捕获项可以包含指向已知固定存储的只读引用，其所指对象的存活期必须长于该可调用对象的每一次拷贝。参数、返回值和目标副作用适用与借用可调用对象相同的同步契约。
 [规范 §7.6.3](k_spec.md#763-owned-callables)
 
+<a id="explicit-task-types"></a>
+### 显式任务类型
+
+`task<T>`、`task<T, U>` 和 `task<>` 表示类型擦除的单一所有权异步任务，分别产生 `T`、`(T, U)` 或无返回值。返回类型一致的不同 `async fn` 特化（以及 `native_task<T>` 句柄）可在类型注解、`return`、函数实参与条件分支处隐式装箱为 `task<...>`，也可通过 `own_task(expr)` 或 `own_task<task<...>>(expr)` 显式转换。
+
+```klang
+async fn yield_once() {}
+
+async fn fast_add(x: i64) -> i64 { return x + 1; }
+
+async fn slow_add(x: i64) -> i64 {
+    await yield_once();
+    return x + 10;
+}
+
+fn pick_work(slow: bool, x: i64) -> task<i64> {
+    if slow { return slow_add(x); }
+    return fast_add(x);
+}
+
+fn main() {
+    let a = pick_work(false, 5).join();
+    let b = pick_work(true, 5).join();
+    let dropped: task<i64> = own_task(slow_add(99));
+    dropped.cancel();
+    print(a, " ", b);
+}
+```
+
+```
+6 15
+```
+
+每个 `task<...>` 值都必须通过 `.join()`、`await`、`task_scope(...)` 或显式 `.cancel()` 精确消费一次（`.cancel()` 会在不推进任务体的前提下清理其拥有的输入资源）。装箱要求底层任务不持有借用输入，且结果类型不包含引用或切片；定长值、多返回值、`own` 线性句柄以及可变长/可变大小返回值（如 `task<u8[>..]>`）均受支持。`task` 仅在类型位置且紧邻 `<` 前作为上下文关键字解析，因此普通标识符与 `struct Task` 不受影响。
+
+<a id="composable-async-combinators"></a>
+### 可组合的异步原语
+
+`task_join(t0, t1, ...)` 与 `task_select<E>(t0, t1, ...)` 构造非阻塞、单一所有权的组合任务，可直接 `await` 于任意 `async fn` 中或嵌套在外部 `task_scope` 内，而不会阻塞驱动线程上的兄弟任务。
+
+```klang
+enum Choice {
+    First { n: i64 },
+    Second { n: i64 },
+}
+
+async fn yield_n(k: i64, v: i64) -> i64 {
+    var i: i64 = 0;
+    while i < k {
+        await yield_now();
+        i += 1;
+    }
+    return v;
+}
+
+fn main() {
+    let a, b = task_join(yield_n(2, 10), yield_n(1, 20)).join();
+    let winner = match task_select<Choice>(yield_n(4, 1), yield_n(1, 2)).join() {
+        First f => f.n,
+        Second s => s.n,
+    };
+    print(a, " ", b, " ", winner);
+}
+```
+
+```
+10 20 2
+```
+
+`task_join` 并发推进所有子任务，按实参顺序展平其返回值（支持可变长 `u8[>..]` 与多返回值子任务），并在外层取消时取消并排空全部子任务。`task_select<E>` 接收一个枚举类型 `E`（定长模式 `E` 或变长模式 `E..`），其变体数量及字段类型须与各子任务按序匹配；任一子任务完成后会立即取消并排空其余落选分支，再交付胜出变体。两个原语均要求子任务无借用输入且返回值不含所有权（子任务持有的 `own` 输入句柄或通道发送令牌会在取消时精确释放一次），并可隐式装箱为 `task<...>`。高层 `tasks::timeout`、`tasks::race`、`tasks::select2`、`tasks::select3`、`tasks::join2` 与 `tasks::join3` 封装位于 `stdlib/tasks.k`。
+
 <a id="typed-metadata-decorators"></a>
 ### 类型化元数据装饰器
 
@@ -3330,7 +3401,7 @@ false 0
 <a id="owning-c-handles"></a>
 ### 拥有型 C 句柄
 
-`own Handle` 承担着释放一个定长 C 句柄记录的义务。它使用与 `Handle` 相同的 C ABI 布局。声明为 `own` 的外部函数返回值会引入该义务，而声明为 `own` 的外部函数参数则会接管该义务。`borrow handle: Handle` 声明了一个外部函数参数，允许其在调用期间检视一个拥有型句柄。C 函数必须遵守该生命周期约束。
+`own Handle` 承担着释放一个定长 C 句柄记录的义务。它使用与 `Handle` 相同的 C ABI 布局。声明为 `own` 的外部函数返回值会引入该义务，而声明为 `own` 的外部函数参数则会接管该义务。`borrow handle: Handle` 可用于 `extern fn` 或同步 K `fn` 形参，表示在调用期间同步借用并检视一个拥有型句柄而不转移所有权；在同步 K 函数内部，`borrow` 形参只能继续转发给其他 `borrow` 形参（不可拷贝、直接访问字段、捕获或存储）。C 外部函数必须遵守该生命周期约束。
 
 <!-- fragment -->
 ```klang

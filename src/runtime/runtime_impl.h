@@ -53,6 +53,9 @@ static K_NORETURN void k_end(int code);
 
 K_API K_NORETURN void k_panic(const char *msg) {
     fprintf(stderr, "klang runtime error: %s\n", msg);
+#ifdef K_HOSTED_JIT
+    k_jit_on_error();
+#endif
     k_end(1);
 }
 
@@ -86,6 +89,9 @@ static K_NORETURN void k_fail(const void *msg, int64_t len, const char *file, in
         fwrite(msg, 1, (size_t)len, stderr);
         if (file) fprintf(stderr, " (%s:%d)\n", file, line);
         else fputc('\n', stderr);
+#ifdef K_HOSTED_JIT
+        k_jit_on_error();
+#endif
         k_end(1);
     }
     memcpy(text, lead, (size_t)pre);
@@ -102,6 +108,9 @@ static K_NORETURN void k_fail(const void *msg, int64_t len, const char *file, in
     #endif
     fwrite(text, 1, (size_t)(pre + len + loc), stderr);
     free(text);
+#ifdef K_HOSTED_JIT
+    k_jit_on_error();
+#endif
     k_end(1);
 }
 
@@ -731,21 +740,19 @@ static K_NORETURN void k_end(int code) {
    K_REGION_MIN: a smaller region is always safe, since the checks the
    compiler leaves out assume no more than K_STACK_RESERVE bytes in a
    stack, and the guard gap behind a smaller one aborts growth that much
-   sooner. Workers racing through a refusal may each halve the size once
-   more than needed, or restore a larger one for a moment; it only ever
-   settles downward. */
+   sooner. Workers racing through a refusal may retry unnecessarily, but CAS
+   prevents a stale size from undoing another worker's reduction. */
 static k_region k_make_region(k_stack *stack) {
-    size_t usable = k_region_usable;
     uint8_t *p;
     for (;;) {
+        size_t usable = k_region_size_load(&k_region_usable);
         p = k_os_reserve(usable, usable + k_region_gap);
-        if (p) break;
+        if (p) return (k_region){ p, usable, usable + k_region_gap, stack, p };
         if (usable <= K_REGION_MIN) k_panic("cannot reserve data stack address space");
-        usable /= 2;
-        usable -= usable % k_region_page;
-        k_region_usable = usable;
+        size_t reduced = usable / 2;
+        reduced -= reduced % k_region_page;
+        k_region_size_reduce(&k_region_usable, usable, reduced);
     }
-    return (k_region){ p, usable, usable + k_region_gap, stack, p };
 }
 
 K_API uint8_t *k_reserve_region(k_stack *stack) {

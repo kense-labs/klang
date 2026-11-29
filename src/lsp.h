@@ -105,11 +105,10 @@ struct Server {
         j.EndObject();
         j.Member("full", true);
         j.EndObject();
-        if (ws.diagnostics.Enabled()) {
+        if (ws.extension && ws.extension->Enabled()) {
             j.Key("experimental");
             j.BeginObject();
-            j.Member("klangCordisDiagnostics", 1);
-            j.Member("klangCordisGraph", 1);
+            ws.extension->WriteExperimentalCapabilities(j);
             j.EndObject();
         }
         j.EndObject();
@@ -119,27 +118,6 @@ struct Server {
         j.Member("version", RuntimeVersion());
         j.EndObject();
         j.EndObject();
-    }
-
-    void SelectDiagnostics(const Message &m, const Json &params) {
-        auto id = JsonStr(params.Get("provider"));
-        if (id.empty()) {
-            RespondError(m, -32602, "expected a Cordis diagnostics provider identifier");
-            return;
-        }
-        try {
-            if (ws.diagnostics.Select(id))
-                for (auto &r : ws.roots) ws.Dirty(*r, 0);
-        } catch (const cordis::GraphError &e) {
-            RespondError(m, -32000, e.msg, e.Data());
-            return;
-        }
-        Respond(m, [&](JsonOut &j) {
-            j.BeginObject();
-            j.Member("provider", ws.diagnostics.ActiveId());
-            j.EndObject();
-            return true;
-        });
     }
 
     // Whether a request asks about the documents and waits for the analysis
@@ -198,14 +176,6 @@ struct Server {
             Respond(m, [](JsonOut &) { return false; });
         } else if (method == "exit") {
             return false;
-        } else if (method == "klang/cordis/selectDiagnostics") {
-            if (!m.id.empty()) SelectDiagnostics(m, p);
-        } else if (method == "klang/cordis/graph") {
-            if (!m.id.empty()) Respond(m, [&](JsonOut &j) {
-                auto &graph = ws.diagnostics.ActiveGraph();
-                if (graph) j.Raw(graph->Document());
-                return graph.has_value();
-            });
         } else if (method == "textDocument/didOpen") {
             auto td = p.Get("textDocument");
             if (td) ws.Open(JsonStr(td->Get("uri")), JsonStr(td->Get("text")));
@@ -268,7 +238,25 @@ struct Server {
             if (r == 2) RespondError(m, -32603, error);
             else Respond(m, [&](JsonOut &j) { if (r) j.Raw(edits.s); return r == 1; });
         } else if (!m.id.empty()) {
-            RespondError(m, -32601, cat("k lsp does not handle ", method));
+            bool dirty_all = false;
+            optional<string> ext_result;
+            int err_code = 0;
+            string err_msg, err_data;
+            if (ws.extension &&
+                ws.extension->HandleRequest(method, p, dirty_all, ext_result, err_code, err_msg, err_data)) {
+                if (dirty_all)
+                    for (auto &r : ws.roots) ws.Dirty(*r, 0);
+                if (err_code != 0) {
+                    RespondError(m, err_code, err_msg, err_data);
+                } else {
+                    Respond(m, [&](JsonOut &j) {
+                        if (ext_result) j.Raw(*ext_result);
+                        return ext_result.has_value();
+                    });
+                }
+            } else {
+                RespondError(m, -32601, cat("k lsp does not handle ", method));
+            }
         }
         return true;
     }
@@ -292,10 +280,10 @@ struct Server {
     }
 };
 
-// `k lsp [--stdlib dir] [--cordis-manifest file]`, or `k lsp --probe`.
+// `k lsp [--stdlib dir]`, or `k lsp --probe`.
 inline int RunLsp(const string &exe, const vector<string> &args) {
-    string stdlib, manifest;
-    bool print_graph = false;
+    string stdlib;
+    vector<pair<string, string>> ext_opts;
     for (size_t i = 0; i < args.size(); i++) {
         if (args[i] == "--probe") {
             printf("k lsp %s\n", LSP_VERSION);
@@ -305,43 +293,39 @@ inline int RunLsp(const string &exe, const vector<string> &args) {
             stdlib = args[++i];
             continue;
         }
-        if (args[i] == "--cordis-manifest" && i + 1 < args.size() && !args[i + 1].empty()) {
-            manifest = args[++i];
-            continue;
-        }
-        if (args[i] == "--cordis-graph") {
-            print_graph = true;
-            continue;
-        }
         // The one transport there is, which clients (vscode-languageclient
         // among them) name when they start a server on stdio.
         if (args[i] == "--stdio") continue;
+        bool handled = false;
+        for (auto *ext : RegisteredCompilerExtensions()) {
+            if (ext->ParseLspOption(i, args, ext_opts)) {
+                handled = true;
+                break;
+            }
+        }
+        if (handled) continue;
         fprintf(stderr, "k lsp: unknown or incomplete option %s\n",
                 args[i].c_str());
         return 1;
     }
-    if (print_graph) {
-        try {
-            auto catalog = manifest.empty() ? cordis::Catalog() : CordisDiagnostics::ReadCatalog(manifest, exe);
-            puts(catalog.Resolve("diagnostics").Document().c_str());
-            return 0;
-        } catch (const cordis::GraphError &e) {
-            puts(cat("{\"error\":", e.Data(), "}").c_str());
-            return 1;
-        }
+    for (auto *ext : RegisteredCompilerExtensions()) {
+        if (auto rc = ext->RunLspAction(exe, ext_opts)) return *rc;
     }
     SetBinaryStdio();
     Server server(exe, stdlib);
-    if (!manifest.empty()) {
-        try {
-            server.ws.diagnostics = CordisDiagnostics::Load(manifest, exe);
-        } catch (const cordis::GraphError &e) {
-            fprintf(stderr, "k lsp: %s\n", e.msg.c_str());
-            return 1;
+    try {
+        for (auto *ext : RegisteredCompilerExtensions()) {
+            if (auto sess = ext->CreateLspSession(exe, ext_opts)) {
+                server.ws.extension = std::move(sess);
+                break;
+            }
         }
+    } catch (const CompilerExtensionError &e) {
+        fprintf(stderr, "k lsp: %s\n", e.msg.c_str());
+        return 1;
     }
     auto code = server.Run();
-    server.ws.diagnostics.Reset();
+    if (server.ws.extension) server.ws.extension->Reset();
     // The reader thread is still blocked in fgetc on stdin, holding the
     // stream's lock, which glibc's exit waits for while it closes the
     // streams: the process would never end. Every reply was flushed as it

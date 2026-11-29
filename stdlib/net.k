@@ -1,0 +1,141 @@
+// The K standard library: `net`: minimal Unix domain and TCP socket primitives
+// backed by POSIX sockets in src/runtime/runtime_os.h.
+
+namespace net;
+
+import std;
+import os;
+
+// Connect to a Unix domain stream socket. Returns a positive handle, or -1.
+extern fn connect_unix(path: const u8[:]) -> i64 = "k_net_connect_unix";
+
+// Connect to a local IPC pipe (Unix domain socket on POSIX, Named Pipe on Windows). Returns > 0 or -1.
+extern fn connect_pipe(path: const u8[:], timeout_ms: i32) -> i64 = "k_net_connect_pipe";
+
+// Connect to host:port over TCP. timeout_ms <= 0 waits for OS default. Returns > 0 or -1.
+extern fn connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64 = "k_net_connect_tcp";
+
+// Bind and listen on host:port (port 0 chooses an ephemeral port). Returns > 0 or -1.
+extern fn listen_tcp(host: const u8[:], port: i32) -> i64 = "k_net_listen_tcp";
+
+// Bound local port of a listener or socket handle, or -1.
+extern fn local_port(handle: i64) -> i32 = "k_net_local_port";
+
+// Accept one connection from listener. timeout_ms < 0 blocks; >= 0 returns 0 on timeout, -1 on error.
+extern fn accept(listener: i64, timeout_ms: i32) -> i64 = "k_net_accept";
+
+// Append up to max bytes from socket into out. Returns > 0 bytes read, 0 on EOF, -2 on timeout/would-block, -1 on error.
+extern fn read(handle: i64, out: u8[>..]&, max: i64) -> i64 = "k_net_read";
+
+// Non-blocking read of up to max bytes from socket into out. Returns > 0 bytes read, 0 on EOF, -2 on would-block, -1 on error.
+extern fn read_some(handle: i64, out: u8[>..]&, max: i64) -> i64 = "k_net_read_some";
+
+// Write bytes to socket. Returns bytes written or -1 on error.
+extern fn write(handle: i64, data: const u8[:]) -> i64 = "k_net_write";
+
+// Non-blocking write of one chunk to socket. Returns > 0 bytes written, 0 on would-block, -1 on error.
+extern fn write_some(handle: i64, data: const u8[:]) -> i64 = "k_net_write_some";
+
+// Poll handle for readability. Returns 1 if readable/EOF, 0 on timeout, -1 on error.
+extern fn poll_read(handle: i64, timeout_ms: i32) -> i32 = "k_net_poll_read";
+
+// Set socket receive/send timeouts in milliseconds (negative leaves unchanged).
+extern fn set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool = "k_net_set_timeout";
+
+// Half-close the write direction of a socket.
+extern fn shutdown_write(handle: i64) -> bool = "k_net_shutdown_write";
+
+// Close a socket or listener handle.
+extern fn close(handle: i64) = "k_net_close";
+
+// Preferred outbound IPv4 address (or 127.0.0.1 fallback).
+extern fn outbound_ip(out: u8[>..]&) -> bool = "k_net_outbound_ip";
+
+// Cancellable async TCP socket handles and operations.
+struct AcceptTask { token: u64 }
+struct ConnectTask { token: u64 }
+struct NetPollTask { token: u64 }
+
+extern fn accept_task_open(listener: i64, timeout_ms: i32) -> own AcceptTask = "k_net_accept_task_open";
+extern fn accept_task_discard(task: own AcceptTask) = "k_net_accept_task_discard";
+extern fn connect_tcp_task_open(host: const u8[:], port: i32, timeout_ms: i32) -> own ConnectTask = "k_net_connect_tcp_task_open";
+extern fn connect_tcp_task_discard(task: own ConnectTask) = "k_net_connect_tcp_task_discard";
+extern fn poll_task_open(handle: i64, events: i32, timeout_ms: i32) -> own NetPollTask = "k_net_poll_task_open";
+extern fn poll_task_discard(task: own NetPollTask) = "k_net_poll_task_discard";
+
+// Cancellable async accept. Returns > 0 socket handle, 0 on timeout, -1 on error.
+async fn accept_async(listener: i64, timeout_ms: i32) -> i64 {
+    return await native_task<i64>(accept_task_open(listener, timeout_ms));
+}
+
+// Cancellable async TCP connect. timeout_ms <= 0 waits for OS default. Returns > 0 or -1.
+async fn connect_tcp_async(host: const u8[:], port: i32, timeout_ms: i32) -> i64 {
+    return await native_task<i64>(connect_tcp_task_open(host, port, timeout_ms));
+}
+
+// Cancellable async readiness waits: 1 ready/EOF, 0 timeout, -1 error.
+async fn wait_readable_async(handle: i64, timeout_ms: i32) -> i32 {
+    return await native_task<i32>(poll_task_open(handle, 1, timeout_ms));
+}
+
+async fn wait_writable_async(handle: i64, timeout_ms: i32) -> i32 {
+    return await native_task<i32>(poll_task_open(handle, 2, timeout_ms));
+}
+
+// Cancellable async read into out. Returns > 0 bytes read, 0 on EOF, -2 on timeout, -1 on error.
+async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64 {
+    if handle <= 0 || max < 0 { return -1; }
+    if max == 0 { return 0; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    while true {
+        var wait_ms = timeout_ms;
+        if timeout_ms > 0 {
+            let rem_ns = deadline - clock_ns();
+            if rem_ns <= 0 { return -2; }
+            let rem_ms = (rem_ns + 999999) / 1000000;
+            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
+        }
+        let ready = await wait_readable_async(handle, wait_ms);
+        if ready == 0 { return -2; }
+        if ready < 0 { return -1; }
+        let n = read_some(handle, out, max);
+        if n != -2 { return n; }
+        if timeout_ms == 0 { return -2; }
+    }
+    return -1;
+}
+
+// Cancellable async write of data. Returns total bytes written, -2 on timeout before any byte, -1 on error.
+async fn write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64 {
+    if handle <= 0 { return -1; }
+    if data.len == 0 { return 0; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    var off: i64 = 0;
+    while off < data.len {
+        var wait_ms = timeout_ms;
+        if timeout_ms > 0 {
+            let rem_ns = deadline - clock_ns();
+            if rem_ns <= 0 { return if off > 0 { off } else { -2 }; }
+            let rem_ms = (rem_ns + 999999) / 1000000;
+            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
+        }
+        let ready = await wait_writable_async(handle, wait_ms);
+        if ready == 0 { return if off > 0 { off } else { -2 }; }
+        if ready < 0 { return if off > 0 { off } else { -1 }; }
+        let w = write_some(handle, data[off..]);
+        if w < 0 { return if off > 0 { off } else { -1 }; }
+        off += w;
+    }
+    return off;
+}
+
+// Write the entire slice to handle; returns false if writing fails early.
+fn write_all(handle: i64, data: const u8[:]) -> bool {
+    var off = 0;
+    while off < data.len {
+        let w = write(handle, data[off..]);
+        if w <= 0 { return false; }
+        off += w;
+    }
+    return true;
+}

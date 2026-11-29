@@ -37,7 +37,14 @@
 
 </details>
 
-研究笔记，2026 年 11 月。本文内容均尚未合入 master 分支。核心问题是：鉴于编译器输出的是 C 代码，如何在 VS Code 及其他编辑器中调试 K 程序——默认情况下，调试器看到的是这些 C 代码，使用的是 C 名称和 C 类型。本文对比了三种方案。方案 A 向 C 编译器的调试信息中写入 K 的源码行号与名称，并将调试工作交给本就支持调试适配器协议（Debug Adapter Protocol，DAP）的原生调试器，在其中通过可视化器展示 K 值。方案 B 在编译器中内置一个调试器 `k dap`，由它自行运行程序并以 K 的语义进行展示。方案 C（已在某个分支上的原型中实现）同样是一个 `k dap`，但它位于 LLDB 的适配器前端之前：由 LLDB 运行程序，编译器适配器则将 LLDB 上报的内容转换为 K 的视图。第 3 节为方案 A，第 5 节为方案 B，第 6 节为方案 C，第 7 节对三者进行对比，第 8 节给出推荐方案与构建顺序。
+状态：第 8 节的全部 6 个步骤均已实现：
+- 第 1 步：`--debug` 在生成的 C 中输出 `#line` 源码行号映射（按 K 语句固定行号，序言与胶水代码重置为 `<k-generated>`），未显式传入 `-O` 时默认采用 `-O0`，保留局部变量，并跳过尾递归与倒计数循环改写（`test/debug_lines.py`）。
+- 第 2–3 步：`k build --debug` 会在可执行文件旁生成 `<exe>.debug.json`（`k --debug --debug-map <path>` 支持独立 C 输出），记录类型布局、紧凑偏移、函数、作用域、局部变量与全局变量（`src/codegen_debugmap.h`）；`k dap`（`src/dap.h`）在标准输入/输出上提供 DAP 代理并驱动 `lldb-dap`，支持直接启动 `.k` 文件自动调试构建、展示 K 调用栈/作用域/局部变量与全局变量、按 K 类型解码值（标量、UTF-8 字符串、切片、定长/限长/可变长/变长数组、结构体、ADT、可选值与引用）、自动跳过 `<k-generated>` 并在运行时检查失败时作为异常暂停（`test/dap_protocol.py`）。VS Code 扩展已接入 `"type": "klang"` 调试配置（`K: Debug` 启动 `k dap`，`noDebug: true` 保持 `K: Run with JIT`）。
+- 第 4 步（监视与悬停表达式）：`k dap` 内置了 K 监视/悬停表达式求值器（`src/dap.h` 中的 `EvalKWatch`），支持带动态索引表达式的 K 路径（`dyn[i]`、`dyn[dyn.len - 1]`）、字面量（十进制/十六进制/二进制整数、浮点、字符串、字符、布尔、`null`、`.Variant`/`Enum.Variant`）、`as` 类型转换、一元运算（`-`、`+`、`!`、`~`、保留可展开子项的 `*` 解引用）、算术/位运算/移位/比较与相等性判断（含 UTF-8 字符串、可选值与 `null`、引用同一性及枚举标签）、短路逻辑 `&&`/`||` 以及括号，其余表达式仍自动改写为 C 名称后回退至 `lldb-dap`（`test/dap_protocol.py`）。
+- 第 5 步（Natvis）：`k --debug --natvis <path>` 基于同一份调试类型表生成 Visual Studio Natvis 可视化器 XML（覆盖切片、定长/限长数组、结构体与固定模式 ADT，`src/codegen_debugmap.h`），MSVC 下的 `k build --debug` 会自动写出 `<exe>.natvis` 并通过 `/NATVIS:` 嵌入 PDB（`test/debug_lines.py`）。
+- 第 6 步（JIT 调用栈回溯）：`cmake/libtcc.cmake` 为内存运行模式启用了 `CONFIG_TCC_BACKTRACE`（无需 `bt-exe.o`/`bt-log.o` 或 Windows SDK 头文件）；`k run --debug` 传入 `-bt64`，将 TinyCC 的符号/行号帧映射回 K 函数名与 `.k` 源码行，在运行时检查失败（`k_fail`/`k_panic`）与原生崩溃时均输出 K 调用栈回溯，同时保持 K 自身的数据栈溢出处理程序优先执行且不改变发布模式 `k run` 的零开销行为（`test/debug_lines.py`）。
+
+研究笔记，2026 年 11 月。核心问题是：鉴于编译器输出的是 C 代码，如何在 VS Code 及其他编辑器中调试 K 程序——默认情况下，调试器看到的是这些 C 代码，使用的是 C 名称和 C 类型。本文对比了三种方案。方案 A 向 C 编译器的调试信息中写入 K 的源码行号与名称，并将调试工作交给本就支持调试适配器协议（Debug Adapter Protocol，DAP）的原生调试器，在其中通过可视化器展示 K 值。方案 B 在编译器中内置一个调试器 `k dap`，由它自行运行程序并以 K 的语义进行展示。方案 C（已在某个分支上的原型中实现）同样是一个 `k dap`，但它位于 LLDB 的适配器前端之前：由 LLDB 运行程序，编译器适配器则将 LLDB 上报的内容转换为 K 的视图。第 3 节为方案 A，第 5 节为方案 B，第 6 节为方案 C，第 7 节对三者进行对比，第 8 节给出推荐方案与构建顺序。
 
 <a id="0-summary"></a>
 ## 0. 概要

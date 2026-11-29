@@ -114,6 +114,26 @@ static inline bool k_foreign_task_arm(const k_foreign_task *op, const k_task_wak
     return extension->arm && extension->arm(op->frame, waker);
 }
 
+/* Type-erased K task descriptor backing explicit `task<...>` values.
+   Each concrete boxing site allocates `{ k_erased_task_hdr hdr; <frame> inner; }`
+   and releases it once in `finish`. */
+typedef struct k_erased_task_vtable {
+    k_task_poll (*poll)(void *box, void *dst_frame, int64_t sp, const void *at);
+    void (*request_cancel)(void *box);
+    bool (*drain)(void *box, int64_t sp, const void *at);
+    void (*finish)(void *box, k_task_state state, bool started, int64_t sp, const void *at);
+    bool (*arm)(void *box, const k_task_waker *waker);
+} k_erased_task_vtable;
+
+typedef struct k_erased_task_hdr {
+    const k_erased_task_vtable *vt;
+} k_erased_task_hdr;
+
+static inline void k_erased_task_cancel(uint64_t token, int64_t sp, const void *at) {
+    k_erased_task_hdr *h = (k_erased_task_hdr *)(uintptr_t)token;
+    if (h && h->vt && h->vt->finish) h->vt->finish(h, K_TASK_CANCELLED, false, sp, at);
+}
+
 typedef struct k_task_scope k_task_scope;
 typedef struct k_task {
     const k_task_ops *ops;

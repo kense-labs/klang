@@ -3784,6 +3784,101 @@ Parameters, results and target effects use the same synchronous
 contract as borrowed callables.
 [Spec §7.6.3](k_spec.md#763-owned-callables)
 
+### Explicit task types
+
+`task<T>`, `task<T, U>`, and `task<>` name type-erased, single-owner
+asynchronous tasks producing `T`, `(T, U)`, or no result. Different
+`async fn` specializations (and `native_task<T>` handles) with matching
+results coerce implicitly to `task<...>` at annotations, returns,
+arguments, and branches, or convert explicitly with `own_task(expr)` or
+`own_task<task<...>>(expr)`.
+
+```klang
+async fn yield_once() {}
+
+async fn fast_add(x: i64) -> i64 { return x + 1; }
+
+async fn slow_add(x: i64) -> i64 {
+    await yield_once();
+    return x + 10;
+}
+
+fn pick_work(slow: bool, x: i64) -> task<i64> {
+    if slow { return slow_add(x); }
+    return fast_add(x);
+}
+
+fn main() {
+    let a = pick_work(false, 5).join();
+    let b = pick_work(true, 5).join();
+    let dropped: task<i64> = own_task(slow_add(99));
+    dropped.cancel();
+    print(a, " ", b);
+}
+```
+
+```
+6 15
+```
+
+Every `task<...>` value must be consumed exactly once by `.join()`,
+`await`, `task_scope(...)`, or explicit `.cancel()` (which releases any
+owned inputs without polling the body). Boxing requires the underlying
+task to hold no borrowed inputs, and result types may not contain
+references or slices, while fixed values, multi-return tuples, `own`
+linear handles, and resizable/variable-size results (`task<u8[>..]>`)
+are all supported. `task` is contextual in type position before `<`, so
+identifiers and `struct Task` remain ordinary names.
+
+### Composable async combinators
+
+`task_join(t0, t1, ...)` and `task_select<E>(t0, t1, ...)` build
+non-blocking, single-owner composite tasks that can be awaited inside any
+`async fn` or nested inside an outer `task_scope` without starving sibling
+tasks on the driving thread.
+
+```klang
+enum Choice {
+    First { n: i64 },
+    Second { n: i64 },
+}
+
+async fn yield_n(k: i64, v: i64) -> i64 {
+    var i: i64 = 0;
+    while i < k {
+        await yield_now();
+        i += 1;
+    }
+    return v;
+}
+
+fn main() {
+    let a, b = task_join(yield_n(2, 10), yield_n(1, 20)).join();
+    let winner = match task_select<Choice>(yield_n(4, 1), yield_n(1, 2)).join() {
+        First f => f.n,
+        Second s => s.n,
+    };
+    print(a, " ", b, " ", winner);
+}
+```
+
+```
+10 20 2
+```
+
+`task_join` advances every child concurrently, flattens their results in
+argument order (including resizable `u8[>..]` and multi-return children),
+and cancels and drains all children if the enclosing task cancels.
+`task_select<E>` requires an enum `E` (fixed-mode `E` or variable-mode
+`E..`) whose variants match the task arguments in order and arity; as soon
+as one child completes, every losing child is cancelled and drained before
+the winning variant is returned. Both primitives require borrow-free tasks
+with non-owning results (owned inputs such as C handles or channel send
+tokens are released cleanly on cancellation) and box implicitly into
+`task<...>`. Higher-level `tasks::timeout`, `tasks::race`, `tasks::select2`,
+`tasks::select3`, `tasks::join2`, and `tasks::join3` wrappers live in
+`stdlib/tasks.k`.
+
 ### Typed metadata decorators
 
 A decorator declares typed configuration fields and the kind of function
@@ -4572,8 +4667,11 @@ through it would be links the checker never proved. The byte contract is in
 `own Handle` carries the obligation to release a fixed-size C handle record.
 It uses the same C ABI layout as `Handle`. An extern result declared `own`
 introduces the obligation, and an extern parameter declared `own` takes it.
-`borrow handle: Handle` declares an extern argument that may inspect an owned
-handle for the duration of the call. The C function must honor that lifetime.
+`borrow handle: Handle` declares a parameter on an `extern fn` or a synchronous
+K `fn` that inspects an owned handle for the duration of the call without taking
+ownership. Inside a synchronous K function, a `borrow` parameter may only be
+forwarded to another `borrow` parameter (never copied, read as raw fields,
+captured, or stored). A C `extern fn` must honor that lifetime.
 
 <!-- fragment -->
 ```klang

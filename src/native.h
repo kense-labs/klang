@@ -396,25 +396,131 @@ inline bool BuildCMakePart(const Ast &ast, int pkg, const Builder &b, bool wantj
     return true;
 }
 
-// What the files at `paths` are now, as far as a rebuild cares: a hash of
-// each one's path, last write time and size. The times are only compared
-// for equality, since libstdc++'s file clock counts today's as negative.
+// A source input is its path and contents. Size and timestamps cannot detect
+// an in-place, equal-length edit, much less a header included by that source.
 inline string FilesHash(const vector<string> &paths) {
-    string s;
-    for (auto &p : paths) {
-        std::error_code tec, sec;
-        auto t = filesystem::last_write_time(filesystem::path(p), tec);
-        auto size = filesystem::file_size(filesystem::path(p), sec);
-        Append(s, p, "\n", tec ? 0 : (int64_t)t.time_since_epoch().count(), " ",
-               sec ? 0 : (uint64_t)size, "\n");
-    }
-    return Hex8(s);
+    string input = "native-source-contents-v1\n";
+    for (auto &p : paths)
+        Append(input, p, '\0', Sha256File(p).value_or("missing"), '\0');
+    return Sha256(input);
 }
 
 inline string ReadStamp(const string &path) {
     string s;
     LoadFile(path, s);
     return s;
+}
+
+// The persistent dependency format is a sequence of byte-length-prefixed
+// absolute paths. It is independent of make's quoting and of the language in
+// which MSVC prints its /showIncludes prefix.
+inline bool WriteDependencies(const string &path, const set<string> &dependencies) {
+    string text;
+    for (auto &dependency : dependencies)
+        Append(text, dependency.size(), ':', dependency, '\n');
+    return WriteFileIfChanged(path, text);
+}
+
+inline bool ReadDependencies(const string &path, set<string> &dependencies) {
+    string text;
+    if (!LoadFile(path, text)) return false;
+    for (size_t pos = 0; pos < text.size();) {
+        auto colon = text.find(':', pos);
+        if (colon == string::npos || colon == pos) return false;
+        size_t size = 0;
+        auto parsed = std::from_chars(text.data() + pos, text.data() + colon, size);
+        if (parsed.ec != std::errc {} || parsed.ptr != text.data() + colon ||
+            size > text.size() - colon - 1) return false;
+        auto start = colon + 1, end = start + size;
+        if (end >= text.size() || text[end] != '\n') return false;
+        dependencies.insert(text.substr(start, size));
+        pos = end + 1;
+    }
+    return true;
+}
+
+inline bool MakeDependencies(string_view text, const string &source, set<string> &dependencies) {
+    bool target = true, escape = false;
+    string word;
+    auto word_end = [&] {
+        if (word.empty()) return;
+        if (target) {
+            if (word == ":") target = false;
+            else if (word.back() == ':') target = false;
+        } else if (word != ":") {
+            dependencies.insert(AbsolutePath(word));
+        }
+        word.clear();
+    };
+    for (size_t i = 0; i < text.size(); ++i) {
+        char c = text[i];
+        if (escape) {
+            if (c != '\n' && c != '\r') word += c;
+            escape = false;
+        } else if (c == '\\') {
+            escape = true;
+        } else if (c == '$' && i + 1 < text.size() && text[i + 1] == '$') {
+            word += '$';
+            ++i;
+        } else if (isspace((unsigned char)c)) {
+            word_end();
+        } else {
+            if (target && c == ':') {
+                word_end();
+                target = false;
+            } else {
+                word += c;
+            }
+        }
+    }
+    if (escape) return false;
+    word_end();
+    dependencies.insert(AbsolutePath(source));
+    return !target;
+}
+
+inline bool MsvcDependencies(const string &logfile, const string &source,
+                             set<string> &dependencies) {
+    string text;
+    if (!LoadFile(logfile, text)) return false;
+    for (size_t pos = 0; pos <= text.size();) {
+        auto end = text.find('\n', pos);
+        if (end == string::npos) end = text.size();
+        string_view line(text.data() + pos, end - pos);
+        while (!line.empty() && isspace((unsigned char)line.back())) line.remove_suffix(1);
+        for (size_t start = 0; start < line.size(); ++start) {
+            if (start && !isspace((unsigned char)line[start - 1])) continue;
+            string candidate(line.substr(start));
+            std::error_code ec;
+            if (filesystem::is_regular_file(filesystem::path(candidate), ec)) {
+                dependencies.insert(AbsolutePath(candidate));
+                break;
+            }
+        }
+        pos = end + 1;
+    }
+    dependencies.insert(AbsolutePath(source));
+    return true;
+}
+
+inline void SaveDependencies(const Builder &b, const string &source, const string &object,
+                             const string &logfile, const string &depfile) {
+    set<string> dependencies;
+    bool valid = b.tc.style == "msvc" ? MsvcDependencies(logfile, source, dependencies)
+                                      : MakeDependencies(ReadStamp(depfile), source, dependencies) &&
+                                         !ReadStamp(depfile).empty();
+    if (!valid || !WriteDependencies(depfile, dependencies))
+        throw CompileError { cat("cannot record native header dependencies for ", object) };
+}
+
+inline optional<string> DependenciesHash(const vector<string> &depfiles) {
+    set<string> dependencies;
+    for (auto &path : depfiles)
+        if (!ReadDependencies(path, dependencies)) return {};
+    string input = "native-header-dependencies-v1\n";
+    for (auto &path : dependencies)
+        Append(input, path, '\0', Sha256File(path).value_or("missing"), '\0');
+    return Sha256(input);
 }
 
 inline bool NativeSharedOutput(const filesystem::path &path) {
@@ -488,8 +594,16 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     }
     // The stamp: what the build was made from, then whether it holds the
     // JIT library besides everything an AOT build has.
-    auto made = entry.empty() ? cat(b.tc.id, "\n", FilesHash(inputs), "\n", Hex8(sidecartext), "\n",
-                                    Hex8(externtext), "\n", Hex8(KlangHeader()), "\n")
+    vector<string> depfiles;
+    if (entry.empty() && p.cmake_target.empty())
+        for (auto &src : p.csources) {
+            auto name = cat(PathStem(src), "-", Hex8(src));
+            depfiles.push_back(cat(dir, "/", name, b.tc.style == "msvc" ? ".obj.d" : ".o.d"));
+        }
+    auto dependencies = depfiles.empty() ? optional<string>("managed\n") : DependenciesHash(depfiles);
+    auto made = entry.empty() ? cat("native-local-v2\n", b.tc.id, "\n", FilesHash(inputs), "\n",
+                                    Sha256(sidecartext), "\n", Sha256(externtext), "\n",
+                                    Sha256(KlangHeader()), "\n", dependencies.value_or("unread"), "\n")
                               : cat(entry.filename().string(), "\n");
     auto aotstamp = cat(made, "aot\n"), jitstamp = cat(made, "jit\n");
     auto stampfile = cat(dir, "/stamp");
@@ -510,6 +624,16 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
         make_dir(dir);
         lock.emplace(cat(dir, "/build.lock"),
                      cat("waiting for another klang building the package ", p.name, "'s C"));
+        // A predecessor may have created the dependency files while this
+        // process waited. Recompute the key before deciding whether to build.
+        if (!depfiles.empty()) {
+            dependencies = DependenciesHash(depfiles);
+            made = cat("native-local-v2\n", b.tc.id, "\n", FilesHash(inputs), "\n",
+                       Sha256(sidecartext), "\n", Sha256(externtext), "\n", Sha256(KlangHeader()),
+                       "\n", dependencies.value_or("unread"), "\n");
+            aotstamp = cat(made, "aot\n");
+            jitstamp = cat(made, "jit\n");
+        }
         have = ReadStamp(stampfile);
         if (serves(have)) return true;
     }
@@ -533,7 +657,8 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     // Where only the JIT library is missing, the objects already made from
     // these inputs serve as they are: a link in another process may be
     // reading them.
-    auto objectsbuilt = (have == aotstamp || have == jitstamp) && PathExists(out.rsp);
+    auto objectsbuilt = (have == aotstamp || have == jitstamp) && PathExists(out.rsp) &&
+                        (depfiles.empty() || dependencies.has_value());
     // The flags the package's C compiles with: its includes, defines and
     // flags for this style; position independent where a shared library
     // needs it.
@@ -552,10 +677,17 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
         // directories may share a name.
         auto name = cat(PathStem(src), "-", Hex8(src));
         auto obj = cat(dir, "/", name, msvc ? ".obj" : ".o");
-        if (!objectsbuilt &&
-            !b.CompileObject(src, obj, cat("compiling ", src, " for the package ", p.name),
-                             cat(dir, "/", name, ".cc.log"), flags))
-            return false;
+        auto log = cat(dir, "/", name, ".cc.log");
+        auto depfile = cat(obj, ".d");
+        if (!objectsbuilt) {
+            if (!b.CompileObject(src, obj, cat("compiling ", src, " for the package ", p.name),
+                                 log, flags, true, depfile)) {
+                std::error_code ec;
+                filesystem::remove(depfile, ec);
+                return false;
+            }
+            if (!b.opts.dryrun) SaveDependencies(b, src, obj, log, depfile);
+        }
         objects.push_back(obj);
     }
     vector<string> libs;
@@ -584,6 +716,16 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
         if (!b.LinkShared(objects, libs, out.jitlib, dir, cat(dir, "/jit.cc.log"),
                           cat("building the package ", p.name, "'s library for the JIT")))
             return false;
+    }
+    if (!depfiles.empty() && !b.opts.dryrun) {
+        auto built = DependenciesHash(depfiles);
+        if (!built) throw CompileError { cat("cannot read native dependencies for the package ", p.name) };
+        made = cat("native-local-v2\n", b.tc.id, "\n", FilesHash(inputs), "\n", Sha256(sidecartext),
+                   "\n", Sha256(externtext), "\n", Sha256(KlangHeader()), "\n", *built, "\n");
+        aotstamp = cat(made, "aot\n");
+        jitstamp = cat(made, "jit\n");
+        if (DependenciesHash(depfiles) != built)
+            throw CompileError { cat("native inputs changed while publishing the package ", p.name) };
     }
     if (!b.opts.dryrun && !WriteFileIfChanged(stampfile, wantjit ? jitstamp : aotstamp))
         throw CompileError { cat("cannot publish ", stampfile) };

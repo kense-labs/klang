@@ -692,9 +692,9 @@ static char *rt_elfsym(rt_context *rc, addr_t wanted_pc, addr_t *func_addr)
 
 typedef struct bt_info
 {
-    char file[100];
+    char file[1024];
     int line;
-    char func[100];
+    char func[256];
     addr_t func_pc;
 } bt_info;
 
@@ -1210,6 +1210,27 @@ static int rt_error(rt_frame *f, const char *fmt, ...)
     va_end(ap);
     return ret;
 }
+
+#ifndef CONFIG_TCC_BACKTRACE_ONLY
+static int tcc_bt_invoke(rt_frame *f, const char *fmt, ...)
+{
+    va_list ap;
+    int ret;
+    va_start(ap, fmt);
+    ret = _tcc_backtrace(f, fmt, ap);
+    va_end(ap);
+    return ret;
+}
+
+LIBTCCAPI int tcc_backtrace_from(void *fp, void *ip, const char *msg)
+{
+    rt_frame f;
+    f.fp = (addr_t)fp;
+    f.ip = (addr_t)ip;
+    f.sp = 0;
+    return tcc_bt_invoke(&f, "%s", msg ? msg : "");
+}
+#endif
 
 /* ------------------------------------------------------------- */
 

@@ -209,3 +209,28 @@ require('conform').setup({
 
 or `formatter = { command = "k", args = ["format", "-"] }` in Helix's
 `[[language]]` entry.
+
+## Debugging
+
+`k dap` implements the Debug Adapter Protocol on stdin/stdout over `lldb-dap`,
+reading the `<exe>.debug.json` layout map emitted by `k build --debug`:
+
+- **VS Code**: Select the **K: Debug** launch configuration (`"type": "klang"`,
+  `"request": "launch"`, `"program": "${file}"`) to build with `--debug` and
+  debug directly in `.k` files with K frames, scoped locals/globals, decoded K
+  values (strings, arrays, structs, ADTs, optionals/refs), watch/hover paths,
+  and automatic pauses on failed K checks. Keep `"noDebug": true` (**K: Run
+  with JIT**) for fast terminal runs.
+- **Neovim / Helix / Emacs**: Point any DAP client (`nvim-dap`, `dap-mode`,
+  etc.) at `["k", "dap"]` and pass `program = "/path/to/main.k"`. Run
+  `k dap --probe` to verify `lldb-dap` is available (or set `K_LLDB_DAP`).
+
+`k build --debug` also works directly with native debuggers (LLDB, GDB, or
+Visual Studio / `cppvsdbg`) because it emits `#line` mappings back to `.k`
+source lines, keeps locals, and defaults K's inliner to `-O0`:
+
+```sh
+k build --debug -o build/app main.k
+lldb -o "settings set target.process.thread.step-avoid-regexp ^k_" \
+     -o "b main.k:12" -o run ./build/app
+```

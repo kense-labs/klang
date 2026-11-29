@@ -47,7 +47,7 @@ struct Workspace {
     vector<string> stdlibdirs;
     map<string, Document> open;     // By PathKey.
     vector<unique_ptr<Root>> roots;
-    CordisDiagnostics diagnostics;
+    unique_ptr<LspExtensionSession> extension;
     // The commands the client runs itself, which code lenses may name: the
     // protocol has no way to ask, so its initialization options list them
     // (`commands`).
@@ -290,7 +290,7 @@ struct Workspace {
     // replaces the analysis queries read. A cancelled one leaves the root
     // dirty for the next; one not cancellable runs to its end.
     void Analyze(Root &r, bool cancellable = true) {
-        auto provider = diagnostics.Pin();
+        auto inspector = extension ? extension->PinInspector() : LspExtensionSession::PinnedInspector();
         auto an = make_unique<Analysis>();
         an->ast = make_unique<Ast>();
         auto &ast = *an->ast;
@@ -337,15 +337,21 @@ struct Workspace {
             return;
         }
         vector<Diagnostic> additions;
-        if (provider) {
-            additions = CordisDiagnostics::Inspect(*provider, r.path, ast, an->diags);
+        string extra_source;
+        if (inspector) {
+            vector<ExtensionSourceFile> files;
+            files.reserve(ast.sources.size());
+            for (auto &[path, contents] : ast.sources) files.push_back({ path, *contents });
+            auto res = inspector(r.path, files, an->diags);
             if (cancellable && rpc.cancel.load(memory_order_relaxed)) return;
+            additions = std::move(res.additions);
+            extra_source = std::move(res.source);
         }
         r.dirty = false;
         r.files.clear();
         for (auto &[path, text] : ast.sources) r.files.insert(PathKey(path));
         if (!an->indexed) an->IndexFiles();
-        Publish(r, *an, additions, provider ? cat("cordis/", provider->id) : string());
+        Publish(r, *an, additions, extra_source);
         if (an->parsed || !r.analysis) {
             if (!an->built) an->Build();
             Reap(std::move(r.analysis));

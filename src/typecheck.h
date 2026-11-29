@@ -1267,6 +1267,8 @@ struct TypeCheck {
     bool TaskSealedHolder(TypeExpr *t);
     bool TaskResizeInput(TypeExpr *t);
     bool TaskInputLifetime(const VarDef *v, const FnSpec *spec);
+    bool TaskInputDisjointFromLocal(const VarDef *env, const VarDef *local, bool exact,
+                                    const FnSpec *spec);
     bool TaskSharedStorage(TypeExpr *t);
     VarDef *TaskBorrowOwner(Node *at, const RootAlt &origin, string_view message,
                            TypeExpr *holder = nullptr, bool holder_contents = false);
@@ -2330,6 +2332,12 @@ struct TypeCheck {
     Val CheckNamedCall(Call *c, Ident *id, TypeExpr *expected);
     Val CheckTaskScope(Call *c, TypeExpr *expected);
     Val CheckNativeTask(Call *c);
+    Val CheckTaskConversion(Call *c, TypeExpr *expected);
+    Val CheckTaskCombinator(Call *c, bool is_select);
+    FnSpec *ResolveTaskJoinSpec(TypeExpr *task_type, Node *at);
+    bool BoxTaskTo(Node *at, TypeExpr *src, TypeExpr *dst,
+                   FnSpec *&child_join, FnSpec *&erased_join, string &why);
+    void ValidateErasedTaskType(TypeExpr *type, Line line);
     Val CheckCallableConversion(Call *c, TypeExpr *expected, bool owning);
     void CheckDecoratorApplications();
     void CheckDecoratorResults();
@@ -2676,6 +2684,8 @@ struct TypeCheck {
     // its lexical function's containers while being checked in another frame.
     vector<StoreEvent> storeevents;
     Node *fitnode = nullptr;         // The node MustFit is fitting, for RecordStore.
+    FnSpec *fitbox_child = nullptr;  // Pending task boxing set by FitsAt, committed by MustFit.
+    FnSpec *fitbox_erased = nullptr;
     // The deepest root among the references a literal under construction
     // holds: its holder root (§9.2). Each literal owns its accumulator, so
     // checking a nested literal cannot replace its enclosing literal's facts.
@@ -3094,6 +3104,8 @@ struct TypeCheck {
             tc.cur = cur;
             tc.reachable = true;
             tc.fitnode = nullptr;
+            tc.fitbox_child = nullptr;
+            tc.fitbox_erased = nullptr;
             tc.lastcallrets.clear();
             for (auto i = fnspecs; i < tc.ast.fnspecs.size(); i++) {
                 auto sp = tc.ast.fnspecs[i];
@@ -3385,7 +3397,7 @@ struct TypeCheck {
         vector<SFunction *> todo;
         for (auto sf : ast.functions) {
             if (!sf->specs.empty() || sf->isthread || sf->isnested || sf->isextern || !sf->body ||
-                sf->task_stage || sf->decorator_public)
+                sf->task_join || sf->task_stage || sf->decorator_public)
                 continue;
             if (sf->IsGeneric()) todo.push_back(sf);
         }

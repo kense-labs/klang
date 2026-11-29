@@ -235,6 +235,7 @@ inline bool TypeCheck::RefMayPointInto(VarDef *v, VarDef *root, bool growonly, T
                 if (ClassReadMayPointInto(a.root, root, bound)) return true;
                 continue;
             }
+            if (TaskInputDisjointFromLocal(a.root, root, !bound, CurRealFrame().spec)) continue;
             if (a.root == root || (!a.exact && Depth(a.root) >= Depth(root))) return true;
         }
     }
@@ -2685,8 +2686,8 @@ inline void TypeCheck::CheckVarDecl(VarDecl *vd, bool global) {
             Error(vd, cat("struct destructuring requires a struct value, got ", TypeStr(sv.type)));
         if (st->struc->st->isroot)
             Error(vd, "root owner structs cannot be destructured");
-        if (st->struc->st->closure || st->struc->st->callable_arity >= 0)
-            Error(vd, "closure and callable structs cannot be destructured");
+        if (st->struc->st->closure || st->struc->st->callable_arity >= 0 || st->struc->st->task_frame)
+            Error(vd, "closure, callable, and task structs cannot be destructured");
         auto inst = GetStructInst(st);
         const auto &fields = st->struc->st->fields;
         vd->destruct_indices.resize(vd->names.size(), -1);

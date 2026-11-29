@@ -19,18 +19,19 @@
 // that reads `if x {` as a struct literal fails at the missing body.
 
 const PREC = {
-  OR: 1,
-  AND: 2,
-  EQUALITY: 3,
-  COMPARE: 4,
-  BIT_OR: 5,
-  BIT_XOR: 6,
-  BIT_AND: 7,
-  SHIFT: 8,
-  ADDITIVE: 9,
-  MULTIPLICATIVE: 10,
-  UNARY: 11,
-  POSTFIX: 12,
+  COALESCE: 1,
+  OR: 2,
+  AND: 3,
+  EQUALITY: 4,
+  COMPARE: 5,
+  BIT_OR: 6,
+  BIT_XOR: 7,
+  BIT_AND: 8,
+  SHIFT: 9,
+  ADDITIVE: 10,
+  MULTIPLICATIVE: 11,
+  UNARY: 12,
+  POSTFIX: 13,
 };
 
 const PRIMITIVE_TYPES = [
@@ -72,6 +73,7 @@ function functionSignature($) {
 // expression grammar's operands, or a `const if` condition's.
 function binaryExpressions(operand) {
   const table = [
+    ['??', PREC.COALESCE],
     ['||', PREC.OR],
     ['&&', PREC.AND],
     ['==', PREC.EQUALITY],
@@ -130,6 +132,20 @@ module.exports = grammar({
     // `const if (a` against the parenthesized expression a condition's
     // operand may also be: both parse, and the condition's reading wins.
     [$._const_condition, $._value_expression],
+    // `async { ... }` against `if async { ... }` (where `async` is an identifier).
+    [$.async_block, $._expression_name],
+    // `using (expr) { ... }` against `using(val)` (where `using` is a function name).
+    [$.using_expression, $._expression_name],
+    // `errdefer stmt` against `errdefer` used as an identifier.
+    [$.defer_statement, $._expression_name],
+    // `async { ... }` as a statement vs. a value/postfix primary (`async { ... }.join()`).
+    [$._block_ended_expression, $._primary_expression],
+    // `using let x = expr;` against `using let x = expr { ... }`.
+    [$._qualified_name, $.using_binding],
+    // `if c == .Green { 1 }` against `.Circle { r: 6 }`.
+    [$.implicit_variant, $.implicit_variant_literal],
+    // `await f<T>(x)` against `(await f) < y`.
+    [$._await_target, $._await_call],
   ],
 
   rules: {
@@ -149,6 +165,16 @@ module.exports = grammar({
       $.function_declaration,
       $.extern_block,
       $.variable_declaration,
+      $.const_for_statement,
+      $.const_if_statement,
+      $.guard_statement,
+      $.defer_statement,
+      $.assignment_statement,
+      $.increment_statement,
+      $.expression_statement,
+      $._block_ended_expression,
+      prec(1, alias($._trailing_call, $.call_expression)),
+      $.empty_statement,
     ),
 
     namespace_declaration: $ => seq('namespace', field('name', $.identifier), ';'),
@@ -355,14 +381,25 @@ module.exports = grammar({
       field('type', $._type),
     ),
 
-    // Globals and locals; `.=` binds a reference.
+    // Globals and locals; `.=` binds a reference; supports `using` and `{ a, b: c }` destructuring.
     variable_declaration: $ => seq(
+      optional('using'),
       optional(seq('reusable', optional(seq('[', ']')))),
       choice('let', 'var', 'const'),
-      sep1(field('name', $._qualified_name), ','),
+      choice(
+        sep1(field('name', $._qualified_name), ','),
+        field('pattern', $.destructuring_pattern),
+      ),
       optional(seq(':', field('type', $._type))),
       optional(seq(choice('=', '.='), sep1(field('value', $._expression), ','))),
       ';',
+    ),
+
+    destructuring_pattern: $ => seq('{', commaSep1($.destructuring_field), '}'),
+
+    destructuring_field: $ => seq(
+      field('field', $.identifier),
+      optional(seq(':', field('binding', $.identifier))),
     ),
 
     // --- Types ---
@@ -384,6 +421,7 @@ module.exports = grammar({
 
     _postfix_type: $ => choice(
       $.primitive_type,
+      $.task_type,
       $.named_type,
       $.function_type,
       $.parenthesized_type,
@@ -404,6 +442,8 @@ module.exports = grammar({
     )),
 
     type_arguments: $ => seq('<', commaSep1($._type), '>'),
+
+    task_type: $ => prec(2, seq('task', '<', optional(commaSep1($._type)), '>')),
 
     function_type: $ => {
       const signature = functionSignature($);
@@ -521,10 +561,9 @@ module.exports = grammar({
       choice(';', seq('else', field('alternative', $.block))),
     ),
 
-    // Runs its body when the block it is in ends: a block, or one of the
-    // statements that start with an expression.
+    // Runs its body when the block it is in ends (`defer`, or `errdefer` on error unwind).
     defer_statement: $ => seq(
-      'defer',
+      choice('defer', 'errdefer'),
       field('body', choice(
         $.assignment_statement,
         $.increment_statement,
@@ -622,10 +661,36 @@ module.exports = grammar({
       $.if_expression,
       $.match_expression,
       $.block_expression,
+      $.using_expression,
+      $.async_block,
       $.block,
       $.while_expression,
       $.loop_expression,
       $.for_expression,
+    ),
+
+    // `using (let/var x = expr) { ... }`, `using (expr) { ... }`, or `using let/var x = expr { ... }`.
+    using_expression: $ => seq(
+      'using',
+      choice(
+        seq('(', choice($.using_binding, field('value', $._expression)), ')'),
+        $.using_binding,
+      ),
+      field('body', $.block),
+    ),
+
+    using_binding: $ => seq(
+      choice('let', 'var'),
+      field('name', $.identifier),
+      optional(seq(':', field('type', $._type))),
+      choice('=', '.='),
+      field('value', $._expression),
+    ),
+
+    async_block: $ => seq(
+      'async',
+      optional(seq('->', field('result', $._type))),
+      field('body', $.block),
     ),
 
     _jump_expression: $ => choice(
@@ -666,10 +731,20 @@ module.exports = grammar({
       $.array_literal,
       $.struct_literal,
       $.variant_constant,
+      $.implicit_variant,
+      $.implicit_variant_literal,
       $.closure_expression,
+      $.async_block,
     ),
 
-    _expression_name: $ => choice($.identifier, alias('await', $.identifier), $.scoped_identifier),
+    _expression_name: $ => choice(
+      $.identifier,
+      alias('await', $.identifier),
+      alias('async', $.identifier),
+      alias('using', $.identifier),
+      alias('errdefer', $.identifier),
+      $.scoped_identifier,
+    ),
 
     binary_expression: $ => binaryExpressions($._value_expression),
 
@@ -680,11 +755,18 @@ module.exports = grammar({
 
     await_expression: $ => prec(PREC.UNARY, seq(
       'await',
-      field('operand', choice($.identifier, alias($._await_call, $.call_expression))),
+      field('operand', choice(
+        $._await_target,
+        alias($._await_call, $.call_expression),
+        $.async_block,
+      )),
     )),
 
+    _await_target: $ => choice($.identifier, $.scoped_identifier),
+
     _await_call: $ => seq(
-      field('function', $.identifier),
+      field('function', choice($.identifier, $.scoped_identifier)),
+      optional(field('type_arguments', $.type_arguments)),
       field('arguments', $.argument_list),
     ),
 
@@ -715,7 +797,9 @@ module.exports = grammar({
       prec.dynamic(1, seq(field('function', $.field_expression), field('type_arguments', $.type_arguments))),
     ),
 
-    argument_list: $ => seq('(', commaSep($._expression), ')'),
+    argument_list: $ => seq('(', commaSep(choice($.named_argument, $._expression)), ')'),
+
+    named_argument: $ => seq(field('name', $.identifier), ':', field('value', $._expression)),
 
     // `{ x => … }`, `{ a, b: T => … }`, or `{ … }` with an implicit `it`.
     function_value: $ => seq(
@@ -754,7 +838,7 @@ module.exports = grammar({
 
     field_expression: $ => prec(PREC.POSTFIX, seq(
       field('value', $._postfix_expression),
-      '.',
+      choice('.', '?.'),
       field('field', $.identifier),
     )),
 
@@ -787,11 +871,20 @@ module.exports = grammar({
       field('variant', $.identifier),
     ),
 
-    // A trailing `..` fills in every field not given.
+    // `.Variant` or `.Variant { ... }`, enum shorthand inferred from context.
+    implicit_variant: $ => seq('.', field('variant', $.identifier)),
+
+    implicit_variant_literal: $ => seq(
+      '.',
+      field('variant', $.identifier),
+      field('body', $.initializer_list),
+    ),
+
+    // A trailing `..` fills in defaults; `..base` copies remaining fields from `base`.
     initializer_list: $ => seq(
       '{',
       repeat(seq($._initializer, ',')),
-      optional(choice($._initializer, '..')),
+      optional(choice($._initializer, seq('..', optional($._expression)))),
       '}',
     ),
 
@@ -857,14 +950,15 @@ module.exports = grammar({
 
     wildcard_pattern: _ => '_',
 
-    // A lone variant binding its payload: `Circle c`, `Circle &c`.
+    // A lone variant binding its payload: `Circle c`, `.Circle c`, `Circle &c`.
     variant_pattern: $ => seq(
+      optional('.'),
       field('variant', $.identifier),
       optional('&'),
       field('binding', $.identifier),
     ),
 
-    // Variants, constants, literals, and ranges: `A, B`, `1..9, -1`.
+    // Variants, constants, literals, and ranges: `A, B`, `.Red, .Blue`, `1..9, -1`.
     pattern_list: $ => sep1(choice($._pattern_bound, $.range_pattern), ','),
 
     range_pattern: $ => seq(
@@ -875,6 +969,7 @@ module.exports = grammar({
 
     _pattern_bound: $ => choice(
       $._expression_name,
+      seq('.', field('variant', $.identifier)),
       $.int_literal,
       $.char_literal,
       $.negative_pattern,

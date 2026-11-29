@@ -84,6 +84,38 @@ def check_native_rebuild(exe, base, *, jit):
         expect([exe, "build", "-o", app, source], None, "k build after editing the C")
         expect([app], ["11"], "the program built after editing the C")
 
+        # A header is a native input too, even when an equal-length edit keeps
+        # its timestamp. Exercise both a fresh JIT link and reuse after one.
+        (root / "include").mkdir()
+        header = root / "include" / "value.h"
+        tc.write_text(header, "#define HEADER_VALUE 2\n")
+        tc.write_text(root / "header_impl.c", '#include <stdint.h>\n#include "value.h"\n'
+                      "int64_t header_value(void) { return HEADER_VALUE; }\n")
+        tc.write_text(root / "header.build", 'c_sources = ["header_impl.c"];\nc_include = ["include"];\n')
+        header_source = root / "header.k"
+        tc.write_text(header_source, "import std;\nextern fn header_value() -> i64;\n"
+                      "fn main() { print(header_value()); }\n")
+        header_app = root / ("header" + tc.EXE_SUFFIX)
+
+        def edit_header(value):
+            old = header.stat()
+            tc.write_text(header, f"#define HEADER_VALUE {value}\n")
+            os.utime(header, ns=(old.st_atime_ns, old.st_mtime_ns))
+
+        expect([exe, "build", "-o", header_app, header_source], None, "k build with a C header")
+        expect([header_app], ["2"], "the initial header value")
+        edit_header(3)
+        expect([exe, "build", "-o", header_app, header_source], None,
+               "k build after an equal-length, timestamp-preserving header edit")
+        expect([header_app], ["3"], "the AOT build after editing the header")
+        if jit:
+            expect([exe, "run", header_source], ["3"], "the first JIT build after the AOT header edit")
+            edit_header(4)
+            expect([exe, "run", header_source], ["4"], "the existing JIT library after a header edit")
+            expect([exe, "build", "-o", header_app, header_source], None,
+                   "k build after the JIT header edit")
+            expect([header_app], ["4"], "the AOT build after the JIT header edit")
+
         # Two C files of one name, in different directories.
         twin = root / "twin"
         for sub, value in (("src", 1), ("lib", 2)):

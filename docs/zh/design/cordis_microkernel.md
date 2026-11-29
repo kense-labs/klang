@@ -1,7 +1,13 @@
 <a id="cordis-microkernel-for-the-compiler-and-runtimes"></a>
-# 编译器与运行时的 Cordis 微内核
+# Cordis 微内核扩展
 
-K 正在将 Cordis 风格的组合构建为核心基础设施。编译器、原生 K 运行时以及可选的 TypeScript 运行时使用同一套模型来加载组件、解析服务并持有注册项。组件可以在宿主运行期间添加或移除。该设计借鉴了 Cordis 的作用域上下文、服务依赖以及可逆注册机制。[Cordis](https://github.com/cordiverse/cordis)、[Cordis 入门指南](https://deepseek-harness.github.io/deepseek-harness/reference/cordis-primer)
+Cordis 风格的组合能力位于独立的扩展目录 `extensions/cordis/` 中，与 K 语言核心完全解耦。默认的纯语言核心构建（`K_ENABLE_CORDIS=OFF`）不包含任何 Cordis 代码、头文件或符号，核心仅暴露极简的通用扩展 SPI（`src/compiler_extension.h`）。
+
+Cordis 支持两种构建与使用方式：
+- **独立构建（`cmake -S extensions/cordis -B build-cordis`）**：无需编译核心 `k` 编译器，直接构建独立的 `k-cordis` CLI、原生应用宿主与各类提供者。纯核心 `k` 程序可通过 `import cordis from "<path>/extensions/cordis/pkg";` 显式引入 Cordis K 绑定。
+- **集成构建（`cmake -S . -B build -DK_ENABLE_CORDIS=ON`）**：通过 `src/compiler_extension.h` 将 Cordis 编译器/LSP 扩展挂载到 `k`，提供 `k cordis` 子命令、`--cordis-manifest` / `--cordis-lock` 编译选项、LSP 诊断集成以及 `extensions/cordis/pkg/cordis.k` 的自动模块发现。
+
+该设计借鉴了 Cordis 的作用域上下文、服务依赖以及可逆注册机制。[Cordis](https://github.com/cordiverse/cordis)、[Cordis 入门指南](https://deepseek-harness.github.io/deepseek-harness/reference/cordis-primer)
 
 <a id="native-diagnostics-in-the-language-server"></a>
 ## 语言服务器中的原生诊断
@@ -21,7 +27,7 @@ K 正在将 Cordis 风格的组合构建为核心基础设施。编译器、原�
 
 当语言服务器携带清单启动时，能力 `experimental.klangCordisDiagnostics` 的值为 `1`。向 `klang/cordis/selectDiagnostics` 发送携带 `{"provider":"lint-v2"}` 的请求以替换提供者，或选择 `builtin` 以切回内置诊断。响应结果报告当前处于激活状态的提供者 ID。启用失败会返回错误并保留原提供者。切换成功后会重新分析已打开的程序。客户端按提供者 ID 进行选择。启动清单提供库路径。请使用宿主信任的清单和库启动服务器。原生代码以服务器的权限运行。
 
-请针对源码树中的 `src/cordis/diagnostics.h` 或发行版中的 `include/cordis/diagnostics.h` 构建提供者。使用该头文件中的描述符和回调函数导出 `k_cordis_diagnostics_v1`。`start` 分配实例状态并在成功时返回零。即使启动失败，`stop` 也会释放一次状态。在 `inspect` 调用期间，编译器将源码文本和诊断数据借用给它。接收端（sink）会在返回前复制补充诊断信息。服务器将这些诊断信息连同编译器诊断一并发布，其来源标注为 `cordis/<provider-id>`。工作线程串行执行调用。每次分析在完成发布之前都会一直保留其启动时所使用的提供者。[生命周期测试](../testing.md#running-the-suite)
+请针对源码树中的 `extensions/cordis/src/diagnostics.h` 或 Cordis/云端发行版中的 `include/cordis/diagnostics.h` 构建提供者。使用该头文件中的描述符和回调函数导出 `k_cordis_diagnostics_v1`。`start` 分配实例状态并在成功时返回零。即使启动失败，`stop` 也会释放一次状态。在 `inspect` 调用期间，编译器将源码文本和诊断数据借用给它。接收端（sink）会在返回前复制补充诊断信息。服务器将这些诊断信息连同编译器诊断一并发布，其来源标注为 `cordis/<provider-id>`。工作线程串行执行调用。每次分析在完成发布之前都会一直保留其启动时所使用的提供者。[生命周期测试](../testing.md#running-the-suite)
 
 <a id="resolving-a-provider-graph"></a>
 ## 解析提供者图
@@ -78,14 +84,14 @@ k build --offline --cordis-manifest cordis.json --cordis-lock cordis.lock app.k
 <a id="shared-native-service-lifecycle"></a>
 ## 共享原生服务生命周期
 
-`src/cordis/service.h` 包含由 LSP 诊断适配器与独立原生宿主共享的激活和退休逻辑。每个服务提供其 ABI 版本、入口符号与必需方法。宿主可为同一服务注册已链接入口或库路径。宿主会在发布候选版本前先进行预备并启动它。请求会持有对所选世代的引用。最后一个引用会在卸载库之前调用 `stop`，包括在替换期间仍被持有的旧世代。宿主会串行化选择与请求获取操作。
+`extensions/cordis/src/service.h` 包含由 LSP 诊断适配器与独立原生宿主共享的激活和退休逻辑。每个服务提供其 ABI 版本、入口符号与必需方法。宿主可为同一服务注册已链接入口或库路径。宿主会在发布候选版本前先进行预备并启动它。请求会持有对所选世代的引用。最后一个引用会在卸载库之前调用 `stop`，包括在替换期间仍被持有的旧世代。宿主会串行化选择与请求获取操作。
 
 独立测试夹具使用一个与诊断服务具有不同 C ABI 的值服务。它演练了已链接到动态、动态到已链接的替换、回滚、缺失入口点以及在替换期间仍被持有的旧请求。另一独立二进制文件在不编译也不链接动态加载器的情况下运行相同的已链接提供者。[生命周期测试](../testing.md#running-the-suite)
 
 <a id="cancellable-tcp-receive"></a>
 ## 可取消的 TCP 接收
 
-当 `receive` 成功时，可选的 TCP 提供者会接管一个已连接的阻塞式 TCP 套接字的所有权。单个操作在工作线程上读取单个字节并发布固定大小的结果。取消操作通过关闭套接字来中断接收。驱动会等待其完成后再 join 工作线程并关闭套接字。宿主可使用 `src/cordis/foreign_task.h`，在释放操作的调用完成前持续固定所选的提供者世代。
+当 `receive` 成功时，可选的 TCP 提供者会接管一个已连接的阻塞式 TCP 套接字的所有权。单个操作在工作线程上读取单个字节并发布固定大小的结果。取消操作通过关闭套接字来中断接收。驱动会等待其完成后再 join 工作线程并关闭套接字。宿主可使用 `extensions/cordis/src/foreign_task.h`，在释放操作的调用完成前持续固定所选的提供者世代。
 
 使用 `-DK_BUILD_TCP_READ_PROVIDER=ON` 进行配置，并构建 `k_cordis_tcp_read` 目标以获得共享库。其入口点为 `k_cordis_tcp_read_v1`。发行包在 `include/cordis/tcp_read.h` 中包含相应的 C 契约。该可选模块单独构建。
 
@@ -94,7 +100,7 @@ k build --offline --cordis-manifest cordis.json --cordis-lock cordis.lock app.k
 <a id="bounded-tcp-streams"></a>
 ## 有界 TCP 流
 
-同一可选模块还导出了 `k_cordis_tcp_stream_v1`。其 C 契约位于 `src/cordis/tcp_stream.h`，并在发行版中作为 `include/cordis/tcp_stream.h` 提供。宿主可将其注册为已链接或动态 Cordis 服务，并通过 `open` 接管一个已连接的阻塞式套接字。宿主可选择 1 到 1,024 个数据块的容量，每个数据块最多容纳 4 KiB。内存分配与套接字所有权转移均在打开时发生，且所有权转移在成功时生效。
+同一可选模块还导出了 `k_cordis_tcp_stream_v1`。其 C 契约位于 `extensions/cordis/src/tcp_stream.h`，并在发行版中作为 `include/cordis/tcp_stream.h` 提供。宿主可将其注册为已链接或动态 Cordis 服务，并通过 `open` 接管一个已连接的阻塞式套接字。宿主可选择 1 到 1,024 个数据块的容量，每个数据块最多容纳 4 KiB。内存分配与套接字所有权转移均在打开时发生，且所有权转移在成功时生效。
 
 每条流拥有一个读取端（reader）和一个生产者任务（producer task）。生产者在向其工作线程发出套接字读取前会先预留一个环形缓冲区槽位。在工作线程完成前，该预留会占用容量配额；而部分读取的 `take` 也会保留其槽位，直到消费者取走剩余字节。当环形缓冲区满时，生产者不再提交新的读取。单个工作线程负责该流的重复读取。工作线程在完成时唤醒任务驱动。释放已满环形缓冲区中的一个槽位也会唤醒生产者，使其能够预留下一个槽位。
 
@@ -108,7 +114,7 @@ K 宿主可以将生产者描述符装入一个自有 C 句柄并返回，再将
 托管 K 模块 `cordis` 会根据版本 2 清单及经过验证的锁文件激活一个 `tcp.stream` 提供者及其可选的 `tcp.policy` 依赖。应用宿主与 TCP 提供者相互独立。使用 K 自带的该服务契约实现时，请同时构建两者。
 
 ```sh
-cmake -S . -B build -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_TCP_READ_PROVIDER=ON
+cmake -S . -B build -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_TCP_READ_PROVIDER=ON
 cmake --build build --target k_cordis_application k_cordis_tcp_read
 k cordis resolve tcp.stream --manifest cordis.json > tcp.lock.tmp &&
     mv tcp.lock.tmp tcp.lock
@@ -161,7 +167,7 @@ fn main() {
 将 SDK 头文件放在所选根目录的 `include/` 目录下。集成测试会在同一根目录的 `lib/` 或 `bin/` 下查找引擎库。参考测试使用 ONNX Runtime 1.24.4。[Microsoft ONNX Runtime 包](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
 
 ```sh
-cmake -S . -B build -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_LSP_TESTS=ON \
+cmake -S . -B build -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_CORDIS_TESTS=ON \
     -DK_ONNXRUNTIME_ROOT=/path/to/onnxruntime
 cmake --build build
 ctest --test-dir build -R '^cordis_onnx_inference$' --output-on-failure
@@ -197,7 +203,7 @@ k cordis resolve inference --manifest providers.json
 <a id="loopback-inference-gateway"></a>
 ## 回环推理网关
 
-`examples/inference_gateway.k` 为每个 TCP 连接处理一次请求。K 负责请求校验、推理任务作用域、提供者切换以及响应成帧。可选的应用宿主负责管理套接字和已接受连接的有界 FIFO 队列。它一次处理一个活跃请求，并绑定 IPv4 回环地址。可选的 ONNX Runtime 提供者仍可通过锁定的 `inference` 服务进行选择。
+`extensions/cordis/examples/inference_gateway.k` 为每个 TCP 连接处理一次请求。K 负责请求校验、推理任务作用域、提供者切换以及响应成帧。可选的应用宿主负责管理套接字和已接受连接的有界 FIFO 队列。它一次处理一个活跃请求，并绑定 IPv4 回环地址。可选的 ONNX Runtime 提供者仍可通过锁定的 `inference` 服务进行选择。
 
 对于 `k run`，请将应用宿主共享库放在 K 源码旁的 `lib/` 下；对于 `k build`，则放在可执行文件旁的 `lib/` 下。使用上述推理清单生成其启动锁文件。
 

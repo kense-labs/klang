@@ -8,8 +8,7 @@ builtin.h's BuiltinSrcDir and BuiltinPackageLinkFile), so a release is one
 directory:
 
   k[.exe]          the compiler, with the blessed packages compiled in
-  stdlib/              the standard library
-  include/cordis/      headers for native Cordis providers
+  stdlib/              the standard library (pure language core)
   include/klang/       native task driver for host components
   tcclib/              TinyCC's headers and support archive, for in-process runs
   native-runtime/      verified Apple Clang runtime objects on macOS
@@ -20,20 +19,26 @@ directory:
                        link-cc.rsp naming them relative to themselves
   packages/            bundled packages that were not compiled in
   docs/, samples/      as in this tree (less the samples' test harness)
-  examples/            source for the optional inference gateway
-  k-inference-gateway  prebuilt inference gateway in the Linux cloud profile
-  k-inference-supervisor  Linux worker supervision and OOM rollback
-  lib/                 the Cordis host, providers and engine in that profile
   vscode/              the prebuilt VS Code extension
   man/k.1          the help as a man page (k help --man)
   licenses/            the licenses of what the compiler and the packages'
                        libraries are built from
   README.md, LICENSE, LICENSE-APACHE, NOTICE
 
+With --cordis (or --cloud, which implies --cordis), the optional Cordis
+extension files are also included:
+  k-cordis[.exe]       standalone Cordis graph resolver CLI (when built)
+  include/cordis/      headers for native Cordis providers
+  extensions/cordis/pkg/cordis.k
+                       Cordis K bindings (auto-discovered when K_ENABLE_CORDIS=ON)
+  examples/            source for the optional inference gateway
+  k-inference-gateway  prebuilt inference gateway in the Linux cloud profile
+  k-inference-supervisor  Linux worker supervision and OOM rollback
+  lib/                 the Cordis host, providers and engine in that profile
+
 Configure with -DK_BUILTIN_LIBS=all (or a subset) and build the configuration
 given here first. Directory inventories use the files Git tracks, so nothing
-a run left in samples/ or docs/ is shipped. The Cordis application interface
-is listed explicitly alongside the native ABI headers. If no packages are
+a run left in samples/ or docs/ is shipped. If no packages are
 compiled in, the release will omit the pkg/ directory.
 
   python scripts/package_release.py --build build --config Release --out dist/klang
@@ -172,6 +177,22 @@ def collect_licenses(third_party, out):
                 copy_file(f, out / dep.name / f.name)
 
 
+def package_cordis(build, config, out):
+    cordis_src = REPO_ROOT / "extensions" / "cordis" / "src"
+    for header in ("application.h", "gateway_net.h", "inference.h", "diagnostics.h",
+                   "tcp_read.h", "tcp_policy.h", "tcp_stream.h"):
+        copy_file(cordis_src / header, out / "include/cordis" / header)
+    copy_file(REPO_ROOT / "extensions/cordis/pkg/cordis.k", out / "extensions/cordis/pkg/cordis.k")
+    copy_file(REPO_ROOT / "extensions/cordis/examples/inference_gateway.k", out / "examples/inference_gateway.k")
+    cli_name = "k-cordis" + EXE_SUFFIX
+    cli = next((p for p in (build / "extensions/cordis" / config / cli_name,
+                            build / "extensions/cordis" / cli_name,
+                            build / config / cli_name,
+                            build / cli_name) if p.exists()), None)
+    if cli:
+        copy_file(cli, out / cli_name)
+
+
 def package_cloud(build, config, out, cc):
     subprocess.run(["cmake", "--install", str(build), "--config", config, "--prefix", str(out),
                     "--component", "cloud"], check=True)
@@ -227,6 +248,7 @@ def main():
     ap.add_argument("--build", default="build", help="the CMake build directory")
     ap.add_argument("--config", default="Release", help="the configuration that was built")
     ap.add_argument("--out", required=True, help="the release directory to write (replaced)")
+    ap.add_argument("--cordis", action="store_true", help="include the optional Cordis extension files")
     ap.add_argument("--cloud", action="store_true", help="include the Linux Cordis inference gateway")
     ap.add_argument("--cc", help="native C compiler for the cloud gateway")
     args = ap.parse_args()
@@ -248,15 +270,8 @@ def main():
     copy_file(exe, out / exe_name)
     if sys.platform == "darwin":
         package_macos_runtime(out)
-    copy_file(REPO_ROOT / "src/cordis/application.h", out / "include/cordis/application.h")
-    copy_file(REPO_ROOT / "src/cordis/gateway_net.h", out / "include/cordis/gateway_net.h")
-    copy_file(REPO_ROOT / "src/cordis/inference.h", out / "include/cordis/inference.h")
-    copy_file(REPO_ROOT / "src/cordis/diagnostics.h", out / "include/cordis/diagnostics.h")
-    copy_file(REPO_ROOT / "src/cordis/tcp_read.h", out / "include/cordis/tcp_read.h")
-    copy_file(REPO_ROOT / "src/cordis/tcp_policy.h", out / "include/cordis/tcp_policy.h")
-    copy_file(REPO_ROOT / "src/cordis/tcp_stream.h", out / "include/cordis/tcp_stream.h")
-    copy_file(REPO_ROOT / "stdlib/cordis.k", out / "stdlib/cordis.k")
-    copy_file(REPO_ROOT / "examples/inference_gateway.k", out / "examples/inference_gateway.k")
+    if args.cordis or args.cloud:
+        package_cordis(build, args.config, out)
     copy_file(REPO_ROOT / "src/runtime/runtime_tasks.h", out / "include/klang/runtime_tasks.h")
     tcclib = build / "tcclib"
     if not (tcclib / "include" / "stddef.h").exists():
@@ -285,7 +300,7 @@ def main():
         if srcdir.name not in builtins and (srcdir / f"{srcdir.name}.k").is_file():
             package_sources(srcdir.name, srcdir, out / "packages" / srcdir.name)
 
-    copy_tracked("stdlib", out, skip=("cordis.k",))
+    copy_tracked("stdlib", out)
     copy_tracked("docs", out)
     copy_tracked("samples", out, skip=SAMPLES_HARNESS)
     for rel in ("README.md", "LICENSE", "LICENSE-APACHE", "NOTICE", "vscode/klang-language.vsix",

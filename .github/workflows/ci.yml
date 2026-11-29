@@ -90,7 +90,7 @@ jobs:
       - name: Test
         run: python test/run_tests.py --exe build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }} --profile baseline --cc native --require-clang
 
-      - name: Test language server and Cordis
+      - name: Test language server
         run: ctest --test-dir build -C Debug --output-on-failure
 
       - uses: actions/setup-node@v4
@@ -107,6 +107,40 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm test
+
+  cordis:
+    name: ${{ matrix.os }} / Cordis extension
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Configure standalone Cordis extension
+        run: cmake -S extensions/cordis -B build-cordis-standalone -DCMAKE_BUILD_TYPE=Debug -DK_BUILD_CORDIS_TESTS=ON
+
+      - name: Build standalone Cordis extension
+        run: cmake --build build-cordis-standalone --config Debug
+
+      - name: Test standalone Cordis extension
+        run: ctest --test-dir build-cordis-standalone -C Debug --output-on-failure
+
+      - name: Configure integrated Cordis extension
+        run: cmake -S . -B build-cordis -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_CORDIS=ON -DK_BUILD_LSP_TESTS=ON -DK_BUILD_CORDIS_TESTS=ON
+
+      - name: Build integrated Cordis extension
+        run: cmake --build build-cordis --config Debug
+
+      - name: Test integrated Cordis extension
+        run: ctest --test-dir build-cordis -C Debug --output-on-failure
 
   sanitize:
     name: Linux / ASan + UBSan
@@ -143,3 +177,45 @@ jobs:
 
       - name: Test compiler, generated C, runtime lifecycle and samples
         run: python test/run_tests.py --exe build-sanitize/k --profile sanitize --cc clang
+
+  # The K-side evaluation tools, exercised as real K programs. They are not
+  # the baseline: the baseline is Python's run_tests.py, and this job exists
+  # to prove the K implementations are correct, not to replace it.
+  k_eval:
+    name: Ubuntu / K evaluation tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DK_BUILD_LSP_TESTS=OFF
+      - name: Build compiler
+        run: cmake --build build --parallel 2
+      - name: BCE fuzz generator produces compilable programs
+        run: |
+          build/k run bench/klang/fuzzgen.k -- build/fuzz 1 20
+          for f in build/fuzz/*.k; do build/k check "$f" || exit 1; done
+      - name: Coverage scan agrees with the Python reference
+        run: |
+          build/k run bench/klang/covscan.k -- --tests test > build/covscan.out
+          python bench/coverage_audit.py > build/covscan.py.out
+          python - <<'PY'
+          import re, sys
+          k = open("build/covscan.out").read()
+          p = open("build/covscan.py.out").read()
+          km = re.search(r"covered by citation: (\d+) / (\d+)", k)
+          pm = re.search(r"covered by citation: (\d+) / (\d+)", p)
+          if not km or not pm or km.group(1) != pm.group(1):
+              sys.exit("coverage mismatch:\nK: %s\nPython: %s" % (km and km.group(0), pm and pm.group(0)))
+          print("coverage agrees:", km.group(0))
+          PY
+      - name: K benchmark runner measures K and C++ interleaved
+        run: |
+          mkdir -p build/bench_run
+          printf 'sum\tk\tbench/klang/sum.k\t1000000\t0\t0\nsum\tcpp\tbench/cpp/sum.cpp\t1000000\t0\t0\t0\n' > build/bench_run/manifest.tsv
+          build/k run bench/klang/bench_run.k -- ./build/k build/bench_run/manifest.tsv --reps 2 --warmup 1 --report-md build/bench_run/report.md
+          test -s build/bench_run/report.md
+

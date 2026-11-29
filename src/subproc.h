@@ -67,4 +67,25 @@ string MakeBuildTempDir(string path);
 // (-v, --dry-run): arguments with spaces or shell characters are quoted.
 string CommandLineText(const vector<string> &argv);
 
+// A bidirectional child process with piped stdin and Content-Length framed
+// stdout (used by `k dap` to drive `lldb-dap`). Stderr is drained on a helper
+// thread so it never stalls the child.
+class PipeProcess {
+    struct Impl;
+    unique_ptr<Impl> impl;
+public:
+    PipeProcess();
+    ~PipeProcess();
+    PipeProcess(const PipeProcess &) = delete;
+    PipeProcess &operator=(const PipeProcess &) = delete;
+
+    bool Start(const vector<string> &argv, const string &cwd, string &err);
+    bool WriteAll(const void *data, size_t len);
+    bool ReadDapMessage(string &body);
+    void CloseStdin();
+    void Terminate();
+    int Wait();
+    string StderrText();
+};
+
 }  // namespace klang

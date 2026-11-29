@@ -97,6 +97,7 @@ inline Val Ident::Check(TypeCheck &tc, TypeExpr *) {
         if (tc.deferbodies) tc.NoteDeferMention(vd);
         tc.RequireAssigned(vd, this);
         Val v;
+        v.borrowed_handle = vd->borrows;
         auto t = vd->narrowed ? vd->narrowed : vd->type;
         v.type = tc.LoadType(t);
         if (IsRefOrSlice(t)) {
@@ -365,6 +366,8 @@ inline Val StructLit::Check(TypeCheck &tc, TypeExpr *expected) {
         auto st = t->struc->st;
         if (st->callable_arity >= 0)
             tc.Error(this, "use borrow_callable or own_callable to construct a runtime callable");
+        if (st->task_erased)
+            tc.Error(this, "construct a task with an async fn, async block, or own_task");
         if (spread && t->struc->args.empty() && !st->generics.empty()) {
             auto bv = tc.CheckV(spread, nullptr);
             auto bt = bv.type;

@@ -57,16 +57,21 @@ fn main() {
         let u = xs_mod(r, V);
         esrc.push(u as i32);
         edst.push(xs_mod(r >> 24, V) as Vertex);
-        start[u + 1] = (start[u + 1] + 1) as EdgeEnd;
+        // u comes from an extern call, so the analysis has no term for it
+        // (§5.12): start.len == V + 1 is known, u + 1 <= V is not.
+        start[u + 1] = (start[u + 1] + 1) as EdgeEnd; // bce:partial
     }
     // Each prefix is validated once; ranges retain the bound type in BFS.
-    for v in V { start[v + 1] = (start[v + 1] + start[v]) as EdgeEnd; }
+    for v in V { start[v + 1] = (start[v + 1] + start[v]) as EdgeEnd; } // bce:partial
     var cursor: u32[>..] = [];
     for v in V + 1 { cursor.push(start[v]); }
     for e in ne {
         let s = esrc[e];
-        out[cursor[s]] = edst[e];
-        cursor[s] = cursor[s] + 1;
+        // cursor[s] is loaded from storage: no range is known for it (§5.12),
+        // so out[cursor[s]] keeps both checks; the step's own index into
+        // cursor is proven (s is an EdgeEnd bound to start.len) and elides.
+        out[cursor[s]] = edst[e]; // bce:partial
+        cursor[s] = cursor[s] + 1; // bce:elide
     }
     // BFS, identical to graph.k apart from how the edges are reached.
     var q: Vertex[>..<] = [];

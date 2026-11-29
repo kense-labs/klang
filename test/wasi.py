@@ -47,7 +47,7 @@ def verify(k, clang, wasmtime, native):
             ("codegen", "packed_call_abi"), ("codegen", "owned_callables"),
             ("codegen", "relative_composite_equality"), ("codegen", "async_scope_resize"),
             ("stdlib", "stdlib_slice_pool_model"), ("stdlib", "stdlib_os_dirs"),
-            ("stdlib", "stdlib_os_replace"),
+            ("stdlib", "stdlib_os_replace"), ("packages", "pkg_header_abi"),
         ):
             source = repository / "test" / directory / f"{name}.k"
             expected = (repository / "test" / "expected" / f"{name}.out").read_bytes()

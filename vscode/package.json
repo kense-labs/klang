@@ -36,6 +36,7 @@
   },
   "contributes": {
     "languages": [{ "id": "klang", "aliases": ["K", "klang"], "icon": { "dark": "./fileicons/klang-light-icon.svg", "light": "./fileicons/klang-dark-icon.svg" }, "extensions": [".k"], "configuration": "./language-configuration.json" }],
+    "breakpoints": [{ "language": "klang" }],
     "grammars": [
       { "language": "klang", "scopeName": "source.klang", "path": "./syntaxes/klang.tmLanguage.json" },
       { "scopeName": "markdown.klang.codeblock", "path": "./syntaxes/klang.markdown.json", "injectTo": ["text.html.markdown"], "embeddedLanguages": { "meta.embedded.block.klang": "klang" } }
@@ -59,22 +60,38 @@
     ],
     "debuggers": [{
       "type": "klang",
-      "label": "K: Run with JIT",
+      "label": "K",
       "languages": ["klang"],
       "configurationAttributes": {
         "launch": {
           "required": [],
           "properties": {
-            "program": { "type": "string", "description": "Entry file. Defaults to klang.entryFile or the active K file.", "default": "${file}" }
+            "program": { "type": "string", "description": "Entry .k file or compiled executable. Defaults to klang.entryFile or the active K file.", "default": "${file}" },
+            "args": { "type": "array", "items": { "type": "string" }, "description": "Command-line arguments passed to the debugged K program.", "default": [] },
+            "cwd": { "type": "string", "description": "Working directory for the debugged program.", "default": "${workspaceFolder}" },
+            "stopOnEntry": { "type": "boolean", "description": "Pause immediately on entry before executing user code.", "default": false },
+            "noDebug": { "type": "boolean", "description": "When true, run with the compiler's JIT in a terminal instead of attaching k dap.", "default": false },
+            "lldbDapPath": { "type": "string", "description": "Optional override path to lldb-dap passed as --lldb-dap." },
+            "buildArgs": { "type": "array", "items": { "type": "string" }, "description": "Extra arguments forwarded to `k build --debug` when launching a .k file.", "default": [] }
           }
         }
       },
-      "initialConfigurations": [{ "type": "klang", "request": "launch", "name": "K: Run with JIT", "noDebug": true }],
-      "configurationSnippets": [{
-        "label": "K: Run with JIT",
-        "description": "Run K in a task terminal using the compiler's JIT (no debugger).",
-        "body": { "type": "klang", "request": "launch", "name": "K: Run with JIT", "noDebug": true }
-      }]
+      "initialConfigurations": [
+        { "type": "klang", "request": "launch", "name": "K: Debug", "program": "${file}" },
+        { "type": "klang", "request": "launch", "name": "K: Run with JIT", "noDebug": true }
+      ],
+      "configurationSnippets": [
+        {
+          "label": "K: Debug",
+          "description": "Build with --debug and debug a K program via k dap (lldb-dap).",
+          "body": { "type": "klang", "request": "launch", "name": "K: Debug", "program": "${file}" }
+        },
+        {
+          "label": "K: Run with JIT",
+          "description": "Run K in a task terminal using the compiler's JIT (no debugger).",
+          "body": { "type": "klang", "request": "launch", "name": "K: Run with JIT", "noDebug": true }
+        }
+      ]
     }],
     "configuration": {
       "title": "K",

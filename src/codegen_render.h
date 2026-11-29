@@ -204,6 +204,10 @@ inline void CodeGen::RenderLoc(Loc &out, Loc lv, TypeExpr *t, bool nested, Call 
                 RenderLit(out, si->st->callable_inline ? "<owned callable>" : "<borrowed callable>");
                 return;
             }
+            if (si->st->task_erased) {
+                RenderLit(out, "<task>");
+                return;
+            }
             string name;
             t->Dump(name);
             RenderLit(out, cat(name, " { "));

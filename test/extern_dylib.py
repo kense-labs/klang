@@ -80,6 +80,24 @@ DLT int32_t dlt_counter_opened(void) { return opened; }
 DLT int32_t dlt_counter_closed(void) { return closed; }
 DLT int32_t dlt_counter_size(void) { return (int32_t)sizeof(CounterHandle); }
 
+/* Multi-instance owned handle for concurrent async-return tests. */
+static int32_t multi_opened, multi_closed;
+DLT CounterHandle dlt_multi_open(int32_t value) {
+    CounterHandle h = { 0 };
+    int32_t *p = (int32_t *)malloc(sizeof *p);
+    if (p) { *p = value; h.token = (uint64_t)(uintptr_t)p; multi_opened++; }
+    return h;
+}
+DLT int32_t dlt_multi_read(CounterHandle h) {
+    return h.token ? *(int32_t *)(uintptr_t)h.token : -1;
+}
+DLT void dlt_multi_close(CounterHandle h) {
+    multi_closed++;
+    if (h.token) free((void *)(uintptr_t)h.token);
+}
+DLT int32_t dlt_multi_opened(void) { return multi_opened; }
+DLT int32_t dlt_multi_closed(void) { return multi_closed; }
+
 /* Model a foreign operation that retains an owned counter until a separate
    completion callback. A K caller owns the control block through disposal. */
 typedef struct { uint64_t token; } TaskHandle;
@@ -717,10 +735,368 @@ fn main() {
         "skip 5", "release 6", "skipped 99",
     ]
     expect_output(async_decorators, lines=async_decorators_expected)
+    async_owned_result_src = '''
+struct CounterHandle { token: u64 }
+
+extern "lib/dltest" {
+    fn open_counter(value: i32) -> own CounterHandle = "dlt_multi_open";
+    fn read_counter(borrow handle: CounterHandle) -> i32 = "dlt_multi_read";
+    fn close_counter(handle: own CounterHandle) = "dlt_multi_close";
+    fn opens() -> i32 = "dlt_multi_opened";
+    fn closes() -> i32 = "dlt_multi_closed";
+}
+
+decorator BeforeOwned() on async fn {
+    wrap {
+        await yield_now();
+        return await next();
+    }
+}
+
+async fn open_direct(value: i32) -> own CounterHandle {
+    return open_counter(value);
+}
+
+async fn open_delayed(value: i32) -> own CounterHandle {
+    await yield_now();
+    return open_counter(value);
+}
+
+async fn open_inferred(value: i32) {
+    await yield_now();
+    return open_counter(value);
+}
+
+async fn open_generic<T>(value: i32, _tag: T) -> own CounterHandle {
+    await yield_now();
+    return open_counter(value);
+}
+
+@BeforeOwned
+async fn open_decorated(value: i32) -> own CounterHandle {
+    await yield_now();
+    return open_counter(value);
+}
+
+async fn transform(handle: own CounterHandle, delta: i32) -> own CounterHandle {
+    defer close_counter(handle);
+    await yield_now();
+    let next_val = read_counter(handle) + delta;
+    await yield_now();
+    return open_counter(next_val);
+}
+
+async fn chain_owned(seed: i32) -> own CounterHandle {
+    let first = await open_delayed(seed);
+    defer close_counter(first);
+    let second = await open_delayed(read_counter(first) * 2);
+    return second;
+}
+
+async fn run_and_cancel_parent() -> i32 {
+    let h = await chain_owned(100);
+    let v = read_counter(h);
+    close_counter(h);
+    return v;
+}
+
+fn scope_early_return(flag: bool) -> i32 {
+    task_scope(open_delayed(31), open_delayed(32)) { scope =>
+        defer {
+            let b = scope.join(1);
+            close_counter(b);
+        }
+        let a = scope.join(0);
+        defer close_counter(a);
+        if flag { return read_counter(a); }
+        return 0;
+    }
+}
+
+fn main() {
+    let h1 = open_direct(10).join();
+    print("direct ", read_counter(h1), " ", opens(), " ", closes());
+    close_counter(h1);
+
+    let h2 = open_delayed(20).join();
+    print("delayed ", read_counter(h2), " ", opens(), " ", closes());
+    close_counter(h2);
+
+    let h3 = open_inferred(30).join();
+    print("inferred ", read_counter(h3), " ", opens(), " ", closes());
+    close_counter(h3);
+
+    let h4 = open_generic<bool>(40, true).join();
+    print("generic ", read_counter(h4), " ", opens(), " ", closes());
+    close_counter(h4);
+
+    let h5 = open_decorated(50).join();
+    print("decorated ", read_counter(h5), " ", opens(), " ", closes());
+    close_counter(h5);
+
+    let h6 = transform(open_counter(60), 7).join();
+    print("transform ", read_counter(h6), " ", opens(), " ", closes());
+    close_counter(h6);
+
+    let h7 = chain_owned(7).join();
+    print("chain ", read_counter(h7), " ", opens(), " ", closes());
+    close_counter(h7);
+
+    // Cancel a parent awaiting chain_owned after first child succeeded: first handle must be closed once.
+    task_scope(run_and_cancel_parent()) { scope =>
+        assert(scope.step());
+        assert(scope.step());
+        scope.cancel(0);
+    }
+    print("cancel_parent ", opens(), " ", closes());
+
+    // Return owned handle out of task_scope.
+    let h8 = task_scope(open_delayed(80), open_delayed(81)) { scope =>
+        let other = scope.join(1);
+        close_counter(other);
+        scope.join(0)
+    };
+    print("scope_ret ", read_counter(h8), " ", opens(), " ", closes());
+    close_counter(h8);
+
+    // Defer joining second owned task on early return.
+    let early = scope_early_return(true);
+    print("scope_early ", early, " ", opens(), " ", closes());
+    assert(opens() == closes());
+}
+'''
+    async_owned_result = base / "async-owned-result.k"
+    tc.write_text(async_owned_result, async_owned_result_src)
+    async_owned_result_expected = [
+        "direct 10 1 0",
+        "delayed 20 2 1",
+        "inferred 30 3 2",
+        "generic 40 4 3",
+        "decorated 50 5 4",
+        "transform 67 7 6",
+        "chain 14 9 8",
+        "cancel_parent 10 10",
+        "scope_ret 80 12 11",
+        "scope_early 31 14 14",
+    ]
+    expect_output(async_owned_result, lines=async_owned_result_expected)
+    erased_task_owned_src = '''
+struct CounterHandle { token: u64 }
+
+extern "lib/dltest" {
+    fn open_counter(value: i32) -> own CounterHandle = "dlt_multi_open";
+    fn read_counter(borrow handle: CounterHandle) -> i32 = "dlt_multi_read";
+    fn close_counter(handle: own CounterHandle) = "dlt_multi_close";
+    fn opens() -> i32 = "dlt_multi_opened";
+    fn closes() -> i32 = "dlt_multi_closed";
+}
+
+async fn yield_now() {}
+
+async fn open_fast(v: i32) -> own CounterHandle {
+    return open_counter(v);
+}
+
+async fn open_slow(v: i32) -> own CounterHandle {
+    await yield_now();
+    return open_counter(v + 100);
+}
+
+fn pick_opener(slow: bool, v: i32) -> task<own CounterHandle> {
+    if slow { return open_slow(v); }
+    return open_fast(v);
+}
+
+async fn use_owned_input(h: own CounterHandle, delta: i32) -> i32 {
+    defer close_counter(h);
+    await yield_now();
+    return read_counter(h) + delta;
+}
+
+async fn await_after_yield(t: task<i32>) -> i32 {
+    await yield_now();
+    return await t;
+}
+
+enum Pick { Fast { n: i32 }, Slow { n: i32 } }
+async fn fast_val() -> i32 { return 77; }
+
+fn main() {
+    let h1 = pick_opener(false, 11).join();
+    print("fast ", read_counter(h1), " ", opens(), " ", closes());
+    close_counter(h1);
+
+    let h2 = pick_opener(true, 22).join();
+    print("slow ", read_counter(h2), " ", opens(), " ", closes());
+    close_counter(h2);
+
+    // Explicit .cancel() on an unstarted task<i32> holding an own CounterHandle must run its cleanup.
+    let dropped: task<i32> = use_owned_input(open_counter(33), 5);
+    dropped.cancel();
+    print("cancel_input ", opens(), " ", closes());
+
+    // Cancelling an outer async fn before it reaches `await t` must also cancel `t` and close its handle.
+    let inner: task<i32> = use_owned_input(open_counter(44), 6);
+    task_scope(await_after_yield(inner)) { scope =>
+        assert(scope.step());
+        scope.cancel(0);
+    }
+    print("cancel_nested ", opens(), " ", closes());
+
+    // Driving a boxed task holding an owned handle to completion closes it once.
+    let run_it: task<i32> = own_task(use_owned_input(open_counter(55), 7));
+    let v = run_it.join();
+    print("join_input ", v, " ", opens(), " ", closes());
+
+    // task_select cancels losing arm holding an own CounterHandle and closes it exactly once.
+    let picked = match task_select<Pick>(fast_val(), use_owned_input(open_counter(66), 8)).join() {
+        Fast f => f.n,
+        Slow s => s.n,
+    };
+    print("select_loser ", picked, " ", opens(), " ", closes());
+
+    // Unstarted task_join.cancel() closes both children's own CounterHandles exactly once.
+    let unstarted_join: task<i32, i32> = task_join(
+        use_owned_input(open_counter(70), 1),
+        use_owned_input(open_counter(71), 2),
+    );
+    unstarted_join.cancel();
+    print("join_unstarted ", opens(), " ", closes());
+
+    // Cancelling an in-flight task_join mid-wait closes both children's own CounterHandles once.
+    task_scope(task_join(
+        use_owned_input(open_counter(80), 1),
+        use_owned_input(open_counter(81), 2),
+    )) { scope =>
+        assert(scope.step());
+        scope.cancel(0);
+    }
+    print("join_inflight ", opens(), " ", closes());
+    assert(opens() == closes());
+}
+'''
+    erased_task_owned = base / "erased-task-owned.k"
+    tc.write_text(erased_task_owned, erased_task_owned_src)
+    expect_output(erased_task_owned, lines=[
+        "fast 11 1 0",
+        "slow 122 2 1",
+        "cancel_input 3 3",
+        "cancel_nested 4 4",
+        "join_input 62 5 5",
+        "select_loser 77 6 6",
+        "join_unstarted 8 8",
+        "join_inflight 10 10",
+    ])
+    callable_owned_src = '''
+struct CounterHandle { token: u64 }
+struct FactoryBox {
+    make: fn[8](i32) -> own CounterHandle,
+    consume: fn[8](own CounterHandle) -> i32,
+}
+
+extern "lib/dltest" {
+    fn open_counter(value: i32) -> own CounterHandle = "dlt_multi_open";
+    fn read_counter(borrow handle: CounterHandle) -> i32 = "dlt_multi_read";
+    fn close_counter(handle: own CounterHandle) = "dlt_multi_close";
+    fn opens() -> i32 = "dlt_multi_opened";
+    fn closes() -> i32 = "dlt_multi_closed";
+}
+
+fn make_plain(v: i32) -> own CounterHandle { open_counter(v) }
+fn consume_plain(h: own CounterHandle) -> i32 {
+    let v = read_counter(h);
+    close_counter(h);
+    return v;
+}
+
+fn pick_maker(boost: bool) -> fn[8](i32) -> own CounterHandle {
+    if boost {
+        return own_callable<fn[8](i32) -> own CounterHandle>(
+            fn[delta: i32 = 100](v: i32) -> own CounterHandle { open_counter(v + delta) });
+    }
+    return own_callable<fn[8](i32) -> own CounterHandle>(make_plain);
+}
+
+fn pick_consumer(double_val: bool) -> fn[8](own CounterHandle) -> i32 {
+    if double_val {
+        return own_callable<fn[8](own CounterHandle) -> i32>(
+            fn[scale: i32 = 2](h: own CounterHandle) -> i32 {
+                let v = read_counter(h) * scale;
+                close_counter(h);
+                return v;
+            });
+    }
+    return own_callable<fn[8](own CounterHandle) -> i32>(consume_plain);
+}
+
+async fn async_with_callables(maker: fn[8](i32) -> own CounterHandle,
+                              consumer: fn&(own CounterHandle) -> i32,
+                              seed: i32) -> i32 {
+    let h = maker(seed);
+    defer close_counter(h);
+    await yield_now();
+    let v1 = read_counter(h);
+    let h2 = maker(v1 + 1);
+    let v2 = consumer(h2);
+    await yield_now();
+    return v1 + v2;
+}
+
+async fn async_box_pipeline(box: FactoryBox, seed: i32) -> own CounterHandle {
+    await yield_now();
+    let tmp = box.make(seed);
+    let v = box.consume(tmp);
+    await yield_now();
+    return box.make(v + 5);
+}
+
+fn main() {
+    let m1 = pick_maker(false);
+    let m2 = pick_maker(true);
+    let c1 = pick_consumer(false);
+    let c2 = pick_consumer(true);
+    let h1 = m1(7);
+    let h2 = m2(7);
+    print("sync ", c1(h1), " ", c2(h2), " ", opens(), " ", closes());
+
+    let cl = fn[bonus: i32 = 3](h: own CounterHandle) -> i32 {
+        let v = read_counter(h) + bonus;
+        close_counter(h);
+        return v;
+    };
+    let bcons: fn&(own CounterHandle) -> i32 = borrow_callable(cl);
+    let r = async_with_callables(m2, bcons, 10).join();
+    print("async ", r, " ", opens(), " ", closes());
+
+    // Cancel async_with_callables after h is created: h must be closed once.
+    task_scope(async_with_callables(m1, bcons, 20)) { scope =>
+        assert(scope.step());
+        scope.cancel(0);
+    }
+    print("cancel ", opens(), " ", closes());
+
+    let fb = FactoryBox { make: m1, consume: c2 };
+    let out = async_box_pipeline(fb, 9).join();
+    print("box ", read_counter(out), " ", opens(), " ", closes());
+    close_counter(out);
+    assert(opens() == closes());
+}
+'''
+    callable_owned = base / "callable-owned-async.k"
+    tc.write_text(callable_owned, callable_owned_src)
+    callable_owned_expected = [
+        "sync 7 214 2 2",
+        "async 324 4 4",
+        "cancel 5 5",
+        "box 23 7 6",
+    ]
+    expect_output(callable_owned, lines=callable_owned_expected)
     if not extra:
         for source, expected in ((scoped, scoped_expected), (owned, owned_expected),
                                  (tasked, tasked_expected), (async_owned, async_owned_expected),
-                                 (async_decorators, async_decorators_expected)):
+                                 (async_decorators, async_decorators_expected),
+                                 (async_owned_result, async_owned_result_expected),
+                                 (callable_owned, callable_owned_expected)):
             app = base / (source.stem + tc.EXE_SUFFIX)
             code, out, err = run([exe, "build", "--cc", cc.cc, "-o", app, source])
             if code:

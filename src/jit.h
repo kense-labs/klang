@@ -39,12 +39,71 @@ inline void JitDiag(void *opaque, const char *msg) {
     Append(*(string *)opaque, msg, "\n");
 }
 
+// Backtrace formatter for `k run --debug`: maps TinyCC's C symbol names back to
+// K function names and hides host/runtime frames around the JIT call stack.
+struct JitBacktraceCtx {
+    const unordered_map<string, string> *knames = nullptr;
+    bool printed_header = false;
+    int shown = 0;
+};
+
+inline int JitBacktraceCallback(void *opaque, void * /*pc*/, const char *file, int line,
+                                const char *func, const char *msg) {
+    auto *ctx = (JitBacktraceCtx *)opaque;
+    if (msg && *msg) {
+        const char *m = msg;
+        if (strncmp(m, "RUNTIME ERROR: ", 15) == 0) m += 15;
+        fprintf(stderr, "klang runtime error: %s\n", m);
+    }
+    if ((!file || !*file) && (!func || !*func)) {
+        // Host frames below the first JIT frame are skipped; once we exit JIT
+        // frames above main, stop unwinding.
+        return ctx->shown == 0 ? 1 : 0;
+    }
+    string_view raw_fn = func ? string_view(func) : string_view();
+    string_view stripped = (!raw_fn.empty() && raw_fn[0] == '_') ? raw_fn.substr(1) : raw_fn;
+    if (raw_fn == "main" || raw_fn == "_main") return 0;
+    string display;
+    bool is_k_fn = false;
+    if (ctx->knames) {
+        if (auto it = ctx->knames->find(string(raw_fn)); it != ctx->knames->end()) {
+            display = it->second;
+            is_k_fn = true;
+        } else if (auto it2 = ctx->knames->find(string(stripped)); it2 != ctx->knames->end()) {
+            display = it2->second;
+            is_k_fn = true;
+        }
+    }
+    if (!is_k_fn && file && strcmp(file, "<k-generated>") == 0) return 1;
+    if (display.empty()) display = raw_fn.empty() ? "???" : string(raw_fn);
+    if (!ctx->printed_header) {
+        fputs("stack backtrace:\n", stderr);
+        ctx->printed_header = true;
+    }
+    const char *tag = ctx->shown == 0 ? "at" : "by";
+    if (file && *file && line > 0)
+        fprintf(stderr, "  %s %s (%s:%d)\n", tag, display.c_str(), file, line);
+    else
+        fprintf(stderr, "  %s %s\n", tag, display.c_str());
+    fflush(stderr);
+    ctx->shown++;
+    if (display == "main" || raw_fn == "main_g" || stripped == "main_g") return 0;
+    return 1;
+}
+
+inline void JitRuntimeErrorBacktrace(void *fp, void *ip) {
+    tcc_backtrace_from(fp, ip, nullptr);
+}
+
 // Compiles `csrc` into this process's memory, ready for RunJit. `symbols`
 // holds the C functions of the packages' native parts the program reaches, by
 // name (native.h, builtin.h): from the tables compiled in with builtin
-// packages, or loaded from the libraries built for the others.
+// packages, or loaded from the libraries built for the others. When `debug_bt`
+// is true (`k run --debug`), TinyCC emits in-memory line/symbol tables and
+// installs its crash backtracer.
 inline TCCState *CompileJit(const string &csrc, const string &libpath,
-                            const vector<pair<string, const void *>> &symbols) {
+                            const vector<pair<string, const void *>> &symbols,
+                            bool debug_bt = false) {
     string diags;
     auto s = tcc_new();
     if (!s) throw CompileError { "libtcc: out of memory" };
@@ -53,6 +112,7 @@ inline TCCState *CompileJit(const string &csrc, const string &libpath,
     // this, so it has to be set before the output type that reads them.
     tcc_set_lib_path(s, libpath.c_str());
     tcc_set_options(s, "-nostdinc -nostdlib -Wl,-nostdlib");
+    if (debug_bt) tcc_set_options(s, "-bt64");
     tcc_add_sysinclude_path(s, cat(libpath, "/klang/include").c_str());
     tcc_add_sysinclude_path(s, cat(libpath, "/include").c_str());
     auto fail = [&](const char *what) {
@@ -79,8 +139,10 @@ inline TCCState *CompileJit(const string &csrc, const string &libpath,
 
 // Calls the main of a program CompileJit compiled, returning what it returned
 // or exited with, and frees it. `progargs` become the program's argv after
-// argv[0].
-inline int RunJit(TCCState *s, const string &progname, const vector<string> &progargs) {
+// argv[0]. When `knames` is non-null (`k run --debug`), formats K backtraces
+// on runtime check failures and crashes.
+inline int RunJit(TCCState *s, const string &progname, const vector<string> &progargs,
+                  const unordered_map<string, string> *knames = nullptr) {
     auto fail = [&](const char *what) {
         tcc_delete(s);
         throw CompileError { cat("libtcc: ", what) };
@@ -102,8 +164,18 @@ inline int RunJit(TCCState *s, const string &progname, const vector<string> &pro
     argv.push_back(name.data());
     for (auto &a : args) argv.push_back(a.data());
     argv.push_back(nullptr);
+    JitBacktraceCtx bt_ctx;
+    if (knames) {
+        bt_ctx.knames = knames;
+        tcc_set_backtrace_func(s, &bt_ctx, JitBacktraceCallback);
+        k_jit_set_backtrace_hook(JitRuntimeErrorBacktrace);
+    }
     auto code = k_jit_run(entry, cleanup, (int)argv.size() - 1, argv.data(),
                               resource_dir.c_str());
+    if (knames) {
+        k_jit_set_backtrace_hook(nullptr);
+        tcc_set_backtrace_func(s, nullptr, nullptr);
+    }
     tcc_delete(s);
     return code;
 }

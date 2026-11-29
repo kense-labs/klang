@@ -1,0 +1,2 @@
+c_headers = ["pkg_header_abi.h"];
+c_sources = ["pkg_header_abi_impl.c"];

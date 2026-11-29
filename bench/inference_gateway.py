@@ -14,7 +14,7 @@ import sys
 import tempfile
 from time import perf_counter_ns
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "extensions" / "cordis" / "test"))
 from cordis_gateway import DONE, REQUEST, request, running, setup, workspace_snapshot
 from cordis_inference import workspace_classifier
 

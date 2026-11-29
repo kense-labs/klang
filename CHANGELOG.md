@@ -19,7 +19,7 @@ First public preview release of the **K programming language** (`klang`) compile
     - Single unsigned comparison for 16-bit and 32-bit relative offset range validation.
     - Tail-call propagation elision (`k_rf` skip on compatible tail calls) and type-disjoint `SyncReach` checks avoiding spurious stack-top flushes across unrelated globals.
 - **Standard Library & Tooling**:
-  - Core modules under `stdlib/` (filesystem/OS I/O, JSON, formatting, collections, arenas, `slot_pool`, networking/HTTP, math).
+  - Core modules under `stdlib/` (filesystem/OS I/O, child processes, JSON, regex, CSV, base64, binary, formatting, collections, `slot_pool`/`slice_pool`, math/linear algebra, and optional Cordis hosted TCP/inference bindings).
   - `k format` formatter, `k lsp` Language Server Protocol backend, `k fetch` / `k cordis` package and provider tooling.
   - Tree-sitter grammar (`tree-sitter/`) and VS Code extension (`vscode/klang-language.vsix`, extension version `0.4.0`).
 

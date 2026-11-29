@@ -3856,8 +3856,11 @@ struct BCE {
     }
 
     // ------------------------------------------------------------------
-    // --bce-test: verify `// bce:elide` and `// bce:keep` source annotations
-    // (every check on such a line must have the annotated outcome).
+    // --bce-test: verify `// bce:elide`, `// bce:keep` and `// bce:partial`
+    // source annotations. A line may hold several checks and the pass judges
+    // each one: `elide` requires every check elided, `keep` every check kept,
+    // `partial` at least one of each, so a line with both outcomes can be
+    // pinned without weakening either strict form.
 
     int VerifyAnnotations() {
         auto fails = 0;
@@ -3870,18 +3873,22 @@ struct BCE {
                 auto len = (eol == string::npos ? src.size() : eol) - pos;
                 auto sv = string_view(src).substr(pos, len);
                 auto want = 0;
-                if (sv.find("bce:elide") != string_view::npos) want = 1;
+                if (sv.find("bce:partial") != string_view::npos) want = 3;
+                else if (sv.find("bce:elide") != string_view::npos) want = 1;
                 else if (sv.find("bce:keep") != string_view::npos) want = 2;
                 if (want) {
                     auto it = lineout.find({ (int)fi, line });
                     auto el = it == lineout.end() ? 0 : it->second.first;
                     auto kp = it == lineout.end() ? 0 : it->second.second;
-                    auto ok = want == 1 ? el > 0 && kp == 0 : kp > 0 && el == 0;
+                    auto ok = want == 1 ? el > 0 && kp == 0
+                            : want == 2 ? kp > 0 && el == 0
+                                        : el > 0 && kp > 0;
                     if (!ok) {
                         fprintf(stderr,
                                 "bce-test: %s:%d: annotated %s, but %d elided / %d kept\n",
                                 ast.sources[fi].first.c_str(), line,
-                                want == 1 ? "bce:elide" : "bce:keep", el, kp);
+                                want == 1 ? "bce:elide" : want == 2 ? "bce:keep" : "bce:partial",
+                                el, kp);
                         fails++;
                     }
                 }

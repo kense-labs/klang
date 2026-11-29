@@ -169,7 +169,7 @@ of a build, beyond those in [§5](#5-options-for-run-build-and-check):
 | `-o exe` | Where the executable goes. Its directory is made if needed. |
 | `--lto` | Enable link-time optimization across the program and runtime. |
 | `--cpu=native` | Tune native code generation for the host CPU (`-mcpu=native` or `-march=native`). |
-| `--debug` | Turn on the overflow, range and tag checks (`K_DEBUG=1`), and build the C without optimization and with debug information (`/Od /Zi`, or `-O0 -g`), for a debugger. |
+| `--debug` | Turn on the overflow, range and tag checks (`K_DEBUG=1`), emit `#line` directives mapping generated C back to `.k` files, keep local variables, default the K inliner to `-O0` (unless `-O1`/`-O2`/`-O3` is also given), build the C without optimization and with debug information (`/Od /Zi`, or `-O0 -g`), and write `<exe>.debug.json` beside the executable for `k dap`. |
 | `--cc name\|path` | The C compiler, as above. |
 | `--standalone` | Compile the runtime into the program, rather than linking the runtime object built once per C compiler. |
 | `--shared` | Build a self-contained shared library (`lib<stem>.so`, `lib<stem>.dylib` or `<stem>.dll`) instead of an executable. The library has no C `main`; `k_init`, `k_exit` and the program's `export fn` symbols are its host API ([reference §24](reference.md#24-calling-c-and-being-called-from-c)). This implies `--standalone`; `--header out.h` ([§8](#8-writing-the-c-yourself)) writes the host's header too. |
@@ -494,6 +494,33 @@ error at its import, which `k fetch` resolves.
 The [VS Code extension](../vscode/README.md) starts the server itself;
 [editors.md](editors.md) has the configuration for Neovim, Helix and
 Emacs, and the [design notes](design/language_server.md) the details.
+
+### Debug adapter (`k dap`)
+
+```bash
+k dap [--lldb-dap path] [--stdlib dir] [--cc name|path]
+k dap --probe
+```
+
+`k dap` serves an editor over the Debug Adapter Protocol (DAP) on stdin and
+stdout, driving `lldb-dap` underneath. Launching a `.k` file automatically
+builds it with `k build --debug` and reads the generated `.debug.json` layout
+map to show K function names, scoped K locals and globals, decoded K values
+(strings, slices, fixed/limited/resizable arrays, structs, ADTs, optionals and
+references), K watch/hover paths, clean stepping past `<k-generated>`, and
+automatic exception pauses on failed K runtime checks.
+
+| Option | What it does |
+|---|---|
+| `--probe` | Print the located `lldb-dap` path and exit (status 1 if not found). |
+| `--lldb-dap path` | Override the `lldb-dap` binary (or set `K_LLDB_DAP`). |
+| `--stdlib dir` | Standard library directory forwarded when building `.k` launch targets. |
+| `--cc name\|path` | C compiler forwarded when building `.k` launch targets. |
+
+Standalone C generation also accepts `--debug-map out.debug.json` and
+`--natvis out.natvis` alongside `--debug` to write the JSON layout map or a
+Visual Studio Natvis visualizer explicitly (MSVC `k build --debug` embeds
+`<exe>.natvis` into the PDB automatically via `/NATVIS:`).
 
 ## 11. toolchain, version, help and completion
 

@@ -150,3 +150,19 @@ require('conform').setup({
 ```
 
 或者在 Helix 的 `[[language]]` 条目中配置 `formatter = { command = "k", args = ["format", "-"] }`。
+
+<a id="debugging"></a>
+## 调试
+
+`k dap` 基于 `lldb-dap` 在标准输入/输出上实现了调试适配器协议（DAP），并读取 `k build --debug` 生成的 `<exe>.debug.json` 布局映射：
+
+- **VS Code**：选择 **K: Debug** 启动配置（`"type": "klang"`、`"request": "launch"`、`"program": "${file}"`），即可自动以 `--debug` 构建并在 `.k` 文件中设置断点、查看 K 调用栈、作用域内的局部/全局变量、解码后的 K 值（字符串、数组、结构体、ADT、可选值与引用）、监视/悬停表达式求值，并在运行时检查失败时自动暂停。设置 `"noDebug": true`（**K: Run with JIT**）仍可通过 JIT 快速在终端中运行。
+- **Neovim / Helix / Emacs**：在任意 DAP 客户端（如 `nvim-dap`、`dap-mode`）中将适配器命令配置为 `["k", "dap"]`，并在启动配置中传入 `program = "/path/to/main.k"`。运行 `k dap --probe` 可确认系统已找到 `lldb-dap`（或通过 `K_LLDB_DAP` 指定路径）。
+
+由于 `k build --debug` 会开启调试符号、生成指向 `.k` 源码的 `#line` 映射、保留局部变量并默认使用 `-O0`，你也可以直接配合原生调试器（LLDB、GDB 或 Visual Studio / `cppvsdbg`）使用：
+
+```sh
+k build --debug -o build/app main.k
+lldb -o "settings set target.process.thread.step-avoid-regexp ^k_" \
+     -o "b main.k:12" -o run ./build/app
+```

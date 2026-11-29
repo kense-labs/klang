@@ -83,11 +83,17 @@ inline void TypeCheck::ValidateCallableSignature(TypeExpr *type, Line line) {
         ArraySize(storage->arr) > INT64_MAX - 8)
         Error(line, "owned callable byte capacity exceeds the fixed layout limit");
     auto arity = (size_t)type->struc->st->callable_arity;
+    if (types.size() - arity > 1) {
+        for (size_t i = arity; i < types.size(); ++i)
+            if (!HasOpaque(types[i]) && HasOwnership(types[i]))
+                Error(line, "return an owned value as the sole result");
+    }
     for (size_t i = 0; i < types.size(); ++i) {
         auto t = types[i];
         if (HasOpaque(t)) continue;
         ValidateType(t, line, i < arity ? VT_PARAM : VT_RET);
-        if (ClassOf(t) == SC_FIXED && IsFlat(t) && !HoldsIndexT(t)) continue;
+        auto owned_handle = t->owns && t->kind == TY_STRUCT && GetStructInst(t)->flat;
+        if (ClassOf(t) == SC_FIXED && (IsFlat(t) || owned_handle) && !HoldsIndexT(t)) continue;
         if (i < arity && (RuntimeCallableType(t) == t ||
             (IsRefOrSlice(t) && t->cq && !IsRelRef(t) && ClassOf(PointeeOf(t)) == SC_FIXED &&
              IsFlat(PointeeOf(t)) && !HoldsIndexT(t)))) continue;
@@ -159,7 +165,10 @@ inline Val TypeCheck::CheckCallableConversion(Call *c, TypeExpr *expected, bool 
     vector<SFunction *> entries;
     if (source.type == fntype && source.fnv.named && !source.fnv.env) {
         entries = source.fnv.set ? *source.fnv.set : vector<SFunction *> { source.fnv.named };
-        erase_if(entries, [](SFunction *fn) { return fn->isextern || fn->isnested || fn->isthread || fn->async_body; });
+        erase_if(entries, [](SFunction *fn) {
+            return fn->isextern || fn->isnested || fn->isthread || fn->async_body ||
+                   any_of(fn->params.begin(), fn->params.end(), [](const Param &p) { return p.borrows; });
+        });
         roots.Set(nullptr, true);
     } else {
         auto environment = IsPlainRef(source.type) ? source.type->ref->sub : source.type;
@@ -303,6 +312,12 @@ inline Val TypeCheck::CheckCall(Call *c, TypeExpr *expected) {
     c->spec = nullptr;
     c->dispatch.clear();
     c->native_task = false;
+    c->own_task = false;
+    c->task_cancel = false;
+    c->task_comb = 0;
+    c->comb_children.clear();
+    c->task_box_child = nullptr;
+    c->task_box_erased = nullptr;
     c->callable_target = nullptr;
     c->callable_call = nullptr;
     c->decorator_value = nullptr;
@@ -467,6 +482,12 @@ inline Val TypeCheck::CheckNamedCall(Call *c, Ident *id, TypeExpr *expected) {
         return CheckTaskScope(c, expected);
     if (cands.empty() && GlobalLeaf(id->name) == "native_task")
         return CheckNativeTask(c);
+    if (cands.empty() && GlobalLeaf(id->name) == "own_task")
+        return CheckTaskConversion(c, expected);
+    if (cands.empty() && GlobalLeaf(id->name) == "task_join")
+        return CheckTaskCombinator(c, false);
+    if (cands.empty() && GlobalLeaf(id->name) == "task_select")
+        return CheckTaskCombinator(c, true);
     if (cands.empty() && GlobalLeaf(id->name) == "borrow_callable")
         return CheckCallableConversion(c, expected, false);
     if (cands.empty() && GlobalLeaf(id->name) == "own_callable")
@@ -617,6 +638,236 @@ inline Val TypeCheck::CheckNativeTask(Call *c) {
     return out;
 }
 
+inline void TypeCheck::ValidateErasedTaskType(TypeExpr *type, Line line) {
+    if (!IsErasedTaskType(type)) return;
+    const auto &rets = type->struc->args;
+    for (size_t i = 0; i < rets.size(); ++i) {
+        auto r = rets[i];
+        if (r->kind == TY_GENERIC && r->named->opaque) continue;
+        ValidateType(r, r->line.line ? r->line : line, VT_RET);
+        if (rets.size() > 1 && HasOwnership(r))
+            Error(r->line.line ? r->line : line,
+                  "a task returning an owned value must return it as the sole result");
+        auto owned_handle = r->owns && r->kind == TY_STRUCT && GetStructInst(r)->flat;
+        auto flat_value = !r->owns && ClassOf(r) != SC_ROOT && IsFlat(r);
+        if (!owned_handle && !flat_value)
+            Error(r->line.line ? r->line : line,
+                  "a task type result needs a value without references or an owned handle");
+    }
+}
+
+inline FnSpec *TypeCheck::ResolveTaskJoinSpec(TypeExpr *task_type, Node *at) {
+    if (!task_type || task_type->kind != TY_STRUCT || !task_type->struc->st->task_join)
+        return nullptr;
+    Saved<const vector<GenericParam> *> ex(ownexclude, nullptr);
+    MatchInfo match;
+    match.sf = task_type->struc->st->task_join;
+    match.paramtypes = { task_type };
+    match.nwritten = 1;
+    for (size_t gi = 0; gi < task_type->struc->st->generics.size() && gi < task_type->struc->args.size(); ++gi)
+        match.bindings.emplace_back(task_type->struc->st->generics[gi].name, task_type->struc->args[gi]);
+    Val v;
+    v.type = task_type;
+    vector<Val> args { v };
+    return GetOrCreateSpec(match, args, at ? at : match.sf->body);
+}
+
+inline bool TypeCheck::BoxTaskTo(Node *at, TypeExpr *src, TypeExpr *dst,
+                                 FnSpec *&child_join, FnSpec *&erased_join, string &why) {
+    if (!IsErasedTaskType(dst)) return false;
+    if (!src || src->kind != TY_STRUCT || !src->struc->st->task_join || src->struc->st->task_erased)
+        return false;
+    auto inst = GetStructInst(src);
+    for (auto ft : inst->ftypes) {
+        if (!ft) continue;
+        if (IsRefOrSlice(ft) || HoldsPlainRef(ft) || TaskInputBorrow(ft) || TaskInputHolder(ft)) {
+            why = "cannot convert a task with borrowed inputs to task<...>";
+            return false;
+        }
+    }
+    if (auto call = Is<Call>(at); call && !call->task_arg_roots.empty()) {
+        why = "cannot convert a task with borrowed inputs to task<...>";
+        return false;
+    }
+    child_join = ResolveTaskJoinSpec(src, at);
+    if (!child_join) return false;
+    const auto &want = dst->struc->args;
+    if (child_join->rets.size() != want.size()) {
+        why = cat("task returns ", child_join->rets.size(), " value(s), expected ", TypeStr(dst));
+        return false;
+    }
+    for (size_t i = 0; i < want.size(); ++i) {
+        if (!TypeEq(child_join->rets[i], want[i])) {
+            why = cat("task result type ", TypeStr(child_join->rets[i]), " does not match ", TypeStr(dst));
+            return false;
+        }
+    }
+    erased_join = ResolveTaskJoinSpec(dst, at);
+    return erased_join != nullptr;
+}
+
+inline Val TypeCheck::CheckTaskConversion(Call *c, TypeExpr *expected) {
+    if (c->args.size() != 1 || c->tyargs.size() > 1 || c->trailing)
+        Error(c, "own_task takes one task expression and an optional task<...> type argument");
+    auto src = CheckValue(c->args[0], nullptr);
+    auto stype = src.type;
+    if (stype->kind != TY_STRUCT || !stype->struc->st->task_join)
+        Error(c->args[0], "own_task requires a task value constructed by an async fn, async block, or native_task");
+    TypeExpr *target = nullptr;
+    if (!c->tyargs.empty()) {
+        target = Subst(c->tyargs[0]);
+        if (!IsErasedTaskType(target))
+            Error(c, "own_task type argument must be a task<...> type");
+    } else if (expected && IsErasedTaskType(expected)) {
+        target = expected;
+    } else if (IsErasedTaskType(stype)) {
+        target = stype;
+    } else {
+        auto cjoin = ResolveTaskJoinSpec(stype, c->args[0]);
+        if (!cjoin) Error(c->args[0], "cannot resolve concrete task result type");
+        target = ast.TaskTypeOf(cjoin->rets, c->line);
+    }
+    ValidateErasedTaskType(target, c->line);
+    c->own_task = true;
+    if (IsErasedTaskType(stype)) {
+        if (!TypeEq(stype, target))
+            Error(c, cat("expected ", TypeStr(target), ", got ", TypeStr(stype)));
+        c->rettypes = { target };
+        Val out;
+        out.type = target;
+        return out;
+    }
+    FnSpec *cjoin = nullptr, *ejoin = nullptr;
+    string why;
+    if (!BoxTaskTo(c->args[0], stype, target, cjoin, ejoin, why))
+        Error(c->args[0], why.empty() ? cat("cannot convert ", TypeStr(stype), " to ", TypeStr(target)) : why);
+    c->task_box_child = cjoin;
+    c->task_box_erased = ejoin;
+    c->rettypes = { target };
+    Val out;
+    out.type = target;
+    return out;
+}
+
+inline Val TypeCheck::CheckTaskCombinator(Call *c, bool is_select) {
+    const char *cname = is_select ? "task_select" : "task_join";
+    if (c->trailing) Error(c, cat(cname, " does not take a trailing block"));
+    if (!is_select && !c->tyargs.empty())
+        Error(c, "task_join does not take type arguments");
+    if (is_select && c->tyargs.size() != 1)
+        Error(c, "task_select<E> takes one enum result type and two or more task arguments");
+    if (c->args.size() < 2)
+        Error(c, cat(cname, " requires at least two task arguments"));
+
+    TypeExpr *enum_type = nullptr;
+    EnumInst *ei = nullptr;
+    if (is_select) {
+        enum_type = ValueType(Subst(c->tyargs[0]));
+        ValidateType(enum_type, c->line, VT_RET);
+        if (enum_type->kind != TY_ENUM)
+            Error(c, cat("task_select requires an enum result type, got ", TypeStr(enum_type)));
+        if (HasOwnership(enum_type) || ClassOf(enum_type) == SC_ROOT || !IsFlat(enum_type))
+            Error(c, cat("task_select result enum ", TypeStr(enum_type),
+                         " must not contain references, slices, or owned handles"));
+        ei = GetEnumInst(enum_type);
+        if (ei->en->variants.size() != c->args.size())
+            Error(c, cat("task_select<", TypeStr(enum_type), "> expects ",
+                         ei->en->variants.size(), " task argument(s) to match its variants, got ",
+                         c->args.size()));
+    }
+
+    vector<TypeExpr *> child_types;
+    vector<FnSpec *> child_joins;
+    vector<TypeExpr *> combined_rets;
+    child_types.reserve(c->args.size());
+    child_joins.reserve(c->args.size());
+
+    for (size_t i = 0; i < c->args.size(); ++i) {
+        auto arg = c->args[i];
+        auto stype = CheckValue(arg, nullptr).type;
+        if (!stype || stype->kind != TY_STRUCT || !stype->struc->st->task_join)
+            Error(arg, cat(cname, " requires task values constructed by async fn, task<...>, or native_task"));
+        auto inst = GetStructInst(stype);
+        for (auto ft : inst->ftypes) {
+            if (!ft) continue;
+            if (IsRefOrSlice(ft) || HoldsPlainRef(ft) || TaskInputBorrow(ft) || TaskInputHolder(ft))
+                Error(arg, cat(cname, " cannot combine a task with borrowed inputs"));
+        }
+        if (auto call = Is<Call>(arg); call && !call->task_arg_roots.empty())
+            Error(arg, cat(cname, " cannot combine a task with borrowed inputs"));
+        auto cjoin = ResolveTaskJoinSpec(stype, arg);
+        if (!cjoin) Error(arg, cat("cannot resolve task result type for ", cname));
+        for (auto rt : cjoin->rets) {
+            if (HasOwnership(rt))
+                Error(arg, cat(cname, " cannot combine tasks with owned results; use task_scope to release each owned result explicitly"));
+        }
+        if (!is_select) {
+            for (auto rt : cjoin->rets) combined_rets.push_back(rt);
+        } else {
+            const auto &v = ei->en->variants[i];
+            const auto &vfts = ei->vftypes[i];
+            for (const auto &f : v.fields)
+                if (f.ispad) Error(c, cat("task_select variant ", v.name, " cannot contain pad fields"));
+            if (cjoin->rets.size() != vfts.size())
+                Error(arg, cat("task_select arm ", i, " (", v.name, ") expects ", vfts.size(),
+                               " result(s), but task returns ", cjoin->rets.size()));
+            for (size_t fi = 0; fi < vfts.size(); ++fi) {
+                if (!TypeEq(cjoin->rets[fi], vfts[fi]))
+                    Error(arg, cat("task_select arm ", i, " (", v.name, ") field ", fi,
+                                   " expects ", TypeStr(vfts[fi]), ", got ", TypeStr(cjoin->rets[fi])));
+                if (ClassOf(vfts[fi]) == SC_RESIZABLE)
+                    Error(arg, cat("task_select variant ", v.name,
+                                   " payload cannot be resizable (", TypeStr(vfts[fi]),
+                                   "); use a variable array (e.g. u8[]) or task_join"));
+                if (IsVarintT(vfts[fi]))
+                    Error(arg, cat("task_select variant ", v.name, " payload cannot be varint"));
+            }
+        }
+        child_types.push_back(stype);
+        child_joins.push_back(cjoin);
+    }
+
+    uint8_t comb_kind = is_select ? 2 : 1;
+    SStruct *record = nullptr;
+    for (auto st : ast.structs) {
+        if (!st->task_join || st->task_join->task_comb != comb_kind) continue;
+        if (st->task_join->task_comb_children != child_joins) continue;
+        if (is_select && (st->task_join->rets.size() != 1 || !TypeEq(st->task_join->rets[0], enum_type)))
+            continue;
+        record = st;
+        break;
+    }
+    if (!record) {
+        record = new SStruct();
+        record->name = record->qname = ast.Intern(cat(is_select ? "task#select#" : "task#join#", ast.structs.size()));
+        record->line = c->line;
+        record->task_frame = true;
+        for (size_t i = 0; i < child_types.size(); ++i)
+            record->fields.push_back({ ast.Intern(cat("c", i)), c->line, {}, child_types[i] });
+        ast.structs.push_back(record);
+        auto join = new SFunction();
+        join->name = join->qname = ast.Intern(cat(record->name, "#join"));
+        join->line = c->line;
+        join->task_join = true;
+        join->task_comb = comb_kind;
+        join->task_comb_children = child_joins;
+        join->params.push_back({ "task#comb", c->line, ast.StructOf(record, {}, c->line) });
+        join->rets = is_select ? vector<TypeExpr *> { enum_type } : combined_rets;
+        join->has_rets = true;
+        join->body = ast.New<Block>(c->line);
+        record->task_join = join;
+        ast.functions.push_back(join);
+    }
+
+    c->task_comb = comb_kind;
+    c->comb_children = child_joins;
+    Val out;
+    out.type = ast.StructOf(record, {}, c->line);
+    GetStructInst(out.type);
+    c->rettypes = { out.type };
+    return out;
+}
+
 inline bool TypeCheck::TaskResizeOverlaps(VarDef *owner, const Roots &roots) {
     return roots.unknown || roots.Any([&](const RootAlt &a) {
         return (owner->componentowner && owner->componentowner == a.root) ||
@@ -737,6 +988,8 @@ inline Val TypeCheck::CheckTaskScope(Call *c, TypeExpr *expected) {
         match.sf = type->struc->st->task_join;
         match.paramtypes = { type };
         match.nwritten = 1;
+        for (size_t gi = 0; gi < type->struc->st->generics.size() && gi < type->struc->args.size(); ++gi)
+            match.bindings.emplace_back(type->struc->st->generics[gi].name, type->struc->args[gi]);
         vector<Val> values { value };
         c->scope_tasks.push_back(GetOrCreateSpec(match, values, arg));
     }
@@ -815,9 +1068,18 @@ inline Val TypeCheck::CheckTaskScopeOperation(Call *c, Dot *member, VarDef *cont
     if (c->scope_operation == TaskScopeOperation::Step || c->scope_operation == TaskScopeOperation::Wait ||
         c->scope_operation == TaskScopeOperation::WaitFor)
         result.type = ast.booltype;
-    if (c->scope_operation == TaskScopeOperation::Join && !tasks[c->scope_slot]->rets.empty())
-        result.type = tasks[c->scope_slot]->rets[0];
-    if (result.type != ast.voidtype) c->rettypes = { result.type };
+    if (c->scope_operation == TaskScopeOperation::Join && !tasks[c->scope_slot]->rets.empty()) {
+        c->rettypes = tasks[c->scope_slot]->rets;
+        lastcallrets.clear();
+        for (auto rt : c->rettypes) {
+            Val v;
+            v.type = rt;
+            lastcallrets.push_back(v);
+        }
+        result = lastcallrets[0];
+    } else if (result.type != ast.voidtype) {
+        c->rettypes = { result.type };
+    }
     return result;
 }
 
@@ -845,8 +1107,8 @@ inline Val TypeCheck::CheckUfcsCall(Call *c, Dot *d, TypeExpr *expected) {
         auto rt = IsOptional(ov.type) ? ov.type->ref->sub : oid->vdef->type->ref->sub;
         auto ocq = IsOptional(ov.type) ? ov.type->cq : oid->vdef->type->cq;
         if ((rt->kind == TY_STRUCT && rt->struc->st->task_join) &&
-            (d->name == "join" || d->name == kTaskAwaitResult))
-            Error(c, "optional chaining cannot be used with join or await");
+            (d->name == "join" || d->name == "cancel" || d->name == kTaskAwaitResult))
+            Error(c, "optional chaining cannot be used with join, cancel, or await");
         Val non_opt = ov;
         non_opt.type = ast.RefTo(rt, d->line, false);
         non_opt.type->cq = ocq;
@@ -943,6 +1205,16 @@ inline Val TypeCheck::CheckUfcsCall(Call *c, Dot *d, TypeExpr *expected) {
         c->task_shared_owners = CheckTaskBorrowUse(
             c, d->obj, c->task_await == TaskAwait::Child ? TaskBorrowUse::Await : TaskBorrowUse::Join);
         return result;
+    }
+    if (join && join->task_erased && d->name == "cancel") {
+        if (!c->args.empty() || !c->tyargs.empty() || c->trailing)
+            Error(c, "task cancel takes no arguments");
+        if (ov.type != rt) Error(c, "task cancel needs an owned task value");
+        c->task_cancel = true;
+        c->rettypes.clear();
+        Val out;
+        out.type = ast.voidtype;
+        return out;
     }
     // Built-in members first (§7.1), then free functions, then the
     // remaining builtins (a.f(b) is exactly f(a, b)). Only a member needs
@@ -1448,8 +1720,13 @@ inline void TypeCheck::RecheckArgs(Call *c, vector<SFunction *> &cands, MatchInf
                                   " is passed by reference without it (§4.1)"));
         if (!waits) {
             Val value;
-            if (is_written) value = CheckArg(argnodes[i], p.borrows ? ast.WithOwnership(mi.paramtypes[i], true)
-                                                                     : mi.paramtypes[i]);
+            if (is_written) {
+                auto id = Is<Ident>(argnodes[i]);
+                auto forwarded_borrow = p.borrows && id && id->vdef && id->vdef->borrows;
+                value = CheckArg(argnodes[i], (p.borrows && !forwarded_borrow)
+                                                  ? ast.WithOwnership(mi.paramtypes[i], true)
+                                                  : mi.paramtypes[i]);
+            }
             else InParamDefault(c, mi, denv, i,
                                 [&]() { value = CheckArg(argnodes[i], mi.paramtypes[i]); });
             if (track_loans) {
@@ -1846,8 +2123,8 @@ inline bool TypeCheck::TryMatch(SFunction *sf, Call *c, vector<Val> &argvals, Ma
             }
             TypeExpr *ct = nullptr;
             if (!p.borrows) {
-                ct = UnifyArg(p.type, av, mi.bindings, mi.tier);
-            } else if (av.type->owns) {
+                if (!av.borrowed_handle) ct = UnifyArg(p.type, av, mi.bindings, mi.tier);
+            } else if (av.type->owns || av.borrowed_handle) {
                 auto input = av;
                 input.type = ast.WithOwnership(av.type, false);
                 ct = UnifyArg(p.type, input, mi.bindings, mi.tier);
@@ -1995,6 +2272,14 @@ inline TypeExpr *TypeCheck::UnifyArgRaw(TypeExpr *pt, Val &av,
             // whole-array arguments to slice parameters (§3.10).
             if (pt->kind == TY_SLICE && at->kind == TY_ARRAY)
                 BindTypes(pt->sub, at->arr->sub, b);
+            else if (IsErasedTaskType(pt) && at->kind == TY_STRUCT &&
+                     at->struc->st->task_join && !at->struc->st->task_erased) {
+                if (auto cjoin = ResolveTaskJoinSpec(at, nullptr)) {
+                    if (cjoin->rets.size() == pt->struc->args.size())
+                        for (size_t ri = 0; ri < cjoin->rets.size(); ++ri)
+                            BindTypes(pt->struc->args[ri], cjoin->rets[ri], b);
+                }
+            }
         }
     }
     auto ct = own();
@@ -4109,9 +4394,12 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
         auto &p = sf->params[i];
         auto pt = spec->argtypes[i];
         ValidateType(pt, sf->line, VT_PARAM);
+        if (p.borrows && (pt->kind != TY_STRUCT || pt->owns || !IsFlat(pt) || ClassOf(pt) != SC_FIXED))
+            Error(p.line, "borrow requires a fixed-size C-compatible handle record");
         auto vd = NewVar(p.name, pt, p.line.line ? p.line : sf->line, p.isvar,
                          i < oldparams.size() ? oldparams[i] : nullptr);
         vd->isparam = true;
+        vd->borrows = p.borrows;
         vd->assigned = vd->maybeassigned = true;
         for (auto li : spec->litparams) if (li == (int)i) vd->unsized = true;
         if (IsRefOrSlice(pt)) {
@@ -4347,7 +4635,8 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
     if (sf->task_join && sf->decorator_result_source && !spec->retsknown) {
         MatchInfo original;
         original.sf = sf->decorator_result_source;
-        original.paramtypes = { original.sf->params[0].type };
+        original.bindings = spec->bindings;
+        original.paramtypes = { Subst(original.sf->params[0].type) };
         original.nwritten = 1;
         Val input;
         input.type = original.paramtypes[0];
@@ -4426,7 +4715,12 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
                             if (spec->retsknown && !spec->rets.empty())
                                 Error(tail, cat("function ", sf->name, " must return value(s)"));
                         } else {
-                            vector<Val> vals = { tv };
+                            vector<Val> vals;
+                            if (auto call = Is<Call>(tail); call && call->rettypes.size() > 1 &&
+                                lastcallrets.size() == call->rettypes.size())
+                                vals = lastcallrets;
+                            else
+                                vals.push_back(tv);
                             RecordReturn(spec, vals, tail);
                             NoteExit(fi);
                             reachable = false;
@@ -4456,7 +4750,7 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
             rr.writable = true;
             rr.set = true;
         }
-    } else if (sf->task_foreign) {
+    } else if (sf->task_foreign || sf->task_erased || sf->task_comb) {
         // The native driver delivers the declared result at completion.
         NoteExit(fi);
     } else if (reachable) {
@@ -4484,16 +4778,26 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
                 Error(sf->line, "an owned value across await needs a defer to release it on cancellation");
         }
     }
-    if (sf->task_join && !sf->task_foreign && GetStructInst(spec->argtypes[0])->owns) {
-        if (!sf->task_cleanup)
+    if (sf->task_join && !sf->task_foreign && !sf->task_erased && !sf->task_comb &&
+        GetStructInst(spec->argtypes[0])->owns) {
+        auto inst0 = GetStructInst(spec->argtypes[0]);
+        bool has_non_erased_own = false;
+        for (auto ft : inst0->ftypes)
+            if (ft && HasOwnership(ft) && !IsErasedTaskType(ft)) has_non_erased_own = true;
+        if (has_non_erased_own && !sf->task_cleanup)
             Error(sf->line, "an owned async parameter needs a leading defer to release it before the first poll");
-        cleanup_frame = spec->argtypes[0];
+        if (sf->task_cleanup) cleanup_frame = spec->argtypes[0];
     }
     if (cleanup_frame) {
         MatchInfo match;
         match.sf = sf->task_cleanup;
         match.paramtypes = { cleanup_frame };
         match.nwritten = 1;
+        if (cleanup_frame->kind == TY_STRUCT) {
+            auto cst = cleanup_frame->struc->st;
+            for (size_t gi = 0; gi < cst->generics.size() && gi < cleanup_frame->struc->args.size(); ++gi)
+                match.bindings.emplace_back(cst->generics[gi].name, cleanup_frame->struc->args[gi]);
+        }
         Val state;
         state.type = cleanup_frame;
         vector<Val> args { state };
@@ -4516,12 +4820,15 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
                   "defer across await cannot resize external K storage or replace external references");
     }
     if (sf->task_join) {
-        if (spec->rets.size() > 1) Error(sf->line, "an async fn supports at most one result");
-        if (!spec->rets.empty()) {
-            auto result = spec->rets[0];
-            if (ClassOf(result) != SC_FIXED || !IsFlat(result) || HasOwnership(result))
-                Error(sf->rets.empty() ? sf->line : sf->rets[0]->line,
-                      "an async result needs a fixed-size type without references");
+        for (size_t ri = 0; ri < spec->rets.size(); ++ri) {
+            auto result = spec->rets[ri];
+            auto owned_handle = !sf->task_foreign && result->owns &&
+                result->kind == TY_STRUCT && GetStructInst(result)->flat;
+            auto flat_value = !sf->task_foreign && ClassOf(result) != SC_ROOT && IsFlat(result);
+            auto foreign_ok = sf->task_foreign && ClassOf(result) == SC_FIXED && IsFlat(result);
+            if (!owned_handle && !flat_value && !foreign_ok)
+                Error(ri < sf->rets.size() ? sf->rets[ri]->line : sf->line,
+                      "an async result needs a value without references or an owned handle");
         }
     }
     if (!abandoned) {

@@ -1063,8 +1063,18 @@ inline void TypeCheck::MustFit(Val &v, Node *n, TypeExpr *dt) {
     if (!reachable) return;  // A diverging operand fits anything.
     fitfail.clear();
     fitnode = n;
+    fitbox_child = nullptr;
+    fitbox_erased = nullptr;
     auto from = LoadType(v.type);
     if (FitsAt(v, dt)) {
+        if (fitbox_child && fitbox_erased) {
+            n->task_box_child = fitbox_child;
+            n->task_box_erased = fitbox_erased;
+            n->exprtype = dt;
+        }
+        fitnode = nullptr;
+        fitbox_child = nullptr;
+        fitbox_erased = nullptr;
         if (IsIntT(dt) && !TypeEq(from, dt)) {
             RelyOnNamed(v, n);
             if (v.flexint && dt->intstorage != IS_VARINT) RetypeFlexInt(n, dt);
@@ -1072,6 +1082,9 @@ inline void TypeCheck::MustFit(Val &v, Node *n, TypeExpr *dt) {
             RelyOnNamed(v, n);
         }
     } else {
+        fitnode = nullptr;
+        fitbox_child = nullptr;
+        fitbox_erased = nullptr;
         // A type naming nothing fits nothing, which is the consequence of
         // the error reported at the name.
         if (!ast.unknowntypes.empty() && (MentionsUnknown(dt) || MentionsUnknown(v.type)))
@@ -1415,6 +1428,18 @@ inline bool TypeCheck::FitsAt(Val &v, TypeExpr *dt) {
             if (!dt->enu->varmode && !GetEnumInst(dt)->allfixed) return false;
             v.type = dt;
             return true;
+        }
+        case TY_STRUCT: {
+            if (IsErasedTaskType(dt) && t->kind == TY_STRUCT &&
+                t->struc->st->task_join && !t->struc->st->task_erased) {
+                FnSpec *cjoin = nullptr, *ejoin = nullptr;
+                if (!BoxTaskTo(fitnode, t, dt, cjoin, ejoin, fitfail)) return false;
+                fitbox_child = cjoin;
+                fitbox_erased = ejoin;
+                v.type = dt;
+                return true;
+            }
+            return false;
         }
         default: return false;
     }

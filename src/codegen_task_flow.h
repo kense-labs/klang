@@ -5,6 +5,146 @@
 
 namespace klang {
 
+inline void CodeGen::EmitTaskResultFieldDecls(FnSpec *sp, string &out) {
+    for (size_t ri = 0; ri < sp->rets.size(); ++ri) {
+        auto rt = sp->rets[ri];
+        if (IsResz(rt)) {
+            EmitCoreTypes();
+            Append(out, "    k_stack *", TaskResultStkField(ri), ";\n");
+            Append(out, "    ", RzCT(rt), " ", TaskResultField(ri), ";\n");
+        } else if (IsBytesT(rt)) {
+            Append(out, "    k_stack *", TaskResultStkField(ri), ";\n");
+            Append(out, "    uint8_t *", TaskResultField(ri), ";\n");
+        } else {
+            Append(out, "    ", CT(rt), " ", TaskResultField(ri), ";\n");
+        }
+    }
+}
+
+inline void CodeGen::EmitTaskResultStackInit(FnSpec *sp, string_view access, string &out, string_view indent) {
+    for (size_t ri = 0; ri < sp->rets.size(); ++ri)
+        if (IsBytesT(sp->rets[ri]))
+            Append(out, indent, access, TaskResultStkField(ri), " = NULL;\n");
+}
+
+inline void CodeGen::EmitTaskResultStackClose(FnSpec *sp, string_view access, string &out, string_view indent) {
+    for (size_t ri = 0; ri < sp->rets.size(); ++ri)
+        if (IsBytesT(sp->rets[ri]))
+            Append(out, indent, "k_task_stack_close(&", access, TaskResultStkField(ri), ");\n");
+}
+
+inline void CodeGen::EmitTaskResultCloseL(FnSpec *sp, string_view access) {
+    for (size_t ri = 0; ri < sp->rets.size(); ++ri)
+        if (IsBytesT(sp->rets[ri]))
+            L("k_task_stack_close(&", access, TaskResultStkField(ri), ");");
+}
+
+inline void CodeGen::EmitTaskJoinReturn(FnSpec *sp) {
+    const auto &info = sinfo.at(sp);
+    for (size_t ri = 0; ri < sp->rets.size(); ++ri) {
+        auto rt = sp->rets[ri];
+        auto res = TaskResultField(ri);
+        if (IsResz(rt)) {
+            auto stk = TaskResultStkField(ri);
+            auto src_base = IsFrameObj(rt) ? cat(FoTailHdr(rt, cat("f.", res)), ".base")
+                                           : cat("f.", res, ".base");
+            Append(code, "    {\n",
+                   "        size_t k_nb = (size_t)(f.", stk, "->top - ", src_base, ");\n");
+            if (checked_data_stacks)
+                Append(code, "        k_stack_check(k_dst", ri, "->top, (uint64_t)k_nb);\n");
+            if (IsFrameObj(rt)) {
+                Append(code, "        uint8_t *k_db = k_dst", ri, "->top;\n",
+                       "        if (k_nb) K_MEMCPY(k_db, ", src_base, ", k_nb);\n",
+                       "        k_dst", ri, "->top += k_nb;\n",
+                       "        *k_rl", ri, " = f.", res, ";\n",
+                       "        ", FoTailHdr(rt, cat("(*k_rl", ri, ")")), ".base = k_db;\n");
+            } else {
+                Append(code, "        if (k_nb) K_MEMCPY(k_dst", ri, "->top, ", src_base, ", k_nb);\n",
+                       "        k_dst", ri, "->top += k_nb;\n",
+                       "        *k_rl", ri, " = f.", res, ".len;\n");
+            }
+            Append(code, "        k_task_stack_close(&f.", stk, ");\n    }\n");
+        } else if (IsBytesT(rt)) {
+            auto stk = TaskResultStkField(ri);
+            Append(code, "    {\n",
+                   "        size_t k_nb = (size_t)(f.", stk, "->top - f.", res, ");\n");
+            if (checked_data_stacks)
+                Append(code, "        k_stack_check(k_dst", ri, "->top, (uint64_t)k_nb);\n");
+            Append(code, "        if (k_nb) K_MEMCPY(k_dst", ri, "->top, f.", res, ", k_nb);\n",
+                   "        k_dst", ri, "->top += k_nb;\n",
+                   "        k_task_stack_close(&f.", stk, ");\n    }\n");
+        } else if ((int)ri != info.cret) {
+            Append(code, "    *k_r", ri, " = f.", res, ";\n");
+        }
+    }
+    if (info.cret >= 0)
+        Append(code, "    return f.", TaskResultField((size_t)info.cret), ";\n");
+}
+
+inline vector<string> CodeGen::EmitTaskResultTake(FnSpec *sp, string_view access, Dst d0, vector<Dst> *alldst) {
+    vector<string> retex(sp->rets.size());
+    for (size_t i = 0; i < sp->rets.size(); ++i) {
+        auto rt = sp->rets[i];
+        Dst dd = alldst && i < alldst->size() ? (*alldst)[i] : (i == 0 ? d0 : Dst {});
+        auto res = cat(access, TaskResultField(i));
+        if (IsResz(rt)) {
+            auto src_stk = cat(access, TaskResultStkField(i));
+            auto src_base = IsFrameObj(rt) ? cat(FoTailHdr(rt, res), ".base") : cat(res, ".base");
+            string dst_stk, dst_len;
+            if (dd.k == DK_STACK && !dd.lenlv.empty()) {
+                dst_stk = dd.s;
+                dst_len = dd.lenlv;
+                retex[i] = "";
+            } else {
+                auto h = RzTemp(rt, dst_stk);
+                dst_len = RzLenLv(rt, h);
+                retex[i] = h;
+            }
+            auto nb = T();
+            L("size_t ", nb, " = (size_t)(", src_stk, "->top - ", src_base, ");");
+            Room(dst_stk, nb);
+            auto top = Top(dst_stk);
+            if (IsFrameObj(rt)) {
+                auto dst_base = T();
+                L("uint8_t *", dst_base, " = ", top, ";");
+                L("if (", nb, ") K_MEMCPY(", dst_base, ", ", src_base, ", ", nb, ");");
+                Bump(dst_stk, nb);
+                L(dst_len, " = ", res, ";");
+                L(FoTailHdr(rt, dst_len), ".base = ", dst_base, ";");
+            } else {
+                L("if (", nb, ") K_MEMCPY(", top, ", ", src_base, ", ", nb, ");");
+                Bump(dst_stk, nb);
+                L(dst_len, " = ", res, ".len;");
+            }
+            L("k_task_stack_close(&", src_stk, ");");
+        } else if (IsBytesT(rt)) {
+            auto src_stk = cat(access, TaskResultStkField(i));
+            string dst_stk;
+            auto base = BytesResultBase(dd, dst_stk);
+            auto nb = T();
+            L("size_t ", nb, " = (size_t)(", src_stk, "->top - ", res, ");");
+            Room(dst_stk, nb);
+            auto top = Top(dst_stk);
+            L("if (", nb, ") K_MEMCPY(", top, ", ", res, ", ", nb, ");");
+            Bump(dst_stk, nb);
+            L("k_task_stack_close(&", src_stk, ");");
+            if (i == 0 && dd.k == DK_STACK && !dd.lenlv.empty() && rt->kind == TY_ARRAY &&
+                rt->arr->akind == A_VAR) {
+                EmitSlidePrefix(base, LenStore(rt->arr), dd.s, dd.lenlv);
+                retex[i] = "";
+            } else if (i == 0 && NeedsReprefix(dd, rt)) {
+                EmitReprefix(sp, dd, base, "");
+                retex[i] = base;
+            } else {
+                retex[i] = base;
+            }
+        } else {
+            retex[i] = res;
+        }
+    }
+    return retex;
+}
+
 inline void CodeGen::EmitTaskFlowJoin(FnSpec *owner, FnSpec *stage, TaskCode &task) {
     TaskFlowCode flow;
     vector<const ForLoop *> loops;
@@ -48,9 +188,11 @@ inline void CodeGen::EmitTaskFlowJoin(FnSpec *owner, FnSpec *stage, TaskCode &ta
     if (sinfo[stage].hasrf || !sinfo[stage].freevars.empty() || fromids.count(stage))
         Fail(stage->sf->line, "an async poll cannot return through or capture a separate function call");
     auto initial = owner->argtypes[0];
-    auto result = owner->rets.empty() ? nullptr : owner->rets[0];
-    if (IsLargeFixed(initial) || (result && IsLargeFixed(result)))
+    if (IsLargeFixed(initial))
         Fail(owner->sf->line, "task frame value exceeds native poll storage limit");
+    for (auto rt : owner->rets)
+        if (IsFix(rt) && IsLargeFixed(rt))
+            Fail(owner->sf->line, "task frame value exceeds native poll storage limit");
     auto name = info.cname;
     task.suspends = true;
     task.has_storage = !storage.empty();
@@ -63,7 +205,7 @@ inline void CodeGen::EmitTaskFlowJoin(FnSpec *owner, FnSpec *stage, TaskCode &ta
     if (task.has_child) Append(code, "    k_task_child child;\n");
     if (task.pending_input_cleanup) Append(code, "    bool forwarded;\n");
     if (loan_slots) Append(code, "    k_task_loan loans[", loan_slots, "];\n");
-    if (result) Append(code, "    ", CT(result), " result;\n");
+    EmitTaskResultFieldDecls(owner, code);
     if (info.needssp) Append(code, "    int64_t sp;\n");
     if (info.located) Append(code, "    const k_loc *at;\n");
     for (size_t i = 0; i < pinned.size(); ++i) Append(code, "    ", CT(pinned[i]->type), " pinned", i, ";\n");
@@ -173,20 +315,34 @@ inline void CodeGen::EmitTaskFlowJoin(FnSpec *owner, FnSpec *stage, TaskCode &ta
                flow.poll_body, "(f, true);\n");
     else
         Append(code, "    if (state == K_TASK_SUCCEEDED) return;\n");
+    bool has_erased_input = InitialHasErasedTask(initial);
     if (auto cleanup = owner->task_cleanup) {
         const auto &ci = sinfo[cleanup];
         if (ci.hasrf || !ci.freevars.empty()) Fail(stage->sf->line, "invalid async input cleanup");
         Append(code, "    if (", task.pending_input_cleanup ? "!f->forwarded" : "!started",
                ") {\n        ", ci.cname, "(",
                PtrAbi(cleanup->argtypes[0]) ? "&" : "", "f->initial",
-               ci.needssp ? ", f->sp" : "", ci.located ? ", f->at" : "", ");\n",
-               task.pending_input_cleanup ? "" : "        return;\n", "    }\n");
+               ci.needssp ? ", f->sp" : "", ci.located ? ", f->at" : "", ");\n");
+        if (has_erased_input)
+            EmitCancelErasedInitial(initial, cleanup,
+                                    info.needssp ? "f->sp" : "0",
+                                    info.located ? "f->at" : "NULL",
+                                    code, "        ");
+        Append(code, task.pending_input_cleanup ? "" : "        return;\n", "    }\n");
         NoteStackCall(cleanup, owner->sf->line);
+    } else if (has_erased_input) {
+        Append(code, "    if (!started) {\n");
+        EmitCancelErasedInitial(initial, nullptr,
+                                info.needssp ? "f->sp" : "0",
+                                info.located ? "f->at" : "NULL",
+                                code, "        ");
+        Append(code, "        return;\n    }\n");
     }
     if (task.pending_input_cleanup) Append(code, "    if (state == K_TASK_SUCCEEDED) return;\n");
     else Append(code, "    if (started && f->suspended) (void)", flow.poll_body, "(f, true);\n");
     if (task.has_storage)
         Append(code, "    for (size_t i = 0; i < ", storage.size(), "; ++i) k_task_stack_close(&f->stacks[i]);\n");
+    EmitTaskResultStackClose(owner, "f->", code);
     Append(code, "}\n",
            "static const k_task_ops ", task.ops, " = { ", poll, ", ", cancel, ", ", drain, ", ",
            finish, ", ", arm, " };\nstatic ", SigRet(owner), " ", name, "(", params, ") {\n",
@@ -195,11 +351,12 @@ inline void CodeGen::EmitTaskFlowJoin(FnSpec *owner, FnSpec *stage, TaskCode &ta
     if (task.has_child) Append(code, "    f.child = (k_task_child){0};\n");
     if (task.pending_input_cleanup) Append(code, "    f.forwarded = false;\n");
     if (task.has_storage) Append(code, "    K_MEMZERO(f.stacks, sizeof(f.stacks));\n");
+    EmitTaskResultStackInit(owner, "f.", code);
     if (info.needssp) Append(code, "    f.sp = k_sp;\n");
     if (info.located) Append(code, "    f.at = k_at;\n");
     Append(code, "    if (!k_task_join_local(&f, &", task.ops, ")) k_abort(K_E_TAG, ",
            LocArgs(owner->sf->line), ");\n");
-    if (result) Append(code, info.cret >= 0 ? "    return f.result;\n" : "    *k_r0 = f.result;\n");
+    EmitTaskJoinReturn(owner);
     Append(code, "}\n\n");
     NoteStackCall(stage, owner->sf->line);
     entry.end = code.size();
@@ -335,7 +492,7 @@ inline string CodeGen::TaskHolderVisitor(TypeExpr *type) {
                     "    const ", ct, " *value = (const ", ct, " *)address;\n");
     int next_index = 0;
     auto visit = [&](auto &self, TypeExpr *part, const string &expr, const string &indent) -> void {
-        if (!TaskHolderWrite(part)) return;
+        if (!TaskHolderWrite(part) || RuntimeCallableType(part) == part) return;
         switch (part->kind) {
             case TY_REF: {
                 auto target = part->ref->sub;
@@ -446,7 +603,7 @@ inline void CodeGen::CheckTaskHolderWrite(const string &address, const string &b
     L("k_task_check_holder_write(", address, ", ", bytes, ", ", LocArgs(line), ");");
 }
 
-inline vector<string> CodeGen::EmitTaskFlowAwait(Call *c) {
+inline vector<string> CodeGen::EmitTaskFlowAwait(Call *c, Dst d0, vector<Dst> *alldst) {
     assert(task_flow);
     const auto i = task_flow->indices.at(c);
     const auto state = cat("f->wait.s", i, ".");
@@ -471,7 +628,7 @@ inline vector<string> CodeGen::EmitTaskFlowAwait(Call *c) {
                 if (dead) RestoreStack(*save);
                 continue;
             }
-            if (!dead)
+            if (!dead && !save->initializing)
                 Fail(c->line, "data stack storage cannot stay live across a structured await");
             released.push_back(*save);
         }
@@ -497,6 +654,9 @@ inline vector<string> CodeGen::EmitTaskFlowAwait(Call *c) {
         if (emitted.has_child) L(state, "child.child = (k_task_child){0};");
         if (emitted.pending_input_cleanup) L(state, "child.forwarded = false;");
         if (emitted.has_storage) L("K_MEMZERO(", state, "child.stacks, sizeof(", state, "child.stacks));");
+        for (size_t ri = 0; ri < child->rets.size(); ++ri)
+            if (IsBytesT(child->rets[ri]))
+                L(state, "child.", TaskResultStkField(ri), " = NULL;");
         if (sinfo[child].located) {
             auto at = CallerLoc(c->line);
             L(state, "child.at = ", at, ";");
@@ -508,11 +668,24 @@ inline vector<string> CodeGen::EmitTaskFlowAwait(Call *c) {
         L("return K_TASK_POLL_PENDING;");
     }
     L(resume, ":;");
-    for (const auto &save : released) L(save.base, " = ", Top(save.stack), ";");
+    for (const auto &save : released) {
+        L(save.base, " = ", Top(save.stack), ";");
+        if (save.initializing && !save.init_base.empty())
+            L(save.init_base, " = ", save.base, ";");
+    }
     for (const auto &[j, name] : locals) L(name, " = ", state, "v", j, ";");
     L("if (cancelling) {");
     ind++;
     EmitExitRestores(0);
+    for (size_t j = 0; j < c->task_values.size(); ++j) {
+        auto v = c->task_values[j];
+        if (v->task_storage || v->task_pinned || !IsErasedTaskType(v->type)) continue;
+        auto local = VarLoc(v);
+        auto sp_top = SpTop();
+        auto loc = CallerLoc(c->line);
+        L("k_erased_task_cancel(", local.s, ".", Sanitize("token"), ", ", sp_top, ", ", loc, ");");
+        L(local.s, ".", Sanitize("token"), " = 0;");
+    }
     auto loan_count = TaskLoanCount(c->task_shared_owners, c->task_slot_loans);
     if (loan_count) L("k_task_loans_close(f->loans, ", loan_count, ");");
     MarkFlush();
@@ -530,7 +703,9 @@ inline vector<string> CodeGen::EmitTaskFlowAwait(Call *c) {
     for (size_t j = 0; j < c->task_operands.size(); ++j)
         L(task_flow->operand_names.at(c->task_operands[j].first), " = ", state, "operand", j, ";");
     L("f->suspended = 0;");
-    return c->rettypes.empty() ? vector<string>() : vector<string>{ state + (child ? "child.result" : "value") };
+    if (c->rettypes.empty()) return {};
+    if (!child) return { state + "value" };
+    return EmitTaskResultTake(child, cat(state, "child."), d0, alldst);
 }
 
 }  // namespace klang

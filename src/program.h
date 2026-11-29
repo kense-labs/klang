@@ -22,6 +22,7 @@ inline vector<string> StdlibDirs(const string &stdlibdir, const string &exe) {
         if (*K_STDLIB_PATH) cands.push_back(cat(K_STDLIB_PATH, "/"));
     #endif
     cands.push_back("stdlib/");
+    for (auto *ext : RegisteredCompilerExtensions()) ext->AppendModuleDirs(exe, cands);
     vector<string> dirs;
     set<string> seen;
     for (auto &dir : cands) {

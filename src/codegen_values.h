@@ -944,7 +944,10 @@ inline CodeGen::Loc CodeGen::GenRzTmp(Node *n) {
     auto t = n->exprtype;
     string stk;
     auto h = RzTemp(t, stk);
-    GenAny(n, Dst { DK_STACK, stk, t, RzLenLv(t, h) });
+    {
+        InitLastSave init(*this, stk);
+        GenAny(n, Dst { DK_STACK, stk, t, RzLenLv(t, h) });
+    }
     return RzTempLoc(t, h, stk);
 }
 
@@ -1692,7 +1695,10 @@ inline string CodeGen::GenPtr(Node *n, string *stkout) {
     TaskLiteralScope inputs(*this, n);
     string stk;
     auto base = BytesTemp(stk);
-    GenAny(n, Dst { DK_STACK, stk, n->exprtype });
+    {
+        InitLastSave init(*this, stk);
+        GenAny(n, Dst { DK_STACK, stk, n->exprtype });
+    }
     if (stkout) *stkout = stk;
     return base;
 }

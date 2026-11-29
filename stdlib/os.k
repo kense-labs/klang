@@ -26,6 +26,17 @@ extern fn os_reader::open(path: const u8[:]) -> u64 = "k_os_reader_open";
 extern fn os_reader::read(id: u64, out: u8[>..]&, max: i64) -> i64 = "k_os_reader_read";
 extern fn os_reader::close(id: u64) = "k_os_reader_close";
 
+// Child processes. argv is a flat byte string of NUL-terminated arguments,
+// with a final empty argument to end the list; an argument cannot itself
+// contain NUL. out/err are files to redirect into, or empty to inherit the
+// parent's streams. spawn returns a process id for wait/close, or -1 on
+// failure; wait returns the exit status, or 128 + signal on a signal death.
+// timeout_ms kills a child that has not exited by then. close waits for
+// the child and releases its record.
+extern fn spawn(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> i64 = "k_os_spawn";
+extern fn wait(id: u64) -> i32 = "k_os_wait";
+extern fn child_close(id: u64) = "k_os_child_close";
+
 // Open a binary stream and lend Body a reader(out, max) operation. The
 // stream belongs to this call and closes as the scope exits, including
 // when the block returns from its enclosing function or throws.
@@ -90,6 +101,45 @@ extern fn time_ns() -> i64 = "k_os_time_ns";    // wall clock, nanoseconds since
 extern fn clock_ns() -> i64 = "k_os_clock_ns";  // monotonic, high resolution
 extern fn sleep_ms(ms: i64) = "k_os_sleep_ms";
 
+// Cancellable async timers, subprocesses, and file I/O.
+struct TimerTask { token: u64 }
+struct SpawnTask { token: u64 }
+struct FileReadTask { token: u64 }
+struct FileWriteTask { token: u64 }
+
+extern fn timer_open(ms: i64) -> own TimerTask = "k_os_timer_open";
+extern fn timer_discard(task: own TimerTask) = "k_os_timer_discard";
+extern fn spawn_task_open(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> own SpawnTask = "k_os_spawn_task_open";
+extern fn spawn_task_discard(task: own SpawnTask) = "k_os_spawn_task_discard";
+extern fn file_read_task_open(path: const u8[:]) -> own FileReadTask = "k_os_file_read_open";
+extern fn file_read_task_discard(task: own FileReadTask) = "k_os_file_read_discard";
+extern fn file_buf_take(buf_id: u64, out: u8[>..]&) -> bool = "k_os_file_buf_take";
+extern fn file_buf_free(buf_id: u64) = "k_os_file_buf_free";
+extern fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> own FileWriteTask = "k_os_file_write_open";
+extern fn file_write_task_discard(task: own FileWriteTask) = "k_os_file_write_discard";
+
+async fn delay_ms(ms: i64) -> i32 {
+    return await native_task<i32>(timer_open(ms));
+}
+
+async fn spawn_async(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> i32 {
+    return await native_task<i32>(spawn_task_open(argv, out, err, timeout_ms));
+}
+
+async fn read_file_async(path: const u8[:], out: u8[>..]&) -> bool {
+    let buf_id = await native_task<u64>(file_read_task_open(path));
+    if buf_id == 0 { return false; }
+    return file_buf_take(buf_id, out);
+}
+
+async fn write_file_async(path: const u8[:], data: const u8[:]) -> bool {
+    return await native_task<i32>(file_write_task_open(path, data, false)) != 0;
+}
+
+async fn write_file_atomic_async(path: const u8[:], data: const u8[:]) -> bool {
+    return await native_task<i32>(file_write_task_open(path, data, true)) != 0;
+}
+
 // A nanosecond count past 2^53 rounds to the nearest f64. A sleep is whole
 // milliseconds, truncated: `as!`, since that drops the fraction on purpose.
 fn time() -> f64 { time_ns() / 1000000000.0 }
@@ -103,3 +153,51 @@ extern fn random_seed() -> u64 = "k_os_random_u64";
 // keys and nonces: getentropy(3), or ProcessPrng on Windows. False if the OS
 // gives none, and then out is not to be used.
 extern fn random_bytes(out: u8[:]) -> bool = "k_os_random_bytes";
+
+// Extended filesystem, environment, host, and subprocess primitives.
+extern fn flush_stderr() = "k_os_flush_stderr";
+extern fn cwd(out: u8[>..]&) -> bool = "k_os_cwd";
+extern fn chdir(path: const u8[:]) -> bool = "k_os_chdir";
+extern fn realpath(path: const u8[:], out: u8[>..]&) -> bool = "k_os_realpath";
+extern fn temp_dir(out: u8[>..]&) -> bool = "k_os_temp_dir";
+extern fn stat_kind(path: const u8[:], follow_links: bool) -> i32 = "k_os_stat_kind";
+extern fn stat_mode(path: const u8[:], follow_links: bool) -> i32 = "k_os_stat_mode";
+extern fn stat_size(path: const u8[:], follow_links: bool) -> i64 = "k_os_stat_size";
+extern fn stat_mtime(path: const u8[:], follow_links: bool) -> i64 = "k_os_stat_mtime";
+extern fn readlink(path: const u8[:], out: u8[>..]&) -> bool = "k_os_readlink";
+extern fn symlink(target: const u8[:], linkpath: const u8[:]) -> bool = "k_os_symlink";
+extern fn chmod(path: const u8[:], mode: i32) -> bool = "k_os_chmod";
+extern fn utimes(path: const u8[:], mtime_sec: i64) -> bool = "k_os_utimes";
+extern fn is_tty(fd: i32) -> bool = "k_os_is_tty";
+extern fn read_line_noecho(out: u8[>..]&) -> bool = "k_os_read_line_noecho";
+extern fn getuid() -> i32 = "k_os_getuid";
+extern fn getgid() -> i32 = "k_os_getgid";
+extern fn getpid() -> i32 = "k_os_getpid";
+extern fn env_all(out: u8[>..]&) -> bool = "k_os_env_all";
+extern fn setenv(name: const u8[:], val: const u8[:]) -> bool = "k_os_setenv";
+extern fn unsetenv(name: const u8[:]) -> bool = "k_os_unsetenv";
+extern fn host_os(out: u8[>..]&) -> bool = "k_os_host_os";
+extern fn host_arch(out: u8[>..]&) -> bool = "k_os_host_arch";
+extern fn hostname(out: u8[>..]&) -> bool = "k_os_hostname";
+
+extern fn proc_spawn_ex(argv: const u8[:], cwd_path: const u8[:], env_nul: const u8[:],
+                        inherit_env: bool, stdin_data: const u8[:],
+                        pipe_out: bool, pipe_err: bool) -> i64 = "k_os_proc_spawn_ex";
+extern fn proc_poll(id: i64, timeout_ms: i32) -> i32 = "k_os_proc_poll";
+extern fn proc_read_out(id: i64, out: u8[>..]&, max: i64) -> i64 = "k_os_proc_read_out";
+extern fn proc_read_err(id: i64, out: u8[>..]&, max: i64) -> i64 = "k_os_proc_read_err";
+extern fn proc_wait(id: i64) -> i32 = "k_os_proc_wait";
+extern fn proc_kill(id: i64, sig: i32) -> bool = "k_os_proc_kill";
+extern fn proc_close(id: i64) = "k_os_proc_close";
+
+// Signal-based graceful cancellation, cross-thread cancel slots, and stdout mutex.
+extern fn install_cancel_handlers() = "k_os_install_cancel_handlers";
+extern fn is_cancelled() -> bool = "k_os_is_cancelled";
+extern fn request_cancel() = "k_os_request_cancel";
+extern fn reset_cancel() = "k_os_reset_cancel";
+extern fn cancel_slot_alloc() -> i64 = "k_os_cancel_slot_alloc";
+extern fn cancel_slot_set(slot: i64) = "k_os_cancel_slot_set";
+extern fn cancel_slot_get(slot: i64) -> bool = "k_os_cancel_slot_get";
+extern fn cancel_slot_free(slot: i64) = "k_os_cancel_slot_free";
+extern fn stdout_lock() = "k_os_stdout_lock";
+extern fn stdout_unlock() = "k_os_stdout_unlock";

@@ -5,6 +5,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const cp = require('node:child_process');
 const { compilerPath } = require('../src/config');
 const { runCompiler, parseDiagnostics, parseJsonDiagnostics } = require('../src/diagnostics');
 
@@ -106,4 +107,16 @@ test('real compiler with --diagnostics json reports source ranges and the calls 
     } finally {
         removeFixture(dir);
     }
+});
+
+test('package.json contributes K debug configurations and k dap responds to --help', options, () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    assert.ok(pkg.contributes.breakpoints.some(b => b.language === 'klang'));
+    const dbg = pkg.contributes.debuggers.find(d => d.type === 'klang');
+    assert.ok(dbg);
+    assert.ok(dbg.initialConfigurations.some(c => !c.noDebug && c.request === 'launch'));
+    assert.ok(dbg.initialConfigurations.some(c => c.noDebug === true && c.request === 'launch'));
+    const r = cp.spawnSync(compiler, ['dap', '--help'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /usage: k dap/);
 });

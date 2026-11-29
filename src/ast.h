@@ -767,6 +767,7 @@ struct Val : Prov {
     // i64 it is the constant ~c, which `-` and named constants take it as.
     bool notconst = false;
     bool lvalue = false;         // Denotes storage (a variable, field or element), not a temporary.
+    bool borrowed_handle = false; // A synchronous `borrow` handle parameter, forwardable only to another `borrow`.
     // An lvalue of varint storage (§3.6), what a reference to such storage
     // loads, or a construct whose branches all are one of those: its value is
     // the i64 the varint decodes to, which no i64 storage holds, while a
@@ -897,6 +898,8 @@ struct Node {
     Line end;                       // One past its last byte (Parser::Finish); unknown
                                     // (line 0) for a node the checker or optimizer made.
     TypeExpr *exprtype = nullptr;   // Filled by typecheck (the value's type; TY_VOID for none).
+    FnSpec *task_box_child = nullptr;   // Implicit/explicit boxing of concrete task join into task<...>.
+    FnSpec *task_box_erased = nullptr;  // Target erased task<...> join specialization.
     // Filled by typecheck: the value is of non-fixed-size class and no
     // storage, so it is a temporary of its statement, held on a data stack
     // of the activation until the statement ends (TypeCheck::NoteTemp, §7.8).
@@ -1179,6 +1182,10 @@ NODE(Call)
     vector<TaskSlotLoan> task_slot_loans;
     vector<pair<Node *, TypeExpr *>> task_operands;  // Earlier expression values needed after resumption.
     bool native_task = false;         // Transfers an owned native descriptor into a task.
+    bool own_task = false;            // Explicit boxing `own_task(expr)` into `task<...>`.
+    bool task_cancel = false;         // Explicit cancellation `t.cancel()` of unstarted `task<...>`.
+    uint8_t task_comb = 0;            // 1 = task_join(...), 2 = task_select<E>(...).
+    vector<FnSpec *> comb_children;   // Resolved child join contracts for a task combinator.
     bool task_scope = false;              // Lexical scope with a checked trailing block.
     vector<FnSpec *> scope_tasks;          // Join contracts for the scheduled tasks.
     vector<vector<VarDef *>> scope_loan_owners;  // Shared owners per scope slot.
@@ -1674,6 +1681,9 @@ struct SFunction {
     vector<TypeExpr *> async_rets;
     bool task_join = false;         // This body's call graph is implemented by the driver.
     bool task_foreign = false;      // The driver polls a C descriptor for this task.
+    bool task_erased = false;       // The driver polls a type-erased `task<...>` descriptor.
+    uint8_t task_comb = 0;          // 1 = task_join, 2 = task_select non-blocking combinator.
+    vector<FnSpec *> task_comb_children;  // Child join specs for a combinator task.
     bool task_stage = false;        // A separately called task poll segment.
     bool task_suspends = false;     // The normal stage result saves a continuation.
     bool task_flow = false;         // Poll body with in-place control-flow resume points.
@@ -1724,6 +1734,7 @@ struct SStruct {
     bool callable_inline = false;  // The final type argument is the environment's byte storage.
     SFunction *task_join = nullptr; // Joining consumes the opaque task value.
     bool task_frame = false;        // Fixed, independently movable poll storage.
+    bool task_erased = false;       // Explicit named type-erased `task<...>` handle.
     bool task_saved = false;        // Suspended state may own typed resources.
     vector<GenericParam> generics;
     vector<Field> fields;
@@ -1744,6 +1755,10 @@ struct SStruct {
 inline TypeExpr *RuntimeCallableType(TypeExpr *t) {
     if (t && t->kind == TY_REF) t = t->ref->sub;
     return t && t->kind == TY_STRUCT && t->struc->st->callable_arity >= 0 ? t : nullptr;
+}
+
+inline bool IsErasedTaskType(const TypeExpr *t) {
+    return t && t->kind == TY_STRUCT && t->struc->st->task_erased;
 }
 
 inline TypeExpr *CallableStorage(const TypeExpr *t) {
@@ -1884,6 +1899,7 @@ struct VarDef {
     // A global's position in ast.globals' definitions (TypeCheck::NoteNarrowed).
     int globalindex = 0;
     bool isparam = false;
+    bool borrows = false;       // A synchronous, non-retaining borrow parameter.
     bool task_storage = false;  // A runtime-sized local owned by a suspended task frame.
     bool task_pinned = false;   // A fixed owner whose address stays stable across polling.
     bool task_saved_ref = false;  // A reference stored as a value in the task's suspension state.
@@ -2931,6 +2947,7 @@ struct Ast {
     // interned here: the lexer delivers their parts as separate tokens.
     map<string_view, Namespace> namespaces;
     map<tuple<size_t, size_t, bool>, SStruct *> callable_layouts;
+    map<size_t, SStruct *> erased_task_layouts;
     deque<string> interned;
 
     // Shared instances of the primitive types.
@@ -3133,6 +3150,42 @@ struct Ast {
             types.push_back(storage);
         }
         return StructOf(entry->second, std::move(types), line);
+    }
+    TypeExpr *TaskTypeOf(vector<TypeExpr *> rets, Line line) {
+        has_ownership = true;
+        auto arity = rets.size();
+        auto [entry, fresh] = erased_task_layouts.try_emplace(arity, nullptr);
+        if (fresh) {
+            auto st = entry->second = new SStruct();
+            st->name = st->qname = Intern(cat("task#erased#", arity));
+            st->line = st->end = line;
+            st->task_frame = true;
+            st->task_erased = true;
+            vector<TypeExpr *> gen_args;
+            for (size_t i = 0; i < arity; ++i) {
+                auto gname = Intern(cat("ret#", i));
+                st->generics.push_back({ gname, line });
+                auto gt = NewType(TY_GENERIC, line);
+                gt->named = NewDetail<TypeName>();
+                gt->named->name = gname;
+                gen_args.push_back(gt);
+            }
+            st->fields.push_back({ "token", line, {}, inttypes[IS_U64] });
+            auto join = new SFunction();
+            join->name = join->qname = Intern(cat(st->name, "#join"));
+            join->line = join->end = line;
+            join->generics = st->generics;
+            join->task_join = true;
+            join->task_erased = true;
+            join->params.push_back({ "task#erased", line, WithOwnership(StructOf(st, gen_args, line), true) });
+            join->rets = gen_args;
+            join->has_rets = !gen_args.empty();
+            join->body = New<Block>(line);
+            st->task_join = join;
+            structs.push_back(st);
+            functions.push_back(join);
+        }
+        return WithOwnership(StructOf(entry->second, std::move(rets), line), true);
     }
     // An enum type in either mode (§3.5).
     TypeExpr *EnumOf(SEnum *en, vector<TypeExpr *> args, bool varmode, Line line) {

@@ -264,6 +264,7 @@ class TaskLiveness {
         ImplicitReads(c, reads);
         after = Transfer(after, std::move(reads));
         for (auto it = args.rbegin(); it != args.rend(); ++it) after = Entry(*it, after);
+        if (c->callable_call && !Is<Dot>(c->callee)) return Entry(c->callee, after);
         if (auto callee = Is<Ident>(c->callee); callee && callee->vdef) return Entry(callee, after);
         return after;
     }

@@ -65,11 +65,11 @@ inline void TypeExpr::Dump(string &s, size_t limit) const {
             if (IsRefOrSlice(p)) return true;
         return false;
     };
-    if (owns) s += "own ";
+    if (owns && !IsErasedTaskType(this)) s += "own ";
     if (cq) s += "const ";
     auto SubDump = [&](const TypeExpr *inner) {
         // An index type takes no postfix of its own: `(u32 in a)[>..]`.
-        auto parens = inner->kind == TY_FN || inner->cq || inner->owns || inner->ix ||
+        auto parens = inner->kind == TY_FN || inner->cq || (inner->owns && !IsErasedTaskType(inner)) || inner->ix ||
                       (inner->kind == TY_STRUCT && inner->struc->st->callable_arity >= 0) ||
                       (cq && chainhasrs(inner));
         if (parens) s += "(";
@@ -117,6 +117,13 @@ inline void TypeExpr::Dump(string &s, size_t limit) const {
                     struc->args[i]->Dump(s, limit);
                 }
                 if (results > 1) s += ")";
+            } else if (struc->st->task_erased) {
+                s += "task<";
+                for (size_t i = 0; i < struc->args.size(); ++i) {
+                    if (i) s += ", ";
+                    struc->args[i]->Dump(s, limit);
+                }
+                s += ">";
             } else {
                 s += struc->st->qname;
                 ArgsDump(struc->args);

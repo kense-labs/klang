@@ -55,7 +55,7 @@ struct ExecutableCache {
     static ExecutableCache Open(const Toolchain &tc, const string &dir, const string &cfile,
                                 const string &runtime, const string &exe,
                                 const vector<string> &flags, const vector<string> &libs,
-                                string_view cordis_identity) {
+                                string_view extra_identity) {
         if ((tc.cc != "/usr/bin/cc" && tc.cc != "/usr/bin/clang") ||
             !tc.banner.starts_with("Apple clang version "))
             return {};
@@ -89,7 +89,7 @@ struct ExecutableCache {
         for (auto &lib : libs) Append(key, '\0', lib);
         for (auto name : { "PATH", "MACOSX_DEPLOYMENT_TARGET", "SOURCE_DATE_EPOCH" })
             Append(key, '\0', getenv(name) ? getenv(name) : "");
-        if (!cordis_identity.empty()) Append(key, '\0', "cordis", '\0', cordis_identity);
+        if (!extra_identity.empty()) Append(key, '\0', "ext", '\0', extra_identity);
         return { dir, std::move(key), sdk, std::move(toolchain),
                  { output, BuildInputPath(cfile), BuildInputPath(runtime),
                  tc.cc, cat(bin, "/clang"), cat(bin, "/ld"), sdk, cat(sdk, "/SDKSettings.json"),

@@ -25,9 +25,20 @@
 确定性语言服务器测试会在文档变更后直接通过 `Server::Handle` 发送保存的调用层次结构（call hierarchy）项。消息之间不会运行后台分析。使用以下命令构建并运行：
 
 ```sh
+# 语言核心 LSP 测试（纯核心，不含 Cordis）
 cmake -S . -B build-lsp -DK_BUILD_LSP_TESTS=ON
 cmake --build build-lsp --config Debug
-ctest --test-dir build-lsp -C Debug -R '^(lsp_|cordis_)' --output-on-failure
+ctest --test-dir build-lsp -C Debug --output-on-failure
+
+# 独立 Cordis 扩展测试（无需编译核心 `k`）
+cmake -S extensions/cordis -B build-cordis-standalone -DK_BUILD_CORDIS_TESTS=ON
+cmake --build build-cordis-standalone --config Debug
+ctest --test-dir build-cordis-standalone -C Debug --output-on-failure
+
+# 集成 Cordis 扩展测试（启用 K_ENABLE_CORDIS=ON）
+cmake -S . -B build-cordis -DK_ENABLE_CORDIS=ON -DK_BUILD_LSP_TESTS=ON -DK_BUILD_CORDIS_TESTS=ON
+cmake --build build-cordis --config Debug
+ctest --test-dir build-cordis -C Debug -R '^(lsp_|cordis_)' --output-on-failure
 ```
 
 Cordis 测试会在替换提供方（provider）期间保持其存活，并测试激活失败、ABI 不匹配以及提供方状态释放。独立原生宿主通过与 LSP 相同的服务生命周期来交换已链接的提供方与共享库。第二个宿主在不依赖动态加载器的情况下验证已链接路径。当 Python 可用时，`lsp_cordis_protocol` 会针对已构建的 `k lsp` 可执行文件检查清单（manifest）选择与关闭流程。它会将选定的产物、受追踪输入以及图摘要（graph digest）与 Python 的 SHA-256 进行对比，在清单重排后检查图等价性，并验证无效依赖路径会在任何提供方启动之前被报告。它还会检查切换失败时是否保留活动图。
@@ -105,8 +116,8 @@ python3 scripts/reproduce_core.py --profile cloud \
 使用一个配备 Python 3 及目标归档兼容系统库的一次性 Linux 容器。在启用 cgroup v2 的 Docker 宿主机上使用 `--network none --memory=96m --memory-swap=96m` 运行。以只读方式挂载代码仓库和解压后的云端发布版。这两次调用会检查启动门控、预算内的成功推理与替换，以及其中间张量触发内核 OOM killer 的替换场景。第二次调用请使用 Python 解释器作为容器入口点（entrypoint），以便观察者在网关退出后读取 cgroup 的 `oom_kill` 计数器。
 
 ```sh
-python3 test/cordis_gateway.py --installed /install --memory-budget-mib 96
-python3 test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
+python3 extensions/cordis/test/cordis_gateway.py --installed /install --memory-budget-mib 96
+python3 extensions/cordis/test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
 ```
 
 [网关部署内存预算](design/cordis_microkernel.md#linux-deployment-memory-budget)
@@ -114,7 +125,7 @@ python3 test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
 对于受监管的恢复（supervised recovery），请按部署指南中的说明准备一个独立的空 worker cgroup。测试驱动器与监管器（supervisor）运行在该 worker 组之外。将其上限设为 96 MiB，禁用交换分区（swap），启用 `memory.oom.group`，并委派进程迁移权限。在包含解压后的云端发布版和 Python 3 的一次性环境中运行以下命令：
 
 ```sh
-python3 test/cordis_gateway_supervisor.py --install /install \
+python3 extensions/cordis/test/cordis_gateway_supervisor.py --install /install \
   --worker-cgroup /sys/fs/cgroup/cordis/worker
 ```
 

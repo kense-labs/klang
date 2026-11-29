@@ -62,6 +62,7 @@ struct Optimizer {
     Ast &ast;
     int nc = 0, ncu = 0;         // Inline thresholds; 0 = inlining off.
     bool caninline = false;
+    bool debug = false;          // --debug: keep locals and call/loop structure for debuggers.
     FnSpec *curspec = nullptr;   // Specialization being optimized (null: globals).
     int inlined = 0, folded = 0, propagated = 0, tailloops = 0;
 
@@ -242,6 +243,10 @@ struct Optimizer {
             sp->task_cleanup->uses++;
             Reach(sp->task_cleanup);
         }
+        for (auto ch : sp->sf->task_comb_children) {
+            ch->uses++;
+            Reach(ch);
+        }
         postorder.push_back(sp);
     }
 
@@ -257,8 +262,11 @@ struct Optimizer {
 
     void ReachTree(Node *n) {
         if (!n) return;
+        if (n->task_box_child) { n->task_box_child->uses++; Reach(n->task_box_child); }
+        if (n->task_box_erased) { n->task_box_erased->uses++; Reach(n->task_box_erased); }
         if (auto c = Is<Call>(n)) {
             if (c->callable_target) { c->callable_target->uses++; Reach(c->callable_target); }
+            for (auto ch : c->comb_children) { ch->uses++; Reach(ch); }
             if (c->spec) {
                 if (c->builtin < 0) c->spec->uses++;  // thread_spawn is not a call site.
                 Reach(c->spec);
@@ -483,7 +491,7 @@ struct Optimizer {
     Node *OptStmt(Node *n) {
         if (auto vd = Is<VarDecl>(n)) {
             for (auto &i : vd->inits) i = Opt(i);
-            if (vd->names.size() == 1 && vd->inits.size() == 1 && vd->defs.size() == 1) {
+            if (!debug && vd->names.size() == 1 && vd->inits.size() == 1 && vd->defs.size() == 1) {
                 auto d = vd->defs[0];
                 auto lit = AsLiteral(vd->inits[0]);
                 if (lit && Unwritten(facts, d)) {
@@ -603,7 +611,7 @@ struct Optimizer {
     // ------------------------------------------------------------------
     // Driver: constructing the Optimizer runs the whole pass.
 
-    Optimizer(Ast &_ast, int level) : ast(_ast) {
+    Optimizer(Ast &_ast, int level, bool _debug = false) : ast(_ast), debug(_debug) {
         switch (level) {
             case 0:  nc = 0;  ncu = 0;   break;
             case 1:  nc = 8;  ncu = 48;  break;
@@ -623,9 +631,9 @@ struct Optimizer {
         caninline = nc > 0;
         for (auto sp : postorder) {
             curspec = sp;
-            SetupBaseCase(sp);
+            if (caninline) SetupBaseCase(sp);
             OptBody(sp);
-            TailRecurse(sp);
+            if (!debug) TailRecurse(sp);
             Scan(sp);
         }
         curspec = nullptr;
@@ -636,7 +644,7 @@ struct Optimizer {
         for (auto sp : ast.fnspecs) { sp->live = false; sp->uses = 0; }
         postorder.clear();
         ReachRoots();
-        ShapeLoops();
+        if (!debug) ShapeLoops();
     }
 
     // Optimized bodies for eyeballing (--specs); not reparseable.
@@ -762,6 +770,8 @@ struct Inliner {
             r->end = Line {};
         }
         r->exprtype = n->exprtype;
+        r->task_box_child = n->task_box_child;
+        r->task_box_erased = n->task_box_erased;
         r->expansiontrace = n->expansiontrace;
         if (!--cpdepth) Finish();
         return r;
@@ -1022,6 +1032,10 @@ inline Node *Call::Cp1(Inliner &inl) const {
     c->dispatcharg = dispatcharg;
     c->task_scope = task_scope;
     c->native_task = native_task;
+    c->own_task = own_task;
+    c->task_cancel = task_cancel;
+    c->task_comb = task_comb;
+    c->comb_children = comb_children;
     c->callable_target = callable_target;
     c->callable_call = callable_call;
     if (decorator_value) c->decorator_value = Is<StructLit>(inl.Cp(decorator_value));
@@ -1407,8 +1421,10 @@ inline Node *Call::Opt(Optimizer &o) {
             return o.EmptyBlock(this);
         }
     }
-    if (auto r = o.TryInline(this)) return r;
-    if (auto r = o.TryBaseCase(this)) return r;
+    if (!task_box_child) {
+        if (auto r = o.TryInline(this)) return r;
+        if (auto r = o.TryBaseCase(this)) return r;
+    }
     return this;
 }
 

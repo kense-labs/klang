@@ -1305,6 +1305,8 @@ inline void TypeCheck::CheckHeldShrinks(Node *at, const string &op, VarDef *root
                         if (!growonly && !inplace && a.slotread) return false;
                         if ((growonly || inplace) && a.classread)
                             return ClassReadMayPointInto(a.root, root, bound, inplace);
+                        if (TaskInputDisjointFromLocal(a.root, root, !bound, CurRealFrame().spec))
+                            return false;
                         return a.root == root || (!a.exact && Depth(a.root) >= Depth(root));
                     });
         // A reference to a slice also reaches where the slice points, and,
@@ -3037,6 +3039,8 @@ inline void TypeCheck::CheckShrinkHolders(Node *at, const string &op, VarDef *ro
         // can.
         auto into = ShrinkMayFree(root, bound, false, PointeeOf(v->type), v->ref.byteview) &&
                     (v->ref.Any([&](const RootAlt &a) {
+                         if (TaskInputDisjointFromLocal(a.root, root, !bound, CurRealFrame().spec))
+                             return false;
                          return !DifferentComponents(a.root, a.exact || a.projected, root, !bound) &&
                                 !a.slotread && (a.root == root ||
                                                 (!a.exact && Depth(a.root) >= Depth(root)));
@@ -4165,6 +4169,12 @@ inline TypeCheck::Alias TypeCheck::MayAliasRoots(VarDef *a, bool aexact, VarDef 
         if (own(a, aexact) || own(b, bexact)) return AL_NO;
         return isclass(a) && isclass(b) ? AL_DEFER : AL_YES;
     }
+    // Like a class root in an ordinary function, an async task's kClosureEnv
+    // stands for caller-provided borrows that predate this activation and
+    // cannot alias a fresh local variable created inside it.
+    if (TaskInputDisjointFromLocal(a, b, bexact, current) ||
+        TaskInputDisjointFromLocal(b, a, aexact, current))
+        return AL_NO;
     // An inexact root bounds the lifetime: it may name any owner at least
     // as outer (CheckHeldShrinks).
     if (!aexact && Depth(a) >= Depth(b)) return AL_YES;

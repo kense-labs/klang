@@ -10,7 +10,7 @@
     <g>
     <rect x="36" y="114" width="848" height="58" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="460.0" y="137.0" fill="#141413" font-size="16" text-anchor="middle" font-weight="700">K 应用 / Linux 推理网关</text>
-    <text x="460.0" y="159.0" fill="#645F56" font-size="14" text-anchor="middle">stdlib/cordis.k · Cordis 锁</text>
+    <text x="460.0" y="159.0" fill="#645F56" font-size="14" text-anchor="middle">extensions/cordis/pkg/cordis.k · Cordis 锁</text>
     </g>
     <path d="M460 172V193M170.0 193H750.0" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M170.0 193V218" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>

@@ -109,6 +109,9 @@ LIBTCCAPI void *_tcc_setjmp(TCCState *s1, void *jmp_buf, void *top_func, void *l
 typedef int TCCBtFunc(void *udata, void *pc, const char *file, int line, const char* func, const char *msg);
 LIBTCCAPI void tcc_set_backtrace_func(TCCState *s1, void* userdata, TCCBtFunc*);
 
+/* emit a stack backtrace starting from a host-captured frame pointer and IP */
+LIBTCCAPI int tcc_backtrace_from(void *fp, void *ip, const char *msg);
+
 #ifdef __cplusplus
 }
 #endif

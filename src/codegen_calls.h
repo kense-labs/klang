@@ -35,7 +35,7 @@ inline void CodeGen::EmitSlidePrefix(const string &base, IntStorage ls, const st
 }
 
 inline vector<string> CodeGen::EmitCall(Call *c, Dst d0, vector<Dst> *alldst) {
-    if (c->task_await != TaskAwait::None) return EmitTaskFlowAwait(c);
+    if (c->task_await != TaskAwait::None) return EmitTaskFlowAwait(c, d0, alldst);
     if (c->callable_target) return EmitCallableConversion(c);
     if (c->callable_call) return EmitRuntimeCall(c);
     if (c->decorator_value) return { GenX(c->decorator_value) };
@@ -63,7 +63,27 @@ inline vector<string> CodeGen::EmitCall(Call *c, Dst d0, vector<Dst> *alldst) {
             return rets;
         }
     }
-    if (c->scope_controller) return EmitTaskScopeOperation(c);
+    if (c->scope_controller) return EmitTaskScopeOperation(c, d0, alldst);
+    if (c->own_task) {
+        auto val = GenX(c->args[0]);
+        if (c->task_box_child) return { EmitBoxTask(c->task_box_child, c->task_box_erased, val) };
+        return { val };
+    }
+    if (c->task_cancel) {
+        usestasks = true;
+        auto obj = Is<Dot>(c->callee)->obj;
+        auto sp_top = SpTop();
+        auto loc = CallerLoc(c->line);
+        if (auto id = Is<Ident>(obj); id && id->vdef) {
+            auto lv = VarLoc(id->vdef);
+            L("k_erased_task_cancel(", lv.s, ".", Sanitize("token"), ", ", sp_top, ", ", loc, ");");
+            L(lv.s, ".", Sanitize("token"), " = 0;");
+        } else {
+            auto val = GenX(obj);
+            L("k_erased_task_cancel((", val, ").", Sanitize("token"), ", ", sp_top, ", ", loc, ");");
+        }
+        return {};
+    }
     if (c->native_task) {
         auto operand = c->args[0];
         auto token = Sanitize(operand->exprtype->struc->st->fields[0].name);
@@ -72,6 +92,17 @@ inline vector<string> CodeGen::EmitCall(Call *c, Dst d0, vector<Dst> *alldst) {
         auto task = T();
         FixedLocal(type, task);
         L(task, ".", Sanitize("token"), " = (", value, ").", token, ";");
+        return { task };
+    }
+    if (c->task_comb) {
+        vector<string> vals;
+        vals.reserve(c->args.size());
+        for (auto a : c->args) vals.push_back(GenX(a));
+        auto type = c->rettypes[0];
+        auto task = T();
+        FixedLocal(type, task);
+        for (size_t i = 0; i < vals.size(); ++i)
+            L(task, ".", Sanitize(cat("c", i)), " = ", vals[i], ";");
         return { task };
     }
     if (c->builtin >= 0) return EmitBuiltin(c, d0);
@@ -325,6 +356,16 @@ inline vector<string> CodeGen::EmitExternCall(Call *c, FnSpec *sp) {
     if (std::find(usedexterns.begin(), usedexterns.end(), sp) == usedexterns.end())
         usedexterns.push_back(sp);
     auto callee = sp->sf->dylib.empty() ? sp->sf->cname : DlCall(sp);
+    auto is_runtime_extern = sp->sf->dylib.empty() &&
+        runtime_ext_text.find(cat(" ", sp->sf->cname, "(")) != string_view::npos;
+    auto runtime_token_field = [&](TypeExpr *t) -> string {
+        if (!t || t->kind != TY_STRUCT) return "";
+        auto si = SI(t);
+        if (si->ftypes.size() != 1 || !si->ftypes[0] || si->ftypes[0]->kind != TY_INT ||
+            si->ftypes[0]->intstorage != IS_U64 || si->ftypes[0]->ix)
+            return "";
+        return Sanitize(si->st->fields[0].name);
+    };
     auto an = CallArgNodes(c, sp->argtypes.size());
     string argstr;
     // A builder argument (`u8[>..]&`, or a value holding one) is appended
@@ -339,7 +380,12 @@ inline vector<string> CodeGen::EmitExternCall(Call *c, FnSpec *sp) {
         auto pt = sp->argtypes[i];
         if (i) argstr += ", ";
         auto value = [&] { return pt->kind == TY_REF ? GenX(an[i]) : GenXD(an[i], pt); };
-        argstr += TaskOperandType(an[i]) ? GenTaskOperand(an[i], value) : Snapshot(pt, value());
+        auto expr = TaskOperandType(an[i]) ? GenTaskOperand(an[i], value) : Snapshot(pt, value());
+        auto tokf = is_runtime_extern && (pt->owns || (i < sp->sf->params.size() && sp->sf->params[i].borrows))
+                        ? runtime_token_field(pt)
+                        : string();
+        if (!tokf.empty()) Append(argstr, "(", expr, ").", tokf);
+        else argstr += expr;
         if (HoldsFatRef(pt)) grows = true;
     }
     if (sp->sf->takesloc) Append(argstr, an.empty() ? "" : ", ", CallerLoc(c->line));
@@ -349,7 +395,10 @@ inline vector<string> CodeGen::EmitExternCall(Call *c, FnSpec *sp) {
         L(callee, "(", argstr, ");");
     } else {
         auto r0 = T();
-        L(CT(sp->rets[0]), " ", r0, " = ", callee, "(", argstr, ");");
+        auto rt = sp->rets[0];
+        auto tokf = is_runtime_extern && rt->owns ? runtime_token_field(rt) : string();
+        if (!tokf.empty()) L(CT(rt), " ", r0, " = { ", callee, "(", argstr, ") };");
+        else L(CT(rt), " ", r0, " = ", callee, "(", argstr, ");");
         rets.push_back(r0);
     }
     if (grows) MarkReload();
@@ -1118,12 +1167,14 @@ inline void CodeGen::EmitTaskScopeClose(const VarDef *controller) {
     L("k_task_scope_shutdown(&", scope.name, ");");
     L("while (", scope.name, ".count) k_task_scope_wait_step(&", scope.name, ");");
     L("k_task_scope_release(&", scope.name, ");");
-    for (auto &task : scope.tasks)
+    for (auto &task : scope.tasks) {
+        EmitTaskResultCloseL(task.spec, cat(task.frame, "."));
         if (task.loan_count) L("k_task_loans_close(", task.loans, ", ", task.loan_count, ");");
+    }
     for (auto &reach : effects) MarkReload(reach);
 }
 
-inline vector<string> CodeGen::EmitTaskScopeOperation(Call *c) {
+inline vector<string> CodeGen::EmitTaskScopeOperation(Call *c, Dst d0, vector<Dst> *alldst) {
     const auto &scope = taskscopes.at(c->scope_controller);
     if (c->scope_operation == TaskScopeOperation::Finished) {
         auto done = T();
@@ -1143,16 +1194,17 @@ inline vector<string> CodeGen::EmitTaskScopeOperation(Call *c) {
         auto remains = T();
         L(CT(ast.booltype), " ", remains, " = ", scope.name, ".count != 0;");
         result.push_back(remains);
+        for (auto &reach : effects) MarkReload(reach);
     } else {
         const auto &target = scope.tasks[c->scope_slot];
         if (c->scope_operation == TaskScopeOperation::Cancel) L("k_task_cancel(&", target.task, ");");
         L("while (!k_task_terminal(", target.task, ".state)) k_task_scope_wait_step(&", scope.name, ");");
-        if (c->scope_operation == TaskScopeOperation::Join) {
+        if (c->scope_operation == TaskScopeOperation::Join)
             L("if (", target.task, ".state != K_TASK_SUCCEEDED) k_abort(K_E_TAG, ", LocArgs(c->line), ");");
-            if (!target.spec->rets.empty()) result.push_back(cat(target.frame, ".result"));
-        }
+        for (auto &reach : effects) MarkReload(reach);
+        if (c->scope_operation == TaskScopeOperation::Join)
+            result = EmitTaskResultTake(target.spec, cat(target.frame, "."), d0, alldst);
     }
-    for (auto &reach : effects) MarkReload(reach);
     return result;
 }
 

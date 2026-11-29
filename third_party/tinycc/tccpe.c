@@ -2142,7 +2142,7 @@ static void pe_add_runtime(TCCState *s1, struct pe_info *pe)
             tcc_add_support(s1, "bt-exe.o");
         if (s1->output_type == TCC_OUTPUT_DLL)
             tcc_add_support(s1, "bt-dll.o");
-        if (s1->output_type != TCC_OUTPUT_DLL)
+        if (s1->output_type != TCC_OUTPUT_DLL && !s1->nostdlib)
             tcc_add_support(s1, "bt-log.o");
         tcc_add_btstub(s1);
     }

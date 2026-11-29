@@ -1880,6 +1880,10 @@ ST_FUNC void tcc_add_runtime(TCCState *s1)
             tccelf_add_crtend(s1);
 #endif
     }
+#ifdef CONFIG_TCC_BACKTRACE
+    if (s1->nostdlib && s1->do_backtrace && s1->output_type == TCC_OUTPUT_MEMORY)
+        tcc_add_btstub(s1);
+#endif
 }
 #endif /* ndef TCC_TARGET_PE */
 

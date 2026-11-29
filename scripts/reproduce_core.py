@@ -31,6 +31,7 @@ CORE_OPTIONS = {
     "CMAKE_BUILD_TYPE": "Release",
     "FETCHCONTENT_FULLY_DISCONNECTED": "ON",
     "K_BUILTIN_LIBS": "",
+    "K_ENABLE_CORDIS": "OFF",
     "K_BUILD_CORDIS_HOST": "OFF",
     "K_BUILD_LSP_TESTS": "OFF",
     "K_BUILD_TCP_READ_PROVIDER": "OFF",
@@ -243,7 +244,7 @@ def discover(args, env, devdir, cmake, ninja):
     if args.profile == "cloud":
         system, arch = "linux", LINUX_ARCHES[host["arch"]]
         extra["onnx_archive"] = onnx_archive(args.onnx_package, arch)
-        options.update(K_BUILD_CORDIS_HOST="ON", K_BUILD_TCP_READ_PROVIDER="ON",
+        options.update(K_ENABLE_CORDIS="ON", K_BUILD_CORDIS_HOST="ON", K_BUILD_TCP_READ_PROVIDER="ON",
                        K_ONNXRUNTIME_ROOT="<dependencies>/onnxruntime")
     else:
         options.update(CMAKE_OSX_ARCHITECTURES=arch, CMAKE_OSX_DEPLOYMENT_TARGET=MACOS_DEPLOYMENT_TARGET)
@@ -514,29 +515,31 @@ def smoke_lane(lane, inputs, files, stats):
     }
     macos = "sdk" in inputs["host"]
     sample = install / name / SAMPLE
-    cordis = smoke / "cordis-import.k"
-    cordis.write_text(
-        'import cordis;\n'
-        'fn main() {\n'
-        '    let host = cordis::open("application.json", "application.lock");\n'
-        '    defer cordis::close(host);\n'
-        '}\n',
-        encoding="utf-8",
-    )
     native = smoke / "tour"
     expected = (detached_source / EXPECTED).read_bytes()
     # The staged macOS runtime objects use the system driver and the SDK
     # selected by DEVELOPER_DIR, as in the packaging environment.
     cc = "/usr/bin/clang" if macos else inputs["host"]["tools"]["cc"]["path"]
-    for step, args in (
+    smoke_steps = [
         ("version", (compiler, "version")),
         ("check", (compiler, "check", "--offline", sample)),
-        ("cordis-check", (compiler, "check", "--offline", cordis)),
         ("jit", (compiler, "run", "--offline", sample)),
         ("native-build", (compiler, "build", "--offline", "--cc", cc, "-o", native, sample)),
         ("native-warm", (compiler, "build", "--offline", "--cc", cc, "-o", native, sample)),
         ("native-run", (native,)),
-    ):
+    ]
+    if inputs["profile"] == "cloud":
+        cordis = smoke / "cordis-import.k"
+        cordis.write_text(
+            'import cordis;\n'
+            'fn main() {\n'
+            '    let host = cordis::open("application.json", "application.lock");\n'
+            '    defer cordis::close(host);\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        smoke_steps.insert(2, ("cordis-check", (compiler, "check", "--offline", cordis)))
+    for step, args in smoke_steps:
         stats["steps"][step], stdout = run_step(lane / f"{step}.log", *args,
                                                cwd=smoke, env=smoke_env, capture=True)
         if step in ("jit", "native-run") and stdout != expected:
@@ -580,7 +583,7 @@ def smoke_lane(lane, inputs, files, stats):
             cwd=smoke, env=smoke_env)
         stats["steps"]["gateway"], _ = run_step(
             lane / "gateway.log", inputs["host"]["tools"]["python"]["path"],
-            detached_source / "test/cordis_gateway.py", "--installed", install / name,
+            detached_source / "extensions/cordis/test/cordis_gateway.py", "--installed", install / name,
             cwd=smoke, env=smoke_env)
     if inputs["profile"] == "bundled":
         packages = smoke / "native-packages.k"

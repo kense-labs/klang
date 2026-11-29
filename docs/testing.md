@@ -26,9 +26,20 @@ through `Server::Handle` directly after a document change. No background
 analysis runs between the messages. Build and run it with:
 
 ```sh
+# Core language server test (pure core, zero Cordis)
 cmake -S . -B build-lsp -DK_BUILD_LSP_TESTS=ON
 cmake --build build-lsp --config Debug
-ctest --test-dir build-lsp -C Debug -R '^(lsp_|cordis_)' --output-on-failure
+ctest --test-dir build-lsp -C Debug --output-on-failure
+
+# Standalone Cordis extension tests (without building core `k`)
+cmake -S extensions/cordis -B build-cordis-standalone -DK_BUILD_CORDIS_TESTS=ON
+cmake --build build-cordis-standalone --config Debug
+ctest --test-dir build-cordis-standalone -C Debug --output-on-failure
+
+# Integrated Cordis extension tests (with `k` enabled via K_ENABLE_CORDIS=ON)
+cmake -S . -B build-cordis -DK_ENABLE_CORDIS=ON -DK_BUILD_LSP_TESTS=ON -DK_BUILD_CORDIS_TESTS=ON
+cmake --build build-cordis --config Debug
+ctest --test-dir build-cordis -C Debug -R '^(lsp_|cordis_)' --output-on-failure
 ```
 
 The Cordis tests hold providers across replacement and exercise failed
@@ -220,8 +231,8 @@ second invocation so the observer can read the cgroup's `oom_kill` counter
 after the gateway exits.
 
 ```sh
-python3 test/cordis_gateway.py --installed /install --memory-budget-mib 96
-python3 test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
+python3 extensions/cordis/test/cordis_gateway.py --installed /install --memory-budget-mib 96
+python3 extensions/cordis/test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
 ```
 
 [Gateway deployment memory budget](design/cordis_microkernel.md#linux-deployment-memory-budget)
@@ -233,7 +244,7 @@ outside the worker group. Set its limit to 96 MiB, disable swap, enable
 a throwaway environment with the extracted cloud release and Python 3.
 
 ```sh
-python3 test/cordis_gateway_supervisor.py --install /install \
+python3 extensions/cordis/test/cordis_gateway_supervisor.py --install /install \
   --worker-cgroup /sys/fs/cgroup/cordis/worker
 ```
 

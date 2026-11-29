@@ -13,6 +13,10 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [net](#net)
+- [channel](#channel)
+- [tasks](#tasks)
+- [tensor](#tensor)
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
@@ -26,8 +30,8 @@
 
 </details>
 
-The standard library has twenty modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `ffi`, `binary`,
+The standard library has twenty-four modules under `stdlib/`: `std`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
 `base64`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
@@ -106,7 +110,7 @@ The library uses these conventions:
   but its temporary array cannot hold copies of self-relative links (spec
   §3.9).
 * The `std`, `dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, and `os` names are global;
-  `ffi`, `binary`, `base64`, `csv`, `json`, `regex`, `audio`, `gfx`,
+  `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `csv`, `json`, `regex`, `audio`, `gfx`,
   `physics`, `ui` and `exception` use their own namespaces, and so do the
   helpers `std` and `json` read and write float text with, in `float_text`,
   and `std`'s ASCII character classes, in `ascii`.
@@ -1164,6 +1168,20 @@ fn time() -> f64                                     // seconds since the epoch
 fn clock() -> f64                                    // monotonic, high resolution
 fn time_ns() -> i64         fn clock_ns() -> i64
 fn sleep(seconds: f64)      fn sleep_ms(ms: i64)
+async fn delay_ms(ms: i64) -> i32                    // cancellable async timer (0 completed, -1 cancelled)
+fn timer_open(ms: i64) -> own TimerTask              fn timer_discard(t: own TimerTask)
+fn spawn(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> i64
+fn wait(id: u64) -> i32     fn child_close(id: u64)
+async fn spawn_async(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> i32
+fn spawn_task_open(argv: const u8[:], out: const u8[:], err: const u8[:], timeout_ms: i64) -> own SpawnTask
+fn spawn_task_discard(t: own SpawnTask)
+async fn read_file_async(path: const u8[:], out: u8[>..]&) -> bool
+async fn write_file_async(path: const u8[:], data: const u8[:]) -> bool
+async fn write_file_atomic_async(path: const u8[:], data: const u8[:]) -> bool
+fn file_read_task_open(path: const u8[:]) -> own FileReadTask
+fn file_read_task_discard(t: own FileReadTask)
+fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> own FileWriteTask
+fn file_write_task_discard(t: own FileWriteTask)
 fn random_seed() -> u64                              // entropy, for rng
 fn random_bytes(out: u8[:]) -> bool                  // cryptographic; false: the OS gave none
 ```
@@ -1212,6 +1230,58 @@ growth works normally. It affects no other worker. Use it after a large
 workload, such as replacing a document, rather than after every temporary
 value. Ordinary scope exit keeps pages available for cheap reuse, while a
 trimmed page causes a page fault when the stack grows into it again.
+
+### Child processes
+
+`spawn(argv, out, err, timeout_ms)` starts a child process on POSIX and
+Windows (on WASI it returns `-1`). `argv` is a flat byte slice of
+NUL-terminated arguments ending with an empty trailing NUL (for example,
+each argument pushed with `0` followed by one extra `0`); the runtime copies
+the slice and never mutates it. Non-empty `out` and `err` paths redirect
+stdout and stderr to those files; empty paths inherit the parent's streams.
+`spawn` returns a positive opaque child ID, or `-1` on failure.
+
+`wait(id)` waits for the child to finish (or kills it after `timeout_ms`
+milliseconds when `timeout_ms > 0`) and returns its exit status, or
+`128 + signal` when terminated by a signal (`137` on timeout kill), or `-1`
+for an unknown or already closed ID. Repeated `wait` calls on an open ID
+return the same cached status. `child_close(id)` ensures the child is reaped
+and releases its handle; subsequent calls on that ID see `-1`.
+
+### Cancellable async timers, subprocesses and file I/O
+
+`async fn delay_ms(ms)` suspends the calling task for `ms` milliseconds on a
+host wakeup primitive (returning `0` on completion, or `-1` if cancelled).
+Cancelling a `task_scope` racing `delay_ms(...)` wakes and releases the timer
+immediately without waiting for the remaining duration.
+
+`async fn spawn_async(argv, out, err, timeout_ms)` starts the child process on
+the first poll (so a task cancelled before start never spawns a process),
+suspends without blocking the caller's thread while waiting for exit or
+`timeout_ms`, and returns the child exit status (`128 + signal` on signal
+termination, `137` on timeout kill, `-1` on spawn failure or WASI). If the
+enclosing task or `task_scope` is cancelled while the child is still running,
+the runtime terminates the child (`SIGKILL` on POSIX, `TerminateProcess` on
+Windows), reaps it before releasing the handle, and returns immediately.
+
+`async fn read_file_async(path, out)` reads `path` off-thread in 64 KiB chunks
+into a heap transfer buffer (checking cancellation between chunks) and appends
+the bytes into `out` on the calling K thread so background threads never touch K
+data stacks. On failure or cancellation it appends nothing and returns `false`
+(an existing 0-byte file returns `true`). `async fn write_file_async(path, data)`
+and `async fn write_file_atomic_async(path, data)` write `data` off-thread in
+64 KiB chunks and never open or create the destination if cancelled before the
+first poll; atomic writes stage into a temporary file beside `path`, flush, and
+rename over `path`, removing the temporary file if cancelled or on error. On
+WASI or single-threaded standalone builds without task wait support, the same
+APIs execute synchronously on first poll while preserving cancel-before-start.
+
+Low-level linear handles `TimerTask` (`timer_open` / `timer_discard`),
+`SpawnTask` (`spawn_task_open` / `spawn_task_discard`), `FileReadTask`
+(`file_read_task_open` / `file_read_task_discard`), and `FileWriteTask`
+(`file_write_task_open` / `file_write_task_discard`) expose the same
+runtime-backed foreign completion tasks directly when explicit ownership is
+needed across `await` or `defer`.
 
 The pages are released immediately. Windows decommits them, which also
 returns their commit charge, and Linux drops them from the resident set
@@ -1309,8 +1379,216 @@ it is not guaranteed to be writable. User-supplied paths, outputs and saves
 can continue to use ordinary file operations and their chosen locations.
 
 `exit(code)` and `abort(msg)` are builtins, so that the checker knows they
-diverge. Subprocesses and networking are not in v1; they arrive as
-`extern fn`s when a program needs them.
+diverge. For TCP and Unix domain sockets, import [`net`](#net).
+
+## net
+
+Minimal POSIX TCP and Unix domain socket primitives (`namespace net;`), plus
+cancellable async TCP operations backed by ABI v1 foreign completion tasks:
+
+```klang
+fn net::connect_unix(path: const u8[:]) -> i64
+fn net::connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64
+fn net::listen_tcp(host: const u8[:], port: i32) -> i64
+fn net::local_port(handle: i64) -> i32
+fn net::accept(listener: i64, timeout_ms: i32) -> i64
+fn net::read(handle: i64, out: u8[>..]&, max: i64) -> i64
+fn net::read_some(handle: i64, out: u8[>..]&, max: i64) -> i64
+fn net::write(handle: i64, data: const u8[:]) -> i64
+fn net::write_some(handle: i64, data: const u8[:]) -> i64
+fn net::write_all(handle: i64, data: const u8[:]) -> bool
+fn net::poll_read(handle: i64, timeout_ms: i32) -> i32
+fn net::set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool
+fn net::shutdown_write(handle: i64) -> bool
+fn net::close(handle: i64)
+fn net::outbound_ip(out: u8[>..]&) -> bool
+
+async fn net::accept_async(listener: i64, timeout_ms: i32) -> i64
+async fn net::connect_tcp_async(host: const u8[:], port: i32, timeout_ms: i32) -> i64
+async fn net::wait_readable_async(handle: i64, timeout_ms: i32) -> i32
+async fn net::wait_writable_async(handle: i64, timeout_ms: i32) -> i32
+async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64
+async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
+```
+
+Positive handles represent open sockets or listeners (`-1` on error).
+`net::accept_async` returns a positive connection handle, `0` on timeout, or
+`-1` on error; `net::read_async` returns bytes appended, `0` on EOF, `-2` on
+timeout, or `-1` on error; `net::write_async` interleaves `wait_writable_async`
+with non-blocking `write_some` chunks so concurrent tasks in one `task_scope`
+do not deadlock on full socket buffers. On POSIX, cancelling a pending
+`accept_async`, `connect_tcp_async`, `wait_readable_async`,
+`wait_writable_async`, `read_async`, or `write_async` wakes the worker
+immediately through a private self-pipe, closes any newly accepted or connected
+socket that was not yet delivered to K, and leaves caller-owned listeners and
+open sockets healthy for subsequent operations. Low-level linear handles
+`net::AcceptTask`, `net::ConnectTask`, and `net::NetPollTask` (with `*_open` /
+`*_discard`) are available when explicit ownership is needed. On Windows and
+WASI, socket primitives currently return `-1`/`false`.
+
+## channel
+
+Bounded FIFO async backpressure channels (`namespace channel;`) backed by
+ref-counted runtime queues and ABI v1 foreign completion tasks (zero background
+threads, instant cancellation, cascade wakeups, and cross-OS-thread safety):
+
+```klang
+struct channel::ByteChannel { id: u64 }
+struct channel::Channel<T> { id: u64 }
+enum channel::Recv<T> { Value { item: T }, Empty, Closed }
+
+fn channel::open_bytes(capacity: i64, max_chunk_bytes: i64 = 1048576) -> channel::ByteChannel
+fn channel::close(ch: channel::ByteChannel)
+fn channel::release(ch: channel::ByteChannel)
+fn channel::is_closed(ch: channel::ByteChannel) -> bool
+fn channel::len(ch: channel::ByteChannel) -> i64
+fn channel::capacity(ch: channel::ByteChannel) -> i64
+fn channel::try_send(ch: channel::ByteChannel, data: const u8[:]) -> i32
+fn channel::try_recv(ch: channel::ByteChannel, out: u8[>..]&) -> i32
+fn channel::send_async(ch: channel::ByteChannel, data: const u8[:]) -> task<bool>
+async fn channel::recv_async(ch: channel::ByteChannel, out: u8[>..]&) -> bool
+async fn channel::recv_async(ch: channel::ByteChannel) -> u8[>..], bool
+
+fn channel::open<T>(capacity: i64, max_item_bytes: i64 = 0) -> channel::Channel<T>
+fn channel::close<T>(ch: channel::Channel<T>)
+fn channel::release<T>(ch: channel::Channel<T>)
+fn channel::is_closed<T>(ch: channel::Channel<T>) -> bool
+fn channel::len<T>(ch: channel::Channel<T>) -> i64
+fn channel::capacity<T>(ch: channel::Channel<T>) -> i64
+fn channel::try_send<T>(ch: channel::Channel<T>, value: T) -> i32
+fn channel::send_async<T>(ch: channel::Channel<T>, value: T) -> task<bool>
+fn channel::try_recv<T>(ch: channel::Channel<T>) -> T, i32
+async fn channel::recv_async<T>(ch: channel::Channel<T>) -> T, bool
+fn channel::try_recv_any<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
+async fn channel::recv_any_async<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
+```
+
+`ByteChannel` transfers raw byte chunks with an optional per-chunk byte limit
+(`max_chunk_bytes <= 0` disables the limit). `Channel<T>` transfers any
+serializable K value — primitives, fixed structs, variable-size arrays (`u8[]`),
+variable-size structs, and payload enums — using K's `to_bytes`/`from_bytes`
+framing. Use `try_recv` / `recv_async` for fixed-size types `T`, and
+`try_recv_any` / `recv_any_async` (returning `channel::Recv<T>..`) for any type
+including variable-size values.
+
+`try_send` returns `1` when enqueued, `0` when full, and `-1` when closed,
+oversized, or invalid; `try_recv` returns `1` when an item is received, `0`
+when empty, and `-1` when closed and drained. `send_async` copies or serializes
+its payload into an owned `task<bool>` so callers need not keep buffers
+borrowed across suspension; cancelling a blocked `send_async` or `recv_async`
+detaches immediately without losing or corrupting buffered items and cascades
+wakeups to other waiting tasks. `close` marks end-of-stream while letting
+receivers drain already-buffered items in FIFO order; `release` detaches the
+handle from the runtime table and wakes any active waiters cleanly once all
+tasks finish using the channel.
+
+## tasks
+
+Non-blocking, nestable async task combinators (`namespace tasks;`) built on
+`task_join`, `task_select<E>`, and `os::delay_ms`:
+
+```klang
+enum tasks::Timed<T> { Done { value: T }, TimedOut }
+enum tasks::TimedVoid { Done, TimedOut }
+enum tasks::Race<T> { First { value: T }, Second { value: T } }
+enum tasks::Select2<A, B> { First { value: A }, Second { value: B } }
+enum tasks::Select3<A, B, C> { First { value: A }, Second { value: B }, Third { value: C } }
+
+async fn tasks::sleep_ms_async(ms: i64)
+
+fn tasks::join2<A, B>(a: task<A>, b: task<B>) -> task<A, B>
+fn tasks::join3<A, B, C>(a: task<A>, b: task<B>, c: task<C>) -> task<A, B, C>
+fn tasks::join2_void(a: task<>, b: task<>) -> task<>
+
+async fn tasks::timeout<T>(t: task<T>, ms: i64) -> T, bool
+fn tasks::timeout_any<T>(t: task<T>, ms: i64) -> task<tasks::Timed<T>..>
+async fn tasks::timeout_void(t: task<>, ms: i64) -> bool
+async fn tasks::timeout_bytes(t: task<u8[>..]>, ms: i64) -> u8[>..], bool
+
+async fn tasks::race<T>(a: task<T>, b: task<T>) -> T, i32
+fn tasks::race_any<T>(a: task<T>, b: task<T>) -> task<tasks::Race<T>..>
+fn tasks::select2<A, B>(a: task<A>, b: task<B>) -> task<tasks::Select2<A, B>..>
+fn tasks::select3<A, B, C>(a: task<A>, b: task<B>, c: task<C>) -> task<tasks::Select3<A, B, C>..>
+```
+
+Every combinator returns a non-blocking task that participates cleanly in
+hosted readiness (`arm`/waker) and can be awaited inside other `async fn`s or
+nested inside `task_scope` / `task_join` / `task_select` without blocking
+sibling tasks. On timeout or race completion, losing branches are cancelled and
+drained immediately before returning. Concrete borrow-free `async fn` calls
+coerce implicitly into the `task<...>` parameters. Use `timeout` / `race` for
+fixed-size results, `timeout_bytes` for resizable `u8[>..]` buffers, and
+`timeout_any` / `race_any` / `select2` / `select3` for fixed or variable-size
+non-resizable types (including `channel::Recv<T>..`, `u8[]`, and variable-size
+structs).
+
+## tensor
+
+Tensor metadata, strided views up to rank 8 (`MAX_RANK = 8`), checked CPU
+access, and zero-copy DLPack v0.8 (`DLManagedTensor`) and v1.0
+(`DLManagedTensorVersioned`) ownership (`namespace tensor;`):
+
+```klang
+struct tensor::DType { code: u8, bits: u8, lanes: u16 }
+struct tensor::Device { kind: i32, id: i32 }
+struct tensor::TensorView {
+    dtype: DType, device: Device, ndim: i32,
+    shape: i64[8], strides: i64[8],
+    byte_offset: u64, data_ptr: u64, flags: u64,
+}
+struct tensor::ManagedTensor { token: u64 }
+
+// DType and Device constructors
+fn tensor::dtype(code: u8, bits: u8, lanes: u16 = 1) -> tensor::DType
+fn tensor::dtype_f32() -> tensor::DType        // also dtype_f64, dtype_f16, dtype_bf16,
+                                               // dtype_i8..u64, dtype_bool, dtype_fp8_e4m3fn, dtype_fp8_e5m2
+fn tensor::itemsize(dt: tensor::DType) -> i64
+fn tensor::device(kind: i32, id: i32 = 0) -> tensor::Device
+fn tensor::cpu() -> tensor::Device             // also cuda, cuda_host, metal, vulkan, rocm, webgpu
+
+// Pure zero-copy view algebra
+fn tensor::numel(v: tensor::TensorView) -> i64
+fn tensor::nbytes(v: tensor::TensorView) -> i64
+fn tensor::is_contiguous(v: tensor::TensorView) -> bool
+fn tensor::is_read_only(v: tensor::TensorView) -> bool
+fn tensor::offset_bytes(v: tensor::TensorView, indices: const i64[:]) -> u64, bool
+fn tensor::transpose(v: tensor::TensorView, axis0: i32, axis1: i32) -> tensor::TensorView, bool
+fn tensor::permute(v: tensor::TensorView, order: const i32[:]) -> tensor::TensorView, bool
+fn tensor::slice_axis(v: tensor::TensorView, axis: i32, start: i64, end: i64, step: i64 = 1) -> tensor::TensorView, bool
+fn tensor::squeeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
+fn tensor::unsqueeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
+fn tensor::reshape(v: tensor::TensorView, new_shape: const i64[:]) -> tensor::TensorView, bool
+fn tensor::broadcast_shape(a: tensor::TensorView, b: tensor::TensorView) -> i64[8], i32, bool
+
+// Owned linear ManagedTensor lifecycle, checked CPU reads/writes, and DLPack exchange
+fn tensor::alloc_cpu(dt: tensor::DType, shape: const i64[:]) -> own tensor::ManagedTensor
+fn tensor::from_f32(shape: const i64[:], values: const f32[:]) -> own tensor::ManagedTensor  // also from_f64, from_i64, from_i32, from_u8
+fn tensor::release(t: own tensor::ManagedTensor)
+fn tensor::is_valid(borrow t: tensor::ManagedTensor) -> bool
+fn tensor::view(borrow t: tensor::ManagedTensor) -> tensor::TensorView
+fn tensor::read_bytes(borrow t: tensor::ManagedTensor, offset: u64, dst: u8[:]) -> bool
+fn tensor::write_bytes(borrow t: tensor::ManagedTensor, offset: u64, src: const u8[:]) -> bool
+fn tensor::get_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:]) -> f32, bool  // also get_f64, get_i64, get_i32, get_u8
+fn tensor::set_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:], val: f32) -> bool  // also set_f64, set_i64, set_i32, set_u8
+fn tensor::copy_to_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, out: f32[>..]&) -> bool
+
+fn tensor::from_dlpack_v0(ptr: u64) -> own tensor::ManagedTensor
+fn tensor::from_dlpack_v1(ptr: u64) -> own tensor::ManagedTensor
+fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor) -> u64
+fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor, v: tensor::TensorView) -> u64
+fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, read_only: bool = false) -> u64
+fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, v: tensor::TensorView, read_only: bool = false) -> u64
+fn tensor::delete_dlpack_v0(ptr: u64)
+fn tensor::delete_dlpack_v1(ptr: u64)
+```
+
+`ManagedTensor` is a linear `own` handle: every allocation or imported DLPack
+capsule must be consumed exactly once by `release`, `defer tensor::release(t)`,
+`into_dlpack_v0`, or `into_dlpack_v1`. CPU allocations are 64-byte aligned and
+bounds-checked; non-CPU device tensors (such as `metal`, `cuda`, `vulkan`, or
+`webgpu`) preserve their opaque device pointer, device id, view transforms, and
+chained foreign `deleter` while refusing host byte reads and writes. DLPack v1.0
+`FLAG_READ_ONLY` is enforced on CPU writes and preserved across re-export.
 
 ## ffi
 

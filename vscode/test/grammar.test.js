@@ -81,6 +81,16 @@ test('all builtin calls and namespace declarations highlight', async () => {
     assert.ok(has(alias, 'image', 'entity.name.namespace'));
 });
 
+test('explicit task types and task combinators highlight without breaking task identifiers', async () => {
+    const [ty] = await tokenize('fn pick() -> task<i64> { return own_task(task_select<E>(task_join(a(), b()), c())); }');
+    assert.ok(has(ty, 'task', 'storage.type.klang'));
+    assert.ok(has(ty, 'own_task', 'support.function.klang'));
+    assert.ok(has(ty, 'task_select', 'support.function.klang'));
+    assert.ok(has(ty, 'task_join', 'support.function.klang'));
+    const [ident] = await tokenize('let task = 1;');
+    assert.ok(!has(ident, 'task', 'storage.type.klang'));
+});
+
 test('deprecated is a modifier only before a function declaration', async () => {
     const [decl] = await tokenize('deprecated "use copy_from" fn copy_into() {}');
     assert.ok(has(decl, 'deprecated', 'storage.modifier'));

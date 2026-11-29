@@ -41,6 +41,11 @@ Local changes:
   Windows (and, for the folding, on Apple ARM64), so they rounded twice and
   could be an ulp off.
   `test/runtime/float_conversions_unchecked.k` checks values past 2^63.
+- `tccelf.c`, `tccpe.c`, `tccrun.c`, `libtcc.h`: emit the in-memory backtrace
+  stub (`tcc_add_btstub`) under `-nostdlib` without requiring `bt-log.o`,
+  widen `bt_info`'s file/function buffers for absolute `.k` paths, and expose
+  `tcc_backtrace_from` so `k run --debug` can print K stack traces on both
+  crashes and runtime check failures.
 
 To update, copy the same files from a newer TinyCC commit and record that
 commit here. Preserve the local changes until they are included upstream.

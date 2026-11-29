@@ -117,7 +117,7 @@ C 编译器按以下顺序选用第一个指定的选项：
 | `-o exe` | 指定可执行文件的输出路径。如有需要会自动创建其父目录。 |
 | `--lto` | 跨程序与运行时启用链接时优化（LTO）。 |
 | `--cpu=native` | 针对宿主 CPU 优化原生代码生成（`-mcpu=native` 或 `-march=native`）。 |
-| `--debug` | 开启溢出、范围和标签检查（`K_DEBUG=1`），并在关闭优化且附带调试信息的情况下构建 C 代码（`/Od /Zi` 或 `-O0 -g`），以便使用调试器。 |
+| `--debug` | 开启溢出、范围和标签检查（`K_DEBUG=1`），生成指向 `.k` 文件的 `#line` 行号映射，保留局部变量并默认将 K 内联级别设为 `-O0`（除非同时显式传入 `-O1`/`-O2`/`-O3`），在关闭优化且附带调试信息的情况下构建 C 代码（`/Od /Zi` 或 `-O0 -g`），并在可执行文件旁写出供 `k dap` 使用的 `<exe>.debug.json` 布局映射。 |
 | `--cc name\|path` | 指定 C 编译器，规则同上。 |
 | `--standalone` | 将运行时直接编译进程序中，而不是链接按每个 C 编译器预先构建一次的运行时目标文件。 |
 | `--shared` | 构建自包含的共享库（`lib<stem>.so`、`lib<stem>.dylib` 或 `<stem>.dll`），而非可执行文件。该库不包含 C `main`；其宿主 API 由 `k_init`、`k_exit` 以及程序的 `export fn` 符号组成（[reference §24](reference.md#24-calling-c-and-being-called-from-c)）。该选项隐含 `--standalone`；配合 `--header out.h`（[§8](#8-writing-the-c-yourself)）还会同时生成宿主头文件。 |
@@ -323,6 +323,25 @@ k lsp
 | `--cordis-graph` | 配合 `--cordis-manifest`，解析诊断图并打印 JSON 而不实际激活。若解析失败，则以状态码 1 退出并输出结构化错误。[图格式](design/cordis_microkernel.md#resolving-a-provider-graph) |
 
 [VS Code 扩展](vscode.md)会自动启动该服务器；[editors.md](editors.md) 提供了 Neovim、Helix 和 Emacs 的配置方法，[设计笔记](design/language_server.md)则记录了其实现细节。
+
+<a id="debug-adapter"></a>
+### 调试适配器（`k dap`）
+
+```bash
+k dap [--lldb-dap path] [--stdlib dir] [--cc name|path]
+k dap --probe
+```
+
+`k dap` 通过标准输入和标准输出上的调试适配器协议（DAP）为编辑器提供服务，并在底层驱动 `lldb-dap`。直接启动 `.k` 源文件时会自动以 `k build --debug` 编译，并借助生成的 `.debug.json` 布局映射呈现 K 函数调用栈、作用域内的 K 局部/全局变量、按 K 类型解码的值（字符串、切片、定长/限长/可变长数组、结构体、ADT、可选值与引用）、K 监视/悬停路径求值、跳过 `<k-generated>` 的单步调试，以及在 K 运行时检查失败时自动作为异常暂停。
+
+| 选项 | 说明 |
+|---|---|
+| `--probe` | 打印找到的 `lldb-dap` 路径并退出（未找到则以状态码 1 退出）。 |
+| `--lldb-dap path` | 指定 `lldb-dap` 可执行文件路径（也可通过 `K_LLDB_DAP` 指定）。 |
+| `--stdlib dir` | 启动 `.k` 文件构建时传递的标准库目录。 |
+| `--cc name\|path` | 启动 `.k` 文件构建时传递的 C 编译器。 |
+
+独立生成 C 代码时也可配合 `--debug` 使用 `--debug-map out.debug.json` 或 `--natvis out.natvis` 显式写出布局映射文件或 Visual Studio Natvis 可视化器（MSVC 下的 `k build --debug` 会自动写出 `<exe>.natvis` 并通过 `/NATVIS:` 嵌入 PDB）。
 
 <a id="11-toolchain-version-help-and-completion"></a>
 ## 11. toolchain、version、help 与 completion

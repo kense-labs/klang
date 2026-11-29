@@ -1,9 +1,22 @@
-# Cordis microkernel for the compiler and runtimes
+# Cordis microkernel extension
 
-K is building Cordis-style composition as a core facility.
-The compiler, the native K runtime, and the optional TypeScript runtime
-use the same model for loading components, resolving services, and owning
-registrations. A component can be added or removed while its host is alive.
+Cordis-style composition lives in the standalone extension directory
+`extensions/cordis/`, decoupled from the K language core. The default core `k`
+build (`K_ENABLE_CORDIS=OFF`) contains zero Cordis code, zero Cordis headers,
+and zero Cordis symbols; the core exposes only the minimal generic extension
+SPI in `src/compiler_extension.h`.
+
+You can build and use Cordis in two ways:
+- **Standalone (`cmake -S extensions/cordis -B build-cordis`)**: builds the
+  standalone `k-cordis` CLI, native application host, and providers without
+  building the core `k` compiler. Pure-core `k` programs can import the K
+  bindings explicitly with `import cordis from "<path>/extensions/cordis/pkg";`.
+- **Integrated (`cmake -S . -B build -DK_ENABLE_CORDIS=ON`)**: links the Cordis
+  compiler/LSP extension into `k` via `src/compiler_extension.h`, adding the
+  `k cordis` verb, `--cordis-manifest` / `--cordis-lock` compiler flags, LSP
+  diagnostics integration, and automatic module lookup for
+  `extensions/cordis/pkg/cordis.k`.
+
 The design adopts scoped contexts, service dependencies, and reversible
 registrations from Cordis. [Cordis](https://github.com/cordiverse/cordis),
 [Cordis primer](https://deepseek-harness.github.io/deepseek-harness/reference/cordis-primer)
@@ -36,8 +49,8 @@ successful selection. Clients select by provider ID. The startup manifest
 supplies the library paths. Start the server with a manifest and libraries
 that the host trusts. Native code runs with the server's privileges.
 
-Build a provider against `src/cordis/diagnostics.h` in the source tree
-or `include/cordis/diagnostics.h` in a release. Export
+Build a provider against `extensions/cordis/src/diagnostics.h` in the source tree
+or `include/cordis/diagnostics.h` in a Cordis/cloud release. Export
 `k_cordis_diagnostics_v1` with the descriptor and callbacks from that
 header. `start` allocates instance state and returns zero on success.
 `stop` releases the state once even if startup fails. The compiler lends
@@ -145,7 +158,7 @@ of graphs with dependent services is a later milestone.
 
 ## Shared native service lifecycle
 
-`src/cordis/service.h` holds the activation and retirement logic shared
+`extensions/cordis/src/service.h` holds the activation and retirement logic shared
 by the LSP diagnostics adapter and a standalone native host. Each service
 supplies its ABI version, entry symbol and required methods. A host can
 register a linked entry or a library path for the same service. The host
@@ -167,7 +180,7 @@ socket when `receive` succeeds. One operation reads a single byte on a
 worker thread and publishes a fixed-size result. Cancellation interrupts
 the receive with socket shutdown. The driver waits for completion before
 joining the worker and closing the socket. A host can use
-`src/cordis/foreign_task.h` to pin the selected provider generation
+`extensions/cordis/src/foreign_task.h` to pin the selected provider generation
 through the call that releases the operation.
 
 Configure with `-DK_BUILD_TCP_READ_PROVIDER=ON` and build the
@@ -184,7 +197,7 @@ that the old provider and socket remain live until cancellation drains.
 ## Bounded TCP streams
 
 The same optional module exports `k_cordis_tcp_stream_v1`. Its C contract
-is in `src/cordis/tcp_stream.h` and ships as `include/cordis/tcp_stream.h`
+is in `extensions/cordis/src/tcp_stream.h` and ships as `include/cordis/tcp_stream.h`
 in the release. A host can register it as a linked or dynamic Cordis service
 and adopt a connected, blocking socket with `open`. The host chooses a
 capacity from 1 through 1,024 chunks, each holding up to 4 KiB. Allocation
@@ -228,7 +241,7 @@ separate from the TCP provider. Build both when using K's bundled
 implementation of that service contract.
 
 ```sh
-cmake -S . -B build -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_TCP_READ_PROVIDER=ON
+cmake -S . -B build -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_TCP_READ_PROVIDER=ON
 cmake --build build --target k_cordis_application k_cordis_tcp_read
 k cordis resolve tcp.stream --manifest cordis.json > tcp.lock.tmp &&
     mv tcp.lock.tmp tcp.lock
@@ -323,7 +336,7 @@ the same root. The reference test uses ONNX Runtime 1.24.4.
 [Microsoft ONNX Runtime package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
 
 ```sh
-cmake -S . -B build -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_LSP_TESTS=ON \
+cmake -S . -B build -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_CORDIS_TESTS=ON \
     -DK_ONNXRUNTIME_ROOT=/path/to/onnxruntime
 cmake --build build
 ctest --test-dir build -R '^cordis_onnx_inference$' --output-on-failure
@@ -388,7 +401,7 @@ the CPU arena. Measure RSS separately when establishing process budgets.
 
 ## Loopback inference gateway
 
-`examples/inference_gateway.k` serves one request per TCP connection.
+`extensions/cordis/examples/inference_gateway.k` serves one request per TCP connection.
 K owns request validation, the inference task scope, the provider transition
 and response framing. The optional application host owns the sockets and
 the bounded FIFO of accepted connections. It processes one active request

@@ -409,6 +409,9 @@ inline void CodeGen::ResetFnState() {
     dsttop0.clear();
     cscopes.clear();
     body.clear();
+    lastlinefile = -1;
+    lastlineno = -1;
+    lastlinepos = (size_t)-1;
     tmpn = 0;
     stknext = 0;
     stkmax = 0;
@@ -424,7 +427,7 @@ inline string CodeGen::EnsureEr(FnSpec *sp) {
     if (it != ernames.end()) return it->second;
     auto rt = sp->rets.size() == 1 ? sp->rets[0] : nullptr;
     auto ok = rt && rt->kind == TY_ARRAY && rt->arr->akind == A_VAR && sp->body &&
-              !fromids.count(sp);
+              !sp->sf->task_join && !fromids.count(sp);
     if (!ok) return ernames[sp] = "";
     auto name = Unique(cat(sinfo[sp].cname, "_er"));
     ernames[sp] = name;
@@ -591,11 +594,12 @@ inline void CodeGen::EmitSimdVersions(FnSpec *sp, const string &name, const stri
         versions[lv] = Unique(cat(name, "_simd", lv));
         names.push_back(versions[lv]);
         Append(code, "#if K_SIMD >= ", lv,
-               "\n#undef K_MUL_ADD_MODE\n#define K_MUL_ADD_MODE fused\nK_SIMD_TARGET", lv,
+               "\n#undef K_MUL_ADD_MODE\n#define K_MUL_ADD_MODE fused\n",
+               LineDirective(sp->sf->line), "K_SIMD_TARGET", lv,
                " static ", ret, " ", versions[lv], "(", params, ") {\n", fnbody,
-               "}\n#undef K_MUL_ADD_MODE\n#define K_MUL_ADD_MODE K_MUL_ADD_BASE\n#endif\n");
+               "}\n", ResetDebugLine(), "#undef K_MUL_ADD_MODE\n#define K_MUL_ADD_MODE K_MUL_ADD_BASE\n#endif\n");
     }
-    Append(code, "static ", ret, " ", name, "(", params, ") {\n",
+    Append(code, LineDirective(sp->sf->line), "static ", ret, " ", name, "(", params, ") {\n",
            "#if K_SIMD >= 1\n    switch (k_simd_level()) {\n");
     for (int lv = SIMD_LEVELS; lv >= 1; lv--) {
         if (lv > 1) Append(code, "#if K_SIMD >= ", lv, "\n");
@@ -604,7 +608,7 @@ inline void CodeGen::EmitSimdVersions(FnSpec *sp, const string &name, const stri
         else Append(code, "    case ", lv, ": return ", call, ";\n");
         if (lv > 1) Append(code, "#endif\n");
     }
-    Append(code, "    }\n#endif\n", fnbody, "}\n\n");
+    Append(code, "    }\n#endif\n", fnbody, "}\n", ResetDebugLine(), "\n");
 }
 
 inline void CodeGen::EmitForeignTaskJoin(FnSpec *sp) {
@@ -660,8 +664,471 @@ inline void CodeGen::EmitForeignTaskJoin(FnSpec *sp) {
     curinfo = nullptr;
 }
 
+inline bool CodeGen::InitialHasErasedTask(TypeExpr *initial) {
+    if (!initial || initial->kind != TY_STRUCT) return false;
+    auto si = SI(initial);
+    for (auto ft : si->ftypes)
+        if (IsErasedTaskType(ft)) return true;
+    return false;
+}
+
+inline void CodeGen::EmitCancelErasedInitial(TypeExpr *initial, FnSpec *cleanup,
+                                             string_view sp_expr, string_view at_expr,
+                                             string &out, string_view indent) {
+    if (!initial || initial->kind != TY_STRUCT) return;
+    auto si = SI(initial);
+    set<string_view> cancelled_in_cleanup;
+    if (cleanup && cleanup->body) {
+        function<void(Node *)> scan = [&](Node *n) {
+            if (!n) return;
+            if (auto c = Is<Call>(n); c && c->task_cancel) {
+                if (auto d = Is<Dot>(c->callee)) {
+                    if (auto id = Is<Ident>(d->obj)) cancelled_in_cleanup.insert(id->name);
+                }
+            }
+            RunChildren(n, scan);
+        };
+        scan(cleanup->body);
+    }
+    for (size_t fi = 0; fi < si->ftypes.size(); ++fi) {
+        if (!IsErasedTaskType(si->ftypes[fi])) continue;
+        auto fname = si->st->fields[fi].name;
+        if (cancelled_in_cleanup.count(fname)) continue;
+        Append(out, indent, "k_erased_task_cancel(f->initial.", Sanitize(fname), ".",
+               Sanitize("token"), ", ", sp_expr, ", ", at_expr, ");\n");
+    }
+}
+
+inline string CodeGen::EmitBoxTask(FnSpec *child_sp, FnSpec *erased_sp, const string &init_val) {
+    usestasks = true;
+    auto bname = task_boxes.at({ child_sp, erased_sp });
+    auto rct = CT(erased_sp->argtypes[0]);
+    auto tmp = T();
+    L(rct, " ", tmp, " = ", bname, "(", init_val, ");");
+    return tmp;
+}
+
+inline void CodeGen::EmitErasedTaskJoin(FnSpec *sp) {
+    if (taskcode.count(sp)) return;
+    auto initial = sp->argtypes[0];
+    usestasks = true;
+    ResetFnState();
+    curspec = sp;
+    curinfo = &sinfo[sp];
+    auto &info = sinfo[sp];
+    auto params = SigParams(sp, true);
+    auto name = info.cname;
+    auto frame = Unique(cat(name, "_frame"));
+    auto poll = Unique(cat(name, "_poll"));
+    auto cancel = Unique(cat(name, "_cancel"));
+    auto drain = Unique(cat(name, "_drain"));
+    auto finish = Unique(cat(name, "_finish"));
+    auto arm = Unique(cat(name, "_arm"));
+    auto ops = Unique(cat(name, "_ops"));
+    taskcode.emplace(sp, TaskCode { frame, ops, false });
+    auto ret = SigRet(sp);
+    auto ict = CT(initial);
+    auto loc_args = LocArgs(sp->sf->line);
+    SpecText entry { sp, false, code.size(), 0, { name } };
+    Append(code, "typedef struct {\n    ", ict, " initial;\n");
+    EmitTaskResultFieldDecls(sp, code);
+    if (info.needssp) Append(code, "    int64_t sp;\n");
+    if (info.located) Append(code, "    const k_loc *at;\n");
+    Append(code, "} ", frame, ";\n");
+    auto sp_arg = info.needssp ? "f->sp" : "0";
+    auto at_arg = info.located ? "f->at" : "NULL";
+    auto tok = Sanitize("token");
+    auto bind = [&](string_view type, const string &fn, string_view rest = {}) {
+        Append(code, "static ", type, " ", fn, "(void *context", rest, ") {\n    ", frame,
+               " *f = (", frame, " *)context;\n    k_erased_task_hdr *h = (k_erased_task_hdr *)(uintptr_t)f->initial.",
+               tok, ";\n");
+    };
+    bind("k_task_poll", poll);
+    Append(code, "    return h && h->vt && h->vt->poll ? h->vt->poll(h, f, ", sp_arg, ", ", at_arg,
+           ") : K_TASK_POLL_ERROR;\n}\n");
+    bind("void", cancel);
+    Append(code, "    if (h && h->vt && h->vt->request_cancel) h->vt->request_cancel(h);\n}\n");
+    bind("bool", drain);
+    Append(code, "    return !h || !h->vt || !h->vt->drain || h->vt->drain(h, ", sp_arg, ", ", at_arg, ");\n}\n");
+    bind("void", finish, ", k_task_state state, bool started");
+    Append(code, "    if (h && h->vt && h->vt->finish) h->vt->finish(h, state, started, ", sp_arg, ", ", at_arg,
+           ");\n    f->initial.", tok, " = 0;\n    if (state != K_TASK_SUCCEEDED) {\n");
+    EmitTaskResultStackClose(sp, "f->", code, "        ");
+    Append(code, "    }\n}\n");
+    bind("bool", arm, ", const k_task_waker *waker");
+    Append(code, "    return h && h->vt && h->vt->arm && h->vt->arm(h, waker);\n}\n");
+    auto p0 = LocalName(sp->params[0]);
+    Append(code, "static const k_task_ops ", ops, " = { ", poll, ", ", cancel, ", ", drain, ", ", finish,
+           ", ", arm, " };\nstatic ", ret, " ", name, "(", params, ") {\n    ", frame,
+           " f;\n    f.initial = ", p0, ";\n");
+    EmitTaskResultStackInit(sp, "f.", code, "    ");
+    if (info.needssp) Append(code, "    f.sp = k_sp;\n");
+    if (info.located) Append(code, "    f.at = k_at;\n");
+    Append(code, "    if (!k_task_join_local(&f, &", ops, ")) k_abort(K_E_TAG, ", loc_args, ");\n");
+    EmitTaskJoinReturn(sp);
+    Append(code, "}\n\n");
+    entry.end = code.size();
+    spectexts.push_back(std::move(entry));
+    curspec = nullptr;
+    curinfo = nullptr;
+}
+
+inline void CodeGen::EmitCombinatorTaskJoin(FnSpec *sp) {
+    if (taskcode.count(sp)) return;
+    const auto &children = sp->sf->task_comb_children;
+    const bool is_select = sp->sf->task_comb == 2;
+    for (auto ch : children) {
+        EmitTaskJoin(ch);
+        stackcalls[sp].push_back({ ch, 0, sp->sf->line });
+    }
+    auto initial = sp->argtypes[0];
+    usestasks = true;
+    ResetFnState();
+    curspec = sp;
+    curinfo = &sinfo[sp];
+    auto &info = sinfo[sp];
+    auto params = SigParams(sp, true);
+    auto name = info.cname;
+    auto frame = Unique(cat(name, "_frame"));
+    auto poll = Unique(cat(name, "_poll"));
+    auto cancel = Unique(cat(name, "_cancel"));
+    auto drain = Unique(cat(name, "_drain"));
+    auto finish = Unique(cat(name, "_finish"));
+    auto arm = Unique(cat(name, "_arm"));
+    auto ops = Unique(cat(name, "_ops"));
+    taskcode.emplace(sp, TaskCode { frame, ops, true, false });
+    auto ret = SigRet(sp);
+    auto ict = CT(initial);
+    auto loc_args = LocArgs(sp->sf->line);
+    if (is_select && !sp->rets[0]->enu->varmode) (void)CT(sp->rets[0]);
+    SpecText entry { sp, false, code.size(), 0, { name } };
+    Append(code, "typedef struct {\n    ", ict, " initial;\n");
+    EmitTaskResultFieldDecls(sp, code);
+    if (info.needssp) Append(code, "    int64_t sp;\n");
+    if (info.located) Append(code, "    const k_loc *at;\n");
+    Append(code, "    uint8_t suspended;\n    bool cancelling;\n    uint32_t rr;\n");
+    if (is_select) Append(code, "    int32_t winner;\n");
+    for (size_t i = 0; i < children.size(); ++i) {
+        Append(code, "    k_task_child ch", i, ";\n    ", taskcode.at(children[i]).frame, " cf", i, ";\n");
+    }
+    Append(code, "} ", frame, ";\n");
+
+    auto emit_sync = [&](size_t i, string_view ind_str) {
+        const auto &ci = sinfo.at(children[i]);
+        if (ci.needssp) Append(code, ind_str, "f->cf", i, ".sp = f->sp;\n");
+        if (ci.located) Append(code, ind_str, "f->cf", i, ".at = f->at;\n");
+    };
+
+    // poll
+    Append(code, "static k_task_poll ", poll, "(void *context) {\n    ", frame,
+           " *f = (", frame, " *)context;\n    if (f->suspended == 0) {\n",
+           "        f->suspended = 1;\n        f->cancelling = false;\n        f->rr = 0;\n");
+    if (is_select) Append(code, "        f->winner = -1;\n");
+    for (size_t i = 0; i < children.size(); ++i) {
+        auto cf = Sanitize(cat("c", i));
+        Append(code, "        f->ch", i, " = (k_task_child){0};\n",
+               "        K_MEMZERO(&f->cf", i, ", sizeof(f->cf", i, "));\n",
+               "        f->cf", i, ".initial = f->initial.", cf, ";\n");
+        emit_sync(i, "        ");
+        Append(code, "        if (!k_task_child_init(&f->ch", i, ", &f->cf", i, ", &",
+               taskcode.at(children[i]).ops, ")) { f->suspended = 4; goto fail_drain; }\n");
+    }
+    Append(code, "    }\n    if (f->suspended == 1) {\n");
+    if (!is_select) {
+        Append(code, "        bool k_all_done = true;\n        uint32_t k_start = f->rr++;\n",
+               "        for (uint32_t k_step = 0; k_step < ", children.size(), "u; ++k_step) {\n",
+               "            switch ((k_start + k_step) % ", children.size(), "u) {\n");
+        for (size_t i = 0; i < children.size(); ++i) {
+            Append(code, "            case ", i, "u:\n",
+                   "                if (f->ch", i, ".task.state != K_TASK_SUCCEEDED) {\n");
+            emit_sync(i, "                    ");
+            Append(code, "                    k_task_poll k_st = k_task_child_poll(&f->ch", i, ");\n",
+                   "                    if (k_st == K_TASK_POLL_ERROR) { f->suspended = 4; goto fail_drain; }\n",
+                   "                    if (k_st == K_TASK_POLL_PENDING) k_all_done = false;\n",
+                   "                }\n                break;\n");
+        }
+        Append(code, "            }\n        }\n        if (!k_all_done) return K_TASK_POLL_PENDING;\n");
+        size_t out_ri = 0;
+        for (size_t i = 0; i < children.size(); ++i) {
+            auto ch = children[i];
+            for (size_t r = 0; r < ch->rets.size(); ++r) {
+                auto rt = ch->rets[r];
+                auto dst_rf = TaskResultField(out_ri);
+                auto src_rf = TaskResultField(r);
+                if (IsBytesT(rt)) {
+                    auto dst_sf = TaskResultStkField(out_ri);
+                    auto src_sf = TaskResultStkField(r);
+                    Append(code, "        f->", dst_sf, " = f->cf", i, ".", src_sf, ";\n",
+                           "        f->", dst_rf, " = f->cf", i, ".", src_rf, ";\n",
+                           "        f->cf", i, ".", src_sf, " = NULL;\n");
+                } else {
+                    Append(code, "        f->", dst_rf, " = f->cf", i, ".", src_rf, ";\n");
+                }
+                ++out_ri;
+            }
+        }
+        Append(code, "        f->suspended = 3;\n        return K_TASK_POLL_READY;\n    }\n");
+    } else {
+        Append(code, "        uint32_t k_start = f->rr++;\n",
+               "        for (uint32_t k_step = 0; k_step < ", children.size(), "u; ++k_step) {\n",
+               "            switch ((k_start + k_step) % ", children.size(), "u) {\n");
+        for (size_t i = 0; i < children.size(); ++i) {
+            Append(code, "            case ", i, "u: {\n");
+            emit_sync(i, "                ");
+            Append(code, "                k_task_poll k_st = k_task_child_poll(&f->ch", i, ");\n",
+                   "                if (k_st == K_TASK_POLL_READY) {\n",
+                   "                    f->winner = ", i, ";\n",
+                   "                    f->suspended = 2;\n");
+            for (size_t j = 0; j < children.size(); ++j)
+                if (j != i) Append(code, "                    k_task_child_cancel(&f->ch", j, ");\n");
+            Append(code, "                    goto drain_losers;\n                }\n",
+                   "                if (k_st == K_TASK_POLL_ERROR) { f->suspended = 4; goto fail_drain; }\n",
+                   "                break;\n            }\n");
+        }
+        Append(code, "            }\n        }\n        return K_TASK_POLL_PENDING;\n    }\n");
+        Append(code, "    if (f->suspended == 2) {\n    drain_losers:;\n        bool k_drained = true;\n");
+        for (size_t j = 0; j < children.size(); ++j) {
+            Append(code, "        if (f->winner != ", j, " && f->ch", j,
+                   ".task.state != K_TASK_EMPTY && !k_task_terminal(f->ch", j, ".task.state)) {\n");
+            emit_sync(j, "            ");
+            Append(code, "            if (!k_task_child_drain(&f->ch", j, ")) k_drained = false;\n        }\n");
+        }
+        Append(code, "        if (!k_drained) return K_TASK_POLL_PENDING;\n");
+        auto et = sp->rets[0];
+        auto ei = EIOf(et);
+        if (et->enu->varmode) {
+            auto ts = TagSize(ei->en);
+            auto tct = IntCT(TagStore(ei->en));
+            Append(code, "        k_task_stack_open(&f->result_stk0);\n",
+                   "        f->result = f->result_stk0->top;\n",
+                   "        switch (f->winner) {\n");
+            for (size_t vi = 0; vi < children.size(); ++vi) {
+                auto tval = TagConst(ei, (int)vi);
+                Append(code, "        case ", vi, ": {\n");
+                if (checked_data_stacks)
+                    Append(code, "            k_stack_check(f->result_stk0->top, (uint64_t)", ts, ");\n");
+                Append(code, "            *(", tct, " *)f->result_stk0->top = ", tval, ";\n",
+                       "            f->result_stk0->top += ", ts, ";\n");
+                const auto &vfts = ei->vftypes[vi];
+                for (size_t fi = 0; fi < vfts.size(); ++fi) {
+                    auto rt = vfts[fi];
+                    auto src_rf = TaskResultField(fi);
+                    if (IsBytesT(rt)) {
+                        auto src_sf = TaskResultStkField(fi);
+                        Append(code, "            {\n                size_t k_nb = (size_t)(f->cf", vi,
+                               ".", src_sf, "->top - f->cf", vi, ".", src_rf, ");\n");
+                        if (checked_data_stacks)
+                            Append(code, "                k_stack_check(f->result_stk0->top, (uint64_t)k_nb);\n");
+                        Append(code, "                if (k_nb) K_MEMCPY(f->result_stk0->top, f->cf", vi,
+                               ".", src_rf, ", k_nb);\n                f->result_stk0->top += k_nb;\n",
+                               "                k_task_stack_close(&f->cf", vi, ".", src_sf, ");\n            }\n");
+                    } else {
+                        auto rct = CT(rt);
+                        auto fsz = FixedSize(rt);
+                        Append(code, "            {\n                ", rct, " k_v = f->cf", vi, ".",
+                               src_rf, ";\n");
+                        if (fsz > 0) {
+                            if (checked_data_stacks)
+                                Append(code, "                k_stack_check(f->result_stk0->top, (uint64_t)",
+                                       fsz, ");\n");
+                            Append(code, "                K_MEMCPY(f->result_stk0->top, &k_v, ", fsz, ");\n",
+                                   "                f->result_stk0->top += ", fsz, ";\n");
+                        } else {
+                            Append(code, "                (void)k_v;\n");
+                        }
+                        Append(code, "            }\n");
+                    }
+                }
+                Append(code, "            break;\n        }\n");
+            }
+            Append(code, "        }\n");
+        } else {
+            Append(code, "        K_MEMZERO(&f->result, sizeof(f->result));\n",
+                   "        switch (f->winner) {\n");
+            for (size_t vi = 0; vi < children.size(); ++vi) {
+                auto tval = TagConst(ei, (int)vi);
+                auto vname = Sanitize(ei->en->variants[vi].name);
+                Append(code, "        case ", vi, ":\n            f->result.tag = ", tval, ";\n");
+                const auto &vf = ei->en->variants[vi].fields;
+                for (size_t fi = 0; fi < vf.size(); ++fi) {
+                    auto fname = Sanitize(vf[fi].name);
+                    auto src_rf = TaskResultField(fi);
+                    Append(code, "            f->result.u.v_", vname, ".", fname, " = f->cf", vi, ".",
+                           src_rf, ";\n");
+                }
+                Append(code, "            break;\n");
+            }
+            Append(code, "        }\n");
+        }
+        Append(code, "        f->suspended = 3;\n        return K_TASK_POLL_READY;\n    }\n");
+    }
+    Append(code, "    if (f->suspended == 3) return K_TASK_POLL_READY;\n",
+           "fail_drain:;\n    {\n        bool k_fdrained = true;\n");
+    for (size_t j = 0; j < children.size(); ++j) {
+        Append(code, "        if (f->ch", j, ".task.state != K_TASK_EMPTY && !k_task_terminal(f->ch", j,
+               ".task.state)) {\n            k_task_child_cancel(&f->ch", j, ");\n");
+        emit_sync(j, "            ");
+        Append(code, "            if (!k_task_child_drain(&f->ch", j, ")) k_fdrained = false;\n        }\n");
+    }
+    Append(code, "        return k_fdrained ? K_TASK_POLL_ERROR : K_TASK_POLL_PENDING;\n    }\n}\n");
+
+    // cancel
+    Append(code, "static void ", cancel, "(void *context) {\n    ", frame, " *f = (", frame, " *)context;\n",
+           "    f->cancelling = true;\n    if (f->suspended > 0) {\n");
+    for (size_t i = 0; i < children.size(); ++i)
+        Append(code, "        if (f->ch", i, ".task.state != K_TASK_EMPTY && !k_task_terminal(f->ch", i,
+               ".task.state)) k_task_child_cancel(&f->ch", i, ");\n");
+    Append(code, "    }\n}\n");
+
+    // drain
+    Append(code, "static bool ", drain, "(void *context) {\n    ", frame, " *f = (", frame, " *)context;\n",
+           "    f->cancelling = true;\n    if (f->suspended == 0) return true;\n    bool k_drained = true;\n");
+    for (size_t i = 0; i < children.size(); ++i) {
+        Append(code, "    if (f->ch", i, ".task.state != K_TASK_EMPTY && !k_task_terminal(f->ch", i,
+               ".task.state)) {\n");
+        emit_sync(i, "        ");
+        Append(code, "        if (!k_task_child_drain(&f->ch", i, ")) k_drained = false;\n    }\n");
+    }
+    Append(code, "    return k_drained;\n}\n");
+
+    // arm
+    Append(code, "static bool ", arm, "(void *context, const k_task_waker *waker) {\n    ", frame,
+           " *f = (", frame, " *)context;\n    if (f->suspended == 0 || f->suspended == 3) return false;\n",
+           "    bool k_any = false;\n");
+    for (size_t i = 0; i < children.size(); ++i) {
+        Append(code, "    if (f->ch", i, ".task.state != K_TASK_EMPTY && !k_task_terminal(f->ch", i,
+               ".task.state)) {\n        k_any = true;\n",
+               "        if (!k_task_child_arm(&f->ch", i, ", waker)) return false;\n    }\n");
+    }
+    Append(code, "    return k_any;\n}\n");
+
+    // finish
+    Append(code, "static void ", finish, "(void *context, k_task_state state, bool started) {\n    ",
+           frame, " *f = (", frame, " *)context;\n    if (!started || f->suspended == 0) {\n");
+    for (size_t i = 0; i < children.size(); ++i) {
+        auto cf = Sanitize(cat("c", i));
+        Append(code, "        f->ch", i, " = (k_task_child){0};\n",
+               "        K_MEMZERO(&f->cf", i, ", sizeof(f->cf", i, "));\n",
+               "        f->cf", i, ".initial = f->initial.", cf, ";\n");
+        emit_sync(i, "        ");
+        Append(code, "        if (", taskcode.at(children[i]).ops, ".finish) ",
+               taskcode.at(children[i]).ops, ".finish(&f->cf", i, ", K_TASK_CANCELLED, false);\n");
+    }
+    EmitTaskResultStackClose(sp, "f->", code, "        ");
+    Append(code, "        return;\n    }\n");
+    for (size_t i = 0; i < children.size(); ++i) {
+        auto cf = Sanitize(cat("c", i));
+        Append(code, "    if (f->ch", i, ".task.state == K_TASK_EMPTY) {\n",
+               "        K_MEMZERO(&f->cf", i, ", sizeof(f->cf", i, "));\n",
+               "        f->cf", i, ".initial = f->initial.", cf, ";\n");
+        emit_sync(i, "        ");
+        Append(code, "        if (", taskcode.at(children[i]).ops, ".finish) ",
+               taskcode.at(children[i]).ops, ".finish(&f->cf", i, ", K_TASK_CANCELLED, false);\n",
+               "    } else {\n",
+               "        if (!k_task_terminal(f->ch", i, ".task.state)) {\n",
+               "            k_task_child_cancel(&f->ch", i, ");\n");
+        emit_sync(i, "            ");
+        Append(code, "            while (!k_task_child_drain(&f->ch", i, ")) {}\n        }\n",
+               "        k_task_scope_release(&f->ch", i, ".scope);\n");
+        EmitTaskResultStackClose(children[i], cat("f->cf", i, "."), code, "        ");
+        Append(code, "    }\n");
+    }
+    Append(code, "    if (state != K_TASK_SUCCEEDED) {\n");
+    EmitTaskResultStackClose(sp, "f->", code, "        ");
+    Append(code, "    }\n}\n");
+
+    auto p0 = LocalName(sp->params[0]);
+    Append(code, "static const k_task_ops ", ops, " = { ", poll, ", ", cancel, ", ", drain, ", ", finish,
+           ", ", arm, " };\nstatic ", ret, " ", name, "(", params, ") {\n    ", frame,
+           " f;\n    K_MEMZERO(&f, sizeof(f));\n    f.initial = ", p0, ";\n");
+    if (info.needssp) Append(code, "    f.sp = k_sp;\n");
+    if (info.located) Append(code, "    f.at = k_at;\n");
+    Append(code, "    if (!k_task_join_local(&f, &", ops, ")) k_abort(K_E_TAG, ", loc_args, ");\n");
+    EmitTaskJoinReturn(sp);
+    Append(code, "}\n\n");
+    entry.end = code.size();
+    spectexts.push_back(std::move(entry));
+    curspec = nullptr;
+    curinfo = nullptr;
+}
+
+inline void CodeGen::EmitTaskBoxes() {
+    for (const auto &[pair_sp, bname] : task_boxes) {
+        auto child_sp = pair_sp.first;
+        auto erased_sp = pair_sp.second;
+        EmitTaskJoin(child_sp);
+        EmitTaskJoin(erased_sp);
+        usestasks = true;
+        stackcalls[erased_sp].push_back({ child_sp, 0, child_sp->sf->line });
+        const auto &cg_child = taskcode.at(child_sp);
+        const auto &cg_erased = taskcode.at(erased_sp);
+        const auto &ci = sinfo.at(child_sp);
+        auto btype = Unique(cat(bname, "_t"));
+        auto bpoll = Unique(cat(bname, "_poll"));
+        auto bcancel = Unique(cat(bname, "_cancel"));
+        auto bdrain = Unique(cat(bname, "_drain"));
+        auto bfinish = Unique(cat(bname, "_finish"));
+        auto barm = Unique(cat(bname, "_arm"));
+        auto bvt = Unique(cat(bname, "_vt"));
+        auto rct = CT(erased_sp->argtypes[0]);
+        auto ict = CT(child_sp->argtypes[0]);
+        auto tok = Sanitize("token");
+        Append(code, "typedef struct {\n    k_erased_task_hdr hdr;\n    ", cg_child.frame,
+               " inner;\n} ", btype, ";\n");
+        Append(code, "static k_task_poll ", bpoll,
+               "(void *box, void *dst_raw, int64_t sp, const void *at) {\n    ",
+               btype, " *b = (", btype, " *)box;\n    (void)dst_raw; (void)sp; (void)at;\n");
+        if (ci.needssp) Append(code, "    b->inner.sp = sp;\n");
+        if (ci.located) Append(code, "    b->inner.at = (const k_loc *)at;\n");
+        Append(code, "    k_task_poll st = ", cg_child.ops, ".poll(&b->inner);\n",
+               "    if (st == K_TASK_POLL_READY) {\n");
+        if (!erased_sp->rets.empty()) {
+            Append(code, "        ", cg_erased.frame, " *dst = (", cg_erased.frame, " *)dst_raw;\n");
+            for (size_t ri = 0; ri < erased_sp->rets.size(); ++ri) {
+                auto rt = erased_sp->rets[ri];
+                auto rf = TaskResultField(ri);
+                if (IsBytesT(rt)) {
+                    auto sf = TaskResultStkField(ri);
+                    Append(code, "        dst->", sf, " = b->inner.", sf, ";\n",
+                           "        dst->", rf, " = b->inner.", rf, ";\n",
+                           "        b->inner.", sf, " = NULL;\n");
+                } else {
+                    Append(code, "        dst->", rf, " = b->inner.", rf, ";\n");
+                }
+            }
+        }
+        Append(code, "    }\n    return st;\n}\n");
+        Append(code, "static void ", bcancel, "(void *box) {\n    ", btype, " *b = (", btype,
+               " *)box;\n    if (", cg_child.ops, ".request_cancel) ", cg_child.ops,
+               ".request_cancel(&b->inner);\n}\n");
+        Append(code, "static bool ", bdrain, "(void *box, int64_t sp, const void *at) {\n    ",
+               btype, " *b = (", btype, " *)box;\n    (void)sp; (void)at;\n");
+        if (ci.needssp) Append(code, "    b->inner.sp = sp;\n");
+        if (ci.located) Append(code, "    b->inner.at = (const k_loc *)at;\n");
+        Append(code, "    return !", cg_child.ops, ".drain || ", cg_child.ops, ".drain(&b->inner);\n}\n");
+        Append(code, "static void ", bfinish,
+               "(void *box, k_task_state state, bool started, int64_t sp, const void *at) {\n    ",
+               btype, " *b = (", btype, " *)box;\n    (void)sp; (void)at;\n");
+        if (ci.needssp) Append(code, "    b->inner.sp = sp;\n");
+        if (ci.located) Append(code, "    b->inner.at = (const k_loc *)at;\n");
+        Append(code, "    if (", cg_child.ops, ".finish) ", cg_child.ops,
+               ".finish(&b->inner, state, started);\n    free(b);\n}\n");
+        Append(code, "static bool ", barm, "(void *box, const k_task_waker *waker) {\n    ",
+               btype, " *b = (", btype, " *)box;\n    return ", cg_child.ops, ".arm && ",
+               cg_child.ops, ".arm(&b->inner, waker);\n}\n");
+        Append(code, "static const k_erased_task_vtable ", bvt, " = { ", bpoll, ", ", bcancel,
+               ", ", bdrain, ", ", bfinish, ", ", barm, " };\n",
+               "static ", rct, " ", bname, "(", ict, " init) {\n    ", btype, " *b = (", btype,
+               " *)calloc(1, sizeof(*b));\n    if (!b) k_panic(\"out of memory allocating task\");\n",
+               "    b->hdr.vt = &", bvt, ";\n    b->inner.initial = init;\n    ", rct,
+               " out;\n    out.", tok, " = (uint64_t)(uintptr_t)b;\n    return out;\n}\n\n");
+    }
+}
+
 inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
+    if (sp->sf->task_erased) { EmitErasedTaskJoin(sp); return; }
     if (sp->sf->task_foreign) { EmitForeignTaskJoin(sp); return; }
+    if (sp->sf->task_comb) { EmitCombinatorTaskJoin(sp); return; }
     // The checked synthetic calls keep poll stages live and expose their
     // stack requirements. Execute them through the driver at the ABI level.
     auto [existing, inserted] = taskcode.try_emplace(sp);
@@ -686,7 +1153,7 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
     auto check_size = [&](TypeExpr *type) {
         if (type && IsLargeFixed(type)) Fail(sp->sf->line, "task frame value exceeds native poll storage limit");
     };
-    bool has_child = false, has_cleanup = sp->task_cleanup != nullptr;
+    bool has_child = false, has_cleanup = sp->task_cleanup != nullptr || HasTaskResultStacks(sp);
     for (const auto &site : sp->sf->task_suspensions) {
         if (site.stage_stmt >= sp->body->stmts.size()) break;
         auto checked_call = [](Node *n) {
@@ -712,9 +1179,10 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
     bool suspends = !sites.empty();
     assert(resume);
     auto initial = sp->argtypes[0];
-    auto result = sp->rets.empty() ? nullptr : sp->rets[0];
+    bool has_erased_input = InitialHasErasedTask(initial);
+    has_cleanup |= has_erased_input;
     check_size(initial);
-    check_size(result);
+    for (auto rt : sp->rets) if (IsFix(rt)) check_size(rt);
 
     ResetFnState();
     curspec = sp;
@@ -741,28 +1209,57 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
         Append(code, "    } wait;\n");
     }
     if (has_child) Append(code, "    k_task_child child;\n");
-    if (result) Append(code, "    ", CT(result), " result;\n");
+    EmitTaskResultFieldDecls(sp, code);
     if (info.needssp) Append(code, "    int64_t sp;\n");
     if (info.located) Append(code, "    const k_loc *at;\n");
     Append(code, "} ", frame, ";\nstatic k_task_poll ", poll, "(void *context) {\n    ",
            frame, " *f = (", frame, " *)context;\n");
     auto emit_poll_call = [&](FnSpec *stage, const vector<string> &inputs,
-                              const vector<string> &outputs, string_view indent) {
+                              const vector<string> &outputs, string_view indent,
+                              bool result_stacks = false) {
         const auto &stageinfo = sinfo[stage];
         if (stageinfo.hasrf || !stageinfo.freevars.empty())
             Fail(stage->sf->line, "a task poll cannot return to or capture a different activation");
+        if (result_stacks) {
+            for (size_t ri = 0; ri < stage->rets.size(); ++ri) {
+                auto rt = stage->rets[ri];
+                if (!IsBytesT(rt)) continue;
+                auto stk = cat("f->", TaskResultStkField(ri));
+                auto res = cat("f->", TaskResultField(ri));
+                Append(code, indent, "k_task_stack_open(&", stk, ");\n");
+                if (IsResz(rt)) {
+                    if (IsFrameObj(rt))
+                        Append(code, indent, res, " = (", CT(rt), "){0};\n",
+                               indent, FoTailHdr(rt, res), ".base = ", stk, "->top;\n");
+                    else
+                        Append(code, indent, res, " = (k_rhdr){ ", stk, "->top, 0 };\n");
+                } else {
+                    Append(code, indent, res, " = ", stk, "->top;\n");
+                }
+            }
+        }
         auto call = cat(stageinfo.cname, "(");
         for (size_t i = 0; i < inputs.size(); ++i)
             Append(call, i ? ", " : "", PtrAbi(stage->argtypes[i]) ? "&" : "", inputs[i]);
-        for (size_t i = 0; i < outputs.size(); ++i)
-            if ((int)i != stageinfo.cret) Append(call, ", &", outputs[i]);
+        for (size_t i = 0; i < outputs.size(); ++i) {
+            auto rt = stage->rets[i];
+            if (result_stacks && IsResz(rt)) {
+                Append(call, ", f->", TaskResultStkField(i), ", &", outputs[i],
+                       IsFrameObj(rt) ? "" : ".len");
+            } else if (result_stacks && IsBytesT(rt)) {
+                Append(call, ", f->", TaskResultStkField(i));
+            } else if ((int)i != stageinfo.cret) {
+                Append(call, ", &", outputs[i]);
+            }
+        }
         if (stageinfo.needssp) Append(call, ", f->sp");
         if (stageinfo.located) Append(call, ", f->at");
         if (stage->task_exit) {
             assert(stage->task_exit == sp);
             Append(code, indent, "bool completed = false;\n");
             Append(call, ", &completed");
-            if (result) Append(call, ", &f->result");
+            for (size_t ri = 0; ri < sp->rets.size(); ++ri)
+                Append(call, ", &f->", TaskResultField(ri));
         }
         Append(code, indent);
         if (stageinfo.cret >= 0) Append(code, outputs[stageinfo.cret], " = ");
@@ -778,6 +1275,7 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
         if (emitted.pending_input_cleanup) Append(code, indent, access, "forwarded = false;\n");
         if (emitted.has_storage)
             Append(code, indent, "K_MEMZERO(", access, "stacks, sizeof(", access, "stacks));\n");
+        EmitTaskResultStackInit(owner, access, code, indent);
         if (sinfo[owner].needssp) Append(code, indent, access, "sp = ", sp_arg, ";\n");
         if (sinfo[owner].located) Append(code, indent, access, "at = ", loc_arg, ";\n");
     };
@@ -810,8 +1308,10 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
             if (stage->argtypes.size() == 2) inputs.push_back(child_frame + "result");
         }
         if (i == sites.size()) {
-            emit_poll_call(stage, inputs,
-                           stage->rets.empty() ? vector<string>() : vector<string> { "f->result" }, indent);
+            vector<string> outputs;
+            for (size_t ri = 0; ri < stage->rets.size(); ++ri)
+                outputs.push_back(cat("f->", TaskResultField(ri)));
+            emit_poll_call(stage, inputs, outputs, indent, true);
             Append(code, indent, stage->record.mayreturn ? "return K_TASK_POLL_READY;\n"
                                                        : "return K_TASK_POLL_ERROR;\n");
             if (suspends) Append(code, "    }\n");
@@ -869,9 +1369,13 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
         Append(code, "static void ", finish,
                "(void *context, k_task_state state, bool started) {\n    ", frame, " *f = (", frame,
                " *)context;\n    if (state == K_TASK_SUCCEEDED) return;\n");
-        if (sp->task_cleanup) {
+        if (sp->task_cleanup || has_erased_input) {
             Append(code, "    if (!started) {\n");
-            emit_poll_call(sp->task_cleanup, { "f->initial" }, {}, "        ");
+            if (sp->task_cleanup) emit_poll_call(sp->task_cleanup, { "f->initial" }, {}, "        ");
+            EmitCancelErasedInitial(initial, sp->task_cleanup,
+                                    info.needssp ? "f->sp" : "0",
+                                    info.located ? "f->at" : "NULL",
+                                    code, "        ");
             Append(code, "        return;\n    }\n");
         }
         if (suspends) {
@@ -884,6 +1388,7 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
                 }
             Append(code, "    default: break;\n    }\n");
         }
+        EmitTaskResultStackClose(sp, "f->", code);
         Append(code, "}\n");
     }
     Append(code, "static const k_task_ops ", ops, " = { ", poll, ", ", cancel, ", ", drain,
@@ -891,7 +1396,7 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
            "    ", frame, " f;\n    f.initial = ", PtrAbi(initial) ? "*" : "", LocalName(sp->params[0]), ";\n");
     init_poll_frame(sp, "f.", "    ", "k_sp", "k_at");
     Append(code, "    if (!k_task_join_local(&f, &", ops, ")) k_abort(K_E_TAG, ", LocArgs(sp->sf->line), ");\n");
-    if (result) Append(code, info.cret >= 0 ? "    return f.result;\n" : "    *k_r0 = f.result;\n");
+    EmitTaskJoinReturn(sp);
     Append(code, "}\n\n");
     entry.end = code.size();
     spectexts.push_back(std::move(entry));
@@ -978,6 +1483,7 @@ inline void CodeGen::EmitSpec(FnSpec *sp, bool er) {
         auto asvalue = !sp->rets.empty();
         if (auto fi = Is<IfExpr>(tail); fi && !fi->elseb) asvalue = false;
         if (asvalue && !IsVoidT(tail->exprtype)) {
+            EmitLine(tail->line);
             vector<Node *> vals = { tail };
             GenNormalReturn(vals);
         } else {
@@ -994,6 +1500,7 @@ inline void CodeGen::EmitSpec(FnSpec *sp, bool er) {
             L(CT(sp->rets[curinfo->cret]), " ", d, " = {0};");
             L("return ", d, ";");
         } else {
+            EmitLine(sp->sf->end);
             Epilogue("", sp->sf->task_suspends);
         }
     }
@@ -1009,7 +1516,31 @@ inline void CodeGen::EmitSpec(FnSpec *sp, bool er) {
     auto bodyout = ExpandTopMarkers(body, plan);
     assert(bodyout.find("@@gs") == string::npos);
     auto decls = HoistAggregateDecls(bodyout);
-    string fnbody = paramcopies + decls;
+    if (debuglines) {
+        // Keep every emitted C line of a K statement pinned to that K line so
+        // multi-line expansions never drift onto following source lines.
+        string pinned;
+        pinned.reserve(bodyout.size() + bodyout.size() / 4);
+        int cur_line = 0;
+        int offset = 0;
+        for (size_t pos = 0; pos < bodyout.size();) {
+            auto nl = bodyout.find('\n', pos);
+            auto next = nl == string::npos ? bodyout.size() : nl + 1;
+            auto sv = string_view(bodyout).substr(pos, next - pos);
+            if (sv.starts_with("#line ")) {
+                pinned.append(sv);
+                cur_line = atoi(string(sv.substr(6)).c_str());
+                offset = 0;
+            } else {
+                if (cur_line > 0 && offset > 0) Append(pinned, "#line ", cur_line, "\n");
+                pinned.append(sv);
+                if (cur_line > 0) offset++;
+            }
+            pos = next;
+        }
+        bodyout = std::move(pinned);
+    }
+    string fnbody = ResetDebugLine() + paramcopies + decls;
     // A whole-body cache loads at entry; a per-loop one declares and loads
     // itself at its loop's edge.
     for (size_t i = 0; i < toporder.size(); i++)
@@ -1027,9 +1558,11 @@ inline void CodeGen::EmitSpec(FnSpec *sp, bool er) {
     auto ret = task_flow ? string("k_task_poll") : SigRet(sp);
     SpecText st { sp, er, code.size(), 0, { name } };
     if (sp->sf->issimd) EmitSimdVersions(sp, name, params, fnbody, st.names);
-    else Append(code, "static ", FnAttrs(sp), ret, " ", name, "(", params, ") {\n", fnbody,
-                "}\n\n");
+    else Append(code, LineDirective(sp->sf->line), "static ", FnAttrs(sp), ret, " ", name, "(",
+                params, ") {\n", fnbody, "}\n", ResetDebugLine(), "\n");
     st.end = code.size();
+    if (debuglines && !er && !task_flow)
+        for (auto &fn_name : st.names) RecordDebugFunction(sp, fn_name);
     spectexts.push_back(std::move(st));
     curspec = nullptr;
     curinfo = nullptr;
@@ -1246,7 +1779,18 @@ inline void CodeGen::EmitGlobalInit() {
         PushSc(SC_STMT);
         for (size_t i = 0; i < g->defs.size(); i++) {
             auto d = g->defs[i];
-            if (gstatic.count(d)) continue;   // Initialized at its declaration.
+            if (gstatic.count(d)) {
+                if (debuglines) {
+                    string st;
+                    auto cn = DebugGlobalCName(d, st);
+                    if (!cn.empty()) {
+                        auto keep = T();
+                        L("const void *volatile ", keep, " = (const void *)&", cn, "; (void)", keep, ";");
+                    }
+                }
+                continue;   // Initialized at its declaration.
+            }
+            EmitLine(g->line);
             InitGlobalValue(d, g->inits[i]);
         }
         if (termjump) cscopes.back().saves.clear();
@@ -1260,7 +1804,7 @@ inline void CodeGen::EmitGlobalInit() {
     Append(code, "static void k_init_globals(void) {\n");
     code += decls;
     code += body;
-    code += "}\n\n";
+    Append(code, "}\n", ResetDebugLine(), "\n");
 }
 
 // x, a pure expression, as a value of index or bound type t: checked below

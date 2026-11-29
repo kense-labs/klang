@@ -36,7 +36,43 @@
 
 </details>
 
-Research note, November 2026. Nothing here is on master. The question was
+Status: All six steps of section 8 are implemented:
+- Step 1: `--debug` emits `#line` source mappings (pinned per K statement, with
+  `<k-generated>` resets for prologues and glue), defaults to `-O0` unless an
+  explicit `-O` level is given, keeps local variables, and skips tail-call and
+  countdown-loop rewrites (`test/debug_lines.py`).
+- Step 2–3: `k build --debug` writes `<exe>.debug.json` (and `k --debug
+  --debug-map <path>` writes it for standalone C) describing types, packed
+  offsets, functions, scopes, locals, and globals (`src/codegen_debugmap.h`);
+  `k dap` (`src/dap.h`) serves DAP on stdin/stdout over `lldb-dap`, auto-building
+  `.k` launch targets, translating frames/locals/globals and K values (scalars,
+  UTF-8 strings, slices, fixed/limited/resizable/variable arrays, structs, ADTs,
+  optionals/refs), stepping past `<k-generated>`, and pausing on K runtime check
+  failures as exceptions (`test/dap_protocol.py`). The VS Code extension wires
+  `"type": "klang"` launch configurations (`K: Debug` via `k dap`,
+  `K: Run with JIT` when `noDebug: true`).
+- Step 4 (Watch & hover expressions): `k dap` includes a native K watch/hover
+  expression evaluator (`EvalKWatch` in `src/dap.h`) supporting K paths with
+  dynamic index expressions (`dyn[i]`, `dyn[dyn.len - 1]`), literals (decimal,
+  hex, binary, float, string, char, `bool`, `null`, `.Variant`/`Enum.Variant`),
+  `as` casts, unary operators (`-`, `+`, `!`, `~`, `*` preserving expandable
+  children), arithmetic/bitwise/shift/comparison/equality (including UTF-8
+  strings, optionals vs `null`, reference identity, and enum tags),
+  short-circuiting `&&`/`||`, and parentheses, with C-rewritten `lldb-dap`
+  fallback (`test/dap_protocol.py`).
+- Step 5 (Natvis): `k --debug --natvis <path>` generates a Visual Studio Natvis
+  visualizer XML for K slices, fixed/limited arrays, structs, and fixed ADTs from
+  the same debug type table (`src/codegen_debugmap.h`), and MSVC `k build --debug`
+  writes `<exe>.natvis` and embeds it into the PDB via `/NATVIS:` (`test/debug_lines.py`).
+- Step 6 (JIT backtraces): `cmake/libtcc.cmake` enables `CONFIG_TCC_BACKTRACE`
+  for in-memory runs without `bt-exe.o`/`bt-log.o` or Windows SDK headers;
+  `k run --debug` passes `-bt64`, maps TinyCC symbol/line frames back to K
+  function names and `.k` source lines, and prints K stack traces on both
+  runtime check failures (`k_fail`/`k_panic`) and native crashes (while keeping
+  K's data-stack overflow handler in front and leaving release `k run` untouched;
+  `test/debug_lines.py`).
+
+Research note, November 2026. The question was
 how a K program should be debugged in VS Code and in other editors,
 given that the compiler emits C: by default a debugger shows that C, with
 C names and C types. Three options are compared. Option A gives the C

@@ -282,4 +282,158 @@ string CommandLineText(const vector<string> &argv) {
     return s;
 }
 
+struct PipeProcess::Impl {
+    subprocess_s proc {};
+    bool started = false;
+    bool joined = false;
+    mutex write_mu;
+    mutex err_mu;
+    string err_text;
+    thread stderr_thread;
+    string rbuf;
+    size_t rpos = 0;
+
+    bool Refill() {
+        if (rpos > 0 && rpos >= rbuf.size()) {
+            rbuf.clear();
+            rpos = 0;
+        } else if (rpos > 8192) {
+            rbuf.erase(0, rpos);
+            rpos = 0;
+        }
+        char tmp[4096];
+        auto n = subprocess_read_stdout(&proc, tmp, sizeof tmp);
+        if (!n) return false;
+        rbuf.append(tmp, n);
+        return true;
+    }
+
+    bool ReadLine(string &line) {
+        line.clear();
+        for (;;) {
+            auto nl = rbuf.find('\n', rpos);
+            if (nl != string::npos) {
+                line.assign(rbuf.data() + rpos, nl - rpos);
+                rpos = nl + 1;
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                return true;
+            }
+            if (!Refill()) return false;
+        }
+    }
+
+    bool ReadExact(size_t n, string &out) {
+        out.clear();
+        out.reserve(n);
+        while (out.size() < n) {
+            auto avail = rbuf.size() - rpos;
+            if (avail > 0) {
+                auto take = min(avail, n - out.size());
+                out.append(rbuf.data() + rpos, take);
+                rpos += take;
+            } else if (!Refill()) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+PipeProcess::PipeProcess() : impl(make_unique<Impl>()) {}
+
+PipeProcess::~PipeProcess() {
+    if (impl && impl->started && !impl->joined) {
+        CloseStdin();
+        Terminate();
+        Wait();
+    }
+}
+
+bool PipeProcess::Start(const vector<string> &argv, const string &cwd, string &err) {
+    if (argv.empty()) {
+        err = "empty command";
+        return false;
+    }
+    vector<const char *> args;
+    args.reserve(argv.size() + 1);
+    for (auto &a : argv) args.push_back(a.c_str());
+    args.push_back(nullptr);
+    auto options = subprocess_option_inherit_environment |
+                   subprocess_option_search_user_path |
+                   subprocess_option_enable_async |
+                   subprocess_option_no_window;
+    if (subprocess_create_ex(args.data(), options, nullptr,
+                             cwd.empty() ? nullptr : cwd.c_str(), &impl->proc)) {
+        auto what = cat("cannot start ", argv[0]);
+        #ifdef _WIN32
+            err = cat(what, " (Windows error ", (unsigned)GetLastError(), ")");
+        #else
+            err = cat(what, ": ", strerror(errno));
+        #endif
+        return false;
+    }
+    impl->started = true;
+    impl->stderr_thread = thread([p = impl.get()] {
+        char buf[4096];
+        while (auto n = subprocess_read_stderr(&p->proc, buf, sizeof buf)) {
+            lock_guard<mutex> lk(p->err_mu);
+            if (p->err_text.size() < 16384) p->err_text.append(buf, n);
+        }
+    });
+    return true;
+}
+
+bool PipeProcess::WriteAll(const void *data, size_t len) {
+    lock_guard<mutex> lk(impl->write_mu);
+    if (!impl->started || !impl->proc.stdin_file) return false;
+    if (len > 0 && fwrite(data, 1, len, impl->proc.stdin_file) != len) return false;
+    return fflush(impl->proc.stdin_file) == 0;
+}
+
+bool PipeProcess::ReadDapMessage(string &body) {
+    if (!impl->started) return false;
+    size_t length = SIZE_MAX;
+    string line;
+    for (;;) {
+        if (!impl->ReadLine(line)) return false;
+        if (line.empty()) break;
+        if (line.size() >= 15) {
+            string prefix = line.substr(0, 15);
+            for (auto &c : prefix) c = (char)tolower((unsigned char)c);
+            if (prefix == "content-length:")
+                length = strtoull(line.c_str() + 15, nullptr, 10);
+        }
+    }
+    if (length == SIZE_MAX || length > (64u << 20)) return false;
+    return impl->ReadExact(length, body);
+}
+
+void PipeProcess::CloseStdin() {
+    lock_guard<mutex> lk(impl->write_mu);
+    if (impl->started && impl->proc.stdin_file) {
+        fclose(impl->proc.stdin_file);
+        impl->proc.stdin_file = nullptr;
+    }
+}
+
+void PipeProcess::Terminate() {
+    if (impl->started && !impl->joined) subprocess_terminate(&impl->proc);
+}
+
+int PipeProcess::Wait() {
+    if (!impl->started || impl->joined) return -1;
+    CloseStdin();
+    if (impl->stderr_thread.joinable()) impl->stderr_thread.join();
+    int code = -1;
+    if (subprocess_join(&impl->proc, &code)) code = -1;
+    subprocess_destroy(&impl->proc);
+    impl->joined = true;
+    return code;
+}
+
+string PipeProcess::StderrText() {
+    lock_guard<mutex> lk(impl->err_mu);
+    return impl->err_text;
+}
+
 }  // namespace klang

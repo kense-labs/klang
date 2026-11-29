@@ -15,6 +15,7 @@ class ResourceFlow {
     struct Flow {
         bool live = true;
         map<VarDef *, Owner> owners;
+        map<TaskSlot, Owner> owned_tasks {};
         set<TaskSlot> consumed_tasks {};
         set<TaskSlot> active_resize_tasks {};
         bool continuation_used = false;
@@ -28,6 +29,7 @@ class ResourceFlow {
     };
 
     TypeCheck &tc;
+    FnSpec *current_spec = nullptr;
     Flow flow;
     vector<Jump> jumps;
     vector<set<VarDef *>> defer_reads;
@@ -35,6 +37,7 @@ class ResourceFlow {
     map<VarDef *, int> task_scope_levels;
     int scope = 1;
     int pending = 0;   // Moved operands whose receiving call or literal is still being assembled.
+    bool in_task_cleanup = false;
 
     bool Owns(TypeExpr *t) { return tc.HasOwnership(t); }
     bool Owns(Node *n) {
@@ -51,13 +54,17 @@ class ResourceFlow {
     }
 
     void Compare(const Flow &a, const Flow &b, Node *at) {
-        if (!a.live || !b.live || a.owners == b.owners) return;
-        for (auto &[v, state] : a.owners) {
-            auto other = b.owners.find(v);
-            if (other == b.owners.end() || other->second != state)
-                tc.Error(at, cat("ownership of ", v->name, " differs between control-flow paths"));
+        if (!a.live || !b.live) return;
+        if (a.owners != b.owners) {
+            for (auto &[v, state] : a.owners) {
+                auto other = b.owners.find(v);
+                if (other == b.owners.end() || other->second != state)
+                    tc.Error(at, cat("ownership of ", v->name, " differs between control-flow paths"));
+            }
+            tc.Error(at, "ownership differs between control-flow paths");
         }
-        tc.Error(at, "ownership differs between control-flow paths");
+        if (a.owned_tasks != b.owned_tasks)
+            tc.Error(at, "ownership of a scoped task result differs between control-flow paths");
     }
 
     Flow Join(Flow a, Flow b, Node *at) {
@@ -89,6 +96,17 @@ class ResourceFlow {
         };
         erase_if(flow.consumed_tasks, leaves);
         erase_if(flow.active_resize_tasks, leaves);
+        for (auto it = flow.owned_tasks.begin(); it != flow.owned_tasks.end();) {
+            auto &[slot, state] = *it;
+            if (state.cleanup > remaining) {
+                state.moved = true;
+                state.cleanup = 0;
+            }
+            if (state.scope <= remaining) { ++it; continue; }
+            if (!state.moved)
+                tc.Error(at, "scoped task returning an owned result must be joined before leaving task_scope");
+            it = flow.owned_tasks.erase(it);
+        }
         for (auto it = flow.owners.begin(); it != flow.owners.end();) {
             auto &[v, state] = *it;
             if (state.cleanup > remaining) {
@@ -96,7 +114,7 @@ class ResourceFlow {
                 state.cleanup = 0;
             }
             if (state.scope <= remaining) { ++it; continue; }
-            if (!state.moved)
+            if (!state.moved && !(in_task_cleanup && IsErasedTaskType(v->type)))
                 tc.Error(at, cat("owned resource ", v->name,
                                 " is still held at scope exit; move it, return it, or release it with defer"));
             it = flow.owners.erase(it);
@@ -165,6 +183,10 @@ class ResourceFlow {
                 tc.Error(d, cat("defer borrows ", v->name, " without taking responsibility for its release"));
             if (released) before.cleanup = scope;
         }
+        for (auto &[slot, before] : flow.owned_tasks) {
+            auto released = after.live && !before.moved && after.owned_tasks.at(slot).moved;
+            if (released) before.cleanup = scope;
+        }
         active_defers.push_back(d);
     }
 
@@ -213,6 +235,18 @@ class ResourceFlow {
             }))
             tc.Error(c, "a task with borrowed arguments needs direct await, join, or task_scope");
         const auto old_pending = pending;
+        if (c->callable_call) {
+            Visit(c->callee, false);
+            auto sig = CallableSignature(c->callable_call);
+            auto arity = (size_t)c->callable_call->struc->st->callable_arity;
+            for (size_t i = 0; i < c->args.size() && flow.live; ++i) {
+                auto moves = i < arity && Owns(sig[i]);
+                Visit(c->args[i], moves);
+                pending += moves;
+            }
+            pending = old_pending;
+            return;
+        }
         vector<Ident *> borrowed;
         auto args = c->ArgNodes();
         auto controller = c->task_scope ? c->fvparams[0] : nullptr;
@@ -222,14 +256,20 @@ class ResourceFlow {
             auto spec = c->spec;
             if (spec && i < spec->sf->params.size() && spec->sf->params[i].borrows) {
                 auto id = Is<Ident>(a);
-                if (!id || !id->vdef || !id->vdef->type->owns)
+                if (!id || !id->vdef || (!id->vdef->type->owns && !id->vdef->borrows))
                     tc.Error(a, "a foreign borrow requires the name of a live owned handle");
-                RequireHeld(id);
-                borrowed.push_back(id);
-                if (!defer_reads.empty()) defer_reads.back().insert(id->vdef);
+                if (id->vdef->type->owns) {
+                    RequireHeld(id);
+                    borrowed.push_back(id);
+                    if (!defer_reads.empty()) defer_reads.back().insert(id->vdef);
+                } else if (id->vdef->ownerspec != current_spec) {
+                    tc.Error(a, cat("borrowed handle ", id->name, " cannot be captured or used outside its function"));
+                }
                 continue;
             }
-            auto moves = c->task_scope || c->native_task || (spec && i < spec->argtypes.size() && Owns(spec->argtypes[i]));
+            auto moves = c->task_scope || c->native_task || c->task_cancel || c->task_comb ||
+                         (c->own_task && Owns(a)) ||
+                         (spec && i < spec->argtypes.size() && Owns(spec->argtypes[i]));
             Visit(a, moves);
             pending += moves;
             if (controller && !c->scope_resize_owners[i].empty())
@@ -244,6 +284,9 @@ class ResourceFlow {
                 tc.AddGlobalTaskReferents(task, c->scope_loan_owners[i]);
                 c->scope_slot_loans[i] = tc.PreciseTaskSlots(task, c->scope_loan_owners[i]);
             }
+            for (size_t i = 0; i < c->scope_tasks.size(); ++i)
+                if (!c->scope_tasks[i]->rets.empty() && Owns(c->scope_tasks[i]->rets[0]))
+                    flow.owned_tasks.emplace(TaskSlot { controller, i }, Owner { scope + 1 });
         } else if (c->task_await == TaskAwait::None && c->spec && c->spec->sf->task_join) {
             if (auto member = Is<Dot>(c->callee)) {
                 auto task = Is<Call>(member->obj);
@@ -266,8 +309,11 @@ class ResourceFlow {
                 if (defer->task_external_effect)
                     tc.Error(defer, "defer across await cannot resize external K storage or replace external references");
             for (const auto &[v, state] : flow.owners)
-                if (!state.moved && !state.cleanup)
+                if (!state.moved && !state.cleanup && !IsErasedTaskType(v->type))
                     tc.Error(c, cat("owned value ", v->name, " needs a defer to release it on cancellation"));
+            for (const auto &[slot, state] : flow.owned_tasks)
+                if (!state.moved && !state.cleanup)
+                    tc.Error(c, "scoped task returning an owned result needs a defer before await");
             erase_if(c->task_values, [&](auto v) {
                 auto it = flow.owners.find(v);
                 return it != flow.owners.end() && it->second.moved;
@@ -284,7 +330,7 @@ class ResourceFlow {
             for (auto v : c->fvparams)
                 if (Owns(v->type)) tc.Error(c, "pass owned arguments through a concrete callable");
             BlockBody(c->fvbody, move_result);
-        } else if (!c->spec && move_result && !c->defaultinit && !c->native_task) {
+        } else if (!c->spec && move_result && !c->defaultinit && !c->native_task && !c->own_task && !c->task_comb) {
             tc.Error(c, "an owned result requires a direct owning call");
         }
         if (c->spec && !c->spec->record.mayreturn) flow.live = false;
@@ -342,12 +388,22 @@ class ResourceFlow {
     void Visit(Node *n, bool move = false) {
         if (!n || !flow.live) return;
         if (auto c = Is<Call>(n); c && c->scope_controller) {
+            if (Owns(n) != move)
+                tc.Error(n, move ? "an ownership transfer requires an owned value"
+                                 : "an owned value must be moved or passed to a foreign borrow");
             if (c->scope_operation == TaskScopeOperation::WaitFor) Visit(c->args[0]);
             if (c->scope_operation == TaskScopeOperation::Join || c->scope_operation == TaskScopeOperation::Cancel) {
                 TaskSlot slot { c->scope_controller, c->scope_slot };
+                if (c->scope_operation == TaskScopeOperation::Cancel && flow.owned_tasks.count(slot))
+                    tc.Error(c, "a scoped task returning an owned result must be joined to take ownership");
                 if (!flow.consumed_tasks.insert(slot).second)
                     tc.Error(c, "this scoped task may already have been consumed");
                 flow.active_resize_tasks.erase(slot);
+                if (auto it = flow.owned_tasks.find(slot); it != flow.owned_tasks.end()) {
+                    if (it->second.cleanup)
+                        tc.Error(c, "scoped task result is already claimed by defer");
+                    it->second.moved = true;
+                }
             }
             return;
         }
@@ -414,6 +470,26 @@ class ResourceFlow {
             return;
         }
 
+        if (n->task_box_child && !(Is<Call>(n) && Is<Call>(n)->own_task)) {
+            if (!move)
+                tc.Error(n, "an owned value must be moved or passed to a foreign borrow");
+            if (auto id = Is<Ident>(n)) {
+                if (id->vdef && Owns(id->vdef->type)) {
+                    auto &state = RequireHeld(id);
+                    if (state.cleanup) tc.Error(id, cat("owned resource ", id->name, " is already claimed by defer"));
+                    state.moved = true;
+                }
+                return;
+            }
+            if (auto c = Is<Call>(n)) {
+                ResourceCall(c, Owns(c->task_box_child->argtypes[0]));
+                return;
+            }
+            n->Children([&](Node *child) { Visit(child); });
+            return;
+        }
+        if (auto id = Is<Ident>(n); id && id->vdef && id->vdef->borrows)
+            tc.Error(id, cat("borrowed handle ", id->name, " can only be passed to a borrow parameter"));
         if (Owns(n) != move)
             tc.Error(n, move ? "an ownership transfer requires an owned value"
                              : "an owned value must be moved or passed to a foreign borrow");
@@ -433,7 +509,10 @@ public:
     explicit ResourceFlow(TypeCheck &tc) : tc(tc) {}
 
     void Check(FnSpec *spec) {
-        if (spec->sf->task_foreign) return;  // The terminal callback consumes the descriptor.
+        current_spec = spec;
+        if (spec->sf->task_foreign || spec->sf->task_erased || spec->sf->task_comb) return;  // The terminal callback consumes the descriptor.
+        in_task_cleanup = spec->sf->task_stage && spec->sf->name.size() >= 8 &&
+                          spec->sf->name.substr(spec->sf->name.size() - 8) == "#cleanup";
         if (!spec->sf->task_child_start && spec->rets.size() > 1 && any_of(spec->rets.begin(), spec->rets.end(),
                                           [&](TypeExpr *t) { return Owns(t); }))
             tc.Error(spec->sf->line, "return an owned value as the sole result");

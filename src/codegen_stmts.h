@@ -12,12 +12,16 @@ inline void CodeGen::GenBlockInner(Block *b, Dst d, size_t first, int exitscope)
     auto region = MarkBlockBegin();
     for (auto i = first; i < b->stmts.size(); ++i) GenStmt(b->stmts[i]);
     if (b->tail && !IsVoidT(b->tail->exprtype) && d.k != DK_DISCARD) {
+        EmitLine(b->tail->line);
         // An inlined body's tail is a return too: another named result may
         // already occupy its destination, just as at an explicit return.
         if (exitscope >= 0) GenExitValue(b->tail, exitscope);
         else GenAny(b->tail, d);
     }
-    else if (b->tail) GenAny(b->tail, Dst {});
+    else if (b->tail) {
+        EmitLine(b->tail->line);
+        GenAny(b->tail, Dst {});
+    }
     MarkLoopEnd(region);
 }
 
@@ -40,6 +44,7 @@ inline size_t CodeGen::GenInlineArgs(Block *b) {
 inline void CodeGen::GenStmt(Node *n) {
     PushSc(SC_STMT);
     termjump = false;
+    EmitLine(n->line);
     GenStmt2(n);
     if (termjump) {   // Nothing runs after a jump.
         cscopes.back().saves.clear();
@@ -715,7 +720,9 @@ inline void CodeGen::BindLocal(VarDef *d, Node *init, bool forlocal) {
     if (IsResz(t) || IsBytesT(t)) {
         assert(init);
         auto dst = DeclStackLocal(d, forlocal);
+        SetInitializingSaves(d, true);
         GenConstruct(init, dst.s, dst.t, dst.lenlv);
+        SetInitializingSaves(d, false);
         return;
     }
     if (LargeFixedOnStack(t)) {
@@ -995,7 +1002,50 @@ inline void CodeGen::GenNormalReturn(const vector<Node *> &vals, bool on_error) 
     auto sp = curspec;
     assert(sp);
     if (task_flow) {
-        if (!vals.empty()) GenAny(vals[0], FreshLv("f->result", sp->rets[0]));
+        auto open_task_ret_dst = [&](size_t i) -> Dst {
+            auto rt = sp->rets[i];
+            auto res = cat("f->", TaskResultField(i));
+            if (IsResz(rt)) {
+                EmitCoreTypes();
+                auto stk = cat("f->", TaskResultStkField(i));
+                L("k_task_stack_open(&", stk, ");");
+                auto top = Top(stk);
+                if (IsFrameObj(rt)) {
+                    L(res, " = (", CT(rt), "){0};");
+                    L(FoTailHdr(rt, res), ".base = ", top, ";");
+                    return Dst { DK_STACK, stk, rt, res };
+                }
+                L(res, " = (k_rhdr){ ", top, ", 0 };");
+                return Dst { DK_STACK, stk, rt, cat(res, ".len") };
+            }
+            if (IsBytesT(rt)) {
+                auto stk = cat("f->", TaskResultStkField(i));
+                L("k_task_stack_open(&", stk, ");");
+                auto top = Top(stk);
+                L(res, " = ", top, ";");
+                return Dst { DK_STACK, stk, rt };
+            }
+            return FreshLv(res, rt);
+        };
+        if (vals.size() == 1 && sp->rets.size() > 1) {
+            if (auto c = Is<Call>(vals[0]); c && c->rettypes.size() == sp->rets.size()) {
+                vector<Dst> chans;
+                for (size_t i = 0; i < sp->rets.size(); ++i)
+                    chans.push_back(open_task_ret_dst(i));
+                auto fixed = GenForward(c, sp->rets, chans);
+                for (size_t i = 0; i < sp->rets.size(); ++i)
+                    if (!IsBytesT(sp->rets[i]) && fixed[i] != chans[i].s)
+                        L(chans[i].s, " = ", fixed[i], ";");
+            } else {
+                Fail(vals[0]->line, "internal: invalid multi-value async return");
+            }
+        } else {
+            for (size_t i = 0; i < vals.size(); ++i) {
+                auto dst = open_task_ret_dst(i);
+                if (IsBytesT(sp->rets[i])) GenConstruct(vals[i], dst.s, dst.t, dst.lenlv);
+                else GenAny(vals[i], dst);
+            }
+        }
         EmitExitRestores(0, false, on_error);
         MarkFlush();
         L("return K_TASK_POLL_READY;");

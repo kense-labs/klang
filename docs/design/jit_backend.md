@@ -155,11 +155,13 @@ coverage.
 
 ### Backtraces and bounds checking
 
-`config.h` turns off TinyCC's own backtraces and bounds checking, because the
-support objects behind them need the full Windows SDK headers, which TinyCC
-does not ship. A crash inside generated code therefore takes the compiler
-process down with no symbolic stack. Both could be enabled on the ELF and
-Mach-O targets only, where those objects build without `windows.h`.
+`config.h` enables `CONFIG_TCC_BACKTRACE` for in-memory runs without `bt-exe.o`
+or `bt-log.o` (so no Windows SDK headers are needed in the staged TinyCC tree),
+while bounds checking (`CONFIG_TCC_BCHECK`) stays off. Under `k run --debug`,
+TinyCC records in-memory line and function tables following `#line` and prints
+K stack backtraces on both K runtime check failures (`k_fail`/`k_panic`) and
+native crashes, with K's own data-stack fault handler remaining in front;
+release `k run` leaves `-bt` disabled with zero overhead.
 
 ### macOS
 

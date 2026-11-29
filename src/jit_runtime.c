@@ -8,7 +8,9 @@
 static jmp_buf k_jit_jump;
 static int k_jit_status;
 static const char *k_jit_resource_dir;
+static KlangJitBacktraceHook k_jit_bt_hook;
 static void k_jit_exit(int code);
+static void k_jit_on_error(void);
 
 #define K_SEPARATE_RUNTIME 1
 #define K_RUNTIME_OBJECT 1
@@ -24,6 +26,27 @@ static void k_jit_exit(int code);
 static void k_jit_exit(int code) {
     k_jit_status = code;
     longjmp(k_jit_jump, 1);
+}
+
+static void k_jit_on_error(void) {
+    if (!k_jit_bt_hook) return;
+#if defined(__GNUC__) || defined(__clang__)
+    k_jit_bt_hook(__builtin_frame_address(0), __builtin_return_address(0));
+#elif defined(_MSC_VER)
+    CONTEXT ctx;
+    RtlCaptureContext(&ctx);
+# if defined(_M_ARM64)
+    k_jit_bt_hook((void *)(uintptr_t)ctx.Fp, (void *)(uintptr_t)ctx.Pc);
+# elif defined(_M_X64)
+    k_jit_bt_hook((void *)(uintptr_t)ctx.Rbp, (void *)(uintptr_t)ctx.Rip);
+# else
+    k_jit_bt_hook(NULL, NULL);
+# endif
+#endif
+}
+
+void k_jit_set_backtrace_hook(KlangJitBacktraceHook hook) {
+    k_jit_bt_hook = hook;
 }
 
 #define K_JIT_SYMBOL(f) { #f, (const void *)f },

@@ -1084,7 +1084,9 @@ inline void VarDecl::CgStmt(CodeGen &cg) {
                 dsts.push_back(Dst { DK_LVALUE, name, d->type });
             }
         }
+        for (auto d : defs) cg.SetInitializingSaves(d, true);
         cg.EmitCallInto(c, dsts);
+        for (auto d : defs) cg.SetInitializingSaves(d, false);
         return;
     }
     for (size_t i = 0; i < defs.size(); i++)
@@ -1260,6 +1262,7 @@ inline void While::CgStmt(CodeGen &cg) {
         // cleanly; the condition's own are restored ahead of each branch.
         auto si = (int)cg.cscopes.size() - 1;
         assert(cg.cscopes[si].saves.empty());
+        cg.EmitLine(cond->line);
         cg.GenBranch(cond, false, cg.cscopes[si].brklbl);
         cg.cscopes[si].usedbrk = true;
     }, body, d, "", cond);

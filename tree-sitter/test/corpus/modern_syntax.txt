@@ -1,0 +1,176 @@
+========================
+Using declarations and blocks
+========================
+
+fn demo() -> i64 {
+    using let a = open(1);
+    using (let b = open(2)) {
+        use_it(b);
+    }
+    using (open(3)) {
+        a
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (primitive_type)
+    (block
+      (variable_declaration
+        (identifier)
+        (call_expression
+          (identifier)
+          (argument_list
+            (int_literal))))
+      (using_expression
+        (using_binding
+          (identifier)
+          (call_expression
+            (identifier)
+            (argument_list
+              (int_literal))))
+        (block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (argument_list
+                (identifier))))))
+      (using_expression
+        (call_expression
+          (identifier)
+          (argument_list
+            (int_literal)))
+        (block
+          (identifier))))))
+
+========================
+Errdefer, enum shorthand, struct update, destructuring, optional chain, named args
+========================
+
+fn modern(opt: Node?, c: Color) -> i64 {
+    errdefer cleanup();
+    let { a, b: x } = S { a: 1, ..base };
+    let v = opt?.next?.calc(delta: 2) ?? 0;
+    let m = match c {
+        .Red => 1,
+        .Circle r => r.rad,
+    };
+    let s: Shape = .Circle { r: 3 };
+    v + m + x
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (named_type
+            (identifier))))
+      (parameter
+        (identifier)
+        (named_type
+          (identifier))))
+    (primitive_type)
+    (block
+      (defer_statement
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list))))
+      (variable_declaration
+        (destructuring_pattern
+          (destructuring_field
+            (identifier))
+          (destructuring_field
+            (identifier)
+            (identifier)))
+        (struct_literal
+          (identifier)
+          (initializer_list
+            (field_initializer
+              (identifier)
+              (int_literal))
+            (identifier))))
+      (variable_declaration
+        (identifier)
+        (binary_expression
+          (call_expression
+            (field_expression
+              (field_expression
+                (identifier)
+                (identifier))
+              (identifier))
+            (argument_list
+              (named_argument
+                (identifier)
+                (int_literal))))
+          (int_literal)))
+      (variable_declaration
+        (identifier)
+        (match_expression
+          (identifier)
+          (match_arm
+            (pattern_list
+              (identifier))
+            (int_literal))
+          (match_arm
+            (variant_pattern
+              (identifier)
+              (identifier))
+            (field_expression
+              (identifier)
+              (identifier)))))
+      (variable_declaration
+        (identifier)
+        (named_type
+          (identifier))
+        (implicit_variant_literal
+          (identifier)
+          (initializer_list
+            (field_initializer
+              (identifier)
+              (int_literal)))))
+      (binary_expression
+        (binary_expression
+          (identifier)
+          (identifier))
+        (identifier)))))
+
+========================
+Top-level script and async blocks
+========================
+
+let v = await async -> i64 {
+    return 7;
+};
+async {
+    print(v);
+}
+
+---
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (await_expression
+      (async_block
+        (primitive_type)
+        (block
+          (expression_statement
+            (return_expression
+              (int_literal)))))))
+  (async_block
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (argument_list
+            (identifier)))))))

@@ -4,6 +4,8 @@
 #include "build_paths.h"   // K_STDLIB_PATH
 #include "utils.h"
 #include "paths.h"
+#include "json.h"
+#include "compiler_extension.h"
 #include "small_vector.h"
 #include "flat_map.h"
 #include "lexer.h"
@@ -45,13 +47,13 @@
 #include "codegen_stacks.h"
 #include "codegen_merge.h"
 #include "codegen_nodes.h"
+#include "codegen_debugmap.h"
 #include "runtime_inline.h"
 #include "subproc.h"
 #include "shared_library.h"
 #include "jit.h"
 #include "progress.h"
 #include "buildfile.h"
-#include "json.h"
 #include "toolchain.h"
 #include "builtin.h"
 #include "packages.h"
@@ -61,10 +63,10 @@
 #include "format.h"
 #include "lsp_rpc.h"
 #include "lsp_analysis.h"
-#include "cordis_diagnostics.h"
 #include "lsp_workspace.h"
 #include "lsp_features.h"
 #include "lsp.h"
+#include "dap.h"
 
 namespace klang {
 
@@ -268,22 +270,39 @@ R"(  --stats               Print what the compile did: the declarations parsed,
 
 constexpr const char *DEBUGOPTION =
 R"(  --debug               Overflow, range and tag checks that name the source
-                        line they fail on.
+                        line they fail on, #line mapping, kept locals, and
+                        -O0 unless -O1/-O2/-O3 is also passed.
 )";
 
-constexpr const char *CORDISOPTIONS =
-R"(  --cordis-manifest file
-                        Select trusted diagnostics providers for this invocation.
-  --cordis-lock file    Verify the provider graph before activating it. Generate
-                        the lock with k lsp --cordis-manifest file --cordis-graph.
-                        Supply both options together.
-)";
+static string ExtensionCompileHelpOptions() {
+    string s;
+    for (auto *ext : RegisteredCompilerExtensions()) s += ext->CompileHelpOptions();
+    return s;
+}
+
+static string ExtensionOverviewLines() {
+    string s;
+    for (auto *ext : RegisteredCompilerExtensions()) s += ext->CliOverviewLines();
+    return s;
+}
+
+static string ExtensionLspHelpUsage() {
+    string s;
+    for (auto *ext : RegisteredCompilerExtensions()) s += ext->LspHelpUsage();
+    return s;
+}
+
+static string ExtensionLspHelpOptions() {
+    string s;
+    for (auto *ext : RegisteredCompilerExtensions()) s += ext->LspHelpOptions();
+    return s;
+}
 
 // The help on a command or topic, `k help` or `k --help`'s for ""
 // or "help", and "" for none. Each starts with its usage lines and a blank
 // line, which a command line without a file prints.
 string HelpText(const string &topic) {
-    if (topic.empty() || topic == "help") return
+    if (topic.empty() || topic == "help") return cat(
 R"(usage: k <command> file.k [options]
        k file.k [options] [-- program args...]
 
@@ -294,11 +313,12 @@ Commands:
   check      Parse and typecheck a program, and run nothing.
   fetch      Fetch the packages a program declares.
   cache      Report cache size or prune unused build artifacts.
-  cordis     Resolve a provider graph as a lock document.
-  format     Rewrite K files in the standard layout.
+)", ExtensionOverviewLines(),
+R"(  format     Rewrite K files in the standard layout.
   toolchain  Report the C compiler, cmake and git found, and K_HOME.
   version    Print the compiler's version (or --version).
   lsp        Serve an editor over the Language Server Protocol.
+  dap        Serve an editor over the Debug Adapter Protocol (via lldb-dap).
   completion Print a shell's completion script for k.
   help       Print this (or --help, -h); with a command, that command's help.
 
@@ -324,7 +344,7 @@ k <command> --help, or k help <command>, lists a command's options.
 k help c covers writing the C yourself (k -o out.c), and k help
 internals the options for looking into the compiler and testing it. k
 help --man prints all of the help as a man page.
-)";
+)");
     if (topic == "run") return cat(
 R"(usage: k run file.k [options] [-- program args...]
        k file.k [options] [-- program args...]
@@ -359,8 +379,9 @@ Options:
   --lto                 Enable link-time optimization across the program and runtime.
   --cpu=native          Tune native code generation for the host CPU.
   --debug               Overflow, range and tag checks that name the source
-                        line they fail on, and the C built for a debugger.
-)", COMPILEOPTIONS, CORDISOPTIONS,
+                        line they fail on, #line mapping, kept locals, -O0
+                        by default, and the C built for a debugger.
+)", COMPILEOPTIONS, ExtensionCompileHelpOptions(),
 R"(  --cc name|path        The C compiler: msvc, clang-cl, clang, gcc, cc or a
                         path (or K_CC; by default the first one found).
   --standalone          Compile the runtime into the program rather than link
@@ -380,7 +401,7 @@ Parses and typechecks the program and what it imports, and writes and runs
 nothing.
 
 Options:
-)", COMPILEOPTIONS, CORDISOPTIONS);
+)", COMPILEOPTIONS, ExtensionCompileHelpOptions());
     if (topic == "fetch") return
 R"(usage: k fetch [--update] file.k
 
@@ -412,9 +433,9 @@ Exit status:
   2                     A file does not parse or cannot be read or written,
                         or an option is wrong.
 )";
-    if (topic == "lsp") return
-R"(usage: k lsp [--stdio] [--stdlib dir] [--cordis-manifest file]
-       k lsp --cordis-manifest file --cordis-graph
+    if (topic == "lsp") return cat(
+R"(usage: k lsp [--stdio] [--stdlib dir])", ExtensionLspHelpUsage(),
+R"(
        k lsp --probe
 
 Serves an editor over the Language Server Protocol, on stdin and stdout:
@@ -432,20 +453,26 @@ Options:
   --probe               Print the protocol version and exit.
   --stdio               Serve on stdin and stdout, as it does anyway.
   --stdlib dir          The standard library's directory (or K_STDLIB).
-  --cordis-manifest file
-                        Select trusted native diagnostics providers for this server.
-  --cordis-graph        Print the resolved graph or error as JSON without activation.
-)";
-    if (topic == "cordis") return
-R"(usage: k cordis resolve service --manifest file [--provider id]
+)", ExtensionLspHelpOptions());
+    if (topic == "dap") return
+R"(usage: k dap [--lldb-dap path] [--stdlib dir] [--cc name|path]
+       k dap --probe
 
-Prints the content-addressed provider graph as JSON. It reads local files
-and resolves the selected service without loading provider code.
+Serves an editor over the Debug Adapter Protocol on stdin and stdout, driving
+lldb-dap underneath. Launching a .k source file builds it with --debug and uses
+the generated .debug.json layout map to show K frames, K locals and globals,
+decoded K values, clean stepping, and runtime check failure stops.
 
 Options:
-  --manifest file       Read the Cordis provider catalog.
-  --provider id         Override the root service's selection.
+  --probe               Print the path to lldb-dap and exit (1 if not found).
+  --lldb-dap path       Path to lldb-dap (or K_LLDB_DAP).
+  --stdlib dir          The standard library's directory (or K_STDLIB).
+  --cc name|path        The C compiler used when building .k files on launch.
 )";
+    for (auto *ext : RegisteredCompilerExtensions()) {
+        auto ext_help = ext->CliHelpTopic(topic);
+        if (!ext_help.empty()) return ext_help;
+    }
     if (topic == "cache") return
 R"(usage: k cache stats [--json]
        k cache prune --budget bytes [--json]
@@ -506,6 +533,10 @@ Options:
   --header out.h        Also write a header for a C host, which supplies main,
                         starts the program through k_init and may end it
                         through k_exit.
+  --debug-map out.json  With --debug: write the JSON layout and symbol map
+                        consumed by k dap.
+  --natvis out.natvis   With --debug: write a Visual Studio Natvis visualizer
+                        for the program's K types.
   --include header.h    Have the C include this header (may be repeated).
   --jit                 Also run the program in this process.
   --emit-runtime out.c  Write the runtime's C.
@@ -554,7 +585,7 @@ it again changes nothing, and skips a file that does not parse.
 // unknown), the related lines after the message the same way, and the text
 // the terminal would have shown.
 string DiagnosticsJson(const vector<Diagnostic> &diags, const Ast *ast,
-                       const cordis::GraphError *cordis_error = nullptr) {
+                       const CompilerExtensionError *ext_error = nullptr) {
     string s = "[";
     auto where = [&](const DiagLoc &w) {
         if (!ast || w.fileidx < 0 || w.fileidx >= (int)ast->sources.size()) return;
@@ -573,7 +604,11 @@ string DiagnosticsJson(const vector<Diagnostic> &diags, const Ast *ast,
             s += ", \"source\": ";
             JsonQuote(s, d.source);
         }
-        if (cordis_error && i + 1 == diags.size()) Append(s, ", \"cordis\": ", cordis_error->Data());
+        if (ext_error && !ext_error->detail_key.empty() && i + 1 == diags.size()) {
+            s += ", ";
+            JsonQuote(s, ext_error->detail_key);
+            Append(s, ": ", ext_error->detail_json);
+        }
         where(d.where);
         if (!d.related.empty()) {
             s += ", \"related\": [";
@@ -678,9 +713,21 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines, bool wasi) {
     return cfg;
 }
 
-// The commands, in the order the help lists them.
-static const char *const VERBS[] = { "run", "build", "check", "fetch", "cache", "cordis", "format", "toolchain",
-                                     "version", "lsp", "completion", "help" };
+// The core commands, in the order the help lists them.
+static const char *const VERBS[] = { "run", "build", "check", "fetch", "cache", "format", "toolchain",
+                                     "version", "lsp", "dap", "completion", "help" };
+
+static vector<string> AllVerbs() {
+    vector<string> verbs;
+    for (auto v : VERBS) {
+        if (string_view(v) == "format") {
+            for (auto *ext : RegisteredCompilerExtensions())
+                for (auto &ev : ext->CliVerbs()) verbs.push_back(ev);
+        }
+        verbs.emplace_back(v);
+    }
+    return verbs;
+}
 
 // The edit distance between two words, for the command a mistyped one meant.
 static size_t EditDistance(string_view a, string_view b) {
@@ -727,7 +774,7 @@ static vector<string> HelpOptions(const string &topic) {
 // command's options as its help names them, the help's topics, and .k
 // files and directories. "" for a shell it does not know.
 static string CompletionScript(const string &shell) {
-    vector<string> verbs(begin(VERBS), end(VERBS));
+    auto verbs = AllVerbs();
     vector<string> topics = verbs;
     topics.push_back("c");
     topics.push_back("internals");
@@ -836,7 +883,7 @@ static string CompletionScript(const string &shell) {
         for (auto &o : HelpOptions("run")) flag(cat("not __fish_seen_subcommand_from", verbset), o);
         Append(s, "complete -c k -n '__fish_seen_subcommand_from help' -a ", quote(words(topics)), "\n"
                   "complete -c k -n '__fish_seen_subcommand_from completion' -a ", quote(words(shells)), "\n"
-                  "complete -c k -n 'not __fish_seen_subcommand_from help completion version toolchain lsp' "
+                  "complete -c k -n 'not __fish_seen_subcommand_from help completion version toolchain lsp dap' "
                   "-a '(__fish_complete_suffix .k)'\n");
     } else if (shell == "powershell") {
         auto list = [](const vector<string> &ws) {
@@ -913,8 +960,8 @@ static string ManPage() {
               "k \\- the K compiler, its build tool and its language server\n"
               ".SH SYNOPSIS\n", roff(overview.substr(0, overview.find("\n\n"))),
               ".SH DESCRIPTION\n", roff(body), ".SH COMMANDS\n");
-    for (auto v : VERBS) {
-        if (string_view(v) == "help") continue;
+    for (auto &v : AllVerbs()) {
+        if (v == "help") continue;
         Append(s, ".SS ", v, "\n", roff(HelpText(v)));
     }
     Append(s, ".SH WRITING THE C\n", roff(HelpText("c")),
@@ -959,46 +1006,17 @@ static int RunCache(int argc, char **argv) {
     }
 }
 
-static int RunCordis(int argc, char **argv, const string &exe) {
-    if (argc < 4 || string_view(argv[2]) != "resolve" || !*argv[3]) {
-        fputs(HelpText("cordis").c_str(), stderr);
-        return 1;
-    }
-    optional<string> manifest, provider;
-    for (int i = 4; i < argc; ++i) {
-        string_view arg = argv[i];
-        if (arg == "--manifest" && !manifest && i + 1 < argc) manifest = argv[++i];
-        else if (arg == "--provider" && !provider && i + 1 < argc) provider = argv[++i];
-        else {
-            fprintf(stderr, "unexpected Cordis argument %s (see k help cordis)\n", argv[i]);
-            return 1;
-        }
-    }
-    if (!manifest || manifest->empty() || (provider && provider->empty())) {
-        fputs(HelpText("cordis").c_str(), stderr);
-        return 1;
-    }
-    try {
-        auto catalog = CordisDiagnostics::ReadCatalog(*manifest, exe);
-        auto document = catalog.Resolve(argv[3], provider).Document();
-        puts(document.c_str());
-        return 0;
-    } catch (const cordis::GraphError &error) {
-        printf("{\"error\":%s}\n", error.Data().c_str());
-        return 1;
-    }
-}
-
 int Main(int argc, char **argv) {
     auto exe = ExePath(argv[0]);
     // The verb forms, `k run|build|check|fetch|format|toolchain|version|help ...`.
     // A first argument that is none of them is read as an option or a file,
     // as it always was, so `k foo.k` is `k run foo.k`.
+    auto all_verbs = AllVerbs();
     string verb;
     auto firstarg = 1;
     if (argc > 1) {
         string v = argv[1];
-        for (auto known : VERBS)
+        for (auto &known : all_verbs)
             if (v == known) {
                 verb = v;
                 firstarg = 2;
@@ -1023,7 +1041,7 @@ int Main(int argc, char **argv) {
         string v = argv[1];
         if (v.find_first_of("/\\.") == string::npos && !PathExists(v)) {
             string near;
-            for (auto known : VERBS)
+            for (auto &known : all_verbs)
                 if (EditDistance(v, known) <= 2 && near.empty()) near = known;
             fprintf(stderr, "klang: unknown command %s%s (k help lists the commands)\n", v.c_str(),
                     near.empty() ? "" : cat(": did you mean ", near, "?").c_str());
@@ -1060,13 +1078,18 @@ int Main(int argc, char **argv) {
         return 0;
     }
     if (verb == "cache") return RunCache(argc, argv);
-    if (verb == "cordis") return RunCordis(argc, argv, exe);
     if (verb == "lsp") return RunLsp(exe, vector<string>(argv + firstarg, argv + argc));
+    if (verb == "dap") return RunDap(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "format") return RunOnCompilerStack([&] {
         return RunFormat(vector<string>(argv + firstarg, argv + argc));
     });
-    string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile;
-    optional<string> cordis_manifest, cordis_lock;
+    for (auto *ext : RegisteredCompilerExtensions()) {
+        auto ev = ext->CliVerbs();
+        if (find(ev.begin(), ev.end(), verb) != ev.end())
+            return ext->RunCliVerb(verb, argc, argv, exe);
+    }
+    string outname, headername, debugmapname, natvisname, stdlibdir, shaderfile, shadersource, dumpfile;
+    vector<pair<string, string>> ext_opts;
     auto dump = false, dumpdocs = false, tokens = false, parseonly = false, specs = false;
     auto nocgen = false;
     auto roundtrip = false, multitest = false;
@@ -1080,8 +1103,10 @@ int Main(int argc, char **argv) {
     auto jsondiag = false;
     string ccrequest, target;
     // The inlining at its highest. The C compiler optimizes whatever the
-    // level, unless --debug (Builder::CFlags).
+    // level, unless --debug (Builder::CFlags). --debug alone implies -O0 so
+    // call stacks and locals match the source; an explicit -O1/-O2/-O3 wins.
     auto optlevel = 2;
+    auto optset = false;
     auto package_fetch = PackageFetchMode::FetchMissing;
     vector<string> cdefines, progargs, includenames, files;
     for (int i = firstarg; i < argc; i++) {
@@ -1119,8 +1144,6 @@ int Main(int argc, char **argv) {
                 return 1;
             }
         }
-        else if (arg == "--cordis-manifest" && i + 1 < argc) cordis_manifest = argv[++i];
-        else if (arg == "--cordis-lock" && i + 1 < argc) cordis_lock = argv[++i];
         else if (arg == "--no-bce") nobce = true;
         else if (arg == "--bce-test") bcetest = true;
         else if (arg == "--bce-lines") bcelines = true;
@@ -1171,14 +1194,16 @@ int Main(int argc, char **argv) {
             }
             return 0;
         }
-        else if (arg == "-O0") optlevel = 0;
-        else if (arg == "-O1") optlevel = 1;
-        else if (arg == "-O2") optlevel = 2;
-        else if (arg == "-O3") optlevel = 3;
+        else if (arg == "-O0") { optlevel = 0; optset = true; }
+        else if (arg == "-O1") { optlevel = 1; optset = true; }
+        else if (arg == "-O2") { optlevel = 2; optset = true; }
+        else if (arg == "-O3") { optlevel = 3; optset = true; }
         else if (arg == "--lto") lto = true;
         else if (arg == "--cpu=native") native_cpu = true;
         else if (arg == "-o" && i + 1 < argc) outname = argv[++i];
         else if (arg == "--header" && i + 1 < argc) headername = argv[++i];
+        else if (arg == "--debug-map" && i + 1 < argc) debugmapname = argv[++i];
+        else if (arg == "--natvis" && i + 1 < argc) natvisname = argv[++i];
         else if (arg == "--include" && i + 1 < argc) includenames.push_back(argv[++i]);
         else if (arg == "--stdlib" && i + 1 < argc) stdlibdir = argv[++i];
         else if (arg == "--cc" && i + 1 < argc) ccrequest = argv[++i];
@@ -1210,25 +1235,29 @@ int Main(int argc, char **argv) {
         else if (arg == "-D" && i + 1 < argc) cdefines.push_back(argv[++i]);
         else if (arg.rfind("-D", 0) == 0 && arg.size() > 2) cdefines.push_back(arg.substr(2));
         else if (!arg.empty() && arg[0] == '-') {
+            bool handled = false;
+            for (auto *ext : RegisteredCompilerExtensions()) {
+                if (ext->ParseCompileOption(i, argc, argv, ext_opts)) {
+                    handled = true;
+                    break;
+                }
+            }
+            if (handled) continue;
             fprintf(stderr, "unknown option: %s (k --help lists them)\n", arg.c_str());
             return 1;
         }
         else files.push_back(arg);
     }
+    if (debug && !optset) optlevel = 0;
     if (verbose || dryrun) ProgressPlain();
     const bool wasi = target == "wasm32-wasip1" || target == "wasm32-wasi";
-    if (!target.empty() && (verb != "build" || (!wasi && target != "native"))) {
-        fprintf(stderr, "k build supports --target native and --target wasm32-wasip1\n");
+    if (!target.empty() &&
+        ((verb != "build" && !(verb.empty() && !outname.empty())) || (!wasi && target != "native"))) {
+        fprintf(stderr, "k build (or k -o) supports --target native and --target wasm32-wasip1\n");
         return 1;
     }
     if (wasi && (shared || forcejit || norfcheck)) {
         fprintf(stderr, "the WASI target requires an executable with safe reference checks\n");
-        return 1;
-    }
-    const bool locked_cordis = cordis_manifest.has_value() || cordis_lock.has_value();
-    if (locked_cordis && ((verb != "check" && verb != "build") || !shaderfile.empty() ||
-                          !cordis_manifest || cordis_manifest->empty() || !cordis_lock || cordis_lock->empty())) {
-        fprintf(stderr, "k check and k build require --cordis-manifest and --cordis-lock together\n");
         return 1;
     }
     if (verb == "toolchain") {
@@ -1326,15 +1355,23 @@ int Main(int argc, char **argv) {
                         "--dump-file, --jit or program arguments\n");
         return 1;
     }
-    CordisDiagnostics diagnostics;
-    if (locked_cordis) {
+    unique_ptr<CompilerSession> ext_session;
+    if (!ext_opts.empty()) {
+        string usage_error;
         try {
-            diagnostics = CordisDiagnostics::Load(*cordis_manifest, exe, *cordis_lock);
-        } catch (const cordis::GraphError &e) {
+            for (auto *ext : RegisteredCompilerExtensions()) {
+                ext_session = ext->CreateCompileSession(verb, !shaderfile.empty(), exe, ext_opts, usage_error);
+                if (!usage_error.empty()) {
+                    fprintf(stderr, "%s\n", usage_error.c_str());
+                    return 1;
+                }
+                if (ext_session) break;
+            }
+        } catch (const CompilerExtensionError &e) {
             if (jsondiag) {
                 Diagnostic d;
                 d.message = d.text = e.msg;
-                d.source = "cordis";
+                d.source = e.source;
                 fputs(DiagnosticsJson({ d }, nullptr, &e).c_str(), stdout);
             } else {
                 PrintDiagnosticText(e.msg);
@@ -1342,9 +1379,8 @@ int Main(int argc, char **argv) {
             return 1;
         }
     }
-    const auto provider = diagnostics.Pin();
-    const auto &cordis_graph = diagnostics.ActiveGraph();
-    const auto cordis_document = cordis_graph ? cordis_graph->Document() : string();
+    const bool has_inspector = ext_session && ext_session->HasInspector();
+    const string extra_c_decls = ext_session ? ext_session->ExtraCDeclarations() : string();
     // The program shares stdout in JIT mode, and the diagnostics have it as
     // JSON; progress goes to stderr then.
     auto msgs = jit || jsondiag ? stderr : stdout;
@@ -1353,7 +1389,8 @@ int Main(int argc, char **argv) {
     string filename, outfile;
     vector<string> includes;
     // What a JIT run compiles and starts, once the compile produced it.
-    string program, generated_c, generated_header;
+    string program, generated_c, generated_header, generated_debugmap, generated_natvis;
+    unordered_map<string, string> jit_fn_names;
     // The program's Ast outlives the compile: a build and a JIT run read
     // its packages, for the native parts the program needs (native.h).
     unique_ptr<Ast> astp;
@@ -1372,6 +1409,16 @@ int Main(int argc, char **argv) {
             throw CompileError { cat("cannot write export header: ", headername) };
         if (stats) fprintf(msgs, "wrote %s (%d bytes)\n", headername.c_str(), (int)header.size());
     };
+    auto write_debugmap = [&](const string &dmap) {
+        if (!WriteFileMakingDirs(debugmapname, dmap))
+            throw CompileError { cat("cannot write debug map: ", debugmapname) };
+        if (stats) fprintf(msgs, "wrote %s (%d bytes)\n", debugmapname.c_str(), (int)dmap.size());
+    };
+    auto write_natvis = [&](const string &nv) {
+        if (!WriteFileMakingDirs(natvisname, nv))
+            throw CompileError { cat("cannot write natvis: ", natvisname) };
+        if (stats) fprintf(msgs, "wrote %s (%d bytes)\n", natvisname.c_str(), (int)nv.size());
+    };
     auto compile = [&]() -> int {
         if (tokens) {
             DumpTokens(filename);
@@ -1380,7 +1427,7 @@ int Main(int argc, char **argv) {
         astp = make_unique<Ast>();
         auto &ast = *astp;
         if (wasi) ast.pointer_bytes = 4;
-        if (jsondiag || provider) ast.sink = [&](const Diagnostic &d) {
+        if (jsondiag || has_inspector) ast.sink = [&](const Diagnostic &d) {
             if (!jsondiag) PrintDiagnosticText(d.text);
             found.push_back(d);
         };
@@ -1432,7 +1479,7 @@ int Main(int argc, char **argv) {
         TypeCheckProgram(ast, library, nocgen);
         // The checker reported the errors it went on past, root by root.
         if (!ast.errors.empty()) return 1;
-        Optimizer opt(ast, optlevel);
+        Optimizer opt(ast, optlevel, debug);
         if (specs) {
             string s;
             opt.DumpSpecs(s);
@@ -1488,7 +1535,7 @@ int Main(int argc, char **argv) {
             if (string_view(rf.name) == "runtime_ext.h") runtime_ext_text = rf.text;
         auto stackcfg = StackConfigOf(cdefines, wasi);
         CodeGen cg(ast, runtime_ext_text, norfcheck, library, shared,
-                   stackcfg.maxstacks, noelide, wasi);
+                   stackcfg.maxstacks, noelide, wasi, debug);
         if (stacks) cg.StackReport(msgs, stackcfg);
         // The packages whose native parts the program needs, which a JIT
         // run takes functions from and a build links: its own, when it has
@@ -1560,21 +1607,34 @@ int Main(int argc, char **argv) {
             if (embedded)
                 Append(out, "\nvoid k_jit_cleanup(void) { free(k_stks); k_stks = NULL; "
                             "k_nstks = 0; }\n");
-            if (!cordis_document.empty())
-                Append(out, "\n#ifdef _WIN32\n__declspec(dllexport)\n"
-                            "#elif defined(__GNUC__)\n__attribute__((used))\n#endif\n"
-                            "const char k_cordis_build_graph[] = ", CodeGen::CStr(cordis_document), ";\n");
+            if (!extra_c_decls.empty()) out += extra_c_decls;
             return out;
         };
         if (!outfile.empty() && !nocgen) {
             auto source = assemble(!standalone);
-            if (provider) generated_c = std::move(source);
+            if (has_inspector) generated_c = std::move(source);
             else write_c(source);
         }
         if (!headername.empty()) {
             auto header = cg.ExportHeader();
-            if (provider) generated_header = std::move(header);
+            if (has_inspector) generated_header = std::move(header);
             else write_header(header);
+        }
+        if (debug && !cg.debugmap.empty()) {
+            if (!debugmapname.empty()) {
+                if (has_inspector) generated_debugmap = cg.debugmap;
+                else write_debugmap(cg.debugmap);
+            } else if (verb == "build") {
+                generated_debugmap = std::move(cg.debugmap);
+            }
+        }
+        if (debug && !cg.natvis.empty()) {
+            if (!natvisname.empty()) {
+                if (has_inspector) generated_natvis = cg.natvis;
+                else write_natvis(cg.natvis);
+            } else if (verb == "build") {
+                generated_natvis = std::move(cg.natvis);
+            }
         }
         if (jit && !nocgen) {
             // TinyCC's in-memory runner rejects a thread-local section, and
@@ -1583,6 +1643,9 @@ int Main(int argc, char **argv) {
                 throw CompileError { "JIT mode does not support threads yet (TinyCC cannot "
                                      "place thread-local storage in an in-memory run); "
                                      "compile with -o and a C compiler instead" };
+            if (debug) {
+                for (auto &fn : cg.debugfns) jit_fn_names[fn.cname] = fn.kname;
+            }
             program = assemble(true, true);
         }
         return 0;
@@ -1665,10 +1728,13 @@ int Main(int argc, char **argv) {
         program.clear();
         generated_c.clear();
         generated_header.clear();
+        generated_debugmap.clear();
+        generated_natvis.clear();
+        jit_fn_names.clear();
         astp.reset();
         nativepkgs.clear();
         found.clear();
-        optional<cordis::GraphError> graph_error;
+        optional<CompilerExtensionError> ext_error;
         auto attempt = [&]() -> int {
             // The compile has a thread of its own. The program a JIT run
             // starts runs back on this one, the main thread, which a window
@@ -1679,16 +1745,18 @@ int Main(int argc, char **argv) {
             try {
                 code = RunOnCompilerStack(compile);
             } catch (const CompileError &e) {
-                if (!provider) throw;
+                if (!has_inspector) throw;
                 report_failure(e);
                 code = 1;
             }
-            if (provider && astp) {
-                auto additions = CordisDiagnostics::Inspect(*provider, filename, *astp, found);
-                cordis_graph->VerifyInputs();
-                for (auto &added : additions) {
+            if (has_inspector && astp) {
+                vector<ExtensionSourceFile> sources;
+                sources.reserve(astp->sources.size());
+                for (auto &[path, contents] : astp->sources) sources.push_back({ path, *contents });
+                auto inspected = ext_session->Inspect(filename, sources, found);
+                for (auto &added : inspected.additions) {
                     added.text = astp->DiagnosticText(added);
-                    added.source = cat("cordis/", provider->id);
+                    added.source = inspected.source;
                     if (!jsondiag) PrintDiagnosticText(added.text);
                     if (!added.warning) code = 1;
                     found.push_back(std::move(added));
@@ -1697,6 +1765,10 @@ int Main(int argc, char **argv) {
             if (code) return code;
             if (!generated_c.empty()) write_c(std::exchange(generated_c, {}));
             if (!generated_header.empty()) write_header(std::exchange(generated_header, {}));
+            if (!debugmapname.empty() && !generated_debugmap.empty())
+                write_debugmap(std::exchange(generated_debugmap, {}));
+            if (!natvisname.empty() && !generated_natvis.empty())
+                write_natvis(std::exchange(generated_natvis, {}));
             if (verb == "build") {
                 if (nocgen) return 0;
                 // The native parts first, so that the link can take their
@@ -1721,7 +1793,8 @@ int Main(int argc, char **argv) {
                 return BuildExecutable(filename, outfile, builddir, tc, buildopts, msgs, rsps,
                                        astp->packages[0].output, cat(DirOf(exe), "native-runtime"),
                                        includes.empty() && cdefines.empty(),
-                                       cordis_graph ? string_view(cordis_graph->identity) : string_view());
+                                       ext_session ? ext_session->CacheIdentity() : string_view(),
+                                       generated_debugmap, generated_natvis);
             }
             if (program.empty()) return code;
             // The native parts the program reaches hand the run their
@@ -1755,28 +1828,28 @@ int Main(int argc, char **argv) {
             // thread has only `ulimit -s`.
             TCCState *jit = nullptr;
             RunOnCompilerStack([&]() -> int {
-                jit = CompileJit(program, JitLibPath(DirOf(exe)), symbols);
+                jit = CompileJit(program, JitLibPath(DirOf(exe)), symbols, debug);
                 return 0;
             });
             // The program shares this process, so its exit code becomes ours
             // and whatever it wrote is already on the same streams.
             fflush(msgs);
-            return RunJit(jit, filename, progargs);
+            return RunJit(jit, filename, progargs, debug ? &jit_fn_names : nullptr);
         };
         auto code = 0;
         try {
             code = attempt();
-        } catch (const cordis::GraphError &e) {
+        } catch (const CompilerExtensionError &e) {
             report_failure(e);
-            found.back().source = "cordis";
-            graph_error = e;
+            found.back().source = e.source;
+            ext_error = e;
             code = 1;
         } catch (const CompileError &e) {
             report_failure(e);
             code = 1;
         }
         if (jsondiag)
-            fputs(DiagnosticsJson(found, astp.get(), graph_error ? &*graph_error : nullptr).c_str(), stdout);
+            fputs(DiagnosticsJson(found, astp.get(), ext_error ? &*ext_error : nullptr).c_str(), stdout);
         return code;
     };
     if (!multitest) return run(files[0]);
