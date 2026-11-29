@@ -1,10 +1,12 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/kense-mark-dark.png">
-  <img src="docs/logo/kense-mark-light.png" alt="K 编程语言的 Kense 标志" width="96" height="96">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/kense-mark-dark.svg">
+  <img src="docs/logo/kense-mark-light.svg" alt="K 编程语言的 Kense 标志" width="96" height="96">
 </picture>
 
 <a id="the-k-programming-language"></a>
 # K 编程语言
+
+[<picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/badge-k-language-zh-dark.svg"><img src="docs/logo/badge-k-language-zh-light.svg" alt="K 语言 (.k)" height="28"></picture>](docs/zh/reference.md)
 
 [English](README.md) · 简体中文
 

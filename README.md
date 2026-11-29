@@ -1,9 +1,11 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/kense-mark-dark.png">
-  <img src="docs/logo/kense-mark-light.png" alt="Kense mark for the K programming language" width="96" height="96">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/kense-mark-dark.svg">
+  <img src="docs/logo/kense-mark-light.svg" alt="Kense mark for the K programming language" width="96" height="96">
 </picture>
 
 # The K programming language
+
+[<picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/badge-k-language-dark.svg"><img src="docs/logo/badge-k-language-light.svg" alt="K Language (.k)" height="28"></picture>](docs/reference.md)
 
 English · [简体中文](README.zh-CN.md)
 
