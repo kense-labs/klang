@@ -468,7 +468,7 @@ def render_landing(root, zh):
 
     <div class="k-specimens-grid">
       <article class="k-specimen-card" data-k-hint="{_t(zh, "变长枚举按实际载荷紧凑内联存储，比 Rust 省 3.98x 内存", "Variable-mode enums pack payloads inline — 3.98x less RAM than Rust")}">
-        <div class="k-specimen-art k-specimen-art--rose" aria-hidden="true">
+        <div class="k-specimen-art k-specimen-art--obsidian" aria-hidden="true">
           <svg viewBox="0 0 320 128" fill="none">
             <rect x="22" y="28" width="276" height="72" rx="10" class="sp-frame"/>
             <rect x="34" y="40" width="76" height="48" rx="6" class="sp-slot sp-slot--a"/>
@@ -613,16 +613,12 @@ def render_landing_footer(root, zh, source_rel):
       <div class="k-footer-brand">
         <a class="k-footer-lockup" href="{root}{"README.zh-CN.html" if zh else "index.html"}">
           <svg width="20" height="20" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <g stroke="#F4F4F5" stroke-width="2.2" stroke-linejoin="round" stroke-opacity="0.72" fill="#09090B">
-              <path d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>
-              <path d="M23 29.5 40.5 9H52.5L33.7 31.3 53.5 55H40.5L23 34Z"/>
-            </g>
-            <path fill="#18181B" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>
-            <path fill="#3F3F46" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z"/>
-            <path fill="#34343C" d="M23 29.5 40.5 9H52.5L33.5 31.5H23Z"/>
-            <path fill="#09090B" d="M32.5 29.5 53.5 55H40.5L23 34V29.5Z"/>
-            <path fill="#000000" d="m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z"/>
-            <path fill="#FFFFFF" d="m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>
+            <path fill="var(--klang-stem, #18181B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>
+            <path fill="var(--klang-cap, #52525B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z"/>
+            <path fill="var(--klang-wing-top, #3F3F46)" d="M23 29.5 40.5 9H52.5L33.5 31.5H23Z"/>
+            <path fill="var(--klang-wing-bot, #09090B)" d="M32.5 29.5 53.5 55H40.5L23 34V29.5Z"/>
+            <path fill="var(--klang-fold, #000000)" d="m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z"/>
+            <path fill="var(--klang-spark, #FFFFFF)" d="m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>
           </svg>
           <span>{_t(zh, "K 编程语言", "K Language")}</span>
         </a>

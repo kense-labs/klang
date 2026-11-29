@@ -37,6 +37,12 @@ html[data-theme="light"] {
   --doc-type: oklch(46% 0.15 255);
   --shadow-resting: 0 1px 2px rgb(0 0 0 / 0.04);
   --shadow-raised: 0 14px 36px -10px rgb(0 0 0 / 0.1), 0 2px 6px rgb(0 0 0 / 0.04);
+  --klang-stem: #18181b;
+  --klang-cap: #52525b;
+  --klang-wing-top: #3f3f46;
+  --klang-wing-bot: #09090b;
+  --klang-fold: #000000;
+  --klang-spark: #ffffff;
 }
 
 html[data-theme="dark"] {
@@ -71,6 +77,12 @@ html[data-theme="dark"] {
   --doc-type: oklch(78% 0.11 240);
   --shadow-resting: 0 1px 2px rgb(0 0 0 / 0.45);
   --shadow-raised: 0 22px 54px -14px rgb(0 0 0 / 0.68);
+  --klang-stem: #52525b;
+  --klang-cap: #a1a1aa;
+  --klang-wing-top: #71717a;
+  --klang-wing-bot: #3f3f46;
+  --klang-fold: #18181b;
+  --klang-spark: #ffffff;
 }
 
 /* Accent presets matching KUI */
@@ -117,6 +129,8 @@ a {
 }
 
 button {
+  -webkit-appearance: none;
+  appearance: none;
   font: inherit;
   color: inherit;
   background: none;
@@ -3284,9 +3298,14 @@ html[data-theme="dark"] :is(.k-code-card, .k-mem-track-card, .k-diag-console, .k
 }
 
 .k-sim-line.is-active {
-  background: color-mix(in srgb, #fb7185 12%, transparent);
-  border-left-color: #fb7185;
+  background: color-mix(in srgb, #0284c7 12%, transparent);
+  border-left-color: #0284c7;
   color: var(--ink);
+}
+
+html[data-theme="dark"] .k-sim-line.is-active {
+  background: color-mix(in srgb, #38bdf8 13%, transparent);
+  border-left-color: #38bdf8;
 }
 
 .k-sim-line b.kw,
@@ -3329,12 +3348,12 @@ html[data-theme="dark"] :is(.k-code-card, .k-mem-track-card, .k-diag-console, .k
   padding: 2px 8px;
   border-radius: 999px;
   font: 550 0.7rem/1.35 var(--mono);
-  background: rgb(251 113 133 / 0.14);
-  color: #fb7185;
+  background: rgb(16 185 129 / 0.14);
+  color: #34d399;
 }
 
 html[data-theme="light"] .k-sp-badge {
-  color: #be123c;
+  color: #047857;
 }
 
 .k-heap-badge {
@@ -3380,8 +3399,8 @@ html[data-theme="light"] .k-sp-badge {
 }
 
 .k-stack-seg--scope {
-  background: rgb(251 113 133 / 0.22);
-  border: 1px solid rgb(251 113 133 / 0.52);
+  background: rgb(14 165 233 / 0.20);
+  border: 1px solid rgb(14 165 233 / 0.48);
   color: var(--ink);
 }
 
@@ -3403,7 +3422,7 @@ html[data-theme="light"] .k-sp-badge {
   top: -7px;
   bottom: -7px;
   width: 2px;
-  background: #fb7185;
+  background: #18181b;
   transition: left 360ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
@@ -3415,9 +3434,15 @@ html[data-theme="light"] .k-sp-badge {
   transform: translateX(-50%);
   padding: 1px 5px;
   border-radius: 4px;
-  background: #fb7185;
+  background: #18181b;
   color: #fff;
   font: 600 9px/1.2 var(--mono);
+}
+
+html[data-theme="dark"] .k-sp-cursor,
+html[data-theme="dark"] .k-sp-cursor i {
+  background: #38bdf8;
+  color: #09090b;
 }
 
 .k-mem-stats {
@@ -3812,11 +3837,11 @@ html[data-theme="dark"] .k-cordis-node {
   color: var(--sp-ink, var(--ink));
 }
 
-.k-specimen-art--rose { --sp-ink: #e11d48; --sp-tint: rgb(251 113 133 / 0.14); }
+.k-specimen-art--obsidian { --sp-ink: #18181b; --sp-tint: rgb(24 24 27 / 0.08); }
 .k-specimen-art--indigo { --sp-ink: #4f46e5; --sp-tint: rgb(99 102 241 / 0.14); }
 .k-specimen-art--teal { --sp-ink: #0d9488; --sp-tint: rgb(20 184 166 / 0.14); }
 
-html[data-theme="dark"] .k-specimen-art--rose { --sp-ink: #fb7185; }
+html[data-theme="dark"] .k-specimen-art--obsidian { --sp-ink: #e4e4e7; --sp-tint: rgb(244 244 245 / 0.09); }
 html[data-theme="dark"] .k-specimen-art--indigo { --sp-ink: #818cf8; }
 html[data-theme="dark"] .k-specimen-art--teal { --sp-ink: #2dd4bf; }
 
