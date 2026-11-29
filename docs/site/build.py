@@ -67,7 +67,8 @@ SOURCES = sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
                  for p in glob.glob(os.path.join(ROOT, "samples", "*.k")))
 SOURCES.append("LICENSE")
 COPIES = sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
-                for p in glob.glob(os.path.join(ROOT, "docs", "logo", "*.png")))
+                for pat in ("*.png", "*.svg")
+                for p in glob.glob(os.path.join(ROOT, "docs", "logo", pat)))
 for pattern in ("*.png", "svg/*.svg", "svg/zh/*.svg"):
     COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
                      for p in glob.glob(os.path.join(ROOT, "docs", "diagrams", pattern)))
@@ -760,8 +761,11 @@ def build_page(src_rel, out_rel, out_dir, pandoc_exe, groups):
     text = open(src, encoding="utf-8").read()
     depth = out_rel.count("/")
     root = "../" * depth
+    ptitle = title_of(text, os.path.basename(src_rel))
+    tsuffix = "" if out_rel in ("index.html", "README.zh-CN.html") or ptitle.endswith("· K") else " · K"
     args = ["--toc", "--toc-depth", "3",
-            "--metadata", "pagetitle=" + title_of(text, os.path.basename(src_rel)),
+            "--metadata", "pagetitle=" + ptitle,
+            "--variable", "titlesuffix=" + tsuffix,
             "--variable", "root=" + root,
             "--variable", "source=" + src_rel] + locale_vars(root, out_rel)
     pandoc(args, pandoc_exe, src=src, out=out)
@@ -781,6 +785,7 @@ def build_source_page(src_rel, out_dir, pandoc_exe, groups):
     depth = src_rel.count("/")
     root = "../" * depth
     args = ["--metadata", "pagetitle=" + name,
+            "--variable", "titlesuffix= · K",
             "--variable", "root=" + root,
             "--variable", "source=" + src_rel] + locale_vars(root, out_rel)
     html_text = pandoc(args, pandoc_exe, stdin_text=md)

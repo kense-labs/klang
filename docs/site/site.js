@@ -601,83 +601,352 @@
     return true;
   }
 
-  // ---------- Viewport-Gated Ambient Optics Canvas ----------
+  // ---------- KUI GradientFloor (`流光底幕`) Backdrop — Aurora Emerald / Cerulean / Violet ----------
   function initOptics() {
     var canvas = document.querySelector("[data-k-optics]");
     var hero = document.querySelector(".k-cover");
     if (!canvas || !hero || !canvas.getContext) return;
     var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    var TEX_W = 128;
+    var TEX_H = 76;
+    var PAD_X = 16;
+    var PAD_Y = 12;
+    var GW = TEX_W + 2 * PAD_X;
+    var GH = TEX_H + 2 * PAD_Y;
+    var CYCLE_MS = 6800;
+    var TAU = Math.PI * 2;
+    var INV_SQRT3 = 0.57735026;
+
+    // Distinct Aurora palette for K Language: Mint-Emerald (#00E0A4) -> Cerulean (#0088FF) -> Royal Violet (#7C3AED)
+    var STOPS = [
+      [0.0, 224 / 255, 164 / 255],
+      [0.0, 136 / 255, 1.0],
+      [124 / 255, 58 / 255, 237 / 255]
+    ];
+
+    canvas.width = TEX_W;
+    canvas.height = TEX_H;
+
+    var colorBuf = new Float32Array(GW * GH * 4);
+    var colorTmp = new Float32Array(GW * GH * 4);
+    var lightBuf = new Float32Array(GW * GH);
+    var lightTmp = new Float32Array(GW * GH);
+    var imgData = ctx.createImageData(TEX_W, TEX_H);
+    var rgba = imgData.data;
+    var topC = new Float32Array(GW);
+    var topL = new Float32Array(GW);
+
     var inView = true;
-    var paused = false;
     var raf = 0;
-    var pointerX = 0.5;
-    var pointerY = 0.42;
+    var startMs = null;
+    var lastPaintMs = 0;
+    var cachedAspect = 0.42;
+
+    function refreshAspect() {
+      var r = canvas.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) {
+        cachedAspect = Math.max(0.24, Math.min(0.85, r.height / r.width));
+      } else {
+        cachedAspect = 0.42;
+      }
+    }
+
+    function smoothThreePhase(t, p33, p66) {
+      var s = Math.sin(t * TAU);
+      var c = Math.cos(t * TAU);
+      function interp(y0, y1, y2) {
+        var a0 = (y0 + y1 + y2) / 3;
+        var a1 = y0 - a0;
+        var b1 = (y1 - y2) * INV_SQRT3;
+        return a0 + a1 * c + b1 * s;
+      }
+      return [
+        interp(0, p33[0], p66[0]),
+        interp(0, p33[1], p66[1]),
+        interp(1, p33[2], p66[2]),
+        interp(1, p33[3], p66[3])
+      ];
+    }
+
+    function crestYLayer0(svgX, crests) {
+      if (svgX < 291.3 || svgX > 3155.8) return -1e9;
+      var yA = crests[0], yB = crests[1], yC = crests[2], yD = crests[3], yE = crests[4];
+      if (svgX <= 926.8) {
+        var u = clamp01((svgX - 291.3) / (926.8 - 291.3));
+        var inv = 1 - u;
+        return inv * inv * inv * yB
+          + 3 * inv * inv * u * (yB + 6)
+          + 3 * inv * u * u * yA
+          + u * u * u * yA;
+      }
+      if (svgX <= 1230.8) return yA;
+      if (svgX <= 1510.8) return yA + (yE - yA) * ((svgX - 1230.8) / (1510.8 - 1230.8));
+      if (svgX <= 1898.8) return yE;
+      if (svgX <= 2189.3) return yE + (yD - yE) * ((svgX - 1898.8) / (2189.3 - 1898.8));
+      if (svgX <= 2493.8) return yD;
+      return yD + (yC - yD) * ((svgX - 2493.8) / (3155.8 - 2493.8));
+    }
+
+    function blurPlanar4(buf, scratch, w, h, sigmaX, sigmaY) {
+      var rx = Math.max(1, Math.min(w >> 1, Math.round(sigmaX * 0.90)));
+      var ry = Math.max(1, Math.min(h >> 1, Math.round(sigmaY * 0.90)));
+      var invX = 1 / (2 * rx + 1);
+      var invY = 1 / (2 * ry + 1);
+      for (var pass = 0; pass < 3; pass++) {
+        for (var y = 0; y < h; y++) {
+          var row = y * w * 4;
+          var a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+          for (var i = 0; i <= rx; i++) {
+            a0 += buf[row]; a1 += buf[row + 1]; a2 += buf[row + 2]; a3 += buf[row + 3];
+          }
+          for (var j = 1; j <= rx; j++) {
+            var sx = (y * w + Math.min(w - 1, j)) * 4;
+            a0 += buf[sx]; a1 += buf[sx + 1]; a2 += buf[sx + 2]; a3 += buf[sx + 3];
+          }
+          for (var x = 0; x < w; x++) {
+            var idx = (y * w + x) * 4;
+            scratch[idx] = a0 * invX;
+            scratch[idx + 1] = a1 * invX;
+            scratch[idx + 2] = a2 * invX;
+            scratch[idx + 3] = a3 * invX;
+            var rem = (y * w + Math.max(0, x - rx)) * 4;
+            var add = (y * w + Math.min(w - 1, x + rx + 1)) * 4;
+            a0 += buf[add] - buf[rem];
+            a1 += buf[add + 1] - buf[rem + 1];
+            a2 += buf[add + 2] - buf[rem + 2];
+            a3 += buf[add + 3] - buf[rem + 3];
+          }
+        }
+        for (var cx = 0; cx < w; cx++) {
+          var b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+          var topIdx = cx * 4;
+          for (var p = 0; p <= ry; p++) {
+            b0 += scratch[topIdx]; b1 += scratch[topIdx + 1]; b2 += scratch[topIdx + 2]; b3 += scratch[topIdx + 3];
+          }
+          for (var q = 1; q <= ry; q++) {
+            var sy = (Math.min(h - 1, q) * w + cx) * 4;
+            b0 += scratch[sy]; b1 += scratch[sy + 1]; b2 += scratch[sy + 2]; b3 += scratch[sy + 3];
+          }
+          for (var cy = 0; cy < h; cy++) {
+            var outIdx = (cy * w + cx) * 4;
+            buf[outIdx] = b0 * invY;
+            buf[outIdx + 1] = b1 * invY;
+            buf[outIdx + 2] = b2 * invY;
+            buf[outIdx + 3] = b3 * invY;
+            var remY = (Math.max(0, cy - ry) * w + cx) * 4;
+            var addY = (Math.min(h - 1, cy + ry + 1) * w + cx) * 4;
+            b0 += scratch[addY] - scratch[remY];
+            b1 += scratch[addY + 1] - scratch[remY + 1];
+            b2 += scratch[addY + 2] - scratch[remY + 2];
+            b3 += scratch[addY + 3] - scratch[remY + 3];
+          }
+        }
+      }
+    }
+
+    function blurPlanar1(buf, scratch, w, h, sigmaX, sigmaY) {
+      var rx = Math.max(1, Math.min(w >> 1, Math.round(sigmaX * 0.90)));
+      var ry = Math.max(1, Math.min(h >> 1, Math.round(sigmaY * 0.90)));
+      var invX = 1 / (2 * rx + 1);
+      var invY = 1 / (2 * ry + 1);
+      for (var pass = 0; pass < 3; pass++) {
+        for (var y = 0; y < h; y++) {
+          var row = y * w;
+          var acc = 0;
+          for (var i = 0; i <= rx; i++) acc += buf[row];
+          for (var j = 1; j <= rx; j++) acc += buf[row + Math.min(w - 1, j)];
+          for (var x = 0; x < w; x++) {
+            scratch[row + x] = acc * invX;
+            acc += buf[row + Math.min(w - 1, x + rx + 1)] - buf[row + Math.max(0, x - rx)];
+          }
+        }
+        for (var cx = 0; cx < w; cx++) {
+          var accY = 0;
+          for (var p = 0; p <= ry; p++) accY += scratch[cx];
+          for (var q = 1; q <= ry; q++) accY += scratch[Math.min(h - 1, q) * w + cx];
+          for (var cy = 0; cy < h; cy++) {
+            buf[cy * w + cx] = accY * invY;
+            accY += scratch[Math.min(h - 1, cy + ry + 1) * w + cx] - scratch[Math.max(0, cy - ry) * w + cx];
+          }
+        }
+      }
+    }
+
+    function sampleGrad(svgY) {
+      var g = clamp01((svgY - 423.3) / (894.3 - 423.3));
+      var c0 = STOPS[0], c1 = STOPS[1], c2 = STOPS[2];
+      if (g <= 0.302885) {
+        var u = g / 0.302885;
+        return [c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u];
+      }
+      if (g <= 0.673077) {
+        var v = (g - 0.302885) / (0.673077 - 0.302885);
+        return [c1[0] + (c2[0] - c1[0]) * v, c1[1] + (c2[1] - c1[1]) * v, c1[2] + (c2[2] - c1[2]) * v];
+      }
+      return c2;
+    }
+
+    function renderFloor(phase) {
+      var contW = 2200;
+      var contH = contW * cachedAspect;
+      var crests, driftC, driftL;
+
+      if (phase < 0) {
+        crests = [583.4, 389.3, 456.3, 587.8, 318.8];
+        driftC = [0, 0, 1, 1];
+        driftL = [0, 0, 1, 1];
+      } else {
+        var shifted = (phase + 0.55) % 1;
+        var a = shifted * TAU;
+        crests = [
+          565.65 + 79.55 * Math.sin(a - 0.52),
+          291.70 + 109.60 * Math.sin(a + 2.25),
+          361.45 + 109.85 * Math.sin(a - 1.38),
+          565.40 + 79.60 * Math.sin(a + 3.10),
+          429.30 + 109.50 * Math.sin(a + 1.18)
+        ];
+        driftC = smoothThreePhase(shifted, [-120, -20, 1.05, 1.08], [100, 12, 0.98, 0.96]);
+        driftL = smoothThreePhase(shifted, [-100, -10, 1.03, 1.00], [85, 10, 0.98, 0.94]);
+      }
+
+      colorBuf.fill(0);
+      lightBuf.fill(0);
+
+      var cLeft = -581.3;
+      var cTop = contH - 738.3;
+      var cOx = cLeft + 3447.1 * 0.5;
+      var cOy = cTop + 1514.1 * 0.7;
+
+      var lLeft = -310.5;
+      var lTop = contH - 523.5;
+      var lOx = lLeft + 2904.96 * 0.5;
+      var lOy = lTop + 1275.97 * 0.7;
+      var lScale = 3447.1 / 2904.96;
+
+      for (var gx = 0; gx < GW; gx++) {
+        var u = (gx - PAD_X + 0.5) / TEX_W;
+        var cx = u * contW;
+        var lx0 = cOx + (cx - driftC[0] - cOx) / driftC[2] - cLeft;
+        topC[gx] = crestYLayer0(lx0, crests);
+        var lx1 = (lOx + (cx - driftL[0] - lOx) / driftL[2] - lLeft) * lScale;
+        topL[gx] = crestYLayer0(lx1, crests);
+      }
+
+      var dy0 = Math.max(1, Math.abs(contH / TEX_H / driftC[3]));
+      var dy1 = Math.max(1, Math.abs((contH / TEX_H / driftL[3]) * lScale));
+
+      for (var gy = 0; gy < GH; gy++) {
+        var v = (gy - PAD_Y + 0.5) / TEX_H;
+        var cy = v * contH;
+        var ly0 = cOy + (cy - driftC[1] - cOy) / driftC[3] - cTop;
+        var ly1 = (lOy + (cy - driftL[1] - lOy) / driftL[3] - lTop) * lScale;
+        var botCov0 = clamp01((1222.8 - ly0) / dy0 + 0.5);
+        var botCov1 = clamp01((1222.8 - ly1) / dy1 + 0.5);
+        var rgb = sampleGrad(ly0);
+        var row = gy * GW;
+
+        for (var col = 0; col < GW; col++) {
+          if (botCov0 > 0 && topC[col] > -1e8) {
+            var cov0 = clamp01((ly0 - topC[col]) / dy0 + 0.5) * botCov0;
+            if (cov0 > 0) {
+              var ci = (row + col) * 4;
+              colorBuf[ci] = rgb[0] * cov0;
+              colorBuf[ci + 1] = rgb[1] * cov0;
+              colorBuf[ci + 2] = rgb[2] * cov0;
+              colorBuf[ci + 3] = cov0;
+            }
+          }
+          if (botCov1 > 0 && topL[col] > -1e8) {
+            var cov1 = clamp01((ly1 - topL[col]) / dy1 + 0.5) * botCov1;
+            if (cov1 > 0) {
+              lightBuf[row + col] = 0.80 * cov1;
+            }
+          }
+        }
+      }
+
+      var pxPerUnitX = TEX_W / contW;
+      var pxPerUnitY = TEX_H / contH;
+      blurPlanar4(colorBuf, colorTmp, GW, GH, 145.65 * pxPerUnitX, 145.65 * pxPerUnitY);
+      blurPlanar1(lightBuf, lightTmp, GW, GH, 122.74 * pxPerUnitX, 122.74 * pxPerUnitY);
+
+      var bg = document.documentElement.getAttribute("data-theme") === "dark" ? 0 : 1;
+      for (var y = 0; y < TEX_H; y++) {
+        for (var x = 0; x < TEX_W; x++) {
+          var src = (y + PAD_Y) * GW + (x + PAD_X);
+          var src4 = src * 4;
+          var pr = colorBuf[src4];
+          var pg = colorBuf[src4 + 1];
+          var pb = colorBuf[src4 + 2];
+          var ca = clamp01(colorBuf[src4 + 3]);
+          var la = clamp01(lightBuf[src]);
+          var dst = (y * TEX_W + x) * 4;
+          rgba[dst] = Math.round(clamp01(bg * (1 - ca) + pr + la) * 255);
+          rgba[dst + 1] = Math.round(clamp01(bg * (1 - ca) + pg + la) * 255);
+          rgba[dst + 2] = Math.round(clamp01(bg * (1 - ca) + pb + la) * 255);
+          rgba[dst + 3] = 255;
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0);
+      canvas.hidden = false;
+    }
 
     function drawFrame(now) {
       raf = 0;
-      if (!inView || paused || document.hidden || hero.hasAttribute("data-k-intro-playing")) return;
-      var w = canvas.width;
-      var h = canvas.height;
-      var dark = document.documentElement.getAttribute("data-theme") === "dark";
-      ctx.clearRect(0, 0, w, h);
-
-      var t = now * 0.00055;
-      ctx.lineWidth = 1;
-      for (var i = 0; i < 5; i++) {
-        var phase = t + i * 0.92;
-        var yBase = h * (0.24 + i * 0.13) + (pointerY - 0.5) * 18;
-        ctx.beginPath();
-        for (var x = 0; x <= w; x += 24) {
-          var u = x / w;
-          var wave = Math.sin(u * 5.2 + phase) * 14 + Math.cos(u * 2.8 - phase * 0.7) * 9;
-          var y = yBase + wave + (u - pointerX) * 8;
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = i % 2 === 0
-          ? (dark ? "rgba(251, 113, 133, 0.16)" : "rgba(225, 29, 72, 0.12)")
-          : (dark ? "rgba(129, 140, 248, 0.15)" : "rgba(79, 70, 229, 0.11)");
-        ctx.stroke();
+      var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) {
+        renderFloor(-1);
+        return;
       }
-
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        raf = requestAnimationFrame(drawFrame);
+      if (!inView || document.hidden || hero.hasAttribute("data-k-intro-playing")) return;
+      if (startMs === null) startMs = now;
+      if (lastPaintMs === 0 || now - lastPaintMs >= 42) {
+        lastPaintMs = now;
+        renderFloor(((now - startMs) % CYCLE_MS) / CYCLE_MS);
       }
+      raf = requestAnimationFrame(drawFrame);
     }
 
     function kick() {
-      if (!raf && inView && !paused && !document.hidden) {
+      if (document.hidden) {
+        renderFloor(0.18);
+        return;
+      }
+      if (!raf && inView) {
         raf = requestAnimationFrame(drawFrame);
       }
     }
 
-    hero.addEventListener("pointermove", function (e) {
-      var r = hero.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        pointerX = (e.clientX - r.left) / r.width;
-        pointerY = (e.clientY - r.top) / r.height;
-      }
-    }, { passive: true });
+    // Paint initial frame immediately so first paint & theme toggle are instant
+    canvas.hidden = false;
+    refreshAspect();
+    renderFloor(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? -1 : 0.18);
 
     if ("IntersectionObserver" in window) {
       var io = new IntersectionObserver(function (entries) {
-        inView = entries[0] && entries[0].isIntersecting;
+        inView = !!(entries[0] && entries[0].isIntersecting);
         if (inView) kick();
       }, { threshold: 0.05 });
       io.observe(hero);
     }
 
-    var toggleBtn = document.getElementById("k-motion-toggle");
-    if (toggleBtn) {
-      toggleBtn.addEventListener("click", function () {
-        paused = !paused;
-        if (paused) hero.setAttribute("data-paused", "");
-        else {
-          hero.removeAttribute("data-paused");
-          kick();
-        }
+    if ("MutationObserver" in window) {
+      var mo = new MutationObserver(function () {
+        lastPaintMs = 0;
+        var now = window.performance ? performance.now() : 0;
+        renderFloor(startMs === null ? 0.18 : (((now - startMs) % CYCLE_MS) / CYCLE_MS));
       });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     }
+
+    window.addEventListener("resize", function () {
+      refreshAspect();
+      lastPaintMs = 0;
+      kick();
+    }, { passive: true });
 
     document.addEventListener("klang:intro-done", kick);
     document.addEventListener("visibilitychange", kick);

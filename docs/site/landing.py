@@ -177,7 +177,9 @@ def render_landing(root, zh):
   <section class="k-cover" data-k-intro-hero aria-labelledby="k-cover-title">
     <div class="k-optics" aria-hidden="true">
       <div class="k-optics-glow"></div>
-      <canvas class="k-optics-canvas" data-k-optics width="720" height="380"></canvas>
+      <div class="k-floor-wrap">
+        <canvas class="k-hero-floor" data-k-optics width="160" height="96" hidden></canvas>
+      </div>
     </div>
 
     <div class="k-hero-copy">
@@ -612,8 +614,10 @@ def render_landing_footer(root, zh, source_rel):
         <a class="k-footer-lockup" href="{root}{"README.zh-CN.html" if zh else "index.html"}">
           <svg width="20" height="20" viewBox="0 0 64 64" fill="none" aria-hidden="true">
             <path fill="#FB7185" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>
+            <path fill="#FDA4AF" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z"/>
             <path fill="#FDA4AF" d="M23 29.5 40.5 9H52.5L33.5 31.5H23Z"/>
             <path fill="#E11D48" d="M32.5 29.5 53.5 55H40.5L23 34V29.5Z"/>
+            <path fill="#9F1239" d="m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z"/>
             <path fill="#FFF1F2" d="m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>
           </svg>
           <span>{_t(zh, "K 编程语言", "K Language")}</span>
