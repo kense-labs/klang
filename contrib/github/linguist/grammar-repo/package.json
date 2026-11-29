@@ -1,0 +1,31 @@
+{
+  "name": "klang-tm-grammar",
+  "displayName": "K Language TextMate Grammar",
+  "description": "TextMate syntax highlighting grammar for the K programming language (.k).",
+  "version": "0.4.0",
+  "publisher": "kense-labs",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kense-labs/klang-tm-grammar.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "klang",
+        "aliases": ["K", "klang", "k-lang"],
+        "extensions": [".k"]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "klang",
+        "scopeName": "source.klang",
+        "path": "./syntaxes/klang.tmLanguage.json"
+      }
+    ]
+  }
+}

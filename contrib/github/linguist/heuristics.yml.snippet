@@ -1,0 +1,20 @@
+# Replace the existing `- extensions: ['.k']` block in
+# github-linguist/linguist: lib/linguist/heuristics.yml
+- extensions: ['.k']
+  rules:
+  - language: KFramework
+    pattern:
+    - '^requires\s+"[^"]+"$'
+    - '^syntax\s+\w+\s+::=.*'
+    - '^endmodule$'
+  - language: K
+    pattern:
+    - '^\s*(?:export\s+|extern\s+|async\s+|deprecated\s+)*fn\s+[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\('
+    - '^\s*(?:root\s+)?(?:struct|enum)\s+[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\{'
+    - '^\s*namespace\s+[A-Za-z_]\w*\s*;'
+    - '^\s*import\s+[A-Za-z_.][\w.]*\s*;'
+  - language: KCL
+    pattern:
+    - '^schema [A-Za-z0-9_-]+'
+    - '^\}$'
+    - '\s*\}\s*'
