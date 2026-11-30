@@ -37,11 +37,18 @@ static void k_jit_on_error(void) {
     RtlCaptureContext(&ctx);
 # if defined(_M_ARM64)
     {
+        HMODULE self_mod = NULL;
+        ULONG_PTR self_base = 0;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)(uintptr_t)&k_jit_on_error, &self_mod)) {
+            self_base = (ULONG_PTR)self_mod;
+        }
         int unwound = 0;
         for (int step = 0; step < 16; step++) {
             ULONG_PTR image_base = 0;
             PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Pc, &image_base, NULL);
-            if (!fn) break;
+            if (!fn || (self_base && image_base != self_base)) break;
             PVOID handler_data = NULL;
             ULONG_PTR establisher_frame = 0;
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, ctx.Pc, fn, &ctx,
@@ -55,11 +62,18 @@ static void k_jit_on_error(void) {
     }
 # elif defined(_M_X64)
     {
+        HMODULE self_mod = NULL;
+        DWORD64 self_base = 0;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)(uintptr_t)&k_jit_on_error, &self_mod)) {
+            self_base = (DWORD64)(uintptr_t)self_mod;
+        }
         int unwound = 0;
         for (int step = 0; step < 16; step++) {
             DWORD64 image_base = 0;
             PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &image_base, NULL);
-            if (!fn) break;
+            if (!fn || (self_base && image_base != self_base)) break;
             PVOID handler_data = NULL;
             DWORD64 establisher_frame = 0;
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, ctx.Rip, fn, &ctx,

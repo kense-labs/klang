@@ -255,11 +255,28 @@ string BuildPathIdentity(const string &path, bool include_ctime) {
     #endif
 }
 
-string MakeBuildTempDir([[maybe_unused]] string path) {
-    #ifdef __APPLE__
+string MakeBuildTempDir(string path) {
+    #ifdef _WIN32
+        static atomic<uint64_t> seq { 0 };
+        auto pos = path.rfind("XXXXXX");
+        if (pos == string::npos) return {};
+        auto pid = (uint64_t)GetCurrentProcessId();
+        for (int attempt = 0; attempt < 128; ++attempt) {
+            uint64_t v = (pid << 20) ^ (++seq) ^ (uint64_t)GetTickCount64();
+            char tag[7];
+            static const char hex[] = "0123456789abcdef";
+            for (int i = 0; i < 6; ++i) tag[i] = hex[(v >> (i * 4)) & 0xF];
+            tag[6] = 0;
+            string cand = path;
+            cand.replace(pos, 6, tag, 6);
+            if (CreateDirectoryA(cand.c_str(), nullptr)) return cand;
+            if (GetLastError() != ERROR_ALREADY_EXISTS) return {};
+        }
+        return {};
+    #else
         if (mkdtemp(path.data())) return path;
+        return {};
     #endif
-    return {};
 }
 
 string CommandLineText(const vector<string> &argv) {
