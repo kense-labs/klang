@@ -102,7 +102,7 @@ jobs:
           K_EXE="$PWD/build-cov/k"
           [ -f "$PWD/build-cov/k.exe" ] && K_EXE="$PWD/build-cov/k.exe"
           for script in \
-            compiler_core_cov_test.py tools_coverage.py dap_mock.py dap_protocol.py \
+            compiler_core_cov_test.py cli_commands_test.py tools_coverage.py dap_mock.py dap_protocol.py \
             lsp_coverage.py emit_order.py jit_runtime.py wasi_header_abi.py; do
             python3 "test/$script" "$K_EXE" || true
           done

@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.2.1 (2026-12-01)
+
+Patch release rounding out the `k` CLI with industry-standard developer workflow commands — all implemented inside pure K core (zero Cordis references or symbols) with full end-to-end tests and ≥ 99% line coverage.
+
+### Highlights
+
+- **Project Scaffolding (`k init`, `k new`)**:
+  - `k new <dir>` and `k init [dir]` scaffold canonically formatted binary or `--lib` K projects (`main.k` / `<name>.k`, runnable `*_test.k`, and `.gitignore`) with `--name` identifier validation and `--force` overwrite protection (`src/cli_project.h`).
+- **Native Test Runner (`k test`)**:
+  - Recursively discovers `*_test.k` / `test_*.k` files and zero-arg `fn test_*()` / `async fn test_*()` functions (including namespaced functions) and runs each case in an isolated child process using an in-memory `ParseProgram` entry overlay — leaving zero temporary files in the user's source tree (`src/cli_test.h`).
+  - Supports TinyCC JIT (default) and `--build` native C compilation, `--filter`, `--list`, `--fail-fast`, `--json`, `-v`, `-O0`..`-O3`, `--debug`, `--offline`, `--stdlib`, and `--cc`.
+- **Documentation Generator (`k doc`)**:
+  - Extracts signatures and leading `//` doc comments for functions, structs/fields, enums/variants, decorators, type aliases, and top-level bindings in `text`, `markdown`, or `json` format with `--symbol` filtering and `-o <file>` output (`src/cli_project.h`).
+- **Environment Diagnostics (`k doctor`)**:
+  - Checks compiler binary/version, `stdlib/std.k` (strictly validating explicit `--stdlib`), TinyCC `tcclib`, C compiler (`--cc`), `cmake`, `git`, built-in packages, optional WASI SDK / `wasmtime`, optional `lldb-dap` (`--lldb-dap`), and `K_HOME` writability/cache size with text and `--json` reports (`src/cli_doctor.h`).
+- **Built-in Self-Updater (`k update`)**:
+  - Queries GitHub Releases (with automatic fallback to latest non-draft preview or `--prerelease`), downloads platform archive + `SHA256SUMS` (`curl`, `wget`, Windows PowerShell, or offline `file://` mirror), verifies SHA-256 in-process, extracts and smoke-tests `<new_k> version`, and atomically swaps the installation directory with automatic rollback and CMake build-tree protection (`src/cli_update.h`).
+- **Cache Cleanup & CLI Ergonomics**:
+  - Added `k cache clean [--all] [--json]` to reclaim idle managed caches or reset `K_HOME/build` while preserving `K_HOME/pkg` Git checkouts.
+  - Integrated all new commands into `k --help`, `k <cmd> --help`, `k help <cmd>`, `k help --man` (`groff -man -ww -z` 0 warnings), `k completion bash|zsh|fish|powershell`, and minimum edit-distance typo suggestions.
+- **Testing, Coverage & Bilingual Documentation**:
+  - Added comprehensive end-to-end test suite (`test/cli_commands_test.py`, registered in CTest and `.github/workflows/coverage.yml`) plus white-box unit tests in `test/core_unit_test.cpp`, achieving **99.39%** measured line coverage across the 4 new CLI headers (`cli_update.h` **100.00%**, `cli_project.h` **99.40%**, `cli_test.h` **99.14%**, `cli_doctor.h` **97.99%** / **100.00%** with builtin libs).
+  - Updated bilingual CLI documentation (`docs/command_line.md`, `docs/zh/command_line.md`, `README.md`, `README.zh-CN.md`).
+
 ## v0.2.0 (2026-12-01)
 
 Release hardening the **pure K language core / Cordis microkernel separation** and introducing a **unified ≥ 99% source-based test coverage architecture and CI enforcement gate** across all 8 repository subsystems (`S1..S8`).

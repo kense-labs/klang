@@ -12,16 +12,16 @@
 - [6. k 的输出内容](#6-what-k-prints)
 - [7. 包](#7-packages)
 - [8. 自行编写与构建 C 代码](#8-writing-the-c-yourself)
-- [9. 格式化](#9-formatting)
+- [9. 格式化、测试与文档](#9-formatting)
 - [10. 语言服务器](#10-the-language-server)
-- [11. toolchain、version、help 与 completion](#11-toolchain-version-help-and-completion)
+- [11. doctor、update、toolchain、version、help 与 completion](#11-toolchain-version-help-and-completion)
 - [12. 环境变量与文件](#12-environment-and-files)
 - [13. 退出状态](#13-exit-status)
 - [14. 用于编译器开发的选项](#14-options-for-working-on-the-compiler)
 
 </details>
 
-单个可执行文件 `k` 集成了编译器、进程内运行器、构建工具、包拉取器、格式化工具以及语言服务器。本页将对所有功能逐一说明。`k help` 会打印命令摘要，`k help <command>` 则会打印单个命令的选项。程序如何使用库以及如何编写库，请参见 [packages.md](packages.md)。
+单个可执行文件 `k` 集成了编译器、进程内运行器、构建工具、测试运行器、包拉取器、文档生成器、格式化工具、自升级工具以及语言服务器。本页将对所有功能逐一说明。`k help` 会打印命令摘要，`k help <command>` 则会打印单个命令的选项。程序如何使用库以及如何编写库，请参见 [packages.md](packages.md)。
 
 <a id="1-commands"></a>
 ## 1. 命令
@@ -33,18 +33,26 @@ k file.k [options] [-- program args...]
 
 | 命令 | 说明 |
 |---|---|
+| `k init [dir]` | 在 `dir` 或当前目录初始化 K 项目（`main.k` 或 `--lib`、入门测试与 `.gitignore`）（[§9](#project-scaffolding-init-new)）。 |
+| `k new <dir>` | 在 `<dir>` 创建新 K 项目（`--lib` 创建库模板，`--name` 指定模块名）（[§9](#project-scaffolding-init-new)）。 |
 | `k run file.k` | 编译程序并在当前进程中运行（[§2](#2-running-a-program)）。`k file.k` 与其等价。 |
 | `k build file.k` | 使用本机上的 C 编译器构建可执行文件，或配合 `--shared` 构建共享库（[§3](#3-building-an-executable)）。 |
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
 | `k check file.k` | 对程序进行语法解析和类型检查，不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
+| `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k` 及 `fn test_*()` / `async fn test_*()` 测试（[§9](#running-tests)）。 |
+| `k doc [file.k\|dir...]` | 提取并以纯文本、Markdown 或 JSON 输出 K 源码的文档注释与签名（[§9](#documentation-generation)）。 |
 | `k fetch file.k` | 拉取程序所声明的包（[§7](#7-packages)）。 |
 | `k cache stats` | 报告共享缓存和项目构建中间产物的磁盘占用情况（[§7](#cache-usage-and-pruning)）。 |
 | `k cache prune --budget bytes` | 回收空闲的运行时和锁定原生包输出（[§7](#cache-usage-and-pruning)）。 |
+| `k cache clean [--all]` | 清理所有空闲受管缓存产物，或配合 `--all` 清空 `K_HOME/build`（[§7](#cache-usage-and-pruning)）。 |
 | `k cordis resolve service --manifest file` | *（可选，需以 `-DK_ENABLE_CORDIS=ON` 构建）* 打印编译器或应用锁解析后的提供者图；独立构建（`cmake -S extensions/cordis`）请使用 `k-cordis resolve`。[Cordis 图解析](design/cordis_microkernel.md#resolving-a-provider-graph) |
 | `k format file.k\|dir...` | 按标准排版格式重写文件（[§9](#9-formatting)）。 |
+| `k doctor` | 诊断编译器、标准库、TinyCC JIT、C 工具链、WASI、`lldb-dap` 与 `K_HOME` 健康状态（[§11](#11-toolchain-version-help-and-completion)）。 |
+| `k update` | 检查并经 SHA-256 校验后原子自升级 `k` 发行版（[§11](#11-toolchain-version-help-and-completion)）。 |
 | `k toolchain` | 报告检测到的 C 编译器、cmake、git 以及 `K_HOME`（[§11](#11-toolchain-version-help-and-completion)）。 |
 | `k version` | 打印编译器及其运行时的版本。 |
 | `k lsp` | 通过语言服务器协议（LSP）为编辑器提供服务（[§10](#10-the-language-server)）。 |
+| `k dap` | 通过调试适配器协议（DAP）为编辑器提供服务（[§10](#debug-adapter)）。 |
 | `k completion <shell>` | 打印适用于 bash、zsh、fish 或 PowerShell 的自动补全脚本。 |
 | `k help [command]` | 打印全部命令或指定命令的帮助信息。 |
 
@@ -246,7 +254,10 @@ k run --offline app.k       # 不执行拉取；遇到未拉取的包则报错
 ```sh
 k cache stats --json
 k cache prune --budget 104857600 --json
+k cache clean [--all] [--json]
 ```
+
+`k cache clean` 会回收所有空闲的受管运行时与原生包缓存条目（等价于 `k cache prune --budget 0`）；加上 `--all` 则清空整个 `K_HOME/build` 构建中间产物目录，同时保留 `K_HOME/pkg` 中已拉取的 Git 检出源码。
 
 `k cache stats` 统计 `K_HOME` 下的缓存 Git 检出目录、原生包输出、捆绑包副本、运行时目标文件、项目构建中间产物以及工具链元数据。它报告常规文件的逻辑字节数，包括扫描期间观测到的构建日志和临时文件，同时会跳过符号链接。报告中的 `managed_runtime_bytes` 和 `managed_native_bytes` 给出了运行时组与原生包组中符合清理条件的大小。安装在系统中的编译器以及位于 `K_HOME` 之外的应用可执行文件各有其自身的磁盘占用。
 
@@ -305,6 +316,42 @@ k format < in.k > out.k
 
 `--check` 不会写入任何文件，仅列出不符合格式的文件。退出状态为：当所有文件均已符合格式（或已成功格式化）时返回 0；当 `--check` 发现至少一个未格式化的文件时返回 1；当文件无法解析、无法读写或命令行选项有误时返回 2。[editors.md](editors.md#formatting) 介绍了如何配置保存时自动格式化。
 
+<a id="project-scaffolding-init-new"></a>
+### 项目脚手架（`init`、`new`）
+
+```bash
+k new hello_app              # 在 hello_app/ 创建可执行程序项目
+k new my-math --lib          # 创建库模块（my_math.k + my_math_test.k）
+k init                       # 在当前目录初始化项目
+k init --name custom_mod --lib --force
+```
+
+`k new <dir>` 创建新的项目目录（目录非空时默认拒绝覆盖，需显式传入 `--force`）；`k init [dir]` 可在当前目录或指定目录初始化。两者生成的初始源码均已符合 `k format` 规范，并自带可运行的 `*_test.k` 测试与 `.gitignore`。`--name <ident>` 可覆盖从目录名自动派生的 K 标识符。
+
+<a id="running-tests"></a>
+### 运行测试（`k test`）
+
+```bash
+k test                       # 递归发现并运行当前目录下的 *_test.k / test_*.k
+k test --filter async        # 仅运行名称包含 "async" 的测试用例
+k test --list --json         # 以 JSON 列出所有已发现的测试
+k test --build --fail-fast   # 使用本机 C 工具链编译并快速失败
+```
+
+`k test` 递归扫描指定文件或目录（自动跳过点目录、`build/`、`build-*`、`third_party/` 和 `node_modules/`）。在测试文件中会自动发现所有无参 `fn test_*()` 与 `async fn test_*()`（含命名空间内的函数），并通过内存入口覆盖层在独立子进程中逐个执行——不在源码树中写入任何临时文件。定义了 `fn main()` 的文件则作为单个用例运行。默认使用 TinyCC JIT 执行；传入 `--build` 改为使用本机 C 工具链编译运行。支持 `--filter <substr>`、`--list`、`--fail-fast`、`--json`、`-v`、`-O0`..`-O3`、`--debug`、`--offline`、`--stdlib` 与 `--cc`。
+
+<a id="documentation-generation"></a>
+### 文档生成（`k doc`）
+
+```bash
+k doc src/                   # 以纯文本输出 src/ 下所有 .k 文件的文档
+k doc --symbol Point api.k   # 按符号名或命名空间前缀过滤
+k doc --format markdown -o docs/api.md src/
+k doc --format json src/
+```
+
+`k doc` 解析 K 源码并提取函数、结构体、字段、枚举、变体、装饰器、类型别名与顶层绑定的签名及前置 `//` 文档注释。支持 `text`（默认）、`markdown` 与 `json` 三种格式，可通过 `-o <file>` 输出到文件。
+
 <a id="10-the-language-server"></a>
 ## 10. 语言服务器
 
@@ -345,6 +392,44 @@ k dap --probe
 
 <a id="11-toolchain-version-help-and-completion"></a>
 ## 11. toolchain、version、help 与 completion
+
+<a id="environment-diagnostics-k-doctor"></a>
+### 环境诊断（`k doctor`）
+
+```bash
+k doctor
+k doctor --json
+k doctor --cc clang --stdlib ./stdlib --lldb-dap /path/to/lldb-dap
+```
+
+`k doctor` 全面检查本机 K 开发环境，并以 `[ok]`、`[warn]` 或 `[fail]` 报告：编译器二进制与版本、标准库（`stdlib/std.k`）、TinyCC JIT 运行时（`tcclib`）、C 编译器、`cmake`、`git`、内置包、可选 WASI SDK / `wasmtime`、可选 `lldb-dap` 调试器以及 `K_HOME` 可写性与缓存大小。所有必选项通过（允许存在可选警告）时返回 0，任一检查失败时返回 1。
+
+<a id="self-update-k-update"></a>
+### 自升级（`k update`）
+
+```bash
+k update --check             # 仅检查是否有新版本，不下载不修改文件
+k update                     # 下载、校验 SHA-256、自检并原子替换安装目录
+k update --version v0.2.1 --profile core
+k update --base-url file:///path/to/mirror --dir ~/.klang/current
+```
+
+`k update` 查询 GitHub Releases（若尚未发布稳定版则自动回退到最新非草稿预览版，或配合 `--prerelease` 主动包含预发布版），下载对应平台压缩包及 `SHA256SUMS`（支持 `curl`、`wget`、Windows PowerShell 或离线 `file://` 镜像），在进程内校验 SHA-256 摘要，解压后执行 `<new_k> version` 冒烟验证，最后以原子方式切换安装目录（出错时自动回滚旧版本）。
+
+默认情况下，若当前运行的 `k` 同级存在 `stdlib/std.k` 则原地更新该发行版目录，否则安装至 `~/.klang/current`。为防止误操作，若目标目录包含 `CMakeCache.txt`（源码构建树），未显式指定 `--dir <path>` 时将拒绝覆盖。
+
+| 选项 | 说明 |
+|---|---|
+| `--check` | 仅检查更新，不下载也不修改文件。 |
+| `--version <tag>` | 指定目标版本标签（亦可通过 `KLANG_VERSION` 指定）。 |
+| `--profile <name>` | 发行版配置档：`default`、`core`（macOS arm64）或 `cloud`（Linux）（亦可通过 `KLANG_PROFILE` 指定）。 |
+| `--prerelease` | 解析最新版本时包含预发布版（prerelease）。 |
+| `--dir <path>` | 目标安装目录（亦可通过 `KLANG_INSTALL_DIR` 指定）。 |
+| `--base-url <url>` | 自定义下载镜像根地址（支持 `https://`、`http://` 或 `file://`，亦可通过 `KLANG_BASE_URL` 指定）。 |
+| `--api-url <url>` | 自定义 GitHub Releases API 地址。 |
+| `--force` | 即使当前版本与目标版本一致也强制重新安装。 |
+| `--json` | 输出机器可读的 JSON 状态报告。 |
+| `-v` | 打印底层下载和解压命令。 |
 
 `k toolchain` 会报告构建将要使用的 C 编译器（名称、版本、路径、命令行风格以及发现方式）、对应的 C++ 驱动、cmake、git、编译进 `k` 的包以及 `K_HOME`。当找不到 C 编译器时，该命令以 1 退出。它支持通过 `--cc` 查找特定编译器、通过 `--json` 以 JSON 格式输出报告，以及通过 `--refresh` 重新初始化 Visual Studio 环境而非沿用上次缓存的配置。
 
@@ -395,6 +480,9 @@ cc = "clang";
 |---|---|
 | `run` | 返回程序的退出码：`main` 返回时为 0，传入 `exit` 的退出码原样返回，程序异常中止时为 1。未通过编译时也为 1。 |
 | `build`、`check`、`fetch`、`-o` | 成功时为 0；程序有误、C 编译失败或包拉取失败时为 1。 |
+| `init`、`new`、`doc`、`update` | 成功时为 0；参数错误、校验/解压失败或 I/O 失败时为 1。 |
+| `test` | 全部选中测试通过时为 0；任一测试失败或编译错误时为 1。 |
+| `doctor` | 无失败项（允许警告）时为 0；任一检查失败时为 1。 |
 | `format` | 所有文件均已格式化时为 0；`--check` 发现存在未格式化文件时为 1；文件无法解析或选项有误时为 2。 |
 | `toolchain` | 未找到 C 编译器时为 1。 |
 | 任意命令 | 选项错误、命令拼写错误或文件缺失时为 1。 |

@@ -135,7 +135,8 @@ def classify_file(rel: str) -> str | None:
                    "src/buildfile.h", "src/packages.h", "src/toolchain.h",
                    "src/process.cpp", "src/shared_library.cpp", "src/shared_library.h",
                    "src/progress.cpp", "src/compiler_extension.h", "src/builtin.h",
-                   "src/builtins.h", "src/json.h"}:
+                   "src/builtins.h", "src/json.h", "src/cli_project.h", "src/cli_test.h",
+                   "src/cli_update.h", "src/cli_doctor.h"}:
             return "S2:tools_lsp_dap"
         return "S1:compiler_core"
     if rel.startswith("extensions/cordis/src/") or rel.startswith("extensions/cordis/compiler/"):

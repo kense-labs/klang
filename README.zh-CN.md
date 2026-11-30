@@ -123,9 +123,10 @@ C 库可以在构建时链接，也可以通过动态 `extern` 声明加载。
 
 [![工具链。CLI 分发命令、解析包输入，并选择本机或 WASI 构建。](docs/diagrams/svg/zh/toolchain.svg)](docs/diagrams/svg/toolchain.svg)
 
-`k` 检查、运行、构建和格式化程序并解析包。
+`k` 集成了项目初始化（`init`/`new`）、检查、运行、测试（`test`）、构建、文档生成（`doc`）、
+格式化、环境诊断（`doctor`）、自升级（`update`）以及包与缓存管理（`fetch`、`cache stats|prune|clean`）。
 包解析提供本地目录或缓存的 Git 源码及本机构建信息。`--target` 用于选择本机或 WASI 构建。
-构建输入、目标和工具链共同决定受管产物的缓存标识，闲置产物可以清理。以 `-DK_ENABLE_CORDIS=ON`
+构建输入、目标和工具链共同决定受管产物的缓存标识，闲置产物可以按预算回收或一键清理。以 `-DK_ENABLE_CORDIS=ON`
 构建时，`k` 额外提供 `k cordis` 子命令与锁定的提供者选项；独立 Cordis 构建提供 `k-cordis`。
 [命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md)
 
@@ -235,7 +236,12 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.2.0 --profile core
+  sh -s -- --version v0.2.1 --profile core
+
+# 安装完成后，可直接通过 k 进行环境诊断与自升级：
+k doctor
+k update --check
+k update
 ```
 
 <a id="manual-archive-install"></a>

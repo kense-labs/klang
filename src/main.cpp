@@ -67,11 +67,22 @@
 #include "lsp_features.h"
 #include "lsp.h"
 #include "dap.h"
+#include "content_digest.h"
 
 namespace klang {
 
 // In version.cpp: the compiler's version, as the build found it.
 const char *CompilerVersion();
+string RuntimeVersion();
+
+}  // namespace klang
+
+#include "cli_project.h"
+#include "cli_test.h"
+#include "cli_update.h"
+#include "cli_doctor.h"
+
+namespace klang {
 
 string ExePath(const char *argv0);
 
@@ -318,19 +329,25 @@ static string ExtensionLspHelpOptions() {
 // line, which a command line without a file prints.
 string HelpText(const string &topic) {
     if (topic.empty() || topic == "help") return cat(
-R"(usage: k <command> file.k [options]
+R"(usage: k <command> [args] [options]
        k file.k [options] [-- program args...]
 
 Commands:
+  init       Initialize a K project or library in an existing directory.
+  new        Create a new K project or library directory.
   run        Compile a program and run it in this process, which k
              file.k does too.
   build      Build an executable or shared library with a C compiler.
+  test       Discover and run K tests (*_test.k, test_*.k, fn test_*).
   check      Parse and typecheck a program, and run nothing.
+  doc        Show or export documentation for K files and symbols.
   fetch      Fetch the packages a program declares.
-  cache      Report cache size or prune unused build artifacts.
+  cache      Report, prune, or clean K_HOME build artifacts.
 )", ExtensionOverviewLines(),
 R"(  format     Rewrite K files in the standard layout.
+  doctor     Diagnose the local K compiler, runtime, and toolchain setup.
   toolchain  Report the C compiler, cmake and git found, and K_HOME.
+  update     Check for or install a newer release of k.
   version    Print the compiler's version (or --version).
   lsp        Serve an editor over the Language Server Protocol.
   dap        Serve an editor over the Debug Adapter Protocol (via lldb-dap).
@@ -490,15 +507,104 @@ Options:
         auto ext_help = ext->CliHelpTopic(topic);
         if (!ext_help.empty()) return ext_help;
     }
+    if (topic == "init") return
+R"(usage: k init [dir] [options]
+
+Initializes a K project (main.k, main_test.k, .gitignore) or library module
+(<name>.k, <name>_test.k, .gitignore) in dir (default: current directory).
+
+Options:
+  --lib                 Create a reusable library module instead of an executable.
+  --name name           Module or project name (default: directory name).
+  --force               Overwrite existing scaffold files.
+)";
+    if (topic == "new") return
+R"(usage: k new <dir> [options]
+
+Creates a new K project or library in <dir>. Refuses to overwrite a non-empty
+directory unless --force is given.
+
+Options:
+  --lib                 Create a reusable library module instead of an executable.
+  --name name           Module or project name (default: directory name).
+  --force               Overwrite existing files in <dir>.
+)";
+    if (topic == "test") return
+R"(usage: k test [file.k|dir...] [options]
+
+Discovers *_test.k and test_*.k files (or explicit .k files) and runs each
+zero-argument fn test_*() (and async fn test_*()) in an isolated child process.
+Files with fn main() run directly as a test case.
+
+Options:
+  --filter pattern      Only run tests whose name contains pattern.
+  --list                List discovered tests without running them.
+  --build               Build each test with the native C compiler instead of TinyCC.
+  --fail-fast           Stop after the first failing test.
+  --json                Report test results as JSON on stdout.
+  -O0, -O1, -O2, -O3    Inlining level (default -O2).
+  --debug               Enable line-numbered runtime checks and debug info.
+  --cc name|path        The C compiler (with --build or native packages).
+  --stdlib dir          The standard library's directory (or K_STDLIB).
+  --offline             Fetch no remote packages.
+  -v                    Print output of passing tests as well as failures.
+)";
+    if (topic == "doc") return
+R"(usage: k doc [file.k|dir...] [options]
+
+Extracts top-level declarations, signatures, fields, variants, and doc comments
+from K source files and prints or writes them as text, Markdown, or JSON.
+
+Options:
+  --symbol name         Filter to declarations matching name or namespace prefix.
+  --format fmt          Output format: text (default), markdown, or json.
+  -o file               Write output to file instead of stdout.
+)";
+    if (topic == "doctor") return
+R"(usage: k doctor [options]
+
+Checks the local K compiler, standard library, TinyCC JIT runtime, C compiler,
+cmake, git, builtin packages, optional WASI SDK/wasmtime, lldb-dap, and K_HOME.
+Exits with 1 if a required core component is missing.
+
+Options:
+  --cc name|path        Check this C compiler (or K_CC).
+  --stdlib dir          Check this standard library directory (or K_STDLIB).
+  --lldb-dap path       Check this lldb-dap binary (or K_LLDB_DAP).
+  --json                Report results as JSON.
+)";
+    if (topic == "update") return
+R"(usage: k update [options]
+
+Checks for or installs a newer K release from GitHub Releases (or a custom
+mirror via --base-url). Verifies SHA256SUMS in-process, smoke-tests the new
+binary, and atomically swaps the installation directory with rollback on error.
+
+Options:
+  --check               Check whether an update is available without installing.
+  --version tag         Install a specific release tag (or KLANG_VERSION).
+  --profile name        Release archive profile: default, core, or cloud.
+  --prerelease          Include pre-releases when resolving the newest tag.
+  --dir path            Target installation directory (or KLANG_INSTALL_DIR).
+  --base-url url        Override release download base URL (https, http, or file://).
+  --api-url url         Override GitHub Releases API base URL.
+  --force               Reinstall even if already on the target version.
+  --json                Report status as JSON.
+  -v                    Print detailed download and extraction output.
+)";
     if (topic == "cache") return
 R"(usage: k cache stats [--json]
        k cache prune --budget bytes [--json]
+       k cache clean [--all] [--json]
 
-Reports cache sizes under K_HOME. Prune applies one budget to managed
+Reports cache sizes under K_HOME. Prune applies a byte budget to managed
 runtime and locked native package outputs, removing idle entries oldest first.
+Clean removes all idle managed artifacts (or all K_HOME/build intermediates
+with --all).
 
 Options:
   --budget bytes        Maximum managed artifact bytes after pruning.
+  --all                 With clean: also remove K_HOME/build intermediates.
   --json                Report as JSON.
 )";
     if (topic == "toolchain") return
@@ -731,7 +837,8 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines, bool wasi) {
 }
 
 // The core commands, in the order the help lists them.
-static const char *const VERBS[] = { "run", "build", "check", "fetch", "cache", "format", "toolchain",
+static const char *const VERBS[] = { "init", "new", "run", "build", "test", "check", "doc",
+                                     "fetch", "cache", "format", "doctor", "toolchain", "update",
                                      "version", "lsp", "dap", "completion", "help" };
 
 static vector<string> AllVerbs() {
@@ -900,7 +1007,7 @@ static string CompletionScript(const string &shell) {
         for (auto &o : HelpOptions("run")) flag(cat("not __fish_seen_subcommand_from", verbset), o);
         Append(s, "complete -c k -n '__fish_seen_subcommand_from help' -a ", quote(words(topics)), "\n"
                   "complete -c k -n '__fish_seen_subcommand_from completion' -a ", quote(words(shells)), "\n"
-                  "complete -c k -n 'not __fish_seen_subcommand_from help completion version toolchain lsp dap' "
+                  "complete -c k -n 'not __fish_seen_subcommand_from help completion version toolchain doctor update lsp dap' "
                   "-a '(__fish_complete_suffix .k)'\n");
     } else if (shell == "powershell") {
         auto list = [](const vector<string> &ws) {
@@ -988,12 +1095,14 @@ static string ManPage() {
 
 static int RunCache(int argc, char **argv) {
     string_view action = argc > 2 ? argv[2] : "";
-    bool json = false;
+    bool json = false, clean_all = false;
     optional<uintmax_t> budget;
     for (int i = 3; i < argc; ++i) {
         string_view arg = argv[i];
         if (arg == "--json") {
             json = true;
+        } else if (arg == "--all" && action == "clean") {
+            clean_all = true;
         } else if (arg == "--budget" && action == "prune" && !budget && i + 1 < argc) {
             string_view value = argv[++i];
             uintmax_t bytes;
@@ -1008,13 +1117,39 @@ static int RunCache(int argc, char **argv) {
             return 1;
         }
     }
-    if (action != "stats" && !(action == "prune" && budget)) {
+    if (action != "stats" && action != "clean" && !(action == "prune" && budget)) {
         fputs(HelpText("cache").c_str(), stderr);
         return 1;
     }
     try {
-        auto home = AbsolutePath(KlangHome());
-        auto report = budget ? PruneArtifactCache(home, *budget, json) : CacheStats(home, json);
+        filesystem::path home(AbsolutePath(KlangHome()));
+        if (action == "clean" && clean_all) {
+            auto build_dir = home / "build";
+            auto before = CacheBytes(build_dir);
+            std::error_code ec;
+            if (filesystem::exists(build_dir, ec)) filesystem::remove_all(build_dir, ec);
+            auto after = CacheBytes(build_dir);
+            auto reclaimed = before >= after ? before - after : 0;
+            if (json) {
+                JsonOut j;
+                j.BeginObject();
+                j.Member("home", home.generic_string());
+                j.Member("all", true);
+                j.Member("before_bytes", (int64_t)before);
+                j.Member("reclaimed_bytes", (int64_t)reclaimed);
+                j.Member("remaining_bytes", (int64_t)after);
+                j.EndObject();
+                fputs((j.s + "\n").c_str(), stdout);
+            } else {
+                printf("cleaned %s/build: reclaimed %llu bytes (%llu remaining)\n",
+                       home.generic_string().c_str(), (unsigned long long)reclaimed,
+                       (unsigned long long)after);
+            }
+            return 0;
+        }
+        auto report = (budget || action == "clean")
+            ? PruneArtifactCache(home.string(), budget ? *budget : 0, json)
+            : CacheStats(home.string(), json);
         fputs(report.c_str(), stdout);
         return 0;
     } catch (const CompileError &error) {
@@ -1058,8 +1193,9 @@ int Main(int argc, char **argv) {
         string v = argv[1];
         if (v.find_first_of("/\\.") == string::npos && !PathExists(v)) {
             string near;
+            size_t best = 3;
             for (auto &known : all_verbs)
-                if (EditDistance(v, known) <= 2 && near.empty()) near = known;
+                if (auto d = EditDistance(v, known); d < best) { best = d; near = known; }
             fprintf(stderr, "klang: unknown command %s%s (k help lists the commands)\n", v.c_str(),
                     near.empty() ? "" : cat(": did you mean ", near, "?").c_str());
             return 1;
@@ -1094,6 +1230,16 @@ int Main(int argc, char **argv) {
         printf("k %s (runtime %s)\n", CompilerVersion(), RuntimeVersion().c_str());
         return 0;
     }
+    if (verb == "init") return RunInitOrNew(false, vector<string>(argv + firstarg, argv + argc));
+    if (verb == "new") return RunInitOrNew(true, vector<string>(argv + firstarg, argv + argc));
+    if (verb == "doc") return RunOnCompilerStack([&] {
+        return RunDoc(vector<string>(argv + firstarg, argv + argc));
+    });
+    if (verb == "test") return RunOnCompilerStack([&] {
+        return RunTest(exe, vector<string>(argv + firstarg, argv + argc));
+    });
+    if (verb == "doctor") return RunDoctor(exe, vector<string>(argv + firstarg, argv + argc));
+    if (verb == "update") return RunUpdate(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "cache") return RunCache(argc, argv);
     if (verb == "lsp") return RunLsp(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "dap") return RunDap(exe, vector<string>(argv + firstarg, argv + argc));
@@ -1453,7 +1599,14 @@ int Main(int argc, char **argv) {
         };
         const auto stdlibdirs = StdlibDirs(stdlibdir, exe);
         const ProgramLoadOptions load { stdlibdirs, DirOf(exe), package_fetch };
-        ParseProgram(ast, filename, load);
+        string test_overlay;
+        if (BuildTestCaseOverlay(filename, test_overlay)) {
+            ParseProgram(ast, filename, load, [&](const string &p) -> const string * {
+                return p == filename ? &test_overlay : nullptr;
+            });
+        } else {
+            ParseProgram(ast, filename, load);
+        }
         // The parser reported what it recovered from as it went; nothing
         // further is asked of a program with a syntax error.
         if (!ast.errors.empty()) return 1;

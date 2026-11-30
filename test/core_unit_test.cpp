@@ -60,6 +60,11 @@
 #include "../src/build.h"
 #include "../src/native.h"
 #include "../src/format.h"
+#include "../src/content_digest.h"
+#include "../src/cli_update.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace klang;
 
@@ -1968,6 +1973,70 @@ static void TestCoreCompilerWhitebox(const filesystem::path &tmp) {
     }
 }
 
+static void TestCliUpdateHelpers(const filesystem::path &tmp) {
+    // 1. SelectUpdateAsset full platform/profile matrix (including linux-arm64 cloud fallback)
+    string asset, note, err;
+    Require(SelectUpdateAsset("macos-arm64", "default", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-macos-arm64.tar.gz", "macos-arm64:default");
+    Require(SelectUpdateAsset("macos-arm64", "core", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-macos-arm64-core.tar.gz", "macos-arm64:core");
+    Require(SelectUpdateAsset("macos-x64", "default", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-macos-x64.tar.gz", "macos-x64:default");
+    Require(SelectUpdateAsset("linux-x64", "default", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-linux-x64.tar.gz", "linux-x64:default");
+    Require(SelectUpdateAsset("linux-x64", "cloud", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-linux-x64-cloud.tar.gz", "linux-x64:cloud");
+    note.clear();
+    Require(SelectUpdateAsset("linux-arm64", "default", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-linux-arm64-cloud.tar.gz" && !note.empty(), "linux-arm64:default");
+    Require(SelectUpdateAsset("linux-arm64", "cloud", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-linux-arm64-cloud.tar.gz", "linux-arm64:cloud");
+    Require(SelectUpdateAsset("windows-x64", "default", "v1.0.0", asset, note, err) &&
+            asset == "klang-v1.0.0-windows-x64.zip", "windows-x64:default");
+    Require(!SelectUpdateAsset("macos-arm64", "cloud", "v1.0.0", asset, note, err) &&
+            err.find("not published") != string::npos, "macos-arm64:cloud rejected");
+    Require(!SelectUpdateAsset("macos-arm64", "invalid", "v1.0.0", asset, note, err) &&
+            err.find("invalid profile") != string::npos, "invalid profile rejected");
+
+    // 2. AtomicSwapInstallDir: copy_stage=true (EXDEV fallback), rollback on failure, parent/backup errors
+    auto upd = tmp / "cli_update_swap";
+    auto src1 = upd / "src1";
+    auto dst1 = upd / "inst";
+    filesystem::create_directories(src1);
+    WriteFileMakingDirs((src1 / "marker.txt").string(), "v1");
+    Require(AtomicSwapInstallDir(src1, dst1, err, /*copy_stage=*/true), cat("copy_stage install: ", err));
+    string content;
+    Require(LoadSource((dst1 / "marker.txt").string(), content) && content == "v1", "copy_stage content");
+
+    // Rollback: missing src_dir must restore existing dst1 cleanly!
+    Require(!AtomicSwapInstallDir(upd / "no_such_src", dst1, err, /*copy_stage=*/false),
+            "missing src_dir should fail");
+    content.clear();
+    Require(LoadSource((dst1 / "marker.txt").string(), content) && content == "v1",
+            "rollback must restore existing install");
+
+    // Parent creation failure: parent path is a regular file
+    auto blocker = upd / "file_blocker";
+    WriteFileMakingDirs(blocker.string(), "x");
+    Require(!AtomicSwapInstallDir(src1, blocker / "child", err), "parent create failure");
+
+    // Backup rename failure on POSIX: read-only parent directory containing existing dest
+    #ifndef _WIN32
+    if (geteuid() != 0) {
+        auto ro_parent = upd / "ro_parent";
+        auto ro_dest = ro_parent / "current";
+        filesystem::create_directories(ro_dest);
+        filesystem::permissions(ro_parent,
+            filesystem::perms::owner_read | filesystem::perms::owner_exec,
+            filesystem::perm_options::replace);
+        bool ok = AtomicSwapInstallDir(src1, ro_dest, err);
+        filesystem::permissions(ro_parent,
+            filesystem::perms::owner_all, filesystem::perm_options::replace);
+        Require(!ok && err.find("cannot back up") != string::npos, cat("expected backup error, got: ", err));
+    }
+    #endif
+}
+
 int main() {
     try {
         static string ext_blessed = cat(blessed_table,
@@ -2003,6 +2072,7 @@ int main() {
         TestProgress();
         TestFormatEdges();
         TestCoreCompilerWhitebox(tmp);
+        TestCliUpdateHelpers(tmp);
         filesystem::remove_all(tmp);
         printf("core_unit_test ok\n");
         return 0;

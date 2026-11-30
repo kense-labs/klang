@@ -11,9 +11,9 @@
 - [6. What k prints](#6-what-k-prints)
 - [7. Packages](#7-packages)
 - [8. Writing the C yourself](#8-writing-the-c-yourself)
-- [9. Formatting](#9-formatting)
+- [9. Formatting, testing and documentation](#9-formatting)
 - [10. The language server](#10-the-language-server)
-- [11. toolchain, version, help and completion](#11-toolchain-version-help-and-completion)
+- [11. doctor, update, toolchain, version, help and completion](#11-toolchain-version-help-and-completion)
 - [12. Environment and files](#12-environment-and-files)
 - [13. Exit status](#13-exit-status)
 - [14. Options for working on the compiler](#14-options-for-working-on-the-compiler)
@@ -21,7 +21,8 @@
 </details>
 
 One executable, `k`, is the compiler, the in-process runner, the build
-tool, the package fetcher, the formatter and the language server. This page
+tool, the test runner, the package fetcher, the documentation generator,
+the formatter, the self-updater and the language server. This page
 describes all of it. `k help` prints a summary, and `k help
 <command>` the options of one command. How a program uses libraries, and how
 to make one, is in [packages.md](packages.md).
@@ -35,18 +36,26 @@ k file.k [options] [-- program args...]
 
 | Command | What it does |
 |---|---|
+| `k init [dir]` | Initialize a K project (`main.k` or `--lib`, starter test, `.gitignore`) in `dir` or the current directory ([§9](#project-scaffolding-init-new)). |
+| `k new <dir>` | Create a new K project in `<dir>` (`--lib` for a library, `--name` for the module name) ([§9](#project-scaffolding-init-new)). |
 | `k run file.k` | Compile the program and run it in this process ([§2](#2-running-a-program)). `k file.k` is the same. |
 | `k build file.k` | Build an executable, or with `--shared` a shared library, using a C compiler on this machine ([§3](#3-building-an-executable)). |
 | `k build --target wasm32-wasip1 file.k` | Build a [WebAssembly command module](#webassembly-executables) using WASI SDK Clang. |
 | `k check file.k` | Parse and typecheck the program, and write and run nothing ([§4](#4-checking-a-program)). |
+| `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` files and `fn test_*()` / `async fn test_*()` cases ([§9](#running-tests)). |
+| `k doc [file.k\|dir...]` | Extract and format K documentation comments as text, Markdown or JSON ([§9](#documentation-generation)). |
 | `k fetch file.k` | Fetch the packages the program declares ([§7](#7-packages)). |
 | `k cache stats` | Report the disk use of shared caches and project build intermediates ([§7](#cache-usage-and-pruning)). |
 | `k cache prune --budget bytes` | Reclaim idle runtime and locked native package outputs ([§7](#cache-usage-and-pruning)). |
+| `k cache clean [--all]` | Remove idle managed cache artifacts, or with `--all` clear `K_HOME/build` ([§7](#cache-usage-and-pruning)). |
 | `k cordis resolve service --manifest file` | *(Optional, requires `-DK_ENABLE_CORDIS=ON`)* Print the resolved provider graph for a compiler or application lock. Standalone Cordis builds (`cmake -S extensions/cordis`) provide `k-cordis resolve`. [Cordis graph resolution](design/cordis_microkernel.md#resolving-a-provider-graph) |
 | `k format file.k\|dir...` | Rewrite files in the standard layout ([§9](#9-formatting)). |
+| `k doctor` | Diagnose compiler, stdlib, TinyCC JIT, C toolchain, WASI, `lldb-dap` and `K_HOME` health ([§11](#11-toolchain-version-help-and-completion)). |
+| `k update` | Check for or atomically install a release of `k` with SHA-256 verification ([§11](#11-toolchain-version-help-and-completion)). |
 | `k toolchain` | Report the C compiler, cmake and git found, and `K_HOME` ([§11](#11-toolchain-version-help-and-completion)). |
 | `k version` | Print the compiler's version and its runtime's. |
 | `k lsp` | Serve an editor over the Language Server Protocol ([§10](#10-the-language-server)). |
+| `k dap` | Serve an editor over the Debug Adapter Protocol ([§10](#debug-adapter-k-dap)). |
 | `k completion <shell>` | Print a completion script for bash, zsh, fish or PowerShell. |
 | `k help [command]` | Print the help, on everything or on one command. |
 
@@ -364,7 +373,13 @@ them. Deleting `K_HOME` loses nothing that a build cannot recreate
 ```sh
 k cache stats --json
 k cache prune --budget 104857600 --json
+k cache clean [--all] [--json]
 ```
+
+`k cache clean` reclaims all idle managed runtime and native package cache
+entries (equivalent to `k cache prune --budget 0`), or with `--all` removes the
+entire `K_HOME/build` intermediate tree while keeping fetched Git checkouts in
+`K_HOME/pkg`.
 
 `k cache stats` accounts for cached Git checkouts, native package outputs,
 bundled package copies, runtime objects, project build intermediates and
@@ -472,6 +487,54 @@ found one that is not, and 2 when a file does not parse or cannot be read or
 written, or an option is wrong. [editors.md](editors.md#formatting) shows how
 to format on save.
 
+### Project scaffolding (`init`, `new`)
+
+```bash
+k new hello_app              # create a binary project in hello_app/
+k new my-math --lib          # create a library module (my_math.k + my_math_test.k)
+k init                       # initialize in the current directory
+k init --name custom_mod --lib --force
+```
+
+`k new <dir>` creates a new directory (refusing to overwrite a non-empty
+directory unless `--force` is given) and `k init [dir]` initializes an existing
+or new directory. Both generate canonically formatted starter files (including
+a runnable `*_test.k` file and `.gitignore`). `--name <ident>` overrides the
+module/project identifier derived from the directory name.
+
+### Running tests
+
+```bash
+k test                       # discover and run *_test.k / test_*.k under .
+k test --filter async        # run only tests whose label contains "async"
+k test --list --json         # list discovered tests as JSON
+k test --build --fail-fast   # compile each test with the native C toolchain
+```
+
+`k test` recursively scans files or directories (skipping dot-directories,
+`build/`, `build-*`, `third_party/` and `node_modules/`). In each test file,
+every zero-argument `fn test_*()` and `async fn test_*()` (including namespaced
+functions) is discovered and run in an isolated child process using an in-memory
+entry overlay—no temporary files are written into your source tree. Files that
+define `fn main()` run as a single test case. By default tests execute via
+TinyCC JIT; pass `--build` to compile with the native C toolchain. Supports
+`--filter <substr>`, `--list`, `--fail-fast`, `--json`, `-v`, `-O0`..`-O3`,
+`--debug`, `--offline`, `--stdlib` and `--cc`.
+
+### Documentation generation
+
+```bash
+k doc src/                   # print text docs for every .k file under src/
+k doc --symbol Point api.k   # filter by symbol name or namespace prefix
+k doc --format markdown -o docs/api.md src/
+k doc --format json src/
+```
+
+`k doc` parses K source files and extracts signatures and leading `//` doc
+comments for functions, structs, fields, enums, variants, decorators, type
+aliases and top-level bindings. Output formats are `text` (default), `markdown`
+and `json`. Use `-o <file>` to write to a file.
+
 ## 10. The language server
 
 ```bash
@@ -527,6 +590,56 @@ Visual Studio Natvis visualizer explicitly (MSVC `k build --debug` embeds
 `<exe>.natvis` into the PDB automatically via `/NATVIS:`).
 
 ## 11. toolchain, version, help and completion
+
+### Environment diagnostics (`k doctor`)
+
+```bash
+k doctor
+k doctor --json
+k doctor --cc clang --stdlib ./stdlib --lldb-dap /path/to/lldb-dap
+```
+
+`k doctor` validates the local K development environment and reports `[ok]`,
+`[warn]` or `[fail]` for: the compiler binary/version, standard library
+(`stdlib/std.k`), TinyCC JIT runtime (`tcclib`), C compiler, `cmake`, `git`,
+built-in packages, optional WASI SDK / `wasmtime`, optional `lldb-dap` debugger
+and `K_HOME` writability/cache size. It exits with 0 when there are no failures
+(warnings are allowed) and 1 if any required check fails.
+
+### Self-update (`k update`)
+
+```bash
+k update --check             # check whether a newer release is available
+k update                     # download, verify SHA-256, smoke-test and swap
+k update --version v0.2.1 --profile core
+k update --base-url file:///path/to/mirror --dir ~/.klang/current
+```
+
+`k update` queries GitHub Releases (falling back to the latest non-draft
+preview release when no stable release is published, or immediately with
+`--prerelease`), downloads the platform archive and `SHA256SUMS` (via `curl`,
+`wget`, Windows PowerShell or direct `file://` copy), verifies the SHA-256
+digest in-process, extracts the archive, runs `<new_k> version` as a smoke
+test, and atomically swaps the installation directory (with automatic rollback
+on error).
+
+By default `k update` updates the release directory containing the running `k`
+executable if it has a sibling `stdlib/std.k`, or `~/.klang/current` otherwise.
+As a safety guard, it refuses to overwrite a CMake build tree containing
+`CMakeCache.txt` unless `--dir <path>` is passed explicitly.
+
+| Option | What it does |
+|---|---|
+| `--check` | Check for updates without downloading or modifying files. |
+| `--version <tag>` | Target a specific release tag (or `KLANG_VERSION`). |
+| `--profile <name>` | Release archive profile: `default`, `core` (macOS arm64) or `cloud` (Linux) (or `KLANG_PROFILE`). |
+| `--prerelease` | Include prerelease tags when resolving the latest release. |
+| `--dir <path>` | Target installation directory (or `KLANG_INSTALL_DIR`). |
+| `--base-url <url>` | Custom download mirror (`https://`, `http://` or `file://`) (or `KLANG_BASE_URL`). |
+| `--api-url <url>` | Custom GitHub Releases API base URL. |
+| `--force` | Reinstall even when the running compiler already matches the target version. |
+| `--json` | Emit a machine-readable JSON status report. |
+| `-v` | Print underlying downloader and extractor commands. |
 
 `k toolchain` reports the C compiler a build would use (its name,
 version, path, the style of its command line and how it was found), its C++
@@ -598,6 +711,9 @@ own C, the libraries it links and the executable's name
 |---|---|
 | `run` | The program's: 0 when `main` returns, the code it passes to `exit`, and 1 when it aborts. 1 when it does not compile. |
 | `build`, `check`, `fetch`, `-o` | 0 on success, 1 on an error in the program, a failed C compile or a failed fetch. |
+| `init`, `new`, `doc`, `update` | 0 on success, 1 on invalid arguments, verification/extraction failure or I/O error. |
+| `test` | 0 when every selected test passes, 1 when any test fails or fails to compile. |
+| `doctor` | 0 when there are no failed checks (warnings allowed), 1 when any check fails. |
 | `format` | 0 when every file is formatted, 1 when `--check` found one that is not, 2 on a file that does not parse or a wrong option. |
 | `toolchain` | 1 when there is no C compiler. |
 | any | 1 on a wrong option, a mistyped command, or a missing file. |

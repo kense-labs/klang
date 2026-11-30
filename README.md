@@ -135,12 +135,14 @@ loaded through a dynamic `extern` declaration.
 
 [![Toolchain. The CLI dispatches commands, resolves package inputs, and selects native or WASI builds.](docs/diagrams/toolchain.png)](docs/diagrams/svg/toolchain.svg)
 
-`k` checks, runs, builds, and formats programs and resolves packages.
+`k` scaffolds (`init`/`new`), checks, runs, tests (`test`), builds, documents
+(`doc`), formats, diagnoses (`doctor`), and self-updates (`update`) K programs
+and manages packages and caches (`fetch`, `cache stats|prune|clean`).
 Package resolution supplies local or cached Git roots and native
 build metadata. `--target` selects native or WASI builds. Managed artifacts
-are keyed by build inputs, target and toolchain, and can be pruned. When built
-with `-DK_ENABLE_CORDIS=ON`, `k` also adds the `k cordis` subcommand and locked
-provider flags; standalone Cordis builds provide `k-cordis`.
+are keyed by build inputs, target and toolchain, and can be pruned or cleaned.
+When built with `-DK_ENABLE_CORDIS=ON`, `k` also adds the `k cordis` subcommand
+and locked provider flags; standalone Cordis builds provide `k-cordis`.
 [Command line](docs/command_line.md) · [Packages](docs/packages.md)
 
 ### Language server
@@ -258,7 +260,12 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.2.0 --profile core
+  sh -s -- --version v0.2.1 --profile core
+
+# Once installed, check environment health or self-update directly with k:
+k doctor
+k update --check
+k update
 ```
 
 ### Manual archive install
