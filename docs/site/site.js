@@ -136,76 +136,536 @@
     });
   }
 
-  function initTheme() {
-    var btn = document.getElementById("k-theme-toggle");
-    syncThemeDiagrams();
-    if (!btn) return;
-    btn.addEventListener("click", function () {
-      var cur = document.documentElement.getAttribute("data-theme") || "light";
-      var next = cur === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      syncThemeDiagrams();
-      try {
-        localStorage.setItem("k-docs-theme", next);
-        localStorage.setItem("theme", next);
-      } catch (e) {}
-    });
+  function isReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
-  function initAccent() {
-    var btn = document.getElementById("k-accent-btn");
-    var pop = document.getElementById("k-accent-popover");
-    if (!btn || !pop) return;
+  // ---------- KUI Reversible Frozen-Viewport Theme Wipe (theme.rs + surface.rs 1:1) ----------
+  function initTheme() {
+    var rootEl = document.documentElement;
+    var wipeState = null;
+    var pressState = null;
+    var epochCounter = 0;
+    syncThemeDiagrams();
 
-    function syncActive() {
-      var cur = document.documentElement.getAttribute("data-accent") || "neutral";
-      pop.querySelectorAll(".accent-swatch").forEach(function (el) {
-        el.setAttribute("aria-pressed", el.getAttribute("data-accent-val") === cur ? "true" : "false");
-      });
+    function isDarkNow() {
+      return rootEl.getAttribute("data-theme") === "dark";
     }
-    syncActive();
+    function themeIntent() {
+      return wipeState ? wipeState.intent : isDarkNow();
+    }
+    function themeName(dark) {
+      return dark ? "dark" : "light";
+    }
+    function applyThemeAttr(dark) {
+      rootEl.setAttribute("data-theme", themeName(dark));
+      syncThemeDiagrams();
+    }
+    function showIconIntent(dark) {
+      rootEl.setAttribute("data-kui-theme-intent", themeName(dark));
+    }
+    function releaseWipe() {
+      if (wipeState) {
+        if (wipeState.layer && wipeState.layer.parentNode) wipeState.layer.remove();
+        wipeState.animations.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+        wipeState = null;
+      }
+      rootEl.removeAttribute("data-kui-theme-intent");
+      rootEl.removeAttribute("data-kui-theme-transition");
+    }
 
-    btn.addEventListener("click", function (e) {
-      e.stopPropagation();
-      var langPop = document.getElementById("k-lang-popover");
-      if (langPop) langPop.classList.remove("open");
-      var open = pop.classList.toggle("open");
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    function openingMaskPath(el) {
+      var r = el.getBoundingClientRect();
+      var st = window.getComputedStyle(el);
+      var radii = [
+        "border-top-left-radius",
+        "border-top-right-radius",
+        "border-bottom-right-radius",
+        "border-bottom-left-radius"
+      ].map(function (k) {
+        var v = parseFloat(st.getPropertyValue(k)) || 0;
+        return Math.max(0, Math.min(v, Math.min(r.width, r.height) / 2));
+      });
+      var tl = radii[0], tr = radii[1], br = radii[2], bl = radii[3];
+      var l = r.left, t = r.top, rt = r.left + r.width, b = r.top + r.height;
+      return '<path fill="black" d="M' + (l + tl) + " " + t + "H" + (rt - tr) +
+        "Q" + rt + " " + t + " " + rt + " " + (t + tr) +
+        "V" + (b - br) + "Q" + rt + " " + b + " " + (rt - br) + " " + b +
+        "H" + (l + bl) + "Q" + l + " " + b + " " + l + " " + (b - bl) +
+        "V" + (t + tl) + "Q" + l + " " + t + " " + (l + tl) + " " + t + 'Z"/>';
+    }
+
+    function cloneSurfaceNode(src, scrolls) {
+      if (src.nodeType === 3) return src.cloneNode(false);
+      if (src.nodeType !== 1) return null;
+      var tag = src.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE" || src.hasAttribute("data-kui-surface")) {
+        return null;
+      }
+      var copy = src.cloneNode(false);
+      copy.removeAttribute("id");
+      copy.removeAttribute("autofocus");
+      if (tag === "INPUT") {
+        copy.value = src.value;
+        copy.checked = src.checked;
+      } else if (tag === "CANVAS") {
+        try {
+          var ctx = copy.getContext("2d");
+          if (ctx) ctx.drawImage(src, 0, 0);
+        } catch (e) {}
+      }
+      if (src.scrollTop !== 0 || src.scrollLeft !== 0) {
+        scrolls.push([copy, src.scrollLeft, src.scrollTop]);
+      }
+      if (!src.hasAttribute("hidden")) {
+        var closedDetails = tag === "DETAILS" && !src.hasAttribute("open");
+        for (var ch = src.firstChild; ch; ch = ch.nextSibling) {
+          if (closedDetails && ch.nodeName !== "SUMMARY") continue;
+          var clonedChild = cloneSurfaceNode(ch, scrolls);
+          if (clonedChild) copy.appendChild(clonedChild);
+        }
+      }
+      return copy;
+    }
+
+    function freezeOutgoingSurface(fromTheme, triggerEl) {
+      if (!document.body || typeof document.body.animate !== "function") return null;
+      var layer = document.createElement("div");
+      layer.setAttribute("data-kui-surface", fromTheme);
+      layer.setAttribute("data-kui-frozen", fromTheme);
+      layer.setAttribute("inert", "");
+      layer.setAttribute("aria-hidden", "true");
+      var vp = document.createElement("div");
+      vp.className = "kui-frozen-viewport";
+      var scrolls = [];
+      var children = document.body.children;
+      for (var i = 0; i < children.length; i++) {
+        var node = cloneSurfaceNode(children[i], scrolls);
+        if (node) vp.appendChild(node);
+      }
+      if (triggerEl) {
+        var h = window.innerHeight || 1;
+        var w = rootEl.clientWidth || window.innerWidth || 1;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '">' +
+          '<mask id="cuts"><rect width="100%" height="100%" fill="white"/>' + openingMaskPath(triggerEl) + '</mask>' +
+          '<rect width="100%" height="100%" fill="white" mask="url(#cuts)"/></svg>';
+        vp.style.maskImage = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+        vp.style.webkitMaskImage = vp.style.maskImage;
+      }
+      layer.appendChild(vp);
+      document.body.appendChild(layer);
+      vp.scrollTo(window.scrollX || 0, window.scrollY || 0);
+      scrolls.forEach(function (item) {
+        item[0].scrollLeft = item[1];
+        item[0].scrollTop = item[2];
+      });
+      var opts = { duration: 380, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" };
+      var a1 = layer.animate({ transform: ["translateX(0%)", "translateX(100%)"] }, opts);
+      var a2 = vp.animate({ transform: ["translateX(0%)", "translateX(-100%)"] }, opts);
+      return { layer: layer, animations: [a1, a2] };
+    }
+
+    function watchWipe(anim, ep, reversing, dark) {
+      if (!anim || !anim.finished) { releaseWipe(); return; }
+      anim.finished.then(function () {
+        if (ep !== epochCounter) return;
+        if (reversing) applyThemeAttr(dark);
+        if (ep === epochCounter) releaseWipe();
+      }).catch(function () {});
+    }
+
+    function moveToTheme(dark, triggerEl) {
+      if (dark === themeIntent()) return;
+      var ep = ++epochCounter;
+      if (wipeState) {
+        wipeState.intent = dark;
+        var reversing = dark !== wipeState.to;
+        wipeState.animations.forEach(function (a) {
+          a.playbackRate = reversing ? -1 : 1;
+          a.play();
+        });
+        showIconIntent(dark);
+        if (!reversing && isDarkNow() !== dark) applyThemeAttr(dark);
+        watchWipe(wipeState.animations[0], ep, reversing, dark);
+        return;
+      }
+      if (isReducedMotion() || document.hidden) {
+        applyThemeAttr(dark);
+        return;
+      }
+      var frozen = freezeOutgoingSurface(themeName(!dark), triggerEl);
+      if (!frozen) {
+        applyThemeAttr(dark);
+        return;
+      }
+      wipeState = { layer: frozen.layer, animations: frozen.animations, to: dark, intent: dark };
+      rootEl.setAttribute("data-kui-theme-transition", "playing");
+      applyThemeAttr(dark);
+      showIconIntent(dark);
+      watchWipe(frozen.animations[0], ep, false, dark);
+    }
+
+    function chooseTheme(dark, triggerEl) {
+      try {
+        localStorage.setItem("theme", themeName(dark));
+        localStorage.setItem("k-docs-theme", themeName(dark));
+      } catch (e) {}
+      moveToTheme(dark, triggerEl);
+    }
+
+    document.addEventListener("pointerdown", function (e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      var btn = e.target.closest && e.target.closest("[data-theme-toggle]");
+      if (!btn) return;
+      try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+      var prior = themeIntent();
+      chooseTheme(!prior, btn);
+      pressState = { owner: btn, prior: prior, pointerId: e.pointerId };
     });
 
-    pop.addEventListener("click", function (e) {
-      var sw = e.target.closest(".accent-swatch");
-      if (!sw) return;
-      var val = sw.getAttribute("data-accent-val");
-      document.documentElement.setAttribute("data-accent", val);
-      try {
-        localStorage.setItem("k-docs-accent", val);
-        localStorage.setItem("kui-accent", val);
-      } catch (err) {}
-      syncActive();
+    ["pointerup", "lostpointercapture", "pointercancel"].forEach(function (evName) {
+      document.addEventListener(evName, function (e) {
+        if (!pressState || e.pointerId !== pressState.pointerId) return;
+        var st = pressState;
+        pressState = null;
+        if (evName === "pointerup") {
+          var r = st.owner.getBoundingClientRect();
+          var inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+          if (!inside) chooseTheme(st.prior, st.owner);
+        } else if (evName === "pointercancel") {
+          chooseTheme(st.prior, st.owner);
+        }
+      });
     });
 
     document.addEventListener("click", function (e) {
-      if (!pop.contains(e.target) && e.target !== btn) {
-        pop.classList.remove("open");
-        btn.setAttribute("aria-expanded", "false");
+      var btn = e.target.closest && e.target.closest("[data-theme-toggle]");
+      if (!btn) return;
+      if (e.detail === 0) {
+        chooseTheme(!themeIntent(), btn);
       }
     });
   }
 
+  // ---------- KUI Accent Presets + Custom 2D HSV Editor + Language Menu (accent.rs + shell.rs 1:1) ----------
+  var KUI_PRESETS = [
+    ["neutral", 0x000000, 0xffffff],
+    ["blue", 0x245bc4, 0x8bb4ff],
+    ["violet", 0x7142b6, 0xbc9cff],
+    ["teal", 0x08776d, 0x68d4c4],
+    ["rose", 0xb93c67, 0xff94b3],
+    ["amber", 0x955a08, 0xf4be69]
+  ];
+
+  function parseHexRgb(val) {
+    if (!val) return null;
+    var d = val.trim().replace(/^#/, "");
+    if (!/^[0-9a-fA-F]+$/.test(d)) return null;
+    var n = parseInt(d, 16);
+    if (d.length === 3) return ((n & 0xf00) * 0x1100) | ((n & 0xf0) * 0x110) | ((n & 0xf) * 0x11);
+    if (d.length === 6) return n;
+    return null;
+  }
+  function rgbToHex(rgb) {
+    return "#" + ("000000" + (rgb >>> 0).toString(16)).slice(-6);
+  }
+  function contrastInk(rgb) {
+    var chans = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255].map(function (v) {
+      var c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return (chans[0] * 0.2126 + chans[1] * 0.7152 + chans[2] * 0.0722) > 0.179129 ? "#000000" : "#ffffff";
+  }
+  function rgbToHsv(rgb, fallbackH) {
+    var r = ((rgb >> 16) & 255) / 255, g = ((rgb >> 8) & 255) / 255, b = (rgb & 255) / 255;
+    var v = Math.max(r, g, b), d = v - Math.min(r, g, b);
+    var h = fallbackH || 0;
+    if (d !== 0) {
+      var sec = v === r ? (g - b) / d : (v === g ? 2 + (b - r) / d : 4 + (r - g) / d);
+      h = ((sec * 60) % 360 + 360) % 360;
+    }
+    return { h: h, s: v === 0 ? 0 : d / v, v: v };
+  }
+  function hsvToRgb(hsv) {
+    var c = hsv.s * hsv.v;
+    var sec = ((hsv.h % 360) + 360) % 360 / 60;
+    var x = c * (1 - Math.abs((sec % 2) - 1));
+    var idx = Math.floor(sec) % 6;
+    var arr = idx === 0 ? [c, x, 0] : idx === 1 ? [x, c, 0] : idx === 2 ? [0, c, x] :
+              idx === 3 ? [0, x, c] : idx === 4 ? [x, 0, c] : [c, 0, x];
+    var m = hsv.v - c;
+    return (Math.round((arr[0] + m) * 255) << 16) | (Math.round((arr[1] + m) * 255) << 8) | Math.round((arr[2] + m) * 255);
+  }
+
+  function closeShellMenus(restoreFocus, closeAccentEditorCb) {
+    [["[data-accent-trigger]", "[data-accent-menu]"], ["[data-lang-trigger]", "[data-lang-menu]"]].forEach(function (pair) {
+      var trig = document.querySelector(pair[0]);
+      var menu = document.querySelector(pair[1]);
+      if (!trig || trig.getAttribute("aria-expanded") !== "true") return;
+      trig.setAttribute("aria-expanded", "false");
+      if (restoreFocus) trig.focus();
+      if (pair[1] === "[data-accent-menu]") {
+        if (menu) menu.setAttribute("inert", "");
+        if (closeAccentEditorCb) closeAccentEditorCb();
+      } else if (menu) {
+        menu.setAttribute("hidden", "");
+      }
+    });
+  }
+
+  function initAccent() {
+    var rootEl = document.documentElement;
+    var picker = document.querySelector("[data-accent-picker]");
+    var trig = document.querySelector("[data-accent-trigger]");
+    var menu = document.querySelector("[data-accent-menu]");
+    if (!picker || !trig || !menu) return;
+
+    var saved = "neutral";
+    var customRgb = 0x245bc4;
+    try {
+      saved = localStorage.getItem("kui-accent") || localStorage.getItem("k-docs-accent") || rootEl.getAttribute("data-accent") || "neutral";
+      var sc = localStorage.getItem("kui-custom-accent");
+      var parsedCustom = parseHexRgb(sc) !== null ? parseHexRgb(sc) : parseHexRgb(saved);
+      if (parsedCustom !== null) customRgb = parsedCustom;
+    } catch (e) {}
+
+    var state = { committed: saved, custom: customRgb, draft: null, animId: 0 };
+
+    function endpointFor(val) {
+      for (var i = 0; i < KUI_PRESETS.length; i++) {
+        if (KUI_PRESETS[i][0] === val) return [KUI_PRESETS[i][1], KUI_PRESETS[i][2], val === "neutral" ? 0 : 16];
+      }
+      var rgb = parseHexRgb(val);
+      return rgb !== null ? [rgb, rgb, 16] : null;
+    }
+
+    function applyAccentValue(val, animate) {
+      var ep = endpointFor(val);
+      if (!ep) return;
+      var prevEp = endpointFor(rootEl.getAttribute("data-accent") || "neutral") || ep;
+      rootEl.setAttribute("data-accent", val);
+      var custom = parseHexRgb(val);
+      if (custom !== null) {
+        rootEl.style.setProperty("--custom-accent", rgbToHex(custom));
+        rootEl.style.setProperty("--custom-ink", contrastInk(custom));
+      } else {
+        rootEl.style.removeProperty("--custom-accent");
+        rootEl.style.removeProperty("--custom-ink");
+      }
+      var token = ++state.animId;
+      if (!animate || isReducedMotion() || document.hidden || (prevEp[0] === ep[0] && prevEp[1] === ep[1])) {
+        ["--accent-light", "--accent-dark", "--ink-light", "--ink-dark", "--accent-wash"].forEach(function (k) {
+          rootEl.style.removeProperty(k);
+        });
+        return;
+      }
+      var start = performance.now();
+      function frame(now) {
+        if (token !== state.animId) return;
+        var t = Math.min(1, (now - start) / 180);
+        var e = 1 - Math.pow(1 - t, 3);
+        if (t >= 1) {
+          ["--accent-light", "--accent-dark", "--ink-light", "--ink-dark", "--accent-wash"].forEach(function (k) {
+            rootEl.style.removeProperty(k);
+          });
+          return;
+        }
+        var lRgb = (lerpU8((prevEp[0] >> 16) & 255, (ep[0] >> 16) & 255, e) << 16) |
+                   (lerpU8((prevEp[0] >> 8) & 255, (ep[0] >> 8) & 255, e) << 8) |
+                   lerpU8(prevEp[0] & 255, ep[0] & 255, e);
+        var dRgb = (lerpU8((prevEp[1] >> 16) & 255, (ep[1] >> 16) & 255, e) << 16) |
+                   (lerpU8((prevEp[1] >> 8) & 255, (ep[1] >> 8) & 255, e) << 8) |
+                   lerpU8(prevEp[1] & 255, ep[1] & 255, e);
+        rootEl.style.setProperty("--accent-light", rgbToHex(lRgb));
+        rootEl.style.setProperty("--accent-dark", rgbToHex(dRgb));
+        rootEl.style.setProperty("--ink-light", contrastInk(lRgb));
+        rootEl.style.setProperty("--ink-dark", contrastInk(dRgb));
+        rootEl.style.setProperty("--accent-wash", (prevEp[2] + (ep[2] - prevEp[2]) * e).toFixed(1) + "%");
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function markSelected() {
+      var which = state.committed.charAt(0) === "#" ? "custom" : state.committed;
+      var sw = document.querySelector("[data-custom-swatch]");
+      if (sw) sw.style.setProperty("--saved-custom", rgbToHex(state.custom));
+      document.querySelectorAll("[data-accent-value]").forEach(function (el) {
+        var sel = el.getAttribute("data-accent-value") === which;
+        el.setAttribute("aria-checked", sel ? "true" : "false");
+      });
+    }
+
+    function commitAccent(val) {
+      if (!endpointFor(val)) return;
+      state.committed = val;
+      var parsed = parseHexRgb(val);
+      if (parsed !== null) {
+        state.custom = parsed;
+        try { localStorage.setItem("kui-custom-accent", val); } catch (e) {}
+      }
+      try {
+        localStorage.setItem("kui-accent", val);
+        localStorage.setItem("k-docs-accent", val);
+      } catch (e) {}
+      applyAccentValue(val, true);
+      markSelected();
+    }
+
+    function setHexValid(ok) {
+      var inp = document.querySelector("[data-hex-input]");
+      var err = document.querySelector("[data-hex-error]");
+      var app = document.querySelector("[data-custom-apply]");
+      if (inp) inp.setAttribute("aria-invalid", ok ? "false" : "true");
+      if (err) { if (ok) err.setAttribute("hidden", ""); else err.removeAttribute("hidden"); }
+      if (app) { if (ok) app.removeAttribute("disabled"); else app.setAttribute("disabled", ""); }
+    }
+
+    function renderEditor(hsv, keepInput) {
+      var panel = document.querySelector("[data-custom-accent-editor]");
+      if (!panel) return;
+      state.draft = hsv;
+      var hexVal = rgbToHex(hsvToRgb(hsv));
+      panel.style.setProperty("--hue", String(hsv.h));
+      panel.style.setProperty("--saturation", (100 * hsv.s) + "%");
+      panel.style.setProperty("--top", (100 * (1 - hsv.v)) + "%");
+      panel.style.setProperty("--draft", hexVal);
+      var hexInp = document.querySelector("[data-hex-input]");
+      if (!keepInput && hexInp) hexInp.value = hexVal.toUpperCase();
+      [["hue", hsv.h, "°"], ["saturation", 100 * hsv.s, "%"], ["brightness", 100 * hsv.v, "%"]].forEach(function (row) {
+        var n = String(Math.round(row[1]));
+        var rInp = document.querySelector("[data-" + row[0] + "]");
+        var rTxt = document.querySelector("[data-" + row[0] + "-text]");
+        if (rInp) rInp.value = n;
+        if (rTxt) rTxt.textContent = n + row[2];
+      });
+      setHexValid(true);
+      applyAccentValue(hexVal, false);
+    }
+
+    function openEditor() {
+      picker.setAttribute("data-editing", "");
+      menu.setAttribute("inert", "");
+      var ed = document.querySelector("[data-custom-accent-editor]");
+      if (ed) ed.removeAttribute("hidden");
+      renderEditor(rgbToHsv(state.custom, 0), false);
+    }
+
+    function closeEditor() {
+      var hadDraft = !!state.draft;
+      state.draft = null;
+      if (hadDraft) applyAccentValue(state.committed, true);
+      picker.removeAttribute("data-editing");
+      var ed = document.querySelector("[data-custom-accent-editor]");
+      if (ed) ed.setAttribute("hidden", "");
+    }
+    window.__kCloseAccentEditor = closeEditor;
+
+    applyAccentValue(state.committed, false);
+    markSelected();
+
+    trig.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (trig.getAttribute("aria-expanded") === "true") {
+        closeShellMenus(true, closeEditor);
+      } else {
+        closeShellMenus(false, closeEditor);
+        trig.setAttribute("aria-expanded", "true");
+        menu.removeAttribute("inert");
+        var cur = menu.querySelector('[data-accent-value][aria-checked="true"]') || menu.querySelector("[data-accent-value]");
+        if (cur) cur.focus();
+      }
+    });
+
+    picker.addEventListener("click", function (e) {
+      var opt = e.target.closest("[data-accent-value]");
+      if (opt) {
+        var v = opt.getAttribute("data-accent-value");
+        if (v === "custom") openEditor();
+        else { commitAccent(v); closeShellMenus(true, closeEditor); }
+        return;
+      }
+      if (e.target.closest("[data-custom-back]")) {
+        closeEditor();
+        menu.removeAttribute("inert");
+        var co = menu.querySelector('[data-accent-value="custom"]');
+        if (co) co.focus();
+      } else if (e.target.closest("[data-custom-cancel]")) {
+        closeShellMenus(true, closeEditor);
+      } else if (e.target.closest("[data-custom-apply]")) {
+        var hi = document.querySelector("[data-hex-input]");
+        var rgb = hi ? parseHexRgb(hi.value) : null;
+        if (rgb !== null) {
+          state.draft = null;
+          commitAccent(rgbToHex(rgb));
+          closeShellMenus(true, closeEditor);
+        }
+      }
+    });
+
+    picker.addEventListener("input", function (e) {
+      if (!state.draft) return;
+      var t = e.target;
+      var hsv = { h: state.draft.h, s: state.draft.s, v: state.draft.v };
+      if (t.hasAttribute("data-hex-input")) {
+        var rgb = parseHexRgb(t.value);
+        if (rgb !== null) renderEditor(rgbToHsv(rgb, hsv.h), true);
+        else setHexValid(false);
+      } else if (t.hasAttribute("data-hue")) {
+        hsv.h = parseFloat(t.value) || 0;
+        renderEditor(hsv, false);
+      } else if (t.hasAttribute("data-saturation")) {
+        hsv.s = (parseFloat(t.value) || 0) / 100;
+        renderEditor(hsv, false);
+      } else if (t.hasAttribute("data-brightness")) {
+        hsv.v = (parseFloat(t.value) || 0) / 100;
+        renderEditor(hsv, false);
+      }
+    });
+
+    var draggingSv = false;
+    var svPlane = picker.querySelector("[data-sv-surface]");
+    if (svPlane) {
+      var updateSvFromPointer = function (e) {
+        if (!state.draft) return;
+        var rect = svPlane.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        var s = clamp01((e.clientX - rect.left) / rect.width);
+        var v = clamp01(1 - (e.clientY - rect.top) / rect.height);
+        renderEditor({ h: state.draft.h, s: s, v: v }, false);
+      };
+      svPlane.addEventListener("pointerdown", function (e) {
+        draggingSv = true;
+        try { svPlane.setPointerCapture(e.pointerId); } catch (err) {}
+        updateSvFromPointer(e);
+      });
+      svPlane.addEventListener("pointermove", function (e) {
+        if (draggingSv) updateSvFromPointer(e);
+      });
+      ["pointerup", "lostpointercapture", "pointercancel"].forEach(function (ev) {
+        svPlane.addEventListener(ev, function () { draggingSv = false; });
+      });
+    }
+  }
+
   function initLanguageDropdown() {
-    var btn = document.getElementById("k-lang-btn");
-    var pop = document.getElementById("k-lang-popover");
+    var btn = document.querySelector("[data-lang-trigger]");
+    var pop = document.querySelector("[data-lang-menu]");
     if (!btn || !pop) return;
 
     applyLocale(getActiveLang());
 
     btn.addEventListener("click", function (e) {
       e.stopPropagation();
-      var accPop = document.getElementById("k-accent-popover");
-      if (accPop) accPop.classList.remove("open");
-      var open = pop.classList.toggle("open");
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (btn.getAttribute("aria-expanded") === "true") {
+        closeShellMenus(true, window.__kCloseAccentEditor);
+      } else {
+        closeShellMenus(false, window.__kCloseAccentEditor);
+        btn.setAttribute("aria-expanded", "true");
+        pop.removeAttribute("hidden");
+        var activeOpt = pop.querySelector('.lang-option[aria-checked="true"]') || pop.querySelector(".lang-option");
+        if (activeOpt) activeOpt.focus();
+      }
     });
 
     pop.addEventListener("click", function (e) {
@@ -217,20 +677,234 @@
       var pageLang = document.documentElement.getAttribute("data-page-lang") || "en";
 
       try { localStorage.setItem("k-docs-lang", targetLang); } catch (err) {}
-      pop.classList.remove("open");
-      btn.setAttribute("aria-expanded", "false");
+      closeShellMenus(false, window.__kCloseAccentEditor);
 
       if (isPaired && targetLang !== pageLang && targetHref) {
+        e.preventDefault();
         window.location.href = targetHref;
         return;
       }
+      e.preventDefault();
       applyLocale(targetLang);
     });
 
-    document.addEventListener("click", function (e) {
-      if (!pop.contains(e.target) && e.target !== btn) {
-        pop.classList.remove("open");
-        btn.setAttribute("aria-expanded", "false");
+    document.addEventListener("pointerdown", function (e) {
+      if (!e.target.closest || !e.target.closest("[data-accent-picker],[data-lang]")) {
+        closeShellMenus(false, window.__kCloseAccentEditor);
+      }
+    }, true);
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        if ((btn.getAttribute("aria-expanded") === "true") ||
+            (document.querySelector("[data-accent-trigger]") && document.querySelector("[data-accent-trigger]").getAttribute("aria-expanded") === "true")) {
+          e.preventDefault();
+          closeShellMenus(true, window.__kCloseAccentEditor);
+        }
+      }
+    });
+  }
+
+  // ---------- Kense Topbar Mega-Popovers, Island Bounce & Logo Springs (company/nav.rs 1:1) ----------
+  function initKenseMegaNav() {
+    var cluster = document.querySelector("[data-kense-nav-cluster]");
+    var veil = document.querySelector("[data-kense-nav-veil]");
+    if (!cluster) return;
+
+    var openKey = null;
+    var closeTimer = null;
+    var islandTimer = null;
+    var springs = [];
+    var rafId = 0;
+    var lastMs = 0;
+
+    function clearCloseTimer() {
+      if (closeTimer !== null) { clearTimeout(closeTimer); closeTimer = null; }
+    }
+
+    function pulseIsland() {
+      if (isReducedMotion()) return;
+      if (islandTimer !== null) clearTimeout(islandTimer);
+      cluster.setAttribute("data-island-press", "");
+      islandTimer = setTimeout(function () {
+        cluster.removeAttribute("data-island-press");
+        islandTimer = null;
+      }, 150);
+    }
+
+    function clearColHighlights(scope) {
+      scope.querySelectorAll("[data-mega-col]").forEach(function (col) {
+        col.removeAttribute("data-has-highlight");
+        var hl = col.querySelector(".kense-mega-highlight");
+        if (hl) hl.style.opacity = "0";
+      });
+    }
+
+    function updateColHighlight(entry) {
+      var col = entry.closest("[data-mega-col]");
+      if (!col) return;
+      var panel = col.closest(".kense-mega-panel");
+      if (panel) {
+        panel.querySelectorAll("[data-mega-col]").forEach(function (other) {
+          if (other !== col) {
+            other.removeAttribute("data-has-highlight");
+            var ohl = other.querySelector(".kense-mega-highlight");
+            if (ohl) ohl.style.opacity = "0";
+          }
+        });
+      }
+      var hl = col.querySelector(".kense-mega-highlight");
+      if (!hl) return;
+      var wasActive = col.hasAttribute("data-has-highlight");
+      var cr = col.getBoundingClientRect();
+      var er = entry.getBoundingClientRect();
+      var x = er.left - cr.left;
+      var y = er.top - cr.top;
+      if (!wasActive) hl.style.transition = "opacity 0.14s ease";
+      col.setAttribute("data-has-highlight", "");
+      hl.style.width = er.width.toFixed(1) + "px";
+      hl.style.height = er.height.toFixed(1) + "px";
+      hl.style.transform = "translate3d(" + x.toFixed(1) + "px," + y.toFixed(1) + "px,0)";
+      if (!wasActive) {
+        void hl.offsetWidth;
+        hl.style.removeProperty("transition");
+      }
+      hl.style.opacity = "1";
+    }
+
+    function tickSprings(now) {
+      rafId = 0;
+      if (isReducedMotion() || springs.length === 0) {
+        springs.forEach(function (s) { s.el.style.removeProperty("transform"); });
+        springs.length = 0;
+        lastMs = 0;
+        return;
+      }
+      var dt = lastMs === 0 ? 0.016 : Math.max(0.001, Math.min(0.04, (now - lastMs) / 1000));
+      lastMs = now;
+      var k = 720, c = 34;
+      for (var i = springs.length - 1; i >= 0; i--) {
+        var s = springs[i];
+        var acc = -k * (s.scale - 1) - c * s.vel;
+        s.vel += acc * dt;
+        s.scale = Math.max(0.76, Math.min(1.18, s.scale + s.vel * dt));
+        if (Math.abs(s.scale - 1) < 0.002 && Math.abs(s.vel) < 0.02) {
+          s.el.style.removeProperty("transform");
+          springs.splice(i, 1);
+        } else {
+          s.el.style.transform = "scale(" + s.scale.toFixed(4) + ")";
+        }
+      }
+      if (springs.length > 0) rafId = requestAnimationFrame(tickSprings);
+      else lastMs = 0;
+    }
+
+    function kickLogo(logo) {
+      if (isReducedMotion()) return;
+      var found = null;
+      for (var i = 0; i < springs.length; i++) {
+        if (springs[i].el === logo) { found = springs[i]; break; }
+      }
+      if (found) found.vel = -4.2;
+      else springs.push({ el: logo, scale: 0.94, vel: -4.2 });
+      if (!rafId) rafId = requestAnimationFrame(tickSprings);
+    }
+
+    function setMenu(key) {
+      clearCloseTimer();
+      var next = key || null;
+      if (openKey === next) return;
+      if (next) {
+        closeShellMenus(false, window.__kCloseAccentEditor);
+        pulseIsland();
+      }
+      openKey = next;
+      if (next) cluster.setAttribute("data-menu-active", "");
+      else cluster.removeAttribute("data-menu-active");
+
+      cluster.querySelectorAll("[data-kense-menu-toggle]").forEach(function (btn) {
+        btn.setAttribute("aria-expanded", btn.getAttribute("data-kense-menu-toggle") === next ? "true" : "false");
+      });
+      cluster.querySelectorAll("[data-kense-mega]").forEach(function (panel) {
+        var active = panel.getAttribute("data-kense-mega") === next;
+        if (active) {
+          panel.setAttribute("data-open", "");
+          panel.removeAttribute("inert");
+          panel.setAttribute("aria-hidden", "false");
+        } else {
+          panel.removeAttribute("data-open");
+          panel.setAttribute("inert", "");
+          panel.setAttribute("aria-hidden", "true");
+          clearColHighlights(panel);
+        }
+      });
+      if (veil) {
+        if (next) veil.setAttribute("data-open", "");
+        else veil.removeAttribute("data-open");
+      }
+    }
+
+    cluster.addEventListener("pointerover", function (e) {
+      if (e.pointerType === "touch") return;
+      clearCloseTimer();
+      var btn = e.target.closest && e.target.closest("[data-kense-menu-toggle]");
+      if (btn) {
+        clearColHighlights(cluster);
+        if ((window.innerWidth || 1024) >= 760) setMenu(btn.getAttribute("data-kense-menu-toggle"));
+        return;
+      }
+      if (e.target.closest && e.target.closest(".company-nav-link")) {
+        setMenu(null);
+        return;
+      }
+      var entry = e.target.closest && e.target.closest("[data-mega-entry]");
+      if (entry) {
+        updateColHighlight(entry);
+        var logo = entry.querySelector("[data-mega-logo]");
+        if (logo) kickLogo(logo);
+      } else {
+        clearColHighlights(cluster);
+      }
+    });
+
+    cluster.addEventListener("pointerleave", function (e) {
+      if (e.pointerType === "touch") return;
+      clearColHighlights(cluster);
+      if (!openKey) return;
+      clearCloseTimer();
+      closeTimer = setTimeout(function () { setMenu(null); }, 175);
+    });
+
+    cluster.addEventListener("pointerdown", function (e) {
+      if (e.target.closest && e.target.closest(".company-nav-link")) {
+        pulseIsland();
+      }
+    });
+
+    cluster.addEventListener("click", function (e) {
+      var btn = e.target.closest && e.target.closest("[data-kense-menu-toggle]");
+      if (btn) {
+        e.preventDefault();
+        var k = btn.getAttribute("data-kense-menu-toggle");
+        setMenu(openKey === k ? null : k);
+        return;
+      }
+      if (e.target.closest && e.target.closest(".kense-mega-panel a")) {
+        setMenu(null);
+      }
+    });
+
+    if (veil) veil.addEventListener("click", function () { setMenu(null); });
+    document.addEventListener("pointerdown", function (e) {
+      if (openKey && !cluster.contains(e.target)) setMenu(null);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && openKey) {
+        var k = openKey;
+        e.preventDefault();
+        setMenu(null);
+        var btn = cluster.querySelector('[data-kense-menu-toggle="' + k + '"]');
+        if (btn) btn.focus();
       }
     });
   }
@@ -2382,6 +3056,7 @@
   function init() {
     initTheme();
     initAccent();
+    initKenseMegaNav();
     initMobileNav();
     enhanceCodeBlocks();
     enhanceTables();

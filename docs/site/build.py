@@ -25,6 +25,7 @@ SITE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SITE))
 if SITE not in sys.path:
     sys.path.insert(0, SITE)
+from kui_shell import render_actions, render_topnav_island
 from landing import (
     render_guide_bot,
     render_landing,
@@ -287,23 +288,7 @@ def build_sidebar_groups():
 
 def render_topnav(root, out_url):
     zh_mode = is_zh_page(out_url)
-    links = []
-    for en_lbl, zh_lbl, en_tgt, zh_tgt, active_set in TOPNAV_ITEMS:
-        is_cur = out_url in active_set
-        if en_lbl == "Samples" and out_url.startswith("samples/"):
-            is_cur = True
-        elif en_lbl == "Diagrams" and (out_url.startswith("docs/design/") or out_url.startswith("docs/zh/design/")):
-            is_cur = True
-        elif en_lbl == "Benchmarks" and (out_url.startswith("bench/") or out_url.startswith("docs/zh/bench/")):
-            is_cur = True
-        cur_attr = ' aria-current="true"' if is_cur else ""
-        href = zh_tgt if zh_mode else en_tgt
-        txt = zh_lbl if zh_mode else en_lbl
-        links.append(
-            f'<a href="{root}{href}" data-en-href="{root}{en_tgt}" data-zh-href="{root}{zh_tgt}" '
-            f'data-en="{html.escape(en_lbl)}" data-zh="{html.escape(zh_lbl)}"{cur_attr}>{html.escape(txt)}</a>'
-        )
-    return '<nav class="company-nav" data-k-pill-bar="topnav" aria-label="Primary sections"><span class="k-pill-indicator company-nav-pill" aria-hidden="true"></span>' + "".join(links) + "</nav>"
+    return render_topnav_island(root, out_url, zh_mode, TOPNAV_ITEMS)
 
 
 def render_sidebar(root, out_url, groups):
@@ -346,25 +331,8 @@ def render_lang_dropdown(root, out_url):
     zh_mode = is_zh_page(out_url)
     has_pair = (out_url in EN_TO_ZH) or (out_url in ZH_TO_EN)
     en_href = root + url_quote_rel(ZH_TO_EN[out_url]) if out_url in ZH_TO_EN else (root + url_quote_rel(out_url) if not zh_mode else root + "index.html")
-    zh_href = root + url_quote_rel(EN_TO_ZH[out_url]) if out_url in EN_TO_ZH else (root + url_quote_rel(out_url) if zh_mode else root + "docs/zh/index.html")
-    cur_label = "简体中文" if zh_mode else "English"
-    en_sel = "false" if zh_mode else "true"
-    zh_sel = "true" if zh_mode else "false"
-    check_svg = '<svg class="lang-check" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5"/></svg>'
-    return (
-        f'<div class="lang-wrap">'
-        f'<button type="button" class="cta-chip" id="k-lang-btn" aria-haspopup="true" aria-expanded="false" '
-        f'title="Switch language / 切换语言">'
-        f'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2.5 8h11M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12"/></svg>'
-        f'<span class="lang-btn-label" data-en="English" data-zh="简体中文">{cur_label}</span>'
-        f'<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>'
-        f'</button>'
-        f'<div class="lang-popover" id="k-lang-popover" role="menu" aria-label="Language">'
-        f'<button type="button" class="lang-option" role="menuitemradio" data-lang-val="en" data-target-href="{en_href}" data-paired="{"true" if has_pair else "false"}" aria-checked="{en_sel}"><span>English</span>{check_svg}</button>'
-        f'<button type="button" class="lang-option" role="menuitemradio" data-lang-val="zh" data-target-href="{zh_href}" data-paired="{"true" if has_pair else "false"}" aria-checked="{zh_sel}"><span>简体中文</span>{check_svg}</button>'
-        f'</div>'
-        f'</div>'
-    )
+    zh_href = root + url_quote_rel(EN_TO_ZH[out_url]) if out_url in EN_TO_ZH else (root + url_quote_rel(out_url) if zh_mode else root + "README.zh-CN.html")
+    return render_actions(root, out_url, zh_mode, has_pair, en_href, zh_href)
 
 
 def render_hero(root, is_zh):
@@ -727,7 +695,7 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
     raw = raw.replace("<!--KUI_TOPNAV-->", render_topnav(root, out_url))
-    raw = raw.replace("<!--KUI_LANG_DROPDOWN-->", render_lang_dropdown(root, out_url))
+    raw = raw.replace("<!--KUI_ACTIONS-->", render_lang_dropdown(root, out_url))
     raw = raw.replace("<!--KUI_SIDEBAR-->", render_sidebar(root, out_url, groups))
     raw = raw.replace("<!--KUI_LANDING-->", render_landing(root, zh_mode) if is_home else "")
     raw = raw.replace("<!--KUI_GUIDE_BOT-->", render_guide_bot(root, zh_mode, is_home=is_home))
