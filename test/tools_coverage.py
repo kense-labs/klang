@@ -40,9 +40,9 @@ def check_tools_coverage(exe: Path):
         env["K_HOME"] = str(khome)
 
         prog = root / "hello.k"
-        prog.write_text("fn main() { print(42); }\n", encoding="utf-8")
+        prog.write_text("fn main() { print(42); }\n", encoding="utf-8", newline="\n")
         prog2 = root / "hello2.k"
-        prog2.write_text("fn main() { print(99); }\n", encoding="utf-8")
+        prog2.write_text("fn main() { print(99); }\n", encoding="utf-8", newline="\n")
 
         # 1. Builtin link flags (`--gfx-link`, `--physics-link`, invalid)
         r_tc0 = run_k(exe, ["toolchain", "--json"], env=env)
@@ -163,7 +163,7 @@ def check_tools_coverage(exe: Path):
         hello_bin = root / ("hello.exe" if os.name == "nt" else "hello")
         assert r.returncode == 0 and hello_bin.is_file(), r
         lib_prog = root / "libhello.k"
-        lib_prog.write_text("export fn add_exp(a: i64, b: i64) -> i64 { a + b }\n", encoding="utf-8")
+        lib_prog.write_text("export fn add_exp(a: i64, b: i64) -> i64 { a + b }\n", encoding="utf-8", newline="\n")
         r = run_k(exe, ["build", "--shared", str(lib_prog)], cwd=root, env=env)
         assert r.returncode == 0, r
         env_cpath = env.copy()
@@ -305,11 +305,12 @@ def check_tools_coverage(exe: Path):
         bad_hdr_dir = root / "bad_hdr_prog"
         bad_hdr_dir.mkdir()
         bad_c_prog = bad_hdr_dir / "bad_hdr.k"
-        bad_c_prog.write_text("extern fn ext_f() -> i64;\nfn main() { print(ext_f()); }\n", encoding="utf-8")
+        bad_c_prog.write_text("extern fn ext_f() -> i64;\nfn main() { print(ext_f()); }\n", encoding="utf-8", newline="\n")
         (bad_hdr_dir / "bad_hdr.build").write_text(
             'c_flags_cc = ["-Werror=unknown-warning-cov-999"];\n'
             'c_flags_msvc = ["/unknown-flag-cov-999"];\n',
             encoding="utf-8",
+            newline="\n",
         )
         env_cold = env.copy()
         env_cold["K_HOME"] = str(root / "khome_cold_fail")

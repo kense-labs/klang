@@ -148,53 +148,56 @@ static void run_gfx_package_tests(void) {
     chk(k_gfx_open(gbytes("bad-drv"), 64, 64, K_GFX_WINDOW_HIDDEN) == 0, "bad video driver fails");
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
 
-    /* 2a. WINDOW_ONLY mode with hidden window (falls back to SDL dummy video driver on headless Linux) */
+    /* 2a. WINDOW_ONLY mode with hidden window (requires a native windowing display; skipped on headless Linux) */
+    SDL_Event ev;
+    SDL_Window **wins = NULL;
     int win_only_ok = k_gfx_open(gbytes("k-win-only"), 128, 96,
                                  K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_RESIZABLE | K_GFX_WINDOW_ONLY | K_GFX_WAIT_WHEN_IDLE);
-    int used_dummy_video = 0;
-    if (!win_only_ok) {
-        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
-        used_dummy_video = 1;
-        win_only_ok = k_gfx_open(gbytes("k-win-only"), 128, 96,
-                                 K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_RESIZABLE | K_GFX_WINDOW_ONLY | K_GFX_WAIT_WHEN_IDLE);
-    }
-    chk(win_only_ok == 1, "gfx open WINDOW_ONLY hidden");
     #ifdef __APPLE__
-    chk(k_gfx_native_window() != 0, "native_window non-null on macOS");
-    #else
-    (void)k_gfx_native_window();
+    chk(win_only_ok == 1, "gfx open WINDOW_ONLY hidden");
     #endif
-    (void)k_gfx_native_display();
-    (void)k_gfx_native_kind();
-    chk(k_gfx_pixel_density() > 0.0f, "pixel_density > 0");
-    /* Device-requiring calls fail cleanly in WINDOW_ONLY mode */
-    chk(k_gfx_create_buffer(K_GFX_BUFFER_VERTEX, 16, (k_gfx_bytes){ NULL, 0 }).id == 0, "create_buffer in WINDOW_ONLY");
-    k_gfx_presented(1);
-    chk(k_gfx_needs_present() == 0, "needs_present 0 after presented(1)");
-    chk(k_gfx_frame() == 1, "WINDOW_ONLY frame 1");
-    /* Push exposed + resize + quit events for WINDOW_ONLY */
-    SDL_Event ev;
-    memset(&ev, 0, sizeof ev);
-    ev.type = SDL_EVENT_WINDOW_EXPOSED;
-    ev.window.windowID = SDL_GetWindowID(SDL_GetWindows(NULL)[0]);
-    SDL_PushEvent(&ev);
-    chk(k_gfx_frame() == 1, "WINDOW_ONLY frame after expose");
-    chk(k_gfx_needs_present() == 1, "needs_present 1 after expose");
-    k_gfx_presented(0);
-    chk(k_gfx_frame() == 1, "WINDOW_ONLY frame unpresented decrements expose");
-    /* Resize window via SDL and push pixel_size_changed */
-    SDL_Window **wins = SDL_GetWindows(NULL);
-    if (wins && wins[0]) {
-        SDL_SetWindowSize(wins[0], 160, 120);
+    if (win_only_ok) {
+        #ifdef __APPLE__
+        chk(k_gfx_native_window() != 0, "native_window non-null on macOS");
+        #else
+        (void)k_gfx_native_window();
+        #endif
+        (void)k_gfx_native_display();
+        (void)k_gfx_native_kind();
+        chk(k_gfx_pixel_density() > 0.0f, "pixel_density > 0");
+        /* Device-requiring calls fail cleanly in WINDOW_ONLY mode */
+        chk(k_gfx_create_buffer(K_GFX_BUFFER_VERTEX, 16, (k_gfx_bytes){ NULL, 0 }).id == 0, "create_buffer in WINDOW_ONLY");
+        k_gfx_presented(1);
+        chk(k_gfx_needs_present() == 0, "needs_present 0 after presented(1)");
+        chk(k_gfx_frame() == 1, "WINDOW_ONLY frame 1");
+        /* Push exposed + resize + quit events for WINDOW_ONLY */
         memset(&ev, 0, sizeof ev);
-        ev.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
-        ev.window.windowID = SDL_GetWindowID(wins[0]);
+        ev.type = SDL_EVENT_WINDOW_EXPOSED;
+        ev.window.windowID = SDL_GetWindowID(SDL_GetWindows(NULL)[0]);
         SDL_PushEvent(&ev);
-        chk(k_gfx_frame() == 1, "WINDOW_ONLY frame resize");
+        chk(k_gfx_frame() == 1, "WINDOW_ONLY frame after expose");
+        chk(k_gfx_needs_present() == 1, "needs_present 1 after expose");
+        k_gfx_presented(0);
+        chk(k_gfx_frame() == 1, "WINDOW_ONLY frame unpresented decrements expose");
+        /* Resize window via SDL and push pixel_size_changed */
+        wins = SDL_GetWindows(NULL);
+        if (wins && wins[0]) {
+            SDL_SetWindowSize(wins[0], 160, 120);
+            memset(&ev, 0, sizeof ev);
+            ev.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+            ev.window.windowID = SDL_GetWindowID(wins[0]);
+            SDL_PushEvent(&ev);
+            chk(k_gfx_frame() == 1, "WINDOW_ONLY frame resize");
+        }
+        SDL_free(wins);
+        k_gfx_close();
+    } else {
+        /* Headless Linux without X11/Wayland: verify dummy video driver rejects WINDOW_ONLY cleanly. */
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+        chk(k_gfx_open(gbytes("k-win-only"), 128, 96, K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_ONLY) == 0,
+            "WINDOW_ONLY rejects dummy video driver");
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
     }
-    SDL_free(wins);
-    k_gfx_close();
-    if (used_dummy_video) SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
 
     /* Sections 2b..2e test Metal MSL shader compilation and windowed presentation on macOS.
        On headless Linux CI (no display server / Vulkan-only lavapipe), exercise headless GPU

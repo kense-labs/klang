@@ -138,7 +138,7 @@ if(K_BUILD_CORDIS_PYTHON)
         add_library(k_cordis_python_${part} MODULE "${CORDIS_SRC_DIR}/python_${part}.cpp")
         target_include_directories(k_cordis_python_${part} PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
         target_compile_definitions(k_cordis_python_${part} PRIVATE K_CORDIS_PYTHON_EXECUTABLE=${k_python_executable})
-        target_link_libraries(k_cordis_python_${part} PRIVATE Python3::Python Threads::Threads)
+        target_link_libraries(k_cordis_python_${part} PRIVATE Python3::Python Threads::Threads ${CMAKE_DL_LIBS})
         cordis_enable_coverage(k_cordis_python_${part})
     endforeach()
     install(TARGETS k_cordis_python_transform k_cordis_python_runtime

@@ -67,17 +67,22 @@ jobs:
         env:
           CC: ${{ matrix.cc }}
           CXX: ${{ matrix.cxx }}
-        run: >-
-          cmake -S . -B build-cov -G Ninja
-          -DCMAKE_BUILD_TYPE=Debug
-          -DK_ENABLE_COVERAGE=ON
-          -DK_BUILTIN_LIBS=all
-          -DK_BUILD_LSP_TESTS=ON
-          -DK_ENABLE_CORDIS=ON
-          -DK_BUILD_CORDIS_TESTS=ON
-          -DK_BUILD_CORDIS_SOURCE=ON
-          -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }}
-          -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }}
+        run: |
+          EXTRA_ARGS=()
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            EXTRA_ARGS+=("-DCMAKE_CXX_FLAGS=-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH")
+          fi
+          cmake -S . -B build-cov -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DK_ENABLE_COVERAGE=ON \
+            -DK_BUILTIN_LIBS=all \
+            -DK_BUILD_LSP_TESTS=ON \
+            -DK_ENABLE_CORDIS=ON \
+            -DK_BUILD_CORDIS_TESTS=ON \
+            -DK_BUILD_CORDIS_SOURCE=ON \
+            -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
+            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
+            "${EXTRA_ARGS[@]}"
 
       - name: Build all targets
         shell: bash

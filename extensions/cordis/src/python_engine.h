@@ -8,6 +8,9 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
 
 namespace klang::cordis::python {
 
@@ -26,6 +29,14 @@ struct Gil {
 };
 
 inline std::string Initialize() {
+#ifdef __linux__
+    // When this provider module is loaded via dlopen(RTLD_LOCAL), CPython's
+    // C extension modules (e.g. `math`) need libpython symbols in the global
+    // dynamic symbol table. Promote the already-loaded libpython handle.
+    Dl_info dli {};
+    if (dladdr(reinterpret_cast<void *>(&Py_InitializeFromConfig), &dli) && dli.dli_fname)
+        dlopen(dli.dli_fname, RTLD_NOW | RTLD_GLOBAL | RTLD_NOLOAD);
+#endif
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config);
     config.site_import = 0;

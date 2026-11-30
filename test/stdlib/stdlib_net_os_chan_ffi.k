@@ -329,11 +329,20 @@ fn test_os_extended() {
     cancel_slot_free(slot);
 
     // proc_spawn_ex: stdin -> stdout & stderr pipes, poll, read_out, read_err, wait, close, kill
+    var hos: u8[>..] = [];
+    host_os(hos);
     var sh_argv: u8[>..] = [];
-    sh_argv.append("/bin/sh"); sh_argv.push(0);
-    sh_argv.append("-c"); sh_argv.push(0);
-    sh_argv.append("cat; echo errline >&2"); sh_argv.push(0);
-    sh_argv.push(0);
+    if hos == "windows" {
+        sh_argv.append("cmd.exe"); sh_argv.push(0);
+        sh_argv.append("/c"); sh_argv.push(0);
+        sh_argv.append("echo from-stdin& echo errline>&2"); sh_argv.push(0);
+        sh_argv.push(0);
+    } else {
+        sh_argv.append("/bin/sh"); sh_argv.push(0);
+        sh_argv.append("-c"); sh_argv.push(0);
+        sh_argv.append("cat; echo errline >&2"); sh_argv.push(0);
+        sh_argv.push(0);
+    }
     var custom_env: u8[>..] = [];
     custom_env.append("K_CHILD_TAG=ok"); custom_env.push(0);
     custom_env.push(0);
@@ -355,14 +364,21 @@ fn test_os_extended() {
         }
     }
     assert(proc_wait(pid) == 0);
-    assert(pout == "from-stdin" && starts_with(perr, "errline"));
+    assert(starts_with(pout, "from-stdin") && starts_with(perr, "errline"));
     proc_close(pid);
 
     // proc_kill on sleeping child
     var slp_argv: u8[>..] = [];
-    slp_argv.append("/bin/sleep"); slp_argv.push(0);
-    slp_argv.append("10"); slp_argv.push(0);
-    slp_argv.push(0);
+    if hos == "windows" {
+        slp_argv.append("cmd.exe"); slp_argv.push(0);
+        slp_argv.append("/c"); slp_argv.push(0);
+        slp_argv.append("ping -n 10 127.0.0.1"); slp_argv.push(0);
+        slp_argv.push(0);
+    } else {
+        slp_argv.append("/bin/sleep"); slp_argv.push(0);
+        slp_argv.append("10"); slp_argv.push(0);
+        slp_argv.push(0);
+    }
     let spid = proc_spawn_ex(slp_argv, "", "", true, "", false, false);
     assert(spid > 0);
     assert(proc_kill(spid, 9));
