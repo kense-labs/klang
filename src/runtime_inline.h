@@ -6338,11 +6338,38 @@ R"KRT(K_API void k_os_sleep_ms(int64_t ms) {
 )KRT"
 R"KRT(/* Cancellable async timers and subprocesses backed by the ABI v1 foreign task
    contract (runtime_tasks.h). All background wakeups quiesce before finish
-   returns, and cancellation wakes sleepers or terminates children at once. */
-typedef struct {
+   returns, and cancellation wakes sleepers or terminates children at once.
+   Uses the exact same C tag/typedef names as runtime_tasks.h so Clang UBSan
+   -fsanitize=function sees identical function pointer types across translation
+   units when the runtime object is compiled separately. */
+#ifndef K_TASK_ABI_TYPES_DEFINED
+#define K_TASK_ABI_TYPES_DEFINED
+typedef enum k_task_state {
+    K_TASK_EMPTY = 0,
+    K_TASK_CREATED,
+    K_TASK_PENDING,
+    K_TASK_DRAINING,
+    K_TASK_SUCCEEDED,
+    K_TASK_FAILED,
+    K_TASK_CANCELLED
+} k_task_state;
+
+)KRT"
+R"KRT(typedef enum k_task_poll {
+    K_TASK_POLL_PENDING = 0,
+    K_TASK_POLL_READY = 1,
+    K_TASK_POLL_ERROR = 2
+} k_task_poll;
+
+)KRT"
+R"KRT(typedef struct k_task_waker {
     void *context;
     void (*signal)(void *context, uint32_t flags);
-} k_os_task_waker;
+} k_task_waker;
+#endif
+
+)KRT"
+R"KRT(typedef k_task_waker k_os_task_waker;
 
 )KRT"
 R"KRT(typedef struct {
@@ -6350,11 +6377,11 @@ R"KRT(typedef struct {
     uint32_t struct_size;
     size_t result_size;
     void *frame;
-    int (*poll)(void *frame, void *result);
+    k_task_poll (*poll)(void *frame, void *result);
     void (*request_cancel)(void *frame);
     bool (*drain)(void *frame);
-    void (*finish)(void *frame, int terminal, bool started);
-    bool (*arm)(void *frame, const k_os_task_waker *waker);
+    void (*finish)(void *frame, k_task_state terminal, bool started);
+    bool (*arm)(void *frame, const k_task_waker *waker);
 } k_os_foreign_task;
 
 )KRT"
@@ -6364,20 +6391,12 @@ typedef char k_os_ft_arm_chk[offsetof(k_os_foreign_task, arm) == offsetof(k_fore
 #endif
 
 )KRT"
-R"KRT(enum {
-    K_OS_POLL_PENDING = 0,
-    K_OS_POLL_READY = 1,
-    K_OS_POLL_ERROR = 2,
-    K_OS_WAKE_READY = 1,
-    K_OS_TASK_SUCCEEDED = 4,
-    K_OS_TASK_CANCELLED = 6
-};
-
-)KRT"
-R"KRT(#ifdef K_RUNTIME_TASKS_H
-typedef char k_os_ts_ok_chk[K_OS_TASK_SUCCEEDED == K_TASK_SUCCEEDED ? 1 : -1];
-typedef char k_os_ts_cn_chk[K_OS_TASK_CANCELLED == K_TASK_CANCELLED ? 1 : -1];
-#endif
+R"KRT(#define K_OS_POLL_PENDING   K_TASK_POLL_PENDING
+#define K_OS_POLL_READY     K_TASK_POLL_READY
+#define K_OS_POLL_ERROR     K_TASK_POLL_ERROR
+#define K_OS_WAKE_READY     1u
+#define K_OS_TASK_SUCCEEDED K_TASK_SUCCEEDED
+#define K_OS_TASK_CANCELLED K_TASK_CANCELLED
 
 )KRT"
 R"KRT(static uint8_t *k_os_dup_slice(sl_u8 s, int64_t *len_out) {
@@ -6703,7 +6722,7 @@ static void *k_os_timer_worker(void *opaque)
 }
 
 )KRT"
-R"KRT(static int k_os_timer_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_timer_poll(void *frame, void *result) {
     k_os_timer *t = (k_os_timer *)frame;
     if (t->delay_ms <= 0) {
         *(int32_t *)result = 0;
@@ -6770,7 +6789,7 @@ R"KRT(static bool k_os_timer_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_os_timer_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_timer_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_os_timer *t = (k_os_timer *)frame;
@@ -6916,7 +6935,7 @@ static void *k_os_spawn_worker(void *opaque) {
 #endif
 
 )KRT"
-R"KRT(static int k_os_spawn_task_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_spawn_task_poll(void *frame, void *result) {
     k_os_spawn_task *st = (k_os_spawn_task *)frame;
     k_mutex_lock(&st->mu);
     if (st->done) {
@@ -7016,7 +7035,7 @@ R"KRT(static bool k_os_spawn_task_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_os_spawn_task_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_spawn_task_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_os_spawn_task *st = (k_os_spawn_task *)frame;
@@ -7136,7 +7155,7 @@ static void *k_os_file_read_worker(void *opaque)
 }
 
 )KRT"
-R"KRT(static int k_os_file_read_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_file_read_poll(void *frame, void *result) {
     k_os_file_read_task *rt = (k_os_file_read_task *)frame;
     k_mutex_lock(&rt->mu);
     if (rt->done) {
@@ -7211,7 +7230,7 @@ R"KRT(static bool k_os_file_read_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_os_file_read_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_file_read_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_os_file_read_task *rt = (k_os_file_read_task *)frame;
@@ -7321,7 +7340,7 @@ static void *k_os_file_write_worker(void *opaque)
 }
 
 )KRT"
-R"KRT(static int k_os_file_write_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_file_write_poll(void *frame, void *result) {
     k_os_file_write_task *wt = (k_os_file_write_task *)frame;
     k_mutex_lock(&wt->mu);
     if (wt->done) {
@@ -7394,7 +7413,7 @@ R"KRT(static bool k_os_file_write_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_os_file_write_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_file_write_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_os_file_write_task *wt = (k_os_file_write_task *)frame;
@@ -7465,7 +7484,7 @@ R"KRT(typedef struct {
 } k_os_timer_st;
 
 )KRT"
-R"KRT(static int k_os_timer_st_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_timer_st_poll(void *frame, void *result) {
     k_os_timer_st *t = (k_os_timer_st *)frame;
     if (t->delay_ms <= 0) { *(int32_t *)result = 0; return K_OS_POLL_READY; }
     if (!t->started) {
@@ -7481,13 +7500,13 @@ R"KRT(static int k_os_timer_st_poll(void *frame, void *result) {
 
 )KRT"
 R"KRT(static bool k_os_noop_drain(void *frame) { (void)frame; return true; }
-static void k_os_free_finish(void *frame, int terminal, bool started) {
+static void k_os_free_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started; free(frame);
 }
 static bool k_os_noop_arm(void *frame, const k_os_task_waker *waker) {
     (void)frame; (void)waker; return false;
 }
-static int k_os_spawn_unsupported_poll(void *frame, void *result) {
+static k_task_poll k_os_spawn_unsupported_poll(void *frame, void *result) {
     (void)frame; *(int32_t *)result = -1; return K_OS_POLL_READY;
 }
 
@@ -7536,7 +7555,7 @@ R"KRT(typedef struct {
 } k_os_file_read_st;
 
 )KRT"
-R"KRT(static int k_os_file_read_st_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_file_read_st_poll(void *frame, void *result) {
     k_os_file_read_st *rt = (k_os_file_read_st *)frame;
     sl_u8 path = { rt->path_buf, rt->path_len };
     k_os_file_buf *b = k_os_file_read_into_buf(path, NULL, NULL);
@@ -7545,7 +7564,7 @@ R"KRT(static int k_os_file_read_st_poll(void *frame, void *result) {
 }
 
 )KRT"
-R"KRT(static void k_os_file_read_st_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_file_read_st_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started;
     k_os_file_read_st *rt = (k_os_file_read_st *)frame;
     free(rt->path_buf);
@@ -7586,7 +7605,7 @@ R"KRT(typedef struct {
 } k_os_file_write_st;
 
 )KRT"
-R"KRT(static int k_os_file_write_st_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_file_write_st_poll(void *frame, void *result) {
     k_os_file_write_st *wt = (k_os_file_write_st *)frame;
     if (wt->oom || !wt->path_buf || wt->path_len <= 0) {
         *(int32_t *)result = 0;
@@ -7599,7 +7618,7 @@ R"KRT(static int k_os_file_write_st_poll(void *frame, void *result) {
 }
 
 )KRT"
-R"KRT(static void k_os_file_write_st_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_file_write_st_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started;
     k_os_file_write_st *wt = (k_os_file_write_st *)frame;
     free(wt->path_buf);
@@ -7958,7 +7977,7 @@ R"KRT(K_API int32_t k_os_chan_try_recv(uint64_t id, k_rref out) {
 }
 
 )KRT"
-R"KRT(static int k_os_chan_wait_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_chan_wait_poll(void *frame, void *result) {
     k_os_chan_waiter *w = (k_os_chan_waiter *)frame;
     k_os_chan *ch = w->ch;
     if (!ch) {
@@ -8003,7 +8022,7 @@ R"KRT(static int k_os_chan_wait_poll(void *frame, void *result) {
 }
 
 )KRT"
-R"KRT(static int k_os_chan_send_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_os_chan_send_poll(void *frame, void *result) {
     k_os_chan_waiter *w = (k_os_chan_waiter *)frame;
     k_os_chan *ch = w->ch;
     if (!ch || w->send_oom) {
@@ -8108,7 +8127,7 @@ R"KRT(static bool k_os_chan_wait_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_os_chan_wait_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_os_chan_wait_finish(void *frame, k_task_state terminal, bool started) {
     (void)started;
     k_os_chan_waiter *w = (k_os_chan_waiter *)frame;
     k_os_chan *ch = w->ch;
@@ -9401,7 +9420,7 @@ R"KRT(static void *k_net_accept_worker(void *opaque) {
 }
 
 )KRT"
-R"KRT(static int k_net_accept_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_net_accept_poll(void *frame, void *result) {
     k_net_accept_task *st = (k_net_accept_task *)frame;
     k_mutex_lock(&st->mu);
     if (st->done) {
@@ -9462,7 +9481,7 @@ R"KRT(static bool k_net_accept_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_net_accept_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_net_accept_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_net_accept_task *st = (k_net_accept_task *)frame;
@@ -9514,7 +9533,7 @@ R"KRT(K_API uint64_t k_net_accept_task_open(int64_t listener, int32_t timeout_ms
 )KRT"
 R"KRT(K_API void k_net_accept_task_discard(uint64_t token) {
     if (!token) return;
-    k_net_accept_finish((void *)(uintptr_t)token, 0, false);
+    k_net_accept_finish((void *)(uintptr_t)token, K_OS_TASK_CANCELLED, false);
 }
 
 )KRT"
@@ -9610,7 +9629,7 @@ R"KRT(static void *k_net_connect_worker(void *opaque) {
 }
 
 )KRT"
-R"KRT(static int k_net_connect_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_net_connect_poll(void *frame, void *result) {
     k_net_connect_task *st = (k_net_connect_task *)frame;
     k_mutex_lock(&st->mu);
     if (st->done) {
@@ -9671,7 +9690,7 @@ R"KRT(static bool k_net_connect_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_net_connect_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_net_connect_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_net_connect_task *st = (k_net_connect_task *)frame;
@@ -9725,7 +9744,7 @@ R"KRT(K_API uint64_t k_net_connect_tcp_task_open(sl_u8 host, int32_t port, int32
 )KRT"
 R"KRT(K_API void k_net_connect_tcp_task_discard(uint64_t token) {
     if (!token) return;
-    k_net_connect_finish((void *)(uintptr_t)token, 0, false);
+    k_net_connect_finish((void *)(uintptr_t)token, K_OS_TASK_CANCELLED, false);
 }
 
 )KRT"
@@ -9773,7 +9792,7 @@ R"KRT(static void *k_net_poll_worker(void *opaque) {
 }
 
 )KRT"
-R"KRT(static int k_net_poll_task_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_net_poll_task_poll(void *frame, void *result) {
     k_net_poll_task *st = (k_net_poll_task *)frame;
     k_mutex_lock(&st->mu);
     if (st->done) {
@@ -9830,7 +9849,7 @@ R"KRT(static bool k_net_poll_task_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_net_poll_task_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_net_poll_task_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal;
     (void)started;
     k_net_poll_task *st = (k_net_poll_task *)frame;
@@ -9879,20 +9898,20 @@ R"KRT(K_API uint64_t k_net_poll_task_open(int64_t handle, int32_t events, int32_
 )KRT"
 R"KRT(K_API void k_net_poll_task_discard(uint64_t token) {
     if (!token) return;
-    k_net_poll_task_finish((void *)(uintptr_t)token, 0, false);
+    k_net_poll_task_finish((void *)(uintptr_t)token, K_OS_TASK_CANCELLED, false);
 }
 
 )KRT"
 R"KRT(#else /* POSIX single-threaded standalone build without K_NEED_TASK_WAIT */
 
 )KRT"
-R"KRT(static int k_net_unavail_i64_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_net_unavail_i64_poll(void *frame, void *result) {
     (void)frame; *(int64_t *)result = -1; return K_OS_POLL_READY;
 }
-static int k_net_unavail_i32_poll(void *frame, void *result) {
+static k_task_poll k_net_unavail_i32_poll(void *frame, void *result) {
     (void)frame; *(int32_t *)result = -1; return K_OS_POLL_READY;
 }
-static uint64_t k_net_unavail_open(size_t result_size, int (*poll_fn)(void *, void *)) {
+static uint64_t k_net_unavail_open(size_t result_size, k_task_poll (*poll_fn)(void *, void *)) {
     k_os_foreign_task *t = (k_os_foreign_task *)calloc(1, sizeof(*t));
     if (!t) return 0;
     t->abi_version = 1;
@@ -10964,7 +10983,7 @@ R"KRT(static DWORD WINAPI k_win_net_accept_worker(LPVOID arg) {
 }
 
 )KRT"
-R"KRT(static int k_win_net_accept_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_win_net_accept_poll(void *frame, void *result) {
     k_win_net_accept_task *st = (k_win_net_accept_task *)frame;
     EnterCriticalSection(&st->mu);
     if (st->done) {
@@ -11019,7 +11038,7 @@ R"KRT(static bool k_win_net_accept_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_win_net_accept_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_win_net_accept_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started;
     k_win_net_accept_task *st = (k_win_net_accept_task *)frame;
     k_win_net_accept_drain(frame);
@@ -11184,7 +11203,7 @@ R"KRT(static DWORD WINAPI k_win_net_connect_worker(LPVOID arg) {
 }
 
 )KRT"
-R"KRT(static int k_win_net_connect_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_win_net_connect_poll(void *frame, void *result) {
     k_win_net_connect_task *st = (k_win_net_connect_task *)frame;
     EnterCriticalSection(&st->mu);
     if (st->done) {
@@ -11239,7 +11258,7 @@ R"KRT(static bool k_win_net_connect_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_win_net_connect_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_win_net_connect_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started;
     k_win_net_connect_task *st = (k_win_net_connect_task *)frame;
     k_win_net_connect_drain(frame);
@@ -11346,7 +11365,7 @@ R"KRT(static DWORD WINAPI k_win_net_poll_worker(LPVOID arg) {
 }
 
 )KRT"
-R"KRT(static int k_win_net_poll_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_win_net_poll_poll(void *frame, void *result) {
     k_win_net_poll_task *st = (k_win_net_poll_task *)frame;
     EnterCriticalSection(&st->mu);
     if (st->done) {
@@ -11398,7 +11417,7 @@ R"KRT(static bool k_win_net_poll_drain(void *frame) {
 }
 
 )KRT"
-R"KRT(static void k_win_net_poll_finish(void *frame, int terminal, bool started) {
+R"KRT(static void k_win_net_poll_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started;
     k_win_net_poll_task *st = (k_win_net_poll_task *)frame;
     k_win_net_poll_drain(frame);
@@ -11520,20 +11539,20 @@ K_API void k_net_close(int64_t handle) { (void)handle; }
 K_API uint8_t k_net_outbound_ip(k_rref out) { k_bld_append(out, "127.0.0.1", 9); return 1; }
 
 )KRT"
-R"KRT(static int k_net_stub_i64_poll(void *frame, void *result) {
+R"KRT(static k_task_poll k_net_stub_i64_poll(void *frame, void *result) {
     (void)frame; *(int64_t *)result = -1; return K_OS_POLL_READY;
 }
-static int k_net_stub_i32_poll(void *frame, void *result) {
+static k_task_poll k_net_stub_i32_poll(void *frame, void *result) {
     (void)frame; *(int32_t *)result = -1; return K_OS_POLL_READY;
 }
 static bool k_net_stub_drain(void *frame) { (void)frame; return true; }
-static void k_net_stub_finish(void *frame, int terminal, bool started) {
+static void k_net_stub_finish(void *frame, k_task_state terminal, bool started) {
     (void)terminal; (void)started; free(frame);
 }
 static bool k_net_stub_arm(void *frame, const k_os_task_waker *waker) {
     (void)frame; (void)waker; return false;
 }
-static uint64_t k_net_stub_open(size_t result_size, int (*poll_fn)(void *, void *)) {
+static uint64_t k_net_stub_open(size_t result_size, k_task_poll (*poll_fn)(void *, void *)) {
     k_os_foreign_task *t = (k_os_foreign_task *)calloc(1, sizeof(*t));
     if (!t) return 0;
     t->abi_version = 1;
@@ -13214,7 +13233,9 @@ R"KRT(#include <stdbool.h>
 #include <stdint.h>
 
 )KRT"
-R"KRT(typedef enum {
+R"KRT(#ifndef K_TASK_ABI_TYPES_DEFINED
+#define K_TASK_ABI_TYPES_DEFINED
+typedef enum k_task_state {
     K_TASK_EMPTY = 0,
     K_TASK_CREATED,
     K_TASK_PENDING,
@@ -13225,11 +13246,18 @@ R"KRT(typedef enum {
 } k_task_state;
 
 )KRT"
-R"KRT(typedef enum {
-    K_TASK_POLL_PENDING,
-    K_TASK_POLL_READY,
-    K_TASK_POLL_ERROR
+R"KRT(typedef enum k_task_poll {
+    K_TASK_POLL_PENDING = 0,
+    K_TASK_POLL_READY = 1,
+    K_TASK_POLL_ERROR = 2
 } k_task_poll;
+
+)KRT"
+R"KRT(typedef struct k_task_waker {
+    void *context;
+    void (*signal)(void *context, uint32_t flags);
+} k_task_waker;
+#endif
 
 )KRT"
 R"KRT(typedef enum {
@@ -13242,12 +13270,6 @@ R"KRT(typedef enum {
 
 )KRT"
 R"KRT(enum { K_TASK_WAKE_READY = 1, K_TASK_WAKE_CANCEL = 2 };
-
-)KRT"
-R"KRT(typedef struct {
-    void *context;
-    void (*signal)(void *context, uint32_t flags);
-} k_task_waker;
 
 )KRT"
 R"KRT(/* These two helpers may be called from other threads. A waker stays valid

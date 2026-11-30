@@ -143,11 +143,18 @@ inline string TrimSpace(string_view s) {
 
 // --- Locating lldb-dap ------------------------------------------------------
 
+inline bool CanRunLldbDap(const string &p) {
+    if (p.empty() || !FileExists(p)) return false;
+    auto r = RunProcess({ p, "--help" });
+    return r.started && r.code == 0;
+}
+
 inline string FindLldbDap(const string &override_path) {
     auto check = [](const string &p) -> string {
         if (p.empty()) return {};
-        if (FileExists(p)) return p;
-        return FindOnPath(p);
+        if (FileExists(p)) return CanRunLldbDap(p) ? p : string {};
+        auto resolved = FindOnPath(p);
+        return (!resolved.empty() && CanRunLldbDap(resolved)) ? resolved : string {};
     };
     if (auto p = check(override_path); !p.empty()) return p;
     if (auto env = getenv("K_LLDB_DAP"); env && *env) {
@@ -157,15 +164,15 @@ inline string FindLldbDap(const string &override_path) {
         auto r = RunProcess({ "xcrun", "--find", "lldb-dap" });
         if (r.started && r.code == 0) {
             auto p = TrimSpace(r.output);
-            if (!p.empty() && FileExists(p)) return p;
+            if (!p.empty() && CanRunLldbDap(p)) return p;
         }
     #endif
-    if (auto p = FindOnPath("lldb-dap"); !p.empty()) return p;
-    if (auto p = FindOnPath("lldb-vscode"); !p.empty()) return p;
+    if (auto p = check("lldb-dap"); !p.empty()) return p;
+    if (auto p = check("lldb-vscode"); !p.empty()) return p;
     #ifdef _WIN32
         for (auto cand : { "C:\\Program Files\\LLVM\\bin\\lldb-dap.exe",
                            "C:\\Program Files\\LLVM\\bin\\lldb-vscode.exe" })
-            if (FileExists(cand)) return cand;
+            if (CanRunLldbDap(cand)) return cand;
     #else
         for (auto cand : { "/Applications/Xcode.app/Contents/Developer/usr/bin/lldb-dap",
                            "/Library/Developer/CommandLineTools/usr/bin/lldb-dap",
@@ -173,7 +180,7 @@ inline string FindLldbDap(const string &override_path) {
                            "/usr/local/opt/llvm/bin/lldb-dap",
                            "/usr/bin/lldb-dap",
                            "/usr/bin/lldb-vscode" })
-            if (FileExists(cand)) return cand;
+            if (CanRunLldbDap(cand)) return cand;
     #endif
     return {};
 }

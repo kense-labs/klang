@@ -7,7 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum {
+#ifndef K_TASK_ABI_TYPES_DEFINED
+#define K_TASK_ABI_TYPES_DEFINED
+typedef enum k_task_state {
     K_TASK_EMPTY = 0,
     K_TASK_CREATED,
     K_TASK_PENDING,
@@ -17,11 +19,17 @@ typedef enum {
     K_TASK_CANCELLED
 } k_task_state;
 
-typedef enum {
-    K_TASK_POLL_PENDING,
-    K_TASK_POLL_READY,
-    K_TASK_POLL_ERROR
+typedef enum k_task_poll {
+    K_TASK_POLL_PENDING = 0,
+    K_TASK_POLL_READY = 1,
+    K_TASK_POLL_ERROR = 2
 } k_task_poll;
+
+typedef struct k_task_waker {
+    void *context;
+    void (*signal)(void *context, uint32_t flags);
+} k_task_waker;
+#endif
 
 typedef enum {
     K_TASK_STEP_IDLE,
@@ -32,11 +40,6 @@ typedef enum {
 } k_task_step;
 
 enum { K_TASK_WAKE_READY = 1, K_TASK_WAKE_CANCEL = 2 };
-
-typedef struct {
-    void *context;
-    void (*signal)(void *context, uint32_t flags);
-} k_task_waker;
 
 /* These two helpers may be called from other threads. A waker stays valid
    through task finish, or until a host stops its external signal senders. */

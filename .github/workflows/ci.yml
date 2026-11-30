@@ -243,7 +243,7 @@ jobs:
         run: |
           WASI_CLANG="$RUNNER_TEMP/wasi/wasi-sdk-25.0-x86_64-linux/bin/clang"
           WASMTIME="$RUNNER_TEMP/wasi/wasmtime-v29.0.1-x86_64-linux/wasmtime"
-          PYTHONPATH=scripts:test python test/wasi_header_abi.py build/k
+          PYTHONPATH=scripts:test python test/wasi_header_abi.py build/k --clang "$WASI_CLANG"
           python test/wasi.py --k build/k --clang "$WASI_CLANG" --wasmtime "$WASMTIME" --native-cc clang
 
   reproducible_core:

@@ -4,6 +4,7 @@ test/packages/pkg_header_abi.k, verifies 4-byte pointer padding and debug layout
 and runs host clang --target=wasm32-wasip1 -fsyntax-only to check every C/K
 sizeof and offsetof static assertion under true 32-bit wasm32 ABI."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -122,18 +123,25 @@ def run(argv, cwd):
                           capture_output=True, text=True, errors="replace", timeout=60)
 
 
-def find_wasm32_clang():
-    for name in ("clang", "cc"):
-        path = shutil.which(name)
+def find_wasm32_clang(override=None):
+    cands = []
+    if override:
+        cands.append(str(override))
+    env_clang = os.environ.get("WASI_CLANG")
+    if env_clang:
+        cands.append(env_clang)
+    cands.extend(("clang", "cc"))
+    for name in cands:
+        path = name if os.path.isabs(name) and os.path.exists(name) else shutil.which(name)
         if not path:
             continue
-        r = run([path, "--target=wasm32-wasip1", "-dM", "-E", "-x", "c", "/dev/null"], cwd=".")
+        r = run([path, "--target=wasm32-wasip1", "-dM", "-E", "-x", "c", os.devnull], cwd=".")
         if r.returncode == 0 and "#define __wasm32__ 1" in r.stdout and "#define __wasi__ 1" in r.stdout:
             return path
     return None
 
 
-def check_wasi_header_abi(exe, base):
+def check_wasi_header_abi(exe, base, clang_override=None):
     """Emits 32-bit WASI C + debug map and checks all ABI static assertions
     under clang --target=wasm32-wasip1 when available. Returns True if clang
     ran the 32-bit compile-time ABI verification."""
@@ -176,15 +184,18 @@ def check_wasi_header_abi(exe, base):
         if types["sl_u8"]["size"] != 12 or types["r_Record_g"]["size"] != 4:
             raise RuntimeError(f"unexpected 32-bit slice/ref sizes: {types['sl_u8']} {types['r_Record_g']}")
 
-        clang = find_wasm32_clang()
+        clang = find_wasm32_clang(clang_override)
         if not clang:
             return False
 
-        # Probe whether clang already has a WASI sysroot; otherwise supply minimal C99 shims.
+        # Probe whether clang already has a WASI sysroot; otherwise supply minimal C99 shims
+        # with -ffreestanding so Clang uses its target-builtin stdint.h/stddef.h/stdbool.h
+        # instead of chaining into host glibc /usr/include headers.
         shim_flags = []
         probe_stdio = subprocess.run(
             [clang, "--target=wasm32-wasip1", "-fsyntax-only", "-x", "c", "-"],
-            input="#include <stdio.h>\n#include <stdlib.h>\n",
+            input="#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n"
+                  "#include <stdbool.h>\n#include <string.h>\n#include <math.h>\n",
             capture_output=True, text=True, cwd=root, timeout=30,
         )
         if probe_stdio.returncode != 0:
@@ -192,7 +203,7 @@ def check_wasi_header_abi(exe, base):
             shim_dir.mkdir()
             for fname, content in SHIM_HEADERS.items():
                 (shim_dir / fname).write_text(content, encoding="utf-8")
-            shim_flags = ["-isystem", str(shim_dir)]
+            shim_flags = ["-ffreestanding", "-nostdlibinc", "-isystem", str(shim_dir)]
 
         # Syntax-check the generated 32-bit WASI C (evaluates all 26 ABI_STATIC_CHECK
         # assertions, including all 9 #ifdef __wasm32__ checks!).
@@ -221,5 +232,8 @@ def check_wasi_header_abi(exe, base):
 
 if __name__ == "__main__":
     exe = Path(sys.argv[1]).resolve()
-    ran_clang = check_wasi_header_abi(exe, Path("build/gen/manual"))
+    clang_override = None
+    if len(sys.argv) >= 4 and sys.argv[2] == "--clang":
+        clang_override = sys.argv[3]
+    ran_clang = check_wasi_header_abi(exe, Path("build/gen/manual"), clang_override=clang_override)
     print(f"wasi_header_abi ok (clang wasm32-wasip1={'yes' if ran_clang else 'no'})")

@@ -36,9 +36,41 @@ static void k_jit_on_error(void) {
     CONTEXT ctx;
     RtlCaptureContext(&ctx);
 # if defined(_M_ARM64)
-    k_jit_bt_hook((void *)(uintptr_t)ctx.Fp, (void *)(uintptr_t)ctx.Pc);
+    {
+        int unwound = 0;
+        for (int step = 0; step < 16; step++) {
+            ULONG_PTR image_base = 0;
+            PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Pc, &image_base, NULL);
+            if (!fn) break;
+            PVOID handler_data = NULL;
+            ULONG_PTR establisher_frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, ctx.Pc, fn, &ctx,
+                             &handler_data, &establisher_frame, NULL);
+            unwound = 1;
+            if (!ctx.Pc) break;
+        }
+        uintptr_t pc = (uintptr_t)ctx.Pc;
+        if (unwound && pc > 4) pc -= 4;
+        k_jit_bt_hook((void *)(uintptr_t)ctx.Fp, (void *)pc);
+    }
 # elif defined(_M_X64)
-    k_jit_bt_hook((void *)(uintptr_t)ctx.Rbp, (void *)(uintptr_t)ctx.Rip);
+    {
+        int unwound = 0;
+        for (int step = 0; step < 16; step++) {
+            DWORD64 image_base = 0;
+            PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &image_base, NULL);
+            if (!fn) break;
+            PVOID handler_data = NULL;
+            DWORD64 establisher_frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, ctx.Rip, fn, &ctx,
+                             &handler_data, &establisher_frame, NULL);
+            unwound = 1;
+            if (!ctx.Rip) break;
+        }
+        uintptr_t ip = (uintptr_t)ctx.Rip;
+        if (unwound && ip > 1) ip -= 1;
+        k_jit_bt_hook((void *)(uintptr_t)ctx.Rbp, (void *)ip);
+    }
 # else
     k_jit_bt_hook(NULL, NULL);
 # endif
