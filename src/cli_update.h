@@ -207,7 +207,16 @@ inline string LookupChecksumInSums(const string &sums_text, const string &asset_
 inline bool ExtractReleaseArchive(const filesystem::path &archive, const filesystem::path &dest,
                                   bool verbose, string &err) {
     bool is_zip = archive.extension() == ".zip";
-    auto tar = FindOnPath("tar");
+    string tar;
+    #ifdef _WIN32
+    // Prefer Windows' built-in bsdtar (supports .zip and drive-letter paths) over
+    // Git Bash / MSYS GNU tar on PATH, which treats "C:" as a remote host.
+    if (auto sysroot = getenv("SystemRoot"); sysroot && *sysroot) {
+        auto win_tar = cat(sysroot, "\\System32\\tar.exe");
+        if (FileExists(win_tar)) tar = std::move(win_tar);
+    }
+    #endif
+    if (tar.empty()) tar = FindOnPath("tar");
     if (!tar.empty()) {
         vector<string> cmd = is_zip
             ? vector<string> { tar, "-xf", archive.string(), "-C", dest.string() }

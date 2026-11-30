@@ -2337,7 +2337,9 @@ fn main() {
         if "<AutoVisualizer" not in nat:
             failures.append("[FAIL] cli:debugmap_natvis: missing AutoVisualizer in natvis")
 
-    no_dir = "/nonexistent_klang_cov_dir/out"
+    unwritable_parent = td / "unwritable_parent_file"
+    unwritable_parent.write_text("x", encoding="utf-8")
+    no_dir = str(unwritable_parent / "out")
     expect_cli("unwritable_out", ["-o", no_dir + ".c", str(dump_k)], False, "cannot write output file")
     expect_cli("unwritable_debugmap", ["--debug", "-o", str(td / "d1.c"), "--debug-map", no_dir + ".json", str(dump_k)], False, "cannot write debug map")
     expect_cli("unwritable_natvis", ["--debug", "-o", str(td / "d2.c"), "--natvis", no_dir + ".natvis", str(dump_k)], False, "cannot write natvis")
@@ -2471,7 +2473,7 @@ fn main() {
     blocker = td / "blocker_file"
     blocker.write_text("x", encoding="utf-8")
     expect_cli("build_bad_dir", ["build", str(exp_k)], False, "cannot create the build directory", env={"K_HOME": str(blocker / "klang_bad")})
-    expect_cli("fmt_unwritable", ["format", "--write", "/nonexistent_klang_cov_dir/x.k"], False, "")
+    expect_cli("fmt_unwritable", ["format", "--write", str(blocker / "x.k")], False, "")
     glb_stk_k = td / "glb_stk.k"
     glb_stk_k.write_text('fn mk_glb() -> i64 { var a: i64[>..] = [1, 2]; a.len }\nvar g_s: i64 = mk_glb();\nfn main() { print(g_s); }\n', encoding="utf-8")
     expect_cli("stacks_glb_init", ["--stacks", "-o", str(td / "glb_stk.c"), str(glb_stk_k)], True, "global initializers:")
