@@ -64,8 +64,10 @@ the provider it started with until it finishes publishing.
 ## Resolving a provider graph
 
 Resolve a trusted manifest and report the selected graph before loading
-code with `k cordis resolve <service> --manifest cordis.json`. Use
-`--provider <id>` to resolve a different selection for the root. The
+code with `k-cordis resolve <service> --manifest cordis.json` (or
+`k cordis resolve <service> --manifest cordis.json` when `k` is built with
+`-DK_ENABLE_CORDIS=ON`). Use `--provider <id>` to resolve a different
+selection for the root. When built with `-DK_ENABLE_CORDIS=ON`, the
 language server also resolves diagnostics with
 `k lsp --cordis-manifest cordis.json --cordis-graph`. A version 1 manifest
 selects a diagnostics provider by ID and defaults to `builtin`. Version 2
@@ -183,10 +185,12 @@ joining the worker and closing the socket. A host can use
 `extensions/cordis/src/foreign_task.h` to pin the selected provider generation
 through the call that releases the operation.
 
-Configure with `-DK_BUILD_TCP_READ_PROVIDER=ON` and build the
-`k_cordis_tcp_read` target to obtain the shared library. Its entry point
-is `k_cordis_tcp_read_v1`. Release packages include the C contract in
-`include/cordis/tcp_read.h`. The optional module is built separately.
+Configure standalone with `cmake -S extensions/cordis -B build-cordis` (or
+from the root with `-DK_ENABLE_CORDIS=ON -DK_BUILD_TCP_READ_PROVIDER=ON`) and
+build the `k_cordis_tcp_read` target to obtain the shared library. Its entry
+point is `k_cordis_tcp_read_v1`. Cordis release packages (`--cordis` / `--cloud`)
+include the C contract in `include/cordis/tcp_read.h`. The optional module is
+built separately.
 
 The loopback test transfers this operation to K, replaces the dynamic
 provider with a linked provider while the receive is pending, and checks

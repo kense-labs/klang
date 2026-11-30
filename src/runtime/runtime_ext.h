@@ -28,6 +28,8 @@ static void k_bld_append(k_rref b, const void *p, int64_t n) {
     b.hdr->len += n;
 }
 
+#ifndef K_RUNTIME_OBJECT
+
 /* ffi's cstr and bytes (stdlib/ffi.k): the bytes at a pointer a C
    library handed back as a u64, copied into a builder, so nothing foreign
    is a K value without a copy. The pointer is trusted as every extern
@@ -216,117 +218,95 @@ static int64_t k_find_pair(sl_u8 s, const void *a, int64_t d, const void *b) {
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #endif
-static int64_t k_popcount(uint64_t x) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_popcountll(x);
-#elif defined(_MSC_VER) && defined(_M_X64) && defined(__AVX__)
+static int64_t k_popcount(uint64_t x) { return __builtin_popcountll(x); }
+static int64_t k_clz(uint64_t x) { return x ? __builtin_clzll(x) : 64; }
+static int64_t k_ctz(uint64_t x) { return x ? __builtin_ctzll(x) : 64; }
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+static int64_t k_popcount(uint64_t x) {
+#if defined(_M_X64) && defined(__AVX__)
     return (int64_t)__popcnt64(x);
 #else
     int64_t n = 0;
-    while (x) {
-        x &= x - 1;
-        n++;
-    }
+    while (x) { x &= x - 1; n++; }
     return n;
 #endif
 }
 static int64_t k_clz(uint64_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return x ? __builtin_clzll(x) : 64;
-#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
     unsigned long i;
     return _BitScanReverse64(&i, x) ? 63 - (int64_t)i : 64;
-#else
-    int64_t n = 0;
-    if (!x) return 64;
-    while (!(x >> 63)) {
-        x <<= 1;
-        n++;
-    }
-    return n;
-#endif
 }
 static int64_t k_ctz(uint64_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return x ? __builtin_ctzll(x) : 64;
-#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
     unsigned long i;
     return _BitScanForward64(&i, x) ? (int64_t)i : 64;
+}
 #else
+static int64_t k_popcount(uint64_t x) {
+    int64_t n = 0;
+    while (x) { x &= x - 1; n++; }
+    return n;
+}
+static int64_t k_clz(uint64_t x) {
     int64_t n = 0;
     if (!x) return 64;
-    while (!(x & 1)) {
-        x >>= 1;
-        n++;
-    }
+    while (!(x >> 63)) { x <<= 1; n++; }
     return n;
-#endif
 }
+static int64_t k_ctz(uint64_t x) {
+    int64_t n = 0;
+    if (!x) return 64;
+    while (!(x & 1)) { x >>= 1; n++; }
+    return n;
+}
+#endif
 
 /* std's rotl, rotr and byte_swap, so each is one instruction rather than an
    idiom the C compiler may or may not recognize: MSVC's intrinsics, GCC's
    and clang's byte-swap builtins, and the rotate idiom both GCC and clang
    turn into rol/ror. Under TinyCC they are plain shifts. The count is taken
    modulo the width, so a negative one turns the other way. */
-static uint32_t k_rotl32(uint32_t x, int64_t n) {
 #if defined(_MSC_VER) && !defined(__clang__)
-    return _rotl(x, (int)(n & 31));
+static uint32_t k_rotl32(uint32_t x, int64_t n) { return _rotl(x, (int)(n & 31)); }
+static uint64_t k_rotl64(uint64_t x, int64_t n) { return _rotl64(x, (int)(n & 63)); }
+static uint32_t k_rotr32(uint32_t x, int64_t n) { return _rotr(x, (int)(n & 31)); }
+static uint64_t k_rotr64(uint64_t x, int64_t n) { return _rotr64(x, (int)(n & 63)); }
 #else
+static uint32_t k_rotl32(uint32_t x, int64_t n) {
     uint32_t s = (uint32_t)n & 31;
     return (x << s) | (x >> (-s & 31));
-#endif
 }
 static uint64_t k_rotl64(uint64_t x, int64_t n) {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _rotl64(x, (int)(n & 63));
-#else
     uint32_t s = (uint32_t)n & 63;
     return (x << s) | (x >> (-s & 63));
-#endif
 }
 static uint32_t k_rotr32(uint32_t x, int64_t n) {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _rotr(x, (int)(n & 31));
-#else
     uint32_t s = (uint32_t)n & 31;
     return (x >> s) | (x << (-s & 31));
-#endif
 }
 static uint64_t k_rotr64(uint64_t x, int64_t n) {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _rotr64(x, (int)(n & 63));
-#else
     uint32_t s = (uint32_t)n & 63;
     return (x >> s) | (x << (-s & 63));
-#endif
 }
-static uint16_t k_byte_swap16(uint16_t x) {
+#endif
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_bswap16(x);
+static uint16_t k_byte_swap16(uint16_t x) { return __builtin_bswap16(x); }
+static uint32_t k_byte_swap32(uint32_t x) { return __builtin_bswap32(x); }
+static uint64_t k_byte_swap64(uint64_t x) { return __builtin_bswap64(x); }
 #elif defined(_MSC_VER)
-    return _byteswap_ushort(x);
+static uint16_t k_byte_swap16(uint16_t x) { return _byteswap_ushort(x); }
+static uint32_t k_byte_swap32(uint32_t x) { return _byteswap_ulong(x); }
+static uint64_t k_byte_swap64(uint64_t x) { return _byteswap_uint64(x); }
 #else
-    return (uint16_t)((x << 8) | (x >> 8));
-#endif
-}
+static uint16_t k_byte_swap16(uint16_t x) { return (uint16_t)((x << 8) | (x >> 8)); }
 static uint32_t k_byte_swap32(uint32_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_bswap32(x);
-#elif defined(_MSC_VER)
-    return _byteswap_ulong(x);
-#else
     return (x << 24) | ((x & 0xFF00) << 8) | ((x >> 8) & 0xFF00) | (x >> 24);
-#endif
 }
 static uint64_t k_byte_swap64(uint64_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_bswap64(x);
-#elif defined(_MSC_VER)
-    return _byteswap_uint64(x);
-#else
     return ((uint64_t)k_byte_swap32((uint32_t)x) << 32) | k_byte_swap32((uint32_t)(x >> 32));
-#endif
 }
+#endif
+
+#endif  /* K_RUNTIME_OBJECT */
 
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);
 K_API uint64_t k_os_reader_open(sl_u8 path);
@@ -373,6 +353,7 @@ K_API uint8_t k_os_host_os(k_rref out);
 K_API uint8_t k_os_host_arch(k_rref out);
 K_API uint8_t k_os_hostname(k_rref out);
 K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inherit_env, sl_u8 stdin_data, uint8_t pipe_out, uint8_t pipe_err);
+K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags);
 K_API int32_t k_os_proc_poll(int64_t id, int32_t timeout_ms);
 K_API int64_t k_os_proc_read_out(int64_t id, k_rref out, int64_t max);
 K_API int64_t k_os_proc_read_err(int64_t id, k_rref out, int64_t max);

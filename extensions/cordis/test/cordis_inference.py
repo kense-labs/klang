@@ -91,10 +91,11 @@ def identity_tensor(elements):
     )
 
 
-def check(exe, host, provider, runtime, tcp, peer):
+def check(exe, host, provider, runtime, tcp, peer, cordis_cli=None):
     exe, host, provider, runtime, tcp, peer = (
         Path(p).resolve() for p in (exe, host, provider, runtime, tcp, peer)
     )
+    resolve_cmd = [Path(cordis_cli).resolve(), "resolve"] if cordis_cli else [exe, "cordis", "resolve"]
     with tempfile.TemporaryDirectory(prefix="cordis inference ") as work:
         root = Path(work)
         lib = root / "lib"
@@ -127,7 +128,7 @@ def check(exe, host, provider, runtime, tcp, peer):
         manifest.write_text(json.dumps(cfg), encoding="utf-8")
         engine = hashlib.sha256(runtime.read_bytes()).hexdigest()
         for name, model in models.items():
-            lock = invoke(exe, "cordis", "resolve", "inference", "--manifest", manifest, "--provider", name)
+            lock = invoke(*resolve_cmd, "inference", "--manifest", manifest, "--provider", name)
             node, = json.loads(lock)["graph"]["nodes"]
             assert node["inputs"] == {"model": hashlib.sha256(model).hexdigest(), "runtime": engine}, node
             (root / f"{name}.lock").write_text(lock, encoding="utf-8")
@@ -145,7 +146,7 @@ def check(exe, host, provider, runtime, tcp, peer):
         cfg["providers"]["tcp"] = {"service": "tcp.stream", "version": 1,
                                     "library": str(tcp), "requires": {"inference": {}}}
         manifest.write_text(json.dumps(cfg), encoding="utf-8")
-        lock = invoke(exe, "cordis", "resolve", "tcp.stream", "--manifest", manifest)
+        lock = invoke(*resolve_cmd, "tcp.stream", "--manifest", manifest)
         assert json.loads(lock)["graph"]["edges"] == [
             {"from": "tcp.stream", "to": "inference", "minVersion": 1, "maxVersion": 2**32 - 1}
         ]

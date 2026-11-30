@@ -126,6 +126,34 @@ int main(int argc, char **argv) {
         Require(any_of(diags.begin(), diags.end(), [](const Diagnostic &d) {
             return d.message.find("--offline fetches nothing") != string::npos;
         }), "workspace did not report an offline package miss");
+        // Verify RenderDiagnostic handles line-only (col == 0) diagnostics and
+        // inlines unlocated related notes into the primary message.
+        {
+            Diagnostic d;
+            d.where = DiagLoc { 0, 2, 0, 0, 0 };
+            d.message = "line-only failure";
+            d.related.push_back({ DiagLoc { -1, 0, 0, 0, 0 }, "extra unlocated detail" });
+            auto rendered = Workspace::RenderDiagnostic(d, *root->analysis, 0);
+            auto parsed = ParseJson(rendered.json);
+            auto msg = JsonStr(parsed.Get("message"));
+            Require(msg.find("line-only failure") != string::npos &&
+                    msg.find("extra unlocated detail") != string::npos,
+                    "unlocated related detail was not inlined into diagnostic message");
+            auto range = parsed.Get("range");
+            auto end_ch = JsonInt(range && range->Get("end") ? range->Get("end")->Get("character") : nullptr);
+            Require(end_ch > 0, "line-only diagnostic did not cover line text");
+        }
+        // Verify CheckRoundtrip mismatch diagnostic (src/main.cpp L94-106).
+        {
+            ProgramLoadOptions rlo { {}, "", PackageFetchMode::Offline };
+            bool caught_diff = false;
+            try {
+                CheckRoundtrip("fn main() { 1 + 2 }\n", "rt_diff.k", rlo);
+            } catch (const CompileError &e) {
+                caught_diff = e.msg.find("does not roundtrip") != string::npos;
+            }
+            Require(caught_diff, "CheckRoundtrip mismatch did not throw");
+        }
         return failures ? 1 : 0;
     } catch (const CompileError &e) {
         fprintf(stderr, "lsp test failed: %s\n", e.msg.c_str());

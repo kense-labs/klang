@@ -115,12 +115,16 @@ cold and warm cache usage independently.
 
 ## Optional project runner
 
-Build and install the `cordis-typescript` component alongside an ordinary K
-compiler. The runtime and frontend are dynamically selected Cordis services.
+Build and install the `cordis-typescript` component and standalone `k-cordis`
+CLI from `extensions/cordis/` without rebuilding the core `k` compiler.
+The runtime and frontend are dynamically selected Cordis services.
+*(For an integrated root build that also attaches `k cordis` to `k`, configure
+from `.` with `-DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON`.)*
 
 ```sh
-cmake -S . -B build-ts -DK_BUILD_CORDIS_TYPESCRIPT=ON
-cmake --build build-ts --target cordis-typescript
+cmake -S extensions/cordis -B build-ts -DK_BUILD_CORDIS_TYPESCRIPT=ON
+cmake --build build-ts --target k-cordis cordis-typescript
+cmake --install build-ts --component cordis --prefix ./cordis-tools
 cmake --install build-ts --component cordis-typescript --prefix ./cordis-tools
 ```
 
@@ -149,7 +153,9 @@ filenames for your host.
 ```
 
 ```sh
-k cordis resolve typescript-project --manifest cordis.json > cordis.lock
+./cordis-tools/bin/k-cordis resolve typescript-project --manifest cordis.json > cordis.lock
+# Or, when `k` was built with -DK_ENABLE_CORDIS=ON:
+# k cordis resolve typescript-project --manifest cordis.json > cordis.lock
 ./cordis-tools/bin/k-cordis-ts --manifest cordis.json --lock cordis.lock --root ./app main.ts
 ```
 

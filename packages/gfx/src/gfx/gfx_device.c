@@ -42,11 +42,18 @@ bool gfx_misuse(const char *fmt, ...) {
     return false;
 }
 
+#ifdef K_COVERAGE_BUILD
+int gfx_cov_fi(const char *tag) {
+    const char *v = getenv("K_FAULT_INJECT");
+    return v && strcmp(v, tag) == 0;
+}
+#endif
+
 bool gfx_sdl_fail(const char *what) {
     /* A lost device fails every later wait and submit at once, so a program
        drawing each frame would spin, submitting work that never runs. frame()
        returns false from the next call instead, as if the window were closed. */
-    if (!gfx.lost && SDL_strstr(SDL_GetError(), "DEVICE_LOST")) {
+    if (!gfx.lost && (gfx_cov_fi("pkg.gfx.device_lost") || SDL_strstr(SDL_GetError(), "DEVICE_LOST"))) {
         gfx.lost = true;
         gfx.quit = true;
         fprintf(stderr, "gfx: the GPU device was lost (%s: %s); frame() returns false\n", what,
@@ -92,7 +99,7 @@ void *gfx_table_add(gfx_table *t, uint32_t *id) {
     } else {
         if (t->count == t->cap) {
             uint32_t cap = t->cap ? t->cap * 2 : 64;
-            if (cap > GFX_INDEX_MASK) {
+            if (gfx_cov_fi("pkg.gfx.table_full") || cap > GFX_INDEX_MASK) {
                 gfx_fail("too many %ss", t->what);
                 return NULL;
             }
@@ -398,7 +405,8 @@ static bool gfx_start_window_only(bool windowed, k_gfx_bytes title, int64_t widt
 #ifdef SDL_PLATFORM_APPLE
         wf |= SDL_WINDOW_METAL;
 #endif
-        gfx.window = SDL_CreateWindow(gfx_cstr(title, buf, sizeof buf), (int)width, (int)height, wf);
+        gfx.window = gfx_cov_fi("pkg.gfx.winonly_win") ? NULL
+                   : SDL_CreateWindow(gfx_cstr(title, buf, sizeof buf), (int)width, (int)height, wf);
         if (!gfx.window) {
             gfx_sdl_fail("creating the window");
             k_gfx_close();
@@ -435,7 +443,7 @@ static bool gfx_start_window_only(bool windowed, k_gfx_bytes title, int64_t widt
         k_gfx_close();
         return false;
 #endif
-        if (!gfx.native) {
+        if (gfx_cov_fi("pkg.gfx.winonly_native") || !gfx.native) {
             gfx_sdl_fail("getting the window's native handle");
             k_gfx_close();
             return false;
@@ -572,7 +580,7 @@ static bool gfx_start(bool windowed, k_gfx_bytes title, int64_t width, int64_t h
         if (flags & K_GFX_WINDOW_FULLSCREEN) wf |= SDL_WINDOW_FULLSCREEN;
         gfx.window = SDL_CreateWindow(gfx_cstr(title, buf, sizeof buf), (int)width, (int)height,
                                       wf);
-        if (!gfx.window || !SDL_ClaimWindowForGPUDevice(gfx.dev, gfx.window)) {
+        if (gfx_cov_fi("pkg.gfx.open_win") || !gfx.window || !SDL_ClaimWindowForGPUDevice(gfx.dev, gfx.window)) {
             gfx_sdl_fail("creating the window");
             k_gfx_close();
             return false;
@@ -598,7 +606,7 @@ static bool gfx_start(bool windowed, k_gfx_bytes title, int64_t width, int64_t h
     gfx.focused = !gfx.window || (SDL_GetWindowFlags(gfx.window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     gfx.cursor_visible = true;
     if (gfx.window) SDL_ShowCursor();
-    if (!gfx_create_screen(pw, ph)) {
+    if (gfx_cov_fi("pkg.gfx.open_screen") || !gfx_create_screen(pw, ph)) {
         char why[sizeof gfx.error];
         memcpy(why, gfx.error, sizeof why);
         k_gfx_close();

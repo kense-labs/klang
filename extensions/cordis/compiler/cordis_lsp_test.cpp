@@ -133,6 +133,59 @@ int main(int argc, char **argv) {
                 "switch to the built-in provider did not clear supplemental diagnostics");
         Require(events() == "start a\nstart b\nstop a\nstart failed\nstop failed\nstop b\n",
                 "provider B was not stopped once");
+
+        // Cover HandleRequest edge cases: same-provider no-op, empty provider -32602, graph query, unknown method, Reset, and bad manifest
+        select("builtin");
+        Handle(server, "klang/cordis/selectDiagnostics", "{\"provider\":\"\"}");
+        Handle(server, "klang/cordis/graph", "{}");
+        {
+            bool dirty = false;
+            optional<string> res;
+            int code = 0;
+            string msg, data;
+            Require(!server.ws.extension->HandleRequest("klang/cordis/unknown", ParseJson("{}"),
+                                                        dirty, res, code, msg, data),
+                    "unknown cordis method should return false");
+            server.ws.extension->Reset();
+        }
+        {
+            bool threw = false;
+            try {
+                LoadCordisLspSession(exe, cat(argv[2], "/no-such-cordis-manifest.json"));
+            } catch (const CompilerExtensionError &) {
+                threw = true;
+            }
+            Require(threw, "missing manifest should throw CompilerExtensionError");
+        }
+        {
+            // Unsupported multi-service diagnostics graph
+            auto m2 = cat(argv[2], "/cordis-multi.json");
+            JsonOut j2;
+            j2.BeginObject();
+            j2.Member("version", 2);
+            j2.Key("selections"); j2.BeginObject(); j2.Member("diagnostics", "a"); j2.EndObject();
+            j2.Key("providers"); j2.BeginObject();
+            j2.Key("a"); j2.BeginObject();
+            j2.Member("service", "diagnostics"); j2.Member("version", 1); j2.Member("library", argv[3]);
+            j2.Key("requires"); j2.BeginObject();
+            j2.Key("helper"); j2.BeginObject(); j2.Member("minVersion", 1); j2.Member("maxVersion", 1); j2.EndObject();
+            j2.EndObject(); j2.EndObject();
+            j2.Key("h"); j2.BeginObject();
+            j2.Member("service", "helper"); j2.Member("version", 1); j2.Member("library", argv[4]);
+            j2.EndObject();
+            j2.EndObject(); j2.EndObject();
+            auto f2 = fopen(m2.c_str(), "wb");
+            Require(f2 != nullptr && fwrite(j2.s.data(), 1, j2.s.size(), f2) == j2.s.size() && fclose(f2) == 0,
+                    "write multi manifest");
+            bool threw = false;
+            try {
+                LoadCordisLspSession(exe, m2);
+            } catch (const CompilerExtensionError &e) {
+                threw = e.detail_json.find("unsupported_service") != string::npos;
+            }
+            Require(threw, "multi-service diagnostics manifest should reject unsupported_service");
+            filesystem::remove(m2);
+        }
         return 0;
     } catch (const CompileError &e) {
         fprintf(stderr, "cordis lsp test failed: %s\n", e.msg.c_str());

@@ -1,5 +1,6 @@
 #include "tcp_socket.h"
 #include "gateway_net.h"
+#include "fault_inject.h"
 
 #ifndef _WIN32
 #include <fcntl.h>
@@ -154,12 +155,21 @@ struct Listener {
                     wait = std::min(wait, static_cast<int>(std::chrono::ceil<Millis>(pending.front()->deadline - now).count()));
             }
             int ready = Poll(socket.fd, POLLIN, wait);
+#ifndef _WIN32
+            if (K_FAULT_INJECT("cordis.gateway.poll_eintr")) { errno = EINTR; ready = -1; }
+            else if (K_FAULT_INJECT("cordis.gateway.poll_err")) { errno = EBADF; ready = -1; }
+#endif
             if (!ready) continue;
             if (ready < 0) {
                 if (tcp::SocketError() == tcp::interrupted_error) continue;
                 break;
             }
             Socket incoming;
+#ifndef _WIN32
+            if (K_FAULT_INJECT("cordis.gateway.accept_retry")) { errno = ECONNABORTED; incoming.fd = tcp::invalid_socket; }
+            else if (K_FAULT_INJECT("cordis.gateway.accept_err")) { errno = EBADF; incoming.fd = tcp::invalid_socket; }
+            else
+#endif
             incoming.fd = accept(socket.fd, nullptr, nullptr);
             if (incoming.fd == tcp::invalid_socket) {
                 int error = tcp::SocketError();

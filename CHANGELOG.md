@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.2.0 (2026-12-01)
+
+Release hardening the **pure K language core / Cordis microkernel separation** and introducing a **unified ≥ 99% source-based test coverage architecture and CI enforcement gate** across all 8 repository subsystems (`S1..S8`).
+
+### Highlights
+
+- **Strict K Core & Cordis Extension Decoupling**:
+  - Default builds (`K_ENABLE_CORDIS=OFF`) are 100% pure K language core: zero `cordis` references in `src/` or `stdlib/`, and zero `cordis` symbols in the `k` executable.
+  - All Cordis sources, compiler/LSP hooks, K bindings (`extensions/cordis/pkg/cordis.k`), examples, and tests live under `extensions/cordis/` behind the minimal generic compiler SPI (`src/compiler_extension.h`).
+  - Supports both standalone builds (`cmake -S extensions/cordis`, producing `k-cordis`, `k-cordis-source`, `k-cordis-ts`, and native hosts) and integrated builds (`-DK_ENABLE_CORDIS=ON`), including verified pure-core + standalone `k-cordis` interop (`cordis_pure_core_interop`).
+  - `scripts/package_release.py` ships pure K core by default and opts into Cordis files with `--cordis` or the Linux inference gateway profile with `--cloud`.
+- **Unified ≥ 99% Coverage Suite & 4-OS CI Gate**:
+  - Added `-DK_ENABLE_COVERAGE=ON` (LLVM source-based coverage) and `k build --coverage` (`#line`-mapped `.k` source coverage).
+  - Added unified reporter, gap radar, and ratchet gate (`scripts/coverage_report.py`) plus 4-platform CI workflow (`.github/workflows/coverage.yml` merging macOS, Linux, Windows, and WASI LCOV reports).
+  - Added comprehensive deterministic test suites covering all 8 subsystems:
+    - `S1:compiler_core` (`test/core_unit_test.cpp`, `test/compiler_core_cov_test.py`) — **99.01%** line coverage
+    - `S2:tools_lsp_dap` (`test/tools_coverage.py`, `test/dap_mock.py`, `test/lsp_coverage.py`) — **99.00%** line coverage
+    - `S3:runtime` (`test/runtime_unit_test.c`, `test/runtime_unit_inline.c`, `test/runtime_unit_debug.c`) — **99.15%** line coverage
+    - `S4:cordis` (`extensions/cordis/test/cordis_unit_test.cpp`, `extensions/cordis/test/cordis_pure_core_interop.py`) — **99.12%** line coverage
+    - `S5:stdlib_k` (`test/stdlib/stdlib_net_os_chan_ffi.k` + `k build --coverage` stdlib suite) — **99.34%** line coverage
+    - `S6:packages` (`test/packages_gfx_audio_test.c`, `test/packages_ui_phys_test.c`) — **99.11%** line coverage
+    - `S7:vscode_js` (`vscode/test/extension.test.js` covering all 5 `vscode/src/*.js` files) — **100.00%** line coverage
+    - `S8:scripts` (`test/scripts_test.py` covering all 7 `scripts/*.py` files + `scripts/install.sh`) — **99.96%** line coverage
+  - Exemption audit verified at **0.009%** (`10 / 115,834` owned C/C++ lines, strictly under the `< 0.500%` cap).
+- **Bug Fixes & Polish**:
+  - Fixed `test/lsp_sweep.py` `--klang-home` argument attribute mismatch (`args.klang_home`).
+  - Fixed `test/dap_protocol.py` keeping `K_HOME` on the system temporary volume so macOS `debugserver` does not stall on external volumes.
+  - Removed provably unreachable branch in `scripts/pow10_table.py`.
+  - Synchronized `src/runtime/runtime_impl.h` and `src/runtime_inline.h` and updated bilingual docs (`README.md`, `README.zh-CN.md`, `docs/testing.md`, `docs/zh/testing.md`, `docs/command_line.md`, and Cordis/embedded-language design docs).
+
+## v0.1.0 (2026-11-30)
+
+First stable milestone release completing M0/M1/M2 core language, runtime, WASI, DAP, and bilingual documentation milestones:
+- Async tasks, typed channels, combinators, `pure fn`, C callback gates/bridge, tensor DLPack ABI, Windows async TCP, WASI `wasm32-wasip1` command target, and DAP (`k dap`) debugging.
+- Mainless top-level scripts, `async fn main()`, `errdefer`, `using`, enum dot-shorthand, struct update/destructuring, `?.`/`??`, and named call arguments.
+- Complete Simplified Chinese localization, Kense branding, and reproducible core/cloud release verification.
+
 ## v0.1.0-preview.1 (2026-11-28)
 
 First public preview release of the **K programming language** (`klang`) compiler, runtime, standard library, tooling, and documentation.

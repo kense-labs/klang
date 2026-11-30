@@ -8,8 +8,9 @@ import sys
 import tempfile
 
 
-def check(exe, host, peer, provider_a, provider_b, policy_a, policy_b, bad, twin):
+def check(exe, host, peer, provider_a, provider_b, policy_a, policy_b, bad, twin, cordis_cli=None):
     exe = Path(exe).resolve()
+    resolve_cmd = [Path(cordis_cli).resolve(), "resolve"] if cordis_cli else [exe, "cordis", "resolve"]
     with tempfile.TemporaryDirectory(prefix="cordis application ") as temp:
         root = Path(temp)
         lib = root / "lib"
@@ -61,11 +62,11 @@ def check(exe, host, peer, provider_a, provider_b, policy_a, policy_b, bad, twin
         expected = {}
         for name in ("a", "b", "bad"):
             selection = [] if name == "a" else ["--provider", name]
-            lock = invoke(exe, "cordis", "resolve", "tcp.stream", "--manifest", path, *selection)
+            lock = invoke(*resolve_cmd, "tcp.stream", "--manifest", path, *selection)
             (root / f"{name}.lock").write_text(lock, encoding="utf-8")
             expected[name] = json.loads(lock)
         assert not log.exists(), "resolving a lock started a Cordis provider"
-        error = invoke(exe, "cordis", "resolve", "tcp.stream", "--manifest", path,
+        error = invoke(*resolve_cmd, "tcp.stream", "--manifest", path,
                        "--provider", "unknown", status=1)
         assert json.loads(error)["error"]["code"] == "missing_provider"
 

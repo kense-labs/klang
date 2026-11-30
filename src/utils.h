@@ -1,6 +1,8 @@
 // K compiler — project-wide utilities.
 #pragma once
 
+#include "fault_inject.h"
+
 namespace klang {
 
 // String building: small variadic append/cat helpers, no iostreams.
@@ -260,5 +262,30 @@ inline bool LoadSource(const string &path, string &dest) {
 // null for the disk's. The dump `--roundtrip` parses again is served this
 // way, as an editor's unsaved buffers would be.
 using SourceProvider = function<const string *(const string &path)>;
+
+// Coverage-safe fast termination for stdio servers (LSP/DAP) whose reader
+// thread may still hold stdin's lock. Identical to `_Exit` in normal builds;
+// under Clang source-based coverage (`K_COVERAGE_BUILD`) flushes profile
+// counters before terminating so server runs never lose coverage data.
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+extern "C" int __llvm_profile_write_file(void);
+#endif
+[[noreturn]] inline void KFastExit(int code) {
+    fflush(stdout);
+    fflush(stderr);
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+    __llvm_profile_write_file();
+#endif
+    _Exit(code);
+}
+
+// Explicit compiler-internal invariant trap. Audited separately in coverage
+// reports so defensive invariant traps stay strictly distinct from untested
+// business logic.
+#if defined(_MSC_VER)
+#define K_UNREACHABLE() __assume(0)
+#else
+#define K_UNREACHABLE() __builtin_unreachable()
+#endif
 
 }  // namespace klang

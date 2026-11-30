@@ -16,6 +16,7 @@
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
 - [Additional compiler checks](#additional-compiler-checks)
 - [Fixture audit](#fixture-audit)
+- [Source-based coverage and 99% gate](#source-based-coverage-and-99-gate)
 
 </details>
 
@@ -31,7 +32,8 @@ cmake -S . -B build-lsp -DK_BUILD_LSP_TESTS=ON
 cmake --build build-lsp --config Debug
 ctest --test-dir build-lsp -C Debug --output-on-failure
 
-# Standalone Cordis extension tests (without building core `k`)
+# Standalone Cordis extension tests (without building core `k`; pass
+# -DK_CORE_COMPILER=<path/to/pure-core/k> to also run pure-core interop tests)
 cmake -S extensions/cordis -B build-cordis-standalone -DK_BUILD_CORDIS_TESTS=ON
 cmake --build build-cordis-standalone --config Debug
 ctest --test-dir build-cordis-standalone -C Debug --output-on-failure
@@ -85,7 +87,9 @@ during provider replacement, and on scope exit. The fixture delays
 completion during replacement to verify that the socket and old provider
 stay live while another K task runs.
 `cordis_application_stream` generates startup and replacement locks with
-`k cordis resolve`. A K application opens the optional host, handles real
+`k-cordis resolve` (and `cordis_pure_core_interop` verifies pure-core `k`
+importing `extensions/cordis/pkg` explicitly alongside standalone `k-cordis`).
+A K application opens the optional host, handles real
 TCP data in both backends and checks its active graph. It checks that the
 queue policy starts before the stream provider and denies a socket request
 above its limit. Stale locks, an ABI mismatch and an input changed during
@@ -893,3 +897,41 @@ cached-call path, which could otherwise mask a missing propagation step.
 CI uses four jobs to cover these configurations without testing every
 combination of platform, sanitizer, optimization level, and runtime mode.
 Benchmarks run separately from CI.
+
+## Source-based coverage and 99% gate
+
+The repository enforces real, uninflated `>= 99.0%` line coverage across all
+eight subsystems (`S1`–`S8`) with an exemption cap of `< 0.5%` on
+`K_UNREACHABLE` / `LCOV_EXCL_*` annotations:
+
+| Subsystem | Scope | Primary suites |
+|---|---|---|
+| `S1:compiler_core` | `src/` compiler front-end, typechecker, optimizer, BCE, C codegen | `test/run_tests.py`, `test/core_unit_test.cpp`, `test/compiler_core_cov_test.py` |
+| `S2:tools_lsp_dap` | `src/` LSP, DAP, formatter, builder, caches, packages, toolchain | `test/tools_coverage.py`, `test/dap_mock.py`, `test/lsp_coverage.py`, `test/lsp_protocol.py` |
+| `S3:runtime` | `src/runtime/` JIT, native release/debug runtime, async tasks, threads, OS I/O | `test/runtime_unit_test.c`, `test/runtime/*.k`, `k build --coverage` |
+| `S4:cordis` | `extensions/cordis/` graph resolver, host, TCP, CPython, QuickJS/TS, ONNX | `extensions/cordis/test/cordis_unit_test.cpp`, `cordis_*` CTests |
+| `S5:stdlib_k` | `stdlib/*.k` mapped via `#line` from `k build --coverage` binaries | `test/stdlib/*.k`, `test/codegen/tensor_views.k` |
+| `S6:packages` | `packages/{gfx,physics}/` owned C & `.k` wrappers | `test/packages_gfx_audio_test.c`, `test/packages_ui_phys_test.c`, `test/{audio,gfx,physics,ui}/*.k` |
+| `S7:vscode_js` | All 5 files under `vscode/src/*.js` | `cd vscode && node --test --experimental-test-coverage --test-coverage-include='src/*.js' test/*.test.js` |
+| `S8:scripts` | `scripts/*.py` (7 scripts) + `scripts/install.sh` | `python3 test/scripts_test.py --enforce-min 99.0` |
+
+Configure an LLVM-instrumented build with `-DK_ENABLE_COVERAGE=ON`, collect
+`.profraw` profiles under `<build>/prof/`, and summarize or enforce gates with
+`scripts/coverage_report.py`:
+
+```sh
+cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DK_ENABLE_COVERAGE=ON -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON \
+  -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON \
+  -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
+cmake --build build-cov --parallel
+
+python3 scripts/coverage_report.py --build-dir build-cov --vscode \
+  --lcov-out build-cov/merged.lcov --json-out build-cov/summary.json \
+  --enforce-min 99.0 --enforce-per-subsystem 99.0
+```
+
+`.github/workflows/coverage.yml` runs instrumented collection on macOS, Linux,
+Windows, and WASI (`wasm32-wasip1`), merges all four LCOV files by per-line
+union (`scripts/coverage_report.py --merge-lcov ...`), and enforces the
+`>= 99.0%` per-subsystem gate and `< 0.5%` exemption ceiling.

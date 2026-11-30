@@ -62,8 +62,5 @@ int main(int argc, char **argv) {
     } catch (const cordis::GraphError &error) {
         printf("{\"error\":%s}\n", error.Data().c_str());
         return 1;
-    } catch (const CompileError &error) {
-        fprintf(stderr, "k-cordis: %s\n", error.msg.c_str());
-        return 1;
     }
 }

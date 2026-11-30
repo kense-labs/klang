@@ -1,4 +1,5 @@
 #include "tcp_read.h"
+#include "fault_inject.h"
 #include "runtime/runtime_tasks.h"
 
 #include "tcp_socket.h"
@@ -42,6 +43,7 @@ k_task_poll poll_receive(void *frame, void *result) {
         // The destination is in the compiler's stable task frame. Once this
         // thread starts it may write there until it publishes completion.
         try {
+            if (K_FAULT_INJECT("cordis.tcp_read.thread_fail")) throw std::bad_alloc();
             read.work = std::thread([&read, result] { read.read(result); });
         } catch (...) {
             return K_TASK_POLL_ERROR;
@@ -81,7 +83,7 @@ void finish_receive(void *frame, k_task_state, bool) {
 const k_foreign_task *receive(void *, uint64_t token) {
     auto fd = FromToken(token);
     if (fd == invalid_socket) return nullptr;
-    auto read = new (std::nothrow) Receive(fd);
+    auto read = K_FAULT_INJECT("cordis.tcp_read.alloc_fail") ? nullptr : new (std::nothrow) Receive(fd);
     if (!read) return nullptr;
     read->binding = { { K_FOREIGN_TASK_ABI_VERSION, sizeof(k_foreign_task_ready), sizeof(k_tcp_read_result),
                         read, poll_receive, cancel_receive, drain_receive, finish_receive }, arm_receive };

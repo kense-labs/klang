@@ -49,12 +49,16 @@ The guest program text remains fixed.
 
 ## Optional build driver
 
-Build and install the driver and its C ABI headers as a separate component.
-Use the compiler from an existing K installation.
+Build and install the driver, the standalone `k-cordis` CLI, and its C ABI
+headers from `extensions/cordis/` without rebuilding the core `k` compiler.
+Use any pure-core or integrated `k` installation at compile time. (For an
+integrated root build that also attaches `k cordis` to `k`, configure from `.`
+with `-DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_SOURCE=ON`.)
 
 ```sh
-cmake -S . -B build-source -DK_BUILD_CORDIS_SOURCE=ON
-cmake --build build-source --target k-cordis-source
+cmake -S extensions/cordis -B build-source -DK_BUILD_CORDIS_SOURCE=ON
+cmake --build build-source --target k-cordis k-cordis-source
+cmake --install build-source --component cordis --prefix ./cordis-tools
 cmake --install build-source --component cordis-source --prefix ./cordis-tools
 ```
 
@@ -64,7 +68,9 @@ manifest. Its library exports `k_cordis_source_transform_v1` from
 calling the driver. The project inputs are captured for each invocation.
 
 ```sh
-k cordis resolve source-transform --manifest project/cordis.json > project/cordis.lock
+./cordis-tools/bin/k-cordis resolve source-transform --manifest project/cordis.json > project/cordis.lock
+# Or, when `k` was built with -DK_ENABLE_CORDIS=ON:
+# k cordis resolve source-transform --manifest project/cordis.json > project/cordis.lock
 cordis-tools/bin/k-cordis-source check --manifest project/cordis.json \
   --lock project/cordis.lock --root project --input helper.src program.ext
 cordis-tools/bin/k-cordis-source build --manifest project/cordis.json \
@@ -142,11 +148,14 @@ driver. The build bundle copies the locked bridge library and requires the
 compatible CPython installation and standard library at run time.
 
 ```sh
-cmake -S . -B build-python -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON
-cmake --build build-python --target k-cordis-source k_cordis_python_transform k_cordis_python_runtime
+cmake -S extensions/cordis -B build-python -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON
+cmake --build build-python --target k-cordis k-cordis-source k_cordis_python_transform k_cordis_python_runtime
+cmake --install build-python --component cordis --prefix ./cordis-tools
 cmake --install build-python --component cordis-source --prefix ./cordis-tools
 cmake --install build-python --component cordis-python --prefix ./cordis-tools
 ```
+
+*(For an integrated root build, pass `-S . -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON`.)*
 
 Use the installed transform library as the selected `source-transform`
 provider. Set its `inputs.runtime` to the matching bridge library. This
@@ -168,7 +177,8 @@ Use the installed filenames for your host.
 }
 ```
 
-Resolve `source-transform` with `k cordis resolve` and build with
+Resolve `source-transform` with `k-cordis resolve` (or `k cordis resolve` when
+`k` is built with `-DK_ENABLE_CORDIS=ON`) and build with
 `k-cordis-source` as above. The opening fence ends its line. The closing
 `|}` starts a line after optional indentation. Each block preserves its
 Python indentation and is embedded in generated K. The bundle also retains
@@ -204,11 +214,14 @@ script during transformation and runs the emitted JavaScript in the bundle.
 [TypeScript Compiler API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API)
 
 ```sh
-cmake -S . -B build-ts -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
-cmake --build build-ts --target k-cordis-source cordis-typescript
+cmake -S extensions/cordis -B build-ts -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
+cmake --build build-ts --target k-cordis k-cordis-source cordis-typescript
+cmake --install build-ts --component cordis --prefix ./cordis-tools
 cmake --install build-ts --component cordis-source --prefix ./cordis-tools
 cmake --install build-ts --component cordis-typescript --prefix ./cordis-tools
 ```
+
+*(For an integrated root build, pass `-S . -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON`.)*
 
 Select this transform in the project's Cordis manifest. Put the manifest
 beside `cordis-tools` and use the installed library filenames for your host.

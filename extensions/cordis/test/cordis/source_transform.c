@@ -63,12 +63,40 @@ static int32_t transform(void *state, const struct k_cordis_source_request_v1 *r
         { TEXT("helper.k"), 0, 1, 0, helper.size },
     };
     const struct k_cordis_text rules = request->inputs[0].contents;
+    if (equals(rules, "diag-end")) {
+        free(module);
+        return 8;
+    }
+    if (equals(rules, "fail-status")) {
+        free(module);
+        return 7;
+    }
+    if (equals(rules, "null-emit")) {
+        const int32_t ok = emit(context, NULL);
+        free(module);
+        return ok ? 0 : 5;
+    }
     if (equals(rules, "escape")) {
         const struct k_cordis_text bad = TEXT("../escape.bin");
         assets[0].path = bad;
     }
     if (equals(rules, "bad-map")) spans[0].source_offset = source.size;
+    if (equals(rules, "dup-mod")) {
+        const struct k_cordis_text dup = TEXT("MAIN.K");
+        modules[1].path = dup;
+    }
+    if (equals(rules, "non-k")) {
+        const struct k_cordis_text bad = TEXT("helper.txt");
+        modules[1].path = bad;
+    }
+    if (equals(rules, "overlap")) spans[1] = spans[0];
     struct k_cordis_source_result_v1 result = { TEXT("main.k"), modules, assets, 2, 1, spans, 2 };
+    if (equals(rules, "no-entry")) {
+        const struct k_cordis_text miss = TEXT("missing.k");
+        result.entry = miss;
+    }
+    if (equals(rules, "null-mods")) result.modules = NULL;
+    if (equals(rules, "null-spans")) result.spans = NULL;
     const int32_t accepted = emit(context, &result);
     // Simulate input drift after the host has consumed the selected bytes.
     const char *changed = getenv("K_CORDIS_SOURCE_TEST_CHANGE");
@@ -83,10 +111,19 @@ static int32_t transform(void *state, const struct k_cordis_source_request_v1 *r
     return accepted ? 0 : 5;
 }
 
+static int32_t last_error_cb(void *state, k_cordis_emit_diagnostic_v1 emit, void *context) {
+    (void)state;
+    const char *want = getenv("K_CORDIS_SOURCE_TEST_DIAG_END");
+    if (!want || !*want) return 0;
+    const char msg[] = "ranged transform diagnostic";
+    struct k_cordis_diagnostic_v1 d = { 0, 1, 1, 1, 4, K_CORDIS_ERROR, { msg, sizeof(msg) - 1 } };
+    return emit(context, &d);
+}
+
 K_CORDIS_EXPORT const struct k_cordis_source_transform_v1_api *k_cordis_source_transform_v1(void) {
     static const struct k_cordis_source_transform_v1_api api = {
-        K_CORDIS_SOURCE_TRANSFORM_ABI, offsetof(struct k_cordis_source_transform_v1_api, last_error),
-        start, stop, transform, NULL
+        K_CORDIS_SOURCE_TRANSFORM_ABI, sizeof(struct k_cordis_source_transform_v1_api),
+        start, stop, transform, last_error_cb
     };
     return &api;
 }

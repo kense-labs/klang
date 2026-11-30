@@ -169,6 +169,16 @@ def check(exe, provider_a, provider_b, incompatible, failed):
         lock.write_text(json.dumps(updated, indent=2), encoding="utf-8")
         process, result = command("check")
         assert process.returncode == 0, process
+        # Exercise inspector path writing --debug-map / --natvis and catching a top-level CompileError.
+        dbg_bin = project / ("dbg_cordis.exe" if os.name == "nt" else "dbg_cordis")
+        dbg_map = project / "dbg_cordis.json"
+        dbg_nat = project / "dbg_cordis.natvis"
+        dbg_proc = invoke("build", "--offline", "--debug", "-o", dbg_bin, "--debug-map", dbg_map, "--natvis", dbg_nat,
+                          "--cordis-manifest", manifest, "--cordis-lock", lock, *cc, source)
+        assert dbg_proc.returncode == 0 and dbg_map.is_file() and dbg_nat.is_file(), dbg_proc
+        missing_proc = invoke("check", "--cordis-manifest", manifest, "--cordis-lock", lock,
+                              project / "no_such_cordis_file.k")
+        assert missing_proc.returncode == 1, missing_proc
         damaged = deepcopy(updated)
         damaged["graph"]["nodes"][0]["inputs"]["rules"] = "wrong digest"
         lock.write_text(json.dumps(damaged), encoding="utf-8")

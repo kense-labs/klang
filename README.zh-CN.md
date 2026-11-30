@@ -28,13 +28,17 @@ K 的长期目标是服务于操作系统组件、云服务和 AI 基础设施�
 
 编译器定义语法、类型、生命周期和检查后的程序表示。本机、WASI 与 TinyCC 共用检查器，
 再使用针对各目标生成的 C。K 运行时提供数据栈、任务帧和 C ABI。本机构建还支持工作线程
-与类型化消息队列。
+与类型化消息队列。默认的 `k` 构建（`K_ENABLE_CORDIS=OFF`）是纯粹的 K 语言核心，不含任何
+Cordis 代码或符号。
 
-Cordis 微内核是 K 的首要设计原则。各宿主通过版本化接口选择服务。经验证的锁文件将
-依赖图绑定到提供者版本和受跟踪输入。宿主根据支持的契约静态链接或动态加载提供者。
-CPython 与 QuickJS/TypeScript 适配器、TypeScript 及未来的 Node.js 兼容配置、ONNX 推理网关
-都是可选 Cordis 组件，拥有独立构建目标和经验证的依赖图，不是 K 编译器或目标运行时的依赖。
-[架构说明](docs/zh/architecture.md) · [Cordis 设计](docs/zh/design/cordis_microkernel.md)
+[Cordis](docs/zh/design/cordis_microkernel.md) 是位于 `extensions/cordis/` 的可选微内核扩展，
+仅通过极简通用编译器 SPI（`src/compiler_extension.h`）与 K 核心单向解耦。各宿主通过版本化
+接口选择服务，经验证的锁文件将依赖图绑定到提供者版本和受跟踪输入。Cordis 既可完全独立构建
+（`cmake -S extensions/cordis`，生成独立 `k-cordis` CLI 与原生宿主），也可按需集成进 `k`
+（`-DK_ENABLE_CORDIS=ON`）。CPython 与 QuickJS/TypeScript 适配器、TypeScript 及未来的 Node.js
+兼容配置、ONNX 推理网关都是可选 Cordis 组件，拥有独立构建目标和经验证的依赖图，绝不是 K
+编译器或目标运行时的依赖。[架构说明](docs/zh/architecture.md) ·
+[Cordis 设计](docs/zh/design/cordis_microkernel.md)
 
 <a id="dependencies-and-context-map"></a>
 ## 依赖关系与上下文映射
@@ -119,10 +123,11 @@ C 库可以在构建时链接，也可以通过动态 `extern` 声明加载。
 
 [![工具链。CLI 分发命令、解析包输入，并选择本机或 WASI 构建。](docs/diagrams/svg/zh/toolchain.svg)](docs/diagrams/svg/toolchain.svg)
 
-`k` 检查、运行、构建和格式化程序，也支持解析包和检查 Cordis 图。
+`k` 检查、运行、构建和格式化程序并解析包。
 包解析提供本地目录或缓存的 Git 源码及本机构建信息。`--target` 用于选择本机或 WASI 构建。
-构建输入、目标和工具链共同决定受管产物的缓存标识，
-闲置产物可以清理。[命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md)
+构建输入、目标和工具链共同决定受管产物的缓存标识，闲置产物可以清理。以 `-DK_ENABLE_CORDIS=ON`
+构建时，`k` 额外提供 `k cordis` 子命令与锁定的提供者选项；独立 Cordis 构建提供 `k-cordis`。
+[命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md)
 
 <a id="language-server"></a>
 ### 语言服务器
@@ -130,16 +135,17 @@ C 库可以在构建时链接，也可以通过动态 `extern` 声明加载。
 [![语言服务器。文档覆盖层进入离线编译分析，为索引、导航、补全和 Cordis 诊断提供依据。](docs/diagrams/svg/zh/language-server.svg)](docs/diagrams/svg/language-server.svg)
 
 `k lsp` 通过标准输入输出提供 JSON-RPC。工作区用打开的缓冲区覆盖磁盘文本，
-复用编译器分析，并按文档修订发布诊断。项目可通过显式选择的 Cordis 提供者补充诊断。
+复用编译器分析，并按文档修订发布诊断。以 `-DK_ENABLE_CORDIS=ON` 构建时，项目可通过
+显式选择的 Cordis 提供者补充诊断。
 [编辑器接入](docs/zh/editors.md) · [语言服务器设计](docs/zh/design/language_server.md)
 
 <a id="cordis-microkernel"></a>
-### Cordis 微内核
+### Cordis 微内核（可选扩展）
 
 [![Cordis 生命周期。解析服务图，验证锁，激活兼容的提供者，并在请求期间保留其代际。](docs/diagrams/svg/zh/cordis.svg)](docs/diagrams/svg/cordis.svg)
 
-目录为每项服务解析已选提供者，并检查依赖版本和能力。宿主验证摘要、检查服务 ABI，
-在发布前启动候选提供者。请求保留启动时使用的服务代际直至完成。
+可选的 Cordis 扩展位于 `extensions/cordis/`，为每项服务解析已选提供者，并检查依赖版本和能力。
+宿主验证摘要、检查服务 ABI，在发布前启动候选提供者。请求保留启动时使用的服务代际直至完成。
 替换失败时，原代际继续服务。
 [依赖图解析](docs/zh/design/cordis_microkernel.md#resolving-a-provider-graph) ·
 [服务生命周期](docs/zh/design/cordis_microkernel.md#shared-native-service-lifecycle)
@@ -194,7 +200,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
 
-配置时加入 `-DK_BUILTIN_LIBS=all` 可包含图形、音频、UI 和物理包。
+配置时加入 `-DK_BUILTIN_LIBS=all` 可包含图形、音频、UI 和物理包。默认构建为纯粹的
+K 核心（`K_ENABLE_CORDIS=OFF`）；如需可选的 Cordis 扩展，可使用
+`cmake -S extensions/cordis -B build-cordis` 独立构建，或在根目录配置时加入
+`-DK_ENABLE_CORDIS=ON` 集成到 `k`。
 macOS 需要 Xcode 或 Xcode Command Line Tools。使用 Visual Studio 生成器时，
 编译器路径为 `build/Release/k.exe`。
 [工具链配置](docs/zh/command_line.md) · [本机包依赖](docs/zh/packages.md)
@@ -224,9 +233,9 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 `--no-modify-path`（PowerShell 为 `-Version`、`-InstallDir`、`-NoModifyPath`）自定义安装：
 
 ```sh
-# 指定预览版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
+# 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.1.0-preview.1 --profile core
+  sh -s -- --version v0.2.0 --profile core
 ```
 
 <a id="manual-archive-install"></a>
@@ -238,7 +247,7 @@ curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/insta
 Command Line Tools 提供的 SDK。[GitHub Releases](https://github.com/kense-labs/klang/releases)
 
 Linux 的 `cloud` 压缩包包含预构建的 Cordis 推理网关和 ONNX Runtime CPU 提供者。
-准备模型后，用包内的 `k` 解析提供者锁。
+准备模型后，用包内的 `k-cordis`（或 `k cordis`）解析提供者锁。
 [网关配置](docs/zh/design/cordis_microkernel.md#loopback-inference-gateway)
 
 <a id="run-a-program"></a>
@@ -288,11 +297,14 @@ wasmtime run build/hello.wasm  # [1, 4, 9, 16]
 - 接入编辑器可使用 [VS Code 扩展](docs/zh/vscode.md)或参考[语言服务器指南](docs/zh/editors.md)。
 - 技术方向见[架构说明](docs/zh/architecture.md)、[路线图](docs/zh/roadmap.md)和[设计笔记](docs/zh/index.md#design-notes)。
 
-安装 Clang 后执行编译器基线回归测试。
+安装 Clang 后可执行编译器基线回归测试，以及全仓 8 子系统 `>= 99%` 覆盖率门禁检查：
 
 ```sh
 python3 test/run_tests.py --profile baseline --cc native --require-clang
+python3 test/scripts_test.py --enforce-min 99.0
 ```
+
+完整覆盖率构建与 4 平台合并流程见[测试指南 — 源码级覆盖率与 99% 门禁](docs/zh/testing.md#source-based-coverage-and-99-gate)，版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 <a id="license"></a>
 ## 许可证

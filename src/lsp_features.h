@@ -323,13 +323,6 @@ inline TypeExpr *DerefType(TypeExpr *t) {
     return t;
 }
 
-// The overloads a UFCS call's name resolves to past the scopes around it,
-// which depend on its receiver's type where a check gave it one.
-inline const vector<SFunction *> &MethodsOf(const Analysis &an, const Dot *d) {
-    auto t = DerefType(an.TypeOf(d->obj));
-    return t ? an.ast->LookupMethods(d->name, d->ns, t) : an.ast->LookupFunctions(d->name, d->ns);
-}
-
 // The field a struct literal's initializer names, in the literal's type as
 // the first clone that resolved it has it.
 inline const Field *FieldOfInit(const Analysis &an, const Occurrence &occ) {
@@ -462,7 +455,8 @@ struct UfcsTarget {
 
 // Unresolved `a.f(...)` lookup matching TypeCheck::CheckUfcsCall's order:
 // BF_MEMBER builtins on TY_ARRAY first, then struct field shadowing, then
-// type-parameter shadowing, then enclosing local functions, then MethodsOf,
+// type-parameter shadowing, then enclosing local functions, then
+// LookupMethods/LookupFunctions,
 // then remaining compatible builtins (or any callable builtin when receiver type is unknown/opaque).
 inline UfcsTarget ResolveUfcs(const Located &loc, size_t offset, const Dot *d) {
     auto &an = *loc.an;

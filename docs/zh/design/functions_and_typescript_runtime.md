@@ -54,11 +54,12 @@ Node.js 兼容运行时是一个可选的 Cordis 应用配置（profile）。其
 <a id="optional-project-runner"></a>
 ## 可选项目运行器
 
-与普通 K 编译器一同构建并安装 `cordis-typescript` 组件。运行时与前端均为动态选择的 Cordis 服务。
+可直接从 `extensions/cordis/` 独立构建并安装 `cordis-typescript` 组件和独立的 `k-cordis` CLI，无需重新构建核心 `k` 编译器。运行时与前端均为动态选择的 Cordis 服务。*（若希望进行根目录集成构建并将 `k cordis` 挂载至 `k`，请从 `.` 配置并传入 `-DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON`。）*
 
 ```sh
-cmake -S . -B build-ts -DK_BUILD_CORDIS_TYPESCRIPT=ON
-cmake --build build-ts --target cordis-typescript
+cmake -S extensions/cordis -B build-ts -DK_BUILD_CORDIS_TYPESCRIPT=ON
+cmake --build build-ts --target k-cordis cordis-typescript
+cmake --install build-ts --component cordis --prefix ./cordis-tools
 cmake --install build-ts --component cordis-typescript --prefix ./cordis-tools
 ```
 
@@ -86,7 +87,9 @@ cmake --install build-ts --component cordis-typescript --prefix ./cordis-tools
 ```
 
 ```sh
-k cordis resolve typescript-project --manifest cordis.json > cordis.lock
+./cordis-tools/bin/k-cordis resolve typescript-project --manifest cordis.json > cordis.lock
+# 若 `k` 以 -DK_ENABLE_CORDIS=ON 集成构建，也可使用：
+# k cordis resolve typescript-project --manifest cordis.json > cordis.lock
 ./cordis-tools/bin/k-cordis-ts --manifest cordis.json --lock cordis.lock --root ./app main.ts
 ```
 

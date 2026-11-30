@@ -1,4 +1,4 @@
-"""The runtime's standard input and files at their edges (stdlib/os.k),
+"""The runtime's standard input and files at their edges (stdlib/os.k, spec §10.4),
 built by `k build` and, where the JIT runs, run by `k run`: stdin
 read as the bytes piped in, a carriage return before a line break and a
 Ctrl-Z among them, which Windows' text mode would translate and stop at;

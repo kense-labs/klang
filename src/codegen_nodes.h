@@ -370,6 +370,10 @@ inline string Dot::CgX(CodeGen &cg) {
             } else if (fl.t->kind == TY_REF) {
                 cg.L(res, " = ", cg.LoadLoc(fl, exprtype, line), ";");
             } else if (cg.IsResz(fl.t)) {
+                if (fl.hdr.empty() || fl.stk.empty())
+                    cg.Fail(line, "a reference to a resizable value nested in a variable-size "
+                                  "prefix or an ADT payload is unsupported; reference the owning "
+                                  "variable");
                 cg.L(res, " = (k_rref){ (k_rhdr *)&", fl.hdr, ", ", fl.stk, " };");
             } else {
                 cg.L(res, " = ", fl.val ? cat("&(", fl.s, ")")
@@ -480,6 +484,8 @@ inline string Call::CgX(CodeGen &cg) {
         auto ox = cg.GenOptRef(d->obj, ot);
         auto ptr = cg.T();
         cg.L(cg.CT(ot), " ", ptr, " = ", ox, ";");
+        bool bound_task_op = cg.task_flow && cg.task_flow->operand_types.count(d->obj);
+        if (bound_task_op) cg.task_flow->operand_names.emplace(d->obj, ptr);
         auto isvoid = cg.IsVoidT(exprtype);
         string res, tmp;
         if (!isvoid) {
@@ -527,6 +533,7 @@ inline string Call::CgX(CodeGen &cg) {
         exprtype = saved_exprtype;
         rettypes = std::move(saved_rettypes);
         cg.vnames.erase(&rec_vd);
+        if (bound_task_op) cg.task_flow->operand_names.erase(saved_obj);
         cg.PopSc();
         cg.ind--;
         cg.L("}");
@@ -962,7 +969,7 @@ inline void Binary::CgAny(CodeGen &cg, const Dst &d) {
     // An elementwise result (struct/fixed-array typed, §6.1) writes its
     // members straight into a plain destination — including one that aliases
     // an operand (see GenElemwiseInto).
-    if (d.k == DK_LVALUE && exprtype &&
+    if (op != T_QQUESTION && d.k == DK_LVALUE && exprtype &&
         (exprtype->kind == TY_STRUCT || exprtype->kind == TY_ARRAY)) {
         string l, r;
         cg.ElemwiseOperands(this, l, r);
@@ -1055,6 +1062,10 @@ inline void VarDecl::CgStmt(CodeGen &cg) {
                 if (fl.t->kind == TY_REF) {
                     rval = fl.val ? cat("&(", fl.s, ")") : fl.s;
                 } else if (cg.IsResz(fl.t)) {
+                    if (fl.hdr.empty() || fl.stk.empty())
+                        cg.Fail(line, "a reference to a resizable value nested in a variable-size "
+                                      "prefix or an ADT payload is unsupported; reference the owning "
+                                      "variable");
                     rval = cat("((k_rref){ (k_rhdr *)&", fl.hdr, ", ", fl.stk, " })");
                 } else {
                     rval = fl.val ? cat("&(", fl.s, ")") : fl.s;
@@ -1587,10 +1598,6 @@ inline void ForLoop::CgStmt(CodeGen &cg) {
 }
 
 inline void Return::CgStmt(CodeGen &cg) {
-    if (task_exit) {
-        cg.GenTaskReturn(this);
-        return;
-    }
     // Exiting an inlined body?
     for (auto i = (int)cg.cscopes.size() - 1; i >= 0; i--) {
         if (cg.cscopes[i].kind == CodeGen::SC_IB && cg.cscopes[i].ibsf == target) {
@@ -1614,7 +1621,7 @@ inline void Return::CgStmt(CodeGen &cg) {
 
 inline void Break::CgStmt(CodeGen &cg) { cg.GenBreakPath(val); }
 inline void Defer::CgStmt(CodeGen &cg) {
-    if (!task_transfer || cg.curspec->task_exit) cg.RegisterDefer(this);
+    cg.RegisterDefer(this);
 }
 inline void Continue::CgStmt(CodeGen &cg) {
     auto si = -1;

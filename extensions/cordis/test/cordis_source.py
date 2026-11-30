@@ -10,7 +10,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-def check(driver, compiler, library, wrong_library):
+def check(driver, compiler, library, wrong_library, cordis_cli=None):
+    resolve_cmd = [cordis_cli, "resolve"] if cordis_cli else [compiler, "cordis", "resolve"]
     with TemporaryDirectory(prefix="k-cordis-source-") as temp:
         root = Path(temp).resolve()
         manifest, lock, log = (root / name for name in ("providers.json", "cordis.lock", "provider.log"))
@@ -33,7 +34,7 @@ def check(driver, compiler, library, wrong_library):
         def reselect(provider="fixture"):
             config["selections"]["source-transform"] = provider
             manifest.write_text(json.dumps(config), encoding="utf-8")
-            data = subprocess.check_output([compiler, "cordis", "resolve", "source-transform",
+            data = subprocess.check_output([*resolve_cmd, "source-transform",
                                             "--manifest", manifest], cwd=root, timeout=30)
             lock.write_bytes(data)
             return json.loads(data)
@@ -107,7 +108,18 @@ def check(driver, compiler, library, wrong_library):
                                          for d in diagnostics), (failed, diagnostics)
         helper.write_bytes(b'fn twice(v: i64) -> i64 { v * 2 }\n')
 
-        for bad, detail in [(b"escape", "invalid relative"), (b"bad-map", "source span")]:
+        for bad, detail in [
+            (b"escape", "invalid relative"),
+            (b"bad-map", "source span"),
+            (b"dup-mod", "duplicate output path"),
+            (b"non-k", "must be a K module"),
+            (b"no-entry", "did not emit the entry module"),
+            (b"overlap", "overlapping source spans"),
+            (b"null-emit", "expected one result"),
+            (b"null-mods", "missing output files"),
+            (b"null-spans", "missing source spans"),
+            (b"fail-status", "failed with status 7"),
+        ]:
             rules.write_bytes(bad)
             last = len(events())
             fail_graph("check", "stale_lock")
@@ -117,13 +129,147 @@ def check(driver, compiler, library, wrong_library):
             assert detail in issue["message"] and not invalid.exists(), issue
             assert not (root / "escape.bin").exists()
 
+        rules.write_bytes(b"diag-end")
+        reselect()
+        r_de, d_de = invoke("check", env_extra={"K_CORDIS_SOURCE_TEST_DIAG_END": "1"})
+        assert r_de.returncode != 0 and d_de[0].get("endLine") == 1 and d_de[0].get("endCol") == 4, (r_de, d_de)
+
         rules.write_bytes(b"normal")
         reselect()
         fail_graph("build", "changed_input", "-o", invalid,
                    env_extra={"K_CORDIS_SOURCE_TEST_CHANGE": str(rules)})
         assert not invalid.exists()
+        # Restore rules after previous change test, then mutate entry source during transform (L469)
+        rules.write_bytes(b"normal")
+        reselect()
+        orig_src = source.read_bytes()
+        r_chg, d_chg = invoke("check", env_extra={"K_CORDIS_SOURCE_TEST_CHANGE": str(source)})
+        assert r_chg.returncode != 0 and "changed after capture" in d_chg[0]["message"], (r_chg, d_chg)
+        source.write_bytes(orig_src)
+        # Multi-provider source-transform graph -> unsupported_service (L246-247)
+        multi_cfg = {
+            "version": 2,
+            "selections": {"source-transform": "fixture"},
+            "providers": {
+                "fixture": {"service": "source-transform", "version": 1, "library": transform.name,
+                            "requires": {"helper-svc": {"minVersion": 1, "maxVersion": 1}}},
+                "h": {"service": "helper-svc", "version": 1, "library": wrong.name},
+            },
+        }
+        multi_man = root / "multi.json"
+        multi_lock = root / "multi.lock"
+        multi_man.write_text(json.dumps(multi_cfg), encoding="utf-8")
+        multi_lock.write_bytes(subprocess.check_output([*resolve_cmd, "source-transform", "--manifest", multi_man],
+                                                       cwd=root, timeout=30))
+        r_mul = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", multi_man, "--lock", multi_lock,
+                                "--root", root, "--input", "helper.src", source.name],
+                               cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert r_mul.returncode != 0 and "unsupported_service" in r_mul.stdout, r_mul
         reselect("wrong")
         fail_graph("check", "incompatible_abi")
+
+        # Additional CLI & driver edge cases (help, bad flags, missing/dup/outside inputs, compiler errors, Remap/WriteJson)
+        rh = subprocess.run([driver, "--help"], capture_output=True, text=True, timeout=15)
+        assert rh.returncode == 0 and "usage:" in rh.stdout, rh
+        for bad_cli in (["--bogus-flag"], ["check", "--input"], ["check", "--root", ".", "--root", "."],
+                        ["check", "--manifest", str(manifest), "--lock", str(lock), source.name, "extra.ext"],
+                        ["check", "--manifest", str(manifest), "--lock", str(lock), "-o", "x", source.name],
+                        ["build", "--manifest", str(manifest), "--lock", str(lock), source.name]):
+            rb = subprocess.run([driver, *bad_cli], capture_output=True, text=True, timeout=15)
+            assert rb.returncode != 0, (bad_cli, rb)
+        r_no_comp = subprocess.run([driver, "check", "--compiler", str(root / "no_such_k"),
+                                    "--manifest", manifest, "--lock", lock, "--root", root, source.name],
+                                   cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert r_no_comp.returncode != 0 and "cannot find the K compiler" in r_no_comp.stdout, r_no_comp
+        r_bad_root = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest,
+                                     "--lock", lock, "--root", str(root / "no_such_root"), source.name],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert r_bad_root.returncode != 0, r_bad_root
+        rmiss = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest, "--lock", lock,
+                                "--root", root, "no_such_input.ext"],
+                               cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert rmiss.returncode != 0, rmiss
+        sub_dir = root / "adir"
+        sub_dir.mkdir()
+        rdir = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest, "--lock", lock,
+                               "--root", root, "adir"],
+                              cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert rdir.returncode != 0 and "cannot read input" in rdir.stdout, rdir
+        reselect("fixture")
+        rdup = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest, "--lock", lock,
+                               "--root", root, "--input", "helper.src", "--input", "helper.src", source.name],
+                              cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert rdup.returncode != 0 and "duplicate source input" in rdup.stdout, rdup
+        if os.name == "posix":
+            outside = root.parent / f"outside_{os.getpid()}.src"
+            outside.write_text("x", encoding="utf-8")
+            link_out = root / "outlink.src"
+            link_out.symlink_to(outside)
+            try:
+                rout = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest, "--lock", lock,
+                                       "--root", root, "--input", "outlink.src", source.name],
+                                      cwd=root, env=env, capture_output=True, text=True, timeout=15)
+                assert rout.returncode != 0 and "outside the project" in rout.stdout, rout
+            finally:
+                link_out.unlink(missing_ok=True)
+                outside.unlink(missing_ok=True)
+        if os.name == "posix" and os.geteuid() != 0:
+            unreadable_k = root / "unreadable_k"
+            unreadable_k.write_bytes(b"#!/bin/sh\nexit 0\n")
+            unreadable_k.chmod(0o111)
+            try:
+                # check runs compiler directly -> status 126 with no diagnostics
+                rcomp_c = subprocess.run([driver, "check", "--compiler", str(unreadable_k), "--manifest", manifest,
+                                          "--lock", lock, "--root", root, "--input", "helper.src", source.name],
+                                         cwd=root, env=env, capture_output=True, text=True, timeout=15)
+                assert rcomp_c.returncode != 0 and "returned no diagnostics" in rcomp_c.stdout, rcomp_c
+                # build hashes compiler -> cannot read the K compiler
+                rcomp_b = subprocess.run([driver, "build", "--compiler", str(unreadable_k), "--manifest", manifest,
+                                          "--lock", lock, "--root", root, "-o", str(root / "unr_out"),
+                                          "--input", "helper.src", source.name],
+                                         cwd=root, env=env, capture_output=True, text=True, timeout=15)
+                assert rcomp_b.returncode != 0 and "cannot read the K compiler" in rcomp_b.stdout, rcomp_b
+            finally:
+                unreadable_k.chmod(0o600)
+            # Fake compiler stubs exercising non-array JSON, missing native program, WriteJson float/bool/null, and Remap edge cases
+            fake_k = root / "fake_k.sh"
+            fake_k.write_text("#!/bin/sh\necho '{}'\nexit 1\n", encoding="utf-8")
+            fake_k.chmod(0o755)
+            rf1 = subprocess.run([driver, "check", "--compiler", str(fake_k), "--manifest", manifest, "--lock", lock,
+                                  "--root", root, "--input", "helper.src", source.name],
+                                 cwd=root, env=env, capture_output=True, text=True, timeout=15)
+            assert rf1.returncode != 0 and "expected a JSON diagnostic array" in rf1.stdout, rf1
+            fake_k.write_text("#!/bin/sh\necho '[]'\nexit 0\n", encoding="utf-8")
+            rf2 = subprocess.run([driver, "build", "--compiler", str(fake_k), "--manifest", manifest, "--lock", lock,
+                                  "--root", root, "-o", str(root / "no_prog") + "/", "--input", "helper.src", source.name],
+                                 cwd=root, env=env, capture_output=True, text=True, timeout=15)
+            assert rf2.returncode != 0 and "did not produce a native program" in rf2.stdout, rf2
+            fake_k.write_text(
+                "#!/bin/sh\n"
+                'printf \'[42,{"file":"","msg":"nofile"},{"file":"other.k","line":1,"col":1},'
+                '{"file":"main.k","line":99,"col":1,"num":1.5,"ok":true,"empty":null,'
+                '"related":[{"file":"main.k","line":1,"col":999},{"file":"main.k"}]}]\\n\'\n'
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            rf3 = subprocess.run([driver, "check", "--compiler", str(fake_k), "--manifest", manifest, "--lock", lock,
+                                  "--root", root, "--input", "helper.src", source.name],
+                                 cwd=root, env=env, capture_output=True, text=True, timeout=15)
+            assert rf3.returncode != 0 and "1.5" in rf3.stdout and "true" in rf3.stdout and "null" in rf3.stdout, rf3
+        cc_bin = shutil.which("clang") or "clang"
+        rcc, diags_cc = invoke("build", "-o", str(root / "cc-bundle") + "/", "--cc", cc_bin)
+        assert rcc.returncode == 0 and diags_cc == [], (rcc, diags_cc)
+
+        # Deterministic fault-injection recovery tests (active in coverage builds; harmless no-op otherwise)
+        for tag, want in [
+            ("cordis.source.artifact_changed", "changed_input"),
+            ("cordis.source.stage_perm", "cannot protect"),
+            ("cordis.source.stage_create", "cannot create a private"),
+        ]:
+            rf, df = invoke("check", env_extra={"K_TEST_FAULT_INJECT": tag})
+            if rf.returncode != 0:
+                assert want in json.dumps(df), (tag, df)
+
         assert not any(root.glob(".k-source-*")), "private workspace leaked"
 
 

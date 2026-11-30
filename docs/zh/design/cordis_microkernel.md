@@ -32,7 +32,7 @@ Cordis 支持两种构建与使用方式：
 <a id="resolving-a-provider-graph"></a>
 ## 解析提供者图
 
-在加载代码之前，使用 `k cordis resolve <service> --manifest cordis.json` 解析受信任的清单并报告所选图。使用 `--provider <id>` 可为根服务解析不同的选择。语言服务器也可以通过 `k lsp --cordis-manifest cordis.json --cordis-graph` 解析诊断服务。版本 1 清单按 ID 选择诊断提供者并默认使用 `builtin`。版本 2 则声明每个提供者所提供的服务及其依赖要求。
+在加载代码之前，使用 `k-cordis resolve <service> --manifest cordis.json`（若 `k` 以 `-DK_ENABLE_CORDIS=ON` 构建，也可使用 `k cordis resolve <service> --manifest cordis.json`）解析受信任的清单并报告所选图。使用 `--provider <id>` 可为根服务解析不同的选择。以 `-DK_ENABLE_CORDIS=ON` 构建时，语言服务器也可以通过 `k lsp --cordis-manifest cordis.json --cordis-graph` 解析诊断服务。版本 1 清单按 ID 选择诊断提供者并默认使用 `builtin`。版本 2 则声明每个提供者所提供的服务及其依赖要求。
 
 ```json
 {
@@ -93,7 +93,7 @@ k build --offline --cordis-manifest cordis.json --cordis-lock cordis.lock app.k
 
 当 `receive` 成功时，可选的 TCP 提供者会接管一个已连接的阻塞式 TCP 套接字的所有权。单个操作在工作线程上读取单个字节并发布固定大小的结果。取消操作通过关闭套接字来中断接收。驱动会等待其完成后再 join 工作线程并关闭套接字。宿主可使用 `extensions/cordis/src/foreign_task.h`，在释放操作的调用完成前持续固定所选的提供者世代。
 
-使用 `-DK_BUILD_TCP_READ_PROVIDER=ON` 进行配置，并构建 `k_cordis_tcp_read` 目标以获得共享库。其入口点为 `k_cordis_tcp_read_v1`。发行包在 `include/cordis/tcp_read.h` 中包含相应的 C 契约。该可选模块单独构建。
+可独立配置 `cmake -S extensions/cordis -B build-cordis`（或在根目录配置时同时传入 `-DK_ENABLE_CORDIS=ON -DK_BUILD_TCP_READ_PROVIDER=ON`），并构建 `k_cordis_tcp_read` 目标以获得共享库。其入口点为 `k_cordis_tcp_read_v1`。Cordis 发行包（`--cordis` / `--cloud`）在 `include/cordis/tcp_read.h` 中包含相应的 C 契约。该可选模块单独构建。
 
 回环测试将该操作移交给 K，在接收仍处于挂起状态时将动态提供者替换为已链接提供者，并检查在取消操作排空之前旧提供者与套接字是否保持存活。[原生操作任务](async_and_decorators.md#native-operation-tasks) · [回环测试](../testing.md#running-the-suite)
 

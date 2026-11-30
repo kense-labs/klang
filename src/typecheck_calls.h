@@ -4760,24 +4760,7 @@ inline void TypeCheck::CheckSpecBodyOnce(FnSpec *spec, vector<Val> *argvals, Lin
                                 " can fall off the end without returning value(s)"));
     }
     spec->retsknown = true;   // Where no return settled them: none, void.
-    if (sf->task_suspends && !exits.reached) {
-        // Every path returned from the task (or never returns). The
-        // unchecked suffix cannot produce a saved frame or a child.
-        spec->rets.clear();
-    } else if (sf->task_child_start) {
-        auto child = spec->rets.size() == 2 ? spec->rets[1] : nullptr;
-        if (!child || child->kind != TY_STRUCT || !child->struc->st->task_join)
-            Error(spec->body->stmts.back(), "await needs an owned task constructed by an async fn");
-    }
     TypeExpr *cleanup_frame = nullptr;
-    if (sf->task_stage && !spec->rets.empty()) {
-        auto saved = spec->rets[0];
-        if (saved->kind == TY_STRUCT && saved->struc->st->task_saved) {
-            if (sf->task_cleanup) cleanup_frame = saved;
-            else if (HasOwnership(saved))
-                Error(sf->line, "an owned value across await needs a defer to release it on cancellation");
-        }
-    }
     if (sf->task_join && !sf->task_foreign && !sf->task_erased && !sf->task_comb &&
         GetStructInst(spec->argtypes[0])->owns) {
         auto inst0 = GetStructInst(spec->argtypes[0]);
@@ -5175,15 +5158,7 @@ inline void TypeCheck::CheckReturn(Return *r) {
     // compile-time path; a plain return inside a function value exits the
     // lexically enclosing named function (§7.6, §7.9).
     auto tf = -1;
-    if (r->task_exit) {
-        for (auto i = (int)frames.size() - 1; i >= 0; i--)
-            if (frames[i].sf == r->task_exit) { tf = i; break; }
-        if (tf < 0) Error(r, "cannot resolve the task of this return");
-        auto stage = RealFrameIndex();
-        if (stage != tf + 1 || !frames[stage].sf->task_suspends)
-            Error(r, "return before await cannot unwind through a separate function call");
-        frames[stage].spec->task_exit = frames[tf].spec;
-    } else if (!r->from.empty()) {
+    if (!r->from.empty()) {
         // `f` resolves in this function's definition context: a nested
         // function in scope, else the overload set the name reaches from
         // here (docs/design/namespaces.md). The target is the innermost
@@ -5221,8 +5196,7 @@ inline void TypeCheck::CheckReturn(Return *r) {
     auto tspec = frames[tf].spec;
     r->target = frames[tf].sf;
     r->targetspec = tspec;
-    if (!r->task_exit)
-        for (auto i = tf + 1; i < (int)frames.size(); i++) AddNeed(frames[i].spec, tspec);
+    for (auto i = tf + 1; i < (int)frames.size(); i++) AddNeed(frames[i].spec, tspec);
     // Values.
     vector<Val> vals;
     auto expectone = [&](size_t i) -> TypeExpr * {

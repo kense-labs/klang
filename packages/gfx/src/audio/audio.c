@@ -65,8 +65,17 @@ static bool audio_params(float volume, float pan, float pitch) {
     return true;
 }
 
+#ifdef K_COVERAGE_BUILD
+static int audio_cov_fi(const char *tag) {
+    const char *v = getenv("K_FAULT_INJECT");
+    return v && strcmp(v, tag) == 0;
+}
+#else
+#define audio_cov_fi(tag) 0
+#endif
+
 static uint64_t audio_id(void) {
-    if (audio.next_id == UINT64_MAX) {
+    if (audio_cov_fi("pkg.audio.id_exhaust") || audio.next_id == UINT64_MAX) {
         audio_fail("audio handle ids exhausted");
         return 0;
     }
@@ -157,7 +166,8 @@ uint8_t k_audio_open(int64_t sample_rate, uint8_t offline) {
     if (offline) { audio.open = true; return 1; }
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return audio_sdl_fail();
     SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, (int)sample_rate };
-    audio.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+    audio.stream = audio_cov_fi("pkg.audio.open_stream") ? NULL
+                 : SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
                                              &spec, audio_callback, NULL);
     if (!audio.stream) {
         audio_sdl_fail();
@@ -172,7 +182,7 @@ uint8_t k_audio_open(int64_t sample_rate, uint8_t offline) {
                                      &device_frames) && device_frames > 0)
             audio.device_frames = device_frames;
     }
-    if (!SDL_ResumeAudioStreamDevice(audio.stream)) {
+    if (audio_cov_fi("pkg.audio.resume_stream") || !SDL_ResumeAudioStreamDevice(audio.stream)) {
         audio_sdl_fail();
         k_audio_close();
         return 0;
@@ -222,7 +232,8 @@ k_audio_sound k_audio_create_sound(k_audio_f32_slice samples, int64_t sample_rat
             audio_unlock();
             // K slices can originate in packed records. Copy before reading
             // float values so validation never assumes source alignment.
-            float *copy = (float *)malloc((size_t)samples.len * sizeof(float));
+            float *copy = audio_cov_fi("pkg.audio.pcm_oom") ? NULL
+                        : (float *)malloc((size_t)samples.len * sizeof(float));
             if (!copy) {
                 audio_lock();
                 audio_fail("out of memory copying PCM samples");

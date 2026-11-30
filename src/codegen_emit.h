@@ -1142,45 +1142,14 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
         EmitTaskFlowJoin(sp, call->spec, task);
         return;
     }
-    struct Suspension {
-        FnSpec *stage;
-        TypeExpr *saved;
-        Call *awaited;
-        FnSpec *child;
-    };
-    vector<Suspension> sites;
     auto resume = sp->body->tail ? Is<Call>(sp->body->tail)->spec : nullptr;
     auto check_size = [&](TypeExpr *type) {
         if (type && IsLargeFixed(type)) Fail(sp->sf->line, "task frame value exceeds native poll storage limit");
     };
-    bool has_child = false, has_cleanup = sp->task_cleanup != nullptr || HasTaskResultStacks(sp);
-    for (const auto &site : sp->sf->task_suspensions) {
-        if (site.stage_stmt >= sp->body->stmts.size()) break;
-        auto checked_call = [](Node *n) {
-            if (auto vd = Is<VarDecl>(n)) n = vd->inits[0];
-            auto call = Is<Call>(n);
-            assert(call && call->spec);
-            return call;
-        };
-        auto stage = checked_call(sp->body->stmts[site.stage_stmt])->spec;
-        if (!stage->record.mayreturn) {
-            resume = stage;
-            break;
-        }
-        auto awaited = site.child_stmt ? checked_call(sp->body->stmts[*site.child_stmt]) : nullptr;
-        auto child = awaited ? awaited->spec : nullptr;
-        if (child) EmitTaskJoin(child);  // Its frame is embedded and must be defined first.
-        auto saved = stage->rets[0];
-        check_size(saved);
-        sites.push_back({ stage, saved, awaited, child });
-        has_child |= child != nullptr;
-        has_cleanup |= stage->task_cleanup != nullptr;
-    }
-    bool suspends = !sites.empty();
     assert(resume);
     auto initial = sp->argtypes[0];
     bool has_erased_input = InitialHasErasedTask(initial);
-    has_cleanup |= has_erased_input;
+    bool has_cleanup = sp->task_cleanup != nullptr || HasTaskResultStacks(sp) || has_erased_input;
     check_size(initial);
     for (auto rt : sp->rets) if (IsFix(rt)) check_size(rt);
 
@@ -1193,22 +1162,9 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
     auto frame = task.frame = Unique(cat(name, "_frame"));
     auto poll = Unique(cat(name, "_poll"));
     auto ops = task.ops = Unique(cat(name, "_ops"));
-    task.suspends = suspends;
-    task.has_child = has_child;
     auto ret = SigRet(sp);
     SpecText entry { sp, false, code.size(), 0, { name } };
     Append(code, "typedef struct {\n    ", CT(initial), " initial;\n");
-    if (suspends) {
-        Append(code, "    int suspended;\n    union {\n");
-        for (size_t i = 0; i < sites.size(); ++i) {
-            const auto &site = sites[i];
-            Append(code, "        struct { ", CT(site.saved), " saved; ");
-            if (site.child) Append(code, taskcode.at(site.child).frame, " child_frame; ");
-            Append(code, "} s", i, ";\n");
-        }
-        Append(code, "    } wait;\n");
-    }
-    if (has_child) Append(code, "    k_task_child child;\n");
     EmitTaskResultFieldDecls(sp, code);
     if (info.needssp) Append(code, "    int64_t sp;\n");
     if (info.located) Append(code, "    const k_loc *at;\n");
@@ -1254,117 +1210,20 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
         }
         if (stageinfo.needssp) Append(call, ", f->sp");
         if (stageinfo.located) Append(call, ", f->at");
-        if (stage->task_exit) {
-            assert(stage->task_exit == sp);
-            Append(code, indent, "bool completed = false;\n");
-            Append(call, ", &completed");
-            for (size_t ri = 0; ri < sp->rets.size(); ++ri)
-                Append(call, ", &f->", TaskResultField(ri));
-        }
         Append(code, indent);
         if (stageinfo.cret >= 0) Append(code, outputs[stageinfo.cret], " = ");
         Append(code, call, ");\n");
-        if (stage->task_exit) Append(code, indent, "if (completed) return K_TASK_POLL_READY;\n");
         NoteStackCall(stage, sp->sf->line);
     };
-    auto init_poll_frame = [&](FnSpec *owner, string_view access, string_view indent, string_view sp_arg,
-                               string_view loc_arg) {
-        const auto &emitted = taskcode.at(owner);
-        if (emitted.suspends) Append(code, indent, access, "suspended = 0;\n");
-        if (emitted.has_child) Append(code, indent, access, "child = (k_task_child){0};\n");
-        if (emitted.pending_input_cleanup) Append(code, indent, access, "forwarded = false;\n");
-        if (emitted.has_storage)
-            Append(code, indent, "K_MEMZERO(", access, "stacks, sizeof(", access, "stacks));\n");
-        EmitTaskResultStackInit(owner, access, code, indent);
-        if (sinfo[owner].needssp) Append(code, indent, access, "sp = ", sp_arg, ";\n");
-        if (sinfo[owner].located) Append(code, indent, access, "at = ", loc_arg, ";\n");
-    };
-    auto state = [](size_t i) { return cat("f->wait.s", i, "."); };
-    // Use one set of transition temporaries even when the C compiler does
-    // not reuse stack slots for locals in disjoint switch cases.
-    if (sites.size() > 1) {
-        Append(code, "    union {\n");
-        for (size_t i = 1; i < sites.size(); ++i) {
-            const auto &site = sites[i];
-            Append(code, "        struct { ", CT(site.saved), " saved; ");
-            if (site.child) Append(code, CT(site.child->argtypes[0]), " child; ");
-            Append(code, "} s", i, ";\n");
-        }
-        Append(code, "    } next;\n");
-    }
-    if (suspends) Append(code, "    switch (f->suspended) {\n");
-    string_view indent = suspends ? "        " : "    ";
-    for (size_t i = 0; i <= sites.size(); ++i) {
-        auto stage = i < sites.size() ? sites[i].stage : resume;
-        if (suspends) Append(code, "    case ", i, ": {\n");
-        vector<string> inputs { i ? state(i - 1) + "saved" : "f->initial" };
-        if (i && sites[i - 1].child) {
-            const auto &prior = sites[i - 1];
-            auto child_frame = state(i - 1) + "child_frame.";
-            NoteStackCall(prior.child, prior.awaited->line);
-            if (sinfo[prior.child].needssp) Append(code, indent, child_frame, "sp = f->sp;\n");
-            Append(code, indent, "k_task_poll child = k_task_child_poll(&f->child);\n",
-                   indent, "if (child != K_TASK_POLL_READY) return child;\n");
-            if (stage->argtypes.size() == 2) inputs.push_back(child_frame + "result");
-        }
-        if (i == sites.size()) {
-            vector<string> outputs;
-            for (size_t ri = 0; ri < stage->rets.size(); ++ri)
-                outputs.push_back(cat("f->", TaskResultField(ri)));
-            emit_poll_call(stage, inputs, outputs, indent, true);
-            Append(code, indent, stage->record.mayreturn ? "return K_TASK_POLL_READY;\n"
-                                                       : "return K_TASK_POLL_ERROR;\n");
-            if (suspends) Append(code, "    }\n");
-            break;
-        }
+    vector<string> outputs;
+    for (size_t ri = 0; ri < resume->rets.size(); ++ri)
+        outputs.push_back(cat("f->", TaskResultField(ri)));
+    emit_poll_call(resume, { "f->initial" }, outputs, "    ", true);
+    Append(code, "    ", resume->record.mayreturn ? "return K_TASK_POLL_READY;\n"
+                                                  : "return K_TASK_POLL_ERROR;\n",
+           "}\n");
 
-        const auto &next = sites[i];
-        auto saved = state(i) + "saved";
-        auto child_frame = state(i) + "child_frame.";
-        // Transition outputs must not alias the previous union member while
-        // the stage is reading it through the pointer ABI.
-        auto scratch = cat("next.s", i, ".");
-        vector<string> outputs { i ? scratch + "saved" : saved };
-        if (next.child) outputs.push_back(i ? scratch + "child" : child_frame + "initial");
-        emit_poll_call(stage, inputs, outputs, indent);
-        if (i) {
-            Append(code, indent, saved, " = ", scratch, "saved;\n");
-            if (next.child) Append(code, indent, child_frame, "initial = ", scratch, "child;\n");
-        }
-        Append(code, indent, "f->suspended = ", i + 1, ";\n");
-        if (next.child) {
-            auto child_loc = info.located ? "f->at" :
-                sinfo[next.child].located ? CallerLoc(next.awaited->line) : "";
-            init_poll_frame(next.child, child_frame, indent, "f->sp", child_loc);
-            Append(code, indent, "if (!k_task_child_init(&f->child, &", state(i), "child_frame, &",
-                   taskcode.at(next.child).ops, ")) return K_TASK_POLL_ERROR;\n",
-                   "    } /* fall through */\n");
-        } else {
-            Append(code, indent, "return K_TASK_POLL_PENDING;\n    }\n");
-        }
-    }
-    if (suspends) Append(code, "    default: return K_TASK_POLL_ERROR;\n    }\n");
-    Append(code, "}\n");
-
-    auto cancel = has_child ? Unique(cat(name, "_cancel")) : "NULL";
-    auto drain = has_child ? Unique(cat(name, "_drain")) : "k_task_drain_local";
     auto finish = has_cleanup ? Unique(cat(name, "_finish")) : "NULL";
-    auto arm = has_child ? Unique(cat(name, "_arm")) : "NULL";
-    if (has_child) {
-        Append(code, "static void ", cancel, "(void *context) {\n    k_task_child_cancel(&((", frame,
-               " *)context)->child);\n}\nstatic bool ", drain, "(void *context) {\n    ",
-               frame, " *f = (", frame, " *)context;\n    switch (f->suspended) {\n");
-        for (size_t i = 0; i < sites.size(); ++i) {
-            auto child = sites[i].child;
-            if (!child) continue;
-            Append(code, "    case ", i + 1, ":\n");
-            if (sinfo[child].needssp) Append(code, "        ", state(i), "child_frame.sp = f->sp;\n");
-            Append(code, "        return k_task_child_drain(&f->child);\n");
-        }
-        Append(code, "    default: return true;\n    }\n}\n");
-        Append(code, "static bool ", arm, "(void *context, const k_task_waker *waker) {\n    ",
-               "return k_task_child_arm(&((", frame, " *)context)->child, waker);\n}\n");
-    }
     if (has_cleanup) {
         Append(code, "static void ", finish,
                "(void *context, k_task_state state, bool started) {\n    ", frame, " *f = (", frame,
@@ -1378,23 +1237,15 @@ inline void CodeGen::EmitTaskJoin(FnSpec *sp) {
                                     code, "        ");
             Append(code, "        return;\n    }\n");
         }
-        if (suspends) {
-            Append(code, "    switch (f->suspended) {\n");
-            for (size_t i = 0; i < sites.size(); ++i)
-                if (auto cleanup = sites[i].stage->task_cleanup) {
-                    Append(code, "    case ", i + 1, ":\n");
-                    emit_poll_call(cleanup, { state(i) + "saved" }, {}, "        ");
-                    Append(code, "        break;\n");
-                }
-            Append(code, "    default: break;\n    }\n");
-        }
         EmitTaskResultStackClose(sp, "f->", code);
         Append(code, "}\n");
     }
-    Append(code, "static const k_task_ops ", ops, " = { ", poll, ", ", cancel, ", ", drain,
-           ", ", finish, ", ", arm, " };\nstatic ", ret, " ", name, "(", params, ") {\n",
+    Append(code, "static const k_task_ops ", ops, " = { ", poll, ", NULL, k_task_drain_local, ",
+           finish, ", NULL };\nstatic ", ret, " ", name, "(", params, ") {\n",
            "    ", frame, " f;\n    f.initial = ", PtrAbi(initial) ? "*" : "", LocalName(sp->params[0]), ";\n");
-    init_poll_frame(sp, "f.", "    ", "k_sp", "k_at");
+    EmitTaskResultStackInit(sp, "f.", code, "    ");
+    if (info.needssp) Append(code, "    f.sp = k_sp;\n");
+    if (info.located) Append(code, "    f.at = k_at;\n");
     Append(code, "    if (!k_task_join_local(&f, &", ops, ")) k_abort(K_E_TAG, ", LocArgs(sp->sf->line), ");\n");
     EmitTaskJoinReturn(sp);
     Append(code, "}\n\n");
@@ -1501,7 +1352,7 @@ inline void CodeGen::EmitSpec(FnSpec *sp, bool er) {
             L("return ", d, ";");
         } else {
             EmitLine(sp->sf->end);
-            Epilogue("", sp->sf->task_suspends);
+            Epilogue("");
         }
     }
     cscopes.clear();

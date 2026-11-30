@@ -68,6 +68,17 @@
 #endif
 #endif
 
+#ifdef K_RUNTIME_FAULT_INJECT
+static const char *k_rt_fi_tag = NULL;
+static int k_rt_fi(const char *tag) {
+    if (!k_rt_fi_tag || strcmp(k_rt_fi_tag, tag) != 0) return 0;
+    k_rt_fi_tag = NULL;
+    return 1;
+}
+#else
+#define k_rt_fi(tag) 0
+#endif
+
 /* K values can start at any byte, including scalars reached through a
    reference or slice. GCC and Clang must retain that alignment on the
    pointee type, even after taking a packed member's address. MSVC and
@@ -515,11 +526,13 @@ static uint32_t k_ld32(const void *p) { uint32_t v; memcpy(&v, p, 4); return v; 
 static uint64_t k_ld64(const void *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 #endif
 
+#ifndef K_RUNTIME_OBJECT
 /* The low k bytes of a word set (none for k <= 0, all for k >= 8): which
    bytes of a little-endian load lie within a length. */
 static uint64_t k_bytemask(int64_t k) {
     return k >= 8 ? ~(uint64_t)0 : k <= 0 ? 0 : ((uint64_t)1 << (k * 8)) - 1;
 }
+#endif
 
 /* memcpy, memmove and memcmp for a slice's elements. An empty slice's data
    pointer is NULL where the slice was zero-filled (default<T>(), a default
@@ -556,6 +569,8 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
     }
     memcpy(dst, src, n);
 }
+
+#ifndef K_RUNTIME_OBJECT
 
 static void k_memmove(void *dst, const void *src, size_t n) {
     if (n) memmove(dst, src, n);
@@ -817,18 +832,20 @@ static uint64_t k_mulhi_u64(uint64_t a, uint64_t b) {
 /* (hi * 2^64) / d and its remainder, for hi < d. Clang targeting the
    Microsoft ABI links no 128-bit division routine, so x86-64 divides with
    the instruction itself. */
-static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
 #if defined(__x86_64__)
+static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
     uint64_t q, r;
     __asm__("divq %[d]" : "=a"(q), "=d"(r) : [d] "r"(d), "a"((uint64_t)0), "d"(hi));
     *rem = r;
     return q;
+}
 #else
+static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
     unsigned __int128 n = (unsigned __int128)hi << 64;
     *rem = (uint64_t)(n % d);
     return (uint64_t)(n / d);
-#endif
 }
+#endif
 #elif defined(_MSC_VER) && _MSC_VER >= 1920 && defined(_M_X64)
 #include <intrin.h>
 #define K_HAVE_U128 1
@@ -840,8 +857,8 @@ static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
 #define K_HAVE_U128 0
 #endif
 
-static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
 #if K_HAVE_U128
+static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
     int k = 63;
     uint64_t rem, m;
     if (d == 0) { *more = K_DIVU_NONE; return 0; }
@@ -859,25 +876,27 @@ static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
         *more = (uint8_t)(k | K_DIVU_ADD);
     }
     return m + 1;
-#else
-    (void)d;
-    *more = K_DIVU_NONE;
-    return 0;
-#endif
 }
 
 static uint64_t k_divu_q(uint64_t x, uint64_t magic, uint8_t more) {
-#if K_HAVE_U128
     uint64_t q;
     if (!magic) return x >> more;
     q = k_mulhi_u64(magic, x);
     if (more & K_DIVU_ADD) return (((x - q) >> 1) + q) >> (more & K_DIVU_SHIFT);
     return q >> more;
+}
 #else
+static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
+    (void)d;
+    *more = K_DIVU_NONE;
+    return 0;
+}
+
+static uint64_t k_divu_q(uint64_t x, uint64_t magic, uint8_t more) {
     (void)magic;
     return x >> more;   /* Never called: K_DIVU_NONE takes the operator. */
-#endif
 }
+#endif
 
 /* The same for a dividend and divisor that fit in 32 bits, with a 32-bit
    magic: x / d is the high half of a 32x32 product, which a C compiler
@@ -977,6 +996,8 @@ static uint64_t k_f2uchk(double d, int f32, const char *file, int line) {
 #define K_F2U(d, s, f, l)            ((uint64_t)k_f2iwrap(d))
 
 #endif
+
+#endif  /* K_RUNTIME_OBJECT */
 
 /* ---------------------------------------------------------------------------
    Data stacks (§1.2, Appendix C.1/C.4): large reserved regions, committed on
@@ -1198,6 +1219,8 @@ K_API int64_t k_spans_regrow(uint8_t *base, int64_t *n, uint8_t **top, int64_t l
    the freelist. */
 K_API void k_spans_free(uint8_t *base, int64_t *n, uint8_t **top, int64_t idx, int64_t cnt);
 
+#ifndef K_RUNTIME_OBJECT
+
 /* ---------------------------------------------------------------------------
    varint (§3.6): ULEB128; struct/payload/offset values additionally zigzag. */
 
@@ -1249,8 +1272,8 @@ static K_NOINLINE int64_t k_uleb_write_slow(uint8_t *p, uint64_t v) {
     return (int64_t)(q - p);
 }
 
-static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
 #if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
+static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     if (K_LIKELY(v < 0x4000)) {
         uint64_t two = (v >= 0x80);
         p[0] = (uint8_t)(v | (two << 7));
@@ -1258,7 +1281,9 @@ static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
         return 1 + (int64_t)two;
     }
     return k_uleb_write_slow(p, v);
+}
 #else
+static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     if (K_LIKELY(v < 128)) {
         p[0] = (uint8_t)v;
         return 1;
@@ -1269,24 +1294,11 @@ static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
         return 2;
     }
     return k_uleb_write_slow(p, v);
-#endif
 }
-
-static inline int64_t k_zig_read(const uint8_t *p) {
-    uint64_t u;
-    uint8_t b0 = p[0];
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
-    if (K_LIKELY(((uintptr_t)p & 0xfffu) != 0xfffu)) {
-        uint8_t b1 = p[1];
-        if (K_LIKELY(!((b0 & 0x80) && (b1 & 0x80)))) {
-            u = (b0 & 0x80) ? ((uint64_t)(b0 & 0x7f) | ((uint64_t)b1 << 7))
-                            : (uint64_t)b0;
-            return (int64_t)((u >> 1) ^ (0u - (u & 1)));
-        }
-        u = (uint64_t)k_uleb_read_slow(p);
-        return (int64_t)((u >> 1) ^ (0u - (u & 1)));
-    }
 #endif
+
+static inline int64_t k_zig_read_safe(const uint8_t *p, uint8_t b0) {
+    uint64_t u;
     if (K_LIKELY(!(b0 & 0x80))) {
         u = b0;
     } else {
@@ -1299,6 +1311,28 @@ static inline int64_t k_zig_read(const uint8_t *p) {
     }
     return (int64_t)((u >> 1) ^ (0u - (u & 1)));
 }
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
+static inline int64_t k_zig_read(const uint8_t *p) {
+    uint64_t u;
+    uint8_t b0 = p[0];
+    if (K_LIKELY(((uintptr_t)p & 0xfffu) != 0xfffu)) {
+        uint8_t b1 = p[1];
+        if (K_LIKELY(!((b0 & 0x80) && (b1 & 0x80)))) {
+            u = (b0 & 0x80) ? ((uint64_t)(b0 & 0x7f) | ((uint64_t)b1 << 7))
+                            : (uint64_t)b0;
+            return (int64_t)((u >> 1) ^ (0u - (u & 1)));
+        }
+        u = (uint64_t)k_uleb_read_slow(p);
+        return (int64_t)((u >> 1) ^ (0u - (u & 1)));
+    }
+    return k_zig_read_safe(p, b0);
+}
+#else
+static inline int64_t k_zig_read(const uint8_t *p) {
+    return k_zig_read_safe(p, p[0]);
+}
+#endif
 
 static inline int64_t k_zig_write(uint8_t *p, int64_t v) {
     return k_uleb_write(p, ((uint64_t)v << 1) ^ (uint64_t)(v >> 63));
@@ -1359,6 +1393,8 @@ static int k_is_le(void) {
     const uint16_t one = 1;
     return *(const uint8_t *)&one == 1;
 }
+
+#endif  /* K_RUNTIME_OBJECT */
 
 /* ---------------------------------------------------------------------------
    Text forms (§3.7): the k_fmt_* functions write a value's text at dst and

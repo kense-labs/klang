@@ -19,6 +19,7 @@ struct Compiled {
 
     static int32_t Emit(void *sink, const k_cordis_ts_compiled_v1 *result) {
         try {
+            if (K_FAULT_INJECT("cordis.ts_proj.emit_oom")) throw std::bad_alloc();
             auto &self = *static_cast<Compiled *>(sink);
             if (self.emitted) return 0;
             self.script = View(result->javascript);
@@ -136,6 +137,7 @@ class Project {
     static void TrackRejection(JSContext *ctx, JSValueConst promise, JSValueConst reason, JS_BOOL handled, void *opaque) {
         auto &self = *static_cast<Project *>(opaque);
         try {
+            if (K_FAULT_INJECT("cordis.ts_proj.rej_oom")) throw std::bad_alloc();
             if (handled) {
                 self.rejections.remove_if([&](const auto &rejection) {
                     return JS_VALUE_GET_PTR(rejection.first.value) == JS_VALUE_GET_PTR(promise);

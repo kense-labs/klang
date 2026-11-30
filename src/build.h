@@ -26,6 +26,8 @@ struct BuildOptions {
     int opt_level = 2;        // C backend optimization tier (2 = -O2, 3 = -O3)
     bool lto = false;         // --lto: link-time optimization across the program and runtime
     bool native_cpu = false;  // --cpu=native: target the host CPU ISA
+    bool coverage = false;    // --coverage: Clang source-based coverage + #line mapping
+    bool instrument_runtime = false;  // K_INSTRUMENT_RUNTIME_DIR: instrument k_runtime.o only
 };
 
 // K_HOME/build/prog/<stem>-<hash of the root's absolute path>/: where a
@@ -60,7 +62,7 @@ struct Builder {
         }
         vector<string> f;
         if (opts.wasi) f = { "--target=wasm32-wasip1" };
-        if (opts.debug) f.push_back("-O0"), f.push_back("-g");
+        if (opts.debug || opts.coverage) f.push_back("-O0"), f.push_back("-g");
         else {
             f.push_back(opts.opt_level >= 3 ? "-O3" : "-O2");
             if (opts.lto && !opts.wasi)
@@ -72,6 +74,11 @@ struct Builder {
                     f.push_back("-march=native");
                 #endif
             }
+        }
+        if (opts.coverage && !opts.wasi) {
+            f.push_back("-fprofile-instr-generate");
+            f.push_back("-fcoverage-mapping");
+            f.push_back("-DK_COVERAGE_BUILD=1");
         }
         return f;
     }
@@ -224,6 +231,8 @@ inline void AppendToolchainIdentity(string &input, const Builder &b) {
                               b.tc.version, b.tc.banner })
         Append(input, part, '\0');
     for (const auto &flag : b.CFlags()) Append(input, flag, '\0');
+    if (b.opts.instrument_runtime && !b.opts.coverage && b.tc.style != "msvc" && !b.opts.wasi)
+        Append(input, "instrument_runtime=1", '\0');
 
     // Include environment options that change the target, driver selection
     // or system include search, even when the driver's banner is unchanged.
@@ -264,7 +273,8 @@ inline filesystem::path RuntimeEntryPath(const Builder &b) {
 inline bool SeedRuntimeObject([[maybe_unused]] const Builder &b, [[maybe_unused]] const string &dir,
                               [[maybe_unused]] const string &src, [[maybe_unused]] const string &tmp) {
     #ifdef __APPLE__
-        if (dir.empty() || b.opts.debug || (b.tc.cc != "/usr/bin/cc" && b.tc.cc != "/usr/bin/clang") ||
+        if (dir.empty() || b.opts.debug || b.opts.coverage || b.opts.instrument_runtime ||
+            (b.tc.cc != "/usr/bin/cc" && b.tc.cc != "/usr/bin/clang") ||
             !b.tc.banner.starts_with("Apple clang version ") || b.CFlags() != vector<string>{ "-O2" })
             return false;
         for (auto name : { "CCC_OVERRIDE_OPTIONS", "CLANG_CONFIG_FILE_SYSTEM_DIR", "CLANG_CONFIG_FILE_USER_DIR",
@@ -324,8 +334,11 @@ inline string RuntimeObject(const Builder &b, const string &obj, const string &s
     if (ec) throw CompileError { cat("cannot remove ", tmp, ": ", ec.message()) };
     auto seeded = SeedRuntimeObject(b, seed_dir, src, tmp);
     if (!seeded) {
+        vector<string> rt_extra;
+        if (b.opts.instrument_runtime && !b.opts.coverage && b.tc.style != "msvc" && !b.opts.wasi)
+            rt_extra = { "-fprofile-instr-generate", "-fcoverage-mapping", "-DK_COVERAGE_BUILD=1" };
         ProgressStep step(cat("compiling the runtime for ", b.tc.desc), true);
-        if (!b.CompileObject(src, tmp, "compiling the runtime", log)) return "";
+        if (!b.CompileObject(src, tmp, "compiling the runtime", log, rt_extra)) return "";
     }
     ec = RenamePath(tmp, obj);
     if (ec) throw CompileError { cat("cannot publish ", obj, ": ", ec.message()) };
@@ -408,7 +421,7 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         ExecutableCache cache;
         optional<PendingExecutable> pending;
         if (uses_system_headers && nativersps.empty() && !runtime.empty() && !opts.shared &&
-            !opts.debug && !opts.dryrun)
+            !opts.debug && !opts.dryrun && !opts.coverage)
             cache = ExecutableCache::Open(tc, builddir, cfile, runtime, exe,
                                           b.CFlags(), b.SystemLibs(), extra_identity);
         if (!cache.dir.empty()) {
@@ -466,6 +479,8 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         auto obj = RuntimeObject(b, runtime, seed_dir);
         if (obj.empty()) return 1;
         objects.push_back(std::move(obj));
+        if (opts.instrument_runtime && !opts.coverage && tc.style != "msvc" && !opts.wasi)
+            extra.push_back("-fprofile-instr-generate");
     }
     string natvis_path;
     if (!opts.dryrun && opts.debug && tc.style == "msvc" && !natvis.empty()) {

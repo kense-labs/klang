@@ -1081,7 +1081,7 @@ inline void CodeGen::GenNormalReturn(const vector<Node *> &vals, bool on_error) 
                 if (!starts[i].empty())
                     LandValue(cat("k_dst", i), DstTop0(i), starts[i], sp->rets[i],
                               cat("(*k_rl", i, ")"));
-            Epilogue(retv, sp->sf->task_suspends, true, on_error);
+            Epilogue(retv, false, true, on_error);
             return;
         }
     }
@@ -1124,7 +1124,7 @@ inline void CodeGen::GenNormalReturn(const vector<Node *> &vals, bool on_error) 
         } else if ((int)i == si.cret) {
             retv = T();
             L(CT(rt), " ", retv, ";");
-            bool can_tail_rf = vals.size() == 1 && sp->rets.size() == 1 && !sp->sf->task_suspends &&
+            bool can_tail_rf = vals.size() == 1 && sp->rets.size() == 1 &&
                                IsFix(rt) && !NeedsResultLocation(rt) && !HasExitRestores(0, true) &&
                                fdstsaves.empty();
             if (can_tail_rf) {
@@ -1149,7 +1149,7 @@ inline void CodeGen::GenNormalReturn(const vector<Node *> &vals, bool on_error) 
     }
     bool flush = !tailrf_flushed;
     tailrf_flushed = false;
-    Epilogue(retv, sp->sf->task_suspends, flush, on_error);
+    Epilogue(retv, false, flush, on_error);
 }
 
 // Writes the count into the prefix bytes reserved at `pref`, in front of
@@ -1197,16 +1197,6 @@ inline void CodeGen::Epilogue(const string &retv, bool suspending, bool flush, b
     for (auto &s : fdstsaves) L(s);
     L(retv.empty() ? "return;" : cat("return ", retv, ";"));
     termjump = true;
-}
-
-inline void CodeGen::GenTaskReturn(Return *r) {
-    const auto &rets = curspec->task_exit->rets;
-    if (!rets.empty()) GenAny(r->vals[0], FreshLv("(*k_task_result)", rets[0]));
-    L("*k_task_completed = true;");
-    // The driver checks completion before using any transition outputs.
-    string unused;
-    if (curinfo->cret >= 0) unused = cat("(", CT(curspec->rets[curinfo->cret]), "){0}");
-    Epilogue(unused);
 }
 
 // The dummy C return value used on propagate paths. `rfval` names the

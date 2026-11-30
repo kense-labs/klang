@@ -93,7 +93,8 @@ EXPECTED = '''42 0
 '''
 
 
-def check(driver, compiler, transform, runtime, typescript):
+def check(driver, compiler, transform, runtime, typescript, cordis_cli=None):
+    resolve_cmd = [cordis_cli, "resolve"] if cordis_cli else [compiler, "cordis", "resolve"]
     with TemporaryDirectory(prefix="k-cordis-typescript-") as tmp:
         root = Path(tmp).resolve()
         transform, runtime, typescript = [Path(shutil.copyfile(file, root / Path(file).name))
@@ -114,7 +115,7 @@ def check(driver, compiler, transform, runtime, typescript):
 
         def relock():
             manifest.write_text(json.dumps(config), encoding="utf-8")
-            lock.write_bytes(subprocess.check_output([compiler, "cordis", "resolve", "source-transform",
+            lock.write_bytes(subprocess.check_output([*resolve_cmd, "source-transform",
                                                      "--manifest", manifest], env=env, timeout=30))
 
         def invoke(action, *args):

@@ -31,6 +31,9 @@ static void inspect(void *state, const struct k_cordis_snapshot_v1 *snapshot,
     struct k_cordis_diagnostic_v1 d = { -1, 1, 1, 0, 0, K_CORDIS_WARNING,
                                        { message, sizeof message - 1 } };
     if (emit(context, &d)) return; /* The sink must reject a missing file. */
+    struct k_cordis_diagnostic_v1 bad_range = { 0, 2, 5, 1, 1, K_CORDIS_WARNING,
+                                                { message, sizeof message - 1 } };
+    if (emit(context, &bad_range)) return; /* The sink must reject reversed end range. */
     d.file_index = 0;
     if (getenv("K_CORDIS_TEST_REJECT")) d.severity = K_CORDIS_ERROR;
     emit(context, &d);

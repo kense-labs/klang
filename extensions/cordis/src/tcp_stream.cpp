@@ -1,5 +1,6 @@
 #include "tcp_stream.h"
 #include "tcp_socket.h"
+#include "fault_inject.h"
 #include "runtime/runtime_tasks.h"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ struct k_tcp_stream_reader {
         } else {
             if (!worker.joinable()) {
                 try {
+                    if (K_FAULT_INJECT("cordis.tcp_stream.thread_fail")) throw std::bad_alloc();
                     worker = std::thread([this] { Work(); });
                 } catch (...) {
                     terminal = { K_TCP_STREAM_ERROR, worker_error, 0 };
@@ -181,6 +183,7 @@ k_tcp_stream_reader *open_stream(void *, uint64_t token, uint32_t capacity) {
     auto socket = FromToken(token);
     if (socket == invalid_socket || !capacity || capacity > K_TCP_STREAM_MAX_CAPACITY) return nullptr;
     try {
+        if (K_FAULT_INJECT("cordis.tcp_stream.alloc_fail")) throw std::bad_alloc();
         return new k_tcp_stream_reader(socket, capacity);
     } catch (...) {
         return nullptr;

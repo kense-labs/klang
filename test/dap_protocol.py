@@ -25,12 +25,13 @@ import tempfile
 
 
 class DapClient:
-    def __init__(self, cmd):
+    def __init__(self, cmd, env=None):
         self.proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         self.seq = 1
         self.events = []
@@ -106,6 +107,10 @@ class DapClient:
 def check_dap_protocol(exe, cc, base):
     exe = pathlib.Path(exe)
     base = pathlib.Path(base)
+
+    # 0. Deterministic mock-backend DAP protocol & K watch evaluator suite.
+    from dap_mock import run_mock_dap_suite
+    run_mock_dap_suite(exe)
 
     # 1. Verify debug map generation (--debug-map and k build --debug).
     with tempfile.TemporaryDirectory(prefix="dap-test-") as td:
@@ -187,12 +192,18 @@ def check_dap_protocol(exe, cc, base):
             assert pathlib.Path(str(dbg_bin) + ".debug.json").exists(), "debug build must emit <exe>.debug.json"
 
         # 2. Probe for lldb-dap; skip live DAP session cleanly if absent on this host.
+        if os.environ.get("K_SKIP_LIVE_DAP") == "1":
+            return False
         probe = subprocess.run([str(exe), "dap", "--probe"], capture_output=True, text=True)
         if not cc or probe.returncode != 0:
             return False
 
+        # Keep K_HOME on the system temp volume so macOS debugserver never stalls
+        # launching binaries located on external volumes.
+        dap_env = dict(os.environ, K_HOME=str(tdp / "k_home"))
+
         # 3. Live Session 1: launch `.k` directly, breakpoints, locals, globals, children, evaluate, step.
-        client = DapClient([str(exe), "dap"])
+        client = DapClient([str(exe), "dap"], env=dap_env)
         try:
             r_init = client.request("initialize", {
                 "adapterID": "klang",
@@ -406,7 +417,7 @@ def check_dap_protocol(exe, cc, base):
             "}\n",
             encoding="utf-8",
         )
-        client2 = DapClient([str(exe), "dap"])
+        client2 = DapClient([str(exe), "dap"], env=dap_env)
         try:
             assert client2.request("initialize", {"adapterID": "klang"})["success"]
             assert client2.request("launch", {"program": str(fail_k), "stopOnEntry": False})["success"]

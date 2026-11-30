@@ -1482,7 +1482,6 @@ struct CodeGen {
     void EmitNrvoFinish(const NrvoDest &nd);
     void Epilogue(const string &retv, bool suspending = false, bool flush = true,
                   bool on_error = false);
-    void GenTaskReturn(Return *r);
     void PropagateReturn(const string &rfval);
     void GenFromReturn(Return *r);
 

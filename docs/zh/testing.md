@@ -16,6 +16,7 @@
 - [预期输出与诊断信息](#expected-output-and-diagnostics)
 - [附加编译器检查](#additional-compiler-checks)
 - [测试夹具审计](#fixture-audit)
+- [源码级覆盖率与 99% 门禁](#source-based-coverage-and-99-gate)
 
 </details>
 
@@ -30,7 +31,8 @@ cmake -S . -B build-lsp -DK_BUILD_LSP_TESTS=ON
 cmake --build build-lsp --config Debug
 ctest --test-dir build-lsp -C Debug --output-on-failure
 
-# 独立 Cordis 扩展测试（无需编译核心 `k`）
+# 独立 Cordis 扩展测试（无需编译核心 `k`；传入
+# -DK_CORE_COMPILER=<纯核心 k 路径> 可一并运行纯核心互操作测试）
 cmake -S extensions/cordis -B build-cordis-standalone -DK_BUILD_CORDIS_TESTS=ON
 cmake --build build-cordis-standalone --config Debug
 ctest --test-dir build-cordis-standalone -C Debug --output-on-failure
@@ -52,7 +54,7 @@ Cordis 测试会在替换提供方（provider）期间保持其存活，并测�
 
 `cordis_locked_build` 在启用 `--offline` 的 `k check` 与 `k build` 中使用同一份锁文件。它检查 ABI 拒绝、分析期间的变更，以及出错时保留旧输出。它会从生成的可执行文件中提取图结构，并在 macOS 可执行文件缓存可用时检查缓存复用与失效。
 `cordis_tcp_receive` 测试通过 `k run` 与 `k build` 运行回环（loopback）TCP 接收。任务在等待原生接收之前会让出执行权。该测试涵盖接收字节、EOF、TCP 重置，以及在启动前、提供方替换期间和作用域退出时的取消操作。该夹具在替换期间延迟完成，以验证在另一个 K 任务运行时，套接字和旧提供方仍保持存活。
-`cordis_application_stream` 使用 `k cordis resolve` 生成启动锁和替换锁。一个 K 应用程序打开可选宿主，在两种后端中处理真实的 TCP 数据并检查其活动图。它检查队列策略是否在流提供方之前启动，并拒绝超出其限制的套接字请求。过期锁、ABI 不匹配以及提供方启动期间变更的输入会触发逆序回滚。替换后的提供方在旧套接字仍处于挂起状态时为新请求提供服务。队列已满时会停止读取，且已退役的流提供方及其策略会在泵（pump）和读取器释放后按逆序停止。
+`cordis_application_stream` 使用 `k-cordis resolve` 生成启动锁和替换锁（`cordis_pure_core_interop` 则验证纯核心 `k` 通过显式 `import cordis from "<path>/extensions/cordis/pkg"` 与独立 `k-cordis` 协同工作）。一个 K 应用程序打开可选宿主，在两种后端中处理真实的 TCP 数据并检查其活动图。它检查队列策略是否在流提供方之前启动，并拒绝超出其限制的套接字请求。过期锁、ABI 不匹配以及提供方启动期间变更的输入会触发逆序回滚。替换后的提供方在旧套接字仍处于挂起状态时为新请求提供服务。队列已满时会停止读取，且已退役的流提供方及其策略会在泵（pump）和读取器释放后按逆序停止。
 
 在启用可选 ONNX Runtime SDK 后，`cordis_onnx_inference` 会在 TinyCC 与原生构建中测试真实的 CPU 提供方。具有不同权重的冻结 ONNX 图用于检查精确输出、输入拷贝、请求限制、取消操作以及失败和成功的模型替换。工作区检查同时追踪重叠的 arena 区域以及已关闭请求句柄的任务所持有的资源。第二个夹具将回环 TCP 载荷送入作为依赖项选定的推理服务。[构建配方](design/cordis_microkernel.md#locked-cpu-inference)
 `cordis_inference_gateway` 使用真实的 TCP 客户端驱动两种 K 后端。它验证拆分输入、具有精确数值的多输出帧、超大请求、准入限制和截止时间。一个受控门控测试提供方在替换和取消期间暂停，使测试能够检查已完成和已取消的请求是否在最后一次回调之后释放已退役的代（generation）。该夹具还测试了省略分配器遥测信息的原始推理 ABI 前缀。
@@ -393,3 +395,35 @@ TinyCC 运行在 sanitizer 下会被跳过，因为此时未插桩的程序运�
 简短的 `return_from_cycle.k` 仍保留在 `return_from_cached_call.k` 身旁：前者测试不经过额外缓存调用路径、直接通过递归回边（back edge）进行的重放，否则缓存调用路径可能会掩盖缺失的传播步骤。
 
 CI 使用四个作业来覆盖这些配置，而不必测试平台、sanitizer、优化级别和运行时模式的每一种组合。基准测试独立于 CI 运行。
+
+<a id="source-based-coverage-and-99-gate"></a>
+## 源码级覆盖率与 99% 门禁
+
+仓库对全部 8 个子系统（`S1`–`S8`）执行真实无水分的 `>= 99.0%` 行覆盖率门禁，并将 `K_UNREACHABLE` / `LCOV_EXCL_*` 豁免标记占比严格控制在 `< 0.5%` 以内：
+
+| 子系统 | 覆盖范围 | 主要测试套件 |
+|---|---|---|
+| `S1:compiler_core` | `src/` 编译器前端、类型检查、优化器、BCE 与 C 代码生成 | `test/run_tests.py`、`test/core_unit_test.cpp`、`test/compiler_core_cov_test.py` |
+| `S2:tools_lsp_dap` | `src/` LSP、DAP、格式化、构建驱动、缓存、包管理与工具链 | `test/tools_coverage.py`、`test/dap_mock.py`、`test/lsp_coverage.py`、`test/lsp_protocol.py` |
+| `S3:runtime` | `src/runtime/` JIT、原生 Release/Debug 运行时、异步任务、线程与 OS I/O | `test/runtime_unit_test.c`、`test/runtime/*.k`、`k build --coverage` |
+| `S4:cordis` | `extensions/cordis/` 依赖图解析器、宿主、TCP、CPython、QuickJS/TS 与 ONNX | `extensions/cordis/test/cordis_unit_test.cpp`、`cordis_*` CTests |
+| `S5:stdlib_k` | `stdlib/*.k`（通过 `k build --coverage` 与 `#line` 映射回 `.k` 源码） | `test/stdlib/*.k`、`test/codegen/tensor_views.k` |
+| `S6:packages` | `packages/{gfx,physics}/` 自研 C 与 `.k` 封装层 | `test/packages_gfx_audio_test.c`、`test/packages_ui_phys_test.c`、`test/{audio,gfx,physics,ui}/*.k` |
+| `S7:vscode_js` | `vscode/src/*.js` 全部 5 个源码文件 | `cd vscode && node --test --experimental-test-coverage --test-coverage-include='src/*.js' test/*.test.js` |
+| `S8:scripts` | `scripts/*.py`（7 个脚本）与 `scripts/install.sh` | `python3 test/scripts_test.py --enforce-min 99.0` |
+
+使用 `-DK_ENABLE_COVERAGE=ON` 配置 LLVM 源码级覆盖率构建，将 `.profraw` 收集到 `<build>/prof/`，再通过 `scripts/coverage_report.py` 汇总并校验门禁：
+
+```sh
+cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DK_ENABLE_COVERAGE=ON -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON \
+  -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON \
+  -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
+cmake --build build-cov --parallel
+
+python3 scripts/coverage_report.py --build-dir build-cov --vscode \
+  --lcov-out build-cov/merged.lcov --json-out build-cov/summary.json \
+  --enforce-min 99.0 --enforce-per-subsystem 99.0
+```
+
+`.github/workflows/coverage.yml` 在 macOS、Linux、Windows 和 WASI（`wasm32-wasip1`）四平台上并行采集覆盖率，按行并集（`scripts/coverage_report.py --merge-lcov ...`）合并全部 LCOV 产物，并强制执行每子系统 `>= 99.0%` 与豁免比例 `< 0.5%` 的 CI 门禁。

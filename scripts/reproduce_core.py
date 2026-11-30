@@ -32,13 +32,9 @@ CORE_OPTIONS = {
     "FETCHCONTENT_FULLY_DISCONNECTED": "ON",
     "K_BUILTIN_LIBS": "",
     "K_ENABLE_CORDIS": "OFF",
-    "K_BUILD_CORDIS_HOST": "OFF",
     "K_BUILD_LSP_TESTS": "OFF",
-    "K_BUILD_TCP_READ_PROVIDER": "OFF",
-    "K_ONNXRUNTIME_ROOT": "",
     "K_TCC_LIB_PATH:PATH": "",
     "K_STDLIB_PATH:PATH": "",
-    "K_CORDIS_PKG_PATH:PATH": "",
 }
 MACOS_DEPLOYMENT_TARGET = "13.3"
 ONNX_VERSION = "1.24.4"
@@ -248,8 +244,13 @@ def discover(args, env, devdir, cmake, ninja):
         options.update(CMAKE_OSX_ARCHITECTURES=arch, CMAKE_OSX_DEPLOYMENT_TARGET=MACOS_DEPLOYMENT_TARGET)
     if args.profile == "cloud":
         extra["onnx_archive"] = onnx_archive(args.onnx_package, arch)
-        options.update(K_ENABLE_CORDIS="ON", K_BUILD_CORDIS_HOST="ON", K_BUILD_TCP_READ_PROVIDER="ON",
-                       K_ONNXRUNTIME_ROOT="<dependencies>/onnxruntime")
+        options.update({
+            "K_ENABLE_CORDIS": "ON",
+            "K_BUILD_CORDIS_HOST": "ON",
+            "K_BUILD_TCP_READ_PROVIDER": "ON",
+            "K_ONNXRUNTIME_ROOT": "<dependencies>/onnxruntime",
+            "K_CORDIS_PKG_PATH:PATH": "",
+        })
     archives = native_archives(args.deps) if args.profile == "bundled" else {}
     if archives:
         options["K_BUILTIN_LIBS"] = "all"

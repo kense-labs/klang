@@ -1,5 +1,6 @@
-// Semantic coverage with runtime assertions and expected output. Every helper
-// under test must be called: function bodies are specialized on demand.
+// Semantic coverage with runtime assertions and expected output (spec §1.1, §7.4,
+// §9.1, §10.1). Every helper under test must be called: function bodies are
+// specialized on demand.
 
 // --- storage types, packing, defaults ---------------------------------------
 

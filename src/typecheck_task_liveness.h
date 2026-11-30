@@ -251,7 +251,10 @@ class TaskLiveness {
             for (const auto &[arg, type, roots, field] : c->task_arg_roots)
                 operand_loans.emplace(arg, OperandLoan { &roots, "argument loan" });
             args.resize(c->spec->argtypes.size());
-            return OperandsEntry(args, c->spec->argtypes, after);
+            auto types = c->spec->argtypes;
+            if (auto d = Is<Dot>(c->callee); d && d->optchain && !types.empty() && d->obj->exprtype)
+                types[0] = d->obj->exprtype;
+            return OperandsEntry(args, types, after);
         }
         if (c->fvbody) {
             after = Entry(c->fvbody, after);

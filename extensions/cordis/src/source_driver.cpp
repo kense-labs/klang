@@ -261,6 +261,7 @@ Output Transform(const Graph &graph, const vector<Input> &originals) {
         const k_cordis_source_request_v1 request { sources.data(), sources.size(), inputs.data(), inputs.size() };
         Capture capture { originals, {}, {} };
         auto generation = service.Pin();
+        if (K_FAULT_INJECT("cordis.source.artifact_changed")) throw ArtifactChanged { { "injected artifact drift" } };
         auto status = generation->Call<&Contract::Api::transform>(&request, &Capture::Emit, &capture);
         if (capture.failure) rethrow_exception(capture.failure);
         if (status) {
@@ -288,10 +289,11 @@ struct Stage {
         random_device next;
         for (int i = 0; i < 32; i++) {
             auto candidate = parent / cat(".k-source-", next(), "-", next());
-            if (fs::create_directory(candidate)) {
+            if (!K_FAULT_INJECT("cordis.source.stage_create") && fs::create_directory(candidate)) {
 #ifndef _WIN32
                 error_code error;
                 fs::permissions(candidate, fs::perms::owner_all, error);
+                if (K_FAULT_INJECT("cordis.source.stage_perm")) error = make_error_code(errc::permission_denied);
                 if (error) {
                     error_code ignored;
                     fs::remove(candidate, ignored);

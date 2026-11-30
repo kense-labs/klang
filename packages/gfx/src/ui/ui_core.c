@@ -37,6 +37,13 @@ bool ui_misuse(const char *fmt, ...) {
     return false;
 }
 
+#ifdef K_COVERAGE_BUILD
+int ui_cov_fi(const char *tag) {
+    const char *v = getenv("K_FAULT_INJECT");
+    return v && strcmp(v, tag) == 0;
+}
+#endif
+
 void ui_nk_assert(const char *expr, const char *file, int line) {
     const char *base = file;
     for (const char *p = file; *p; p++)
@@ -61,7 +68,7 @@ uint32_t ui_table_add(ui_table *t, void *item) {
     } else {
         if (t->count == t->cap) {
             uint32_t cap = t->cap ? t->cap * 2 : 16;
-            if (cap > UI_INDEX_MASK) {
+            if (ui_cov_fi("pkg.ui.table_full") || cap > UI_INDEX_MASK) {
                 ui_fail("too many %ss", t->what);
                 return 0;
             }
@@ -306,7 +313,7 @@ k_ui_context k_ui_create_context(k_ui_font font) {
         ui_misuse("ui::create_context: the font's atlas is not baked yet (ui::bake it first)");
         return none;
     }
-    ui_ctx *u = (ui_ctx *)calloc(1, sizeof *u);
+    ui_ctx *u = ui_cov_fi("pkg.ui.ctx_oom") ? NULL : (ui_ctx *)calloc(1, sizeof *u);
     if (!u || !nk_init_default(&u->nk, &f->font->handle)) {
         free(u);
         ui_fail("out of memory for a context");
@@ -320,7 +327,7 @@ k_ui_context k_ui_create_context(k_ui_font font) {
     u->nk.clip.userdata = nk_handle_ptr(u);
     u->nk.clip.paste = ui_clip_paste;
     u->nk.clip.copy = ui_clip_copy;
-    u->id = ui_table_add(&ui_contexts, u);
+    u->id = ui_cov_fi("pkg.ui.ctx_table") ? 0 : ui_table_add(&ui_contexts, u);
     if (!u->id) {
         nk_free(&u->nk);
         free(u);

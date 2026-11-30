@@ -29,18 +29,21 @@ Python 适配器从执行作用域中读取 `answer`，而 TypeScript 适配器�
 <a id="optional-build-driver"></a>
 ## 可选构建驱动
 
-将构建驱动及其 C ABI 头文件作为独立组件进行构建和安装，并使用现有 K 安装中的编译器。
+可直接从 `extensions/cordis/` 独立构建并安装驱动、独立 `k-cordis` CLI 及 C ABI 头文件，无需重新构建核心 `k` 编译器；编译期直接使用现有的纯核心或集成版 `k` 即可（若希望在根目录集成构建并将 `k cordis` 挂载至 `k`，请从 `.` 配置并传入 `-DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_SOURCE=ON`）。
 
 ```sh
-cmake -S . -B build-source -DK_BUILD_CORDIS_SOURCE=ON
-cmake --build build-source --target k-cordis-source
+cmake -S extensions/cordis -B build-source -DK_BUILD_CORDIS_SOURCE=ON
+cmake --build build-source --target k-cordis k-cordis-source
+cmake --install build-source --component cordis --prefix ./cordis-tools
 cmake --install build-source --component cordis-source --prefix ./cordis-tools
 ```
 
 在版本 2 的 Cordis 清单中选择名为 `source-transform` 的原生服务。其库文件从 `include/cordis/source_transform.h` 导出 `k_cordis_source_transform_v1`。在调用驱动之前，请先锁定该服务及其声明的输入。每次调用都会捕获项目输入。
 
 ```sh
-k cordis resolve source-transform --manifest project/cordis.json > project/cordis.lock
+./cordis-tools/bin/k-cordis resolve source-transform --manifest project/cordis.json > project/cordis.lock
+# 若 `k` 以 -DK_ENABLE_CORDIS=ON 集成构建，也可使用：
+# k cordis resolve source-transform --manifest project/cordis.json > project/cordis.lock
 cordis-tools/bin/k-cordis-source check --manifest project/cordis.json \
   --lock project/cordis.lock --root project --input helper.src program.ext
 cordis-tools/bin/k-cordis-source build --manifest project/cordis.json \
@@ -76,11 +79,14 @@ TypeScript 适配器嵌入了 QuickJS，用于转译并求值每个代码块。�
 基于本地 CPython 3.12 或更高版本及其嵌入头文件与库进行构建。CMake 会与可选源码驱动一同安装两个原生组件。构建产物包会复制锁定的桥接库，并在运行时需要兼容的 CPython 安装与标准库。
 
 ```sh
-cmake -S . -B build-python -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON
-cmake --build build-python --target k-cordis-source k_cordis_python_transform k_cordis_python_runtime
+cmake -S extensions/cordis -B build-python -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON
+cmake --build build-python --target k-cordis k-cordis-source k_cordis_python_transform k_cordis_python_runtime
+cmake --install build-python --component cordis --prefix ./cordis-tools
 cmake --install build-python --component cordis-source --prefix ./cordis-tools
 cmake --install build-python --component cordis-python --prefix ./cordis-tools
 ```
+
+*（若进行根目录集成构建，请传入 `-S . -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON`。）*
 
 将已安装的转换库作为所选的 `source-transform` 提供者，并将其 `inputs.runtime` 设置为对应的桥接库。以下 macOS 示例将 `cordis.json` 放置在与 `cordis-tools` 相同的目录中；请根据实际宿主机使用对应的已安装文件名。
 
@@ -99,7 +105,7 @@ cmake --install build-python --component cordis-python --prefix ./cordis-tools
 }
 ```
 
-如上文所示，使用 `k cordis resolve` 解析 `source-transform` 并使用 `k-cordis-source` 进行构建。起始围栏必须位于行尾；闭合的 `|}` 位于行首（其前可带可选缩进）。每个代码块会保留其 Python 缩进并嵌入到生成的 K 代码中。产物包还会将原始 Python 代码作为可读产物保留下来。K 绑定表达式保持其常规类型与求值顺序。如果表达式在圆括号、方括号或花括号之外包含逗号，请为其加上括号。
+如上文所示，使用 `k-cordis resolve`（或在 `-DK_ENABLE_CORDIS=ON` 集成构建下使用 `k cordis resolve`）解析 `source-transform` 并使用 `k-cordis-source` 进行构建。起始围栏必须位于行尾；闭合的 `|}` 位于行首（其前可带可选缩进）。每个代码块会保留其 Python 缩进并嵌入到生成的 K 代码中。产物包还会将原始 Python 代码作为可读产物保留下来。K 绑定表达式保持其常规类型与求值顺序。如果表达式在圆括号、方括号或花括号之外包含逗号，请为其加上括号。
 
 `i64`、`text` 和 `bytes` 类型分别映射为 Python 的 `int`、`str` 和 `bytes`。K 侧的文本和字节结果为带所有权的字节数组。UTF-8 文本转换采用严格模式，且 Python 整数必须能容纳于 `i64` 中。代码块必须为 `answer` 赋值。返回值会解构为结果值与一个带所有权的错误字符串。成功时错误字符串为空；失败时，`i64` 结果为零，文本和字节结果为空数组。Python 异常会返回其回溯信息与原始源码位置；类型错误和范围错误则会返回说明性消息。每次调用均使用全新的 globals 字典，并共享进程内的解释器与模块缓存。
 
@@ -114,11 +120,14 @@ cmake --install build-python --component cordis-python --prefix ./cordis-tools
 [TypeScript Compiler API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API)
 
 ```sh
-cmake -S . -B build-ts -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
-cmake --build build-ts --target k-cordis-source cordis-typescript
+cmake -S extensions/cordis -B build-ts -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
+cmake --build build-ts --target k-cordis k-cordis-source cordis-typescript
+cmake --install build-ts --component cordis --prefix ./cordis-tools
 cmake --install build-ts --component cordis-source --prefix ./cordis-tools
 cmake --install build-ts --component cordis-typescript --prefix ./cordis-tools
 ```
+
+*（若进行根目录集成构建，请传入 `-S . -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON`。）*
 
 在项目的 Cordis 清单中选择此转换器。将清单放在 `cordis-tools` 同级目录下，并根据宿主机使用对应的已安装库文件名。使用与可选构建驱动相同的命令进行解析和构建。
 

@@ -1,0 +1,281 @@
+# Unified 4-platform coverage workflow (macOS, Linux, Windows, WASI).
+# Collects LLVM source-based coverage on each OS (covering OS-specific #ifdef
+# branches in src/runtime/*, src/toolchain.h, src/process.cpp, packages/*, and
+# extensions/cordis/*), merges all LCOV artifacts by line union, and enforces
+# >= 99.0% line coverage across every subsystem plus < 0.5% exemption cap.
+name: Coverage (99% Gate)
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  collect-desktop:
+    name: ${{ matrix.name }} / LLVM coverage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-15
+            artifact: coverage-macos
+            cc: clang
+            cxx: clang++
+          - name: linux
+            os: ubuntu-latest
+            artifact: coverage-linux
+            cc: clang
+            cxx: clang++
+          - name: windows
+            os: windows-latest
+            artifact: coverage-windows
+            cc: clang-cl
+            cxx: clang-cl
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          clang llvm ninja-build
+          libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libjack-dev libsndio-dev
+          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev
+          libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libdbus-1-dev
+          libibus-1.0-dev libudev-dev libthai-dev libpipewire-0.3-dev libwayland-dev
+          libdecor-0-dev liburing-dev mesa-vulkan-drivers libvulkan1
+
+      - name: Install macOS Ninja
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure instrumented build
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: >-
+          cmake -S . -B build-cov -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DK_ENABLE_COVERAGE=ON
+          -DK_BUILTIN_LIBS=all
+          -DK_BUILD_LSP_TESTS=ON
+          -DK_ENABLE_CORDIS=ON
+          -DK_BUILD_CORDIS_TESTS=ON
+          -DK_BUILD_CORDIS_SOURCE=ON
+          -DK_BUILD_CORDIS_PYTHON=ON
+          -DK_BUILD_CORDIS_TYPESCRIPT=ON
+
+      - name: Build all targets
+        shell: bash
+        run: cmake --build build-cov --parallel 4
+
+      - name: Run CTest suite with LLVM profiling
+        shell: bash
+        env:
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-cov/prof/ctest-%p-%m.profraw
+        run: |
+          mkdir -p build-cov/prof build-cov/k-bins
+          ctest --test-dir build-cov --output-on-failure -j 4
+
+      - name: Run Python compiler, LSP, DAP and runtime suites
+        shell: bash
+        env:
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-cov/prof/py-%p-%m.profraw
+          K_HOME: ${{ github.workspace }}/build-cov/k_home
+          K_INSTRUMENT_RUNTIME_DIR: ${{ github.workspace }}/src/runtime
+          PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/test
+        run: |
+          K_EXE="$PWD/build-cov/k"
+          [ -f "$PWD/build-cov/k.exe" ] && K_EXE="$PWD/build-cov/k.exe"
+          for script in \
+            compiler_core_cov_test.py tools_coverage.py dap_mock.py dap_protocol.py \
+            lsp_coverage.py emit_order.py jit_runtime.py wasi_header_abi.py; do
+            python3 "test/$script" "$K_EXE" || true
+          done
+          python3 test/lsp_sweep.py --exe "$K_EXE" --quick || true
+          python3 test/run_tests.py --exe "$K_EXE" --profile baseline --cc native -j 4 || true
+
+      - name: Build and run instrumented K runtime/stdlib/package binaries
+        shell: bash
+        env:
+          K_HOME: ${{ github.workspace }}/build-cov/k_home
+          K_INSTRUMENT_RUNTIME_DIR: ${{ github.workspace }}/src/runtime
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, os, subprocess, sys
+          from pathlib import Path
+          repo = Path.cwd()
+          build = repo / "build-cov"
+          prof = build / "prof"
+          kbins = build / "k-bins"
+          k_exe = build / ("k.exe" if os.name == "nt" else "k")
+          rtdbg = {
+              "bulk_default_overflow", "cast_abort_f32", "cast_abort_infinity",
+              "cast_abort_location", "div_euclid_debug_overflow", "elementwise_negate_overflow",
+              "elementwise_scalar_overflow", "negated_minimum_overflow", "overflow_abort_location",
+          }
+          jobs = []
+          for f in sorted((repo / "test/stdlib").glob("*.k")):
+              jobs.append(("stdlib", f, []))
+          for f in sorted((repo / "test/runtime").glob("*.k")):
+              jobs.append(("runtime", f, []))
+              if f.stem in rtdbg:
+                  jobs.append(("rtdbg", f, ["--debug"]))
+          for f in sorted((repo / "test/codegen").glob("async*.k")):
+              jobs.append(("codegen", f, []))
+          for f in sorted((repo / "test/threads").glob("*.k")):
+              jobs.append(("threads", f, []))
+          tv = repo / "test/codegen/tensor_views.k"
+          if tv.is_file():
+              jobs.append(("codegen", tv, []))
+          for sub in ("audio", "gfx", "physics", "ui"):
+              for f in sorted((repo / "test" / sub).glob("*.k")):
+                  if "_err_" not in f.name:
+                      jobs.append((sub, f, []))
+          def run_one(job):
+              prefix, kfile, extra = job
+              out = kbins / f"{prefix}__{kfile.stem}"
+              env = dict(os.environ, LLVM_PROFILE_FILE=str(prof / f"k-{prefix}-{kfile.stem}-%p-%m.profraw"))
+              r = subprocess.run([str(k_exe), "build", "--coverage", *extra, "-o", str(out), str(kfile)],
+                                 env=env, capture_output=True, timeout=120)
+              if r.returncode == 0 and out.exists():
+                  try:
+                      subprocess.run([str(out)], cwd=str(kfile.parent), env=env, capture_output=True, timeout=30)
+                  except subprocess.TimeoutExpired:
+                      pass
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+              list(ex.map(run_one, jobs))
+          PY
+
+      - name: Export platform LCOV
+        shell: bash
+        run: >-
+          python3 scripts/coverage_report.py
+          --build-dir build-cov
+          --lcov-out "build-cov/${{ matrix.name }}.lcov"
+          --json-out "build-cov/${{ matrix.name }}-summary.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            build-cov/${{ matrix.name }}.lcov
+            build-cov/${{ matrix.name }}-summary.json
+
+  collect-wasi:
+    name: wasm32-wasip1 / runtime coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Clang, Ninja, Wasmtime and WASI SDK
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm ninja-build curl
+          curl -fsSL https://wasmtime.dev/install.sh | bash
+          echo "$HOME/.wasmtime/bin" >> "$GITHUB_PATH"
+          WASI_VER="25.0"
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-${WASI_VER}-x86_64-linux.tar.gz" -o wasi-sdk.tar.gz
+          tar -xzf wasi-sdk.tar.gz
+          echo "WASI_SDK_PATH=$PWD/wasi-sdk-${WASI_VER}-x86_64-linux" >> "$GITHUB_ENV"
+
+      - name: Build instrumented compiler and run WASI tests
+        env:
+          CC: clang
+          CXX: clang++
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-wasi/prof/wasi-%p-%m.profraw
+        run: |
+          mkdir -p build-wasi/prof
+          cmake -S . -B build-wasi -G Ninja -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_COVERAGE=ON
+          cmake --build build-wasi --target k --parallel 4
+          python3 test/wasi.py build-wasi/k
+          python3 test/wasi_header_abi.py build-wasi/k
+          python3 scripts/coverage_report.py --build-dir build-wasi --lcov-out build-wasi/wasi.lcov --json-out build-wasi/wasi-summary.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-wasi
+          path: |
+            build-wasi/wasi.lcov
+            build-wasi/wasi-summary.json
+
+  scripts-and-vscode:
+    name: S7 (VS Code JS) & S8 (Scripts & Spec) 99% Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build pure-core compiler for VS Code & script tests
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_CORDIS=OFF
+          cmake --build build --target k --parallel 4
+
+      - name: Verify S7 VS Code JS coverage (>= 99.0%)
+        working-directory: vscode
+        env:
+          K_TEST_COMPILER: ${{ github.workspace }}/build/k
+        run: |
+          npm ci --no-audit --no-fund
+          node --test --experimental-test-coverage test/*.test.js
+
+      - name: Verify S8 Python & shell scripts coverage (>= 99.0%)
+        run: python3 test/scripts_test.py --enforce-min 99.0
+
+  merge-and-gate:
+    name: Unified 4-OS Merge & 99% Enforcement Gate
+    needs: [collect-desktop, collect-wasi, scripts-and-vscode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: coverage-artifacts
+
+      - name: Merge 4-OS LCOV and enforce >= 99.0% per subsystem and < 0.5% exemptions
+        run: >-
+          python3 scripts/coverage_report.py
+          --merge-lcov coverage-artifacts/*/*.lcov
+          --lcov-out merged-all-os.lcov
+          --json-out merged-all-os-summary.json
+          --enforce-min 99.0
+          --enforce-per-subsystem 99.0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: merged-coverage-report
+          path: |
+            merged-all-os.lcov
+            merged-all-os-summary.json

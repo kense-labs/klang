@@ -81,7 +81,8 @@ EXPECTED = '''42 0
 '''
 
 
-def check(driver, compiler, transform, runtime):
+def check(driver, compiler, transform, runtime, cordis_cli=None):
+    resolve_cmd = [cordis_cli, "resolve"] if cordis_cli else [compiler, "cordis", "resolve"]
     with TemporaryDirectory(prefix="k-cordis-python-") as tmp:
         root = Path(tmp).resolve()
         transform = Path(shutil.copyfile(transform, root / Path(transform).name))
@@ -98,7 +99,7 @@ def check(driver, compiler, transform, runtime):
 
         def relock():
             manifest.write_text(json.dumps(config), encoding="utf-8")
-            lock.write_bytes(subprocess.check_output([compiler, "cordis", "resolve", "source-transform",
+            lock.write_bytes(subprocess.check_output([*resolve_cmd, "source-transform",
                                                      "--manifest", manifest], env=env, timeout=20))
 
         def invoke(action, *args):
@@ -157,6 +158,35 @@ def check(driver, compiler, transform, runtime):
         provider.pop("inputs")
         relock()
         failed, diagnostics = invoke("check")
+        assert failed.returncode and diagnostics, (failed, diagnostics)
+
+        # Guest header & fence syntax error paths (source_guest.h)
+        provider["inputs"] = {"runtime": runtime.name}
+        relock()
+        guest_err_cases = [
+            ('fn main() {\n    let v, e = using "python" (x: f64 = 1.0) -> i64 {| answer = 1 |};\n}\n',
+             "expected i64, text or bytes"),
+            ('fn main() {\n    let v, e = using "python" (x: i64 = (1 + 2 -> i64 {| answer = 1 |};\n}\n',
+             "unbalanced"),
+            ('fn main() {\n    let v, e = using "python" (x: text = "unterm\n',
+             "unterminated"),
+            ('fn main() {\n    let v, e = using "python" (x: i64 = 1, x: i64 = 2) -> i64 {| answer = x |};\n}\n',
+             "duplicate"),
+            ('fn main() {\n    let v, e = using "python" () -> i64 {|\nanswer = 1\n}\n',
+             "missing closing"),
+        ]
+        for bad_src, want in guest_err_cases:
+            entry.write_text(bad_src, encoding="utf-8")
+            fr, fd = invoke("check")
+            assert fr.returncode != 0 and any(want in d.get("message", "") for d in fd), (want, fd)
+
+        # Control character in guest snippet exercises hex escape in source_guest.h L218
+        entry.write_text('fn main() {\n    let v, e = using "python" () -> text {|\n'
+                         'answer = "\\x01ok"\n|};\n    print(v.len, e.len);\n}\n', encoding="utf-8")
+        # Include literal 0x01 byte in a python comment inside {| ... |}
+        entry.write_bytes(b'fn main() {\n    let v, e = using "python" () -> i64 {|\n# \x01\nanswer = 1\n|};\n    print(v, e.len);\n}\n')
+        ok_ctrl, ok_d = invoke("check")
+        assert ok_ctrl.returncode == 0 and ok_d == [], (ok_ctrl, ok_d)
         assert failed.returncode and "tracked runtime input" in diagnostics[0]["message"]
 
 

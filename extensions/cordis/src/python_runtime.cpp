@@ -47,8 +47,8 @@ Object Value(const Input &input) {
 }
 
 bool Evaluate(Call &call, std::string_view code, const std::string &file, size_t line, Kind kind) {
-    if (const auto &error = Ready(); !error.empty()) {
-        call.result = error;
+    if (const auto &error = Ready(); !error.empty() || K_FAULT_INJECT("cordis.py_rt.init_fail")) {
+        call.result = error.empty() ? "cannot initialize CPython" : error;
         return false;
     }
     Gil gil;
@@ -115,6 +115,7 @@ K_CORDIS_EXPORT int32_t k_cordis_python_eval_v1(Handle id, Slice code, Slice fil
             kind < int(Kind::Integer) || kind > int(Kind::Bytes) ||
             View(code).find('\0') != std::string_view::npos || View(file).find('\0') != std::string_view::npos)
             return -1;
+        if (K_FAULT_INJECT("cordis.py_rt.oom")) throw std::bad_alloc();
         return Evaluate(call, View(code), std::string(View(file)), static_cast<size_t>(line), static_cast<Kind>(kind));
     } catch (...) {
         return -1;

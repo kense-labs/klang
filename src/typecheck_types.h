@@ -94,7 +94,7 @@ inline StructInst *TypeCheck::GetStructInst(TypeExpr *t) {
     auto lastreal = LastRealField(st->fields);
     typechain.push_back(t);
     BeginTypeBuild();
-    auto owning_frame = st->task_saved || st->task_join;
+    auto owning_frame = st->task_join != nullptr;
     for (auto i = 0; i < (int)st->fields.size(); i++) {
         if (st->isroot && st->fields[i].ispad)
             Error(st->line, "root structs have no packed byte layout; padding belongs inside a component");
@@ -790,7 +790,7 @@ inline void TypeCheck::RequireComplete(TypeExpr *t, Line l) {
 inline bool TypeCheck::HasOwnership(TypeExpr *t) {
     return t && (t->owns || (t->kind == TY_STRUCT &&
         (t->struc->st->task_join ||
-         ((t->struc->st->closure || t->struc->st->task_saved) && GetStructInst(t)->owns))));
+         (t->struc->st->closure && GetStructInst(t)->owns))));
 }
 
 inline void TypeCheck::ValidateType(TypeExpr *t, Line l, int pos) {

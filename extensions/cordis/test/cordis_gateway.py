@@ -119,7 +119,14 @@ def wait_event(root, event):
     raise AssertionError(f"missing {event!r} from task events")
 
 
-def setup(exe, host, provider, runtime, root, env, slow=None, source_path=None, native_binary=None, models=None):
+def setup(exe, host, provider, runtime, root, env, slow=None, source_path=None, native_binary=None,
+          models=None, cordis_cli=None):
+    exe = Path(exe).resolve()
+    if cordis_cli is None:
+        sibling = exe.with_name("k-cordis" + exe.suffix)
+        if sibling.is_file():
+            cordis_cli = sibling
+    resolve_cmd = [Path(cordis_cli).resolve(), "resolve"] if cordis_cli else [exe, "cordis", "resolve"]
     extension = ".dll" if os.name == "nt" else ".dylib" if sys.platform == "darwin" else ".so"
     prefix = "" if os.name == "nt" else "lib"
     lib = root / "lib"
@@ -131,6 +138,10 @@ def setup(exe, host, provider, runtime, root, env, slow=None, source_path=None, 
     shutil.copyfile(source_path, source)
     def invoke(*args):
         process = subprocess.run([exe, *args], cwd=root, env=env, capture_output=True, text=True, timeout=90)
+        assert process.returncode == 0, (args, process.stdout, process.stderr)
+        return process.stdout
+    def resolve(*args):
+        process = subprocess.run([*resolve_cmd, *args], cwd=root, env=env, capture_output=True, text=True, timeout=90)
         assert process.returncode == 0, (args, process.stdout, process.stderr)
         return process.stdout
 
@@ -165,7 +176,7 @@ def setup(exe, host, provider, runtime, root, env, slow=None, source_path=None, 
         (root / "wide-providers.json").write_text(
             json.dumps({**config, "selections": {"inference": "wide"}}), encoding="utf-8")
     for name in config["providers"]:
-        lock = invoke("cordis", "resolve", "inference", "--manifest", manifest, "--provider", name)
+        lock = resolve("inference", "--manifest", manifest, "--provider", name)
         (root / f"{name}.lock").write_text(lock, encoding="utf-8")
     if native_binary is None:
         native_binary = source.with_suffix(".exe" if os.name == "nt" else "")
@@ -275,11 +286,13 @@ def queued_deadline(command, root, env):
 
 
 def check(*paths):
-    exe, host, provider, runtime, slow = (Path(path).resolve() for path in paths)
+    resolved = [Path(path).resolve() for path in paths]
+    exe, host, provider, runtime, slow = resolved[:5]
+    cordis_cli = resolved[5] if len(resolved) > 5 else None
     with tempfile.TemporaryDirectory(prefix="cordis gateway ") as work:
         root = Path(work)
         env = dict(os.environ, K_HOME=str(root / "home"))
-        for command in setup(exe, host, provider, runtime, root, env, slow):
+        for command in setup(exe, host, provider, runtime, root, env, slow, cordis_cli=cordis_cli):
             cpu_requests(command, root, env)
             wide_request(command, root, env)
             replace(command, root, env, disconnect=False)

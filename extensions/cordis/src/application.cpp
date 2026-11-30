@@ -37,6 +37,7 @@ Result Report(Result failed, Run &&run) {
     last_error.clear();
     fallback_error = false;
     try {
+        if (K_FAULT_INJECT("cordis.app.oom")) throw std::bad_alloc();
         return run();
     } catch (const GraphError &e) {
         try { last_error = e.Data(); }
@@ -105,12 +106,7 @@ struct Application {
 
     static void LoadModel(const Graph &graph, const InferenceService::Generation &provider,
                           const string &runtime_path) {
-        const auto &inputs = graph.providers.at(inference_service).inputs;
-        auto model = inputs.find("model"), runtime = inputs.find("runtime");
-        if (model == inputs.end() || runtime == inputs.end())
-            Fail("inference_inputs", "inference requires locked model and runtime inputs",
-                 graph.DependencyChain(inference_service));
-        const auto &source = model->second;
+        const auto &source = graph.providers.at(inference_service).inputs.at("model");
         std::ifstream file(filesystem::path(source.path), std::ios::binary | std::ios::ate);
         auto size = static_cast<std::streamoff>(file.tellg());
         if (size <= 0 || size > K_INFERENCE_MAX_MODEL_BYTES)

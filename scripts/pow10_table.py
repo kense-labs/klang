@@ -15,12 +15,12 @@ def leading_128(q):
         v = 10 ** q
         b = v.bit_length()
         return v >> (b - 128) if b > 128 else v << (128 - b)
-    # floor(2^k / 10^-q) for the k that makes it exactly 128 bits long
+    # floor(2^k / 10^-q) for the k that makes it exactly 128 bits long.
+    # Since 10^-q is never a power of two for q < 0, 2^(b-1) < d < 2^b implies
+    # 2^127 < 2^(b+127) / d < 2^128, so m always has exactly 128 bits.
     d = 10 ** -q
     k = d.bit_length() + 127
     m = (1 << k) // d
-    if m.bit_length() < 128:
-        m = (1 << (k + 1)) // d
     assert m.bit_length() == 128
     return m
 

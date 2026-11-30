@@ -15,6 +15,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef K_COVERAGE_BUILD
+int ui_cov_fi(const char *tag);
+#else
+#define ui_cov_fi(tag) 0
+#endif
+
 /* Every file including nuklear.h must define the same options. 32-bit
    indices, so a frame's triangles are not limited to 65536 vertices. */
 #define NK_INCLUDE_FIXED_TYPES

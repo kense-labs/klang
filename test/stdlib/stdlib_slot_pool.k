@@ -1,4 +1,4 @@
-// runtime-debug: fresh slots, LIFO reuse and references across allocation/free.
+// runtime-debug: fresh slots, LIFO reuse and references across allocation/free (§9.4).
 import slot_pool;
 
 fn main() {

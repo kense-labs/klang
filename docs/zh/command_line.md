@@ -40,7 +40,7 @@ k file.k [options] [-- program args...]
 | `k fetch file.k` | 拉取程序所声明的包（[§7](#7-packages)）。 |
 | `k cache stats` | 报告共享缓存和项目构建中间产物的磁盘占用情况（[§7](#cache-usage-and-pruning)）。 |
 | `k cache prune --budget bytes` | 回收空闲的运行时和锁定原生包输出（[§7](#cache-usage-and-pruning)）。 |
-| `k cordis resolve service --manifest file` | 打印编译器或应用锁解析后的提供者图。[Cordis 图解析](design/cordis_microkernel.md#resolving-a-provider-graph) |
+| `k cordis resolve service --manifest file` | *（可选，需以 `-DK_ENABLE_CORDIS=ON` 构建）* 打印编译器或应用锁解析后的提供者图；独立构建（`cmake -S extensions/cordis`）请使用 `k-cordis resolve`。[Cordis 图解析](design/cordis_microkernel.md#resolving-a-provider-graph) |
 | `k format file.k\|dir...` | 按标准排版格式重写文件（[§9](#9-formatting)）。 |
 | `k toolchain` | 报告检测到的 C 编译器、cmake、git 以及 `K_HOME`（[§11](#11-toolchain-version-help-and-completion)）。 |
 | `k version` | 打印编译器及其运行时的版本。 |
@@ -223,7 +223,7 @@ x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
 <a id="locked-cordis-diagnostics"></a>
 ### 锁定的 Cordis 诊断
 
-`k check` 和 `k build` 支持同时传入 `--cordis-manifest file` 与 `--cordis-lock file`。锁文件可通过 `k lsp --cordis-manifest file --cordis-graph` 生成。编译器会在激活之前校验所选提供者与输入内容。锁定后的构建还会将该图记录在生成的原生产物中。[锁格式与诊断](design/cordis_microkernel.md#locked-checks-and-builds)
+当 `k` 启用了可选 Cordis 扩展（`-DK_ENABLE_CORDIS=ON`）构建时，`k check` 和 `k build` 支持同时传入 `--cordis-manifest file` 与 `--cordis-lock file`。锁文件可通过 `k lsp --cordis-manifest file --cordis-graph`（或独立构建 `extensions/cordis` 产出的 `k-cordis resolve`）生成。默认纯核心构建（`K_ENABLE_CORDIS=OFF`）不包含这些 Cordis 选项。启用扩展后，编译器会在激活之前校验所选提供者与输入内容，锁定后的构建还会将该图记录在生成的原生产物中。[锁格式与诊断](design/cordis_microkernel.md#locked-checks-and-builds)
 
 <a id="7-packages"></a>
 ## 7. 包
@@ -319,8 +319,8 @@ k lsp
 | `--stdio` | 通过标准输入和标准输出提供服务（默认即如此，客户端通常会显式传入）。 |
 | `--stdlib dir` | 指定标准库所在目录。 |
 | `--probe` | 打印协议版本（`k lsp 3.17`）并退出。 |
-| `--cordis-manifest file` | 启用显式选定的受信任原生诊断提供者。[Cordis 诊断](design/cordis_microkernel.md#native-diagnostics-in-the-language-server) |
-| `--cordis-graph` | 配合 `--cordis-manifest`，解析诊断图并打印 JSON 而不实际激活。若解析失败，则以状态码 1 退出并输出结构化错误。[图格式](design/cordis_microkernel.md#resolving-a-provider-graph) |
+| `--cordis-manifest file` | *（可选，需以 `-DK_ENABLE_CORDIS=ON` 构建）* 启用显式选定的受信任原生诊断提供者。[Cordis 诊断](design/cordis_microkernel.md#native-diagnostics-in-the-language-server) |
+| `--cordis-graph` | *（可选，需以 `-DK_ENABLE_CORDIS=ON` 构建）* 配合 `--cordis-manifest`，解析诊断图并打印 JSON 而不实际激活。若解析失败，则以状态码 1 退出并输出结构化错误。独立 Cordis 构建请使用 `k-cordis resolve`。[图格式](design/cordis_microkernel.md#resolving-a-provider-graph) |
 
 [VS Code 扩展](vscode.md)会自动启动该服务器；[editors.md](editors.md) 提供了 Neovim、Helix 和 Emacs 的配置方法，[设计笔记](design/language_server.md)则记录了其实现细节。
 

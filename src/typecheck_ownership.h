@@ -138,17 +138,6 @@ class ResourceFlow {
             for (auto init : vd->inits) Visit(init);
             return;
         }
-        auto call = vd->inits.size() == 1 ? Is<Call>(vd->inits[0]) : nullptr;
-        if (call && call->task_stage && call->task_stage->task_child_start) {
-            // A synthesized await prefix yields the saved state and its
-            // child. The scheduler acquires both in one transition.
-            assert(vd->defs.size() == 2 && Owns(vd->defs[1]->type));
-            ResourceCall(call, false);
-            if (flow.live)
-                for (auto def : vd->defs)
-                    if (Owns(def->type)) flow.owners.emplace(def, Owner { scope });
-            return;
-        }
         if (vd->isvar || vd->defs.size() != 1 || vd->inits.size() != 1 || vd->byref)
             tc.Error(vd, "bind an owned resource with a single initialized let");
         auto init = vd->inits[0];
@@ -339,18 +328,10 @@ class ResourceFlow {
     void Capture(StructLit *sl) {
         auto previous = pending;
         auto st = sl->sinst ? sl->sinst->st : nullptr;
-        if (!st || (!sl->Closure() && !st->task_join && !st->task_saved))
+        if (!st || (!sl->Closure() && !st->task_join))
             tc.Error(sl, "an owned handle must come from an owning producer");
         for (size_t i = 0; i < sl->inits.size() && flow.live; ++i) {
             auto moves = Owns(sl->sinst->ftypes[sl->fieldindices[i]]);
-            if (st->task_saved && moves) {
-                // This literal is synthesized at the end of the start
-                // stage. A pending defer transfers with its owner and is
-                // checked again in both the resume and cancellation stages.
-                auto id = Is<Ident>(sl->inits[i].val);
-                assert(id);
-                RequireHeld(id).cleanup = 0;
-            }
             Visit(sl->inits[i].val, moves);
             pending += moves;
         }
@@ -513,7 +494,7 @@ public:
         if (spec->sf->task_foreign || spec->sf->task_erased || spec->sf->task_comb) return;  // The terminal callback consumes the descriptor.
         in_task_cleanup = spec->sf->task_stage && spec->sf->name.size() >= 8 &&
                           spec->sf->name.substr(spec->sf->name.size() - 8) == "#cleanup";
-        if (!spec->sf->task_child_start && spec->rets.size() > 1 && any_of(spec->rets.begin(), spec->rets.end(),
+        if (spec->rets.size() > 1 && any_of(spec->rets.begin(), spec->rets.end(),
                                           [&](TypeExpr *t) { return Owns(t); }))
             tc.Error(spec->sf->line, "return an owned value as the sole result");
         if (!spec->body) return;

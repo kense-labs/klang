@@ -133,12 +133,25 @@ static const char *runtimefiles[] = { "runtime.h", "runtime_impl.h", "runtime_th
                                       "runtime_ext.h", "runtime_os.h", "klang.h", "jit_c.h",
                                       "runtime_tasks.h" };
 
-static string RuntimeSections(std::initializer_list<const char *> names) {
+static string RuntimeSections(std::initializer_list<const char *> names, bool emit_lines = false) {
+    string rt_dir;
+    if (emit_lines) {
+        if (auto env = getenv("K_INSTRUMENT_RUNTIME_DIR"); env && *env) {
+            rt_dir = env;
+            for (auto &c : rt_dir) if (c == '\\') c = '/';
+            while (!rt_dir.empty() && rt_dir.back() == '/') rt_dir.pop_back();
+        }
+    }
     string s;
     for (auto name : names)
         for (auto &rf : runtime_files)
-            if (string_view(rf.name) == name)
-                Append(s, "/* ==== ", rf.name, " ==== */\n", rf.text, "\n");
+            if (string_view(rf.name) == name) {
+                Append(s, "/* ==== ", rf.name, " ==== */\n");
+                if (!rt_dir.empty())
+                    Append(s, "#include \"", rt_dir, "/", rf.name, "\"\n");
+                else
+                    Append(s, rf.text, "\n");
+            }
     return s;
 }
 
@@ -156,6 +169,8 @@ string RuntimeVersion() {
 // The runtime object's C (k --emit-runtime): the runtime that programs
 // written with -o declare extern, for any program this compiler writes.
 string RuntimeObjectSource() {
+    auto rt_env = getenv("K_INSTRUMENT_RUNTIME_DIR");
+    bool emit_lines = rt_env && *rt_env;
     return cat("/* The K runtime, written by `k --emit-runtime`. Do not edit.\n"
                "   Compile it once, with the C compiler and flags of the programs it is\n"
                "   for, and link the object with every program `k -o` writes (all\n"
@@ -165,7 +180,7 @@ string RuntimeObjectSource() {
                "#define K_SEPARATE_RUNTIME 1\n#define K_RUNTIME_OBJECT 1\n"
                "#define K_NEED_THREADS 1\n#define K_RUNTIME_VERSION ", RuntimeVersion(),
                "\n\n", RuntimeSections({ "runtime.h", "runtime_impl.h", "runtime_threads.h",
-                                          "runtime_ext.h", "runtime_os.h" }));
+                                          "runtime_ext.h", "runtime_os.h" }, emit_lines));
 }
 
 // Locates the src/runtime/ directory (only needed by --gen-runtime-header):
@@ -381,6 +396,8 @@ Options:
   --debug               Overflow, range and tag checks that name the source
                         line they fail on, #line mapping, kept locals, -O0
                         by default, and the C built for a debugger.
+  --coverage            Emit #line mappings and Clang source-based coverage
+                        instrumentation (-fprofile-instr-generate -fcoverage-mapping).
 )", COMPILEOPTIONS, ExtensionCompileHelpOptions(),
 R"(  --cc name|path        The C compiler: msvc, clang-cl, clang, gcc, cc or a
                         path (or K_CC; by default the first one found).
@@ -1098,7 +1115,7 @@ int Main(int argc, char **argv) {
     auto stacks = false;
     auto stats = false;
     auto forcejit = false, standalone = false, shared = false;
-    auto lto = false, native_cpu = false;
+    auto lto = false, native_cpu = false, coverage = false;
     auto json = false, refresh = false, debug = false, verbose = false, dryrun = false;
     auto jsondiag = false;
     string ccrequest, target;
@@ -1214,6 +1231,7 @@ int Main(int argc, char **argv) {
             debug = true;
             cdefines.push_back("K_DEBUG=1");
         }
+        else if (arg == "--coverage") coverage = true;
         else if (arg == "-v") verbose = true;
         else if (arg == "--stats") stats = true;
         else if (arg == "--color" && i + 1 < argc) {
@@ -1248,7 +1266,7 @@ int Main(int argc, char **argv) {
         }
         else files.push_back(arg);
     }
-    if (debug && !optset) optlevel = 0;
+    if ((debug || coverage) && !optset) optlevel = 0;
     if (verbose || dryrun) ProgressPlain();
     const bool wasi = target == "wasm32-wasip1" || target == "wasm32-wasi";
     if (!target.empty() &&
@@ -1279,12 +1297,12 @@ int Main(int argc, char **argv) {
         fprintf(stderr, "--shared is an option of k build\n");
         return 1;
     }
-    if ((lto || native_cpu) && verb != "build") {
-        fprintf(stderr, "--lto and --cpu=native are options of k build\n");
+    if ((lto || native_cpu || coverage) && verb != "build") {
+        fprintf(stderr, "--lto, --cpu=native and --coverage are options of k build\n");
         return 1;
     }
-    if (wasi && (lto || native_cpu)) {
-        fprintf(stderr, "--lto and --cpu=native are not supported for the WASI target\n");
+    if (wasi && (lto || native_cpu || coverage)) {
+        fprintf(stderr, "--lto, --cpu=native and --coverage are not supported for the WASI target\n");
         return 1;
     }
     // What `k build` builds with; its -o names the executable or shared
@@ -1312,8 +1330,10 @@ int Main(int argc, char **argv) {
             return 1;
         }
         if (shared || wasi) standalone = true;
+        auto rt_env = getenv("K_INSTRUMENT_RUNTIME_DIR");
+        bool instrument_runtime = !wasi && rt_env && *rt_env;
         buildopts = BuildOptions { debug, verbose, dryrun, standalone, shared, offline, outname, wasi,
-                                   optlevel, lto, native_cpu };
+                                   optlevel, lto, native_cpu, coverage, instrument_runtime };
         outname.clear();
     }
     if (files.size() > 1 && !multitest) {
@@ -1535,7 +1555,7 @@ int Main(int argc, char **argv) {
             if (string_view(rf.name) == "runtime_ext.h") runtime_ext_text = rf.text;
         auto stackcfg = StackConfigOf(cdefines, wasi);
         CodeGen cg(ast, runtime_ext_text, norfcheck, library, shared,
-                   stackcfg.maxstacks, noelide, wasi, debug);
+                   stackcfg.maxstacks, noelide, wasi, debug || coverage);
         if (stacks) cg.StackReport(msgs, stackcfg);
         // The packages whose native parts the program needs, which a JIT
         // run takes functions from and a build links: its own, when it has
@@ -1582,15 +1602,15 @@ int Main(int argc, char **argv) {
             if (embedded)
                 Append(out, "#define K_EMBEDDED_JIT 1\n",
                        RuntimeSections({ "jit_c.h" }));
-            auto tasks = cg.usestasks ? RuntimeSections({ "runtime_tasks.h" }) : string();
+            auto tasks = cg.usestasks ? RuntimeSections({ "runtime_tasks.h" }, coverage) : string();
             if (cg.usestasks && !wasi)
                 Append(out, "#ifndef K_NEED_TASK_WAIT\n#define K_NEED_TASK_WAIT 1\n#endif\n");
             if (separate)
-                Append(out, RuntimeSections({ "runtime.h" }), tasks, cg.head,
-                       RuntimeSections({ "runtime_ext.h" }));
+                Append(out, RuntimeSections({ "runtime.h" }, coverage), tasks, cg.head,
+                       RuntimeSections({ "runtime_ext.h" }, coverage));
             else
-                Append(out, RuntimeSections({ "runtime.h", "runtime_impl.h", "runtime_threads.h" }),
-                       tasks, cg.head, RuntimeSections({ "runtime_ext.h", "runtime_os.h" }));
+                Append(out, RuntimeSections({ "runtime.h", "runtime_impl.h", "runtime_threads.h" }, coverage),
+                       tasks, cg.head, RuntimeSections({ "runtime_ext.h", "runtime_os.h" }, coverage));
             // A file is compiled from its own directory. The in-memory C is
             // compiled from the working directory even when this run also
             // writes a C file. Each variant needs its own header spelling.

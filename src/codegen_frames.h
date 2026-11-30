@@ -730,11 +730,6 @@ inline string CodeGen::SigParams(FnSpec *sp, bool decls, bool er) {
     }
     if (si.needssp) add("int64_t k_sp");
     if (si.located) add("const k_loc *k_at");
-    if (sp->task_exit) {
-        add("bool *k_task_completed");
-        if (!sp->task_exit->rets.empty())
-            add(cat(CT(sp->task_exit->rets[0]), " *k_task_result"));
-    }
     if (s.empty()) s = "void";
     return s;
 }
@@ -1193,7 +1188,8 @@ inline void CodeGen::EmitRestores(const CScope &s, bool suspending, bool on_erro
     for (auto k = (int)saves.size(); k >= 0; k--) {
         for (; di >= 0 && (int)defers[di].first == k; di--) {
             auto d = defers[di].second;
-            if ((!suspending || !d->task_transfer) && (!d->erronly || on_error))
+            (void)suspending;
+            if (!d->erronly || on_error)
                 EmitDeferBody(d);
         }
         if (k > 0) RestoreStack(saves[k - 1]);

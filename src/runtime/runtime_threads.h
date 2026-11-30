@@ -141,11 +141,11 @@ K_API void *k_task_event_open(void) {
     k_mutex_init(&event->mutex);
     k_cond_init(&event->condition);
 #else
-    if (k_mutex_init(&event->mutex)) {
+    if (k_rt_fi("rt.thr.ev_mu") || k_mutex_init(&event->mutex)) {
         free(event);
         return NULL;
     }
-    if (k_task_event_cond_init(&event->condition)) {
+    if (k_rt_fi("rt.thr.ev_cv") || k_task_event_cond_init(&event->condition)) {
         pthread_mutex_destroy(&event->mutex);
         free(event);
         return NULL;
@@ -353,7 +353,7 @@ K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     t->release = release;
     t->entry = entry;
     t->contained = contained;
-    t->args = (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
+    t->args = k_rt_fi("rt.thr.args_oom") ? NULL : (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);
         k_panic("out of memory spawning thread");
@@ -382,7 +382,7 @@ K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
             failed = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
             if (!failed && !pthread_attr_getstacksize(&attr, &size) && size < K_THREAD_STACK)
                 failed = pthread_attr_setstacksize(&attr, K_THREAD_STACK);
-            if (!failed) failed = pthread_create(&handle, &attr, k_thread_main, t);
+            if (!failed) failed = k_rt_fi("rt.thr.create_fail") ? 1 : pthread_create(&handle, &attr, k_thread_main, t);
             pthread_attr_destroy(&attr);
         }
     #endif

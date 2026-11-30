@@ -180,9 +180,17 @@ extern fn host_os(out: u8[>..]&) -> bool = "k_os_host_os";
 extern fn host_arch(out: u8[>..]&) -> bool = "k_os_host_arch";
 extern fn hostname(out: u8[>..]&) -> bool = "k_os_hostname";
 
-extern fn proc_spawn_ex(argv: const u8[:], cwd_path: const u8[:], env_nul: const u8[:],
-                        inherit_env: bool, stdin_data: const u8[:],
-                        pipe_out: bool, pipe_err: bool) -> i64 = "k_os_proc_spawn_ex";
+extern fn proc_spawn_ex_raw(argv: const u8[:], cwd_path: const u8[:], env_nul: const u8[:],
+                            stdin_data: const u8[:], flags: i64) -> i64 = "k_os_proc_spawn_ex_flags";
+fn proc_spawn_ex(argv: const u8[:], cwd_path: const u8[:], env_nul: const u8[:],
+                 inherit_env: bool, stdin_data: const u8[:],
+                 pipe_out: bool, pipe_err: bool) -> i64 {
+    var flags: i64 = 0;
+    if inherit_env { flags |= 1; }
+    if pipe_out { flags |= 2; }
+    if pipe_err { flags |= 4; }
+    return proc_spawn_ex_raw(argv, cwd_path, env_nul, stdin_data, flags);
+}
 extern fn proc_poll(id: i64, timeout_ms: i32) -> i32 = "k_os_proc_poll";
 extern fn proc_read_out(id: i64, out: u8[>..]&, max: i64) -> i64 = "k_os_proc_read_out";
 extern fn proc_read_err(id: i64, out: u8[>..]&, max: i64) -> i64 = "k_os_proc_read_err";

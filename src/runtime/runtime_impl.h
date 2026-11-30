@@ -80,7 +80,7 @@ static K_NORETURN void k_fail(const void *msg, int64_t len, const char *file, in
     static const char lead[] = "klang runtime error: ";
     int64_t pre = sizeof lead - 1;
     int64_t loc = file ? snprintf(NULL, 0, " (%s:%d)\n", file, line) : 1;
-    uint8_t *text = (uint8_t *)malloc((size_t)(pre + len + loc + 1));
+    uint8_t *text = k_rt_fi("rt.impl.abort_oom") ? NULL : (uint8_t *)malloc((size_t)(pre + len + loc + 1));
     if (!text) {
         #if K_NEED_THREADS
         if (k_contain) k_panic("out of memory recording an aborted thread");
@@ -384,6 +384,10 @@ K_API void k_release_regions(void) {
     k_native_stack_free();
 }
 
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+extern int __llvm_profile_write_file(void);
+#endif
+
 #ifdef _WIN32
 
 #define WIN32_LEAN_AND_MEAN
@@ -565,12 +569,18 @@ static void k_fault_handler(int sig, siginfo_t *info, void *ctx) {
         char msg[K_OVERFLOW_TEXT];
         ssize_t w = write(2, msg, k_overflow_text(msg, r));
         (void)w;
+        #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+        #endif
         _exit(1);
     }
     if ((uintptr_t)hit - k_native_lo < k_native_hi - k_native_lo) {
         static const char msg[] = "klang runtime error: native call stack overflow\n";
         ssize_t w = write(2, msg, sizeof(msg) - 1);
         (void)w;
+        #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+        #endif
         _exit(1);
     }
     /* Not ours: the access faults again under what handled it before, the
@@ -591,11 +601,11 @@ static void k_regions_init(void) {
     sa.sa_sigaction = k_fault_handler;
     /* A native stack overflow leaves the handler no room on the thread's own. */
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    if (sigaction(SIGSEGV, &sa, &k_prev_segv))
+    if (k_rt_fi("rt.impl.sigaction_segv") || sigaction(SIGSEGV, &sa, &k_prev_segv))
         k_panic("cannot install data stack fault handler");
     k_fault_installed = 1;
     #ifdef SIGBUS
-        if (sigaction(SIGBUS, &sa, &k_prev_bus))
+        if (k_rt_fi("rt.impl.sigaction_bus") || sigaction(SIGBUS, &sa, &k_prev_bus))
             k_panic("cannot install data stack fault handler");
         k_fault_installed |= 2;
     #endif
@@ -672,14 +682,14 @@ static void k_native_stack_free(void) {
    strict overcommit accounting, which counts even a MAP_NORESERVE mapping.
    Commit-on-touch via overcommit; the gap at the end stays PROT_NONE. */
 static uint8_t *k_os_reserve(size_t usable, size_t size) {
-    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE,
+    void *p = k_rt_fi("rt.impl.mmap_fail") ? MAP_FAILED : mmap(NULL, size, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS
                    #ifdef MAP_NORESERVE
                        | MAP_NORESERVE
                    #endif
                    , -1, 0);
     if (p == MAP_FAILED) return NULL;
-    if (mprotect((uint8_t *)p + usable, size - usable, PROT_NONE)) {
+    if (k_rt_fi("rt.impl.mprotect_fail") || mprotect((uint8_t *)p + usable, size - usable, PROT_NONE)) {
         munmap(p, size);
         k_panic("cannot protect data stack guard gap");
     }
@@ -725,6 +735,9 @@ static K_NORETURN void k_end(int code) {
 #else
     if (!k_end_first()) k_park();
     fflush(NULL);
+    #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        __llvm_profile_write_file();
+    #endif
     #ifdef __TINYC__
         if (k_current_thread_id < 0) exit(code);
     #endif

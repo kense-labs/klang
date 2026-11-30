@@ -30,7 +30,7 @@ static ui_atlas *ui_atlas_get(k_ui_font_atlas a, const char *fn) {
 
 k_ui_font_atlas k_ui_create_font_atlas(void) {
     k_ui_font_atlas h = { 0 };
-    ui_atlas *a = (ui_atlas *)calloc(1, sizeof *a);
+    ui_atlas *a = ui_cov_fi("pkg.ui.atlas_oom") ? NULL : (ui_atlas *)calloc(1, sizeof *a);
     if (!a) {
         ui_fail("out of memory for a font atlas");
         return h;
@@ -38,7 +38,7 @@ k_ui_font_atlas k_ui_create_font_atlas(void) {
     nk_font_atlas_init_default(&a->atlas);
     nk_font_atlas_begin(&a->atlas);
     a->scale = 1;
-    a->id = ui_table_add(&ui_atlases, a);
+    a->id = ui_cov_fi("pkg.ui.atlas_table") ? 0 : ui_table_add(&ui_atlases, a);
     if (!a->id) {
         free(a);
         return h;
@@ -310,14 +310,14 @@ k_ui_font ui_add_font(k_ui_font_atlas h, int source, k_ui_bytes data, float heig
         k_ui_font first = { a->fonts[0] };
         return first;
     }
-    if (!font) {
+    if (!font || ui_cov_fi("pkg.ui.font_fail")) {
         ui_fail("%s: Nuklear could not add the font", fn);
         return none;
     }
     ui_font *f = (ui_font *)calloc(1, sizeof *f);
     f->font = font;
     f->atlas = a->id;
-    uint32_t id = ui_table_add(&ui_fonts, f);
+    uint32_t id = ui_cov_fi("pkg.ui.font_table") ? 0 : ui_table_add(&ui_fonts, f);
     if (!id) {
         free(f);
         return none;
@@ -382,7 +382,7 @@ uint8_t k_ui_bake_font_atlas(k_ui_font_atlas h, float scale) {
                 it = it->n;
             } while (it != c);
         }
-        a->sizes = (float *)malloc(sizeof(float) * (size_t)a->nsizes);
+        a->sizes = ui_cov_fi("pkg.ui.bake_sizes_oom") ? NULL : (float *)malloc(sizeof(float) * (size_t)a->nsizes);
         if (!a->sizes) {
             a->nsizes = 0;
             return ui_fail("out of memory for a font atlas");
@@ -405,7 +405,7 @@ uint8_t k_ui_bake_font_atlas(k_ui_font_atlas h, float scale) {
     struct nk_font_glyph *old_glyphs = a->atlas.glyphs;
     a->atlas.glyphs = NULL;
     int w = 0, hgt = 0;
-    const void *image = nk_font_atlas_bake(&a->atlas, &w, &hgt, NK_FONT_ATLAS_RGBA32);
+    const void *image = ui_cov_fi("pkg.ui.bake_fail") ? NULL : nk_font_atlas_bake(&a->atlas, &w, &hgt, NK_FONT_ATLAS_RGBA32);
     if (!image) {
         a->atlas.glyphs = old_glyphs;
         ui_scale_font_sizes(a, a->scale);

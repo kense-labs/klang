@@ -736,7 +736,7 @@ static char *ui_edit_scratch(int64_t n) {
     static char *buf;
     static int64_t cap;
     if (n > cap) {
-        char *more = (char *)realloc(buf, (size_t)(n + 256));
+        char *more = ui_cov_fi("pkg.ui.edit_scratch_oom") ? NULL : (char *)realloc(buf, (size_t)(n + 256));
         if (!more) {
             ui_fail("out of memory for a text field");
             return NULL;
@@ -798,13 +798,13 @@ void k_ui_edit_unfocus(k_ui_context c) {
 
 k_ui_text_edit k_ui_create_text_edit(void) {
     k_ui_text_edit h = { 0 };
-    ui_text_edit *t = (ui_text_edit *)calloc(1, sizeof *t);
+    ui_text_edit *t = ui_cov_fi("pkg.ui.text_edit_oom") ? NULL : (ui_text_edit *)calloc(1, sizeof *t);
     if (!t) {
         ui_fail("out of memory for a text edit");
         return h;
     }
     nk_textedit_init_default(&t->edit);
-    t->id = ui_table_add(&ui_text_edits, t);
+    t->id = ui_cov_fi("pkg.ui.text_edit_table") ? 0 : ui_table_add(&ui_text_edits, t);
     if (!t->id) {
         nk_textedit_free(&t->edit);
         free(t);

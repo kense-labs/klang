@@ -50,7 +50,6 @@ inline string SerializeJson(const Json &v) {
     return std::move(j.s);
 }
 
-inline Json MakeNull() { return Json {}; }
 inline Json MakeBool(bool b) { Json j; j.kind = Json::BOOL; j.b = b; return j; }
 inline Json MakeInt(int64_t n) { Json j; j.kind = Json::NUMBER; j.num = (double)n; return j; }
 inline Json MakeStr(string s) { Json j; j.kind = Json::STRING; j.str = std::move(s); return j; }
@@ -150,6 +149,7 @@ inline bool CanRunLldbDap(const string &p) {
 }
 
 inline string FindLldbDap(const string &override_path) {
+    if (K_FAULT_INJECT("dap.no_lldb_dap")) return {};
     auto check = [](const string &p) -> string {
         if (p.empty()) return {};
         if (FileExists(p)) return CanRunLldbDap(p) ? p : string {};
@@ -161,10 +161,12 @@ inline string FindLldbDap(const string &override_path) {
         if (auto p = check(env); !p.empty()) return p;
     }
     #ifdef __APPLE__
-        auto r = RunProcess({ "xcrun", "--find", "lldb-dap" });
-        if (r.started && r.code == 0) {
-            auto p = TrimSpace(r.output);
-            if (!p.empty() && CanRunLldbDap(p)) return p;
+        if (!K_FAULT_INJECT("dap.no_xcrun")) {
+            auto r = RunProcess({ "xcrun", "--find", "lldb-dap" });
+            if (r.started && r.code == 0) {
+                auto p = TrimSpace(r.output);
+                if (!p.empty() && CanRunLldbDap(p)) return p;
+            }
         }
     #endif
     if (auto p = check("lldb-dap"); !p.empty()) return p;
@@ -3148,9 +3150,7 @@ inline int RunDap(const string &self_exe, const vector<string> &args) {
     auto code = session->Run();
     // The client reader thread may still be blocked in fgetc on stdin, holding
     // the stream's lock; flush outputs and terminate immediately like RunLsp.
-    fflush(stdout);
-    fflush(stderr);
-    _Exit(code);
+    KFastExit(code);
 }
 
 }  // namespace klang

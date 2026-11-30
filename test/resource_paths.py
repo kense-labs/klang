@@ -1,6 +1,7 @@
 """Resource roots and Unicode source/output paths under JIT/native, without chdir."""
 from pathlib import Path
 import shutil
+import sys
 
 import toolchain as tc
 
@@ -66,3 +67,11 @@ fn main() {
             relocated = moved_dir / binary.name
             shutil.copy2(binary, relocated)
             check([relocated, "relocated"])
+            if sys.platform == "darwin":
+                bundle = base / "Bundle.app" / "Contents"
+                (bundle / "MacOS").mkdir(parents=True, exist_ok=True)
+                (bundle / "Resources").mkdir(parents=True, exist_ok=True)
+                (bundle / "Resources" / "asset.txt").write_text("bundle", encoding="utf-8")
+                bundled = bundle / "MacOS" / binary.name
+                shutil.copy2(binary, bundled)
+                check([bundled, "bundle"])

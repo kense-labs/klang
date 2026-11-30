@@ -566,7 +566,7 @@ def main():
     records, failures = run_sweep(args.exe, quick=args.quick, jobs=args.jobs, limit=args.limit,
                                   positions=args.positions, filt=args.filter, group=args.group,
                                   seed=args.seed, edits=not args.no_edits, hang=args.hang,
-                                  analysis=args.analysis, k_home=args.k_home, progress=progress)
+                                  analysis=args.analysis, k_home=args.klang_home, progress=progress)
     seconds = time.perf_counter() - started
     if args.json:
         Path(args.json).write_text(json.dumps(records, indent=1), encoding="utf-8")

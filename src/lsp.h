@@ -330,9 +330,7 @@ inline int RunLsp(const string &exe, const vector<string> &args) {
     // stream's lock, which glibc's exit waits for while it closes the
     // streams: the process would never end. Every reply was flushed as it
     // was sent, so nothing of exit's cleanup is needed.
-    fflush(stdout);
-    fflush(stderr);
-    _Exit(code);
+    KFastExit(code);
 }
 
 }  // namespace klang

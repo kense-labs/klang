@@ -42,7 +42,7 @@ k file.k [options] [-- program args...]
 | `k fetch file.k` | Fetch the packages the program declares ([§7](#7-packages)). |
 | `k cache stats` | Report the disk use of shared caches and project build intermediates ([§7](#cache-usage-and-pruning)). |
 | `k cache prune --budget bytes` | Reclaim idle runtime and locked native package outputs ([§7](#cache-usage-and-pruning)). |
-| `k cordis resolve service --manifest file` | Print the resolved provider graph for a compiler or application lock. [Cordis graph resolution](design/cordis_microkernel.md#resolving-a-provider-graph) |
+| `k cordis resolve service --manifest file` | *(Optional, requires `-DK_ENABLE_CORDIS=ON`)* Print the resolved provider graph for a compiler or application lock. Standalone Cordis builds (`cmake -S extensions/cordis`) provide `k-cordis resolve`. [Cordis graph resolution](design/cordis_microkernel.md#resolving-a-provider-graph) |
 | `k format file.k\|dir...` | Rewrite files in the standard layout ([§9](#9-formatting)). |
 | `k toolchain` | Report the C compiler, cmake and git found, and `K_HOME` ([§11](#11-toolchain-version-help-and-completion)). |
 | `k version` | Print the compiler's version and its runtime's. |
@@ -325,11 +325,15 @@ message and text only.
 
 ### Locked Cordis diagnostics
 
+When `k` is built with the optional Cordis extension (`-DK_ENABLE_CORDIS=ON`),
 `k check` and `k build` accept `--cordis-manifest file` and
 `--cordis-lock file` together. Generate the lock with
-`k lsp --cordis-manifest file --cordis-graph`. The compiler verifies the
-selected provider and inputs before activation. A locked build records
-the graph in its native artifact. [Lock format and diagnostics](design/cordis_microkernel.md#locked-checks-and-builds)
+`k lsp --cordis-manifest file --cordis-graph` (or `k-cordis resolve` from a
+standalone `extensions/cordis` build). Default core `k` builds
+(`K_ENABLE_CORDIS=OFF`) do not include these Cordis options. With the extension
+enabled, the compiler verifies the selected provider and inputs before
+activation, and a locked build records the graph in its native artifact.
+[Lock format and diagnostics](design/cordis_microkernel.md#locked-checks-and-builds)
 
 ## 7. Packages
 
@@ -488,8 +492,8 @@ error at its import, which `k fetch` resolves.
 | `--stdio` | Serve on stdin and stdout, as it does anyway. Clients pass it. |
 | `--stdlib dir` | Where the standard library is. |
 | `--probe` | Print the protocol version (`k lsp 3.17`) and exit. |
-| `--cordis-manifest file` | Enable explicitly selected trusted native diagnostics providers. [Cordis diagnostics](design/cordis_microkernel.md#native-diagnostics-in-the-language-server) |
-| `--cordis-graph` | With `--cordis-manifest`, resolve the diagnostics graph and print JSON without activation. Exit with status 1 and a structured error when resolution fails. [Graph format](design/cordis_microkernel.md#resolving-a-provider-graph) |
+| `--cordis-manifest file` | *(Optional, requires `-DK_ENABLE_CORDIS=ON`)* Enable explicitly selected trusted native diagnostics providers. [Cordis diagnostics](design/cordis_microkernel.md#native-diagnostics-in-the-language-server) |
+| `--cordis-graph` | *(Optional, requires `-DK_ENABLE_CORDIS=ON`)* With `--cordis-manifest`, resolve the diagnostics graph and print JSON without activation. Exit with status 1 and a structured error when resolution fails. Standalone Cordis builds provide `k-cordis resolve`. [Graph format](design/cordis_microkernel.md#resolving-a-provider-graph) |
 
 The [VS Code extension](../vscode/README.md) starts the server itself;
 [editors.md](editors.md) has the configuration for Neovim, Helix and

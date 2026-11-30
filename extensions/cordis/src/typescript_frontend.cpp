@@ -17,6 +17,7 @@ void Stop(void *state) { delete static_cast<Transpiler *>(state); }
 
 int32_t Configure(void *state, k_cordis_text compiler, k_cordis_ts_emit_text_v1 error, void *sink) {
     try {
+        if (K_FAULT_INJECT("cordis.ts_fe.cfg_oom")) throw std::bad_alloc();
         static_cast<Transpiler *>(state)->Load(View(compiler));
         return 0;
     } catch (const CompileError &failure) {

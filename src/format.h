@@ -786,6 +786,7 @@ inline FormatResult Format(string_view input, const string &filename, bool verif
         return r;
     }
     try {
+        if (K_FAULT_INJECT("format.layout")) throw CompileError { "injected layout error" };
         r.text = format::Layout(text, roles);
     } catch (CompileError &e) {
         r.internal = e.msg;
@@ -795,11 +796,13 @@ inline FormatResult Format(string_view input, const string &filename, bool verif
     if (!r.internal.empty()) return r;
     if (verify_idempotent) {
         auto again = Format(r.text, filename);
+        if (K_FAULT_INJECT("format.idempotent_fail")) again.ok = false;
         if (!again.ok) {
             r.internal = cat("formatting the result again fails: ",
                              again.internal.empty() ? "it does not parse" : again.internal);
             return r;
         }
+        if (K_FAULT_INJECT("format.idempotent_diff")) again.text += "\n ";
         if (again.text != r.text) {
             size_t line = 1;
             for (size_t k = 0; k < r.text.size() && k < again.text.size() && r.text[k] == again.text[k]; k++)

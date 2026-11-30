@@ -33,14 +33,20 @@ The compiler owns K's syntax, types, lifetimes, and checked program representati
 Native builds, WASI command builds, and TinyCC execution share the checker and
 use C generated for the selected target. The K runtime supplies data-stack storage,
 task frames, and the C ABI. Native builds also support worker threads and typed queues.
+The default `k` build (`K_ENABLE_CORDIS=OFF`) is pure K language core with zero
+Cordis code or symbols.
 
-Cordis is K's primary design principle. Each host selects services through versioned
-interfaces. A checked lock ties a selected graph to provider versions and tracked
-inputs. The host can link providers statically or load them dynamically according to
-its supported contracts. CPython and QuickJS/TypeScript adapters, the TypeScript and
-future Node.js compatibility profiles, and the ONNX inference gateway are optional
-Cordis components with their own build targets and verified graphs. They are not
-dependencies of the K compiler or target runtime. [Architecture notes](docs/architecture.md) ·
+[Cordis](docs/design/cordis_microkernel.md) is an optional microkernel extension
+living in `extensions/cordis/`, strictly decoupled from the K core via a minimal
+generic compiler SPI (`src/compiler_extension.h`). Each host selects services
+through versioned interfaces, and a checked lock ties a selected graph to provider
+versions and tracked inputs. Cordis can be built completely standalone
+(`cmake -S extensions/cordis`, producing the `k-cordis` CLI and native hosts) or
+integrated into `k` (`-DK_ENABLE_CORDIS=ON`). CPython and QuickJS/TypeScript
+adapters, the TypeScript and future Node.js compatibility profiles, and the ONNX
+inference gateway are optional Cordis components with their own build targets and
+verified graphs—never dependencies of the K compiler or target runtime.
+[Architecture notes](docs/architecture.md) ·
 [Cordis design](docs/design/cordis_microkernel.md)
 
 ## Dependencies and context map
@@ -129,10 +135,12 @@ loaded through a dynamic `extern` declaration.
 
 [![Toolchain. The CLI dispatches commands, resolves package inputs, and selects native or WASI builds.](docs/diagrams/toolchain.png)](docs/diagrams/svg/toolchain.svg)
 
-`k` checks, runs, builds, and formats programs, resolves packages, and inspects
-Cordis graphs. Package resolution supplies local or cached Git roots and native
+`k` checks, runs, builds, and formats programs and resolves packages.
+Package resolution supplies local or cached Git roots and native
 build metadata. `--target` selects native or WASI builds. Managed artifacts
-are keyed by build inputs, target and toolchain, and can be pruned.
+are keyed by build inputs, target and toolchain, and can be pruned. When built
+with `-DK_ENABLE_CORDIS=ON`, `k` also adds the `k cordis` subcommand and locked
+provider flags; standalone Cordis builds provide `k-cordis`.
 [Command line](docs/command_line.md) · [Packages](docs/packages.md)
 
 ### Language server
@@ -141,17 +149,19 @@ are keyed by build inputs, target and toolchain, and can be pruned.
 
 `k lsp` serves JSON-RPC over stdio. Its workspace overlays open buffers on disk,
 reuses the compiler's analysis, and publishes diagnostics for the relevant revision.
-An explicitly selected Cordis provider can supplement diagnostics.
+When built with `-DK_ENABLE_CORDIS=ON`, an explicitly selected Cordis provider can
+supplement diagnostics.
 [Editor integration](docs/editors.md) · [Language server design](docs/design/language_server.md)
 
-### Cordis microkernel
+### Cordis microkernel (optional extension)
 
 [![Cordis lifecycle. Resolve the selected graph, verify its lock, activate a compatible provider, and retain its generation for the request.](docs/diagrams/cordis.png)](docs/diagrams/svg/cordis.svg)
 
-The catalog resolves one selected provider per service and checks dependency
-versions and capabilities. Hosts verify digests, check the service ABI, and start
-a candidate before activation. A request pins its generation through completion.
-A failed replacement preserves the active generation.
+Located in `extensions/cordis/`, the optional Cordis extension resolves one
+selected provider per service and checks dependency versions and capabilities.
+Hosts verify digests, check the service ABI, and start a candidate before
+activation. A request pins its generation through completion. A failed
+replacement preserves the active generation.
 [Graph resolution](docs/design/cordis_microkernel.md#resolving-a-provider-graph) ·
 [Service lifecycle](docs/design/cordis_microkernel.md#shared-native-service-lifecycle)
 
@@ -214,7 +224,10 @@ cmake --build build --config Release --parallel
 ```
 
 Add `-DK_BUILTIN_LIBS=all` at configure time to include the graphics,
-audio, UI, and physics packages. On macOS, install Xcode or the Xcode Command
+audio, UI, and physics packages. Default builds are pure K core
+(`K_ENABLE_CORDIS=OFF`); build the optional Cordis extension standalone with
+`cmake -S extensions/cordis -B build-cordis`, or attach it to `k` with
+`-DK_ENABLE_CORDIS=ON`. On macOS, install Xcode or the Xcode Command
 Line Tools. With the Visual Studio generator, the compiler is
 `build/Release/k.exe`. [Toolchain configuration](docs/command_line.md) ·
 [Native package dependencies](docs/packages.md)
@@ -243,9 +256,9 @@ Pass `--version <tag>`, `--profile <default|core|cloud>`, `--dir <path>`, or
 customize the install:
 
 ```sh
-# Install a specific preview with the reproducible macOS arm64 core or Linux cloud profile
+# Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.1.0-preview.1 --profile core
+  sh -s -- --version v0.2.0 --profile core
 ```
 
 ### Manual archive install
@@ -259,7 +272,7 @@ library. On macOS it needs the SDK from Xcode or the Command Line Tools.
 
 Choose the Linux `cloud` archive for the prebuilt Cordis inference gateway
 and ONNX Runtime CPU provider. Supply a model and resolve the provider
-lock with the `k` from the archive.
+lock with `k-cordis` (or `k cordis`) from the archive.
 [Gateway setup](docs/design/cordis_microkernel.md#loopback-inference-gateway)
 
 ## Run a program
@@ -307,11 +320,14 @@ wasmtime run build/hello.wasm  # [1, 4, 9, 16]
 - Connect an editor with the [VS Code extension](vscode/README.md) or the [language server guide](docs/editors.md).
 - Follow the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [design notes](docs/index.md#design-notes).
 
-Run the baseline compiler regression suite with Clang available.
+Run the baseline compiler regression suite with Clang available, or verify script and unified 8-subsystem source coverage (`>= 99%` gate):
 
 ```sh
 python3 test/run_tests.py --profile baseline --cc native --require-clang
+python3 test/scripts_test.py --enforce-min 99.0
 ```
+
+See [testing guide — Source-based coverage](docs/testing.md#source-based-coverage-and-99-gate) and [CHANGELOG.md](CHANGELOG.md) for full release notes and coverage instructions.
 
 ## License
 

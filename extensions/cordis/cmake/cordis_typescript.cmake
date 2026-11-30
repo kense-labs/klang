@@ -36,6 +36,7 @@ foreach(part IN ITEMS transform runtime frontend project)
     add_library(k_cordis_typescript_${part} MODULE "${CORDIS_SRC_DIR}/typescript_${part}.cpp")
     target_include_directories(k_cordis_typescript_${part} PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
     target_link_libraries(k_cordis_typescript_${part} PRIVATE k_cordis_quickjs)
+    cordis_enable_coverage(k_cordis_typescript_${part})
 endforeach()
 
 add_executable(k-cordis-ts "${CORDIS_SRC_DIR}/typescript_driver.cpp" "${CORDIS_SRC_DIR}/graph.cpp"
@@ -43,6 +44,7 @@ add_executable(k-cordis-ts "${CORDIS_SRC_DIR}/typescript_driver.cpp" "${CORDIS_S
 target_include_directories(k-cordis-ts PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
 target_link_libraries(k-cordis-ts PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 cordis_large_main_stack(k-cordis-ts)
+cordis_enable_coverage(k-cordis-ts)
 add_custom_target(cordis-typescript DEPENDS k-cordis-ts
     k_cordis_typescript_frontend k_cordis_typescript_project k_cordis_typescript_transform k_cordis_typescript_runtime)
 

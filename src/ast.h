@@ -1521,7 +1521,6 @@ NODE(Return)
     vector<Node *> vals;
     string_view from;           // "return ... from f"; empty if absent. As written (Ident::name).
     string_view ns;             // The namespace `from` resolves in first (Ident::ns).
-    SFunction *task_exit = nullptr;  // Return from a poll stage to its owning task.
     SFunction *target = nullptr;  // Filled by typecheck (the fn this exits; `from` or own).
     FnSpec *targetspec = nullptr; // Its concrete return contract and propagation channel.
     Return(Line l) : Node(l, NKind) {}
@@ -1548,7 +1547,6 @@ NODE(Defer)
     BCE_WALK
     Block *body;
     bool erronly = false;        // `errdefer`: runs only on failure / unwind exits.
-    bool task_transfer = false;  // Checked here, executed by the saved task state.
     bool task_external_effect = false;  // Unsafe on a cancellation edge.
     Defer(Line l, Block *_body) : Node(l, NKind), body(_body) {}
 NODE_END
@@ -1686,17 +1684,10 @@ struct SFunction {
     uint8_t task_comb = 0;          // 1 = task_join, 2 = task_select non-blocking combinator.
     vector<FnSpec *> task_comb_children;  // Child join specs for a combinator task.
     bool task_stage = false;        // A separately called task poll segment.
-    bool task_suspends = false;     // The normal stage result saves a continuation.
     bool task_flow = false;         // Poll body with in-place control-flow resume points.
     bool is_async_main = false;     // User-written `async fn main()` renamed to `main#async`.
     bool is_synthetic_main = false; // Synthesized entry `main()` (top-level script or async main join wrapper).
     SFunction *task_final_of = nullptr;  // Final stage shares its task's result contract.
-    bool task_child_start = false;  // Returns the saved frame and a single owned child.
-    struct TaskSuspension {
-        size_t stage_stmt;                  // The join binding that calls this stage.
-        optional<size_t> child_stmt;        // The join statement or binding that awaits its child.
-    };
-    vector<TaskSuspension> task_suspensions;
     SFunction *task_cleanup = nullptr;  // Unpacks the owned frame on cancellation or failure.
     // The body lost a statement to a parse error, or holds an incomplete
     // `.` (Block::brokenat, Dot::incomplete): the signature is whole, and a
@@ -1736,7 +1727,6 @@ struct SStruct {
     SFunction *task_join = nullptr; // Joining consumes the opaque task value.
     bool task_frame = false;        // Fixed, independently movable poll storage.
     bool task_erased = false;       // Explicit named type-erased `task<...>` handle.
-    bool task_saved = false;        // Suspended state may own typed resources.
     vector<GenericParam> generics;
     vector<Field> fields;
     vector<DecoratorApplication> decorators;
@@ -2594,7 +2584,6 @@ struct FnRecord {
 // only a recursive round's previous analysis record is owned here.
 struct FnSpec {
     FnSpec *task_cleanup = nullptr;  // Terminal callback's checked cleanup stage.
-    FnSpec *task_exit = nullptr;     // Typed completion channel of a suspending stage.
     vector<VarDef *> task_input_roots;  // One symbolic owner per writable array input field.
     SFunction *sf = nullptr;
     FnSpec *lexparent = nullptr;   // Defining specialization (or body), for nested fns.

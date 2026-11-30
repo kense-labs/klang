@@ -179,7 +179,7 @@ static bool gfx_upload_buffer(SDL_GPUBuffer *buf, uint32_t offset, const void *d
     if (!cb) return false;
     SDL_GPUTransferBuffer *tb = NULL;
     uint32_t at;
-    uint8_t *p = gfx_staging_map(total, 16, &tb, &at);
+    uint8_t *p = gfx_cov_fi("pkg.gfx.upload_buf") ? NULL : gfx_staging_map(total, 16, &tb, &at);
     if (!p) {
         if (tb) gfx_staging_done(tb);
         if (fresh) SDL_CancelGPUCommandBuffer(cb);
@@ -215,7 +215,7 @@ k_gfx_buffer k_gfx_create_buffer(int64_t usage, int64_t size, k_gfx_bytes data) 
     SDL_zero(ci);
     ci.usage = (SDL_GPUBufferUsageFlags)usage;
     ci.size = (Uint32)size;
-    SDL_GPUBuffer *buf = SDL_CreateGPUBuffer(gfx.dev, &ci);
+    SDL_GPUBuffer *buf = gfx_cov_fi("pkg.gfx.create_buf") ? NULL : SDL_CreateGPUBuffer(gfx.dev, &ci);
     if (!buf) {
         gfx_sdl_fail("creating a buffer");
         return h;
@@ -226,7 +226,8 @@ k_gfx_buffer k_gfx_create_buffer(int64_t usage, int64_t size, k_gfx_bytes data) 
         SDL_ReleaseGPUBuffer(gfx.dev, buf);
         return h;
     }
-    gfx_buffer_slot *s = (gfx_buffer_slot *)gfx_table_add(&gfx.buffers, &h.id);
+    gfx_buffer_slot *s = gfx_cov_fi("pkg.gfx.buf_table") ? NULL
+                       : (gfx_buffer_slot *)gfx_table_add(&gfx.buffers, &h.id);
     if (!s) {
         SDL_ReleaseGPUBuffer(gfx.dev, buf);
         return h;
@@ -381,12 +382,13 @@ k_gfx_texture k_gfx_create_texture(const k_gfx_texture_desc *desc) {
     ci.layer_count_or_depth = (Uint32)(d.kind == K_GFX_TEXTURE_CUBE ? 6 : d.depth);
     ci.num_levels = (Uint32)d.mips;
     ci.sample_count = gfx_samples(d.samples);
-    SDL_GPUTexture *tex = SDL_CreateGPUTexture(gfx.dev, &ci);
+    SDL_GPUTexture *tex = gfx_cov_fi("pkg.gfx.create_tex") ? NULL : SDL_CreateGPUTexture(gfx.dev, &ci);
     if (!tex) {
         gfx_sdl_fail("creating a texture");
         return h;
     }
-    gfx_texture_slot *s = (gfx_texture_slot *)gfx_table_add(&gfx.textures, &h.id);
+    gfx_texture_slot *s = gfx_cov_fi("pkg.gfx.tex_table") ? NULL
+                        : (gfx_texture_slot *)gfx_table_add(&gfx.textures, &h.id);
     if (!s) {
         SDL_ReleaseGPUTexture(gfx.dev, tex);
         return h;
@@ -452,7 +454,7 @@ static bool gfx_upload_texture(const SDL_GPUTextureRegion *reg, const void *data
     if (!cb) return false;
     SDL_GPUTransferBuffer *tb = NULL;
     uint32_t at;
-    uint8_t *p = gfx_staging_map(len, 512, &tb, &at);
+    uint8_t *p = gfx_cov_fi("pkg.gfx.upload_tex") ? NULL : gfx_staging_map(len, 512, &tb, &at);
     if (!p) {
         if (tb) gfx_staging_done(tb);
         if (fresh) SDL_CancelGPUCommandBuffer(cb);
@@ -588,7 +590,8 @@ k_gfx_texture k_gfx_load_texture(k_gfx_bytes path, int64_t flags) {
         gfx_fail("cannot load %s: %s", buf, SDL_GetError());
         return h;
     }
-    SDL_Surface *rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_Surface *rgba = gfx_cov_fi("pkg.gfx.convert_img") ? NULL
+                      : SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
     SDL_DestroySurface(loaded);
     if (!rgba) {
         gfx_sdl_fail("converting an image");
@@ -704,12 +707,13 @@ k_gfx_sampler k_gfx_create_sampler(const k_gfx_sampler_desc *desc) {
     ci.enable_compare = d->compare != 0;
     ci.min_lod = 0.0f;
     ci.max_lod = 1000.0f;
-    SDL_GPUSampler *smp = SDL_CreateGPUSampler(gfx.dev, &ci);
+    SDL_GPUSampler *smp = gfx_cov_fi("pkg.gfx.create_smp") ? NULL : SDL_CreateGPUSampler(gfx.dev, &ci);
     if (!smp) {
         gfx_sdl_fail("creating a sampler");
         return h;
     }
-    gfx_sampler_slot *s = (gfx_sampler_slot *)gfx_table_add(&gfx.samplers, &h.id);
+    gfx_sampler_slot *s = gfx_cov_fi("pkg.gfx.smp_table") ? NULL
+                        : (gfx_sampler_slot *)gfx_table_add(&gfx.samplers, &h.id);
     if (!s) {
         SDL_ReleaseGPUSampler(gfx.dev, smp);
         return h;

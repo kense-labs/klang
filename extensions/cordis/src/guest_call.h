@@ -1,6 +1,8 @@
 // Private C-compatible call storage shared by the optional guest bridges.
 #pragma once
 
+#include "fault_inject.h"
+
 #include <cstdint>
 #include <cstring>
 #include <new>
@@ -44,6 +46,7 @@ inline void Drop(Handle handle) { delete Pointer(handle); }
 inline int32_t AddInteger(Handle handle, Slice name, int64_t value) {
     try {
         if (!handle.token || !Valid(name)) return 0;
+        if (K_FAULT_INJECT("cordis.guest.oom")) throw std::bad_alloc();
         Pointer(handle)->inputs.push_back({ std::string(View(name)), Kind::Integer, value, {} });
         return 1;
     } catch (...) {
@@ -55,6 +58,7 @@ inline int32_t AddSlice(Handle handle, Slice name, Slice value, int32_t kind) {
     try {
         if (!handle.token || !Valid(name) || !Valid(value) || (kind != int(Kind::Text) && kind != int(Kind::Bytes)))
             return 0;
+        if (K_FAULT_INJECT("cordis.guest.oom")) throw std::bad_alloc();
         Pointer(handle)->inputs.push_back({ std::string(View(name)), static_cast<Kind>(kind), 0, std::string(View(value)) });
         return 1;
     } catch (...) {

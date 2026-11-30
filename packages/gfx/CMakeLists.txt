@@ -116,6 +116,15 @@ else()
                                 "-Wall;-Wextra;-Wno-missing-field-initializers")
     set_source_files_properties(src/ui/ui_nuklear.c PROPERTIES COMPILE_OPTIONS "-w")
 endif()
+if(K_ENABLE_COVERAGE AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+    foreach(t IN ITEMS k_gfx k_audio)
+        target_compile_options(${t} PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+        target_compile_definitions(${t} PRIVATE K_COVERAGE_BUILD=1)
+    endforeach()
+    set_property(SOURCE ${ui_layer_sources} APPEND PROPERTY COMPILE_OPTIONS
+                 -fprofile-instr-generate -fcoverage-mapping)
+    set_property(SOURCE ${ui_layer_sources} APPEND PROPERTY COMPILE_DEFINITIONS K_COVERAGE_BUILD=1)
+endif()
 
 # --- the package -------------------------------------------------------------
 add_library(k_gfx_package INTERFACE)

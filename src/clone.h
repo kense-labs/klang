@@ -284,7 +284,6 @@ inline Node *Return::Clone1(Ast &ast) const {
     CloneNodes(ast, vals, r->vals);
     r->from = from;
     r->ns = ns;
-    r->task_exit = task_exit;
     return r;
 }
 
@@ -296,7 +295,6 @@ inline Node *Continue::Clone1(Ast &ast) const { return ast.New<Continue>(line); 
 inline Node *Defer::Clone1(Ast &ast) const {
     auto d = ast.New<Defer>(line, (Block *)body->Clone(ast));
     d->erronly = erronly;
-    d->task_transfer = task_transfer;
     return d;
 }
 

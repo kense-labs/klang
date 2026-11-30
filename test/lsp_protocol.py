@@ -945,6 +945,8 @@ def check_lsp_protocol(exe, base):
         raise RuntimeError(f"k lsp exited with {code}:\n{tc.decode(two.p.stderr.read())}")
     check_buffer_imports(exe, base / "buffer_imports")
     check_position_encodings(exe, fixtures, fail)
+    import lsp_coverage
+    lsp_coverage.check_lsp_coverage(exe)
 
 
 def check_buffer_imports(exe, base):

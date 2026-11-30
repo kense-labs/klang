@@ -25,22 +25,8 @@ static CompilerExtensionError ToExtensionError(const cordis::GraphError &e) {
 static string EscapeCString(string_view s) {
     string r = "\"";
     for (unsigned char c : s) {
-        switch (c) {
-            case '\\': r += "\\\\"; break;
-            case '"':  r += "\\\""; break;
-            case '\n': r += "\\n"; break;
-            case '\r': r += "\\r"; break;
-            case '\t': r += "\\t"; break;
-            default:
-                if (c < 0x20 || c >= 0x7f) {
-                    char buf[8];
-                    snprintf(buf, sizeof(buf), "\\%03o", c);
-                    r += buf;
-                } else {
-                    r += (char)c;
-                }
-                break;
-        }
+        if (c == '\\' || c == '"') r += '\\';
+        r += (char)c;
     }
     r += "\"";
     return r;

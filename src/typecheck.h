@@ -3214,7 +3214,7 @@ struct TypeCheck {
         // Validate all non-generic type declarations up front: clearer errors
         // than at first use, and unused decls get checked too.
         for (auto st : ast.structs)
-            if (st->generics.empty() && !st->task_saved)
+            if (st->generics.empty())
                 GetStructInst(ast.StructOf(st, {}, st->line));
         for (auto en : ast.enums)
             if (en->generics.empty()) GetEnumInst(ast.EnumOf(en, {}, true, en->line));

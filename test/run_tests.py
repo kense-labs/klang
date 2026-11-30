@@ -2953,6 +2953,15 @@ def main():
             r.fail("language server", str(e))
     r.show_task(lsp_protocol)
 
+    def tools_cli():
+        from tools_coverage import check_tools_coverage
+        try:
+            check_tools_coverage(exe)
+            r.ok("tools & CLI: toolchain, cache stats/prune, format errors, WASI/shared/Apple build driver, CLI validation")
+        except (AssertionError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("tools & CLI", str(e))
+    r.show_task(tools_cli)
+
     r.section("native builds, packages and runtime I/O")
 
     def extern_types():

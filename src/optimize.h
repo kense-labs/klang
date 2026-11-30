@@ -953,7 +953,6 @@ inline Node *Continue::Cp1(Inliner &inl) const { return inl.ast.New<Continue>(li
 inline Node *Defer::Cp1(Inliner &inl) const {
     auto d = inl.ast.New<Defer>(line, inl.CpBlock(body));
     d->erronly = erronly;
-    d->task_transfer = task_transfer;
     return d;
 }
 
@@ -1162,7 +1161,6 @@ inline Node *Return::Cp1(Inliner &inl) const {
     for (auto v : vals) r->vals.push_back(inl.Cp(v));
     r->from = from;
     r->ns = ns;
-    r->task_exit = task_exit;
     r->target = target;
     r->targetspec = targetspec;
     return r;
@@ -1369,7 +1367,7 @@ inline Node *Binary::Opt(Optimizer &o) {
 inline Node *Dot::Opt(Optimizer &o) {
     if (!obj) return this;
     obj = IsField() && o.Viewed(this) ? o.OptViewed(obj) : o.Opt(obj);
-    if ((member == B_LEN || member == B_CAP) && Is<Ident>(obj)) {
+    if (!optchain && (member == B_LEN || member == B_CAP) && Is<Ident>(obj)) {
         // .len of a fixed array / .cap of a static-capacity limited array are
         // compile-time constants; a plain variable receiver guarantees no
         // side effect is dropped with the access.

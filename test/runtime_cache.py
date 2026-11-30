@@ -26,6 +26,8 @@ def check_executable_cache(exe, base):
         home = root / "home"
         source, app = root / "app.k", root / "app"
         env = dict(PATH="/usr/bin:/bin", K_HOME=str(home), K_PROGRESS="plain")
+        if "LLVM_PROFILE_FILE" in os.environ:
+            env["LLVM_PROFILE_FILE"] = os.environ["LLVM_PROFILE_FILE"]
         cmd = [str(exe), "build", "--cc", "clang", "-O2", "-o", str(app), str(source)]
 
         def build(*args, hit=False, extra_env=None):

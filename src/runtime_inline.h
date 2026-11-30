@@ -88,6 +88,18 @@ R"KRT(#if defined(__wasi__) && !defined(K_TARGET_WASI)
 #endif
 
 )KRT"
+R"KRT(#ifdef K_RUNTIME_FAULT_INJECT
+static const char *k_rt_fi_tag = NULL;
+static int k_rt_fi(const char *tag) {
+    if (!k_rt_fi_tag || strcmp(k_rt_fi_tag, tag) != 0) return 0;
+    k_rt_fi_tag = NULL;
+    return 1;
+}
+#else
+#define k_rt_fi(tag) 0
+#endif
+
+)KRT"
 R"KRT(/* K values can start at any byte, including scalars reached through a
    reference or slice. GCC and Clang must retain that alignment on the
    pointee type, even after taking a packed member's address. MSVC and
@@ -561,11 +573,13 @@ static uint64_t k_ld64(const void *p) { uint64_t v; memcpy(&v, p, 8); return v; 
 #endif
 
 )KRT"
-R"KRT(/* The low k bytes of a word set (none for k <= 0, all for k >= 8): which
+R"KRT(#ifndef K_RUNTIME_OBJECT
+/* The low k bytes of a word set (none for k <= 0, all for k >= 8): which
    bytes of a little-endian load lie within a length. */
 static uint64_t k_bytemask(int64_t k) {
     return k >= 8 ? ~(uint64_t)0 : k <= 0 ? 0 : ((uint64_t)1 << (k * 8)) - 1;
 }
+#endif
 
 )KRT"
 R"KRT(/* memcpy, memmove and memcmp for a slice's elements. An empty slice's data
@@ -603,6 +617,9 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
     }
     memcpy(dst, src, n);
 }
+
+)KRT"
+R"KRT(#ifndef K_RUNTIME_OBJECT
 
 )KRT"
 R"KRT(static void k_memmove(void *dst, const void *src, size_t n) {
@@ -889,18 +906,20 @@ static uint64_t k_mulhi_u64(uint64_t a, uint64_t b) {
 /* (hi * 2^64) / d and its remainder, for hi < d. Clang targeting the
    Microsoft ABI links no 128-bit division routine, so x86-64 divides with
    the instruction itself. */
-static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
 #if defined(__x86_64__)
+static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
     uint64_t q, r;
     __asm__("divq %[d]" : "=a"(q), "=d"(r) : [d] "r"(d), "a"((uint64_t)0), "d"(hi));
     *rem = r;
     return q;
+}
 #else
+static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
     unsigned __int128 n = (unsigned __int128)hi << 64;
     *rem = (uint64_t)(n % d);
     return (uint64_t)(n / d);
-#endif
 }
+#endif
 #elif defined(_MSC_VER) && _MSC_VER >= 1920 && defined(_M_X64)
 #include <intrin.h>
 #define K_HAVE_U128 1
@@ -913,8 +932,8 @@ static uint64_t k_div128_u64(uint64_t hi, uint64_t d, uint64_t *rem) {
 #endif
 
 )KRT"
-R"KRT(static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
-#if K_HAVE_U128
+R"KRT(#if K_HAVE_U128
+static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
     int k = 63;
     uint64_t rem, m;
     if (d == 0) { *more = K_DIVU_NONE; return 0; }
@@ -932,26 +951,29 @@ R"KRT(static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
         *more = (uint8_t)(k | K_DIVU_ADD);
     }
     return m + 1;
-#else
-    (void)d;
-    *more = K_DIVU_NONE;
-    return 0;
-#endif
 }
 
 )KRT"
 R"KRT(static uint64_t k_divu_q(uint64_t x, uint64_t magic, uint8_t more) {
-#if K_HAVE_U128
     uint64_t q;
     if (!magic) return x >> more;
     q = k_mulhi_u64(magic, x);
     if (more & K_DIVU_ADD) return (((x - q) >> 1) + q) >> (more & K_DIVU_SHIFT);
     return q >> more;
+}
 #else
+static uint64_t k_divu_gen(uint64_t d, uint8_t *more) {
+    (void)d;
+    *more = K_DIVU_NONE;
+    return 0;
+}
+
+)KRT"
+R"KRT(static uint64_t k_divu_q(uint64_t x, uint64_t magic, uint8_t more) {
     (void)magic;
     return x >> more;   /* Never called: K_DIVU_NONE takes the operator. */
-#endif
 }
+#endif
 
 )KRT"
 R"KRT(/* The same for a dividend and divisor that fit in 32 bits, with a 32-bit
@@ -1059,6 +1081,9 @@ R"KRT(#define K_RANGE(v, lo, hi, t, f, l) (v)
 
 )KRT"
 R"KRT(#endif
+
+)KRT"
+R"KRT(#endif  /* K_RUNTIME_OBJECT */
 
 )KRT"
 R"KRT(/* ---------------------------------------------------------------------------
@@ -1308,6 +1333,9 @@ K_API int64_t k_spans_regrow(uint8_t *base, int64_t *n, uint8_t **top, int64_t l
 K_API void k_spans_free(uint8_t *base, int64_t *n, uint8_t **top, int64_t idx, int64_t cnt);
 
 )KRT"
+R"KRT(#ifndef K_RUNTIME_OBJECT
+
+)KRT"
 R"KRT(/* ---------------------------------------------------------------------------
    varint (§3.6): ULEB128; struct/payload/offset values additionally zigzag. */
 
@@ -1367,8 +1395,8 @@ R"KRT(static K_NOINLINE int64_t k_uleb_write_slow(uint8_t *p, uint64_t v) {
 }
 
 )KRT"
-R"KRT(static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
+R"KRT(#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
+static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     if (K_LIKELY(v < 0x4000)) {
         uint64_t two = (v >= 0x80);
         p[0] = (uint8_t)(v | (two << 7));
@@ -1376,7 +1404,9 @@ R"KRT(static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
         return 1 + (int64_t)two;
     }
     return k_uleb_write_slow(p, v);
+}
 #else
+static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     if (K_LIKELY(v < 128)) {
         p[0] = (uint8_t)v;
         return 1;
@@ -1387,25 +1417,12 @@ R"KRT(static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
         return 2;
     }
     return k_uleb_write_slow(p, v);
-#endif
 }
+#endif
 
 )KRT"
-R"KRT(static inline int64_t k_zig_read(const uint8_t *p) {
+R"KRT(static inline int64_t k_zig_read_safe(const uint8_t *p, uint8_t b0) {
     uint64_t u;
-    uint8_t b0 = p[0];
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
-    if (K_LIKELY(((uintptr_t)p & 0xfffu) != 0xfffu)) {
-        uint8_t b1 = p[1];
-        if (K_LIKELY(!((b0 & 0x80) && (b1 & 0x80)))) {
-            u = (b0 & 0x80) ? ((uint64_t)(b0 & 0x7f) | ((uint64_t)b1 << 7))
-                            : (uint64_t)b0;
-            return (int64_t)((u >> 1) ^ (0u - (u & 1)));
-        }
-        u = (uint64_t)k_uleb_read_slow(p);
-        return (int64_t)((u >> 1) ^ (0u - (u & 1)));
-    }
-#endif
     if (K_LIKELY(!(b0 & 0x80))) {
         u = b0;
     } else {
@@ -1418,6 +1435,29 @@ R"KRT(static inline int64_t k_zig_read(const uint8_t *p) {
     }
     return (int64_t)((u >> 1) ^ (0u - (u & 1)));
 }
+
+)KRT"
+R"KRT(#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
+static inline int64_t k_zig_read(const uint8_t *p) {
+    uint64_t u;
+    uint8_t b0 = p[0];
+    if (K_LIKELY(((uintptr_t)p & 0xfffu) != 0xfffu)) {
+        uint8_t b1 = p[1];
+        if (K_LIKELY(!((b0 & 0x80) && (b1 & 0x80)))) {
+            u = (b0 & 0x80) ? ((uint64_t)(b0 & 0x7f) | ((uint64_t)b1 << 7))
+                            : (uint64_t)b0;
+            return (int64_t)((u >> 1) ^ (0u - (u & 1)));
+        }
+        u = (uint64_t)k_uleb_read_slow(p);
+        return (int64_t)((u >> 1) ^ (0u - (u & 1)));
+    }
+    return k_zig_read_safe(p, b0);
+}
+#else
+static inline int64_t k_zig_read(const uint8_t *p) {
+    return k_zig_read_safe(p, p[0]);
+}
+#endif
 
 )KRT"
 R"KRT(static inline int64_t k_zig_write(uint8_t *p, int64_t v) {
@@ -1484,6 +1524,9 @@ static int k_is_le(void) {
     const uint16_t one = 1;
     return *(const uint8_t *)&one == 1;
 }
+
+)KRT"
+R"KRT(#endif  /* K_RUNTIME_OBJECT */
 
 )KRT"
 R"KRT(/* ---------------------------------------------------------------------------
@@ -1605,7 +1648,7 @@ static K_NORETURN void k_fail(const void *msg, int64_t len, const char *file, in
     static const char lead[] = "klang runtime error: ";
     int64_t pre = sizeof lead - 1;
     int64_t loc = file ? snprintf(NULL, 0, " (%s:%d)\n", file, line) : 1;
-    uint8_t *text = (uint8_t *)malloc((size_t)(pre + len + loc + 1));
+    uint8_t *text = k_rt_fi("rt.impl.abort_oom") ? NULL : (uint8_t *)malloc((size_t)(pre + len + loc + 1));
     if (!text) {
         #if K_NEED_THREADS
         if (k_contain) k_panic("out of memory recording an aborted thread");
@@ -1940,6 +1983,11 @@ K_API void k_release_regions(void) {
 }
 
 )KRT"
+R"KRT(#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+extern int __llvm_profile_write_file(void);
+#endif
+
+)KRT"
 R"KRT(#ifdef _WIN32
 
 )KRT"
@@ -2139,12 +2187,18 @@ R"KRT(static void k_fault_handler(int sig, siginfo_t *info, void *ctx) {
         char msg[K_OVERFLOW_TEXT];
         ssize_t w = write(2, msg, k_overflow_text(msg, r));
         (void)w;
+        #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+        #endif
         _exit(1);
     }
     if ((uintptr_t)hit - k_native_lo < k_native_hi - k_native_lo) {
         static const char msg[] = "klang runtime error: native call stack overflow\n";
         ssize_t w = write(2, msg, sizeof(msg) - 1);
         (void)w;
+        #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+        #endif
         _exit(1);
     }
     /* Not ours: the access faults again under what handled it before, the
@@ -2167,11 +2221,11 @@ R"KRT(static void k_regions_init(void) {
     sa.sa_sigaction = k_fault_handler;
     /* A native stack overflow leaves the handler no room on the thread's own. */
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    if (sigaction(SIGSEGV, &sa, &k_prev_segv))
+    if (k_rt_fi("rt.impl.sigaction_segv") || sigaction(SIGSEGV, &sa, &k_prev_segv))
         k_panic("cannot install data stack fault handler");
     k_fault_installed = 1;
     #ifdef SIGBUS
-        if (sigaction(SIGBUS, &sa, &k_prev_bus))
+        if (k_rt_fi("rt.impl.sigaction_bus") || sigaction(SIGBUS, &sa, &k_prev_bus))
             k_panic("cannot install data stack fault handler");
         k_fault_installed |= 2;
     #endif
@@ -2253,14 +2307,14 @@ R"KRT(/* Address space for one region, or NULL where the platform has none left
    strict overcommit accounting, which counts even a MAP_NORESERVE mapping.
    Commit-on-touch via overcommit; the gap at the end stays PROT_NONE. */
 static uint8_t *k_os_reserve(size_t usable, size_t size) {
-    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE,
+    void *p = k_rt_fi("rt.impl.mmap_fail") ? MAP_FAILED : mmap(NULL, size, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS
                    #ifdef MAP_NORESERVE
                        | MAP_NORESERVE
                    #endif
                    , -1, 0);
     if (p == MAP_FAILED) return NULL;
-    if (mprotect((uint8_t *)p + usable, size - usable, PROT_NONE)) {
+    if (k_rt_fi("rt.impl.mprotect_fail") || mprotect((uint8_t *)p + usable, size - usable, PROT_NONE)) {
         munmap(p, size);
         k_panic("cannot protect data stack guard gap");
     }
@@ -2311,6 +2365,9 @@ R"KRT(static K_NORETURN void k_end(int code) {
 #else
     if (!k_end_first()) k_park();
     fflush(NULL);
+    #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        __llvm_profile_write_file();
+    #endif
     #ifdef __TINYC__
         if (k_current_thread_id < 0) exit(code);
     #endif
@@ -3915,11 +3972,11 @@ R"KRT(K_API void *k_task_event_open(void) {
     k_mutex_init(&event->mutex);
     k_cond_init(&event->condition);
 #else
-    if (k_mutex_init(&event->mutex)) {
+    if (k_rt_fi("rt.thr.ev_mu") || k_mutex_init(&event->mutex)) {
         free(event);
         return NULL;
     }
-    if (k_task_event_cond_init(&event->condition)) {
+    if (k_rt_fi("rt.thr.ev_cv") || k_task_event_cond_init(&event->condition)) {
         pthread_mutex_destroy(&event->mutex);
         free(event);
         return NULL;
@@ -4143,7 +4200,7 @@ R"KRT(K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     t->release = release;
     t->entry = entry;
     t->contained = contained;
-    t->args = (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
+    t->args = k_rt_fi("rt.thr.args_oom") ? NULL : (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);
         k_panic("out of memory spawning thread");
@@ -4172,7 +4229,7 @@ R"KRT(K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
             failed = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
             if (!failed && !pthread_attr_getstacksize(&attr, &size) && size < K_THREAD_STACK)
                 failed = pthread_attr_setstacksize(&attr, K_THREAD_STACK);
-            if (!failed) failed = pthread_create(&handle, &attr, k_thread_main, t);
+            if (!failed) failed = k_rt_fi("rt.thr.create_fail") ? 1 : pthread_create(&handle, &attr, k_thread_main, t);
             pthread_attr_destroy(&attr);
         }
     #endif
@@ -4441,6 +4498,9 @@ static void k_bld_append(k_rref b, const void *p, int64_t n) {
 }
 
 )KRT"
+R"KRT(#ifndef K_RUNTIME_OBJECT
+
+)KRT"
 R"KRT(/* ffi's cstr and bytes (stdlib/ffi.k): the bytes at a pointer a C
    library handed back as a u64, copied into a builder, so nothing foreign
    is a K value without a copy. The pointer is trusted as every extern
@@ -4635,52 +4695,47 @@ R"KRT(/* std's popcount, clz and ctz (64 for zero): the instruction where the C
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #endif
-static int64_t k_popcount(uint64_t x) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_popcountll(x);
-#elif defined(_MSC_VER) && defined(_M_X64) && defined(__AVX__)
+static int64_t k_popcount(uint64_t x) { return __builtin_popcountll(x); }
+static int64_t k_clz(uint64_t x) { return x ? __builtin_clzll(x) : 64; }
+static int64_t k_ctz(uint64_t x) { return x ? __builtin_ctzll(x) : 64; }
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+static int64_t k_popcount(uint64_t x) {
+#if defined(_M_X64) && defined(__AVX__)
     return (int64_t)__popcnt64(x);
 #else
     int64_t n = 0;
-    while (x) {
-        x &= x - 1;
-        n++;
-    }
+    while (x) { x &= x - 1; n++; }
     return n;
 #endif
 }
 static int64_t k_clz(uint64_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return x ? __builtin_clzll(x) : 64;
-#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
     unsigned long i;
     return _BitScanReverse64(&i, x) ? 63 - (int64_t)i : 64;
-#else
-    int64_t n = 0;
-    if (!x) return 64;
-    while (!(x >> 63)) {
-        x <<= 1;
-        n++;
-    }
-    return n;
-#endif
 }
 static int64_t k_ctz(uint64_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return x ? __builtin_ctzll(x) : 64;
-#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
     unsigned long i;
     return _BitScanForward64(&i, x) ? (int64_t)i : 64;
+}
 #else
+static int64_t k_popcount(uint64_t x) {
+    int64_t n = 0;
+    while (x) { x &= x - 1; n++; }
+    return n;
+}
+static int64_t k_clz(uint64_t x) {
     int64_t n = 0;
     if (!x) return 64;
-    while (!(x & 1)) {
-        x >>= 1;
-        n++;
-    }
+    while (!(x >> 63)) { x <<= 1; n++; }
     return n;
-#endif
 }
+static int64_t k_ctz(uint64_t x) {
+    int64_t n = 0;
+    if (!x) return 64;
+    while (!(x & 1)) { x >>= 1; n++; }
+    return n;
+}
+#endif
 
 )KRT"
 R"KRT(/* std's rotl, rotr and byte_swap, so each is one instruction rather than an
@@ -4688,65 +4743,49 @@ R"KRT(/* std's rotl, rotr and byte_swap, so each is one instruction rather than 
    and clang's byte-swap builtins, and the rotate idiom both GCC and clang
    turn into rol/ror. Under TinyCC they are plain shifts. The count is taken
    modulo the width, so a negative one turns the other way. */
-static uint32_t k_rotl32(uint32_t x, int64_t n) {
 #if defined(_MSC_VER) && !defined(__clang__)
-    return _rotl(x, (int)(n & 31));
+static uint32_t k_rotl32(uint32_t x, int64_t n) { return _rotl(x, (int)(n & 31)); }
+static uint64_t k_rotl64(uint64_t x, int64_t n) { return _rotl64(x, (int)(n & 63)); }
+static uint32_t k_rotr32(uint32_t x, int64_t n) { return _rotr(x, (int)(n & 31)); }
+static uint64_t k_rotr64(uint64_t x, int64_t n) { return _rotr64(x, (int)(n & 63)); }
 #else
+static uint32_t k_rotl32(uint32_t x, int64_t n) {
     uint32_t s = (uint32_t)n & 31;
     return (x << s) | (x >> (-s & 31));
-#endif
 }
 static uint64_t k_rotl64(uint64_t x, int64_t n) {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _rotl64(x, (int)(n & 63));
-#else
     uint32_t s = (uint32_t)n & 63;
     return (x << s) | (x >> (-s & 63));
-#endif
 }
 static uint32_t k_rotr32(uint32_t x, int64_t n) {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _rotr(x, (int)(n & 31));
-#else
     uint32_t s = (uint32_t)n & 31;
     return (x >> s) | (x << (-s & 31));
-#endif
 }
 static uint64_t k_rotr64(uint64_t x, int64_t n) {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _rotr64(x, (int)(n & 63));
-#else
     uint32_t s = (uint32_t)n & 63;
     return (x >> s) | (x << (-s & 63));
-#endif
 }
-static uint16_t k_byte_swap16(uint16_t x) {
+#endif
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_bswap16(x);
+static uint16_t k_byte_swap16(uint16_t x) { return __builtin_bswap16(x); }
+static uint32_t k_byte_swap32(uint32_t x) { return __builtin_bswap32(x); }
+static uint64_t k_byte_swap64(uint64_t x) { return __builtin_bswap64(x); }
 #elif defined(_MSC_VER)
-    return _byteswap_ushort(x);
+static uint16_t k_byte_swap16(uint16_t x) { return _byteswap_ushort(x); }
+static uint32_t k_byte_swap32(uint32_t x) { return _byteswap_ulong(x); }
+static uint64_t k_byte_swap64(uint64_t x) { return _byteswap_uint64(x); }
 #else
-    return (uint16_t)((x << 8) | (x >> 8));
-#endif
-}
+static uint16_t k_byte_swap16(uint16_t x) { return (uint16_t)((x << 8) | (x >> 8)); }
 static uint32_t k_byte_swap32(uint32_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_bswap32(x);
-#elif defined(_MSC_VER)
-    return _byteswap_ulong(x);
-#else
     return (x << 24) | ((x & 0xFF00) << 8) | ((x >> 8) & 0xFF00) | (x >> 24);
-#endif
 }
 static uint64_t k_byte_swap64(uint64_t x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __builtin_bswap64(x);
-#elif defined(_MSC_VER)
-    return _byteswap_uint64(x);
-#else
     return ((uint64_t)k_byte_swap32((uint32_t)x) << 32) | k_byte_swap32((uint32_t)(x >> 32));
-#endif
 }
+#endif
+
+)KRT"
+R"KRT(#endif  /* K_RUNTIME_OBJECT */
 
 )KRT"
 R"KRT(K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);
@@ -4794,6 +4833,7 @@ K_API uint8_t k_os_host_os(k_rref out);
 K_API uint8_t k_os_host_arch(k_rref out);
 K_API uint8_t k_os_hostname(k_rref out);
 K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inherit_env, sl_u8 stdin_data, uint8_t pipe_out, uint8_t pipe_err);
+K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags);
 K_API int32_t k_os_proc_poll(int64_t id, int32_t timeout_ms);
 K_API int64_t k_os_proc_read_out(int64_t id, k_rref out, int64_t max);
 K_API int64_t k_os_proc_read_err(int64_t id, k_rref out, int64_t max);
@@ -4892,9 +4932,9 @@ K_API int64_t k_slice_pool_place(k_rref nodes, void *tree, int64_t len, int64_t 
                                    const k_loc *at);
 K_API void k_slice_pool_free(k_rref nodes, void *tree, int64_t idx, int64_t cnt,
                                const k_loc *at);
-K_API int64_t k_slice_pool_regrow(k_rref nodes, void *tree, int64_t len, int64_t idx,
 )KRT"
-R"KRT(                                    int64_t ol, int64_t cnt, const k_loc *at);
+R"KRT(K_API int64_t k_slice_pool_regrow(k_rref nodes, void *tree, int64_t len, int64_t idx,
+                                    int64_t ol, int64_t cnt, const k_loc *at);
 /* slice_pool's trim: discards the complete pages inside every free span of
    `items`, elements of `elem` bytes; 0 means an OS request failed. */
 K_API uint8_t k_slice_pool_trim(k_rref nodes, void *tree, sl_u8 items, int64_t elem,
@@ -5061,7 +5101,7 @@ static int k_os_replace(const wchar_t *from, const wchar_t *to) {
    cache. */
 static int k_os_fsync(int fd) {
     #ifdef F_FULLFSYNC
-        if (fcntl(fd, F_FULLFSYNC) == 0) return 1;
+        if (!k_rt_fi("rt.os.fullfsync") && fcntl(fd, F_FULLFSYNC) == 0) return 1;
     #endif
     return fsync(fd) == 0;
 }
@@ -5230,7 +5270,7 @@ R"KRT(K_API uint64_t k_os_reader_open(sl_u8 path) {
     if (k_os_last_reader == UINT64_MAX || k_os_native(path, p) < 0) return 0;
     FILE *f = k_os_fopen(p, "rb");
     if (!f) return 0;
-    k_os_reader *reader = (k_os_reader *)malloc(sizeof *reader);
+    k_os_reader *reader = k_rt_fi("rt.os.reader_oom") ? NULL : (k_os_reader *)malloc(sizeof *reader);
     if (!reader) {
         fclose(f);
         return 0;
@@ -5397,7 +5437,7 @@ R"KRT(K_API int64_t k_os_spawn(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
         return -1;
 
 )KRT"
-R"KRT(    k_os_child *child = (k_os_child *)malloc(sizeof *child);
+R"KRT(    k_os_child *child = k_rt_fi("rt.os.child_oom") ? NULL : (k_os_child *)malloc(sizeof *child);
     if (!child) {
         kill(pid, SIGKILL);
         while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
@@ -5596,7 +5636,7 @@ R"KRT(K_API int64_t k_os_spawn(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
         return -1;
 
 )KRT"
-R"KRT(    k_os_child *child = (k_os_child *)malloc(sizeof *child);
+R"KRT(    k_os_child *child = k_rt_fi("rt.os.child_oom") ? NULL : (k_os_child *)malloc(sizeof *child);
     if (!child) {
         TerminateProcess(proc, 128 + 9);
         WaitForSingleObject(proc, INFINITE);
@@ -5682,7 +5722,10 @@ static uint8_t k_os_put_file(sl_u8 path, sl_u8 data, int append) {
     int ok = 1;
     while (left > 0) {
         size_t chunk = left < (size_t)INT_MAX ? left : (size_t)INT_MAX;
-        ssize_t w = write(fd, src, chunk);
+        ssize_t w = k_rt_fi("rt.os.write_eintr") ? (errno = EINTR, -1)
+                  : k_rt_fi("rt.os.write_err") ? (errno = EIO, -1)
+                  : k_rt_fi("rt.os.write_zero") ? 0
+                  : write(fd, src, chunk);
         if (w < 0) {
             if (errno == EINTR) continue;
             ok = 0;
@@ -5781,7 +5824,9 @@ K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
         ok = ok && k_os_replace(t, p);
         if (!ok) DeleteFileW(t);
 #else
-        int fd = open(t, O_WRONLY | O_CREAT | O_EXCL, 0666);
+        int fd = k_rt_fi("rt.os.atomic_open_eexist") ? (errno = EEXIST, -1)
+               : k_rt_fi("rt.os.atomic_open_fail") ? (errno = EACCES, -1)
+               : open(t, O_WRONLY | O_CREAT | O_EXCL, 0666);
         if (fd < 0) {
             if (errno == EEXIST) continue;
             return 0;
@@ -5942,7 +5987,7 @@ K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out) {
         }
         const char *w = e->d_name;
         if (w[0] == '.' && (!w[1] || (w[1] == '.' && !w[2]))) continue;
-        if (!k_os_names_add(&ns, w, strlen(w))) {
+        if (k_rt_fi("rt.os.listdir_oom") || !k_os_names_add(&ns, w, strlen(w))) {
             ok = 0;
             break;
         }
@@ -6507,11 +6552,11 @@ R"KRT(static k_os_file_buf *k_os_file_read_into_buf(sl_u8 path,
     }
     close(fd);
 #endif
-    if (!ok || (check_cancel && check_cancel(ctx))) {
+    if (!ok || k_rt_fi("rt.os.read_cancel") || (check_cancel && check_cancel(ctx))) {
         free(data);
         return NULL;
     }
-    k_os_file_buf *b = (k_os_file_buf *)calloc(1, sizeof(*b));
+    k_os_file_buf *b = k_rt_fi("rt.os.read_oom") ? NULL : (k_os_file_buf *)calloc(1, sizeof(*b));
     if (!b) {
         free(data);
         return NULL;
@@ -6549,7 +6594,10 @@ R"KRT(static uint8_t k_os_file_write_from_buf(sl_u8 path, sl_u8 data, uint8_t at
         while (ok && left > 0) {
             if (check_cancel && check_cancel(ctx)) { ok = 0; break; }
             size_t chunk = left < 65536 ? left : 65536;
-            ssize_t w = write(fd, src, chunk);
+            ssize_t w = k_rt_fi("rt.os.write_eintr") ? (errno = EINTR, -1)
+                  : k_rt_fi("rt.os.write_err") ? (errno = EIO, -1)
+                  : k_rt_fi("rt.os.write_zero") ? 0
+                  : write(fd, src, chunk);
             if (w < 0) {
                 if (errno == EINTR) continue;
                 ok = 0;
@@ -6601,7 +6649,9 @@ R"KRT(    k_os_char t[K_OS_PATH_MAX + 21];
         ok = ok && k_os_replace(t, p);
         if (!ok) DeleteFileW(t);
 #else
-        int fd = open(t, O_WRONLY | O_CREAT | O_EXCL, 0666);
+        int fd = k_rt_fi("rt.os.atomic_open_eexist") ? (errno = EEXIST, -1)
+               : k_rt_fi("rt.os.atomic_open_fail") ? (errno = EACCES, -1)
+               : open(t, O_WRONLY | O_CREAT | O_EXCL, 0666);
         if (fd < 0) {
             if (errno == EEXIST) continue;
             return 0;
@@ -6753,7 +6803,7 @@ R"KRT(static k_task_poll k_os_timer_poll(void *frame, void *result) {
             return K_OS_POLL_ERROR;
         }
 #else
-        if (pthread_create(&t->thr, NULL, k_os_timer_worker, t) != 0) {
+        if (k_rt_fi("rt.os.timer_thr") || pthread_create(&t->thr, NULL, k_os_timer_worker, t) != 0) {
             t->done = 1;
             k_mutex_unlock(&t->mu);
             return K_OS_POLL_ERROR;
@@ -6986,7 +7036,7 @@ R"KRT(static k_task_poll k_os_spawn_task_poll(void *frame, void *result) {
             return K_OS_POLL_READY;
         }
         st->deadline_ns = st->timeout_ms > 0 ? k_os_clock_ns() + st->timeout_ms * 1000000LL : 0;
-        if (pthread_create(&st->thr, NULL, k_os_spawn_worker, st) != 0) {
+        if (k_rt_fi("rt.os.spawn_thr") || pthread_create(&st->thr, NULL, k_os_spawn_worker, st) != 0) {
             kill(st->pid, SIGKILL);
             while (waitpid(st->pid, NULL, 0) < 0 && errno == EINTR) {}
             st->reaped = 1;
@@ -7193,7 +7243,7 @@ R"KRT(static k_task_poll k_os_file_read_poll(void *frame, void *result) {
             return K_OS_POLL_READY;
         }
 #else
-        if (pthread_create(&rt->thr, NULL, k_os_file_read_worker, rt) != 0) {
+        if (k_rt_fi("rt.os.fileread_thr") || pthread_create(&rt->thr, NULL, k_os_file_read_worker, rt) != 0) {
             rt->done = 1;
             rt->delivered = 1;
             k_mutex_unlock(&rt->mu);
@@ -7376,7 +7426,7 @@ R"KRT(static k_task_poll k_os_file_write_poll(void *frame, void *result) {
             return K_OS_POLL_READY;
         }
 #else
-        if (pthread_create(&wt->thr, NULL, k_os_file_write_worker, wt) != 0) {
+        if (k_rt_fi("rt.os.filewrite_thr") || pthread_create(&wt->thr, NULL, k_os_file_write_worker, wt) != 0) {
             wt->ok = 0;
             wt->done = 1;
             k_mutex_unlock(&wt->mu);
@@ -7830,7 +7880,7 @@ R"KRT(K_API uint64_t k_os_chan_open(int64_t capacity, int64_t max_chunk_bytes) {
     if ((uint64_t)capacity > SIZE_MAX / sizeof(k_os_chan_chunk)) return 0;
     k_os_chan *ch = (k_os_chan *)calloc(1, sizeof(*ch));
     if (!ch) return 0;
-    ch->ring = (k_os_chan_chunk *)calloc((size_t)capacity, sizeof(k_os_chan_chunk));
+    ch->ring = k_rt_fi("rt.os.chan_ring_oom") ? NULL : (k_os_chan_chunk *)calloc((size_t)capacity, sizeof(k_os_chan_chunk));
     if (!ch->ring) {
         free(ch);
         return 0;
@@ -7839,7 +7889,7 @@ R"KRT(K_API uint64_t k_os_chan_open(int64_t capacity, int64_t max_chunk_bytes) {
 #ifdef _WIN32
     k_mutex_init(&ch->mu);
 #else
-    if (k_mutex_init(&ch->mu) != 0) {
+    if (k_rt_fi("rt.os.chan_mu_fail") || k_mutex_init(&ch->mu) != 0) {
         free(ch->ring);
         free(ch);
         return 0;
@@ -8267,7 +8317,7 @@ static int k_os_entropy(uint8_t *p, size_t n) {
     size_t done = 0;
     while (done < n) {
         size_t part = n - done > 256 ? 256 : n - done;
-        if (getentropy(p + done, part) != 0) break;
+        if (k_rt_fi("rt.os.getentropy_fail") || getentropy(p + done, part) != 0) break;
         done += part;
     }
     if (done == n) return 1;
@@ -8304,7 +8354,7 @@ static uint64_t k_os_mix64(uint64_t x) {
 )KRT"
 R"KRT(K_API uint64_t k_os_random_u64(void) {
     uint64_t v = 0;
-    if (k_os_entropy((uint8_t *)&v, sizeof v)) return v;
+    if (!k_rt_fi("rt.os.entropy_fail") && k_os_entropy((uint8_t *)&v, sizeof v)) return v;
     /* Which call this is, counted atomically: workers calling at once each
        get a count of their own. */
 #ifdef _WIN32
@@ -8670,7 +8720,7 @@ R"KRT(    char cwd_buf[K_OS_PATH_MAX];
 )KRT"
 R"KRT(    char **owned = NULL;
     size_t owned_cnt = 0;
-    char **envp = k_os_build_envp(env, inherit_env, &owned, &owned_cnt);
+    char **envp = k_rt_fi("rt.os.proc_env_oom") ? NULL : k_os_build_envp(env, inherit_env, &owned, &owned_cnt);
     if (!envp) {
         free(argv_c); free(argv_copy);
         return -1;
@@ -8717,12 +8767,17 @@ R"KRT(    if (pipe_out) {
 )KRT"
 R"KRT(    pid_t pid = -1;
     if (ok) {
-        pid = fork();
+        pid = k_rt_fi("rt.os.proc_fork_fail") ? -1 : fork();
         if (pid < 0) {
             ok = 0;
         } else if (pid == 0) {
             if (pipe_out || pipe_err) (void)setpgid(0, 0);
-            if (has_cwd && chdir(cwd_buf) != 0) _exit(127);
+            if (has_cwd && chdir(cwd_buf) != 0) {
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+                __llvm_profile_write_file();
+#endif
+                _exit(127);
+            }
             if (in_fd >= 0) {
                 dup2(in_fd, 0);
                 close(in_fd);
@@ -8739,6 +8794,9 @@ R"KRT(    pid_t pid = -1;
             }
             environ = envp;
             execvp(argv_c[0], argv_c);
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+#endif
             _exit(127);
         }
     }
@@ -8765,7 +8823,7 @@ R"KRT(    if (out_p[0] >= 0) k_os_set_nonblock(out_p[0]);
     if (err_p[0] >= 0) k_os_set_nonblock(err_p[0]);
 
 )KRT"
-R"KRT(    k_os_proc_ex *p = (k_os_proc_ex *)calloc(1, sizeof *p);
+R"KRT(    k_os_proc_ex *p = k_rt_fi("rt.os.proc_alloc_oom") ? NULL : (k_os_proc_ex *)calloc(1, sizeof *p);
     if (!p) {
         if (out_p[0] >= 0) close(out_p[0]);
         if (err_p[0] >= 0) close(err_p[0]);
@@ -8793,6 +8851,12 @@ R"KRT(static void k_os_proc_try_reap(k_os_proc_ex *p) {
                   : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
         p->done = 1;
     }
+}
+
+)KRT"
+R"KRT(K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags) {
+    return k_os_proc_spawn_ex(argv, cwd, env, (uint8_t)(flags & 1), stdin_data,
+                              (uint8_t)((flags >> 1) & 1), (uint8_t)((flags >> 2) & 1));
 }
 
 )KRT"
@@ -9280,7 +9344,7 @@ R"KRT(K_API uint8_t k_net_outbound_ip(k_rref out) {
         dst.sin_family = AF_INET;
         dst.sin_port = htons(80);
         inet_pton(AF_INET, "8.8.8.8", &dst.sin_addr);
-        if (connect(s, (struct sockaddr *)&dst, sizeof dst) == 0) {
+        if (!k_rt_fi("rt.os.local_ip_fail") && connect(s, (struct sockaddr *)&dst, sizeof dst) == 0) {
             struct sockaddr_in loc;
             socklen_t len = sizeof loc;
             if (getsockname(s, (struct sockaddr *)&loc, &len) == 0) {
@@ -9449,7 +9513,7 @@ R"KRT(static k_task_poll k_net_accept_poll(void *frame, void *result) {
             *(int64_t *)result = -1;
             return K_OS_POLL_READY;
         }
-        if (pthread_create(&st->thr, NULL, k_net_accept_worker, st) != 0) {
+        if (k_rt_fi("rt.os.accept_thr") || pthread_create(&st->thr, NULL, k_net_accept_worker, st) != 0) {
             st->result = -1;
             st->done = 1;
             st->delivered = 1;
@@ -9650,7 +9714,7 @@ R"KRT(static k_task_poll k_net_connect_poll(void *frame, void *result) {
     }
     if (!st->started) {
         st->started = 1;
-        if (st->cancel_pipe[0] < 0) {
+        if (k_rt_fi("rt.os.connect_pipe") || st->cancel_pipe[0] < 0) {
             st->result = -1;
             st->done = 1;
             st->delivered = 1;
@@ -9658,7 +9722,7 @@ R"KRT(static k_task_poll k_net_connect_poll(void *frame, void *result) {
             *(int64_t *)result = -1;
             return K_OS_POLL_READY;
         }
-        if (pthread_create(&st->thr, NULL, k_net_connect_worker, st) != 0) {
+        if (k_rt_fi("rt.os.connect_thr") || pthread_create(&st->thr, NULL, k_net_connect_worker, st) != 0) {
             st->result = -1;
             st->done = 1;
             st->delivered = 1;
@@ -9818,7 +9882,7 @@ R"KRT(static k_task_poll k_net_poll_task_poll(void *frame, void *result) {
             *(int32_t *)result = -1;
             return K_OS_POLL_READY;
         }
-        if (pthread_create(&st->thr, NULL, k_net_poll_worker, st) != 0) {
+        if (k_rt_fi("rt.os.poll_thr") || pthread_create(&st->thr, NULL, k_net_poll_worker, st) != 0) {
             st->result = -1;
             st->done = 1;
             k_mutex_unlock(&st->mu);
@@ -10360,6 +10424,12 @@ R"KRT(static void k_win_proc_try_reap(k_win_proc_ex *p) {
         if (GetExitCodeProcess(p->h_proc, &code)) p->status = (int32_t)code;
         p->done = 1;
     }
+}
+
+)KRT"
+R"KRT(K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags) {
+    return k_os_proc_spawn_ex(argv, cwd, env, (uint8_t)(flags & 1), stdin_data,
+                              (uint8_t)((flags >> 1) & 1), (uint8_t)((flags >> 2) & 1));
 }
 
 )KRT"
@@ -11510,7 +11580,13 @@ K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inher
     (void)argv; (void)cwd; (void)env; (void)inherit_env; (void)stdin_data; (void)pipe_out; (void)pipe_err;
     return -1;
 }
-K_API int32_t k_os_proc_poll(int64_t id, int32_t timeout_ms) { (void)id; (void)timeout_ms; return -1; }
+K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags) {
+    return k_os_proc_spawn_ex(argv, cwd, env, (uint8_t)(flags & 1), stdin_data,
+                              (uint8_t)((flags >> 1) & 1), (uint8_t)((flags >> 2) & 1));
+}
+
+)KRT"
+R"KRT(K_API int32_t k_os_proc_poll(int64_t id, int32_t timeout_ms) { (void)id; (void)timeout_ms; return -1; }
 K_API int64_t k_os_proc_read_out(int64_t id, k_rref out, int64_t max) { (void)id; (void)out; (void)max; return -1; }
 K_API int64_t k_os_proc_read_err(int64_t id, k_rref out, int64_t max) { (void)id; (void)out; (void)max; return -1; }
 K_API int32_t k_os_proc_wait(int64_t id) { (void)id; return -1; }

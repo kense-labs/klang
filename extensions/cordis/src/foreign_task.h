@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/runtime_tasks.h"
+#include "fault_inject.h"
 
 #include <memory>
 #include <new>
@@ -49,7 +50,8 @@ public:
                                      const k_foreign_task *provider) {
         if (!generation || !k_foreign_task_get((uint64_t)(uintptr_t)provider)) return nullptr;
         // Keep the original pin while handling allocation failure too.
-        auto owned = new (std::nothrow) PinnedForeignTask(generation, provider);
+        auto owned = K_FAULT_INJECT("cordis.foreign_task.alloc_fail") ? nullptr
+            : new (std::nothrow) PinnedForeignTask(generation, provider);
         if (owned) return &owned->binding.base;
         provider->finish(provider->frame, K_TASK_CANCELLED, false);
         return nullptr;

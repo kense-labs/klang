@@ -279,6 +279,9 @@ class CC:
                     write_text(log, obj)
                 return False, obj
             sources.append(str(obj))
+            if (os.environ.get("K_INSTRUMENT_RUNTIME_DIR") and self.style != "msvc"
+                    and "-fprofile-instr-generate" not in extra):
+                extra = (*extra, "-fprofile-instr-generate")
         out = Path(out)
         argv = [self.cxx if cpp else self.cc] + self._flags(opt, defines, cpp, warn, strict_decls)
         argv += list(extra) + sources + [str(l) for l in libs]
@@ -394,6 +397,9 @@ class KlangRuntime:
     def object(self, cc, *, opt=None, defines=(), extra=()):
         """(True, the object file) for this configuration, or (False, why
         it could not be built)."""
+        if (os.environ.get("K_INSTRUMENT_RUNTIME_DIR") and cc.style != "msvc"
+                and "-fprofile-instr-generate" not in extra):
+            extra = (*extra, "-fprofile-instr-generate", "-fcoverage-mapping", "-DK_COVERAGE_BUILD=1")
         key = (cc.cc, cc.style, opt, tuple(defines), tuple(str(e) for e in extra))
         with self._lock:
             entry = self._objects.setdefault(key, [threading.Lock(), None])

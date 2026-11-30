@@ -15,6 +15,12 @@
 #include "gfx_api.h"
 #include "gfx_blob.h"
 
+#ifdef K_COVERAGE_BUILD
+int gfx_cov_fi(const char *tag);
+#else
+#define gfx_cov_fi(tag) 0
+#endif
+
 /* --- handles ---------------------------------------------------------------
    A table of slots of one kind. A handle is (generation << 20) | index; a
    slot's generation moves on when it is freed, so an old handle to it no

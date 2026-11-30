@@ -1,6 +1,6 @@
-// Codegen execution test: every print is hand-verified in
-// expected/codegen_exec.out. Exercises representations and operations the
-// other test files don't reach; not a meaningful program.
+// Codegen execution test (spec §1.2 memory model and data stacks): every print
+// is hand-verified in expected/codegen_exec.out. Exercises representations and
+// operations the other test files don't reach; not a meaningful program.
 
 // --- arrays: length storages, varint lengths, limited dynamic ---------------
 

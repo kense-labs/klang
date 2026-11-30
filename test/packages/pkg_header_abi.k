@@ -1,6 +1,6 @@
 // Imported C header ABI fixture: verifies compile-time layout parity via
 // c_headers = ["pkg_header_abi.h"] alongside runtime calls with padded structs,
-// nested arrays, out-references, mutable/const slices, and owned C handles.
+// nested arrays, out-references, mutable/const slices, and owned C handles (§9.6).
 struct Record {
     tag: u8,
     pad,
