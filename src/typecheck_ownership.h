@@ -536,12 +536,151 @@ public:
     }
 };
 
+class PureChecker {
+    TypeCheck &tc;
+    FnSpec *spec = nullptr;
+
+    static VarDef *RootVar(Node *n) {
+        while (n) {
+            if (auto id = Is<Ident>(n)) return id->vdef;
+            if (auto d = Is<Dot>(n)) { n = d->obj; continue; }
+            if (auto ix = Is<Index>(n)) { n = ix->obj; continue; }
+            if (auto u = Is<Unary>(n)) { n = u->child; continue; }
+            return nullptr;
+        }
+        return nullptr;
+    }
+
+    void CheckWriteTarget(Node *target, Node *at) {
+        auto vd = RootVar(target);
+        if (!vd) {
+            tc.Error(at, "pure fn cannot mutate external state");
+            return;
+        }
+        if (vd->isglobal) {
+            tc.Error(at, cat("pure fn cannot mutate global variable ", vd->name));
+            return;
+        }
+        if (vd->ownerspec != spec) {
+            tc.Error(at, cat("pure fn cannot mutate outer variable ", vd->name));
+            return;
+        }
+        if (vd->isparam && IsRefOrSlice(vd->type)) {
+            tc.Error(at, cat("pure fn cannot mutate through parameter ", vd->name));
+            return;
+        }
+    }
+
+    static bool IsImpureBuiltin(int b) {
+        switch (b) {
+            case B_PRINT:
+            case B_EXIT:
+            case B_HARDWARE_THREADS:
+            case B_THREAD_SPAWN:
+            case B_THREAD_SPAWN_CONTAINED:
+            case B_THREAD_WAIT:
+            case B_QPUT:
+            case B_QGET:
+            case B_QPOLL:
+            case B_QLIMIT:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void Visit(Node *n) {
+        if (!n) return;
+        if (auto id = Is<Ident>(n)) {
+            if (auto vd = id->vdef) {
+                if (vd->isglobal && vd->isvar)
+                    tc.Error(id, cat("pure fn cannot read mutable global ", vd->name));
+                else if (!vd->isglobal && vd->ownerspec && vd->ownerspec != spec && vd->isvar)
+                    tc.Error(id, cat("pure fn cannot read outer mutable variable ", vd->name));
+            }
+            return;
+        }
+        if (auto a = Is<Assign>(n)) {
+            CheckWriteTarget(a->lval, a);
+            Visit(a->lval);
+            Visit(a->rhs);
+            return;
+        }
+        if (auto inc = Is<IncDec>(n)) {
+            CheckWriteTarget(inc->lval, inc);
+            Visit(inc->lval);
+            return;
+        }
+        if (auto c = Is<Call>(n)) {
+            if (c->task_scope || c->native_task || c->own_task || c->task_cancel ||
+                c->task_comb || c->task_await != TaskAwait::None) {
+                tc.Error(c, "pure fn cannot start or await async tasks");
+            }
+            if (c->callable_call) {
+                tc.Error(c, "pure fn cannot invoke an unchecked runtime callable");
+            }
+            if (c->builtin >= 0) {
+                const auto &bd = BuiltinByKind(c->builtin);
+                if (IsImpureBuiltin(c->builtin))
+                    tc.Error(c, cat("pure fn cannot call impure builtin ", bd.name));
+                auto an = c->ArgNodes();
+                if ((bd.flags & BF_WRITE) && !an.empty())
+                    CheckWriteTarget(an[0], c);
+                if ((bd.flags & BF_OUTARG) && an.size() >= 2)
+                    CheckWriteTarget(an[1], c);
+            } else if (c->spec && !c->spec->sf->ispure) {
+                tc.Error(c, cat("pure fn cannot call impure function ", c->spec->sf->qname));
+            }
+            for (auto ds : c->dispatch)
+                if (ds && !ds->sf->ispure)
+                    tc.Error(c, cat("pure fn cannot dispatch to impure function ", ds->sf->qname));
+            for (const auto &fmt : c->fmtspecs)
+                if (fmt.second && !fmt.second->sf->ispure)
+                    tc.Error(c, cat("pure fn cannot call impure render function ", fmt.second->sf->qname));
+            n->Children([&](Node *ch) { Visit(ch); });
+            if (c->fvbody) Visit(c->fvbody);
+            return;
+        }
+        // Do not descend into a nested function's declaration body here; each
+        // specialization is checked in its own pass if marked pure.
+        if (Is<FnDecl>(n)) return;
+        n->Children([&](Node *ch) { Visit(ch); });
+    }
+
+public:
+    explicit PureChecker(TypeCheck &tc) : tc(tc) {}
+
+    void Check(FnSpec *sp) {
+        if (!sp || !sp->sf->ispure) return;
+        spec = sp;
+        for (size_t i = 0; i < sp->params.size(); i++) {
+            auto p = sp->params[i];
+            if (p->name == kClosureEnv) continue;
+            if (p->borrows)
+                tc.Error(p->line, cat("pure fn parameter ", p->name, " cannot borrow an owned handle"));
+            if (tc.HasOwnership(p->type))
+                tc.Error(p->line, cat("pure fn parameter ", p->name, " cannot take an owned resource"));
+            if (IsRefOrSlice(p->type) && !p->type->cq)
+                tc.Error(p->line, cat("pure fn parameter ", p->name, " must be read-only (const) or passed by value"));
+        }
+        if (sp->sf->isextern || !sp->body) return;
+        Visit(sp->body);
+    }
+};
+
 inline void TypeCheck::CheckOwnedProgram() {
     for (auto g : ast.globals) ResourceFlow(*this).CheckGlobal(g);
     for (auto sp : ast.fnspecs) {
         if (sp->failed || sp->sf->broken || sp->sf->brokensig) continue;
         ResourceFlow(*this).Check(sp);
         if (sp->sf->task_flow) TaskLiveness(*this, sp).Check();
+    }
+}
+
+inline void TypeCheck::CheckPureProgram() {
+    for (auto sp : ast.fnspecs) {
+        if (sp->failed || sp->sf->broken || sp->sf->brokensig) continue;
+        if (sp->sf->ispure) PureChecker(*this).Check(sp);
     }
 }
 

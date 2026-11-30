@@ -11,10 +11,6 @@
 
 extern "C" const k_cordis_tcp_stream_api *k_test_stream_implementation();
 
-#if defined(_MSC_VER)
-__pragma(section(".CRT$XCU", read))
-__declspec(allocate(".CRT$XCU"))
-#endif
 static void mark_loaded(void) {
     auto path = std::getenv("K_TEST_CORDIS_TWIN_LOADED");
     if (!path) return;
@@ -23,10 +19,17 @@ static void mark_loaded(void) {
         std::fclose(out);
     }
 }
-#if !defined(_MSC_VER)
+#if defined(_MSC_VER)
+namespace {
+struct TwinLoadMarker {
+    TwinLoadMarker() { mark_loaded(); }
+};
+TwinLoadMarker k_twin_load_marker;
+}  // namespace
+#else
 __attribute__((constructor))
-#endif
 static void twin_constructors(void) { mark_loaded(); }
+#endif
 
 extern "C"
 #if defined(_WIN32)

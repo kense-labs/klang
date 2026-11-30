@@ -4673,6 +4673,25 @@ ownership. Inside a synchronous K function, a `borrow` parameter may only be
 forwarded to another `borrow` parameter (never copied, read as raw fields,
 captured, or stored). A C `extern fn` must honor that lifetime.
 
+For C → K callbacks, `klang.h` and `stdlib/ffi.k` define an explicit thread and
+re-entry policy (`k_cb_host_api`, `ffi::CallbackGate`, and `ffi::CallbackBridge`):
+synchronous callbacks enforce owning-thread affinity (`CB_ERR_WRONG_THREAD`) and
+non-reentrant or bounded-depth re-entry (`CB_ERR_REENTRANT`,
+`CB_ERR_DEPTH_LIMIT`), while foreign OS threads marshal events safely into K's
+driving thread via `bridge_post` and `ffi::recv_callback_async`.
+
+### Checked pure functions (`pure fn`)
+
+The contextual modifier `pure` marks a K function (or a trusted side-effect-free
+`pure extern fn`, such as `stdlib/math.k` and `stdlib/binary.k` float-bit casts)
+as statically checked for purity. A `pure fn` may mutate its own local variables
+and read immutable `const`/`let` globals, but the typechecker rejects mutable
+reference/slice or `own`/`borrow` parameters, reading or writing mutable `var`
+globals or outer mutable variables, I/O or concurrency builtins (`print`,
+threads, async tasks), unchecked runtime callables, and calling any function not
+marked `pure`. Outside function declarations, `pure` remains an ordinary
+identifier.
+
 <!-- fragment -->
 ```klang
 struct Handle { token: u64 }

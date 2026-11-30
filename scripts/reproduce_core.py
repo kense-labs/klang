@@ -239,15 +239,16 @@ def discover(args, env, devdir, cmake, ninja):
     if not 0 <= epoch <= 0xffffffff:
         raise ReproductionError("archive epoch is outside the gzip timestamp range")
     options = {**CORE_OPTIONS, "K_VERSION": version}
-    system, arch = "macos", host["arch"]
     extra = {}
-    if args.profile == "cloud":
+    if sys.platform == "linux":
         system, arch = "linux", LINUX_ARCHES[host["arch"]]
+    else:
+        system, arch = "macos", host["arch"]
+        options.update(CMAKE_OSX_ARCHITECTURES=arch, CMAKE_OSX_DEPLOYMENT_TARGET=MACOS_DEPLOYMENT_TARGET)
+    if args.profile == "cloud":
         extra["onnx_archive"] = onnx_archive(args.onnx_package, arch)
         options.update(K_ENABLE_CORDIS="ON", K_BUILD_CORDIS_HOST="ON", K_BUILD_TCP_READ_PROVIDER="ON",
                        K_ONNXRUNTIME_ROOT="<dependencies>/onnxruntime")
-    else:
-        options.update(CMAKE_OSX_ARCHITECTURES=arch, CMAKE_OSX_DEPLOYMENT_TARGET=MACOS_DEPLOYMENT_TARGET)
     archives = native_archives(args.deps) if args.profile == "bundled" else {}
     if archives:
         options["K_BUILTIN_LIBS"] = "all"
@@ -653,10 +654,19 @@ def main():
         if not args.onnx_package:
             ap.error("the cloud profile requires --onnx-package")
         args.onnx_package = args.onnx_package.resolve()
-    elif sys.platform != "darwin":
-        ap.error("the core and bundled profiles require macOS")
-    elif args.onnx_package:
-        ap.error("--onnx-package requires the cloud profile")
+    elif args.profile == "bundled":
+        if sys.platform != "darwin":
+            ap.error("the bundled profile requires macOS")
+        if args.onnx_package:
+            ap.error("--onnx-package requires the cloud profile")
+    else:
+        if sys.platform == "linux":
+            if platform.machine() not in LINUX_ARCHES:
+                ap.error("the Linux core profile requires arm64 or x64")
+        elif sys.platform != "darwin":
+            ap.error("the core profile requires macOS or Linux")
+        if args.onnx_package:
+            ap.error("--onnx-package requires the cloud profile")
     if args.jobs < 1:
         ap.error("--jobs must be positive")
     args.out = args.out.resolve()

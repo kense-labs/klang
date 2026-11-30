@@ -170,7 +170,7 @@ struct Parser {
             case T_DEFER: case T_RETURN: case T_BREAK: case T_CONTINUE:
                 return !declaration;
             default:
-                return (declaration && AtDecorator()) || AtAsync() || AtInline() ||
+                return (declaration && AtDecorator()) || AtAsync() || AtPure() || AtInline() ||
                        AtCheckfree() || AtDeprecated() ||
                        (!declaration && (AtUsing() || AtErrDefer()));
         }
@@ -351,6 +351,27 @@ struct Parser {
         return next == T_IDENT || next == T_COLONCOLON;
     }
 
+    // `pure` is a contextual modifier before a function declaration; it remains
+    // an ordinary identifier everywhere else.
+    bool PureIntro() {
+        auto copy = lex;
+        try {
+            copy.Next();
+        } catch (CompileError &) {
+            return false;
+        }
+        if (copy.tok == T_FN || copy.tok == T_RECURSIVE || copy.tok == T_THREADFN ||
+            copy.tok == T_SIMD || copy.tok == T_EXTERN || copy.tok == T_EXPORT)
+            return true;
+        return copy.tok == T_IDENT &&
+               (copy.attr == "inline" || copy.attr == "checkfree" || copy.attr == "async");
+    }
+
+    bool AtPure() {
+        if (lex.tok != T_IDENT || lex.attr != "pure") return false;
+        return PureIntro();
+    }
+
     // `inline` is a keyword only before a function declaration (§7.13): it
     // stays a name everywhere else.
     bool AtInline() {
@@ -383,7 +404,8 @@ struct Parser {
         if (copy.tok == T_FN || copy.tok == T_RECURSIVE || copy.tok == T_THREADFN ||
             copy.tok == T_SIMD || copy.tok == T_EXTERN || copy.tok == T_EXPORT)
             return true;
-        return copy.tok == T_IDENT && (copy.attr == "inline" || copy.attr == "checkfree");
+        return copy.tok == T_IDENT &&
+               (copy.attr == "inline" || copy.attr == "checkfree" || copy.attr == "pure");
     }
 
     // `deprecated` likewise, first among a declaration's modifiers, with an
@@ -752,7 +774,7 @@ struct Parser {
             ParseDecoratorDecl();
             return;
         }
-        if (AtAsync() || AtInline() || AtCheckfree() || AtDeprecated()) goto fndecl;
+        if (AtAsync() || AtPure() || AtInline() || AtCheckfree() || AtDeprecated()) goto fndecl;
         switch (lex.tok) {
             case T_AT: {
                 auto applications = ParseDecoratorApplications();
@@ -769,7 +791,7 @@ struct Parser {
                     decorate(ed, ed->en);
                 } else if (lex.tok == T_FN || lex.tok == T_RECURSIVE || lex.tok == T_SIMD ||
                            lex.tok == T_EXPORT || lex.tok == T_EXTERN || lex.tok == T_THREADFN ||
-                           AtAsync() || AtInline() || AtCheckfree() || AtDeprecated()) {
+                           AtAsync() || AtPure() || AtInline() || AtCheckfree() || AtDeprecated()) {
                     auto fd = ParseFnDecl(false);
                     decorate(fd, fd->sf);
                     ast.topdecls.push_back(fd);
@@ -1226,8 +1248,17 @@ struct Parser {
             }
         }
         auto checkfree = false;
+        auto ispure = false;
+        if (AtPure()) {
+            ispure = true;
+            lex.Next();
+        }
         if (AtCheckfree()) {
             checkfree = true;
+            lex.Next();
+        }
+        if (!ispure && AtPure()) {
+            ispure = true;
             lex.Next();
         }
         if (lex.tok == T_EXPORT) {
@@ -1256,14 +1287,23 @@ struct Parser {
                 lex.Next();
             }
         }
+        if (!ispure && AtPure()) {
+            ispure = true;
+            lex.Next();
+        }
         if (!checkfree && AtCheckfree()) {
             checkfree = true;
+            lex.Next();
+        }
+        if (!ispure && AtPure()) {
+            ispure = true;
             lex.Next();
         }
         if (checkfree && sf->isextern)
             Error("extern fn cannot be checkfree: it has no body to check");
         // A nested function is part of the body it is declared in.
         sf->checkfree = checkfree || (nested && curfn && curfn->checkfree);
+        sf->ispure = ispure;
         if (IsNext(T_SIMD)) {
             if (sf->isextern) Error("extern fn cannot be simd: it has no body to compile");
             sf->issimd = true;
@@ -1279,11 +1319,13 @@ struct Parser {
         if (sf->isinline && sf->isrec) Error("recursive fn cannot be inline");
         auto async = AtAsync();
         if (async) {
+            if (sf->ispure) Error("pure fn cannot be async");
             if (nested || sf->isextern || sf->isexport || sf->isrec || sf->isinline || sf->issimd)
                 Error("async fn requires a plain top-level K function");
             lex.Next();
         }
         if (lex.tok == T_THREADFN) {
+            if (sf->ispure) Error("thread_fn cannot be pure");
             if (sf->isinline) Error("thread_fn cannot be inline");
             sf->isthread = true;
             if (nested) Error("thread_fn must be declared at top level");
@@ -2781,7 +2823,7 @@ struct Parser {
     // One statement of b, or its tail; returns false once the block has
     // ended (its `}` consumed, by a guard's rest of the block included).
     bool ParseStatement(Block *b) {
-        if (AtAsync() || AtInline() || AtCheckfree() || AtDeprecated()) goto nestedfndecl;
+        if (AtAsync() || AtPure() || AtInline() || AtCheckfree() || AtDeprecated()) goto nestedfndecl;
         if (AtUsing()) return ParseUsing(b);
         if (AtErrDefer()) { b->stmts.push_back(ParseDefer(true)); return true; }
         switch (lex.tok) {

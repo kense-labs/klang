@@ -219,3 +219,44 @@ jobs:
           build/k run bench/klang/bench_run.k -- ./build/k build/bench_run/manifest.tsv --reps 2 --warmup 1 --report-md build/bench_run/report.md
           test -s build/bench_run/report.md
 
+  wasi:
+    name: Linux / WASI execution (wasm32-wasip1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Configure and build compiler
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DK_BUILD_LSP_TESTS=OFF
+          cmake --build build --parallel 2
+      - name: Install WASI SDK and Wasmtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/wasi"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP/wasi"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v29.0.1/wasmtime-v29.0.1-x86_64-linux.tar.xz \
+            | tar -xJ -C "$RUNNER_TEMP/wasi"
+      - name: Run WASI header ABI and Wasmtime execution suite
+        run: |
+          WASI_CLANG="$RUNNER_TEMP/wasi/wasi-sdk-25.0-x86_64-linux/bin/clang"
+          WASMTIME="$RUNNER_TEMP/wasi/wasmtime-v29.0.1-x86_64-linux/wasmtime"
+          PYTHONPATH=scripts:test python test/wasi_header_abi.py build/k
+          python test/wasi.py --k build/k --clang "$WASI_CLANG" --wasmtime "$WASMTIME" --native-cc clang
+
+  reproducible_core:
+    name: Linux / M0 reproducible core release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Ninja and Clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang
+      - name: Verify byte-identical repeat core release and isolated install smoke test
+        run: python scripts/reproduce_core.py --profile core --out "$RUNNER_TEMP/repro-core" --jobs 2
+

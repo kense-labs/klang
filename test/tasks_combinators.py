@@ -314,8 +314,7 @@ def check_tasks_combinators(exe, cc, base, jit=True):
                     raise RuntimeError(f"{name} --target wasm32-wasip1:\n{r.stdout}{r.stderr}")
 
         run_suite("tasks_comb", combinators_program(), COMBINATORS_EXPECTED, check_wasi=True)
-        if os.name != "nt":
-            run_suite("tasks_net_comb", net_combinators_program(), NET_COMBINATORS_EXPECTED)
+        run_suite("tasks_net_comb", net_combinators_program(), NET_COMBINATORS_EXPECTED)
 
 
 if __name__ == "__main__":

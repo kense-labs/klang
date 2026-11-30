@@ -3403,6 +3403,13 @@ false 0
 
 `own Handle` 承担着释放一个定长 C 句柄记录的义务。它使用与 `Handle` 相同的 C ABI 布局。声明为 `own` 的外部函数返回值会引入该义务，而声明为 `own` 的外部函数参数则会接管该义务。`borrow handle: Handle` 可用于 `extern fn` 或同步 K `fn` 形参，表示在调用期间同步借用并检视一个拥有型句柄而不转移所有权；在同步 K 函数内部，`borrow` 形参只能继续转发给其他 `borrow` 形参（不可拷贝、直接访问字段、捕获或存储）。C 外部函数必须遵守该生命周期约束。
 
+对于 C → K 回调，`klang.h` 与 `stdlib/ffi.k` 定义了显式线程亲和性与重入策略（`k_cb_host_api`、`ffi::CallbackGate` 与 `ffi::CallbackBridge`）：同步回调强制校验宿主线程亲和性（`CB_ERR_WRONG_THREAD`）及禁止重入/有界深度重入（`CB_ERR_REENTRANT`、`CB_ERR_DEPTH_LIMIT`）；外部 OS 线程则通过 `bridge_post` 与 `ffi::recv_callback_async` 将事件安全封送至 K 驱动线程。
+
+<a id="pure-functions"></a>
+### 纯函数效果检查（`pure fn`）
+
+上下文修饰符 `pure` 将 K 函数（或显式声明无副作用的 `pure extern fn`，如 `stdlib/math.k` 与 `stdlib/binary.k` 的浮点位转换函数）标记为编译期纯度受检。`pure fn` 允许修改自身局部变量与读取不可变 `const`/`let` 全局量，但类型检查器会静态拒绝可变引用/切片与 `own`/`borrow` 参数、读写可变 `var` 全局量或外层可变变量、I/O 与并发内建（`print`、线程、异步任务）、未校验运行时可调用对象，以及调用任何未标记 `pure` 的函数。在函数声明之外，`pure` 仍保持为普通标识符。
+
 <!-- fragment -->
 ```klang
 struct Handle { token: u64 }

@@ -334,8 +334,7 @@ def check_async_io(exe, cc, base, jit=True):
                 verify("standalone", [app_st, *extra_args_fn(w)], w)
 
         run_suite("async_file", file_program(), FILE_EXPECTED, lambda w: [w])
-        if os.name != "nt":
-            run_suite("async_net", net_program(), NET_EXPECTED, lambda w: [])
+        run_suite("async_net", net_program(), NET_EXPECTED, lambda w: [])
 
 
 if __name__ == "__main__":

@@ -1618,6 +1618,47 @@ extern "SDL2" {
 if SDL_Init(0x20) < 0 { abort(str("SDL: ", ffi::cstr(SDL_GetError()))); }
 ```
 
+### Callback gates and cross-thread callback bridge
+
+`ffi` also provides typed C → K callback guards with an explicit thread-affinity
+and re-entry policy (matching `k_cb_host_api` in `klang.h`), plus a bounded
+cross-thread async callback bridge so foreign OS threads can deliver tagged
+byte payloads to K's driving thread without touching K's thread-local data
+stacks:
+
+```klang
+const ffi::CB_OK: i32 = 0
+const ffi::CB_ERR_WRONG_THREAD: i32 = -1
+const ffi::CB_ERR_REENTRANT: i32 = -2
+const ffi::CB_ERR_DEPTH_LIMIT: i32 = -3
+const ffi::CB_ERR_INVALID: i32 = -4
+
+const ffi::CB_POLICY_SAME_THREAD_NONREENTRANT: i32 = 0
+const ffi::CB_POLICY_SAME_THREAD_REENTRANT: i32 = 1
+
+fn ffi::bind_callback_thread()
+fn ffi::is_callback_owner_thread() -> bool
+fn ffi::callback_host_api() -> u64
+
+fn ffi::open_nonreentrant_gate() -> own ffi::CallbackGate
+fn ffi::open_reentrant_gate(max_depth: i32 = 16) -> own ffi::CallbackGate
+fn ffi::open_callback_gate(policy: i32, max_depth: i32) -> own ffi::CallbackGate
+fn ffi::close_callback_gate(gate: own ffi::CallbackGate)
+fn ffi::callback_gate_id(borrow gate: ffi::CallbackGate) -> u64
+fn ffi::enter_callback(borrow gate: ffi::CallbackGate) -> i32
+fn ffi::leave_callback(borrow gate: ffi::CallbackGate)
+fn ffi::callback_depth(borrow gate: ffi::CallbackGate) -> i32
+fn ffi::callback_rejected_thread(borrow gate: ffi::CallbackGate) -> i32
+fn ffi::callback_rejected_reentry(borrow gate: ffi::CallbackGate) -> i32
+
+fn ffi::open_callback_bridge(capacity: i64 = 64) -> ffi::CallbackBridge
+fn ffi::close_callback_bridge(b: ffi::CallbackBridge)
+fn ffi::release_callback_bridge(b: ffi::CallbackBridge)
+fn ffi::try_recv_callback(b: ffi::CallbackBridge, out: u8[>..]&) -> i32, i32
+async fn ffi::recv_callback_async(b: ffi::CallbackBridge, out: u8[>..]&) -> i32, bool
+async fn ffi::recv_callback_async(b: ffi::CallbackBridge) -> i32, u8[>..], bool
+```
+
 ## binary
 
 Checked reads and appending writes of external formats, little- and

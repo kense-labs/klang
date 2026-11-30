@@ -46,6 +46,8 @@ def verify(k, clang, wasmtime, native):
         for directory, name in (
             ("codegen", "packed_call_abi"), ("codegen", "owned_callables"),
             ("codegen", "relative_composite_equality"), ("codegen", "async_scope_resize"),
+            ("codegen", "pure_functions"), ("codegen", "async_task_type"),
+            ("codegen", "async_combinators"), ("codegen", "tensor_views"),
             ("stdlib", "stdlib_slice_pool_model"), ("stdlib", "stdlib_os_dirs"),
             ("stdlib", "stdlib_os_replace"), ("packages", "pkg_header_abi"),
         ):

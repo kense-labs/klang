@@ -1317,6 +1317,7 @@ struct TypeCheck {
     void ValidateType(TypeExpr *t, Line l, int pos);
     bool HasOwnership(TypeExpr *t);
     void CheckOwnedProgram();
+    void CheckPureProgram();
 
     // A reference or slice only refers to its pointee, so building a struct
     // or enum instance leaves its fields' pointees until the outermost
@@ -3310,6 +3311,7 @@ struct TypeCheck {
         CheckRoot([&] { ReportUnsentQueues(); });
         CheckRoot([&] { CheckDefers(); });
         if (ast.has_ownership && ast.errors.empty()) CheckRoot([&] { CheckOwnedProgram(); });
+        if (ast.errors.empty()) CheckRoot([&] { CheckPureProgram(); });
         if (ast.exemplars) CheckExemplars();
     }
 

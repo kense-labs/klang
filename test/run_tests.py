@@ -2843,6 +2843,16 @@ def main():
             r.fail("tensor & DLPack", str(e))
     r.show_task(tensor_dlpack)
 
+    def c_callbacks():
+        from c_callbacks import check_c_callbacks
+        try:
+            check_c_callbacks(exe, cc, gendir, jit=jit)
+            r.ok("C callbacks: thread-affinity/re-entry gates (non-reentrant, bounded reentrant, "
+                 "wrong-thread reject) and cross-thread async callback bridge across JIT, native, standalone and WASI")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            r.fail("C callbacks", str(e))
+    r.show_task(c_callbacks)
+
     def wasi_header_abi():
         from wasi_header_abi import check_wasi_header_abi
         try:

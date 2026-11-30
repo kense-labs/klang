@@ -37,4 +37,31 @@ static inline void k_bld_append(k_rref b, const void *p, int64_t n) {
     b.hdr->len += n;
 }
 
+/* C -> K callback thread-affinity and re-entry policy (M1 callback ABI).
+   K data stacks belong to the owning K host thread. Synchronous C -> K
+   callbacks must run on that thread and honor the gate's re-entry policy;
+   foreign OS threads marshal events via `bridge_post` into K's driving thread. */
+enum {
+    K_CB_OK = 0,
+    K_CB_ERR_WRONG_THREAD = -1,
+    K_CB_ERR_REENTRANT = -2,
+    K_CB_ERR_DEPTH_LIMIT = -3,
+    K_CB_ERR_INVALID = -4
+};
+
+enum {
+    K_CB_POLICY_SAME_THREAD_NONREENTRANT = 0,
+    K_CB_POLICY_SAME_THREAD_REENTRANT = 1
+};
+
+#define K_CB_HOST_API_VERSION 1
+typedef struct {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    int32_t (*gate_enter)(uint64_t gate_id);
+    void    (*gate_leave)(uint64_t gate_id);
+    uint8_t (*is_owner_thread)(void);
+    int32_t (*bridge_post)(uint64_t bridge_id, int32_t tag, const void *data, int64_t len);
+} k_cb_host_api;
+
 #endif

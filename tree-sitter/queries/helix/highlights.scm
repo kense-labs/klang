@@ -80,6 +80,7 @@
 (self) @variable.builtin
 
 (function_modifier) @keyword.storage.modifier
+(extern_member "pure" @keyword.storage.modifier)
 "async" @keyword.storage.modifier
 "root" @keyword.storage.modifier
 (extern_block "extern" @keyword.storage.modifier)

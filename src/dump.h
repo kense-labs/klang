@@ -881,6 +881,7 @@ inline void FnDecl::Dump(string &s, int ind) const {
     // A nested function takes its enclosing function's checkfree.
     if (sf->checkfree && !(sf->isnested && sf->outer && sf->outer->checkfree))
         s += "checkfree ";
+    if (sf->ispure) s += "pure ";
     if (sf->issimd) s += "simd ";
     if (sf->isinline) s += "inline ";
     if (sf->isrec) s += "recursive ";

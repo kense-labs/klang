@@ -322,6 +322,7 @@ module.exports = grammar({
     ),
 
     extern_member: $ => seq(
+      optional('pure'),
       'fn',
       field('name', $._qualified_name),
       optional(field('type_parameters', $.type_parameters)),
@@ -337,6 +338,7 @@ module.exports = grammar({
     // `export` takes the C symbol's name, as `extern` did before the
     // symbol moved after the signature (still accepted, deprecated).
     function_modifier: $ => choice(
+      'pure',
       'checkfree',
       'simd',
       'inline',

@@ -79,6 +79,7 @@
 (self) @variable.builtin
 
 (function_modifier) @keyword.modifier
+(extern_member "pure" @keyword.modifier)
 "async" @keyword.modifier
 "root" @keyword.modifier
 (extern_block "extern" @keyword.modifier)
