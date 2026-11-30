@@ -158,7 +158,11 @@ def render_mega_menus(root, zh):
         <div class="kense-mega-sub">
           {sub_item(f"{zh_org}/docs/#kstudio", f"{en_org}/docs/#kstudio", "多机连接与后台常驻说明", "Multi-machine workflow")}
         </div>
-        {item("kwork", f"{zh_org}/#products-kwork", f"{en_org}/#products-kwork", "KWork", "KWork", "日常跑任务的桌面 Agent 客户端，支持多模型切换与定时执行", "Desktop client for daily agent sessions, tools & schedules")}
+        {item("kwork", f"{zh_org}/kwork/", f"{en_org}/kwork/", "KWork", "KWork", "面向编程智能体的原生桌面工作台，集成 Git Diff、离线语音与 Office", "Native Rust + GPUI desktop for coding agents, Git diffs & Office", has_sub=True)}
+        <div class="kense-mega-sub">
+          {sub_item(f"{zh_org}/kwork/download/", f"{en_org}/kwork/download/", "下载 macOS / Windows / Linux 客户端", "Download for macOS, Windows & Linux")}
+          {sub_item(f"{zh_org}/kwork/#live", f"{en_org}/kwork/#live", "在线体验实时 GPUI 工作台", "Try live GPUI workbench")}
+        </div>
       </div>
       <p class="kense-mega-label" data-en="Machines &amp; Desktop" data-zh="机器与工作台">{_tr(zh, "机器与工作台", "Machines & Desktop")}</p>
     </div>
