@@ -5473,7 +5473,7 @@ K_API int64_t k_net_accept(int64_t listener, int32_t timeout_ms) {
         tv.tv_sec = timeout_ms / 1000;
         tv.tv_usec = (timeout_ms % 1000) * 1000;
         int r = g_ws.select_fn(0, &rfds, NULL, NULL, &tv);
-        if (r == 0) return -2;
+        if (r == 0) return 0;
         if (r < 0) return -1;
     }
     k_ws_socket cs = g_ws.accept_fn(ls, NULL, NULL);
@@ -5484,7 +5484,8 @@ K_API int64_t k_net_accept(int64_t listener, int32_t timeout_ms) {
 }
 
 K_API int64_t k_net_read(int64_t handle, k_rref out, int64_t max) {
-    if (handle <= 0 || handle > 1024 || max <= 0) return -1;
+    if (handle <= 0 || handle > 1024 || max < 0) return -1;
+    if (max == 0) return 0;
     k_win_net_entry *e = &g_win_net[handle - 1];
     if (max > 65536) max = 65536;
     uint8_t buf[65536];
@@ -5558,7 +5559,7 @@ K_API int64_t k_net_write_some(int64_t handle, sl_u8 data) {
     nb = 0;
     g_ws.ioctlsocket_fn(e->sock, K_WSA_FIONBIO, &nb);
     if (n > 0) return (int64_t)n;
-    return err == K_WSA_EWOULDBLOCK ? -2 : -1;
+    return err == K_WSA_EWOULDBLOCK ? 0 : -1;
 }
 
 K_API int32_t k_net_poll_read(int64_t handle, int32_t timeout_ms) {

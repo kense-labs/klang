@@ -65,29 +65,30 @@ def audit_unreachable_ratio() -> tuple[int, int, float]:
     return exempt_lines, total_lines, ratio
 
 
+def _is_cov_bin(p: Path) -> bool:
+    return (
+        p.is_file()
+        and p.suffix.lower() not in {".pdb", ".ilk", ".lib", ".exp", ".obj", ".o", ".d", ".json"}
+        and os.access(p, os.X_OK)
+    )
+
+
+def _strip_repo_prefix(path: str, prefix: str) -> str | None:
+    norm = path.replace("\\\\", "/").replace("\\", "/")
+    return norm[len(prefix):] if norm.lower().startswith(prefix.lower()) else None
+
+
 def collect_cov_objects(build_dir: Path) -> list[Path]:
     """Find all instrumented binaries/shared libraries/runtime objects in build_dir."""
     objs: list[Path] = []
-    candidates = [
-        build_dir / "k",
-        build_dir / "k.exe",
-        build_dir / "k_lsp_test",
-        build_dir / "k_lsp_test.exe",
-        build_dir / "k_core_unit_test",
-        build_dir / "k_core_unit_test.exe",
-        build_dir / "k_runtime_unit_test",
-        build_dir / "k_runtime_unit_test.exe",
-        build_dir / "k_packages_unit_test",
-        build_dir / "k_packages_unit_test.exe",
-        build_dir / "extensions" / "cordis" / "k-cordis",
-        build_dir / "extensions" / "cordis" / "k-cordis-source",
-        build_dir / "extensions" / "cordis" / "k-cordis-ts",
-        build_dir / "extensions" / "cordis" / "k_cordis_lsp_test",
-        build_dir / "extensions" / "cordis" / "k_cordis_static_test",
-        build_dir / "extensions" / "cordis" / "k_cordis_native_test",
-        build_dir / "extensions" / "cordis" / "k_cordis_unit_test",
-        build_dir / "extensions" / "cordis" / "k-inference-supervisor",
+    base_names = [
+        "k", "k_lsp_test", "k_core_unit_test", "k_runtime_unit_test", "k_packages_unit_test",
+        "extensions/cordis/k-cordis", "extensions/cordis/k-cordis-source",
+        "extensions/cordis/k-cordis-ts", "extensions/cordis/k_cordis_lsp_test",
+        "extensions/cordis/k_cordis_static_test", "extensions/cordis/k_cordis_native_test",
+        "extensions/cordis/k_cordis_unit_test", "extensions/cordis/k-inference-supervisor",
     ]
+    candidates = [build_dir / f"{name}{ext}" for name in base_names for ext in ("", ".exe")]
     for p in candidates:
         if p.is_file():
             objs.append(p)
@@ -110,7 +111,7 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
     k_bins = build_dir / "k-bins"
     if k_bins.is_dir():
         for p in sorted(k_bins.iterdir()):
-            if p.is_file() and os.access(p, os.X_OK):
+            if _is_cov_bin(p):
                 objs.append(p)
     # Deduplicate preserving order
     seen: set[Path] = set()
@@ -261,11 +262,9 @@ def merge_and_export_llvm(build_dir: Path, objects: list[Path], lcov_out: Path |
                 flush_block()
                 cur_rel = None
                 blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
-                fname = line[3:].replace("\\", "/")
-                if fname.startswith(repo_prefix):
-                    rel = fname[len(repo_prefix):]
-                    if classify_file(rel):
-                        cur_rel = rel
+                rel = _strip_repo_prefix(line[3:], repo_prefix)
+                if rel is not None and classify_file(rel):
+                    cur_rel = rel
             elif line == "end_of_record":
                 flush_block()
                 cur_rel = None
@@ -344,9 +343,8 @@ def merge_lcov_files(paths: list[Path]) -> dict[str, dict]:
         cur_rel: str | None = None
         for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
             if line.startswith("SF:"):
-                fname = line[3:].replace("\\", "/")
-                if fname.startswith(repo_prefix):
-                    fname = fname[len(repo_prefix):]
+                stripped = _strip_repo_prefix(line[3:], repo_prefix)
+                fname = stripped if stripped is not None else line[3:].replace("\\", "/")
                 cur_rel = fname if classify_file(fname) else None
                 if cur_rel is not None:
                     merged.setdefault(cur_rel, {"lines": {}, "funcs": {}, "branches": {}})
@@ -438,7 +436,7 @@ def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
     profdata = build_dir / "merged.profdata"
     if not k_bins.is_dir() or not profdata.is_file():
         return {}
-    bins = [p for p in sorted(k_bins.iterdir()) if p.is_file() and os.access(p, os.X_OK)]
+    bins = [p for p in sorted(k_bins.iterdir()) if _is_cov_bin(p)]
     if not bins:
         return {}
     llvm_cov = find_llvm_tool("llvm-cov")
@@ -459,9 +457,9 @@ def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
                 m = line_re.match(raw)
                 if m:
                     ln = int(m.group(1))
-                    f = m.group(2).replace("\\", "/")
-                    if f.startswith(repo_prefix) and f.endswith(".k"):
-                        cur_file = f[len(repo_prefix):]
+                    rel = _strip_repo_prefix(m.group(2), repo_prefix)
+                    if rel is not None and rel.endswith(".k"):
+                        cur_file = rel
                         cur_k_line = ln
                     else:
                         cur_file = None

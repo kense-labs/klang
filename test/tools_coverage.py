@@ -289,6 +289,8 @@ def check_tools_coverage(exe: Path):
             assert proc.wait(timeout=30) == 0, b"".join(chunks).decode("utf-8", "replace")
 
         # 7. CLI option validation & diagnostic paths in src/main.cpp
+        bad_out_dir = root / ("out_is_dir.exe" if os.name == "nt" else "out_is_dir")
+        bad_out_dir.mkdir()
         bad_cli_cases = [
             (["build", "--target", "sparc64", str(prog)], "supports --target native"),
             (["build", "--target", "wasm32-wasip1", "--shared", str(prog)], "safe reference checks"),
@@ -299,7 +301,7 @@ def check_tools_coverage(exe: Path):
             (["--header", str(root / "h.h"), str(prog)], "--header requires"),
             (["--multi-test", str(prog)], "--multi-test"),
             (["--unknown-cli-flag-xyz", str(prog)], "unknown option"),
-            (["build", str(prog), "-o", str(root)], ""),
+            (["build", str(prog), "-o", str(bad_out_dir)], ""),
         ]
         # Build failure with AppleClang ExecutableCache active on cold runtime (hits build.h L469-472)
         bad_hdr_dir = root / "bad_hdr_prog"
@@ -329,6 +331,7 @@ def check_tools_coverage(exe: Path):
             "fn f(a: i64[:], i: i64) -> i64 { a[i] }\n"
             "fn main() { let xs: i64[2] = [1, 2]; print(f(xs, 0)); }\n",
             encoding="utf-8",
+            newline="\n",
         )
         r = run_k(exe, ["check", "--bce-lines", str(bce_prog)], env=env)
         assert r.returncode == 0 and "bce-line:" in (r.stdout + r.stderr), r
@@ -337,6 +340,7 @@ def check_tools_coverage(exe: Path):
             "fn f(a: i64[:], i: i64) -> i64 { a[i] } // bce:elide\n"
             "fn main() { let xs: i64[2] = [1, 2]; print(f(xs, 0)); }\n",
             encoding="utf-8",
+            newline="\n",
         )
         r = run_k(exe, ["check", "--bce-test", str(bce_fail)], env=env)
         assert r.returncode != 0 and "annotation failure" in (r.stdout + r.stderr), r

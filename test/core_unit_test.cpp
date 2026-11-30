@@ -65,6 +65,9 @@
 #ifndef _WIN32
 #include <unistd.h>
 #endif
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
 
 using namespace klang;
 
@@ -622,8 +625,8 @@ static void TestCoreCompilerWhitebox(const filesystem::path &tmp) {
                             "import fakebless from \"../fakebless\";\nfn use_it() -> i64 { fakebless::ok() }\n");
         auto use_bless_k = tmp / "use_bless.k";
         WriteFileMakingDirs(use_bless_k.string(), "import fakebless;\nfn main() { print(fakebless::ok()); }\n");
-        ProgramLoadOptions lo_blessed { { (fake_tree / "stdlib/").string() },
-                                        (tmp / "no_exedir/").string(),
+        ProgramLoadOptions lo_blessed { { (fake_tree / "stdlib/").generic_string() },
+                                        (tmp / "no_exedir/").generic_string(),
                                         PackageFetchMode::Offline };
         Ast a3;
         ParseProgram(a3, use_bless_k.string(), lo_blessed);
@@ -631,7 +634,7 @@ static void TestCoreCompilerWhitebox(const filesystem::path &tmp) {
 
         auto use_cons_k = tmp / "use_cons.k";
         WriteFileMakingDirs(use_cons_k.string(),
-                            cat("import consumer from \"", (fake_tree / "packages/consumer").string(),
+                            cat("import consumer from \"", (fake_tree / "packages/consumer").generic_string(),
                                 "\";\nfn main() { print(consumer::use_it()); }\n"));
         Ast a3b;
         ParseProgram(a3b, use_cons_k.string(), lo_blessed);
@@ -639,8 +642,8 @@ static void TestCoreCompilerWhitebox(const filesystem::path &tmp) {
 
         auto empty_tree = tmp / "empty_tree";
         WriteFileMakingDirs((empty_tree / "stdlib/std.k").string(), "");
-        ProgramLoadOptions lo_missing_blessed { { (empty_tree / "stdlib/").string() },
-                                                (tmp / "no_exedir/").string(),
+        ProgramLoadOptions lo_missing_blessed { { (empty_tree / "stdlib/").generic_string() },
+                                                (tmp / "no_exedir/").generic_string(),
                                                 PackageFetchMode::Offline };
         Ast a4;
         ParseProgram(a4, use_bless_k.string(), lo_missing_blessed);
@@ -2038,6 +2041,15 @@ static void TestCliUpdateHelpers(const filesystem::path &tmp) {
 }
 
 int main() {
+    #ifdef _MSC_VER
+        _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(_CRT_WARN, _CRTDBG_FILE_STDERR);
+        _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+        _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    #endif
     try {
         static string ext_blessed = cat(blessed_table,
                                         "\nfakebless fakebless ./packages/fakebless -\n"

@@ -146,12 +146,12 @@ static void TestGatewayNet() {
     k_gateway_close_listener_v1(listener);
 
     // 3. Capacity saturation (K_GATEWAY_BUSY) & pending queue expiry (K_GATEWAY_DEADLINE)
-    auto small_l = k_gateway_listen_v1(0, 1, 90);
+    auto small_l = k_gateway_listen_v1(0, 1, 500);
     Require(small_l.token != 0, "small listener");
     uint32_t sport = k_gateway_port_v1(small_l);
     int held = ConnectLoopback(sport);
     // Wait briefly so acceptor enqueues `held` (filling capacity=1)
-    std::this_thread::sleep_for(30ms);
+    std::this_thread::sleep_for(50ms);
     int rejected = ConnectLoopback(sport);
     uint8_t frame[5] {};
     auto rn = recv(rejected, frame, 5, MSG_WAITALL);
@@ -168,7 +168,7 @@ static void TestGatewayNet() {
     int slow = ConnectLoopback(sport);
     auto sconn = k_gateway_accept_v1(small_l);
     Require(k_gateway_connected_v1(sconn) == 1, "sconn accepted");
-    std::this_thread::sleep_for(120ms);
+    std::this_thread::sleep_for(600ms);
     Require(k_gateway_peer_status_v1(sconn) == K_GATEWAY_DEADLINE, "expired peer_status");
     Require(k_gateway_read_v1(sconn, { buf, 4 }) == K_GATEWAY_DEADLINE, "expired read");
     k_gateway_finish_v1(sconn, K_GATEWAY_DONE); // expired DONE triggers Transfer==DEADLINE -> SendControl(DEADLINE)

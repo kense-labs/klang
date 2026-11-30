@@ -86,9 +86,13 @@ void SharedLibrary::Open(const string &path) {
         vector<wchar_t> wpath((size_t)wide);
         if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, wpath.data(), wide))
             throw CompileError { cat("invalid UTF-8 library path ", path) };
+        DWORD old_mode = 0;
+        bool restored = SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &old_mode) != 0;
         handle = LoadLibraryW(wpath.data());
+        DWORD load_err = handle ? 0 : GetLastError();
+        if (restored) SetThreadErrorMode(old_mode, nullptr);
         if (!handle)
-            throw CompileError { cat("cannot load ", path, " (Windows error ", (unsigned)GetLastError(), ")") };
+            throw CompileError { cat("cannot load ", path, " (Windows error ", (unsigned)load_err, ")") };
     #else
         handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!handle) {
