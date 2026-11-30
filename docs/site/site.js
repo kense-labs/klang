@@ -83,6 +83,12 @@
       el.setAttribute("href", lang === "zh" ? el.getAttribute("data-zh-href") : el.getAttribute("data-en-href"));
     });
 
+    document.querySelectorAll("[data-en-title][data-zh-title]").forEach(function (el) {
+      var ttl = lang === "zh" ? el.getAttribute("data-zh-title") : el.getAttribute("data-en-title");
+      el.setAttribute("title", ttl);
+      el.setAttribute("aria-label", ttl);
+    });
+
     document.querySelectorAll("[data-en-placeholder][data-zh-placeholder]").forEach(function (el) {
       el.setAttribute("placeholder", lang === "zh" ? el.getAttribute("data-zh-placeholder") : el.getAttribute("data-en-placeholder"));
     });

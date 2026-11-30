@@ -697,7 +697,35 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         )
         + "</footer>"
     )
+    kense_href = "https://kense-labs.github.io/" if zh_mode else "https://kense-labs.github.io/en/"
+    kense_title = "返回 Kense 首页" if zh_mode else "Kense home"
+    klang_href = f"{root}README.zh-CN.html" if zh_mode else f"{root}index.html"
+    klang_title = "返回 K 语言首页" if zh_mode else "K Language home"
+    klang_word = "语言" if zh_mode else "Language"
+    brand_lockup = (
+        '<div class="brand-split">'
+        f'<a class="brand-home" href="{kense_href}" '
+        'data-en-href="https://kense-labs.github.io/en/" data-zh-href="https://kense-labs.github.io/" '
+        f'aria-label="{kense_title}" title="{kense_title}" '
+        'data-en-title="Kense home" data-zh-title="返回 Kense 首页">'
+        '<svg class="k-brand-emblem" width="22" height="22" viewBox="0 0 64 64" fill="none" aria-hidden="true">'
+        '<path fill="var(--klang-stem, #18181B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>'
+        '<path fill="var(--klang-cap, #52525B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z"/>'
+        '<path fill="var(--klang-wing-top, #3F3F46)" d="M23 29.5 40.5 9H52.5L33.5 31.5H23Z"/>'
+        '<path fill="var(--klang-wing-bot, #09090B)" d="M32.5 29.5 53.5 55H40.5L23 34V29.5Z"/>'
+        '<path fill="var(--klang-fold, #000000)" d="m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z"/>'
+        '<path fill="var(--klang-spark, #FFFFFF)" d="m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>'
+        '</svg>'
+        '</a>'
+        f'<a class="brand-product brand-wordmark" href="{klang_href}" '
+        f'data-en-href="{root}index.html" data-zh-href="{root}README.zh-CN.html" '
+        f'aria-label="{klang_title}" title="{klang_title}" '
+        'data-en-title="K Language home" data-zh-title="返回 K 语言首页" '
+        f'data-en="Language" data-zh="语言">{klang_word}</a>'
+        '</div>'
+    )
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
+    raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
     raw = raw.replace("<!--KUI_TOPNAV-->", render_topnav(root, out_url))
     raw = raw.replace("<!--KUI_LANG_DROPDOWN-->", render_lang_dropdown(root, out_url))
     raw = raw.replace("<!--KUI_SIDEBAR-->", render_sidebar(root, out_url, groups))
