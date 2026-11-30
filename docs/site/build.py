@@ -38,6 +38,7 @@ from landing import (
 PAGES = []
 PAGES.append(("README.md", "index.html"))
 PAGES.append(("README.zh-CN.md", "README.zh-CN.html"))
+PAGES.append(("CHANGELOG.md", "CHANGELOG.html"))
 PAGES.append(("docs/index.md", "docs/index.html"))
 for src in sorted(glob.glob(os.path.join(ROOT, "docs", "*.md"))):
     name = os.path.basename(src)

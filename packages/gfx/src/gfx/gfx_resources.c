@@ -372,6 +372,11 @@ k_gfx_texture k_gfx_create_texture(const k_gfx_texture_desc *desc) {
         gfx_fail("this device does not support texture format %d with usage %u", d.format, usage);
         return h;
     }
+    SDL_GPUSampleCount sc = gfx_samples(d.samples);
+    if (sc != SDL_GPU_SAMPLECOUNT_1 && !SDL_GPUTextureSupportsSampleCount(gfx.dev, format, sc)) {
+        gfx_fail("this device does not support %dx MSAA for texture format %d", d.samples, d.format);
+        return h;
+    }
     SDL_GPUTextureCreateInfo ci;
     SDL_zero(ci);
     ci.type = type;
@@ -381,7 +386,7 @@ k_gfx_texture k_gfx_create_texture(const k_gfx_texture_desc *desc) {
     ci.height = (Uint32)d.height;
     ci.layer_count_or_depth = (Uint32)(d.kind == K_GFX_TEXTURE_CUBE ? 6 : d.depth);
     ci.num_levels = (Uint32)d.mips;
-    ci.sample_count = gfx_samples(d.samples);
+    ci.sample_count = sc;
     SDL_GPUTexture *tex = gfx_cov_fi("pkg.gfx.create_tex") ? NULL : SDL_CreateGPUTexture(gfx.dev, &ci);
     if (!tex) {
         gfx_sdl_fail("creating a texture");

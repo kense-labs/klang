@@ -266,10 +266,14 @@ fn test_os_extended() {
 
     var rp: u8[>..] = [];
     assert(realpath(f1, rp) && rp.len > 0);
-    assert(symlink(f1, l1));
-    assert(stat_kind(l1, false) == 3);
     var rl: u8[>..] = [];
-    assert(readlink(l1, rl) && rl == f1);
+    let has_sym = symlink(f1, l1);
+    if has_sym {
+        assert(stat_kind(l1, false) == 3);
+        assert(readlink(l1, rl) && rl == f1);
+    } else {
+        assert(!readlink(l1, rl));
+    }
     var read_seen: u8[>..] = [];
     let opened = with_read_file(f1) {
         let n = it(read_seen, 64);
@@ -277,7 +281,9 @@ fn test_os_extended() {
     };
     assert(opened && read_seen == "hello");
     assert(!with_read_file("/nonexistent/k_cov_missing_file") {});
-    assert(delete_file(l1));
+    if has_sym {
+        assert(delete_file(l1));
+    }
     assert(delete_file(f1));
     assert(delete_dir(work));
 

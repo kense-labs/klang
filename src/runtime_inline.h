@@ -1018,7 +1018,7 @@ R"KRT(/* `as!` float-to-int: truncate toward zero, wrap modulo 2^64 (§6.3). Def
    a libm call on baseline x86-64), so only NaN and the values beyond the
    range take the wrap, out of line. */
 static K_NOINLINE int64_t k_f2iwrap_slow(double d) {
-    if (d != d) return 0;
+    if ((d - d) != 0.0) return 0;
     d = fmod(trunc(d), 18446744073709551616.0);
     if (d < 0) d += 18446744073709551616.0;
     return (int64_t)(uint64_t)d;
@@ -10069,7 +10069,21 @@ K_API int64_t k_os_stat_mtime(sl_u8 path, uint8_t follow_links) {
 K_API uint8_t k_os_readlink(sl_u8 path, k_rref out) { (void)path; (void)out; return 0; }
 K_API uint8_t k_os_symlink(sl_u8 target, sl_u8 linkpath) { (void)target; (void)linkpath; return 0; }
 K_API uint8_t k_os_chmod(sl_u8 path, int32_t mode) { (void)path; (void)mode; return 1; }
-K_API uint8_t k_os_utimes(sl_u8 path, int64_t mtime_sec) { (void)path; (void)mtime_sec; return 1; }
+K_API uint8_t k_os_utimes(sl_u8 path, int64_t mtime_sec) {
+    k_os_char p[K_OS_PATH_MAX];
+    if (k_os_native(path, p) < 0 || mtime_sec < 0) return 0;
+    HANDLE h = CreateFileW(p, FILE_WRITE_ATTRIBUTES,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    uint64_t t = (uint64_t)mtime_sec * 10000000ULL + 116444736000000000ULL;
+    FILETIME ft;
+    ft.dwLowDateTime = (DWORD)(t & 0xFFFFFFFFULL);
+    ft.dwHighDateTime = (DWORD)(t >> 32);
+    BOOL ok = SetFileTime(h, NULL, &ft, &ft);
+    CloseHandle(h);
+    return ok ? 1 : 0;
+}
 K_API uint8_t k_os_is_tty(int32_t fd) {
     HANDLE h = GetStdHandle(fd == 0 ? STD_INPUT_HANDLE : (fd == 2 ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE));
     DWORD m = 0;

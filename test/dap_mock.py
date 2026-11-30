@@ -241,8 +241,11 @@ while True:
         else:
             ok({"result": f"c_eval({expr})", "variablesReference": 0})
     elif cmd in ("stepOut", "continue", "next", "stepIn", "pause"):
+        prev_mode = stop_mode
         stop_mode = "normal"
         ok()
+        if prev_mode in ("step_glue_with_k", "step_glue_no_k"):
+            send({"type": "event", "event": "output", "body": {"category": "console", "output": f"mock_{cmd}\n"}})
     elif cmd in ("terminate", "disconnect"):
         ok()
         if cmd == "disconnect":
@@ -877,10 +880,18 @@ def run_mock_dap_suite(exe: Path):
                     assert ev["body"]["result"] == expected, (expr, ev["body"]["result"], expected)
 
             # Backend events: auto-step-out past <k-generated>, auto-continue past <k-generated>, k_fail exception, C-only stack
+            def wait_output(want: str):
+                while True:
+                    oev = c.wait_event("output")
+                    if want in oev["body"].get("output", ""):
+                        return oev
+
             assert c.request("evaluate", {"frameId": 0, "expression": "__trigger_step_glue_with_k__"})["success"]
+            wait_output("mock_stepOut")
             assert c.request("evaluate", {"frameId": 0, "expression": "__trigger_step_glue_no_k__"})["success"]
+            wait_output("mock_continue")
             assert c.request("evaluate", {"frameId": 0, "expression": "__trigger_events__"})["success"]
-            c.wait_event("output")
+            wait_output("hi\n")
             c.wait_event("continued")
 
             assert c.request("evaluate", {"frameId": 0, "expression": "__trigger_k_fail__"})["success"]

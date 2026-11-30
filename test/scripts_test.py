@@ -1847,15 +1847,17 @@ class TestInstallSh(unittest.TestCase):
             for pat in {fail_urls!r}:
                 if pat in url:
                     sys.exit(22)
+            LATEST = {latest_json!r}
+            RELEASES = {releases_json!r}
             if url.endswith("/releases/latest"):
-                if {latest_json!r} is None:
+                if LATEST is None:
                     sys.exit(22)
-                out.write_text({latest_json!r}, encoding="utf-8")
+                out.write_text(LATEST, encoding="utf-8")
                 sys.exit(0)
             if "/releases?" in url:
-                if {releases_json!r} is None:
+                if RELEASES is None:
                     sys.exit(22)
-                out.write_text({releases_json!r}, encoding="utf-8")
+                out.write_text(RELEASES, encoding="utf-8")
                 sys.exit(0)
             name = url.rsplit("/", 1)[-1]
             src = Path({str(fixture_dir)!r}) / name
@@ -1873,15 +1875,17 @@ class TestInstallSh(unittest.TestCase):
             args = sys.argv[1:]
             out = Path(args[args.index("-O") + 1])
             url = args[-1]
+            LATEST = {latest_json!r}
+            RELEASES = {releases_json!r}
             if url.endswith("/releases/latest"):
-                if {latest_json!r} is None:
+                if LATEST is None:
                     sys.exit(8)
-                out.write_text({latest_json!r}, encoding="utf-8")
+                out.write_text(LATEST, encoding="utf-8")
                 sys.exit(0)
             if "/releases?" in url:
-                if {releases_json!r} is None:
+                if RELEASES is None:
                     sys.exit(8)
-                out.write_text({releases_json!r}, encoding="utf-8")
+                out.write_text(RELEASES, encoding="utf-8")
                 sys.exit(0)
             name = url.rsplit("/", 1)[-1]
             shutil.copyfile(Path({str(fixture_dir)!r}) / name, out)
@@ -1892,7 +1896,7 @@ class TestInstallSh(unittest.TestCase):
 
     def _minimal_bin(self, dst: Path, exclude: set[str]) -> Path:
         dst.mkdir(parents=True, exist_ok=True)
-        for cmd in ("tar", "awk", "mktemp", "mkdir", "rm", "mv", "chmod", "dirname",
+        for cmd in ("tar", "gzip", "gunzip", "awk", "mktemp", "mkdir", "rm", "mv", "chmod", "dirname",
                     "basename", "find", "head", "grep", "cat", "tr", "printf", "sh"):
             if cmd in exclude:
                 continue

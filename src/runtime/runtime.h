@@ -938,7 +938,7 @@ static uint32_t k_divu32_q(uint32_t x, uint32_t magic, uint8_t more) {
    a libm call on baseline x86-64), so only NaN and the values beyond the
    range take the wrap, out of line. */
 static K_NOINLINE int64_t k_f2iwrap_slow(double d) {
-    if (d != d) return 0;
+    if ((d - d) != 0.0) return 0;
     d = fmod(trunc(d), 18446744073709551616.0);
     if (d < 0) d += 18446744073709551616.0;
     return (int64_t)(uint64_t)d;

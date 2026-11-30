@@ -76,8 +76,8 @@ jobs:
           -DK_ENABLE_CORDIS=ON
           -DK_BUILD_CORDIS_TESTS=ON
           -DK_BUILD_CORDIS_SOURCE=ON
-          -DK_BUILD_CORDIS_PYTHON=ON
-          -DK_BUILD_CORDIS_TYPESCRIPT=ON
+          -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }}
+          -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }}
 
       - name: Build all targets
         shell: bash
@@ -206,8 +206,10 @@ jobs:
           mkdir -p build-wasi/prof
           cmake -S . -B build-wasi -G Ninja -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_COVERAGE=ON
           cmake --build build-wasi --target k --parallel 4
-          python3 test/wasi.py build-wasi/k
-          python3 test/wasi_header_abi.py build-wasi/k
+          WASI_CLANG="$WASI_SDK_PATH/bin/clang"
+          WASMTIME="$(command -v wasmtime)"
+          python3 test/wasi.py --k build-wasi/k --clang "$WASI_CLANG" --wasmtime "$WASMTIME" --native-cc clang
+          PYTHONPATH=scripts:test python3 test/wasi_header_abi.py build-wasi/k --clang "$WASI_CLANG"
           python3 scripts/coverage_report.py --build-dir build-wasi --lcov-out build-wasi/wasi.lcov --json-out build-wasi/wasi-summary.json
 
       - uses: actions/upload-artifact@v4

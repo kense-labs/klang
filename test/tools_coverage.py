@@ -45,10 +45,19 @@ def check_tools_coverage(exe: Path):
         prog2.write_text("fn main() { print(99); }\n", encoding="utf-8")
 
         # 1. Builtin link flags (`--gfx-link`, `--physics-link`, invalid)
+        r_tc0 = run_k(exe, ["toolchain", "--json"], env=env)
+        assert r_tc0.returncode == 0, r_tc0
+        builtins = set(json.loads(r_tc0.stdout).get("builtin", []))
         r = run_k(exe, ["--gfx-link", "cc"], env=env)
-        assert r.returncode == 0 and r.stdout.strip().endswith(".rsp"), r
+        if "gfx" in builtins:
+            assert r.returncode == 0 and r.stdout.strip().endswith(".rsp"), r
+        else:
+            assert r.returncode != 0 and "without the package gfx" in r.stderr, r
         r = run_k(exe, ["--physics-link", "cc"], env=env)
-        assert r.returncode == 0 and r.stdout.strip().endswith(".rsp"), r
+        if "physics" in builtins:
+            assert r.returncode == 0 and r.stdout.strip().endswith(".rsp"), r
+        else:
+            assert r.returncode != 0 and "without the package physics" in r.stderr, r
         r = run_k(exe, ["--gfx-link", "bogus"], env=env)
         assert r.returncode != 0, r
 
@@ -68,27 +77,28 @@ def check_tools_coverage(exe: Path):
         r = run_k(exe, ["toolchain"], env=env_unk_cc)
         assert "unknown C compiler name" in r.stdout or "unknown C compiler name" in r.stderr, r
 
-        # Fake `gcc` and fake `cl.exe` for toolchain probing paths
-        fake_gcc = root / "fake-gcc"
-        make_exec(fake_gcc, '#!/bin/sh\necho "gcc (Fake) 14.1.0"\n')
-        env_gcc = env.copy()
-        env_gcc["K_CC"] = str(fake_gcc)
-        r = run_k(exe, ["toolchain", "--json"], env=env_gcc)
-        assert '"gcc"' in r.stdout, r
+        # Fake `gcc` and fake `cl.exe` for toolchain probing paths (POSIX shell shims)
+        if os.name == "posix":
+            fake_gcc = root / "fake-gcc"
+            make_exec(fake_gcc, '#!/bin/sh\necho "gcc (Fake) 14.1.0"\n')
+            env_gcc = env.copy()
+            env_gcc["K_CC"] = str(fake_gcc)
+            r = run_k(exe, ["toolchain", "--json"], env=env_gcc)
+            assert '"gcc"' in r.stdout, r
 
-        fake_cl = root / "cl.exe"
-        make_exec(fake_cl, '#!/bin/sh\necho "Microsoft (R) C/C++ Optimizing Compiler Version 19.40.0"\n')
-        env_cl = env.copy()
-        env_cl["K_CC"] = str(fake_cl)
-        env_cl["VCToolsVersion"] = "14.40"
-        r = run_k(exe, ["toolchain", "--json"], env=env_cl)
-        assert "MSVC" in r.stdout, r
+            fake_cl = root / "cl.exe"
+            make_exec(fake_cl, '#!/bin/sh\necho "Microsoft (R) C/C++ Optimizing Compiler Version 19.40.0"\n')
+            env_cl = env.copy()
+            env_cl["K_CC"] = str(fake_cl)
+            env_cl["VCToolsVersion"] = "14.40"
+            r = run_k(exe, ["toolchain", "--json"], env=env_cl)
+            assert "MSVC" in r.stdout, r
 
-        # K_HOME/config with `cc = ...`
-        (khome / "config").write_text(f'cc = "{fake_gcc.as_posix()}";\n', encoding="utf-8")
-        r = run_k(exe, ["toolchain"], env=env)
-        assert "K_HOME/config" in r.stdout, r
-        (khome / "config").unlink()
+            # K_HOME/config with `cc = ...`
+            (khome / "config").write_text(f'cc = "{fake_gcc.as_posix()}";\n', encoding="utf-8")
+            r = run_k(exe, ["toolchain"], env=env)
+            assert "K_HOME/config" in r.stdout, r
+            (khome / "config").unlink()
 
         # 3. `k cache` subcommands: stats (human + --json), managed native dep files (L79-80),
         #    zero-byte runtime marker entry (L231-233), unknown subcommand, help
@@ -131,7 +141,7 @@ def check_tools_coverage(exe: Path):
         assert r.returncode in (0, 2), r
         r = run_k(exe, ["format", str(root / "no_such_path_xyz.k")], env=env)
         assert r.returncode == 2 and ("cannot open" in r.stderr or "cannot read" in r.stderr), r
-        if os.geteuid() != 0:
+        if os.name == "posix" and os.geteuid() != 0:
             unreadable_dir = root / "no_perm_dir"
             unreadable_dir.mkdir()
             unreadable_file = root / "no_perm.k"
@@ -150,7 +160,8 @@ def check_tools_coverage(exe: Path):
         # 5. `k build` default output path (no -o), --shared default output, CPATH identity,
         #    failing C compiler, --stack-reserve (K/M/G/bad), WASI target with fake clang
         r = run_k(exe, ["build", str(prog)], cwd=root, env=env)
-        assert r.returncode == 0 and (root / "hello").is_file(), r
+        hello_bin = root / ("hello.exe" if os.name == "nt" else "hello")
+        assert r.returncode == 0 and hello_bin.is_file(), r
         lib_prog = root / "libhello.k"
         lib_prog.write_text("export fn add_exp(a: i64, b: i64) -> i64 { a + b }\n", encoding="utf-8")
         r = run_k(exe, ["build", "--shared", str(lib_prog)], cwd=root, env=env)
@@ -159,15 +170,16 @@ def check_tools_coverage(exe: Path):
         env_cpath["CPATH"] = str(root)
         r = run_k(exe, ["build", "--dry-run", str(prog), "-o", str(root / "hello_cp")], env=env_cpath)
         assert r.returncode == 0, r
-        fail_cc = root / "fail-cc"
-        make_exec(
-            fail_cc,
-            '#!/bin/sh\n'
-            'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
-            'echo "forced cc error" >&2; exit 1\n',
-        )
-        r = run_k(exe, ["build", "--cc", str(fail_cc), str(prog), "-o", str(root / "fail_out")], env=env)
-        assert r.returncode != 0, r
+        if os.name == "posix":
+            fail_cc = root / "fail-cc"
+            make_exec(
+                fail_cc,
+                '#!/bin/sh\n'
+                'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
+                'echo "forced cc error" >&2; exit 1\n',
+            )
+            r = run_k(exe, ["build", "--cc", str(fail_cc), str(prog), "-o", str(root / "fail_out")], env=env)
+            assert r.returncode != 0, r
         for sz in ("64K", "4M", "1G"):
             r = run_k(exe, ["build", "--dry-run", "--stack-reserve", sz, str(prog), "-o", str(root / "hello_sr")], env=env)
             assert r.returncode == 0, (sz, r)
@@ -175,35 +187,36 @@ def check_tools_coverage(exe: Path):
         assert r.returncode != 0, r
 
         # Fake WASI clang via --cc: first producing valid wasm magic, then invalid output!
-        fake_wasi_ok = root / "wasi-clang-ok"
-        make_exec(
-            fake_wasi_ok,
-            '#!/bin/sh\n'
-            'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
-            'out=""\n'
-            'while [ $# -gt 0 ]; do\n'
-            '  if [ "$1" = "-o" ]; then shift; out="$1"; fi\n'
-            '  shift\n'
-            'done\n'
-            'if [ -n "$out" ]; then printf "\\000asm\\001\\000\\000\\000" > "$out"; fi\n',
-        )
-        r = run_k(exe, ["build", "--target", "wasm32-wasip1", "--cc", str(fake_wasi_ok), str(prog)], cwd=root, env=env)
-        assert r.returncode == 0 and (root / "hello.wasm").is_file(), r
+        if os.name == "posix":
+            fake_wasi_ok = root / "wasi-clang-ok"
+            make_exec(
+                fake_wasi_ok,
+                '#!/bin/sh\n'
+                'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
+                'out=""\n'
+                'while [ $# -gt 0 ]; do\n'
+                '  if [ "$1" = "-o" ]; then shift; out="$1"; fi\n'
+                '  shift\n'
+                'done\n'
+                'if [ -n "$out" ]; then printf "\\000asm\\001\\000\\000\\000" > "$out"; fi\n',
+            )
+            r = run_k(exe, ["build", "--target", "wasm32-wasip1", "--cc", str(fake_wasi_ok), str(prog)], cwd=root, env=env)
+            assert r.returncode == 0 and (root / "hello.wasm").is_file(), r
 
-        fake_wasi_bad = root / "wasi-clang-bad"
-        make_exec(
-            fake_wasi_bad,
-            '#!/bin/sh\n'
-            'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
-            'out=""\n'
-            'while [ $# -gt 0 ]; do\n'
-            '  if [ "$1" = "-o" ]; then shift; out="$1"; fi\n'
-            '  shift\n'
-            'done\n'
-            'if [ -n "$out" ]; then printf "NOT_WASM_BYTES" > "$out"; fi\n',
-        )
-        r = run_k(exe, ["build", "--target", "wasm32-wasip1", "--cc", str(fake_wasi_bad), str(prog), "-o", str(root / "bad.wasm")], env=env)
-        assert r.returncode != 0 and "WebAssembly executable" in r.stderr, r
+            fake_wasi_bad = root / "wasi-clang-bad"
+            make_exec(
+                fake_wasi_bad,
+                '#!/bin/sh\n'
+                'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
+                'out=""\n'
+                'while [ $# -gt 0 ]; do\n'
+                '  if [ "$1" = "-o" ]; then shift; out="$1"; fi\n'
+                '  shift\n'
+                'done\n'
+                'if [ -n "$out" ]; then printf "NOT_WASM_BYTES" > "$out"; fi\n',
+            )
+            r = run_k(exe, ["build", "--target", "wasm32-wasip1", "--cc", str(fake_wasi_bad), str(prog), "-o", str(root / "bad.wasm")], env=env)
+            assert r.returncode != 0 and "WebAssembly executable" in r.stderr, r
 
         # 6. Precompiled Apple runtime cache paths (`runtime/apple/default.{o,stamp}`)
         if sys.platform == "darwin":
@@ -293,7 +306,11 @@ def check_tools_coverage(exe: Path):
         bad_hdr_dir.mkdir()
         bad_c_prog = bad_hdr_dir / "bad_hdr.k"
         bad_c_prog.write_text("extern fn ext_f() -> i64;\nfn main() { print(ext_f()); }\n", encoding="utf-8")
-        (bad_hdr_dir / "bad_hdr.build").write_text('c_flags_cc = ["-Werror=unknown-warning-cov-999"];\n', encoding="utf-8")
+        (bad_hdr_dir / "bad_hdr.build").write_text(
+            'c_flags_cc = ["-Werror=unknown-warning-cov-999"];\n'
+            'c_flags_msvc = ["/unknown-flag-cov-999"];\n',
+            encoding="utf-8",
+        )
         env_cold = env.copy()
         env_cold["K_HOME"] = str(root / "khome_cold_fail")
         r = run_k(exe, ["build", str(bad_c_prog), "-o", str(root / "bad_hdr_out")], env=env_cold)
@@ -323,14 +340,15 @@ def check_tools_coverage(exe: Path):
         r = run_k(exe, ["check", "--bce-test", str(bce_fail)], env=env)
         assert r.returncode != 0 and "annotation failure" in (r.stdout + r.stderr), r
 
-        # Package with no git on PATH (hits packages.h FindGit missing error)
-        git_prog = root / "need_git.k"
-        git_prog.write_text('import extp from "example.com/a/b@v1";\nfn main() {}\n', encoding="utf-8")
-        env_nogit = env.copy()
-        env_nogit["PATH"] = str(root / "empty_path")
-        (root / "empty_path").mkdir()
-        r = run_k(exe, ["check", str(git_prog)], env=env_nogit)
-        assert r.returncode != 0 and "cannot find `git` on PATH" in (r.stdout + r.stderr), r
+        # Package with no git on PATH (hits packages.h FindGit missing error on POSIX)
+        if os.name == "posix":
+            git_prog = root / "need_git.k"
+            git_prog.write_text('import extp from "example.com/a/b@v1";\nfn main() {}\n', encoding="utf-8")
+            env_nogit = env.copy()
+            env_nogit["PATH"] = str(root / "empty_path")
+            (root / "empty_path").mkdir()
+            r = run_k(exe, ["check", str(git_prog)], env=env_nogit)
+            assert r.returncode != 0 and "cannot find `git` on PATH" in (r.stdout + r.stderr), r
 
     print("tools_coverage ok")
 
