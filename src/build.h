@@ -59,7 +59,7 @@ struct Builder {
             return f;
         }
         vector<string> f;
-        if (opts.wasi) f = { "--target=wasm32-wasip1", "-mexec-model=command" };
+        if (opts.wasi) f = { "--target=wasm32-wasip1" };
         if (opts.debug) f.push_back("-O0"), f.push_back("-g");
         else {
             f.push_back(opts.opt_level >= 3 ? "-O3" : "-O2");
@@ -397,7 +397,7 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
     if (opts.wasi) {
         // The C stack grows toward address zero. Keep a page out of the
         // address space so a wrap just below zero traps in linear memory.
-        extra = { "-Wl,--stack-first,-z,stack-size=2097152,--max-memory=4294901760" };
+        extra = { "-mexec-model=command", "-Wl,--stack-first,-z,stack-size=2097152,--max-memory=4294901760" };
         if (!opts.dryrun) {
             wasm_output.emplace(exe);
             if (wasm_output->path.empty()) throw CompileError { cat("cannot stage ", exe) };

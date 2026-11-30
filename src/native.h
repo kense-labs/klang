@@ -669,7 +669,7 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     for (auto &d : p.cdefines) flags.push_back(cat(msvc ? "/D" : "-D", d));
     for (auto &f : msvc ? p.cflags_msvc : p.cflags_cc) flags.push_back(f);
     #ifndef _WIN32
-        if (!msvc) flags.push_back("-fPIC");
+        if (!msvc && !b.opts.wasi) flags.push_back("-fPIC");
     #endif
     vector<string> objects;
     for (auto &src : p.csources) {
@@ -707,7 +707,7 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
         // is what the compiler knows as a builtin with another shape.
         vector<string> symflags = { msvc ? "/w" : "-w" };
         #ifndef _WIN32
-            if (!msvc) symflags.push_back("-fPIC");
+            if (!msvc && !b.opts.wasi) symflags.push_back("-fPIC");
         #endif
         if (!b.CompileObject(symsrc, symobj, cat("compiling the symbol table of the package ", p.name),
                              cat(dir, "/k_symbols.cc.log"), symflags))
