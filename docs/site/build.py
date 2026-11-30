@@ -68,7 +68,7 @@ SOURCES = sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
                  for p in glob.glob(os.path.join(ROOT, "samples", "*.k")))
 SOURCES.append("LICENSE")
 COPIES = sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
-                for pat in ("*.png", "*.svg")
+                for pat in ("*.png", "*.svg", "*.ico")
                 for p in glob.glob(os.path.join(ROOT, "docs", "logo", pat)))
 for pattern in ("*.png", "svg/*.svg", "svg/zh/*.svg"):
     COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
@@ -877,10 +877,31 @@ def main():
             build_page(src_rel, out_rel, out_dir, a.pandoc, groups)
     for src_rel in SOURCES:
         build_source_page(src_rel, out_dir, a.pandoc, groups)
+    favicon_link_tag = (
+        '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'6 6 52 52\' fill=\'none\'%3E'
+        '%3Cstyle%3E.s%7Bfill:%2318181B%7D.c%7Bfill:%2352525B%7D.t%7Bfill:%233F3F46%7D.b%7Bfill:%2309090B%7D.f%7Bfill:%23000%7D'
+        '@media(prefers-color-scheme:dark)%7B.s%7Bfill:%2371717A%7D.c%7Bfill:%23D4D4D8%7D.t%7Bfill:%23A1A1AA%7D.b%7Bfill:%2352525B%7D.f%7Bfill:%2318181B%7D%7D%3C/style%3E'
+        '%3Cpath class=\'s\' d=\'M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z\'/%3E'
+        '%3Cpath class=\'c\' d=\'M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z\'/%3E'
+        '%3Cpath class=\'t\' d=\'M23 29.5 40.5 9H52.5L33.5 31.5H23Z\'/%3E'
+        '%3Cpath class=\'b\' d=\'M32.5 29.5 53.5 55H40.5L23 34V29.5Z\'/%3E'
+        '%3Cpath class=\'f\' d=\'m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z\'/%3E'
+        '%3Cpath fill=\'%23FFF\' d=\'m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z\'/%3E%3C/svg%3E">'
+    )
     for rel in COPIES:
         dst = os.path.join(out_dir, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy(os.path.join(ROOT, rel), dst)
+        if rel.endswith(".html") and rel.startswith("docs/html/"):
+            with open(dst, encoding="utf-8") as hf:
+                htxt = hf.read()
+            if 'rel="icon"' not in htxt and "</head>" in htxt:
+                htxt = htxt.replace("</head>", favicon_link_tag + "</head>", 1)
+                with open(dst, "w", encoding="utf-8", newline="\n") as hf:
+                    hf.write(htxt)
+    ico_src = os.path.join(ROOT, "docs", "logo", "favicon.ico")
+    if os.path.exists(ico_src):
+        shutil.copy(ico_src, os.path.join(out_dir, "favicon.ico"))
     generate_dark_svgs(out_dir)
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
     print("built %d pages and %d source pages into %s" % (len(PAGES), len(SOURCES), out_dir))
