@@ -7,6 +7,7 @@ and CLI driver options in parallel with strict assertions on exit codes and outp
 """
 import concurrent.futures
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -2350,10 +2351,14 @@ fn main() {
     expect_cli("stack_bad", ["--stack-reserve", "0", "-o", str(td / "st2.c"), str(exp_k)], False)
 
     # 4. --target wasm32-wasip1 MSVC-style cc path error
-    fake_cl = td / "cl.exe"
-    fake_cl.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_cl.chmod(0o755)
-    expect_cli("wasi_msvc_cc", ["build", "--target", "wasm32-wasip1", "--cc", str(fake_cl), str(exp_k)], False, "MSVC-style")
+    if os.name == "nt":
+        msvc_cc = "clang-cl" if shutil.which("clang-cl") else "msvc"
+        expect_cli("wasi_msvc_cc", ["build", "--target", "wasm32-wasip1", "--cc", msvc_cc, str(exp_k)], False, "MSVC-style")
+    else:
+        fake_cl = td / "cl.exe"
+        fake_cl.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_cl.chmod(0o755)
+        expect_cli("wasi_msvc_cc", ["build", "--target", "wasm32-wasip1", "--cc", str(fake_cl), str(exp_k)], False, "MSVC-style")
 
     # 5. Missing stdlib diagnostic (src/program.h)
     imp_std = td / "imp_std.k"

@@ -5,6 +5,7 @@
 #include "utils.h"
 #include "subproc.h"
 #include "progress.h"
+#include <condition_variable>
 
 #ifdef _MSC_VER
     #pragma warning(push, 0)
@@ -29,8 +30,20 @@
 
 namespace klang {
 
+#ifdef _WIN32
+static void SuppressWin32ErrorDialogs() {
+    static once_flag once;
+    call_once(once, [] {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    });
+}
+#endif
+
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool echo,
-                         string *captured_stderr) {
+                         string *captured_stderr, int timeout_ms) {
+    #ifdef _WIN32
+        SuppressWin32ErrorDialogs();
+    #endif
     ProcessResult r;
     vector<const char *> args;
     for (auto &a : argv) args.push_back(a.c_str());
@@ -60,6 +73,27 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
     // it may wait for input before it prints anything or exits.
     fclose(p.stdin_file);
     p.stdin_file = nullptr;
+    mutex wd_mu;
+    condition_variable wd_cv;
+    bool wd_done = false;
+    bool timed_out = false;
+    thread watchdog;
+    if (timeout_ms > 0) watchdog = thread([&] {
+        unique_lock<mutex> lk(wd_mu);
+        if (!wd_cv.wait_for(lk, chrono::milliseconds(timeout_ms), [&] { return wd_done; })) {
+            timed_out = true;
+            subprocess_terminate(&p);
+        }
+    });
+    struct WatchdogJoin {
+        mutex &m; condition_variable &cv; bool &done; thread &t;
+        ~WatchdogJoin() {
+            if (!t.joinable()) return;
+            { lock_guard<mutex> lk(m); done = true; }
+            cv.notify_all();
+            t.join();
+        }
+    } wd_guard { wd_mu, wd_cv, wd_done, watchdog };
     thread drain;
     struct DrainJoin {
         thread &t;
@@ -78,10 +112,15 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
         ProgressOutput(buf, n);
     }
     if (drain.joinable()) drain.join();
+    if (watchdog.joinable()) {
+        { lock_guard<mutex> lk(wd_mu); wd_done = true; }
+        wd_cv.notify_all();
+        watchdog.join();
+    }
     int code = -1;
     if (subprocess_join(&p, &code)) code = -1;
     subprocess_destroy(&p);
-    r.code = code;
+    r.code = timed_out ? -1 : code;
     return r;
 }
 
@@ -367,6 +406,9 @@ PipeProcess::~PipeProcess() {
 }
 
 bool PipeProcess::Start(const vector<string> &argv, const string &cwd, string &err) {
+    #ifdef _WIN32
+        SuppressWin32ErrorDialogs();
+    #endif
     if (argv.empty()) {
         err = "empty command";
         return false;

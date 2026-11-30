@@ -68,10 +68,6 @@ jobs:
           CC: ${{ matrix.cc }}
           CXX: ${{ matrix.cxx }}
         run: |
-          EXTRA_ARGS=()
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            EXTRA_ARGS+=("-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH")
-          fi
           cmake -S . -B build-cov -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DK_ENABLE_COVERAGE=ON \
@@ -81,8 +77,7 @@ jobs:
             -DK_BUILD_CORDIS_TESTS=ON \
             -DK_BUILD_CORDIS_SOURCE=ON \
             -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
-            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
-            "${EXTRA_ARGS[@]}"
+            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }}
 
       - name: Build all targets
         shell: bash

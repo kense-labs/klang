@@ -22,7 +22,7 @@ struct ProcessResult {
 // live line (progress.h) sees it.
 // A separate stderr capture keeps stdout usable as a machine-readable stream.
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd = "", bool echo = false,
-                         string *captured_stderr = nullptr);
+                         string *captured_stderr = nullptr, int timeout_ms = 0);
 
 // The full path of the program `name` on PATH, or on `path` (a list in PATH's
 // form) where that is given, or "" when there is none. On Windows a name

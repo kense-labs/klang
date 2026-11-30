@@ -4,6 +4,10 @@ project(klang C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_definitions(_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
+endif()
+
 # One C runtime for the compiler, TinyCC, SDL and the gfx library, and the
 # one `cl game.c` links by default, so a program can link the same archives.
 # The non-debug variant even in Debug builds: a /MTd archive does not link

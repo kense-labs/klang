@@ -144,17 +144,22 @@ inline string TrimSpace(string_view s) {
 
 inline bool CanRunLldbDap(const string &p) {
     if (p.empty() || !FileExists(p)) return false;
-    auto r = RunProcess({ p, "--help" });
+    auto r = RunProcess({ p, "--help" }, "", false, nullptr, 2000);
     return r.started && r.code == 0;
 }
 
 inline string FindLldbDap(const string &override_path) {
     if (K_FAULT_INJECT("dap.no_lldb_dap")) return {};
-    auto check = [](const string &p) -> string {
+    unordered_set<string> tried;
+    auto can_run = [&](const string &p) -> bool {
+        if (p.empty() || !tried.insert(p).second) return false;
+        return CanRunLldbDap(p);
+    };
+    auto check = [&](const string &p) -> string {
         if (p.empty()) return {};
-        if (FileExists(p)) return CanRunLldbDap(p) ? p : string {};
+        if (FileExists(p)) return can_run(p) ? p : string {};
         auto resolved = FindOnPath(p);
-        return (!resolved.empty() && CanRunLldbDap(resolved)) ? resolved : string {};
+        return (!resolved.empty() && can_run(resolved)) ? resolved : string {};
     };
     if (auto p = check(override_path); !p.empty()) return p;
     if (auto env = getenv("K_LLDB_DAP"); env && *env) {
@@ -165,7 +170,7 @@ inline string FindLldbDap(const string &override_path) {
             auto r = RunProcess({ "xcrun", "--find", "lldb-dap" });
             if (r.started && r.code == 0) {
                 auto p = TrimSpace(r.output);
-                if (!p.empty() && CanRunLldbDap(p)) return p;
+                if (!p.empty() && can_run(p)) return p;
             }
         }
     #endif
@@ -174,7 +179,7 @@ inline string FindLldbDap(const string &override_path) {
     #ifdef _WIN32
         for (auto cand : { "C:\\Program Files\\LLVM\\bin\\lldb-dap.exe",
                            "C:\\Program Files\\LLVM\\bin\\lldb-vscode.exe" })
-            if (CanRunLldbDap(cand)) return cand;
+            if (can_run(cand)) return cand;
     #else
         for (auto cand : { "/Applications/Xcode.app/Contents/Developer/usr/bin/lldb-dap",
                            "/Library/Developer/CommandLineTools/usr/bin/lldb-dap",
@@ -182,7 +187,7 @@ inline string FindLldbDap(const string &override_path) {
                            "/usr/local/opt/llvm/bin/lldb-dap",
                            "/usr/bin/lldb-dap",
                            "/usr/bin/lldb-vscode" })
-            if (CanRunLldbDap(cand)) return cand;
+            if (can_run(cand)) return cand;
     #endif
     return {};
 }

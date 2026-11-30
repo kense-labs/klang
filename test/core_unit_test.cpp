@@ -391,6 +391,11 @@ static void TestProcessAndSharedLib(const filesystem::path &tmp) {
         // Destructor cleans up unwaited running child
         PipeProcess unwaited;
         Require(unwaited.Start({ "/bin/sh", "-c", "sleep 30" }, "", err), cat("PipeProcess sleep: ", err));
+        // RunProcess timeout terminates stalled child cleanly
+        auto tr = RunProcess({ "/bin/sh", "-c", "sleep 10" }, "", false, nullptr, 50);
+        Require(tr.started && tr.code == -1, "RunProcess timeout returns -1");
+        auto okr = RunProcess({ "/bin/sh", "-c", "echo hi" }, "", false, nullptr, 5000);
+        Require(okr.started && okr.code == 0, "RunProcess within timeout succeeds");
     }
     #endif
     // FileLock error on non-existent parent directory
