@@ -236,6 +236,8 @@ fn main() {
                 raise RuntimeError(f"built --debug exe: exit {r.returncode}, out={r.stdout!r}\n{r.stderr}")
 
             lldb = shutil.which("lldb")
+            if lldb and run([lldb, "--version"], root, timeout=15).returncode != 0:
+                lldb = None
             if lldb:
                 r = run([
                     lldb, "-b",

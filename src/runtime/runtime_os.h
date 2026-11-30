@@ -965,6 +965,10 @@ K_API void k_os_flush_stdout(void) { fflush(stdout); }
 #define k_os_lock_stdin() _lock_file(stdin)
 #define k_os_unlock_stdin() _unlock_file(stdin)
 #define k_os_getc_stdin() _getc_nolock(stdin)
+#elif defined(__wasi__)
+#define k_os_lock_stdin() ((void)0)
+#define k_os_unlock_stdin() ((void)0)
+#define k_os_getc_stdin() fgetc(stdin)
 #else
 #define k_os_lock_stdin() flockfile(stdin)
 #define k_os_unlock_stdin() funlockfile(stdin)
