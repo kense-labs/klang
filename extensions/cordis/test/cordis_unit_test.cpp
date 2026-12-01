@@ -235,11 +235,15 @@ static void TestGatewayNet() {
 
     // 4b. Write to closed peer -> EPIPE/ECONNRESET (!WouldBlock -> K_GATEWAY_CLOSED) and full send buffer -> deadline
     auto writer_cli = ConnectLoopback(sport);
+    int rcvbuf = 4096;
+    setsockopt(writer_cli, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char *>(&rcvbuf), sizeof rcvbuf);
     auto wconn = k_gateway_accept_v1(small_l);
     Require(k_gateway_connected_v1(wconn) == 1, "wconn accepted");
     // Saturate send buffer without client reading so Transfer hits POLLOUT + deadline -> K_GATEWAY_CLOSED (offset > 0)
     std::vector<uint8_t> big(4 * 1024 * 1024, 0x55);
-    auto wr = k_gateway_write_v1(wconn, { big.data(), (int64_t)big.size() });
+    int32_t wr = K_GATEWAY_OK;
+    for (int attempt = 0; attempt < 8 && wr == K_GATEWAY_OK; ++attempt)
+        wr = k_gateway_write_v1(wconn, { big.data(), (int64_t)big.size() });
     Require(wr == K_GATEWAY_CLOSED || wr == K_GATEWAY_DEADLINE, "stalled big write times out");
     CloseSock(writer_cli);
     k_gateway_close_connection_v1(wconn);

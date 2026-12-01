@@ -160,7 +160,9 @@ def check_tools_coverage(exe: Path):
             run_k(exe, ["toolchain", "--json"], env=env_vcvars)
 
             # 4. Default --shared .dll output path in src/build.h (L394-395)
-            r_sh = run_k(exe, ["build", "--shared", "--dry-run", str(prog)], env=env)
+            sh_prog = root / "sh_lib.k"
+            sh_prog.write_text("export fn add(a i64, b i64) i64 {\n    return a + b\n}\n", encoding="utf-8")
+            r_sh = run_k(exe, ["build", "--shared", "--dry-run", str(sh_prog)], env=env)
             assert r_sh.returncode == 0, r_sh
 
         # 3. `k cache` subcommands: stats (human + --json), managed native dep files (L79-80),

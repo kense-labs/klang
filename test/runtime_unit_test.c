@@ -1687,7 +1687,7 @@ static void test_runtime_win32(void) {
         chk(ch != NULL, "win child slot");
         WaitForSingleObject(ch->proc, 5000);
         CloseHandle(ch->proc);
-        ch->proc = INVALID_HANDLE_VALUE;
+        ch->proc = NULL;
         chk(k_os_wait((uint64_t)cid) == -1, "win wait failed -> -1");
         ch->proc = CreateEventW(NULL, TRUE, TRUE, NULL);
         k_os_child_close((uint64_t)cid);

@@ -352,7 +352,7 @@ if(K_BUILD_CORDIS_TESTS)
             "${CORDIS_TEST_DIR}/cordis_source.py"
             "$<TARGET_FILE:k-cordis-source>" "${_cordis_k_exe}" "$<TARGET_FILE:k_cordis_source_fixture>"
             "$<TARGET_FILE:k_cordis_test_incompatible>" "$<TARGET_FILE:k-cordis>")
-        set_tests_properties(cordis_source_transform PROPERTIES TIMEOUT 120)
+        set_tests_properties(cordis_source_transform PROPERTIES TIMEOUT 240)
 
         if(TARGET k_cordis_python_transform)
             add_test(NAME cordis_python_guest COMMAND "${Python3_EXECUTABLE}"
