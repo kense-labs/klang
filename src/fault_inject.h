@@ -12,9 +12,38 @@
 extern "C" {
 #endif
 
+#ifdef _WIN32
+#ifndef GetEnvironmentVariable
+__declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(
+    const char *lpName, char *lpBuffer, unsigned long nSize);
+#endif
+#endif
+
 static inline int k_fault_inject_match(const char *tag) {
+    static char last_spec[512];
+    static struct { char name[96]; int hits; } slots[64];
+    static int slot_count = 0;
+#ifdef _WIN32
+    char env_buf[512];
+    unsigned long env_len = GetEnvironmentVariableA("K_TEST_FAULT_INJECT", env_buf,
+                                                    (unsigned long)sizeof(env_buf));
+    const char *spec = (env_len > 0 && env_len < (unsigned long)sizeof(env_buf)) ? env_buf : NULL;
+#else
     const char *spec = getenv("K_TEST_FAULT_INJECT");
-    if (!spec || !*spec || !tag || !*tag) return 0;
+#endif
+    if (!spec || !*spec) {
+        last_spec[0] = '\0';
+        slot_count = 0;
+        return 0;
+    }
+    if (!tag || !*tag) return 0;
+    if (strcmp(last_spec, spec) != 0) {
+        size_t slen = strlen(spec);
+        if (slen >= sizeof(last_spec)) slen = sizeof(last_spec) - 1;
+        memcpy(last_spec, spec, slen);
+        last_spec[slen] = '\0';
+        slot_count = 0;
+    }
     size_t tlen = strlen(tag);
     const char *p = spec;
     while (*p) {
@@ -25,15 +54,12 @@ static inline int k_fault_inject_match(const char *tag) {
         if (nlen == tlen && memcmp(p, tag, tlen) == 0) {
             if (!colon) return 1;
             int want = atoi(colon + 1);
-            static struct { const char *spec_ptr; char name[96]; int hits; } slots[64];
-            static int slot_count = 0;
             for (int i = 0; i < slot_count; ++i) {
-                if (slots[i].spec_ptr == spec && strcmp(slots[i].name, tag) == 0)
+                if (strcmp(slots[i].name, tag) == 0)
                     return ++slots[i].hits == want;
             }
             if (slot_count < 64 && tlen < sizeof(slots[0].name)) {
                 int idx = slot_count++;
-                slots[idx].spec_ptr = spec;
                 memcpy(slots[idx].name, tag, tlen + 1);
                 slots[idx].hits = 1;
                 return want == 1;

@@ -1487,8 +1487,13 @@ static DWORD WINAPI win_named_pipe_server(LPVOID arg) {
     BOOL conn = ConnectNamedPipe(hp, NULL) || GetLastError() == ERROR_PIPE_CONNECTED;
     if (conn) {
         char buf[8] = { 0 };
-        DWORD got = 0;
-        if (ReadFile(hp, buf, 4, &got, NULL) && got == 4) {
+        DWORD total = 0;
+        while (total < 4) {
+            DWORD got = 0;
+            if (!ReadFile(hp, buf + total, 4 - total, &got, NULL) || got == 0) break;
+            total += got;
+        }
+        if (total == 4) {
             Sleep(15);
             DWORD put = 0;
             WriteFile(hp, "PONG", 4, &put, NULL);

@@ -26,6 +26,13 @@
 #include <crtdbg.h>
 #endif
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include <cstdlib>
 #else
 #include <arpa/inet.h>
@@ -45,6 +52,7 @@ static void Require(bool ok, const std::string &msg) {
 static void SetEnvVar(const char *k, const char *v) {
 #ifdef _WIN32
     _putenv_s(k, v ? v : "");
+    SetEnvironmentVariableA(k, v && *v ? v : nullptr);
 #else
     if (v) setenv(k, v, 1);
     else unsetenv(k);
@@ -54,6 +62,7 @@ static void SetEnvVar(const char *k, const char *v) {
 static void UnsetEnvVar(const char *k) {
 #ifdef _WIN32
     _putenv_s(k, "");
+    SetEnvironmentVariableA(k, nullptr);
 #else
     unsetenv(k);
 #endif

@@ -3,6 +3,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+static int mock_env_get(const char *name, char *buf, size_t cap) {
+#ifdef _WIN32
+    DWORD n = GetEnvironmentVariableA(name, buf, (DWORD)cap);
+    return n > 0 && n < (DWORD)cap;
+#else
+    const char *v = getenv(name);
+    if (!v || !*v) return 0;
+    size_t n = strlen(v);
+    if (n >= cap) return 0;
+    memcpy(buf, v, n + 1);
+    return 1;
+#endif
+}
 
 struct k_inference_request {
     float value;
@@ -37,9 +55,10 @@ static void mock_task_finish(void *frame, k_task_state status, bool started) {
 }
 
 static int32_t mock_start(void **state) {
-    if (getenv("K_MOCK_INF_FAIL_START")) return 1;
-    if (const char *mut = getenv("K_MOCK_INF_MUTATE_MODEL")) {
-        if (FILE *f = fopen(mut, "ab")) { fputc('!', f); fclose(f); }
+    char env_buf[1024];
+    if (mock_env_get("K_MOCK_INF_FAIL_START", env_buf, sizeof env_buf)) return 1;
+    if (mock_env_get("K_MOCK_INF_MUTATE_MODEL", env_buf, sizeof env_buf)) {
+        if (FILE *f = fopen(env_buf, "ab")) { fputc('!', f); fclose(f); }
     }
     mock_state *s = (mock_state *)calloc(1, sizeof(mock_state));
     if (!s) return 1;
