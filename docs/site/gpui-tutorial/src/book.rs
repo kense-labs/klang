@@ -4,6 +4,50 @@
 //! from the full K Language guide — written in relaxed, conversational Chinese with zero
 //! interview/exam framing.
 
+use crate::visuals::FigureId;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepBadge {
+    Story,
+    Concept,
+    Compare,
+    Lab,
+    Practice,
+}
+
+impl StepBadge {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Story => "故事图解",
+            Self::Concept => "原理图解",
+            Self::Compare => "图表对比",
+            Self::Lab => "互动实验",
+            Self::Practice => "实操小结",
+        }
+    }
+}
+
+/// Bespoke anime/picture-book illustration woven directly into a progressive chapter step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArtSpec {
+    pub slug: &'static str,
+    pub title: &'static str,
+    pub caption: &'static str,
+}
+
+/// One progressive illustrated step inside a chapter.
+#[derive(Clone, Copy)]
+pub struct BookStep {
+    pub short_label: &'static str,
+    pub badge: StepBadge,
+    pub art: Option<ArtSpec>,
+    pub figure: Option<FigureId>,
+    pub embed_stage: bool,
+    pub block_start: usize,
+    pub block_end: usize,
+    pub show_summary: bool,
+}
+
 #[derive(Clone, Copy)]
 pub enum BookBlock {
     /// Warm everyday-life opening story that builds intuition before introducing terms.
@@ -74,7 +118,7 @@ const CH00: &[BookBlock] = &[
         heading: "这套教程的三个原则",
         paragraphs: &["我们把整套学习过程拆成 16 个轻松的小章节，每一章都坚持同样的节奏："],
         bullets: &[
-            ("先讲生活故事，再亮专业名词", "绝不让你死记硬背任何概念，每个核心设计都配一个 30 秒看懂的生活类比，再加上顶部的可视化互动实验。"),
+            ("先讲生活故事，再亮专业名词", "绝不让你死记硬背任何概念，每一步都配一张定制图解与 30 秒看懂的生活类比，再加上穿插其中的可操作互动实验。"),
             ("每个专业名词都配「名词翻译器」", "遇到任何看不懂的词，直接点右边卡片里的词条，立刻弹出大白话解释和生活例子。"),
             ("100% 对齐真实的 K 语言（.k）", "这里每一行代码、每一个性能数字和底层原理都来自真实的 K 编译器，右边小终端里可以随时修改、运行、单步看变化。"),
         ],
@@ -680,6 +724,351 @@ const CH15: &[BookBlock] = &[
     },
     BookBlock::Callout {
         title: "收官综合实战：班级成绩单分析器",
-        body: "右侧小终端里是一份完整可运行的 K 实战程序：把一路学到的多行字符串、结构体、可增长数据栈、split_once 解析、尾随块排序 sort 和 format_flt 串在了一起。给它加上第 5 位 100 分同学，亲自跑出完整榜单吧！",
+        body: "右侧终端里是一份完整可运行的 K 实战程序：把一路学到的多行字符串、结构体、可增长数据栈、split_once 解析、尾随块排序 sort 和 format_flt 串在了一起。给它加上第 5 位 100 分同学，亲自跑出完整榜单吧！",
     },
+];
+
+/// Return the progressive step-by-step illustrated sequence for chapter `idx` (0..16).
+pub fn chapter_steps(idx: usize) -> &'static [BookStep] {
+    match idx {
+        0 => STEPS_00,
+        1 => STEPS_01,
+        2 => STEPS_02,
+        3 => STEPS_03,
+        4 => STEPS_04,
+        5 => STEPS_05,
+        6 => STEPS_06,
+        7 => STEPS_07,
+        8 => STEPS_08,
+        9 => STEPS_09,
+        10 => STEPS_10,
+        11 => STEPS_11,
+        12 => STEPS_12,
+        13 => STEPS_13,
+        14 => STEPS_14,
+        _ => STEPS_15,
+    }
+}
+
+const fn art(slug: &'static str, title: &'static str, caption: &'static str) -> Option<ArtSpec> {
+    Some(ArtSpec {
+        slug,
+        title,
+        caption,
+    })
+}
+
+const fn step(
+    short_label: &'static str,
+    badge: StepBadge,
+    art: Option<ArtSpec>,
+    figure: Option<FigureId>,
+    embed_stage: bool,
+    block_start: usize,
+    block_end: usize,
+    show_summary: bool,
+) -> BookStep {
+    BookStep {
+        short_label,
+        badge,
+        art,
+        figure,
+        embed_stage,
+        block_start,
+        block_end,
+        show_summary,
+    }
+}
+
+const STEPS_00: &[BookStep] = &[
+    step(
+        "写给新手",
+        StepBadge::Story,
+        art("ch00_welcome", "漫画导览 · 用生活画面学透计算机", "把空走廊苹果、储物柜门牌和写字楼物业装进脑海，底层原理自然一看就通。"),
+        Some(FigureId::BookVsLife),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("三步学法", StepBadge::Concept, None, Some(FigureId::ThreeStepLoop), false, 1, 2, false),
+    step("路线地图", StepBadge::Lab, None, None, true, 2, 3, false),
+    step("开始出发", StepBadge::Practice, None, None, false, 3, 4, true),
+];
+
+const STEPS_01: &[BookStep] = &[
+    step(
+        "后厨三件套",
+        StepBadge::Story,
+        art("ch01_kitchen", "漫画故事 · 后厨里的 CPU、内存与冷库", "左：切菜飞快的大厨（CPU）；中：伸手即拿的储物柜（内存 RAM）；右：楼下大冷库（硬盘 SSD）。"),
+        Some(FigureId::KitchenHardware),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("门牌与纸条", StepBadge::Concept, None, Some(FigureId::CopyVsRef), false, 1, 2, false),
+    step(
+        "栈 vs 堆",
+        StepBadge::Compare,
+        art("ch01_stack_heap", "漫画对照 · 一摞盘子（栈）vs 自助大仓库（堆）", "左：栈只从顶上放和拿，极快且绝不遗漏；右：堆里满地空隙，找空位与退租又慢又易错。"),
+        Some(FigureId::StackVsHeap),
+        false,
+        2,
+        4,
+        false,
+    ),
+    step("互动实验", StepBadge::Lab, None, None, true, 4, 4, false),
+    step("缓存与小结", StepBadge::Practice, None, Some(FigureId::CacheLine), false, 4, 5, true),
+];
+
+const STEPS_02: &[BookStep] = &[
+    step(
+        "三大惨案与 GC",
+        StepBadge::Story,
+        art("ch02_gc_cleaner", "漫画现场 · 保洁阿姨（GC）突然喊「全体定住！」", "传统 GC 扫地时会让所有工作瞬间停摆（STW 卡顿）；K 语言直接用专属数据栈彻底省掉保洁阿姨。"),
+        Some(FigureId::HeapDisasters),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("四大流派", StepBadge::Compare, None, Some(FigureId::FourSchools), false, 1, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, false),
+    step("编译安检", StepBadge::Practice, None, Some(FigureId::CompileVsRuntime), false, 3, 4, true),
+];
+
+const STEPS_03: &[BookStep] = &[
+    step(
+        "写字楼物业",
+        StepBadge::Story,
+        art("ch03_office", "漫画剖面 · 写字楼里的内核、进程、线程与协程", "底层物业中控（内核）掌握硬件钥匙；楼上独立上锁的套间是进程，同屋协作的是线程，一人统筹多事的是协程。"),
+        Some(FigureId::RingPrivilege),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("进程与协程", StepBadge::Compare, None, Some(FigureId::ProcThreadCoro), false, 1, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, false),
+    step("零锁根治", StepBadge::Concept, None, Some(FigureId::LockVsIsolation), false, 3, 4, false),
+    step("虚拟内存", StepBadge::Practice, None, Some(FigureId::VirtualMemory), false, 4, 5, true),
+];
+
+const STEPS_04: &[BookStep] = &[
+    step(
+        "永不搬家",
+        StepBadge::Story,
+        art("ch04_corridor", "漫画核心 · 挤柜子大搬家 vs 专属空走廊摆苹果", "上：邻居挡路被迫搬家，旧门牌纸条当场作废；下：K 的空走廊一直往后摆，1 号红苹果原地永不搬家！"),
+        Some(FigureId::RelocVsCorridor),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("按需占内存", StepBadge::Concept, None, Some(FigureId::VirtualPages), false, 1, 2, false),
+    step(
+        "1 指令清零",
+        StepBadge::Concept,
+        art("ch04_sp_rewind", "漫画原理 · SP 进度滑块一步退回，瞬间清零", "离开大括号 } 时不用逐个销毁百万元素，只需把滑块「唰」地推回起点——1 条指令搞定！"),
+        Some(FigureId::SpRewind),
+        false,
+        2,
+        4,
+        false,
+    ),
+    step("互动实验", StepBadge::Lab, None, None, true, 4, 4, false),
+    step("对比与小结", StepBadge::Practice, None, None, false, 4, 5, true),
+];
+
+const STEPS_05: &[BookStep] = &[
+    step(
+        "内联实测",
+        StepBadge::Compare,
+        art("ch05_inline_biscuit", "漫画对比 · 满仓库扯红线找箱子 vs 一整盒紧致便当", "左：传统语言靠指针满屋来回跳；右：K 把嵌套数据紧紧平铺在同一块内存里，CPU 一次全抓进缓存。"),
+        Some(FigureId::ScatterVsInline),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step("4 种体型", StepBadge::Concept, None, Some(FigureId::SizeClasses), false, 2, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, false),
+    step("显式拷贝", StepBadge::Practice, None, Some(FigureId::ExplicitCopy), false, 3, 5, true),
+];
+
+const STEPS_06: &[BookStep] = &[
+    step(
+        "7 种收纳盒",
+        StepBadge::Compare,
+        art("ch06_strawberries", "漫画对照 · 别开重型卡车只装三颗草莓！", "左：万金油大箱子装小数太沉重；右：K 备齐鸡蛋盒、铅笔盒、封口袋与伸缩车队，按需挑选零浪费。"),
+        Some(FigureId::SevenBrackets),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step(
+        "零拷贝切片",
+        StepBadge::Concept,
+        art("ch06_slice_window", "漫画巧思 · 透明取景框框出中间三盏灯笼", "切片只记录起点和长度，不剪断也不复印原数组里的任何一个字节——切一整本书都是零拷贝！"),
+        Some(FigureId::ZeroCopySlice),
+        false,
+        2,
+        4,
+        false,
+    ),
+    step("互动实验", StepBadge::Lab, None, None, true, 4, 4, false),
+    step("速记与小结", StepBadge::Practice, None, Some(FigureId::StackOccupancy), false, 4, 5, true),
+];
+
+const STEPS_07: &[BookStep] = &[
+    step(
+        "借书条铁律",
+        StepBadge::Story,
+        art("ch07_library_slip", "漫画铁律 · 图书馆要关门了，旧借书条不许带出去", "书架马上要推走清空，管理员在门口及时拦下仍攥着旧门牌纸条的读者——编译器正是这样防悬垂引用！"),
+        Some(FigureId::LibraryReturn),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("隐形根标签", StepBadge::Concept, None, Some(FigureId::RootInference), false, 1, 2, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 2, 2, false),
+    step("按根单态化", StepBadge::Concept, None, Some(FigureId::RootMonomorph), false, 2, 3, false),
+    step("双倍减负", StepBadge::Practice, None, Some(FigureId::NoExclusiveBorrow), false, 3, 4, true),
+];
+
+const STEPS_08: &[BookStep] = &[
+    step("零配置起步", StepBadge::Concept, None, Some(FigureId::ZeroConfigCmd), false, 0, 2, false),
+    step(
+        "guard/defer",
+        StepBadge::Concept,
+        art("ch08_guard_defer", "漫画流程 · 门口保安 guard 与下班必扫 defer", "门口保安先拦掉不合法输入，屋里小助手记着在离开时自动关灯锁门——代码平直又绝不漏清理。"),
+        Some(FigureId::GuardDeferFlow),
+        false,
+        2,
+        4,
+        false,
+    ),
+    step("互动实验", StepBadge::Lab, None, None, true, 4, 4, false),
+    step("非负 % 小结", StepBadge::Practice, None, Some(FigureId::EuclidMod), false, 4, 5, true),
+];
+
+const STEPS_09: &[BookStep] = &[
+    step(
+        "双尺寸枚举",
+        StepBadge::Compare,
+        art("ch09_enum_boxes", "漫画对照 · 全发特大空纸箱 vs 量体裁衣小包装", "左：传统枚举全按最大件发箱，94% 装空气；右：K 的 Shape.. 按真实体型紧贴排布，内存立省 4 倍。"),
+        Some(FigureId::FixedVsVarEnum),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step("4B 相对引用", StepBadge::Concept, None, Some(FigureId::RelOffset4B), false, 2, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, false),
+    step("零虚表分派", StepBadge::Practice, None, Some(FigureId::DispatchNoVtable), false, 3, 4, true),
+];
+
+const STEPS_10: &[BookStep] = &[
+    step(
+        "寄存柜对象池",
+        StepBadge::Story,
+        art("ch10_lockers", "漫画机制 · 商场寄存柜循环复用（slot_pool）", "腾空的柜子不拆掉，只登记在空闲表里立刻把钥匙交给下一位——O(1) 复用且底层内存永不悬空。"),
+        Some(FigureId::SlotPoolCycle),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step(
+        "直达电梯报错",
+        StepBadge::Concept,
+        art("ch10_elevator", "漫画对比 · 爬 8 层楼梯层层传话 vs 一键直达 1 楼前台", "左：传统每层写满 if err / ? 层层转交；右：K 的 return ... from 坐直达电梯一步落回外层入口。"),
+        Some(FigureId::ReturnFromElevator),
+        false,
+        2,
+        4,
+        false,
+    ),
+    step("互动实验", StepBadge::Lab, None, None, true, 4, 4, true),
+];
+
+const STEPS_11: &[BookStep] = &[
+    step(
+        "通用模具",
+        StepBadge::Story,
+        art("ch11_cookie_cutter", "漫画原理 · 通用饼干模具（上线前模具就收起来了）", "编译期用泛型模具压出整数、小数等专属真函数；真正端给用户运行时模具已收起，零运行开销。"),
+        Some(FigureId::CookieCutter),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step("递归与 Ctx&", StepBadge::Concept, None, Some(FigureId::RecursionCtx), false, 2, 4, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 4, 4, true),
+];
+
+const STEPS_12: &[BookStep] = &[
+    step(
+        "零锁线程",
+        StepBadge::Story,
+        art("ch12_workshops", "漫画架构 · 独立隔音工作间 + 分类传送带", "每条 thread_fn 独享一间独立工作室，不抢共用白板；靠小窗口传送带传扁平包裹，彻底告别锁与死锁。"),
+        Some(FigureId::ThreadConveyor),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("拍照存盘", StepBadge::Concept, None, Some(FigureId::ZeroCopyBytes), false, 1, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, false),
+    step("C 双向互调", StepBadge::Practice, None, Some(FigureId::CInterop), false, 3, 4, true),
+];
+
+const STEPS_13: &[BookStep] = &[
+    step(
+        "7 站流水线",
+        StepBadge::Compare,
+        art("ch13_factory", "漫画工厂 · 把人类菜谱变成高速芯片指令的流水线", "左侧放进手写 .k 菜谱，经过检查、裁剪、抛光与越界消除，右侧产出闪闪发亮的原生可执行程序。"),
+        Some(FigureId::CompilerPipeline),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step("三条路径", StepBadge::Concept, None, Some(FigureId::ThreeBackends), false, 2, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, false),
+    step("细节与小结", StepBadge::Practice, None, None, false, 3, 4, true),
+];
+
+const STEPS_14: &[BookStep] = &[
+    step(
+        "异步书签",
+        StepBadge::Story,
+        art("ch14_bookmark", "漫画比喻 · 给看到一半的小说夹张金书签（任务帧）", "等咖啡（网络回复）时不干坐着傻等：给当前进度夹张书签保存现场，先做别的活，回复一到原地续读！"),
+        Some(FigureId::AsyncBookmark),
+        false,
+        0,
+        1,
+        false,
+    ),
+    step("毫秒 LSP", StepBadge::Concept, None, Some(FigureId::LspLoop), false, 1, 2, false),
+    step("可插拔 Cordis", StepBadge::Concept, None, Some(FigureId::CordisBike), false, 2, 3, false),
+    step("互动实验", StepBadge::Lab, None, None, true, 3, 3, true),
+];
+
+const STEPS_15: &[BookStep] = &[
+    step(
+        "6 条真实取舍",
+        StepBadge::Compare,
+        art("ch15_capstone", "漫画收官 · 看清工程天平的取舍，恭喜学透 K 语言", "任何好设计都在天平两端精准平衡——理解了这 6 条边界与官方解法，你就能在实际工程里游刃有余。"),
+        Some(FigureId::TradeoffBalance),
+        false,
+        0,
+        2,
+        false,
+    ),
+    step("互动取舍看板", StepBadge::Lab, None, None, true, 2, 2, false),
+    step("收官实战", StepBadge::Practice, None, Some(FigureId::CapstoneFlow), false, 2, 3, true),
 ];

@@ -21,7 +21,37 @@ try {
 let running = false;
 let dark = readInitialDark();
 let accentPair = readInitialAccent();
-let start, set_preferences, set_accent, load_code, select_lesson, request_snapshot;
+let start, set_preferences, set_accent, load_code, select_lesson, set_illustration, request_snapshot;
+
+const loadedArt = new Set();
+const pendingArt = new Map();
+
+function pushIllustration(slug, bytes) {
+  if (!bytes || !bytes.length) return;
+  if (running && set_illustration) {
+    set_illustration(slug, bytes);
+    requestAnimationFrame(() => {
+      if (running) request_snapshot();
+    });
+  } else {
+    pendingArt.set(slug, bytes);
+  }
+}
+
+window.klangLoadArt = (slug) => {
+  if (!slug || loadedArt.has(slug)) return;
+  loadedArt.add(slug);
+  const artUrl = new URL(`./illustrations/${slug}.jpg`, import.meta.url);
+  fetch(artUrl)
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((buf) => {
+      if (buf) pushIllustration(slug, new Uint8Array(buf));
+    })
+    .catch(() => {});
+};
+
+// Preload Chapter 00's opening anime illustration right alongside WASM + font.
+window.klangLoadArt("ch00_welcome");
 
 function readInitialDark() {
   const hostTheme = frame?.ownerDocument.documentElement.dataset.theme;
@@ -80,6 +110,12 @@ window.klangTutorialReady = () => {
   }
   set_preferences(dark, motion.matches);
   set_accent(accentPair[0], accentPair[1]);
+  if (set_illustration && pendingArt.size > 0) {
+    for (const [slug, bytes] of pendingArt.entries()) {
+      set_illustration(slug, bytes);
+    }
+    pendingArt.clear();
+  }
   if (window !== parent) {
     parent.postMessage({ type: "klang-tutorial:ready" }, location.origin);
   }
@@ -130,7 +166,15 @@ try {
     fontDownload,
   ]);
   const { default: init } = mod;
-  ({ start, set_preferences, set_accent, load_code, select_lesson, request_snapshot } = mod);
+  ({
+    start,
+    set_preferences,
+    set_accent,
+    load_code,
+    select_lesson,
+    set_illustration,
+    request_snapshot,
+  } = mod);
   await init({ module_or_path: wasmDownload });
   start(dark, motion.matches, accentPair[0], accentPair[1], cjkBytes);
 } catch (error) {

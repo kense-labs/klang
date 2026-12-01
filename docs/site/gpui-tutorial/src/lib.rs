@@ -5,7 +5,16 @@ pub mod book;
 pub mod glossary;
 pub mod lessons;
 pub mod stage;
+pub mod visuals;
 pub mod vm;
+
+/// Ask the browser host to fetch an anime illustration JPEG asynchronously (no-op on native).
+pub fn request_art(slug: &str) {
+    #[cfg(target_family = "wasm")]
+    web::load_art_js(slug);
+    #[cfg(not(target_family = "wasm"))]
+    let _ = slug;
+}
 
 #[cfg(target_family = "wasm")]
 mod web {
@@ -31,12 +40,15 @@ mod web {
     #[wasm_bindgen(inline_js = "
         export function tutorialReady() { queueMicrotask(() => window.klangTutorialReady?.()); }
         export function editorRegion(x, y, w, h, up, down) { window.klangEditorScroll?.(x, y, w, h, up, down); }
+        export function loadArt(slug) { window.klangLoadArt?.(slug); }
     ")]
     extern "C" {
         #[wasm_bindgen(js_name = tutorialReady)]
         fn tutorial_ready();
         #[wasm_bindgen(js_name = editorRegion)]
         fn editor_region(x: f32, y: f32, w: f32, h: f32, up: bool, down: bool);
+        #[wasm_bindgen(js_name = loadArt)]
+        pub(crate) fn load_art_js(slug: &str);
     }
 
     fn apply_theme(dark: bool, reduced: bool, cx: &mut App) -> bool {
@@ -194,6 +206,19 @@ mod web {
     }
 
     #[wasm_bindgen]
+    pub fn set_illustration(slug: String, bytes: Vec<u8>) {
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |v, _, cx| {
+                        v.insert_illustration(slug, bytes, cx);
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
     pub fn request_snapshot() {
         HOST.with_borrow(|h| {
             if let Some(h) = h {
@@ -219,7 +244,77 @@ mod tests {
         assert_eq!(LESSONS.len(), 16);
         assert!(glossary::GLOSSARY.len() >= 70);
         for (idx, lesson) in LESSONS.iter().enumerate() {
-            for block in crate::book::chapter_blocks(idx) {
+            let blocks = crate::book::chapter_blocks(idx);
+            let steps = crate::book::chapter_steps(idx);
+            assert!(
+                steps.len() >= 3,
+                "Chapter {} should have at least 3 progressive steps",
+                lesson.num
+            );
+            let mut cursor = 0usize;
+            let mut stage_count = 0usize;
+            let mut summary_count = 0usize;
+            let mut art_count = 0usize;
+            for (s_i, st) in steps.iter().enumerate() {
+                if let Some(a) = st.art {
+                    art_count += 1;
+                    let art_path = format!(
+                        "{}/www/illustrations/{}.jpg",
+                        env!("CARGO_MANIFEST_DIR"),
+                        a.slug
+                    );
+                    let bytes = std::fs::read(&art_path)
+                        .unwrap_or_else(|e| panic!("Missing illustration `{art_path}`: {e}"));
+                    assert!(
+                        bytes.len() > 10_000 && bytes[0] == 0xFF && bytes[1] == 0xD8,
+                        "Illustration `{art_path}` is not a valid JPEG"
+                    );
+                }
+                assert_eq!(
+                    st.block_start, cursor,
+                    "Chapter {} step {} has non-contiguous block_start ({} != {})",
+                    lesson.num, s_i, st.block_start, cursor
+                );
+                assert!(
+                    st.block_end >= st.block_start && st.block_end <= blocks.len(),
+                    "Chapter {} step {} has invalid block range {}..{} (len {})",
+                    lesson.num,
+                    s_i,
+                    st.block_start,
+                    st.block_end,
+                    blocks.len()
+                );
+                cursor = st.block_end;
+                if st.embed_stage {
+                    stage_count += 1;
+                }
+                if st.show_summary {
+                    summary_count += 1;
+                }
+            }
+            assert_eq!(
+                cursor,
+                blocks.len(),
+                "Chapter {} progressive steps did not cover all {} blocks",
+                lesson.num,
+                blocks.len()
+            );
+            assert_eq!(
+                stage_count, 1,
+                "Chapter {} must embed its interactive simulator exactly once",
+                lesson.num
+            );
+            assert_eq!(
+                summary_count, 1,
+                "Chapter {} must show chapter summary once",
+                lesson.num
+            );
+            assert!(
+                art_count >= 1,
+                "Chapter {} must include at least one anime illustration",
+                lesson.num
+            );
+            for block in blocks {
                 if let crate::book::BookBlock::CodeSample { title, code, .. } = block {
                     let r = vm::run_k(code);
                     assert!(r.ok, "Chapter {} sample `{title}` failed: {:?}", lesson.num, r.error);
@@ -280,19 +375,28 @@ mod tests {
         window.simulate_resize(size(px(1240.), px(780.)));
         window.run_until_parked();
 
-        // Render every single lesson's visual stage in light & dark modes
+        // Render every lesson and step through every progressive beat + full-chapter mode
         for idx in 0..LESSONS.len() {
             window.update(|w, cx| {
                 view.update(cx, |v, cx| v.load_lesson(idx, w, cx));
             });
             window.run_until_parked();
+            let n_steps = crate::book::chapter_steps(idx).len();
+            for s in 1..n_steps {
+                window.update(|_, cx| {
+                    view.update(cx, |v, cx| v.go_step(s, cx));
+                });
+                window.run_until_parked();
+            }
         }
 
-        // Switch to dark mode and load an external snippet
+        // Switch to dark mode + full-chapter view and load an external snippet
         window.update(|w, cx| {
             Theme::global_mut(cx).set_mode(ThemeMode::Dark);
             cx.refresh_windows();
             view.update(cx, |v, cx| {
+                v.set_show_all_steps(true, cx);
+                v.load_lesson(1, w, cx);
                 v.load_external_code("fn main() {\n    print(\"你好，GPUI！\");\n}", w, cx);
             });
         });
