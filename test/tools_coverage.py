@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -105,6 +106,62 @@ def check_tools_coverage(exe: Path):
             r_bad_cfg = run_k(exe, ["toolchain"], env=env_cfg)
             assert r_bad_cfg.returncode != 0, r_bad_cfg
             (khome / "config").unlink()
+        elif os.name == "nt":
+            # Windows toolchain discovery paths in src/toolchain.h (L410-462) & src/build.h (L394-395)
+            fake_bin = root / "win_fake_cc"
+            fake_bin.mkdir()
+            (fake_bin / "cl.cmd").write_text(
+                "@echo Microsoft (R) C/C++ Optimizing Compiler Version 19.40.0\r\n", encoding="utf-8"
+            )
+            (fake_bin / "clang-cl.cmd").write_text("@echo clang version 19.0.0\r\n", encoding="utf-8")
+            (fake_bin / "gcc.cmd").write_text("@echo gcc (Fake) 14.1.0\r\n", encoding="utf-8")
+            (fake_bin / "cc.cmd").write_text("@echo cc (Fake) 1.0.0\r\n", encoding="utf-8")
+            empty_dir = root / "win_empty_dir"
+            empty_dir.mkdir()
+            fake_pf = root / "win_fake_pf"
+            llvm_bin = fake_pf / "LLVM" / "bin"
+            llvm_bin.mkdir(parents=True)
+            src_stub = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "where.exe"
+            if src_stub.is_file():
+                shutil.copy2(src_stub, llvm_bin / "clang.exe")
+
+            base_win_env = env.copy()
+            base_win_env.pop("K_CC", None)
+
+            # 1. msvc / clang-cl / gcc / cc found on PATH
+            env_path_cc = base_win_env.copy()
+            env_path_cc["PATH"] = str(fake_bin)
+            env_path_cc["ProgramFiles(x86)"] = str(empty_dir)
+            for req_cc in ("msvc", "clang-cl", "gcc", "cc"):
+                ec = env_path_cc.copy()
+                ec["K_CC"] = req_cc
+                r = run_k(exe, ["toolchain", "--json"], env=ec)
+                assert r.returncode == 0, (req_cc, r)
+
+            # 2. clang found in VS LLVM (if installed) and in ProgramFiles\LLVM\bin\clang.exe
+            env_vs_clang = base_win_env.copy()
+            env_vs_clang["PATH"] = str(empty_dir)
+            env_vs_clang["K_CC"] = "clang"
+            run_k(exe, ["toolchain", "--json"], env=env_vs_clang)
+
+            if (llvm_bin / "clang.exe").is_file():
+                env_pf_clang = base_win_env.copy()
+                env_pf_clang["PATH"] = str(empty_dir)
+                env_pf_clang["ProgramFiles(x86)"] = str(empty_dir)
+                env_pf_clang["ProgramFiles"] = str(fake_pf)
+                env_pf_clang["K_CC"] = "clang"
+                r = run_k(exe, ["toolchain", "--json"], env=env_pf_clang)
+                assert r.returncode == 0 and "Program Files" in r.stdout, r
+
+            # 3. msvc via ImportVcvars when cl is not on PATH
+            env_vcvars = base_win_env.copy()
+            env_vcvars["PATH"] = str(empty_dir)
+            env_vcvars["K_CC"] = "msvc"
+            run_k(exe, ["toolchain", "--json"], env=env_vcvars)
+
+            # 4. Default --shared .dll output path in src/build.h (L394-395)
+            r_sh = run_k(exe, ["build", "--shared", "--dry-run", str(prog)], env=env)
+            assert r_sh.returncode == 0, r_sh
 
         # 3. `k cache` subcommands: stats (human + --json), managed native dep files (L79-80),
         #    zero-byte runtime marker entry (L231-233), unknown subcommand, help

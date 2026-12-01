@@ -771,7 +771,9 @@ K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
         t[k] = 0;
         int ok = 1;
 #ifdef _WIN32
-        HANDLE h = CreateFileW(t, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        HANDLE h = k_rt_fi("rt.os.atomic_open_eexist") ? (SetLastError(ERROR_FILE_EXISTS), INVALID_HANDLE_VALUE)
+                 : k_rt_fi("rt.os.atomic_open_fail") ? (SetLastError(ERROR_ACCESS_DENIED), INVALID_HANDLE_VALUE)
+                 : CreateFileW(t, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
         if (h == INVALID_HANDLE_VALUE) {
             if (GetLastError() == ERROR_FILE_EXISTS) continue;
             return 0;
@@ -1551,7 +1553,9 @@ static uint8_t k_os_file_write_from_buf(sl_u8 path, sl_u8 data, uint8_t atomic,
         const uint8_t *d = src;
         size_t rem = left;
 #ifdef _WIN32
-        HANDLE h = CreateFileW(t, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        HANDLE h = k_rt_fi("rt.os.atomic_open_eexist") ? (SetLastError(ERROR_FILE_EXISTS), INVALID_HANDLE_VALUE)
+                 : k_rt_fi("rt.os.atomic_open_fail") ? (SetLastError(ERROR_ACCESS_DENIED), INVALID_HANDLE_VALUE)
+                 : CreateFileW(t, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
         if (h == INVALID_HANDLE_VALUE) {
             if (GetLastError() == ERROR_FILE_EXISTS) continue;
             return 0;
@@ -1711,7 +1715,7 @@ static k_task_poll k_os_timer_poll(void *frame, void *result) {
         t->started = 1;
         t->deadline_ns = k_os_clock_ns() + t->delay_ms * 1000000LL;
 #ifdef _WIN32
-        t->thr = CreateThread(NULL, 0, k_os_timer_worker, t, 0, NULL);
+        t->thr = k_rt_fi("rt.os.timer_thr") ? NULL : CreateThread(NULL, 0, k_os_timer_worker, t, 0, NULL);
         if (!t->thr) {
             t->done = 1;
             k_mutex_unlock(&t->mu);
@@ -1921,7 +1925,7 @@ static k_task_poll k_os_spawn_task_poll(void *frame, void *result) {
             *(int32_t *)result = -1;
             return K_OS_POLL_READY;
         }
-        st->thr = CreateThread(NULL, 0, k_os_spawn_worker, st, 0, NULL);
+        st->thr = k_rt_fi("rt.os.spawn_thr") ? NULL : CreateThread(NULL, 0, k_os_spawn_worker, st, 0, NULL);
         if (!st->thr) {
             TerminateProcess(st->proc, 128 + 9);
             WaitForSingleObject(st->proc, INFINITE);
@@ -2130,7 +2134,7 @@ static k_task_poll k_os_file_read_poll(void *frame, void *result) {
             return K_OS_POLL_READY;
         }
 #ifdef _WIN32
-        rt->thr = CreateThread(NULL, 0, k_os_file_read_worker, rt, 0, NULL);
+        rt->thr = k_rt_fi("rt.os.fileread_thr") ? NULL : CreateThread(NULL, 0, k_os_file_read_worker, rt, 0, NULL);
         if (!rt->thr) {
             rt->done = 1;
             rt->delivered = 1;
@@ -2303,7 +2307,7 @@ static k_task_poll k_os_file_write_poll(void *frame, void *result) {
             return K_OS_POLL_READY;
         }
 #ifdef _WIN32
-        wt->thr = CreateThread(NULL, 0, k_os_file_write_worker, wt, 0, NULL);
+        wt->thr = k_rt_fi("rt.os.filewrite_thr") ? NULL : CreateThread(NULL, 0, k_os_file_write_worker, wt, 0, NULL);
         if (!wt->thr) {
             wt->ok = 0;
             wt->done = 1;
@@ -3123,10 +3127,11 @@ static int k_os_entropy(uint8_t *p, size_t n) {
        so a thread that sees one sees it whole (ARM64 too). Workers racing
        the first call each look it up and find the same function. */
     static PVOID volatile prng_fn, rtl_fn;
-    k_os_process_prng prng = (k_os_process_prng)InterlockedCompareExchangePointer(&prng_fn, NULL, NULL);
+    int skip_prng = k_rt_fi("rt.os.getentropy_fail");
+    k_os_process_prng prng = skip_prng ? NULL : (k_os_process_prng)InterlockedCompareExchangePointer(&prng_fn, NULL, NULL);
     k_os_rtl_gen_random rtl = (k_os_rtl_gen_random)InterlockedCompareExchangePointer(&rtl_fn, NULL, NULL);
     if (!prng && !rtl) {
-        prng = (k_os_process_prng)k_os_system_proc(L"bcryptprimitives.dll", "ProcessPrng");
+        prng = skip_prng ? NULL : (k_os_process_prng)k_os_system_proc(L"bcryptprimitives.dll", "ProcessPrng");
         if (prng) InterlockedExchangePointer(&prng_fn, (PVOID)prng);
         else {
             rtl = (k_os_rtl_gen_random)k_os_system_proc(L"advapi32.dll", "SystemFunction036");
@@ -5064,7 +5069,7 @@ K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inher
         SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
     }
     if (pipe_err) {
-        if (!CreatePipe(&err_r, &err_w, &sa, 65536)) {
+        if (k_rt_fi("rt.os.proc_err_pipe") || !CreatePipe(&err_r, &err_w, &sa, 65536)) {
             if (out_r) CloseHandle(out_r);
             if (out_w) CloseHandle(out_w);
             free(cmdline);
@@ -5112,16 +5117,18 @@ K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inher
 
     k_win_spin_lock(&g_win_procs_lock);
     int slot = -1;
-    for (int i = 0; i < 256; i++) {
-        if (!g_win_procs[i].used) {
-            g_win_procs[i].used = 1;
-            g_win_procs[i].h_proc = pi.hProcess;
-            g_win_procs[i].h_out = out_r;
-            g_win_procs[i].h_err = err_r;
-            g_win_procs[i].done = 0;
-            g_win_procs[i].status = -1;
-            slot = i;
-            break;
+    if (!k_rt_fi("rt.os.proc_alloc_oom")) {
+        for (int i = 0; i < 256; i++) {
+            if (!g_win_procs[i].used) {
+                g_win_procs[i].used = 1;
+                g_win_procs[i].h_proc = pi.hProcess;
+                g_win_procs[i].h_out = out_r;
+                g_win_procs[i].h_err = err_r;
+                g_win_procs[i].done = 0;
+                g_win_procs[i].status = -1;
+                slot = i;
+                break;
+            }
         }
     }
     k_win_spin_unlock(&g_win_procs_lock);
@@ -5623,7 +5630,7 @@ K_API uint8_t k_net_outbound_ip(k_rref out) {
             dst.family = 2;
             dst.port = g_ws.htons_fn(80);
             dst.addr = 0x08080808u; /* 8.8.8.8 */
-            if (g_ws.connect_fn(s, &dst, (int)sizeof dst) == 0) {
+            if (!k_rt_fi("rt.os.local_ip_fail") && g_ws.connect_fn(s, &dst, (int)sizeof dst) == 0) {
                 int alen = (int)sizeof loc;
                 memset(&loc, 0, sizeof loc);
                 if (g_ws.getsockname_fn(s, &loc, &alen) == 0 && loc.addr != 0) {
@@ -5768,7 +5775,7 @@ static k_task_poll k_win_net_accept_poll(void *frame, void *result) {
     }
     if (!st->thr_started) {
         st->thr_started = 1;
-        st->thread = CreateThread(NULL, 0, k_win_net_accept_worker, st, 0, NULL);
+        st->thread = k_rt_fi("rt.os.accept_thr") ? NULL : CreateThread(NULL, 0, k_win_net_accept_worker, st, 0, NULL);
         if (!st->thread) {
             st->result = -1;
             st->done = 1;
@@ -5832,7 +5839,7 @@ K_API uint64_t k_net_accept_task_open(int64_t listener, int32_t timeout_ms) {
     k_win_net_accept_task *st = (k_win_net_accept_task *)calloc(1, sizeof(*st));
     if (!st) return 0;
     InitializeCriticalSection(&st->mu);
-    st->cancel_ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    st->cancel_ev = k_rt_fi("rt.os.accept_ev") ? NULL : CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!st->cancel_ev) {
         DeleteCriticalSection(&st->mu);
         free(st);
@@ -5979,7 +5986,7 @@ static k_task_poll k_win_net_connect_poll(void *frame, void *result) {
     }
     if (!st->thr_started) {
         st->thr_started = 1;
-        st->thread = CreateThread(NULL, 0, k_win_net_connect_worker, st, 0, NULL);
+        st->thread = k_rt_fi("rt.os.connect_thr") ? NULL : CreateThread(NULL, 0, k_win_net_connect_worker, st, 0, NULL);
         if (!st->thread) {
             st->result = -1;
             st->done = 1;
@@ -6043,7 +6050,7 @@ K_API uint64_t k_net_connect_tcp_task_open(sl_u8 host, int32_t port, int32_t tim
     k_win_net_connect_task *st = (k_win_net_connect_task *)calloc(1, sizeof(*st));
     if (!st) return 0;
     InitializeCriticalSection(&st->mu);
-    st->cancel_ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    st->cancel_ev = k_rt_fi("rt.os.connect_ev") ? NULL : CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!st->cancel_ev) {
         DeleteCriticalSection(&st->mu);
         free(st);
@@ -6130,7 +6137,7 @@ static k_task_poll k_win_net_poll_poll(void *frame, void *result) {
     }
     if (!st->thr_started) {
         st->thr_started = 1;
-        st->thread = CreateThread(NULL, 0, k_win_net_poll_worker, st, 0, NULL);
+        st->thread = k_rt_fi("rt.os.poll_thr") ? NULL : CreateThread(NULL, 0, k_win_net_poll_worker, st, 0, NULL);
         if (!st->thread) {
             st->result = -1;
             st->done = 1;
@@ -6189,7 +6196,7 @@ K_API uint64_t k_net_poll_task_open(int64_t handle, int32_t events, int32_t time
     k_win_net_poll_task *st = (k_win_net_poll_task *)calloc(1, sizeof(*st));
     if (!st) return 0;
     InitializeCriticalSection(&st->mu);
-    st->cancel_ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    st->cancel_ev = k_rt_fi("rt.os.poll_ev") ? NULL : CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!st->cancel_ev) {
         DeleteCriticalSection(&st->mu);
         free(st);

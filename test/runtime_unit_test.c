@@ -16,6 +16,13 @@
 #ifdef __APPLE__
 #include <util.h>
 #endif
+#else
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
 #endif
 
 #define K_SEPARATE_RUNTIME 1
@@ -85,8 +92,10 @@ static void dummy_worker(uint8_t *arg) {
 
 static void test_impl_tasks_threads(void) {
     size_t rsz = 4096;
+    chk(k_region_size_load(&rsz) == 4096, "region_size_load");
     chk(k_region_size_reduce(&rsz, 4096, 2048) == 1 && rsz == 2048, "region_size_reduce ok");
     chk(k_region_size_reduce(&rsz, 4096, 1024) == 0 && rsz == 2048, "region_size_reduce cas miss");
+    chk(k_os_threads() >= 1, "k_os_threads >= 1");
 
     /* runtime_impl.h: k_overflow_text for worker + halved region, k_find_region */
     k_region_reserve = 64u << 20;
@@ -187,6 +196,7 @@ static void test_impl_tasks_threads(void) {
 }
 
 /* ---- 4. runtime_os.h: channels, async tasks, proc_spawn_ex, net, dlpack, tty, fifo ---- */
+#ifndef _WIN32
 static void *fifo_writer(void *arg) {
     const char *path = (const char *)arg;
     int fd = open(path, O_WRONLY);
@@ -1463,20 +1473,532 @@ static void test_macos_bundle_res(const char *self_exe) {
     (void)self_exe;
 #endif
 }
+#else /* _WIN32 */
+
+static DWORD WINAPI win_close_handle_later(LPVOID arg) {
+    HANDLE h = (HANDLE)arg;
+    Sleep(20);
+    CloseHandle(h);
+    return 0;
+}
+
+static DWORD WINAPI win_named_pipe_server(LPVOID arg) {
+    HANDLE hp = (HANDLE)arg;
+    BOOL conn = ConnectNamedPipe(hp, NULL) || GetLastError() == ERROR_PIPE_CONNECTED;
+    if (conn) {
+        char buf[8] = { 0 };
+        DWORD got = 0;
+        if (ReadFile(hp, buf, 4, &got, NULL) && got == 4) {
+            Sleep(15);
+            DWORD put = 0;
+            WriteFile(hp, "PONG", 4, &put, NULL);
+            FlushFileBuffers(hp);
+            Sleep(10);
+        }
+        DisconnectNamedPipe(hp);
+    }
+    CloseHandle(hp);
+    return 0;
+}
+
+static void expect_win_child_exit(const char *mode, const char *what) {
+    char exe_path[MAX_PATH];
+    DWORD elen = GetModuleFileNameA(NULL, exe_path, MAX_PATH);
+    chk(elen > 0 && elen < MAX_PATH, "GetModuleFileNameA");
+    char cmd[MAX_PATH + 128];
+    snprintf(cmd, sizeof cmd, "\"%s\" --win-child %s", exe_path, mode);
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof sa);
+    sa.nLength = sizeof sa;
+    sa.bInheritHandle = TRUE;
+    HANDLE nul = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si;
+    if (nul != INVALID_HANDLE_VALUE) {
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = nul;
+        si.hStdError = nul;
+    }
+    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, nul != INVALID_HANDLE_VALUE, 0, NULL, NULL, &si, &pi);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    chk(ok != 0, what);
+    DWORD wr = WaitForSingleObject(pi.hProcess, 15000);
+    DWORD code = 0;
+    if (wr == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+    else TerminateProcess(pi.hProcess, 99);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    chk(wr == WAIT_OBJECT_0 && code != 0, what);
+}
+
+static int run_win_child_mode(const char *mode) {
+    char *av[] = { (char *)"rtunit", NULL };
+    if (strcmp(mode, "fault_stack") == 0) {
+        EXCEPTION_RECORD er;
+        memset(&er, 0, sizeof er);
+        er.ExceptionCode = EXCEPTION_STACK_OVERFLOW;
+        EXCEPTION_POINTERS ep = { &er, NULL };
+        k_fault_filter(&ep);
+        return 0;
+    }
+    if (strcmp(mode, "fault_oom") == 0) {
+        k_rt_start(1, av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+        k_stack s;
+        (void)k_reserve_region(&s);
+        k_region *r = &k_regions[k_nregions - 1];
+        EXCEPTION_RECORD er;
+        memset(&er, 0, sizeof er);
+        er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+        er.NumberParameters = 2;
+        er.ExceptionInformation[0] = 1;
+        er.ExceptionInformation[1] = (ULONG_PTR)(r->base + r->usable - k_page_size);
+        EXCEPTION_POINTERS ep = { &er, NULL };
+        k_rt_fi_tag = "rt.impl.commit_fail";
+        k_fault_filter(&ep);
+        return 0;
+    }
+    if (strcmp(mode, "fault_gap") == 0) {
+        k_rt_start(1, av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+        k_stack s;
+        (void)k_reserve_region(&s);
+        k_region *r = &k_regions[k_nregions - 1];
+        EXCEPTION_RECORD er;
+        memset(&er, 0, sizeof er);
+        er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+        er.NumberParameters = 2;
+        er.ExceptionInformation[0] = 1;
+        er.ExceptionInformation[1] = (ULONG_PTR)(r->base + r->usable);
+        EXCEPTION_POINTERS ep = { &er, NULL };
+        k_fault_filter(&ep);
+        return 0;
+    }
+    if (strcmp(mode, "veh_fail") == 0) {
+        k_rt_fi_tag = "rt.impl.veh_fail";
+        k_regions_init();
+        return 0;
+    }
+    if (strcmp(mode, "vfree_fail") == 0) {
+        k_rt_start(1, av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+        k_stack s;
+        (void)k_reserve_region(&s);
+        k_rt_fi_tag = "rt.impl.vfree_fail";
+        k_release_region(&k_regions[k_nregions - 1]);
+        return 0;
+    }
+    return 0;
+}
+
+static void test_runtime_win32(void) {
+    char tbase[MAX_PATH];
+    DWORD tlen = GetTempPathA(MAX_PATH, tbase);
+    chk(tlen > 0 && tlen < MAX_PATH, "GetTempPathA");
+    char tmpdir[512];
+    snprintf(tmpdir, sizeof tmpdir, "%sk_rt_win_%lu", tbase, (unsigned long)GetCurrentProcessId());
+    _mkdir(tmpdir);
+
+    TestBuf tb;
+    k_rref rb;
+
+    /* 1. runtime_impl.h: k_fault_filter non-matching / non-region + child fault/OOM/gap/veh/vfree */
+    {
+        EXCEPTION_RECORD er;
+        memset(&er, 0, sizeof er);
+        er.ExceptionCode = EXCEPTION_INT_DIVIDE_BY_ZERO;
+        EXCEPTION_POINTERS ep = { &er, NULL };
+        chk(k_fault_filter(&ep) == EXCEPTION_CONTINUE_SEARCH, "fault_filter non-AV");
+        er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+        er.NumberParameters = 2;
+        er.ExceptionInformation[1] = (ULONG_PTR)0x1234;
+        chk(k_fault_filter(&ep) == EXCEPTION_CONTINUE_SEARCH, "fault_filter non-region AV");
+
+        expect_win_child_exit("fault_stack", "win fault_stack");
+        expect_win_child_exit("fault_oom", "win fault_oom");
+        expect_win_child_exit("fault_gap", "win fault_gap");
+        expect_win_child_exit("veh_fail", "win veh_fail");
+        expect_win_child_exit("vfree_fail", "win vfree_fail");
+    }
+
+    /* 2. k_os_replace sharing retry (L101-102) & atomic_open_eexist/fail (L773, L1556-1558) */
+    {
+        char rep_path[600];
+        snprintf(rep_path, sizeof rep_path, "%s\\replace.txt", tmpdir);
+        HANDLE held = CreateFileA(rep_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (held != INVALID_HANDLE_VALUE) {
+            HANDLE thr = CreateThread(NULL, 0, win_close_handle_later, held, 0, NULL);
+            chk(k_os_write_file_atomic(sl_of(rep_path), sl_of("replaced")) == 1, "win replace retry");
+            if (thr) { WaitForSingleObject(thr, 5000); CloseHandle(thr); }
+        }
+        k_rt_fi_tag = "rt.os.atomic_open_eexist";
+        chk(k_os_write_file_atomic(sl_of(rep_path), sl_of("retry")) == 1, "win atomic eexist");
+        k_rt_fi_tag = "rt.os.atomic_open_fail";
+        chk(k_os_write_file_atomic(sl_of(rep_path), sl_of("fail")) == 0, "win atomic fail");
+        k_rt_fi_tag = "rt.os.atomic_open_eexist";
+        chk(k_os_file_write_from_buf(sl_of(rep_path), sl_of("cwa-e"), 1, NULL, NULL) == 1, "win cwa eexist");
+        k_rt_fi_tag = "rt.os.atomic_open_fail";
+        chk(k_os_file_write_from_buf(sl_of(rep_path), sl_of("cwa-f"), 1, NULL, NULL) == 0, "win cwa fail");
+        DeleteFileA(rep_path);
+    }
+
+    /* 3. k_os_getenv large value > 256 wchars (L1254-1258) */
+    {
+        wchar_t big_env[400];
+        for (int i = 0; i < 380; i++) big_env[i] = L'A';
+        big_env[380] = 0;
+        chk(SetEnvironmentVariableW(L"K_RT_WIN_BIG_ENV", big_env) != 0, "set big env");
+        rb = tb_reset(&tb);
+        chk(k_os_getenv(sl_of("K_RT_WIN_BIG_ENV"), rb) == 1 && tb.hdr.len == 380, "win getenv >256");
+        SetEnvironmentVariableW(L"K_RT_WIN_BIG_ENV", NULL);
+    }
+
+    /* 4. Large file read > 64KB (L1439-1441) + async timer/spawn/fileread/filewrite thread-fail & cancel */
+    {
+        char big_path[600];
+        snprintf(big_path, sizeof big_path, "%s\\big.bin", tmpdir);
+        size_t big_sz = 140000;
+        uint8_t *big_data = (uint8_t *)malloc(big_sz);
+        chk(big_data != NULL, "alloc big");
+        memset(big_data, 'Z', big_sz);
+        sl_u8 big_sl = { big_data, (int64_t)big_sz };
+        chk(k_os_write_file(sl_of(big_path), big_sl) == 1, "write big");
+        uint64_t fr = k_os_file_read_open(sl_of(big_path));
+        k_os_foreign_task *frt = (k_os_foreign_task *)(uintptr_t)fr;
+        uint64_t bid = 0;
+        while (frt->poll(frt->frame, &bid) == K_TASK_POLL_PENDING) k_os_sleep_ms(2);
+        chk(bid != 0, "win file_read big ready");
+        k_os_file_buf_free(bid);
+        frt->finish(frt->frame, K_TASK_SUCCEEDED, true);
+        free(big_data);
+
+        uint8_t cmd_ok[] = "cmd.exe\0/c\0exit\0""0\0";
+        sl_u8 av_ok = { cmd_ok, (int64_t)(sizeof(cmd_ok) - 1) };
+
+        /* k_os_spawn child_oom (L613-617) + k_os_wait WAIT_FAILED (L648-650) */
+        k_rt_fi_tag = "rt.os.child_oom";
+        chk(k_os_spawn(av_ok, sl_of(""), sl_of(""), 0) == -1, "win child_oom");
+        int64_t cid = k_os_spawn(av_ok, sl_of(""), sl_of(""), 0);
+        chk(cid > 0, "win spawn ok");
+        k_os_child *ch = *k_os_child_slot((uint64_t)cid);
+        chk(ch != NULL, "win child slot");
+        WaitForSingleObject(ch->proc, 5000);
+        CloseHandle(ch->proc);
+        ch->proc = INVALID_HANDLE_VALUE;
+        chk(k_os_wait((uint64_t)cid) == -1, "win wait failed -> -1");
+        ch->proc = CreateEventW(NULL, TRUE, TRUE, NULL);
+        k_os_child_close((uint64_t)cid);
+
+        int32_t i32 = 0;
+        uint64_t tm = k_os_timer_open(50);
+        k_os_foreign_task *tmt = (k_os_foreign_task *)(uintptr_t)tm;
+        k_rt_fi_tag = "rt.os.timer_thr";
+        chk(tmt->poll(tmt->frame, &i32) == K_TASK_POLL_ERROR, "win timer_thr");
+        tmt->finish(tmt->frame, K_TASK_FAILED, true);
+
+        uint64_t sp = k_os_spawn_task_open(av_ok, sl_of(""), sl_of(""), 100);
+        k_os_foreign_task *spt = (k_os_foreign_task *)(uintptr_t)sp;
+        k_rt_fi_tag = "rt.os.spawn_thr";
+        chk(spt->poll(spt->frame, &i32) == K_TASK_POLL_READY && i32 == -1, "win spawn_thr");
+        spt->finish(spt->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t fr2 = k_os_file_read_open(sl_of(big_path));
+        k_os_foreign_task *fr2t = (k_os_foreign_task *)(uintptr_t)fr2;
+        uint64_t u64 = 99;
+        k_rt_fi_tag = "rt.os.fileread_thr";
+        chk(fr2t->poll(fr2t->frame, &u64) == K_TASK_POLL_READY && u64 == 0, "win fileread_thr");
+        fr2t->finish(fr2t->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t fw2 = k_os_file_write_open(sl_of(big_path), sl_of("x"), 0);
+        k_os_foreign_task *fw2t = (k_os_foreign_task *)(uintptr_t)fw2;
+        i32 = 1;
+        k_rt_fi_tag = "rt.os.filewrite_thr";
+        chk(fw2t->poll(fw2t->frame, &i32) == K_TASK_POLL_READY && i32 == 0, "win filewrite_thr");
+        fw2t->finish(fw2t->frame, K_TASK_SUCCEEDED, true);
+
+        DeleteFileA(big_path);
+    }
+
+    /* 5. Entropy RtlGenRandom fallback (L3131-3146) + splitmix64 fallback (L3189-3200) */
+    {
+        uint8_t rbytes[16] = { 0 };
+        k_rt_fi_tag = "rt.os.getentropy_fail";
+        chk(k_os_entropy(rbytes, sizeof rbytes) == 1, "win rtlgenrandom fallback");
+        k_rt_fi_tag = "rt.os.entropy_fail";
+        uint64_t f1 = k_os_random_u64();
+        k_rt_fi_tag = "rt.os.entropy_fail";
+        uint64_t f2 = k_os_random_u64();
+        chk(f1 != f2, "win random_u64 fallback");
+    }
+
+    /* 6. k_os_read_line_noecho (L4814-4822) & k_win_ctrl_handler (L4874-4883) */
+    {
+        int saved0 = _dup(0);
+        int pfd[2] = { -1, -1 };
+        chk(_pipe(pfd, 256, _O_BINARY) == 0, "win _pipe");
+        (void)_write(pfd[1], "win-secret\n", 11);
+        _close(pfd[1]);
+        _dup2(pfd[0], 0);
+        _close(pfd[0]);
+        clearerr(stdin);
+        rb = tb_reset(&tb);
+        chk(k_os_read_line_noecho(rb) == 1 && tb.hdr.len == 10 &&
+            memcmp(tb.buf, "win-secret", 10) == 0, "win noecho");
+        _dup2(saved0, 0);
+        _close(saved0);
+        clearerr(stdin);
+
+        g_k_win_cancel_flag = 0;
+        chk(k_win_ctrl_handler(CTRL_C_EVENT) == TRUE && g_k_win_cancel_flag == 1, "win ctrl_c first");
+        chk(k_win_ctrl_handler(CTRL_BREAK_EVENT) == FALSE, "win ctrl_break second");
+        chk(k_win_ctrl_handler(99) == FALSE, "win ctrl unknown");
+        g_k_win_cancel_flag = 0;
+    }
+
+    /* 7. proc_spawn_ex quoted backslash+quote (L4972-4976), err_pipe fail (L5068-5072),
+          bad cmd cleanup (L5107-5110), proc_alloc_oom (L5129-5134) */
+    {
+        uint8_t av_q[] = "cmd.exe\0/c\0echo\0a\\\"b\\\\c\0";
+        sl_u8 sq = { av_q, (int64_t)(sizeof(av_q) - 1) };
+        int64_t pq = k_os_proc_spawn_ex(sq, sl_of(tmpdir), sl_of(""), 1, sl_of(""), 1, 1);
+        chk(pq > 0, "win proc_spawn_ex quoted");
+        chk(k_os_proc_wait(pq) == 0, "win proc_wait quoted");
+        k_os_proc_close(pq);
+
+        k_rt_fi_tag = "rt.os.proc_err_pipe";
+        chk(k_os_proc_spawn_ex(sq, sl_of(""), sl_of(""), 1, sl_of(""), 1, 1) == -1, "win proc_err_pipe");
+
+        uint8_t av_bad[] = "Z:\\no_such_klang_win_exe_xyz.exe\0";
+        sl_u8 sb = { av_bad, (int64_t)(sizeof(av_bad) - 1) };
+        chk(k_os_proc_spawn_ex(sb, sl_of(""), sl_of(""), 1, sl_of(""), 1, 1) == -1, "win proc bad exe");
+
+        k_rt_fi_tag = "rt.os.proc_alloc_oom";
+        chk(k_os_proc_spawn_ex(sq, sl_of(""), sl_of(""), 1, sl_of(""), 1, 1) == -1, "win proc_alloc_oom");
+    }
+
+    /* 8. Named pipe server + k_net_connect_pipe + pipe read/write/poll/shutdown (L5391-5604) */
+    {
+        wchar_t wpipe[128];
+        char pipe_utf8[128];
+        unsigned long pid = (unsigned long)GetCurrentProcessId();
+        swprintf(wpipe, 128, L"\\\\.\\pipe\\k_rt_unit_%lu", pid);
+        snprintf(pipe_utf8, sizeof pipe_utf8, "\\\\.\\pipe\\k_rt_unit_%lu", pid);
+        HANDLE hpipe = CreateNamedPipeW(wpipe, PIPE_ACCESS_DUPLEX,
+                                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                                        1, 4096, 4096, 0, NULL);
+        chk(hpipe != INVALID_HANDLE_VALUE, "CreateNamedPipeW");
+        HANDLE sthr = CreateThread(NULL, 0, win_named_pipe_server, hpipe, 0, NULL);
+        chk(sthr != NULL, "pipe server thread");
+
+        int64_t ph = k_net_connect_pipe(sl_of(pipe_utf8), 2000);
+        chk(ph > 0, "win k_net_connect_pipe");
+        chk(k_net_poll_read(ph, 5) == 0, "win pipe poll empty");
+        chk(k_net_write(ph, sl_of("PI")) == 2, "win pipe write");
+        chk(k_net_write_some(ph, sl_of("NG")) == 2, "win pipe write_some");
+        for (int i = 0; i < 40 && k_net_poll_read(ph, 10) == 0; ++i) {}
+        chk(k_net_poll_read(ph, 0) == 1, "win pipe poll ready");
+        rb = tb_reset(&tb);
+        chk(k_net_read(ph, rb, 2) == 2 && memcmp(tb.buf, "PO", 2) == 0, "win pipe read");
+        rb = tb_reset(&tb);
+        chk(k_net_read_some(ph, rb, 2) == 2 && memcmp(tb.buf, "NG", 2) == 0, "win pipe read_some");
+        WaitForSingleObject(sthr, 5000);
+        CloseHandle(sthr);
+        rb = tb_reset(&tb);
+        chk(k_net_read(ph, rb, 4) == 0, "win pipe broken eof");
+        chk(k_net_poll_read(ph, 0) == 1, "win pipe poll broken");
+        chk(k_net_shutdown_write(ph) == 1, "win pipe shutdown_write");
+        k_net_close(ph);
+    }
+
+    /* 9. Winsock2 sync + async edge cases (L5415-6197) */
+    {
+        /* Unused handle slot kind==0 -> -1 */
+        rb = tb_reset(&tb);
+        chk(k_net_read(900, rb, 4) == -1, "win unused net_read");
+        chk(k_net_write(900, sl_of("x")) == -1, "win unused net_write");
+        chk(k_net_poll_read(900, 0) == -1, "win unused net_poll_read");
+
+        chk(k_net_connect_tcp(sl_of("127.0.0.1"), 1, 200) == -1, "win connect refused");
+        int64_t l_any = k_net_listen_tcp(sl_of(""), 0);
+        chk(l_any > 0, "win listen empty host");
+        k_net_close(l_any);
+        const char *long_host = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        int64_t l_long = k_net_listen_tcp(sl_of(long_host), 0);
+        chk(l_long > 0, "win listen >64 host");
+        k_net_close(l_long);
+        chk(k_net_listen_tcp(sl_of("203.0.113.1"), 0) == -1, "win listen unbindable ip");
+
+        k_rt_fi_tag = "rt.os.local_ip_fail";
+        rb = tb_reset(&tb);
+        chk(k_net_outbound_ip(rb) == 1 && tb.hdr.len == 9 &&
+            memcmp(tb.buf, "127.0.0.1", 9) == 0, "win outbound_ip fallback");
+
+        int64_t l0 = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+        chk(l0 > 0, "win listen l0");
+        int32_t port = k_net_local_port(l0);
+        chk(port > 0, "win local_port");
+
+        /* Non-blocking read_some WSAEWOULDBLOCK (-2) & write_some error (-1) */
+        int64_t c0 = k_net_connect_tcp(sl_of("127.0.0.1"), port, 2000);
+        int64_t s0 = k_net_accept(l0, 2000);
+        chk(c0 > 0 && s0 > 0, "win loopback pair");
+        rb = tb_reset(&tb);
+        chk(k_net_read_some(s0, rb, 16) == -2, "win read_some wouldblock");
+        g_ws.closesocket_fn(g_win_net[s0 - 1].sock);
+        chk(k_net_write_some(s0, sl_of("x")) == -1, "win write_some bad sock");
+        g_win_net[s0 - 1].kind = 0;
+        k_net_close(c0);
+
+        /* Async accept: ev fail, timeout 0, cancel before poll, thr fail, direct cancelled & undelivered */
+        k_rt_fi_tag = "rt.os.accept_ev";
+        chk(k_net_accept_task_open(l0, 10) == 0, "win accept_ev");
+
+        int64_t ar = -99;
+        uint64_t at0 = k_net_accept_task_open(l0, 0);
+        k_os_foreign_task *af0 = (k_os_foreign_task *)(uintptr_t)at0;
+        while (af0->poll(af0->frame, &ar) == K_TASK_POLL_PENDING) k_os_sleep_ms(1);
+        chk(ar == 0, "win accept timeout 0 -> 0");
+        af0->finish(af0->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t atc = k_net_accept_task_open(l0, 100);
+        k_os_foreign_task *afc = (k_os_foreign_task *)(uintptr_t)atc;
+        afc->request_cancel(afc->frame);
+        chk(afc->poll(afc->frame, &ar) == K_TASK_POLL_ERROR, "win accept cancelled poll");
+        k_os_task_waker dw = { NULL, NULL };
+        chk(!afc->arm(afc->frame, &dw), "win accept arm after cancel");
+        k_net_accept_task_discard(atc);
+
+        uint64_t att = k_net_accept_task_open(l0, 100);
+        k_os_foreign_task *aft = (k_os_foreign_task *)(uintptr_t)att;
+        k_rt_fi_tag = "rt.os.accept_thr";
+        chk(aft->poll(aft->frame, &ar) == K_TASK_POLL_READY && ar == -1, "win accept_thr");
+        aft->finish(aft->frame, K_TASK_SUCCEEDED, true);
+
+        int64_t c1 = k_net_connect_tcp(sl_of("127.0.0.1"), port, 2000);
+        uint64_t atw1 = k_net_accept_task_open(l0, 200);
+        k_os_foreign_task *afw1 = (k_os_foreign_task *)(uintptr_t)atw1;
+        k_win_net_accept_task *asw1 = (k_win_net_accept_task *)afw1->frame;
+        asw1->cancelled = 1;
+        (void)k_win_net_accept_worker(asw1);
+        chk(asw1->done == 1 && asw1->result == -1, "win accept_worker cancelled");
+        afw1->finish(afw1->frame, K_TASK_CANCELLED, true);
+        k_net_close(c1);
+
+        int64_t c2 = k_net_connect_tcp(sl_of("127.0.0.1"), port, 2000);
+        uint64_t atw2 = k_net_accept_task_open(l0, 200);
+        k_os_foreign_task *afw2 = (k_os_foreign_task *)(uintptr_t)atw2;
+        k_win_net_accept_task *asw2 = (k_win_net_accept_task *)afw2->frame;
+        (void)k_win_net_accept_worker(asw2);
+        chk(asw2->done == 1 && asw2->result > 0, "win accept_worker undelivered");
+        chk(!afw2->arm(afw2->frame, &dw), "win accept arm when done");
+        afw2->finish(afw2->frame, K_TASK_CANCELLED, true);
+        k_net_close(c2);
+
+        /* Async connect: ev fail, cancel before poll, thr fail, refused, timeout, undelivered */
+        k_rt_fi_tag = "rt.os.connect_ev";
+        chk(k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 10) == 0, "win connect_ev");
+
+        uint64_t ctc = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 100);
+        k_os_foreign_task *cfc = (k_os_foreign_task *)(uintptr_t)ctc;
+        cfc->request_cancel(cfc->frame);
+        chk(cfc->poll(cfc->frame, &ar) == K_TASK_POLL_ERROR, "win connect cancelled poll");
+        chk(!cfc->arm(cfc->frame, &dw), "win connect arm after cancel");
+        k_net_connect_tcp_task_discard(ctc);
+
+        uint64_t ctt = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 100);
+        k_os_foreign_task *cft = (k_os_foreign_task *)(uintptr_t)ctt;
+        k_rt_fi_tag = "rt.os.connect_thr";
+        chk(cft->poll(cft->frame, &ar) == K_TASK_POLL_READY && ar == -1, "win connect_thr");
+        cft->finish(cft->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t ctr = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), 1, 200);
+        k_os_foreign_task *cfr = (k_os_foreign_task *)(uintptr_t)ctr;
+        while (cfr->poll(cfr->frame, &ar) == K_TASK_POLL_PENDING) k_os_sleep_ms(2);
+        chk(ar == -1, "win connect refused task");
+        cfr->finish(cfr->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t ctto = k_net_connect_tcp_task_open(sl_of("10.255.255.1"), 81, 5);
+        k_os_foreign_task *cfto = (k_os_foreign_task *)(uintptr_t)ctto;
+        while (cfto->poll(cfto->frame, &ar) == K_TASK_POLL_PENDING) k_os_sleep_ms(2);
+        chk(ar == -1, "win connect timeout task");
+        cfto->finish(cfto->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t ctu = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 500);
+        k_os_foreign_task *cfu = (k_os_foreign_task *)(uintptr_t)ctu;
+        k_win_net_connect_task *csu = (k_win_net_connect_task *)cfu->frame;
+        (void)k_win_net_connect_worker(csu);
+        chk(csu->done == 1 && csu->result > 0, "win connect_worker undelivered");
+        chk(!cfu->arm(cfu->frame, &dw), "win connect arm when done");
+        cfu->finish(cfu->frame, K_TASK_CANCELLED, true);
+        int64_t drop_ac = k_net_accept(l0, 100);
+        if (drop_ac > 0) k_net_close(drop_ac);
+
+        /* Async poll: ev fail, cancel before poll, thr fail, timeout 0 */
+        k_rt_fi_tag = "rt.os.poll_ev";
+        chk(k_net_poll_task_open(l0, 1, 10) == 0, "win poll_ev");
+
+        int32_t pr = -99;
+        uint64_t ptc = k_net_poll_task_open(l0, 1, 100);
+        k_os_foreign_task *pfc = (k_os_foreign_task *)(uintptr_t)ptc;
+        pfc->request_cancel(pfc->frame);
+        chk(pfc->poll(pfc->frame, &pr) == K_TASK_POLL_ERROR, "win poll cancelled poll");
+        chk(!pfc->arm(pfc->frame, &dw), "win poll arm after cancel");
+        k_net_poll_task_discard(ptc);
+
+        uint64_t ptt = k_net_poll_task_open(l0, 1, 100);
+        k_os_foreign_task *pft = (k_os_foreign_task *)(uintptr_t)ptt;
+        k_rt_fi_tag = "rt.os.poll_thr";
+        chk(pft->poll(pft->frame, &pr) == K_TASK_POLL_READY && pr == -1, "win poll_thr");
+        pft->finish(pft->frame, K_TASK_SUCCEEDED, true);
+
+        uint64_t pt0 = k_net_poll_task_open(l0, 1, 0);
+        k_os_foreign_task *pf0 = (k_os_foreign_task *)(uintptr_t)pt0;
+        while (pf0->poll(pf0->frame, &pr) == K_TASK_POLL_PENDING) k_os_sleep_ms(1);
+        chk(pr == 0, "win poll timeout 0");
+        pf0->finish(pf0->frame, K_TASK_SUCCEEDED, true);
+
+        k_net_close(l0);
+    }
+
+    _rmdir(tmpdir);
+}
+#endif
 
 int main(int argc, char **argv) {
+#ifdef _MSC_VER
+    _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_WARN, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
+#ifdef _WIN32
+    if (argc == 3 && strcmp(argv[1], "--win-child") == 0) {
+        return run_win_child_mode(argv[2]);
+    }
+#else
     if (argc == 2 && strcmp(argv[1], "--bundle-res") == 0) {
         TestBuf b;
         k_rref r = tb_reset(&b);
         return (k_os_resource_dir(r) == 1 && b.hdr.len > 0 &&
                 strstr((const char *)b.buf, "/Resources/") != NULL) ? 0 : 1;
     }
+#endif
     run_runtime_inline_tests();
     test_impl_tasks_threads();
+#ifndef _WIN32
     test_runtime_os();
     test_runtime_extra_seams();
     test_runtime_wave8();
     test_macos_bundle_res(argc > 0 ? argv[0] : "");
+#else
+    test_runtime_win32();
+#endif
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

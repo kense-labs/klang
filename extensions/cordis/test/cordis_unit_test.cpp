@@ -22,7 +22,12 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
+#ifdef _WIN32
+#include <cstdlib>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -30,10 +35,42 @@
 #endif
 
 namespace fs = std::filesystem;
+namespace cordis_tcp = klang::cordis::tcp;
 using namespace std::chrono_literals;
 
 static void Require(bool ok, const std::string &msg) {
     if (!ok) throw std::runtime_error(msg);
+}
+
+static void SetEnvVar(const char *k, const char *v) {
+#ifdef _WIN32
+    _putenv_s(k, v ? v : "");
+#else
+    if (v) setenv(k, v, 1);
+    else unsetenv(k);
+#endif
+}
+
+static void UnsetEnvVar(const char *k) {
+#ifdef _WIN32
+    _putenv_s(k, "");
+#else
+    unsetenv(k);
+#endif
+}
+
+static void CloseSock(cordis_tcp::Socket fd) {
+    cordis_tcp::Close(fd);
+}
+
+static int RecvExact(cordis_tcp::Socket fd, void *buf, size_t n) {
+    size_t got = 0;
+    while (got < n) {
+        int r = static_cast<int>(recv(fd, static_cast<char *>(buf) + got, static_cast<int>(n - got), 0));
+        if (r <= 0) return -1;
+        got += static_cast<size_t>(r);
+    }
+    return static_cast<int>(got);
 }
 
 static k_cordis_app_text TextOf(const std::string &s) {
@@ -54,15 +91,38 @@ static void WriteText(const fs::path &p, const std::string &s) {
     Require(f.good(), "write failed: " + p.string());
 }
 
-static int ConnectLoopback(uint32_t port) {
-    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    Require(fd >= 0, "socket");
+static cordis_tcp::Socket ConnectLoopback(uint32_t port) {
+    cordis_tcp::Socket fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Require(fd != cordis_tcp::invalid_socket, "socket");
     sockaddr_in addr {};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons((uint16_t)port);
     Require(connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0, "connect");
     return fd;
+}
+
+static void MakeSocketPair(cordis_tcp::Socket out[2]) {
+#ifdef _WIN32
+    cordis_tcp::Socket ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Require(ls != cordis_tcp::invalid_socket, "pair listen socket");
+    sockaddr_in addr {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    Require(bind(ls, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0, "pair bind");
+    Require(listen(ls, 1) == 0, "pair listen");
+    int alen = sizeof addr;
+    Require(getsockname(ls, reinterpret_cast<sockaddr *>(&addr), &alen) == 0, "pair getsockname");
+    cordis_tcp::Socket c = ConnectLoopback(ntohs(addr.sin_port));
+    cordis_tcp::Socket s = accept(ls, nullptr, nullptr);
+    CloseSock(ls);
+    Require(s != cordis_tcp::invalid_socket, "pair accept");
+    out[0] = s;
+    out[1] = c;
+#else
+    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, out) == 0, "socketpair");
+#endif
 }
 
 static void TestGatewayNet() {
@@ -88,7 +148,7 @@ static void TestGatewayNet() {
     uint32_t port = k_gateway_port_v1(listener);
     Require(port > 0, "ephemeral port > 0");
 
-    int cfd = ConnectLoopback(port);
+    auto cfd = ConnectLoopback(port);
     auto conn = k_gateway_accept_v1(listener);
     Require(k_gateway_connected_v1(conn) == 1, "accepted connected");
     Require(k_gateway_peak_pending_v1(listener) >= 1, "peak_pending >= 1");
@@ -115,23 +175,18 @@ static void TestGatewayNet() {
     k_gateway_finish_v1(conn, 99);   // invalid status ignored
     k_gateway_finish_v1(conn, K_GATEWAY_DONE);
     char cbuf[9] {};
-    size_t got = 0;
-    while (got < 9) {
-        auto n = recv(cfd, cbuf + got, 9 - got, 0);
-        Require(n > 0, "client recv");
-        got += (size_t)n;
-    }
+    Require(RecvExact(cfd, cbuf, 9) == 9, "client recv");
     Require(std::memcmp(cbuf, "PONG", 4) == 0 && (uint8_t)cbuf[4] == K_GATEWAY_DONE, "reply + DONE frame");
 
     // Close client -> peer_status sees K_GATEWAY_CLOSED, read sees K_GATEWAY_CLOSED
-    close(cfd);
+    CloseSock(cfd);
     std::this_thread::sleep_for(20ms);
     Require(k_gateway_peer_status_v1(conn) == K_GATEWAY_CLOSED, "peer closed");
     Require(k_gateway_read_v1(conn, { buf, 4 }) == K_GATEWAY_CLOSED, "read on closed");
     k_gateway_close_connection_v1(conn);
 
     // 2. Partial read then EOF -> K_GATEWAY_BAD_REQUEST (tests Poll + partial offset)
-    int cfd2 = ConnectLoopback(port);
+    auto cfd2 = ConnectLoopback(port);
     auto conn2 = k_gateway_accept_v1(listener);
     Require(k_gateway_connected_v1(conn2) == 1, "conn2 accepted");
     std::thread sender([cfd2] {
@@ -139,7 +194,7 @@ static void TestGatewayNet() {
         const char part[] = "AB";
         send(cfd2, part, 2, 0);
         std::this_thread::sleep_for(20ms);
-        close(cfd2);
+        CloseSock(cfd2);
     });
     Require(k_gateway_read_v1(conn2, { buf, 4 }) == K_GATEWAY_BAD_REQUEST, "partial read EOF -> BAD_REQUEST");
     sender.join();
@@ -150,52 +205,52 @@ static void TestGatewayNet() {
     auto small_l = k_gateway_listen_v1(0, 1, 500);
     Require(small_l.token != 0, "small listener");
     uint32_t sport = k_gateway_port_v1(small_l);
-    int held = ConnectLoopback(sport);
+    auto held = ConnectLoopback(sport);
     // Wait briefly so acceptor enqueues `held` (filling capacity=1)
     std::this_thread::sleep_for(50ms);
-    int rejected = ConnectLoopback(sport);
+    auto rejected = ConnectLoopback(sport);
     uint8_t frame[5] {};
-    auto rn = recv(rejected, frame, 5, MSG_WAITALL);
+    auto rn = RecvExact(rejected, frame, 5);
     Require(rn == 5 && frame[0] == K_GATEWAY_BUSY, "capacity=1 sends K_GATEWAY_BUSY");
-    close(rejected);
+    CloseSock(rejected);
 
     // Wait for `held` to expire in the pending queue -> receives K_GATEWAY_DEADLINE
-    auto en = recv(held, frame, 5, MSG_WAITALL);
+    auto en = RecvExact(held, frame, 5);
     Require(en == 5 && frame[0] == K_GATEWAY_DEADLINE, "pending expiry sends K_GATEWAY_DEADLINE");
-    close(held);
+    CloseSock(held);
 
     // 4. Accepted connection deadline expiry (peer_status, read, finish(DONE) falling back to DEADLINE, and bind-in-use)
     Require(k_gateway_listen_v1(sport, 1, 100).token == 0, "bind on already-used port fails");
-    int slow = ConnectLoopback(sport);
+    auto slow = ConnectLoopback(sport);
     auto sconn = k_gateway_accept_v1(small_l);
     Require(k_gateway_connected_v1(sconn) == 1, "sconn accepted");
     std::this_thread::sleep_for(600ms);
     Require(k_gateway_peer_status_v1(sconn) == K_GATEWAY_DEADLINE, "expired peer_status");
     Require(k_gateway_read_v1(sconn, { buf, 4 }) == K_GATEWAY_DEADLINE, "expired read");
     k_gateway_finish_v1(sconn, K_GATEWAY_DONE); // expired DONE triggers Transfer==DEADLINE -> SendControl(DEADLINE)
-    auto dn = recv(slow, frame, 5, MSG_WAITALL);
+    auto dn = RecvExact(slow, frame, 5);
     Require(dn == 5 && frame[0] == K_GATEWAY_DEADLINE, "expired finish DONE sends DEADLINE frame");
-    close(slow);
+    CloseSock(slow);
     k_gateway_close_connection_v1(sconn);
 
     // 4b. Write to closed peer -> EPIPE/ECONNRESET (!WouldBlock -> K_GATEWAY_CLOSED) and full send buffer -> deadline
-    int writer_cli = ConnectLoopback(sport);
+    auto writer_cli = ConnectLoopback(sport);
     auto wconn = k_gateway_accept_v1(small_l);
     Require(k_gateway_connected_v1(wconn) == 1, "wconn accepted");
     // Saturate send buffer without client reading so Transfer hits POLLOUT + deadline -> K_GATEWAY_CLOSED (offset > 0)
     std::vector<uint8_t> big(4 * 1024 * 1024, 0x55);
     auto wr = k_gateway_write_v1(wconn, { big.data(), (int64_t)big.size() });
     Require(wr == K_GATEWAY_CLOSED || wr == K_GATEWAY_DEADLINE, "stalled big write times out");
-    close(writer_cli);
+    CloseSock(writer_cli);
     k_gateway_close_connection_v1(wconn);
 
     // 4c. Write after client resets socket -> !WouldBlock returns K_GATEWAY_CLOSED
     auto wlist = k_gateway_listen_v1(0, 2, 1000);
-    int rcli = ConnectLoopback(k_gateway_port_v1(wlist));
+    auto rcli = ConnectLoopback(k_gateway_port_v1(wlist));
     auto rconn = k_gateway_accept_v1(wlist);
     struct linger lg { 1, 0 };
-    setsockopt(rcli, SOL_SOCKET, SO_LINGER, &lg, sizeof lg);
-    close(rcli);
+    setsockopt(rcli, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char *>(&lg), sizeof lg);
+    CloseSock(rcli);
     std::this_thread::sleep_for(20ms);
     uint8_t tiny[4] { 1, 2, 3, 4 };
     int32_t rst_res = K_GATEWAY_OK;
@@ -218,17 +273,17 @@ static void TestGatewayNet() {
 #ifdef K_COVERAGE_BUILD
     {
         struct ScopedFault {
-            explicit ScopedFault(const char *tag) { setenv("K_TEST_FAULT_INJECT", tag, 1); }
-            ~ScopedFault() { unsetenv("K_TEST_FAULT_INJECT"); }
+            explicit ScopedFault(const char *tag) { SetEnvVar("K_TEST_FAULT_INJECT", tag); }
+            ~ScopedFault() { UnsetEnvVar("K_TEST_FAULT_INJECT"); }
         };
         {
             ScopedFault f("cordis.gateway.poll_eintr:1,cordis.gateway.accept_retry:1");
             auto gl = k_gateway_listen_v1(0, 2, 1000);
             Require(gl.token != 0, "listen for retry test");
-            int gc = ConnectLoopback(k_gateway_port_v1(gl));
+            auto gc = ConnectLoopback(k_gateway_port_v1(gl));
             auto gconn = k_gateway_accept_v1(gl);
             Require(k_gateway_connected_v1(gconn) == 1, "acceptor recovered from EINTR and ECONNABORTED");
-            close(gc);
+            CloseSock(gc);
             k_gateway_close_connection_v1(gconn);
             k_gateway_close_listener_v1(gl);
         }
@@ -244,10 +299,10 @@ static void TestGatewayNet() {
             ScopedFault f("cordis.gateway.accept_err:1");
             auto gl = k_gateway_listen_v1(0, 2, 1000);
             Require(gl.token != 0, "listen for accept_err");
-            int gc = ConnectLoopback(k_gateway_port_v1(gl));
+            auto gc = ConnectLoopback(k_gateway_port_v1(gl));
             auto gconn = k_gateway_accept_v1(gl);
             Require(gconn.token == 0, "fatal accept error stops acceptor cleanly");
-            close(gc);
+            CloseSock(gc);
             k_gateway_close_listener_v1(gl);
         }
     }
@@ -315,6 +370,10 @@ static void TestApplicationHost(const fs::path &tmp, const std::string &mock_inf
     // Require real cgroup2 magic rejects tmpfs directory
     auto mb_strict = klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), true);
     Require(!mb_strict.group_visible, "strict cgroup2 magic rejects non-cgroup2 dir");
+    // Non-member cgroup.procs returns false (memory_budget.cpp:47)
+    WriteText(cg_leaf / "cgroup.procs", "99999999\n");
+    Require(!klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), false).group_visible,
+            "reject non-member cgroup.procs");
     // Reject traversal and non-v2 cgroup files
     WriteText(cg_file, "0::/../escape\n");
     Require(!klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), false).group_visible,
@@ -374,9 +433,9 @@ static void TestApplicationHost(const fs::path &tmp, const std::string &mock_inf
     WriteText(m_fs, R"({"version":2,"selections":{"inference":"v1"},"providers":{"v1":{"service":"inference","version":1,"library":"inf_fs.dylib","inputs":{"model":"model.onnx","runtime":"mock_rt.bin"}}}})");
     auto lock_fs = dir / "m_fs.lock";
     WriteText(lock_fs, klang::cordis::Catalog::Load(m_fs.string(), {}).Resolve("inference").Document());
-    setenv("K_MOCK_INF_FAIL_START", "1", 1);
+    SetEnvVar("K_MOCK_INF_FAIL_START", "1");
     auto app_fs = k_cordis_app_open_inference_v1(TextOf(m_fs.string()), TextOf(lock_fs.string()));
-    unsetenv("K_MOCK_INF_FAIL_START");
+    UnsetEnvVar("K_MOCK_INF_FAIL_START");
     Require(app_fs.token == 0 && LastErr().find("activation_failed") != std::string::npos,
             "start() failure -> activation_failed: " + LastErr());
 
@@ -389,9 +448,9 @@ static void TestApplicationHost(const fs::path &tmp, const std::string &mock_inf
     WriteText(m_mut, R"({"version":2,"selections":{"inference":"v1"},"providers":{"v1":{"service":"inference","version":1,"library":"inf_mut.dylib","inputs":{"model":"mut.onnx","runtime":"mock_rt.bin"}}}})");
     auto lock_mut = dir / "m_mut.lock";
     WriteText(lock_mut, klang::cordis::Catalog::Load(m_mut.string(), {}).Resolve("inference").Document());
-    setenv("K_MOCK_INF_MUTATE_MODEL", model_mut.string().c_str(), 1);
+    SetEnvVar("K_MOCK_INF_MUTATE_MODEL", model_mut.string().c_str());
     auto app_mut = k_cordis_app_open_inference_v1(TextOf(m_mut.string()), TextOf(lock_mut.string()));
-    unsetenv("K_MOCK_INF_MUTATE_MODEL");
+    UnsetEnvVar("K_MOCK_INF_MUTATE_MODEL");
     Require(app_mut.token == 0 && LastErr().find("changed_input") != std::string::npos,
             "mutated model -> changed_input: " + LastErr());
 
@@ -479,17 +538,17 @@ static void TestApplicationHost(const fs::path &tmp, const std::string &mock_inf
 
 #ifdef K_COVERAGE_BUILD
     // Application OOM fallback error recovery & foreign_task OOM recovery
-    setenv("K_TEST_FAULT_INJECT", "cordis.app.oom", 1);
+    SetEnvVar("K_TEST_FAULT_INJECT", "cordis.app.oom");
     Require(k_cordis_app_open_inference_v1(TextOf(m_ok.string()), TextOf(lock_v2.string())).token == 0, "app oom fails");
-    unsetenv("K_TEST_FAULT_INJECT");
+    UnsetEnvVar("K_TEST_FAULT_INJECT");
     Require(LastErr().find("host_error") != std::string::npos, "app oom returns static host_error JSON: " + LastErr());
 
     float ok_in = 3.0f;
     auto req_oom = k_cordis_app_infer_v1(app, { &ok_in, 1 });
     Require(k_cordis_app_inference_ready_v1(req_oom) == 1, "req_oom ready");
-    setenv("K_TEST_FAULT_INJECT", "cordis.foreign_task.alloc_fail", 1);
+    SetEnvVar("K_TEST_FAULT_INJECT", "cordis.foreign_task.alloc_fail");
     Require(k_cordis_app_inference_task_v1(req_oom).token == 0, "foreign_task OOM returns 0");
-    unsetenv("K_TEST_FAULT_INJECT");
+    UnsetEnvVar("K_TEST_FAULT_INJECT");
     k_cordis_app_close_inference_v1(req_oom);
 #endif
 
@@ -640,15 +699,15 @@ static void TestAppAndTcpEdgeCases(const fs::path &tmp, const std::string &incom
     Require(LastErr().find("inference_unavailable") != std::string::npos, "infer unavail: " + LastErr());
 
     // Adopt with capacity=0 -> stream_open_failed
-    int sp0[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp0) == 0, "socketpair 0");
+    cordis_tcp::Socket sp0[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp0);
     Require(k_cordis_app_adopt_v1(app, { (uint64_t)sp0[0] }, 0).token == 0, "cap 0 fails");
     Require(LastErr().find("stream_open_failed") != std::string::npos, "cap 0 err: " + LastErr());
-    close(sp0[1]);
+    CloseSock(sp0[1]);
 
     // Adopt valid socket, check reader_provider, double pump fails, take bad args fails
-    int sp1[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp1) == 0, "socketpair 1");
+    cordis_tcp::Socket sp1[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp1);
     auto rdr = k_cordis_app_adopt_v1(app, { (uint64_t)sp1[0] }, 2);
     Require(k_cordis_app_reader_ready_v1(rdr) == 1, "adopt ok");
     Require(k_cordis_app_reader_provider_v1(rdr, { nullptr, 0 }) == 1, "reader provider");
@@ -659,7 +718,7 @@ static void TestAppAndTcpEdgeCases(const fs::path &tmp, const std::string &incom
     Require(LastErr().find("stream_pump_failed") != std::string::npos, "second pump err: " + LastErr());
     k_cordis_app_discard_task_v1(t1);
     k_cordis_app_close_reader_v1(rdr);
-    close(sp1[1]);
+    CloseSock(sp1[1]);
     k_cordis_app_close_v1(app);
 
     // Direct C ABI tests on k_cordis_tcp_read for tcp_stream.cpp & tcp_read.cpp edge cases
@@ -673,8 +732,8 @@ static void TestAppAndTcpEdgeCases(const fs::path &tmp, const std::string &incom
 
     // open_stream invalid token / invalid capacity
     Require(sapi->open(sst, ~uint64_t(0), 1) == nullptr, "invalid token");
-    int sp2[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp2) == 0, "sp2");
+    cordis_tcp::Socket sp2[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp2);
     Require(sapi->open(sst, (uint64_t)sp2[0], 0) == nullptr, "cap 0");
     Require(sapi->open(sst, (uint64_t)sp2[0], K_TCP_STREAM_MAX_CAPACITY + 1) == nullptr, "cap > max");
 
@@ -687,14 +746,14 @@ static void TestAppAndTcpEdgeCases(const fs::path &tmp, const std::string &incom
     // Close reader while pump is live -> sets reader_open=false and calls Cancel; finish deletes stream!
     sapi->close(sst, st);
     ft->finish(ft->frame, K_TASK_FAILED, false);
-    close(sp2[1]);
+    CloseSock(sp2[1]);
 
     // Stream Poll on a bad fd -> received.count < 0 -> K_TCP_STREAM_ERROR
-    int sp3[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp3) == 0, "sp3");
-    int closed_fd = sp3[0];
-    close(sp3[0]);
-    close(sp3[1]);
+    cordis_tcp::Socket sp3[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp3);
+    cordis_tcp::Socket closed_fd = sp3[0];
+    CloseSock(sp3[0]);
+    CloseSock(sp3[1]);
     auto *st_err = sapi->open(sst, (uint64_t)closed_fd, 2);
     Require(st_err != nullptr, "open_stream closed fd");
     auto *ft_err = sapi->pump(sst, st_err);
@@ -710,19 +769,19 @@ static void TestAppAndTcpEdgeCases(const fs::path &tmp, const std::string &incom
 
     // tcp_read invalid token & bad fd error & cancel before start
     Require(rapi->receive(rst, ~uint64_t(0)) == nullptr, "tcp_read invalid token");
-    int sp4[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp4) == 0, "sp4");
+    cordis_tcp::Socket sp4[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp4);
     auto *rt_canc = rapi->receive(rst, (uint64_t)sp4[0]);
     Require(rt_canc != nullptr && rt_canc->drain(rt_canc->frame), "drain before start");
     rt_canc->request_cancel(rt_canc->frame);
     rt_canc->finish(rt_canc->frame, K_TASK_CANCELLED, false);
-    close(sp4[1]);
+    CloseSock(sp4[1]);
 
-    int sp5[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp5) == 0, "sp5");
-    int bad_rfd = sp5[0];
-    close(sp5[0]);
-    close(sp5[1]);
+    cordis_tcp::Socket sp5[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp5);
+    cordis_tcp::Socket bad_rfd = sp5[0];
+    CloseSock(sp5[0]);
+    CloseSock(sp5[1]);
     auto *rt_err = rapi->receive(rst, (uint64_t)bad_rfd);
     k_tcp_read_result rres {};
     p = K_TASK_POLL_PENDING;
@@ -733,36 +792,54 @@ static void TestAppAndTcpEdgeCases(const fs::path &tmp, const std::string &incom
     Require(p == K_TASK_POLL_READY && rres.status == K_TCP_READ_ERROR, "tcp_read bad fd error");
     rt_err->finish(rt_err->frame, K_TASK_SUCCEEDED, true);
 
+    // tcp_read clean EOF (exercises CancelableRead saw_close on Windows too)
+    cordis_tcp::Socket sp_eof[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp_eof);
+    auto *rt_eof = rapi->receive(rst, (uint64_t)sp_eof[0]);
+    std::thread eof_closer([s = sp_eof[1]] {
+        std::this_thread::sleep_for(20ms);
+        CloseSock(s);
+    });
+    k_tcp_read_result eof_res {};
+    p = K_TASK_POLL_PENDING;
+    for (int i = 0; i < 200 && p == K_TASK_POLL_PENDING; ++i) {
+        p = rt_eof->poll(rt_eof->frame, &eof_res);
+        if (p == K_TASK_POLL_PENDING) std::this_thread::sleep_for(5ms);
+    }
+    eof_closer.join();
+    Require(p == K_TASK_POLL_READY && eof_res.status == K_TCP_READ_EOF, "tcp_read clean EOF");
+    rt_eof->finish(rt_eof->frame, K_TASK_SUCCEEDED, true);
+
 #ifdef K_COVERAGE_BUILD
     // Fault-injection recovery tests for tcp_stream & tcp_read alloc/thread failures
-    int sp6[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp6) == 0, "sp6");
-    setenv("K_TEST_FAULT_INJECT", "cordis.tcp_stream.alloc_fail", 1);
+    cordis_tcp::Socket sp6[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp6);
+    SetEnvVar("K_TEST_FAULT_INJECT", "cordis.tcp_stream.alloc_fail");
     Require(sapi->open(sst, (uint64_t)sp6[0], 2) == nullptr, "tcp_stream alloc_fail");
-    unsetenv("K_TEST_FAULT_INJECT");
+    UnsetEnvVar("K_TEST_FAULT_INJECT");
     auto *st_tf = sapi->open(sst, (uint64_t)sp6[0], 2);
     auto *ft_tf = sapi->pump(sst, st_tf);
-    setenv("K_TEST_FAULT_INJECT", "cordis.tcp_stream.thread_fail", 1);
+    SetEnvVar("K_TEST_FAULT_INJECT", "cordis.tcp_stream.thread_fail");
     k_tcp_stream_read_result tf_res {};
     Require(ft_tf->poll(ft_tf->frame, &tf_res) == K_TASK_POLL_READY && tf_res.status == K_TCP_STREAM_ERROR,
             "tcp_stream thread_fail");
-    unsetenv("K_TEST_FAULT_INJECT");
+    UnsetEnvVar("K_TEST_FAULT_INJECT");
     ft_tf->finish(ft_tf->frame, K_TASK_SUCCEEDED, true);
     sapi->close(sst, st_tf);
-    close(sp6[1]);
+    CloseSock(sp6[1]);
 
-    int sp7[2] { -1, -1 };
-    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sp7) == 0, "sp7");
-    setenv("K_TEST_FAULT_INJECT", "cordis.tcp_read.alloc_fail", 1);
+    cordis_tcp::Socket sp7[2] { cordis_tcp::invalid_socket, cordis_tcp::invalid_socket };
+    MakeSocketPair(sp7);
+    SetEnvVar("K_TEST_FAULT_INJECT", "cordis.tcp_read.alloc_fail");
     Require(rapi->receive(rst, (uint64_t)sp7[0]) == nullptr, "tcp_read alloc_fail");
-    unsetenv("K_TEST_FAULT_INJECT");
+    UnsetEnvVar("K_TEST_FAULT_INJECT");
     auto *rt_tf = rapi->receive(rst, (uint64_t)sp7[0]);
-    setenv("K_TEST_FAULT_INJECT", "cordis.tcp_read.thread_fail", 1);
+    SetEnvVar("K_TEST_FAULT_INJECT", "cordis.tcp_read.thread_fail");
     k_tcp_read_result rtf_res {};
     Require(rt_tf->poll(rt_tf->frame, &rtf_res) == K_TASK_POLL_ERROR, "tcp_read thread_fail");
-    unsetenv("K_TEST_FAULT_INJECT");
+    UnsetEnvVar("K_TEST_FAULT_INJECT");
     rt_tf->finish(rt_tf->frame, K_TASK_FAILED, true);
-    close(sp7[1]);
+    CloseSock(sp7[1]);
 #endif
 
     sapi->stop(sst);
@@ -824,13 +901,13 @@ static void TestGuestRuntimes(const std::string &py_rt_path, const std::string &
         Require(fn_eval(h2, sl("answer = t"), sl("u.py"), 1, int(Kind::Text)) == 0, "py bad utf8 eval fails");
 #ifdef K_COVERAGE_BUILD
         // Fault-injection recovery for guest_call OOM and python_runtime init/eval OOM
-        setenv("K_TEST_FAULT_INJECT", "cordis.guest.oom", 1);
+        SetEnvVar("K_TEST_FAULT_INJECT", "cordis.guest.oom");
         Require(fn_int(h2, sl("k"), 1) == 0 && fn_slice(h2, sl("k"), sl("v"), int(Kind::Text)) == 0, "guest oom");
-        setenv("K_TEST_FAULT_INJECT", "cordis.py_rt.init_fail", 1);
+        SetEnvVar("K_TEST_FAULT_INJECT", "cordis.py_rt.init_fail");
         Require(fn_eval(h2, sl("answer = 1"), sl("i.py"), 1, int(Kind::Integer)) == 0, "py init_fail");
-        setenv("K_TEST_FAULT_INJECT", "cordis.py_rt.oom", 1);
+        SetEnvVar("K_TEST_FAULT_INJECT", "cordis.py_rt.oom");
         Require(fn_eval(h2, sl("answer = 1"), sl("o.py"), 1, int(Kind::Integer)) == -1, "py eval oom");
-        unsetenv("K_TEST_FAULT_INJECT");
+        UnsetEnvVar("K_TEST_FAULT_INJECT");
 #endif
         fn_drop(h2);
         fn_drop(h);
@@ -865,10 +942,10 @@ static void TestGuestRuntimes(const std::string &py_rt_path, const std::string &
         const char *ok_pkt = R"({"javascript":"exports.answer = 1n;","source_map":"{\"mappings\":\"\"}"})";
         Require(fn_int(h, sl("a"), 7) == 1, "ts add int");
         for (const char *tag : { "cordis.ts_rt.no_ctx", "cordis.ts_rt.def_exports", "cordis.ts_rt.def_input" }) {
-            setenv("K_TEST_FAULT_INJECT", tag, 1);
+            SetEnvVar("K_TEST_FAULT_INJECT", tag);
             Require(fn_eval(h, sl(ok_pkt), sl("f.ts"), 1, 0) == 0, std::string("ts fault ") + tag);
         }
-        unsetenv("K_TEST_FAULT_INJECT");
+        UnsetEnvVar("K_TEST_FAULT_INJECT");
 #endif
         fn_copy(h, { nullptr, 0 });
         fn_drop(h);
@@ -946,11 +1023,11 @@ static void TestTsProjectAndFrontend(const std::string &proj_path, const std::st
         run_case(5, "entry.mjs", "console.log('hi');", true, "cannot execute");        // L202-203
         run_case(6, "entry.ts", "export const a = 1;", false, nullptr);                // L23
 #ifdef K_COVERAGE_BUILD
-        setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.emit_oom", 1);
+        SetEnvVar("K_TEST_FAULT_INJECT", "cordis.ts_proj.emit_oom");
         run_case(6, "entry.ts", "export const a = 1;", true, "frontend failed");       // L30-31
-        setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.rej_oom", 1);
+        SetEnvVar("K_TEST_FAULT_INJECT", "cordis.ts_proj.rej_oom");
         run_case(6, "entry.mjs", "Promise.reject(new Error('x'));", true, "cannot track"); // L147-148
-        unsetenv("K_TEST_FAULT_INJECT");
+        UnsetEnvVar("K_TEST_FAULT_INJECT");
 #endif
         api->stop(st);
     }
@@ -966,9 +1043,9 @@ static void TestTsProjectAndFrontend(const std::string &proj_path, const std::st
                      "DiagnosticCategory: { Error: 1 }, transpileModule() { return { diagnostics: [], outputText: 'x', sourceMapText: '{}' }; } };";
         auto noop_err = [](void *, k_cordis_text) -> int32_t { return 1; };
 #ifdef K_COVERAGE_BUILD
-        setenv("K_TEST_FAULT_INJECT", "cordis.ts_fe.cfg_oom", 1);
+        SetEnvVar("K_TEST_FAULT_INJECT", "cordis.ts_fe.cfg_oom");
         Require(api->configure(st, tx(ok_ts), noop_err, nullptr) != 0, "fe configure oom");
-        unsetenv("K_TEST_FAULT_INJECT");
+        UnsetEnvVar("K_TEST_FAULT_INJECT");
 #endif
         Require(api->configure(st, tx(ok_ts), noop_err, nullptr) == 0, "fe configure mock ok");
         auto throwing_emit = [](void *, const k_cordis_ts_compiled_v1 *) -> int32_t {
@@ -981,7 +1058,22 @@ static void TestTsProjectAndFrontend(const std::string &proj_path, const std::st
 }
 
 int main(int argc, char **argv) {
+#ifdef _MSC_VER
+    _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_WARN, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
+    struct NetGuard {
+        void *state = nullptr;
+        NetGuard() { Require(cordis_tcp::Start(&state) == 0, "tcp::Start"); }
+        ~NetGuard() { cordis_tcp::Stop(state); }
+    };
     try {
+        NetGuard net_guard;
         Require(argc >= 3 && argc <= 10,
                 "usage: k_cordis_unit_test <mock_inf> <diag_a> [diag_failed] [diag_incompat] [tcp_read] [py_rt] [ts_rt] [ts_proj] [ts_fe]");
         auto stamp = (long long)std::chrono::steady_clock::now().time_since_epoch().count();
@@ -993,7 +1085,8 @@ int main(int argc, char **argv) {
         if (argc >= 6) TestAppAndTcpEdgeCases(tmp, argv[4], argv[5]);
         TestGuestRuntimes(argc >= 7 ? argv[6] : "", argc >= 8 ? argv[7] : "");
         TestTsProjectAndFrontend(argc >= 9 ? argv[8] : "", argc >= 10 ? argv[9] : "");
-        fs::remove_all(tmp);
+        std::error_code ec;
+        fs::remove_all(tmp, ec);
         std::printf("cordis_unit_test ok\n");
         return 0;
     } catch (const klang::CompileError &e) {

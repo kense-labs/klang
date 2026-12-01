@@ -87,12 +87,13 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
     });
     struct WatchdogJoin {
         mutex &m; condition_variable &cv; bool &done; thread &t;
-        ~WatchdogJoin() {
+        void Stop() {
             if (!t.joinable()) return;
             { lock_guard<mutex> lk(m); done = true; }
             cv.notify_all();
             t.join();
         }
+        ~WatchdogJoin() { Stop(); }
     } wd_guard { wd_mu, wd_cv, wd_done, watchdog };
     thread drain;
     struct DrainJoin {
@@ -112,11 +113,7 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
         ProgressOutput(buf, n);
     }
     if (drain.joinable()) drain.join();
-    if (watchdog.joinable()) {
-        { lock_guard<mutex> lk(wd_mu); wd_done = true; }
-        wd_cv.notify_all();
-        watchdog.join();
-    }
+    wd_guard.Stop();
     int code = -1;
     if (subprocess_join(&p, &code)) code = -1;
     subprocess_destroy(&p);

@@ -64,6 +64,14 @@
 #include "../src/cli_update.h"
 #ifndef _WIN32
 #include <unistd.h>
+#else
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -2041,6 +2049,93 @@ static void TestCliUpdateHelpers(const filesystem::path &tmp) {
         filesystem::permissions(ro_parent,
             filesystem::perms::owner_all, filesystem::perm_options::replace);
         Require(!ok && err.find("cannot back up") != string::npos, cat("expected backup error, got: ", err));
+    }
+    #else
+    // Windows fallback paths in cli_update.h, toolchain.h, and process.cpp
+    {
+        struct EnvRestore {
+            string name, old_val;
+            bool had = false;
+            explicit EnvRestore(const string &n) : name(n) {
+                if (auto p = getenv(n.c_str())) { had = true; old_val = p; }
+            }
+            ~EnvRestore() {
+                SetEnvVar(name, had ? old_val : "");
+            }
+        };
+
+        // 1. process.cpp: BuildPathIdentity missing path (L267-269) & MakeBuildTempDir missing parent (L312-313)
+        Require(BuildPathIdentity((upd / "no_such_win_file").string(), false) == "missing",
+                "win BuildPathIdentity missing");
+        Require(MakeBuildTempDir((upd / "no_such_win_parent" / "tmpXXXXXX").string()).empty(),
+                "win MakeBuildTempDir bad parent");
+
+        // 2. toolchain.h: RenamePath sharing-violation retry (L129-131)
+        auto ren_src = upd / "ren_src.txt";
+        auto ren_dst = upd / "ren_dst.txt";
+        WriteFileMakingDirs(ren_src.string(), "new");
+        HANDLE held = CreateFileA(ren_dst.string().c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                                  nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (held != INVALID_HANDLE_VALUE) {
+            thread releaser([held] {
+                this_thread::sleep_for(chrono::milliseconds(20));
+                CloseHandle(held);
+            });
+            auto rec = RenamePath(ren_src.string(), ren_dst.string());
+            releaser.join();
+            Require(!rec, cat("win RenamePath retry failed: ", rec.message()));
+        }
+
+        // 3. toolchain.h: FindTool extradirs .exe (L176-178) & NinjaPath VS fallback (L289-294)
+        {
+            EnvRestore save_path("PATH");
+            auto sysroot = getenv("SystemRoot");
+            string sys32 = cat(sysroot && *sysroot ? sysroot : "C:\\Windows", "\\System32");
+            auto empty_dir = upd / "win_empty_path";
+            filesystem::create_directories(empty_dir);
+            SetEnvVar("PATH", empty_dir.string());
+            auto found_cmd = FindTool("where", { sys32 });
+            Require(!found_cmd.path.empty(), "win FindTool extradirs .exe");
+            (void)NinjaPath();
+        }
+
+        // 4. cli_update.h: PowerShell DownloadToFile (L146-157) & ExtractReleaseArchive (L230-242)
+        {
+            EnvRestore save_path("PATH");
+            EnvRestore save_sysroot("SystemRoot");
+            auto ps_ok_dir = upd / "ps_ok";
+            auto ps_fail_dir = upd / "ps_fail";
+            auto ps_none_dir = upd / "ps_none";
+            filesystem::create_directories(ps_ok_dir);
+            filesystem::create_directories(ps_fail_dir);
+            filesystem::create_directories(ps_none_dir);
+            WriteFileMakingDirs((ps_ok_dir / "powershell.cmd").string(), "@exit /b 0\r\n");
+            WriteFileMakingDirs((ps_fail_dir / "powershell.cmd").string(), "@echo ps_boom\r\n@exit /b 1\r\n");
+
+            // Point SystemRoot away from real System32\tar.exe so tar is not found
+            SetEnvVar("SystemRoot", ps_none_dir.string());
+            SetEnvVar("PATH", ps_ok_dir.string());
+            auto fake_zip = upd / "fake_release.zip";
+            WriteFileMakingDirs(fake_zip.string(), "PK");
+            auto ext_dir = upd / "ps_ext";
+            filesystem::create_directories(ext_dir);
+            Require(DownloadToFile("http://example.invalid/a.zip", upd / "ps_dl.zip", false, err),
+                    cat("win ps download ok: ", err));
+            Require(ExtractReleaseArchive(fake_zip, ext_dir, false, err),
+                    cat("win ps extract ok: ", err));
+
+            SetEnvVar("PATH", ps_fail_dir.string());
+            Require(!DownloadToFile("http://example.invalid/a.zip", upd / "ps_dl2.zip", false, err) &&
+                    err.find("download failed") != string::npos, "win ps download fail");
+            Require(!ExtractReleaseArchive(fake_zip, ext_dir, false, err) &&
+                    err.find("Expand-Archive failed") != string::npos, "win ps extract fail");
+
+            SetEnvVar("PATH", ps_none_dir.string());
+            Require(!DownloadToFile("http://example.invalid/a.zip", upd / "ps_dl3.zip", false, err) &&
+                    err.find("curl or wget") != string::npos, "win no downloader");
+            Require(!ExtractReleaseArchive(fake_zip, ext_dir, false, err) &&
+                    err.find("tar is required") != string::npos, "win no extractor");
+        }
     }
     #endif
 }

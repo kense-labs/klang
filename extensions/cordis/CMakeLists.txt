@@ -282,12 +282,20 @@ if(K_BUILD_CORDIS_TESTS)
             ${_cordis_cli_k_arg})
         set_tests_properties(cordis_cli_resolve PROPERTIES TIMEOUT 60)
 
-        if(NOT WIN32 AND TARGET k_cordis_application)
+        if(TARGET k_cordis_application)
             add_library(k_cordis_mock_inference MODULE "${CORDIS_TEST_DIR}/cordis/mock_inference.cpp")
             target_include_directories(k_cordis_mock_inference PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
             add_executable(k_cordis_unit_test "${CORDIS_TEST_DIR}/cordis_unit_test.cpp")
             target_include_directories(k_cordis_unit_test PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
             target_link_libraries(k_cordis_unit_test PRIVATE k_cordis_application Threads::Threads ${CMAKE_DL_LIBS})
+            if(WIN32)
+                target_sources(k_cordis_unit_test PRIVATE
+                    "${CORDIS_SRC_DIR}/graph.cpp"
+                    "${KLANG_CORE_SRC}/content_digest.cpp"
+                    "${KLANG_CORE_SRC}/shared_library.cpp")
+                target_compile_definitions(k_cordis_unit_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+                target_link_libraries(k_cordis_unit_test PRIVATE ws2_32)
+            endif()
             cordis_enable_coverage(k_cordis_unit_test)
             set(_unit_deps k_cordis_mock_inference k_cordis_test_a k_cordis_test_failed k_cordis_test_incompatible)
             set(_unit_args "$<TARGET_FILE:k_cordis_mock_inference>" "$<TARGET_FILE:k_cordis_test_a>"

@@ -412,6 +412,9 @@ static LONG WINAPI k_fault_filter(EXCEPTION_POINTERS *ep) {
         static const char msg[] = "klang runtime error: native call stack overflow\n";
         DWORD written;
         WriteFile(GetStdHandle(STD_ERROR_HANDLE), msg, sizeof(msg) - 1, &written, NULL);
+        #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+        #endif
         ExitProcess(1);
     }
     if (code != STATUS_ACCESS_VIOLATION)
@@ -432,7 +435,7 @@ static LONG WINAPI k_fault_filter(EXCEPTION_POINTERS *ep) {
                            ? k_page_size : K_COMMIT_CHUNK;
             if (page + n > r->base + r->usable)
                 n = (size_t)(r->base + r->usable - page);
-            if (VirtualAlloc(page, n, MEM_COMMIT, PAGE_READWRITE)) {
+            if (!k_rt_fi("rt.impl.commit_fail") && VirtualAlloc(page, n, MEM_COMMIT, PAGE_READWRITE)) {
                 if (page + n > r->committed) r->committed = page + n;
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
@@ -441,12 +444,18 @@ static LONG WINAPI k_fault_filter(EXCEPTION_POINTERS *ep) {
             DWORD written;
             WriteFile(GetStdHandle(STD_ERROR_HANDLE), nomem, sizeof(nomem) - 1, &written,
                       NULL);
+            #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+                __llvm_profile_write_file();
+            #endif
             ExitProcess(1);
         }
         char msg[K_OVERFLOW_TEXT];
         DWORD written;
         WriteFile(GetStdHandle(STD_ERROR_HANDLE), msg, (DWORD)k_overflow_text(msg, r),
                   &written, NULL);
+        #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+        #endif
         ExitProcess(1);
     }
     return EXCEPTION_CONTINUE_SEARCH;
@@ -462,7 +471,7 @@ static size_t k_os_page_size(void) {
 /* Installed by main as the runtime starts, before any worker can. */
 static void k_regions_init(void) {
     k_page_size = k_region_page ? k_region_page : k_os_page_size();
-    k_fault_handle = AddVectoredExceptionHandler(1, k_fault_filter);
+    k_fault_handle = k_rt_fi("rt.impl.veh_fail") ? NULL : AddVectoredExceptionHandler(1, k_fault_filter);
     if (!k_fault_handle)
         k_panic("cannot install data stack fault handler");
 }
@@ -486,11 +495,11 @@ static void k_native_stack_free(void) {}
    to give: nothing is committed until the fault handler is asked. */
 static uint8_t *k_os_reserve(size_t usable, size_t size) {
     (void)usable;
-    return (uint8_t *)VirtualAlloc(0, size, MEM_RESERVE, PAGE_READWRITE);
+    return k_rt_fi("rt.impl.mmap_fail") ? NULL : (uint8_t *)VirtualAlloc(0, size, MEM_RESERVE, PAGE_READWRITE);
 }
 
 static void k_release_region(const k_region *r) {
-    if (!VirtualFree(r->base, 0, MEM_RELEASE))
+    if (k_rt_fi("rt.impl.vfree_fail") || !VirtualFree(r->base, 0, MEM_RELEASE))
         k_panic("cannot release data stack address space");
 }
 
