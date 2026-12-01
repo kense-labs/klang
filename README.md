@@ -7,12 +7,18 @@
 
 [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/badge-k-language-dark.svg"><img src="docs/logo/badge-k-language-light.svg" alt="K Language (.k)" height="28"></picture>](docs/reference.md)
 
+[![CI](https://github.com/kense-labs/klang/actions/workflows/ci.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/ci.yml)
+[![Coverage (99% Gate)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml)
+[![Pages](https://github.com/kense-labs/klang/actions/workflows/pages.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/pages.yml)
+[![Release](https://img.shields.io/github/v/release/kense-labs/klang?label=release)](https://github.com/kense-labs/klang/releases/latest)
+
 English · [简体中文](README.zh-CN.md)
 
 [Architecture](#core-architecture) · [Modules](#module-architecture) ·
-[Build](#build-from-source) · [Run a program](#run-a-program) ·
+[Install](#install-a-release) · [Build](#build-from-source) ·
+[Run a program](#run-a-program) ·
 [WebAssembly](#build-a-webassembly-executable) ·
-[Roadmap](docs/roadmap.md)
+[Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
 
 K is a memory-safe systems programming language with checked reference
 lifetimes and explicit control over storage. It stores growable values on
@@ -135,15 +141,18 @@ loaded through a dynamic `extern` declaration.
 
 [![Toolchain. The CLI dispatches commands, resolves package inputs, and selects native or WASI builds.](docs/diagrams/toolchain.png)](docs/diagrams/svg/toolchain.svg)
 
-`k` scaffolds (`init`/`new`), checks, runs, tests (`test`), builds, documents
-(`doc`), formats, diagnoses (`doctor`), and self-updates (`update`) K programs
-and manages packages and caches (`fetch`, `cache stats|prune|clean`).
+`k` scaffolds (`init`/`new`), checks, runs, tests (`test`), builds, debugs
+(`dap`), documents (`doc`), formats (`format`), diagnoses (`doctor`), and
+self-updates (`update`) K programs, provides shell completions (`completion`)
+and man pages (`help --man`), and manages packages and caches (`fetch`,
+`cache stats|prune|clean`).
 Package resolution supplies local or cached Git roots and native
 build metadata. `--target` selects native or WASI builds. Managed artifacts
 are keyed by build inputs, target and toolchain, and can be pruned or cleaned.
 When built with `-DK_ENABLE_CORDIS=ON`, `k` also adds the `k cordis` subcommand
 and locked provider flags; standalone Cordis builds provide `k-cordis`.
-[Command line](docs/command_line.md) · [Packages](docs/packages.md)
+[Command line](docs/command_line.md) · [Packages](docs/packages.md) ·
+[Debugging (DAP)](docs/design/debugging.md)
 
 ### Language server
 
@@ -203,17 +212,32 @@ build inputs described by `.build` files.
 
 ## Project status
 
+The latest stable release is **[`v0.2.2`](https://github.com/kense-labs/klang/releases/tag/v0.2.2)**
+([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
+for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
+
 K supports generics, tagged enums and pattern matching (including `.Variant`
 shorthand), struct update syntax (`..base`), destructuring bindings, optional
 chaining (`?.`) and null coalescing (`??`), named call arguments, concrete
 closures and specialized higher-order functions, checked dynamic callables,
 typed decorators, `defer` / `errdefer` / `using` deterministic cleanup,
 mainless top-level scripts with `async fn main()` / top-level `await` /
-`async { ... }` blocks, and structured task scopes. Hosted TCP and CPU inference
-workloads are reference deployments. WASI command programs run in Wasmtime. The
-roadmap tracks freestanding boot, wider Node.js compatibility, and production
-operating system, cloud, and AI targets.
-[Development roadmap](docs/roadmap.md#milestones)
+`async { ... }` blocks, structured task scopes, cancellable async file/TCP I/O
+and typed channels, C callback gates and cross-thread async bridges, DLPack
+v0.8/v1.0 tensor C ABI interop, and source-level DAP debugging (`k dap`).
+Hosted TCP and CPU inference workloads are reference deployments. WASI command
+programs run in Wasmtime.
+
+Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis
+references or symbols) and are continuously verified across Linux, macOS,
+Windows, ASan+UBSan, and WASI (`wasm32-wasip1`) with a **Unified 4-OS ≥ 99%
+Source Coverage Gate** (**99.07%** merged LLVM line coverage across
+`S1..S6` — every subsystem `>= 99.0%` — plus **99.69%** VS Code JS `S7`,
+**99.87%** tooling scripts `S8`, and **0.009%** exemption ratio, `< 0.500%`
+cap). The roadmap tracks freestanding boot, wider Node.js compatibility, and
+production operating system, cloud, and AI targets.
+[Development roadmap](docs/roadmap.md#milestones) ·
+[Testing & 99% coverage gate](docs/testing.md#source-based-coverage-and-99-gate)
 
 ## Build from source
 
@@ -238,8 +262,10 @@ Line Tools. With the Visual Studio generator, the compiler is
 
 ### Quick install (one-liner)
 
-The installers verify `SHA256SUMS`, preserve the compiler's runtime layout under
-`~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
+Without `--version`, the installers dynamically resolve and install the
+**latest** published GitHub Release (currently `v0.2.2`), verify `SHA256SUMS`,
+preserve the compiler's runtime layout under `~/.klang/current`
+(`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
 **macOS / Linux:**
 
@@ -267,6 +293,33 @@ k doctor
 k update --check
 k update
 ```
+
+### Install with mise
+
+Use [mise](https://mise.jdx.dev)'s native `github:` backend so the full release
+archive (`k` together with its sibling `stdlib/`, `tcclib/`, `pkg/`, and
+`native-runtime/` directories) is extracted intact and always tracks the latest
+GitHub Release:
+
+```sh
+mise use -g github:kense-labs/klang
+```
+
+Or define a short `k` alias in `mise.toml` (and optionally pin a `core` / `cloud`
+asset pattern):
+
+```toml
+[tool_alias]
+k = "github:kense-labs/klang"
+
+[tools]
+k = "latest"
+# Example for macOS arm64 core profile:
+# "github:kense-labs/klang" = { version = "latest", asset_pattern = "klang-v{{version}}-macos-arm64-core.tar.gz" }
+```
+
+> Avoid the legacy `ubi:` backend without `exe = "k"` and `extract_all = true`,
+> as `k` requires its sibling runtime directories beside the binary.
 
 ### Manual archive install
 
@@ -306,6 +359,16 @@ Both runs print `[1, 4, 9, 16]`. `k run` executes generated C in-process
 through TinyCC. `k build` uses a C toolchain to produce a native executable
 and supports programs with worker threads. Use `k` in place of `build/k`
 after adding it to `PATH`. [More programs](samples/README.md)
+
+To scaffold, test, document, and format a project with `k` on `PATH`:
+
+```sh
+k new myapp && cd myapp
+k run
+k test
+k doc --format markdown
+k format --check .
+```
 
 ### Build a WebAssembly executable
 

@@ -8,11 +8,17 @@
 
 [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/badge-k-language-zh-dark.svg"><img src="docs/logo/badge-k-language-zh-light.svg" alt="K 语言 (.k)" height="28"></picture>](docs/zh/reference.md)
 
+[![CI](https://github.com/kense-labs/klang/actions/workflows/ci.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/ci.yml)
+[![Coverage (99% Gate)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml)
+[![Pages](https://github.com/kense-labs/klang/actions/workflows/pages.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/pages.yml)
+[![Release](https://img.shields.io/github/v/release/kense-labs/klang?label=release)](https://github.com/kense-labs/klang/releases/latest)
+
 [English](README.md) · 简体中文
 
-[架构](#核心架构) · [模块](#模块架构) · [构建](#从源码构建) · [运行程序](#运行程序) ·
+[架构](#核心架构) · [模块](#模块架构) · [安装](#安装发行版) ·
+[构建](#从源码构建) · [运行程序](#运行程序) ·
 [WebAssembly](#构建-webassembly-可执行程序) ·
-[路线图](docs/zh/roadmap.md)
+[变更日志](CHANGELOG.md) · [路线图](docs/zh/roadmap.md)
 
 K 是一门内存安全的系统编程语言。编译器检查引用的生命周期，程序可以显式控制存储。
 可增长的值放在地址稳定的数据栈上，作用域退出时回收对应存储。K 使用 C 后端构建
@@ -123,12 +129,14 @@ C 库可以在构建时链接，也可以通过动态 `extern` 声明加载。
 
 [![工具链。CLI 分发命令、解析包输入，并选择本机或 WASI 构建。](docs/diagrams/svg/zh/toolchain.svg)](docs/diagrams/svg/toolchain.svg)
 
-`k` 集成了项目初始化（`init`/`new`）、检查、运行、测试（`test`）、构建、文档生成（`doc`）、
-格式化、环境诊断（`doctor`）、自升级（`update`）以及包与缓存管理（`fetch`、`cache stats|prune|clean`）。
+`k` 集成了项目初始化（`init`/`new`）、检查、运行、测试（`test`）、构建、源码级调试（`dap`）、
+文档生成（`doc`）、格式化（`format`）、环境诊断（`doctor`）、自升级（`update`）、Shell 补全
+（`completion`）、手册页（`help --man`）以及包与缓存管理（`fetch`、`cache stats|prune|clean`）。
 包解析提供本地目录或缓存的 Git 源码及本机构建信息。`--target` 用于选择本机或 WASI 构建。
 构建输入、目标和工具链共同决定受管产物的缓存标识，闲置产物可以按预算回收或一键清理。以 `-DK_ENABLE_CORDIS=ON`
 构建时，`k` 额外提供 `k cordis` 子命令与锁定的提供者选项；独立 Cordis 构建提供 `k-cordis`。
-[命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md)
+[命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md) ·
+[源码级调试（DAP）](docs/zh/design/debugging.md)
 
 <a id="language-server"></a>
 ### 语言服务器
@@ -186,9 +194,13 @@ Node.js API 和 npm 项目兼容性仍是可选 Cordis 配置的路线图工作�
 <a id="project-status"></a>
 ## 项目状态
 
-K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简写）、结构体更新（`..base`）、解构绑定、可选链（`?.`）与空合并（`??`）、具名函数实参、具体闭包、特化高阶函数、受检查的动态可调用值、类型化装饰器、`defer` / `errdefer` / `using` 确定性资源清理、无 `main` 直接执行的顶层脚本（含 `async fn main()`、顶级 `await` 与 `async { ... }` 任务块）以及结构化任务作用域。TCP 与 CPU 推理是当前的宿主参考工作负载。WASI 命令模块已在 Wasmtime 上验证。
-后续里程碑包括裸机启动、更广泛的 Node.js 兼容，以及操作系统、云和 AI 生产目标。
-[开发路线图](docs/zh/roadmap.md#milestones)
+当前最新稳定版本为 **[`v0.2.2`](https://github.com/kense-labs/klang/releases/tag/v0.2.2)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
+
+K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简写）、结构体更新（`..base`）、解构绑定、可选链（`?.`）与空合并（`??`）、具名函数实参、具体闭包、特化高阶函数、受检查的动态可调用值、类型化装饰器、`defer` / `errdefer` / `using` 确定性资源清理、无 `main` 直接执行的顶层脚本（含 `async fn main()`、顶级 `await` 与 `async { ... }` 任务块）、结构化任务作用域、可取消异步文件/TCP I/O 与类型化通道、C 回调门禁与跨线程异步桥、DLPack v0.8/v1.0 张量 C ABI 互操作，以及基于 DAP 的源码级调试（`k dap`）。TCP 与 CPU 推理是当前的宿主参考工作负载，WASI 命令模块已在 Wasmtime 上验证。
+
+默认构建（`K_ENABLE_CORDIS=OFF`）为严格隔离的纯粹 K 核心（零 Cordis 引用与符号），在 Linux、macOS、Windows、ASan+UBSan 与 WASI（`wasm32-wasip1`）全平台持续通过 **四端合并 `>= 99%` 源码级覆盖率门禁**（`S1..S6` 四端合并 LLVM 行覆盖率 **99.07%**，全子系统均 `>= 99.0%`；VS Code 扩展 JS `S7` **99.69%**；工具脚本 `S8` **99.87%**；豁免率 **0.009%**，远低于 `< 0.500%` 上限）。后续里程碑包括裸机启动、更广泛的 Node.js 兼容，以及操作系统、云和 AI 生产目标。
+[开发路线图](docs/zh/roadmap.md#milestones) ·
+[测试与 99% 覆盖率门禁](docs/zh/testing.md#source-based-coverage-and-99-gate)
 
 <a id="build-from-source"></a>
 ## 从源码构建
@@ -215,8 +227,7 @@ macOS 需要 Xcode 或 Xcode Command Line Tools。使用 Visual Studio 生成器
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-安装脚本会自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows
-为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.2.2`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -243,6 +254,30 @@ k doctor
 k update --check
 k update
 ```
+
+<a id="install-with-mise"></a>
+### 使用 mise 安装
+
+推荐使用 [mise](https://mise.jdx.dev) 原生 `github:` 后端安装，可完整保留 `k` 同级的
+`stdlib/`、`tcclib/`、`pkg/` 与 `native-runtime/` 目录，并自动追踪最新 GitHub Release：
+
+```sh
+mise use -g github:kense-labs/klang
+```
+
+也可在 `mise.toml` 中配置短别名 `k`（或按需通过 `asset_pattern` 指定 `core` / `cloud` 变体）：
+
+```toml
+[tool_alias]
+k = "github:kense-labs/klang"
+
+[tools]
+k = "latest"
+# 如需 macOS arm64 core 配置档：
+# "github:kense-labs/klang" = { version = "latest", asset_pattern = "klang-v{{version}}-macos-arm64-core.tar.gz" }
+```
+
+> 请勿在未配置 `exe = "k"` 与 `extract_all = true` 时使用旧版 `ubi:` 后端，因为 `k` 依赖同级运行时目录一起部署。
 
 <a id="manual-archive-install"></a>
 ### 手动下载安装
@@ -280,6 +315,16 @@ build/k build -o build/hello hello.k
 两次运行都输出 `[1, 4, 9, 16]`。`k run` 通过 TinyCC 在当前进程执行生成的 C。
 `k build` 调用 C 工具链生成本机可执行文件，支持包含工作线程的程序。
 将编译器加入 `PATH` 后即可使用 `k`。[更多示例](docs/zh/samples.md)
+
+将 `k` 加入 `PATH` 后，也可以一键初始化、运行、测试、生成文档并检查格式：
+
+```sh
+k new myapp && cd myapp
+k run
+k test
+k doc --format markdown
+k format --check .
+```
 
 <a id="build-a-webassembly-executable"></a>
 ### 构建 WebAssembly 可执行程序
