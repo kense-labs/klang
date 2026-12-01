@@ -2119,19 +2119,19 @@ static void TestCliUpdateHelpers(const filesystem::path &tmp) {
             WriteFileMakingDirs(fake_zip.string(), "PK");
             auto ext_dir = upd / "ps_ext";
             filesystem::create_directories(ext_dir);
-            Require(DownloadToFile("http://example.invalid/a.zip", upd / "ps_dl.zip", false, err),
+            Require(DownloadUrlToFile("http://example.invalid/a.zip", upd / "ps_dl.zip", false, false, err),
                     cat("win ps download ok: ", err));
             Require(ExtractReleaseArchive(fake_zip, ext_dir, false, err),
                     cat("win ps extract ok: ", err));
 
             SetEnvVar("PATH", ps_fail_dir.string());
-            Require(!DownloadToFile("http://example.invalid/a.zip", upd / "ps_dl2.zip", false, err) &&
+            Require(!DownloadUrlToFile("http://example.invalid/a.zip", upd / "ps_dl2.zip", false, false, err) &&
                     err.find("download failed") != string::npos, "win ps download fail");
             Require(!ExtractReleaseArchive(fake_zip, ext_dir, false, err) &&
                     err.find("Expand-Archive failed") != string::npos, "win ps extract fail");
 
             SetEnvVar("PATH", ps_none_dir.string());
-            Require(!DownloadToFile("http://example.invalid/a.zip", upd / "ps_dl3.zip", false, err) &&
+            Require(!DownloadUrlToFile("http://example.invalid/a.zip", upd / "ps_dl3.zip", false, false, err) &&
                     err.find("curl or wget") != string::npos, "win no downloader");
             Require(!ExtractReleaseArchive(fake_zip, ext_dir, false, err) &&
                     err.find("tar is required") != string::npos, "win no extractor");

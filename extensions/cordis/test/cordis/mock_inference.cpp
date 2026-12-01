@@ -147,6 +147,7 @@ static const k_cordis_inference_api api = {
     mock_arena,
 };
 
+extern "C"
 #if defined(_WIN32)
 __declspec(dllexport)
 #endif
