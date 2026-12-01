@@ -90,6 +90,24 @@ static void dummy_worker(uint8_t *arg) {
     k_os_sleep_ms(ms);
 }
 
+#ifdef __linux__
+static void *signal_event_soon(void *arg) {
+    k_os_sleep_ms(5);
+    k_task_event_signal(arg, K_TASK_WAKE_READY);
+    return NULL;
+}
+#endif
+#ifndef _WIN32
+static volatile sig_atomic_t g_usr1_hits = 0;
+static void usr1_noop_handler(int sig) { (void)sig; g_usr1_hits++; }
+static void *usr1_kick_thread(void *arg) {
+    pthread_t target = *(pthread_t *)arg;
+    k_os_sleep_ms(10);
+    pthread_kill(target, SIGUSR1);
+    return NULL;
+}
+#endif
+
 static void test_impl_tasks_threads(void) {
     size_t rsz = 4096;
     chk(k_region_size_load(&rsz) == 4096, "region_size_load");
@@ -151,6 +169,30 @@ static void test_impl_tasks_threads(void) {
     k_task_event_signal(ev, K_TASK_WAKE_READY);
     chk(k_task_event_take_for(ev, 100) == K_TASK_WAKE_READY, "event_take_for signaled");
     k_task_event_close(ev);
+
+#if K_HAVE_U128
+    {
+        uint8_t more = 0;
+        uint64_t m = k_divu_gen(8, &more);
+        chk(m == 0 && more == 3 && k_divu_q(40, m, more) == 5, "k_divu_gen power of 2");
+    }
+#endif
+
+#ifdef __linux__
+    {
+        struct timespec ts_now;
+        if (clock_gettime(CLOCK_MONOTONIC, &ts_now) == 0 && ts_now.tv_nsec < 10000000L)
+            k_os_sleep_ms(12);
+        void *ev2 = k_task_event_open();
+        chk(ev2 != NULL, "event_open nsec wrap");
+        pthread_t sig_thr;
+        chk(pthread_create(&sig_thr, NULL, signal_event_soon, ev2) == 0, "pthread_create signal_event");
+        uint32_t fl = k_task_event_take_for(ev2, 999);
+        pthread_join(sig_thr, NULL);
+        chk(fl == K_TASK_WAKE_READY, "event_take_for nsec wrap signaled");
+        k_task_event_close(ev2);
+    }
+#endif
 
     /* Task returning K_TASK_POLL_ERROR */
     k_task_ops err_ops = { err_task_poll, err_task_cancel, err_task_drain, err_task_finish, NULL };
@@ -1147,12 +1189,13 @@ static void test_runtime_wave8(void) {
             chk(k_os_resource_dir(rdrb) == 1 && rdtb.hdr.len > 0, "k_os_resource_dir non-empty");
         }
 
-        /* L1601, L1605: k_os_write_file_atomic rename fail on directory target -> unlink(t) */
+        /* L1601, L1605: k_os_write_file_atomic & k_os_file_write_from_buf rename fail on directory target -> unlink(t) */
         {
             char adir[256];
             snprintf(adir, sizeof adir, "/tmp/k_rt_atomic_dir_%d", (int)getpid());
             mkdir(adir, 0755);
             chk(k_os_write_file_atomic(sl_of(adir), sl_of("abc")) == 0, "write_file_atomic onto dir fails & unlinks temp");
+            chk(k_os_file_write_from_buf(sl_of(adir), sl_of("abc"), 1, NULL, NULL) == 0, "file_write_from_buf atomic onto dir fails & unlinks temp");
             rmdir(adir);
         }
 
@@ -1386,6 +1429,69 @@ static void test_runtime_wave8(void) {
             (sl_u8){ (uint8_t *)shp2, sizeof shp2 },
             (sl_u8){ (uint8_t *)str2, sizeof str2 }, 0);
         chk(v0_bad == 0, "dlpack_to_v0 bad shape bytes rejected");
+        uint64_t d3 = k_dlpack_alloc_cpu(2, 32, 1, 1,
+            (sl_u8){ (uint8_t *)shp2, sizeof shp2 });
+        chk(d3 != 0, "dlpack alloc d3");
+        chk(k_dlpack_to_v0(d3, 1,
+            (sl_u8){ (uint8_t *)shp2, sizeof shp2 },
+            (sl_u8){ (uint8_t *)neg_str, sizeof neg_str }, 0) == 0, "dlpack_to_v0 negative stride underflow rejected");
+    }
+
+    /* runtime_os.h: spawn_worker ECHILD, proc_read_fd EBADF, sig_cancel_handler 2nd sig, poll EINTR, connect timeout */
+    {
+        const char *true_bin = access("/usr/bin/true", X_OK) == 0 ? "/usr/bin/true" : "/bin/true";
+        uint64_t sp_tok = k_os_spawn_task_open(sl_argv(true_bin), sl_of(""), sl_of(""), 100);
+        chk(sp_tok != 0, "spawn_task_open for ECHILD");
+        k_os_foreign_task *sp_ft = (k_os_foreign_task *)(uintptr_t)sp_tok;
+        k_os_spawn_task *sp_st = (k_os_spawn_task *)sp_ft->frame;
+        int wst = 0;
+        while (waitpid(sp_st->pid, &wst, 0) < 0 && errno == EINTR) {}
+        (void)k_os_spawn_worker(sp_st);
+        chk(sp_st->done == 1 && sp_st->reaped == 1 && sp_st->exit_code == -1, "spawn_worker ECHILD -> -1");
+        sp_ft->finish(sp_ft->frame, K_TASK_SUCCEEDED, true);
+
+        int pbad[2] = { -1, -1 };
+        chk(pipe(pbad) == 0, "pipe for EBADF");
+        int closed_fd = pbad[0];
+        close(pbad[0]);
+        close(pbad[1]);
+        TestBuf ebb;
+        k_rref ebr = tb_reset(&ebb);
+        chk(k_os_proc_read_fd(&closed_fd, ebr, 16) == -1, "proc_read_fd EBADF -> -1");
+
+        g_k_cancel_flag = 1;
+        k_os_sig_cancel_handler(SIGURG);
+        g_k_cancel_flag = 0;
+
+        int pei[2] = { -1, -1 };
+        chk(pipe(pei) == 0, "pipe for poll EINTR");
+        struct sigaction sa_new, sa_old;
+        memset(&sa_new, 0, sizeof sa_new);
+        sa_new.sa_handler = usr1_noop_handler;
+        sigemptyset(&sa_new.sa_mask);
+        sa_new.sa_flags = 0;
+        chk(sigaction(SIGUSR1, &sa_new, &sa_old) == 0, "sigaction SIGUSR1");
+        g_usr1_hits = 0;
+        pthread_t self_thr = pthread_self();
+        pthread_t kick_thr;
+        chk(pthread_create(&kick_thr, NULL, usr1_kick_thread, &self_thr) == 0, "pthread_create usr1 kick");
+        short rev = 0;
+        int pr_ei = k_net_poll_cancellable(pei[0], POLLIN, -1, 40,
+                                           k_os_clock_ns() + 40LL * 1000000LL, &rev);
+        pthread_join(kick_thr, NULL);
+        sigaction(SIGUSR1, &sa_old, NULL);
+        close(pei[0]);
+        close(pei[1]);
+        chk(pr_ei == 0 && g_usr1_hits >= 1, "poll_cancellable EINTR retry then timeout");
+
+        uint64_t ct_to = k_net_connect_tcp_task_open(sl_of("192.0.2.1"), 81, 15);
+        if (ct_to) {
+            k_os_foreign_task *cf_to = (k_os_foreign_task *)(uintptr_t)ct_to;
+            int64_t cr_to = 0;
+            while (cf_to->poll(cf_to->frame, &cr_to) == K_OS_POLL_PENDING) k_os_sleep_ms(2);
+            if (cr_to > 0) k_net_close(cr_to);
+            cf_to->finish(cf_to->frame, K_TASK_SUCCEEDED, true);
+        }
     }
 
     /* runtime_impl.h L103-107: contained k_fail captures message and longjmps */
@@ -1480,6 +1586,18 @@ static DWORD WINAPI win_close_handle_later(LPVOID arg) {
     Sleep(20);
     CloseHandle(h);
     return 0;
+}
+
+static HANDLE WINAPI win_fake_create_event_null(void) { return NULL; }
+static k_ws_close_event_fn g_real_close_event_fn = NULL;
+static k_win_net_connect_task *g_win_cancel_conn = NULL;
+static BOOL WINAPI win_cancelling_close_event(HANDLE ev) {
+    if (g_win_cancel_conn) {
+        EnterCriticalSection(&g_win_cancel_conn->mu);
+        g_win_cancel_conn->cancelled = 1;
+        LeaveCriticalSection(&g_win_cancel_conn->mu);
+    }
+    return g_real_close_event_fn ? g_real_close_event_fn(ev) : TRUE;
 }
 
 static DWORD WINAPI win_named_pipe_server(LPVOID arg) {
@@ -1649,14 +1767,17 @@ static void test_runtime_win32(void) {
         DeleteFileA(rep_path);
     }
 
-    /* 3. k_os_getenv large value > 256 wchars (L1254-1258) */
+    /* 3. k_os_getenv large value > 512 wchars (L1256-1260) */
     {
-        wchar_t big_env[400];
-        for (int i = 0; i < 380; i++) big_env[i] = L'A';
-        big_env[380] = 0;
+        wchar_t big_env[640];
+        for (int i = 0; i < 600; i++) big_env[i] = L'A';
+        big_env[600] = 0;
         chk(SetEnvironmentVariableW(L"K_RT_WIN_BIG_ENV", big_env) != 0, "set big env");
-        rb = tb_reset(&tb);
-        chk(k_os_getenv(sl_of("K_RT_WIN_BIG_ENV"), rb) == 1 && tb.hdr.len == 380, "win getenv >256");
+        uint8_t big_buf[1024];
+        k_rhdr bhdr = { big_buf, 0 };
+        k_stack bstk = { big_buf };
+        k_rref brb = { &bhdr, &bstk };
+        chk(k_os_getenv(sl_of("K_RT_WIN_BIG_ENV"), brb) == 1 && bhdr.len == 600, "win getenv >512");
         SetEnvironmentVariableW(L"K_RT_WIN_BIG_ENV", NULL);
     }
 
@@ -1901,6 +2022,22 @@ static void test_runtime_win32(void) {
         afw2->finish(afw2->frame, K_TASK_CANCELLED, true);
         k_net_close(c2);
 
+        /* Accept worker fallback when ioctlsocket_fn is NULL (L5724-5725) */
+        {
+            int64_t c3 = k_net_connect_tcp(sl_of("127.0.0.1"), port, 2000);
+            chk(c3 > 0, "win connect for null ioctlsocket");
+            uint64_t at_ni = k_net_accept_task_open(l0, 200);
+            k_os_foreign_task *af_ni = (k_os_foreign_task *)(uintptr_t)at_ni;
+            k_win_net_accept_task *as_ni = (k_win_net_accept_task *)af_ni->frame;
+            k_ws_ioctlsocket_fn saved_ioctl = g_ws.ioctlsocket_fn;
+            g_ws.ioctlsocket_fn = NULL;
+            (void)k_win_net_accept_worker(as_ni);
+            g_ws.ioctlsocket_fn = saved_ioctl;
+            chk(as_ni->done == 1 && as_ni->result > 0, "win accept_worker null ioctlsocket");
+            af_ni->finish(af_ni->frame, K_TASK_CANCELLED, true);
+            k_net_close(c3);
+        }
+
         /* Async connect: ev fail, cancel before poll, thr fail, refused, timeout, undelivered */
         k_rt_fi_tag = "rt.os.connect_ev";
         chk(k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 10) == 0, "win connect_ev");
@@ -1939,6 +2076,33 @@ static void test_runtime_win32(void) {
         cfu->finish(cfu->frame, K_TASK_CANCELLED, true);
         int64_t drop_ac = k_net_accept(l0, 100);
         if (drop_ac > 0) k_net_close(drop_ac);
+
+        /* Connect worker wsa_create_event_fn NULL (L5910-5912) & cancelled right after connect (L5944) */
+        {
+            uint64_t ct_ne = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 200);
+            k_os_foreign_task *cf_ne = (k_os_foreign_task *)(uintptr_t)ct_ne;
+            k_win_net_connect_task *cs_ne = (k_win_net_connect_task *)cf_ne->frame;
+            k_ws_create_event_fn saved_ce = g_ws.wsa_create_event_fn;
+            g_ws.wsa_create_event_fn = win_fake_create_event_null;
+            (void)k_win_net_connect_worker(cs_ne);
+            g_ws.wsa_create_event_fn = saved_ce;
+            chk(cs_ne->done == 1 && cs_ne->result == -1, "win connect_worker null event");
+            cf_ne->finish(cf_ne->frame, K_TASK_SUCCEEDED, true);
+
+            uint64_t ct_cc = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 500);
+            k_os_foreign_task *cf_cc = (k_os_foreign_task *)(uintptr_t)ct_cc;
+            k_win_net_connect_task *cs_cc = (k_win_net_connect_task *)cf_cc->frame;
+            g_real_close_event_fn = g_ws.wsa_close_event_fn;
+            g_win_cancel_conn = cs_cc;
+            g_ws.wsa_close_event_fn = win_cancelling_close_event;
+            (void)k_win_net_connect_worker(cs_cc);
+            g_ws.wsa_close_event_fn = g_real_close_event_fn;
+            g_win_cancel_conn = NULL;
+            chk(cs_cc->done == 1 && cs_cc->result == -1, "win connect_worker cancelled after connect");
+            cf_cc->finish(cf_cc->frame, K_TASK_CANCELLED, true);
+            int64_t drop_ac2 = k_net_accept(l0, 100);
+            if (drop_ac2 > 0) k_net_close(drop_ac2);
+        }
 
         /* Async poll: ev fail, cancel before poll, thr fail, timeout 0 */
         k_rt_fi_tag = "rt.os.poll_ev";
