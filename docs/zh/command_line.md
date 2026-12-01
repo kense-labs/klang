@@ -410,7 +410,7 @@ k doctor --cc clang --stdlib ./stdlib --lldb-dap /path/to/lldb-dap
 ```bash
 k update --check             # 仅检查是否有新版本，不下载不修改文件
 k update                     # 下载、校验 SHA-256、自检并原子替换安装目录
-k update --version v0.2.1 --profile core
+k update --version v0.2.2 --profile core
 k update --base-url file:///path/to/mirror --dir ~/.klang/current
 ```
 

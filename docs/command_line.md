@@ -611,7 +611,7 @@ and `K_HOME` writability/cache size. It exits with 0 when there are no failures
 ```bash
 k update --check             # check whether a newer release is available
 k update                     # download, verify SHA-256, smoke-test and swap
-k update --version v0.2.1 --profile core
+k update --version v0.2.2 --profile core
 k update --base-url file:///path/to/mirror --dir ~/.klang/current
 ```
 

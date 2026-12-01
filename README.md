@@ -260,7 +260,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.2.1 --profile core
+  sh -s -- --version v0.2.2 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor

@@ -236,7 +236,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.2.1 --profile core
+  sh -s -- --version v0.2.2 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor

@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.2 (2026-12-01)
+
+Cross-platform stability, runtime, Windows toolchain, and 4-OS CI/coverage hardening patch release — turning **CI (11/11)**, **Pages (2/2)**, and the **Unified 4-OS ≥ 99% Coverage Gate (6/6)** 100% green across Linux, macOS, Windows, ASan+UBSan, and WASI (`wasm32-wasip1`) while keeping the pure K core 100% free of Cordis references and symbols.
+
+### Highlights
+
+- **Runtime & Math Safety**:
+  - Fixed x86-64 undefined behavior in `k_f2iwrap_slow` for non-finite inputs (`NaN` / `±Inf`) under UBSan (`src/runtime/runtime.h`, synchronized into `src/runtime_inline.h`).
+  - Fixed Win32 runtime edge cases in `k_os_utimes`, `k_net_accept` timeout (`0`), `k_net_write_some` would-block (`0`), and `k_net_read` when `max == 0` (`src/runtime/runtime_os.h`).
+- **Graphics (`gfx`)**:
+  - Validated MSAA sample counts with `SDL_GPUTextureSupportsSampleCount` before texture creation, preventing Metal SIGABRT crashes when an unsupported sample count is requested (`packages/gfx/src/gfx/gfx_resources.c`).
+- **Windows CLI, Process & Toolchain Hardening**:
+  - Updated `k update` on Windows to prefer `%SystemRoot%\System32\tar.exe` (bsdtar) over Git Bash GNU `tar` when extracting archives, avoiding POSIX-path mismatches (`src/cli_update.h`).
+  - Suppressed interactive Windows error/crash dialogs via `SetErrorMode` in `SharedLibrary::Open` and `RunProcess`, and added a Win32 `RunProcess` timeout watchdog (`src/shared_library.cpp`, `src/process.cpp`, `src/dap.h`).
+- **Cordis Extension**:
+  - Promoted embedded CPython symbols with `RTLD_GLOBAL` on Linux so native Python C extensions resolve `libpython` cleanly (`extensions/cordis/src/python_engine.h`).
+  - Enabled Win32 cross-DLL fault injection via Win32 environment APIs and `WSASetLastError` in `gateway_net.cpp`, plus `k_cordis_unit_test` on Windows.
+- **Unified 4-OS Coverage & CI Verification**:
+  - Fixed Windows Clang/LLVM source-based coverage linking (`lld-link`, `/INCREMENTAL:NO`, explicit `clang_rt.profile` + `/INCLUDE:__llvm_profile_runtime`), enabled `k_runtime_unit_test` and `k_cordis_unit_test` on Windows, and fixed UTF-8 reporting in `scripts/coverage_report.py` / `scripts/coverage_audit.py`.
+  - Verified **100% green** across `CI` (11/11), `Pages` (2/2), and `Coverage (99% Gate)` (6/6): **99.07%** merged 4-OS LLVM line coverage (`86577/87394` across Linux, macOS, Windows, WASI: `S1=99.02%`, `S2=99.15%`, `S3=99.11%`, `S4=99.14%`, `S5=99.34%`, `S6=99.02%`), `S7:vscode_js` **99.69%**, `S8:scripts` **99.87%** (`2368/2371`), and exemption ratio **0.009%** (`10/117642`, cap `< 0.500%`).
+
 ## v0.2.1 (2026-12-01)
 
 Patch release rounding out the `k` CLI with industry-standard developer workflow commands — all implemented inside pure K core (zero Cordis references or symbols) with full end-to-end tests and ≥ 99% line coverage.
