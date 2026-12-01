@@ -155,7 +155,10 @@ struct Listener {
                     wait = std::min(wait, static_cast<int>(std::chrono::ceil<Millis>(pending.front()->deadline - now).count()));
             }
             int ready = Poll(socket.fd, POLLIN, wait);
-#ifndef _WIN32
+#ifdef _WIN32
+            if (K_FAULT_INJECT("cordis.gateway.poll_eintr")) { WSASetLastError(WSAEINTR); ready = -1; }
+            else if (K_FAULT_INJECT("cordis.gateway.poll_err")) { WSASetLastError(WSAEBADF); ready = -1; }
+#else
             if (K_FAULT_INJECT("cordis.gateway.poll_eintr")) { errno = EINTR; ready = -1; }
             else if (K_FAULT_INJECT("cordis.gateway.poll_err")) { errno = EBADF; ready = -1; }
 #endif
@@ -165,7 +168,11 @@ struct Listener {
                 break;
             }
             Socket incoming;
-#ifndef _WIN32
+#ifdef _WIN32
+            if (K_FAULT_INJECT("cordis.gateway.accept_retry")) { WSASetLastError(WSAECONNABORTED); incoming.fd = tcp::invalid_socket; }
+            else if (K_FAULT_INJECT("cordis.gateway.accept_err")) { WSASetLastError(WSAEBADF); incoming.fd = tcp::invalid_socket; }
+            else
+#else
             if (K_FAULT_INJECT("cordis.gateway.accept_retry")) { errno = ECONNABORTED; incoming.fd = tcp::invalid_socket; }
             else if (K_FAULT_INJECT("cordis.gateway.accept_err")) { errno = EBADF; incoming.fd = tcp::invalid_socket; }
             else

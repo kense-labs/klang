@@ -1500,7 +1500,6 @@ static DWORD WINAPI win_named_pipe_server(LPVOID arg) {
             FlushFileBuffers(hp);
             Sleep(10);
         }
-        DisconnectNamedPipe(hp);
     }
     CloseHandle(hp);
     return 0;
