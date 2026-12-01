@@ -114,6 +114,8 @@ def print_report(result, missing_only=False):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--spec", type=Path, default=ROOT / "docs" / "zh" / "k_spec.md")
     parser.add_argument("--tests", type=Path, default=ROOT / "test")

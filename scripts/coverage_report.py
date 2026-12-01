@@ -39,7 +39,8 @@ def find_llvm_tool(name: str) -> list[str]:
 
 def run_cmd(cmd: list[str], *, cwd: Path = REPO, env: dict[str, str] | None = None,
             check: bool = True, capture: bool = False) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=cwd, env=env, check=check, capture_output=capture, text=True)
+    return subprocess.run(cmd, cwd=cwd, env=env, check=check, capture_output=capture,
+                          text=True, encoding="utf-8", errors="replace")
 
 
 def audit_unreachable_ratio() -> tuple[int, int, float]:
@@ -392,7 +393,8 @@ def format_line_ranges(missed_lines: list[int], cap: int = 12) -> list[str]:
 
 
 def run_spec_audit() -> dict:
-    res = run_cmd([sys.executable, str(REPO / "bench" / "coverage_audit.py")], capture=True)
+    env = dict(os.environ, PYTHONUTF8="1")
+    res = run_cmd([sys.executable, str(REPO / "bench" / "coverage_audit.py")], env=env, capture=True)
     m = re.search(r"covered by citation:\s*(\d+)\s*/\s*(\d+)\s*\(([\d.]+)%\)", res.stdout)
     covered, total, pct = (int(m.group(1)), int(m.group(2)), float(m.group(3))) if m else (0, 0, 0.0)
     bad = re.search(r"sections that do not exist \((\d+)\)", res.stdout)

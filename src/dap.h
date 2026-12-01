@@ -144,7 +144,7 @@ inline string TrimSpace(string_view s) {
 
 inline bool CanRunLldbDap(const string &p) {
     if (p.empty() || !FileExists(p)) return false;
-    auto r = RunProcess({ p, "--help" }, "", false, nullptr, 2000);
+    auto r = RunProcess({ p, "--help" }, "", false, nullptr, 10000);
     return r.started && r.code == 0;
 }
 
