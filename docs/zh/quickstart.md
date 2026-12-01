@@ -1,6 +1,6 @@
 # 快速上手与 K 语言核心特性
 
-本指南面向希望快速安装 K 编译器，并在 10 分钟内掌握 K 语言与 C++、Rust、Go 关键差异的开发者。如需逐行完整教材或规范细节，可随时参阅中文完整版 [完整教程（Tutorial）](tutorial.md)、[语言参考手册（Reference）](reference.md) 与 [形式化语言规范（Specification）](k_spec.md)。
+本指南面向希望快速安装 K 编译器，并在 10 分钟内掌握 K 语言与 C++、Rust、Go 关键差异的开发者。如果你以前没有写过代码、希望从零一步步轻松学会 K 语言，请直接阅读 [K 语言零基础入门教程](tutorial.md)；如需查阅全部语法细节，可随时翻阅 [语言参考手册（Reference）](reference.md) 与 [形式化语言规范（Specification）](k_spec.md)。
 
 ---
 

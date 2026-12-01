@@ -1,0 +1,301 @@
+//! WASM + Native GPUI entry point for the K Language interactive beginner tutorial.
+
+pub mod app;
+pub mod book;
+pub mod glossary;
+pub mod lessons;
+pub mod stage;
+pub mod vm;
+
+#[cfg(target_family = "wasm")]
+mod web {
+    use crate::app::KlangTutorialApp;
+    use gpui::{App, Bounds, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size};
+    use kui::{
+        foundation::{AccentPalette, Theme, ThemeMode, init},
+        primitives::control::UiLanguage,
+    };
+    use std::cell::{Cell, RefCell};
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    struct Host {
+        app: gpui::AsyncApp,
+        window: WindowHandle<KlangTutorialApp>,
+    }
+
+    thread_local! {
+        static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+        static ACCENT: Cell<AccentPalette> = Cell::default();
+    }
+
+    #[wasm_bindgen(inline_js = "
+        export function tutorialReady() { queueMicrotask(() => window.klangTutorialReady?.()); }
+        export function editorRegion(x, y, w, h, up, down) { window.klangEditorScroll?.(x, y, w, h, up, down); }
+    ")]
+    extern "C" {
+        #[wasm_bindgen(js_name = tutorialReady)]
+        fn tutorial_ready();
+        #[wasm_bindgen(js_name = editorRegion)]
+        fn editor_region(x: f32, y: f32, w: f32, h: f32, up: bool, down: bool);
+    }
+
+    fn apply_theme(dark: bool, reduced: bool, cx: &mut App) -> bool {
+        let mode = if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        let cur = Theme::global(cx);
+        if cur.mode == mode && cur.reduced_motion == reduced {
+            return false;
+        }
+        let t = Theme::global_mut(cx);
+        t.set_mode(mode);
+        t.reduced_motion = reduced;
+        cx.refresh_windows();
+        true
+    }
+
+    #[wasm_bindgen]
+    pub fn start(
+        dark: bool,
+        reduced: bool,
+        accent_light: u32,
+        accent_dark: u32,
+        cjk_font: Vec<u8>,
+    ) {
+        std::panic::set_hook(Box::new(console_error_panic_hook::hook));
+        gpui_platform::web_init();
+        gpui_platform::application().run(move |cx: &mut App| {
+            let mut fonts = vec![
+                std::borrow::Cow::Borrowed(include_bytes!("../assets/LatinRegular.ttf").as_slice()),
+                std::borrow::Cow::Borrowed(include_bytes!("../assets/LatinMedium.ttf").as_slice()),
+                std::borrow::Cow::Borrowed(
+                    include_bytes!("../assets/LatinSemiBold.ttf").as_slice(),
+                ),
+                std::borrow::Cow::Borrowed(
+                    include_bytes!("../assets/FiraCode-Regular.ttf").as_slice(),
+                ),
+            ];
+            if !cjk_font.is_empty() {
+                fonts.push(std::borrow::Cow::Owned(cjk_font));
+            }
+            let _ = cx.text_system().add_fonts(fonts);
+
+            cx.set_global(UiLanguage::Chinese);
+            cx.set_global(kui::primitives::editor::EditorScrollRegion(
+                |b, up, down| {
+                    editor_region(
+                        b.left().into(),
+                        b.top().into(),
+                        b.size.width.into(),
+                        b.size.height.into(),
+                        up,
+                        down,
+                    );
+                },
+            ));
+            init(cx);
+            if accent_light != 0 || accent_dark != 0 {
+                Theme::global_mut(cx).set_accent(AccentPalette {
+                    light: gpui::rgba(accent_light).into(),
+                    dark: gpui::rgba(accent_dark).into(),
+                });
+            }
+            apply_theme(dark, reduced, cx);
+
+            let bounds = Bounds::centered(None, size(px(1200.), px(760.)), cx);
+            let window = cx
+                .open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        inactive_frame_interval: None,
+                        ..Default::default()
+                    },
+                    |w, cx| cx.new(|cx| KlangTutorialApp::new(w, cx)),
+                )
+                .expect("open K tutorial GPUI window");
+
+            HOST.set(Some(Host {
+                app: cx.to_async(),
+                window,
+            }));
+            cx.activate(true);
+            tutorial_ready();
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn set_preferences(dark: bool, reduced: bool) {
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                let changed = h.app.update(|cx| apply_theme(dark, reduced, cx));
+                if changed {
+                    h.app.update(|cx| {
+                        let _ = h.window.update(cx, |_, w, cx| {
+                            w.refresh();
+                            w.bounds_changed(cx);
+                        });
+                    });
+                }
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn set_accent(light: u32, dark: u32) {
+        let palette = AccentPalette {
+            light: gpui::rgba(light).into(),
+            dark: gpui::rgba(dark).into(),
+        };
+        if ACCENT.replace(palette) == palette {
+            return;
+        }
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    Theme::global_mut(cx).set_accent(palette);
+                    cx.refresh_windows();
+                });
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |_, w, cx| {
+                        w.refresh();
+                        w.bounds_changed(cx);
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn load_code(code: String) {
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |app, w, cx| {
+                        app.load_external_code(&code, w, cx);
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn select_lesson(idx: usize) {
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |app, w, cx| {
+                        app.load_lesson(idx, w, cx);
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn request_snapshot() {
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |_, w, cx| w.bounds_changed(cx));
+                });
+            }
+        });
+    }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod tests {
+    use crate::{app::KlangTutorialApp, glossary, lessons::LESSONS, vm};
+    use gpui::{TestAppContext, px, size};
+    use kui::{
+        foundation::{Theme, ThemeMode},
+        primitives::control::UiLanguage,
+    };
+
+    #[test]
+    fn all_sixteen_chapters_vm_terms_and_challenges_pass() {
+        assert_eq!(LESSONS.len(), 16);
+        assert!(glossary::GLOSSARY.len() >= 70);
+        for (idx, lesson) in LESSONS.iter().enumerate() {
+            for block in crate::book::chapter_blocks(idx) {
+                if let crate::book::BookBlock::CodeSample { title, code, .. } = block {
+                    let r = vm::run_k(code);
+                    assert!(r.ok, "Chapter {} sample `{title}` failed: {:?}", lesson.num, r.error);
+                }
+            }
+            for &tid in lesson.terms {
+                assert!(
+                    glossary::lookup(tid).is_some(),
+                    "Chapter {} missing glossary entry for term `{tid}`",
+                    lesson.num
+                );
+            }
+            let start = vm::run_k(lesson.starter);
+            assert!(
+                start.ok,
+                "Chapter {} starter failed: {:?}",
+                lesson.num,
+                start.error
+            );
+            assert!(
+                !(lesson.check)(&start),
+                "Chapter {} starter should not pre-solve challenge",
+                lesson.num
+            );
+            let sol = vm::run_k(lesson.solution);
+            assert!(
+                sol.ok,
+                "Chapter {} solution failed: {:?}",
+                lesson.num,
+                sol.error
+            );
+            assert!(
+                (lesson.check)(&sol),
+                "Chapter {} solution did not pass check; outputs={:?}",
+                lesson.num,
+                sol.outputs
+            );
+            for pr in lesson.presets {
+                let rp = vm::run_k(pr.code);
+                let is_err = pr.label.contains("漏") || pr.label.contains("试改");
+                if is_err {
+                    assert!(!rp.ok, "Error preset {} unexpectedly succeeded", pr.label);
+                } else {
+                    assert!(rp.ok, "Preset {} failed: {:?}", pr.label, rp.error);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gpui_tutorial_renders_all_lessons_and_dark_mode_without_panic() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            kui::init(cx);
+            cx.set_global(UiLanguage::Chinese);
+        });
+        let (view, window) = app.add_window_view(KlangTutorialApp::new);
+        window.simulate_resize(size(px(1240.), px(780.)));
+        window.run_until_parked();
+
+        // Render every single lesson's visual stage in light & dark modes
+        for idx in 0..LESSONS.len() {
+            window.update(|w, cx| {
+                view.update(cx, |v, cx| v.load_lesson(idx, w, cx));
+            });
+            window.run_until_parked();
+        }
+
+        // Switch to dark mode and load an external snippet
+        window.update(|w, cx| {
+            Theme::global_mut(cx).set_mode(ThemeMode::Dark);
+            cx.refresh_windows();
+            view.update(cx, |v, cx| {
+                v.load_external_code("fn main() {\n    print(\"你好，GPUI！\");\n}", w, cx);
+            });
+        });
+        window.run_until_parked();
+    }
+}

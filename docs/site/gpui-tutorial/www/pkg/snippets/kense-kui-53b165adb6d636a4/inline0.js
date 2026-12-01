@@ -1,0 +1,1 @@
+export function kuiSocialProofTouch(){return globalThis.matchMedia?.('(hover: none)').matches ?? false;}

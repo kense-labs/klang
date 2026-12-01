@@ -199,7 +199,7 @@
       if (src.nodeType === 3) return src.cloneNode(false);
       if (src.nodeType !== 1) return null;
       var tag = src.tagName;
-      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE" || src.hasAttribute("data-kui-surface")) {
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE" || tag === "IFRAME" || src.hasAttribute("data-kui-surface")) {
         return null;
       }
       var copy = src.cloneNode(false);
@@ -289,7 +289,7 @@
         watchWipe(wipeState.animations[0], ep, reversing, dark);
         return;
       }
-      if (isReducedMotion() || document.hidden) {
+      if (isReducedMotion() || document.hidden || document.getElementById("kt-gpui-frame")) {
         applyThemeAttr(dark);
         return;
       }
