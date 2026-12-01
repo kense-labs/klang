@@ -68,6 +68,10 @@ jobs:
           CC: ${{ matrix.cc }}
           CXX: ${{ matrix.cxx }}
         run: |
+          EXTRA_ARGS=()
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            EXTRA_ARGS+=("-DCMAKE_LINKER=lld-link")
+          fi
           cmake -S . -B build-cov -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DK_ENABLE_COVERAGE=ON \
@@ -77,7 +81,8 @@ jobs:
             -DK_BUILD_CORDIS_TESTS=ON \
             -DK_BUILD_CORDIS_SOURCE=ON \
             -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
-            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }}
+            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
+            "${EXTRA_ARGS[@]}"
 
       - name: Build all targets
         shell: bash
@@ -86,21 +91,22 @@ jobs:
       - name: Run CTest suite with LLVM profiling
         shell: bash
         env:
-          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-cov/prof/ctest-%p-%m.profraw
           K_CC: clang
         run: |
           mkdir -p build-cov/prof build-cov/k-bins
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "ctest-%p-%m.profraw")')"
           ctest --test-dir build-cov --output-on-failure -j 4
+          echo "profraw after ctest: $(ls build-cov/prof/*.profraw 2>/dev/null | wc -l)"
 
       - name: Run Python compiler, LSP, DAP and runtime suites
         shell: bash
         env:
-          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-cov/prof/py-%p-%m.profraw
           K_HOME: ${{ github.workspace }}/build-cov/k_home
           K_INSTRUMENT_RUNTIME_DIR: ${{ github.workspace }}/src/runtime
           K_CC: clang
           PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/test
         run: |
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "py-%p-%m.profraw")')"
           K_EXE="$PWD/build-cov/k"
           [ -f "$PWD/build-cov/k.exe" ] && K_EXE="$PWD/build-cov/k.exe"
           for script in \
@@ -110,6 +116,7 @@ jobs:
           done
           python3 test/lsp_sweep.py --exe "$K_EXE" --quick || true
           python3 test/run_tests.py --exe "$K_EXE" --profile baseline --cc native -j 4 || true
+          echo "profraw after py suites: $(ls build-cov/prof/*.profraw 2>/dev/null | wc -l)"
 
       - name: Build and run instrumented K runtime/stdlib/package binaries
         shell: bash

@@ -4,6 +4,7 @@
 #include "gateway_net.h"
 #include "graph.h"
 #include "guest_call.h"
+#include "memory_budget.h"
 #include "runtime/runtime_tasks.h"
 #include "shared_library.h"
 #include "tcp_read.h"
@@ -286,6 +287,41 @@ static void TestApplicationHost(const fs::path &tmp, const std::string &mock_inf
 #ifndef __linux__
     Require(k_cordis_app_require_memory_budget_v1(1024 * 1024) == 0, "macOS cgroup unavailable");
     Require(LastErr().find("memory_budget_unavailable") != std::string::npos, "budget unavailable err");
+#else
+    // On Linux, exercise real ProcessMemoryBoundary() and synthetic cgroup v2 parsing paths
+    // (octal escapes, traversal rejection, memory.max/swap.max walk, private namespace fallback).
+    (void)k_cordis_app_require_memory_budget_v1(1);
+    auto cg_root = tmp / "cg mount";
+    auto cg_leaf = cg_root / "sub";
+    fs::create_directories(cg_leaf);
+    WriteText(cg_root / "memory.max", "max\n");
+    WriteText(cg_leaf / "memory.max", "1048576\n");
+    WriteText(cg_leaf / "memory.swap.max", "0\n");
+    WriteText(cg_leaf / "cgroup.procs", std::to_string((long long)getpid()) + "\n");
+    auto cg_file = tmp / "cg_self";
+    auto mi_file = tmp / "cg_mountinfo";
+    WriteText(cg_file, "1:name=systemd:/x\n0::/sub\n");
+    std::string esc_mount = cg_root.string();
+    for (size_t pos = 0; (pos = esc_mount.find(' ', pos)) != std::string::npos; pos += 4)
+        esc_mount.replace(pos, 1, "\\040");
+    WriteText(mi_file,
+              "10 1 0:1 / /proc rw - proc proc rw\n"
+              "11 1 0:2 rel /bad rw - cgroup2 cgroup2 rw\n"
+              "12 1 0:3 / " + esc_mount + " rw - cgroup2 cgroup2 rw\n"
+              "13 1 0:4 /other " + esc_mount + " rw - cgroup2 cgroup2 rw\n");
+    auto mb = klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), false);
+    Require(mb.group_visible && mb.memory_max && *mb.memory_max == 1048576 && mb.swap_disabled,
+            "synthetic cgroup v2 bounds");
+    // Require real cgroup2 magic rejects tmpfs directory
+    auto mb_strict = klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), true);
+    Require(!mb_strict.group_visible, "strict cgroup2 magic rejects non-cgroup2 dir");
+    // Reject traversal and non-v2 cgroup files
+    WriteText(cg_file, "0::/../escape\n");
+    Require(!klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), false).group_visible,
+            "reject traversal in cgroup");
+    WriteText(cg_file, "1:cpu:/only_v1\n");
+    Require(!klang::cordis::ReadMemoryBoundary(cg_file.c_str(), mi_file.c_str(), false).group_visible,
+            "reject missing v2 cgroup");
 #endif
 
     // Stage two distinct copies of mock inference provider + model + runtime dummy files

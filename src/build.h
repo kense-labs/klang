@@ -220,6 +220,12 @@ struct Builder {
             argv.push_back(exe);
             for (auto &r : rsps) argv.push_back(cat("@", r));
             for (auto &l : SystemLibs()) argv.push_back(l);
+            #ifdef _WIN32
+                if ((opts.coverage || opts.instrument_runtime) && !opts.wasi) {
+                    if (!FindOnPath("lld-link").empty()) argv.push_back("-fuse-ld=lld");
+                    argv.push_back("-Wl,/INCREMENTAL:NO");
+                }
+            #endif
         }
         return Run(argv, cat("building ", exe), logfile);
     }
@@ -231,7 +237,7 @@ inline void AppendToolchainIdentity(string &input, const Builder &b) {
                               b.tc.version, b.tc.banner })
         Append(input, part, '\0');
     for (const auto &flag : b.CFlags()) Append(input, flag, '\0');
-    if (b.opts.instrument_runtime && !b.opts.coverage && b.tc.style != "msvc" && !b.opts.wasi)
+    if (b.opts.instrument_runtime && !b.opts.coverage && b.tc.name == "clang" && !b.opts.wasi)
         Append(input, "instrument_runtime=1", '\0');
 
     // Include environment options that change the target, driver selection
@@ -335,7 +341,7 @@ inline string RuntimeObject(const Builder &b, const string &obj, const string &s
     auto seeded = SeedRuntimeObject(b, seed_dir, src, tmp);
     if (!seeded) {
         vector<string> rt_extra;
-        if (b.opts.instrument_runtime && !b.opts.coverage && b.tc.style != "msvc" && !b.opts.wasi)
+        if (b.opts.instrument_runtime && !b.opts.coverage && b.tc.name == "clang" && !b.opts.wasi)
             rt_extra = { "-fprofile-instr-generate", "-fcoverage-mapping", "-DK_COVERAGE_BUILD=1" };
         ProgressStep step(cat("compiling the runtime for ", b.tc.desc), true);
         if (!b.CompileObject(src, tmp, "compiling the runtime", log, rt_extra)) return "";
@@ -479,7 +485,7 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         auto obj = RuntimeObject(b, runtime, seed_dir);
         if (obj.empty()) return 1;
         objects.push_back(std::move(obj));
-        if (opts.instrument_runtime && !opts.coverage && tc.style != "msvc" && !opts.wasi)
+        if (opts.instrument_runtime && !opts.coverage && tc.name == "clang" && !opts.wasi)
             extra.push_back("-fprofile-instr-generate");
     }
     string natvis_path;

@@ -94,10 +94,16 @@ def check_tools_coverage(exe: Path):
             r = run_k(exe, ["toolchain", "--json"], env=env_cl)
             assert "MSVC" in r.stdout, r
 
-            # K_HOME/config with `cc = ...`
+            # K_HOME/config with `cc = ...` (clear K_CC so K_HOME/config is consulted)
             (khome / "config").write_text(f'cc = "{fake_gcc.as_posix()}";\n', encoding="utf-8")
-            r = run_k(exe, ["toolchain"], env=env)
+            env_cfg = env.copy()
+            env_cfg.pop("K_CC", None)
+            r = run_k(exe, ["toolchain"], env=env_cfg)
             assert "K_HOME/config" in r.stdout, r
+            # Malformed K_HOME/config triggers toolchain CompileError path (src/main.cpp)
+            (khome / "config").write_text('bad_key = "oops";\n', encoding="utf-8")
+            r_bad_cfg = run_k(exe, ["toolchain"], env=env_cfg)
+            assert r_bad_cfg.returncode != 0, r_bad_cfg
             (khome / "config").unlink()
 
         # 3. `k cache` subcommands: stats (human + --json), managed native dep files (L79-80),
@@ -235,6 +241,7 @@ def check_tools_coverage(exe: Path):
             env_apple = env.copy()
             env_apple["K_HOME"] = str(root / "khome_apple1")
             env_apple.pop("K_INSTRUMENT_RUNTIME_DIR", None)
+            env_apple.pop("K_CC", None)
             # First run with mismatched stamp + verbose -> exercises probe & stamp check fallback
             r = run_k(staged_exe, ["build", "-v", str(prog), "-o", str(root / "apple_out1")], env=env_apple)
             assert r.returncode == 0, r
@@ -294,6 +301,7 @@ def check_tools_coverage(exe: Path):
         bad_cli_cases = [
             (["build", "--target", "sparc64", str(prog)], "supports --target native"),
             (["build", "--target", "wasm32-wasip1", "--shared", str(prog)], "safe reference checks"),
+            (["run", "--shared", str(prog)], "--shared is an option of k build"),
             (["run", "--lto", str(prog)], "options of k build"),
             (["build", "--target", "wasm32-wasip1", "--lto", str(prog)], "not supported for the WASI target"),
             (["build", "--header", str(root / "h.h"), str(prog)], "--header only with --shared"),

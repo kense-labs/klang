@@ -158,7 +158,39 @@ function(k_enable_coverage target)
         target_compile_definitions(${target} PRIVATE K_COVERAGE_BUILD=1)
         get_target_property(_t_type ${target} TYPE)
         if(NOT _t_type STREQUAL "STATIC_LIBRARY" AND NOT _t_type STREQUAL "OBJECT_LIBRARY")
-            target_link_options(${target} PRIVATE -fprofile-instr-generate)
+            if(WIN32 AND MSVC)
+                # Under clang-cl + Ninja, CMake invokes lld-link/link.exe directly, so
+                # link clang_rt.profile explicitly and disable /INCREMENTAL (whose
+                # .lprfn$M section padding corrupts .profraw symbol tables).
+                if(NOT DEFINED K_CLANG_PROFILE_LIB)
+                    execute_process(
+                        COMMAND "${CMAKE_CXX_COMPILER}" --print-resource-dir
+                        OUTPUT_VARIABLE _k_res_dir
+                        OUTPUT_STRIP_TRAILING_WHITESPACE
+                    )
+                    if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|aarch64")
+                        set(_k_prof_arch "aarch64")
+                    else()
+                        set(_k_prof_arch "x86_64")
+                    endif()
+                    set(_k_prof_cand "${_k_res_dir}/lib/windows/clang_rt.profile-${_k_prof_arch}.lib")
+                    if(EXISTS "${_k_prof_cand}")
+                        set(K_CLANG_PROFILE_LIB "${_k_prof_cand}" CACHE FILEPATH "Clang profile runtime library")
+                    else()
+                        set(K_CLANG_PROFILE_LIB "" CACHE FILEPATH "Clang profile runtime library")
+                    endif()
+                endif()
+                if(K_CLANG_PROFILE_LIB)
+                    target_link_libraries(${target} PRIVATE "${K_CLANG_PROFILE_LIB}")
+                endif()
+                target_link_options(${target} PRIVATE
+                    "LINKER:/INCREMENTAL:NO"
+                    "LINKER:/OPT:NOREF"
+                    "LINKER:/INCLUDE:__llvm_profile_runtime"
+                )
+            else()
+                target_link_options(${target} PRIVATE -fprofile-instr-generate)
+            endif()
         endif()
     endif()
 endfunction()
