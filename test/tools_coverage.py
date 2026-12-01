@@ -289,7 +289,6 @@ def check_tools_coverage(exe: Path):
             try:
                 os.link(exe, staged_exe)
             except OSError:
-                import shutil
                 shutil.copy2(exe, staged_exe)
             apple_rt = staged_bin_dir / "runtime" / "apple"
             apple_rt.mkdir(parents=True)

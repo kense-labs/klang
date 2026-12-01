@@ -881,8 +881,8 @@ static void TestGuestRuntimes(const std::string &py_rt_path, const std::string &
         Require(fn_size(h) > 0, "py syntax err text");
         // Copy with wrong length / null buffer is safe no-op
         fn_copy(h, { nullptr, 0 });
-        char small[2] {};
-        fn_copy(h, { small, 1 });
+        char small_buf[2] {};
+        fn_copy(h, { small_buf, 1 });
 
         // Surrogate return string for Kind::Text -> Unicode sets error -> fail()
         Require(fn_eval(h, sl("answer = '\\ud800'"), sl("sur.py"), 1, int(Kind::Text)) == 0, "py surrogate fail");
