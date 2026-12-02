@@ -4,6 +4,7 @@ pub mod app;
 pub mod book;
 pub mod glossary;
 pub mod lessons;
+pub mod spotlight;
 pub mod stage;
 pub mod visuals;
 pub mod vm;
@@ -246,6 +247,52 @@ mod tests {
         for (idx, lesson) in LESSONS.iter().enumerate() {
             let blocks = crate::book::chapter_blocks(idx);
             let steps = crate::book::chapter_steps(idx);
+            let spotlights = crate::spotlight::chapter_spotlights(idx);
+            assert_eq!(
+                spotlights.len(),
+                steps.len(),
+                "Chapter {} spotlight count ({}) != step count ({})",
+                lesson.num,
+                spotlights.len(),
+                steps.len()
+            );
+            for (sp_i, sp) in spotlights.iter().enumerate() {
+                let line_cnt = sp.code.lines().count();
+                assert!(
+                    sp.focus.0 >= 1 && sp.focus.0 <= sp.focus.1 && sp.focus.1 <= line_cnt,
+                    "Chapter {} step {} spotlight focus {:?} out of 1..={}",
+                    lesson.num,
+                    sp_i,
+                    sp.focus,
+                    line_cnt
+                );
+                for &ln in sp.added {
+                    assert!(
+                        ln >= 1 && ln <= line_cnt,
+                        "Chapter {} step {} added line {} out of 1..={}",
+                        lesson.num,
+                        sp_i,
+                        ln,
+                        line_cnt
+                    );
+                }
+                for co in sp.callouts {
+                    assert!(
+                        co.line >= 1 && co.line <= line_cnt,
+                        "Chapter {} step {} callout line {} out of 1..={}",
+                        lesson.num,
+                        sp_i,
+                        co.line,
+                        line_cnt
+                    );
+                }
+                let sr = vm::run_k(sp.code);
+                assert!(
+                    sr.ok,
+                    "Chapter {} step {} spotlight `{}` failed to run: {:?}",
+                    lesson.num, sp_i, sp.caption, sr.error
+                );
+            }
             assert!(
                 steps.len() >= 3,
                 "Chapter {} should have at least 3 progressive steps",
