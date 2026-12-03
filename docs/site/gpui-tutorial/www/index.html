@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>K 语言零基础交互式教程</title>
+    <link rel="modulepreload" href="./boot.js" />
+    <link rel="modulepreload" href="./pkg/klang_tutorial_gpui.js" />
+    <script>
+      try {
+        const fe = window.frameElement;
+        document.documentElement.dataset.theme =
+          fe?.ownerDocument.documentElement.dataset.theme ||
+          (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      } catch {}
+    </script>
+    <style>
+      *,
+      *::before,
+      *::after {
+        outline: none !important;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #ffffff;
+        color: #171717;
+        color-scheme: light;
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      }
+      html[data-theme="dark"],
+      html[data-theme="dark"] body {
+        background: #0e0e10;
+        color: #f4f4f5;
+        color-scheme: dark;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #boot-status {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: inherit;
+        transition: opacity 180ms ease;
+      }
+      #boot-status.is-ready {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #boot-status[hidden] {
+        display: none;
+      }
+      .kui-spinner {
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        border: 2px solid rgba(23, 23, 23, 0.14);
+        border-top-color: #171717;
+        animation: kui-spin 800ms linear infinite;
+      }
+      html[data-theme="dark"] .kui-spinner {
+        border-color: rgba(255, 255, 255, 0.14);
+        border-top-color: #f4f4f5;
+      }
+      @keyframes kui-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #boot-msg {
+        font-size: 13px;
+        color: #737373;
+      }
+      html[data-theme="dark"] #boot-msg {
+        color: #a3a3a3;
+      }
+    </style>
+  </head>
+  <body aria-busy="true">
+    <div id="boot-status" role="status" aria-live="polite">
+      <div class="kui-spinner" id="boot-spinner" aria-hidden="true"></div>
+      <div id="boot-msg">正在准备交互课堂…</div>
+    </div>
+    <script type="module">
+      const v = new URLSearchParams(location.search).get("v");
+      import(v ? `./boot.js?v=${encodeURIComponent(v)}` : "./boot.js");
+    </script>
+  </body>
+</html>

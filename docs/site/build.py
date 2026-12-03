@@ -33,6 +33,11 @@ from landing import (
     render_spec_close,
     render_spec_open,
 )
+from tutorial_studio import (
+    render_tutorial_gpui_studio,
+    render_tutorial_gpui_script,
+    render_tutorial_gpui_styles,
+)
 
 # Markdown pages, as (source relative to the repository, output page).
 PAGES = []
@@ -82,6 +87,7 @@ COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
                  if os.path.isfile(p))
 
 ASSET_ARGS = []
+TUTORIAL_VERS = {}
 
 # Full 1:1 EN <-> ZH document pairs across the entire site
 EN_TO_ZH = {
@@ -160,7 +166,7 @@ def label_pair(en_url, page_titles):
         "docs/diagrams.html": ("Architecture & Diagrams", "Kense OS 图解中心"),
         "docs/architecture.html": ("K Architecture", "K 语言架构设计"),
         "docs/roadmap.html": ("Roadmap", "发展路线图"),
-        "docs/tutorial.html": ("Tutorial", "完整教程 (Tutorial)"),
+        "docs/tutorial.html": ("Tutorial", "零基础入门教程"),
         "docs/reference.html": ("Language Reference", "语言参考手册"),
         "docs/k_spec.html": ("Specification", "形式化语言规范"),
         "docs/stdlib.html": ("Standard Library", "标准库指南"),
@@ -367,7 +373,7 @@ def render_hero(root, is_zh):
             ("0", "运行时 GC 停顿"),
         ]
         cards = [
-            ("完整中文教程", "Tutorial", f"{root}docs/zh/tutorial.html", "系统学习 K 的数据栈、数组族、受检引用、变长 enum 与隔离工作线程。"),
+            ("零基础中文教程", "Tutorial", f"{root}docs/zh/tutorial.html", "无需任何编程基础，16 章可交互图解、77 词大白话翻译器与内置终端带你从零学透 K 语言。"),
             ("Kense OS 图解中心", "18 张中文图解", f"{root}docs/zh/diagrams.html", "全套 18 张中文 Kense OS 架构矢量图解，支持全屏放大与 SVG 检视。"),
             ("语言参考与规范", "完整中文版", f"{root}docs/zh/reference.html", "逐主题查阅完整语言参考手册与形式化语言规范，含可编译代码例程。"),
             ("性能与内存基准报告", "16 项基准", f"{root}docs/zh/bench/summary.html", "查看 2026 年 10 月完整测速数据与峰值内存对比（对比 C++ 与安全 Rust）。"),
@@ -693,13 +699,30 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         f'data-en="Language" data-zh="语言">{klang_word}</a>'
         '</div>'
     )
+    is_zh_tutorial = out_url == "docs/zh/tutorial.html"
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
     raw = raw.replace("<!--KUI_TOPNAV-->", render_topnav(root, out_url))
     raw = raw.replace("<!--KUI_ACTIONS-->", render_lang_dropdown(root, out_url))
     raw = raw.replace("<!--KUI_SIDEBAR-->", render_sidebar(root, out_url, groups))
-    raw = raw.replace("<!--KUI_LANDING-->", render_landing(root, zh_mode) if is_home else "")
-    raw = raw.replace("<!--KUI_GUIDE_BOT-->", render_guide_bot(root, zh_mode, is_home=is_home))
+    raw = raw.replace(
+        "<!--KUI_LANDING-->",
+        render_landing(root, zh_mode)
+        if is_home
+        else (render_tutorial_gpui_studio(root, TUTORIAL_VERS.get("gpui", "1")) if is_zh_tutorial else ""),
+    )
+    raw = raw.replace(
+        "<!--KUI_EXTRA_HEAD-->",
+        render_tutorial_gpui_styles() if is_zh_tutorial else "",
+    )
+    raw = raw.replace(
+        "<!--KUI_EXTRA_SCRIPTS-->",
+        render_tutorial_gpui_script() if is_zh_tutorial else "",
+    )
+    raw = raw.replace(
+        "<!--KUI_GUIDE_BOT-->",
+        "" if is_zh_tutorial else render_guide_bot(root, zh_mode, is_home=is_home),
+    )
     raw = raw.replace("<!--KUI_HERO-->", "")
     raw = raw.replace("<!--KUI_DOC_HEAD-->", "" if is_home else render_doc_head(root, out_url, src_rel, groups))
     raw = raw.replace("<!--KUI_SPEC_OPEN-->", render_spec_open(zh_mode) if is_home else "")
@@ -857,12 +880,23 @@ def main():
     for asset in ("style.css", "search.js", "site.js"):
         shutil.copy(os.path.join(SITE, asset), os.path.join(out_dir, asset))
 
+    gpui_www = os.path.join(SITE, "gpui-tutorial", "www")
+    if os.path.isdir(gpui_www):
+        shutil.copytree(gpui_www, os.path.join(out_dir, "gpui_tutorial"))
+
     sys.path.insert(0, SITE)
     from generate_search import build_index
 
     def file_hash(fname):
         with open(os.path.join(SITE, fname), "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()[:10]
+
+    gpui_wasm = os.path.join(gpui_www, "pkg", "klang_tutorial_gpui_bg.wasm")
+    if os.path.isfile(gpui_wasm):
+        with open(gpui_wasm, "rb") as f:
+            TUTORIAL_VERS["gpui"] = hashlib.sha256(f.read()).hexdigest()[:10]
+    else:
+        TUTORIAL_VERS["gpui"] = "1"
 
     ASSET_ARGS.extend([
         "--metadata", "searchfile=" + build_index(out_dir),
