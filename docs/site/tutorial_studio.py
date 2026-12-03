@@ -107,6 +107,37 @@ def render_tutorial_gpui_script():
     "19-calling-k-from-c": 12
   };
 
+  function parseHex(hex) {
+    var clean = (hex || "").trim();
+    if (!/^#[0-9a-f]{6}$/i.test(clean)) return 0;
+    return (parseInt(clean.slice(1), 16) * 256 + 255) >>> 0;
+  }
+
+  function syncTheme() {
+    if (!frame.contentWindow) return;
+    var root = document.documentElement;
+    var dark = root.getAttribute("data-theme") === "dark";
+    var accentLight = 0;
+    var accentDark = 0;
+    var acc = root.getAttribute("data-accent");
+    if (acc && acc !== "neutral") {
+      var st = getComputedStyle(root);
+      var custom = st.getPropertyValue("--custom-accent").trim();
+      if (custom) {
+        accentLight = parseHex(custom);
+        accentDark = accentLight;
+      } else {
+        var fb = parseHex(st.getPropertyValue("--accent"));
+        accentLight = parseHex(st.getPropertyValue("--accent-light")) || fb;
+        accentDark = parseHex(st.getPropertyValue("--accent-dark")) || fb;
+      }
+    }
+    frame.contentWindow.postMessage(
+      { type: "klang:theme", dark: dark, accentLight: accentLight, accentDark: accentDark },
+      location.origin
+    );
+  }
+
   function syncHash() {
     var h = (location.hash || "").replace(/^#/, "");
     if (h in hashToLesson && frame.contentWindow) {
@@ -117,9 +148,15 @@ def render_tutorial_gpui_script():
     }
   }
 
+  new MutationObserver(syncTheme).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "data-accent", "style"]
+  });
+
   window.addEventListener("message", function (ev) {
     if (ev.origin !== location.origin) return;
     if (ev.data && ev.data.type === "klang-tutorial:ready") {
+      syncTheme();
       syncHash();
     }
   });
