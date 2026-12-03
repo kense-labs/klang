@@ -1,4 +1,6 @@
-const wasmUrl = new URL("./pkg/klang_tutorial_gpui_bg.wasm", import.meta.url);
+const assetVer = new URL(location.href).searchParams.get("v") || "";
+const verQuery = assetVer ? `?v=${encodeURIComponent(assetVer)}` : "";
+const wasmUrl = new URL(`./pkg/klang_tutorial_gpui_bg.wasm${verQuery}`, import.meta.url);
 const fontUrl = new URL("./fonts/KUIInputSans.ttf", import.meta.url);
 
 // Fetch WASM binary + CJK display/input font + JS glue in parallel.
@@ -21,18 +23,30 @@ try {
 let running = false;
 let dark = readInitialDark();
 let accentPair = readInitialAccent();
-let start, set_preferences, set_accent, load_code, select_lesson, set_illustration, request_snapshot;
+let start, set_preferences, set_accent, load_code, select_lesson, select_step, set_inspector, set_edit_mode, set_illustration, request_snapshot;
 
 const loadedArt = new Set();
 const pendingArt = new Map();
+
+function scheduleArtRepaint() {
+  requestAnimationFrame(() => {
+    if (running) request_snapshot();
+  });
+  // WASM JPEG decoding finishes asynchronously after the first paint triggers it;
+  // nudge GPUI-Web once decoding completes so the opening plate never waits for a hover.
+  setTimeout(() => {
+    if (running) request_snapshot();
+  }, 140);
+  setTimeout(() => {
+    if (running) request_snapshot();
+  }, 360);
+}
 
 function pushIllustration(slug, bytes) {
   if (!bytes || !bytes.length) return;
   if (running && set_illustration) {
     set_illustration(slug, bytes);
-    requestAnimationFrame(() => {
-      if (running) request_snapshot();
-    });
+    scheduleArtRepaint();
   } else {
     pendingArt.set(slug, bytes);
   }
@@ -115,6 +129,7 @@ window.klangTutorialReady = () => {
       set_illustration(slug, bytes);
     }
     pendingArt.clear();
+    scheduleArtRepaint();
   }
   if (window !== parent) {
     parent.postMessage({ type: "klang-tutorial:ready" }, location.origin);
@@ -131,6 +146,12 @@ window.addEventListener("message", (event) => {
     if (running) load_code(data.code);
   } else if (data.type === "klang:select-lesson" && typeof data.index === "number") {
     if (running) select_lesson(data.index);
+  } else if (data.type === "klang:select-step" && typeof data.step === "number") {
+    if (running && select_step) select_step(data.step);
+  } else if (data.type === "klang:set-inspector" && typeof data.tab === "number") {
+    if (running && set_inspector) set_inspector(data.tab);
+  } else if (data.type === "klang:set-edit-mode" && typeof data.edit === "boolean") {
+    if (running && set_edit_mode) set_edit_mode(data.edit);
   }
 });
 
@@ -162,7 +183,7 @@ if (frame?.ownerDocument) {
 
 try {
   const [mod, cjkBytes] = await Promise.all([
-    import("./pkg/klang_tutorial_gpui.js"),
+    import(`./pkg/klang_tutorial_gpui.js${verQuery}`),
     fontDownload,
   ]);
   const { default: init } = mod;
@@ -172,6 +193,9 @@ try {
     set_accent,
     load_code,
     select_lesson,
+    select_step,
+    set_inspector,
+    set_edit_mode,
     set_illustration,
     request_snapshot,
   } = mod);

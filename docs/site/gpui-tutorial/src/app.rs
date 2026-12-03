@@ -1,11 +1,12 @@
-//! Unified Full-Page Interactive K Language Book built in Rust + GPUI + KUI.
+//! Calm, Editorial Interactive K Language Tutorial built in Rust + GPUI + KUI.
 //!
-//! Single cohesive editorial canvas (max 1080px centered):
-//! - Top slim chapter bar with 4-part 16-chapter directory & 77-term searchable dictionary
-//! - Chapter story lead + full-width bespoke GPUI interactive simulator
-//! - Balanced 2-column body: Left = Core Reading + Live Inline Term Translator + Takeaways;
-//!   Right = One compact, self-contained K Code & Terminal block + Hands-On prompt.
-//! - Pinned bottom chapter navigation bar.
+//! Clear 3-region mental model with zero redundant chrome:
+//! 1. One unified 46px top rail: Chapter Picker | Inline Step Navigation | Full-Chapter / Glossary / Prev-Next
+//! 2. Left editorial reading canvas (~57%): Typography-first prose, uncropped watercolor illustrations,
+//!    clean schematics, interactive simulators — showing ONLY the active step (no duplicate accordions!).
+//! 3. Right single unified workbench (~43%, pinned to viewport height with zero outer scroll):
+//!    One 42px code header ([讲解 | 自由编辑] + primary action), flexible code stage, and one unified
+//!    4-tab bottom inspector (终端输出 · 内存变量 · 动手试试 · 本章名词).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,8 +18,8 @@ use gpui::{prelude::*, *};
 use kui::{
     components::pro_chrome::{
         ProBtnStyle, ProPalette, ProSelectionSensor, ProTone, pro_badge, pro_btn, pro_card_shadow,
-        pro_mark_selected, pro_modal_appear, pro_selection_sensor, pro_tactile, pro_toast_banner,
-        pro_underline_indicator,
+        pro_mark_selected, pro_mix_color, pro_modal_appear, pro_selection_sensor, pro_tactile,
+        pro_toast_banner, pro_underline_indicator,
     },
     foundation::Theme,
     primitives::{
@@ -38,14 +39,16 @@ use crate::{
     vm::{self, RunResult},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TerminalTab {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InspectorTab {
     Output,
     Memory,
+    Challenge,
+    Terms,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CodePaneMode {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CodePaneMode {
     Spotlight,
     Edit,
 }
@@ -64,10 +67,9 @@ pub struct KlangTutorialApp {
     last_run: RunResult,
     spotlight_run: RunResult,
     step_cursor: Option<usize>,
-    term_tab: TerminalTab,
-    term_sensor: ProSelectionSensor,
+    inspector_tab: InspectorTab,
+    inspector_sensor: ProSelectionSensor,
     scroll_handle: ScrollHandle,
-    editor_expanded: bool,
     hint_open: bool,
     sim: SimState,
     pool_seq: usize,
@@ -155,10 +157,9 @@ impl KlangTutorialApp {
                 final_vars: Vec::new(),
             },
             step_cursor: None,
-            term_tab: TerminalTab::Output,
-            term_sensor: pro_selection_sensor(),
+            inspector_tab: InspectorTab::Output,
+            inspector_sensor: pro_selection_sensor(),
             scroll_handle: ScrollHandle::new(),
-            editor_expanded: false,
             hint_open: false,
             sim: SimState::for_chapter(0),
             pool_seq: 12,
@@ -183,9 +184,32 @@ impl KlangTutorialApp {
 
     pub fn load_external_code(&mut self, code: &str, w: &Window, cx: &mut Context<Self>) {
         self.code_mode = CodePaneMode::Edit;
+        self.inspector_tab = InspectorTab::Output;
         self.code_editor.update(cx, |ed, cx| ed.set_value(code, w, cx));
         self.run_code(true, cx);
         self.toast("已载入代码并运行");
+        cx.notify();
+    }
+
+    pub fn set_inspector_tab(&mut self, tab: InspectorTab, cx: &mut Context<Self>) {
+        self.inspector_tab = tab;
+        cx.notify();
+    }
+
+    pub fn set_code_mode(&mut self, mode: CodePaneMode, w: &Window, cx: &mut Context<Self>) {
+        if mode == CodePaneMode::Edit && self.code_mode == CodePaneMode::Spotlight {
+            let code = self.current_spotlight().code;
+            self.code_mode = CodePaneMode::Edit;
+            self.code_editor
+                .update(cx, |ed, cx| ed.set_value(code, w, cx));
+            self.run_code(true, cx);
+        } else {
+            self.code_mode = mode;
+            if mode == CodePaneMode::Spotlight {
+                self.step_cursor = None;
+                self.sync_spotlight_run();
+            }
+        }
         cx.notify();
     }
 
@@ -198,8 +222,8 @@ impl KlangTutorialApp {
         self.current_step = 0;
         self.max_reached_step = 0;
         self.code_mode = CodePaneMode::Spotlight;
+        self.inspector_tab = InspectorTab::Output;
         self.preset_idx = 0;
-        self.editor_expanded = false;
         self.hint_open = false;
         self.sim = SimState::for_chapter(self.lesson_idx);
         self.pool_seq = 12;
@@ -239,7 +263,19 @@ impl KlangTutorialApp {
         self.code_editor
             .update(cx, |ed, cx| ed.set_value(code, w, cx));
         self.run_code(true, cx);
-        self.toast("已载入当前步骤代码，可自由修改并按 ⌘Enter 运行");
+        self.toast("已切换到自由编辑，改完按 ⌘Enter 或点「运行」");
+        cx.notify();
+    }
+
+    fn start_challenge_edit(&mut self, w: &Window, cx: &mut Context<Self>) {
+        let starter = self.lesson().starter;
+        self.code_mode = CodePaneMode::Edit;
+        self.preset_idx = 0;
+        self.code_editor
+            .update(cx, |ed, cx| ed.set_value(starter, w, cx));
+        self.last_run = vm::run_k(starter);
+        self.step_cursor = None;
+        self.toast("已载入本章挑战代码，按下方提示修改后点「运行」");
         cx.notify();
     }
 
@@ -314,6 +350,8 @@ impl KlangTutorialApp {
         if show_all {
             let last = book::chapter_steps(self.lesson_idx).len().saturating_sub(1);
             self.max_reached_step = self.max_reached_step.max(last);
+        } else {
+            self.scroll_handle.set_offset(point(px(0.), px(0.)));
         }
         cx.notify();
     }
@@ -336,6 +374,9 @@ impl KlangTutorialApp {
         };
         self.last_run = res;
         self.step_cursor = None;
+        if !silent_toast && matches!(self.inspector_tab, InspectorTab::Challenge | InspectorTab::Terms) {
+            self.inspector_tab = InspectorTab::Output;
+        }
         if newly_solved {
             self.toast(format!("完成第 {} 章：{}", lesson.num, lesson.short_title));
         } else if !silent_toast && !self.last_run.ok {
@@ -346,6 +387,9 @@ impl KlangTutorialApp {
 
     fn step_forward(&mut self, cx: &mut Context<Self>) {
         let src = self.code_editor.read(cx).value().to_string();
+        if matches!(self.inspector_tab, InspectorTab::Challenge | InspectorTab::Terms) {
+            self.inspector_tab = InspectorTab::Output;
+        }
         if self.step_cursor.is_none() {
             let res = vm::run_k(&src);
             let lesson = self.lesson();
@@ -419,12 +463,15 @@ impl KlangTutorialApp {
                     self.sim.slots[i] = None;
                     self.inspect = Some(StageInspect {
                         title: "归还到空闲登记表",
-                        desc: format!("已将 #{i} 号柜登记为空闲（不归还底层内存），下次 alloc 会直接原地复用！"),
+                        desc: format!(
+                            "已将 #{i} 号柜登记为空闲（不归还底层内存），下次 alloc 会直接原地复用！"
+                        ),
                         term: Some("对象池"),
                     });
                 }
             }
             SimCmd::CodePreset(code) => {
+                self.inspector_tab = InspectorTab::Output;
                 self.apply_code(code, false, w, cx);
                 return;
             }
@@ -432,92 +479,101 @@ impl KlangTutorialApp {
         cx.notify();
     }
 
-    /// Render one structured book block, weaving `inline_fig` naturally between opening text and details.
+    /// Clean, de-boxified editorial list for Story/Section bullets.
+    fn render_editorial_bullets(
+        bullets: &'static [(&'static str, &'static str)],
+        p: &ProPalette,
+    ) -> Div {
+        let mut bl = div().flex().flex_col().gap(px(12.)).pt(px(2.));
+        for &(k, v) in bullets {
+            bl = bl.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(11.))
+                    .child(
+                        div()
+                            .w(px(5.))
+                            .h(px(5.))
+                            .mt(px(9.5))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(p.faint),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .text_size(px(14.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.ink)
+                                    .child(k),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(14.5))
+                                    .line_height(px(25.))
+                                    .text_color(p.text)
+                                    .child(v),
+                            ),
+                    ),
+            );
+        }
+        bl
+    }
+
+    /// Render one structured book block with calm editorial hierarchy and zero nested rectangle clutter.
+    /// When `promote_heading` is true, the heading becomes the primary step headline (`20.5px`).
     #[inline(never)]
     fn render_book_block(
         &self,
         b_idx: usize,
         block: &BookBlock,
         inline_fig: Option<FigureId>,
+        promote_heading: bool,
         p: &ProPalette,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let heading_size = if promote_heading { 20.5 } else { 17.5 };
+        let accent_bar: Hsla = if p.dark {
+            rgb(0x60a5fa).into()
+        } else {
+            rgb(0x2563eb).into()
+        };
+
         match *block {
             BookBlock::Story {
                 title,
                 paragraphs,
                 bullets,
             } => {
-                let mut box_el = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(14.))
-                    .child(
-                        div()
-                            .pl(px(14.))
-                            .border_l_2()
-                            .border_color(p.line_strong)
-                            .text_size(px(17.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.ink)
-                            .child(title),
-                    );
-                let split_at = if !bullets.is_empty() {
-                    paragraphs.len()
-                } else {
-                    paragraphs.len().min(1)
-                };
-                for &para in &paragraphs[..split_at] {
+                let mut box_el = div().flex().flex_col().gap(px(13.)).child(
+                    div()
+                        .text_size(px(heading_size))
+                        .line_height(px(heading_size + 9.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink)
+                        .child(title),
+                );
+                for &para in paragraphs {
                     box_el = box_el.child(
                         div()
                             .text_size(px(15.))
-                            .line_height(px(27.))
-                            .text_color(p.text)
-                            .child(para),
-                    );
-                }
-                if let Some(fig) = inline_fig {
-                    box_el = box_el.child(visuals::render_figure(fig, p));
-                }
-                for &para in &paragraphs[split_at..] {
-                    box_el = box_el.child(
-                        div()
-                            .text_size(px(15.))
-                            .line_height(px(27.))
+                            .line_height(px(26.5))
                             .text_color(p.text)
                             .child(para),
                     );
                 }
                 if !bullets.is_empty() {
-                    let mut bl = div().flex().flex_col().gap(px(10.)).pt(px(2.));
-                    for &(k, v) in bullets {
-                        bl = bl.child(
-                            div()
-                                .p(px(12.))
-                                .rounded(px(8.))
-                                .border_1()
-                                .border_color(p.line_soft)
-                                .bg(p.side_tint)
-                                .flex()
-                                .flex_col()
-                                .gap(px(4.))
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.ink)
-                                        .child(k),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(14.5))
-                                        .line_height(px(25.))
-                                        .text_color(p.text)
-                                        .child(v),
-                                ),
-                        );
-                    }
-                    box_el = box_el.child(bl);
+                    box_el = box_el.child(Self::render_editorial_bullets(bullets, p));
+                }
+                if let Some(fig) = inline_fig {
+                    box_el = box_el.child(div().pt(px(4.)).child(visuals::render_figure(fig, p)));
                 }
                 box_el.into_any_element()
             }
@@ -526,73 +582,28 @@ impl KlangTutorialApp {
                 paragraphs,
                 bullets,
             } => {
-                let mut sec = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(14.))
-                    .child(
-                        div()
-                            .text_size(px(17.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.ink)
-                            .child(heading),
-                    );
-                let split_at = if !bullets.is_empty() {
-                    paragraphs.len()
-                } else {
-                    paragraphs.len().min(1)
-                };
-                for &para in &paragraphs[..split_at] {
+                let mut sec = div().flex().flex_col().gap(px(13.)).child(
+                    div()
+                        .text_size(px(heading_size))
+                        .line_height(px(heading_size + 9.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink)
+                        .child(heading),
+                );
+                for &para in paragraphs {
                     sec = sec.child(
                         div()
                             .text_size(px(15.))
-                            .line_height(px(27.))
-                            .text_color(p.text)
-                            .child(para),
-                    );
-                }
-                if let Some(fig) = inline_fig {
-                    sec = sec.child(visuals::render_figure(fig, p));
-                }
-                for &para in &paragraphs[split_at..] {
-                    sec = sec.child(
-                        div()
-                            .text_size(px(15.))
-                            .line_height(px(27.))
+                            .line_height(px(26.5))
                             .text_color(p.text)
                             .child(para),
                     );
                 }
                 if !bullets.is_empty() {
-                    let mut bl = div().flex().flex_col().gap(px(10.)).pt(px(2.));
-                    for &(k, v) in bullets {
-                        bl = bl.child(
-                            div()
-                                .p(px(12.))
-                                .rounded(px(8.))
-                                .border_1()
-                                .border_color(p.line_soft)
-                                .bg(p.side_tint)
-                                .flex()
-                                .flex_col()
-                                .gap(px(4.))
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.ink)
-                                        .child(k),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(14.5))
-                                        .line_height(px(25.))
-                                        .text_color(p.text)
-                                        .child(v),
-                                ),
-                        );
-                    }
-                    sec = sec.child(bl);
+                    sec = sec.child(Self::render_editorial_bullets(bullets, p));
+                }
+                if let Some(fig) = inline_fig {
+                    sec = sec.child(div().pt(px(4.)).child(visuals::render_figure(fig, p)));
                 }
                 sec.into_any_element()
             }
@@ -605,7 +616,7 @@ impl KlangTutorialApp {
                     .w_full()
                     .rounded(px(8.))
                     .border_1()
-                    .border_color(p.line)
+                    .border_color(p.line_soft)
                     .overflow_hidden()
                     .flex()
                     .flex_col();
@@ -613,18 +624,18 @@ impl KlangTutorialApp {
                     .w_full()
                     .bg(p.side_tint)
                     .border_b_1()
-                    .border_color(p.line)
+                    .border_color(p.line_soft)
                     .flex();
                 for (ci, &h) in headers.iter().enumerate() {
                     hrow = hrow.child(
                         div()
-                            .when(ci == 0, |d| d.w(px(140.)).flex_shrink_0())
+                            .when(ci == 0, |d| d.w(px(136.)).flex_shrink_0())
                             .when(ci > 0, |d| d.flex_1().min_w_0())
                             .px(px(12.))
                             .py(px(9.))
-                            .text_size(px(12.5))
+                            .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.ink)
+                            .text_color(p.muted)
                             .child(h),
                     );
                 }
@@ -641,11 +652,11 @@ impl KlangTutorialApp {
                     for (ci, &cell) in row.iter().enumerate() {
                         rdiv = rdiv.child(
                             div()
-                                .when(ci == 0, |d| d.w(px(140.)).flex_shrink_0())
+                                .when(ci == 0, |d| d.w(px(136.)).flex_shrink_0())
                                 .when(ci > 0, |d| d.flex_1().min_w_0())
                                 .px(px(12.))
                                 .py(px(10.))
-                                .text_size(px(13.))
+                                .text_size(px(13.5))
                                 .line_height(px(22.))
                                 .when(ci == 0, |d| {
                                     d.font_weight(FontWeight::MEDIUM).text_color(p.ink)
@@ -659,8 +670,7 @@ impl KlangTutorialApp {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(12.))
-                    .when_some(inline_fig, |d, fig| d.child(visuals::render_figure(fig, p)))
+                    .gap(px(14.))
                     .child(
                         div()
                             .flex()
@@ -675,24 +685,26 @@ impl KlangTutorialApp {
                             )
                             .child(tbl),
                     )
+                    .when_some(inline_fig, |d, fig| d.child(visuals::render_figure(fig, p)))
                     .into_any_element()
             }
             BookBlock::Callout { title, body } => div()
                 .flex()
                 .flex_col()
-                .gap(px(14.))
-                .when_some(inline_fig, |d, fig| d.child(visuals::render_figure(fig, p)))
+                .gap(px(16.))
                 .child(
                     div()
                         .w_full()
-                        .p(px(16.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(p.line)
+                        .pl(px(15.))
+                        .pr(px(16.))
+                        .py(px(13.))
+                        .rounded_r(px(8.))
+                        .border_l_2()
+                        .border_color(accent_bar)
                         .bg(p.side_tint)
                         .flex()
                         .flex_col()
-                        .gap(px(6.))
+                        .gap(px(5.))
                         .child(
                             div()
                                 .text_size(px(14.5))
@@ -708,6 +720,7 @@ impl KlangTutorialApp {
                                 .child(body),
                         ),
                 )
+                .when_some(inline_fig, |d, fig| d.child(visuals::render_figure(fig, p)))
                 .into_any_element(),
             BookBlock::CodeSample {
                 title,
@@ -717,13 +730,12 @@ impl KlangTutorialApp {
                 .flex()
                 .flex_col()
                 .gap(px(14.))
-                .when_some(inline_fig, |d, fig| d.child(visuals::render_figure(fig, p)))
                 .child(
                     div()
                         .w_full()
                         .rounded(px(8.))
                         .border_1()
-                        .border_color(p.line)
+                        .border_color(p.line_soft)
                         .bg(p.side_tint)
                         .overflow_hidden()
                         .flex()
@@ -731,7 +743,7 @@ impl KlangTutorialApp {
                         .child(
                             div()
                                 .px(px(14.))
-                                .py(px(9.))
+                                .py(px(8.))
                                 .border_b_1()
                                 .border_color(p.line_soft)
                                 .flex()
@@ -740,7 +752,7 @@ impl KlangTutorialApp {
                                 .gap(px(8.))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_size(px(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.ink)
                                         .child(title),
@@ -749,27 +761,22 @@ impl KlangTutorialApp {
                                     div()
                                         .id(("kt-sample-load", b_idx))
                                         .cursor_pointer()
-                                        .px(px(9.))
-                                        .py(px(4.))
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(p.line)
-                                        .bg(p.page)
                                         .text_size(px(12.))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.ink)
-                                        .hover(|s| s.bg(p.hover))
+                                        .text_color(accent_bar)
+                                        .hover(|s| s.opacity(0.76))
                                         .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.inspector_tab = InspectorTab::Output;
                                             this.apply_code(code, false, w, cx);
                                             this.toast("已载入右侧终端并运行");
                                         }))
-                                        .child("在右侧终端试跑 →"),
+                                        .child("在右侧试跑 →"),
                                 ),
                         )
                         .child(
                             div()
                                 .px(px(14.))
-                                .py(px(12.))
+                                .py(px(11.))
                                 .bg(p.page)
                                 .font_family(p.mono)
                                 .text_size(px(12.5))
@@ -783,37 +790,46 @@ impl KlangTutorialApp {
                                 .py(px(8.))
                                 .border_t_1()
                                 .border_color(p.line_soft)
-                                .text_size(px(12.5))
+                                .text_size(px(12.))
                                 .text_color(p.muted)
                                 .child(caption),
                         ),
                 )
+                .when_some(inline_fig, |d, fig| d.child(visuals::render_figure(fig, p)))
                 .into_any_element(),
         }
     }
 
     fn render_takeaways(&self, lesson: &'static LessonSpec, p: &ProPalette) -> AnyElement {
         let mut summary_box = div()
-            .pt(px(16.))
+            .pt(px(18.))
             .border_t_1()
             .border_color(p.line_soft)
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(10.))
             .child(
                 div()
-                    .text_size(px(13.5))
+                    .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.ink)
-                    .child("本章 3 句话小结"),
+                    .child("本章要点"),
             );
         for &line in lesson.takeaways {
             summary_box = summary_box.child(
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(8.))
-                    .child(div().text_size(px(14.)).text_color(p.faint).child("·"))
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .w(px(5.))
+                            .h(px(5.))
+                            .mt(px(9.5))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(p.faint),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -827,76 +843,62 @@ impl KlangTutorialApp {
         summary_box.into_any_element()
     }
 
-    /// Render a single progressive illustrated step (heading pill + figure/stage + prose + optional summary).
+    /// Render a clean, distraction-free step section (no redundant badges, no double-dot headers).
     #[inline(never)]
     fn render_step_section(
         &self,
         step_idx: usize,
-        total_steps: usize,
         step: &BookStep,
         blocks: &'static [BookBlock],
         lesson: &'static LessonSpec,
         diagram_card: Option<AnyElement>,
+        art_size: (f32, f32),
+        promote_step_headline: bool,
         p: &ProPalette,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let mut col = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .child(
+        let slice = &blocks[step.block_start..step.block_end];
+        let first_has_heading = matches!(
+            slice.first(),
+            Some(BookBlock::Story { .. } | BookBlock::Section { .. })
+        );
+
+        let mut col = div().w_full().flex().flex_col().gap(px(20.));
+
+        // Only emit `step.short_label` as the step headline when the first block doesn't already
+        // supply a Story/Section heading — prevents double-heading clutter across all 65 steps.
+        if promote_step_headline && !first_has_heading {
+            col = col.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .font_family(p.mono)
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.ink)
-                            .child(format!("步骤 {:02} / {:02}", step_idx + 1, total_steps)),
-                    )
-                    .child(
-                        div()
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded(px(5.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.side_tint)
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.muted)
-                            .child(step.badge.label()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(p.faint)
-                            .child(step.short_label),
-                    ),
+                    .text_size(px(21.))
+                    .line_height(px(30.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.ink)
+                    .child(step.short_label),
             );
+        }
 
         if let Some(art) = step.art {
-            col = col.child(self.render_art_card(art, p, cx));
+            col = col.child(self.render_art_card(art, art_size, p, cx));
         }
 
         if step.embed_stage {
             col = col.child(
                 div()
-                    .text_size(px(14.))
-                    .line_height(px(24.))
-                    .text_color(p.muted)
-                    .child("动手点一点下方互动实验里的按钮与模块，边操作边感受原理，也可随时配合右侧终端验证："),
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .line_height(px(23.))
+                            .text_color(p.muted)
+                            .child("点一点下方交互模块，亲手体验底层原理："),
+                    )
+                    .when_some(diagram_card, |d, card| d.child(card)),
             );
-            if let Some(card) = diagram_card {
-                col = col.child(card);
-            }
         }
 
-        let slice = &blocks[step.block_start..step.block_end];
         if slice.is_empty() {
             if let Some(fig) = step.figure {
                 col = col.child(visuals::render_figure(fig, p));
@@ -904,10 +906,12 @@ impl KlangTutorialApp {
         } else {
             for (offset, block) in slice.iter().enumerate() {
                 let inline_fig = if offset == 0 { step.figure } else { None };
+                let promote_block_heading = promote_step_headline && offset == 0 && first_has_heading;
                 col = col.child(self.render_book_block(
                     step.block_start + offset,
                     block,
                     inline_fig,
+                    promote_block_heading,
                     p,
                     cx,
                 ));
@@ -918,24 +922,53 @@ impl KlangTutorialApp {
             col = col.child(self.render_takeaways(lesson, p));
         }
 
+        let _ = step_idx;
         col.into_any_element()
     }
 
     #[inline(never)]
-    fn render_art_card(&self, art: ArtSpec, p: &ProPalette, cx: &Context<Self>) -> AnyElement {
+    fn render_art_card(
+        &self,
+        art: ArtSpec,
+        art_size: (f32, f32),
+        p: &ProPalette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let (img_w, img_h) = art_size;
         let image = self.art_cache.get(art.slug).cloned();
+        let matte_bg: Hsla = if p.dark {
+            p.side_tint
+        } else {
+            rgb(0xfaf7f0).into()
+        };
+
         let canvas = if let Some(img_arc) = image {
             div()
                 .w_full()
-                .h(px(344.))
-                .bg(rgb(0xfcfaf5))
-                .overflow_hidden()
-                .child(img(img_arc).w_full().h(px(344.)).object_fit(ObjectFit::Cover))
+                .py(px(if p.dark { 10. } else { 4. }))
+                .bg(matte_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(img_w))
+                        .h(px(img_h))
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .when(p.dark, |d| d.opacity(0.94))
+                        .child(
+                            img(img_arc)
+                                .w(px(img_w))
+                                .h(px(img_h))
+                                .object_fit(ObjectFit::Fill),
+                        ),
+                )
                 .into_any_element()
         } else {
             div()
                 .w_full()
-                .h(px(344.))
+                .h(px(img_h + 12.))
                 .bg(p.side_tint)
                 .flex()
                 .items_center()
@@ -955,9 +988,8 @@ impl KlangTutorialApp {
             .w_full()
             .rounded(px(10.))
             .border_1()
-            .border_color(p.line)
-            .bg(p.page)
-            .shadow(pro_card_shadow(p.dark))
+            .border_color(p.line_soft)
+            .bg(p.side_tint)
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -968,52 +1000,33 @@ impl KlangTutorialApp {
             .child(canvas)
             .child(
                 div()
-                    .px(px(14.))
-                    .py(px(10.))
+                    .px(px(12.))
+                    .py(px(8.))
                     .border_t_1()
                     .border_color(p.line_soft)
-                    .bg(p.page)
+                    .bg(p.side_tint)
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(12.))
+                    .gap(px(10.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.ink)
-                                    .child(art.title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .line_height(px(19.))
-                                    .text_color(p.muted)
-                                    .child(art.caption),
-                            ),
+                            .text_size(px(12.))
+                            .line_height(px(18.))
+                            .text_color(p.muted)
+                            .child(art.caption),
                     )
                     .child(
                         div()
                             .flex_shrink_0()
-                            .px(px(8.))
-                            .py(px(4.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.side_tint)
                             .flex()
                             .items_center()
-                            .gap(px(4.))
-                            .text_size(px(11.5))
-                            .text_color(p.muted)
-                            .child(pro_icon(ProIcon::Search, 11., p.muted))
+                            .gap(px(3.))
+                            .text_size(px(11.))
+                            .text_color(p.faint)
+                            .child(pro_icon(ProIcon::Search, 11., p.faint))
                             .child("放大"),
                     ),
             )
@@ -1021,19 +1034,38 @@ impl KlangTutorialApp {
     }
 
     #[inline(never)]
-    fn render_lightbox_modal(&self, p: &ProPalette, cx: &Context<Self>) -> Option<AnyElement> {
+    fn render_lightbox_modal(
+        &self,
+        vp_w: f32,
+        vp_h: f32,
+        p: &ProPalette,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         let art = self.lightbox_art?;
         let image = self.art_cache.get(art.slug).cloned();
+        let max_w = (vp_w - 64.).clamp(300., 896.);
+        let max_h = (vp_h - 150.).clamp(200., 500.);
+        let img_w = (max_h * (1120.0 / 625.0)).min(max_w);
+        let img_h = img_w * (625.0 / 1120.0);
+        let modal_w = img_w.max(360.);
+
         let visual = if let Some(img_arc) = image {
-            img(img_arc)
+            div()
                 .w_full()
-                .h(px(518.))
-                .object_fit(ObjectFit::Contain)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    img(img_arc)
+                        .w(px(img_w))
+                        .h(px(img_h))
+                        .object_fit(ObjectFit::Fill),
+                )
                 .into_any_element()
         } else {
             div()
                 .w_full()
-                .h(px(518.))
+                .h(px(img_h))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1048,7 +1080,7 @@ impl KlangTutorialApp {
                 .id("kt-lb-backdrop")
                 .absolute()
                 .inset_0()
-                .bg(hsla(0., 0., 0., if p.dark { 0.76 } else { 0.56 }))
+                .bg(hsla(0., 0., 0., if p.dark { 0.76 } else { 0.52 }))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1063,7 +1095,7 @@ impl KlangTutorialApp {
                     0.0,
                     div()
                         .id("kt-lb-card")
-                        .w(px(920.))
+                        .w(px(modal_w))
                         .rounded(px(12.))
                         .border_1()
                         .border_color(p.line_strong)
@@ -1073,16 +1105,11 @@ impl KlangTutorialApp {
                         .flex()
                         .flex_col()
                         .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(div().w_full().bg(rgb(0xfaf7f0)).child(visual))
                         .child(
                             div()
-                                .w_full()
-                                .bg(rgb(0xfcfaf5))
-                                .child(visual),
-                        )
-                        .child(
-                            div()
-                                .px(px(20.))
-                                .py(px(14.))
+                                .px(px(18.))
+                                .py(px(12.))
                                 .border_t_1()
                                 .border_color(p.line)
                                 .flex()
@@ -1097,15 +1124,15 @@ impl KlangTutorialApp {
                                         .gap(px(3.))
                                         .child(
                                             div()
-                                                .text_size(px(15.))
+                                                .text_size(px(14.5))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(p.ink)
                                                 .child(art.title),
                                         )
                                         .child(
                                             div()
-                                                .text_size(px(13.5))
-                                                .line_height(px(22.))
+                                                .text_size(px(13.))
+                                                .line_height(px(20.))
                                                 .text_color(p.text)
                                                 .child(art.caption),
                                         ),
@@ -1140,395 +1167,424 @@ impl KlangTutorialApp {
     }
 
     #[inline(never)]
-    fn render_chapters_modal(&self, p: &ProPalette, cx: &Context<Self>) -> Option<AnyElement> {
+    fn render_chapters_modal(
+        &self,
+        vp_w: f32,
+        vp_h: f32,
+        p: &ProPalette,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.chapters_open {
             return None;
         }
+        let modal_w = (vp_w - 40.).clamp(320., 520.);
+        let modal_h = (vp_h - 64.).clamp(320., 620.);
 
-            let mut list = div().flex().flex_col().gap(px(14.));
-            for &part in PARTS {
-                let mut group = div().flex().flex_col().gap(px(3.)).child(
-                    div()
-                        .px(px(10.))
-                        .pb(px(3.))
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.muted)
-                        .child(part),
-                );
-                for (idx, l) in LESSONS.iter().enumerate() {
-                    if l.part != part {
-                        continue;
-                    }
-                    let on = idx == self.lesson_idx;
-                    let done = self.completed.contains(&idx);
-                    group = group.child(pro_tactile(
-                        ("kt-ch-row", idx),
-                        l.title,
-                        8.,
-                        if on { p.subtle } else { p.card },
-                        p.hover,
-                        if on { p.line_strong } else { transparent_black() },
-                        p.primary,
-                        on,
-                        div()
-                            .w_full()
-                            .px(px(10.))
-                            .py(px(8.))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(10.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.))
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .w(px(22.))
-                                            .font_family(p.mono)
-                                            .text_size(px(11.5))
-                                            .text_color(if done { p.green_ink } else { p.muted })
-                                            .child(if done { "✓" } else { l.num }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(if on {
-                                                FontWeight::SEMIBOLD
-                                            } else {
-                                                FontWeight::NORMAL
-                                            })
-                                            .text_color(p.ink)
-                                            .child(l.title),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .font_family(p.mono)
-                                    .text_size(px(11.))
-                                    .text_color(p.muted)
-                                    .child(l.file),
-                            ),
-                        cx,
-                        move |this, w, cx| this.load_lesson(idx, w, cx),
-                    ));
-                }
-                list = list.child(group);
-            }
-            Some(
+        let mut list = div().flex().flex_col().gap(px(14.));
+        for &part in PARTS {
+            let mut group = div().flex().flex_col().gap(px(3.)).child(
                 div()
-                    .id("kt-ch-backdrop")
-                    .absolute()
-                    .inset_0()
-                    .bg(hsla(0., 0., 0., if p.dark { 0.56 } else { 0.22 }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.chapters_open = false;
-                        cx.notify();
-                    }))
-                    .child(pro_modal_appear(
-                        "kt-ch-modal",
-                        "chapters",
-                        0.0,
-                        div()
-                            .id("kt-ch-card")
-                            .w(px(520.))
-                            .h(px(620.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(p.line_strong)
-                            .bg(p.card)
-                            .shadow(pro_card_shadow(p.dark))
-                            .flex()
-                            .flex_col()
-                            .overflow_hidden()
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(
-                                div()
-                                    .px(px(18.))
-                                    .py(px(14.))
-                                    .border_b_1()
-                                    .border_color(p.line)
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.5))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.ink)
-                                            .child("目录 · 全 16 章"),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_family(p.mono)
-                                            .text_size(px(11.5))
-                                            .text_color(p.muted)
-                                            .child(format!(
-                                                "已完成 {} / {}",
-                                                self.completed.len(),
-                                                LESSONS.len()
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id("kt-ch-scroll")
-                                    .flex_1()
-                                    .overflow_y_scroll()
-                                    .p(px(14.))
-                                    .child(list),
-                            ),
-                    ))
-                    .into_any_element(),
-            )
-        
-    }
-
-    #[inline(never)]
-    fn render_glossary_modal(&self, p: &ProPalette, cx: &Context<Self>) -> Option<AnyElement> {
-        if !self.glossary_open {
-            return None;
-        }
-
-            let query = self.search_editor.read(cx).value().to_string();
-            let filtered = glossary::filter_entries(self.glossary_cat, &query);
-            let mut cat_row = div().flex().items_center().gap(px(6.)).flex_wrap();
-            for &cat in CATEGORIES {
-                let on = cat == self.glossary_cat;
-                cat_row = cat_row.child(pro_tactile(
-                    SharedString::from(format!("kt-gcat-{cat}")),
-                    cat,
-                    6.,
-                    if on { p.primary } else { p.page },
-                    if on { p.primary } else { p.hover },
-                    if on { p.primary } else { p.line },
+                    .px(px(10.))
+                    .pb(px(3.))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.muted)
+                    .child(part),
+            );
+            for (idx, l) in LESSONS.iter().enumerate() {
+                if l.part != part {
+                    continue;
+                }
+                let on = idx == self.lesson_idx;
+                let done = self.completed.contains(&idx);
+                group = group.child(pro_tactile(
+                    ("kt-ch-row", idx),
+                    l.title,
+                    8.,
+                    if on { p.subtle } else { p.card },
+                    p.hover,
+                    if on { p.line_strong } else { transparent_black() },
                     p.primary,
                     on,
                     div()
-                        .px(px(9.))
-                        .py(px(3.))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if on { p.on_primary } else { p.text })
-                        .child(cat),
-                    cx,
-                    move |this, _, cx| {
-                        this.glossary_cat = cat;
-                        cx.notify();
-                    },
-                ));
-            }
-
-            let mut list = div().flex().flex_col().gap(px(10.));
-            if filtered.is_empty() {
-                list = list.child(
-                    div()
-                        .py(px(36.))
-                        .text_size(px(13.))
-                        .text_color(p.muted)
+                        .w_full()
+                        .px(px(10.))
+                        .py(px(8.))
                         .flex()
-                        .justify_center()
-                        .child("没有匹配的名词，试试换一个关键词。"),
-                );
-            } else {
-                for g in &filtered {
-                    list = list.child(
-                        div()
-                            .p(px(14.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.page)
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_baseline()
-                                            .gap(px(8.))
-                                            .child(
-                                                div()
-                                                    .text_size(px(14.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(p.ink)
-                                                    .child(g.title),
-                                            )
-                                            .child(
-                                                div()
-                                                    .font_family(p.mono)
-                                                    .text_size(px(11.5))
-                                                    .text_color(p.muted)
-                                                    .child(g.en),
-                                            ),
-                                    )
-                                    .child(pro_badge(g.cat, ProTone::Neutral, false, cx)),
-                            )
-                            .child(div().text_size(px(13.)).text_color(p.ink).child(g.simple))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(p.text)
-                                    .child(g.analogy),
-                            )
-                            .when(!g.code.is_empty(), |d| {
-                                d.child(
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(10.))
+                                .min_w_0()
+                                .child(
                                     div()
-                                        .px(px(10.))
-                                        .py(px(6.))
-                                        .rounded(px(6.))
-                                        .bg(p.side_tint)
+                                        .w(px(22.))
                                         .font_family(p.mono)
                                         .text_size(px(11.5))
-                                        .text_color(p.ink)
-                                        .child(g.code),
+                                        .text_color(if done { p.green_ink } else { p.muted })
+                                        .child(if done { "✓" } else { l.num }),
                                 )
-                            }),
-                    );
-                }
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(if on {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .text_color(p.ink)
+                                        .child(l.title),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .font_family(p.mono)
+                                .text_size(px(11.))
+                                .text_color(p.muted)
+                                .child(l.file),
+                        ),
+                    cx,
+                    move |this, w, cx| this.load_lesson(idx, w, cx),
+                ));
             }
-
-            Some(
-                div()
-                    .id("kt-gl-backdrop")
-                    .absolute()
-                    .inset_0()
-                    .bg(hsla(0., 0., 0., if p.dark { 0.56 } else { 0.24 }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.glossary_open = false;
-                        cx.notify();
-                    }))
-                    .child(pro_modal_appear(
-                        "kt-gl-modal",
-                        "glossary",
-                        0.0,
-                        div()
-                            .id("kt-gl-card")
-                            .w(px(650.))
-                            .h(px(620.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(p.line_strong)
-                            .bg(p.card)
-                            .shadow(pro_card_shadow(p.dark))
-                            .flex()
-                            .flex_col()
-                            .overflow_hidden()
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(
-                                div()
-                                    .px(px(20.))
-                                    .py(px(14.))
-                                    .border_b_1()
-                                    .border_color(p.line)
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_size(px(15.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.ink)
-                                            .child(format!("名词词典（{} 词）", glossary::GLOSSARY.len())),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("kt-gl-close")
-                                            .cursor_pointer()
-                                            .p(px(5.))
-                                            .rounded(px(6.))
-                                            .hover(|s| s.bg(p.hover))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.glossary_open = false;
-                                                cx.notify();
-                                            }))
-                                            .child(pro_icon(ProIcon::Close, 14., p.muted)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .px(px(20.))
-                                    .py(px(12.))
-                                    .border_b_1()
-                                    .border_color(p.line_soft)
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(10.))
-                                    .child(
-                                        div()
-                                            .px(px(10.))
-                                            .py(px(7.))
-                                            .rounded(px(8.))
-                                            .border_1()
-                                            .border_color(p.line)
-                                            .bg(p.page)
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.))
-                                            .child(pro_icon(ProIcon::Search, 14., p.muted))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .child(self.search_editor.clone()),
-                                            ),
-                                    )
-                                    .child(cat_row),
-                            )
-                            .child(
-                                div()
-                                    .id("kt-gl-scroll")
-                                    .flex_1()
-                                    .overflow_y_scroll()
-                                    .px(px(20.))
-                                    .py(px(14.))
-                                    .child(list),
-                            ),
-                    ))
-                    .into_any_element(),
-            )
-        
+            list = list.child(group);
+        }
+        Some(
+            div()
+                .id("kt-ch-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(hsla(0., 0., 0., if p.dark { 0.56 } else { 0.22 }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.chapters_open = false;
+                    cx.notify();
+                }))
+                .child(pro_modal_appear(
+                    "kt-ch-modal",
+                    "chapters",
+                    0.0,
+                    div()
+                        .id("kt-ch-card")
+                        .w(px(modal_w))
+                        .h(px(modal_h))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(p.line_strong)
+                        .bg(p.card)
+                        .shadow(pro_card_shadow(p.dark))
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .px(px(18.))
+                                .py(px(14.))
+                                .border_b_1()
+                                .border_color(p.line)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(14.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.ink)
+                                        .child("目录 · 全 16 章"),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(10.))
+                                        .child(
+                                            div()
+                                                .font_family(p.mono)
+                                                .text_size(px(11.5))
+                                                .text_color(p.muted)
+                                                .child(format!(
+                                                    "已完成 {} / {}",
+                                                    self.completed.len(),
+                                                    LESSONS.len()
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("kt-ch-close")
+                                                .cursor_pointer()
+                                                .p(px(4.))
+                                                .rounded(px(6.))
+                                                .hover(|s| s.bg(p.hover))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.chapters_open = false;
+                                                    cx.notify();
+                                                }))
+                                                .child(pro_icon(ProIcon::Close, 14., p.muted)),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("kt-ch-scroll")
+                                .flex_1()
+                                .overflow_y_scroll()
+                                .p(px(14.))
+                                .child(list),
+                        ),
+                ))
+                .into_any_element(),
+        )
     }
+
+    #[inline(never)]
+    fn render_glossary_modal(
+        &self,
+        vp_w: f32,
+        vp_h: f32,
+        p: &ProPalette,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.glossary_open {
+            return None;
+        }
+        let modal_w = (vp_w - 40.).clamp(320., 640.);
+        let modal_h = (vp_h - 64.).clamp(320., 620.);
+
+        let query = self.search_editor.read(cx).value().to_string();
+        let filtered = glossary::filter_entries(self.glossary_cat, &query);
+        let mut cat_row = div().flex().items_center().gap(px(6.)).flex_wrap();
+        for &cat in CATEGORIES {
+            let on = cat == self.glossary_cat;
+            cat_row = cat_row.child(pro_tactile(
+                SharedString::from(format!("kt-gcat-{cat}")),
+                cat,
+                6.,
+                if on { p.primary } else { p.page },
+                if on { p.primary } else { p.hover },
+                if on { p.primary } else { p.line },
+                p.primary,
+                on,
+                div()
+                    .px(px(9.))
+                    .py(px(3.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if on { p.on_primary } else { p.text })
+                    .child(cat),
+                cx,
+                move |this, _, cx| {
+                    this.glossary_cat = cat;
+                    cx.notify();
+                },
+            ));
+        }
+
+        let mut list = div().flex().flex_col().gap(px(10.));
+        if filtered.is_empty() {
+            list = list.child(
+                div()
+                    .py(px(36.))
+                    .text_size(px(13.))
+                    .text_color(p.muted)
+                    .flex()
+                    .justify_center()
+                    .child("没有匹配的名词，试试换一个关键词。"),
+            );
+        } else {
+            for g in &filtered {
+                list = list.child(
+                    div()
+                        .p(px(14.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(p.line_soft)
+                        .bg(p.page)
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_baseline()
+                                        .gap(px(8.))
+                                        .child(
+                                            div()
+                                                .text_size(px(14.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(p.ink)
+                                                .child(g.title),
+                                        )
+                                        .child(
+                                            div()
+                                                .font_family(p.mono)
+                                                .text_size(px(11.5))
+                                                .text_color(p.muted)
+                                                .child(g.en),
+                                        ),
+                                )
+                                .child(pro_badge(g.cat, ProTone::Neutral, false, cx)),
+                        )
+                        .child(div().text_size(px(13.)).text_color(p.ink).child(g.simple))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(p.text)
+                                .child(g.analogy),
+                        )
+                        .when(!g.code.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(6.))
+                                    .rounded(px(6.))
+                                    .bg(p.side_tint)
+                                    .font_family(p.mono)
+                                    .text_size(px(11.5))
+                                    .text_color(p.ink)
+                                    .child(g.code),
+                            )
+                        }),
+                );
+            }
+        }
+
+        Some(
+            div()
+                .id("kt-gl-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(hsla(0., 0., 0., if p.dark { 0.56 } else { 0.24 }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.glossary_open = false;
+                    cx.notify();
+                }))
+                .child(pro_modal_appear(
+                    "kt-gl-modal",
+                    "glossary",
+                    0.0,
+                    div()
+                        .id("kt-gl-card")
+                        .w(px(modal_w))
+                        .h(px(modal_h))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(p.line_strong)
+                        .bg(p.card)
+                        .shadow(pro_card_shadow(p.dark))
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .px(px(20.))
+                                .py(px(14.))
+                                .border_b_1()
+                                .border_color(p.line)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.ink)
+                                        .child(format!("名词词典（{} 词）", glossary::GLOSSARY.len())),
+                                )
+                                .child(
+                                    div()
+                                        .id("kt-gl-close")
+                                        .cursor_pointer()
+                                        .p(px(5.))
+                                        .rounded(px(6.))
+                                        .hover(|s| s.bg(p.hover))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.glossary_open = false;
+                                            cx.notify();
+                                        }))
+                                        .child(pro_icon(ProIcon::Close, 14., p.muted)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px(px(20.))
+                                .py(px(12.))
+                                .border_b_1()
+                                .border_color(p.line_soft)
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .px(px(10.))
+                                        .py(px(7.))
+                                        .rounded(px(8.))
+                                        .border_1()
+                                        .border_color(p.line)
+                                        .bg(p.page)
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(pro_icon(ProIcon::Search, 14., p.muted))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(self.search_editor.clone()),
+                                        ),
+                                )
+                                .child(cat_row),
+                        )
+                        .child(
+                            div()
+                                .id("kt-gl-scroll")
+                                .flex_1()
+                                .overflow_y_scroll()
+                                .px(px(20.))
+                                .py(px(14.))
+                                .child(list),
+                        ),
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// Clean, calm Spotlight code walkthrough with gentle dimming and sleek left-rail inline notes.
     #[inline(never)]
     fn render_spotlight_code(
         &self,
         sp: &'static CodeSpotlight,
         p: &ProPalette,
-        cx: &Context<Self>,
     ) -> AnyElement {
         let focus_bg = if p.dark {
-            hsla(217. / 360., 0.85, 0.56, 0.13)
+            hsla(217. / 360., 0.85, 0.56, 0.09)
         } else {
-            hsla(217. / 360., 0.90, 0.55, 0.08)
+            hsla(217. / 360., 0.90, 0.55, 0.06)
         };
         let added_bg = if p.dark {
-            hsla(142. / 360., 0.72, 0.45, 0.14)
+            hsla(142. / 360., 0.72, 0.45, 0.10)
         } else {
-            hsla(142. / 360., 0.72, 0.42, 0.09)
+            hsla(142. / 360., 0.72, 0.42, 0.07)
         };
-        let callout_bg: Hsla = if p.dark {
-            rgb(0x161922).into()
+        let note_bg = if p.dark {
+            hsla(217. / 360., 0.55, 0.50, 0.10)
         } else {
-            rgb(0xf0f6ff).into()
-        };
-        let callout_border = if p.dark {
-            hsla(217. / 360., 0.80, 0.65, 0.42)
-        } else {
-            hsla(217. / 360., 0.85, 0.52, 0.36)
+            hsla(217. / 360., 0.80, 0.55, 0.06)
         };
         let accent_blue: Hsla = if p.dark {
             rgb(0x60a5fa).into()
@@ -1547,7 +1603,7 @@ impl KlangTutorialApp {
             .flex_col()
             .font_family(p.mono)
             .text_size(px(12.5))
-            .line_height(px(21.));
+            .line_height(px(22.));
 
         for (zero_idx, raw_line) in sp.code.lines().enumerate() {
             let line_no = zero_idx + 1;
@@ -1575,18 +1631,18 @@ impl KlangTutorialApp {
             rows = rows.child(
                 div()
                     .w_full()
-                    .px(px(10.))
-                    .py(px(1.5))
+                    .px(px(12.))
+                    .py(px(2.))
                     .border_l_2()
                     .border_color(rail_col)
                     .bg(row_bg)
-                    .when(!focused, |d| d.opacity(0.36))
+                    .when(!focused, |d| d.opacity(0.46))
                     .flex()
                     .items_start()
                     .gap(px(6.))
                     .child(
                         div()
-                            .w(px(22.))
+                            .w(px(20.))
                             .flex_shrink_0()
                             .text_size(px(11.))
                             .text_color(if focused { p.muted } else { p.faint })
@@ -1610,9 +1666,9 @@ impl KlangTutorialApp {
                     ),
             );
 
-            // Code Hike inline speech-bubble callout anchored directly below its target line!
+            // Sleek, calm editorial annotation anchored cleanly below its target line (zero bulky bubble borders).
             let leading_spaces = raw_line.bytes().take_while(|&b| b == b' ').count();
-            let indent_px = (leading_spaces as f32 * 5.5).min(64.0);
+            let indent_px = (leading_spaces as f32 * 5.0).min(48.0);
             for co in sp.callouts {
                 if co.line != line_no {
                     continue;
@@ -1620,46 +1676,25 @@ impl KlangTutorialApp {
                 rows = rows.child(
                     div()
                         .w_full()
-                        .pl(px(44. + indent_px))
+                        .pl(px(46. + indent_px))
                         .pr(px(14.))
-                        .pt(px(2.))
-                        .pb(px(6.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(
-                            div()
-                                .pl(px(10.))
-                                .font_family(p.mono)
-                                .text_size(px(10.))
-                                .line_height(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(accent_blue)
-                                .child("↑"),
-                        )
+                        .pt(px(3.))
+                        .pb(px(7.))
                         .child(
                             div()
                                 .w_full()
-                                .px(px(11.))
-                                .py(px(7.))
-                                .rounded(px(8.))
-                                .border_1()
-                                .border_color(callout_border)
-                                .bg(callout_bg)
+                                .pl(px(10.))
+                                .pr(px(10.))
+                                .py(px(6.))
+                                .rounded_r(px(6.))
+                                .border_l_2()
+                                .border_color(accent_blue)
+                                .bg(note_bg)
                                 .flex()
-                                .items_start()
-                                .gap(px(8.))
+                                .flex_col()
+                                .gap(px(2.))
                                 .child(
                                     div()
-                                        .flex_shrink_0()
-                                        .px(px(6.))
-                                        .py(px(1.5))
-                                        .rounded(px(4.))
-                                        .bg(if p.dark {
-                                            hsla(217. / 360., 0.85, 0.56, 0.22)
-                                        } else {
-                                            hsla(217. / 360., 0.90, 0.52, 0.12)
-                                        })
                                         .font_family(p.mono)
                                         .text_size(px(11.))
                                         .font_weight(FontWeight::SEMIBOLD)
@@ -1668,11 +1703,9 @@ impl KlangTutorialApp {
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .min_w_0()
                                         .text_size(px(12.5))
-                                        .line_height(px(19.))
-                                        .text_color(p.ink)
+                                        .line_height(px(19.5))
+                                        .text_color(p.text)
                                         .child(co.note),
                                 ),
                         ),
@@ -1680,88 +1713,55 @@ impl KlangTutorialApp {
             }
         }
 
-        let focus_badge = if sp.focus.0 == sp.focus.1 {
-            format!("聚焦 L{}", sp.focus.0)
+        let focus_range = if sp.focus.0 == sp.focus.1 {
+            format!("L{}", sp.focus.0)
         } else {
-            format!("聚焦 L{}–L{}", sp.focus.0, sp.focus.1)
+            format!("L{}–L{}", sp.focus.0, sp.focus.1)
         };
 
         div()
+            .flex_1()
+            .min_h_0()
             .w_full()
             .flex()
             .flex_col()
+            // Quiet 1-line spotlight context strip (no duplicate buttons or bright badges)
             .child(
                 div()
-                    .px(px(14.))
-                    .py(px(7.))
+                    .px(px(16.))
+                    .py(px(8.))
                     .border_b_1()
                     .border_color(p.line_soft)
-                    .bg(p.side_tint)
+                    .bg(p.page)
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(accent_blue).flex_shrink_0())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(11.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.ink)
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .child(sp.caption),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .px(px(6.))
-                                    .py(px(1.))
-                                    .rounded(px(4.))
-                                    .bg(p.page)
-                                    .border_1()
-                                    .border_color(p.line)
-                                    .font_family(p.mono)
-                                    .text_size(px(10.))
-                                    .text_color(p.muted)
-                                    .child(focus_badge),
-                            ),
+                            .text_size(px(12.))
+                            .line_height(px(18.))
+                            .text_color(p.muted)
+                            .child(sp.caption),
                     )
                     .child(
                         div()
-                            .id("kt-sp-to-edit")
                             .flex_shrink_0()
-                            .cursor_pointer()
-                            .px(px(8.))
-                            .py(px(3.))
-                            .rounded(px(5.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.page)
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.ink)
-                            .hover(|s| s.bg(p.hover))
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.enter_edit_from_spotlight(w, cx);
-                            }))
-                            .child("动手改这段 →"),
+                            .font_family(p.mono)
+                            .text_size(px(10.5))
+                            .text_color(p.faint)
+                            .child(focus_range),
                     ),
             )
             .child(
                 div()
                     .id("kt-sp-scroll")
-                    .h(px(336.))
+                    .flex_1()
+                    .min_h_0()
                     .overflow_y_scroll()
-                    .py(px(10.))
+                    .py(px(12.))
                     .bg(p.page)
                     .child(rows),
             )
@@ -1770,11 +1770,38 @@ impl KlangTutorialApp {
 }
 
 impl Render for KlangTutorialApp {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = ProPalette::get(cx);
+        let vp = w.viewport_size();
+        let vp_w: f32 = vp.width.into();
+        let vp_h: f32 = vp.height.into();
+        let is_narrow = vp_w < 880.;
+        let show_full_step_labels = vp_w >= 1040.;
+        let outer_px = if vp_w >= 1280. { 28. } else { 20. };
+        let col_gap = if vp_w >= 1280. { 32. } else { 22. };
+        let inner_w = (vp_w - outer_px * 2.).min(1280.);
+        let right_w = ((inner_w - col_gap) * 0.435).clamp(396., 512.);
+        let left_col_w = if is_narrow {
+            (vp_w - 32.).max(280.)
+        } else {
+            (inner_w - col_gap - right_w - 8.).max(320.)
+        };
+        // Exact 1120×625 aspect-preserving dimensions so ZERO illustration pixels are ever cropped!
+        let max_art_h: f32 = if vp_h < 760. { 228. } else { 276. };
+        let max_art_w: f32 = (left_col_w - 24.).max(240.);
+        let art_w: f32 = (max_art_h * (1120.0_f32 / 625.0_f32)).min(max_art_w);
+        let art_h: f32 = art_w * (625.0_f32 / 1120.0_f32);
+        let art_size = (art_w, art_h);
+        let drawer_h = if vp_h < 740. { 228. } else { 272. };
+
         let lesson = self.lesson();
         let solved = self.completed.contains(&self.lesson_idx);
         let progress_ratio = (self.lesson_idx + 1) as f32 / LESSONS.len() as f32;
+
+        let blocks = book::chapter_blocks(self.lesson_idx);
+        let steps = book::chapter_steps(self.lesson_idx);
+        let total_steps = steps.len().max(1);
+        let cur_step = self.current_step.min(total_steps - 1);
 
         let is_spotlight = self.code_mode == CodePaneMode::Spotlight;
         let cur_spotlight = self.current_spotlight();
@@ -1797,23 +1824,98 @@ impl Render for KlangTutorialApp {
             .unwrap_or(&active_run.final_vars);
         let active_err = &active_run.error;
 
+        let accent_blue: Hsla = if p.dark {
+            rgb(0x60a5fa).into()
+        } else {
+            rgb(0x2563eb).into()
+        };
+
         // ===================================================================
-        // Top Unified Slim Navigation Bar (46px)
+        // 1. Unified 46px Top Navigation & Stepper Bar (Replaces old topbar,
+        //    stepper bar, collapsed accordion cards, AND bottom bar!)
         // ===================================================================
+        let mut center_steps = div().flex().items_center().justify_center().gap(px(4.));
+        for (i, st) in steps.iter().enumerate() {
+            let active = !self.show_all_steps && i == cur_step;
+            let visited = self.show_all_steps
+                || i < self.max_reached_step
+                || (i == self.max_reached_step && i != cur_step);
+            let num_txt = if visited && !active {
+                "✓".to_string()
+            } else if show_full_step_labels {
+                format!("{}.", i + 1)
+            } else {
+                format!("{}", i + 1)
+            };
+
+            center_steps = center_steps.child(
+                div()
+                    .id(("kt-step-pill", i))
+                    .cursor_pointer()
+                    .px(px(if show_full_step_labels { 9. } else { 8. }))
+                    .py(px(5.))
+                    .rounded(px(6.))
+                    .bg(if active { p.subtle } else { transparent_black() })
+                    .hover(|s| s.bg(if active { p.subtle } else { p.hover }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.show_all_steps = false;
+                        this.go_step(i, cx);
+                    }))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .font_family(p.mono)
+                            .text_size(px(11.))
+                            .font_weight(if active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .text_color(if active {
+                                p.ink
+                            } else if visited {
+                                p.green_ink
+                            } else {
+                                p.faint
+                            })
+                            .child(num_txt),
+                    )
+                    .when(show_full_step_labels, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(if active {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .text_color(if active { p.ink } else { p.muted })
+                                .whitespace_nowrap()
+                                .child(st.short_label),
+                        )
+                    }),
+            );
+        }
+
+        let show_all = self.show_all_steps;
         let top_bar = div()
             .relative()
             .h(px(46.))
-            .px(px(32.))
+            .px(px(if is_narrow { 16. } else { 24. }))
             .border_b_1()
-            .border_color(p.line)
+            .border_color(p.line_soft)
             .bg(p.page)
             .flex()
             .items_center()
             .justify_between()
             .gap(px(12.))
+            // Left: Chapter Directory Trigger
             .child(
                 div()
                     .id("kt-chapters-btn")
+                    .flex_shrink_0()
                     .cursor_pointer()
                     .px(px(8.))
                     .py(px(5.))
@@ -1821,46 +1923,81 @@ impl Render for KlangTutorialApp {
                     .rounded(px(6.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(7.))
                     .hover(|s| s.bg(p.hover))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.chapters_open = !this.chapters_open;
+                        this.glossary_open = false;
                         cx.notify();
                     }))
                     .child(
                         div()
                             .font_family(p.mono)
-                            .text_size(px(12.))
+                            .text_size(px(11.5))
                             .text_color(p.muted)
-                            .child(format!("{} / 15", lesson.num)),
+                            .child(format!("{}/15", lesson.num)),
                     )
                     .child(
                         div()
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.ink)
+                            .whitespace_nowrap()
                             .child(lesson.short_title),
                     )
                     .child(pro_icon(ProIcon::ChevronDown, 12., p.muted)),
             )
+            // Center: Clean Inline Step Navigation
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .child(center_steps),
+            )
+            // Right: Full-Chapter Toggle | Dictionary | Prev/Next Chapter
             .child(
                 div()
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .id("kt-toggle-all-steps")
+                            .cursor_pointer()
+                            .px(px(8.))
+                            .py(px(5.))
+                            .rounded(px(6.))
+                            .bg(if show_all { p.subtle } else { transparent_black() })
+                            .text_size(px(12.))
+                            .font_weight(if show_all {
+                                FontWeight::MEDIUM
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if show_all { p.ink } else { p.muted })
+                            .hover(|s| s.bg(p.hover).text_color(p.ink))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_show_all_steps(!show_all, cx);
+                            }))
+                            .child(if show_all { "分步" } else { "全章" }),
+                    )
                     .child(
                         div()
                             .id("kt-glossary-open")
                             .cursor_pointer()
-                            .px(px(10.))
+                            .px(px(8.))
                             .py(px(5.))
                             .rounded(px(6.))
                             .flex()
                             .items_center()
                             .gap(px(5.))
-                            .text_size(px(12.5))
-                            .text_color(p.text)
+                            .text_size(px(12.))
+                            .text_color(p.muted)
                             .hover(|s| s.bg(p.hover).text_color(p.ink))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.glossary_open = true;
@@ -1868,14 +2005,14 @@ impl Render for KlangTutorialApp {
                                 cx.notify();
                             }))
                             .child(pro_icon(ProIcon::PageDoc, 13., p.muted))
-                            .child("名词词典"),
+                            .child("词典"),
                     )
-                    .child(div().w(px(1.)).h(px(14.)).bg(p.line))
+                    .child(div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(p.line_soft))
                     .child(
                         div()
                             .id("kt-top-prev")
-                            .w(px(28.))
-                            .h(px(28.))
+                            .w(px(26.))
+                            .h(px(26.))
                             .rounded(px(6.))
                             .flex()
                             .items_center()
@@ -1898,8 +2035,8 @@ impl Render for KlangTutorialApp {
                     .child(
                         div()
                             .id("kt-top-next")
-                            .w(px(28.))
-                            .h(px(28.))
+                            .w(px(26.))
+                            .h(px(26.))
                             .rounded(px(6.))
                             .flex()
                             .items_center()
@@ -1924,6 +2061,7 @@ impl Render for KlangTutorialApp {
                             )),
                     ),
             )
+            // Subtle progress hairline along bottom border
             .child(
                 div()
                     .absolute()
@@ -1935,7 +2073,7 @@ impl Render for KlangTutorialApp {
             );
 
         // ===================================================================
-        // Hero: Full-Width Bespoke Interactive Simulator
+        // Interactive Simulator Card (embedded cleanly on Lab step)
         // ===================================================================
         let stage_data = StageData {
             lesson_idx: self.lesson_idx,
@@ -1963,7 +2101,7 @@ impl Render for KlangTutorialApp {
 
         let diagram_card = div()
             .w_full()
-            .rounded(px(8.))
+            .rounded(px(10.))
             .border_1()
             .border_color(p.line)
             .bg(p.side_tint)
@@ -1972,9 +2110,10 @@ impl Render for KlangTutorialApp {
             .flex_col()
             .child(stage_visual)
             .when_some(self.inspect.clone(), |d, info| {
+                let term_opt = info.term;
                 d.child(
                     div()
-                        .px(px(18.))
+                        .px(px(16.))
                         .py(px(10.))
                         .border_t_1()
                         .border_color(p.line_soft)
@@ -1986,278 +2125,207 @@ impl Render for KlangTutorialApp {
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .text_size(px(12.5))
+                                .line_height(px(19.))
                                 .text_color(p.text)
                                 .child(format!("{} — {}", info.title, info.desc)),
                         )
                         .child(
                             div()
-                                .id("kt-ins-x")
-                                .cursor_pointer()
-                                .p(px(3.))
-                                .rounded(px(4.))
-                                .hover(|s| s.bg(p.hover))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.inspect = None;
-                                    cx.notify();
-                                }))
-                                .child(pro_icon(ProIcon::Close, 12., p.muted)),
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .when_some(term_opt, |r, tid| {
+                                    r.child(
+                                        div()
+                                            .id("kt-ins-term")
+                                            .cursor_pointer()
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(accent_blue)
+                                            .hover(|s| s.opacity(0.75))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if let Some(g) = glossary::lookup(tid) {
+                                                    this.selected_term = Some(g);
+                                                }
+                                                this.inspector_tab = InspectorTab::Terms;
+                                                cx.notify();
+                                            }))
+                                            .child(format!("查「{tid}」→")),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .id("kt-ins-x")
+                                        .cursor_pointer()
+                                        .p(px(3.))
+                                        .rounded(px(4.))
+                                        .hover(|s| s.bg(p.hover))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.inspect = None;
+                                            cx.notify();
+                                        }))
+                                        .child(pro_icon(ProIcon::Close, 12., p.muted)),
+                                ),
                         ),
                 )
             });
 
         // ===================================================================
-        // Progressive Illustrated Stepper Bar + Left Reading Flow
+        // 2. Left Editorial Reading Flow (ZERO duplicate collapsed step cards!)
         // ===================================================================
-        let blocks = book::chapter_blocks(self.lesson_idx);
-        let steps = book::chapter_steps(self.lesson_idx);
-        let total_steps = steps.len().max(1);
-        let cur_step = self.current_step.min(total_steps - 1);
-
-        let mut step_pills = div().flex().items_center().flex_wrap().gap(px(6.));
-        for (i, st) in steps.iter().enumerate() {
-            let active = !self.show_all_steps && i == cur_step;
-            let visited = self.show_all_steps || i < self.max_reached_step || (i == self.max_reached_step && i != cur_step);
-            let num_txt = if visited && !active {
-                "✓".to_string()
-            } else {
-                format!("{:02}", i + 1)
-            };
-            step_pills = step_pills.child(pro_tactile(
-                ("kt-step-pill", i),
-                format!("第 {} 步：{}", i + 1, st.short_label),
-                999.,
-                if active { p.primary } else { p.page },
-                if active { p.primary } else { p.hover },
-                if active { p.primary } else { p.line },
-                p.primary,
-                active,
-                div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .font_family(p.mono)
-                            .text_size(px(10.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if active {
-                                p.on_primary
-                            } else if visited {
-                                p.green_ink
-                            } else {
-                                p.faint
-                            })
-                            .child(num_txt),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(if active {
-                                FontWeight::MEDIUM
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .text_color(if active {
-                                p.on_primary
-                            } else if visited {
-                                p.ink
-                            } else {
-                                p.muted
-                            })
-                            .child(st.short_label),
-                    ),
-                cx,
-                move |this, _, cx| this.go_step(i, cx),
-            ));
-        }
-
-        let show_all = self.show_all_steps;
-        let stepper_bar = div()
-            .w_full()
-            .py(px(10.))
-            .border_y_1()
-            .border_color(p.line_soft)
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(14.))
-            .child(step_pills)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .font_family(p.mono)
-                            .text_size(px(11.5))
-                            .text_color(p.muted)
-                            .child(if show_all {
-                                format!("全章 {} 步", total_steps)
-                            } else {
-                                format!("{} / {}", cur_step + 1, total_steps)
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("kt-toggle-all-steps")
-                            .cursor_pointer()
-                            .px(px(9.))
-                            .py(px(4.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.page)
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.ink)
-                            .hover(|s| s.bg(p.hover))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_show_all_steps(!show_all, cx);
-                            }))
-                            .child(if show_all { "切回分步阅读" } else { "展开全章" }),
-                    ),
-            );
-
-        let spotlights = spotlight::chapter_spotlights(self.lesson_idx);
         let mut stage_slot = Some(diagram_card.into_any_element());
-        let mut reading_col = div().w_full().flex().flex_col().gap(px(12.));
+        let mut reading_col = div().w_full().flex().flex_col().gap(px(24.));
 
-        let active_rail: Hsla = if p.dark {
-            rgb(0x60a5fa).into()
-        } else {
-            rgb(0x2563eb).into()
-        };
-
-        for (s_idx, st) in steps.iter().enumerate() {
-            let is_cur = s_idx == cur_step;
-            let expanded = self.show_all_steps || is_cur;
-            let visited = s_idx < self.max_reached_step || (s_idx == self.max_reached_step && !is_cur);
-            let sp = &spotlights[s_idx.min(spotlights.len() - 1)];
-            let focus_tag = if sp.focus.0 == sp.focus.1 {
-                format!("右侧聚焦 L{}", sp.focus.0)
-            } else {
-                format!("右侧聚焦 L{}–L{}", sp.focus.0, sp.focus.1)
-            };
-
-            if expanded {
-                let card_stage = if st.embed_stage { stage_slot.take() } else { None };
-                let mut expanded_card = div()
-                    .id(("kt-ch-step-open", s_idx))
-                    .w_full()
-                    .pl(px(16.))
-                    .pr(px(4.))
-                    .py(px(10.))
-                    .border_l_2()
-                    .border_color(if is_cur { active_rail } else { p.line })
+        // Smart Chapter Header:
+        // - Step 0 or Full-Chapter view: full editorial Chapter Title + concise Lead.
+        // - Steps 1..N: whisper-quiet 1-line breadcrumb so the active step starts immediately!
+        if self.show_all_steps || cur_step == 0 {
+            reading_col = reading_col.child(
+                div()
                     .flex()
                     .flex_col()
-                    .gap(px(16.))
-                    .when(self.show_all_steps && !is_cur, |d| {
-                        d.cursor_pointer()
-                            .hover(|s| s.border_color(active_rail))
-                            .on_click(cx.listener(move |this, _, _, cx| this.go_step(s_idx, cx)))
-                    })
+                    .gap(px(8.))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        div()
-                                            .w(px(6.))
-                                            .h(px(6.))
-                                            .rounded_full()
-                                            .bg(if is_cur { active_rail } else { p.faint }),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_family(p.mono)
-                                            .text_size(px(11.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(if is_cur { active_rail } else { p.muted })
-                                            .child(if is_cur {
-                                                format!("● {focus_tag}")
-                                            } else {
-                                                format!("点击同步 {focus_tag}")
-                                            }),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(p.faint)
-                                    .child(sp.caption),
-                            ),
+                            .font_family(p.mono)
+                            .text_size(px(11.5))
+                            .text_color(p.faint)
+                            .child(format!("{}  ·  第 {} 章", lesson.part, lesson.num)),
                     )
-                    .child(self.render_step_section(
-                        s_idx,
-                        total_steps,
-                        st,
-                        blocks,
-                        lesson,
-                        card_stage,
-                        &p,
-                        cx,
-                    ));
-
-                if !self.show_all_steps {
-                    let prev_btn = if cur_step > 0 {
-                        let prev_idx = cur_step - 1;
-                        let prev_lbl = steps[prev_idx].short_label;
+                    .child(
                         div()
-                            .id("kt-step-prev")
+                            .text_size(px(25.))
+                            .line_height(px(33.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.ink)
+                            .child(lesson.title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(14.5))
+                            .line_height(px(24.5))
+                            .text_color(p.muted)
+                            .child(lesson.lead),
+                    ),
+            );
+        } else {
+            reading_col = reading_col.child(
+                div()
+                    .font_family(p.mono)
+                    .text_size(px(11.5))
+                    .text_color(p.faint)
+                    .child(format!(
+                        "第 {} 章 · {}   ·   步骤 {} / {}",
+                        lesson.num,
+                        lesson.short_title,
+                        cur_step + 1,
+                        total_steps
+                    )),
+            );
+        }
+
+        if self.show_all_steps {
+            // Unbroken editorial full-chapter reading view; clicking any section quietly syncs right code
+            for (s_idx, st) in steps.iter().enumerate() {
+                let is_cur = s_idx == cur_step;
+                let card_stage = if st.embed_stage {
+                    stage_slot.take()
+                } else {
+                    None
+                };
+                reading_col = reading_col.child(
+                    div()
+                        .id(("kt-ch-step-open", s_idx))
+                        .w_full()
+                        .when(s_idx > 0, |d| {
+                            d.pt(px(24.)).border_t_1().border_color(p.line_soft)
+                        })
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .font_family(p.mono)
+                                        .text_size(px(11.5))
+                                        .font_weight(if is_cur {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .text_color(if is_cur { accent_blue } else { p.faint })
+                                        .child(format!("{:02} · {}", s_idx + 1, st.short_label)),
+                                )
+                                .when(!is_cur, |d| {
+                                    d.child(
+                                        div()
+                                            .id(("kt-sync-sp", s_idx))
+                                            .cursor_pointer()
+                                            .text_size(px(11.5))
+                                            .text_color(p.muted)
+                                            .hover(|s| s.text_color(p.ink))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.go_step(s_idx, cx);
+                                            }))
+                                            .child("同步右侧代码 →"),
+                                    )
+                                }),
+                        )
+                        .child(self.render_step_section(
+                            s_idx,
+                            st,
+                            blocks,
+                            lesson,
+                            card_stage,
+                            art_size,
+                            false,
+                            &p,
+                            cx,
+                        )),
+                );
+            }
+
+            // Quiet end-of-chapter footer in full-chapter mode
+            reading_col = reading_col.child(
+                div()
+                    .pt(px(20.))
+                    .border_t_1()
+                    .border_color(p.line_soft)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(if self.lesson_idx > 0 {
+                        let prev_ch = self.lesson_idx - 1;
+                        let prev_t = LESSONS[prev_ch].short_title;
+                        div()
+                            .id("kt-all-prev-ch")
                             .cursor_pointer()
-                            .px(px(10.))
-                            .py(px(6.))
-                            .rounded(px(7.))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.page)
-                            .text_size(px(12.5))
-                            .text_color(p.text)
-                            .hover(|s| s.bg(p.hover).text_color(p.ink))
-                            .on_click(cx.listener(move |this, _, _, cx| this.go_step(prev_idx, cx)))
-                            .child(format!("← 上一步 · {prev_lbl}"))
+                            .text_size(px(13.))
+                            .text_color(p.muted)
+                            .hover(|s| s.text_color(p.ink))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.load_lesson(prev_ch, w, cx);
+                            }))
+                            .child(format!("← 上一章 · {prev_t}"))
                             .into_any_element()
                     } else {
-                        div()
-                            .text_size(px(12.))
-                            .text_color(p.faint)
-                            .child(format!("第 1 步 / 共 {total_steps} 步"))
-                            .into_any_element()
-                    };
-
-                    let next_btn = if cur_step + 1 < total_steps {
-                        let next_idx = cur_step + 1;
-                        let next_lbl = steps[next_idx].short_label;
-                        let next_tag = steps[next_idx].badge.label();
-                        pro_btn(
-                            "kt-step-next",
-                            format!("继续：{next_lbl}（{next_tag}）→"),
-                            None,
-                            ProBtnStyle::Primary,
-                            false,
-                            cx,
-                            move |this, _, cx| this.go_step(next_idx, cx),
-                        )
-                        .into_any_element()
-                    } else if self.lesson_idx + 1 < LESSONS.len() {
+                        div().into_any_element()
+                    })
+                    .child(if self.lesson_idx + 1 < LESSONS.len() {
                         let next_ch = self.lesson_idx + 1;
-                        let next_title = LESSONS[next_ch].short_title;
+                        let next_t = LESSONS[next_ch].short_title;
                         pro_btn(
-                            "kt-step-next-ch",
-                            format!("进入下一章 · {next_title} →"),
+                            "kt-all-next-ch",
+                            format!("下一章 · {next_t} →"),
                             None,
                             ProBtnStyle::Primary,
                             false,
@@ -2267,254 +2335,398 @@ impl Render for KlangTutorialApp {
                         .into_any_element()
                     } else {
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.green_ink)
                             .child("全书 16 章已学完 ✓")
                             .into_any_element()
-                    };
-
-                    expanded_card = expanded_card.child(
-                        div()
-                            .pt(px(14.))
-                            .border_t_1()
-                            .border_color(p.line_soft)
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(12.))
-                            .child(prev_btn)
-                            .child(next_btn),
-                    );
-                }
-
-                reading_col = reading_col.child(expanded_card);
+                    }),
+            );
+        } else {
+            // Focused single-step reading flow — ONE step at a time, crystal clear focus!
+            let st = &steps[cur_step];
+            let card_stage = if st.embed_stage {
+                stage_slot.take()
             } else {
-                // Collapsed Code Hike Spotlight step card (click to jump & focus right code!)
-                let step_badge_txt = if visited {
-                    "✓".to_string()
-                } else {
-                    format!("{:02}", s_idx + 1)
-                };
-                reading_col = reading_col.child(
-                    div()
-                        .id(("kt-ch-step-card", s_idx))
-                        .cursor_pointer()
-                        .w_full()
-                        .px(px(14.))
-                        .py(px(11.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(p.line_soft)
-                        .bg(p.side_tint)
-                        .hover(|s| s.bg(p.hover).border_color(p.line))
-                        .on_click(cx.listener(move |this, _, _, cx| this.go_step(s_idx, cx)))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap(px(10.))
-                                .child(
-                                    div()
-                                        .w(px(22.))
-                                        .flex_shrink_0()
-                                        .font_family(p.mono)
-                                        .text_size(px(11.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(if visited { p.green_ink } else { p.muted })
-                                        .child(step_badge_txt),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(7.))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(13.5))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(p.ink)
-                                                        .child(st.short_label),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .px(px(6.))
-                                                        .py(px(1.))
-                                                        .rounded(px(4.))
-                                                        .bg(p.page)
-                                                        .border_1()
-                                                        .border_color(p.line)
-                                                        .text_size(px(10.5))
-                                                        .text_color(p.muted)
-                                                        .child(st.badge.label()),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(p.muted)
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                .child(sp.caption),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(p.mono)
-                                .text_size(px(11.))
-                                .text_color(p.muted)
-                                .child(format!("L{}–L{} →", sp.focus.0, sp.focus.1)),
-                        ),
-                );
-            }
+                None
+            };
+            reading_col = reading_col.child(self.render_step_section(
+                cur_step,
+                st,
+                blocks,
+                lesson,
+                card_stage,
+                art_size,
+                cur_step > 0,
+                &p,
+                cx,
+            ));
+
+            // Clean step footer navigation
+            let prev_el = if cur_step > 0 {
+                let prev_idx = cur_step - 1;
+                let prev_lbl = steps[prev_idx].short_label;
+                div()
+                    .id("kt-step-prev")
+                    .cursor_pointer()
+                    .px(px(10.))
+                    .py(px(6.))
+                    .ml(px(-10.))
+                    .rounded(px(6.))
+                    .text_size(px(13.))
+                    .text_color(p.muted)
+                    .hover(|s| s.bg(p.hover).text_color(p.ink))
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_step(prev_idx, cx)))
+                    .child(format!("← 上一步 · {prev_lbl}"))
+                    .into_any_element()
+            } else if self.lesson_idx > 0 {
+                let prev_ch = self.lesson_idx - 1;
+                let prev_t = LESSONS[prev_ch].short_title;
+                div()
+                    .id("kt-step-prev-ch")
+                    .cursor_pointer()
+                    .px(px(10.))
+                    .py(px(6.))
+                    .ml(px(-10.))
+                    .rounded(px(6.))
+                    .text_size(px(13.))
+                    .text_color(p.muted)
+                    .hover(|s| s.bg(p.hover).text_color(p.ink))
+                    .on_click(cx.listener(move |this, _, w, cx| this.load_lesson(prev_ch, w, cx)))
+                    .child(format!("← 上一章 · {prev_t}"))
+                    .into_any_element()
+            } else {
+                div()
+                    .font_family(p.mono)
+                    .text_size(px(11.5))
+                    .text_color(p.faint)
+                    .child(format!("1 / {total_steps}"))
+                    .into_any_element()
+            };
+
+            let next_el = if cur_step + 1 < total_steps {
+                let next_idx = cur_step + 1;
+                let next_lbl = steps[next_idx].short_label;
+                pro_btn(
+                    "kt-step-next",
+                    format!("下一步：{next_lbl} →"),
+                    None,
+                    ProBtnStyle::Primary,
+                    false,
+                    cx,
+                    move |this, _, cx| this.go_step(next_idx, cx),
+                )
+                .into_any_element()
+            } else if self.lesson_idx + 1 < LESSONS.len() {
+                let next_ch = self.lesson_idx + 1;
+                let next_title = LESSONS[next_ch].short_title;
+                pro_btn(
+                    "kt-step-next-ch",
+                    format!("下一章 · {next_title} →"),
+                    None,
+                    ProBtnStyle::Primary,
+                    false,
+                    cx,
+                    move |this, w, cx| this.load_lesson(next_ch, w, cx),
+                )
+                .into_any_element()
+            } else {
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.green_ink)
+                    .child("全书 16 章已学完 ✓")
+                    .into_any_element()
+            };
+
+            reading_col = reading_col.child(
+                div()
+                    .pt(px(20.))
+                    .border_t_1()
+                    .border_color(p.line_soft)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(prev_el)
+                    .child(next_el),
+            );
         }
 
-        // Live Inline Term Translator Card (placed neatly in Right Companion Column!)
-        let mut term_chips = div().flex().items_center().gap(px(6.)).flex_wrap();
-        for &tid in lesson.terms {
-            let on = self.selected_term.is_some_and(|t| t.id == tid);
-            term_chips = term_chips.child(pro_tactile(
-                SharedString::from(format!("kt-term-{tid}")),
-                format!("查看解释：{tid}"),
-                6.,
-                if on { p.primary } else { p.page },
-                if on { p.primary } else { p.hover },
-                if on { p.primary } else { p.line },
-                p.primary,
-                on,
+        // ===================================================================
+        // 3. Right Single Unified Interactive Workbench (Pinned to viewport!
+        //    ZERO stacked cards, ZERO outer right scroll!)
+        // ===================================================================
+        let term_bg: Hsla = if p.dark {
+            rgb(0x0b0b0d).into()
+        } else {
+            rgb(0xf9fafb).into()
+        };
+        let term_bar: Hsla = if p.dark {
+            rgb(0x131316).into()
+        } else {
+            rgb(0xf4f4f6).into()
+        };
+        let term_line: Hsla = if p.dark {
+            hsla(0., 0., 1., 0.08)
+        } else {
+            p.line_soft
+        };
+        let term_btn_bg: Hsla = if p.dark {
+            hsla(0., 0., 1., 0.05)
+        } else {
+            p.page
+        };
+        let term_btn_border: Hsla = if p.dark {
+            hsla(0., 0., 1., 0.14)
+        } else {
+            p.line
+        };
+        let term_btn_hover: Hsla = if p.dark {
+            hsla(0., 0., 1., 0.10)
+        } else {
+            p.hover
+        };
+        let term_ghost_hover: Hsla = if p.dark {
+            hsla(0., 0., 1., 0.07)
+        } else {
+            hsla(0., 0., 0., 0.05)
+        };
+        let term_run_bg: Hsla = if p.dark {
+            rgb(0xf4f4f5).into()
+        } else {
+            p.primary
+        };
+        let term_run_fg: Hsla = if p.dark {
+            rgb(0x09090b).into()
+        } else {
+            p.on_primary
+        };
+        let term_ink: Hsla = if p.dark {
+            rgb(0xf4f4f5).into()
+        } else {
+            p.ink
+        };
+        let term_muted: Hsla = if p.dark {
+            rgb(0x9ca3af).into()
+        } else {
+            p.muted
+        };
+        let term_faint: Hsla = if p.dark {
+            rgb(0x6b7280).into()
+        } else {
+            p.faint
+        };
+        let term_green: Hsla = if p.dark {
+            rgb(0x4ade80).into()
+        } else {
+            p.green_ink
+        };
+        let term_blue: Hsla = if p.dark {
+            rgb(0x93c5fd).into()
+        } else {
+            rgb(0x2563eb).into()
+        };
+        let term_red: Hsla = if p.dark {
+            rgb(0xf87171).into()
+        } else {
+            p.red
+        };
+        let term_red_ink: Hsla = if p.dark {
+            rgb(0xfca5a5).into()
+        } else {
+            p.red_ink
+        };
+
+        let mode_switcher = div()
+            .p(px(2.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(term_line)
+            .bg(if p.dark {
+                hsla(0., 0., 1., 0.04)
+            } else {
+                p.subtle
+            })
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(
                 div()
-                    .px(px(8.))
+                    .id("kt-mode-sp")
+                    .cursor_pointer()
+                    .px(px(9.))
                     .py(px(3.))
-                    .text_size(px(12.))
-                    .font_weight(if on {
+                    .rounded(px(5.))
+                    .bg(if is_spotlight {
+                        p.page
+                    } else {
+                        transparent_black()
+                    })
+                    .text_size(px(11.5))
+                    .font_weight(if is_spotlight {
                         FontWeight::MEDIUM
                     } else {
                         FontWeight::NORMAL
                     })
-                    .text_color(if on { p.on_primary } else { p.text })
-                    .child(tid),
-                cx,
-                move |this, _, cx| {
-                    this.selected_term = glossary::lookup(tid);
-                    cx.notify();
-                },
-            ));
-        }
+                    .text_color(if is_spotlight { term_ink } else { term_muted })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.code_mode = CodePaneMode::Spotlight;
+                        this.step_cursor = None;
+                        this.sync_spotlight_run();
+                        cx.notify();
+                    }))
+                    .child("讲解"),
+            )
+            .child(
+                div()
+                    .id("kt-mode-ed")
+                    .cursor_pointer()
+                    .px(px(9.))
+                    .py(px(3.))
+                    .rounded(px(5.))
+                    .bg(if !is_spotlight {
+                        p.page
+                    } else {
+                        transparent_black()
+                    })
+                    .text_size(px(11.5))
+                    .font_weight(if !is_spotlight {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(if !is_spotlight { term_ink } else { term_muted })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.code_mode = CodePaneMode::Edit;
+                        cx.notify();
+                    }))
+                    .child("自由编辑"),
+            );
 
-        let term_card = div()
-            .w_full()
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.page)
+        let step_label: SharedString = match self.step_cursor {
+            Some(i) => format!("{}/{}", i + 1, self.last_run.steps.len()).into(),
+            None => "单步".into(),
+        };
+
+        // Single clean workbench header bar (42px)
+        let workbench_header = div()
+            .h(px(42.))
+            .px(px(14.))
+            .border_b_1()
+            .border_color(term_line)
+            .bg(term_bar)
             .flex()
-            .flex_col()
-            .gap(px(10.))
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(px(8.))
+                    .min_w_0()
+                    .child(pro_icon(ProIcon::Terminal, 13., term_muted))
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.ink)
-                            .child("本章名词翻译器"),
+                            .font_family(p.mono)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(term_ink)
+                            .whitespace_nowrap()
+                            .child(lesson.file),
+                    )
+                    .child(mode_switcher),
+            )
+            .child(if is_spotlight {
+                div()
+                    .id("kt-sp-to-edit")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .px(px(10.))
+                    .py(px(4.5))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(term_btn_border)
+                    .bg(term_btn_bg)
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(term_ink)
+                    .hover(move |s| s.bg(term_btn_hover))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.enter_edit_from_spotlight(w, cx);
+                    }))
+                    .child("动手改这段")
+                    .into_any_element()
+            } else {
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .id("kt-reset")
+                            .cursor_pointer()
+                            .px(px(7.))
+                            .py(px(4.))
+                            .rounded(px(6.))
+                            .text_size(px(11.5))
+                            .text_color(term_muted)
+                            .hover(move |s| s.bg(term_ghost_hover).text_color(term_ink))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                let starter = this.lesson().starter;
+                                this.preset_idx = 0;
+                                this.apply_code(starter, true, w, cx);
+                                this.toast("已重置代码");
+                            }))
+                            .child("重置"),
                     )
                     .child(
                         div()
-                            .id("kt-term-all")
+                            .id("kt-step")
                             .cursor_pointer()
-                            .text_size(px(12.))
-                            .text_color(p.muted)
-                            .hover(|s| s.text_color(p.ink))
+                            .px(px(8.))
+                            .py(px(4.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(term_btn_border)
+                            .bg(term_btn_bg)
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(term_ink)
+                            .hover(move |s| s.bg(term_btn_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.glossary_open = true;
-                                cx.notify();
+                                this.step_forward(cx);
                             }))
-                            .child(format!("全部 {} 词 →", glossary::GLOSSARY.len())),
-                    ),
-            )
-            .child(term_chips)
-            .when_some(self.selected_term, |d, g| {
-                d.child(
-                    div()
-                        .pt(px(10.))
-                        .border_t_1()
-                        .border_color(p.line_soft)
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap(px(8.))
-                                .child(
-                                    div()
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.ink)
-                                        .child(g.title),
-                                )
-                                .child(
-                                    div()
-                                        .font_family(p.mono)
-                                        .text_size(px(11.))
-                                        .text_color(p.muted)
-                                        .child(g.en),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .line_height(px(23.))
-                                .text_color(p.ink)
-                                .child(g.simple),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .line_height(px(22.))
-                                .text_color(p.text)
-                                .child(g.analogy),
-                        )
-                        .when(!g.code.is_empty(), |c| {
-                            c.child(
-                                div()
-                                    .px(px(10.))
-                                    .py(px(6.))
-                                    .rounded(px(6.))
-                                    .bg(p.side_tint)
-                                    .font_family(p.mono)
-                                    .text_size(px(11.5))
-                                    .text_color(p.ink)
-                                    .child(g.code),
-                            )
-                        }),
-                )
+                            .child(step_label),
+                    )
+                    .child(
+                        div()
+                            .id("kt-run")
+                            .cursor_pointer()
+                            .px(px(10.))
+                            .py(px(4.5))
+                            .rounded(px(6.))
+                            .bg(term_run_bg)
+                            .flex()
+                            .items_center()
+                            .gap(px(4.5))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(term_run_fg)
+                            .hover(|s| s.opacity(0.88))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.run_code(false, cx);
+                            }))
+                            .child(pro_icon(ProIcon::Play, 11., term_run_fg))
+                            .child("运行"),
+                    )
+                    .into_any_element()
             });
 
-        // ===================================================================
-        // Body Right Block (440px): ONE Compact Self-Contained K Terminal Card
-        // ===================================================================
-        let mut preset_links = div().flex().items_center().gap(px(10.));
+        // Code Stage: Spotlight OR Live Editable KUI Editor
+        let mut preset_links = div().flex().items_center().gap(px(10.)).flex_wrap();
         for (idx, pr) in lesson.presets.iter().enumerate() {
             let on = idx == self.preset_idx;
             let code = pr.code;
@@ -2533,743 +2745,753 @@ impl Render for KlangTutorialApp {
                     .hover(|s| s.text_color(p.ink))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.preset_idx = idx;
+                        this.inspector_tab = InspectorTab::Output;
                         this.apply_code(code, true, w, cx);
                     }))
                     .child(pr.label),
             );
         }
 
-        let step_label: SharedString = match self.step_cursor {
-            Some(i) => format!("{}/{}", i + 1, self.last_run.steps.len()).into(),
-            None => "单步".into(),
+        let code_stage: AnyElement = if is_spotlight {
+            self.render_spotlight_code(cur_spotlight, &p)
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .flex_col()
+                .when(lesson.presets.len() > 1, |d| {
+                    d.child(
+                        div()
+                            .px(px(14.))
+                            .py(px(7.))
+                            .border_b_1()
+                            .border_color(p.line_soft)
+                            .bg(p.side_tint)
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(11.5))
+                                    .text_color(p.faint)
+                                    .child("示例"),
+                            )
+                            .child(preset_links),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .px(px(16.))
+                        .py(px(12.))
+                        .bg(p.page)
+                        .font_family(p.mono)
+                        .child(self.code_editor.clone()),
+                )
+                .into_any_element()
         };
 
-        // Theme-adaptive terminal surface tokens: crisp macOS-light terminal in Light mode, obsidian console in Dark mode
-        let term_bg: Hsla = if p.dark { rgb(0x09090b).into() } else { rgb(0xf8f9fa).into() };
-        let term_bar: Hsla = if p.dark { rgb(0x121215).into() } else { rgb(0xf3f4f6).into() };
-        let term_line: Hsla = if p.dark { hsla(0., 0., 1., 0.09) } else { p.line };
-        let term_dot: Hsla = if p.dark { hsla(0., 0., 1., 0.22) } else { hsla(0., 0., 0., 0.14) };
-        let term_btn_bg: Hsla = if p.dark { hsla(0., 0., 1., 0.06) } else { p.page };
-        let term_btn_border: Hsla = if p.dark { hsla(0., 0., 1., 0.16) } else { p.line };
-        let term_btn_hover: Hsla = if p.dark { hsla(0., 0., 1., 0.12) } else { p.hover };
-        let term_ghost_hover: Hsla = if p.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.05) };
-        let term_run_bg: Hsla = if p.dark { rgb(0xf4f4f5).into() } else { p.primary };
-        let term_run_fg: Hsla = if p.dark { rgb(0x09090b).into() } else { p.on_primary };
-        let term_ink: Hsla = if p.dark { rgb(0xf4f4f5).into() } else { p.ink };
-        let term_muted: Hsla = if p.dark { rgb(0x9ca3af).into() } else { p.muted };
-        let term_faint: Hsla = if p.dark { rgb(0x6b7280).into() } else { p.faint };
-        let term_green: Hsla = if p.dark { rgb(0x4ade80).into() } else { p.green_ink };
-        let term_blue: Hsla = if p.dark { rgb(0x93c5fd).into() } else { rgb(0x2563eb).into() };
-        let term_red: Hsla = if p.dark { rgb(0xf87171).into() } else { p.red };
-        let term_red_ink: Hsla = if p.dark { rgb(0xfca5a5).into() } else { p.red_ink };
+        // ===================================================================
+        // Unified 4-Tab Bottom Inspector Drawer (终端输出 · 内存变量 · 动手试试 · 本章名词)
+        // ===================================================================
+        let inspector_key = match self.inspector_tab {
+            InspectorTab::Output => "out",
+            InspectorTab::Memory => "mem",
+            InspectorTab::Challenge => "chal",
+            InspectorTab::Terms => "terms",
+        };
 
-        let mut out_lines = div()
-            .flex()
-            .flex_col()
-            .gap(px(5.))
-            .font_family(p.mono)
-            .text_size(px(12.5))
-            .line_height(px(21.));
-
-        out_lines = out_lines.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .mb(px(3.))
-                .child(div().text_size(px(12.)).text_color(term_blue).child("~/klang"))
-                .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(term_green).child("$"))
-                .child(div().text_size(px(12.)).text_color(term_ink).child(if is_spotlight {
-                    format!("k {}  # 步骤 {:02}", lesson.file, cur_step + 1)
+        let status_short: Option<(String, Hsla)> = match self.inspector_tab {
+            InspectorTab::Output | InspectorTab::Memory => {
+                if let Some(st) = active_step {
+                    Some((format!("L{}", st.line), term_blue))
+                } else if active_err.is_some() {
+                    Some(("exit 1".into(), term_red_ink))
                 } else {
-                    format!("k {}", lesson.file)
-                })),
-        );
-
-        if cur_outputs.is_empty() && active_err.is_none() {
-            out_lines = out_lines.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(term_faint)
-                    .child("(no output)"),
-            );
-        } else {
-            for ln in cur_outputs {
-                out_lines = out_lines.child(div().text_color(term_ink).child(ln.clone()));
+                    Some(("exit 0".into(), term_green))
+                }
             }
-        }
+            InspectorTab::Challenge => {
+                if solved {
+                    Some(("已通过 ✓".into(), term_green))
+                } else {
+                    None
+                }
+            }
+            InspectorTab::Terms => None,
+        };
 
-        if let Some(err) = active_err {
-            out_lines = out_lines.child(
-                div()
-                    .mt(px(8.))
-                    .pl(px(12.))
-                    .py(px(4.))
-                    .border_l_2()
-                    .border_color(term_red)
+        let inspector_body: AnyElement = match self.inspector_tab {
+            InspectorTab::Output => {
+                let mut out_lines = div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .font_family(p.mono)
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(term_red_ink)
-                            .child(err.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .line_height(px(20.))
-                            .text_color(term_ink)
-                            .child(err.coach.clone()),
-                    ),
-            );
-        } else {
-            out_lines = out_lines.child(
-                div()
-                    .mt(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .child(div().text_size(px(12.)).text_color(term_blue).child("~/klang"))
-                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(term_green).child("$"))
-                    .child(div().w(px(7.)).h(px(13.)).rounded(px(1.)).bg(term_faint)),
-            );
-        }
+                    .gap(px(5.))
+                    .font_family(p.mono)
+                    .text_size(px(12.5))
+                    .line_height(px(21.));
 
-        let mut mem_rows = div()
-            .flex()
-            .flex_col()
-            .gap(px(5.))
-            .font_family(p.mono);
-        mem_rows = mem_rows.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .mb(px(3.))
-                .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(term_green).child("$"))
-                .child(div().text_size(px(12.)).text_color(term_muted).child("k inspect --vars")),
-        );
-        if cur_vars.is_empty() {
-            mem_rows = mem_rows.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(term_faint)
-                    .child("当前作用域还没有变量。"),
-            );
-        } else {
-            for v in cur_vars {
-                mem_rows = mem_rows.child(
+                if let Some(st) = active_step {
+                    out_lines = out_lines.child(
+                        div()
+                            .mb(px(4.))
+                            .px(px(10.))
+                            .py(px(5.))
+                            .rounded(px(6.))
+                            .bg(pro_mix_color(term_bg, term_blue, 0.12))
+                            .text_size(px(12.))
+                            .text_color(term_ink)
+                            .child(format!("第 {} 行 · {}", st.line, st.narration)),
+                    );
+                }
+
+                out_lines = out_lines.child(
                     div()
-                        .py(px(4.))
-                        .border_b_1()
-                        .border_color(term_line)
                         .flex()
                         .items_center()
-                        .justify_between()
-                        .gap(px(10.))
+                        .gap(px(6.))
+                        .mb(px(2.))
                         .child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(term_blue)
-                                        .child(v.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(term_muted)
-                                        .child(if v.is_var { "var" } else { "let" }),
-                                ),
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(term_green)
+                                .child("$"),
                         )
                         .child(
                             div()
                                 .text_size(px(12.))
-                                .text_color(term_green)
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .child(v.display.clone()),
+                                .text_color(term_muted)
+                                .child(format!("k {}", lesson.file)),
                         ),
                 );
-            }
-        }
 
-        let term_status_caption: String = if let Some(st) = active_step {
-            format!("line {} · {}", st.line, st.narration)
-        } else if active_err.is_some() {
-            "exit 1 · ⌘Enter 重试".into()
-        } else if is_spotlight {
-            "exit 0 · 聚光灯实时运行".into()
-        } else {
-            "exit 0 · ⌘Enter 运行".into()
-        };
-
-        let line_count = self.code_editor.read(cx).value().lines().count();
-        let editor_h = if self.editor_expanded {
-            420.0
-        } else {
-            (line_count as f32 * 20.0 + 46.0).clamp(240.0, 326.0)
-        };
-
-        let mode_switcher = div()
-            .p(px(2.))
-            .rounded(px(7.))
-            .border_1()
-            .border_color(term_line)
-            .bg(if p.dark { hsla(0., 0., 1., 0.04) } else { p.subtle })
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .child(
-                div()
-                    .id("kt-mode-sp")
-                    .cursor_pointer()
-                    .px(px(8.))
-                    .py(px(2.5))
-                    .rounded(px(5.))
-                    .bg(if is_spotlight { p.page } else { transparent_black() })
-                    .text_size(px(11.))
-                    .font_weight(if is_spotlight {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(if is_spotlight { term_ink } else { term_muted })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.code_mode = CodePaneMode::Spotlight;
-                        this.step_cursor = None;
-                        this.sync_spotlight_run();
-                        cx.notify();
-                    }))
-                    .child("聚光灯"),
-            )
-            .child(
-                div()
-                    .id("kt-mode-ed")
-                    .cursor_pointer()
-                    .px(px(8.))
-                    .py(px(2.5))
-                    .rounded(px(5.))
-                    .bg(if !is_spotlight { p.page } else { transparent_black() })
-                    .text_size(px(11.))
-                    .font_weight(if !is_spotlight {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(if !is_spotlight { term_ink } else { term_muted })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.code_mode = CodePaneMode::Edit;
-                        cx.notify();
-                    }))
-                    .child("自由编辑"),
-            );
-
-        let compact_terminal_card = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(
-                div()
-                    .w_full()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(p.line_strong)
-                    .bg(p.page)
-                    .shadow(pro_card_shadow(p.dark))
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    // Authentic Terminal Window Title Bar + Code Hike Mode Switcher
-                    .child(
+                if cur_outputs.is_empty() && active_err.is_none() {
+                    out_lines = out_lines.child(
                         div()
-                            .h(px(42.))
-                            .px(px(12.))
-                            .border_b_1()
+                            .text_size(px(12.))
+                            .text_color(term_faint)
+                            .child("(无输出)"),
+                    );
+                } else {
+                    for ln in cur_outputs {
+                        out_lines = out_lines.child(div().text_color(term_ink).child(ln.clone()));
+                    }
+                }
+
+                if let Some(err) = active_err {
+                    out_lines = out_lines.child(
+                        div()
+                            .mt(px(6.))
+                            .pl(px(11.))
+                            .py(px(4.))
+                            .border_l_2()
+                            .border_color(term_red)
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .font_family(p.mono)
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(term_red_ink)
+                                    .child(err.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .line_height(px(20.))
+                                    .text_color(term_ink)
+                                    .child(err.coach.clone()),
+                            ),
+                    );
+                } else if solved && !is_spotlight {
+                    let next_idx = (self.lesson_idx + 1).min(LESSONS.len() - 1);
+                    let has_next = self.lesson_idx + 1 < LESSONS.len();
+                    let next_title = LESSONS[next_idx].short_title;
+                    out_lines = out_lines.child(
+                        div()
+                            .mt(px(8.))
+                            .pt(px(8.))
+                            .border_t_1()
                             .border_color(term_line)
-                            .bg(term_bar)
                             .flex()
                             .items_center()
                             .justify_between()
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .min_w_0()
-                                    .child(
-                                        // Three understated window dots
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(4.5))
-                                            .child(div().w(px(8.5)).h(px(8.5)).rounded_full().bg(term_dot))
-                                            .child(div().w(px(8.5)).h(px(8.5)).rounded_full().bg(term_dot))
-                                            .child(div().w(px(8.5)).h(px(8.5)).rounded_full().bg(term_dot)),
-                                    )
-                                    .child(pro_icon(ProIcon::Terminal, 13., term_muted))
-                                    .child(
-                                        div()
-                                            .font_family(p.mono)
-                                            .text_size(px(11.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(term_ink)
-                                            .whitespace_nowrap()
-                                            .child(lesson.file),
-                                    )
-                                    .child(mode_switcher),
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(term_green)
+                                    .child("✓ 本章动手实验已通过！"),
                             )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(5.))
-                                    .when(!is_spotlight, |d| {
-                                        d.child(
-                                            div()
-                                                .id("kt-reset")
-                                                .cursor_pointer()
-                                                .px(px(6.))
-                                                .py(px(4.))
-                                                .rounded(px(6.))
-                                                .text_size(px(11.5))
-                                                .text_color(term_muted)
-                                                .hover(move |s| {
-                                                    s.bg(term_ghost_hover).text_color(term_ink)
-                                                })
-                                                .on_click(cx.listener(|this, _, w, cx| {
-                                                    let starter = this.lesson().starter;
-                                                    this.preset_idx = 0;
-                                                    this.apply_code(starter, true, w, cx);
-                                                    this.toast("已重置代码");
-                                                }))
-                                                .child("重置"),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .id("kt-step")
-                                            .cursor_pointer()
-                                            .px(px(8.))
-                                            .py(px(4.))
-                                            .rounded(px(6.))
-                                            .border_1()
-                                            .border_color(term_btn_border)
-                                            .bg(term_btn_bg)
-                                            .text_size(px(11.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(term_ink)
-                                            .hover(move |s| s.bg(term_btn_hover))
-                                            .on_click(cx.listener(|this, _, w, cx| {
-                                                if this.code_mode == CodePaneMode::Spotlight {
-                                                    this.enter_edit_from_spotlight(w, cx);
-                                                }
-                                                this.step_forward(cx);
-                                            }))
-                                            .child(step_label),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("kt-run")
-                                            .cursor_pointer()
-                                            .px(px(9.))
-                                            .py(px(4.))
-                                            .rounded(px(6.))
-                                            .bg(term_run_bg)
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(4.5))
-                                            .text_size(px(11.5))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(term_run_fg)
-                                            .hover(|s| s.opacity(0.88))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if this.code_mode == CodePaneMode::Spotlight {
-                                                    this.sync_spotlight_run();
-                                                    this.toast("已运行当前聚光灯代码");
-                                                    cx.notify();
-                                                } else {
-                                                    this.run_code(false, cx);
-                                                }
-                                            }))
-                                            .child(pro_icon(ProIcon::Play, 11., term_run_fg))
-                                            .child("运行"),
-                                    ),
-                            ),
-                    )
-                    // Code Pane: Code Hike Spotlight Walkthrough OR Live Editable KUI Editor
-                    .child(if is_spotlight {
-                        self.render_spotlight_code(cur_spotlight, &p, cx)
-                    } else {
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .when(lesson.presets.len() > 1, |d| {
+                            .when(has_next, |d| {
                                 d.child(
                                     div()
-                                        .h(px(30.))
-                                        .px(px(14.))
-                                        .border_b_1()
-                                        .border_color(p.line_soft)
-                                        .bg(p.page)
+                                        .id("kt-out-next")
+                                        .cursor_pointer()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(term_blue)
+                                        .hover(|s| s.opacity(0.75))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.load_lesson(next_idx, w, cx);
+                                        }))
+                                        .child(format!("下一章 · {next_title} →")),
+                                )
+                            }),
+                    );
+                }
+
+                out_lines.into_any_element()
+            }
+            InspectorTab::Memory => {
+                let mut mem_rows = div().flex().flex_col().gap(px(4.)).font_family(p.mono);
+                if cur_vars.is_empty() {
+                    mem_rows = mem_rows.child(
+                        div()
+                            .py(px(8.))
+                            .text_size(px(12.5))
+                            .text_color(term_faint)
+                            .child("当前代码还没有定义局部变量。"),
+                    );
+                } else {
+                    for v in cur_vars {
+                        mem_rows = mem_rows.child(
+                            div()
+                                .py(px(5.))
+                                .border_b_1()
+                                .border_color(term_line)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(10.))
+                                .child(
+                                    div()
                                         .flex()
                                         .items_center()
-                                        .justify_between()
                                         .gap(px(8.))
                                         .child(
                                             div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(10.))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(11.5))
-                                                        .text_color(p.faint)
-                                                        .child("示例"),
-                                                )
-                                                .child(preset_links),
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(term_blue)
+                                                .child(v.name.clone()),
                                         )
-                                        .when(line_count > 11, |d| {
-                                            d.child(
-                                                div()
-                                                    .id("kt-ed-exp")
-                                                    .cursor_pointer()
-                                                    .text_size(px(11.))
-                                                    .text_color(p.muted)
-                                                    .hover(|s| s.text_color(p.ink))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.editor_expanded =
-                                                            !this.editor_expanded;
-                                                        cx.notify();
-                                                    }))
-                                                    .child(if self.editor_expanded {
-                                                        "收起"
-                                                    } else {
-                                                        "展开"
-                                                    }),
-                                            )
-                                        }),
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(term_faint)
+                                                .child(if v.is_var { "var" } else { "let" }),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(term_green)
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .child(v.display.clone()),
+                                ),
+                        );
+                    }
+                }
+                mem_rows.into_any_element()
+            }
+            InspectorTab::Challenge => {
+                let next_idx = (self.lesson_idx + 1).min(LESSONS.len() - 1);
+                let has_next = self.lesson_idx + 1 < LESSONS.len();
+                let next_title = LESSONS[next_idx].short_title;
+
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(11.))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .line_height(px(21.5))
+                            .text_color(term_ink)
+                            .child(lesson.challenge),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap(px(8.))
+                            .when(is_spotlight, |d| {
+                                d.child(
+                                    div()
+                                        .id("kt-chal-start")
+                                        .cursor_pointer()
+                                        .px(px(10.))
+                                        .py(px(5.))
+                                        .rounded(px(6.))
+                                        .bg(term_run_bg)
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(term_run_fg)
+                                        .hover(|s| s.opacity(0.88))
+                                        .on_click(cx.listener(|this, _, w, cx| {
+                                            this.start_challenge_edit(w, cx);
+                                        }))
+                                        .child("开始动手改代码 →"),
                                 )
                             })
                             .child(
                                 div()
-                                    .h(px(editor_h))
-                                    .px(px(16.))
-                                    .py(px(14.))
-                                    .bg(p.page)
-                                    .font_family(p.mono)
-                                    .child(self.code_editor.clone()),
-                            )
-                            .into_any_element()
-                    })
-                    // Theme-Adaptive Live Shell Terminal Console (196px)
-                    .child(
-                        div()
-                            .h(px(196.))
-                            .border_t_1()
-                            .border_color(term_line)
-                            .bg(term_bg)
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .relative()
-                                    .h(px(34.))
-                                    .px(px(16.))
-                                    .border_b_1()
-                                    .border_color(term_line)
-                                    .bg(term_bar)
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .relative()
-                                            .h_full()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(14.))
-                                            .child(pro_underline_indicator(
-                                                "kt-term-ind",
-                                                if self.term_tab == TerminalTab::Output {
-                                                    "out"
-                                                } else {
-                                                    "mem"
-                                                },
-                                                self.term_sensor.clone(),
-                                                1.5,
-                                                term_ink,
-                                            ))
-                                            .child(
-                                                div()
-                                                    .id("kt-tab-out")
-                                                    .relative()
-                                                    .h_full()
-                                                    .cursor_pointer()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(5.))
-                                                    .text_size(px(11.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(
-                                                        if self.term_tab == TerminalTab::Output {
-                                                            term_ink
-                                                        } else {
-                                                            term_muted
-                                                        },
-                                                    )
-                                                    .when(
-                                                        self.term_tab == TerminalTab::Output,
-                                                        |d| {
-                                                            d.child(pro_mark_selected(
-                                                                &self.term_sensor,
-                                                            ))
-                                                        },
-                                                    )
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.term_tab = TerminalTab::Output;
-                                                        cx.notify();
-                                                    }))
-                                                    .child("终端输出"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id("kt-tab-mem")
-                                                    .relative()
-                                                    .h_full()
-                                                    .cursor_pointer()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(4.))
-                                                    .text_size(px(11.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(
-                                                        if self.term_tab == TerminalTab::Memory {
-                                                            term_ink
-                                                        } else {
-                                                            term_muted
-                                                        },
-                                                    )
-                                                    .when(
-                                                        self.term_tab == TerminalTab::Memory,
-                                                        |d| {
-                                                            d.child(pro_mark_selected(
-                                                                &self.term_sensor,
-                                                            ))
-                                                        },
-                                                    )
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.term_tab = TerminalTab::Memory;
-                                                        cx.notify();
-                                                    }))
-                                                    .child("内存变量")
-                                                    .child(
-                                                        div()
-                                                            .font_family(p.mono)
-                                                            .text_size(px(10.5))
-                                                            .text_color(term_muted)
-                                                            .child(cur_vars.len().to_string()),
-                                                    ),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_family(p.mono)
-                                            .text_size(px(11.))
-                                            .text_color(if self.last_run.error.is_some() {
-                                                term_red_ink
-                                            } else if active_step.is_some() {
-                                                term_ink
-                                            } else {
-                                                term_green
-                                            })
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .child(term_status_caption),
-                                    ),
+                                    .id("kt-hint-btn")
+                                    .cursor_pointer()
+                                    .px(px(9.))
+                                    .py(px(4.5))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(term_btn_border)
+                                    .bg(term_btn_bg)
+                                    .text_size(px(11.5))
+                                    .text_color(term_muted)
+                                    .hover(move |s| s.bg(term_btn_hover).text_color(term_ink))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.hint_open = !this.hint_open;
+                                        cx.notify();
+                                    }))
+                                    .child(if self.hint_open { "收起提示" } else { "查看提示" }),
                             )
                             .child(
                                 div()
-                                    .id("kt-term-scroll")
-                                    .flex_1()
-                                    .overflow_y_scroll()
-                                    .px(px(18.))
-                                    .py(px(14.))
-                                    .child(if self.term_tab == TerminalTab::Output {
-                                        out_lines.into_any_element()
-                                    } else {
-                                        mem_rows.into_any_element()
-                                    }),
+                                    .id("kt-sol-btn")
+                                    .cursor_pointer()
+                                    .px(px(9.))
+                                    .py(px(4.5))
+                                    .rounded(px(6.))
+                                    .text_size(px(11.5))
+                                    .text_color(term_muted)
+                                    .hover(move |s| s.bg(term_ghost_hover).text_color(term_ink))
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        let sol = this.lesson().solution;
+                                        this.inspector_tab = InspectorTab::Output;
+                                        this.apply_code(sol, false, w, cx);
+                                    }))
+                                    .child("填入参考答案"),
                             ),
-                    ),
-            )
-            // Compact Hands-On Strip Directly Beneath Small Terminal Block
-            .child(
-                div()
-                    .w_full()
-                    .p(px(14.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(if solved { p.green } else { p.line })
-                    .bg(p.side_tint)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if solved { p.green_ink } else { p.ink })
-                                    .child(if solved { "✓ 实验已完成" } else { "动手试试" }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.))
-                                    .child(
-                                        div()
-                                            .id("kt-hint-btn")
-                                            .cursor_pointer()
-                                            .text_size(px(11.5))
-                                            .text_color(p.muted)
-                                            .hover(|s| s.text_color(p.ink))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.hint_open = !this.hint_open;
-                                                cx.notify();
-                                            }))
-                                            .child(if self.hint_open { "收起提示" } else { "提示" }),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("kt-sol-btn")
-                                            .cursor_pointer()
-                                            .text_size(px(11.5))
-                                            .text_color(p.muted)
-                                            .hover(|s| s.text_color(p.ink))
-                                            .on_click(cx.listener(|this, _, w, cx| {
-                                                let sol = this.lesson().solution;
-                                                this.apply_code(sol, false, w, cx);
-                                            }))
-                                            .child("填入示例"),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(p.text)
-                            .child(lesson.challenge),
                     )
                     .when(self.hint_open, |d| {
                         d.child(
                             div()
-                                .pt(px(6.))
-                                .border_t_1()
-                                .border_color(p.line_soft)
-                                .text_size(px(12.))
-                                .text_color(p.muted)
+                                .pl(px(10.))
+                                .py(px(4.))
+                                .border_l_2()
+                                .border_color(term_blue)
+                                .text_size(px(12.5))
+                                .line_height(px(20.))
+                                .text_color(term_muted)
                                 .child(lesson.hint),
                         )
                     })
-                    .when(solved && self.lesson_idx + 1 < LESSONS.len(), |d| {
-                        let next_idx = self.lesson_idx + 1;
-                        let next_title = LESSONS[next_idx].short_title;
-                        d.child(div().pt(px(2.)).child(pro_btn(
-                            "kt-solved-next",
-                            format!("下一章：{next_title} →"),
-                            None,
-                            ProBtnStyle::Primary,
-                            true,
-                            cx,
-                            move |this, w, cx| this.load_lesson(next_idx, w, cx),
-                        )))
-                    }),
-            )
-            .child(term_card);
+                    .when(solved && has_next, |d| {
+                        d.child(
+                            div()
+                                .pt(px(6.))
+                                .border_t_1()
+                                .border_color(term_line)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(term_green)
+                                        .child("✓ 本章挑战已达成"),
+                                )
+                                .child(
+                                    div()
+                                        .id("kt-solved-next")
+                                        .cursor_pointer()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(term_blue)
+                                        .hover(|s| s.opacity(0.75))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.load_lesson(next_idx, w, cx);
+                                        }))
+                                        .child(format!("下一章 · {next_title} →")),
+                                ),
+                        )
+                    })
+                    .into_any_element()
+            }
+            InspectorTab::Terms => {
+                let mut term_chips = div().flex().items_center().gap(px(6.)).flex_wrap();
+                for &tid in lesson.terms {
+                    let on = self.selected_term.is_some_and(|t| t.id == tid);
+                    term_chips = term_chips.child(
+                        div()
+                            .id(SharedString::from(format!("kt-term-{tid}")))
+                            .cursor_pointer()
+                            .px(px(8.))
+                            .py(px(3.))
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(if on { p.primary } else { term_btn_border })
+                            .bg(if on { p.primary } else { term_btn_bg })
+                            .text_size(px(11.5))
+                            .font_weight(if on {
+                                FontWeight::MEDIUM
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if on { p.on_primary } else { term_muted })
+                            .hover(move |s| {
+                                if on {
+                                    s
+                                } else {
+                                    s.bg(term_btn_hover).text_color(term_ink)
+                                }
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.selected_term = glossary::lookup(tid);
+                                cx.notify();
+                            }))
+                            .child(tid),
+                    );
+                }
 
-        // ===================================================================
-        // Pinned Quiet Bottom Chapter Navigation Bar
-        // ===================================================================
-        let bottom_bar = div()
-            .h(px(48.))
-            .px(px(32.))
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w_0().child(term_chips))
+                            .child(
+                                div()
+                                    .id("kt-term-all")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .pt(px(2.))
+                                    .text_size(px(11.5))
+                                    .text_color(term_muted)
+                                    .hover(move |s| s.text_color(term_ink))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.glossary_open = true;
+                                        cx.notify();
+                                    }))
+                                    .child(format!("全部 {} 词 →", glossary::GLOSSARY.len())),
+                            ),
+                    )
+                    .when_some(self.selected_term, |d, g| {
+                        d.child(
+                            div()
+                                .pt(px(8.))
+                                .border_t_1()
+                                .border_color(term_line)
+                                .flex()
+                                .flex_col()
+                                .gap(px(5.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_baseline()
+                                        .gap(px(8.))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(term_ink)
+                                                .child(g.title),
+                                        )
+                                        .child(
+                                            div()
+                                                .font_family(p.mono)
+                                                .text_size(px(11.))
+                                                .text_color(term_faint)
+                                                .child(g.en),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .line_height(px(20.))
+                                        .text_color(term_ink)
+                                        .child(g.simple),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .line_height(px(19.))
+                                        .text_color(term_muted)
+                                        .child(g.analogy),
+                                )
+                                .when(!g.code.is_empty(), |c| {
+                                    c.child(
+                                        div()
+                                            .mt(px(2.))
+                                            .px(px(9.))
+                                            .py(px(5.))
+                                            .rounded(px(5.))
+                                            .bg(if p.dark {
+                                                hsla(0., 0., 1., 0.04)
+                                            } else {
+                                                p.page
+                                            })
+                                            .border_1()
+                                            .border_color(term_line)
+                                            .font_family(p.mono)
+                                            .text_size(px(11.5))
+                                            .text_color(term_ink)
+                                            .child(g.code),
+                                    )
+                                }),
+                        )
+                    })
+                    .into_any_element()
+            }
+        };
+
+        let make_tab = |id: &'static str,
+                        tab: InspectorTab,
+                        label: &'static str,
+                        badge: Option<String>,
+                        dot: Option<Hsla>,
+                        cx: &Context<Self>| {
+            let on = self.inspector_tab == tab;
+            div()
+                .id(id)
+                .relative()
+                .h_full()
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .gap(px(4.5))
+                .text_size(px(11.5))
+                .font_weight(if on {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if on { term_ink } else { term_muted })
+                .hover(move |s| s.text_color(term_ink))
+                .when(on, |d| d.child(pro_mark_selected(&self.inspector_sensor)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.inspector_tab = tab;
+                    cx.notify();
+                }))
+                .child(label)
+                .when_some(badge, |d, b| {
+                    d.child(
+                        div()
+                            .font_family(p.mono)
+                            .text_size(px(10.5))
+                            .text_color(term_faint)
+                            .child(b),
+                    )
+                })
+                .when_some(dot, |d, col| {
+                    d.child(div().w(px(5.5)).h(px(5.5)).rounded_full().bg(col))
+                })
+        };
+
+        let chal_dot = if solved {
+            Some(term_green)
+        } else if cur_step + 1 == total_steps {
+            Some(accent_blue)
+        } else {
+            None
+        };
+
+        let inspector_drawer = div()
+            .h(px(drawer_h))
+            .flex_shrink_0()
             .border_t_1()
-            .border_color(p.line)
-            .bg(p.page)
+            .border_color(term_line)
+            .bg(term_bg)
             .flex()
-            .items_center()
-            .justify_between()
-            .child(if self.lesson_idx > 0 {
-                let prev = self.lesson_idx - 1;
-                div()
-                    .id("kt-foot-prev")
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(p.muted)
-                    .hover(|s| s.text_color(p.ink))
-                    .on_click(cx.listener(move |this, _, w, cx| this.load_lesson(prev, w, cx)))
-                    .child(format!("← 上一章 · {}", LESSONS[prev].short_title))
-                    .into_any_element()
-            } else {
-                div()
-                    .text_size(px(12.))
-                    .text_color(p.faint)
-                    .child("前言")
-                    .into_any_element()
-            })
+            .flex_col()
             .child(
                 div()
-                    .font_family(p.mono)
-                    .text_size(px(11.5))
-                    .text_color(p.muted)
-                    .child(format!("第 {} / 15 章", lesson.num)),
+                    .relative()
+                    .h(px(36.))
+                    .px(px(14.))
+                    .border_b_1()
+                    .border_color(term_line)
+                    .bg(term_bar)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .relative()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(14.))
+                            .child(pro_underline_indicator(
+                                "kt-term-ind",
+                                inspector_key,
+                                self.inspector_sensor.clone(),
+                                1.5,
+                                term_ink,
+                            ))
+                            .child(make_tab(
+                                "kt-tab-out",
+                                InspectorTab::Output,
+                                "终端输出",
+                                None,
+                                None,
+                                cx,
+                            ))
+                            .child(make_tab(
+                                "kt-tab-mem",
+                                InspectorTab::Memory,
+                                "内存变量",
+                                Some(cur_vars.len().to_string()),
+                                None,
+                                cx,
+                            ))
+                            .child(make_tab(
+                                "kt-tab-chal",
+                                InspectorTab::Challenge,
+                                "动手试试",
+                                None,
+                                chal_dot,
+                                cx,
+                            ))
+                            .child(make_tab(
+                                "kt-tab-terms",
+                                InspectorTab::Terms,
+                                "本章名词",
+                                Some(lesson.terms.len().to_string()),
+                                None,
+                                cx,
+                            )),
+                    )
+                    .when_some(status_short, |d, (txt, col)| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .font_family(p.mono)
+                                .text_size(px(11.))
+                                .text_color(col)
+                                .whitespace_nowrap()
+                                .child(txt),
+                        )
+                    }),
             )
-            .child(if self.lesson_idx + 1 < LESSONS.len() {
-                let next = self.lesson_idx + 1;
+            .child(
                 div()
-                    .id("kt-foot-next")
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.ink)
-                    .hover(|s| s.opacity(0.72))
-                    .on_click(cx.listener(move |this, _, w, cx| this.load_lesson(next, w, cx)))
-                    .child(format!("下一章 · {} →", LESSONS[next].short_title))
-                    .into_any_element()
-            } else {
-                div()
-                    .text_size(px(12.5))
-                    .text_color(p.muted)
-                    .child("全书阅读完成")
-                    .into_any_element()
-            });
+                    .id("kt-term-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(16.))
+                    .py(px(12.))
+                    .child(inspector_body),
+            );
 
-        let chapters_modal = self.render_chapters_modal(&p, cx);
-        let glossary_modal = self.render_glossary_modal(&p, cx);
-        let lightbox_modal = self.render_lightbox_modal(&p, cx);
+        let workbench_card = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.page)
+            .when(!p.dark, |d| d.shadow(pro_card_shadow(false)))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(workbench_header)
+            .child(code_stage)
+            .child(inspector_drawer);
 
         // ===================================================================
-        // Unified Single-Canvas Page Root
+        // Responsive Main Canvas: Balanced 2-Column Split on Desktop,
+        // Clean Stacked Scroll on Narrow Split-Screen Windows
+        // ===================================================================
+        let main_canvas: AnyElement = if is_narrow {
+            div()
+                .id("kt-page-scroll")
+                .track_scroll(&self.scroll_handle)
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .px(px(16.))
+                .py(px(20.))
+                .flex()
+                .flex_col()
+                .gap(px(24.))
+                .child(reading_col)
+                .child(div().w_full().h(px(540.)).flex().flex_col().child(workbench_card))
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .px(px(outer_px))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(1280.))
+                        .h_full()
+                        .min_h_0()
+                        .flex()
+                        .items_stretch()
+                        .gap(px(col_gap))
+                        // Left Editorial Reading Column
+                        .child(
+                            div()
+                                .id("kt-page-scroll")
+                                .track_scroll(&self.scroll_handle)
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .overflow_y_scroll()
+                                .pr(px(8.))
+                                .pt(px(26.))
+                                .pb(px(36.))
+                                .child(reading_col),
+                        )
+                        // Right Pinned Single Unified Workbench (NO outer scrollbar!)
+                        .child(
+                            div()
+                                .w(px(right_w))
+                                .flex_shrink_0()
+                                .h_full()
+                                .min_h_0()
+                                .py(px(16.))
+                                .flex()
+                                .flex_col()
+                                .child(workbench_card),
+                        ),
+                )
+                .into_any_element()
+        };
+
+        let chapters_modal = self.render_chapters_modal(vp_w, vp_h, &p, cx);
+        let glossary_modal = self.render_glossary_modal(vp_w, vp_h, &p, cx);
+        let lightbox_modal = self.render_lightbox_modal(vp_w, vp_h, &p, cx);
+
+        // ===================================================================
+        // Root View
         // ===================================================================
         div()
             .id("kt-gpui-root")
@@ -3288,85 +3510,7 @@ impl Render for KlangTutorialApp {
                 d
             })
             .child(top_bar)
-            // Code Hike Sticky Dual-Scroll Editorial Layout (left walkthrough scrolls, right Spotlight + Terminal stays pinned!)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .px(px(32.))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(1260.))
-                            .h_full()
-                            .min_h_0()
-                            .flex()
-                            .items_stretch()
-                            .gap(px(32.))
-                            // Left Scrollable Code Hike Walkthrough Column
-                            .child(
-                                div()
-                                    .id("kt-page-scroll")
-                                    .track_scroll(&self.scroll_handle)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h_full()
-                                    .overflow_y_scroll()
-                                    .pr(px(10.))
-                                    .py(px(24.))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(20.))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap(px(6.))
-                                            .child(
-                                                div()
-                                                    .font_family(p.mono)
-                                                    .text_size(px(12.))
-                                                    .text_color(p.muted)
-                                                    .child(format!(
-                                                        "{}  ·  第 {} 章",
-                                                        lesson.part, lesson.num
-                                                    )),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(25.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(p.ink)
-                                                    .child(lesson.title),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(14.5))
-                                                    .line_height(px(25.))
-                                                    .text_color(p.text)
-                                                    .child(lesson.lead),
-                                            ),
-                                    )
-                                    .child(stepper_bar)
-                                    .child(reading_col),
-                            )
-                            // Right Sticky Code Hike Spotlight + Live K Terminal + Glossary Column
-                            .child(
-                                div()
-                                    .id("kt-right-scroll")
-                                    .w(px(556.))
-                                    .flex_shrink_0()
-                                    .h_full()
-                                    .overflow_y_scroll()
-                                    .py(px(24.))
-                                    .child(compact_terminal_card),
-                            ),
-                    ),
-            )
-            .child(bottom_bar)
+            .child(main_canvas)
             .when_some(chapters_modal, |d, m| d.child(m))
             .when_some(glossary_modal, |d, m| d.child(m))
             .when_some(lightbox_modal, |d, m| d.child(m))
@@ -3374,7 +3518,7 @@ impl Render for KlangTutorialApp {
     }
 }
 
-/// Compute syntax-highlight byte ranges for one K code line in the Code Hike Spotlight view.
+/// Compute syntax-highlight byte ranges for one K code line in the Spotlight view.
 fn k_syntax_highlights(
     text: &str,
     dark: bool,

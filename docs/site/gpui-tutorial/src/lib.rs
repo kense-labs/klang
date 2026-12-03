@@ -187,6 +187,7 @@ mod web {
                 h.app.update(|cx| {
                     let _ = h.window.update(cx, |app, w, cx| {
                         app.load_external_code(&code, w, cx);
+                        w.refresh();
                     });
                 });
             }
@@ -200,6 +201,62 @@ mod web {
                 h.app.update(|cx| {
                     let _ = h.window.update(cx, |app, w, cx| {
                         app.load_lesson(idx, w, cx);
+                        w.refresh();
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn select_step(step: usize) {
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |app, w, cx| {
+                        app.go_step(step, cx);
+                        w.refresh();
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn set_inspector(tab: u8) {
+        use crate::app::InspectorTab;
+        let next = match tab {
+            1 => InspectorTab::Memory,
+            2 => InspectorTab::Challenge,
+            3 => InspectorTab::Terms,
+            _ => InspectorTab::Output,
+        };
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |app, w, cx| {
+                        app.set_inspector_tab(next, cx);
+                        w.refresh();
+                    });
+                });
+            }
+        });
+    }
+
+    #[wasm_bindgen]
+    pub fn set_edit_mode(edit: bool) {
+        use crate::app::CodePaneMode;
+        let mode = if edit {
+            CodePaneMode::Edit
+        } else {
+            CodePaneMode::Spotlight
+        };
+        HOST.with_borrow(|h| {
+            if let Some(h) = h {
+                h.app.update(|cx| {
+                    let _ = h.window.update(cx, |app, w, cx| {
+                        app.set_code_mode(mode, w, cx);
+                        w.refresh();
                     });
                 });
             }
@@ -211,8 +268,9 @@ mod web {
         HOST.with_borrow(|h| {
             if let Some(h) = h {
                 h.app.update(|cx| {
-                    let _ = h.window.update(cx, |v, _, cx| {
+                    let _ = h.window.update(cx, |v, w, cx| {
                         v.insert_illustration(slug, bytes, cx);
+                        w.refresh();
                     });
                 });
             }
@@ -437,16 +495,26 @@ mod tests {
             }
         }
 
-        // Switch to dark mode + full-chapter view and load an external snippet
+        // Switch to dark mode + full-chapter view + all 4 inspector tabs + edit mode + responsive widths
         window.update(|w, cx| {
             Theme::global_mut(cx).set_mode(ThemeMode::Dark);
             cx.refresh_windows();
             view.update(cx, |v, cx| {
                 v.set_show_all_steps(true, cx);
                 v.load_lesson(1, w, cx);
+                v.set_inspector_tab(crate::app::InspectorTab::Memory, cx);
+                v.set_inspector_tab(crate::app::InspectorTab::Challenge, cx);
+                v.set_inspector_tab(crate::app::InspectorTab::Terms, cx);
+                v.set_code_mode(crate::app::CodePaneMode::Edit, w, cx);
                 v.load_external_code("fn main() {\n    print(\"你好，GPUI！\");\n}", w, cx);
             });
         });
         window.run_until_parked();
+
+        // Exercise narrow stacked layout and wide desktop layout
+        for (rw, rh) in [(780., 680.), (1024., 720.), (1440., 860.)] {
+            window.simulate_resize(size(px(rw), px(rh)));
+            window.run_until_parked();
+        }
     }
 }

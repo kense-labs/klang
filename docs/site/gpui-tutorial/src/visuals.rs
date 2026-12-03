@@ -130,9 +130,9 @@ pub fn render_figure(id: FigureId, p: &ProPalette) -> AnyElement {
 
     div()
         .w_full()
-        .rounded(px(10.))
+        .rounded(px(8.))
         .border_1()
-        .border_color(p.line)
+        .border_color(p.line_soft)
         .bg(p.side_tint)
         .overflow_hidden()
         .flex()
@@ -143,44 +143,28 @@ pub fn render_figure(id: FigureId, p: &ProPalette) -> AnyElement {
                 .py(px(8.))
                 .border_b_1()
                 .border_color(p.line_soft)
-                .bg(p.page)
                 .flex()
                 .items_center()
-                .justify_between()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .px(px(6.))
-                                .py(px(1.5))
-                                .rounded(px(4.))
-                                .bg(p.subtle)
-                                .font_family(p.mono)
-                                .text_size(px(10.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.ink)
-                                .child(tag),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(p.muted)
-                                .child(caption),
-                        ),
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink)
+                        .whitespace_nowrap()
+                        .child(tag),
                 )
+                .child(div().text_size(px(11.)).text_color(p.faint).child("·"))
                 .child(
                     div()
-                        .font_family(p.mono)
-                        .text_size(px(10.))
-                        .text_color(p.faint)
-                        .child("图解"),
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.))
+                        .text_color(p.muted)
+                        .child(caption),
                 ),
         )
-        .child(div().w_full().p(px(16.)).child(body))
+        .child(div().w_full().p(px(14.)).child(body))
         .into_any_element()
 }
 
@@ -347,9 +331,11 @@ fn compare_two(
     right_lines: &[&'static str],
     p: &ProPalette,
 ) -> AnyElement {
+    let red_border = pro_mix_color(p.line, p.red, if p.dark { 0.42 } else { 0.35 });
+    let green_border = pro_mix_color(p.line, p.green, if p.dark { 0.42 } else { 0.35 });
     let mut left = tinted_panel(
         if left_bad { p.red_soft } else { p.page },
-        if left_bad { p.red } else { p.line },
+        if left_bad { red_border } else { p.line_soft },
     )
     .flex_1()
     .min_w_0()
@@ -362,7 +348,7 @@ fn compare_two(
                 left_tag,
                 p.page,
                 if left_bad { p.red_ink } else { p.muted },
-                if left_bad { p.red } else { p.line },
+                if left_bad { red_border } else { p.line },
                 p,
             ))
             .child(
@@ -383,7 +369,7 @@ fn compare_two(
         );
     }
 
-    let mut right = tinted_panel(p.green_soft, p.green)
+    let mut right = tinted_panel(p.green_soft, green_border)
         .flex_1()
         .min_w_0()
         .child(
@@ -391,7 +377,7 @@ fn compare_two(
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(chip(right_tag, p.page, p.green_ink, p.green, p))
+                .child(chip(right_tag, p.page, p.green_ink, green_border, p))
                 .child(
                     div()
                         .text_size(px(12.5))
@@ -448,7 +434,7 @@ fn fig_book_vs_life(p: &ProPalette) -> AnyElement {
 fn fig_three_step_loop(p: &ProPalette) -> AnyElement {
     let steps = [
         ("01", "看图读故事", "每步一张定制图解 + 30 秒生活类比"),
-        ("02", "点词秒翻译", "右侧名词卡一按即出大白话解释"),
+        ("02", "点词秒翻译", "点「本章名词」一按即出大白话解释"),
         ("03", "右侧终端跑", "边学边改真实 .k 代码，即时看输出"),
     ];
     let mut row = div().w_full().flex().items_center().gap(px(8.));
