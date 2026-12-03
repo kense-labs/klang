@@ -183,7 +183,7 @@ of a build, beyond those in [§5](#5-options-for-run-build-and-check):
 | `--standalone` | Compile the runtime into the program, rather than linking the runtime object built once per C compiler. |
 | `--shared` | Build a self-contained shared library (`lib<stem>.so`, `lib<stem>.dylib` or `<stem>.dll`) instead of an executable. The library has no C `main`; `k_init`, `k_exit` and the program's `export fn` symbols are its host API ([reference §24](reference.md#24-calling-c-and-being-called-from-c)). This implies `--standalone`; `--header out.h` ([§8](#8-writing-the-c-yourself)) writes the host's header too. |
 | `-v` | Print each command the build runs, and what it prints. |
-| `--dry-run` | Print the commands the build would run, with their paths, and run none of them. A Makefile or CMake project can take them from here. |
+| `--dry-run` | Preview the build commands using locally available inputs. The preview skips dependency fetches and leaves the output and build cache untouched. |
 
 Everything a build makes along the way goes under `K_HOME`. The program's
 C, objects and logs go in `build/prog/<name>-<hash>/`, one directory per
@@ -231,12 +231,14 @@ k check hello.k
 ```
 
 `k check` parses and typechecks the program and everything it imports,
-including the lifetime and bounds checks the compiler makes, and writes and
-runs nothing. It prints nothing when the program is correct, and its errors
-and exit code 1 when it is not. It takes the options in
+including the lifetime and bounds checks the compiler makes. It uses cached
+dependencies by default. Run `k fetch` first to populate the cache or pass
+`--update` to enable fetching during the check. A successful check is quiet
+by default. An error produces a diagnostic and exit code 1. It takes the options in
 [§5](#5-options-for-run-build-and-check). `--diagnostics json` gives an
 editor or another tool the errors as data ([§6](#6-what-k-prints)), and
-with `--stacks` a check also reports the program's data stacks.
+with `--stacks` a check also reports the program's data stacks. `k check --dump`
+prints source after a successful typecheck.
 
 ## 5. Options for run, build and check
 
@@ -255,7 +257,8 @@ These options have the same meaning for `k run`, `k build`,
 | `--specs` | Print every specialization of each function, after optimization, as source. |
 | `--stats` | Print a few lines about what the compile did: the declarations parsed, the specializations and optimizations, the bounds checks removed, and the files written. |
 | `--color auto\|always\|never` | Whether errors and warnings are in color ([§6](#6-what-k-prints)). |
-| `--diagnostics text\|json` | Print errors and warnings as text on stderr (the default), or as JSON on stdout ([§6](#6-what-k-prints)). |
+| `--diagnostics text\|json` | Print errors and warnings as text on stderr (the default), or as JSON ([§6](#6-what-k-prints)). |
+| `--diagnostics-file file` | Write the JSON array to a separate file for a single input. |
 | `--offline` | Fetch nothing: a package that is not fetched yet is an error at its import ([§7](#7-packages)). |
 | `--update` | Fetch the packages declared at a tag or branch again ([§7](#7-packages)). |
 | `--stdlib dir` | Where the standard library is ([§12](#12-environment-and-files)). |
@@ -309,10 +312,12 @@ command), or `TERM` is `dumb`, there is no live line, only the one-line
 notes. `K_PROGRESS=plain` or `K_PROGRESS=live` overrides that
 choice, and `-v` and `--dry-run` always use plain output.
 
-`--diagnostics json` prints the errors and warnings on stdout as a JSON
-array, after anything a run's program printed. What `k` itself would
-have printed on stdout, the `--stats` lines and a build's `built` line,
-goes to stderr instead. The exit code stays what it would be:
+`--diagnostics json` prints errors and warnings as a JSON array. `k run`
+writes compiler diagnostics to stderr and reserves stdout for the program.
+Other compile commands write the array to stdout and progress and stats to stderr.
+Use `--diagnostics-file file` for a dedicated JSON stream when a run emits
+stderr or when requesting a text dump alongside diagnostics. The exit code
+stays the same.
 
 ```json
 [
@@ -347,7 +352,7 @@ activation, and a locked build records the graph in its native artifact.
 ## 7. Packages
 
 A program that imports a package that has not been fetched yet fetches it
-with git into `K_HOME/pkg` the first time it is run, built or checked,
+with git into `K_HOME/pkg` the first time it is run or built,
 and builds the package's C there once per C compiler.
 [packages.md](packages.md) describes how a program declares its packages.
 
@@ -518,8 +523,12 @@ functions) is discovered and run in an isolated child process using an in-memory
 entry overlay—no temporary files are written into your source tree. Files that
 define `fn main()` run as a single test case. By default tests execute via
 TinyCC JIT; pass `--build` to compile with the native C toolchain. Supports
-`--filter <substr>`, `--list`, `--fail-fast`, `--json`, `-v`, `-O0`..`-O3`,
+`--filter <substr>`, `--list`, `--require-tests`, `--fail-fast`, `--json`, `-v`, `-O0`..`-O3`,
 `--debug`, `--offline`, `--stdlib` and `--cc`.
+Each case has a 120-second deadline, including compilation. Set `--timeout 0`
+to disable it or `--timeout <seconds>` to change it. `--max-output <bytes>`
+sets the capture limit per case, which defaults to 1 MiB. The JSON report
+marks timed-out cases and indicates when captured output was truncated.
 
 ### Documentation generation
 
@@ -611,7 +620,7 @@ and `K_HOME` writability/cache size. It exits with 0 when there are no failures
 ```bash
 k update --check             # check whether a newer release is available
 k update                     # download, verify SHA-256, smoke-test and swap
-k update --version v0.2.2 --profile core
+k update --version v0.3.0 --profile core
 k update --base-url file:///path/to/mirror --dir ~/.klang/current
 ```
 
@@ -619,9 +628,11 @@ k update --base-url file:///path/to/mirror --dir ~/.klang/current
 preview release when no stable release is published, or immediately with
 `--prerelease`), downloads the platform archive and `SHA256SUMS` (via `curl`,
 `wget`, Windows PowerShell or direct `file://` copy), verifies the SHA-256
-digest in-process, extracts the archive, runs `<new_k> version` as a smoke
-test, and atomically swaps the installation directory (with automatic rollback
-on error).
+digest in-process and extracts the archive. It stages the release on the target
+filesystem and verifies that `<new_k> version` reports the requested tag.
+Updates to a directory are serialized. Filesystems that support directory
+exchange switch atomically. Elsewhere the updater keeps a backup, restores it
+if publication fails and recovers it on the next publish after interruption.
 
 By default `k update` updates the release directory containing the running `k`
 executable if it has a sibling `stdlib/std.k`, or `~/.klang/current` otherwise.
@@ -630,14 +641,14 @@ As a safety guard, it refuses to overwrite a CMake build tree containing
 
 | Option | What it does |
 |---|---|
-| `--check` | Check for updates without downloading or modifying files. |
+| `--check` | Compare the target directory's installed version with the requested release and check its checksum manifest when an update is available. Leave the installation untouched. |
 | `--version <tag>` | Target a specific release tag (or `KLANG_VERSION`). |
 | `--profile <name>` | Release archive profile: `default`, `core` (macOS arm64) or `cloud` (Linux) (or `KLANG_PROFILE`). |
 | `--prerelease` | Include prerelease tags when resolving the latest release. |
 | `--dir <path>` | Target installation directory (or `KLANG_INSTALL_DIR`). |
 | `--base-url <url>` | Custom download mirror (`https://`, `http://` or `file://`) (or `KLANG_BASE_URL`). |
 | `--api-url <url>` | Custom GitHub Releases API base URL. |
-| `--force` | Reinstall even when the running compiler already matches the target version. |
+| `--force` | Reinstall even when the selected installation already matches the target version. |
 | `--json` | Emit a machine-readable JSON status report. |
 | `-v` | Print underlying downloader and extractor commands. |
 

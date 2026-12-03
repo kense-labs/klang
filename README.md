@@ -35,12 +35,12 @@ profile for Node.js compatibility are on the roadmap.
 
 [![K core architecture. The compiler has three execution paths for native builds, WASI command modules, and in-process TinyCC. Cordis selects optional services from a project lock.](docs/diagrams/core-architecture.png)](docs/diagrams/svg/core-architecture.svg)
 
-The compiler owns K's syntax, types, lifetimes, and checked program representation.
+The compiler—itself **100% self-hosted in K** (`src/k/`) and bootstrapped via a pure C11 seed (`bootstrap/k_selfhost.{c,h}`) with a 3-stage byte-for-byte fixed point—owns K's syntax, types, lifetimes, and checked program representation.
 Native builds, WASI command builds, and TinyCC execution share the checker and
 use C generated for the selected target. The K runtime supplies data-stack storage,
 task frames, and the C ABI. Native builds also support worker threads and typed queues.
-The default `k` build (`K_ENABLE_CORDIS=OFF`) is pure K language core with zero
-Cordis code or symbols.
+The default `k` build (`K_ENABLE_CORDIS=OFF`) is pure K + pure C11 with zero C++
+dependencies and zero Cordis code or symbols.
 
 [Cordis](docs/design/cordis_microkernel.md) is an optional microkernel extension
 living in `extensions/cordis/`, strictly decoupled from the K core via a minimal
@@ -53,7 +53,8 @@ adapters, the TypeScript and future Node.js compatibility profiles, and the ONNX
 inference gateway are optional Cordis components with their own build targets and
 verified graphs—never dependencies of the K compiler or target runtime.
 [Architecture notes](docs/architecture.md) ·
-[Cordis design](docs/design/cordis_microkernel.md)
+[Cordis design](docs/design/cordis_microkernel.md) ·
+[Cordis CLI framework](docs/cordis_cli.md)
 
 ## Dependencies and context map
 
@@ -76,9 +77,10 @@ Select any diagram to open its editable SVG source.
 
 [![Compiler front end. Program loading, lexing, parsing, and name resolution produce a source-located AST.](docs/diagrams/compiler-front-end.png)](docs/diagrams/svg/compiler-front-end.svg)
 
-`program.h` loads imports and determines global initialization order. The lexer
-and parser retain source spans. `resolve.h` resolves type names within the
-program's namespaces. The CLI and language server share `ParseProgram`.
+`src/k/compiler/program.k` loads imports and determines global initialization order. The lexer
+and parser (`src/k/compiler/lexer.k`, `parser.k`) retain source spans. `src/k/compiler/resolve.k`
+resolves type names within the program's namespaces. The CLI and language server share the same
+pure-K front end.
 [Front-end implementation](docs/implementation.md#2-front-end)
 
 ### Semantic analysis
@@ -212,9 +214,14 @@ build inputs described by `.build` files.
 
 ## Project status
 
-The latest stable release is **[`v0.2.2`](https://github.com/kense-labs/klang/releases/tag/v0.2.2)**
+The latest stable release is **[`v0.3.0`](https://github.com/kense-labs/klang/releases/tag/v0.3.0)**
 ([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
 for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
+
+As of `v0.3.0`, the entire K compiler, CLI toolchain, LSP (`k lsp`), and DAP (`k dap`) are
+**100% self-hosted in K** (`src/k/`) with zero C++ in the core compiler, verified by a
+3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2)
+and optimized to **2.5× faster self-compilation** (`1.83 s` full self-compile, `-26.1%` Peak RSS).
 
 K supports generics, tagged enums and pattern matching (including `.Variant`
 shorthand), struct update syntax (`..base`), destructuring bindings, optional
@@ -241,7 +248,8 @@ production operating system, cloud, and AI targets.
 
 ## Build from source
 
-Use CMake 3.27 or newer, a C++20 compiler, Git, and Python 3 for the tests.
+Use CMake 3.27 or newer, a C11 compiler, Git, and Python 3 for the tests (a C++20 compiler
+is only required when building the optional Cordis extension).
 Run the build from the repository root.
 
 ```sh
@@ -263,7 +271,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 ### Quick install (one-liner)
 
 Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.2.2`), verify `SHA256SUMS`,
+**latest** published GitHub Release (currently `v0.3.0`), verify `SHA256SUMS`,
 preserve the compiler's runtime layout under `~/.klang/current`
 (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
@@ -286,7 +294,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.2.2 --profile core
+  sh -s -- --version v0.3.0 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor

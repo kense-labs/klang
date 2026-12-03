@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.3.0 (2026-12-04)
+
+Major architectural milestone: **100% K-in-K self-hosted compiler with zero C++ in the language core**, verified by a **3-stage byte-for-byte fixed point**, alongside first-principles compiler performance optimizations delivering **2.5× faster self-compilation** and **26% lower peak memory**.
+
+### Highlights
+
+- **100% K-in-K Self-Hosted Compiler (Zero C++ Core)**:
+  - Migrated the entire compiler pipeline (`src/k/compiler/`: lexer, parser, AST, resolver, async lowering, typechecker, ownership/liveness checker, optimizer, BCE, C code generator), CLI driver (`src/k/cli_*.k`, `src/k/build_driver.k`, `src/k/packages.k`, `src/k/toolchain.k`), LSP server (`src/k/compiler/lsp_*.k`), and DAP host/session (`src/k/dap_*.k`) into K.
+  - Removed all legacy C++ compiler implementation headers and drivers (`src/main.cpp`, `src/lexer.h`, `src/parser.h`, `src/typecheck*.h`, `src/codegen*.h`, `src/lsp*.h`, `src/dap.h`, `src/build*.h`, `test/core_unit_test.cpp`, `test/lsp_server.cpp`).
+  - Default core builds (`K_ENABLE_CORDIS=OFF`) now compile strictly as **pure C11** (`project(klang LANGUAGES C)`): a committed Stage-0 C11 bootstrap seed (`bootstrap/k_selfhost.{c,h}`) builds `k_stage0`, which compiles `src/k/*.k` into Stage-1 `k_selfhost` linked with a thin pure-C11 host shim (`src/k_main.c`, `src/k_host.c`, `src/version.c`) and zero C++ runtime dependencies.
+  - Verified **3-stage byte-for-byte fixed point**: `bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2.
+- **First-Principles Compiler Performance Optimization (Waves P1–P6)**:
+  - **2.5× faster full self-compilation** of `src/k/selfhost.k`: `4.66 s → 1.83 s` wall (`1.76 s` user) on Apple Silicon macOS.
+  - **2.0× faster `k check`**: `3.02 s → 1.52 s` wall.
+  - **-26.1% Peak RSS**: `850.4 MB → 628.4 MB`.
+  - Replaced linear scans with O(1) hash-indexed lookups across symbol resolution, type specialization, field/enum queries, and codegen; added direct streaming C emission, compact BCE/frame representations, reduced AST/type cloning, and monotonic generational tracking (`eff_gen`) in recursive shrink/grow analysis.
+- **Runtime & SIMD**:
+  - Added 2-lane `f32x2` (`k_vf32_2`) whole-vector elementwise SIMD support (`src/runtime/runtime.h`, synchronized into `src/runtime_inline.h`, with exact/wrapping regression tests `test/runtime/f32_field_sum_{exact,wrap}.k`).
+  - Added `K_RUNTIME_PRESERVE_STDIO` in `src/runtime/runtime_impl.h` for embedded self-hosted host integration.
+- **Optional Cordis Extension & CLI Framework**:
+  - Added the statically composed Cordis CLI framework (`extensions/cordis/pkg/cordis_cli.k`, `extensions/cordis/pkg/cli/`, `extensions/cordis/examples/cli_demo.k`, `docs/cordis_cli.md`, `docs/zh/cordis_cli.md`).
+  - Bridged the optional integrated Cordis compiler/LSP extension (`-DK_ENABLE_CORDIS=ON`) cleanly through the pure-C11 host extension callback (`k_host_set_lsp_ext_callback`), keeping default core builds 100% free of C++ and Cordis symbols while passing all 20/20 integrated Cordis and core CTest suites.
+- **Editor Tooling & Grammar**:
+  - Fixed `tree-sitter` external block-comment scanner interaction inside string literals (`tree-sitter/grammar.js`, `tree-sitter/src/scanner.c`), passing 44/44 corpus and all repository `.k` files.
+  - Updated VS Code grammar tests (`vscode/test/grammar.test.js`) to inspect self-hosted `src/k/compiler/{token,builtins}.k` (47/47 passing) and updated GitHub Linguist heuristics (`contrib/github/linguist/`).
+
 ## v0.2.2 (2026-12-01)
 
 Cross-platform stability, runtime, Windows toolchain, and 4-OS CI/coverage hardening patch release — turning **CI (11/11)**, **Pages (2/2)**, and the **Unified 4-OS ≥ 99% Coverage Gate (6/6)** 100% green across Linux, macOS, Windows, ASan+UBSan, and WASI (`wasm32-wasip1`) while keeping the pure K core 100% free of Cordis references and symbols.

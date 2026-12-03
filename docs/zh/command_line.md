@@ -130,7 +130,7 @@ C 编译器按以下顺序选用第一个指定的选项：
 | `--standalone` | 将运行时直接编译进程序中，而不是链接按每个 C 编译器预先构建一次的运行时目标文件。 |
 | `--shared` | 构建自包含的共享库（`lib<stem>.so`、`lib<stem>.dylib` 或 `<stem>.dll`），而非可执行文件。该库不包含 C `main`；其宿主 API 由 `k_init`、`k_exit` 以及程序的 `export fn` 符号组成（[reference §24](reference.md#24-calling-c-and-being-called-from-c)）。该选项隐含 `--standalone`；配合 `--header out.h`（[§8](#8-writing-the-c-yourself)）还会同时生成宿主头文件。 |
 | `-v` | 打印构建过程中执行的每条命令及其输出。 |
-| `--dry-run` | 打印构建将会执行的命令及其路径，但实际不运行任何命令。Makefile 或 CMake 项目可据此获取构建步骤。 |
+| `--dry-run` | 用本地已有的输入预览构建命令。预览不拉取依赖，也不写入构建产物或缓存。 |
 
 构建过程中生成的所有中间产物都会存放在 `K_HOME` 下。程序的 C 代码、目标文件和日志位于 `build/prog/<name>-<hash>/` 中，每个根文件对应一个目录。`build/runtime/` 存放每个 C 工具链及 release/debug 配置对应的运行时目标文件。在 macOS 上，使用系统 Apple Clang 构建的 release 版本包含针对其默认部署目标以及 `MACOSX_DEPLOYMENT_TARGET=13.3` 的已优化运行时目标文件。在将打包的目标文件加入受管缓存之前，K 会校验驱动计划、预处理后的 C 代码以及目标文件摘要。其他工具链配置或校验未命中时，会在本地重新编译运行时。编译与链接失败时会显示对应命令、其输出内容以及日志路径。
 
@@ -156,7 +156,7 @@ wasmtime run hello.wasm
 k check hello.k
 ```
 
-`k check` 会对程序及其导入的所有内容进行语法解析和类型检查，包括编译器执行的生命周期检查和边界检查，但不写入任何文件也不运行。程序无误时不打印任何内容；若存在错误则打印错误信息并以退出码 1 退出。该命令接受 [§5](#5-options-for-run-build-and-check) 中的选项。`--diagnostics json` 可将错误以结构化数据形式提供给编辑器或其他工具（[§6](#6-what-k-prints)），配合 `--stacks` 时还会同时报告程序的数据栈情况。
+`k check` 会对程序及其导入的所有内容进行语法解析和类型检查，包括生命周期检查和边界检查。它默认只使用本地依赖。可先运行 `k fetch`，也可以在检查时传入 `--update` 显式允许拉取。程序有误时退出码为 1。`k check --dump` 在类型检查通过后打印源码，`--stacks` 报告程序的数据栈情况。`--diagnostics json` 为编辑器和其他工具提供结构化诊断。[编译选项](#5-options-for-run-build-and-check) · [诊断输出](#6-what-k-prints)
 
 <a id="5-options-for-run-build-and-check"></a>
 ## 5. run、build 与 check 的选项
@@ -175,7 +175,8 @@ k check hello.k
 | `--specs` | 在优化之后，以源码形式打印每个函数的所有特化版本。 |
 | `--stats` | 打印关于本次编译的几行统计信息：解析的声明数、特化与优化次数、消除的边界检查数以及写入的文件。 |
 | `--color auto\|always\|never` | 控制错误和警告是否以彩色输出（[§6](#6-what-k-prints)）。 |
-| `--diagnostics text\|json` | 将错误和警告作为纯文本打印到 stderr（默认），或作为 JSON 打印到 stdout（[§6](#6-what-k-prints)）。 |
+| `--diagnostics text\|json` | 将错误和警告作为纯文本打印到 stderr（默认），或输出为 JSON（[§6](#6-what-k-prints)）。 |
+| `--diagnostics-file file` | 将单个输入的 JSON 诊断数组写入单独的文件。 |
 | `--offline` | 不拉取任何包：若遇到尚未拉取的包，则在其 `import` 处报错（[§7](#7-packages)）。 |
 | `--update` | 重新拉取声明在 tag 或 branch 上的包（[§7](#7-packages)）。 |
 | `--stdlib dir` | 指定标准库所在目录（[§12](#12-environment-and-files)）。 |
@@ -214,7 +215,7 @@ x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
 
 诸如拉取包、构建包的 C 代码或编译运行时等耗时较长的任务，在开始时会在 stderr 上打印一行提示。在终端环境下，其下方还会显示一条实时刷新行，展示正在执行的任务、已耗时以及工具最后打印的一行内容，并在任务完成后擦除该行。当 stderr 重定向到其他位置（文件、管道、CI 日志、代理执行命令）或 `TERM` 为 `dumb` 时，不会显示实时刷新行，仅保留单行提示。`K_PROGRESS=plain` 或 `K_PROGRESS=live` 可覆盖这一行为，而 `-v` 和 `--dry-run` 始终使用纯文本（plain）输出。
 
-`--diagnostics json` 会在运行模式的程序输出完毕之后，将错误和警告作为 JSON 数组打印到 stdout。原本会由 `k` 打印到 stdout 的内容（如 `--stats` 统计行和构建模式的 `built` 行）将改道输出到 stderr。退出码则保持与原本一致：
+`--diagnostics json` 将错误和警告输出为 JSON 数组。`k run` 将诊断写到 stderr，把 stdout 留给程序。其他编译命令将 JSON 写到 stdout，将进度和统计写到 stderr。程序也会写 stderr 或需要同时生成文本转储时，可用 `--diagnostics-file file` 取得独立的 JSON 文件。退出码保持一致。
 
 ```json
 [
@@ -236,7 +237,7 @@ x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
 <a id="7-packages"></a>
 ## 7. 包
 
-当程序导入了一个尚未拉取的包时，首次运行、构建或检查该程序会使用 git 将其拉取到 `K_HOME/pkg` 中，并在那里按每个 C 编译器构建一次该包的 C 代码。[packages.md](packages.md) 说明了程序如何声明它所需的包。
+当程序导入了一个尚未拉取的包时，首次运行或构建该程序会使用 git 将其拉取到 `K_HOME/pkg` 中，并在那里按每个 C 编译器构建一次该包的 C 代码。[packages.md](packages.md) 说明了程序如何声明它所需的包。
 
 ```bash
 k fetch app.k               # 仅拉取 app.k 声明的包，不进行任何编译
@@ -340,6 +341,8 @@ k test --build --fail-fast   # 使用本机 C 工具链编译并快速失败
 
 `k test` 递归扫描指定文件或目录（自动跳过点目录、`build/`、`build-*`、`third_party/` 和 `node_modules/`）。在测试文件中会自动发现所有无参 `fn test_*()` 与 `async fn test_*()`（含命名空间内的函数），并通过内存入口覆盖层在独立子进程中逐个执行——不在源码树中写入任何临时文件。定义了 `fn main()` 的文件则作为单个用例运行。默认使用 TinyCC JIT 执行；传入 `--build` 改为使用本机 C 工具链编译运行。支持 `--filter <substr>`、`--list`、`--fail-fast`、`--json`、`-v`、`-O0`..`-O3`、`--debug`、`--offline`、`--stdlib` 与 `--cc`。
 
+单条用例默认限时 120 秒，包含编译时间。`--timeout <秒>` 可调整限时，`--timeout 0` 关闭限时。`--max-output <字节数>` 设置每条用例的日志捕获上限，默认为 1 MiB。JSON 报告会标出超时和日志截断，`--require-tests` 会在未选中任何用例时返回失败。
+
 <a id="documentation-generation"></a>
 ### 文档生成（`k doc`）
 
@@ -408,26 +411,26 @@ k doctor --cc clang --stdlib ./stdlib --lldb-dap /path/to/lldb-dap
 ### 自升级（`k update`）
 
 ```bash
-k update --check             # 仅检查是否有新版本，不下载不修改文件
-k update                     # 下载、校验 SHA-256、自检并原子替换安装目录
-k update --version v0.2.2 --profile core
+k update --check             # 检查目标安装目录是否有可用更新
+k update                     # 下载、校验 SHA-256、自检并切换安装目录
+k update --version v0.3.0 --profile core
 k update --base-url file:///path/to/mirror --dir ~/.klang/current
 ```
 
-`k update` 查询 GitHub Releases（若尚未发布稳定版则自动回退到最新非草稿预览版，或配合 `--prerelease` 主动包含预发布版），下载对应平台压缩包及 `SHA256SUMS`（支持 `curl`、`wget`、Windows PowerShell 或离线 `file://` 镜像），在进程内校验 SHA-256 摘要，解压后执行 `<new_k> version` 冒烟验证，最后以原子方式切换安装目录（出错时自动回滚旧版本）。
+`k update` 查询 GitHub Releases（若尚未发布稳定版则回退到最新非草稿预览版，`--prerelease` 可主动包含预发布版），下载平台压缩包及 `SHA256SUMS`，并校验 SHA-256。更新器在目标文件系统暂存新版本，确认 `<new_k> version` 报告请求的版本后，才会串行切换安装目录。支持目录交换的文件系统会原子切换。其余文件系统会保留备份，切换失败时恢复旧版本，中断后可在下一次切换时恢复。
 
 默认情况下，若当前运行的 `k` 同级存在 `stdlib/std.k` 则原地更新该发行版目录，否则安装至 `~/.klang/current`。为防止误操作，若目标目录包含 `CMakeCache.txt`（源码构建树），未显式指定 `--dir <path>` 时将拒绝覆盖。
 
 | 选项 | 说明 |
 |---|---|
-| `--check` | 仅检查更新，不下载也不修改文件。 |
+| `--check` | 检查目标目录的已安装版本。有可用更新时检查校验清单，安装目录保持不变。 |
 | `--version <tag>` | 指定目标版本标签（亦可通过 `KLANG_VERSION` 指定）。 |
 | `--profile <name>` | 发行版配置档：`default`、`core`（macOS arm64）或 `cloud`（Linux）（亦可通过 `KLANG_PROFILE` 指定）。 |
 | `--prerelease` | 解析最新版本时包含预发布版（prerelease）。 |
 | `--dir <path>` | 目标安装目录（亦可通过 `KLANG_INSTALL_DIR` 指定）。 |
 | `--base-url <url>` | 自定义下载镜像根地址（支持 `https://`、`http://` 或 `file://`，亦可通过 `KLANG_BASE_URL` 指定）。 |
 | `--api-url <url>` | 自定义 GitHub Releases API 地址。 |
-| `--force` | 即使当前版本与目标版本一致也强制重新安装。 |
+| `--force` | 即使所选目录的已安装版本与目标一致，也重新安装。 |
 | `--json` | 输出机器可读的 JSON 状态报告。 |
 | `-v` | 打印底层下载和解压命令。 |
 

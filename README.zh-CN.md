@@ -32,10 +32,10 @@ K 的长期目标是服务于操作系统组件、云服务和 AI 基础设施�
 
 [![K 核心架构。编译器提供本机可执行文件、WASI 命令模块和 TinyCC 进程内执行三条路径。Cordis 根据项目锁选择可选服务。](docs/diagrams/svg/zh/core-architecture.svg)](docs/diagrams/svg/core-architecture.svg)
 
-编译器定义语法、类型、生命周期和检查后的程序表示。本机、WASI 与 TinyCC 共用检查器，
+编译器本身已 **100% 使用 K 自举实现**（`src/k/`），通过纯 C11 引导种子（`bootstrap/k_selfhost.{c,h}`）实现三阶段逐字节不动点自举，负责定义语法、类型、生命周期和检查后的程序表示。本机、WASI 与 TinyCC 共用检查器，
 再使用针对各目标生成的 C。K 运行时提供数据栈、任务帧和 C ABI。本机构建还支持工作线程
-与类型化消息队列。默认的 `k` 构建（`K_ENABLE_CORDIS=OFF`）是纯粹的 K 语言核心，不含任何
-Cordis 代码或符号。
+与类型化消息队列。默认的 `k` 构建（`K_ENABLE_CORDIS=OFF`）为纯粹的 K + 纯 C11 核心，零 C++
+运行时依赖，且不含任何 Cordis 代码或符号。
 
 [Cordis](docs/zh/design/cordis_microkernel.md) 是位于 `extensions/cordis/` 的可选微内核扩展，
 仅通过极简通用编译器 SPI（`src/compiler_extension.h`）与 K 核心单向解耦。各宿主通过版本化
@@ -44,7 +44,8 @@ Cordis 代码或符号。
 （`-DK_ENABLE_CORDIS=ON`）。CPython 与 QuickJS/TypeScript 适配器、TypeScript 及未来的 Node.js
 兼容配置、ONNX 推理网关都是可选 Cordis 组件，拥有独立构建目标和经验证的依赖图，绝不是 K
 编译器或目标运行时的依赖。[架构说明](docs/zh/architecture.md) ·
-[Cordis 设计](docs/zh/design/cordis_microkernel.md)
+[Cordis 设计](docs/zh/design/cordis_microkernel.md) ·
+[Cordis CLI 框架](docs/zh/cordis_cli.md)
 
 <a id="dependencies-and-context-map"></a>
 ## 依赖关系与上下文映射
@@ -67,8 +68,8 @@ WASI 宿主运行 WebAssembly 命令模块，并通过预开放目录等方式�
 
 [![编译器前端。程序加载、词法分析、解析和名字解析生成带源码位置的 AST。](docs/diagrams/svg/zh/compiler-front-end.svg)](docs/diagrams/svg/compiler-front-end.svg)
 
-`program.h` 加载导入并确定全局变量的初始化顺序。词法分析器和解析器保留源码位置。
-`resolve.h` 在程序命名空间中解析类型名称。CLI 和语言服务器共用 `ParseProgram`。
+`src/k/compiler/program.k` 加载导入并确定全局变量的初始化顺序。词法分析器和解析器（`lexer.k`、`parser.k`）保留源码位置。
+`src/k/compiler/resolve.k` 在程序命名空间中解析类型名称。CLI 和语言服务器共用同一套纯 K 前端。
 [前端实现](docs/zh/implementation.md#2-front-end)
 
 <a id="semantic-analysis"></a>
@@ -194,7 +195,9 @@ Node.js API 和 npm 项目兼容性仍是可选 Cordis 配置的路线图工作�
 <a id="project-status"></a>
 ## 项目状态
 
-当前最新稳定版本为 **[`v0.2.2`](https://github.com/kense-labs/klang/releases/tag/v0.2.2)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
+当前最新稳定版本为 **[`v0.3.0`](https://github.com/kense-labs/klang/releases/tag/v0.3.0)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
+
+从 `v0.3.0` 起，K 编译器、CLI 工具链、语言服务器（`k lsp`）与调试适配器（`k dap`）已实现 **100% K in K 完全自举**（核心零 C++），通过三阶段逐字节不动点验证（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），并完成第一性原理性能优化，实现 **2.5× 自编译加速**（全量自编译 `1.83 s`，峰值内存降低 `26.1%`）。
 
 K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简写）、结构体更新（`..base`）、解构绑定、可选链（`?.`）与空合并（`??`）、具名函数实参、具体闭包、特化高阶函数、受检查的动态可调用值、类型化装饰器、`defer` / `errdefer` / `using` 确定性资源清理、无 `main` 直接执行的顶层脚本（含 `async fn main()`、顶级 `await` 与 `async { ... }` 任务块）、结构化任务作用域、可取消异步文件/TCP I/O 与类型化通道、C 回调门禁与跨线程异步桥、DLPack v0.8/v1.0 张量 C ABI 互操作，以及基于 DAP 的源码级调试（`k dap`）。TCP 与 CPU 推理是当前的宿主参考工作负载，WASI 命令模块已在 Wasmtime 上验证。
 
@@ -205,7 +208,7 @@ K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简
 <a id="build-from-source"></a>
 ## 从源码构建
 
-使用 CMake 3.27 或更新版本、支持 C++20 的编译器和 Git。运行测试还需要 Python 3。
+使用 CMake 3.27 或更新版本、支持 C11 的编译器和 Git（仅在启用可选 Cordis 扩展时需要 C++20 编译器）。运行测试还需要 Python 3。
 在仓库根目录执行以下命令。
 
 ```sh
@@ -227,7 +230,7 @@ macOS 需要 Xcode 或 Xcode Command Line Tools。使用 Visual Studio 生成器
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.2.2`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.3.0`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -247,7 +250,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.2.2 --profile core
+  sh -s -- --version v0.3.0 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor
