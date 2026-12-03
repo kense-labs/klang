@@ -62,9 +62,10 @@ mod web {
         if cur.mode == mode && cur.reduced_motion == reduced {
             return false;
         }
-        let t = Theme::global_mut(cx);
-        t.set_mode(mode);
-        t.reduced_motion = reduced;
+        cx.update_global::<Theme, _>(|t, _| {
+            t.set_mode(mode);
+            t.reduced_motion = reduced;
+        });
         cx.refresh_windows();
         true
     }
@@ -145,7 +146,8 @@ mod web {
                 let changed = h.app.update(|cx| apply_theme(dark, reduced, cx));
                 if changed {
                     h.app.update(|cx| {
-                        let _ = h.window.update(cx, |_, w, cx| {
+                        let _ = h.window.update(cx, |app, w, cx| {
+                            app.sync_theme(cx);
                             w.refresh();
                             w.bounds_changed(cx);
                         });
@@ -167,11 +169,12 @@ mod web {
         HOST.with_borrow(|h| {
             if let Some(h) = h {
                 h.app.update(|cx| {
-                    Theme::global_mut(cx).set_accent(palette);
+                    cx.update_global::<Theme, _>(|t, _| t.set_accent(palette));
                     cx.refresh_windows();
                 });
                 h.app.update(|cx| {
-                    let _ = h.window.update(cx, |_, w, cx| {
+                    let _ = h.window.update(cx, |app, w, cx| {
+                        app.sync_theme(cx);
                         w.refresh();
                         w.bounds_changed(cx);
                     });
@@ -292,7 +295,7 @@ mod web {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use crate::{app::KlangTutorialApp, glossary, lessons::LESSONS, vm};
-    use gpui::{TestAppContext, px, size};
+    use gpui::{BorrowAppContext, TestAppContext, px, size};
     use kui::{
         foundation::{Theme, ThemeMode},
         primitives::control::UiLanguage,
@@ -497,9 +500,11 @@ mod tests {
 
         // Switch to dark mode + full-chapter view + all 4 inspector tabs + edit mode + responsive widths
         window.update(|w, cx| {
-            Theme::global_mut(cx).set_mode(ThemeMode::Dark);
+            cx.update_global::<Theme, _>(|t, _| t.set_mode(ThemeMode::Dark));
+            assert!(kui::components::pro_chrome::ProPalette::get(cx).dark);
             cx.refresh_windows();
             view.update(cx, |v, cx| {
+                v.sync_theme(cx);
                 v.set_show_all_steps(true, cx);
                 v.load_lesson(1, w, cx);
                 v.set_inspector_tab(crate::app::InspectorTab::Memory, cx);
@@ -508,6 +513,16 @@ mod tests {
                 v.set_code_mode(crate::app::CodePaneMode::Edit, w, cx);
                 v.load_external_code("fn main() {\n    print(\"你好，GPUI！\");\n}", w, cx);
             });
+        });
+        window.run_until_parked();
+
+        // Toggle back from dark mode to light mode and verify palette flips cleanly
+        window.update(|w, cx| {
+            cx.update_global::<Theme, _>(|t, _| t.set_mode(ThemeMode::Light));
+            assert!(!kui::components::pro_chrome::ProPalette::get(cx).dark);
+            cx.refresh_windows();
+            view.update(cx, |v, cx| v.sync_theme(cx));
+            w.refresh();
         });
         window.run_until_parked();
 

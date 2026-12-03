@@ -196,6 +196,15 @@ impl KlangTutorialApp {
         cx.notify();
     }
 
+    pub fn sync_theme(&mut self, cx: &mut Context<Self>) {
+        let dark = ProPalette::get(cx).dark;
+        self.code_editor.update(cx, |ed, cx| {
+            ed.set_run_styler(make_klang_styler(dark));
+            cx.notify();
+        });
+        cx.notify();
+    }
+
     pub fn set_code_mode(&mut self, mode: CodePaneMode, w: &Window, cx: &mut Context<Self>) {
         if mode == CodePaneMode::Edit && self.code_mode == CodePaneMode::Spotlight {
             let code = self.current_spotlight().code;
