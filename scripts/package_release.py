@@ -182,7 +182,12 @@ def package_cordis(build, config, out):
     for header in ("application.h", "gateway_net.h", "inference.h", "diagnostics.h",
                    "tcp_read.h", "tcp_policy.h", "tcp_stream.h"):
         copy_file(cordis_src / header, out / "include/cordis" / header)
-    copy_file(REPO_ROOT / "extensions/cordis/pkg/cordis.k", out / "extensions/cordis/pkg/cordis.k")
+    pkg_src = REPO_ROOT / "extensions/cordis/pkg"
+    pkg_dst = out / "extensions/cordis/pkg"
+    for name in ("cordis.k", "cordis_cli.k"):
+        copy_file(pkg_src / name, pkg_dst / name)
+    shutil.copytree(pkg_src / "cli", pkg_dst / "cli")
+    copy_file(REPO_ROOT / "extensions/cordis/examples/cli_demo.k", out / "extensions/cordis/examples/cli_demo.k")
     copy_file(REPO_ROOT / "extensions/cordis/examples/inference_gateway.k", out / "examples/inference_gateway.k")
     cli_name = "k-cordis" + EXE_SUFFIX
     cli = next((p for p in (build / "extensions/cordis" / config / cli_name,

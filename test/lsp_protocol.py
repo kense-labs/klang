@@ -146,24 +146,47 @@ class Client:
 
 
 def check_builtin_docs_sync(repo):
-    """Checks src/builtins.h builtindocs against docs/reference.md and docs/k_spec.md §12."""
-    builtins_text = (repo / "src" / "builtins.h").read_text(encoding="utf-8")
+    """Checks src/k/compiler/builtins.k + lsp_builtins.k against docs/reference.md and docs/k_spec.md §12."""
+    builtins_text = (repo / "src" / "k" / "compiler" / "builtins.k").read_text(encoding="utf-8")
+    lsp_builtins_text = (repo / "src" / "k" / "compiler" / "lsp_builtins.k").read_text(encoding="utf-8")
     ref_text = (repo / "docs" / "reference.md").read_text(encoding="utf-8")
     spec_text = (repo / "docs" / "k_spec.md").read_text(encoding="utf-8")
 
-    m_macro = re.search(r"#define BUILTINS\s*\\\n(.*?)\n\nenum BuiltinKind", builtins_text, re.S)
-    if not m_macro:
-        raise RuntimeError("cannot find BUILTINS macro in src/builtins.h")
-    defs = {}
-    for line in m_macro.group(1).splitlines():
-        m = re.match(r'\s*F\(\s*(\w+)\s*,\s*"([^"]+)"\s*,[^,]+,[^,]+,[^,]+,[^,]+,[^,]+,[^,]+,\s*([^)\\]+)', line)
-        if m:
-            kind, name, flags = m.groups()
-            defs[kind] = (name, flags.strip())
+    def extract_k_match(text, fn_name):
+        m = re.search(rf"fn {fn_name}\([^)]*\)[^{{]*\{{\s*match k \{{(.*?)\n    \}}\n\}}", text, re.S)
+        if not m:
+            raise RuntimeError(f"cannot find {fn_name} in src/k/compiler/")
+        return m.group(1)
 
-    m_docs = re.search(r"builtindocs\[\]\s*=\s*\{\n(.*?)\n\};", builtins_text, re.S)
-    if not m_docs:
-        raise RuntimeError("cannot find builtindocs[] in src/builtins.h")
+    names = {}
+    for line in extract_k_match(lsp_builtins_text, "lsp_builtin_name").splitlines():
+        m = re.match(r'\s*(B_\w+)\s*=>\s*"((?:[^"\\]|\\.)*)"\s*,', line)
+        if m:
+            names[m.group(1)] = m.group(2)
+
+    defs = {}
+    for line in extract_k_match(builtins_text, "comp_builtin_meta").splitlines():
+        m = re.match(r'\s*(B_\w+)\s*=>\s*BuiltinMeta\s*\{(.*)\}\s*,', line)
+        if m:
+            kind, body = m.groups()
+            fm = re.search(r"flags:\s*([^,}]+)", body)
+            flags = fm.group(1).strip() if fm else ""
+            if kind in names:
+                defs[kind] = (names[kind], flags)
+    if not defs or set(defs) != set(names):
+        raise RuntimeError(f"builtins.k vs lsp_builtins.k mismatch: {set(defs) ^ set(names)}")
+
+    forms_map = {}
+    for line in extract_k_match(lsp_builtins_text, "lsp_builtin_forms_str").splitlines():
+        m = re.match(r'\s*(B_\w+)\s*=>\s*"((?:[^"\\]|\\.)*)"\s*,', line)
+        if m:
+            forms_map[m.group(1)] = m.group(2)
+
+    docs_map = {}
+    for line in extract_k_match(lsp_builtins_text, "lsp_builtin_doc").splitlines():
+        m = re.match(r'\s*(B_\w+)\s*=>\s*"((?:[^"\\]|\\.)*)"\s*,', line)
+        if m:
+            docs_map[m.group(1)] = m.group(2)
 
     def parse_cpp_str(raw):
         return raw.replace('\\"', '"').replace("\\n", "\n")
@@ -225,14 +248,11 @@ def check_builtin_docs_sync(repo):
 
     cpp_docs = {}
     cpp_text_docs = {}
-    for line in m_docs.group(1).splitlines():
-        m = re.match(r'\s*\{\s*(\w+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\},', line)
-        if not m:
-            continue
-        kind, forms_raw, doc_raw = m.groups()
-        name, flags = defs[kind]
-        forms_str = parse_cpp_str(forms_raw)
-        cpp_text_docs[name] = parse_cpp_str(doc_raw)
+    for kind, (name, flags) in defs.items():
+        if kind not in forms_map or kind not in docs_map:
+            raise RuntimeError(f"missing forms/doc entry in lsp_builtins.k for {kind}")
+        forms_str = parse_cpp_str(forms_map[kind])
+        cpp_text_docs[name] = parse_cpp_str(docs_map[kind])
         if "BF_PROPERTY" in flags:
             cpp_docs[name] = ("property", [])
         else:
@@ -240,7 +260,7 @@ def check_builtin_docs_sync(repo):
             for f in forms_str.split("\n"):
                 fn, fforms, _ = parse_sig(f)
                 if fn != name:
-                    raise RuntimeError(f"builtindocs name mismatch for {kind}: {fn} != {name}")
+                    raise RuntimeError(f"lsp_builtins.k name mismatch for {kind}: {fn} != {name}")
                 parsed.extend(fforms)
             cpp_docs[name] = ("fn", parsed)
 

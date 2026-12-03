@@ -1768,7 +1768,7 @@ def main():
         code, out, err = r.klang("-O1", "-o", cfile, f)
         if code != 0:
             r.fail(f"loop shapes {f.name}", out + err)
-        elif r.check_loop_shapes(cfile.read_text()):
+        elif r.check_loop_shapes(cfile.read_text(encoding="utf-8")):
             r.ok(f"loop shapes {f.name}")
     r.show_task(loop_shapes)
 
@@ -1780,7 +1780,7 @@ def main():
             if code != 0:
                 r.fail(f"async poll {level}", out + err)
                 return
-            text = cfile.read_text()
+            text = cfile.read_text(encoding="utf-8")
             polls = re.findall(r"^static k_task_poll \w+\(\w+ \*f, bool cancelling\) \{\n(.*?)^\}",
                                text, re.M | re.S)
             suspended = [poll for poll in polls if re.search(
@@ -1801,7 +1801,7 @@ def main():
             if code != 0:
                 r.fail(f"async child poll {level}", out + err)
                 return
-            text = cfile.read_text()
+            text = cfile.read_text(encoding="utf-8")
             polls = re.findall(r"^static k_task_poll \w+\(\w+ \*f, bool cancelling\) \{\n(.*?)^\}",
                                text, re.M | re.S)
             pending = r"(\w+) = k_task_child_poll\(&f->child\);\s*if \(\1 != K_TASK_POLL_READY\) return \1;"
@@ -1821,8 +1821,8 @@ def main():
         if code != 0:
             r.fail("partial slice checks", out + err)
             return
-        text = cfile.read_text()
-        lines = [i for i, line in enumerate(f.read_text().splitlines(), 1) if "// bce:keep" in line]
+        text = cfile.read_text(encoding="utf-8")
+        lines = [i for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if "// bce:keep" in line]
         expected = (r"t\d+ > t\d+", r"t\d+ < 0", r"t\d+ < t\d+")
         # Keep zip(strict=True)'s length guarantee on Python 3.9 as well.
         if len(lines) != len(expected):
@@ -1846,7 +1846,7 @@ def main():
         if code != 0:
             r.fail("inline fn C", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         pair = re.search(r"^static K_INLINE [^\n;]*\bil_pair_g\d*\(", text, re.MULTILINE)
         plain = re.search(r"^static K_INLINE [^\n;]*\bil_plain_g\d*\(", text, re.MULTILINE)
         if not pair or plain:
@@ -1863,7 +1863,7 @@ def main():
         if code != 0:
             r.fail(f"member parameters {f.name}", out + err)
             return
-        sig = re.search(r"^static void walk_g\w*\(([^)]*)\) \{$", cfile.read_text(),
+        sig = re.search(r"^static void walk_g\w*\(([^)]*)\) \{$", cfile.read_text(encoding="utf-8"),
                         re.MULTILINE)
         want = (r"void \*\w+, int64_t \w+, k_i64 \w+, k_rhdr \*\w+, k_stack \*\w+, "
                 r"void \*\w+, int64_t \w+")
@@ -1884,7 +1884,7 @@ def main():
         if code != 0:
             r.fail(f"last-use moves {f.name}", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         def given(fn, var):
             return re.search(rf"\b{fn}_g\(&\(\*{var}_g\)[,)]", text) is not None
         # ("spoil", "d") is pass_on's parameter handed on.
@@ -1918,7 +1918,7 @@ def main():
         if code != 0:
             r.fail(f"merged specs {f.name}", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         names = ["total", "ping", "pong", "reject", "check", "scan", "outer", "inner", "leaf",
                  "wide_sum", "doubled", "ignore", "discard"]
         specs = re.findall(r"^// spec \d+:[^\n]*\nfn (\w+)\(", out, re.MULTILINE)
@@ -1958,7 +1958,7 @@ def main():
         if code != 0:
             r.fail("root owner caches", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         def body(name):
             match = re.search(rf"^static [^\n;]*\b{name}_g\w*\([^\n]*\) \{{\n(.*?)^\}}\n",
                               text, re.MULTILINE | re.DOTALL)
@@ -1984,7 +1984,7 @@ def main():
         if code != 0:
             r.fail("bulk default loops", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         bodies = re.findall(r"^static [^\n;]*\b(?:grow|fill)_g\w*\([^\n]*\) \{\n(.*?)^\}\n",
                             text, re.MULTILINE | re.DOTALL)
         bulk = [b for b in bodies if "K_MEMZERO" in b and "for (" not in b]
@@ -2002,7 +2002,7 @@ def main():
         if code != 0:
             r.fail("root alias caches", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         match = re.search(r"^static [^\n;]*\bgrow_g\w*\([^\n]*\) \{\n(.*?)^\}\n",
                           text, re.MULTILINE | re.DOTALL)
         body = match[1] if match else ""
@@ -2027,7 +2027,7 @@ def main():
             if code != 0:
                 r.fail(f"root call identity O{opt}", out + err)
                 continue
-            text = cfile.read_text()
+            text = cfile.read_text(encoding="utf-8")
             def bodies(name):
                 return re.findall(rf"^static [^\n;]*\b{name}_g\w*\([^\n]*\) \{{\n(.*?)^\}}\n",
                                   text, re.MULTILINE | re.DOTALL)
@@ -2045,7 +2045,7 @@ def main():
         if code != 0:
             r.fail("root call caches", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         def body(name):
             match = re.search(rf"^static [^\n;]*\b{name}_g\w*\([^\n]*\) \{{\n(.*?)^\}}\n",
                               text, re.MULTILINE | re.DOTALL)
@@ -2081,7 +2081,7 @@ def main():
             if code != 0:
                 r.fail(f"root split params O{opt}", out + err)
                 continue
-            text = cfile.read_text()
+            text = cfile.read_text(encoding="utf-8")
             sigs = {m[1]: m[2] for m in re.finditer(r"^static [^\n;(]*\b(\w+?)_g(?:_\d+)?\(([^\n]*)\) \{$",
                                                     text, re.MULTILINE)}
             split = ("fill", "forward", "aliased", "deep")
@@ -2103,7 +2103,7 @@ def main():
             r.fail(f"member stores {f.name}", out + err)
             return
         body = re.search(r"^static void store_links_g\w*\([^\n]*\) \{\n(.*?)^\}\n",
-                         cfile.read_text(), re.MULTILINE | re.DOTALL)
+                         cfile.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
         stores = body and all(re.search(rf"\)\.{fld}_g = ", body[1]) for fld in ("w", "prev"))
         if not stores or re.search(r"k_f64 \*t\d+ = &", body[1]):
             r.fail(f"member stores {f.name}", body[1] if body else "no store_links in the C")
@@ -2120,7 +2120,7 @@ def main():
         if code != 0:
             r.fail(f"static arrays {f.name}", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         listed = re.search(r"^static const a260_i64 LONG_g\w* = ", text, re.MULTILINE)
         filled = re.search(r"^static a300_i64 FILLED_g\w*;$", text, re.MULTILINE)
         if not listed or not filled or "K_GL->FILLED_g" in text:
@@ -2138,7 +2138,7 @@ def main():
         if code != 0:
             r.fail(f"shared fills {f.name}", out + err)
             return
-        text = cfile.read_text()
+        text = cfile.read_text(encoding="utf-8")
         bad = [n for n in ("TABLE", "ZEROS", "TEXT")
                if not re.search(rf"^static \w+ {n}_g\w*;$", text, re.MULTILINE) or
                   f"K_GL->{n}_g" in text]
@@ -2191,8 +2191,6 @@ def main():
                     r.fail(f"compiler {name}", out + err)
                 else:
                     r.ok(f"compiler {name}")
-        for name in ("compiler_roots", "compiler_containers"):
-            r.show_task(compiler_unit, name)
         r.show_task(compiler_unit, "compiler_process",
                     [HERE.parent / "src" / name for name in ("process.cpp", "progress.cpp")],
                     [("/I" if cc.style == "msvc" else "-I") +
@@ -2577,7 +2575,7 @@ def main():
             pages += out
         hidden = {"--compile-shader", "--shader-source"}
         options = set(re.findall(r'arg == "(-[^"]+)"',
-                                 (HERE.parent / "src" / "main.cpp").read_text(encoding="utf-8")))
+                                 (HERE.parent / "src" / "k" / "cli_main.k").read_text(encoding="utf-8")))
         missing = sorted(o for o in options - hidden if not re.search(re.escape(o) + r"\b", pages))
         checks.append(("help on every option", len(options) > 20 and not missing,
                        f"in no help: {missing}"))

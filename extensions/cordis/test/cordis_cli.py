@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify the standalone k-cordis CLI resolves manifests and overrides without core `k`."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -44,7 +45,8 @@ def main() -> int:
             if bad_args == ["--help"]:
                 assert rb.returncode == 0 and "usage:" in rb.stdout, rb
             else:
-                assert rb.returncode != 0, (bad_args, rb)
+                assert rb.returncode == 1 and not rb.stderr, (bad_args, rb)
+                assert json.loads(rb.stdout)["error"]["code"] == "invalid_arguments", rb
 
         # 1. Default provider resolution
         r1 = subprocess.run(
@@ -118,6 +120,7 @@ def main() -> int:
                                    "--cordis-lock", str(u_lock), "-o", str(u_dir / "uprog"), str(prog)],
                                   capture_output=True, text=True)
             assert r_ub.returncode == 0, r_ub
+            assert (u_dir / ("uprog.exe" if os.name == "nt" else "uprog")).is_file(), r_ub
             # Standalone k-cordis --builtin-artifact flag
             r_ba = subprocess.run([str(cli), "resolve", "diagnostics", "--manifest", str(manifest),
                                    "--provider", "builtin", "--builtin-artifact", str(k_exe)],

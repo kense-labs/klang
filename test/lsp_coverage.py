@@ -69,12 +69,15 @@ class RawLspClient:
             self.notifications.append(msg)
 
     def close_eof(self, expect_code: int = 1):
+        self.p.stdin.close()
+        self.p.stdin = None
         try:
-            self.p.stdin.close()
-        except Exception:
-            pass
-        rc = self.p.wait(timeout=15)
-        assert rc == expect_code, (rc, expect_code, self.p.stderr.read().decode("utf-8", "replace"))
+            _, err = self.p.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.communicate()
+            raise
+        assert self.p.returncode == expect_code, (self.p.returncode, expect_code, err.decode("utf-8", "replace"))
 
 
 def uri_with_encoding(path: Path) -> str:

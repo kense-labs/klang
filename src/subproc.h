@@ -12,6 +12,8 @@ struct ProcessResult {
     bool started = false;   // False: the program could not be run, and `output` says why.
     int code = -1;          // Its exit code, once started.
     string output;          // What it wrote to stdout and stderr, interleaved as it came.
+    bool timed_out = false;
+    bool output_truncated = false;
 };
 
 // Runs argv (argv[0] the program: a path, or a name looked up on PATH) in
@@ -22,7 +24,8 @@ struct ProcessResult {
 // live line (progress.h) sees it.
 // A separate stderr capture keeps stdout usable as a machine-readable stream.
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd = "", bool echo = false,
-                         string *captured_stderr = nullptr, int timeout_ms = 0);
+                         string *captured_stderr = nullptr, int timeout_ms = 0,
+                         size_t capture_limit = string::npos);
 
 // The full path of the program `name` on PATH, or on `path` (a list in PATH's
 // form) where that is given, or "" when there is none. On Windows a name
@@ -62,6 +65,10 @@ string BuildPathIdentity(const string &path, bool include_ctime = true);
 
 // Creates a private temporary directory from a path ending in XXXXXX.
 string MakeBuildTempDir(string path);
+
+// Exchanges two directory names atomically where the OS and filesystem support it.
+// Returns false for unsupported platforms or filesystems; other failures set ec.
+bool ExchangeDirectories(const string &first, const string &second, std::error_code &ec);
 
 // argv as one line a shell would read back as argv, for printing a command
 // (-v, --dry-run): arguments with spaces or shell characters are quoted.

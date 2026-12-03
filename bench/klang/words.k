@@ -42,7 +42,8 @@ fn main() {
     var words: u8[][>..] = [];
     each_split(text, ' ') { if it.len > 0 { words.push(it); } };
     // Count, in an open-addressed map whose keys are slices into the text.
-    let nslots = max(16, next_pow2(vocab * 4));
+    // vocab * 2 still leaves the table under half full, and the probe stays in cache.
+    let nslots = max(16, next_pow2(vocab * 2));
     let mask = (nslots - 1) as u64;
     var slots: Slot[>..] = [];
     push_n(slots, Slot { key: text[0..0], count: 0 }, nslots);

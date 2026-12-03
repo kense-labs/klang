@@ -147,7 +147,33 @@ static int counted_munmap(void *base, size_t size) {
 #define K_STACK_GAP (64u << 10)
 #include "../../src/runtime/runtime.h"
 #include "../../src/runtime/runtime_impl.h"
+#ifdef _WIN32
+/* Count the handles owned by the worker launcher independently of handles
+   created by the C runtime and the host process environment. */
+static volatile long live_thread_handles;
+
+static HANDLE WINAPI counted_create_thread(LPSECURITY_ATTRIBUTES attrs, SIZE_T stack_size,
+                                           LPTHREAD_START_ROUTINE entry, LPVOID arg,
+                                           DWORD flags, LPDWORD id) {
+    HANDLE handle = CreateThread(attrs, stack_size, entry, arg, flags, id);
+    if (handle) counter_add(&live_thread_handles, 1);
+    return handle;
+}
+
+static BOOL WINAPI counted_close_thread_handle(HANDLE handle) {
+    BOOL closed = CloseHandle(handle);
+    if (closed) counter_add(&live_thread_handles, -1);
+    return closed;
+}
+
+#define CreateThread counted_create_thread
+#define CloseHandle counted_close_thread_handle
+#endif
 #include "../../src/runtime/runtime_threads.h"
+#ifdef _WIN32
+#undef CreateThread
+#undef CloseHandle
+#endif
 
 static k_mutex test_mutex = K_MUTEX_INIT;
 static k_cond test_cond = K_COND_INIT;
@@ -282,10 +308,6 @@ int main(void) {
           "a stale reservation failure does not restore a larger region size");
     k_region_usable = 256u << 10;
     check_baseline(allocations, regions);
-#ifdef _WIN32
-    DWORD handles_before, handles_after;
-    check(GetProcessHandleCount(GetCurrentProcess(), &handles_before), "read handle count");
-#endif
     int64_t oldest = -1, previous = -1;
     for (int round = 0; round < 64; ++round) {
         int64_t ids[8];
@@ -364,8 +386,7 @@ int main(void) {
     check(k_thread_wait(target, NULL, NULL, __FILE__, __LINE__), "a plain worker that returned waits true");
     check_baseline(allocations + 3, regions);
 #ifdef _WIN32
-    check(GetProcessHandleCount(GetCurrentProcess(), &handles_after), "read handle count");
-    check(handles_after == handles_before, "native thread handles released");
+    check(counter_add(&live_thread_handles, 0) == 0, "native thread handles released");
 #endif
     /* The main program's end (k_exit): its stack block and globals
        instance (main has none here) as a worker's end releases them, then

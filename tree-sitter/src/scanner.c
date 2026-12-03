@@ -7,6 +7,8 @@
 
 enum TokenType {
     BLOCK_COMMENT,
+    IN_STRING_GUARD,
+    ERROR_SENTINEL,
 };
 
 void* tree_sitter_klang_external_scanner_create(void) { return NULL; }
@@ -28,6 +30,8 @@ void tree_sitter_klang_external_scanner_deserialize(void* payload, const char* b
 bool tree_sitter_klang_external_scanner_scan(void* payload, TSLexer* lexer, const bool* valid_symbols) {
     (void)payload;
     if (!valid_symbols[BLOCK_COMMENT])
+        return false;
+    if (valid_symbols[IN_STRING_GUARD] && !valid_symbols[ERROR_SENTINEL])
         return false;
 
     while (iswspace(lexer->lookahead) || lexer->lookahead == 0xFEFF)

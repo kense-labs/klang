@@ -1,4 +1,4 @@
-# Unified 4-platform coverage workflow (macOS, Linux, Windows, WASI).
+# Unified coverage workflow (macOS, Linux, Windows and WASI compiler paths).
 # Collects LLVM source-based coverage on each OS (covering OS-specific #ifdef
 # branches in src/runtime/*, src/toolchain.h, src/process.cpp, packages/*, and
 # extensions/cordis/*), merges all LCOV artifacts by line union, and enforces
@@ -136,6 +136,7 @@ jobs:
           rtdbg = {
               "bulk_default_overflow", "cast_abort_f32", "cast_abort_infinity",
               "cast_abort_location", "div_euclid_debug_overflow", "elementwise_negate_overflow",
+              "f32_field_sum_exact",
               "elementwise_scalar_overflow", "negated_minimum_overflow", "overflow_abort_location",
           }
           jobs = []
@@ -164,7 +165,7 @@ jobs:
                                  env=env, capture_output=True, text=True, timeout=120)
               if r.returncode == 0 and out.exists():
                   try:
-                      subprocess.run([str(out)], cwd=str(kfile.parent), env=env, capture_output=True, timeout=30)
+                      subprocess.run([str(out)], cwd=repo, env=env, capture_output=True, timeout=30)
                   except subprocess.TimeoutExpired:
                       pass
                   return (True, "")
@@ -195,7 +196,7 @@ jobs:
             build-cov/${{ matrix.name }}-summary.json
 
   collect-wasi:
-    name: wasm32-wasip1 / runtime coverage
+    name: wasm32-wasip1 / compiler coverage
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -263,13 +264,13 @@ jobs:
           K_TEST_COMPILER: ${{ github.workspace }}/build/k
         run: |
           npm ci --no-audit --no-fund
-          node --test --experimental-test-coverage test/*.test.js
+          node --test --experimental-test-coverage '--test-coverage-include=src/*.js' --test-coverage-lines=99 test/*.test.js
 
       - name: Verify S8 Python & shell scripts coverage (>= 99.0%)
         run: python3 test/scripts_test.py --enforce-min 99.0
 
   merge-and-gate:
-    name: Unified 4-OS Merge & 99% Enforcement Gate
+    name: Merge LCOV and enforce 99% line coverage
     needs: [collect-desktop, collect-wasi, scripts-and-vscode]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -284,10 +285,14 @@ jobs:
         with:
           path: coverage-artifacts
 
-      - name: Merge 4-OS LCOV and enforce >= 99.0% per subsystem and < 0.5% exemptions
+      - name: Merge four LCOV artifacts and enforce >= 99.0% per subsystem and < 0.5% exemptions
         run: >-
           python3 scripts/coverage_report.py
-          --merge-lcov coverage-artifacts/*/*.lcov
+          --merge-lcov
+          coverage-artifacts/coverage-macos/macos.lcov
+          coverage-artifacts/coverage-linux/linux.lcov
+          coverage-artifacts/coverage-windows/windows.lcov
+          coverage-artifacts/coverage-wasi/wasi.lcov
           --lcov-out merged-all-os.lcov
           --json-out merged-all-os-summary.json
           --enforce-min 99.0

@@ -124,7 +124,9 @@ def check_locked_native_cache(exe, cc, base, *, jit):
         return "no git on PATH"
     base = Path(base).resolve()
     base.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="locked-native-", dir=base) as tmp:
+    # CMake's try_compile nests its paths beneath the hashed native cache.
+    # Keep the fixture root short on Windows for Ninja versions with MAX_PATH.
+    with tempfile.TemporaryDirectory(prefix="locked-native-", dir=None if tc.IS_WINDOWS else base) as tmp:
         root = Path(tmp)
         compiler = root / ("cache-cc" + tc.EXE_SUFFIX)
         ok, log = cc.compile(Path(__file__).with_name("runtime_cache_cc.c"), compiler)

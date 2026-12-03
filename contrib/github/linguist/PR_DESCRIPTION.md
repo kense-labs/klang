@@ -15,12 +15,12 @@
 - **Color Choice:** `#394DF2` (official Kense K brand color; unused in `lib/linguist/languages.yml`)
 
 ### In-the-wild GitHub usage
-<!-- Replace with live GitHub Code Search URL once >= 200 unique repositories use K `.k` files -->
-- Search query: `https://github.com/search?type=code&q=path%3A*.k+%22fn+main%28%29%22+OR+%22struct+%22+OR+%22enum+%22`
+<!-- Replace with live GitHub Code Search URL once >= 2,000 indexed .k files exist across unique third-party repos (excluding forks and primary owner/org) -->
+- Search query: `https://github.com/search?type=code&q=path%3A*.k+%22fn+main%28%29%22+OR+%22struct+%22+OR+%22enum+%22+-org%3Akense-labs+-user%3AZhiXiao-Lin`
 - Reference repository: https://github.com/kense-labs/klang
 
 ### Checklist
-- [ ] Confirmed >= 200 unique public repositories on GitHub using K `.k` files (per `CONTRIBUTING.md`)
+- [ ] Confirmed >= 2,000 indexed `.k` files in the last year (excluding forks) with broad distribution across unique `:user/:repo` repositories after excluding the primary language owner/org (per `CONTRIBUTING.md`)
 - [ ] Added `K:` entry to `lib/linguist/languages.yml` (alphabetically between `Just` and `KCL`)
 - [ ] Ran `script/add-grammar https://github.com/kense-labs/klang-tm-grammar`
 - [ ] Updated `.k` rules in `lib/linguist/heuristics.yml`

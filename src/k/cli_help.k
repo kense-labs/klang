@@ -1,0 +1,708 @@
+// Self-hosted CLI help text, command typo edit distance, and numeric size /
+// runtime config value parsers (migrated from src/main.cpp).
+
+import std;
+
+const SH_MULTIMARK = "==== k --multi-test: exit";
+
+fn sh_append_compile_options(out: u8[>..]&) {
+    out.append("""
+          --stats               Print what the compile did: the declarations parsed,
+                                the specializations, the optimizations, the bounds
+                                checks removed and the files written.
+          --color when          Color errors and warnings: auto (on a terminal, unless
+                                NO_COLOR is set), always or never.
+          --diagnostics json    Print errors and warnings as JSON (stderr for k run,
+                                stdout otherwise); print stats on stderr.
+          --diagnostics-file file
+                                Write JSON diagnostics to a separate file.
+          --offline             Fetch nothing: a package that is not fetched is an
+                                error at its import, which k fetch resolves.
+          -D NAME[=VALUE]       Define a C macro in the generated program (or -DNAME).
+          --stdlib dir          The standard library's directory (or K_STDLIB);
+                                found from where k is by default.
+          --update              Fetch packages at a tag or branch again (a commit is
+                                never fetched again).
+          --stack-reserve size  Address space reserved per data stack, from 64K, with a
+                                K, M, G or T suffix (default 2G).
+          --stacks              Report the data stacks the program and each worker can
+                                take, and the cap that puts on hardware_threads().
+          --no-bce              Keep every bounds check.
+          --bce-lines           Report the bounds checks elided and kept on each line.
+          --specs               Print the specializations of each function.
+        """);
+    out.push('\n');
+}
+
+fn sh_append_debug_option(out: u8[>..]&) {
+    out.append("""
+          --debug               Overflow, range and tag checks that name the source
+                                line they fail on, #line mapping, kept locals, and
+                                -O0 unless -O1/-O2/-O3 is also passed.
+        """);
+    out.push('\n');
+}
+
+// Levenshtein edit distance between two ASCII command words.
+fn sh_edit_distance(a: const u8[:], b: const u8[:]) -> i64 {
+    var row: i64[>..] = [];
+    row.resize(b.len + 1, 0);
+    for j in 0..(b.len + 1) {
+        row[j] = j;
+    }
+    for i in 1..(a.len + 1) {
+        var diag = row[0];
+        row[0] = i;
+        for j in 1..(b.len + 1) {
+            let up = row[j];
+            var best = row[j] + 1;
+            let left = row[j - 1] + 1;
+            if left < best { best = left; }
+            var sub = diag;
+            if a[i - 1] != b[j - 1] { sub += 1; }
+            if sub < best { best = sub; }
+            row[j] = best;
+            diag = up;
+        }
+    }
+    row[b.len]
+}
+
+// Renders `k help [topic]` into `out`. Returns true if the topic was known.
+fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
+                      ext_overview:     const u8[:],
+                      ext_compile_opts: const u8[:],
+                      ext_lsp_usage:    const u8[:],
+                      ext_lsp_opts:     const u8[:],
+                      ext_help_kv: const u8[:]) -> bool {
+    if topic.len == 0 || sh_bytes_eq(topic, "help") {
+        out.append("""
+            usage: k <command> [args] [options]
+                   k file.k [options] [-- program args...]
+
+            Commands:
+              init       Initialize a K project or library in an existing directory.
+              new        Create a new K project or library directory.
+              run        Compile a program and run it in this process, which k
+                         file.k does too.
+              build      Build an executable or shared library with a C compiler.
+              test       Discover and run K tests (*_test.k, test_*.k, fn test_*).
+              check      Parse and typecheck a program, and run nothing.
+              doc        Show or export documentation for K files and symbols.
+              fetch      Fetch the packages a program declares.
+              cache      Report, prune, or clean K_HOME build artifacts.
+            """);
+        out.push('\n');
+        out.append(ext_overview);
+        out.append("""
+              format     Rewrite K files in the standard layout.
+              doctor     Diagnose the local K compiler, runtime, and toolchain setup.
+              toolchain  Report the C compiler, cmake and git found, and K_HOME.
+              update     Check for or install a newer release of k.
+              version    Print the compiler's version (or --version).
+              lsp        Serve an editor over the Language Server Protocol.
+              dap        Serve an editor over the Debug Adapter Protocol (via lldb-dap).
+              completion Print a shell's completion script for k.
+              help       Print this (or --help, -h); with a command, that command's help.
+
+            Common options:
+              -O0, -O1, -O2, -O3
+                              Inlining level (default -O2).
+              --debug         Overflow, range and tag checks that name the source line
+                              they fail on.
+              --stats         Print what the compile did (declarations, bounds checks
+                              removed, files written).
+              --color when    Color errors and warnings: auto (on a terminal, unless
+                              NO_COLOR is set), always or never.
+              -- args...      What follows is the program's arguments.
+
+            Environment:
+              K_HOME      Fetched packages, build intermediates and settings
+                              (default ~/.klang).
+              K_CC        The C compiler, where --cc is not given.
+              K_STDLIB    The standard library, where --stdlib is not given.
+              K_PROGRESS  plain or live: how progress shows on stderr.
+
+            k <command> --help, or k help <command>, lists a command's options.
+            k help c covers writing the C yourself (k -o out.c), and k help
+            internals the options for looking into the compiler and testing it. k
+            help --man prints all of the help as a man page.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "run") {
+        out.append("""
+            usage: k run file.k [options] [-- program args...]
+                   k file.k [options] [-- program args...]
+
+            Compiles the program and runs it in this process with TinyCC, and exits with
+            its exit code. What follows -- is the program's arguments. A program that
+            starts threads needs k build.
+
+            Options:
+              -O0, -O1, -O2, -O3    Inlining level (default -O2).
+            """);
+        out.push('\n');
+        sh_append_debug_option(out);
+        sh_append_compile_options(out);
+        out.append("""
+              --cc name|path        The C compiler for packages' native parts: msvc,
+                                    clang-cl, clang, gcc, cc or a path (or K_CC).
+              -v                    Print each command that builds a native part, and
+                                    what it prints.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "build") {
+        out.append("""
+            usage: k build file.k [options]
+
+            Builds an executable beside the source with a C compiler on this machine,
+            or a shared library with --shared (k toolchain says which), linking the
+            runtime and the native parts of the packages the program uses. Intermediates
+            go under K_HOME.
+
+            Options:
+              -o exe                Where the executable goes.
+              --target wasm32-wasip1
+                                    Build a WASI command module (.wasm). Set WASI_SDK_PATH
+                                    or pass --cc with the WASI SDK clang path.
+              -O0, -O1, -O2, -O3    Inlining level (default -O2). The C compiler
+                                    optimizes at every level, unless --debug (-O3 uses -O3).
+              --lto                 Enable link-time optimization across the program and runtime.
+              --cpu=native          Tune native code generation for the host CPU.
+              --debug               Overflow, range and tag checks that name the source
+                                    line they fail on, #line mapping, kept locals, -O0
+                                    by default, and the C built for a debugger.
+              --coverage            Emit #line mappings and Clang source-based coverage
+                                    instrumentation (-fprofile-instr-generate -fcoverage-mapping).
+            """);
+        out.push('\n');
+        sh_append_compile_options(out);
+        out.append(ext_compile_opts);
+        out.append("""
+              --cc name|path        The C compiler: msvc, clang-cl, clang, gcc, cc or a
+                                    path (or K_CC; by default the first one found).
+              --standalone          Compile the runtime into the program rather than link
+                                    the runtime object built once per C compiler.
+              --shared              Build a self-contained shared library (.dll, .dylib or
+                                    .so). Its export fns and k_init/k_exit are the
+                                    host entry points; implies --standalone.
+              --header out.h        With --shared: also write the host's header, declaring
+                                    the export fns and k_init/k_exit.
+              -v                    Print each command the build runs and what it prints.
+              --dry-run             Preview build commands without fetching or writing artifacts.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "check") {
+        out.append("""
+            usage: k check file.k [options]
+
+            Parses and typechecks the program and what it imports, offline by default.
+
+            Options:
+            """);
+        out.push('\n');
+        sh_append_compile_options(out);
+        out.append(ext_compile_opts);
+        return true;
+    }
+    if sh_bytes_eq(topic, "fetch") {
+        out.append("""
+            usage: k fetch [--update] file.k
+
+            Fetches the packages the program declares from git into K_HOME, and
+            compiles nothing. A run or a build fetches what is missing as well.
+
+            Options:
+              --update              Fetch packages at a tag or branch again (a commit is
+                                    never fetched again).
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "format") {
+        out.append("""
+            usage: k format [--check] file.k|dir...
+                   k format [-]
+
+            Rewrites each file in the standard layout, in place: indentation, the
+            spaces between tokens, blank lines and trailing commas, with the types
+            and =s of a run of declarations lined up in columns. Line breaks stay
+            where they are. A directory stands for the .k files under it, less
+            those in directories whose names start with a dot and in build trees. With
+            no files, or -, it formats standard input to standard output. A file that
+            does not parse is left as it is, with its errors.
+
+            Options:
+              --check               Write nothing: list the files that are not formatted.
+
+            Exit status:
+              0                     Every file is formatted (or now is).
+              1                     --check found a file that is not.
+              2                     A file does not parse or cannot be read or written,
+                                    or an option is wrong.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "lsp") {
+        out.append("usage: k lsp [--stdio] [--stdlib dir]");
+        out.append(ext_lsp_usage);
+        out.push('\n');
+        out.append("""
+                   k lsp --probe
+
+            Serves an editor over the Language Server Protocol, on stdin and stdout:
+            diagnostics as files change, hover, go to definition, references and
+            rename, document and workspace symbols, semantic highlighting, signature
+            help, completion, inlay hints, folding and selection ranges, code
+            lenses, and formatting as k format does. It analyzes the programs whose entry files the editor configures
+            (the initializationOptions' entryFiles, with the standard library's
+            directory as stdlib) and every open file none of them imports; the
+            initializationOptions' commands are the client's own commands a code lens
+            may name (klang.run, klang.showInstantiations). It fetches nothing: a
+            package not fetched is an error at its import, which k fetch resolves.
+
+            Options:
+              --probe               Print the protocol version and exit.
+              --stdio               Serve on stdin and stdout, as it does anyway.
+              --stdlib dir          The standard library's directory (or K_STDLIB).
+            """);
+        out.push('\n');
+        out.append(ext_lsp_opts);
+        return true;
+    }
+    if sh_bytes_eq(topic, "dap") {
+        out.append("""
+            usage: k dap [--lldb-dap path] [--stdlib dir] [--cc name|path]
+                   k dap --probe
+
+            Serves an editor over the Debug Adapter Protocol on stdin and stdout, driving
+            lldb-dap underneath. Launching a .k source file builds it with --debug and uses
+            the generated .debug.json layout map to show K frames, K locals and globals,
+            decoded K values, clean stepping, and runtime check failure stops.
+
+            Options:
+              --probe               Print the path to lldb-dap and exit (1 if not found).
+              --lldb-dap path       Path to lldb-dap (or K_LLDB_DAP).
+              --stdlib dir          The standard library's directory (or K_STDLIB).
+              --cc name|path        The C compiler used when building .k files on launch.
+            """);
+        out.push('\n');
+        return true;
+    }
+    let ext_found, ext_a, ext_b = sh_kv_lookup(ext_help_kv, topic);
+    if ext_found {
+        out.append(ext_help_kv[ext_a..ext_b]);
+        return true;
+    }
+    if sh_bytes_eq(topic, "init") {
+        out.append("""
+            usage: k init [dir] [options]
+
+            Initializes a K project (main.k, main_test.k, .gitignore) or library module
+            (<name>.k, <name>_test.k, .gitignore) in dir (default: current directory).
+
+            Options:
+              --lib                 Create a reusable library module instead of an executable.
+              --name name           Module or project name (default: directory name).
+              --force               Overwrite existing scaffold files.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "new") {
+        out.append("""
+            usage: k new <dir> [options]
+
+            Creates a new K project or library in <dir>. Refuses to overwrite a non-empty
+            directory unless --force is given.
+
+            Options:
+              --lib                 Create a reusable library module instead of an executable.
+              --name name           Module or project name (default: directory name).
+              --force               Overwrite existing files in <dir>.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "test") {
+        out.append("""
+            usage: k test [file.k|dir...] [options]
+
+            Discovers *_test.k and test_*.k files (or explicit .k files) and runs each
+            zero-argument fn test_*() (and async fn test_*()) in an isolated child process.
+            Files with fn main() run directly as a test case.
+
+            Options:
+              --filter pattern      Only run tests whose name contains pattern.
+              --list                List discovered tests without running them.
+              --require-tests       Fail if no test matches the selection.
+              --build               Build each test with the native C compiler instead of TinyCC.
+              --timeout seconds     Time limit per test, including compilation (120; 0 disables).
+              --max-output bytes    Limit captured output per test (1048576).
+              --fail-fast           Stop after the first failing test.
+              --json                Report test results as JSON on stdout.
+              -O0, -O1, -O2, -O3    Inlining level (default -O2).
+              --debug               Enable line-numbered runtime checks and debug info.
+              --cc name|path        The C compiler (with --build or native packages).
+              --stdlib dir          The standard library's directory (or K_STDLIB).
+              --offline             Fetch no remote packages.
+              -v                    Print output of passing tests as well as failures.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "doc") {
+        out.append("""
+            usage: k doc [file.k|dir...] [options]
+
+            Extracts top-level declarations, signatures, fields, variants, and doc comments
+            from K source files and prints or writes them as text, Markdown, or JSON.
+
+            Options:
+              --symbol name         Filter to declarations matching name or namespace prefix.
+              --format fmt          Output format: text (default), markdown, or json.
+              -o file               Write output to file instead of stdout.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "doctor") {
+        out.append("""
+            usage: k doctor [options]
+
+            Checks the local K compiler, standard library, TinyCC JIT runtime, C compiler,
+            cmake, git, builtin packages, optional WASI SDK/wasmtime, lldb-dap, and K_HOME.
+            Exits with 1 if a required core component is missing.
+
+            Options:
+              --cc name|path        Check this C compiler (or K_CC).
+              --stdlib dir          Check this standard library directory (or K_STDLIB).
+              --lldb-dap path       Check this lldb-dap binary (or K_LLDB_DAP).
+              --json                Report results as JSON.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "update") {
+        out.append("""
+            usage: k update [options]
+
+            Checks for or installs a newer K release from GitHub Releases (or a custom
+            mirror via --base-url). Verifies SHA256SUMS in-process, smoke-tests the new
+            binary, and atomically swaps the installation directory with rollback on error.
+
+            Options:
+              --check               Check whether an update is available without installing.
+              --version tag         Install a specific release tag (or KLANG_VERSION).
+              --profile name        Release archive profile: default, core, or cloud.
+              --prerelease          Include pre-releases when resolving the newest tag.
+              --dir path            Target installation directory (or KLANG_INSTALL_DIR).
+              --base-url url        Override release download base URL (https, http, or file://).
+              --api-url url         Override GitHub Releases API base URL.
+              --force               Reinstall even if already on the target version.
+              --json                Report status as JSON.
+              -v                    Print detailed download and extraction output.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "cache") {
+        out.append("""
+            usage: k cache stats [--json]
+                   k cache prune --budget bytes [--json]
+                   k cache clean [--all] [--json]
+
+            Reports cache sizes under K_HOME. Prune applies a byte budget to managed
+            runtime and locked native package outputs, removing idle entries oldest first.
+            Clean removes all idle managed artifacts (or all K_HOME/build intermediates
+            with --all).
+
+            Options:
+              --budget bytes        Maximum managed artifact bytes after pruning.
+              --all                 With clean: also remove K_HOME/build intermediates.
+              --json                Report as JSON.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "toolchain") {
+        out.append("""
+            usage: k toolchain [--cc name|path] [--json] [--refresh]
+
+            Reports the C compiler a build would use, cmake, git, K_HOME and the
+            modules compiled into k. Exits with 1 when there is no C compiler.
+
+            Options:
+              --cc name|path        Look for this C compiler: msvc, clang-cl, clang, gcc,
+                                    cc or a path (or K_CC).
+              --json                Report as JSON.
+              --refresh             Set up Visual Studio's environment again rather than
+                                    take the one kept from last time.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "version") {
+        out.append("""
+            usage: k version
+                   k --version
+
+            Prints the compiler's version and the runtime's: a hash of the runtime's
+            text, which the runtime that k --emit-runtime writes has to match.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "completion") {
+        out.append("""
+            usage: k completion bash|zsh|fish|powershell
+
+            Prints the script that completes k's commands, options and .k
+            files in that shell. To have it in every shell:
+
+              bash        k completion bash > ~/.local/share/bash-completion/completions/k
+              zsh         k completion zsh > "${fpath[1]}/_k"
+              fish        k completion fish > ~/.config/fish/completions/k.fish
+              powershell  k completion powershell >> $PROFILE
+
+            or, for the shell at hand, source <(k completion bash) (or zsh).
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "c") {
+        out.append("""
+            usage: k -o out.c file.k [options]
+                   k --emit-runtime runtime.c
+                   k --<package>-link msvc|cc
+
+            Writes the program's C, for a build of your own or a C host. It links with
+            the runtime that --emit-runtime writes, compiled once with the C compiler
+            and flags the programs use. k build --dry-run prints the commands for
+            the program at hand.
+
+            Options:
+              -o out.c              Write the program's C rather than run it.
+              --standalone          Write C that holds the whole runtime and builds alone.
+              --header out.h        Also write a header for a C host, which supplies main,
+                                    starts the program through k_init and may end it
+                                    through k_exit.
+              --debug-map out.json  With --debug: write the JSON layout and symbol map
+                                    consumed by k dap.
+              --natvis out.natvis   With --debug: write a Visual Studio Natvis visualizer
+                                    for the program's K types.
+              --include header.h    Have the C include this header (may be repeated).
+              --jit                 Also run the program in this process.
+              --emit-runtime out.c  Write the runtime's C.
+              --<package>-link msvc|cc
+                                    Print the response file that links the native part of
+                                    a package compiled into k (--gfx-link cc).
+              -O0, -O1, -O2, -O3    Inlining level (default -O2).
+            """);
+        out.push('\n');
+        sh_append_debug_option(out);
+        sh_append_compile_options(out);
+        return true;
+    }
+    if sh_bytes_eq(topic, "internals") {
+        out.append("""
+            usage: k [options] file.k
+
+            Options for looking into what the compiler does, and for its test suite.
+
+            Options:
+              --tokens              Print the file's tokens.
+              --parse               Stop after parsing.
+              --check               Stop after typechecking, as k check does.
+              --dump                Print the parsed program back as source.
+              --dump-docs           Print the documentation comments of the program's
+                                    declarations, fields and variants.
+              --dump-file out       Write that dump to a file, and go on.
+              --roundtrip           Check that the dump parses and dumps back to itself.
+              --multi-test file...  Compile each file as a run of its own would, ending what
+                                    each printed with a line on stdout and on stderr:
+            """);
+        out.append("\n                        `");
+        out.append(SH_MULTIMARK);
+        out.append(" <code> <file>`.\n");
+        out.append("""
+                                    A % in -o stands for each file's name.
+              --bce-test            Verify the `// bce:elide` and `// bce:keep` annotations.
+              --unsafe-no-rf-check  Leave out the checks after calls that a `return ...
+                                    from` can pass through: unsound, for pricing them only.
+              --no-copy-elision     Copy every argument and result of a fixed struct over
+                                    256 bytes, which the C otherwise often shares: a
+                                    reference the same program must print the same with.
+              --gen-runtime-header  Regenerate src/runtime_inline.h from src/runtime/.
+
+            k format --verify file.k|dir... formats each file in memory and
+            writes nothing: it checks the result as a format does, and that formatting
+            it again changes nothing, and skips a file that does not parse.
+            """);
+        out.push('\n');
+        return true;
+    }
+    false
+}
+
+// Parses a byte size with an optional K, M, G, or T (and trailing B) suffix.
+fn sh_parse_size(raw: const u8[:]) -> bool, u64 {
+    var end = raw.len;
+    if end > 0 && sh_to_upper(raw[end - 1]) == 'B' {
+        end -= 1;
+    }
+    if end == 0 { return false, 0; }
+    var mult: u64 = 1;
+    let last = sh_to_upper(raw[end - 1]);
+    if last == 'K' {
+        mult = 1024;
+        end -= 1;
+    } else if last == 'M' {
+        mult = 1048576;
+        end -= 1;
+    } else if last == 'G' {
+        mult = 1073741824;
+        end -= 1;
+    } else if last == 'T' {
+        mult = 1099511627776;
+        end -= 1;
+    }
+    if end == 0 || end > 18 { return false, 0; }
+    let ok, n = sh_parse_u64_dec(raw[0..end]);
+    if !ok { return false, 0; }
+    let max_u64: u64 = 18446744073709551615;
+    if n > max_u64 / mult { return false, 0; }
+    return true, n * mult;
+}
+
+fn sh_parse_c_uint(raw: const u8[:]) -> bool, u64 {
+    let a, b0 = sh_trim_bounds(raw);
+    var b = b0;
+    while b > a {
+        let ch = sh_to_lower(raw[b - 1]);
+        if ch == 'u' || ch == 'l' {
+            b -= 1;
+        } else {
+            break;
+        }
+    }
+    if b <= a || (b - a) > 19 { return false, 0; }
+    return sh_parse_u64_dec(raw[a..b]);
+}
+
+// Parses a C runtime macro value: integer with C suffixes or `(N << M)`.
+fn sh_parse_config_value(raw: const u8[:]) -> bool, u64 {
+    var a, b = sh_trim_bounds(raw);
+    while b - a >= 2 && raw[a] == '(' && raw[b - 1] == ')' {
+        a += 1;
+        b -= 1;
+        let na, nb = sh_trim_bounds(raw[a..b]);
+        let base = a;
+        a = base + na;
+        b = base + nb;
+    }
+    let slice = raw[a..b];
+    let sh = sh_find_sub(slice, 0, "<<");
+    if sh >= 0 {
+        let ok1, lhs = sh_parse_c_uint(slice[0..sh]);
+        let ok2, rhs = sh_parse_c_uint(slice[(sh + 2)..slice.len]);
+        if !ok1 || !ok2 || rhs > 63 { return false, 0; }
+        return true, lhs << rhs;
+    }
+    return sh_parse_c_uint(slice);
+}
+
+fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
+    if sh_bytes_eq(arg, "--stdlib") || sh_bytes_eq(arg, "--cc") || sh_bytes_eq(arg, "--color") ||
+       sh_bytes_eq(arg, "-o") || sh_bytes_eq(arg, "--cordis-manifest") {
+        return true;
+    }
+    if sh_bytes_eq(verb, "test") {
+        return sh_bytes_eq(arg, "--filter") || sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--max-output");
+    }
+    if sh_bytes_eq(verb, "doc") {
+        return sh_bytes_eq(arg, "--symbol") || sh_bytes_eq(arg, "--format");
+    }
+    if sh_bytes_eq(verb, "new") || sh_bytes_eq(verb, "init") {
+        return sh_bytes_eq(arg, "--name");
+    }
+    if sh_bytes_eq(verb, "cache") {
+        return sh_bytes_eq(arg, "--budget");
+    }
+    if sh_bytes_eq(verb, "dap") || sh_bytes_eq(verb, "doctor") {
+        return sh_bytes_eq(arg, "--lldb-dap");
+    }
+    if sh_bytes_eq(verb, "update") {
+        return sh_bytes_eq(arg, "--version") || sh_bytes_eq(arg, "--dir") ||
+               sh_bytes_eq(arg, "--profile") || sh_bytes_eq(arg, "--base-url") ||
+               sh_bytes_eq(arg, "--api-url");
+    }
+    if verb.len > 0 && !sh_bytes_eq(verb, "run") && !sh_bytes_eq(verb, "check") &&
+       !sh_bytes_eq(verb, "build") && !sh_bytes_eq(verb, "fetch") {
+        return false;
+    }
+    if sh_bytes_eq(arg, "--dump-file") || sh_bytes_eq(arg, "--stack-reserve") ||
+       sh_bytes_eq(arg, "--diagnostics") || sh_bytes_eq(arg, "--diagnostics-file") ||
+       sh_bytes_eq(arg, "--emit-runtime") || sh_bytes_eq(arg, "--compile-shader") ||
+       sh_bytes_eq(arg, "--shader-source") || sh_bytes_eq(arg, "--header") ||
+       sh_bytes_eq(arg, "--debug-map") || sh_bytes_eq(arg, "--natvis") ||
+       sh_bytes_eq(arg, "--include") || sh_bytes_eq(arg, "--target") ||
+       sh_bytes_eq(arg, "-D") || sh_bytes_eq(arg, "--cordis-lock") {
+        return true;
+    }
+    sh_starts_with(arg, "--") && sh_ends_with(arg, "-link")
+}
+
+fn sh_stack_cfg_val(runtime_h: const u8[:], cdefines_nul: const u8[:],
+                    name: const u8[:], default_macro: const u8[:]) -> u64 {
+    var out: u64     = 0;
+    var key: u8[>..] = [];
+    key.append("#define ");
+    key.append(if default_macro.len > 0 { default_macro } else { name });
+    key.push(' ');
+    let at = sh_find_sub(runtime_h, 0, key[..]);
+    if at >= 0 {
+        let start = at + key.len;
+        var end = sh_find_byte(runtime_h, start, '\n');
+        if end < 0 { end = runtime_h.len; }
+        let c = sh_find_sub(runtime_h[start..end], 0, "/*");
+        if c >= 0 { end = start + c; }
+        let ok, v = sh_parse_config_value(runtime_h[start..end]);
+        if ok { out = v; }
+    }
+    var pos: i64 = 0;
+    while pos < cdefines_nul.len {
+        let nul = sh_find_byte(cdefines_nul, pos, 0);
+        if nul < 0 { break; }
+        let d = cdefines_nul[pos..nul];
+        pos = nul + 1;
+        let eq = sh_find_byte(d, 0, '=');
+        let dname = if eq < 0 { d } else { d[0..eq] };
+        if sh_bytes_eq(dname, name) {
+            let val_s: const u8[:] = if eq < 0 { "1" } else { d[(eq + 1)..d.len] };
+            let ok, v = sh_parse_config_value(val_s);
+            if ok { out = v; }
+        }
+    }
+    out
+}
+
+fn sh_stack_config_of(runtime_h: const u8[:], cdefines_nul: const u8[:], wasi: bool, out: u8[>..]&) {
+    let reserve = sh_stack_cfg_val(runtime_h, cdefines_nul, "K_STACK_RESERVE",
+                                   if wasi { "K_WASI_STACK_RESERVE" } else { "" });
+    let gap: u64 = if wasi { 1 } else { sh_stack_cfg_val(runtime_h, cdefines_nul, "K_STACK_GAP", "") };
+    let budget = sh_stack_cfg_val(runtime_h, cdefines_nul, "K_STACK_BUDGET",
+                                  if wasi { "K_WASI_STACK_BUDGET" } else { "" });
+    let maxstacks = sh_stack_cfg_val(runtime_h, cdefines_nul, "K_MAX_STACKS", "");
+    format(out, reserve); out.push(0);
+    format(out, gap); out.push(0);
+    format(out, budget); out.push(0);
+    format(out, maxstacks); out.push(0);
+}

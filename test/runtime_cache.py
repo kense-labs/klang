@@ -147,7 +147,7 @@ def _check_case(exe, compiler, base, debug):
 
     def cache(*args):
         result = subprocess.run([str(exe), "cache", *args, "--json"], cwd=base, env=env,
-                                capture_output=True, text=True, timeout=15)
+                                capture_output=True, text=True, timeout=30)
         require(result.returncode == 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 

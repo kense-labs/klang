@@ -40,7 +40,8 @@ foreach(part IN ITEMS transform runtime frontend project)
 endforeach()
 
 add_executable(k-cordis-ts "${CORDIS_SRC_DIR}/typescript_driver.cpp" "${CORDIS_SRC_DIR}/graph.cpp"
-    "${KLANG_CORE_SRC}/content_digest.cpp" "${KLANG_CORE_SRC}/shared_library.cpp")
+    "${KLANG_CORE_SRC}/shared_library.cpp")
+cordis_add_digest(k-cordis-ts)
 target_include_directories(k-cordis-ts PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
 target_link_libraries(k-cordis-ts PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 cordis_large_main_stack(k-cordis-ts)

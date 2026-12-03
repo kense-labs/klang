@@ -26,9 +26,31 @@
     #include <fcntl.h>
     #include <sys/file.h>
     #include <sys/stat.h>
+    #ifdef __linux__
+        #include <linux/fs.h>
+        #include <sys/syscall.h>
+    #endif
 #endif
 
 namespace klang {
+
+bool ExchangeDirectories(const string &first, const string &second, std::error_code &ec) {
+    ec.clear();
+    #if defined(__linux__) && defined(SYS_renameat2)
+        auto result = syscall(SYS_renameat2, AT_FDCWD, first.c_str(), AT_FDCWD, second.c_str(), RENAME_EXCHANGE);
+    #elif defined(__APPLE__) && defined(RENAME_SWAP)
+        auto result = renamex_np(first.c_str(), second.c_str(), RENAME_SWAP);
+    #else
+        (void)first; (void)second;
+        return false;
+    #endif
+    #if (defined(__linux__) && defined(SYS_renameat2)) || (defined(__APPLE__) && defined(RENAME_SWAP))
+        if (result == 0) return true;
+        if (errno != ENOSYS && errno != EOPNOTSUPP && errno != EINVAL)
+            ec = std::error_code(errno, std::generic_category());
+        return false;
+    #endif
+}
 
 #ifdef _WIN32
 static void SuppressWin32ErrorDialogs() {
@@ -40,7 +62,7 @@ static void SuppressWin32ErrorDialogs() {
 #endif
 
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool echo,
-                         string *captured_stderr, int timeout_ms) {
+                         string *captured_stderr, int timeout_ms, size_t capture_limit) {
     #ifdef _WIN32
         SuppressWin32ErrorDialogs();
     #endif
@@ -53,6 +75,7 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
     auto options = subprocess_option_inherit_environment |
                    subprocess_option_search_user_path | subprocess_option_enable_async |
                    subprocess_option_no_window;
+    if (timeout_ms > 0) options |= subprocess_option_process_group;
     if (captured_stderr) captured_stderr->clear();
     else options |= subprocess_option_combined_stdout_stderr;
     subprocess_s p;
@@ -100,24 +123,33 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
         thread &t;
         ~DrainJoin() { if (t.joinable()) t.join(); }
     } drain_guard { drain };
+    auto append_output = [capture_limit](string &out, const char *buf, size_t n) {
+        auto kept = min(n, capture_limit - out.size());
+        out.append(buf, kept);
+        return kept != n;
+    };
+    bool stderr_truncated = false;
     if (captured_stderr) drain = thread([&] {
         char buf[4096];
-        while (auto n = subprocess_read_stderr(&p, buf, sizeof buf)) captured_stderr->append(buf, n);
+        while (auto n = subprocess_read_stderr(&p, buf, sizeof buf))
+            stderr_truncated |= append_output(*captured_stderr, buf, n);
     });
     char buf[4096];
     for (;;) {
         auto n = subprocess_read_stdout(&p, buf, sizeof buf);
         if (!n) break;
-        r.output.append(buf, n);
+        r.output_truncated |= append_output(r.output, buf, n);
         if (echo) fwrite(buf, 1, n, stderr);
         ProgressOutput(buf, n);
     }
     if (drain.joinable()) drain.join();
-    wd_guard.Stop();
     int code = -1;
     if (subprocess_join(&p, &code)) code = -1;
+    wd_guard.Stop();
     subprocess_destroy(&p);
     r.code = timed_out ? -1 : code;
+    r.timed_out = timed_out;
+    r.output_truncated |= stderr_truncated;
     return r;
 }
 

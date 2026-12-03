@@ -1,0 +1,70 @@
+/* Pure-C11 entry point for the K compiler (`k` and `k_stage0`).
+   Zero C++ runtime dependencies: runs `klang_sh_main` on the 64 MB compiler
+   stack thread, cleanly tears down `k_selfhost` via `k_exit()`, and if `k run`
+   prepared a TinyCC JIT launch (`K_HOST_RC_RUN_JIT`), executes it on the OS
+   main thread. */
+
+#include "k_host.h"
+#include "k_selfhost.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
+
+typedef struct {
+    const char *args_buf;
+    size_t      args_len;
+} KMainCtx;
+
+static int k_main_worker(void *vp) {
+    KMainCtx *ctx = (KMainCtx *)vp;
+    k_init(0, NULL);
+    sl_u8 args = { (uint8_t *)(uintptr_t)(ctx->args_buf ? ctx->args_buf : ""), (k_i64)ctx->args_len };
+    int rc = (int)klang_sh_main(args);
+    k_exit();
+    return rc;
+}
+
+int main(int argc, char **argv) {
+#ifdef _MSC_VER
+    /* Asserts and aborts go to stderr and exit, never a dialog, so failing
+       debug runs terminate cleanly under test automation. */
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
+    k_host_set_argv0(argc > 0 && argv[0] ? argv[0] : "k");
+
+    size_t total = 0;
+    for (int i = 1; i < argc; i++) total += strlen(argv[i]) + 1;
+    char *packed = NULL;
+    if (total > 0) {
+        packed = (char *)malloc(total);
+        if (!packed) {
+            fprintf(stderr, "k: out of memory\n");
+            return 1;
+        }
+        size_t pos = 0;
+        for (int i = 1; i < argc; i++) {
+            size_t n = strlen(argv[i]) + 1;
+            memcpy(packed + pos, argv[i], n);
+            pos += n;
+        }
+    }
+
+    KMainCtx ctx = { packed, total };
+    int rc = k_host_run_on_compiler_stack(k_main_worker, &ctx);
+    free(packed);
+
+    if (rc == K_HOST_RC_RUN_JIT) {
+        return k_host_execute_pending_jit();
+    }
+    return rc;
+}

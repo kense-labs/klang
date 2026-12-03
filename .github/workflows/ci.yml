@@ -85,7 +85,7 @@ jobs:
       # breaks, which the formatter would report in every file.
       - name: Check formatting
         if: runner.os == 'Linux'
-        run: build/k format --check samples stdlib
+        run: build/k format --check samples stdlib src/k
 
       - name: Test
         run: python test/run_tests.py --exe build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }} --profile baseline --cc native --require-clang

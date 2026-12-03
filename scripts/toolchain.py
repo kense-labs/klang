@@ -279,7 +279,7 @@ class CC:
                     write_text(log, obj)
                 return False, obj
             sources.append(str(obj))
-            if (os.environ.get("K_INSTRUMENT_RUNTIME_DIR") and self.style != "msvc"
+            if (os.environ.get("K_INSTRUMENT_RUNTIME_DIR") and self.name == "clang" and self.style != "msvc"
                     and "-fprofile-instr-generate" not in extra):
                 extra = (*extra, "-fprofile-instr-generate")
         out = Path(out)
@@ -350,7 +350,10 @@ class CC:
             argv += ["/LD", *map(str, sources), f"/Fe:{out}", f"/Fo:{out.parent}{os.sep}"]
         else:
             argv += [f"-I{i}" for i in includes]
-            argv += ["-shared", "-fPIC", *map(str, sources), "-o", str(out)]
+            argv.append("-shared")
+            if not IS_WINDOWS:
+                argv.append("-fPIC")
+            argv += [*map(str, sources), "-o", str(out)]
         r = subprocess.run(argv, capture_output=True, text=True, errors="replace")
         return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
 
@@ -397,7 +400,7 @@ class KlangRuntime:
     def object(self, cc, *, opt=None, defines=(), extra=()):
         """(True, the object file) for this configuration, or (False, why
         it could not be built)."""
-        if (os.environ.get("K_INSTRUMENT_RUNTIME_DIR") and cc.style != "msvc"
+        if (os.environ.get("K_INSTRUMENT_RUNTIME_DIR") and cc.name == "clang" and cc.style != "msvc"
                 and "-fprofile-instr-generate" not in extra):
             extra = (*extra, "-fprofile-instr-generate", "-fcoverage-mapping", "-DK_COVERAGE_BUILD=1")
         key = (cc.cc, cc.style, opt, tuple(defines), tuple(str(e) for e in extra))

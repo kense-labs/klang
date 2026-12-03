@@ -93,7 +93,10 @@ enum subprocess_option_e {
 
   // Make subprocess_read_stdout and subprocess_read_stderr return immediately
   // with 0 if no data is available. Requires subprocess_option_enable_async.
-  subprocess_option_enable_async_no_wait = 0x20
+  subprocess_option_enable_async_no_wait = 0x20,
+
+  // Start the child in its own process group or Windows job for cancellation.
+  subprocess_option_process_group = 0x40
 };
 
 // Error codes returned by subprocess_create and subprocess_create_ex.
@@ -522,6 +525,11 @@ __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(
 __declspec(dllimport) int __stdcall GetExitCodeProcess(
     void *, unsigned long *lpExitCode);
 __declspec(dllimport) int __stdcall TerminateProcess(void *, unsigned int);
+__declspec(dllimport) void *__stdcall CreateJobObjectW(LPSECURITY_ATTRIBUTES,
+                                                       const subprocess_wchar_t *);
+__declspec(dllimport) int __stdcall AssignProcessToJobObject(void *, void *);
+__declspec(dllimport) int __stdcall TerminateJobObject(void *, unsigned int);
+__declspec(dllimport) unsigned long __stdcall ResumeThread(void *);
 __declspec(dllimport) unsigned long __stdcall WaitForMultipleObjects(
     unsigned long, void *const *, int, unsigned long);
 __declspec(dllimport) int __stdcall GetOverlappedResult(void *, LPOVERLAPPED,
@@ -572,11 +580,13 @@ struct subprocess_s {
 
 #if defined(_WIN32)
   void *hProcess;
+  void *hJob;
   void *hStdInput;
   void *hEventOutput;
   void *hEventError;
 #else
   pid_t child;
+  pid_t group;
   int return_status;
 #endif
 
@@ -854,6 +864,7 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   const unsigned long startFUseStdHandles = 0x00000100;
   const unsigned long handleFlagInherit = 0x00000001;
   const unsigned long createNoWindow = 0x08000000;
+  const unsigned long createSuspended = 0x00000004;
   const unsigned long createUnicodeEnvironment = 0x00000400;
   const unsigned long extendedStartupInfoPresent = 0x00080000;
   const subprocess_size_t procThreadAttributeHandleList = 0x00020002;
@@ -1281,6 +1292,15 @@ int subprocess_create_ex(const char *const commandLine[], int options,
   startInfoEx.attributeList = attribute_list;
   flags |= extendedStartupInfoPresent;
 
+  if (options & subprocess_option_process_group) {
+    out_process->hJob = CreateJobObjectW(SUBPROCESS_NULL, SUBPROCESS_NULL);
+    if (!out_process->hJob) {
+      result = subprocess_error_spawn;
+      goto cleanup;
+    }
+    flags |= createSuspended;
+  }
+
   if (!CreateProcessW(
           SUBPROCESS_NULL,
           commandLineCombinedWide, // command line
@@ -1297,6 +1317,16 @@ int subprocess_create_ex(const char *const commandLine[], int options,
     if (subprocess_error_unknown == result) {
       result = subprocess_error_spawn;
     }
+    goto cleanup;
+  }
+
+  if (out_process->hJob &&
+      (!AssignProcessToJobObject(out_process->hJob, processInfo.hProcess) ||
+       ResumeThread(processInfo.hThread) == 0xFFFFFFFF)) {
+    last_error = GetLastError();
+    TerminateProcess(processInfo.hProcess, 99);
+    SetLastError(last_error);
+    result = subprocess_error_spawn;
     goto cleanup;
   }
 
@@ -1369,6 +1399,7 @@ cleanup:
 
   subprocess_close_handle(&out_process->hEventOutput);
   subprocess_close_handle(&out_process->hEventError);
+  subprocess_close_handle(&out_process->hJob);
   subprocess_close_handle(&processInfo.hThread);
   subprocess_close_handle(&processInfo.hProcess);
 
@@ -1392,8 +1423,10 @@ cleanup:
   int exec_errfd[2] = {-1, -1};
 #else
   int actions_created = 0;
+  int attributes_created = 0;
   int posix_error;
   posix_spawn_file_actions_t actions;
+  posix_spawnattr_t attributes;
 #endif
 
   async_no_wait = subprocess_option_enable_async_no_wait ==
@@ -1483,6 +1516,10 @@ cleanup:
     int child_errno;
 
     close(exec_errfd[0]);
+
+    if ((options & subprocess_option_process_group) && setpgid(0, 0) != 0) {
+      goto child_failed;
+    }
 
     if ((-1 == dup2(stdinfd[0], STDIN_FILENO)) ||
         (-1 == dup2(stdoutfd[1], STDOUT_FILENO))) {
@@ -1593,6 +1630,22 @@ cleanup:
     goto cleanup;
   }
   actions_created = 1;
+
+  if (options & subprocess_option_process_group) {
+    posix_error = posix_spawnattr_init(&attributes);
+    if (!posix_error) {
+      attributes_created = 1;
+      posix_error = posix_spawnattr_setpgroup(&attributes, 0);
+    }
+    if (!posix_error) {
+      posix_error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    }
+    if (posix_error) {
+      saved_errno = posix_error;
+      result = subprocess_error_spawn;
+      goto cleanup;
+    }
+  }
 
   // Set working directory
   if (process_cwd) {
@@ -1710,7 +1763,7 @@ cleanup:
   if (subprocess_option_search_user_path ==
       (options & subprocess_option_search_user_path)) {
     posix_error = posix_spawnp(&child, commandLine[0], &actions,
-                               SUBPROCESS_NULL,
+                               attributes_created ? &attributes : SUBPROCESS_NULL,
                                SUBPROCESS_CONST_CAST(char *const *, commandLine),
                                used_environment);
     if (0 != posix_error) {
@@ -1734,7 +1787,7 @@ cleanup:
     }
 #endif
     posix_error = posix_spawn(&child, commandLine[0], &actions,
-                              SUBPROCESS_NULL,
+                              attributes_created ? &attributes : SUBPROCESS_NULL,
                               SUBPROCESS_CONST_CAST(char *const *, commandLine),
                               used_environment);
     if (0 != posix_error) {
@@ -1808,6 +1861,7 @@ cleanup:
 
   // Store the child's pid
   out_process->child = child;
+  out_process->group = (options & subprocess_option_process_group) ? child : 0;
   child = 0;
 
   out_process->alive = 1;
@@ -1837,6 +1891,9 @@ cleanup:
 #else
   if (actions_created) {
     posix_spawn_file_actions_destroy(&actions);
+  }
+  if (attributes_created) {
+    posix_spawnattr_destroy(&attributes);
   }
 #endif
 
@@ -1983,6 +2040,10 @@ int subprocess_destroy(struct subprocess_s *const process) {
   }
 
 #if defined(_WIN32)
+  if (process->hJob) {
+    CloseHandle(process->hJob);
+    process->hJob = SUBPROCESS_NULL;
+  }
   if (process->hProcess) {
     CloseHandle(process->hProcess);
     process->hProcess = SUBPROCESS_NULL;
@@ -2011,13 +2072,15 @@ int subprocess_terminate(struct subprocess_s *const process) {
   int windows_call_result;
 
   killed_process_exit_code = 99;
-  windows_call_result =
-      TerminateProcess(process->hProcess, killed_process_exit_code);
+  windows_call_result = process->hJob
+      ? TerminateJobObject(process->hJob, killed_process_exit_code)
+      : TerminateProcess(process->hProcess, killed_process_exit_code);
   success_terminate = (windows_call_result == 0) ? 1 : 0;
   return success_terminate;
 #else
   int result;
-  result = kill(process->child, 9);
+  if (process->group) return kill(-process->group, SIGKILL);
+  result = process->child > 0 ? kill(process->child, SIGKILL) : -1;
   return result;
 #endif
 }

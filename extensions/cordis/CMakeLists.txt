@@ -69,11 +69,15 @@ function(cordis_c_string out value)
     set(${out} "\"${value}\"" PARENT_SCOPE)
 endfunction()
 
+function(cordis_add_digest target)
+    target_sources(${target} PRIVATE "${CORDIS_SRC_DIR}/standalone_digest.cpp")
+endfunction()
+
 # ---- Standalone `k-cordis` CLI tool (zero dependency on the core `k` compiler) ----
 add_executable(k-cordis
     "${CORDIS_SRC_DIR}/cordis_cli.cpp"
-    "${CORDIS_SRC_DIR}/graph.cpp"
-    "${KLANG_CORE_SRC}/content_digest.cpp")
+    "${CORDIS_SRC_DIR}/graph.cpp")
+cordis_add_digest(k-cordis)
 target_include_directories(k-cordis PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
 target_link_libraries(k-cordis PRIVATE Threads::Threads)
 cordis_large_main_stack(k-cordis)
@@ -88,8 +92,13 @@ install(FILES
     "${CORDIS_SRC_DIR}/tcp_read.h"
     "${CORDIS_SRC_DIR}/tcp_stream.h"
     DESTINATION include/cordis COMPONENT cordis EXCLUDE_FROM_ALL)
-install(FILES "${CORDIS_PKG_DIR}/cordis.k"
+install(FILES "${CORDIS_PKG_DIR}/cordis.k" "${CORDIS_PKG_DIR}/cordis_cli.k"
     DESTINATION extensions/cordis/pkg COMPONENT cordis EXCLUDE_FROM_ALL)
+install(DIRECTORY "${CORDIS_PKG_DIR}/cli"
+    DESTINATION extensions/cordis/pkg COMPONENT cordis EXCLUDE_FROM_ALL
+    FILES_MATCHING PATTERN "*.k")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/examples/cli_demo.k"
+    DESTINATION extensions/cordis/examples COMPONENT cordis EXCLUDE_FROM_ALL)
 
 # ---- Optional attachment to the `k` compiler via src/compiler_extension.h ----
 # Attached ONLY when loaded from a root build (e.g. -DK_ENABLE_CORDIS=ON or
@@ -102,12 +111,15 @@ if(TARGET k)
          @ONLY)
     add_library(k_cordis_compiler_ext OBJECT
         "${CORDIS_COMPILER_DIR}/cordis_compiler_ext.cpp"
-        "${CORDIS_SRC_DIR}/graph.cpp")
+        "${CORDIS_SRC_DIR}/graph.cpp"
+        "${CORDIS_SRC_DIR}/standalone_digest.cpp"
+        "${KLANG_CORE_SRC}/shared_library.cpp")
     target_include_directories(k_cordis_compiler_ext PRIVATE
         "${CORDIS_COMPILER_DIR}" "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}"
         "${CMAKE_CURRENT_BINARY_DIR}/generated")
     cordis_enable_coverage(k_cordis_compiler_ext)
     target_sources(k PRIVATE $<TARGET_OBJECTS:k_cordis_compiler_ext>)
+    target_link_libraries(k PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 # ---- Optional Cordis runtime & language providers ----
@@ -115,10 +127,10 @@ if(K_BUILD_CORDIS_SOURCE OR K_BUILD_CORDIS_TESTS)
     add_executable(k-cordis-source
         "${CORDIS_SRC_DIR}/source_driver.cpp"
         "${CORDIS_SRC_DIR}/graph.cpp"
-        "${KLANG_CORE_SRC}/content_digest.cpp"
         "${KLANG_CORE_SRC}/process.cpp"
         "${KLANG_CORE_SRC}/progress.cpp"
         "${KLANG_CORE_SRC}/shared_library.cpp")
+    cordis_add_digest(k-cordis-source)
     target_include_directories(k-cordis-source PRIVATE
         "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}" "${KLANG_ROOT}/third_party/subprocess")
     target_link_libraries(k-cordis-source PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -156,8 +168,8 @@ if(K_ONNXRUNTIME_ROOT)
         NO_DEFAULT_PATH NO_CACHE REQUIRED)
     add_library(k_cordis_onnx MODULE
         "${CORDIS_SRC_DIR}/onnx_inference.cpp"
-        "${KLANG_CORE_SRC}/shared_library.cpp"
-        "${KLANG_CORE_SRC}/content_digest.cpp")
+        "${KLANG_CORE_SRC}/shared_library.cpp")
+    cordis_add_digest(k_cordis_onnx)
     target_include_directories(k_cordis_onnx PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}" "${K_ORT_INCLUDE}")
     target_compile_definitions(k_cordis_onnx PRIVATE K_CORDIS_INFERENCE_BUILD)
     target_link_libraries(k_cordis_onnx PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -170,8 +182,8 @@ if(K_BUILD_CORDIS_HOST OR K_BUILD_CORDIS_TESTS)
         "${CORDIS_SRC_DIR}/gateway_net.cpp"
         "${CORDIS_SRC_DIR}/graph.cpp"
         "${CORDIS_SRC_DIR}/memory_budget.cpp"
-        "${KLANG_CORE_SRC}/content_digest.cpp"
         "${KLANG_CORE_SRC}/shared_library.cpp")
+    cordis_add_digest(k_cordis_application)
     target_include_directories(k_cordis_application PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
     target_compile_definitions(k_cordis_application PRIVATE K_CORDIS_APPLICATION_BUILD)
     target_link_libraries(k_cordis_application PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -255,8 +267,8 @@ if(K_BUILD_CORDIS_TESTS)
         target_link_libraries(k_cordis_${mode}_test PRIVATE k_cordis_value_linked)
         cordis_enable_coverage(k_cordis_${mode}_test)
     endforeach()
-    target_sources(k_cordis_native_test PRIVATE
-        "${KLANG_CORE_SRC}/shared_library.cpp" "${KLANG_CORE_SRC}/content_digest.cpp")
+    target_sources(k_cordis_native_test PRIVATE "${KLANG_CORE_SRC}/shared_library.cpp")
+    cordis_add_digest(k_cordis_native_test)
     target_compile_definitions(k_cordis_native_test PRIVATE K_CORDIS_TEST_DYNAMIC)
     target_link_libraries(k_cordis_native_test PRIVATE ${CMAKE_DL_LIBS})
     add_dependencies(k_cordis_native_test k_cordis_value_shared k_cordis_value_failed
@@ -292,8 +304,8 @@ if(K_BUILD_CORDIS_TESTS)
             if(WIN32)
                 target_sources(k_cordis_unit_test PRIVATE
                     "${CORDIS_SRC_DIR}/graph.cpp"
-                    "${KLANG_CORE_SRC}/content_digest.cpp"
                     "${KLANG_CORE_SRC}/shared_library.cpp")
+                cordis_add_digest(k_cordis_unit_test)
                 target_compile_definitions(k_cordis_unit_test PRIVATE _CRT_SECURE_NO_WARNINGS)
                 target_link_libraries(k_cordis_unit_test PRIVATE ws2_32)
             endif()
@@ -346,6 +358,11 @@ if(K_BUILD_CORDIS_TESTS)
     # Runtime, source-transform, and pure-core interop tests (work with either
     # integrated `k` or a standalone pure-core `k` via -DK_CORE_COMPILER=...).
     if(Python3_Interpreter_FOUND AND _cordis_k_exe)
+        add_test(NAME cordis_cli_framework COMMAND "${Python3_EXECUTABLE}"
+            "${CORDIS_TEST_DIR}/cordis_cli_framework.py" "${_cordis_k_exe}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/cli_demo.k" "${CORDIS_STANDALONE}")
+        set_tests_properties(cordis_cli_framework PROPERTIES TIMEOUT 120)
+
         add_library(k_cordis_source_fixture MODULE "${CORDIS_TEST_DIR}/cordis/source_transform.c")
         target_include_directories(k_cordis_source_fixture PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
         add_test(NAME cordis_source_transform COMMAND "${Python3_EXECUTABLE}"
@@ -376,8 +393,8 @@ if(K_BUILD_CORDIS_TESTS)
             "${CORDIS_TEST_DIR}/cordis/tcp_read_fixture.cpp"
             "${CORDIS_SRC_DIR}/tcp_read.cpp"
             "${CORDIS_SRC_DIR}/tcp_stream.cpp"
-            "${KLANG_CORE_SRC}/shared_library.cpp"
-            "${KLANG_CORE_SRC}/content_digest.cpp")
+            "${KLANG_CORE_SRC}/shared_library.cpp")
+        cordis_add_digest(k_cordis_tcp_fixture)
         target_include_directories(k_cordis_tcp_fixture PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
         target_link_libraries(k_cordis_tcp_fixture PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
         if(WIN32)
@@ -420,7 +437,7 @@ if(K_BUILD_CORDIS_TESTS)
     # Compiler-integrated Cordis tests (require `k` built in the same CMake tree).
     if(TARGET k)
         get_target_property(k_core_sources k SOURCES)
-        list(REMOVE_ITEM k_core_sources src/main.cpp "${KLANG_CORE_SRC}/main.cpp")
+        list(REMOVE_ITEM k_core_sources src/k_main.c "${KLANG_CORE_SRC}/k_main.c")
         set(k_abs_sources)
         foreach(s IN LISTS k_core_sources)
             if(s MATCHES "^\\$<" OR IS_ABSOLUTE "${s}")
@@ -433,9 +450,13 @@ if(K_BUILD_CORDIS_TESTS)
         foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)
             set_property(TARGET k_cordis_lsp_test PROPERTY ${prop} "$<TARGET_PROPERTY:k,${prop}>")
         endforeach()
-        target_include_directories(k_cordis_lsp_test PRIVATE "${KLANG_CORE_SRC}")
-        add_dependencies(k_cordis_lsp_test tcc_runtime
+        target_include_directories(k_cordis_lsp_test PRIVATE
+            "${KLANG_CORE_SRC}" "${CORDIS_COMPILER_DIR}" "${CORDIS_SRC_DIR}")
+        add_dependencies(k_cordis_lsp_test tcc_runtime k_runtime_inline_c
             k_cordis_test_a k_cordis_test_b k_cordis_test_failed k_cordis_test_incompatible)
+        if(TARGET k_selfhost_gen)
+            add_dependencies(k_cordis_lsp_test k_selfhost_gen)
+        endif()
         add_test(NAME lsp_cordis_diagnostics COMMAND "${CMAKE_COMMAND}" -E env
             "K_CORDIS_TEST_LOG=${CMAKE_CURRENT_BINARY_DIR}/cordis-test-events.log"
             "$<TARGET_FILE:k_cordis_lsp_test>"

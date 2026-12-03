@@ -39,7 +39,10 @@ python3 contrib/github/explore/verify_explore.py
 ## 二、提交 `github-linguist/linguist`（GitHub 原生 `● K` 识别与高亮）
 
 ### 前置条件
-`github-linguist/linguist` 的 `CONTRIBUTING.md` 要求新语言/共享扩展名在 GitHub 上通常需要达到 **≥ 200 个独立公开仓库**（不同用户/组织、非 Fork）的实际使用量。
+`github-linguist/linguist` 的 `CONTRIBUTING.md` 对新语言/多文件扩展名（如 `.k`）的实际使用量要求：
+- 过去一年内在 GitHub Search 索引到 **≥ 2,000 个 `.k` 文件**（不含 Fork；`≥ 200` 仅适用于每仓通常只出现一次的特殊文件名如 `Makefile`）；
+- 分布在多个独立的第三方 `:user/:repo` 仓库中，且维护者在核验时会使用 `-user:<owner>` / `-org:kense-labs` 过滤掉语言主导方自身仓库；
+- 注意命名风险：1993 年 Arthur Whitney 的数组语言也称 K（同用 `.k`），提交 PR 时需准备讨论条目名采用 `K` 还是 `KLang`。
 
 ### 本地校验
 ```bash

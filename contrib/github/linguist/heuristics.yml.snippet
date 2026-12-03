@@ -9,9 +9,9 @@
     - '^endmodule$'
   - language: K
     pattern:
-    - '^\s*(?:export\s+|extern\s+|async\s+|deprecated\s+)*fn\s+[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\('
+    - '^\s*(?:(?:export|extern|async|pure|checkfree|inline|simd|recursive|deprecated(?:\s+"[^"]*")?)\s+)*(?:fn|thread_fn)\s+(?:::)?(?:[A-Za-z_]\w*::)*[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\('
     - '^\s*(?:root\s+)?(?:struct|enum)\s+[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\{'
-    - '^\s*namespace\s+[A-Za-z_]\w*\s*;'
+    - '^\s*namespace\s+[A-Za-z_]\w*(?:\s*=\s*[A-Za-z_]\w*)?\s*;'
     - '^\s*import\s+[A-Za-z_.][\w.]*\s*;'
   - language: KCL
     pattern:

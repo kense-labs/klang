@@ -405,7 +405,7 @@ R"KRT(/* simd functions (§7.12): the compiler writes each one's body once per
    is the choice. -DK_SIMD=0 or 1 lowers the level; nothing raises it. */
 /* Whole-vector elementwise arithmetic (spec §6.1). Where the C compiler has
    GCC's vector extensions, an elementwise operation on a struct or fixed
-   array of 2 to 16 floats of one width, 16, 32 or 64 bytes with no padding,
+   array of 2 to 16 floats of one width, 8, 16, 32 or 64 bytes with no padding,
    is one operation on a vector type of the same layout. Lane by lane it
    computes what the members do. Elsewhere (MSVC, TinyCC, or -DK_VEC=0) the
    operation stays member by member.
@@ -426,6 +426,7 @@ R"KRT(   The vector types are aligned(1), since such a value may sit at any
 typedef double k_vf64_2 __attribute__((vector_size(16), aligned(1), may_alias));
 typedef double k_vf64_4 __attribute__((vector_size(32), aligned(1), may_alias));
 typedef double k_vf64_8 __attribute__((vector_size(64), aligned(1), may_alias));
+typedef float k_vf32_2 __attribute__((vector_size(8), aligned(1), may_alias));
 typedef float k_vf32_4 __attribute__((vector_size(16), aligned(1), may_alias));
 typedef float k_vf32_8 __attribute__((vector_size(32), aligned(1), may_alias));
 typedef float k_vf32_16 __attribute__((vector_size(64), aligned(1), may_alias));
@@ -3482,6 +3483,7 @@ R"KRT(K_API void k_rt_start(int argc, char **argv, uint64_t reserve, uint64_t ga
         spare -= mainregions;
         k_thread_cap = spare > workerregions ? spare / workerregions : 1;
     }
+    #ifndef K_RUNTIME_PRESERVE_STDIO
     // Unbuffered stdout: output is never lost to an abort or a killed run,
     // and interleaves correctly with stderr diagnostics. Revisit if print
     // throughput ever matters.
@@ -3495,6 +3497,7 @@ R"KRT(K_API void k_rt_start(int argc, char **argv, uint64_t reserve, uint64_t ga
         _setmode(_fileno(stdin), _O_BINARY);
         _setmode(_fileno(stdout), _O_BINARY);
         _setmode(_fileno(stderr), _O_BINARY);
+    #endif
     #endif
     k_regions_init();
     k_regions_begin(mainregions);

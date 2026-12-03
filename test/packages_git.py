@@ -144,6 +144,7 @@ def check_git_packages(exe, base, *, jit):
             if out.strip() != want:
                 raise RuntimeError(f"{path.name} printed {out!r}, not {want!r}\n{err}")
         else:
+            klang("fetch", path)
             out, err = klang("check", path)
         if warning and warning not in err:
             raise RuntimeError(f"{path.name}: no warning with {warning!r} in:\n{err}")

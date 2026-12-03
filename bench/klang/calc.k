@@ -31,7 +31,9 @@ let E_TOKEN = 3;
 let E_DIV0 = 4;
 
 enum Expr {
-    Num { v: varint },
+    // Literals are 1..99. A byte is never larger than the zigzag and the
+    // evaluator loads it instead of calling the variable-length decoder.
+    Num { v: u8 },
     Neg { of: Expr..&<u16> },
     Paren { of: Expr..&<u16> },
     Bin { op: u8, l: Expr..&<u16>, r: Expr..&<u16> },
@@ -128,7 +130,7 @@ recursive fn parse_factor(pool: Expr..[>..]&) -> Expr..& {
             pos++;
         }
         nodes++;
-        return pool.push(Expr.Num { v: v });
+        return pool.push(Expr.Num { v: v as! u8 });
     }
     if c == '-' {
         pos++;
@@ -149,7 +151,7 @@ recursive fn parse_factor(pool: Expr..[>..]&) -> Expr..& {
 // --- evaluation --------------------------------------------------------------
 // Unsigned, so overflow wraps identically in every language.
 
-recursive fn eval(e: Expr.Num&) -> u64 { e.v as u64 }
+recursive fn eval(e: Expr.Num&) -> u64 { e.v }
 recursive fn eval(e: Expr.Neg&) -> u64 { 0 - eval(e.of) }
 recursive fn eval(e: Expr.Paren&) -> u64 { eval(e.of) }
 recursive fn eval(e: Expr.Bin&) -> u64 {

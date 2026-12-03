@@ -56,9 +56,10 @@ test('numeric separators are highlighted as part of each literal', async () => {
 });
 
 test('every compiler keyword is recognized without treating from as reserved', async () => {
-    const lexer = fs.readFileSync(path.resolve(__dirname, '../../src/lexer.h'), 'utf8');
-    const table = lexer.split('#define TOKENS_KEYWORDS')[1].split('enum TType')[0];
-    const keywords = [...table.matchAll(/F\(\w+,\s*"(\w+)"\)/g)].map(match => match[1]);
+    const tokens = fs.readFileSync(path.resolve(__dirname, '../../src/k/compiler/token.k'), 'utf8');
+    const table = tokens.split('TK_IMPORT =>')[1].split('_ => "?"')[0];
+    const keywords = ['import', ...[...table.matchAll(/TK_\w+\s*=>\s*"(\w+)"/g)].map(match => match[1])];
+    assert.ok(keywords.length >= 40, 'expected keyword table from src/k/compiler/token.k');
     for (const word of keywords) {
         const [line] = await tokenize(word);
         assert.ok(line[0].scopes.length > 1, word);
@@ -68,8 +69,12 @@ test('every compiler keyword is recognized without treating from as reserved', a
 });
 
 test('all builtin calls and namespace declarations highlight', async () => {
-    const builtins = fs.readFileSync(path.resolve(__dirname, '../../src/builtins.h'), 'utf8');
-    const names = [...builtins.matchAll(/F\(B_\w+,\s*"(\w+)"/g)].map(match => match[1]).filter(name => !['len', 'cap'].includes(name));
+    const builtins = fs.readFileSync(path.resolve(__dirname, '../../src/k/compiler/builtins.k'), 'utf8');
+    const lookup = builtins.split('fn comp_lookup_builtin')[1].split('fn comp_builtin_meta')[0];
+    const names = [...lookup.matchAll(/sh_bytes_eq\(name,\s*"(\w+)"\)/g)]
+        .map(match => match[1])
+        .filter(name => !['len', 'cap'].includes(name));
+    assert.ok(names.length >= 35, 'expected builtin table from src/k/compiler/builtins.k');
     for (const name of names) {
         const [line] = await tokenize(`${name}()`);
         assert.ok(has(line, name, 'support.function'), name);

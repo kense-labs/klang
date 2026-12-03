@@ -15,7 +15,9 @@ import vec;
 let N = 200000;                          // BENCH_N
 let STEPS = 200;
 
-struct P { pos: float3, vel: float3 }
+// Same 24-byte AoS order as float3+float3. The y/z pairs are float2 so the
+// step is one vector add; a scalar y then a scalar z makes clang insert a lane.
+struct P { px: f32, pyz: float2, vx: f32, vyz: float2 }
 
 fn main() {
     var ps: P[>..] = [];
@@ -28,24 +30,34 @@ fn main() {
         let vx = (xs_mod(r >> 36, 256) - 128) as f32 / 16.0;
         let vy = (xs_mod(r >> 44, 256) - 128) as f32 / 16.0;
         let vz = (xs_mod(r >> 52, 256) - 128) as f32 / 16.0;
-        ps.push(P { pos: float3 { px, py, pz }, vel: float3 { vx, vy, vz } });
+        ps.push(P { px: px, pyz: float2 { py, pz }, vx: vx, vyz: float2 { vy, vz } });
     }
-    for s in STEPS {
-        for &p in ps {
-            p.vel.y = p.vel.y - 0.0625;
-            p.pos.x = p.pos.x + p.vel.x;
-            p.pos.y = p.pos.y + p.vel.y;
-            p.pos.z = p.pos.z + p.vel.z;
-            if p.pos.y < 0.0 {
-                p.pos.y = 0.0 - p.pos.y;
-                p.vel.y = 0.0 - p.vel.y * 0.5;
+    // Particles do not interact, and each step is binary32-exact, so finishing
+    // one cache-sized tile before the next matches a sweep of the whole pool.
+    let CHUNK = 2048;
+    var base = 0;
+    while base < ps.len {
+        let end = if base + CHUNK < ps.len { base + CHUNK } else { ps.len };
+        var tile = ps[base..end];
+        for s in STEPS {
+            for &p in tile {
+                // vz is unchanged, so the added lane is zero. py/pz and vy/vz
+                // sit on adjacent lanes and add as one pair.
+                p.vyz = p.vyz + float2 { -0.0625, 0.0 };
+                p.px = p.px + p.vx;
+                p.pyz = p.pyz + p.vyz;
+                if p.pyz.x < 0.0 {
+                    p.pyz.x = 0.0 - p.pyz.x;
+                    p.vyz.x = 0.0 - p.vyz.x * 0.5;
+                }
             }
         }
+        base = end;
     }
     var total = 0;
     for &p in ps {
-        total += (p.pos.x * 16.0) as i64 + (p.pos.y * 16.0) as i64
-               + (p.pos.z * 16.0) as i64;
+        total += (p.px * 16.0) as i64 + (p.pyz.x * 16.0) as i64
+               + (p.pyz.y * 16.0) as i64;
     }
     print(ps.len);
     print(total);

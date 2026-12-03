@@ -742,6 +742,45 @@ class TestPackageRelease(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestCoverageReport(unittest.TestCase):
+    def test_line_gate_requires_coverage_evidence(self):
+        mod = MODS["coverage_report"]
+        with tempfile.TemporaryDirectory(prefix="k-test-covrep-gate-") as td:
+            root = Path(td)
+            (root / "src").mkdir()
+            (root / "src" / "example.cpp").write_text(
+                "// LCOV_EXCL_LINE\n// LCOV_EXCL_BR_START\n// LCOV_EXCL_BOGUS\n", encoding="utf-8",
+            )
+            with mock.patch.object(mod, "REPO", root):
+                self.assertEqual(mod.audit_unreachable_ratio()[:2], (2, 3))
+
+            disabled = root / "empty.lcov"
+            disabled.write_text("SF:third_party/a.c\nDA:1,1\nend_of_record\n", encoding="utf-8")
+            report = root / "report.lcov"
+            gate_args = ["coverage_report.py", "--enforce-min", "99", "--enforce-per-subsystem", "99"]
+            code, _, err = run_main_cli(mod, [*gate_args, "--merge-lcov", str(disabled), "--lcov-out", str(report)])
+            self.assertEqual(code, 1)
+            self.assertIn("no owned executable lines", err)
+            self.assertFalse(report.exists())
+
+            covered = root / "covered.lcov"
+            records = ["src/parser.h", "src/lsp.h", "src/runtime/a.h",
+                       "extensions/cordis/src/graph.cpp", "stdlib/std.k", "packages/gfx/src/gfx.c"]
+            covered.write_text("SF:src/parser.h\nDA:1,1\nend_of_record\n", encoding="utf-8")
+            with mock.patch.object(mod, "audit_unreachable_ratio", return_value=(0, 10, 0.0)):
+                code, _, err = run_main_cli(mod, [*gate_args, "--merge-lcov", str(covered)])
+                self.assertEqual(code, 1)
+                self.assertIn("S3:runtime has no executable line coverage data", err)
+                covered.write_text("".join(f"SF:{name}\nDA:1,1\nend_of_record\n" for name in records), encoding="utf-8")
+                code, _, err = run_main_cli(mod, [*gate_args, "--merge-lcov", str(covered)])
+                self.assertEqual(code, 0, err)
+
+            with mock.patch.object(mod, "collect_cov_objects", return_value=[]), \
+                 mock.patch.object(mod, "merge_and_export_llvm", return_value={}), \
+                 mock.patch.object(mod, "collect_k_source_coverage", return_value={}):
+                code, _, err = run_main_cli(mod, [*gate_args, "--build-dir", str(root)])
+            self.assertEqual(code, 1)
+            self.assertIn("has no owned executable lines", err)
+
     def test_all_functions_and_cli(self):
         mod = MODS["coverage_report"]
         with tempfile.TemporaryDirectory(prefix="k-test-covrep-") as td:
@@ -762,8 +801,10 @@ class TestCoverageReport(unittest.TestCase):
 
             # classify_file all branches
             self.assertEqual(mod.classify_file("src/runtime/foo.h"), "S3:runtime")
+            self.assertIsNone(mod.classify_file("src/k/selfhost.k"))
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
+            self.assertEqual(mod.classify_file("src/selfhost_bridge.cpp"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/parser.h"), "S1:compiler_core")
             self.assertIsNone(mod.classify_file("extensions/cordis/compiler/cordis_lsp_test.cpp"))
             self.assertEqual(mod.classify_file("extensions/cordis/src/graph.cpp"), "S4:cordis")
@@ -1129,14 +1170,22 @@ class TestToolchain(unittest.TestCase):
             # Runtime emit success + compile_object success + K_INSTRUMENT_RUNTIME_DIR + compile/shared/programs
             rt2 = mod.KlangRuntime(fake_k, tpath / "rtwork2")
             with mock.patch.object(mod, "run_capture", return_value=(0, "", "")), \
-                 mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "ok\n", "")), \
+                 mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "ok\n", "")) as run, \
                  mock.patch.dict(os.environ, {"K_INSTRUMENT_RUNTIME_DIR": "/tmp/rt"}), \
                  mock.patch.object(sys, "platform", "linux"):
                 ok, _ = cc_gcc.compile(tpath / "a.c", tpath / "a.out", opt=2, defines=("FOO=1",),
                                        cpp=True, warn="none", strict_decls=True, runtime=rt2, log=tpath / "ok.log")
                 self.assertTrue(ok)
-                ok, _ = cc_nocxx.compile(tpath / "a.c", tpath / "b.out", opt=0, strict_decls=True)
+                compile_args, link_args = [call.args[0] for call in run.call_args_list]
+                self.assertIn("-fcoverage-mapping", compile_args)
+                self.assertIn("-fprofile-instr-generate", link_args)
+                run.reset_mock()
+                ok, _ = cc_nocxx.compile(tpath / "a.c", tpath / "b.out", opt=0, strict_decls=True, runtime=rt2)
                 self.assertTrue(ok)
+                compile_args, link_args = [call.args[0] for call in run.call_args_list]
+                self.assertNotIn("-fcoverage-mapping", compile_args)
+                self.assertNotIn("-fprofile-instr-generate", compile_args)
+                self.assertNotIn("-fprofile-instr-generate", link_args)
                 ok, _ = cc_msvc.compile(tpath / "a.c", tpath / "m.exe", opt=1, defines=("A",),
                                         cpp=True, warn="none", runtime=rt2)
                 self.assertTrue(ok)

@@ -77,7 +77,8 @@ def host_platform_asset(version: str, profile: str = "default") -> tuple[str, st
 
 def build_mock_release_archive(dest_dir: Path, asset: str, version: str, *,
                                include_k: bool = True, k_works: bool = True,
-                               corrupt_sha: bool = False, omit_sha: bool = False) -> Path:
+                               corrupt_sha: bool = False, omit_sha: bool = False,
+                               binary_version: str | None = None) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
     stage = dest_dir / f"stage_{asset}"
     if stage.exists():
@@ -86,18 +87,25 @@ def build_mock_release_archive(dest_dir: Path, asset: str, version: str, *,
     (payload / "stdlib").mkdir(parents=True)
     (payload / "stdlib" / "std.k").write_text("// mock stdlib\n", encoding="utf-8")
     (payload / "RELEASE_MARKER.txt").write_text(f"version={version}\n", encoding="utf-8")
+    reported_version = binary_version or version
 
     if include_k:
         if IS_WIN:
             k_bin = payload / "k.exe"
-            # On Windows, copy the real k.exe for valid execution or write an invalid binary for failure.
             if k_works:
-                shutil.copy2(K_EXE, k_bin)
+                mock_binary = dest_dir.parent / f"mock-{reported_version}.exe"
+                if not mock_binary.exists():
+                    source = mock_binary.with_suffix(".k")
+                    source.write_text(f'import std;\nfn main() {{ print("k {reported_version} (runtime deadbeef0000)"); }}\n',
+                                      encoding="utf-8")
+                    result = run_k(["build", "--offline", "-o", str(mock_binary), str(source)])
+                    require(result.returncode == 0, result.stderr)
+                shutil.copy2(mock_binary, k_bin)
             else:
                 k_bin.write_bytes(b"not-a-pe")
         else:
             k_bin = payload / "k"
-            body = f"#!/bin/sh\necho 'k {version} (runtime deadbeef0000)'\n" if k_works else "#!/bin/sh\nexit 1\n"
+            body = f"#!/bin/sh\necho 'k {reported_version} (runtime deadbeef0000)'\n" if k_works else "#!/bin/sh\nexit 1\n"
             k_bin.write_text(body, encoding="utf-8", newline="\n")
             k_bin.chmod(0o755)
 
@@ -151,12 +159,122 @@ def test_help_completions_and_typos(td: Path) -> None:
         require(rc.returncode == 0, f"completion {shell} failed: {rc.stderr}")
         for cmd in new_cmds:
             require(cmd in rc.stdout, f"completion {shell} missing {cmd}")
+    if not IS_WIN and shutil.which("bash"):
+        completion = td / "completion.bash"
+        completion.write_text(run_k(["completion", "bash"]).stdout, encoding="utf-8")
+        (td / "space name.k").touch()
+        result = subprocess.run(["bash", "-c", '''
+            source "$1"
+            probe() {
+                COMP_WORDS=(k "$@"); COMP_CWORD=$#
+                _k; printf '%s\\n' "${COMPREPLY[@]}"
+            }
+            probe run space
+            probe cache pr
+            probe run 'space name.k' -- --of
+        ''', "bash", str(completion)], cwd=td, capture_output=True, text=True, timeout=30)
+        require(result.returncode == 0 and result.stdout.splitlines() == ["space name.k", "prune", ""],
+                result.stdout + result.stderr)
 
     # Typo suggestions
     for bad, expected in [("updte", "update"), ("doctr", "doctor"), ("tset", "test")]:
         rt = run_k([bad], cwd=td)
         require(rt.returncode == 1 and f"did you mean {expected}?" in rt.stderr,
                 f"typo {bad} -> {rt.stderr}")
+
+
+def test_compile_contracts(td: Path) -> None:
+    root = td / "compile-contracts"
+    root.mkdir()
+    home = root / "home"
+    env = {"K_HOME": str(home)}
+
+    def call(*args):
+        return run_k(list(args), cwd=root, env=env)
+
+    (root / "good.k").write_text('import std;\nfn main() { print("program stdout"); }\n', encoding="utf-8")
+    (root / "side_effect.k").write_text('import os;\nfn main() { write_file("ran.txt", "executed"); }\n',
+                                         encoding="utf-8")
+    (root / "bad.k").write_text('fn main() { let x: i64 = "wrong"; }\n', encoding="utf-8")
+    (root / "linked.k").write_text('extern fn missing_cli_audit_fixture();\nfn main() { missing_cli_audit_fixture(); }\n',
+                                   encoding="utf-8")
+    for args in [("version", "unexpected"), ("help", "build", "unexpected"),
+                 ("toolchain", "--json", "unexpected"), ("lsp", "--probe", "unexpected"),
+                 ("check", "bad.k", "--"), ("check", "good.k", "-o", "unused"),
+                 ("build", "--check", "-o", "unused", "good.k")]:
+        result = call(*args)
+        require(result.returncode == 1, repr(result))
+    dry_run = call("run", "--dry-run", "side_effect.k")
+    require(dry_run.returncode == 1 and not (root / "ran.txt").exists(), repr(dry_run))
+    preview = call("build", "--dry-run", "-o", "not-created/preview", "good.k")
+    require(preview.returncode == 0 and "preview" in preview.stdout and not (root / "not-created").exists()
+            and not home.exists(), repr(preview))
+    diag_preview = call("build", "--dry-run", "--diagnostics", "json", "--diagnostics-file", "dry.json", "good.k")
+    require(diag_preview.returncode == 1 and json.loads(diag_preview.stdout) and
+            not (root / "dry.json").exists(), repr(diag_preview))
+    runtime_preview = call("build", "--emit-runtime", "runtime.c", "--dry-run")
+    require(runtime_preview.returncode == 1 and not (root / "runtime.c").exists(), repr(runtime_preview))
+    executed = call("run", "--offline", "side_effect.k")
+    require(executed.returncode == 0 and (root / "ran.txt").read_text() == "executed", repr(executed))
+    invalid_dump = call("check", "--dump", "bad.k")
+    require(invalid_dump.returncode == 1 and "i64" in invalid_dump.stderr, repr(invalid_dump))
+    valid_dump = call("check", "--dump", "good.k")
+    require(valid_dump.returncode == 0 and "fn main" in valid_dump.stdout, repr(valid_dump))
+    no_early_help = call("check", "--stdlib", "--help", "good.k")
+    require("usage:" not in no_early_help.stdout, repr(no_early_help))
+
+    mixed = call("run", "--diagnostics", "json", "good.k")
+    require(mixed.returncode == 0 and mixed.stdout.strip() == "program stdout" and json.loads(mixed.stderr) == [],
+            repr(mixed))
+    separate = call("run", "--diagnostics", "json", "--diagnostics-file", "run.json", "good.k")
+    require(separate.returncode == 0 and separate.stdout.strip() == "program stdout" and not separate.stderr
+            and json.loads((root / "run.json").read_text()) == [], repr(separate))
+    last_format = call("check", "--diagnostics", "json", "--diagnostics", "text", "bad.k")
+    require(last_format.returncode == 1 and "i64" in last_format.stderr and not last_format.stdout,
+            repr(last_format))
+    usage = call("build", "--diagnostics", "json", "good.k", "--cc")
+    require(usage.returncode == 1 and "requires a value" in json.loads(usage.stdout)[0]["message"], repr(usage))
+    tools = call("build", "--diagnostics", "json", "--cc", str(root / "missing-compiler"), "good.k")
+    require(tools.returncode == 1 and "missing-compiler" in json.loads(tools.stdout)[0]["message"], repr(tools))
+
+    target = root / ("target.exe" if IS_WIN else "target")
+    target.write_bytes(b"last working link output")
+    failed = call("build", "--offline", "--diagnostics", "json", "-o", target.name, "linked.k")
+    require(failed.returncode == 1 and target.read_bytes() == b"last working link output",
+            repr(failed))
+    require(json.loads(failed.stdout) and not list(root.glob(".k-link-*")), repr(failed))
+
+
+def test_runner_contracts(td: Path) -> None:
+    root = td / "test-contracts"
+    root.mkdir()
+    src = root / "bytes_test.k"
+    src.write_text(r'import os; fn test_first() { write_stdout("left\0right\n"); }'
+                   '\nfn test_second() {}\n', encoding="utf-8")
+    case = run_k(["test", "--json", str(src)])
+    report = json.loads(case.stdout)
+    require(case.returncode == 0 and report["passed"] == 2 and report["failed"] == 0 and
+            [(t["status"], t.get("output")) for t in report["tests"]] == [("ok", "left\0right\n"), ("ok", None)], repr(case))
+    bounded = run_k(["test", "--json", "--max-output", "4", str(src)])
+    first = json.loads(bounded.stdout)["tests"][0]
+    require(bounded.returncode == 0 and first["output"] == "left" and first["output_truncated"], repr(bounded))
+    empty = run_k(["test", "--json", "--require-tests", "--filter", "none-found", str(src)])
+    require(empty.returncode == 1 and json.loads(empty.stdout)["error"]["code"] == "no_tests", repr(empty))
+    slow = root / "slow_test.k"
+    slow.write_text("import os;\nfn test_slow() { sleep_ms(10000); }\n", encoding="utf-8")
+    timeout = run_k(["test", "--json", "--timeout", "1", str(slow)], timeout=8)
+    require(timeout.returncode == 1 and json.loads(timeout.stdout)["tests"][0]["status"] == "timeout", repr(timeout))
+    if not IS_WIN and os.geteuid() != 0:
+        blocked = root / "blocked"
+        blocked.mkdir(mode=0)
+        try:
+            discovery = run_k(["test", "--list", "--json", str(root)])
+            require(discovery.returncode == 1 and json.loads(discovery.stdout)["error"]["code"] == "discovery_failed",
+                    repr(discovery))
+            doc = run_k(["doc", str(root)])
+            require(doc.returncode == 1 and "cannot enumerate" in doc.stderr, repr(doc))
+        finally:
+            blocked.chmod(0o755)
 
 
 def test_init_and_new(td: Path) -> None:
@@ -512,6 +630,11 @@ def test_k_update_e2e(td: Path) -> None:
     build_mock_release_archive(http_root / "dl_nosha", asset_new, new_ver, omit_sha=True)
     build_mock_release_archive(http_root / "dl_nok", asset_new, new_ver, include_k=False)
     build_mock_release_archive(http_root / "dl_brokenk", asset_new, new_ver, include_k=True, k_works=False)
+    build_mock_release_archive(http_root / "dl_wrongversion", asset_new, new_ver, binary_version=pre_ver)
+    if plat == "linux-arm64":
+        build_mock_release_archive(http_root / "dl_x64", f"klang-{new_ver}-linux-x64.tar.gz", new_ver)
+    elif plat == "macos-arm64":
+        build_mock_release_archive(http_root / "dl_x64", f"klang-{new_ver}-macos-x64.tar.gz", new_ver)
     # Archive whose SHA-256 matches SHA256SUMS, but whose bytes are not a valid archive
     badarc_dir = http_root / "dl_badarc"
     badarc_dir.mkdir(parents=True, exist_ok=True)
@@ -584,27 +707,34 @@ def test_k_update_e2e(td: Path) -> None:
     thread.start()
     try:
         base_http = f"http://127.0.0.1:{port}"
+        base_args = ["--base-url", f"{base_http}/dl"]
 
         # 1. --check against local HTTP API (JSON & text, plus GITHUB_TOKEN & KLANG_ARCH)
-        rc = run_k(["update", "--check", "--api-url", f"{base_http}/api", "--json"],
+        rc = run_k(["update", "--check", "--api-url", f"{base_http}/api", "--json", *base_args],
                    env={"GITHUB_TOKEN": "test_token_123"})
         require(rc.returncode == 0, rc.stdout + rc.stderr)
         cj = json.loads(rc.stdout)
         require(cj["target_version"] == new_ver and cj["up_to_date"] is False
                 and cj["updated"] is False and cj["platform"] == plat, str(cj))
 
-        rc_arch = run_k(["update", "--check", "--version", new_ver, "--json"],
+        arch_args = ["--base-url", f"{base_http}/dl_x64"] if plat.endswith("-arm64") else base_args
+        rc_arch = run_k(["update", "--check", "--version", new_ver, "--json", *arch_args],
                         env={"KLANG_ARCH": "x64"})
         require(rc_arch.returncode == 0 and json.loads(rc_arch.stdout)["platform"].endswith("-x64"),
                 rc_arch.stdout + rc_arch.stderr)
 
-        rc_txt = run_k(["update", "--check", "--api-url", f"{base_http}/api"])
+        rc_txt = run_k(["update", "--check", "--api-url", f"{base_http}/api", *base_args])
         require(rc_txt.returncode == 0 and f"Update available: {cur_ver} -> {new_ver}" in rc_txt.stdout,
                 rc_txt.stdout + rc_txt.stderr)
 
         # 2. Already up-to-date short-circuit
-        ru_same = run_k(["update", "--version", cur_ver])
+        same = td / "same-version"
+        same.mkdir()
+        shutil.copy2(K_EXE, same / ("k.exe" if IS_WIN else "k"))
+        ru_same = run_k(["update", "--version", cur_ver, "--dir", str(same)])
         require(ru_same.returncode == 0 and "already up to date" in ru_same.stdout, ru_same.stdout + ru_same.stderr)
+        missing = run_k(["update", "--check", "--version", cur_ver, "--dir", str(td / "missing-install"), *base_args])
+        require(missing.returncode == 1 and "cannot verify release asset" in missing.stderr, repr(missing))
 
         # 3. Full E2E HTTP self-update into a fresh directory + verify upgraded binary runs!
         inst1 = td / "install_http"
@@ -636,6 +766,18 @@ def test_k_update_e2e(td: Path) -> None:
                       "--dir", str(inst_file), "--force"])
         require(ru_f.returncode == 0 and "Verified SHA-256 checksum" in ru_f.stdout, ru_f.stdout + ru_f.stderr)
         require((inst_file / "RELEASE_MARKER.txt").is_file(), "file:// mirror install missing")
+
+        # A failed smoke test must leave the current installation intact. A
+        # second valid release replaces the whole directory from local staging.
+        kept = (inst_file / "RELEASE_MARKER.txt").read_bytes()
+        wrong = run_k(["update", "--force", "--version", new_ver, "--base-url",
+                       (http_root / "dl_wrongversion").resolve().as_uri(), "--dir", str(inst_file)])
+        require(wrong.returncode == 1 and "did not report requested version" in wrong.stderr
+                and (inst_file / "RELEASE_MARKER.txt").read_bytes() == kept, repr(wrong))
+        switched = run_k(["update", "--version", pre_ver, "--base-url",
+                          (http_root / "dl_pre").resolve().as_uri(), "--dir", str(inst_file), "--json"])
+        require(switched.returncode == 0 and json.loads(switched.stdout)["installed_version"] == pre_ver
+                and (inst_file / "RELEASE_MARKER.txt").read_bytes() != kept, repr(switched))
 
         # 6. Security & error paths
         # Corrupt SHA-256
@@ -739,7 +881,7 @@ def test_k_update_e2e(td: Path) -> None:
                     newline="\n",
                 )
                 wget_shim.chmod(0o755)
-                r_wg_ok = run_k(["update", "--check", "--api-url", f"{base_http}/api", "--json"],
+                r_wg_ok = run_k(["update", "--check", "--api-url", f"{base_http}/api", "--json", *base_args],
                                 env={"PATH": str(wget_bin), "GITHUB_TOKEN": "tok_wget"})
                 require(r_wg_ok.returncode == 0 and json.loads(r_wg_ok.stdout)["target_version"] == new_ver,
                         r_wg_ok.stdout + r_wg_ok.stderr)
@@ -791,11 +933,31 @@ def test_k_cache_clean(td: Path) -> None:
     # Invalid cache action
     require(run_k(["cache", "bogus"]).returncode == 1, "bad cache action")
 
+    if IS_WIN or os.geteuid() != 0:
+        extra.mkdir(parents=True)
+        cached = extra / "temp.c"
+        cached.write_bytes(b"blocked")
+        if IS_WIN:
+            # A Windows CRT file handle shares reads but denies deletion.
+            with cached.open("rb"):
+                blocked = run_k(["cache", "clean", "--all", "--json"], env={"K_HOME": str(khome)})
+        else:
+            extra.chmod(0o555)
+            try:
+                blocked = run_k(["cache", "clean", "--all", "--json"], env={"K_HOME": str(khome)})
+            finally:
+                extra.chmod(0o755)
+        require(blocked.returncode == 1 and "cannot remove" in blocked.stderr and
+                json.loads(blocked.stdout)["remaining_bytes"] == 7 and cached.read_bytes() == b"blocked",
+                repr(blocked))
+
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="k-cli-e2e-") as raw_td:
         td = Path(raw_td)
         test_help_completions_and_typos(td)
+        test_compile_contracts(td)
+        test_runner_contracts(td)
         test_init_and_new(td)
         test_k_test_runner(td)
         test_k_doc(td)

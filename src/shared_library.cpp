@@ -16,6 +16,9 @@
 namespace klang {
 
 VerifiedFile::VerifiedFile(const string &path, string_view expected_sha256) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(std::filesystem::path(path), ec))
+        throw CompileError { cat("cannot read native input ", path) };
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     auto length = input.tellg();
     if (length < 0 || static_cast<uint64_t>(length) > string().max_size())
@@ -23,7 +26,7 @@ VerifiedFile::VerifiedFile(const string &path, string_view expected_sha256) {
     string bytes(static_cast<size_t>(length), '\0');
     input.seekg(0);
     if ((!bytes.empty() && !input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) ||
-        input.peek() != std::char_traits<char>::eof())
+        input.peek() != std::char_traits<char>::eof() || input.bad())
         throw CompileError { cat("cannot read native input ", path) };
     if (Sha256(bytes) != expected_sha256)
         throw ArtifactChanged { { cat("native input changed before loading: ", path) } };
@@ -31,7 +34,6 @@ VerifiedFile::VerifiedFile(const string &path, string_view expected_sha256) {
     static std::atomic<uint64_t> sequence;
     auto stamp = std::chrono::high_resolution_clock::now().time_since_epoch().count();
     auto parent = std::filesystem::temp_directory_path();
-    std::error_code ec;
     for (int attempt = 0; attempt < 100; ++attempt) {
         auto candidate = parent / cat("klang-verified-", expected_sha256.substr(0, 16), "-", stamp,
                                       "-", sequence.fetch_add(1, std::memory_order_relaxed));

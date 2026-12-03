@@ -327,6 +327,11 @@ async function flush(ms = 120) {
     await new Promise(r => setTimeout(r, ms));
 }
 
+async function waitForStatus(item, matches) {
+    const deadline = Date.now() + 10000;
+    while (!matches(item.text) && Date.now() < deadline) await flush(25);
+}
+
 test('config.settings and stdlibDirectories cover workspace, relative PATH, and explicit overrides', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'klang-cfg-'));
     try {
@@ -524,7 +529,7 @@ test('extension activates in LSP mode, updates status bar, handles commands/task
         subs.forEach(s => s.dispose());
         });
     } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
+        await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 });
     }
 });
 
@@ -565,8 +570,8 @@ test('extension falls back to check-on-save when LSP start fails or is disabled,
         assert.ok(mock._state.warnings.some(w => w.includes('did not start')));
 
         // Wait for initial check of ok.k to finish
-        await flush(400);
         const checkItem = mock._state.statusItems.get('klang.check');
+        await waitForStatus(checkItem, text => text === '$(check) K');
         assert.equal(checkItem.text, '$(check) K');
 
         // DocumentSymbolProvider & DocumentLinkProvider (normal + cancelled token)
@@ -596,7 +601,7 @@ test('extension falls back to check-on-save when LSP start fails or is disabled,
         mock.window.activeTextEditor = { document: badDoc };
         mock._state.events.openDoc.fire(badDoc);
         await mock._state.commands.get('klang.check')();
-        await flush(400);
+        await waitForStatus(checkItem, text => text.includes('error'));
         assert.ok(checkItem.text.includes('error'));
 
         // Warning-only file (warning severity + no error)
@@ -631,7 +636,7 @@ test('extension falls back to check-on-save when LSP start fails or is disabled,
         mock._state.configValues.compilerPath = path.join(dir, 'nonexistent-k-bin');
         mock._state.configValues.useLanguageServer = false;
         mock._state.events.changeConfig.fire({ affectsConfiguration: s => s === 'klang' });
-        await flush(400);
+        await waitForStatus(checkItem, text => text.includes('Compiler Not Found'));
         assert.ok(checkItem.text.includes('Compiler Not Found'));
         assert.ok(mock._state.warnings.some(m => m.includes('K compiler not found')));
 
@@ -655,6 +660,6 @@ test('extension falls back to check-on-save when LSP start fails or is disabled,
         await ext.deactivate();
         });
     } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
+        await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 });
     }
 });

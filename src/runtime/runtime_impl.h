@@ -1776,6 +1776,7 @@ K_API void k_rt_start(int argc, char **argv, uint64_t reserve, uint64_t gap,
         spare -= mainregions;
         k_thread_cap = spare > workerregions ? spare / workerregions : 1;
     }
+    #ifndef K_RUNTIME_PRESERVE_STDIO
     // Unbuffered stdout: output is never lost to an abort or a killed run,
     // and interleaves correctly with stderr diagnostics. Revisit if print
     // throughput ever matters.
@@ -1789,6 +1790,7 @@ K_API void k_rt_start(int argc, char **argv, uint64_t reserve, uint64_t gap,
         _setmode(_fileno(stdin), _O_BINARY);
         _setmode(_fileno(stdout), _O_BINARY);
         _setmode(_fileno(stderr), _O_BINARY);
+    #endif
     #endif
     k_regions_init();
     k_regions_begin(mainregions);

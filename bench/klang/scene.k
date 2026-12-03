@@ -25,7 +25,10 @@ let FRAMES = 16;
 let MAXKIDS = 4;
 
 struct Xf { m: f32[9], t: float3 }
-struct SNode { id: i32, local: Xf, world: Xf, kids: (SNode&<u32>)[..MAXKIDS] }
+// The length byte of the child list sits at offset 100, so the u32 slots
+// start at 101 and a 117-byte stride walks every later node off a 4-byte
+// boundary. Three bytes put those slots on a boundary and the stride at 120.
+struct SNode { id: i32, local: Xf, world: Xf, pad 3, kids: (SNode&<u32>)[..MAXKIDS] }
 
 var pool: SNode[>..] = [];
 
@@ -80,9 +83,50 @@ checkfree fn compose(p: Xf&, l: Xf&, w: Xf&) {
     w.t.z = p.m[6] * l.t.x + p.m[7] * l.t.y + p.m[8] * l.t.z + p.t.z;
 }
 
-checkfree recursive fn update(n: SNode&, parent: Xf&) {
-    compose(parent, n.local, n.world);
-    for k in n.kids { update(k, n.world); }
+checkfree recursive fn update(n: SNode&, parent: Xf&) -> i64 {
+    // Copy the parent once. Composing through n.world reloads it after every
+    // store, because that address is inside the pool the child writes.
+    let p0 = parent.m[0];
+    let p1 = parent.m[1];
+    let p2 = parent.m[2];
+    let p3 = parent.m[3];
+    let p4 = parent.m[4];
+    let p5 = parent.m[5];
+    let p6 = parent.m[6];
+    let p7 = parent.m[7];
+    let p8 = parent.m[8];
+    let tx = parent.t.x;
+    let ty = parent.t.y;
+    let tz = parent.t.z;
+    let l0 = n.local.m[0];
+    let l1 = n.local.m[1];
+    let l2 = n.local.m[2];
+    let l3 = n.local.m[3];
+    let l4 = n.local.m[4];
+    let l5 = n.local.m[5];
+    let l6 = n.local.m[6];
+    let l7 = n.local.m[7];
+    let l8 = n.local.m[8];
+    let lx = n.local.t.x;
+    let ly = n.local.t.y;
+    let lz = n.local.t.z;
+    n.world.m[0] = p0 * l0 + p1 * l3 + p2 * l6;
+    n.world.m[1] = p0 * l1 + p1 * l4 + p2 * l7;
+    n.world.m[2] = p0 * l2 + p1 * l5 + p2 * l8;
+    n.world.m[3] = p3 * l0 + p4 * l3 + p5 * l6;
+    n.world.m[4] = p3 * l1 + p4 * l4 + p5 * l7;
+    n.world.m[5] = p3 * l2 + p4 * l5 + p5 * l8;
+    n.world.m[6] = p6 * l0 + p7 * l3 + p8 * l6;
+    n.world.m[7] = p6 * l1 + p7 * l4 + p8 * l7;
+    n.world.m[8] = p6 * l2 + p7 * l5 + p8 * l8;
+    n.world.t.x = p0 * lx + p1 * ly + p2 * lz + tx;
+    n.world.t.y = p3 * lx + p4 * ly + p5 * lz + ty;
+    n.world.t.z = p6 * lx + p7 * ly + p8 * lz + tz;
+    // Every node is reached from the root. Summing the exact translation
+    // here matches a later pool scan, and the integer sum is order-free.
+    var s = (n.world.t.x + n.world.t.y + n.world.t.z) as i64;
+    for k in n.kids { s += update(k, n.world); }
+    return s;
 }
 
 fn main() {
@@ -91,14 +135,13 @@ fn main() {
     for f in FRAMES {
         // A seventh of the nodes move each frame: the animation.
         let step = (f % 5) as f32;
+        // Both sides are non-negative. Signed remainder keeps a fixup this
+        // loop would run on every node; the unsigned remainder does not.
+        let phase = (f as u32) % 7;
         for &n in pool {
-            if n.id % 7 == f % 7 { n.local.t.x = step; n.local.t.z = 8.0 - step; }
+            if (n.id as u32) % 7 == phase { n.local.t.x = step; n.local.t.z = 8.0 - step; }
         }
-        update(root, IDENT);
-        // Where everything ended up, as an integer: exact in f32, summed in i64.
-        for &n in pool {
-            total += (n.world.t.x + n.world.t.y + n.world.t.z) as i64;
-        }
+        total += update(root, IDENT);
     }
     print(pool.len);
     print(total);

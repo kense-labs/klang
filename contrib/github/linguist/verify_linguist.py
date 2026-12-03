@@ -22,9 +22,9 @@ KFRAMEWORK_PATTERNS = [
     r'^endmodule$',
 ]
 K_PATTERNS = [
-    r'^\s*(?:export\s+|extern\s+|async\s+|deprecated\s+)*fn\s+[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\(',
+    r'^\s*(?:(?:export|extern|async|pure|checkfree|inline|simd|recursive|deprecated(?:\s+"[^"]*")?)\s+)*(?:fn|thread_fn)\s+(?:::)?(?:[A-Za-z_]\w*::)*[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\(',
     r'^\s*(?:root\s+)?(?:struct|enum)\s+[A-Za-z_]\w*\s*(?:<[^>]+>)?\s*\{',
-    r'^\s*namespace\s+[A-Za-z_]\w*\s*;',
+    r'^\s*namespace\s+[A-Za-z_]\w*(?:\s*=\s*[A-Za-z_]\w*)?\s*;',
     r'^\s*import\s+[A-Za-z_.][\w.]*\s*;',
 ]
 KCL_PATTERNS = [
@@ -90,6 +90,17 @@ def main() -> int:
             r = subprocess.run([str(exe), verb, str(s)], capture_output=True, text=True, timeout=30)
             assert r.returncode == 0, f"{s.name} failed `k {verb}`:\n{r.stdout}\n{r.stderr}"
 
+    # 3b. Verify real-world stdlib/*.k and src/k/*.k files also classify cleanly as K
+    stdlib_checked = 0
+    for rel_dir in ("stdlib", "src/k"):
+        d = REPO_ROOT / rel_dir
+        if d.is_dir():
+            for s in sorted(d.glob("*.k")):
+                txt = s.read_text(encoding="utf-8")
+                got = classify_k(txt)
+                assert got == "K", f"heuristic misclassified {rel_dir}/{s.name} as {got}"
+                stdlib_checked += 1
+
     # 4. Upstream KCL & KFramework samples (best-effort online verification when --online)
     online_checked = 0
     if "--online" in sys.argv:
@@ -105,6 +116,7 @@ def main() -> int:
 
     print(
         f"github-linguist/linguist check OK: {len(samples)} K samples verified"
+        + (f", {stdlib_checked} stdlib/*.k verified" if stdlib_checked else "")
         + (f", ran with {exe.name}" if exe.is_file() else "")
         + (f", {online_checked} upstream KCL/KFramework samples matched" if online_checked else "")
     )

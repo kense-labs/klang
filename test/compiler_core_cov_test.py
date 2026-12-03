@@ -28,6 +28,8 @@ def run_cmd(args, cwd, env=None, timeout=60):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
     )
 
@@ -2472,7 +2474,7 @@ fn main() {
     # 11b. k build unwritable build dir, k format error & k --stacks with stack-using global initializer
     blocker = td / "blocker_file"
     blocker.write_text("x", encoding="utf-8")
-    expect_cli("build_bad_dir", ["build", str(exp_k)], False, "cannot create the build directory", env={"K_HOME": str(blocker / "klang_bad")})
+    expect_cli("build_bad_dir", ["build", str(exp_k)], False, f"cannot create {blocker / 'klang_bad'}", env={"K_HOME": str(blocker / "klang_bad")})
     expect_cli("fmt_unwritable", ["format", "--write", str(blocker / "x.k")], False, "")
     glb_stk_k = td / "glb_stk.k"
     glb_stk_k.write_text('fn mk_glb() -> i64 { var a: i64[>..] = [1, 2]; a.len }\nvar g_s: i64 = mk_glb();\nfn main() { print(g_s); }\n', encoding="utf-8")

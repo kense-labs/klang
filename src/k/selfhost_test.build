@@ -1,0 +1,1 @@
+c_sources = ["selfhost_test_stubs.c"];

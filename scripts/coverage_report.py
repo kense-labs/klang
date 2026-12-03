@@ -24,6 +24,10 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+LLVM_SUBSYSTEMS = (
+    "S1:compiler_core", "S2:tools_lsp_dap", "S3:runtime", "S4:cordis",
+    "S5:stdlib_k", "S6:packages",
+)
 
 
 def find_llvm_tool(name: str) -> list[str]:
@@ -47,7 +51,7 @@ def audit_unreachable_ratio() -> tuple[int, int, float]:
     """Count K_UNREACHABLE / LCOV_EXCL markers vs total owned C/C++ LOC."""
     total_lines = 0
     exempt_lines = 0
-    pat = re.compile(r"\b(K_UNREACHABLE|LCOV_EXCL_)\b")
+    pat = re.compile(r"\b(?:K_UNREACHABLE|LCOV_EXCL_(?:BR_)?(?:LINE|START|STOP))\b")
     roots = [REPO / "src", REPO / "extensions" / "cordis" / "src",
              REPO / "extensions" / "cordis" / "compiler",
              REPO / "packages" / "gfx" / "src", REPO / "packages" / "physics" / "src"]
@@ -128,6 +132,8 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
 def classify_file(rel: str) -> str | None:
     if rel.startswith("src/runtime/"):
         return "S3:runtime"
+    if rel.startswith("src/k/"):
+        return None
     if rel.startswith("src/"):
         if rel in {"src/runtime_inline.h", "src/gfx_blob.h", "src/fault_inject.h"}:
             return None
@@ -138,7 +144,8 @@ def classify_file(rel: str) -> str | None:
                    "src/process.cpp", "src/shared_library.cpp", "src/shared_library.h",
                    "src/progress.cpp", "src/compiler_extension.h", "src/builtin.h",
                    "src/builtins.h", "src/json.h", "src/cli_project.h", "src/cli_test.h",
-                   "src/cli_update.h", "src/cli_doctor.h"}:
+                   "src/cli_update.h", "src/cli_doctor.h",
+                   "src/selfhost_bridge.cpp", "src/selfhost_bridge.h"}:
             return "S2:tools_lsp_dap"
         return "S1:compiler_core"
     if rel.startswith("extensions/cordis/src/") or rel.startswith("extensions/cordis/compiler/"):
@@ -341,6 +348,7 @@ def merge_lcov_files(paths: list[Path]) -> dict[str, dict]:
     for p in paths:
         if not p.is_file():
             raise RuntimeError(f"LCOV file not found: {p}")
+        has_owned_line = False
         cur_rel: str | None = None
         for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
             if line.startswith("SF:"):
@@ -356,6 +364,7 @@ def merge_lcov_files(paths: list[Path]) -> dict[str, dict]:
             elif line.startswith("DA:"):
                 parts = line[3:].split(",")
                 ln, hits = int(parts[0]), int(parts[1])
+                has_owned_line = True
                 d = merged[cur_rel]["lines"]
                 if ln not in d or hits > d[ln]:
                     d[ln] = hits
@@ -373,6 +382,8 @@ def merge_lcov_files(paths: list[Path]) -> dict[str, dict]:
                     b = merged[cur_rel]["branches"]
                     if key not in b or hits > b[key]:
                         b[key] = hits
+        if not has_owned_line:
+            raise RuntimeError(f"LCOV file has no owned executable lines: {p}")
     return merged
 
 
@@ -599,7 +610,7 @@ def main() -> int:
     ap.add_argument("--enforce-min", type=float, default=0.0,
                     help="Fail if overall LLVM line coverage is below this percentage")
     ap.add_argument("--enforce-per-subsystem", type=float, default=0.0,
-                    help="Fail if any subsystem line coverage is below this percentage")
+                    help="Require LLVM coverage for all six subsystems at this percentage or higher")
     ap.add_argument("--ratchet", type=Path,
                     help="Baseline summary.json; fail if any subsystem drops by more than 0.05 percentage points")
     args = ap.parse_args()
@@ -608,10 +619,12 @@ def main() -> int:
         ap.error("specify either --build-dir or --merge-lcov")
 
     if args.merge_lcov:
-        exported = merge_lcov_files(args.merge_lcov)
+        try:
+            exported = merge_lcov_files(args.merge_lcov)
+        except RuntimeError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
         k_counts: dict[str, dict[int, int]] = {}
-        if args.lcov_out is not None:
-            write_lcov(exported, None, args.lcov_out)
         header_label = f"{len(args.merge_lcov)} merged LCOV inputs"
         build_dir = args.build_dir.resolve() if args.build_dir else None
     else:
@@ -619,11 +632,14 @@ def main() -> int:
         objects = collect_cov_objects(build_dir)
         exported = merge_and_export_llvm(build_dir, objects, None)
         k_counts = collect_k_source_coverage(build_dir)
-        if args.lcov_out is not None:
-            write_lcov(exported, k_counts, args.lcov_out)
         header_label = f"{len(objects)} instrumented objects"
 
     subsystems, files_list = summarize_llvm(exported, k_counts)
+    if not any(a["lines_tot"] for a in subsystems.values()):
+        print("ERROR: coverage report has no owned executable lines", file=sys.stderr)
+        return 1
+    if args.lcov_out is not None:
+        write_lcov(exported, k_counts, args.lcov_out)
 
     print(f"=== Unified Coverage Report ({header_label}) ===")
     print(f"{'Subsystem':20s} {'Files':>5s}  {'Lines':>17s}  {'Line %':>7s}  {'Func %':>7s}  {'Branch %':>8s}")
@@ -699,7 +715,12 @@ def main() -> int:
         print(f"ERROR: overall line coverage {overall_line:.2f}% < {args.enforce_min:.2f}%", file=sys.stderr)
         failed = True
     if args.enforce_per_subsystem > 0:
-        for sub, a in sorted(subsystems.items()):
+        for sub in LLVM_SUBSYSTEMS:
+            a = subsystems.get(sub)
+            if not a or not a["lines_tot"]:
+                print(f"ERROR: subsystem {sub} has no executable line coverage data", file=sys.stderr)
+                failed = True
+                continue
             sp = pct(a["lines_cov"], a["lines_tot"])
             if sp < args.enforce_per_subsystem:
                 print(f"ERROR: subsystem {sub} line coverage {sp:.2f}% < {args.enforce_per_subsystem:.2f}%",

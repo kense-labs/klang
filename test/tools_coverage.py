@@ -419,6 +419,8 @@ def check_tools_coverage(exe: Path):
             env_nogit["PATH"] = str(root / "empty_path")
             (root / "empty_path").mkdir()
             r = run_k(exe, ["check", str(git_prog)], env=env_nogit)
+            assert r.returncode != 0 and "is not fetched" in r.stderr, r
+            r = run_k(exe, ["check", "--update", str(git_prog)], env=env_nogit)
             assert r.returncode != 0 and "cannot find `git` on PATH" in (r.stdout + r.stderr), r
 
     print("tools_coverage ok")

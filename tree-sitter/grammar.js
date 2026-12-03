@@ -111,7 +111,9 @@ module.exports = grammar({
   extras: $ => [/\s/, /﻿/, $.line_comment, $.block_comment],
 
   // Block comments nest, which a regular token cannot match.
-  externals: $ => [$.block_comment],
+  // `_in_string_guard` suppresses block comments inside string literals, and
+  // `_error_sentinel` disables that suppression during error recovery.
+  externals: $ => [$.block_comment, $._in_string_guard, $._error_sentinel],
 
   supertypes: $ => [$._expression, $._type],
 
@@ -1050,6 +1052,7 @@ module.exports = grammar({
       repeat(choice(
         alias(token.immediate(prec(1, /[^"\\\r\n]+/)), $.string_content),
         $.escape_sequence,
+        $._in_string_guard,
       )),
       token.immediate('"'),
     ),
