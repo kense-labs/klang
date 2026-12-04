@@ -2400,6 +2400,8 @@ recursive fn tc_holds_index_t(tid: u32) -> bool {
 recursive fn tc_holds_plain_ref(tid: u32) -> bool {
     if tid == NO_ID || tc_stopped() { return false; }
     let ti = tid as i64;
+    let tk0 = g_ast_types[ti].kind;
+    if tk0 == TY_INT || tk0 == TY_FLT || tk0 == TY_BOOL || tk0 == TY_VOID || tk0 == TY_FN { return false; }
     if ti < g_tc_hpr_cache.len {
         let cv = g_tc_hpr_cache[ti];
         if cv != 0 { return cv == 2; }
@@ -3707,8 +3709,20 @@ fn tc_stable_ready(tid: u32) -> bool {
     return ok;
 }
 
+fn tc_type_or_loaded_eq(tid: u32, of_id: u32) -> bool {
+    if tid == of_id { return true; }
+    let t = g_ast_types[tid as i64];
+    let o = g_ast_types[of_id as i64];
+    if t.kind != o.kind { return false; }
+    if tc_type_eq(tid, of_id) { return true; }
+    if (t.flags & TYF_CONST) != 0 || (t.kind == TY_INT && t.storage == IS_VARINT) || tc_is_rel_ref(tid) {
+        return tc_loaded_type_eq(tid, of_id);
+    }
+    return false;
+}
+
 recursive fn tc_can_contain_walk(tid: u32, of_id: u32) -> bool {
-    if tc_type_eq(tid, of_id) || tc_loaded_type_eq(tid, of_id) { return true; }
+    if tc_type_or_loaded_eq(tid, of_id) { return true; }
     let t = g_ast_types[tid as i64];
     if t.kind == TY_STRUCT {
         if g_ast_structs[t.sub as i64].is_root { return false; }
@@ -3772,7 +3786,7 @@ recursive fn tc_can_contain(tid: u32, of_id: u32) -> bool {
         tc_pair_put(key, r);
         return r;
     }
-    return tc_can_contain_walk(tid, of_id);
+    return tc_type_or_loaded_eq(tid, of_id);
 }
 
 // ============================================================================
@@ -4042,6 +4056,7 @@ recursive fn tc_alloc_root_components_for(vid: u32, rty_in: u32) {
     }
     g_tc_vars[vid as i64].comps_off = coff;
     g_tc_vars[vid as i64].comps_len = (g_tc_var_ids.len as u32) - coff;
+    if (vd.flags & VF_ISGLOBAL) != 0 { g_tc_glob_ver += 1; }
 }
 
 fn tc_alloc_root_components(vid: u32) {

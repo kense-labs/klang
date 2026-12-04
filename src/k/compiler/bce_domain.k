@@ -70,7 +70,7 @@ const WK_INC:  u8 = 1;
 const WK_DEC:  u8 = 2;
 const WK_SETW: u8 = 4;
 
-// Bellman-Ford / Flow fast open-addressing tables (power of 2)
+// Bellman-Ford / Flow fast open-addressing tables (power of 2, sized for L1D residency)
 const BF_HT_SIZE:  i64 = 1024;
 const BF_HT_MASK:  u64 = 1023;
 const BF_FHT_SIZE: i64 = 512;
@@ -99,6 +99,7 @@ const BVF_REL:      u32 = 16384;
 const BVF_CLS:      u32 = 32768;
 const BVF_CAND:     u32 = 65536;
 const BVF_LELEN:    u32 = 131072;
+const BVF_PL_ULT:   u32 = 262144;
 
 // ============================================================================
 // Core Domain Structs
@@ -181,7 +182,9 @@ struct BcePlace {
     inelem:     bool = false,
     cap:        i64  = -1,
     arr:        u32  = NO_ID,
+    arr_cls:    u32  = 1, // cached bce_ty_cls(arr) for O(1) distinctness without recursion
     next_root:  i32  = -1, // Intrusive list per rootv
+    next_ult:   i32  = -1, // Intrusive list per ultv (when UK_OWNED)
 }
 
 struct BceFieldEntry {
@@ -402,11 +405,23 @@ var g_bf_graph_rebound_tag: u32           = 0;
 var g_bf_graph_seedglobals: bool          = false;
 var g_bf_last_src:          i32           = -1;
 var g_bf_last_rev:          bool          = false;
+var g_bf_last_skip0:        bool          = false;
+var g_bf_d0_fwd:            i64[>..<]     = [];
+var g_bf_d0_rev:            i64[>..<]     = [];
+var g_bf_d0_fwd_valid:      bool          = false;
+var g_bf_d0_rev_valid:      bool          = false;
+var g_bf_d0_has_neg:        bool          = false;
+var g_bm_d0_fwd:            i64[>..<]     = [];
+var g_bm_d0_rev:            i64[>..<]     = [];
 
 // Meet scratch buffers & O(1) hash tables
 var g_bm_phis:      BcePhi[>..<]  = [];
+var g_bm_phi_mask:  u8[>..<]      = [];
 var g_bm_to:        BceBase[>..<] = [];
+var g_bm_to_noniso: BceBase[>..<] = [];
 var g_bm_to_idx:    i32[>..<]     = [];
+var g_bm_ax_from0:  i64[>..<]     = [];
+var g_bm_ax_to0:    i64[>..<]     = [];
 var g_bm_fa:        i64[>..<]     = [];
 var g_bm_fb:        i64[>..<]     = [];
 var g_bm_extra:     BceFact[>..<] = [];
@@ -422,6 +437,17 @@ var g_bm_nb_epoch:  u32           = 0;
 var g_bm_to_ep:     u32[1024]     = [0; 1024];
 var g_bm_to_base:   BceBase[1024] = [BceBase {}; 1024];
 var g_bm_to_epoch:  u32           = 0;
+
+// Structural equivalence classes for O(1) bce_distinct_types
+struct BceTyClsKey {
+    tag: u32 = 0, // (kind << 16) | (akind << 8) | (storage_u8)
+    a:   u32 = 0, // sub_cls / decl / ix_arr
+    b:   u32 = 0, // ix_upto
+}
+
+var g_bce_ty_cls:      u32[>..<]         = []; // 0=uncomputed, 1=fallback(contains NO_ID), >=2=class id
+var g_bce_ty_cls_keys: BceTyClsKey[>..<] = [];
+var g_bce_ty_cls_ht:   i32[>..<]         = []; // open-addressing hash table -> index in g_bce_ty_cls_keys (-1 empty)
 
 // ============================================================================
 // Per-Spec & Whole-Program Dense State
@@ -440,11 +466,20 @@ var g_bce_judging:     u32     = NO_ID;
 var g_bce_spec_ep: u32 = 0;
 
 // Places
-var g_bce_places:      BcePlace[>..<] = [];
-var g_bce_place_paths: i32[>..<]      = [];
-var g_bce_pl_head:     i32[>..<]      = []; // indexed by VarId (valid iff BVF_PL)
-var g_bce_tmp_path:    i32[>..<]      = [];
-var g_bce_tmp_path2:   i32[>..<]      = [];
+var g_bce_places:         BcePlace[>..<] = [];
+var g_bce_place_paths:    i32[>..<]      = [];
+var g_bce_pl_head:        i32[>..<]      = []; // indexed by VarId (valid iff BVF_PL)
+var g_bce_pl_ult_head:    i32[>..<]      = []; // indexed by VarId (valid iff BVF_PL_ULT)
+var g_bce_pl_opaque:      i32[>..<]      = []; // pids with ultkind == UK_OPAQUE
+var g_bce_pl_nonstatic:   i32[>..<]      = []; // pids with ultkind != UK_STATIC
+var g_bce_pl_lenmut_ns:   i32[>..<]      = []; // pids with lenmut && ultkind != UK_STATIC
+var g_bce_pl_slice_ns:    i32[>..<]      = []; // pids with slice && ultkind != UK_STATIC
+var g_bce_pl_readsref_ns: i32[>..<]      = []; // pids with readsref && ultkind != UK_STATIC
+var g_bce_pl_elem_ns:     i32[>..<]      = []; // pids with refcrossed && inelem && ultkind != UK_STATIC
+var g_bce_kill_mark:      u32[>..<]      = []; // per-pid dedup epoch for indexed kills
+var g_bce_kill_ep:        u32            = 0;
+var g_bce_tmp_path:       i32[>..<]      = [];
+var g_bce_tmp_path2:      i32[>..<]      = [];
 
 // Local struct scalar fields
 var g_bce_fields:    BceFieldEntry[>..<] = [];
@@ -566,6 +601,7 @@ fn bce_ensure_var_tables() {
     if g_bce_vf_ep.len < n { g_bce_vf_ep.resize(n, 0); }
     if g_bce_vf_bits.len < n { g_bce_vf_bits.resize(n, 0); }
     if g_bce_pl_head.len < n { g_bce_pl_head.resize(n, -1); }
+    if g_bce_pl_ult_head.len < n { g_bce_pl_ult_head.resize(n, -1); }
     if g_bce_sf_head.len < n { g_bce_sf_head.resize(n, -1); }
     if g_bce_rel_head.len < n { g_bce_rel_head.resize(n, -1); }
     if g_bce_cls_head.len < n { g_bce_cls_head.resize(n, -1); }
@@ -598,6 +634,7 @@ fn bce_ensure_place_marks() {
     while g_bce_ks_k_mark.len < n { g_bce_ks_k_mark.push(0); }
     while g_bce_ks_sh_mark.len < n { g_bce_ks_sh_mark.push(0); }
     while g_bce_ks_rb_mark.len < n { g_bce_ks_rb_mark.push(0); }
+    while g_bce_kill_mark.len < n { g_bce_kill_mark.push(0); }
 }
 
 fn bce_ensure_spec_tables() {
@@ -651,6 +688,9 @@ fn bce_reset_all() {
     g_bf_mht_scans = 0;
     g_bf_graph_valid = false;
     g_bf_last_src = -1;
+    g_bf_d0_fwd_valid = false;
+    g_bf_d0_rev_valid = false;
+    g_bf_d0_has_neg = false;
     g_bf_fht_epoch += 1;
     if g_bf_fht_epoch == 0 {
         var zi: i64 = 0;
@@ -694,6 +734,26 @@ fn bce_reset_all() {
     g_bce_places.clear();
     g_bce_place_paths.clear();
     g_bce_pl_head.clear();
+    g_bce_pl_ult_head.clear();
+    g_bce_pl_opaque.clear();
+    g_bce_pl_nonstatic.clear();
+    g_bce_pl_lenmut_ns.clear();
+    g_bce_pl_slice_ns.clear();
+    g_bce_pl_readsref_ns.clear();
+    g_bce_pl_elem_ns.clear();
+    g_bce_kill_mark.clear();
+    g_bce_kill_ep = 0;
+    g_bf_d0_fwd.clear();
+    g_bf_d0_rev.clear();
+    g_bm_d0_fwd.clear();
+    g_bm_d0_rev.clear();
+    g_bm_phi_mask.clear();
+    g_bm_to_noniso.clear();
+    g_bm_ax_from0.clear();
+    g_bm_ax_to0.clear();
+    g_bce_ty_cls.clear();
+    g_bce_ty_cls_keys.clear();
+    g_bce_ty_cls_ht.clear();
     g_bce_fields.clear();
     g_bce_fieldinvs.clear();
     g_bce_sf_head.clear();
@@ -841,7 +901,7 @@ fn bce_mul_in(a: i64, b: i64) -> bool, i64 {
 }
 
 fn bce_base_eq(a: BceBase, b: BceBase) -> bool {
-    return a.kind == b.kind && a.id == b.id && a.gen == b.gen;
+    return a.id == b.id && a.gen == b.gen && a.kind == b.kind;
 }
 
 fn bce_zero() -> BceBase {
@@ -1035,7 +1095,91 @@ fn bce_index_in_range_by_type(ix_nid: u32) -> bool {
     return lo >= 0 && hi < sz;
 }
 
-recursive fn bce_distinct_types(a_id: u32, b_id: u32) -> bool {
+fn bce_ty_cls_hash(k: BceTyClsKey) -> u64 {
+    var h: u64 = ((k.tag as u64) * 0x9E3779B97F4A7C15) ^ ((k.a as u64) * 0xBF58476D1CE4E5B9) ^ k.b;
+    h = (h ^ (h >> 30)) * 0x94D049BB133111EB;
+    return h ^ (h >> 31);
+}
+
+fn bce_ty_cls_intern(k: BceTyClsKey) -> u32 {
+    if g_bce_ty_cls_ht.len == 0 || (g_bce_ty_cls_keys.len + 1) * 2 >= g_bce_ty_cls_ht.len {
+        let new_n = if g_bce_ty_cls_ht.len == 0 { 512 } else { g_bce_ty_cls_ht.len * 2 };
+        g_bce_ty_cls_ht.clear();
+        var z: i64 = 0;
+        while z < new_n { g_bce_ty_cls_ht.push(-1); z += 1; }
+        let mask = (new_n - 1) as u64;
+        var i: i64 = 0;
+        while i < g_bce_ty_cls_keys.len {
+            var sl = (bce_ty_cls_hash(g_bce_ty_cls_keys[i]) & mask) as i64;
+            while g_bce_ty_cls_ht[sl] >= 0 { sl = (((sl + 1) as u64) & mask) as i64; }
+            g_bce_ty_cls_ht[sl] = i as i32;
+            i += 1;
+        }
+    }
+    let mask = (g_bce_ty_cls_ht.len - 1) as u64;
+    var sl = (bce_ty_cls_hash(k) & mask) as i64;
+    while true {
+        let idx = g_bce_ty_cls_ht[sl];
+        if idx < 0 {
+            let nid = g_bce_ty_cls_keys.len as i32;
+            g_bce_ty_cls_keys.push(k);
+            g_bce_ty_cls_ht[sl] = nid;
+            return (nid + 2) as u32;
+        }
+        let ex = g_bce_ty_cls_keys[idx as i64];
+        if ex.tag == k.tag && ex.a == k.a && ex.b == k.b {
+            return (idx + 2) as u32;
+        }
+        sl = (((sl + 1) as u64) & mask) as i64;
+    }
+    return 1;
+}
+
+recursive fn bce_ty_cls(tid: u32) -> u32 {
+    if tid == NO_ID || tid >= g_ast_types.len { return 1; }
+    let ti = tid as i64;
+    if ti < g_bce_ty_cls.len {
+        let cached = g_bce_ty_cls[ti];
+        if cached != 0 { return cached; }
+    } else {
+        let want = g_ast_types.len;
+        while g_bce_ty_cls.len < want { g_bce_ty_cls.push(0); }
+    }
+    let t = g_ast_types[ti];
+    var res: u32 = 1;
+    if t.kind == TY_INT {
+        let ix = if (t.flags & TYF_HAS_IX) != 0 { 1 as u32 } else { 0 as u32 };
+        let tag: u32 = ((TY_INT as u32) << 16) | (ix << 8) | (t.storage as u8);
+        let xa = if ix != 0 { bce_ix_arr(tid) } else { 0 };
+        let xu = if ix != 0 { if bce_ix_upto(tid) { 1 as u32 } else { 0 as u32 } } else { 0 };
+        res = bce_ty_cls_intern(BceTyClsKey { tag: tag, a: xa, b: xu });
+    } else if t.kind == TY_FLT {
+        let tag: u32 = ((TY_FLT as u32) << 16) | (t.storage as u8);
+        res = bce_ty_cls_intern(BceTyClsKey { tag: tag, a: 0, b: 0 });
+    } else if t.kind == TY_STRUCT || t.kind == TY_ENUM {
+        let tag: u32 = (t.kind as u32) << 16;
+        res = bce_ty_cls_intern(BceTyClsKey { tag: tag, a: t.sub, b: 0 });
+    } else if t.kind == TY_ARRAY {
+        let sc = bce_ty_cls(t.sub);
+        if sc >= 2 {
+            let tag: u32 = ((TY_ARRAY as u32) << 16) | ((t.akind as u32) << 8);
+            res = bce_ty_cls_intern(BceTyClsKey { tag: tag, a: sc, b: 0 });
+        }
+    } else if t.kind == TY_SLICE || t.kind == TY_REF {
+        let sc = bce_ty_cls(t.sub);
+        if sc >= 2 {
+            let tag: u32 = (t.kind as u32) << 16;
+            res = bce_ty_cls_intern(BceTyClsKey { tag: tag, a: sc, b: 0 });
+        }
+    } else {
+        let tag: u32 = (t.kind as u32) << 16;
+        res = bce_ty_cls_intern(BceTyClsKey { tag: tag, a: 0, b: 0 });
+    }
+    g_bce_ty_cls[ti] = res;
+    return res;
+}
+
+recursive fn bce_distinct_types_slow(a_id: u32, b_id: u32) -> bool {
     if a_id == b_id || a_id == NO_ID || b_id == NO_ID { return false; }
     let a = g_ast_types[a_id as i64];
     let b = g_ast_types[b_id as i64];
@@ -1053,12 +1197,20 @@ recursive fn bce_distinct_types(a_id: u32, b_id: u32) -> bool {
     if a.kind == TY_STRUCT { return a.sub != b.sub; }
     if a.kind == TY_ENUM { return a.sub != b.sub; }
     if a.kind == TY_ARRAY {
-        return a.akind != b.akind || bce_distinct_types(a.sub, b.sub);
+        return a.akind != b.akind || bce_distinct_types_slow(a.sub, b.sub);
     }
     if a.kind == TY_SLICE || a.kind == TY_REF {
-        return bce_distinct_types(a.sub, b.sub);
+        return bce_distinct_types_slow(a.sub, b.sub);
     }
     return false;
+}
+
+fn bce_distinct_types(a_id: u32, b_id: u32) -> bool {
+    if a_id == b_id || a_id == NO_ID || b_id == NO_ID { return false; }
+    let ca = bce_ty_cls(a_id);
+    let cb = bce_ty_cls(b_id);
+    if ca >= 2 && cb >= 2 { return ca != cb; }
+    return bce_distinct_types_slow(a_id, b_id);
 }
 
 recursive fn bce_holds_len(tid: u32, refs: bool, lens: bool, depth: i32) -> bool {
@@ -1126,10 +1278,13 @@ fn bce_gen_get(arr: const BceGen[:], id: i32) -> i32 {
 fn bce_bf_invalidate() {
     g_bf_graph_valid = false;
     g_bf_last_src = -1;
+    g_bf_d0_fwd_valid = false;
+    g_bf_d0_rev_valid = false;
+    g_bf_d0_has_neg = false;
 }
 
 fn bce_gen_set(arr: BceGen[>..<]&, id: i32, gen: i32) {
-    bce_bf_invalidate();
+    if g_bce_lelen_pool.len > 0 { bce_bf_invalidate(); }
     var lo: i64 = 0;
     var hi = arr.len;
     while lo < hi {
@@ -1228,7 +1383,7 @@ fn bce_pgen_get(pid: i32) -> i32 {
 }
 
 fn bce_pgen_set(pid: i32, gen: i32) {
-    bce_bf_invalidate();
+    if g_bce_indexarr_list.len > 0 || g_bce_lelen_pool.len > 0 { bce_bf_invalidate(); }
     let pi = pid as i64;
     if pi >= g_bf_pgen_ep.len {
         let need = if g_bce_places.len > pi + 1 { g_bce_places.len } else { pi + 1 };
@@ -1342,7 +1497,7 @@ fn bce_fht_find(l: BceBase, r: BceBase) -> i64 {
     let n = g_bf_facts.len;
     if n == 0 { return -1; }
     if g_bf_fht_dirty {
-        if n <= 24 || g_bf_fht_scans < 2 {
+        if n <= 6 || g_bf_fht_scans < 1 {
             g_bf_fht_scans += 1;
             var i: i64 = 0;
             while i < n {
@@ -1529,7 +1684,7 @@ fn bce_mentioned(b: BceBase) -> bool {
     let n = g_bf_facts.len;
     if n == 0 { return false; }
     if g_bf_mht_dirty {
-        if n <= 32 || g_bf_mht_scans < 3 {
+        if n <= 6 || g_bf_mht_scans < 1 {
             g_bf_mht_scans += 1;
             var i: i64 = 0;
             while i < n {
@@ -1716,6 +1871,7 @@ fn bce_bf_hash(b: BceBase) -> u64 {
 }
 
 fn bce_bf_add_node(b: BceBase) -> i32 {
+    if b.kind == BK_ZERO && g_bf_nodes.len > 0 { return 0; }
     if g_bf_nodes.len < 700 {
         var slot = bce_bf_hash(b);
         var probes: i64 = 0;
@@ -1747,6 +1903,7 @@ fn bce_bf_add_node(b: BceBase) -> i32 {
 }
 
 fn bce_bf_find_node(b: BceBase) -> i32 {
+    if b.kind == BK_ZERO && g_bf_nodes.len > 0 { return 0; }
     if g_bf_nodes.len < 700 {
         var slot = bce_bf_hash(b);
         var probes: i64 = 0;
@@ -1771,6 +1928,9 @@ fn bce_bf_find_node(b: BceBase) -> i32 {
 fn bce_bf_build_graph(l: BceBase, to: const BceBase[:], build_fwd: bool, build_rev: bool) -> i32 {
     g_bf_graph_valid = false;
     g_bf_last_src = -1;
+    g_bf_d0_fwd_valid = false;
+    g_bf_d0_rev_valid = false;
+    g_bf_d0_has_neg = false;
     g_bf_nodes.clear();
     g_bf_edges.clear();
     g_bf_ht_epoch += 1;
@@ -1938,9 +2098,60 @@ fn bce_bf_dist_get(idx: i32) -> i64 {
     return BCE_INF;
 }
 
-// Layered worklist Bellman-Ford from `src_idx` on the already-built adjacency list.
-// Uses O(1) epoch-stamped dist table so sparse relaxations touch only reachable nodes.
-fn bce_bf_relax_from(src_idx: i32, rev: bool) {
+fn bce_bf_step_fwd(cur_q: const i32[:], nxt_q: i32[>..<]&, dep: u32, iep: u32, skip_zero: bool) {
+    nxt_q.clear();
+    let qlen = cur_q.len;
+    var qi: i64 = 0;
+    while qi < qlen {
+        let u = cur_q[qi] as i64;
+        qi += 1;
+        let du = g_bf_dist[u];
+        var e = g_bf_fwd_head[u];
+        while e >= 0 {
+            let v = g_bf_fwd_to[e as i64] as i64;
+            let nd = bce_sat_add(du, g_bf_fwd_w[e as i64]);
+            if g_bf_dist_ep[v] != dep || nd < g_bf_dist[v] {
+                g_bf_dist_ep[v] = dep;
+                g_bf_dist[v] = nd;
+                if !(skip_zero && v == 0) && g_bf_inq_ep[v] != iep {
+                    g_bf_inq_ep[v] = iep;
+                    nxt_q.push(v as i32);
+                }
+            }
+            e = g_bf_fwd_next[e as i64];
+        }
+    }
+}
+
+fn bce_bf_step_rev(cur_q: const i32[:], nxt_q: i32[>..<]&, dep: u32, iep: u32, skip_zero: bool) {
+    nxt_q.clear();
+    let qlen = cur_q.len;
+    var qi: i64 = 0;
+    while qi < qlen {
+        let u = cur_q[qi] as i64;
+        qi += 1;
+        let du = g_bf_dist[u];
+        var e = g_bf_rev_head[u];
+        while e >= 0 {
+            let v = g_bf_rev_to[e as i64] as i64;
+            let nd = bce_sat_add(du, g_bf_rev_w[e as i64]);
+            if g_bf_dist_ep[v] != dep || nd < g_bf_dist[v] {
+                g_bf_dist_ep[v] = dep;
+                g_bf_dist[v] = nd;
+                if !(skip_zero && v == 0) && g_bf_inq_ep[v] != iep {
+                    g_bf_inq_ep[v] = iep;
+                    nxt_q.push(v as i32);
+                }
+            }
+            e = g_bf_rev_next[e as i64];
+        }
+    }
+}
+
+// Zero-copy ping-pong layered Bellman-Ford from `src_idx` on the already-built adjacency list.
+// When `skip_zero` is true, node 0 (`BK_ZERO`, hub of all axiom bounds) is reached but never
+// expanded; exact shortest paths through 0 are combined in O(1) via precomputed dist(0, *).
+fn bce_bf_relax_from_ex(src_idx: i32, rev: bool, skip_zero: bool) {
     let ncnt = g_bf_nodes.len;
     while g_bf_dist.len < ncnt { g_bf_dist.push(BCE_INF); }
     while g_bf_dist_ep.len < ncnt { g_bf_dist_ep.push(0); }
@@ -1952,79 +2163,93 @@ fn bce_bf_relax_from(src_idx: i32, rev: bool) {
         g_bf_dist_epoch = 1;
     }
     let dep = g_bf_dist_epoch;
-    g_bf_dist_ep[src_idx as i64] = dep;
-    g_bf_dist[src_idx as i64] = 0;
+    let si = src_idx as i64;
+    g_bf_dist_ep[si] = dep;
+    g_bf_dist[si] = 0;
+    if skip_zero && src_idx == 0 { return; }
+    if !rev {
+        if g_bf_fwd_head[si] < 0 { return; }
+    } else {
+        if g_bf_rev_head[si] < 0 { return; }
+    }
 
     g_bf_q0.clear();
     g_bf_q0.push(src_idx);
+    var from_q1 = false;
     var round: i64 = 0;
     if !rev {
-        while round < ncnt && g_bf_q0.len > 0 {
+        while round < ncnt {
+            if (if from_q1 { g_bf_q1.len } else { g_bf_q0.len }) == 0 { break; }
             g_bf_inq_epoch += 1;
             if g_bf_inq_epoch == 0 {
                 var z: i64 = 0;
                 while z < g_bf_inq_ep.len { g_bf_inq_ep[z] = 0; z += 1; }
                 g_bf_inq_epoch = 1;
             }
-            g_bf_q1.clear();
-            var qi: i64 = 0;
-            while qi < g_bf_q0.len {
-                let u = g_bf_q0[qi] as i64;
-                let du = g_bf_dist[u];
-                var e = g_bf_fwd_head[u];
-                while e >= 0 {
-                    let v = g_bf_fwd_to[e as i64] as i64;
-                    let nd = bce_sat_add(du, g_bf_fwd_w[e as i64]);
-                    if g_bf_dist_ep[v] != dep || nd < g_bf_dist[v] {
-                        g_bf_dist_ep[v] = dep;
-                        g_bf_dist[v] = nd;
-                        if g_bf_inq_ep[v] != g_bf_inq_epoch {
-                            g_bf_inq_ep[v] = g_bf_inq_epoch;
-                            g_bf_q1.push(v as i32);
-                        }
-                    }
-                    e = g_bf_fwd_next[e as i64];
-                }
-                qi += 1;
+            if from_q1 {
+                bce_bf_step_fwd(g_bf_q1[..], g_bf_q0, dep, g_bf_inq_epoch, skip_zero);
+            } else {
+                bce_bf_step_fwd(g_bf_q0[..], g_bf_q1, dep, g_bf_inq_epoch, skip_zero);
             }
-            g_bf_q0.clear();
-            g_bf_q0.append(g_bf_q1[..]);
+            from_q1 = !from_q1;
             round += 1;
         }
     } else {
-        while round < ncnt && g_bf_q0.len > 0 {
+        while round < ncnt {
+            if (if from_q1 { g_bf_q1.len } else { g_bf_q0.len }) == 0 { break; }
             g_bf_inq_epoch += 1;
             if g_bf_inq_epoch == 0 {
                 var z: i64 = 0;
                 while z < g_bf_inq_ep.len { g_bf_inq_ep[z] = 0; z += 1; }
                 g_bf_inq_epoch = 1;
             }
-            g_bf_q1.clear();
-            var qi: i64 = 0;
-            while qi < g_bf_q0.len {
-                let u = g_bf_q0[qi] as i64;
-                let du = g_bf_dist[u];
-                var e = g_bf_rev_head[u];
-                while e >= 0 {
-                    let v = g_bf_rev_to[e as i64] as i64;
-                    let nd = bce_sat_add(du, g_bf_rev_w[e as i64]);
-                    if g_bf_dist_ep[v] != dep || nd < g_bf_dist[v] {
-                        g_bf_dist_ep[v] = dep;
-                        g_bf_dist[v] = nd;
-                        if g_bf_inq_ep[v] != g_bf_inq_epoch {
-                            g_bf_inq_ep[v] = g_bf_inq_epoch;
-                            g_bf_q1.push(v as i32);
-                        }
-                    }
-                    e = g_bf_rev_next[e as i64];
-                }
-                qi += 1;
+            if from_q1 {
+                bce_bf_step_rev(g_bf_q1[..], g_bf_q0, dep, g_bf_inq_epoch, skip_zero);
+            } else {
+                bce_bf_step_rev(g_bf_q0[..], g_bf_q1, dep, g_bf_inq_epoch, skip_zero);
             }
-            g_bf_q0.clear();
-            g_bf_q0.append(g_bf_q1[..]);
+            from_q1 = !from_q1;
             round += 1;
         }
     }
+}
+
+fn bce_bf_relax_from(src_idx: i32, rev: bool) {
+    bce_bf_relax_from_ex(src_idx, rev, false);
+}
+
+fn bce_bf_ensure_d0_fwd() {
+    if g_bf_d0_fwd_valid { return; }
+    bce_bf_relax_from_ex(0, false, false);
+    g_bf_last_src = 0;
+    g_bf_last_rev = false;
+    g_bf_last_skip0 = false;
+    if bce_bf_dist_get(0) < 0 { g_bf_d0_has_neg = true; }
+    let ncnt = g_bf_nodes.len;
+    g_bf_d0_fwd.clear();
+    var i: i64 = 0;
+    while i < ncnt {
+        g_bf_d0_fwd.push(bce_bf_dist_get(i as i32));
+        i += 1;
+    }
+    g_bf_d0_fwd_valid = true;
+}
+
+fn bce_bf_ensure_d0_rev() {
+    if g_bf_d0_rev_valid { return; }
+    bce_bf_relax_from_ex(0, true, false);
+    g_bf_last_src = 0;
+    g_bf_last_rev = true;
+    g_bf_last_skip0 = false;
+    if bce_bf_dist_get(0) < 0 { g_bf_d0_has_neg = true; }
+    let ncnt = g_bf_nodes.len;
+    g_bf_d0_rev.clear();
+    var i: i64 = 0;
+    while i < ncnt {
+        g_bf_d0_rev.push(bce_bf_dist_get(i as i32));
+        i += 1;
+    }
+    g_bf_d0_rev_valid = true;
 }
 
 fn bce_bf_ensure_base_graph() {
@@ -2165,48 +2390,77 @@ fn bce_is_isolated_leaf(b: BceBase) -> bool {
 
 fn bce_dist(l: BceBase, r: BceBase) -> i64 {
     if bce_base_eq(l, r) { return 0; }
+    // O(1) zero-out-degree / zero-in-degree instant reject before building Bellman-Ford graph
+    if l.kind != BK_ZERO && !bce_mentioned(l) && bce_is_isolated_leaf(l) && bce_axiom_to_zero(l) == BCE_INF {
+        return BCE_INF;
+    }
+    if r.kind != BK_ZERO && !bce_mentioned(r) && bce_is_isolated_leaf(r) && bce_axiom_from_zero(r) == BCE_INF {
+        return BCE_INF;
+    }
+    if g_bf_facts.len == 0 && bce_is_isolated_leaf(l) && bce_is_isolated_leaf(r) {
+        if l.kind == BK_ZERO { return bce_axiom_from_zero(r); }
+        if r.kind == BK_ZERO { return bce_axiom_to_zero(l); }
+        let wl0 = bce_axiom_to_zero(l);
+        if wl0 == BCE_INF { return BCE_INF; }
+        let w0r = bce_axiom_from_zero(r);
+        if w0r == BCE_INF { return BCE_INF; }
+        return bce_sat_add(wl0, w0r);
+    }
     bce_bf_ensure_base_graph();
     let li = bce_bf_find_node(l);
     let ri = bce_bf_find_node(r);
     if li >= 0 && ri >= 0 {
-        if g_bf_last_src != li || g_bf_last_rev {
-            bce_bf_relax_from(li, false);
+        if li == 0 {
+            bce_bf_ensure_d0_fwd();
+            return g_bf_d0_fwd[ri as i64];
+        }
+        if ri == 0 {
+            bce_bf_ensure_d0_rev();
+            return g_bf_d0_rev[li as i64];
+        }
+        bce_bf_ensure_d0_fwd();
+        if !g_bf_d0_has_neg {
+            if g_bf_last_src != li || g_bf_last_rev || !g_bf_last_skip0 {
+                bce_bf_relax_from_ex(li, false, true);
+                g_bf_last_src = li;
+                g_bf_last_rev = false;
+                g_bf_last_skip0 = true;
+            }
+            var d = bce_bf_dist_get(ri);
+            let d_l0 = bce_bf_dist_get(0);
+            let d_0r = g_bf_d0_fwd[ri as i64];
+            if d_l0 != BCE_INF && d_0r != BCE_INF {
+                let via0 = bce_sat_add(d_l0, d_0r);
+                if via0 < d { d = via0; }
+            }
+            return d;
+        }
+        if g_bf_last_src != li || g_bf_last_rev || g_bf_last_skip0 {
+            bce_bf_relax_from_ex(li, false, false);
             g_bf_last_src = li;
             g_bf_last_rev = false;
+            g_bf_last_skip0 = false;
         }
         return bce_bf_dist_get(ri);
     }
     if li >= 0 && bce_is_isolated_leaf(r) {
         let w0r = bce_axiom_from_zero(r);
         if w0r == BCE_INF { return BCE_INF; }
-        if g_bf_last_src != li || g_bf_last_rev {
-            bce_bf_relax_from(li, false);
-            g_bf_last_src = li;
-            g_bf_last_rev = false;
-        }
-        let d_l0 = bce_bf_dist_get(0);
-        if d_l0 >= 0 { return bce_sat_add(d_l0, w0r); }
+        bce_bf_ensure_d0_rev();
+        let d_l0 = g_bf_d0_rev[li as i64];
+        if d_l0 != BCE_INF && !g_bf_d0_has_neg { return bce_sat_add(d_l0, w0r); }
     } else if ri >= 0 && bce_is_isolated_leaf(l) {
         let wl0 = bce_axiom_to_zero(l);
         if wl0 == BCE_INF { return BCE_INF; }
-        if g_bf_last_src != 0 || g_bf_last_rev {
-            bce_bf_relax_from(0, false);
-            g_bf_last_src = 0;
-            g_bf_last_rev = false;
-        }
-        let d_00 = bce_bf_dist_get(0);
-        if d_00 >= 0 { return bce_sat_add(wl0, bce_bf_dist_get(ri)); }
+        bce_bf_ensure_d0_fwd();
+        if !g_bf_d0_has_neg { return bce_sat_add(wl0, g_bf_d0_fwd[ri as i64]); }
     } else if bce_is_isolated_leaf(l) && bce_is_isolated_leaf(r) {
         let wl0 = bce_axiom_to_zero(l);
         if wl0 == BCE_INF { return BCE_INF; }
         let w0r = bce_axiom_from_zero(r);
         if w0r == BCE_INF { return BCE_INF; }
-        if g_bf_last_src != 0 || g_bf_last_rev {
-            bce_bf_relax_from(0, false);
-            g_bf_last_src = 0;
-            g_bf_last_rev = false;
-        }
-        if bce_bf_dist_get(0) >= 0 { return bce_sat_add(wl0, w0r); }
+        bce_bf_ensure_d0_fwd();
+        if !g_bf_d0_has_neg { return bce_sat_add(wl0, w0r); }
     }
     g_bf_to_buf.clear();
     g_bf_to_buf.push(r);
@@ -2288,17 +2542,11 @@ fn bce_bounds_of(t: BceTerm) -> BceIval {
     bce_bf_ensure_base_graph();
     var tb_idx = bce_bf_find_node(t.b);
     if tb_idx >= 0 {
-        if g_bf_last_src != tb_idx || g_bf_last_rev {
-            bce_bf_relax_from(tb_idx, false);
-            g_bf_last_src = tb_idx;
-            g_bf_last_rev = false;
-        }
-        let up = bce_bf_dist_get(0);
+        bce_bf_ensure_d0_rev();
+        let up = g_bf_d0_rev[tb_idx as i64];
         if up == BCE_INF { return BceIval {}; }
-        bce_bf_relax_from(tb_idx, true);
-        g_bf_last_src = tb_idx;
-        g_bf_last_rev = true;
-        let dn = bce_bf_dist_get(0);
+        bce_bf_ensure_d0_fwd();
+        let dn = g_bf_d0_fwd[tb_idx as i64];
         if dn == BCE_INF { return BceIval {}; }
         let hi = bce_sat_add(up, t.off);
         let lo = bce_sat_add(bce_sat_sub(0, dn), t.off);
@@ -2311,12 +2559,8 @@ fn bce_bounds_of(t: BceTerm) -> BceIval {
         if up == BCE_INF { return BceIval {}; }
         let dn = bce_axiom_from_zero(t.b);
         if dn == BCE_INF { return BceIval {}; }
-        if g_bf_last_src != 0 || g_bf_last_rev {
-            bce_bf_relax_from(0, false);
-            g_bf_last_src = 0;
-            g_bf_last_rev = false;
-        }
-        if bce_bf_dist_get(0) >= 0 {
+        bce_bf_ensure_d0_fwd();
+        if !g_bf_d0_has_neg {
             let hi = bce_sat_add(up, t.off);
             let lo = bce_sat_add(bce_sat_sub(0, dn), t.off);
             if hi == BCE_INF || lo == BCE_INF || hi > BCE_CCAP || lo < -BCE_CCAP { return BceIval {}; }
@@ -2565,7 +2809,12 @@ fn bce_intern_place(root: u32, path: const i32[:], tid: u32, arr: u32,
     let isarr = t.kind == TY_ARRAY;
     let sz = if isarr && t.akind == AK_LIMITED { bce_arr_size(tid) } else { -1 };
     let prev = if bce_vf_has(root, BVF_PL) { g_bce_pl_head[root as i64] } else { -1 };
+    let has_ult = ultkind == UK_OWNED && ultv != NO_ID && ultv < g_bce_pl_ult_head.len;
+    let prev_ult = if has_ult && bce_vf_has(ultv, BVF_PL_ULT) { g_bce_pl_ult_head[ultv as i64] } else { -1 };
     let pid = g_bce_places.len as i32;
+    let lenmut = isarr && t.akind != AK_VAR;
+    let isslice = !isarr;
+    let inelem = !isarr || (t.akind != AK_GROW && t.akind != AK_GROWSHRINK);
     g_bce_places.push(BcePlace {
         rootv:      root,
         path_off:   poff,
@@ -2574,15 +2823,29 @@ fn bce_intern_place(root: u32, path: const i32[:], tid: u32, arr: u32,
         ultkind:    ultkind,
         refcrossed: refcrossed,
         readsref:   readsref,
-        lenmut:     isarr && t.akind != AK_VAR,
-        slice:      !isarr,
-        inelem:     !isarr || (t.akind != AK_GROW && t.akind != AK_GROWSHRINK),
+        lenmut:     lenmut,
+        slice:      isslice,
+        inelem:     inelem,
         cap:        if sz >= 0 { sz } else { -1 },
         arr:        arr,
+        arr_cls:    if arr != NO_ID { bce_ty_cls(arr) } else { 1 },
         next_root:  prev,
+        next_ult:   prev_ult,
     });
     g_bce_pl_head[root as i64] = pid;
     let _ = bce_vf_set(root, BVF_PL);
+    if has_ult {
+        g_bce_pl_ult_head[ultv as i64] = pid;
+        let _ = bce_vf_set(ultv, BVF_PL_ULT);
+    }
+    if ultkind != UK_STATIC {
+        g_bce_pl_nonstatic.push(pid);
+        if ultkind == UK_OPAQUE { g_bce_pl_opaque.push(pid); }
+        if lenmut { g_bce_pl_lenmut_ns.push(pid); }
+        if isslice { g_bce_pl_slice_ns.push(pid); }
+        if readsref { g_bce_pl_readsref_ns.push(pid); }
+        if refcrossed && inelem { g_bce_pl_elem_ns.push(pid); }
+    }
     bce_ensure_place_marks();
     return pid;
 }
@@ -3062,17 +3325,96 @@ fn bce_affected_by_write(ppid: i32, recvpid: i32, tk: u8, tu: u32, chainroot: u3
     return bce_reach(p.rootv) || (if p.ultkind == UK_OWNED { bce_reach(p.ultv) } else { true });
 }
 
+fn bce_other_array_cls(pid: i32, only: u32, only_cls: u32) -> bool {
+    if only == NO_ID { return false; }
+    let p = g_bce_places[pid as i64];
+    if p.arr == NO_ID { return false; }
+    if p.arr == only { return false; }
+    if p.arr_cls >= 2 && only_cls >= 2 { return p.arr_cls != only_cls; }
+    return bce_distinct_types_slow(p.arr, only);
+}
+
 fn bce_other_array(pid: i32, only: u32) -> bool {
     if only == NO_ID { return false; }
-    let arr = g_bce_places[pid as i64].arr;
-    return arr != NO_ID && bce_distinct_types(arr, only);
+    let p = g_bce_places[pid as i64];
+    if p.arr == NO_ID || p.arr == only { return false; }
+    let oc = bce_ty_cls(only);
+    if p.arr_cls >= 2 && oc >= 2 { return p.arr_cls != oc; }
+    return bce_distinct_types_slow(p.arr, only);
+}
+
+fn bce_next_kill_ep() -> u32 {
+    g_bce_kill_ep += 1;
+    if g_bce_kill_ep == 0 {
+        var z: i64 = 0;
+        while z < g_bce_kill_mark.len { g_bce_kill_mark[z] = 0; z += 1; }
+        g_bce_kill_ep = 1;
+    }
+    return g_bce_kill_ep;
 }
 
 fn bce_storage_write_kill(tk: u8, tu: u32, chainroot: u32, only: u32) {
     bce_note_storage(bce_ult_target(tk, tu));
+    if g_bce_pl_nonstatic.len == 0 { return; }
+    if tk == UK_OWNED {
+        let ep = bce_next_kill_ep();
+        if chainroot != NO_ID && bce_vf_has(chainroot, BVF_PL) {
+            var cur = g_bce_pl_head[chainroot as i64];
+            while cur >= 0 {
+                let p = g_bce_places[cur as i64];
+                if g_bce_kill_mark[cur as i64] != ep {
+                    g_bce_kill_mark[cur as i64] = ep;
+                    if p.ultkind != UK_STATIC && !bce_other_array(cur, only) {
+                        bce_bump_place(cur, 0, false);
+                    }
+                }
+                cur = p.next_root;
+            }
+        }
+        if tu != NO_ID && tu != chainroot && bce_vf_has(tu, BVF_PL) {
+            var cur = g_bce_pl_head[tu as i64];
+            while cur >= 0 {
+                let p = g_bce_places[cur as i64];
+                if g_bce_kill_mark[cur as i64] != ep {
+                    g_bce_kill_mark[cur as i64] = ep;
+                    if p.ultkind != UK_STATIC && !bce_other_array(cur, only) {
+                        bce_bump_place(cur, 0, false);
+                    }
+                }
+                cur = p.next_root;
+            }
+        }
+        if tu != NO_ID && bce_vf_has(tu, BVF_PL_ULT) {
+            var cur = g_bce_pl_ult_head[tu as i64];
+            while cur >= 0 {
+                let p = g_bce_places[cur as i64];
+                if g_bce_kill_mark[cur as i64] != ep {
+                    g_bce_kill_mark[cur as i64] = ep;
+                    if !bce_other_array(cur, only) {
+                        bce_bump_place(cur, 0, false);
+                    }
+                }
+                cur = p.next_ult;
+            }
+        }
+        if g_bce_pl_opaque.len > 0 && bce_reach(tu) {
+            var oi: i64 = 0;
+            while oi < g_bce_pl_opaque.len {
+                let pid = g_bce_pl_opaque[oi];
+                if g_bce_kill_mark[pid as i64] != ep {
+                    g_bce_kill_mark[pid as i64] = ep;
+                    if !bce_other_array(pid, only) && !bce_handed_apart(pid, tu) {
+                        bce_bump_place(pid, 0, false);
+                    }
+                }
+                oi += 1;
+            }
+        }
+        return;
+    }
     var i: i64 = 0;
-    while i < g_bce_places.len {
-        let pid = i as i32;
+    while i < g_bce_pl_nonstatic.len {
+        let pid = g_bce_pl_nonstatic[i];
         if !bce_other_array(pid, only) && bce_affected_by_write(pid, -1, tk, tu, chainroot) {
             bce_bump_place(pid, 0, false);
         }
@@ -3083,10 +3425,11 @@ fn bce_storage_write_kill(tk: u8, tu: u32, chainroot: u32, only: u32) {
 fn bce_slot_write_kill(tk: u8, tu: u32) {
     if tk == UK_STATIC { return; }
     bce_note_storage(bce_ult_target(tk, tu));
+    if g_bce_pl_slice_ns.len == 0 { return; }
     var i: i64 = 0;
-    while i < g_bce_places.len {
-        let pid = i as i32;
-        if g_bce_places[i].slice && bce_affected_by_write(pid, -1, tk, tu, NO_ID) {
+    while i < g_bce_pl_slice_ns.len {
+        let pid = g_bce_pl_slice_ns[i];
+        if bce_affected_by_write(pid, -1, tk, tu, NO_ID) {
             bce_bump_place(pid, 0, false);
         }
         i += 1;
@@ -3095,10 +3438,13 @@ fn bce_slot_write_kill(tk: u8, tu: u32) {
 
 fn bce_rebind_kill(root: u32) {
     bce_note_storage(bce_owner_target(root));
-    var i: i64 = 0;
-    while i < g_bce_places.len {
-        if g_bce_places[i].rootv == root { bce_bump_place(i as i32, 0, true); }
-        i += 1;
+    if bce_vf_has(root, BVF_PL) {
+        var cur = g_bce_pl_head[root as i64];
+        while cur >= 0 {
+            let nxt = g_bce_places[cur as i64].next_root;
+            bce_bump_place(cur, 0, true);
+            cur = nxt;
+        }
     }
     var w: i64 = 0;
     var r: i64 = 0;
@@ -3127,10 +3473,11 @@ fn bce_rebind_kill(root: u32) {
 fn bce_ref_slot_write_kill(tk: u8, tu: u32, chainroot: u32) {
     if tk == UK_STATIC { return; }
     bce_note_storage(bce_ult_target(tk, tu));
+    if g_bce_pl_readsref_ns.len == 0 { return; }
     var i: i64 = 0;
-    while i < g_bce_places.len {
-        let pid = i as i32;
-        if g_bce_places[i].readsref && bce_affected_by_write(pid, -1, tk, tu, chainroot) {
+    while i < g_bce_pl_readsref_ns.len {
+        let pid = g_bce_pl_readsref_ns[i];
+        if bce_affected_by_write(pid, -1, tk, tu, chainroot) {
             bce_bump_place(pid, 0, false);
         }
         i += 1;
@@ -3140,11 +3487,11 @@ fn bce_ref_slot_write_kill(tk: u8, tu: u32, chainroot: u32) {
 fn bce_element_write_kill(tk: u8, tu: u32) {
     if tk == UK_STATIC { return; }
     bce_note_storage(bce_ult_target(tk, tu));
+    if g_bce_pl_elem_ns.len == 0 { return; }
     var i: i64 = 0;
-    while i < g_bce_places.len {
-        let p = g_bce_places[i];
-        let pid = i as i32;
-        if p.refcrossed && p.inelem && bce_affected_by_write(pid, -1, tk, tu, NO_ID) {
+    while i < g_bce_pl_elem_ns.len {
+        let pid = g_bce_pl_elem_ns[i];
+        if bce_affected_by_write(pid, -1, tk, tu, NO_ID) {
             bce_bump_place(pid, 0, false);
         }
         i += 1;
@@ -3203,19 +3550,56 @@ fn bce_grow_shrink_kill(recv: u32, dir: i32, exact: i64, alloc: bool) -> i32 {
         bce_element_lval_kill(recv);
         return -1;
     }
-    var i: i64 = 0;
-    while i < g_bce_places.len {
-        let p = g_bce_places[i];
-        let ipid = i as i32;
-        if p.lenmut {
-            if ipid == pid || !bce_distinct_types(p.arr, rt) {
-                if bce_affected_by_write(ipid, pid, UK_OPAQUE, NO_ID, NO_ID) {
-                    if ipid == pid && exact != BCE_MIN_I64 { bce_exact_len_step(pid, exact); }
-                    else { bce_bump_place(ipid, dir, false); }
+    if g_bce_pl_lenmut_ns.len > 0 {
+        let rt_cls = if rt != NO_ID { bce_ty_cls(rt) } else { 1 };
+        if pid >= 0 && g_bce_places[pid as i64].ultkind == UK_OWNED {
+            let r = g_bce_places[pid as i64];
+            let ep = bce_next_kill_ep();
+            g_bce_kill_mark[pid as i64] = ep;
+            if r.lenmut {
+                if exact != BCE_MIN_I64 { bce_exact_len_step(pid, exact); }
+                else { bce_bump_place(pid, dir, false); }
+            }
+            if r.ultv != NO_ID && bce_vf_has(r.ultv, BVF_PL_ULT) {
+                var cur = g_bce_pl_ult_head[r.ultv as i64];
+                while cur >= 0 {
+                    let p = g_bce_places[cur as i64];
+                    if g_bce_kill_mark[cur as i64] != ep {
+                        g_bce_kill_mark[cur as i64] = ep;
+                        if p.lenmut && (p.refcrossed || r.refcrossed) && !bce_other_array_cls(cur, rt, rt_cls) {
+                            bce_bump_place(cur, dir, false);
+                        }
+                    }
+                    cur = p.next_ult;
                 }
             }
+            if g_bce_pl_opaque.len > 0 && bce_reach(r.ultv) {
+                var oi: i64 = 0;
+                while oi < g_bce_pl_opaque.len {
+                    let ipid = g_bce_pl_opaque[oi];
+                    if g_bce_kill_mark[ipid as i64] != ep {
+                        g_bce_kill_mark[ipid as i64] = ep;
+                        let p = g_bce_places[ipid as i64];
+                        if p.lenmut && !bce_other_array_cls(ipid, rt, rt_cls) && !bce_handed_apart(ipid, r.ultv) {
+                            bce_bump_place(ipid, dir, false);
+                        }
+                    }
+                    oi += 1;
+                }
+            }
+        } else {
+            var i: i64 = 0;
+            while i < g_bce_pl_lenmut_ns.len {
+                let ipid = g_bce_pl_lenmut_ns[i];
+                if ipid == pid || !bce_other_array_cls(ipid, rt, rt_cls) {
+                    if bce_affected_by_write(ipid, pid, UK_OPAQUE, NO_ID, NO_ID) {
+                        if ipid == pid && exact != BCE_MIN_I64 { bce_exact_len_step(pid, exact); }
+                        else { bce_bump_place(ipid, dir, false); }
+                    }
+                }
+                i += 1;
+            }
         }
-        i += 1;
     }
     if rt != NO_ID && bce_holds_len(g_ast_types[rt as i64].sub, false, true, 0) &&
        (alloc || (dir >= 0 && g_ast_types[rt as i64].akind == AK_LIMITED)) {
@@ -3226,9 +3610,43 @@ fn bce_grow_shrink_kill(recv: u32, dir: i32, exact: i64, alloc: bool) -> i32 {
 }
 
 fn bce_kill_place_write(recvpid: i32, only: u32) {
+    if g_bce_pl_nonstatic.len == 0 { return; }
+    if recvpid >= 0 && g_bce_places[recvpid as i64].ultkind == UK_OWNED {
+        let r = g_bce_places[recvpid as i64];
+        let ep = bce_next_kill_ep();
+        g_bce_kill_mark[recvpid as i64] = ep;
+        if !bce_other_array(recvpid, only) { bce_bump_place(recvpid, 0, false); }
+        if r.ultv != NO_ID && bce_vf_has(r.ultv, BVF_PL_ULT) {
+            var cur = g_bce_pl_ult_head[r.ultv as i64];
+            while cur >= 0 {
+                let p = g_bce_places[cur as i64];
+                if g_bce_kill_mark[cur as i64] != ep {
+                    g_bce_kill_mark[cur as i64] = ep;
+                    if (p.refcrossed || r.refcrossed) && !bce_other_array(cur, only) {
+                        bce_bump_place(cur, 0, false);
+                    }
+                }
+                cur = p.next_ult;
+            }
+        }
+        if g_bce_pl_opaque.len > 0 && bce_reach(r.ultv) {
+            var oi: i64 = 0;
+            while oi < g_bce_pl_opaque.len {
+                let pid = g_bce_pl_opaque[oi];
+                if g_bce_kill_mark[pid as i64] != ep {
+                    g_bce_kill_mark[pid as i64] = ep;
+                    if !bce_other_array(pid, only) && !bce_handed_apart(pid, r.ultv) {
+                        bce_bump_place(pid, 0, false);
+                    }
+                }
+                oi += 1;
+            }
+        }
+        return;
+    }
     var i: i64 = 0;
-    while i < g_bce_places.len {
-        let pid = i as i32;
+    while i < g_bce_pl_nonstatic.len {
+        let pid = g_bce_pl_nonstatic[i];
         if !bce_other_array(pid, only) && bce_affected_by_write(pid, recvpid, UK_OPAQUE, NO_ID, NO_ID) {
             bce_bump_place(pid, 0, false);
         }
@@ -3237,12 +3655,13 @@ fn bce_kill_place_write(recvpid: i32, only: u32) {
 }
 
 fn bce_kill_class_write(cls: u32, only: u32) {
+    if g_bce_pl_nonstatic.len == 0 { return; }
     let own = bce_is_own_class(cls);
     var i: i64 = 0;
-    while i < g_bce_places.len {
-        let pid = i as i32;
+    while i < g_bce_pl_nonstatic.len {
+        let pid = g_bce_pl_nonstatic[i];
         if !bce_other_array(pid, only) {
-            let p = g_bce_places[i];
+            let p = g_bce_places[pid as i64];
             let hit = if own {
                 p.ultkind == UK_OPAQUE || (p.ultkind == UK_OWNED && bce_owner_target(p.ultv).kind == TG_VAR)
             } else {
@@ -3670,7 +4089,7 @@ fn bce_meet_current(x: BceBase) -> bool {
     return false;
 }
 
-fn bce_meet_implied(snap: BceFlowSnap, first: bool, phi_cnt: i64, out: i64[>..<]&) {
+fn bce_meet_implied(snap: BceFlowSnap, first: bool, phi_cnt: i64, out: i64[>..<]&) -> bool {
     out.clear();
     let saved = bce_flow_push();
     bce_flow_load(snap);
@@ -3684,8 +4103,19 @@ fn bce_meet_implied(snap: BceFlowSnap, first: bool, phi_cnt: i64, out: i64[>..<]
         }
         k += 1;
     }
-    // Build the constraint graph + forward/reverse adjacency lists ONCE for all phis
-    let _ = bce_bf_build_graph(bce_zero(), g_bm_to[..], true, true);
+    // Build minimal constraint graph (facts + non-isolated targets only); isolated targets
+    // not present in snap's facts are resolved in O(1) via precomputed Hub-0 axiom edges.
+    var need_fwd = first;
+    var need_rev = first;
+    if !first {
+        k = 0;
+        while k < phi_cnt {
+            if (g_bm_phi_mask[k] & 1) != 0 { need_fwd = true; }
+            if (g_bm_phi_mask[k] & 2) != 0 { need_rev = true; }
+            k += 1;
+        }
+    }
+    let _ = bce_bf_build_graph(bce_zero(), g_bm_to_noniso[..], need_fwd, need_rev);
     let tcnt = g_bm_to.len;
     g_bm_to_idx.clear();
     var i: i64 = 0;
@@ -3693,24 +4123,120 @@ fn bce_meet_implied(snap: BceFlowSnap, first: bool, phi_cnt: i64, out: i64[>..<]
         g_bm_to_idx.push(bce_bf_find_node(g_bm_to[i]));
         i += 1;
     }
+    var d0_fwd_ready = false;
+    var d0_rev_ready = false;
+    var has_neg0 = false;
+    var full_built = false;
+    var any_small = false;
+    if first {
+        g_bm_phi_mask.clear();
+        k = 0;
+        while k < phi_cnt { g_bm_phi_mask.push(0); k += 1; }
+    }
     k = 0;
     while k < phi_cnt {
         let ph = g_bm_phis[k];
-        let pidx = bce_bf_find_node(ph.p);
         let up_base = out.len;
-        if pidx >= 0 {
-            bce_bf_relax_from(pidx, false);
+        let pmask: u8 = if first { 3 } else { g_bm_phi_mask[k] };
+        if pmask == 0 {
             i = 0;
             while i < tcnt {
-                out.push(bce_bf_dist_get(g_bm_to_idx[i]));
+                out.push(BCE_INF);
                 out.push(BCE_INF);
                 i += 1;
             }
-            bce_bf_relax_from(pidx, true);
+            k += 1;
+            continue;
+        }
+        var pidx = bce_bf_find_node(ph.p);
+        if pidx < 0 {
             i = 0;
             while i < tcnt {
-                out[up_base + i * 2 + 1] = bce_bf_dist_get(g_bm_to_idx[i]);
+                out.push(BCE_INF);
+                out.push(BCE_INF);
                 i += 1;
+            }
+            k += 1;
+            continue;
+        }
+        var got_mask: u8 = 0;
+        // Forward direction: ph.p -> g_bm_to[i]
+        if (pmask & 1) != 0 {
+            if !has_neg0 {
+                bce_bf_relax_from_ex(pidx, false, true);
+                let d_p0 = bce_bf_dist_get(0);
+                i = 0;
+                while i < tcnt {
+                    let tidx = g_bm_to_idx[i];
+                    let d = if tidx >= 0 { bce_bf_dist_get(tidx) } else { BCE_INF };
+                    out.push(d);
+                    out.push(BCE_INF);
+                    if first && bce_small_off(d) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 1; }
+                    i += 1;
+                }
+                if d_p0 != BCE_INF {
+                    if !d0_fwd_ready {
+                        bce_bf_relax_from_ex(0, false, false);
+                        if bce_bf_dist_get(0) < 0 { has_neg0 = true; }
+                        g_bm_d0_fwd.clear();
+                        i = 0;
+                        while i < tcnt {
+                            let tidx = g_bm_to_idx[i];
+                            g_bm_d0_fwd.push(if tidx >= 0 { bce_bf_dist_get(tidx) } else { g_bm_ax_from0[i] });
+                            i += 1;
+                        }
+                        d0_fwd_ready = true;
+                    }
+                    if has_neg0 {
+                        if !full_built {
+                            let _ = bce_bf_build_graph(bce_zero(), g_bm_to[..], true, true);
+                            g_bm_to_idx.clear();
+                            i = 0;
+                            while i < tcnt { g_bm_to_idx.push(bce_bf_find_node(g_bm_to[i])); i += 1; }
+                            pidx = bce_bf_find_node(ph.p);
+                            full_built = true;
+                        }
+                        bce_bf_relax_from_ex(pidx, false, false);
+                        i = 0;
+                        while i < tcnt {
+                            let d = bce_bf_dist_get(g_bm_to_idx[i]);
+                            out[up_base + i * 2] = d;
+                            if first && bce_small_off(d) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 1; }
+                            i += 1;
+                        }
+                    } else {
+                        i = 0;
+                        while i < tcnt {
+                            let d0 = g_bm_d0_fwd[i];
+                            if d0 != BCE_INF {
+                                let via0 = bce_sat_add(d_p0, d0);
+                                if via0 < out[up_base + i * 2] {
+                                    out[up_base + i * 2] = via0;
+                                    if first && bce_small_off(via0) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 1; }
+                                }
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+            } else {
+                if !full_built {
+                    let _ = bce_bf_build_graph(bce_zero(), g_bm_to[..], true, true);
+                    g_bm_to_idx.clear();
+                    i = 0;
+                    while i < tcnt { g_bm_to_idx.push(bce_bf_find_node(g_bm_to[i])); i += 1; }
+                    pidx = bce_bf_find_node(ph.p);
+                    full_built = true;
+                }
+                bce_bf_relax_from_ex(pidx, false, false);
+                i = 0;
+                while i < tcnt {
+                    let d = bce_bf_dist_get(g_bm_to_idx[i]);
+                    out.push(d);
+                    out.push(BCE_INF);
+                    if first && bce_small_off(d) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 1; }
+                    i += 1;
+                }
             }
         } else {
             i = 0;
@@ -3720,57 +4246,150 @@ fn bce_meet_implied(snap: BceFlowSnap, first: bool, phi_cnt: i64, out: i64[>..<]
                 i += 1;
             }
         }
+        // Reverse direction: g_bm_to[i] -> ph.p
+        if (pmask & 2) != 0 {
+            if !has_neg0 {
+                bce_bf_relax_from_ex(pidx, true, true);
+                let d_0p = bce_bf_dist_get(0);
+                i = 0;
+                while i < tcnt {
+                    let tidx = g_bm_to_idx[i];
+                    let d = if tidx >= 0 { bce_bf_dist_get(tidx) } else { BCE_INF };
+                    out[up_base + i * 2 + 1] = d;
+                    if first && bce_small_off(d) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 2; }
+                    i += 1;
+                }
+                if d_0p != BCE_INF {
+                    if !d0_rev_ready {
+                        bce_bf_relax_from_ex(0, true, false);
+                        if bce_bf_dist_get(0) < 0 { has_neg0 = true; }
+                        g_bm_d0_rev.clear();
+                        i = 0;
+                        while i < tcnt {
+                            let tidx = g_bm_to_idx[i];
+                            g_bm_d0_rev.push(if tidx >= 0 { bce_bf_dist_get(tidx) } else { g_bm_ax_to0[i] });
+                            i += 1;
+                        }
+                        d0_rev_ready = true;
+                    }
+                    if has_neg0 {
+                        if !full_built {
+                            let _ = bce_bf_build_graph(bce_zero(), g_bm_to[..], true, true);
+                            g_bm_to_idx.clear();
+                            i = 0;
+                            while i < tcnt { g_bm_to_idx.push(bce_bf_find_node(g_bm_to[i])); i += 1; }
+                            pidx = bce_bf_find_node(ph.p);
+                            full_built = true;
+                        }
+                        bce_bf_relax_from_ex(pidx, true, false);
+                        i = 0;
+                        while i < tcnt {
+                            let d = bce_bf_dist_get(g_bm_to_idx[i]);
+                            out[up_base + i * 2 + 1] = d;
+                            if first && bce_small_off(d) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 2; }
+                            i += 1;
+                        }
+                    } else {
+                        i = 0;
+                        while i < tcnt {
+                            let d0 = g_bm_d0_rev[i];
+                            if d0 != BCE_INF {
+                                let via0 = bce_sat_add(d_0p, d0);
+                                if via0 < out[up_base + i * 2 + 1] {
+                                    out[up_base + i * 2 + 1] = via0;
+                                    if first && bce_small_off(via0) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 2; }
+                                }
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+            } else {
+                if !full_built {
+                    let _ = bce_bf_build_graph(bce_zero(), g_bm_to[..], true, true);
+                    g_bm_to_idx.clear();
+                    i = 0;
+                    while i < tcnt { g_bm_to_idx.push(bce_bf_find_node(g_bm_to[i])); i += 1; }
+                    pidx = bce_bf_find_node(ph.p);
+                    full_built = true;
+                }
+                bce_bf_relax_from_ex(pidx, true, false);
+                i = 0;
+                while i < tcnt {
+                    let d = bce_bf_dist_get(g_bm_to_idx[i]);
+                    out[up_base + i * 2 + 1] = d;
+                    if first && bce_small_off(d) && !bce_base_eq(g_bm_to[i], ph.p) { got_mask = got_mask | 2; }
+                    i += 1;
+                }
+            }
+        }
+        if first {
+            g_bm_phi_mask[k] = got_mask;
+            if got_mask != 0 { any_small = true; }
+        }
         k += 1;
     }
     bce_flow_restore_pop(saved);
+    return any_small;
 }
 
 // Meets snapshots `sa` and `sb` (with optional single phi `has_val`/`val_phi`)
 // directly into the active flow (`g_bf_*`). Does not pop `sa` or `sb`.
 fn bce_meet_snaps(sa: BceFlowSnap, sb: BceFlowSnap, has_val: bool, val_phi: BcePhi) {
     bce_flow_clear();
-    // Fact intersection in O(|Fa| + |Fb|) via epoch-stamped 512-slot hash table on sb
+    // Fact intersection in O(|Fa| + |Fb|) with common-prefix fast path (facts established before branch)
     if sa.f_len > 0 && sb.f_len > 0 {
-        g_bm_fht_epoch += 1;
-        if g_bm_fht_epoch == 0 {
-            var z: i64 = 0;
-            while z < BF_FHT_SIZE { g_bm_fht_ep[z] = 0; z += 1; }
-            g_bm_fht_epoch = 1;
+        let min_f = if sa.f_len < sb.f_len { sa.f_len } else { sb.f_len };
+        var common: i64 = 0;
+        while common < min_f {
+            let fa = g_bfs_facts[sa.f_off + common];
+            let fb = g_bfs_facts[sb.f_off + common];
+            if !bce_base_eq(fa.l, fb.l) || !bce_base_eq(fa.r, fb.r) { break; }
+            g_bf_facts.push(BceFact { l: fa.l, r: fa.r, c: if fa.c > fb.c { fa.c } else { fb.c } });
+            common += 1;
         }
-        var ib: i64 = 0;
-        while ib < sb.f_len {
-            let g = g_bfs_facts[sb.f_off + ib];
-            var slot = bce_fact_hash(g.l, g.r);
-            var probes: i64 = 0;
-            while probes < BF_FHT_SIZE {
-                let si = slot as i64;
-                if g_bm_fht_ep[si] != g_bm_fht_epoch {
-                    g_bm_fht_ep[si] = g_bm_fht_epoch;
-                    g_bm_fht_idx[si] = sb.f_off + ib;
-                    break;
-                }
-                slot = (slot + 1) & BF_FHT_MASK;
-                probes += 1;
+        if common < sa.f_len && common < sb.f_len {
+            g_bm_fht_epoch += 1;
+            if g_bm_fht_epoch == 0 {
+                var z: i64 = 0;
+                while z < BF_FHT_SIZE { g_bm_fht_ep[z] = 0; z += 1; }
+                g_bm_fht_epoch = 1;
             }
-            ib += 1;
-        }
-        var ia: i64 = 0;
-        while ia < sa.f_len {
-            let f = g_bfs_facts[sa.f_off + ia];
-            var slot = bce_fact_hash(f.l, f.r);
-            var probes: i64 = 0;
-            while probes < BF_FHT_SIZE {
-                let si = slot as i64;
-                if g_bm_fht_ep[si] != g_bm_fht_epoch { break; }
-                let g = g_bfs_facts[g_bm_fht_idx[si]];
-                if bce_base_eq(f.l, g.l) && bce_base_eq(f.r, g.r) {
-                    g_bf_facts.push(BceFact { l: f.l, r: f.r, c: if f.c > g.c { f.c } else { g.c } });
-                    break;
+            var ib = common;
+            while ib < sb.f_len {
+                let g = g_bfs_facts[sb.f_off + ib];
+                var slot = bce_fact_hash(g.l, g.r);
+                var probes: i64 = 0;
+                while probes < BF_FHT_SIZE {
+                    let si = slot as i64;
+                    if g_bm_fht_ep[si] != g_bm_fht_epoch {
+                        g_bm_fht_ep[si] = g_bm_fht_epoch;
+                        g_bm_fht_idx[si] = sb.f_off + ib;
+                        break;
+                    }
+                    slot = (slot + 1) & BF_FHT_MASK;
+                    probes += 1;
                 }
-                slot = (slot + 1) & BF_FHT_MASK;
-                probes += 1;
+                ib += 1;
             }
-            ia += 1;
+            var ia = common;
+            while ia < sa.f_len {
+                let f = g_bfs_facts[sa.f_off + ia];
+                var slot = bce_fact_hash(f.l, f.r);
+                var probes: i64 = 0;
+                while probes < BF_FHT_SIZE {
+                    let si = slot as i64;
+                    if g_bm_fht_ep[si] != g_bm_fht_epoch { break; }
+                    let g = g_bfs_facts[g_bm_fht_idx[si]];
+                    if bce_base_eq(f.l, g.l) && bce_base_eq(f.r, g.r) {
+                        g_bf_facts.push(BceFact { l: f.l, r: f.r, c: if f.c > g.c { f.c } else { g.c } });
+                        break;
+                    }
+                    slot = (slot + 1) & BF_FHT_MASK;
+                    probes += 1;
+                }
+                ia += 1;
+            }
         }
         if g_bf_facts.len > 0 {
             g_bf_fht_dirty = true;
@@ -3926,6 +4545,17 @@ fn bce_meet_snaps(sa: BceFlowSnap, sb: BceFlowSnap, has_val: bool, val_phi: BceP
     }
     let phi_cnt = g_bm_phis.len;
     if phi_cnt == 0 { return; }
+    // When fact table is already at cap and no phi target is mentioned in it,
+    // neither tightening nor extra-fact insertion can modify g_bf_facts.
+    if g_bf_facts.len >= BCE_MAXFACTS {
+        var any_existing = false;
+        var ek: i64 = 0;
+        while ek < phi_cnt {
+            if bce_mentioned(g_bm_phis[ek].p) { any_existing = true; break; }
+            ek += 1;
+        }
+        if !any_existing { return; }
+    }
 
     g_bm_to.clear();
     g_bm_to_epoch += 1;
@@ -3952,35 +4582,63 @@ fn bce_meet_snaps(sa: BceFlowSnap, sb: BceFlowSnap, has_val: bool, val_phi: BceP
     var pk: i64 = 0;
     while pk < phi_cnt { bce_meet_to_add(g_bm_phis[pk].p); pk += 1; }
 
-    bce_meet_implied(sa, true, phi_cnt, g_bm_fa);
-    bce_meet_implied(sb, false, phi_cnt, g_bm_fb);
+    g_bm_to_noniso.clear();
+    g_bm_ax_from0.clear();
+    g_bm_ax_to0.clear();
+    let tcnt = g_bm_to.len;
+    var ti_p: i64 = 0;
+    while ti_p < tcnt {
+        let tb = g_bm_to[ti_p];
+        if tb.kind != BK_ZERO && bce_is_isolated_leaf(tb) {
+            g_bm_ax_from0.push(bce_axiom_from_zero(tb));
+            g_bm_ax_to0.push(bce_axiom_to_zero(tb));
+        } else {
+            g_bm_ax_from0.push(BCE_INF);
+            g_bm_ax_to0.push(BCE_INF);
+            if tb.kind != BK_ZERO { g_bm_to_noniso.push(tb); }
+        }
+        ti_p += 1;
+    }
+
+    if !bce_meet_implied(sa, true, phi_cnt, g_bm_fa) { return; }
+    let _ = bce_meet_implied(sb, false, phi_cnt, g_bm_fb);
 
     g_bm_extra.clear();
-    let tcnt = g_bm_to.len;
     var j: i64 = 0;
     pk = 0;
     while pk < phi_cnt {
+        if g_bm_phi_mask[pk] == 0 {
+            j += tcnt * 2;
+            pk += 1;
+            continue;
+        }
         let pp = g_bm_phis[pk].p;
+        let pp_in_facts = g_bf_facts.len > 0 && bce_mentioned(pp);
         var ti: i64 = 0;
         while ti < tcnt {
             let tb = g_bm_to[ti];
             if !bce_base_eq(tb, pp) {
-                var dir: i64 = 0;
-                while dir < 2 {
-                    let va = g_bm_fa[j + dir];
-                    let vb = g_bm_fb[j + dir];
-                    if bce_small_off(va) && bce_small_off(vb) {
-                        let c = if va > vb { va } else { vb };
-                        let l = if dir != 0 { tb } else { pp };
-                        let rb = if dir != 0 { pp } else { tb };
-                        let hi = bce_fht_find(l, rb);
-                        if hi >= 0 {
-                            if c < g_bf_facts[hi].c { g_bf_facts[hi].c = c; }
-                        } else {
-                            g_bm_extra.push(BceFact { l: l, r: rb, c: c });
-                        }
+                let va0 = g_bm_fa[j];
+                let vb0 = g_bm_fb[j];
+                if bce_small_off(va0) && bce_small_off(vb0) {
+                    let c = if va0 > vb0 { va0 } else { vb0 };
+                    let hi = if pp_in_facts { bce_fht_find(pp, tb) } else { -1 };
+                    if hi >= 0 {
+                        if c < g_bf_facts[hi].c { g_bf_facts[hi].c = c; }
+                    } else {
+                        g_bm_extra.push(BceFact { l: pp, r: tb, c: c });
                     }
-                    dir += 1;
+                }
+                let va1 = g_bm_fa[j + 1];
+                let vb1 = g_bm_fb[j + 1];
+                if bce_small_off(va1) && bce_small_off(vb1) {
+                    let c = if va1 > vb1 { va1 } else { vb1 };
+                    let hi = if pp_in_facts { bce_fht_find(tb, pp) } else { -1 };
+                    if hi >= 0 {
+                        if c < g_bf_facts[hi].c { g_bf_facts[hi].c = c; }
+                    } else {
+                        g_bm_extra.push(BceFact { l: tb, r: pp, c: c });
+                    }
                 }
             }
             ti += 1;
@@ -4056,6 +4714,26 @@ fn bce_release_scratch() {
     g_bce_places.clear();
     g_bce_place_paths.clear();
     g_bce_pl_head.clear();
+    g_bce_pl_ult_head.clear();
+    g_bce_pl_opaque.clear();
+    g_bce_pl_nonstatic.clear();
+    g_bce_pl_lenmut_ns.clear();
+    g_bce_pl_slice_ns.clear();
+    g_bce_pl_readsref_ns.clear();
+    g_bce_pl_elem_ns.clear();
+    g_bce_kill_mark.clear();
+    g_bce_kill_ep = 0;
+    g_bf_d0_fwd.clear();
+    g_bf_d0_rev.clear();
+    g_bm_d0_fwd.clear();
+    g_bm_d0_rev.clear();
+    g_bm_phi_mask.clear();
+    g_bm_to_noniso.clear();
+    g_bm_ax_from0.clear();
+    g_bm_ax_to0.clear();
+    g_bce_ty_cls.clear();
+    g_bce_ty_cls_keys.clear();
+    g_bce_ty_cls_ht.clear();
     g_bce_fields.clear();
     g_bce_fieldinvs.clear();
     g_bce_sf_head.clear();

@@ -25,8 +25,32 @@ import .cg_types;
 // Common Type, Node & Call Predicates
 // ============================================================================
 
+const CG_ID_LUT: u8[256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+// Single-pass marker/lenslot/goto scan flags for cg_expand_top_markers1:
+// 2='@' (64), 4='K' (75), 8='g' (103)
+const CG_EXP_LUT: u8[256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
 fn cg_is_id_char(c: u8) -> bool {
-    return sh_is_alnum(c) || c == '_';
+    return CG_ID_LUT[c as i64] != 0;
 }
 
 fn cg_is_c_name(s: const u8[:]) -> bool {
@@ -1425,22 +1449,36 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
     }
 
     var clean = true;
-    var pos: i64 = 0;
-    while pos < b.len {
-        var eol = sh_find_byte(b, pos, '\n');
-        if eol < 0 { eol = b.len; }
+    var pos:         i64 = 0;
+    var chunk_start: i64 = 0;
+    let blen = b.len;
+    while pos < blen {
+        let line_start = pos;
         var p = pos;
-        while p < eol && b[p] == ' ' { p += 1; }
+        while p < blen && b[p] == ' ' { p += 1; }
         let ind0 = p - pos;
+        var q = p;
+        var seen: u8 = 0;
+        while q < blen && b[q] != '\n' {
+            seen = seen | CG_EXP_LUT[b[q] as i64];
+            q += 1;
+        }
+        let eol = q;
+        let has_nl = q < blen;
+        pos = if has_nl { q + 1 } else { blen };
         let rest = b[p..eol];
-        pos = eol + 1;
 
         if rest.len > 0 && rest[0] == '#' && sh_starts_with(rest, "#line ") {
-            out.append(rest);
-            out.push('\n');
+            if ind0 > 0 || !has_nl {
+                if line_start > chunk_start { out.append(b[chunk_start..line_start]); }
+                out.append(rest);
+                out.push('\n');
+                chunk_start = pos;
+            }
             continue;
         }
         if rest.len > 1 && rest[0] == '@' && rest[1] == '@' {
+            if line_start > chunk_start { out.append(b[chunk_start..line_start]); }
             if sh_starts_with(rest, CG_LOOPMARK) {
                 let t = rest[CG_LOOPMARK.len..rest.len];
                 let beg = t.len > 0 && t[0] == 'b';
@@ -1497,6 +1535,7 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                     }
                     k += 1;
                 }
+                chunk_start = pos;
                 continue;
             }
             let isflush = sh_starts_with(rest, CG_FLUSHMARK);
@@ -1590,12 +1629,27 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                     }
                     k += 1;
                 }
+                chunk_start = pos;
                 continue;
             }
+            // Non-control line starting with @@ (e.g. @@gstop...): chunk already flushed up to line_start
+            chunk_start = line_start;
         }
 
-        // Check goto target crossing region boundary (only possible when a loop-region local is active)
-        if active_loop_regs > 0 {
+        // Single-pass zero-copy fast path: skip lines with no '@', active 'K_GL->', active 'goto ', or other_ls
+        let active_mask: u8 = 2 | (if active_gl_ls > 0 { 4 } else { 0 }) | (if active_loop_regs > 0 { 8 } else { 0 });
+        if active_other_ls == 0 && (seen & active_mask) == 0 {
+            if !has_nl {
+                if blen > chunk_start { out.append(b[chunk_start..blen]); }
+                out.push('\n');
+                chunk_start = blen;
+            }
+            continue;
+        }
+
+        var flushed = false;
+        // Check goto target crossing region boundary (only when a loop-region local is active and line has 'g')
+        if active_loop_regs > 0 && (seen & 8) != 0 {
             let gp = sh_find_sub(rest, 0, "goto ");
             if gp >= 0 {
                 let semi = sh_find_byte(rest, gp + 5, ';');
@@ -1618,6 +1672,10 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                                 oi += 1;
                             }
                             if !(reg >= 0 && at > g_cg_exp_loopbeg[reg as i64] && at < g_cg_exp_loopend[reg as i64]) {
+                                if !flushed {
+                                    if line_start > chunk_start { out.append(b[chunk_start..line_start]); }
+                                    flushed = true;
+                                }
                                 cg_exp_emit_store(out, ind0, k as i32);
                             }
                         }
@@ -1628,16 +1686,19 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
         }
 
         // Fast path: check '@' and lenslot hits directly on `rest` before copying to g_cg_exp_line
-        let first_at = sh_find_byte(rest, 0, '@');
-        if first_at < 0 {
+        let has_at = (seen & 2) != 0;
+        if !has_at {
             if active_lenslots == 0 {
-                sh_append_spaces(out, ind0);
-                out.append(rest);
-                out.push('\n');
+                if flushed || !has_nl {
+                    if !flushed && line_start > chunk_start { out.append(b[chunk_start..line_start]); }
+                    out.append(b[line_start..eol]);
+                    out.push('\n');
+                    chunk_start = pos;
+                }
                 continue;
             }
             g_cg_exp_hit_js.clear();
-            if active_gl_ls > 0 {
+            if active_gl_ls > 0 && (seen & 4) != 0 {
                 var gp = cg_find_kgl(rest, 0);
                 if gp >= 0 {
                     g_cg_exp_lmark_ep += 1;
@@ -1649,7 +1710,7 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                     while gp >= 0 {
                         let nb = gp + 6;
                         var ne = nb;
-                        while ne < rest.len && cg_is_id_char(rest[ne]) { ne += 1; }
+                        while ne < rest.len && CG_ID_LUT[rest[ne] as i64] != 0 { ne += 1; }
                         if ne > nb {
                             let hit, idx_u = cg_smap_get(g_cg_exp_gl_tbl[..], rest[nb..ne]);
                             if hit {
@@ -1676,9 +1737,12 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                 }
             }
             if g_cg_exp_hit_js.len == 0 {
-                sh_append_spaces(out, ind0);
-                out.append(rest);
-                out.push('\n');
+                if flushed || !has_nl {
+                    if !flushed && line_start > chunk_start { out.append(b[chunk_start..line_start]); }
+                    out.append(b[line_start..eol]);
+                    out.push('\n');
+                    chunk_start = pos;
+                }
                 continue;
             }
             g_cg_exp_line.clear();
@@ -1720,7 +1784,7 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                         while gp >= 0 {
                             let nb = gp + 6;
                             var ne = nb;
-                            while ne < ln_s.len && cg_is_id_char(ln_s[ne]) { ne += 1; }
+                            while ne < ln_s.len && CG_ID_LUT[ln_s[ne] as i64] != 0 { ne += 1; }
                             if ne > nb {
                                 let hit, idx_u = cg_smap_get(g_cg_exp_gl_tbl[..], ln_s[nb..ne]);
                                 if hit {
@@ -1791,7 +1855,7 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                         var isbase = after + base_s.len <= cur_line.len &&
                                      cur_line[after..(after + base_s.len)] == base_s;
                         if isbase && after + base_s.len < cur_line.len &&
-                           cg_is_id_char(cur_line[after + base_s.len]) {
+                           CG_ID_LUT[cur_line[after + base_s.len] as i64] != 0 {
                             isbase = false;
                         }
                         if !isbase && g_cg_exp_synced[sl.stk as i64] == 0 {
@@ -1811,10 +1875,13 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                 hi += 1;
             }
         }
+        if !flushed && line_start > chunk_start { out.append(b[chunk_start..line_start]); }
         sh_append_spaces(out, ind0);
         out.append(g_cg_exp_line[..]);
         out.push('\n');
+        chunk_start = pos;
     }
+    if blen > chunk_start { out.append(b[chunk_start..blen]); }
     return clean;
 }
 
@@ -2018,48 +2085,52 @@ fn cg_split_brace_init(init: const u8[:]) -> bool {
 
 fn cg_hoist_aggregate_decls(b: u8[>..]&, decls: u8[>..]&) {
     decls.clear();
-    g_cg_hoist_out.clear();
     let src = b[..];
-    var pos: i64 = 0;
-    while pos < src.len {
+    let slen = src.len;
+    var pos:         i64  = 0;
+    var chunk_start: i64  = 0;
+    var any_hoisted: bool = false;
+    while pos < slen {
+        let line_start = pos;
         var nl = sh_find_byte(src, pos, '\n');
-        if nl < 0 { nl = src.len; }
-        let line = src[pos..nl];
-        pos = nl + 1;
+        let has_nl = nl >= 0;
+        if nl < 0 { nl = slen; }
+        pos = if has_nl { nl + 1 } else { slen };
+        // Hoistable C decl lines MUST end with ';' (rejects braces, labels, blank lines, comments in O(1))
+        if nl <= line_start || src[nl - 1] != ';' { continue; }
+        let line = src[line_start..nl];
         var i: i64 = 0;
         while i < line.len && line[i] == ' ' { i += 1; }
         let indent = i;
         let ts = i;
-        while i < line.len && cg_is_id_char(line[i]) { i += 1; }
+        if i >= line.len || CG_ID_LUT[line[i] as i64] == 0 || sh_is_digit(line[i]) { continue; }
+        while i < line.len && CG_ID_LUT[line[i] as i64] != 0 { i += 1; }
+        if i >= line.len || line[i] != ' ' { continue; }
         let ty = line[ts..i];
+        i += 1;
+        let nm_b = i;
+        if i >= line.len || CG_ID_LUT[line[i] as i64] == 0 || sh_is_digit(line[i]) { continue; }
+        while i < line.len && CG_ID_LUT[line[i] as i64] != 0 { i += 1; }
+        let nm_e = i;
         var hoist = false;
-        var nm_b:  i64 = 0;
-        var nm_e:  i64 = 0;
         var ini_b: i64 = 0;
         var ini_e: i64 = 0;
-        if ty.len > 0 && !sh_is_digit(ty[0]) && i < line.len && line[i] == ' ' && line[line.len - 1] == ';' {
-            i += 1;
-            nm_b = i;
-            while i < line.len && cg_is_id_char(line[i]) { i += 1; }
-            nm_e = i;
-            if nm_e > nm_b && !sh_is_digit(line[nm_b]) {
-                let rest = line[i..line.len];
-                if rest.len == 1 {
-                    if !cg_is_hoist_keep(ty) { hoist = true; }
-                } else if rest.len > 4 && rest[0] == ' ' && rest[1] == '=' && rest[2] == ' ' {
-                    if !cg_is_hoist_keep(ty) {
-                        ini_b = i + 3;
-                        ini_e = line.len - 1;
-                        hoist = true;
-                    }
-                }
+        let rest = line[i..line.len];
+        if rest.len == 1 {
+            if !cg_is_hoist_keep(ty) { hoist = true; }
+        } else if rest.len > 4 && rest[0] == ' ' && rest[1] == '=' && rest[2] == ' ' {
+            if !cg_is_hoist_keep(ty) {
+                ini_b = i + 3;
+                ini_e = line.len - 1;
+                hoist = true;
             }
         }
-        if !hoist {
-            g_cg_hoist_out.append(line);
-            g_cg_hoist_out.push('\n');
-            continue;
+        if !hoist { continue; }
+        if !any_hoisted {
+            g_cg_hoist_out.clear();
+            any_hoisted = true;
         }
+        if line_start > chunk_start { g_cg_hoist_out.append(src[chunk_start..line_start]); }
         let nm = line[nm_b..nm_e];
         decls.append("    ");
         decls.append(ty);
@@ -2101,7 +2172,10 @@ fn cg_hoist_aggregate_decls(b: u8[>..]&, decls: u8[>..]&) {
                 }
             }
         }
+        chunk_start = pos;
     }
+    if !any_hoisted { return; }
+    if slen > chunk_start { g_cg_hoist_out.append(src[chunk_start..slen]); }
     b.clear();
     b.append(g_cg_hoist_out[..]);
 }
@@ -5766,6 +5840,26 @@ var g_cg_mg_minlen:    i64              = 0;
 var g_cg_mg_maxlen:    i64              = 0;
 var g_cg_mg_has_rf:    bool             = false;
 var g_cg_mg_first:     u8[256]          = [0; 256];
+var g_cg_mg_second:    u8[256]          = [0; 256];
+var g_cg_mg_last:      u8[256]          = [0; 256];
+var g_cg_mg_lenbits:   u64              = 0;
+var g_cg_mg_cc:        u8[256]          = [0; 256]; // 0=skip, 1=other_id, 2=cand_id_start, 3=digit, 4=quote/slash
+
+fn cg_mg_rebuild_cc() {
+    var b: i64 = 0;
+    while b < 256 {
+        if b == '"' || b == '\'' || b == '/' {
+            g_cg_mg_cc[b] = 4;
+        } else if b >= '0' && b <= '9' {
+            g_cg_mg_cc[b] = 3;
+        } else if CG_ID_LUT[b] != 0 {
+            g_cg_mg_cc[b] = if g_cg_mg_first[b] != 0 || (g_cg_mg_has_rf && b == 'k') { 2 } else { 1 };
+        } else {
+            g_cg_mg_cc[b] = 0;
+        }
+        b += 1;
+    }
+}
 
 fn cg_mg_digits(s: const u8[:], i: i64) -> i64 {
     var j = i;
@@ -5775,46 +5869,62 @@ fn cg_mg_digits(s: const u8[:], i: i64) -> i64 {
 
 fn cg_mg_scan(s: const u8[:]) {
     g_cg_mg_refs_buf.clear();
+    let slen = s.len;
     var i: i64 = 0;
-    while i < s.len {
+    while i < slen {
+        while i < slen && g_cg_mg_cc[s[i] as i64] == 0 { i += 1; }
+        if i >= slen { break; }
         let c = s[i];
-        if c == '"' || c == '\'' {
+        let cc = g_cg_mg_cc[c as i64];
+        if cc == 1 {
             i += 1;
-            while i < s.len && s[i] != c {
-                if s[i] == '\\' { i += 1; }
+            while i < slen && CG_ID_LUT[s[i] as i64] != 0 { i += 1; }
+            continue;
+        }
+        if cc == 3 {
+            i += 1;
+            while i < slen && (CG_ID_LUT[s[i] as i64] != 0 || s[i] == '.') { i += 1; }
+            continue;
+        }
+        if cc == 4 {
+            if c == '"' || c == '\'' {
+                i += 1;
+                while i < slen && s[i] != c {
+                    if s[i] == '\\' { i += 1; }
+                    i += 1;
+                }
+                if i < slen { i += 1; }
+            } else if i + 1 < slen && s[i + 1] == '*' {
+                let e = sh_find_sub(s, i + 2, "*/");
+                i = if e < 0 { slen } else { e + 2 };
+            } else {
                 i += 1;
             }
-            if i < s.len { i += 1; }
             continue;
         }
-        if c == '/' && i + 1 < s.len && s[i + 1] == '*' {
-            let e = sh_find_sub(s, i + 2, "*/");
-            i = if e < 0 { s.len } else { e + 2 };
-            continue;
-        }
-        if sh_is_digit(c) {
-            while i < s.len && (cg_is_id_char(s[i]) || s[i] == '.') { i += 1; }
-            continue;
-        }
-        if !cg_is_id_char(c) { i += 1; continue; }
+        // cc == 2: candidate identifier start (or 'k' when has_rf)
         let b = i;
-        while i < s.len && cg_is_id_char(s[i]) { i += 1; }
-        let id = s[b..i];
+        i += 1;
+        while i < slen && CG_ID_LUT[s[i] as i64] != 0 { i += 1; }
         if b > 0 && (s[b - 1] == '.' || (s[b - 1] == '>' && b > 1 && s[b - 2] == '-')) { continue; }
+        let idlen = i - b;
         var hit = false;
         var nidx: u32 = 0;
-        if id.len >= g_cg_mg_minlen && id.len <= g_cg_mg_maxlen && g_cg_mg_first[c as i64] != 0 {
-            hit, nidx = cg_smap_get(g_cg_mg_names_tbl[..], id);
+        if idlen >= g_cg_mg_minlen && idlen <= g_cg_mg_maxlen && g_cg_mg_first[c as i64] != 0 &&
+           g_cg_mg_last[s[i - 1] as i64] != 0 && (idlen < 2 || g_cg_mg_second[s[b + 1] as i64] != 0) &&
+           (idlen >= 64 || (g_cg_mg_lenbits & ((1 as u64) << (idlen as u64))) != 0) {
+            hit, nidx = cg_smap_get(g_cg_mg_names_tbl[..], s[b..i]);
         }
         if hit {
             g_cg_mg_refs_buf.push(CgMergeRef {
                 at:   b,
-                len:  id.len,
+                len:  idlen,
                 unit: g_cg_mg_name_u[nidx as i64],
                 k:    g_cg_mg_name_k[nidx as i64],
                 num:  false,
             });
-        } else if g_cg_mg_has_rf && id.len >= 4 && c == 'k' && id[1] == '_' {
+        } else if g_cg_mg_has_rf && idlen >= 4 && c == 'k' && s[b + 1] == '_' {
+            let id = s[b..i];
             if sh_starts_with(id, "k_lret_") || sh_starts_with(id, "k_fdst_") || sh_starts_with(id, "k_fval_") {
                 let start: i64 = 7;
                 let kd = cg_mg_digits(id, start);
@@ -5833,11 +5943,11 @@ fn cg_mg_scan(s: const u8[:]) {
                 }
             } else if id == "k_rf" {
                 var j = i;
-                while j < s.len && s[j] == ' ' { j += 1; }
+                while j < slen && s[j] == ' ' { j += 1; }
                 let op = j;
-                while j < s.len && (s[j] == '=' || s[j] == '!' || s[j] == '<' || s[j] == '>') { j += 1; }
+                while j < slen && (s[j] == '=' || s[j] == '!' || s[j] == '<' || s[j] == '>') { j += 1; }
                 if j == op { continue; }
-                while j < s.len && s[j] == ' ' { j += 1; }
+                while j < slen && s[j] == ' ' { j += 1; }
                 let kd = cg_mg_digits(s, j);
                 if kd > 0 {
                     let tid = cg_parse_i32_dec(s[j..(j + kd)]);
@@ -5938,8 +6048,14 @@ fn cg_merge_specs() {
     g_cg_mg_minlen = 0x7FFFFFFF;
     g_cg_mg_maxlen = 0;
     g_cg_mg_has_rf = false;
+    g_cg_mg_lenbits = 0;
     var fb: i64 = 0;
-    while fb < 256 { g_cg_mg_first[fb] = 0; fb += 1; }
+    while fb < 256 {
+        g_cg_mg_first[fb] = 0;
+        g_cg_mg_second[fb] = 0;
+        g_cg_mg_last[fb] = 0;
+        fb += 1;
+    }
     var rfi: i32 = 0;
     while rfi <= g_cg_from_next { g_cg_mg_rfunits.push(-1); rfi += 1; }
     var ci: i64 = 0;
@@ -5954,6 +6070,9 @@ fn cg_merge_specs() {
                 if nms.len < g_cg_mg_minlen { g_cg_mg_minlen = nms.len; }
                 if nms.len > g_cg_mg_maxlen { g_cg_mg_maxlen = nms.len; }
                 g_cg_mg_first[nms[0] as i64] = 1;
+                if nms.len >= 2 { g_cg_mg_second[nms[1] as i64] = 1; }
+                g_cg_mg_last[nms[nms.len - 1] as i64] = 1;
+                if nms.len < 64 { g_cg_mg_lenbits = g_cg_mg_lenbits | ((1 as u64) << (nms.len as u64)); }
             }
             let nidx = g_cg_mg_name_u.len as u32;
             g_cg_mg_name_u.push(cu);
@@ -5968,6 +6087,7 @@ fn cg_merge_specs() {
         }
         ci += 1;
     }
+    cg_mg_rebuild_cc();
 
     // Blanked texts + per-candidate ref lists
     var bl_off:   i64[>..<] = [];
@@ -5988,6 +6108,7 @@ fn cg_merge_specs() {
     var first_tbl: CgStrSlot[>..] = [];
     var first_cnt: i64            = 0;
     var ngroups:   i32            = 0;
+    let pool_mark_bl = g_cg_pool.len;
     ci = 0;
     while ci < cands.len {
         let cu = cands[ci] as i64;
@@ -6025,6 +6146,9 @@ fn cg_merge_specs() {
         }
         ci += 1;
     }
+    first_tbl.clear();
+    bl_bytes.clear();
+    if g_cg_pool.len > pool_mark_bl { g_cg_pool.pop_n(g_cg_pool.len - pool_mark_bl); }
 
     // Partition refinement (DFA minimization)
     var next_grp: i32[>..<] = [];
@@ -6032,8 +6156,10 @@ fn cg_merge_specs() {
     while u < n { next_grp.push(-1); u += 1; }
     var sig_tbl: CgStrSlot[>..] = [];
     var sig_cnt: i64            = 0;
+    let pool_mark_sig = g_cg_pool.len;
     loop {
         sig_tbl.clear(); sig_cnt = 0;
+        if g_cg_pool.len > pool_mark_sig { g_cg_pool.pop_n(g_cg_pool.len - pool_mark_sig); }
         var new_ng: i32 = 0;
         ci = 0;
         while ci < cands.len {
@@ -6068,6 +6194,8 @@ fn cg_merge_specs() {
         }
         ngroups = new_ng;
     }
+    sig_tbl.clear();
+    if g_cg_pool.len > pool_mark_sig { g_cg_pool.pop_n(g_cg_pool.len - pool_mark_sig); }
 
     if ngroups == cands.len { return; }
     var kept: i32[>..<] = [];
@@ -6080,6 +6208,57 @@ fn cg_merge_specs() {
         if kept[g as i64] < 0 { kept[g as i64] = cu; }
         ci += 1;
     }
+
+    // Narrow scanner tables to ONLY dropped/renamed specs before rewriting the full C output!
+    g_cg_mg_names_tbl.clear(); g_cg_mg_names_cnt = 0;
+    g_cg_mg_name_u.clear();
+    g_cg_mg_name_k.clear();
+    g_cg_mg_minlen = 0x7FFFFFFF;
+    g_cg_mg_maxlen = 0;
+    g_cg_mg_has_rf = false;
+    g_cg_mg_lenbits = 0;
+    fb = 0;
+    while fb < 256 {
+        g_cg_mg_first[fb] = 0;
+        g_cg_mg_second[fb] = 0;
+        g_cg_mg_last[fb] = 0;
+        fb += 1;
+    }
+    rfi = 0;
+    while rfi < g_cg_mg_rfunits.len { g_cg_mg_rfunits[rfi as i64] = -1; rfi += 1; }
+    ci = 0;
+    while ci < cands.len {
+        let cu = cands[ci];
+        let g = group[cu as i64];
+        if g >= 0 && kept[g as i64] != cu {
+            let st = g_cg_spectexts[cu as i64];
+            var k: u32 = 0;
+            while k < st.names_len {
+                let nm = g_cg_spectext_names[(st.names_off + k) as i64];
+                let nms = cg_str(nm);
+                if nms.len > 0 {
+                    if nms.len < g_cg_mg_minlen { g_cg_mg_minlen = nms.len; }
+                    if nms.len > g_cg_mg_maxlen { g_cg_mg_maxlen = nms.len; }
+                    g_cg_mg_first[nms[0] as i64] = 1;
+                    if nms.len >= 2 { g_cg_mg_second[nms[1] as i64] = 1; }
+                    g_cg_mg_last[nms[nms.len - 1] as i64] = 1;
+                    if nms.len < 64 { g_cg_mg_lenbits = g_cg_mg_lenbits | ((1 as u64) << (nms.len as u64)); }
+                }
+                let nidx = g_cg_mg_name_u.len as u32;
+                g_cg_mg_name_u.push(cu);
+                g_cg_mg_name_k.push(k as i32);
+                let _ = cg_smap_put(g_cg_mg_names_tbl, g_cg_mg_names_cnt, nm, nidx);
+                k += 1;
+            }
+            let fid_num = g_cg_fromid[st.sp as i64];
+            if fid_num > 0 && !st.er {
+                g_cg_mg_rfunits[fid_num as i64] = cu;
+                g_cg_mg_has_rf = true;
+            }
+        }
+        ci += 1;
+    }
+    cg_mg_rebuild_cc();
 
     // Rewrite g_cg_code, g_cg_callable_code, g_cg_dispcode, g_cg_protos, g_cg_data
     var merged: u8[>..] = [];

@@ -6,12 +6,37 @@ import .strutil;
 import .compiler.token;
 import .compiler.lexer;
 
+var g_fmt_glue_buf: u8[>..<] = [];
+
 // Returns true if writing `a` and `b` adjacent would lex differently (e.g. `- -x` as `--x`).
 fn sh_format_glues(a: const u8[:], b: const u8[:]) -> bool {
-    var s: u8[>..] = [];
-    s.append(a);
-    s.append(b);
-    lex_all(s[..]);
+    if a.len == 0 || b.len == 0 { return false; }
+    let a0 = a[0];
+    let b0 = b[0];
+    // Single-char delimiters and char literals never absorb any following byte in K's lexer.
+    if a0 == '(' || a0 == ')' || a0 == '[' || a0 == ']' || a0 == '{' || a0 == '}' ||
+        a0 == ',' || a0 == ';' || a0 == '@' || a0 == '~' || a0 == '\'' {
+        return false;
+    }
+    // String literals only risk gluing if empty `""` is followed by `"` (forming raw `"""`).
+    if a0 == '"' {
+        if a.len != 2 || b0 != '"' { return false; }
+    } else if lex_is_ident_start(a0) {
+        return lex_is_ident_cont(b0);
+    } else if sh_is_digit(a0) {
+        if !lex_is_ident_cont(b0) && b0 != '.' { return false; }
+    } else if a0 == ':' || a0 == '?' || a0 == '.' || a0 == '+' || a0 == '-' || a0 == '*' ||
+        a0 == '/' || a0 == '%' || a0 == '=' || a0 == '!' || a0 == '<' || a0 == '>' ||
+        a0 == '&' || a0 == '|' || a0 == '^' {
+        if b0 != ':' && b0 != '.' && b0 != '?' && b0 != '=' && b0 != '!' && b0 != '+' &&
+            b0 != '-' && b0 != '>' && b0 != '<' && b0 != '&' && b0 != '|' && b0 != '/' && b0 != '*' {
+            return false;
+        }
+    }
+    g_fmt_glue_buf.clear();
+    g_fmt_glue_buf.append(a);
+    g_fmt_glue_buf.append(b);
+    lex_all(g_fmt_glue_buf[..]);
     if g_lex_errs.len > 0 || g_toks.len != 3 { return true; }
     if g_toks[0].off != 0 || g_toks[0].len != a.len { return true; }
     if g_toks[1].off != a.len || g_toks[1].len != b.len { return true; }

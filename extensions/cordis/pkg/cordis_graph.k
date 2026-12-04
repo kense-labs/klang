@@ -25,11 +25,7 @@ fn pool_put(pool: u8[>..]&, s: const u8[:]) -> Span {
 }
 
 fn bytes_eq(a: const u8[:], b: const u8[:]) -> bool {
-    if a.len != b.len { return false; }
-    for i in 0..a.len {
-        if a[i] != b[i] { return false; }
-    }
-    true
+    a == b
 }
 
 fn bytes_cmp(a: const u8[:], b: const u8[:]) -> i64 {
@@ -107,6 +103,14 @@ fn json_quote(out: u8[>..]&, s: const u8[:]) {
     let hex = "0123456789abcdef";
     var i: i64 = 0;
     while i < s.len {
+        let run = i;
+        while i < s.len {
+            let c = s[i];
+            if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' { break; }
+            i += 1;
+        }
+        if i > run { out.append(s[run..i]); }
+        if i >= s.len { break; }
         let c = s[i];
         if c >= 0x80 {
             let seq = utf8_seq_len(s, i);
@@ -126,12 +130,10 @@ fn json_quote(out: u8[>..]&, s: const u8[:]) {
         else if c == '\n' { out.append("\\n"); }
         else if c == '\r' { out.append("\\r"); }
         else if c == '\t' { out.append("\\t"); }
-        else if c < 0x20 {
+        else {
             out.append("\\u00");
             out.push(hex[(c >> 4) as i64]);
             out.push(hex[(c & 15) as i64]);
-        } else {
-            out.push(c);
         }
         i += 1;
     }
@@ -178,14 +180,15 @@ struct Sha256State {
     length: u64    = 0,
 }
 
-fn sha256_compress(st: Sha256State&) {
+fn sha256_compress_block(st: Sha256State&, blk: const u8[:]) {
+    if blk.len < 64 { return; }
     var w: u32[64] = [0; 64];
     for i in 0..16 {
         let p = i * 4;
-        w[i] = ((st.buf[p] as u32) << 24) |
-               ((st.buf[p + 1] as u32) << 16) |
-               ((st.buf[p + 2] as u32) << 8) |
-               st.buf[p + 3];
+        w[i] = ((blk[p] as u32) << 24) |
+               ((blk[p + 1] as u32) << 16) |
+               ((blk[p + 2] as u32) << 8) |
+               blk[p + 3];
     }
     for i in 16..64 {
         let x = w[i - 15];
@@ -215,20 +218,32 @@ fn sha256_compress(st: Sha256State&) {
     st.h[4] += e; st.h[5] += f; st.h[6] += g; st.h[7] += h;
 }
 
+fn sha256_compress(st: Sha256State&) {
+    sha256_compress_block(st, st.buf[..]);
+}
+
 fn sha256_add(st: Sha256State&, data: const u8[:]) {
     st.length += data.len as u64;
     var off: i64 = 0;
-    while off < data.len {
+    if st.used > 0 {
         let avail = 64 - st.used;
-        let rem = data.len - off;
-        let count = if rem < avail { rem } else { avail };
-        for i in 0..count { st.buf[st.used + i] = data[off + i]; }
+        let count = if data.len < avail { data.len } else { avail };
+        for i in 0..count { st.buf[st.used + i] = data[i]; }
         st.used += count;
         off += count;
         if st.used == 64 {
             sha256_compress(st);
             st.used = 0;
         }
+    }
+    while off + 64 <= data.len {
+        sha256_compress_block(st, data[off..(off + 64)]);
+        off += 64;
+    }
+    if off < data.len {
+        let rem = data.len - off;
+        for i in 0..rem { st.buf[i] = data[off + i]; }
+        st.used = rem;
     }
 }
 
@@ -272,7 +287,7 @@ fn sha256_file(path: const u8[:], out: u8[>..]&) -> bool {
     var chunk: u8[>..] = [];
     loop {
         chunk.clear();
-        let got = os_reader::read(id, chunk, 32768);
+        let got = os_reader::read(id, chunk, 65536);
         if got < 0 { return false; }
         if got == 0 { break; }
         sha256_add(st, chunk[..]);

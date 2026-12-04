@@ -180,8 +180,16 @@ fn tc_flow_join(a: TcFlowSnap, b: TcFlowSnap) -> TcFlowSnap {
     while i < base.loc_len {
         let idx = (base.loc_off + i) as i64;
         let vid = g_tc_flow_locs[idx].vid;
-        let ai = tc_flow_find_loc(a, vid);
-        let bi = tc_flow_find_loc(b, vid);
+        let ai = if i < a.loc_len && g_tc_flow_locs[(a.loc_off + i) as i64].vid == vid {
+            (a.loc_off + i) as i64
+        } else {
+            tc_flow_find_loc(a, vid)
+        };
+        let bi = if i < b.loc_len && g_tc_flow_locs[(b.loc_off + i) as i64].vid == vid {
+            (b.loc_off + i) as i64
+        } else {
+            tc_flow_find_loc(b, vid)
+        };
         let a_ass = if ai >= 0 { (g_tc_flow_locs[ai].flags & 1) != 0 } else { false };
         let a_may = if ai >= 0 { (g_tc_flow_locs[ai].flags & 2) != 0 } else { false };
         let a_nar = if ai >= 0 { g_tc_flow_locs[ai].narrowed } else { NO_ID };

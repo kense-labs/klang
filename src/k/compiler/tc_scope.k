@@ -51,6 +51,45 @@ fn tc_push_scope(kind: u8, node_id: u32) -> i64 {
     return idx;
 }
 
+fn tc_lvar_hash8(s: const u8[:]) -> i64 {
+    let n = s.len;
+    if n == 0 { return 0; }
+    var h: u32 = (n as u32) * 0x9E3779B1;
+    h = (h ^ s[0]) * 0x85EBCA77;
+    h = (h ^ s[n - 1]) * 0xC2B2AE3D;
+    if n > 2 { h = (h ^ s[n >> 1]) * 0x27D4EB2D; }
+    return ((h ^ (h >> 16)) & 255) as i64;
+}
+
+fn tc_scope_vars_push(vid: u32) {
+    let idx = g_tc_scope_vars.len as i32;
+    let bkt = if vid < g_tc_vars.len { tc_lvar_hash8(ast_str(g_tc_vars[vid as i64].name)) } else { 0 };
+    g_tc_scope_vars.push(vid);
+    g_tc_lvar_prev.push(g_tc_lvar_head[bkt]);
+    g_tc_lvar_bkt.push(bkt as u8);
+    g_tc_lvar_head[bkt] = idx;
+}
+
+fn tc_scope_vars_truncate(target: i64, clear_inscope: bool) {
+    if g_tc_scope_vars.len <= target { return; }
+    var pi = g_tc_scope_vars.len - 1;
+    while pi >= target {
+        let bkt = g_tc_lvar_bkt[pi] as i64;
+        g_tc_lvar_head[bkt] = g_tc_lvar_prev[pi];
+        if clear_inscope {
+            let pvid = g_tc_scope_vars[pi];
+            if pvid < g_tc_vars.len {
+                g_tc_vars[pvid as i64].flags = g_tc_vars[pvid as i64].flags & (~VF_INSCOPE);
+            }
+        }
+        pi -= 1;
+    }
+    let drop = g_tc_scope_vars.len - target;
+    g_tc_scope_vars.pop_n(drop);
+    g_tc_lvar_prev.pop_n(drop);
+    g_tc_lvar_bkt.pop_n(drop);
+}
+
 fn tc_pop_scope() {
     if g_tc_scopes.len == 0 { return; }
     let sc = g_tc_scopes[g_tc_scopes.len - 1];
@@ -71,17 +110,7 @@ fn tc_pop_scope() {
             vi += 1;
         }
     }
-    if g_tc_scope_vars.len > sc.var_base {
-        var pi_s = sc.var_base as i64;
-        while pi_s < g_tc_scope_vars.len {
-            let pvid = g_tc_scope_vars[pi_s];
-            if pvid < g_tc_vars.len {
-                g_tc_vars[pvid as i64].flags = g_tc_vars[pvid as i64].flags & (~VF_INSCOPE);
-            }
-            pi_s += 1;
-        }
-        g_tc_scope_vars.pop_n(g_tc_scope_vars.len - sc.var_base);
-    }
+    tc_scope_vars_truncate(sc.var_base, true);
     if g_tc_local_fns.len > sc.fn_base {
         g_tc_local_fns.pop_n(g_tc_local_fns.len - sc.fn_base);
     }
@@ -174,20 +203,22 @@ fn tc_bind_var_in_scope(vid: u32) {
     if vid < g_tc_vars.len {
         g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_INSCOPE;
     }
-    g_tc_scope_vars.push(vid);
+    tc_scope_vars_push(vid);
 }
 
 fn tc_declare_var(name: AstSpan, tid: u32, fileidx: i32, line: u32, col: u32,
                   is_var: bool, ru_mode: u8, is_param: bool) -> u32 {
     let vid = tc_alloc_var_stub(name, tid, fileidx, line, col, is_var, ru_mode, is_param);
     g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_INSCOPE;
-    g_tc_scope_vars.push(vid);
+    tc_scope_vars_push(vid);
     return vid;
 }
 
 fn tc_lookup_local_var(name: const u8[:]) -> u32 {
     if g_tc_frames.len == 0 { return NO_ID; }
     let top_spec = tc_cur_spec();
+    let bkt = tc_lvar_hash8(name);
+    var cur = g_tc_lvar_head[bkt];
     var max_idx: i32 = -1;
     var fi = (g_tc_frames.len - 1) as i32;
     while fi >= 0 {
@@ -198,16 +229,16 @@ fn tc_lookup_local_var(name: const u8[:]) -> u32 {
             g_tc_frames[(fi + 1) as i64].var_base
         };
         if max_idx >= 0 && max_idx < limit { limit = max_idx; }
-        var i = limit - 1;
-        while i >= fr.var_base {
-            let vid = g_tc_scope_vars[i as i64];
+        while cur >= limit { cur = g_tc_lvar_prev[cur as i64]; }
+        while cur >= fr.var_base {
+            let vid = g_tc_scope_vars[cur as i64];
             if ast_span_eq_str(g_tc_vars[vid as i64].name, name) {
                 if g_tc_vars[vid as i64].owner_spec != top_spec {
                     g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_CAPTURED;
                 }
                 return vid;
             }
-            i -= 1;
+            cur = g_tc_lvar_prev[cur as i64];
         }
         // A function's own generic type parameters hide outer locals of the same name (§11.1)
         if !fr.isfunval && fr.fn_id != NO_ID {

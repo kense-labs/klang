@@ -718,7 +718,7 @@ recursive fn tc_mentions_name_walk(nid: u32, name: AstSpan, seen_base: i64) -> b
     return false;
 }
 
-fn tc_span_hash8(sp: AstSpan) -> i64 {
+fn tc_span_hash10(sp: AstSpan) -> i64 {
     let n = sp.len as i64;
     if n == 0 { return 0; }
     let o = sp.off as i64;
@@ -726,22 +726,74 @@ fn tc_span_hash8(sp: AstSpan) -> i64 {
     h = (h ^ g_ast_text[o]) * 0x85EBCA77;
     h = (h ^ g_ast_text[o + n - 1]) * 0xC2B2AE3D;
     if n > 2 { h = (h ^ g_ast_text[o + (n >> 1)]) * 0x27D4EB2D; }
-    return ((h ^ (h >> 16)) & 255) as i64;
+    return ((h ^ (h >> 16)) & 1023) as i64;
 }
 
-// Conservative AST ident walker recording max statement index (or bloom bit if slot_base < 0)
+// Exact open-addressing AstSpan summary walker (32 depth slots x 1024 entries, max 768 distinct idents):
+// - When slot_base >= 0 (block mode): records exact max stmt index `si` per ident in g_tc_blk_lu_span/tbl
+//   (slot = slot_base >> 10). On >768 distinct idents, sets g_tc_blk_lu_exact[slot] = 0 for sound fallback.
+// - When slot_base < 0 (loop mode): records exact ident set in g_tc_loop_ht_span/ep (slot = bm_base >> 2).
 // Visits the exact same subtree set as tc_mentions_name_walk (used only when g_tc_local_fns.len == 0).
 recursive fn tc_ident_summary_walk(nid: u32, si: i32, slot_base: i64, bm_base: i64, seen_base: i64) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_IDENT {
-        let h = tc_span_hash8(n.text);
+        let h = tc_span_hash10(n.text);
         if slot_base >= 0 {
-            g_tc_blk_lu_tbl[slot_base + h] = si;
+            let dslot = slot_base >> 10;
+            if g_tc_blk_lu_exact[dslot] != 0 {
+                let bep = g_tc_blk_lu_cur_ep[dslot];
+                var p = h;
+                var probes: i64 = 0;
+                while probes < 1024 {
+                    let idx = slot_base + p;
+                    if g_tc_blk_lu_ep[idx] != bep {
+                        if g_tc_blk_lu_cnt[dslot] < 768 {
+                            g_tc_blk_lu_ep[idx] = bep;
+                            g_tc_blk_lu_span[idx] = n.text;
+                            g_tc_blk_lu_tbl[idx] = si;
+                            g_tc_blk_lu_cnt[dslot] += 1;
+                        } else {
+                            g_tc_blk_lu_exact[dslot] = 0;
+                        }
+                        break;
+                    }
+                    if ast_span_eq(g_tc_blk_lu_span[idx], n.text) {
+                        g_tc_blk_lu_tbl[idx] = si;
+                        break;
+                    }
+                    p = (p + 1) & 1023;
+                    probes += 1;
+                }
+            }
         } else {
-            let w = bm_base + (h >> 6);
-            g_tc_loop_bm_bits[w] = g_tc_loop_bm_bits[w] | ((1 as u64) << ((h & 63) as u64));
+            let dslot = bm_base >> 2;
+            let h8 = h & 255;
+            let w = bm_base + (h8 >> 6);
+            g_tc_loop_bm_bits[w] = g_tc_loop_bm_bits[w] | ((1 as u64) << ((h8 & 63) as u64));
+            if g_tc_loop_bm_exact[dslot] != 0 {
+                let lbase = dslot * 1024;
+                let lep = g_tc_loop_ht_cur_ep[dslot];
+                var p = h;
+                var probes: i64 = 0;
+                while probes < 1024 {
+                    let idx = lbase + p;
+                    if g_tc_loop_ht_ep[idx] != lep {
+                        if g_tc_loop_bm_cnt[dslot] < 768 {
+                            g_tc_loop_ht_ep[idx] = lep;
+                            g_tc_loop_ht_span[idx] = n.text;
+                            g_tc_loop_bm_cnt[dslot] += 1;
+                        } else {
+                            g_tc_loop_bm_exact[dslot] = 0;
+                        }
+                        break;
+                    }
+                    if ast_span_eq(g_tc_loop_ht_span[idx], n.text) { break; }
+                    p = (p + 1) & 1023;
+                    probes += 1;
+                }
+            }
         }
         return;
     }
@@ -897,13 +949,20 @@ recursive fn tc_ident_summary_walk(nid: u32, si: i32, slot_base: i64, bm_base: i
     }
 }
 
-fn tc_blk_last_use(depth_idx: i64, blk_node: u32, h: i64) -> i32 {
-    let slot = depth_idx & 63;
-    let base = slot * 256;
+fn tc_blk_last_use_exact(depth_idx: i64, blk_node: u32, name: AstSpan, h: i64) -> i32, bool {
+    let slot = depth_idx & 31;
+    let base = slot * 1024;
     if g_tc_blk_lu_node[slot] != blk_node {
         g_tc_blk_lu_node[slot] = blk_node;
-        var z: i64 = 0;
-        while z < 256 { g_tc_blk_lu_tbl[base + z] = -1; z += 1; }
+        g_tc_blk_lu_exact[slot] = 1;
+        g_tc_blk_lu_cnt[slot] = 0;
+        g_tc_blk_lu_epoch += 1;
+        if g_tc_blk_lu_epoch == 0 {
+            var zi: i64 = 0;
+            while zi < 32768 { g_tc_blk_lu_ep[zi] = 0; zi += 1; }
+            g_tc_blk_lu_epoch = 1;
+        }
+        g_tc_blk_lu_cur_ep[slot] = g_tc_blk_lu_epoch;
         let bn = g_ast_nodes[blk_node as i64];
         let sbase = g_sh_seen_fns.len;
         var si: u32 = 0;
@@ -917,14 +976,37 @@ fn tc_blk_last_use(depth_idx: i64, blk_node: u32, h: i64) -> i32 {
             if g_sh_seen_fns.len > sbase { g_sh_seen_fns.pop_n(g_sh_seen_fns.len - sbase); }
         }
     }
-    return g_tc_blk_lu_tbl[base + h];
+    if g_tc_blk_lu_exact[slot] == 0 {
+        return g_ast_nodes[blk_node as i64].b as i32, false;
+    }
+    let bep = g_tc_blk_lu_cur_ep[slot];
+    var p = h;
+    var probes: i64 = 0;
+    while probes < 1024 {
+        let idx = base + p;
+        if g_tc_blk_lu_ep[idx] != bep { return -1, true; }
+        if ast_span_eq(g_tc_blk_lu_span[idx], name) { return g_tc_blk_lu_tbl[idx], true; }
+        p = (p + 1) & 1023;
+        probes += 1;
+    }
+    return -1, true;
 }
 
-fn tc_loop_may_mention(loop_idx: i64, loop_node: u32, h: i64) -> bool {
-    let slot = loop_idx & 63;
+fn tc_loop_mentions_exact(loop_idx: i64, loop_node: u32, name: AstSpan, h: i64) -> bool, bool {
+    let slot = loop_idx & 31;
     let base = slot * 4;
+    let lbase = slot * 1024;
     if g_tc_loop_bm_node[slot] != loop_node {
         g_tc_loop_bm_node[slot] = loop_node;
+        g_tc_loop_bm_exact[slot] = 1;
+        g_tc_loop_bm_cnt[slot] = 0;
+        g_tc_loop_ht_epoch += 1;
+        if g_tc_loop_ht_epoch == 0 {
+            var zi: i64 = 0;
+            while zi < 32768 { g_tc_loop_ht_ep[zi] = 0; zi += 1; }
+            g_tc_loop_ht_epoch = 1;
+        }
+        g_tc_loop_ht_cur_ep[slot] = g_tc_loop_ht_epoch;
         g_tc_loop_bm_bits[base] = 0;
         g_tc_loop_bm_bits[base + 1] = 0;
         g_tc_loop_bm_bits[base + 2] = 0;
@@ -933,7 +1015,22 @@ fn tc_loop_may_mention(loop_idx: i64, loop_node: u32, h: i64) -> bool {
         tc_ident_summary_walk(loop_node, 0, -1, base, sbase);
         if g_sh_seen_fns.len > sbase { g_sh_seen_fns.pop_n(g_sh_seen_fns.len - sbase); }
     }
-    return (g_tc_loop_bm_bits[base + (h >> 6)] & ((1 as u64) << ((h & 63) as u64))) != 0;
+    if g_tc_loop_bm_exact[slot] != 0 {
+        let lep = g_tc_loop_ht_cur_ep[slot];
+        var p = h;
+        var probes: i64 = 0;
+        while probes < 1024 {
+            let idx = lbase + p;
+            if g_tc_loop_ht_ep[idx] != lep { return false, true; }
+            if ast_span_eq(g_tc_loop_ht_span[idx], name) { return true, true; }
+            p = (p + 1) & 1023;
+            probes += 1;
+        }
+        return false, true;
+    }
+    let h8 = h & 255;
+    let may = (g_tc_loop_bm_bits[base + (h8 >> 6)] & ((1 as u64) << ((h8 & 63) as u64))) != 0;
+    return may, false;
 }
 
 fn tc_mentions_name(nid: u32, name: AstSpan) -> bool {
@@ -1059,7 +1156,7 @@ fn tc_used_after(vid_in: u32) -> bool {
 
     // 3. Enclosing loops before `cut`: next iteration re-runs the whole loop body
     let use_sum = g_tc_local_fns.len == 0;
-    let vh = if use_sum { tc_span_hash8(vname) } else { 0 };
+    let vh = if use_sum { tc_span_hash10(vname) } else { 0 };
     var sci:    i32 = 0;
     var loop_d: i64 = 0;
     while sci < (g_tc_scopes.len as i32) && sci < cut {
@@ -1071,7 +1168,14 @@ fn tc_used_after(vid_in: u32) -> bool {
                 if ln.b < g_tc_for_idx.len && g_tc_for_idx[ln.b as i64] == vid { return true; }
             }
             if vdepth <= sci && tc_names_frame(tc_frame_of_scope(sci), vframe) {
-                if (!use_sum || tc_loop_may_mention(loop_d, sc.node_id, vh)) && tc_mentions_name(sc.node_id, vname) {
+                if use_sum {
+                    let hit, exact = tc_loop_mentions_exact(loop_d, sc.node_id, vname, vh);
+                    if exact {
+                        if hit { return true; }
+                    } else if hit && tc_mentions_name(sc.node_id, vname) {
+                        return true;
+                    }
+                } else if tc_mentions_name(sc.node_id, vname) {
                     return true;
                 }
             }
@@ -1110,11 +1214,14 @@ fn tc_used_after(vid_in: u32) -> bool {
         }
         var end_i = if exits && exit_at + 1 < bn.b { exit_at + 1 } else { bn.b };
         var check_tail = (!exits || exit_at == bn.b) && bp.idx < bn.b && bn.c != NO_ID;
-        if use_sum && bn.b >= 6 {
-            let lu = tc_blk_last_use(bpi, bp.blk_node, vh);
+        if use_sum && bn.b >= 3 {
+            let lu, exact = tc_blk_last_use_exact(bpi, bp.blk_node, vname, vh);
             if lu <= (bp.idx as i32) {
                 bpi += 1;
                 continue;
+            }
+            if exact && (!exits || lu <= (exit_at as i32)) {
+                return true;
             }
             let lu_end = (lu as u32) + 1;
             if lu_end < end_i { end_i = lu_end; }
@@ -2597,15 +2704,27 @@ fn tc_note_live_views(at: u32, prefix: const u8[:], root: u32, what: const u8[:]
             vi += 1;
             continue;
         }
+        let vtk = g_ast_types[vd.type_id as i64].kind;
+        if vtk == TY_INT || vtk == TY_FLT || vtk == TY_BOOL || vtk == TY_VOID || vtk == TY_FN {
+            vi += 1;
+            continue;
+        }
+        let is_rs_own = tc_is_ref_or_slice(vd.type_id) && vd.comp_owner == NO_ID;
+        if is_rs_own && (vd.flags & VF_REFROOTKNOWN) == 0 {
+            vi += 1;
+            continue;
+        }
+        if !is_rs_own && !(growonly && tc_holds_plain_ref(vd.type_id)) {
+            vi += 1;
+            continue;
+        }
         let saved_pl = g_tc_pathslive;
         g_tc_pathslive = g_tc_rebuilding && tc_exposed_later(vid);
         let lv_base = g_tc_tmp_lviews.len;
-        if tc_is_ref_or_slice(vd.type_id) && vd.comp_owner == NO_ID {
-            if (vd.flags & VF_REFROOTKNOWN) != 0 {
-                tc_collect_val_views(vd.ref_prov, vd.type_id, false, (vd.flags & VF_ISVAR) != 0,
-                                     false, growonly, vid, arrtype);
-            }
-        } else if growonly && tc_holds_plain_ref(vd.type_id) {
+        if is_rs_own {
+            tc_collect_val_views(vd.ref_prov, vd.type_id, false, (vd.flags & VF_ISVAR) != 0,
+                                 false, growonly, vid, arrtype);
+        } else {
             var from = vd.live_event_base;
             if !g_tc_pathslive {
                 let kok, since = tc_killed_for(vid, vid, tc_load_type(vd.type_id), arrtype);

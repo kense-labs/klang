@@ -1289,10 +1289,36 @@ var g_tc_shrink_hnext:   u32[>..<]            = [];
 var g_tc_shrink_spec:    u64[>..<]            = [];
 var g_tc_esccont:        u8[>..<]             = []; // 0=unset, 1=false, 2=true
 var g_tc_hpr_cache:      u8[>..<]             = []; // 0=unset, 1=false, 2=true
-var g_tc_blk_lu_node:    u32[64]              = [NO_ID; 64];
-var g_tc_blk_lu_tbl:     i32[16384]           = [-1; 16384];
-var g_tc_loop_bm_node:   u32[64]              = [NO_ID; 64];
-var g_tc_loop_bm_bits:   u64[256]             = [0; 256];
+var g_tc_blk_lu_node:    u32[32]              = [NO_ID; 32];
+var g_tc_blk_lu_exact:   u8[32]               = [0; 32]; // 1 = exact AstSpan table (0 overflow), 0 = fallback
+var g_tc_blk_lu_cnt:     i32[32]              = [0; 32];
+var g_tc_blk_lu_cur_ep:  u32[32]              = [0; 32];
+var g_tc_blk_lu_epoch:   u32                  = 0;
+var g_tc_blk_lu_ep:      u32[32768]           = [0; 32768];
+var g_tc_blk_lu_tbl:     i32[32768]           = [-1; 32768];
+var g_tc_blk_lu_span:    AstSpan[32768]       = [AstSpan {}; 32768];
+var g_tc_loop_bm_node:   u32[32]              = [NO_ID; 32];
+var g_tc_loop_bm_exact:  u8[32]               = [0; 32]; // 1 = exact AstSpan set (0 overflow), 0 = bloom fallback
+var g_tc_loop_bm_cnt:    i32[32]              = [0; 32];
+var g_tc_loop_bm_bits:   u64[128]             = [0; 128];
+var g_tc_loop_ht_span:   AstSpan[32768]       = [AstSpan {}; 32768];
+var g_tc_loop_ht_ep:     u32[32768]           = [0; 32768];
+var g_tc_loop_ht_cur_ep: u32[32]              = [0; 32];
+var g_tc_loop_ht_epoch:  u32                  = 0;
+// Intrusive O(1) hash chain parallel to g_tc_scope_vars for tc_lookup_local_var
+var g_tc_lvar_head: i32[256]  = [-1; 256];
+var g_tc_lvar_prev: i32[>..<] = [];
+var g_tc_lvar_bkt:  u8[>..<]  = [];
+// Cached global static value candidates for tc_root_candidates (invalidated on g_tc_glob_ver / glob count)
+var g_tc_glob_ver:       u32                  = 0;
+var g_tc_rcand_built_n:  i64                  = -1;
+var g_tc_rcand_built_v:  u32                  = 0;
+var g_tc_glob_static:    u32[>..<]            = [];
+var g_tc_glob_dyn:       u32[>..<]            = [];
+var g_tc_rcand_keys:     u32[>..<]            = [];
+var g_tc_rcand_vals:     TcRoots[>..<]        = [];
+var g_tc_rcand_cnt:      i64                  = 0;
+var g_tc_roots_tmp_buf:  TcRootAlt[>..<]      = [];
 var g_tc_ra_ep:          u32[>..<]            = [];
 var g_tc_ra_pos:         i32[>..<]            = [];
 var g_tc_ra_epoch:       u32                  = 0;
@@ -1681,11 +1707,29 @@ fn tc_reset() {
     g_tc_esccont.clear();
     g_tc_hpr_cache.clear();
     var bsi: i64 = 0;
-    while bsi < 64 {
+    while bsi < 32 {
         g_tc_blk_lu_node[bsi] = NO_ID;
+        g_tc_blk_lu_exact[bsi] = 0;
+        g_tc_blk_lu_cnt[bsi] = 0;
+        g_tc_blk_lu_cur_ep[bsi] = 0;
         g_tc_loop_bm_node[bsi] = NO_ID;
+        g_tc_loop_bm_exact[bsi] = 0;
+        g_tc_loop_bm_cnt[bsi] = 0;
+        g_tc_loop_ht_cur_ep[bsi] = 0;
         bsi += 1;
     }
+    var lvi: i64 = 0;
+    while lvi < 256 { g_tc_lvar_head[lvi] = -1; lvi += 1; }
+    g_tc_lvar_prev.clear();
+    g_tc_lvar_bkt.clear();
+    g_tc_glob_ver += 1;
+    g_tc_rcand_built_n = -1;
+    g_tc_glob_static.clear();
+    g_tc_glob_dyn.clear();
+    g_tc_rcand_keys.clear();
+    g_tc_rcand_vals.clear();
+    g_tc_rcand_cnt = 0;
+    g_tc_roots_tmp_buf.clear();
     g_tc_ra_ep.clear();
     g_tc_ra_pos.clear();
     g_tc_ra_epoch = 0;
@@ -2804,6 +2848,18 @@ fn tc_roots_single(root: u32, exact: bool) -> TcRoots {
     return r;
 }
 
+fn tc_roots_from_buf(buf: const TcRootAlt[:], unknown: bool) -> TcRoots {
+    let n = buf.len;
+    if n == 0 { return TcRoots { unknown: unknown }; }
+    var out = TcRoots { alt0: buf[0], len: n as u16, unknown: unknown };
+    if n >= 2 { out.alt1 = buf[1]; }
+    if n > 2 {
+        out.extra_off = g_tc_root_pool.len as u32;
+        g_tc_root_pool.append(buf[2..n]);
+    }
+    return out;
+}
+
 fn tc_roots_add_alt(r: TcRoots&, a: TcRootAlt) -> bool {
     let n = r.len as i64;
     if n == 0 {
@@ -3215,11 +3271,11 @@ fn tc_build_symbol_tables() {
         i += 1;
     }
 
-    // 3. Pair cache table (initial 256 slots)
+    // 3. Pair cache table (initial 4096 slots to avoid early rehashes)
     g_tc_pair_tbl.clear();
     g_tc_pair_cnt = 0;
     i = 0;
-    while i < 256 { g_tc_pair_tbl.push(TcPairSlot {}); i += 1; }
+    while i < 4096 { g_tc_pair_tbl.push(TcPairSlot {}); i += 1; }
 }
 
 // Splits `name` against `usens`: returns (leaf, ns, qualified).
@@ -3370,4 +3426,16 @@ fn tc_release_scratch() {
     g_tc_sorders.clear();
     g_tc_okills.clear();
     g_tc_gshrinks.clear();
+    g_tc_flow_locs.clear();
+    g_tc_flow_glbs.clear();
+    g_tc_flow_kills.clear();
+    g_tc_lvar_prev.clear();
+    g_tc_lvar_bkt.clear();
+    g_tc_rcand_keys.clear();
+    g_tc_rcand_vals.clear();
+    g_tc_rcand_cnt = 0;
+    g_tc_glob_static.clear();
+    g_tc_glob_dyn.clear();
+    g_tc_roots_tmp_buf.clear();
+    g_tc_rarg_vias.clear();
 }

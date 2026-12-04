@@ -2125,6 +2125,12 @@ fn bce_reset_spec_state() {
     bce_flow_clear();
     g_bce_places.clear();
     g_bce_place_paths.clear();
+    g_bce_pl_opaque.clear();
+    g_bce_pl_nonstatic.clear();
+    g_bce_pl_lenmut_ns.clear();
+    g_bce_pl_slice_ns.clear();
+    g_bce_pl_readsref_ns.clear();
+    g_bce_pl_elem_ns.clear();
     g_bce_fields.clear();
     g_bce_fieldinvs.clear();
     g_bce_addrof_list.clear();

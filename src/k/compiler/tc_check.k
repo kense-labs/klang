@@ -21437,7 +21437,7 @@ fn tc_root_finish(cp: TcRootCp) -> bool {
     }
     if g_tc_frames.len > cp.frames { g_tc_frames.pop_n(g_tc_frames.len - cp.frames); }
     if g_tc_scopes.len > cp.scopes { g_tc_scopes.pop_n(g_tc_scopes.len - cp.scopes); }
-    if g_tc_scope_vars.len > cp.scope_vars { g_tc_scope_vars.pop_n(g_tc_scope_vars.len - cp.scope_vars); }
+    tc_scope_vars_truncate(cp.scope_vars, false);
     if g_tc_local_fns.len > cp.local_fns { g_tc_local_fns.pop_n(g_tc_local_fns.len - cp.local_fns); }
     if g_tc_node_path.len > cp.node_path { g_tc_node_path.pop_n(g_tc_node_path.len - cp.node_path); }
     if g_tc_block_pos.len > cp.block_pos { g_tc_block_pos.pop_n(g_tc_block_pos.len - cp.block_pos); }

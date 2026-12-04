@@ -27,6 +27,11 @@ const R_X20: u32 = 20;
 const R_X21: u32 = 21;
 const R_X22: u32 = 22;
 const R_X23: u32 = 23;
+const R_X24: u32 = 24;
+const R_X25: u32 = 25;
+const R_X26: u32 = 26;
+const R_X27: u32 = 27;
+const R_X28: u32 = 28;
 const R_X29: u32 = 29; // FP
 const R_X30: u32 = 30; // LR
 const R_SP:  u32 = 31;
@@ -275,11 +280,17 @@ fn a64_add_off(rd: u32, rn: u32, off: i64) {
 fn a64_add_reg(rd: u32, rn: u32, rm: u32) {
     mc_emit(0x8B000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31));
 }
+fn a64_add_reg_lsl(rd: u32, rn: u32, rm: u32, sh: u32) {
+    mc_emit(0x8B000000 | ((rm & 31) << 16) | ((sh & 63) << 10) | ((rn & 31) << 5) | (rd & 31));
+}
 fn a64_sub_reg(rd: u32, rn: u32, rm: u32) {
     mc_emit(0xCB000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31));
 }
 fn a64_mul(rd: u32, rn: u32, rm: u32) {
     mc_emit(0x9B007C00 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31));
+}
+fn a64_madd(rd: u32, rn: u32, rm: u32, ra: u32) {
+    mc_emit(0x9B000000 | ((rm & 31) << 16) | ((ra & 31) << 10) | ((rn & 31) << 5) | (rd & 31));
 }
 fn a64_msub(rd: u32, rn: u32, rm: u32, ra: u32) {
     mc_emit(0x9B008000 | ((rm & 31) << 16) | ((ra & 31) << 10) | ((rn & 31) << 5) | (rd & 31));
@@ -314,11 +325,50 @@ fn a64_lsrv(rd: u32, rn: u32, rm: u32) {
 fn a64_asrv(rd: u32, rn: u32, rm: u32) {
     mc_emit(0x9AC02800 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31));
 }
+fn a64_lsl_imm(rd: u32, rn: u32, sh: u32) {
+    let s = sh & 63;
+    if s == 0 {
+        if rd != rn { a64_mov(rd, rn); }
+        return;
+    }
+    let immr = (64 - s) & 63;
+    let imms = 63 - s;
+    mc_emit(0xD3400000 | (immr << 16) | (imms << 10) | ((rn & 31) << 5) | (rd & 31));
+}
+fn a64_lsr_imm(rd: u32, rn: u32, sh: u32) {
+    let s = sh & 63;
+    if s == 0 {
+        if rd != rn { a64_mov(rd, rn); }
+        return;
+    }
+    mc_emit(0xD340FC00 | (s << 16) | ((rn & 31) << 5) | (rd & 31));
+}
+fn a64_asr_imm(rd: u32, rn: u32, sh: u32) {
+    let s = sh & 63;
+    if s == 0 {
+        if rd != rn { a64_mov(rd, rn); }
+        return;
+    }
+    mc_emit(0x9340FC00 | (s << 16) | ((rn & 31) << 5) | (rd & 31));
+}
 fn a64_cmp_reg(rn: u32, rm: u32) {
     mc_emit(0xEB00001F | ((rm & 31) << 16) | ((rn & 31) << 5));
 }
 fn a64_cmp_imm(rn: u32, imm12: u32) {
     mc_emit(0xF100001F | ((imm12 & 0xFFF) << 10) | ((rn & 31) << 5));
+}
+fn a64_cmn_imm(rn: u32, imm12: u32) {
+    mc_emit(0xB100001F | ((imm12 & 0xFFF) << 10) | ((rn & 31) << 5));
+}
+fn a64_cmp_imm_signed(rn: u32, v: i64) {
+    if v >= 0 && v <= 4095 {
+        a64_cmp_imm(rn, v as u32);
+    } else if v < 0 && (-v) <= 4095 {
+        a64_cmn_imm(rn, (-v) as u32);
+    } else {
+        a64_mov_i64(R_X16, v);
+        a64_cmp_reg(rn, R_X16);
+    }
 }
 fn a64_cset(rd: u32, cc: u32) {
     mc_emit(0x9A9F07E0 | (((cc ^ 1) & 15) << 12) | (rd & 31));

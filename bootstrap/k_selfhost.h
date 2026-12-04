@@ -75,9 +75,21 @@ struct TcRoots_g {
     uint8_t unknown_g;
 };
 
-typedef struct { int32_t e[16384]; } a16384_i32;
+typedef struct { uint32_t e[32]; } a32_u32;
 
-typedef struct { uint64_t e[256]; } a256_u64;
+typedef struct { uint8_t e[32]; } a32_u8;
+
+typedef struct { int32_t e[32]; } a32_i32;
+
+typedef struct { uint32_t e[32768]; } a32768_u32;
+
+typedef struct { int32_t e[32768]; } a32768_i32;
+
+typedef struct { AstSpan_g e[32768]; } a32768_AstSpan_g;
+
+typedef struct { uint64_t e[128]; } a128_u64;
+
+typedef struct { int32_t e[256]; } a256_i32;
 
 typedef struct { uint32_t e[9]; } a9_u32;
 
@@ -401,6 +413,8 @@ struct TcVar_g {
     AstSpan_g extent_what_g;
 };
 
+typedef struct { TcRootAlt_g *data; int64_t len; } sl_TcRootAlt_g;
+
 typedef struct TcDest_g TcDest_g;
 struct TcDest_g {
     TcRoots_g roots_g;
@@ -590,6 +604,13 @@ struct TlSlotSrc_g {
 
 typedef struct { k_i32 *data; int64_t len; } sl_i32;
 
+typedef struct BceTyClsKey_g BceTyClsKey_g;
+struct BceTyClsKey_g {
+    uint32_t tag_g;
+    uint32_t a_g;
+    uint32_t b_g;
+};
+
 typedef struct BceFlowSnap_g BceFlowSnap_g;
 struct BceFlowSnap_g {
     int64_t f_off_g;
@@ -693,8 +714,6 @@ struct BceChain_g {
     uint8_t anycross_g;
     uint8_t rootonlycross_g;
 };
-
-typedef struct { uint8_t e[32]; } a32_u8;
 
 typedef a32_u8 *r_a32_u8 K_ALIGN1;
 typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
@@ -1993,7 +2012,7 @@ struct TcEnvRead_g {
 
 typedef struct { TcPairSlot_g *data; int64_t len; } sl_TcPairSlot_g;
 
-typedef struct { TcRootAlt_g *data; int64_t len; } sl_TcRootAlt_g;
+typedef struct { TcRoots_g *data; int64_t len; } sl_TcRoots_g;
 
 typedef struct TcPendingWarn_g TcPendingWarn_g;
 struct TcPendingWarn_g {
@@ -2511,7 +2530,9 @@ struct BcePlace_g {
     uint8_t inelem_g;
     int64_t cap_g;
     uint32_t arr_g;
+    uint32_t arr_cls_g;
     int32_t next_root_g;
+    int32_t next_ult_g;
 };
 
 typedef struct BceFieldInv_g BceFieldInv_g;
@@ -2535,6 +2556,14 @@ typedef struct { BceLin_g *data; int64_t len; } sl_BceLin_g;
 
 typedef a1024_u32 *r_a1024_u32 K_ALIGN1;
 typedef a1024_BceBase_g *r_a1024_BceBase_g K_ALIGN1;
+typedef struct BceFieldEntry_g BceFieldEntry_g;
+struct BceFieldEntry_g {
+    uint32_t vid_g;
+    int32_t idx_g;
+    uint32_t type_id_g;
+    int32_t next_var_g;
+};
+
 typedef struct BceEdge_g BceEdge_g;
 struct BceEdge_g {
     int32_t a_g;
@@ -2546,14 +2575,6 @@ typedef struct BcePidOff_g BcePidOff_g;
 struct BcePidOff_g {
     int32_t pid_g;
     int64_t c_g;
-};
-
-typedef struct BceFieldEntry_g BceFieldEntry_g;
-struct BceFieldEntry_g {
-    uint32_t vid_g;
-    int32_t idx_g;
-    uint32_t type_id_g;
-    int32_t next_var_g;
 };
 
 typedef struct BceDerivedUndo_g BceDerivedUndo_g;
