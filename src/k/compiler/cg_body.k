@@ -6175,6 +6175,13 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
         out_rets.push(cg_emit_thread_spawn(call_nid, ab));
         return;
     }
+    if bi == B_C_FN_PTR {
+        g_cg_has_cfnptr = true;
+        let esp = g_tc_nsym[call_nid as i64];
+        let esf = g_ast_fns[g_tc_specs[esp as i64].fn_id as i64];
+        out_rets.push(cg_cat_s_str_s("((uint64_t)(uintptr_t)&", cg_str_from_ast(esf.cname), ")"));
+        return;
+    }
     if bi == B_QPUT {
         let a0 = g_cg_b_u32[ab];
         let tid = tc_get_node_ty(a0);
@@ -9361,15 +9368,18 @@ recursive fn cg_emit_extern_call(call_nid: u32, sp_id: u32, out_rets: CgStr[>..<
     let n = g_ast_nodes[call_nid as i64];
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
-    let callee = if sf.dylib.len == 0 { cg_str_from_ast(sf.cname) } else { cg_dl_call(sp_id) };
-    let is_rt_ext = sf.dylib.len == 0 && cg_is_runtime_extern(sp.fn_id, sf.cname);
+    let is_ptr_ext = (sf.flags2 & FNF2_EXTERN_PTR) != 0;
+    let callee = if is_ptr_ext { cg_fptr_call(sp_id) }
+                 else if sf.dylib.len == 0 { cg_str_from_ast(sf.cname) }
+                 else { cg_dl_call(sp_id) };
+    let is_rt_ext = !is_ptr_ext && sf.dylib.len == 0 && cg_is_runtime_extern(sp.fn_id, sf.cname);
 
     let ab = g_cg_b_u32.len;
     cg_call_arg_nodes(call_nid, sp.argtypes_len, g_cg_b_u32);
     let acnt = g_cg_b_u32.len - ab;
 
     let arg_mark = cg_nest_mark();
-    var grows = (sf.flags2 & FNF2_READS_ALL_TOPS) != 0;
+    var grows = (sf.flags2 & FNF2_READS_ALL_TOPS) != 0 || is_ptr_ext || (g_cg_has_raw_export && !is_rt_ext);
     var i: u32 = 0;
     while i < acnt {
         let an_i = g_cg_b_u32[ab + i];
@@ -9445,8 +9455,48 @@ recursive fn cg_emit_extern_call(call_nid: u32, sp_id: u32, out_rets: CgStr[>..<
 fn cg_extern_proto(sp_id: u32, out: u8[>..]&) {
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
-    let dynamic = sf.dylib.len > 0;
     let ret = if sp.rets_len == 0 { cg_str_add("void") } else { cg_ct0(g_tc_type_ids[sp.rets_off as i64]) };
+    if (sf.flags2 & FNF2_EXTERN_PTR) != 0 {
+        cg_out_s(out, "static ");
+        cg_out_str(out, ret);
+        cg_out_c(out, ' ');
+        cg_out_str(out, cg_fptr_call(sp_id));
+        cg_out_c(out, '(');
+        var i: u32 = 0;
+        while i < sp.argtypes_len {
+            if i > 0 { cg_out_s(out, ", "); }
+            cg_out_str(out, cg_ct0(g_tc_type_ids[(sp.argtypes_off + i) as i64]));
+            cg_out_s(out, " a");
+            cg_out_i64(out, i);
+            i += 1;
+        }
+        cg_out_s(out, ") { if (!a0) k_panic(\"null C function pointer call\"); ");
+        if sp.rets_len > 0 { cg_out_s(out, "return "); }
+        cg_out_s(out, "((");
+        cg_out_str(out, ret);
+        cg_out_s(out, " (*)(");
+        if sp.argtypes_len <= 1 {
+            cg_out_s(out, "void");
+        } else {
+            i = 1;
+            while i < sp.argtypes_len {
+                if i > 1 { cg_out_s(out, ", "); }
+                cg_out_str(out, cg_ct0(g_tc_type_ids[(sp.argtypes_off + i) as i64]));
+                i += 1;
+            }
+        }
+        cg_out_s(out, "))(uintptr_t)a0)(");
+        i = 1;
+        while i < sp.argtypes_len {
+            if i > 1 { cg_out_s(out, ", "); }
+            cg_out_c(out, 'a');
+            cg_out_i64(out, i);
+            i += 1;
+        }
+        cg_out_s(out, "); }\n");
+        return;
+    }
+    let dynamic = sf.dylib.len > 0;
     if dynamic { cg_out_s(out, "static "); }
     cg_out_str(out, ret);
     if dynamic {

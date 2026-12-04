@@ -45,6 +45,38 @@ static uint8_t k_ffi_bytes(uint64_t p, int64_t n, k_rref out) {
     k_bld_append(out, (const void *)(uintptr_t)p, n);
     return 1;
 }
+static uint64_t k_ffi_slice_ptr(sl_u8 s) { return (uint64_t)(uintptr_t)s.data; }
+static uint64_t k_ffi_alloc(int64_t bytes) {
+    if (bytes <= 0) return 0;
+    return (uint64_t)(uintptr_t)calloc(1, (size_t)bytes);
+}
+static uint64_t k_ffi_realloc(uint64_t p, int64_t bytes) {
+    if (bytes <= 0) { free((void *)(uintptr_t)p); return 0; }
+    return (uint64_t)(uintptr_t)realloc((void *)(uintptr_t)p, (size_t)bytes);
+}
+static void k_ffi_free(uint64_t p) { free((void *)(uintptr_t)p); }
+static uint8_t k_ffi_write_bytes(uint64_t dst, sl_u8 src) {
+    if (!dst && src.len > 0) return 0;
+    if (src.len > 0) memcpy((void *)(uintptr_t)dst, src.data, (size_t)src.len);
+    return 1;
+}
+static void k_ffi_memcpy(uint64_t dst, uint64_t src, int64_t len) {
+    if (dst && src && len > 0) memcpy((void *)(uintptr_t)dst, (const void *)(uintptr_t)src, (size_t)len);
+}
+static uint8_t k_ffi_load_u8(uint64_t p) { uint8_t v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 1); return v; }
+static int32_t k_ffi_load_i32(uint64_t p) { int32_t v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 4); return v; }
+static uint32_t k_ffi_load_u32(uint64_t p) { uint32_t v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 4); return v; }
+static int64_t k_ffi_load_i64(uint64_t p) { int64_t v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 8); return v; }
+static uint64_t k_ffi_load_u64(uint64_t p) { uint64_t v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 8); return v; }
+static float k_ffi_load_f32(uint64_t p) { float v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 4); return v; }
+static double k_ffi_load_f64(uint64_t p) { double v = 0; if (p) memcpy(&v, (const void *)(uintptr_t)p, 8); return v; }
+static void k_ffi_store_u8(uint64_t p, uint8_t v) { if (p) memcpy((void *)(uintptr_t)p, &v, 1); }
+static void k_ffi_store_i32(uint64_t p, int32_t v) { if (p) memcpy((void *)(uintptr_t)p, &v, 4); }
+static void k_ffi_store_u32(uint64_t p, uint32_t v) { if (p) memcpy((void *)(uintptr_t)p, &v, 4); }
+static void k_ffi_store_i64(uint64_t p, int64_t v) { if (p) memcpy((void *)(uintptr_t)p, &v, 8); }
+static void k_ffi_store_u64(uint64_t p, uint64_t v) { if (p) memcpy((void *)(uintptr_t)p, &v, 8); }
+static void k_ffi_store_f32(uint64_t p, float v) { if (p) memcpy((void *)(uintptr_t)p, &v, 4); }
+static void k_ffi_store_f64(uint64_t p, double v) { if (p) memcpy((void *)(uintptr_t)p, &v, 8); }
 
 /* math's sqrt (stdlib/math.k). K has no errno, and C's sqrt has to
    set it for a negative argument: clang and gcc then guard the square root
@@ -343,6 +375,8 @@ K_API uint8_t k_os_symlink(sl_u8 target, sl_u8 linkpath);
 K_API uint8_t k_os_chmod(sl_u8 path, int32_t mode);
 K_API uint8_t k_os_utimes(sl_u8 path, int64_t mtime_sec);
 K_API uint8_t k_os_is_tty(int32_t fd);
+K_API int32_t k_os_tty_cols(int32_t fd);
+K_API uint8_t k_os_enable_vt(int32_t fd);
 K_API int32_t k_os_getuid(void);
 K_API int32_t k_os_getgid(void);
 K_API int32_t k_os_getpid(void);
@@ -503,3 +537,48 @@ K_API int32_t k_cb_bridge_post(uint64_t id, int32_t tag, const void *data, int64
 K_API int32_t k_cb_bridge_try_recv(uint64_t id, int32_t *out_tag, k_rref out);
 K_API uint64_t k_cb_bridge_wait_open(uint64_t id);
 K_API void k_cb_bridge_wait_discard(uint64_t token);
+/* Systems FFI: dynamic loading, mutex/cond, and atomics (stdlib/ffi.k). */
+K_API uint64_t k_ffi_dlopen(sl_u8 path);
+K_API uint64_t k_ffi_dlopen_global(sl_u8 path);
+K_API uint64_t k_ffi_dlsym(uint64_t handle, sl_u8 sym);
+K_API void k_ffi_dlclose(uint64_t handle);
+K_API void k_ffi_dlerror(k_rref out);
+K_API uint64_t k_ffi_mutex_new(void);
+K_API void k_ffi_mutex_lock(uint64_t mu);
+K_API void k_ffi_mutex_unlock(uint64_t mu);
+K_API void k_ffi_mutex_free(uint64_t mu);
+K_API uint64_t k_ffi_cond_new(void);
+K_API void k_ffi_cond_wait(uint64_t cv, uint64_t mu);
+K_API uint8_t k_ffi_cond_timedwait_ms(uint64_t cv, uint64_t mu, int64_t ms);
+K_API void k_ffi_cond_signal(uint64_t cv);
+K_API void k_ffi_cond_broadcast(uint64_t cv);
+K_API void k_ffi_cond_free(uint64_t cv);
+K_API int64_t k_ffi_atomic_load_i64(uint64_t p);
+K_API void k_ffi_atomic_store_i64(uint64_t p, int64_t v);
+K_API int64_t k_ffi_atomic_add_i64(uint64_t p, int64_t delta);
+K_API uint8_t k_ffi_atomic_cas_i64(uint64_t p, int64_t expected, int64_t desired);
+K_API uint64_t k_ffi_thread_spawn_raw(uint64_t fn_ptr, uint64_t arg);
+K_API void k_ffi_thread_join_raw(uint64_t handle);
+K_API void k_ffi_thread_detach_raw(uint64_t handle);
+K_API uint64_t k_ffi_thread_id(void);
+K_API uint64_t k_ffi_fs_type_magic(sl_u8 path);
+/* Raw OS socket primitives for C-ABI networking providers (stdlib/net.k). */
+K_API uint8_t k_net_raw_valid(uint64_t raw);
+K_API uint8_t k_net_raw_open(uint64_t raw);
+K_API void k_net_raw_close(uint64_t raw);
+K_API void k_net_raw_shutdown_read(uint64_t raw);
+K_API uint8_t k_net_raw_shutdown_write(uint64_t raw);
+K_API uint8_t k_net_raw_set_nonblock(uint64_t raw, uint8_t on);
+K_API uint8_t k_net_raw_set_nodelay(uint64_t raw, uint8_t on);
+K_API uint8_t k_net_raw_set_abortive(uint64_t raw);
+K_API uint64_t k_net_raw_listen_loopback(int32_t port, int32_t backlog, uint32_t *out_port);
+K_API uint64_t k_net_raw_accept(uint64_t raw_listener, int32_t *out_retry);
+K_API uint64_t k_net_raw_connect_loopback(int32_t port);
+K_API int32_t k_net_raw_poll(uint64_t raw, int32_t events, int32_t timeout_ms, int32_t *out_eintr);
+K_API int32_t k_net_raw_recv(uint64_t raw, uint64_t dst, int32_t cap, uint8_t peek, int32_t *out_err);
+K_API int32_t k_net_raw_send(uint64_t raw, uint64_t src, int32_t len, int32_t *out_err);
+K_API uint64_t k_net_cancelable_new(void);
+K_API void k_net_cancelable_interrupt(uint64_t cr, uint64_t raw);
+K_API int32_t k_net_cancelable_read(uint64_t cr, uint64_t raw, uint64_t dst, int32_t cap, int32_t *out_err);
+K_API void k_net_cancelable_free(uint64_t cr);
+K_API int32_t k_net_raw_errno(int32_t kind);

@@ -8,53 +8,70 @@ FetchContent_Declare(k_typescript
     URL_HASH SHA256=10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3)
 FetchContent_MakeAvailable(k_quickjs k_typescript)
 
-add_library(k_cordis_quickjs STATIC
+# Upstream 3rd-party QuickJS C engine built as a shared library so the pure-K
+# Cordis TypeScript providers load it dynamically via stdlib/ffi (zero C++).
+add_library(k_cordis_quickjs SHARED
     "${k_quickjs_SOURCE_DIR}/quickjs.c"
     "${k_quickjs_SOURCE_DIR}/dtoa.c"
     "${k_quickjs_SOURCE_DIR}/libregexp.c"
     "${k_quickjs_SOURCE_DIR}/libunicode.c"
     "${k_quickjs_SOURCE_DIR}/cutils.c")
 set_target_properties(k_cordis_quickjs PROPERTIES
-    C_STANDARD 11 C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
-# Expose just the public header. On case-insensitive filesystems the source
-# archive's VERSION file shadows the C++ standard library's <version>.
-set(k_quickjs_headers "${CMAKE_CURRENT_BINARY_DIR}/generated/cordis-quickjs")
-configure_file("${k_quickjs_SOURCE_DIR}/quickjs.h" "${k_quickjs_headers}/quickjs.h" COPYONLY)
-file(READ "${k_quickjs_SOURCE_DIR}/LICENSE" k_quickjs_license)
-file(CONFIGURE OUTPUT "${k_quickjs_headers}/quickjs_license.h" CONTENT [=[
-#pragma once
-inline constexpr char quickjs_license[] = R"K_CORDIS_LICENSE(@k_quickjs_license@)K_CORDIS_LICENSE";
-]=] @ONLY)
-target_include_directories(k_cordis_quickjs SYSTEM PUBLIC "${k_quickjs_headers}")
+    C_STANDARD 11
+    C_EXTENSIONS ON
+    POSITION_INDEPENDENT_CODE ON
+    WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_compile_definitions(k_cordis_quickjs PRIVATE _GNU_SOURCE CONFIG_VERSION="2026-06-04")
 target_link_libraries(k_cordis_quickjs PRIVATE Threads::Threads)
 if(UNIX)
     target_link_libraries(k_cordis_quickjs PRIVATE m)
 endif()
 
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/cordis-ts")
+set(_qjs_pkg_deps
+    "${CORDIS_PKG_DIR}/cordis_qjs.k"
+    "${CORDIS_PKG_DIR}/cordis_guest.k"
+    "${CORDIS_PKG_DIR}/cordis_service.k"
+    "${CORDIS_PKG_DIR}/cordis_graph.k")
+
 foreach(part IN ITEMS transform runtime frontend project)
-    add_library(k_cordis_typescript_${part} MODULE "${CORDIS_SRC_DIR}/typescript_${part}.cpp")
-    target_include_directories(k_cordis_typescript_${part} PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
-    target_link_libraries(k_cordis_typescript_${part} PRIVATE k_cordis_quickjs)
-    cordis_enable_coverage(k_cordis_typescript_${part})
+    set(_gen_k "${CMAKE_CURRENT_BINARY_DIR}/generated/cordis-ts/ts_${part}_entry.k")
+    add_custom_command(
+        OUTPUT "${_gen_k}"
+        COMMAND ${_cordis_k_env} "${_cordis_k_exe}" run --offline --stdlib stdlib
+                extensions/cordis/src/gen_qjs_abi.k --
+                "${part}" "$<TARGET_FILE:k_cordis_quickjs>" "${k_quickjs_SOURCE_DIR}/LICENSE"
+                "${_gen_k}" "${CORDIS_PKG_DIR}" "${CORDIS_SRC_DIR}"
+        WORKING_DIRECTORY "${KLANG_ROOT}"
+        DEPENDS ${_cordis_k_dep} k_cordis_quickjs "${CORDIS_SRC_DIR}/gen_qjs_abi.k" "${k_quickjs_SOURCE_DIR}/LICENSE"
+        COMMENT "Generating pure-K QuickJS ABI entry for typescript_${part}"
+        VERBATIM)
+    cordis_add_k_lib(k_cordis_typescript_${part} k_cordis_typescript_${part} "${_gen_k}"
+        "${CORDIS_SRC_DIR}/typescript_${part}.k" ${_qjs_pkg_deps} k_cordis_quickjs)
 endforeach()
 
-add_executable(k-cordis-ts "${CORDIS_SRC_DIR}/typescript_driver.cpp" "${CORDIS_SRC_DIR}/graph.cpp"
-    "${KLANG_CORE_SRC}/shared_library.cpp")
-cordis_add_digest(k-cordis-ts)
-target_include_directories(k-cordis-ts PRIVATE "${CORDIS_SRC_DIR}" "${KLANG_CORE_SRC}")
-target_link_libraries(k-cordis-ts PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
-cordis_large_main_stack(k-cordis-ts)
-cordis_enable_coverage(k-cordis-ts)
-add_custom_target(cordis-typescript DEPENDS k-cordis-ts
-    k_cordis_typescript_frontend k_cordis_typescript_project k_cordis_typescript_transform k_cordis_typescript_runtime)
+cordis_add_k_exe(k_cordis_ts_build k-cordis-ts "${CORDIS_SRC_DIR}/typescript_driver.k" ${_qjs_pkg_deps})
+set(_k_cordis_ts_exe "${k_cordis_ts_build_FILE}")
+
+add_custom_target(cordis-typescript DEPENDS
+    k_cordis_quickjs
+    k_cordis_ts_build
+    k_cordis_typescript_frontend
+    k_cordis_typescript_project
+    k_cordis_typescript_transform
+    k_cordis_typescript_runtime)
 
 set(K_CORDIS_TYPESCRIPT_COMPILER "${k_typescript_SOURCE_DIR}/lib/typescript.js")
-install(TARGETS k_cordis_typescript_transform k_cordis_typescript_runtime
-                k_cordis_typescript_frontend k_cordis_typescript_project
+install(TARGETS k_cordis_quickjs
         LIBRARY DESTINATION lib/cordis COMPONENT cordis-typescript EXCLUDE_FROM_ALL
         RUNTIME DESTINATION lib/cordis COMPONENT cordis-typescript EXCLUDE_FROM_ALL)
-install(TARGETS k-cordis-ts RUNTIME DESTINATION bin COMPONENT cordis-typescript EXCLUDE_FROM_ALL)
+install(PROGRAMS
+        "${k_cordis_typescript_transform_FILE}"
+        "${k_cordis_typescript_runtime_FILE}"
+        "${k_cordis_typescript_frontend_FILE}"
+        "${k_cordis_typescript_project_FILE}"
+        DESTINATION lib/cordis COMPONENT cordis-typescript EXCLUDE_FROM_ALL)
+install(PROGRAMS "${_k_cordis_ts_exe}" DESTINATION bin COMPONENT cordis-typescript EXCLUDE_FROM_ALL)
 install(FILES "${CORDIS_SRC_DIR}/typescript_project.h" "${CORDIS_SRC_DIR}/diagnostics.h"
         DESTINATION include/cordis COMPONENT cordis-typescript EXCLUDE_FROM_ALL)
 install(FILES "${K_CORDIS_TYPESCRIPT_COMPILER}" "${k_typescript_SOURCE_DIR}/LICENSE.txt"

@@ -69,7 +69,8 @@ const B_FREE:                   i8 = 37;
 const B_ALLOC_SLICE:            i8 = 38;
 const B_REALLOC_SLICE:          i8 = 39;
 const B_FREE_SLICE:             i8 = 40;
-const B_COUNT:                  i8 = 41;
+const B_C_FN_PTR:               i8 = 41;
+const B_COUNT:                  i8 = 42;
 
 struct BuiltinMeta {
     minargs: u8  = 0,
@@ -146,6 +147,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
                 if sh_bytes_eq(name, "src_line") { return B_LINE; }
             }
             if c0 == 'i' && sh_bytes_eq(name, "index_of") { return B_INDEX_OF; }
+            if c0 == 'c' && sh_bytes_eq(name, "c_fn_ptr") { return B_C_FN_PTR; }
         },
         9 => {
             if c0 == 'm' && sh_bytes_eq(name, "move_from") { return B_MOVE_FROM; }
@@ -228,6 +230,7 @@ fn comp_builtin_meta(k: i8) -> BuiltinMeta {
         B_ALLOC_SLICE => BuiltinMeta { minargs: 2, maxargs: 2, ret_ch: 's', recv: BR_GROW, flags: BF_MEMBER | BF_WRITE | BF_SLICEPOOL },
         B_REALLOC_SLICE => BuiltinMeta { minargs: 3, maxargs: 3, ret_ch: 's', recv: BR_GROW, flags: BF_MEMBER | BF_WRITE | BF_SLICEPOOL },
         B_FREE_SLICE => BuiltinMeta { minargs: 2, maxargs: 2, recv: BR_GROW, flags: BF_MEMBER | BF_WRITE | BF_SLICEPOOL },
+        B_C_FN_PTR => BuiltinMeta { minargs: 1, maxargs: 1 },
         _ => BuiltinMeta {},
     }
 }

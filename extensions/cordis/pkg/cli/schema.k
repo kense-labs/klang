@@ -6,70 +6,70 @@ namespace cordis_cli;
 let API_VERSION: i64 = 1;
 let USAGE_ERROR: i64 = 2;
 
-let SWITCH: i64 = 0;
-let TEXT: i64 = 1;
+let SWITCH:  i64 = 0;
+let TEXT:    i64 = 1;
 let INTEGER: i64 = 2;
-let CHOICE: i64 = 3;
+let CHOICE:  i64 = 3;
 
-let EXECUTE: i64 = 0;
-let HELP: i64 = 1;
-let VERSION: i64 = 2;
+let EXECUTE:    i64 = 0;
+let HELP:       i64 = 1;
+let VERSION:    i64 = 2;
 let COMPLETION: i64 = 3;
-let COMPLETE: i64 = 4;
+let COMPLETE:   i64 = 4;
 
 // Commands are indexed in declaration order. Index zero describes the app.
 struct Command {
-    name: const u8[:] = "",
-    alias: const u8[:] = "",
-    parent: i64 = 0,
-    summary: const u8[:] = "",
-    arguments: const u8[:] = "",
-    examples: const u8[:] = "",
-    min_args: i64 = 0,
-    max_args: i64 = 0, // -1 allows any number
-    require_subcommand: bool = false,
-    passthrough: bool = false,
-    passthrough_after: i64 = 1, // positional count before forwarding the remaining tokens
-    option_scope: i64 = -1, // share options declared by an earlier sibling
+    name:               const u8[:] = "",
+    alias:              const u8[:] = "",
+    parent:             i64         = 0,
+    summary:            const u8[:] = "",
+    arguments:          const u8[:] = "",
+    examples:           const u8[:] = "",
+    min_args:           i64         = 0,
+    max_args:           i64         = 0, // -1 allows any number
+    require_subcommand: bool        = false,
+    passthrough:        bool        = false,
+    passthrough_after:  i64         = 1, // positional count before forwarding the remaining tokens
+    option_scope:       i64         = -1, // share options declared by an earlier sibling
 }
 
 struct Flag {
-    command: i64 = 0,
-    name: const u8[:] = "", // spelling without --
-    short: u8 = 0,          // zero omits the short form
-    kind: i64 = SWITCH,
-    value_name: const u8[:] = "",
-    summary: const u8[:] = "",
-    choices: const u8[:] = "", // pipe-separated tokens for CHOICE
-    default_value: const u8[:] = "",
-    has_default: bool = false,
-    repeatable: bool = false,
-    required: bool = false,
-    inherit: bool = false,
-    allow_dash_value: bool = false, // allow a separate value starting with a single dash
+    command:          i64         = 0,
+    name:             const u8[:] = "", // spelling without --
+    short:            u8          = 0,  // zero omits the short form
+    kind:             i64         = SWITCH,
+    value_name:       const u8[:] = "",
+    summary:          const u8[:] = "",
+    choices:          const u8[:] = "", // pipe-separated tokens for CHOICE
+    default_value:    const u8[:] = "",
+    has_default:      bool        = false,
+    repeatable:       bool        = false,
+    required:         bool        = false,
+    inherit:          bool        = false,
+    allow_dash_value: bool        = false, // allow a separate value starting with a single dash
 }
 
 struct App {
-    commands: const Command[:] = [],
-    flags: const Flag[:] = [],
-    version: const u8[:] = "",
-    allow_dash_positionals: bool = false,
+    commands:               const Command[:] = [],
+    flags:                  const Flag[:]    = [],
+    version:                const u8[:]      = "",
+    allow_dash_positionals: bool             = false,
 }
 
 struct Value {
-    flag: i64 = -1,
+    flag: i64         = -1,
     text: const u8[:] = "",
 }
 
 root struct Invocation {
-    command: i64 = 0,
-    action: i64 = EXECUTE,
-    pending: i64 = -1,
-    literal: bool = false,
-    code: const u8[:] = "",
-    values: Value[>..<] = [],
+    command:     i64                = 0,
+    action:      i64                = EXECUTE,
+    pending:     i64                = -1,
+    literal:     bool               = false,
+    code:        const u8[:]        = "",
+    values:      Value[>..<]        = [],
     positionals: (const u8[:])[>..] = [],
-    error: u8[>..] = [],
+    error:       u8[>..]            = [],
 }
 
 fn ascii_letter(b: u8) -> bool {

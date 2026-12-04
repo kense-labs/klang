@@ -1,18 +1,18 @@
 # Cordis microkernel extension
 
-Cordis-style composition lives in the standalone extension directory
+Cordis-style composition lives in the standalone **100% pure-K** extension directory
 `extensions/cordis/`, decoupled from the K language core. The default core `k`
 build (`K_ENABLE_CORDIS=OFF`) contains zero Cordis code, zero Cordis headers,
-and zero Cordis symbols; the core exposes only the minimal generic extension
-SPI in `src/compiler_extension.h`.
+and zero Cordis symbols; the core exposes only a minimal dynamic C-ABI extension
+hook (`src/k/lsp_io.k`, enabled solely when `-DK_ENABLE_CORDIS=ON`).
 
 You can build and use Cordis in two ways:
-- **Standalone (`cmake -S extensions/cordis -B build-cordis`)**: builds the
-  standalone `k-cordis` CLI, native application host, and providers without
+- **Standalone (`cmake -S extensions/cordis -B build-cordis -DK_CORE_COMPILER=/path/to/k`)**: builds the
+  standalone pure-K `k-cordis` CLI, native application host, and providers without
   building the core `k` compiler. Pure-core `k` programs can import the K
   bindings explicitly with `import cordis from "<path>/extensions/cordis/pkg";`.
-- **Integrated (`cmake -S . -B build -DK_ENABLE_CORDIS=ON`)**: links the Cordis
-  compiler/LSP extension into `k` via `src/compiler_extension.h`, adding the
+- **Integrated (`cmake -S . -B build -DK_ENABLE_CORDIS=ON`)**: attaches the pure-K Cordis
+  compiler/LSP extension (`libk_cordis_ext`) to `k` via the dynamic C-ABI hook, adding the
   `k cordis` verb, `--cordis-manifest` / `--cordis-lock` compiler flags, LSP
   diagnostics integration, and automatic module lookup for
   `extensions/cordis/pkg/cordis.k`.

@@ -641,9 +641,10 @@ class TestPackageRelease(unittest.TestCase):
             self.assertIsInstance(code, str)
             self.assertIn("no k", code)
 
-            # Create fake k + k-cordis
+            # Create fake k + k-cordis + k_cordis_ext
             k_exe = self._make_fake_k(build / ("k" + mod.EXE_SUFFIX), man_ok=True)
             make_executable(build / "extensions" / "cordis" / ("k-cordis" + mod.EXE_SUFFIX), "#!/bin/sh\n")
+            (build / "extensions" / "cordis" / "libk_cordis_ext.so").write_bytes(b"ELF")
 
             # Missing tcclib error
             (build / "tcclib" / "include" / "stddef.h").unlink()
@@ -804,7 +805,7 @@ class TestCoverageReport(unittest.TestCase):
             self.assertIsNone(mod.classify_file("src/k/selfhost.k"))
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
-            self.assertEqual(mod.classify_file("src/selfhost_bridge.cpp"), "S2:tools_lsp_dap")
+            self.assertEqual(mod.classify_file("src/compiler_extension.h"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/parser.h"), "S1:compiler_core")
             self.assertIsNone(mod.classify_file("extensions/cordis/compiler/cordis_lsp_test.cpp"))
             self.assertEqual(mod.classify_file("extensions/cordis/src/graph.cpp"), "S4:cordis")

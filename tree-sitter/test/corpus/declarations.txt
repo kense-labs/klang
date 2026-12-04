@@ -300,3 +300,43 @@ thread_fn worker(n: const u8[:]?) { }
             (slice_type
               (primitive_type))))))
     (block)))
+
+========================================
+Systems FFI raw export and extern ptr
+========================================
+
+extern ptr fn call_cb(fp: u64, x: i64) -> i64;
+export raw "c_entry" fn entry(x: i64) -> i64 { x }
+export raw fn anon_cb() { }
+
+---
+
+(source_file
+  (function_declaration
+    (function_modifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type))
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type))
+  (function_declaration
+    (function_modifier
+      (string_literal
+        (string_content)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (block
+      (identifier)))
+  (function_declaration
+    (function_modifier)
+    (identifier)
+    (parameters)
+    (block)))

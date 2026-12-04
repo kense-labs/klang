@@ -4946,6 +4946,7 @@ The language's own functions:
 | `embed_file(path) -> const u8[:]` | the bytes of a file, read when the program is compiled, as a view of static data; `path` is a string literal (or a `let`/`const` global holding one), relative to the file with the call; each distinct file is read once |
 | `src_file() -> const u8[:]` | the base name of the file that contains the call, a view of static data. In a default, the call that left the argument out (`docs/design/call_location.md`) |
 | `src_line() -> i64` | the 1-based line of that same call |
+| `c_fn_ptr(export_fn) -> u64` | raw C function pointer address of an `export` or `export raw` function (§7.11) |
 
 And the array members, ordinary functions of their receiver per UFCS
 (`a.push(v)` is `push(a, v)`):

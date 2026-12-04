@@ -952,6 +952,72 @@ def test_k_cache_clean(td: Path) -> None:
                 repr(blocked))
 
 
+def test_k_native_backend(td: Path) -> None:
+    # Invalid --backend value rejected on all platforms.
+    r_bad = run_k(["build", "--backend", "bogus", str(td / "x.k")])
+    require(r_bad.returncode == 1 and "--backend takes native or c" in r_bad.stderr,
+            r_bad.stdout + r_bad.stderr)
+
+    if sys.platform != "darwin" or platform.machine().lower() not in ("arm64", "aarch64"):
+        return
+
+    src = td / "native_e2e.k"
+    src.write_text(
+        'extern fn c_abs(x: i32) -> i32 = "abs";\n'
+        'struct Vec2 { x: i64 = 10, y: i64 = 20 }\n'
+        'enum Shape { Circle { r: i64 }, Rect { w: i64, h: i64 }, Dot }\n'
+        'var g_counter: i64 = 100;\n'
+        'recursive fn fib(n: i64) -> i64 { if n <= 1 { return n; } fib(n - 1) + fib(n - 2) }\n'
+        'fn divmod(a: i64, b: i64) -> i64, i64 { return a / b, a % b; }\n'
+        'fn add_x(v: Vec2&, dx: i64) { v.x += dx; }\n'
+        'fn shape_score(s: Shape) -> i64 {\n'
+        '    match s {\n'
+        '        Circle c => c.r * c.r * 3,\n'
+        '        Rect r => r.w * r.h,\n'
+        '        Dot => 1,\n'
+        '    }\n'
+        '}\n'
+        'fn main() {\n'
+        '    print("fib=", fib(10), " neg=", -42, " bool=", true, "/", false);\n'
+        '    print("pi=", 3.5);\n'
+        '    g_counter += 23;\n'
+        '    var p = Vec2 { y: 5 };\n'
+        '    add_x(p, 7);\n'
+        '    let q, r = divmod(47, 5);\n'
+        '    print("g=", g_counter, " p=", p.x, ",", p.y, " dm=", q, ",", r);\n'
+        '    var nums: i64[>..] = [];\n'
+        '    for i in 1..6 { nums.push(i * 10); }\n'
+        '    let sub = nums[1..4];\n'
+        '    var sum: i64 = 0;\n'
+        '    for v in sub { sum += v; }\n'
+        '    var msg: u8[>..] = "K-in-K ";\n'
+        '    msg.append("native!");\n'
+        '    print("sum=", sum, " pop=", nums.pop(), " len=", nums.len, " eq=", msg[..] == "K-in-K native!");\n'
+        '    print("sh=", shape_score(Shape.Circle { r: 4 }), ",", shape_score(Shape.Rect { w: 6, h: 7 }), ",", shape_score(Shape.Dot), " abs=", c_abs(-42));\n'
+        '    { defer { print("d1"); } defer { print("d2"); } print("in"); }\n'
+        '    assert(fib(10) == 55);\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    expected = (
+        "fib=55 neg=-42 bool=true/false\n"
+        "pi=3.5\n"
+        "g=123 p=17,5 dm=9,2\n"
+        "sum=90 pop=50 len=4 eq=true\n"
+        "sh=48,42,1 abs=42\n"
+        "in\nd2\nd1\n"
+    )
+    # Build with empty PATH to prove ZERO external tools (clang/ld/codesign) are invoked!
+    for opt in ("-O0", "-O2"):
+        out_bin = td / f"native_e2e_{opt[1:]}"
+        rb = run_k(["build", "--backend=native", opt, str(src), "-o", str(out_bin)],
+                   env={"PATH": ""})
+        require(rb.returncode == 0 and out_bin.is_file(), rb.stdout + rb.stderr)
+        rr = subprocess.run([str(out_bin)], capture_output=True, text=True, timeout=15)
+        require(rr.returncode == 0 and rr.stdout == expected,
+                f"opt={opt} rc={rr.returncode} out={rr.stdout!r} err={rr.stderr!r}")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="k-cli-e2e-") as raw_td:
         td = Path(raw_td)
@@ -964,6 +1030,7 @@ def main() -> int:
         test_k_doctor(td)
         test_k_update_e2e(td)
         test_k_cache_clean(td)
+        test_k_native_backend(td)
     print("cli_commands_test ok")
     return 0
 

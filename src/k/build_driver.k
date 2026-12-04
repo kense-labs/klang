@@ -100,8 +100,26 @@ fn sh_runtime_file_get(name: const u8[:], out: u8[>..]&) -> bool {
 }
 
 fn sh_runtime_version(out: u8[>..]&) {
-    klang_sh_host_runtime_version();
-    fs_read_host_reply(out);
+    let names = "runtime.h\0runtime_impl.h\0runtime_threads.h\0runtime_ext.h\0runtime_os.h\0klang.h\0jit_c.h\0runtime_tasks.h\0";
+    var h:   u64     = 14695981039346656037;
+    var pos: i64     = 0;
+    var buf: u8[>..] = [];
+    while pos < names.len {
+        let end = sh_find_byte(names, pos, 0);
+        if end < 0 { break; }
+        buf.clear();
+        if sh_runtime_file_get(names[pos..end], buf) {
+            for i in 0..buf.len { h = (h ^ buf[i]) * 1099511628211; }
+        }
+        pos = end + 1;
+    }
+    let hex = "0123456789abcdef";
+    let v = h >> 16;
+    var sh: u32 = 44;
+    for _ in 0..12 {
+        out.push(hex[((v >> sh) & 15) as i64]);
+        if sh >= 4 { sh -= 4; }
+    }
 }
 
 fn sh_runtime_sections(names_nul: const u8[:], emit_lines: bool, out: u8[>..]&) {
@@ -393,8 +411,7 @@ fn bd_append_toolchain_identity(input: u8[>..]&, tc: ShTc, tc_str: const u8[:], 
     }
     if fs_is_macos() {
         var sdk: u8[>..] = [];
-        klang_sh_host_mac_sdk();
-        fs_read_host_reply(sdk);
+        fs_mac_sdk(sdk);
         var sdk_ov: u8[>..] = [];
         if env("SDKROOT", sdk_ov) && sdk_ov.len > 0 {
             sdk.clear();
@@ -737,8 +754,7 @@ fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:
     if bend < 0 { bend = banner.len; }
     let bin = banner[bstart..bend];
     var sdk: u8[>..] = [];
-    klang_sh_host_mac_sdk();
-    fs_read_host_reply(sdk);
+    fs_mac_sdk(sdk);
     if sdk.len == 0 || bin.len == 0 || bin[0] != '/' { return false; }
 
     var alias: u8[>..] = [];

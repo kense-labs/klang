@@ -166,6 +166,8 @@ const FNF2_TASK_STAGE:     u32 = 8;
 const FNF2_TASK_FLOW:      u32 = 16;
 const FNF2_READS_ALL_TOPS: u32 = 32;
 const FNF2_TAKES_LOC:      u32 = 64;
+const FNF2_EXTERN_PTR:     u32 = 128;
+const FNF2_EXPORT_RAW:     u32 = 256;
 
 // TaskAwait kinds (AstCallData.task_await)
 const TAW_NONE:  u8 = 0;

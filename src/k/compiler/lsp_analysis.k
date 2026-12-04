@@ -15,13 +15,7 @@ import .tc_types;
 import .lsp_builtins;
 import lsp_rpc;
 import lsp_features;
-
-extern fn klang_sh_host_lsp_start();
-extern fn klang_sh_host_lsp_pop(wait_ms: i64) -> i64;
-extern fn klang_sh_host_lsp_clear_cancel();
-extern fn klang_sh_host_lsp_set_cancel_active_c(active: i64);
-extern fn klang_sh_host_lsp_send_stdout(body: const u8[:]);
-extern fn klang_sh_host_lsp_ext_call_c(op: i64, a: const u8[:], b: const u8[:]) -> i64;
+import lsp_io;
 
 var g_lsp_exe:         u8[>..] = [];
 var g_lsp_extra_sdirs: u8[>..] = [];
@@ -37,19 +31,16 @@ fn lsp_host_send(json_body: const u8[:]) {
         g_lsp_captured_nul.append(json_body);
         g_lsp_captured_nul.push(0);
     } else {
-        klang_sh_host_lsp_send_stdout(json_body);
+        lsp_io_send_stdout(json_body);
     }
 }
 
 fn lsp_host_set_cancel_active(active: i64) {
-    klang_sh_host_lsp_set_cancel_active_c(active);
+    lsp_io_set_cancel_active(active);
 }
 
 fn lsp_host_ext_call(op: i64, a: const u8[:], b: const u8[:], reply_out: u8[>..]&) -> i64 {
-    reply_out.clear();
-    let rc = klang_sh_host_lsp_ext_call_c(op, a, b);
-    if rc != 0 { fs_read_host_reply(reply_out); }
-    rc
+    lsp_io_ext_call(op, a, b, reply_out)
 }
 
 fn lsp_host_stdlib_dirs(stdlib: const u8[:], out: u8[>..]&) {

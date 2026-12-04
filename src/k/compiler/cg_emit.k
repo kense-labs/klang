@@ -2914,13 +2914,32 @@ fn cg_sort_cgstrs(arr: CgStr[>..<]&) {
 
 fn cg_emit_program_init() {
     cg_out_s(g_cg_data, "static int k_program_initialized;\nstatic K_TLS int k_entry_state;\n");
+    if g_cg_has_raw_export { cg_out_s(g_cg_data, "static K_TLS int k_raw_depth;\n"); }
     cg_bound_stacks();
     cg_main_roots(g_cg_e_u32);
     let mainstacks = cg_program_stacks(g_cg_e_u32[..]);
+    var raw_stride: i64 = 0;
+    if g_cg_has_raw_export {
+        var rfi: i64 = 0;
+        while rfi < g_ast_fns.len {
+            let rsf = g_ast_fns[rfi];
+            if (rsf.flags & FNF_EXPORT) != 0 && (rsf.flags2 & FNF2_EXPORT_RAW) != 0 {
+                let rsp = if rfi < g_tc_fn_specs.len { g_tc_fn_specs[rfi] } else { NO_ID };
+                if rsp != NO_ID {
+                    let rneed = g_cg_stk_need[cg_stk_slot(rsp)];
+                    if rneed > raw_stride { raw_stride = rneed; }
+                }
+            }
+            rfi += 1;
+        }
+    }
+    g_cg_raw_mainstacks = mainstacks;
+    g_cg_raw_stride = raw_stride;
+    let total_stacks = mainstacks + (if g_cg_has_raw_export { raw_stride * 2 } else { 0 });
     let mfn = cg_main_fn();
     let mfi = if mfn != NO_ID { g_ast_fns[mfn as i64].fileidx } else { -1 };
     let mln = if mfn != NO_ID { g_ast_fns[mfn as i64].line } else { 0 };
-    cg_check_stack_limit("the main program", mainstacks, mfi, mln);
+    cg_check_stack_limit("the main program", total_stacks, mfi, mln);
 
     var workerregions: i64 = 0;
     cg_worker_entries(g_cg_e_u32);
@@ -2939,10 +2958,16 @@ fn cg_emit_program_init() {
         wi += 1;
     }
 
-    cg_out_s(g_cg_code, "static void k_program_init(int argc, char **argv) {\n    if (k_program_initialized) return;\n    k_rt_init(argc, argv, ");
-    cg_out_i64(g_cg_code, mainstacks);
+    if g_cg_has_raw_export {
+        cg_out_s(g_cg_code, "static void k_program_init_inner(int argc, char **argv) {\n    if (k_program_initialized) return;\n");
+        if g_cg_opts.sharedlibrary { cg_out_s(g_cg_code, "    k_raw_set_shared_mode();\n"); }
+    } else {
+        cg_out_s(g_cg_code, "static void k_program_init(int argc, char **argv) {\n    if (k_program_initialized) return;\n");
+    }
+    cg_out_s(g_cg_code, "    k_rt_init(argc, argv, ");
+    cg_out_i64(g_cg_code, total_stacks);
     cg_out_s(g_cg_code, ", ");
-    cg_out_i64(g_cg_code, mainstacks + g_cg_global_regions);
+    cg_out_i64(g_cg_code, total_stacks + g_cg_global_regions);
     cg_out_s(g_cg_code, ", ");
     cg_out_i64(g_cg_code, workerregions);
     cg_out_s(g_cg_code, ");\n");
@@ -2980,9 +3005,21 @@ fn cg_emit_program_init() {
     }
     cg_out_s(g_cg_code, "    k_entry_state = 2;\n    k_gl = &k_globals_main;\n    k_init_globals();\n    k_program_initialized = 1;\n}\n\n");
 
+    if g_cg_has_raw_export {
+        cg_out_s(g_cg_code, "static void k_program_init(int argc, char **argv) {\n    k_raw_once_lock();\n    k_program_init_inner(argc, argv);\n    k_raw_once_unlock();\n}\n\n");
+        cg_out_s(g_cg_code, "static void k_raw_thread_cleanup(void) {\n    free(k_stks);\n    k_stks = NULL;\n    k_nstks = 0;\n    k_raw_detach_foreign();\n}\n\n");
+        cg_out_s(g_cg_code, "static void k_raw_enter(void) {\n    k_raw_once_lock();\n    if (!k_program_initialized) {\n        k_program_init_inner(0, NULL);\n");
+        cg_out_str(g_cg_code, cg_main_call());
+        cg_out_s(g_cg_code, "        k_entry_state = 1;\n    }\n    k_raw_once_unlock();\n    if (!k_stks) {\n        k_raw_attach_foreign(");
+        cg_out_i64(g_cg_code, total_stacks + g_cg_global_regions);
+        cg_out_s(g_cg_code, ", k_raw_thread_cleanup);\n        k_stack_block(");
+        cg_out_i64(g_cg_code, total_stacks);
+        cg_out_s(g_cg_code, ");\n        k_gl = &k_globals_main;\n        k_entry_state = 1;\n    }\n}\n\n");
+    }
+
     if g_cg_opts.library {
         let hostexport = if g_cg_opts.sharedlibrary {
-            "#ifdef _WIN32\n__declspec(dllexport)\n#endif\n"
+            "#ifdef _WIN32\n__declspec(dllexport)\n#elif defined(__GNUC__) || defined(__clang__)\n__attribute__((visibility(\"default\")))\n#endif\n"
         } else { "" };
         cg_out_s(g_cg_code, hostexport);
         cg_out_s(g_cg_code, "void k_init(int argc, char **argv) {\n    if (k_program_initialized) return;\n    k_program_init(argc, argv);\n");
@@ -3003,13 +3040,14 @@ fn cg_emit_program_init() {
 
 fn cg_emit_exports() {
     let hostexport = if g_cg_opts.sharedlibrary {
-        "#ifdef _WIN32\n__declspec(dllexport)\n#endif\n"
+        "#ifdef _WIN32\n__declspec(dllexport)\n#elif defined(__GNUC__) || defined(__clang__)\n__attribute__((visibility(\"default\")))\n#endif\n"
     } else { "" };
     var refusal = false;
     var fi: i64 = 0;
     while fi < g_ast_fns.len {
         let sf = g_ast_fns[fi];
         if (sf.flags & FNF_EXPORT) == 0 { fi += 1; continue; }
+        let is_raw = (sf.flags2 & FNF2_EXPORT_RAW) != 0;
         let sp_id = if fi < g_tc_fn_specs.len { g_tc_fn_specs[fi] } else { NO_ID };
         if sp_id == NO_ID || g_tc_specs[sp_id as i64].next_spec != NO_ID || !g_cg_sinfo[sp_id as i64].live {
             let msg = cg_cat_s_str_s("export fn ", cg_str_from_ast(sf.name), " has no emitted specialization");
@@ -3055,7 +3093,7 @@ fn cg_emit_exports() {
         }
         if si.needssp {
             if g_cg_nest.len > a_mark { cg_nest_s(", "); }
-            cg_nest_c('0');
+            if is_raw { cg_nest_s("k_raw_sp"); } else { cg_nest_c('0'); }
         }
         let args = cg_nest_to_str(a_mark);
 
@@ -3069,8 +3107,17 @@ fn cg_emit_exports() {
         cg_out_c(g_cg_exportprotos, '(');
         cg_out_str(g_cg_exportprotos, params);
         cg_out_s(g_cg_exportprotos, ");\n");
+        if g_cg_has_cfnptr {
+            cg_out_s(g_cg_protos, hostexport);
+            cg_out_str(g_cg_protos, ret);
+            cg_out_c(g_cg_protos, ' ');
+            cg_out_ast(g_cg_protos, sf.cname);
+            cg_out_c(g_cg_protos, '(');
+            cg_out_str(g_cg_protos, params);
+            cg_out_s(g_cg_protos, ");\n");
+        }
 
-        if !refusal {
+        if !is_raw && !refusal {
             refusal = true;
             cg_out_s(g_cg_code, "static K_NORETURN void k_export_refused(const char *reentered) {\n    if (!k_program_initialized)\n        k_panic(\"k_init must be called before exported functions\");\n    if (!k_entry_state)\n        k_panic(\"exported functions must be called on the thread the program started on (k_init's)\");\n    k_panic(reentered);\n}\n\n");
         }
@@ -3080,9 +3127,27 @@ fn cg_emit_exports() {
         cg_out_ast(g_cg_code, sf.cname);
         cg_out_c(g_cg_code, '(');
         cg_out_str(g_cg_code, params);
-        cg_out_s(g_cg_code, ") {\n    if (k_entry_state != 1)\n        k_export_refused(\"export fn ");
-        cg_out_ast(g_cg_code, sf.name);
-        cg_out_s(g_cg_code, " was called by C that K code called, before it returned; only a C host may call an export, between its calls into K\");\n    k_entry_state = 2;\n");
+        if is_raw {
+            cg_out_s(g_cg_code, ") {\n    if (!k_stks) k_raw_enter();\n    int k_raw_prev = k_entry_state;\n");
+            if si.needssp {
+                cg_out_s(g_cg_code, "    int k_raw_re = (k_raw_prev == 2);\n    int64_t k_raw_sp = 0;\n    if (k_raw_re) {\n        if (k_raw_depth >= 2) k_panic(\"export raw fn re-entry depth exceeded\");\n        k_raw_sp = ");
+                cg_out_i64(g_cg_code, g_cg_raw_mainstacks);
+                cg_out_s(g_cg_code, " + (int64_t)k_raw_depth * ");
+                cg_out_i64(g_cg_code, g_cg_raw_stride);
+                cg_out_s(g_cg_code, ";\n        k_raw_depth++;\n    }\n");
+            }
+            cg_out_s(g_cg_code, "    k_entry_state = 2;\n");
+        } else {
+            cg_out_s(g_cg_code, ") {\n    if (k_entry_state != 1)\n        k_export_refused(\"export fn ");
+            cg_out_ast(g_cg_code, sf.name);
+            cg_out_s(g_cg_code, " was called by C that K code called, before it returned; only a C host may call an export, between its calls into K\");\n    k_entry_state = 2;\n");
+        }
+        let restore_state = if is_raw {
+            if si.needssp { "    if (k_raw_re) k_raw_depth--;\n    k_entry_state = k_raw_prev;\n" }
+            else { "    k_entry_state = k_raw_prev;\n" }
+        } else {
+            "    k_entry_state = 1;\n"
+        };
         if returnslice {
             let val = cg_unique_s("k_export_result");
             cg_out_s(g_cg_code, "    if (!"); cg_out_str(g_cg_code, outlen);
@@ -3091,20 +3156,25 @@ fn cg_emit_exports() {
             cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, val);
             cg_out_s(g_cg_code, " = "); cg_out_str(g_cg_code, si.cname);
             cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, args);
-            cg_out_s(g_cg_code, ");\n    k_entry_state = 1;\n    *"); cg_out_str(g_cg_code, outlen);
+            cg_out_s(g_cg_code, ");\n");
+            cg_out_s(g_cg_code, restore_state);
+            cg_out_s(g_cg_code, "    *"); cg_out_str(g_cg_code, outlen);
             cg_out_s(g_cg_code, " = "); cg_out_str(g_cg_code, val);
             cg_out_s(g_cg_code, ".len;\n    return (const uint8_t *)"); cg_out_str(g_cg_code, val);
             cg_out_s(g_cg_code, ".data;\n");
         } else if sp.rets_len == 0 {
             cg_out_s(g_cg_code, "    "); cg_out_str(g_cg_code, si.cname);
             cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, args);
-            cg_out_s(g_cg_code, ");\n    k_entry_state = 1;\n");
+            cg_out_s(g_cg_code, ");\n");
+            cg_out_s(g_cg_code, restore_state);
         } else if outres.len > 0 {
             cg_out_s(g_cg_code, "    "); cg_out_str(g_cg_code, cg_ct(g_tc_type_ids[sp.rets_off as i64], true));
             cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, outres);
             cg_out_s(g_cg_code, ";\n    "); cg_out_str(g_cg_code, si.cname);
             cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, args);
-            cg_out_s(g_cg_code, ");\n    k_entry_state = 1;\n    return "); cg_out_str(g_cg_code, outres);
+            cg_out_s(g_cg_code, ");\n");
+            cg_out_s(g_cg_code, restore_state);
+            cg_out_s(g_cg_code, "    return "); cg_out_str(g_cg_code, outres);
             cg_out_s(g_cg_code, ";\n");
         } else {
             let val = cg_unique_s("k_export_result");
@@ -3112,7 +3182,9 @@ fn cg_emit_exports() {
             cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, val);
             cg_out_s(g_cg_code, " = "); cg_out_str(g_cg_code, si.cname);
             cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, args);
-            cg_out_s(g_cg_code, ");\n    k_entry_state = 1;\n    return "); cg_out_str(g_cg_code, val);
+            cg_out_s(g_cg_code, ");\n");
+            cg_out_s(g_cg_code, restore_state);
+            cg_out_s(g_cg_code, "    return "); cg_out_str(g_cg_code, val);
             cg_out_s(g_cg_code, ";\n");
         }
         cg_out_s(g_cg_code, "}\n\n");
@@ -4046,6 +4118,15 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         bi += 1;
     }
 
+    var rfi0: i64 = 0;
+    while rfi0 < g_ast_fns.len {
+        if (g_ast_fns[rfi0].flags & FNF_EXPORT) != 0 && (g_ast_fns[rfi0].flags2 & FNF2_EXPORT_RAW) != 0 {
+            g_cg_has_raw_export = true;
+            break;
+        }
+        rfi0 += 1;
+    }
+
     // Emit task joins, task boxes, and live specializations
     li = 0;
     while li < g_cg_livespecs.len {
@@ -4090,7 +4171,12 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         cg_build_debug_map();
     }
 
-    if g_cg_usesthreads { cg_out_s(g_cg_predefs, "#define K_NEED_THREADS 1\n"); }
+    if g_cg_usesthreads {
+        cg_out_s(g_cg_predefs, "#define K_NEED_THREADS 1\n");
+    } else if g_cg_has_raw_export {
+        // export raw functions may be called from foreign/spawned OS threads; enable TLS outside JIT/WASI.
+        cg_out_s(g_cg_predefs, "#if !defined(__TINYC__) && !defined(__wasi__)\n#define K_NEED_THREADS 1\n#endif\n");
+    }
     if g_tc_has_task_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_LOANS 1\n"); }
     if g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_RESIZE_LOANS 1\n"); }
     if g_tc_has_task_holder_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_HOLDER_LOANS 1\n"); }

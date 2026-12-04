@@ -566,6 +566,7 @@ static int k_main_sigstack_used = 0;
    and which of them it did (1: SIGSEGV, 2: SIGBUS), for k_fault_uninstall. */
 static struct sigaction k_prev_segv, k_prev_bus;
 static int k_fault_installed;
+static int k_raw_shared_mode;
 
 /* For k_trim_memory, which discards whole pages only. */
 static size_t k_page_size = 0;
@@ -605,6 +606,7 @@ static size_t k_os_page_size(void) {
 
 static void k_regions_init(void) {
     k_page_size = k_region_page ? k_region_page : k_os_page_size();
+    if (k_raw_shared_mode) return;
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = k_fault_handler;
@@ -634,6 +636,7 @@ static size_t k_sigstack_size(void) {
    the fault handler, unless the thread has one (ASan gives every thread its
    own), and the bounds of the thread's stack. */
 static void k_native_stack_init(void) {
+    if (k_raw_shared_mode) return;
     stack_t ss;
     uintptr_t lo = 0, hi = 0;
     if (!sigaltstack(NULL, &ss) && (ss.ss_flags & SS_DISABLE)) {
@@ -1808,6 +1811,93 @@ static void k_rt_release(void) {
     k_argc = 0;
     k_argv = NULL;
 }
+
+K_API void k_raw_set_shared_mode(void) {
+#if !defined(_WIN32) && !defined(__wasi__)
+    k_raw_shared_mode = 1;
+#endif
+}
+
+typedef struct k_raw_dtor_rec {
+    void (*fn)(void);
+} k_raw_dtor_rec;
+
+#ifdef __wasi__
+K_API void k_raw_once_lock(void) {}
+K_API void k_raw_once_unlock(void) {}
+K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void)) {
+    (void)cleanup;
+    k_regions_begin(regions);
+}
+K_API void k_raw_detach_foreign(void) {
+    k_release_regions();
+}
+#elif defined(_WIN32)
+static SRWLOCK k_raw_init_mu = SRWLOCK_INIT;
+static DWORD k_raw_fls_idx = FLS_OUT_OF_INDEXES;
+static void WINAPI k_raw_fls_dtor(PVOID p) {
+    k_raw_dtor_rec *r = (k_raw_dtor_rec *)p;
+    if (!r) return;
+    void (*fn)(void) = r->fn;
+    free(r);
+    if (fn) fn();
+}
+K_API void k_raw_once_lock(void) { AcquireSRWLockExclusive(&k_raw_init_mu); }
+K_API void k_raw_once_unlock(void) { ReleaseSRWLockExclusive(&k_raw_init_mu); }
+K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void)) {
+    k_regions_begin(regions);
+    k_native_stack_init();
+    if (!cleanup) return;
+    AcquireSRWLockExclusive(&k_raw_init_mu);
+    if (k_raw_fls_idx == FLS_OUT_OF_INDEXES) k_raw_fls_idx = FlsAlloc(k_raw_fls_dtor);
+    DWORD idx = k_raw_fls_idx;
+    ReleaseSRWLockExclusive(&k_raw_init_mu);
+    if (idx != FLS_OUT_OF_INDEXES) {
+        k_raw_dtor_rec *r = (k_raw_dtor_rec *)malloc(sizeof(k_raw_dtor_rec));
+        if (r) {
+            r->fn = cleanup;
+            FlsSetValue(idx, r);
+        }
+    }
+}
+K_API void k_raw_detach_foreign(void) {
+    k_release_regions();
+}
+#else
+static pthread_mutex_t k_raw_init_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t k_raw_tls_key;
+static int k_raw_tls_key_ready = 0;
+static void k_raw_tls_dtor(void *p) {
+    k_raw_dtor_rec *r = (k_raw_dtor_rec *)p;
+    if (!r) return;
+    void (*fn)(void) = r->fn;
+    free(r);
+    if (fn) fn();
+}
+K_API void k_raw_once_lock(void) { pthread_mutex_lock(&k_raw_init_mu); }
+K_API void k_raw_once_unlock(void) { pthread_mutex_unlock(&k_raw_init_mu); }
+K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void)) {
+    k_regions_begin(regions);
+    k_native_stack_init();
+    if (!cleanup) return;
+    pthread_mutex_lock(&k_raw_init_mu);
+    if (!k_raw_tls_key_ready) {
+        if (pthread_key_create(&k_raw_tls_key, k_raw_tls_dtor) == 0) k_raw_tls_key_ready = 1;
+    }
+    int ready = k_raw_tls_key_ready;
+    pthread_mutex_unlock(&k_raw_init_mu);
+    if (ready) {
+        k_raw_dtor_rec *r = (k_raw_dtor_rec *)malloc(sizeof(k_raw_dtor_rec));
+        if (r) {
+            r->fn = cleanup;
+            pthread_setspecific(k_raw_tls_key, r);
+        }
+    }
+}
+K_API void k_raw_detach_foreign(void) {
+    k_release_regions();
+}
+#endif
 
 /* ---------------------------------------------------------------------------
    Text forms (§3.7). */

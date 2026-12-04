@@ -4,15 +4,15 @@ import os;
 import json;
 import cordis_cli from "../pkg";
 
-let FORMAT: i64 = 0;
+let FORMAT:  i64 = 0;
 let VERBOSE: i64 = 1;
-let MODE: i64 = 2;
-let PORT: i64 = 3;
-let LABEL: i64 = 4;
-let OUTPUT: i64 = 5;
-let LOCAL: i64 = 6;
+let MODE:    i64 = 2;
+let PORT:    i64 = 3;
+let LABEL:   i64 = 4;
+let OUTPUT:  i64 = 5;
+let LOCAL:   i64 = 6;
 let DRY_RUN: i64 = 7;
-let PREFIX: i64 = 8;
+let PREFIX:  i64 = 8;
 
 fn execute(app: cordis_cli::App&, inv: cordis_cli::Invocation&) -> i64 {
     if inv.command == 4 || inv.command == 5 {

@@ -806,7 +806,7 @@ fn dap_handle_client_request(raw: const u8[:]) -> i64 {
     }
 
     if cmd == "disconnect" || cmd == "terminate" {
-        if klang_sh_host_dap_backend_started() != 0 {
+        if dap_io_backend_started() {
             var fwd: u8[>..] = [];
             let has_args = !dap_j_is_null(args);
             if has_args { dap_j_write_node(fwd, args); }
@@ -883,23 +883,20 @@ fn sh_run_dap(self_exe: const u8[:], args_nul: const u8[:]) -> i64 {
     }
     klang_sh_host_set_binary_stdio();
     dap_reset_session();
-    klang_sh_host_dap_start_client();
+    dap_io_start_client();
     var running = true;
     while running {
-        let kind = klang_sh_host_dap_pop();
+        var raw: u8[>..] = [];
+        let kind = dap_io_pop(raw);
         if kind == 1 {
-            var raw: u8[>..] = [];
-            fs_read_host_reply(raw);
             running = dap_handle_client_request(raw[..]) != 0;
         } else if kind == 2 {
-            var raw: u8[>..] = [];
-            fs_read_host_reply(raw);
             dap_handle_backend_event(raw[..]);
         } else if kind == 3 {
             running = false;
         }
     }
-    klang_sh_host_dap_stop();
+    dap_io_stop();
     klang_sh_host_fast_exit(0);
     0
 }

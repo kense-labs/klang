@@ -491,7 +491,8 @@ fn sh_tc_import_vcvars(refresh: bool, cache: bool) -> bool {
         }
     }
     // Capture inherited PATH before mutating PATH below.
-    klang_sh_host_inherited_path();
+    var _cap_ipath: u8[>..] = [];
+    fs_inherited_path(_cap_ipath);
     var pos: i64 = 0;
     while pos < env_text.len {
         var end = sh_find_byte(env_text[..], pos, '\n');
@@ -570,8 +571,7 @@ fn sh_tc_driver_kind(path: const u8[:], out: u8[>..]&) {
 
 fn sh_tc_find_on_inherited_path(name: const u8[:], out: u8[>..]&) -> bool {
     var ipath: u8[>..] = [];
-    klang_sh_host_inherited_path();
-    fs_read_host_reply(ipath);
+    fs_inherited_path(ipath);
     fs_find_on_path_in(name, ipath[..], out)
 }
 

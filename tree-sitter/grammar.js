@@ -346,8 +346,8 @@ module.exports = grammar({
       'inline',
       'recursive',
       seq('deprecated', optional($.string_literal)),
-      seq('export', optional($.string_literal)),
-      seq('extern', optional($.string_literal)),
+      seq('export', optional(choice(seq('raw', optional($.string_literal)), seq($.string_literal, optional('raw'))))),
+      seq('extern', optional(choice('ptr', $.string_literal))),
     ),
 
     parameters: $ => seq('(', commaSep($.parameter), ')'),

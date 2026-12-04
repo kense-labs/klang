@@ -497,8 +497,14 @@ fn lsp_fmt_fn_header(out: u8[>..]&, fn_id: u32) {
             out.push(' ');
         }
     }
-    if (sf.flags & FNF_EXPORT) != 0 { out.append("export "); }
-    if (sf.flags & FNF_EXTERN) != 0 { out.append("extern "); }
+    if (sf.flags & FNF_EXPORT) != 0 {
+        out.append("export ");
+        if (sf.flags2 & FNF2_EXPORT_RAW) != 0 { out.append("raw "); }
+    }
+    if (sf.flags & FNF_EXTERN) != 0 {
+        out.append("extern ");
+        if (sf.flags2 & FNF2_EXTERN_PTR) != 0 { out.append("ptr "); }
+    }
     if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_NESTED) == 0 { out.append("checkfree "); }
     if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_INLINE) != 0 { out.append("inline "); }

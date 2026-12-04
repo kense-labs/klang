@@ -318,6 +318,9 @@ endif()
 set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/selfhost.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/strutil.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/host_hooks.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/progress.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/lsp_io.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/fsutil.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/buildfile.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/builtin.k"
@@ -337,6 +340,7 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/lsp_rpc.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/dap_helpers.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/dap_map.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/dap_io.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/dap_host.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/dap_decode.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/dap_eval.k"
@@ -381,6 +385,9 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/cg_values.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/cg_body.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/cg_emit.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/mc_arm64.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/mc_macho.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/mc_lower.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/lsp_builtins.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/lsp_analysis.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/lsp_meta.k"
@@ -394,6 +401,7 @@ set(K_SELFHOST_STDLIB_DEPS
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/binary.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/os.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/ffi.k"
 )
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/stage1")
 set(k_selfhost_c "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.c")
@@ -489,12 +497,6 @@ if(K_ENABLE_CORDIS)
 endif()
 list(REMOVE_DUPLICATES _k_extensions)
 if(_k_extensions)
-    enable_language(CXX)
-    set(CMAKE_CXX_STANDARD 20)
-    set(CMAKE_CXX_STANDARD_REQUIRED ON)
-    if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        add_compile_definitions(_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
-    endif()
     enable_testing()
 endif()
 foreach(_k_ext IN LISTS _k_extensions)

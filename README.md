@@ -36,18 +36,17 @@ profile for Node.js compatibility are on the roadmap.
 [![K core architecture. The compiler has three execution paths for native builds, WASI command modules, and in-process TinyCC. Cordis selects optional services from a project lock.](docs/diagrams/core-architecture.png)](docs/diagrams/svg/core-architecture.svg)
 
 The compiler—itself **100% self-hosted in K** (`src/k/`) and bootstrapped via a pure C11 seed (`bootstrap/k_selfhost.{c,h}`) with a 3-stage byte-for-byte fixed point—owns K's syntax, types, lifetimes, and checked program representation.
-Native builds, WASI command builds, and TinyCC execution share the checker and
-use C generated for the selected target. The K runtime supplies data-stack storage,
+Native C builds (`--backend=c`, default), WASI command builds, and TinyCC execution share the checker and
+use C generated for the selected target; on Apple Silicon macOS, an experimental pure-K AArch64 Mach-O backend (`k build --backend=native`, Phase 1) also compiles directly to signed native machine code with zero external C compiler, linker, or `codesign`. The K runtime supplies data-stack storage,
 task frames, and the C ABI. Native builds also support worker threads and typed queues.
-The default `k` build (`K_ENABLE_CORDIS=OFF`) is pure K + pure C11 with zero C++
-dependencies and zero Cordis code or symbols.
+The entire repository—including both the default pure-core `k` build (`K_ENABLE_CORDIS=OFF`, zero Cordis code or symbols) and the optional pure-K Cordis extension—has **zero C++ dependencies**.
 
-[Cordis](docs/design/cordis_microkernel.md) is an optional microkernel extension
-living in `extensions/cordis/`, strictly decoupled from the K core via a minimal
-generic compiler SPI (`src/compiler_extension.h`). Each host selects services
-through versioned interfaces, and a checked lock ties a selected graph to provider
+[Cordis](docs/design/cordis_microkernel.md) is an optional **100% pure-K** microkernel extension
+living in `extensions/cordis/`, strictly decoupled from the K core via a dynamic
+C-ABI extension hook (`src/k/lsp_io.k`, enabled only with `-DK_ENABLE_CORDIS=ON`). Each host selects services
+through versioned C-ABI interfaces, and a checked lock ties a selected graph to provider
 versions and tracked inputs. Cordis can be built completely standalone
-(`cmake -S extensions/cordis`, producing the `k-cordis` CLI and native hosts) or
+(`cmake -S extensions/cordis`, producing the pure-K `k-cordis` CLI and native hosts) or
 integrated into `k` (`-DK_ENABLE_CORDIS=ON`). CPython and QuickJS/TypeScript
 adapters, the TypeScript and future Node.js compatibility profiles, and the ONNX
 inference gateway are optional Cordis components with their own build targets and
@@ -214,14 +213,16 @@ build inputs described by `.build` files.
 
 ## Project status
 
-The latest stable release is **[`v0.3.0`](https://github.com/kense-labs/klang/releases/tag/v0.3.0)**
+The latest stable release is **[`v0.4.0`](https://github.com/kense-labs/klang/releases/tag/v0.4.0)**
 ([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
 for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
 
-As of `v0.3.0`, the entire K compiler, CLI toolchain, LSP (`k lsp`), and DAP (`k dap`) are
-**100% self-hosted in K** (`src/k/`) with zero C++ in the core compiler, verified by a
-3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2)
-and optimized to **2.5× faster self-compilation** (`1.83 s` full self-compile, `-26.1%` Peak RSS).
+As of `v0.4.0`, the entire K compiler, CLI toolchain, LSP (`k lsp`), DAP (`k dap`), and optional
+Cordis microkernel (`extensions/cordis/`) are **100% self-hosted in K with zero C++ across the entire repository**,
+verified by a 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2),
+with a 54.5% smaller pure-C11 host shim (`src/k_host.c`: `1,044` lines), pure-K Systems FFI
+(`extern ptr fn`, `export raw`, `c_fn_ptr`), and a Phase 1 pure-K native AArch64 Mach-O backend
+(`k build --backend=native` on Apple Silicon macOS — zero C/clang/ld/codesign, **2.1× faster** warm builds).
 
 K supports generics, tagged enums and pattern matching (including `.Variant`
 shorthand), struct update syntax (`..base`), destructuring bindings, optional
@@ -248,8 +249,8 @@ production operating system, cloud, and AI targets.
 
 ## Build from source
 
-Use CMake 3.27 or newer, a C11 compiler, Git, and Python 3 for the tests (a C++20 compiler
-is only required when building the optional Cordis extension).
+Use CMake 3.27 or newer, a C11 compiler, Git, and Python 3 for the tests (zero C++
+compiler required, including for the optional pure-K Cordis extension).
 Run the build from the repository root.
 
 ```sh
@@ -271,7 +272,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 ### Quick install (one-liner)
 
 Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.3.0`), verify `SHA256SUMS`,
+**latest** published GitHub Release (currently `v0.4.0`), verify `SHA256SUMS`,
 preserve the compiler's runtime layout under `~/.klang/current`
 (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
@@ -294,7 +295,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.3.0 --profile core
+  sh -s -- --version v0.4.0 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor

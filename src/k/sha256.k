@@ -139,3 +139,28 @@ fn sh_sha256_hex(data: const u8[:], out: u8[>..]&) {
     sh_sha256_add(st, data);
     sh_sha256_finish(st, out);
 }
+
+fn sh_sha256_raw(data: const u8[:], out: u8[32]&) {
+    var st = ShSha256State {};
+    sh_sha256_add(st, data);
+    st.buf[st.used] = 0x80;
+    st.used += 1;
+    if st.used > 56 {
+        for i in st.used..64 { st.buf[i] = 0; }
+        sh_sha256_compress(st);
+        st.used = 0;
+    }
+    for i in st.used..56 { st.buf[i] = 0; }
+    let bits = st.length * 8;
+    for i in 0..8 {
+        st.buf[63 - i] = ((bits >> ((8 * i) as u64)) & 0xFF) as u8;
+    }
+    sh_sha256_compress(st);
+    for wi in 0..8 {
+        let w = st.h[wi];
+        out[wi * 4] = ((w >> 24) & 0xFF) as u8;
+        out[wi * 4 + 1] = ((w >> 16) & 0xFF) as u8;
+        out[wi * 4 + 2] = ((w >> 8) & 0xFF) as u8;
+        out[wi * 4 + 3] = (w & 0xFF) as u8;
+    }
+}

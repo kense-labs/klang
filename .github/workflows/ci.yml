@@ -85,7 +85,7 @@ jobs:
       # breaks, which the formatter would report in every file.
       - name: Check formatting
         if: runner.os == 'Linux'
-        run: build/k format --check samples stdlib src/k
+        run: build/k format --check samples stdlib src/k extensions/cordis
 
       - name: Test
         run: python test/run_tests.py --exe build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }} --profile baseline --cc native --require-clang
@@ -124,8 +124,19 @@ jobs:
         with:
           python-version: '3.x'
 
+      - name: Configure pure-core compiler
+        run: cmake -S . -B build-core -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build pure-core compiler
+        run: cmake --build build-core --config Release
+
       - name: Configure standalone Cordis extension
-        run: cmake -S extensions/cordis -B build-cordis-standalone -DCMAKE_BUILD_TYPE=Debug -DK_BUILD_CORDIS_TESTS=ON
+        shell: bash
+        run: |
+          K_BIN="$(pwd)/build-core/k"
+          [ -f "$(pwd)/build-core/k.exe" ] && K_BIN="$(pwd)/build-core/k.exe"
+          [ -f "$(pwd)/build-core/Release/k.exe" ] && K_BIN="$(pwd)/build-core/Release/k.exe"
+          cmake -S extensions/cordis -B build-cordis-standalone -DCMAKE_BUILD_TYPE=Debug -DK_BUILD_CORDIS_TESTS=ON "-DK_CORE_COMPILER=${K_BIN}"
 
       - name: Build standalone Cordis extension
         run: cmake --build build-cordis-standalone --config Debug
@@ -148,7 +159,6 @@ jobs:
     timeout-minutes: 30
     env:
       CC: clang
-      CXX: clang++
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
 
@@ -165,12 +175,12 @@ jobs:
       # run the JIT, whose program is uninstrumented and outlives its own
       # allocations.
 
-      # Instrument the C++ compiler as well as the C it emits. -O1 keeps
+      # Instrument the compiler host as well as the C it emits. -O1 keeps
       # useful sanitizer stacks and compiler build time modest.
       - name: Configure instrumented compiler
         run: >-
           cmake -S . -B build-sanitize -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+          -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 
       - name: Build instrumented compiler
         run: cmake --build build-sanitize --parallel 2

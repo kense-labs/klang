@@ -3545,6 +3545,7 @@ Hello, world! 42
 | `to_bytes(a)`, `to_bytes(a, out)`, `bytes_of(a)`, `from_bytes<T[>..]>(b)` | 序列化 | [23](#23-serialization) |
 | `embed_file(path)`, `embed_shader(…)` | 在编译期读取的文件字节或已编译的着色器 | [21](#embed_file) |
 | `src_file()`, `src_line()` | 调用处的文件名与行号；作为默认参数时，报告省略该参数的调用处 | [21](#src_file-and-src_line) |
+| `c_fn_ptr(export_fn) -> u64` | 获取 `export` 或 `export raw` 函数的原始 C 函数指针地址 | [24](#24-calling-c-and-being-called-from-c) |
 
 数组成员 `.len`、`.cap`、`.push`、`.append`、`.pop`、`.pop_n`、
 `.resize`、`.clear`、`.index_of`、`.range_index`、`.check_length` 和 `.move_from` 见

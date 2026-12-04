@@ -206,7 +206,7 @@ typedef double k_f64 K_ALIGN1;
 #define K_UNLIKELY(x) (x)
 #endif
 
-#if K_NEED_THREADS
+#if K_NEED_THREADS && !defined(__TINYC__) && !defined(__wasi__)
 #ifdef _MSC_VER
 #include <intrin.h>
 #define K_TLS __declspec(thread)
@@ -254,7 +254,11 @@ static inline int k_region_size_reduce(size_t *value, size_t observed, size_t re
 
 /* The linkage of everything the runtime defines outside this file. */
 #ifdef K_SEPARATE_RUNTIME
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+#define K_API __attribute__((visibility("hidden"))) extern
+#else
 #define K_API extern
+#endif
 #else
 #define K_API static
 #endif
@@ -1073,6 +1077,13 @@ typedef struct k_dlbind {
 K_API void k_dl_bind(const k_dllib *libs, int64_t nlibs, const k_dlbind *binds,
                        int64_t nbinds);
 
+/* Raw C-ABI export support (thread-safe lazy init & foreign thread attach). */
+K_API void k_raw_set_shared_mode(void);
+K_API void k_raw_once_lock(void);
+K_API void k_raw_once_unlock(void);
+K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void));
+K_API void k_raw_detach_foreign(void);
+
 /* ---------------------------------------------------------------------------
    Threads and typed queues (§11.2), runtime_threads.h. */
 
@@ -1189,7 +1200,7 @@ static void k_thread_release(void) {
     k_nstks = 0;
 }
 
-static int64_t k_thread_spawn(void (*entry)(uint8_t *), const void *args, int64_t argsize,
+static inline int64_t k_thread_spawn(void (*entry)(uint8_t *), const void *args, int64_t argsize,
                                int contained) {
     return k_thread_start(k_thread_run, k_thread_release, entry, args, argsize, contained);
 }

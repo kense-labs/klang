@@ -22,6 +22,56 @@ fn bytes(p: u64, n: i64) -> u8[>..] {
     return out;
 }
 
+// Raw C-pointer memory & heap primitives.
+extern fn slice_ptr(s: const u8[:]) -> u64 = "k_ffi_slice_ptr";
+extern fn alloc(bytes: i64) -> u64 = "k_ffi_alloc";
+extern fn realloc(p: u64, bytes: i64) -> u64 = "k_ffi_realloc";
+extern fn free(p: u64) = "k_ffi_free";
+extern fn write_bytes(dst: u64, src: const u8[:]) -> bool = "k_ffi_write_bytes";
+extern fn memcpy(dst: u64, src: u64, len: i64) = "k_ffi_memcpy";
+extern fn load_u8(p: u64) -> u8 = "k_ffi_load_u8";
+extern fn load_i32(p: u64) -> i32 = "k_ffi_load_i32";
+extern fn load_u32(p: u64) -> u32 = "k_ffi_load_u32";
+extern fn load_i64(p: u64) -> i64 = "k_ffi_load_i64";
+extern fn load_u64(p: u64) -> u64 = "k_ffi_load_u64";
+extern fn load_f32(p: u64) -> f32 = "k_ffi_load_f32";
+extern fn load_f64(p: u64) -> f64 = "k_ffi_load_f64";
+extern fn store_u8(p: u64, v: u8) = "k_ffi_store_u8";
+extern fn store_i32(p: u64, v: i32) = "k_ffi_store_i32";
+extern fn store_u32(p: u64, v: u32) = "k_ffi_store_u32";
+extern fn store_i64(p: u64, v: i64) = "k_ffi_store_i64";
+extern fn store_u64(p: u64, v: u64) = "k_ffi_store_u64";
+extern fn store_f32(p: u64, v: f32) = "k_ffi_store_f32";
+extern fn store_f64(p: u64, v: f64) = "k_ffi_store_f64";
+
+// Dynamic library loading (dlopen/dlsym on POSIX, LoadLibrary/GetProcAddress on Windows).
+extern fn dlopen(path: const u8[:]) -> u64 = "k_ffi_dlopen";
+extern fn dlopen_global(path: const u8[:]) -> u64 = "k_ffi_dlopen_global";
+extern fn dlsym(handle: u64, sym: const u8[:]) -> u64 = "k_ffi_dlsym";
+extern fn dlclose(handle: u64) = "k_ffi_dlclose";
+extern fn dlerror(out: u8[>..]&) = "k_ffi_dlerror";
+
+// OS synchronization & 64-bit atomics for multi-thread C-ABI hosts.
+extern fn mutex_new() -> u64 = "k_ffi_mutex_new";
+extern fn mutex_lock(mu: u64) = "k_ffi_mutex_lock";
+extern fn mutex_unlock(mu: u64) = "k_ffi_mutex_unlock";
+extern fn mutex_free(mu: u64) = "k_ffi_mutex_free";
+extern fn cond_new() -> u64 = "k_ffi_cond_new";
+extern fn cond_wait(cv: u64, mu: u64) = "k_ffi_cond_wait";
+extern fn cond_timedwait_ms(cv: u64, mu: u64, ms: i64) -> bool = "k_ffi_cond_timedwait_ms";
+extern fn cond_signal(cv: u64) = "k_ffi_cond_signal";
+extern fn cond_broadcast(cv: u64) = "k_ffi_cond_broadcast";
+extern fn cond_free(cv: u64) = "k_ffi_cond_free";
+extern fn atomic_load_i64(p: u64) -> i64 = "k_ffi_atomic_load_i64";
+extern fn atomic_store_i64(p: u64, v: i64) = "k_ffi_atomic_store_i64";
+extern fn atomic_add_i64(p: u64, delta: i64) -> i64 = "k_ffi_atomic_add_i64";
+extern fn atomic_cas_i64(p: u64, expected: i64, desired: i64) -> bool = "k_ffi_atomic_cas_i64";
+extern fn thread_spawn_raw(fn_ptr: u64, arg: u64) -> u64 = "k_ffi_thread_spawn_raw";
+extern fn thread_join_raw(handle: u64) = "k_ffi_thread_join_raw";
+extern fn thread_detach_raw(handle: u64) = "k_ffi_thread_detach_raw";
+extern fn thread_id() -> u64 = "k_ffi_thread_id";
+extern fn fs_type_magic(path: const u8[:]) -> u64 = "k_ffi_fs_type_magic";
+
 // Callback thread-affinity and re-entry status / policy constants (klang.h).
 const CB_OK:               i32 = 0;
 const CB_ERR_WRONG_THREAD: i32 = -1;

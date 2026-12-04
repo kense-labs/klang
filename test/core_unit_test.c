@@ -28,25 +28,22 @@
 #include <crtdbg.h>
 #endif
 
-/* Direct declarations of pure-C11 host functions in src/k_host.c. */
-extern k_i64 klang_sh_host_lock_acquire(sl_u8 path, sl_u8 waiting, k_i64 mode);
-extern void  klang_sh_host_lock_release(k_i64 handle);
-extern k_i64 klang_sh_host_exchange_dirs(sl_u8 a, sl_u8 b);
-extern k_i64 klang_sh_host_rename(sl_u8 a, sl_u8 b);
-extern k_i64 klang_sh_host_err_len(void);
-extern void  klang_sh_host_err_copy(sl_u8 dst);
-extern k_i64 klang_sh_host_reply_len(void);
-extern void  klang_sh_host_reply_copy(sl_u8 dst);
-extern void  klang_sh_host_path_identity(sl_u8 path, k_i64 include_ctime);
-extern void  klang_sh_host_progress_step_begin(sl_u8 label, k_i64 announce);
-extern void  klang_sh_host_progress_step_end(void);
-extern void  klang_sh_host_progress_output(sl_u8 data);
-extern k_i64 klang_sh_host_progress_live(void);
-extern void  klang_sh_host_progress_plain(void);
-extern k_i64 klang_sh_host_jit_add_dylib(sl_u8 path);
-extern void  klang_sh_host_jit_clear(void);
-extern k_i64 klang_sh_host_dap_start_backend(sl_u8 path);
-extern void  klang_sh_host_dap_stop(void);
+/* Indirect callers into k_host_api_table() for OS-level host unit tests. */
+static const uint64_t *host_tbl(void) {
+    return (const uint64_t *)(uintptr_t)k_host_api_table();
+}
+static int64_t t_reply_len(void) { return ((int64_t (*)(void))(uintptr_t)host_tbl()[2])(); }
+static void t_reply_copy(uint8_t *p, int64_t n) { ((void (*)(uint8_t *, int64_t))(uintptr_t)host_tbl()[3])(p, n); }
+static int64_t t_err_len(void) { return ((int64_t (*)(void))(uintptr_t)host_tbl()[4])(); }
+static void t_err_copy(uint8_t *p, int64_t n) { ((void (*)(uint8_t *, int64_t))(uintptr_t)host_tbl()[5])(p, n); }
+static void t_path_identity(const char *p, int64_t ctime) {
+    ((void (*)(const uint8_t *, int64_t, int64_t))(uintptr_t)host_tbl()[15])((const uint8_t *)p, (int64_t)strlen(p), ctime);
+}
+static int64_t t_lock_acquire(const char *p, int64_t mode) {
+    return ((int64_t (*)(const uint8_t *, int64_t, int64_t))(uintptr_t)host_tbl()[16])((const uint8_t *)p, (int64_t)strlen(p), mode);
+}
+static void t_lock_release(int64_t h) { ((void (*)(int64_t))(uintptr_t)host_tbl()[17])(h); }
+static void t_jit_clear(void) { ((void (*)(void))(uintptr_t)host_tbl()[23])(); }
 
 static sl_u8 csl(const char *s) {
     sl_u8 r = { (uint8_t *)(uintptr_t)s, (k_i64)strlen(s) };
@@ -85,25 +82,19 @@ static char *read_host_out(size_t *len_out) {
 }
 
 static char *read_host_reply(void) {
-    k_i64 n = klang_sh_host_reply_len();
+    int64_t n = t_reply_len();
     char *buf = (char *)malloc((size_t)(n > 0 ? n : 0) + 1);
     require_ok(buf != NULL, "oom");
-    if (n > 0) {
-        sl_u8 dst = { (uint8_t *)buf, n };
-        klang_sh_host_reply_copy(dst);
-    }
+    if (n > 0) t_reply_copy((uint8_t *)buf, n);
     buf[n > 0 ? n : 0] = '\0';
     return buf;
 }
 
 static char *read_host_err(void) {
-    k_i64 n = klang_sh_host_err_len();
+    int64_t n = t_err_len();
     char *buf = (char *)malloc((size_t)(n > 0 ? n : 0) + 1);
     require_ok(buf != NULL, "oom");
-    if (n > 0) {
-        sl_u8 dst = { (uint8_t *)buf, n };
-        klang_sh_host_err_copy(dst);
-    }
+    if (n > 0) t_err_copy((uint8_t *)buf, n);
     buf[n > 0 ? n : 0] = '\0';
     return buf;
 }
@@ -299,53 +290,58 @@ static void test_host_primitives_and_update(const char *tmp) {
     /* FileLock missing parent error + acquire/release */
     char lp[1024];
     snprintf(lp, sizeof lp, "%s/no_such_dir/sub/x.lock", tmp);
-    require_ok(klang_sh_host_lock_acquire(csl(lp), csl("wait"), 0) < 0, "lock missing dir");
+    require_ok(t_lock_acquire(lp, 0) < 0, "lock missing dir");
     char *err = read_host_err();
     require_ok(strstr(err, "cannot lock") != NULL, "lock err msg");
     free(err);
 
     snprintf(lp, sizeof lp, "%s/ok.lock", tmp);
-    k_i64 lk = klang_sh_host_lock_acquire(csl(lp), csl(""), 0);
+    int64_t lk = t_lock_acquire(lp, 0);
     require_ok(lk >= 0, "lock acquire ok");
-    klang_sh_host_lock_release(lk);
+    t_lock_release(lk);
 
     /* Path identity on missing path */
     snprintf(lp, sizeof lp, "%s/no_such_file_xyz", tmp);
-    klang_sh_host_path_identity(csl(lp), 1);
+    t_path_identity(lp, 1);
     char *pid = read_host_reply();
     require_ok(strcmp(pid, "missing") == 0, "path_identity missing");
     free(pid);
 
-    /* Bad dylib error path */
+    /* Bad dylib error path (pure K) */
     char badlib[1024];
     snprintf(badlib, sizeof badlib, "%s/garbage.dylib", tmp);
     write_file_str(badlib, "not a mach-o library", 20);
-    klang_sh_host_jit_clear();
-    require_ok(klang_sh_host_jit_add_dylib(csl(badlib)) == 0, "bad dylib fails");
-    err = read_host_err();
-    require_ok(strlen(err) > 0, "bad dylib err msg");
-    free(err);
+    t_jit_clear();
+    k_host_clear_out();
+    require_ok(klang_sh_jit_add_dylib(csl(badlib)) == 0, "bad dylib fails");
+    {
+        const char *d = NULL;
+        size_t n = 0;
+        k_host_get_out(&d, &n);
+        require_ok(n > 0, "bad dylib err msg");
+    }
 
-    /* Progress live ANSI + plain */
+    /* Progress live ANSI + plain (pure K) */
 #ifndef _WIN32
     setenv("K_PROGRESS", "live", 1);
 #endif
-    klang_sh_host_progress_step_begin(csl("testing progress"), 0);
+    klang_sh_progress_step_begin(csl("testing progress"), 0);
     const char *seq = "\x1b[32mgreen\x1b[0m\x1bX\ttext\r\nline2\n";
-    klang_sh_host_progress_output(csl(seq));
+    klang_sh_progress_output(csl(seq));
     k_sleep_ms(50);
-    klang_sh_host_progress_step_end();
-    klang_sh_host_progress_plain();
-    require_ok(klang_sh_host_progress_live() == 0, "progress plain disables live");
+    klang_sh_progress_step_end();
+    klang_sh_progress_plain();
+    require_ok(klang_sh_progress_live() == 0, "progress plain disables live");
 
     /* DAP backend start error path (missing binary) + clean stop */
     char nobin[1024];
     snprintf(nobin, sizeof nobin, "%s/no_such_dap_999", tmp);
-    require_ok(klang_sh_host_dap_start_backend(csl(nobin)) == 0, "dap backend missing binary fails");
-    err = read_host_reply();
+    k_host_clear_out();
+    require_ok(klang_sh_dap_start_backend(csl(nobin)) == 0, "dap backend missing binary fails");
+    err = read_host_out(NULL);
     require_ok(strlen(err) > 0, "dap backend missing binary err");
     free(err);
-    klang_sh_host_dap_stop();
+    klang_sh_dap_stop();
 
     /* SelectUpdateAsset matrix + publish_update swap & recovery */
     k_host_clear_out();
@@ -373,6 +369,7 @@ static void test_host_primitives_and_update(const char *tmp) {
 static int unit_worker(void *vp) {
     const char *tmp = (const char *)vp;
     k_init(0, NULL);
+    klang_sh_bind_host(k_host_api_table());
     test_buildfile_and_packages(tmp);
     test_format_and_diff();
     test_sha256_and_shader(tmp);

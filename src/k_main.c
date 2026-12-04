@@ -24,6 +24,7 @@ typedef struct {
 static int k_main_worker(void *vp) {
     KMainCtx *ctx = (KMainCtx *)vp;
     k_init(0, NULL);
+    klang_sh_bind_host(k_host_api_table());
     sl_u8 args = { (uint8_t *)(uintptr_t)(ctx->args_buf ? ctx->args_buf : ""), (k_i64)ctx->args_len };
     int rc = (int)klang_sh_main(args);
     k_exit();

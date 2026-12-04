@@ -176,6 +176,7 @@ of a build, beyond those in [§5](#5-options-for-run-build-and-check):
 | Option | What it does |
 |---|---|
 | `-o exe` | Where the executable goes. Its directory is made if needed. |
+| `--backend c\|native` | Code-generation backend: `c` (default, via system C compiler) or `native` (Phase 1 pure-K AArch64 Mach-O machine-code emitter on Apple Silicon macOS, zero C/clang/ld/codesign). |
 | `--lto` | Enable link-time optimization across the program and runtime. |
 | `--cpu=native` | Tune native code generation for the host CPU (`-mcpu=native` or `-march=native`). |
 | `--debug` | Turn on the overflow, range and tag checks (`K_DEBUG=1`), emit `#line` directives mapping generated C back to `.k` files, keep local variables, default the K inliner to `-O0` (unless `-O1`/`-O2`/`-O3` is also given), build the C without optimization and with debug information (`/Od /Zi`, or `-O0 -g`), and write `<exe>.debug.json` beside the executable for `k dap`. |

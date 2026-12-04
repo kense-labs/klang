@@ -123,6 +123,7 @@ C 编译器按以下顺序选用第一个指定的选项：
 | 选项 | 说明 |
 |---|---|
 | `-o exe` | 指定可执行文件的输出路径。如有需要会自动创建其父目录。 |
+| `--backend c\|native` | 选择代码生成后端：`c`（默认，通过系统 C 编译器构建）或 `native`（Apple Silicon macOS 阶段一纯 K AArch64 Mach-O 机器码后端，零 C/clang/ld/codesign）。 |
 | `--lto` | 跨程序与运行时启用链接时优化（LTO）。 |
 | `--cpu=native` | 针对宿主 CPU 优化原生代码生成（`-mcpu=native` 或 `-march=native`）。 |
 | `--debug` | 开启溢出、范围和标签检查（`K_DEBUG=1`），生成指向 `.k` 文件的 `#line` 行号映射，保留局部变量并默认将 K 内联级别设为 `-O0`（除非同时显式传入 `-O1`/`-O2`/`-O3`），在关闭优化且附带调试信息的情况下构建 C 代码（`/Od /Zi` 或 `-O0 -g`），并在可执行文件旁写出供 `k dap` 使用的 `<exe>.debug.json` 布局映射。 |

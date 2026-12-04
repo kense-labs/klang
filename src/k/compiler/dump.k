@@ -759,6 +759,7 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
     }
     if (sf.flags & FNF_EXPORT) != 0 {
         out.append("export ");
+        if (sf.flags2 & FNF2_EXPORT_RAW) != 0 { out.append("raw "); }
         if sf.cname.len > 0 && !ast_span_eq(sf.cname, sf.name) {
             dump_escape_str(out, ast_str(sf.cname), '"');
             out.push(' ');
@@ -766,6 +767,7 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
     }
     if (sf.flags & FNF_EXTERN) != 0 && sf.dylib.len == 0 {
         out.append("extern ");
+        if (sf.flags2 & FNF2_EXTERN_PTR) != 0 { out.append("ptr "); }
     }
     if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 {
         out.append("checkfree ");

@@ -1,11 +1,11 @@
 <a id="cordis-microkernel-for-the-compiler-and-runtimes"></a>
 # Cordis 微内核扩展
 
-Cordis 风格的组合能力位于独立的扩展目录 `extensions/cordis/` 中，与 K 语言核心完全解耦。默认的纯语言核心构建（`K_ENABLE_CORDIS=OFF`）不包含任何 Cordis 代码、头文件或符号，核心仅暴露极简的通用扩展 SPI（`src/compiler_extension.h`）。
+Cordis 风格的组合能力位于独立的 **100% 纯 K** 扩展目录 `extensions/cordis/` 中，与 K 语言核心完全解耦。默认的纯语言核心构建（`K_ENABLE_CORDIS=OFF`）不包含任何 Cordis 代码、头文件或符号，核心仅暴露极简的动态 C-ABI 扩展钩子（`src/k/lsp_io.k`，仅在 `-DK_ENABLE_CORDIS=ON` 时启用）。
 
 Cordis 支持两种构建与使用方式：
-- **独立构建（`cmake -S extensions/cordis -B build-cordis`）**：无需编译核心 `k` 编译器，直接构建独立的 `k-cordis` CLI、原生应用宿主与各类提供者。纯核心 `k` 程序可通过 `import cordis from "<path>/extensions/cordis/pkg";` 显式引入 Cordis K 绑定。
-- **集成构建（`cmake -S . -B build -DK_ENABLE_CORDIS=ON`）**：通过 `src/compiler_extension.h` 将 Cordis 编译器/LSP 扩展挂载到 `k`，提供 `k cordis` 子命令、`--cordis-manifest` / `--cordis-lock` 编译选项、LSP 诊断集成以及 `extensions/cordis/pkg/cordis.k` 的自动模块发现。
+- **独立构建（`cmake -S extensions/cordis -B build-cordis -DK_CORE_COMPILER=/path/to/k`）**：无需编译核心 `k` 编译器，直接构建纯 K 的独立 `k-cordis` CLI、原生应用宿主与各类提供者。纯核心 `k` 程序可通过 `import cordis from "<path>/extensions/cordis/pkg";` 显式引入 Cordis K 绑定。
+- **集成构建（`cmake -S . -B build -DK_ENABLE_CORDIS=ON`）**：通过动态 C-ABI 扩展钩子将纯 K 的 Cordis 编译器/LSP 扩展（`libk_cordis_ext`）挂载到 `k`，提供 `k cordis` 子命令、`--cordis-manifest` / `--cordis-lock` 编译选项、LSP 诊断集成以及 `extensions/cordis/pkg/cordis.k` 的自动模块发现。
 
 该设计借鉴了 Cordis 的作用域上下文、服务依赖以及可逆注册机制。[Cordis](https://github.com/cordiverse/cordis)、[Cordis 入门指南](https://deepseek-harness.github.io/deepseek-harness/reference/cordis-primer)
 

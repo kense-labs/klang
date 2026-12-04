@@ -658,18 +658,17 @@ fn sh_run_lsp_loop(exe: const u8[:], stdlib_arg: const u8[:], runtime_ver: const
     lsp_ws_reset(sdirs_nul[..], runtime_ver);
 
     klang_sh_host_set_binary_stdio();
-    klang_sh_host_lsp_start();
+    lsp_io_start();
+    var body: u8[>..] = [];
     while true {
         let wait_ms = lsp_ws_next_due_ms();
-        let rc = klang_sh_host_lsp_pop(wait_ms);
+        let rc = lsp_io_pop(wait_ms, body);
         if rc < 0 { break; }
         if rc == 0 {
-            klang_sh_host_lsp_clear_cancel();
+            lsp_io_clear_cancel();
             let _ = lsp_ws_analyze_due();
             continue;
         }
-        var body: u8[>..] = [];
-        fs_read_host_reply(body);
         if !lsp_handle_message(body[..], rc == 2) { break; }
     }
     lsp_host_set_cancel_active(0);

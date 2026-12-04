@@ -51,6 +51,27 @@ extern fn close(handle: i64) = "k_net_close";
 // Preferred outbound IPv4 address (or 127.0.0.1 fallback).
 extern fn outbound_ip(out: u8[>..]&) -> bool = "k_net_outbound_ip";
 
+// Raw OS socket primitives for C-ABI networking providers.
+extern fn raw_valid(raw: u64) -> bool = "k_net_raw_valid";
+extern fn raw_open(raw: u64) -> bool = "k_net_raw_open";
+extern fn raw_close(raw: u64) = "k_net_raw_close";
+extern fn raw_shutdown_read(raw: u64) = "k_net_raw_shutdown_read";
+extern fn raw_shutdown_write(raw: u64) -> bool = "k_net_raw_shutdown_write";
+extern fn raw_set_nonblock(raw: u64, on: bool) -> bool = "k_net_raw_set_nonblock";
+extern fn raw_set_nodelay(raw: u64, on: bool) -> bool = "k_net_raw_set_nodelay";
+extern fn raw_set_abortive(raw: u64) -> bool = "k_net_raw_set_abortive";
+extern fn raw_listen_loopback(port: i32, backlog: i32, out_port: u32&) -> u64 = "k_net_raw_listen_loopback";
+extern fn raw_accept(raw_listener: u64, out_retry: i32&) -> u64 = "k_net_raw_accept";
+extern fn raw_connect_loopback(port: i32) -> u64 = "k_net_raw_connect_loopback";
+extern fn raw_poll(raw: u64, events: i32, timeout_ms: i32, out_eintr: i32&) -> i32 = "k_net_raw_poll";
+extern fn raw_recv(raw: u64, dst: u64, cap: i32, peek: bool, out_err: i32&) -> i32 = "k_net_raw_recv";
+extern fn raw_send(raw: u64, src: u64, len: i32, out_err: i32&) -> i32 = "k_net_raw_send";
+extern fn cancelable_new() -> u64 = "k_net_cancelable_new";
+extern fn cancelable_interrupt(cr: u64, raw: u64) = "k_net_cancelable_interrupt";
+extern fn cancelable_read(cr: u64, raw: u64, dst: u64, cap: i32, out_err: i32&) -> i32 = "k_net_cancelable_read";
+extern fn cancelable_free(cr: u64) = "k_net_cancelable_free";
+extern fn raw_errno(kind: i32) -> i32 = "k_net_raw_errno";
+
 // Cancellable async TCP socket handles and operations.
 struct AcceptTask { token: u64 }
 struct ConnectTask { token: u64 }

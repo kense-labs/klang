@@ -1601,6 +1601,7 @@ K 是一个封闭世界（closed-world）、全程序编译器。函数按调用
 | `embed_file(path) -> const u8[:]` | 在编译程序时读取文件字节，作为静态数据的视图返回；`path` 为字符串字面量（或持有字符串字面量的 `let`/`const` 全局变量），相对于包含该调用的文件路径；每个不同的文件仅读取一次 |
 | `src_file() -> const u8[:]` | 包含该调用的文件的基本文件名（base name），作为静态数据视图。若位于默认参数中，则取省略该实参的调用所在文件（`docs/design/call_location.md`） |
 | `src_line() -> i64` | 上述同一调用所在的行号（从 1 开始） |
+| `c_fn_ptr(export_fn) -> u64` | 获取 `export` 或 `export raw` 函数的原始 C 函数指针地址（§7.11） |
 
 以及按 UFCS（统一函数调用语法）以接收者作为首参的普通函数形式提供的数组成员操作（`a.push(v)` 即 `push(a, v)`）：
 

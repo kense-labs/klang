@@ -2,19 +2,19 @@ import binary;
 import cordis;
 import os;
 
-const ok: i32 = 0;
-const data: u8 = 1;
-const done: i32 = 2;
-const bad_request: i32 = 3;
+const ok:              i32 = 0;
+const data:            u8  = 1;
+const done:            i32 = 2;
+const bad_request:     i32 = 3;
 const inference_error: i32 = 6;
-const closed: i32 = 7;
-const max_elements: u32 = 1048576;
+const closed:          i32 = 7;
+const max_elements:    u32 = 1048576;
 const batch_elements = 1024;
 
 struct Reload {
-    marker: const u8[:],
-    provider: const u8[:],
-    lock: const u8[:],
+    marker:    const u8[:],
+    provider:  const u8[:],
+    lock:      const u8[:],
     attempted: bool,
 }
 

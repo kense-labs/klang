@@ -70,6 +70,7 @@ fn lsp_builtin_name(k: i8) -> const u8[:] {
         B_ALLOC_SLICE => "alloc_slice",
         B_REALLOC_SLICE => "realloc_slice",
         B_FREE_SLICE => "free_slice",
+        B_C_FN_PTR => "c_fn_ptr",
         _ => "",
     }
 }
@@ -117,6 +118,7 @@ fn lsp_builtin_forms_str(k: i8) -> const u8[:] {
         B_ALLOC_SLICE => "alloc_slice(a, n: i64) -> T[:]",
         B_REALLOC_SLICE => "realloc_slice(a, s: T[:], n: i64) -> T[:]",
         B_FREE_SLICE => "free_slice(a, s: T[:])",
+        B_C_FN_PTR => "c_fn_ptr(export_fn) -> u64",
         _ => "",
     }
 }
@@ -147,6 +149,7 @@ fn lsp_builtin_doc(k: i8) -> const u8[:] {
         B_EMBED_FILE => "Reads file `path` (relative to the calling source file) at compile time into static `const u8[:]` data.",
         B_FILE => "Returns the base file name of the source file containing the call as `const u8[:]` (or of the caller when evaluated as an omitted default).",
         B_LINE => "Returns the 1-based line number of the call (or of the caller when evaluated as an omitted default).",
+        B_C_FN_PTR => "Returns the C function pointer address (`u64`) of an `export` or `export raw` function.",
         B_LEN => "The element count of the array or slice.",
         B_CAP => "The capacity of the limited array (`T[..k]` or `T[..]`).",
         B_INDEX_OF => "Returns the index of the element `r` refers to in fixed-stride array `a` (proven rooted in `a`).",

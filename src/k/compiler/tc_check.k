@@ -11,14 +11,9 @@
 
 import os;
 import strutil;
-
-// Host shader compiler bridge (implemented in src/selfhost_bridge.cpp -> k_shaderc_compile).
-extern fn klang_sh_compile_shader(source: const u8[:], path: const u8[:], stage: i64) -> i64;
-extern fn klang_sh_shader_len() -> i64;
-extern fn klang_sh_shader_copy(dst: u8[:]);
-extern fn klang_sh_stack_low() -> i64;
-extern fn klang_sh_k_rounds() -> i64;
-extern fn klang_sh_stderr(s: const u8[:]);
+import host_hooks;
+import fsutil;
+import lsp_io;
 import .token;
 import .ast;
 import .clone;
@@ -6645,14 +6640,8 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                     tc_error_node(nid, g_tc_msg[..]);
                     return tc_val_void();
                 }
-                let ok_sh = klang_sh_compile_shader(fbuf[..], sh_path, stage);
-                let rlen = klang_sh_shader_len();
                 var rbuf: u8[>..] = [];
-                if rlen > 0 {
-                    rbuf.resize(rlen, 0);
-                    klang_sh_shader_copy(rbuf[..]);
-                }
-                if ok_sh == 0 {
+                if !fs_compile_shader_cached(fbuf[..], sh_path, stage, rbuf) {
                     g_tc_msg.clear();
                     g_tc_msg.append("embed_shader: ");
                     g_tc_msg.append(rbuf[..]);
@@ -6690,14 +6679,8 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                     }
                     pi_s += 1;
                 }
-                let ok_sh = klang_sh_compile_shader(sh_src[..], call_src, stage);
-                let rlen = klang_sh_shader_len();
                 var rbuf: u8[>..] = [];
-                if rlen > 0 {
-                    rbuf.resize(rlen, 0);
-                    klang_sh_shader_copy(rbuf[..]);
-                }
-                if ok_sh == 0 {
+                if !fs_compile_shader_cached(sh_src[..], call_src, stage, rbuf) {
                     let err_s = rbuf[..];
                     var matched_loc = false;
                     var err_line: i64 = 0;
@@ -6899,6 +6882,53 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
             }
         }
         let rt = g_tc_prim_ints[IS_I64 as i64];
+        tc_set_node_ty(nid, rt);
+        return tc_val_of(rt);
+    }
+    if bi == B_C_FN_PTR {
+        let wv = g_tc_arg_vals[arg_base];
+        let wan = g_tc_arg_nodes[arg_base];
+        if wv.type_id != g_tc_prim_fn || wv.fnv_fn == NO_ID {
+            tc_error_node(wan, "c_fn_ptr requires an export function name");
+            return tc_val_void();
+        }
+        var ef = NO_ID;
+        var ecnt: i32 = 0;
+        if wv.fnv_set_len > 0 {
+            var ei: u32 = 0;
+            while ei < wv.fnv_set_len {
+                let cf = g_tc_fnv_sets[(wv.fnv_set_off + ei) as i64];
+                if (g_ast_fns[cf as i64].flags & FNF_EXPORT) != 0 {
+                    if ef == NO_ID { ef = cf; }
+                    ecnt += 1;
+                }
+                ei += 1;
+            }
+        } else {
+            var cf = wv.fnv_fn;
+            while cf != NO_ID {
+                if (g_ast_fns[cf as i64].flags & FNF_EXPORT) != 0 {
+                    if ef == NO_ID { ef = cf; }
+                    ecnt += 1;
+                }
+                cf = if cf < g_tc_fn_next.len { g_tc_fn_next[cf as i64] } else { NO_ID };
+            }
+        }
+        if ecnt > 1 {
+            tc_error_node(wan, "ambiguous c_fn_ptr: more than one export fn has that name");
+            return tc_val_void();
+        }
+        if ef == NO_ID {
+            tc_error_node(wan, "c_fn_ptr requires an export or export raw function");
+            return tc_val_void();
+        }
+        if ef >= g_tc_fn_specs.len || g_tc_fn_specs[ef as i64] == NO_ID {
+            tc_check_entrypoint_fn(ef);
+            if tc_stopped() { return tc_val_void(); }
+        }
+        let esp = if ef < g_tc_fn_specs.len { g_tc_fn_specs[ef as i64] } else { NO_ID };
+        if esp != NO_ID { g_tc_nsym[nid as i64] = esp; }
+        let rt = g_tc_prim_ints[IS_U64 as i64];
         tc_set_node_ty(nid, rt);
         return tc_val_of(rt);
     }
@@ -8242,7 +8272,7 @@ recursive fn tc_check_spec_body_once(spec_id: u32, call_arg_base: i64, call_arg_
     defer { if g_tc_cast_alts.len > sp_ca_mark { g_tc_cast_alts.pop_n(g_tc_cast_alts.len - sp_ca_mark); } }
     let sp = g_tc_specs[spec_id as i64];
     let f = g_ast_fns[sp.fn_id as i64];
-    let sl_chk = klang_sh_stack_low();
+    let sl_chk = if lsp_io_cancel_triggered() { 2 } else { hh_stack_low_raw() };
     if sl_chk == 2 {
         g_tc_cancelled = true;
         return;
@@ -8727,19 +8757,22 @@ recursive fn tc_check_spec_body(spec_id: u32, call_arg_base: i64, call_arg_len: 
             return;
         }
         g_tc_specs[spec_id as i64].rounds += 1;
-        if klang_sh_k_rounds() != 0 {
-            var mcnt_r: i64 = 0;
-            var mc_r = g_tc_specs[spec_id as i64].cycle_members;
-            while mc_r != NO_ID { mcnt_r += 1; mc_r = g_tc_specs[mc_r as i64].cycle_next; }
-            var rmsg: u8[>..] = [];
-            rmsg.append("round ");
-            sh_append_i64(rmsg, g_tc_specs[spec_id as i64].rounds);
-            rmsg.append(" of ");
-            rmsg.append(ast_str(g_ast_fns[g_tc_specs[spec_id as i64].fn_id as i64].name));
-            rmsg.append(" begins (");
-            sh_append_i64(rmsg, mcnt_r);
-            rmsg.append(" members)\n");
-            klang_sh_stderr(rmsg[..]);
+        {
+            var k_rounds_v: u8[>..] = [];
+            if env("K_ROUNDS", k_rounds_v) {
+                var mcnt_r: i64 = 0;
+                var mc_r = g_tc_specs[spec_id as i64].cycle_members;
+                while mc_r != NO_ID { mcnt_r += 1; mc_r = g_tc_specs[mc_r as i64].cycle_next; }
+                var rmsg: u8[>..] = [];
+                rmsg.append("round ");
+                sh_append_i64(rmsg, g_tc_specs[spec_id as i64].rounds);
+                rmsg.append(" of ");
+                rmsg.append(ast_str(g_ast_fns[g_tc_specs[spec_id as i64].fn_id as i64].name));
+                rmsg.append(" begins (");
+                sh_append_i64(rmsg, mcnt_r);
+                rmsg.append(" members)\n");
+                write_stderr(rmsg[..]);
+            }
         }
         let saved_cc = g_tc_cycle_changed;
         g_tc_cycle_changed = false;
@@ -18749,7 +18782,7 @@ recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal 
 // Thin statement dispatcher (keeps Debug -O0 stack frames tiny).
 recursive fn tc_check_stmt(nid: u32) -> TcVal {
     if nid == NO_ID || tc_stopped() { return tc_val_void(); }
-    if g_tc_lsp_mode && klang_sh_stack_low() == 2 {
+    if g_tc_lsp_mode && lsp_io_cancel_triggered() {
         g_tc_cancelled = true;
         return tc_val_void();
     }
@@ -20651,53 +20684,61 @@ fn tc_check_extern_fn(fn_id: u32) {
         tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
         return;
     }
-    let cn = ast_str(f.cname);
-    var ident = cn.len > 0 && !(cn[0] >= '0' && cn[0] <= '9');
-    var ci: i64 = 0;
-    while ci < cn.len && ident {
-        let ch = cn[ci];
-        let ok_c = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                   (ch >= '0' && ch <= '9') || ch == '_';
-        if !ok_c { ident = false; }
-        ci += 1;
-    }
-    if !ident {
-        g_tc_msg.clear();
-        g_tc_msg.append("extern fn ");
-        g_tc_msg.append(ast_str(f.name));
-        g_tc_msg.append(": C symbol \"");
-        g_tc_msg.append(cn);
-        g_tc_msg.append("\" is not a C identifier");
-        tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
-        return;
-    }
-    if tc_is_c_keyword(cn) {
-        g_tc_msg.clear();
-        g_tc_msg.append("extern fn ");
-        g_tc_msg.append(ast_str(f.name));
-        g_tc_msg.append(": C symbol ");
-        g_tc_msg.append(cn);
-        g_tc_msg.append(" is a C keyword");
-        tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
-        return;
-    }
-    if f.dylib.len == 0 {
-        var oi: i64 = 0;
-        while oi < g_ast_fns.len {
-            let other = g_ast_fns[oi];
-            if (other.flags & FNF_EXPORT) != 0 && ast_span_eq(other.cname, f.cname) {
-                g_tc_msg.clear();
-                g_tc_msg.append("extern fn ");
-                g_tc_msg.append(ast_str(f.name));
-                g_tc_msg.append(" is the C symbol of export fn ");
-                g_tc_msg.append(ast_str(other.name));
-                g_tc_msg.append(": call ");
-                g_tc_msg.append(ast_str(other.name));
-                g_tc_msg.append(" directly; only a C host may call an export (§7.11)");
-                tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
-                return;
+    let is_ptr_ext = (f.flags2 & FNF2_EXTERN_PTR) != 0;
+    if is_ptr_ext {
+        if f.params_len == 0 {
+            tc_error_at(f.fileidx, f.line, f.col, "extern ptr fn requires a leading u64 function-pointer parameter");
+            return;
+        }
+    } else {
+        let cn = ast_str(f.cname);
+        var ident = cn.len > 0 && !(cn[0] >= '0' && cn[0] <= '9');
+        var ci: i64 = 0;
+        while ci < cn.len && ident {
+            let ch = cn[ci];
+            let ok_c = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                       (ch >= '0' && ch <= '9') || ch == '_';
+            if !ok_c { ident = false; }
+            ci += 1;
+        }
+        if !ident {
+            g_tc_msg.clear();
+            g_tc_msg.append("extern fn ");
+            g_tc_msg.append(ast_str(f.name));
+            g_tc_msg.append(": C symbol \"");
+            g_tc_msg.append(cn);
+            g_tc_msg.append("\" is not a C identifier");
+            tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+            return;
+        }
+        if tc_is_c_keyword(cn) {
+            g_tc_msg.clear();
+            g_tc_msg.append("extern fn ");
+            g_tc_msg.append(ast_str(f.name));
+            g_tc_msg.append(": C symbol ");
+            g_tc_msg.append(cn);
+            g_tc_msg.append(" is a C keyword");
+            tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+            return;
+        }
+        if f.dylib.len == 0 {
+            var oi: i64 = 0;
+            while oi < g_ast_fns.len {
+                let other = g_ast_fns[oi];
+                if (other.flags & FNF_EXPORT) != 0 && ast_span_eq(other.cname, f.cname) {
+                    g_tc_msg.clear();
+                    g_tc_msg.append("extern fn ");
+                    g_tc_msg.append(ast_str(f.name));
+                    g_tc_msg.append(" is the C symbol of export fn ");
+                    g_tc_msg.append(ast_str(other.name));
+                    g_tc_msg.append(": call ");
+                    g_tc_msg.append(ast_str(other.name));
+                    g_tc_msg.append(" directly; only a C host may call an export (§7.11)");
+                    tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+                    return;
+                }
+                oi += 1;
             }
-            oi += 1;
         }
     }
     var pi: u32 = 0;
@@ -20715,6 +20756,10 @@ fn tc_check_extern_fn(fn_id: u32) {
         }
         let pty = tc_decl_type(pm.type_id, tc_subst_fn_type(fn_id, pm.type_id));
         if tc_stopped() { return; }
+        if is_ptr_ext && pi == 0 && (g_ast_types[pty as i64].kind != TY_INT || g_ast_types[pty as i64].storage != IS_U64) {
+            tc_error_at(f.fileidx, pm.line, pm.col, "extern ptr fn first parameter must be u64");
+            return;
+        }
         tc_validate_type(pty, f.fileidx, pm.line, pm.col, VT_PARAM);
         if tc_stopped() { return; }
         if pm.borrows {
@@ -20825,7 +20870,8 @@ fn tc_check_export_fn(fn_id: u32) {
         tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
         return;
     }
-    if sh_bytes_eq(cn, "main") || sh_bytes_eq(cn, "k_init") || sh_bytes_eq(cn, "k_exit") {
+    if sh_bytes_eq(cn, "main") || sh_bytes_eq(cn, "k_init") || sh_bytes_eq(cn, "k_exit") ||
+       sh_bytes_eq(cn, "k_program_init") || sh_bytes_eq(cn, "k_panic") || sh_bytes_eq(cn, "k_raw_enter") {
         g_tc_msg.clear();
         g_tc_msg.append("export fn ");
         g_tc_msg.append(ast_str(f.name));
@@ -20835,7 +20881,7 @@ fn tc_check_export_fn(fn_id: u32) {
         tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
         return;
     }
-    if cn.len >= 2 && cn[0] == 'k' && cn[1] == '_' {
+    if (f.flags2 & FNF2_EXPORT_RAW) == 0 && cn.len >= 2 && cn[0] == 'k' && cn[1] == '_' {
         g_tc_msg.clear();
         g_tc_msg.append("export fn ");
         g_tc_msg.append(ast_str(f.name));
@@ -20881,7 +20927,7 @@ fn tc_check_export_fn(fn_id: u32) {
             tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
             return;
         }
-        if (other.flags & FNF_EXTERN) != 0 && other.dylib.len == 0 && ast_span_eq(other.cname, f.cname) {
+        if (other.flags & FNF_EXTERN) != 0 && (other.flags2 & FNF2_EXTERN_PTR) == 0 && other.dylib.len == 0 && ast_span_eq(other.cname, f.cname) {
             g_tc_msg.clear();
             g_tc_msg.append("extern fn ");
             g_tc_msg.append(ast_str(other.name));

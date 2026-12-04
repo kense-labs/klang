@@ -3,6 +3,7 @@
 
 import os;
 import .strutil;
+import .fsutil;
 
 fn sh_shader_stage_named(name: const u8[:]) -> i64 {
     if sh_bytes_eq(name, "vert") { return 0; }
@@ -60,12 +61,8 @@ fn sh_dump_shader(path: const u8[:], source_kind: const u8[:], out: u8[>..]&, er
         err.append(path);
         return false;
     }
-    let ok = klang_sh_compile_shader(src[..], path, stage);
-    let blen = klang_sh_shader_len();
     var blob: u8[>..] = [];
-    for _ in 0..blen { blob.push(0); }
-    if blen > 0 { klang_sh_shader_copy(blob[..]); }
-    if ok == 0 {
+    if !fs_compile_shader_cached(src[..], path, stage, blob) {
         if blob.len > 0 { err.append(blob[..]); }
         else { err.append("shader compilation failed"); }
         return false;

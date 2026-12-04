@@ -183,11 +183,11 @@ fn parse_impl<Word>(app: App&, argv: const Word[:], inv: Invocation&, partial: b
         if !inv.literal && word.len > 1 && word[0] == '-' &&
            (!app.allow_dash_positionals || inv.command == 0 || word[1] == '-' ||
             word == "-h" || flag_index(app, inv.command, "", word[1]) >= 0) {
-            let ok = if word[1] == '-' { parse_long(app, inv, word, argv, at, partial) }
-                     else { parse_short(app, inv, word, argv, at, partial) };
-            if !ok || inv.action != EXECUTE { return ok; }
-            continue;
-        }
+               let ok = if word[1] == '-' { parse_long(app, inv, word, argv, at, partial) }
+                        else { parse_short(app, inv, word, argv, at, partial) };
+               if !ok || inv.action != EXECUTE { return ok; }
+               continue;
+           }
         let command = app.commands[inv.command];
         if !inv.literal && inv.positionals.len == 0 {
             let id = child(app, inv.command, word);

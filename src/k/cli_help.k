@@ -185,6 +185,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
         out.append("""
               --cc name|path        The C compiler: msvc, clang-cl, clang, gcc, cc or a
                                     path (or K_CC; by default the first one found).
+              --backend native|c    Codegen backend: c (default) or native (direct
+                                    pure-K AArch64 Mach-O without a C compiler).
               --standalone          Compile the runtime into the program rather than link
                                     the runtime object built once per C compiler.
               --shared              Build a self-contained shared library (.dll, .dylib or
@@ -621,7 +623,7 @@ fn sh_parse_config_value(raw: const u8[:]) -> bool, u64 {
 
 fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     if sh_bytes_eq(arg, "--stdlib") || sh_bytes_eq(arg, "--cc") || sh_bytes_eq(arg, "--color") ||
-       sh_bytes_eq(arg, "-o") || sh_bytes_eq(arg, "--cordis-manifest") {
+       sh_bytes_eq(arg, "-o") || sh_bytes_eq(arg, "--cordis-manifest") || sh_bytes_eq(arg, "--backend") {
         return true;
     }
     if sh_bytes_eq(verb, "test") {

@@ -694,6 +694,10 @@ struct BceChain_g {
     uint8_t rootonlycross_g;
 };
 
+typedef struct { uint8_t e[32]; } a32_u8;
+
+typedef a32_u8 *r_a32_u8 K_ALIGN1;
+typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct CgLayout_g CgLayout_g;
 struct CgLayout_g {
     uint32_t offs_off_g;
@@ -1125,7 +1129,6 @@ struct PlDeclPkg_g {
     int64_t line_g;
 };
 
-typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct ShBuildOpts_g ShBuildOpts_g;
 struct ShBuildOpts_g {
     uint8_t debug_g;
@@ -1268,6 +1271,7 @@ struct CliConfig_g {
     uint8_t lto_g;
     uint8_t native_cpu_g;
     uint8_t coverage_g;
+    uint8_t native_backend_g;
     uint8_t debug_g;
     uint8_t verbose_g;
     uint8_t dryrun_g;
@@ -2612,6 +2616,46 @@ struct BceLoopHoist_g {
     uint32_t hfld_len_g;
 };
 
+typedef struct McImportSpan_g McImportSpan_g;
+struct McImportSpan_g {
+    uint32_t off_g;
+    uint32_t len_g;
+};
+
+typedef struct McFixup_g McFixup_g;
+struct McFixup_g {
+    uint32_t insn_idx_g;
+    uint32_t label_id_g;
+    uint8_t kind_g;
+    uint8_t aux_g;
+};
+
+typedef struct McReloc_g McReloc_g;
+struct McReloc_g {
+    uint32_t insn_idx_g;
+    uint8_t kind_g;
+    uint8_t rd_g;
+    uint32_t sym_idx_g;
+    int64_t addend_g;
+};
+
+typedef struct { int64_t e[8]; } a8_i64;
+
+typedef struct { uint8_t e[8]; } a8_u8;
+
+typedef struct { float e[1]; } a1_f32;
+
+typedef struct McScope_g McScope_g;
+struct McScope_g {
+    uint8_t kind_g;
+    uint32_t brk_lbl_g;
+    uint32_t cnt_lbl_g;
+    uint32_t ib_fn_g;
+    int64_t defer_base_g;
+    int64_t val_slot_g;
+    uint32_t val_ty_g;
+};
+
 typedef struct CgSpecInfo_g CgSpecInfo_g;
 struct CgSpecInfo_g {
     CgStr_g cname_g;
@@ -2830,8 +2874,6 @@ struct CgLenSlot_g {
     CgStr_g lenlv_g;
     CgStr_g root_g;
 };
-
-typedef struct { float e[1]; } a1_f32;
 
 typedef struct CgDispEntry_g CgDispEntry_g;
 struct CgDispEntry_g {
@@ -3514,6 +3556,16 @@ struct ByteSet_g {
     a16_u8 hi_g;
 };
 
+typedef struct ffi_CallbackGate_g3 ffi_CallbackGate_g3;
+struct ffi_CallbackGate_g3 {
+    uint64_t token_g;
+};
+
+typedef struct ffi_CallbackWaitTask_g3 ffi_CallbackWaitTask_g3;
+struct ffi_CallbackWaitTask_g3 {
+    uint64_t token_g;
+};
+
 typedef struct TimerTask_g TimerTask_g;
 struct TimerTask_g {
     uint64_t token_g;
@@ -3541,143 +3593,157 @@ extern "C" {
 #endif
 void k_init(int argc, char **argv);
 void k_exit(void);
-k_i64 klang_sh_edit_distance(sl_u8 k_export_arg0, sl_u8 k_export_arg1);
-k_i64 klang_sh_parse_size(sl_u8 k_export_arg0_2);
-k_i64 klang_sh_parse_config_value(sl_u8 k_export_arg0_3);
-k_i64 klang_sh_help_text(sl_u8 k_export_arg0_4, sl_u8 k_export_arg1_2, sl_u8 k_export_arg2, sl_u8 k_export_arg3, sl_u8 k_export_arg4, sl_u8 k_export_arg5);
-k_i64 klang_sh_completion_script(sl_u8 k_export_arg0_5, sl_u8 k_export_arg1_3, sl_u8 k_export_arg2_2, sl_u8 k_export_arg3_2, sl_u8 k_export_arg4_2, sl_u8 k_export_arg5_2, sl_u8 k_export_arg6);
-k_i64 klang_sh_man_page(sl_u8 k_export_arg0_6, sl_u8 k_export_arg1_4, sl_u8 k_export_arg2_3, sl_u8 k_export_arg3_3, sl_u8 k_export_arg4_3, sl_u8 k_export_arg5_3, sl_u8 k_export_arg6_2);
-k_i64 klang_sh_is_skipped_dir(sl_u8 k_export_arg0_7);
-k_i64 klang_sh_is_valid_ident(sl_u8 k_export_arg0_8);
-k_i64 klang_sh_sanitize_project_name(sl_u8 k_export_arg0_9);
-k_i64 klang_sh_scaffold_files(sl_u8 k_export_arg0_10, k_i64 k_export_arg1_5);
-k_i64 klang_sh_clean_doc_comment(sl_u8 k_export_arg0_11);
-k_i64 klang_sh_render_docs(sl_u8 k_export_arg0_12, sl_u8 k_export_arg1_6, sl_u8 k_export_arg2_4);
-k_i64 klang_sh_render_doctor(sl_u8 k_export_arg0_13, k_i64 k_export_arg1_7, sl_u8 k_export_arg2_5);
-k_i64 klang_sh_build_test_overlay(sl_u8 k_export_arg0_14, sl_u8 k_export_arg1_8, k_i64 k_export_arg2_6);
-k_i64 klang_sh_render_test_list(k_i64 k_export_arg0_15, sl_u8 k_export_arg1_9);
-k_i64 klang_sh_render_test_report(k_i64 k_export_arg0_16, sl_u8 k_export_arg1_10);
-k_i64 klang_sh_update_trim(sl_u8 k_export_arg0_17);
-k_i64 klang_sh_select_update_asset(sl_u8 k_export_arg0_18, sl_u8 k_export_arg1_11, sl_u8 k_export_arg2_7);
-k_i64 klang_sh_extract_release_tag(sl_u8 k_export_arg0_19);
-k_i64 klang_sh_lookup_checksum(sl_u8 k_export_arg0_20, sl_u8 k_export_arg1_12);
-k_i64 klang_sh_render_update_status(k_i64 k_export_arg0_21, sl_u8 k_export_arg1_13);
-k_i64 klang_sh_render_diagnostics_json(sl_u8 k_export_arg0_22);
-k_i64 klang_sh_line_changes(sl_u8 k_export_arg0_23, sl_u8 k_export_arg1_14, k_i64 k_export_arg2_8);
-k_i64 klang_sh_format_width(sl_u8 k_export_arg0_24, k_i64 k_export_arg1_15);
-k_i64 klang_sh_format_end_col(sl_u8 k_export_arg0_25, k_i64 k_export_arg1_16);
-k_i64 klang_sh_format_shift(sl_u8 k_export_arg0_26, k_i64 k_export_arg1_17, k_i64 k_export_arg2_9);
-k_i64 klang_sh_format_layout(sl_u8 k_export_arg0_27, sl_i64 k_export_arg1_18);
-k_i64 klang_sh_sha256(sl_u8 k_export_arg0_28);
+void klang_sh_bind_host(k_u64 k_export_arg0);
+void klang_sh_progress_step_begin(sl_u8 k_export_arg0_2, k_i64 k_export_arg1);
+void klang_sh_progress_step_end(void);
+void klang_sh_progress_output(sl_u8 k_export_arg0_3);
+k_i64 klang_sh_progress_live(void);
+void klang_sh_progress_plain(void);
+k_i64 klang_sh_jit_add_dylib(sl_u8 k_export_arg0_4);
+k_i64 klang_sh_edit_distance(sl_u8 k_export_arg0_5, sl_u8 k_export_arg1_2);
+k_i64 klang_sh_parse_size(sl_u8 k_export_arg0_6);
+k_i64 klang_sh_parse_config_value(sl_u8 k_export_arg0_7);
+k_i64 klang_sh_help_text(sl_u8 k_export_arg0_8, sl_u8 k_export_arg1_3, sl_u8 k_export_arg2, sl_u8 k_export_arg3, sl_u8 k_export_arg4, sl_u8 k_export_arg5);
+k_i64 klang_sh_completion_script(sl_u8 k_export_arg0_9, sl_u8 k_export_arg1_4, sl_u8 k_export_arg2_2, sl_u8 k_export_arg3_2, sl_u8 k_export_arg4_2, sl_u8 k_export_arg5_2, sl_u8 k_export_arg6);
+k_i64 klang_sh_man_page(sl_u8 k_export_arg0_10, sl_u8 k_export_arg1_5, sl_u8 k_export_arg2_3, sl_u8 k_export_arg3_3, sl_u8 k_export_arg4_3, sl_u8 k_export_arg5_3, sl_u8 k_export_arg6_2);
+k_i64 klang_sh_is_skipped_dir(sl_u8 k_export_arg0_11);
+k_i64 klang_sh_is_valid_ident(sl_u8 k_export_arg0_12);
+k_i64 klang_sh_sanitize_project_name(sl_u8 k_export_arg0_13);
+k_i64 klang_sh_scaffold_files(sl_u8 k_export_arg0_14, k_i64 k_export_arg1_6);
+k_i64 klang_sh_clean_doc_comment(sl_u8 k_export_arg0_15);
+k_i64 klang_sh_render_docs(sl_u8 k_export_arg0_16, sl_u8 k_export_arg1_7, sl_u8 k_export_arg2_4);
+k_i64 klang_sh_render_doctor(sl_u8 k_export_arg0_17, k_i64 k_export_arg1_8, sl_u8 k_export_arg2_5);
+k_i64 klang_sh_build_test_overlay(sl_u8 k_export_arg0_18, sl_u8 k_export_arg1_9, k_i64 k_export_arg2_6);
+k_i64 klang_sh_render_test_list(k_i64 k_export_arg0_19, sl_u8 k_export_arg1_10);
+k_i64 klang_sh_render_test_report(k_i64 k_export_arg0_20, sl_u8 k_export_arg1_11);
+k_i64 klang_sh_update_trim(sl_u8 k_export_arg0_21);
+k_i64 klang_sh_select_update_asset(sl_u8 k_export_arg0_22, sl_u8 k_export_arg1_12, sl_u8 k_export_arg2_7);
+k_i64 klang_sh_extract_release_tag(sl_u8 k_export_arg0_23);
+k_i64 klang_sh_lookup_checksum(sl_u8 k_export_arg0_24, sl_u8 k_export_arg1_13);
+k_i64 klang_sh_render_update_status(k_i64 k_export_arg0_25, sl_u8 k_export_arg1_14);
+k_i64 klang_sh_render_diagnostics_json(sl_u8 k_export_arg0_26);
+k_i64 klang_sh_line_changes(sl_u8 k_export_arg0_27, sl_u8 k_export_arg1_15, k_i64 k_export_arg2_8);
+k_i64 klang_sh_format_width(sl_u8 k_export_arg0_28, k_i64 k_export_arg1_16);
+k_i64 klang_sh_format_end_col(sl_u8 k_export_arg0_29, k_i64 k_export_arg1_17);
+k_i64 klang_sh_format_shift(sl_u8 k_export_arg0_30, k_i64 k_export_arg1_18, k_i64 k_export_arg2_9);
+k_i64 klang_sh_format_layout(sl_u8 k_export_arg0_31, sl_i64 k_export_arg1_19);
+k_i64 klang_sh_sha256(sl_u8 k_export_arg0_32);
 k_i64 klang_sh_sha256_init(void);
-k_i64 klang_sh_sha256_update(sl_u8 k_export_arg0_29);
+k_i64 klang_sh_sha256_update(sl_u8 k_export_arg0_33);
 k_i64 klang_sh_sha256_finish(void);
-k_i64 klang_sh_lsp_path_of_uri(sl_u8 k_export_arg0_30);
-k_i64 klang_sh_lsp_uri_of_path(sl_u8 k_export_arg0_31);
-k_i64 klang_sh_lsp_protocol_col(sl_u8 k_export_arg0_32, k_i64 k_export_arg1_19, k_i64 k_export_arg2_10);
-k_i64 klang_sh_lsp_byte_col(sl_u8 k_export_arg0_33, k_i64 k_export_arg1_20, k_i64 k_export_arg2_11);
-k_i64 klang_sh_lsp_name_length_at(sl_u8 k_export_arg0_34, k_i64 k_export_arg1_21);
-k_i64 klang_sh_dap_decode_base64(sl_u8 k_export_arg0_35);
-k_i64 klang_sh_dap_parse_hex_addr(sl_u8 k_export_arg0_36);
-k_i64 klang_sh_dap_hex_addr(k_u64 k_export_arg0_37);
+k_i64 klang_sh_lsp_path_of_uri(sl_u8 k_export_arg0_34);
+k_i64 klang_sh_lsp_uri_of_path(sl_u8 k_export_arg0_35);
+k_i64 klang_sh_lsp_protocol_col(sl_u8 k_export_arg0_36, k_i64 k_export_arg1_20, k_i64 k_export_arg2_10);
+k_i64 klang_sh_lsp_byte_col(sl_u8 k_export_arg0_37, k_i64 k_export_arg1_21, k_i64 k_export_arg2_11);
+k_i64 klang_sh_lsp_name_length_at(sl_u8 k_export_arg0_38, k_i64 k_export_arg1_22);
+k_i64 klang_sh_dap_decode_base64(sl_u8 k_export_arg0_39);
+k_i64 klang_sh_dap_parse_hex_addr(sl_u8 k_export_arg0_40);
+k_i64 klang_sh_dap_hex_addr(k_u64 k_export_arg0_41);
 k_i64 klang_sh_dap_session_reset(void);
-k_i64 klang_sh_dap_handle_client_request(sl_u8 k_export_arg0_38);
-k_i64 klang_sh_dap_handle_backend_event(sl_u8 k_export_arg0_39);
-k_i64 klang_sh_tc_first_line(sl_u8 k_export_arg0_40);
-k_i64 klang_sh_tc_version_in(sl_u8 k_export_arg0_41);
-k_i64 klang_sh_tc_lower_no_exe(sl_u8 k_export_arg0_42);
-k_i64 klang_sh_tc_driver_kind(sl_u8 k_export_arg0_43);
-k_i64 klang_sh_tc_tools_report(sl_u8 k_export_arg0_44, k_i64 k_export_arg1_22);
-k_i64 klang_sh_cache_is_managed(sl_u8 k_export_arg0_45, sl_u8 k_export_arg1_23);
-k_i64 klang_sh_cache_stats_report(sl_u8 k_export_arg0_46, k_i64 k_export_arg1_24);
-k_i64 klang_sh_cache_prune_report(sl_u8 k_export_arg0_47, k_u64 k_export_arg1_25, k_u64 k_export_arg2_12, k_u64 k_export_arg3_4, k_u64 k_export_arg4_4, k_u64 k_export_arg5_4, k_i64 k_export_arg6_3);
-k_i64 klang_sh_cache_clean_all_report(sl_u8 k_export_arg0_48, k_u64 k_export_arg1_26, k_u64 k_export_arg2_13, k_u64 k_export_arg3_5, k_i64 k_export_arg4_5);
-k_i64 klang_sh_pkg_parse_source(sl_u8 k_export_arg0_49, sl_u8 k_export_arg1_27);
-k_i64 klang_sh_pkg_is_commit_hash(sl_u8 k_export_arg0_50);
-k_i64 klang_sh_pkg_git_cache_key(sl_u8 k_export_arg0_51, sl_u8 k_export_arg1_28);
-k_i64 klang_sh_native_symbol_table(sl_u8 k_export_arg0_52, sl_u8 k_export_arg1_29);
-k_i64 klang_sh_native_split_fragment(sl_u8 k_export_arg0_53);
-k_i64 klang_sh_native_cmake_link_closure(sl_u8 k_export_arg0_54, sl_u8 k_export_arg1_30);
-k_i64 klang_sh_native_read_deps(sl_u8 k_export_arg0_55);
-k_i64 klang_sh_native_make_deps(sl_u8 k_export_arg0_56);
-k_i64 klang_sh_native_msvc_deps(sl_u8 k_export_arg0_57);
-k_i64 klang_sh_buildcache_parse_headers(sl_u8 k_export_arg0_58);
-k_i64 klang_sh_buildcache_parse_link_inputs(sl_u8 k_export_arg0_59);
-k_i64 klang_sh_natvis_emit(sl_u8 k_export_arg0_60);
-k_i64 klang_sh_lsp_capabilities(k_i64 k_export_arg0_61, sl_u8 k_export_arg1_31, sl_u8 k_export_arg2_14);
-k_i64 klang_sh_lsp_doc_text(sl_u8 k_export_arg0_62);
-k_i64 klang_sh_lsp_folding_ranges(sl_u8 k_export_arg0_63, sl_i64 k_export_arg1_32);
-k_i64 klang_sh_lsp_selection_ranges(sl_u8 k_export_arg0_64, sl_i64 k_export_arg1_33, k_i64 k_export_arg2_15);
-k_i64 klang_sh_lsp_semantic_tokens(sl_i64 k_export_arg0_65);
-k_i64 klang_sh_build_cflags(sl_u8 k_export_arg0_66, sl_u8 k_export_arg1_34, k_i64 k_export_arg2_16, k_i64 k_export_arg3_6, k_i64 k_export_arg4_6);
-k_i64 klang_sh_build_system_libs(sl_u8 k_export_arg0_67, k_i64 k_export_arg1_35, k_i64 k_export_arg2_17);
-k_i64 klang_sh_build_compile_argv(sl_u8 k_export_arg0_68);
-k_i64 klang_sh_build_link_shared_argv(sl_u8 k_export_arg0_69);
-k_i64 klang_sh_build_link_argv(sl_u8 k_export_arg0_70);
-k_i64 klang_sh_stacks_report(sl_u8 k_export_arg0_71);
-k_i64 klang_sh_frontend_parse(sl_u8 k_export_arg0_72, sl_u8 k_export_arg1_36, k_i64 k_export_arg2_18, k_i64 k_export_arg3_7);
-k_i64 klang_sh_format_glues(sl_u8 k_export_arg0_73, sl_u8 k_export_arg1_37);
-k_i64 klang_sh_format_check_raw_str(sl_u8 k_export_arg0_74, sl_u8 k_export_arg1_38);
-k_i64 klang_sh_resolve_program(sl_u8 k_export_arg0_75);
-k_i64 klang_sh_load_program_fs(sl_u8 k_export_arg0_76, sl_u8 k_export_arg1_39);
-k_i64 klang_sh_typecheck_fs(sl_u8 k_export_arg0_77, sl_u8 k_export_arg1_40);
-k_i64 klang_sh_tc_warns_fs(sl_u8 k_export_arg0_78, sl_u8 k_export_arg1_41);
-k_i64 klang_sh_opt_fs(sl_u8 k_export_arg0_79, sl_u8 k_export_arg1_42, k_i64 k_export_arg2_19, k_i64 k_export_arg3_8);
-k_i64 klang_sh_bce_fs(sl_u8 k_export_arg0_80, sl_u8 k_export_arg1_43, k_i64 k_export_arg2_20, k_i64 k_export_arg3_9);
-k_i64 klang_sh_codegen_fs(sl_u8 k_export_arg0_81, sl_u8 k_export_arg1_44, sl_u8 k_export_arg2_21, k_i64 k_export_arg3_10, k_i64 k_export_arg4_7, k_i64 k_export_arg5_5, k_i64 k_export_arg6_4);
-k_i64 klang_sh_compile_fs(sl_u8 k_export_arg0_82, sl_u8 k_export_arg1_45, sl_u8 k_export_arg2_22, sl_u8 k_export_arg3_11, k_i64 k_export_arg4_8, k_i64 k_export_arg5_6, k_i64 k_export_arg6_5, k_i64 k_export_arg7, k_u64 k_export_arg8, k_u64 k_export_arg9, k_u64 k_export_arg10);
-k_i64 klang_sh_frontend_bench(sl_u8 k_export_arg0_83, k_i64 k_export_arg1_46, k_i64 k_export_arg2_23);
-void klang_sh_lsp_init(sl_u8 k_export_arg0_84, sl_u8 k_export_arg1_47);
-k_i64 klang_sh_lsp_handle(sl_u8 k_export_arg0_85, k_i64 k_export_arg1_48);
+k_i64 klang_sh_dap_handle_client_request(sl_u8 k_export_arg0_42);
+k_i64 klang_sh_dap_handle_backend_event(sl_u8 k_export_arg0_43);
+k_i64 klang_sh_tc_first_line(sl_u8 k_export_arg0_44);
+k_i64 klang_sh_tc_version_in(sl_u8 k_export_arg0_45);
+k_i64 klang_sh_tc_lower_no_exe(sl_u8 k_export_arg0_46);
+k_i64 klang_sh_tc_driver_kind(sl_u8 k_export_arg0_47);
+k_i64 klang_sh_tc_tools_report(sl_u8 k_export_arg0_48, k_i64 k_export_arg1_23);
+k_i64 klang_sh_cache_is_managed(sl_u8 k_export_arg0_49, sl_u8 k_export_arg1_24);
+k_i64 klang_sh_cache_stats_report(sl_u8 k_export_arg0_50, k_i64 k_export_arg1_25);
+k_i64 klang_sh_cache_prune_report(sl_u8 k_export_arg0_51, k_u64 k_export_arg1_26, k_u64 k_export_arg2_12, k_u64 k_export_arg3_4, k_u64 k_export_arg4_4, k_u64 k_export_arg5_4, k_i64 k_export_arg6_3);
+k_i64 klang_sh_cache_clean_all_report(sl_u8 k_export_arg0_52, k_u64 k_export_arg1_27, k_u64 k_export_arg2_13, k_u64 k_export_arg3_5, k_i64 k_export_arg4_5);
+k_i64 klang_sh_pkg_parse_source(sl_u8 k_export_arg0_53, sl_u8 k_export_arg1_28);
+k_i64 klang_sh_pkg_is_commit_hash(sl_u8 k_export_arg0_54);
+k_i64 klang_sh_pkg_git_cache_key(sl_u8 k_export_arg0_55, sl_u8 k_export_arg1_29);
+k_i64 klang_sh_native_symbol_table(sl_u8 k_export_arg0_56, sl_u8 k_export_arg1_30);
+k_i64 klang_sh_native_split_fragment(sl_u8 k_export_arg0_57);
+k_i64 klang_sh_native_cmake_link_closure(sl_u8 k_export_arg0_58, sl_u8 k_export_arg1_31);
+k_i64 klang_sh_native_read_deps(sl_u8 k_export_arg0_59);
+k_i64 klang_sh_native_make_deps(sl_u8 k_export_arg0_60);
+k_i64 klang_sh_native_msvc_deps(sl_u8 k_export_arg0_61);
+k_i64 klang_sh_buildcache_parse_headers(sl_u8 k_export_arg0_62);
+k_i64 klang_sh_buildcache_parse_link_inputs(sl_u8 k_export_arg0_63);
+k_i64 klang_sh_natvis_emit(sl_u8 k_export_arg0_64);
+k_i64 klang_sh_lsp_capabilities(k_i64 k_export_arg0_65, sl_u8 k_export_arg1_32, sl_u8 k_export_arg2_14);
+k_i64 klang_sh_lsp_doc_text(sl_u8 k_export_arg0_66);
+k_i64 klang_sh_lsp_folding_ranges(sl_u8 k_export_arg0_67, sl_i64 k_export_arg1_33);
+k_i64 klang_sh_lsp_selection_ranges(sl_u8 k_export_arg0_68, sl_i64 k_export_arg1_34, k_i64 k_export_arg2_15);
+k_i64 klang_sh_lsp_semantic_tokens(sl_i64 k_export_arg0_69);
+k_i64 klang_sh_build_cflags(sl_u8 k_export_arg0_70, sl_u8 k_export_arg1_35, k_i64 k_export_arg2_16, k_i64 k_export_arg3_6, k_i64 k_export_arg4_6);
+k_i64 klang_sh_build_system_libs(sl_u8 k_export_arg0_71, k_i64 k_export_arg1_36, k_i64 k_export_arg2_17);
+k_i64 klang_sh_build_compile_argv(sl_u8 k_export_arg0_72);
+k_i64 klang_sh_build_link_shared_argv(sl_u8 k_export_arg0_73);
+k_i64 klang_sh_build_link_argv(sl_u8 k_export_arg0_74);
+k_i64 klang_sh_stacks_report(sl_u8 k_export_arg0_75);
+k_i64 klang_sh_frontend_parse(sl_u8 k_export_arg0_76, sl_u8 k_export_arg1_37, k_i64 k_export_arg2_18, k_i64 k_export_arg3_7);
+k_i64 klang_sh_format_glues(sl_u8 k_export_arg0_77, sl_u8 k_export_arg1_38);
+k_i64 klang_sh_format_check_raw_str(sl_u8 k_export_arg0_78, sl_u8 k_export_arg1_39);
+k_i64 klang_sh_resolve_program(sl_u8 k_export_arg0_79);
+k_i64 klang_sh_load_program_fs(sl_u8 k_export_arg0_80, sl_u8 k_export_arg1_40);
+k_i64 klang_sh_typecheck_fs(sl_u8 k_export_arg0_81, sl_u8 k_export_arg1_41);
+k_i64 klang_sh_tc_warns_fs(sl_u8 k_export_arg0_82, sl_u8 k_export_arg1_42);
+k_i64 klang_sh_opt_fs(sl_u8 k_export_arg0_83, sl_u8 k_export_arg1_43, k_i64 k_export_arg2_19, k_i64 k_export_arg3_8);
+k_i64 klang_sh_bce_fs(sl_u8 k_export_arg0_84, sl_u8 k_export_arg1_44, k_i64 k_export_arg2_20, k_i64 k_export_arg3_9);
+k_i64 klang_sh_codegen_fs(sl_u8 k_export_arg0_85, sl_u8 k_export_arg1_45, sl_u8 k_export_arg2_21, k_i64 k_export_arg3_10, k_i64 k_export_arg4_7, k_i64 k_export_arg5_5, k_i64 k_export_arg6_4);
+k_i64 klang_sh_compile_fs(sl_u8 k_export_arg0_86, sl_u8 k_export_arg1_46, sl_u8 k_export_arg2_22, sl_u8 k_export_arg3_11, k_i64 k_export_arg4_8, k_i64 k_export_arg5_6, k_i64 k_export_arg6_5, k_i64 k_export_arg7, k_u64 k_export_arg8, k_u64 k_export_arg9, k_u64 k_export_arg10);
+k_i64 klang_sh_frontend_bench(sl_u8 k_export_arg0_87, k_i64 k_export_arg1_47, k_i64 k_export_arg2_23);
+void klang_sh_lsp_init(sl_u8 k_export_arg0_88, sl_u8 k_export_arg1_48);
+k_i64 klang_sh_lsp_handle(sl_u8 k_export_arg0_89, k_i64 k_export_arg1_49);
 k_i64 klang_sh_lsp_next_due_ms(void);
 k_i64 klang_sh_lsp_analyze_due(void);
 k_i64 klang_sh_lsp_was_shutdown(void);
-k_i64 klang_sh_format_verify(sl_u8 k_export_arg0_86, sl_u8 k_export_arg1_49, k_i64 k_export_arg2_24);
-k_i64 klang_sh_run_format(sl_u8 k_export_arg0_87, k_i64 k_export_arg1_50);
-k_i64 klang_sh_format_file(sl_u8 k_export_arg0_88);
-k_i64 klang_sh_parse_buildfile(sl_u8 k_export_arg0_89);
-k_i64 klang_sh_load_cc_config(sl_u8 k_export_arg0_90);
-k_i64 klang_sh_load_sidecar(sl_u8 k_export_arg0_91, sl_u8 k_export_arg1_51, k_i64 k_export_arg2_25);
-k_i64 klang_sh_tc_msvc_version_in(sl_u8 k_export_arg0_92);
-k_i64 klang_sh_run_cache(sl_u8 k_export_arg0_93, k_i64 k_export_arg1_52);
-k_i64 klang_sh_run_update(sl_u8 k_export_arg0_94, sl_u8 k_export_arg1_53, sl_u8 k_export_arg2_26);
-k_i64 klang_sh_publish_update(sl_u8 k_export_arg0_95, sl_u8 k_export_arg1_54);
-k_i64 klang_sh_download_url(sl_u8 k_export_arg0_96, sl_u8 k_export_arg1_55, k_i64 k_export_arg2_27, k_i64 k_export_arg3_12);
-k_i64 klang_sh_extract_archive(sl_u8 k_export_arg0_97, sl_u8 k_export_arg1_56, k_i64 k_export_arg2_28);
-k_i64 klang_sh_gen_runtime_header(sl_u8 k_export_arg0_98);
-k_i64 klang_sh_takes_value(sl_u8 k_export_arg0_99, sl_u8 k_export_arg1_57);
-k_i64 klang_sh_stack_config_of(sl_u8 k_export_arg0_100, sl_u8 k_export_arg1_58, k_i64 k_export_arg2_29);
-k_i64 klang_sh_roundtrip_check(sl_u8 k_export_arg0_101, sl_u8 k_export_arg1_59, sl_u8 k_export_arg2_30);
-k_i64 klang_sh_run_dap(sl_u8 k_export_arg0_102, sl_u8 k_export_arg1_60);
-k_i64 klang_sh_find_lldb_dap(sl_u8 k_export_arg0_103);
-k_i64 klang_sh_run_lsp_loop(sl_u8 k_export_arg0_104, sl_u8 k_export_arg1_61, sl_u8 k_export_arg2_31, sl_u8 k_export_arg3_13);
-k_i64 klang_sh_lsp_test_init(sl_u8 k_export_arg0_105, sl_u8 k_export_arg1_62, sl_u8 k_export_arg2_32);
+k_i64 klang_sh_format_verify(sl_u8 k_export_arg0_90, sl_u8 k_export_arg1_50, k_i64 k_export_arg2_24);
+k_i64 klang_sh_run_format(sl_u8 k_export_arg0_91, k_i64 k_export_arg1_51);
+k_i64 klang_sh_format_file(sl_u8 k_export_arg0_92);
+k_i64 klang_sh_parse_buildfile(sl_u8 k_export_arg0_93);
+k_i64 klang_sh_load_cc_config(sl_u8 k_export_arg0_94);
+k_i64 klang_sh_load_sidecar(sl_u8 k_export_arg0_95, sl_u8 k_export_arg1_52, k_i64 k_export_arg2_25);
+k_i64 klang_sh_tc_msvc_version_in(sl_u8 k_export_arg0_96);
+k_i64 klang_sh_run_cache(sl_u8 k_export_arg0_97, k_i64 k_export_arg1_53);
+k_i64 klang_sh_run_update(sl_u8 k_export_arg0_98, sl_u8 k_export_arg1_54, sl_u8 k_export_arg2_26);
+k_i64 klang_sh_publish_update(sl_u8 k_export_arg0_99, sl_u8 k_export_arg1_55);
+k_i64 klang_sh_download_url(sl_u8 k_export_arg0_100, sl_u8 k_export_arg1_56, k_i64 k_export_arg2_27, k_i64 k_export_arg3_12);
+k_i64 klang_sh_extract_archive(sl_u8 k_export_arg0_101, sl_u8 k_export_arg1_57, k_i64 k_export_arg2_28);
+k_i64 klang_sh_gen_runtime_header(sl_u8 k_export_arg0_102);
+k_i64 klang_sh_takes_value(sl_u8 k_export_arg0_103, sl_u8 k_export_arg1_58);
+k_i64 klang_sh_stack_config_of(sl_u8 k_export_arg0_104, sl_u8 k_export_arg1_59, k_i64 k_export_arg2_29);
+k_i64 klang_sh_roundtrip_check(sl_u8 k_export_arg0_105, sl_u8 k_export_arg1_60, sl_u8 k_export_arg2_30);
+k_i64 klang_sh_run_dap(sl_u8 k_export_arg0_106, sl_u8 k_export_arg1_61);
+k_i64 klang_sh_find_lldb_dap(sl_u8 k_export_arg0_107);
+k_i64 klang_sh_run_lsp_loop(sl_u8 k_export_arg0_108, sl_u8 k_export_arg1_62, sl_u8 k_export_arg2_31, sl_u8 k_export_arg3_13);
+k_i64 klang_sh_lsp_test_init(sl_u8 k_export_arg0_109, sl_u8 k_export_arg1_63, sl_u8 k_export_arg2_32);
 k_i64 klang_sh_lsp_test_take_sent(void);
-k_i64 klang_sh_run_toolchain(sl_u8 k_export_arg0_106, k_i64 k_export_arg1_63);
-k_i64 klang_sh_find_toolchain(sl_u8 k_export_arg0_107, k_i64 k_export_arg1_64, k_i64 k_export_arg2_33);
-k_i64 klang_sh_find_tools_packed(sl_u8 k_export_arg0_108, k_i64 k_export_arg1_65);
+k_i64 klang_sh_run_toolchain(sl_u8 k_export_arg0_110, k_i64 k_export_arg1_64);
+k_i64 klang_sh_find_toolchain(sl_u8 k_export_arg0_111, k_i64 k_export_arg1_65, k_i64 k_export_arg2_33);
+k_i64 klang_sh_find_tools_packed(sl_u8 k_export_arg0_112, k_i64 k_export_arg1_66);
 k_i64 klang_sh_cmake_path(void);
 k_i64 klang_sh_ninja_path(void);
-k_i64 klang_sh_import_vcvars(k_i64 k_export_arg0_109, k_i64 k_export_arg1_66);
-k_i64 klang_sh_builtin_link_file(sl_u8 k_export_arg0_110, sl_u8 k_export_arg1_67, sl_u8 k_export_arg2_34);
-k_i64 klang_sh_builtin_package_link_file(k_i64 k_export_arg0_111, sl_u8 k_export_arg1_68, sl_u8 k_export_arg2_35);
-k_i64 klang_sh_absolute_link_file(sl_u8 k_export_arg0_112, sl_u8 k_export_arg1_69, sl_u8 k_export_arg2_36);
-k_i64 klang_sh_stdlib_dirs(sl_u8 k_export_arg0_113, sl_u8 k_export_arg1_70, sl_u8 k_export_arg2_37);
-k_i64 klang_sh_extern_names(sl_u8 k_export_arg0_114);
-k_i64 klang_sh_discover_tests(sl_u8 k_export_arg0_115);
-k_i64 klang_sh_extract_docs(sl_u8 k_export_arg0_116, sl_u8 k_export_arg1_71);
-k_i64 klang_sh_run_doc(sl_u8 k_export_arg0_117, k_i64 k_export_arg1_72);
-k_i64 klang_sh_run_init_or_new(k_i64 k_export_arg0_118, sl_u8 k_export_arg1_73);
-k_i64 klang_sh_run_test(sl_u8 k_export_arg0_119, sl_u8 k_export_arg1_74);
-k_i64 klang_sh_build_test_overlay_file(sl_u8 k_export_arg0_120);
-k_i64 klang_sh_doctor_parse_args(sl_u8 k_export_arg0_121);
-k_i64 klang_sh_run_doctor(sl_u8 k_export_arg0_122);
-k_i64 klang_sh_dump_shader(sl_u8 k_export_arg0_123, sl_u8 k_export_arg1_75);
-k_i64 klang_sh_shader_message_at(sl_u8 k_export_arg0_124, sl_u8 k_export_arg1_76);
-k_i64 klang_sh_scan_imports(sl_u8 k_export_arg0_125);
-k_i64 klang_sh_dump_tokens(sl_u8 k_export_arg0_126, sl_u8 k_export_arg1_77);
-k_i64 klang_sh_frontend_program(sl_u8 k_export_arg0_127, sl_u8 k_export_arg1_78, sl_u8 k_export_arg2_38, k_i64 k_export_arg3_14, k_i64 k_export_arg4_9);
-k_i64 klang_sh_main(sl_u8 k_export_arg0_128);
+k_i64 klang_sh_import_vcvars(k_i64 k_export_arg0_113, k_i64 k_export_arg1_67);
+k_i64 klang_sh_builtin_link_file(sl_u8 k_export_arg0_114, sl_u8 k_export_arg1_68, sl_u8 k_export_arg2_34);
+k_i64 klang_sh_builtin_package_link_file(k_i64 k_export_arg0_115, sl_u8 k_export_arg1_69, sl_u8 k_export_arg2_35);
+k_i64 klang_sh_absolute_link_file(sl_u8 k_export_arg0_116, sl_u8 k_export_arg1_70, sl_u8 k_export_arg2_36);
+k_i64 klang_sh_stdlib_dirs(sl_u8 k_export_arg0_117, sl_u8 k_export_arg1_71, sl_u8 k_export_arg2_37);
+k_i64 klang_sh_extern_names(sl_u8 k_export_arg0_118);
+k_i64 klang_sh_discover_tests(sl_u8 k_export_arg0_119);
+k_i64 klang_sh_extract_docs(sl_u8 k_export_arg0_120, sl_u8 k_export_arg1_72);
+k_i64 klang_sh_run_doc(sl_u8 k_export_arg0_121, k_i64 k_export_arg1_73);
+k_i64 klang_sh_run_init_or_new(k_i64 k_export_arg0_122, sl_u8 k_export_arg1_74);
+k_i64 klang_sh_run_test(sl_u8 k_export_arg0_123, sl_u8 k_export_arg1_75);
+k_i64 klang_sh_build_test_overlay_file(sl_u8 k_export_arg0_124);
+k_i64 klang_sh_doctor_parse_args(sl_u8 k_export_arg0_125);
+k_i64 klang_sh_run_doctor(sl_u8 k_export_arg0_126);
+k_i64 klang_sh_dump_shader(sl_u8 k_export_arg0_127, sl_u8 k_export_arg1_76);
+k_i64 klang_sh_shader_message_at(sl_u8 k_export_arg0_128, sl_u8 k_export_arg1_77);
+k_i64 klang_sh_scan_imports(sl_u8 k_export_arg0_129);
+k_i64 klang_sh_dump_tokens(sl_u8 k_export_arg0_130, sl_u8 k_export_arg1_78);
+k_i64 klang_sh_frontend_program(sl_u8 k_export_arg0_131, sl_u8 k_export_arg1_79, sl_u8 k_export_arg2_38, k_i64 k_export_arg3_14, k_i64 k_export_arg4_9);
+k_i64 klang_sh_dap_start_backend(sl_u8 k_export_arg0_132);
+void klang_sh_dap_stop(void);
+k_i64 klang_sh_main(sl_u8 k_export_arg0_133);
+k_u64 klang_dap_client_thread(k_u64 k_export_arg0_134);
+k_u64 klang_dap_stderr_thread(k_u64 k_export_arg0_135);
+k_u64 klang_dap_backend_thread(k_u64 k_export_arg0_136);
+void k_sh_lsp_reader(k_u64 k_export_arg0_137);
+void k_sh_prog_ticker(k_u64 k_export_arg0_138);
 #ifdef __cplusplus
 }
 #endif

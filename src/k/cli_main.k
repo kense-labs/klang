@@ -597,31 +597,32 @@ fn cli_find_tc(wasi: bool, dryrun: bool, ccrequest: const u8[:],
 }
 
 struct CliConfig {
-    exe_o:       i64         = 0, exe_l: i64 = 0,
-    verb_o:      i64         = 0, verb_l: i64 = 0,
-    outname_o:   i64         = 0, outname_l: i64 = 0,
-    header_o:    i64         = 0, header_l: i64 = 0,
-    dmap_o:      i64         = 0, dmap_l: i64 = 0,
-    natvis_o:    i64         = 0, natvis_l: i64 = 0,
-    stdlib_o:    i64         = 0, stdlib_l: i64 = 0,
-    dumpfile_o:  i64         = 0, dumpfile_l: i64 = 0,
-    diagfile_o:  i64         = 0, diagfile_l: i64 = 0,
-    ccreq_o:     i64         = 0, ccreq_l: i64 = 0,
-    build_exe_o: i64         = 0, build_exe_l: i64 = 0,
-    cdefines_o:  i64         = 0, cdefines_l: i64 = 0,
-    includes_o:  i64         = 0, includes_l: i64 = 0,
-    progargs_o:  i64         = 0, progargs_l: i64 = 0,
-    ext_opts_o:  i64         = 0, ext_opts_l: i64 = 0,
-    dump:        bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
-    specs:       bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
-    nobce:       bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
-    noelide:     bool        = false, stacks: bool = false, stats: bool = false,
-    jit:         bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
-    wasi:        bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
-    debug:       bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
-    use_color:   bool        = false, msgs_to_stderr: bool = false,
-    optlevel:    i64         = 2, fetch_mode: i64 = 0,
-    buildopts:   ShBuildOpts = ShBuildOpts {},
+    exe_o:          i64         = 0, exe_l: i64 = 0,
+    verb_o:         i64         = 0, verb_l: i64 = 0,
+    outname_o:      i64         = 0, outname_l: i64 = 0,
+    header_o:       i64         = 0, header_l: i64 = 0,
+    dmap_o:         i64         = 0, dmap_l: i64 = 0,
+    natvis_o:       i64         = 0, natvis_l: i64 = 0,
+    stdlib_o:       i64         = 0, stdlib_l: i64 = 0,
+    dumpfile_o:     i64         = 0, dumpfile_l: i64 = 0,
+    diagfile_o:     i64         = 0, diagfile_l: i64 = 0,
+    ccreq_o:        i64         = 0, ccreq_l: i64 = 0,
+    build_exe_o:    i64         = 0, build_exe_l: i64 = 0,
+    cdefines_o:     i64         = 0, cdefines_l: i64 = 0,
+    includes_o:     i64         = 0, includes_l: i64 = 0,
+    progargs_o:     i64         = 0, progargs_l: i64 = 0,
+    ext_opts_o:     i64         = 0, ext_opts_l: i64 = 0,
+    dump:           bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
+    specs:          bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
+    nobce:          bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
+    noelide:        bool        = false, stacks: bool = false, stats: bool = false,
+    jit:            bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
+    wasi:           bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
+    native_backend: bool        = false,
+    debug:          bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
+    use_color:      bool        = false, msgs_to_stderr: bool = false,
+    optlevel:       i64         = 2, fetch_mode: i64 = 0,
+    buildopts:      ShBuildOpts = ShBuildOpts {},
 }
 
 fn cli_cfg_s(cfg_buf: const u8[:], o: i64, l: i64) -> const u8[:] { cfg_buf[o..(o + l)] }
@@ -1100,6 +1101,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         if cfg.stats && !ran_frontend { sh_flags |= 32768; }
         sh_flags |= 65536; // Read g_cg_predefs/head/result directly without copying into comp_out
         if ext_has_insp { sh_flags |= 131072; }
+        if cfg.native_backend { sh_flags |= 262144; }
 
         var comp_out: u8[>..] = [];
         let crc = sh_compile_fs_into(file, sdirs_nul[..], test_overlay[..], rt_ext[..],
@@ -1197,6 +1199,28 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                             }
                         }
                     }
+                }
+                if !done && cfg.native_backend {
+                    var nat_out: u8[>..] = [];
+                    if build_exe.len > 0 { nat_out.append(build_exe); }
+                    else if raw_out.len > 0 { nat_out.append(raw_out); }
+                    else { nat_out.append(fs_path_stem(file)); }
+                    if !fs_write_making_dirs(nat_out[..], g_mc_bin_out[..]) {
+                        fatal_err.append("cannot write native executable: "); fatal_err.append(nat_out[..]);
+                        code = 1;
+                    } else {
+                        let _ = chmod(nat_out[..], 493); // 0o755
+                        var bm: u8[>..] = "built "; bm.append(nat_out[..]);
+                        if cfg.stats || cfg.verbose {
+                            bm.append(" (native arm64 Mach-O, ");
+                            sh_append_i64(bm, g_mc_bin_out.len);
+                            bm.append(" bytes)");
+                        }
+                        bm.push('\n');
+                        bd_write_msg(cfg.msgs_to_stderr, bm[..]);
+                        code = 0;
+                    }
+                    done = true;
                 }
                 if !done && outfile.len > 0 && !cfg.dryrun {
                     var csrc: u8[>..] = [];
@@ -1362,12 +1386,13 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                 }
                 code = 1; done = true; break;
             }
-            if klang_sh_host_jit_add_dylib(jlib[..]) == 0 {
+            var dl_err: u8[>..] = [];
+            if !fs_jit_add_dylib(jlib[..], dl_err) {
                 if lease >= 0 { native_leases.push(lease); }
                 fatal_err.append("cannot load the package ");
                 fatal_err.append(pl_slice(p.name));
                 fatal_err.append("'s library: ");
-                fs_read_host_err(fatal_err);
+                fatal_err.append(dl_err[..]);
                 code = 1; done = true; break;
             }
             if lease >= 0 { klang_sh_host_lock_keep(lease); }
@@ -1606,6 +1631,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var nobce = false; var bcetest = false; var bcelines = false; var norfcheck = false;
     var noelide = false; var stacks = false; var stats = false;
     var forcejit = false; var standalone = false; var shared = false;
+    var native_backend = false;
     var lto = false; var native_cpu = false; var coverage = false;
     var debug = false; var verbose = false;
     var optlevel: i64 = 2;
@@ -1674,6 +1700,25 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         else if arg == "--no-copy-elision" { noelide = true; }
         else if arg == "--jit" { forcejit = true; }
         else if arg == "--standalone" { standalone = true; }
+        else if sh_starts_with(arg, "--backend=") {
+            let be = arg[10..arg.len];
+            if be == "native" { native_backend = true; }
+            else if be == "c" { native_backend = false; }
+            else {
+                var m: u8[>..] = "--backend takes native or c, not "; m.append(be);
+                return cli_usage_error(verb[..], wants_json, m[..]);
+            }
+        }
+        else if arg == "--backend" && i + 1 < a_off.len {
+            i += 1;
+            let be = args_nul[a_off[i]..(a_off[i] + a_len[i])];
+            if be == "native" { native_backend = true; }
+            else if be == "c" { native_backend = false; }
+            else {
+                var m: u8[>..] = "--backend takes native or c, not "; m.append(be);
+                return cli_usage_error(verb[..], wants_json, m[..]);
+            }
+        }
         else if arg == "--shared" { shared = true; }
         else if arg == "--multi-test" { multitest = true; }
         else if arg == "--gen-runtime-header" {
@@ -1929,7 +1974,21 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         return 1;
     }
 
-    let jit = verb[..] != "build" && (forcejit || outname.len == 0);
+    if native_backend {
+        var hos: u8[>..] = [];
+        var har: u8[>..] = [];
+        let is_mac_arm64 = host_os(hos) && host_arch(har) &&
+                           sh_bytes_eq(hos[..], "darwin") && sh_bytes_eq(har[..], "arm64");
+        if !is_mac_arm64 {
+            return cli_usage_error(verb[..], wants_json,
+                                   "--backend=native currently targets arm64-apple-darwin");
+        }
+        if wasi || shared || headername.len > 0 {
+            return cli_usage_error(verb[..], wants_json,
+                                   "--backend=native cannot be combined with --target=wasi, --shared, or --header yet");
+        }
+    }
+    let jit = verb[..] != "build" && !native_backend && (forcejit || outname.len == 0);
     if headername.len > 0 && (jit || multitest) {
         write_stderr("--header requires C output for a single input file\n");
         return 1;
@@ -1944,15 +2003,16 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
 
     var cfg_buf: u8[>..] = [];
     var cfg = CliConfig {
-        dump:      dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
-        nocgen:    nocgen, roundtrip: roundtrip, multitest: multitest,
-        nobce:     nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
-        noelide:   noelide, stacks: stacks, stats: stats,
-        jit:       jit, standalone: standalone, shared: shared, library: library,
-        wasi:      wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
-        debug:     debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
-        use_color: use_color, msgs_to_stderr: jit || wants_json,
-        optlevel:  optlevel, fetch_mode: fetch_mode, buildopts: buildopts,
+        dump:           dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
+        nocgen:         nocgen, roundtrip: roundtrip, multitest: multitest,
+        nobce:          nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
+        noelide:        noelide, stacks: stacks, stats: stats,
+        jit:            jit, standalone: standalone, shared: shared, library: library,
+        wasi:           wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
+        native_backend: native_backend,
+        debug:          debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
+        use_color:      use_color, msgs_to_stderr: jit || wants_json,
+        optlevel:       optlevel, fetch_mode: fetch_mode, buildopts: buildopts,
     };
     cfg.exe_o = cfg_buf.len; cfg.exe_l = exe.len; cfg_buf.append(exe[..]);
     cfg.verb_o = cfg_buf.len; cfg.verb_l = verb.len; cfg_buf.append(verb[..]);

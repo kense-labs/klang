@@ -7,14 +7,7 @@ import os;
 import .strutil;
 import .fsutil;
 import .dap_helpers;
-
-extern fn klang_sh_host_dap_start_client();
-extern fn klang_sh_host_dap_pop() -> i64;
-extern fn klang_sh_host_dap_start_backend(path: const u8[:]) -> i64;
-extern fn klang_sh_host_dap_backend_started() -> i64;
-extern fn klang_sh_host_dap_backend_req(wire: const u8[:], seq: i64) -> i64;
-extern fn klang_sh_host_dap_backend_stderr();
-extern fn klang_sh_host_dap_stop();
+import .dap_io;
 
 var g_dap_opt_exe:     u8[>..] = [];
 var g_dap_opt_lldb:    u8[>..] = [];
@@ -113,21 +106,17 @@ fn sh_dap_send_client(json_body: const u8[:]) {
 }
 
 fn sh_dap_ensure_backend(err_out: u8[>..]&) -> bool {
-    if klang_sh_host_dap_backend_started() != 0 { return true; }
+    if dap_io_backend_started() { return true; }
     var path: u8[>..] = [];
     if !sh_dap_find_lldb_dap(g_dap_opt_lldb[..], path) {
         err_out.append("cannot find lldb-dap on PATH (install LLVM/LLDB or Xcode Command Line Tools, or set K_LLDB_DAP / --lldb-dap)");
         return false;
     }
-    if klang_sh_host_dap_start_backend(path[..]) == 0 {
-        fs_read_host_reply(err_out);
-        return false;
-    }
-    true
+    dap_io_start_backend(path[..], err_out)
 }
 
 fn sh_dap_backend_req(cmd: const u8[:], args_json: const u8[:], has_args: bool, resp_out: u8[>..]&) -> bool {
-    if klang_sh_host_dap_backend_started() == 0 { return false; }
+    if !dap_io_backend_started() { return false; }
     let seq = g_dap_backend_seq;
     g_dap_backend_seq += 1;
     var body: u8[>..] = [];
@@ -145,14 +134,11 @@ fn sh_dap_backend_req(cmd: const u8[:], args_json: const u8[:], has_args: bool, 
     sh_append_i64(wire, body.len);
     wire.append("\r\n\r\n");
     wire.append(body[..]);
-    if klang_sh_host_dap_backend_req(wire[..], seq) == 0 { return false; }
-    fs_read_host_reply(resp_out);
-    true
+    dap_io_backend_req(wire[..], seq, resp_out)
 }
 
 fn sh_dap_backend_stderr(out: u8[>..]&) {
-    klang_sh_host_dap_backend_stderr();
-    fs_read_host_reply(out);
+    dap_io_backend_stderr(out);
 }
 
 fn sh_dap_prep_build_k(prog: const u8[:], abs_out: u8[>..]&, exe_out: u8[>..]&, cwd_out: u8[>..]&) {

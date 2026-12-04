@@ -3792,10 +3792,16 @@ recursive fn ps_parse_fn_decl(
     var old_line: u32 = if oldcname { pre_line } else { 0 };
     var old_col:  u32 = if oldcname { pre_col } else { 0 };
 
+    var is_raw_export = false;
+    var is_ptr_extern = false;
     if has_pre {
         fflags = fflags | FNF_EXTERN;
         cname = pre_cname;
         dylib = pre_dylib;
+        if !inblock && pre_cname.len == 0 && ps_at_ident(p, src, "ptr") {
+            is_ptr_extern = true;
+            ps_next(p, src);
+        }
         if inblock && ps_kind(p) == TK_STRLIT {
             g_err_buf.clear();
             g_err_buf.append("a member's symbol follows its signature: fn name(...) = \"");
@@ -3825,8 +3831,16 @@ recursive fn ps_parse_fn_decl(
         fflags = fflags | FNF_EXPORT;
         if nested { ps_fail(p, src, "export fn must be declared at top level"); return NO_ID; }
         ps_next(p, src);
+        if ps_at_ident(p, src, "raw") {
+            is_raw_export = true;
+            ps_next(p, src);
+        }
         if ps_kind(p) == TK_STRLIT {
             cname = ast_text_add(lex_tok_str_val(src, ps_tok(p)));
+            ps_next(p, src);
+        }
+        if !is_raw_export && ps_at_ident(p, src, "raw") {
+            is_raw_export = true;
             ps_next(p, src);
         }
     }
@@ -3840,7 +3854,11 @@ recursive fn ps_parse_fn_decl(
         fflags = fflags | FNF_EXTERN;
         if nested { ps_fail(p, src, "extern fn must be declared at top level"); return NO_ID; }
         ps_next(p, src);
-        if ps_kind(p) == TK_STRLIT {
+        if ps_at_ident(p, src, "ptr") {
+            is_ptr_extern = true;
+            ps_next(p, src);
+        }
+        if !is_ptr_extern && ps_kind(p) == TK_STRLIT {
             let sl, sc = ps_cur_line_col(p);
             cname = ast_text_add(lex_tok_str_val(src, ps_tok(p)));
             oldcname = true;
@@ -4090,8 +4108,10 @@ recursive fn ps_parse_fn_decl(
     if (fflags & FNF_EXPORT) != 0 && cname.len == 0 { cname = name; }
 
     g_ast_fns[fn_id as i64].flags = fflags;
+    var ff2 = g_ast_fns[fn_id as i64].flags2;
+    if is_raw_export { ff2 = ff2 | FNF2_EXPORT_RAW; }
+    if is_ptr_extern { ff2 = ff2 | FNF2_EXTERN_PTR; }
     if (fflags & FNF_EXTERN) != 0 {
-        var ff2 = g_ast_fns[fn_id as i64].flags2;
         if ast_span_eq_str(cname, "k_trim_memory") { ff2 = ff2 | FNF2_READS_ALL_TOPS; }
         if ast_span_eq_str(cname, "k_slice_pool_place") ||
            ast_span_eq_str(cname, "k_slice_pool_free") ||
@@ -4099,8 +4119,8 @@ recursive fn ps_parse_fn_decl(
            ast_span_eq_str(cname, "k_slice_pool_trim") {
             ff2 = ff2 | FNF2_TAKES_LOC;
         }
-        g_ast_fns[fn_id as i64].flags2 = ff2;
     }
+    g_ast_fns[fn_id as i64].flags2 = ff2;
     g_ast_fns[fn_id as i64].cname = cname;
     g_ast_fns[fn_id as i64].generics_off = goff;
     g_ast_fns[fn_id as i64].generics_len = glen;

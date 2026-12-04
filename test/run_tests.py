@@ -2175,27 +2175,6 @@ def main():
 
         r.section("compiler roots, runtime lifecycle and clang")
 
-        # Algebraic properties of the compiler's root domain are easier to
-        # exhaust over small abstract states than to express in K, and
-        # its containers to compare with the standard ones directly.
-        def compiler_unit(name, sources=(), flags=()):
-            out_exe = gendir / f"{name}{tc.EXE_SUFFIX}"
-            ok, log = cc.compile([HERE / f"{name}.cpp", *sources], out_exe, cpp=True,
-                                 opt=2 if args.profile == "baseline" else 1,
-                                 extra=[*extra, *flags], log=gendir / f"{name}.cc.log")
-            if not ok:
-                r.fail(f"compiler-cc {name}", log)
-            else:
-                code, out, err = tc.run_capture([out_exe])
-                if code != 0 or tc.sanitizer_failure(err):
-                    r.fail(f"compiler {name}", out + err)
-                else:
-                    r.ok(f"compiler {name}")
-        r.show_task(compiler_unit, "compiler_process",
-                    [HERE.parent / "src" / name for name in ("process.cpp", "progress.cpp")],
-                    [("/I" if cc.style == "msvc" else "-I") +
-                     str(HERE.parent / "third_party" / "subprocess")])
-
         # Direct runtime lifecycle checks use small region limits and allocator
         # instrumentation that cannot be expressed by a K program. Keep
         # these focused native tests in both profiles.

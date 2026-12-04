@@ -3,44 +3,223 @@
 
 import std;
 import os;
+import ffi;
 import .strutil;
+import .host_hooks;
+import .progress;
 
-extern fn klang_sh_host_lock_acquire(path: const u8[:], waiting: const u8[:], mode: i64) -> i64;
-extern fn klang_sh_host_lock_release(handle: i64);
-extern fn klang_sh_host_lock_keep(handle: i64);
-extern fn klang_sh_host_exchange_dirs(a: const u8[:], b: const u8[:]) -> i64;
-extern fn klang_sh_host_rename(a: const u8[:], b: const u8[:]) -> i64;
-extern fn klang_sh_host_err_len() -> i64;
-extern fn klang_sh_host_err_copy(dst: u8[:]);
-extern fn klang_sh_host_reply_len() -> i64;
-extern fn klang_sh_host_reply_copy(dst: u8[:]);
-extern fn klang_sh_host_version();
-extern fn klang_sh_host_build_paths();
-extern fn klang_sh_host_builtin_blessed();
-extern fn klang_sh_host_builtin_count() -> i64;
-extern fn klang_sh_host_builtin_info(idx: i64) -> i64;
-extern fn klang_sh_host_fault_inject(name: const u8[:]) -> i64;
-extern fn klang_sh_host_inherited_path();
-extern fn klang_sh_host_set_binary_stdio();
-extern fn klang_sh_host_fast_exit(code: i64);
-extern fn klang_sh_host_progress_step_begin(label: const u8[:], announce: i64);
-extern fn klang_sh_host_progress_step_end();
-extern fn klang_sh_host_progress_print(text: const u8[:]);
-extern fn klang_sh_host_progress_output(data: const u8[:]);
-extern fn klang_sh_host_progress_live() -> i64;
-extern fn klang_sh_host_progress_plain();
-extern fn klang_sh_host_runtime_file(name: const u8[:]) -> i64;
-extern fn klang_sh_host_runtime_version();
-extern fn klang_sh_host_exe_path();
-extern fn klang_sh_host_stderr_color(force: i64) -> i64;
-extern fn klang_sh_host_mac_sdk();
-extern fn klang_sh_host_path_identity(path: const u8[:], include_ctime: i64);
-extern fn klang_sh_host_make_writable_tree(path: const u8[:]);
-extern fn klang_sh_host_jit_clear();
-extern fn klang_sh_host_jit_add_builtin(idx: i64);
-extern fn klang_sh_host_jit_add_dylib(path: const u8[:]) -> i64;
-extern fn klang_sh_host_jit_prepare(csrc: const u8[:], libpath: const u8[:], progname: const u8[:],
-                                    progargs_nul: const u8[:], debug_fns_nul: const u8[:], is_debug: i64);
+// ---- Pure-K replacements for moved src/k_host.c helpers ---------------------
+
+extern ptr fn c_xcselect_sdk(fp: u64, flags: u32, out_ptr_ptr: u64) -> i32;
+extern ptr fn c_k_sym_table(fp: u64) -> u64;
+
+fn klang_sh_host_lock_acquire(path: const u8[:], waiting: const u8[:], mode: i64) -> i64 {
+    let pushed = waiting.len > 0;
+    if pushed { klang_sh_host_progress_step_begin(waiting, 0); }
+    let rc = hh_lock_acquire_raw(path, mode);
+    if pushed { klang_sh_host_progress_step_end(); }
+    rc
+}
+
+fn klang_sh_host_fault_inject(name: const u8[:]) -> i64 {
+    if name.len <= 0 { return 0; }
+    var ev: u8[>..] = [];
+    if !env("K_TEST_FAULT_INJECT", ev) || ev.len == 0 { return 0; }
+    var pos: i64 = 0;
+    while pos <= ev.len {
+        var end = pos;
+        while end < ev.len && ev[end] != ',' { end += 1; }
+        if sh_bytes_eq(ev[pos..end], name) { return 1; }
+        pos = end + 1;
+    }
+    0
+}
+
+var g_fs_inherited_path_init: bool    = false;
+var g_fs_inherited_path:      u8[>..] = [];
+
+fn fs_inherited_path(out: u8[>..]&) {
+    if !g_fs_inherited_path_init {
+        let _ = env("PATH", g_fs_inherited_path);
+        g_fs_inherited_path_init = true;
+    }
+    out.append(g_fs_inherited_path[..]);
+}
+
+fn klang_sh_host_stderr_color(force_in: i64) -> i64 {
+    var force = force_in != 0;
+    if !force {
+        var nc: u8[>..] = [];
+        if env("NO_COLOR", nc) && nc.len > 0 { return 0; }
+        var cf: u8[>..] = [];
+        if env("CLICOLOR_FORCE", cf) && cf.len > 0 && !sh_bytes_eq(cf[..], "0") { force = true; }
+    }
+    if !force && !prog_stderr_is_terminal() { return 0; }
+    if !enable_vt(2) { return 0; }
+    1
+}
+
+fn fs_mac_sdk(out: u8[>..]&) {
+    if !fs_is_macos() { return; }
+    let h = ffi::dlopen_global("libxcselect.dylib");
+    if h == 0 { return; }
+    let sym = ffi::dlsym(h, "xcselect_host_sdk_path");
+    if sym == 0 { return; }
+    let slot = ffi::alloc(8);
+    if slot == 0 { return; }
+    ffi::store_u64(slot, 0);
+    let _ = c_xcselect_sdk(sym, 1, slot);
+    let p = ffi::load_u64(slot);
+    ffi::free(slot);
+    if p != 0 {
+        let _ = ffi::cstr(p, out);
+        ffi::free(p);
+    }
+}
+
+fn klang_sh_host_make_writable_tree(path: const u8[:]) {
+    if !fs_is_win() || path.len == 0 { return; }
+    let _ = chmod(path, 438); // 0666 clears Win32 FILE_ATTRIBUTE_READONLY
+    var stack: u8[>..]  = [];
+    var offs:  i64[>..] = [];
+    var lens:  i64[>..] = [];
+    offs.push(0);
+    lens.push(path.len);
+    stack.append(path);
+    while offs.len > 0 {
+        let o = offs[offs.len - 1];
+        let n = lens[lens.len - 1];
+        offs.pop();
+        lens.pop();
+        var dir: u8[>..] = [];
+        dir.append(stack[o..(o + n)]);
+        var entries: u8[>..] = [];
+        if !list_dir(dir[..], entries) { continue; }
+        var pos: i64 = 0;
+        while pos < entries.len {
+            var end = sh_find_byte(entries[..], pos, '\n');
+            if end < 0 { end = entries.len; }
+            if end > pos {
+                var child: u8[>..] = [];
+                child.append(dir[..]);
+                child.push('/');
+                child.append(entries[pos..end]);
+                let _ = chmod(child[..], 438);
+                if stat_kind(child[..], false) == 2 {
+                    offs.push(stack.len);
+                    lens.push(child.len);
+                    stack.append(child[..]);
+                }
+            }
+            pos = end + 1;
+        }
+    }
+}
+
+// Pure-K JIT dylib symbol loader (replaces klang_sh_host_jit_add_dylib in src/k_host.c).
+fn fs_jit_add_dylib(path: const u8[:], err_out: u8[>..]&) -> bool {
+    let h = ffi::dlopen(path);
+    if h == 0 {
+        var why: u8[>..] = [];
+        ffi::dlerror(why);
+        err_out.append("cannot load ");
+        err_out.append(path);
+        if why.len > 0 {
+            err_out.append(": ");
+            err_out.append(why[..]);
+        }
+        return false;
+    }
+    let sym = ffi::dlsym(h, "k_symbols");
+    if sym == 0 {
+        ffi::dlclose(h);
+        err_out.append(path);
+        err_out.append(" has no k_symbols table");
+        return false;
+    }
+    var cur = c_k_sym_table(sym);
+    while cur != 0 {
+        let np = ffi::load_u64(cur);
+        if np == 0 { break; }
+        let addr = ffi::load_u64(cur + 8);
+        var nm: u8[>..] = [];
+        let _ = ffi::cstr(np, nm);
+        hh_jit_add_sym(nm[..], addr);
+        cur += 16;
+    }
+    true
+}
+
+// Pure-K mutex-guarded shader compilation cache (replaces g_sc_* in src/k_host.c).
+// Heap entry layout (48 bytes):
+//   0: stage (i64), 8: path_ptr (u64), 16: path_len (i64),
+//  24: src_ptr (u64), 32: src_len (i64), 40: blob_ptr (u64), 48: blob_len (i64) -> 56 bytes!
+var g_shc_mu:    u64 = 0;
+var g_shc_items: u64 = 0;
+var g_shc_count: i64 = 0;
+var g_shc_cap:   i64 = 0;
+
+fn sh_bytes_eq_ptr(p: u64, n: i64, s: const u8[:]) -> bool {
+    if n != s.len { return false; }
+    for i in 0..n {
+        if ffi::load_u8(p + (i as u64)) != s[i] { return false; }
+    }
+    true
+}
+
+fn fs_compile_shader_cached(source: const u8[:], path: const u8[:], stage: i64, out: u8[>..]&) -> bool {
+    out.clear();
+    if g_shc_mu == 0 { g_shc_mu = ffi::mutex_new(); }
+    ffi::mutex_lock(g_shc_mu);
+    for i in 0..g_shc_count {
+        let base = g_shc_items + ((i * 56) as u64);
+        if ffi::load_i64(base) == stage &&
+           sh_bytes_eq_ptr(ffi::load_u64(base + 8), ffi::load_i64(base + 16), path) &&
+           sh_bytes_eq_ptr(ffi::load_u64(base + 24), ffi::load_i64(base + 32), source) {
+            let bp = ffi::load_u64(base + 40);
+            let bl = ffi::load_i64(base + 48);
+            if bp != 0 && bl > 0 { let _ = ffi::bytes(bp, bl, out); }
+            ffi::mutex_unlock(g_shc_mu);
+            return true;
+        }
+    }
+    ffi::mutex_unlock(g_shc_mu);
+
+    let ok = hh_compile_shader_raw(source, path, stage);
+    fs_read_host_reply(out);
+    if ok == 0 { return false; }
+
+    let pp = if path.len > 0 { ffi::alloc(path.len) } else { 0 };
+    if pp != 0 { let _ = ffi::write_bytes(pp, path); }
+    let sp = if source.len > 0 { ffi::alloc(source.len) } else { 0 };
+    if sp != 0 { let _ = ffi::write_bytes(sp, source); }
+    let bp = if out.len > 0 { ffi::alloc(out.len) } else { 0 };
+    if bp != 0 { let _ = ffi::write_bytes(bp, out[..]); }
+
+    ffi::mutex_lock(g_shc_mu);
+    if g_shc_count >= g_shc_cap {
+        let nc = if g_shc_cap > 0 { g_shc_cap * 2 } else { 16 };
+        let np = ffi::realloc(g_shc_items, nc * 56);
+        if np != 0 { g_shc_items = np; g_shc_cap = nc; }
+    }
+    if g_shc_count < g_shc_cap && g_shc_items != 0 {
+        let base = g_shc_items + ((g_shc_count * 56) as u64);
+        ffi::store_i64(base, stage);
+        ffi::store_u64(base + 8, pp);
+        ffi::store_i64(base + 16, path.len);
+        ffi::store_u64(base + 24, sp);
+        ffi::store_i64(base + 32, source.len);
+        ffi::store_u64(base + 40, bp);
+        ffi::store_i64(base + 48, out.len);
+        g_shc_count += 1;
+    } else {
+        ffi::free(pp);
+        ffi::free(sp);
+        ffi::free(bp);
+    }
+    ffi::mutex_unlock(g_shc_mu);
+    true
+}
 
 fn fs_read_host_err(out: u8[>..]&) {
     let n = klang_sh_host_err_len();

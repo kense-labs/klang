@@ -4,6 +4,9 @@
 
 import os;
 import .strutil;
+import .host_hooks;
+import .progress;
+import .lsp_io;
 import .fsutil;
 import .buildfile;
 import .builtin;
@@ -23,6 +26,7 @@ import .sha256;
 import .lsp_rpc;
 import .dap_helpers;
 import .dap_map;
+import .dap_io;
 import .dap_host;
 import .dap_decode;
 import .dap_eval;
@@ -62,6 +66,9 @@ import .compiler.cg_frames;
 import .compiler.cg_values;
 import .compiler.cg_body;
 import .compiler.cg_emit;
+import .compiler.mc_arm64;
+import .compiler.mc_macho;
+import .compiler.mc_lower;
 import .compiler.lsp_builtins;
 import .compiler.lsp_analysis;
 import .compiler.lsp_meta;
@@ -70,9 +77,36 @@ import .compiler.lsp_workspace;
 import .compiler.lsp_queries;
 import .compiler.lsp_server;
 
-// Host output sink implemented in src/selfhost_bridge.h.
-extern fn klang_sh_host_set(data: const u8[:]);
-extern fn klang_sh_host_set_u64(val: u64);
+export fn klang_sh_bind_host(tbl: u64) {
+    hh_bind(tbl);
+}
+
+export fn klang_sh_progress_step_begin(label: const u8[:], announce: i64) {
+    klang_sh_host_progress_step_begin(label, announce);
+}
+
+export fn klang_sh_progress_step_end() {
+    klang_sh_host_progress_step_end();
+}
+
+export fn klang_sh_progress_output(data: const u8[:]) {
+    klang_sh_host_progress_output(data);
+}
+
+export fn klang_sh_progress_live() -> i64 {
+    klang_sh_host_progress_live()
+}
+
+export fn klang_sh_progress_plain() {
+    klang_sh_host_progress_plain();
+}
+
+export fn klang_sh_jit_add_dylib(path: const u8[:]) -> i64 {
+    var err: u8[>..] = [];
+    if fs_jit_add_dylib(path, err) { return 1; }
+    klang_sh_host_set(err[..]);
+    0
+}
 
 export fn klang_sh_edit_distance(a: const u8[:], b: const u8[:]) -> i64 {
     sh_edit_distance(a, b)
@@ -928,6 +962,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     let want_parsed_stats = (flags & 32768) != 0;
     let no_pack_cg = (flags & 65536) != 0;
     let keep_srcs = (flags & 131072) != 0;
+    let native_be = (flags & 262144) != 0;
 
     var dpack:        u8[>..] = [];
     var err_txt:      u8[>..] = [];
@@ -1071,7 +1106,18 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     var used_pkgs: u8[>..] = [];
     var dbg_fns:   u8[>..] = [];
     let run_cg = !nocgen || want_stacks;
-    if run_cg {
+    if run_cg && native_be {
+        g_mc_bin_out.clear();
+        g_mc_err.clear();
+        let nok = comp_native_arm64_program(fs_path_stem(root_path), g_mc_bin_out, g_mc_err);
+        if !nok {
+            comp_pack_structured_diags(dpack);
+            sh_cg_pack_section(out, dpack[..]);
+            sh_cg_pack_section(out, g_mc_err[..]);
+            sh_cg_pack_section(out, parsed_stats[..]);
+            return 1;
+        }
+    } else if run_cg {
         // Reclaim dead frontend/typecheck/opt/bce scratch pools before codegen allocates C output
         g_toks.clear();
         tc_release_scratch();
@@ -2322,6 +2368,19 @@ export fn klang_sh_frontend_program(root_path: const u8[:], stdlib_dirs_nul: con
     let rc = sh_frontend_program_into(root_path, stdlib_dirs_nul, root_overlay, has_overlay != 0, mode, out);
     klang_sh_host_set(out[..]);
     rc
+}
+
+export fn klang_sh_dap_start_backend(path: const u8[:]) -> i64 {
+    var err: u8[>..] = [];
+    if !dap_io_start_backend(path, err) {
+        klang_sh_host_set(err[..]);
+        return 0;
+    }
+    1
+}
+
+export fn klang_sh_dap_stop() {
+    dap_io_stop();
 }
 
 // Pure-K main entry point called by `src/k_main.c`.

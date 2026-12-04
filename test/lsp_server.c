@@ -267,6 +267,7 @@ typedef struct {
 static int lsp_test_worker(void *vp) {
     LspTestCtx *ctx = (LspTestCtx *)vp;
     k_init(0, NULL);
+    klang_sh_bind_host(k_host_api_table());
 
     StrBuf canon = { NULL, 0, 0 }, uri = { NULL, 0, 0 };
     canonical_path(ctx->fixture, &canon);

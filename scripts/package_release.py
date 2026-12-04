@@ -196,6 +196,10 @@ def package_cordis(build, config, out):
                             build / cli_name) if p.exists()), None)
     if cli:
         copy_file(cli, out / cli_name)
+    for ext_name in ("libk_cordis_ext.so", "libk_cordis_ext.dylib", "k_cordis_ext.dll"):
+        ext = build / "extensions/cordis" / ext_name
+        if ext.exists():
+            copy_file(ext, out / "lib" / ext_name)
 
 
 def package_cloud(build, config, out, cc):

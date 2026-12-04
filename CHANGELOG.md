@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.4.0 (2026-12-04)
+
+Major milestone: **zero C++ across the entire repository** (including a **100% pure-K Cordis extension** with zero custom C/C++), **pure-K Systems FFI**, a **54.5% smaller pure-C11 host shim**, and the **Phase 1 pure-K native AArch64 Mach-O machine-code backend** (`k build --backend=native`) compiling directly to Apple Silicon executables with zero C emission, zero `clang`, zero `ld`, and zero `codesign`.
+
+### Highlights
+
+- **Zero C++ Across the Entire Repository (100% Pure-K Cordis Extension)**:
+  - Rewrote the entire `extensions/cordis/` subsystem—graph/lock resolver (`k-cordis`), application host (`libk_cordis_application`), bounded TCP & stream providers (`libk_cordis_tcp_read`), ONNX Runtime CPU inference provider (`libk_cordis_onnx`), Linux cgroup v2 gateway supervisor (`k-inference-supervisor`), CPython & QuickJS/TypeScript guest adapters (`k-cordis-source`, `k-cordis-ts`), compiler/LSP extension (`libk_cordis_ext`), and every Cordis test fixture—in **100% pure K** (0 `.c` and 0 `.cpp` files in `extensions/cordis/`, retaining only the 9 public C-ABI `.h` contract headers; upstream third-party QuickJS builds as pure C11).
+  - Removed all remaining C++ files from the repository outside `third_party/` and `bench/` (strictly `project(klang LANGUAGES C)` and `project(k_cordis C)`).
+  - Made `K_COMPILER_EXT_LIB` relative to the `k` executable (`src/k/lsp_io.k`, `extensions/cordis/CMakeLists.txt`, `scripts/package_release.py`) and passed isolated relative paths in Cordis CMake targets so integrated and cloud builds work cleanly after moving the build tree and stay byte-for-byte reproducible.
+- **Pure-K Systems FFI**:
+  - Added `extern ptr fn` (indirect C ABI calls through a `u64` function pointer), `export raw ["sym"] fn` (zero-wrapper raw C-ABI entry points callable from external hosts and C threads with automatic TLS runtime setup), and `c_fn_ptr(export_fn) -> u64` (documented in `docs/reference.md`, `docs/zh/reference.md`, `docs/k_spec.md`, `docs/zh/k_spec.md`).
+  - Added `stdlib/ffi.k` and low-level raw OS primitives in `stdlib/net.k` (`dlopen`/`dlsym`, raw memory load/store, mutex/condvar/threads, raw sockets/poll).
+  - Fixed `export raw` codegen (`src/k/compiler/cg_emit.k`, `src/runtime/runtime.h`, `src/runtime_inline.h`) to emit `#define K_NEED_THREADS 1` outside TinyCC/WASI so raw callbacks invoked from foreign C threads always initialize thread-local data stacks safely.
+- **Slimmed Pure-K Compiler Host (`k_host.c` 2,292 → 1,044 lines, -54.5%)**:
+  - Migrated progress bar (`src/k/progress.k`), LSP stdin transport/framing/cancellation and dynamic extension loader (`src/k/lsp_io.k`), DAP 3-thread transport/framing/JSON matcher (`src/k/dap_io.k`), shader cache, JIT dylib loader, macOS SDK lookup, fault injection, and writable-tree helpers from C into pure K.
+  - Replaced all ad-hoc `extern fn` declarations in `src/k/*.k` with the unified 33-slot `src/k/host_hooks.k` dispatch table and removed `src/k/selfhost_test_stubs.c` and `src/k/selfhost_test.build` (zero C stubs in `selfhost_test.k`).
+- **Pure-K Native AArch64 Mach-O Backend — Phase 1 (`k build --backend=native`)**:
+  - Implemented `src/k/compiler/mc_arm64.k` (AArch64 instruction encoder + labels/fixups/relocations), `src/k/compiler/mc_macho.k` (64-bit ARM64 Mach-O emitter with `__stubs`/`__got`, `LC_DYLD_CHAINED_FIXUPS`, and pure-K SHA-256 `LC_CODE_SIGNATURE` ad-hoc signing via `sh_sha256_raw` in `src/k/sha256.k`), and `src/k/compiler/mc_lower.k` (direct AST-to-AArch64 lowering with in-binary runtime helpers).
+  - On Apple Silicon macOS (`darwin`/`arm64`), `k build --backend=native` produces standalone signed native executables with **zero C emission, zero `clang`, zero `ld`, and zero `codesign`** (verified with `PATH=""`, **33.8 ms** warm build vs **70.0 ms** cached C+clang, **2.1× faster**). The default backend remains `--backend=c` for full language/target coverage (C, WASI, Windows, Linux, x86-64).
+- **Editor Tooling & Grammar**:
+  - Updated `tree-sitter/grammar.js` (and regenerated `parser.c`, `parser.h`, `queries/helix/highlights.scm`) to parse `extern ptr fn` and `export raw ["sym"] fn` across all 45/45 corpus tests and all repository `.k` files.
+  - Added `c_fn_ptr` highlighting to `vscode/syntaxes/klang.tmLanguage.json` (47/47 VS Code tests passing).
+
 ## v0.3.0 (2026-12-04)
 
 Major architectural milestone: **100% K-in-K self-hosted compiler with zero C++ in the language core**, verified by a **3-stage byte-for-byte fixed point**, alongside first-principles compiler performance optimizations delivering **2.5× faster self-compilation** and **26% lower peak memory**.
