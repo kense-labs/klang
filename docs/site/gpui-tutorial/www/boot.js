@@ -109,7 +109,16 @@ function syncHostAppearance(nextDark, nextAccent) {
     set_accent(accentPair[0], accentPair[1]);
     requestAnimationFrame(() => {
       if (running) request_snapshot();
+      requestAnimationFrame(() => {
+        if (running) request_snapshot();
+      });
     });
+    setTimeout(() => {
+      if (running) request_snapshot();
+    }, 60);
+    setTimeout(() => {
+      if (running) request_snapshot();
+    }, 180);
   }
 }
 

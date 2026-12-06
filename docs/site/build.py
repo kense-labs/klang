@@ -891,12 +891,20 @@ def main():
         with open(os.path.join(SITE, fname), "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()[:10]
 
-    gpui_wasm = os.path.join(gpui_www, "pkg", "klang_tutorial_gpui_bg.wasm")
-    if os.path.isfile(gpui_wasm):
-        with open(gpui_wasm, "rb") as f:
-            TUTORIAL_VERS["gpui"] = hashlib.sha256(f.read()).hexdigest()[:10]
-    else:
-        TUTORIAL_VERS["gpui"] = "1"
+    gpui_hash = hashlib.sha256()
+    gpui_found = False
+    for rel in (
+        "index.html",
+        "boot.js",
+        os.path.join("pkg", "klang_tutorial_gpui.js"),
+        os.path.join("pkg", "klang_tutorial_gpui_bg.wasm"),
+    ):
+        fp = os.path.join(gpui_www, rel)
+        if os.path.isfile(fp):
+            gpui_found = True
+            with open(fp, "rb") as f:
+                gpui_hash.update(f.read())
+    TUTORIAL_VERS["gpui"] = gpui_hash.hexdigest()[:10] if gpui_found else "1"
 
     ASSET_ARGS.extend([
         "--metadata", "searchfile=" + build_index(out_dir),
