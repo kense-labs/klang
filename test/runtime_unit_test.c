@@ -141,6 +141,27 @@ static void test_impl_tasks_threads(void) {
     chk(k_find_region((void *)(uintptr_t)(0x2000000 + 4096)) == &tr.region, "find_region in task_regions");
     k_task_regions = tr.next;
 
+    /* k_find_region fallback to k_main_regions for foreign threads (Windows export raw VEH). */
+    k_region *saved_regions = k_regions;
+    long saved_nregions = k_nregions;
+    k_region *saved_main = k_main_regions;
+    long saved_main_n = k_main_nregions;
+    k_region main_reg;
+    memset(&main_reg, 0, sizeof main_reg);
+    main_reg.base = (uint8_t *)0x3000000;
+    main_reg.usable = 8192;
+    main_reg.size = 12288;
+    k_regions = NULL;
+    k_nregions = 0;
+    k_main_regions = &main_reg;
+    k_main_nregions = 1;
+    chk(k_find_region((void *)(uintptr_t)(0x3000000 + 4096)) == &main_reg, "find_region foreign thread fallback");
+    chk(k_find_region((void *)(uintptr_t)(0x3000000 + 16384)) == NULL, "find_region foreign thread miss");
+    k_regions = saved_regions;
+    k_nregions = saved_nregions;
+    k_main_regions = saved_main;
+    k_main_nregions = saved_main_n;
+
     /* runtime_impl.h L2071: k_fmt_quoted with '\t' */
     uint8_t qbuf[64];
     int64_t qn = k_fmt_quoted(qbuf, (const uint8_t *)"a\tb\nc", 5);

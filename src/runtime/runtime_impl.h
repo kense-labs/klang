@@ -229,6 +229,10 @@ typedef struct {
 } k_region;
 static K_TLS k_region *k_regions;
 static K_TLS volatile long k_nregions;
+/* Main thread's global stack region registry so foreign OS threads entering
+   `export raw fn` callbacks can demand-commit global `k_gstk` pages on Windows. */
+static k_region *k_main_regions;
+static volatile long k_main_nregions;
 /* The registry's size: the thread program's region count, as the compiler
    worked it out, so a reservation past it is a compiler bug. */
 static K_TLS long k_regions_cap;
@@ -250,6 +254,13 @@ static k_region *k_find_region(const void *at) {
     for (k_task_region *entry = k_task_regions; entry; entry = entry->next) {
         k_region *r = &entry->region;
         if ((uintptr_t)at - (uintptr_t)r->base < r->size) return r;
+    }
+    if (k_main_regions && k_regions != k_main_regions) {
+        long n = k_main_nregions;
+        for (long i = 0; i < n; i++) {
+            k_region *r = &k_main_regions[i];
+            if (r->base && (uintptr_t)at - (uintptr_t)r->base < r->size) return r;
+        }
     }
     return NULL;
 }
@@ -342,6 +353,10 @@ static void k_regions_begin(int64_t capacity) {
     k_regions = (k_region *)calloc((size_t)(capacity > 0 ? capacity : 1), sizeof(k_region));
     if (!k_regions) k_panic("out of memory allocating the data stack registry");
     k_nregions = 0;
+    if (!k_main_regions) {
+        k_main_nregions = 0;
+        k_main_regions = k_regions;
+    }
 }
 
 static void k_release_region(const k_region *r);
@@ -365,6 +380,10 @@ K_API void k_task_cleanup_close(k_task_cleanup *entry) {
 
 /* Unregister before unmapping, then drop the registry. */
 K_API void k_release_regions(void) {
+    if (k_regions == k_main_regions) {
+        k_main_nregions = 0;
+        k_main_regions = NULL;
+    }
     while (k_task_cleanups) k_task_cleanup_close(k_task_cleanups);
     while (k_task_regions) {
         k_task_region *entry = k_task_regions;
@@ -436,7 +455,18 @@ static LONG WINAPI k_fault_filter(EXCEPTION_POINTERS *ep) {
             if (page + n > r->base + r->usable)
                 n = (size_t)(r->base + r->usable - page);
             if (!k_rt_fi("rt.impl.commit_fail") && VirtualAlloc(page, n, MEM_COMMIT, PAGE_READWRITE)) {
-                if (page + n > r->committed) r->committed = page + n;
+                uint8_t *end = page + n;
+                #ifdef __TINYC__
+                    if (end > r->committed) r->committed = end;
+                #else
+                    uint8_t *cur = r->committed;
+                    while (end > cur) {
+                        uint8_t *prev = (uint8_t *)InterlockedCompareExchangePointer(
+                            (PVOID volatile *)&r->committed, end, cur);
+                        if (prev == cur) break;
+                        cur = prev;
+                    }
+                #endif
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
             static const char nomem[] =
@@ -786,6 +816,7 @@ K_API uint8_t *k_reserve_region(k_stack *stack) {
     long i = k_nregions;
     k_regions[i] = k_make_region(stack);
     k_nregions = i + 1;  /* Publish only the initialized entry. */
+    if (k_regions == k_main_regions) k_main_nregions = i + 1;
 
     /* Region bases agree in their low 16 or more address bits (Windows
        reserves on 64 KB boundaries; mmap'd regions lie 2 GB + 1 MB apart),
