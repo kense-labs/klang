@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.4.1 (2026-12-09)
+
+Compiler soundness, cross-platform release/reproducibility, and deep performance patch release — fixing macOS `x64` TinyCC JIT relocations and Linux `x64`/`arm64` cloud build reproducibility, closing three self-hosted compiler type/lifetime/codegen bugs, and shipping first-principles compiler, native ARM64, formatter, and Cordis performance optimizations with a verified 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2).
+
+### Highlights
+
+- **Release & Reproducibility Fixes**:
+  - **macOS `x64` TinyCC JIT (`src/runtime/runtime.h`, `src/runtime_inline.h`)**: Guarded `K_API __attribute__((visibility("hidden"))) extern` with `!defined(__TINYC__)` so TinyCC emits PLT/GOT entries instead of out-of-range 32-bit `R_X86_64_PC32` relocations against `k_rt_*` host symbols on `macos-x64`.
+  - **Reproducible Linux Cloud / Local Package Builds (`src/k/compiler/cg_state.k`)**: Relativized absolute local-package paths (`import ... from "..."`) in `cg_file_ref` when the root file path is relative, eliminating checkout-path leaks in `k_file*` `.rodata` strings across `k-cordis`, `k-inference-supervisor`, and Cordis shared libraries.
+- **Compiler Soundness & Codegen Fixes**:
+  - **Interprocedural Class-Store Exactness (`src/k/compiler/tc_safety.k`)**: Preserved exactness in `tc_apply_callee_stores` when replaying exact class-root copies instead of weakening them through `is_classread=true` (`test/lifetimes/class_copy_exact_root_shrink.k`).
+  - **Root-Component Projection UAF Soundness (`src/k/compiler/tc_types.k`, `src/k/compiler/tc_check.k`, `src/k/compiler/tc_safety.k`)**: Populated `comp_base` in `tc_alloc_root_components_for`, preserved `RAF_EXACT` and set `RAF_PROJECTED` across all root-component alternatives, and tracked projected roots through `tc_map_class_root_to_args` (`test/lifetimes/root_component_projected_shrink.k`, `test/errors_tc/root_component_projected_shrink_uaf.k`).
+  - **Builtin Reference Argument Decay (`src/k/compiler/tc_check.k`, `src/k/compiler/cg_body.k`)**: Recorded decayed node types via `tc_set_node_ty` across builtin calls (`B_ALLOC_SLICE`, `B_REALLOC_SLICE`, `B_FREE_SLICE`, `B_RANGE_INDEX`, `B_POP_N`, `B_CHECK_LENGTH`, `B_RESIZE`, `B_FREE`, `B_MOVE_FROM`, `B_EXIT`, `B_THREAD_WAIT`, `B_QPUT`), validated `B_FREE` integer arguments, and emitted derefs for `B_RESIZE` ref fill values (`test/codegen/builtin_ref_args.k`).
+- **Compiler, Native ARM64, Formatter & Cordis Performance**:
+  - BCE Hub-0 graph decomposition, ping-pong SPFA, and structural type equivalence classes (`1.38×` BCE speedup).
+  - O(1) hash tables and memoized grow/shrink / defer BFS checks in frontend/TC/safety (`1.24×–1.42×` `check --no-bce` speedup, `-12.5 MB` RSS) and LUT/chunk-copy C codegen (`1.38×` CG speedup).
+  - Native AArch64 Mach-O backend callee-saved register allocation (`x19..x28`), zero-spill scalar paths, strength reduction, fused compare-and-branch, and BCE bounds-check elision (`2.81×–3.05×` native runtime speedup).
+  - Formatter O(1) lexer-boundary glue fast-reject (`1.09×`) and Cordis batched JSON quoting / zero-copy SHA-256 (`1.14×`, `424 MB/s`).
+- **Tooling Compatibility**:
+  - Replaced Python 3.10+ `Path.write_text(..., newline=...)` calls in `test/{tools_coverage,cli_commands_test,scripts_test}.py` so the full test suite runs cleanly on macOS system Python 3.9.
+
 ## v0.4.0 (2026-12-04)
 
 Major milestone: **zero C++ across the entire repository** (including a **100% pure-K Cordis extension** with zero custom C/C++), **pure-K Systems FFI**, a **54.5% smaller pure-C11 host shim**, and the **Phase 1 pure-K native AArch64 Mach-O machine-code backend** (`k build --backend=native`) compiling directly to Apple Silicon executables with zero C emission, zero `clang`, zero `ld`, and zero `codesign`.

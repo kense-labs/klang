@@ -106,7 +106,8 @@ def build_mock_release_archive(dest_dir: Path, asset: str, version: str, *,
         else:
             k_bin = payload / "k"
             body = f"#!/bin/sh\necho 'k {reported_version} (runtime deadbeef0000)'\n" if k_works else "#!/bin/sh\nexit 1\n"
-            k_bin.write_text(body, encoding="utf-8", newline="\n")
+            with k_bin.open("w", encoding="utf-8", newline="\n") as _f:
+                _f.write(body)
             k_bin.chmod(0o755)
 
     arc = dest_dir / asset
@@ -866,20 +867,19 @@ def test_k_update_e2e(td: Path) -> None:
                 wget_bin = td / "wget_only_bin"
                 wget_bin.mkdir()
                 wget_shim = wget_bin / "wget"
-                wget_shim.write_text(
-                    "#!/bin/sh\n"
-                    "out=''\nurl=''\n"
-                    "while [ $# -gt 0 ]; do\n"
-                    "  case \"$1\" in\n"
-                    "    -O) out=\"$2\"; shift 2 ;;\n"
-                    "    -*) shift ;;\n"
-                    "    *) url=\"$1\"; shift ;;\n"
-                    "  esac\n"
-                    "done\n"
-                    f"exec \"{real_curl}\" -fLsS -o \"$out\" \"$url\"\n",
-                    encoding="utf-8",
-                    newline="\n",
-                )
+                with wget_shim.open("w", encoding="utf-8", newline="\n") as _f:
+                    _f.write(
+                        "#!/bin/sh\n"
+                        "out=''\nurl=''\n"
+                        "while [ $# -gt 0 ]; do\n"
+                        "  case \"$1\" in\n"
+                        "    -O) out=\"$2\"; shift 2 ;;\n"
+                        "    -*) shift ;;\n"
+                        "    *) url=\"$1\"; shift ;;\n"
+                        "  esac\n"
+                        "done\n"
+                        f"exec \"{real_curl}\" -fLsS -o \"$out\" \"$url\"\n"
+                    )
                 wget_shim.chmod(0o755)
                 r_wg_ok = run_k(["update", "--check", "--api-url", f"{base_http}/api", "--json", *base_args],
                                 env={"PATH": str(wget_bin), "GITHUB_TOKEN": "tok_wget"})
@@ -1018,6 +1018,43 @@ def test_k_native_backend(td: Path) -> None:
                 f"opt={opt} rc={rr.returncode} out={rr.stdout!r} err={rr.stderr!r}")
 
 
+def test_reproducible_local_pkg_paths(td: Path) -> None:
+    """Relative entry compiling `import ... from "..."` must not embed checkout paths in k_file literals."""
+    lanes = []
+    for name in ("lane_alpha", "lane_beta"):
+        lane = td / name
+        (lane / "source" / "pkg").mkdir(parents=True)
+        (lane / "source" / "src").mkdir(parents=True)
+        (lane / "build" / "gen").mkdir(parents=True)
+        (lane / "source" / "pkg" / "helper.k").write_text(
+            "import os;\nfn check_pos() -> i64 { let n = args().len; assert(n == 999); n }\n",
+            encoding="utf-8",
+        )
+        (lane / "source" / "src" / "app.k").write_text(
+            'import helper from "../pkg";\nfn main() { assert(check_pos() == 0); }\n',
+            encoding="utf-8",
+        )
+        (lane / "build" / "gen" / "entry.k").write_text(
+            'import helper from "../../source/pkg";\nfn main() { assert(check_pos() == 0); }\n',
+            encoding="utf-8",
+        )
+        out_in_tree = lane / "source" / "app.c"
+        r1 = run_k(["-o", "app.c", "src/app.k"], cwd=lane / "source")
+        require(r1.returncode == 0 and out_in_tree.is_file(), r1.stdout + r1.stderr)
+        out_sibling = lane / "build" / "entry.c"
+        r2 = run_k(["-o", "entry.c", "gen/entry.k"], cwd=lane / "build")
+        require(r2.returncode == 0 and out_sibling.is_file(), r2.stdout + r2.stderr)
+        c1 = out_in_tree.read_text(encoding="utf-8")
+        c2 = out_sibling.read_text(encoding="utf-8")
+        require(name not in c1, f"{name} leaked in app.c")
+        require('"pkg/helper.k"' in c1, "expected relative pkg/helper.k in app.c")
+        require(name not in c2, f"{name} leaked in entry.c")
+        require('"../source/pkg/helper.k"' in c2, "expected relative ../source/pkg/helper.k in entry.c")
+        lanes.append((c1, c2))
+    require(lanes[0][0] == lanes[1][0], "in-tree local pkg C output differed across checkout paths")
+    require(lanes[0][1] == lanes[1][1], "sibling build local pkg C output differed across checkout paths")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="k-cli-e2e-") as raw_td:
         td = Path(raw_td)
@@ -1031,6 +1068,7 @@ def main() -> int:
         test_k_update_e2e(td)
         test_k_cache_clean(td)
         test_k_native_backend(td)
+        test_reproducible_local_pkg_paths(td)
     print("cli_commands_test ok")
     return 0
 

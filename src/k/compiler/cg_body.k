@@ -6701,7 +6701,12 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
                 cg_b_str(x);
                 cg_b_s(");\n");
             } else {
-                fv = cg_gen_pure(g_cg_b_u32[ab + 2]);
+                let fnid = g_cg_b_u32[ab + 2];
+                fv = if cg_needs_deref(tc_get_node_ty(fnid), elem) {
+                    cg_snapshot(elem, cg_gen_xd(fnid, elem))
+                } else {
+                    cg_gen_pure(fnid)
+                };
             }
         }
         let ol = cg_t();

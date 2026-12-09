@@ -16,6 +16,7 @@
 
 import os;
 import strutil;
+import fsutil;
 import .token;
 import .ast;
 import .builtins;
@@ -1534,9 +1535,16 @@ fn cg_file_ref(fileidx: i32) -> CgStr {
     g_cg_tmp2.clear();
     if fileidx >= 0 && fileidx < g_prog_files.len {
         let raw = ast_str(g_prog_files[fileidx as i64].path);
+        var rel: u8[>..] = [];
+        if fs_is_abs_path(raw) && g_prog_files.len > 0 && !fs_is_abs_path(ast_str(g_prog_files[0].path)) {
+            var cur: u8[>..] = [];
+            fs_abs_path(".", cur);
+            if cur.len > 0 { fs_relative_to(raw, cur[..], rel); }
+        }
+        let src_path: const u8[:] = if rel.len > 0 { rel[..] } else { raw };
         var i: i64 = 0;
-        while i < raw.len {
-            let c = raw[i];
+        while i < src_path.len {
+            let c = src_path[i];
             g_cg_tmp2.push(if c == '\\' { '/' } else { c });
             i += 1;
         }

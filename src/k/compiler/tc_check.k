@@ -3082,16 +3082,34 @@ recursive fn tc_check_dot(nid: u32, expected: u32) -> TcVal {
             flags:   VALF_LVALUE,
         };
         // Project root struct field onto its independent component VarId
-        if g_ast_structs[ot.sub as i64].is_root && !obj.prov.roots.unknown && obj.prov.roots.len == 1 {
-            let r0 = tc_roots_get(obj.prov.roots, 0).root;
-            if r0 < g_tc_vars.len {
-                if g_tc_vars[r0 as i64].comps_len == 0 { tc_alloc_root_components_for(r0, obj.type_id); }
-                let rv = g_tc_vars[r0 as i64];
-                if (fi as u32) < rv.comps_len {
-                    let cvid = g_tc_var_ids[(rv.comps_off + (fi as u32)) as i64];
-                    tc_roots_set(out.prov.roots, cvid, true, NO_ID, false);
+        if g_ast_structs[ot.sub as i64].is_root && obj.prov.roots.len > 0 {
+            let base_rty = tc_plain_of(obj.type_id);
+            var proj = TcRoots { unknown: obj.prov.roots.unknown };
+            var pi_r: i64 = 0;
+            while pi_r < obj.prov.roots.len {
+                let ra = tc_roots_get(obj.prov.roots, pi_r);
+                let r0 = ra.root;
+                if r0 != ROOT_STATIC && r0 < g_tc_vars.len &&
+                   (tc_is_class_root(r0) ||
+                    (g_tc_vars[r0 as i64].type_id != NO_ID &&
+                     tc_type_eq(tc_plain_of(g_tc_vars[r0 as i64].type_id), base_rty))) {
+                    if g_tc_vars[r0 as i64].comps_len == 0 { tc_alloc_root_components_for(r0, base_rty); }
+                    let rv = g_tc_vars[r0 as i64];
+                    if (fi as u32) < rv.comps_len {
+                        let cvid = g_tc_var_ids[(rv.comps_off + (fi as u32)) as i64];
+                        if g_tc_vars[cvid as i64].comp_base != NO_ID &&
+                           tc_type_eq(g_tc_vars[cvid as i64].comp_base, base_rty) {
+                            let pfl: u8 = (ra.flags & RAF_EXACT) | RAF_PROJECTED;
+                            let _ = tc_roots_add_alt(proj, TcRootAlt { root: cvid, from: ra.from, flags: pfl });
+                            pi_r += 1;
+                            continue;
+                        }
+                    }
                 }
+                let _ = tc_roots_add_alt(proj, ra);
+                pi_r += 1;
             }
+            out.prov.roots = proj;
         }
         if g_ast_types[raw_ft as i64].kind == TY_INT && g_ast_types[raw_ft as i64].storage == IS_VARINT {
             out.flags = out.flags | VALF_ISVARINT;
@@ -5860,7 +5878,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
             }
         } else if bi == B_ALLOC_SLICE || bi == B_REALLOC_SLICE || bi == B_FREE_SLICE {
             if bi != B_ALLOC_SLICE {
-                let sv = tc_decay_ref(g_tc_arg_vals[arg_base]);
+                let sv_raw = g_tc_arg_vals[arg_base];
+                let sv = tc_decay_ref(sv_raw);
+                if sv.type_id != sv_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[arg_base], sv.type_id); }
                 let svt = g_ast_types[sv.type_id as i64];
                 if svt.kind != TY_SLICE || !tc_type_eq(svt.sub, elem_ty) {
                     g_tc_msg.clear();
@@ -5919,7 +5939,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
             }
             if bi != B_FREE_SLICE {
                 let cnt_idx = if bi == B_ALLOC_SLICE { arg_base } else { arg_base + 1 };
-                let av_cnt = tc_decay_ref(g_tc_arg_vals[cnt_idx]);
+                let av_cnt_raw = g_tc_arg_vals[cnt_idx];
+                let av_cnt = tc_decay_ref(av_cnt_raw);
+                if av_cnt.type_id != av_cnt_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[cnt_idx], av_cnt.type_id); }
                 if g_ast_types[av_cnt.type_id as i64].kind != TY_INT {
                     tc_error_node(g_tc_arg_nodes[cnt_idx], "expected integer argument");
                     return tc_val_void();
@@ -5964,7 +5986,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                 tc_error_node(nid, g_tc_msg[..]);
                 return tc_val_void();
             }
-            let sv = tc_decay_ref(g_tc_arg_vals[arg_base]);
+            let sv_raw = g_tc_arg_vals[arg_base];
+            let sv = tc_decay_ref(sv_raw);
+            if sv.type_id != sv_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[arg_base], sv.type_id); }
             let svt = g_ast_types[sv.type_id as i64];
             if svt.kind != TY_SLICE || !tc_type_eq(svt.sub, elem_ty) {
                 g_tc_msg.clear();
@@ -5995,7 +6019,7 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                     return tc_val_void();
                 }
             }
-        } else if bi == B_POP_N || bi == B_CHECK_LENGTH || bi == B_RESIZE {
+        } else if bi == B_POP_N || bi == B_CHECK_LENGTH || bi == B_RESIZE || bi == B_FREE {
             if bi == B_CHECK_LENGTH && tc_class_of(elem_ty) != SC_FIXED {
                 g_tc_msg.clear();
                 g_tc_msg.append(".check_length needs fixed-size elements: ");
@@ -6004,7 +6028,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                 tc_error_node(nid, g_tc_msg[..]);
                 return tc_val_void();
             }
-            let av0 = tc_decay_ref(g_tc_arg_vals[arg_base]);
+            let av0_raw = g_tc_arg_vals[arg_base];
+            let av0 = tc_decay_ref(av0_raw);
+            if av0.type_id != av0_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[arg_base], av0.type_id); }
             if g_ast_types[av0.type_id as i64].kind != TY_INT {
                 tc_error_node(g_tc_arg_nodes[arg_base], "expected integer argument");
                 return tc_val_void();
@@ -6193,6 +6219,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                 let av0_mf = g_tc_arg_vals[arg_base];
                 let av0_dec_mf = tc_decay_ref(av0_mf);
                 let av0_t_mf = g_ast_types[av0_dec_mf.type_id as i64];
+                if av0_dec_mf.type_id != av0_mf.type_id && av0_t_mf.kind == TY_SLICE {
+                    tc_set_node_ty(an0_mf, av0_dec_mf.type_id);
+                }
                 if !((av0_t_mf.kind == TY_SLICE || av0_t_mf.kind == TY_ARRAY) && tc_top_const_eq(av0_t_mf.sub, elem_ty)) {
                     g_tc_msg.clear();
                     g_tc_msg.append(".move_from takes a slice of ");
@@ -6414,7 +6443,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
             let _ = tc_adapt_val(g_tc_arg_nodes[arg_base], g_tc_arg_vals[arg_base], u8sl);
             if tc_stopped() { return tc_val_void(); }
         } else if bi == B_EXIT && arg_cnt >= 1 {
-            let ev_t = tc_decay_ref(g_tc_arg_vals[arg_base]).type_id;
+            let ev_raw = g_tc_arg_vals[arg_base];
+            let ev_t = tc_decay_ref(ev_raw).type_id;
+            if ev_t != ev_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[arg_base], ev_t); }
             if g_ast_types[ev_t as i64].kind != TY_INT {
                 tc_error_node(g_tc_arg_nodes[arg_base], "expected integer");
                 return tc_val_void();
@@ -6934,7 +6965,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
     }
     if bi == B_THREAD_WAIT || bi == B_QPUT {
         if bi == B_THREAD_WAIT {
-            let av0 = tc_decay_ref(g_tc_arg_vals[arg_base]);
+            let av0_raw = g_tc_arg_vals[arg_base];
+            let av0 = tc_decay_ref(av0_raw);
+            if av0.type_id != av0_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[arg_base], av0.type_id); }
             if g_ast_types[av0.type_id as i64].kind != TY_INT {
                 tc_error_node(g_tc_arg_nodes[arg_base], "expected integer argument");
                 return tc_val_void();
@@ -6959,7 +6992,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
                 tc_note_grow(nid, ov.prov.roots, "append to msg", ot_id);
             }
         } else {
-            let av0 = tc_decay_ref(g_tc_arg_vals[arg_base]);
+            let av0_raw = g_tc_arg_vals[arg_base];
+            let av0 = tc_decay_ref(av0_raw);
+            if av0.type_id != av0_raw.type_id { tc_set_node_ty(g_tc_arg_nodes[arg_base], av0.type_id); }
             if tc_is_untyped_empty_array(av0.type_id) {
                 tc_error_node(g_tc_arg_nodes[arg_base], "cannot infer the element type of []: qput gives it none (§4.2)");
                 return tc_val_void();

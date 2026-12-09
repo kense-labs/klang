@@ -213,7 +213,7 @@ build inputs described by `.build` files.
 
 ## Project status
 
-The latest stable release is **[`v0.4.0`](https://github.com/kense-labs/klang/releases/tag/v0.4.0)**
+The latest stable release is **[`v0.4.1`](https://github.com/kense-labs/klang/releases/tag/v0.4.1)**
 ([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
 for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
 
@@ -272,7 +272,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 ### Quick install (one-liner)
 
 Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.4.0`), verify `SHA256SUMS`,
+**latest** published GitHub Release (currently `v0.4.1`), verify `SHA256SUMS`,
 preserve the compiler's runtime layout under `~/.klang/current`
 (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
@@ -295,7 +295,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.4.0 --profile core
+  sh -s -- --version v0.4.1 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor

@@ -4131,24 +4131,35 @@ fn tc_map_class_root_to_args(spec_id: u32, alt: TcRootAlt, arg_base: i64, nwritt
                 tc_roots_set(mapped, av.slot_root, av.slot_exact, NO_ID, false);
             }
             if comp_fi >= 0 {
+                let comp_rty = if g_tc_vars[r as i64].comp_base != NO_ID {
+                    g_tc_vars[r as i64].comp_base
+                } else {
+                    tc_plain_of(if g_ast_types[pty as i64].kind == TY_REF { g_ast_types[pty as i64].sub } else { pty })
+                };
                 var proj = TcRoots { unknown: mapped.unknown };
                 var mi: i64 = 0;
                 while mi < mapped.len {
                     let ma = tc_roots_get(mapped, mi);
-                    if ma.root != ROOT_STATIC && ma.root < g_tc_vars.len {
+                    if ma.root != ROOT_STATIC && ma.root < g_tc_vars.len &&
+                       (tc_is_class_root(ma.root) ||
+                        (g_tc_vars[ma.root as i64].type_id != NO_ID &&
+                         tc_type_eq(tc_plain_of(g_tc_vars[ma.root as i64].type_id), comp_rty))) {
                         if g_tc_vars[ma.root as i64].comps_len == 0 {
-                            tc_alloc_root_components_for(ma.root, pty);
+                            tc_alloc_root_components_for(ma.root, comp_rty);
                         }
                         let mvd = g_tc_vars[ma.root as i64];
                         if (comp_fi as u32) < mvd.comps_len {
                             let cv = g_tc_var_ids[(mvd.comps_off + (comp_fi as u32)) as i64];
-                            let _ = tc_roots_add_alt(proj, TcRootAlt {
-                                root:  cv,
-                                from:  ma.from,
-                                flags: ma.flags,
-                            });
-                            mi += 1;
-                            continue;
+                            if g_tc_vars[cv as i64].comp_base == NO_ID ||
+                               tc_type_eq(g_tc_vars[cv as i64].comp_base, comp_rty) {
+                                let _ = tc_roots_add_alt(proj, TcRootAlt {
+                                    root:  cv,
+                                    from:  ma.from,
+                                    flags: (ma.flags & RAF_EXACT) | RAF_PROJECTED,
+                                });
+                                mi += 1;
+                                continue;
+                            }
                         }
                     }
                     let _ = tc_roots_add_alt(proj, ma);
@@ -4200,6 +4211,18 @@ fn tc_map_class_root_to_args(spec_id: u32, alt: TcRootAlt, arg_base: i64, nwritt
             } else if !alt_exact {
                 let raw_mapped = mapped;
                 mapped = tc_bounds(mapped);
+                if (alt.flags & RAF_PROJECTED) != 0 {
+                    var mi_pr: i64 = 0;
+                    while mi_pr < mapped.len && mi_pr < raw_mapped.len {
+                        let rma = tc_roots_get(raw_mapped, mi_pr);
+                        if (rma.flags & (RAF_EXACT | RAF_PROJECTED)) != 0 {
+                            var ca_pr = tc_roots_get(mapped, mi_pr);
+                            ca_pr.flags = ca_pr.flags | RAF_PROJECTED;
+                            tc_roots_set_at(mapped, mi_pr, ca_pr);
+                        }
+                        mi_pr += 1;
+                    }
+                }
                 if for_ret && is_classread {
                     var mi_cr: i64 = 0;
                     while mi_cr < mapped.len && mi_cr < raw_mapped.len {
@@ -4438,8 +4461,8 @@ fn tc_replay_callee_effects(call_nid: u32, spec_id: u32, arg_base: i64, nwritten
             flags: (if (ev.flags & SEF_EXACT) != 0 { RAF_EXACT } else { 0 }) |
                    (if (ev.flags & SEF_SLOTREAD) != 0 { RAF_SLOTREAD } else { 0 }),
         };
-        tc_map_class_root_to_args(spec_id, s_alt, arg_base, nwritten,
-                                  (ev.flags & SEF_CLASSREAD) != 0, src_r, src_wr, src_bv);
+        let map_held = (ev.flags & SEF_CLASSREAD) != 0 && ev.src == ev.root && (ev.flags & SEF_EXACT) == 0;
+        tc_map_class_root_to_args(spec_id, s_alt, arg_base, nwritten, map_held, src_r, src_wr, src_bv);
 
         // Filter out exact roots whose storage cannot hold `ev.pointee` (`ApplyCalleeStores`, §9.2)
         if ev.pointee != NO_ID && !src_bv && src_r.len > 0 {

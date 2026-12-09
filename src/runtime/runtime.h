@@ -254,7 +254,7 @@ static inline int k_region_size_reduce(size_t *value, size_t observed, size_t re
 
 /* The linkage of everything the runtime defines outside this file. */
 #ifdef K_SEPARATE_RUNTIME
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__TINYC__)
 #define K_API __attribute__((visibility("hidden"))) extern
 #else
 #define K_API extern

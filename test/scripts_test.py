@@ -240,7 +240,8 @@ def load_script_module(path: Path, name: str) -> types.ModuleType:
 
 def make_executable(path: Path, content: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8", newline="\n")
+    with path.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(content)
     path.chmod(0o755)
     return path
 

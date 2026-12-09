@@ -4049,6 +4049,7 @@ recursive fn tc_alloc_root_components_for(vid: u32, rty_in: u32) {
             owner_spec: vd.owner_spec,
             comp_owner: vid,
             comp_field: fi as i32,
+            comp_base:  tc_plain_of(rty),
             class_pool: cpool,
         });
         g_tc_var_ids.push(cvid);

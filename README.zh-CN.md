@@ -194,7 +194,7 @@ Node.js API 和 npm 项目兼容性仍是可选 Cordis 配置的路线图工作�
 <a id="project-status"></a>
 ## 项目状态
 
-当前最新稳定版本为 **[`v0.4.0`](https://github.com/kense-labs/klang/releases/tag/v0.4.0)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
+当前最新稳定版本为 **[`v0.4.1`](https://github.com/kense-labs/klang/releases/tag/v0.4.1)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
 
 从 `v0.4.0` 起，K 编译器、CLI 工具链、语言服务器（`k lsp`）、调试适配器（`k dap`）与可选 Cordis 微内核扩展（`extensions/cordis/`）已全面实现 **100% 纯 K 自举且全仓零 C++**，通过三阶段逐字节不动点验证（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），纯 C11 宿主垫片缩减 54.5%（`src/k_host.c` 仅 `1,044` 行），新增纯 K 系统级 FFI（`extern ptr fn`、`export raw`、`c_fn_ptr`）与 Apple Silicon 阶段一纯 K 原生 AArch64 Mach-O 机器码后端（`k build --backend=native` — 零 C/clang/ld/codesign，热构建加速 **2.1×**）。
 
@@ -229,7 +229,7 @@ macOS 需要 Xcode 或 Xcode Command Line Tools。使用 Visual Studio 生成器
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.4.0`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.4.1`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -249,7 +249,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.4.0 --profile core
+  sh -s -- --version v0.4.1 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor
