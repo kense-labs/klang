@@ -1,0 +1,109 @@
+{
+  "host": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.9.6",
+    "hostname": "RoyLindeMac-Mini.local",
+    "cpu": "Apple M6",
+    "ncpu": "12",
+    "mem_bytes": 34359738368,
+    "os": "macOS 27.2.1"
+  },
+  "tools": {
+    "k": {
+      "path": "/Volumes/GXF-Q-8T/kense/klang/build-release/k",
+      "version": "k v0.2.1-1-gcfe39a8 (runtime 5bcb926dbbed)"
+    },
+    "cc": {
+      "path": "/usr/bin/clang",
+      "version": "Apple clang version 21.0.0 (clang-2100.4.1.1)"
+    },
+    "cxx": {
+      "path": "/usr/bin/clang++",
+      "version": "Apple clang version 21.0.0 (clang-2100.4.1.1)"
+    },
+    "rustc": {
+      "path": "/Users/roylin/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc",
+      "version": "rustc 1.98.1 (48a229cea 2026-09-01)"
+    }
+  },
+  "k_build": {
+    "exe": "/Volumes/GXF-Q-8T/kense/klang/build-release/k",
+    "cmake_cache": "/Volumes/GXF-Q-8T/kense/klang/build-release/CMakeCache.txt",
+    "cmake_cache_values": {
+      "CMAKE_BUILD_TYPE": "Release",
+      "K_BUILTIN_INSTALLED_ONLY": "OFF",
+      "K_BUILTIN_LIBS": "",
+      "K_ENABLE_CORDIS": "OFF",
+      "K_EXTENSIONS": ""
+    },
+    "pure_core": true,
+    "release_build": true,
+    "doctor": "[  ok] compiler          k v0.2.1-1-gcfe39a8 (runtime 5bcb926dbbed, pure core) at /Volumes/GXF-Q-8T/kense/klang/build-release/k",
+    "doctor_says_pure_core": true,
+    "cordis_symbol_count": 0,
+    "cordis_free": true
+  },
+  "flags": {
+    "k_fast": [
+      "-O3",
+      "--lto",
+      "--cpu=native"
+    ],
+    "k_default": [
+      "-O2"
+    ],
+    "rust_fast": [
+      "-C",
+      "opt-level=3",
+      "-C",
+      "lto=fat",
+      "-C",
+      "codegen-units=1",
+      "-C",
+      "panic=abort",
+      "-C",
+      "target-cpu=native"
+    ],
+    "rust_default": [
+      "-O",
+      "-C",
+      "codegen-units=1"
+    ],
+    "cpp_fast": [
+      "-O3",
+      "-march=native",
+      "-flto",
+      "-DNDEBUG",
+      "-std=c++20"
+    ],
+    "cpp_default": [
+      "-O2",
+      "-std=c++20"
+    ]
+  },
+  "measurement": {
+    "reps": 30,
+    "warmup": 3,
+    "order": "interleaved round-robin",
+    "timer": "whole-process wall clock (perf_counter + posix_spawn/wait4)",
+    "memory": "ru_maxrss (bytes on macOS)"
+  },
+  "env_overrides": {
+    "LC_ALL": "C"
+  },
+  "host_lock": {
+    "frequency_locked": false,
+    "turbo_disabled": false,
+    "cores_pinned": false,
+    "reason": "macOS exposes no user-level CPU frequency, turbo or affinity control",
+    "pmset_g": "System-wide power settings:\nCurrently in use:\n standby              0\n Sleep On Power Button 1\n autorestartatconnect 0\n autorestart          0\n powernap             1\n networkoversleep     0\n disksleep            10\n sleep                1 (sleep prevented by powerd, aster, coreaudiod, aster, aster, UURemote)\n ttyskeepawake        1\n displaysleep         10\n tcpkeepalive         1\n lowpowermode         0\n womp                 1",
+    "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+    "perflevel0": "2",
+    "perflevel1": "4",
+    "perflevel0_name": "Super",
+    "perflevel1_name": "Performance",
+    "background_load_1m": 5.56982421875
+  },
+  "date": "2026-12-01 08:27:24 +0800"
+}

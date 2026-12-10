@@ -1,0 +1,611 @@
+{
+  "schema": 1,
+  "step": "S2",
+  "status": "Passed",
+  "passed": true,
+  "checks": [
+    {
+      "name": "results_json_exists",
+      "passed": true,
+      "evidence": "/Volumes/GXF-Q-8T/kense/klang/bench/results_current.json"
+    },
+    {
+      "name": "workloads_have_median_and_mad",
+      "passed": true,
+      "evidence": [
+        {
+          "id": "sum",
+          "median": 3.5332710000002265,
+          "mad": 0.1560204999999648
+        },
+        {
+          "id": "push",
+          "median": 3.6226875000000547,
+          "mad": 0.09054150000009642
+        },
+        {
+          "id": "strlist",
+          "median": 8.730812000000476,
+          "mad": 0.08537400000108164
+        },
+        {
+          "id": "records",
+          "median": 12.009874999998615,
+          "mad": 0.21333300000137
+        },
+        {
+          "id": "tree",
+          "median": 2.6388540000006344,
+          "mad": 0.16066649999935123
+        },
+        {
+          "id": "interp",
+          "median": 1.7285625000020843,
+          "mad": 0.13025000000155273
+        },
+        {
+          "id": "graph",
+          "median": 12.445437500002043,
+          "mad": 0.4577079999990019
+        },
+        {
+          "id": "words",
+          "median": 15.667103999998488,
+          "mad": 0.5629999999996471
+        },
+        {
+          "id": "particles",
+          "median": 14.577666999997518,
+          "mad": 0.49795849999867414
+        },
+        {
+          "id": "sexp",
+          "median": 73.58747949999156,
+          "mad": 2.151541500005294
+        },
+        {
+          "id": "lru",
+          "median": 28.66624949999874,
+          "mad": 1.20677050000495
+        },
+        {
+          "id": "scene",
+          "median": 6.496062499998345,
+          "mad": 0.273770999996259
+        },
+        {
+          "id": "calc",
+          "median": 30.503291499996976,
+          "mad": 1.2918749999997203
+        },
+        {
+          "id": "bintrees",
+          "median": 9.390562499987709,
+          "mad": 0.524395499994057
+        },
+        {
+          "id": "respond",
+          "median": 27.612895500013224,
+          "mad": 1.381770500003654
+        },
+        {
+          "id": "blur",
+          "median": 5.088583499997412,
+          "mad": 0.27020849998393714
+        }
+      ]
+    },
+    {
+      "name": "per_language_median_ms_mad_ms",
+      "passed": true,
+      "evidence": {
+        "sum": {
+          "k": [
+            3.5332710000002265,
+            0.1560204999999648
+          ],
+          "rust": [
+            3.66845799999993,
+            0.14166649999980407
+          ],
+          "cpp": [
+            3.4767500000001395,
+            0.11220849999982185
+          ]
+        },
+        "push": {
+          "k": [
+            3.6226875000000547,
+            0.09054150000009642
+          ],
+          "rust": [
+            3.6589375000004587,
+            0.16329149999982917
+          ],
+          "cpp": [
+            3.4184580000005127,
+            0.16006249999955813
+          ]
+        },
+        "strlist": {
+          "k": [
+            8.730812000000476,
+            0.08537400000108164
+          ],
+          "rust": [
+            9.35652049999991,
+            0.19299949999940225
+          ],
+          "cpp": [
+            8.072916500000638,
+            0.1540420000001319
+          ]
+        },
+        "records": {
+          "k": [
+            12.009874999998615,
+            0.21333300000137
+          ],
+          "rust": [
+            16.053957999998758,
+            0.3505624999977641
+          ],
+          "cpp": [
+            14.501416500001696,
+            0.26681249999960244
+          ]
+        },
+        "tree": {
+          "k": [
+            2.6388540000006344,
+            0.16066649999935123
+          ],
+          "rust": [
+            2.9191870000015996,
+            0.13747949999931564
+          ],
+          "cpp": [
+            2.7241045000003794,
+            0.10970850000013854
+          ]
+        },
+        "interp": {
+          "k": [
+            1.7285625000020843,
+            0.13025000000155273
+          ],
+          "rust": [
+            1.8764165000000332,
+            0.14154149999967558
+          ],
+          "cpp": [
+            1.7277084999989256,
+            0.11808300000026861
+          ]
+        },
+        "graph": {
+          "k": [
+            12.445437500002043,
+            0.4577079999990019
+          ],
+          "rust": [
+            13.887229000005163,
+            0.631166999994548
+          ],
+          "cpp": [
+            13.910562500001333,
+            0.5261874999966665
+          ]
+        },
+        "words": {
+          "k": [
+            15.667103999998488,
+            0.5629999999996471
+          ],
+          "rust": [
+            24.30302049999966,
+            1.0317079999992984
+          ],
+          "cpp": [
+            23.159583500003578,
+            0.8905004999988364
+          ]
+        },
+        "particles": {
+          "k": [
+            14.577666999997518,
+            0.49795849999867414
+          ],
+          "rust": [
+            13.159000000001697,
+            0.5201874999940514
+          ],
+          "cpp": [
+            14.548166499999127,
+            0.5075415000064254
+          ]
+        },
+        "sexp": {
+          "k": [
+            73.58747949999156,
+            2.151541500005294
+          ],
+          "rust": [
+            71.46043750000786,
+            1.8848750000088899
+          ],
+          "cpp": [
+            83.23239599999255,
+            3.124458499996763
+          ]
+        },
+        "lru": {
+          "k": [
+            28.66624949999874,
+            1.20677050000495
+          ],
+          "rust": [
+            29.401145500003167,
+            1.2467915000016205
+          ],
+          "cpp": [
+            29.14833349999668,
+            1.0917289999952118
+          ]
+        },
+        "scene": {
+          "k": [
+            6.496062499998345,
+            0.273770999996259
+          ],
+          "rust": [
+            6.389479500001016,
+            0.2685625000040659
+          ],
+          "cpp": [
+            6.895917000001361,
+            0.2776454999988687
+          ]
+        },
+        "calc": {
+          "k": [
+            30.503291499996976,
+            1.2918749999997203
+          ],
+          "rust": [
+            27.974291500001414,
+            1.2739579999987427
+          ],
+          "cpp": [
+            32.38643800000318,
+            1.5649995000046601
+          ]
+        },
+        "bintrees": {
+          "k": [
+            9.390562499987709,
+            0.524395499994057
+          ],
+          "rust": [
+            12.734833499990827,
+            0.7356044999937694
+          ],
+          "cpp": [
+            14.701854499989508,
+            0.5904379999890352
+          ]
+        },
+        "respond": {
+          "k": [
+            27.612895500013224,
+            1.381770500003654
+          ],
+          "rust": [
+            37.7162085000009,
+            1.6955210000020315
+          ],
+          "cpp": [
+            35.81377049999901,
+            1.7741664999988416
+          ]
+        },
+        "blur": {
+          "k": [
+            5.088583499997412,
+            0.27020849998393714
+          ],
+          "rust": [
+            5.099687499992456,
+            0.3205415000024914
+          ],
+          "cpp": [
+            5.623333000002617,
+            0.28554150000559275
+          ]
+        }
+      }
+    },
+    {
+      "name": "three_way_output_hash_equal",
+      "passed": true,
+      "evidence": [
+        {
+          "k": "1a60beabe4475d95d70705ee1d0c8ef0453608f33b63a14396af69db5bc29f83",
+          "rust": "1a60beabe4475d95d70705ee1d0c8ef0453608f33b63a14396af69db5bc29f83",
+          "cpp": "1a60beabe4475d95d70705ee1d0c8ef0453608f33b63a14396af69db5bc29f83"
+        },
+        {
+          "k": "5d9c713842cee6d171a412479ce271003588c10997a29acd236a607b666535e7",
+          "rust": "5d9c713842cee6d171a412479ce271003588c10997a29acd236a607b666535e7",
+          "cpp": "5d9c713842cee6d171a412479ce271003588c10997a29acd236a607b666535e7"
+        },
+        {
+          "k": "f4d321aa5eb200e0e26ca60809411217fb5a486ad2459f531d5d40dbe53ac9c4",
+          "rust": "f4d321aa5eb200e0e26ca60809411217fb5a486ad2459f531d5d40dbe53ac9c4",
+          "cpp": "f4d321aa5eb200e0e26ca60809411217fb5a486ad2459f531d5d40dbe53ac9c4"
+        },
+        {
+          "k": "c8101b85c488b17a457369aac9327130c77deb26111cd522cc62c83fc559d382",
+          "rust": "c8101b85c488b17a457369aac9327130c77deb26111cd522cc62c83fc559d382",
+          "cpp": "c8101b85c488b17a457369aac9327130c77deb26111cd522cc62c83fc559d382"
+        },
+        {
+          "k": "d11e5e1026810cc048ab339d5b9a6c9dc587e658213e1e18f5a135240c7251e6",
+          "rust": "d11e5e1026810cc048ab339d5b9a6c9dc587e658213e1e18f5a135240c7251e6",
+          "cpp": "d11e5e1026810cc048ab339d5b9a6c9dc587e658213e1e18f5a135240c7251e6"
+        },
+        {
+          "k": "24ded05fffe99101d72b821af492560ed765749304405e538446587761429f76",
+          "rust": "24ded05fffe99101d72b821af492560ed765749304405e538446587761429f76",
+          "cpp": "24ded05fffe99101d72b821af492560ed765749304405e538446587761429f76"
+        },
+        {
+          "k": "55dd6d77ee94ec859779114840cdfe068c4483176f8f035ffa0da97a9200b19f",
+          "rust": "55dd6d77ee94ec859779114840cdfe068c4483176f8f035ffa0da97a9200b19f",
+          "cpp": "55dd6d77ee94ec859779114840cdfe068c4483176f8f035ffa0da97a9200b19f"
+        },
+        {
+          "k": "21f08c5f03e1a74b704c9e25326f5e7a82c68e9beb40e2799ae56fab5c8bebe0",
+          "rust": "21f08c5f03e1a74b704c9e25326f5e7a82c68e9beb40e2799ae56fab5c8bebe0",
+          "cpp": "21f08c5f03e1a74b704c9e25326f5e7a82c68e9beb40e2799ae56fab5c8bebe0"
+        },
+        {
+          "k": "9944372df681a18ee85699c0963678a3e73c2b42c13c57a7ba6015d8c5fe1eb9",
+          "rust": "9944372df681a18ee85699c0963678a3e73c2b42c13c57a7ba6015d8c5fe1eb9",
+          "cpp": "9944372df681a18ee85699c0963678a3e73c2b42c13c57a7ba6015d8c5fe1eb9"
+        },
+        {
+          "k": "8e87e185403a794414881f0a784b06e4de4b4ec9e72e6a80e50b51c73c33b74c",
+          "rust": "8e87e185403a794414881f0a784b06e4de4b4ec9e72e6a80e50b51c73c33b74c",
+          "cpp": "8e87e185403a794414881f0a784b06e4de4b4ec9e72e6a80e50b51c73c33b74c"
+        },
+        {
+          "k": "c3a72321219ca2e1b4012216096fe46c065516f18d8a29b8da371f07fe25098d",
+          "rust": "c3a72321219ca2e1b4012216096fe46c065516f18d8a29b8da371f07fe25098d",
+          "cpp": "c3a72321219ca2e1b4012216096fe46c065516f18d8a29b8da371f07fe25098d"
+        },
+        {
+          "k": "cc48d30de4779766e27c279b4baac9399e09933d7e8619568df64a832bdd5fbd",
+          "rust": "cc48d30de4779766e27c279b4baac9399e09933d7e8619568df64a832bdd5fbd",
+          "cpp": "cc48d30de4779766e27c279b4baac9399e09933d7e8619568df64a832bdd5fbd"
+        },
+        {
+          "k": "4d81a78d651fc20eb0fdac35a9dc067e6509e77586650fda129719368c0c0c58",
+          "rust": "4d81a78d651fc20eb0fdac35a9dc067e6509e77586650fda129719368c0c0c58",
+          "cpp": "4d81a78d651fc20eb0fdac35a9dc067e6509e77586650fda129719368c0c0c58"
+        },
+        {
+          "k": "edeb6cf0a56b5c841abeff5caad81e84c87a968605b50dc9a3d205debed4546a",
+          "rust": "edeb6cf0a56b5c841abeff5caad81e84c87a968605b50dc9a3d205debed4546a",
+          "cpp": "edeb6cf0a56b5c841abeff5caad81e84c87a968605b50dc9a3d205debed4546a"
+        },
+        {
+          "k": "6e2ea326f88123a8ed79940d2cc4324c1f8bf1fa202acd123028579fc5db5f56",
+          "rust": "6e2ea326f88123a8ed79940d2cc4324c1f8bf1fa202acd123028579fc5db5f56",
+          "cpp": "6e2ea326f88123a8ed79940d2cc4324c1f8bf1fa202acd123028579fc5db5f56"
+        },
+        {
+          "k": "53eec5867e19e7516ffac1136285ec611a4fbec01b827497ddb3a91119838524",
+          "rust": "53eec5867e19e7516ffac1136285ec611a4fbec01b827497ddb3a91119838524",
+          "cpp": "53eec5867e19e7516ffac1136285ec611a4fbec01b827497ddb3a91119838524"
+        }
+      ]
+    },
+    {
+      "name": "reps_at_least_30",
+      "passed": true,
+      "evidence": {
+        "reps": 30,
+        "warmup": 3,
+        "order": "interleaved round-robin",
+        "timer": "whole-process wall clock (perf_counter + posix_spawn/wait4)",
+        "memory": "ru_maxrss (bytes on macOS)"
+      }
+    },
+    {
+      "name": "status_ok",
+      "passed": true,
+      "evidence": "ok"
+    },
+    {
+      "name": "geomean_is_cross_workload",
+      "passed": true,
+      "evidence": {
+        "n_valid_workloads": 16,
+        "geomean": {
+          "rust_over_k": 1.1015684492621032,
+          "cpp_over_k": 1.1076019451517358,
+          "workloads": [
+            "sum",
+            "push",
+            "strlist",
+            "records",
+            "tree",
+            "interp",
+            "graph",
+            "words",
+            "particles",
+            "sexp",
+            "lru",
+            "scene",
+            "calc",
+            "bintrees",
+            "respond",
+            "blur"
+          ]
+        },
+        "per_workload_ratios": {
+          "rust_over_k": {
+            "sum": 1.038261146682407,
+            "push": 1.010006383382614,
+            "strlist": 1.0716667017912422,
+            "records": 1.3367298160888943,
+            "tree": 1.1062328571421147,
+            "interp": 1.0855358137167563,
+            "graph": 1.1158490008891115,
+            "words": 1.5512133257047382,
+            "particles": 0.9026821644371447,
+            "sexp": 0.9710950556475583,
+            "lru": 1.0256362800443937,
+            "scene": 0.9835926763331855,
+            "calc": 0.9170909145986487,
+            "bintrees": 1.3561310624371539,
+            "respond": 1.36589111054952,
+            "blur": 1.0021821396848551
+          },
+          "cpp_over_k": {
+            "sum": 0.9840032083584634,
+            "push": 0.9436248641375943,
+            "strlist": 0.9246466995280848,
+            "records": 1.2074577379034643,
+            "tree": 1.032305879749211,
+            "interp": 0.9995059478594742,
+            "graph": 1.117723864669205,
+            "words": 1.478230022600591,
+            "particles": 0.9979763222744492,
+            "sexp": 1.131067357729002,
+            "lru": 1.0168171284491876,
+            "scene": 1.061553364057553,
+            "calc": 1.0617358457859012,
+            "bintrees": 1.5655989191285133,
+            "respond": 1.2969943880018615,
+            "blur": 1.1050880859094632
+          }
+        }
+      }
+    },
+    {
+      "name": "env_record_file_exists",
+      "passed": true,
+      "evidence": "/Volumes/GXF-Q-8T/kense/klang/bench/ENV_RECORD.json"
+    },
+    {
+      "name": "env_record_has_tool_versions",
+      "passed": true,
+      "evidence": {
+        "k": "k v0.2.1-1-gcfe39a8 (runtime 5bcb926dbbed)",
+        "cc": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+        "cxx": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+        "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+      }
+    },
+    {
+      "name": "env_record_has_host_and_lock",
+      "passed": true,
+      "evidence": {
+        "cpu": "Apple M6",
+        "os": "macOS 27.2.1",
+        "host_lock": {
+          "frequency_locked": false,
+          "turbo_disabled": false,
+          "cores_pinned": false,
+          "reason": "macOS exposes no user-level CPU frequency, turbo or affinity control",
+          "pmset_g": "System-wide power settings:\nCurrently in use:\n standby              0\n Sleep On Power Button 1\n autorestartatconnect 0\n autorestart          0\n powernap             1\n networkoversleep     0\n disksleep            10\n sleep                1 (sleep prevented by powerd, aster, coreaudiod, aster, aster, UURemote)\n ttyskeepawake        1\n displaysleep         10\n tcpkeepalive         1\n lowpowermode         0\n womp                 1",
+          "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+          "perflevel0": "2",
+          "perflevel1": "4",
+          "perflevel0_name": "Super",
+          "perflevel1_name": "Performance",
+          "background_load_1m": 5.56982421875
+        }
+      }
+    },
+    {
+      "name": "k_built_with_cordis_off",
+      "passed": true,
+      "evidence": {
+        "cmake_cache_values": {
+          "CMAKE_BUILD_TYPE": "Release",
+          "K_BUILTIN_INSTALLED_ONLY": "OFF",
+          "K_BUILTIN_LIBS": "",
+          "K_ENABLE_CORDIS": "OFF",
+          "K_EXTENSIONS": ""
+        },
+        "doctor": "[  ok] compiler          k v0.2.1-1-gcfe39a8 (runtime 5bcb926dbbed, pure core) at /Volumes/GXF-Q-8T/kense/klang/build-release/k",
+        "cordis_symbol_count": 0,
+        "pure_core": true
+      }
+    },
+    {
+      "name": "gate_self_test_detected_injection",
+      "passed": true,
+      "evidence": {
+        "gate_self_test": {
+          "workload": "strlist",
+          "injected_lang": "k",
+          "injected_variant": "strlist.k",
+          "gate_detected": true,
+          "voided": [
+            "k:strlist.k"
+          ]
+        },
+        "status": "VOIDED",
+        "injected_variant_voided": true
+      }
+    },
+    {
+      "name": "independent_recheck_same_output_hash",
+      "passed": true,
+      "evidence": {
+        "recheck_file": "/Volumes/GXF-Q-8T/kense/klang/bench/gen/paired_eval_recheck/results_current.json",
+        "ratios_A_B": [
+          {
+            "id": "sum",
+            "rust_over_k": [
+              1.038261146682407,
+              1.0544683630232914
+            ],
+            "cpp_over_k": [
+              0.9840032083584634,
+              0.9750504631071714
+            ]
+          },
+          {
+            "id": "push",
+            "rust_over_k": [
+              1.010006383382614,
+              1.0184386780713173
+            ],
+            "cpp_over_k": [
+              0.9436248641375943,
+              0.9756231743577622
+            ]
+          },
+          {
+            "id": "strlist",
+            "rust_over_k": [
+              1.0716667017912422,
+              1.08925514422234
+            ],
+            "cpp_over_k": [
+              0.9246466995280848,
+              0.9436857074968082
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "checked_at": "2026-12-01 08:33:35 +0800",
+  "results_file": "/Volumes/GXF-Q-8T/kense/klang/bench/results_current.json"
+}
