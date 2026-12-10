@@ -93,6 +93,7 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
         "extensions/cordis/k_cordis_lsp_test",
         "extensions/cordis/k_cordis_static_test", "extensions/cordis/k_cordis_native_test",
         "extensions/cordis/k_cordis_unit_test", "extensions/cordis/k_cordis_host_test",
+        "extensions/cordis/k_cordis_graph_test",
     ]
     candidates = [build_dir / f"{name}{ext}" for name in base_names for ext in ("", ".exe")]
     for p in candidates:

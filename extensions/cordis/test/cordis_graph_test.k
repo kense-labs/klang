@@ -46,6 +46,36 @@ fn test_sha256() {
     h.clear();
     cordis_graph::sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", h);
     check(eq(h[..], "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"), "sha256 448-bit");
+
+    let message = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu";
+    var streaming = cordis_graph::Sha256State {};
+    cordis_graph::sha256_add(streaming, message[..13]);
+    cordis_graph::sha256_add(streaming, message[13..80]);
+    cordis_graph::sha256_add(streaming, message[80..]);
+    h.clear();
+    cordis_graph::sha256_finish(streaming, h);
+    check(eq(h[..], "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"), "sha256 split blocks");
+}
+
+fn test_path_and_json() {
+    var out: u8[>..] = [];
+    cordis_graph::normalize_forward("C:\\sdk\\.\\packages\\..\\bin", out);
+    check(eq(out[..], "C:/sdk/bin"), "normalize drive path");
+    out.clear();
+    cordis_graph::normalize_forward("//server/share/child/../artifacts", out);
+    check(eq(out[..], "//server/share/artifacts"), "normalize UNC path");
+    out.clear();
+    cordis_graph::json_quote(out, "é中🙂\n");
+    check(eq(out[..], "\"é中🙂\\n\""), "quote valid UTF-8");
+    out.clear();
+    let controls: u8[3] = [8, 12, 1];
+    cordis_graph::json_quote(out, controls);
+    check(eq(out[..], "\"\\b\\f\\u0001\""), "quote control bytes");
+    out.clear();
+    let invalid: u8[9] = [0xc0, 0x80, 0xed, 0xa0, 0x80, 0xf4, 0x90, 0x80, 0x80];
+    cordis_graph::json_quote(out, invalid);
+    check(eq(out[..], "\"\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\""),
+        "replace malformed UTF-8 bytes");
 }
 
 fn clean_dir(dir: const u8[:]) {
@@ -67,6 +97,7 @@ fn clean_dir(dir: const u8[:]) {
 
 fn main() {
     test_sha256();
+    test_path_and_json();
 
     var td: u8[>..] = [];
     check(temp_dir(td), "temp_dir");

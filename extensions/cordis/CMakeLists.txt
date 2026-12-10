@@ -228,6 +228,12 @@ if(K_BUILD_CORDIS_TESTS)
 
     add_test(NAME cordis_graph_k COMMAND "${_cordis_k_exe}" run --offline "${CORDIS_TEST_DIR}/cordis_graph_test.k")
     set_tests_properties(cordis_graph_k PROPERTIES TIMEOUT 60)
+    if(K_ENABLE_COVERAGE)
+        cordis_add_k_exe(k_cordis_graph_test_build k_cordis_graph_test
+            "${CORDIS_TEST_DIR}/cordis_graph_test.k" ${_cordis_graph_deps})
+        add_test(NAME cordis_graph_native COMMAND "${k_cordis_graph_test_build_FILE}")
+        set_tests_properties(cordis_graph_native PROPERTIES TIMEOUT 60)
+    endif()
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
