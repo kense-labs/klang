@@ -10593,6 +10593,8 @@ R"KRT(K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t
     while (off < argv.len) {
         int64_t end = off;
         while (end < argv.len && argv.data[end] != 0) end++;
+        /* Match k_os_parse_argv: the optional final empty field is a sentinel. */
+        if (end == off && off + 1 == argv.len) break;
         if (argc > 0) {
             wchar_t sp = L' ';
             k_win_append_wstr(&cmdline, &clen, &ccap, &sp, 1);

@@ -2858,7 +2858,7 @@ def main():
             r.ok("dap protocol: --debug .debug.json layout map" +
                  (", k dap live session (K frames/locals/globals/ADTs/eval/step/exception)" if ran_dap else ""))
         except (AssertionError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            r.fail("dap protocol", str(e))
+            r.fail("dap protocol", str(e) or traceback.format_exc())
     r.show_task(dap_protocol)
 
     def copy_elision():

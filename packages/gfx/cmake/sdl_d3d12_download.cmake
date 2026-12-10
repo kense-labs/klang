@@ -1,0 +1,16 @@
+# The pinned SDL revision computes a row offset for each depth slice. Convert
+# the complete row index to bytes when unpacking padded D3D12 readbacks.
+set(source "src/gpu/d3d12/SDL_gpu_d3d12.c")
+set(old "sourcePtr + (sliceIndex * download->height) + (rowIndex * download->alignedBytesPerRow)")
+set(fixed "sourcePtr + (sliceIndex * download->height + rowIndex) * download->alignedBytesPerRow")
+file(READ "${source}" code)
+string(FIND "${code}" "${old}" old_at)
+if(NOT old_at EQUAL -1)
+    string(REPLACE "${old}" "${fixed}" code "${code}")
+    file(WRITE "${source}" "${code}")
+else()
+    string(FIND "${code}" "${fixed}" fixed_at)
+    if(fixed_at EQUAL -1)
+        message(FATAL_ERROR "SDL D3D12 texture readback code has changed. Review the depth stride patch.")
+    endif()
+endif()

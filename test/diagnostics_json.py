@@ -114,7 +114,7 @@ def check_diagnostics_json(exe, base):
 
         # A NUL byte is an error at it rather than the end of the text, and
         # the parse goes on past it.
-        diags, err = both("nul.k", "fn main() {}\0\nfn f() { let x: i64 = ; }\n")
+        diags, err = both("embedded_nul.k", "fn main() {}\0\nfn f() { let x: i64 = ; }\n")
         require([d["line"] for d in diags] == [1, 2] and
                 diags[0]["message"] == "NUL character in source" and diags[0]["col"] == 13,
                 "a NUL byte", err + "\n" + json.dumps(diags))
