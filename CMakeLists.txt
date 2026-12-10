@@ -256,35 +256,11 @@ endif()
 # `bootstrap/k_selfhost.{c,h}` into `k_stage0`, compile the K-authored compiler
 # and toolchain under `src/k/*.k` into Stage-1 `k_selfhost`, and link it directly
 # into `k` and its test executables. Cross-builds may pass `-DK_BOOTSTRAP_EXE`.
-function(k_configure_selfhost target)
-    # Unoptimized generated C gives recursive compiler passes much larger
-    # frames. Keep debug symbols and optimize these two translation units so
-    # the compiler can process the same inputs in Debug and Release builds.
-    if(MSVC)
-        target_compile_options(${target} PRIVATE /W0)
-        if(POLICY CMP0184)
-            set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_CHECKS "")
-            target_compile_options(${target} PRIVATE "$<$<CONFIG:Debug>:/O1>")
-        endif()
-    else()
-        target_compile_options(${target} PRIVATE -w "$<$<CONFIG:Debug>:-O1>")
-    endif()
-endfunction()
-
 set(K_BOOTSTRAP_EXE "" CACHE FILEPATH "Optional prebuilt Stage-0 k compiler for compiling src/k/*.k")
 if(K_BOOTSTRAP_EXE)
     set(k_bootstrap_cmd "${K_BOOTSTRAP_EXE}")
     set(k_bootstrap_dep "${K_BOOTSTRAP_EXE}")
 else()
-    add_library(k_stage0_selfhost STATIC bootstrap/k_selfhost.c)
-    set_target_properties(k_stage0_selfhost PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
-    target_compile_definitions(k_stage0_selfhost PRIVATE K_RUNTIME_PRESERVE_STDIO)
-    target_include_directories(k_stage0_selfhost PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap")
-    if(UNIX)
-        target_link_libraries(k_stage0_selfhost PUBLIC m)
-    endif()
-    k_configure_selfhost(k_stage0_selfhost)
-
     add_executable(k_stage0
         src/k_main.c
         src/k_host.c
@@ -431,16 +407,7 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(k_selfhost_gen DEPENDS "${k_selfhost_c}" "${k_selfhost_h}")
-add_library(k_selfhost STATIC "${k_selfhost_c}")
-add_dependencies(k_selfhost k_selfhost_gen)
-set_target_properties(k_selfhost PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
-# The host owns its streams, including stdin while the LSP reader is blocked.
-target_compile_definitions(k_selfhost PRIVATE K_RUNTIME_PRESERVE_STDIO)
-target_include_directories(k_selfhost PUBLIC "${CMAKE_BINARY_DIR}/generated/stage1")
-if(UNIX)
-    target_link_libraries(k_selfhost PUBLIC m)
-endif()
-k_configure_selfhost(k_selfhost)
+add_subdirectory(cmake/selfhost)
 target_link_libraries(k PRIVATE k_selfhost)
 add_dependencies(k k_selfhost_gen)
 

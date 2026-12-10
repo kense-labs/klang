@@ -607,11 +607,12 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
             uint32_t a = k_ld32(s), b = k_ld32(s + n - 4);
             K_MEMCPY(d, &a, 4);
             K_MEMCPY(d + n - 4, &b, 4);
-        } else if (n) {
-            uint8_t a = s[0], b = s[n >> 1], c = s[n - 1];
-            d[0] = a;
-            d[n >> 1] = b;
-            d[n - 1] = c;
+        } else if (n == 3) {
+            K_MEMCPY(d, s, 3);
+        } else if (n == 2) {
+            K_MEMCPY(d, s, 2);
+        } else if (n == 1) {
+            d[0] = s[0];
         }
         return;
     }
@@ -3565,7 +3566,17 @@ static void k_rt_release(void) {
 
 )KRT"
 R"KRT(K_API void k_raw_set_shared_mode(void) {
-#if !defined(_WIN32) && !defined(__wasi__)
+#if defined(_WIN32)
+    static int unload_registered;
+    if (!unload_registered) {
+        /* The CRT runs this at DLL unload. A raw-export caller can unload
+           the library without calling k_exit, while Windows keeps its
+           vectored exception handler registered until it is removed. */
+        if (atexit(k_fault_uninstall) != 0)
+            k_panic("cannot register data stack fault handler cleanup");
+        unload_registered = 1;
+    }
+#elif !defined(__wasi__)
     k_raw_shared_mode = 1;
 #endif
 }

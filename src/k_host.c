@@ -565,6 +565,9 @@ static void k_stack_run_body(KStackRunCtx *c) {
     uintptr_t lim = K_HOST_COMPILER_STACK - K_HOST_STACK_HEADROOM;
     t_k_host_stack_floor = sp > lim ? (sp - lim) : 0;
     c->rc = c->fn(c->arg);
+    kbuf_free(&t_host_reply);
+    kbuf_free(&t_host_out);
+    kbuf_free(&t_host_err);
 }
 
 #ifdef _WIN32

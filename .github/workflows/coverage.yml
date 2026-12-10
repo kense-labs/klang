@@ -30,7 +30,7 @@ jobs:
             cc: clang
             cxx: clang++
           - name: linux
-            os: ubuntu-latest
+            os: ubuntu-24.04
             artifact: coverage-linux
             cc: clang
             cxx: clang++
@@ -195,7 +195,7 @@ jobs:
 
   collect-wasi:
     name: wasm32-wasip1 / compiler coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

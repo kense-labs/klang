@@ -217,6 +217,7 @@ def check_dap_protocol(exe, cc, base):
             r_launch = client.request("launch", {
                 "program": str(main_k),
                 "stopOnEntry": False,
+                "disableASLR": False,
             })
             assert r_launch["success"], f"launch failed: {r_launch}"
             client.wait_event("initialized")
@@ -420,7 +421,11 @@ def check_dap_protocol(exe, cc, base):
         client2 = DapClient([str(exe), "dap"], env=dap_env)
         try:
             assert client2.request("initialize", {"adapterID": "klang"})["success"]
-            assert client2.request("launch", {"program": str(fail_k), "stopOnEntry": False})["success"]
+            assert client2.request("launch", {
+                "program": str(fail_k),
+                "stopOnEntry": False,
+                "disableASLR": False,
+            })["success"]
             client2.wait_event("initialized")
             assert client2.request("configurationDone", {})["success"]
 
