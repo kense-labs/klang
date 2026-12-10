@@ -250,9 +250,13 @@ if(K_BUILD_CORDIS_TESTS)
             "${k_cordis_test_incompatible_FILE}" "${k_cordis_tcp_read_FILE}")
         set_tests_properties(cordis_unit_test PROPERTIES TIMEOUT 60)
 
+        set(_cordis_cli_coverage_dir "")
+        if(K_ENABLE_COVERAGE)
+            set(_cordis_cli_coverage_dir "${CMAKE_BINARY_DIR}/k-bins")
+        endif()
         add_test(NAME cordis_cli_framework COMMAND "${Python3_EXECUTABLE}"
             "${CORDIS_TEST_DIR}/cordis_cli_framework.py" "${_cordis_k_exe}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/cli_demo.k" "${CORDIS_STANDALONE}")
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/cli_demo.k" "${CORDIS_STANDALONE}" ${_cordis_cli_coverage_dir})
         set_tests_properties(cordis_cli_framework PROPERTIES TIMEOUT 120)
 
         cordis_add_k_lib(k_cordis_source_fixture_build k_cordis_source_fixture

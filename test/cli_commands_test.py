@@ -734,6 +734,10 @@ def test_k_update_e2e(td: Path) -> None:
         require(ru_same.returncode == 0 and "already up to date" in ru_same.stdout, ru_same.stdout + ru_same.stderr)
         missing = run_k(["update", "--check", "--version", cur_ver, "--dir", str(td / "missing-install"), *base_args])
         require(missing.returncode == 1 and "cannot verify release asset" in missing.stderr, repr(missing))
+        current_release = run_k(["update", "--check", "--dir", str(same), "--json"],
+                                env={"KLANG_VERSION": cur_ver})
+        require(current_release.returncode == 0 and json.loads(current_release.stdout)["up_to_date"],
+                repr(current_release))
 
         # 3. Full E2E HTTP self-update into a fresh directory + verify upgraded binary runs!
         inst1 = td / "install_http"
@@ -796,9 +800,16 @@ def test_k_update_e2e(td: Path) -> None:
         require(r_nok.returncode == 1 and "did not contain a 'k' executable" in r_nok.stderr, r_nok.stderr)
 
         # Extracted k fails `k version`
+        installed_marker = inst_file / "RELEASE_MARKER.txt"
+        installed_k = inst_file / ("k.exe" if IS_WIN else "k")
+        old_marker = installed_marker.read_bytes()
+        old_binary = installed_k.read_bytes()
         r_brk = run_k(["update", "--version", new_ver, "--base-url", f"{base_http}/dl_brokenk",
-                       "--dir", str(td / "inst_bad4")])
+                       "--dir", str(inst_file)])
         require(r_brk.returncode == 1 and "version' failed after extraction" in r_brk.stderr, r_brk.stderr)
+        require(installed_marker.read_bytes() == old_marker and installed_k.read_bytes() == old_binary,
+                "failed staged executable changed the existing installation")
+        require(not list(td.glob(".k-update-*")), "failed update left a staging directory")
 
         # 404 download failure & empty releases list
         r_404 = run_k(["update", "--version", new_ver, "--base-url", f"{base_http}/missing_dl",
@@ -845,6 +856,11 @@ def test_k_update_e2e(td: Path) -> None:
         require(run_k(["update", "--version", new_ver, "--profile", "bogus"]).returncode == 1, "bad profile")
         require(run_k(["update", "--version", new_ver], env={"KLANG_ARCH": "mips"}).returncode == 1, "bad arch")
         require(run_k(["update", "--bogus"]).returncode == 1, "unknown option")
+        bad_tag = run_k(["update", "--check", "--version", "v9.9.9 invalid", *base_args])
+        require(bad_tag.returncode == 1 and "invalid release tag" in bad_tag.stderr, repr(bad_tag))
+        root_target = run_k(["update", "--check", "--version", new_ver, "--dir", td.anchor, *base_args])
+        require(root_target.returncode == 1 and "cannot be a filesystem root" in root_target.stderr,
+                repr(root_target))
 
         # POSIX tool-fallback coverage: missing curl/wget, missing tar, and wget shim fallback
         if not IS_WIN:

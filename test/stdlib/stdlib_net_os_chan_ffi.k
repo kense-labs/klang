@@ -284,6 +284,22 @@ fn test_os_extended() {
     if has_sym {
         assert(delete_file(l1));
     }
+    var missing_library: u8[>..] = [];
+    missing_library.append(work);
+    missing_library.append("/missing-library");
+    assert(ffi::dlopen(missing_library) == 0);
+    var load_error: u8[>..] = [];
+    ffi::dlerror(load_error);
+    assert(load_error.len > 0);
+    assert(ffi::dlopen_global(missing_library) == 0);
+    load_error.clear();
+    ffi::dlerror(load_error);
+    assert(load_error.len > 0);
+    assert(ffi::dlsym(0, "missing_symbol") == 0);
+    load_error.clear();
+    ffi::dlerror(load_error);
+    assert(load_error.len == 0);
+    ffi::dlclose(0);
     assert(delete_file(f1));
     assert(delete_dir(work));
 
@@ -386,6 +402,46 @@ fn test_os_extended() {
     proc_close(spid);
 }
 
+fn test_ffi_memory_and_sync() {
+    assert(ffi::alloc(0) == 0);
+    let raw = ffi::alloc(16);
+    assert(raw != 0 && ffi::load_u64(raw) == 0);
+    assert(!ffi::write_bytes(0, "x"));
+    assert(ffi::write_bytes(0, ""));
+    assert(ffi::write_bytes(raw, "hello\0"));
+    assert(ffi::cstr(raw) == "hello");
+    ffi::memcpy(raw + 8, raw, 6);
+    assert(ffi::bytes(raw + 8, 5) == "hello");
+    ffi::store_u8(raw, 0);
+    assert(ffi::load_u8(raw) == 0);
+    ffi::store_i32(raw, -23);
+    assert(ffi::load_i32(raw) == -23);
+    ffi::store_u32(raw, 49);
+    assert(ffi::load_u32(raw) == 49);
+    ffi::store_i64(raw, -601);
+    assert(ffi::load_i64(raw) == -601);
+    ffi::store_u64(raw, 714);
+    assert(ffi::load_u64(raw) == 714);
+    ffi::store_f32(raw, 1.25);
+    assert(ffi::load_f32(raw) == 1.25);
+    ffi::store_f64(raw, -2.5);
+    assert(ffi::load_f64(raw) == -2.5);
+    let grown = ffi::realloc(raw, 32);
+    assert(grown != 0 && ffi::load_f64(grown) == -2.5);
+    assert(ffi::realloc(grown, 0) == 0);
+
+    let mutex = ffi::mutex_new();
+    let cond = ffi::cond_new();
+    assert(mutex != 0 && cond != 0);
+    ffi::mutex_lock(mutex);
+    assert(!ffi::cond_timedwait_ms(cond, mutex, 0));
+    ffi::cond_signal(cond);
+    ffi::cond_broadcast(cond);
+    ffi::mutex_unlock(mutex);
+    ffi::cond_free(cond);
+    ffi::mutex_free(mutex);
+}
+
 fn test_tensor_std_json_gaps() {
     // std.k gaps: format_flt_exact carrying past leading 9s, each_split with empty sep, format_replaced with empty old
     var fbuf: u8[>..] = [];
@@ -451,6 +507,7 @@ fn test_tensor_std_json_gaps() {
 
 fn main() {
     test_os_extended();
+    test_ffi_memory_and_sync();
     test_tensor_std_json_gaps();
     let ok = test_net_and_channel().join();
     assert(ok);

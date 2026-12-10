@@ -765,6 +765,7 @@ class TestCoverageReport(unittest.TestCase):
             # classify_file all branches
             self.assertEqual(mod.classify_file("src/runtime/foo.h"), "S3:runtime")
             self.assertEqual(mod.classify_file("src/k/selfhost.k"), "S1:compiler_core")
+            self.assertEqual(mod.classify_file("src/k/compiler/lsp_workspace.k"), "S2:tools_lsp_dap")
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/compiler_extension.h"), "S2:tools_lsp_dap")

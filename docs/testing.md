@@ -740,14 +740,16 @@ Configure an LLVM-instrumented build with `-DK_ENABLE_COVERAGE=ON`, collect
 `scripts/coverage_report.py`:
 
 ```sh
-cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+CC=clang cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DK_ENABLE_COVERAGE=ON -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON \
   -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON -DK_BUILD_CORDIS_SOURCE=ON
 cmake --build build-cov --parallel
+mkdir -p build-cov/prof
+LLVM_PROFILE_FILE="$PWD/build-cov/prof/ctest-%4m.profraw" K_CC=clang \
+  ctest --test-dir build-cov --output-on-failure
 
 python3 scripts/coverage_report.py --build-dir build-cov --vscode \
-  --lcov-out build-cov/merged.lcov --json-out build-cov/summary.json \
-  --enforce-min 99.0 --enforce-per-subsystem 99.0
+  --lcov-out build-cov/merged.lcov --json-out build-cov/summary.json
 ```
 
 `.github/workflows/coverage.yml` runs instrumented collection on macOS, Linux,

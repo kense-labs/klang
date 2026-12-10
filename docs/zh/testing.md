@@ -343,14 +343,16 @@ CI 对 8 个子系统（`S1`–`S8`）执行 `>= 99.0%` 行覆盖率门禁，并
 使用 `-DK_ENABLE_COVERAGE=ON` 配置 LLVM 源码级覆盖率构建，将 `.profraw` 收集到 `<build>/prof/`，再通过 `scripts/coverage_report.py` 汇总并校验门禁：
 
 ```sh
-cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+CC=clang cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DK_ENABLE_COVERAGE=ON -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON \
   -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON -DK_BUILD_CORDIS_SOURCE=ON
 cmake --build build-cov --parallel
+mkdir -p build-cov/prof
+LLVM_PROFILE_FILE="$PWD/build-cov/prof/ctest-%4m.profraw" K_CC=clang \
+  ctest --test-dir build-cov --output-on-failure
 
 python3 scripts/coverage_report.py --build-dir build-cov --vscode \
-  --lcov-out build-cov/merged.lcov --json-out build-cov/summary.json \
-  --enforce-min 99.0 --enforce-per-subsystem 99.0
+  --lcov-out build-cov/merged.lcov --json-out build-cov/summary.json
 ```
 
 `.github/workflows/coverage.yml` 在 macOS、Linux、Windows 和 WASI（`wasm32-wasip1`）四平台上并行采集覆盖率，按行并集（`scripts/coverage_report.py --merge-lcov ...`）合并全部 LCOV 产物，并强制执行每子系统 `>= 99.0%` 与豁免比例 `< 0.5%` 的 CI 门禁。

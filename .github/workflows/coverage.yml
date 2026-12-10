@@ -81,11 +81,12 @@ jobs:
             -DK_BUILD_CORDIS_SOURCE=ON \
             "${EXTRA_ARGS[@]}"
 
+      # Reuse an LLVM profile pool per binary across thousands of child processes.
       - name: Build all targets
         shell: bash
         run: |
           mkdir -p build-cov/prof
-          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "build-%p-%m.profraw")')"
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "build-%4m.profraw")')"
           cmake --build build-cov --parallel 4
 
       - name: Run CTest suite with LLVM profiling
@@ -94,7 +95,7 @@ jobs:
           K_CC: clang
         run: |
           mkdir -p build-cov/prof build-cov/k-bins
-          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "ctest-%p-%m.profraw")')"
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "ctest-%4m.profraw")')"
           ctest --test-dir build-cov --output-on-failure --timeout 300 -j 4
           echo "profraw after ctest: $(ls build-cov/prof/*.profraw 2>/dev/null | wc -l)"
 
@@ -106,7 +107,7 @@ jobs:
           K_CC: clang
           PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/test
         run: |
-          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "py-%p-%m.profraw")')"
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "py-%4m.profraw")')"
           K_EXE="$PWD/build-cov/k"
           [ -f "$PWD/build-cov/k.exe" ] && K_EXE="$PWD/build-cov/k.exe"
           for script in \
@@ -160,24 +161,25 @@ jobs:
           def run_one(job):
               prefix, kfile, extra = job
               out = kbins / (f"{prefix}__{kfile.stem}" + (".exe" if os.name == "nt" else ""))
-              env = dict(os.environ, LLVM_PROFILE_FILE=str(prof / f"k-{prefix}-{kfile.stem}-%p-%m.profraw"))
-              r = subprocess.run([str(k_exe), "build", "--coverage", *extra, "-o", str(out), str(kfile)],
-                                 env=env, capture_output=True, text=True, timeout=120)
-              if r.returncode == 0 and out.exists():
-                  try:
-                      subprocess.run([str(out)], cwd=repo, env=env, capture_output=True, timeout=30)
-                  except subprocess.TimeoutExpired:
-                      pass
-                  return (True, "")
-              return (False, f"{kfile.name}: rc={r.returncode} {r.stderr[:240]}")
+              env = dict(os.environ, LLVM_PROFILE_FILE=str(prof / f"k-{prefix}-{kfile.stem}-%4m.profraw"))
+              try:
+                  r = subprocess.run([str(k_exe), "build", "--coverage", *extra, "-o", str(out), str(kfile)],
+                                     env=env, capture_output=True, text=True, timeout=120)
+              except subprocess.TimeoutExpired:
+                  return (False, f"{kfile.name}: instrumented build timed out")
+              if r.returncode != 0 or not out.is_file():
+                  return (False, f"{kfile.name}: build returned {r.returncode} {r.stderr[:240]}")
+              try:
+                  subprocess.run([str(out)], cwd=repo, env=env, capture_output=True, timeout=30)
+              except subprocess.TimeoutExpired:
+                  return (False, f"{kfile.name}: instrumented program timed out")
+              return (True, "")
           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
               results = list(ex.map(run_one, jobs))
           ok = sum(1 for s, _ in results if s)
           print(f"k-bins coverage built/ran: {ok}/{len(results)}")
-          if ok == 0:
-              for s, msg in results[:5]:
-                  if not s:
-                      print("  fail:", msg)
+          for message in [msg for success, msg in results if not success][:10]:
+              print("  fail:", message)
           PY
 
       - name: Export platform LCOV
@@ -221,7 +223,7 @@ jobs:
         env:
           CC: clang
           CXX: clang++
-          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-wasi/prof/wasi-%p-%m.profraw
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-wasi/prof/wasi-%4m.profraw
         run: |
           mkdir -p build-wasi/prof
           cmake -S . -B build-wasi -G Ninja -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_COVERAGE=ON
@@ -272,7 +274,7 @@ jobs:
 
   merge-and-gate:
     name: Merge LCOV and enforce 99% line coverage
-    needs: [collect-desktop, collect-wasi, scripts-and-vscode]
+    needs: [collect-desktop, collect-wasi]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

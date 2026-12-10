@@ -132,6 +132,8 @@ def classify_file(rel: str) -> str | None:
     if rel.startswith("src/runtime/"):
         return "S3:runtime"
     if rel.startswith("src/k/") and rel.endswith(".k"):
+        if Path(rel).name.startswith("lsp_"):
+            return "S2:tools_lsp_dap"
         if rel == "src/k/selfhost.k" or rel.startswith("src/k/compiler/"):
             return "S1:compiler_core"
         return "S2:tools_lsp_dap"
@@ -149,7 +151,7 @@ def classify_file(rel: str) -> str | None:
             return "S2:tools_lsp_dap"
         return "S1:compiler_core"
     if rel.startswith("extensions/cordis/src/") or rel.startswith("extensions/cordis/compiler/"):
-        if rel.endswith("cordis_lsp_test.cpp"):
+        if Path(rel).stem == "cordis_lsp_test":
             return None
         return "S4:cordis"
     if rel.startswith("extensions/cordis/pkg/") and rel.endswith(".k"):
