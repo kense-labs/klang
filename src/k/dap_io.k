@@ -165,18 +165,17 @@ fn dap_io_pipe_read_msg(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64, body: u8[>..]&
     dap_io_pipe_read_exact(rbuf, rpos, tmp_ptr, length, body)
 }
 
-export raw "klang_dap_client_thread" fn dap_client_thread_entry(_arg: u64) -> u64 {
+export raw "klang_dap_client_thread" fn dap_client_thread_entry(_arg: u64) {
     var raw: u8[>..] = [];
     while lsp_read_framed(raw) {
         dap_io_push_item(1, raw[..]);
     }
     dap_io_push_item(3, "");
-    0
 }
 
-export raw "klang_dap_stderr_thread" fn dap_stderr_thread_entry(_arg: u64) -> u64 {
+export raw "klang_dap_stderr_thread" fn dap_stderr_thread_entry(_arg: u64) {
     let tmp = ffi::alloc(4096);
-    if tmp == 0 { return 0; }
+    if tmp == 0 { return; }
     loop {
         let n = hh_dap_proc_read_stderr(tmp, 4096);
         if n <= 0 { break; }
@@ -195,10 +194,9 @@ export raw "klang_dap_stderr_thread" fn dap_stderr_thread_entry(_arg: u64) -> u6
         ffi::mutex_unlock(g_dap_err_mu);
     }
     ffi::free(tmp);
-    0
 }
 
-export raw "klang_dap_backend_thread" fn dap_backend_thread_entry(_arg: u64) -> u64 {
+export raw "klang_dap_backend_thread" fn dap_backend_thread_entry(_arg: u64) {
     let tmp = ffi::alloc(4096);
     if tmp != 0 {
         var rbuf: u8[>..] = [];
@@ -234,7 +232,6 @@ export raw "klang_dap_backend_thread" fn dap_backend_thread_entry(_arg: u64) -> 
     ffi::cond_broadcast(g_dap_pend_cv);
     ffi::mutex_unlock(g_dap_pend_mu);
     dap_io_push_item(4, "");
-    0
 }
 
 fn dap_io_start_client() {

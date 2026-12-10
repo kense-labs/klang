@@ -3760,9 +3760,9 @@ k_i64 klang_sh_frontend_program(sl_u8 k_export_arg0_131, sl_u8 k_export_arg1_79,
 k_i64 klang_sh_dap_start_backend(sl_u8 k_export_arg0_132);
 void klang_sh_dap_stop(void);
 k_i64 klang_sh_main(sl_u8 k_export_arg0_133);
-k_u64 klang_dap_client_thread(k_u64 k_export_arg0_134);
-k_u64 klang_dap_stderr_thread(k_u64 k_export_arg0_135);
-k_u64 klang_dap_backend_thread(k_u64 k_export_arg0_136);
+void klang_dap_client_thread(k_u64 k_export_arg0_134);
+void klang_dap_stderr_thread(k_u64 k_export_arg0_135);
+void klang_dap_backend_thread(k_u64 k_export_arg0_136);
 void k_sh_lsp_reader(k_u64 k_export_arg0_137);
 void k_sh_prog_ticker(k_u64 k_export_arg0_138);
 #ifdef __cplusplus

@@ -530,7 +530,9 @@ static int64_t k_hh_rename(uint64_t a_addr, int64_t al, uint64_t b_addr, int64_t
 
 /* --- Compiler stack runner (64MB/128MB thread) & stack-floor guard ---------- */
 
-#if !defined(NDEBUG) && (defined(_MSC_VER) || defined(K_COVERAGE_BUILD))
+/* GCC and MSVC Debug builds use more native stack per typechecking call. */
+#if !defined(NDEBUG) && (defined(_MSC_VER) || defined(K_COVERAGE_BUILD) || \
+                        (defined(__GNUC__) && !defined(__clang__)))
 #define K_HOST_COMPILER_STACK ((size_t)128 << 20)
 #else
 #define K_HOST_COMPILER_STACK ((size_t)64 << 20)

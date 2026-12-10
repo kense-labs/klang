@@ -63,7 +63,8 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
         build, diagnostics = invoke("build", "-o", output)
         assert build.returncode == 0 and diagnostics == [], (build, diagnostics)
         program = output / ("program.exe" if os.name == "nt" else "program")
-        assert build.stderr.splitlines()[-1] == b"built " + os.fsencode(program), build
+        last_line = build.stderr.splitlines()[-1]
+        assert last_line.startswith(b"built ") and Path(os.fsdecode(last_line[6:])).samefile(program), build
         assert subprocess.check_output([program], timeout=20).replace(b"\r\n", b"\n") == b"42\n"
         receipt = json.loads((output / "source-build.json").read_text())
         assert receipt["cordis"] == original_graph and receipt["entry"] == "main.k", receipt
@@ -99,12 +100,12 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
         assert failed.returncode and not invalid.exists(), failed
         issue = next(d for d in diagnostics if "unknown_value" in d["message"])
         expected_col = len('"你好" + '.encode("utf-8")) + 1
-        assert (issue["file"], issue["line"], issue["col"]) == (str(source), 2, expected_col), issue
+        assert (Path(issue["file"]), issue["line"], issue["col"]) == (source, 2, expected_col), issue
 
         source.write_text('show\ntwice(21)\n', encoding="utf-8", newline="\n")
         helper.write_bytes(b'fn twice(v: i64) -> i64 { bad_helper }\n')
         failed, diagnostics = invoke("check")
-        assert failed.returncode and any(d.get("file") == str(helper) and "bad_helper" in d["message"]
+        assert failed.returncode and any(Path(d.get("file", "")) == helper and "bad_helper" in d["message"]
                                          for d in diagnostics), (failed, diagnostics)
         helper.write_bytes(b'fn twice(v: i64) -> i64 { v * 2 }\n')
 
