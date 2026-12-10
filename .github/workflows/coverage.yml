@@ -207,12 +207,13 @@ jobs:
       - name: Install Clang, Ninja, Wasmtime and WASI SDK
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm ninja-build curl
-          curl -fsSL https://wasmtime.dev/install.sh | bash
-          echo "$HOME/.wasmtime/bin" >> "$GITHUB_PATH"
-          WASI_VER="25.0"
-          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-${WASI_VER}-x86_64-linux.tar.gz" -o wasi-sdk.tar.gz
-          tar -xzf wasi-sdk.tar.gz
-          echo "WASI_SDK_PATH=$PWD/wasi-sdk-${WASI_VER}-x86_64-linux" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/wasi"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP/wasi"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v29.0.1/wasmtime-v29.0.1-x86_64-linux.tar.xz \
+            | tar -xJ -C "$RUNNER_TEMP/wasi"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi/wasi-sdk-25.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/wasi/wasmtime-v29.0.1-x86_64-linux" >> "$GITHUB_PATH"
 
       - name: Build instrumented compiler and run WASI tests
         env:

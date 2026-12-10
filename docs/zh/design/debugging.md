@@ -39,9 +39,9 @@
 
 状态：第 8 节的全部 6 个步骤均已实现：
 - 第 1 步：`--debug` 在生成的 C 中输出 `#line` 源码行号映射（按 K 语句固定行号，序言与胶水代码重置为 `<k-generated>`），未显式传入 `-O` 时默认采用 `-O0`，保留局部变量，并跳过尾递归与倒计数循环改写（`test/debug_lines.py`）。
-- 第 2–3 步：`k build --debug` 会在可执行文件旁生成 `<exe>.debug.json`（`k --debug --debug-map <path>` 支持独立 C 输出），记录类型布局、紧凑偏移、函数、作用域、局部变量与全局变量（`src/codegen_debugmap.h`）；`k dap`（`src/dap.h`）在标准输入/输出上提供 DAP 代理并驱动 `lldb-dap`，支持直接启动 `.k` 文件自动调试构建、展示 K 调用栈/作用域/局部变量与全局变量、按 K 类型解码值（标量、UTF-8 字符串、切片、定长/限长/可变长/变长数组、结构体、ADT、可选值与引用）、自动跳过 `<k-generated>` 并在运行时检查失败时作为异常暂停（`test/dap_protocol.py`）。VS Code 扩展已接入 `"type": "klang"` 调试配置（`K: Debug` 启动 `k dap`，`noDebug: true` 保持 `K: Run with JIT`）。
-- 第 4 步（监视与悬停表达式）：`k dap` 内置了 K 监视/悬停表达式求值器（`src/dap.h` 中的 `EvalKWatch`），支持带动态索引表达式的 K 路径（`dyn[i]`、`dyn[dyn.len - 1]`）、字面量（十进制/十六进制/二进制整数、浮点、字符串、字符、布尔、`null`、`.Variant`/`Enum.Variant`）、`as` 类型转换、一元运算（`-`、`+`、`!`、`~`、保留可展开子项的 `*` 解引用）、算术/位运算/移位/比较与相等性判断（含 UTF-8 字符串、可选值与 `null`、引用同一性及枚举标签）、短路逻辑 `&&`/`||` 以及括号，其余表达式仍自动改写为 C 名称后回退至 `lldb-dap`（`test/dap_protocol.py`）。
-- 第 5 步（Natvis）：`k --debug --natvis <path>` 基于同一份调试类型表生成 Visual Studio Natvis 可视化器 XML（覆盖切片、定长/限长数组、结构体与固定模式 ADT，`src/codegen_debugmap.h`），MSVC 下的 `k build --debug` 会自动写出 `<exe>.natvis` 并通过 `/NATVIS:` 嵌入 PDB（`test/debug_lines.py`）。
+- 第 2–3 步：`k build --debug` 会在可执行文件旁生成 `<exe>.debug.json`（`k --debug --debug-map <path>` 支持独立 C 输出），记录类型布局、紧凑偏移、函数、作用域、局部变量与全局变量（`src/k/compiler/cg_emit.k`）；`k dap`（`src/k/dap_session.k`）在标准输入/输出上提供 DAP 代理并驱动 `lldb-dap`，支持直接启动 `.k` 文件自动调试构建、展示 K 调用栈/作用域/局部变量与全局变量、按 K 类型解码值（标量、UTF-8 字符串、切片、定长/限长/可变长/变长数组、结构体、ADT、可选值与引用）、自动跳过 `<k-generated>` 并在运行时检查失败时作为异常暂停（`test/dap_protocol.py`）。VS Code 扩展已接入 `"type": "klang"` 调试配置（`K: Debug` 启动 `k dap`，`noDebug: true` 保持 `K: Run with JIT`）。
+- 第 4 步（监视与悬停表达式）：`k dap` 内置了 K 监视/悬停表达式求值器（`src/k/dap_eval.k`），支持带动态索引表达式的 K 路径（`dyn[i]`、`dyn[dyn.len - 1]`）、字面量（十进制/十六进制/二进制整数、浮点、字符串、字符、布尔、`null`、`.Variant`/`Enum.Variant`）、`as` 类型转换、一元运算（`-`、`+`、`!`、`~`、保留可展开子项的 `*` 解引用）、算术/位运算/移位/比较与相等性判断（含 UTF-8 字符串、可选值与 `null`、引用同一性及枚举标签）、短路逻辑 `&&`/`||` 以及括号，其余表达式仍自动改写为 C 名称后回退至 `lldb-dap`（`test/dap_protocol.py`）。
+- 第 5 步（Natvis）：`k --debug --natvis <path>` 基于同一份调试类型表生成 Visual Studio Natvis 可视化器 XML（覆盖切片、定长/限长数组、结构体与固定模式 ADT，`src/k/compiler/cg_emit.k`），MSVC 下的 `k build --debug` 会自动写出 `<exe>.natvis` 并通过 `/NATVIS:` 嵌入 PDB（`test/debug_lines.py`）。
 - 第 6 步（JIT 调用栈回溯）：`cmake/libtcc.cmake` 为内存运行模式启用了 `CONFIG_TCC_BACKTRACE`（无需 `bt-exe.o`/`bt-log.o` 或 Windows SDK 头文件）；`k run --debug` 传入 `-bt64`，将 TinyCC 的符号/行号帧映射回 K 函数名与 `.k` 源码行，在运行时检查失败（`k_fail`/`k_panic`）与原生崩溃时均输出 K 调用栈回溯，同时保持 K 自身的数据栈溢出处理程序优先执行且不改变发布模式 `k run` 的零开销行为（`test/debug_lines.py`）。
 
 研究笔记，2026 年 11 月。核心问题是：鉴于编译器输出的是 C 代码，如何在 VS Code 及其他编辑器中调试 K 程序——默认情况下，调试器看到的是这些 C 代码，使用的是 C 名称和 C 类型。本文对比了三种方案。方案 A 向 C 编译器的调试信息中写入 K 的源码行号与名称，并将调试工作交给本就支持调试适配器协议（Debug Adapter Protocol，DAP）的原生调试器，在其中通过可视化器展示 K 值。方案 B 在编译器中内置一个调试器 `k dap`，由它自行运行程序并以 K 的语义进行展示。方案 C（已在某个分支上的原型中实现）同样是一个 `k dap`，但它位于 LLDB 的适配器前端之前：由 LLDB 运行程序，编译器适配器则将 LLDB 上报的内容转换为 K 的视图。第 3 节为方案 A，第 5 节为方案 B，第 6 节为方案 C，第 7 节对三者进行对比，第 8 节给出推荐方案与构建顺序。
@@ -269,19 +269,19 @@ JIT 会拒绝启动线程的程序（TinyCC 无法处理线程局部存储；[ji
 <a id="6-option-c-k-dap-in-front-of-lldb-dap"></a>
 ## 6. 方案 C：位于 lldb-dap 前端之前的 `k dap`
 
-某个代码分支上的原型实现了该方案（`pdoane/klang`，`dap-prototype` 分支，提交 `190a9e6a` 与 `4f2c161e`，2026 年 11 月）。该原型中的 `#line` 映射提供了源码级调试的基础部分。本节按代码实现描述该原型；编写本笔记时并未实际编译或运行它。
+该方案始于 2026 年 11 月的 `dap-prototype` 分支，现由仓库内的 `k dap` 实现。编译器生成的 `#line` 映射提供源码级调试行号。
 
 <a id="61-shape"></a>
 ### 6.1 形态
 
-`k dap` 像 `k lsp` 一样通过 stdin 和 stdout 通信 DAP，同时将 `lldb-dap` 作为子进程启动，并反过来与其通过 DAP 通信（`src/dap.h`，约 1,400 行）。当启动目标是一个 `.k` 文件时，它会先对其执行 `k build --debug -O0`，再用 `lldb-dap` 启动生成的可执行文件。LLDB 负责设置断点（利用 `#line` 信息）、运行、单步、停止、栈展开以及读取内存。适配器自行应答 `stackTrace`、`scopes`、`variables`、`threads`、`evaluate` 和 `exceptionInfo`，并补充处理 `setFunctionBreakpoints`，在编辑器看到任何停止事件之前先由适配器检查一遍；其余所有请求和事件则原样透传。适配器依次通过 `--lldb-dap`、`K_LLDB_DAP`、macOS 上的 `xcrun` 或 `PATH` 查找 `lldb-dap`。
+`k dap` 像 `k lsp` 一样通过 stdin 和 stdout 通信 DAP，同时将 `lldb-dap` 作为子进程启动，并反过来与其通过 DAP 通信（`src/k/dap_session.k` 和 `src/k/dap_io.k`）。当启动目标是一个 `.k` 文件时，它会先对其执行 `k build --debug -O0`，再用 `lldb-dap` 启动生成的可执行文件。LLDB 负责设置断点（利用 `#line` 信息）、运行、单步、停止、栈展开以及读取内存。适配器自行应答 `stackTrace`、`scopes`、`variables`、`threads`、`evaluate` 和 `exceptionInfo`，并补充处理 `setFunctionBreakpoints`，在编辑器看到任何停止事件之前先由适配器检查一遍；其余所有请求和事件则原样透传。适配器依次通过 `--lldb-dap`、`K_LLDB_DAP`、macOS 上的 `xcrun` 或 `PATH` 查找 `lldb-dap`。
 
 与方案 A 相比，底层的调试器是同一个，但关于 K 的知识放在了调试器前端之前而非调试器内部，编辑器直接与编译器对话。与方案 B 相比，协议服务器和值打印器是同样的思路，但生成的 C 代码里没有任何用来让程序停下来的逻辑：停止完全由 LLDB 负责。
 
 <a id="62-the-debug-map"></a>
 ### 6.2 调试映射表
 
-`k build --debug` 会在构建目录下写出 `<program>.debug.json`（`src/codegen_debugmap.h`）：
+`k build --debug` 会在构建目录下写出 `<program>.debug.json`（`src/k/compiler/cg_emit.k`）：
 
 * 对每种类型：记录其种类，以及定长时的大小。包括以下种类：整数（含符号性或 varint）、浮点数、布尔值、结构体（字段及填充字节）、ADT（标签大小与各变体）、切片、数组（定长、有限长、变长或可变长）以及引用（可选、胖引用、自相对或池相对）。
 * 对每个 C 函数：记录对应的 K 函数名及其局部变量——K 名称、C 左值表达式、声明行号、所在语句块结束行号、类型、是否以捕获指针形式传入，以及根结构体的组成部分。具名常量附带其常量值。
@@ -300,7 +300,7 @@ JIT 会拒绝启动线程的程序（TinyCC 无法处理线程局部存储；[ji
 * **检查失败**会以异常形式停下——通过适配器始终在运行时 `k_fail` 上设置的函数断点实现，附带检查失败消息及出错的 K 行号。
 * **调试控制台**在内存上求值一个小型的 K 表达式子集：作用域内名称、字段访问、索引、`.len`、算术运算（包含 K 的欧几里得取模 `%`）、比较运算以及 `&&` 和 `||`。不支持调用函数。
 
-`test/dap_protocol.py` 从测试套件中驱动适配器，测试夹具位于 `test/dap/`，在任何安装了 `lldb-dap` 的环境中运行。它校验断点、名称与值、跳过生成代码、线程、`return … from` 以及检查失败。
+`test/dap_protocol.py` 在 Windows、Linux 和 macOS 上生成调试映射，并调用 `test/dap_mock.py` 验证协议请求、内存值解码、监视表达式和 `.k` 启动目标的自动构建。运行环境有可用的 `lldb-dap` 时，测试还会验证真实断点、调用栈、变量值、单步执行和运行时检查异常。
 
 <a id="64-what-it-depends-on"></a>
 ### 6.4 它的依赖项
@@ -314,7 +314,7 @@ JIT 会拒绝启动线程的程序（TinyCC 无法处理线程局部存储；[ji
 
 上述每一点都依赖于特定版本的 `lldb-dap`，而方案 A 依赖的是调试器公开文档化的格式化器接口。此外，有几项内存布局事实也硬编码在适配器而非映射表中：可变长数组的长度位于基址之后 8 字节处、运行时定长有限数组的两个 `u32` 计数、栈帧对象尾部位于其 C 结构体末尾前 16 字节处、队列节点的 16 字节头部。代码生成器若修改其中任何一项都会破坏适配器，而只有覆盖到该结构的测试夹具才能发现问题。
 
-底层唯一的调试器是 LLDB。Microsoft 的调试器仅授权给 Microsoft 自家编辑器使用（第 3.4 节），这导致无法在其他编辑器里把它放在 `k dap` 后面，在 VS Code 里同样存疑，因此 Visual Studio 和 `cppvsdbg` 都无法获得 K 视图。在 Windows 上，适配器靠 `lldb-dap` 读取 MSVC 构建生成的 PDB 或 clang 构建生成的调试信息；`lldb-dap.exe` 随 Visual Studio 的 LLVM 组件一同提供。原型中的路径处理假设分隔符为 `/`，且套件测试只在 macOS 或 `PATH` 中有 `lldb-dap` 的环境下运行，因此看起来尚未在 Windows 上实际跑通。
+底层调试器是 LLDB。Visual Studio 和 `cppvsdbg` 可通过第 3.3 节的 Natvis 查看 K 值。在 Windows 上，适配器通过 `lldb-dap` 读取 MSVC 构建生成的 PDB 或 Clang 构建生成的调试信息。运行 `k dap --probe` 可以查看 K 能启动的调试适配器。
 
 <a id="65-what-it-cannot-do"></a>
 ### 6.5 无法做到的事
