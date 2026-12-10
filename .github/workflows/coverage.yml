@@ -1,7 +1,6 @@
 # Unified coverage workflow (macOS, Linux, Windows and WASI compiler paths).
-# Collects LLVM source-based coverage on each OS (covering OS-specific #ifdef
-# branches in src/runtime/*, src/toolchain.h, src/process.cpp, packages/*, and
-# extensions/cordis/*), merges all LCOV artifacts by line union, and enforces
+# Collects LLVM source-based coverage on each OS, including the self-hosted
+# compiler, Cordis, and platform-specific runtime paths. Merges LCOV by line union and enforces
 # >= 99.0% line coverage across every subsystem plus < 0.5% exemption cap.
 name: Coverage (99% Gate)
 
@@ -19,7 +18,7 @@ jobs:
   collect-desktop:
     name: ${{ matrix.name }} / LLVM coverage
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +83,10 @@ jobs:
 
       - name: Build all targets
         shell: bash
-        run: cmake --build build-cov --parallel 4
+        run: |
+          mkdir -p build-cov/prof
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "build-%p-%m.profraw")')"
+          cmake --build build-cov --parallel 4
 
       - name: Run CTest suite with LLVM profiling
         shell: bash
@@ -93,7 +95,7 @@ jobs:
         run: |
           mkdir -p build-cov/prof build-cov/k-bins
           export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "ctest-%p-%m.profraw")')"
-          ctest --test-dir build-cov --output-on-failure -j 4
+          ctest --test-dir build-cov --output-on-failure --timeout 300 -j 4
           echo "profraw after ctest: $(ls build-cov/prof/*.profraw 2>/dev/null | wc -l)"
 
       - name: Run Python compiler, LSP, DAP and runtime suites
@@ -298,6 +300,7 @@ jobs:
           --enforce-per-subsystem 99.0
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('merged-all-os-summary.json') != '' }}
         with:
           name: merged-coverage-report
           path: |

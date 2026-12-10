@@ -327,12 +327,12 @@ CI 使用四个作业来覆盖这些配置，而不必测试平台、sanitizer�
 <a id="source-based-coverage-and-99-gate"></a>
 ## 源码级覆盖率与 99% 门禁
 
-仓库对全部 8 个子系统（`S1`–`S8`）执行真实无水分的 `>= 99.0%` 行覆盖率门禁，并将 `K_UNREACHABLE` / `LCOV_EXCL_*` 豁免标记占比严格控制在 `< 0.5%` 以内：
+CI 对 8 个子系统（`S1`–`S8`）执行 `>= 99.0%` 行覆盖率门禁，并将 `K_UNREACHABLE` / `LCOV_EXCL_*` 豁免标记占比严格控制在 `< 0.5%` 以内：
 
 | 子系统 | 覆盖范围 | 主要测试套件 |
 |---|---|---|
-| `S1:compiler_core` | `src/` 编译器前端、类型检查、优化器、BCE 与 C 代码生成 | `test/run_tests.py`、`test/core_unit_test.cpp`、`test/compiler_core_cov_test.py` |
-| `S2:tools_lsp_dap` | `src/` LSP、DAP、格式化、构建驱动、缓存、包管理与工具链 | `test/tools_coverage.py`、`test/dap_mock.py`、`test/lsp_coverage.py`、`test/lsp_protocol.py` |
+| `S1:compiler_core` | `src/k/compiler/`、`src/k/selfhost.k`、`src/*.c` 编译器前端、类型检查、优化器、BCE 与 C 代码生成 | `test/run_tests.py`、`test/core_unit_test.c`、`test/compiler_core_cov_test.py` |
+| `S2:tools_lsp_dap` | `src/k/` LSP、DAP、格式化、构建驱动、缓存、包管理与工具链 | `test/tools_coverage.py`、`test/dap_mock.py`、`test/lsp_coverage.py`、`test/lsp_protocol.py`、`test/cli_commands_test.py` |
 | `S3:runtime` | `src/runtime/` JIT、原生 Release/Debug 运行时、异步任务、线程与 OS I/O | `test/runtime_unit_test.c`、`test/runtime/*.k`、`k build --coverage` |
 | `S4:cordis` | `extensions/cordis/` 依赖图解析器、宿主、TCP 与源码转换 | `extensions/cordis/test/cordis_unit_test.k`、`cordis_*` CTests |
 | `S5:stdlib_k` | `stdlib/*.k`（通过 `k build --coverage` 与 `#line` 映射回 `.k` 源码） | `test/stdlib/*.k`、`test/codegen/tensor_views.k` |
@@ -354,3 +354,5 @@ python3 scripts/coverage_report.py --build-dir build-cov --vscode \
 ```
 
 `.github/workflows/coverage.yml` 在 macOS、Linux、Windows 和 WASI（`wasm32-wasip1`）四平台上并行采集覆盖率，按行并集（`scripts/coverage_report.py --merge-lcov ...`）合并全部 LCOV 产物，并强制执行每子系统 `>= 99.0%` 与豁免比例 `< 0.5%` 的 CI 门禁。
+
+纯 K 编译器、工具链和 Cordis 的行覆盖率通过生成 C 的 `#line` 映射回 K 源码。同一 K 源码行在多个二进制或平台上执行时只计一次。达到覆盖率门槛前，CI 仍会上传合并报告，报告中列出未覆盖的源码行。

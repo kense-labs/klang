@@ -739,8 +739,7 @@ class TestCoverageReport(unittest.TestCase):
                 self.assertEqual(code, 0, err)
 
             with mock.patch.object(mod, "collect_cov_objects", return_value=[]), \
-                 mock.patch.object(mod, "merge_and_export_llvm", return_value={}), \
-                 mock.patch.object(mod, "collect_k_source_coverage", return_value={}):
+                 mock.patch.object(mod, "merge_and_export_llvm", return_value={}):
                 code, _, err = run_main_cli(mod, [*gate_args, "--build-dir", str(root)])
             self.assertEqual(code, 1)
             self.assertIn("has no owned executable lines", err)
@@ -765,7 +764,7 @@ class TestCoverageReport(unittest.TestCase):
 
             # classify_file all branches
             self.assertEqual(mod.classify_file("src/runtime/foo.h"), "S3:runtime")
-            self.assertIsNone(mod.classify_file("src/k/selfhost.k"))
+            self.assertEqual(mod.classify_file("src/k/selfhost.k"), "S1:compiler_core")
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/compiler_extension.h"), "S2:tools_lsp_dap")
@@ -801,7 +800,7 @@ class TestCoverageReport(unittest.TestCase):
                 bdir / "k",
                 bdir / "k_core_unit_test",
                 bdir / "extensions" / "cordis" / "libk_cordis_host.dylib",
-                bdir / "extensions" / "cordis" / "libk_cordis_test_skip.dylib",
+                bdir / "extensions" / "cordis" / "libk_cordis_test_fixture.dylib",
                 bdir / "k_home" / "build" / "runtime" / "r1" / "k_runtime.o",
                 bdir / "k_home" / "build" / "runtime" / "r1" / "k_runtime.obj",
             ]:
@@ -813,7 +812,7 @@ class TestCoverageReport(unittest.TestCase):
             names = [o.name for o in objs]
             self.assertIn("k", names)
             self.assertIn("libk_cordis_host.dylib", names)
-            self.assertNotIn("libk_cordis_test_skip.dylib", names)
+            self.assertIn("libk_cordis_test_fixture.dylib", names)
             self.assertIn("k_runtime.o", names)
             self.assertIn("k_runtime.obj", names)
             self.assertEqual(names.count("prog1"), 1)
@@ -863,39 +862,34 @@ class TestCoverageReport(unittest.TestCase):
                 end_of_record
             """)
 
+            generated = bdir / "generated" / "stage1" / "k_selfhost.c"
+            generated.parent.mkdir(parents=True)
+            generated.write_text(
+                '#line 10 "src/k/compiler/types.k"\nint a;\n'
+                '#line 10\nint b;\n'
+                '#line 1 "<k-generated>"\nint synthetic;\n'
+                '#line 4 "extensions/cordis/pkg/cordis_graph.k"\nint c;\nint d;\n'
+                f'#line 3 "{rp}stdlib/std.k"\nint e;\n'
+                '#line 3 "../../unowned.k"\nint f;\n'
+                '#line 7 "src/k/cli_main.k"\nint g;\n'
+                '#line 0\nint untracked;\n',
+                encoding="utf-8",
+            )
+            mapped_lcov = (
+                f"SF:{generated}\nDA:2,0\nDA:4,5\nDA:6,1\nDA:8,4\nDA:9,0\n"
+                "DA:11,2\nDA:13,1\nDA:15,0\nDA:17,1\nend_of_record\n"
+                f"SF:{generated.with_name('missing-stage1')}/build/prog/missing.c\n"
+                "DA:3,1\nend_of_record\n"
+            )
+
             def fake_llvm_cmd(cmd, **kw):
                 if "export" in cmd:
-                    if "-format=lcov" in cmd:
-                        obj_arg = cmd[3]
-                        if obj_arg.endswith("k"):
-                            return subprocess.CompletedProcess(cmd, 0, lcov_k, "")
-                        if obj_arg.endswith("k_core_unit_test"):
-                            return subprocess.CompletedProcess(cmd, 0, lcov_test, "")
-                        return subprocess.CompletedProcess(cmd, 1, "", "err")
-                    # JSON export for collect_k_source_coverage
-                    gen_c = bdir / "gen.c"
-                    gen_c.write_text(
-                        f'#line 1 "{rp}stdlib/std.k"\nint a = 1;\nint b = 2;\n'
-                        f'#line 5 "{rp}test/other.k"\nint c = 3;\n'
-                        f'#line 1 "/usr/include/x.h"\nint d = 4;\n',
-                        encoding="utf-8",
-                    )
-                    payload = {"data": [{"files": [
-                        {"filename": str(bdir / "k_runtime.c"), "segments": []},
-                        {"filename": str(bdir / "missing.c"), "segments": []},
-                        {"filename": str(gen_c), "segments": [
-                            [2, 1, 2, True, True, False],
-                            [3, 1, 0, True, False, False],
-                            [3, 5, 5, True, False, False],
-                            [4, 1, 0, False, False, True],
-                            [5, 1, 1, True, False, False],
-                            [7, 1, 1, True, False, False],
-                        ]},
-                        {"filename": str(gen_c), "segments": [
-                            [2, 1, 5, True, True, False],
-                        ]},
-                    ]}]}
-                    return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
+                    obj_arg = cmd[3]
+                    if obj_arg.endswith("k"):
+                        return subprocess.CompletedProcess(cmd, 0, lcov_k + mapped_lcov, "")
+                    if obj_arg.endswith("k_core_unit_test"):
+                        return subprocess.CompletedProcess(cmd, 0, lcov_test, "")
+                    return subprocess.CompletedProcess(cmd, 1, "", "err")
                 return subprocess.CompletedProcess(cmd, 0, "", "")
 
             lcov_file = bdir / "out.lcov"
@@ -908,22 +902,13 @@ class TestCoverageReport(unittest.TestCase):
                 self.assertEqual(merged["src/parser.h"]["funcs"]["parse_b"], 3)
                 self.assertEqual(merged["src/parser.h"]["branches"][(10, "0", "1")], 2)
 
-                # collect_k_source_coverage: no profdata -> empty -> ok -> failed export
-                self.assertEqual(mod.collect_k_source_coverage(bdir), {})
-                (bdir / "merged.profdata").write_bytes(b"d")
-                k_cov = mod.collect_k_source_coverage(bdir)
-                self.assertEqual(k_cov["stdlib/std.k"][1], 5)
-                mod.write_lcov(merged, {"stdlib/std.k": {1: 5}, "ignored.txt": {1: 1}}, lcov_file)
-
-            # Empty k-bins & failed llvm-cov export
-            empty_b = tpath / "empty_b"
-            (empty_b / "k-bins").mkdir(parents=True)
-            (empty_b / "merged.profdata").write_bytes(b"d")
-            self.assertEqual(mod.collect_k_source_coverage(empty_b), {})
-            make_executable(empty_b / "k-bins" / "p", "#!/bin/sh\n")
-            with mock.patch.object(mod, "find_llvm_tool", return_value=["llvm-cov"]), \
-                 mock.patch.object(mod, "run_cmd", return_value=subprocess.CompletedProcess([], 1, "", "")):
-                self.assertEqual(mod.collect_k_source_coverage(empty_b), {})
+                self.assertEqual(merged["src/k/compiler/types.k"]["lines"], {10: 5})
+                self.assertEqual(merged["src/k/cli_main.k"]["lines"], {7: 0})
+                self.assertEqual(merged["extensions/cordis/pkg/cordis_graph.k"]["lines"], {4: 4, 5: 0})
+                self.assertEqual(merged["stdlib/std.k"]["lines"], {3: 2})
+                reloaded = mod.merge_lcov_files([lcov_file])
+                self.assertEqual(reloaded["extensions/cordis/pkg/cordis_graph.k"]["lines"], {4: 4, 5: 0})
+                self.assertEqual(reloaded["src/k/cli_main.k"]["lines"], {7: 0})
 
             # merge_lcov_files: missing file error + union of two files
             with self.assertRaises(RuntimeError):
@@ -939,8 +924,11 @@ class TestCoverageReport(unittest.TestCase):
             self.assertEqual(u["src/parser.h"]["branches"][(1, "0", "0")], 2)
 
             # summarize_llvm with skipped files
-            subs, flist = mod.summarize_llvm({"ignored.c": {"lines": {1: 1}, "funcs": {}, "branches": {}}, **u},
-                                             {"ignored.k": {1: 1}, "stdlib/std.k": {1: 1, 2: 0}})
+            subs, flist = mod.summarize_llvm({
+                "ignored.c": {"lines": {1: 1}, "funcs": {}, "branches": {}},
+                "stdlib/std.k": merged["stdlib/std.k"],
+                **u,
+            })
             self.assertIn("S1:compiler_core", subs)
             self.assertIn("S5:stdlib_k", subs)
             self.assertEqual(len(flist), 2)

@@ -60,6 +60,13 @@ set(_cordis_cc_args "")
 if(NOT WIN32 AND CMAKE_C_COMPILER)
     set(_cordis_cc_args --cc "${CMAKE_C_COMPILER}")
 endif()
+if(K_ENABLE_COVERAGE)
+    list(APPEND _cordis_cc_args --coverage)
+    if(WIN32)
+        # k build's LLVM coverage flags use the Clang driver, not cl.exe.
+        list(APPEND _cordis_cc_args --cc clang)
+    endif()
+endif()
 
 function(cordis_add_k_exe target_name out_name source_file)
     set(_out "${CMAKE_CURRENT_BINARY_DIR}/${out_name}${CMAKE_EXECUTABLE_SUFFIX}")

@@ -720,14 +720,14 @@ Benchmarks run separately from CI.
 
 ## Source-based coverage and 99% gate
 
-The repository enforces real, uninflated `>= 99.0%` line coverage across all
+CI requires `>= 99.0%` line coverage across all
 eight subsystems (`S1`–`S8`) with an exemption cap of `< 0.5%` on
 `K_UNREACHABLE` / `LCOV_EXCL_*` annotations:
 
 | Subsystem | Scope | Primary suites |
 |---|---|---|
-| `S1:compiler_core` | `src/` compiler front-end, typechecker, optimizer, BCE, C codegen | `test/run_tests.py`, `test/core_unit_test.cpp`, `test/compiler_core_cov_test.py` |
-| `S2:tools_lsp_dap` | `src/` LSP, DAP, formatter, builder, caches, packages, toolchain | `test/tools_coverage.py`, `test/dap_mock.py`, `test/lsp_coverage.py`, `test/lsp_protocol.py` |
+| `S1:compiler_core` | `src/k/compiler/`, `src/k/selfhost.k`, `src/*.c` compiler front-end, typechecker, optimizer, BCE, C codegen | `test/run_tests.py`, `test/core_unit_test.c`, `test/compiler_core_cov_test.py` |
+| `S2:tools_lsp_dap` | `src/k/` LSP, DAP, formatter, builder, caches, packages, toolchain | `test/tools_coverage.py`, `test/dap_mock.py`, `test/lsp_coverage.py`, `test/lsp_protocol.py`, `test/cli_commands_test.py` |
 | `S3:runtime` | `src/runtime/` JIT, native release/debug runtime, async tasks, threads, OS I/O | `test/runtime_unit_test.c`, `test/runtime/*.k`, `k build --coverage` |
 | `S4:cordis` | `extensions/cordis/` graph resolver, host, TCP and source transforms | `extensions/cordis/test/cordis_unit_test.k`, `cordis_*` CTests |
 | `S5:stdlib_k` | `stdlib/*.k` mapped via `#line` from `k build --coverage` binaries | `test/stdlib/*.k`, `test/codegen/tensor_views.k` |
@@ -754,3 +754,8 @@ python3 scripts/coverage_report.py --build-dir build-cov --vscode \
 Windows, and WASI (`wasm32-wasip1`), merges all four LCOV files by per-line
 union (`scripts/coverage_report.py --merge-lcov ...`), and enforces the
 `>= 99.0%` per-subsystem gate and `< 0.5%` exemption ceiling.
+
+Coverage for the self-hosted compiler, tools, and Cordis maps back to the
+original K source through generated C `#line` directives. A K source line
+counts once across binaries and platforms. CI uploads the merged report
+with uncovered line numbers even when a threshold fails.

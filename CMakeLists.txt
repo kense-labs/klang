@@ -396,11 +396,16 @@ set(K_SELFHOST_STDLIB_DEPS
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/stage1")
 set(k_selfhost_c "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.c")
 set(k_selfhost_h "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.h")
+set(k_selfhost_coverage_args)
+if(K_ENABLE_COVERAGE)
+    # Keep source locations while running the compiler with its normal runtime checks.
+    list(APPEND k_selfhost_coverage_args --debug -D K_DEBUG=0)
+endif()
 add_custom_command(
     OUTPUT "${k_selfhost_c}" "${k_selfhost_h}"
     # K records source names in generated C. Keep them independent of checkout paths.
     COMMAND "${k_bootstrap_cmd}" -o "${k_selfhost_c}" --standalone --header "${k_selfhost_h}"
-            --stdlib stdlib -O2 src/k/selfhost.k
+            --stdlib stdlib -O2 ${k_selfhost_coverage_args} src/k/selfhost.k
     DEPENDS ${k_bootstrap_dep} ${K_SELFHOST_SOURCES} ${K_SELFHOST_STDLIB_DEPS}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Stage-1 self-hosting: compiling src/k/*.k into k_selfhost"
