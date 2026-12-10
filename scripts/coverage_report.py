@@ -4,7 +4,7 @@
 Collects and summarizes source-based coverage across all K repository subsystems:
   S1/S2: src/ (core compiler, LSP, DAP, driver, formatter, packages, cache)
   S3:    src/runtime/ (JIT + native release/debug k_runtime.o + standalone tests)
-  S4:    extensions/cordis/ (standalone, integrated, CPython, QuickJS/TS, ONNX)
+  S4:    extensions/cordis/ (standalone and integrated)
   S5:    stdlib/*.k (mapped via `k build --coverage` #line + llvm-cov)
   S6:    packages/{gfx,physics}/ (owned .k + C wrappers; excludes SDL/Box3D/Nuklear)
   S7:    vscode/src/*.js (all 5 owned files forced into denominator)
@@ -89,9 +89,9 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
     base_names = [
         "k", "k_lsp_test", "k_core_unit_test", "k_runtime_unit_test", "k_packages_unit_test",
         "extensions/cordis/k-cordis", "extensions/cordis/k-cordis-source",
-        "extensions/cordis/k-cordis-ts", "extensions/cordis/k_cordis_lsp_test",
+        "extensions/cordis/k_cordis_lsp_test",
         "extensions/cordis/k_cordis_static_test", "extensions/cordis/k_cordis_native_test",
-        "extensions/cordis/k_cordis_unit_test", "extensions/cordis/k-inference-supervisor",
+        "extensions/cordis/k_cordis_unit_test",
     ]
     candidates = [build_dir / f"{name}{ext}" for name in base_names for ext in ("", ".exe")]
     for p in candidates:

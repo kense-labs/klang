@@ -3093,19 +3093,19 @@ recursive fn tc_check_dot(nid: u32, expected: u32) -> TcVal {
                    (tc_is_class_root(r0) ||
                     (g_tc_vars[r0 as i64].type_id != NO_ID &&
                      tc_type_eq(tc_plain_of(g_tc_vars[r0 as i64].type_id), base_rty))) {
-                    if g_tc_vars[r0 as i64].comps_len == 0 { tc_alloc_root_components_for(r0, base_rty); }
-                    let rv = g_tc_vars[r0 as i64];
-                    if (fi as u32) < rv.comps_len {
-                        let cvid = g_tc_var_ids[(rv.comps_off + (fi as u32)) as i64];
-                        if g_tc_vars[cvid as i64].comp_base != NO_ID &&
-                           tc_type_eq(g_tc_vars[cvid as i64].comp_base, base_rty) {
-                            let pfl: u8 = (ra.flags & RAF_EXACT) | RAF_PROJECTED;
-                            let _ = tc_roots_add_alt(proj, TcRootAlt { root: cvid, from: ra.from, flags: pfl });
-                            pi_r += 1;
-                            continue;
-                        }
-                    }
-                }
+                       if g_tc_vars[r0 as i64].comps_len == 0 { tc_alloc_root_components_for(r0, base_rty); }
+                       let rv = g_tc_vars[r0 as i64];
+                       if (fi as u32) < rv.comps_len {
+                           let cvid = g_tc_var_ids[(rv.comps_off + (fi as u32)) as i64];
+                           if g_tc_vars[cvid as i64].comp_base != NO_ID &&
+                              tc_type_eq(g_tc_vars[cvid as i64].comp_base, base_rty) {
+                               let pfl: u8 = (ra.flags & RAF_EXACT) | RAF_PROJECTED;
+                               let _ = tc_roots_add_alt(proj, TcRootAlt { root: cvid, from: ra.from, flags: pfl });
+                               pi_r += 1;
+                               continue;
+                           }
+                       }
+                   }
                 let _ = tc_roots_add_alt(proj, ra);
                 pi_r += 1;
             }

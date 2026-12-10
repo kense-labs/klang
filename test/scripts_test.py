@@ -628,15 +628,6 @@ class TestPackageRelease(unittest.TestCase):
                 f"demo\textdep\t{extra_lic}\n", encoding="utf-8"
             )
 
-            # Arg errors: --cloud on non-linux, --cc without --cloud
-            with mock.patch.object(sys, "platform", "darwin"):
-                code, _, err = run_main_cli(mod, ["package_release.py", "--out", str(out), "--cloud"])
-                self.assertEqual(code, 2)
-                self.assertIn("requires Linux", err)
-            code, _, err = run_main_cli(mod, ["package_release.py", "--out", str(out), "--cc", "clang"])
-            self.assertEqual(code, 2)
-            self.assertIn("--cc requires --cloud", err)
-
             # Missing k exe error
             code, _, _ = run_main_cli(mod, ["package_release.py", "--build", str(build), "--out", str(out)])
             self.assertIsInstance(code, str)
@@ -704,37 +695,8 @@ class TestPackageRelease(unittest.TestCase):
                 self.assertIn("k help --man failed", code)
             self._make_fake_k(k_exe, man_ok=True)
 
-            # Test --cloud on mocked linux (missing cloud lib -> then success via __main__)
-            cloud_out = tpath / "dist_cloud"
             with mock.patch.object(sys, "platform", "linux"), \
-                 mock.patch.object(subprocess, "run", side_effect=lambda cmd, *a, **kw:
-                                   subprocess.CompletedProcess(cmd, 0, b"", b"")
-                                   if cmd[0] == "cmake" else real_run(cmd, *a, **kw)):
-                code, _, _ = run_main_cli(
-                    mod, ["package_release.py", "--build", str(build), "--out", str(cloud_out),
-                          "--cloud", "--cc", "clang"]
-                )
-                self.assertIsInstance(code, str)
-                self.assertIn("missing cloud library", code)
-
-            def fake_cloud_run(cmd, *a, **kw):
-                if cmd and cmd[0] == "cmake":
-                    p_idx = list(cmd).index("--prefix") + 1
-                    libdir = Path(cmd[p_idx]) / "lib"
-                    libdir.mkdir(parents=True, exist_ok=True)
-                    for libn in ("libk_cordis_application.so", "libk_cordis_tcp_read.so",
-                                 "libk_cordis_onnx.so", "libonnxruntime.so",
-                                 "libonnxruntime_providers_shared.so"):
-                        (libdir / libn).write_bytes(b"ELF")
-                    return subprocess.CompletedProcess(cmd, 0, b"", b"")
-                return real_run(cmd, *a, **kw)
-
-            with mock.patch.object(sys, "platform", "linux"), \
-                 mock.patch.object(subprocess, "run", side_effect=fake_cloud_run), \
-                 mock.patch.object(sys, "argv", [
-                     "package_release.py", "--build", str(build), "--out", str(cloud_out),
-                     "--cloud", "--cc", "clang",
-                 ]), \
+                 mock.patch.object(sys, "argv", ["package_release.py", "--build", str(build), "--out", str(out)]), \
                  contextlib.redirect_stdout(io.StringIO()):
                 runpy.run_path(str((SCRIPTS_DIR / "package_release.py").resolve()), run_name="__main__")
 
@@ -1532,29 +1494,6 @@ class TestReproduceCore(unittest.TestCase):
                 with tarfile.open(deps_dir / "k_box3d.tar.gz", "w:gz") as tf:
                     tf.add(tpath / "src_k_box3d" / "k_box3d-1.0", arcname="k_box3d-1.0")
 
-            # onnx_archive & onnx_sdk (bad digest + valid zip extraction)
-            nupkg = tpath / "onnx.nupkg"
-            with zipfile.ZipFile(nupkg, "w") as zf:
-                zf.writestr("LICENSE", "MIT")
-                zf.writestr("ThirdPartyNotices.txt", "TP")
-                zf.writestr("runtimes/linux-x64/native/libonnxruntime.so", b"SO1")
-                zf.writestr("runtimes/linux-x64/native/libonnxruntime_providers_shared.so", b"SO2")
-                zf.writestr("build/native/include/onnxruntime_c_api.h", "/*h*/")
-                zf.writestr("build/native/include/ignore.txt", "x")
-            with self.assertRaises(mod.ReproductionError):
-                mod.onnx_archive(nupkg, "x64")
-            onnx_hash = mod.file_digest(nupkg)
-            with mock.patch.object(mod, "ONNX_SHA256", onnx_hash):
-                oa = mod.onnx_archive(nupkg, "x64")
-                self.assertEqual(oa["arch"], "x64")
-            sdk_lane = tpath / "onnx_lane"
-            sdk_lane.mkdir()
-            extracted_sdk = mod.onnx_sdk(sdk_lane, oa, 1700000000)
-            self.assertTrue((extracted_sdk / "include" / "onnxruntime_c_api.h").is_file())
-            # Digest mismatch in onnx_sdk
-            with self.assertRaises(mod.ReproductionError):
-                mod.onnx_sdk(tpath / "onnx_bad", {**oa, "sha256": "0" * 64}, 1700000000)
-
             # native_sources (digest mismatch, multi-root error, valid)
             ns_lane = tpath / "ns_lane"
             ns_lane.mkdir()
@@ -1572,13 +1511,13 @@ class TestReproduceCore(unittest.TestCase):
             ns_ok = mod.native_sources(tpath / "ns_ok", arcs, 1700000000)
             self.assertTrue((ns_ok["k_box3d"] / "file.txt").is_file())
 
-            # discover (invalid version, invalid epoch, darwin bundled, linux cloud)
+            # discover (invalid version, invalid epoch, darwin bundled, linux core)
             fake_src = {
                 "commit": "abc", "dirty": False, "epoch": 1700000000, "sha256": "1" * 64,
                 "files": {"hello.txt": {"sha256": mod.file_digest(repo / "hello.txt"), "size": 6, "mode": 0o644, "tracked": True}},
             }
             fake_host = {"arch": "arm64", "sdk": {"path": str(sdk_dir)}, "tools": {"ld": {"path": "/usr/bin/ld"}}}
-            base_args = types.SimpleNamespace(out=tpath / "out", epoch=None, version="bad version!", profile="core", deps=deps_dir, onnx_package=nupkg)
+            base_args = types.SimpleNamespace(out=tpath / "out", epoch=None, version="bad version!", profile="core", deps=deps_dir)
             with mock.patch.object(mod, "source_inputs", return_value=fake_src), \
                  mock.patch.object(mod, "host_inputs", return_value=fake_host):
                 with self.assertRaises(mod.ReproductionError):
@@ -1593,13 +1532,12 @@ class TestReproduceCore(unittest.TestCase):
                      mock.patch.object(mod, "ROOT", repo):
                     disc_b = mod.discover(base_args, {}, "/Dev", "cmake", "ninja")
                     self.assertEqual(disc_b["build"]["options"]["K_BUILTIN_LIBS"], "all")
-                base_args.profile = "cloud"
+                base_args.profile = "core"
                 fake_host_lin = {"arch": "x86_64", "tools": {"ld": {"path": "/usr/bin/ld"}}}
                 with mock.patch.object(sys, "platform", "linux"), \
-                     mock.patch.object(mod, "host_inputs", return_value=fake_host_lin), \
-                     mock.patch.object(mod, "ONNX_SHA256", onnx_hash):
+                     mock.patch.object(mod, "host_inputs", return_value=fake_host_lin):
                     disc_c = mod.discover(base_args, {}, None, "cmake", "ninja")
-                    self.assertEqual(disc_c["build"]["options"]["K_ENABLE_CORDIS"], "ON")
+                    self.assertEqual(disc_c["archive"]["name"], "klang-v1.0.0-linux-x64-core")
 
             # snapshot (real git init/add + digest mismatch)
             snap_dir = tpath / "snap1"
@@ -1615,17 +1553,15 @@ class TestReproduceCore(unittest.TestCase):
             with self.assertRaises(mod.ReproductionError):
                 mod.run_step(tpath / "fail.log", sys.executable, "-c", "import sys; sys.exit(3)", cwd=tpath, env=os.environ)
 
-            # package_lane & smoke_lane across core (macOS), bundled (macOS), and cloud (Linux)
-            for profile in ("core", "bundled", "cloud"):
-                lane_parent = tpath / f"run_{profile}"
+            # package_lane & smoke_lane across core (macOS and Linux) and bundled (macOS)
+            for profile, is_mac in (("core", True), ("bundled", True), ("core", False)):
+                lane_parent = tpath / f"run_{profile}_{is_mac}"
                 lane_parent.mkdir()
                 lane = lane_parent / "a"
-                is_mac = profile != "cloud"
                 inputs = {
                     "profile": profile,
                     "source": {"files": fake_src["files"]},
                     "native_archives": arcs if profile == "bundled" else {},
-                    "onnx_archive": oa if profile == "cloud" else None,
                     "host": {
                         "arch": "arm64" if is_mac else "x86_64",
                         **({"sdk": {"path": str(sdk_dir)}} if is_mac else {}),
@@ -1650,7 +1586,7 @@ class TestReproduceCore(unittest.TestCase):
                             (staged / "samples").mkdir(parents=True, exist_ok=True)
                             (staged / "samples" / "01_tour.k").write_text("fn main(){}\n", encoding="utf-8")
                             (staged / "k").write_bytes(b"#!/bin/sh\n")
-                            if prof != "cloud":
+                            if is_mac:
                                 (staged / "native-runtime").mkdir(parents=True, exist_ok=True)
                                 (staged / "native-runtime" / f"{mod.MACOS_DEPLOYMENT_TARGET}.o").write_bytes(b"OBJ")
                             if fail_mode == "core_has_pkg":
@@ -1701,7 +1637,7 @@ class TestReproduceCore(unittest.TestCase):
                     self.assertIn("tour_prune", stats)
 
                 # Test error checks in package_lane & smoke_lane
-                if profile == "core":
+                if profile == "core" and is_mac:
                     with mock.patch.object(mod, "snapshot", side_effect=lambda s, *a: s.mkdir()), \
                          mock.patch.object(mod, "run_step", side_effect=make_fake_run_step("core", "core_has_pkg")):
                         with self.assertRaises(mod.ReproductionError):
@@ -1749,17 +1685,9 @@ class TestReproduceCore(unittest.TestCase):
                 code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o1")])
                 self.assertEqual(code, 2)
             with mock.patch.object(sys, "platform", "darwin"):
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "cloud"])
-                self.assertEqual(code, 2)
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "bundled", "--onnx-package", str(nupkg)])
-                self.assertEqual(code, 2)
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--onnx-package", str(nupkg)])
-                self.assertEqual(code, 2)
                 code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--jobs", "0"])
                 self.assertEqual(code, 2)
             with mock.patch.object(sys, "platform", "linux"), mock.patch.object(platform, "machine", return_value="x86_64"):
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "cloud"])
-                self.assertEqual(code, 2)
                 code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "bundled"])
                 self.assertEqual(code, 2)
             with mock.patch.object(sys, "platform", "linux"), mock.patch.object(platform, "machine", return_value="riscv64"):
@@ -1805,7 +1733,7 @@ class TestReproduceCore(unittest.TestCase):
                  mock.patch.object(mod, "discover", return_value=fake_inputs), \
                  mock.patch.object(mod, "package_lane", side_effect=[(fake_stats_a, {"f": 1}), (fake_stats_b, {"f": 1})]), \
                  mock.patch.object(mod, "smoke_lane"):
-                code, _, err_s = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "diff_fail"), "--profile", "cloud", "--onnx-package", str(nupkg), "--serial"])
+                code, _, err_s = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "diff_fail"), "--serial"])
                 self.assertEqual(code, 1)
                 self.assertIn("independent releases differ", err_s)
 
@@ -1987,9 +1915,7 @@ class TestInstallSh(unittest.TestCase):
                 ("Darwin", "arm64", "core", {}, "klang-v0.2.0-macos-arm64-core.tar.gz"),
                 ("Darwin", "x86_64", "default", {"KLANG_ARCH": "x64"}, "klang-v0.2.0-macos-x64.tar.gz"),
                 ("Linux", "x86_64", "default", {}, "klang-v0.2.0-linux-x64.tar.gz"),
-                ("Linux", "x86_64", "cloud", {}, "klang-v0.2.0-linux-x64-cloud.tar.gz"),
-                ("Linux", "aarch64", "default", {}, "klang-v0.2.0-linux-arm64-cloud.tar.gz"),
-                ("Linux", "aarch64", "cloud", {}, "klang-v0.2.0-linux-arm64-cloud.tar.gz"),
+                ("Linux", "aarch64", "default", {}, "klang-v0.2.0-linux-arm64.tar.gz"),
             ]:
                 self._build_release_fixture(fix, asset)
                 inst = tpath / f"inst_{uname_s}_{uname_m}_{prof}"
@@ -2005,8 +1931,8 @@ class TestInstallSh(unittest.TestCase):
                 self.assertTrue((inst / "k").is_file())
 
             # Unsupported profile + invalid profile
-            r = self._run_install_sh(["-v", "v0.2.0", "-p", "cloud"], env={},
-                                     shims={"uname": self._uname_shim("Darwin", "arm64")})
+            r = self._run_install_sh(["-v", "v0.2.0", "-p", "core"], env={},
+                                     shims={"uname": self._uname_shim("Linux", "aarch64")})
             self.assertEqual(r.returncode, 1)
             r = self._run_install_sh(["-v", "v0.2.0", "-p", "bogus"], env={},
                                      shims={"uname": self._uname_shim("Darwin", "arm64")})

@@ -20,7 +20,7 @@
     <g>
     <rect x="668" y="113" width="296" height="72" rx="8" fill="#141413" stroke="#141413" stroke-width="1.15"/>
     <text x="816.0" y="143.0" fill="#FDFCF9" font-size="17" text-anchor="middle" font-weight="700">Optional hosts</text>
-    <text x="816.0" y="165.0" fill="#FDFCF9" font-size="14.5" text-anchor="middle">source driver · TS / app hosts</text>
+    <text x="816.0" y="165.0" fill="#FDFCF9" font-size="14.5" text-anchor="middle">source transforms · app host</text>
     </g>
     <path d="M184 185V247" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <polyline points="180,240 184,247 188,240" fill="none" stroke="#141413" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -77,7 +77,7 @@
     <rect x="668" y="418" width="296" height="96" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
     <text x="816.0" y="449.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">Selected services</text>
     <text x="816.0" y="471.0" fill="#645F56" font-size="14.5" text-anchor="middle">diagnostics · transforms</text>
-    <text x="816.0" y="493.0" fill="#645F56" font-size="14.5" text-anchor="middle">guest engines · TCP / ONNX</text>
+    <text x="816.0" y="493.0" fill="#645F56" font-size="14.5" text-anchor="middle">diagnostics · bounded TCP</text>
     </g>
     <path d="M352 472H336" fill="none" stroke="#645F56" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 5"/>
     <polyline points="343,468 336,472 343,476" fill="none" stroke="#645F56" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>

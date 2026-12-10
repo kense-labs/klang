@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Remove the Cordis inference gateway and its cloud release profile. Linux arm64
+  uses the standard compiler archive.
+- Remove the built-in Python and TypeScript guest adapters and TypeScript project
+  runner. The roadmap focuses on the K compiler, tools, targets, and bounded host I/O.
+
 ## v0.4.1 (2026-12-09)
 
 Compiler soundness, cross-platform release/reproducibility, and deep performance patch release — fixing macOS `x64` TinyCC JIT relocations and Linux `x64`/`arm64` cloud build reproducibility, closing three self-hosted compiler type/lifetime/codegen bugs, and shipping first-principles compiler, native ARM64, formatter, and Cordis performance optimizations with a verified 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2).

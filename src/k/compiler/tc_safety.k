@@ -4144,24 +4144,24 @@ fn tc_map_class_root_to_args(spec_id: u32, alt: TcRootAlt, arg_base: i64, nwritt
                        (tc_is_class_root(ma.root) ||
                         (g_tc_vars[ma.root as i64].type_id != NO_ID &&
                          tc_type_eq(tc_plain_of(g_tc_vars[ma.root as i64].type_id), comp_rty))) {
-                        if g_tc_vars[ma.root as i64].comps_len == 0 {
-                            tc_alloc_root_components_for(ma.root, comp_rty);
-                        }
-                        let mvd = g_tc_vars[ma.root as i64];
-                        if (comp_fi as u32) < mvd.comps_len {
-                            let cv = g_tc_var_ids[(mvd.comps_off + (comp_fi as u32)) as i64];
-                            if g_tc_vars[cv as i64].comp_base == NO_ID ||
-                               tc_type_eq(g_tc_vars[cv as i64].comp_base, comp_rty) {
-                                let _ = tc_roots_add_alt(proj, TcRootAlt {
-                                    root:  cv,
-                                    from:  ma.from,
-                                    flags: (ma.flags & RAF_EXACT) | RAF_PROJECTED,
-                                });
-                                mi += 1;
-                                continue;
-                            }
-                        }
-                    }
+                           if g_tc_vars[ma.root as i64].comps_len == 0 {
+                               tc_alloc_root_components_for(ma.root, comp_rty);
+                           }
+                           let mvd = g_tc_vars[ma.root as i64];
+                           if (comp_fi as u32) < mvd.comps_len {
+                               let cv = g_tc_var_ids[(mvd.comps_off + (comp_fi as u32)) as i64];
+                               if g_tc_vars[cv as i64].comp_base == NO_ID ||
+                                  tc_type_eq(g_tc_vars[cv as i64].comp_base, comp_rty) {
+                                   let _ = tc_roots_add_alt(proj, TcRootAlt {
+                                       root:  cv,
+                                       from:  ma.from,
+                                       flags: (ma.flags & RAF_EXACT) | RAF_PROJECTED,
+                                   });
+                                   mi += 1;
+                                   continue;
+                               }
+                           }
+                       }
                     let _ = tc_roots_add_alt(proj, ma);
                     mi += 1;
                 }

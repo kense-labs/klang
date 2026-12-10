@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.27)
+if(POLICY CMP0184)
+    cmake_policy(SET CMP0184 NEW)
+endif()
 project(klang C)
 
 # One C runtime for the compiler, TinyCC, SDL and the gfx library, and the
@@ -253,6 +256,21 @@ endif()
 # `bootstrap/k_selfhost.{c,h}` into `k_stage0`, compile the K-authored compiler
 # and toolchain under `src/k/*.k` into Stage-1 `k_selfhost`, and link it directly
 # into `k` and its test executables. Cross-builds may pass `-DK_BOOTSTRAP_EXE`.
+function(k_configure_selfhost target)
+    # Unoptimized generated C gives recursive compiler passes much larger
+    # frames. Keep debug symbols and optimize these two translation units so
+    # the compiler can process the same inputs in Debug and Release builds.
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W0)
+        if(POLICY CMP0184)
+            set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_CHECKS "")
+            target_compile_options(${target} PRIVATE "$<$<CONFIG:Debug>:/O1>")
+        endif()
+    else()
+        target_compile_options(${target} PRIVATE -w "$<$<CONFIG:Debug>:-O1>")
+    endif()
+endfunction()
+
 set(K_BOOTSTRAP_EXE "" CACHE FILEPATH "Optional prebuilt Stage-0 k compiler for compiling src/k/*.k")
 if(K_BOOTSTRAP_EXE)
     set(k_bootstrap_cmd "${K_BOOTSTRAP_EXE}")
@@ -265,11 +283,7 @@ else()
     if(UNIX)
         target_link_libraries(k_stage0_selfhost PUBLIC m)
     endif()
-    if(MSVC)
-        target_compile_options(k_stage0_selfhost PRIVATE /W0)
-    else()
-        target_compile_options(k_stage0_selfhost PRIVATE -w)
-    endif()
+    k_configure_selfhost(k_stage0_selfhost)
 
     add_executable(k_stage0
         src/k_main.c
@@ -426,11 +440,7 @@ target_include_directories(k_selfhost PUBLIC "${CMAKE_BINARY_DIR}/generated/stag
 if(UNIX)
     target_link_libraries(k_selfhost PUBLIC m)
 endif()
-if(MSVC)
-    target_compile_options(k_selfhost PRIVATE /W0)
-else()
-    target_compile_options(k_selfhost PRIVATE -w)
-endif()
+k_configure_selfhost(k_selfhost)
 target_link_libraries(k PRIVATE k_selfhost)
 add_dependencies(k k_selfhost_gen)
 

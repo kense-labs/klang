@@ -26,14 +26,11 @@ address-stable data stacks and reclaims their storage at scope exit. K
 uses a C backend to build native and WASI WebAssembly executables. Its
 command-line tool is `k`, and source files use `.k`.
 
-The long-term goal is to make K a first choice for operating system
-components, cloud services, and AI infrastructure. The first production target
-is a cloud inference gateway. A freestanding boot target and a Cordis
-profile for Node.js compatibility are on the roadmap.
+K targets systems tools, hosted services, and native applications with explicit resource management and portable builds.
 
 ## Core architecture
 
-[![K core architecture. The compiler has three execution paths for native builds, WASI command modules, and in-process TinyCC. Cordis selects optional services from a project lock.](docs/diagrams/core-architecture.png)](docs/diagrams/svg/core-architecture.svg)
+[![K core architecture. The compiler has three execution paths for native builds, WASI command modules, and in-process TinyCC. Cordis selects optional services from a project lock.](docs/diagrams/svg/core-architecture.svg)](docs/diagrams/svg/core-architecture.svg)
 
 The compiler—itself **100% self-hosted in K** (`src/k/`) and bootstrapped via a pure C11 seed (`bootstrap/k_selfhost.{c,h}`) with a 3-stage byte-for-byte fixed point—owns K's syntax, types, lifetimes, and checked program representation.
 Native C builds (`--backend=c`, default), WASI command builds, and TinyCC execution share the checker and
@@ -47,23 +44,21 @@ C-ABI extension hook (`src/k/lsp_io.k`, enabled only with `-DK_ENABLE_CORDIS=ON`
 through versioned C-ABI interfaces, and a checked lock ties a selected graph to provider
 versions and tracked inputs. Cordis can be built completely standalone
 (`cmake -S extensions/cordis`, producing the pure-K `k-cordis` CLI and native hosts) or
-integrated into `k` (`-DK_ENABLE_CORDIS=ON`). CPython and QuickJS/TypeScript
-adapters, the TypeScript and future Node.js compatibility profiles, and the ONNX
-inference gateway are optional Cordis components with their own build targets and
-verified graphs—never dependencies of the K compiler or target runtime.
+integrated into `k` (`-DK_ENABLE_CORDIS=ON`). Optional hosts support native diagnostics,
+bounded TCP streams, and queue policies.
 [Architecture notes](docs/architecture.md) ·
 [Cordis design](docs/design/cordis_microkernel.md) ·
 [Cordis CLI framework](docs/cordis_cli.md)
 
 ## Dependencies and context map
 
-[![K dependency map. The CLI and editor share the loader and checker. A WASI host runs WebAssembly build artifacts. Optional hosts compose Cordis services.](docs/diagrams/context-map.png)](docs/diagrams/svg/context-map.svg)
+[![K dependency map. The CLI and editor share the loader and checker. A WASI host runs WebAssembly build artifacts. Optional hosts compose Cordis services.](docs/diagrams/svg/context-map.svg)](docs/diagrams/svg/context-map.svg)
 
 Solid arrows show calls or compiler artifacts. Dashed indigo arrows show Cordis
 selection and service interfaces. Dotted gray arrows show runtime support shared
 with the generated program. The editor overlays unsaved documents and resolves
 packages offline. The optional source driver feeds generated K through the normal
-compiler entry point. The standalone TypeScript runner uses its own Cordis graph.
+compiler entry point.
 A WASI host runs WebAssembly command modules and grants access to resources
 such as preopened directories.
 [Subsystem boundaries](docs/architecture.md#domain-boundaries-in-the-code)
@@ -177,30 +172,15 @@ replacement preserves the active generation.
 [Graph resolution](docs/design/cordis_microkernel.md#resolving-a-provider-graph) ·
 [Service lifecycle](docs/design/cordis_microkernel.md#shared-native-service-lifecycle)
 
-### Guest languages
-
-[![Guest languages. An optional source transform lowers fenced blocks to K, while a separate runner executes TypeScript ESM through locked frontend and QuickJS services.](docs/diagrams/guest-languages.png)](docs/diagrams/svg/guest-languages.svg)
-
-The optional `k-cordis-source` driver transforms fenced `using` blocks into ordinary
-K and typed calls to CPython or QuickJS. The separate `k-cordis-ts` runner selects
-the TypeScript frontend and QuickJS through Cordis and executes local ESM with
-top-level `await`. These adapters and runners are separate build options, not core
-compiler dependencies. Node.js API and npm project compatibility remain roadmap
-work for an optional Cordis profile.
-[Embedded languages](docs/design/embedded_languages.md) ·
-[TypeScript project runner](docs/design/functions_and_typescript_runtime.md#optional-project-runner)
-
 ### Hosted providers
 
-[![Hosted providers. The application host activates bounded TCP and queue-policy services or an ONNX Runtime CPU inference provider.](docs/diagrams/hosted-providers.png)](docs/diagrams/svg/hosted-providers.svg)
+[![Hosted providers. The application host activates bounded TCP streams and queue policies from a verified lock.](docs/diagrams/svg/hosted-providers.svg)](docs/diagrams/svg/hosted-providers.svg)
 
-The optional host activates TCP and queue-policy providers from a verified graph.
-The optional Linux cloud profile adds an inference gateway with a replaceable
-ONNX Runtime CPU provider, bounded admission, and supervised memory-limit recovery.
-The gateway, provider and ONNX Runtime are Cordis deployment components, not K
-core dependencies.
-[Bounded TCP streams](docs/design/cordis_microkernel.md#bounded-tcp-streams) ·
-[Inference gateway](docs/design/cordis_microkernel.md#loopback-inference-gateway)
+The application host activates TCP stream and queue-policy providers from a
+verified graph. Queue capacity supplies backpressure. During replacement, active
+readers and their tasks retain the generation they started with until they drain
+and release it.
+[Bounded TCP streams](docs/design/cordis_microkernel.md#bounded-tcp-streams)
 
 ### Libraries and native packages
 
@@ -233,17 +213,10 @@ mainless top-level scripts with `async fn main()` / top-level `await` /
 `async { ... }` blocks, structured task scopes, cancellable async file/TCP I/O
 and typed channels, C callback gates and cross-thread async bridges, DLPack
 v0.8/v1.0 tensor C ABI interop, and source-level DAP debugging (`k dap`).
-Hosted TCP and CPU inference workloads are reference deployments. WASI command
+Bounded TCP is the reference workload for the Cordis application host. WASI command
 programs run in Wasmtime.
 
-Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis
-references or symbols) and are continuously verified across Linux, macOS,
-Windows, ASan+UBSan, and WASI (`wasm32-wasip1`) with a **Unified 4-OS ≥ 99%
-Source Coverage Gate** (**99.07%** merged LLVM line coverage across
-`S1..S6` — every subsystem `>= 99.0%` — plus **99.69%** VS Code JS `S7`,
-**99.87%** tooling scripts `S8`, and **0.009%** exemption ratio, `< 0.500%`
-cap). The roadmap tracks freestanding boot, wider Node.js compatibility, and
-production operating system, cloud, and AI targets.
+Default builds (`K_ENABLE_CORDIS=OFF`) contain the K core. CI exercises Linux, macOS, Windows and WASI and defines a source line coverage gate for each subsystem.
 [Development roadmap](docs/roadmap.md#milestones) ·
 [Testing & 99% coverage gate](docs/testing.md#source-based-coverage-and-99-gate)
 
@@ -288,12 +261,12 @@ curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/insta
 irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex
 ```
 
-Pass `--version <tag>`, `--profile <default|core|cloud>`, `--dir <path>`, or
+Pass `--version <tag>`, `--profile <default|core>`, `--dir <path>`, or
 `--no-modify-path` (`-Version`, `-InstallDir`, `-NoModifyPath` on PowerShell) to
 customize the install:
 
 ```sh
-# Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
+# Install a specific release with the reproducible macOS arm64 core profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
   sh -s -- --version v0.4.1 --profile core
 
@@ -314,7 +287,7 @@ GitHub Release:
 mise use -g github:kense-labs/klang
 ```
 
-Or define a short `k` alias in `mise.toml` (and optionally pin a `core` / `cloud`
+Or define a short `k` alias in `mise.toml` (and optionally pin a `core`
 asset pattern):
 
 ```toml
@@ -338,11 +311,6 @@ containing `k` on `PATH`. Keep the runtime files beside the executable. On
 Linux, in-process execution needs the development headers for the system C
 library. On macOS it needs the SDK from Xcode or the Command Line Tools.
 [GitHub releases](https://github.com/kense-labs/klang/releases)
-
-Choose the Linux `cloud` archive for the prebuilt Cordis inference gateway
-and ONNX Runtime CPU provider. Supply a model and resolve the provider
-lock with `k-cordis` (or `k cordis`) from the archive.
-[Gateway setup](docs/design/cordis_microkernel.md#loopback-inference-gateway)
 
 ## Run a program
 

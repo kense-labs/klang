@@ -104,8 +104,6 @@ Unified CLI commands (`k run`, `k build`, `k check`, `k fmt`, `k pkg`, `k lsp`) 
 
 [![Cordis lifecycle: graph resolution, lock verification, candidate activation, and generation-pinned requests.](diagrams/svg/cordis.svg)](diagrams/svg/cordis.svg)
 
-[![Guest language adapters lowering fenced using blocks or executing TypeScript ESM via locked Cordis services.](diagrams/svg/guest-languages.svg)](diagrams/svg/guest-languages.svg)
-
 [![Hosted providers activated from project locks with versioned C ABI contracts.](diagrams/svg/hosted-providers.svg)](diagrams/svg/hosted-providers.svg)
 
-Hosts resolve service providers from a verified lockfile, check ABI compatibility before activation, and pin in-flight requests to their generation until completion. See [Cordis microkernel design](design/cordis_microkernel.md) and [Embedded languages](design/embedded_languages.md).
+Hosts resolve service providers from a verified lockfile, check ABI compatibility before activation, and pin in-flight requests to their generation until completion. See [Cordis microkernel design](design/cordis_microkernel.md).

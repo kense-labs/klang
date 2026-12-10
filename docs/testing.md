@@ -58,22 +58,7 @@ starts. It checks that a failed switch preserves the active graph.
 K compiler. It checks a multi-module transform, retained binary artifacts,
 UTF-8 diagnostic mapping, stale locks, ABI rejection, invalid output paths,
 input drift, and concurrent publication to the same directory.
-[Optional build driver](design/embedded_languages.md#optional-build-driver)
-With `K_BUILD_CORDIS_PYTHON=ON`, `cordis_python_guest` exercises a real
-CPython provider and its separately locked runtime bridge. It covers typed
-inputs and results, UTF-8 diagnostics, exceptions, overflow, offline
-builds, and a relocated bundle. [CPython adapter](design/embedded_languages.md#optional-cpython-adapter)
-
-With `K_BUILD_CORDIS_TYPESCRIPT=ON`, `cordis_typescript_guest` checks and
-builds real TypeScript blocks using locked compiler and runtime inputs. It
-covers `enum` lowering, exact BigInt and typed-array conversions, UTF-8 error
-columns, remapped stack lines, and a relocated executable run with an empty
-search path. [TypeScript adapter](design/embedded_languages.md#optional-typescript-adapter)
-`cordis_typescript_project` exercises the separately locked frontend and
-execution services with static and dynamic ESM imports, top-level `await`,
-Promise rejection, mapped dependency errors, and project-root module loading.
-The test runs with an empty executable search path.
-[TypeScript project runner](design/functions_and_typescript_runtime.md#optional-project-runner)
+[Optional build driver](design/source_transforms.md#optional-build-driver)
 
 `cordis_locked_build` uses the same lock in `k check` and `k build`
 with `--offline`. It checks ABI rejection, changes during analysis,
@@ -97,43 +82,6 @@ provider startup exercise rollback in reverse order. The replacement serves
 a new request while the old socket is still pending. A full queue stops
 reads, and the retired stream provider and its policy stop in reverse order
 after the pump and reader are released.
-
-With the optional ONNX Runtime SDK enabled, `cordis_onnx_inference`
-exercises the real CPU provider in TinyCC and native builds. Frozen ONNX
-graphs with distinct weights check exact outputs, input copying, request
-limits, cancellation and failed and successful model replacement. The
-workspace checks follow both overlapping arenas and the resource held by
-a task whose request handle has already closed. A
-second fixture feeds a loopback TCP payload into the inference service
-selected as a dependency. [Build recipe](design/cordis_microkernel.md#locked-cpu-inference)
-`cordis_inference_gateway` drives both K backends with real TCP clients.
-It verifies split input, multiple output frames with exact numeric values,
-oversized requests, admission limits and deadlines. A gated test provider
-parks during replacement and cancellation, allowing the test to check
-that both completed and cancelled requests release retired generations
-after their final callback. The fixture also exercises the original
-inference ABI prefix, which omits allocator telemetry.
-[Wire protocol](design/cordis_microkernel.md#loopback-inference-gateway)
-
-Measure the gateway with Python 3.11 or newer using the staged release
-and the optional native libraries. On macOS, for example, run:
-
-```sh
-python bench/inference_gateway.py --install dist/klang \
-  --host build/libk_cordis_application.dylib \
-  --provider build/libk_cordis_onnx.so \
-  --runtime /path/to/onnxruntime/lib/libonnxruntime.dylib \
-  --out build/inference_gateway.json
-```
-
-The benchmark uses a fresh `K_HOME`, verifies each prediction, and
-alternates TinyCC and native runs. The default model widths are 2, 512
-and 32768, configurable with `--widths`. One additional workload warms
-the smallest model and replaces it with the largest. The report stores
-both model digests and sizes, raw latencies, startup to readiness,
-sequential loopback throughput, p95/p99, and process peak RSS. It also
-records allocator snapshots and the elapsed time of the request that
-triggers replacement.
 
 The `cordis_tcp_stream` test drives a two-slot stream through `k run`
 and `k build`. It fills the queue, verifies that the submission count stays
@@ -197,134 +145,6 @@ Use `--serial` to time the lanes one at a time on the same host.
 
 The release workflow runs this check on macOS arm64 and includes the
 verified core archive beside the bundled platform archives.
-
-### Rebuilding the Linux cloud release
-
-On Linux with glibc, use Python 3.12 or later, CMake, Ninja, Clang and
-binutils. Supply a local `Microsoft.ML.OnnxRuntime` 1.24.4 `.nupkg`. The
-verifier checks its pinned SHA-256 and extracts the matching arm64 or x64
-SDK independently for each build. The host, engine, providers, prebuilt
-gateway and ONNX Runtime license and notices ship in the cloud archive.
-[ONNX Runtime package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
-
-```sh
-python3 scripts/reproduce_core.py --profile cloud \
-  --onnx-package /path/to/onnxruntime.1.24.4.nupkg \
-  --out build/repro-cloud --version 0.0.0-repro --jobs 6 --serial
-```
-
-Both extracted archives must produce the same expected prediction using
-the shipped native gateway and TinyCC. The loopback test also covers invalid
-requests, admission limits and deadlines. The input record includes the
-Linux distribution, glibc and toolchain versions. Rebuild on the same
-pinned build image when comparing release digests.
-The release workflow runs the cloud check on Linux arm64 and x64 and
-retains the verified archives along with their manifests and logs.
-[Gateway protocol](design/cordis_microkernel.md#loopback-inference-gateway)
-
-### Testing the gateway memory limit
-
-Use a disposable Linux container with Python 3 and compatible system
-libraries for the target archive. Run with `--network none --memory=96m
---memory-swap=96m` on a Docker host with cgroup v2. Mount the repository
-and the extracted cloud release read-only. These two invocations check
-the startup gate, successful inference and replacement under the budget,
-and a replacement whose intermediate tensor triggers the kernel OOM
-killer. Use the Python interpreter as the container entrypoint for the
-second invocation so the observer can read the cgroup's `oom_kill` counter
-after the gateway exits.
-
-```sh
-python3 extensions/cordis/test/cordis_gateway.py --installed /install --memory-budget-mib 96
-python3 extensions/cordis/test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
-```
-
-[Gateway deployment memory budget](design/cordis_microkernel.md#linux-deployment-memory-budget)
-
-For supervised recovery, provision a separate empty worker cgroup as
-described in the deployment guide. The test driver and supervisor run
-outside the worker group. Set its limit to 96 MiB, disable swap, enable
-`memory.oom.group`, and delegate process migration. Run the following in
-a throwaway environment with the extracted cloud release and Python 3.
-
-```sh
-python3 extensions/cordis/test/cordis_gateway_supervisor.py --install /install \
-  --worker-cgroup /sys/fs/cgroup/cordis/worker
-```
-
-The fixture checks stable predictions on the same port after a real OOM,
-durable suppression across supervisor restarts, ordinary `SIGKILL`, and
-the retry bound when the stable model itself exhausts memory.
-[Supervised OOM rollback](design/cordis_microkernel.md#supervised-oom-rollback)
-
-Run `python test/run_tests.py --profile baseline --cc native --require-clang`
-after a normal compiler build. CI runs this on Windows, macOS and Linux.
-
-The runners execute `-j`/`--jobs` jobs at once, defaulting to one per logical
-processor up to 32. Their threads mostly wait for K, the C compiler, and the
-programs they start. Each job buffers its output, and those buffers are printed
-in job order. Logs therefore stay comparable regardless of the number of jobs.
-`-j1` runs everything in order on one thread.
-
-Runs of the same fixture are sequential because one run may write a file that
-another would see (`stdlib_os.k`, for example). The K-in-K chains
-and sample runner start first. The sample runner (`samples/run_samples.py`) is a
-separate process using the same number of jobs. The -O0 bootstrap chain is the
-longest job, and the whole suite takes about as long as that chain.
-
-`--gpu-jobs N` limits concurrent gfx programs within each runner for GPU drivers
-that cannot handle many headless devices. There is no limit by default.
-
-The log is divided into sections (parse, roundtrip and typecheck; generated
-C; JIT runs; `errors_tc/`; samples; ...). Each section ends with a line
-counting its checks, such as `== typecheck errors (...): 1668 ok`. Anything
-a section prints other than its ok lines is shown in place, under the
-section's title: a failure together with what led to it, and the skips. `-v`
-also prints a line for every check that passed. Under GitHub Actions, those
-ok lines are kept in a collapsed group per section, and the group is closed
-before anything else prints. After the log, the FAIL lines are repeated with
-the titles of their sections; under GitHub Actions they are printed as
-annotations.
-
-Each fixture is compiled as few times as its checks allow. One run of
-`k --roundtrip --check` parses the fixture, checks that its dump parses
-again to the same dump, and typechecks it. That run adds `--bce-test` where
-the fixture has annotations, uses `--parse` instead of `--check` for a
-`parse-only` fixture, and adds `--dump-file` to write the dump for a
-`dump-runtime` fixture. Each run has `--stats`, with which every run that
-gets past resolution prints `parsed ok`, so a single `--check` of an `errors_tc/` fixture can tell a
-parse failure from a typecheck failure. Where an optimization level both
-builds the C and runs the program through TinyCC, one
-`k -O<n> --jit -o <file>` does both: it writes the C, then runs the
-program in-process.
-
-Most of those runs, and the runs of the `errors/` and `errors_tc/`
-fixtures, share a compiler process with other fixtures.
-`k --multi-test <flags> a.k b.k ...` compiles each file in turn,
-exactly as a separate run on that file would. It ends each file's part of
-stdout and of stderr with a line `==== k --multi-test: exit <code> <file>`.
-From these lines the runner gives every fixture exactly the exit code and
-output that a run of its own would have produced. Starting a compiler
-process takes about as long as checking a small fixture, so a batch of 20 is
-checked in a tenth of the time. If a batch crashes or aborts, the results for
-the files before the one it was compiling are kept; that file and the rest
-are then run one per process, so the crash is reported for the right
-fixture. Runs that write a dump (`dump-runtime`), use `runtime-define`
-defines, or run a program (TinyCC) still use one process each.
-
-The C of the fixtures that do not link a native layer is also built a batch
-at a time, at each optimization level and for the dump and `K_DEBUG`
-programs. One C compiler run compiles each program's unit with its `main`
-renamed, together with a `main` that runs the program named by its first
-argument, and links them once against the runtime object
-(`CC.compile_programs` in `scripts/toolchain.py`). Every run of a program is
-still a separate process. Where a batch does not build, each program in it
-is built on its own, which shows why it failed. Starting and linking take
-most of a C compiler run's time for these programs, so a batch of 20 builds
-in a fifth of the time. `--batch N` sets how many files go to one compiler
-process and how many programs go into one executable (by default, a number
-that leaves every job some batches); `--batch 1` gives each file its own
-process and each program its own executable.
 
 ## Paired K and Rust benchmark
 
@@ -909,7 +729,7 @@ eight subsystems (`S1`–`S8`) with an exemption cap of `< 0.5%` on
 | `S1:compiler_core` | `src/` compiler front-end, typechecker, optimizer, BCE, C codegen | `test/run_tests.py`, `test/core_unit_test.cpp`, `test/compiler_core_cov_test.py` |
 | `S2:tools_lsp_dap` | `src/` LSP, DAP, formatter, builder, caches, packages, toolchain | `test/tools_coverage.py`, `test/dap_mock.py`, `test/lsp_coverage.py`, `test/lsp_protocol.py` |
 | `S3:runtime` | `src/runtime/` JIT, native release/debug runtime, async tasks, threads, OS I/O | `test/runtime_unit_test.c`, `test/runtime/*.k`, `k build --coverage` |
-| `S4:cordis` | `extensions/cordis/` graph resolver, host, TCP, CPython, QuickJS/TS, ONNX | `extensions/cordis/test/cordis_unit_test.cpp`, `cordis_*` CTests |
+| `S4:cordis` | `extensions/cordis/` graph resolver, host, TCP and source transforms | `extensions/cordis/test/cordis_unit_test.k`, `cordis_*` CTests |
 | `S5:stdlib_k` | `stdlib/*.k` mapped via `#line` from `k build --coverage` binaries | `test/stdlib/*.k`, `test/codegen/tensor_views.k` |
 | `S6:packages` | `packages/{gfx,physics}/` owned C & `.k` wrappers | `test/packages_gfx_audio_test.c`, `test/packages_ui_phys_test.c`, `test/{audio,gfx,physics,ui}/*.k` |
 | `S7:vscode_js` | All 5 files under `vscode/src/*.js` | `cd vscode && node --test --experimental-test-coverage --test-coverage-include='src/*.js' test/*.test.js` |
@@ -922,8 +742,7 @@ Configure an LLVM-instrumented build with `-DK_ENABLE_COVERAGE=ON`, collect
 ```sh
 cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DK_ENABLE_COVERAGE=ON -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON \
-  -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON \
-  -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
+  -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON -DK_BUILD_CORDIS_SOURCE=ON
 cmake --build build-cov --parallel
 
 python3 scripts/coverage_report.py --build-dir build-cov --vscode \

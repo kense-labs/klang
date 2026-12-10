@@ -25,15 +25,12 @@ directory:
                        libraries are built from
   README.md, LICENSE, LICENSE-APACHE, NOTICE
 
-With --cordis (or --cloud, which implies --cordis), the optional Cordis
+With --cordis, the optional Cordis
 extension files are also included:
   k-cordis[.exe]       standalone Cordis graph resolver CLI (when built)
   include/cordis/      headers for native Cordis providers
   extensions/cordis/pkg/cordis.k
                        Cordis K bindings (auto-discovered when K_ENABLE_CORDIS=ON)
-  examples/            source for the optional inference gateway
-  k-inference-gateway  prebuilt inference gateway in the Linux cloud profile
-  k-inference-supervisor  Linux worker supervision and OOM rollback
   lib/                 the Cordis host, providers and engine in that profile
 
 Configure with -DK_BUILTIN_LIBS=all (or a subset) and build the configuration
@@ -68,10 +65,10 @@ def fail(msg):
 
 
 def tracked(subdir):
-    """The files git tracks under `subdir` of this tree, relative to it."""
+    """Tracked paths under `subdir` that are present in the working tree."""
     out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", subdir],
                          check=True, capture_output=True).stdout
-    return [Path(p) for p in out.decode("utf-8").split("\0") if p]
+    return [Path(p) for p in out.decode("utf-8").split("\0") if p and (REPO_ROOT / p).exists()]
 
 
 def copy_file(src, dst):
@@ -179,7 +176,7 @@ def collect_licenses(third_party, out):
 
 def package_cordis(build, config, out):
     cordis_src = REPO_ROOT / "extensions" / "cordis" / "src"
-    for header in ("application.h", "gateway_net.h", "inference.h", "diagnostics.h",
+    for header in ("application.h", "diagnostics.h",
                    "tcp_read.h", "tcp_policy.h", "tcp_stream.h"):
         copy_file(cordis_src / header, out / "include/cordis" / header)
     pkg_src = REPO_ROOT / "extensions/cordis/pkg"
@@ -188,7 +185,6 @@ def package_cordis(build, config, out):
         copy_file(pkg_src / name, pkg_dst / name)
     shutil.copytree(pkg_src / "cli", pkg_dst / "cli")
     copy_file(REPO_ROOT / "extensions/cordis/examples/cli_demo.k", out / "extensions/cordis/examples/cli_demo.k")
-    copy_file(REPO_ROOT / "extensions/cordis/examples/inference_gateway.k", out / "examples/inference_gateway.k")
     cli_name = "k-cordis" + EXE_SUFFIX
     cli = next((p for p in (build / "extensions/cordis" / config / cli_name,
                             build / "extensions/cordis" / cli_name,
@@ -200,24 +196,6 @@ def package_cordis(build, config, out):
         ext = build / "extensions/cordis" / ext_name
         if ext.exists():
             copy_file(ext, out / "lib" / ext_name)
-
-
-def package_cloud(build, config, out, cc):
-    subprocess.run(["cmake", "--install", str(build), "--config", config, "--prefix", str(out),
-                    "--component", "cloud"], check=True)
-    for name in ("libk_cordis_application.so", "libk_cordis_tcp_read.so", "libk_cordis_onnx.so",
-                 "libonnxruntime.so", "libonnxruntime_providers_shared.so"):
-        if not (out / "lib" / name).is_file():
-            fail(f"missing cloud library {name}; configure the Cordis host, TCP provider and ONNX SDK")
-    with tempfile.TemporaryDirectory(prefix="k-cloud-build-") as home:
-        env = {**os.environ, "K_HOME": home}
-        for name in ("K_STDLIB", "K_TCCLIB"):
-            env.pop(name, None)
-        command = [str(out / "k"), "build", "--offline"]
-        if cc:
-            command += ["--cc", cc]
-        subprocess.run([*command, "-o", "k-inference-gateway", "examples/inference_gateway.k"],
-                       cwd=out, env=env, check=True)
 
 
 def package_macos_runtime(out):
@@ -258,14 +236,7 @@ def main():
     ap.add_argument("--config", default="Release", help="the configuration that was built")
     ap.add_argument("--out", required=True, help="the release directory to write (replaced)")
     ap.add_argument("--cordis", action="store_true", help="include the optional Cordis extension files")
-    ap.add_argument("--cloud", action="store_true", help="include the Linux Cordis inference gateway")
-    ap.add_argument("--cc", help="native C compiler for the cloud gateway")
     args = ap.parse_args()
-    if args.cloud and sys.platform != "linux":
-        ap.error("the cloud profile requires Linux")
-    if args.cc and not args.cloud:
-        ap.error("--cc requires --cloud")
-
     build = Path(args.build).resolve()
     out = Path(args.out).resolve()
     exe_name = "k" + EXE_SUFFIX
@@ -279,7 +250,7 @@ def main():
     copy_file(exe, out / exe_name)
     if sys.platform == "darwin":
         package_macos_runtime(out)
-    if args.cordis or args.cloud:
+    if args.cordis:
         package_cordis(build, args.config, out)
     copy_file(REPO_ROOT / "src/runtime/runtime_tasks.h", out / "include/klang/runtime_tasks.h")
     tcclib = build / "tcclib"
@@ -321,8 +292,6 @@ def main():
         fail(f"k help --man failed:\n{man.stderr.decode(errors='replace')}")
     (out / "man").mkdir()
     (out / "man" / "k.1").write_bytes(man.stdout)
-    if args.cloud:
-        package_cloud(build, args.config, out, args.cc)
     print(f"wrote {out}")
 
 

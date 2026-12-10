@@ -426,7 +426,7 @@ k update --base-url file:///path/to/mirror --dir ~/.klang/current
 |---|---|
 | `--check` | 检查目标目录的已安装版本。有可用更新时检查校验清单，安装目录保持不变。 |
 | `--version <tag>` | 指定目标版本标签（亦可通过 `KLANG_VERSION` 指定）。 |
-| `--profile <name>` | 发行版配置档：`default`、`core`（macOS arm64）或 `cloud`（Linux）（亦可通过 `KLANG_PROFILE` 指定）。 |
+| `--profile <name>` | 发行版配置档：`default` 或 `core`（macOS arm64）（亦可通过 `KLANG_PROFILE` 指定）。 |
 | `--prerelease` | 解析最新版本时包含预发布版（prerelease）。 |
 | `--dir <path>` | 目标安装目录（亦可通过 `KLANG_INSTALL_DIR` 指定）。 |
 | `--base-url <url>` | 自定义下载镜像根地址（支持 `https://`、`http://` 或 `file://`，亦可通过 `KLANG_BASE_URL` 指定）。 |

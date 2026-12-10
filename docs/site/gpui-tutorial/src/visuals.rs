@@ -1702,7 +1702,7 @@ fn fig_c_interop(p: &ProPalette) -> AnyElement {
             tinted_panel(p.green_soft, p.green)
                 .flex_1()
                 .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(p.green_ink).child("K 调 C（extern fn）"))
-                .child(div().text_size(px(11.)).text_color(p.ink).child("直接调系统库 / CUDA / ONNX，切片零拷贝直传")),
+                .child(div().text_size(px(11.)).text_color(p.ink).child("通过 C ABI 调系统库，显式约定切片布局")),
         )
         .child(
             tinted_panel(blue_soft(p), p.blue)
@@ -1837,7 +1837,7 @@ fn fig_cordis_bike(p: &ProPalette) -> AnyElement {
             tinted_panel(blue_soft(p), p.blue)
                 .flex_1()
                 .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(blue_ink(p)).child("+ 按需插拔 Cordis（电动套件）"))
-                .child(div().text_size(px(11.5)).line_height(px(18.)).text_color(p.ink).child("通过薄 SPI 挂载 Python / TS / ONNX 推理与不停机热替换。")),
+                .child(div().text_size(px(11.5)).line_height(px(18.)).text_color(p.ink).child("按锁文件激活诊断和有界 TCP 提供者。")),
         )
         .into_any_element()
 }

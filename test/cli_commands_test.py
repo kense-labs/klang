@@ -69,8 +69,6 @@ def host_platform_asset(version: str, profile: str = "default") -> tuple[str, st
     if sys.platform.startswith("linux"):
         arch = "arm64" if mach in ("arm64", "aarch64") else "x64"
         plat = f"linux-{arch}"
-        if arch == "arm64" or profile == "cloud":
-            return plat, f"klang-{version}-{plat}-cloud.tar.gz"
         return plat, f"klang-{version}-{plat}.tar.gz"
     return "windows-x64", f"klang-{version}-windows-x64.zip"
 
@@ -842,8 +840,7 @@ def test_k_update_e2e(td: Path) -> None:
         require(r_https.returncode == 1 and "failed to query releases" in r_https.stderr, r_https.stderr)
 
         # Unavailable profile for host platform, invalid profile, invalid KLANG_ARCH, unknown option
-        bad_plat_prof = "cloud" if (sys.platform == "darwin" or IS_WIN) else "core"
-        r_unpub = run_k(["update", "--version", new_ver, "--profile", bad_plat_prof])
+        r_unpub = run_k(["update", "--version", new_ver, "--profile", "core"], env={"KLANG_ARCH": "x64"})
         require(r_unpub.returncode == 1 and "is not published for" in r_unpub.stderr, r_unpub.stderr)
         require(run_k(["update", "--version", new_ver, "--profile", "bogus"]).returncode == 1, "bad profile")
         require(run_k(["update", "--version", new_ver], env={"KLANG_ARCH": "mips"}).returncode == 1, "bad arch")

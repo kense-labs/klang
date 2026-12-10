@@ -2050,33 +2050,28 @@
     var cordisDetail = document.getElementById("k-cordis-detail");
     var cordisLog = document.getElementById("k-cordis-log");
     var cordisGenBadge = document.getElementById("k-cordis-gen-badge");
-    var onnxVer = document.getElementById("k-onnx-ver");
+    var tcpGeneration = document.getElementById("k-tcp-generation");
     var swapBtn = document.getElementById("k-cordis-swap");
     var faultBtn = document.getElementById("k-cordis-fault");
 
     var curGen = 1;
-    var curNode = "onnx";
+    var curNode = "tcp";
 
     var NODE_SPECS = {
-      onnx: {
-        abi: "cordis.inference.v1",
-        zh: "可选 Linux 云端推理提供方。由监督进程限制并发队列与内存上限；热替换时在途请求钉住旧代际直至完成，零请求中断。",
-        en: "Optional Linux cloud inference provider with bounded admission and supervised memory recovery. In-flight requests pin their active generation across hot-swaps."
-      },
       tcp: {
-        abi: "cordis.stream.tcp.v1",
-        zh: "有界 TCP 流与背压队列提供方，由已验证的 cordis.lock 静态或动态接入应用宿主，绝不污染 K 编译器核心依赖。",
-        en: "Bounded TCP ingress and queue-policy provider activated from verified cordis.lock contracts without bloating the core K runtime."
+        abi: "k_cordis_tcp_stream_v1",
+        zh: "从锁定的依赖图激活有界 TCP 流。已有读取器和任务保留其原代际，直到排空释放。",
+        en: "The host activates a bounded TCP stream from a verified lock. Readers and tasks retain their original generation until they drain."
       },
-      ts: {
-        abi: "cordis.guest.quickjs.v1",
-        zh: "独立 k-cordis-ts 运行器通过锁定前端与 QuickJS 服务直接执行本地 TypeScript ESM 与顶级 await。",
-        en: "Standalone k-cordis-ts runner executing local TypeScript ESM with top-level await through locked QuickJS service contracts."
+      policy: {
+        abi: "k_cordis_tcp_policy_v1",
+        zh: "队列策略限制新读取器的槽位数。队列满时，流暂停读取。",
+        en: "The optional policy limits a new reader's queue capacity. The stream stops reading while its queue is full."
       },
-      wasi: {
-        abi: "wasi_snapshot_preview1",
-        zh: "基于能力授权的 WebAssembly 沙箱宿主，仅向 .wasm 命令模块暴露预打开目录与受控时钟句柄。",
-        en: "Capability-based WebAssembly host granting .wasm command modules strictly scoped preopened directories and clocks."
+      diagnostics: {
+        abi: "k_cordis_diagnostics_v1",
+        zh: "语言服务器使用版本化的原生诊断提供者，并在请求期间保留提供者代际。",
+        en: "The language server uses a versioned native diagnostics provider and retains its generation for each request."
       }
     };
 
@@ -2085,7 +2080,7 @@
       nodeBtns.forEach(function (b) {
         b.classList.toggle("is-selected", b.getAttribute("data-node") === id);
       });
-      var spec = NODE_SPECS[id] || NODE_SPECS.onnx;
+      var spec = NODE_SPECS[id] || NODE_SPECS.tcp;
       if (cordisTitle) cordisTitle.textContent = "Service Contract · " + id;
       if (cordisAbi) cordisAbi.textContent = spec.abi;
       if (cordisDetail) cordisDetail.textContent = isZh() ? spec.zh : spec.en;
@@ -2105,16 +2100,16 @@
       swapBtn.addEventListener("click", function () {
         var prev = curGen;
         curGen = (curGen % 5) + 1;
-        if (onnxVer) onnxVer.textContent = "provider · gen #" + curGen + " · pinned";
+        if (tcpGeneration) tcpGeneration.textContent = "provider · gen #" + curGen + " · pinned";
         if (cordisGenBadge) {
           cordisGenBadge.textContent = isZh()
             ? ("当前激活代际：gen #" + curGen + " (零停机切换完成)")
             : ("Active generation: gen #" + curGen + " (atomic cutover)");
         }
         renderCordisNode(
-          "onnx",
-          "[cordis] verifying candidate onnx-runtime-cpu@gen#" + curGen + " ABI & SHA-256... OK\n" +
-          "[cordis] req #408..#419 drained on gen #" + prev + " · new traffic routed to gen #" + curGen
+          "tcp",
+          "[cordis] verifying candidate TCP stream provider gen#" + curGen + " ABI & SHA-256... OK\n" +
+          "[cordis] readers #408..#419 drained on gen #" + prev + " · new traffic routed to gen #" + curGen
         );
       });
     }
@@ -2127,13 +2122,13 @@
             : ("Fault blocked: preserved healthy gen #" + curGen);
         }
         renderCordisNode(
-          "onnx",
+          "tcp",
           "[cordis] candidate gen #" + (curGen + 1) + " failed SHA-256 / health probe!\n" +
-          "[cordis] ROLLBACK: kept active gen #" + curGen + " online · 0 failed requests"
+          "[cordis] ROLLBACK: kept active gen #" + curGen + " online · 0 readers interrupted"
         );
       });
     }
-    renderCordisNode("onnx");
+    renderCordisNode("tcp");
     window.__kRefreshStudioLocale = function () {
       renderStackStep(curStep);
       renderLifetimeCase(curLtCase);

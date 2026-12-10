@@ -4,7 +4,7 @@ The Cordis microkernel is the organizing principle for K. The compiler owns
 language semantics and checks resource contracts. A shared component kernel
 lets each project choose the services required by its target. The current
 compiler already has a C backend, checked references, address-stable data
-stacks, isolated workers, and two execution paths. The language server hosts
+stacks, isolated workers, and shared checking for its execution paths. The language server hosts
 the first Cordis diagnostics service. An independent native host exercises
 the same lifecycle with linked and dynamically loaded implementations of a
 value service.
@@ -34,18 +34,15 @@ dependency on building native artifacts. The CLI selects package fetch mode
 per invocation and passes its offline choice to the native builder. The
 workspace selects offline mode per analysis, including when embedded in a
 process that also runs CLI commands. An import that needs an uncached package
-reports a diagnostic at the import. These boundaries work with the current
-single C++ translation unit for the compiler passes.
+reports a diagnostic at the import. The self-hosted compiler implements these passes under `src/k/compiler/`.
 
 ## Start with the resource
 
 Every workload needs answers to the same questions. Who owns a resource, who
-can use it, how long must it remain valid, and what happens at the limit? A
-kernel driver asks these questions about a mapped page or device buffer. A
-cloud request asks them about a socket, a deadline, and a queue slot. An AI
-inference request asks them about a tensor and device work that may outlive
-the request. K must express those answers across ordinary calls, closures,
-`await`, foreign calls, and component replacement.
+can use it, how long must it remain valid, and what happens at the limit?
+These questions apply to a file, a TCP queue slot, and a device buffer. K
+expresses those obligations across ordinary calls, closures, `await`,
+foreign calls, and component replacement.
 
 Keep the checks that the compiler can prove in K's type and reference
 system. Give the host authority over conditions that depend on the running
@@ -59,16 +56,14 @@ selection carries the same obligations at the call site.
 | --- | --- | --- |
 | Compiler core | K grammar, type and lifetime rules, checked program representation, and validation of generated source | Read-only diagnostics and analysis first. Code generation later takes versioned, validated inputs. |
 | Target runtime | Data-stack storage, failure hooks, typed handles and task frames | Startup and storage supplied by the target. Hosted executors and I/O providers are selected components. |
-| Cordis component kernel | Context tree, service resolution, registered effects, activation, cancellation and teardown | Versioned service contracts. Static registration for freestanding targets, dynamic loading for hosted targets. |
-| Providers | Diagnostics, build integrations, I/O, tracing, language engines and device backends | Typed interfaces, explicit ownership and capabilities, and a versioned C ABI or isolated service protocol. |
+| Cordis component kernel | Context tree, service resolution, registered effects, activation, cancellation and teardown | Versioned service contracts. Static registration or dynamic loading through a versioned ABI. |
+| Providers | Diagnostics, source transforms, and bounded TCP I/O | Typed interfaces, explicit ownership and capabilities, and a versioned C ABI or isolated service protocol. |
 
 Keep typed closures, `async fn`/`await`, and typed decorators in the language.
 A closure's capture environment follows K's reference rules. An async body
 has a task frame with explicit suspension and cleanup. Decorators attach
 typed metadata or wrap declarations under the same checker. Executors,
-metadata consumers, and the services they call are selectable. This lets a
-freestanding program link its own scheduler while a hosted application uses
-an event loop. [Functions](design/functions_and_typescript_runtime.md#first-class-function-values) ·
+metadata consumers, and the services they call are selectable. [Functions](design/function_values.md#first-class-function-values) ·
 [Async functions and decorators](design/async_and_decorators.md)
 
 ## Composition and execution
@@ -104,16 +99,14 @@ after the request has been cancelled.
 
 | Target | First useful program | Runtime composition |
 | --- | --- | --- |
-| Freestanding | Boot a RISC-V QEMU image, write to its serial console, and handle a timer interrupt | Static components, fixed startup storage, optional page-backed storage, explicit layout and memory-order rules. |
-| Hosted native | Serve an inference workload with bounded I/O and interchangeable CPU and GPU providers | Event loop, typed file and device handles, cancellation, backpressure, sandboxed extensions, and observability. |
-| Hosted TypeScript | Run an existing TypeScript CLI against its locked dependencies | An optional Cordis profile selects the TypeScript transform, JavaScript engine, Node.js compatibility services and host capabilities. |
+| Native C | Build a command or hosted service | Address-stable data stacks, task frames, and native workers. |
+| TinyCC | Run scripts and tests in process | Shared compiler checks and a JIT-specific runtime. |
+| Apple Silicon direct backend | Emit a Mach-O executable | Experimental language subset for the machine-code backend. |
 | WASI Preview 1 | Compile and run a K command as a `.wasm` module | 32-bit layout, fixed address-stable data stacks, cooperative tasks, and host-granted WASI resources. [WebAssembly target](design/wasm.md#wasi-command-target) |
 
 The core toolchain installs once. A project declares the providers it needs
-and each target links or loads that selection. JavaScript engines, Python,
-and GPU drivers have their own distribution and compatibility budgets.
-Report core installation size, selected components, dependency storage, and
-cache usage independently so projects can see what a choice costs.
+and each target links or loads that selection. Report core installation size,
+selected components, dependency storage, and cache usage independently.
 
 ## Foreign code
 
@@ -122,31 +115,16 @@ ownership, and callback threads explicitly. Validate C bindings against
 their headers. For asynchronous calls, retaining a K value requires an
 explicit handle or storage whose lifetime covers the completion event.
 
-An optional Cordis source extension owns the `using "language"` syntax.
-A build driver resolves the extension and selected language adapters from
-the project lock before reading extended source. The extension emits
-ordinary K, guest module artifacts and a source map. The core compiler
-checks the generated K through its existing entry point. Its lexer,
-grammar and type system remain independent of the extension. The same
-locked graph ties the generated K calls to the guest services used at run
-time. Python may use an interpreter or an isolated worker. TypeScript can
-reuse the transform and engine services of the optional runtime profile.
-[Embedded languages](design/embedded_languages.md) ·
-[TypeScript runtime](design/functions_and_typescript_runtime.md#runtime-architecture)
-
-An inference request illustrates this contract. It owns a bounded queue slot
-and a device buffer. A disconnect cancels the request and stops new work.
-The device operation retains the buffer and its provider generation until
-completion. Only then can the runtime recycle the buffer or release the
-retired provider.
+The optional Cordis source driver selects a transform from a verified lock.
+It passes the emitted K modules to the regular compiler entry point.
+[Source transforms](design/source_transforms.md)
 
 ## Engineering priorities
 
 The hosted application adapter activates a TCP provider and its optional
 queue policy from a lock. It publishes them together and keeps their
 previous generations alive until in-flight requests finish. Use this path
-for the first inference service. Extend managed storage to locked native
-outputs and verify their lifetime during pruning. Use a freestanding boot
-fixture to exercise target layout and static composition alongside the
-hosted work.
+to validate backpressure, cancellation, and provider replacement. Track
+release reproducibility and the lifetime of cached native outputs.
+
 [Development roadmap](roadmap.md)

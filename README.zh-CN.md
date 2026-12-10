@@ -24,8 +24,7 @@ K 是一门内存安全的系统编程语言。编译器检查引用的生命周
 可增长的值放在地址稳定的数据栈上，作用域退出时回收对应存储。K 使用 C 后端构建
 本机和 WASI WebAssembly 可执行程序。命令行工具为 `k`，源文件扩展名为 `.k`。
 
-K 的长期目标是服务于操作系统组件、云服务和 AI 基础设施。首个生产目标是云端推理网关。
-裸机启动和通过 Cordis 兼容 Node.js 项目都在路线图上。
+K 面向系统工具、主机服务和本机应用，提供显式的资源管理和可移植的构建路径。
 
 <a id="core-architecture"></a>
 ## 核心架构
@@ -40,9 +39,8 @@ K 的长期目标是服务于操作系统组件、云服务和 AI 基础设施�
 仅通过动态 C-ABI 扩展钩子（`src/k/lsp_io.k`，仅在 `-DK_ENABLE_CORDIS=ON` 时启用）与 K 核心单向解耦。各宿主通过版本化
 C-ABI 接口选择服务，经验证的锁文件将依赖图绑定到提供者版本和受跟踪输入。Cordis 既可完全独立构建
 （`cmake -S extensions/cordis`，生成纯 K 的 `k-cordis` CLI 与原生宿主），也可按需集成进 `k`
-（`-DK_ENABLE_CORDIS=ON`）。CPython 与 QuickJS/TypeScript 适配器、TypeScript 及未来的 Node.js
-兼容配置、ONNX 推理网关都是可选 Cordis 组件，拥有独立构建目标和经验证的依赖图，绝不是 K
-编译器或目标运行时的依赖。[架构说明](docs/zh/architecture.md) ·
+（`-DK_ENABLE_CORDIS=ON`）。可选宿主支持原生诊断、有界 TCP 流和队列策略。
+[架构说明](docs/zh/architecture.md) ·
 [Cordis 设计](docs/zh/design/cordis_microkernel.md) ·
 [Cordis CLI 框架](docs/zh/cordis_cli.md)
 
@@ -53,7 +51,7 @@ C-ABI 接口选择服务，经验证的锁文件将依赖图绑定到提供者�
 
 黑色实线表示调用或编译产物，靛蓝虚线表示 Cordis 选择与服务接口，灰色点线表示
 生成程序共用的运行时支持。编辑器将未保存的文档覆盖到分析快照中并离线解析包。
-可选的源码驱动将生成的 K 交给常规编译入口。独立的 TypeScript 运行器使用自己的 Cordis 图。
+可选的源码驱动将生成的 K 交给常规编译入口。
 WASI 宿主运行 WebAssembly 命令模块，并通过预开放目录等方式授予资源访问权限。
 [子系统边界](docs/zh/architecture.md#domain-boundaries-in-the-code)
 
@@ -159,28 +157,13 @@ C 库可以在构建时链接，也可以通过动态 `extern` 声明加载。
 [依赖图解析](docs/zh/design/cordis_microkernel.md#resolving-a-provider-graph) ·
 [服务生命周期](docs/zh/design/cordis_microkernel.md#shared-native-service-lifecycle)
 
-<a id="guest-languages"></a>
-### 客体语言
-
-[![客体语言。可选的源码转换将围栏代码块转换为 K，独立运行器用锁定的前端和 QuickJS 执行 TypeScript ESM。](docs/diagrams/svg/zh/guest-languages.svg)](docs/diagrams/svg/guest-languages.svg)
-
-可选的 `k-cordis-source` 驱动将围栏 `using` 块转换为普通 K 和对 CPython 或 QuickJS
-的类型化调用。独立的 `k-cordis-ts` 通过 Cordis 选择 TypeScript 前端和 QuickJS，
-执行带顶层 `await` 的本地 ESM。这些适配器和运行器均为独立构建选项，不是核心编译器依赖。
-Node.js API 和 npm 项目兼容性仍是可选 Cordis 配置的路线图工作。
-[嵌入式语言](docs/zh/design/embedded_languages.md) ·
-[TypeScript 项目运行器](docs/zh/design/functions_and_typescript_runtime.md#optional-project-runner)
-
 <a id="hosted-providers"></a>
 ### 宿主服务
 
-[![宿主服务。应用宿主激活有界 TCP、队列策略和基于 ONNX Runtime 的 CPU 推理服务。](docs/diagrams/svg/zh/hosted-providers.svg)](docs/diagrams/svg/hosted-providers.svg)
+[![宿主服务。应用宿主从锁定的依赖图激活 TCP 流与队列策略。](docs/diagrams/svg/zh/hosted-providers.svg)](docs/diagrams/svg/hosted-providers.svg)
 
-可选的应用宿主从已验证的图激活 TCP 和队列策略提供者。可选 Linux 云配置增加一个推理网关，
-可替换 ONNX Runtime CPU 提供者，限制并发请求，并由监督进程处理内存超限后的恢复。
-网关、提供者和 ONNX Runtime 都是 Cordis 部署组件，不是 K 核心依赖。
-[有界 TCP 流](docs/zh/design/cordis_microkernel.md#bounded-tcp-streams) ·
-[推理网关](docs/zh/design/cordis_microkernel.md#loopback-inference-gateway)
+可选的应用宿主从已验证的依赖图激活 TCP 流和队列策略。流的队列容量控制读取背压，替换提供者时，活跃的读取器和任务保留原有代际，直到排空并释放。
+[有界 TCP 流](docs/zh/design/cordis_microkernel.md#bounded-tcp-streams)
 
 <a id="libraries-and-native-packages"></a>
 ### 标准库与本机包
@@ -198,9 +181,9 @@ Node.js API 和 npm 项目兼容性仍是可选 Cordis 配置的路线图工作�
 
 从 `v0.4.0` 起，K 编译器、CLI 工具链、语言服务器（`k lsp`）、调试适配器（`k dap`）与可选 Cordis 微内核扩展（`extensions/cordis/`）已全面实现 **100% 纯 K 自举且全仓零 C++**，通过三阶段逐字节不动点验证（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），纯 C11 宿主垫片缩减 54.5%（`src/k_host.c` 仅 `1,044` 行），新增纯 K 系统级 FFI（`extern ptr fn`、`export raw`、`c_fn_ptr`）与 Apple Silicon 阶段一纯 K 原生 AArch64 Mach-O 机器码后端（`k build --backend=native` — 零 C/clang/ld/codesign，热构建加速 **2.1×**）。
 
-K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简写）、结构体更新（`..base`）、解构绑定、可选链（`?.`）与空合并（`??`）、具名函数实参、具体闭包、特化高阶函数、受检查的动态可调用值、类型化装饰器、`defer` / `errdefer` / `using` 确定性资源清理、无 `main` 直接执行的顶层脚本（含 `async fn main()`、顶级 `await` 与 `async { ... }` 任务块）、结构化任务作用域、可取消异步文件/TCP I/O 与类型化通道、C 回调门禁与跨线程异步桥、DLPack v0.8/v1.0 张量 C ABI 互操作，以及基于 DAP 的源码级调试（`k dap`）。TCP 与 CPU 推理是当前的宿主参考工作负载，WASI 命令模块已在 Wasmtime 上验证。
+K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简写）、结构体更新（`..base`）、解构绑定、可选链（`?.`）与空合并（`??`）、具名函数实参、具体闭包、特化高阶函数、受检查的动态可调用值、类型化装饰器、`defer` / `errdefer` / `using` 确定性资源清理、无 `main` 直接执行的顶层脚本（含 `async fn main()`、顶级 `await` 与 `async { ... }` 任务块）、结构化任务作用域、可取消异步文件/TCP I/O 与类型化通道、C 回调门禁与跨线程异步桥、DLPack v0.8/v1.0 张量 C ABI 互操作，以及基于 DAP 的源码级调试（`k dap`）。有界 TCP 流是 Cordis 的宿主参考工作负载。WASI 命令模块已在 Wasmtime 上验证。
 
-默认构建（`K_ENABLE_CORDIS=OFF`）为严格隔离的纯粹 K 核心（零 Cordis 引用与符号），在 Linux、macOS、Windows、ASan+UBSan 与 WASI（`wasm32-wasip1`）全平台持续通过 **四端合并 `>= 99%` 源码级覆盖率门禁**（`S1..S6` 四端合并 LLVM 行覆盖率 **99.07%**，全子系统均 `>= 99.0%`；VS Code 扩展 JS `S7` **99.69%**；工具脚本 `S8` **99.87%**；豁免率 **0.009%**，远低于 `< 0.500%` 上限）。后续里程碑包括裸机启动、更广泛的 Node.js 兼容，以及操作系统、云和 AI 生产目标。
+默认构建（`K_ENABLE_CORDIS=OFF`）只包含 K 核心。CI 覆盖 Linux、macOS、Windows 和 WASI，并配置了按子系统统计的源码行覆盖率门禁。
 [开发路线图](docs/zh/roadmap.md#milestones) ·
 [测试与 99% 覆盖率门禁](docs/zh/testing.md#source-based-coverage-and-99-gate)
 
@@ -243,11 +226,11 @@ curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/insta
 irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex
 ```
 
-可通过 `--version <tag>`、`--profile <default|core|cloud>`、`--dir <path>` 或
+可通过 `--version <tag>`、`--profile <default|core>`、`--dir <path>` 或
 `--no-modify-path`（PowerShell 为 `-Version`、`-InstallDir`、`-NoModifyPath`）自定义安装：
 
 ```sh
-# 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
+# 指定版本或选择配置档（如 macOS arm64 的 core）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
   sh -s -- --version v0.4.1 --profile core
 
@@ -267,7 +250,7 @@ k update
 mise use -g github:kense-labs/klang
 ```
 
-也可在 `mise.toml` 中配置短别名 `k`（或按需通过 `asset_pattern` 指定 `core` / `cloud` 变体）：
+也可在 `mise.toml` 中配置短别名 `k`（或按需通过 `asset_pattern` 指定 `core` 变体）：
 
 ```toml
 [tool_alias]
@@ -288,10 +271,6 @@ k = "latest"
 加入 `PATH`。运行时文件需与可执行文件保持在同一安装布局中。
 在 Linux 上使用进程内执行需要系统 C 库开发头文件。macOS 需要 Xcode 或
 Command Line Tools 提供的 SDK。[GitHub Releases](https://github.com/kense-labs/klang/releases)
-
-Linux 的 `cloud` 压缩包包含预构建的 Cordis 推理网关和 ONNX Runtime CPU 提供者。
-准备模型后，用包内的 `k-cordis`（或 `k cordis`）解析提供者锁。
-[网关配置](docs/zh/design/cordis_microkernel.md#loopback-inference-gateway)
 
 <a id="run-a-program"></a>
 ## 运行程序

@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tarfile
 import time
-import zipfile
 import zlib
 
 from archive_release import entries
@@ -37,8 +36,6 @@ CORE_OPTIONS = {
     "K_STDLIB_PATH:PATH": "",
 }
 MACOS_DEPLOYMENT_TARGET = "13.3"
-ONNX_VERSION = "1.24.4"
-ONNX_SHA256 = "4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638"
 LINUX_ARCHES = {"aarch64": "arm64", "x86_64": "x64"}
 NATIVE_DECLARATIONS = {
     "k_box3d": "packages/physics/CMakeLists.txt",
@@ -216,16 +213,6 @@ def native_archives(directory):
     return archives
 
 
-def onnx_archive(path, arch):
-    digest = file_digest(path)
-    if digest != ONNX_SHA256:
-        raise ReproductionError(f"archive digest differs for {path}: expected {ONNX_SHA256}, got {digest}")
-    return {
-        "path": str(path), "bytes": path.stat().st_size, "sha256": digest, "arch": arch,
-        "url": f"https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/{ONNX_VERSION}",
-    }
-
-
 def discover(args, env, devdir, cmake, ninja):
     source = source_inputs(env, args.out)
     host = host_inputs(devdir, cmake, ninja, env)
@@ -236,21 +223,11 @@ def discover(args, env, devdir, cmake, ninja):
     if not 0 <= epoch <= 0xffffffff:
         raise ReproductionError("archive epoch is outside the gzip timestamp range")
     options = {**CORE_OPTIONS, "K_VERSION": version}
-    extra = {}
     if sys.platform == "linux":
         system, arch = "linux", LINUX_ARCHES[host["arch"]]
     else:
         system, arch = "macos", host["arch"]
         options.update(CMAKE_OSX_ARCHITECTURES=arch, CMAKE_OSX_DEPLOYMENT_TARGET=MACOS_DEPLOYMENT_TARGET)
-    if args.profile == "cloud":
-        extra["onnx_archive"] = onnx_archive(args.onnx_package, arch)
-        options.update({
-            "K_ENABLE_CORDIS": "ON",
-            "K_BUILD_CORDIS_HOST": "ON",
-            "K_BUILD_TCP_READ_PROVIDER": "ON",
-            "K_ONNXRUNTIME_ROOT": "<dependencies>/onnxruntime",
-            "K_CORDIS_PKG_PATH:PATH": "",
-        })
     archives = native_archives(args.deps) if args.profile == "bundled" else {}
     if archives:
         options["K_BUILTIN_LIBS"] = "all"
@@ -266,7 +243,6 @@ def discover(args, env, devdir, cmake, ninja):
         },
         "host": host,
         "native_archives": archives,
-        **extra,
         "build": {
             "generator": "Ninja",
             "options": options,
@@ -370,35 +346,6 @@ def native_sources(lane, archives, epoch):
     return sources
 
 
-def onnx_sdk(lane, archive, epoch):
-    root = lane / "dependencies" / "onnxruntime"
-    root.mkdir(parents=True)
-    private_archive = root / "onnxruntime.nupkg"
-    shutil.copyfile(archive["path"], private_archive)
-    if file_digest(private_archive) != archive["sha256"]:
-        raise ReproductionError("ONNX Runtime archive changed during capture")
-    native = f"runtimes/linux-{archive['arch']}/native"
-    headers = "build/native/include/"
-    with zipfile.ZipFile(private_archive) as sdk:
-        files = {
-            "LICENSE": "LICENSE",
-            "ThirdPartyNotices.txt": "ThirdPartyNotices.txt",
-            f"{native}/libonnxruntime.so": "lib/libonnxruntime.so",
-            f"{native}/libonnxruntime_providers_shared.so": "lib/libonnxruntime_providers_shared.so",
-        }
-        for name in sdk.namelist():
-            if name.startswith(headers) and re.fullmatch(r"\w+\.h", name[len(headers):]):
-                files[name] = "include/" + name[len(headers):]
-        for suffix, relative in files.items():
-            path = root / relative
-            path.parent.mkdir(exist_ok=True)
-            with sdk.open(suffix) as source, path.open("wb") as output:
-                shutil.copyfileobj(source, output)
-            os.utime(path, (epoch, epoch))
-    private_archive.unlink()
-    return root
-
-
 def package_lane(lane, inputs, jobs):
     lane.mkdir()
     source, build = lane / "source", lane / "build"
@@ -426,11 +373,6 @@ def package_lane(lane, inputs, jobs):
     }
     if "sdk" in inputs["host"]:
         options["CMAKE_OSX_SYSROOT"] = inputs["host"]["sdk"]["path"]
-    if inputs["profile"] == "cloud":
-        dependencies["onnxruntime"] = onnx_sdk(lane, inputs["onnx_archive"], epoch)
-        options["K_ONNXRUNTIME_ROOT"] = dependencies["onnxruntime"]
-        for kind in ("SHARED", "MODULE"):
-            options[f"CMAKE_{kind}_LINKER_FLAGS"] = options["CMAKE_EXE_LINKER_FLAGS"]
     if inputs["profile"] == "bundled":
         options.update({
             "CMAKE_OBJC_COMPILER:FILEPATH": tools["cc"],
@@ -448,11 +390,10 @@ def package_lane(lane, inputs, jobs):
     steps["build"], _ = run_step(lane / "build.log", *build_cmd, cwd=lane, env=env)
     steps["warm-build"], _ = run_step(lane / "warm-build.log", *build_cmd, cwd=lane, env=env)
     staged = lane / "package" / name
-    package_options = ("--cloud", "--cc", tools["cc"]) if inputs["profile"] == "cloud" else ()
     steps["package"], _ = run_step(lane / "package.log", tools["python"], source / "scripts/package_release.py",
-                                   "--build", build, "--out", staged, *package_options, cwd=lane, env=env)
+                                   "--build", build, "--out", staged, cwd=lane, env=env)
     packaged = staged / "pkg"
-    if inputs["profile"] in ("core", "cloud") and packaged.exists():
+    if inputs["profile"] == "core" and packaged.exists():
         raise ReproductionError(f"the {inputs['profile']} payload has compiled-in packages at {packaged}")
     if inputs["profile"] == "bundled":
         for package in ("gfx", "physics"):
@@ -531,17 +472,6 @@ def smoke_lane(lane, inputs, files, stats):
         ("native-warm", (compiler, "build", "--offline", "--cc", cc, "-o", native, sample)),
         ("native-run", (native,)),
     ]
-    if inputs["profile"] == "cloud":
-        cordis = smoke / "cordis-import.k"
-        cordis.write_text(
-            'import cordis;\n'
-            'fn main() {\n'
-            '    let host = cordis::open("application.json", "application.lock");\n'
-            '    defer cordis::close(host);\n'
-            '}\n',
-            encoding="utf-8",
-        )
-        smoke_steps.insert(2, ("cordis-check", (compiler, "check", "--offline", cordis)))
     for step, args in smoke_steps:
         stats["steps"][step], stdout = run_step(lane / f"{step}.log", *args,
                                                cwd=smoke, env=smoke_env, capture=True)
@@ -580,14 +510,6 @@ def smoke_lane(lane, inputs, files, stats):
     stats["tour_cache"] = cache_stats(lane, "tour", compiler, smoke, smoke_env)
     stats["tour_executable_bytes"] = native.stat().st_size
     stats["tour_prune"] = prune_cache(lane, "tour", compiler, smoke, smoke_env)
-    if inputs["profile"] == "cloud":
-        stats["steps"]["supervisor-help"], _ = run_step(
-            lane / "supervisor-help.log", install / name / "k-inference-supervisor", "--help",
-            cwd=smoke, env=smoke_env)
-        stats["steps"]["gateway"], _ = run_step(
-            lane / "gateway.log", inputs["host"]["tools"]["python"]["path"],
-            detached_source / "extensions/cordis/test/cordis_gateway.py", "--installed", install / name,
-            cwd=smoke, env=smoke_env)
     if inputs["profile"] == "bundled":
         packages = smoke / "native-packages.k"
         packages.write_text(NATIVE_SMOKE, encoding="utf-8")
@@ -638,10 +560,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=True, help="a new directory for builds, archives, and reports")
     ap.add_argument("--version", help="embedded version (default: git describe)")
-    ap.add_argument("--profile", default="core", choices=("core", "bundled", "cloud"), help="release profile")
+    ap.add_argument("--profile", default="core", choices=("core", "bundled"), help="release profile")
     ap.add_argument("--deps", type=Path, default=ROOT / "build/_deps",
                     help="directory holding the pinned native archives for the bundled profile")
-    ap.add_argument("--onnx-package", type=Path, help="pinned ONNX Runtime .nupkg for the Linux cloud profile")
     ap.add_argument("--serial", action="store_true", help="run the independent lanes one at a time")
     ap.add_argument("--epoch", type=int, help="archive timestamp (default: commit timestamp)")
     ap.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)),
@@ -650,25 +571,15 @@ def main():
     args = ap.parse_args()
     if sys.version_info < (3, 12):
         ap.error("the verifier requires Python 3.12 or later")
-    if args.profile == "cloud":
-        if sys.platform != "linux" or platform.machine() not in LINUX_ARCHES:
-            ap.error("the cloud profile requires Linux arm64 or x64")
-        if not args.onnx_package:
-            ap.error("the cloud profile requires --onnx-package")
-        args.onnx_package = args.onnx_package.resolve()
-    elif args.profile == "bundled":
+    if args.profile == "bundled":
         if sys.platform != "darwin":
             ap.error("the bundled profile requires macOS")
-        if args.onnx_package:
-            ap.error("--onnx-package requires the cloud profile")
     else:
         if sys.platform == "linux":
             if platform.machine() not in LINUX_ARCHES:
                 ap.error("the Linux core profile requires arm64 or x64")
         elif sys.platform != "darwin":
             ap.error("the core profile requires macOS or Linux")
-        if args.onnx_package:
-            ap.error("--onnx-package requires the cloud profile")
     if args.jobs < 1:
         ap.error("--jobs must be positive")
     args.out = args.out.resolve()
@@ -728,7 +639,7 @@ def main():
         report["status"] = "passed"
         print(f"Both releases match: {a['archive_sha256']} ({a['download_bytes']} download bytes, "
               f"{a['installed_bytes']} installed bytes)")
-    except (ReproductionError, OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+    except (ReproductionError, OSError, ValueError, subprocess.CalledProcessError) as error:
         report["error"] = str(error)
         print(f"reproduce_core: {error}", file=sys.stderr)
     finally:

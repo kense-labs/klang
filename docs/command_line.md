@@ -644,7 +644,7 @@ As a safety guard, it refuses to overwrite a CMake build tree containing
 |---|---|
 | `--check` | Compare the target directory's installed version with the requested release and check its checksum manifest when an update is available. Leave the installation untouched. |
 | `--version <tag>` | Target a specific release tag (or `KLANG_VERSION`). |
-| `--profile <name>` | Release archive profile: `default`, `core` (macOS arm64) or `cloud` (Linux) (or `KLANG_PROFILE`). |
+| `--profile <name>` | Release archive profile: `default` or `core` (macOS arm64) (or `KLANG_PROFILE`). |
 | `--prerelease` | Include prerelease tags when resolving the latest release. |
 | `--dir <path>` | Target installation directory (or `KLANG_INSTALL_DIR`). |
 | `--base-url <url>` | Custom download mirror (`https://`, `http://` or `file://`) (or `KLANG_BASE_URL`). |

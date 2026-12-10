@@ -80,8 +80,6 @@ jobs:
             -DK_ENABLE_CORDIS=ON \
             -DK_BUILD_CORDIS_TESTS=ON \
             -DK_BUILD_CORDIS_SOURCE=ON \
-            -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
-            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
             "${EXTRA_ARGS[@]}"
 
       - name: Build all targets

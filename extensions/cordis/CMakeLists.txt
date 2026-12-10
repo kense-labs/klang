@@ -18,10 +18,7 @@ endif()
 option(K_BUILD_CORDIS_TESTS "Build Cordis extension tests" OFF)
 option(K_BUILD_CORDIS_HOST "Build the optional Cordis application host" ${CORDIS_STANDALONE})
 option(K_BUILD_CORDIS_SOURCE "Build the optional Cordis source transform driver" ${CORDIS_STANDALONE})
-option(K_BUILD_CORDIS_PYTHON "Build the optional Cordis CPython guest adapter" OFF)
-option(K_BUILD_CORDIS_TYPESCRIPT "Build the optional Cordis QuickJS and TypeScript guest adapter" OFF)
 option(K_BUILD_TCP_READ_PROVIDER "Build the optional Cordis TCP receive and stream providers" ${CORDIS_STANDALONE})
-set(K_ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime SDK root for the optional Cordis CPU provider")
 set(K_CORE_COMPILER "" CACHE FILEPATH "Pure-core k compiler executable for standalone Cordis builds")
 
 set(CORDIS_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -122,10 +119,7 @@ set(_cordis_service_deps "${CORDIS_PKG_DIR}/cordis_service.k" "${CORDIS_PKG_DIR}
 set(_cordis_tcp_deps "${CORDIS_PKG_DIR}/cordis_tcp.k" ${_cordis_service_deps})
 set(_cordis_host_deps
     "${CORDIS_PKG_DIR}/cordis_host_pkg.k"
-    "${CORDIS_PKG_DIR}/cordis_gateway_net.k"
-    "${CORDIS_PKG_DIR}/cordis_memory_budget.k"
     ${_cordis_tcp_deps})
-set(_cordis_guest_deps "${CORDIS_PKG_DIR}/cordis_guest.k" ${_cordis_service_deps})
 
 # ---- Optional pure-K attachment to the `k` compiler via K_COMPILER_EXT_LIB ----
 if(TARGET k)
@@ -153,8 +147,6 @@ install(PROGRAMS "${_k_cordis_exe}" DESTINATION bin COMPONENT cordis EXCLUDE_FRO
 install(FILES
     "${CORDIS_SRC_DIR}/application.h"
     "${CORDIS_SRC_DIR}/diagnostics.h"
-    "${CORDIS_SRC_DIR}/gateway_net.h"
-    "${CORDIS_SRC_DIR}/inference.h"
     "${CORDIS_SRC_DIR}/tcp_policy.h"
     "${CORDIS_SRC_DIR}/tcp_read.h"
     "${CORDIS_SRC_DIR}/tcp_stream.h"
@@ -165,8 +157,6 @@ install(FILES
     "${CORDIS_PKG_DIR}/cordis_graph.k"
     "${CORDIS_PKG_DIR}/cordis_service.k"
     "${CORDIS_PKG_DIR}/cordis_tcp.k"
-    "${CORDIS_PKG_DIR}/cordis_memory_budget.k"
-    "${CORDIS_PKG_DIR}/cordis_gateway_net.k"
     "${CORDIS_PKG_DIR}/cordis_host_pkg.k"
     DESTINATION extensions/cordis/pkg COMPONENT cordis EXCLUDE_FROM_ALL)
 install(DIRECTORY "${CORDIS_PKG_DIR}/cli"
@@ -187,70 +177,6 @@ if(K_BUILD_CORDIS_SOURCE OR K_BUILD_CORDIS_TESTS)
     endif()
 endif()
 
-# ---- Optional pure-K CPython guest adapter ----
-if(K_BUILD_CORDIS_PYTHON)
-    find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter Development.Embed)
-    find_file(K_PY_INITCONFIG_H NAMES cpython/initconfig.h
-        PATHS ${Python3_INCLUDE_DIRS} NO_DEFAULT_PATH REQUIRED)
-    if(WIN32)
-        get_filename_component(_py_exe_dir "${Python3_EXECUTABLE}" DIRECTORY)
-        set(_py_dll_name "python${Python3_VERSION_MAJOR}${Python3_VERSION_MINOR}.dll")
-        find_file(_k_py_runtime_lib NAMES "${_py_dll_name}"
-            PATHS ${Python3_RUNTIME_LIBRARY_DIRS} "${_py_exe_dir}" NO_DEFAULT_PATH)
-        if(NOT _k_py_runtime_lib)
-            set(_k_py_runtime_lib "${_py_dll_name}")
-        endif()
-    else()
-        list(GET Python3_LIBRARIES 0 _k_py_runtime_lib)
-    endif()
-    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/cordis-py")
-    foreach(part IN ITEMS transform runtime)
-        set(_gen_k "${CMAKE_CURRENT_BINARY_DIR}/generated/cordis-py/py_${part}_entry.k")
-        add_custom_command(
-            OUTPUT "${_gen_k}"
-            COMMAND ${_cordis_k_env} "${_cordis_k_exe}" run --offline --stdlib stdlib
-                    extensions/cordis/src/gen_py_abi.k --
-                    "${part}" "${K_PY_INITCONFIG_H}" "${_k_py_runtime_lib}" "${Python3_EXECUTABLE}"
-                    "${_gen_k}" "${CORDIS_PKG_DIR}" "${CORDIS_SRC_DIR}"
-            WORKING_DIRECTORY "${KLANG_ROOT}"
-            DEPENDS ${_cordis_k_dep} "${CORDIS_SRC_DIR}/gen_py_abi.k" "${K_PY_INITCONFIG_H}"
-            COMMENT "Generating pure-K CPython ABI entry for python_${part}"
-            VERBATIM)
-        cordis_add_k_lib(k_cordis_python_${part} k_cordis_python_${part} "${_gen_k}"
-            "${CORDIS_SRC_DIR}/python_${part}.k" "${CORDIS_PKG_DIR}/cordis_python.k" ${_cordis_guest_deps})
-    endforeach()
-    install(PROGRAMS "${k_cordis_python_transform_FILE}" "${k_cordis_python_runtime_FILE}"
-            DESTINATION lib/cordis COMPONENT cordis-python EXCLUDE_FROM_ALL)
-endif()
-
-# ---- Optional pure-K TypeScript + QuickJS guest adapter ----
-if(K_BUILD_CORDIS_TYPESCRIPT)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cordis_typescript.cmake")
-endif()
-
-# ---- Optional pure-K ONNX Runtime CPU inference provider ----
-if(K_ONNXRUNTIME_ROOT)
-    find_path(K_ORT_INCLUDE onnxruntime_c_api.h
-        PATHS "${K_ONNXRUNTIME_ROOT}" PATH_SUFFIXES include include/onnxruntime
-        NO_DEFAULT_PATH NO_CACHE REQUIRED)
-    set(_gen_ort_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/cordis-ort")
-    file(MAKE_DIRECTORY "${_gen_ort_dir}")
-    set(_gen_ort_k "${_gen_ort_dir}/onnx_entry.k")
-    file(RELATIVE_PATH _ort_rel_pkg "${_gen_ort_dir}" "${CORDIS_PKG_DIR}")
-    file(RELATIVE_PATH _ort_rel_src "${_gen_ort_dir}" "${CORDIS_SRC_DIR}")
-    add_custom_command(
-        OUTPUT "${_gen_ort_k}"
-        COMMAND ${_cordis_k_env} "${_cordis_k_exe}" run --offline --stdlib stdlib
-                extensions/cordis/src/gen_ort_offsets.k --
-                "${K_ORT_INCLUDE}/onnxruntime_c_api.h" "${_gen_ort_k}" "${_ort_rel_pkg}" "${_ort_rel_src}"
-        WORKING_DIRECTORY "${KLANG_ROOT}"
-        DEPENDS ${_cordis_k_dep} "${CORDIS_SRC_DIR}/gen_ort_offsets.k" "${K_ORT_INCLUDE}/onnxruntime_c_api.h"
-        COMMENT "Generating pure-K ONNX Runtime C-API offset entry"
-        VERBATIM)
-    cordis_add_k_lib(k_cordis_onnx k_cordis_onnx "${_gen_ort_k}"
-        "${CORDIS_SRC_DIR}/onnx_inference.k" ${_cordis_service_deps})
-endif()
-
 # ---- Optional pure-K Cordis application host ----
 if(K_BUILD_CORDIS_HOST OR K_BUILD_CORDIS_TESTS)
     cordis_add_k_lib(k_cordis_application k_cordis_application "${CORDIS_SRC_DIR}/application.k"
@@ -261,24 +187,6 @@ endif()
 if(K_BUILD_TCP_READ_PROVIDER OR K_BUILD_CORDIS_TESTS)
     cordis_add_k_lib(k_cordis_tcp_read k_cordis_tcp_read "${CORDIS_SRC_DIR}/tcp_read.k"
         ${_cordis_tcp_deps})
-endif()
-
-# ---- Optional pure-K Linux cgroup v2 gateway supervisor ----
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND K_BUILD_CORDIS_HOST AND
-   K_BUILD_TCP_READ_PROVIDER AND K_ONNXRUNTIME_ROOT)
-    cordis_add_k_exe(k_inference_supervisor_build k-inference-supervisor
-        "${CORDIS_SRC_DIR}/gateway_supervisor.k")
-    install(PROGRAMS "${k_inference_supervisor_build_FILE}" DESTINATION . COMPONENT cloud EXCLUDE_FROM_ALL)
-    install(PROGRAMS "${k_cordis_application_FILE}" "${k_cordis_tcp_read_FILE}" "${k_cordis_onnx_FILE}"
-            DESTINATION lib COMPONENT cloud EXCLUDE_FROM_ALL)
-    if(TARGET k)
-        install(PROGRAMS "${_k_cordis_ext_lib}" DESTINATION lib COMPONENT cloud EXCLUDE_FROM_ALL)
-    endif()
-    install(FILES "${K_ONNXRUNTIME_ROOT}/lib/libonnxruntime.so"
-                  "${K_ONNXRUNTIME_ROOT}/lib/libonnxruntime_providers_shared.so"
-            DESTINATION lib COMPONENT cloud EXCLUDE_FROM_ALL)
-    install(FILES "${K_ONNXRUNTIME_ROOT}/LICENSE" "${K_ONNXRUNTIME_ROOT}/ThirdPartyNotices.txt"
-            DESTINATION licenses/onnxruntime COMPONENT cloud EXCLUDE_FROM_ALL)
 endif()
 
 # ---- Pure-K Cordis test suite (completely separate from core K tests) ----
@@ -326,49 +234,14 @@ if(K_BUILD_CORDIS_TESTS)
             ${_cordis_cli_k_arg})
         set_tests_properties(cordis_cli_resolve PROPERTIES TIMEOUT 60)
 
-        if(TARGET k_cordis_application)
-            cordis_add_k_lib(k_cordis_mock_inference k_cordis_mock_inference
-                "${CORDIS_TEST_DIR}/cordis/mock_inference.k" ${_cordis_service_deps})
-            cordis_add_k_exe(k_cordis_unit_test_build k_cordis_unit_test
-                "${CORDIS_TEST_DIR}/cordis_unit_test.k" ${_cordis_host_deps})
-            set(_unit_deps k_cordis_application k_cordis_mock_inference
-                k_cordis_test_a k_cordis_test_failed k_cordis_test_incompatible)
-            set(_unit_args "${k_cordis_application_FILE}" "${k_cordis_mock_inference_FILE}"
-                           "${k_cordis_test_a_FILE}" "${k_cordis_test_failed_FILE}"
-                           "${k_cordis_test_incompatible_FILE}")
-            if(TARGET k_cordis_tcp_read)
-                list(APPEND _unit_deps k_cordis_tcp_read)
-                list(APPEND _unit_args "${k_cordis_tcp_read_FILE}")
-            else()
-                list(APPEND _unit_args "")
-            endif()
-            if(TARGET k_cordis_python_runtime)
-                list(APPEND _unit_deps k_cordis_python_runtime)
-                list(APPEND _unit_args "${k_cordis_python_runtime_FILE}")
-            else()
-                list(APPEND _unit_args "")
-            endif()
-            if(TARGET k_cordis_typescript_runtime)
-                list(APPEND _unit_deps k_cordis_typescript_runtime k_cordis_typescript_project k_cordis_typescript_frontend)
-                list(APPEND _unit_args "${k_cordis_typescript_runtime_FILE}"
-                                       "${k_cordis_typescript_project_FILE}"
-                                       "${k_cordis_typescript_frontend_FILE}")
-            else()
-                list(APPEND _unit_args "" "" "")
-            endif()
-            add_dependencies(k_cordis_unit_test_build ${_unit_deps})
-            add_test(NAME cordis_unit_test COMMAND "${k_cordis_unit_test_build_FILE}" ${_unit_args})
-            set_tests_properties(cordis_unit_test PROPERTIES TIMEOUT 60)
-        endif()
-
-        if(TARGET k_cordis_typescript_transform)
-            add_test(NAME cordis_typescript_project COMMAND "${Python3_EXECUTABLE}"
-                "${CORDIS_TEST_DIR}/cordis_typescript_project.py"
-                "${_k_cordis_ts_exe}" "${_k_cordis_exe}"
-                "${k_cordis_typescript_frontend_FILE}" "${k_cordis_typescript_project_FILE}"
-                "${K_CORDIS_TYPESCRIPT_COMPILER}")
-            set_tests_properties(cordis_typescript_project PROPERTIES TIMEOUT 180)
-        endif()
+        cordis_add_k_exe(k_cordis_unit_test_build k_cordis_unit_test
+            "${CORDIS_TEST_DIR}/cordis_unit_test.k" ${_cordis_host_deps})
+        add_dependencies(k_cordis_unit_test_build k_cordis_application k_cordis_tcp_read
+            k_cordis_test_a k_cordis_test_incompatible)
+        add_test(NAME cordis_unit_test COMMAND "${k_cordis_unit_test_build_FILE}"
+            "${k_cordis_application_FILE}" "${k_cordis_test_a_FILE}"
+            "${k_cordis_test_incompatible_FILE}" "${k_cordis_tcp_read_FILE}")
+        set_tests_properties(cordis_unit_test PROPERTIES TIMEOUT 60)
 
         add_test(NAME cordis_cli_framework COMMAND "${Python3_EXECUTABLE}"
             "${CORDIS_TEST_DIR}/cordis_cli_framework.py" "${_cordis_k_exe}"
@@ -382,24 +255,6 @@ if(K_BUILD_CORDIS_TESTS)
             "${_k_cordis_source_exe}" "${_cordis_k_exe}" "${k_cordis_source_fixture_build_FILE}"
             "${k_cordis_test_incompatible_FILE}" "${_k_cordis_exe}")
         set_tests_properties(cordis_source_transform PROPERTIES TIMEOUT 240)
-
-        if(TARGET k_cordis_python_transform)
-            add_test(NAME cordis_python_guest COMMAND "${Python3_EXECUTABLE}"
-                "${CORDIS_TEST_DIR}/cordis_python.py"
-                "${_k_cordis_source_exe}" "${_cordis_k_exe}"
-                "${k_cordis_python_transform_FILE}" "${k_cordis_python_runtime_FILE}"
-                "${_k_cordis_exe}")
-            set_tests_properties(cordis_python_guest PROPERTIES TIMEOUT 120)
-        endif()
-
-        if(TARGET k_cordis_typescript_transform)
-            add_test(NAME cordis_typescript_guest COMMAND "${Python3_EXECUTABLE}"
-                "${CORDIS_TEST_DIR}/cordis_typescript.py"
-                "${_k_cordis_source_exe}" "${_cordis_k_exe}"
-                "${k_cordis_typescript_transform_FILE}" "${k_cordis_typescript_runtime_FILE}"
-                "${K_CORDIS_TYPESCRIPT_COMPILER}" "${_k_cordis_exe}")
-            set_tests_properties(cordis_typescript_guest PROPERTIES TIMEOUT 180)
-        endif()
 
         cordis_add_k_lib(k_cordis_tcp_fixture k_cordis_tcp_fixture
             "${CORDIS_TEST_DIR}/cordis/tcp_read_fixture.k" ${_cordis_tcp_deps})
@@ -448,27 +303,6 @@ if(K_BUILD_CORDIS_TESTS)
                 "${_k_cordis_exe}")
             set_tests_properties(cordis_application_stream PROPERTIES TIMEOUT 180)
 
-            if(TARGET k_cordis_onnx)
-                find_file(K_ORT_TEST_LIBRARY NAMES "${CMAKE_SHARED_LIBRARY_PREFIX}onnxruntime${CMAKE_SHARED_LIBRARY_SUFFIX}"
-                    PATHS "${K_ONNXRUNTIME_ROOT}" PATH_SUFFIXES lib bin NO_DEFAULT_PATH NO_CACHE REQUIRED)
-                if(K_ORT_TEST_LIBRARY)
-                    add_test(NAME cordis_onnx_inference COMMAND "${Python3_EXECUTABLE}"
-                        "${CORDIS_TEST_DIR}/cordis_inference.py"
-                        "$<TARGET_FILE:k>" "${k_cordis_application_FILE}"
-                        "${k_cordis_onnx_FILE}" "${K_ORT_TEST_LIBRARY}"
-                        "${k_cordis_tcp_read_FILE}" "${k_cordis_tcp_fixture_FILE}"
-                        "${_k_cordis_exe}")
-                    set_tests_properties(cordis_onnx_inference PROPERTIES TIMEOUT 180)
-                    cordis_add_k_lib(k_cordis_test_gateway_slow k_cordis_test_gateway_slow
-                        "${CORDIS_TEST_DIR}/cordis/gateway_slow_provider.k" ${_cordis_service_deps})
-                    add_test(NAME cordis_inference_gateway COMMAND "${Python3_EXECUTABLE}"
-                        "${CORDIS_TEST_DIR}/cordis_gateway.py"
-                        "$<TARGET_FILE:k>" "${k_cordis_application_FILE}" "${k_cordis_onnx_FILE}"
-                        "${K_ORT_TEST_LIBRARY}" "${k_cordis_test_gateway_slow_FILE}"
-                        "${_k_cordis_exe}")
-                    set_tests_properties(cordis_inference_gateway PROPERTIES TIMEOUT 180)
-                endif()
-            endif()
 
             add_test(NAME cordis_tcp_receive COMMAND "${Python3_EXECUTABLE}"
                 "${CORDIS_TEST_DIR}/cordis_tcp.py"

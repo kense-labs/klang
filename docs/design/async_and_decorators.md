@@ -357,7 +357,7 @@ conversion and single-owner `.join()`, `await`, `task_scope(...)`, or
 `task_join(t0, ...)`, `task_select<E>(t0, ...)`, and `stdlib/tasks.k`.
 Each task has one owner and one consumer. A lexical task scope can own several
 tasks and join or cancel the tasks it owns before leaving the scope.
-The [first-class functions proposal](functions_and_typescript_runtime.md#first-class-function-values)
+The [first-class functions proposal](function_values.md#first-class-function-values)
 extends these ownership rules to tasks created by closures.
 
 The frame holds fixed-size values live across suspension. Saved references,

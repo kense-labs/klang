@@ -45,32 +45,11 @@ ctest --test-dir build-cordis -C Debug -R '^(lsp_|cordis_)' --output-on-failure
 
 Cordis 测试会在替换提供方（provider）期间保持其存活，并测试激活失败、ABI 不匹配以及提供方状态释放。独立原生宿主通过与 LSP 相同的服务生命周期来交换已链接的提供方与共享库。第二个宿主在不依赖动态加载器的情况下验证已链接路径。当 Python 可用时，`lsp_cordis_protocol` 会针对已构建的 `k lsp` 可执行文件检查清单（manifest）选择与关闭流程。它会将选定的产物、受追踪输入以及图摘要（graph digest）与 Python 的 SHA-256 进行对比，在清单重排后检查图等价性，并验证无效依赖路径会在任何提供方启动之前被报告。它还会检查切换失败时是否保留活动图。
 `cordis_source_transform` 针对普通 K 编译器运行可选构建驱动（build driver）。它检查多模块转换、保留的二进制产物、UTF-8 诊断映射、过期锁、ABI 拒绝、无效输出路径、输入漂移以及向同一目录的并发发布。
-[可选构建驱动](design/embedded_languages.md#optional-build-driver)
-当启用 `K_BUILD_CORDIS_PYTHON=ON` 时，`cordis_python_guest` 会测试真实的 CPython 提供方及其单独锁定的运行时桥接。它涵盖带类型的输入与结果、UTF-8 诊断信息、异常、溢出、离线构建以及重定位后的包（bundle）。[CPython 适配器](design/embedded_languages.md#optional-cpython-adapter)
-
-当启用 `K_BUILD_CORDIS_TYPESCRIPT=ON` 时，`cordis_typescript_guest` 使用锁定的编译器与运行时输入对真实的 TypeScript 代码块进行检查和构建。它涵盖 `enum` 降级（lowering）、精确的 BigInt 与类型化数组转换、UTF-8 错误列号、重映射后的堆栈行号，以及在空搜索路径下运行重定位后的可执行文件。[TypeScript 适配器](design/embedded_languages.md#optional-typescript-adapter)
-`cordis_typescript_project` 使用单独锁定的前端与执行服务测试静态与动态 ESM 导入、顶层 `await`、Promise 拒绝、映射后的依赖错误以及项目根目录模块加载。该测试在空可执行文件搜索路径下运行。
-[TypeScript 项目运行器](design/functions_and_typescript_runtime.md#optional-project-runner)
+[可选构建驱动](design/source_transforms.md#optional-build-driver)
 
 `cordis_locked_build` 在启用 `--offline` 的 `k check` 与 `k build` 中使用同一份锁文件。它检查 ABI 拒绝、分析期间的变更，以及出错时保留旧输出。它会从生成的可执行文件中提取图结构，并在 macOS 可执行文件缓存可用时检查缓存复用与失效。
 `cordis_tcp_receive` 测试通过 `k run` 与 `k build` 运行回环（loopback）TCP 接收。任务在等待原生接收之前会让出执行权。该测试涵盖接收字节、EOF、TCP 重置，以及在启动前、提供方替换期间和作用域退出时的取消操作。该夹具在替换期间延迟完成，以验证在另一个 K 任务运行时，套接字和旧提供方仍保持存活。
 `cordis_application_stream` 使用 `k-cordis resolve` 生成启动锁和替换锁（`cordis_pure_core_interop` 则验证纯核心 `k` 通过显式 `import cordis from "<path>/extensions/cordis/pkg"` 与独立 `k-cordis` 协同工作）。一个 K 应用程序打开可选宿主，在两种后端中处理真实的 TCP 数据并检查其活动图。它检查队列策略是否在流提供方之前启动，并拒绝超出其限制的套接字请求。过期锁、ABI 不匹配以及提供方启动期间变更的输入会触发逆序回滚。替换后的提供方在旧套接字仍处于挂起状态时为新请求提供服务。队列已满时会停止读取，且已退役的流提供方及其策略会在泵（pump）和读取器释放后按逆序停止。
-
-在启用可选 ONNX Runtime SDK 后，`cordis_onnx_inference` 会在 TinyCC 与原生构建中测试真实的 CPU 提供方。具有不同权重的冻结 ONNX 图用于检查精确输出、输入拷贝、请求限制、取消操作以及失败和成功的模型替换。工作区检查同时追踪重叠的 arena 区域以及已关闭请求句柄的任务所持有的资源。第二个夹具将回环 TCP 载荷送入作为依赖项选定的推理服务。[构建配方](design/cordis_microkernel.md#locked-cpu-inference)
-`cordis_inference_gateway` 使用真实的 TCP 客户端驱动两种 K 后端。它验证拆分输入、具有精确数值的多输出帧、超大请求、准入限制和截止时间。一个受控门控测试提供方在替换和取消期间暂停，使测试能够检查已完成和已取消的请求是否在最后一次回调之后释放已退役的代（generation）。该夹具还测试了省略分配器遥测信息的原始推理 ABI 前缀。
-[线协议](design/cordis_microkernel.md#loopback-inference-gateway)
-
-使用暂存的发布版和可选原生库，通过 Python 3.11 或更高版本测量网关性能。例如在 macOS 上运行：
-
-```sh
-python bench/inference_gateway.py --install dist/klang \
-  --host build/libk_cordis_application.dylib \
-  --provider build/libk_cordis_onnx.so \
-  --runtime /path/to/onnxruntime/lib/libonnxruntime.dylib \
-  --out build/inference_gateway.json
-```
-
-该基准使用全新的 `K_HOME`，验证每次预测结果，并交替执行 TinyCC 与原生运行。默认模型宽度为 2、512 和 32768，可通过 `--widths` 配置。另一项额外工作负载会预热最小模型并将其替换为最大模型。报告记录两个模型的摘要和大小、原始延迟、从启动到就绪的时间、顺序回环吞吐量、p95/p99 以及进程峰值 RSS。它还记录分配器快照以及触发替换的请求耗时。
 
 `cordis_tcp_stream` 测试通过 `k run` 与 `k build` 驱动一个双槽流（two-slot stream）。它填满队列，验证在槽位释放前提交计数保持不变，并检查按 FIFO 顺序交付到更小切片中。它涵盖 EOF、缓冲字节后紧跟套接字错误、轮询前取消、接收期间释放读取器以及排空（drain）期间替换提供方。TCP 夹具检查当对端空闲时原生轮询计数保持固定，以及后续载荷会唤醒等待者。
 
@@ -97,57 +76,6 @@ python3 scripts/reproduce_core.py --profile bundled --deps build/_deps \
 该验证器按路径、权限模式（mode）和 SHA-256 对比暂存载荷，然后对比两个归档的摘要。它会将配置好的源码树和构建树移开，解压其归档，并在空 `K_HOME` 环境下运行 `k check`、`k run` 和 `k build`。JIT 与原生运行结果均需匹配导览示例（tour）的预期输出。首次 macOS 原生构建必须复用随发布版选定系统 Clang 与 SDK 打包的运行时对象。带有损坏对象的隔离副本必须在本地重新构建并产生相同输出。另一项单独的离线检查会导入已打包的 Cordis 应用模块。`report.json` 按组件记录下载与安装字节数、冷构建与热构建耗时、修剪（pruning）前后的缓存字节数，以及失败时首个出现差异的输入或载荷条目。捆绑版冒烟测试在没有显示器或音频设备的情况下测试已链接的包与 JIT。每次构建都有各自的日志和载荷清单。使用 `--serial` 可在同一台宿主机上按顺序逐条计时运行各通道。
 
 发布工作流在 macOS arm64 上运行此检查，并将经过验证的核心归档与各平台捆绑归档一并附带发布。
-
-<a id="rebuilding-the-linux-cloud-release"></a>
-### 重新构建 Linux 云端发布版
-
-在带 glibc 的 Linux 上，使用 Python 3.12 或更高版本、CMake、Ninja、Clang 和 binutils。提供一个本地的 `Microsoft.ML.OnnxRuntime` 1.24.4 `.nupkg`。验证器会检查其固定的 SHA-256，并为每次构建独立解压匹配的 arm64 或 x64 SDK。云端归档中包含宿主、引擎、提供方、预构建网关以及 ONNX Runtime 许可证与声明。[ONNX Runtime 包](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
-
-```sh
-python3 scripts/reproduce_core.py --profile cloud \
-  --onnx-package /path/to/onnxruntime.1.24.4.nupkg \
-  --out build/repro-cloud --version 0.0.0-repro --jobs 6 --serial
-```
-
-两个解压后的归档都必须使用随附的原生网关和 TinyCC 产生相同的预期预测结果。回环测试还涵盖无效请求、准入限制和截止时间。输入记录包括 Linux 发行版、glibc 和工具链版本。对比发布版摘要时，请在相同的固定构建镜像上重新构建。
-发布工作流在 Linux arm64 和 x64 上运行云端检查，并保留经过验证的归档及其清单和日志。[网关协议](design/cordis_microkernel.md#loopback-inference-gateway)
-
-<a id="testing-the-gateway-memory-limit"></a>
-### 测试网关内存限制
-
-使用一个配备 Python 3 及目标归档兼容系统库的一次性 Linux 容器。在启用 cgroup v2 的 Docker 宿主机上使用 `--network none --memory=96m --memory-swap=96m` 运行。以只读方式挂载代码仓库和解压后的云端发布版。这两次调用会检查启动门控、预算内的成功推理与替换，以及其中间张量触发内核 OOM killer 的替换场景。第二次调用请使用 Python 解释器作为容器入口点（entrypoint），以便观察者在网关退出后读取 cgroup 的 `oom_kill` 计数器。
-
-```sh
-python3 extensions/cordis/test/cordis_gateway.py --installed /install --memory-budget-mib 96
-python3 extensions/cordis/test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
-```
-
-[网关部署内存预算](design/cordis_microkernel.md#linux-deployment-memory-budget)
-
-对于受监管的恢复（supervised recovery），请按部署指南中的说明准备一个独立的空 worker cgroup。测试驱动器与监管器（supervisor）运行在该 worker 组之外。将其上限设为 96 MiB，禁用交换分区（swap），启用 `memory.oom.group`，并委派进程迁移权限。在包含解压后的云端发布版和 Python 3 的一次性环境中运行以下命令：
-
-```sh
-python3 extensions/cordis/test/cordis_gateway_supervisor.py --install /install \
-  --worker-cgroup /sys/fs/cgroup/cordis/worker
-```
-
-该夹具检查真实发生 OOM 后在同一端口上的稳定预测、跨监管器重启的持久抑制、普通的 `SIGKILL`，以及当稳定模型自身耗尽内存时的重试上限。[受监管 OOM 回滚](design/cordis_microkernel.md#supervised-oom-rollback)
-
-在常规编译器构建后运行 `python test/run_tests.py --profile baseline --cc native --require-clang`。CI 会在 Windows、macOS 和 Linux 上运行此命令。
-
-运行器会同时执行 `-j`/`--jobs` 个作业，默认每个逻辑处理器一个，上限为 32。其线程大部分时间都在等待 K、C 编译器以及它们启动的程序。每个作业会缓冲自身输出，并按作业顺序打印这些缓冲区。因此无论作业数如何，日志都保持可比性。`-j1` 会在单线程上按顺序运行全部内容。
-
-同一夹具的多次运行是顺序执行的，因为一次运行可能会写出另一个运行会看到的文件（例如 `stdlib_os.k`）。K-in-K 链与示例运行器会最先启动。示例运行器（`samples/run_samples.py`）是一个使用相同作业数的独立进程。`-O0` 自举链是耗时最长的作业，整个测试套件的总耗时大致与该链相当。
-
-`--gpu-jobs N` 会限制每个运行器内并发运行的 gfx 程序数，以适配无法处理过多无头（headless）设备的 GPU 驱动。默认无限制。
-
-日志划分为多个区段（解析、往返与类型检查；生成的 C；JIT 运行；`errors_tc/`；示例；……）。每个区段以统计其检查数的行结尾，例如 `== typecheck errors (...): 1668 ok`。除了 ok 行之外，区段打印的任何内容都会在区段标题下方原位显示：失败信息连同触发它的前置输出，以及跳过项。`-v` 还会为每个通过的检查打印一行。在 GitHub Actions 下，这些 ok 行会折叠保存在每个区段的折叠组中，且在打印其他内容前会关闭该折叠组。日志结束后，所有 FAIL 行会连同所属区段标题再次汇总打印；在 GitHub Actions 下，它们会以注解（annotation）形式输出。
-
-每个夹具的编译次数尽可能压缩到满足其检查需求的最少次数。单次运行 `k --roundtrip --check` 会解析夹具、检查其转储（dump）再次解析后是否得到相同转储，并对其进行类型检查。当夹具包含注解时，该次运行会加上 `--bce-test`；对于 `parse-only` 夹具则用 `--parse` 替代 `--check`；对于 `dump-runtime` 夹具则加上 `--dump-file` 以写出转储。每次运行都带有 `--stats`，借此每次通过解析消解（resolution）的运行都会打印 `parsed ok`，从而对 `errors_tc/` 夹具执行单次 `--check` 即可区分解析失败与类型检查失败。在某优化级别同时需要构建 C 并通过 TinyCC 运行程序时，单次 `k -O<n> --jit -o <file>` 即可兼顾两者：它先写出 C，然后在进程内运行程序。
-
-上述大多数运行以及 `errors/` 和 `errors_tc/` 夹具的运行，会与其他夹具共享一个编译器进程。`k --multi-test <flags> a.k b.k ...` 会依次编译每个文件，效果与分别对该文件运行完全相同。它会在每个文件的 stdout 和 stderr 末尾输出一行 `==== k --multi-test: exit <code> <file>`。运行器据此为每个夹具赋予与单独运行完全一致的退出码和输出。启动编译器进程的耗时与检查一个小型夹具大致相当，因此一批 20 个文件只需十分之一的时间即可完成检查。如果某个批次崩溃或中止，其正在编译的文件之前的结果会被保留；该文件及后续文件随后会以单文件单进程的方式运行，从而将崩溃准确归因于对应的夹具。写出转储（`dump-runtime`）、使用 `runtime-define` 宏定义或运行程序（TinyCC）的运行仍然各自使用独立进程。
-
-不链接原生层的夹具所生成的 C 代码，也会在每个优化级别以及转储和 `K_DEBUG` 程序下按批次构建。单次 C 编译器调用会编译每个程序重命名 `main` 后的编译单元，连同一个根据第一个参数运行指定程序的 `main`，并与运行时对象链接一次（`scripts/toolchain.py` 中的 `CC.compile_programs`）。每次程序运行依然是独立进程。当某个批次构建失败时，其中的每个程序会单独构建，从而显示失败原因。对这些程序而言，启动和链接占用了 C 编译器运行的大部分时间，因此一批 20 个构建只需五分之一的时间。`--batch N` 设置送入单个编译器进程的文件数以及打包进单个可执行文件的程序数（默认值为让每个作业都能分到若干批次的数量）；`--batch 1` 则让每个文件拥有自己的进程、每个程序拥有自己的可执行文件。
 
 <a id="paired-k-and-rust-benchmark"></a>
 ## K 与 Rust 成对基准测试
@@ -406,7 +334,7 @@ CI 使用四个作业来覆盖这些配置，而不必测试平台、sanitizer�
 | `S1:compiler_core` | `src/` 编译器前端、类型检查、优化器、BCE 与 C 代码生成 | `test/run_tests.py`、`test/core_unit_test.cpp`、`test/compiler_core_cov_test.py` |
 | `S2:tools_lsp_dap` | `src/` LSP、DAP、格式化、构建驱动、缓存、包管理与工具链 | `test/tools_coverage.py`、`test/dap_mock.py`、`test/lsp_coverage.py`、`test/lsp_protocol.py` |
 | `S3:runtime` | `src/runtime/` JIT、原生 Release/Debug 运行时、异步任务、线程与 OS I/O | `test/runtime_unit_test.c`、`test/runtime/*.k`、`k build --coverage` |
-| `S4:cordis` | `extensions/cordis/` 依赖图解析器、宿主、TCP、CPython、QuickJS/TS 与 ONNX | `extensions/cordis/test/cordis_unit_test.cpp`、`cordis_*` CTests |
+| `S4:cordis` | `extensions/cordis/` 依赖图解析器、宿主、TCP 与源码转换 | `extensions/cordis/test/cordis_unit_test.k`、`cordis_*` CTests |
 | `S5:stdlib_k` | `stdlib/*.k`（通过 `k build --coverage` 与 `#line` 映射回 `.k` 源码） | `test/stdlib/*.k`、`test/codegen/tensor_views.k` |
 | `S6:packages` | `packages/{gfx,physics}/` 自研 C 与 `.k` 封装层 | `test/packages_gfx_audio_test.c`、`test/packages_ui_phys_test.c`、`test/{audio,gfx,physics,ui}/*.k` |
 | `S7:vscode_js` | `vscode/src/*.js` 全部 5 个源码文件 | `cd vscode && node --test --experimental-test-coverage --test-coverage-include='src/*.js' test/*.test.js` |
@@ -417,8 +345,7 @@ CI 使用四个作业来覆盖这些配置，而不必测试平台、sanitizer�
 ```sh
 cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DK_ENABLE_COVERAGE=ON -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON \
-  -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON \
-  -DK_BUILD_CORDIS_SOURCE=ON -DK_BUILD_CORDIS_PYTHON=ON -DK_BUILD_CORDIS_TYPESCRIPT=ON
+  -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_TESTS=ON -DK_BUILD_CORDIS_SOURCE=ON
 cmake --build build-cov --parallel
 
 python3 scripts/coverage_report.py --build-dir build-cov --vscode \

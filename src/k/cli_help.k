@@ -403,7 +403,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
             Options:
               --check               Check whether an update is available without installing.
               --version tag         Install a specific release tag (or KLANG_VERSION).
-              --profile name        Release archive profile: default, core, or cloud.
+              --profile name        Release archive profile: default or core.
               --prerelease          Include pre-releases when resolving the newest tag.
               --dir path            Target installation directory (or KLANG_INSTALL_DIR).
               --base-url url        Override release download base URL (https, http, or file://).
