@@ -11,7 +11,8 @@ import .host_hooks;
 import .lsp_io;
 
 // Queue item layout (32 bytes on process heap):
-//   0: kind    (i64; 1=client req, 2=backend event, 3=client EOF, 4=backend EOF)
+//   0: kind    (i64; 1=client req, 2=backend event, 3=client EOF,
+//                    4=backend EOF, 5=asynchronous backend response)
 //   8: raw_ptr (u64)
 //  16: raw_len (i64)
 //  24: next    (u64)
@@ -221,6 +222,7 @@ export raw "klang_dap_backend_thread" fn dap_backend_thread_entry(_arg: u64) {
                     p = ffi::load_u64(p + 32);
                 }
                 ffi::mutex_unlock(g_dap_pend_mu);
+                if p == 0 { dap_io_push_item(5, raw[..]); }
             } else {
                 dap_io_push_item(2, raw[..]);
             }
@@ -284,6 +286,18 @@ fn dap_io_start_backend(path: const u8[:], err_out: u8[>..]&) -> bool {
 
 fn dap_io_backend_started() -> bool { g_dap_started }
 
+fn dap_io_backend_write(wire: const u8[:]) -> bool {
+    if !g_dap_started { return false; }
+    ffi::mutex_lock(g_dap_pend_mu);
+    let eof = g_dap_backend_eof != 0;
+    ffi::mutex_unlock(g_dap_pend_mu);
+    if eof { return false; }
+    ffi::mutex_lock(g_dap_write_mu);
+    let wrote = hh_dap_proc_write_stdin(wire) != 0;
+    ffi::mutex_unlock(g_dap_write_mu);
+    wrote
+}
+
 fn dap_io_backend_req(wire: const u8[:], seq: i64, resp_out: u8[>..]&) -> bool {
     if !g_dap_started { return false; }
     let pend = ffi::alloc(40);
@@ -303,9 +317,7 @@ fn dap_io_backend_req(wire: const u8[:], seq: i64, resp_out: u8[>..]&) -> bool {
     g_dap_pend_head = pend;
     ffi::mutex_unlock(g_dap_pend_mu);
 
-    ffi::mutex_lock(g_dap_write_mu);
-    let wrote = hh_dap_proc_write_stdin(wire) != 0;
-    ffi::mutex_unlock(g_dap_write_mu);
+    let wrote = dap_io_backend_write(wire);
 
     ffi::mutex_lock(g_dap_pend_mu);
     if wrote {

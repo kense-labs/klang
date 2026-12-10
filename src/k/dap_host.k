@@ -115,8 +115,7 @@ fn sh_dap_ensure_backend(err_out: u8[>..]&) -> bool {
     dap_io_start_backend(path[..], err_out)
 }
 
-fn sh_dap_backend_req(cmd: const u8[:], args_json: const u8[:], has_args: bool, resp_out: u8[>..]&) -> bool {
-    if !dap_io_backend_started() { return false; }
+fn sh_dap_backend_wire(cmd: const u8[:], args_json: const u8[:], has_args: bool, wire: u8[>..]&) -> i64 {
     let seq = g_dap_backend_seq;
     g_dap_backend_seq += 1;
     var body: u8[>..] = [];
@@ -129,11 +128,17 @@ fn sh_dap_backend_req(cmd: const u8[:], args_json: const u8[:], has_args: bool, 
         dap_j_kv_raw(body, w, "arguments", args_json);
     }
     body.push('}');
-    var wire: u8[>..] = [];
     wire.append("Content-Length: ");
     sh_append_i64(wire, body.len);
     wire.append("\r\n\r\n");
     wire.append(body[..]);
+    seq
+}
+
+fn sh_dap_backend_req(cmd: const u8[:], args_json: const u8[:], has_args: bool, resp_out: u8[>..]&) -> bool {
+    if !dap_io_backend_started() { return false; }
+    var wire: u8[>..] = [];
+    let seq = sh_dap_backend_wire(cmd, args_json, has_args, wire);
     dap_io_backend_req(wire[..], seq, resp_out)
 }
 

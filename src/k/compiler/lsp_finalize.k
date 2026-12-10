@@ -74,11 +74,12 @@ fn lsp_place_of_field(field_id: u32) -> LspPlace {
     return lsp_lb_place_of_line(fidx, fld.line, fld.col, fld.name.len);
 }
 
-fn lsp_place_of_variant(en_id: u32, var_idx: u32) -> LspPlace {
-    if en_id >= g_ast_enums.len { return LspPlace {}; }
+fn lsp_variant_details(hdr: u8[>..]&, doc: u8[>..]&, en_id: u32, var_idx: u32) -> LspPlace {
+    let vi = lsp_fmt_variant_header(hdr, en_id, var_idx);
+    if vi < 0 { return LspPlace {}; }
     let en = g_ast_enums[en_id as i64];
-    if var_idx >= en.vars_len { return LspPlace {}; }
-    let v = g_ast_variants[(en.vars_off + var_idx) as i64];
+    let v = g_ast_variants[vi];
+    lsp_append_doc_text(doc, v.doc);
     return lsp_lb_place_of_line(en.fileidx, v.line, v.col, v.name.len);
 }
 
@@ -226,10 +227,7 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
     } else if k == LO_VARIANT {
         o.sem_type = LST_ENUMMEMBER;
         o.sem_mods = LSM_DECLARATION;
-        def = lsp_place_of_variant(ro.decl_id, ro.sub_id);
-        lsp_fmt_variant_header(hdr, ro.decl_id, ro.sub_id);
-        let en = g_ast_enums[ro.decl_id as i64];
-        lsp_append_doc_text(doc, g_ast_variants[(en.vars_off + ro.sub_id) as i64].doc);
+        def = lsp_variant_details(hdr, doc, ro.decl_id, ro.sub_id);
     } else if k == LO_PARAM {
         o.sem_type = LST_PARAMETER;
         o.sem_mods = LSM_DECLARATION | ro_mod;
@@ -447,10 +445,7 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
             o.sem_type = LST_ENUMMEMBER;
             let et = g_ast_types[t.sub as i64];
             if et.kind == TY_ENUM && et.sub < g_ast_enums.len && t.variant_idx < g_ast_enums[et.sub as i64].vars_len {
-                def = lsp_place_of_variant(et.sub, t.variant_idx);
-                lsp_fmt_variant_header(hdr, et.sub, t.variant_idx);
-                let en = g_ast_enums[et.sub as i64];
-                lsp_append_doc_text(doc, g_ast_variants[(en.vars_off + t.variant_idx) as i64].doc);
+                def = lsp_variant_details(hdr, doc, et.sub, t.variant_idx);
             } else {
                 hdr.append(written[..]);
             }
@@ -474,9 +469,7 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
         if pat_en != NO_ID {
             let pvi = g_lb_pat_vi[ro.nid as i64];
             o.sem_type = LST_ENUMMEMBER;
-            def = lsp_place_of_variant(pat_en, pvi);
-            lsp_fmt_variant_header(hdr, pat_en, pvi);
-            lsp_append_doc_text(doc, g_ast_variants[(g_ast_enums[pat_en as i64].vars_off + pvi) as i64].doc);
+            def = lsp_variant_details(hdr, doc, pat_en, pvi);
         } else {
             let ci_nid, ci_ex = lsp_resolved_ident(ro.nid);
             if ci_nid != NO_ID {
@@ -615,9 +608,7 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
                 let en_id = g_tc_nsym[cd as i64];
                 let vi = g_tc_naux[cd as i64];
                 o.sem_type = LST_ENUMMEMBER;
-                def = lsp_place_of_variant(en_id, vi);
-                lsp_fmt_variant_header(hdr, en_id, vi);
-                lsp_append_doc_text(doc, g_ast_variants[(g_ast_enums[en_id as i64].vars_off + vi) as i64].doc);
+                def = lsp_variant_details(hdr, doc, en_id, vi);
                 lsp_append_exemplar_note(doc, cd_ex);
                 handled = true;
             } else if g_tc_nbi[cd as i64] >= 0 &&

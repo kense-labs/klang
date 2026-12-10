@@ -22,6 +22,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 
 
 class DapClient:
@@ -34,7 +35,10 @@ class DapClient:
             env=env,
         )
         self.seq = 1
-        self.events = []
+        self.pending = []
+        self.deadline = threading.Timer(120, self.proc.kill)
+        self.deadline.daemon = True
+        self.deadline.start()
 
     def send(self, command, arguments=None):
         s = self.seq
@@ -65,28 +69,32 @@ class DapClient:
         return json.loads(data.decode("utf-8"))
 
     def request(self, command, arguments=None):
-        req_seq = self.send(command, arguments)
-        while True:
-            msg = self.recv()
-            if msg is None:
-                err = self.proc.stderr.read().decode("utf-8", errors="replace")
-                raise AssertionError(f"DAP EOF waiting for {command} (stderr: {err})")
-            if msg.get("type") == "response" and msg.get("request_seq") == req_seq:
-                return msg
-            self.events.append(msg)
+        return self.wait_response(self.send(command, arguments), command)
 
-    def wait_event(self, event_name):
-        for i, ev in enumerate(self.events):
-            if ev.get("type") == "event" and ev.get("event") == event_name:
-                return self.events.pop(i)
+    def wait_response(self, seq, command):
+        return self.wait_for(lambda msg: msg.get("type") == "response" and msg.get("request_seq") == seq,
+                             command)
+
+    def wait_event(self, event_name, launch_seq=None):
+        def matches(msg):
+            if launch_seq is not None and msg.get("request_seq") == launch_seq:
+                assert msg.get("success"), f"launch failed: {msg}"
+            return msg.get("type") == "event" and msg.get("event") == event_name
+
+        return self.wait_for(matches, f"event {event_name}")
+
+    def wait_for(self, matches, description):
+        for i, msg in enumerate(self.pending):
+            if matches(msg):
+                return self.pending.pop(i)
         while True:
             msg = self.recv()
             if msg is None:
                 err = self.proc.stderr.read().decode("utf-8", errors="replace")
-                raise AssertionError(f"DAP EOF waiting for event {event_name} (stderr: {err})")
-            if msg.get("type") == "event" and msg.get("event") == event_name:
+                raise AssertionError(f"DAP EOF waiting for {description} (stderr: {err})")
+            if matches(msg):
                 return msg
-            self.events.append(msg)
+            self.pending.append(msg)
 
     def close(self):
         try:
@@ -102,6 +110,8 @@ class DapClient:
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait(timeout=5)
+        finally:
+            self.deadline.cancel()
 
 
 def check_dap_protocol(exe, cc, base):
@@ -214,13 +224,12 @@ def check_dap_protocol(exe, cc, base):
             assert r_init["success"], f"initialize failed: {r_init}"
             assert r_init["body"].get("supportsExceptionInfoRequest") is True
 
-            r_launch = client.request("launch", {
+            launch_seq = client.send("launch", {
                 "program": str(main_k),
                 "stopOnEntry": False,
                 "disableASLR": False,
             })
-            assert r_launch["success"], f"launch failed: {r_launch}"
-            client.wait_event("initialized")
+            client.wait_event("initialized", launch_seq)
 
             # Breakpoint in helper.k line 4 (`sum`) and main.k line 27 (`let done = ...`).
             r_bp1 = client.request("setBreakpoints", {
@@ -237,6 +246,8 @@ def check_dap_protocol(exe, cc, base):
 
             r_cd = client.request("configurationDone", {})
             assert r_cd["success"], f"configurationDone failed: {r_cd}"
+            r_launch = client.wait_response(launch_seq, "launch")
+            assert r_launch["success"], f"launch failed: {r_launch}"
 
             # Stop 1: inside helper::step_add at helper.k:4.
             ev = client.wait_event("stopped")
@@ -421,13 +432,14 @@ def check_dap_protocol(exe, cc, base):
         client2 = DapClient([str(exe), "dap"], env=dap_env)
         try:
             assert client2.request("initialize", {"adapterID": "klang"})["success"]
-            assert client2.request("launch", {
+            launch_seq = client2.send("launch", {
                 "program": str(fail_k),
                 "stopOnEntry": False,
                 "disableASLR": False,
-            })["success"]
-            client2.wait_event("initialized")
+            })
+            client2.wait_event("initialized", launch_seq)
             assert client2.request("configurationDone", {})["success"]
+            assert client2.wait_response(launch_seq, "launch")["success"]
 
             ev = client2.wait_event("stopped")
             assert ev["body"]["reason"] == "exception", f"expected exception stop, got {ev}"

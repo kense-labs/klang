@@ -94,6 +94,7 @@ if MODE == "crash_init":
     sys.stderr.flush()
     sys.exit(2)
 
+launch_seq = None
 while True:
     msg = recv()
     if msg is None:
@@ -115,16 +116,24 @@ while True:
 
     if cmd == "initialize":
         ok({"supportsMemoryReferences": True, "supportsReadMemoryRequest": True})
-        send({"type": "event", "event": "initialized"})
+        if MODE != "deferred_launch":
+            send({"type": "event", "event": "initialized"})
     elif cmd == "launch":
-        ok()
-        send({"type": "event", "event": "stopped", "body": {"reason": "breakpoint", "threadId": 1}})
+        if MODE == "deferred_launch":
+            launch_seq = rseq
+            send({"type": "event", "event": "initialized"})
+        else:
+            ok()
+            send({"type": "event", "event": "stopped", "body": {"reason": "breakpoint", "threadId": 1}})
     elif cmd == "setBreakpoints":
         ok({"breakpoints": [{"verified": True, "line": bp.get("line", 1)} for bp in args.get("breakpoints", [])]})
     elif cmd == "setFunctionBreakpoints":
         ok({"breakpoints": [{"verified": True} for _ in args.get("breakpoints", [])]})
     elif cmd == "configurationDone":
         ok()
+        if launch_seq is not None:
+            send({"type": "response", "request_seq": launch_seq, "success": True, "command": "launch"})
+            launch_seq = None
     elif cmd == "threads":
         ok({"threads": [{"id": 1, "name": "main"}]})
     elif cmd == "stackTrace":
@@ -293,7 +302,7 @@ class DapClient:
         seq = self.send(command, arguments)
         while True:
             msg = self._read_one()
-            assert msg is not None, f"EOF waiting for {command}"
+            assert msg is not None, f"EOF waiting for {command} (status {self.proc.poll()}): {self.proc.stderr.read()!r}"
             if msg.get("type") == "response" and msg.get("request_seq") == seq:
                 return msg
             if msg.get("type") == "event":
@@ -980,6 +989,20 @@ def run_mock_dap_suite(exe: Path):
             assert c_auto.request("disconnect")["success"]
         finally:
             c_auto.close()
+
+        # Some adapters acknowledge launch only after configurationDone.
+        from dap_protocol import DapClient as ProtocolClient
+
+        c_deferred = ProtocolClient([str(exe), "dap", "--lldb-dap", str(mock_bin)],
+                                    env=dict(mock_env, K_MOCK_DAP_MODE="deferred_launch"))
+        try:
+            assert c_deferred.request("initialize", {"adapterID": "klang"})["success"]
+            launch_seq = c_deferred.send("launch", {"program": str(fake_exe)})
+            c_deferred.wait_event("initialized", launch_seq)
+            assert c_deferred.request("configurationDone")["success"]
+            assert c_deferred.wait_response(launch_seq, "launch")["success"]
+        finally:
+            c_deferred.close()
 
         # 6. Fault-injected FindLldbDap not-found path (active in K_COVERAGE_BUILD)
         c_nofind = DapClient([str(exe), "dap"], env=dict(os.environ, K_TEST_FAULT_INJECT="dap.no_lldb_dap"))

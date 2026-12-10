@@ -2416,7 +2416,13 @@ R"KRT(static K_NORETURN void k_end(int code) {
     k_jit_exit(code);
 #else
     if (!k_end_first()) k_park();
-    fflush(NULL);
+    #ifdef K_RUNTIME_PRESERVE_STDIO
+        /* Compiler protocol readers may be blocked while holding stdin's lock. */
+        fflush(stdout);
+        fflush(stderr);
+    #else
+        fflush(NULL);
+    #endif
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
         __llvm_profile_write_file();
     #endif

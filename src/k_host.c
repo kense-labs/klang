@@ -44,6 +44,7 @@
 #else
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -209,6 +210,11 @@ void k_host_set_binary_stdio(void) {
 void k_host_fast_exit(int code) {
     fflush(stdout);
     fflush(stderr);
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+    /* LSP and DAP bypass exit handlers while their stdin reader can block. */
+    extern int __llvm_profile_write_file(void);
+    __llvm_profile_write_file();
+#endif
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), (UINT)code);
 #else
@@ -971,6 +977,7 @@ static int64_t k_hh_dap_proc_spawn(uint64_t path_addr, int64_t pl) {
         return 0;
     }
     free(exe);
+    setvbuf(g_dap_proc.stdin_file, NULL, _IONBF, 0);
     g_dap_proc_live = 1;
     return 1;
 }
@@ -989,8 +996,25 @@ static int64_t k_hh_dap_proc_write_stdin(uint64_t addr, int64_t len) {
     if (!g_dap_proc_live || !g_dap_proc.stdin_file) return 0;
     const void *buf = (const void *)(uintptr_t)addr;
     size_t n = (size_t)len;
-    return ((n == 0 || fwrite(buf, 1, n, g_dap_proc.stdin_file) == n) &&
-            fflush(g_dap_proc.stdin_file) == 0) ? 1 : 0;
+#ifndef _WIN32
+    /* A debugger can close its pipe between the EOF check and the write.
+       Handle EPIPE on this thread without changing signal handling in children. */
+    sigset_t blocked, previous, pending;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGPIPE);
+    if (pthread_sigmask(SIG_BLOCK, &blocked, &previous) != 0) return 0;
+    int was_pending = sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
+#endif
+    int wrote = (n == 0 || fwrite(buf, 1, n, g_dap_proc.stdin_file) == n) &&
+                fflush(g_dap_proc.stdin_file) == 0;
+#ifndef _WIN32
+    if (!wrote && !was_pending && sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
+        int signum;
+        sigwait(&blocked, &signum);
+    }
+    pthread_sigmask(SIG_SETMASK, &previous, NULL);
+#endif
+    return wrote;
 }
 
 static void k_hh_dap_proc_terminate(void) {

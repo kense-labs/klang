@@ -86,8 +86,12 @@ fn lsp_vardecl_vid_at(nid: u32, idx: u32) -> u32 {
     return NO_ID;
 }
 
-recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
+recursive fn lsp_mark_clone(nid: u32, exemplar: bool, seen: u8[:]) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
+    let seen_bit: u8 = if exemplar { 2 } else { 1 };
+    let ni = nid as i64;
+    if (seen[ni] & seen_bit) != 0 { return; }
+    seen[ni] |= seen_bit;
     let orig = clone_origin_of(nid);
     if orig != nid {
         lsp_clone_push(orig, nid, exemplar);
@@ -110,7 +114,7 @@ recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
         }
         i = 0;
         while i < vd.inits_len {
-            lsp_mark_clone(g_ast_node_ids[(vd.inits_off + i) as i64], exemplar);
+            lsp_mark_clone(g_ast_node_ids[(vd.inits_off + i) as i64], exemplar, seen);
             i += 1;
         }
         return;
@@ -123,12 +127,12 @@ recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
             lsp_bind_def_place(g_tc_for_idx[n.b as i64], lsp_lb_place_of_for_var(orig, true));
         }
         let fd = g_ast_fors[n.b as i64];
-        lsp_mark_clone(fd.iter, exemplar);
-        lsp_mark_clone(fd.body, exemplar);
+        lsp_mark_clone(fd.iter, exemplar, seen);
+        lsp_mark_clone(fd.body, exemplar, seen);
         return;
     }
     if k == NK_MATCHEXPR {
-        lsp_mark_clone(n.a, exemplar);
+        lsp_mark_clone(n.a, exemplar, seen);
         var i: u32 = 0;
         while i < n.c {
             let ai = (n.b + i) as i64;
@@ -162,11 +166,11 @@ recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
                    (g_tc_nflags[it.lo as i64] & TCNF_VARIANT_CONST) != 0 {
                     lsp_bind_pat_variant(clone_origin_of(it.lo), g_tc_nsym[it.lo as i64], g_tc_naux[it.lo as i64]);
                 }
-                lsp_mark_clone(it.lo, exemplar);
-                lsp_mark_clone(it.hi, exemplar);
+                lsp_mark_clone(it.lo, exemplar, seen);
+                lsp_mark_clone(it.hi, exemplar, seen);
                 pi += 1;
             }
-            lsp_mark_clone(arm.body, exemplar);
+            lsp_mark_clone(arm.body, exemplar, seen);
             i += 1;
         }
         return;
@@ -183,6 +187,8 @@ recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
                     var vi: u32 = 0;
                     while vi < ci.fv_params_len {
                         let pvid = g_tc_var_ids[(ci.fv_params_off + vi) as i64];
+                        vi += 1;
+                        if pvid >= g_tc_vars.len { continue; }
                         let pvn = g_tc_vars[pvid as i64].name;
                         var pi: u32 = 0;
                         while pi < fv.params_len {
@@ -193,87 +199,91 @@ recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
                             }
                             pi += 1;
                         }
-                        vi += 1;
                     }
                 }
-                lsp_mark_clone(ci.fv_body, exemplar);
+                lsp_mark_clone(ci.fv_body, exemplar, seen);
             }
-            if ci.default_init != NO_ID { lsp_mark_clone(ci.default_init, exemplar); }
+            if ci.default_init != NO_ID { lsp_mark_clone(ci.default_init, exemplar, seen); }
             var vai: u32 = 0;
             while vai < ci.val_args_len {
                 let van = g_tc_call_args[(ci.val_args_off + vai) as i64];
-                if van != NO_ID { lsp_mark_clone(van, exemplar); }
+                if van != NO_ID { lsp_mark_clone(van, exemplar, seen); }
                 vai += 1;
             }
         }
         let cd = g_ast_calls[n.b as i64];
-        lsp_mark_clone(n.a, exemplar);
+        lsp_mark_clone(n.a, exemplar, seen);
         var i: u32 = 0;
         while i < cd.args_len {
-            lsp_mark_clone(g_ast_node_ids[(cd.args_off + i) as i64], exemplar);
+            lsp_mark_clone(g_ast_node_ids[(cd.args_off + i) as i64], exemplar, seen);
             i += 1;
         }
-        lsp_mark_clone(cd.trailing, exemplar);
+        lsp_mark_clone(cd.trailing, exemplar, seen);
         return;
     }
     if k == NK_ARRAYLIT {
-        if (n.flags & NF_FLAG1) != 0 { lsp_mark_clone(n.c, exemplar); }
+        if (n.flags & NF_FLAG1) != 0 { lsp_mark_clone(n.c, exemplar, seen); }
         else if (n.flags & NF_FLAG0) != 0 {
-            lsp_mark_clone(n.a, exemplar);
-            lsp_mark_clone(n.b, exemplar);
+            lsp_mark_clone(n.a, exemplar, seen);
+            lsp_mark_clone(n.b, exemplar, seen);
         } else {
             var i: u32 = 0;
-            while i < n.b { lsp_mark_clone(g_ast_node_ids[(n.a + i) as i64], exemplar); i += 1; }
+            while i < n.b { lsp_mark_clone(g_ast_node_ids[(n.a + i) as i64], exemplar, seen); i += 1; }
         }
         return;
     }
     if k == NK_STRUCTLIT {
         let sd = g_ast_slits[n.b as i64];
         var i: u32 = 0;
-        while i < sd.inits_len { lsp_mark_clone(g_ast_inits[(sd.inits_off + i) as i64].val, exemplar); i += 1; }
-        lsp_mark_clone(sd.spread, exemplar);
+        while i < sd.inits_len { lsp_mark_clone(g_ast_inits[(sd.inits_off + i) as i64].val, exemplar, seen); i += 1; }
+        lsp_mark_clone(sd.spread, exemplar, seen);
         return;
     }
     if k == NK_UNARY || k == NK_EARLYBLOCK || k == NK_LOOPEXPR ||
        k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC || k == NK_DOT || k == NK_ASCAST {
-        lsp_mark_clone(n.a, exemplar);
+        lsp_mark_clone(n.a, exemplar, seen);
         return;
     }
     if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
-        lsp_mark_clone(n.a, exemplar);
-        lsp_mark_clone(n.b, exemplar);
+        lsp_mark_clone(n.a, exemplar, seen);
+        lsp_mark_clone(n.b, exemplar, seen);
         return;
     }
     if k == NK_SLICEEXPR || k == NK_IFEXPR {
-        lsp_mark_clone(n.a, exemplar);
-        lsp_mark_clone(n.b, exemplar);
-        lsp_mark_clone(n.c, exemplar);
+        lsp_mark_clone(n.a, exemplar, seen);
+        lsp_mark_clone(n.b, exemplar, seen);
+        lsp_mark_clone(n.c, exemplar, seen);
         return;
     }
     if k == NK_BLOCK {
         var i: u32 = 0;
-        while i < n.b { lsp_mark_clone(g_ast_node_ids[(n.a + i) as i64], exemplar); i += 1; }
-        lsp_mark_clone(n.c, exemplar);
+        while i < n.b { lsp_mark_clone(g_ast_node_ids[(n.a + i) as i64], exemplar, seen); i += 1; }
+        lsp_mark_clone(n.c, exemplar, seen);
         return;
     }
     if k == NK_RETURN {
         var i: u32 = 0;
-        while i < n.b { lsp_mark_clone(g_ast_node_ids[(n.a + i) as i64], exemplar); i += 1; }
+        while i < n.b { lsp_mark_clone(g_ast_node_ids[(n.a + i) as i64], exemplar, seen); i += 1; }
         return;
     }
     if k == NK_FUNVAL {
-        lsp_mark_clone(g_ast_funvals[n.b as i64].body, exemplar);
+        lsp_mark_clone(g_ast_funvals[n.b as i64].body, exemplar, seen);
         return;
     }
     if k == NK_CONSTFOR || k == NK_CONSTIF {
-        if nid < g_tc_naux.len && g_tc_naux[nid as i64] != NO_ID {
-            lsp_mark_clone(g_tc_naux[nid as i64], exemplar);
-        }
+        let expanded = if nid < g_tc_naux.len { g_tc_naux[nid as i64] } else { NO_ID };
+        // Expansions allocate a new block. An unchecked or failed node has
+        // the default auxiliary value 0, which is not an expansion.
+        if expanded > nid && expanded < g_ast_nodes.len { lsp_mark_clone(expanded, exemplar, seen); }
         return;
     }
 }
 
 fn lsp_build_clones() {
+    // Call metadata and parsed arguments can point to the same subtree.
+    // Index each node once per specialization kind.
+    var seen: u8[>..<] = [];
+    seen.resize(g_ast_nodes.len, 0);
     let normal_lim = if g_tc_exemplar_base != NO_ID && g_tc_exemplar_base <= g_tc_specs.len {
         g_tc_exemplar_base as i64
     } else {
@@ -281,7 +291,7 @@ fn lsp_build_clones() {
     };
     var si: i64 = 0;
     while si < normal_lim {
-        if g_tc_specs[si].body != NO_ID { lsp_mark_clone(g_tc_specs[si].body, false); }
+        if g_tc_specs[si].body != NO_ID { lsp_mark_clone(g_tc_specs[si].body, false, seen[..]); }
         si += 1;
     }
     var gi: i64 = 0;
@@ -291,7 +301,7 @@ fn lsp_build_clones() {
         let vd = g_ast_vardecls[gn.b as i64];
         var ii: u32 = 0;
         while ii < vd.inits_len {
-            lsp_mark_clone(g_ast_node_ids[(vd.inits_off + ii) as i64], false);
+            lsp_mark_clone(g_ast_node_ids[(vd.inits_off + ii) as i64], false, seen[..]);
             ii += 1;
         }
         var ni: u32 = 0;
@@ -316,7 +326,7 @@ fn lsp_build_clones() {
                 if cur == sp.exemplar_fn { own = true; break; }
                 cur = g_ast_fns[cur as i64].outer_fn;
             }
-            if own { lsp_mark_clone(sp.body, true); }
+            if own { lsp_mark_clone(sp.body, true, seen[..]); }
         }
         si += 1;
     }
@@ -460,14 +470,20 @@ fn lsp_fmt_decl_alias(out: u8[>..]&, al_id: u32) {
     lsp_fmt_type_into(out, al.type_id);
 }
 
-fn lsp_fmt_variant_header(out: u8[>..]&, en_id: u32, var_idx: u32) {
-    if en_id < g_ast_enums.len {
-        out.append(ast_str(g_ast_enums[en_id as i64].qname));
-    } else {
+fn lsp_fmt_variant_header(out: u8[>..]&, en_id: u32, var_idx: u32) -> i64 {
+    if en_id >= g_ast_enums.len {
         out.push('?');
+        return -1;
     }
-    let v = g_ast_variants[(g_ast_enums[en_id as i64].vars_off + var_idx) as i64];
+    let en = g_ast_enums[en_id as i64];
+    out.append(ast_str(en.qname));
     out.push('.');
+    let vi = (en.vars_off as i64) + var_idx;
+    if var_idx >= en.vars_len || vi >= g_ast_variants.len {
+        out.push('?');
+        return -1;
+    }
+    let v = g_ast_variants[vi];
     out.append(ast_str(v.name));
     if v.has_payload {
         out.append(" {");
@@ -486,6 +502,7 @@ fn lsp_fmt_variant_header(out: u8[>..]&, en_id: u32, var_idx: u32) {
         }
         out.append(" }");
     }
+    vi
 }
 
 fn lsp_fmt_fn_header(out: u8[>..]&, fn_id: u32) {

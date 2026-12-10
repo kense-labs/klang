@@ -12110,6 +12110,10 @@ recursive fn tc_check_call(nid: u32, expected: u32) -> TcVal {
             tc_error_node(n.a, "const for field accessor is not callable");
             return tc_val_void();
         }
+        if callee.a == NO_ID {
+            tc_error_node(n.a, "a member call needs a receiver");
+            return tc_val_void();
+        }
         has_recv = true;
         optchain_call = (callee.flags & NF_FLAG0) != 0;
         recv_node = callee.a;
@@ -19695,6 +19699,10 @@ recursive fn tc_collect_cf_entries(cf_nid: u32, ebase: i64) {
     if src == ES_FIELDS {
         let t = tc_plain_of(tc_subst(g_ast_type_ids[cf.types_off as i64]));
         if tc_stopped() { return; }
+        if t >= g_ast_types.len {
+            tc_error_node(cf_nid, "fields requires a concrete struct or variant type");
+            return;
+        }
         let b0 = g_ast_cf_bindings[cf.bindings_off as i64];
         let b1 = g_ast_cf_bindings[(cf.bindings_off + 1) as i64];
         let ot = g_ast_types[t as i64];
@@ -19706,9 +19714,18 @@ recursive fn tc_collect_cf_entries(cf_nid: u32, ebase: i64) {
             let _ = tc_get_struct_inst(t);
             foff = st.fields_off;
             flen = st.fields_len;
-        } else if ot.kind == TY_VARIANT {
+        } else if ot.kind == TY_VARIANT && ot.sub < g_ast_types.len {
             let adt = g_ast_types[ot.sub as i64];
-            let vd = g_ast_variants[(g_ast_enums[adt.sub as i64].vars_off + ot.variant_idx) as i64];
+            var vi: i64 = -1;
+            if adt.kind == TY_ENUM && adt.sub < g_ast_enums.len {
+                let en = g_ast_enums[adt.sub as i64];
+                if ot.variant_idx < en.vars_len { vi = (en.vars_off as i64) + ot.variant_idx; }
+            }
+            if vi < 0 || vi >= g_ast_variants.len {
+                tc_error_node(cf_nid, "fields requires a concrete struct or variant type");
+                return;
+            }
+            let vd = g_ast_variants[vi];
             foff = vd.fields_off;
             flen = vd.fields_len;
         } else {

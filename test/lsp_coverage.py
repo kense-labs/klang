@@ -366,6 +366,26 @@ fn main() { opt_prop_err(); demo(); }
                 r_ds = c.request("textDocument/documentSymbol", {"textDocument": {"uri": u}})
                 assert "result" in r_ds
 
+            # Failed expansions have no generated block. Nested call arguments
+            # can be reached through both syntax and call metadata.
+            recovery_sources = {
+                "failed_const_if.k": "fn main() { const if 1 { print(1); } }\n",
+                "unknown_variant_owner.k": (
+                    "fn main() { let item = Gone<f64>.Some {\n"
+                    "    const for <N, A> in fields<Gone<i64>.Some> { A: 3.5, }\n"
+                    "}; }\n"),
+                "nested_calls.k": ("fn id(x: i64) -> i64 { x }\nfn main() { let x = " +
+                                   "id(" * 64 + "1" + ")" * 64 + "; }\n"),
+            }
+            for name, content in recovery_sources.items():
+                u = uri_with_encoding(sub / name)
+                c.send("textDocument/didOpen", {
+                    "textDocument": {"uri": u, "languageId": "klang", "version": 1, "text": content},
+                }, is_request=False)
+                response = c.request("textDocument/documentSymbol", {"textDocument": {"uri": u}})
+                assert "result" in response, response
+                c.send("textDocument/didClose", {"textDocument": {"uri": u}}, is_request=False)
+
             # Document symbols & semantic tokens on main_file
             ds = c.request("textDocument/documentSymbol", {"textDocument": {"uri": main_uri}})
             assert "result" in ds and len(ds["result"]) >= 5
