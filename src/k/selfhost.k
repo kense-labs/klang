@@ -2386,5 +2386,6 @@ export fn klang_sh_dap_stop() {
 // Pure-K main entry point called by `src/k_main.c`.
 // Returns 0..255 as normal exit code, or 256 (`K_HOST_RC_RUN_JIT`) to hand off to TinyCC on OS main thread.
 export fn klang_sh_main(args_nul: const u8[:]) -> i64 {
+    defer { prog_shutdown(); }
     sh_cli_main(args_nul)
 }

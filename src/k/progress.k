@@ -263,6 +263,23 @@ fn klang_sh_host_progress_step_end() {
     ffi::mutex_unlock(g_prog_mu);
 }
 
+fn prog_shutdown() {
+    if g_prog_mu == 0 { return; }
+    // Ending the last step joins the ticker before its shared state is freed.
+    while g_prog_step_count > 0 { klang_sh_host_progress_step_end(); }
+    prog_clear_detail();
+    ffi::free(g_prog_steps);
+    ffi::free(g_prog_partial_ptr);
+    ffi::cond_free(g_prog_cv);
+    ffi::mutex_free(g_prog_mu);
+    g_prog_steps = 0;
+    g_prog_step_cap = 0;
+    g_prog_partial_ptr = 0;
+    g_prog_cv = 0;
+    g_prog_mu = 0;
+    g_prog_mode = -1;
+}
+
 fn klang_sh_host_progress_print(text: const u8[:]) {
     prog_init();
     ffi::mutex_lock(g_prog_mu);

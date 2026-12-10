@@ -607,12 +607,8 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
             uint32_t a = k_ld32(s), b = k_ld32(s + n - 4);
             K_MEMCPY(d, &a, 4);
             K_MEMCPY(d + n - 4, &b, 4);
-        } else if (n == 3) {
-            K_MEMCPY(d, s, 3);
-        } else if (n == 2) {
-            K_MEMCPY(d, s, 2);
-        } else if (n == 1) {
-            d[0] = s[0];
+        } else if (n) {
+            memmove(d, s, n);
         }
         return;
     }

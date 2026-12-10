@@ -693,7 +693,7 @@ def run_mock_dap_suite(exe: Path):
         r = subprocess.run([str(exe), "dap", "--probe", "--lldb-dap", mock_bin.name],
                            env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", "")),
                            capture_output=True, text=True)
-        assert r.returncode == 0 and str(mock_bin) in r.stdout, r
+        assert r.returncode == 0 and Path(r.stdout.strip()).samefile(mock_bin), r
 
         # 2. Initialize failure: backend exits during init
         c_crash = DapClient([str(exe), "dap", "--lldb-dap", str(mock_bin)],
