@@ -102,3 +102,16 @@ decl 的 SHA-256 为 836dd2b278c124b179b89232694e2adc6656fd8e25af2788828101c3a6e
 CBMC 6.11.0 使用 --function main --unwind 66 --unwinding-assertions。五个基数合计 2901 项零失败，58 个覆盖点全部可达。新增见证包括最大位数减一、八进制与三十二进制的 8 和 9 位分界，以及二进制和四进制自然满位。见[检查摘要](word.txt)。将二进制循环缩短一位、四进制字符基值加一、八进制最高组编号改为 22、八进制切片起点减一、三十二进制循环缩短一位或表下标加一，六项独立变异均被检出。
 
 stdlib_format_radix.k 与 stdlib_std.k 分别通过 -O0、-O3 构建和运行。新旧 stress.k 输出 350000 行逐字节一致，摘要与上节相同。见[独立计时](../../bench/diagnostics/radix/README.md)。
+
+## 二进制四块合并
+
+沿用已冻结的 R1–R4。输出包含 49 至 64 个二进制字符时，从最高字节开始查表，表中每行八位，最后追加后缀。用 07922e1 Release 编译器按上节生成 width.k 和 word.c，复核最终标准库的提取结果。
+
+```sh
+sed -n '4315,4317p;13347,13488p' /tmp/word.c > /tmp/decl
+sed -n '13539,13555p;13567,14027p' /tmp/word.c | sed 's/return;/goto L4;/' > /tmp/ops
+```
+
+decl 的 SHA-256 为 54ddc2cce0c9b33b658bb1f92269561f897854b866a02979c143740dcacbc996，ops 为 de61c8343cfdd7d54cd5eb1803be83786a11f2289c463f90550b025d7880127e。沿用上节临时模型和选项。CBMC 6.11.0 对五个基数共 3237 项检查零失败。单独可达性运行中，dmoka bmc-run.sh 识别 62 个覆盖点全部可达，包含 48、49、63、64 位。未改动的负号路径沿用此前 R4。临时模型未入库。
+
+[摘要](bytes.txt)末尾列出四个独立变异。令输入为 0x0102030405060708、宽度为零，依次少读一个字节、每字节少复制一位、反转行内顺序、切片起点减一，均检出。K 测试逐一覆盖 256 个字节值的八个位置。stdlib_format_radix.k 和 stdlib_std.k 在 -O0、-O3 下通过。新旧 stress.k 输出 35 万行一致，摘要与前文相同。18 项自举测试通过。[性能数据](../../bench/diagnostics/radix/README.md)。

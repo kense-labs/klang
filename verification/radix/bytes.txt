@@ -1,0 +1,44 @@
+BASE=2
+[main.assertion.70] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.71] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.72] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.73] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+** 0 of 648 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 15/15 reached)
+BASE=4
+[main.assertion.70] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.71] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.72] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.73] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+** 0 of 647 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 11/11 reached)
+BASE=8
+[main.assertion.70] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.71] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.72] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.73] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+** 0 of 648 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 12/12 reached)
+BASE=16
+[main.assertion.70] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.71] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.72] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.73] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+** 0 of 646 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 12/12 reached)
+BASE=32
+[main.assertion.70] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.71] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.72] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.73] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+** 0 of 648 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 12/12 reached)
+t39 = 8 -> t39 = 7 [main.assertion.71] file mut.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): FAILURE
+t42 = 8 -> t42 = 7 [main.assertion.71] file mut.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): FAILURE
+(j_g), k_g, -> (j_g), 7-k_g, [main.assertion.71] file mut.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): FAILURE
+t58 = k_sub_i64((k_i64)(63) -> t58 = k_sub_i64((k_i64)(62) [main.assertion.72] file mut.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: FAILURE

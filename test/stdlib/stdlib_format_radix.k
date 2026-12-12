@@ -76,6 +76,9 @@ fn main() {
     for lane in 8 {
         for byte in 256 {
             let x = (byte as u64) << (8 * lane);
+            check_digits(x, 2, 64, '0');
+            check_digits(x, 2, 49, '0');
+            check_digits(x | (1 as u64 << 48), 2, 0);
             check_digits(x, 16, 16, '0');
             check_digits(x, 16, 15, '0');
             check_digits(x | 0x100, 16, 0);
