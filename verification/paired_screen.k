@@ -29,7 +29,9 @@ fn replay_pairs(path: const u8[:], roster: const u8[:], k_count: i64 = 2, fixed:
     require_row(read_file(path, data), 0);
     let lines = split(data[..], '\n');
     let count = names.len;
-    require_row((k_count == 2 && (count == 8 || count == 10)) || (count == 6 && k_count >= 2 && k_count <= 4), 0);
+    require_row((k_count == 2 && (count == 8 || count == 10)) ||
+                (count == 9 && k_count == 3) ||
+                (count == 6 && k_count >= 2 && k_count <= 4), 0);
     require_row(fixed >= -1 && fixed < k_count, 0);
     let rounds = count * 5;
     let rows = count * rounds;
@@ -57,7 +59,7 @@ fn replay_pairs(path: const u8[:], roster: const u8[:], k_count: i64 = 2, fixed:
             var copy: f64[50] = [0.0; 50];
             for j in rounds { copy[j] = times[id][indices[j]]; }
             sort(copy[..rounds]);
-            let ms = (copy[rounds / 2 - 1] + copy[rounds / 2]) * 0.5;
+            let ms = (copy[(rounds - 1) / 2] + copy[rounds / 2]) * 0.5;
             if draw == 0 { print(names[id], ",", ms); }
             if id < k_count {
                 if fixed >= 0 && fixed != id { continue; }
