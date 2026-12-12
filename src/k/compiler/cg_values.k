@@ -1486,7 +1486,9 @@ fn cg_emit_array_count(stk: CgStr, at: u32, lenlv: CgStr, n: CgStr, check: bool 
 
 // Select the second byte only for a continuation. For a single-byte
 // value the indexed load repeats byte zero, even at the end of a page.
-// A second continuation delegates to the general decoder.
+// Only a second continuation permits reading byte two. For a terminating
+// third group, strip the continuation flags and account for the sign bit
+// by shifting the upper payloads by 6 and 13. Longer values use the decoder.
 fn cg_load_varint(address: CgStr) -> CgStr {
     if !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
         let ptr = cg_t();
@@ -1500,7 +1502,10 @@ fn cg_load_varint(address: CgStr) -> CgStr {
         cg_b_ind(); cg_b_s("int64_t "); cg_b_str(v); cg_b_s(" = K_LIKELY("); cg_b_str(high);
         cg_b_s(" < 128) ? ((int64_t)(("); cg_b_str(b); cg_b_s(" & 127) >> 1 | (");
         cg_b_str(high); cg_b_s(" * ("); cg_b_str(b); cg_b_s(" >> 7) << 6)) ^ -(int64_t)(");
-        cg_b_str(b); cg_b_s(" & 1)) : k_zig_read("); cg_b_str(ptr); cg_b_s(");\n");
+        cg_b_str(b); cg_b_s(" & 1)) : ("); cg_b_str(ptr); cg_b_s("[2] < 128 ? ((int64_t)((");
+        cg_b_str(b); cg_b_s(" & 127) >> 1 | (("); cg_b_str(high); cg_b_s(" & 127) << 6) | ((unsigned)");
+        cg_b_str(ptr); cg_b_s("[2] << 13)) ^ -(int64_t)("); cg_b_str(b);
+        cg_b_s(" & 1)) : k_zig_read("); cg_b_str(ptr); cg_b_s("));\n");
         return v;
     }
     return cg_cat_s_str_s("k_zig_read(", address, ")");
@@ -1529,6 +1534,14 @@ fn cg_emit_varint_store(stk: CgStr, x: CgStr) {
         cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[0] = (uint8_t)(");
         cg_b_str(z); cg_b_s(" | ("); cg_b_str(two); cg_b_s(" << 7));\n");
         cg_b_ind(); cg_b_str(n); cg_b_s(" = 1 + "); cg_b_str(two); cg_b_s(";\n");
+        g_cg_ind -= 1;
+        // Three groups carry 21 bits. Both low groups require continuation.
+        cg_l3("} else if (", z, " < 2097152) {");
+        g_cg_ind += 1;
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[0] = (uint8_t)("); cg_b_str(z); cg_b_s(" | 128);\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[1] = (uint8_t)(("); cg_b_str(z); cg_b_s(" >> 7) | 128);\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[2] = (uint8_t)("); cg_b_str(z); cg_b_s(" >> 14);\n");
+        cg_b_ind(); cg_b_str(n); cg_b_s(" = 3;\n");
         g_cg_ind -= 1;
         cg_l1("} else {");
         g_cg_ind += 1;

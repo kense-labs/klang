@@ -1,5 +1,5 @@
-// runtime-debug: exercise the two short ZigZag widths, adjacent fields,
-// and the generic fallback[0]. The input expression must run exactly once.
+// runtime-debug: exercise the three short ZigZag widths, adjacent fields,
+// and the generic fallback. The input expression must run exactly once.
 struct Pair { first: varint, second: varint, marker: u8 }
 var calls = 0;
 
@@ -25,8 +25,16 @@ fn main() {
         let value = i - 8192;
         check(value, if value >= -64 && value <= 63 { 1 } else { 2 });
     }
-    check(-8193, 3);
-    check(8192, 3);
+    // Both signs at the first and last values of each three-byte high group.
+    for i in 127 {
+        let start = (i + 1) * 8192;
+        check(start, 3);
+        check(-start - 1, 3);
+        check(start + 8191, 3);
+        check(-start - 8192, 3);
+    }
+    check(1048576, 4);
+    check(-1048577, 4);
     check(-9223372036854775807 - 1, 10);
     check(9223372036854775807, 10);
     print(calls);
