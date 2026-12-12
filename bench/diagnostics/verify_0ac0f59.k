@@ -34,7 +34,9 @@ var labels: u8[>..] = [];
 
 fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64, focus: const u8[:]) {
     let paths = [mac, linux, windows];
-    let case_count = if staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
+    // A preselected workload uses the original expanded roster, without a focus override.
+    let single = selected.len > 0;
+    let case_count = if single || staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
     let count = if staged { 51 } else if focus == "sexp-matched" { 11 } else if focus == "respond" || focus == "scene" || focus == "sexp" { 7 } else if focus == "calc" || focus == "records" { 6 } else { list_count };
     let rounds = ((30 + count - 1) / count) * count;
     let line_count = if case_count == 1 { rounds * count + 2 } else { 5882 };
@@ -61,7 +63,9 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
         }
         hashes.append(digest[..]);
         let lines = split(input[..], '\n');
-        require_row(lines.len == line_count && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
+        // check() consumes exactly rounds * roster.len rows for the selected case.
+        // The final cursor and case count reject extra rows and unknown names.
+        require_row((single || lines.len == line_count) && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
         let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, false, list_count, focus);
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
@@ -255,6 +259,12 @@ fn select_scene(mode: const u8[:]) {
 
 fn main() {
     let argv = args();
+    if argv.len == 6 && argv[1] == "--case-platforms" {
+        if argv[2].len == 0 { exit(2); }
+        selected.append(argv[2][..]);
+        platform_check(argv[3][..], argv[4][..], argv[5][..], false, 5, "");
+        return;
+    }
     if argv.len == 6 && argv[1] == "--scene-platforms" { select_scene(argv[5]); }
     if argv.len == 6 && argv[5] == "--fixed" {
         if argv[1] == "--offset-platforms" { fixed_candidate.append("K/strlist_offsets.k"); }

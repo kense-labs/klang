@@ -211,3 +211,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在单文件或三平台检查命令末尾加 `--fixed` 可固定使用 records_compact.k。
+
+## 原矩阵单项跨平台重放
+
+`--case-platforms CASE MAC LINUX WINDOWS` 使用 --linux-ffd7a64 的原始完整候选名单，按名称选择一个负载。三个 CSV 必须只包含该负载，可从原矩阵保留表头和对应行，或通过 --only 生成。先比较三平台输入清单。没有外部对照且候选名单相同的负载可直接使用便携构建。新增候选的专用模式仍使用各自命令。
+
+```sh
+"$dir/run" "$dir/sum" "$k" --only sum --blocking
+"$dir/check" "$dir/sum/partial.csv" --linux-ffd7a64 --only sum
+"$dir/check" --case-platforms sum "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+单项重放从相同的初始随机种子开始重采样。全矩阵在负载间连续使用随机数，后续负载的区间端点可能略有变化。完整轮数、名单、槽位均衡、输出和数据终点均由原检查逻辑验证。
