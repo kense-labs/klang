@@ -110,7 +110,9 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "bfe792f085be1473fb18429eada295cec8facba92ea57ac866af6b1f81362969");
     pos = check(lines, pos, "bintrees", "17",
-        "K/bintrees.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs",
+        if focus == "bintrees" {
+            "K/bintrees.k K/bintrees_bottom.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs fat/bintrees_box_bottom.rs thin/bintrees_box_bottom.rs fat/bintrees_arena_bottom.rs thin/bintrees_arena_bottom.rs"
+        } else { "K/bintrees.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs" },
         "f71d35e1d6cfeff9e67d1bb0a56407ec53c80059a74b1efff440ca935dafc13e");
     pos = check(lines, pos, "respond", "400000",
         if focus == "respond" {

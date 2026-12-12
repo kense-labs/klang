@@ -45,7 +45,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
     let case_count = if single || staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
     let count = if staged { 51 }
                 else if focus == "lru" { 34 }
-                else if focus == "tree" { 10 }
+                else if focus == "tree" || focus == "bintrees" { 10 }
                 else if focus == "push-write" { 12 }
                 else if focus == "push" { 14 }
                 else if focus == "push-block" { 15 }
@@ -284,6 +284,7 @@ fn main() {
     if argv.len == 6 && argv[5] == "--fixed" {
         if argv[1] == "--push-block-platforms" { fixed_candidate.append("K/push_block.k"); }
         if argv[1] == "--tree-platforms" { fixed_candidate.append("K/tree_leaf.k"); }
+        if argv[1] == "--bintrees-platforms" { fixed_candidate.append("K/bintrees_bottom.k"); }
         if argv[1] == "--lru-platforms" { fixed_candidate.append("K/lru_window.k"); }
         if argv[1] == "--offset-platforms" { fixed_candidate.append("K/strlist_offsets.k"); }
         if argv[1] == "--records-platforms" { fixed_candidate.append("K/records_compact.k"); }
@@ -295,7 +296,7 @@ fn main() {
                          argv[1] == "--strlist-platforms" || argv[1] == "--offset-platforms" ||
                          argv[1] == "--calc-platforms" || argv[1] == "--scene-platforms" || argv[1] == "--sexp-platforms" || argv[1] == "--sexp-matched-platforms" ||
                          argv[1] == "--respond-platforms" || argv[1] == "--records-platforms" ||
-                         argv[1] == "--push-platforms" || argv[1] == "--push-split-platforms" || argv[1] == "--push-block-platforms" || argv[1] == "--tree-platforms" || argv[1] == "--lru-platforms")) {
+                         argv[1] == "--push-platforms" || argv[1] == "--push-split-platforms" || argv[1] == "--push-block-platforms" || argv[1] == "--bintrees-platforms" || argv[1] == "--tree-platforms" || argv[1] == "--lru-platforms")) {
         platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms",
                        if argv[1] == "--strlist-platforms" { 6 } else if argv[1] == "--offset-platforms" { 7 } else { 5 },
                        if argv[1] == "--scene-platforms" { "scene" } else if argv[1] == "--sexp-platforms" { "sexp" }
@@ -307,6 +308,7 @@ fn main() {
                        else if argv[1] == "--push-split-platforms" { "push" }
                        else if argv[1] == "--push-block-platforms" { "push-block" }
                        else if argv[1] == "--tree-platforms" { "tree" }
+                       else if argv[1] == "--bintrees-platforms" { "bintrees" }
                        else if argv[1] == "--calc-platforms" { "calc" } else { "" });
         return;
     }
@@ -337,6 +339,8 @@ fn main() {
     let fixed_sexp = argv.len == 4 && argv[2] == "--sexp-roots" && argv[3] == "--fixed";
     let matched_sexp = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--sexp-matched";
     if fixed_sexp || (matched_sexp && argv.len == 4) { fixed_candidate.append("K/sexp_roots.k"); }
+    let bottom = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--bintrees-bottom";
+    if bottom && argv.len == 4 { fixed_candidate.append("K/bintrees_bottom.k"); }
     let tree_leaf = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--tree-leaf";
     if tree_leaf && argv.len == 4 { fixed_candidate.append("K/tree_leaf.k"); }
     let push_block = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--push-block";
@@ -347,6 +351,7 @@ fn main() {
                 else if argv.len == 3 && argv[2] == "--push-split" { "push" }
                 else if push_block { "push-block" }
                 else if tree_leaf { "tree" }
+                else if bottom { "bintrees" }
                 else if window { "lru" }
                 else if records { "records" }
                 else if reuse { "respond" }

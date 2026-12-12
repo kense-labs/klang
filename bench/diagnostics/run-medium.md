@@ -271,3 +271,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 检查命令末尾可加 `--fixed` 固定使用 tree_leaf.k。检查器仍要求完整十项名单，每轮重新采样时仍比较全部八个 Rust 构建。
+
+## bintrees 展开底部构建
+
+`--bintrees-bottom RUST_DIR` 保留原五项，增加一个 K 候选和两种 Rust 对照的 Fat、Thin LTO 构建。外部输入目录需要提供 [清单](bintrees-inputs.csv)中标为 temporary 的两份文件。源码哈希在设置 MAXDEPTH 为 17 后核对。使用本页开头构建的工具，在外层限制阻塞模式总时长。
+
+```sh
+"$dir/run" "$dir/bintrees" "$k" --bintrees-bottom "$RUST_DIR" --blocking
+"$dir/check" "$dir/bintrees/partial.csv" --bintrees-bottom
+"$dir/check" --bintrees-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+两个检查命令均可在最后加 `--fixed`，固定使用 bintrees_bottom.k 与最快 Rust 比较。详见[实测与结构检查](../../verification/bintrees/README.md)。
