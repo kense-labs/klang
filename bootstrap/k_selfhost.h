@@ -2914,6 +2914,8 @@ struct CgSuEntry_g {
     int32_t declloop_g;
 };
 
+typedef struct { CgStr_g e[4]; } a4_CgStr_g;
+
 typedef struct CgDbgFn_g CgDbgFn_g;
 struct CgDbgFn_g {
     CgStr_g cname_g;

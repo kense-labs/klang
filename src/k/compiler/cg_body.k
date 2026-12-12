@@ -11768,6 +11768,117 @@ recursive fn cg_dupable(nid: u32) -> bool {
     return ok;
 }
 
+// Consume a decimal prefix before a scalar scan. Match the inlined
+// predicate by its body, never by its spelling or the caller's name.
+fn cg_decimal_local(id: u32) -> bool {
+    if id == NO_ID || g_ast_nodes[id as i64].kind != NK_IDENT { return false; }
+    let vid = g_tc_nsym[id as i64];
+    if !opt_ls_private_scalar(vid) { return false; }
+    let vd = g_tc_vars[vid as i64];
+    let t = g_ast_types[vd.type_id as i64];
+    return t.kind == TY_INT && t.storage == IS_I64 && (t.flags & TYF_HAS_IX) == 0 &&
+           (vd.flags & (VF_ISPARAM | VF_SLOTREF)) == 0 && g_cg_refalias_ep[vid as i64] != g_cg_fn_ep;
+}
+
+fn cg_decimal_test(id: u32) -> u32 {
+    let ib = g_ast_nodes[id as i64];
+    if ib.kind != NK_INLINEBLOCK || ib.c == NO_ID { return NO_ID; }
+    let predicate = g_ast_nodes[ib.c as i64];
+    if predicate.kind != NK_BLOCK || predicate.b != 1 || predicate.c == NO_ID { return NO_ID; }
+    let bind = g_ast_node_ids[predicate.a as i64];
+    let decl = g_ast_nodes[bind as i64];
+    if decl.kind != NK_VARDECL { return NO_ID; }
+    let vd = g_ast_vardecls[decl.b as i64];
+    let arg = g_tc_nsym[bind as i64];
+    if vd.inits_len != 1 || vd.names_len != 1 || arg == NO_ID || !cg_is_u8(g_tc_vars[arg as i64].type_id) { return NO_ID; }
+    let both = g_ast_nodes[predicate.c as i64];
+    if both.kind != NK_BINARY || both.op != TK_ANDAND { return NO_ID; }
+    let lo = g_ast_nodes[both.a as i64];
+    let hi = g_ast_nodes[both.b as i64];
+    if lo.kind != NK_BINARY || lo.op != TK_GTEQ || !opt_ls_is_var_ref(lo.a, arg) ||
+       hi.kind != NK_BINARY || hi.op != TK_LTEQ || !opt_ls_is_var_ref(hi.a, arg) ||
+       !opt_ls_is_int_const(lo.b, 48) || !opt_ls_is_int_const(hi.b, 57) { return NO_ID; }
+    return g_ast_node_ids[vd.inits_off as i64];
+}
+
+recursive fn cg_decimal_prefix(cond: u32, body: u32) {
+    if cond == NO_ID || g_cg_opts.noelide || g_cg_opts.checked_data_stacks || g_cg_tf_active { return; }
+    let test = g_ast_nodes[cond as i64];
+    if test.kind != NK_BINARY || test.op != TK_ANDAND { return; }
+    let bound = g_ast_nodes[test.a as i64];
+    if bound.kind != NK_BINARY || bound.op != TK_LT || !cg_decimal_local(bound.a) { return; }
+    let index = cg_decimal_test(test.b);
+    if index == NO_ID { return; }
+    let at = g_ast_nodes[index as i64];
+    if at.kind != NK_INDEX || !cg_same_path(at.b, bound.a) || g_ast_nodes[at.a as i64].kind != NK_IDENT ||
+       !cg_bulk_lenof(bound.b, at.a) { return; }
+    let tid = tc_get_node_ty(at.a);
+    if tid == NO_ID || g_ast_types[tid as i64].kind != TY_SLICE || !cg_is_u8(g_ast_types[tid as i64].sub) { return; }
+    let bn = g_ast_nodes[body as i64];
+    if bn.kind != NK_BLOCK || bn.c != NO_ID || (bn.b != 2 && bn.b != 3) { return; }
+    let add = g_ast_nodes[g_ast_node_ids[(bn.a + bn.b - 2) as i64] as i64];
+    let step = g_ast_nodes[g_ast_node_ids[(bn.a + bn.b - 1) as i64] as i64];
+    if step.kind != NK_INCDEC || step.op != TK_INC || !cg_same_path(step.a, bound.a) ||
+       add.kind != NK_ASSIGN || add.op != TK_ASSIGN || !cg_decimal_local(add.a) ||
+       cg_same_path(add.a, bound.a) { return; }
+    let sum = g_ast_nodes[add.b as i64];
+    if sum.kind != NK_BINARY || sum.op != TK_PLUS { return; }
+    let scale = g_ast_nodes[sum.a as i64];
+    let digit = g_ast_nodes[sum.b as i64];
+    if scale.kind != NK_BINARY || scale.op != TK_MUL || !cg_same_path(scale.a, add.a) ||
+       !opt_ls_is_int_const(scale.b, 10) || digit.kind != NK_BINARY || digit.op != TK_MINUS ||
+       !opt_ls_is_int_const(digit.b, 48) { return; }
+    let sub = g_ast_nodes[digit.a as i64];
+    if sub.kind != NK_INDEX || !cg_same_path(sub.a, at.a) || !cg_same_path(sub.b, bound.a) { return; }
+
+    // Optional early exit at a fixed width. Only peel from the start,
+    // where none of the first four iterations can reach that exit.
+    var start = NO_ID;
+    if bn.b == 3 {
+        let early = g_ast_nodes[g_ast_node_ids[bn.a as i64] as i64];
+        if early.kind != NK_IFEXPR || early.c != NO_ID { return; }
+        let eq = g_ast_nodes[early.a as i64];
+        if eq.kind != NK_BINARY || eq.op != TK_EQ { return; }
+        let limit = g_ast_nodes[eq.b as i64];
+        if limit.kind != NK_INTLIT || (limit.flags & NF_FLAG0) != 0 || g_ast_i64s[limit.a as i64] < 4 { return; }
+        let diff = g_ast_nodes[eq.a as i64];
+        if diff.kind != NK_BINARY || diff.op != TK_MINUS || !cg_same_path(diff.a, bound.a) ||
+           !cg_decimal_local(diff.b) || cg_same_path(diff.b, add.a) || cg_same_path(diff.b, bound.a) { return; }
+        start = diff.b;
+    }
+
+    // Only a plain slice can be read ahead without evaluating an
+    // additional expression or invoking a user-defined accessor.
+    let view = cg_array_view(cg_gen_loc(at.a));
+    let pos = cg_gen_loc(bound.a).s;
+    let acc = cg_gen_loc(add.a).s;
+    cg_b_ind(); cg_b_s("if (!K_DEBUG && "); cg_b_str(pos); cg_b_s(" >= 0 && ");
+    cg_b_str(view.len); cg_b_s(" - "); cg_b_str(pos); cg_b_s(" >= 4");
+    if start != NO_ID { cg_b_s(" && "); cg_b_str(pos); cg_b_s(" == "); cg_b_str(cg_gen_loc(start).s); }
+    cg_b_s(") {\n");
+    g_cg_ind += 1;
+    var ds: CgStr[4] = [CgStr {}; 4];
+    for i in 4 {
+        ds[i] = cg_t();
+        cg_b_ind(); cg_b_s("uint8_t "); cg_b_str(ds[i]); cg_b_s(" = (uint8_t)(");
+        cg_b_str(view.elems); cg_b_s("["); cg_b_str(pos); cg_b_s(" + "); cg_b_i64(i); cg_b_s("] - 48);\n");
+    }
+    cg_b_ind(); cg_b_s("if ("); cg_b_str(ds[0]); cg_b_s(" <= 9 && "); cg_b_str(ds[1]);
+    cg_b_s(" <= 9 && "); cg_b_str(ds[2]); cg_b_s(" <= 9) {\n");
+    g_cg_ind += 1;
+    let prefix = cg_t();
+    cg_b_ind(); cg_b_s("uint64_t "); cg_b_str(prefix); cg_b_s(" = (uint64_t)");
+    cg_b_str(acc); cg_b_s(" * 1000 + "); cg_b_str(ds[0]); cg_b_s(" * 100 + ");
+    cg_b_str(ds[1]); cg_b_s(" * 10 + "); cg_b_str(ds[2]); cg_b_s(";\n");
+    cg_b_ind(); cg_b_str(acc); cg_b_s(" = (int64_t)("); cg_b_str(ds[3]); cg_b_s(" <= 9 ? ");
+    cg_b_str(prefix); cg_b_s(" * 10 + "); cg_b_str(ds[3]); cg_b_s(" : "); cg_b_str(prefix); cg_b_s(");\n");
+    cg_b_ind(); cg_b_str(pos); cg_b_s(" += "); cg_b_str(ds[3]); cg_b_s(" <= 9 ? 4 : 3;\n");
+    g_cg_ind -= 1;
+    cg_l1("}");
+    g_cg_ind -= 1;
+    cg_l1("}");
+}
+
 // 256 * 255 fits in u16. With nonnegative terms, checked addition
 // overflows in exactly the same block as the original scalar loop.
 recursive fn cg_byte_sum(body: u32, v: CgArrView, elem: u32) -> bool {
@@ -14598,6 +14709,7 @@ recursive fn cg_gen_stmt2(nid: u32) {
             cg_view_scope_exit(vm);
             return;
         }
+        cg_decimal_prefix(n.a, n.b);
         let lp = cg_open_loop(n.b, n.a, NO_ID, NO_ID, CgDst {});
         cg_begin_loop_header(n.b, CgStr {});
         let cn = g_ast_nodes[n.a as i64];
