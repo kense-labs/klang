@@ -1,0 +1,11 @@
+# model-check-design freeze: spec=Launch.tla config=Launch.cfg at 2026-12-12T12:42Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 02032d8ef029d2de21a1a1b9e8627fb03e56417e99cd9103b32d4106f9b3a62b OneReply
+inv add3b6cfa00752da03ea33eb8a1e9981cdd92ed766e35a54579b6bfe0d9b8a49 Match
+inv 74edaef5c6f2b170f95019a0ce23ed81dca3bfcadef331bf0a63d4409e4f6211 Available
+inv 66970dab528ba8498d335d3d63dcb7c60f03666c232c948738fc78eb1cb006df Settled
+action Configure
+action Eof
+action Initialized
+action Receive
+deadlock on
