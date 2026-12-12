@@ -1,0 +1,145 @@
+// Replay the fixed 0ac0f59 experiment. The roster is independent of the
+// measured rows, so a missing build or an entire missing case fails too.
+// The input is the experiment's unquoted ASCII CSV with LF line endings.
+import std;
+import os;
+import math;
+
+var log_sum = 0.0;
+var wins = 0;
+var cases = 0;
+
+fn require_row(ok: bool, line: i64) {
+    if !ok {
+        print("invalid measurement at line ", line);
+        exit(1);
+    }
+}
+
+fn index_field(s: u8[:], expected: i64) -> bool {
+    let n, ok = parse_int(s);
+    return ok && n == expected;
+}
+
+fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
+         roster: u8[:], expected: u8[:]) -> i64 {
+    let names = split(roster, ' ');
+    let count = names.len;
+    let rounds = ((30 + count - 1) / count) * count;
+    require_row(count <= 8 && rounds <= 36, start + 1);
+    var times: f64[36][8] = [[0.0; 36]; 8];
+    var positions: i64[8][8] = [[0; 8]; 8];
+    var pos = start;
+    for round_no in rounds {
+        var seen: bool[8] = [false; 8];
+        for slot in count {
+            require_row(pos < lines.len, pos + 1);
+            let row = split(lines[pos], ',');
+            pos++;
+            require_row(row.len == 7, pos);
+            require_row(row[0] == workload && row[1] == size, pos);
+            require_row(index_field(row[2], round_no) && index_field(row[3], slot), pos);
+            var id = 0;
+            while id < count && row[4] != names[id] { id++; }
+            require_row(id < count && !seen[id], pos);
+            seen[id] = true;
+            positions[id][slot]++;
+            let ms, valid = parse_flt(row[5]);
+            require_row(valid && is_finite(ms) && ms > 0.0, pos);
+            times[id][round_no] = ms;
+            require_row(row[6] == expected, pos);
+        }
+    }
+    var best_k = 0.0;
+    var best_rust = 0.0;
+    for id in count {
+        for slot in count {
+            require_row(positions[id][slot] == rounds / count, pos);
+        }
+        sort(times[id][..rounds]);
+        let mid = rounds / 2;
+        let median = times[id][mid - 1] * 0.5 + times[id][mid] * 0.5;
+        if names[id].starts_with("K/") {
+            if best_k == 0.0 || median < best_k { best_k = median; }
+        } else {
+            if best_rust == 0.0 || median < best_rust { best_rust = median; }
+        }
+    }
+    require_row(best_k > 0.0 && best_rust > 0.0, pos);
+    let ratio = best_rust / best_k;
+    require_row(is_finite(ratio) && ratio > 0.0, pos);
+    if workload != "nbody" {
+        log_sum += log(ratio);
+        cases++;
+        if ratio > 1.0 { wins++; }
+    }
+    print(workload, ",", size, ",", best_k, ",", best_rust, ",", ratio);
+    return pos;
+}
+
+fn main() {
+    let argv = args();
+    if argv.len != 2 { exit(2); }
+    var input: u8[>..] = [];
+    if !read_file(argv[1], input) { exit(2); }
+    let lines = split(input[..], '\n');
+    require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
+    var pos = 1;
+    pos = check(lines, pos, "sum", "1000000",
+        "K/sum.k fat/sum.rs thin/sum.rs",
+        "c2c376232d4fec2dbccd9d43b90fc92947edf9248e59e8026043bdf75b5ee3ad");
+    pos = check(lines, pos, "push", "1000000",
+        "K/push.k fat/push.rs thin/push.rs",
+        "9bf79534e8ac9debd5868a3e9673ba35fb82be01640d66edf080f8f2f73a03d8");
+    pos = check(lines, pos, "strlist", "200000",
+        "K/strlist.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs",
+        "8d0fc12b7e3ee1891ea37344a59f242d5db82fdb203ded3c81398c3f804400e0");
+    pos = check(lines, pos, "records", "500000",
+        "K/records_var.k fat/records.rs thin/records.rs",
+        "3f7769f0a85a58f5c45547628999d8858ede13f469812d37ab5828a102b539d8");
+    pos = check(lines, pos, "tree", "16",
+        "K/tree.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs",
+        "fa3b33736e8cf6d0aeab12238da00066467564db07d721ea630236c6fb5514df");
+    pos = check(lines, pos, "interp", "16",
+        "K/interp.k fat/interp_box.rs thin/interp_box.rs fat/interp_arena.rs thin/interp_arena.rs",
+        "a821a95680e2d4c222717c5a4bd2753e5d359d3d8e6995bd942184d55a4420f7");
+    pos = check(lines, pos, "graph", "100000",
+        "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs",
+        "9746bc884018c3118f4ff5d6df5fd6fc5a023051ac08b3111589a863d70cab39");
+    pos = check(lines, pos, "words", "500000",
+        "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs",
+        "ef38243a9f7eb462f3146c74332a55022e3e6266f1bb84b85f340c4c45885208");
+    pos = check(lines, pos, "particles", "100000",
+        "K/particles.k K/particles_scalar.k fat/particles.rs thin/particles.rs fat/particles_scalar.rs thin/particles_scalar.rs",
+        "b1e787d3e975d5f092a3a313468e5afe71cef5c25cfe4b94c459458a99dd0de6");
+    pos = check(lines, pos, "sexp", "20000",
+        "K/sexp.k K/sexp_links.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs",
+        "e96daf3ba30f90ffec8f3a4330cb0f4767a61f21bfa46a1581adc3bb2c0d6278");
+    pos = check(lines, pos, "lru", "2000000",
+        "K/lru.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs",
+        "a79e9fb8eeaf5e70b61aeed35a37eeadf12dba639a4949352b05b3c188dee515");
+    pos = check(lines, pos, "scene", "12",
+        "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs",
+        "eb8e7f97943c14ece4d1529b499c7dd79272587c2da3d9e81006897aa06a3044");
+    pos = check(lines, pos, "calc", "100000",
+        "K/calc.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs",
+        "255ad81cf1a453e1acba127ebf7fc6cc842f675bb81fb4f94e4ec6a2684e799a");
+    pos = check(lines, pos, "bintrees", "15",
+        "K/bintrees.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs",
+        "afe24a41f2cac20693b1a04e12b3916f3bf98eeae1f887f2e2b3e2eb37e1ab0f");
+    pos = check(lines, pos, "respond", "100000",
+        "K/respond.k K/respond_stream.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs",
+        "31cf964fda3ec45e70a0614d130236fd98abbda993f5b77d02d560046979cc7d");
+    pos = check(lines, pos, "blur", "1024",
+        "K/blur.k K/blur_rows.k fat/blur_index.rs thin/blur_index.rs fat/blur_windows.rs thin/blur_windows.rs",
+        "d76e514f8f1ce0a558e0f896f74210ac08a937f7ce0df4d157156d2beb0c3268");
+    pos = check(lines, pos, "nbody", "500000",
+        "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs",
+        "7fee18aa4de449f07aa173bae7a37df103ff0317ed8055566e6f3c9358c09b2c");
+    pos = check(lines, pos, "nbody", "5000000",
+        "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs",
+        "a209785651d3f855b56ffcac6bce1eda49dff67124f34418aedd4ddb91c384c8");
+    require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
+    require_row(cases == 16, pos);
+    print("verified rows ", pos - 1, ", K wins ", wins, "/16, Rust/K ", exp(log_sum / 16.0));
+}
