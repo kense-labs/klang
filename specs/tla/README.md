@@ -115,3 +115,49 @@ test_mutation 31 'head = -1 - tail' TRUE
 test_mutation 42 'head = -1 - tail /\ reading = 0' '(head = -1 - tail \/ reading # 0)'
 bash "$s/escape-hatches.sh" be7f988d6c61 specs/tla
 ```
+
+## SPSC 游标缓存实现
+
+`SpscCached.tla` 同步到 `fdb46356006a`。沿用 Spsc 的六项性质和检查范围，保留上一版模型及其冻结记录。`seenHead` 和 `seenTail` 分别表示两端已观察到的对端游标。尝试成功时把刷新和槽访问合并建模，发布与归还仍各为独立动作。独占的本地游标更新和共享游标发布合并为一步，调用者在返回前不能重入。失败重试不改变本地缓存，省略为停顿。原子操作的顺序一致性、线程独占约束及旧模型的其他限制仍适用。模型不覆盖编译器重排或硬件弱内存行为。
+
+`SpscCached1.cfg`、`SpscCached.cfg`、`SpscCached3.cfg` 分别遍历 43、232、753 个不同状态，全部动作可达。默认配置冻结在 `SpscCached.frozen`。下表每一行都在独立模型副本中产生了对应反例。
+
+| 性质 | 结果 | 注入的错误 |
+| --- | --- | --- |
+| NoOverwrite | sync | 允许覆盖满队列 |
+| Published | sync | 读游标非零时允许读空队列 |
+| FIFO | sync | 读取的序号加一 |
+| Closed | sync | 允许关闭后开始写入 |
+| Drain | sync | 关闭后拒绝读取尚未缓存的数据 |
+| SafeFree | sync | 在归还槽位前释放 |
+
+```sh
+set -eu
+s="$SKILLS/skills/model-check-design/scripts"
+spec=specs/tla/SpscCached.tla
+bash "$s/anchors.sh" "$spec" --repo .
+bash "$s/freeze.sh" check "$spec"
+for cfg in SpscCached1 SpscCached SpscCached3; do
+    bash "$s/model-check-design.sh" "$spec" --config "specs/tla/$cfg.cfg" --workers 1
+done
+test_mutation() { bash "$s/able-to-fail.sh" "$spec" --line "$1" --from "$2" --to "$3"; }
+test_mutation 28 '~Full(head)' TRUE
+test_mutation 39 'head # End' '(head # End \/ head > 0)'
+test_mutation 42 'slots[head % C]' 'slots[head % C] + 1'
+test_mutation 27 'tail >= 0' TRUE
+test_mutation 39 'head # End' '(head # End /\ tail >= 0)'
+test_mutation 52 'head = -1 - tail /\ reading = 0' '(head = -1 - tail \/ reading # 0)'
+bash "$s/escape-hatches.sh" e1908af specs/tla
+```
+
+原生并发检查使用 K 自动生成的独立程序。以下六组运行的校验和均为 5000850036，Apple Clang 21 ThreadSanitizer 未报告数据竞争。
+
+```sh
+set -eu
+d=$(mktemp -d)
+k -o "$d/ts.c" --standalone --stdlib stdlib -O2 bench/diagnostics/spsc_handoff.k
+clang -fsanitize=thread -O2 -g -o "$d/ts" "$d/ts.c"
+for cap in 1 2 3 7 64 257; do
+    TSAN_OPTIONS=halt_on_error=1 "$d/ts" 100009 "$cap"
+done
+```
