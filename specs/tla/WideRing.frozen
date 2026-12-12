@@ -1,0 +1,24 @@
+# model-check-design freeze: spec=WideRing.tla config=WideRing.cfg at 2026-12-12T06:18Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 316879003d631b4eba34d76d8d821fd33927d8c215455de406083268927c3540 Exclusive
+inv a1bbf95920a61049846732e2a41f935df3214f9dfba843e5a939d8e4722b8eee Separate
+inv 4870483ecaa1b731e69b6ff2865042cfe3f862af49fc1ce61d8df23c76cba2eb NoOverwrite
+inv 0695fc76b16bd1b84c65c6605002e2d3483970fb909137c972c42fb3bbc6dd77 Published
+inv 08ce261f125fbdb2d2669e35534f6afa5c9301dd4be9268a0d4649a10e9a7d88 FIFO
+inv 29ce830a26ec10c86630da2d0535e64c684bcfb7879e17be0e3b6ef398b8bb71 CloseSafe
+inv 490e5c03040be1268255799ff101b734c01738659524715b8ff389d2aba83a77 Drain
+inv c3ff5250f926f8db2a3913420904a297311fe33f300a8482355fcdc89568aa69 RetrySafe
+const C 2
+const Limit 5
+size R 2
+size W 2
+action BeginClose
+action Close
+action Load
+action Publish
+action Reader
+action Retire
+action Retry
+action Store
+action Writer
+deadlock on
