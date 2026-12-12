@@ -3,6 +3,8 @@ sum	cpp vector	bench/cpp/sum.cpp	1000000	16000000	128000000	0
 sum	cpp vector+reserve	bench/cpp/sum.cpp	1000000	16000000	128000000	1
 sum	rust Vec, collect	bench/rust/sum.rs	1000000	16000000	128000000	
 push	klang array, typed references	bench/klang/push.k	1000000	16000000	64000000	
+push	klang packed records + typed references	bench/klang/push_packed.k	1000000	16000000	64000000
+push	klang packed records + grouped traversal	bench/klang/push_grouped.k	1000000	16000000	64000000
 push	cpp vector, indices	bench/cpp/push.cpp	1000000	16000000	64000000	0
 push	cpp vector+reserve, indices	bench/cpp/push.cpp	1000000	16000000	64000000	1
 push	cpp deque, pointers	bench/cpp/push.cpp	1000000	16000000	64000000	2

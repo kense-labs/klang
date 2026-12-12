@@ -1,0 +1,10 @@
+; Packed word and independent extraction. Expect unsat.
+(set-logic QF_BV)
+(declare-const k (_ BitVec 32))
+(declare-const v (_ BitVec 32))
+(assert (bvult k (_ bv1000000 32)))
+(assert (bvult v (_ bv97 32)))
+(define-fun bits () (_ BitVec 32) (bvor k (bvshl v (_ bv20 32))))
+(assert (or (distinct k (bvand bits #x000fffff))
+            (distinct v (bvlshr bits (_ bv20 32)))))
+(check-sat)
