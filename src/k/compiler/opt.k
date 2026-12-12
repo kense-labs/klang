@@ -50,6 +50,7 @@ struct OptInlineInfo {
 var g_opt_nc:           i32  = 0;
 var g_opt_ncu:          i32  = 0;
 var g_opt_caninline:    bool = false;
+var g_opt_decimal_prefix: bool = false;
 var g_opt_debug:        bool = false;
 var g_opt_curspec:      u32  = NO_ID;
 var g_opt_inlined:      i32  = 0;
@@ -161,6 +162,7 @@ fn opt_reset() {
     g_opt_ncu = 0;
     g_opt_caninline = false;
     g_opt_debug = false;
+    g_opt_decimal_prefix = false;
     g_opt_curspec = NO_ID;
     g_opt_inlined = 0;
     g_opt_basecases = 0;
@@ -6004,6 +6006,9 @@ fn comp_optimize_program(level: i32, debug: bool) {
     opt_reset();
     opt_materialize_wrappers();
     g_opt_debug = debug;
+    // Speculating on the fourth digit helps irregular decimal scans but
+    // can lose to predictable scalar branches for fixed-width fields.
+    g_opt_decimal_prefix = level >= 3 && !debug;
     if level == 0 { g_opt_nc = 0; g_opt_ncu = 0; }
     else if level == 1 { g_opt_nc = 8; g_opt_ncu = 48; }
     else if level == 2 { g_opt_nc = 16; g_opt_ncu = 96; }

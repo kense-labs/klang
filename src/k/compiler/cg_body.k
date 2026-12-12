@@ -14709,7 +14709,7 @@ recursive fn cg_gen_stmt2(nid: u32) {
             cg_view_scope_exit(vm);
             return;
         }
-        cg_decimal_prefix(n.a, n.b);
+        if g_opt_decimal_prefix { cg_decimal_prefix(n.a, n.b); }
         let lp = cg_open_loop(n.b, n.a, NO_ID, NO_ID, CgDst {});
         cg_begin_loop_header(n.b, CgStr {});
         let cn = g_ast_nodes[n.a as i64];
