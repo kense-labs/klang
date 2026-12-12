@@ -14453,7 +14453,19 @@ recursive fn cg_gen_any(nid: u32, d: CgDst) {
                     if cg_is_bytes_t(vt) {
                         cg_b_ind(); cg_b_s("uint8_t *"); cg_b_str(bn); cg_b_s(" = "); cg_b_str(payload); cg_b_s(";\n");
                     } else {
-                        let vct = cg_ct0(vt);
+                        // The storage cache strips varmode, but comparisons use the binder's payload type.
+                        var pt = vt;
+                        if varmode {
+                            let bound = g_ast_types[g_tc_vars[binder as i64].type_id as i64];
+                            if bound.kind == TY_REF {
+                                let bt = g_ast_types[bound.sub as i64];
+                                if bt.kind == TY_VARIANT && bt.variant_idx == vi && cg_ei_var(bound.sub) == ei &&
+                                   !cg_is_bytes_t(bound.sub) {
+                                    pt = bound.sub;
+                                }
+                            }
+                        }
+                        let vct = cg_ct0(pt);
                         cg_b_ind(); cg_b_str(vct); cg_b_s(" *"); cg_b_str(bn);
                         cg_b_s(" = ("); cg_b_str(vct); cg_b_s(" *)("); cg_b_str(payload); cg_b_s(");\n");
                     }
