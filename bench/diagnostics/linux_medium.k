@@ -1,5 +1,6 @@
 // Shared roster. Both the runner and the verifier provide check().
-fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false, list_count: i64 = 5) -> i64 {
+fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false, list_count: i64 = 5,
+                calc_table: bool = false) -> i64 {
     var pos = if output_only { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
@@ -80,7 +81,11 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs",
         "2725ce984d7d1b60afac4cc2524f51bc9ff13f06e943d63d34479a22f7994e8f");
     pos = check(lines, pos, "calc", "400000",
-        "K/calc.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs",
+        if calc_table {
+            "K/calc.k K/calc_table.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs"
+        } else {
+            "K/calc.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs"
+        },
         "bfe792f085be1473fb18429eada295cec8facba92ea57ac866af6b1f81362969");
     pos = check(lines, pos, "bintrees", "17",
         "K/bintrees.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs",

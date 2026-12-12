@@ -27,15 +27,18 @@ var output_dir: u8[>..] = [];
 // The expanded roster drives all three replays in the same order.
 let PLATFORM_CASES = 16;
 var platform = -1;
-var fixed_offsets = false;
+var fixed_candidate: u8[>..] = [];
 var ratios: f64[PLATFORM_CASES][3] = [[0.0; PLATFORM_CASES]; 3];
 var uncertain: bool[PLATFORM_CASES] = [false; PLATFORM_CASES];
 var labels: u8[>..] = [];
 
-fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64) {
+fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64, calc_table: bool) {
     let paths = [mac, linux, windows];
-    let case_count = if staged || list_count > 5 { 1 } else { PLATFORM_CASES };
-    let line_count = if staged { 51 * 51 + 2 } else if list_count > 5 { ((30 + list_count - 1) / list_count) * list_count * list_count + 2 } else { 5882 };
+    let case_count = if staged || calc_table || list_count > 5 { 1 } else { PLATFORM_CASES };
+    let count = if staged { 51 } else if calc_table { 6 } else { list_count };
+    let rounds = ((30 + count - 1) / count) * count;
+    let line_count = if case_count == 1 { rounds * count + 2 } else { 5882 };
+    if calc_table { selected.append("calc"); }
     if staged { selected.append("graph"); }
     if list_count > 5 { selected.append("strlist"); }
     extended = true;
@@ -59,7 +62,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
         hashes.append(digest[..]);
         let lines = split(input[..], '\n');
         require_row(lines.len == line_count && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, false, list_count);
+        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, false, list_count, calc_table);
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
     let names = split(labels[..], ',');
@@ -193,7 +196,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             if names[id].starts_with("K/") {
                 // The complete roster was checked above. Optionally keep
                 // the same K implementation in every bootstrap draw.
-                if fixed_offsets && names[id] != "K/strlist_offsets.k" { continue; }
+                if fixed_candidate.len > 0 && names[id] != fixed_candidate[..] { continue; }
                 if k_min == 0.0 || t < k_min {
                     k_min = t;
                     if draw == 0 { best_k_id = id; }
@@ -246,11 +249,16 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 
 fn main() {
     let argv = args();
-    fixed_offsets = argv.len == 6 && argv[1] == "--offset-platforms" && argv[5] == "--fixed";
-    if fixed_offsets || (argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms" ||
-                         argv[1] == "--strlist-platforms" || argv[1] == "--offset-platforms")) {
+    if argv.len == 6 && argv[5] == "--fixed" {
+        if argv[1] == "--offset-platforms" { fixed_candidate.append("K/strlist_offsets.k"); }
+        if argv[1] == "--calc-platforms" { fixed_candidate.append("K/calc_table.k"); }
+    }
+    if fixed_candidate.len > 0 || (argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms" ||
+                         argv[1] == "--strlist-platforms" || argv[1] == "--offset-platforms" ||
+                         argv[1] == "--calc-platforms")) {
         platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms",
-                       if argv[1] == "--strlist-platforms" { 6 } else if argv[1] == "--offset-platforms" { 7 } else { 5 });
+                       if argv[1] == "--strlist-platforms" { 6 } else if argv[1] == "--offset-platforms" { 7 } else { 5 },
+                       argv[1] == "--calc-platforms");
         return;
     }
     if argv.len == 3 && argv[1] == "--linux-outputs" {
@@ -269,6 +277,10 @@ fn main() {
     let list_count = if argv.len == 3 && argv[2] == "--strlist-borrow" { 6 }
                      else if argv.len == 3 && argv[2] == "--strlist-offsets" { 7 } else { 5 };
     if list_count > 5 { selected.append("strlist"); }
+    let fixed_calc = argv.len == 4 && argv[2] == "--calc-table" && argv[3] == "--fixed";
+    if fixed_calc { fixed_candidate.append("K/calc_table.k"); }
+    let calc_table = fixed_calc || (argv.len == 3 && argv[2] == "--calc-table");
+    if calc_table { selected.append("calc"); }
     let grouped_write = argv.len == 3 && argv[2] == "--push-write";
     if grouped_write { selected.append("push"); }
     let staged = argv.len == 3 && argv[2] == "--graph-stage";
@@ -280,7 +292,7 @@ fn main() {
     let graph_count = if staged { 51 } else if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
     let portable = legacy || rows || first || (profile && argv[2] == "--portable");
     let expanded = staged || (profile && argv[2] == "--linux-ffd7a64");
-    matched_linux = list_count > 5 || grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
+    matched_linux = calc_table || list_count > 5 || grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
@@ -288,7 +300,7 @@ fn main() {
     if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
     require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded, grouped_write, list_count) } else { mac_runs(lines, packed) };
+    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded, grouped_write, list_count, calc_table) } else { mac_runs(lines, packed) };
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     if selected.len > 0 {
         require_row(cases == 1, pos);

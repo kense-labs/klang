@@ -141,3 +141,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在 `--offset-platforms` 的三个路径后追加 `--fixed`，可额外验证三平台固定使用 strlist_offsets.k 的结果。仍核对全部七个程序，并在每轮重采样时重新选择最快 Rust。
+
+## 算术表达式查表版
+
+`--calc-table` 运行原版、查表版和原有四种 Rust 构建，全部源码在仓库内。保持 400000 个输入、括号节点和全部错误路径。该名单与其他名单及 `--only` 互斥。各平台每个程序预热 3 次，正式轮换 30 轮。对比各自的 inputs.csv 后重放三个 partial.csv。
+
+```sh
+"$dir/run" "$dir/calc" "$k" --calc-table
+"$dir/check" "$dir/calc/partial.csv" --calc-table
+"$dir/check" --calc-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在 `--calc-platforms` 的三个路径后追加 `--fixed`，或者在单文件命令的 `--calc-table` 后追加 `--fixed`，可限定使用同一份 calc_table.k，仍验证全部程序，并在每次重采样中重新选取最快 Rust。

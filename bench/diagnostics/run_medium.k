@@ -244,7 +244,7 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
@@ -252,6 +252,7 @@ fn main() {
     var grouped_write = false;
     var staged = false;
     var list_count = 5;
+    var calc_table = false;
     var check_only = false;
     var i = 3;
     while i < a.len {
@@ -260,14 +261,16 @@ fn main() {
         } else if a[i][..] == "--blocking" {
             blocking = true;
         } else if (a[i][..] == "--strlist-borrow" || a[i][..] == "--strlist-offsets") &&
-                  list_count == 5 && extras.len == 0 {
+                  !calc_table && list_count == 5 && extras.len == 0 {
             list_count = if a[i][..] == "--strlist-offsets" { 7 } else { 6 };
+        } else if a[i][..] == "--calc-table" && !calc_table && list_count == 5 && extras.len == 0 {
+            calc_table = true;
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
             only.append(a[i][..]);
         } else if (a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64" ||
                    a[i][..] == "--push-write" || a[i][..] == "--graph-stage") &&
-                  list_count == 5 && extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
+                  !calc_table && list_count == 5 && extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
             grouped_write = a[i][..] == "--push-write";
             staged = a[i][..] == "--graph-stage";
             expanded = staged || a[i][..] == "--linux-ffd7a64";
@@ -276,9 +279,10 @@ fn main() {
         } else { fail("invalid option", a[i][..]); }
         i++;
     }
-    if grouped_write || staged || list_count > 5 {
+    if grouped_write || staged || list_count > 5 || calc_table {
         if only.len > 0 { fail("unexpected --only", only[..]); }
-        only.append(if staged { "graph" } else if list_count > 5 { "strlist" } else { "push" });
+        only.append(if staged { "graph" } else if calc_table { "calc" }
+                    else if list_count > 5 { "strlist" } else { "push" });
     }
     if !absolute_output(work[..]) || is_dir(work[..]) || !make_dir(work[..]) {
         fail("need a new absolute directory", work[..]);
@@ -297,7 +301,8 @@ fn main() {
     let portable = extras.len == 0;
     csv.append("case,N,round,slot,variant,ms,sha256\n");
     while phase < 4 {
-        let n = linux_medium(empty[..], true, portable, false, if staged { 51 } else { 14 }, expanded, grouped_write, list_count) - 1;
+        let n = linux_medium(empty[..], true, portable, false, if staged { 51 } else { 14 }, expanded,
+                             grouped_write, list_count, calc_table) - 1;
         if n == 0 { fail("unknown case", only[..]); }
         if phase == 0 { save("inputs.csv", inputs[..]); }
         if phase == 2 {
