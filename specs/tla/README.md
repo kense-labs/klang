@@ -81,3 +81,37 @@ done
 ```
 
 `test/codegen/async_variable_result.k` 交替等待大小不同的字节数组、结构体和枚举，检查较早返回的值仍然可读，并分别在父任务持有空闲栈和子任务挂起时取消。
+
+## 单生产者单消费者环形队列
+
+`Spsc.tla` 同步到 `be7f988d6c61` 的 `stdlib/spsc.k` 与 `bench/diagnostics/spsc_handoff.k`。`Spsc1.cfg`、`Spsc.cfg`、`Spsc3.cfg` 分别取容量 1、2、3，最多发送 5、9、13 项，足够游标各绕回两次。TLC 分别访问 43、123、245 个不同状态，全部动作可达，无死锁。默认配置的六项性质已冻结在 `Spsc.frozen`，相对同步提交的 escape-hatches 检查为零。
+
+模型假定顺序一致的原子操作。生产者独占写游标，消费者独占读游标。检查对端游标与访问槽位合并为一步，因为成功检查后对端只能进一步释放空间或发布更多消息。写槽与发布、读取与归还分开建模。失败重试和重复关闭省略为无状态变化。序号代表载荷，关闭时机任意，释放代表消费者读到结束并等生产者退出后的操作。模型检查可排空性，未证明调度公平性、错误调用下的内存安全或任意容量上的正确性。
+
+| 性质 | 结果 | 在模型副本中触发对应反例的修改 |
+| --- | --- | --- |
+| NoOverwrite | sync | 第 21 行删除一种满队列判定 |
+| Published | sync | 第 30 行允许读游标非零时读取空队列 |
+| FIFO | sync | 第 32 行将读取的序号加一 |
+| Closed | sync | 第 20 行删除关闭检查 |
+| Drain | sync | 第 31 行见到负游标即停止读取 |
+| SafeFree | sync | 第 42 行允许尚未归还槽位时释放 |
+
+```sh
+set -eu
+s="$SKILLS/skills/model-check-design/scripts"
+spec=specs/tla/Spsc.tla
+bash "$s/anchors.sh" "$spec" --repo .
+bash "$s/freeze.sh" check "$spec"
+for cfg in Spsc1 Spsc Spsc3; do
+    bash "$s/model-check-design.sh" "$spec" --config "specs/tla/$cfg.cfg" --workers 1
+done
+test_mutation() { bash "$s/able-to-fail.sh" "$spec" --line "$1" --from "$2" --to "$3"; }
+test_mutation 21 'tail # head + C' TRUE
+test_mutation 30 'head # tail' '(head # tail \/ head > 0)'
+test_mutation 32 'slots[head % C]' 'slots[head % C] + 1'
+test_mutation 20 'tail >= 0' TRUE
+test_mutation 31 'head = -1 - tail' TRUE
+test_mutation 42 'head = -1 - tail /\ reading = 0' '(head = -1 - tail \/ reading # 0)'
+bash "$s/escape-hatches.sh" be7f988d6c61 specs/tla
+```

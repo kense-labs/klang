@@ -1,0 +1,18 @@
+# model-check-design freeze: spec=Spsc.tla config=Spsc.cfg at 2026-12-12T04:03Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 26a0ae2900f4aa1614f6129e315265e3108bb989b83c40e6ce77875f24439894 NoOverwrite
+inv d82f3303247f25f318b2435337fde7116fc0b872f1a3d6ad39d2a4dfe79b7ec6 Published
+inv aa7d1f87634182773db67bce8428186590e5ff9dd4695054833d1fb2b781c761 FIFO
+inv af5f997c6189647e9b166255825330082a0df7beaa1159c8f537fb6470974ce9 Closed
+inv 9eb263da2d476b2d914af32fce81738cb7e08d1ef32482417e441e29a044fce2 Drain
+inv f385cc43f9c6ef556629e1d01c10d5e9c6cea611cb6b3185050177ef777ddeda SafeFree
+const C 2
+const Limit 9
+action Close
+action Done
+action Publish
+action Read
+action Release
+action Retire
+action Write
+deadlock on
