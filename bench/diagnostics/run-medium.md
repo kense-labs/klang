@@ -223,3 +223,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 单项重放从相同的初始随机种子开始重采样。全矩阵在负载间连续使用随机数，后续负载的区间端点可能略有变化。完整轮数、名单、槽位均衡、输出和数据终点均由原检查逻辑验证。
+
+## 分组追加的分段写入
+
+`--push-split RUST_DIR` 沿用 --push-write 的完整名单，加入 push_stop.k 和 push_split.k。提供含 local.rs、ppush.rs 和 plocal.rs 的目录。驱动将定规模后的文件与 [输入哈希](push-split-inputs.csv) 逐一核对。每平台预热三轮，正式轮换 42 轮，合计 588 条记录。跨平台重放前先比较三份 inputs.csv。
+
+```sh
+"$dir/run" "$dir/split" "$k" --push-split "$RUST_DIR" --blocking
+"$dir/check" "$dir/split/partial.csv" --push-split
+"$dir/check" --push-split-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+旧十二项 --push-write 数据使用 `--push-platforms MAC LINUX WINDOWS` 重放。两种名单独立验证。

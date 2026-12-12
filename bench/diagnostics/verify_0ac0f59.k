@@ -32,15 +32,27 @@ var ratios: f64[PLATFORM_CASES][3] = [[0.0; PLATFORM_CASES]; 3];
 var uncertain: bool[PLATFORM_CASES] = [false; PLATFORM_CASES];
 var labels: u8[>..] = [];
 
+fn select_focus(focus: const u8[:]) {
+    if focus == "sexp-matched" { selected.append("sexp"); }
+    else if focus == "push-write" { selected.append("push"); }
+    else if focus.len > 0 { selected.append(focus); }
+}
+
 fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64, focus: const u8[:]) {
     let paths = [mac, linux, windows];
     // A preselected workload uses the original expanded roster, without a focus override.
     let single = selected.len > 0;
     let case_count = if single || staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
-    let count = if staged { 51 } else if focus == "sexp-matched" { 11 } else if focus == "respond" || focus == "scene" || focus == "sexp" { 7 } else if focus == "calc" || focus == "records" { 6 } else { list_count };
+    let count = if staged { 51 }
+                else if focus == "push-write" { 12 }
+                else if focus == "push" { 14 }
+                else if focus == "sexp-matched" { 11 }
+                else if focus == "respond" || focus == "scene" || focus == "sexp" { 7 }
+                else if focus == "calc" || focus == "records" { 6 }
+                else { list_count };
     let rounds = ((30 + count - 1) / count) * count;
     let line_count = if case_count == 1 { rounds * count + 2 } else { 5882 };
-    if focus.len > 0 { selected.append(if focus == "sexp-matched" { "sexp" } else { focus }); }
+    select_focus(focus);
     if staged { selected.append("graph"); }
     if list_count > 5 { selected.append("strlist"); }
     extended = true;
@@ -66,7 +78,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
         // check() consumes exactly rounds * roster.len rows for the selected case.
         // The final cursor and case count reject extra rows and unknown names.
         require_row((single || lines.len == line_count) && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, false, list_count, focus);
+        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, focus == "push-write", list_count, focus);
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
     let names = split(labels[..], ',');
@@ -276,13 +288,16 @@ fn main() {
     if fixed_candidate.len > 0 || (argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms" ||
                          argv[1] == "--strlist-platforms" || argv[1] == "--offset-platforms" ||
                          argv[1] == "--calc-platforms" || argv[1] == "--scene-platforms" || argv[1] == "--sexp-platforms" || argv[1] == "--sexp-matched-platforms" ||
-                         argv[1] == "--respond-platforms" || argv[1] == "--records-platforms")) {
+                         argv[1] == "--respond-platforms" || argv[1] == "--records-platforms" ||
+                         argv[1] == "--push-platforms" || argv[1] == "--push-split-platforms")) {
         platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms",
                        if argv[1] == "--strlist-platforms" { 6 } else if argv[1] == "--offset-platforms" { 7 } else { 5 },
                        if argv[1] == "--scene-platforms" { "scene" } else if argv[1] == "--sexp-platforms" { "sexp" }
                        else if argv[1] == "--sexp-matched-platforms" { "sexp-matched" }
                        else if argv[1] == "--respond-platforms" { "respond" }
                        else if argv[1] == "--records-platforms" { "records" }
+                       else if argv[1] == "--push-platforms" { "push-write" }
+                       else if argv[1] == "--push-split-platforms" { "push" }
                        else if argv[1] == "--calc-platforms" { "calc" } else { "" });
         return;
     }
@@ -314,12 +329,13 @@ fn main() {
     let fixed_calc = argv.len == 4 && argv[2] == "--calc-table" && argv[3] == "--fixed";
     if fixed_calc { fixed_candidate.append("K/calc_table.k"); }
     let focus = if fixed_calc || (argv.len == 3 && argv[2] == "--calc-table") { "calc" }
+                else if argv.len == 3 && argv[2] == "--push-split" { "push" }
                 else if records { "records" }
                 else if reuse { "respond" }
                 else if matched_sexp { "sexp-matched" }
                 else if fixed_sexp || (argv.len == 3 && argv[2] == "--sexp-roots") { "sexp" }
                 else if fixed_scene || (argv.len == 3 && argv[2] == "--scene-update") { "scene" } else { "" };
-    if focus.len > 0 { selected.append(if focus == "sexp-matched" { "sexp" } else { focus }); }
+    select_focus(focus);
     let grouped_write = argv.len == 3 && argv[2] == "--push-write";
     if grouped_write { selected.append("push"); }
     let staged = argv.len == 3 && argv[2] == "--graph-stage";
