@@ -3102,10 +3102,15 @@ fn cg_emit_exports() {
             let pt = g_tc_type_ids[(sp.argtypes_off + i) as i64];
             let arg = cg_unique(cg_cat_si("k_export_arg", i));
             if i > 0 { cg_nest_s(", "); }
-            cg_nest_str(cg_ct(pt, true));
+            let readonly_byte = cg_const_byte_ref(pt);
+            if readonly_byte { cg_nest_s("const uint8_t *"); }
+            else { cg_nest_str(cg_ct(pt, true)); }
             cg_nest_c(' ');
             cg_nest_str(arg);
-            if cg_ptr_abi(pt) { g_cg_e_str.push(cg_cat_ss("&", arg)); }
+            if readonly_byte {
+                // K type checking enforces the const contract inside the function.
+                g_cg_e_str.push(cg_cat_ss("(uint8_t *)", arg));
+            } else if cg_ptr_abi(pt) { g_cg_e_str.push(cg_cat_ss("&", arg)); }
             else { cg_push_arg(g_cg_e_str, pt, cg_is_pool_param(sp_id, i), arg); }
             i += 1;
         }

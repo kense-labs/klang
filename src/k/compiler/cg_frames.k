@@ -79,6 +79,13 @@ fn cg_is_varint_t(tid: u32) -> bool {
     return t.kind == TY_INT && t.storage == IS_VARINT;
 }
 
+// Internal references share one typedef. Keep the pointed-to byte
+// qualifier in both public callback signatures and indirect calls.
+fn cg_const_byte_ref(tid: u32) -> bool {
+    let t = g_ast_types[tid as i64];
+    return t.kind == TY_REF && (t.flags & TYF_CONST) != 0 && cg_is_u8(t.sub);
+}
+
 fn cg_is_u8(tid: u32) -> bool {
     if tid == NO_ID { return false; }
     let t = g_ast_types[tid as i64];

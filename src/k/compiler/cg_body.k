@@ -9584,7 +9584,12 @@ fn cg_extern_proto(sp_id: u32, out: u8[>..]&) {
             i = 1;
             while i < sp.argtypes_len {
                 if i > 1 { cg_out_s(out, ", "); }
-                cg_out_str(out, cg_ct0(g_tc_type_ids[(sp.argtypes_off + i) as i64]));
+                let tid = g_tc_type_ids[(sp.argtypes_off + i) as i64];
+                if cg_const_byte_ref(tid) {
+                    cg_out_s(out, "const uint8_t *");
+                } else {
+                    cg_out_str(out, cg_ct0(tid));
+                }
                 i += 1;
             }
         }
