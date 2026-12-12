@@ -1,4 +1,5 @@
-// Replay 0ac0f59, --extended, --07922e1 or --linux-1cfbfc0. The roster is independent of the
+// Replay 0ac0f59, --extended, --07922e1, --linux-1cfbfc0 or --linux-00b6430.
+// The roster is independent of the
 // measured rows, so a missing build or an entire missing case fails too.
 // The input is the experiment's unquoted ASCII CSV with LF line endings.
 import std;
@@ -10,11 +11,14 @@ var log_sum = 0.0;
 var wins = 0;
 var cases = 0;
 let B = 2000;
-let MAX_BUILDS = 14;
-let MAX_ROUNDS = 42;
+let MAX_BUILDS = 28;
+let MAX_ROUNDS = 56;
 var resampled_logs: f64[B] = [0.0; B];
 var seed: u64 = 3419;
 var extended = false;
+var matched_linux = false;
+var lower_above_one = 0;
+var upper_below_one = 0;
 var output_dir: u8[>..] = [];
 
 // Reuse the fixed Linux roster and digests, independently of any timing CSV.
@@ -100,6 +104,8 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     // All variants in a paired draw share the same round indices.
     // Select the fastest median in each language again on every draw.
     var samples: f64[B] = [0.0; B];
+    var best_k_id = 0;
+    var best_rust_id = 0;
     var best_k = 0.0;
     var best_rust = 0.0;
     let draws = if extended { B + 1 } else { 1 };
@@ -116,9 +122,15 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             let t = if rounds % 2 == 1 { copy[mid] }
                     else { copy[mid - 1] * 0.5 + copy[mid] * 0.5 };
             if names[id].starts_with("K/") {
-                if k_min == 0.0 || t < k_min { k_min = t; }
+                if k_min == 0.0 || t < k_min {
+                    k_min = t;
+                    if draw == 0 { best_k_id = id; }
+                }
             } else {
-                if rust_min == 0.0 || t < rust_min { rust_min = t; }
+                if rust_min == 0.0 || t < rust_min {
+                    rust_min = t;
+                    if draw == 0 { best_rust_id = id; }
+                }
             }
         }
         let value = rust_min / k_min;
@@ -139,7 +151,12 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
         cases++;
         if ratio > 1.0 { wins++; }
     }
-    if extended {
+    if matched_linux {
+        if samples[49] > 1.0 { lower_above_one++; }
+        if samples[1949] < 1.0 { upper_below_one++; }
+        print(workload, ",", size, ",", rounds, ",", names[best_k_id], ",", best_k,
+              ",", names[best_rust_id], ",", best_rust, ",", ratio, ",", samples[49], ",", samples[1949]);
+    } else if extended {
         print(workload, ",", size, ",", best_k, ",", best_rust, ",", ratio, ",", samples[49], ",", samples[1949]);
     } else {
         print(workload, ",", size, ",", best_k, ",", best_rust, ",", ratio);
@@ -168,7 +185,11 @@ fn linux_medium(lines: (const u8[:])[:]) -> i64 {
         "K/interp.k fat/interp_box.rs thin/interp_box.rs fat/interp_arena.rs thin/interp_arena.rs",
         "3245b940c23378367c6270fdc3dbc487d628f92683a34168dd072ae704bb20c3");
     pos = check(lines, pos, "graph", "500000",
-        "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs",
+        if matched_linux {
+            "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k fat/rlevel.rs thin/rlevel.rs fat/rrev.rs thin/rrev.rs fat/rfused.rs thin/rfused.rs fat/rreplay.rs thin/rreplay.rs"
+        } else {
+            "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs"
+        },
         "06b3555337d0a1ac1923cc01e3a523a19a4df374565435fb001f9f44dc225f9c");
     pos = check(lines, pos, "words", "4000000",
         "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs",
@@ -180,7 +201,11 @@ fn linux_medium(lines: (const u8[:])[:]) -> i64 {
         "K/sexp.k K/sexp_links.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs",
         "4eb9865d1ea5026bbc7c38a675f496929d193cfd1210115af945950799a3da85");
     pos = check(lines, pos, "lru", "8000000",
-        "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs",
+        if matched_linux {
+            "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs"
+        } else {
+            "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs"
+        },
         "c4d31e25c1ddf44c2da4c7c774e094e33ff2878de9dbb6c6e5c5415089dcfd91");
     pos = check(lines, pos, "scene", "14",
         "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs",
@@ -212,7 +237,8 @@ fn main() {
         return;
     }
     let packed = argv.len == 3 && argv[2] == "--07922e1";
-    let linux_run = argv.len == 3 && argv[2] == "--linux-1cfbfc0";
+    matched_linux = argv.len == 3 && argv[2] == "--linux-00b6430";
+    let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
     var input: u8[>..] = [];
@@ -222,6 +248,9 @@ fn main() {
     let pos = if linux_run { linux_medium(lines) } else { mac_runs(lines, packed) };
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     require_row(cases == 16, pos);
+    if matched_linux {
+        print("intervals above 1: ", lower_above_one, ", below 1: ", upper_below_one);
+    }
     if extended {
         sort(resampled_logs[..]);
         print("95% ", exp(resampled_logs[49] / 16.0), " ", exp(resampled_logs[1949] / 16.0));
