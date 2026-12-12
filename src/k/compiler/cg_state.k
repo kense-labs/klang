@@ -274,6 +274,7 @@ struct CgTaskCode {
     suspends:              bool  = false,
     has_child:             bool  = false,
     has_storage:           bool  = false,
+    direct_stage:          u32   = NO_ID,
     reuse_result:          bool  = false,
     pending_input_cleanup: bool  = false,
     valid:                 bool  = false,

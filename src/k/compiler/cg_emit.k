@@ -1763,6 +1763,16 @@ recursive fn cg_emit_task_join(sp_id: u32) {
     cg_out_s(g_cg_code, " *f = ("); cg_out_str(g_cg_code, frame); cg_out_s(g_cg_code, " *)context;\n");
     cg_emit_simple_poll_call(sp_id, resume_sp, true, "    ", true);
     let may_ret = (g_tc_specs[resume_sp as i64].flags & SPF_NEVER_RETURNS) == 0;
+    let direct_spec = g_tc_specs[resume_sp as i64];
+    let direct_info = g_cg_sinfo[resume_sp as i64];
+    if may_ret && !g_cg_opts.noelide && g_cg_taskcode[sp_id as i64].reuse_result &&
+       direct_spec.rets_len == 1 && (direct_spec.flags & SPF_INCYCLE) == 0 &&
+       !direct_info.hasrf && direct_info.fv_len == 0 && !direct_info.located {
+        let rt = g_tc_type_ids[sp.rets_off as i64];
+        if rt == g_tc_type_ids[direct_spec.rets_off as i64] && cg_is_resz(rt) && !cg_is_frame_obj(rt) {
+            g_cg_taskcode[sp_id as i64].direct_stage = resume_sp;
+        }
+    }
     cg_out_s(g_cg_code, if may_ret { "    return K_TASK_POLL_READY;\n}\n" } else { "    return K_TASK_POLL_ERROR;\n}\n" });
 
     let finish = if has_cleanup { cg_unique(cg_cat_sc(name, "_finish")) } else { cg_str_add("NULL") };

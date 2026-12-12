@@ -7964,6 +7964,33 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
         cg_pop_sc();
     }
 
+    // A synchronous stage needs no suspension record or child-owned result.
+    let dd = if dst_len > 0 { g_cg_b_dst[dst_base] } else { d0 };
+    if child != NO_ID && ci.task_loans_len == 0 && ci.task_slots_len == 0 &&
+       ci.task_ops_len == 0 && (ci.flags & CF_DECO_AWAIT) == 0 &&
+       dd.k == DK_STACK && dd.lenlv.len > 0 && g_cg_stknext > 0 &&
+       cg_str_eq(dd.s, cg_sp_idx(g_cg_stknext - 1)) {
+        let direct = g_cg_taskcode[child as i64].direct_stage;
+        if direct != NO_ID {
+            let stage = g_tc_specs[direct as i64];
+            let info = g_cg_sinfo[direct as i64];
+            cg_b_ind(); cg_b_str(resume); cg_b_s(":;\n");
+            // This site never sets suspended. Reject any attempt to resume it.
+            cg_l1("if (cancelling || f->suspended) return K_TASK_POLL_ERROR;");
+            cg_mark_flush_all();
+            cg_b_ind(); cg_b_str(info.cname); cg_b_c('(');
+            if cg_ptr_abi(g_tc_type_ids[stage.argtypes_off as i64]) { cg_b_c('&'); }
+            cg_b_str(state); cg_b_s("child.initial, ");
+            cg_b_str(dd.s); cg_b_s(", &"); cg_b_str(dd.lenlv);
+            if info.needssp { cg_b_s(", "); cg_b_str(cg_sp_top()); }
+            cg_b_s(");\n");
+            cg_note_stack_call(direct, n.fileidx, n.line);
+            cg_mark_reload_all();
+            out_rets.push(CgStr {});
+            return;
+        }
+    }
+
     let rel_base = g_cg_b_save.len;
     var sc_i = g_cg_cscopes.len - 1;
     while sc_i >= 0 {

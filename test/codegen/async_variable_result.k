@@ -134,6 +134,17 @@ async fn fill_bytes(n: i64, value: u8) -> u8[>..] {
     return data;
 }
 
+var writes = 0;
+async fn scratch_bytes(n: i64) -> u8[>..] {
+    writes += 1;
+    var scratch: u8[>..] = [];
+    scratch.resize(n, 13);
+    var data: u8[>..] = [];
+    data.resize(n, 27);
+    for b in scratch { assert(b == 13); }
+    return data;
+}
+
 let sizes: i64[6] = [0, 1, 16385, 7, 131073, 0];
 
 async fn repeat_results() -> i64 {
@@ -144,6 +155,9 @@ async fn repeat_results() -> i64 {
     for i in 6 {
         let n = sizes[i];
         let data = await fill_bytes(n, 89);
+        let other = await scratch_bytes(n);
+        assert(other.len == n);
+        for b in other { assert(b == 27); }
         let packet = await make_packet(4);
         let expr = await make_expr(n, 2);
         assert(data.len == n && packet.tag == 4 && packet.bytes == "p4");
@@ -163,6 +177,8 @@ async fn cancel_results(parent_waits: bool) {
     if parent_waits { await yield_now(); }
     let next = await make_msg('C', 4);
     assert(next == "Cabcd");
+    let after = await scratch_bytes(2);
+    assert(after.len == 2);
     progress = 2;
 }
 
@@ -177,6 +193,7 @@ fn main() {
         }
         assert(progress == 1);
     }
+    assert(writes == 6);
     let s0 = make_msg_sync(7).join();
     print("sync ", s0);
 

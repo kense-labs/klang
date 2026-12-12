@@ -2707,6 +2707,7 @@ struct CgTaskCode_g {
     uint8_t suspends_g;
     uint8_t has_child_g;
     uint8_t has_storage_g;
+    uint32_t direct_stage_g;
     uint8_t reuse_result_g;
     uint8_t pending_input_cleanup_g;
     uint8_t valid_g;
