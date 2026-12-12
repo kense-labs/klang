@@ -33,6 +33,17 @@ fn main() {
     assert(N >= 8 && N <= 32000000);
     let base = ffi::alloc(SLOTS * 12);
     assert(base != 0);
+    // Inline both paths so the optimizer can rule out null field
+    // addresses in the low half. Never strip bits from a high address.
+    if base <= 0x7fffffffffffffff {
+        run(base & 0x7fffffffffffffff);
+    } else {
+        run(base);
+    }
+    ffi::free(base);
+}
+
+inline fn run(base: u64) {
     ffi::store_u32(prev(base, 1), 1);
     ffi::store_u32(entry(base, 1), 1);
     var count = 0;
@@ -97,7 +108,6 @@ fn main() {
         vals += ffi::load_i32(entry(base, front) + 4);
     }
     walk = walk * power + suffix;
-    ffi::free(base);
     print(hits);
     print(misses);
     print(removes);
