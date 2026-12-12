@@ -163,3 +163,37 @@ done
 ```
 
 游标布局改动只更新了模型的源码锚点。重新运行以上三个配置、六个反例和冻结检查，状态数与各项结果不变。TLA+ 把游标与槽视为独立变量，无法直接发现物理地址重叠。为此，`test/stdlib/stdlib_spsc.k` 检查六个偏移两两不同、8 字节对齐、均在首槽之前，并在交错填充与部分排空后验证关闭和余项顺序。对 `d42325bd0503` 分别用 ThreadSanitizer 和 AddressSanitizer 编译上述独立程序，容量 1、2、3、7、16、31、64、257、4096 各跑 100009 条消息，十八次均通过，未报告错误。
+
+## 短 ZigZag 字段的生成代码
+
+`4e192cbe0f1f` 在 K 后端的 `cg_load_varint` 和 `cg_emit_varint_store` 中处理一到两字节的有符号整数。保留原运行时作为长值回退与交叉检查的参考。低字节续位决定第二次读的偏移量为 0 或 1。写时先按同样的偏移存高组，再写首字节。单字节情形两次写都在偏移 0。使用已验证的 K 值作为输入，不把字段读取当作不可信字节的校验器。
+
+### CBMC 6.11.0
+
+沿用已确认的 Z1–Z4 规则，规则文件 SHA-256 为 `5a3648bd25f229a705f573bfb3cfdc2ec50395e9382cd8d396c5ecc369cc91d1`。测试对象取自冻结 calc 的 400000 规模。在含 main.k 和 rng.k 的目录运行 `k --stdlib "$STDLIB" -O3 -o calc.c main.k`，输出 SHA-256 为 `fc982a3d7310f95d4e5f7d45fa4b2fab4b4e53b7208b5276ca939c3ff9d47da7`。输入版本见 bench/paired-3443cb6.zh-CN.md。
+
+外部驱动提取 calc.c 第 2790–2800 行的写入语句和第 2896–2899 行的读取语句，分别返回 t12 和 t4。参考实现取自同一文件的 k_uleb_read 到 k_zig_write，K_DEBUG 定义为 0。有符号右移按算术右移处理。每次使用任意 i64 和初始内容任意的 11 字节目标，最长 10 字节加一个哨兵。以 12 为循环展开界，覆盖初始化、十组编解码及退出判断，启用展开断言。外部驱动未纳入代码仓库。
+
+| 性质 | 结果 | 在驱动副本上检出的故障 |
+| --- | --- | --- |
+| Z1 写入宽度在 1–10 | 通过 | 短值长度减一 |
+| Z2 读回原始 i64 | 通过 | 高组左移量从 6 改为 5 |
+| Z3 扫描宽度与写入一致 | 通过 | 短值长度加一 |
+| Z4 后一字节保持初值 | 通过 | 高组固定写入偏移 1 |
+
+另比对参考编码的宽度、各字节和参考解码结果，长度扰动与低位翻转均触发对应断言。普通检查 139 项零失败。独立覆盖运行用反向断言确认入口、零、最小值、最大值及十种宽度全部可达，dmoka 的 bmc-run.sh 判定 VERIFIED，覆盖 14/14。相对 f03fce7 检查没有新增绕过项。结论仅覆盖所提取的代码及上述边界。
+
+### 原生复核
+
+`test/codegen/short_varint_fields.k` 遍历 -8192 至 8191，另测两端相邻的三字节值和 i64 极值，检查表达式求值次数、相邻字段和序列化往返。以下四个程序均通过地址与未定义行为检查。
+
+```sh
+set -eu
+d=$(mktemp -d)
+for name in short_varint_fields varint_elements rendered_varint_results rendered_varint_storage; do
+    k -o "$d/$name.c" --stdlib stdlib --standalone -O3 "test/codegen/$name.k"
+    clang -O2 -fsanitize=address,undefined -fno-sanitize-recover=all -o "$d/$name" "$d/$name.c"
+    "$d/$name" > "$d/$name.out"
+    cmp "$d/$name.out" "test/expected/$name.out"
+done
+```
