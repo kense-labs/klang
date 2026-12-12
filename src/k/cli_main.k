@@ -1514,7 +1514,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                     let ve = sh_find_byte(all_verbs_nul[..], vp, 0);
                     if ve < 0 { break; }
                     let known = all_verbs_nul[vp..ve];
-                    let d = sh_edit_distance(v, known);
+                    let d = sh_command_score(v, known);
                     if d < best { best = d; near.clear(); near.append(known); }
                     vp = ve + 1;
                 }

@@ -69,6 +69,18 @@ fn test_cli_help_sizes_and_edit_distance() {
     assert(sh_edit_distance("tset", "test") == 2);
     assert(sh_edit_distance("format", "format") == 0);
 
+    assert(sh_command_score("tset", "test") == 1);
+    assert(sh_command_score("tset", "tree") == 2);
+    assert(sh_command_score("etst", "test") == 1);
+    assert(sh_command_score("tets", "test") == 1);
+    assert(sh_command_score("abxy", "baxy") == 1);
+    assert(sh_command_score("abxy", "baxz") > 1);
+    assert(sh_command_score("", "") == 0);
+    assert(sh_command_score("a", "b") == 1);
+    assert(sh_command_score("test", "te") == 2);
+    assert(sh_command_score("t", "test") > 2);
+    assert(sh_command_score("testing", "test") > 2);
+
     let ok1, v1 = sh_parse_size("64K");
     assert(ok1 && v1 == 65536);
     let ok2, v2 = sh_parse_size("2G");

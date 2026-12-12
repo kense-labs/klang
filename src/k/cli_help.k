@@ -44,6 +44,20 @@ fn sh_append_debug_option(out: u8[>..]&) {
     out.push('\n');
 }
 
+// Suggestions accept at most two edits. A single adjacent swap is one
+// typing mistake, even though its Levenshtein distance is two.
+fn sh_command_score(a: const u8[:], b: const u8[:]) -> i64 {
+    if a.len - b.len > 2 || b.len - a.len > 2 { return 3; }
+    if a.len == b.len {
+        var i = 0;
+        while i < a.len && a[i] == b[i] { i++; }
+        if i == a.len { return 0; }
+        if i + 1 < a.len && a[i] == b[i + 1] && a[i + 1] == b[i] &&
+           a[i + 2..] == b[i + 2..] { return 1; }
+    }
+    return sh_edit_distance(a, b);
+}
+
 // Levenshtein edit distance between two ASCII command words.
 fn sh_edit_distance(a: const u8[:], b: const u8[:]) -> i64 {
     var row: i64[>..] = [];

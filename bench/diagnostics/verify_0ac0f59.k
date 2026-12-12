@@ -4,6 +4,7 @@
 import std;
 import os;
 import math;
+import sha256 from "../../src/k";
 
 var log_sum = 0.0;
 var wins = 0;
@@ -14,6 +15,27 @@ let MAX_ROUNDS = 42;
 var resampled_logs: f64[B] = [0.0; B];
 var seed: u64 = 3419;
 var extended = false;
+var output_dir: u8[>..] = [];
+
+// Reuse the fixed Linux roster and digests, independently of any timing CSV.
+fn check_output(dir: const u8[:], name: const u8[:], expected: const u8[:]) {
+    var path: u8[>..] = [];
+    path.append(dir);
+    path.append("/k_");
+    path.append(name[2..name.len - 2]);
+    path.append(".out");
+    var data: u8[>..] = [];
+    if !read_file(path[..], data) {
+        print("cannot read ", path[..]);
+        exit(1);
+    }
+    var digest: u8[>..] = [];
+    sh_sha256_hex(data[..], digest);
+    if digest[..] != expected {
+        print("output mismatch ", path[..]);
+        exit(1);
+    }
+}
 
 fn sample_index(n: i64) -> i64 {
     seed ^= seed << 13;
@@ -37,6 +59,16 @@ fn index_field(s: u8[:], expected: i64) -> bool {
 fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
          roster: u8[:], expected: u8[:]) -> i64 {
     let names = split(roster, ' ');
+    if output_dir.len > 0 {
+        var checked = start;
+        for name in names {
+            if name.starts_with("K/") {
+                check_output(output_dir[..], name, expected);
+                checked++;
+            }
+        }
+        return checked;
+    }
     let count = names.len;
     let rounds = ((30 + count - 1) / count) * count;
     require_row(count <= MAX_BUILDS && rounds <= MAX_ROUNDS, start + 1);
@@ -116,7 +148,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 }
 
 fn linux_medium(lines: (const u8[:])[:]) -> i64 {
-    var pos = 1;
+    var pos = if output_dir.len > 0 { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
         "2885487f0bab49ed64d165bce5f7368a7f3b18c376d258751dfd4ecee4e0f4a9");
@@ -170,6 +202,15 @@ fn linux_medium(lines: (const u8[:])[:]) -> i64 {
 
 fn main() {
     let argv = args();
+    if argv.len == 3 && argv[1] == "--linux-outputs" {
+        if argv[2].len == 0 { exit(2); }
+        output_dir.append(argv[2]);
+        var empty: (const u8[:])[>..] = [];
+        let checked = linux_medium(empty[..]);
+        if checked != 26 { exit(1); }
+        print("verified ", checked, " outputs");
+        return;
+    }
     let packed = argv.len == 3 && argv[2] == "--07922e1";
     let linux_run = argv.len == 3 && argv[2] == "--linux-1cfbfc0";
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
