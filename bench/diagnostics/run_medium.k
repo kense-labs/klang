@@ -200,7 +200,8 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
         let round = iteration - 3;
         if iteration == 0 || round % count == 0 { shuffle(order[..]); }
         for slot in count {
-            let label = names[order[(round + count + slot) % count]];
+            // Keep even the first warmup (round -3) nonnegative for small rosters.
+            let label = names[order[(round + 3 * count + slot) % count]];
             let ns = measure(label, expected);
             if round < 0 { continue; }
             csv.append(workload);
@@ -228,10 +229,11 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 fn main() {
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR] [--only CASE] [--check-only]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR] [--only CASE] [--check-only]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
+    var expanded = false;
     var check_only = false;
     var i = 3;
     while i < a.len {
@@ -240,7 +242,9 @@ fn main() {
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
             only.append(a[i][..]);
-        } else if a[i][..] == "--full" && i + 1 < a.len && is_dir(a[i + 1][..]) {
+        } else if (a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64") &&
+                  extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
+            expanded = a[i][..] == "--linux-ffd7a64";
             i++;
             extras.append(a[i][..]);
         } else { fail("invalid option", a[i][..]); }
@@ -249,7 +253,9 @@ fn main() {
     if work.len == 0 || work[0] != '/' || is_dir(work[..]) || !make_dir(work[..]) {
         fail("need a new absolute directory", work[..]);
     }
-    if extras.len > 0 && !read_file("bench/diagnostics/linux-inputs-00b6430.csv", reference) {
+    let manifest = if expanded { "bench/diagnostics/linux-inputs-ffd7a64.csv" }
+                   else { "bench/diagnostics/linux-inputs-00b6430.csv" };
+    if extras.len > 0 && !read_file(manifest, reference) {
         fail("cannot read", "historical input manifest");
     }
     inputs.append("source,sha256\n");
@@ -259,7 +265,7 @@ fn main() {
     let portable = extras.len == 0;
     csv.append("case,N,round,slot,variant,ms,sha256\n");
     while phase < 4 {
-        let n = linux_medium(empty[..], true, portable, false, 14) - 1;
+        let n = linux_medium(empty[..], true, portable, false, 14, expanded) - 1;
         if n == 0 { fail("unknown case", only[..]); }
         if phase == 0 { save("inputs.csv", inputs[..]); }
         if phase == 2 {
@@ -267,7 +273,7 @@ fn main() {
             if check_only { return; }
         }
         if phase == 3 {
-            let name = if only.len > 0 { "partial.csv" } else if portable { "portable.csv" } else { "full.csv" };
+            let name = if only.len > 0 { "partial.csv" } else if portable { "portable.csv" } else if expanded { "ffd7a64.csv" } else { "full.csv" };
             save(name, csv[..]);
             print("saved ", n, " measurements to ", name);
         }

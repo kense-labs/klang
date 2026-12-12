@@ -12,8 +12,9 @@ var log_sum = 0.0;
 var wins = 0;
 var cases = 0;
 let B = 2000;
-let MAX_BUILDS = 28;
-let MAX_ROUNDS = 56;
+let MAX_BUILDS = 48;
+// Two rotations of 29 candidates are the longest schedule for counts 1..48.
+let MAX_ROUNDS = 58;
 var resampled_logs: f64[B] = [0.0; B];
 var seed:           u64    = 3419;
 var extended = false;
@@ -77,6 +78,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
         return checked;
     }
     let count = names.len;
+    require_row(count > 0, start + 1);
     let rounds = ((30 + count - 1) / count) * count;
     require_row(count <= MAX_BUILDS && rounds <= MAX_ROUNDS, start + 1);
     var times:     f64[MAX_ROUNDS][MAX_BUILDS] = [[0.0; MAX_ROUNDS]; MAX_BUILDS];
@@ -173,7 +175,7 @@ fn main() {
         if argv[2].len == 0 { exit(2); }
         output_dir.append(argv[2]);
         var empty: (const u8[:])[>..] = [];
-        let checked = linux_medium(empty[..], false, false, true, 0);
+        let checked = linux_medium(empty[..], false, false, true, 0, false);
         if checked != 26 { exit(1); }
         print("verified ", checked, " outputs");
         return;
@@ -188,7 +190,8 @@ fn main() {
     let first = profile && argv[2] == "--portable-first";
     let graph_count = if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
     let portable = legacy || rows || first || (profile && argv[2] == "--portable");
-    matched_linux = portable || (profile && argv[2] == "--linux-00b6430");
+    let expanded = profile && argv[2] == "--linux-ffd7a64";
+    matched_linux = expanded || portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
@@ -196,7 +199,7 @@ fn main() {
     if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
     require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count) } else { mac_runs(lines, packed) };
+    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded) } else { mac_runs(lines, packed) };
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     if selected.len > 0 {
         require_row(cases == 1, pos);

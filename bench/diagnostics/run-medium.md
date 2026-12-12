@@ -36,6 +36,17 @@ dir=$(mktemp -d)
 "$dir/check" "$dir/history/full.csv" --linux-00b6430
 ```
 
+## 扩展完整名单 ffd7a64
+
+依赖[扩展清单](linux-inputs-ffd7a64.csv)中标为 temporary 的 32 份 Rust 文件。目录 RUST_EXTRAS 内的文件直接使用清单中的文件名，无需子目录。沿用前文的 dir、k 和工具编译步骤。可先加 --check-only 核对输出，或用 --only graph 和 --only lru 分开计时。单项回放时也要向校验器传入相同的 --only 参数，输入文件为 partial.csv。
+
+```sh
+"$dir/run" "$dir/expanded" "$k" --linux-ffd7a64 "$RUST_EXTRAS"
+"$dir/check" "$dir/expanded/ffd7a64.csv" --linux-ffd7a64
+```
+
+保留 00b6430 的全部候选，并纳入后续 5 个 K 和 15 个 Rust 候选。37 个 K 程序与 62 个 Rust 程序的两种 LTO 版本合计 161 个可执行文件。共 16 项、5880 条正式记录。图遍历含 48 个程序各计时 48 轮，LRU 含 33 个程序各计时 33 轮。每轮均重新校验标准输出。该名单的构建输入按 ffd7a64 固定，未固定硬件和编译器版本。计时文件本身不包含源码，复核时应同时保留 inputs.csv 和环境信息。没有外部对照文件仍可用仓库内模式或直接回放已有计时。
+
 ## 测量与限制
 
 - K 构建使用 --offline --standalone -O3 --cpu=native --lto 和 K_STACK_RESERVE=2147483648ull。Rust 使用 opt-level=3、target-cpu=native、codegen-units=1、panic=abort 和两种 LTO。工具链对 native 的解释可能不同。历史模式复用候选和输出摘要，编译器、目标 CPU、随机顺序和计时接口可能与[历史测量](linux-00b6430.md)不同。

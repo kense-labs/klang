@@ -1,5 +1,5 @@
 // Shared roster. Both the runner and the verifier provide check().
-fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64) -> i64 {
+fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool) -> i64 {
     var pos = if output_only { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
@@ -34,6 +34,8 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
             } else {
                 "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k K/graph_frontier.k K/graph_rows.k K/graph_first.k K/graph_index.k"
             }
+        } else if expanded {
+            "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k fat/rlevel.rs thin/rlevel.rs fat/rrev.rs thin/rrev.rs fat/rfused.rs thin/rfused.rs fat/rreplay.rs thin/rreplay.rs K/graph_frontier.k K/graph_rows.k K/graph_first.k K/graph_index.k fat/spec.rs thin/spec.rs fat/fixed.rs thin/fixed.rs fat/hybrid.rs thin/hybrid.rs fat/split.rs thin/split.rs fat/rows4.rs thin/rows4.rs fat/rows8.rs thin/rows8.rs fat/compact8.rs thin/compact8.rs fat/r75.rs thin/r75.rs fat/rpre16.rs thin/rpre16.rs fat/rpre32.rs thin/rpre32.rs fat/rpre64.rs thin/rpre64.rs fat/rinner.rs thin/rinner.rs fat/rslice.rs thin/rslice.rs"
         } else if matched {
             "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k fat/rlevel.rs thin/rlevel.rs fat/rrev.rs thin/rrev.rs fat/rfused.rs thin/rfused.rs fat/rreplay.rs thin/rreplay.rs"
         } else {
@@ -52,6 +54,8 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
     pos = check(lines, pos, "lru", "8000000",
         if portable {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k"
+        } else if expanded {
+            "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs K/lru_tail.k fat/revheap.rs thin/revheap.rs fat/revlink.rs thin/revlink.rs"
         } else if matched {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs"
         } else {
