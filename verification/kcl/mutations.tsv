@@ -1,0 +1,11 @@
+project_graph	319	valid && unchanged	valid
+project_graph	319	valid && unchanged	unchanged
+project_graph	149	!mode.offline && !mode.strict	!mode.strict
+project_graph	149	!mode.offline && !mode.strict	!mode.offline
+project_graph	184	queue.len != nodes.len	queue.len == nodes.len
+project_graph	191	!e.dev	true
+project_graph	207	chosen.commit.len == 0 && chosen.path[..] == n.path[..]	chosen.commit.len == 0
+project_graph	208	chosen.source[..] == n.source[..] && chosen.commit.len > 0	chosen.commit.len > 0
+project_graph	211	return kp_accept(d.rule, chosen.version)	return true
+project_manifest	161	d.name[..] == key	false
+project_manifest	122	f[1] != a[1]	false

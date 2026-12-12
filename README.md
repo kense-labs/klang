@@ -379,6 +379,8 @@ k doc --format markdown
 k format --check .
 ```
 
+[K project manifests](docs/design/kcl-dependencies.md) record dependency sources in `k.kcl`. Run `k add kense-labs/k-io-buffer`, then `k lock`. Commit both project files. Use `k vendor` to prepare an offline build, then `k build --locked --offline`. [Verification evidence](verification/kcl/README.md)
+
 ### Build a WebAssembly executable
 
 With WASI SDK and Wasmtime installed, set `WASI_SDK_PATH` to the SDK directory

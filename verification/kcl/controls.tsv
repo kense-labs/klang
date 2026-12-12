@@ -1,0 +1,8 @@
+29	Busy = {}	TRUE	Exclusive
+39	disk' = disk	disk' = 3	Complete
+48	disk' = disk	disk' = 3	Complete
+42	snapshot = version	TRUE	Fresh
+55	~offline	TRUE	Offline
+56	disk # 0 /\ disk = version	TRUE	Strict
+56	head	TRUE	Strict
+56	digest	TRUE	Strict
