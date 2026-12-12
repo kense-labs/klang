@@ -507,6 +507,24 @@ struct TcFnValBind_g {
     uint32_t set_len_g;
 };
 
+typedef struct AstCallData_g AstCallData_g;
+struct AstCallData_g {
+    uint32_t tyargs_off_g;
+    uint32_t tyargs_len_g;
+    uint32_t args_off_g;
+    uint32_t args_len_g;
+    uint32_t argnames_off_g;
+    uint32_t argnames_len_g;
+    uint32_t trailing_g;
+    uint32_t async_block_fn_g;
+    uint32_t task_stage_g;
+    uint8_t task_await_g;
+    uint8_t decorator_forward_g;
+    uint8_t decorator_await_g;
+};
+
+typedef struct TcCallPlan_g TcCallPlan_g;
+typedef TcCallPlan_g *r_TcCallPlan_g K_ALIGN1;
 typedef struct TcCallInfo_g TcCallInfo_g;
 struct TcCallInfo_g {
     uint32_t spec_id_g;
@@ -563,6 +581,105 @@ struct TcCallInfo_g {
     uint32_t flags_g;
 };
 
+typedef struct TcSpecPlan_g TcSpecPlan_g;
+typedef TcSpecPlan_g *r_TcSpecPlan_g K_ALIGN1;
+typedef struct TcFnSpec_g TcFnSpec_g;
+struct TcFnSpec_g {
+    uint32_t fn_id_g;
+    uint32_t next_spec_g;
+    uint32_t lex_parent_g;
+    uint32_t body_g;
+    uint32_t argtypes_off_g;
+    uint32_t argtypes_len_g;
+    uint32_t bindings_off_g;
+    uint32_t bindings_len_g;
+    uint32_t fnvals_off_g;
+    uint32_t fnvals_len_g;
+    uint32_t params_off_g;
+    uint32_t params_len_g;
+    uint32_t rets_off_g;
+    uint32_t rets_len_g;
+    uint32_t classroots_off_g;
+    uint32_t classroots_len_g;
+    uint32_t cycle_link_g;
+    uint32_t cycle_next_g;
+    uint32_t cycle_members_g;
+    uint32_t joined_at_g;
+    uint32_t prev_rec_g;
+    uint32_t task_cleanup_g;
+    uint32_t exemplar_fn_g;
+    int32_t id_g;
+    int32_t rounds_g;
+    int32_t uses_g;
+    uint32_t flags_g;
+    uint64_t litmask_g;
+    uint32_t env_read_head_g;
+    uint32_t rebind_head_g;
+    uint32_t long_ret_target_g;
+    uint32_t rootargs_off_g;
+    uint32_t rootargs_len_g;
+    uint32_t views_off_g;
+    uint32_t views_len_g;
+    uint32_t retroots_off_g;
+    uint32_t retroots_len_g;
+    uint32_t store_start_g;
+    uint32_t store_end_g;
+    uint32_t cls_stores_off_g;
+    uint32_t cls_stores_len_g;
+    uint32_t shrink_head_g;
+    uint32_t lshrink_head_g;
+    uint32_t sorder_head_g;
+    uint32_t grow_head_g;
+    uint32_t eff_gen_g;
+    uint32_t relstore_head_g;
+    uint32_t outer_exit_head_g;
+    uint32_t task_in_roots_off_g;
+    uint32_t task_in_roots_len_g;
+    uint32_t narrow_off_g;
+    uint32_t narrow_len_g;
+};
+
+typedef struct AstFn_g AstFn_g;
+struct AstFn_g {
+    AstSpan_g name_g;
+    AstSpan_g ns_g;
+    AstSpan_g qname_g;
+    AstSpan_g doc_g;
+    AstSpan_g cname_g;
+    AstSpan_g dylib_g;
+    AstSpan_g dep_msg_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+    int32_t fileidx_g;
+    uint32_t flags_g;
+    uint32_t flags2_g;
+    uint8_t task_comb_g;
+    uint32_t generics_off_g;
+    uint32_t generics_len_g;
+    uint32_t params_off_g;
+    uint32_t params_len_g;
+    uint32_t rets_off_g;
+    uint32_t rets_len_g;
+    uint32_t async_rets_off_g;
+    uint32_t async_rets_len_g;
+    uint32_t decos_off_g;
+    uint32_t decos_len_g;
+    uint32_t body_g;
+    uint32_t closure_body_g;
+    uint32_t async_body_g;
+    uint32_t outer_fn_g;
+    uint32_t task_final_of_g;
+    uint32_t task_cleanup_g;
+    uint32_t deco_layer_g;
+    uint32_t deco_next_g;
+    uint32_t deco_original_g;
+    uint32_t deco_result_source_g;
+    uint32_t deco_public_g;
+    uint32_t deco_written_g;
+};
+
 typedef uint8_t *r_u8 K_ALIGN1;
 typedef struct TcKill_g TcKill_g;
 struct TcKill_g {
@@ -580,6 +697,21 @@ struct BuiltinMeta_g {
     uint8_t ret_ch_g;
     uint8_t recv_g;
     uint16_t flags_g;
+};
+
+struct TcCallPlan_g {
+    uint32_t best_fn_g;
+    int64_t spec_arg_base_g;
+    int64_t spec_arg_cnt_g;
+    int64_t spec_nw_g;
+    int64_t bbase_g;
+    int64_t arg_base_g;
+    int64_t node_base_g;
+    uint64_t call_def_mask_g;
+    int64_t call_cand_cnt_g;
+    uint8_t optchain_call_g;
+    uint8_t fnval_cands_only_g;
+    uint8_t gen_flex_f64_g;
 };
 
 typedef struct TcCastDepEdge_g TcCastDepEdge_g;
@@ -1486,47 +1618,6 @@ struct ParseState_g {
     uint32_t err_end_col_g;
 };
 
-typedef struct AstFn_g AstFn_g;
-struct AstFn_g {
-    AstSpan_g name_g;
-    AstSpan_g ns_g;
-    AstSpan_g qname_g;
-    AstSpan_g doc_g;
-    AstSpan_g cname_g;
-    AstSpan_g dylib_g;
-    AstSpan_g dep_msg_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    uint32_t end_line_g;
-    uint32_t end_col_g;
-    int32_t fileidx_g;
-    uint32_t flags_g;
-    uint32_t flags2_g;
-    uint8_t task_comb_g;
-    uint32_t generics_off_g;
-    uint32_t generics_len_g;
-    uint32_t params_off_g;
-    uint32_t params_len_g;
-    uint32_t rets_off_g;
-    uint32_t rets_len_g;
-    uint32_t async_rets_off_g;
-    uint32_t async_rets_len_g;
-    uint32_t decos_off_g;
-    uint32_t decos_len_g;
-    uint32_t body_g;
-    uint32_t closure_body_g;
-    uint32_t async_body_g;
-    uint32_t outer_fn_g;
-    uint32_t task_final_of_g;
-    uint32_t task_cleanup_g;
-    uint32_t deco_layer_g;
-    uint32_t deco_next_g;
-    uint32_t deco_original_g;
-    uint32_t deco_result_source_g;
-    uint32_t deco_public_g;
-    uint32_t deco_written_g;
-};
-
 typedef struct LexSpan_g LexSpan_g;
 struct LexSpan_g {
     uint32_t off_g;
@@ -1675,22 +1766,6 @@ struct AstParam_g {
 };
 
 typedef struct { AstParam_g *data; int64_t len; } sl_AstParam_g;
-
-typedef struct AstCallData_g AstCallData_g;
-struct AstCallData_g {
-    uint32_t tyargs_off_g;
-    uint32_t tyargs_len_g;
-    uint32_t args_off_g;
-    uint32_t args_len_g;
-    uint32_t argnames_off_g;
-    uint32_t argnames_len_g;
-    uint32_t trailing_g;
-    uint32_t async_block_fn_g;
-    uint32_t task_stage_g;
-    uint8_t task_await_g;
-    uint8_t decorator_forward_g;
-    uint8_t decorator_await_g;
-};
 
 typedef struct AstForData_g AstForData_g;
 struct AstForData_g {
@@ -1882,62 +1957,6 @@ struct TcFrame_g {
     uint32_t cycle_call_g;
     int32_t exits_idx_g;
     AstSpan_g expansiontrace_g;
-};
-
-typedef struct TcFnSpec_g TcFnSpec_g;
-struct TcFnSpec_g {
-    uint32_t fn_id_g;
-    uint32_t next_spec_g;
-    uint32_t lex_parent_g;
-    uint32_t body_g;
-    uint32_t argtypes_off_g;
-    uint32_t argtypes_len_g;
-    uint32_t bindings_off_g;
-    uint32_t bindings_len_g;
-    uint32_t fnvals_off_g;
-    uint32_t fnvals_len_g;
-    uint32_t params_off_g;
-    uint32_t params_len_g;
-    uint32_t rets_off_g;
-    uint32_t rets_len_g;
-    uint32_t classroots_off_g;
-    uint32_t classroots_len_g;
-    uint32_t cycle_link_g;
-    uint32_t cycle_next_g;
-    uint32_t cycle_members_g;
-    uint32_t joined_at_g;
-    uint32_t prev_rec_g;
-    uint32_t task_cleanup_g;
-    uint32_t exemplar_fn_g;
-    int32_t id_g;
-    int32_t rounds_g;
-    int32_t uses_g;
-    uint32_t flags_g;
-    uint64_t litmask_g;
-    uint32_t env_read_head_g;
-    uint32_t rebind_head_g;
-    uint32_t long_ret_target_g;
-    uint32_t rootargs_off_g;
-    uint32_t rootargs_len_g;
-    uint32_t views_off_g;
-    uint32_t views_len_g;
-    uint32_t retroots_off_g;
-    uint32_t retroots_len_g;
-    uint32_t store_start_g;
-    uint32_t store_end_g;
-    uint32_t cls_stores_off_g;
-    uint32_t cls_stores_len_g;
-    uint32_t shrink_head_g;
-    uint32_t lshrink_head_g;
-    uint32_t sorder_head_g;
-    uint32_t grow_head_g;
-    uint32_t eff_gen_g;
-    uint32_t relstore_head_g;
-    uint32_t outer_exit_head_g;
-    uint32_t task_in_roots_off_g;
-    uint32_t task_in_roots_len_g;
-    uint32_t narrow_off_g;
-    uint32_t narrow_len_g;
 };
 
 typedef struct TcRootArg_g TcRootArg_g;
@@ -2367,6 +2386,12 @@ typedef struct TcTaskLoanRoot_g TcTaskLoanRoot_g;
 struct TcTaskLoanRoot_g {
     uint32_t vid_g;
     TcRoots_g roots_g;
+};
+
+struct TcSpecPlan_g {
+    int64_t roots_g;
+    int64_t narrow_g;
+    uint8_t check_body_g;
 };
 
 typedef struct TcLitCheck_g TcLitCheck_g;
