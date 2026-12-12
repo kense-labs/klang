@@ -12120,7 +12120,7 @@ recursive fn cg_byte_sum(body: u32, v: CgArrView, elem: u32) -> bool {
        (g_tc_vars[acc as i64].flags & (VF_SLOTREF | VF_ISPARAM)) != 0 ||
        g_cg_refalias_ep[acc as i64] == g_cg_fn_ep { return false; }
     let typ = g_ast_types[g_tc_vars[acc as i64].type_id as i64];
-    if typ.kind != TY_INT || typ.storage != IS_I64 || (typ.flags & TYF_HAS_IX) != 0 { return false; }
+    if typ.kind != TY_INT || (typ.storage != IS_I64 && typ.storage != IS_U64) || (typ.flags & TYF_HAS_IX) != 0 { return false; }
     let dst = cg_var_loc(acc).s;
     let pos = cg_t();
     let end = cg_t();
@@ -12137,8 +12137,12 @@ recursive fn cg_byte_sum(body: u32, v: CgArrView, elem: u32) -> bool {
     cg_b_ind(); cg_b_s("for (; "); cg_b_str(pos); cg_b_s(" < "); cg_b_str(end);
     cg_b_s("; ++"); cg_b_str(pos); cg_b_s(") "); cg_b_str(part);
     cg_b_s(" += ((const uint8_t *)("); cg_b_str(v.elems); cg_b_s("))["); cg_b_str(pos); cg_b_s("];\n");
-    cg_b_ind(); cg_b_str(dst); cg_b_s(" = k_add_i64("); cg_b_str(dst); cg_b_s(", ");
-    cg_b_str(part); cg_b_s(", "); cg_b_str(cg_loc_args(an.fileidx, an.line)); cg_b_s(");\n");
+    if typ.storage == IS_U64 {
+        cg_b_ind(); cg_b_str(dst); cg_b_s(" += "); cg_b_str(part); cg_b_s(";\n");
+    } else {
+        cg_b_ind(); cg_b_str(dst); cg_b_s(" = k_add_i64("); cg_b_str(dst); cg_b_s(", ");
+        cg_b_str(part); cg_b_s(", "); cg_b_str(cg_loc_args(an.fileidx, an.line)); cg_b_s(");\n");
+    }
     g_cg_ind -= 1;
     cg_l1("}");
     return true;
