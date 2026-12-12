@@ -10,6 +10,7 @@ var compiler: u8[>..] = [];
 var extras:   u8[>..] = [];
 var only:     u8[>..] = [];
 var phase = 0;
+var blocking = false;
 var rng_state: u64     = 69102;
 var csv:       u8[>..] = [];
 var inputs:    u8[>..] = [];
@@ -108,8 +109,11 @@ fn binary(label: const u8[:]) -> u8[>..] {
 
 fn execute(cmd: u8[>..]&, capture: const u8[:], label: const u8[:]) -> i64 {
     cmd.push(0);
+    // Only phase 3 runs after every candidate has passed the output gate.
+    // A zero deadline uses blocking waitpid on Linux.
+    let timeout_ms = if blocking && phase == 3 { 0 } else { 180000 };
     let begin = clock_ns();
-    let id = spawn(cmd[..], capture, "", 180000);
+    let id = spawn(cmd[..], capture, "", timeout_ms);
     if id < 0 { fail("cannot launch", label); }
     let status = wait(id as u64);
     let elapsed = clock_ns() - begin;
@@ -229,7 +233,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 fn main() {
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR] [--only CASE] [--check-only]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
@@ -239,6 +243,8 @@ fn main() {
     while i < a.len {
         if a[i][..] == "--check-only" {
             check_only = true;
+        } else if a[i][..] == "--blocking" {
+            blocking = true;
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
             only.append(a[i][..]);
@@ -271,6 +277,10 @@ fn main() {
         if phase == 2 {
             print("checked ", n, " programs");
             if check_only { return; }
+            if blocking {
+                save("wait-mode.txt", "blocking\n");
+                print("blocking waits for warmup and measurement, no child deadline");
+            }
         }
         if phase == 3 {
             let name = if only.len > 0 { "partial.csv" } else if portable { "portable.csv" } else if expanded { "ffd7a64.csv" } else { "full.csv" };

@@ -1,0 +1,1 @@
+Only with --blocking and after a successful full preflight may warmup and timed children wait without a per-process deadline. Build, preflight and default runs retain the 180 s limit. Failed child status or digest mismatch prevents saving timing output. The caller limits the total duration of opted-in blocking runs.
