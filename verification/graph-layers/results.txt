@@ -1,0 +1,24 @@
+[main.assertion.1] line 24 off==n: SUCCESS
+[main.assertion.2] line 25 0<=j&&j<n: SUCCESS
+[main.assertion.3] line 26 j>=a[x[i]]&&j<a[x[i]+1]: SUCCESS
+[main.assertion.4] line 29 a[u]==rank&&b[u]==rank: SUCCESS
+[main.assertion.5] line 30 l[rank]==y[i]&&r[rank]==y[i]: SUCCESS
+[main.assertion.6] line 32 rank==n&&a[V]==n&&b[V]==n: SUCCESS
+[main.assertion.7] line 44 !processed[u]&&dist[u]==depth: SUCCESS
+[main.assertion.8] line 51 t<=V&&t==old+1-hit: SUCCESS
+[main.assertion.9] line 57 processed[u]==(dist[u]<V): SUCCESS
+[main.assertion.10] line 58 sum==total: SUCCESS
+** 0 of 149 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 6/6 reached)
+s/int fresh=1-seen\[w\]/int fresh=1/
+[main.unwind.11] line 40 unwinding assertion loop 11: FAILURE
+[main.unwind.10] line 43 unwinding assertion loop 10: FAILURE
+s/while(h<end)/while(h<t)/
+[main.assertion.7] line 44 !processed[u]&&dist[u]==depth: FAILURE
+[main.assertion.10] line 58 sum==total: FAILURE
+s/r\[j\]=y\[i\]/r[j]=y[0]/
+[main.assertion.5] line 30 l[rank]==y[i]&&r[rank]==y[i]: FAILURE
+[main.assertion.7] line 44 !processed[u]&&dist[u]==depth: FAILURE
+s/q\[V+1\]/q[V]/
+[main.array_bounds.88] line 49 array 'q' upper bound in q[(signed long int)t]: FAILURE

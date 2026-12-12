@@ -39,6 +39,50 @@ fn bfs(src: Vertex, start: EdgeEnd[>..]&, q: Vertex[>..<]&) -> i64 {
     return total;
 }
 
+fn trial_bfs(limit: i64, expected: Vertex[>..<]&, src: Vertex, start: EdgeEnd[>..]&, q: Vertex[>..<]&) -> i64 {
+    assert(start.len > seen.len);
+    var tail = 1;
+    seen[src] = 1;
+    q[0] = src;
+    var total = 0;
+    var depth = 0;
+    var head = 0;
+    while head < tail {
+        let end = tail;
+        total += (end - head) * depth;
+        if end < limit {
+            while head < end {
+                let u = q[head];
+                head++;
+                for k in start[u]..start[u as i64 + 1] {
+                    let w = out[k];
+                    let fresh = 1 - seen[w];
+                    seen[w] = 1;
+                    q[tail] = w;
+                    tail += fresh;
+                }
+            }
+        } else {
+            while head < end {
+                let u = q[head];
+                head++;
+                for k in start[u]..start[u as i64 + 1] {
+                    let w = out[k];
+                    if seen[w] == 0 {
+                        seen[w] = 1;
+                        q[tail] = w;
+                        tail++;
+                    }
+                }
+            }
+        }
+        depth++;
+    }
+    assert(tail == expected.len);
+    for j in tail { assert(q[j] == expected[j]); }
+    return total;
+}
+
 fn main() {
     let ne = E;
     for v in V { seen.push(0); }
@@ -52,6 +96,8 @@ fn main() {
     var replay: EdgeEnd[>..] = [];
     for v in V + 1 { replay.push(no_edges); }
     var q: Vertex[>..<] = [];
+    var trial: Vertex[>..<] = [];
+    for i in V + 1 { trial.push(zero); }
     for i in V { refdist.push(0); }
     var cases = 1;
     for i in E { cases *= V * V; }
@@ -138,6 +184,10 @@ fn main() {
                 assert(seen[v] == 1 && refdist[v] < V);
                 if j > 0 { assert(refdist[q[j-1]] <= refdist[v]); }
                 seen[v] = 0;
+            }
+            for limit in 0..V + 2 {
+                fill(seen, 0);
+                assert(trial_bfs(limit, q, src as Vertex, start, trial) == sum);
             }
         }
     }

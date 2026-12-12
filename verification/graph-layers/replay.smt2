@@ -1,0 +1,18 @@
+; Equal states at iteration k imply equal next state, row and destination.
+(set-logic QF_BV)
+(define-sort U () (_ BitVec 64))
+(declare-const a U)
+(declare-const b U)
+(declare-const v U)
+(assert (bvule (_ bv1 64) v))
+(assert (bvule v (_ bv2000000 64)))
+(assert (= a b))
+(define-fun xs ((s U)) U
+ (let ((x (bvxor s (bvshl s (_ bv13 64)))))
+ (let ((y (bvxor x (bvlshr x (_ bv7 64)))))
+ (bvxor y (bvshl y (_ bv17 64))))))
+(define-fun row ((s U)) U (bvurem (xs s) v))
+(define-fun dest ((s U)) U (bvurem (bvlshr (xs s) (_ bv24 64)) v))
+(assert (or (distinct (xs a) (xs b)) (distinct (row a) (row b))
+            (distinct (dest a) (dest b))))
+(check-sat)
