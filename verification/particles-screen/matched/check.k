@@ -23,8 +23,13 @@ fn index_field(s: u8[:], expected: i64) -> bool {
 fn main() {
     let av = args();
     let split_group = av.len == 4 && av[3] == "--split";
-    require_row((av.len == 3 || split_group) && (av[1] == "arm" || av[1] == "windows"), 0);
-    let roster = if split_group && av[1] == "windows" {
+    let group20 = av.len == 4 && av[3] == "--group20";
+    require_row((av.len == 3 || split_group || group20) && (av[1] == "arm" || av[1] == "windows"), 0);
+    let roster = if group20 && av[1] == "windows" {
+        "pg20.exe pg16.exe ptgroup20fat.exe ptgroup20thin.exe ptabs20fat.exe ptabs20thin.exe ptabs16fat.exe ptabs16thin.exe"
+    } else if group20 {
+        "./pg20 ./pg16 ./ptgroup20fat ./ptgroup20thin ./ptabs20fat ./ptabs20thin ./ptabs16fat ./ptabs16thin"
+    } else if split_group && av[1] == "windows" {
         "pg16.exe pa12.exe ptgroup16fat.exe ptgroup16thin.exe ptabs16fat.exe ptabs16thin.exe ra12fat.exe ra12thin.exe"
     } else if split_group {
         "./pg16 ./pa12 ./ptgroup16fat ./ptgroup16thin ./ptabs16fat ./ptabs16thin ./ra12fat ./ra12thin"
