@@ -644,6 +644,14 @@ fn resolve_issue_remap(issue: json::Node?, modules_dir: const u8[:]) -> i64, i64
     return matched_mod, -1, 0, 0, false, 0, 0;
 }
 
+fn native_display_path(path: u8[>..]&) {
+    if is_win() {
+        for i in path.len {
+            if path[i] == '/' { path[i] = '\\'; }
+        }
+    }
+}
+
 recursive fn write_remapped_issue(out: u8[>..]&, issue: json::Node?, modules_dir: const u8[:]) {
     guard issue else { out.append("null"); return; }
     var is_obj = false;
@@ -675,7 +683,10 @@ recursive fn write_remapped_issue(out: u8[>..]&, issue: json::Node?, modules_dir
         if matched_mod >= 0 && cordis_graph::bytes_eq(k, "file") {
             if mapped_span >= 0 {
                 let inp = g_inputs[g_out_spans[mapped_span].source];
-                cordis_graph::json_quote(out, cordis_graph::span_str(g_in_pool[..], inp.path));
+                var original: u8[>..] = [];
+                original.append(cordis_graph::span_str(g_in_pool[..], inp.path));
+                native_display_path(original);
+                cordis_graph::json_quote(out, original[..]);
             } else {
                 let mname = cordis_graph::span_str(g_out_pool[..], g_out_mods[matched_mod].name);
                 out.push('"');
@@ -1273,6 +1284,7 @@ fn main() {
         keep_stage = true;
         var final_prog: u8[>..] = [];
         cordis_graph::join_path(dest[..], prog_name, final_prog);
+        native_display_path(final_prog);
         write_stderr(str("built ", final_prog[..], "\n")[..]);
         flush_stderr();
     }

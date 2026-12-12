@@ -1,0 +1,1 @@
+Additionally map separators on Windows in mapped original JSON file names and failed K_HOME creation messages. Preserve generated relative names, bytes of nonseparators, source coordinates, other diagnostics and actual filesystem operations.

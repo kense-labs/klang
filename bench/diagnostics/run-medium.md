@@ -73,3 +73,16 @@ timeout -k 10s 240s "$dir/run" "$dir/sum" "$k" --only sum --blocking
 ```
 
 构建和预检仍限时每个子进程 180 秒。全部通过后写入 wait-mode.txt，预热和正式计时改用阻塞等待，单个子进程可能无限等待。务必用外层 timeout 限制总时长，整套运行需相应增加时限。--check-only 在切换前结束。进程失败或摘要不符时不写成绩。分别分析不同等待模式的结果，详见[验证和样本](../../verification/medium-blocking/README.md)。
+
+## Windows x64 原生复测
+
+在能找到 cl、link 和 rustc 的 x64 开发者命令提示符中，从源码根目录执行。把 K 的路径改为本机编译器，输出目录必须尚不存在。选择有盘符和根分隔符的路径，支持空格。程序名采用 .exe。使用默认等待模式即可，Windows 不使用 Linux 的 waitpid 轮询。
+
+```bat
+set "K=%CD%\build\Release\k.exe"
+"%K%" build --offline --standalone --stdlib stdlib -O3 -o run.exe bench\diagnostics\run_medium.k
+run.exe "D:\tmp\medium-sum" "%K%" --only sum
+"%K%" --jit --stdlib stdlib bench\diagnostics\verify_0ac0f59.k -- "D:\tmp\medium-sum\partial.csv" --portable --only sum
+```
+
+去掉 --only sum 可跑完整仓库内名单，校验时改用 portable.csv。Windows 和 Linux 的成绩应分开分析。MSVC 后端使用 /O2 /Oi /Ot 和 /GL，当前不会把 --cpu=native 转换为机器专用的 /arch 选项。Rust 使用 target-cpu=native。记录实际工具链版本、负载及输入清单。

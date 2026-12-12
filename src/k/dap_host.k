@@ -15,13 +15,19 @@ var g_dap_opt_stdlib:  u8[>..] = [];
 var g_dap_opt_cc:      u8[>..] = [];
 var g_dap_backend_seq: i64     = 1;
 
+// Windows children inheriting the DAP input pipe can block behind the
+// client reader. Only probes and builds use this noninteractive path.
+fn dap_capture_tool(argv: const u8[:], timeout: i64, limit: i64, out: u8[>..]&) -> i64, i64 {
+    fs_run_proc_capture_ex(argv, false, timeout, limit, out, false, fs_is_win())
+}
+
 fn sh_dap_can_run_lldb_dap(p: const u8[:]) -> bool {
     if p.len == 0 || !file_exists(p) { return false; }
     var argv: u8[>..] = [];
     argv.append(p); argv.push(0);
     argv.append("--help\0\0");
     var out: u8[>..] = [];
-    let code, flags = fs_run_proc_capture(argv[..], 10000, 8192, out);
+    let code, flags = dap_capture_tool(argv[..], 10000, 8192, out);
     (flags & 1) != 0 && code == 0
 }
 
@@ -191,7 +197,7 @@ fn sh_dap_run_build_k(abs_prog: const u8[:], exe_path: const u8[:], extra_args_n
     }
     argv.append(abs_prog); argv.push(0);
     argv.push(0);
-    let code, flags = fs_run_proc_capture(argv[..], 0, 1048576, out_text);
+    let code, flags = dap_capture_tool(argv[..], 0, 1048576, out_text);
     code_out = code;
     (flags & 1) != 0 && code == 0
 }

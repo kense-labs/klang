@@ -1,4 +1,4 @@
-// Linux native medium suite. Run from the repository root, with a new
+// Linux and Windows native medium suite. Run from the repository root, with a new
 // absolute output directory. The verifier shares only the fixed roster.
 import std;
 import os;
@@ -11,6 +11,7 @@ var extras:   u8[>..] = [];
 var only:     u8[>..] = [];
 var phase = 0;
 var blocking = false;
+var windows = false;
 var rng_state: u64     = 69102;
 var csv:       u8[>..] = [];
 var inputs:    u8[>..] = [];
@@ -103,7 +104,7 @@ fn binary(label: const u8[:]) -> u8[>..] {
     out.append(work[..]);
     out.push('/');
     for c in label { out.push(if c == '/' { '_' } else { c }); }
-    out.append(".bin");
+    out.append(if windows { ".exe" } else { ".bin" });
     return out;
 }
 
@@ -230,7 +231,17 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     return start + rounds * count;
 }
 
+fn absolute_output(dir: const u8[:]) -> bool {
+    if !windows { return dir.len > 0 && dir[0] == '/'; }
+    if dir.len < 3 { return false; }
+    let drive = dir[0];
+    let letter = (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
+    letter && dir[1] == ':' && (dir[2] == '/' || dir[2] == '\\')
+}
+
 fn main() {
+    var hos: u8[>..] = [];
+    windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
         fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR] [--only CASE] [--check-only] [--blocking]");
@@ -256,7 +267,7 @@ fn main() {
         } else { fail("invalid option", a[i][..]); }
         i++;
     }
-    if work.len == 0 || work[0] != '/' || is_dir(work[..]) || !make_dir(work[..]) {
+    if !absolute_output(work[..]) || is_dir(work[..]) || !make_dir(work[..]) {
         fail("need a new absolute directory", work[..]);
     }
     let manifest = if expanded { "bench/diagnostics/linux-inputs-ffd7a64.csv" }

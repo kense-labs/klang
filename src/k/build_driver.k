@@ -200,6 +200,11 @@ fn sh_build_cache_lock_path(out: u8[>..]&, err: u8[>..]&) -> bool {
     fs_abs_path(kh[..], home);
     if !fs_make_dirs(home[..]) {
         err.append("cannot create ");
+        if fs_is_win() {
+            for i in home.len {
+                if home[i] == '/' { home[i] = '\\'; }
+            }
+        }
         err.append(home[..]);
         return false;
     }

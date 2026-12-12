@@ -1181,11 +1181,23 @@ fn fs_copy_tree(src_root: const u8[:], dst_root: const u8[:], err: u8[>..]&) -> 
     true
 }
 
+// POSIX ignores the final empty sentinel. Windows proc_spawn_ex reads
+// every field, so drop just that sentinel and retain earlier empty fields.
+fn fs_child_argv_len(argv: const u8[:]) -> i64 {
+    let n = argv.len;
+    if n >= 2 && argv[n - 1] == 0 && argv[n - 2] == 0 && fs_is_win() {
+        return n - 1;
+    }
+    n
+}
+
 // Runs a child process capturing combined stdout+stderr up to `max_bytes`, with
 // optional echo to stderr (`echo_stderr`) and timeout (`timeout_ms > 0`).
 // Returns `(exit_code, flags)`: bit 0 = started, bit 1 = timed_out, bit 2 = truncated.
-fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: i64, max_bytes: i64, out: u8[>..]&, separate_errors: bool = false) -> i64, i64 {
-    let pid = proc_spawn_ex(argv_nul, "", "", true, "", true, true);
+fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: i64, max_bytes: i64, out: u8[>..]&, separate_errors: bool = false,
+                          isolate_stdin: bool = false) -> i64, i64 {
+    // A nonempty payload requests a private pipe with the writer closed.
+    let pid = proc_spawn_ex(argv_nul[..fs_child_argv_len(argv_nul)], "", "", true, if isolate_stdin { "\n" } else { "" }, true, true);
     if pid < 0 { return -1, 0; }
     let t0 = clock_ns();
     var out_open = true;
@@ -1296,7 +1308,7 @@ fn fs_run_proc_progress(argv_nul: const u8[:], echo_stderr: bool, out: u8[>..]&)
             }
         }
     }
-    let pid = proc_spawn_ex(argv_nul, "", "", true, "", true, true);
+    let pid = proc_spawn_ex(argv_nul[..fs_child_argv_len(argv_nul)], "", "", true, "", true, true);
     if pid < 0 {
         out.append("cannot start ");
         if argv0.len > 0 { out.append(argv0); }

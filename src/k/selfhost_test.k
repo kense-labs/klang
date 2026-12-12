@@ -130,6 +130,17 @@ fn test_cli_project_and_doc() {
     assert(sh_bytes_eq(cleaned[..], "// Line 1\n// Line 2"));
 }
 
+fn test_child_argv_sentinel() {
+    let trim = if fs_is_win() { 1 } else { 0 };
+    assert(fs_child_argv_len("") == 0);
+    assert(fs_child_argv_len("a") == 1);
+    assert(fs_child_argv_len("a\0") == 2);
+    assert(fs_child_argv_len("a\0\0") == 3 - trim);
+    assert(fs_child_argv_len("a\0\0\0") == 4 - trim);
+    assert(fs_child_argv_len("a\0\0b\0") == 5);
+    assert(fs_child_argv_len("a\0\0b\0\0") == 6 - trim);
+}
+
 fn test_cli_doctor_test_and_update() {
     var doc_pack: u8[>..] = [];
     doc_pack.append("2");
