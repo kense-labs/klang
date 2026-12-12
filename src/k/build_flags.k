@@ -12,6 +12,7 @@ import .strutil;
 //   bit 5 (32):  shared
 //   bit 6 (64):  instrument_runtime
 //   bit 7 (128): has_lld_link
+//   bit 8 (256): confirmed GCC banner
 //
 // `host_os`: 0 = darwin, 1 = linux, 2 = windows
 
@@ -67,6 +68,10 @@ fn sh_build_cflags(
     } else {
         if opt_level >= 3 {
             sh_build_push_arg(out, "-O3");
+            // Permit more runtime disjointness checks for multi-row loops.
+            if !wasi && (flags_mask & 256) != 0 {
+                sh_build_push_arg(out, "--param=vect-max-version-for-alias-checks=64");
+            }
         } else {
             sh_build_push_arg(out, "-O2");
         }
