@@ -173,6 +173,9 @@ var progress = 0;
 async fn cancel_results(parent_waits: bool) {
     let data = await fill_bytes(4097, 33);
     assert(data.len == 4097 && data[0] == 33);
+    // Prime the reusable stack through a child that really suspends.
+    let warm = await make_msg('W', 1);
+    assert(warm == "Wa");
     progress = 1;
     if parent_waits { await yield_now(); }
     let next = await make_msg('C', 4);
@@ -187,6 +190,8 @@ fn main() {
     for pause in [true, false] {
         progress = 0;
         task_scope(cancel_results(pause)) { scope =>
+            assert(scope.step());
+            assert(progress == 0);
             assert(scope.step());
             assert(progress == 1);
             scope.cancel(0);
