@@ -1,0 +1,12 @@
+# model-check-design freeze: spec=DenseLru.tla config=DenseLru.cfg at 2026-12-12T07:36Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv a7c96b5829dde98ba4208e6ef8689500e6b2320c93842d1e04fca38f0870623d Capacity
+inv 8f70e05099014b2ac46fb311d209e12fcce3e9d3ecf79562e976b63b1f5708c3 Membership
+inv 2cb14d1a5fba74e8010c19701915657056868f27f56fd910ec98ebf179fcfbd2 Links
+inv 3e454e999385ad0cb97b28d101054b7ab9d2b53f086d71839e5da4f897494794 Values
+const C 2
+const Limit 7
+action Access
+action Done
+action Invalidate
+deadlock on
