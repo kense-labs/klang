@@ -24,7 +24,11 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "10d0bb7abd9e09b46f72038e958bbce8c6ea09dea62f9becd0c50ef1d9f4615d");
     pos = check(lines, pos, "records", "4000000",
-        "K/records_var.k fat/records.rs thin/records.rs",
+        if focus == "records" {
+            "K/records_var.k K/records_inline.k K/records_columns.k K/records_compact.k fat/records.rs thin/records.rs"
+        } else {
+            "K/records_var.k fat/records.rs thin/records.rs"
+        },
         "5177f6ca1737db00359080f3373bffe1838f0c3cfc54b96254a7a85c0932d184");
     pos = check(lines, pos, "tree", "20",
         "K/tree.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs",

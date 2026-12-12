@@ -199,3 +199,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 "$dir/check" "$dir/respond/partial.csv" --respond-reuse --fixed
 "$dir/check" --respond-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV" --fixed
 ```
+
+## 事件日志布局
+
+`--records-layout` 使用 400 万条事件和四轮回放。保留变长枚举与两个原 Rust 对照，加入内联、定长分列和紧凑分列三种 K 布局。每个平台预热三轮，正式轮换 30 轮共 180 条。对照使用 Rust 枚举和 String，测量包含布局差异。先逐字节比较三份 inputs.csv，再重放计时文件。
+
+```sh
+"$dir/run" "$dir/records" "$k" --records-layout
+"$dir/check" "$dir/records/partial.csv" --records-layout
+"$dir/check" --records-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在单文件或三平台检查命令末尾加 `--fixed` 可固定使用 records_compact.k。
