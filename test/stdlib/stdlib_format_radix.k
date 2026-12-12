@@ -1,9 +1,9 @@
 // runtime-debug: compare integer rendering with independent division in every radix.
 import std;
 
-fn check_digits(x: u64, base: i64, width: i64) {
+fn check_digits(x: u64, base: i64, width: i64, padc: u8 = '_') {
     var buf: u8[..80] = [];
-    format_uint(buf, x, base, width, '_');
+    format_uint(buf, x, base, width, padc);
     var n = buf.len;
     var v = x;
     let b = base as u64;
@@ -16,7 +16,7 @@ fn check_digits(x: u64, base: i64, width: i64) {
         if v == 0 { break; }
     }
     assert(buf.len == max(width, buf.len - n));
-    for i in n { assert(buf[i] == '_'); }
+    for i in n { assert(buf[i] == padc); }
 }
 
 fn main() {
@@ -30,6 +30,19 @@ fn main() {
             check_digits(v - 1, base, -1);
             check_digits(v, base, 3);
             check_digits(v + 1, base, 37);
+        }
+    }
+    // The top digit can be partial (octal and base 32).
+    for j in 5 {
+        let bits = j + 1;
+        let radix = 1 << bits;
+        let limit = 1 + 63 / bits;
+        for width in 0..(limit + 2) {
+            check_digits(0, radix, width, '0');
+            check_digits(1, radix, width, '0');
+            check_digits(0xabc, radix, width, '0');
+            check_digits(0x8000000000000000, radix, width, '0');
+            check_digits(0xabc, radix, width, ' ');
         }
     }
     // Cross chunk boundaries with a nonzero prefix and no spare capacity.

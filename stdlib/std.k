@@ -1169,7 +1169,12 @@ fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
     if (base & (base - 1)) == 0 {
         let mask = (base - 1) as u64;
         let bits = ctz(base as u64);
-        let groups = (63 - clz(v | 1)) / bits;
+        var groups = (63 - clz(v | 1)) / bits;
+        // Fold zero padding into the digit blocks while the highest
+        // requested digit still starts within the 64-bit word.
+        if padc == '0' && width > groups && width <= 1 + 63 / bits {
+            groups = width - 1;
+        }
         var padn = width - (groups + 1);
         while padn > 0 {
             out.push(padc);
