@@ -51,3 +51,27 @@ k build --offline --standalone --stdlib stdlib -O3 --lto --cpu=native -o "$dir/a
 ```
 
 12 种组合均通过上述 35 字段逐位检查。对生成的 bench 源码核对位移语句集合、距离表达式、速度更新方向和坐标归属。临时 CBMC 驱动提取 12 种顺序的速度和位置更新序列，非确定选择一种，在相同的升序双循环内为每个天体的每个坐标单独记录进入的伙伴和权重来源。复用上文的 N1 至 N4 规则和 CBMC 参数，195 项检查全部通过。覆盖了 xyz axis、yxz axis、zyx body 三个见证点。重复更新某速度分量、取错质量、漏掉一次更新、重复推进某坐标四个独立变异均触发断言。驱动未入库，K 逐位测试可直接重跑。见[机器码与计时](../../bench/diagnostics/nbody-axes.md)。
+
+## 跨步切分
+
+在 early 模式追加切分点 1 至 9。令 A 为前若干次交互及其紧随的位置更新，B 为剩余部分。零步直接返回。正步数 n 时生成 A (B A)^(n−1) B，展开即 (A B)^n。任意相邻两段之间不插入其他算术。每一段从完整调度重新计算伙伴计数，仅发出区间内的语句，所以在 B 中完成第四次交互的天体也会及时推进。该恒等式适用于任意正步数，CBMC 的机器检查范围见下文。
+
+[冻结规则](rotation.md)沿用原 N1–N5，[逐组合记录](rotation.csv)列出两个生成源码的 SHA-256。原有 24 个 early 和 late 计时程序逐字节保持一致。使用上文的 gen 和 dir，以下命令可重建 108 对源码并验证 35 个状态分量的位模式。
+
+```bash
+set -e
+for j in {0..11}; do
+    for n in {1..9}; do
+        for mode in check bench; do
+            "$dir/gen" "$j" early "$mode" "$n" > "$dir/t${j}_$n.$mode.k"
+            shasum -a 256 "$dir/t${j}_$n.$mode.k"
+        done
+        k build --offline --stdlib stdlib -O3 --standalone --lto --cpu=native -o "$dir/compare" "$dir/t${j}_$n.check.k"
+        "$dir/compare"
+    done
+done
+```
+
+临时 CBMC 模型从每份 bench 的循环前、循环内和循环后读回 pair 和逐坐标更新语句。检查首段交互数等于切分点，循环体等于末段接首段。每个天体记录当前时间、已交互次数和下一位置分量。交互必须同一步且均无部分更新，双方按伙伴升序计数。第四次交互后依次推进 x、y、z，完成 z 后清零计数并进入下一步，检查与所有天体的时间差。退出时检查交互总数为 10n、所有时间为 n 且计数及分量归零。
+
+CBMC 6.11.0 对 n 取 0 至 3，--unwind 6 --unwinding-assertions。每组合 27 项检查零失败，另用 dmoka bmc-run.sh 检查四种 n 的可达性，合计 432 个覆盖点全部可达。调度 0 切分 1 的三次独立变异分别删去末段、重复循环体、将首对改成 (0,2)，均检出。临时模型未入库，表中记录不能直接重跑 CBMC。模型只检查调度，浮点正确性另由 K 差分测试覆盖。[独立性能复测](../../bench/diagnostics/nbody-rotation.md)。
