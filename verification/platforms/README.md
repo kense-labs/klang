@@ -55,3 +55,5 @@ The snapshot returns exit code 1. Five workloads pass all three tests. Of the el
 The [combined runner](../../bench/diagnostics/run-medium.md#三平台统一复测) uses the 16 rosters from the history table in one invocation per platform. It pins [133 source files](matrix-inputs.csv), including the two shared modules, after sizing. Run the checker with `--matrix-platforms MAC_DIR LINUX_DIR WINDOWS_DIR`. Each run has 203 builds and 7713 timed rows. The older `--platforms` command retains its 5880-row input format.
 
 As a compatibility test, concatenating the existing historical rows by workload in roster order reproduced history.csv byte for byte. That test does not establish a common build or timing session. Synthetic inputs passed at exactly 10% spread and failed just above it. Three median ties with distinct timing rows triggered retest status. Missing rows, changed output hashes, wrong slots, a copied single workload, a changed source manifest and mixed wait modes were rejected.
+
+The [first combined run](6d57c58/README.md) covers all 23,139 measurements and includes per-platform rankings and confidence intervals.
