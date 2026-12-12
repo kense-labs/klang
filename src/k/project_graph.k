@@ -11,11 +11,11 @@ import .project_manifest;
 struct KpNode {
     name:    u8[..127] = "", path: u8[..4095] = "", source: u8[..2047] = "",
     version: u8[..255] = "", commit: u8[..40] = "", digest: u8[..64] = "",
-    request: u8[..255] = "", is_root: bool = false, visible: bool = false,
+    request: u8[..256] = "", is_root: bool = false, visible: bool = false,
 }
 struct KpEdge { parent: i64, child: i64, dev: bool, rule: u8[..255] = "" }
 struct KpChoice { index: i64 = 0, count: i64 = 0 }
-struct KpTag { version: u8[..255] = "", commit: u8[..40] = "", peeled: bool = false }
+struct KpTag { version: u8[..255] = "", commit: u8[..40] = "", peeled: bool = false, prefixed: bool = false }
 struct KpMode { offline: bool = false, refresh: bool = false, write: bool = false, strict: bool = false,
                 test: bool = false, vendor: bool = false, tree: bool = false }
 fn kp_fail(err: u8[>..]&, msg: const u8[:]) -> bool { err.append(msg); return false; }
@@ -132,12 +132,13 @@ fn kp_select(d: KpDep&, node: KpNode&, refs: const u8[:], choice: KpChoice&, err
         if v.len > 255 || !kp_accept(d.rule, v) { continue; }
         var j = 0; while j < tags.len && kp_compare(tags[j].version, v) > 0 { j += 1; }
         if j < tags.len && tags[j].version[..] == v {
+            if tags[j].prefixed != starts_with(raw, "v") && tags[j].commit[..] != sha { return kp_fail(err, str("ambiguous release ", v)); }
             if peeled { tags[j].commit = sha; tags[j].peeled = true; }
             else if !tags[j].peeled && tags[j].commit[..] != sha { return kp_fail(err, str("ambiguous release ", v)); }
             continue;
         }
         tags.push(KpTag { .. }); var k = tags.len - 1;
-        while k > j { tags[k] = tags[k - 1]; k -= 1; } tags[j] = KpTag { v, sha, peeled };
+        while k > j { tags[k] = tags[k - 1]; k -= 1; } tags[j] = KpTag { v, sha, peeled, starts_with(raw, "v") };
     }
     if d.pin.len > 0 { if node.commit.len == 40 { return true; } return kp_fail(err, str("missing Git ref ", d.pin)); }
     choice.count = tags.len;
@@ -147,7 +148,7 @@ fn kp_select(d: KpDep&, node: KpNode&, refs: const u8[:], choice: KpChoice&, err
 
 fn kp_may_query(mode: KpMode) -> bool { return !mode.offline && !mode.strict; }
 fn kp_checkout(base: const u8[:], d: KpDep&, n: KpNode&, lock: const u8[:], mode: KpMode, choice: KpChoice&, err: u8[>..]&) -> bool {
-    n.request = if d.pin.len > 0 { d.pin } else { d.rule };
+    let request = kp_request_key(d); n.request = request[..];
     var hash = str("");
     let pinned = !mode.refresh && kp_locked(lock, n, hash);
     if !pinned {
@@ -208,7 +209,8 @@ fn kp_same_source(local: bool, n: KpNode&, chosen: KpNode&) -> bool {
 }
 fn kp_satisfies(d: KpDep&, chosen: KpNode&) -> bool {
     if d.rule.len > 0 { return kp_accept(d.rule, chosen.version); }
-    return d.pin.len == 0 || d.pin[..] == chosen.request[..] || d.pin[..] == chosen.commit[..];
+    let key = kp_request_key(d);
+    return d.pin.len == 0 || key[..] == chosen.request[..] || d.pin[..] == chosen.commit[..];
 }
 fn kp_graph(base: const u8[:], lock: const u8[:], mode: KpMode, nodes: KpNode[>..<]&, edges: KpEdge[>..<]&,
             choices: KpChoice[>..<]&, err: u8[>..]&) -> bool {
@@ -379,4 +381,12 @@ fn kp_resolve(project: const u8[:], mode: KpMode, nodes: KpNode[>..<]&, err: u8[
             write_stdout(msg); }
     }
     return true;
+}
+
+// A branch or tag named 1.2.3 must never reuse a range selection for 1.2.3.
+// Escape the prefix itself so a literal @1.2.3 remains a distinct ref.
+fn kp_request_key(d: KpDep&) -> u8[>..] {
+    if d.pin.len == 0 { return str(d.rule); }
+    if d.pin[0] == '@' || kp_rule(d.pin) { return str("@", d.pin); }
+    return str(d.pin);
 }

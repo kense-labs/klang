@@ -294,12 +294,29 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         if inputs.len==0{inputs.push('.');inputs.push(0);}
     }
 
+    // --locked also applies to empty, filtered and list-only test selections.
+    var verified = str("");
     var files: u8[>..] = [];
     var ip:    i64     = 0;
     while ip < inputs.len {
         let nul = sh_find_byte(inputs[..], ip, 0);
         if nul < 0 { break; }
         var err: u8[>..] = [];
+        if locked {
+            let input = inputs[ip..nul];
+            let parent = if is_dir(input) { input } else { fs_dir_of(input) };
+            var project = str("");
+            if !kp_discover(if parent.len > 0 { parent } else { "." }, project) {
+                return sh_test_error(as_json, "project", "--locked requires k.kcl");
+            }
+            if !sh_nul_contains(verified, project) {
+                var nodes: KpNode[>..<] = [];
+                if !kp_resolve(project, KpMode { strict: true, offline: offline, test: true, .. }, nodes, err) {
+                    return sh_test_error(as_json, "project", err);
+                }
+                verified.append(project); verified.push(0);
+            }
+        }
         if !fs_collect_k_files(inputs[ip..nul], true, files, err) {
             return sh_test_error(as_json, "discovery_failed", err[..]);
         }

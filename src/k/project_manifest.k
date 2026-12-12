@@ -180,7 +180,7 @@ fn kp_parse(s: const u8[:], m: KpMeta&, deps: KpDep[>..]&, members: KpMember[>..
             } else {
                 let value = kp_string(s, c); if !kp_safe(value) || value.len > 1023 { return false; }
                 if section == "package" {
-                    if key == "name" && value.len <= 127 { m.name = value; }
+                    if key == "name" && kp_package_name(value) { m.name = value; }
                     else if key == "version" && value.len <= 127 && kp_valid(value) { m.version = value; }
                     else if key != "license" && key != "description" && key != "edition" { return false; }
                 } else if section == "build" && key == "entry" { m.entry = value; }
@@ -195,5 +195,16 @@ fn kp_parse(s: const u8[:], m: KpMeta&, deps: KpDep[>..]&, members: KpMember[>..
         kp_separator(s, c);
     }
     if (m.name.len == 0 || m.version.len == 0) && !(m.workspace && members.len > 0 && m.name.len == 0 && m.version.len == 0) { return false; }
+    for path in [m.entry[..], m.output[..], m.tests[..], m.verification[..]] {
+        if path.len == 0 { continue; }
+        if fs_is_abs_path(path) { return false; }
+        for component in split(path, '/') { if component == ".." { return false; } }
+    }
     ok = true; return true;
+}
+
+fn kp_package_name(name: const u8[:]) -> bool {
+    if name.len == 0 || name.len > 127 || name[0] == '-' || name[name.len - 1] == '-' { return false; }
+    for c in name { if !ascii::is_alnum(c) && c != '_' && c != '-' { return false; } }
+    return true;
 }
