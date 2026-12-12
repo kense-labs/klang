@@ -247,3 +247,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在单文件或三平台重放命令末尾添加 `--fixed` 可固定使用 lru_window.k，仍检查全部候选并重新选择最快 Rust。
+
+## push 完整分组求和
+
+`--push-block RUST_DIR` 在 `--push-split` 的 14 个程序上增加 push_block.k，保留全部 Rust 对照。[输入清单](push-block-inputs.csv)中的 temporary 文件由外部目录提供。程序在替换规模后核对哈希，预热三轮，再轮换 30 轮。下面的命令使用本页开头构建的运行器和检查器。阻塞模式需在外层设置总时间限制。三个环境的 inputs.csv 应逐字节一致。
+
+```sh
+"$dir/run" "$dir/block" "$k" --push-block "$RUST_DIR" --blocking
+"$dir/check" "$dir/block/partial.csv" --push-block
+"$dir/check" --push-block-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在两个检查命令的末尾添加 `--fixed` 可固定比较 push_block.k 与最快 Rust。默认模式在每次配对重采样中重选两种语言各自最快的程序。
