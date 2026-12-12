@@ -1,0 +1,93 @@
+BASE=2
+[main.assertion.35] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.36] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.37] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.38] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.39] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.40] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 343 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.41] file h.c line 25 cover: !v_g&&n==1: reachable
+[main.assertion.42] file h.c line 25 cover: v_g==UINT64_MAX: reachable
+[main.assertion.43] file h.c line 25 cover: n==2&&natural==1: reachable
+[main.assertion.44] file h.c line 25 cover: n==3&&natural==1: reachable
+[main.assertion.45] file h.c line 26 cover: width_g==INT64_MIN: reachable
+[main.assertion.46] file h.c line 26 cover: width_g==INT64_MAX: reachable
+[main.assertion.47] file h.c line 27 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: reachable
+[main.assertion.48] file h.c line 28 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: reachable
+[main.assertion.49] file h.c line 29 cover: !v_g&&padc_g==32&&width_g==8&&n==1: reachable
+BASE=4
+[main.assertion.35] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.36] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.37] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.38] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.39] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.40] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 343 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.41] file h.c line 25 cover: !v_g&&n==1: reachable
+[main.assertion.42] file h.c line 25 cover: v_g==UINT64_MAX: reachable
+[main.assertion.43] file h.c line 25 cover: n==2&&natural==1: reachable
+[main.assertion.44] file h.c line 25 cover: n==3&&natural==1: reachable
+[main.assertion.45] file h.c line 26 cover: width_g==INT64_MIN: reachable
+[main.assertion.46] file h.c line 26 cover: width_g==INT64_MAX: reachable
+[main.assertion.47] file h.c line 27 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: reachable
+[main.assertion.48] file h.c line 28 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: reachable
+[main.assertion.49] file h.c line 29 cover: !v_g&&padc_g==32&&width_g==8&&n==1: reachable
+BASE=8
+[main.assertion.35] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.36] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.37] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.38] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.39] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.40] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 343 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.41] file h.c line 25 cover: !v_g&&n==1: reachable
+[main.assertion.42] file h.c line 25 cover: v_g==UINT64_MAX: reachable
+[main.assertion.43] file h.c line 25 cover: n==2&&natural==1: reachable
+[main.assertion.44] file h.c line 25 cover: n==3&&natural==1: reachable
+[main.assertion.45] file h.c line 26 cover: width_g==INT64_MIN: reachable
+[main.assertion.46] file h.c line 26 cover: width_g==INT64_MAX: reachable
+[main.assertion.47] file h.c line 27 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: reachable
+[main.assertion.48] file h.c line 28 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: reachable
+[main.assertion.49] file h.c line 29 cover: !v_g&&padc_g==32&&width_g==8&&n==1: reachable
+BASE=16
+[main.assertion.35] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.36] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.37] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.38] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.39] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.40] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 342 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.41] file h.c line 23 cover: n==15&&natural==15: reachable
+[main.assertion.42] file h.c line 23 cover: n==15&&natural==1: reachable
+[main.assertion.43] file h.c line 23 cover: n==14: reachable
+[main.assertion.44] file h.c line 25 cover: !v_g&&n==1: reachable
+[main.assertion.45] file h.c line 25 cover: v_g==UINT64_MAX: reachable
+[main.assertion.46] file h.c line 25 cover: n==2&&natural==1: reachable
+[main.assertion.47] file h.c line 25 cover: n==3&&natural==1: reachable
+[main.assertion.48] file h.c line 26 cover: width_g==INT64_MIN: reachable
+[main.assertion.49] file h.c line 26 cover: width_g==INT64_MAX: reachable
+[main.assertion.50] file h.c line 27 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: reachable
+[main.assertion.51] file h.c line 28 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: reachable
+[main.assertion.52] file h.c line 29 cover: !v_g&&padc_g==32&&width_g==8&&n==1: reachable
+BASE=32
+[main.assertion.35] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.36] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.37] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.38] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.39] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.40] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 343 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.41] file h.c line 25 cover: !v_g&&n==1: reachable
+[main.assertion.42] file h.c line 25 cover: v_g==UINT64_MAX: reachable
+[main.assertion.43] file h.c line 25 cover: n==2&&natural==1: reachable
+[main.assertion.44] file h.c line 25 cover: n==3&&natural==1: reachable
+[main.assertion.45] file h.c line 26 cover: width_g==INT64_MIN: reachable
+[main.assertion.46] file h.c line 26 cover: width_g==INT64_MAX: reachable
+[main.assertion.47] file h.c line 27 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: reachable
+[main.assertion.48] file h.c line 28 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: reachable
+[main.assertion.49] file h.c line 29 cover: !v_g&&padc_g==32&&width_g==8&&n==1: reachable

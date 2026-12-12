@@ -57,6 +57,20 @@ fn main() {
     format_uint(text, 0, 4, 2, '_');
     assert(text[..] == "10000000010000000000000001_0");
     for i in 256 { check_digits((256 + i) as u64, 2, 12); }
+    // Exercise all 256 pairs at each byte position, including internal
+    // zeroes, an odd leading digit and folded zero padding.
+    for lane in 8 {
+        for byte in 256 {
+            let x = (byte as u64) << (8 * lane);
+            check_digits(x, 16, 16, '0');
+            check_digits(x, 16, 15, '0');
+            check_digits(x | 0x100, 16, 0);
+        }
+    }
+    var odd: u8[..16] = [];
+    odd.push(':');
+    format_uint(odd, 0xace, 16, 15, '0');
+    assert(odd[..] == ":000000000000ace");
     // Check every hex digit in order and a trimmed first nibble, appended
     // consecutively to an exactly sized buffer.
     var hex: u8[..31] = [];
