@@ -1,0 +1,435 @@
+CBMC version 6.11.0 (cbmc-6.11.0) 64-bit arm64 macos
+Type-checking h
+Generating GOTO Program
+Adding CPROVER library (arm64)
+Removal of function pointers and virtual functions
+Generic Property Instrumentation
+Starting Bounded Model Checking
+Passing problem to propositional reduction
+converting SSA
+Running propositional reduction
+SAT checker: instance is UNSATISFIABLE
+
+** Results:
+./gen.inc function Aentry
+[Aentry.pointer_dereference.1] line 118 dereference failure: pointer NULL in *((uint8_t *)t2): SUCCESS
+[Aentry.pointer_dereference.2] line 118 dereference failure: pointer invalid in *((uint8_t *)t2): SUCCESS
+[Aentry.pointer_dereference.3] line 118 dereference failure: deallocated dynamic object in *((uint8_t *)t2): SUCCESS
+[Aentry.pointer_dereference.4] line 118 dereference failure: dead object in *((uint8_t *)t2): SUCCESS
+[Aentry.pointer_dereference.5] line 118 dereference failure: pointer outside object bounds in *((uint8_t *)t2): SUCCESS
+[Aentry.pointer_dereference.6] line 118 dereference failure: invalid integer address in *((uint8_t *)t2): SUCCESS
+[Aentry.assertion.1] line 129 assertion 0: SUCCESS
+[Aentry.pointer_dereference.7] line 133 dereference failure: pointer NULL in *((uint8_t *)t8): SUCCESS
+[Aentry.pointer_dereference.8] line 133 dereference failure: pointer invalid in *((uint8_t *)t8): SUCCESS
+[Aentry.pointer_dereference.9] line 133 dereference failure: deallocated dynamic object in *((uint8_t *)t8): SUCCESS
+[Aentry.pointer_dereference.10] line 133 dereference failure: dead object in *((uint8_t *)t8): SUCCESS
+[Aentry.pointer_dereference.11] line 133 dereference failure: pointer outside object bounds in *((uint8_t *)t8): SUCCESS
+[Aentry.pointer_dereference.12] line 133 dereference failure: invalid integer address in *((uint8_t *)t8): SUCCESS
+[Aentry.assertion.2] line 144 assertion 0: SUCCESS
+[Aentry.overflow.1] line 156 arithmetic overflow on signed + in t6 + t7: SUCCESS
+[Aentry.assertion.3] line 158 assertion 0: SUCCESS
+
+./gen.inc function Anextof_g_16
+[Anextof_g_16.pointer_dereference.1] line 77 dereference failure: pointer NULL in *((k_u32 *)t1): SUCCESS
+[Anextof_g_16.pointer_dereference.2] line 77 dereference failure: pointer invalid in *((k_u32 *)t1): SUCCESS
+[Anextof_g_16.pointer_dereference.3] line 77 dereference failure: deallocated dynamic object in *((k_u32 *)t1): SUCCESS
+[Anextof_g_16.pointer_dereference.4] line 77 dereference failure: dead object in *((k_u32 *)t1): SUCCESS
+[Anextof_g_16.pointer_dereference.5] line 77 dereference failure: pointer outside object bounds in *((k_u32 *)t1): SUCCESS
+[Anextof_g_16.pointer_dereference.6] line 77 dereference failure: invalid integer address in *((k_u32 *)t1): SUCCESS
+
+./gen.inc function Anextof_g_17
+[Anextof_g_17.pointer_dereference.1] line 86 dereference failure: pointer NULL in *((k_u32 *)t1): SUCCESS
+[Anextof_g_17.pointer_dereference.2] line 86 dereference failure: pointer invalid in *((k_u32 *)t1): SUCCESS
+[Anextof_g_17.pointer_dereference.3] line 86 dereference failure: deallocated dynamic object in *((k_u32 *)t1): SUCCESS
+[Anextof_g_17.pointer_dereference.4] line 86 dereference failure: dead object in *((k_u32 *)t1): SUCCESS
+[Anextof_g_17.pointer_dereference.5] line 86 dereference failure: pointer outside object bounds in *((k_u32 *)t1): SUCCESS
+[Anextof_g_17.pointer_dereference.6] line 86 dereference failure: invalid integer address in *((k_u32 *)t1): SUCCESS
+
+./gen.inc function Anextof_g_18
+[Anextof_g_18.pointer_dereference.1] line 93 dereference failure: pointer NULL in n_g->next_g: SUCCESS
+[Anextof_g_18.pointer_dereference.2] line 93 dereference failure: pointer invalid in n_g->next_g: SUCCESS
+[Anextof_g_18.pointer_dereference.3] line 93 dereference failure: deallocated dynamic object in n_g->next_g: SUCCESS
+[Anextof_g_18.pointer_dereference.4] line 93 dereference failure: dead object in n_g->next_g: SUCCESS
+[Anextof_g_18.pointer_dereference.5] line 93 dereference failure: pointer outside object bounds in n_g->next_g: SUCCESS
+[Anextof_g_18.pointer_dereference.6] line 93 dereference failure: invalid integer address in n_g->next_g: SUCCESS
+
+./gen.inc function Awalk_g_12
+[Awalk_g_12.assertion.1] line 48 assertion *(n_g)<128: SUCCESS
+[Awalk_g_12.pointer_dereference.1] line 48 dereference failure: pointer NULL in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.2] line 48 dereference failure: pointer invalid in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.3] line 48 dereference failure: deallocated dynamic object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.4] line 48 dereference failure: dead object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.5] line 48 dereference failure: pointer outside object bounds in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.6] line 48 dereference failure: invalid integer address in *n_g: SUCCESS
+[Awalk_g_12.assertion.2] line 49 assertion *(n_g)<128: SUCCESS
+[Awalk_g_12.pointer_dereference.7] line 49 dereference failure: pointer NULL in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.8] line 49 dereference failure: pointer invalid in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.9] line 49 dereference failure: deallocated dynamic object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.10] line 49 dereference failure: dead object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.11] line 49 dereference failure: pointer outside object bounds in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.12] line 49 dereference failure: invalid integer address in *n_g: SUCCESS
+[Awalk_g_12.assertion.3] line 50 assertion *(n_g)<128: SUCCESS
+[Awalk_g_12.assertion.4] line 50 assertion *(n_g)<128: SUCCESS
+[Awalk_g_12.assertion.5] line 50 assertion ((int64_t)(0))<(((__builtin_expect(!(*(n_g)<128), 0) ? __assert_rtn(__func__, "gen.inc", 50, "*(n_g)<128") : (void)0),*(n_g))): SUCCESS
+[Awalk_g_12.overflow.1] line 50 arithmetic overflow on signed + in (k_i64)*n_g + (signed long int)*((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Awalk_g_12.overflow.2] line 50 arithmetic overflow on signed + in (k_i64)((k_i64)*n_g + (signed long int)*((uint8_t *)(t2 + (int64_t)0 * (signed long int)1))) + p_g: SUCCESS
+[Awalk_g_12.pointer_dereference.13] line 50 dereference failure: pointer NULL in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.14] line 50 dereference failure: pointer invalid in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.15] line 50 dereference failure: deallocated dynamic object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.16] line 50 dereference failure: dead object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.17] line 50 dereference failure: pointer outside object bounds in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.18] line 50 dereference failure: invalid integer address in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.19] line 50 dereference failure: pointer NULL in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.20] line 50 dereference failure: pointer invalid in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.21] line 50 dereference failure: deallocated dynamic object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.22] line 50 dereference failure: dead object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.23] line 50 dereference failure: pointer outside object bounds in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.24] line 50 dereference failure: invalid integer address in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.25] line 50 dereference failure: pointer NULL in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.26] line 50 dereference failure: pointer invalid in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.27] line 50 dereference failure: deallocated dynamic object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.28] line 50 dereference failure: dead object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.29] line 50 dereference failure: pointer outside object bounds in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.30] line 50 dereference failure: invalid integer address in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.31] line 50 dereference failure: pointer NULL in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.32] line 50 dereference failure: pointer invalid in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.33] line 50 dereference failure: deallocated dynamic object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.34] line 50 dereference failure: dead object in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.35] line 50 dereference failure: pointer outside object bounds in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.36] line 50 dereference failure: invalid integer address in *n_g: SUCCESS
+[Awalk_g_12.pointer_dereference.37] line 50 dereference failure: pointer NULL in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Awalk_g_12.pointer_dereference.38] line 50 dereference failure: pointer invalid in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Awalk_g_12.pointer_dereference.39] line 50 dereference failure: deallocated dynamic object in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Awalk_g_12.pointer_dereference.40] line 50 dereference failure: dead object in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Awalk_g_12.pointer_dereference.41] line 50 dereference failure: pointer outside object bounds in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Awalk_g_12.pointer_dereference.42] line 50 dereference failure: invalid integer address in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+
+./gen.inc function Awalk_g_13
+[Awalk_g_13.pointer_dereference.1] line 56 dereference failure: pointer NULL in *t1: SUCCESS
+[Awalk_g_13.pointer_dereference.2] line 56 dereference failure: pointer invalid in *t1: SUCCESS
+[Awalk_g_13.pointer_dereference.3] line 56 dereference failure: deallocated dynamic object in *t1: SUCCESS
+[Awalk_g_13.pointer_dereference.4] line 56 dereference failure: dead object in *t1: SUCCESS
+[Awalk_g_13.pointer_dereference.5] line 56 dereference failure: pointer outside object bounds in *t1: SUCCESS
+[Awalk_g_13.pointer_dereference.6] line 56 dereference failure: invalid integer address in *t1: SUCCESS
+[Awalk_g_13.pointer_dereference.7] line 57 dereference failure: pointer NULL in t1[(signed long int)(t2 >> 7)]: SUCCESS
+[Awalk_g_13.pointer_dereference.8] line 57 dereference failure: pointer invalid in t1[(signed long int)(t2 >> 7)]: SUCCESS
+[Awalk_g_13.pointer_dereference.9] line 57 dereference failure: deallocated dynamic object in t1[(signed long int)(t2 >> 7)]: SUCCESS
+[Awalk_g_13.pointer_dereference.10] line 57 dereference failure: dead object in t1[(signed long int)(t2 >> 7)]: SUCCESS
+[Awalk_g_13.pointer_dereference.11] line 57 dereference failure: pointer outside object bounds in t1[(signed long int)(t2 >> 7)]: SUCCESS
+[Awalk_g_13.pointer_dereference.12] line 57 dereference failure: invalid integer address in t1[(signed long int)(t2 >> 7)]: SUCCESS
+[Awalk_g_13.assertion.1] line 58 assertion 0: SUCCESS
+[Awalk_g_13.overflow.1] line 58 arithmetic overflow on signed unary minus in -((int64_t)(t2 & (unsigned int)1)): SUCCESS
+[Awalk_g_13.overflow.2] line 58 arithmetic overflow on signed unary minus in -((int64_t)(t2 & (unsigned int)1)): SUCCESS
+[Awalk_g_13.pointer_dereference.13] line 58 dereference failure: pointer NULL in t1[(signed long int)2]: SUCCESS
+[Awalk_g_13.pointer_dereference.14] line 58 dereference failure: pointer invalid in t1[(signed long int)2]: SUCCESS
+[Awalk_g_13.pointer_dereference.15] line 58 dereference failure: deallocated dynamic object in t1[(signed long int)2]: SUCCESS
+[Awalk_g_13.pointer_dereference.16] line 58 dereference failure: dead object in t1[(signed long int)2]: SUCCESS
+[Awalk_g_13.pointer_dereference.17] line 58 dereference failure: pointer outside object bounds in t1[(signed long int)2]: SUCCESS
+[Awalk_g_13.pointer_dereference.18] line 58 dereference failure: invalid integer address in t1[(signed long int)2]: SUCCESS
+
+./gen.inc function Awalk_g_14
+[Awalk_g_14.pointer_dereference.1] line 67 dereference failure: pointer NULL in n_g->first_g: SUCCESS
+[Awalk_g_14.pointer_dereference.2] line 67 dereference failure: pointer invalid in n_g->first_g: SUCCESS
+[Awalk_g_14.pointer_dereference.3] line 67 dereference failure: deallocated dynamic object in n_g->first_g: SUCCESS
+[Awalk_g_14.pointer_dereference.4] line 67 dereference failure: dead object in n_g->first_g: SUCCESS
+[Awalk_g_14.pointer_dereference.5] line 67 dereference failure: pointer outside object bounds in n_g->first_g: SUCCESS
+[Awalk_g_14.pointer_dereference.6] line 67 dereference failure: invalid integer address in n_g->first_g: SUCCESS
+[Awalk_g_14.overflow.1] line 70 arithmetic overflow on signed + in t1 + t4: SUCCESS
+
+./gen.inc function Bentry
+[Bentry.pointer_dereference.1] line 260 dereference failure: pointer NULL in *((uint8_t *)t2): SUCCESS
+[Bentry.pointer_dereference.2] line 260 dereference failure: pointer invalid in *((uint8_t *)t2): SUCCESS
+[Bentry.pointer_dereference.3] line 260 dereference failure: deallocated dynamic object in *((uint8_t *)t2): SUCCESS
+[Bentry.pointer_dereference.4] line 260 dereference failure: dead object in *((uint8_t *)t2): SUCCESS
+[Bentry.pointer_dereference.5] line 260 dereference failure: pointer outside object bounds in *((uint8_t *)t2): SUCCESS
+[Bentry.pointer_dereference.6] line 260 dereference failure: invalid integer address in *((uint8_t *)t2): SUCCESS
+[Bentry.assertion.1] line 272 assertion 0: SUCCESS
+[Bentry.assertion.2] line 276 assertion 0: SUCCESS
+
+./gen.inc function Bsiblings_g_16
+[Bsiblings_g_16.pointer_dereference.1] line 215 dereference failure: pointer NULL in *((k_u32 *)n_g): SUCCESS
+[Bsiblings_g_16.pointer_dereference.2] line 215 dereference failure: pointer invalid in *((k_u32 *)n_g): SUCCESS
+[Bsiblings_g_16.pointer_dereference.3] line 215 dereference failure: deallocated dynamic object in *((k_u32 *)n_g): SUCCESS
+[Bsiblings_g_16.pointer_dereference.4] line 215 dereference failure: dead object in *((k_u32 *)n_g): SUCCESS
+[Bsiblings_g_16.pointer_dereference.5] line 215 dereference failure: pointer outside object bounds in *((k_u32 *)n_g): SUCCESS
+[Bsiblings_g_16.pointer_dereference.6] line 215 dereference failure: invalid integer address in *((k_u32 *)n_g): SUCCESS
+[Bsiblings_g_16.overflow.1] line 218 arithmetic overflow on signed + in t2 + t5: SUCCESS
+
+./gen.inc function Bsiblings_g_17
+[Bsiblings_g_17.pointer_dereference.1] line 228 dereference failure: pointer NULL in n_g->next_g: SUCCESS
+[Bsiblings_g_17.pointer_dereference.2] line 228 dereference failure: pointer invalid in n_g->next_g: SUCCESS
+[Bsiblings_g_17.pointer_dereference.3] line 228 dereference failure: deallocated dynamic object in n_g->next_g: SUCCESS
+[Bsiblings_g_17.pointer_dereference.4] line 228 dereference failure: dead object in n_g->next_g: SUCCESS
+[Bsiblings_g_17.pointer_dereference.5] line 228 dereference failure: pointer outside object bounds in n_g->next_g: SUCCESS
+[Bsiblings_g_17.pointer_dereference.6] line 228 dereference failure: invalid integer address in n_g->next_g: SUCCESS
+[Bsiblings_g_17.overflow.1] line 231 arithmetic overflow on signed + in t2 + t5: SUCCESS
+
+./gen.inc function Bsiblings_g_18
+[Bsiblings_g_18.pointer_dereference.1] line 241 dereference failure: pointer NULL in n_g->next_g: SUCCESS
+[Bsiblings_g_18.pointer_dereference.2] line 241 dereference failure: pointer invalid in n_g->next_g: SUCCESS
+[Bsiblings_g_18.pointer_dereference.3] line 241 dereference failure: deallocated dynamic object in n_g->next_g: SUCCESS
+[Bsiblings_g_18.pointer_dereference.4] line 241 dereference failure: dead object in n_g->next_g: SUCCESS
+[Bsiblings_g_18.pointer_dereference.5] line 241 dereference failure: pointer outside object bounds in n_g->next_g: SUCCESS
+[Bsiblings_g_18.pointer_dereference.6] line 241 dereference failure: invalid integer address in n_g->next_g: SUCCESS
+[Bsiblings_g_18.overflow.1] line 244 arithmetic overflow on signed + in t2 + t5: SUCCESS
+
+./gen.inc function Bwalk_g_12
+[Bwalk_g_12.assertion.1] line 187 assertion *((n_g + 4))<128: SUCCESS
+[Bwalk_g_12.pointer_dereference.1] line 187 dereference failure: pointer NULL in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.2] line 187 dereference failure: pointer invalid in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.3] line 187 dereference failure: deallocated dynamic object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.4] line 187 dereference failure: dead object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.5] line 187 dereference failure: pointer outside object bounds in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.6] line 187 dereference failure: invalid integer address in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.assertion.2] line 188 assertion *((n_g + 4))<128: SUCCESS
+[Bwalk_g_12.pointer_dereference.7] line 188 dereference failure: pointer NULL in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.8] line 188 dereference failure: pointer invalid in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.9] line 188 dereference failure: deallocated dynamic object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.10] line 188 dereference failure: dead object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.11] line 188 dereference failure: pointer outside object bounds in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.12] line 188 dereference failure: invalid integer address in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.assertion.3] line 189 assertion *((n_g + 4))<128: SUCCESS
+[Bwalk_g_12.assertion.4] line 189 assertion *((n_g + 4))<128: SUCCESS
+[Bwalk_g_12.assertion.5] line 189 assertion ((int64_t)(0))<(((__builtin_expect(!(*((n_g + 4))<128), 0) ? __assert_rtn(__func__, "gen.inc", 189, "*((n_g + 4))<128") : (void)0),*((n_g + 4)))): SUCCESS
+[Bwalk_g_12.overflow.1] line 189 arithmetic overflow on signed + in (k_i64)n_g[(signed long int)4] + (signed long int)*((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Bwalk_g_12.overflow.2] line 189 arithmetic overflow on signed + in (k_i64)((k_i64)n_g[(signed long int)4] + (signed long int)*((uint8_t *)(t2 + (int64_t)0 * (signed long int)1))) + p_g: SUCCESS
+[Bwalk_g_12.pointer_dereference.13] line 189 dereference failure: pointer NULL in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.14] line 189 dereference failure: pointer invalid in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.15] line 189 dereference failure: deallocated dynamic object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.16] line 189 dereference failure: dead object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.17] line 189 dereference failure: pointer outside object bounds in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.18] line 189 dereference failure: invalid integer address in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.19] line 189 dereference failure: pointer NULL in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.20] line 189 dereference failure: pointer invalid in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.21] line 189 dereference failure: deallocated dynamic object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.22] line 189 dereference failure: dead object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.23] line 189 dereference failure: pointer outside object bounds in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.24] line 189 dereference failure: invalid integer address in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.25] line 189 dereference failure: pointer NULL in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.26] line 189 dereference failure: pointer invalid in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.27] line 189 dereference failure: deallocated dynamic object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.28] line 189 dereference failure: dead object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.29] line 189 dereference failure: pointer outside object bounds in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.30] line 189 dereference failure: invalid integer address in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.31] line 189 dereference failure: pointer NULL in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.32] line 189 dereference failure: pointer invalid in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.33] line 189 dereference failure: deallocated dynamic object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.34] line 189 dereference failure: dead object in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.35] line 189 dereference failure: pointer outside object bounds in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.36] line 189 dereference failure: invalid integer address in n_g[(signed long int)4]: SUCCESS
+[Bwalk_g_12.pointer_dereference.37] line 189 dereference failure: pointer NULL in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Bwalk_g_12.pointer_dereference.38] line 189 dereference failure: pointer invalid in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Bwalk_g_12.pointer_dereference.39] line 189 dereference failure: deallocated dynamic object in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Bwalk_g_12.pointer_dereference.40] line 189 dereference failure: dead object in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Bwalk_g_12.pointer_dereference.41] line 189 dereference failure: pointer outside object bounds in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+[Bwalk_g_12.pointer_dereference.42] line 189 dereference failure: invalid integer address in *((uint8_t *)(t2 + (int64_t)0 * (signed long int)1)): SUCCESS
+
+./gen.inc function Bwalk_g_13
+[Bwalk_g_13.pointer_dereference.1] line 194 dereference failure: pointer NULL in n_g->v_g: SUCCESS
+[Bwalk_g_13.pointer_dereference.2] line 194 dereference failure: pointer invalid in n_g->v_g: SUCCESS
+[Bwalk_g_13.pointer_dereference.3] line 194 dereference failure: deallocated dynamic object in n_g->v_g: SUCCESS
+[Bwalk_g_13.pointer_dereference.4] line 194 dereference failure: dead object in n_g->v_g: SUCCESS
+[Bwalk_g_13.pointer_dereference.5] line 194 dereference failure: pointer outside object bounds in n_g->v_g: SUCCESS
+[Bwalk_g_13.pointer_dereference.6] line 194 dereference failure: invalid integer address in n_g->v_g: SUCCESS
+
+./gen.inc function Bwalk_g_14
+[Bwalk_g_14.pointer_dereference.1] line 202 dereference failure: pointer NULL in n_g->first_g: SUCCESS
+[Bwalk_g_14.pointer_dereference.2] line 202 dereference failure: pointer invalid in n_g->first_g: SUCCESS
+[Bwalk_g_14.pointer_dereference.3] line 202 dereference failure: deallocated dynamic object in n_g->first_g: SUCCESS
+[Bwalk_g_14.pointer_dereference.4] line 202 dereference failure: dead object in n_g->first_g: SUCCESS
+[Bwalk_g_14.pointer_dereference.5] line 202 dereference failure: pointer outside object bounds in n_g->first_g: SUCCESS
+[Bwalk_g_14.pointer_dereference.6] line 202 dereference failure: invalid integer address in n_g->first_g: SUCCESS
+[Bwalk_g_14.overflow.1] line 205 arithmetic overflow on signed + in t1 + t4: SUCCESS
+
+./gen.inc function k_size_vi
+[k_size_vi.overflow.1] line 20 arithmetic overflow on signed - in q - p: SUCCESS
+[k_size_vi.pointer.1] line 20 same object violation in q - p: SUCCESS
+[k_size_vi.pointer_arithmetic.1] line 20 pointer relation: pointer NULL in q: SUCCESS
+[k_size_vi.pointer_arithmetic.2] line 20 pointer relation: pointer invalid in q: SUCCESS
+[k_size_vi.pointer_arithmetic.3] line 20 pointer relation: deallocated dynamic object in q: SUCCESS
+[k_size_vi.pointer_arithmetic.4] line 20 pointer relation: dead object in q: SUCCESS
+[k_size_vi.pointer_arithmetic.5] line 20 pointer relation: pointer outside object bounds in q: SUCCESS
+[k_size_vi.pointer_arithmetic.6] line 20 pointer relation: invalid integer address in q: SUCCESS
+[k_size_vi.pointer_arithmetic.7] line 20 pointer relation: pointer NULL in p: SUCCESS
+[k_size_vi.pointer_arithmetic.8] line 20 pointer relation: pointer invalid in p: SUCCESS
+[k_size_vi.pointer_arithmetic.9] line 20 pointer relation: deallocated dynamic object in p: SUCCESS
+[k_size_vi.pointer_arithmetic.10] line 20 pointer relation: dead object in p: SUCCESS
+[k_size_vi.pointer_arithmetic.11] line 20 pointer relation: pointer outside object bounds in p: SUCCESS
+[k_size_vi.pointer_arithmetic.12] line 20 pointer relation: invalid integer address in p: SUCCESS
+
+./gen.inc function k_size_vvarint_u8
+[k_size_vvarint_u8.assertion.1] line 24 assertion *(q)<128: SUCCESS
+[k_size_vvarint_u8.assertion.2] line 24 assertion *(q)<128: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.1] line 24 dereference failure: pointer NULL in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.2] line 24 dereference failure: pointer invalid in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.3] line 24 dereference failure: deallocated dynamic object in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.4] line 24 dereference failure: dead object in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.5] line 24 dereference failure: pointer outside object bounds in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.6] line 24 dereference failure: invalid integer address in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.7] line 24 dereference failure: pointer NULL in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.8] line 24 dereference failure: pointer invalid in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.9] line 24 dereference failure: deallocated dynamic object in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.10] line 24 dereference failure: dead object in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.11] line 24 dereference failure: pointer outside object bounds in *q: SUCCESS
+[k_size_vvarint_u8.pointer_dereference.12] line 24 dereference failure: invalid integer address in *q: SUCCESS
+[k_size_vvarint_u8.overflow.1] line 27 arithmetic overflow on signed - in q - p: SUCCESS
+[k_size_vvarint_u8.pointer.1] line 27 same object violation in q - p: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.1] line 27 pointer relation: pointer NULL in q: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.2] line 27 pointer relation: pointer invalid in q: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.3] line 27 pointer relation: deallocated dynamic object in q: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.4] line 27 pointer relation: dead object in q: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.5] line 27 pointer relation: pointer outside object bounds in q: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.6] line 27 pointer relation: invalid integer address in q: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.7] line 27 pointer relation: pointer NULL in p: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.8] line 27 pointer relation: pointer invalid in p: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.9] line 27 pointer relation: deallocated dynamic object in p: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.10] line 27 pointer relation: dead object in p: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.11] line 27 pointer relation: pointer outside object bounds in p: SUCCESS
+[k_size_vvarint_u8.pointer_arithmetic.12] line 27 pointer relation: invalid integer address in p: SUCCESS
+
+./gen.inc function k_uleb_size
+[k_uleb_size.pointer_dereference.1] line 14 dereference failure: pointer NULL in *q: SUCCESS
+[k_uleb_size.pointer_dereference.2] line 14 dereference failure: pointer invalid in *q: SUCCESS
+[k_uleb_size.pointer_dereference.3] line 14 dereference failure: deallocated dynamic object in *q: SUCCESS
+[k_uleb_size.pointer_dereference.4] line 14 dereference failure: dead object in *q: SUCCESS
+[k_uleb_size.pointer_dereference.5] line 14 dereference failure: pointer outside object bounds in *q: SUCCESS
+[k_uleb_size.pointer_dereference.6] line 14 dereference failure: invalid integer address in *q: SUCCESS
+[k_uleb_size.unwind.0] line 14 unwinding assertion loop 0: SUCCESS
+[k_uleb_size.overflow.1] line 15 arithmetic overflow on signed - in q - p: SUCCESS
+[k_uleb_size.overflow.2] line 15 arithmetic overflow on signed + in (int64_t)(q - p) + (signed long int)1: SUCCESS
+[k_uleb_size.pointer.1] line 15 same object violation in q - p: SUCCESS
+[k_uleb_size.pointer_arithmetic.1] line 15 pointer relation: pointer NULL in q: SUCCESS
+[k_uleb_size.pointer_arithmetic.2] line 15 pointer relation: pointer invalid in q: SUCCESS
+[k_uleb_size.pointer_arithmetic.3] line 15 pointer relation: deallocated dynamic object in q: SUCCESS
+[k_uleb_size.pointer_arithmetic.4] line 15 pointer relation: dead object in q: SUCCESS
+[k_uleb_size.pointer_arithmetic.5] line 15 pointer relation: pointer outside object bounds in q: SUCCESS
+[k_uleb_size.pointer_arithmetic.6] line 15 pointer relation: invalid integer address in q: SUCCESS
+[k_uleb_size.pointer_arithmetic.7] line 15 pointer relation: pointer NULL in p: SUCCESS
+[k_uleb_size.pointer_arithmetic.8] line 15 pointer relation: pointer invalid in p: SUCCESS
+[k_uleb_size.pointer_arithmetic.9] line 15 pointer relation: deallocated dynamic object in p: SUCCESS
+[k_uleb_size.pointer_arithmetic.10] line 15 pointer relation: dead object in p: SUCCESS
+[k_uleb_size.pointer_arithmetic.11] line 15 pointer relation: pointer outside object bounds in p: SUCCESS
+[k_uleb_size.pointer_arithmetic.12] line 15 pointer relation: invalid integer address in p: SUCCESS
+
+./gen.inc function skip_space_g
+[skip_space_g.pointer_dereference.1] line 6 dereference failure: pointer NULL in *((uint8_t *)((&gl)->text_g.base + t2 * (signed long int)1)): SUCCESS
+[skip_space_g.pointer_dereference.2] line 6 dereference failure: pointer invalid in *((uint8_t *)((&gl)->text_g.base + t2 * (signed long int)1)): SUCCESS
+[skip_space_g.pointer_dereference.3] line 6 dereference failure: deallocated dynamic object in *((uint8_t *)((&gl)->text_g.base + t2 * (signed long int)1)): SUCCESS
+[skip_space_g.pointer_dereference.4] line 6 dereference failure: dead object in *((uint8_t *)((&gl)->text_g.base + t2 * (signed long int)1)): SUCCESS
+[skip_space_g.pointer_dereference.5] line 6 dereference failure: pointer outside object bounds in *((uint8_t *)((&gl)->text_g.base + t2 * (signed long int)1)): SUCCESS
+[skip_space_g.pointer_dereference.6] line 6 dereference failure: invalid integer address in *((uint8_t *)((&gl)->text_g.base + t2 * (signed long int)1)): SUCCESS
+[skip_space_g.overflow.1] line 7 arithmetic overflow on signed + in (&gl)->pos_g + (signed long int)1: SUCCESS
+
+<builtin-library-__builtin___memcpy_chk> function __builtin___memcpy_chk
+[__builtin___memcpy_chk.pointer.1] line 27 same object violation in (const unsigned char *)(const void *)&d >= (const unsigned char *)(void *)(a + (signed long int)32 + (signed long int)off) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.3] line 27 same object violation in (const unsigned char *)(const void *)&e >= (const unsigned char *)(void *)(b + (signed long int)32) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.5] line 27 same object violation in (const unsigned char *)(const void *)&v >= (const unsigned char *)(void *)(b + (signed long int)36) + (signed long int)(__CPROVER_size_t)8: SUCCESS
+[__builtin___memcpy_chk.pointer.7] line 27 same object violation in (const unsigned char *)(const void *)&u >= (const unsigned char *)(void *)(a + (signed long int)32) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.9] line 27 same object violation in (const unsigned char *)(const void *)&t >= (const unsigned char *)(void *)(b + (signed long int)36) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.1] line 27 pointer relation: dead object in (const unsigned char *)(const void *)&d: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.2] line 27 pointer relation: dead object in (const unsigned char *)(void *)(a + (signed long int)32 + (signed long int)off) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.3] line 27 pointer relation: pointer outside object bounds in (const unsigned char *)(void *)(a + (signed long int)32 + (signed long int)off) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.7] line 27 pointer relation: dead object in (const unsigned char *)(const void *)&e: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.8] line 27 pointer relation: dead object in (const unsigned char *)(void *)(b + (signed long int)32) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.11] line 27 pointer relation: dead object in (const unsigned char *)(const void *)&v: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.12] line 27 pointer relation: dead object in (const unsigned char *)(void *)(b + (signed long int)36) + (signed long int)(__CPROVER_size_t)8: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.15] line 27 pointer relation: dead object in (const unsigned char *)(const void *)&u: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.16] line 27 pointer relation: dead object in (const unsigned char *)(void *)(a + (signed long int)32) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.19] line 27 pointer relation: dead object in (const unsigned char *)(const void *)&t: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.20] line 27 pointer relation: dead object in (const unsigned char *)(void *)(b + (signed long int)36) + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.2] line 28 same object violation in (const unsigned char *)(void *)(a + (signed long int)32 + (signed long int)off) >= (const unsigned char *)(const void *)&d + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.4] line 28 same object violation in (const unsigned char *)(void *)(b + (signed long int)32) >= (const unsigned char *)(const void *)&e + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.6] line 28 same object violation in (const unsigned char *)(void *)(b + (signed long int)36) >= (const unsigned char *)(const void *)&v + (signed long int)(__CPROVER_size_t)8: SUCCESS
+[__builtin___memcpy_chk.pointer.8] line 28 same object violation in (const unsigned char *)(void *)(a + (signed long int)32) >= (const unsigned char *)(const void *)&u + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer.10] line 28 same object violation in (const unsigned char *)(void *)(b + (signed long int)36) >= (const unsigned char *)(const void *)&t + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.4] line 28 pointer relation: dead object in (const unsigned char *)(void *)(a + (signed long int)32 + (signed long int)off): SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.5] line 28 pointer relation: pointer outside object bounds in (const unsigned char *)(void *)(a + (signed long int)32 + (signed long int)off): SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.6] line 28 pointer relation: dead object in (const unsigned char *)(const void *)&d + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.9] line 28 pointer relation: dead object in (const unsigned char *)(void *)(b + (signed long int)32): SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.10] line 28 pointer relation: dead object in (const unsigned char *)(const void *)&e + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.13] line 28 pointer relation: dead object in (const unsigned char *)(void *)(b + (signed long int)36): SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.14] line 28 pointer relation: dead object in (const unsigned char *)(const void *)&v + (signed long int)(__CPROVER_size_t)8: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.17] line 28 pointer relation: dead object in (const unsigned char *)(void *)(a + (signed long int)32): SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.18] line 28 pointer relation: dead object in (const unsigned char *)(const void *)&u + (signed long int)(__CPROVER_size_t)4: SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.21] line 28 pointer relation: dead object in (const unsigned char *)(void *)(b + (signed long int)36): SUCCESS
+[__builtin___memcpy_chk.pointer_arithmetic.22] line 28 pointer relation: dead object in (const unsigned char *)(const void *)&t + (signed long int)(__CPROVER_size_t)4: SUCCESS
+
+h.c function address
+[address.overflow.1] line 49 arithmetic overflow on signed - in old - a: SUCCESS
+[address.overflow.2] line 49 arithmetic overflow on signed - in now - b: SUCCESS
+[address.assertion.1] line 50 assertion old+(int32_t)(uint32_t)(a-old)==a: SUCCESS
+[address.overflow.3] line 50 arithmetic overflow on signed - in a - old: SUCCESS
+[address.overflow.4] line 50 arithmetic overflow on signed + in old + (signed long int)(int32_t)(uint32_t)(a - old): SUCCESS
+[address.assertion.2] line 51 assertion now+(int32_t)(uint32_t)(b-now)==b: SUCCESS
+[address.overflow.5] line 51 arithmetic overflow on signed - in b - now: SUCCESS
+[address.overflow.6] line 51 arithmetic overflow on signed + in now + (signed long int)(int32_t)(uint32_t)(b - now): SUCCESS
+
+h.c function check
+[check.overflow.1] line 60 arithmetic overflow on signed * in v * (signed long int)2: SUCCESS
+[check.overflow.2] line 61 arithmetic overflow on signed + in (signed int)n + 1: SUCCESS
+[check.overflow.3] line 62 arithmetic overflow on signed unary minus in -((int32_t)((unsigned int)32 + off)): SUCCESS
+[check.precondition_instance.1] line 63 memcpy src/dst overlap: SUCCESS
+[check.precondition_instance.2] line 63 memcpy source region readable: SUCCESS
+[check.precondition_instance.3] line 63 memcpy destination region writeable: SUCCESS
+[check.precondition_instance.4] line 63 memcpy src/dst overlap: SUCCESS
+[check.precondition_instance.5] line 63 memcpy source region readable: SUCCESS
+[check.precondition_instance.6] line 63 memcpy destination region writeable: SUCCESS
+[check.array_bounds.1] line 66 array 'b' lower bound in b[(signed long int)(37 + i)]: SUCCESS
+[check.array_bounds.2] line 66 array 'b' upper bound in b[(signed long int)(37 + i)]: SUCCESS
+[check.array_bounds.3] line 66 array 'a' lower bound in a[(signed long int)(33 + i)]: SUCCESS
+[check.array_bounds.4] line 66 array 'a' upper bound in a[(signed long int)(33 + i)]: SUCCESS
+[check.overflow.4] line 66 arithmetic overflow on signed + in 37 + i: SUCCESS
+[check.overflow.5] line 66 arithmetic overflow on signed + in 33 + i: SUCCESS
+[check.overflow.6] line 66 arithmetic overflow on signed + in i + 1: SUCCESS
+[check.unwind.0] line 66 unwinding assertion loop 0: SUCCESS
+[check.array_bounds.5] line 67 array 'a' lower bound in a[(signed long int)(33 + i)]: SUCCESS
+[check.array_bounds.6] line 67 array 'a' upper bound in a[(signed long int)(33 + i)]: SUCCESS
+[check.array_bounds.7] line 67 array 'b' lower bound in b[(signed long int)(37 + i)]: SUCCESS
+[check.array_bounds.8] line 67 array 'b' upper bound in b[(signed long int)(37 + i)]: SUCCESS
+[check.assertion.1] line 67 assertion a[33+i]==b[37+i]: SUCCESS
+[check.overflow.7] line 67 arithmetic overflow on signed + in 33 + i: SUCCESS
+[check.overflow.8] line 67 arithmetic overflow on signed + in 37 + i: SUCCESS
+[check.overflow.9] line 67 arithmetic overflow on signed + in i + 1: SUCCESS
+[check.unwind.1] line 67 unwinding assertion loop 1: SUCCESS
+[check.precondition_instance.7] line 72 memcpy src/dst overlap: SUCCESS
+[check.precondition_instance.8] line 72 memcpy source region readable: SUCCESS
+[check.precondition_instance.9] line 72 memcpy destination region writeable: SUCCESS
+[check.precondition_instance.10] line 75 memcpy src/dst overlap: SUCCESS
+[check.precondition_instance.11] line 75 memcpy source region readable: SUCCESS
+[check.precondition_instance.12] line 75 memcpy destination region writeable: SUCCESS
+[check.precondition_instance.13] line 75 memcpy src/dst overlap: SUCCESS
+[check.precondition_instance.14] line 75 memcpy source region readable: SUCCESS
+[check.precondition_instance.15] line 75 memcpy destination region writeable: SUCCESS
+[check.overflow.10] line 77 arithmetic overflow on signed + in (signed int)n + (signed int)sym: SUCCESS
+[check.overflow.11] line 77 arithmetic overflow on signed + in (signed long int)((signed int)n + (signed int)sym) + pass: SUCCESS
+[check.overflow.12] line 77 arithmetic overflow on signed + in (signed long int)1 + (kids != 0 ? child : (signed long int)0): SUCCESS
+[check.overflow.13] line 78 arithmetic overflow on signed - in 9223372036854775807ll - contribution: SUCCESS
+[check.overflow.14] line 79 arithmetic overflow on signed + in ((signed int)tag == 0 ? (signed long int)((signed int)n + (signed int)sym) + pass : ((signed int)tag == 1 ? v ^ pass : (signed long int)1 + (kids != 0 ? child : (signed long int)0))) + (has != 0 ? tail : (signed long int)0): SUCCESS
+[check.assertion.2] line 82 assertion x==expect: SUCCESS
+[check.assertion.3] line 85 assertion calls==2: SUCCESS
+[check.assertion.4] line 85 assertion y==expect&&x==y: SUCCESS
+
+h.c function cursor
+[cursor.assertion.1] line 42 assertion gl.pos_g==0&&gl.text_g.base[gl.pos_g]==b: SUCCESS
+[cursor.pointer_dereference.1] line 42 dereference failure: pointer NULL in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.2] line 42 dereference failure: pointer invalid in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.3] line 42 dereference failure: deallocated dynamic object in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.4] line 42 dereference failure: dead object in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.5] line 42 dereference failure: pointer outside object bounds in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.6] line 42 dereference failure: invalid integer address in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.7] line 43 dereference failure: pointer NULL in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.8] line 43 dereference failure: pointer invalid in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.9] line 43 dereference failure: deallocated dynamic object in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.10] line 43 dereference failure: dead object in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.11] line 43 dereference failure: pointer outside object bounds in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.pointer_dereference.12] line 43 dereference failure: invalid integer address in gl.text_g.base[gl.pos_g]: SUCCESS
+[cursor.assertion.2] line 44 assertion (c==40?1:c>=48&&c<=57?2:3)==(b==40?1:b>=48&&b<=57?2:3): SUCCESS
+
+h.c function walk_chain_g
+[walk_chain_g.assertion.1] line 24 assertion p==pass: SUCCESS
+[walk_chain_g.assertion.2] line 25 assertion x==first: SUCCESS
+[walk_chain_g.overflow.1] line 25 arithmetic overflow on signed + in calls + 1: SUCCESS
+[walk_chain_g.assertion.3] line 26 assertion x==next: SUCCESS
+
+** 0 of 374 failed (1 iterations)
+VERIFICATION SUCCESSFUL
