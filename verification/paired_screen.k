@@ -20,16 +20,17 @@ fn index_field(s: u8[:], expected: i64) -> bool {
     return ok && n == expected;
 }
 
-// Each roster has two K builds first, then all Rust controls. The raw
+// Each roster has its K builds first, then all Rust controls. The raw
 // compare.k schedule rotates through five complete cycles after warmup.
-fn replay_pairs(path: const u8[:], roster: const u8[:]) {
+fn replay_pairs(path: const u8[:], roster: const u8[:], k_count: i64 = 2, fixed: i64 = -1) {
     seed = 3419;
     let names = split(roster, ' ');
     var data: u8[>..] = [];
     require_row(read_file(path, data), 0);
     let lines = split(data[..], '\n');
     let count = names.len;
-    require_row(count == 8 || count == 10, 0);
+    require_row((k_count == 2 && (count == 8 || count == 10)) || (k_count == 3 && count == 6), 0);
+    require_row(fixed >= -1 && fixed < k_count, 0);
     let rounds = count * 5;
     let rows = count * rounds;
     require_row(lines.len == rows + 1 && lines[rows].len == 0, rows + 1);
@@ -58,7 +59,8 @@ fn replay_pairs(path: const u8[:], roster: const u8[:]) {
             sort(copy[..rounds]);
             let ms = (copy[rounds / 2 - 1] + copy[rounds / 2]) * 0.5;
             if draw == 0 { print(names[id], ",", ms); }
-            if id < 2 {
+            if id < k_count {
+                if fixed >= 0 && fixed != id { continue; }
                 if k == 0.0 || ms < k { k = ms; }
             } else if rust == 0.0 || ms < rust { rust = ms; }
         }
