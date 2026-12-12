@@ -259,7 +259,7 @@ fn main() {
     let portable = extras.len == 0;
     csv.append("case,N,round,slot,variant,ms,sha256\n");
     while phase < 4 {
-        let n = linux_medium(empty[..], true, portable, false, false) - 1;
+        let n = linux_medium(empty[..], true, portable, false, 13) - 1;
         if n == 0 { fail("unknown case", only[..]); }
         if phase == 0 { save("inputs.csv", inputs[..]); }
         if phase == 2 {
