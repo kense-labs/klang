@@ -24,6 +24,65 @@ var lower_above_one = 0;
 var upper_below_one = 0;
 var output_dir: u8[>..] = [];
 
+// The expanded roster drives all three replays in the same order.
+let PLATFORM_CASES = 16;
+var platform = -1;
+var ratios: f64[PLATFORM_CASES][3] = [[0.0; PLATFORM_CASES]; 3];
+var uncertain: bool[PLATFORM_CASES] = [false; PLATFORM_CASES];
+var labels: u8[>..] = [];
+
+fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:]) {
+    let paths = [mac, linux, windows];
+    extended = true;
+    matched_linux = true;
+    var hashes: u8[>..] = [];
+    for p in 3 {
+        platform = p;
+        cases = 0;
+        seed = 3419;
+        var input: u8[>..] = [];
+        if !read_file(paths[p], input) { exit(2); }
+        var digest: u8[>..] = [];
+        sh_sha256_hex(input[..], digest);
+        if digest.len != 64 { exit(2); }
+        for j in p {
+            if hashes[j * 64..j * 64 + 64] == digest[..] {
+                print("duplicate timing data");
+                exit(2);
+            }
+        }
+        hashes.append(digest[..]);
+        let lines = split(input[..], '\n');
+        require_row(lines.len == 5882 && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
+        let end = linux_medium(lines, true, false, false, 14, true);
+        require_row(end + 1 == lines.len && lines[end].len == 0 && cases == PLATFORM_CASES, end);
+    }
+    let names = split(labels[..], ',');
+    var failures = 0;
+    var pending = 0;
+    print("case,macOS,Linux,Windows,spread,slower,over_limit,retest");
+    for i in PLATFORM_CASES {
+        let a = ratios[0][i];
+        let b = ratios[1][i];
+        let c = ratios[2][i];
+        var lo = a;
+        var hi = a;
+        if b < lo { lo = b; }
+        if c < lo { lo = c; }
+        if b > hi { hi = b; }
+        if c > hi { hi = c; }
+        let span = hi / lo;
+        let slower = lo < 1.0;
+        let wide = span > 1.10;
+        if slower || wide { failures++; }
+        if uncertain[i] { pending++; }
+        print(names[i], ",", a, ",", b, ",", c, ",", span - 1.0, ",", slower, ",", wide, ",", uncertain[i]);
+    }
+    print("failed ", failures, "/16, retest ", pending, "/16");
+    if failures > 0 { exit(1); }
+    if pending > 0 { exit(3); }
+}
+
 // Reuse the fixed Linux roster and digests, independently of any timing CSV.
 fn check_output(dir: const u8[:], name: const u8[:], expected: const u8[:]) {
     var path: u8[>..] = [];
@@ -151,6 +210,14 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     if extended { sort(samples[..]); }
     let ratio = best_rust / best_k;
     require_row(is_finite(ratio) && ratio > 0.0, pos);
+    if platform >= 0 {
+        require_row(cases < PLATFORM_CASES, pos);
+        ratios[platform][cases] = ratio;
+        if samples[49] <= 1.0 && samples[1949] >= 1.0 { uncertain[cases] = true; }
+        if platform == 0 { labels.append(workload); labels.push(','); }
+        cases++;
+        return pos;
+    }
     if workload != "nbody" {
         log_sum += log(ratio);
         cases++;
@@ -171,6 +238,10 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 
 fn main() {
     let argv = args();
+    if argv.len == 5 && argv[1] == "--platforms" {
+        platform_check(argv[2][..], argv[3][..], argv[4][..]);
+        return;
+    }
     if argv.len == 3 && argv[1] == "--linux-outputs" {
         if argv[2].len == 0 { exit(2); }
         output_dir.append(argv[2]);

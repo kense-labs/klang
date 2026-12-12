@@ -88,3 +88,13 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 去掉 --only sum 可跑完整仓库内名单，校验时改用 portable.csv。Windows 和 Linux 的成绩应分开分析。MSVC 后端使用 /O2 /Oi /Ot 和 /GL，当前不会把 --cpu=native 转换为机器专用的 /arch 选项。Rust 使用 target-cpu=native。记录实际工具链版本、负载及输入清单。
 
 在 Windows 使用 Clang 做原生 LTO 对照时，把 clang.exe 和 lld-link.exe 所在目录加入当前命令窗口的 PATH，设置 `set "K_CC=clang"`。[自动链接选择](../../verification/windows-lto/README.md)已用 LLVM 22.1.8 实测。
+
+## 三平台联合验收
+
+用同一扩展名单在 macOS、Linux、Windows 分别运行，核对 inputs.csv 完全一致后，按顺序传入三个 ffd7a64.csv。参数 --linux-ffd7a64 指定历史候选名单，可在三个系统上使用。不要混入其他规模或仅单项复测的数据。
+
+```sh
+"$dir/check" --platforms mac/ffd7a64.csv linux/ffd7a64.csv windows/ffd7a64.csv
+```
+
+每项要求三平台 K 中位数均不慢于各自最快 Rust，且最大 Rust/K 与最小 Rust/K 的商不超过 1.10。区间包含 1 的项另列为待复测。详见[验收规则及验证](../../verification/platforms/README.md)。
