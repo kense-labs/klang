@@ -40,6 +40,32 @@ fn main() {
     var old = str(""); assert(cwd(old) && make_dir(root) && chdir(root));
     defer { assert(chdir(old)); clean(root); }
     var base = str(""); assert(cwd(base)); let home = str(base, "/home"); assert(setenv("K_HOME", home));
+    assert(make_dir("initialized"));
+    check("initialized", "init");
+    assert(file_exists("initialized/k.kcl"));
+    check("initialized", "lock\0--offline");
+    check("initialized", "run\0--locked\0--offline", "Hello");
+    put("standalone.k", "import std; fn main(){print(\"single file\");}");
+    check(".", "run\0standalone.k", "single file");
+    put("legacy.k", "import std; import initialized from \"./initialized\"; fn main(){print(\"legacy\");}");
+    put("initialized/initialized.k", "namespace initialized; fn value()->i64{return 42;}");
+    check(".", "run\0legacy.k", "legacy");
+    assert(make_dir("empty-tests"));
+    let bare = "package { name=\"example-app\" version=\"1.0.0\" }";
+    put("empty-tests/k.kcl", bare);
+    reject("empty-tests", "test\0--locked", "missing k.lock");
+    check("empty-tests", "lock\0--offline");
+    check("empty-tests", "test\0--locked\0--offline", "0 passed");
+    assert(append_file("empty-tests/k.kcl", "\n"));
+    reject("empty-tests", "test\0--locked\0--list\0.", "differs");
+    let stable = get("empty-tests/k.lock");
+    for broken in ["package { name=\"../bad\" version=\"1.0.0\" }",
+                   "package { name=\"demo\" version=\"1.0.0\" } build { entry=\"../other/main.k\" }",
+                   "package { name=\"demo\" version=\"1.0.0\" } test { directory=\"../other\" }"] {
+        put("empty-tests/k.kcl", broken);
+        reject("empty-tests", "lock", "invalid");
+        let after_error = get("empty-tests/k.lock"); assert(stable[..] == after_error[..]);
+    }
     check(".", "new\0app"); check(".", "new\0--lib\0lib");
     reject("app", "install\0--locked", "missing k.lock");
     check("app", "add\0--path\0../lib"); reject("app", "add\0--path\0../lib", "already exists");
@@ -60,6 +86,18 @@ fn main() {
     put("lib/k.kcl", "package {name=\"lib\" version=\"0.1.1\"} build { entry=\"lib.k\" output=\"build\" }");
     check("lib", "git\0-c\0user.name=fixture\0-c\0user.email=test@example.org\0commit\0-qam\0two");
     check("lib", "git\0tag\0v0.1.1");
+    check("lib", "git\0branch\00.1.0");
+    assert(make_dir("typed"));
+    let prefix = str("package { name=\"typed\" version=\"1.0.0\" } dependencies {lib={git=\"file://", base, "/lib\" ");
+    let release = str(prefix, "version=\"0.1.0\"}}");
+    let named = str(prefix, "ref=\"0.1.0\"}}");
+    put("typed/k.kcl", release); check("typed", "lock"); check("typed", "tree", "typed -> lib 0.1.0");
+    put("typed/k.kcl", named);
+    reject("typed", "lock\0--offline", "missing lock");
+    check("typed", "lock"); check("typed", "tree", "typed -> lib 0.1.1");
+    put("typed/k.kcl", release);
+    reject("typed", "lock\0--offline", "missing lock");
+    check("typed", "lock"); check("typed", "tree", "typed -> lib 0.1.0");
     assert(make_dir("bridge"));
     put("bridge/bridge.k", "namespace bridge; import lib; fn answer()->i64{return lib::add(20,22);}");
     let other = str("package {name=\"bridge\" version=\"1.0.0\"} dependencies {lib={git=\"file://", base, "/lib\" version=\"=0.1.0\"}}");
@@ -83,6 +121,14 @@ fn main() {
         }
     }
     assert(exercised);
+    let trace = str(base, "/git.trace");
+    assert(setenv("GIT_TRACE", trace));
+    check("app", "install\0--offline\0--locked");
+    let fresh = str(base, "/cold");
+    assert(setenv("K_HOME", fresh));
+    reject("app", "install\0--offline\0--locked", "--offline");
+    assert(!file_exists(trace));
+    assert(setenv("K_HOME", home) && unsetenv("GIT_TRACE"));
     check("app", "vendor"); check("app", "update\0--deps");
     let head = get("app/k.lock"); assert(head[..] != pinned[..]);
     var bad = str(head); let tag = find(bad, "\t0.1.0\t"); assert(tag >= 0); bad[tag + 1] = '9'; put("app/k.lock", bad);

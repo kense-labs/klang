@@ -1,23 +1,23 @@
 ------------------------------- MODULE Flow -------------------------------
 EXTENDS Naturals, FiniteSets
 CONSTANTS Writers, Attempts
-\* sync: e1edab4506cf0adfddcc5bd1a3bcbcc9244ad752
-\* anchor pc: src/k/project_graph.k:335-373@e1edab4
+\* sync: 11bfdee1ebfa5745b1088c1eece78265cbf55336
+\* anchor pc: src/k/project_graph.k:337-375@11bfdee
 \* anchor left: model-only — bounded invocations per writer
-\* anchor version: src/k/project_graph.k:363-370@e1edab4
-\* anchor snapshot: src/k/project_graph.k:222-226@e1edab4
-\* anchor disk: src/k/project_graph.k:342-346@e1edab4
+\* anchor version: src/k/project_graph.k:365-372@11bfdee
+\* anchor snapshot: src/k/project_graph.k:224-228@11bfdee
+\* anchor disk: src/k/project_graph.k:344-348@11bfdee
 \* anchor stale: model-only — record a stale replacement at publication time
 \* anchor leak: model-only — remember a network request in offline mode
 \* anchor bad: model-only — record acceptance of invalid strict input
-\* anchor Acquire: src/k/project_graph.k:337-341@e1edab4
-\* anchor Resolve: src/k/project_graph.k:348-356@e1edab4
-\* anchor Stage: src/runtime/runtime_os.h:797-818@e1edab4
-\* anchor Publish: src/k/project_graph.k:360-373@e1edab4
-\* anchor Abort: src/k/project_graph.k:341@e1edab4
+\* anchor Acquire: src/k/project_graph.k:339-343@11bfdee
+\* anchor Resolve: src/k/project_graph.k:350-358@11bfdee
+\* anchor Stage: src/runtime/runtime_os.h:797-818@11bfdee
+\* anchor Publish: src/k/project_graph.k:362-375@11bfdee
+\* anchor Abort: src/k/project_graph.k:343@11bfdee
 \* anchor Change: model-only — one external edit before the final snapshot check
-\* anchor Replay: src/k/project_graph.k:148-174@e1edab4
-\* anchor Replay: src/k/project_graph.k:342-347@e1edab4
+\* anchor Replay: src/k/project_graph.k:149-175@11bfdee
+\* anchor Replay: src/k/project_graph.k:344-349@11bfdee
 VARIABLES pc, left, version, snapshot, disk, stale, leak, bad
 W == 1..Writers
 Busy == {i \in W : pc[i] # "idle"}
