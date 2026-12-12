@@ -1,4 +1,4 @@
-// Replay 0ac0f59 or use --extended for the 1e56137 roster. The roster is independent of the
+// Replay 0ac0f59, --extended (1e56137) or --07922e1. The roster is independent of the
 // measured rows, so a missing build or an entire missing case fails too.
 // The input is the experiment's unquoted ASCII CSV with LF line endings.
 import std;
@@ -9,6 +9,8 @@ var log_sum = 0.0;
 var wins = 0;
 var cases = 0;
 let B = 2000;
+let MAX_BUILDS = 14;
+let MAX_ROUNDS = 42;
 var resampled_logs: f64[B] = [0.0; B];
 var seed: u64 = 3419;
 var extended = false;
@@ -37,12 +39,12 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     let names = split(roster, ' ');
     let count = names.len;
     let rounds = ((30 + count - 1) / count) * count;
-    require_row(count <= 9 && rounds <= 36 && rounds % 2 == 0, start + 1);
-    var times: f64[36][9] = [[0.0; 36]; 9];
-    var positions: i64[9][9] = [[0; 9]; 9];
+    require_row(count <= MAX_BUILDS && rounds <= MAX_ROUNDS, start + 1);
+    var times: f64[MAX_ROUNDS][MAX_BUILDS] = [[0.0; MAX_ROUNDS]; MAX_BUILDS];
+    var positions: i64[MAX_BUILDS][MAX_BUILDS] = [[0; MAX_BUILDS]; MAX_BUILDS];
     var pos = start;
     for round_no in rounds {
-        var seen: bool[9] = [false; 9];
+        var seen: bool[MAX_BUILDS] = [false; MAX_BUILDS];
         for slot in count {
             require_row(pos < lines.len, pos + 1);
             let row = split(lines[pos], ',');
@@ -70,16 +72,17 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     var best_rust = 0.0;
     let draws = if extended { B + 1 } else { 1 };
     for draw in draws {
-        var indices: i64[36] = [0; 36];
+        var indices: i64[MAX_ROUNDS] = [0; MAX_ROUNDS];
         for j in rounds { indices[j] = if draw == 0 { j } else { sample_index(rounds) }; }
         var k_min = 0.0;
         var rust_min = 0.0;
         for id in count {
-            var copy: f64[36] = [0.0; 36];
+            var copy: f64[MAX_ROUNDS] = [0.0; MAX_ROUNDS];
             for j in rounds { copy[j] = times[id][indices[j]]; }
             sort(copy[..rounds]);
             let mid = rounds / 2;
-            let t = copy[mid - 1] * 0.5 + copy[mid] * 0.5;
+            let t = if rounds % 2 == 1 { copy[mid] }
+                    else { copy[mid - 1] * 0.5 + copy[mid] * 0.5 };
             if names[id].starts_with("K/") {
                 if k_min == 0.0 || t < k_min { k_min = t; }
             } else {
@@ -114,7 +117,8 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 
 fn main() {
     let argv = args();
-    extended = argv.len == 3 && argv[2] == "--extended";
+    let packed = argv.len == 3 && argv[2] == "--07922e1";
+    extended = packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
     var input: u8[>..] = [];
     if !read_file(argv[1], input) { exit(2); }
@@ -125,7 +129,8 @@ fn main() {
         "K/sum.k fat/sum.rs thin/sum.rs",
         "c2c376232d4fec2dbccd9d43b90fc92947edf9248e59e8026043bdf75b5ee3ad");
     pos = check(lines, pos, "push", "1000000",
-        if extended { "K/push.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs" }
+        if packed { "K/push.k K/push_packed.k K/push_grouped.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs" }
+        else if extended { "K/push.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs" }
         else { "K/push.k fat/push.rs thin/push.rs" },
         "9bf79534e8ac9debd5868a3e9673ba35fb82be01640d66edf080f8f2f73a03d8");
     pos = check(lines, pos, "strlist", "200000",
@@ -172,11 +177,13 @@ fn main() {
         if extended { "K/blur.k K/blur_rows.k K/blur_four.k fat/blur_index.rs thin/blur_index.rs fat/blur_windows.rs thin/blur_windows.rs fat/blur_four.rs thin/blur_four.rs" }
         else { "K/blur.k K/blur_rows.k fat/blur_index.rs thin/blur_index.rs fat/blur_windows.rs thin/blur_windows.rs" },
         "d76e514f8f1ce0a558e0f896f74210ac08a937f7ce0df4d157156d2beb0c3268");
+    let orbits = if packed { "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs K/wave thin/wave.rs fat/wave.rs K/axis thin/axis.rs fat/axis.rs" }
+        else { "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs" };
     pos = check(lines, pos, "nbody", "500000",
-        "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs",
+        orbits,
         "7fee18aa4de449f07aa173bae7a37df103ff0317ed8055566e6f3c9358c09b2c");
     pos = check(lines, pos, "nbody", "5000000",
-        "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs",
+        orbits,
         "a209785651d3f855b56ffcac6bce1eda49dff67124f34418aedd4ddb91c384c8");
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     require_row(cases == 16, pos);
