@@ -1,0 +1,21 @@
+[main.assertion.1] line 13 L2 stop: SUCCESS
+[main.assertion.2] line 16 L2 batch: SUCCESS
+[main.assertion.3] line 19 L2 slots: SUCCESS
+[main.assertion.4] line 20 L2 adjacent: SUCCESS
+[main.assertion.5] line 24 L1 RNG: SUCCESS
+[main.assertion.6] line 25 L1 invalid: SUCCESS
+** 0 of 15 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 9/9 reached)
+x<<13 -> x<<12 [main.assertion.5] line 24 L1 RNG: FAILURE
+x>>40 -> x>>39 [main.assertion.6] line 25 L1 invalid: FAILURE
+pos+count -> pos+count-1 [main.assertion.2] line 16 L2 batch: FAILURE
+n-pos<width?n-pos:width -> width [main.assertion.2] line 16 L2 batch: FAILURE
+states: 110785 generated, 78017 distinct, 0 left on queue, depth 9
+actions (times enabled): Consume=41088 Done=32768 Generate=36928
+VERDICT: PASS
+reason: Invariant BatchOrder is violated.
+mutant: DenseBatch.tla:59 'Append(read,Head(pending))' -> 'Append(read,pending[Len(pending)])' : VIOLATION
+ABLE TO FAIL
+unsat
+unsat
