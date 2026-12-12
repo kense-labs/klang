@@ -235,3 +235,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 旧十二项 --push-write 数据使用 `--push-platforms MAC LINUX WINDOWS` 重放。两种名单独立验证。
+
+## LRU 滚动请求窗口
+
+`--lru-window RUST_DIR` 在原矩阵的 33 项 LRU 名单中追加一个纯 K 候选。外部对照源文件在[输入清单](lru-window-inputs.csv)中标为 temporary，按替换规模后的哈希检查。每平台预热三轮，正式轮换 34 轮，共 1156 条。先比较三平台 inputs.csv，再按固定顺序重放。
+
+```sh
+"$dir/run" "$dir/lru" "$k" --lru-window "$RUST_DIR" --blocking
+"$dir/check" "$dir/lru/partial.csv" --lru-window
+"$dir/check" --lru-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在单文件或三平台重放命令末尾添加 `--fixed` 可固定使用 lru_window.k，仍检查全部候选并重新选择最快 Rust。

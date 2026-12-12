@@ -81,6 +81,8 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
     pos = check(lines, pos, "lru", "8000000",
         if portable {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k"
+        } else if focus == "lru" {
+            "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs K/lru_tail.k fat/revheap.rs thin/revheap.rs fat/revlink.rs thin/revlink.rs K/lru_window.k"
         } else if expanded {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs K/lru_tail.k fat/revheap.rs thin/revheap.rs fat/revlink.rs thin/revlink.rs"
         } else if matched {

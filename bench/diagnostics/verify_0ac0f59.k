@@ -44,6 +44,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
     let single = selected.len > 0;
     let case_count = if single || staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
     let count = if staged { 51 }
+                else if focus == "lru" { 34 }
                 else if focus == "push-write" { 12 }
                 else if focus == "push" { 14 }
                 else if focus == "sexp-matched" { 11 }
@@ -279,6 +280,7 @@ fn main() {
     }
     if argv.len == 6 && argv[1] == "--scene-platforms" { select_scene(argv[5]); }
     if argv.len == 6 && argv[5] == "--fixed" {
+        if argv[1] == "--lru-platforms" { fixed_candidate.append("K/lru_window.k"); }
         if argv[1] == "--offset-platforms" { fixed_candidate.append("K/strlist_offsets.k"); }
         if argv[1] == "--records-platforms" { fixed_candidate.append("K/records_compact.k"); }
         if argv[1] == "--respond-platforms" { fixed_candidate.append("K/respond_reuse.k"); }
@@ -289,13 +291,14 @@ fn main() {
                          argv[1] == "--strlist-platforms" || argv[1] == "--offset-platforms" ||
                          argv[1] == "--calc-platforms" || argv[1] == "--scene-platforms" || argv[1] == "--sexp-platforms" || argv[1] == "--sexp-matched-platforms" ||
                          argv[1] == "--respond-platforms" || argv[1] == "--records-platforms" ||
-                         argv[1] == "--push-platforms" || argv[1] == "--push-split-platforms")) {
+                         argv[1] == "--push-platforms" || argv[1] == "--push-split-platforms" || argv[1] == "--lru-platforms")) {
         platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms",
                        if argv[1] == "--strlist-platforms" { 6 } else if argv[1] == "--offset-platforms" { 7 } else { 5 },
                        if argv[1] == "--scene-platforms" { "scene" } else if argv[1] == "--sexp-platforms" { "sexp" }
                        else if argv[1] == "--sexp-matched-platforms" { "sexp-matched" }
                        else if argv[1] == "--respond-platforms" { "respond" }
                        else if argv[1] == "--records-platforms" { "records" }
+                       else if argv[1] == "--lru-platforms" { "lru" }
                        else if argv[1] == "--push-platforms" { "push-write" }
                        else if argv[1] == "--push-split-platforms" { "push" }
                        else if argv[1] == "--calc-platforms" { "calc" } else { "" });
@@ -319,6 +322,8 @@ fn main() {
     if list_count > 5 { selected.append("strlist"); }
     let fixed_scene = argv.len == 4 && argv[2] == "--scene-update";
     if fixed_scene { select_scene(argv[3]); }
+    let window = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--lru-window";
+    if window && argv.len == 4 { fixed_candidate.append("K/lru_window.k"); }
     let records = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--records-layout";
     if records && argv.len == 4 { fixed_candidate.append("K/records_compact.k"); }
     let reuse = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--respond-reuse";
@@ -330,6 +335,7 @@ fn main() {
     if fixed_calc { fixed_candidate.append("K/calc_table.k"); }
     let focus = if fixed_calc || (argv.len == 3 && argv[2] == "--calc-table") { "calc" }
                 else if argv.len == 3 && argv[2] == "--push-split" { "push" }
+                else if window { "lru" }
                 else if records { "records" }
                 else if reuse { "respond" }
                 else if matched_sexp { "sexp-matched" }
