@@ -2041,6 +2041,37 @@ fn cg_pin_debug_lines(src: const u8[:], out: u8[>..]&) {
     }
 }
 
+// Ordinary functions emit directly into the code stream. SIMD versions
+// share one assembled body, so only they need an intermediate buffer.
+fn cg_append_function_body(out: u8[>..]&) {
+    cg_out_s(out, cg_reset_debug_line());
+    out.append(g_cg_paramcopies[..]);
+    out.append(g_cg_e_buf2[..]);
+    var ti: i64 = 0;
+    while ti < g_cg_toporder.len {
+        if g_cg_plan_fnlocals[ti].len > 0 {
+            cg_out_s(out, "    uint8_t *");
+            cg_out_str(out, g_cg_plan_fnlocals[ti]);
+            cg_out_s(out, " = ");
+            cg_out_str(out, g_cg_toporder[ti]);
+            cg_out_s(out, "->top;\n");
+        }
+        ti += 1;
+    }
+    out.append(g_cg_plan_fnlens[..]);
+    var pbi: i64 = 0;
+    while pbi < g_cg_poolbases.len {
+        let pb = g_cg_poolbases[pbi];
+        cg_out_s(out, "    uint8_t *");
+        cg_out_str(out, pb.cname);
+        cg_out_s(out, " = ");
+        cg_out_str(out, g_cg_gnames[pb.pool_vid as i64]);
+        cg_out_s(out, ".base;\n");
+        pbi += 1;
+    }
+    out.append(g_cg_e_buf1[..]);
+}
+
 recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
@@ -2208,34 +2239,6 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
         g_cg_e_buf1.append(g_cg_e_buf3[..]);
     }
 
-    g_cg_e_buf3.clear();
-    cg_out_s(g_cg_e_buf3, cg_reset_debug_line());
-    g_cg_e_buf3.append(g_cg_paramcopies[..]);
-    g_cg_e_buf3.append(g_cg_e_buf2[..]);
-    var ti: i64 = 0;
-    while ti < g_cg_toporder.len {
-        if g_cg_plan_fnlocals[ti].len > 0 {
-            cg_out_s(g_cg_e_buf3, "    uint8_t *");
-            cg_out_str(g_cg_e_buf3, g_cg_plan_fnlocals[ti]);
-            cg_out_s(g_cg_e_buf3, " = ");
-            cg_out_str(g_cg_e_buf3, g_cg_toporder[ti]);
-            cg_out_s(g_cg_e_buf3, "->top;\n");
-        }
-        ti += 1;
-    }
-    g_cg_e_buf3.append(g_cg_plan_fnlens[..]);
-    var pbi: i64 = 0;
-    while pbi < g_cg_poolbases.len {
-        let pb = g_cg_poolbases[pbi];
-        cg_out_s(g_cg_e_buf3, "    uint8_t *");
-        cg_out_str(g_cg_e_buf3, pb.cname);
-        cg_out_s(g_cg_e_buf3, " = ");
-        cg_out_str(g_cg_e_buf3, g_cg_gnames[pb.pool_vid as i64]);
-        cg_out_s(g_cg_e_buf3, ".base;\n");
-        pbi += 1;
-    }
-    g_cg_e_buf3.append(g_cg_e_buf1[..]);
-
     let name = if g_cg_tf_active { g_cg_tf_poll_body }
                else if er { g_cg_ername[sp_id as i64] }
                else { info.cname };
@@ -2244,6 +2247,8 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
     g_cg_spectext_names.push(name);
     let begin_pos = g_cg_code.len;
     if (sf.flags & FNF_SIMD) != 0 {
+        g_cg_e_buf3.clear();
+        cg_append_function_body(g_cg_e_buf3);
         cg_emit_simd_versions(sp_id, name, params, g_cg_e_buf3[..]);
     } else {
         cg_out_str(g_cg_code, cg_line_directive(sf.fileidx, sf.line));
@@ -2255,7 +2260,7 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
         cg_out_c(g_cg_code, '(');
         cg_out_str(g_cg_code, params);
         cg_out_s(g_cg_code, ") {\n");
-        g_cg_code.append(g_cg_e_buf3[..]);
+        cg_append_function_body(g_cg_code);
         cg_out_s(g_cg_code, "}\n");
         cg_out_s(g_cg_code, cg_reset_debug_line());
         cg_out_c(g_cg_code, '\n');

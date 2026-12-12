@@ -2859,12 +2859,6 @@ struct CgTfOpEntry_g {
     CgStr_g name_g;
 };
 
-typedef struct CgPoolBase_g CgPoolBase_g;
-struct CgPoolBase_g {
-    uint32_t pool_vid_g;
-    CgStr_g cname_g;
-};
-
 typedef struct CgScope_g CgScope_g;
 struct CgScope_g {
     uint8_t kind_g;
@@ -2889,6 +2883,12 @@ typedef struct CgFillEntry_g CgFillEntry_g;
 struct CgFillEntry_g {
     uint32_t nid_g;
     CgLoc_g loc_g;
+};
+
+typedef struct CgPoolBase_g CgPoolBase_g;
+struct CgPoolBase_g {
+    uint32_t pool_vid_g;
+    CgStr_g cname_g;
 };
 
 typedef struct CgFieldView_g CgFieldView_g;
