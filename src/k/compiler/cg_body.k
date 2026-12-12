@@ -13284,6 +13284,23 @@ recursive fn cg_node_x(nid: u32) -> CgStr {
             cg_l1("}");
             return res;
         }
+        // For nonnegative i64 positions, len - pos < n means the last
+        // required index is outside the slice. The unsigned sum fits even
+        // when pos and n both equal INT64_MAX.
+        if op == TK_LT && cg_node_nonneg(nid) && g_ast_nodes[n.b as i64].kind == NK_INTLIT {
+            let sub = g_ast_nodes[n.a as i64];
+            let amount = g_ast_i64s[g_ast_nodes[n.b as i64].a as i64];
+            if sub.kind == NK_BINARY && sub.op == TK_MINUS && amount > 0 {
+                let length = cg_gen_val(sub.a);
+                let pos = cg_gen_val(sub.b);
+                let off = cg_str_begin();
+                cg_str_push_s("((uint64_t)("); cg_str_push_str(pos);
+                cg_str_push_s(") + "); cg_str_push_i64(amount - 1);
+                cg_str_push_s("ULL >= (uint64_t)("); cg_str_push_str(length);
+                cg_str_push_s("))");
+                return cg_str_end(off);
+            }
+        }
         if op == TK_ANDAND || op == TK_OROR {
             let l = cg_gen_truth(n.a);
             let tv = cg_t();

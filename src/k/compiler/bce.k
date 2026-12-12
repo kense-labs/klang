@@ -1558,6 +1558,21 @@ recursive fn bce_walk(nid: u32) -> bool {
         let gen = g_bce_nextgen;
         let _ = bce_walk(n.b);
         if g_bce_mode != BM_KILLS && g_bce_nextgen != gen { bce_mark_effectful(nid); }
+        if n.op == TK_LT && g_bce_mode == BM_JUDGE && !g_bce_probing &&
+           g_ast_nodes[n.b as i64].kind == NK_INTLIT && !bce_is_effectful(nid) {
+            // The length and index must be simple reads. Do not use a
+            // nonnegative fact from a speculative or effectful expression.
+            let sub = g_ast_nodes[n.a as i64];
+            if sub.kind == NK_BINARY && sub.op == TK_MINUS &&
+               sub.a < g_tc_nbi.len && g_tc_nbi[sub.a as i64] == B_LEN &&
+               g_ast_nodes[sub.a as i64].kind == NK_DOT &&
+               g_ast_nodes[g_ast_nodes[sub.a as i64].a as i64].kind == NK_IDENT &&
+               g_ast_nodes[sub.b as i64].kind == NK_IDENT &&
+               bce_node_ty(sub.b) == g_tc_prim_ints[IS_I64 as i64] &&
+               bce_node_ty(n.a) == g_tc_prim_ints[IS_I64 as i64] && bce_nonneg(sub.b) {
+                g_bce_nonneg[nid as i64] = 1;
+            }
+        }
         if n.op == TK_DIV || n.op == TK_MOD || n.op == TK_SHR { bce_judge_unsigned(nid); }
         return true;
     }
