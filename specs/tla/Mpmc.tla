@@ -1,17 +1,17 @@
 ---- MODULE Mpmc ----
-\* sync: 5fec190e41ba
+\* sync: 572706ed1c34
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANT C, Limit
 W == {1,2}
 R == {3,4}
 All == W \cup R
-\* anchor owners: stdlib/mpmc.k:53@5fec190e41ba
-\* anchor head: stdlib/mpmc.k:69@5fec190e41ba
-\* anchor count: stdlib/mpmc.k:49@5fec190e41ba
-\* anchor slots: stdlib/mpmc.k:54@5fec190e41ba
-\* anchor closed: stdlib/mpmc.k:85@5fec190e41ba
-\* anchor exited: bench/diagnostics/mpmc_stress.k:42-44@5fec190e41ba
-\* anchor freed: stdlib/mpmc.k:39@5fec190e41ba
+\* anchor owners: stdlib/mpmc.k:76@572706ed1c34
+\* anchor head: stdlib/mpmc.k:96@572706ed1c34
+\* anchor count: stdlib/mpmc.k:72@572706ed1c34
+\* anchor slots: stdlib/mpmc.k:77@572706ed1c34
+\* anchor closed: stdlib/mpmc.k:112@572706ed1c34
+\* anchor exited: bench/diagnostics/mpmc_stress.k:42-44@572706ed1c34
+\* anchor freed: stdlib/mpmc.k:58@572706ed1c34
 \* anchor sent: model-only — sequence number allocated at commit
 \* anchor taken: model-only — history of committed receives
 \* anchor seal: model-only — accepted sequence at close
@@ -28,39 +28,39 @@ TailIndex == (head + count) % C
 Can(i) == IF i \in W THEN ~closed /\ count < C /\ sent < Limit ELSE count > 0
 \* Successful CAS compares every field. Even after a wrap the slot is
 \* derived solely from the matching word. Failed probes can only retry.
-\* anchor Acquire: stdlib/mpmc.k:46-53@5fec190e41ba
+\* anchor Acquire: stdlib/mpmc.k:65-76@572706ed1c34
 Acquire == \E i \in All \ exited :
     /\ owners = {} /\ Can(i)
     /\ owners' = owners \cup {i}
     /\ UNCHANGED <<head,count,slots,closed,exited,freed,sent,taken,seal,conflict,changed>>
-\* anchor Retry: stdlib/mpmc.k:72@5fec190e41ba
+\* anchor Retry: stdlib/mpmc.k:99@572706ed1c34
 Retry == /\ exited # All
          /\ UNCHANGED queue
          /\ changed' = (changed \/ queue' # queue)
          /\ UNCHANGED <<exited,freed,sent,taken,seal,conflict>>
-\* anchor Publish: stdlib/mpmc.k:54-55@5fec190e41ba
+\* anchor Publish: stdlib/mpmc.k:77-78@572706ed1c34
 Publish == /\ owners \cap W # {}
            /\ conflict' = (conflict \/ slots[TailIndex] # 0)
            /\ slots' = [slots EXCEPT ![TailIndex] = sent+1]
            /\ sent' = sent+1 /\ count' = count+1 /\ owners' = {}
            /\ UNCHANGED <<head,closed,exited,freed,taken,seal,changed>>
 \* Zero marks retired storage in the model only.
-\* anchor Retire: stdlib/mpmc.k:69-74@5fec190e41ba
+\* anchor Retire: stdlib/mpmc.k:96-101@572706ed1c34
 Retire == /\ owners \cap R # {}
           /\ taken' = Append(taken,slots[head])
           /\ slots' = [slots EXCEPT ![head] = 0]
           /\ head' = (head+1) % C /\ count' = count-1 /\ owners' = {}
           /\ UNCHANGED <<closed,exited,freed,sent,seal,conflict,changed>>
-\* anchor Close: stdlib/mpmc.k:83-85@5fec190e41ba
+\* anchor Close: stdlib/mpmc.k:110-112@572706ed1c34
 Close == /\ ~closed /\ owners = {}
          /\ closed' = TRUE /\ seal' = sent
          /\ UNCHANGED <<owners,head,count,slots,exited,freed,sent,taken,conflict,changed>>
-\* anchor Exit: bench/diagnostics/mpmc_stress.k:42-44@5fec190e41ba
+\* anchor Exit: bench/diagnostics/mpmc_stress.k:42-44@572706ed1c34
 Exit == \E i \in All \ exited :
     /\ closed /\ i \notin owners /\ (i \in W \/ count = 0)
     /\ exited' = exited \cup {i}
     /\ UNCHANGED <<queue,freed,sent,taken,seal,conflict,changed>>
-\* anchor Release: bench/diagnostics/mpmc_stress.k:32@5fec190e41ba
+\* anchor Release: bench/diagnostics/mpmc_stress.k:32@572706ed1c34
 Release == /\ exited = All /\ ~freed /\ freed' = TRUE
            /\ UNCHANGED <<queue,exited,sent,taken,seal,conflict,changed>>
 \* anchor Done: model-only — terminal stutter

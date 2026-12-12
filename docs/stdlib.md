@@ -1438,7 +1438,7 @@ fn mpmc::release(q: mpmc::Ring)
 
 A bounded i64 FIFO for native OS threads with multiple producers and consumers. Use Clang, GCC or MSVC with real sequentially consistent atomics. The TinyCC fallback is unsuitable. A capacity outside 1..268435454 or failed allocation yields a zero address. Sending and receiving return status 1 on success, 0 to retry (including contention), and −1 for an invalid zero handle or closed endpoint. A closed queue remains readable until drained. Only use the returned value for status 1.
 
-Any thread may close. Close is idempotent and may spin until the current owner publishes. Polling consumes CPU and there is no fairness guarantee. Copies borrow the same raw allocation. Never edit the handle, release exactly once after joining all threads and never access a released copy. For cancellable tasks use channel instead.
+Any thread may close. Close is idempotent and may spin until the current owner publishes. Each ring reserves 128 extra bytes for alignment. On same-side contention a call can spin for up to 1024 clock probes, stopping when 12 microseconds have elapsed. Polling consumes CPU and there is no fairness guarantee. Copies borrow the same raw allocation. Never edit the handle, release exactly once after joining all threads and never access a released copy. For cancellable tasks use channel instead.
 
 ## channel
 
