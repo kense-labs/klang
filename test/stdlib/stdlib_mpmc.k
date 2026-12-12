@@ -8,16 +8,31 @@ fn check(cap: i64) {
     defer mpmc::release(q);
     let state = mpmc::state_address(q.address);
     assert(state % 128 == 0 && state >= q.address && state - q.address < 128);
-    // Single-threaded fixture. Both ownership tags must block both APIs.
-    let busy: i64[] = [mpmc::WRITING, mpmc::READING];
-    assert(busy[0] != busy[1]);
-    for tag in busy {
-        ffi::atomic_store_i64(state, tag);
-        assert(mpmc::try_send(q, 5) == 0);
-        let _, retry = mpmc::try_recv(q);
-        assert(retry == 0 && ffi::atomic_load_i64(state) == tag);
+    if cap >= mpmc::SPLIT {
+        let write_guard = state + mpmc::GUARD;
+        let read_guard = state + mpmc::READ_POS + mpmc::GUARD;
+        ffi::atomic_store_i64(read_guard, 1);
+        assert(mpmc::try_send(q, 13) == 1);
+        let _, blocked = mpmc::try_recv(q);
+        assert(blocked == 0);
+        ffi::atomic_store_i64(read_guard, 0);
+        ffi::atomic_store_i64(write_guard, 1);
+        assert(mpmc::try_send(q, 17) == 0);
+        let first, ok = mpmc::try_recv(q);
+        assert(ok == 1 && first == 13);
+        ffi::atomic_store_i64(write_guard, 0);
+    } else {
+        // Single-threaded fixture. Both ownership tags must block both APIs.
+        let busy: i64[] = [mpmc::WRITING, mpmc::READING];
+        assert(busy[0] != busy[1]);
+        for tag in busy {
+            ffi::atomic_store_i64(state, tag);
+            assert(mpmc::try_send(q, 5) == 0);
+            let _, retry = mpmc::try_recv(q);
+            assert(retry == 0 && ffi::atomic_load_i64(state) == tag);
+        }
+        ffi::atomic_store_i64(state, 0);
     }
-    ffi::atomic_store_i64(state, 0);
     let _, empty = mpmc::try_recv(q);
     assert(empty == 0);
     for i in cap { assert(mpmc::try_send(q, -1 - i) == 1); }
@@ -73,6 +88,10 @@ fn main() {
     check(1);
     check(2);
     check(7);
+    check(31);
+    check(32);
+    check(33);
     check(257);
+    check(1024);
     print(1);
 }
