@@ -47,3 +47,37 @@ done
 ```
 
 模型验证算术等价性。`test/codegen/byte_intervals.k` 独立穷举相同输入域，并以常量区间测试生成的分支。反例用例覆盖不同变量、倒置端点和带副作用的函数调用。模型没有验证整个编译器。
+
+## 顺序等待子任务时的结果栈
+
+`ResultStack.tla` 对应提交 `69fbc10`。同一个父任务按顺序直接等待子任务时，只保留一个空闲结果栈。符合条件的子任务返回单个变长结果，没有待执行的输入清理，也不持有类型擦除的输入任务。独立 join、并发组合器和多返回值继续使用各自的结果栈。
+
+初始化成功后，父任务把空闲栈移交给子任务。第一次没有空闲栈时，子任务在写入结果前申请栈。子任务挂起期间保留所有权。调用方在复制并推进目标栈顶后，才把原栈顶复位并取回所有权。父任务结束时释放空闲栈。复用减少了重复分配，但父任务在两次等待之间可能保留一个已使用过的栈的内存，直到自身结束。
+
+| 配置 | 最多初始化子任务数 | 不同状态 | 剩余状态 |
+|---|---:|---:|---:|
+| ResultStack.cfg | 2 | 18 | 0 |
+| ResultStackLarger.cfg | 3 | 26 | 0 |
+
+TLC 1.7.4 检查所有权互斥、复制后才回收、挂起期间保留栈、无重复释放和结束时无遗留栈。两组配置的每个动作都可达。Abort 表示已完成取消排空或失败清理。Finish 也覆盖首次等待前取消、两次等待间取消和子任务初始化失败。模型假设同步复制不被打断，不验证复制的字节内容、调度公平性或操作系统分配器。
+
+| 故意引入的错误 | 检出的性质 |
+|---|---|
+| 第 20 行交给子任务后父任务仍然持有栈 | Exclusive |
+| 第 37 行允许结果刚就绪就回收 | AfterCopy |
+| 第 24 行挂起时丢弃子任务持有的栈 | Preserved |
+| 第 44 行失败时对同一栈释放两次 | NoDoubleRelease |
+| 第 48 行父任务结束时遗漏释放 | NoLeak |
+
+```sh
+set -eu
+s="$SKILLS/skills/model-check-design/scripts"
+spec=specs/tla/ResultStack.tla
+bash "$s/anchors.sh" "$spec" --repo .
+bash "$s/freeze.sh" check "$spec"
+for cfg in ResultStack ResultStackLarger; do
+    bash "$s/model-check-design.sh" "$spec" --config "specs/tla/$cfg.cfg" --workers 1
+done
+```
+
+`test/codegen/async_variable_result.k` 交替等待大小不同的字节数组、结构体和枚举，检查较早返回的值仍然可读，并分别在父任务持有空闲栈和子任务挂起时取消。
