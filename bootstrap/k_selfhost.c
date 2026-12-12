@@ -622167,71 +622167,72 @@ static uint8_t sh_dap_find_lldb_dap_g_4005(void *override_path_g_data, int64_t o
     k_rref t50;
     sl_u8 t56;
     k_rref t57;
-    sl_u8 t63;
-    k_rref t64;
-    k_rref t65;
-    k_rref t66;
-    k_rhdr hos_g;
+    k_i64 t60;
+    sl_u8 t67;
+    k_rref t68;
+    k_rref t69;
     k_rref t70;
-    k_rref t71;
+    k_rhdr hos_g;
+    k_rref t74;
+    k_rref t75;
     sl_u8 a_g_2;
-    sl_u8 t77;
+    sl_u8 t81;
     sl_u8 b_g_2;
-    sl_u8 t80;
-    k_i64 t81;
+    sl_u8 t84;
+    k_i64 t85;
     k_rhdr argv_g;
     k_rhdr xc_out_g;
     k_i64 code_g;
     k_i64 flags_g;
-    sl_u8 t87;
-    k_rref t88;
-    k_i64 t89;
+    sl_u8 t91;
+    k_rref t92;
+    k_i64 t93;
     k_i64 a_g_3;
     k_i64 b_g_3;
-    sl_u8 t95;
-    k_i64 t96;
+    sl_u8 t99;
+    k_i64 t100;
     sl_u8 p_g_3;
-    k_i64 t107;
-    k_i64 t108;
+    k_i64 t111;
+    k_i64 t112;
     sl_u8 a_g_4;
     sl_u8 b_g_4;
-    k_i64 t118;
-    k_i64 t119;
-    sl_u8 t120;
-    sl_u8 t123;
-    sl_u8 t126;
-    k_rref t127;
-    k_rref t128;
-    k_rref t129;
-    sl_u8 t132;
+    k_i64 t122;
+    k_i64 t123;
+    sl_u8 t124;
+    sl_u8 t127;
+    sl_u8 t130;
+    k_rref t131;
+    k_rref t132;
     k_rref t133;
-    k_rref t134;
-    k_rref t135;
+    sl_u8 t136;
+    k_rref t137;
+    k_rref t138;
+    k_rref t139;
     sl_u8 cands_nul_g;
-    sl_u8 t139;
-    sl_u8 t140;
+    sl_u8 t143;
+    sl_u8 t144;
     k_i64 pos_g;
     k_i64 nul_g;
-    k_i64 t143;
+    k_i64 t147;
     sl_u8 p_g_4;
-    k_i64 t154;
-    k_i64 t155;
+    k_i64 t158;
+    k_i64 t159;
     sl_u8 a_g_5;
     sl_u8 b_g_5;
-    k_i64 t165;
-    k_i64 t166;
-    sl_u8 t167;
+    k_i64 t169;
+    k_i64 t170;
+    sl_u8 t171;
     sl_u8 p_g_5;
-    sl_u8 t173;
+    sl_u8 t177;
     k_rhdr argv_g_2;
-    sl_u8 t175;
+    sl_u8 t179;
     k_rhdr out_g_2;
     k_i64 code_g_2;
     k_i64 flags_g_2;
-    sl_u8 t183;
-    k_rref t184;
-    k_i64 t185;
-    sl_u8 t186;
+    sl_u8 t187;
+    k_rref t188;
+    k_i64 t189;
+    sl_u8 t190;
     t0.data = ((uint8_t *)k_str4091); t0.len = 15;
     t1 = klang_sh_host_fault_inject_g(t0.data, t0.len, k_sp + 0);
     if ((uint8_t)(!((k_i64)((k_i64)(t1)) == (k_i64)(0)))) {
@@ -622282,17 +622283,17 @@ static uint8_t sh_dap_find_lldb_dap_g_4005(void *override_path_g_data, int64_t o
             if (t21) {
                 p_g_2 = p_g;
                 {
-                    uint8_t *t190 = K_STACK(k_sp + 0)->top;
-                    uint8_t *t191 = K_STACK(k_sp + 1)->top;
-                    uint8_t *t192 = K_STACK(k_sp + 2)->top;
+                    uint8_t *t194 = K_STACK(k_sp + 0)->top;
+                    uint8_t *t195 = K_STACK(k_sp + 1)->top;
+                    uint8_t *t196 = K_STACK(k_sp + 2)->top;
                     if ((uint8_t)((k_i64)((k_i64)((p_g_2.len))) == (k_i64)(0))) {
-                        K_STACK(k_sp + 0)->top = t190;
-                        K_STACK(k_sp + 1)->top = t191;
-                        K_STACK(k_sp + 2)->top = t192;
+                        K_STACK(k_sp + 0)->top = t194;
+                        K_STACK(k_sp + 1)->top = t195;
+                        K_STACK(k_sp + 2)->top = t196;
                         goto L14;
-                        K_STACK(k_sp + 0)->top = t190;
-                        K_STACK(k_sp + 1)->top = t191;
-                        K_STACK(k_sp + 2)->top = t192;
+                        K_STACK(k_sp + 0)->top = t194;
+                        K_STACK(k_sp + 1)->top = t195;
+                        K_STACK(k_sp + 2)->top = t196;
                         goto L22;
                     }
                     uint8_t *t23 = (tried_len_g.base);
@@ -622318,55 +622319,55 @@ static uint8_t sh_dap_find_lldb_dap_g_4005(void *override_path_g_data, int64_t o
                             if (!(t37)) goto L31;
                         }
                         {
-                            K_STACK(k_sp + 0)->top = t190;
-                            K_STACK(k_sp + 1)->top = t191;
-                            K_STACK(k_sp + 2)->top = t192;
+                            K_STACK(k_sp + 0)->top = t194;
+                            K_STACK(k_sp + 1)->top = t195;
+                            K_STACK(k_sp + 2)->top = t196;
                             goto L14;
-                            K_STACK(k_sp + 0)->top = t190;
-                            K_STACK(k_sp + 1)->top = t191;
-                            K_STACK(k_sp + 2)->top = t192;
+                            K_STACK(k_sp + 0)->top = t194;
+                            K_STACK(k_sp + 1)->top = t195;
+                            K_STACK(k_sp + 2)->top = t196;
                             goto L22;
                         }
                         L31:;
                     }
                     t38 = ((tried_g.len));
-                    *(k_i64 *)t191 = t38;
-                    t191 += 8;
+                    *(k_i64 *)t195 = t38;
+                    t195 += 8;
                     tried_off_g.len++;
                     t39 = (p_g_2.len);
-                    *(k_i64 *)t192 = t39;
-                    t192 += 8;
+                    *(k_i64 *)t196 = t39;
+                    t196 += 8;
                     tried_len_g.len++;
                     t40 = p_g_2;
                     int64_t t41 = t40.len;
-                    k_memcpy(t190, t40.data, (size_t)((t41) * 1));
-                    t190 += (t41) * 1;
+                    k_memcpy(t194, t40.data, (size_t)((t41) * 1));
+                    t194 += (t41) * 1;
                     tried_g.len += t41;
                     uint8_t t42 = sh_dap_can_run_lldb_dap_g_4009(p_g_2.data, p_g_2.len, k_sp + 4);
                     if (t42) {
-                        uint8_t *t193 = out_g.stk->top;
-                        int64_t t194 = out_g.hdr->len;
+                        uint8_t *t197 = out_g.stk->top;
+                        int64_t t198 = out_g.hdr->len;
                         t43 = p_g_2;
                         int64_t t44 = t43.len;
-                        k_memcpy(t193, t43.data, (size_t)((t44) * 1));
-                        t193 += (t44) * 1;
-                        t194 += t44;
-                        K_STACK(k_sp + 0)->top = t190;
-                        K_STACK(k_sp + 1)->top = t191;
-                        K_STACK(k_sp + 2)->top = t192;
-                        out_g.stk->top = t193;
-                        out_g.hdr->len = t194;
+                        k_memcpy(t197, t43.data, (size_t)((t44) * 1));
+                        t197 += (t44) * 1;
+                        t198 += t44;
+                        K_STACK(k_sp + 0)->top = t194;
+                        K_STACK(k_sp + 1)->top = t195;
+                        K_STACK(k_sp + 2)->top = t196;
+                        out_g.stk->top = t197;
+                        out_g.hdr->len = t198;
                         goto L22;
-                        out_g.stk->top = t193;
-                        out_g.hdr->len = t194;
+                        out_g.stk->top = t197;
+                        out_g.hdr->len = t198;
                     }
-                    K_STACK(k_sp + 0)->top = t190;
-                    K_STACK(k_sp + 1)->top = t191;
-                    K_STACK(k_sp + 2)->top = t192;
+                    K_STACK(k_sp + 0)->top = t194;
+                    K_STACK(k_sp + 1)->top = t195;
+                    K_STACK(k_sp + 2)->top = t196;
                     goto L14;
-                    K_STACK(k_sp + 0)->top = t190;
-                    K_STACK(k_sp + 1)->top = t191;
-                    K_STACK(k_sp + 2)->top = t192;
+                    K_STACK(k_sp + 0)->top = t194;
+                    K_STACK(k_sp + 1)->top = t195;
+                    K_STACK(k_sp + 2)->top = t196;
                 }
                 L22:;
                 goto L19;
@@ -622398,16 +622399,25 @@ static uint8_t sh_dap_find_lldb_dap_g_4005(void *override_path_g_data, int64_t o
                 K_STACK(k_sp + 5)->top = pathenv_g.base;
             }
             {
-                uint8_t *t59 = (resolved_g.base);
-                int64_t t60 = (resolved_g.len);
-                int64_t t61 = 0;
-                int64_t t62 = t60;
-                t63.data = (uint8_t *)(t59) + t61; t63.len = t62 - t61;
-                t64 = ((k_rref){ (k_rhdr *)&tried_g, K_STACK(k_sp + 0) });
-                t65 = ((k_rref){ (k_rhdr *)&tried_off_g, K_STACK(k_sp + 1) });
-                t66 = ((k_rref){ (k_rhdr *)&tried_len_g, K_STACK(k_sp + 2) });
-                uint8_t t67 = try_exact_g_4008(t63.data, t63.len, t64.hdr, t64.stk, t65.hdr, t65.stk, t66.hdr, t66.stk, out_g.hdr, out_g.stk, k_sp + 5);
-                if (!(t67)) {
+                uint8_t t59 = fs_is_win_g(k_sp + 5);
+                if (t59) {
+                    t60 = ((resolved_g.len));
+                    for (k_i64 i_g_2 = 0; i_g_2 < t60; i_g_2++) {
+                        if ((uint8_t)((uint8_t)((uint8_t)((*(uint8_t *)(((resolved_g.base) + i_g_2 * 1))))) == (uint8_t)(47))) {
+                            (*(uint8_t *)(((resolved_g.base) + i_g_2 * 1))) = 92;
+                        }
+                    }
+                }
+                uint8_t *t63 = (resolved_g.base);
+                int64_t t64 = (resolved_g.len);
+                int64_t t65 = 0;
+                int64_t t66 = t64;
+                t67.data = (uint8_t *)(t63) + t65; t67.len = t66 - t65;
+                t68 = ((k_rref){ (k_rhdr *)&tried_g, K_STACK(k_sp + 0) });
+                t69 = ((k_rref){ (k_rhdr *)&tried_off_g, K_STACK(k_sp + 1) });
+                t70 = ((k_rref){ (k_rhdr *)&tried_len_g, K_STACK(k_sp + 2) });
+                uint8_t t71 = try_exact_g_4008(t67.data, t67.len, t68.hdr, t68.stk, t69.hdr, t69.stk, t70.hdr, t70.stk, out_g.hdr, out_g.stk, k_sp + 5);
+                if (!(t71)) {
                     K_STACK(k_sp + 4)->top = resolved_g.base;
                     goto L14;
                 }
@@ -622421,379 +622431,379 @@ static uint8_t sh_dap_find_lldb_dap_g_4005(void *override_path_g_data, int64_t o
         }
         L19:;
         {
-            uint8_t t68;
-            t68 = 1;
+            uint8_t t72;
+            t72 = 1;
             K_STACK(k_sp + 3)->top = env_p_g.base;
             K_STACK(k_sp + 2)->top = tried_len_g.base;
             K_STACK(k_sp + 1)->top = tried_off_g.base;
             K_STACK(k_sp + 0)->top = tried_g.base;
-            return t68;
+            return t72;
         }
         L14:;
     }
     L8:;
     hos_g.base = K_STACK(k_sp + 4)->top; hos_g.len = 0;
     hos_g.len = 0;
-    t70.hdr = (k_rhdr *)&hos_g; t70.stk = K_STACK(k_sp + 4);
-    t71 = t70;
-    uint8_t t72 = k_os_host_os(t71);
-    if (!(t72)) goto L69;
-    uint8_t *t73 = (hos_g.base);
-    int64_t t74 = (hos_g.len);
-    int64_t t75 = 0;
-    int64_t t76 = t74;
-    a_g_2.data = (uint8_t *)(t73) + t75; a_g_2.len = t76 - t75;
-    t77.data = ((uint8_t *)k_str4093); t77.len = 6;
-    b_g_2 = t77;
+    t74.hdr = (k_rhdr *)&hos_g; t74.stk = K_STACK(k_sp + 4);
+    t75 = t74;
+    uint8_t t76 = k_os_host_os(t75);
+    if (!(t76)) goto L73;
+    uint8_t *t77 = (hos_g.base);
+    int64_t t78 = (hos_g.len);
+    int64_t t79 = 0;
+    int64_t t80 = t78;
+    a_g_2.data = (uint8_t *)(t77) + t79; a_g_2.len = t80 - t79;
+    t81.data = ((uint8_t *)k_str4093); t81.len = 6;
+    b_g_2 = t81;
     {
-        uint8_t t79 = a_g_2.len == b_g_2.len;
-        if (t79) {
-            t79 = k_memeq(a_g_2.data, b_g_2.data, (size_t)((a_g_2.len) * 1));
+        uint8_t t83 = a_g_2.len == b_g_2.len;
+        if (t83) {
+            t83 = k_memeq(a_g_2.data, b_g_2.data, (size_t)((a_g_2.len) * 1));
         }
-        if (!(t79)) goto L69;
+        if (!(t83)) goto L73;
     }
-    t80.data = ((uint8_t *)k_str4094); t80.len = 12;
-    t81 = klang_sh_host_fault_inject_g(t80.data, t80.len, k_sp + 5);
-    if (!((uint8_t)((k_i64)((k_i64)(t81)) == (k_i64)(0)))) goto L69;
+    t84.data = ((uint8_t *)k_str4094); t84.len = 12;
+    t85 = klang_sh_host_fault_inject_g(t84.data, t84.len, k_sp + 5);
+    if (!((uint8_t)((k_i64)((k_i64)(t85)) == (k_i64)(0)))) goto L73;
     {
-        uint8_t *t195 = K_STACK(k_sp + 5)->top;
-        argv_g.base = t195; argv_g.len = 0;
+        uint8_t *t199 = K_STACK(k_sp + 5)->top;
+        argv_g.base = t199; argv_g.len = 0;
         argv_g.len = 0;
-        int64_t t82 = 23;
-        k_memcpy(t195, ((uint8_t *)k_str4095), (size_t)((t82) * 1));
-        t195 += (t82) * 1;
-        argv_g.len += t82;
+        int64_t t86 = 23;
+        k_memcpy(t199, ((uint8_t *)k_str4095), (size_t)((t86) * 1));
+        t199 += (t86) * 1;
+        argv_g.len += t86;
         xc_out_g.base = K_STACK(k_sp + 6)->top; xc_out_g.len = 0;
         xc_out_g.len = 0;
-        uint8_t *t83 = (argv_g.base);
-        int64_t t84 = (argv_g.len);
-        int64_t t85 = 0;
-        int64_t t86 = t84;
-        t87.data = (uint8_t *)(t83) + t85; t87.len = t86 - t85;
-        t88.hdr = (k_rhdr *)&xc_out_g; t88.stk = K_STACK(k_sp + 6);
-        t89 = fs_run_proc_capture_g_3936(t87.data, t87.len, 10000, 4096, t88.hdr, t88.stk, &flags_g, k_sp + 7);
-        code_g = t89;
-        if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(flags_g)) & (k_i64)(1)))) == (k_i64)(0))))) goto L90;
-        if (!((uint8_t)((k_i64)((k_i64)(code_g)) == (k_i64)(0)))) goto L90;
+        uint8_t *t87 = (argv_g.base);
+        int64_t t88 = (argv_g.len);
+        int64_t t89 = 0;
+        int64_t t90 = t88;
+        t91.data = (uint8_t *)(t87) + t89; t91.len = t90 - t89;
+        t92.hdr = (k_rhdr *)&xc_out_g; t92.stk = K_STACK(k_sp + 6);
+        t93 = fs_run_proc_capture_g_3936(t91.data, t91.len, 10000, 4096, t92.hdr, t92.stk, &flags_g, k_sp + 7);
+        code_g = t93;
+        if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(flags_g)) & (k_i64)(1)))) == (k_i64)(0))))) goto L94;
+        if (!((uint8_t)((k_i64)((k_i64)(code_g)) == (k_i64)(0)))) goto L94;
         {
-            uint8_t *t91 = (xc_out_g.base);
-            int64_t t92 = (xc_out_g.len);
-            int64_t t93 = 0;
-            int64_t t94 = t92;
-            t95.data = (uint8_t *)(t91) + t93; t95.len = t94 - t93;
-            t96 = sh_trim_bounds_g_4016(t95.data, t95.len, &b_g_3);
-            a_g_3 = t96;
-            if (!((uint8_t)((k_i64)((k_i64)(b_g_3)) > (k_i64)(a_g_3)))) goto L97;
-            uint8_t *t98 = (xc_out_g.base);
-            int64_t t99 = (xc_out_g.len);
-            int64_t t100 = a_g_3;
-            int64_t t101 = b_g_3;
-            if (t100 < 0 || t101 > t99) k_abort(K_E_SLICE, k_file61, 76);
-            p_g_3.data = (uint8_t *)(t98) + t100; p_g_3.len = t101 - t100;
+            uint8_t *t95 = (xc_out_g.base);
+            int64_t t96 = (xc_out_g.len);
+            int64_t t97 = 0;
+            int64_t t98 = t96;
+            t99.data = (uint8_t *)(t95) + t97; t99.len = t98 - t97;
+            t100 = sh_trim_bounds_g_4016(t99.data, t99.len, &b_g_3);
+            a_g_3 = t100;
+            if (!((uint8_t)((k_i64)((k_i64)(b_g_3)) > (k_i64)(a_g_3)))) goto L101;
+            uint8_t *t102 = (xc_out_g.base);
+            int64_t t103 = (xc_out_g.len);
+            int64_t t104 = a_g_3;
+            int64_t t105 = b_g_3;
+            if (t104 < 0 || t105 > t103) k_abort(K_E_SLICE, k_file61, 82);
+            p_g_3.data = (uint8_t *)(t102) + t104; p_g_3.len = t105 - t104;
             {
-                uint8_t *t196 = K_STACK(k_sp + 0)->top;
-                uint8_t *t197 = K_STACK(k_sp + 1)->top;
-                uint8_t *t198 = K_STACK(k_sp + 2)->top;
+                uint8_t *t200 = K_STACK(k_sp + 0)->top;
+                uint8_t *t201 = K_STACK(k_sp + 1)->top;
+                uint8_t *t202 = K_STACK(k_sp + 2)->top;
                 if ((uint8_t)((k_i64)((k_i64)((p_g_3.len))) == (k_i64)(0))) {
-                    K_STACK(k_sp + 0)->top = t196;
-                    K_STACK(k_sp + 1)->top = t197;
-                    K_STACK(k_sp + 2)->top = t198;
-                    goto L97;
-                    K_STACK(k_sp + 0)->top = t196;
-                    K_STACK(k_sp + 1)->top = t197;
-                    K_STACK(k_sp + 2)->top = t198;
-                    goto L102;
+                    K_STACK(k_sp + 0)->top = t200;
+                    K_STACK(k_sp + 1)->top = t201;
+                    K_STACK(k_sp + 2)->top = t202;
+                    goto L101;
+                    K_STACK(k_sp + 0)->top = t200;
+                    K_STACK(k_sp + 1)->top = t201;
+                    K_STACK(k_sp + 2)->top = t202;
+                    goto L106;
                 }
-                uint8_t *t103 = (tried_len_g.base);
-                int64_t t104 = (tried_len_g.len);
-                uint8_t *t105 = (tried_off_g.base);
-                int64_t t106 = (tried_off_g.len);
-                t107 = 0;
-                t108 = (t106);
-                for (k_i64 i_g_2 = t107; i_g_2 < t108; i_g_2++) {
-                    if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t103)))[K_IDX((int64_t)(i_g_2), t104, k_file61, 37)]))) == (k_i64)((p_g_3.len))))) goto L111;
-                    uint8_t *t112 = (tried_g.base);
-                    int64_t t113 = (tried_g.len);
-                    int64_t t114 = (((k_i64 *)((t105)))[i_g_2]);
-                    int64_t t115 = k_add_i64((k_i64)((((k_i64 *)((t105)))[i_g_2])), (((k_i64 *)((t103)))[i_g_2]), k_file61, 37);
-                    if (t114 < 0 || t115 < t114 || t115 > t113) k_abort(K_E_SLICE, k_file61, 37);
-                    a_g_4.data = (uint8_t *)(t112) + t114; a_g_4.len = t115 - t114;
+                uint8_t *t107 = (tried_len_g.base);
+                int64_t t108 = (tried_len_g.len);
+                uint8_t *t109 = (tried_off_g.base);
+                int64_t t110 = (tried_off_g.len);
+                t111 = 0;
+                t112 = (t110);
+                for (k_i64 i_g_3 = t111; i_g_3 < t112; i_g_3++) {
+                    if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t107)))[K_IDX((int64_t)(i_g_3), t108, k_file61, 37)]))) == (k_i64)((p_g_3.len))))) goto L115;
+                    uint8_t *t116 = (tried_g.base);
+                    int64_t t117 = (tried_g.len);
+                    int64_t t118 = (((k_i64 *)((t109)))[i_g_3]);
+                    int64_t t119 = k_add_i64((k_i64)((((k_i64 *)((t109)))[i_g_3])), (((k_i64 *)((t107)))[i_g_3]), k_file61, 37);
+                    if (t118 < 0 || t119 < t118 || t119 > t117) k_abort(K_E_SLICE, k_file61, 37);
+                    a_g_4.data = (uint8_t *)(t116) + t118; a_g_4.len = t119 - t118;
                     b_g_4 = p_g_3;
                     {
-                        uint8_t t117 = a_g_4.len == b_g_4.len;
-                        if (t117) {
-                            t117 = k_memeq(a_g_4.data, b_g_4.data, (size_t)((a_g_4.len) * 1));
+                        uint8_t t121 = a_g_4.len == b_g_4.len;
+                        if (t121) {
+                            t121 = k_memeq(a_g_4.data, b_g_4.data, (size_t)((a_g_4.len) * 1));
                         }
-                        if (!(t117)) goto L111;
+                        if (!(t121)) goto L115;
                     }
                     {
-                        K_STACK(k_sp + 0)->top = t196;
-                        K_STACK(k_sp + 1)->top = t197;
-                        K_STACK(k_sp + 2)->top = t198;
-                        goto L97;
-                        K_STACK(k_sp + 0)->top = t196;
-                        K_STACK(k_sp + 1)->top = t197;
-                        K_STACK(k_sp + 2)->top = t198;
-                        goto L102;
+                        K_STACK(k_sp + 0)->top = t200;
+                        K_STACK(k_sp + 1)->top = t201;
+                        K_STACK(k_sp + 2)->top = t202;
+                        goto L101;
+                        K_STACK(k_sp + 0)->top = t200;
+                        K_STACK(k_sp + 1)->top = t201;
+                        K_STACK(k_sp + 2)->top = t202;
+                        goto L106;
                     }
-                    L111:;
+                    L115:;
                 }
-                t118 = ((tried_g.len));
-                *(k_i64 *)t197 = t118;
-                t197 += 8;
+                t122 = ((tried_g.len));
+                *(k_i64 *)t201 = t122;
+                t201 += 8;
                 tried_off_g.len++;
-                t119 = (p_g_3.len);
-                *(k_i64 *)t198 = t119;
-                t198 += 8;
+                t123 = (p_g_3.len);
+                *(k_i64 *)t202 = t123;
+                t202 += 8;
                 tried_len_g.len++;
-                t120 = p_g_3;
-                int64_t t121 = t120.len;
-                k_memcpy(t196, t120.data, (size_t)((t121) * 1));
-                t196 += (t121) * 1;
-                tried_g.len += t121;
-                uint8_t t122 = sh_dap_can_run_lldb_dap_g_4009(p_g_3.data, p_g_3.len, k_sp + 7);
-                if (t122) {
-                    uint8_t *t199 = out_g.stk->top;
-                    int64_t t200 = out_g.hdr->len;
-                    t123 = p_g_3;
-                    int64_t t124 = t123.len;
-                    k_memcpy(t199, t123.data, (size_t)((t124) * 1));
-                    t199 += (t124) * 1;
-                    t200 += t124;
-                    K_STACK(k_sp + 0)->top = t196;
-                    K_STACK(k_sp + 1)->top = t197;
-                    K_STACK(k_sp + 2)->top = t198;
-                    out_g.stk->top = t199;
-                    out_g.hdr->len = t200;
-                    goto L102;
-                    out_g.stk->top = t199;
-                    out_g.hdr->len = t200;
+                t124 = p_g_3;
+                int64_t t125 = t124.len;
+                k_memcpy(t200, t124.data, (size_t)((t125) * 1));
+                t200 += (t125) * 1;
+                tried_g.len += t125;
+                uint8_t t126 = sh_dap_can_run_lldb_dap_g_4009(p_g_3.data, p_g_3.len, k_sp + 7);
+                if (t126) {
+                    uint8_t *t203 = out_g.stk->top;
+                    int64_t t204 = out_g.hdr->len;
+                    t127 = p_g_3;
+                    int64_t t128 = t127.len;
+                    k_memcpy(t203, t127.data, (size_t)((t128) * 1));
+                    t203 += (t128) * 1;
+                    t204 += t128;
+                    K_STACK(k_sp + 0)->top = t200;
+                    K_STACK(k_sp + 1)->top = t201;
+                    K_STACK(k_sp + 2)->top = t202;
+                    out_g.stk->top = t203;
+                    out_g.hdr->len = t204;
+                    goto L106;
+                    out_g.stk->top = t203;
+                    out_g.hdr->len = t204;
                 }
-                K_STACK(k_sp + 0)->top = t196;
-                K_STACK(k_sp + 1)->top = t197;
-                K_STACK(k_sp + 2)->top = t198;
-                goto L97;
-                K_STACK(k_sp + 0)->top = t196;
-                K_STACK(k_sp + 1)->top = t197;
-                K_STACK(k_sp + 2)->top = t198;
+                K_STACK(k_sp + 0)->top = t200;
+                K_STACK(k_sp + 1)->top = t201;
+                K_STACK(k_sp + 2)->top = t202;
+                goto L101;
+                K_STACK(k_sp + 0)->top = t200;
+                K_STACK(k_sp + 1)->top = t201;
+                K_STACK(k_sp + 2)->top = t202;
             }
-            L102:;
+            L106:;
             {
-                uint8_t t125;
-                t125 = 1;
+                uint8_t t129;
+                t129 = 1;
                 K_STACK(k_sp + 6)->top = xc_out_g.base;
-                t195 = argv_g.base;
+                t199 = argv_g.base;
                 K_STACK(k_sp + 4)->top = hos_g.base;
                 K_STACK(k_sp + 3)->top = env_p_g.base;
                 K_STACK(k_sp + 2)->top = tried_len_g.base;
                 K_STACK(k_sp + 1)->top = tried_off_g.base;
                 K_STACK(k_sp + 0)->top = tried_g.base;
-                K_STACK(k_sp + 5)->top = t195;
-                return t125;
+                K_STACK(k_sp + 5)->top = t199;
+                return t129;
             }
-            L97:;
+            L101:;
         }
-        L90:;
-        K_STACK(k_sp + 5)->top = t195;
+        L94:;
+        K_STACK(k_sp + 5)->top = t199;
         K_STACK(k_sp + 6)->top = xc_out_g.base;
         K_STACK(k_sp + 5)->top = argv_g.base;
     }
-    L69:;
-    t126.data = ((uint8_t *)k_str4096); t126.len = 8;
-    t127.hdr = (k_rhdr *)&tried_g; t127.stk = K_STACK(k_sp + 0);
-    t128.hdr = (k_rhdr *)&tried_off_g; t128.stk = K_STACK(k_sp + 1);
-    t129.hdr = (k_rhdr *)&tried_len_g; t129.stk = K_STACK(k_sp + 2);
-    uint8_t t130 = try_name_or_path_g_4007(t126.data, t126.len, t127.hdr, t127.stk, t128.hdr, t128.stk, t129.hdr, t129.stk, out_g.hdr, out_g.stk, k_sp + 5);
-    if (t130) {
-        uint8_t t131;
-        t131 = 1;
+    L73:;
+    t130.data = ((uint8_t *)k_str4096); t130.len = 8;
+    t131.hdr = (k_rhdr *)&tried_g; t131.stk = K_STACK(k_sp + 0);
+    t132.hdr = (k_rhdr *)&tried_off_g; t132.stk = K_STACK(k_sp + 1);
+    t133.hdr = (k_rhdr *)&tried_len_g; t133.stk = K_STACK(k_sp + 2);
+    uint8_t t134 = try_name_or_path_g_4007(t130.data, t130.len, t131.hdr, t131.stk, t132.hdr, t132.stk, t133.hdr, t133.stk, out_g.hdr, out_g.stk, k_sp + 5);
+    if (t134) {
+        uint8_t t135;
+        t135 = 1;
         K_STACK(k_sp + 4)->top = hos_g.base;
         K_STACK(k_sp + 3)->top = env_p_g.base;
         K_STACK(k_sp + 2)->top = tried_len_g.base;
         K_STACK(k_sp + 1)->top = tried_off_g.base;
         K_STACK(k_sp + 0)->top = tried_g.base;
-        return t131;
+        return t135;
     }
-    t132.data = ((uint8_t *)k_str4097); t132.len = 11;
-    t133.hdr = (k_rhdr *)&tried_g; t133.stk = K_STACK(k_sp + 0);
-    t134.hdr = (k_rhdr *)&tried_off_g; t134.stk = K_STACK(k_sp + 1);
-    t135.hdr = (k_rhdr *)&tried_len_g; t135.stk = K_STACK(k_sp + 2);
-    uint8_t t136 = try_name_or_path_g_4007(t132.data, t132.len, t133.hdr, t133.stk, t134.hdr, t134.stk, t135.hdr, t135.stk, out_g.hdr, out_g.stk, k_sp + 5);
-    if (t136) {
-        uint8_t t137;
-        t137 = 1;
+    t136.data = ((uint8_t *)k_str4097); t136.len = 11;
+    t137.hdr = (k_rhdr *)&tried_g; t137.stk = K_STACK(k_sp + 0);
+    t138.hdr = (k_rhdr *)&tried_off_g; t138.stk = K_STACK(k_sp + 1);
+    t139.hdr = (k_rhdr *)&tried_len_g; t139.stk = K_STACK(k_sp + 2);
+    uint8_t t140 = try_name_or_path_g_4007(t136.data, t136.len, t137.hdr, t137.stk, t138.hdr, t138.stk, t139.hdr, t139.stk, out_g.hdr, out_g.stk, k_sp + 5);
+    if (t140) {
+        uint8_t t141;
+        t141 = 1;
         K_STACK(k_sp + 4)->top = hos_g.base;
         K_STACK(k_sp + 3)->top = env_p_g.base;
         K_STACK(k_sp + 2)->top = tried_len_g.base;
         K_STACK(k_sp + 1)->top = tried_off_g.base;
         K_STACK(k_sp + 0)->top = tried_g.base;
-        return t137;
+        return t141;
     }
-    uint8_t t138 = fs_is_win_g(k_sp + 5);
-    if (t138) {
-        t139.data = ((uint8_t *)k_str4098); t139.len = 81;
-        cands_nul_g = t139;
+    uint8_t t142 = fs_is_win_g(k_sp + 5);
+    if (t142) {
+        t143.data = ((uint8_t *)k_str4098); t143.len = 81;
+        cands_nul_g = t143;
     } else {
-        t140.data = ((uint8_t *)k_str4099); t140.len = 221;
-        cands_nul_g = t140;
+        t144.data = ((uint8_t *)k_str4099); t144.len = 221;
+        cands_nul_g = t144;
     }
     pos_g = 0;
-    uint8_t *t201 = K_STACK(k_sp + 0)->top;
-    uint8_t *t202 = K_STACK(k_sp + 1)->top;
-    uint8_t *t203 = K_STACK(k_sp + 2)->top;
-    uint8_t *t204 = K_STACK(k_sp + 5)->top;
+    uint8_t *t205 = K_STACK(k_sp + 0)->top;
+    uint8_t *t206 = K_STACK(k_sp + 1)->top;
+    uint8_t *t207 = K_STACK(k_sp + 2)->top;
+    uint8_t *t208 = K_STACK(k_sp + 5)->top;
     for (;;) {
-        if (!((uint8_t)((k_i64)((k_i64)(pos_g)) < (k_i64)((cands_nul_g.len))))) goto L141;
-        t143 = sh_find_byte_g_9(cands_nul_g.data, cands_nul_g.len, pos_g, 0);
-        nul_g = t143;
+        if (!((uint8_t)((k_i64)((k_i64)(pos_g)) < (k_i64)((cands_nul_g.len))))) goto L145;
+        t147 = sh_find_byte_g_9(cands_nul_g.data, cands_nul_g.len, pos_g, 0);
+        nul_g = t147;
         if ((uint8_t)((k_i64)((k_i64)(nul_g)) < (k_i64)(0))) {
-            goto L141;
+            goto L145;
         }
-        uint8_t *t145 = cands_nul_g.data;
-        int64_t t146 = cands_nul_g.len;
-        int64_t t147 = pos_g;
-        int64_t t148 = nul_g;
-        if (t147 < 0 || t148 < t147 || t148 > t146) k_abort(K_E_SLICE, k_file61, 92);
-        p_g_4.data = t145 + t147; p_g_4.len = t148 - t147;
+        uint8_t *t149 = cands_nul_g.data;
+        int64_t t150 = cands_nul_g.len;
+        int64_t t151 = pos_g;
+        int64_t t152 = nul_g;
+        if (t151 < 0 || t152 < t151 || t152 > t150) k_abort(K_E_SLICE, k_file61, 98);
+        p_g_4.data = t149 + t151; p_g_4.len = t152 - t151;
         {
             if ((uint8_t)((k_i64)((k_i64)((p_g_4.len))) == (k_i64)(0))) {
-                goto L144;
-                goto L149;
+                goto L148;
+                goto L153;
             }
-            uint8_t *t150 = (tried_len_g.base);
-            int64_t t151 = (tried_len_g.len);
-            uint8_t *t152 = (tried_off_g.base);
-            int64_t t153 = (tried_off_g.len);
-            t154 = 0;
-            t155 = (t153);
-            for (k_i64 i_g_3 = t154; i_g_3 < t155; i_g_3++) {
-                if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t150)))[K_IDX((int64_t)(i_g_3), t151, k_file61, 37)]))) == (k_i64)((p_g_4.len))))) goto L158;
-                uint8_t *t159 = (tried_g.base);
-                int64_t t160 = (tried_g.len);
-                int64_t t161 = (((k_i64 *)((t152)))[i_g_3]);
-                int64_t t162 = k_add_i64((k_i64)((((k_i64 *)((t152)))[i_g_3])), (((k_i64 *)((t150)))[i_g_3]), k_file61, 37);
-                if (t161 < 0 || t162 < t161 || t162 > t160) k_abort(K_E_SLICE, k_file61, 37);
-                a_g_5.data = (uint8_t *)(t159) + t161; a_g_5.len = t162 - t161;
+            uint8_t *t154 = (tried_len_g.base);
+            int64_t t155 = (tried_len_g.len);
+            uint8_t *t156 = (tried_off_g.base);
+            int64_t t157 = (tried_off_g.len);
+            t158 = 0;
+            t159 = (t157);
+            for (k_i64 i_g_4 = t158; i_g_4 < t159; i_g_4++) {
+                if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t154)))[K_IDX((int64_t)(i_g_4), t155, k_file61, 37)]))) == (k_i64)((p_g_4.len))))) goto L162;
+                uint8_t *t163 = (tried_g.base);
+                int64_t t164 = (tried_g.len);
+                int64_t t165 = (((k_i64 *)((t156)))[i_g_4]);
+                int64_t t166 = k_add_i64((k_i64)((((k_i64 *)((t156)))[i_g_4])), (((k_i64 *)((t154)))[i_g_4]), k_file61, 37);
+                if (t165 < 0 || t166 < t165 || t166 > t164) k_abort(K_E_SLICE, k_file61, 37);
+                a_g_5.data = (uint8_t *)(t163) + t165; a_g_5.len = t166 - t165;
                 b_g_5 = p_g_4;
                 {
-                    uint8_t t164 = a_g_5.len == b_g_5.len;
-                    if (t164) {
-                        t164 = k_memeq(a_g_5.data, b_g_5.data, (size_t)((a_g_5.len) * 1));
+                    uint8_t t168 = a_g_5.len == b_g_5.len;
+                    if (t168) {
+                        t168 = k_memeq(a_g_5.data, b_g_5.data, (size_t)((a_g_5.len) * 1));
                     }
-                    if (!(t164)) goto L158;
+                    if (!(t168)) goto L162;
                 }
                 {
-                    goto L144;
-                    goto L149;
+                    goto L148;
+                    goto L153;
                 }
-                L158:;
+                L162:;
             }
-            t165 = ((tried_g.len));
-            *(k_i64 *)t202 = t165;
-            t202 += 8;
+            t169 = ((tried_g.len));
+            *(k_i64 *)t206 = t169;
+            t206 += 8;
             tried_off_g.len++;
-            t166 = (p_g_4.len);
-            *(k_i64 *)t203 = t166;
-            t203 += 8;
+            t170 = (p_g_4.len);
+            *(k_i64 *)t207 = t170;
+            t207 += 8;
             tried_len_g.len++;
-            t167 = p_g_4;
-            int64_t t168 = t167.len;
-            k_memcpy(t201, t167.data, (size_t)((t168) * 1));
-            t201 += (t168) * 1;
-            tried_g.len += t168;
+            t171 = p_g_4;
+            int64_t t172 = t171.len;
+            k_memcpy(t205, t171.data, (size_t)((t172) * 1));
+            t205 += (t172) * 1;
+            tried_g.len += t172;
             p_g_5 = p_g_4;
             {
-                if ((uint8_t)((k_i64)((k_i64)((p_g_5.len))) == (k_i64)(0))) goto L172;
-                t173 = p_g_5;
-                uint8_t t174 = k_os_file_exists(t173);
-                if (t174) goto L171;
-                L172:;
+                if ((uint8_t)((k_i64)((k_i64)((p_g_5.len))) == (k_i64)(0))) goto L176;
+                t177 = p_g_5;
+                uint8_t t178 = k_os_file_exists(t177);
+                if (t178) goto L175;
+                L176:;
                 {
-                    goto L169;
-                    goto L170;
+                    goto L173;
+                    goto L174;
                 }
-                L171:;
-                argv_g_2.base = t204; argv_g_2.len = 0;
+                L175:;
+                argv_g_2.base = t208; argv_g_2.len = 0;
                 argv_g_2.len = 0;
-                t175 = p_g_5;
-                int64_t t176 = t175.len;
-                k_memcpy(t204, t175.data, (size_t)((t176) * 1));
-                t204 += (t176) * 1;
-                argv_g_2.len += t176;
-                uint8_t t177 = 0;
-                *(uint8_t *)t204 = t177;
-                t204 += 1;
+                t179 = p_g_5;
+                int64_t t180 = t179.len;
+                k_memcpy(t208, t179.data, (size_t)((t180) * 1));
+                t208 += (t180) * 1;
+                argv_g_2.len += t180;
+                uint8_t t181 = 0;
+                *(uint8_t *)t208 = t181;
+                t208 += 1;
                 argv_g_2.len++;
-                int64_t t178 = 8;
-                k_memcpy(t204, ((uint8_t *)k_str4100), (size_t)((t178) * 1));
-                t204 += (t178) * 1;
-                argv_g_2.len += t178;
+                int64_t t182 = 8;
+                k_memcpy(t208, ((uint8_t *)k_str4100), (size_t)((t182) * 1));
+                t208 += (t182) * 1;
+                argv_g_2.len += t182;
                 out_g_2.base = K_STACK(k_sp + 6)->top; out_g_2.len = 0;
                 out_g_2.len = 0;
-                uint8_t *t179 = (argv_g_2.base);
-                int64_t t180 = (argv_g_2.len);
-                int64_t t181 = 0;
-                int64_t t182 = t180;
-                t183.data = (uint8_t *)(t179) + t181; t183.len = t182 - t181;
-                t184.hdr = (k_rhdr *)&out_g_2; t184.stk = K_STACK(k_sp + 6);
-                t185 = fs_run_proc_capture_g_3936(t183.data, t183.len, 10000, 8192, t184.hdr, t184.stk, &flags_g_2, k_sp + 7);
-                code_g_2 = t185;
+                uint8_t *t183 = (argv_g_2.base);
+                int64_t t184 = (argv_g_2.len);
+                int64_t t185 = 0;
+                int64_t t186 = t184;
+                t187.data = (uint8_t *)(t183) + t185; t187.len = t186 - t185;
+                t188.hdr = (k_rhdr *)&out_g_2; t188.stk = K_STACK(k_sp + 6);
+                t189 = fs_run_proc_capture_g_3936(t187.data, t187.len, 10000, 8192, t188.hdr, t188.stk, &flags_g_2, k_sp + 7);
+                code_g_2 = t189;
                 if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(flags_g_2)) & (k_i64)(1)))) == (k_i64)(0))))) {
                     K_STACK(k_sp + 6)->top = out_g_2.base;
-                    t204 = argv_g_2.base;
-                    goto L169;
+                    t208 = argv_g_2.base;
+                    goto L173;
                 }
                 if (!((uint8_t)((k_i64)((k_i64)(code_g_2)) == (k_i64)(0)))) {
                     K_STACK(k_sp + 6)->top = out_g_2.base;
-                    t204 = argv_g_2.base;
-                    goto L169;
+                    t208 = argv_g_2.base;
+                    goto L173;
                 }
                 K_STACK(k_sp + 6)->top = out_g_2.base;
-                t204 = argv_g_2.base;
+                t208 = argv_g_2.base;
             }
-            L170:;
+            L174:;
             {
-                t186 = p_g_4;
-                int64_t t187 = t186.len;
-                k_memcpy(out_g.stk->top, t186.data, (size_t)((t187) * 1));
-                out_g.stk->top += (t187) * 1;
-                out_g.hdr->len += t187;
-                goto L149;
+                t190 = p_g_4;
+                int64_t t191 = t190.len;
+                k_memcpy(out_g.stk->top, t190.data, (size_t)((t191) * 1));
+                out_g.stk->top += (t191) * 1;
+                out_g.hdr->len += t191;
+                goto L153;
             }
-            L169:;
-            goto L144;
+            L173:;
+            goto L148;
         }
-        L149:;
+        L153:;
         {
-            uint8_t t188;
-            t188 = 1;
+            uint8_t t192;
+            t192 = 1;
             K_STACK(k_sp + 4)->top = hos_g.base;
             K_STACK(k_sp + 3)->top = env_p_g.base;
-            t203 = tried_len_g.base;
-            t202 = tried_off_g.base;
-            t201 = tried_g.base;
-            K_STACK(k_sp + 0)->top = t201;
-            K_STACK(k_sp + 1)->top = t202;
-            K_STACK(k_sp + 2)->top = t203;
-            K_STACK(k_sp + 5)->top = t204;
-            return t188;
+            t207 = tried_len_g.base;
+            t206 = tried_off_g.base;
+            t205 = tried_g.base;
+            K_STACK(k_sp + 0)->top = t205;
+            K_STACK(k_sp + 1)->top = t206;
+            K_STACK(k_sp + 2)->top = t207;
+            K_STACK(k_sp + 5)->top = t208;
+            return t192;
         }
-        L144:;
-        pos_g = k_add_i64((k_i64)(nul_g), 1, k_file61, 93);
+        L148:;
+        pos_g = k_add_i64((k_i64)(nul_g), 1, k_file61, 99);
     }
-    L141:;
-    K_STACK(k_sp + 0)->top = t201;
-    K_STACK(k_sp + 1)->top = t202;
-    K_STACK(k_sp + 2)->top = t203;
-    K_STACK(k_sp + 5)->top = t204;
-    uint8_t t189;
-    t189 = 0;
+    L145:;
+    K_STACK(k_sp + 0)->top = t205;
+    K_STACK(k_sp + 1)->top = t206;
+    K_STACK(k_sp + 2)->top = t207;
+    K_STACK(k_sp + 5)->top = t208;
+    uint8_t t193;
+    t193 = 0;
     K_STACK(k_sp + 4)->top = hos_g.base;
     K_STACK(k_sp + 3)->top = env_p_g.base;
     K_STACK(k_sp + 2)->top = tried_len_g.base;
     K_STACK(k_sp + 1)->top = tried_off_g.base;
     K_STACK(k_sp + 0)->top = tried_g.base;
-    return t189;
+    return t193;
 }
 
 static k_i64 klang_sh_host_fault_inject_g(void *name_g_data, int64_t name_g_len, int64_t k_sp) {
@@ -622885,7 +622895,8 @@ static uint8_t try_name_or_path_g_4007(void *p_g_data, int64_t p_g_len, k_rhdr *
     k_rref t10;
     sl_u8 t16;
     k_rref t17;
-    sl_u8 t24;
+    k_i64 t20;
+    sl_u8 t28;
     if ((uint8_t)((k_i64)((k_i64)((p_g.len))) == (k_i64)(0))) {
         uint8_t t0;
         t0 = 0;
@@ -622926,22 +622937,31 @@ static uint8_t try_name_or_path_g_4007(void *p_g_data, int64_t p_g_len, k_rhdr *
         K_STACK(k_sp + 1)->top = pathenv_g.base;
     }
     {
-        uint8_t t19;
-        uint8_t *t20 = (resolved_g.base);
-        int64_t t21 = (resolved_g.len);
-        int64_t t22 = 0;
-        int64_t t23 = t21;
-        t24.data = (uint8_t *)(t20) + t22; t24.len = t23 - t22;
-        uint8_t t25 = try_exact_g_4008(t24.data, t24.len, tried_g.hdr, tried_g.stk, toff_g.hdr, toff_g.stk, tlen_g.hdr, tlen_g.stk, out_g.hdr, out_g.stk, k_sp + 1);
-        t19 = t25;
+        uint8_t t19 = fs_is_win_g(k_sp + 1);
+        if (t19) {
+            t20 = ((resolved_g.len));
+            for (k_i64 i_g = 0; i_g < t20; i_g++) {
+                if ((uint8_t)((uint8_t)((uint8_t)((*(uint8_t *)(((resolved_g.base) + i_g * 1))))) == (uint8_t)(47))) {
+                    (*(uint8_t *)(((resolved_g.base) + i_g * 1))) = 92;
+                }
+            }
+        }
+        uint8_t t23;
+        uint8_t *t24 = (resolved_g.base);
+        int64_t t25 = (resolved_g.len);
+        int64_t t26 = 0;
+        int64_t t27 = t25;
+        t28.data = (uint8_t *)(t24) + t26; t28.len = t27 - t26;
+        uint8_t t29 = try_exact_g_4008(t28.data, t28.len, tried_g.hdr, tried_g.stk, toff_g.hdr, toff_g.stk, tlen_g.hdr, tlen_g.stk, out_g.hdr, out_g.stk, k_sp + 1);
+        t23 = t29;
         K_STACK(k_sp + 0)->top = resolved_g.base;
-        return t19;
+        return t23;
     }
     L5:;
-    uint8_t t26;
-    t26 = 0;
+    uint8_t t30;
+    t30 = 0;
     K_STACK(k_sp + 0)->top = resolved_g.base;
-    return t26;
+    return t30;
 }
 
 static uint8_t try_exact_g_4008(void *p_g_data, int64_t p_g_len, k_rhdr *tried_g_hdr, k_stack *tried_g_stk, k_rhdr *toff_g_hdr, k_stack *toff_g_stk, k_rhdr *tlen_g_hdr, k_stack *tlen_g_stk, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
@@ -705167,100 +705187,102 @@ static uint8_t sh_dap_find_lldb_dap_g_4615(void *override_path_g_data, int64_t o
     k_rref t16;
     sl_u8 t22;
     k_rref t23;
-    sl_u8 t29;
-    k_rref t30;
-    k_rref t31;
-    k_rref t32;
+    k_i64 t26;
+    sl_u8 t33;
+    k_rref t34;
+    k_rref t35;
+    k_rref t36;
     k_rhdr env_p_g;
-    sl_u8 t36;
-    sl_u8 t37;
-    k_rref t38;
-    k_rref t39;
+    sl_u8 t40;
+    sl_u8 t41;
+    k_rref t42;
+    k_rref t43;
     sl_u8 p_g_2;
-    sl_u8 t47;
+    sl_u8 t51;
     sl_u8 p_g_3;
-    k_i64 t54;
-    k_i64 t55;
+    k_i64 t58;
+    k_i64 t59;
     sl_u8 a_g;
     sl_u8 b_g;
-    k_i64 t65;
-    k_i64 t66;
-    sl_u8 t67;
-    sl_u8 t70;
+    k_i64 t69;
+    k_i64 t70;
+    sl_u8 t71;
+    sl_u8 t74;
     k_rhdr resolved_g_2;
     sl_u8 name_g_2;
     k_rhdr pathenv_g_2;
-    sl_u8 t74;
-    sl_u8 t75;
-    k_rref t76;
-    k_rref t77;
-    sl_u8 t83;
-    k_rref t84;
-    sl_u8 t90;
-    k_rref t91;
-    k_rref t92;
-    k_rref t93;
+    sl_u8 t78;
+    sl_u8 t79;
+    k_rref t80;
+    k_rref t81;
+    sl_u8 t87;
+    k_rref t88;
+    k_i64 t91;
+    sl_u8 t98;
+    k_rref t99;
+    k_rref t100;
+    k_rref t101;
     k_rhdr hos_g;
-    k_rref t97;
-    k_rref t98;
+    k_rref t105;
+    k_rref t106;
     sl_u8 a_g_2;
-    sl_u8 t104;
+    sl_u8 t112;
     sl_u8 b_g_2;
-    sl_u8 t107;
-    k_i64 t108;
+    sl_u8 t115;
+    k_i64 t116;
     k_rhdr argv_g;
     k_rhdr xc_out_g;
     k_i64 code_g;
     k_i64 flags_g;
-    sl_u8 t114;
-    k_rref t115;
-    k_i64 t116;
+    sl_u8 t122;
+    k_rref t123;
+    k_i64 t124;
     k_i64 a_g_3;
     k_i64 b_g_3;
-    sl_u8 t122;
-    k_i64 t123;
+    sl_u8 t130;
+    k_i64 t131;
     sl_u8 p_g_4;
-    k_i64 t134;
-    k_i64 t135;
+    k_i64 t142;
+    k_i64 t143;
     sl_u8 a_g_4;
     sl_u8 b_g_4;
-    k_i64 t145;
-    k_i64 t146;
-    sl_u8 t147;
-    sl_u8 t150;
-    sl_u8 t153;
-    k_rref t154;
-    k_rref t155;
-    k_rref t156;
-    sl_u8 t159;
-    k_rref t160;
-    k_rref t161;
+    k_i64 t153;
+    k_i64 t154;
+    sl_u8 t155;
+    sl_u8 t158;
+    sl_u8 t161;
     k_rref t162;
-    sl_u8 cands_nul_g;
-    sl_u8 t166;
+    k_rref t163;
+    k_rref t164;
     sl_u8 t167;
+    k_rref t168;
+    k_rref t169;
+    k_rref t170;
+    sl_u8 cands_nul_g;
+    sl_u8 t174;
+    sl_u8 t175;
     k_i64 pos_g;
     k_i64 nul_g;
-    k_i64 t170;
+    k_i64 t178;
     sl_u8 p_g_5;
-    k_i64 t181;
-    k_i64 t182;
+    k_i64 t189;
+    k_i64 t190;
     sl_u8 a_g_5;
     sl_u8 b_g_5;
-    k_i64 t192;
-    k_i64 t193;
-    sl_u8 t194;
-    sl_u8 p_g_6;
-    sl_u8 t200;
-    k_rhdr argv_g_2;
+    k_i64 t200;
+    k_i64 t201;
     sl_u8 t202;
+    sl_u8 p_g_6;
+    sl_u8 t208;
+    k_rhdr argv_g_2;
+    sl_u8 t210;
     k_rhdr out_g_2;
     k_i64 code_g_2;
     k_i64 flags_g_2;
-    sl_u8 t210;
-    k_rref t211;
-    k_i64 t212;
-    sl_u8 t213;
+    sl_u8 t218;
+    k_rref t219;
+    k_i64 t220;
+    sl_u8 t221;
     t0.data = ((uint8_t *)k_str4091); t0.len = 15;
     t1 = klang_sh_host_fault_inject_g(t0.data, t0.len, k_sp + 0);
     if ((uint8_t)(!((k_i64)((k_i64)(t1)) == (k_i64)(0)))) {
@@ -705317,16 +705339,25 @@ static uint8_t sh_dap_find_lldb_dap_g_4615(void *override_path_g_data, int64_t o
             K_STACK(k_sp + 4)->top = pathenv_g.base;
         }
         {
-            uint8_t *t25 = (resolved_g.base);
-            int64_t t26 = (resolved_g.len);
-            int64_t t27 = 0;
-            int64_t t28 = t26;
-            t29.data = (uint8_t *)(t25) + t27; t29.len = t28 - t27;
-            t30 = ((k_rref){ (k_rhdr *)&tried_g, K_STACK(k_sp + 0) });
-            t31 = ((k_rref){ (k_rhdr *)&tried_off_g, K_STACK(k_sp + 1) });
-            t32 = ((k_rref){ (k_rhdr *)&tried_len_g, K_STACK(k_sp + 2) });
-            uint8_t t33 = try_exact_g_4008(t29.data, t29.len, t30.hdr, t30.stk, t31.hdr, t31.stk, t32.hdr, t32.stk, out_g.hdr, out_g.stk, k_sp + 4);
-            if (!(t33)) {
+            uint8_t t25 = fs_is_win_g(k_sp + 4);
+            if (t25) {
+                t26 = ((resolved_g.len));
+                for (k_i64 i_g = 0; i_g < t26; i_g++) {
+                    if ((uint8_t)((uint8_t)((uint8_t)((*(uint8_t *)(((resolved_g.base) + i_g * 1))))) == (uint8_t)(47))) {
+                        (*(uint8_t *)(((resolved_g.base) + i_g * 1))) = 92;
+                    }
+                }
+            }
+            uint8_t *t29 = (resolved_g.base);
+            int64_t t30 = (resolved_g.len);
+            int64_t t31 = 0;
+            int64_t t32 = t30;
+            t33.data = (uint8_t *)(t29) + t31; t33.len = t32 - t31;
+            t34 = ((k_rref){ (k_rhdr *)&tried_g, K_STACK(k_sp + 0) });
+            t35 = ((k_rref){ (k_rhdr *)&tried_off_g, K_STACK(k_sp + 1) });
+            t36 = ((k_rref){ (k_rhdr *)&tried_len_g, K_STACK(k_sp + 2) });
+            uint8_t t37 = try_exact_g_4008(t33.data, t33.len, t34.hdr, t34.stk, t35.hdr, t35.stk, t36.hdr, t36.stk, out_g.hdr, out_g.stk, k_sp + 4);
+            if (!(t37)) {
                 K_STACK(k_sp + 3)->top = resolved_g.base;
                 goto L3;
             }
@@ -705340,127 +705371,127 @@ static uint8_t sh_dap_find_lldb_dap_g_4615(void *override_path_g_data, int64_t o
     }
     L4:;
     {
-        uint8_t t34;
-        t34 = 1;
+        uint8_t t38;
+        t38 = 1;
         K_STACK(k_sp + 2)->top = tried_len_g.base;
         K_STACK(k_sp + 1)->top = tried_off_g.base;
         K_STACK(k_sp + 0)->top = tried_g.base;
-        return t34;
+        return t38;
     }
     L3:;
     env_p_g.base = K_STACK(k_sp + 3)->top; env_p_g.len = 0;
     env_p_g.len = 0;
-    t36.data = ((uint8_t *)k_str4092); t36.len = 10;
-    t37 = t36;
-    t38.hdr = (k_rhdr *)&env_p_g; t38.stk = K_STACK(k_sp + 3);
-    t39 = t38;
-    uint8_t t40 = k_os_getenv(t37, t39);
-    if (!(t40)) goto L35;
-    if (!((uint8_t)((k_i64)((k_i64)(((env_p_g.len)))) > (k_i64)(0)))) goto L35;
+    t40.data = ((uint8_t *)k_str4092); t40.len = 10;
+    t41 = t40;
+    t42.hdr = (k_rhdr *)&env_p_g; t42.stk = K_STACK(k_sp + 3);
+    t43 = t42;
+    uint8_t t44 = k_os_getenv(t41, t43);
+    if (!(t44)) goto L39;
+    if (!((uint8_t)((k_i64)((k_i64)(((env_p_g.len)))) > (k_i64)(0)))) goto L39;
     {
-        uint8_t *t42 = (env_p_g.base);
-        int64_t t43 = (env_p_g.len);
-        int64_t t44 = 0;
-        int64_t t45 = t43;
-        p_g_2.data = (uint8_t *)(t42) + t44; p_g_2.len = t45 - t44;
+        uint8_t *t46 = (env_p_g.base);
+        int64_t t47 = (env_p_g.len);
+        int64_t t48 = 0;
+        int64_t t49 = t47;
+        p_g_2.data = (uint8_t *)(t46) + t48; p_g_2.len = t49 - t48;
         {
             if ((uint8_t)((k_i64)((k_i64)((p_g_2.len))) == (k_i64)(0))) {
-                goto L41;
-                goto L46;
+                goto L45;
+                goto L50;
             }
-            t47 = p_g_2;
-            uint8_t t48 = k_os_file_exists(t47);
-            if (t48) {
+            t51 = p_g_2;
+            uint8_t t52 = k_os_file_exists(t51);
+            if (t52) {
                 p_g_3 = p_g_2;
                 {
-                    uint8_t *t217 = K_STACK(k_sp + 0)->top;
-                    uint8_t *t218 = K_STACK(k_sp + 1)->top;
-                    uint8_t *t219 = K_STACK(k_sp + 2)->top;
+                    uint8_t *t225 = K_STACK(k_sp + 0)->top;
+                    uint8_t *t226 = K_STACK(k_sp + 1)->top;
+                    uint8_t *t227 = K_STACK(k_sp + 2)->top;
                     if ((uint8_t)((k_i64)((k_i64)((p_g_3.len))) == (k_i64)(0))) {
-                        K_STACK(k_sp + 0)->top = t217;
-                        K_STACK(k_sp + 1)->top = t218;
-                        K_STACK(k_sp + 2)->top = t219;
-                        goto L41;
-                        K_STACK(k_sp + 0)->top = t217;
-                        K_STACK(k_sp + 1)->top = t218;
-                        K_STACK(k_sp + 2)->top = t219;
-                        goto L49;
+                        K_STACK(k_sp + 0)->top = t225;
+                        K_STACK(k_sp + 1)->top = t226;
+                        K_STACK(k_sp + 2)->top = t227;
+                        goto L45;
+                        K_STACK(k_sp + 0)->top = t225;
+                        K_STACK(k_sp + 1)->top = t226;
+                        K_STACK(k_sp + 2)->top = t227;
+                        goto L53;
                     }
-                    uint8_t *t50 = (tried_len_g.base);
-                    int64_t t51 = (tried_len_g.len);
-                    uint8_t *t52 = (tried_off_g.base);
-                    int64_t t53 = (tried_off_g.len);
-                    t54 = 0;
-                    t55 = (t53);
-                    for (k_i64 i_g = t54; i_g < t55; i_g++) {
-                        if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t50)))[K_IDX((int64_t)(i_g), t51, k_file61, 37)]))) == (k_i64)((p_g_3.len))))) goto L58;
-                        uint8_t *t59 = (tried_g.base);
-                        int64_t t60 = (tried_g.len);
-                        int64_t t61 = (((k_i64 *)((t52)))[i_g]);
-                        int64_t t62 = k_add_i64((k_i64)((((k_i64 *)((t52)))[i_g])), (((k_i64 *)((t50)))[i_g]), k_file61, 37);
-                        if (t61 < 0 || t62 < t61 || t62 > t60) k_abort(K_E_SLICE, k_file61, 37);
-                        a_g.data = (uint8_t *)(t59) + t61; a_g.len = t62 - t61;
+                    uint8_t *t54 = (tried_len_g.base);
+                    int64_t t55 = (tried_len_g.len);
+                    uint8_t *t56 = (tried_off_g.base);
+                    int64_t t57 = (tried_off_g.len);
+                    t58 = 0;
+                    t59 = (t57);
+                    for (k_i64 i_g_2 = t58; i_g_2 < t59; i_g_2++) {
+                        if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t54)))[K_IDX((int64_t)(i_g_2), t55, k_file61, 37)]))) == (k_i64)((p_g_3.len))))) goto L62;
+                        uint8_t *t63 = (tried_g.base);
+                        int64_t t64 = (tried_g.len);
+                        int64_t t65 = (((k_i64 *)((t56)))[i_g_2]);
+                        int64_t t66 = k_add_i64((k_i64)((((k_i64 *)((t56)))[i_g_2])), (((k_i64 *)((t54)))[i_g_2]), k_file61, 37);
+                        if (t65 < 0 || t66 < t65 || t66 > t64) k_abort(K_E_SLICE, k_file61, 37);
+                        a_g.data = (uint8_t *)(t63) + t65; a_g.len = t66 - t65;
                         b_g = p_g_3;
                         {
-                            uint8_t t64 = a_g.len == b_g.len;
-                            if (t64) {
-                                t64 = k_memeq(a_g.data, b_g.data, (size_t)((a_g.len) * 1));
+                            uint8_t t68 = a_g.len == b_g.len;
+                            if (t68) {
+                                t68 = k_memeq(a_g.data, b_g.data, (size_t)((a_g.len) * 1));
                             }
-                            if (!(t64)) goto L58;
+                            if (!(t68)) goto L62;
                         }
                         {
-                            K_STACK(k_sp + 0)->top = t217;
-                            K_STACK(k_sp + 1)->top = t218;
-                            K_STACK(k_sp + 2)->top = t219;
-                            goto L41;
-                            K_STACK(k_sp + 0)->top = t217;
-                            K_STACK(k_sp + 1)->top = t218;
-                            K_STACK(k_sp + 2)->top = t219;
-                            goto L49;
+                            K_STACK(k_sp + 0)->top = t225;
+                            K_STACK(k_sp + 1)->top = t226;
+                            K_STACK(k_sp + 2)->top = t227;
+                            goto L45;
+                            K_STACK(k_sp + 0)->top = t225;
+                            K_STACK(k_sp + 1)->top = t226;
+                            K_STACK(k_sp + 2)->top = t227;
+                            goto L53;
                         }
-                        L58:;
+                        L62:;
                     }
-                    t65 = ((tried_g.len));
-                    *(k_i64 *)t218 = t65;
-                    t218 += 8;
+                    t69 = ((tried_g.len));
+                    *(k_i64 *)t226 = t69;
+                    t226 += 8;
                     tried_off_g.len++;
-                    t66 = (p_g_3.len);
-                    *(k_i64 *)t219 = t66;
-                    t219 += 8;
+                    t70 = (p_g_3.len);
+                    *(k_i64 *)t227 = t70;
+                    t227 += 8;
                     tried_len_g.len++;
-                    t67 = p_g_3;
-                    int64_t t68 = t67.len;
-                    k_memcpy(t217, t67.data, (size_t)((t68) * 1));
-                    t217 += (t68) * 1;
-                    tried_g.len += t68;
-                    uint8_t t69 = sh_dap_can_run_lldb_dap_g_4009(p_g_3.data, p_g_3.len, k_sp + 4);
-                    if (t69) {
-                        uint8_t *t220 = out_g.stk->top;
-                        int64_t t221 = out_g.hdr->len;
-                        t70 = p_g_3;
-                        int64_t t71 = t70.len;
-                        k_memcpy(t220, t70.data, (size_t)((t71) * 1));
-                        t220 += (t71) * 1;
-                        t221 += t71;
-                        K_STACK(k_sp + 0)->top = t217;
-                        K_STACK(k_sp + 1)->top = t218;
-                        K_STACK(k_sp + 2)->top = t219;
-                        out_g.stk->top = t220;
-                        out_g.hdr->len = t221;
-                        goto L49;
-                        out_g.stk->top = t220;
-                        out_g.hdr->len = t221;
+                    t71 = p_g_3;
+                    int64_t t72 = t71.len;
+                    k_memcpy(t225, t71.data, (size_t)((t72) * 1));
+                    t225 += (t72) * 1;
+                    tried_g.len += t72;
+                    uint8_t t73 = sh_dap_can_run_lldb_dap_g_4009(p_g_3.data, p_g_3.len, k_sp + 4);
+                    if (t73) {
+                        uint8_t *t228 = out_g.stk->top;
+                        int64_t t229 = out_g.hdr->len;
+                        t74 = p_g_3;
+                        int64_t t75 = t74.len;
+                        k_memcpy(t228, t74.data, (size_t)((t75) * 1));
+                        t228 += (t75) * 1;
+                        t229 += t75;
+                        K_STACK(k_sp + 0)->top = t225;
+                        K_STACK(k_sp + 1)->top = t226;
+                        K_STACK(k_sp + 2)->top = t227;
+                        out_g.stk->top = t228;
+                        out_g.hdr->len = t229;
+                        goto L53;
+                        out_g.stk->top = t228;
+                        out_g.hdr->len = t229;
                     }
-                    K_STACK(k_sp + 0)->top = t217;
-                    K_STACK(k_sp + 1)->top = t218;
-                    K_STACK(k_sp + 2)->top = t219;
-                    goto L41;
-                    K_STACK(k_sp + 0)->top = t217;
-                    K_STACK(k_sp + 1)->top = t218;
-                    K_STACK(k_sp + 2)->top = t219;
+                    K_STACK(k_sp + 0)->top = t225;
+                    K_STACK(k_sp + 1)->top = t226;
+                    K_STACK(k_sp + 2)->top = t227;
+                    goto L45;
+                    K_STACK(k_sp + 0)->top = t225;
+                    K_STACK(k_sp + 1)->top = t226;
+                    K_STACK(k_sp + 2)->top = t227;
                 }
-                L49:;
-                goto L46;
+                L53:;
+                goto L50;
             }
             resolved_g_2.base = K_STACK(k_sp + 4)->top; resolved_g_2.len = 0;
             resolved_g_2.len = 0;
@@ -705469,422 +705500,431 @@ static uint8_t sh_dap_find_lldb_dap_g_4615(void *override_path_g_data, int64_t o
                 pathenv_g_2.base = K_STACK(k_sp + 5)->top; pathenv_g_2.len = 0;
                 pathenv_g_2.len = 0;
                 uint8_t __g_2;
-                t74.data = ((uint8_t *)k_str4020); t74.len = 4;
-                t75 = t74;
-                t76.hdr = (k_rhdr *)&pathenv_g_2; t76.stk = K_STACK(k_sp + 5);
-                t77 = t76;
-                uint8_t t78 = k_os_getenv(t75, t77);
-                __g_2 = t78;
-                uint8_t *t79 = (pathenv_g_2.base);
-                int64_t t80 = (pathenv_g_2.len);
-                int64_t t81 = 0;
-                int64_t t82 = t80;
-                t83.data = (uint8_t *)(t79) + t81; t83.len = t82 - t81;
-                t84 = ((k_rref){ (k_rhdr *)&resolved_g_2, K_STACK(k_sp + 4) });
-                uint8_t t85 = fs_find_on_path_in_g_4003(name_g_2.data, name_g_2.len, t83.data, t83.len, t84.hdr, t84.stk, k_sp + 6);
-                if (!(t85)) {
+                t78.data = ((uint8_t *)k_str4020); t78.len = 4;
+                t79 = t78;
+                t80.hdr = (k_rhdr *)&pathenv_g_2; t80.stk = K_STACK(k_sp + 5);
+                t81 = t80;
+                uint8_t t82 = k_os_getenv(t79, t81);
+                __g_2 = t82;
+                uint8_t *t83 = (pathenv_g_2.base);
+                int64_t t84 = (pathenv_g_2.len);
+                int64_t t85 = 0;
+                int64_t t86 = t84;
+                t87.data = (uint8_t *)(t83) + t85; t87.len = t86 - t85;
+                t88 = ((k_rref){ (k_rhdr *)&resolved_g_2, K_STACK(k_sp + 4) });
+                uint8_t t89 = fs_find_on_path_in_g_4003(name_g_2.data, name_g_2.len, t87.data, t87.len, t88.hdr, t88.stk, k_sp + 6);
+                if (!(t89)) {
                     K_STACK(k_sp + 5)->top = pathenv_g_2.base;
-                    goto L72;
+                    goto L76;
                 }
                 K_STACK(k_sp + 5)->top = pathenv_g_2.base;
             }
             {
-                uint8_t *t86 = (resolved_g_2.base);
-                int64_t t87 = (resolved_g_2.len);
-                int64_t t88 = 0;
-                int64_t t89 = t87;
-                t90.data = (uint8_t *)(t86) + t88; t90.len = t89 - t88;
-                t91 = ((k_rref){ (k_rhdr *)&tried_g, K_STACK(k_sp + 0) });
-                t92 = ((k_rref){ (k_rhdr *)&tried_off_g, K_STACK(k_sp + 1) });
-                t93 = ((k_rref){ (k_rhdr *)&tried_len_g, K_STACK(k_sp + 2) });
-                uint8_t t94 = try_exact_g_4008(t90.data, t90.len, t91.hdr, t91.stk, t92.hdr, t92.stk, t93.hdr, t93.stk, out_g.hdr, out_g.stk, k_sp + 5);
-                if (!(t94)) {
+                uint8_t t90 = fs_is_win_g(k_sp + 5);
+                if (t90) {
+                    t91 = ((resolved_g_2.len));
+                    for (k_i64 i_g_3 = 0; i_g_3 < t91; i_g_3++) {
+                        if ((uint8_t)((uint8_t)((uint8_t)((*(uint8_t *)(((resolved_g_2.base) + i_g_3 * 1))))) == (uint8_t)(47))) {
+                            (*(uint8_t *)(((resolved_g_2.base) + i_g_3 * 1))) = 92;
+                        }
+                    }
+                }
+                uint8_t *t94 = (resolved_g_2.base);
+                int64_t t95 = (resolved_g_2.len);
+                int64_t t96 = 0;
+                int64_t t97 = t95;
+                t98.data = (uint8_t *)(t94) + t96; t98.len = t97 - t96;
+                t99 = ((k_rref){ (k_rhdr *)&tried_g, K_STACK(k_sp + 0) });
+                t100 = ((k_rref){ (k_rhdr *)&tried_off_g, K_STACK(k_sp + 1) });
+                t101 = ((k_rref){ (k_rhdr *)&tried_len_g, K_STACK(k_sp + 2) });
+                uint8_t t102 = try_exact_g_4008(t98.data, t98.len, t99.hdr, t99.stk, t100.hdr, t100.stk, t101.hdr, t101.stk, out_g.hdr, out_g.stk, k_sp + 5);
+                if (!(t102)) {
                     K_STACK(k_sp + 4)->top = resolved_g_2.base;
-                    goto L41;
+                    goto L45;
                 }
                 K_STACK(k_sp + 4)->top = resolved_g_2.base;
-                goto L46;
+                goto L50;
             }
-            L72:;
+            L76:;
             K_STACK(k_sp + 4)->top = resolved_g_2.base;
-            goto L41;
+            goto L45;
             K_STACK(k_sp + 4)->top = resolved_g_2.base;
         }
-        L46:;
+        L50:;
         {
-            uint8_t t95;
-            t95 = 1;
+            uint8_t t103;
+            t103 = 1;
             K_STACK(k_sp + 3)->top = env_p_g.base;
             K_STACK(k_sp + 2)->top = tried_len_g.base;
             K_STACK(k_sp + 1)->top = tried_off_g.base;
             K_STACK(k_sp + 0)->top = tried_g.base;
-            return t95;
+            return t103;
         }
-        L41:;
+        L45:;
     }
-    L35:;
+    L39:;
     hos_g.base = K_STACK(k_sp + 4)->top; hos_g.len = 0;
     hos_g.len = 0;
-    t97.hdr = (k_rhdr *)&hos_g; t97.stk = K_STACK(k_sp + 4);
-    t98 = t97;
-    uint8_t t99 = k_os_host_os(t98);
-    if (!(t99)) goto L96;
-    uint8_t *t100 = (hos_g.base);
-    int64_t t101 = (hos_g.len);
-    int64_t t102 = 0;
-    int64_t t103 = t101;
-    a_g_2.data = (uint8_t *)(t100) + t102; a_g_2.len = t103 - t102;
-    t104.data = ((uint8_t *)k_str4093); t104.len = 6;
-    b_g_2 = t104;
+    t105.hdr = (k_rhdr *)&hos_g; t105.stk = K_STACK(k_sp + 4);
+    t106 = t105;
+    uint8_t t107 = k_os_host_os(t106);
+    if (!(t107)) goto L104;
+    uint8_t *t108 = (hos_g.base);
+    int64_t t109 = (hos_g.len);
+    int64_t t110 = 0;
+    int64_t t111 = t109;
+    a_g_2.data = (uint8_t *)(t108) + t110; a_g_2.len = t111 - t110;
+    t112.data = ((uint8_t *)k_str4093); t112.len = 6;
+    b_g_2 = t112;
     {
-        uint8_t t106 = a_g_2.len == b_g_2.len;
-        if (t106) {
-            t106 = k_memeq(a_g_2.data, b_g_2.data, (size_t)((a_g_2.len) * 1));
+        uint8_t t114 = a_g_2.len == b_g_2.len;
+        if (t114) {
+            t114 = k_memeq(a_g_2.data, b_g_2.data, (size_t)((a_g_2.len) * 1));
         }
-        if (!(t106)) goto L96;
+        if (!(t114)) goto L104;
     }
-    t107.data = ((uint8_t *)k_str4094); t107.len = 12;
-    t108 = klang_sh_host_fault_inject_g(t107.data, t107.len, k_sp + 5);
-    if (!((uint8_t)((k_i64)((k_i64)(t108)) == (k_i64)(0)))) goto L96;
+    t115.data = ((uint8_t *)k_str4094); t115.len = 12;
+    t116 = klang_sh_host_fault_inject_g(t115.data, t115.len, k_sp + 5);
+    if (!((uint8_t)((k_i64)((k_i64)(t116)) == (k_i64)(0)))) goto L104;
     {
-        uint8_t *t222 = K_STACK(k_sp + 5)->top;
-        argv_g.base = t222; argv_g.len = 0;
+        uint8_t *t230 = K_STACK(k_sp + 5)->top;
+        argv_g.base = t230; argv_g.len = 0;
         argv_g.len = 0;
-        int64_t t109 = 23;
-        k_memcpy(t222, ((uint8_t *)k_str4095), (size_t)((t109) * 1));
-        t222 += (t109) * 1;
-        argv_g.len += t109;
+        int64_t t117 = 23;
+        k_memcpy(t230, ((uint8_t *)k_str4095), (size_t)((t117) * 1));
+        t230 += (t117) * 1;
+        argv_g.len += t117;
         xc_out_g.base = K_STACK(k_sp + 6)->top; xc_out_g.len = 0;
         xc_out_g.len = 0;
-        uint8_t *t110 = (argv_g.base);
-        int64_t t111 = (argv_g.len);
-        int64_t t112 = 0;
-        int64_t t113 = t111;
-        t114.data = (uint8_t *)(t110) + t112; t114.len = t113 - t112;
-        t115.hdr = (k_rhdr *)&xc_out_g; t115.stk = K_STACK(k_sp + 6);
-        t116 = fs_run_proc_capture_g_3936(t114.data, t114.len, 10000, 4096, t115.hdr, t115.stk, &flags_g, k_sp + 7);
-        code_g = t116;
-        if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(flags_g)) & (k_i64)(1)))) == (k_i64)(0))))) goto L117;
-        if (!((uint8_t)((k_i64)((k_i64)(code_g)) == (k_i64)(0)))) goto L117;
+        uint8_t *t118 = (argv_g.base);
+        int64_t t119 = (argv_g.len);
+        int64_t t120 = 0;
+        int64_t t121 = t119;
+        t122.data = (uint8_t *)(t118) + t120; t122.len = t121 - t120;
+        t123.hdr = (k_rhdr *)&xc_out_g; t123.stk = K_STACK(k_sp + 6);
+        t124 = fs_run_proc_capture_g_3936(t122.data, t122.len, 10000, 4096, t123.hdr, t123.stk, &flags_g, k_sp + 7);
+        code_g = t124;
+        if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(flags_g)) & (k_i64)(1)))) == (k_i64)(0))))) goto L125;
+        if (!((uint8_t)((k_i64)((k_i64)(code_g)) == (k_i64)(0)))) goto L125;
         {
-            uint8_t *t118 = (xc_out_g.base);
-            int64_t t119 = (xc_out_g.len);
-            int64_t t120 = 0;
-            int64_t t121 = t119;
-            t122.data = (uint8_t *)(t118) + t120; t122.len = t121 - t120;
-            t123 = sh_trim_bounds_g_4016(t122.data, t122.len, &b_g_3);
-            a_g_3 = t123;
-            if (!((uint8_t)((k_i64)((k_i64)(b_g_3)) > (k_i64)(a_g_3)))) goto L124;
-            uint8_t *t125 = (xc_out_g.base);
-            int64_t t126 = (xc_out_g.len);
-            int64_t t127 = a_g_3;
-            int64_t t128 = b_g_3;
-            if (t127 < 0 || t128 > t126) k_abort(K_E_SLICE, k_file61, 76);
-            p_g_4.data = (uint8_t *)(t125) + t127; p_g_4.len = t128 - t127;
+            uint8_t *t126 = (xc_out_g.base);
+            int64_t t127 = (xc_out_g.len);
+            int64_t t128 = 0;
+            int64_t t129 = t127;
+            t130.data = (uint8_t *)(t126) + t128; t130.len = t129 - t128;
+            t131 = sh_trim_bounds_g_4016(t130.data, t130.len, &b_g_3);
+            a_g_3 = t131;
+            if (!((uint8_t)((k_i64)((k_i64)(b_g_3)) > (k_i64)(a_g_3)))) goto L132;
+            uint8_t *t133 = (xc_out_g.base);
+            int64_t t134 = (xc_out_g.len);
+            int64_t t135 = a_g_3;
+            int64_t t136 = b_g_3;
+            if (t135 < 0 || t136 > t134) k_abort(K_E_SLICE, k_file61, 82);
+            p_g_4.data = (uint8_t *)(t133) + t135; p_g_4.len = t136 - t135;
             {
-                uint8_t *t223 = K_STACK(k_sp + 0)->top;
-                uint8_t *t224 = K_STACK(k_sp + 1)->top;
-                uint8_t *t225 = K_STACK(k_sp + 2)->top;
+                uint8_t *t231 = K_STACK(k_sp + 0)->top;
+                uint8_t *t232 = K_STACK(k_sp + 1)->top;
+                uint8_t *t233 = K_STACK(k_sp + 2)->top;
                 if ((uint8_t)((k_i64)((k_i64)((p_g_4.len))) == (k_i64)(0))) {
-                    K_STACK(k_sp + 0)->top = t223;
-                    K_STACK(k_sp + 1)->top = t224;
-                    K_STACK(k_sp + 2)->top = t225;
-                    goto L124;
-                    K_STACK(k_sp + 0)->top = t223;
-                    K_STACK(k_sp + 1)->top = t224;
-                    K_STACK(k_sp + 2)->top = t225;
-                    goto L129;
+                    K_STACK(k_sp + 0)->top = t231;
+                    K_STACK(k_sp + 1)->top = t232;
+                    K_STACK(k_sp + 2)->top = t233;
+                    goto L132;
+                    K_STACK(k_sp + 0)->top = t231;
+                    K_STACK(k_sp + 1)->top = t232;
+                    K_STACK(k_sp + 2)->top = t233;
+                    goto L137;
                 }
-                uint8_t *t130 = (tried_len_g.base);
-                int64_t t131 = (tried_len_g.len);
-                uint8_t *t132 = (tried_off_g.base);
-                int64_t t133 = (tried_off_g.len);
-                t134 = 0;
-                t135 = (t133);
-                for (k_i64 i_g_2 = t134; i_g_2 < t135; i_g_2++) {
-                    if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t130)))[K_IDX((int64_t)(i_g_2), t131, k_file61, 37)]))) == (k_i64)((p_g_4.len))))) goto L138;
-                    uint8_t *t139 = (tried_g.base);
-                    int64_t t140 = (tried_g.len);
-                    int64_t t141 = (((k_i64 *)((t132)))[i_g_2]);
-                    int64_t t142 = k_add_i64((k_i64)((((k_i64 *)((t132)))[i_g_2])), (((k_i64 *)((t130)))[i_g_2]), k_file61, 37);
-                    if (t141 < 0 || t142 < t141 || t142 > t140) k_abort(K_E_SLICE, k_file61, 37);
-                    a_g_4.data = (uint8_t *)(t139) + t141; a_g_4.len = t142 - t141;
+                uint8_t *t138 = (tried_len_g.base);
+                int64_t t139 = (tried_len_g.len);
+                uint8_t *t140 = (tried_off_g.base);
+                int64_t t141 = (tried_off_g.len);
+                t142 = 0;
+                t143 = (t141);
+                for (k_i64 i_g_4 = t142; i_g_4 < t143; i_g_4++) {
+                    if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t138)))[K_IDX((int64_t)(i_g_4), t139, k_file61, 37)]))) == (k_i64)((p_g_4.len))))) goto L146;
+                    uint8_t *t147 = (tried_g.base);
+                    int64_t t148 = (tried_g.len);
+                    int64_t t149 = (((k_i64 *)((t140)))[i_g_4]);
+                    int64_t t150 = k_add_i64((k_i64)((((k_i64 *)((t140)))[i_g_4])), (((k_i64 *)((t138)))[i_g_4]), k_file61, 37);
+                    if (t149 < 0 || t150 < t149 || t150 > t148) k_abort(K_E_SLICE, k_file61, 37);
+                    a_g_4.data = (uint8_t *)(t147) + t149; a_g_4.len = t150 - t149;
                     b_g_4 = p_g_4;
                     {
-                        uint8_t t144 = a_g_4.len == b_g_4.len;
-                        if (t144) {
-                            t144 = k_memeq(a_g_4.data, b_g_4.data, (size_t)((a_g_4.len) * 1));
+                        uint8_t t152 = a_g_4.len == b_g_4.len;
+                        if (t152) {
+                            t152 = k_memeq(a_g_4.data, b_g_4.data, (size_t)((a_g_4.len) * 1));
                         }
-                        if (!(t144)) goto L138;
+                        if (!(t152)) goto L146;
                     }
                     {
-                        K_STACK(k_sp + 0)->top = t223;
-                        K_STACK(k_sp + 1)->top = t224;
-                        K_STACK(k_sp + 2)->top = t225;
-                        goto L124;
-                        K_STACK(k_sp + 0)->top = t223;
-                        K_STACK(k_sp + 1)->top = t224;
-                        K_STACK(k_sp + 2)->top = t225;
-                        goto L129;
+                        K_STACK(k_sp + 0)->top = t231;
+                        K_STACK(k_sp + 1)->top = t232;
+                        K_STACK(k_sp + 2)->top = t233;
+                        goto L132;
+                        K_STACK(k_sp + 0)->top = t231;
+                        K_STACK(k_sp + 1)->top = t232;
+                        K_STACK(k_sp + 2)->top = t233;
+                        goto L137;
                     }
-                    L138:;
+                    L146:;
                 }
-                t145 = ((tried_g.len));
-                *(k_i64 *)t224 = t145;
-                t224 += 8;
+                t153 = ((tried_g.len));
+                *(k_i64 *)t232 = t153;
+                t232 += 8;
                 tried_off_g.len++;
-                t146 = (p_g_4.len);
-                *(k_i64 *)t225 = t146;
-                t225 += 8;
+                t154 = (p_g_4.len);
+                *(k_i64 *)t233 = t154;
+                t233 += 8;
                 tried_len_g.len++;
-                t147 = p_g_4;
-                int64_t t148 = t147.len;
-                k_memcpy(t223, t147.data, (size_t)((t148) * 1));
-                t223 += (t148) * 1;
-                tried_g.len += t148;
-                uint8_t t149 = sh_dap_can_run_lldb_dap_g_4009(p_g_4.data, p_g_4.len, k_sp + 7);
-                if (t149) {
-                    uint8_t *t226 = out_g.stk->top;
-                    int64_t t227 = out_g.hdr->len;
-                    t150 = p_g_4;
-                    int64_t t151 = t150.len;
-                    k_memcpy(t226, t150.data, (size_t)((t151) * 1));
-                    t226 += (t151) * 1;
-                    t227 += t151;
-                    K_STACK(k_sp + 0)->top = t223;
-                    K_STACK(k_sp + 1)->top = t224;
-                    K_STACK(k_sp + 2)->top = t225;
-                    out_g.stk->top = t226;
-                    out_g.hdr->len = t227;
-                    goto L129;
-                    out_g.stk->top = t226;
-                    out_g.hdr->len = t227;
+                t155 = p_g_4;
+                int64_t t156 = t155.len;
+                k_memcpy(t231, t155.data, (size_t)((t156) * 1));
+                t231 += (t156) * 1;
+                tried_g.len += t156;
+                uint8_t t157 = sh_dap_can_run_lldb_dap_g_4009(p_g_4.data, p_g_4.len, k_sp + 7);
+                if (t157) {
+                    uint8_t *t234 = out_g.stk->top;
+                    int64_t t235 = out_g.hdr->len;
+                    t158 = p_g_4;
+                    int64_t t159 = t158.len;
+                    k_memcpy(t234, t158.data, (size_t)((t159) * 1));
+                    t234 += (t159) * 1;
+                    t235 += t159;
+                    K_STACK(k_sp + 0)->top = t231;
+                    K_STACK(k_sp + 1)->top = t232;
+                    K_STACK(k_sp + 2)->top = t233;
+                    out_g.stk->top = t234;
+                    out_g.hdr->len = t235;
+                    goto L137;
+                    out_g.stk->top = t234;
+                    out_g.hdr->len = t235;
                 }
-                K_STACK(k_sp + 0)->top = t223;
-                K_STACK(k_sp + 1)->top = t224;
-                K_STACK(k_sp + 2)->top = t225;
-                goto L124;
-                K_STACK(k_sp + 0)->top = t223;
-                K_STACK(k_sp + 1)->top = t224;
-                K_STACK(k_sp + 2)->top = t225;
+                K_STACK(k_sp + 0)->top = t231;
+                K_STACK(k_sp + 1)->top = t232;
+                K_STACK(k_sp + 2)->top = t233;
+                goto L132;
+                K_STACK(k_sp + 0)->top = t231;
+                K_STACK(k_sp + 1)->top = t232;
+                K_STACK(k_sp + 2)->top = t233;
             }
-            L129:;
+            L137:;
             {
-                uint8_t t152;
-                t152 = 1;
+                uint8_t t160;
+                t160 = 1;
                 K_STACK(k_sp + 6)->top = xc_out_g.base;
-                t222 = argv_g.base;
+                t230 = argv_g.base;
                 K_STACK(k_sp + 4)->top = hos_g.base;
                 K_STACK(k_sp + 3)->top = env_p_g.base;
                 K_STACK(k_sp + 2)->top = tried_len_g.base;
                 K_STACK(k_sp + 1)->top = tried_off_g.base;
                 K_STACK(k_sp + 0)->top = tried_g.base;
-                K_STACK(k_sp + 5)->top = t222;
-                return t152;
+                K_STACK(k_sp + 5)->top = t230;
+                return t160;
             }
-            L124:;
+            L132:;
         }
-        L117:;
-        K_STACK(k_sp + 5)->top = t222;
+        L125:;
+        K_STACK(k_sp + 5)->top = t230;
         K_STACK(k_sp + 6)->top = xc_out_g.base;
         K_STACK(k_sp + 5)->top = argv_g.base;
     }
-    L96:;
-    t153.data = ((uint8_t *)k_str4096); t153.len = 8;
-    t154.hdr = (k_rhdr *)&tried_g; t154.stk = K_STACK(k_sp + 0);
-    t155.hdr = (k_rhdr *)&tried_off_g; t155.stk = K_STACK(k_sp + 1);
-    t156.hdr = (k_rhdr *)&tried_len_g; t156.stk = K_STACK(k_sp + 2);
-    uint8_t t157 = try_name_or_path_g_4007(t153.data, t153.len, t154.hdr, t154.stk, t155.hdr, t155.stk, t156.hdr, t156.stk, out_g.hdr, out_g.stk, k_sp + 5);
-    if (t157) {
-        uint8_t t158;
-        t158 = 1;
-        K_STACK(k_sp + 4)->top = hos_g.base;
-        K_STACK(k_sp + 3)->top = env_p_g.base;
-        K_STACK(k_sp + 2)->top = tried_len_g.base;
-        K_STACK(k_sp + 1)->top = tried_off_g.base;
-        K_STACK(k_sp + 0)->top = tried_g.base;
-        return t158;
-    }
-    t159.data = ((uint8_t *)k_str4097); t159.len = 11;
-    t160.hdr = (k_rhdr *)&tried_g; t160.stk = K_STACK(k_sp + 0);
-    t161.hdr = (k_rhdr *)&tried_off_g; t161.stk = K_STACK(k_sp + 1);
-    t162.hdr = (k_rhdr *)&tried_len_g; t162.stk = K_STACK(k_sp + 2);
-    uint8_t t163 = try_name_or_path_g_4007(t159.data, t159.len, t160.hdr, t160.stk, t161.hdr, t161.stk, t162.hdr, t162.stk, out_g.hdr, out_g.stk, k_sp + 5);
-    if (t163) {
-        uint8_t t164;
-        t164 = 1;
-        K_STACK(k_sp + 4)->top = hos_g.base;
-        K_STACK(k_sp + 3)->top = env_p_g.base;
-        K_STACK(k_sp + 2)->top = tried_len_g.base;
-        K_STACK(k_sp + 1)->top = tried_off_g.base;
-        K_STACK(k_sp + 0)->top = tried_g.base;
-        return t164;
-    }
-    uint8_t t165 = fs_is_win_g(k_sp + 5);
+    L104:;
+    t161.data = ((uint8_t *)k_str4096); t161.len = 8;
+    t162.hdr = (k_rhdr *)&tried_g; t162.stk = K_STACK(k_sp + 0);
+    t163.hdr = (k_rhdr *)&tried_off_g; t163.stk = K_STACK(k_sp + 1);
+    t164.hdr = (k_rhdr *)&tried_len_g; t164.stk = K_STACK(k_sp + 2);
+    uint8_t t165 = try_name_or_path_g_4007(t161.data, t161.len, t162.hdr, t162.stk, t163.hdr, t163.stk, t164.hdr, t164.stk, out_g.hdr, out_g.stk, k_sp + 5);
     if (t165) {
-        t166.data = ((uint8_t *)k_str4098); t166.len = 81;
-        cands_nul_g = t166;
+        uint8_t t166;
+        t166 = 1;
+        K_STACK(k_sp + 4)->top = hos_g.base;
+        K_STACK(k_sp + 3)->top = env_p_g.base;
+        K_STACK(k_sp + 2)->top = tried_len_g.base;
+        K_STACK(k_sp + 1)->top = tried_off_g.base;
+        K_STACK(k_sp + 0)->top = tried_g.base;
+        return t166;
+    }
+    t167.data = ((uint8_t *)k_str4097); t167.len = 11;
+    t168.hdr = (k_rhdr *)&tried_g; t168.stk = K_STACK(k_sp + 0);
+    t169.hdr = (k_rhdr *)&tried_off_g; t169.stk = K_STACK(k_sp + 1);
+    t170.hdr = (k_rhdr *)&tried_len_g; t170.stk = K_STACK(k_sp + 2);
+    uint8_t t171 = try_name_or_path_g_4007(t167.data, t167.len, t168.hdr, t168.stk, t169.hdr, t169.stk, t170.hdr, t170.stk, out_g.hdr, out_g.stk, k_sp + 5);
+    if (t171) {
+        uint8_t t172;
+        t172 = 1;
+        K_STACK(k_sp + 4)->top = hos_g.base;
+        K_STACK(k_sp + 3)->top = env_p_g.base;
+        K_STACK(k_sp + 2)->top = tried_len_g.base;
+        K_STACK(k_sp + 1)->top = tried_off_g.base;
+        K_STACK(k_sp + 0)->top = tried_g.base;
+        return t172;
+    }
+    uint8_t t173 = fs_is_win_g(k_sp + 5);
+    if (t173) {
+        t174.data = ((uint8_t *)k_str4098); t174.len = 81;
+        cands_nul_g = t174;
     } else {
-        t167.data = ((uint8_t *)k_str4099); t167.len = 221;
-        cands_nul_g = t167;
+        t175.data = ((uint8_t *)k_str4099); t175.len = 221;
+        cands_nul_g = t175;
     }
     pos_g = 0;
-    uint8_t *t228 = K_STACK(k_sp + 0)->top;
-    uint8_t *t229 = K_STACK(k_sp + 1)->top;
-    uint8_t *t230 = K_STACK(k_sp + 2)->top;
-    uint8_t *t231 = K_STACK(k_sp + 5)->top;
+    uint8_t *t236 = K_STACK(k_sp + 0)->top;
+    uint8_t *t237 = K_STACK(k_sp + 1)->top;
+    uint8_t *t238 = K_STACK(k_sp + 2)->top;
+    uint8_t *t239 = K_STACK(k_sp + 5)->top;
     for (;;) {
-        if (!((uint8_t)((k_i64)((k_i64)(pos_g)) < (k_i64)((cands_nul_g.len))))) goto L168;
-        t170 = sh_find_byte_g_9(cands_nul_g.data, cands_nul_g.len, pos_g, 0);
-        nul_g = t170;
+        if (!((uint8_t)((k_i64)((k_i64)(pos_g)) < (k_i64)((cands_nul_g.len))))) goto L176;
+        t178 = sh_find_byte_g_9(cands_nul_g.data, cands_nul_g.len, pos_g, 0);
+        nul_g = t178;
         if ((uint8_t)((k_i64)((k_i64)(nul_g)) < (k_i64)(0))) {
-            goto L168;
+            goto L176;
         }
-        uint8_t *t172 = cands_nul_g.data;
-        int64_t t173 = cands_nul_g.len;
-        int64_t t174 = pos_g;
-        int64_t t175 = nul_g;
-        if (t174 < 0 || t175 < t174 || t175 > t173) k_abort(K_E_SLICE, k_file61, 92);
-        p_g_5.data = t172 + t174; p_g_5.len = t175 - t174;
+        uint8_t *t180 = cands_nul_g.data;
+        int64_t t181 = cands_nul_g.len;
+        int64_t t182 = pos_g;
+        int64_t t183 = nul_g;
+        if (t182 < 0 || t183 < t182 || t183 > t181) k_abort(K_E_SLICE, k_file61, 98);
+        p_g_5.data = t180 + t182; p_g_5.len = t183 - t182;
         {
             if ((uint8_t)((k_i64)((k_i64)((p_g_5.len))) == (k_i64)(0))) {
-                goto L171;
-                goto L176;
+                goto L179;
+                goto L184;
             }
-            uint8_t *t177 = (tried_len_g.base);
-            int64_t t178 = (tried_len_g.len);
-            uint8_t *t179 = (tried_off_g.base);
-            int64_t t180 = (tried_off_g.len);
-            t181 = 0;
-            t182 = (t180);
-            for (k_i64 i_g_3 = t181; i_g_3 < t182; i_g_3++) {
-                if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t177)))[K_IDX((int64_t)(i_g_3), t178, k_file61, 37)]))) == (k_i64)((p_g_5.len))))) goto L185;
-                uint8_t *t186 = (tried_g.base);
-                int64_t t187 = (tried_g.len);
-                int64_t t188 = (((k_i64 *)((t179)))[i_g_3]);
-                int64_t t189 = k_add_i64((k_i64)((((k_i64 *)((t179)))[i_g_3])), (((k_i64 *)((t177)))[i_g_3]), k_file61, 37);
-                if (t188 < 0 || t189 < t188 || t189 > t187) k_abort(K_E_SLICE, k_file61, 37);
-                a_g_5.data = (uint8_t *)(t186) + t188; a_g_5.len = t189 - t188;
+            uint8_t *t185 = (tried_len_g.base);
+            int64_t t186 = (tried_len_g.len);
+            uint8_t *t187 = (tried_off_g.base);
+            int64_t t188 = (tried_off_g.len);
+            t189 = 0;
+            t190 = (t188);
+            for (k_i64 i_g_5 = t189; i_g_5 < t190; i_g_5++) {
+                if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((t185)))[K_IDX((int64_t)(i_g_5), t186, k_file61, 37)]))) == (k_i64)((p_g_5.len))))) goto L193;
+                uint8_t *t194 = (tried_g.base);
+                int64_t t195 = (tried_g.len);
+                int64_t t196 = (((k_i64 *)((t187)))[i_g_5]);
+                int64_t t197 = k_add_i64((k_i64)((((k_i64 *)((t187)))[i_g_5])), (((k_i64 *)((t185)))[i_g_5]), k_file61, 37);
+                if (t196 < 0 || t197 < t196 || t197 > t195) k_abort(K_E_SLICE, k_file61, 37);
+                a_g_5.data = (uint8_t *)(t194) + t196; a_g_5.len = t197 - t196;
                 b_g_5 = p_g_5;
                 {
-                    uint8_t t191 = a_g_5.len == b_g_5.len;
-                    if (t191) {
-                        t191 = k_memeq(a_g_5.data, b_g_5.data, (size_t)((a_g_5.len) * 1));
+                    uint8_t t199 = a_g_5.len == b_g_5.len;
+                    if (t199) {
+                        t199 = k_memeq(a_g_5.data, b_g_5.data, (size_t)((a_g_5.len) * 1));
                     }
-                    if (!(t191)) goto L185;
+                    if (!(t199)) goto L193;
                 }
                 {
-                    goto L171;
-                    goto L176;
+                    goto L179;
+                    goto L184;
                 }
-                L185:;
+                L193:;
             }
-            t192 = ((tried_g.len));
-            *(k_i64 *)t229 = t192;
-            t229 += 8;
+            t200 = ((tried_g.len));
+            *(k_i64 *)t237 = t200;
+            t237 += 8;
             tried_off_g.len++;
-            t193 = (p_g_5.len);
-            *(k_i64 *)t230 = t193;
-            t230 += 8;
+            t201 = (p_g_5.len);
+            *(k_i64 *)t238 = t201;
+            t238 += 8;
             tried_len_g.len++;
-            t194 = p_g_5;
-            int64_t t195 = t194.len;
-            k_memcpy(t228, t194.data, (size_t)((t195) * 1));
-            t228 += (t195) * 1;
-            tried_g.len += t195;
+            t202 = p_g_5;
+            int64_t t203 = t202.len;
+            k_memcpy(t236, t202.data, (size_t)((t203) * 1));
+            t236 += (t203) * 1;
+            tried_g.len += t203;
             p_g_6 = p_g_5;
             {
-                if ((uint8_t)((k_i64)((k_i64)((p_g_6.len))) == (k_i64)(0))) goto L199;
-                t200 = p_g_6;
-                uint8_t t201 = k_os_file_exists(t200);
-                if (t201) goto L198;
-                L199:;
+                if ((uint8_t)((k_i64)((k_i64)((p_g_6.len))) == (k_i64)(0))) goto L207;
+                t208 = p_g_6;
+                uint8_t t209 = k_os_file_exists(t208);
+                if (t209) goto L206;
+                L207:;
                 {
-                    goto L196;
-                    goto L197;
+                    goto L204;
+                    goto L205;
                 }
-                L198:;
-                argv_g_2.base = t231; argv_g_2.len = 0;
+                L206:;
+                argv_g_2.base = t239; argv_g_2.len = 0;
                 argv_g_2.len = 0;
-                t202 = p_g_6;
-                int64_t t203 = t202.len;
-                k_memcpy(t231, t202.data, (size_t)((t203) * 1));
-                t231 += (t203) * 1;
-                argv_g_2.len += t203;
-                uint8_t t204 = 0;
-                *(uint8_t *)t231 = t204;
-                t231 += 1;
+                t210 = p_g_6;
+                int64_t t211 = t210.len;
+                k_memcpy(t239, t210.data, (size_t)((t211) * 1));
+                t239 += (t211) * 1;
+                argv_g_2.len += t211;
+                uint8_t t212 = 0;
+                *(uint8_t *)t239 = t212;
+                t239 += 1;
                 argv_g_2.len++;
-                int64_t t205 = 8;
-                k_memcpy(t231, ((uint8_t *)k_str4100), (size_t)((t205) * 1));
-                t231 += (t205) * 1;
-                argv_g_2.len += t205;
+                int64_t t213 = 8;
+                k_memcpy(t239, ((uint8_t *)k_str4100), (size_t)((t213) * 1));
+                t239 += (t213) * 1;
+                argv_g_2.len += t213;
                 out_g_2.base = K_STACK(k_sp + 6)->top; out_g_2.len = 0;
                 out_g_2.len = 0;
-                uint8_t *t206 = (argv_g_2.base);
-                int64_t t207 = (argv_g_2.len);
-                int64_t t208 = 0;
-                int64_t t209 = t207;
-                t210.data = (uint8_t *)(t206) + t208; t210.len = t209 - t208;
-                t211.hdr = (k_rhdr *)&out_g_2; t211.stk = K_STACK(k_sp + 6);
-                t212 = fs_run_proc_capture_g_3936(t210.data, t210.len, 10000, 8192, t211.hdr, t211.stk, &flags_g_2, k_sp + 7);
-                code_g_2 = t212;
+                uint8_t *t214 = (argv_g_2.base);
+                int64_t t215 = (argv_g_2.len);
+                int64_t t216 = 0;
+                int64_t t217 = t215;
+                t218.data = (uint8_t *)(t214) + t216; t218.len = t217 - t216;
+                t219.hdr = (k_rhdr *)&out_g_2; t219.stk = K_STACK(k_sp + 6);
+                t220 = fs_run_proc_capture_g_3936(t218.data, t218.len, 10000, 8192, t219.hdr, t219.stk, &flags_g_2, k_sp + 7);
+                code_g_2 = t220;
                 if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(flags_g_2)) & (k_i64)(1)))) == (k_i64)(0))))) {
                     K_STACK(k_sp + 6)->top = out_g_2.base;
-                    t231 = argv_g_2.base;
-                    goto L196;
+                    t239 = argv_g_2.base;
+                    goto L204;
                 }
                 if (!((uint8_t)((k_i64)((k_i64)(code_g_2)) == (k_i64)(0)))) {
                     K_STACK(k_sp + 6)->top = out_g_2.base;
-                    t231 = argv_g_2.base;
-                    goto L196;
+                    t239 = argv_g_2.base;
+                    goto L204;
                 }
                 K_STACK(k_sp + 6)->top = out_g_2.base;
-                t231 = argv_g_2.base;
+                t239 = argv_g_2.base;
             }
-            L197:;
+            L205:;
             {
-                t213 = p_g_5;
-                int64_t t214 = t213.len;
-                k_memcpy(out_g.stk->top, t213.data, (size_t)((t214) * 1));
-                out_g.stk->top += (t214) * 1;
-                out_g.hdr->len += t214;
-                goto L176;
+                t221 = p_g_5;
+                int64_t t222 = t221.len;
+                k_memcpy(out_g.stk->top, t221.data, (size_t)((t222) * 1));
+                out_g.stk->top += (t222) * 1;
+                out_g.hdr->len += t222;
+                goto L184;
             }
-            L196:;
-            goto L171;
+            L204:;
+            goto L179;
         }
-        L176:;
+        L184:;
         {
-            uint8_t t215;
-            t215 = 1;
+            uint8_t t223;
+            t223 = 1;
             K_STACK(k_sp + 4)->top = hos_g.base;
             K_STACK(k_sp + 3)->top = env_p_g.base;
-            t230 = tried_len_g.base;
-            t229 = tried_off_g.base;
-            t228 = tried_g.base;
-            K_STACK(k_sp + 0)->top = t228;
-            K_STACK(k_sp + 1)->top = t229;
-            K_STACK(k_sp + 2)->top = t230;
-            K_STACK(k_sp + 5)->top = t231;
-            return t215;
+            t238 = tried_len_g.base;
+            t237 = tried_off_g.base;
+            t236 = tried_g.base;
+            K_STACK(k_sp + 0)->top = t236;
+            K_STACK(k_sp + 1)->top = t237;
+            K_STACK(k_sp + 2)->top = t238;
+            K_STACK(k_sp + 5)->top = t239;
+            return t223;
         }
-        L171:;
-        pos_g = k_add_i64((k_i64)(nul_g), 1, k_file61, 93);
+        L179:;
+        pos_g = k_add_i64((k_i64)(nul_g), 1, k_file61, 99);
     }
-    L168:;
-    K_STACK(k_sp + 0)->top = t228;
-    K_STACK(k_sp + 1)->top = t229;
-    K_STACK(k_sp + 2)->top = t230;
-    K_STACK(k_sp + 5)->top = t231;
-    uint8_t t216;
-    t216 = 0;
+    L176:;
+    K_STACK(k_sp + 0)->top = t236;
+    K_STACK(k_sp + 1)->top = t237;
+    K_STACK(k_sp + 2)->top = t238;
+    K_STACK(k_sp + 5)->top = t239;
+    uint8_t t224;
+    t224 = 0;
     K_STACK(k_sp + 4)->top = hos_g.base;
     K_STACK(k_sp + 3)->top = env_p_g.base;
     K_STACK(k_sp + 2)->top = tried_len_g.base;
     K_STACK(k_sp + 1)->top = tried_off_g.base;
     K_STACK(k_sp + 0)->top = tried_g.base;
-    return t216;
+    return t224;
 }
 
 static K_NOINLINE uint8_t try_exact_g_4617(void *p_g_data, int64_t p_g_len, k_rhdr *tried_g_hdr, k_stack *tried_g_stk, k_rhdr *toff_g_hdr, k_stack *toff_g_stk, k_rhdr *tlen_g_hdr, k_stack *tlen_g_stk, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
@@ -712397,7 +712437,7 @@ static uint8_t dap_backend_req_g_4670(void *cmd_g_data, int64_t cmd_g_len, void 
             goto L1;
         }
         seq_g = K_GL->g_dap_backend_seq_g;
-        K_GL->g_dap_backend_seq_g = k_add_i64(K_GL->g_dap_backend_seq_g, 1, k_file61, 121);
+        K_GL->g_dap_backend_seq_g = k_add_i64(K_GL->g_dap_backend_seq_g, 1, k_file61, 127);
         body_g.base = t39; body_g.len = 0;
         body_g.len = 0;
         uint8_t t2 = 123;
@@ -713089,7 +713129,7 @@ static void sh_dap_prep_build_k_g(void *prog_g_data, int64_t prog_g_len, k_rhdr 
     t75 += t66;
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(((t75)))) > (k_i64)(1)))) goto L67;
-        t69 = k_sub_i64((k_i64)(((t75))), 1, k_file61, 162);
+        t69 = k_sub_i64((k_i64)(((t75))), 1, k_file61, 168);
         uint8_t c_g = (*(uint8_t *)(((cwd_out_g.hdr->base) + t69 * 1)));
         {
             if ((uint8_t)((uint8_t)((uint8_t)(c_g)) == (uint8_t)(47))) goto L71;
@@ -713341,7 +713381,7 @@ static uint8_t sh_dap_run_build_k_g(void *abs_prog_g_data, int64_t abs_prog_g_le
         int64_t t34 = extra_args_nul_g.len;
         int64_t t35 = pos_g;
         int64_t t36 = nul_g;
-        if (t36 < t35 || t36 > t34) k_abort(K_E_SLICE, k_file61, 183);
+        if (t36 < t35 || t36 > t34) k_abort(K_E_SLICE, k_file61, 189);
         t37.data = t33 + t35; t37.len = t36 - t35;
         t38 = t37;
         int64_t t39 = t38.len;
@@ -713352,7 +713392,7 @@ static uint8_t sh_dap_run_build_k_g(void *abs_prog_g_data, int64_t abs_prog_g_le
         *(uint8_t *)t53 = t40;
         t53 += 1;
         argv_g.len++;
-        pos_g = k_add_i64((k_i64)(nul_g), 1, k_file61, 184);
+        pos_g = k_add_i64((k_i64)(nul_g), 1, k_file61, 190);
     }
     L30:;
     t41 = abs_prog_g;

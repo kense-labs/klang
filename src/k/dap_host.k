@@ -53,6 +53,12 @@ fn sh_dap_find_lldb_dap(override_path: const u8[:], out: u8[>..]&) -> bool {
         if file_exists(p) { return try_exact(p, tried, toff, tlen, out); }
         var resolved: u8[>..] = [];
         if fs_find_on_path(p, resolved) {
+            // PATH lookup joins with '/'. Report and launch the native Windows path.
+            if fs_is_win() {
+                for i in resolved.len {
+                    if resolved[i] == '/' { resolved[i] = '\\'; }
+                }
+            }
             return try_exact(resolved[..], tried, toff, tlen, out);
         }
         false
