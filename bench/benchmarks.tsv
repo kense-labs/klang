@@ -59,6 +59,7 @@ sexp	cpp arena + string_view	bench/cpp/sexp.cpp	20000	100000	300000	1
 sexp	rust enum + Box + String	bench/rust/sexp_box.rs	20000	100000	300000	
 sexp	rust arena + &str	bench/rust/sexp_arena.rs	20000	100000	300000	
 lru	klang reusable pool + pool-relative refs	bench/klang/lru.k	2000000	8000000	32000000	
+lru	klang dense keys + circular list	bench/klang/lru_dense.k	2000000	8000000	32000000
 lru	cpp list + unordered_map	bench/cpp/lru.cpp	2000000	8000000	32000000	0
 lru	cpp arena + open addressing	bench/cpp/lru.cpp	2000000	8000000	32000000	1
 lru	rust HashMap + arena	bench/rust/lru_hashmap.rs	2000000	8000000	32000000	
