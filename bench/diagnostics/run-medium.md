@@ -259,3 +259,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在两个检查命令的末尾添加 `--fixed` 可固定比较 push_block.k 与最快 Rust。默认模式在每次配对重采样中重选两种语言各自最快的程序。
+
+## tree 直接读取叶子
+
+`--tree-leaf RUST_DIR` 保留原始五个程序，另加入一个 K 候选及两个 Rust 实现的 Fat 和 Thin LTO 构建。输入按[清单](tree-leaf-inputs.csv)检查。先在外部目录生成树深为 20 的同算法临时对照，记录方法见[树遍历验证](../../verification/tree-leaf/README.md)。使用本页开头构建的运行器和检查器。阻塞模式需要外层时间限制。
+
+```sh
+"$dir/run" "$dir/tree" "$k" --tree-leaf "$RUST_DIR" --blocking
+"$dir/check" "$dir/tree/partial.csv" --tree-leaf
+"$dir/check" --tree-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+检查命令末尾可加 `--fixed` 固定使用 tree_leaf.k。检查器仍要求完整十项名单，每轮重新采样时仍比较全部八个 Rust 构建。

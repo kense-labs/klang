@@ -35,7 +35,9 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "5177f6ca1737db00359080f3373bffe1838f0c3cfc54b96254a7a85c0932d184");
     pos = check(lines, pos, "tree", "20",
-        "K/tree.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs",
+        if focus == "tree" {
+            "K/tree.k K/tree_leaf.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs fat/tree_box_leaf.rs thin/tree_box_leaf.rs fat/tree_arena_leaf.rs thin/tree_arena_leaf.rs"
+        } else { "K/tree.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs" },
         "0b5bc7d81fb07a1f2cbadebcca90d854179d15b38a2fbb0c2a1aaa6f02f543a2");
     pos = check(lines, pos, "interp", "20",
         "K/interp.k fat/interp_box.rs thin/interp_box.rs fat/interp_arena.rs thin/interp_arena.rs",
