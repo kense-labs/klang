@@ -283,3 +283,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 两个检查命令均可在最后加 `--fixed`，固定使用 bintrees_bottom.k 与最快 Rust 比较。详见[实测与结构检查](../../verification/bintrees/README.md)。
+
+## 单词计数的双整数键
+
+保留原来六个程序，加入纯 K 候选和同布局 Rust 的两种 LTO 版本。每个程序预热三次，正式轮换 36 次。重新构建需要提供与 [SHA-256 清单](words-inputs.csv)一致的外部 words_pair.rs。重放已提交的结果只需检查器。
+
+```sh
+"$dir/run" "$dir/words" "$k" --words-pair "$RUST_DIR" --blocking
+"$dir/check" "$dir/words/partial.csv" --words-pair --fixed
+"$dir/check" --words-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV" --fixed
+```
+
+省略最后的 `--fixed` 可选择各平台最快 K。阻塞模式需要外部超时。另见[逐词差分](../../verification/words-pair/check.md)。
