@@ -153,3 +153,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在 `--calc-platforms` 的三个路径后追加 `--fixed`，或者在单文件命令的 `--calc-table` 后追加 `--fixed`，可限定使用同一份 calc_table.k，仍验证全部程序，并在每次重采样中重新选取最快 Rust。
+
+## 场景树逐帧更新
+
+`--scene-update` 从仓库源码构建原版、步长更新版、融合更新版及四个 Rust 对照。每个平台预热三轮，正式轮换 35 轮，共 245 条。比较各自的 inputs.csv 后按 macOS、Linux、Windows 顺序重放 partial.csv。
+
+```sh
+"$dir/run" "$dir/scene" "$k" --scene-update
+"$dir/check" "$dir/scene/partial.csv" --scene-update
+"$dir/check" --scene-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在单文件或三平台检查命令末尾加 `--stride` 或 `--fused`，可分别固定步长版或融合版。两者均保留完整名单检查及每次重采样时的最快 Rust 选择。

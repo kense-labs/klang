@@ -1,6 +1,6 @@
 // Shared roster. Both the runner and the verifier provide check().
 fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false, list_count: i64 = 5,
-                calc_table: bool = false) -> i64 {
+                focus: const u8[:] = "") -> i64 {
     var pos = if output_only { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
@@ -78,10 +78,14 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "c4d31e25c1ddf44c2da4c7c774e094e33ff2878de9dbb6c6e5c5415089dcfd91");
     pos = check(lines, pos, "scene", "14",
-        "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs",
+        if focus == "scene" {
+            "K/scene.k K/scene_stride.k K/scene_fused.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs"
+        } else {
+            "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs"
+        },
         "2725ce984d7d1b60afac4cc2524f51bc9ff13f06e943d63d34479a22f7994e8f");
     pos = check(lines, pos, "calc", "400000",
-        if calc_table {
+        if focus == "calc" {
             "K/calc.k K/calc_table.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs"
         } else {
             "K/calc.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs"
