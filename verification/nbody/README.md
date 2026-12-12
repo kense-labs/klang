@@ -29,3 +29,25 @@ k build --offline --standalone --stdlib stdlib -O3 --lto --cpu=native -o "$dir/w
 对每次交互检查端点顺序、唯一性、两个来源编号、双方尚未移动以及各自的下一位伙伴。对每次坐标推进检查该天体已经交互四次且该坐标未移动过。终态检查每个天体完成四次交互和三次坐标推进。模型只验证调度和槽位来源，未证明浮点指令或所有初始状态的数值等价。
 
 CBMC 6.11.0 使用 --function main --unwind 6 --unwinding-assertions --unsigned-overflow-check，基础运行 29 项检查全部通过。覆盖运行的提前推进、统一推进、分组和复测副本四类均可达。分别删除交互、重复交互、交换端点、颠倒伙伴次序、提前推进、重复坐标、串用权重的七个变异均触发断言。临时 C 驱动和分组实验源码未入库。上面的 K 命令可独立重跑 24 个直接调度的逐位测试。
+
+## 分坐标更新顺序
+
+[axes.k](axes.k)在参考程序的每次交互内部，按指定顺序计算位移、更新速度和推进位置。距离平方的加法顺序、权重表达式、双循环范围保持不变。body 先完成一个天体的三个分量，axis 在处理一个坐标时依次更新双方。工具按参考源码的行结构生成程序，参考内核变更后需重新检查行号和依赖。
+
+```bash
+set -e
+dir=$(mktemp -d)
+k build --offline --stdlib stdlib -O3 -o "$dir/axes" verification/nbody/axes.k
+for mode in axis body; do
+    for order in xyz xzy yxz yzx zxy zyx; do
+        "$dir/axes" "$order" "$mode" check > "$dir/check.k"
+        k build --offline --standalone --stdlib stdlib -O3 --lto --cpu=native -o "$dir/check" "$dir/check.k"
+        "$dir/check"
+    done
+done
+"$dir/axes" yxz axis bench > "$dir/axis.k"
+k build --offline --standalone --stdlib stdlib -O3 --lto --cpu=native -o "$dir/axis" "$dir/axis.k"
+"$dir/axis" 5000000
+```
+
+12 种组合均通过上述 35 字段逐位检查。对生成的 bench 源码核对位移语句集合、距离表达式、速度更新方向和坐标归属。临时 CBMC 驱动提取 12 种顺序的速度和位置更新序列，非确定选择一种，在相同的升序双循环内为每个天体的每个坐标单独记录进入的伙伴和权重来源。复用上文的 N1 至 N4 规则和 CBMC 参数，195 项检查全部通过。覆盖了 xyz axis、yxz axis、zyx body 三个见证点。重复更新某速度分量、取错质量、漏掉一次更新、重复推进某坐标四个独立变异均触发断言。驱动未入库，K 逐位测试可直接重跑。见[机器码与计时](../../bench/diagnostics/nbody-axes.md)。
