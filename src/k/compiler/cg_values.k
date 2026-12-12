@@ -1484,9 +1484,60 @@ fn cg_emit_array_count(stk: CgStr, at: u32, lenlv: CgStr, n: CgStr, check: bool 
     cg_b_s(";\n");
 }
 
+// Select the second byte only for a continuation. For a single-byte
+// value the indexed load repeats byte zero, even at the end of a page.
+// A second continuation delegates to the general decoder.
+fn cg_load_varint(address: CgStr) -> CgStr {
+    if !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
+        let ptr = cg_t();
+        let b = cg_t();
+        let high = cg_t();
+        let v = cg_t();
+        cg_b_ind(); cg_b_s("const uint8_t *"); cg_b_str(ptr); cg_b_s(" = "); cg_b_str(address); cg_b_s(";\n");
+        cg_b_ind(); cg_b_s("unsigned "); cg_b_str(b); cg_b_s(" = *"); cg_b_str(ptr); cg_b_s(";\n");
+        cg_b_ind(); cg_b_s("unsigned "); cg_b_str(high); cg_b_s(" = "); cg_b_str(ptr);
+        cg_b_c('['); cg_b_str(b); cg_b_s(" >> 7];\n");
+        cg_b_ind(); cg_b_s("int64_t "); cg_b_str(v); cg_b_s(" = K_LIKELY("); cg_b_str(high);
+        cg_b_s(" < 128) ? ((int64_t)(("); cg_b_str(b); cg_b_s(" & 127) >> 1 | (");
+        cg_b_str(high); cg_b_s(" * ("); cg_b_str(b); cg_b_s(" >> 7) << 6)) ^ -(int64_t)(");
+        cg_b_str(b); cg_b_s(" & 1)) : k_zig_read("); cg_b_str(ptr); cg_b_s(");\n");
+        return v;
+    }
+    return cg_cat_s_str_s("k_zig_read(", address, ")");
+}
+
+// Store the high group first at offset zero or one. When the value fits
+// one byte the low group replaces it at zero, leaving the next byte alone.
+// The input expression is evaluated once, before either store.
 fn cg_emit_varint_store(stk: CgStr, x: CgStr) {
     cg_room(stk, cg_str_add("10"));
     let top = cg_top(stk);
+    if !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
+        let v = cg_t();
+        let z = cg_t();
+        let n = cg_t();
+        let two = cg_t();
+        cg_b_ind(); cg_b_s("int64_t "); cg_b_str(v); cg_b_s(" = "); cg_b_str(x); cg_b_s(";\n");
+        cg_b_ind(); cg_b_s("uint64_t "); cg_b_str(z); cg_b_s(" = ((uint64_t)");
+        cg_b_str(v); cg_b_s(" << 1) ^ (uint64_t)("); cg_b_str(v); cg_b_s(" >> 63);\n");
+        cg_l3("int64_t ", n, ";");
+        cg_l3("if (K_LIKELY(", z, " < 16384)) {");
+        g_cg_ind += 1;
+        cg_b_ind(); cg_b_s("int "); cg_b_str(two); cg_b_s(" = "); cg_b_str(z); cg_b_s(" >= 128;\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")["); cg_b_str(two);
+        cg_b_s("] = (uint8_t)("); cg_b_str(z); cg_b_s(" >> 7);\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[0] = (uint8_t)(");
+        cg_b_str(z); cg_b_s(" | ("); cg_b_str(two); cg_b_s(" << 7));\n");
+        cg_b_ind(); cg_b_str(n); cg_b_s(" = 1 + "); cg_b_str(two); cg_b_s(";\n");
+        g_cg_ind -= 1;
+        cg_l1("} else {");
+        g_cg_ind += 1;
+        cg_b_ind(); cg_b_str(n); cg_b_s(" = k_zig_write("); cg_b_str(top); cg_b_s(", "); cg_b_str(v); cg_b_s(");\n");
+        g_cg_ind -= 1;
+        cg_l1("}");
+        cg_bump(stk, n);
+        return;
+    }
     let o = cg_str_begin();
     cg_str_push_s("k_zig_write(");
     cg_str_push_str(top);

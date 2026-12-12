@@ -901,7 +901,7 @@ recursive fn cg_load_loc(lv_in: CgLoc, et: u32, fileidx: i32, line: u32) -> CgSt
     }
     if !lv.val {
         if g_ast_types[lv.t as i64].kind == TY_INT {
-            return cg_cat_s_str_s("k_zig_read(", lv.s, ")");
+            return cg_load_varint(lv.s);
         }
         if et != NO_ID && cg_is_fix(et) && !cg_teq(lv.t, et) {
             return cg_adapt_to_fixed(lv, et, fileidx, line);
