@@ -44,3 +44,5 @@ hooksan/k_stage0 -o hooksan/replay.c --standalone --header hooksan/replay.h --st
 ```
 
 The initial fully instrumented run used an intermediate bootstrap. A second run linked the same instrumented host objects with the exact 8bc777f bootstrap compiled with Clang at -O0 with -fsanitize=function. Both traced the allocation to src/k_host.c through k_stack_run_body (564), k_hh_runtime_file (277), kbuf_append (108) and kbuf_reserve (98). The thread-local t_host_reply buffer is private to the host. Clearing the length retains the allocation and the worker exits without releasing it. K has no ownership or cleanup hook for this buffer. A future host repair should release it on the owning thread after its last use and repeat the command with leak detection enabled.
+
+The [Linux ASan + UBSan job on 8bc777f](https://github.com/kense-labs/klang/actions/runs/48966412639/job/150607195619) independently reproduced the same single 524288-byte leak at src/k_host.c line 277 with the full CI configuration.
