@@ -5678,10 +5678,34 @@ recursive fn cg_emit_bytes_of(call_nid: u32, ab: i64, fileidx: i32, line: u32) -
     return sv;
 }
 
+// A singleton image contains exactly its element's bytes. Only borrow a
+// stable identifier until the fresh frame has copied it. Appends can alias.
+recursive fn cg_frame_payload(nid: u32, acnt: i64) -> CgStr, CgStr {
+    let n = g_ast_nodes[nid as i64];
+    if acnt != 1 || n.kind != NK_ARRAYLIT || n.b != 1 || (n.flags & (NF_FLAG0 | NF_FLAG1)) != 0 {
+        return cg_payload_of(nid);
+    }
+    let item = g_ast_node_ids[n.a as i64];
+    if g_ast_nodes[item as i64].kind != NK_CALL || g_tc_nbi[item as i64] != B_COPY {
+        return cg_payload_of(nid);
+    }
+    let id = cg_call_first_arg(item);
+    let elem = g_ast_types[tc_get_node_ty(nid) as i64].sub;
+    if id == NO_ID || g_ast_nodes[id as i64].kind != NK_IDENT || g_tc_nsym[id as i64] == NO_ID ||
+       elem == NO_ID || g_ast_types[elem as i64].kind != TY_STRUCT || cg_cls(elem) != SC_VARIABLE ||
+       cg_has_rel_ref_any(elem) || tc_get_node_ty(id) != elem {
+        return cg_payload_of(nid);
+    }
+    let lv = cg_gen_loc(id);
+    if lv.t != elem || lv.val { return cg_payload_of(nid); }
+    let sz = cg_snapshot(g_tc_prim_ints[IS_I64 as i64], cg_size_x(elem, lv.s));
+    return lv.s, sz;
+}
+
 recursive fn cg_emit_to_bytes(ab: i64, acnt: i64, d0: CgDst, fileidx: i32, line: u32,
                               out_rets: CgStr[>..<]&) {
     cg_emit_le_check(fileidx, line);
-    let src, sz = cg_payload_of(g_cg_b_u32[ab]);
+    let src, sz = cg_frame_payload(g_cg_b_u32[ab], acnt);
     let pfx = cg_t();
     let pn = cg_t();
     cg_b_ind();

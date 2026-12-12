@@ -450,6 +450,20 @@ fn test_tensor_std_json_gaps() {
 }
 
 fn main() {
+    let draining = channel::open<i64>(2);
+    assert(channel::try_send(draining, 11) == 1);
+    assert(channel::try_send(draining, 22) == 1);
+    assert(channel::try_send(draining, 33) == 0);
+    channel::close(draining);
+    assert(channel::try_send(draining, 44) < 0);
+    for expected in [11, 22] {
+        let item, received = channel::recv_async(draining).join();
+        assert(received && item == expected);
+    }
+    let _, more = channel::recv_async(draining).join();
+    assert(!more);
+    channel::release(draining);
+
     test_os_extended();
     test_tensor_std_json_gaps();
     let ok = test_net_and_channel().join();

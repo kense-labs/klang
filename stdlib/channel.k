@@ -143,16 +143,14 @@ fn capacity<T>(ch: Channel<T>) -> i64 {
 
 // Non-blocking typed send: 1 sent, 0 full, -1 closed / oversized / invalid.
 fn try_send<T>(ch: Channel<T>, value: T) -> i32 {
-    var box: T[>..] = [copy(value)];
-    let raw = to_bytes(box);
+    let raw = to_bytes([copy(value)]);
     return chan_try_send_raw(ch.id, raw);
 }
 
 // Async typed send with backpressure; works for both fixed-size and
 // variable-size types T and returns an explicit task<bool>.
 fn send_async<T>(ch: Channel<T>, value: T) -> task<bool> {
-    var box: T[>..] = [copy(value)];
-    let raw = to_bytes(box);
+    let raw = to_bytes([copy(value)]);
     return native_task<bool>(chan_send_open(ch.id, raw));
 }
 
@@ -173,32 +171,18 @@ fn try_recv<T>(ch: Channel<T>) -> T, i32 {
 // Async typed receive for fixed-size types T:
 // returns (value, true) or (default<T>(), false) once closed and drained.
 async fn recv_async<T>(ch: Channel<T>) -> T, bool {
-    var raw: u8[>..] = [];
+    var closing = false;
     loop {
-        raw.clear();
-        let r = chan_try_recv_raw(ch.id, raw);
-        if r > 0 {
-            let back, ok = from_bytes<T[>..]>(raw);
-            if !ok || back.len != 1 { return default<T>(), false; }
-            for elem in back {
-                return copy(elem), true;
-            }
-            return default<T>(), false;
+        // Keep the decode buffer local to try_recv. Only the handle and
+        // close state survive suspension. Poll again after a close wakeup
+        // to drain messages queued before the channel was closed.
+        {
+            let value, status = try_recv<T>(ch);
+            if status > 0 { return value, true; }
+            if status < 0 || closing { return default<T>(), false; }
         }
-        if r < 0 { return default<T>(), false; }
-        let w = await native_task<i32>(chan_wait_open(ch.id, 2));
-        if w < 0 {
-            raw.clear();
-            if chan_try_recv_raw(ch.id, raw) > 0 {
-                let back, ok = from_bytes<T[>..]>(raw);
-                if ok && back.len == 1 {
-                    for elem in back {
-                        return copy(elem), true;
-                    }
-                }
-            }
-            return default<T>(), false;
-        }
+        let ready = await native_task<i32>(chan_wait_open(ch.id, 2));
+        closing = ready < 0;
     }
 }
 
