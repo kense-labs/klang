@@ -165,3 +165,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在单文件或三平台检查命令末尾加 `--stride` 或 `--fused`，可分别固定步长版或融合版。两者均保留完整名单检查及每次重采样时的最快 Rust 选择。
+
+## S 表达式逐根遍历
+
+`--sexp-roots` 通过仓库内的三个 K 和两个 Rust 源程序构建七个候选。Rust 使用 Fat 和 Thin LTO。每个平台预热三轮，正式轮换 35 轮，各 245 条。比较三份 inputs.csv 后按 macOS、Linux、Windows 顺序重放 partial.csv。
+
+```sh
+"$dir/run" "$dir/sexp" "$k" --sexp-roots
+"$dir/check" "$dir/sexp/partial.csv" --sexp-roots
+"$dir/check" --sexp-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在单文件或三平台检查命令末尾加 `--fixed`，可固定使用 sexp_roots.k，同时保留原有七个程序的结果验证和全部 Rust 对照。

@@ -244,7 +244,7 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
@@ -263,9 +263,11 @@ fn main() {
         } else if (a[i][..] == "--strlist-borrow" || a[i][..] == "--strlist-offsets") &&
                   focus.len == 0 && list_count == 5 && extras.len == 0 {
             list_count = if a[i][..] == "--strlist-offsets" { 7 } else { 6 };
-        } else if (a[i][..] == "--calc-table" || a[i][..] == "--scene-update") &&
+        } else if (a[i][..] == "--calc-table" || a[i][..] == "--scene-update" ||
+                   a[i][..] == "--sexp-roots") &&
                   focus.len == 0 && list_count == 5 && extras.len == 0 {
-            focus.append(if a[i][..] == "--scene-update" { "scene" } else { "calc" });
+            focus.append(if a[i][..] == "--scene-update" { "scene" }
+                         else if a[i][..] == "--sexp-roots" { "sexp" } else { "calc" });
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
             only.append(a[i][..]);

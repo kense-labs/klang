@@ -64,7 +64,11 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         "K/particles.k K/particles_scalar.k fat/particles.rs thin/particles.rs fat/particles_scalar.rs thin/particles_scalar.rs",
         "89f150fba813ddf47c6258a5f8a432e21d02285109f67ca01327422d317ee022");
     pos = check(lines, pos, "sexp", "100000",
-        "K/sexp.k K/sexp_links.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs",
+        if focus == "sexp" {
+            "K/sexp.k K/sexp_links.k K/sexp_roots.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs"
+        } else {
+            "K/sexp.k K/sexp_links.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs"
+        },
         "4eb9865d1ea5026bbc7c38a675f496929d193cfd1210115af945950799a3da85");
     pos = check(lines, pos, "lru", "8000000",
         if portable {
