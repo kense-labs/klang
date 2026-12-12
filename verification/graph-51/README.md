@@ -29,3 +29,9 @@ for platform in macos linux windows; do
 done
 k --jit --stdlib stdlib bench/diagnostics/verify_0ac0f59.k -- --graph-platforms "$d/macos.csv" "$d/linux.csv" "$d/windows.csv"
 ```
+
+## Linux 更换编译器的复测
+
+[Clang 21 数据](linux-clang.csv)单独保存。Ubuntu ARM64 容器以临时目录内的 Clang 21.1.8 和 LLVMgold 编译 K 输出，设置 K_CC=clang。11 个 K 二进制的 .comment 段均含 Clang 版本号。rustc 仍为 1.100.1，LLVM 23.1.5。沿用同一份输入清单，未变更 K 或 Rust 优化参数。重建全部程序后完成 2601 次正式计时。期间在宿主机执行过小规模 JIT 差分测试，两个编译器的批次未交错运行，不能将差异完全归因于工具链。
+
+最快 K 为 graph_stage，91.443 ms。最快 Rust 为 thin/rslice，95.480 ms。Rust/K 为 1.044，95% 区间 0.896–1.060。将上述验收命令的 Linux 文件替换为 linux-clang.csv，配合原 macOS 和 Windows 数据，差距为 13.75%，返回 1。区间跨 1，且平台差距超过 10%，保留默认工具链。
