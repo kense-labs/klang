@@ -1,0 +1,19 @@
+# model-check-design freeze: spec=Blocking.tla config=Blocking.cfg at 2026-12-12T05:50Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 08fcff396ba249b7560b7d5b1a42202bc8d337890c1dd5975513c44a12d342af RetryOnly
+inv 5b6062049414b24255adfdfa930211b83a1af8999d3fdb5880f8a50053c5164c Bounded
+inv bceb3d530b5bf8e5cf760273d4b431ba57a81e7dbc55f4b36b9c73f28887d2d4 Once
+inv 2189821721472643730538f219489d94d98ef2eb7a19d49957b05fe952ea1970 Terminal
+inv 318e4ce36eb99907d6874e632fbb48032fc69257a6c33e294c6554ea895b6542 FIFO
+inv 46020f4214dc4e63c163e8ef075d337dc5333d86b0e9194e295645580f4fbe54 NoLate
+inv 23f45b02a50158f7f7d8c725e1df90ddba4bbbd48b5b586d977d972ffd8563cd Drain
+const Capacity 1
+const Limit 8
+size Senders 2
+action Close
+action Fail
+action RetryRead
+action RetrySend
+action Send
+action Take
+deadlock on
