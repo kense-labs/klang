@@ -3005,6 +3005,15 @@ fn cg_emit_program_init() {
     } else {
         cg_out_s(g_cg_code, "static void k_program_init(int argc, char **argv) {\n    if (k_program_initialized) return;\n");
     }
+    if g_cg_opts.sharedlibrary {
+        // FreeLibrary does not unregister vectored exception handlers.
+        // Register before k_rt_init installs one. Explicit k_exit clears the
+        // handle, and a later init reuses this module's single CRT callback.
+        cg_out_s(g_cg_code, "#if defined(_WIN32) && !defined(K_SEPARATE_RUNTIME)\n");
+        cg_out_s(g_cg_code, "    static int k_fault_cleanup_registered;\n    if (!k_fault_cleanup_registered) {\n");
+        cg_out_s(g_cg_code, "        if (atexit(k_fault_uninstall) != 0) k_panic(\"cannot register DLL fault cleanup\");\n");
+        cg_out_s(g_cg_code, "        k_fault_cleanup_registered = 1;\n    }\n#endif\n");
+    }
     cg_out_s(g_cg_code, "    k_rt_init(argc, argv, ");
     cg_out_i64(g_cg_code, total_stacks);
     cg_out_s(g_cg_code, ", ");
