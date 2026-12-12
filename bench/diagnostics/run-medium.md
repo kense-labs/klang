@@ -1,0 +1,44 @@
+# 在原生 Linux 复测中等规模基准
+
+从仓库根目录运行，使用发布版 K 编译器、系统原生 C 工具链和 rustc。先用 uname -m、lscpu 和宿主机信息确认硬件架构。容器报告的指令集不足以排除转译。记录提交、CPU、编译器版本、容器限制和系统负载。使用可信的源码与工具链，运行器会构建并执行它们。
+
+## 仓库内模式
+
+无需额外对照文件。以下命令用独立的临时目录保存源码、二进制和结果。运行器要求输出目录为尚不存在的绝对路径。每次运行使用新目录。
+
+```sh
+set -eu
+ulimit -s 65536
+k="$PWD/build/k"
+dir=$(mktemp -d)
+"$k" build --offline --standalone --stdlib stdlib -O3 -o "$dir/run" bench/diagnostics/run_medium.k
+"$k" build --offline --standalone --stdlib stdlib -O3 -o "$dir/check" bench/diagnostics/verify_0ac0f59.k
+"$dir/run" "$dir/results" "$k"
+"$dir/check" "$dir/results/portable.csv" --portable
+```
+
+覆盖 16 项、33 个 K 候选和 30 个 Rust 候选。Rust 分别编译 Fat 和 Thin LTO，共 93 个可执行文件，正式计时 2858 条。包括 graph_frontier.k。缺少上轮临时 Rust 候选，因此不能从这个模式推断相对全部优化版 Rust 的优势。
+
+快速检查可在同一终端单独运行以下命令。--check-only 只构建并逐个检查输出，不生成成绩。--only 计时指定负载，只生成 partial.csv，校验时也须指定同一项。
+
+```sh
+"$dir/run" "$dir/gate" "$k" --check-only
+"$dir/run" "$dir/one" "$k" --only sum
+"$dir/check" "$dir/one/partial.csv" --portable --only sum
+```
+
+## 历史完整名单
+
+需要另行持有[输入清单](linux-inputs-00b6430.csv)中标为 temporary 的 17 份 Rust 源码，放在同一个目录中，文件名与清单一致。构建前核对替换规模后的全部源码及共享模块 SHA-256。此模式依照 00b6430 的 32 个 K 和 47 个 Rust 候选构建 126 个程序，不加入后来新增的 graph_frontier.k。缺少文件或摘要不同会终止，不自动切换模式。
+
+```sh
+"$dir/run" "$dir/history" "$k" --full "$RUST_EXTRAS"
+"$dir/check" "$dir/history/full.csv" --linux-00b6430
+```
+
+## 测量与限制
+
+- K 构建使用 --offline --standalone -O3 --cpu=native --lto 和 K_STACK_RESERVE=2147483648ull。Rust 使用 opt-level=3、target-cpu=native、codegen-units=1、panic=abort 和两种 LTO。工具链对 native 的解释可能不同。历史模式复用候选和输出摘要，编译器、目标 CPU、随机顺序和计时接口可能与[历史测量](linux-00b6430.md)不同。
+- 运行器复制所需输入到输出目录，记录 inputs.csv。在正式计时前按[固定名单](linux_medium.k)构建并运行每个候选。每次运行都要求成功退出和标准输出 SHA-256 匹配。各子进程限时 180 秒。build.log 仅保留最近一次编译的标准输出，标准错误直接显示。
+- 使用单调时钟测量从 spawn 到 wait 返回的耗时，包含启动和输出重定向，校验在计时之后执行。CSV 以毫秒记录，保留六位小数。以 69102 为 xorshift64 初态，按名单次序对每组做 Fisher–Yates 洗牌，再循环左移。预热三轮，正式轮数取不小于 30 的最小候选数倍数。每次完成一组轮换后重新洗牌。单项模式从同一初态开始，因此顺序可能与完整运行中的对应项不同。
+- 只有整次运行成功才写入测量 CSV。校验器独立检查规模、候选、轮次、位置、数值和输出摘要，按同轮重采样复算最快中位数和区间。单项报告只给出该项统计，不计入完整基准。

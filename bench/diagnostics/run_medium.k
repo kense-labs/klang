@@ -1,0 +1,276 @@
+// Linux native medium suite. Run from the repository root, with a new
+// absolute output directory. The verifier shares only the fixed roster.
+import std;
+import os;
+import linux_medium;
+import sha256 from "../../src/k";
+
+var work:     u8[>..] = [];
+var compiler: u8[>..] = [];
+var extras:   u8[>..] = [];
+var only:     u8[>..] = [];
+var phase = 0;
+var rng_state: u64     = 69102;
+var csv:       u8[>..] = [];
+var inputs:    u8[>..] = [];
+var reference: u8[>..] = [];
+
+fn fail(what: const u8[:], detail: const u8[:]) {
+    write_stderr(what);
+    write_stderr(" ");
+    write_stderr(detail);
+    write_stderr("\n");
+    exit(1);
+}
+
+fn path(dir: const u8[:], name: const u8[:]) -> u8[>..] {
+    var out: u8[>..] = [];
+    out.append(dir);
+    out.push('/');
+    out.append(name);
+    return out;
+}
+
+fn arg(cmd: u8[>..]&, s: const u8[:]) {
+    cmd.append(s);
+    cmd.push(0);
+}
+
+fn number(out: u8[>..]&, n: i64) { format_int(out, n, 10, 0, ' '); }
+
+fn save(name: const u8[:], data: const u8[:]) {
+    let dst = path(work[..], name);
+    if !write_file_atomic(dst[..], data) { fail("cannot write", dst[..]); }
+}
+
+// Keep the historical comparison tied to the exact sized source inputs.
+// The portable profile can also measure locally edited benchmark sources.
+fn save_source(name: const u8[:], data: const u8[:]) {
+    var hash: u8[>..] = [];
+    sh_sha256_hex(data, hash);
+    if extras.len > 0 {
+        var matched = false;
+        for row in split(reference[..], '\n') {
+            let fields = split(row, ',');
+            if fields.len != 5 || fields[2] != name { continue; }
+            if matched || fields[4] != hash[..] { fail("source mismatch", name); }
+            matched = true;
+        }
+        if !matched { fail("unknown source", name); }
+    }
+    inputs.append(name);
+    inputs.push(',');
+    inputs.append(hash[..]);
+    inputs.push('\n');
+    save(name, data);
+}
+
+fn copy_module(src: const u8[:], name: const u8[:]) {
+    var data: u8[>..] = [];
+    if !read_file(src, data) { fail("cannot read", src); }
+    save_source(name, data[..]);
+}
+
+fn prepare(file: const u8[:], size: const u8[:], is_k: bool) {
+    var src = path(if is_k { "bench/klang" } else { "bench/rust" }, file);
+    if !is_k && !file_exists(src[..]) && extras.len > 0 {
+        src = path(extras[..], file);
+    }
+    var data: u8[>..] = [];
+    if !read_file(src[..], data) { fail("missing source", src[..]); }
+    let marker = "// BENCH_N";
+    let at = find(data[..], marker);
+    if at < 0 || find(data[at + marker.len..], marker) >= 0 { fail("expected one BENCH_N", file); }
+    var semi = at;
+    while semi > 0 && (data[semi - 1] == ' ' || data[semi - 1] == '\t') { semi--; }
+    if semi == 0 || data[semi - 1] != ';' { fail("invalid size", file); }
+    semi--;
+    var first = semi;
+    while first > 0 && data[first - 1] >= '0' && data[first - 1] <= '9' { first--; }
+    var eq = first;
+    while eq > 0 && (data[eq - 1] == ' ' || data[eq - 1] == '\t') { eq--; }
+    if first == semi || eq == 0 || data[eq - 1] != '=' { fail("invalid size", file); }
+    var out: u8[>..] = [];
+    out.append(data[..first]);
+    out.append(size);
+    out.append(data[semi..]);
+    save_source(file, out[..]);
+}
+
+fn binary(label: const u8[:]) -> u8[>..] {
+    var out: u8[>..] = [];
+    out.append(work[..]);
+    out.push('/');
+    for c in label { out.push(if c == '/' { '_' } else { c }); }
+    out.append(".bin");
+    return out;
+}
+
+fn execute(cmd: u8[>..]&, capture: const u8[:], label: const u8[:]) -> i64 {
+    cmd.push(0);
+    let begin = clock_ns();
+    let id = spawn(cmd[..], capture, "", 180000);
+    if id < 0 { fail("cannot launch", label); }
+    let status = wait(id as u64);
+    let elapsed = clock_ns() - begin;
+    child_close(id as u64);
+    if status != 0 || elapsed <= 0 { fail("child failed", label); }
+    return elapsed;
+}
+
+fn build_one(label: const u8[:]) {
+    let slash = find(label, "/");
+    let file = label[slash + 1..];
+    let src = path(work[..], file);
+    let exe = binary(label);
+    var cmd: u8[>..] = [];
+    if label.starts_with("K/") {
+        arg(cmd, compiler[..]);
+        for flag in ["build", "--offline", "--standalone", "--stdlib", "stdlib", "-O3",
+                     "--cpu=native", "--lto", "-D", "K_STACK_RESERVE=2147483648ull"] {
+            arg(cmd, flag);
+        }
+    } else {
+        for flag in ["rustc", "-Awarnings", "-Copt-level=3", "-Ctarget-cpu=native",
+                     "-Ccodegen-units=1", "-Cpanic=abort"] {
+            arg(cmd, flag);
+        }
+        arg(cmd, if label.starts_with("fat/") { "-Clto=fat" } else { "-Clto=thin" });
+    }
+    arg(cmd, "-o");
+    arg(cmd, exe[..]);
+    arg(cmd, src[..]);
+    let log = path(work[..], "build.log");
+    execute(cmd, log[..], label);
+}
+
+fn measure(label: const u8[:], expected: const u8[:]) -> i64 {
+    let exe = binary(label);
+    let capture = path(work[..], "stdout");
+    var cmd: u8[>..] = [];
+    arg(cmd, exe[..]);
+    let ns = execute(cmd, capture[..], label);
+    var data: u8[>..] = [];
+    if !read_file(capture[..], data) { fail("cannot read output", label); }
+    var digest: u8[>..] = [];
+    sh_sha256_hex(data[..], digest);
+    if digest[..] != expected { fail("output mismatch", label); }
+    return ns;
+}
+
+fn shuffle(order: i64[:]) {
+    for i in order.len { order[i] = i; }
+    var n = order.len;
+    while n > 1 {
+        rng_state ^= rng_state << 13;
+        rng_state ^= rng_state >> 7;
+        rng_state ^= rng_state << 17;
+        let j = (rng_state % n as u64) as i64;
+        n--;
+        let tmp = order[n];
+        order[n] = order[j];
+        order[j] = tmp;
+    }
+}
+
+// Prepare all inputs before compiling, and check every output before timing.
+fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
+         roster: u8[:], expected: u8[:]) -> i64 {
+    if only.len != 0 && only[..] != workload { return start; }
+    let names = split(roster, ' ');
+    let count = names.len;
+    if phase < 3 {
+        for label in names {
+            if phase == 0 {
+                if !label.starts_with("thin/") {
+                    prepare(label[find(label, "/") + 1..], size, label.starts_with("K/"));
+                }
+            } else if phase == 1 {
+                build_one(label);
+            } else {
+                measure(label, expected);
+            }
+        }
+        return start + count;
+    }
+    var order: i64[>..] = [];
+    for i in count { order.push(i); }
+    let rounds = ((30 + count - 1) / count) * count;
+    for iteration in 0..rounds + 3 {
+        let round = iteration - 3;
+        if iteration == 0 || round % count == 0 { shuffle(order[..]); }
+        for slot in count {
+            let label = names[order[(round + count + slot) % count]];
+            let ns = measure(label, expected);
+            if round < 0 { continue; }
+            csv.append(workload);
+            csv.push(',');
+            csv.append(size);
+            csv.push(',');
+            number(csv, round);
+            csv.push(',');
+            number(csv, slot);
+            csv.push(',');
+            csv.append(label);
+            csv.push(',');
+            number(csv, ns / 1000000);
+            csv.push('.');
+            format_int(csv, ns % 1000000, 10, 6, '0');
+            csv.push(',');
+            csv.append(expected);
+            csv.push('\n');
+        }
+    }
+    print("measured ", workload, " ", rounds, " rounds");
+    return start + rounds * count;
+}
+
+fn main() {
+    let a = args();
+    if a.len < 3 {
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR] [--only CASE] [--check-only]");
+    }
+    work.append(a[1][..]);
+    compiler.append(a[2][..]);
+    var check_only = false;
+    var i = 3;
+    while i < a.len {
+        if a[i][..] == "--check-only" {
+            check_only = true;
+        } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
+            i++;
+            only.append(a[i][..]);
+        } else if a[i][..] == "--full" && i + 1 < a.len && is_dir(a[i + 1][..]) {
+            i++;
+            extras.append(a[i][..]);
+        } else { fail("invalid option", a[i][..]); }
+        i++;
+    }
+    if work.len == 0 || work[0] != '/' || is_dir(work[..]) || !make_dir(work[..]) {
+        fail("need a new absolute directory", work[..]);
+    }
+    if extras.len > 0 && !read_file("bench/diagnostics/linux-inputs-00b6430.csv", reference) {
+        fail("cannot read", "historical input manifest");
+    }
+    inputs.append("source,sha256\n");
+    copy_module("bench/klang/rng.k", "rng.k");
+    copy_module("bench/rust/bench.rs", "bench.rs");
+    var empty: (const u8[:])[>..] = [];
+    let portable = extras.len == 0;
+    csv.append("case,N,round,slot,variant,ms,sha256\n");
+    while phase < 4 {
+        let n = linux_medium(empty[..], true, portable, false) - 1;
+        if n == 0 { fail("unknown case", only[..]); }
+        if phase == 0 { save("inputs.csv", inputs[..]); }
+        if phase == 2 {
+            print("checked ", n, " programs");
+            if check_only { return; }
+        }
+        if phase == 3 {
+            let name = if only.len > 0 { "partial.csv" } else if portable { "portable.csv" } else { "full.csv" };
+            save(name, csv[..]);
+            print("saved ", n, " measurements to ", name);
+        }
+        phase++;
+    }
+}
