@@ -86,6 +86,7 @@ respond	rust DTO + String	bench/rust/respond_dto.rs	100000	400000	1600000
 respond	rust streaming	bench/rust/respond_stream.rs	100000	400000	1600000	
 blur	klang flat indexing	bench/klang/blur.k	1024	2048	8192	
 blur	klang row slices	bench/klang/blur_rows.k	1024	2048	8192	
+blur	klang four-row stencil	bench/klang/blur_four.k	1024	2048	8192
 blur	cpp flat indexing	bench/cpp/blur.cpp	1024	2048	8192	0
 blur	cpp row pointers	bench/cpp/blur.cpp	1024	2048	8192	1
 blur	rust flat indexing	bench/rust/blur_index.rs	1024	2048	8192	

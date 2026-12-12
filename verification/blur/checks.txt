@@ -1,0 +1,37 @@
+[checked.assertion.1] line 11 assertion n<=65535: SUCCESS
+[main.assertion.1] line 31 assertion d[i][1]==ref(a,i): SUCCESS
+[main.assertion.2] line 32 assertion d[4][1]==ref(a,0): SUCCESS
+[main.assertion.3] line 33 assertion d[i][0]==0&&d[i][2]==0: SUCCESS
+[main.assertion.4] line 38 assertion tail<=w-1&&w-1-tail<4: SUCCESS
+[main.assertion.5] line 39 assertion (b<n)!=(y>=tail): SUCCESS
+[main.assertion.6] line 41 assertion l>=0&&l<4&&4*b+1+l==y: SUCCESS
+[main.assertion.7] line 42 assertion 4*b+5<w: SUCCESS
+[main.assertion.8] line 43 assertion y-1>=0&&y+1<w: SUCCESS
+[main.assertion.9] line 44 assertion x-1>=0&&x+1<w: SUCCESS
+[main.assertion.10] line 48 assertion row>=1&&row<tail&&row<w-1: SUCCESS
+[main.assertion.11] line 49 assertion (row-1)/4==batch&&(row-1)%4==lane: SUCCESS
+** 0 of 301 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.4] line 34 cover: d[0][1]==255: FAILURE
+[main.assertion.5] line 34 cover: d[3][1]==0: FAILURE
+[main.assertion.6] line 34 cover: d[2][1]!=d[1][1]: FAILURE
+[main.assertion.15] line 51 cover: w==3&&y==1: FAILURE
+[main.assertion.16] line 51 cover: w==6&&y==4: FAILURE
+[main.assertion.17] line 51 cover: w==9&&y==7: FAILURE
+[main.assertion.18] line 51 cover: w==3037000499LL&&x==w-2&&y==w-2: FAILURE
+0 10
+  assertion d[i][1]==ref(a,i)
+1 10
+  assertion d[i][1]==ref(a,i)
+2 10
+  assertion d[i][1]==ref(a,i)
+3 10
+  assertion d[4][1]==ref(a,0)
+4 10
+  assertion tail<=w-1&&w-1-tail<4
+5 10
+  assertion (b<n)!=(y>=tail)
+6 10
+  assertion (row-1)/4==batch&&(row-1)%4==lane
+7 10
+  assertion d[i][1]==ref(a,i)
