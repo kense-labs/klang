@@ -1,4 +1,26 @@
 // runtime-debug all-levels
+// Cross the sign boundary before widening. The reference keeps all three
+// operations in one loop so the single-statement optimization cannot match.
+fn check_i32(data: const i32[:]) {
+    var a = -5;
+    var b = 11;
+    var c = -13;
+    for m in 256 { for v in data { a += v ^ m; } }
+    for m in 256 { for v in data { b += m & v; } }
+    for m in 256 { for v in data { c += v | m; } }
+    var ra = -5;
+    var rb = 11;
+    var rc = -13;
+    for m in 256 {
+        for v in data {
+            ra += v ^ m;
+            rb += m & v;
+            rc += v | m;
+        }
+    }
+    assert(a == ra && b == rb && c == rc);
+}
+
 fn check(data: const i64[:], seed: i64) {
     var a = seed;
     var b = seed;
@@ -21,6 +43,8 @@ fn check(data: const i64[:], seed: i64) {
 }
 
 fn main() {
+    let edges: i32[9] = [-2147483648, -2147483647, -257, -1, 0, 1, 255, 256, 2147483647];
+    for n in 10 { check_i32(edges[..n]); }
     var data: i64[>..] = [];
     check(data, -7);
     for i in 129 {
