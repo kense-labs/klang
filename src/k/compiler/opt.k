@@ -2434,6 +2434,17 @@ fn opt_cmp_f64(op: u8, a: f64, b: f64, at: u32) -> u32 {
 
 recursive fn opt_node(nid: u32) -> u32 {
     if nid == NO_ID { return NO_ID; }
+    if g_ast_nodes[nid as i64].kind == NK_BLOCK {
+        opt_block(nid);
+        let bn = g_ast_nodes[nid as i64];
+        if bn.b == 0 && bn.c != NO_ID { return bn.c; }
+        return nid;
+    }
+    return opt_nonblock(nid);
+}
+
+// Avoid retaining all other node handlers' temporaries across a block tail.
+recursive fn opt_nonblock(nid: u32) -> u32 {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_INTLIT || k == NK_FLTLIT || k == NK_BOOLLIT || k == NK_STRLIT ||
@@ -2783,12 +2794,6 @@ recursive fn opt_node(nid: u32) -> u32 {
             g_ast_inits[idx].val = opt_node(g_ast_inits[idx].val);
             i += 1;
         }
-        return nid;
-    }
-    if k == NK_BLOCK {
-        opt_block(nid);
-        let bn = g_ast_nodes[nid as i64];
-        if bn.b == 0 && bn.c != NO_ID { return bn.c; }
         return nid;
     }
     if k == NK_IFEXPR {

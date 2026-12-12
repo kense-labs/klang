@@ -2075,6 +2075,58 @@ recursive fn tc_check_binary(nid: u32, expected: u32) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let op = n.op;
 
+    if op == TK_ANDAND || op == TK_OROR || op == TK_QQUESTION {
+        return tc_check_conditional_binary(nid, expected, n);
+    }
+
+    let is_eq = op == TK_EQ || op == TK_NEQ || op == TK_DOTEQ || op == TK_DOTNEQ;
+
+    let an_n = g_ast_nodes[n.a as i64];
+    let bn_n = g_ast_nodes[n.b as i64];
+    let a_imp = is_eq && an_n.kind == NK_DOT && an_n.a == NO_ID && an_n.c == NO_ID;
+    let b_imp = is_eq && bn_n.kind == NK_DOT && bn_n.a == NO_ID && bn_n.c == NO_ID;
+    if a_imp && b_imp {
+        tc_error_node(nid, "cannot infer enum type when comparing two implicit variants");
+        return tc_val_bool();
+    }
+    var lv_raw = TcVal {};
+    var rv_raw = TcVal {};
+    if a_imp && !b_imp {
+        let lm = g_tc_later.len;
+        tc_later_push(n.a);
+        tc_path_set_pos(0);
+        rv_raw = tc_check_expr(n.b, NO_ID);
+        tc_later_pop_to(lm);
+        if tc_stopped() { return tc_val_void(); }
+        let hm = g_tc_held.len;
+        let held_b = if op == TK_DOTEQ || op == TK_DOTNEQ { rv_raw } else { tc_decay_ref(rv_raw) };
+        tc_held_push(n.b, held_b, 0, NO_ID, NO_ID);
+        tc_path_set_pos(1);
+        lv_raw = tc_check_expr(n.a, rv_raw.type_id);
+        tc_held_pop_to(hm);
+        if tc_stopped() { return tc_val_void(); }
+    } else {
+        let lm = g_tc_later.len;
+        tc_later_push(n.b);
+        tc_path_set_pos(0);
+        lv_raw = tc_check_expr(n.a, NO_ID);
+        tc_later_pop_to(lm);
+        if tc_stopped() { return tc_val_void(); }
+        let hm = g_tc_held.len;
+        let held_a = if op == TK_DOTEQ || op == TK_DOTNEQ { lv_raw } else { tc_decay_ref(lv_raw) };
+        tc_held_push(n.a, held_a, 0, NO_ID, NO_ID);
+        tc_path_set_pos(1);
+        rv_raw = tc_check_expr(n.b, if b_imp { lv_raw.type_id } else { NO_ID });
+        tc_held_pop_to(hm);
+        if tc_stopped() { return tc_val_void(); }
+    }
+
+    return tc_finish_binary(nid, expected, n, lv_raw, rv_raw, is_eq);
+}
+
+// Keep branch-flow and result temporaries out of the recursive operand path.
+recursive fn tc_check_conditional_binary(nid: u32, expected: u32, n: AstNode) -> TcVal {
+    let op = n.op;
     if op == TK_ANDAND || op == TK_OROR {
         let lv_raw_l = tc_check_expr(n.a, NO_ID);
         let lv = if tc_is_narrowed_opt(n.a) { lv_raw_l } else { tc_decay_ref(lv_raw_l) };
@@ -2228,50 +2280,12 @@ recursive fn tc_check_binary(nid: u32, expected: u32) -> TcVal {
         }
         return out_q;
     }
+    return tc_val_void();
+}
 
-    let is_eq = op == TK_EQ || op == TK_NEQ || op == TK_DOTEQ || op == TK_DOTNEQ;
+recursive fn tc_finish_binary(nid: u32, expected: u32, n: AstNode, lv_raw: TcVal, rv_raw: TcVal, is_eq: bool) -> TcVal {
+    let op = n.op;
     let is_cmp = is_eq || op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ;
-
-    let an_n = g_ast_nodes[n.a as i64];
-    let bn_n = g_ast_nodes[n.b as i64];
-    let a_imp = is_eq && an_n.kind == NK_DOT && an_n.a == NO_ID && an_n.c == NO_ID;
-    let b_imp = is_eq && bn_n.kind == NK_DOT && bn_n.a == NO_ID && bn_n.c == NO_ID;
-    if a_imp && b_imp {
-        tc_error_node(nid, "cannot infer enum type when comparing two implicit variants");
-        return tc_val_bool();
-    }
-    var lv_raw = TcVal {};
-    var rv_raw = TcVal {};
-    if a_imp && !b_imp {
-        let lm = g_tc_later.len;
-        tc_later_push(n.a);
-        tc_path_set_pos(0);
-        rv_raw = tc_check_expr(n.b, NO_ID);
-        tc_later_pop_to(lm);
-        if tc_stopped() { return tc_val_void(); }
-        let hm = g_tc_held.len;
-        let held_b = if op == TK_DOTEQ || op == TK_DOTNEQ { rv_raw } else { tc_decay_ref(rv_raw) };
-        tc_held_push(n.b, held_b, 0, NO_ID, NO_ID);
-        tc_path_set_pos(1);
-        lv_raw = tc_check_expr(n.a, rv_raw.type_id);
-        tc_held_pop_to(hm);
-        if tc_stopped() { return tc_val_void(); }
-    } else {
-        let lm = g_tc_later.len;
-        tc_later_push(n.b);
-        tc_path_set_pos(0);
-        lv_raw = tc_check_expr(n.a, NO_ID);
-        tc_later_pop_to(lm);
-        if tc_stopped() { return tc_val_void(); }
-        let hm = g_tc_held.len;
-        let held_a = if op == TK_DOTEQ || op == TK_DOTNEQ { lv_raw } else { tc_decay_ref(lv_raw) };
-        tc_held_push(n.a, held_a, 0, NO_ID, NO_ID);
-        tc_path_set_pos(1);
-        rv_raw = tc_check_expr(n.b, if b_imp { lv_raw.type_id } else { NO_ID });
-        tc_held_pop_to(hm);
-        if tc_stopped() { return tc_val_void(); }
-    }
-
     // Optional / null comparison
     if is_eq && ((lv_raw.flags & VALF_ISNULL) != 0 || (rv_raw.flags & VALF_ISNULL) != 0) {
         if op == TK_EQ || op == TK_NEQ {
@@ -18660,13 +18674,8 @@ recursive fn tc_check_break(nid: u32) {
     tc_set_node_ty(nid, g_tc_prim_void);
 }
 
-recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal {
-    let n = g_ast_nodes[nid as i64];
-    if push_scope {
-        let sk: u8 = if (n.flags & NF_FLAG0) != 0 { SK_EXPANSION } else { SK_PLAIN };
-        let _ = tc_push_scope(sk, nid);
-    }
-
+// Finish the statement pass before descending into a block's tail.
+recursive fn tc_check_block_statements(nid: u32, n: AstNode) {
     // Pre-register nested FnDecls in this block (declared=false until reached, §7.5)
     let cur_spec = tc_cur_spec();
     let cur_ser = if g_tc_scopes.len > 0 { g_tc_scopes[g_tc_scopes.len - 1].serial } else { 0 };
@@ -18694,7 +18703,6 @@ recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal 
         scope_idx: if g_tc_scopes.len > 0 { (g_tc_scopes.len - 1) as i32 } else { 0 },
         idx:       0,
     });
-    let on_path_blk = g_tc_arg_path == nid;
     let saved_ir_blk = g_tc_in_return;
     let saved_ap_blk = g_tc_arg_path;
     let saved_df_blk = g_tc_defer_icopy;
@@ -18753,6 +18761,54 @@ recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal 
     if !tc_stopped() && g_tc_reachable && n.ebind > 0 {
         tc_abandon();
     }
+}
+
+recursive fn tc_finish_block(nid: u32, tail: u32, expected: u32, push_scope: bool,
+                             on_path_blk: bool, saved_df_blk: bool, value: TcVal) -> TcVal {
+    var res = value;
+    g_tc_block_pos.pop();
+    if push_scope {
+        tc_pop_scope();
+        if !tc_stopped() && tail != NO_ID && nid != g_tc_stmt_expr {
+            tc_check_branch_root(res, tc_cur_depth(), tail, "block");
+            if !tc_stopped() && expected == NO_ID {
+                let dt_b = tc_decay_ref(res).type_id;
+                if g_tc_cast_alts.len > 0 { tc_judge_cast_at(tail, NO_ID, res); tc_cast_alt_forget(tail); }
+                if tc_user_ref_of(tail) && tc_is_plain_ref(res.type_id) && tc_class_of(dt_b) == SC_FIXED {
+                    if on_path_blk { tc_refcopy_push(res, tail); }
+                    else { tc_ref_copy_warning(tail); }
+                }
+                if on_path_blk &&
+                   ((res.flags & (VALF_LVALUE | VALF_POINTEE | VALF_STORAGE_BRANCHES)) != 0 || tc_is_plain_ref(res.type_id)) {
+                    res.flags = res.flags | VALF_STORAGE_BRANCHES;
+                }
+                if res.implicit_copy == NO_ID && tc_implicit_copy(res, tail, dt_b) {
+                    res.implicit_copy = tail;
+                }
+                if res.implicit_copy != NO_ID && !on_path_blk && !saved_df_blk {
+                    tc_implicit_copy_error(res.implicit_copy);
+                    return tc_val_void();
+                }
+            }
+        }
+        if !on_path_blk && !g_tc_in_join_branch { res = tc_copy_to_temp_if_val(res); }
+    }
+    if !tc_stopped() { tc_set_node_ty(nid, res.type_id); }
+    return res;
+}
+
+recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal {
+    let n = g_ast_nodes[nid as i64];
+    if push_scope {
+        let sk: u8 = if (n.flags & NF_FLAG0) != 0 { SK_EXPANSION } else { SK_PLAIN };
+        let _ = tc_push_scope(sk, nid);
+    }
+
+    let on_path_blk = g_tc_arg_path == nid;
+    let saved_ir_blk = g_tc_in_return;
+    let saved_ap_blk = g_tc_arg_path;
+    let saved_df_blk = g_tc_defer_icopy;
+    tc_check_block_statements(nid, n);
     var res = tc_val_void();
     if !tc_stopped() && g_tc_reachable && n.c != NO_ID {
         let tk = g_ast_nodes[n.c as i64].kind;
@@ -18783,35 +18839,7 @@ recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal 
         tc_error_node(nid, "block used as a value must end in an expression");
     }
 
-    g_tc_block_pos.pop();
-    if push_scope {
-        tc_pop_scope();
-        if !tc_stopped() && n.c != NO_ID && nid != g_tc_stmt_expr {
-            tc_check_branch_root(res, tc_cur_depth(), n.c, "block");
-            if !tc_stopped() && expected == NO_ID {
-                let dt_b = tc_decay_ref(res).type_id;
-                if g_tc_cast_alts.len > 0 { tc_judge_cast_at(n.c, NO_ID, res); tc_cast_alt_forget(n.c); }
-                if tc_user_ref_of(n.c) && tc_is_plain_ref(res.type_id) && tc_class_of(dt_b) == SC_FIXED {
-                    if on_path_blk { tc_refcopy_push(res, n.c); }
-                    else { tc_ref_copy_warning(n.c); }
-                }
-                if on_path_blk &&
-                   ((res.flags & (VALF_LVALUE | VALF_POINTEE | VALF_STORAGE_BRANCHES)) != 0 || tc_is_plain_ref(res.type_id)) {
-                    res.flags = res.flags | VALF_STORAGE_BRANCHES;
-                }
-                if res.implicit_copy == NO_ID && tc_implicit_copy(res, n.c, dt_b) {
-                    res.implicit_copy = n.c;
-                }
-                if res.implicit_copy != NO_ID && !on_path_blk && !saved_df_blk {
-                    tc_implicit_copy_error(res.implicit_copy);
-                    return tc_val_void();
-                }
-            }
-        }
-        if !on_path_blk && !g_tc_in_join_branch { res = tc_copy_to_temp_if_val(res); }
-    }
-    if !tc_stopped() { tc_set_node_ty(nid, res.type_id); }
-    return res;
+    return tc_finish_block(nid, n.c, expected, push_scope, on_path_blk, saved_df_blk, res);
 }
 
 // Thin statement dispatcher (keeps Debug -O0 stack frames tiny).
@@ -19002,7 +19030,13 @@ recursive fn tc_check_expr(nid: u32, expected: u32) -> TcVal {
     let np_cc = if np_fi >= 0 { g_tc_frames[np_fi as i64].cycle_calls } else { 0 };
     let np_mark = g_tc_node_path.len;
     g_tc_node_path.push(TcPathEntry { node: nid, frame: np_fi, pos: 0 });
-    let v = tc_check_expr_inner(nid, expected);
+    // A block tail can itself be a block. Keep the other expression
+    // handlers' temporary values off the stack along that path.
+    let v = if g_ast_nodes[nid as i64].kind == NK_BLOCK {
+        tc_check_block(nid, expected, true)
+    } else {
+        tc_check_expr_inner(nid, expected)
+    };
     if !tc_stopped() && v.type_id != NO_ID && tc_mentions_unknown(v.type_id) {
         tc_abandon();
     }
@@ -19018,6 +19052,24 @@ recursive fn tc_check_expr(nid: u32, expected: u32) -> TcVal {
 }
 
 recursive fn tc_check_expr_inner(nid: u32, expected: u32) -> TcVal {
+    let k = g_ast_nodes[nid as i64].kind;
+    if k != NK_BINARY && k != NK_CALL { return tc_check_other_expr(nid, expected); }
+    let saved_ir_e = g_tc_in_return;
+    let saved_ap_e = g_tc_arg_path;
+    let saved_df_e = g_tc_defer_icopy;
+    g_tc_in_return = false;
+    g_tc_arg_path = NO_ID;
+    g_tc_defer_icopy = false;
+    defer {
+        g_tc_in_return = saved_ir_e;
+        g_tc_arg_path = saved_ap_e;
+        g_tc_defer_icopy = saved_df_e;
+    }
+    if k == NK_BINARY { return tc_check_binary(nid, expected); }
+    return tc_check_call(nid, expected);
+}
+
+recursive fn tc_check_other_expr(nid: u32, expected: u32) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_INTLIT {
@@ -19067,7 +19119,6 @@ recursive fn tc_check_expr_inner(nid: u32, expected: u32) -> TcVal {
         return tc_val_of(rty);
     }
     if k == NK_IDENT { return tc_check_ident(nid); }
-    if k == NK_BLOCK { return tc_check_block(nid, expected, true); }
     if k == NK_IFEXPR { return tc_check_if(nid, expected); }
     if k == NK_MATCHEXPR { return tc_check_match(nid, expected); }
     if k == NK_LOOPEXPR { return tc_check_loop(nid, expected); }
@@ -19084,9 +19135,7 @@ recursive fn tc_check_expr_inner(nid: u32, expected: u32) -> TcVal {
         g_tc_defer_icopy = saved_df_e;
     }
     if k == NK_UNARY { return tc_check_unary(nid, expected); }
-    if k == NK_BINARY { return tc_check_binary(nid, expected); }
     if k == NK_DOT { return tc_check_dot(nid, expected); }
-    if k == NK_CALL { return tc_check_call(nid, expected); }
     if k == NK_INDEX { return tc_check_index(nid); }
     if k == NK_SLICEEXPR { return tc_check_slice(nid); }
     if k == NK_ASCAST { return tc_check_ascast(nid); }

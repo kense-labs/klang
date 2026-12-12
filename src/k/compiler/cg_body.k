@@ -13521,7 +13521,257 @@ recursive fn cg_self_rel_eq_val(nid: u32, fix: bool) -> CgStr {
     return if fix { cg_gen_val(nid) } else { cg_gen_pure_val(nid) };
 }
 
+// Arithmetic trees recurse through both operands. Do not reserve the
+// temporaries for every other expression kind at each level.
 recursive fn cg_node_x(nid: u32) -> CgStr {
+    if g_ast_nodes[nid as i64].kind == NK_BINARY { return cg_binary_x(nid); }
+    return cg_nonbinary_x(nid);
+}
+
+recursive fn cg_binary_x(nid: u32) -> CgStr {
+    let n = g_ast_nodes[nid as i64];
+    let et = tc_get_node_ty(nid);
+    let op = n.op;
+    if op == TK_DOTEQ || op == TK_DOTNEQ {
+        let lx = cg_ref_identity_side(n.a, n.fileidx, n.line);
+        let l = cg_t();
+        cg_b_ind(); cg_b_s("void *"); cg_b_str(l); cg_b_s(" = (void *)("); cg_b_str(lx); cg_b_s(");\n");
+        let r = cg_ref_identity_side(n.b, n.fileidx, n.line);
+        let off = cg_str_begin();
+        cg_str_push_s("(uint8_t)((void *)(");
+        cg_str_push_str(l);
+        cg_str_push_s(if op == TK_DOTEQ { ") == (void *)(" } else { ") != (void *)(" });
+        cg_str_push_str(r);
+        cg_str_push_s("))");
+        return cg_str_end(off);
+    }
+    if op == TK_QQUESTION {
+        let lx, lt = cg_gen_opt_ref(n.a);
+        let lp = cg_t();
+        cg_b_ind(); cg_b_str(cg_ct0(lt)); cg_b_c(' '); cg_b_str(lp); cg_b_s(" = "); cg_b_str(lx); cg_b_s(";\n");
+        let res = cg_fixed_local(et, cg_t(), CgStr {}, false, NO_ID);
+        let coal_deref = (g_tc_nflags[nid as i64] & TCNF_COALESCE_DEREF) != 0;
+        cg_b_ind(); cg_b_s("if ("); cg_b_str(cg_opt_ptr(lp, lt)); cg_b_s(" != NULL) {\n");
+        g_cg_ind += 1;
+        if coal_deref {
+            let sub = g_ast_types[lt as i64].sub;
+            cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(cg_pointee_lv(lp, sub)); cg_b_s(";\n");
+        } else {
+            cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(lp); cg_b_s(";\n");
+        }
+        g_cg_ind -= 1;
+        cg_l1("} else {");
+        g_cg_ind += 1;
+        cg_push_sc(CG_SC_PLAIN);
+        let rx = if coal_deref { cg_gen_xd(n.b, et) } else { cg_gen_x(n.b) };
+        if g_ast_types[et as i64].kind == TY_REF && cg_is_resz(g_ast_types[et as i64].sub) &&
+           g_ast_nodes[n.b as i64].kind == NK_NULLLIT {
+            cg_b_ind(); cg_b_str(res); cg_b_s(" = (k_rref){ 0, 0 };\n");
+        } else {
+            cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(rx); cg_b_s(";\n");
+        }
+        cg_pop_sc();
+        g_cg_ind -= 1;
+        cg_l1("}");
+        return res;
+    }
+    // For nonnegative i64 positions, len - pos < n means the last
+    // required index is outside the slice. The unsigned sum fits even
+    // when pos and n both equal INT64_MAX.
+    if op == TK_LT && cg_node_nonneg(nid) && g_ast_nodes[n.b as i64].kind == NK_INTLIT {
+        let sub = g_ast_nodes[n.a as i64];
+        let amount = g_ast_i64s[g_ast_nodes[n.b as i64].a as i64];
+        if sub.kind == NK_BINARY && sub.op == TK_MINUS && amount > 0 {
+            let length = cg_gen_val(sub.a);
+            let pos = cg_gen_val(sub.b);
+            let off = cg_str_begin();
+            cg_str_push_s("((uint64_t)("); cg_str_push_str(pos);
+            cg_str_push_s(") + "); cg_str_push_i64(amount - 1);
+            cg_str_push_s("ULL >= (uint64_t)("); cg_str_push_str(length);
+            cg_str_push_s("))");
+            return cg_str_end(off);
+        }
+    }
+    if op == TK_ANDAND || op == TK_OROR {
+        let l = cg_gen_truth(n.a);
+        let tv = cg_t();
+        cg_b_ind(); cg_b_s("uint8_t "); cg_b_str(tv); cg_b_s(" = (uint8_t)("); cg_b_str(l); cg_b_s(" != 0);\n");
+        if cg_speculative_form(nid) {
+            let r = cg_gen_truth(n.b);
+            let off = cg_str_begin();
+            cg_str_push_s("(uint8_t)(");
+            cg_str_push_str(tv);
+            cg_str_push_s(if op == TK_ANDAND { " & " } else { " | " });
+            cg_str_push_s("(uint8_t)(");
+            cg_str_push_str(r);
+            cg_str_push_s(" != 0))");
+            return cg_str_end(off);
+        }
+        cg_b_ind();
+        cg_b_s(if op == TK_ANDAND { "if (" } else { "if (!" });
+        cg_b_str(tv);
+        cg_b_s(") {\n");
+        g_cg_ind += 1;
+        cg_push_sc(CG_SC_PLAIN);
+        let r = cg_gen_truth(n.b);
+        cg_b_ind(); cg_b_str(tv); cg_b_s(" = (uint8_t)("); cg_b_str(r); cg_b_s(" != 0);\n");
+        cg_pop_sc();
+        g_cg_ind -= 1;
+        cg_l1("}");
+        return tv;
+    }
+    let lt = cg_operand_t(tc_get_node_ty(n.a));
+    if op == TK_EQ || op == TK_NEQ {
+        let lnull = g_ast_nodes[n.a as i64].kind == NK_NULLLIT;
+        let rnull = g_ast_nodes[n.b as i64].kind == NK_NULLLIT;
+        if lnull || rnull {
+            if lnull && rnull { return cg_str_add(if op == TK_EQ { "1" } else { "0" }); }
+            let other = if lnull { n.b } else { n.a };
+            let on = g_ast_nodes[other as i64];
+            var x = CgStr {};
+            var ot = tc_get_node_ty(other);
+            if on.kind == NK_IDENT && g_tc_nsym[other as i64] != NO_ID &&
+               cg_is_optional(g_tc_vars[g_tc_nsym[other as i64] as i64].type_id) {
+                let vid = g_tc_nsym[other as i64];
+                let lv = cg_var_loc(vid);
+                ot = g_tc_vars[vid as i64].type_id;
+                if g_ast_types[ot as i64].storage >= 0 {
+                    let _, off = cg_rel_parts(lv);
+                    return cg_cat_s_str_s("(", off, if op == TK_EQ { " == 0)" } else { " != 0)" });
+                }
+                x = lv.s;
+            } else {
+                x = cg_gen_x(other);
+            }
+            let addr = if g_ast_types[ot as i64].kind == TY_REF && cg_is_resz(g_ast_types[ot as i64].sub) {
+                cg_cat_sc(x, ".hdr")
+            } else { x };
+            return cg_cat_s_str_s("(", addr, if op == TK_EQ { " == NULL)" } else { " != NULL)" });
+        }
+        if cg_is_resz(lt) {
+            if g_ast_types[tc_get_node_ty(n.a) as i64].kind != g_ast_types[tc_get_node_ty(n.b) as i64].kind ||
+               g_ast_types[lt as i64].kind != TY_ARRAY {
+                cg_fail(n.fileidx, n.line, "comparing resizable structs is unsupported");
+                return cg_str_add("0");
+            }
+            var la = cg_gen_loc(n.a);
+            if g_ast_types[la.t as i64].kind == TY_REF { cg_deref_loc(la); }
+            var lvw = cg_array_view(la, false);
+            let le = cg_t();
+            let ln = cg_t();
+            cg_b_ind();
+            cg_b_str(if lvw.typedelems { cg_ct0(lvw.elem) } else { cg_str_add("uint8_t") });
+            cg_b_s(" *");
+            cg_b_str(le);
+            cg_b_s(" = ");
+            cg_b_str(lvw.elems);
+            cg_b_s(";\n");
+            cg_b_ind(); cg_b_s("int64_t "); cg_b_str(ln); cg_b_s(" = "); cg_b_str(lvw.len); cg_b_s(";\n");
+            lvw.elems = le;
+            lvw.len = ln;
+            var ra = cg_gen_loc(n.b);
+            if g_ast_types[ra.t as i64].kind == TY_REF { cg_deref_loc(ra); }
+            let rvw = cg_array_view(ra, false);
+            let eq = cg_gen_range_eq(lvw.elem, lvw.elems, lvw.len, rvw.elems, rvw.len);
+            return if op == TK_EQ { eq } else { cg_cat_s_str_s("(uint8_t)(!", eq, ")") };
+        }
+    }
+    var l = CgStr {};
+    var r = CgStr {};
+    if (op == TK_EQ || op == TK_NEQ) && cg_has_self_rel_ref(lt) {
+        let fix = cg_is_fix(lt);
+        let x = cg_self_rel_eq_val(n.a, fix);
+        let p = cg_t();
+        if fix {
+            cg_b_ind(); cg_b_s("const "); cg_b_str(cg_ct0(lt)); cg_b_s(" *");
+            cg_b_str(p); cg_b_s(" = &("); cg_b_str(x); cg_b_s(");\n");
+            l = cg_deref_expr(p);
+        } else {
+            cg_b_ind(); cg_b_s("uint8_t *"); cg_b_str(p); cg_b_s(" = "); cg_b_str(x); cg_b_s(";\n");
+            l = p;
+        }
+        r = cg_self_rel_eq_val(n.b, fix);
+    } else {
+        l = cg_gen_operand_val(n.a, cg_has_stmts(n.b));
+        r = cg_gen_val(n.b);
+    }
+    if et != NO_ID && (g_ast_types[et as i64].kind == TY_STRUCT || g_ast_types[et as i64].kind == TY_ARRAY) {
+        return cg_gen_elemwise(nid, l, r);
+    }
+    var opty = lt;
+    let is_shift_op = op == TK_SHL || op == TK_SHR;
+    if !is_shift_op {
+        let rt_op = cg_operand_t(tc_get_node_ty(n.b));
+        if lt != NO_ID && rt_op != NO_ID {
+            let ltk = g_ast_types[lt as i64].kind;
+            let rtk = g_ast_types[rt_op as i64].kind;
+            if ltk == TY_FLT || rtk == TY_FLT {
+                opty = if (ltk == TY_FLT && g_ast_types[lt as i64].storage == FS_F64) ||
+                          (rtk == TY_FLT && g_ast_types[rt_op as i64].storage == FS_F64) {
+                    g_tc_prim_f64
+                } else {
+                    g_tc_prim_f32
+                };
+            } else if ltk == TY_INT && rtk == TY_INT &&
+                      g_ast_types[lt as i64].storage != IS_VARINT &&
+                      g_ast_types[rt_op as i64].storage != IS_VARINT {
+                let ls_b = g_ast_types[lt as i64].storage;
+                let rs_b = g_ast_types[rt_op as i64].storage;
+                if ls_b != rs_b {
+                    if tc_implicit_int(ls_b, rs_b) { opty = rt_op; }
+                    else if tc_implicit_int(rs_b, ls_b) { opty = lt; }
+                    else if cg_int_size(rs_b) > cg_int_size(ls_b) { opty = rt_op; }
+                }
+            }
+        }
+    }
+    let ltt = g_ast_types[opty as i64];
+    let isint = ltt.kind == TY_INT && ltt.storage != IS_VARINT;
+    let isflt = ltt.kind == TY_FLT;
+    let ct = if isint || isflt { cg_ct0(opty) } else { CgStr {} };
+    let lc = if isint || isflt { cg_cast_expr(ct, l) } else { l };
+    let rc = if isint || isflt { cg_cast_expr(ct, r) } else { r };
+    if op == TK_PLUS || op == TK_MINUS || op == TK_MUL || op == TK_DIV || op == TK_MOD {
+        if !isint && !isflt { return cg_gen_elemwise(nid, l, r); }
+        let ok_dv, dv = cg_as_division(nid);
+        if ok_dv {
+            let ok_mg, mg_idx = cg_divmagic_lookup(dv);
+            if ok_mg {
+                let plain = if g_cg_divmagic_vals[mg_idx].zeronone { CgStr {} }
+                            else { cg_arith_x(op, opty, l, r, n.fileidx, n.line, cg_node_nonneg(nid)) };
+                return cg_fixed_div_emit(dv, mg_idx, l, plain, n.fileidx, n.line);
+            }
+        }
+        return cg_arith_x(op, opty, l, r, n.fileidx, n.line, cg_node_nonneg(nid));
+    }
+    if op == TK_LT || op == TK_GT || op == TK_LTEQ || op == TK_GTEQ {
+        let os = if op == TK_LT { " < " } else if op == TK_GT { " > " }
+                 else if op == TK_LTEQ { " <= " } else { " >= " };
+        let off = cg_str_begin();
+        cg_str_push_s("(uint8_t)(");
+        cg_str_push_str(lc);
+        cg_str_push_s(os);
+        cg_str_push_str(rc);
+        cg_str_push_c(')');
+        return cg_str_end(off);
+    }
+    if op == TK_EQ || op == TK_NEQ {
+        if isint || isflt {
+            let off = cg_str_begin();
+            cg_str_push_s(if op == TK_EQ { "(uint8_t)(" } else { "(uint8_t)(!(" });
+            cg_str_push_str(lc);
+            cg_str_push_s(" == ");
+            cg_str_push_str(rc);
+            cg_str_push_s(if op == TK_EQ { ")" } else { "))" });
+            return cg_str_end(off);
+        }
+        let eq = cg_gen_equality(lt, l, r);
+        return if op == TK_EQ { eq } else { cg_cat_s_str_s("(uint8_t)(!", eq, ")") };
+    }
+    return cg_arith_x(op, opty, l, r, n.fileidx, n.line, cg_node_nonneg(nid));
+}
+
+recursive fn cg_nonbinary_x(nid: u32) -> CgStr {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     let et = tc_get_node_ty(nid);
@@ -13645,246 +13895,6 @@ recursive fn cg_node_x(nid: u32) -> CgStr {
             return cg_str_end(off);
         }
         return x;
-    }
-    if k == NK_BINARY {
-        let op = n.op;
-        if op == TK_DOTEQ || op == TK_DOTNEQ {
-            let lx = cg_ref_identity_side(n.a, n.fileidx, n.line);
-            let l = cg_t();
-            cg_b_ind(); cg_b_s("void *"); cg_b_str(l); cg_b_s(" = (void *)("); cg_b_str(lx); cg_b_s(");\n");
-            let r = cg_ref_identity_side(n.b, n.fileidx, n.line);
-            let off = cg_str_begin();
-            cg_str_push_s("(uint8_t)((void *)(");
-            cg_str_push_str(l);
-            cg_str_push_s(if op == TK_DOTEQ { ") == (void *)(" } else { ") != (void *)(" });
-            cg_str_push_str(r);
-            cg_str_push_s("))");
-            return cg_str_end(off);
-        }
-        if op == TK_QQUESTION {
-            let lx, lt = cg_gen_opt_ref(n.a);
-            let lp = cg_t();
-            cg_b_ind(); cg_b_str(cg_ct0(lt)); cg_b_c(' '); cg_b_str(lp); cg_b_s(" = "); cg_b_str(lx); cg_b_s(";\n");
-            let res = cg_fixed_local(et, cg_t(), CgStr {}, false, NO_ID);
-            let coal_deref = (g_tc_nflags[nid as i64] & TCNF_COALESCE_DEREF) != 0;
-            cg_b_ind(); cg_b_s("if ("); cg_b_str(cg_opt_ptr(lp, lt)); cg_b_s(" != NULL) {\n");
-            g_cg_ind += 1;
-            if coal_deref {
-                let sub = g_ast_types[lt as i64].sub;
-                cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(cg_pointee_lv(lp, sub)); cg_b_s(";\n");
-            } else {
-                cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(lp); cg_b_s(";\n");
-            }
-            g_cg_ind -= 1;
-            cg_l1("} else {");
-            g_cg_ind += 1;
-            cg_push_sc(CG_SC_PLAIN);
-            let rx = if coal_deref { cg_gen_xd(n.b, et) } else { cg_gen_x(n.b) };
-            if g_ast_types[et as i64].kind == TY_REF && cg_is_resz(g_ast_types[et as i64].sub) &&
-               g_ast_nodes[n.b as i64].kind == NK_NULLLIT {
-                cg_b_ind(); cg_b_str(res); cg_b_s(" = (k_rref){ 0, 0 };\n");
-            } else {
-                cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(rx); cg_b_s(";\n");
-            }
-            cg_pop_sc();
-            g_cg_ind -= 1;
-            cg_l1("}");
-            return res;
-        }
-        // For nonnegative i64 positions, len - pos < n means the last
-        // required index is outside the slice. The unsigned sum fits even
-        // when pos and n both equal INT64_MAX.
-        if op == TK_LT && cg_node_nonneg(nid) && g_ast_nodes[n.b as i64].kind == NK_INTLIT {
-            let sub = g_ast_nodes[n.a as i64];
-            let amount = g_ast_i64s[g_ast_nodes[n.b as i64].a as i64];
-            if sub.kind == NK_BINARY && sub.op == TK_MINUS && amount > 0 {
-                let length = cg_gen_val(sub.a);
-                let pos = cg_gen_val(sub.b);
-                let off = cg_str_begin();
-                cg_str_push_s("((uint64_t)("); cg_str_push_str(pos);
-                cg_str_push_s(") + "); cg_str_push_i64(amount - 1);
-                cg_str_push_s("ULL >= (uint64_t)("); cg_str_push_str(length);
-                cg_str_push_s("))");
-                return cg_str_end(off);
-            }
-        }
-        if op == TK_ANDAND || op == TK_OROR {
-            let l = cg_gen_truth(n.a);
-            let tv = cg_t();
-            cg_b_ind(); cg_b_s("uint8_t "); cg_b_str(tv); cg_b_s(" = (uint8_t)("); cg_b_str(l); cg_b_s(" != 0);\n");
-            if cg_speculative_form(nid) {
-                let r = cg_gen_truth(n.b);
-                let off = cg_str_begin();
-                cg_str_push_s("(uint8_t)(");
-                cg_str_push_str(tv);
-                cg_str_push_s(if op == TK_ANDAND { " & " } else { " | " });
-                cg_str_push_s("(uint8_t)(");
-                cg_str_push_str(r);
-                cg_str_push_s(" != 0))");
-                return cg_str_end(off);
-            }
-            cg_b_ind();
-            cg_b_s(if op == TK_ANDAND { "if (" } else { "if (!" });
-            cg_b_str(tv);
-            cg_b_s(") {\n");
-            g_cg_ind += 1;
-            cg_push_sc(CG_SC_PLAIN);
-            let r = cg_gen_truth(n.b);
-            cg_b_ind(); cg_b_str(tv); cg_b_s(" = (uint8_t)("); cg_b_str(r); cg_b_s(" != 0);\n");
-            cg_pop_sc();
-            g_cg_ind -= 1;
-            cg_l1("}");
-            return tv;
-        }
-        let lt = cg_operand_t(tc_get_node_ty(n.a));
-        if op == TK_EQ || op == TK_NEQ {
-            let lnull = g_ast_nodes[n.a as i64].kind == NK_NULLLIT;
-            let rnull = g_ast_nodes[n.b as i64].kind == NK_NULLLIT;
-            if lnull || rnull {
-                if lnull && rnull { return cg_str_add(if op == TK_EQ { "1" } else { "0" }); }
-                let other = if lnull { n.b } else { n.a };
-                let on = g_ast_nodes[other as i64];
-                var x = CgStr {};
-                var ot = tc_get_node_ty(other);
-                if on.kind == NK_IDENT && g_tc_nsym[other as i64] != NO_ID &&
-                   cg_is_optional(g_tc_vars[g_tc_nsym[other as i64] as i64].type_id) {
-                    let vid = g_tc_nsym[other as i64];
-                    let lv = cg_var_loc(vid);
-                    ot = g_tc_vars[vid as i64].type_id;
-                    if g_ast_types[ot as i64].storage >= 0 {
-                        let _, off = cg_rel_parts(lv);
-                        return cg_cat_s_str_s("(", off, if op == TK_EQ { " == 0)" } else { " != 0)" });
-                    }
-                    x = lv.s;
-                } else {
-                    x = cg_gen_x(other);
-                }
-                let addr = if g_ast_types[ot as i64].kind == TY_REF && cg_is_resz(g_ast_types[ot as i64].sub) {
-                    cg_cat_sc(x, ".hdr")
-                } else { x };
-                return cg_cat_s_str_s("(", addr, if op == TK_EQ { " == NULL)" } else { " != NULL)" });
-            }
-            if cg_is_resz(lt) {
-                if g_ast_types[tc_get_node_ty(n.a) as i64].kind != g_ast_types[tc_get_node_ty(n.b) as i64].kind ||
-                   g_ast_types[lt as i64].kind != TY_ARRAY {
-                    cg_fail(n.fileidx, n.line, "comparing resizable structs is unsupported");
-                    return cg_str_add("0");
-                }
-                var la = cg_gen_loc(n.a);
-                if g_ast_types[la.t as i64].kind == TY_REF { cg_deref_loc(la); }
-                var lvw = cg_array_view(la, false);
-                let le = cg_t();
-                let ln = cg_t();
-                cg_b_ind();
-                cg_b_str(if lvw.typedelems { cg_ct0(lvw.elem) } else { cg_str_add("uint8_t") });
-                cg_b_s(" *");
-                cg_b_str(le);
-                cg_b_s(" = ");
-                cg_b_str(lvw.elems);
-                cg_b_s(";\n");
-                cg_b_ind(); cg_b_s("int64_t "); cg_b_str(ln); cg_b_s(" = "); cg_b_str(lvw.len); cg_b_s(";\n");
-                lvw.elems = le;
-                lvw.len = ln;
-                var ra = cg_gen_loc(n.b);
-                if g_ast_types[ra.t as i64].kind == TY_REF { cg_deref_loc(ra); }
-                let rvw = cg_array_view(ra, false);
-                let eq = cg_gen_range_eq(lvw.elem, lvw.elems, lvw.len, rvw.elems, rvw.len);
-                return if op == TK_EQ { eq } else { cg_cat_s_str_s("(uint8_t)(!", eq, ")") };
-            }
-        }
-        var l = CgStr {};
-        var r = CgStr {};
-        if (op == TK_EQ || op == TK_NEQ) && cg_has_self_rel_ref(lt) {
-            let fix = cg_is_fix(lt);
-            let x = cg_self_rel_eq_val(n.a, fix);
-            let p = cg_t();
-            if fix {
-                cg_b_ind(); cg_b_s("const "); cg_b_str(cg_ct0(lt)); cg_b_s(" *");
-                cg_b_str(p); cg_b_s(" = &("); cg_b_str(x); cg_b_s(");\n");
-                l = cg_deref_expr(p);
-            } else {
-                cg_b_ind(); cg_b_s("uint8_t *"); cg_b_str(p); cg_b_s(" = "); cg_b_str(x); cg_b_s(";\n");
-                l = p;
-            }
-            r = cg_self_rel_eq_val(n.b, fix);
-        } else {
-            l = cg_gen_operand_val(n.a, cg_has_stmts(n.b));
-            r = cg_gen_val(n.b);
-        }
-        if et != NO_ID && (g_ast_types[et as i64].kind == TY_STRUCT || g_ast_types[et as i64].kind == TY_ARRAY) {
-            return cg_gen_elemwise(nid, l, r);
-        }
-        var opty = lt;
-        let is_shift_op = op == TK_SHL || op == TK_SHR;
-        if !is_shift_op {
-            let rt_op = cg_operand_t(tc_get_node_ty(n.b));
-            if lt != NO_ID && rt_op != NO_ID {
-                let ltk = g_ast_types[lt as i64].kind;
-                let rtk = g_ast_types[rt_op as i64].kind;
-                if ltk == TY_FLT || rtk == TY_FLT {
-                    opty = if (ltk == TY_FLT && g_ast_types[lt as i64].storage == FS_F64) ||
-                              (rtk == TY_FLT && g_ast_types[rt_op as i64].storage == FS_F64) {
-                        g_tc_prim_f64
-                    } else {
-                        g_tc_prim_f32
-                    };
-                } else if ltk == TY_INT && rtk == TY_INT &&
-                          g_ast_types[lt as i64].storage != IS_VARINT &&
-                          g_ast_types[rt_op as i64].storage != IS_VARINT {
-                    let ls_b = g_ast_types[lt as i64].storage;
-                    let rs_b = g_ast_types[rt_op as i64].storage;
-                    if ls_b != rs_b {
-                        if tc_implicit_int(ls_b, rs_b) { opty = rt_op; }
-                        else if tc_implicit_int(rs_b, ls_b) { opty = lt; }
-                        else if cg_int_size(rs_b) > cg_int_size(ls_b) { opty = rt_op; }
-                    }
-                }
-            }
-        }
-        let ltt = g_ast_types[opty as i64];
-        let isint = ltt.kind == TY_INT && ltt.storage != IS_VARINT;
-        let isflt = ltt.kind == TY_FLT;
-        let ct = if isint || isflt { cg_ct0(opty) } else { CgStr {} };
-        let lc = if isint || isflt { cg_cast_expr(ct, l) } else { l };
-        let rc = if isint || isflt { cg_cast_expr(ct, r) } else { r };
-        if op == TK_PLUS || op == TK_MINUS || op == TK_MUL || op == TK_DIV || op == TK_MOD {
-            if !isint && !isflt { return cg_gen_elemwise(nid, l, r); }
-            let ok_dv, dv = cg_as_division(nid);
-            if ok_dv {
-                let ok_mg, mg_idx = cg_divmagic_lookup(dv);
-                if ok_mg {
-                    let plain = if g_cg_divmagic_vals[mg_idx].zeronone { CgStr {} }
-                                else { cg_arith_x(op, opty, l, r, n.fileidx, n.line, cg_node_nonneg(nid)) };
-                    return cg_fixed_div_emit(dv, mg_idx, l, plain, n.fileidx, n.line);
-                }
-            }
-            return cg_arith_x(op, opty, l, r, n.fileidx, n.line, cg_node_nonneg(nid));
-        }
-        if op == TK_LT || op == TK_GT || op == TK_LTEQ || op == TK_GTEQ {
-            let os = if op == TK_LT { " < " } else if op == TK_GT { " > " }
-                     else if op == TK_LTEQ { " <= " } else { " >= " };
-            let off = cg_str_begin();
-            cg_str_push_s("(uint8_t)(");
-            cg_str_push_str(lc);
-            cg_str_push_s(os);
-            cg_str_push_str(rc);
-            cg_str_push_c(')');
-            return cg_str_end(off);
-        }
-        if op == TK_EQ || op == TK_NEQ {
-            if isint || isflt {
-                let off = cg_str_begin();
-                cg_str_push_s(if op == TK_EQ { "(uint8_t)(" } else { "(uint8_t)(!(" });
-                cg_str_push_str(lc);
-                cg_str_push_s(" == ");
-                cg_str_push_str(rc);
-                cg_str_push_s(if op == TK_EQ { ")" } else { "))" });
-                return cg_str_end(off);
-            }
-            let eq = cg_gen_equality(lt, l, r);
-            return if op == TK_EQ { eq } else { cg_cat_s_str_s("(uint8_t)(!", eq, ")") };
-        }
-        return cg_arith_x(op, opty, l, r, n.fileidx, n.line, cg_node_nonneg(nid));
     }
     if k == NK_DOT {
         if (n.flags & NF_FLAG0) != 0 {
