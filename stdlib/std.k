@@ -1124,6 +1124,21 @@ fn make_heap<A, F>(xs: A&) {
 // Emit a whole group into a fixed buffer, skipping only the leading
 // zeroes of the most significant group.
 inline fn int_text::write_groups<B>(out: B&, v: u64, groups: i64, bits: i64, mask: u64, span: i64) {
+    // Emit a full-width result in one append. For octal and base 32,
+    // the entire word takes at most 22 digits, so this also pays off
+    // when the output spans multiple blocks. A partial top digit starts
+    // at top * bits, which never exceeds 63.
+    let top = 63 / bits;
+    if groups == top || (bits >= 3 && groups >= span) {
+        var digits: u8[64] = [0; 64];
+        for i in top + 1 {
+            let d = ((v >> ((top - i) * bits)) & mask) as i64;
+            digits[i] = if bits < 4 { (48 + d) as u8 } else { "0123456789abcdefghijklmnopqrstuv"[d] };
+        }
+        if groups == top { out.append(digits[..top + 1]); }
+        else { out.append(digits[top - groups..top + 1]); }
+        return;
+    }
     var part = groups / span;
     var start = span - 1 - groups % span;
     loop {

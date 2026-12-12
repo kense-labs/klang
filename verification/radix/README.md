@@ -83,3 +83,22 @@ CBMC 6.11.0 对每个基数使用 --function main --unwind 66 --unwinding-assert
 [标准库回归测试](../../test/stdlib/stdlib_format_radix.k)对每个字节位置遍历 256 种取值，并检查已有前缀且容量恰好用尽的 15 位输出。该测试和 stdlib_std.k 的 -O0、-O3 构建均通过。两个非法基数 37 用例按预期退出。新旧版 stress.k 的 350000 行输出完全相同，SHA-256 为 454675c95d8e4afda24e88b2dec676a0245824277bed8cff56c0c6a74550b092。
 
 复核结果为十六进制 12/12，其他四个基数各 9/9，共 48 个覆盖点全部可达。[检查汇总](hex-pairs.txt)将反向断言的预期失败标为 reachable。
+
+## 整字输出检查
+
+在 0889101 上修改 int_text::write_groups 后按相同冻结规则验证。新路径只在自然长度或折叠补零后的长度达到最大位数时处理二进制和四进制，八进制、三十二进制则在超过 8 位时使用。最高移位量为 floor(63 / bits) × bits。切片起点为最大位数减去输出位数，终点是最大位数。
+
+以 1e56137 Release 编译器提取，提交前复核生成片段完全一致。
+
+```sh
+sed 's/x, radix, 0,/x, radix, (i % 65),/' bench/diagnostics/radix/dynamic.k > /tmp/width.k
+k -o /tmp/word.c --standalone --stdlib stdlib -O3 /tmp/width.k
+sed -n '4315,4316p;13346,13474p' /tmp/word.c > /tmp/decl
+sed -n '13525,13541p;13553,13963p' /tmp/word.c | sed 's/return;/goto L4;/' > /tmp/ops
+```
+
+decl 的 SHA-256 为 836dd2b278c124b179b89232694e2adc6656fd8e25af2788828101c3a6e8f7b9，ops 为 c7df6009072c0e7e895f8fe0cd601fee5af3bf098a69966fc00f6ed83156a3a1。沿用双字符表的临时 CBMC 模型，加入 64 字节固定数组类型，复制循环长度限制为 1 到 64。未改动的符号路径沿用此前 R4 结论。驱动未入库。
+
+CBMC 6.11.0 使用 --function main --unwind 66 --unwinding-assertions。五个基数合计 2901 项零失败，58 个覆盖点全部可达。新增见证包括最大位数减一、八进制与三十二进制的 8 和 9 位分界，以及二进制和四进制自然满位。见[检查摘要](word.txt)。将二进制循环缩短一位、四进制字符基值加一、八进制最高组编号改为 22、八进制切片起点减一、三十二进制循环缩短一位或表下标加一，六项独立变异均被检出。
+
+stdlib_format_radix.k 与 stdlib_std.k 分别通过 -O0、-O3 构建和运行。新旧 stress.k 输出 350000 行逐字节一致，摘要与上节相同。见[独立计时](../../bench/diagnostics/radix/README.md)。

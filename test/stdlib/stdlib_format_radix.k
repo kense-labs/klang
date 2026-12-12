@@ -45,6 +45,20 @@ fn main() {
             check_digits(0xabc, radix, width, ' ');
         }
     }
+    // Eight digits still fit in the short path. Check the first
+    // longer value, the last partial word and all possible top bits.
+    for bits in [1, 2, 3, 5] {
+        let radix = 1 << bits;
+        let width = 1 + 63 / bits;
+        for length in [8, 9, width - 1, width] {
+            let first: u64 = 1 << ((length - 1) * bits);
+            for low in 256 {
+                check_digits(first | (low as u64), radix, 0);
+                check_digits(low as u64, radix, length, '0');
+                check_digits(first - 1 - ((low as u64) & (first - 1)), radix, length, ' ');
+            }
+        }
+    }
     // Cross chunk boundaries with a nonzero prefix and no spare capacity.
     var exact: u8[..65] = [];
     exact.push(':');
