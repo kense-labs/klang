@@ -49,6 +49,8 @@ fn main() {
     var edst: Vertex[>..] = [];
     var start: EdgeEnd[>..] = [];
     for v in V + 1 { start.push(no_edges); }
+    var replay: EdgeEnd[>..] = [];
+    for v in V + 1 { replay.push(no_edges); }
     var q: Vertex[>..<] = [];
     for i in V { refdist.push(0); }
     var cases = 1;
@@ -78,6 +80,28 @@ fn main() {
             start[u] = pos as EdgeEnd;
             out[pos] = edst[e];
         }
+        // Replay the same ordered edges. Check each write against the
+        // reverse fill and then compare every row boundary.
+        fill(replay, no_edges);
+        for j in ne {
+            let row = esrc[j] + 1;
+            replay[row] = (replay[row] + 1) as EdgeEnd;
+        }
+        var offset = 0;
+        for row in 1..V + 1 {
+            let size = replay[row];
+            replay[row] = offset as EdgeEnd;
+            offset += size;
+        }
+        assert(offset == ne);
+        for j in ne {
+            let row = esrc[j] + 1;
+            let dest = replay[row];
+            assert(dest >= start[row - 1] && dest < start[row]);
+            assert(out[dest] == edst[j]);
+            replay[row] = (dest + 1) as EdgeEnd;
+        }
+        for row in V + 1 { assert(replay[row] == start[row]); }
         var pos = 0;
         for v in V {
             assert(start[v] == pos);
