@@ -12029,11 +12029,11 @@ recursive fn cg_decimal_site(cond: u32, body: u32) -> u32 {
 }
 
 struct CgScanProfile {
-    site: u32 = NO_ID,
+    site:    u32   = NO_ID,
     samples: CgStr = CgStr {},
-    three: CgStr = CgStr {},
-    four: CgStr = CgStr {},
-    batch: bool = false,
+    three:   CgStr = CgStr {},
+    four:    CgStr = CgStr {},
+    batch:   bool  = false,
 }
 
 recursive fn cg_decimal_step(id: u32, profile: CgScanProfile) {

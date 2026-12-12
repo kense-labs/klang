@@ -5,7 +5,7 @@ fn sh_is_skipped_project_dir(name: const u8[:]) -> bool {
     if name.len == 0 { return true; }
     if name[0] == '.' { return true; }
     if sh_bytes_eq(name, "build") || sh_starts_with(name, "build-") { return true; }
-    if sh_bytes_eq(name,"vendor")||sh_bytes_eq(name, "third_party") || sh_bytes_eq(name, "node_modules") { return true; }
+    if sh_bytes_eq(name, "vendor") || sh_bytes_eq(name, "third_party") || sh_bytes_eq(name, "node_modules") { return true; }
     false
 }
 
@@ -116,8 +116,8 @@ fn sh_build_scaffold_files(out: u8[>..]&, proj_name: const u8[:], is_lib: bool) 
     }
 
     out.append("k.kcl\0");
-    format(out,"package { name = \"",proj_name,"\" version = \"0.1.0\" }\n",
-        "dependencies {}\ndev_dependencies {}\nbuild { entry = \"",if is_lib{proj_name}else{"main"},".k\" output = \"build\" }\n",
+    format(out, "package { name = \"", proj_name, "\" version = \"0.1.0\" }\n",
+        "dependencies {}\ndev_dependencies {}\nbuild { entry = \"", if is_lib { proj_name } else { "main" }, ".k\" output = \"build\" }\n",
         "test { directory = \".\" }\n");
     out.push(0);
     // .gitignore

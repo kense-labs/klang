@@ -7,15 +7,15 @@ namespace spsc;
 import ffi;
 
 struct Ring {
-    address: u64,
+    address:  u64,
     capacity: i64,
 }
 
 // Space the private producer and consumer cursor pairs 128 bytes apart.
-let SEEN_HEAD: u64 = 0;
-let LOCAL_TAIL: u64 = 8;
-let SEEN_TAIL: u64 = 128;
-let LOCAL_HEAD: u64 = 136;
+let SEEN_HEAD:   u64 = 0;
+let LOCAL_TAIL:  u64 = 8;
+let SEEN_TAIL:   u64 = 128;
+let LOCAL_HEAD:  u64 = 136;
 let SHARED_TAIL: u64 = 256;
 let SHARED_HEAD: u64 = 264;
 let HEADER = 272;

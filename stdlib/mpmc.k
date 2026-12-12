@@ -26,7 +26,7 @@ fn peer_backoff() {
 }
 
 struct Ring {
-    address: u64,
+    address:  u64,
     capacity: i64,
 }
 
@@ -67,10 +67,10 @@ fn state_address(raw: u64) -> u64 {
 // side. Each 128-byte region holds a published cursor at offset zero,
 // a cached peer cursor and the guard protecting local operations.
 let SPLIT = 32;
-let CACHED: u64 = 8;
-let GUARD: u64 = 16;
+let CACHED:   u64 = 8;
+let GUARD:    u64 = 16;
 let READ_POS: u64 = 128;
-let DATA: u64 = 256;
+let DATA:     u64 = 256;
 
 // A cursor runs modulo twice the capacity, distinguishing full from empty.
 fn next_pos(pos: i64, cap: i64) -> i64 {

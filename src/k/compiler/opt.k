@@ -50,7 +50,7 @@ struct OptInlineInfo {
 var g_opt_nc:           i32  = 0;
 var g_opt_ncu:          i32  = 0;
 var g_opt_caninline:    bool = false;
-var g_opt_aggressive: bool = false;
+var g_opt_aggressive:   bool = false;
 var g_opt_debug:        bool = false;
 var g_opt_curspec:      u32  = NO_ID;
 var g_opt_inlined:      i32  = 0;

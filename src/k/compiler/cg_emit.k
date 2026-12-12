@@ -1311,9 +1311,9 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     let ops = cg_unique(cg_cat_sc(name, "_ops"));
     let poll_body = cg_unique(cg_cat_sc(name, "_body"));
     g_cg_taskcode[owner_id as i64] = CgTaskCode {
-        frame:       frame, ops: ops, suspends: true, has_child: has_child,
+        frame:        frame, ops: ops, suspends: true, has_child: has_child,
         reuse_result: reuse_result,
-        has_storage: has_storage, pending_input_cleanup: pending_in, valid: true,
+        has_storage:  has_storage, pending_input_cleanup: pending_in, valid: true,
     };
     g_cg_tf_frame = frame;
     g_cg_tf_poll_body = poll_body;

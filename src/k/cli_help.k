@@ -90,9 +90,9 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
                       ext_lsp_usage:    const u8[:],
                       ext_lsp_opts:     const u8[:],
                       ext_help_kv: const u8[:]) -> bool {
-    for cmd in ["add","remove","install","lock","tree","audit","vendor","verify","publish"]{
-        if cmd==topic{
-            out.append("k add [--dev] [--name module] (owner/repo | --path dir) [--version range | --ref ref]\nk remove module\nk lock | install | tree | vendor [--offline] [--locked]\nk update --deps    Refresh dependency pins\nk audit            Check offline integrity and constraints\nk verify           Run tests/e2e.k and check verification/model.k rows\nk publish [--dry-run]    Stage a local release in K_HOME/registry\n");return true;
+    for cmd in ["add", "remove", "install", "lock", "tree", "audit", "vendor", "verify", "publish"] {
+        if cmd == topic {
+            out.append("k add [--dev] [--name module] (owner/repo | --path dir) [--version range | --ref ref]\nk remove module\nk lock | install | tree | vendor [--offline] [--locked]\nk update --deps    Refresh dependency pins\nk audit            Check offline integrity and constraints\nk verify           Run tests/e2e.k and check verification/model.k rows\nk publish [--dry-run]    Stage a local release in K_HOME/registry\n"); return true;
         }
     }
     if topic.len == 0 || sh_bytes_eq(topic, "help") {
