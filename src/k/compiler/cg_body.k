@@ -1119,6 +1119,30 @@ recursive fn cg_emit_branch_jump(c: CgStr, lbl: CgStr, exitscope: i32) {
     }
 }
 
+// Inclusive byte intervals need one unsigned comparison. Subtraction
+// below the lower endpoint wraps to a value larger than hi - lo.
+recursive fn cg_byte_interval(nid: u32) -> CgStr {
+    let n = g_ast_nodes[nid as i64];
+    let outside = n.op == TK_OROR;
+    let a = g_ast_nodes[n.a as i64];
+    let b = g_ast_nodes[n.b as i64];
+    if a.kind != NK_BINARY || b.kind != NK_BINARY ||
+       a.op != (if outside { TK_LT } else { TK_GTEQ }) ||
+       b.op != (if outside { TK_GT } else { TK_LTEQ }) { return CgStr {}; }
+    if g_ast_nodes[a.a as i64].kind != NK_IDENT || !cg_same_path(a.a, b.a) ||
+       !cg_teq(tc_get_node_ty(a.a), g_tc_prim_ints[IS_U8 as i64]) ||
+       !cg_teq(tc_get_node_ty(b.a), tc_get_node_ty(a.a)) { return CgStr {}; }
+    let left = g_ast_nodes[a.b as i64];
+    let right = g_ast_nodes[b.b as i64];
+    if left.kind != NK_INTLIT || right.kind != NK_INTLIT { return CgStr {}; }
+    let lo = g_ast_i64s[left.a as i64];
+    let hi = g_ast_i64s[right.a as i64];
+    if lo < 0 || hi < lo || hi > 255 { return CgStr {}; }
+    let value = cg_gen_x(a.a);
+    let delta = cg_arith_x(TK_MINUS, g_tc_prim_ints[IS_U8 as i64], value, cg_int_str(lo), n.fileidx, n.line);
+    return cg_cat_str_s_str(delta, if outside { " > " } else { " <= " }, cg_int_str(hi - lo));
+}
+
 recursive fn cg_gen_branch(nid: u32, when: bool, lbl: CgStr, exitscope: i32 = -1) {
     let n = g_ast_nodes[nid as i64];
     if n.kind == NK_UNARY && n.op == TK_NOT {
@@ -1130,6 +1154,12 @@ recursive fn cg_gen_branch(nid: u32, when: bool, lbl: CgStr, exitscope: i32 = -1
     var rx = NO_ID;
     var ry = NO_ID;
     if b != NO_ID {
+        let interval = cg_byte_interval(b);
+        if interval.len > 0 {
+            let test = if when { interval } else { cg_cat_s_str_s("!(", interval, ")") };
+            cg_emit_branch_jump(test, lbl, exitscope);
+            return;
+        }
         is_rt, rx, ry = cg_range_test(b);
     }
     if b != NO_ID && !is_rt {

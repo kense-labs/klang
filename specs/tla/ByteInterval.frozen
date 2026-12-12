@@ -1,0 +1,7 @@
+# model-check-design freeze: spec=ByteInterval.tla config=ByteInterval.cfg at 2026-12-12T03:42Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv ebb7fa45225bff1eac18b6f97ac4e397ac55284034bec4265c15a1db04edb75c Inside
+inv 28dabc01c0a58901e8c339dca854bb2685df3c35d97f19b77e22097404f2dd56 Outside
+action Advance
+action Done
+deadlock on
