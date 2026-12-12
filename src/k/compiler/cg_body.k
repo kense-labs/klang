@@ -11768,6 +11768,44 @@ recursive fn cg_dupable(nid: u32) -> bool {
     return ok;
 }
 
+// 256 * 255 fits in u16. With nonnegative terms, checked addition
+// overflows in exactly the same block as the original scalar loop.
+recursive fn cg_byte_sum(body: u32, v: CgArrView, elem: u32) -> bool {
+    if elem == NO_ID || g_cg_opts.noelide || g_cg_opts.checked_data_stacks { return false; }
+    let bn = g_ast_nodes[body as i64];
+    if bn.kind != NK_BLOCK || bn.b > 1 || (bn.b == 1 && bn.c != NO_ID) { return false; }
+    let st = if bn.b == 1 { g_ast_node_ids[bn.a as i64] } else { bn.c };
+    if st == NO_ID { return false; }
+    let an = g_ast_nodes[st as i64];
+    if an.kind != NK_ASSIGN || an.op != TK_PLUSEQ || (g_tc_nflags[st as i64] & TCNF_ASSIGN_POINTEE) != 0 ||
+       an.a == NO_ID || g_ast_nodes[an.a as i64].kind != NK_IDENT || !opt_ls_is_var_ref(an.b, elem) { return false; }
+    let acc = g_tc_nsym[an.a as i64];
+    if acc == elem || !opt_ls_private_scalar(acc) ||
+       (g_tc_vars[acc as i64].flags & (VF_SLOTREF | VF_ISPARAM)) != 0 ||
+       g_cg_refalias_ep[acc as i64] == g_cg_fn_ep { return false; }
+    let typ = g_ast_types[g_tc_vars[acc as i64].type_id as i64];
+    if typ.kind != TY_INT || typ.storage != IS_I64 || (typ.flags & TYF_HAS_IX) != 0 { return false; }
+    let dst = cg_var_loc(acc).s;
+    let pos = cg_t();
+    let end = cg_t();
+    let part = cg_t();
+    cg_b_ind(); cg_b_s("for (int64_t "); cg_b_str(pos); cg_b_s(" = 0; ");
+    cg_b_str(pos); cg_b_s(" < ("); cg_b_str(v.len); cg_b_s(");) {\n");
+    g_cg_ind += 1;
+    cg_b_ind(); cg_b_s("int64_t "); cg_b_str(end); cg_b_s(" = ("); cg_b_str(v.len);
+    cg_b_s(") - "); cg_b_str(pos); cg_b_s(" > 256 ? "); cg_b_str(pos);
+    cg_b_s(" + 256 : ("); cg_b_str(v.len); cg_b_s(");\n");
+    cg_b_ind(); cg_b_s("uint16_t "); cg_b_str(part); cg_b_s(" = 0;\n");
+    cg_b_ind(); cg_b_s("for (; "); cg_b_str(pos); cg_b_s(" < "); cg_b_str(end);
+    cg_b_s("; ++"); cg_b_str(pos); cg_b_s(") "); cg_b_str(part);
+    cg_b_s(" += ((const uint8_t *)("); cg_b_str(v.elems); cg_b_s("))["); cg_b_str(pos); cg_b_s("];\n");
+    cg_b_ind(); cg_b_str(dst); cg_b_s(" = k_add_i64("); cg_b_str(dst); cg_b_s(", ");
+    cg_b_str(part); cg_b_s(", "); cg_b_str(cg_loc_args(an.fileidx, an.line)); cg_b_s(");\n");
+    g_cg_ind -= 1;
+    cg_l1("}");
+    return true;
+}
+
 fn cg_block_size(for_nid: u32) -> i32 {
     let stripk = if for_nid < g_opt_stripk.len { g_opt_stripk[for_nid as i64] } else { 0 };
     let sumred = if for_nid < g_opt_sumred.len { g_opt_sumred[for_nid as i64] != 0 } else { false };
@@ -14834,6 +14872,11 @@ recursive fn cg_gen_stmt2(nid: u32) {
             return;
         }
 
+        if !moves && !fixedarr && !exitlen && frame.len == 0 &&
+           idxdef == NO_ID && cg_is_u8(v.elem) && cg_byte_sum(fd.body, v, vdef) {
+            cg_view_scope_exit(vm);
+            return;
+        }
         let esz = cg_fixed_size(v.elem);
         if !moves && (fixedlen || fixedarr) {
             let bk = cg_block_size(nid);
