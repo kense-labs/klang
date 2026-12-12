@@ -854,6 +854,15 @@ struct CgDivision_g {
 };
 
 typedef CgStr_g *r_CgStr_g K_ALIGN1;
+typedef struct CgScanProfile_g CgScanProfile_g;
+struct CgScanProfile_g {
+    uint32_t site_g;
+    CgStr_g samples_g;
+    CgStr_g three_g;
+    CgStr_g four_g;
+    uint8_t batch_g;
+};
+
 typedef int8_t *r_i8 K_ALIGN1;
 typedef struct CgRenderFnReq_g CgRenderFnReq_g;
 struct CgRenderFnReq_g {
