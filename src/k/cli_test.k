@@ -2,6 +2,10 @@
 // from src/cli_test.h.
 
 import .fsutil;
+import .project_graph;
+import .project_manifest;
+import std;
+import os;
 import .compiler.parser;
 
 fn sh_discover_tests_into(src: const u8[:], out: u8[>..]&) -> i64 {
@@ -195,6 +199,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var use_build = false;
     var fail_fast = false;
     var debug = false;
+    var locked=false;
     var offline = false;
     var verbose = false;
     var require_tests = false;
@@ -227,6 +232,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             // handled
         } else if sh_bytes_eq(a, "--debug") {
             debug = true;
+        } else if a=="--locked"{locked=true;
         } else if sh_bytes_eq(a, "--offline") {
             offline = true;
         } else if sh_bytes_eq(a, "--require-tests") {
@@ -275,7 +281,17 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         }
     }
     if inputs.len == 0 {
-        inputs.push('.'); inputs.push(0);
+        var dir=str("");
+        if kp_discover(".",dir){
+            var m=KpMeta{..};var deps:KpDep[>..]=[];var members:KpMember[>..]=[];var err=str("");
+            if !kp_read(dir,m,deps,members,err){return sh_test_error(as_json,"project",err);}
+            if m.tests.len>0{
+                let root=kp_join(dir,m.tests);let e2e=kp_join(root,"e2e.k");
+                if file_exists(e2e){inputs.append(e2e);inputs.push(0);}
+                inputs.append(root);inputs.push(0);
+            }
+        }
+        if inputs.len==0{inputs.push('.');inputs.push(0);}
     }
 
     var files: u8[>..] = [];
@@ -418,6 +434,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         var common: u8[>..] = [];
         if optflag.len > 0 { common.append(optflag[..]); common.push(0); }
         if debug { common.append("--debug"); common.push(0); }
+        common.append("--project-test\0");
+        if locked{common.append("--locked\0");}
         if offline { common.append("--offline"); common.push(0); }
         if stdlibdir.len > 0 {
             common.append("--stdlib"); common.push(0);

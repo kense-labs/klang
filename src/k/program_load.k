@@ -4,7 +4,9 @@ import os;
 import .strutil;
 import .fsutil;
 import .builtin;
+import std;
 import .packages;
+import .project_graph;
 import .buildfile;
 
 struct PlSpan {
@@ -362,7 +364,7 @@ fn pl_available(path: const u8[:], rootpath: const u8[:], has_overlay: bool) -> 
 // Returns true on success; false with top-level error message in `err_out`.
 fn sh_program_load(rootpath: const u8[:], stdlib_dirs_nul: const u8[:], exedir: const u8[:],
                    fetch_mode: i64, root_overlay: const u8[:], has_overlay: bool,
-                   err_out: u8[>..]&) -> bool {
+                   err_out: u8[>..]&, locked:bool=false,project_test:bool=false) -> bool {
     pl_reset();
     let rootdir = fs_dir_of(rootpath);
     g_pl_pkgs.push(PlPkg {
@@ -374,6 +376,26 @@ fn sh_program_load(rootpath: const u8[:], stdlib_dirs_nul: const u8[:], exedir: 
 
     var decls:       PlDeclPkg[>..] = [];
     var failed_pkgs: u8[>..]        = [];
+
+    var project=str("");
+    if kp_discover(if rootdir.len==0{"."}else{rootdir},project){
+        var nodes:KpNode[>..<]=[];
+        let testing=has_overlay||project_test;
+        let mode=KpMode{offline:fetch_mode==2,refresh:fetch_mode==1,write:fetch_mode==1,strict:locked,test:testing,..};
+        if !kp_resolve(project,mode,nodes,err_out){return false;}
+        for n in nodes{
+            if !n.visible||n.path[..]==project[..]{continue;}
+            var dir=str("");sh_pkg_dir(n.path,dir);
+            if !pl_check_root(n.name,dir,err_out){return false;}
+            let pi=g_pl_pkgs.len;
+            g_pl_pkgs.push(PlPkg{name:pl_intern(n.name),root:pl_intern(dir),stdlib:false});
+            g_pl_pkgs[pi].cachekey=pl_intern(n.digest);
+            g_pl_pkgs[pi].revision=pl_intern(n.commit);
+            if !pl_load_sidecar(pi,false,err_out){return false;}
+            decls.push(PlDeclPkg{name:pl_intern(n.name),text:pl_intern(n.source),ispath:n.commit.len==0,
+                dir:pl_intern(dir),url:pl_intern(n.source),ref_s:pl_intern(n.commit),pkg:pi,line:0});
+        }
+    }else if locked{return kp_fail(err_out,"--locked requires k.kcl");}
 
     // Queue of (path, pkg).
     var q_path: PlSpan[>..] = [];
@@ -483,6 +505,12 @@ fn sh_program_load(rootpath: const u8[:], stdlib_dirs_nul: const u8[:], exedir: 
                     let n2 = sh_find_byte(pout[..], n1 + 1, 0);
                     s_url.append(pout[0..n1]);
                     s_ref.append(pout[(n1 + 1)..n2]);
+                }
+                if project.len>0&&ierr.len==0{
+                    var canonical=str("");
+                    if !s_ispath||!realpath(s_dir,canonical)||canonical[..]!=project[..]||pkg!=0{
+                        ierr.append("declare external sources in k.kcl");
+                    }
                 }
                 if ierr.len == 0 {
                     var di = pl_find_decl(decls[..], ipath);
@@ -620,7 +648,7 @@ fn sh_program_load(rootpath: const u8[:], stdlib_dirs_nul: const u8[:], exedir: 
                     var bp: u8[>..] = [];
                     var bs: u8[>..] = [];
                     var br: u8[>..] = [];
-                    let is_blessed = di < 0 && !local_avail && sh_blessed_lookup(first, bp, bs, br);
+                    let is_blessed = project.len==0 && di < 0 && !local_avail && sh_blessed_lookup(first, bp, bs, br);
                     if is_blessed { pkgname.append(bp[..]); }
                     if di >= 0 {
                         if local_avail {
@@ -632,6 +660,7 @@ fn sh_program_load(rootpath: const u8[:], stdlib_dirs_nul: const u8[:], exedir: 
                             ierr.append("'s module");
                         } else {
                             imppkg = decls[di].pkg;
+                            pl_add_required(pkg,imppkg);
                             imppath.append(pl_slice(g_pl_pkgs[imppkg].root));
                             imppath.append(rest);
                             imppath.append(".k");

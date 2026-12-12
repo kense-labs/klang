@@ -7,6 +7,9 @@ import .cli_help;
 import .cli_completion;
 import .cli_diag;
 import .cli_project;
+import .project_manifest;
+import .project_graph;
+import .project_cli;
 import .cli_doctor;
 import .cli_test;
 import .cli_update;
@@ -29,10 +32,10 @@ import .compiler.lsp_server;
 const SH_CLI_RC_RUN_JIT: i64 = 256;
 
 const SH_CLI_VERBS_NUL: const u8[:] =
-    "init\0new\0run\0build\0test\0check\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
+    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0init\0new\0run\0build\0test\0check\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
 
 const SH_CLI_VERBS_NL: const u8[:] =
-    "init\nnew\nrun\nbuild\ntest\ncheck\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
+    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\ninit\nnew\nrun\nbuild\ntest\ncheck\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
 
 struct CliDiagRel {
     msg_o:   i64 = 0, msg_l: i64 = 0,
@@ -621,7 +624,7 @@ struct CliConfig {
     native_backend: bool        = false,
     debug:          bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
     use_color:      bool        = false, msgs_to_stderr: bool = false,
-    optlevel:       i64         = 2, fetch_mode: i64 = 0,
+    optlevel:       i64         = 2, fetch_mode: i64 = 0, locked:bool=false, project_test:bool=false,
     buildopts:      ShBuildOpts = ShBuildOpts {},
 }
 
@@ -886,7 +889,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
             has_overlay = sh_build_test_overlay_file(file, test_overlay);
         }
         if !sh_program_load(file, sdirs_base_nul[..], fs_dir_of(exe), cfg.fetch_mode,
-                            test_overlay[..], has_overlay, fatal_err) {
+                            test_overlay[..], has_overlay, fatal_err,cfg.locked,cfg.project_test) {
             done = true;
             code = 1;
         } else {
@@ -1582,6 +1585,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         flush_stdout();
         return 0;
     }
+    if kp_verb(verb,rest_nul){return kp_command(exe,verb,rest_nul);}
     if verb[..] == "init" { return sh_run_init_or_new(false, rest_nul); }
     if verb[..] == "new" { return sh_run_init_or_new(true, rest_nul); }
     if verb[..] == "doc" { return klang_sh_run_doc(rest_nul, if use_color { 1 } else { 0 }); }
@@ -1636,6 +1640,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var debug = false; var verbose = false;
     var optlevel: i64 = 2;
     var optset = false;
+    var project_test=false;var locked=false;
     var fetch_mode: i64 = if verb[..] == "check" { 2 } else { 0 };
     var offline_requested = false;
 
@@ -1818,6 +1823,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                         else { false };
         }
         else if arg == "--dry-run" { /* already handled */ }
+        else if arg=="--project-test"{project_test=true;}
+        else if arg=="--locked"{locked=true;}
         else if arg == "--update" { if !offline_requested { fetch_mode = 1; } }
         else if arg == "--offline" { offline_requested = true; fetch_mode = 2; }
         else if arg == "--dump-docs" { dumpdocs = true; }
@@ -1890,6 +1897,30 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         return cli_usage_error(verb[..], wants_json, "--lto, --cpu=native and --coverage are not supported for the WASI target");
     }
 
+    if locked&&fetch_mode==1{return cli_usage_error(verb,wants_json,"cannot combine --locked and --update");}
+    if file_count==0&&(verb[..]=="run"||verb[..]=="build"||verb[..]=="check"||verb[..]=="fetch"){
+        var project=str("");
+        if kp_discover(".",project){
+            var meta=KpMeta{..};var deps:KpDep[>..]=[];var members:KpMember[>..]=[];var err=str("");
+            if !kp_read(project,meta,deps,members,err){return kp_error(err);}
+            let entry=if meta.entry.len>0{str(meta.entry)}else{str("main.k")};
+            let file=kp_join(project,entry);
+            files_nul.append(file);files_nul.push(0);file_count=1;
+            if verb[..]=="build"&&outname.len==0&&meta.output.len>0{
+                let module=str(meta.name,".k");
+                if !shared&&entry[..]==module[..]&&meta.output[..]=="build"{
+                    var src=str("");
+                    if read_file(file,src)&&starts_with(src,"namespace "){
+                        if !kp_publish(exe,project,meta,dryrun,err,true,locked){return kp_error(err);}
+                        return 0;
+                    }
+                }
+                let dir=kp_join(project,meta.output);
+                if !dryrun&&!fs_make_dirs(dir){return kp_error("cannot create build output directory");}
+                format(outname,dir,"/",fs_path_stem(entry));
+            }
+        }
+    }
     var buildopts = ShBuildOpts {};
     var build_exe: u8[>..] = [];
     if verb[..] == "run" {
@@ -2012,7 +2043,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         native_backend: native_backend,
         debug:          debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
         use_color:      use_color, msgs_to_stderr: jit || wants_json,
-        optlevel:       optlevel, fetch_mode: fetch_mode, buildopts: buildopts,
+        optlevel:       optlevel, fetch_mode: fetch_mode,locked:locked,project_test:project_test, buildopts: buildopts,
     };
     cfg.exe_o = cfg_buf.len; cfg.exe_l = exe.len; cfg_buf.append(exe[..]);
     cfg.verb_o = cfg_buf.len; cfg.verb_l = verb.len; cfg_buf.append(verb[..]);
