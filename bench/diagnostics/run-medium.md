@@ -98,3 +98,5 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 每项要求三平台 K 中位数均不慢于各自最快 Rust，且最大 Rust/K 与最小 Rust/K 的商不超过 1.10。区间包含 1 的项另列为待复测。详见[验收规则及验证](../../verification/platforms/README.md)。
+
+单独检查[分组写入候选](../../verification/push-write/README.md)时，运行器使用 --push-write RUST_DIR，校验器使用 partial.csv --push-write。这个名单覆盖 12 个程序，不与原 16 项矩阵合并。

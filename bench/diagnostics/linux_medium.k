@@ -1,11 +1,13 @@
 // Shared roster. Both the runner and the verifier provide check().
-fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool) -> i64 {
+fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false) -> i64 {
     var pos = if output_only { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
         "2885487f0bab49ed64d165bce5f7368a7f3b18c376d258751dfd4ecee4e0f4a9");
     pos = check(lines, pos, "push", "16000000",
-        if portable {
+        if grouped_write {
+            "K/push.k K/push_packed.k K/push_grouped.k K/push_write.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs"
+        } else if portable {
             "K/push.k K/push_packed.k K/push_grouped.k fat/push.rs thin/push.rs"
         } else {
             "K/push.k K/push_packed.k K/push_grouped.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs"

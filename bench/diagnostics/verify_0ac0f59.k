@@ -255,6 +255,8 @@ fn main() {
     if argv.len == 5 && argv[3] == "--only" && argv[4].len > 0 {
         selected.append(argv[4][..]);
     }
+    let grouped_write = argv.len == 3 && argv[2] == "--push-write";
+    if grouped_write { selected.append("push"); }
     let profile = argv.len == 3 || selected.len > 0;
     let legacy = profile && argv[2] == "--portable-frontier";
     let rows = profile && argv[2] == "--portable-rows";
@@ -262,7 +264,7 @@ fn main() {
     let graph_count = if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
     let portable = legacy || rows || first || (profile && argv[2] == "--portable");
     let expanded = profile && argv[2] == "--linux-ffd7a64";
-    matched_linux = expanded || portable || (profile && argv[2] == "--linux-00b6430");
+    matched_linux = grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
@@ -270,7 +272,7 @@ fn main() {
     if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
     require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded) } else { mac_runs(lines, packed) };
+    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded, grouped_write) } else { mac_runs(lines, packed) };
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     if selected.len > 0 {
         require_row(cases == 1, pos);
