@@ -846,6 +846,20 @@ async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i6
 正整数句柄表示已打开的套接字或监听器（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`；`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`；`net::write_async` 将 `wait_writable_async` 与非阻塞 `write_some` 分块交替推进，确保同一 `task_scope` 中的并发收发任务不会因套接字缓冲区写满而死锁。在 POSIX 上，取消挂起中的 `accept_async`、`connect_tcp_async`、`wait_readable_async`、`wait_writable_async`、`read_async` 或 `write_async` 会通过私有 self-pipe 立即唤醒工作线程，自动关闭尚未交付给 K 的新建连接句柄，并保持调用方持有的监听器与已连接套接字完好可用。需要显式管理句柄所有权时，也可直接使用 `net::AcceptTask`、`net::ConnectTask` 与 `net::NetPollTask`（配合 `*_open` / `*_discard`）。在 Windows 与 WASI 上，套接字原语当前返回 `-1`/`false`。
 
 <a id="channel"></a>
+## mpmc
+
+```k
+fn mpmc::open(capacity: i64) -> mpmc::Ring
+fn mpmc::try_send(q: mpmc::Ring, value: i64) -> i32
+fn mpmc::try_recv(q: mpmc::Ring) -> i64, i32
+fn mpmc::close(q: mpmc::Ring)
+fn mpmc::release(q: mpmc::Ring)
+```
+
+面向原生 OS 线程的多生产者、多消费者 i64 有界先进先出队列。要求 Clang、GCC 或 MSVC 提供真正的顺序一致原子操作。TinyCC 的回退实现不适用。容量超出 1 至 268435454 或分配失败时地址为零。发送和接收状态为 1 表示成功，0 表示需要重试（包括竞争），−1 表示零地址或该端已关闭。关闭后仍可读到排空为止。只有状态为 1 时接收值有效。
+
+任意线程均可关闭，可重复关闭，关闭可能自旋等待当前持有者发布。轮询会占用 CPU，不保证公平性。句柄副本共享原始地址，不可修改。等待全部线程退出后仅释放一次，释放后所有副本失效。可取消任务请用 channel。
+
 ## channel
 
 基于引用计数运行时队列与 ABI v1 外部完成任务实现的有界 FIFO 异步背压通道（`namespace channel;`，零后台线程，支持即时取消、级联唤醒与跨 OS 线程安全）：
