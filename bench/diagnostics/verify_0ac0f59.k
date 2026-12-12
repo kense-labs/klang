@@ -157,6 +157,65 @@ fn index_field(s: u8[:], expected: i64) -> bool {
     return ok && n == expected;
 }
 
+// A single copied workload must fail even if the rest of the file differs.
+var matrix_mode = false;
+var matrix_hashes: u8[>..] = [];
+fn matrix_case(lines: (const u8[:])[:], name: const u8[:]) {
+    var data: u8[>..] = [];
+    for row in lines { data.append(row); data.push(10); }
+    var hash: u8[>..] = [];
+    sh_sha256_hex(data[..], hash);
+    if hash.len != 64 { exit(2); }
+    for p in platform {
+        let off = (p * PLATFORM_CASES + cases) * 64;
+        if matrix_hashes[off..off + 64] == hash[..] {
+            print("duplicate timing data ", name);
+            exit(2);
+        }
+    }
+    matrix_hashes.append(hash[..]);
+    seed = 3419;
+}
+
+fn matrix_read(dir: const u8[:], leaf: const u8[:], data: u8[>..]&) {
+    var path: u8[>..] = [];
+    path.append(dir); path.push('/'); path.append(leaf);
+    if !read_file(path[..], data) { print("missing ", path[..]); exit(2); }
+}
+
+fn matrix_check(mac: const u8[:], linux: const u8[:], windows: const u8[:]) {
+    let dirs = [mac, linux, windows];
+    matrix_mode = true;
+    extended = true;
+    matched_linux = true;
+    var blocking = false;
+    for p in 3 {
+        var manifest: u8[>..] = [];
+        matrix_read(dirs[p], "inputs.csv", manifest);
+        var hash: u8[>..] = [];
+        sh_sha256_hex(manifest[..], hash);
+        if hash[..] != MATRIX_INPUTS { print("matrix source mismatch ", dirs[p]); exit(2); }
+        var marker: u8[>..] = [];
+        marker.append(dirs[p]); marker.append("/wait-mode.txt");
+        let mode = file_exists(marker[..]);
+        if mode {
+            var wait_mode: u8[>..] = [];
+            matrix_read(dirs[p], "wait-mode.txt", wait_mode);
+            if wait_mode[..] != "blocking\n" { exit(2); }
+        }
+        if p > 0 && mode != blocking { print("mixed wait modes"); exit(2); }
+        blocking = mode;
+        var data: u8[>..] = [];
+        matrix_read(dirs[p], "matrix.csv", data);
+        let lines = split(data[..], '\n');
+        require_row(lines.len == MATRIX_ROWS + 2 && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
+        platform = p;
+        cases = 0;
+        let end = matrix_medium(lines);
+        require_row(end + 1 == lines.len && lines[end].len == 0 && cases == PLATFORM_CASES, end);
+    }
+    report_platforms(PLATFORM_CASES);
+}
 fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
          roster: u8[:], expected: u8[:]) -> i64 {
     if selected.len > 0 && selected[..] != workload { return start; }
@@ -200,6 +259,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             require_row(row[6] == expected, pos);
         }
     }
+    if matrix_mode { matrix_case(lines[start..pos], workload); }
     // All variants in a paired draw share the same round indices.
     // Select the fastest median in each language again on every draw.
     var samples: f64[B] = [0.0; B];
@@ -352,6 +412,9 @@ fn history(root: const u8[:]) {
 }
 fn main() {
     let argv = args();
+    if argv.len == 5 && argv[1] == "--matrix-platforms" {
+        matrix_check(argv[2], argv[3], argv[4]); return;
+    }
     if argv.len == 3 && argv[1] == "--history" { history(argv[2][..]); return; }
     if argv.len == 6 && argv[1] == "--case-platforms" {
         if argv[2].len == 0 { exit(2); }

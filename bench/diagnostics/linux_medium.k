@@ -6,7 +6,7 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         "K/sum.k fat/sum.rs thin/sum.rs",
         "2885487f0bab49ed64d165bce5f7368a7f3b18c376d258751dfd4ecee4e0f4a9");
     pos = check(lines, pos, "push", "16000000",
-        if focus == "push-matched" {
+        if focus == "matrix" || focus == "push-matched" {
             "K/push.k K/push_packed.k K/push_grouped.k K/push_write.k K/push_stop.k K/push_split.k K/push_block.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs fat/prblock.rs thin/prblock.rs fat/prstop.rs thin/prstop.rs"
         } else if focus == "push-block" {
             "K/push.k K/push_packed.k K/push_grouped.k K/push_write.k K/push_stop.k K/push_split.k K/push_block.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs"
@@ -30,14 +30,14 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "10d0bb7abd9e09b46f72038e958bbce8c6ea09dea62f9becd0c50ef1d9f4615d");
     pos = check(lines, pos, "records", "4000000",
-        if focus == "records" {
+        if focus == "matrix" || focus == "records" {
             "K/records_var.k K/records_inline.k K/records_columns.k K/records_compact.k fat/records.rs thin/records.rs"
         } else {
             "K/records_var.k fat/records.rs thin/records.rs"
         },
         "5177f6ca1737db00359080f3373bffe1838f0c3cfc54b96254a7a85c0932d184");
     pos = check(lines, pos, "tree", "20",
-        if focus == "tree" {
+        if focus == "matrix" || focus == "tree" {
             "K/tree.k K/tree_leaf.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs fat/tree_box_leaf.rs thin/tree_box_leaf.rs fat/tree_arena_leaf.rs thin/tree_arena_leaf.rs"
         } else { "K/tree.k fat/tree_box.rs thin/tree_box.rs fat/tree_arena.rs thin/tree_arena.rs" },
         "0b5bc7d81fb07a1f2cbadebcca90d854179d15b38a2fbb0c2a1aaa6f02f543a2");
@@ -70,7 +70,7 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         if graph_count == 51 { staged_names[..] } else { graph_names },
         "06b3555337d0a1ac1923cc01e3a523a19a4df374565435fb001f9f44dc225f9c");
     pos = check(lines, pos, "words", "4000000",
-        if focus == "words-step" {
+        if focus == "matrix" || focus == "words-step" {
             "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs K/words_pair.k fat/words_pair.rs thin/words_pair.rs K/words_step.k fat/words_step.rs thin/words_step.rs"
         } else if focus == "words" {
             "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs K/words_pair.k fat/words_pair.rs thin/words_pair.rs"
@@ -80,7 +80,7 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         "K/particles.k K/particles_scalar.k fat/particles.rs thin/particles.rs fat/particles_scalar.rs thin/particles_scalar.rs",
         "89f150fba813ddf47c6258a5f8a432e21d02285109f67ca01327422d317ee022");
     pos = check(lines, pos, "sexp", "100000",
-        if focus == "sexp-matched" {
+        if focus == "matrix" || focus == "sexp-matched" {
             "K/sexp.k K/sexp_links.k K/sexp_roots.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs fat/sexp_arena_roots.rs thin/sexp_arena_roots.rs fat/sexp_box_roots.rs thin/sexp_box_roots.rs"
         } else if focus == "sexp" {
             "K/sexp.k K/sexp_links.k K/sexp_roots.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs"
@@ -91,7 +91,7 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
     pos = check(lines, pos, "lru", "8000000",
         if portable {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k"
-        } else if focus == "lru" {
+        } else if focus == "matrix" || focus == "lru" {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs K/lru_tail.k fat/revheap.rs thin/revheap.rs fat/revlink.rs thin/revlink.rs K/lru_window.k"
         } else if expanded {
             "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs K/lru_columns.k K/lru_batch.k K/lru_bidirectional.k K/lru_heap.k fat/rflat.rs thin/rflat.rs fat/rbatch.rs thin/rbatch.rs fat/rwalk.rs thin/rwalk.rs fat/rbi.rs thin/rbi.rs fat/rheap.rs thin/rheap.rs fat/rlinks.rs thin/rlinks.rs fat/rnext.rs thin/rnext.rs fat/rprev.rs thin/rprev.rs K/lru_tail.k fat/revheap.rs thin/revheap.rs fat/revlink.rs thin/revlink.rs"
@@ -102,26 +102,26 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "c4d31e25c1ddf44c2da4c7c774e094e33ff2878de9dbb6c6e5c5415089dcfd91");
     pos = check(lines, pos, "scene", "14",
-        if focus == "scene" {
+        if focus == "matrix" || focus == "scene" {
             "K/scene.k K/scene_stride.k K/scene_fused.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs"
         } else {
             "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs"
         },
         "2725ce984d7d1b60afac4cc2524f51bc9ff13f06e943d63d34479a22f7994e8f");
     pos = check(lines, pos, "calc", "400000",
-        if focus == "calc" {
+        if focus == "matrix" || focus == "calc" {
             "K/calc.k K/calc_table.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs"
         } else {
             "K/calc.k fat/calc_box.rs thin/calc_box.rs fat/calc_arena.rs thin/calc_arena.rs"
         },
         "bfe792f085be1473fb18429eada295cec8facba92ea57ac866af6b1f81362969");
     pos = check(lines, pos, "bintrees", "17",
-        if focus == "bintrees" {
+        if focus == "matrix" || focus == "bintrees" {
             "K/bintrees.k K/bintrees_bottom.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs fat/bintrees_box_bottom.rs thin/bintrees_box_bottom.rs fat/bintrees_arena_bottom.rs thin/bintrees_arena_bottom.rs"
         } else { "K/bintrees.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs" },
         "f71d35e1d6cfeff9e67d1bb0a56407ec53c80059a74b1efff440ca935dafc13e");
     pos = check(lines, pos, "respond", "400000",
-        if focus == "respond" {
+        if focus == "matrix" || focus == "respond" {
             "K/respond.k K/respond_stream.k K/respond_reuse.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs"
         } else {
             "K/respond.k K/respond_stream.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs"
@@ -135,4 +135,13 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "ffb41c5f54a3e5f67a740d2adb548b87f3dc6b635d86bd3fd6d705e89a517676");
     return pos;
+}
+
+// The matrix combines the latest complete, digest-bearing roster for each case.
+let MATRIX_BUILDS = 203;
+let MATRIX_ROWS = 7713;
+let MATRIX_INPUTS = "ebb249a8b0e95f3935dfed86ceba882913274573eaa7cff89f8da8c4f113ce2c";
+
+fn matrix_medium(lines: (const u8[:])[:]) -> i64 {
+    return linux_medium(lines, true, false, false, 51, true, false, 7, "matrix");
 }

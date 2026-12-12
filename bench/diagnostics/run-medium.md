@@ -323,3 +323,21 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ## 跨批次进度回放
 
 从仓库根目录运行 `"$dir/check" --history verification`，按[固定的历史名单](../../verification/platforms/README.md)逐项重算三平台比值。返回码沿用三平台检查。结果只用于安排复测，不能证明当前编译器和全部新候选在同一批次通过验收。
+
+## 三平台统一复测
+
+`--matrix` 把历史回放的 16 个单项完整名单放到一次运行中。共 59 个 K 程序和 72 个 Rust 源程序各自对应的 Fat 与 Thin LTO 版本，总计 203 个可执行文件。按每项 3 轮预热、至少 30 轮且整轮换的规则，每个平台产生 7713 行正式记录。保留旧的 161 程序模式及各单项命令。
+
+使用本页开头编译的运行器和检查器。RUST_DIR 需要包含[清单](../../verification/platforms/matrix-inputs.csv)中未随仓库提供的 40 个 Rust 文件，两个 sexp_roots 对照由运行器从原始源码生成。清单记录替换 BENCH_N 之后的摘要。每台机器都应在仓库根目录运行，输出目录须为尚不存在的绝对路径。Windows 仍使用盘符根路径和 .exe。启用 --blocking 时，在外层限制整次运行时长。
+
+```sh
+"$dir/run" "$dir/matrix" "$k" --matrix "$RUST_DIR" --blocking
+```
+
+程序在编译前校验完整输入清单的 SHA-256，所有程序都通过输出检查后才开始预热。--check-only 可用于只构建并核对输出。统一复测不接受 --only。下方命令的三个参数均为运行结果目录，每个目录保留 inputs.csv、matrix.csv 和使用阻塞计时时生成的 wait-mode.txt。
+
+```sh
+"$dir/check" --matrix-platforms "$MAC_DIR" "$LINUX_DIR" "$WINDOWS_DIR"
+```
+
+检查器拒绝不同的等待模式、非原始输入清单、错误输出摘要、跨平台重复使用任一完整负载的计时行及不完整轮换。每项均从种子 3419 开始配对重采样，逐项对照历史命令。退出码与[三平台门槛](../../verification/platforms/README.md)相同。清单可以核对输入，无法认证执行机器和编译器版本。应另外记录原生架构、工具链和系统负载。

@@ -49,3 +49,9 @@ The archive contains different compiler builds, host loads and observation dates
 |blur|gcc-alias|Default GCC on Linux|
 
 The snapshot returns exit code 1. Five workloads pass all three tests. Of the eleven failures, seven have at least one interval containing 1. The interp ratio is affected by Windows process delays. Short diagnostic runs without output digests, including newer graph, push and particle candidates, are excluded. For the two extracted cases the verifier checks the original header and file length and validates only the selected measurements. It cannot infer the state of any unrelated rows.
+
+## Combined matrix
+
+The [combined runner](../../bench/diagnostics/run-medium.md#三平台统一复测) uses the 16 rosters from the history table in one invocation per platform. It pins [133 source files](matrix-inputs.csv), including the two shared modules, after sizing. Run the checker with `--matrix-platforms MAC_DIR LINUX_DIR WINDOWS_DIR`. Each run has 203 builds and 7713 timed rows. The older `--platforms` command retains its 5880-row input format.
+
+As a compatibility test, concatenating the existing historical rows by workload in roster order reproduced history.csv byte for byte. That test does not establish a common build or timing session. Synthetic inputs passed at exactly 10% spread and failed just above it. Three median ties with distinct timing rows triggered retest status. Missing rows, changed output hashes, wrong slots, a copied single workload, a changed source manifest and mixed wait modes were rejected.
