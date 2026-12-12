@@ -11,23 +11,23 @@ struct Ring {
     capacity: i64,
 }
 
-// Each thread keeps its own cursor and a conservative bound on the
-// opposite cursor. Only the two published cursors are shared atomics.
-let SHARED_HEAD: u64 = 128;
-let SEEN_HEAD: u64 = 256;
-let LOCAL_TAIL: u64 = 264;
-let SEEN_TAIL: u64 = 384;
-let LOCAL_HEAD: u64 = 392;
-let HEADER = 512;
+// Space the private producer and consumer cursor pairs 128 bytes apart.
+let SEEN_HEAD: u64 = 0;
+let LOCAL_TAIL: u64 = 8;
+let SEEN_TAIL: u64 = 128;
+let LOCAL_HEAD: u64 = 136;
+let SHARED_TAIL: u64 = 256;
+let SHARED_HEAD: u64 = 264;
+let HEADER = 272;
 
 // Cursors run modulo twice the capacity, distinguishing empty from full.
-// Pad them apart to avoid sharing cache lines with the first payload.
+// Group the two shared atomics with the first slots for short handoffs.
 fn open(capacity: i64) -> Ring {
     // Preserve the original maximum of 268435423 elements.
     if capacity <= 0 || capacity > 268435423 { return default<Ring>(); }
     let p = ffi::alloc(HEADER + capacity * 8);
     if p == 0 { return default<Ring>(); }
-    ffi::atomic_store_i64(p, 0);
+    ffi::atomic_store_i64(p + SHARED_TAIL, 0);
     ffi::atomic_store_i64(p + SHARED_HEAD, 0);
     ffi::store_i64(p + SEEN_HEAD, 0);
     ffi::store_i64(p + SEEN_TAIL, 0);
@@ -66,7 +66,7 @@ fn try_send(q: Ring, value: i64) -> i32 {
     ffi::store_i64(slot(q, tail), value);
     let next = advance(tail, q.capacity);
     ffi::store_i64(q.address + LOCAL_TAIL, next);
-    ffi::atomic_store_i64(q.address, next);
+    ffi::atomic_store_i64(q.address + SHARED_TAIL, next);
     return 1;
 }
 
@@ -76,7 +76,7 @@ fn close(q: Ring) {
     let tail = ffi::load_i64(q.address + LOCAL_TAIL);
     if tail >= 0 {
         ffi::store_i64(q.address + LOCAL_TAIL, -1 - tail);
-        ffi::atomic_store_i64(q.address, -1 - tail);
+        ffi::atomic_store_i64(q.address + SHARED_TAIL, -1 - tail);
     }
 }
 
@@ -86,7 +86,7 @@ fn try_recv(q: Ring) -> i64, i32 {
     let head = ffi::load_i64(q.address + LOCAL_HEAD);
     let cached = ffi::load_i64(q.address + SEEN_TAIL);
     if head == cached {
-        let tail = ffi::atomic_load_i64(q.address);
+        let tail = ffi::atomic_load_i64(q.address + SHARED_TAIL);
         if head == tail { return 0, 0; }
         if tail < 0 && head == -1 - tail { return 0, -1; }
         if tail < 0 { ffi::store_i64(q.address + SEEN_TAIL, -1 - tail); }
