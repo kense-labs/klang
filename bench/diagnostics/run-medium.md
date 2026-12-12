@@ -295,3 +295,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 省略最后的 `--fixed` 可选择各平台最快 K。阻塞模式需要外部超时。另见[逐词差分](../../verification/words-pair/check.md)。
+
+## 预存单词分隔符
+
+`--words-step RUST_DIR` 保留 `--words-pair` 的九个程序，加入 K 候选和同样预存分隔符并跳过前三个字母的 Rust Fat、Thin LTO。共十二个程序，正式轮换 36 轮。外部目录需要[清单](words-step-inputs.csv)中的两个 temporary 文件。阻塞计时应使用外部超时。
+
+```sh
+"$dir/run" "$dir/words-step" "$k" --words-step "$RUST_DIR" --blocking
+"$dir/check" "$dir/words-step/partial.csv" --words-step --fixed
+"$dir/check" --words-step-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV" --fixed
+```
+
+省略 `--fixed` 可选择最快 K。参见[候选复测](../../verification/words-step/README.md)。

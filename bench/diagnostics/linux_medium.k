@@ -68,7 +68,11 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         if graph_count == 51 { staged_names[..] } else { graph_names },
         "06b3555337d0a1ac1923cc01e3a523a19a4df374565435fb001f9f44dc225f9c");
     pos = check(lines, pos, "words", "4000000",
-        if focus == "words" { "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs K/words_pair.k fat/words_pair.rs thin/words_pair.rs" } else { "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs" },
+        if focus == "words-step" {
+            "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs K/words_pair.k fat/words_pair.rs thin/words_pair.rs K/words_step.k fat/words_step.rs thin/words_step.rs"
+        } else if focus == "words" {
+            "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs K/words_pair.k fat/words_pair.rs thin/words_pair.rs"
+        } else { "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs" },
         "86f100a1d9f53b4695d42bb07981c266c569881f92ef7815c5c2ccfde7bb1144");
     pos = check(lines, pos, "particles", "1000000",
         "K/particles.k K/particles_scalar.k fat/particles.rs thin/particles.rs fat/particles_scalar.rs thin/particles_scalar.rs",

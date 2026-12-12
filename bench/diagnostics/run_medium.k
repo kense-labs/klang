@@ -268,7 +268,7 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --push-split RUST_DIR | --push-block RUST_DIR | --words-pair RUST_DIR | --bintrees-bottom RUST_DIR | --tree-leaf RUST_DIR | --lru-window RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots | --sexp-matched | --respond-reuse | --records-layout] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --push-split RUST_DIR | --push-block RUST_DIR | --words-step RUST_DIR | --words-pair RUST_DIR | --bintrees-bottom RUST_DIR | --tree-leaf RUST_DIR | --lru-window RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots | --sexp-matched | --respond-reuse | --records-layout] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
@@ -300,7 +300,7 @@ fn main() {
             only.append(a[i][..]);
         } else if (a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64" ||
                    a[i][..] == "--push-write" || a[i][..] == "--push-split" || a[i][..] == "--push-block" ||
-                   a[i][..] == "--words-pair" || a[i][..] == "--bintrees-bottom" || a[i][..] == "--tree-leaf" || a[i][..] == "--lru-window" || a[i][..] == "--graph-stage") &&
+                   a[i][..] == "--words-step" || a[i][..] == "--words-pair" || a[i][..] == "--bintrees-bottom" || a[i][..] == "--tree-leaf" || a[i][..] == "--lru-window" || a[i][..] == "--graph-stage") &&
                   focus.len == 0 && list_count == 5 && extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
             if a[i][..] == "--push-split" { focus.append("push"); }
             if a[i][..] == "--push-block" { focus.append("push-block"); }
@@ -308,6 +308,7 @@ fn main() {
             if a[i][..] == "--tree-leaf" { focus.append("tree"); }
             if a[i][..] == "--bintrees-bottom" { focus.append("bintrees"); }
             if a[i][..] == "--words-pair" { focus.append("words"); }
+            if a[i][..] == "--words-step" { focus.append("words-step"); }
             grouped_write = a[i][..] == "--push-write";
             staged = a[i][..] == "--graph-stage";
             expanded = staged || a[i][..] == "--linux-ffd7a64";
@@ -318,7 +319,7 @@ fn main() {
     }
     if grouped_write || staged || list_count > 5 || focus.len > 0 {
         if only.len > 0 { fail("unexpected --only", only[..]); }
-        only.append(if staged { "graph" } else if focus[..] == "sexp-matched" { "sexp" } else if focus[..] == "push-block" { "push" } else if focus.len > 0 { focus[..] }
+        only.append(if staged { "graph" } else if focus[..] == "words-step" { "words" } else if focus[..] == "sexp-matched" { "sexp" } else if focus[..] == "push-block" { "push" } else if focus.len > 0 { focus[..] }
                     else if list_count > 5 { "strlist" } else { "push" });
     }
     if !absolute_output(work[..]) || is_dir(work[..]) || !make_dir(work[..]) {
@@ -328,6 +329,7 @@ fn main() {
                    else if focus[..] == "tree" { "bench/diagnostics/tree-leaf-inputs.csv" }
                    else if focus[..] == "bintrees" { "bench/diagnostics/bintrees-inputs.csv" }
                    else if focus[..] == "words" { "bench/diagnostics/words-inputs.csv" }
+                   else if focus[..] == "words-step" { "bench/diagnostics/words-step-inputs.csv" }
                    else if focus[..] == "push-block" { "bench/diagnostics/push-block-inputs.csv" }
                    else if focus[..] == "push" { "bench/diagnostics/push-split-inputs.csv" }
                    else if grouped_write { "bench/diagnostics/push-write-inputs.csv" }
