@@ -100,3 +100,20 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 每项要求三平台 K 中位数均不慢于各自最快 Rust，且最大 Rust/K 与最小 Rust/K 的商不超过 1.10。区间包含 1 的项另列为待复测。详见[验收规则及验证](../../verification/platforms/README.md)。
 
 单独检查[分组写入候选](../../verification/push-write/README.md)时，运行器使用 --push-write RUST_DIR，校验器使用 partial.csv --push-write。这个名单覆盖 12 个程序，不与原 16 项矩阵合并。
+
+## 51 个图遍历程序同场复测
+
+`--graph-stage` 固定选择 graph，不能与 `--only` 或其他名单组合。需要[清单](graph-stage-inputs.csv)中标为 temporary 的 17 个 Rust 文件。沿用上述工具，分别在每台机器执行以下命令。默认保留子进程超时。若使用可选的 `--blocking`，请在外层限制整次运行时间。
+
+```sh
+"$dir/run" "$dir/graph51" "$k" --graph-stage "$RUST_EXTRAS"
+"$dir/check" "$dir/graph51/partial.csv" --graph-stage
+```
+
+收齐三台机器的输出后，先对比各自的 inputs.csv。再按 macOS、Linux、Windows 顺序传入三个 partial.csv 的路径。
+
+```sh
+"$dir/check" --graph-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+这个命令仅验收 graph，保留原 `--platforms` 的 16 项历史验收。每份记录均须包含 51 轮、每轮 51 个不同程序及预期输出摘要。任何平台 K 中位数落后或最大与最小 Rust/K 之比超过 1.10，验收失败。仅剩置信区间跨 1 时返回 3。时间记录与输入摘要分开保存，工具无法据此鉴别硬件身份。

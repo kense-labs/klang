@@ -12,8 +12,8 @@ var log_sum = 0.0;
 var wins = 0;
 var cases = 0;
 let B = 2000;
-let MAX_BUILDS = 48;
-// Two rotations of 29 candidates are the longest schedule for counts 1..48.
+let MAX_BUILDS = 51;
+// Two rotations of 29 candidates are the longest schedule for counts 1..51.
 let MAX_ROUNDS = 58;
 var resampled_logs: f64[B] = [0.0; B];
 var seed:           u64    = 3419;
@@ -31,8 +31,11 @@ var ratios: f64[PLATFORM_CASES][3] = [[0.0; PLATFORM_CASES]; 3];
 var uncertain: bool[PLATFORM_CASES] = [false; PLATFORM_CASES];
 var labels: u8[>..] = [];
 
-fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:]) {
+fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool) {
     let paths = [mac, linux, windows];
+    let case_count = if staged { 1 } else { PLATFORM_CASES };
+    let line_count = if staged { 51 * 51 + 2 } else { 5882 };
+    if staged { selected.append("graph"); }
     extended = true;
     matched_linux = true;
     var hashes: u8[>..] = [];
@@ -53,15 +56,15 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:]) {
         }
         hashes.append(digest[..]);
         let lines = split(input[..], '\n');
-        require_row(lines.len == 5882 && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-        let end = linux_medium(lines, true, false, false, 14, true);
-        require_row(end + 1 == lines.len && lines[end].len == 0 && cases == PLATFORM_CASES, end);
+        require_row(lines.len == line_count && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
+        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true);
+        require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
     let names = split(labels[..], ',');
     var failures = 0;
     var pending = 0;
     print("case,macOS,Linux,Windows,spread,slower,over_limit,retest");
-    for i in PLATFORM_CASES {
+    for i in case_count {
         let a = ratios[0][i];
         let b = ratios[1][i];
         let c = ratios[2][i];
@@ -78,7 +81,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:]) {
         if uncertain[i] { pending++; }
         print(names[i], ",", a, ",", b, ",", c, ",", span - 1.0, ",", slower, ",", wide, ",", uncertain[i]);
     }
-    print("failed ", failures, "/16, retest ", pending, "/16");
+    print("failed ", failures, "/", case_count, ", retest ", pending, "/", case_count);
     if failures > 0 { exit(1); }
     if pending > 0 { exit(3); }
 }
@@ -238,8 +241,8 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 
 fn main() {
     let argv = args();
-    if argv.len == 5 && argv[1] == "--platforms" {
-        platform_check(argv[2][..], argv[3][..], argv[4][..]);
+    if argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms") {
+        platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms");
         return;
     }
     if argv.len == 3 && argv[1] == "--linux-outputs" {
@@ -257,13 +260,15 @@ fn main() {
     }
     let grouped_write = argv.len == 3 && argv[2] == "--push-write";
     if grouped_write { selected.append("push"); }
+    let staged = argv.len == 3 && argv[2] == "--graph-stage";
+    if staged { selected.append("graph"); }
     let profile = argv.len == 3 || selected.len > 0;
     let legacy = profile && argv[2] == "--portable-frontier";
     let rows = profile && argv[2] == "--portable-rows";
     let first = profile && argv[2] == "--portable-first";
-    let graph_count = if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
+    let graph_count = if staged { 51 } else if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
     let portable = legacy || rows || first || (profile && argv[2] == "--portable");
-    let expanded = profile && argv[2] == "--linux-ffd7a64";
+    let expanded = staged || (profile && argv[2] == "--linux-ffd7a64");
     matched_linux = grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");

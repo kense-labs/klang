@@ -244,12 +244,13 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
     var expanded = false;
     var grouped_write = false;
+    var staged = false;
     var check_only = false;
     var i = 3;
     while i < a.len {
@@ -260,23 +261,26 @@ fn main() {
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
             only.append(a[i][..]);
-        } else if (a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64" || a[i][..] == "--push-write") &&
+        } else if (a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64" ||
+                   a[i][..] == "--push-write" || a[i][..] == "--graph-stage") &&
                   extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
             grouped_write = a[i][..] == "--push-write";
-            expanded = a[i][..] == "--linux-ffd7a64";
+            staged = a[i][..] == "--graph-stage";
+            expanded = staged || a[i][..] == "--linux-ffd7a64";
             i++;
             extras.append(a[i][..]);
         } else { fail("invalid option", a[i][..]); }
         i++;
     }
-    if grouped_write {
+    if grouped_write || staged {
         if only.len > 0 { fail("unexpected --only", only[..]); }
-        only.append("push");
+        only.append(if staged { "graph" } else { "push" });
     }
     if !absolute_output(work[..]) || is_dir(work[..]) || !make_dir(work[..]) {
         fail("need a new absolute directory", work[..]);
     }
     let manifest = if grouped_write { "bench/diagnostics/push-write-inputs.csv" }
+                   else if staged { "bench/diagnostics/graph-stage-inputs.csv" }
                    else if expanded { "bench/diagnostics/linux-inputs-ffd7a64.csv" }
                    else { "bench/diagnostics/linux-inputs-00b6430.csv" };
     if extras.len > 0 && !read_file(manifest, reference) {
@@ -289,7 +293,7 @@ fn main() {
     let portable = extras.len == 0;
     csv.append("case,N,round,slot,variant,ms,sha256\n");
     while phase < 4 {
-        let n = linux_medium(empty[..], true, portable, false, 14, expanded, grouped_write) - 1;
+        let n = linux_medium(empty[..], true, portable, false, if staged { 51 } else { 14 }, expanded, grouped_write) - 1;
         if n == 0 { fail("unknown case", only[..]); }
         if phase == 0 { save("inputs.csv", inputs[..]); }
         if phase == 2 {

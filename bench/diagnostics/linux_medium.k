@@ -25,8 +25,7 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
     pos = check(lines, pos, "interp", "20",
         "K/interp.k fat/interp_box.rs thin/interp_box.rs fat/interp_arena.rs thin/interp_arena.rs",
         "3245b940c23378367c6270fdc3dbc487d628f92683a34168dd072ae704bb20c3");
-    pos = check(lines, pos, "graph", "500000",
-        if portable {
+    let graph_names = if portable {
             if graph_count == 11 {
                 "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k K/graph_frontier.k"
             } else if graph_count == 12 {
@@ -42,7 +41,14 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
             "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k fat/rlevel.rs thin/rlevel.rs fat/rrev.rs thin/rrev.rs fat/rfused.rs thin/rfused.rs fat/rreplay.rs thin/rreplay.rs"
         } else {
             "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs"
-        },
+        };
+    var staged_names: u8[>..] = [];
+    if graph_count == 51 {
+        staged_names.append(graph_names);
+        staged_names.append(" K/graph_slice.k K/graph_stage.k K/graph_mixed.k");
+    }
+    pos = check(lines, pos, "graph", "500000",
+        if graph_count == 51 { staged_names[..] } else { graph_names },
         "06b3555337d0a1ac1923cc01e3a523a19a4df374565435fb001f9f44dc225f9c");
     pos = check(lines, pos, "words", "4000000",
         "K/words.k K/words_dictionary.k fat/words_hashmap.rs thin/words_hashmap.rs fat/words_open.rs thin/words_open.rs",
