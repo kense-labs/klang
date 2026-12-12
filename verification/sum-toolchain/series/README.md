@@ -54,3 +54,63 @@ done
 "$k" --jit --stdlib stdlib "$d/replay.k" -- "$d/pairs"
 "$k" --jit --stdlib stdlib "$d/remainder.k"
 ```
+
+## GCC ARM64 常量除数实验
+
+继续使用原十项 Linux 负载。push 的原循环已有 64 位 msub，前一实验改成 32 位 msub 后，两项 i32 的打包从向量操作变成了两条位域插入。calc 的动态除数也出现了额外分支。以下实验测试缩小适用范围的效果，不能从指令差异单独确定回归原因。
+
+- ts2 限于 GCC ARM64 可确定的 1 至 65535 常量除数。该范围可用一个 16 位立即数装载。
+- ts3 进一步排除奇数和二的幂次，只留下需要剥离低位因子且余数不能直接用掩码计算的除数。
+
+实验只涉及临时 K 生成器。复现时从 b5a6cc4 的原始 cg_values.k 开始，在 cg_div_x 的无符号余数分支中，用下面代码替换输出函数名前缀和类型后缀的两行。原有 cg_div_pure 和位置参数保持不变。
+
+```k
+        if s == IS_U64 && g_opt_aggressive && !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
+            cg_str_push_s("K_CG_REM64");
+        } else {
+            cg_str_push_s("k_mod_");
+            cg_str_push_s(cg_int_sfx(s));
+        }
+```
+
+在 cg_emit.k 的 cg_build_debug_map 调用所在条件块之后、线程预定义之前插入以下代码。示例为 ts2，ts3 将第一个宏定义的判断替换为下方条件。
+
+```k
+    if g_opt_aggressive && !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
+        cg_out_s(g_cg_predefs, "#if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__) && !defined(__TINYC__)\n");
+        cg_out_s(g_cg_predefs, "#define K_CG_REM64(a,b,f,l) ((__builtin_constant_p(b) && (uint64_t)(b)-1ULL < 65535ULL) ? (uint64_t)(uint32_t)((uint32_t)(a) - (uint32_t)k_div_u64(a,b,f,l) * (uint32_t)(b)) : k_mod_u64(a,b,f,l))\n");
+        cg_out_s(g_cg_predefs, "#else\n#define K_CG_REM64 k_mod_u64\n#endif\n");
+    }
+```
+
+ts3 的条件为 `__builtin_constant_p(b) && (uint64_t)(b) <= 65535ULL && ((uint64_t)(b) & 1ULL) == 0 && ((uint64_t)(b) & ((uint64_t)(b)-1ULL)) != 0`。
+
+两版在 Linux 均按上文方法进行二十轮配对测试。只有完整二进制逐字节相同时才跳过计时，ts2 跳过 push、push_grouped，ts3 还跳过 particles_scalar。各目录 binaries.sha256 是完整可执行文件摘要，code.csv 为 objcopy 单独导出 .text 后计算的 SHA-256，每三行为原版、上轮无限定常量的实验、当前实验。graph_index 的 .text 相同但完整文件有差异，因此仍计时。
+
+|负载|ts2 耗时变化|ts3 耗时变化|
+|---|---:|---:|
+|sum|−5.13%|−23.94%|
+|calc|+3.84%|+3.88%|
+|lru_tail|+9.86%|−0.85%|
+|words|+2.21%|+1.94%|
+
+按原编号再次单独执行 Linux 求和复测，保留 macOS 和 Windows 的固定基线。新增 540 条正式记录以及 600 条 Linux 配对记录。九次候选构建中，相同程序的可执行文件摘要分别完全一致，见 [sum-builds.sha256](sum-builds.sha256)。不同批次的结果波动不能归因于这三种条件的变化。
+
+|编号|ts2 Rust/K|三平台跨度|ts3 Rust/K|三平台跨度|
+|---|---:|---:|---:|---:|
+|1|1.0895|11.59%|1.1545|5.31%|
+|2|1.1237|7.91%|1.3168|11.05%|
+|3|1.1248|8.84%|1.3213|13.09%|
+
+两个候选仍有回归，未修改正式编译器。Linux 原版和两版临时编译器以 -O0 和 -O3 运行 [constants.k](constants.k) 均输出 1179738，macOS 原版 JIT 同样通过。三个 Linux 编译器还比较了 remainder.k、test/codegen 下的 loop_invariant_divisors.k、loop_invariant_compound_divisors.k、loop_invariant_divisors_32.k 和 nonneg_division_wrap.k。两档优化下逐个比较标准输出、标准错误和退出码，三项预期除零的程序均返回 1，另外两项返回 0。这些程序测试没有替代形式化证明。
+
+回放时沿用上文的 d、k 和 v。配对回放验证完整二进制摘要清单文件的哈希与测量顺序。原二进制不随仓库提供。三平台重放预期 ts2 第 1 批、ts3 第 2 和 3 批返回 1，其余返回 0。
+
+```sh
+for mode in ts2 ts3; do
+    "$k" --jit --stdlib stdlib "$d/replay.k" -- "$d/$mode" "$mode"
+    for i in 1 2 3; do
+        "$k" --jit --stdlib stdlib "$v" -- --case-platforms sum "$d/macos$i.csv" "$d/$mode/linux$i.csv" "$d/windows$i.csv"
+    done
+done
+```

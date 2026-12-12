@@ -1,5 +1,6 @@
 import std;
 import os;
+import sha256 from "../../../src/k";
 
 fn number(s: const u8[:]) -> i64 {
     let value, ok = parse_int(s);
@@ -7,7 +8,7 @@ fn number(s: const u8[:]) -> i64 {
     return value;
 }
 
-fn check(dir: const u8[:], name: const u8[:]) {
+fn check(dir: const u8[:], name: const u8[:], variant: const u8[:]) {
     var path: u8[>..] = [];
     path.append(dir);
     path.append("/");
@@ -18,7 +19,7 @@ fn check(dir: const u8[:], name: const u8[:]) {
     original.append(name);
     original.append(".k.bin");
     var trial: u8[>..] = [];
-    trial.append("../ts/");
+    trial.append("../"); trial.append(variant); trial.append("/");
     trial.append(name);
     var data: u8[>..] = [];
     if !read_file(path[..], data) { exit(1); }
@@ -45,12 +46,33 @@ fn check(dir: const u8[:], name: const u8[:]) {
     print(name, ",", a, ",", b, ",", (b / a - 1.0) * 100.0, ",", wins);
 }
 
+fn check_manifest(dir: const u8[:], variant: const u8[:]) {
+    let expected = if variant == "ts2" {
+        "7590d85736b9df6c2542a3018144935fdf33b32086334675b34830191e3e7c56"
+    } else {
+        "1e422a057e7ee29359455cdcc5a2a207bd53260723689ec07f408ae87f848b29"
+    };
+    var path: u8[>..] = [];
+    path.append(dir);
+    path.append("/binaries.sha256");
+    var data: u8[>..] = [];
+    if !read_file(path[..], data) { exit(1); }
+    var digest: u8[>..] = [];
+    sh_sha256_hex(data[..], digest);
+    if digest[..] != expected { exit(1); }
+}
 fn main() {
     let av = args();
-    if av.len != 2 { exit(1); }
+    if av.len != 2 && av.len != 3 { exit(1); }
+    let variant = if av.len == 2 { "ts" } else { av[2][..] };
+    if av.len == 3 && variant != "ts2" && variant != "ts3" { exit(1); }
+    if av.len == 3 { check_manifest(av[1], variant); }
     print("workload,base_ms,candidate_ms,change_percent,wins");
     for name in ["sum", "push", "push_grouped", "graph_index", "lru_tail",
                  "calc", "words", "scene", "tree", "particles_scalar"] {
-        check(av[1], name);
+        // Skip only the byte-identical executables listed in binaries.sha256.
+        if variant != "ts" && (name == "push" || name == "push_grouped") { continue; }
+        if variant == "ts3" && name == "particles_scalar" { continue; }
+        check(av[1], name, variant);
     }
 }
