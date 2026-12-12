@@ -6,7 +6,9 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         "K/sum.k fat/sum.rs thin/sum.rs",
         "2885487f0bab49ed64d165bce5f7368a7f3b18c376d258751dfd4ecee4e0f4a9");
     pos = check(lines, pos, "push", "16000000",
-        if focus == "push-block" {
+        if focus == "push-matched" {
+            "K/push.k K/push_packed.k K/push_grouped.k K/push_write.k K/push_stop.k K/push_split.k K/push_block.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs fat/prblock.rs thin/prblock.rs fat/prstop.rs thin/prstop.rs"
+        } else if focus == "push-block" {
             "K/push.k K/push_packed.k K/push_grouped.k K/push_write.k K/push_stop.k K/push_split.k K/push_block.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs"
         } else if focus == "push" {
             "K/push.k K/push_packed.k K/push_grouped.k K/push_write.k K/push_stop.k K/push_split.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs fat/ppush.rs thin/ppush.rs fat/plocal.rs thin/plocal.rs"

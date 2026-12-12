@@ -307,3 +307,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 省略 `--fixed` 可选择最快 K。参见[候选复测](../../verification/words-step/README.md)。
+
+## push 同布局 Rust 扩展
+
+`--push-matched RUST_DIR` 保留 `--push-block` 的十五个程序，加入 prblock 和 prstop 的 Fat、Thin LTO。外部输入目录要有[清单](push-matched-inputs.csv)中的五个 temporary 文件。各程序预热三次，正式轮换 38 轮。阻塞模式应由外层限制总运行时长。
+
+```sh
+"$dir/run" "$dir/push19" "$k" --push-matched "$RUST_DIR" --blocking
+"$dir/check" "$dir/push19/partial.csv" --push-matched
+"$dir/check" --push-matched-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+检查命令可追加 `--fixed` 固定 push_block.k。见[复测记录](../../verification/push-matched/README.md)。
