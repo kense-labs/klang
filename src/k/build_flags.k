@@ -300,10 +300,12 @@ fn sh_build_link_argv(packed: const u8[:], out: u8[>..]&) {
         }
         let wasi_i: i64 = if wasi { 1 } else { 0 };
         sh_build_system_libs(style, wasi_i, host_os, out);
+        // Windows link.exe cannot consume Clang LTO bitcode.
+        let clang_lto = lto && !debug && sh_bytes_eq(packed[nm0..nm1], "clang");
+        if host_os == 2 && !wasi && has_lld && (coverage || inst_rt || clang_lto) {
+            sh_build_push_arg(out, "-fuse-ld=lld");
+        }
         if host_os == 2 && (coverage || inst_rt) && !wasi {
-            if has_lld {
-                sh_build_push_arg(out, "-fuse-ld=lld");
-            }
             sh_build_push_arg(out, "-Wl,/INCREMENTAL:NO");
         }
     }

@@ -86,3 +86,5 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 去掉 --only sum 可跑完整仓库内名单，校验时改用 portable.csv。Windows 和 Linux 的成绩应分开分析。MSVC 后端使用 /O2 /Oi /Ot 和 /GL，当前不会把 --cpu=native 转换为机器专用的 /arch 选项。Rust 使用 target-cpu=native。记录实际工具链版本、负载及输入清单。
+
+在 Windows 使用 Clang 做原生 LTO 对照时，把 clang.exe 和 lld-link.exe 所在目录加入当前命令窗口的 PATH，设置 `set "K_CC=clang"`。[自动链接选择](../../verification/windows-lto/README.md)已用 LLVM 22.1.8 实测。

@@ -650571,9 +650571,9 @@ static void sh_native_packages_used_g(void *used_pkg_names_nul_g_data, int64_t u
         int64_t t13 = used_pkg_names_nul_g.len;
         int64_t t14 = pos_g;
         int64_t t15 = end_g;
-        if (t15 < t14 || t15 > t13) k_abort(K_E_SLICE, k_file56, 1227);
+        if (t15 < t14 || t15 > t13) k_abort(K_E_SLICE, k_file56, 1228);
         pn_g.data = t12 + t14; pn_g.len = t15 - t14;
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1228);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1229);
         if ((uint8_t)((k_i64)((k_i64)((pn_g.len))) == (k_i64)(0))) {
             if (!((uint8_t)((k_i64)((k_i64)(((K_GL->g_pl_pkgs_g.len)))) > (k_i64)(0)))) goto L16;
             {
@@ -650621,7 +650621,7 @@ static void sh_native_packages_used_g(void *used_pkg_names_nul_g_data, int64_t u
                 goto L19;
             }
             L21:;
-            pi_g = k_add_i64(pi_g, 1, k_file56, 1239);
+            pi_g = k_add_i64(pi_g, 1, k_file56, 1240);
         }
         L19:;
         L10:;
@@ -650647,14 +650647,14 @@ static void sh_native_packages_used_g(void *used_pkg_names_nul_g_data, int64_t u
         t44 = ((K_GL->g_pl_req_p_g.len));
         for (k_i64 ei_g = t43; ei_g < t44; ei_g++) {
             u_g = (((k_i64 *)((K_GL->g_pl_req_p_g.base)))[ei_g]);
-            v_g = (((k_i64 *)((K_GL->g_pl_req_dep_g.base)))[K_IDX((int64_t)(ei_g), (K_GL->g_pl_req_dep_g.len), k_file56, 1249)]);
+            v_g = (((k_i64 *)((K_GL->g_pl_req_dep_g.base)))[K_IDX((int64_t)(ei_g), (K_GL->g_pl_req_dep_g.len), k_file56, 1250)]);
             uint8_t t47 = (uint8_t)((uint8_t)((k_i64)((k_i64)(u_g)) >= (k_i64)(0)) != 0);
             uint8_t t48 = (uint8_t)((uint8_t)(t47 & (uint8_t)((uint8_t)((k_i64)((k_i64)(u_g)) < (k_i64)(((depth_g.len)))) != 0)) != 0);
             uint8_t t49 = (uint8_t)((uint8_t)(t48 & (uint8_t)((uint8_t)((k_i64)((k_i64)(v_g)) >= (k_i64)(0)) != 0)) != 0);
             if ((uint8_t)(t49 & (uint8_t)((uint8_t)((k_i64)((k_i64)(v_g)) < (k_i64)(((depth_g.len)))) != 0))) {
-                if ((uint8_t)((k_i64)((k_i64)((((k_i64 *)((depth_g.base)))[u_g]))) < (k_i64)(k_add_i64((k_i64)((((k_i64 *)((depth_g.base)))[v_g])), 1, k_file56, 1251)))) {
+                if ((uint8_t)((k_i64)((k_i64)((((k_i64 *)((depth_g.base)))[u_g]))) < (k_i64)(k_add_i64((k_i64)((((k_i64 *)((depth_g.base)))[v_g])), 1, k_file56, 1252)))) {
                     k_i64 *t50 = &((((k_i64 *)((depth_g.base)))[u_g]));
-                    (*t50) = k_add_i64((k_i64)((((k_i64 *)((depth_g.base)))[v_g])), 1, k_file56, 1252);
+                    (*t50) = k_add_i64((k_i64)((((k_i64 *)((depth_g.base)))[v_g])), 1, k_file56, 1253);
                     changed_g = 1;
                 }
             }
@@ -650679,21 +650679,21 @@ static void sh_native_packages_used_g(void *used_pkg_names_nul_g_data, int64_t u
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(i_g)) < (k_i64)((t56))))) goto L57;
         k_g = (((k_i64 *)((t55)))[i_g]);
-        dk_g = (((k_i64 *)((depth_g.base)))[K_IDX((int64_t)(k_g), (depth_g.len), k_file56, 1266)]);
-        j_g = k_sub_i64((k_i64)(i_g), 1, k_file56, 1267);
+        dk_g = (((k_i64 *)((depth_g.base)))[K_IDX((int64_t)(k_g), (depth_g.len), k_file56, 1267)]);
+        j_g = k_sub_i64((k_i64)(i_g), 1, k_file56, 1268);
         for (;;) {
             if (!((uint8_t)((k_i64)((k_i64)(j_g)) >= (k_i64)(0)))) goto L59;
             t61 = (((k_i64 *)((t55)))[j_g]);
-            if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((depth_g.base)))[K_IDX((int64_t)(t61), (depth_g.len), k_file56, 1268)]))) < (k_i64)(dk_g)))) goto L59;
-            t62 = k_add_i64((k_i64)(j_g), 1, k_file56, 1269);
+            if (!((uint8_t)((k_i64)((k_i64)((((k_i64 *)((depth_g.base)))[K_IDX((int64_t)(t61), (depth_g.len), k_file56, 1269)]))) < (k_i64)(dk_g)))) goto L59;
+            t62 = k_add_i64((k_i64)(j_g), 1, k_file56, 1270);
             k_i64 *t63 = &((((k_i64 *)((t55)))[t62]));
             (*t63) = (((k_i64 *)((t55)))[j_g]);
-            j_g = k_sub_i64(j_g, 1, k_file56, 1270);
+            j_g = k_sub_i64(j_g, 1, k_file56, 1271);
         }
         L59:;
-        t64 = k_add_i64((k_i64)(j_g), 1, k_file56, 1272);
-        (((k_i64 *)((t55)))[K_IDX((int64_t)(t64), t56, k_file56, 1272)]) = k_g;
-        i_g = k_add_i64(i_g, 1, k_file56, 1273);
+        t64 = k_add_i64((k_i64)(j_g), 1, k_file56, 1273);
+        (((k_i64 *)((t55)))[K_IDX((int64_t)(t64), t56, k_file56, 1273)]) = k_g;
+        i_g = k_add_i64(i_g, 1, k_file56, 1274);
     }
     L57:;
     K_STACK(k_sp + 1)->top = depth_g.base;
@@ -651275,7 +651275,7 @@ static void bd_canonical_norm_g(void *path_g_data, int64_t path_g_len, k_rhdr *o
     int64_t t13 = out_g.hdr->len;
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(((t13)))) > (k_i64)(1)))) goto L9;
-        t11 = k_sub_i64((k_i64)(((t13))), 1, k_file56, 1321);
+        t11 = k_sub_i64((k_i64)(((t13))), 1, k_file56, 1322);
         if (!((uint8_t)((uint8_t)((uint8_t)((*(uint8_t *)(((out_g.hdr->base) + t11 * 1))))) == (uint8_t)(47)))) goto L9;
         t13--;
         t12 -= 1;
@@ -651321,7 +651321,7 @@ static uint8_t bd_all_within_root_g(void *root_canon_g_data, int64_t root_canon_
         int64_t t5 = list_nul_g.len;
         int64_t t6 = pos_g;
         int64_t t7 = end_g;
-        if (t6 < 0 || t7 < t6 || t7 > t5) k_abort(K_E_SLICE, k_file56, 1339);
+        if (t6 < 0 || t7 < t6 || t7 > t5) k_abort(K_E_SLICE, k_file56, 1340);
         path_g.data = t4 + t6; path_g.len = t7 - t6;
         {
             real_g.base = K_STACK(k_sp + 0)->top; real_g.len = 0;
@@ -651347,7 +651347,7 @@ static uint8_t bd_all_within_root_g(void *root_canon_g_data, int64_t root_canon_
                 uint8_t *t48 = K_STACK(k_sp + 0)->top;
                 for (;;) {
                     if (!((uint8_t)((k_i64)((k_i64)(((real_g.len)))) > (k_i64)(1)))) goto L20;
-                    t22 = k_sub_i64((k_i64)(((real_g.len))), 1, k_file56, 1321);
+                    t22 = k_sub_i64((k_i64)(((real_g.len))), 1, k_file56, 1322);
                     if (!((uint8_t)((uint8_t)((uint8_t)((*(uint8_t *)(((real_g.base) + t22 * 1))))) == (uint8_t)(47)))) goto L20;
                     real_g.len--;
                     t48 -= 1;
@@ -651424,7 +651424,7 @@ static uint8_t bd_all_within_root_g(void *root_canon_g_data, int64_t root_canon_
             return t46;
         }
         L3:;
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1340);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1341);
     }
     L0:;
     uint8_t t47;
@@ -652573,7 +652573,7 @@ static uint8_t bd_dependencies_hash_g_4376(void *depfiles_nul_g_data, int64_t de
         int64_t t4 = depfiles_nul_g.len;
         int64_t t5 = pos_g;
         int64_t t6 = end_g;
-        if (t6 < t5 || t6 > t4) k_abort(K_E_SLICE, k_file56, 1748);
+        if (t6 < t5 || t6 > t4) k_abort(K_E_SLICE, k_file56, 1749);
         t7.data = t3 + t5; t7.len = t6 - t5;
         t8 = t7;
         t9.hdr = (k_rhdr *)&text_g; t9.stk = K_STACK(k_sp + 1);
@@ -652675,7 +652675,7 @@ static uint8_t bd_dependencies_hash_g_4376(void *depfiles_nul_g_data, int64_t de
             return t40;
         }
         L13:;
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1750);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1751);
         K_STACK(k_sp + 1)->top = text_g.base;
     }
     L0:;
@@ -652709,9 +652709,9 @@ static uint8_t bd_dependencies_hash_g_4376(void *depfiles_nul_g_data, int64_t de
         int64_t t56 = (deps_g.len);
         int64_t t57 = pos_g;
         int64_t t58 = end_g_3;
-        if (t58 < t57 || t58 > t56) k_abort(K_E_SLICE, k_file56, 1759);
+        if (t58 < t57 || t58 > t56) k_abort(K_E_SLICE, k_file56, 1760);
         p_g.data = (uint8_t *)(t55) + t57; p_g.len = t58 - t57;
-        pos_g = k_add_i64((k_i64)(end_g_3), 1, k_file56, 1760);
+        pos_g = k_add_i64((k_i64)(end_g_3), 1, k_file56, 1761);
         t59 = p_g;
         int64_t t60 = t59.len;
         k_memcpy(t79, t59.data, (size_t)((t60) * 1));
@@ -652924,9 +652924,9 @@ static void bd_files_hash_g(void *paths_nul_g_data, int64_t paths_nul_g_len, k_r
         int64_t t4 = paths_nul_g.len;
         int64_t t5 = pos_g;
         int64_t t6 = end_g;
-        if (t6 < t5 || t6 > t4) k_abort(K_E_SLICE, k_file56, 1676);
+        if (t6 < t5 || t6 > t4) k_abort(K_E_SLICE, k_file56, 1677);
         p_g.data = t3 + t5; p_g.len = t6 - t5;
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1677);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1678);
         t7 = p_g;
         int64_t t8 = t7.len;
         k_memcpy(t26, t7.data, (size_t)((t8) * 1));
@@ -654245,7 +654245,7 @@ static uint8_t bd_native_shared_output_g(void *root_g_data, int64_t root_g_len, 
         d_off_g.len--;
         t92 -= 8;
         off_g = (*(k_i64 *)t92);
-        if ((d_len_g.len) <= 0) k_abort(K_E_POP, k_file56, 1778);
+        if ((d_len_g.len) <= 0) k_abort(K_E_POP, k_file56, 1779);
         d_len_g.len--;
         t93 -= 8;
         len_g = (*(k_i64 *)t93);
@@ -654254,8 +654254,8 @@ static uint8_t bd_native_shared_output_g(void *root_g_data, int64_t root_g_len, 
         uint8_t *t12 = (dirs_g.base);
         int64_t t13 = (dirs_g.len);
         int64_t t14 = off_g;
-        int64_t t15 = k_add_i64((k_i64)(off_g), len_g, k_file56, 1780);
-        if (t14 < 0 || t15 < t14 || t15 > t13) k_abort(K_E_SLICE, k_file56, 1780);
+        int64_t t15 = k_add_i64((k_i64)(off_g), len_g, k_file56, 1781);
+        if (t14 < 0 || t15 < t14 || t15 > t13) k_abort(K_E_SLICE, k_file56, 1781);
         t16.data = (uint8_t *)(t12) + t14; t16.len = t15 - t14;
         t17 = t16;
         t18.hdr = (k_rhdr *)&entries_g; t18.stk = K_STACK(k_sp + 3);
@@ -654289,15 +654289,15 @@ static uint8_t bd_native_shared_output_g(void *root_g_data, int64_t root_g_len, 
                 int64_t t30 = (entries_g.len);
                 int64_t t31 = pos_g;
                 int64_t t32 = end_g;
-                if (t31 < 0 || t32 > t30) k_abort(K_E_SLICE, k_file56, 1786);
+                if (t31 < 0 || t32 > t30) k_abort(K_E_SLICE, k_file56, 1787);
                 name_g.data = (uint8_t *)(t29) + t31; name_g.len = t32 - t31;
                 child_g.base = K_STACK(k_sp + 4)->top; child_g.len = 0;
                 child_g.len = 0;
                 uint8_t *t33 = (dirs_g.base);
                 int64_t t34 = (dirs_g.len);
                 int64_t t35 = off_g;
-                int64_t t36 = k_add_i64((k_i64)(off_g), len_g, k_file56, 1788);
-                if (t36 < t35 || t36 > t34) k_abort(K_E_SLICE, k_file56, 1788);
+                int64_t t36 = k_add_i64((k_i64)(off_g), len_g, k_file56, 1789);
+                if (t36 < t35 || t36 > t34) k_abort(K_E_SLICE, k_file56, 1789);
                 t37.data = (uint8_t *)(t33) + t35; t37.len = t36 - t35;
                 t38.hdr = (k_rhdr *)&child_g; t38.stk = K_STACK(k_sp + 4);
                 fs_join_path_g_3933(t37.data, t37.len, name_g.data, name_g.len, t38.hdr, t38.stk);
@@ -654409,7 +654409,7 @@ static uint8_t bd_native_shared_output_g(void *root_g_data, int64_t root_g_len, 
                 }
                 K_STACK(k_sp + 4)->top = child_g.base;
             }
-            pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1799);
+            pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 1800);
         }
         L21:;
         K_STACK(k_sp + 3)->top = entries_g.base;
@@ -655988,7 +655988,7 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
         K_STACK(k_sp + 0)->top = t103;
         return t12;
     }
-    if ((uint8_t)((k_i64)((k_i64)(((saved_g.len)))) <= (k_i64)(k_add_i64((k_i64)((key_g.len)), 1, k_file56, 856)))) goto L14;
+    if ((uint8_t)((k_i64)((k_i64)(((saved_g.len)))) <= (k_i64)(k_add_i64((k_i64)((key_g.len)), 1, k_file56, 857)))) goto L14;
     uint8_t *t15 = (saved_g.base);
     int64_t t16 = (saved_g.len);
     int64_t t17 = 0;
@@ -656020,7 +656020,7 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
         return t27;
     }
     L13:;
-    pos_g = k_add_i64((k_i64)((key_g.len)), 1, k_file56, 859);
+    pos_g = k_add_i64((k_i64)((key_g.len)), 1, k_file56, 860);
     uint8_t *t104 = K_STACK(k_sp + 2)->top;
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(pos_g)) < (k_i64)(((saved_g.len)))))) goto L28;
@@ -656054,9 +656054,9 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
             p_g.len += t40;
             uint8_t *t41 = (saved_g.base);
             int64_t t42 = (saved_g.len);
-            int64_t t43 = k_add_i64((k_i64)(pos_g), 1, k_file56, 866);
+            int64_t t43 = k_add_i64((k_i64)(pos_g), 1, k_file56, 867);
             int64_t t44 = p_end_g;
-            if (t44 < t43 || t44 > t42) k_abort(K_E_SLICE, k_file56, 866);
+            if (t44 < t43 || t44 > t42) k_abort(K_E_SLICE, k_file56, 867);
             t45.data = (uint8_t *)(t41) + t43; t45.len = t44 - t43;
             t46 = t45;
             int64_t t47 = t46.len;
@@ -656072,9 +656072,9 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
                 p_g.len += t49;
                 uint8_t *t50 = (saved_g.base);
                 int64_t t51 = (saved_g.len);
-                int64_t t52 = k_add_i64((k_i64)(pos_g), 1, k_file56, 869);
+                int64_t t52 = k_add_i64((k_i64)(pos_g), 1, k_file56, 870);
                 int64_t t53 = p_end_g;
-                if (t53 < t52 || t53 > t51) k_abort(K_E_SLICE, k_file56, 869);
+                if (t53 < t52 || t53 > t51) k_abort(K_E_SLICE, k_file56, 870);
                 t54.data = (uint8_t *)(t50) + t52; t54.len = t53 - t52;
                 t55 = t54;
                 int64_t t56 = t55.len;
@@ -656086,7 +656086,7 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
                 int64_t t58 = (saved_g.len);
                 int64_t t59 = pos_g;
                 int64_t t60 = p_end_g;
-                if (t60 < t59 || t60 > t58) k_abort(K_E_SLICE, k_file56, 871);
+                if (t60 < t59 || t60 > t58) k_abort(K_E_SLICE, k_file56, 872);
                 t61.data = (uint8_t *)(t57) + t59; t61.len = t60 - t59;
                 t62 = t61;
                 int64_t t63 = t62.len;
@@ -656095,7 +656095,7 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
                 p_g.len += t63;
             }
         }
-        pos_g = k_add_i64((k_i64)(p_end_g), 1, k_file56, 873);
+        pos_g = k_add_i64((k_i64)(p_end_g), 1, k_file56, 874);
         uint8_t *t64 = (saved_g.base);
         int64_t t65 = (saved_g.len);
         int64_t t66 = 0;
@@ -656172,7 +656172,7 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
         int64_t t96 = (saved_g.len);
         int64_t t97 = pos_g;
         int64_t t98 = i_end_g;
-        if (t98 < t97 || t98 > t96) k_abort(K_E_SLICE, k_file56, 878);
+        if (t98 < t97 || t98 > t96) k_abort(K_E_SLICE, k_file56, 879);
         b_g.data = (uint8_t *)(t95) + t97; b_g.len = t98 - t97;
         {
             uint8_t t100 = a_g.len == b_g.len;
@@ -656193,7 +656193,7 @@ static uint8_t bd_ec_hit_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data
             return t101;
         }
         L90:;
-        pos_g = k_add_i64((k_i64)(i_end_g), 1, k_file56, 879);
+        pos_g = k_add_i64((k_i64)(i_end_g), 1, k_file56, 880);
         K_STACK(k_sp + 3)->top = cur_id_g.base;
         t104 = p_g.base;
     }
@@ -656246,7 +656246,7 @@ static void bd_ec_remove_reports_g(void *dir_g_data, int64_t dir_g_len, int64_t 
         int64_t t8 = names_g.len;
         int64_t t9 = pos_g;
         int64_t t10 = end_g;
-        if (t10 < t9 || t10 > t8) k_abort(K_E_SLICE, k_file56, 891);
+        if (t10 < t9 || t10 > t8) k_abort(K_E_SLICE, k_file56, 892);
         t11.data = t7 + t9; t11.len = t10 - t9;
         t12 = t11;
         int64_t t13 = t12.len;
@@ -656262,7 +656262,7 @@ static void bd_ec_remove_reports_g(void *dir_g_data, int64_t dir_g_len, int64_t 
         t19 = t18;
         uint8_t t20 = k_os_remove_file(t19);
         __g = t20;
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 893);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 894);
         t21 = p_g.base;
     }
     L1:;
@@ -656455,12 +656455,15 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
     sl_u8 t280;
     sl_u8 t282;
     k_i64 wasi_i_g;
-    sl_u8 t287;
-    sl_u8 s_g_15;
-    sl_u8 t289;
+    sl_u8 a_g_10;
     sl_u8 t292;
+    sl_u8 b_g_10;
+    sl_u8 t297;
+    sl_u8 s_g_15;
+    sl_u8 t299;
+    sl_u8 t304;
     sl_u8 s_g_16;
-    sl_u8 t294;
+    sl_u8 t306;
     t0.pos_g = 0;
     cur_g = t0;
     t1 = sh_cur_str_g_3032(packed_g.data, packed_g.len, &cur_g, &cc1_g);
@@ -656555,19 +656558,19 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
     if (t47 < 0 || t48 < t47 || t48 > t46) k_abort(K_E_SLICE, k_file69, 231);
     s_g.data = t45 + t47; s_g.len = t48 - t47;
     {
-        uint8_t *t297 = out_g.stk->top;
-        int64_t t298 = out_g.hdr->len;
+        uint8_t *t309 = out_g.stk->top;
+        int64_t t310 = out_g.hdr->len;
         t50 = s_g;
         int64_t t51 = t50.len;
-        k_memcpy(t297, t50.data, (size_t)((t51) * 1));
-        t297 += (t51) * 1;
-        t298 += t51;
+        k_memcpy(t309, t50.data, (size_t)((t51) * 1));
+        t309 += (t51) * 1;
+        t310 += t51;
         uint8_t t52 = 0;
-        *(uint8_t *)t297 = t52;
-        t297 += 1;
-        t298++;
-        out_g.stk->top = t297;
-        out_g.hdr->len = t298;
+        *(uint8_t *)t309 = t52;
+        t309 += 1;
+        t310++;
+        out_g.stk->top = t309;
+        out_g.hdr->len = t310;
     }
     uint8_t *t53 = packed_g.data;
     int64_t t54 = packed_g.len;
@@ -656592,8 +656595,8 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
     }
     t67 = 0;
     t68 = extra_n_g;
-    uint8_t *t299 = out_g.stk->top;
-    int64_t t300 = out_g.hdr->len;
+    uint8_t *t311 = out_g.stk->top;
+    int64_t t312 = out_g.hdr->len;
     for (k_i64 t66 = t67; t66 < t68; t66++) {
         t71 = sh_cur_str_g_3032(packed_g.data, packed_g.len, &cur_g, &e1_g);
         e0_g = t71;
@@ -656606,17 +656609,17 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         {
             t77 = s_g_2;
             int64_t t78 = t77.len;
-            k_memcpy(t299, t77.data, (size_t)((t78) * 1));
-            t299 += (t78) * 1;
-            t300 += t78;
+            k_memcpy(t311, t77.data, (size_t)((t78) * 1));
+            t311 += (t78) * 1;
+            t312 += t78;
             uint8_t t79 = 0;
-            *(uint8_t *)t299 = t79;
-            t299 += 1;
-            t300++;
+            *(uint8_t *)t311 = t79;
+            t311 += 1;
+            t312++;
         }
     }
-    out_g.stk->top = t299;
-    out_g.hdr->len = t300;
+    out_g.stk->top = t311;
+    out_g.hdr->len = t312;
     buf_g_6 = packed_g;
     cur_g_7 = &cur_g;
     {
@@ -656642,21 +656645,21 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         if (!(t91)) goto L88;
     }
     {
-        uint8_t *t301 = out_g.stk->top;
-        int64_t t302 = out_g.hdr->len;
+        uint8_t *t313 = out_g.stk->top;
+        int64_t t314 = out_g.hdr->len;
         if (shared_g) {
             t92.data = ((uint8_t *)k_str4432); t92.len = 3;
             s_g_3 = t92;
             {
                 t94 = s_g_3;
                 int64_t t95 = t94.len;
-                k_memcpy(t301, t94.data, (size_t)((t95) * 1));
-                t301 += (t95) * 1;
-                t302 += t95;
+                k_memcpy(t313, t94.data, (size_t)((t95) * 1));
+                t313 += (t95) * 1;
+                t314 += t95;
                 uint8_t t96 = 0;
-                *(uint8_t *)t301 = t96;
-                t301 += 1;
-                t302++;
+                *(uint8_t *)t313 = t96;
+                t313 += 1;
+                t314++;
             }
         }
         t97.data = ((uint8_t *)k_str4433); t97.len = 4;
@@ -656670,23 +656673,23 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         {
             t103 = prefix_g;
             int64_t t104 = t103.len;
-            k_memcpy(t301, t103.data, (size_t)((t104) * 1));
-            t301 += (t104) * 1;
-            t302 += t104;
+            k_memcpy(t313, t103.data, (size_t)((t104) * 1));
+            t313 += (t104) * 1;
+            t314 += t104;
             t105 = val_g;
             int64_t t106 = t105.len;
-            k_memcpy(t301, t105.data, (size_t)((t106) * 1));
-            t301 += (t106) * 1;
-            t302 += t106;
+            k_memcpy(t313, t105.data, (size_t)((t106) * 1));
+            t313 += (t106) * 1;
+            t314 += t106;
             uint8_t t107 = 0;
-            *(uint8_t *)t301 = t107;
-            t301 += 1;
-            t302++;
+            *(uint8_t *)t313 = t107;
+            t313 += 1;
+            t314++;
         }
         int64_t t108 = 4;
-        k_memcpy(t301, ((uint8_t *)k_str4419), (size_t)((t108) * 1));
-        t301 += (t108) * 1;
-        t302 += t108;
+        k_memcpy(t313, ((uint8_t *)k_str4419), (size_t)((t108) * 1));
+        t313 += (t108) * 1;
+        t314 += t108;
         uint8_t *t109 = packed_g.data;
         int64_t t110 = packed_g.len;
         int64_t t111 = bd0_g;
@@ -656695,22 +656698,22 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         t113.data = t109 + t111; t113.len = t112 - t111;
         t114 = t113;
         int64_t t115 = t114.len;
-        k_memcpy(t301, t114.data, (size_t)((t115) * 1));
-        t301 += (t115) * 1;
-        t302 += t115;
+        k_memcpy(t313, t114.data, (size_t)((t115) * 1));
+        t313 += (t115) * 1;
+        t314 += t115;
         uint8_t t116 = 92;
-        *(uint8_t *)t301 = t116;
-        t301 += 1;
-        t302++;
+        *(uint8_t *)t313 = t116;
+        t313 += 1;
+        t314++;
         uint8_t t117 = 0;
-        *(uint8_t *)t301 = t117;
-        t301 += 1;
-        t302++;
+        *(uint8_t *)t313 = t117;
+        t313 += 1;
+        t314++;
         if (debug_g) {
             int64_t t118 = 4;
-            k_memcpy(t301, ((uint8_t *)k_str4420), (size_t)((t118) * 1));
-            t301 += (t118) * 1;
-            t302 += t118;
+            k_memcpy(t313, ((uint8_t *)k_str4420), (size_t)((t118) * 1));
+            t313 += (t118) * 1;
+            t314 += t118;
             uint8_t *t119 = packed_g.data;
             int64_t t120 = packed_g.len;
             int64_t t121 = bd0_g;
@@ -656718,13 +656721,13 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             t123.data = t119 + t121; t123.len = t122 - t121;
             t124 = t123;
             int64_t t125 = t124.len;
-            k_memcpy(t301, t124.data, (size_t)((t125) * 1));
-            t301 += (t125) * 1;
-            t302 += t125;
+            k_memcpy(t313, t124.data, (size_t)((t125) * 1));
+            t313 += (t125) * 1;
+            t314 += t125;
             uint8_t t126 = 92;
-            *(uint8_t *)t301 = t126;
-            t301 += 1;
-            t302++;
+            *(uint8_t *)t313 = t126;
+            t313 += 1;
+            t314++;
             uint8_t *t127 = packed_g.data;
             int64_t t128 = packed_g.len;
             int64_t t129 = stem0_g;
@@ -656733,17 +656736,17 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             t131.data = t127 + t129; t131.len = t130 - t129;
             t132 = t131;
             int64_t t133 = t132.len;
-            k_memcpy(t301, t132.data, (size_t)((t133) * 1));
-            t301 += (t133) * 1;
-            t302 += t133;
+            k_memcpy(t313, t132.data, (size_t)((t133) * 1));
+            t313 += (t133) * 1;
+            t314 += t133;
             int64_t t134 = 4;
-            k_memcpy(t301, ((uint8_t *)k_str4421), (size_t)((t134) * 1));
-            t301 += (t134) * 1;
-            t302 += t134;
+            k_memcpy(t313, ((uint8_t *)k_str4421), (size_t)((t134) * 1));
+            t313 += (t134) * 1;
+            t314 += t134;
             uint8_t t135 = 0;
-            *(uint8_t *)t301 = t135;
-            t301 += 1;
-            t302++;
+            *(uint8_t *)t313 = t135;
+            t313 += 1;
+            t314++;
         }
         uint8_t *t136 = packed_g.data;
         int64_t t137 = packed_g.len;
@@ -656754,13 +656757,13 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         {
             t141 = s_g_4;
             int64_t t142 = t141.len;
-            k_memcpy(t301, t141.data, (size_t)((t142) * 1));
-            t301 += (t142) * 1;
-            t302 += t142;
+            k_memcpy(t313, t141.data, (size_t)((t142) * 1));
+            t313 += (t142) * 1;
+            t314 += t142;
             uint8_t t143 = 0;
-            *(uint8_t *)t301 = t143;
-            t301 += 1;
-            t302++;
+            *(uint8_t *)t313 = t143;
+            t313 += 1;
+            t314++;
         }
         t145 = 0;
         t146 = obj_n_g;
@@ -656776,13 +656779,13 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             {
                 t155 = s_g_5;
                 int64_t t156 = t155.len;
-                k_memcpy(t301, t155.data, (size_t)((t156) * 1));
-                t301 += (t156) * 1;
-                t302 += t156;
+                k_memcpy(t313, t155.data, (size_t)((t156) * 1));
+                t313 += (t156) * 1;
+                t314 += t156;
                 uint8_t t157 = 0;
-                *(uint8_t *)t301 = t157;
-                t301 += 1;
-                t302++;
+                *(uint8_t *)t313 = t157;
+                t313 += 1;
+                t314++;
             }
         }
         buf_g_7 = packed_g;
@@ -656815,18 +656818,18 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             {
                 t178 = prefix_g_2;
                 int64_t t179 = t178.len;
-                k_memcpy(t301, t178.data, (size_t)((t179) * 1));
-                t301 += (t179) * 1;
-                t302 += t179;
+                k_memcpy(t313, t178.data, (size_t)((t179) * 1));
+                t313 += (t179) * 1;
+                t314 += t179;
                 t180 = val_g_2;
                 int64_t t181 = t180.len;
-                k_memcpy(t301, t180.data, (size_t)((t181) * 1));
-                t301 += (t181) * 1;
-                t302 += t181;
+                k_memcpy(t313, t180.data, (size_t)((t181) * 1));
+                t313 += (t181) * 1;
+                t314 += t181;
                 uint8_t t182 = 0;
-                *(uint8_t *)t301 = t182;
-                t301 += 1;
-                t302++;
+                *(uint8_t *)t313 = t182;
+                t313 += 1;
+                t314++;
             }
         }
         uint8_t t183 = (uint8_t)((uint8_t)(!debug_g) != 0);
@@ -656852,13 +656855,13 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             {
                 t190 = s_g_6;
                 int64_t t191 = t190.len;
-                k_memcpy(t301, t190.data, (size_t)((t191) * 1));
-                t301 += (t191) * 1;
-                t302 += t191;
+                k_memcpy(t313, t190.data, (size_t)((t191) * 1));
+                t313 += (t191) * 1;
+                t314 += t191;
                 uint8_t t192 = 0;
-                *(uint8_t *)t301 = t192;
-                t301 += 1;
-                t302++;
+                *(uint8_t *)t313 = t192;
+                t313 += 1;
+                t314++;
             }
             if (debug_g) {
                 t193.data = ((uint8_t *)k_str4450); t193.len = 18;
@@ -656866,13 +656869,13 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
                 {
                     t195 = s_g_7;
                     int64_t t196 = t195.len;
-                    k_memcpy(t301, t195.data, (size_t)((t196) * 1));
-                    t301 += (t196) * 1;
-                    t302 += t196;
+                    k_memcpy(t313, t195.data, (size_t)((t196) * 1));
+                    t313 += (t196) * 1;
+                    t314 += t196;
                     uint8_t t197 = 0;
-                    *(uint8_t *)t301 = t197;
-                    t301 += 1;
-                    t302++;
+                    *(uint8_t *)t313 = t197;
+                    t313 += 1;
+                    t314++;
                 }
             }
             if (has_ltcg_g) {
@@ -656881,13 +656884,13 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
                 {
                     t200 = s_g_8;
                     int64_t t201 = t200.len;
-                    k_memcpy(t301, t200.data, (size_t)((t201) * 1));
-                    t301 += (t201) * 1;
-                    t302 += t201;
+                    k_memcpy(t313, t200.data, (size_t)((t201) * 1));
+                    t313 += (t201) * 1;
+                    t314 += t201;
                     uint8_t t202 = 0;
-                    *(uint8_t *)t301 = t202;
-                    t301 += 1;
-                    t302++;
+                    *(uint8_t *)t313 = t202;
+                    t313 += 1;
+                    t314++;
                 }
             }
             if (has_nv_g) {
@@ -656902,24 +656905,24 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
                 {
                     t209 = prefix_g_3;
                     int64_t t210 = t209.len;
-                    k_memcpy(t301, t209.data, (size_t)((t210) * 1));
-                    t301 += (t210) * 1;
-                    t302 += t210;
+                    k_memcpy(t313, t209.data, (size_t)((t210) * 1));
+                    t313 += (t210) * 1;
+                    t314 += t210;
                     t211 = val_g_3;
                     int64_t t212 = t211.len;
-                    k_memcpy(t301, t211.data, (size_t)((t212) * 1));
-                    t301 += (t212) * 1;
-                    t302 += t212;
+                    k_memcpy(t313, t211.data, (size_t)((t212) * 1));
+                    t313 += (t212) * 1;
+                    t314 += t212;
                     uint8_t t213 = 0;
-                    *(uint8_t *)t301 = t213;
-                    t301 += 1;
-                    t302++;
+                    *(uint8_t *)t313 = t213;
+                    t313 += 1;
+                    t314++;
                 }
             }
         }
         L186:;
-        out_g.stk->top = t301;
-        out_g.hdr->len = t302;
+        out_g.stk->top = t313;
+        out_g.hdr->len = t314;
     }
     goto L214;
     L88:;
@@ -656929,37 +656932,37 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
                 t215.data = ((uint8_t *)k_str4453); t215.len = 5;
                 s_g_9 = t215;
                 {
-                    uint8_t *t303 = out_g.stk->top;
-                    int64_t t304 = out_g.hdr->len;
+                    uint8_t *t315 = out_g.stk->top;
+                    int64_t t316 = out_g.hdr->len;
                     t217 = s_g_9;
                     int64_t t218 = t217.len;
-                    k_memcpy(t303, t217.data, (size_t)((t218) * 1));
-                    t303 += (t218) * 1;
-                    t304 += t218;
+                    k_memcpy(t315, t217.data, (size_t)((t218) * 1));
+                    t315 += (t218) * 1;
+                    t316 += t218;
                     uint8_t t219 = 0;
-                    *(uint8_t *)t303 = t219;
-                    t303 += 1;
-                    t304++;
-                    out_g.stk->top = t303;
-                    out_g.hdr->len = t304;
+                    *(uint8_t *)t315 = t219;
+                    t315 += 1;
+                    t316++;
+                    out_g.stk->top = t315;
+                    out_g.hdr->len = t316;
                 }
             }
             t220.data = ((uint8_t *)k_str4434); t220.len = 7;
             s_g_10 = t220;
             {
-                uint8_t *t305 = out_g.stk->top;
-                int64_t t306 = out_g.hdr->len;
+                uint8_t *t317 = out_g.stk->top;
+                int64_t t318 = out_g.hdr->len;
                 t222 = s_g_10;
                 int64_t t223 = t222.len;
-                k_memcpy(t305, t222.data, (size_t)((t223) * 1));
-                t305 += (t223) * 1;
-                t306 += t223;
+                k_memcpy(t317, t222.data, (size_t)((t223) * 1));
+                t317 += (t223) * 1;
+                t318 += t223;
                 uint8_t t224 = 0;
-                *(uint8_t *)t305 = t224;
-                t305 += 1;
-                t306++;
-                out_g.stk->top = t305;
-                out_g.hdr->len = t306;
+                *(uint8_t *)t317 = t224;
+                t317 += 1;
+                t318++;
+                out_g.stk->top = t317;
+                out_g.hdr->len = t318;
             }
         }
         uint8_t *t225 = packed_g.data;
@@ -656969,24 +656972,24 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         if (t227 < 0 || t228 < t227 || t228 > t226) k_abort(K_E_SLICE, k_file69, 289);
         s_g_11.data = t225 + t227; s_g_11.len = t228 - t227;
         {
-            uint8_t *t307 = out_g.stk->top;
-            int64_t t308 = out_g.hdr->len;
+            uint8_t *t319 = out_g.stk->top;
+            int64_t t320 = out_g.hdr->len;
             t230 = s_g_11;
             int64_t t231 = t230.len;
-            k_memcpy(t307, t230.data, (size_t)((t231) * 1));
-            t307 += (t231) * 1;
-            t308 += t231;
+            k_memcpy(t319, t230.data, (size_t)((t231) * 1));
+            t319 += (t231) * 1;
+            t320 += t231;
             uint8_t t232 = 0;
-            *(uint8_t *)t307 = t232;
-            t307 += 1;
-            t308++;
-            out_g.stk->top = t307;
-            out_g.hdr->len = t308;
+            *(uint8_t *)t319 = t232;
+            t319 += 1;
+            t320++;
+            out_g.stk->top = t319;
+            out_g.hdr->len = t320;
         }
         t234 = 0;
         t235 = obj_n_g;
-        uint8_t *t309 = out_g.stk->top;
-        int64_t t310 = out_g.hdr->len;
+        uint8_t *t321 = out_g.stk->top;
+        int64_t t322 = out_g.hdr->len;
         for (k_i64 t233 = t234; t233 < t235; t233++) {
             t238 = sh_cur_str_g_3032(packed_g.data, packed_g.len, &cur_g, &o1_g_2);
             o0_g_2 = t238;
@@ -656999,33 +657002,33 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             {
                 t244 = s_g_12;
                 int64_t t245 = t244.len;
-                k_memcpy(t309, t244.data, (size_t)((t245) * 1));
-                t309 += (t245) * 1;
-                t310 += t245;
+                k_memcpy(t321, t244.data, (size_t)((t245) * 1));
+                t321 += (t245) * 1;
+                t322 += t245;
                 uint8_t t246 = 0;
-                *(uint8_t *)t309 = t246;
-                t309 += 1;
-                t310++;
+                *(uint8_t *)t321 = t246;
+                t321 += 1;
+                t322++;
             }
         }
-        out_g.stk->top = t309;
-        out_g.hdr->len = t310;
+        out_g.stk->top = t321;
+        out_g.hdr->len = t322;
         t247.data = ((uint8_t *)k_str4426); t247.len = 2;
         s_g_13 = t247;
         {
-            uint8_t *t311 = out_g.stk->top;
-            int64_t t312 = out_g.hdr->len;
+            uint8_t *t323 = out_g.stk->top;
+            int64_t t324 = out_g.hdr->len;
             t249 = s_g_13;
             int64_t t250 = t249.len;
-            k_memcpy(t311, t249.data, (size_t)((t250) * 1));
-            t311 += (t250) * 1;
-            t312 += t250;
+            k_memcpy(t323, t249.data, (size_t)((t250) * 1));
+            t323 += (t250) * 1;
+            t324 += t250;
             uint8_t t251 = 0;
-            *(uint8_t *)t311 = t251;
-            t311 += 1;
-            t312++;
-            out_g.stk->top = t311;
-            out_g.hdr->len = t312;
+            *(uint8_t *)t323 = t251;
+            t323 += 1;
+            t324++;
+            out_g.stk->top = t323;
+            out_g.hdr->len = t324;
         }
         uint8_t *t252 = packed_g.data;
         int64_t t253 = packed_g.len;
@@ -657034,19 +657037,19 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         if (t254 < 0 || t255 < t254 || t255 > t253) k_abort(K_E_SLICE, k_file69, 295);
         s_g_14.data = t252 + t254; s_g_14.len = t255 - t254;
         {
-            uint8_t *t313 = out_g.stk->top;
-            int64_t t314 = out_g.hdr->len;
+            uint8_t *t325 = out_g.stk->top;
+            int64_t t326 = out_g.hdr->len;
             t257 = s_g_14;
             int64_t t258 = t257.len;
-            k_memcpy(t313, t257.data, (size_t)((t258) * 1));
-            t313 += (t258) * 1;
-            t314 += t258;
+            k_memcpy(t325, t257.data, (size_t)((t258) * 1));
+            t325 += (t258) * 1;
+            t326 += t258;
             uint8_t t259 = 0;
-            *(uint8_t *)t313 = t259;
-            t313 += 1;
-            t314++;
-            out_g.stk->top = t313;
-            out_g.hdr->len = t314;
+            *(uint8_t *)t325 = t259;
+            t325 += 1;
+            t326++;
+            out_g.stk->top = t325;
+            out_g.hdr->len = t326;
         }
         buf_g_8 = packed_g;
         cur_g_9 = &cur_g;
@@ -657064,8 +657067,8 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
         }
         t269 = 0;
         t270 = rsp_n_g_2;
-        uint8_t *t315 = out_g.stk->top;
-        int64_t t316 = out_g.hdr->len;
+        uint8_t *t327 = out_g.stk->top;
+        int64_t t328 = out_g.hdr->len;
         for (k_i64 t268 = t269; t268 < t270; t268++) {
             t273 = sh_cur_str_g_3032(packed_g.data, packed_g.len, &cur_g, &r1_g_2);
             r0_g_2 = t273;
@@ -657080,72 +657083,104 @@ static void sh_build_link_argv_g_4439(void *packed_g_data, int64_t packed_g_len,
             {
                 t280 = prefix_g_4;
                 int64_t t281 = t280.len;
-                k_memcpy(t315, t280.data, (size_t)((t281) * 1));
-                t315 += (t281) * 1;
-                t316 += t281;
+                k_memcpy(t327, t280.data, (size_t)((t281) * 1));
+                t327 += (t281) * 1;
+                t328 += t281;
                 t282 = val_g_4;
                 int64_t t283 = t282.len;
-                k_memcpy(t315, t282.data, (size_t)((t283) * 1));
-                t315 += (t283) * 1;
-                t316 += t283;
+                k_memcpy(t327, t282.data, (size_t)((t283) * 1));
+                t327 += (t283) * 1;
+                t328 += t283;
                 uint8_t t284 = 0;
-                *(uint8_t *)t315 = t284;
-                t315 += 1;
-                t316++;
+                *(uint8_t *)t327 = t284;
+                t327 += 1;
+                t328++;
             }
         }
-        out_g.stk->top = t315;
-        out_g.hdr->len = t316;
+        out_g.stk->top = t327;
+        out_g.hdr->len = t328;
         if (wasi_g) {
             wasi_i_g = 1;
         } else {
             wasi_i_g = 0;
         }
         sh_build_system_libs_g_4416(style_g.data, style_g.len, wasi_i_g, host_os_g, out_g.hdr, out_g.stk);
-        if (!((uint8_t)((k_i64)((k_i64)(host_os_g)) == (k_i64)(2)))) goto L285;
-        if (coverage_g) goto L286;
-        if (!(inst_rt_g)) goto L285;
-        L286:;
-        if (wasi_g) goto L285;
-        {
-            if (has_lld_g) {
-                t287.data = ((uint8_t *)k_str4454); t287.len = 12;
-                s_g_15 = t287;
-                {
-                    uint8_t *t317 = out_g.stk->top;
-                    int64_t t318 = out_g.hdr->len;
-                    t289 = s_g_15;
-                    int64_t t290 = t289.len;
-                    k_memcpy(t317, t289.data, (size_t)((t290) * 1));
-                    t317 += (t290) * 1;
-                    t318 += t290;
-                    uint8_t t291 = 0;
-                    *(uint8_t *)t317 = t291;
-                    t317 += 1;
-                    t318++;
-                    out_g.stk->top = t317;
-                    out_g.hdr->len = t318;
-                }
-            }
-            t292.data = ((uint8_t *)k_str4455); t292.len = 19;
-            s_g_16 = t292;
+        uint8_t t285 = (uint8_t)(lto_g != 0);
+        if (t285) {
+            t285 = (uint8_t)((uint8_t)(!debug_g) != 0);
+        }
+        uint8_t t286 = (uint8_t)(t285 != 0);
+        if (t286) {
+            uint8_t t287;
+            uint8_t *t288 = packed_g.data;
+            int64_t t289 = packed_g.len;
+            int64_t t290 = nm0_g;
+            int64_t t291 = nm1_g;
+            a_g_10.data = t288 + t290; a_g_10.len = t291 - t290;
+            t292.data = ((uint8_t *)k_str4028); t292.len = 5;
+            b_g_10 = t292;
             {
-                uint8_t *t319 = out_g.stk->top;
-                int64_t t320 = out_g.hdr->len;
-                t294 = s_g_16;
-                int64_t t295 = t294.len;
-                k_memcpy(t319, t294.data, (size_t)((t295) * 1));
-                t319 += (t295) * 1;
-                t320 += t295;
-                uint8_t t296 = 0;
-                *(uint8_t *)t319 = t296;
-                t319 += 1;
-                t320++;
-                out_g.stk->top = t319;
-                out_g.hdr->len = t320;
+                uint8_t t294 = a_g_10.len == b_g_10.len;
+                if (t294) {
+                    t294 = k_memeq(a_g_10.data, b_g_10.data, (size_t)((a_g_10.len) * 1));
+                }
+                t287 = t294;
+            }
+            t286 = (uint8_t)(t287 != 0);
+        }
+        uint8_t clang_lto_g = t286;
+        if (!((uint8_t)((k_i64)((k_i64)(host_os_g)) == (k_i64)(2)))) goto L295;
+        if (wasi_g) goto L295;
+        if (!(has_lld_g)) goto L295;
+        if (coverage_g) goto L296;
+        if (inst_rt_g) goto L296;
+        if (!(clang_lto_g)) goto L295;
+        L296:;
+        {
+            t297.data = ((uint8_t *)k_str4454); t297.len = 12;
+            s_g_15 = t297;
+            {
+                uint8_t *t329 = out_g.stk->top;
+                int64_t t330 = out_g.hdr->len;
+                t299 = s_g_15;
+                int64_t t300 = t299.len;
+                k_memcpy(t329, t299.data, (size_t)((t300) * 1));
+                t329 += (t300) * 1;
+                t330 += t300;
+                uint8_t t301 = 0;
+                *(uint8_t *)t329 = t301;
+                t329 += 1;
+                t330++;
+                out_g.stk->top = t329;
+                out_g.hdr->len = t330;
             }
         }
-        L285:;
+        L295:;
+        if (!((uint8_t)((k_i64)((k_i64)(host_os_g)) == (k_i64)(2)))) goto L302;
+        if (coverage_g) goto L303;
+        if (!(inst_rt_g)) goto L302;
+        L303:;
+        if (wasi_g) goto L302;
+        {
+            t304.data = ((uint8_t *)k_str4455); t304.len = 19;
+            s_g_16 = t304;
+            {
+                uint8_t *t331 = out_g.stk->top;
+                int64_t t332 = out_g.hdr->len;
+                t306 = s_g_16;
+                int64_t t307 = t306.len;
+                k_memcpy(t331, t306.data, (size_t)((t307) * 1));
+                t331 += (t307) * 1;
+                t332 += t307;
+                uint8_t t308 = 0;
+                *(uint8_t *)t331 = t308;
+                t331 += 1;
+                t332++;
+                out_g.stk->top = t331;
+                out_g.hdr->len = t332;
+            }
+        }
+        L302:;
     }
     L214:;
     return;
@@ -657333,7 +657368,7 @@ static uint8_t bd_pending_publish_sidecars_g(void *exe_g_data, int64_t exe_g_len
             int64_t t19 = (entries_g.len);
             int64_t t20 = pos_g;
             int64_t t21 = end_g;
-            if (t20 < 0 || t21 > t19) k_abort(K_E_SLICE, k_file56, 633);
+            if (t20 < 0 || t21 > t19) k_abort(K_E_SLICE, k_file56, 634);
             name_g.data = (uint8_t *)(t18) + t20; name_g.len = t21 - t20;
             a_g = name_g;
             b_g = out_name_g;
@@ -657485,7 +657520,7 @@ static uint8_t bd_pending_publish_sidecars_g(void *exe_g_data, int64_t exe_g_len
                         }
                     }
                     if ((uint8_t)((k_i64)((k_i64)(ex_rc_g)) == (k_i64)(1))) {
-                        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 645);
+                        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 646);
                         K_STACK(k_sp + 3)->top = ren_err_g.base;
                         K_STACK(k_sp + 2)->top = dest_g.base;
                         K_STACK(k_sp + 1)->top = sidecar_g.base;
@@ -657918,7 +657953,7 @@ static uint8_t bd_pending_publish_sidecars_g(void *exe_g_data, int64_t exe_g_len
             }
             L22:;
         }
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 705);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 706);
         L11:;
     }
     L10:;
@@ -658281,7 +658316,7 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
         int64_t t55 = (hp_out_g.len);
         int64_t t56 = hp_g;
         int64_t t57 = he_g;
-        if (t57 < t56 || t57 > t55) k_abort(K_E_SLICE, k_file56, 915);
+        if (t57 < t56 || t57 > t55) k_abort(K_E_SLICE, k_file56, 916);
         t58.data = (uint8_t *)(t54) + t56; t58.len = t57 - t56;
         t59.hdr = (k_rhdr *)&abs_g; t59.stk = K_STACK(k_sp + 4);
         K_STACK(k_sp + 4)->top = t298;
@@ -658325,7 +658360,7 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
         *(uint8_t *)t296 = t75;
         t296 += 1;
         raw_files_g.len++;
-        hp_g = k_add_i64((k_i64)(he_g), 1, k_file56, 919);
+        hp_g = k_add_i64((k_i64)(he_g), 1, k_file56, 920);
         t298 = abs_g.base;
     }
     L46:;
@@ -658516,12 +658551,12 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
             goto L122;
         }
         if ((uint8_t)((k_i64)((k_i64)(le_g)) > (k_i64)(lp_g))) {
-            uint8_t tag_g = (*(uint8_t *)(((lp_out_g.base) + K_IDX((int64_t)(lp_g), (lp_out_g.len), k_file56, 939) * 1)));
+            uint8_t tag_g = (*(uint8_t *)(((lp_out_g.base) + K_IDX((int64_t)(lp_g), (lp_out_g.len), k_file56, 940) * 1)));
             uint8_t *t130 = (lp_out_g.base);
             int64_t t131 = (lp_out_g.len);
-            int64_t t132 = k_add_i64((k_i64)(lp_g), 1, k_file56, 940);
+            int64_t t132 = k_add_i64((k_i64)(lp_g), 1, k_file56, 941);
             int64_t t133 = le_g;
-            if (t133 > t131) k_abort(K_E_SLICE, k_file56, 940);
+            if (t133 > t131) k_abort(K_E_SLICE, k_file56, 941);
             p_g.data = (uint8_t *)(t130) + t132; p_g.len = t133 - t132;
             if ((uint8_t)((uint8_t)((uint8_t)(tag_g)) == (uint8_t)(73))) {
                 abs_g_2.base = K_STACK(k_sp + 9)->top; abs_g_2.len = 0;
@@ -658635,7 +658670,7 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
                 K_STACK(k_sp + 9)->top = abs_g_3.base;
             }
         }
-        lp_g = k_add_i64((k_i64)(le_g), 1, k_file56, 961);
+        lp_g = k_add_i64((k_i64)(le_g), 1, k_file56, 962);
     }
     L122:;
     if ((uint8_t)(!found_g)) {
@@ -658674,7 +658709,7 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
         int64_t t185 = base_inputs_nul_g.len;
         int64_t t186 = 0;
         int64_t t187 = first_nul_g;
-        if (t187 > t185) k_abort(K_E_SLICE, k_file56, 969);
+        if (t187 > t185) k_abort(K_E_SLICE, k_file56, 970);
         output_abs_g.data = t184 + t186; output_abs_g.len = t187 - t186;
     } else {
         t188.data = ((uint8_t *)k_str15); t188.len = 0;
@@ -658730,9 +658765,9 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
         int64_t t207 = (files_g.len);
         int64_t t208 = fp_g;
         int64_t t209 = fe_g;
-        if (t209 < t208 || t209 > t207) k_abort(K_E_SLICE, k_file56, 981);
+        if (t209 < t208 || t209 > t207) k_abort(K_E_SLICE, k_file56, 982);
         path_g_3.data = (uint8_t *)(t206) + t208; path_g_3.len = t209 - t208;
-        fp_g = k_add_i64((k_i64)(fe_g), 1, k_file56, 982);
+        fp_g = k_add_i64((k_i64)(fe_g), 1, k_file56, 983);
         id_g.base = t303; id_g.len = 0;
         id_g.len = 0;
         a_g_2 = path_g_3;
@@ -658863,7 +658898,7 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
             int64_t t243 = path_g_3.len;
             int64_t t244 = (sdk_g.len);
             int64_t t245 = (path_g_3.len);
-            if (t245 < t244) k_abort(K_E_SLICE, k_file56, 992);
+            if (t245 < t244) k_abort(K_E_SLICE, k_file56, 993);
             t246.data = t242 + t244; t246.len = t245 - t244;
             t247 = t246;
             int64_t t248 = t247.len;
@@ -658902,7 +658937,7 @@ static void bd_ec_save_g(void *dir_g_data, int64_t dir_g_len, void *key_g_data, 
                 int64_t t264 = path_g_3.len;
                 int64_t t265 = (tc_dir_g.len);
                 int64_t t266 = (path_g_3.len);
-                if (t266 < t265) k_abort(K_E_SLICE, k_file56, 995);
+                if (t266 < t265) k_abort(K_E_SLICE, k_file56, 996);
                 t267.data = t263 + t265; t267.len = t266 - t265;
                 t268 = t267;
                 int64_t t269 = t268.len;
@@ -758588,7 +758623,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
     uint8_t *t1909 = K_STACK(k_sp + 15)->top;
     uint8_t *t1910 = K_STACK(k_sp + 16)->top;
     (*lease_handle_out_g) = -1;
-    p_g = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g), (K_GL->g_pl_pkgs_g.len), k_file56, 1830) * 267)));
+    p_g = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g), (K_GL->g_pl_pkgs_g.len), k_file56, 1831) * 267)));
     sp_g = p_g.name_g;
     {
         uint8_t *t1 = (K_GL->g_pl_str_g.base);
@@ -758722,7 +758757,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         t58 = ((K_GL->g_pl_srcs_g.len));
         for (k_i64 i_g = t57; i_g < t58; i_g++) {
             t61 = i_g;
-            if ((uint8_t)(!((k_i64)((k_i64)((*(PlSource_g *)(((K_GL->g_pl_srcs_g.base) + K_IDX((int64_t)(t61), (K_GL->g_pl_srcs_g.len), k_file56, 1312) * 40))).pkg_g)) == (k_i64)(0)))) {
+            if ((uint8_t)(!((k_i64)((k_i64)((*(PlSource_g *)(((K_GL->g_pl_srcs_g.base) + K_IDX((int64_t)(t61), (K_GL->g_pl_srcs_g.len), k_file56, 1313) * 40))).pkg_g)) == (k_i64)(0)))) {
                 goto L60;
             }
             t63 = i_g;
@@ -758771,7 +758806,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         int64_t t86 = (externs_nul_g.len);
         int64_t t87 = ep_g;
         int64_t t88 = ee_g;
-        if (t88 < t87 || t88 > t86) k_abort(K_E_SLICE, k_file56, 1852);
+        if (t88 < t87 || t88 > t86) k_abort(K_E_SLICE, k_file56, 1853);
         t89.data = (uint8_t *)(t85) + t87; t89.len = t88 - t87;
         t90 = t89;
         int64_t t91 = t90.len;
@@ -758782,7 +758817,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         *(uint8_t *)t1911 = t92;
         t1911 += 1;
         externtext_g.len++;
-        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 1854);
+        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 1855);
     }
     L77:;
     K_STACK(k_sp + 4)->top = t1911;
@@ -758810,7 +758845,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         uint8_t debug_g = opts_g.debug_g;
         {
             uint8_t *t1912 = K_STACK(k_sp + 6)->top;
-            p_g_2 = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g_3), (K_GL->g_pl_pkgs_g.len), k_file56, 1279) * 267)));
+            p_g_2 = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g_3), (K_GL->g_pl_pkgs_g.len), k_file56, 1280) * 267)));
             if ((uint8_t)((k_i64)((k_i64)(pkg_g_3)) == (k_i64)(0))) {
                 t105 = ((k_rref){ (k_rhdr *)&dir_g, K_STACK(k_sp + 6) });
                 K_STACK(k_sp + 6)->top = t1912;
@@ -759176,9 +759211,9 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
             int64_t t247 = csrcs_g.len;
             int64_t t248 = sp_g_11;
             int64_t t249 = se_g;
-            if (t249 < t248 || t249 > t247) k_abort(K_E_SLICE, k_file56, 1901);
+            if (t249 < t248 || t249 > t247) k_abort(K_E_SLICE, k_file56, 1902);
             src_g.data = t246 + t248; src_g.len = t249 - t248;
-            sp_g_11 = k_add_i64((k_i64)(se_g), 1, k_file56, 1902);
+            sp_g_11 = k_add_i64((k_i64)(se_g), 1, k_file56, 1903);
             uint8_t *t250 = (dir_g.base);
             int64_t t251 = (dir_g.len);
             int64_t t252 = 0;
@@ -760462,7 +760497,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         int64_t t787 = cincs_g.len;
         int64_t t788 = ip_g;
         int64_t t789 = ie_g;
-        if (t789 < t788 || t789 > t787) k_abort(K_E_SLICE, k_file56, 2012);
+        if (t789 < t788 || t789 > t787) k_abort(K_E_SLICE, k_file56, 2013);
         t790.data = t786 + t788; t790.len = t789 - t788;
         t791 = t790;
         int64_t t792 = t791.len;
@@ -760473,7 +760508,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         *(uint8_t *)t1910 = t793;
         t1910 += 1;
         flags_nul_g.len++;
-        ip_g = k_add_i64((k_i64)(ie_g), 1, k_file56, 2013);
+        ip_g = k_add_i64((k_i64)(ie_g), 1, k_file56, 2014);
     }
     L781:;
     t794 = ipfx_g;
@@ -760521,7 +760556,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         int64_t t815 = cdefs_g.len;
         int64_t t816 = ip_g;
         int64_t t817 = ie_g_2;
-        if (t817 < t816 || t817 > t815) k_abort(K_E_SLICE, k_file56, 2021);
+        if (t817 < t816 || t817 > t815) k_abort(K_E_SLICE, k_file56, 2022);
         t818.data = t814 + t816; t818.len = t817 - t816;
         t819 = t818;
         int64_t t820 = t819.len;
@@ -760532,7 +760567,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         *(uint8_t *)t1910 = t821;
         t1910 += 1;
         flags_nul_g.len++;
-        ip_g = k_add_i64((k_i64)(ie_g_2), 1, k_file56, 2022);
+        ip_g = k_add_i64((k_i64)(ie_g_2), 1, k_file56, 2023);
     }
     L809:;
     if (is_msvc_g) {
@@ -760607,9 +760642,9 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         int64_t t847 = csrcs_g_2.len;
         int64_t t848 = sp_g_17;
         int64_t t849 = se_g_2;
-        if (t849 < t848 || t849 > t847) k_abort(K_E_SLICE, k_file56, 2035);
+        if (t849 < t848 || t849 > t847) k_abort(K_E_SLICE, k_file56, 2036);
         src_g_2.data = t846 + t848; src_g_2.len = t849 - t848;
-        sp_g_17 = k_add_i64((k_i64)(se_g_2), 1, k_file56, 2036);
+        sp_g_17 = k_add_i64((k_i64)(se_g_2), 1, k_file56, 2037);
         base_g.base = t1923; base_g.len = 0;
         base_g.len = 0;
         uint8_t *t850 = (dir_g.base);
@@ -761983,7 +762018,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
                     int64_t t1308 = (raw_deps_g.len);
                     int64_t t1309 = pos_g_3;
                     int64_t t1310 = end_g_4;
-                    if (t1310 < t1309 || t1310 > t1308) k_abort(K_E_SLICE, k_file56, 1709);
+                    if (t1310 < t1309 || t1310 > t1308) k_abort(K_E_SLICE, k_file56, 1710);
                     t1311.data = (uint8_t *)(t1307) + t1309; t1311.len = t1310 - t1309;
                     t1312.hdr = (k_rhdr *)&a_g_12; t1312.stk = K_STACK(k_sp + 25);
                     K_STACK(k_sp + 25)->top = t1930;
@@ -762003,7 +762038,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
                     *(uint8_t *)t1929 = t1320;
                     t1929 += 1;
                     abs_deps_g.len++;
-                    pos_g_3 = k_add_i64((k_i64)(end_g_4), 1, k_file56, 1712);
+                    pos_g_3 = k_add_i64((k_i64)(end_g_4), 1, k_file56, 1713);
                     t1930 = a_g_12.base;
                 }
                 L1299:;
@@ -762129,9 +762164,9 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
                     int64_t t1374 = (sorted_g.len);
                     int64_t t1375 = pos_g_3;
                     int64_t t1376 = end_g_6;
-                    if (t1376 < t1375 || t1376 > t1374) k_abort(K_E_SLICE, k_file56, 1726);
+                    if (t1376 < t1375 || t1376 > t1374) k_abort(K_E_SLICE, k_file56, 1727);
                     d_g.data = (uint8_t *)(t1373) + t1375; d_g.len = t1376 - t1375;
-                    pos_g_3 = k_add_i64((k_i64)(end_g_6), 1, k_file56, 1727);
+                    pos_g_3 = k_add_i64((k_i64)(end_g_6), 1, k_file56, 1728);
                     t1377.hdr = (k_rhdr *)&text_g_5; t1377.stk = K_STACK(k_sp + 27);
                     K_STACK(k_sp + 27)->top = t1932;
                     sh_append_i64_g_516(t1377.hdr, t1377.stk, (d_g.len));
@@ -762399,7 +762434,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         int64_t t1436 = clibs_g.len;
         int64_t t1437 = ip_g;
         int64_t t1438 = ie_g_3;
-        if (t1438 < t1437 || t1438 > t1436) k_abort(K_E_SLICE, k_file56, 2066);
+        if (t1438 < t1437 || t1438 > t1436) k_abort(K_E_SLICE, k_file56, 2067);
         lib_g.data = t1435 + t1437; lib_g.len = t1438 - t1437;
         {
             a_g_15 = style_g_3;
@@ -762442,7 +762477,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         *(uint8_t *)t1934 = t1451;
         t1934 += 1;
         libs_nul_g.len++;
-        ip_g = k_add_i64((k_i64)(ie_g_3), 1, k_file56, 2068);
+        ip_g = k_add_i64((k_i64)(ie_g_3), 1, k_file56, 2069);
     }
     L1432:;
     K_STACK(k_sp + 18)->top = t1934;
@@ -762472,7 +762507,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
             int64_t t1463 = (objects_nul_g.len);
             int64_t t1464 = op_g;
             int64_t t1465 = oe_g;
-            if (t1465 < t1464 || t1465 > t1463) k_abort(K_E_SLICE, k_file56, 2077);
+            if (t1465 < t1464 || t1465 > t1463) k_abort(K_E_SLICE, k_file56, 2078);
             path_g_8.data = (uint8_t *)(t1462) + t1464; path_g_8.len = t1465 - t1464;
             {
                 t1467 = 0;
@@ -762497,7 +762532,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
             int64_t t1475 = (objects_nul_g.len);
             int64_t t1476 = op_g;
             int64_t t1477 = oe_g;
-            if (t1477 < t1476 || t1477 > t1475) k_abort(K_E_SLICE, k_file56, 2078);
+            if (t1477 < t1476 || t1477 > t1475) k_abort(K_E_SLICE, k_file56, 2079);
             t1478.data = (uint8_t *)(t1474) + t1476; t1478.len = t1477 - t1476;
             t1479 = t1478;
             int64_t t1480 = t1479.len;
@@ -762509,7 +762544,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         k_memcpy(t1935, ((uint8_t *)k_str4171), (size_t)((t1481) * 1));
         t1935 += (t1481) * 1;
         rsp_g.len += t1481;
-        op_g = k_add_i64((k_i64)(oe_g), 1, k_file56, 2080);
+        op_g = k_add_i64((k_i64)(oe_g), 1, k_file56, 2081);
     }
     L1452:;
     K_STACK(k_sp + 19)->top = t1935;
@@ -762531,7 +762566,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         int64_t t1491 = (libs_nul_g.len);
         int64_t t1492 = op_g;
         int64_t t1493 = oe_g_2;
-        if (t1493 < t1492 || t1493 > t1491) k_abort(K_E_SLICE, k_file56, 2086);
+        if (t1493 < t1492 || t1493 > t1491) k_abort(K_E_SLICE, k_file56, 2087);
         t1494.data = (uint8_t *)(t1490) + t1492; t1494.len = t1493 - t1492;
         t1495 = t1494;
         int64_t t1496 = t1495.len;
@@ -762542,7 +762577,7 @@ static k_i64 sh_build_native_part_g(k_i64 pkg_g, void *rootfile_g_data, int64_t 
         *(uint8_t *)t1936 = t1497;
         t1936 += 1;
         rsp_g.len++;
-        op_g = k_add_i64((k_i64)(oe_g_2), 1, k_file56, 2088);
+        op_g = k_add_i64((k_i64)(oe_g_2), 1, k_file56, 2089);
     }
     L1482:;
     K_STACK(k_sp + 19)->top = t1936;
@@ -763952,7 +763987,7 @@ static void bd_locked_native_entry_g(k_i64 pkg_g, ShTc_g tc_g, void *tc_str_g_da
     k_i64 t391;
     sl_u8 t398;
     uint8_t *t399 = K_STACK(k_sp + 1)->top;
-    p_g = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g), (K_GL->g_pl_pkgs_g.len), k_file56, 1348) * 267)));
+    p_g = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g), (K_GL->g_pl_pkgs_g.len), k_file56, 1349) * 267)));
     if ((uint8_t)((k_i64)((k_i64)(p_g.revision_g.len_g)) == (k_i64)(0))) {
         K_STACK(k_sp + 1)->top = t399;
         return;
@@ -764169,9 +764204,9 @@ static void bd_locked_native_entry_g(k_i64 pkg_g, ShTc_g tc_g, void *tc_str_g_da
         int64_t t107 = lib_envs_g.len;
         int64_t t108 = ep_g;
         int64_t t109 = ee_g;
-        if (t109 < t108 || t109 > t107) k_abort(K_E_SLICE, k_file56, 1376);
+        if (t109 < t108 || t109 > t107) k_abort(K_E_SLICE, k_file56, 1377);
         name_g.data = t106 + t108; name_g.len = t109 - t108;
-        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 1377);
+        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 1378);
         t110 = name_g;
         int64_t t111 = t110.len;
         k_memcpy(t399, t110.data, (size_t)((t111) * 1));
@@ -764229,9 +764264,9 @@ static void bd_locked_native_entry_g(k_i64 pkg_g, ShTc_g tc_g, void *tc_str_g_da
         int64_t t134 = csrcs_g.len;
         int64_t t135 = sp_g_8;
         int64_t t136 = se_g;
-        if (t136 < t135 || t136 > t134) k_abort(K_E_SLICE, k_file56, 1388);
+        if (t136 < t135 || t136 > t134) k_abort(K_E_SLICE, k_file56, 1389);
         path_g.data = t133 + t135; path_g.len = t136 - t135;
-        sp_g_8 = k_add_i64((k_i64)(se_g), 1, k_file56, 1389);
+        sp_g_8 = k_add_i64((k_i64)(se_g), 1, k_file56, 1390);
         t137 = path_g;
         int64_t t138 = t137.len;
         k_memcpy(t399, t137.data, (size_t)((t138) * 1));
@@ -764398,9 +764433,9 @@ static void bd_locked_native_entry_g(k_i64 pkg_g, ShTc_g tc_g, void *tc_str_g_da
         int64_t t192 = chdrs_g.len;
         int64_t t193 = sp_g_8;
         int64_t t194 = se_g_2;
-        if (t194 < t193 || t194 > t192) k_abort(K_E_SLICE, k_file56, 1400);
+        if (t194 < t193 || t194 > t192) k_abort(K_E_SLICE, k_file56, 1401);
         path_g_3.data = t191 + t193; path_g_3.len = t194 - t193;
-        sp_g_8 = k_add_i64((k_i64)(se_g_2), 1, k_file56, 1401);
+        sp_g_8 = k_add_i64((k_i64)(se_g_2), 1, k_file56, 1402);
         t195 = path_g_3;
         int64_t t196 = t195.len;
         k_memcpy(t399, t195.data, (size_t)((t196) * 1));
@@ -764852,9 +764887,9 @@ static void bd_locked_native_entry_g(k_i64 pkg_g, ShTc_g tc_g, void *tc_str_g_da
             int64_t t358 = cm_envs_g.len;
             int64_t t359 = ep_g;
             int64_t t360 = ee_g_2;
-            if (t360 < t359 || t360 > t358) k_abort(K_E_SLICE, k_file56, 1430);
+            if (t360 < t359 || t360 > t358) k_abort(K_E_SLICE, k_file56, 1431);
             name_g_2.data = t357 + t359; name_g_2.len = t360 - t359;
-            ep_g = k_add_i64((k_i64)(ee_g_2), 1, k_file56, 1431);
+            ep_g = k_add_i64((k_i64)(ee_g_2), 1, k_file56, 1432);
             t361 = name_g_2;
             int64_t t362 = t361.len;
             k_memcpy(t399, t361.data, (size_t)((t362) * 1));
@@ -764923,7 +764958,7 @@ static void bd_locked_native_entry_g(k_i64 pkg_g, ShTc_g tc_g, void *tc_str_g_da
     out_g.stk->top += (t389) * 1;
     out_g.hdr->len += t389;
     if (!((uint8_t)((k_i64)((k_i64)(((out_g.hdr->len)))) > (k_i64)(0)))) goto L390;
-    t391 = k_sub_i64((k_i64)(((out_g.hdr->len))), 1, k_file56, 1440);
+    t391 = k_sub_i64((k_i64)(((out_g.hdr->len))), 1, k_file56, 1441);
     if (!((uint8_t)(!((uint8_t)((uint8_t)((*(uint8_t *)(((out_g.hdr->base) + t391 * 1))))) == (uint8_t)(47))))) goto L390;
     {
         uint8_t t392 = 47;
@@ -765224,9 +765259,9 @@ static void bd_append_toolchain_identity_g(k_rhdr *input_g_hdr, k_stack *input_g
         int64_t t80 = env_names_g.len;
         int64_t t81 = pos_g;
         int64_t t82 = end_g;
-        if (t82 < t81 || t82 > t80) k_abort(K_E_SLICE, k_file56, 399);
+        if (t82 < t81 || t82 > t80) k_abort(K_E_SLICE, k_file56, 400);
         name_g.data = t79 + t81; name_g.len = t82 - t81;
-        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 400);
+        pos_g = k_add_i64((k_i64)(end_g), 1, k_file56, 401);
         val_g.base = K_STACK(k_sp + 3)->top; val_g.len = 0;
         val_g.len = 0;
         uint8_t has_g;
@@ -765954,7 +765989,7 @@ static K_NOINLINE k_i64 bd_build_cmake_part_g(k_i64 pkg_g, ShTc_g tc_g, void *tc
     uint8_t *t798 = K_STACK(k_sp + 17)->top;
     uint8_t *t799 = K_STACK(k_sp + 18)->top;
     uint8_t *t800 = K_STACK(k_sp + 19)->top;
-    p_g = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g), (K_GL->g_pl_pkgs_g.len), k_file56, 1463) * 267)));
+    p_g = (*(PlPkg_g *)(((K_GL->g_pl_pkgs_g.base) + K_IDX((int64_t)(pkg_g), (K_GL->g_pl_pkgs_g.len), k_file56, 1464) * 267)));
     sp_g = p_g.name_g;
     {
         uint8_t *t1 = (K_GL->g_pl_str_g.base);
@@ -767061,7 +767096,7 @@ static K_NOINLINE k_i64 bd_build_cmake_part_g(k_i64 pkg_g, ShTc_g tc_g, void *tc
         int64_t t442 = cm_opts_g.len;
         int64_t t443 = op_g;
         int64_t t444 = oe_g;
-        if (t444 < t443 || t444 > t442) k_abort(K_E_SLICE, k_file56, 1585);
+        if (t444 < t443 || t444 > t442) k_abort(K_E_SLICE, k_file56, 1586);
         t445.data = t441 + t443; t445.len = t444 - t443;
         t446 = t445;
         int64_t t447 = t446.len;
@@ -767072,7 +767107,7 @@ static K_NOINLINE k_i64 bd_build_cmake_part_g(k_i64 pkg_g, ShTc_g tc_g, void *tc
         *(uint8_t *)t796 = t448;
         t796 += 1;
         argv_g.len++;
-        op_g = k_add_i64((k_i64)(oe_g), 1, k_file56, 1586);
+        op_g = k_add_i64((k_i64)(oe_g), 1, k_file56, 1587);
     }
     L437:;
     if (opts_g.offline_g) {
@@ -767117,7 +767152,7 @@ static K_NOINLINE k_i64 bd_build_cmake_part_g(k_i64 pkg_g, ShTc_g tc_g, void *tc
         int64_t t467 = (argv_g.len);
         int64_t t468 = ap_g;
         int64_t t469 = ae_g;
-        if (t469 < t468 || t469 > t467) k_abort(K_E_SLICE, k_file56, 1597);
+        if (t469 < t468 || t469 > t467) k_abort(K_E_SLICE, k_file56, 1598);
         t470.data = (uint8_t *)(t466) + t468; t470.len = t469 - t468;
         t471 = t470;
         int64_t t472 = t471.len;
@@ -767128,7 +767163,7 @@ static K_NOINLINE k_i64 bd_build_cmake_part_g(k_i64 pkg_g, ShTc_g tc_g, void *tc
         *(uint8_t *)t806 = t473;
         t806 += 1;
         argvtext_g.len++;
-        ap_g = k_add_i64((k_i64)(ae_g), 1, k_file56, 1599);
+        ap_g = k_add_i64((k_i64)(ae_g), 1, k_file56, 1600);
     }
     L458:;
     K_STACK(k_sp + 15)->top = t806;
@@ -767997,9 +768032,9 @@ static K_NOINLINE k_i64 bd_build_cmake_part_g(k_i64 pkg_g, ShTc_g tc_g, void *tc
         int64_t t754 = (closure_g.len);
         int64_t t755 = cp_g;
         int64_t t756 = ce_g;
-        if (t756 < t755 || t756 > t754) k_abort(K_E_SLICE, k_file56, 1644);
+        if (t756 < t755 || t756 > t754) k_abort(K_E_SLICE, k_file56, 1645);
         item_g.data = (uint8_t *)(t753) + t755; item_g.len = t756 - t755;
-        cp_g = k_add_i64((k_i64)(ce_g), 1, k_file56, 1645);
+        cp_g = k_add_i64((k_i64)(ce_g), 1, k_file56, 1646);
         if (is_msvc_g) {
             t757 = sh_find_byte_g_9(item_g.data, item_g.len, 0, 32);
             if ((uint8_t)((k_i64)((k_i64)(t757)) >= (k_i64)(0))) {
@@ -769102,7 +769137,7 @@ static k_i64 sh_build_executable_g(void *rootfile_g_data, int64_t rootfile_g_len
                 int64_t t260 = rnames_g.len;
                 int64_t t261 = rp_g;
                 int64_t t262 = re_g;
-                if (t262 < t261 || t262 > t260) k_abort(K_E_SLICE, k_file56, 1109);
+                if (t262 < t261 || t262 > t260) k_abort(K_E_SLICE, k_file56, 1110);
                 t263.data = t259 + t261; t263.len = t262 - t261;
                 t264 = t263;
                 int64_t t265 = t264.len;
@@ -769132,7 +769167,7 @@ static k_i64 sh_build_executable_g(void *rootfile_g_data, int64_t rootfile_g_len
                     goto L253;
                 }
                 L266:;
-                rp_g = k_add_i64((k_i64)(re_g), 1, k_file56, 1114);
+                rp_g = k_add_i64((k_i64)(re_g), 1, k_file56, 1115);
                 t643 = p_g.base;
             }
             L253:;
@@ -770328,7 +770363,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
         int64_t t36 = bad_envs_g.len;
         int64_t t37 = ep_g;
         int64_t t38 = ee_g;
-        if (t38 < t37 || t38 > t36) k_abort(K_E_SLICE, k_file56, 752);
+        if (t38 < t37 || t38 > t36) k_abort(K_E_SLICE, k_file56, 753);
         t39.data = t35 + t37; t39.len = t38 - t37;
         t40 = t39;
         t41.hdr = (k_rhdr *)&dv_g; t41.stk = K_STACK(k_sp + 0);
@@ -770370,7 +770405,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
             inputs_nul_out_g.hdr->len = t350;
             return t44;
         }
-        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 753);
+        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 754);
         K_STACK(k_sp + 0)->top = dv_g.base;
     }
     L32:;
@@ -770394,7 +770429,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
         inputs_nul_out_g.hdr->len = t350;
         return t49;
     }
-    bstart_g = k_add_i64((k_i64)(id_pos_g), 15, k_file56, 757);
+    bstart_g = k_add_i64((k_i64)(id_pos_g), 15, k_file56, 758);
     t50 = sh_find_byte_g_9(banner_g.data, banner_g.len, bstart_g, 10);
     bend_g = t50;
     if ((uint8_t)((k_i64)((k_i64)(bend_g)) < (k_i64)(0))) {
@@ -770404,7 +770439,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
     int64_t t52 = banner_g.len;
     int64_t t53 = bstart_g;
     int64_t t54 = bend_g;
-    if (t53 < 0 || t54 < t53 || t54 > t52) k_abort(K_E_SLICE, k_file56, 760);
+    if (t53 < 0 || t54 < t53 || t54 > t52) k_abort(K_E_SLICE, k_file56, 761);
     bin_g.data = t51 + t53; bin_g.len = t54 - t53;
     sdk_g.base = K_STACK(k_sp + 0)->top; sdk_g.len = 0;
     sdk_g.len = 0;
@@ -770602,7 +770637,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
         int64_t t132 = (ov_g.len);
         int64_t t133 = op_g;
         int64_t t134 = oe_g;
-        if (t134 < t133 || t134 > t132) k_abort(K_E_SLICE, k_file56, 785);
+        if (t134 < t133 || t134 > t132) k_abort(K_E_SLICE, k_file56, 786);
         path_g.data = (uint8_t *)(t131) + t133; path_g.len = t134 - t133;
         {
             path_g_2 = path_g;
@@ -770695,7 +770730,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
             return t156;
         }
         L148:;
-        op_g = k_add_i64((k_i64)(oe_g), 1, k_file56, 787);
+        op_g = k_add_i64((k_i64)(oe_g), 1, k_file56, 788);
         K_STACK(k_sp + 5)->top = id_g.base;
     }
     L123:;
@@ -770821,14 +770856,14 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
         int64_t t206 = flags_nul_g.len;
         int64_t t207 = fp_g_2;
         int64_t t208 = fe_g;
-        if (t208 < t207 || t208 > t206) k_abort(K_E_SLICE, k_file56, 806);
+        if (t208 < t207 || t208 > t206) k_abort(K_E_SLICE, k_file56, 807);
         t209.data = t205 + t207; t209.len = t208 - t207;
         t210 = t209;
         int64_t t211 = t210.len;
         k_memcpy(t343, t210.data, (size_t)((t211) * 1));
         t343 += (t211) * 1;
         t347 += t211;
-        fp_g_2 = k_add_i64((k_i64)(fe_g), 1, k_file56, 807);
+        fp_g_2 = k_add_i64((k_i64)(fe_g), 1, k_file56, 808);
     }
     L201:;
     lp_g = 0;
@@ -770847,14 +770882,14 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
         int64_t t217 = libs_nul_g.len;
         int64_t t218 = lp_g;
         int64_t t219 = le_g;
-        if (t219 < t218 || t219 > t217) k_abort(K_E_SLICE, k_file56, 813);
+        if (t219 < t218 || t219 > t217) k_abort(K_E_SLICE, k_file56, 814);
         t220.data = t216 + t218; t220.len = t219 - t218;
         t221 = t220;
         int64_t t222 = t221.len;
         k_memcpy(t343, t221.data, (size_t)((t222) * 1));
         t343 += (t222) * 1;
         t347 += t222;
-        lp_g = k_add_i64((k_i64)(le_g), 1, k_file56, 814);
+        lp_g = k_add_i64((k_i64)(le_g), 1, k_file56, 815);
     }
     L212:;
     t223.data = ((uint8_t *)k_str5590); t223.len = 48;
@@ -770877,7 +770912,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
         int64_t t229 = key_envs_g.len;
         int64_t t230 = kp_g;
         int64_t t231 = ke_g;
-        if (t231 < t230 || t231 > t229) k_abort(K_E_SLICE, k_file56, 823);
+        if (t231 < t230 || t231 > t229) k_abort(K_E_SLICE, k_file56, 824);
         t232.data = t228 + t230; t232.len = t231 - t230;
         t233 = t232;
         t234.hdr = (k_rhdr *)&ev_g; t234.stk = K_STACK(k_sp + 7);
@@ -770915,7 +770950,7 @@ static uint8_t bd_ec_open_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_l
             t343 += (t243) * 1;
             t347 += t243;
         }
-        kp_g = k_add_i64((k_i64)(ke_g), 1, k_file56, 824);
+        kp_g = k_add_i64((k_i64)(ke_g), 1, k_file56, 825);
         K_STACK(k_sp + 7)->top = ev_g.base;
     }
     L224:;
@@ -772377,7 +772412,7 @@ static uint8_t bd_seed_runtime_object_g(ShTc_g tc_g, void *tc_str_g_data, int64_
         int64_t t46 = bad_envs_g.len;
         int64_t t47 = ep_g;
         int64_t t48 = ee_g;
-        if (t48 < t47 || t48 > t46) k_abort(K_E_SLICE, k_file56, 478);
+        if (t48 < t47 || t48 > t46) k_abort(K_E_SLICE, k_file56, 479);
         t49.data = t45 + t47; t49.len = t48 - t47;
         t50 = t49;
         t51.hdr = (k_rhdr *)&dv_g; t51.stk = K_STACK(k_sp + 1);
@@ -772408,7 +772443,7 @@ static uint8_t bd_seed_runtime_object_g(ShTc_g tc_g, void *tc_str_g_data, int64_
             K_STACK(k_sp + 10)->top = t253;
             return t54;
         }
-        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 479);
+        ep_g = k_add_i64((k_i64)(ee_g), 1, k_file56, 480);
         K_STACK(k_sp + 1)->top = dv_g.base;
     }
     L42:;
@@ -772732,7 +772767,7 @@ static uint8_t bd_seed_runtime_object_g(ShTc_g tc_g, void *tc_str_g_data, int64_
         }
         if (!(t173)) goto L158;
     }
-    if (!((uint8_t)(!((k_i64)((k_i64)(((stamp_g.len)))) == (k_i64)(k_add_i64((k_i64)(((header_g.len))), 65, k_file56, 517)))))) goto L157;
+    if (!((uint8_t)(!((k_i64)((k_i64)(((stamp_g.len)))) == (k_i64)(k_add_i64((k_i64)(((header_g.len))), 65, k_file56, 518)))))) goto L157;
     L158:;
     {
         uint8_t t174;
@@ -772991,407 +773026,442 @@ static uint8_t bd_link_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_len,
     sl_u8 s_g;
     sl_u8 t8;
     sl_u8 b_g;
-    k_rhdr lp_g;
-    sl_u8 t11;
-    sl_u8 name_g;
-    k_rhdr pathenv_g;
-    sl_u8 t13;
-    sl_u8 t14;
-    k_rref t15;
-    k_rref t16;
-    sl_u8 t22;
-    k_rref t23;
-    k_rhdr packed_g;
-    sl_u8 t25;
+    sl_u8 a_g_2;
     ShTc_g tc_g_3;
     sl_u8 s_g_2;
-    sl_u8 t31;
-    sl_u8 t34;
+    sl_u8 t19;
+    sl_u8 b_g_2;
+    k_rhdr lp_g;
+    sl_u8 t22;
+    sl_u8 name_g;
+    k_rhdr pathenv_g;
+    sl_u8 t24;
+    sl_u8 t25;
+    k_rref t26;
+    k_rref t27;
+    sl_u8 t33;
+    k_rref t34;
+    k_rhdr packed_g;
+    sl_u8 t36;
     ShTc_g tc_g_4;
     sl_u8 s_g_3;
-    sl_u8 t40;
-    sl_u8 t43;
+    sl_u8 t42;
+    sl_u8 t45;
     ShTc_g tc_g_5;
     sl_u8 s_g_4;
-    sl_u8 t49;
-    k_rref t52;
-    k_rref t54;
-    k_rref t55;
-    k_i64 t56;
-    k_rref t58;
-    k_rref t59;
-    k_i64 t60;
-    k_rref t62;
+    sl_u8 t51;
+    sl_u8 t54;
+    ShTc_g tc_g_6;
+    sl_u8 s_g_5;
+    sl_u8 t60;
     k_rref t63;
-    k_i64 t64;
-    sl_u8 t66;
-    sl_u8 t69;
-    sl_u8 t72;
-    sl_u8 t73;
-    sl_u8 t76;
-    sl_u8 t79;
-    k_rref t82;
-    k_rref t83;
-    k_i64 t84;
-    sl_u8 t86;
-    k_rref t88;
-    k_rref t89;
-    k_i64 t90;
-    sl_u8 t92;
+    k_rref t65;
+    k_rref t66;
+    k_i64 t67;
+    k_rref t69;
+    k_rref t70;
+    k_i64 t71;
+    k_rref t73;
+    k_rref t74;
+    k_i64 t75;
+    sl_u8 t77;
+    sl_u8 t80;
+    sl_u8 t83;
+    sl_u8 t84;
+    sl_u8 t87;
+    sl_u8 t90;
+    k_rref t93;
     k_rref t94;
-    k_rref t95;
-    k_i64 t96;
-    sl_u8 t98;
-    k_rhdr argv_g;
-    sl_u8 t104;
+    k_i64 t95;
+    sl_u8 t97;
+    k_rref t99;
+    k_rref t100;
+    k_i64 t101;
+    sl_u8 t103;
     k_rref t105;
+    k_rref t106;
+    k_i64 t107;
+    sl_u8 t109;
+    k_rhdr argv_g;
+    sl_u8 t115;
+    k_rref t116;
     k_rhdr what_g;
-    sl_u8 t106;
+    sl_u8 t117;
     ShBuildOpts_g opts_g_2;
     sl_u8 argv_nul_g;
     sl_u8 what_g_2;
     sl_u8 logfile_g_2;
     k_rhdr cmd_g;
-    k_rref t120;
-    sl_u8 s_g_5;
-    sl_u8 t127;
-    sl_u8 t128;
+    k_rref t131;
+    sl_u8 s_g_6;
+    sl_u8 t138;
+    sl_u8 t139;
     k_rhdr output_g;
     k_i64 code_g;
-    k_rref t130;
-    k_i64 t131;
-    sl_u8 t136;
+    k_rref t141;
+    k_i64 t142;
+    sl_u8 t147;
     k_rhdr msg_g;
-    sl_u8 t139;
-    k_rref t143;
-    k_rref t146;
-    sl_u8 t152;
-    sl_u8 t153;
-    k_i64 t157;
-    sl_u8 t160;
-    sl_u8 t167;
-    uint8_t *t168 = K_STACK(k_sp + 0)->top;
-    uint8_t *t169 = K_STACK(k_sp + 2)->top;
+    sl_u8 t150;
+    k_rref t154;
+    k_rref t157;
+    sl_u8 t163;
+    sl_u8 t164;
+    k_i64 t168;
+    sl_u8 t171;
+    sl_u8 t178;
+    uint8_t *t179 = K_STACK(k_sp + 0)->top;
+    uint8_t *t180 = K_STACK(k_sp + 2)->top;
     uint8_t has_lld_g = 0;
-    uint8_t t1 = fs_is_win_g(k_sp + 0);
-    if (!(t1)) goto L0;
-    if (opts_g.coverage_g) goto L2;
-    if (!(opts_g.instrument_runtime_g)) goto L0;
-    L2:;
-    if (opts_g.wasi_g) goto L0;
-    tc_g_2 = tc_g;
-    s_g = tc_str_g;
-    {
-        uint8_t *t4 = s_g.data;
-        int64_t t5 = s_g.len;
-        int64_t t6 = tc_g_2.style_o_g;
-        int64_t t7 = k_add_i64((k_i64)(tc_g_2.style_o_g), tc_g_2.style_l_g, k_file56, 56);
-        if (t6 < 0 || t7 < t6 || t7 > t5) k_abort(K_E_SLICE, k_file56, 56);
-        a_g.data = t4 + t6; a_g.len = t7 - t6;
+    uint8_t t0 = (uint8_t)(opts_g.lto_g != 0);
+    if (t0) {
+        t0 = (uint8_t)((uint8_t)(!opts_g.debug_g) != 0);
     }
-    t8.data = ((uint8_t *)k_str4025); t8.len = 4;
-    b_g = t8;
-    {
-        uint8_t t10 = a_g.len == b_g.len;
-        if (t10) {
-            t10 = k_memeq(a_g.data, b_g.data, (size_t)((a_g.len) * 1));
+    uint8_t t1 = (uint8_t)(t0 != 0);
+    if (t1) {
+        uint8_t t2;
+        tc_g_2 = tc_g;
+        s_g = tc_str_g;
+        {
+            uint8_t *t4 = s_g.data;
+            int64_t t5 = s_g.len;
+            int64_t t6 = tc_g_2.name_o_g;
+            int64_t t7 = k_add_i64((k_i64)(tc_g_2.name_o_g), tc_g_2.name_l_g, k_file56, 55);
+            if (t6 < 0 || t7 < t6 || t7 > t5) k_abort(K_E_SLICE, k_file56, 55);
+            a_g.data = t4 + t6; a_g.len = t7 - t6;
         }
-        if (t10) goto L0;
+        t8.data = ((uint8_t *)k_str4028); t8.len = 5;
+        b_g = t8;
+        {
+            uint8_t t10 = a_g.len == b_g.len;
+            if (t10) {
+                t10 = k_memeq(a_g.data, b_g.data, (size_t)((a_g.len) * 1));
+            }
+            t2 = t10;
+        }
+        t1 = (uint8_t)(t2 != 0);
+    }
+    uint8_t clang_lto_g = t1;
+    uint8_t t12 = fs_is_win_g(k_sp + 0);
+    if (!(t12)) goto L11;
+    if (opts_g.coverage_g) goto L13;
+    if (opts_g.instrument_runtime_g) goto L13;
+    if (!(clang_lto_g)) goto L11;
+    L13:;
+    if (opts_g.wasi_g) goto L11;
+    tc_g_3 = tc_g;
+    s_g_2 = tc_str_g;
+    {
+        uint8_t *t15 = s_g_2.data;
+        int64_t t16 = s_g_2.len;
+        int64_t t17 = tc_g_3.style_o_g;
+        int64_t t18 = k_add_i64((k_i64)(tc_g_3.style_o_g), tc_g_3.style_l_g, k_file56, 56);
+        if (t17 < 0 || t18 < t17 || t18 > t16) k_abort(K_E_SLICE, k_file56, 56);
+        a_g_2.data = t15 + t17; a_g_2.len = t18 - t17;
+    }
+    t19.data = ((uint8_t *)k_str4025); t19.len = 4;
+    b_g_2 = t19;
+    {
+        uint8_t t21 = a_g_2.len == b_g_2.len;
+        if (t21) {
+            t21 = k_memeq(a_g_2.data, b_g_2.data, (size_t)((a_g_2.len) * 1));
+        }
+        if (t21) goto L11;
     }
     {
-        lp_g.base = t168; lp_g.len = 0;
+        lp_g.base = t179; lp_g.len = 0;
         lp_g.len = 0;
-        t11.data = ((uint8_t *)k_str5612); t11.len = 8;
-        name_g = t11;
+        t22.data = ((uint8_t *)k_str5612); t22.len = 8;
+        name_g = t22;
         {
             pathenv_g.base = K_STACK(k_sp + 1)->top; pathenv_g.len = 0;
             pathenv_g.len = 0;
             uint8_t __g;
-            t13.data = ((uint8_t *)k_str4024); t13.len = 4;
-            t14 = t13;
-            t15.hdr = (k_rhdr *)&pathenv_g; t15.stk = K_STACK(k_sp + 1);
-            t16 = t15;
-            K_STACK(k_sp + 0)->top = t168;
-            K_STACK(k_sp + 2)->top = t169;
-            uint8_t t17 = k_os_getenv(t14, t16);
-            t168 = K_STACK(k_sp + 0)->top;
-            t169 = K_STACK(k_sp + 2)->top;
-            __g = t17;
-            uint8_t *t18 = (pathenv_g.base);
-            int64_t t19 = (pathenv_g.len);
-            int64_t t20 = 0;
-            int64_t t21 = t19;
-            t22.data = (uint8_t *)(t18) + t20; t22.len = t21 - t20;
-            t23 = ((k_rref){ (k_rhdr *)&lp_g, K_STACK(k_sp + 0) });
-            K_STACK(k_sp + 0)->top = t168;
-            uint8_t t24 = fs_find_on_path_in_g_3931(name_g.data, name_g.len, t22.data, t22.len, t23.hdr, t23.stk, k_sp + 2);
-            t168 = K_STACK(k_sp + 0)->top;
-            has_lld_g = t24;
+            t24.data = ((uint8_t *)k_str4024); t24.len = 4;
+            t25 = t24;
+            t26.hdr = (k_rhdr *)&pathenv_g; t26.stk = K_STACK(k_sp + 1);
+            t27 = t26;
+            K_STACK(k_sp + 0)->top = t179;
+            K_STACK(k_sp + 2)->top = t180;
+            uint8_t t28 = k_os_getenv(t25, t27);
+            t179 = K_STACK(k_sp + 0)->top;
+            t180 = K_STACK(k_sp + 2)->top;
+            __g = t28;
+            uint8_t *t29 = (pathenv_g.base);
+            int64_t t30 = (pathenv_g.len);
+            int64_t t31 = 0;
+            int64_t t32 = t30;
+            t33.data = (uint8_t *)(t29) + t31; t33.len = t32 - t31;
+            t34 = ((k_rref){ (k_rhdr *)&lp_g, K_STACK(k_sp + 0) });
+            K_STACK(k_sp + 0)->top = t179;
+            uint8_t t35 = fs_find_on_path_in_g_3931(name_g.data, name_g.len, t33.data, t33.len, t34.hdr, t34.stk, k_sp + 2);
+            t179 = K_STACK(k_sp + 0)->top;
+            has_lld_g = t35;
             K_STACK(k_sp + 1)->top = pathenv_g.base;
         }
-        t168 = lp_g.base;
+        t179 = lp_g.base;
     }
-    L0:;
-    packed_g.base = t168; packed_g.len = 0;
+    L11:;
+    packed_g.base = t179; packed_g.len = 0;
     packed_g.len = 0;
-    tc_g_3 = tc_g;
-    s_g_2 = tc_str_g;
-    {
-        uint8_t *t27 = s_g_2.data;
-        int64_t t28 = s_g_2.len;
-        int64_t t29 = tc_g_3.cc_o_g;
-        int64_t t30 = k_add_i64((k_i64)(tc_g_3.cc_o_g), tc_g_3.cc_l_g, k_file56, 57);
-        if (t29 < 0 || t30 < t29 || t30 > t28) k_abort(K_E_SLICE, k_file56, 57);
-        t25.data = t27 + t29; t25.len = t30 - t29;
-    }
-    t31 = t25;
-    int64_t t32 = t31.len;
-    k_memcpy(t168, t31.data, (size_t)((t32) * 1));
-    t168 += (t32) * 1;
-    packed_g.len += t32;
-    uint8_t t33 = 0;
-    *(uint8_t *)t168 = t33;
-    t168 += 1;
-    packed_g.len++;
     tc_g_4 = tc_g;
     s_g_3 = tc_str_g;
     {
-        uint8_t *t36 = s_g_3.data;
-        int64_t t37 = s_g_3.len;
-        int64_t t38 = tc_g_4.style_o_g;
-        int64_t t39 = k_add_i64((k_i64)(tc_g_4.style_o_g), tc_g_4.style_l_g, k_file56, 56);
-        if (t38 < 0 || t39 < t38 || t39 > t37) k_abort(K_E_SLICE, k_file56, 56);
-        t34.data = t36 + t38; t34.len = t39 - t38;
+        uint8_t *t38 = s_g_3.data;
+        int64_t t39 = s_g_3.len;
+        int64_t t40 = tc_g_4.cc_o_g;
+        int64_t t41 = k_add_i64((k_i64)(tc_g_4.cc_o_g), tc_g_4.cc_l_g, k_file56, 57);
+        if (t40 < 0 || t41 < t40 || t41 > t39) k_abort(K_E_SLICE, k_file56, 57);
+        t36.data = t38 + t40; t36.len = t41 - t40;
     }
-    t40 = t34;
-    int64_t t41 = t40.len;
-    k_memcpy(t168, t40.data, (size_t)((t41) * 1));
-    t168 += (t41) * 1;
-    packed_g.len += t41;
-    uint8_t t42 = 0;
-    *(uint8_t *)t168 = t42;
-    t168 += 1;
+    t42 = t36;
+    int64_t t43 = t42.len;
+    k_memcpy(t179, t42.data, (size_t)((t43) * 1));
+    t179 += (t43) * 1;
+    packed_g.len += t43;
+    uint8_t t44 = 0;
+    *(uint8_t *)t179 = t44;
+    t179 += 1;
     packed_g.len++;
     tc_g_5 = tc_g;
     s_g_4 = tc_str_g;
     {
-        uint8_t *t45 = s_g_4.data;
-        int64_t t46 = s_g_4.len;
-        int64_t t47 = tc_g_5.name_o_g;
-        int64_t t48 = k_add_i64((k_i64)(tc_g_5.name_o_g), tc_g_5.name_l_g, k_file56, 55);
-        if (t47 < 0 || t48 < t47 || t48 > t46) k_abort(K_E_SLICE, k_file56, 55);
-        t43.data = t45 + t47; t43.len = t48 - t47;
+        uint8_t *t47 = s_g_4.data;
+        int64_t t48 = s_g_4.len;
+        int64_t t49 = tc_g_5.style_o_g;
+        int64_t t50 = k_add_i64((k_i64)(tc_g_5.style_o_g), tc_g_5.style_l_g, k_file56, 56);
+        if (t49 < 0 || t50 < t49 || t50 > t48) k_abort(K_E_SLICE, k_file56, 56);
+        t45.data = t47 + t49; t45.len = t50 - t49;
     }
-    t49 = t43;
-    int64_t t50 = t49.len;
-    k_memcpy(t168, t49.data, (size_t)((t50) * 1));
-    t168 += (t50) * 1;
-    packed_g.len += t50;
-    uint8_t t51 = 0;
-    *(uint8_t *)t168 = t51;
-    t168 += 1;
-    packed_g.len++;
-    t52.hdr = (k_rhdr *)&packed_g; t52.stk = K_STACK(k_sp + 0);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t52.hdr, t52.stk, opts_g.opt_level_g);
-    t168 = K_STACK(k_sp + 0)->top;
+    t51 = t45;
+    int64_t t52 = t51.len;
+    k_memcpy(t179, t51.data, (size_t)((t52) * 1));
+    t179 += (t52) * 1;
+    packed_g.len += t52;
     uint8_t t53 = 0;
-    *(uint8_t *)t168 = t53;
-    t168 += 1;
+    *(uint8_t *)t179 = t53;
+    t179 += 1;
     packed_g.len++;
-    t54.hdr = (k_rhdr *)&packed_g; t54.stk = K_STACK(k_sp + 0);
-    t55 = t54;
-    t56 = bd_flags_mask_g(opts_g, has_lld_g);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t55.hdr, t55.stk, t56);
-    t168 = K_STACK(k_sp + 0)->top;
-    uint8_t t57 = 0;
-    *(uint8_t *)t168 = t57;
-    t168 += 1;
+    tc_g_6 = tc_g;
+    s_g_5 = tc_str_g;
+    {
+        uint8_t *t56 = s_g_5.data;
+        int64_t t57 = s_g_5.len;
+        int64_t t58 = tc_g_6.name_o_g;
+        int64_t t59 = k_add_i64((k_i64)(tc_g_6.name_o_g), tc_g_6.name_l_g, k_file56, 55);
+        if (t58 < 0 || t59 < t58 || t59 > t57) k_abort(K_E_SLICE, k_file56, 55);
+        t54.data = t56 + t58; t54.len = t59 - t58;
+    }
+    t60 = t54;
+    int64_t t61 = t60.len;
+    k_memcpy(t179, t60.data, (size_t)((t61) * 1));
+    t179 += (t61) * 1;
+    packed_g.len += t61;
+    uint8_t t62 = 0;
+    *(uint8_t *)t179 = t62;
+    t179 += 1;
     packed_g.len++;
-    t58.hdr = (k_rhdr *)&packed_g; t58.stk = K_STACK(k_sp + 0);
-    t59 = t58;
-    t60 = fs_host_os_id_g(k_sp + 1);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t59.hdr, t59.stk, t60);
-    t168 = K_STACK(k_sp + 0)->top;
-    uint8_t t61 = 0;
-    *(uint8_t *)t168 = t61;
-    t168 += 1;
+    t63.hdr = (k_rhdr *)&packed_g; t63.stk = K_STACK(k_sp + 0);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t63.hdr, t63.stk, opts_g.opt_level_g);
+    t179 = K_STACK(k_sp + 0)->top;
+    uint8_t t64 = 0;
+    *(uint8_t *)t179 = t64;
+    t179 += 1;
     packed_g.len++;
-    t62.hdr = (k_rhdr *)&packed_g; t62.stk = K_STACK(k_sp + 0);
-    t63 = t62;
-    t64 = fs_is_apple_arm64_g(k_sp + 1);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t63.hdr, t63.stk, t64);
-    t168 = K_STACK(k_sp + 0)->top;
-    uint8_t t65 = 0;
-    *(uint8_t *)t168 = t65;
-    t168 += 1;
-    packed_g.len++;
-    t66 = src_g;
-    int64_t t67 = t66.len;
-    k_memcpy(t168, t66.data, (size_t)((t67) * 1));
-    t168 += (t67) * 1;
-    packed_g.len += t67;
+    t65.hdr = (k_rhdr *)&packed_g; t65.stk = K_STACK(k_sp + 0);
+    t66 = t65;
+    t67 = bd_flags_mask_g(opts_g, has_lld_g);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t66.hdr, t66.stk, t67);
+    t179 = K_STACK(k_sp + 0)->top;
     uint8_t t68 = 0;
-    *(uint8_t *)t168 = t68;
-    t168 += 1;
+    *(uint8_t *)t179 = t68;
+    t179 += 1;
     packed_g.len++;
-    t69 = exe_g;
-    int64_t t70 = t69.len;
-    k_memcpy(t168, t69.data, (size_t)((t70) * 1));
-    t168 += (t70) * 1;
-    packed_g.len += t70;
-    uint8_t t71 = 0;
-    *(uint8_t *)t168 = t71;
-    t168 += 1;
+    t69.hdr = (k_rhdr *)&packed_g; t69.stk = K_STACK(k_sp + 0);
+    t70 = t69;
+    t71 = fs_host_os_id_g(k_sp + 1);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t70.hdr, t70.stk, t71);
+    t179 = K_STACK(k_sp + 0)->top;
+    uint8_t t72 = 0;
+    *(uint8_t *)t179 = t72;
+    t179 += 1;
     packed_g.len++;
-    t72 = fs_path_stem_g_1961(exe_g.data, exe_g.len);
-    t73 = t72;
-    int64_t t74 = t73.len;
-    k_memcpy(t168, t73.data, (size_t)((t74) * 1));
-    t168 += (t74) * 1;
-    packed_g.len += t74;
-    uint8_t t75 = 0;
-    *(uint8_t *)t168 = t75;
-    t168 += 1;
+    t73.hdr = (k_rhdr *)&packed_g; t73.stk = K_STACK(k_sp + 0);
+    t74 = t73;
+    t75 = fs_is_apple_arm64_g(k_sp + 1);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t74.hdr, t74.stk, t75);
+    t179 = K_STACK(k_sp + 0)->top;
+    uint8_t t76 = 0;
+    *(uint8_t *)t179 = t76;
+    t179 += 1;
     packed_g.len++;
-    t76 = builddir_g;
-    int64_t t77 = t76.len;
-    k_memcpy(t168, t76.data, (size_t)((t77) * 1));
-    t168 += (t77) * 1;
-    packed_g.len += t77;
-    uint8_t t78 = 0;
-    *(uint8_t *)t168 = t78;
-    t168 += 1;
+    t77 = src_g;
+    int64_t t78 = t77.len;
+    k_memcpy(t179, t77.data, (size_t)((t78) * 1));
+    t179 += (t78) * 1;
+    packed_g.len += t78;
+    uint8_t t79 = 0;
+    *(uint8_t *)t179 = t79;
+    t179 += 1;
     packed_g.len++;
-    t79 = natvis_path_g;
-    int64_t t80 = t79.len;
-    k_memcpy(t168, t79.data, (size_t)((t80) * 1));
-    t168 += (t80) * 1;
-    packed_g.len += t80;
-    uint8_t t81 = 0;
-    *(uint8_t *)t168 = t81;
-    t168 += 1;
+    t80 = exe_g;
+    int64_t t81 = t80.len;
+    k_memcpy(t179, t80.data, (size_t)((t81) * 1));
+    t179 += (t81) * 1;
+    packed_g.len += t81;
+    uint8_t t82 = 0;
+    *(uint8_t *)t179 = t82;
+    t179 += 1;
     packed_g.len++;
-    t82.hdr = (k_rhdr *)&packed_g; t82.stk = K_STACK(k_sp + 0);
-    t83 = t82;
-    t84 = bd_nul_count_g(extra_nul_g.data, extra_nul_g.len);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t83.hdr, t83.stk, t84);
-    t168 = K_STACK(k_sp + 0)->top;
-    uint8_t t85 = 0;
-    *(uint8_t *)t168 = t85;
-    t168 += 1;
+    t83 = fs_path_stem_g_1961(exe_g.data, exe_g.len);
+    t84 = t83;
+    int64_t t85 = t84.len;
+    k_memcpy(t179, t84.data, (size_t)((t85) * 1));
+    t179 += (t85) * 1;
+    packed_g.len += t85;
+    uint8_t t86 = 0;
+    *(uint8_t *)t179 = t86;
+    t179 += 1;
     packed_g.len++;
-    t86 = extra_nul_g;
-    int64_t t87 = t86.len;
-    k_memcpy(t168, t86.data, (size_t)((t87) * 1));
-    t168 += (t87) * 1;
-    packed_g.len += t87;
-    t88.hdr = (k_rhdr *)&packed_g; t88.stk = K_STACK(k_sp + 0);
-    t89 = t88;
-    t90 = bd_nul_count_g(objs_nul_g.data, objs_nul_g.len);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t89.hdr, t89.stk, t90);
-    t168 = K_STACK(k_sp + 0)->top;
-    uint8_t t91 = 0;
-    *(uint8_t *)t168 = t91;
-    t168 += 1;
+    t87 = builddir_g;
+    int64_t t88 = t87.len;
+    k_memcpy(t179, t87.data, (size_t)((t88) * 1));
+    t179 += (t88) * 1;
+    packed_g.len += t88;
+    uint8_t t89 = 0;
+    *(uint8_t *)t179 = t89;
+    t179 += 1;
     packed_g.len++;
-    t92 = objs_nul_g;
-    int64_t t93 = t92.len;
-    k_memcpy(t168, t92.data, (size_t)((t93) * 1));
-    t168 += (t93) * 1;
-    packed_g.len += t93;
-    t94.hdr = (k_rhdr *)&packed_g; t94.stk = K_STACK(k_sp + 0);
-    t95 = t94;
-    t96 = bd_nul_count_g(rsps_nul_g.data, rsps_nul_g.len);
-    K_STACK(k_sp + 0)->top = t168;
-    sh_append_i64_g_516(t95.hdr, t95.stk, t96);
-    t168 = K_STACK(k_sp + 0)->top;
-    uint8_t t97 = 0;
-    *(uint8_t *)t168 = t97;
-    t168 += 1;
+    t90 = natvis_path_g;
+    int64_t t91 = t90.len;
+    k_memcpy(t179, t90.data, (size_t)((t91) * 1));
+    t179 += (t91) * 1;
+    packed_g.len += t91;
+    uint8_t t92 = 0;
+    *(uint8_t *)t179 = t92;
+    t179 += 1;
     packed_g.len++;
-    t98 = rsps_nul_g;
-    int64_t t99 = t98.len;
-    k_memcpy(t168, t98.data, (size_t)((t99) * 1));
-    t168 += (t99) * 1;
-    packed_g.len += t99;
+    t93.hdr = (k_rhdr *)&packed_g; t93.stk = K_STACK(k_sp + 0);
+    t94 = t93;
+    t95 = bd_nul_count_g(extra_nul_g.data, extra_nul_g.len);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t94.hdr, t94.stk, t95);
+    t179 = K_STACK(k_sp + 0)->top;
+    uint8_t t96 = 0;
+    *(uint8_t *)t179 = t96;
+    t179 += 1;
+    packed_g.len++;
+    t97 = extra_nul_g;
+    int64_t t98 = t97.len;
+    k_memcpy(t179, t97.data, (size_t)((t98) * 1));
+    t179 += (t98) * 1;
+    packed_g.len += t98;
+    t99.hdr = (k_rhdr *)&packed_g; t99.stk = K_STACK(k_sp + 0);
+    t100 = t99;
+    t101 = bd_nul_count_g(objs_nul_g.data, objs_nul_g.len);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t100.hdr, t100.stk, t101);
+    t179 = K_STACK(k_sp + 0)->top;
+    uint8_t t102 = 0;
+    *(uint8_t *)t179 = t102;
+    t179 += 1;
+    packed_g.len++;
+    t103 = objs_nul_g;
+    int64_t t104 = t103.len;
+    k_memcpy(t179, t103.data, (size_t)((t104) * 1));
+    t179 += (t104) * 1;
+    packed_g.len += t104;
+    t105.hdr = (k_rhdr *)&packed_g; t105.stk = K_STACK(k_sp + 0);
+    t106 = t105;
+    t107 = bd_nul_count_g(rsps_nul_g.data, rsps_nul_g.len);
+    K_STACK(k_sp + 0)->top = t179;
+    sh_append_i64_g_516(t106.hdr, t106.stk, t107);
+    t179 = K_STACK(k_sp + 0)->top;
+    uint8_t t108 = 0;
+    *(uint8_t *)t179 = t108;
+    t179 += 1;
+    packed_g.len++;
+    t109 = rsps_nul_g;
+    int64_t t110 = t109.len;
+    k_memcpy(t179, t109.data, (size_t)((t110) * 1));
+    t179 += (t110) * 1;
+    packed_g.len += t110;
     argv_g.base = K_STACK(k_sp + 1)->top; argv_g.len = 0;
     argv_g.len = 0;
-    uint8_t *t100 = (packed_g.base);
-    int64_t t101 = (packed_g.len);
-    int64_t t102 = 0;
-    int64_t t103 = t101;
-    t104.data = (uint8_t *)(t100) + t102; t104.len = t103 - t102;
-    t105.hdr = (k_rhdr *)&argv_g; t105.stk = K_STACK(k_sp + 1);
-    sh_build_link_argv_g_4439(t104.data, t104.len, t105.hdr, t105.stk);
-    what_g.base = t169; what_g.len = 0;
+    uint8_t *t111 = (packed_g.base);
+    int64_t t112 = (packed_g.len);
+    int64_t t113 = 0;
+    int64_t t114 = t112;
+    t115.data = (uint8_t *)(t111) + t113; t115.len = t114 - t113;
+    t116.hdr = (k_rhdr *)&argv_g; t116.stk = K_STACK(k_sp + 1);
+    sh_build_link_argv_g_4439(t115.data, t115.len, t116.hdr, t116.stk);
+    what_g.base = t180; what_g.len = 0;
     what_g.len = 9;
-    K_MEMCPY(t169, ((uint8_t *)k_str5613), 9);
-    t169 += 9;
-    t106 = exe_g;
-    int64_t t107 = t106.len;
-    k_memcpy(t169, t106.data, (size_t)((t107) * 1));
-    t169 += (t107) * 1;
-    what_g.len += t107;
-    uint8_t t108;
+    K_MEMCPY(t180, ((uint8_t *)k_str5613), 9);
+    t180 += 9;
+    t117 = exe_g;
+    int64_t t118 = t117.len;
+    k_memcpy(t180, t117.data, (size_t)((t118) * 1));
+    t180 += (t118) * 1;
+    what_g.len += t118;
+    uint8_t t119;
     opts_g_2 = opts_g;
     uint8_t msgs_to_stderr_g_2 = msgs_to_stderr_g;
-    uint8_t *t109 = (argv_g.base);
-    int64_t t110 = (argv_g.len);
-    int64_t t111 = 0;
-    int64_t t112 = t110;
-    argv_nul_g.data = (uint8_t *)(t109) + t111; argv_nul_g.len = t112 - t111;
-    uint8_t *t113 = (what_g.base);
-    int64_t t114 = (what_g.len);
-    int64_t t115 = 0;
-    int64_t t116 = t114;
-    what_g_2.data = (uint8_t *)(t113) + t115; what_g_2.len = t116 - t115;
+    uint8_t *t120 = (argv_g.base);
+    int64_t t121 = (argv_g.len);
+    int64_t t122 = 0;
+    int64_t t123 = t121;
+    argv_nul_g.data = (uint8_t *)(t120) + t122; argv_nul_g.len = t123 - t122;
+    uint8_t *t124 = (what_g.base);
+    int64_t t125 = (what_g.len);
+    int64_t t126 = 0;
+    int64_t t127 = t125;
+    what_g_2.data = (uint8_t *)(t124) + t126; what_g_2.len = t127 - t126;
     logfile_g_2 = logfile_g;
     {
-        uint8_t *t170 = K_STACK(k_sp + 4)->top;
-        if (opts_g_2.dryrun_g) goto L119;
-        if (!(opts_g_2.verbose_g)) goto L118;
-        L119:;
+        uint8_t *t181 = K_STACK(k_sp + 4)->top;
+        if (opts_g_2.dryrun_g) goto L130;
+        if (!(opts_g_2.verbose_g)) goto L129;
+        L130:;
         {
-            uint8_t *t171 = K_STACK(k_sp + 3)->top;
-            cmd_g.base = t171; cmd_g.len = 0;
+            uint8_t *t182 = K_STACK(k_sp + 3)->top;
+            cmd_g.base = t182; cmd_g.len = 0;
             cmd_g.len = 0;
-            t120.hdr = (k_rhdr *)&cmd_g; t120.stk = K_STACK(k_sp + 3);
-            K_STACK(k_sp + 3)->top = t171;
-            fs_cmd_line_text_g(argv_nul_g.data, argv_nul_g.len, t120.hdr, t120.stk);
-            t171 = K_STACK(k_sp + 3)->top;
-            uint8_t t121 = 10;
-            *(uint8_t *)t171 = t121;
-            t171 += 1;
+            t131.hdr = (k_rhdr *)&cmd_g; t131.stk = K_STACK(k_sp + 3);
+            K_STACK(k_sp + 3)->top = t182;
+            fs_cmd_line_text_g(argv_nul_g.data, argv_nul_g.len, t131.hdr, t131.stk);
+            t182 = K_STACK(k_sp + 3)->top;
+            uint8_t t132 = 10;
+            *(uint8_t *)t182 = t132;
+            t182 += 1;
             cmd_g.len++;
             uint8_t msgs_to_stderr_g_3 = msgs_to_stderr_g_2;
-            uint8_t *t122 = (cmd_g.base);
-            int64_t t123 = (cmd_g.len);
-            int64_t t124 = 0;
-            int64_t t125 = t123;
-            s_g_5.data = (uint8_t *)(t122) + t124; s_g_5.len = t125 - t124;
+            uint8_t *t133 = (cmd_g.base);
+            int64_t t134 = (cmd_g.len);
+            int64_t t135 = 0;
+            int64_t t136 = t134;
+            s_g_6.data = (uint8_t *)(t133) + t135; s_g_6.len = t136 - t135;
             {
                 if (msgs_to_stderr_g_3) {
-                    t127 = s_g_5;
-                    k_os_write_stderr(t127);
+                    t138 = s_g_6;
+                    k_os_write_stderr(t138);
                 } else {
-                    t128 = s_g_5;
-                    k_os_write_stdout(t128);
+                    t139 = s_g_6;
+                    k_os_write_stdout(t139);
                 }
             }
-            K_STACK(k_sp + 3)->top = t171;
+            K_STACK(k_sp + 3)->top = t182;
             K_STACK(k_sp + 3)->top = cmd_g.base;
         }
-        L118:;
+        L129:;
         if (opts_g_2.dryrun_g) {
-            t108 = 1;
-            K_STACK(k_sp + 4)->top = t170;
-            goto L117;
+            t119 = 1;
+            K_STACK(k_sp + 4)->top = t181;
+            goto L128;
         }
         uint8_t msgs_to_stderr_g_4 = msgs_to_stderr_g_2;
         {
@@ -773407,124 +773477,124 @@ static uint8_t bd_link_g(ShTc_g tc_g, void *tc_str_g_data, int64_t tc_str_g_len,
         output_g.base = K_STACK(k_sp + 3)->top; output_g.len = 0;
         output_g.len = 0;
         uint8_t started_g;
-        t130.hdr = (k_rhdr *)&output_g; t130.stk = K_STACK(k_sp + 3);
-        t131 = fs_run_proc_progress_g_4195(argv_nul_g.data, argv_nul_g.len, opts_g_2.verbose_g, t130.hdr, t130.stk, &started_g, k_sp + 4);
-        code_g = t131;
+        t141.hdr = (k_rhdr *)&output_g; t141.stk = K_STACK(k_sp + 3);
+        t142 = fs_run_proc_progress_g_4195(argv_nul_g.data, argv_nul_g.len, opts_g_2.verbose_g, t141.hdr, t141.stk, &started_g, k_sp + 4);
+        code_g = t142;
         {
             klang_sh_host_progress_step_end_g(k_sp + 4);
         }
         if ((uint8_t)((k_i64)((k_i64)((logfile_g_2.len))) > (k_i64)(0))) {
             uint8_t __g_2;
-            uint8_t *t132 = (output_g.base);
-            int64_t t133 = (output_g.len);
-            int64_t t134 = 0;
-            int64_t t135 = t133;
-            t136.data = (uint8_t *)(t132) + t134; t136.len = t135 - t134;
-            uint8_t t137 = fs_write_making_dirs_g_3962(logfile_g_2.data, logfile_g_2.len, t136.data, t136.len, k_sp + 4);
-            __g_2 = t137;
+            uint8_t *t143 = (output_g.base);
+            int64_t t144 = (output_g.len);
+            int64_t t145 = 0;
+            int64_t t146 = t144;
+            t147.data = (uint8_t *)(t143) + t145; t147.len = t146 - t145;
+            uint8_t t148 = fs_write_making_dirs_g_3962(logfile_g_2.data, logfile_g_2.len, t147.data, t147.len, k_sp + 4);
+            __g_2 = t148;
         }
-        if (!(started_g)) goto L138;
-        if (!((uint8_t)((k_i64)((k_i64)(code_g)) == (k_i64)(0)))) goto L138;
+        if (!(started_g)) goto L149;
+        if (!((uint8_t)((k_i64)((k_i64)(code_g)) == (k_i64)(0)))) goto L149;
         {
-            t108 = 1;
+            t119 = 1;
             K_STACK(k_sp + 3)->top = output_g.base;
-            K_STACK(k_sp + 4)->top = t170;
-            goto L117;
+            K_STACK(k_sp + 4)->top = t181;
+            goto L128;
         }
-        L138:;
-        msg_g.base = t170; msg_g.len = 0;
+        L149:;
+        msg_g.base = t181; msg_g.len = 0;
         msg_g.len = 0;
-        t139 = what_g_2;
-        int64_t t140 = t139.len;
-        k_memcpy(t170, t139.data, (size_t)((t140) * 1));
-        t170 += (t140) * 1;
-        msg_g.len += t140;
-        int64_t t141 = 7;
-        k_memcpy(t170, ((uint8_t *)k_str4427), (size_t)((t141) * 1));
-        t170 += (t141) * 1;
-        msg_g.len += t141;
+        t150 = what_g_2;
+        int64_t t151 = t150.len;
+        k_memcpy(t181, t150.data, (size_t)((t151) * 1));
+        t181 += (t151) * 1;
+        msg_g.len += t151;
+        int64_t t152 = 7;
+        k_memcpy(t181, ((uint8_t *)k_str4427), (size_t)((t152) * 1));
+        t181 += (t152) * 1;
+        msg_g.len += t152;
         if (started_g) {
-            int64_t t142 = 7;
-            k_memcpy(t170, ((uint8_t *)k_str4428), (size_t)((t142) * 1));
-            t170 += (t142) * 1;
-            msg_g.len += t142;
-            t143.hdr = (k_rhdr *)&msg_g; t143.stk = K_STACK(k_sp + 4);
-            K_STACK(k_sp + 4)->top = t170;
-            sh_append_i64_g_516(t143.hdr, t143.stk, code_g);
-            t170 = K_STACK(k_sp + 4)->top;
-            uint8_t t144 = 41;
-            *(uint8_t *)t170 = t144;
-            t170 += 1;
+            int64_t t153 = 7;
+            k_memcpy(t181, ((uint8_t *)k_str4428), (size_t)((t153) * 1));
+            t181 += (t153) * 1;
+            msg_g.len += t153;
+            t154.hdr = (k_rhdr *)&msg_g; t154.stk = K_STACK(k_sp + 4);
+            K_STACK(k_sp + 4)->top = t181;
+            sh_append_i64_g_516(t154.hdr, t154.stk, code_g);
+            t181 = K_STACK(k_sp + 4)->top;
+            uint8_t t155 = 41;
+            *(uint8_t *)t181 = t155;
+            t181 += 1;
             msg_g.len++;
         }
-        int64_t t145 = 6;
-        k_memcpy(t170, ((uint8_t *)k_str4429), (size_t)((t145) * 1));
-        t170 += (t145) * 1;
-        msg_g.len += t145;
-        t146.hdr = (k_rhdr *)&msg_g; t146.stk = K_STACK(k_sp + 4);
-        K_STACK(k_sp + 4)->top = t170;
-        fs_cmd_line_text_g(argv_nul_g.data, argv_nul_g.len, t146.hdr, t146.stk);
-        t170 = K_STACK(k_sp + 4)->top;
-        uint8_t t147 = 10;
-        *(uint8_t *)t170 = t147;
-        t170 += 1;
+        int64_t t156 = 6;
+        k_memcpy(t181, ((uint8_t *)k_str4429), (size_t)((t156) * 1));
+        t181 += (t156) * 1;
+        msg_g.len += t156;
+        t157.hdr = (k_rhdr *)&msg_g; t157.stk = K_STACK(k_sp + 4);
+        K_STACK(k_sp + 4)->top = t181;
+        fs_cmd_line_text_g(argv_nul_g.data, argv_nul_g.len, t157.hdr, t157.stk);
+        t181 = K_STACK(k_sp + 4)->top;
+        uint8_t t158 = 10;
+        *(uint8_t *)t181 = t158;
+        t181 += 1;
         msg_g.len++;
         if ((uint8_t)(!opts_g_2.verbose_g)) {
-            uint8_t *t148 = (output_g.base);
-            int64_t t149 = (output_g.len);
-            int64_t t150 = 0;
-            int64_t t151 = t149;
-            t152.data = (uint8_t *)(t148) + t150; t152.len = t151 - t150;
-            t153 = t152;
-            int64_t t154 = t153.len;
-            k_memcpy(t170, t153.data, (size_t)((t154) * 1));
-            t170 += (t154) * 1;
-            msg_g.len += t154;
+            uint8_t *t159 = (output_g.base);
+            int64_t t160 = (output_g.len);
+            int64_t t161 = 0;
+            int64_t t162 = t160;
+            t163.data = (uint8_t *)(t159) + t161; t163.len = t162 - t161;
+            t164 = t163;
+            int64_t t165 = t164.len;
+            k_memcpy(t181, t164.data, (size_t)((t165) * 1));
+            t181 += (t165) * 1;
+            msg_g.len += t165;
         }
         if ((uint8_t)((k_i64)((k_i64)((logfile_g_2.len))) > (k_i64)(0))) {
-            if ((uint8_t)((k_i64)((k_i64)(((msg_g.len)))) == (k_i64)(0))) goto L156;
-            t157 = k_sub_i64((k_i64)(((msg_g.len))), 1, k_file56, 291);
-            if (!((uint8_t)(!((uint8_t)((uint8_t)((*(uint8_t *)(((msg_g.base) + t157 * 1))))) == (uint8_t)(10))))) goto L155;
-            L156:;
+            if ((uint8_t)((k_i64)((k_i64)(((msg_g.len)))) == (k_i64)(0))) goto L167;
+            t168 = k_sub_i64((k_i64)(((msg_g.len))), 1, k_file56, 291);
+            if (!((uint8_t)(!((uint8_t)((uint8_t)((*(uint8_t *)(((msg_g.base) + t168 * 1))))) == (uint8_t)(10))))) goto L166;
+            L167:;
             {
-                uint8_t t158 = 10;
-                *(uint8_t *)t170 = t158;
-                t170 += 1;
+                uint8_t t169 = 10;
+                *(uint8_t *)t181 = t169;
+                t181 += 1;
                 msg_g.len++;
             }
-            L155:;
-            int64_t t159 = 18;
-            k_memcpy(t170, ((uint8_t *)k_str4430), (size_t)((t159) * 1));
-            t170 += (t159) * 1;
-            msg_g.len += t159;
-            t160 = logfile_g_2;
-            int64_t t161 = t160.len;
-            k_memcpy(t170, t160.data, (size_t)((t161) * 1));
-            t170 += (t161) * 1;
-            msg_g.len += t161;
-            uint8_t t162 = 41;
-            *(uint8_t *)t170 = t162;
-            t170 += 1;
+            L166:;
+            int64_t t170 = 18;
+            k_memcpy(t181, ((uint8_t *)k_str4430), (size_t)((t170) * 1));
+            t181 += (t170) * 1;
+            msg_g.len += t170;
+            t171 = logfile_g_2;
+            int64_t t172 = t171.len;
+            k_memcpy(t181, t171.data, (size_t)((t172) * 1));
+            t181 += (t172) * 1;
+            msg_g.len += t172;
+            uint8_t t173 = 41;
+            *(uint8_t *)t181 = t173;
+            t181 += 1;
             msg_g.len++;
         }
-        uint8_t *t163 = (msg_g.base);
-        int64_t t164 = (msg_g.len);
-        int64_t t165 = 0;
-        int64_t t166 = t164;
-        t167.data = (uint8_t *)(t163) + t165; t167.len = t166 - t165;
-        klang_sh_host_progress_print_g(t167.data, t167.len, k_sp + 5);
-        t108 = 0;
-        K_STACK(k_sp + 4)->top = t170;
+        uint8_t *t174 = (msg_g.base);
+        int64_t t175 = (msg_g.len);
+        int64_t t176 = 0;
+        int64_t t177 = t175;
+        t178.data = (uint8_t *)(t174) + t176; t178.len = t177 - t176;
+        klang_sh_host_progress_print_g(t178.data, t178.len, k_sp + 5);
+        t119 = 0;
+        K_STACK(k_sp + 4)->top = t181;
         K_STACK(k_sp + 4)->top = msg_g.base;
         K_STACK(k_sp + 3)->top = output_g.base;
     }
-    L117:;
-    t169 = what_g.base;
+    L128:;
+    t180 = what_g.base;
     K_STACK(k_sp + 1)->top = argv_g.base;
-    t168 = packed_g.base;
-    K_STACK(k_sp + 0)->top = t168;
-    K_STACK(k_sp + 2)->top = t169;
-    return t108;
+    t179 = packed_g.base;
+    K_STACK(k_sp + 0)->top = t179;
+    K_STACK(k_sp + 2)->top = t180;
+    return t119;
 }
 
 static uint8_t cli_write_diagnostics_g(CliConfig_g *__restrict cfg_g, void *cfg_buf_g_data, int64_t cfg_buf_g_len, k_rhdr *bag_g_str_buf_g_hdr, k_stack *bag_g_str_buf_g_stk, k_rhdr *bag_g_diags_g_hdr, k_stack *bag_g_diags_g_stk, k_rhdr *bag_g_rels_g_hdr, k_stack *bag_g_rels_g_stk, k_rhdr *bag_g_warned_nul_g_hdr, k_stack *bag_g_warned_nul_g_stk, k_rhdr *bag_g_detail_key_g_hdr, k_stack *bag_g_detail_key_g_stk, k_rhdr *bag_g_detail_json_g_hdr, k_stack *bag_g_detail_json_g_stk, r_i64 bag_g_err_count_g, r_b written_g, int64_t k_sp) {
