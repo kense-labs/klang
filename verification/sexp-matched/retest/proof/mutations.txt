@@ -1,0 +1,7 @@
+0 10 ['[cursor.assertion.1']
+1 10 ['[check.assertion.4']
+2 10 ['[check.assertion.4']
+3 10 ['[check.assertion.4', '[walk_chain_g.assertion.2']
+4 10 ['[check.assertion.4', '[walk_chain_g.assertion.3']
+5 10 ['[check.assertion.4']
+6 10 ['[check.assertion.4']

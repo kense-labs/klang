@@ -182,6 +182,16 @@ fn matrix_read(dir: const u8[:], leaf: const u8[:], data: u8[>..]&) {
     if !read_file(path[..], data) { print("missing ", path[..]); exit(2); }
 }
 
+fn matrix_blocking(dir: const u8[:]) -> bool {
+    var marker: u8[>..] = [];
+    marker.append(dir); marker.append("/wait-mode.txt");
+    if !file_exists(marker[..]) { return false; }
+    var wait_mode: u8[>..] = [];
+    matrix_read(dir, "wait-mode.txt", wait_mode);
+    if wait_mode[..] != "blocking\n" { exit(2); }
+    return true;
+}
+
 fn matrix_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], single: bool = false) {
     let dirs = [mac, linux, windows];
     matrix_mode = true;
@@ -195,14 +205,7 @@ fn matrix_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], sing
         var hash: u8[>..] = [];
         sh_sha256_hex(manifest[..], hash);
         if hash[..] != MATRIX_INPUTS { print("matrix source mismatch ", dirs[p]); exit(2); }
-        var marker: u8[>..] = [];
-        marker.append(dirs[p]); marker.append("/wait-mode.txt");
-        let mode = file_exists(marker[..]);
-        if mode {
-            var wait_mode: u8[>..] = [];
-            matrix_read(dirs[p], "wait-mode.txt", wait_mode);
-            if wait_mode[..] != "blocking\n" { exit(2); }
-        }
+        let mode = matrix_blocking(dirs[p]);
         if p > 0 && mode != blocking { print("mixed wait modes"); exit(2); }
         blocking = mode;
         var data: u8[>..] = [];
@@ -215,6 +218,98 @@ fn matrix_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], sing
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == PLATFORM_CASES, end);
     }
     if !single { report_platforms(PLATFORM_CASES); }
+}
+// Retain the original matrix sample and two complete independent reruns.
+// Each batch keeps its own rotation and contributes equally to every draw.
+let RETEST_BATCHES = 3;
+var retesting = false;
+var matrix_sources: u8[>..] = [];
+var subset_sources: u8[>..] = [];
+
+fn verify_subset_sources(names: (const u8[:])[:]) {
+    let rows = split(matrix_sources[..], '\n');
+    var expected: u8[>..] = [];
+    for i in 3 { expected.append(rows[i]); expected.push(10); }
+    for label in names {
+        if label.starts_with("thin/") { continue; }
+        let file = label[find(label, "/") + 1..];
+        var found = false;
+        for row in rows {
+            if row.len > file.len && row[..file.len] == file && row[file.len] == ',' {
+                expected.append(row); expected.push(10);
+                found = true;
+                break;
+            }
+        }
+        if !found { exit(2); }
+    }
+    if expected[..] != subset_sources[..] { print("retest source mismatch"); exit(2); }
+}
+
+fn matrix_retest(workload: const u8[:], original: const u8[:], first: const u8[:], second: const u8[:]) {
+    if workload.len == 0 { exit(2); }
+    let roots = [original, first, second];
+    let systems = ["macos", "linux", "windows"];
+    let header = "case,N,round,slot,variant,ms,sha256";
+    selected.append(workload);
+    retesting = true;
+    extended = true;
+    matched_linux = true;
+    var digests: u8[>..] = [];
+    var blocking = false;
+    for p in 3 {
+        var combined: u8[>..] = [];
+        combined.append(header); combined.push(10);
+        var batch_len = 0;
+        for batch in RETEST_BATCHES {
+            var dir: u8[>..] = [];
+            dir.append(roots[batch]); dir.push('/'); dir.append(systems[p]);
+            var manifest: u8[>..] = [];
+            matrix_read(dir[..], "inputs.csv", manifest);
+            if batch == 0 {
+                var hash: u8[>..] = [];
+                sh_sha256_hex(manifest[..], hash);
+                if hash[..] != MATRIX_INPUTS { exit(2); }
+                if p == 0 { matrix_sources.append(manifest[..]); }
+            } else if subset_sources.len == 0 {
+                if manifest.len == 0 { exit(2); }
+                subset_sources.append(manifest[..]);
+            } else if subset_sources[..] != manifest[..] { exit(2); }
+            let mode = matrix_blocking(dir[..]);
+            if p == 0 && batch == 0 { blocking = mode; }
+            if blocking != mode { print("mixed wait modes"); exit(2); }
+            var raw: u8[>..] = [];
+            matrix_read(dir[..], if batch == 0 { "matrix.csv" } else { "partial.csv" }, raw);
+            let rows = split(raw[..], '\n');
+            require_row(rows.len >= 3 && rows[0] == header && rows[rows.len - 1].len == 0, 1);
+            if batch == 0 { require_row(rows.len == MATRIX_ROWS + 2, 1); }
+            let start = combined.len;
+            var n = 0;
+            for i in 1..rows.len - 1 {
+                let row = rows[i];
+                if batch == 0 && (row.len <= workload.len || row[..workload.len] != workload ||
+                                  row[workload.len] != ',') { continue; }
+                combined.append(row); combined.push(10);
+                n++;
+            }
+            if batch == 0 { batch_len = n; }
+            require_row(n > 0 && n == batch_len, n);
+            var hash: u8[>..] = [];
+            sh_sha256_hex(combined[start..], hash);
+            if hash.len != 64 { exit(2); }
+            for i in p * RETEST_BATCHES + batch {
+                if digests[i*64..i*64+64] == hash[..] { print("duplicate retest"); exit(2); }
+            }
+            digests.append(hash[..]);
+        }
+        platform = p;
+        cases = 0;
+        seed = 3419;
+        let lines = split(combined[..], '\n');
+        let end = matrix_medium(lines);
+        require_row(end + 1 == lines.len && cases == 1, end);
+    }
+    report_platforms(1);
 }
 fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
          roster: u8[:], expected: u8[:]) -> i64 {
@@ -232,9 +327,11 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     }
     let count = names.len;
     require_row(count > 0, start + 1);
-    let rounds = ((30 + count - 1) / count) * count;
-    require_row(count <= MAX_BUILDS && rounds <= MAX_ROUNDS, start + 1);
-    var times:     f64[MAX_ROUNDS][MAX_BUILDS] = [[0.0; MAX_ROUNDS]; MAX_BUILDS];
+    let batch_rounds = ((30 + count - 1) / count) * count;
+    if retesting { verify_subset_sources(names[..]); }
+    let rounds = if retesting { batch_rounds * RETEST_BATCHES } else { batch_rounds };
+    require_row(count <= MAX_BUILDS && batch_rounds <= MAX_ROUNDS, start + 1);
+    var times:     f64[MAX_ROUNDS * RETEST_BATCHES][MAX_BUILDS] = [[0.0; MAX_ROUNDS * RETEST_BATCHES]; MAX_BUILDS];
     var positions: i64[MAX_BUILDS][MAX_BUILDS] = [[0; MAX_BUILDS]; MAX_BUILDS];
     var pos = start;
     for round_no in rounds {
@@ -245,7 +342,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             pos++;
             require_row(row.len == 7, pos);
             require_row(row[0] == workload && row[1] == size, pos);
-            require_row(index_field(row[2], round_no) && index_field(row[3], slot), pos);
+            require_row(index_field(row[2], round_no % batch_rounds) && index_field(row[3], slot), pos);
             var id = 0;
             while id < count && row[4] != names[id] { id++; }
             require_row(id < count && !seen[id], pos);
@@ -272,12 +369,12 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     var best_rust = 0.0;
     let draws = if extended { B + 1 } else { 1 };
     for draw in draws {
-        var indices: i64[MAX_ROUNDS] = [0; MAX_ROUNDS];
-        for j in rounds { indices[j] = if draw == 0 { j } else { sample_index(rounds) }; }
+        var indices: i64[MAX_ROUNDS * RETEST_BATCHES] = [0; MAX_ROUNDS * RETEST_BATCHES];
+        for j in rounds { indices[j] = if draw == 0 { j } else { (j / batch_rounds) * batch_rounds + sample_index(batch_rounds) }; }
         var k_min = 0.0;
         var rust_min = 0.0;
         for id in count {
-            var copy: f64[MAX_ROUNDS] = [0.0; MAX_ROUNDS];
+            var copy: f64[MAX_ROUNDS * RETEST_BATCHES] = [0.0; MAX_ROUNDS * RETEST_BATCHES];
             for j in rounds { copy[j] = times[id][indices[j]]; }
             sort(copy[..rounds]);
             let mid = rounds / 2;
@@ -312,6 +409,11 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     let ratio = best_rust / best_k;
     require_row(is_finite(ratio) && ratio > 0.0, pos);
     if platform >= 0 {
+        if retesting {
+            let systems = ["macos", "linux", "windows"];
+            print(systems[platform], ", rounds ", rounds, ", ", names[best_k_id], ", ", best_k,
+                  ", ", names[best_rust_id], ", ", best_rust, ", ", ratio, ", ", samples[49], ", ", samples[1949]);
+        }
         require_row(cases < PLATFORM_CASES, pos);
         ratios[platform][cases] = ratio;
         if samples[49] <= 1.0 && samples[1949] >= 1.0 { uncertain[cases] = true; }
@@ -415,6 +517,9 @@ fn history(root: const u8[:]) {
 }
 fn main() {
     let argv = args();
+    if argv.len == 6 && argv[1] == "--matrix-retest" {
+        matrix_retest(argv[2], argv[3], argv[4], argv[5]); return;
+    }
     if argv.len == 3 && argv[1] == "--matrix-report" {
         matrix_check(argv[2], "", "", true); return;
     }
