@@ -29,8 +29,10 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
                 "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k K/graph_frontier.k"
             } else if graph_count == 12 {
                 "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k K/graph_frontier.k K/graph_rows.k"
-            } else {
+            } else if graph_count == 13 {
                 "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k K/graph_frontier.k K/graph_rows.k K/graph_first.k"
+            } else {
+                "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k K/graph_frontier.k K/graph_rows.k K/graph_first.k K/graph_index.k"
             }
         } else if matched {
             "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs K/graph_layers.k K/graph_replay.k fat/rlevel.rs thin/rlevel.rs fat/rrev.rs thin/rrev.rs fat/rfused.rs thin/rfused.rs fat/rreplay.rs thin/rreplay.rs"

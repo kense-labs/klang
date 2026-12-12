@@ -185,8 +185,9 @@ fn main() {
     let profile = argv.len == 3 || selected.len > 0;
     let legacy = profile && argv[2] == "--portable-frontier";
     let rows = profile && argv[2] == "--portable-rows";
-    let graph_count = if legacy { 11 } else if rows { 12 } else { 13 };
-    let portable = legacy || rows || (profile && argv[2] == "--portable");
+    let first = profile && argv[2] == "--portable-first";
+    let graph_count = if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
+    let portable = legacy || rows || first || (profile && argv[2] == "--portable");
     matched_linux = portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");

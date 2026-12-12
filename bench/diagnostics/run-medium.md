@@ -17,7 +17,7 @@ dir=$(mktemp -d)
 "$dir/check" "$dir/results/portable.csv" --portable
 ```
 
-覆盖 16 项、35 个 K 候选和 30 个 Rust 候选。Rust 分别编译 Fat 和 Thin LTO，共 95 个可执行文件，正式计时 3002 条。图遍历包含 graph_frontier.k、graph_rows.k 和 [graph_first.k](graph-first-ca88579.md)，13 个程序各计时 39 轮。旧版 2927 条数据使用 --portable-rows。校验原先 2858 条的旧版仓库内结果时，将 --portable 换成 --portable-frontier。缺少上轮临时 Rust 候选，因此不能从这个模式推断相对全部优化版 Rust 的优势。
+覆盖 16 项、36 个 K 候选和 30 个 Rust 候选。Rust 分别编译 Fat 和 Thin LTO，共 96 个可执行文件，正式计时 3083 条。图遍历包含 graph_frontier.k、graph_rows.k 和 [graph_first.k](graph-first-ca88579.md)、[graph_index.k](graph-index-c07b5e8.md)，14 个程序各计时 42 轮。旧版 3002 条数据使用 --portable-first。旧版 2927 条数据使用 --portable-rows。校验原先 2858 条的旧版仓库内结果时，将 --portable 换成 --portable-frontier。缺少上轮临时 Rust 候选，因此不能从这个模式推断相对全部优化版 Rust 的优势。
 
 快速检查可在同一终端单独运行以下命令。--check-only 只构建并逐个检查输出，不生成成绩。--only 计时指定负载，只生成 partial.csv，校验时也须指定同一项。
 
