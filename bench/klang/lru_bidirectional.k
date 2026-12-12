@@ -7,9 +7,9 @@ let N = 8000000;                         // BENCH_N
 let CAP = N / 8;
 let KEYS = CAP * 2;
 
-struct Entry { next: i32, value: i32 }
+struct Entry { next: u32, value: i32 }
 var entries: Entry[>..] = [];
-var prevs: i32[>..] = [];
+var prevs: u32[>..] = [];
 
 fn unlink(i: i64) {
     let p = prevs[i];
@@ -21,7 +21,8 @@ fn unlink(i: i64) {
 
 fn main() {
     push_n(entries, Entry { next: 0, value: 0 }, KEYS + 2);
-    push_n(prevs, 0 as i32, KEYS + 2);
+    push_n(prevs, 0 as u32, KEYS + 2);
+    assert(prevs.len == KEYS + 2 && entries.len == KEYS + 2);
     prevs[1] = 1;
     entries[1].next = 1;
     var count = 0;
@@ -34,7 +35,8 @@ fn main() {
         let a = xs_mod(r, KEYS);
         let key = (a * a) / KEYS;
         let i = key + 2;
-        let cached = prevs[i] != 0;
+        let p = prevs[i];
+        let cached = p != 0;
         if xs_mod(r >> 40, 16) == 0 {
             if cached {
                 unlink(i);
@@ -45,7 +47,9 @@ fn main() {
         }
         if cached {
             entries[i].value += 1;
-            unlink(i);
+            let q = entries[i].next;
+            entries[p].next = q;
+            prevs[q] = p;
             hits++;
         } else {
             misses++;
@@ -59,8 +63,8 @@ fn main() {
         let first = entries[1].next;
         prevs[i] = 1;
         entries[i].next = first;
-        prevs[first] = i as i32;
-        entries[1].next = i as i32;
+        prevs[first] = i as u32;
+        entries[1].next = i as u32;
     }
     var walk: u64 = 0;
     var vals = 0;
@@ -70,8 +74,8 @@ fn main() {
     var suffix: u64 = 0;
     var power: u64 = 1;
     for j in count / 2 {
-        walk = walk * 31 + (front - 2) as u64;
-        suffix += power * (back - 2) as u64;
+        walk = walk * 31 + (front - 2);
+        suffix += power * (back - 2);
         power *= 31;
         vals += entries[front].value;
         vals += entries[back].value;
@@ -79,7 +83,7 @@ fn main() {
         back = prevs[back];
     }
     if count % 2 != 0 {
-        walk = walk * 31 + (front - 2) as u64;
+        walk = walk * 31 + (front - 2);
         vals += entries[front].value;
     }
     walk = walk * power + suffix;
