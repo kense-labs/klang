@@ -1124,8 +1124,8 @@ fn make_heap<A, F>(xs: A&) {
 // Digits of v in the base (2..36), right-aligned in `width` with `pad`,
 // appended to `out`, any u8 array that grows (u8[>..], or a limited u8[..k]).
 // Base ten is the builtin text of the integer, the runtime's digit loop
-// writing straight into `out`; other bases divide by the `base` parameter,
-// a real division per digit. A base outside 2..36 is a contract violation.
+// writing straight into `out`. Powers of two use shifts, other bases use
+// division. A base outside 2..36 is a contract violation.
 fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
     if base < 2 || base > 36 { abort("format_uint: base out of range"); }
     if base == 10 {
@@ -1143,6 +1143,35 @@ fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
             }
         }
         format(out, v);
+        return;
+    }
+    // A power-of-two radix takes one fixed-width group of bits per
+    // digit. Emit from the most significant group without reversing.
+    if (base & (base - 1)) == 0 {
+        let mask = (base - 1) as u64;
+        let bits = ctz(base as u64);
+        let groups = (63 - clz(v | 1)) / bits;
+        var padn = width - (groups + 1);
+        while padn > 0 {
+            out.push(padc);
+            padn -= 1;
+        }
+        // Emit four binary digits per lookup. Leave the low one to four
+        // digits for the same tail as the other bases.
+        var last = groups;
+        if bits == 1 {
+            let binary = "0000000100100011010001010110011110001001101010111100110111101111";
+            while last >= 4 {
+                let start = ((v >> (last - 3)) & 15) as i64 * 4;
+                for j in 4 { out.push(binary[start + j]); }
+                last -= 4;
+            }
+        }
+        for i in (last + 1) {
+            let shift = (last - i) * bits;
+            let d = ((v >> shift) & mask) as i64;
+            out.push("0123456789abcdefghijklmnopqrstuv"[d]);
+        }
         return;
     }
     var digits: u8[..64] = [];

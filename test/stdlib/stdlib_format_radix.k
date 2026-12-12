@@ -1,0 +1,41 @@
+// runtime-debug: compare integer rendering with independent division in every radix.
+import std;
+
+fn check_digits(x: u64, base: i64, width: i64) {
+    var buf: u8[..80] = [];
+    format_uint(buf, x, base, width, '_');
+    var n = buf.len;
+    var v = x;
+    let b = base as u64;
+    loop {
+        assert(n > 0);
+        n--;
+        let d = (v % b) as i64;
+        assert(buf[n] == "0123456789abcdefghijklmnopqrstuvwxyz"[d]);
+        v /= b;
+        if v == 0 { break; }
+    }
+    assert(buf.len == max(width, buf.len - n));
+    for i in n { assert(buf[i] == '_'); }
+}
+
+fn main() {
+    for i in 35 {
+        let base = i + 2;
+        check_digits(0, base, 0);
+        check_digits(0, base, 7);
+        check_digits(18446744073709551615, base, 70);
+        for j in 64 {
+            let v: u64 = 1 << j;
+            check_digits(v - 1, base, -1);
+            check_digits(v, base, 3);
+            check_digits(v + 1, base, 37);
+        }
+    }
+    // Exercise all four-bit binary lookup entries below a leading digit.
+    for i in 256 { check_digits((256 + i) as u64, 2, 12); }
+    var buf: u8[>..] = [];
+    format_int(buf, -9223372036854775807 - 1, 16, 20, '0');
+    format_int(buf, -5, 2, 5, '0');
+    assert(buf[..] == "-0008000000000000000-0101");
+}
