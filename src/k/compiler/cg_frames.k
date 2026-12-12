@@ -2140,9 +2140,8 @@ fn cg_hoist_aggregate_decls(b: u8[>..]&, decls: u8[>..]&) {
         if line_start > chunk_start { g_cg_hoist_out.append(src[chunk_start..line_start]); }
         let nm = line[nm_b..nm_e];
         decls.append("    ");
-        decls.append(ty);
-        decls.push(' ');
-        decls.append(nm);
+        // The scan accepted exactly one space between the two identifiers.
+        decls.append(line[ts..nm_e]);
         decls.append(";\n");
         if ini_e > ini_b {
             let init = line[ini_b..ini_e];
