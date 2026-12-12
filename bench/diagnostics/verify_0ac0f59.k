@@ -173,7 +173,7 @@ fn main() {
         if argv[2].len == 0 { exit(2); }
         output_dir.append(argv[2]);
         var empty: (const u8[:])[>..] = [];
-        let checked = linux_medium(empty[..], false, false, true);
+        let checked = linux_medium(empty[..], false, false, true, false);
         if checked != 26 { exit(1); }
         print("verified ", checked, " outputs");
         return;
@@ -183,7 +183,8 @@ fn main() {
         selected.append(argv[4][..]);
     }
     let profile = argv.len == 3 || selected.len > 0;
-    let portable = profile && argv[2] == "--portable";
+    let legacy = profile && argv[2] == "--portable-frontier";
+    let portable = legacy || (profile && argv[2] == "--portable");
     matched_linux = portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
@@ -192,7 +193,7 @@ fn main() {
     if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
     require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false) } else { mac_runs(lines, packed) };
+    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, legacy) } else { mac_runs(lines, packed) };
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     if selected.len > 0 {
         require_row(cases == 1, pos);

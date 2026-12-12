@@ -17,7 +17,7 @@ dir=$(mktemp -d)
 "$dir/check" "$dir/results/portable.csv" --portable
 ```
 
-覆盖 16 项、33 个 K 候选和 30 个 Rust 候选。Rust 分别编译 Fat 和 Thin LTO，共 93 个可执行文件，正式计时 2858 条。包括 graph_frontier.k。缺少上轮临时 Rust 候选，因此不能从这个模式推断相对全部优化版 Rust 的优势。
+覆盖 16 项、34 个 K 候选和 30 个 Rust 候选。Rust 分别编译 Fat 和 Thin LTO，共 94 个可执行文件，正式计时 2927 条。图遍历包含 graph_frontier.k 和 graph_rows.k，12 个程序各计时 36 轮。校验原先 2858 条的旧版仓库内结果时，将 --portable 换成 --portable-frontier。缺少上轮临时 Rust 候选，因此不能从这个模式推断相对全部优化版 Rust 的优势。
 
 快速检查可在同一终端单独运行以下命令。--check-only 只构建并逐个检查输出，不生成成绩。--only 计时指定负载，只生成 partial.csv，校验时也须指定同一项。
 
@@ -42,3 +42,13 @@ dir=$(mktemp -d)
 - 运行器复制所需输入到输出目录，记录 inputs.csv。在正式计时前按[固定名单](linux_medium.k)构建并运行每个候选。每次运行都要求成功退出和标准输出 SHA-256 匹配。各子进程限时 180 秒。build.log 仅保留最近一次编译的标准输出，标准错误直接显示。
 - 使用单调时钟测量从 spawn 到 wait 返回的耗时，包含启动和输出重定向，校验在计时之后执行。CSV 以毫秒记录，保留六位小数。以 69102 为 xorshift64 初态，按名单次序对每组做 Fisher–Yates 洗牌，再循环左移。预热三轮，正式轮数取不小于 30 的最小候选数倍数。每次完成一组轮换后重新洗牌。单项模式从同一初态开始，因此顺序可能与完整运行中的对应项不同。
 - 只有整次运行成功才写入测量 CSV。校验器独立检查规模、候选、轮次、位置、数值和输出摘要，按同轮重采样复算最快中位数和区间。单项报告只给出该项统计，不计入完整基准。
+
+## 图遍历单项回放
+
+使用 8bc777f 的基准源码和本次扩充的名单，在 Linux ARM64 容器中运行。工具链为本地 K 自举编译器、GCC 15.2 和 rustc 1.100.1。[输入摘要](graph-inputs-8bc777f.csv)和[432 条计时](graph-portable-8bc777f.csv)可用于复核。
+
+```sh
+"$dir/check" bench/diagnostics/graph-portable-8bc777f.csv --portable --only graph
+```
+
+36 轮中位数分别为 graph_rows.k 122.88 ms、graph_frontier.k 132.45 ms、仓库内最快的 Rust 对照 graph_csr.rs Fat LTO 145.90 ms。Rust/K 为 1.187，配对重采样区间为 [1.043, 1.246]。期间宿主还在构建和测试编译器，存在负载干扰。本次只验证仓库内模式，未包含相同分批策略的临时 Rust 候选，不与历史整套数据合并。
