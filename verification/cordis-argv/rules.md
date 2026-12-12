@@ -1,0 +1,1 @@
+For check, build and build with --cc, preserve each nonempty argument byte-for-byte in order on POSIX and Windows. Only one NUL follows the last argument. No extra empty argument may reach the compiler.

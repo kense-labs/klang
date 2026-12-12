@@ -1198,7 +1198,7 @@ fn main() {
             cmd_argv.push(0);
         }
     }
-    cmd_argv.push(0);
+    // The final argument already ends in NUL. Windows reads another as an empty argument.
 
     var cache_dir: u8[>..] = [];
     cordis_graph::join_path(stage_dir[..], "cache", cache_dir);
