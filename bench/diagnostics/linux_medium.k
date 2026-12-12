@@ -101,7 +101,11 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         "K/bintrees.k fat/bintrees_box.rs thin/bintrees_box.rs fat/bintrees_arena.rs thin/bintrees_arena.rs",
         "f71d35e1d6cfeff9e67d1bb0a56407ec53c80059a74b1efff440ca935dafc13e");
     pos = check(lines, pos, "respond", "400000",
-        "K/respond.k K/respond_stream.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs",
+        if focus == "respond" {
+            "K/respond.k K/respond_stream.k K/respond_reuse.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs"
+        } else {
+            "K/respond.k K/respond_stream.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs"
+        },
         "dd00439dccd2e13fa6f3961bc3a1e89249c5911e3eaf42ae98decfe209199a9f");
     pos = check(lines, pos, "blur", "2048",
         if portable {

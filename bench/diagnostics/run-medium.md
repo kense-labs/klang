@@ -189,3 +189,13 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 `--fixed` 固定使用逐根版 K。省略时每平台独立选择最快的 K。两者均从八个 Rust 对照中选最快者。
+
+## JSON 响应缓冲区复用
+
+`--respond-reuse` 在原有两个 K 和四个 Rust 程序之外加入复用输出缓冲区的 K 候选。三轮预热后正式轮换 35 轮，每个平台 245 条。逐字节比较三份 inputs.csv 后重放数据。省略 `--fixed` 时按平台选择最快 K，指定时固定使用 respond_reuse.k。
+
+```sh
+"$dir/run" "$dir/respond" "$k" --respond-reuse
+"$dir/check" "$dir/respond/partial.csv" --respond-reuse --fixed
+"$dir/check" --respond-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV" --fixed
+```
