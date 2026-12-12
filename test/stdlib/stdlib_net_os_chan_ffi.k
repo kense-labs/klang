@@ -450,6 +450,28 @@ fn test_tensor_std_json_gaps() {
 }
 
 fn main() {
+    // Both returned images must outlive the decode scratch and the channel.
+    let queued = channel::open<VarMsg>(2);
+    assert(channel::try_send(queued, VarMsg { body: "first" }) == 1);
+    assert(channel::try_send(queued, VarMsg { body: "a longer second message" }) == 1);
+    channel::close(queued);
+    let first = channel::recv_any_async(queued).join();
+    let second = channel::recv_any_async(queued).join();
+    let end = channel::recv_any_async(queued).join();
+    channel::release(queued);
+    match first {
+        Value v => { assert(v.item.body == "first"); },
+        _ => { assert(false); },
+    }
+    match second {
+        Value v => { assert(v.item.body == "a longer second message"); },
+        _ => { assert(false); },
+    }
+    match end {
+        Closed => {},
+        _ => { assert(false); },
+    }
+
     let draining = channel::open<i64>(2);
     assert(channel::try_send(draining, 11) == 1);
     assert(channel::try_send(draining, 22) == 1);

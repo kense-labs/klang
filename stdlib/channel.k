@@ -202,31 +202,25 @@ fn try_recv_any<T>(ch: Channel<T>) -> Recv<T>.. {
 
 // Async receive supporting both fixed-size and variable-size types T.
 async fn recv_any_async<T>(ch: Channel<T>) -> Recv<T>.. {
-    var raw: u8[>..] = [];
+    var closing = false;
     loop {
-        raw.clear();
-        let r = chan_try_recv_raw(ch.id, raw);
-        if r > 0 {
-            let back, ok = from_bytes<T[>..]>(raw);
-            if !ok || back.len != 1 { return Recv<T>.Closed; }
-            for elem in back {
-                return Recv<T>.Value { item: copy(elem) };
-            }
-            return Recv<T>.Closed;
-        }
-        if r < 0 { return Recv<T>.Closed; }
-        let w = await native_task<i32>(chan_wait_open(ch.id, 2));
-        if w < 0 {
-            raw.clear();
-            if chan_try_recv_raw(ch.id, raw) > 0 {
+        // Decode directly into the return value. The input is dead before
+        // suspension, so a waiting receiver needs no persistent byte array.
+        {
+            var raw: u8[>..] = [];
+            let status = chan_try_recv_raw(ch.id, raw);
+            if status > 0 {
                 let back, ok = from_bytes<T[>..]>(raw);
                 if ok && back.len == 1 {
                     for elem in back {
                         return Recv<T>.Value { item: copy(elem) };
                     }
                 }
+                return Recv<T>.Closed;
             }
-            return Recv<T>.Closed;
+            if status < 0 || closing { return Recv<T>.Closed; }
         }
+        let ready = await native_task<i32>(chan_wait_open(ch.id, 2));
+        closing = ready < 0;
     }
 }
