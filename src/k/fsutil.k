@@ -1184,7 +1184,7 @@ fn fs_copy_tree(src_root: const u8[:], dst_root: const u8[:], err: u8[>..]&) -> 
 // Runs a child process capturing combined stdout+stderr up to `max_bytes`, with
 // optional echo to stderr (`echo_stderr`) and timeout (`timeout_ms > 0`).
 // Returns `(exit_code, flags)`: bit 0 = started, bit 1 = timed_out, bit 2 = truncated.
-fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: i64, max_bytes: i64, out: u8[>..]&) -> i64, i64 {
+fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: i64, max_bytes: i64, out: u8[>..]&, separate_errors:bool=false) -> i64, i64 {
     let pid = proc_spawn_ex(argv_nul, "", "", true, "", true, true);
     if pid < 0 { return -1, 0; }
     let t0 = clock_ns();
@@ -1231,7 +1231,12 @@ fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: 
         if err_open && ((mask & 2) != 0 || (mask & 4) != 0) {
             while err_open {
                 let before = out.len;
-                let n = if out.len < max_bytes {
+                let n = if separate_errors {
+                    sink.clear();
+                    let dn=proc_read_err(pid,sink,65536);
+                    if dn>0{write_stderr(sink);}
+                    dn
+                } else if out.len < max_bytes {
                     proc_read_err(pid, out, max_bytes - out.len)
                 } else {
                     sink.clear();

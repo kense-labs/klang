@@ -328,6 +328,8 @@ k doc --format markdown
 k format --check .
 ```
 
+[K 项目清单](docs/design/kcl-dependencies.md)用 `k.kcl` 声明依赖，用 `k.lock` 固定提交和摘要。执行 `k add kense-labs/k-io-buffer` 和 `k lock` 后即可在源码中写 `import io_buffer;`。请一并提交这两个文件。执行 `k vendor` 后可用 `k build --locked --offline` 离线构建。参见[验证证据与反例](verification/kcl/README.md)。
+
 <a id="build-a-webassembly-executable"></a>
 ### 构建 WebAssembly 可执行程序
 
