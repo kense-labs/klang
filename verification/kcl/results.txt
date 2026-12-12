@@ -1,0 +1,52 @@
+ANCHORS OK
+FROZEN OK
+states: 1557 generated, 87 distinct, 0 left on queue, depth 9
+actions (times enabled): Abort=60 Acquire=20 Change=30 Publish=14 Replay=1392 Resolve=20 Stage=20
+VERDICT: PASS
+reason: 87 distinct states, every action enabled, checks hold: Exclusive Complete Fresh Offline Strict
+FROZEN OK
+states: 25909 generated, 1421 distinct, 0 left on queue, depth 17
+actions (times enabled): Abort=1188 Acquire=456 Change=445 Publish=261 Replay=22736 Resolve=456 Stage=366
+VERDICT: PASS
+reason: 1421 distinct states, every action enabled, checks hold: Exclusive Complete Fresh Offline Strict
+reason: Invariant Exclusive is violated.
+mutant: Flow.tla:29 'Busy = {}' -> 'TRUE' : VIOLATION
+reason: Invariant Complete is violated.
+mutant: Flow.tla:39 'disk' = disk' -> 'disk' = 3' : VIOLATION
+reason: Invariant Complete is violated.
+mutant: Flow.tla:48 'disk' = disk' -> 'disk' = 3' : VIOLATION
+reason: Invariant Fresh is violated.
+mutant: Flow.tla:42 'snapshot = version' -> 'TRUE' : VIOLATION
+reason: Invariant Offline is violated.
+mutant: Flow.tla:55 '~offline' -> 'TRUE' : VIOLATION
+reason: Invariant Strict is violated.
+mutant: Flow.tla:56 'disk # 0 /\ disk = version' -> 'TRUE' : VIOLATION
+reason: Invariant Strict is violated.
+mutant: Flow.tla:56 'head' -> 'TRUE' : VIOLATION
+reason: Invariant Strict is violated.
+mutant: Flow.tla:56 'digest' -> 'TRUE' : VIOLATION
+escape hatches: 0
+PASS ranges=5103 declarations=18 decisions=32 graphs=19683 visibility=39366
+klang runtime error: assert failed (src/k/project_properties.k:67)
+mutant: src/k/project_graph.k:317 'valid && unchanged' -> 'valid'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:67)
+mutant: src/k/project_graph.k:317 'valid && unchanged' -> 'unchanged'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:66)
+mutant: src/k/project_graph.k:148 '!mode.offline && !mode.strict' -> '!mode.strict'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:66)
+mutant: src/k/project_graph.k:148 '!mode.offline && !mode.strict' -> '!mode.offline'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:49)
+mutant: src/k/project_graph.k:183 'queue.len != nodes.len' -> 'queue.len == nodes.len'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:57)
+mutant: src/k/project_graph.k:190 '!e.dev' -> 'true'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:71)
+mutant: src/k/project_graph.k:206 'chosen.commit.len == 0 && chosen.path[..] == n.path[..]' -> 'chosen.commit.len == 0'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:71)
+mutant: src/k/project_graph.k:207 'chosen.source[..] == n.source[..] && chosen.commit.len > 0' -> 'chosen.commit.len > 0'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:72)
+mutant: src/k/project_graph.k:210 'return kp_accept(d.rule, chosen.version)' -> 'return true'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:35)
+mutant: src/k/project_manifest.k:161 'd.name[..] == key' -> 'false'  KILLED (exit 1)
+klang runtime error: assert failed (src/k/project_properties.k:21)
+mutant: src/k/project_manifest.k:122 'f[1] != a[1]' -> 'false'  KILLED (exit 1)
+PASS ranges=5103 declarations=18 decisions=32 graphs=19683 visibility=39366
