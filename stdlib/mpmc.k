@@ -40,6 +40,23 @@ let CLOSED: i64 = 72057594037927936;
 let WRITING: i64 = -1;
 let READING: i64 = -2;
 
+// Losing a CAS can mean either side made progress. When the owner has
+// already published, a net increase proves another writer ran, and a net
+// decrease proves another reader ran. This snapshot is only a delay hint.
+// It never grants ownership, even if the state has wrapped back to before.
+fn same_side(before: i64, after: i64, role: i64) -> bool {
+    if after < 0 { return after == role; }
+    if after >= CLOSED { return false; }
+    if role == WRITING { return after % STRIDE > before % STRIDE; }
+    return after % STRIDE < before % STRIDE;
+}
+
+fn lost_race(p: u64, capacity: i64, before: i64, role: i64) {
+    let after = ffi::atomic_load_i64(p);
+    if same_side(before, after, role) { peer_backoff(); }
+    else { backoff(capacity); }
+}
+
 // Keep the state and first slots on the same cache line. The borrowed
 // handle retains the original allocation address, including on release.
 fn state_address(raw: u64) -> u64 {
@@ -73,7 +90,10 @@ fn try_send(q: Ring, value: i64) -> i32 {
     if count == q.capacity { return 0; }
     var tail = state / STRIDE + count;
     if tail >= q.capacity { tail -= q.capacity; }
-    if !ffi::atomic_cas_i64(p, state, WRITING) { backoff(q.capacity); return 0; }
+    if !ffi::atomic_cas_i64(p, state, WRITING) {
+        lost_race(p, q.capacity, state, WRITING);
+        return 0;
+    }
     ffi::store_i64(p + ((8 + tail * 8) as! u64), value);
     ffi::atomic_store_i64(p, state + 1);
     return 1;
@@ -96,7 +116,10 @@ fn try_recv(q: Ring) -> i64, i32 {
     let head = (state / STRIDE) % STRIDE;
     var next = state + STRIDE - 1;
     if head + 1 == q.capacity { next -= q.capacity * STRIDE; }
-    if !ffi::atomic_cas_i64(p, state, READING) { backoff(q.capacity); return 0, 0; }
+    if !ffi::atomic_cas_i64(p, state, READING) {
+        lost_race(p, q.capacity, state, READING);
+        return 0, 0;
+    }
     let value = ffi::load_i64(p + ((8 + head * 8) as! u64));
     ffi::atomic_store_i64(p, next);
     return value, 1;

@@ -38,7 +38,25 @@ fn check(cap: i64) {
     assert(done == -1);
 }
 
+fn check_retry() {
+    let w = mpmc::WRITING;
+    let r = mpmc::READING;
+    let b = mpmc::STRIDE;
+    assert(mpmc::same_side(0, w, w) && !mpmc::same_side(0, r, w));
+    assert(mpmc::same_side(1, r, r) && !mpmc::same_side(1, w, r));
+    // The head can advance or wrap independently of net occupancy.
+    assert(mpmc::same_side(2 * b, 1, w));
+    assert(!mpmc::same_side(2 * b, 1, r));
+    assert(mpmc::same_side(1, b, r));
+    assert(!mpmc::same_side(1, b, w));
+    assert(!mpmc::same_side(1, b + 1, w));
+    assert(!mpmc::same_side(1, 1, r));
+    assert(!mpmc::same_side(0, mpmc::CLOSED + 1, w));
+    assert(!mpmc::same_side(1, mpmc::CLOSED, r));
+}
+
 fn main() {
+    check_retry();
     for offset in 128 {
         let raw = 128 + (offset as! u64);
         let aligned = mpmc::state_address(raw);
