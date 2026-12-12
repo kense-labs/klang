@@ -17,6 +17,7 @@ fn sh_append_compile_options(out: u8[>..]&) {
           --diagnostics-file file
                                 Write JSON diagnostics to a separate file.
           --locked              Require an exact k.lock for k.kcl.
+          --project-test        Include dev dependencies of the root project.
           --offline             Fetch nothing: a package that is not fetched is an
                                 error at its import, which k fetch resolves.
           -D NAME[=VALUE]       Define a C macro in the generated program (or -DNAME).
