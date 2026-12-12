@@ -74,7 +74,10 @@ fn copy_module(src: const u8[:], name: const u8[:]) {
 }
 
 fn prepare(file: const u8[:], size: const u8[:], is_k: bool) {
-    var src = path(if is_k { "bench/klang" } else { "bench/rust" }, file);
+    let arena = file == "sexp_arena_roots.rs";
+    let boxed = file == "sexp_box_roots.rs";
+    let original = if arena { "sexp_arena.rs" } else if boxed { "sexp_box.rs" } else { file };
+    var src = path(if is_k { "bench/klang" } else { "bench/rust" }, original);
     if !is_k && !file_exists(src[..]) && extras.len > 0 {
         src = path(extras[..], file);
     }
@@ -96,6 +99,27 @@ fn prepare(file: const u8[:], size: const u8[:], is_k: bool) {
     out.append(data[..first]);
     out.append(size);
     out.append(data[semi..]);
+    if arena || boxed {
+        // Swap only the two loop headers in a pinned copy of the control.
+        var digest: u8[>..] = [];
+        sh_sha256_hex(out[..], digest);
+        let expected = if arena { "eef4f066cb8440784d4d5695fe57281aed4f894bd23305f47d57315647403a60" }
+                       else { "062945be94c745ffbcc1f65732fc7e482b5c9f71cb4166e1920c32d8adac6cb4" };
+        if digest[..] != expected { fail("unexpected control", original); }
+        let header = "for p in 0..PASSES {";
+        let a = find(out[..], header);
+        let b = a + header.len;
+        let c = b + find(out[b..], "for ");
+        let d = c + find(out[c..], "{") + 1;
+        var swapped: u8[>..] = [];
+        swapped.append(out[..a]);
+        swapped.append(out[c..d]);
+        swapped.append(out[b..c]);
+        swapped.append(out[a..b]);
+        swapped.append(out[d..]);
+        save_source(file, swapped[..]);
+        return;
+    }
     save_source(file, out[..]);
 }
 
@@ -244,7 +268,7 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots | --sexp-matched] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
@@ -264,9 +288,9 @@ fn main() {
                   focus.len == 0 && list_count == 5 && extras.len == 0 {
             list_count = if a[i][..] == "--strlist-offsets" { 7 } else { 6 };
         } else if (a[i][..] == "--calc-table" || a[i][..] == "--scene-update" ||
-                   a[i][..] == "--sexp-roots") &&
+                   a[i][..] == "--sexp-roots" || a[i][..] == "--sexp-matched") &&
                   focus.len == 0 && list_count == 5 && extras.len == 0 {
-            focus.append(if a[i][..] == "--scene-update" { "scene" }
+            focus.append(if a[i][..] == "--sexp-matched" { "sexp-matched" } else if a[i][..] == "--scene-update" { "scene" }
                          else if a[i][..] == "--sexp-roots" { "sexp" } else { "calc" });
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
@@ -284,7 +308,7 @@ fn main() {
     }
     if grouped_write || staged || list_count > 5 || focus.len > 0 {
         if only.len > 0 { fail("unexpected --only", only[..]); }
-        only.append(if staged { "graph" } else if focus.len > 0 { focus[..] }
+        only.append(if staged { "graph" } else if focus[..] == "sexp-matched" { "sexp" } else if focus.len > 0 { focus[..] }
                     else if list_count > 5 { "strlist" } else { "push" });
     }
     if !absolute_output(work[..]) || is_dir(work[..]) || !make_dir(work[..]) {

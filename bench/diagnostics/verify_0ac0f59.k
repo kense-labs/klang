@@ -35,10 +35,10 @@ var labels: u8[>..] = [];
 fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64, focus: const u8[:]) {
     let paths = [mac, linux, windows];
     let case_count = if staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
-    let count = if staged { 51 } else if focus == "scene" || focus == "sexp" { 7 } else if focus == "calc" { 6 } else { list_count };
+    let count = if staged { 51 } else if focus == "sexp-matched" { 11 } else if focus == "scene" || focus == "sexp" { 7 } else if focus == "calc" { 6 } else { list_count };
     let rounds = ((30 + count - 1) / count) * count;
     let line_count = if case_count == 1 { rounds * count + 2 } else { 5882 };
-    if focus.len > 0 { selected.append(focus); }
+    if focus.len > 0 { selected.append(if focus == "sexp-matched" { "sexp" } else { focus }); }
     if staged { selected.append("graph"); }
     if list_count > 5 { selected.append("strlist"); }
     extended = true;
@@ -258,15 +258,16 @@ fn main() {
     if argv.len == 6 && argv[1] == "--scene-platforms" { select_scene(argv[5]); }
     if argv.len == 6 && argv[5] == "--fixed" {
         if argv[1] == "--offset-platforms" { fixed_candidate.append("K/strlist_offsets.k"); }
-        if argv[1] == "--sexp-platforms" { fixed_candidate.append("K/sexp_roots.k"); }
+        if argv[1] == "--sexp-platforms" || argv[1] == "--sexp-matched-platforms" { fixed_candidate.append("K/sexp_roots.k"); }
         if argv[1] == "--calc-platforms" { fixed_candidate.append("K/calc_table.k"); }
     }
     if fixed_candidate.len > 0 || (argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms" ||
                          argv[1] == "--strlist-platforms" || argv[1] == "--offset-platforms" ||
-                         argv[1] == "--calc-platforms" || argv[1] == "--scene-platforms" || argv[1] == "--sexp-platforms")) {
+                         argv[1] == "--calc-platforms" || argv[1] == "--scene-platforms" || argv[1] == "--sexp-platforms" || argv[1] == "--sexp-matched-platforms")) {
         platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms",
                        if argv[1] == "--strlist-platforms" { 6 } else if argv[1] == "--offset-platforms" { 7 } else { 5 },
                        if argv[1] == "--scene-platforms" { "scene" } else if argv[1] == "--sexp-platforms" { "sexp" }
+                       else if argv[1] == "--sexp-matched-platforms" { "sexp-matched" }
                        else if argv[1] == "--calc-platforms" { "calc" } else { "" });
         return;
     }
@@ -289,13 +290,15 @@ fn main() {
     let fixed_scene = argv.len == 4 && argv[2] == "--scene-update";
     if fixed_scene { select_scene(argv[3]); }
     let fixed_sexp = argv.len == 4 && argv[2] == "--sexp-roots" && argv[3] == "--fixed";
-    if fixed_sexp { fixed_candidate.append("K/sexp_roots.k"); }
+    let matched_sexp = (argv.len == 3 || (argv.len == 4 && argv[3] == "--fixed")) && argv[2] == "--sexp-matched";
+    if fixed_sexp || (matched_sexp && argv.len == 4) { fixed_candidate.append("K/sexp_roots.k"); }
     let fixed_calc = argv.len == 4 && argv[2] == "--calc-table" && argv[3] == "--fixed";
     if fixed_calc { fixed_candidate.append("K/calc_table.k"); }
     let focus = if fixed_calc || (argv.len == 3 && argv[2] == "--calc-table") { "calc" }
+                else if matched_sexp { "sexp-matched" }
                 else if fixed_sexp || (argv.len == 3 && argv[2] == "--sexp-roots") { "sexp" }
                 else if fixed_scene || (argv.len == 3 && argv[2] == "--scene-update") { "scene" } else { "" };
-    if focus.len > 0 { selected.append(focus); }
+    if focus.len > 0 { selected.append(if focus == "sexp-matched" { "sexp" } else { focus }); }
     let grouped_write = argv.len == 3 && argv[2] == "--push-write";
     if grouped_write { selected.append("push"); }
     let staged = argv.len == 3 && argv[2] == "--graph-stage";

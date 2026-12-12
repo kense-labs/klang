@@ -177,3 +177,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 在单文件或三平台检查命令末尾加 `--fixed`，可固定使用 sexp_roots.k，同时保留原有七个程序的结果验证和全部 Rust 对照。
+
+## S 表达式同顺序对照
+
+`--sexp-matched` 保留上述七个程序，追加 Box 和 Arena 的逐根版，各自使用 Fat 和 Thin LTO。工具对替换规模后的对照文件核验 SHA-256，在输出目录内交换两层循环头。原始源码发生变化时会停止。三轮预热后记录 33 轮，每平台 363 条。先逐字节核对三份 inputs.csv，再重放计时文件。
+
+```sh
+"$dir/run" "$dir/matched" "$k" --sexp-matched
+"$dir/check" "$dir/matched/partial.csv" --sexp-matched --fixed
+"$dir/check" --sexp-matched-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV" --fixed
+```
+
+`--fixed` 固定使用逐根版 K。省略时每平台独立选择最快的 K。两者均从八个 Rust 对照中选最快者。
