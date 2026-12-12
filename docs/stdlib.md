@@ -1456,12 +1456,16 @@ fn channel::is_closed<T>(ch: channel::Channel<T>) -> bool
 fn channel::len<T>(ch: channel::Channel<T>) -> i64
 fn channel::capacity<T>(ch: channel::Channel<T>) -> i64
 fn channel::try_send<T>(ch: channel::Channel<T>, value: T) -> i32
+fn channel::send_blocking<T>(ch: channel::Channel<T>, value: T) -> bool
+fn channel::recv_blocking<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::send_async<T>(ch: channel::Channel<T>, value: T) -> task<bool>
 fn channel::try_recv<T>(ch: channel::Channel<T>) -> T, i32
 async fn channel::recv_async<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::try_recv_any<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 async fn channel::recv_any_async<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 ```
+
+Use `send_blocking` and `recv_blocking` on dedicated OS threads with fixed-size values. Each call tries the channel up to eight times with short pauses before joining a waiting task. A send returns false on failure. A receive returns the default value and false on failure or after close and drain. Keep the channel alive until all calls return. Use the async APIs in cooperative tasks that need cancellation.
 
 `ByteChannel` transfers raw byte chunks with an optional per-chunk byte limit
 (`max_chunk_bytes <= 0` disables the limit). `Channel<T>` transfers any

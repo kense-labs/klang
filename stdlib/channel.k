@@ -9,6 +9,8 @@
 // detaches the handle from the runtime table once all tasks are done with it.
 namespace channel;
 
+import os;
+
 struct ByteChannel {
     id: u64,
 }
@@ -223,4 +225,36 @@ async fn recv_any_async<T>(ch: Channel<T>) -> Recv<T>.. {
         let ready = await native_task<i32>(chan_wait_open(ch.id, 2));
         closing = ready < 0;
     }
+}
+
+// Leave the channel lock available to the peer. Bound the number of
+// clock reads even on systems with coarse monotonic clocks.
+fn handoff_pause() {
+    let start = clock_ns();
+    for i in 64 {
+        if clock_ns() - start >= 1600 { break; }
+    }
+}
+
+// Dedicated OS threads only. Keep the encoded frame across attempts.
+// A full queue has not accepted the frame, so it is safe to retry.
+fn send_blocking<T>(ch: Channel<T>, value: T) -> bool {
+    let raw = to_bytes([copy(value)]);
+    for i in 8 {
+        let r = chan_try_send_raw(ch.id, raw);
+        if r != 0 { return r > 0; }
+        handoff_pause();
+    }
+    return native_task<bool>(chan_send_open(ch.id, raw)).join();
+}
+
+// As with recv_async, this is for fixed-size T. Only an empty queue
+// permits retry. Closed, invalid and malformed results are terminal.
+fn recv_blocking<T>(ch: Channel<T>) -> T, bool {
+    for i in 8 {
+        let value, r = try_recv<T>(ch);
+        if r != 0 { return value, r > 0; }
+        handoff_pause();
+    }
+    return recv_async(ch).join();
 }

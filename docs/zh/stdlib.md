@@ -874,12 +874,16 @@ fn channel::is_closed<T>(ch: channel::Channel<T>) -> bool
 fn channel::len<T>(ch: channel::Channel<T>) -> i64
 fn channel::capacity<T>(ch: channel::Channel<T>) -> i64
 fn channel::try_send<T>(ch: channel::Channel<T>, value: T) -> i32
+fn channel::send_blocking<T>(ch: channel::Channel<T>, value: T) -> bool
+fn channel::recv_blocking<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::send_async<T>(ch: channel::Channel<T>, value: T) -> task<bool>
 fn channel::try_recv<T>(ch: channel::Channel<T>) -> T, i32
 async fn channel::recv_async<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::try_recv_any<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 async fn channel::recv_any_async<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 ```
+
+独立 OS 线程传递定长值时可用 `send_blocking` 和 `recv_blocking`。最多尝试八次，遇到满或空会短暂自旋，仍未就绪时进入任务等待。发送失败返回 false。接收失败或关闭且排空后返回默认值和 false。所有调用结束后才能释放通道。需要取消的协作任务请使用异步接口。
 
 `ByteChannel` 传输原始字节分块并支持可选的单块上限（`max_chunk_bytes <= 0` 表示不限制）。`Channel<T>` 借助 K 内置的 `to_bytes`/`from_bytes` 序列化帧格式传输任意可序列化类型——包括基础标量、定长结构体、变长数组（`u8[]`）、可变大小结构体以及带负载枚举。定长类型 `T` 可直接使用 `try_recv` / `recv_async`；包括变长类型在内的任意类型均可使用返回 `channel::Recv<T>..` 的 `try_recv_any` / `recv_any_async`。
 
