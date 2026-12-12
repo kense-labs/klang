@@ -1,0 +1,134 @@
+b2
+[main.assertion.1] line 1 assertion ((int64_t)((((k_i64)(base_g))-(1))))>=(0)&&((int64_t)((((k_i64)(base_g))-(1))))<=(9223372036854775807LL): SUCCESS
+[main.assertion.2] line 2 assertion ((int64_t)(base_g))>=(0)&&((int64_t)(base_g))<=(9223372036854775807LL): SUCCESS
+[main.assertion.3] line 15 assertion 0: SUCCESS
+[main.assertion.4] line 26 assertion ((((k_u64)(v_g))>>((int64_t)(bits_g))))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.5] line 28 assertion ((int64_t)(t24))>=0&&((int64_t)(t24))<(alphabet_g.len): SUCCESS
+[main.assertion.6] line 30 assertion 0: SUCCESS
+[main.assertion.7] line 35 assertion ((k_u64)((k_u64)((k_u64)(v_g)) & (k_u64)(mask_g)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.8] line 37 assertion ((int64_t)(t29))>=0&&((int64_t)(t29))<(alphabet_g.len): SUCCESS
+[main.assertion.9] line 39 assertion 0: SUCCESS
+[main.assertion.10] line 58 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g))>>((int64_t)((((k_i64)((((k_i64)(15))-(i_g_2))))*(1))))))) & (k_u64)(1)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.11] line 65 assertion ((int64_t)(t42))>=(0)&&((int64_t)(t42))<=(255): SUCCESS
+[main.assertion.12] line 75 assertion 0: SUCCESS
+[main.assertion.13] line 76 assertion (size_t)(t49 * 1)>0&&(size_t)(t49 * 1)<=16: SUCCESS
+[main.assertion.14] line 101 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g_2))>>((int64_t)((((k_i64)((((k_i64)(7))-(i_g_3))))*(bits_g_2))))))) & (k_u64)(mask_g_2)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.15] line 108 assertion ((int64_t)(t59))>=(0)&&((int64_t)(t59))<=(255): SUCCESS
+[main.assertion.16] line 118 assertion 0: SUCCESS
+[main.assertion.17] line 119 assertion (size_t)(t66 * 1)>0&&(size_t)(t66 * 1)<=16: SUCCESS
+[main.assertion.18] file h.c line 11 assertion n<buf_g.len: SUCCESS
+[main.assertion.19] file h.c line 12 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.20] file h.c line 15 assertion n==groups_g+1&&n==buf_g.len: SUCCESS
+[main.assertion.21] file h.c line 18 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.22] file h.c line 19 assertion (old>0?old:0)==(now>0?now:0): SUCCESS
+[main.assertion.23] file h.c line 22 assertion mag==(x<0?-(__int128)x:(__int128)x): SUCCESS
+** 0 of 172 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+b4
+[main.assertion.1] line 1 assertion ((int64_t)((((k_i64)(base_g))-(1))))>=(0)&&((int64_t)((((k_i64)(base_g))-(1))))<=(9223372036854775807LL): SUCCESS
+[main.assertion.2] line 2 assertion ((int64_t)(base_g))>=(0)&&((int64_t)(base_g))<=(9223372036854775807LL): SUCCESS
+[main.assertion.3] line 15 assertion 0: SUCCESS
+[main.assertion.4] line 26 assertion ((((k_u64)(v_g))>>((int64_t)(bits_g))))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.5] line 28 assertion ((int64_t)(t24))>=0&&((int64_t)(t24))<(alphabet_g.len): SUCCESS
+[main.assertion.6] line 30 assertion 0: SUCCESS
+[main.assertion.7] line 35 assertion ((k_u64)((k_u64)((k_u64)(v_g)) & (k_u64)(mask_g)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.8] line 37 assertion ((int64_t)(t29))>=0&&((int64_t)(t29))<(alphabet_g.len): SUCCESS
+[main.assertion.9] line 39 assertion 0: SUCCESS
+[main.assertion.10] line 58 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g))>>((int64_t)((((k_i64)((((k_i64)(15))-(i_g_2))))*(1))))))) & (k_u64)(1)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.11] line 65 assertion ((int64_t)(t42))>=(0)&&((int64_t)(t42))<=(255): SUCCESS
+[main.assertion.12] line 75 assertion 0: SUCCESS
+[main.assertion.13] line 76 assertion (size_t)(t49 * 1)>0&&(size_t)(t49 * 1)<=16: SUCCESS
+[main.assertion.14] line 101 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g_2))>>((int64_t)((((k_i64)((((k_i64)(7))-(i_g_3))))*(bits_g_2))))))) & (k_u64)(mask_g_2)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.15] line 108 assertion ((int64_t)(t59))>=(0)&&((int64_t)(t59))<=(255): SUCCESS
+[main.assertion.16] line 118 assertion 0: SUCCESS
+[main.assertion.17] line 119 assertion (size_t)(t66 * 1)>0&&(size_t)(t66 * 1)<=16: SUCCESS
+[main.assertion.18] file h.c line 11 assertion n<buf_g.len: SUCCESS
+[main.assertion.19] file h.c line 12 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.20] file h.c line 15 assertion n==groups_g+1&&n==buf_g.len: SUCCESS
+[main.assertion.21] file h.c line 18 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.22] file h.c line 19 assertion (old>0?old:0)==(now>0?now:0): SUCCESS
+[main.assertion.23] file h.c line 22 assertion mag==(x<0?-(__int128)x:(__int128)x): SUCCESS
+** 0 of 172 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+b8
+[main.assertion.1] line 1 assertion ((int64_t)((((k_i64)(base_g))-(1))))>=(0)&&((int64_t)((((k_i64)(base_g))-(1))))<=(9223372036854775807LL): SUCCESS
+[main.assertion.2] line 2 assertion ((int64_t)(base_g))>=(0)&&((int64_t)(base_g))<=(9223372036854775807LL): SUCCESS
+[main.assertion.3] line 15 assertion 0: SUCCESS
+[main.assertion.4] line 26 assertion ((((k_u64)(v_g))>>((int64_t)(bits_g))))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.5] line 28 assertion ((int64_t)(t24))>=0&&((int64_t)(t24))<(alphabet_g.len): SUCCESS
+[main.assertion.6] line 30 assertion 0: SUCCESS
+[main.assertion.7] line 35 assertion ((k_u64)((k_u64)((k_u64)(v_g)) & (k_u64)(mask_g)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.8] line 37 assertion ((int64_t)(t29))>=0&&((int64_t)(t29))<(alphabet_g.len): SUCCESS
+[main.assertion.9] line 39 assertion 0: SUCCESS
+[main.assertion.10] line 58 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g))>>((int64_t)((((k_i64)((((k_i64)(15))-(i_g_2))))*(1))))))) & (k_u64)(1)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.11] line 65 assertion ((int64_t)(t42))>=(0)&&((int64_t)(t42))<=(255): SUCCESS
+[main.assertion.12] line 75 assertion 0: SUCCESS
+[main.assertion.13] line 76 assertion (size_t)(t49 * 1)>0&&(size_t)(t49 * 1)<=16: SUCCESS
+[main.assertion.14] line 101 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g_2))>>((int64_t)((((k_i64)((((k_i64)(7))-(i_g_3))))*(bits_g_2))))))) & (k_u64)(mask_g_2)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.15] line 108 assertion ((int64_t)(t59))>=(0)&&((int64_t)(t59))<=(255): SUCCESS
+[main.assertion.16] line 118 assertion 0: SUCCESS
+[main.assertion.17] line 119 assertion (size_t)(t66 * 1)>0&&(size_t)(t66 * 1)<=16: SUCCESS
+[main.assertion.18] file h.c line 11 assertion n<buf_g.len: SUCCESS
+[main.assertion.19] file h.c line 12 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.20] file h.c line 15 assertion n==groups_g+1&&n==buf_g.len: SUCCESS
+[main.assertion.21] file h.c line 18 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.22] file h.c line 19 assertion (old>0?old:0)==(now>0?now:0): SUCCESS
+[main.assertion.23] file h.c line 22 assertion mag==(x<0?-(__int128)x:(__int128)x): SUCCESS
+** 0 of 172 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+b16
+[main.assertion.1] line 1 assertion ((int64_t)((((k_i64)(base_g))-(1))))>=(0)&&((int64_t)((((k_i64)(base_g))-(1))))<=(9223372036854775807LL): SUCCESS
+[main.assertion.2] line 2 assertion ((int64_t)(base_g))>=(0)&&((int64_t)(base_g))<=(9223372036854775807LL): SUCCESS
+[main.assertion.3] line 15 assertion 0: SUCCESS
+[main.assertion.4] line 26 assertion ((((k_u64)(v_g))>>((int64_t)(bits_g))))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.5] line 28 assertion ((int64_t)(t24))>=0&&((int64_t)(t24))<(alphabet_g.len): SUCCESS
+[main.assertion.6] line 30 assertion 0: SUCCESS
+[main.assertion.7] line 35 assertion ((k_u64)((k_u64)((k_u64)(v_g)) & (k_u64)(mask_g)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.8] line 37 assertion ((int64_t)(t29))>=0&&((int64_t)(t29))<(alphabet_g.len): SUCCESS
+[main.assertion.9] line 39 assertion 0: SUCCESS
+[main.assertion.10] line 58 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g))>>((int64_t)((((k_i64)((((k_i64)(15))-(i_g_2))))*(1))))))) & (k_u64)(1)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.11] line 65 assertion ((int64_t)(t42))>=(0)&&((int64_t)(t42))<=(255): SUCCESS
+[main.assertion.12] line 75 assertion 0: SUCCESS
+[main.assertion.13] line 76 assertion (size_t)(t49 * 1)>0&&(size_t)(t49 * 1)<=16: SUCCESS
+[main.assertion.14] line 101 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g_2))>>((int64_t)((((k_i64)((((k_i64)(7))-(i_g_3))))*(bits_g_2))))))) & (k_u64)(mask_g_2)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.15] line 108 assertion ((int64_t)(t59))>=(0)&&((int64_t)(t59))<=(255): SUCCESS
+[main.assertion.16] line 118 assertion 0: SUCCESS
+[main.assertion.17] line 119 assertion (size_t)(t66 * 1)>0&&(size_t)(t66 * 1)<=16: SUCCESS
+[main.assertion.18] file h.c line 11 assertion n<buf_g.len: SUCCESS
+[main.assertion.19] file h.c line 12 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.20] file h.c line 15 assertion n==groups_g+1&&n==buf_g.len: SUCCESS
+[main.assertion.21] file h.c line 18 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.22] file h.c line 19 assertion (old>0?old:0)==(now>0?now:0): SUCCESS
+[main.assertion.23] file h.c line 22 assertion mag==(x<0?-(__int128)x:(__int128)x): SUCCESS
+** 0 of 172 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+b32
+[main.assertion.1] line 1 assertion ((int64_t)((((k_i64)(base_g))-(1))))>=(0)&&((int64_t)((((k_i64)(base_g))-(1))))<=(9223372036854775807LL): SUCCESS
+[main.assertion.2] line 2 assertion ((int64_t)(base_g))>=(0)&&((int64_t)(base_g))<=(9223372036854775807LL): SUCCESS
+[main.assertion.3] line 15 assertion 0: SUCCESS
+[main.assertion.4] line 26 assertion ((((k_u64)(v_g))>>((int64_t)(bits_g))))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.5] line 28 assertion ((int64_t)(t24))>=0&&((int64_t)(t24))<(alphabet_g.len): SUCCESS
+[main.assertion.6] line 30 assertion 0: SUCCESS
+[main.assertion.7] line 35 assertion ((k_u64)((k_u64)((k_u64)(v_g)) & (k_u64)(mask_g)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.8] line 37 assertion ((int64_t)(t29))>=0&&((int64_t)(t29))<(alphabet_g.len): SUCCESS
+[main.assertion.9] line 39 assertion 0: SUCCESS
+[main.assertion.10] line 58 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g))>>((int64_t)((((k_i64)((((k_i64)(15))-(i_g_2))))*(1))))))) & (k_u64)(1)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.11] line 65 assertion ((int64_t)(t42))>=(0)&&((int64_t)(t42))<=(255): SUCCESS
+[main.assertion.12] line 75 assertion 0: SUCCESS
+[main.assertion.13] line 76 assertion (size_t)(t49 * 1)>0&&(size_t)(t49 * 1)<=16: SUCCESS
+[main.assertion.14] line 101 assertion ((k_u64)((k_u64)((k_u64)((((k_u64)(chunk_g_2))>>((int64_t)((((k_i64)((((k_i64)(7))-(i_g_3))))*(bits_g_2))))))) & (k_u64)(mask_g_2)))<=(9223372036854775807ULL): SUCCESS
+[main.assertion.15] line 108 assertion ((int64_t)(t59))>=(0)&&((int64_t)(t59))<=(255): SUCCESS
+[main.assertion.16] line 118 assertion 0: SUCCESS
+[main.assertion.17] line 119 assertion (size_t)(t66 * 1)>0&&(size_t)(t66 * 1)<=16: SUCCESS
+[main.assertion.18] file h.c line 11 assertion n<buf_g.len: SUCCESS
+[main.assertion.19] file h.c line 12 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.20] file h.c line 15 assertion n==groups_g+1&&n==buf_g.len: SUCCESS
+[main.assertion.21] file h.c line 18 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.22] file h.c line 19 assertion (old>0?old:0)==(now>0?now:0): SUCCESS
+[main.assertion.23] file h.c line 22 assertion mag==(x<0?-(__int128)x:(__int128)x): SUCCESS
+** 0 of 172 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+signedplain
+[main.assertion.1] line 23 assertion calls==1: SUCCESS
+** 0 of 48 failed (1 iterations)
+VERIFICATION SUCCESSFUL

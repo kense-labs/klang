@@ -1121,6 +1121,25 @@ fn make_heap<A, F>(xs: A&) {
 // ---- strings ---------------------------------------------------------------------
 // Plain rendering is the builtin `format`; these add control and parsing.
 
+// Emit a whole group into a fixed buffer, skipping only the leading
+// zeroes of the most significant group.
+inline fn int_text::write_groups<B>(out: B&, v: u64, groups: i64, bits: i64, mask: u64, span: i64) {
+    var part = groups / span;
+    var start = span - 1 - groups % span;
+    loop {
+        let chunk = v >> (part * span * bits);
+        var ascii: u8[16] = [0; 16];
+        for i in span {
+            let d = ((chunk >> ((span - 1 - i) * bits)) & mask) as i64;
+            ascii[i] = (if d < 10 { '0' + d } else { 'a' + d - 10 }) as u8;
+        }
+        out.append(ascii[start..span]);
+        if part == 0 { return; }
+        start = 0;
+        part--;
+    }
+}
+
 // Digits of v in the base (2..36), right-aligned in `width` with `pad`,
 // appended to `out`, any u8 array that grows (u8[>..], or a limited u8[..k]).
 // Base ten is the builtin text of the integer, the runtime's digit loop
@@ -1156,22 +1175,16 @@ fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
             out.push(padc);
             padn -= 1;
         }
-        // Emit four binary digits per lookup. Leave the low one to four
-        // digits for the same tail as the other bases.
-        var last = groups;
-        if bits == 1 {
-            let binary = "0000000100100011010001010110011110001001101010111100110111101111";
-            while last >= 4 {
-                let start = ((v >> (last - 3)) & 15) as i64 * 4;
-                for j in 4 { out.push(binary[start + j]); }
-                last -= 4;
-            }
+        if groups < 2 {
+            let alphabet = "0123456789abcdefghijklmnopqrstuv";
+            if groups == 1 { out.push(alphabet[(v >> bits) as i64]); }
+            out.push(alphabet[(v & mask) as i64]);
+            return;
         }
-        for i in (last + 1) {
-            let shift = (last - i) * bits;
-            let d = ((v >> shift) & mask) as i64;
-            out.push("0123456789abcdefghijklmnopqrstuv"[d]);
-        }
+        // A binary digit consumes one bit, so even a 16-byte block
+        // fits a word. Other radices consume at most 8 * 5 bits.
+        if bits == 1 { int_text::write_groups(out, v, groups, 1, 1, 16); }
+        else { int_text::write_groups(out, v, groups, bits, mask, 8); }
         return;
     }
     var digits: u8[..64] = [];

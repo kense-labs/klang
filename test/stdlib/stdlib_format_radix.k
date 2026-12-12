@@ -32,7 +32,17 @@ fn main() {
             check_digits(v + 1, base, 37);
         }
     }
-    // Exercise all four-bit binary lookup entries below a leading digit.
+    // Cross chunk boundaries with a nonzero prefix and no spare capacity.
+    var exact: u8[..65] = [];
+    exact.push(':');
+    format_uint(exact, 18446744073709551615, 2, 0, '0');
+    assert(exact.len == 65 && exact[0] == ':');
+    for i in 64 { assert(exact[i + 1] == '1'); }
+    var text: u8[>..] = [];
+    format_uint(text, 4294967296, 16, 0, '_');
+    format_uint(text, 65537, 2, 0, '_');
+    format_uint(text, 0, 4, 2, '_');
+    assert(text[..] == "10000000010000000000000001_0");
     for i in 256 { check_digits((256 + i) as u64, 2, 12); }
     var buf: u8[>..] = [];
     format_int(buf, -9223372036854775807 - 1, 16, 20, '0');
