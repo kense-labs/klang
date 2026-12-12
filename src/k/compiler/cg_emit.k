@@ -1247,6 +1247,19 @@ recursive fn cg_tf_collect_flow(nid: u32) {
     }
 }
 
+// Direct awaits are serialized in a flow frame. All eligible sites share
+// one spare slot after the storage for locals, outside the wait union.
+fn cg_tf_needs_result_slot() -> bool {
+    for site in g_cg_tf_sites {
+        let id = site.call_nid;
+        let call = g_ast_calls[g_ast_nodes[id as i64].b as i64];
+        if call.task_await != TAW_CHILD { continue; }
+        let child = g_tc_calls[g_tc_naux[id as i64] as i64].spec_id;
+        if child != NO_ID && g_cg_taskcode[child as i64].reuse_result { return true; }
+    }
+    return false;
+}
+
 recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     let owner = g_tc_specs[owner_id as i64];
     let stage = g_tc_specs[stage_id as i64];
@@ -1289,13 +1302,17 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
 
     let name = info.cname;
     let has_child = g_cg_tf_has_child;
-    let has_storage = g_cg_tf_storage.len > 0;
+    let spare = cg_tf_needs_result_slot();
+    let has_storage = g_cg_tf_storage.len > 0 || spare;
+    let reuse_result = owner.rets_len == 1 && owner.task_cleanup == NO_ID &&
+                       !cg_initial_has_erased_task(initial) && cg_has_task_result_stacks(owner_id);
     let pending_in = ssf.deco_next != NO_ID && owner.task_cleanup != NO_ID;
     let frame = cg_unique(cg_cat_sc(name, "_frame"));
     let ops = cg_unique(cg_cat_sc(name, "_ops"));
     let poll_body = cg_unique(cg_cat_sc(name, "_body"));
     g_cg_taskcode[owner_id as i64] = CgTaskCode {
         frame:       frame, ops: ops, suspends: true, has_child: has_child,
+        reuse_result: reuse_result,
         has_storage: has_storage, pending_input_cleanup: pending_in, valid: true,
     };
     g_cg_tf_frame = frame;
@@ -1327,7 +1344,7 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     }
     if has_storage {
         cg_out_s(g_cg_code, "    k_stack *stacks[");
-        cg_out_i64(g_cg_code, g_cg_tf_storage.len);
+        cg_out_i64(g_cg_code, g_cg_tf_storage.len + (if spare { 1 } else { 0 }));
         cg_out_s(g_cg_code, "];\n");
         var si: i64 = 0;
         while si < g_cg_tf_storage.len {
@@ -1511,6 +1528,12 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     cg_out_s(g_cg_code, "static void "); cg_out_str(g_cg_code, finish);
     cg_out_s(g_cg_code, "(void *context, k_task_state state, bool started) {\n    ");
     cg_out_str(g_cg_code, frame); cg_out_s(g_cg_code, " *f = context;\n");
+    if spare {
+        // The spare belongs to the parent on both success and failure.
+        cg_out_s(g_cg_code, "    k_task_stack_close(&f->stacks[");
+        cg_out_i64(g_cg_code, n_storage);
+        cg_out_s(g_cg_code, "]);\n");
+    }
     if pending_in {
         cg_out_s(g_cg_code, "    if (state != K_TASK_SUCCEEDED && started && f->suspended) (void)");
         cg_out_str(g_cg_code, poll_body); cg_out_s(g_cg_code, "(f, true);\n");
@@ -1558,7 +1581,7 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
         cg_out_s(g_cg_code, "    if (started && f->suspended) (void)");
         cg_out_str(g_cg_code, poll_body); cg_out_s(g_cg_code, "(f, true);\n");
     }
-    if has_storage {
+    if n_storage > 0 {
         cg_out_s(g_cg_code, "    for (size_t i = 0; i < ");
         cg_out_i64(g_cg_code, n_storage);
         cg_out_s(g_cg_code, "; ++i) k_task_stack_close(&f->stacks[i]);\n");
@@ -1615,6 +1638,7 @@ fn cg_emit_simple_poll_call(owner_id: u32, stage_id: u32, has_outputs: bool, ind
             let stk = cg_cat_ss("f->", cg_task_result_stk_field(ri));
             let res = cg_cat_ss("f->", cg_task_result_field(ri));
             cg_out_s(g_cg_code, indent);
+            cg_out_s(g_cg_code, "if (!"); cg_out_str(g_cg_code, stk); cg_out_s(g_cg_code, ") ");
             cg_out_s(g_cg_code, "k_task_stack_open(&"); cg_out_str(g_cg_code, stk); cg_out_s(g_cg_code, ");\n");
             if cg_is_resz(rt) {
                 if cg_is_frame_obj(rt) {
@@ -1719,6 +1743,8 @@ recursive fn cg_emit_task_join(sp_id: u32) {
     let ops = cg_unique(cg_cat_sc(name, "_ops"));
     g_cg_taskcode[sp_id as i64].frame = frame;
     g_cg_taskcode[sp_id as i64].ops = ops;
+    g_cg_taskcode[sp_id as i64].reuse_result = sp.rets_len == 1 && sp.task_cleanup == NO_ID &&
+                                              !has_erased_in && cg_has_task_result_stacks(sp_id);
     let ret = cg_sig_ret(sp_id);
     let loc_args = cg_loc_args(sf.fileidx, sf.line);
     let p0 = cg_local_name(g_tc_var_ids[sp.params_off as i64]);

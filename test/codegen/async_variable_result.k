@@ -128,7 +128,55 @@ async fn chain_and_branch(flag: bool) -> u8[>..] {
     return out;
 }
 
+async fn fill_bytes(n: i64, value: u8) -> u8[>..] {
+    var data: u8[>..] = [];
+    data.resize(n, value);
+    return data;
+}
+
+let sizes: i64[6] = [0, 1, 16385, 7, 131073, 0];
+
+async fn repeat_results() -> i64 {
+    // Keep a live local and previous results while the child changes type,
+    // suspends, and returns both empty and multi-page payloads.
+    let first = await fill_bytes(513, 77);
+    var total = 0;
+    for i in 6 {
+        let n = sizes[i];
+        let data = await fill_bytes(n, 89);
+        let packet = await make_packet(4);
+        let expr = await make_expr(n, 2);
+        assert(data.len == n && packet.tag == 4 && packet.bytes == "p4");
+        assert(eval_expr(expr) == 2 * (n + 2));
+        for b in data { assert(b == 89); }
+        total += n;
+    }
+    assert(first.len == 513 && first[0] == 77 && first[512] == 77);
+    return total;
+}
+
+var progress = 0;
+async fn cancel_results(parent_waits: bool) {
+    let data = await fill_bytes(4097, 33);
+    assert(data.len == 4097 && data[0] == 33);
+    progress = 1;
+    if parent_waits { await yield_now(); }
+    let next = await make_msg('C', 4);
+    assert(next == "Cabcd");
+    progress = 2;
+}
+
 fn main() {
+    assert(repeat_results().join() == 147466);
+    for pause in [true, false] {
+        progress = 0;
+        task_scope(cancel_results(pause)) { scope =>
+            assert(scope.step());
+            assert(progress == 1);
+            scope.cancel(0);
+        }
+        assert(progress == 1);
+    }
     let s0 = make_msg_sync(7).join();
     print("sync ", s0);
 

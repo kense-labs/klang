@@ -7795,8 +7795,24 @@ fn cg_emit_task_result_close_l(sp_id: u32, access: CgStr) {
     }
 }
 
+fn cg_move_result_stack(dst: CgStr, src: CgStr) {
+    cg_b_ind(); cg_b_str(dst); cg_b_s(" = "); cg_b_str(src); cg_b_s(";\n");
+    cg_b_ind(); cg_b_str(src); cg_b_s(" = NULL;\n");
+}
+
+fn cg_release_result_stack(stk: CgStr, base: CgStr, spare: CgStr) {
+    if spare.len == 0 {
+        cg_b_ind(); cg_b_s("k_task_stack_close(&"); cg_b_str(stk); cg_b_s(");\n");
+        return;
+    }
+    // The copy now owns the value. Only an empty stack may be passed
+    // on, never a pointer into the previous child's payload.
+    cg_b_ind(); cg_b_str(stk); cg_b_s("->top = "); cg_b_str(base); cg_b_s(";\n");
+    cg_move_result_stack(spare, stk);
+}
+
 recursive fn cg_emit_task_result_take(sp_id: u32, access: CgStr, d0: CgDst,
-                                      dst_base: i64, dst_len: i64, out_rets: CgStr[>..<]&) {
+                                      dst_base: i64, dst_len: i64, out_rets: CgStr[>..<]&, spare: CgStr = CgStr {}) {
     let sp = g_tc_specs[sp_id as i64];
     var i: u32 = 0;
     while i < sp.rets_len {
@@ -7879,10 +7895,7 @@ recursive fn cg_emit_task_result_take(sp_id: u32, access: CgStr, d0: CgDst,
                 cg_b_str(res);
                 cg_b_s(".len;\n");
             }
-            cg_b_ind();
-            cg_b_s("k_task_stack_close(&");
-            cg_b_str(src_stk);
-            cg_b_s(");\n");
+            cg_release_result_stack(src_stk, src_base, spare);
             out_rets.push(rx);
         } else if cg_is_bytes_t(rt) {
             let src_stk = cg_cat2(access, cg_task_result_stk_field(i));
@@ -7909,10 +7922,7 @@ recursive fn cg_emit_task_result_take(sp_id: u32, access: CgStr, d0: CgDst,
             cg_b_str(nb);
             cg_b_s(");\n");
             cg_bump(dst_stk, nb);
-            cg_b_ind();
-            cg_b_s("k_task_stack_close(&");
-            cg_b_str(src_stk);
-            cg_b_s(");\n");
+            cg_release_result_stack(src_stk, res, spare);
             if i == 0 && dd.k == DK_STACK && dd.lenlv.len > 0 &&
                g_ast_types[rt as i64].kind == TY_ARRAY && g_ast_types[rt as i64].akind == AK_VAR {
                 cg_emit_slide_prefix(base, cg_len_store(rt), dd.s, dd.lenlv);
@@ -7938,6 +7948,9 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
     let state = cg_cat_sc(cg_cat_si("f->wait.s", site_i), ".");
     let resume = g_cg_tf_sites[site_i].resume;
     let child = if cd.task_await == TAW_CHILD { ci.spec_id } else { NO_ID };
+    let spare = if child != NO_ID && g_cg_taskcode[child as i64].reuse_result {
+        cg_cat_s_str_s("f->stacks[", cg_str_i64(g_cg_tf_storage.len), "]")
+    } else { CgStr {} };
     if child != NO_ID || cd.args_len > 0 {
         cg_push_sc(CG_SC_STMT);
         if child != NO_ID {
@@ -8084,6 +8097,10 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
         cg_b_s("child, &");
         cg_b_str(em.ops);
         cg_b_s(")) return K_TASK_POLL_ERROR;\n");
+        if spare.len > 0 {
+            let result = cg_cat2(cg_cat_sc(state, "child."), cg_task_result_stk_field(0));
+            cg_move_result_stack(result, spare);
+        }
         if (ci.flags & CF_DECO_AWAIT) != 0 && g_cg_tf_pending_input_cleanup {
             cg_l1("f->forwarded = true;");
         }
@@ -8225,7 +8242,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
         out_rets.push(cg_cat_sc(state, "value"));
         return;
     }
-    cg_emit_task_result_take(child, cg_cat_sc(state, "child."), d0, dst_base, dst_len, out_rets);
+    cg_emit_task_result_take(child, cg_cat_sc(state, "child."), d0, dst_base, dst_len, out_rets, spare);
 }
 
 fn cg_find_task_scope(ctrl_vid: u32) -> i64 {
@@ -12470,7 +12487,7 @@ fn cg_open_task_ret_dst(sp_id: u32, ri: u32) -> CgDst {
     if cg_is_resz(rt) {
         cg_emit_core_types();
         let stk = cg_cat_ss("f->", cg_task_result_stk_field(ri));
-        cg_b_ind(); cg_b_s("k_task_stack_open(&"); cg_b_str(stk); cg_b_s(");\n");
+        cg_b_ind(); cg_b_s("if (!"); cg_b_str(stk); cg_b_s(") k_task_stack_open(&"); cg_b_str(stk); cg_b_s(");\n");
         let top = cg_top(stk);
         if cg_is_frame_obj(rt) {
             cg_b_ind(); cg_b_str(res); cg_b_s(" = ("); cg_b_str(cg_ct0(rt)); cg_b_s("){0};\n");
@@ -12482,7 +12499,7 @@ fn cg_open_task_ret_dst(sp_id: u32, ri: u32) -> CgDst {
     }
     if cg_is_bytes_t(rt) {
         let stk = cg_cat_ss("f->", cg_task_result_stk_field(ri));
-        cg_b_ind(); cg_b_s("k_task_stack_open(&"); cg_b_str(stk); cg_b_s(");\n");
+        cg_b_ind(); cg_b_s("if (!"); cg_b_str(stk); cg_b_s(") k_task_stack_open(&"); cg_b_str(stk); cg_b_s(");\n");
         let top = cg_top(stk);
         cg_b_ind(); cg_b_str(res); cg_b_s(" = "); cg_b_str(top); cg_b_s(";\n");
         return CgDst { k: DK_STACK, s: stk, t: rt };
