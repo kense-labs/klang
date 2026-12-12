@@ -319,3 +319,7 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 检查命令可追加 `--fixed` 固定 push_block.k。见[复测记录](../../verification/push-matched/README.md)。
+
+## 跨批次进度回放
+
+从仓库根目录运行 `"$dir/check" --history verification`，按[固定的历史名单](../../verification/platforms/README.md)逐项重算三平台比值。返回码沿用三平台检查。结果只用于安排复测，不能证明当前编译器和全部新候选在同一批次通过验收。

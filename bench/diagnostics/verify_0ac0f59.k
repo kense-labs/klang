@@ -88,6 +88,10 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
         let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, focus == "push-write", list_count, focus);
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
+    report_platforms(case_count);
+}
+
+fn report_platforms(case_count: i64) {
     let names = split(labels[..], ',');
     var failures = 0;
     var pending = 0;
@@ -276,8 +280,79 @@ fn select_scene(mode: const u8[:]) {
     else { exit(2); }
 }
 
+// Replay the most complete digest-bearing snapshots. Independent runs and
+// compiler configurations make this a progress report, never a release gate.
+fn history_case(root: const u8[:], folder: const u8[:], workload: const u8[:],
+                focus: const u8[:] = "", suffix: const u8[:] = "") {
+    let systems = ["macos", "linux", "windows"];
+    let idx = cases;
+    selected.clear();
+    selected.append(workload);
+    var hashes: u8[>..] = [];
+    for p in 3 {
+        var path: u8[>..] = [];
+        path.append(root); path.push('/'); path.append(folder); path.push('/');
+        path.append(systems[p]); path.append(suffix); path.append(".csv");
+        var raw: u8[>..] = [];
+        if !read_file(path[..], raw) { print("missing ", path[..]); exit(2); }
+        var subset: u8[>..] = [];
+        if folder == "platforms/688aff5" {
+            let rows = split(raw[..], '\n');
+            require_row(rows.len == 5882 && rows[5881].len == 0, 1);
+            subset.append(rows[0]); subset.push('\n');
+            for i in 1..5881 {
+                let row = rows[i];
+                if row.len > workload.len && row.starts_with(workload) && row[workload.len] == ',' {
+                    subset.append(row); subset.push('\n');
+                }
+            }
+        } else { subset.append(raw[..]); }
+        var digest: u8[>..] = [];
+        sh_sha256_hex(subset[..], digest);
+        if digest.len != 64 { exit(2); }
+        for j in p {
+            if hashes[j * 64..j * 64 + 64] == digest[..] {
+                print("duplicate timing data ", workload);
+                exit(2);
+            }
+        }
+        hashes.append(digest[..]);
+        let lines = split(subset[..], '\n');
+        require_row(lines.len > 1 && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
+        platform = p;
+        cases = idx;
+        seed = 3419;
+        let end = linux_medium(lines, true, false, false, if workload == "graph" { 51 } else { 14 },
+                               true, false, if workload == "strlist" { 7 } else { 5 }, focus);
+        require_row(end + 1 == lines.len && lines[end].len == 0 && cases == idx + 1, end);
+    }
+}
+
+fn history(root: const u8[:]) {
+    extended = true;
+    matched_linux = true;
+    history_case(root, "sum-toolchain/repeat", "sum");
+    history_case(root, "push-matched", "push", "push-matched", "-repeat");
+    history_case(root, "strlist-offsets", "strlist");
+    history_case(root, "records-layout", "records", "records");
+    history_case(root, "tree-leaf", "tree", "tree");
+    history_case(root, "platforms/688aff5", "interp");
+    history_case(root, "graph-51", "graph");
+    history_case(root, "words-step", "words", "words-step");
+    history_case(root, "platforms/688aff5", "particles");
+    history_case(root, "sexp-matched", "sexp", "sexp-matched");
+    history_case(root, "lru-window", "lru", "lru");
+    history_case(root, "scene", "scene", "scene");
+    history_case(root, "calc-table/repeat", "calc", "calc");
+    history_case(root, "bintrees", "bintrees", "bintrees");
+    history_case(root, "respond-reuse", "respond", "respond");
+    history_case(root, "gcc-alias", "blur");
+    require_row(cases == PLATFORM_CASES, cases);
+    report_platforms(PLATFORM_CASES);
+}
 fn main() {
     let argv = args();
+    if argv.len == 3 && argv[1] == "--history" { history(argv[2][..]); return; }
     if argv.len == 6 && argv[1] == "--case-platforms" {
         if argv[2].len == 0 { exit(2); }
         selected.append(argv[2][..]);
