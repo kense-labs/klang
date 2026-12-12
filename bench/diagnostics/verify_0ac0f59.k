@@ -1,4 +1,4 @@
-// Replay the fixed 0ac0f59 experiment. The roster is independent of the
+// Replay 0ac0f59 or use --extended for the 1e56137 roster. The roster is independent of the
 // measured rows, so a missing build or an entire missing case fails too.
 // The input is the experiment's unquoted ASCII CSV with LF line endings.
 import std;
@@ -8,6 +8,17 @@ import math;
 var log_sum = 0.0;
 var wins = 0;
 var cases = 0;
+let B = 2000;
+var resampled_logs: f64[B] = [0.0; B];
+var seed: u64 = 3419;
+var extended = false;
+
+fn sample_index(n: i64) -> i64 {
+    seed ^= seed << 13;
+    seed ^= seed >> 7;
+    seed ^= seed << 17;
+    return (seed % n as u64) as i64;
+}
 
 fn require_row(ok: bool, line: i64) {
     if !ok {
@@ -26,12 +37,12 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     let names = split(roster, ' ');
     let count = names.len;
     let rounds = ((30 + count - 1) / count) * count;
-    require_row(count <= 8 && rounds <= 36, start + 1);
-    var times: f64[36][8] = [[0.0; 36]; 8];
-    var positions: i64[8][8] = [[0; 8]; 8];
+    require_row(count <= 9 && rounds <= 36 && rounds % 2 == 0, start + 1);
+    var times: f64[36][9] = [[0.0; 36]; 9];
+    var positions: i64[9][9] = [[0; 9]; 9];
     var pos = start;
     for round_no in rounds {
-        var seen: bool[8] = [false; 8];
+        var seen: bool[9] = [false; 9];
         for slot in count {
             require_row(pos < lines.len, pos + 1);
             let row = split(lines[pos], ',');
@@ -43,6 +54,8 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             while id < count && row[4] != names[id] { id++; }
             require_row(id < count && !seen[id], pos);
             seen[id] = true;
+            // Every complete rotation visits every position exactly once.
+            require_row(positions[id][slot] == round_no / count, pos);
             positions[id][slot]++;
             let ms, valid = parse_flt(row[5]);
             require_row(valid && is_finite(ms) && ms > 0.0, pos);
@@ -50,22 +63,40 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             require_row(row[6] == expected, pos);
         }
     }
+    // All variants in a paired draw share the same round indices.
+    // Select the fastest median in each language again on every draw.
+    var samples: f64[B] = [0.0; B];
     var best_k = 0.0;
     var best_rust = 0.0;
-    for id in count {
-        for slot in count {
-            require_row(positions[id][slot] == rounds / count, pos);
+    let draws = if extended { B + 1 } else { 1 };
+    for draw in draws {
+        var indices: i64[36] = [0; 36];
+        for j in rounds { indices[j] = if draw == 0 { j } else { sample_index(rounds) }; }
+        var k_min = 0.0;
+        var rust_min = 0.0;
+        for id in count {
+            var copy: f64[36] = [0.0; 36];
+            for j in rounds { copy[j] = times[id][indices[j]]; }
+            sort(copy[..rounds]);
+            let mid = rounds / 2;
+            let t = copy[mid - 1] * 0.5 + copy[mid] * 0.5;
+            if names[id].starts_with("K/") {
+                if k_min == 0.0 || t < k_min { k_min = t; }
+            } else {
+                if rust_min == 0.0 || t < rust_min { rust_min = t; }
+            }
         }
-        sort(times[id][..rounds]);
-        let mid = rounds / 2;
-        let median = times[id][mid - 1] * 0.5 + times[id][mid] * 0.5;
-        if names[id].starts_with("K/") {
-            if best_k == 0.0 || median < best_k { best_k = median; }
+        let value = rust_min / k_min;
+        require_row(is_finite(value) && value > 0.0, pos);
+        if draw == 0 {
+            best_k = k_min;
+            best_rust = rust_min;
         } else {
-            if best_rust == 0.0 || median < best_rust { best_rust = median; }
+            samples[draw - 1] = value;
+            if workload != "nbody" { resampled_logs[draw - 1] += log(value); }
         }
     }
-    require_row(best_k > 0.0 && best_rust > 0.0, pos);
+    if extended { sort(samples[..]); }
     let ratio = best_rust / best_k;
     require_row(is_finite(ratio) && ratio > 0.0, pos);
     if workload != "nbody" {
@@ -73,13 +104,18 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
         cases++;
         if ratio > 1.0 { wins++; }
     }
-    print(workload, ",", size, ",", best_k, ",", best_rust, ",", ratio);
+    if extended {
+        print(workload, ",", size, ",", best_k, ",", best_rust, ",", ratio, ",", samples[49], ",", samples[1949]);
+    } else {
+        print(workload, ",", size, ",", best_k, ",", best_rust, ",", ratio);
+    }
     return pos;
 }
 
 fn main() {
     let argv = args();
-    if argv.len != 2 { exit(2); }
+    extended = argv.len == 3 && argv[2] == "--extended";
+    if argv.len != 2 && !extended { exit(2); }
     var input: u8[>..] = [];
     if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
@@ -89,7 +125,8 @@ fn main() {
         "K/sum.k fat/sum.rs thin/sum.rs",
         "c2c376232d4fec2dbccd9d43b90fc92947edf9248e59e8026043bdf75b5ee3ad");
     pos = check(lines, pos, "push", "1000000",
-        "K/push.k fat/push.rs thin/push.rs",
+        if extended { "K/push.k fat/push.rs thin/push.rs fat/local.rs thin/local.rs" }
+        else { "K/push.k fat/push.rs thin/push.rs" },
         "9bf79534e8ac9debd5868a3e9673ba35fb82be01640d66edf080f8f2f73a03d8");
     pos = check(lines, pos, "strlist", "200000",
         "K/strlist.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs",
@@ -116,7 +153,8 @@ fn main() {
         "K/sexp.k K/sexp_links.k fat/sexp_box.rs thin/sexp_box.rs fat/sexp_arena.rs thin/sexp_arena.rs",
         "e96daf3ba30f90ffec8f3a4330cb0f4767a61f21bfa46a1581adc3bb2c0d6278");
     pos = check(lines, pos, "lru", "2000000",
-        "K/lru.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs",
+        if extended { "K/lru.k K/lru_dense.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs fat/dense.rs thin/dense.rs" }
+        else { "K/lru.k fat/lru_hashmap.rs thin/lru_hashmap.rs fat/lru_open.rs thin/lru_open.rs" },
         "a79e9fb8eeaf5e70b61aeed35a37eeadf12dba639a4949352b05b3c188dee515");
     pos = check(lines, pos, "scene", "12",
         "K/scene.k fat/scene_box.rs thin/scene_box.rs fat/scene_arena.rs thin/scene_arena.rs",
@@ -131,7 +169,8 @@ fn main() {
         "K/respond.k K/respond_stream.k fat/respond_dto.rs thin/respond_dto.rs fat/respond_stream.rs thin/respond_stream.rs",
         "31cf964fda3ec45e70a0614d130236fd98abbda993f5b77d02d560046979cc7d");
     pos = check(lines, pos, "blur", "1024",
-        "K/blur.k K/blur_rows.k fat/blur_index.rs thin/blur_index.rs fat/blur_windows.rs thin/blur_windows.rs",
+        if extended { "K/blur.k K/blur_rows.k K/blur_four.k fat/blur_index.rs thin/blur_index.rs fat/blur_windows.rs thin/blur_windows.rs fat/blur_four.rs thin/blur_four.rs" }
+        else { "K/blur.k K/blur_rows.k fat/blur_index.rs thin/blur_index.rs fat/blur_windows.rs thin/blur_windows.rs" },
         "d76e514f8f1ce0a558e0f896f74210ac08a937f7ce0df4d157156d2beb0c3268");
     pos = check(lines, pos, "nbody", "500000",
         "K/k1 K/k2 thin/1.rs fat/1.rs thin/2.rs fat/2.rs thin/3.rs fat/3.rs",
@@ -141,5 +180,9 @@ fn main() {
         "a209785651d3f855b56ffcac6bce1eda49dff67124f34418aedd4ddb91c384c8");
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     require_row(cases == 16, pos);
+    if extended {
+        sort(resampled_logs[..]);
+        print("95% ", exp(resampled_logs[49] / 16.0), " ", exp(resampled_logs[1949] / 16.0));
+    }
     print("verified rows ", pos - 1, ", K wins ", wins, "/16, Rust/K ", exp(log_sum / 16.0));
 }
