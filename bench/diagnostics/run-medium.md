@@ -129,3 +129,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 每台机器预热 3 轮，正式轮换 30 轮。六个程序各在每个位置运行五次。结果只适用于 strlist。借用列表依赖原始文本的生命周期，需要独立保留字符串时仍使用复制版。
+
+## 字符串列表结束偏移版
+
+`--strlist-offsets` 在六程序名单上新增纯 K 结束偏移版。只适用于本基准中每个非空单词后跟一个空格的输入，不能用于一般的空格拆分。与六程序模式相同，所有源文件均在仓库内。每台机器预热 3 轮，正式轮换 35 轮。分别核对 inputs.csv，再重放 3 份 partial.csv。
+
+```sh
+"$dir/run" "$dir/offsets" "$k" --strlist-offsets
+"$dir/check" "$dir/offsets/partial.csv" --strlist-offsets
+"$dir/check" --offset-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+在 `--offset-platforms` 的三个路径后追加 `--fixed`，可额外验证三平台固定使用 strlist_offsets.k 的结果。仍核对全部七个程序，并在每轮重采样时重新选择最快 Rust。

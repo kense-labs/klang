@@ -1,5 +1,5 @@
 // Shared roster. Both the runner and the verifier provide check().
-fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false, borrowed: bool = false) -> i64 {
+fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false, list_count: i64 = 5) -> i64 {
     var pos = if output_only { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
@@ -14,7 +14,9 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "840820d12c69572aadd14362cadbb7ff850afc2d872d5dda9d0615dd27c4681b");
     pos = check(lines, pos, "strlist", "2000000",
-        if borrowed {
+        if list_count == 7 {
+            "K/strlist.k K/strlist_borrowed.k K/strlist_offsets.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs"
+        } else if list_count == 6 {
             "K/strlist.k K/strlist_borrowed.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs"
         } else {
             "K/strlist.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs"
