@@ -244,13 +244,14 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
     var expanded = false;
     var grouped_write = false;
     var staged = false;
+    var borrowed = false;
     var check_only = false;
     var i = 3;
     while i < a.len {
@@ -258,12 +259,14 @@ fn main() {
             check_only = true;
         } else if a[i][..] == "--blocking" {
             blocking = true;
+        } else if a[i][..] == "--strlist-borrow" && !borrowed && extras.len == 0 {
+            borrowed = true;
         } else if a[i][..] == "--only" && i + 1 < a.len && a[i + 1].len > 0 {
             i++;
             only.append(a[i][..]);
         } else if (a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64" ||
                    a[i][..] == "--push-write" || a[i][..] == "--graph-stage") &&
-                  extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
+                  !borrowed && extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
             grouped_write = a[i][..] == "--push-write";
             staged = a[i][..] == "--graph-stage";
             expanded = staged || a[i][..] == "--linux-ffd7a64";
@@ -272,9 +275,9 @@ fn main() {
         } else { fail("invalid option", a[i][..]); }
         i++;
     }
-    if grouped_write || staged {
+    if grouped_write || staged || borrowed {
         if only.len > 0 { fail("unexpected --only", only[..]); }
-        only.append(if staged { "graph" } else { "push" });
+        only.append(if staged { "graph" } else if borrowed { "strlist" } else { "push" });
     }
     if !absolute_output(work[..]) || is_dir(work[..]) || !make_dir(work[..]) {
         fail("need a new absolute directory", work[..]);
@@ -293,7 +296,7 @@ fn main() {
     let portable = extras.len == 0;
     csv.append("case,N,round,slot,variant,ms,sha256\n");
     while phase < 4 {
-        let n = linux_medium(empty[..], true, portable, false, if staged { 51 } else { 14 }, expanded, grouped_write) - 1;
+        let n = linux_medium(empty[..], true, portable, false, if staged { 51 } else { 14 }, expanded, grouped_write, borrowed) - 1;
         if n == 0 { fail("unknown case", only[..]); }
         if phase == 0 { save("inputs.csv", inputs[..]); }
         if phase == 2 {

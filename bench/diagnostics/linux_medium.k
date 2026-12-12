@@ -1,5 +1,5 @@
 // Shared roster. Both the runner and the verifier provide check().
-fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false) -> i64 {
+fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_only: bool, graph_count: i64, expanded: bool, grouped_write: bool = false, borrowed: bool = false) -> i64 {
     var pos = if output_only { 0 } else { 1 };
     pos = check(lines, pos, "sum", "16000000",
         "K/sum.k fat/sum.rs thin/sum.rs",
@@ -14,7 +14,11 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
         },
         "840820d12c69572aadd14362cadbb7ff850afc2d872d5dda9d0615dd27c4681b");
     pos = check(lines, pos, "strlist", "2000000",
-        "K/strlist.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs",
+        if borrowed {
+            "K/strlist.k K/strlist_borrowed.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs"
+        } else {
+            "K/strlist.k fat/strlist_owned.rs thin/strlist_owned.rs fat/strlist_borrowed.rs thin/strlist_borrowed.rs"
+        },
         "10d0bb7abd9e09b46f72038e958bbce8c6ea09dea62f9becd0c50ef1d9f4615d");
     pos = check(lines, pos, "records", "4000000",
         "K/records_var.k fat/records.rs thin/records.rs",

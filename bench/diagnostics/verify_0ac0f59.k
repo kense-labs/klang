@@ -31,11 +31,12 @@ var ratios: f64[PLATFORM_CASES][3] = [[0.0; PLATFORM_CASES]; 3];
 var uncertain: bool[PLATFORM_CASES] = [false; PLATFORM_CASES];
 var labels: u8[>..] = [];
 
-fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool) {
+fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, borrowed: bool) {
     let paths = [mac, linux, windows];
-    let case_count = if staged { 1 } else { PLATFORM_CASES };
-    let line_count = if staged { 51 * 51 + 2 } else { 5882 };
+    let case_count = if staged || borrowed { 1 } else { PLATFORM_CASES };
+    let line_count = if staged { 51 * 51 + 2 } else if borrowed { 6 * 30 + 2 } else { 5882 };
     if staged { selected.append("graph"); }
+    if borrowed { selected.append("strlist"); }
     extended = true;
     matched_linux = true;
     var hashes: u8[>..] = [];
@@ -57,7 +58,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
         hashes.append(digest[..]);
         let lines = split(input[..], '\n');
         require_row(lines.len == line_count && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true);
+        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, false, borrowed);
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
     let names = split(labels[..], ',');
@@ -241,8 +242,10 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
 
 fn main() {
     let argv = args();
-    if argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms") {
-        platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms");
+    if argv.len == 5 && (argv[1] == "--platforms" || argv[1] == "--graph-platforms" ||
+                         argv[1] == "--strlist-platforms") {
+        platform_check(argv[2][..], argv[3][..], argv[4][..], argv[1] == "--graph-platforms",
+                       argv[1] == "--strlist-platforms");
         return;
     }
     if argv.len == 3 && argv[1] == "--linux-outputs" {
@@ -258,6 +261,8 @@ fn main() {
     if argv.len == 5 && argv[3] == "--only" && argv[4].len > 0 {
         selected.append(argv[4][..]);
     }
+    let borrowed = argv.len == 3 && argv[2] == "--strlist-borrow";
+    if borrowed { selected.append("strlist"); }
     let grouped_write = argv.len == 3 && argv[2] == "--push-write";
     if grouped_write { selected.append("push"); }
     let staged = argv.len == 3 && argv[2] == "--graph-stage";
@@ -269,7 +274,7 @@ fn main() {
     let graph_count = if staged { 51 } else if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
     let portable = legacy || rows || first || (profile && argv[2] == "--portable");
     let expanded = staged || (profile && argv[2] == "--linux-ffd7a64");
-    matched_linux = grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
+    matched_linux = borrowed || grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
     let linux_run = matched_linux || (argv.len == 3 && argv[2] == "--linux-1cfbfc0");
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
@@ -277,7 +282,7 @@ fn main() {
     if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
     require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded, grouped_write) } else { mac_runs(lines, packed) };
+    let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded, grouped_write, borrowed) } else { mac_runs(lines, packed) };
     require_row(pos + 1 == lines.len && lines[pos].len == 0, pos + 1);
     if selected.len > 0 {
         require_row(cases == 1, pos);

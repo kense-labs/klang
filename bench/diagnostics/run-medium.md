@@ -117,3 +117,15 @@ run.exe "D:\tmp\medium-sum" "%K%" --only sum
 ```
 
 这个命令仅验收 graph，保留原 `--platforms` 的 16 项历史验收。每份记录均须包含 51 轮、每轮 51 个不同程序及预期输出摘要。任何平台 K 中位数落后或最大与最小 Rust/K 之比超过 1.10，验收失败。仅剩置信区间跨 1 时返回 3。时间记录与输入摘要分开保存，工具无法据此鉴别硬件身份。
+
+## 字符串列表借用版
+
+`--strlist-borrow` 使用仓库内全部四份源程序，保留 K 复制版与两个 Rust 实现的 Fat、Thin LTO 版本。该模式单独运行，不与其他名单或 `--only` 组合。比较三台机器的 inputs.csv 后，按 macOS、Linux、Windows 顺序传入各自的 partial.csv。
+
+```sh
+"$dir/run" "$dir/strlist" "$k" --strlist-borrow
+"$dir/check" "$dir/strlist/partial.csv" --strlist-borrow
+"$dir/check" --strlist-platforms "$MAC_CSV" "$LINUX_CSV" "$WINDOWS_CSV"
+```
+
+每台机器预热 3 轮，正式轮换 30 轮。六个程序各在每个位置运行五次。结果只适用于 strlist。借用列表依赖原始文本的生命周期，需要独立保留字符串时仍使用复制版。
