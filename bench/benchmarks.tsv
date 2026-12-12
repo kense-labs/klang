@@ -53,6 +53,7 @@ particles	cpp SoA	bench/cpp/particles.cpp	100000	1000000	4000000	1
 particles	rust AoS, elementwise	bench/rust/particles.rs	100000	1000000	4000000	
 particles	rust AoS, per component	bench/rust/particles_scalar.rs	100000	1000000	4000000	
 sexp	klang pool + refs, inline text	bench/klang/sexp.k	20000	100000	300000	
+sexp	klang fixed sibling links + i64	bench/klang/sexp_links.k	20000	100000	300000
 sexp	cpp unique_ptr + string	bench/cpp/sexp.cpp	20000	100000	300000	0
 sexp	cpp arena + string_view	bench/cpp/sexp.cpp	20000	100000	300000	1
 sexp	rust enum + Box + String	bench/rust/sexp_box.rs	20000	100000	300000	
