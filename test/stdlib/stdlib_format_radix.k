@@ -44,6 +44,12 @@ fn main() {
     format_uint(text, 0, 4, 2, '_');
     assert(text[..] == "10000000010000000000000001_0");
     for i in 256 { check_digits((256 + i) as u64, 2, 12); }
+    // Check every hex digit in order and a trimmed first nibble, appended
+    // consecutively to an exactly sized buffer.
+    var hex: u8[..31] = [];
+    format_uint(hex, 0xfedcba9876543210, 16, 0, ' ');
+    format_uint(hex, 0x123456789abcdef, 16, 0, ' ');
+    assert(hex[..] == "fedcba9876543210123456789abcdef");
     var buf: u8[>..] = [];
     format_int(buf, -9223372036854775807 - 1, 16, 20, '0');
     format_int(buf, -5, 2, 5, '0');

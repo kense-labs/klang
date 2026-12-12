@@ -1181,10 +1181,20 @@ fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
             out.push(alphabet[(v & mask) as i64]);
             return;
         }
-        // A binary digit consumes one bit, so even a 16-byte block
-        // fits a word. Other radices consume at most 8 * 5 bits.
+        // Specialize the digit width so the shifts use constants.
         if bits == 1 { int_text::write_groups(out, v, groups, 1, 1, 16); }
-        else { int_text::write_groups(out, v, groups, bits, mask, 8); }
+        else if bits == 2 { int_text::write_groups(out, v, groups, 2, 3, 8); }
+        else if bits == 3 { int_text::write_groups(out, v, groups, 3, 7, 8); }
+        else if bits == 4 {
+            var hex: u8[16] = [0; 16];
+            for i in 16 {
+                let d = ((v >> (60 - 4 * i)) & 15) as i64;
+                hex[i] = "0123456789abcdef"[d];
+            }
+            if groups == 15 { out.append(hex[..]); }
+            else { out.append(hex[15 - groups..]); }
+        }
+        else { int_text::write_groups(out, v, groups, 5, 31, 8); }
         return;
     }
     var digits: u8[..64] = [];
