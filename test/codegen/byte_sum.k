@@ -1,3 +1,4 @@
+// runtime-debug all-levels
 // Keep an independent scalar reference while growing across block boundaries.
 fn check(n: i64, seed: i64, high: bool) {
     var data: u8[>..] = [];

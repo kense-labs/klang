@@ -11792,7 +11792,9 @@ recursive fn cg_byte_sum(body: u32, v: CgArrView, elem: u32) -> bool {
     cg_b_ind(); cg_b_s("for (int64_t "); cg_b_str(pos); cg_b_s(" = 0; ");
     cg_b_str(pos); cg_b_s(" < ("); cg_b_str(v.len); cg_b_s(");) {\n");
     g_cg_ind += 1;
-    cg_b_ind(); cg_b_s("int64_t "); cg_b_str(end); cg_b_s(" = ("); cg_b_str(v.len);
+    // Preserve the exact operands reported by checked arithmetic.
+    cg_b_ind(); cg_b_s("int64_t "); cg_b_str(end); cg_b_s(" = K_DEBUG ? ");
+    cg_b_str(pos); cg_b_s(" + 1 : ("); cg_b_str(v.len);
     cg_b_s(") - "); cg_b_str(pos); cg_b_s(" > 256 ? "); cg_b_str(pos);
     cg_b_s(" + 256 : ("); cg_b_str(v.len); cg_b_s(");\n");
     cg_b_ind(); cg_b_s("uint16_t "); cg_b_str(part); cg_b_s(" = 0;\n");
