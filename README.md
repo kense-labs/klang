@@ -14,7 +14,9 @@
 
 English · [简体中文](README.zh-CN.md)
 
-[Why K](#why-k) · [Architecture](#core-architecture) · [Modules](#module-architecture) ·
+[Why K](#why-k) · [Benchmarks vs Rust](#benchmarks-vs-extreme-rust) ·
+[Formal Verification & Coverage](#formal-verification--4-os-coverage) ·
+[Architecture](#core-architecture) · [Modules](#module-architecture) ·
 [Install](#install-a-release) · [Build](#build-from-source) ·
 [Run a program](#run-a-program) ·
 [WebAssembly](#build-a-webassembly-executable) ·
@@ -31,6 +33,19 @@ The long-term goal is to make K a first choice for operating system
 components, cloud services, and AI infrastructure—from zero-OpenSSL TLS 1.3
 control planes to cloud inference gateways and freestanding targets.
 
+## At a Glance (`v0.6.0` Verified Metrics)
+
+| Metric | K (`v0.6.0`, `-O3 --lto --cpu=native`) | Extreme Rust (`rustc 1.98.1`, `lto=fat`, `cgu=1`, `panic=abort`, `cpu=native`) | Advantage |
+| :--- | ---: | ---: | :--- |
+| **Paired Runtime (10 workloads / 20 sizes, Apple M6)** | **20/20 faster** (`--first k`) | Baseline (`1.000×`) | **`1.225×`** overall (`1.111×` matched, **`1.851×`** idiomatic) |
+| **3-Platform Runtime (macOS / Linux / Windows)** | 16 workloads · 48 platform cells | Original / Optimal Safe Rust | **48/48** faster vs original (`1.03×–4.53×`); **41/48** faster, **0/48** slower vs optimal |
+| **Peak Memory (RSS, 20 paired cases)** | Lower on **20/20** (`124.6 MB` on `sexp-owned`) | `324.8 MB` on `sexp-owned` | Up to **`2.61×` less RAM** |
+| **Executable Size (median, 20 cases)** | **`55.0 KB`** (`54.6–55.4 KB`) | `398.7 KB` (`397.4–418.1 KB`) | **`7.2×–7.6×` smaller** |
+| **Cold Release Build (`-O3 --lto`, median)** | **`503 ms`** (`474–538 ms`) | `1,251 ms` (`1,227–1,291 ms`) | **`2.4×–2.6×` faster** |
+| **Toolchain Install Footprint** | **`8.61 MB`** | `1,818.4 MB` | **`211×` smaller** |
+| **Formal Verification** | **13 TLA+ specs** (92,180 distinct states) + **84 Z3 SMT2** + **CBMC** | — | **0 errors**, **0 deadlocks**, **100% planted mutants killed** |
+| **4-OS Merged Source Coverage (`S1..S8`)** | **`99.36%`** LLVM (`S1..S6`) · **`100.00%`** `S7` · **`99.96%`** `S8` | — | **`72/72` (`100%`)** spec coverage · **`0.0113%`** exemptions |
+
 ## Why K
 
 - **100% Pure-K Self-Hosted Core (Zero C++)**: The entire compiler, CLI, LSP
@@ -38,36 +53,90 @@ control planes to cloud inference gateways and freestanding targets.
   optional Cordis microkernel (`extensions/cordis/`) are written in K and
   verified by a **3-stage byte-for-byte fixed point**
   (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2), backed by only 5 tiny
-  pure-C11 host files (`1,636` lines total, zero C++ across the repository).
+  pure-C11 host files (zero C++ across the repository).
 - **Predictable Memory Safety Without GC Pauses**: Growable values live on
-  address-stable data stacks and rewind deterministically at scope exit.
-  Compile-time lifetime checking, ownership transfer, bounds-check elimination
-  (BCE), and `defer` / `errdefer` / `using` deliver C-level control with zero
-  implicit heap escapes.
-- **Faster Than Rust — Verified Across 3 Platforms**: Across **16/16**
-  real-world benchmarks (7,620 raw samples on macOS ARM64, Linux ARM64 GCC 15.2,
-  and Windows x64 Clang 22), pure K beats the original Rust suite on **48/48
-  platform cells** (`1.03×–4.53×`, all 95%-CI lower bounds `> 1.0`) and is
-  **41/48 faster / 0/48 statistically slower** against same-algorithm optimal
-  Safe Rust ([3-platform evidence](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)).
-- **Formal Verification & 99% Coverage Gate**: Compiler passes, bounds-check
-  soundness, 64×64→128 arithmetic, UTC calendar bijection, constant-time
-  AES/U256/low-S & RFC 6125 hostname rules, dynamic `task_scope` memory safety,
-  and the shared-FD `kqueue`/`epoll` OS event-loop reactor are formally checked
-  with **TLA+ (TLC)**, **Z3**, and **CBMC** (with planted-mutant validation),
-  alongside **ThreadSanitizer / ASan+UBSan+LSan** checks and a **99.07%**
-  merged 4-OS LLVM line-coverage gate.
+  address-stable virtual-memory data stacks and rewind deterministically at
+  scope exit. Compile-time lifetime checking, ownership transfer, bounds-check
+  elimination (BCE), non-null `TY_REF` sentinel returns, and `defer` /
+  `errdefer` / `using` deliver C-level control with zero implicit heap escapes.
+- **Faster Than Extreme Rust — Verified Head-to-Head & Across 3 OSes**: Beats
+  maximum-optimization Rust (`opt-level=3`, `lto="fat"`, `codegen-units=1`,
+  `panic="abort"`, `-C target-cpu=native`) on **20/20** paired benchmark sizes
+  (`1.225×` overall, `1.111×` same-algorithm matched, `1.851×` idiomatic,
+  order-invariant at `1.224×` under `--first rust`), while shipping **7.2×
+  smaller** binaries, **2.5× faster** cold builds, and lower peak RSS on every
+  case.
+- **Formally Verified & 99.36% 4-OS Coverage Gate**: Concurrency primitives,
+  compiler passes, bounds-check soundness, 64×64→128 wide arithmetic, UTC
+  calendar bijection, constant-time AES/U256/low-S & RFC 6125 hostname rules,
+  fail-closed TLS 1.3 cipher validation, dynamic `task_scope` memory safety,
+  and the shared-FD `kqueue`/`epoll` OS reactor are formally checked with
+  **TLA+ (TLC)**, **Z3**, and **CBMC** (with planted-mutant validation),
+  alongside **ThreadSanitizer / ASan+UBSan+LSan** and a **99.36%** merged 4-OS
+  LLVM line-coverage gate (**100%** `72/72` spec citations).
 - **Production Zero-Dependency Systems Stdlib & OS Reactor**: Ships a
   single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free
   $O(1)$ directed Wakers, sync/async TCP & UDP (`TCP_NODELAY` on by default,
-  `SO_REUSEPORT`), pure-K UTC / RFC 3339 / ASN.1 calendar (`time`),
-  hardware-inlined 128-bit & constant-time crypto intrinsics, SIMD
-  Base64/Base64URL/Hex, hardened zero-OpenSSL pure-K `crypto` (constant-time
-  1.003× ECDSA P-256, hardware ARMv8 CE / x86-64 AES-NI + constant-time
-  algebraic $GF(2^8)$ AES-128-GCM, ChaCha20-Poly1305, X25519, SHA-256/HMAC/HKDF)
-  and **hardened RFC 8446 TLS 1.3 + mTLS** (`tls` with full X.509v3 SAN/chain/RFC 6125
-  validation and bidirectional `KeyUpdate`), plus dynamic `task_scope.spawn`
-  with concurrency caps and zero-poll signal cancellation (`os::wait_cancel_async`).
+  `SO_REUSEPORT`), pure-K UTC / local civil time / RFC 3339 / ASN.1 (`time`),
+  cross-platform terminal TTY (`term`), hardware-inlined 128-bit &
+  constant-time crypto intrinsics, SIMD Base64/Base64URL/Hex, hardened
+  zero-OpenSSL pure-K `crypto` (1.003× constant-time ECDSA P-256, ARMv8 CE /
+  x86-64 AES-NI + branchless algebraic $GF(2^8)$ AES-128-GCM, ChaCha20-Poly1305,
+  X25519, SHA-256/HMAC/HKDF) and **hardened RFC 8446 TLS 1.3 + mTLS** (`tls`
+  with full X.509v3 SAN/chain/RFC 6125 validation, fail-closed AEAD dispatch,
+  and bidirectional `KeyUpdate`), plus dynamic `task_scope.spawn` with
+  concurrency caps and zero-poll signal cancellation (`os::wait_cancel_async`).
+
+## Benchmarks vs Extreme Rust
+
+Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7
+measured pairs per size, Apple M6, `rustc 1.98.1`, `opt-level=3`, `lto="fat"`,
+`codegen-units=1`, `panic="abort"`, `-C target-cpu=native` vs `k build -O3 --lto --cpu=native`,
+both `--first k` and `--first rust` orders):
+
+| Workload | Series | Size | K median | Extreme Rust median | Rust / K (`--first k`, 95% CI) | Rust / K (`--first rust`) | Peak RSS (K vs Rust) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `sum` | matched score | 16,000,000 | 24.51 ms | 31.17 ms | **`1.272×`** `[1.265, 1.280]` | **`1.279×`** | 62.8 vs 62.8 MB |
+| `calc` | matched score | 400,000 | 85.15 ms | 88.14 ms | **`1.034×`** `[1.031, 1.038]` | **`1.040×`** | 1.75 vs 1.78 MB |
+| `graph-csr` | matched score | 500,000 | 51.38 ms | 56.10 ms | **`1.094×`** `[1.078, 1.109]` | **`1.089×`** | 55.2 vs 55.3 MB |
+| `logscan` | matched score | 2,000,000 | 9.41 ms | 10.64 ms | **`1.129×`** `[1.117, 1.139]` | **`1.140×`** | 17.8 vs 17.8 MB |
+| `blur-rows` | matched holdout | 2,048 | 12.01 ms | 12.47 ms | **`1.026×`** `[0.989, 1.053]` | **`1.056×`** | **9.75 vs 17.39 MB** |
+| `lru-open` | matched holdout | 8,000,000 | 106.33 ms | 109.21 ms | **`1.034×`** `[1.022, 1.047]` | **`1.018×`** | **33.0 vs 35.2 MB** |
+| `file-copy` | matched holdout | 8 MiB | 1.97 ms | 2.04 ms | **`1.014×`** `[0.891, 1.141]` | `0.991×` | 9.78 vs 9.80 MB |
+| `respond-dto` | idiomatic score | 400,000 | 102.80 ms | 216.64 ms | **`2.105×`** `[2.097, 2.111]` | **`2.108×`** | **1.75 vs 2.00 MB** |
+| `word-count` | idiomatic score | 4,000,000 | 116.37 ms | 198.22 ms | **`1.701×`** `[1.694, 1.708]` | **`1.637×`** | **105.8 vs 145.9 MB** |
+| `sexp-owned` | idiomatic holdout | 100,000 | 310.31 ms | 418.91 ms | **`1.347×`** `[1.335, 1.361]` | **`1.387×`** | **124.6 vs 324.8 MB** |
+| **Overall (20 sizes)** | **all workloads** | — | **20/20 faster** | Baseline | **`1.225×`** `[1.215, 1.236]` | **`1.224×`** `[1.214, 1.233]` | **Lower on 20/20** |
+
+> Aggregates (`--first k` / `--first rust`): **matched score `1.111×` / `1.103×`**, **matched holdout `1.026×` / `1.033×`**, **idiomatic score `1.851×` / `1.834×`**, **idiomatic holdout `1.355×` / `1.368×`**. Full 3-platform cross-OS evidence (macOS ARM64, Linux ARM64 GCC 15.2, Windows x64 Clang 22, 7,620 raw samples): [3-platform report](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md).
+
+## Formal Verification & 4-OS Coverage
+
+### Formal Verification Proof Ledger
+
+| Verification Layer | Engine & Artifacts | Scope & Verified Result |
+| :--- | :--- | :--- |
+| **Concurrency & Runtime State Machines** | **TLA+ / TLC** (`specs/tla/*.tla`, 13 specs) | **158,985** states generated, **92,180** distinct states verified, **0 errors, 0 deadlocks** (`Blocking`, `ByteInterval`, `Channel`, `DenseBatch`, `DenseLru`, `DirectAwait`, `DllFaultCleanup`, `IoReactor`, `Mpmc`, `ResultStack`, `Spsc`, `SpscCached`, `WideRing`) |
+| **Compiler Passes, Arithmetic & TLS** | **Z3 SMT2** (`verification/**/*.smt2`, 84 files) | **0 errors**: non-null `TY_REF` sentinel equivalence, acyclic depth-1 `SPF_CINLINE`, unreachable Ryu trailing-zero loop, fail-closed TLS 1.3 cipher validation (`v060_proofs.smt2`), 64×64→128 wide mul (`mul_wide.smt2`), 0000–9999 UTC bijection (`utc_bijection.smt2`), BCE & codegen invariants |
+| **Bounded Model Checking + Mutants** | **CBMC 6.11** (`verify_v060.c`, `verify_v051.c`, `verify.c`) | **0 assertion failures** (`k_os_read_fd` bounds/overflow, 4-node cycle-inline DAG, branchless $GF(2^8)$ AES S-box vs FIPS 197, CT `u256` & low-S, RFC 6125 wildcards, carry/borrow & CT select/eq); **9/9 planted mutants killed** |
+| **Sanitizers & Exhaustive Scheduling** | **TSan + ASan + UBSan + LSan** (`verify_scope_exhaustive.c`) | **1,554/1,554** exhaustive dynamic `task_scope` schedules (0 leaks, 0 UAF, exact concurrency cap); **0 data races** on shared `kqueue`/`epoll` reactor + TLS 1.3 |
+
+Evidence: [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
+
+### Unified 4-OS Source Coverage Gate (Linux + macOS + Windows + WASI)
+
+| Subsystem | Scope | Covered / Total Lines | Line Coverage | Notes |
+| :--- | :--- | ---: | ---: | :--- |
+| **`S1:compiler_core`** | Pure-C11 compiler host & JIT glue | 336 / 339 | **`99.12%`** | `100.00%` functions · `jit_runtime.c` `100%` |
+| **`S2:tools_lsp_dap`** | Host I/O hooks & CLI/LSP/DAP bridge | 775 / 779 | **`99.49%`** | `100.00%` functions |
+| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, TTY | 11,191 / 11,267 | **`99.33%`** | `runtime_threads.h` `99.76%` · `runtime_impl.h` `99.58%` |
+| **`S4:cordis`** | Optional pure-K microkernel extension | 3,477 / 3,508 | **`99.12%`** | `cordis_cli`, `tcp_read`, runtimes `100%` |
+| **`S5:stdlib_k`** | Pure-K stdlib (`crypto`, `tls`, `net`, `time`, `term`, `json`, `os`, …) | 6,927 / 6,953 | **`99.63%`** | **23/27** files at **`100.00%`** (`tls.k` `99.22%`, `crypto.k` `99.55%`) |
+| **`S6:packages`** | Native `gfx`, `audio`, `ui`, `physics` packages | 11,265 / 11,345 | **`99.29%`** | `ui.k`, `physics.k`, `gfx.k`, `audio.k` **`100.00%`** |
+| **Merged LLVM (`S1..S6`)** | **4-OS Union (76 tracked files)** | **33,971 / 34,191** | **`99.36%`** | **Exemption ratio `0.0113%`** (`4/35,356`, `< 0.500%` cap) |
+| **`S7:vscode_js`** | VS Code extension (`node --test`) | — | **`100.00%`** | 47/47 tests |
+| **`S8:scripts`** | Release, coverage, doc & install scripts | 2,411 / 2,412 | **`99.96%`** | 7/8 scripts at **`100.00%`** (incl. `install.sh`) |
+| **Spec Citation Audit** | `docs/k_spec.md` normative sections | **72 / 72** | **`100.00%`** | **0** broken citations |
 
 ## Core architecture
 
@@ -251,11 +320,11 @@ build inputs described by `.build` files.
 
 ## Project status
 
-The latest stable release is **[`v0.5.1`](https://github.com/kense-labs/klang/releases/tag/v0.5.1)**
+The latest stable release is **[`v0.6.0`](https://github.com/kense-labs/klang/releases/tag/v0.6.0)**
 ([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
 for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
 
-`v0.5.1` builds on `v0.5.0`'s zero-dependency systems & network standard library with first-principles security, cryptography, compiler soundness, async runtime, and terminal/civil-time upgrades: **constant-time ECDSA P-256** (Renes-Costello-Batina complete formulas + 4-bit fixed window, cutting Minerva timing variance from **3.36× to 1.003×** and accelerating signing by **~2.9×**) plus **ARMv8 Crypto CE & x86-64 AES-NI** hardware AES with a branchless algebraic $GF(2^8)$ fallback; **hardened X.509v3 & RFC 8446 TLS 1.3** (SAN/IPv4/RFC 6125 wildcard verification, ≤8-level chain & validity-window checks, mTLS empty-cert fix, bidirectional `KeyUpdate`); **single-thread shared OS event-loop reactor** (`kqueue`/`epoll` + lock-free $O(1)$ directed Waker, running 1,000 concurrent timers in `~29 ms` and 64 concurrent TCP connections on 1 thread); **cross-platform terminal TTY (`stdlib/term.k`) & local civil time (`time::local_date`/`local_datetime`/`utc_datetime`)** primitives (ref-counted raw mode, `SIGWINCH` self-pipe wakeup, async-signal-safe `SIGTERM`/`SIGHUP`/`SIGQUIT` restore, UTF-8 chunked `WriteConsoleW` & raw Win32 `INPUT_RECORD` reads — zero VT/CSI decoding in C, enabling 100% pure-K TUI apps with zero C glue); POSIX `SOCK_CLOEXEC`/`SYS_accept4`/`SYS_pipe2`/`CLOCK_MONOTONIC` & Win32 growable socket table + IPv6; two compiler `-O2`/UAF soundness fixes; and **TLA+ (TLC 1.7.4) + CBMC + Z3 + ThreadSanitizer + ASan/UBSan/LSan** verification ([`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md)) with a 3-stage byte-for-byte self-hosting fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2) and zero C++ across the repository.
+`v0.6.0` delivers first-principles compiler optimizations that beat maximum-optimization Rust (`rustc 1.98.1`, `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native`) across **20/20** paired benchmark sizes (**`1.225×`** overall, **`1.111×`** matched score, **`1.851×`** idiomatic score, **`55 KB`** binaries, **`2.5×`** faster cold builds, lower peak RSS on **20/20**): non-null `TY_REF` sentinel `return ... from` checks (`cg_body.k`), bounded acyclic single-caller cycle `SPF_CINLINE` promotion (`opt.k`), and dead `len` local-cache suppression on single-element construction regions (`cg_frames.k`). It also closes a fail-closed TLS 1.3 cipher-suite validation gap in `stdlib/tls.k`, deletes formally proven dead code in `stdlib/json.k`, `src/runtime/runtime_os.h`, and `scripts/install.sh`, adds Z3 + CBMC proofs with 100% mutant kills (`verification/perf-v060/`), re-verifies all **13 TLA+ specs** (92,180 distinct states, 0 errors), and raises the 4-OS merged LLVM coverage gate from `99.07%` to **`99.36%`** (`S5:stdlib_k` **`99.63%`**, `S8:scripts` **`99.96%`**, `72/72` spec citations, `0.0113%` exemptions) — all preserving a **3-stage byte-for-byte self-hosting fixed point** and **zero C++** across the repository.
 
 K supports generics, tagged enums and pattern matching (including `.Variant`
 shorthand), struct update syntax (`..base`), destructuring bindings, optional
@@ -272,11 +341,12 @@ programs run in Wasmtime.
 Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis
 references or symbols) and are continuously verified across Linux, macOS,
 Windows, ASan+UBSan, and WASI (`wasm32-wasip1`) with a **Unified 4-OS ≥ 99%
-Source Coverage Gate** (**99.07%** merged LLVM line coverage across
-`S1..S6` — every subsystem `>= 99.0%` — plus **100.00%** VS Code JS `S7`,
-**99.88%** tooling scripts `S8`, and **0.011%** exemption ratio, `< 0.500%`
-cap). The roadmap tracks freestanding boot, wider Node.js compatibility, and
-production operating system, cloud, and AI targets.
+Source Coverage Gate** (**99.36%** merged LLVM line coverage across
+`S1..S6` — every subsystem `>= 99.1%`, `S5:stdlib_k` **99.63%** — plus
+**100.00%** VS Code JS `S7`, **99.96%** tooling scripts `S8`, **100.00%**
+`72/72` spec citations, and **0.0113%** exemption ratio, `< 0.500%` cap). The
+roadmap tracks freestanding boot, wider Node.js compatibility, and production
+operating system, cloud, and AI targets.
 [Development roadmap](docs/roadmap.md#milestones) ·
 [Testing & 99% coverage gate](docs/testing.md#source-based-coverage-and-99-gate)
 
@@ -305,7 +375,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 ### Quick install (one-liner)
 
 Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.5.1`), verify `SHA256SUMS`,
+**latest** published GitHub Release (currently `v0.6.0`), verify `SHA256SUMS`,
 preserve the compiler's runtime layout under `~/.klang/current`
 (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
@@ -328,7 +398,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.5.1 --profile core
+  sh -s -- --version v0.6.0 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor

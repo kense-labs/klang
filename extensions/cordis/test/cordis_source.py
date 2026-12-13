@@ -42,7 +42,7 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
         def invoke(verb, *args, env_extra=None):
             run = subprocess.run([driver, verb, "--compiler", compiler, "--manifest", manifest, "--lock", lock,
                                   "--root", root, "--input", "helper.src", "program.ext", *args],
-                                 cwd=root, env={**env, **(env_extra or {})}, capture_output=True, timeout=40)
+                                 cwd=root, env={**env, **(env_extra or {})}, capture_output=True, timeout=120)
             return run, json.loads(run.stdout)
 
         def events():

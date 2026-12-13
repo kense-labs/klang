@@ -74,14 +74,14 @@ var g_opt_addrof: u32[>..<] = [];
 var g_opt_consts: u32[>..<] = []; // NodeId of literal, or NO_ID
 
 // Dense per-FnSpecId tables
-var g_opt_info:         OptInlineInfo[>..<] = [];
-var g_opt_postorder:    u32[>..<]           = [];
-var g_opt_deferred:     u32[>..<]           = [];
-var g_opt_loopnodes:    u32[>..<]           = [];
-var g_opt_sole_caller:  u32[>..<]           = [];
-var g_opt_self_rec:     u8[>..<]            = [];
-var g_opt_reach_cur:    u32                 = NO_ID;
-const OPT_MULTI_CALLER: u32                 = NO_ID - 1;
+var g_opt_info:        OptInlineInfo[>..<] = [];
+var g_opt_postorder:   u32[>..<]           = [];
+var g_opt_deferred:    u32[>..<]           = [];
+var g_opt_loopnodes:   u32[>..<]           = [];
+var g_opt_sole_caller: u32[>..<]           = [];
+var g_opt_self_rec:    u8[>..<]            = [];
+var g_opt_reach_cur:   u32                 = NO_ID;
+const OPT_MULTI_CALLER: u32 = NO_ID - 1;
 
 // Loop-shaping outputs (dense per ForLoop / While NodeId, consumed by CodeGen)
 var g_opt_stripk:      i32[>..<] = [];
@@ -1187,12 +1187,14 @@ fn opt_promote_cycle_inline() {
            g_opt_self_rec[si] == 0 && pinned[si] == 0 && si < g_opt_info.len {
             let caller = g_opt_sole_caller[si];
             if caller != NO_ID && caller != OPT_MULTI_CALLER && caller != (si as u32) &&
+               pinned[caller as i64] == 0 && caller < g_opt_info.len &&
                (g_tc_specs[caller as i64].flags & SPF_CINLINE) == 0 {
                 let f = g_ast_fns[sp.fn_id as i64];
                 let info = g_opt_info[si];
+                let cinfo = g_opt_info[caller as i64];
                 if (f.flags & (FNF_EXTERN | FNF_EXPORT | FNF_THREAD | FNF_SIMD)) == 0 &&
                    (f.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE)) == 0 &&
-                   info.nodecount > 0 && info.nodecount <= 160 {
+                   info.nodecount > 0 && info.nodecount <= 80 && cinfo.nodecount <= 160 {
                     g_tc_specs[si].flags = g_tc_specs[si].flags | SPF_CINLINE;
                     pinned[caller as i64] = 1;
                 }
