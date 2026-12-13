@@ -377,3 +377,16 @@ fn dap_io_stop() {
     g_dap_joined = true;
     g_dap_started = false;
 }
+
+fn dap_io_shutdown() {
+    if !g_dap_io_init { return; }
+    dap_io_stop();
+    if g_dap_err_buf != 0 { ffi::free(g_dap_err_buf); g_dap_err_buf = 0; g_dap_err_len = 0; }
+    if g_dap_q_cv != 0 { ffi::cond_free(g_dap_q_cv); g_dap_q_cv = 0; }
+    if g_dap_q_mu != 0 { ffi::mutex_free(g_dap_q_mu); g_dap_q_mu = 0; }
+    if g_dap_pend_cv != 0 { ffi::cond_free(g_dap_pend_cv); g_dap_pend_cv = 0; }
+    if g_dap_pend_mu != 0 { ffi::mutex_free(g_dap_pend_mu); g_dap_pend_mu = 0; }
+    if g_dap_write_mu != 0 { ffi::mutex_free(g_dap_write_mu); g_dap_write_mu = 0; }
+    if g_dap_err_mu != 0 { ffi::mutex_free(g_dap_err_mu); g_dap_err_mu = 0; }
+    g_dap_io_init = false;
+}

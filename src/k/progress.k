@@ -322,3 +322,36 @@ fn klang_sh_host_progress_plain() {
     g_prog_mode = 0;
     ffi::mutex_unlock(g_prog_mu);
 }
+
+fn prog_shutdown() {
+    if g_prog_mu == 0 { return; }
+    ffi::mutex_lock(g_prog_mu);
+    var th: u64 = 0;
+    if g_prog_ticker_active {
+        g_prog_stop = true;
+        th = g_prog_th;
+        g_prog_th = 0;
+        ffi::cond_broadcast(g_prog_cv);
+    }
+    ffi::mutex_unlock(g_prog_mu);
+    if th != 0 {
+        ffi::thread_join_raw(th);
+        g_prog_ticker_active = false;
+    }
+    var i: i64 = 0;
+    while i < g_prog_step_count {
+        let slot = g_prog_steps + ((i * 24) as u64);
+        let lp = ffi::load_u64(slot);
+        if lp != 0 { ffi::free(lp); }
+        i += 1;
+    }
+    if g_prog_steps != 0 { ffi::free(g_prog_steps); g_prog_steps = 0; }
+    g_prog_step_count = 0;
+    g_prog_step_cap = 0;
+    if g_prog_detail_ptr != 0 { ffi::free(g_prog_detail_ptr); g_prog_detail_ptr = 0; g_prog_detail_len = 0; }
+    if g_prog_partial_ptr != 0 { ffi::free(g_prog_partial_ptr); g_prog_partial_ptr = 0; g_prog_partial_len = 0; }
+    if g_prog_cv != 0 { ffi::cond_free(g_prog_cv); g_prog_cv = 0; }
+    let mu = g_prog_mu;
+    g_prog_mu = 0;
+    ffi::mutex_free(mu);
+}

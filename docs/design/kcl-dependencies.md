@@ -94,4 +94,4 @@ tasks {
 
 Run `k task --list` to inspect recipes, `k task --show <name>` to view details, `k task --dry-run <name>` to preview commands, or invoke `k task <name> [args...]` (and bare `k <name> [args...]` when `<name>` does not collide with a built-in verb or file). Supports topological dependency resolution with cycle detection and diamond deduplication, named/positional arguments with defaults, `{{K}}`/`{{DIR}}`/`{{ROOT}}`/`{{OS}}`/`{{ARCH}}`/`{{ARGS}}`/`{{env.VAR|default}}` interpolation, `dotenv`, `os` guards, and `@` (silent) / `-` (ignore error) step prefixes.
 
-See [the verification report](../../verification/kcl/README.md) for check boundaries and counterexamples.
+See [the verification report](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md) for check boundaries and counterexamples.

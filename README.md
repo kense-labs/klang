@@ -49,7 +49,7 @@ control planes to cloud inference gateways and freestanding targets.
   and Windows x64 Clang 22), pure K beats the original Rust suite on **48/48
   platform cells** (`1.03×–4.53×`, all 95%-CI lower bounds `> 1.0`) and is
   **41/48 faster / 0/48 statistically slower** against same-algorithm optimal
-  Safe Rust ([3-platform evidence](verification/platforms/pure-k-e2e/README.md)).
+  Safe Rust ([3-platform evidence](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)).
 - **Formal Verification & 99% Coverage Gate**: Compiler passes, bounds-check
   soundness, 64×64→128 arithmetic, UTC calendar bijection, constant-time
   primitives, and dynamic `task_scope` memory safety are formally checked with
@@ -406,7 +406,7 @@ k doc --format markdown
 k format --check .
 ```
 
-[K project manifests](docs/design/kcl-dependencies.md) record dependency sources and declarative tasks in `k.kcl`. Run `k add kense-labs/k-io-buffer`, then `k lock`, or run project recipes with `k task <name>` (`k task --list`). Commit `k.kcl` and `k.lock`. Use `k vendor` to prepare an offline build, then `k build --locked --offline`. [Verification evidence](verification/kcl/README.md)
+[K project manifests](docs/design/kcl-dependencies.md) record dependency sources and declarative tasks in `k.kcl`. Run `k add kense-labs/k-io-buffer`, then `k lock`, or run project recipes with `k task <name>` (`k task --list`). Commit `k.kcl` and `k.lock`. Use `k vendor` to prepare an offline build, then `k build --locked --offline`. [Verification evidence](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md)
 
 ### Build a WebAssembly executable
 

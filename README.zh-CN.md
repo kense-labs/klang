@@ -33,7 +33,7 @@ TLS 1.3 云原生控制面、云端推理网关与裸机目标。
 
 - **100% 纯 K 自举内核（全仓零 C++）**：编译器、CLI、LSP（`k lsp`）、DAP（`k dap`）、声明式项目任务与依赖管理（`k.kcl`、`k task`）及可选 Cordis 微内核（`extensions/cordis/`）全部由纯 K 编写，通过 **三阶段逐字节不动点自举验证**（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），全仓仅保留 5 个极简纯 C11 宿主垫片文件（共 `1,636` 行，零 C++ 依赖）。
 - **无 GC 停顿、低心智负担的内存安全**：地址稳定数据栈 + 作用域退出确定性回退、编译期引用根/所有权验证、边界检查消除（BCE）与 `defer` / `errdefer` / `using`，在零隐式堆逃逸前提下提供 C 级存储掌控力。
-- **全面超越 Rust 的三端实测性能**：在 macOS ARM64、Linux ARM64（GCC 15.2）与 Windows x64（Clang 22）三平台 **16/16** 核心基准测试（7,620 组原始样本）中，纯 K 相比原始 Rust 套件实现 **48/48 全胜**（`1.03×–4.53×`，全部 95% 置信区间下界严格 `> 1.0`）；即便对比同算法最优安全 Rust 仍达 **41/48 中位数更快、0/48 统计学更慢**（[三端完整实测证据](verification/platforms/pure-k-e2e/README.md)）。
+- **全面超越 Rust 的三端实测性能**：在 macOS ARM64、Linux ARM64（GCC 15.2）与 Windows x64（Clang 22）三平台 **16/16** 核心基准测试（7,620 组原始样本）中，纯 K 相比原始 Rust 套件实现 **48/48 全胜**（`1.03×–4.53×`，全部 95% 置信区间下界严格 `> 1.0`）；即便对比同算法最优安全 Rust 仍达 **41/48 中位数更快、0/48 统计学更慢**（[三端完整实测证据](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)）。
 - **形式化验证 + 四端 99% 覆盖率门禁**：编译器优化、边界安全、64×64→128 位宽算术、UTC 日历双射、恒定时间原语与动态 `task_scope` 内存安全均经 **Z3** 与 **CBMC** 形式化证明（含植入变异体全杀验证），并辅以 **99.07%** 四端合并 LLVM 行覆盖率门禁。
 - **生产级零外部依赖系统与网络安全标准库**：内置纯 K 同步/异步 TCP 与 UDP（默认启用 `TCP_NODELAY`，支持 `SO_REUSEPORT`）、纯 K UTC / RFC 3339 / ASN.1 日历时间（`time`）、编译期硬件内联 128 位算术与恒定时间密码学原语、SIMD `base64url`/`hex`、零 OpenSSL 的纯 K `crypto`（SHA-256、HMAC、HKDF、ChaCha20-Poly1305、AES-128-GCM、X25519、ECDSA P-256）与 **RFC 8446 TLS 1.3 + mTLS**（`tls`），以及支持并发上限的动态 `task_scope.spawn` 与零轮询信号取消（`os::wait_cancel_async`）。
 
@@ -338,7 +338,7 @@ k doc --format markdown
 k format --check .
 ```
 
-[K 项目清单](docs/design/kcl-dependencies.md)用 `k.kcl` 声明依赖与项目任务，用 `k.lock` 固定提交和摘要。执行 `k add kense-labs/k-io-buffer` 和 `k lock` 后即可在源码中写 `import io_buffer;`，执行 `k task <name>`（或 `k task --list`）可直接运行清单中定义的构建/测试任务。请一并提交 `k.kcl` 与 `k.lock`。执行 `k vendor` 后可用 `k build --locked --offline` 离线构建。参见[验证证据与反例](verification/kcl/README.md)。
+[K 项目清单](docs/design/kcl-dependencies.md)用 `k.kcl` 声明依赖与项目任务，用 `k.lock` 固定提交和摘要。执行 `k add kense-labs/k-io-buffer` 和 `k lock` 后即可在源码中写 `import io_buffer;`，执行 `k task <name>`（或 `k task --list`）可直接运行清单中定义的构建/测试任务。请一并提交 `k.kcl` 与 `k.lock`。执行 `k vendor` 后可用 `k build --locked --offline` 离线构建。参见[验证证据与反例](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md)。
 
 <a id="build-a-webassembly-executable"></a>
 ### 构建 WebAssembly 可执行程序
