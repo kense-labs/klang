@@ -12259,7 +12259,11 @@ R"KRT(    wchar_t *env_blk = k_win_build_env_block(env, inherit_env);
 
 )KRT"
 R"KRT(    DWORD flags = CREATE_UNICODE_ENVIRONMENT;
+    UINT prev_em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     BOOL ok = CreateProcessW(NULL, cmdline, NULL, NULL, TRUE, flags, env_blk, cwd_ptr, &si, &pi);
+    DWORD create_err = ok ? 0 : GetLastError();
+    SetErrorMode(prev_em);
+    if (!ok) SetLastError(create_err);
     free(cmdline);
     free(env_blk);
     if (out_w) CloseHandle(out_w);
@@ -15518,10 +15522,13 @@ R"KRT(K_API uint64_t k_ffi_dlopen(sl_u8 path) {
     for (wchar_t *c = wide; *c; c++) {
         if (*c == L'/' || *c == L'\\') { *c = L'\\'; has_sep = 1; }
     }
+    UINT prev_em = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     HMODULE h = has_sep ? LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH) : LoadLibraryW(wide);
+    DWORD dl_err = h ? 0 : GetLastError();
+    SetErrorMode(prev_em);
     if (!h) {
         char buf[128];
-        snprintf(buf, sizeof buf, "Windows error %u", (unsigned)GetLastError());
+        snprintf(buf, sizeof buf, "Windows error %u", (unsigned)dl_err);
         k_ffi_set_dlerr(buf);
         return 0;
     }
