@@ -17217,9 +17217,10 @@ R"KRT(/* Requests are idempotent. Work already inside a poll runs to its boundar
    cancellation path on the next step and never runs poll again. */
 static inline void k_task_cancel(k_task *task) {
     if (task->state != K_TASK_EMPTY && !k_task_terminal(task->state) && !task->cancel_requested) {
+        bool was_parked = task->parked;
         task->cancel_requested = true;
         task->parked = false;
-        if (task->scope) k_task_scope_ready_push_front(task->scope, task);
+        if (task->scope && was_parked) k_task_scope_ready_push_front(task->scope, task);
     }
 }
 
@@ -17228,7 +17229,7 @@ R"KRT(/* Close submissions and request cancellation of all outstanding tasks. Dr
    steps until the scope has no tasks before releasing its storage. */
 static inline void k_task_scope_shutdown(k_task_scope *scope) {
     scope->closing = true;
-    for (k_task *task = scope->head; task; task = task->next) k_task_cancel(task);
+    for (k_task *task = scope->tail; task; task = task->prev) k_task_cancel(task);
 }
 
 )KRT"
