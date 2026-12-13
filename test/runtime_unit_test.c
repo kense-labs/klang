@@ -3108,16 +3108,20 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         k_net_cancelable_free(cr2);
         k_net_raw_close(lraw);
 
-        /* Win32 UDP sendto bad host + UDP handle passed to TCP-only net ops + invalid handle net ops */
+        /* Win32 UDP sendto bad host + TCP listener (kind!=1,2) passed to read/write/poll_read + invalid handle ops */
         int64_t uh = k_net_bind_udp(sl_of("127.0.0.1"), 0);
         TestBuf rb;
         k_rref rr = tb_reset(&rb);
         if (uh > 0) {
             chk(k_net_sendto(uh, sl_of("x"), sl_of("nonexistent.invalid"), 9999) == -1, "win sendto bad host");
-            chk(k_net_read(uh, rr, 8) == -1, "win read on udp");
-            chk(k_net_write(uh, sl_of("x")) == -1, "win write on udp");
-            chk(k_net_poll_read(uh, 0) == -1, "win poll_read on udp");
             k_net_close(uh);
+        }
+        int64_t lh = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+        if (lh > 0) {
+            chk(k_net_read(lh, rr, 8) == -1, "win read on listener");
+            chk(k_net_write(lh, sl_of("x")) == -1, "win write on listener");
+            chk(k_net_poll_read(lh, 0) == -1, "win poll_read on listener");
+            k_net_close(lh);
         }
         chk(k_net_local_port(999999) == -1, "win local_port bad");
         chk(k_net_read(999999, rr, 8) == -1, "win read bad");
