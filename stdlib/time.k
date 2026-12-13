@@ -52,9 +52,25 @@ extern fn local_datetime_raw(year: i32&, month: u8&, day: u8&, hour: u8&, minute
 
 // Current local civil date-time (POSIX localtime_r, Windows localtime_s; false on WASI).
 fn local_datetime() -> UtcDateTime, bool {
-    var dt = UtcDateTime { .. };
-    let ok = local_datetime_raw(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, dt.weekday, dt.nano);
-    return dt, ok;
+    var year:    i32 = 0;
+    var month:   u8  = 0;
+    var day:     u8  = 0;
+    var hour:    u8  = 0;
+    var minute:  u8  = 0;
+    var second:  u8  = 0;
+    var weekday: u8  = 0;
+    var nano:    i32 = 0;
+    let ok = local_datetime_raw(year, month, day, hour, minute, second, weekday, nano);
+    return UtcDateTime {
+        year:    year,
+        month:   month,
+        day:     day,
+        hour:    hour,
+        minute:  minute,
+        second:  second,
+        weekday: weekday,
+        nano:    nano,
+    }, ok;
 }
 
 // Current local civil date as (year, month, day, ok); ok is false on WASI.

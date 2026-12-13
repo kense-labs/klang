@@ -83,6 +83,11 @@ extern fn read_win_record(event_type: i32&, a: i32&, b: i32&, c: i32&, d: i32&,
                           timeout_ms: i32) -> i32 = "k_term_read_win_record";
 
 fn read_win_record(rec: WinInputRecord&, timeout_ms: i32) -> i32 {
-    return read_win_record(rec.event_type, rec.a, rec.b, rec.c, rec.d,
-                           rec.e, rec.f, rec.win_left, rec.win_top, timeout_ms);
+    var et: i32 = 0; var a: i32 = 0; var b: i32 = 0; var c: i32 = 0; var d: i32 = 0;
+    var e:  u32 = 0; var f: u32 = 0; var wl: i32 = 0; var wt: i32 = 0;
+    let rc = read_win_record(et, a, b, c, d, e, f, wl, wt, timeout_ms);
+    rec = WinInputRecord {
+        event_type: et, a: a, b: b, c: c, d: d, e: e, f: f, win_left: wl, win_top: wt,
+    };
+    return rc;
 }

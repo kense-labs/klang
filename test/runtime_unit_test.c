@@ -2564,6 +2564,13 @@ static void test_runtime_term_time_cov(void) {
             uint8_t rbuf[8];
             sl_u8 rsl = { rbuf, 8 };
             if (k_term_read_raw(rsl, 50) != -1) ok = 0; /* /dev/null immediate EOF */
+            int ep[2] = { -1, -1 };
+            if (pipe(ep) == 0) {
+                close(ep[1]);
+                dup2(ep[0], STDIN_FILENO);
+                close(ep[0]);
+                if (k_term_read_raw(rsl, 50) != -1) ok = 0; /* pipe EOF (count == 0) */
+            }
             close(STDIN_FILENO);
             if (k_term_read_raw(rsl, 50) != -1) ok = 0; /* POLLNVAL error */
             close(STDOUT_FILENO);
@@ -2772,6 +2779,7 @@ static void test_runtime_term_time_cov(void) {
                 sl_u8 bsl = { big, 4200 };
                 chk(k_term_write(bsl) == 1, "win con write utf8");
                 chk(k_term_write_cursor(sl_of("A"), 0, 0) == 1, "win con write_cursor ok");
+                chk(k_term_write_cursor(sl_of(""), 0, 0) == 1, "win con write_cursor same");
                 chk(k_term_write_cursor(sl_of(""), -1, -1) == 0, "win con write_cursor oob");
                 chk(k_term_cursor_position(&cx, &cy) == 1 && cx >= 0 && cy >= 0, "win con cursor_pos");
                 /* Inject KEY, MOUSE, WINDOW_BUFFER_SIZE, FOCUS records and read them back */

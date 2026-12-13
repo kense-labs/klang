@@ -195,11 +195,11 @@ def merge_and_export_llvm(build_dir: Path, objects: list[Path], lcov_out: Path |
     # uninstantiated static/inline function emits DA:<line>,0 across comments and
     # inactive #elif/_MSC_VER blocks).
     def object_tier(p: Path) -> int:
-        if p.name in {"k_runtime.o", "k_runtime.obj"}:
-            return 2
+        if p.name in {"k", "k.exe"}:
+            return 0
         if p.stem.endswith("_test"):
             return 1
-        return 0
+        return 2
 
     ordered = sorted(objects, key=lambda p: (object_tier(p), str(p)))
 
@@ -212,95 +212,93 @@ def merge_and_export_llvm(build_dir: Path, objects: list[Path], lcov_out: Path |
         res = run_cmd(cmd, capture=True, check=False)
         return obj, (res.stdout if res.returncode == 0 else "")
 
-    with ThreadPoolExecutor(max_workers=min(8, max(1, len(ordered)))) as pool:
-        exported = list(pool.map(export_one, ordered))
-
-    for obj, stdout in exported:
-        if not stdout:
-            continue
-        harness = object_tier(obj) > 0
-        # Parse one SF..end_of_record block at a time so we know which functions
-        # actually compiled/executed in a test harness.
-        cur_rel: str | None = None
-        blk_lines: list[tuple[int, int]] = []
-        blk_fn_starts: list[tuple[int, str]] = []
-        blk_fnda: dict[str, int] = {}
-        blk_brda: list[tuple[tuple[int, str, str], int]] = []
-
-        def flush_block():
-            if cur_rel is None:
-                return
-            already_owned = cur_rel in merged
-            rec = merged.setdefault(cur_rel, {"lines": {}, "funcs": {}, "branches": {}})
-            # For a test harness touching a file already owned by a product binary,
-            # compute line ranges of functions that executed (>0) in this harness
-            # so deferred uncompiled functions don't inject fake comment/#ifdef DA:*,0 lines.
-            executed_ranges: list[tuple[int, int]] = []
-            if harness and already_owned and blk_fn_starts:
-                starts = sorted(blk_fn_starts)
-                for idx_f, (sln, fname) in enumerate(starts):
-                    if blk_fnda.get(fname, 0) > 0:
-                        eln = starts[idx_f + 1][0] - 1 if idx_f + 1 < len(starts) else 10**9
-                        executed_ranges.append((sln, eln))
-
-            def in_exec_fn(ln: int) -> bool:
-                for s, e in executed_ranges:
-                    if s <= ln <= e:
-                        return True
-                return False
-
-            for name, hits in blk_fnda.items():
-                if harness and already_owned and hits == 0:
-                    continue
-                if name not in rec["funcs"] or hits > rec["funcs"][name]:
-                    rec["funcs"][name] = hits
-            for ln, hits in blk_lines:
-                if harness and already_owned and hits == 0 and not in_exec_fn(ln):
-                    continue
-                d = rec["lines"]
-                if ln not in d or hits > d[ln]:
-                    d[ln] = hits
-            for key, hits in blk_brda:
-                if harness and already_owned and hits == 0 and not in_exec_fn(key[0]):
-                    continue
-                b = rec["branches"]
-                if key not in b or hits > b[key]:
-                    b[key] = hits
-
-        for line in stdout.splitlines():
-            if line.startswith("SF:"):
-                flush_block()
-                cur_rel = None
-                blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
-                rel = _strip_repo_prefix(line[3:], repo_prefix)
-                if rel is not None and classify_file(rel):
-                    cur_rel = rel
-            elif line == "end_of_record":
-                flush_block()
-                cur_rel = None
-                blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
-            elif cur_rel is None:
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(ordered)))) as pool:
+        for obj, stdout in pool.map(export_one, ordered):
+            if not stdout:
                 continue
-            elif line.startswith("DA:"):
-                parts = line[3:].split(",")
-                blk_lines.append((int(parts[0]), int(parts[1])))
-            elif line.startswith("FN:"):
-                ln_s, _, name = line[3:].partition(",")
-                if name:
-                    blk_fn_starts.append((int(ln_s), name))
-                    blk_fnda.setdefault(name, 0)
-            elif line.startswith("FNDA:"):
-                hits_s, _, name = line[5:].partition(",")
-                hits = int(hits_s)
-                if name not in blk_fnda or hits > blk_fnda[name]:
-                    blk_fnda[name] = hits
-            elif line.startswith("BRDA:"):
-                parts = line[5:].split(",")
-                if len(parts) >= 4:
-                    key = (int(parts[0]), parts[1], parts[2])
-                    hits = 0 if parts[3] == "-" else int(parts[3])
-                    blk_brda.append((key, hits))
-        flush_block()
+            harness = object_tier(obj) > 0
+            # Parse one SF..end_of_record block at a time so we know which functions
+            # actually compiled/executed in a test harness.
+            cur_rel: str | None = None
+            blk_lines: list[tuple[int, int]] = []
+            blk_fn_starts: list[tuple[int, str]] = []
+            blk_fnda: dict[str, int] = {}
+            blk_brda: list[tuple[tuple[int, str, str], int]] = []
+
+            def flush_block():
+                if cur_rel is None:
+                    return
+                already_owned = cur_rel in merged
+                rec = merged.setdefault(cur_rel, {"lines": {}, "funcs": {}, "branches": {}})
+                # For a test harness touching a file already owned by a product binary,
+                # compute line ranges of functions that executed (>0) in this harness
+                # so deferred uncompiled functions don't inject fake comment/#ifdef DA:*,0 lines.
+                executed_ranges: list[tuple[int, int]] = []
+                if harness and already_owned and blk_fn_starts:
+                    starts = sorted(blk_fn_starts)
+                    for idx_f, (sln, fname) in enumerate(starts):
+                        if blk_fnda.get(fname, 0) > 0:
+                            eln = starts[idx_f + 1][0] - 1 if idx_f + 1 < len(starts) else 10**9
+                            executed_ranges.append((sln, eln))
+
+                def in_exec_fn(ln: int) -> bool:
+                    for s, e in executed_ranges:
+                        if s <= ln <= e:
+                            return True
+                    return False
+
+                for name, hits in blk_fnda.items():
+                    if harness and already_owned and hits == 0:
+                        continue
+                    if name not in rec["funcs"] or hits > rec["funcs"][name]:
+                        rec["funcs"][name] = hits
+                for ln, hits in blk_lines:
+                    if harness and already_owned and hits == 0 and not in_exec_fn(ln):
+                        continue
+                    d = rec["lines"]
+                    if ln not in d or hits > d[ln]:
+                        d[ln] = hits
+                for key, hits in blk_brda:
+                    if harness and already_owned and hits == 0 and not in_exec_fn(key[0]):
+                        continue
+                    b = rec["branches"]
+                    if key not in b or hits > b[key]:
+                        b[key] = hits
+
+            for line in stdout.splitlines():
+                if line.startswith("SF:"):
+                    flush_block()
+                    cur_rel = None
+                    blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
+                    rel = _strip_repo_prefix(line[3:], repo_prefix)
+                    if rel is not None and classify_file(rel):
+                        cur_rel = rel
+                elif line == "end_of_record":
+                    flush_block()
+                    cur_rel = None
+                    blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
+                elif cur_rel is None:
+                    continue
+                elif line.startswith("DA:"):
+                    parts = line[3:].split(",")
+                    blk_lines.append((int(parts[0]), int(parts[1])))
+                elif line.startswith("FN:"):
+                    ln_s, _, name = line[3:].partition(",")
+                    if name:
+                        blk_fn_starts.append((int(ln_s), name))
+                        blk_fnda.setdefault(name, 0)
+                elif line.startswith("FNDA:"):
+                    hits_s, _, name = line[5:].partition(",")
+                    hits = int(hits_s)
+                    if name not in blk_fnda or hits > blk_fnda[name]:
+                        blk_fnda[name] = hits
+                elif line.startswith("BRDA:"):
+                    parts = line[5:].split(",")
+                    if len(parts) >= 4:
+                        key = (int(parts[0]), parts[1], parts[2])
+                        hits = 0 if parts[3] == "-" else int(parts[3])
+                        blk_brda.append((key, hits))
+            flush_block()
 
     if lcov_out is not None:
         write_lcov(merged, None, lcov_out)
@@ -495,49 +493,48 @@ def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
         return mapping
 
     def export_json(obj: Path) -> str:
-        res = run_cmd([*llvm_cov, "export", str(obj), f"-instr-profile={profdata}"],
+        res = run_cmd([*llvm_cov, "export", "-skip-expansions", "-skip-functions",
+                       str(obj), f"-instr-profile={profdata}"],
                       capture=True, check=False)
         return res.stdout if res.returncode == 0 else ""
 
-    with ThreadPoolExecutor(max_workers=min(8, max(1, len(bins)))) as pool:
-        outputs = list(pool.map(export_json, bins))
-
-    for stdout in outputs:
-        if not stdout.strip():
-            continue
-        data = json.loads(stdout)
-        for d in data.get("data", []):
-            for f in d.get("files", []):
-                c_path = f["filename"]
-                if not c_path.endswith(".c") or Path(c_path).name == "k_runtime.c":
-                    continue
-                cmap = get_c_to_k_map(c_path)
-                if not cmap:
-                    continue
-                segs = f.get("segments", [])
-                # First record every executable C line's execution status accurately:
-                # a `.k` line is covered iff at least one non-gap segment on it ran (>0),
-                # and uncovered if all executable segments mapped to it have count == 0.
-                for i, seg in enumerate(segs):
-                    line, _col, count, has_count, _is_entry = seg[:5]
-                    is_gap = seg[5] if len(seg) > 5 else False
-                    if not has_count or is_gap:
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(bins)))) as pool:
+        for stdout in pool.map(export_json, bins):
+            if not stdout.strip():
+                continue
+            data = json.loads(stdout)
+            for d in data.get("data", []):
+                for f in d.get("files", []):
+                    c_path = f["filename"]
+                    if not c_path.endswith(".c") or Path(c_path).name == "k_runtime.c":
                         continue
-                    next_line = segs[i + 1][0] if i + 1 < len(segs) else line
-                    end_excl = next_line if next_line > line else line + 1
-                    for c_ln in range(line, end_excl):
-                        hit = cmap.get(c_ln)
-                        if hit is None:
+                    cmap = get_c_to_k_map(c_path)
+                    if not cmap:
+                        continue
+                    segs = f.get("segments", [])
+                    # First record every executable C line's execution status accurately:
+                    # a `.k` line is covered iff at least one non-gap segment on it ran (>0),
+                    # and uncovered if all executable segments mapped to it have count == 0.
+                    for i, seg in enumerate(segs):
+                        line, _col, count, has_count, _is_entry = seg[:5]
+                        is_gap = seg[5] if len(seg) > 5 else False
+                        if not has_count or is_gap:
                             continue
-                        k_rel, k_ln = hit
-                        sub = classify_file(k_rel)
-                        if sub not in {"S4:cordis", "S5:stdlib_k", "S6:packages"}:
-                            continue
-                        file_map = k_counts.setdefault(k_rel, {})
-                        if k_ln not in file_map:
-                            file_map[k_ln] = count
-                        elif count > file_map[k_ln]:
-                            file_map[k_ln] = count
+                        next_line = segs[i + 1][0] if i + 1 < len(segs) else line
+                        end_excl = next_line if next_line > line else line + 1
+                        for c_ln in range(line, end_excl):
+                            hit = cmap.get(c_ln)
+                            if hit is None:
+                                continue
+                            k_rel, k_ln = hit
+                            sub = classify_file(k_rel)
+                            if sub not in {"S4:cordis", "S5:stdlib_k", "S6:packages"}:
+                                continue
+                            file_map = k_counts.setdefault(k_rel, {})
+                            if k_ln not in file_map:
+                                file_map[k_ln] = count
+                            elif count > file_map[k_ln]:
+                                file_map[k_ln] = count
     return k_counts
 
 
