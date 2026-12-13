@@ -2352,41 +2352,6 @@ fn cg_straight_code(nid: u32) -> bool {
     return ok;
 }
 
-// Pre-existing optimization (`src/codegen_stmts.h`): a float compared with 0.0
-// inside a loop triggers `#pragma clang loop vectorize(disable)`.
-fn cg_float_zero_cmp(nid: u32) -> bool {
-    if nid == NO_ID { return false; }
-    let base = g_cg_walk_stk.len;
-    g_cg_walk_stk.push(nid);
-    var found = false;
-    while g_cg_walk_stk.len > base {
-        let cur = g_cg_walk_stk[g_cg_walk_stk.len - 1];
-        g_cg_walk_stk.pop();
-        if cur == NO_ID { continue; }
-        let n = g_ast_nodes[cur as i64];
-        if n.kind == NK_BINARY {
-            let rel = n.op == TK_LT || n.op == TK_LTEQ || n.op == TK_GT || n.op == TK_GTEQ;
-            let lt = tc_get_node_ty(n.a);
-            let flt = lt != NO_ID && g_ast_types[lt as i64].kind == TY_FLT;
-            if rel && flt {
-                if n.b != NO_ID && g_ast_nodes[n.b as i64].kind == NK_FLTLIT &&
-                   g_ast_f64s[g_ast_nodes[n.b as i64].a as i64] == 0.0 {
-                    found = true;
-                    break;
-                }
-                if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_FLTLIT &&
-                   g_ast_f64s[g_ast_nodes[n.a as i64].a as i64] == 0.0 {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        cg_push_node_children(cur, g_cg_walk_stk);
-    }
-    g_cg_walk_stk.pop_n(g_cg_walk_stk.len - base);
-    return found;
-}
-
 fn cg_calls_recursive(nid: u32) -> bool {
     if nid == NO_ID { return false; }
     let base = g_cg_walk_stk.len;

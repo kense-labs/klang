@@ -12,8 +12,7 @@
 // - Preserves all generated-code runtime optimizations (BCE check elision,
 //   hoisted loop array views, K_VEC SIMD including 8-byte f32 pairs, loop
 //   divisor magic hoisting, strip-mining/blocking/countdown/sum-reduction,
-//   float-zero-cmp `#pragma clang loop vectorize(disable)`, K_F2I/K_F2U
-//   checked float-to-int casts, data-stack top caching, NRVO & copy elision).
+//   K_F2I/K_F2U checked float-to-int casts, data-stack top caching, NRVO & copy elision).
 
 import strutil;
 import .token;
@@ -11786,7 +11785,7 @@ recursive fn cg_gen_body_copy(bodyb: u32, si: i64, first: u32 = 0, profile: CgSc
 }
 
 fn cg_begin_loop_header(bodyb: u32, forhead: CgStr) {
-    if cg_float_zero_cmp(bodyb) { cg_l1("#pragma clang loop vectorize(disable)"); }
+    let _ = bodyb;
     if forhead.len == 0 { cg_l1("for (;;) {"); }
     else { cg_l1_str(forhead); }
     g_cg_ind += 1;
