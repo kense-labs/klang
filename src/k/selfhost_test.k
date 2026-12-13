@@ -318,6 +318,25 @@ fn test_packages_and_native_tools() {
     assert(sh_native_make_deps("a.o: src/a.c \\\n  inc/b.h\n", deps));
     assert(sh_bytes_eq(deps[..], "src/a.c\0inc/b.h\0"));
 
+    // Windows Clang `-MD -MF`: drive-letter colons, backslashes, escaped spaces, CRLF continuations.
+    var wdeps: u8[>..] = [];
+    assert(sh_native_make_deps(
+        "D:\\tmp\\header.o: D:\\tmp\\header.c \\\r\n  C:\\Program\\ Files\\ (x86)\\stdint.h \\\r\n  D:\\tmp\\include\\value.h\r\n",
+        wdeps));
+    assert(sh_bytes_eq(wdeps[..],
+        "D:\\tmp\\header.c\0C:\\Program Files (x86)\\stdint.h\0D:\\tmp\\include\\value.h\0"));
+
+    var fdeps: u8[>..] = [];
+    assert(sh_native_make_deps("C:/build/a.o: C:/src/a.c C:/inc/b.h\n", fdeps));
+    assert(sh_bytes_eq(fdeps[..], "C:/src/a.c\0C:/inc/b.h\0"));
+
+    var edeps: u8[>..] = [];
+    assert(sh_native_make_deps("a\\:b.o: dir\\\\ file.h dir\\\\\\ space.h\n", edeps));
+    assert(sh_bytes_eq(edeps[..], "dir\\\0file.h\0dir\\ space.h\0"));
+
+    var bad_deps: u8[>..] = [];
+    assert(!sh_native_make_deps("a.o: b.c\\", bad_deps));
+
     var hdrs: u8[>..] = [];
     assert(sh_buildcache_parse_headers("k: a.h b.h\n", hdrs));
     assert(sh_bytes_eq(hdrs[..], "a.h\0b.h\0"));

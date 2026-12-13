@@ -66,24 +66,24 @@ fn e2e_case_roster(i: i64) -> const u8[:] {
     if i == 0 { return "K/bench/klang/sum.k fat/bench/rust/sum.rs thin/bench/rust/sum.rs"; }
     if i == 1 { return "K/bench/klang/push_block.k fat/verification/push-clean/prstop.rs thin/verification/push-clean/prstop.rs fat/verification/push-clean/plocal.rs thin/verification/push-clean/plocal.rs fat/bench/rust/push.rs thin/bench/rust/push.rs"; }
     if i == 2 { return "K/bench/klang/strlist_borrowed.k fat/bench/rust/strlist_borrowed.rs thin/bench/rust/strlist_borrowed.rs fat/bench/rust/strlist_owned.rs thin/bench/rust/strlist_owned.rs"; }
-    if i == 3 { return "K/bench/klang/records_compact.k fat/bench/rust/records.rs thin/bench/rust/records.rs"; }
-    if i == 4 { return "K/bench/klang/tree_leaf.k fat/bench/rust/tree_arena.rs thin/bench/rust/tree_arena.rs fat/bench/rust/tree_box.rs thin/bench/rust/tree_box.rs"; }
+    if i == 3 { return "K/bench/klang/records_compact.k fat/verification/platforms/pure-k-e2e/matched/rrecords_compact.rs thin/verification/platforms/pure-k-e2e/matched/rrecords_compact.rs fat/bench/rust/records.rs thin/bench/rust/records.rs"; }
+    if i == 4 { return "K/bench/klang/tree_leaf.k fat/verification/platforms/pure-k-e2e/matched/rtree_leaf.rs thin/verification/platforms/pure-k-e2e/matched/rtree_leaf.rs fat/bench/rust/tree_arena.rs thin/bench/rust/tree_arena.rs fat/bench/rust/tree_box.rs thin/bench/rust/tree_box.rs"; }
     if i == 5 { return "K/bench/klang/interp_eval8.k fat/verification/interp-eval8/rinterp_eval8.rs thin/verification/interp-eval8/rinterp_eval8.rs fat/bench/rust/interp_arena.rs thin/bench/rust/interp_arena.rs"; }
     if i == 6 { return "K/bench/klang/graph_msbfs.k fat/verification/graph-msbfs/rmsbfs.rs thin/verification/graph-msbfs/rmsbfs.rs fat/bench/rust/graph_csr.rs thin/bench/rust/graph_csr.rs"; }
-    if i == 7 { return "K/verification/words-step/carry/carry.k fat/bench/rust/words_open.rs thin/bench/rust/words_open.rs fat/bench/rust/words_hashmap.rs thin/bench/rust/words_hashmap.rs"; }
+    if i == 7 { return "K/bench/klang/words_carry.k fat/verification/platforms/pure-k-e2e/matched/rwords_carry.rs thin/verification/platforms/pure-k-e2e/matched/rwords_carry.rs fat/bench/rust/words_open.rs thin/bench/rust/words_open.rs fat/bench/rust/words_hashmap.rs thin/bench/rust/words_hashmap.rs"; }
     if i == 8 { return "K/bench/klang/particles_vec.k fat/verification/clang-float-vec/rptabs32.rs thin/verification/clang-float-vec/rptabs32.rs fat/bench/rust/particles_scalar.rs thin/bench/rust/particles_scalar.rs"; }
     if i == 9 { return "K/bench/klang/sexp_inline.k fat/verification/sexp-inline/rsexp_inline.rs thin/verification/sexp-inline/rsexp_inline.rs fat/bench/rust/sexp_arena.rs thin/bench/rust/sexp_arena.rs"; }
     if i == 10 { return "K/bench/klang/lru_log.k fat/verification/lru-log/rlog32.rs thin/verification/lru-log/rlog32.rs fat/bench/rust/lru_open.rs thin/bench/rust/lru_open.rs"; }
     if i == 11 { return "K/bench/klang/scene_stride.k fat/bench/rust/scene_arena.rs thin/bench/rust/scene_arena.rs"; }
     if i == 12 { return "K/bench/klang/calc_table.k fat/bench/rust/calc_arena.rs thin/bench/rust/calc_arena.rs"; }
-    if i == 13 { return "K/bench/klang/bintrees_bottom.k fat/bench/rust/bintrees_arena.rs thin/bench/rust/bintrees_arena.rs"; }
+    if i == 13 { return "K/bench/klang/bintrees_bottom.k fat/verification/platforms/pure-k-e2e/matched/rbintrees_bottom.rs thin/verification/platforms/pure-k-e2e/matched/rbintrees_bottom.rs fat/bench/rust/bintrees_arena.rs thin/bench/rust/bintrees_arena.rs"; }
     if i == 14 { return "K/bench/klang/respond_reuse.k fat/bench/rust/respond_stream.rs thin/bench/rust/respond_stream.rs"; }
-    return "K/bench/klang/blur_four.k fat/bench/rust/blur_windows.rs thin/bench/rust/blur_windows.rs fat/bench/rust/blur_index.rs thin/bench/rust/blur_index.rs";
+    return "K/bench/klang/blur_four.k fat/verification/platforms/pure-k-e2e/matched/rblur_four.rs thin/verification/platforms/pure-k-e2e/matched/rblur_four.rs fat/bench/rust/blur_windows.rs thin/bench/rust/blur_windows.rs fat/bench/rust/blur_index.rs thin/bench/rust/blur_index.rs";
 }
 
-// Index in roster where original bench/rust controls start (1 if no matched controls).
+// Index in roster where original bench/rust controls start (1 if bench/rust is already same-algorithm).
 fn e2e_case_orig_start(i: i64) -> i64 {
     if i == 1 { return 5; } // push: 1..4 are prstop/plocal, 5..6 are bench/rust/push.rs
-    if i == 5 || i == 6 || i == 8 || i == 9 || i == 10 { return 3; } // 1..2 matched, 3..4 orig
+    if i == 3 || i == 4 || i == 5 || i == 6 || i == 7 || i == 8 || i == 9 || i == 10 || i == 13 || i == 15 { return 3; } // 1..2 matched, 3.. orig
     return 1;
 }
