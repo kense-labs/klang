@@ -17942,6 +17942,9 @@ static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
     return (a & mask) | (b & ~mask);
 }
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 static inline void k_secure_zero(sl_u8 buf) {
     volatile uint8_t *p = (volatile uint8_t *)buf.data;
     for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
@@ -25659,41 +25662,64 @@ static DWORD WINAPI k_win_net_accept_worker(LPVOID arg) {
                              ? le.sock
                              : (k_ws_socket)~(uintptr_t)0;
         if (ls != (k_ws_socket)~(uintptr_t)0) {
-            int pr = k_win_net_select_cancellable(ls, 1, st->cancel_ev, st->timeout_ms);
-            if (pr == 0) {
-                res = 0;
-            } else if (pr == 1) {
+            int64_t deadline_ns = st->timeout_ms > 0
+                ? k_os_clock_ns() + (int64_t)st->timeout_ms * 1000000LL : 0;
+            for (;;) {
+                int32_t rem_ms = st->timeout_ms;
+                if (deadline_ns > 0) {
+                    int64_t now = k_os_clock_ns();
+                    if (now >= deadline_ns) { res = 0; break; }
+                    int64_t r = (deadline_ns - now + 999999LL) / 1000000LL;
+                    rem_ms = r > 0x7fffffffLL ? 0x7fffffff : (int32_t)r;
+                }
+                int pr = k_win_net_select_cancellable(ls, 1, st->cancel_ev, rem_ms);
+                if (pr == 0) { res = 0; break; }
+                if (pr != 1) { res = -1; break; }
                 k_ws_socket cs = (k_ws_socket)~(uintptr_t)0;
+                int werr = 0;
                 if (g_ws.ioctlsocket_fn) {
+                    k_win_spin_lock(&g_win_net_lock);
                     unsigned long nb = 1;
                     g_ws.ioctlsocket_fn(ls, K_WSA_FIONBIO, &nb);
                     cs = g_ws.accept_fn(ls, NULL, NULL);
+                    if (cs == (k_ws_socket)~(uintptr_t)0 && g_ws.getlasterror_fn)
+                        werr = g_ws.getlasterror_fn();
                     nb = 0;
                     g_ws.ioctlsocket_fn(ls, K_WSA_FIONBIO, &nb);
+                    k_win_spin_unlock(&g_win_net_lock);
                 } else {
                     cs = g_ws.accept_fn(ls, NULL, NULL);
+                    if (cs == (k_ws_socket)~(uintptr_t)0 && g_ws.getlasterror_fn)
+                        werr = g_ws.getlasterror_fn();
                 }
-                if (cs != (k_ws_socket)~(uintptr_t)0) {
-                    if (g_ws.ioctlsocket_fn) {
-                        unsigned long nb = 0;
-                        g_ws.ioctlsocket_fn(cs, K_WSA_FIONBIO, &nb);
+                if (cs == (k_ws_socket)~(uintptr_t)0) {
+                    if (werr == 10035 /* WSAEWOULDBLOCK */ || werr == 10004 /* WSAEINTR */) {
+                        if (st->timeout_ms == 0) { res = 0; break; }
+                        continue;
                     }
-                    if (g_ws.setsockopt_fn) {
-                        int one = 1;
-                        g_ws.setsockopt_fn(cs, 6 /*IPPROTO_TCP*/, 1 /*TCP_NODELAY*/, (const char *)&one, (int)sizeof one);
-                    }
-                    EnterCriticalSection(&st->mu);
-                    int was_cancelled = st->cancelled;
-                    LeaveCriticalSection(&st->mu);
-                    if (was_cancelled) {
-                        g_ws.closesocket_fn(cs);
-                        res = -1;
-                    } else {
-                        int64_t id = k_win_net_alloc(2, NULL, cs);
-                        if (id < 0) g_ws.closesocket_fn(cs);
-                        res = id;
-                    }
+                    res = -1;
+                    break;
                 }
+                if (g_ws.ioctlsocket_fn) {
+                    unsigned long nb = 0;
+                    g_ws.ioctlsocket_fn(cs, K_WSA_FIONBIO, &nb);
+                }
+                if (g_ws.setsockopt_fn) {
+                    int one = 1;
+                    g_ws.setsockopt_fn(cs, 6 /*IPPROTO_TCP*/, 1 /*TCP_NODELAY*/, (const char *)&one, (int)sizeof one);
+                }
+                EnterCriticalSection(&st->mu);
+                int was_cancelled = st->cancelled;
+                LeaveCriticalSection(&st->mu);
+                if (was_cancelled) {
+                    g_ws.closesocket_fn(cs);
+                    res = -1;
+                } else {
+                    int64_t id = k_win_net_alloc(2, NULL, cs);
+                    if (id < 0) g_ws.closesocket_fn(cs);
+                    res = id;
+                }
+                break;
             }
         }
     }

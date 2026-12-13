@@ -146,6 +146,7 @@ typedef struct k_task {
     k_task_scope *wake_scope;
     struct k_task *prev;
     struct k_task *next;
+    struct k_task *ready_prev;
     struct k_task *ready_next;
     struct k_task *wake_next;
     volatile long wake_queued;
@@ -424,6 +425,7 @@ static inline bool k_task_init(k_task *task, void *frame, const k_task_ops *ops)
     task->wake_scope = NULL;
     task->prev = NULL;
     task->next = NULL;
+    task->ready_prev = NULL;
     task->ready_next = NULL;
     task->wake_next = NULL;
     task->wake_queued = 0;
@@ -488,20 +490,48 @@ static inline bool k_task_scope_release(k_task_scope *scope) {
     return true;
 }
 
+static inline void k_task_scope_ready_unlink(k_task_scope *scope, k_task *task) {
+    if (!task->in_ready) return;
+    if (task->ready_prev) task->ready_prev->ready_next = task->ready_next;
+    else scope->ready_head = task->ready_next;
+    if (task->ready_next) task->ready_next->ready_prev = task->ready_prev;
+    else scope->ready_tail = task->ready_prev;
+    task->ready_prev = NULL;
+    task->ready_next = NULL;
+    task->in_ready = false;
+}
+
 static inline void k_task_scope_ready_push(k_task_scope *scope, k_task *task) {
     if (!scope || !task || task->in_ready || task->scope != scope) return;
     task->in_ready = true;
+    task->ready_prev = scope->ready_tail;
     task->ready_next = NULL;
     if (scope->ready_tail) scope->ready_tail->ready_next = task;
     else scope->ready_head = task;
     scope->ready_tail = task;
 }
 
+static inline void k_task_scope_ready_push_front(k_task_scope *scope, k_task *task) {
+    if (!scope || !task || task->scope != scope) return;
+    if (task->in_ready) {
+        if (scope->ready_head == task) return;
+        k_task_scope_ready_unlink(scope, task);
+    }
+    task->in_ready = true;
+    task->ready_prev = NULL;
+    task->ready_next = scope->ready_head;
+    if (scope->ready_head) scope->ready_head->ready_prev = task;
+    else scope->ready_tail = task;
+    scope->ready_head = task;
+}
+
 static inline k_task *k_task_scope_ready_pop(k_task_scope *scope) {
     k_task *task = scope->ready_head;
     if (!task) return NULL;
     scope->ready_head = task->ready_next;
-    if (!scope->ready_head) scope->ready_tail = NULL;
+    if (scope->ready_head) scope->ready_head->ready_prev = NULL;
+    else scope->ready_tail = NULL;
+    task->ready_prev = NULL;
     task->ready_next = NULL;
     task->in_ready = false;
     return task;
@@ -516,6 +546,7 @@ static inline void k_task_scope_append(k_task_scope *scope, k_task *task) {
 }
 
 static inline void k_task_scope_unlink(k_task_scope *scope, k_task *task) {
+    k_task_scope_ready_unlink(scope, task);
     if (task->prev) task->prev->next = task->next;
     else scope->head = task->next;
     if (task->next) task->next->prev = task->prev;
@@ -526,32 +557,42 @@ static inline void k_task_scope_unlink(k_task_scope *scope, k_task *task) {
 
 #if !defined(__TINYC__) && !defined(__wasi__) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER))
 #define K_TASK_DIRECT_WAKER 1
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 static inline long k_task_atomic_xchg_long(volatile long *p, long v) {
 #if defined(_MSC_VER)
-    return InterlockedExchange(p, v);
+    return _InterlockedExchange(p, v);
 #else
     return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
 #endif
 }
 static inline k_task *k_task_atomic_load_ptr(k_task * volatile *p) {
 #if defined(_MSC_VER)
-    return (k_task *)InterlockedCompareExchangePointer((void * volatile *)p, NULL, NULL);
+    if (sizeof(void *) == 8)
+        return (k_task *)(uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
+    return (k_task *)(uintptr_t)_InterlockedCompareExchange((volatile long *)p, 0, 0);
 #else
     return __atomic_load_n(p, __ATOMIC_ACQUIRE);
 #endif
 }
 static inline k_task *k_task_atomic_xchg_ptr(k_task * volatile *p, k_task *v) {
 #if defined(_MSC_VER)
-    return (k_task *)InterlockedExchangePointer((void * volatile *)p, (void *)v);
+    if (sizeof(void *) == 8)
+        return (k_task *)(uintptr_t)_InterlockedExchange64((volatile __int64 *)p, (__int64)(uintptr_t)v);
+    return (k_task *)(uintptr_t)_InterlockedExchange((volatile long *)p, (long)(uintptr_t)v);
 #else
     return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
 #endif
 }
 static inline bool k_task_atomic_cas_ptr(k_task * volatile *p, k_task **expected, k_task *desired) {
 #if defined(_MSC_VER)
-    k_task *prev = (k_task *)InterlockedCompareExchangePointer((void * volatile *)p, (void *)desired, (void *)*expected);
-    if (prev == *expected) return true;
-    *expected = prev;
+    uintptr_t exp = (uintptr_t)*expected;
+    uintptr_t prev = (sizeof(void *) == 8)
+        ? (uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, (__int64)(uintptr_t)desired, (__int64)exp)
+        : (uintptr_t)_InterlockedCompareExchange((volatile long *)p, (long)(uintptr_t)desired, (long)exp);
+    if (prev == exp) return true;
+    *expected = (k_task *)prev;
     return false;
 #else
     return __atomic_compare_exchange_n(p, expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -627,7 +668,7 @@ static inline void k_task_cancel(k_task *task) {
     if (task->state != K_TASK_EMPTY && !k_task_terminal(task->state) && !task->cancel_requested) {
         task->cancel_requested = true;
         task->parked = false;
-        if (task->scope) k_task_scope_ready_push(task->scope, task);
+        if (task->scope) k_task_scope_ready_push_front(task->scope, task);
     }
 }
 

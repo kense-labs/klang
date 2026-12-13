@@ -437,6 +437,9 @@ static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
     return (a & mask) | (b & ~mask);
 }
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 static inline void k_secure_zero(sl_u8 buf) {
     volatile uint8_t *p = (volatile uint8_t *)buf.data;
     for (int64_t i = 0; i < buf.len; i++) p[i] = 0;

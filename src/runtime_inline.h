@@ -5067,7 +5067,10 @@ R"KRT(static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t
 }
 
 )KRT"
-R"KRT(static inline void k_secure_zero(sl_u8 buf) {
+R"KRT(#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+static inline void k_secure_zero(sl_u8 buf) {
     volatile uint8_t *p = (volatile uint8_t *)buf.data;
     for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
@@ -13196,41 +13199,64 @@ R"KRT(static DWORD WINAPI k_win_net_accept_worker(LPVOID arg) {
                              ? le.sock
                              : (k_ws_socket)~(uintptr_t)0;
         if (ls != (k_ws_socket)~(uintptr_t)0) {
-            int pr = k_win_net_select_cancellable(ls, 1, st->cancel_ev, st->timeout_ms);
-            if (pr == 0) {
-                res = 0;
-            } else if (pr == 1) {
+            int64_t deadline_ns = st->timeout_ms > 0
+                ? k_os_clock_ns() + (int64_t)st->timeout_ms * 1000000LL : 0;
+            for (;;) {
+                int32_t rem_ms = st->timeout_ms;
+                if (deadline_ns > 0) {
+                    int64_t now = k_os_clock_ns();
+                    if (now >= deadline_ns) { res = 0; break; }
+                    int64_t r = (deadline_ns - now + 999999LL) / 1000000LL;
+                    rem_ms = r > 0x7fffffffLL ? 0x7fffffff : (int32_t)r;
+                }
+                int pr = k_win_net_select_cancellable(ls, 1, st->cancel_ev, rem_ms);
+                if (pr == 0) { res = 0; break; }
+                if (pr != 1) { res = -1; break; }
                 k_ws_socket cs = (k_ws_socket)~(uintptr_t)0;
+                int werr = 0;
                 if (g_ws.ioctlsocket_fn) {
+                    k_win_spin_lock(&g_win_net_lock);
                     unsigned long nb = 1;
                     g_ws.ioctlsocket_fn(ls, K_WSA_FIONBIO, &nb);
                     cs = g_ws.accept_fn(ls, NULL, NULL);
+                    if (cs == (k_ws_socket)~(uintptr_t)0 && g_ws.getlasterror_fn)
+                        werr = g_ws.getlasterror_fn();
                     nb = 0;
                     g_ws.ioctlsocket_fn(ls, K_WSA_FIONBIO, &nb);
+                    k_win_spin_unlock(&g_win_net_lock);
                 } else {
                     cs = g_ws.accept_fn(ls, NULL, NULL);
+                    if (cs == (k_ws_socket)~(uintptr_t)0 && g_ws.getlasterror_fn)
+                        werr = g_ws.getlasterror_fn();
                 }
-                if (cs != (k_ws_socket)~(uintptr_t)0) {
-                    if (g_ws.ioctlsocket_fn) {
-                        unsigned long nb = 0;
-                        g_ws.ioctlsocket_fn(cs, K_WSA_FIONBIO, &nb);
+                if (cs == (k_ws_socket)~(uintptr_t)0) {
+                    if (werr == 10035 /* WSAEWOULDBLOCK */ || werr == 10004 /* WSAEINTR */) {
+                        if (st->timeout_ms == 0) { res = 0; break; }
+                        continue;
                     }
-                    if (g_ws.setsockopt_fn) {
-                        int one = 1;
-                        g_ws.setsockopt_fn(cs, 6 /*IPPROTO_TCP*/, 1 /*TCP_NODELAY*/, (const char *)&one, (int)sizeof one);
-                    }
-                    EnterCriticalSection(&st->mu);
-                    int was_cancelled = st->cancelled;
-                    LeaveCriticalSection(&st->mu);
-                    if (was_cancelled) {
-                        g_ws.closesocket_fn(cs);
-                        res = -1;
-                    } else {
-                        int64_t id = k_win_net_alloc(2, NULL, cs);
-                        if (id < 0) g_ws.closesocket_fn(cs);
-                        res = id;
-                    }
+                    res = -1;
+                    break;
                 }
+                if (g_ws.ioctlsocket_fn) {
+                    unsigned long nb = 0;
+                    g_ws.ioctlsocket_fn(cs, K_WSA_FIONBIO, &nb);
+                }
+                if (g_ws.setsockopt_fn) {
+                    int one = 1;
+                    g_ws.setsockopt_fn(cs, 6 /*IPPROTO_TCP*/, 1 /*TCP_NODELAY*/, (const char *)&one, (int)sizeof one);
+                }
+                EnterCriticalSection(&st->mu);
+                int was_cancelled = st->cancelled;
+                LeaveCriticalSection(&st->mu);
+                if (was_cancelled) {
+                    g_ws.closesocket_fn(cs);
+                    res = -1;
+                } else {
+                    int64_t id = k_win_net_alloc(2, NULL, cs);
+                    if (id < 0) g_ws.closesocket_fn(cs);
+                    res = id;
+                }
+                break;
             }
         }
     }
@@ -16633,6 +16659,7 @@ typedef struct k_task {
     k_task_scope *wake_scope;
     struct k_task *prev;
     struct k_task *next;
+    struct k_task *ready_prev;
     struct k_task *ready_next;
     struct k_task *wake_next;
     volatile long wake_queued;
@@ -16935,6 +16962,7 @@ static inline bool k_task_init(k_task *task, void *frame, const k_task_ops *ops)
     task->wake_scope = NULL;
     task->prev = NULL;
     task->next = NULL;
+    task->ready_prev = NULL;
     task->ready_next = NULL;
     task->wake_next = NULL;
     task->wake_queued = 0;
@@ -17005,9 +17033,22 @@ R"KRT(static inline bool k_task_scope_release(k_task_scope *scope) {
 }
 
 )KRT"
+R"KRT(static inline void k_task_scope_ready_unlink(k_task_scope *scope, k_task *task) {
+    if (!task->in_ready) return;
+    if (task->ready_prev) task->ready_prev->ready_next = task->ready_next;
+    else scope->ready_head = task->ready_next;
+    if (task->ready_next) task->ready_next->ready_prev = task->ready_prev;
+    else scope->ready_tail = task->ready_prev;
+    task->ready_prev = NULL;
+    task->ready_next = NULL;
+    task->in_ready = false;
+}
+
+)KRT"
 R"KRT(static inline void k_task_scope_ready_push(k_task_scope *scope, k_task *task) {
     if (!scope || !task || task->in_ready || task->scope != scope) return;
     task->in_ready = true;
+    task->ready_prev = scope->ready_tail;
     task->ready_next = NULL;
     if (scope->ready_tail) scope->ready_tail->ready_next = task;
     else scope->ready_head = task;
@@ -17015,11 +17056,28 @@ R"KRT(static inline void k_task_scope_ready_push(k_task_scope *scope, k_task *ta
 }
 
 )KRT"
+R"KRT(static inline void k_task_scope_ready_push_front(k_task_scope *scope, k_task *task) {
+    if (!scope || !task || task->scope != scope) return;
+    if (task->in_ready) {
+        if (scope->ready_head == task) return;
+        k_task_scope_ready_unlink(scope, task);
+    }
+    task->in_ready = true;
+    task->ready_prev = NULL;
+    task->ready_next = scope->ready_head;
+    if (scope->ready_head) scope->ready_head->ready_prev = task;
+    else scope->ready_tail = task;
+    scope->ready_head = task;
+}
+
+)KRT"
 R"KRT(static inline k_task *k_task_scope_ready_pop(k_task_scope *scope) {
     k_task *task = scope->ready_head;
     if (!task) return NULL;
     scope->ready_head = task->ready_next;
-    if (!scope->ready_head) scope->ready_tail = NULL;
+    if (scope->ready_head) scope->ready_head->ready_prev = NULL;
+    else scope->ready_tail = NULL;
+    task->ready_prev = NULL;
     task->ready_next = NULL;
     task->in_ready = false;
     return task;
@@ -17036,6 +17094,7 @@ R"KRT(static inline void k_task_scope_append(k_task_scope *scope, k_task *task) 
 
 )KRT"
 R"KRT(static inline void k_task_scope_unlink(k_task_scope *scope, k_task *task) {
+    k_task_scope_ready_unlink(scope, task);
     if (task->prev) task->prev->next = task->next;
     else scope->head = task->next;
     if (task->next) task->next->prev = task->prev;
@@ -17047,32 +17106,42 @@ R"KRT(static inline void k_task_scope_unlink(k_task_scope *scope, k_task *task) 
 )KRT"
 R"KRT(#if !defined(__TINYC__) && !defined(__wasi__) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER))
 #define K_TASK_DIRECT_WAKER 1
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 static inline long k_task_atomic_xchg_long(volatile long *p, long v) {
 #if defined(_MSC_VER)
-    return InterlockedExchange(p, v);
+    return _InterlockedExchange(p, v);
 #else
     return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
 #endif
 }
 static inline k_task *k_task_atomic_load_ptr(k_task * volatile *p) {
 #if defined(_MSC_VER)
-    return (k_task *)InterlockedCompareExchangePointer((void * volatile *)p, NULL, NULL);
+    if (sizeof(void *) == 8)
+        return (k_task *)(uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
+    return (k_task *)(uintptr_t)_InterlockedCompareExchange((volatile long *)p, 0, 0);
 #else
     return __atomic_load_n(p, __ATOMIC_ACQUIRE);
 #endif
 }
 static inline k_task *k_task_atomic_xchg_ptr(k_task * volatile *p, k_task *v) {
 #if defined(_MSC_VER)
-    return (k_task *)InterlockedExchangePointer((void * volatile *)p, (void *)v);
+    if (sizeof(void *) == 8)
+        return (k_task *)(uintptr_t)_InterlockedExchange64((volatile __int64 *)p, (__int64)(uintptr_t)v);
+    return (k_task *)(uintptr_t)_InterlockedExchange((volatile long *)p, (long)(uintptr_t)v);
 #else
     return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
 #endif
 }
 static inline bool k_task_atomic_cas_ptr(k_task * volatile *p, k_task **expected, k_task *desired) {
 #if defined(_MSC_VER)
-    k_task *prev = (k_task *)InterlockedCompareExchangePointer((void * volatile *)p, (void *)desired, (void *)*expected);
-    if (prev == *expected) return true;
-    *expected = prev;
+    uintptr_t exp = (uintptr_t)*expected;
+    uintptr_t prev = (sizeof(void *) == 8)
+        ? (uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, (__int64)(uintptr_t)desired, (__int64)exp)
+        : (uintptr_t)_InterlockedCompareExchange((volatile long *)p, (long)(uintptr_t)desired, (long)exp);
+    if (prev == exp) return true;
+    *expected = (k_task *)prev;
     return false;
 #else
     return __atomic_compare_exchange_n(p, expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -17150,7 +17219,7 @@ static inline void k_task_cancel(k_task *task) {
     if (task->state != K_TASK_EMPTY && !k_task_terminal(task->state) && !task->cancel_requested) {
         task->cancel_requested = true;
         task->parked = false;
-        if (task->scope) k_task_scope_ready_push(task->scope, task);
+        if (task->scope) k_task_scope_ready_push_front(task->scope, task);
     }
 }
 
