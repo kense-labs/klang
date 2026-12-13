@@ -14,22 +14,54 @@
 
 English · [简体中文](README.zh-CN.md)
 
-[Architecture](#core-architecture) · [Modules](#module-architecture) ·
+[Why K](#why-k) · [Architecture](#core-architecture) · [Modules](#module-architecture) ·
 [Install](#install-a-release) · [Build](#build-from-source) ·
 [Run a program](#run-a-program) ·
 [WebAssembly](#build-a-webassembly-executable) ·
 [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
 
-K is a memory-safe systems programming language with checked reference
-lifetimes and explicit control over storage. It stores growable values on
-address-stable data stacks and reclaims their storage at scope exit. K
-uses a C backend to build native and WASI WebAssembly executables. Its
-command-line tool is `k`, and source files use `.k`.
+K is a **100% self-hosted**, memory-safe systems programming language with
+checked reference lifetimes, address-stable data stacks, zero GC pauses, and
+explicit control over storage. K compiles to native executables (via C11 or an
+experimental pure-K Apple Silicon AArch64 Mach-O backend), WASI WebAssembly
+modules, and in-process TinyCC JIT. Its command-line tool is `k`, and source
+files use `.k`.
 
 The long-term goal is to make K a first choice for operating system
-components, cloud services, and AI infrastructure. The first production target
-is a cloud inference gateway. A freestanding boot target and a Cordis
-profile for Node.js compatibility are on the roadmap.
+components, cloud services, and AI infrastructure—from zero-OpenSSL TLS 1.3
+control planes to cloud inference gateways and freestanding targets.
+
+## Why K
+
+- **100% Pure-K Self-Hosted Core (Zero C++)**: The entire compiler, CLI, LSP
+  (`k lsp`), DAP (`k dap`), package/task runner (`k.kcl`, `k task`), and
+  optional Cordis microkernel (`extensions/cordis/`) are written in K and
+  verified by a **3-stage byte-for-byte fixed point**
+  (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2), backed by only 5 tiny
+  pure-C11 host files (`1,636` lines total, zero C++ across the repository).
+- **Predictable Memory Safety Without GC Pauses**: Growable values live on
+  address-stable data stacks and rewind deterministically at scope exit.
+  Compile-time lifetime checking, ownership transfer, bounds-check elimination
+  (BCE), and `defer` / `errdefer` / `using` deliver C-level control with zero
+  implicit heap escapes.
+- **Faster Than Rust — Verified Across 3 Platforms**: Across **16/16**
+  real-world benchmarks (7,620 raw samples on macOS ARM64, Linux ARM64 GCC 15.2,
+  and Windows x64 Clang 22), pure K beats the original Rust suite on **48/48
+  platform cells** (`1.03×–4.53×`, all 95%-CI lower bounds `> 1.0`) and is
+  **41/48 faster / 0/48 statistically slower** against same-algorithm optimal
+  Safe Rust ([3-platform evidence](verification/platforms/pure-k-e2e/README.md)).
+- **Formal Verification & 99% Coverage Gate**: Compiler passes, bounds-check
+  soundness, 64×64→128 arithmetic, UTC calendar bijection, constant-time
+  primitives, and dynamic `task_scope` memory safety are formally checked with
+  **Z3** and **CBMC** (with planted-mutant validation), alongside a **99.07%**
+  merged 4-OS LLVM line-coverage gate.
+- **Production Zero-Dependency Systems Stdlib**: Ships pure-K async/sync TCP &
+  UDP (`TCP_NODELAY` on by default, `SO_REUSEPORT`), pure-K UTC / RFC 3339 /
+  ASN.1 calendar (`time`), hardware-inlined 128-bit & constant-time crypto
+  intrinsics, SIMD Base64/Base64URL/Hex, zero-OpenSSL pure-K `crypto`
+  (SHA-256, HMAC, HKDF, ChaCha20-Poly1305, AES-128-GCM, X25519, ECDSA P-256)
+  and **RFC 8446 TLS 1.3 + mTLS** (`tls`), plus dynamic `task_scope.spawn` with
+  concurrency caps and zero-poll signal cancellation (`os::wait_cancel_async`).
 
 ## Core architecture
 
@@ -213,16 +245,11 @@ build inputs described by `.build` files.
 
 ## Project status
 
-The latest stable release is **[`v0.4.1`](https://github.com/kense-labs/klang/releases/tag/v0.4.1)**
+The latest stable release is **[`v0.5.0`](https://github.com/kense-labs/klang/releases/tag/v0.5.0)**
 ([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
 for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
 
-As of `v0.4.0`, the entire K compiler, CLI toolchain, LSP (`k lsp`), DAP (`k dap`), and optional
-Cordis microkernel (`extensions/cordis/`) are **100% self-hosted in K with zero C++ across the entire repository**,
-verified by a 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2),
-with a 54.5% smaller pure-C11 host shim (`src/k_host.c`: `1,044` lines), pure-K Systems FFI
-(`extern ptr fn`, `export raw`, `c_fn_ptr`), and a Phase 1 pure-K native AArch64 Mach-O backend
-(`k build --backend=native` on Apple Silicon macOS — zero C/clang/ld/codesign, **2.1× faster** warm builds).
+`v0.5.0` completes K's production systems & network standard library (`stdlib/net.k` sync/async UDP + `TCP_NODELAY` default-on eliminating Linux 40 ms Delayed ACK spikes by **334×**, `stdlib/time.k` pure-K UTC/RFC 3339/ASN.1, hardware 64×64→128-bit & constant-time crypto intrinsics accelerating pure-K X25519 by **7.1×–15.7×** and ECDSA P-256 by **3.3×–6.1×**, `stdlib/os.k` recursive FS + `SIGHUP` reload + zero-poll `wait_cancel_async` + `os::` aliases, SIMD `base64url` & `hex`, zero-OpenSSL pure-K `stdlib/crypto.k` & `stdlib/tls.k` RFC 8446 TLS 1.3 + mTLS), dynamic `task_scope.spawn(task[, max_concurrent])` and read-only fixed-layout `const T&` borrows across `await`, declarative `k task` project workflows & `k.kcl` LSP resolution, and **Z3 + CBMC formal proofs** alongside a verified 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2) and zero C++ across the entire repository.
 
 K supports generics, tagged enums and pattern matching (including `.Variant`
 shorthand), struct update syntax (`..base`), destructuring bindings, optional
@@ -272,7 +299,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 ### Quick install (one-liner)
 
 Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.4.1`), verify `SHA256SUMS`,
+**latest** published GitHub Release (currently `v0.5.0`), verify `SHA256SUMS`,
 preserve the compiler's runtime layout under `~/.klang/current`
 (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
@@ -295,7 +322,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.4.1 --profile core
+  sh -s -- --version v0.5.0 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor
@@ -379,7 +406,7 @@ k doc --format markdown
 k format --check .
 ```
 
-[K project manifests](docs/design/kcl-dependencies.md) record dependency sources in `k.kcl`. Run `k add kense-labs/k-io-buffer`, then `k lock`. Commit both project files. Use `k vendor` to prepare an offline build, then `k build --locked --offline`. [Verification evidence](verification/kcl/README.md)
+[K project manifests](docs/design/kcl-dependencies.md) record dependency sources and declarative tasks in `k.kcl`. Run `k add kense-labs/k-io-buffer`, then `k lock`, or run project recipes with `k task <name>` (`k task --list`). Commit `k.kcl` and `k.lock`. Use `k vendor` to prepare an offline build, then `k build --locked --offline`. [Verification evidence](verification/kcl/README.md)
 
 ### Build a WebAssembly executable
 

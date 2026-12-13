@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.5.0 (2026-12-13)
+
+Production systems & network standard library release — shipping zero-dependency pure-K UDP, `TCP_NODELAY`, UTC/RFC 3339/ASN.1 calendar time, hardware 64×64→128-bit & constant-time cryptographic intrinsics, pure-K `crypto` & RFC 8446 `tls` (TLS 1.3 + mTLS), dynamic `task_scope.spawn` with concurrency caps, declarative `k task` project workflows & `k.kcl` LSP resolution, and formal Z3 + CBMC proofs — while maintaining a **100% pure-K self-hosted zero-C++ core** with a verified 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2).
+
+### Highlights
+
+- **Networking (`stdlib/net.k`, `src/runtime/runtime_os.h`)**:
+  - Added synchronous and cancellable async UDP (`SOCK_DGRAM`): `net::bind_udp`, `net::recvfrom`, `net::sendto`, `net::recvfrom_async`, and `net::sendto_async` (verified end-to-end with standard RFC 1035 UDP DNS `dig @127.0.0.1`).
+  - Added managed socket options and helpers: `net::set_nodelay` (enabled by default on `accept`/`accept_async`/`connect_tcp`/`connect_tcp_async`, eliminating Linux 40 ms Delayed ACK stalls on consecutive small writes: `38,744 µs → 115 µs`, **334.4×** faster), `net::set_reuseport`, `net::local_addr`, `net::peer_addr`, and `net::write_all_async`.
+- **UTC Calendar Time (`stdlib/time.k`)**:
+  - Added pure-K civil calendar & timestamp formatting with zero timezone-database dependency and full 64-bit year support (0000–9999, incl. leap years, 2000, 2038+, 2100): `time::UtcDateTime`, `time::now_unix`, `time::is_leap_year`, `time::days_in_month`, `time::unix_to_utc`, `time::utc_to_unix`, `time::format_rfc3339`, `time::parse_rfc3339`, `time::format_asn1_utc`, and `time::format_asn1_gen`.
+- **128-Bit Wide Arithmetic & Constant-Time Primitives (`stdlib/std.k`, `src/runtime/runtime_ext.h`)**:
+  - Added `mul_wide_u64`, `add_carry_u64`, and `sub_borrow_u64` compiling directly to hardware 128-bit instructions (`mul`/`umulh` on ARM64, `mul`/`adc`/`sbb` on x86-64, portable fallback on TinyCC JIT).
+  - Added `ct_eq`, `ct_select_u64`, and non-elidable `secure_zero` for side-channel-resistant cryptographic implementations.
+  - Microbenchmarks confirm pure-K **X25519** speedups of **15.69×** (macOS ARM64), **12.56×** (Linux ARM64), and **7.14×** (Linux x86-64), and **ECDSA P-256** speedups of **3.86×** (macOS ARM64), **6.12×** (Linux ARM64), and **3.28×** (Linux x86-64).
+- **OS Filesystem, Signals & Namespace Compatibility (`stdlib/os.k`, `src/runtime/runtime_os.h`)**:
+  - Added `make_dir_all`, iterative symlink-safe `remove_dir_all`, `create_temp_dir`, `copy_file`, and `sync_file` (`fsync` / `F_FULLFSYNC` / `FlushFileBuffers`).
+  - Distinguished `SIGHUP` hot-reload (`reload_requested`, `clear_reload`, `last_signal`) from `SIGTERM`/`SIGINT` cancellation, and added zero-poll `wait_cancel_async()` composable with `tasks::select2(net::accept_async(...), os::wait_cancel_async())`.
+  - Exposed conflict-free `os::` namespace aliases alongside backward-compatible root exports.
+- **SIMD Codecs (`stdlib/base64.k`, `stdlib/hex.k`)**:
+  - Added `simd fn` RFC 4648 §5 URL-safe Base64 (`base64::encode_url`, `base64::decode_url`) and `stdlib/hex.k` (`hex::encode`, `hex::decode`).
+- **Zero-Dependency Pure-K Cryptography & TLS 1.3 (`stdlib/crypto.k`, `stdlib/tls.k`)**:
+  - Shipped official pure-K `crypto` (SHA-256, HMAC-SHA256, HKDF-SHA256, ChaCha20-Poly1305, AES-128-GCM, 4×64-bit X25519, 4×64-bit CIOS Montgomery ECDSA P-256) and `tls` (RFC 8446 TLS 1.3 dual cipher suites `0x1301` + `0x1303`, X.509v3 P-256 create/parse/verify, and optional mTLS) with zero OpenSSL or C crypto dependencies.
+- **Structured Concurrency & Compiler (`src/k/compiler/`, `src/runtime/runtime_tasks.h`)**:
+  - Added dynamic `task_scope.spawn(task[, max_concurrent])`, `scope.active()`, and `scope.join_all()` with bounded concurrency enforcement and deterministic cancellation/cleanup on scope exit.
+  - Enabled read-only `const T&` borrows of pure-value fixed-layout structs across `await` without redundant value copying.
+  - Fixed a `K_NEED_TASK_LOANS` resize-loan guard edge case and eliminated a 512 KB thread-local `KBuf` exit leak in `src/k_host.c` caught by Linux LeakSanitizer.
+- **KCL Project Workflows & Editor Tooling (`src/k/project_tasks.k`, `src/k/compiler/lsp_workspace.k`)**:
+  - Added declarative `k task` project task runner in `k.kcl` (dependencies, parameters, working directories, environment variables, `--list`, `--dry-run`).
+  - Resolved `k.kcl` project dependencies automatically in `k lsp`.
+- **Formal Verification & Cross-Platform Validation (`verification/stdlib-runtime-v050/`)**:
+  - Verified 64×64→128 wide multiplication (`mul_wide.smt2`) and Howard Hinnant UTC calendar bijection (`utc_bijection.smt2`) in Z3 (`unsat` proofs + planted mutants killed), alongside CBMC bounded model checking for carry/borrow arithmetic, constant-time primitives, and `runtime_tasks.h` dynamic `task_scope` memory safety.
+  - Verified across macOS ARM64 (full 6,592-test baseline + 7/7 CTest + 21/21 Cordis + VS Code + tree-sitter), Linux ARM64/x86-64 (GCC + Clang ASan/UBSan/LSan), and Windows x64 (MSVC).
+
 ## v0.4.1 (2026-12-09)
 
 Compiler soundness, cross-platform release/reproducibility, and deep performance patch release — fixing macOS `x64` TinyCC JIT relocations and Linux `x64`/`arm64` cloud build reproducibility, closing three self-hosted compiler type/lifetime/codegen bugs, and shipping first-principles compiler, native ARM64, formatter, and Cordis performance optimizations with a verified 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2).

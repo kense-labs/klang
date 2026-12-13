@@ -15,17 +15,27 @@
 
 [English](README.md) · 简体中文
 
-[架构](#核心架构) · [模块](#模块架构) · [安装](#安装发行版) ·
+[核心价值](#核心价值) · [架构](#核心架构) · [模块](#模块架构) · [安装](#安装发行版) ·
 [构建](#从源码构建) · [运行程序](#运行程序) ·
 [WebAssembly](#构建-webassembly-可执行程序) ·
 [变更日志](CHANGELOG.md) · [路线图](docs/zh/roadmap.md)
 
-K 是一门内存安全的系统编程语言。编译器检查引用的生命周期，程序可以显式控制存储。
-可增长的值放在地址稳定的数据栈上，作用域退出时回收对应存储。K 使用 C 后端构建
-本机和 WASI WebAssembly 可执行程序。命令行工具为 `k`，源文件扩展名为 `.k`。
+K 是一门 **100% 纯 K 自举**的内存安全系统编程语言：编译器静态检查引用生命周期与所有权，
+可增长的值存放在地址稳定的数据栈上并在作用域退出时确定性回收，**无 GC 停顿**且可显式控制内存布局。
+K 支持生成原生可执行文件（C11 后端与实验性 Apple Silicon 纯 K AArch64 Mach-O 原生机器码后端）、
+WASI WebAssembly 模块与进程内 TinyCC JIT。命令行工具为 `k`，源文件扩展名为 `.k`。
 
-K 的长期目标是服务于操作系统组件、云服务和 AI 基础设施。首个生产目标是云端推理网关。
-裸机启动和通过 Cordis 兼容 Node.js 项目都在路线图上。
+K 的长期目标是成为操作系统组件、云基础设施与 AI 基础设施的首选语言——涵盖零 OpenSSL 的纯 K
+TLS 1.3 云原生控制面、云端推理网关与裸机目标。
+
+<a id="why-k"></a>
+## 核心价值
+
+- **100% 纯 K 自举内核（全仓零 C++）**：编译器、CLI、LSP（`k lsp`）、DAP（`k dap`）、声明式项目任务与依赖管理（`k.kcl`、`k task`）及可选 Cordis 微内核（`extensions/cordis/`）全部由纯 K 编写，通过 **三阶段逐字节不动点自举验证**（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），全仓仅保留 5 个极简纯 C11 宿主垫片文件（共 `1,636` 行，零 C++ 依赖）。
+- **无 GC 停顿、低心智负担的内存安全**：地址稳定数据栈 + 作用域退出确定性回退、编译期引用根/所有权验证、边界检查消除（BCE）与 `defer` / `errdefer` / `using`，在零隐式堆逃逸前提下提供 C 级存储掌控力。
+- **全面超越 Rust 的三端实测性能**：在 macOS ARM64、Linux ARM64（GCC 15.2）与 Windows x64（Clang 22）三平台 **16/16** 核心基准测试（7,620 组原始样本）中，纯 K 相比原始 Rust 套件实现 **48/48 全胜**（`1.03×–4.53×`，全部 95% 置信区间下界严格 `> 1.0`）；即便对比同算法最优安全 Rust 仍达 **41/48 中位数更快、0/48 统计学更慢**（[三端完整实测证据](verification/platforms/pure-k-e2e/README.md)）。
+- **形式化验证 + 四端 99% 覆盖率门禁**：编译器优化、边界安全、64×64→128 位宽算术、UTC 日历双射、恒定时间原语与动态 `task_scope` 内存安全均经 **Z3** 与 **CBMC** 形式化证明（含植入变异体全杀验证），并辅以 **99.07%** 四端合并 LLVM 行覆盖率门禁。
+- **生产级零外部依赖系统与网络安全标准库**：内置纯 K 同步/异步 TCP 与 UDP（默认启用 `TCP_NODELAY`，支持 `SO_REUSEPORT`）、纯 K UTC / RFC 3339 / ASN.1 日历时间（`time`）、编译期硬件内联 128 位算术与恒定时间密码学原语、SIMD `base64url`/`hex`、零 OpenSSL 的纯 K `crypto`（SHA-256、HMAC、HKDF、ChaCha20-Poly1305、AES-128-GCM、X25519、ECDSA P-256）与 **RFC 8446 TLS 1.3 + mTLS**（`tls`），以及支持并发上限的动态 `task_scope.spawn` 与零轮询信号取消（`os::wait_cancel_async`）。
 
 <a id="core-architecture"></a>
 ## 核心架构
@@ -194,9 +204,9 @@ Node.js API 和 npm 项目兼容性仍是可选 Cordis 配置的路线图工作�
 <a id="project-status"></a>
 ## 项目状态
 
-当前最新稳定版本为 **[`v0.4.1`](https://github.com/kense-labs/klang/releases/tag/v0.4.1)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
+当前最新稳定版本为 **[`v0.5.0`](https://github.com/kense-labs/klang/releases/tag/v0.5.0)**（[变更日志](CHANGELOG.md)），提供经 `SHA256SUMS` 校验的 macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）与 Windows（`x64`）预构建发行包。
 
-从 `v0.4.0` 起，K 编译器、CLI 工具链、语言服务器（`k lsp`）、调试适配器（`k dap`）与可选 Cordis 微内核扩展（`extensions/cordis/`）已全面实现 **100% 纯 K 自举且全仓零 C++**，通过三阶段逐字节不动点验证（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），纯 C11 宿主垫片缩减 54.5%（`src/k_host.c` 仅 `1,044` 行），新增纯 K 系统级 FFI（`extern ptr fn`、`export raw`、`c_fn_ptr`）与 Apple Silicon 阶段一纯 K 原生 AArch64 Mach-O 机器码后端（`k build --backend=native` — 零 C/clang/ld/codesign，热构建加速 **2.1×**）。
+`v0.5.0` 全面补齐生产级系统与网络服务标准库（`stdlib/net.k` 同步/异步 UDP 与默认开启的 `TCP_NODELAY` 消除 Linux 40 ms Delayed ACK 尖刺达 **334×**、`stdlib/time.k` 纯 K UTC/RFC 3339/ASN.1 日历、`std` 硬件 64×64→128 位与恒定时间密码学原语驱动纯 K X25519 提速 **7.1×–15.7×** / ECDSA P-256 提速 **3.3×–6.1×**、`stdlib/os.k` 递归文件系统 + `SIGHUP` 热重载 + 零轮询 `wait_cancel_async` + `os::` 命名空间别名、SIMD `base64url`/`hex`、零 OpenSSL 纯 K `stdlib/crypto.k` 与 `stdlib/tls.k` RFC 8446 TLS 1.3 + mTLS）、支持并发上限的动态 `task_scope.spawn(task[, max_concurrent])` 及跨 `await` 固定布局只读 `const T&` 借用、`k.kcl` 声明式任务运行器（`k task`）与 LSP 依赖解析，以及 **Z3 + CBMC 形式化证明**，全仓零 C++ 并持续保持三阶段逐字节不动点自举（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2）。
 
 K 支持泛型、带标签的枚举与模式匹配（含 `.Variant` 前导点简写）、结构体更新（`..base`）、解构绑定、可选链（`?.`）与空合并（`??`）、具名函数实参、具体闭包、特化高阶函数、受检查的动态可调用值、类型化装饰器、`defer` / `errdefer` / `using` 确定性资源清理、无 `main` 直接执行的顶层脚本（含 `async fn main()`、顶级 `await` 与 `async { ... }` 任务块）、结构化任务作用域、可取消异步文件/TCP I/O 与类型化通道、C 回调门禁与跨线程异步桥、DLPack v0.8/v1.0 张量 C ABI 互操作，以及基于 DAP 的源码级调试（`k dap`）。TCP 与 CPU 推理是当前的宿主参考工作负载，WASI 命令模块已在 Wasmtime 上验证。
 
@@ -229,7 +239,7 @@ macOS 需要 Xcode 或 Xcode Command Line Tools。使用 Visual Studio 生成器
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.4.1`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.5.0`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -249,7 +259,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.4.1 --profile core
+  sh -s -- --version v0.5.0 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor
@@ -328,7 +338,7 @@ k doc --format markdown
 k format --check .
 ```
 
-[K 项目清单](docs/design/kcl-dependencies.md)用 `k.kcl` 声明依赖，用 `k.lock` 固定提交和摘要。执行 `k add kense-labs/k-io-buffer` 和 `k lock` 后即可在源码中写 `import io_buffer;`。请一并提交这两个文件。执行 `k vendor` 后可用 `k build --locked --offline` 离线构建。参见[验证证据与反例](verification/kcl/README.md)。
+[K 项目清单](docs/design/kcl-dependencies.md)用 `k.kcl` 声明依赖与项目任务，用 `k.lock` 固定提交和摘要。执行 `k add kense-labs/k-io-buffer` 和 `k lock` 后即可在源码中写 `import io_buffer;`，执行 `k task <name>`（或 `k task --list`）可直接运行清单中定义的构建/测试任务。请一并提交 `k.kcl` 与 `k.lock`。执行 `k vendor` 后可用 `k build --locked --offline` 离线构建。参见[验证证据与反例](verification/kcl/README.md)。
 
 <a id="build-a-webassembly-executable"></a>
 ### 构建 WebAssembly 可执行程序

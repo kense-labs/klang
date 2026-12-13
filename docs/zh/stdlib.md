@@ -14,6 +14,7 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [time](#time)
 - [net](#net)
 - [channel](#channel)
 - [tasks](#tasks)
@@ -21,6 +22,9 @@
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
+- [hex](#hex)
+- [crypto](#crypto)
+- [tls](#tls)
 - [csv](#csv)
 - [json](#json)
 - [regex](#regex)
@@ -31,7 +35,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下包含二十四个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
+标准库在 `stdlib/` 下包含二十八个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`time`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`hex`、`crypto`、`tls`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -97,6 +101,20 @@ fn swap<T>(a: T&, b: T&)            // swap(x, y)
 `rem` 是截断除法的余数：`rem(-7, 3) == -1`，与 `-7 / 3 == -2` 配对。`div_euclid` 是与欧几里得取模 `%` 配对的商：`div_euclid(-7, 3) == -3` 且 `-7 % 3 == 2`。它对正除数向下取整，对负除数向上取整（`div_euclid(-7, -3) == 3`）。因此，坐标对应的图块和偏移量分别为 `div_euclid(x, width)` 和 `x % width`。
 
 这两个函数都返回操作数的整数类型，并在除数为零时中止。`rem(MIN, -1)` 为零，包括 `i64` 在内；`div_euclid` 遵循 `/` 的溢出规则（`i64.min, -1` 总是中止；更窄的有符号位宽在调试构建下中止、在发布构建下回绕）。无符号类型的 `rem` 和 `div_euclid` 等价于普通的 `%` 和 `/`。这两个函数均不接收浮点数；浮点数的 `%` 本身就是截断余数（`fmod`）。当商可表示时，恒等式 `b * (a / b) + rem(a, b) == a` 和 `b * div_euclid(a, b) + a % b == a` 在数学上成立，但计算其中间乘积时可能会发生溢出。
+
+<a id="wide-integer-and-constant-time-cryptographic-primitives"></a>
+### 宽整数与恒定时间密码学原语
+
+```klang
+fn mul_wide_u64(a: u64, b: u64) -> u64, u64                      // (lo, hi) 完整 64×64→128 位乘积
+fn add_carry_u64(a: u64, b: u64, carry_in: u64) -> u64, u64      // (sum, carry_out)
+fn sub_borrow_u64(a: u64, b: u64, borrow_in: u64) -> u64, u64    // (diff, borrow_out)
+fn ct_eq(a: const u8[:], b: const u8[:]) -> bool                 // 恒定时间字节比较
+fn ct_select_u64(cond: u64, a: u64, b: u64) -> u64               // 恒定时间选择（cond != 0 ? a : b）
+fn secure_zero(buf: u8[:])                                       // 防死存储消除的密钥缓冲区清零
+```
+
+`mul_wide_u64`、`add_carry_u64` 与 `sub_borrow_u64` 直接内联到编译器 128 位硬件指令（ARM64 下为 `mul`/`umulh`，x86-64 下为 `mul`/`adc`/`sbb`，TinyCC JIT 下提供可移植 32 位回退）。`ct_eq` 与 `ct_select_u64` 消除与密钥相关的条件分支，`secure_zero` 通过 `volatile` 写与编译器屏障防止死存储消除。
 
 <a id="hashing"></a>
 ### 哈希
@@ -694,8 +712,13 @@ fn file_exists(path: const u8[:]) -> bool                  // 为文件，而非
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // 原子地替换 `to`
 fn make_dir(path: const u8[:]) -> bool                     // 若之后存在目录则返回 true
+fn make_dir_all(path: const u8[:]) -> bool                 // 递归建目录（mkdir -p）
 fn is_dir(path: const u8[:]) -> bool
 fn delete_dir(path: const u8[:]) -> bool                   // 删除空目录
+fn remove_dir_all(path: const u8[:]) -> bool               // 迭代递归删除；绝不跟随符号链接
+fn create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool  // 在系统临时目录下独占创建随机目录
+fn copy_file(src: const u8[:], dst: const u8[:]) -> bool   // 流式复制并保留 POSIX 权限
+fn sync_file(path: const u8[:]) -> bool                    // 刷盘（fsync / F_FULLFSYNC / FlushFileBuffers）
 fn list_dir(path: const u8[:], out: u8[>..]&) -> bool      // 追加每个名称及 '\n'，已排序
 fn read_line(out: u8[>..]&) -> bool                  // 从 stdin 读取，剥离换行符；末尾返回 false
 fn read_stdin(out: u8[>..]&)                         // 读取直到输入结束的所有内容
@@ -727,7 +750,17 @@ fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> o
 fn file_write_task_discard(t: own FileWriteTask)
 fn random_seed() -> u64                              // 熵源，用于 rng
 fn random_bytes(out: u8[:]) -> bool                  // 密码学安全；false 表示操作系统未提供
+fn install_cancel_handlers()                         // SIGINT/SIGTERM 触发取消；SIGHUP 触发热重载（POSIX）
+fn is_cancelled() -> bool
+fn request_cancel()
+fn reset_cancel()
+fn reload_requested() -> bool                        // 收到 SIGHUP 后为 true
+fn clear_reload()
+fn last_signal() -> i32                              // 最近收到的信号编号（如 1=SIGHUP、15=SIGTERM）
+async fn wait_cancel_async() -> bool                 // 零轮询异步等待取消事件
 ```
+
+所有核心文件系统、目录与信号/取消接口在保留兼容根导出的同时，均提供 `os::` 命名空间别名（如 `os::read_file`、`os::make_dir_all`、`os::remove_dir_all`、`os::create_temp_dir`、`os::copy_file`、`os::sync_file`、`os::reload_requested`、`os::wait_cancel_async`）以避免命名遮蔽冲突。`os::wait_cancel_async()` 可直接与 `tasks::select2(net::accept_async(fd, -1), os::wait_cancel_async())` 组合，实现零轮询空闲休眠与毫秒级优雅停机。
 
 <a id="scoped-file-readers"></a>
 ### 作用域文件读取器
@@ -811,26 +844,56 @@ if !read_file(str(resource_dir(), "data/map.wad"), wad) {
 
 若无法确定该目录，返回字符串的形态会触发中止；接受构建器的重载则会返回 `false` 且不追加任何内容。原生发现机制支持 Windows、Linux 和 macOS。该目录用于存放随附资产，不保证可写。用户提供的路径、输出和存档可继续使用普通文件操作及其选定位置。
 
-`exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。TCP 与 Unix 域套接字原语请导入 [`net`](#net)。
+`exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。UTC 日历时间与 RFC 3339 / ASN.1 格式化请导入 [`time`](#time)；TCP、UDP 与 Unix 域套接字原语请导入 [`net`](#net)。
+
+<a id="time"></a>
+## time
+
+纯 K 实现的 UTC 日历时间转换与时间戳格式化模块（`namespace time;`），无外部时区数据库依赖，完整支持 64 位年份范围（1970–2100+）：
+
+```klang
+struct time::UtcDateTime {
+    year: i32, month: u8, day: u8,
+    hour: u8, minute: u8, second: u8,
+    weekday: u8, nano: i32,             // weekday: 0 = 周日 .. 6 = 周六
+}
+
+fn time::now_unix() -> i64
+fn time::is_leap_year(year: i32) -> bool
+fn time::days_in_month(year: i32, month: u8) -> u8
+fn time::unix_to_utc(sec: i64) -> time::UtcDateTime
+fn time::utc_to_unix(dt: time::UtcDateTime) -> i64
+fn time::format_rfc3339(sec: i64, out: u8[>..]&) -> bool       // YYYY-MM-DDTHH:MM:SSZ
+fn time::parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool  // 支持 Z、±HH:MM 与小数秒
+fn time::format_asn1_utc(sec: i64, out: u8[>..]&) -> bool      // YYMMDDHHMMSSZ（1950..2049）
+fn time::format_asn1_gen(sec: i64, out: u8[>..]&) -> bool      // YYYYMMDDHHMMSSZ
+```
 
 <a id="net"></a>
 ## net
 
-面向 POSIX 的轻量 TCP 与 Unix 域套接字原语（`namespace net;`），以及基于 ABI v1 外部完成任务实现的可取消异步 TCP 操作：
+TCP、UDP（`SOCK_DGRAM`）与 Unix 域套接字原语（`namespace net;`），以及基于 ABI v1 外部完成任务实现的可取消异步 TCP/UDP 操作：
 
 ```klang
 fn net::connect_unix(path: const u8[:]) -> i64
 fn net::connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64
 fn net::listen_tcp(host: const u8[:], port: i32) -> i64
+fn net::bind_udp(host: const u8[:], port: i32) -> i64
 fn net::local_port(handle: i64) -> i32
+fn net::local_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
+fn net::peer_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
 fn net::accept(listener: i64, timeout_ms: i32) -> i64
 fn net::read(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::read_some(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::write(handle: i64, data: const u8[:]) -> i64
 fn net::write_some(handle: i64, data: const u8[:]) -> i64
 fn net::write_all(handle: i64, data: const u8[:]) -> bool
+fn net::recvfrom(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+fn net::sendto(fd: i64, data: const u8[:], host: const u8[:], port: i32) -> i64
 fn net::poll_read(handle: i64, timeout_ms: i32) -> i32
 fn net::set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool
+fn net::set_nodelay(fd: i64, on: bool) -> bool
+fn net::set_reuseport(fd: i64, on: bool) -> bool
 fn net::shutdown_write(handle: i64) -> bool
 fn net::close(handle: i64)
 fn net::outbound_ip(out: u8[>..]&) -> bool
@@ -841,9 +904,12 @@ async fn net::wait_readable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::wait_writable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64
 async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
+async fn net::write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool
+async fn net::recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64
 ```
 
-正整数句柄表示已打开的套接字或监听器（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`；`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`；`net::write_async` 将 `wait_writable_async` 与非阻塞 `write_some` 分块交替推进，确保同一 `task_scope` 中的并发收发任务不会因套接字缓冲区写满而死锁。在 POSIX 上，取消挂起中的 `accept_async`、`connect_tcp_async`、`wait_readable_async`、`wait_writable_async`、`read_async` 或 `write_async` 会通过私有 self-pipe 立即唤醒工作线程，自动关闭尚未交付给 K 的新建连接句柄，并保持调用方持有的监听器与已连接套接字完好可用。需要显式管理句柄所有权时，也可直接使用 `net::AcceptTask`、`net::ConnectTask` 与 `net::NetPollTask`（配合 `*_open` / `*_discard`）。在 Windows 与 WASI 上，套接字原语当前返回 `-1`/`false`。
+由 `accept`、`accept_async`、`connect_tcp` 与 `connect_tcp_async` 返回的 TCP 连接默认启用 `TCP_NODELAY`，以避免连续小包写（如 TLS 记录）在 Linux 上触发 40 ms Delayed ACK 抖动；如需显式关闭可调用 `net::set_nodelay(fd, false)`。`net::recvfrom` 与 `net::recvfrom_async` 返回追加的字节数（`>= 0`，含空数据报 `0`），超时返回 `-2`，出错返回 `-1`。正整数句柄表示已打开的套接字或监听器（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`；`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`；`net::write_async` 将 `wait_writable_async` 与非阻塞 `write_some` 分块交替推进，确保同一 `task_scope` 中的并发收发任务不会因套接字缓冲区写满而死锁。在 POSIX 上，取消挂起中的异步套接字操作会通过私有 self-pipe 立即唤醒工作线程，自动关闭尚未交付给 K 的新建连接句柄，并保持调用方持有的套接字完好可用。在 WASI 上，套接字原语当前返回 `-1`/`false`。
 
 <a id="channel"></a>
 ## mpmc
@@ -1147,8 +1213,10 @@ assert(version_ok && version == 3);
 RFC 4648 §4 所定义的 Base64：标准字母表（`A`-`Z`、`a`-`z`、`0`-`9`、`+`、`/`）和 `=` 填充。`import base64;` 将其置于 `base64` 命名空间中。
 
 ```klang
-fn encode(out: u8[>..]&, src: const u8[:])            // 每 3 字节追加 4 个字符，带填充
-fn decode(out: u8[>..]&, src: const u8[:]) -> bool    // 追加解码后的字节；若 src 无效则返回 false
+fn encode(out: u8[>..]&, src: const u8[:])                           // RFC 4648 §4 标准 Base64（带填充）
+fn decode(out: u8[>..]&, src: const u8[:]) -> bool                   // 标准 Base64 解码；无效返回 false
+fn encode_url(out: u8[>..]&, src: const u8[:], padded: bool = false) // RFC 4648 §5 URL 安全（'-'/'_'）
+fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool               // URL 安全 Base64 解码（支持有/无填充）
 ```
 
 `decode` 仅接受完整的四字符分组，最后一组可以以 `=` 或 `==` 结尾。它会拒绝换行符、空白字符、未填充的文本以及其他字母表（URL 安全字母表中的 `-` 和 `_` 均无效）。它不要求填充前剩余的比特位必须为零，因此 `Zh==` 的解码结果与 `Zg==` 相同；大多数解码器均允许如此。遇到无效输入时，它返回 `false` 并使 `out` 保持原样。
@@ -1160,7 +1228,85 @@ var bytes: u8[>..] = [];
 if !base64::decode(bytes, text) { abort("not base64"); }
 ```
 
-该编解码器通过计算而非查表来映射字母表，因此 C 编译器能够向量化两个循环。两者也都是 `simd fn`（规范 §7.12）：当 clang 为 x86-64 编译时，在支持的 CPU 上它们会以 AVX2 或 AVX-512 代码运行，速度比基线 SSE2 快数倍。
+该编解码器通过计算而非查表来映射字母表，因此 C 编译器能够向量化两个循环。四个函数均为 `simd fn`（规范 §7.12）：当 clang 为 x86-64 编译时，在支持的 CPU 上会以 AVX2 或 AVX-512 运行，速度比基线 SSE2 快数倍。`encode_url` 与 `decode_url` 实现 RFC 4648 §5，默认无填充，适用于 JWT 与 JWK。
+
+<a id="hex"></a>
+## hex
+
+SIMD 友好的十六进制编解码（`namespace hex;`）：
+
+```klang
+simd fn hex::encode(out: u8[>..]&, src: const u8[:])         // 小写十六进制
+simd fn hex::decode(out: u8[>..]&, src: const u8[:]) -> bool // 忽略大小写；失败时保持 `out` 不变
+```
+
+<a id="crypto"></a>
+## crypto
+
+零外部依赖的纯 K 密码学原语（`namespace crypto;`），由 `mul_wide_u64`、`add_carry_u64`、`sub_borrow_u64`、`ct_eq`、`ct_select_u64` 与 `secure_zero` 硬件加速：
+
+```klang
+// SHA-256 (FIPS 180-4)
+fn crypto::sha256_init() -> crypto::Sha256
+fn crypto::sha256_update(st: crypto::Sha256&, data: const u8[:])
+fn crypto::sha256_final(st: crypto::Sha256&) -> u8[32]
+fn crypto::sha256(data: const u8[:]) -> u8[32]
+fn crypto::sha256_hex(data: const u8[:], out: u8[>..]&)
+
+// HMAC-SHA256 (RFC 2104) 与 HKDF-SHA256 (RFC 5869 / RFC 8446 §7.1)
+fn crypto::hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32]
+fn crypto::hkdf_extract(salt: const u8[:], ikm: const u8[:]) -> u8[32]
+fn crypto::hkdf_expand(prk: const u8[:], info: const u8[:], length: i64, out: u8[>..]&) -> bool
+fn crypto::hkdf_expand_label(secret: const u8[:], label: const u8[:], context: const u8[:], length: i64) -> u8[32]
+
+// AEAD：ChaCha20-Poly1305 (RFC 8439) 与 AES-128-GCM (NIST SP 800-38D)
+fn crypto::chacha20_poly1305_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+
+// X25519 (RFC 7748) 与 ECDSA P-256 (FIPS 186-4 / RFC 6979)
+fn crypto::x25519(scalar: const u8[:], peer: const u8[:], out: u8[:]) -> bool
+fn crypto::x25519_public(scalar: const u8[:], out: u8[:]) -> bool
+fn crypto::p256_keygen_sec1(out121: u8[:]) -> bool
+fn crypto::p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool
+fn crypto::p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool
+fn crypto::p256_verify_der(pub65: const u8[:], message: const u8[:], sig_der: const u8[:]) -> bool
+fn crypto::p256_verify_raw(pub65: const u8[:], message: const u8[:], sig64: const u8[:]) -> bool
+```
+
+<a id="tls"></a>
+## tls
+
+零 OpenSSL 依赖的纯 K RFC 8446 TLS 1.3 与 X.509v3 P-256 模块（`namespace tls;`），支持 `TLS_CHACHA20_POLY1305_SHA256`（`0x1303`）与 `TLS_AES_128_GCM_SHA256`（`0x1301`）双套件、X25519 密钥交换、ECDSA P-256 签名以及可选双向认证（mTLS）：
+
+```klang
+const tls::CIPHER_AES_128_GCM_SHA256: u16 = 0x1301
+const tls::CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303
+
+fn tls::x509_create_cert_p256(subject_cn: const u8[:], subject_org: const u8[:],
+                              issuer_cn: const u8[:], issuer_org: const u8[:],
+                              subject_pub65: const u8[:], signer_sec1: const u8[:],
+                              is_ca: bool, not_before_unix: i64, not_after_unix: i64,
+                              der_out: u8[>..]&) -> bool
+fn tls::x509_parse_p256(...) -> bool
+fn tls::x509_verify_signed_by_ca(...) -> bool
+
+async fn tls::server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
+                                     ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cn: u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
+                                     prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool
+fn tls::client_handshake(...) -> bool
+
+async fn tls::send_async(fd: i64, ch: tls::Channel&, data: const u8[:], timeout_ms: i32 = 10000) -> bool
+async fn tls::receive_async(fd: i64, ch: tls::Channel&, out: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::shutdown_async(fd: i64, ch: tls::Channel&, timeout_ms: i32 = 2000)
+fn tls::send(fd: i64, ch: tls::Channel&, data: const u8[:]) -> bool
+fn tls::receive(fd: i64, ch: tls::Channel&, out: u8[>..]&) -> bool
+fn tls::shutdown(fd: i64, ch: tls::Channel&) -> bool
+```
 
 <a id="csv"></a>
 ## csv
