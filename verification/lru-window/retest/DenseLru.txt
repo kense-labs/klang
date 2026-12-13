@@ -1,0 +1,7 @@
+checks: Capacity Membership Links Values
+deadlock check: on
+time limit: 600s
+states: 40119 generated, 10438 distinct, 0 left on queue, depth 8
+actions (times enabled): Access=16960 Done=6198 Invalidate=16960
+VERDICT: PASS
+reason: 10438 distinct states, every action enabled, checks hold: Capacity Membership Links Values
