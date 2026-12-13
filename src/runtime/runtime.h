@@ -517,9 +517,40 @@ static inline int k_simd_level(void) {
      : K_KSZ(n, 17, 32) ? (void)(K_AT(uint64_t, d, 0) = 0, K_AT(uint64_t, d, 8) = 0, \
                                   K_AT(uint64_t, d, (n) - 16) = 0, K_AT(uint64_t, d, (n) - 8) = 0) \
      : (void)memset((d), 0, (n)))
+#define K_MEMSET(d, v, n) memset((d), (v), (n))
+#elif defined(_WIN32)
+/* Windows x64 CRT memcpy/memmove/memset/memcmp use AVX2 (ymm) / ERMS.
+   Resuming a page fault inside an AVX2 store via VEH on Windows Server 2025 /
+   Hyper-V can zero the upper 128 bits of ymm registers. Pre-touch each 4 KB
+   page with scalar byte accesses so every page is committed before SIMD runs. */
+static inline void k_win_touch_w(void *dst, size_t n) {
+    if (n <= 16) return;
+    volatile uint8_t *d = (volatile uint8_t *)dst;
+    for (size_t i = 0; i < n; i += 4096) d[i] = d[i];
+    d[n - 1] = d[n - 1];
+}
+static inline void k_win_touch_r(const void *src, size_t n) {
+    if (n <= 16) return;
+    const volatile uint8_t *s = (const volatile uint8_t *)src;
+    for (size_t i = 0; i < n; i += 4096) (void)s[i];
+    (void)s[n - 1];
+}
+static inline void k_win_memcpy(void *d, const void *s, size_t n) {
+    k_win_touch_r(s, n);
+    k_win_touch_w(d, n);
+    memcpy(d, s, n);
+}
+static inline void k_win_memset(void *d, int v, size_t n) {
+    k_win_touch_w(d, n);
+    memset(d, v, n);
+}
+#define K_MEMCPY(d, s, n) k_win_memcpy((d), (s), (n))
+#define K_MEMZERO(d, n) k_win_memset((d), 0, (n))
+#define K_MEMSET(d, v, n) k_win_memset((d), (v), (n))
 #else
 #define K_MEMCPY(d, s, n) memcpy((d), (s), (n))
 #define K_MEMZERO(d, n) memset((d), 0, (n))
+#define K_MEMSET(d, v, n) memset((d), (v), (n))
 #endif
 
 /* Unaligned loads of 4 and 8 bytes. */
@@ -572,13 +603,18 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
         K_MEMCPY(d + n - 16, s + n - 16, 16);
         return;
     }
-    memcpy(dst, src, n);
+    K_MEMCPY(dst, src, n);
 }
 
 #ifndef K_RUNTIME_OBJECT
 
 static void k_memmove(void *dst, const void *src, size_t n) {
-    if (n) memmove(dst, src, n);
+    if (!n) return;
+#if defined(_WIN32) && !defined(__TINYC__)
+    k_win_touch_r(src, n);
+    k_win_touch_w(dst, n);
+#endif
+    memmove(dst, src, n);
 }
 
 /* Whether n bytes at a and b are equal: two overlapping loads per side up
@@ -588,7 +624,13 @@ static void k_memmove(void *dst, const void *src, size_t n) {
    longer compares are a function of their own, so that k_memeq stays small
    enough for the C compiler to inline where the length is known. */
 static K_NOINLINE int k_memeq_long(const uint8_t *p, const uint8_t *q, size_t n) {
-    if (n > 256) return memcmp(p, q, n) == 0;
+    if (n > 256) {
+#if defined(_WIN32) && !defined(__TINYC__)
+        k_win_touch_r(p, n);
+        k_win_touch_r(q, n);
+#endif
+        return memcmp(p, q, n) == 0;
+    }
     for (size_t i = 0; i + 16 < n; i += 16)
         if ((k_ld64(p + i) ^ k_ld64(q + i)) | (k_ld64(p + i + 8) ^ k_ld64(q + i + 8)))
             return 0;

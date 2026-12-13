@@ -2735,7 +2735,7 @@ recursive fn cg_fixed_array_lit_at(al_nid: u32, base: CgStr, inroot: bool) {
             let ok_ub, ub = cg_uniform_fill_byte(n.a, elem);
             if ok_ub {
                 cg_b_ind();
-                cg_b_s("memset(");
+                cg_b_s("K_MEMSET(");
                 cg_b_str(base);
                 cg_b_s(".e, ");
                 cg_b_i64(ub);
@@ -6860,7 +6860,7 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
                     cg_str_push_i64(esz);
                     let bytes = cg_str_end(boff);
                     cg_b_ind();
-                    cg_b_s("memset(");
+                    cg_b_s("K_MEMSET(");
                     cg_b_str(cur);
                     cg_b_s(", ");
                     cg_b_i64(ub);

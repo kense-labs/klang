@@ -1113,9 +1113,9 @@ static void k_sp_addchild(k_sppath *p, int64_t l, int64_t k, int64_t child, int 
             nn = k_sp_newnode(p);
             r = K_SPINNER(p, nn);
             r->n = in->n - half;
-            memcpy(r->key, in->key + half, (size_t)r->n * 8);
-            memcpy(r->max, in->max + half, (size_t)r->n * 8);
-            memcpy(r->child, in->child + half, (size_t)r->n * 8);
+            K_MEMCPY(r->key, in->key + half, (size_t)r->n * 8);
+            K_MEMCPY(r->max, in->max + half, (size_t)r->n * 8);
+            K_MEMCPY(r->child, in->child + half, (size_t)r->n * 8);
             in->n = half;
             if (k > half) {
                 o = r;
@@ -1154,8 +1154,8 @@ static void k_sp_insert(k_sppath *p, int64_t k, int64_t idx, int64_t cnt) {
         nn = k_sp_newnode(p);
         r = K_SPLEAF(p, nn);
         r->n = lf->n - half;
-        memcpy(r->idx, lf->idx + half, (size_t)r->n * 8);
-        memcpy(r->cnt, lf->cnt + half, (size_t)r->n * 8);
+        K_MEMCPY(r->idx, lf->idx + half, (size_t)r->n * 8);
+        K_MEMCPY(r->cnt, lf->cnt + half, (size_t)r->n * 8);
         lf->n = half;
         if (k > half) {
             o = r;
