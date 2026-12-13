@@ -184,7 +184,48 @@ fn main() {
     let c6, lc6, _ = eval_screen_csv(p2[..], lr_win, 0, 5, 7);
     emit_case("lru_log_vs_orig", a6, la6, b6, lb6, c6, lc6, fails, retests);
 
-    print("candidates_failed ", fails, "/9, candidates_retest ", retests, "/9");
+    // 7. push-clean (push_block v2) vs orig Rust (slots 5..7) and vs all Rust (slots 1..7)
+    let pc_u = "./push_block ./fat_prstop ./thin_prstop ./fat_plocal ./thin_plocal ./fat_push ./thin_push";
+    let pc_w = "push_block.exe fat_prstop.exe thin_prstop.exe fat_plocal.exe thin_plocal.exe fat_push.exe thin_push.exe";
+    p0.clear(); p0.append(root[..]); p0.append("/push-clean/macos.csv");
+    p1.clear(); p1.append(root[..]); p1.append("/push-clean/linux.csv");
+    p2.clear(); p2.append(root[..]); p2.append("/push-clean/windows.csv");
+    let a7, la7, _ = eval_screen_csv(p0[..], pc_u, 0, 5, 7);
+    let b7, lb7, _ = eval_screen_csv(p1[..], pc_u, 0, 5, 7);
+    let c7, lc7, _ = eval_screen_csv(p2[..], pc_w, 0, 5, 7);
+    emit_case("push_clean_vs_orig", a7, la7, b7, lb7, c7, lc7, fails, retests);
+    let a7m, la7m, _ = eval_screen_csv(p0[..], pc_u, 0, 1, 7);
+    let b7m, lb7m, _ = eval_screen_csv(p1[..], pc_u, 0, 1, 7);
+    let c7m, lc7m, _ = eval_screen_csv(p2[..], pc_w, 0, 1, 7);
+    emit_case("push_clean_vs_all", a7m, la7m, b7m, lb7m, c7m, lc7m, fails, retests);
+
+    // 8. particles-v2 (Linux default GCC 15.2 with -fno-trapping-math) vs orig Rust (slots 4..6)
+    let p2_u = "./particles_vec ./particles_scalar ./fat_rptabs32 ./thin_rptabs32 ./fat_particles_scalar ./thin_particles_scalar";
+    let p2_w = "particles_vec.exe particles_scalar.exe fat_rptabs32.exe thin_rptabs32.exe fat_particles_scalar.exe thin_particles_scalar.exe";
+    p0.clear(); p0.append(root[..]); p0.append("/particles-v2/macos.csv");
+    p1.clear(); p1.append(root[..]); p1.append("/particles-v2/linux-gcc.csv");
+    p2.clear(); p2.append(root[..]); p2.append("/particles-v2/windows.csv");
+    let a8, la8, _ = eval_screen_csv(p0[..], p2_u, 0, 4, 6);
+    let b8, lb8, _ = eval_screen_csv(p1[..], p2_u, 0, 4, 6);
+    let c8, lc8, _ = eval_screen_csv(p2[..], p2_w, 0, 4, 6);
+    emit_case("particles_v2_gcc_vs_orig", a8, la8, b8, lb8, c8, lc8, fails, retests);
+
+    // 9. graph-msbfs-v2 vs orig Rust (slots 4..6) and vs all Rust (slots 2..6)
+    let g2_u = "./graph_msbfs ./graph_stage ./fat_rmsbfs ./thin_rmsbfs ./fat_graph_csr ./thin_graph_csr";
+    let g2_w = "graph_msbfs.exe graph_stage.exe fat_rmsbfs.exe thin_rmsbfs.exe fat_graph_csr.exe thin_graph_csr.exe";
+    p0.clear(); p0.append(root[..]); p0.append("/graph-msbfs-v2/macos.csv");
+    p1.clear(); p1.append(root[..]); p1.append("/graph-msbfs-v2/linux.csv");
+    p2.clear(); p2.append(root[..]); p2.append("/graph-msbfs-v2/windows.csv");
+    let a9, la9, _ = eval_screen_csv(p0[..], g2_u, 0, 4, 6);
+    let b9, lb9, _ = eval_screen_csv(p1[..], g2_u, 0, 4, 6);
+    let c9, lc9, _ = eval_screen_csv(p2[..], g2_w, 0, 4, 6);
+    emit_case("graph_v2_vs_orig", a9, la9, b9, lb9, c9, lc9, fails, retests);
+    let a9m, la9m, _ = eval_screen_csv(p0[..], g2_u, 0, 2, 6);
+    let b9m, lb9m, _ = eval_screen_csv(p1[..], g2_u, 0, 2, 6);
+    let c9m, lc9m, _ = eval_screen_csv(p2[..], g2_w, 0, 2, 6);
+    emit_case("graph_v2_vs_all", a9m, la9m, b9m, lb9m, c9m, lc9m, fails, retests);
+
+    print("candidates_failed ", fails, "/14, candidates_retest ", retests, "/14");
     if fails > 0 { exit(1); }
     if retests > 0 { exit(3); }
 }
