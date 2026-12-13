@@ -68,6 +68,11 @@ fn sh_build_cflags(
     } else {
         if opt_level >= 3 {
             sh_build_push_arg(out, "-O3");
+            // Match Clang/rustc non-trapping IEEE-754 semantics so GCC vectorizes
+            // float-compare loops without relaxing rounding, NaN, Inf, or -0.0.
+            if !wasi {
+                sh_build_push_arg(out, "-fno-trapping-math");
+            }
             // Permit more runtime disjointness checks for multi-row loops.
             if !wasi && (flags_mask & 256) != 0 {
                 sh_build_push_arg(out, "--param=vect-max-version-for-alias-checks=64");
