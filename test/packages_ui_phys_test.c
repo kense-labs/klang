@@ -555,13 +555,13 @@ void run_physics_package_tests(void) {
         k_phys_distance_joint_def jd = k_phys_default_distance_joint_def();
         jd.base.body_a = dyn_b;
         jd.base.body_b = dyn_b;
-        chk(k_phys_create_distance_joint(w, jd).id == 0, "phys self joint");
+        chk(k_phys_create_distance_joint(w, jd).joint.id == 0, "phys self joint");
 
         k_phys_body_def b2d = k_phys_default_body_def();
         k_phys_body b_other = k_phys_create_body(w2, b2d);
         jd.base.body_a = dyn_b;
         jd.base.body_b = b_other;
-        chk(k_phys_create_distance_joint(w, jd).id == 0, "phys cross-world joint");
+        chk(k_phys_create_distance_joint(w, jd).joint.id == 0, "phys cross-world joint");
         k_phys_body_destroy(b_other);
     }
 
@@ -573,10 +573,10 @@ void run_physics_package_tests(void) {
             setenv("K_FAULT_INJECT", "pkg.phys.clone_hull", 1);
             chk(k_phys_shape_hull(hs).id == 0, "phys fi clone_hull");
             unsetenv("K_FAULT_INJECT");
-            k_phys_shape_destroy(hs);
+            k_phys_shape_destroy(hs, 0);
         }
         setenv("K_FAULT_INJECT", "pkg.phys.table_full", 1);
-        chk(k_phys_create_box_hull(1.0f, 1.0f, 1.0f).id == 0, "phys fi hull table_full");
+        chk(k_phys_create_box_hull(one3, tid).id == 0, "phys fi hull table_full");
         chk(k_phys_create_grid_mesh(2, 2, 1.0f, 1, 0).id == 0, "phys fi mesh table_full");
         chk(k_phys_create_grid_height_field(2, 2, one3, 0).id == 0, "phys fi hf table_full");
         chk(k_phys_create_compound((k_phys_compound_sphere_slice){ &cs, 1 },
