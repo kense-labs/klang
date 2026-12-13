@@ -904,6 +904,15 @@ class TestCoverageReport(unittest.TestCase):
                 end_of_record
             """)
 
+            gen_c = bdir / "gen.c"
+            gen_c.write_text(
+                f'#line 1 "{rp}stdlib/std.k"\nint a = 1;\nint b = 2;\n'
+                f'#line 5 "{rp}test/other.k"\nint c = 3;\n'
+                f'#line 9 "extensions/cordis/src/cordis_cli.k"\nint e = 5;\n'
+                f'#line 1 "/usr/include/x.h"\nint d = 4;\n',
+                encoding="utf-8",
+            )
+
             def fake_llvm_cmd(cmd, **kw):
                 if "export" in cmd:
                     if "-format=lcov" in cmd:
@@ -914,14 +923,6 @@ class TestCoverageReport(unittest.TestCase):
                             return subprocess.CompletedProcess(cmd, 0, lcov_test, "")
                         return subprocess.CompletedProcess(cmd, 1, "", "err")
                     # JSON export for collect_k_source_coverage
-                    gen_c = bdir / "gen.c"
-                    gen_c.write_text(
-                        f'#line 1 "{rp}stdlib/std.k"\nint a = 1;\nint b = 2;\n'
-                        f'#line 5 "{rp}test/other.k"\nint c = 3;\n'
-                        f'#line 9 "extensions/cordis/src/cordis_cli.k"\nint e = 5;\n'
-                        f'#line 1 "/usr/include/x.h"\nint d = 4;\n',
-                        encoding="utf-8",
-                    )
                     payload = {"data": [{"files": [
                         {"filename": str(bdir / "k_runtime.c"), "segments": []},
                         {"filename": str(bdir / "missing.c"), "segments": []},

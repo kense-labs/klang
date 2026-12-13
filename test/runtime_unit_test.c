@@ -2824,6 +2824,7 @@ static void test_runtime_term_time_cov(void) {
 
 /* 4. Reactor, cancel-wait, condvar nsec-carry, and Win32 cancelable-read edge coverage */
 #ifndef _WIN32
+static void dummy_reactor_wake(void *ctx, uint32_t flags) { (void)ctx; (void)flags; }
 typedef struct { uint64_t cv, mu; } CondSigArg;
 static void *cond_sig_thr(void *p) {
     CondSigArg *a = (CondSigArg *)p;
@@ -2930,13 +2931,18 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         t0 = k_os_clock_ns();
         while (k_reactor_status(&op_r) == 0 && k_os_clock_ns() - t0 < 2000000000LL) k_os_sleep_ms(1);
         chk(k_reactor_status(&op_r) == 1, "reactor r ready after w");
+        k_os_task_waker dw = { NULL, dummy_reactor_wake };
+        chk(!k_reactor_arm(&op_r, &dw), "reactor arm already done");
         char r1 = 0;
         chk(read(sp[0], &r1, 1) == 1, "reactor drain r1");
 
-        /* Batch overflow (>64 concurrent waiters on 1 fd -> re-arm ONESHOT) */
+        /* Batch overflow (>64 concurrent waiters with wakers on 1 fd -> re-arm ONESHOT) */
         k_reactor_op batch_ops[72];
         memset(batch_ops, 0, sizeof batch_ops);
-        for (int i = 0; i < 72; i++) chk(k_reactor_submit(&batch_ops[i], sp[0], 1, 0) == 1, "batch submit");
+        for (int i = 0; i < 72; i++) {
+            chk(k_reactor_submit(&batch_ops[i], sp[0], 1, 0) == 1, "batch submit");
+            (void)k_reactor_arm(&batch_ops[i], &dw);
+        }
         chk(write(sp[1], &b1, 1) == 1, "batch wake");
         t0 = k_os_clock_ns();
         int done_n = 0;

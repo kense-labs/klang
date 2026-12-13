@@ -20461,11 +20461,7 @@ static int k_reactor_submit(k_reactor_op *op, int fd, int events, int64_t deadli
     op->cancel_next = NULL;
 
     if (fd >= 0 && events != 0) {
-        if (!k_reactor_ensure_fd_locked(fd)) {
-            op->fd = -1;
-            pthread_mutex_unlock(&g_k_reactor.mu);
-            return 0;
-        }
+        if (!k_reactor_ensure_fd_locked(fd)) { op->fd = -1; pthread_mutex_unlock(&g_k_reactor.mu); return 0; }
 #ifdef K_REACTOR_KQUEUE
         k_reactor_op **head = (events == 2) ? &g_k_reactor.fd_map[fd].w_head : &g_k_reactor.fd_map[fd].r_head;
         int was_empty = (*head == NULL);
@@ -20494,11 +20490,7 @@ static int k_reactor_submit(k_reactor_op *op, int fd, int events, int64_t deadli
 #endif
     }
     if (deadline_ns > 0) {
-        if (!k_reactor_heap_push_locked(op)) {
-            k_reactor_unreg_fd_locked(op);
-            pthread_mutex_unlock(&g_k_reactor.mu);
-            return 0;
-        }
+        if (!k_reactor_heap_push_locked(op)) { k_reactor_unreg_fd_locked(op); pthread_mutex_unlock(&g_k_reactor.mu); return 0; }
         if (g_k_reactor.next_wake_ns == 0 || deadline_ns < g_k_reactor.next_wake_ns) {
             k_reactor_wake_locked();
         }
@@ -26780,13 +26772,7 @@ static k_task_poll k_win_cancel_wait_poll(void *frame, void *result) {
     if (!st->thr_started) {
         st->thr_started = 1;
         st->thread = CreateThread(NULL, 0, k_win_cancel_wait_worker, st, 0, NULL);
-        if (!st->thread) {
-            st->result = 0;
-            st->done = 1;
-            LeaveCriticalSection(&st->mu);
-            *(int32_t *)result = 0;
-            return K_OS_POLL_READY;
-        }
+        if (!st->thread) { st->result = 0; st->done = 1; LeaveCriticalSection(&st->mu); *(int32_t *)result = 0; return K_OS_POLL_READY; }
     }
     LeaveCriticalSection(&st->mu);
     return K_OS_POLL_PENDING;
@@ -27904,10 +27890,7 @@ K_API uint64_t k_dlpack_to_v0(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
         return 0;
     }
     k_dlpack_export_v0 *cap = (k_dlpack_export_v0 *)calloc(1, sizeof(*cap));
-    if (!cap) {
-        k_dlpack_box_destroy(box);
-        return 0;
-    }
+    if (!cap) { k_dlpack_box_destroy(box); return 0; }
     for (int32_t i = 0; i < ndim; i++) {
         cap->shape[i] = shape[i];
         cap->strides[i] = strides[i];
@@ -27937,10 +27920,7 @@ K_API uint64_t k_dlpack_to_v1(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
         return 0;
     }
     k_dlpack_export_v1 *cap = (k_dlpack_export_v1 *)calloc(1, sizeof(*cap));
-    if (!cap) {
-        k_dlpack_box_destroy(box);
-        return 0;
-    }
+    if (!cap) { k_dlpack_box_destroy(box); return 0; }
     for (int32_t i = 0; i < ndim; i++) {
         cap->shape[i] = shape[i];
         cap->strides[i] = strides[i];
