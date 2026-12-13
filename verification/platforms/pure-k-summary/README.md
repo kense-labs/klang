@@ -9,7 +9,7 @@
 在新增纯 K Windows MSVC-ABI Clang 动态 UCRT 优化（[win-clang-dll-crt](../../win-clang-dll-crt/README.md)，`-fms-runtime-lib=dll`）后，已使用同一提交、三平台自举逐字节一致的纯 K 编译器完成完整的单提交三平台 16 项端到端复测（6,495 条原始样本，0 条 `>= 1s`），详见 **[pure-k-e2e/README.md](../pure-k-e2e/README.md)**：
 
 - **对全部 16 项原 Rust**：**48/48 平台单元全部领先且 48/48 项 95% 区间下界严格 `> 1.0`**；`blur`（2.00% 跨度）、`sexp`（3.10%）、`strlist`（3.36%）、`respond`（5.85%）、`scene`（7.16%）、`calc`（7.83%）共 **6/16** 项通过最严格跨平台 `<= 10%` 跨度门槛。
-- **对 6 项同算法最优化安全 Rust**：**18/18 平台单元全部领先**（macOS **6/6**、Linux 默认 GCC 15.2 **6/6**、Windows 4090 **6/6**）；`particles`（4.37% 跨度）与 `sexp`（6.57% 跨度）两项三平台全过，`interp`（4.12% 跨度）与 `graph`（7.44% 跨度）三平台领先且跨度合格，`push` 与 `lru` 三平台中位数全胜。
+- **对 6 项同算法最优化安全 Rust**：**18/18 平台单元全部领先**（macOS **6/6**、Linux 默认 GCC 15.2 **6/6**、Windows 4090 **6/6**）；`particles`（4.37% 跨度）与 `sexp`（6.57% 跨度）两项三平台全过，`interp`（双向叶节点融合优化后升至 1.090 / 1.137 / 1.048×，跨度 8.52%）与 `graph`（7.44% 跨度）三平台领先且跨度合格，`push` 与 `lru` 三平台中位数全胜。
 
 ## 16 项基准历史分批汇总（48/48 平台-基准项全部领先原 Rust）
 
@@ -68,6 +68,7 @@ z3 verification/win-clang-dll-crt/select.smt2
 k --jit --stdlib stdlib verification/win-clang-dll-crt/check.k
 z3 verification/gcc-trapping-math/select.smt2
 k --jit --stdlib stdlib verification/gcc-trapping-math/check.k
+z3 verification/interp-eval8/leaf_fusion.smt2
 z3 verification/push-clean/batches.smt2
 z3 verification/clang-float-vec/fused_sum.smt2
 z3 verification/graph-msbfs/u32_bounds.smt2

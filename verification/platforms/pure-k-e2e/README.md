@@ -13,7 +13,7 @@
 - **对 6 项同算法最优化安全 Rust 对照（18 个平台单元）**：
   - **18/18 平台单元全部领先（三平台 100% 全胜）**：macOS **6/6**、Linux 默认 GCC 15.2 **6/6**、Windows 4090 **6/6**！
   - **2/6 项三平台全过（`PASS`，含 `<= 10%` 跨度与三平台 CI 严格 `> 1.0`）**：`particles_vec` vs `rptabs32`（**1.006× / 1.033× / 1.050×**，跨度 **4.37%**）、`sexp_inline` vs `rsexp_inline`（**1.127× / 1.201× / 1.193×**，跨度 **6.57%**）。
-  - **2/6 项满足三平台领先与 `<= 10%` 跨度（仅单项 CI 下界贴近 `1.0` 触发 `RETEST`）**：`interp_eval8` vs `rinterp_eval8`（**1.084× / 1.041× / 1.056×**，跨度 **4.12%**，Linux 下界 `0.9995`）、`graph_msbfs` vs `rmsbfs`（**1.010× / 1.019× / 1.086×**，跨度 **7.44%**，Linux 与 Windows CI 均严格 `> 1.0`）。
+  - **2/6 项满足三平台领先与 `<= 10%` 跨度（仅单项 CI 下界贴近 `1.0` 触发 `RETEST`）**：`interp_eval8` vs `rinterp_eval8`（经纯 K 双向交换律叶节点融合与双重取反消除优化后升至 **1.090× / 1.137× / 1.048×**，跨度 **8.52%**，Linux 与 Windows CI 均严格 `> 1.0`，macOS 下界 `0.986`）、`graph_msbfs` vs `rmsbfs`（**1.010× / 1.019× / 1.086×**，跨度 **7.44%**，Linux 与 Windows CI 均严格 `> 1.0`）。
   - 另 `push_block` vs 全部 6 Rust（**1.003× / 1.186× / 1.032×**）与 `lru_log` vs `rlog32`（**1.165× / 1.013× / 1.003×**）三平台中位数全部领先。
 - **三平台输入完全同源**：[macos/inputs.sha256](macos/inputs.sha256)、[linux/inputs.sha256](linux/inputs.sha256)、[windows/inputs.sha256](windows/inputs.sha256) 全部 43 项预处理源码 SHA-256 逐字节一致（4,542 字节）。每平台 2,165 条、三平台合计 **6,495 条原始样本**，0 条 `>= 1s` 样本。
 
@@ -36,7 +36,7 @@
 | 13 | `graph` (`500000`) | `graph_msbfs.k` | **2.908×** (2.730) | **2.484×** (2.467) | **1.967×** (1.902) | 47.82% | FAIL（跨度） |
 | 14 | `lru` (`8000000`) | `lru_log.k` | **3.538×** (2.977) | **3.054×** (2.992) | **2.172×** (2.130) | 62.88% | FAIL（跨度） |
 | 15 | `tree` (`20`) | `tree_leaf.k` | **1.457×** (1.389) | **1.837×** (1.815) | **1.030×** (1.013) | 78.36% | FAIL（跨度） |
-| 16 | `interp` (`20`) | `interp_eval8.k` | **2.570×** (2.439) | **3.232×** (3.106) | **1.215×** (1.121) | 166.05% | FAIL（跨度） |
+| 16 | `interp` (`20`) | `interp_eval8.k` | **2.624×** (2.376) | **3.452×** (3.080) | **1.233×** (1.128) | 180.08% | FAIL（跨度） |
 
 ## 6 项同算法最优化安全 Rust 对照汇总（`Rust/K`，含原 Rust + 同算法 Rust 取最快者）
 
@@ -44,7 +44,7 @@
 |---|---|---:|---:|---:|---:|---|
 | `particles` | `particles_vec` vs `rptabs32` | **1.006×** (1.001) | **1.033×** (1.025) | **1.050×** (1.001) | **4.37%** | **PASS** |
 | `sexp` | `sexp_inline` vs `rsexp_inline` | **1.127×** (1.107) | **1.201×** (1.144) | **1.193×** (1.183) | **6.57%** | **PASS** |
-| `interp` | `interp_eval8` vs `rinterp_eval8` | **1.084×** (1.012) | **1.041×** (0.999) | **1.056×** (1.031) | **4.12%** | RETEST（Linux 下界 0.9995） |
+| `interp` | `interp_eval8` vs `rinterp_eval8` | **1.090×** (0.986) | **1.137×** (1.013) | **1.048×** (1.008) | **8.52%** | RETEST（macOS 下界 0.986） |
 | `graph` | `graph_msbfs` vs `rmsbfs` | **1.010×** (0.994) | **1.019×** (1.007) | **1.086×** (1.054) | **7.44%** | RETEST（macOS 下界 0.994） |
 | `lru` | `lru_log` vs `rlog32` | **1.165×** (1.102) | **1.013×** (0.998) | **1.003×** (0.980) | 16.14% | FAIL（跨度） |
 | `push` | `push_block` vs `prstop`/`plocal`/`push` | **1.003×** (0.992) | **1.186×** (1.184) | **1.032×** (1.019) | 18.34% | FAIL（跨度） |
@@ -66,6 +66,7 @@ diff -u verification/platforms/pure-k-e2e/macos/inputs.sha256 verification/platf
 z3 verification/platforms/pure-k-summary/verdict.smt2
 z3 verification/win-clang-dll-crt/select.smt2
 z3 verification/gcc-trapping-math/select.smt2
+z3 verification/interp-eval8/leaf_fusion.smt2
 ```
 
 验证记录：
