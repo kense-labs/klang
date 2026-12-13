@@ -208,8 +208,12 @@ void k_host_fast_exit(int code) {
     fflush(stdout);
     fflush(stderr);
 #ifdef K_COVERAGE_BUILD
-    exit(code);
-#elif defined(_WIN32)
+    #ifdef __clang__
+        extern int __llvm_profile_write_file(void);
+        __llvm_profile_write_file();
+    #endif
+#endif
+#ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), (UINT)code);
 #else
     _exit(code);

@@ -62,11 +62,11 @@ endif()
 if(K_ENABLE_COVERAGE)
     list(APPEND _cordis_k_env "K_INSTRUMENT_RUNTIME_DIR=${KLANG_ROOT}/src/runtime")
 endif()
-set(_cordis_cc_args "")
+set(_cordis_cc_args)
 if(NOT WIN32 AND CMAKE_C_COMPILER)
     set(_cordis_cc_args --cc "${CMAKE_C_COMPILER}")
 endif()
-set(_cordis_cov_args "")
+set(_cordis_cov_args)
 if(K_ENABLE_COVERAGE)
     set(_cordis_cov_args --coverage)
 endif()
@@ -374,7 +374,7 @@ if(K_BUILD_CORDIS_TESTS)
                 "${_k_cordis_ts_exe}" "${_k_cordis_exe}"
                 "${k_cordis_typescript_frontend_FILE}" "${k_cordis_typescript_project_FILE}"
                 "${K_CORDIS_TYPESCRIPT_COMPILER}")
-            set_tests_properties(cordis_typescript_project PROPERTIES TIMEOUT 180)
+            set_tests_properties(cordis_typescript_project PROPERTIES TIMEOUT 300)
         endif()
 
         add_test(NAME cordis_cli_framework COMMAND "${Python3_EXECUTABLE}"

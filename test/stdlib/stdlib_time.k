@@ -1,4 +1,5 @@
 import std;
+import os;
 import time;
 
 fn check_rfc3339(sec: i64, expected: const u8[:]) {
@@ -123,7 +124,33 @@ fn main() {
     assert(asn_g[..] == "21000301000000Z");
 
     // Current wall clock is plausible (> 2020-01-01).
-    assert(time::now_unix() > 1577836800);
+    let now = time::now_unix();
+    assert(now > 1577836800);
+
+    // utc_datetime() matches now_unix() and has valid nanosecond fraction.
+    let udt = time::utc_datetime();
+    assert(udt.year >= 2020 && udt.month >= 1 && udt.month <= 12 && udt.day >= 1 && udt.day <= 31);
+    assert(udt.hour <= 23 && udt.minute <= 59 && udt.second <= 59 && udt.weekday <= 6);
+    assert(udt.nano >= 0 && udt.nano < 1000000000);
+    let udt_sec = time::utc_to_unix(udt);
+    assert(udt_sec >= now - 2 && udt_sec <= now + 2);
+
+    // local_datetime() & local_date(): valid civil date on native OSes, explicit ok == false on WASI.
+    var plat: u8[>..] = [];
+    assert(host_os(plat));
+    let ldt, ldt_ok = time::local_datetime();
+    let ly, lm, ld, ld_ok = time::local_date();
+    if plat[..] == "wasi" {
+        assert(!ldt_ok && !ld_ok && ly == 0 && lm == 0 && ld == 0);
+    } else {
+        assert(ldt_ok && ld_ok);
+        assert(ly == ldt.year && lm == ldt.month && ld == ldt.day);
+        assert(ly >= 2020 && lm >= 1 && lm <= 12 && ld >= 1 && ld <= 31);
+        assert(ldt.hour <= 23 && ldt.minute <= 59 && ldt.second <= 59 && ldt.weekday <= 6);
+        assert(ldt.nano >= 0 && ldt.nano < 1000000000);
+        let ldt_sec = time::utc_to_unix(ldt);
+        assert(ldt_sec >= now - 86400 && ldt_sec <= now + 86400);
+    }
 
     print("ok");
 }

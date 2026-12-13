@@ -466,6 +466,9 @@ if(K_BUILD_LSP_TESTS)
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/compiler_core_cov_test.py" "$<TARGET_FILE:k>")
         add_test(NAME cli_commands_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_commands_test.py" "$<TARGET_FILE:k>")
+        add_test(NAME term_pty_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/term_pty_test.py" "$<TARGET_FILE:k>")
+        set_tests_properties(term_pty_test PROPERTIES TIMEOUT 90)
         if(NOT WIN32)
             add_test(NAME scripts_test
                 COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 99.0)

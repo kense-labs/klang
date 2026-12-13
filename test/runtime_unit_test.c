@@ -1,4 +1,7 @@
 /* Comprehensive unit tests for src/runtime/{runtime,runtime_impl,runtime_threads,runtime_tasks,runtime_ext,runtime_os}.h */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <math.h>
 #include <stdint.h>
@@ -2495,6 +2498,321 @@ static void test_runtime_v051_cov(void) {
 #endif
 }
 
+static void test_runtime_term_time_cov(void) {
+    /* 1. Local civil datetime */
+    {
+        int32_t y = 0, ns = 0;
+        uint8_t mo = 0, d = 0, h = 0, mi = 0, s = 0, wd = 0;
+        chk(k_os_local_datetime(&y, &mo, &d, &h, &mi, &s, &wd, &ns) == 1, "local_datetime ok");
+        chk(y >= 2020 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31, "local_datetime date range");
+        chk(h <= 23 && mi <= 59 && s <= 59 && wd <= 6 && ns >= 0 && ns < 1000000000, "local_datetime time range");
+    }
+
+    /* 2. UTF-8 scalar boundary cutter (shared helper) */
+    {
+        const uint8_t s_ascii[] = "abcdef";
+        chk(k_term_utf8_cut(s_ascii, 6, 4) == 4, "utf8 cut ascii");
+        chk(k_term_utf8_cut(s_ascii, 6, 6) == 6, "utf8 cut exact");
+        /* "a" + 3-byte "你" (E4 BD A0) + "b" -> cutting at 3 backs up to 1 */
+        const uint8_t s_cjk[] = { 'a', 0xE4, 0xBD, 0xA0, 'b' };
+        chk(k_term_utf8_cut(s_cjk, 5, 3) == 1, "utf8 cut 3-byte straddle");
+        chk(k_term_utf8_cut(s_cjk, 5, 4) == 4, "utf8 cut after 3-byte");
+        /* 4-byte emoji F0 9F 98 80 + 'x' -> cutting at 2 backs up past continuations */
+        const uint8_t s_em[] = { 'a', 0xF0, 0x9F, 0x98, 0x80, 'x' };
+        chk(k_term_utf8_cut(s_em, 6, 3) == 1, "utf8 cut 4-byte straddle");
+        /* All continuation bytes: must not loop or return 0 */
+        const uint8_t s_cont[] = { 0x80, 0x80, 0x80, 0x80, 0x80 };
+        chk(k_term_utf8_cut(s_cont, 5, 4) == 4, "utf8 cut continuation fallback");
+    }
+
+#ifndef _WIN32
+    /* 3. POSIX TTY: non-TTY paths + real PTY lifecycle, SIGWINCH, atexit & SIGTERM restore */
+    {
+        chk(k_term_uses_vt_input() == 1, "posix uses_vt_input");
+        int32_t x = 9, y = 9;
+        chk(k_term_cursor_position(&x, &y) == 0 && x == 0 && y == 0, "posix cursor_position false");
+        int32_t et = 1, a = 1, b = 1, c = 1, d = 1, wl = 1, wt = 1;
+        uint32_t e = 1, f = 1;
+        chk(k_term_read_win_record(&et, &a, &b, &c, &d, &e, &f, &wl, &wt, 0) == -1 && et == 0, "posix win_record -1");
+        chk(k_term_disable_raw() == 1, "posix disable_raw idle");
+        k_term_set_alt_screen(1);
+        k_term_set_alt_screen(0);
+        int32_t rw = 0, rh = 0;
+        k_term_raw_size(&rw, &rh);
+        chk(rw == -1 && rh == -1, "posix raw_size idle");
+        chk(k_term_write(sl_of("")) == 1, "posix write empty");
+        chk(k_term_write_cursor(sl_of(""), 0, 0) == 1, "posix write_cursor empty");
+        uint8_t dummy[4];
+        sl_u8 empty_sl = { dummy, 0 };
+        chk(k_term_read_raw(empty_sl, 0) == 0, "posix read_raw empty");
+
+        /* Child A: non-TTY (stdin/stdout=/dev/null + closed stdout write error + EOF pipe read_raw) */
+        pid_t p0 = fork();
+        if (p0 == 0) {
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) {
+                dup2(dn, STDIN_FILENO);
+                dup2(dn, STDOUT_FILENO);
+                if (dn > 2) close(dn);
+            }
+            int ok = 1;
+            int32_t w = 1, h = 1;
+            if (k_term_is_tty_io() != 0) ok = 0;
+            if (k_term_enable_raw() != 0) ok = 0;
+            if (k_term_size(&w, &h) != 0 || w != 0 || h != 0) ok = 0;
+            if (k_term_pixels(&w, &h) != 0 || w != 0 || h != 0) ok = 0;
+            uint8_t rbuf[8];
+            sl_u8 rsl = { rbuf, 8 };
+            if (k_term_read_raw(rsl, 50) != -1) ok = 0; /* /dev/null immediate EOF */
+            close(STDIN_FILENO);
+            if (k_term_read_raw(rsl, 50) != -1) ok = 0; /* POLLNVAL error */
+            close(STDOUT_FILENO);
+            if (k_term_write(sl_of("fail")) != 0) ok = 0; /* EBADF write error */
+            exit(ok ? 0 : 1);
+        }
+        int st0 = 0;
+        chk(p0 > 0 && waitpid(p0, &st0, 0) == p0 && WIFEXITED(st0) && WEXITSTATUS(st0) == 0, "posix non-tty child");
+
+        /* Child B: real PTY lifecycle, nested raw mode, SIGWINCH self-pipe wakeup, and atexit restore */
+        int mfd = posix_openpt(O_RDWR | O_NOCTTY);
+        chk(mfd >= 0 && grantpt(mfd) == 0 && unlockpt(mfd) == 0, "posix_openpt");
+        char *sname = ptsname(mfd);
+        chk(sname != NULL, "ptsname");
+        int sfd = open(sname, O_RDWR | O_NOCTTY);
+        chk(sfd >= 0, "open pty slave");
+        struct winsize ws;
+        memset(&ws, 0, sizeof ws);
+        ws.ws_col = 91; ws.ws_row = 33; ws.ws_xpixel = 728; ws.ws_ypixel = 528;
+        chk(ioctl(sfd, TIOCSWINSZ, &ws) == 0, "pty set winsize");
+
+        pid_t p1 = fork();
+        if (p1 == 0) {
+            close(mfd);
+            dup2(sfd, STDIN_FILENO);
+            dup2(sfd, STDOUT_FILENO);
+            if (sfd > 2) close(sfd);
+            int ok = 1;
+            int32_t w = 0, h = 0, pw = 0, ph = 0;
+            if (k_term_is_tty_io() != 1) ok = 0;
+            if (k_term_size(&w, &h) != 1 || w != 91 || h != 33) ok = 0;
+            if (k_term_pixels(&pw, &ph) != 1 || pw != 728 || ph != 528) ok = 0;
+            int64_t g0 = k_term_raw_generation();
+            if (k_term_enable_raw() != 1 || k_term_raw_generation() != g0 + 1) ok = 0;
+            k_term_raw_size(&w, &h);
+            if (w != 91 || h != 33) ok = 0;
+            /* Nested enable/disable */
+            if (k_term_enable_raw() != 1 || k_term_disable_raw() != 1 || k_term_raw_generation() != g0 + 1) ok = 0;
+            if (k_term_disable_raw() != 1 || k_term_raw_generation() != g0 + 2) ok = 0;
+            /* Re-enter raw mode for input + timeout + SIGWINCH wakeup + atexit restore */
+            if (k_term_enable_raw() != 1) ok = 0;
+            if (k_term_write_cursor(sl_of("RDY\n"), 0, 0) != 1) ok = 0;
+            uint8_t ibuf[16];
+            sl_u8 isl = { ibuf, 16 };
+            if (k_term_read_raw(isl, 2000) != 3 || memcmp(ibuf, "abc", 3) != 0) ok = 0;
+            if (k_term_read_raw(isl, 20) != 0) ok = 0;
+            if (k_term_write(sl_of("WCH\n")) != 1) ok = 0;
+            if (k_term_read_raw(isl, 5000) != 0) ok = 0; /* woken by SIGWINCH */
+            if (k_term_size(&w, &h) != 1 || w != 100 || h != 40) ok = 0;
+            k_term_set_alt_screen(1);
+            /* Exit while raw+alt active to exercise atexit(k_term_emergency_restore) */
+            exit(ok ? 0 : 1);
+        }
+        chk(p1 > 0, "fork pty child 1");
+        char acc[4096];
+        size_t acc_n = 0;
+        int sent_abc = 0, sent_winch = 0;
+        int64_t t_end = k_os_clock_ns() + 5000000000LL;
+        while (k_os_clock_ns() < t_end) {
+            struct pollfd pf = { mfd, POLLIN, 0 };
+            if (poll(&pf, 1, 50) > 0 && (pf.revents & POLLIN)) {
+                ssize_t n = read(mfd, acc + acc_n, sizeof(acc) - 1 - acc_n);
+                if (n > 0) {
+                    acc_n += (size_t)n;
+                    acc[acc_n] = '\0';
+                    if (!sent_abc && strstr(acc, "RDY")) {
+                        sent_abc = 1;
+                        ssize_t ign = write(mfd, "abc", 3);
+                        (void)ign;
+                    }
+                    if (!sent_winch && strstr(acc, "WCH")) {
+                        sent_winch = 1;
+                        ws.ws_col = 100; ws.ws_row = 40;
+                        (void)ioctl(mfd, TIOCSWINSZ, &ws);
+                        kill(p1, SIGWINCH);
+                    }
+                    if (strstr(acc, "\x1b[?1049l")) break;
+                }
+            }
+            int st_try = 0;
+            if (waitpid(p1, &st_try, WNOHANG) == p1) {
+                /* Drain any final emergency restore bytes */
+                while (acc_n < sizeof(acc) - 1) {
+                    struct pollfd pf2 = { mfd, POLLIN, 0 };
+                    if (poll(&pf2, 1, 30) <= 0) break;
+                    ssize_t n = read(mfd, acc + acc_n, sizeof(acc) - 1 - acc_n);
+                    if (n <= 0) break;
+                    acc_n += (size_t)n;
+                    acc[acc_n] = '\0';
+                }
+                chk(WIFEXITED(st_try) && WEXITSTATUS(st_try) == 0, "pty child 1 exited ok");
+                p1 = -1;
+                break;
+            }
+        }
+        if (p1 > 0) {
+            int st1 = 0;
+            chk(waitpid(p1, &st1, 0) == p1 && WIFEXITED(st1) && WEXITSTATUS(st1) == 0, "pty child 1 wait ok");
+        }
+        chk(strstr(acc, "\x1b[?25h") != NULL && strstr(acc, "\x1b[?1049l") != NULL, "atexit restore seqs");
+        struct termios tchk;
+        chk(tcgetattr(sfd, &tchk) == 0 && (tchk.c_lflag & (ICANON | ECHO)) == (ICANON | ECHO), "atexit termios restored");
+
+        /* Child C: SIGTERM async-signal-safe emergency restore */
+        pid_t p2 = fork();
+        if (p2 == 0) {
+            close(mfd);
+            dup2(sfd, STDIN_FILENO);
+            dup2(sfd, STDOUT_FILENO);
+            if (sfd > 2) close(sfd);
+            if (k_term_enable_raw() != 1) _exit(2);
+            k_term_set_alt_screen(1);
+            (void)k_term_write(sl_of("ARM\n"));
+            uint8_t b2[8];
+            sl_u8 s2 = { b2, 8 };
+            (void)k_term_read_raw(s2, 5000);
+            _exit(3);
+        }
+        chk(p2 > 0, "fork pty child 2");
+        acc_n = 0; acc[0] = '\0';
+        int sent_term = 0;
+        t_end = k_os_clock_ns() + 5000000000LL;
+        while (k_os_clock_ns() < t_end) {
+            struct pollfd pf = { mfd, POLLIN, 0 };
+            if (poll(&pf, 1, 50) > 0 && (pf.revents & POLLIN)) {
+                ssize_t n = read(mfd, acc + acc_n, sizeof(acc) - 1 - acc_n);
+                if (n > 0) {
+                    acc_n += (size_t)n;
+                    acc[acc_n] = '\0';
+                    if (!sent_term && strstr(acc, "ARM")) {
+                        sent_term = 1;
+                        kill(p2, SIGTERM);
+                    }
+                    if (strstr(acc, "\x1b[?1049l")) break;
+                }
+            }
+            int st_try = 0;
+            if (waitpid(p2, &st_try, WNOHANG) == p2) {
+                chk(WIFSIGNALED(st_try) && WTERMSIG(st_try) == SIGTERM, "pty child 2 sigterm");
+                p2 = -1;
+                break;
+            }
+        }
+        if (p2 > 0) {
+            int st2 = 0;
+            chk(waitpid(p2, &st2, 0) == p2 && WIFSIGNALED(st2) && WTERMSIG(st2) == SIGTERM, "pty child 2 wait sigterm");
+        }
+        /* Drain final restore bytes from PTY master */
+        while (acc_n < sizeof(acc) - 1) {
+            struct pollfd pf2 = { mfd, POLLIN, 0 };
+            if (poll(&pf2, 1, 30) <= 0) break;
+            ssize_t n = read(mfd, acc + acc_n, sizeof(acc) - 1 - acc_n);
+            if (n <= 0) break;
+            acc_n += (size_t)n;
+            acc[acc_n] = '\0';
+        }
+        chk(strstr(acc, "\x1b[?25h") != NULL && strstr(acc, "\x1b[?1049l") != NULL, "sigterm restore seqs");
+        chk(tcgetattr(sfd, &tchk) == 0 && (tchk.c_lflag & (ICANON | ECHO)) == (ICANON | ECHO), "sigterm termios restored");
+        close(sfd);
+        close(mfd);
+    }
+#else
+    /* 3. Windows TTY: pipe paths + real AllocConsole/WriteConsoleInputW console test */
+    {
+        chk(k_term_uses_vt_input() == 0, "win uses_vt_input");
+        uint8_t rb[4];
+        sl_u8 rsl = { rb, 4 };
+        chk(k_term_read_raw(rsl, 0) == -1, "win read_raw -1");
+        chk(k_term_disable_raw() == 1, "win disable_raw idle");
+        k_term_set_alt_screen(1);
+        int32_t rw = 0, rh = 0;
+        k_term_raw_size(&rw, &rh);
+        chk(rw == -1 && rh == -1, "win raw_size idle");
+        chk(k_term_write(sl_of("")) == 1, "win write empty");
+        /* Redirected stdout pipe path */
+        if (!k_term_is_tty_io()) {
+            int32_t w = 0, h = 0;
+            chk(k_term_enable_raw() == 0, "win pipe enable_raw 0");
+            chk(k_term_size(&w, &h) == 0, "win pipe size 0");
+            chk(k_term_pixels(&w, &h) == 0, "win pipe pixels 0");
+            chk(k_term_cursor_position(&w, &h) == 0, "win pipe cursor 0");
+            chk(k_term_write_cursor(sl_of(""), 0, 0) == 0, "win pipe write_cursor 0");
+        }
+        /* Attach temporary Win32 console to exercise real console APIs on headless CI */
+        int alloced = AllocConsole() ? 1 : 0;
+        HANDLE orig_in = GetStdHandle(STD_INPUT_HANDLE);
+        HANDLE orig_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        HANDLE con_in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    NULL, OPEN_EXISTING, 0, NULL);
+        HANDLE con_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     NULL, OPEN_EXISTING, 0, NULL);
+        if (con_in != INVALID_HANDLE_VALUE && con_out != INVALID_HANDLE_VALUE) {
+            SetStdHandle(STD_INPUT_HANDLE, con_in);
+            SetStdHandle(STD_OUTPUT_HANDLE, con_out);
+            chk(k_term_is_tty_io() == 1, "win con is_tty_io");
+            int32_t w = 0, h = 0, pw = 0, ph = 0, cx = 0, cy = 0;
+            chk(k_term_size(&w, &h) == 1 && w > 0 && h > 0, "win con size");
+            (void)k_term_pixels(&pw, &ph);
+            int64_t g0 = k_term_raw_generation();
+            if (k_term_enable_raw() == 1) {
+                chk(k_term_raw_generation() == g0 + 1, "win con gen 1");
+                chk(k_term_enable_raw() == 1 && k_term_disable_raw() == 1, "win con nested raw");
+                /* Exercise WriteConsoleW + UTF-8 >4096-byte chunking */
+                uint8_t big[4200];
+                for (int i = 0; i < 4200; i += 3) { big[i] = 0xE4; big[i + 1] = 0xBD; big[i + 2] = 0xA0; }
+                sl_u8 bsl = { big, 4200 };
+                chk(k_term_write(bsl) == 1, "win con write utf8");
+                chk(k_term_write_cursor(sl_of("A"), 0, 0) == 1, "win con write_cursor ok");
+                chk(k_term_write_cursor(sl_of(""), -1, -1) == 0, "win con write_cursor oob");
+                chk(k_term_cursor_position(&cx, &cy) == 1 && cx >= 0 && cy >= 0, "win con cursor_pos");
+                /* Inject KEY, MOUSE, WINDOW_BUFFER_SIZE, FOCUS records and read them back */
+                FlushConsoleInputBuffer(con_in);
+                INPUT_RECORD recs[4];
+                memset(recs, 0, sizeof recs);
+                recs[0].EventType = KEY_EVENT;
+                recs[0].Event.KeyEvent.bKeyDown = TRUE;
+                recs[0].Event.KeyEvent.wRepeatCount = 1;
+                recs[0].Event.KeyEvent.wVirtualKeyCode = 'A';
+                recs[0].Event.KeyEvent.uChar.UnicodeChar = L'a';
+                recs[1].EventType = MOUSE_EVENT;
+                recs[1].Event.MouseEvent.dwMousePosition.X = 2;
+                recs[1].Event.MouseEvent.dwMousePosition.Y = 3;
+                recs[1].Event.MouseEvent.dwButtonState = 1;
+                recs[2].EventType = WINDOW_BUFFER_SIZE_EVENT;
+                recs[2].Event.WindowBufferSizeEvent.dwSize.X = 80;
+                recs[2].Event.WindowBufferSizeEvent.dwSize.Y = 25;
+                recs[3].EventType = FOCUS_EVENT;
+                recs[3].Event.FocusEvent.bSetFocus = TRUE;
+                DWORD written = 0;
+                if (WriteConsoleInputW(con_in, recs, 4, &written) && written == 4) {
+                    int32_t et = 0, a = 0, b = 0, c = 0, d = 0, wl = 0, wt = 0;
+                    uint32_t e = 0, f = 0;
+                    for (int ri = 0; ri < 4; ri++) {
+                        chk(k_term_read_win_record(&et, &a, &b, &c, &d, &e, &f, &wl, &wt, 500) == 1, "win read record");
+                    }
+                    chk(k_term_read_win_record(&et, &a, &b, &c, &d, &e, &f, &wl, &wt, 10) == 0, "win read timeout");
+                }
+                chk(k_term_disable_raw() == 1 && k_term_raw_generation() == g0 + 2, "win con disable_raw");
+            }
+            SetStdHandle(STD_INPUT_HANDLE, orig_in);
+            SetStdHandle(STD_OUTPUT_HANDLE, orig_out);
+        }
+        if (con_in != INVALID_HANDLE_VALUE) CloseHandle(con_in);
+        if (con_out != INVALID_HANDLE_VALUE) CloseHandle(con_out);
+        if (alloced) FreeConsole();
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -2528,6 +2846,7 @@ int main(int argc, char **argv) {
     test_runtime_win32();
 #endif
     test_runtime_v051_cov();
+    test_runtime_term_time_cov();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

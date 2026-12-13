@@ -1342,6 +1342,53 @@ K_API int64_t k_os_time_ns(void) {
 #endif
 }
 
+/* Local civil date/time (POSIX localtime_r, Windows localtime_s, WASI returns 0). */
+K_API uint8_t k_os_local_datetime(int32_t *year, uint8_t *month, uint8_t *day,
+                                  uint8_t *hour, uint8_t *minute, uint8_t *second,
+                                  uint8_t *weekday, int32_t *nano) {
+    *year = 0; *month = 0; *day = 0; *hour = 0; *minute = 0; *second = 0; *weekday = 0; *nano = 0;
+#ifdef __wasi__
+    return 0;
+#else
+    struct tm parts;
+    int32_t ns = 0;
+#ifdef _WIN32
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    uint64_t ticks = ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    ns = (int32_t)((ticks % 10000000ull) * 100ull);
+    time_t now = (time_t)((ticks - 116444736000000000ull) / 10000000ull);
+    if (localtime_s(&parts, &now) != 0) return 0;
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
+    ns = (int32_t)ts.tv_nsec;
+    time_t now = ts.tv_sec;
+    if (!localtime_r(&now, &parts)) return 0;
+#endif
+    *year = parts.tm_year + 1900;
+    *month = (uint8_t)(parts.tm_mon + 1);
+    *day = (uint8_t)parts.tm_mday;
+    *hour = (uint8_t)parts.tm_hour;
+    *minute = (uint8_t)parts.tm_min;
+    *second = (uint8_t)(parts.tm_sec <= 59 ? parts.tm_sec : 59);
+    *weekday = (uint8_t)parts.tm_wday;
+    *nano = ns;
+    return 1;
+#endif
+}
+
+/* Cut a UTF-8 buffer at <= max_chunk bytes without splitting a multi-byte scalar. */
+static inline int k_term_utf8_cut(const uint8_t *data, int64_t len, int max_chunk) {
+    int chunk = len > (int64_t)max_chunk ? max_chunk : (int)len;
+    if ((int64_t)chunk < len) {
+        int end = chunk;
+        while (end > 0 && end > chunk - 4 && (data[end] & 0xC0) == 0x80) end--;
+        if (end > 0 && end > chunk - 4) chunk = end;
+    }
+    return chunk;
+}
+
 /* A monotonic clock in nanoseconds, for measuring intervals. */
 K_API int64_t k_os_clock_ns(void) {
 #ifdef _WIN32
@@ -3777,10 +3824,10 @@ static int k_os_entropy(uint8_t *p, size_t n) {
     k_os_process_prng prng = skip_prng ? NULL : (k_os_process_prng)InterlockedCompareExchangePointer(&prng_fn, NULL, NULL);
     k_os_rtl_gen_random rtl = (k_os_rtl_gen_random)InterlockedCompareExchangePointer(&rtl_fn, NULL, NULL);
     if (!prng && !rtl) {
-        prng = skip_prng ? NULL : (k_os_process_prng)k_os_system_proc(L"bcryptprimitives.dll", "ProcessPrng");
+        prng = skip_prng ? NULL : (k_os_process_prng)(void *)k_os_system_proc(L"bcryptprimitives.dll", "ProcessPrng");
         if (prng) InterlockedExchangePointer(&prng_fn, (PVOID)prng);
         else {
-            rtl = (k_os_rtl_gen_random)k_os_system_proc(L"advapi32.dll", "SystemFunction036");
+            rtl = (k_os_rtl_gen_random)(void *)k_os_system_proc(L"advapi32.dll", "SystemFunction036");
             if (rtl) InterlockedExchangePointer(&rtl_fn, (PVOID)rtl);
         }
     }
@@ -4007,6 +4054,253 @@ K_API uint8_t k_os_read_line_noecho(k_rref out) {
         tcsetattr(0, TCSANOW, &oldt);
     }
     return ok;
+}
+
+/* ---- Terminal TTY primitives (POSIX) ----------------------------------- */
+static struct termios k_term_saved_termios;
+static int k_term_raw_depth;
+static volatile sig_atomic_t k_term_have_saved;
+static volatile sig_atomic_t k_term_in_alt;
+static volatile sig_atomic_t k_term_winch_wr = -1;
+static int k_term_winch_rd = -1;
+static int64_t k_term_raw_gen;
+static int32_t k_term_raw_w = -1;
+static int32_t k_term_raw_h = -1;
+static int k_term_sig_installed;
+static int k_term_atexit_installed;
+static struct sigaction k_term_prev_winch, k_term_prev_term, k_term_prev_hup, k_term_prev_quit;
+
+static uint8_t k_term_write_fd(int fd, const uint8_t *buf, size_t n) {
+    size_t at = 0;
+    while (at < n) {
+        ssize_t w = write(fd, buf + at, n - at);
+        if (w > 0) { at += (size_t)w; continue; }
+        if (w < 0 && errno == EINTR) continue;
+        return 0;
+    }
+    return 1;
+}
+
+static void k_term_emergency_restore(void) {
+    if (!k_term_have_saved) return;
+    k_term_have_saved = 0;
+    /* Restore termios with TCSAFLUSH before writing reset escape sequences so
+       XNU clears PENDIN cleanly without blocking on draining the reset bytes. */
+    (void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &k_term_saved_termios);
+    static const uint8_t reset_seq[] =
+        "\x1b[<1u\x1b[?1004l\x1b[?2004l\x1b[?1003l\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?25h";
+    (void)k_term_write_fd(STDOUT_FILENO, reset_seq, sizeof(reset_seq) - 1);
+    if (k_term_in_alt) {
+        k_term_in_alt = 0;
+        static const uint8_t leave_alt[] = "\x1b[?1049l";
+        (void)k_term_write_fd(STDOUT_FILENO, leave_alt, sizeof(leave_alt) - 1);
+    }
+}
+
+static void k_term_winch_handler(int sig) {
+    (void)sig;
+    int saved_errno = errno;
+    int wr = (int)k_term_winch_wr;
+    if (wr >= 0) {
+        uint8_t byte = 'W';
+        ssize_t ignored = write(wr, &byte, 1);
+        (void)ignored;
+    }
+    errno = saved_errno;
+}
+
+static void k_term_term_handler(int sig) {
+    k_term_emergency_restore();
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = SIG_DFL;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, NULL);
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, sig);
+    sigprocmask(SIG_UNBLOCK, &mask, NULL);
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+    __llvm_profile_write_file();
+#endif
+    kill(getpid(), sig);
+}
+
+static void k_term_close_winch_pipe(void) {
+    int wr = (int)k_term_winch_wr;
+    k_term_winch_wr = -1;
+    if (k_term_winch_rd >= 0) { close(k_term_winch_rd); k_term_winch_rd = -1; }
+    if (wr >= 0) close(wr);
+}
+
+static void k_term_install_signals(void) {
+    if (!k_term_atexit_installed) {
+        atexit(k_term_emergency_restore);
+        k_term_atexit_installed = 1;
+    }
+    if (k_term_sig_installed) return;
+    int fds[2] = {-1, -1};
+    if (pipe(fds) == 0) {
+        for (int i = 0; i < 2; i++) {
+            int fl = fcntl(fds[i], F_GETFD);
+            if (fl >= 0) (void)fcntl(fds[i], F_SETFD, fl | FD_CLOEXEC);
+            int sfl = fcntl(fds[i], F_GETFL);
+            if (sfl >= 0) (void)fcntl(fds[i], F_SETFL, sfl | O_NONBLOCK);
+        }
+        k_term_winch_rd = fds[0];
+        k_term_winch_wr = (sig_atomic_t)fds[1];
+    }
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sigemptyset(&sa.sa_mask);
+    sa.sa_handler = k_term_winch_handler;
+    sigaction(SIGWINCH, &sa, &k_term_prev_winch);
+    sa.sa_handler = k_term_term_handler;
+    sigaction(SIGTERM, &sa, &k_term_prev_term);
+    sigaction(SIGHUP, &sa, &k_term_prev_hup);
+    sigaction(SIGQUIT, &sa, &k_term_prev_quit);
+    k_term_sig_installed = 1;
+}
+
+static void k_term_uninstall_signals(void) {
+    if (!k_term_sig_installed) return;
+    sigaction(SIGWINCH, &k_term_prev_winch, NULL);
+    sigaction(SIGTERM, &k_term_prev_term, NULL);
+    sigaction(SIGHUP, &k_term_prev_hup, NULL);
+    sigaction(SIGQUIT, &k_term_prev_quit, NULL);
+    k_term_close_winch_pipe();
+    k_term_sig_installed = 0;
+}
+
+K_API uint8_t k_term_uses_vt_input(void) { return 1; }
+K_API uint8_t k_term_is_tty_io(void) { return (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) ? 1 : 0; }
+K_API void k_term_set_alt_screen(uint8_t active) { k_term_in_alt = active ? 1 : 0; }
+K_API int64_t k_term_raw_generation(void) { return k_term_raw_gen; }
+K_API void k_term_raw_size(int32_t *width, int32_t *height) {
+    *width = k_term_raw_w;
+    *height = k_term_raw_h;
+}
+
+K_API uint8_t k_term_size(int32_t *width, int32_t *height) {
+    *width = 0; *height = 0;
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) != 0 && ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) != 0) return 0;
+    if (ws.ws_col == 0 || ws.ws_row == 0) return 0;
+    *width = (int32_t)ws.ws_col;
+    *height = (int32_t)ws.ws_row;
+    return 1;
+}
+
+K_API uint8_t k_term_pixels(int32_t *width, int32_t *height) {
+    *width = 0; *height = 0;
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) != 0 && ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) != 0) return 0;
+    *width = (int32_t)ws.ws_xpixel;
+    *height = (int32_t)ws.ws_ypixel;
+    return 1;
+}
+
+K_API uint8_t k_term_enable_raw(void) {
+    if (k_term_raw_depth > 0) { k_term_raw_depth++; return 1; }
+    if (tcgetattr(STDIN_FILENO, &k_term_saved_termios) != 0) return 0;
+    struct termios raw = k_term_saved_termios;
+    raw.c_iflag &= (tcflag_t)~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+    raw.c_oflag &= (tcflag_t)~(OPOST);
+    raw.c_cflag |= CS8;
+    raw.c_lflag &= (tcflag_t)~(ECHO | ICANON | IEXTEN | ISIG);
+    raw.c_cc[VMIN] = 0;
+    raw.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) != 0) return 0;
+    k_term_raw_w = -1;
+    k_term_raw_h = -1;
+    int32_t w = 0, h = 0;
+    if (k_term_size(&w, &h)) { k_term_raw_w = w; k_term_raw_h = h; }
+    k_term_raw_gen++;
+    k_term_have_saved = 1;
+    k_term_install_signals();
+    k_term_raw_depth = 1;
+    return 1;
+}
+
+K_API uint8_t k_term_disable_raw(void) {
+    if (k_term_raw_depth == 0) return 1;
+    k_term_raw_depth--;
+    if (k_term_raw_depth > 0) return 1;
+    if (!k_term_have_saved) return 0;
+    k_term_have_saved = 0;
+    k_term_in_alt = 0;
+    k_term_uninstall_signals();
+    k_term_raw_w = -1;
+    k_term_raw_h = -1;
+    k_term_raw_gen++;
+    return tcsetattr(STDIN_FILENO, TCSAFLUSH, &k_term_saved_termios) == 0 ? 1 : 0;
+}
+
+K_API uint8_t k_term_write(sl_u8 bytes) {
+    if (bytes.len <= 0) return 1;
+    return k_term_write_fd(STDOUT_FILENO, bytes.data, (size_t)bytes.len);
+}
+
+K_API uint8_t k_term_write_cursor(sl_u8 bytes, int32_t x, int32_t y) {
+    (void)x; (void)y;
+    return k_term_write(bytes);
+}
+
+K_API uint8_t k_term_cursor_position(int32_t *x, int32_t *y) {
+    *x = 0; *y = 0;
+    return 0;
+}
+
+K_API int32_t k_term_read_raw(sl_u8 out, int32_t timeout_ms) {
+    if (out.len <= 0 || !out.data) return 0;
+    int64_t deadline_ns = timeout_ms > 0 ? k_os_clock_ns() + (int64_t)timeout_ms * 1000000LL : 0;
+    struct pollfd fds[2];
+    for (;;) {
+        fds[0].fd = STDIN_FILENO;
+        fds[0].events = POLLIN;
+        fds[0].revents = 0;
+        nfds_t nfds = 1;
+        if (k_term_winch_rd >= 0) {
+            fds[1].fd = k_term_winch_rd;
+            fds[1].events = POLLIN;
+            fds[1].revents = 0;
+            nfds = 2;
+        }
+        int wait = timeout_ms;
+        if (deadline_ns > 0) {
+            int64_t left_ns = deadline_ns - k_os_clock_ns();
+            if (left_ns <= 0) return 0;
+            int64_t left_ms = (left_ns + 999999LL) / 1000000LL;
+            wait = left_ms > 2147483647LL ? 2147483647 : (int)left_ms;
+        }
+        int ready = poll(fds, nfds, wait);
+        if (ready == 0) return 0;
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (nfds == 2 && (fds[1].revents & POLLIN)) {
+            uint8_t drain[32];
+            while (read(k_term_winch_rd, drain, sizeof drain) > 0) {}
+            return 0;
+        }
+        if (fds[0].revents & (POLLERR | POLLNVAL)) return -1;
+        if (fds[0].revents & (POLLIN | POLLHUP)) {
+            ssize_t count = read(STDIN_FILENO, out.data, (size_t)out.len);
+            if (count > 0) return (int32_t)count;
+            if (count == 0) return -1;
+            if (errno == EINTR) continue;
+            return -1;
+        }
+    }
+}
+
+K_API int32_t k_term_read_win_record(int32_t *event_type, int32_t *a, int32_t *b, int32_t *c,
+                                     int32_t *d, uint32_t *e, uint32_t *f, int32_t *win_left,
+                                     int32_t *win_top, int32_t timeout_ms) {
+    *event_type = 0; *a = 0; *b = 0; *c = 0; *d = 0; *e = 0; *f = 0; *win_left = 0; *win_top = 0;
+    (void)timeout_ms;
+    return -1;
 }
 K_API int32_t k_os_getuid(void) { return (int32_t)getuid(); }
 K_API int32_t k_os_getgid(void) { return (int32_t)getgid(); }
@@ -6240,6 +6534,204 @@ K_API uint8_t k_os_read_line_noecho(k_rref out) {
     if (has_con) SetConsoleMode(h, oldm);
     return ok;
 }
+
+/* ---- Terminal TTY primitives (Windows) --------------------------------- */
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+#ifndef ENABLE_EXTENDED_FLAGS
+#define ENABLE_EXTENDED_FLAGS 0x0080
+#endif
+#ifndef ENABLE_QUICK_EDIT_MODE
+#define ENABLE_QUICK_EDIT_MODE 0x0040
+#endif
+#ifndef ENABLE_WINDOW_INPUT
+#define ENABLE_WINDOW_INPUT 0x0008
+#endif
+#ifndef ENABLE_MOUSE_INPUT
+#define ENABLE_MOUSE_INPUT 0x0010
+#endif
+
+static HANDLE k_term_win_in;
+static HANDLE k_term_win_out;
+static DWORD k_term_win_in_mode;
+static DWORD k_term_win_out_mode;
+static UINT k_term_win_cp;
+static int k_term_raw_depth;
+static int k_term_have_saved;
+static int64_t k_term_raw_gen;
+static int32_t k_term_raw_w = -1;
+static int32_t k_term_raw_h = -1;
+
+K_API uint8_t k_term_uses_vt_input(void) { return 0; }
+K_API uint8_t k_term_is_tty_io(void) { return (k_os_is_tty(0) && k_os_is_tty(1)) ? 1 : 0; }
+K_API void k_term_set_alt_screen(uint8_t active) { (void)active; }
+K_API int64_t k_term_raw_generation(void) { return k_term_raw_gen; }
+K_API void k_term_raw_size(int32_t *width, int32_t *height) {
+    *width = k_term_raw_w;
+    *height = k_term_raw_h;
+}
+
+K_API uint8_t k_term_size(int32_t *width, int32_t *height) {
+    *width = 0; *height = 0;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) return 0;
+    *width = (int32_t)(info.srWindow.Right - info.srWindow.Left + 1);
+    *height = (int32_t)(info.srWindow.Bottom - info.srWindow.Top + 1);
+    return (*width > 0 && *height > 0) ? 1 : 0;
+}
+
+K_API uint8_t k_term_pixels(int32_t *width, int32_t *height) {
+    *width = 0; *height = 0;
+    CONSOLE_FONT_INFO font;
+    int32_t cols = 0, rows = 0;
+    if (!k_term_size(&cols, &rows) || !GetCurrentConsoleFont(GetStdHandle(STD_OUTPUT_HANDLE), FALSE, &font)) return 0;
+    *width = cols * (int32_t)font.dwFontSize.X;
+    *height = rows * (int32_t)font.dwFontSize.Y;
+    return 1;
+}
+
+K_API uint8_t k_term_enable_raw(void) {
+    if (k_term_raw_depth > 0) { k_term_raw_depth++; return 1; }
+    k_term_win_in = GetStdHandle(STD_INPUT_HANDLE);
+    k_term_win_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!GetConsoleMode(k_term_win_in, &k_term_win_in_mode) ||
+        !GetConsoleMode(k_term_win_out, &k_term_win_out_mode)) return 0;
+    DWORD in_mode = (k_term_win_in_mode | ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS) &
+                    ~(DWORD)(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_QUICK_EDIT_MODE);
+    DWORD out_mode = k_term_win_out_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    if (!SetConsoleMode(k_term_win_in, in_mode)) return 0;
+    if (!SetConsoleMode(k_term_win_out, out_mode)) {
+        SetConsoleMode(k_term_win_in, k_term_win_in_mode);
+        return 0;
+    }
+    k_term_win_cp = GetConsoleOutputCP();
+    if (!k_term_win_cp || !SetConsoleOutputCP(CP_UTF8)) {
+        SetConsoleMode(k_term_win_out, k_term_win_out_mode);
+        SetConsoleMode(k_term_win_in, k_term_win_in_mode);
+        return 0;
+    }
+    k_term_raw_w = -1;
+    k_term_raw_h = -1;
+    int32_t w = 0, h = 0;
+    if (k_term_size(&w, &h)) { k_term_raw_w = w; k_term_raw_h = h; }
+    k_term_raw_gen++;
+    k_term_have_saved = 1;
+    k_term_raw_depth = 1;
+    return 1;
+}
+
+K_API uint8_t k_term_disable_raw(void) {
+    if (k_term_raw_depth == 0) return 1;
+    if (--k_term_raw_depth > 0) return 1;
+    if (!k_term_have_saved) return 0;
+    k_term_have_saved = 0;
+    k_term_raw_w = -1;
+    k_term_raw_h = -1;
+    k_term_raw_gen++;
+    BOOL in_ok = SetConsoleMode(k_term_win_in, k_term_win_in_mode);
+    BOOL out_ok = SetConsoleMode(k_term_win_out, k_term_win_out_mode);
+    BOOL cp_ok = SetConsoleOutputCP(k_term_win_cp);
+    return (in_ok && out_ok && cp_ok) ? 1 : 0;
+}
+
+K_API uint8_t k_term_write(sl_u8 bytes) {
+    if (bytes.len <= 0) return 1;
+    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode = 0;
+    if (GetConsoleMode(output, &mode)) {
+        WCHAR wide[4096];
+        int64_t start = 0;
+        while (start < bytes.len) {
+            int chunk = k_term_utf8_cut(bytes.data + start, bytes.len - start, 4096);
+            int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)(bytes.data + start), chunk, wide, 4096);
+            if (n <= 0) return 0;
+            for (DWORD off = 0; off < (DWORD)n; ) {
+                DWORD wrote = 0;
+                if (!WriteConsoleW(output, wide + off, (DWORD)n - off, &wrote, NULL) || !wrote) return 0;
+                off += wrote;
+            }
+            start += chunk;
+        }
+        return 1;
+    }
+    int64_t at = 0;
+    while (at < bytes.len) {
+        int chunk = bytes.len - at > 1048576 ? 1048576 : (int)(bytes.len - at);
+        int wrote = _write(_fileno(stdout), bytes.data + at, (unsigned int)chunk);
+        if (wrote <= 0) return 0;
+        at += wrote;
+    }
+    return 1;
+}
+
+K_API uint8_t k_term_write_cursor(sl_u8 bytes, int32_t x, int32_t y) {
+    if (!k_term_write(bytes)) return 0;
+    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    if (x < 0 || y < 0 || x > (int32_t)(info.srWindow.Right - info.srWindow.Left) ||
+        y > (int32_t)(info.srWindow.Bottom - info.srWindow.Top)) return 0;
+    COORD target = {(SHORT)(info.srWindow.Left + x), (SHORT)(info.srWindow.Top + y)};
+    if (target.X != info.dwCursorPosition.X || target.Y != info.dwCursorPosition.Y) {
+        return SetConsoleCursorPosition(output, target) ? 1 : 0;
+    }
+    return 1;
+}
+
+K_API uint8_t k_term_cursor_position(int32_t *x, int32_t *y) {
+    *x = 0; *y = 0;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) return 0;
+    *x = (int32_t)(info.dwCursorPosition.X - info.srWindow.Left);
+    *y = (int32_t)(info.dwCursorPosition.Y - info.srWindow.Top);
+    return (*x >= 0 && *y >= 0) ? 1 : 0;
+}
+
+K_API int32_t k_term_read_raw(sl_u8 out, int32_t timeout_ms) {
+    (void)out; (void)timeout_ms;
+    return -1;
+}
+
+K_API int32_t k_term_read_win_record(int32_t *event_type, int32_t *a, int32_t *b, int32_t *c,
+                                     int32_t *d, uint32_t *e, uint32_t *f, int32_t *win_left,
+                                     int32_t *win_top, int32_t timeout_ms) {
+    *event_type = 0; *a = 0; *b = 0; *c = 0; *d = 0; *e = 0; *f = 0; *win_left = 0; *win_top = 0;
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD timeout = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
+    DWORD wait = WaitForSingleObject(input, timeout);
+    if (wait == WAIT_TIMEOUT) return 0;
+    if (wait != WAIT_OBJECT_0) return -1;
+    INPUT_RECORD record;
+    DWORD count = 0;
+    if (!ReadConsoleInputW(input, &record, 1, &count) || count == 0) return -1;
+    *event_type = (int32_t)record.EventType;
+    if (record.EventType == KEY_EVENT) {
+        *a = record.Event.KeyEvent.bKeyDown ? 1 : 0;
+        *b = (int32_t)record.Event.KeyEvent.wRepeatCount;
+        *c = (int32_t)record.Event.KeyEvent.wVirtualKeyCode;
+        *d = (int32_t)record.Event.KeyEvent.wVirtualScanCode;
+        *e = (uint32_t)record.Event.KeyEvent.uChar.UnicodeChar;
+        *f = (uint32_t)record.Event.KeyEvent.dwControlKeyState;
+    } else if (record.EventType == MOUSE_EVENT) {
+        *a = (int32_t)record.Event.MouseEvent.dwMousePosition.X;
+        *b = (int32_t)record.Event.MouseEvent.dwMousePosition.Y;
+        *c = (int32_t)record.Event.MouseEvent.dwEventFlags;
+        *e = (uint32_t)record.Event.MouseEvent.dwButtonState;
+        *f = (uint32_t)record.Event.MouseEvent.dwControlKeyState;
+        CONSOLE_SCREEN_BUFFER_INFO info;
+        if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+            *win_left = (int32_t)info.srWindow.Left;
+            *win_top = (int32_t)info.srWindow.Top;
+        }
+    } else if (record.EventType == WINDOW_BUFFER_SIZE_EVENT) {
+        *a = (int32_t)record.Event.WindowBufferSizeEvent.dwSize.X;
+        *b = (int32_t)record.Event.WindowBufferSizeEvent.dwSize.Y;
+    } else if (record.EventType == FOCUS_EVENT) {
+        *a = record.Event.FocusEvent.bSetFocus ? 1 : 0;
+    }
+    return 1;
+}
 K_API int32_t k_os_getuid(void) { return 0; }
 K_API int32_t k_os_getgid(void) { return 0; }
 K_API int32_t k_os_getpid(void) { return (int32_t)GetCurrentProcessId(); }
@@ -8146,6 +8638,38 @@ K_API uint8_t k_os_is_tty(int32_t fd) { (void)fd; return 0; }
 K_API int32_t k_os_tty_cols(int32_t fd) { (void)fd; return 0; }
 K_API uint8_t k_os_enable_vt(int32_t fd) { (void)fd; return 1; }
 K_API uint8_t k_os_read_line_noecho(k_rref out) { return k_os_read_line(out); }
+K_API uint8_t k_term_uses_vt_input(void) { return 0; }
+K_API uint8_t k_term_is_tty_io(void) { return 0; }
+K_API uint8_t k_term_size(int32_t *width, int32_t *height) { *width = 0; *height = 0; return 0; }
+K_API uint8_t k_term_pixels(int32_t *width, int32_t *height) { *width = 0; *height = 0; return 0; }
+K_API uint8_t k_term_enable_raw(void) { return 0; }
+K_API uint8_t k_term_disable_raw(void) { return 1; }
+K_API void k_term_set_alt_screen(uint8_t active) { (void)active; }
+K_API int64_t k_term_raw_generation(void) { return 0; }
+K_API void k_term_raw_size(int32_t *width, int32_t *height) { *width = -1; *height = -1; }
+K_API uint8_t k_term_write(sl_u8 bytes) {
+    if (bytes.len <= 0) return 1;
+    size_t at = 0;
+    while (at < (size_t)bytes.len) {
+        ssize_t w = write(STDOUT_FILENO, bytes.data + at, (size_t)bytes.len - at);
+        if (w > 0) { at += (size_t)w; continue; }
+        return 0;
+    }
+    return 1;
+}
+K_API uint8_t k_term_write_cursor(sl_u8 bytes, int32_t x, int32_t y) {
+    (void)x; (void)y;
+    return k_term_write(bytes);
+}
+K_API uint8_t k_term_cursor_position(int32_t *x, int32_t *y) { *x = 0; *y = 0; return 0; }
+K_API int32_t k_term_read_raw(sl_u8 out, int32_t timeout_ms) { (void)out; (void)timeout_ms; return -1; }
+K_API int32_t k_term_read_win_record(int32_t *event_type, int32_t *a, int32_t *b, int32_t *c,
+                                     int32_t *d, uint32_t *e, uint32_t *f, int32_t *win_left,
+                                     int32_t *win_top, int32_t timeout_ms) {
+    *event_type = 0; *a = 0; *b = 0; *c = 0; *d = 0; *e = 0; *f = 0; *win_left = 0; *win_top = 0;
+    (void)timeout_ms;
+    return -1;
+}
 K_API int32_t k_os_getuid(void) { return 0; }
 K_API int32_t k_os_getgid(void) { return 0; }
 K_API int32_t k_os_getpid(void) { return 0; }

@@ -14,6 +14,7 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [term](#term)
 - [time](#time)
 - [net](#net)
 - [channel](#channel)
@@ -35,7 +36,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下包含二十八个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`time`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`hex`、`crypto`、`tls`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
+标准库在 `stdlib/` 下包含二十九个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`term`、`time`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`hex`、`crypto`、`tls`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -846,10 +847,42 @@ if !read_file(str(resource_dir(), "data/map.wad"), wad) {
 
 `exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。UTC 日历时间与 RFC 3339 / ASN.1 格式化请导入 [`time`](#time)；TCP、UDP 与 Unix 域套接字原语请导入 [`net`](#net)。
 
+<a id="term"></a>
+## term
+
+极薄的跨平台终端 TTY 控制原语模块（`namespace term;`），底层基于 `src/runtime/runtime_os.h` 的 POSIX `termios`/`poll`/`SIGWINCH`、Windows Console API 与 WASI 桩实现；VT/CSI/UTF-8 与 Win32 键盘鼠标解码状态机保留在纯 K 侧：
+
+```klang
+struct term::WinInputRecord {
+    event_type: i32,
+    a: i32, b: i32, c: i32, d: i32,
+    e: u32, f: u32,
+    win_left: i32, win_top: i32,
+}
+
+fn term::uses_vt_input() -> bool                         // POSIX 返回 true；Windows 与 WASI 返回 false
+fn term::is_tty_io() -> bool                             // stdin 与 stdout 均为交互终端时返回 true
+fn term::size() -> i32, i32, bool                        // 可见视口字符行列 (width, height, ok)
+fn term::pixels() -> i32, i32, bool                      // 视口像素尺寸 (width, height, ok)
+fn term::enable_raw() -> bool                            // 支持嵌套引用计数的原始模式进入
+fn term::disable_raw() -> bool                           // 支持嵌套引用计数的原始模式退出（未进入时返回 true）
+fn term::set_alt_screen(active: bool)                    // 标记备用屏状态供 POSIX 紧急恢复退出
+fn term::raw_generation() -> i64                         // 最外层进入/退出原始模式时递增的代数
+fn term::raw_size() -> i32, i32                          // 进入最外层原始模式时快照的视口尺寸，否则 (-1, -1)
+fn term::write(bytes: const u8[:]) -> bool               // 可靠完整输出（Win32 控制台按 UTF-8 标量边界切分写）
+fn term::write_cursor(bytes: const u8[:], x: i32, y: i32) -> bool  // 写入并在 Windows 同步光标位置
+fn term::cursor_position() -> i32, i32, bool             // Windows 相对可见窗口光标位置；POSIX/WASI 返回 false
+fn term::read_raw(out: u8[:], timeout_ms: i32) -> i32    // POSIX stdin+SIGWINCH poll：>0 字节、0 超时/resize、-1 EOF/错误
+fn term::read_win_record(rec: term::WinInputRecord&, timeout_ms: i32) -> i32  // Win32 单条原始 INPUT_RECORD：1/0/-1
+```
+
+* **嵌套原始模式与异常安全恢复**：最外层 `enable_raw` 在 POSIX 上配置 `termios` 原始模式、建立 `FD_CLOEXEC | O_NONBLOCK` 的 `SIGWINCH` 自管道，并注册 `atexit` 及 `SIGTERM`/`SIGHUP`/`SIGQUIT` 异步信号安全恢复处理器（不触碰 K 运行时用于栈守卫页的 `SIGSEGV`/`SIGBUS`）；若开启了 `set_alt_screen(true)`，紧急恢复还会自动发出 `\x1b[?1049l`。Windows 上保存并还原控制台输入/输出模式及 `CP_UTF8` 代码页。
+* **跨平台边界**：`read_raw` 在 Windows 与 WASI 上返回 `-1`；`read_win_record` 与 `cursor_position` 在 POSIX 与 WASI 上返回 `-1` / `(0, 0, false)`（POSIX 由纯 K 执行 VT DSR 查询）。WASI 上 `is_tty_io`/`size`/`pixels`/`enable_raw` 返回 `false`，`write` 直接写入 `STDOUT_FILENO`。
+
 <a id="time"></a>
 ## time
 
-纯 K 实现的 UTC 日历时间转换与时间戳格式化模块（`namespace time;`），无外部时区数据库依赖，完整支持 64 位年份范围（1970–2100+）：
+纯 K 实现的 UTC 日历时间转换、本地民用时间与时间戳格式化模块（`namespace time;`），UTC 运算无外部时区数据库依赖，完整支持 64 位年份范围（1970–2100+）：
 
 ```klang
 struct time::UtcDateTime {
@@ -859,6 +892,9 @@ struct time::UtcDateTime {
 }
 
 fn time::now_unix() -> i64
+fn time::utc_datetime() -> time::UtcDateTime                    // 当前 UTC 日历时间（含纳秒）
+fn time::local_datetime() -> time::UtcDateTime, bool            // 当前本地日历时间（POSIX localtime_r / Win localtime_s；WASI 返回 false）
+fn time::local_date() -> i32, i32, i32, bool                    // 当前本地日期 (year, month, day, ok)；WASI 明确返回 ok = false
 fn time::is_leap_year(year: i32) -> bool
 fn time::days_in_month(year: i32, month: u8) -> u8
 fn time::unix_to_utc(sec: i64) -> time::UtcDateTime

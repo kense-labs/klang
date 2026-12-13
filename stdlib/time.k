@@ -38,6 +38,31 @@ fn now_unix() -> i64 {
     return div_euclid(ns, 1000000000);
 }
 
+// Current wall-clock UTC date-time with nanosecond precision.
+fn utc_datetime() -> UtcDateTime {
+    let ns = time_ns();
+    let sec = div_euclid(ns, 1000000000);
+    var dt = unix_to_utc(sec);
+    dt.nano = (ns - sec * 1000000000) as! i32;
+    return dt;
+}
+
+extern fn local_datetime_raw(year: i32&, month: u8&, day: u8&, hour: u8&, minute: u8&,
+                             second: u8&, weekday: u8&, nano: i32&) -> bool = "k_os_local_datetime";
+
+// Current local civil date-time (POSIX localtime_r, Windows localtime_s; false on WASI).
+fn local_datetime() -> UtcDateTime, bool {
+    var dt = UtcDateTime { .. };
+    let ok = local_datetime_raw(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, dt.weekday, dt.nano);
+    return dt, ok;
+}
+
+// Current local civil date as (year, month, day, ok); ok is false on WASI.
+fn local_date() -> i32, i32, i32, bool {
+    let dt, ok = local_datetime();
+    return dt.year, dt.month, dt.day, ok;
+}
+
 // Convert Unix timestamp (seconds since 1970-01-01T00:00:00Z) to UTC civil fields
 // using Howard Hinnant's exact O(1) civil-from-days algorithm.
 fn unix_to_utc(sec: i64) -> UtcDateTime {

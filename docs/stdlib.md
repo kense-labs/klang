@@ -13,6 +13,7 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [term](#term)
 - [time](#time)
 - [net](#net)
 - [channel](#channel)
@@ -34,8 +35,8 @@
 
 </details>
 
-The standard library has twenty-eight modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+The standard library has twenty-nine modules under `stdlib/`: `std`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `term`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
 `base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
@@ -114,7 +115,7 @@ The library uses these conventions:
   but its temporary array cannot hold copies of self-relative links (spec
   §3.9).
 * The `std`, `dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, and `os` names are global;
-  `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `csv`, `json`, `regex`, `audio`, `gfx`,
+  `term`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`,
   `physics`, `ui` and `exception` use their own namespaces, and so do the
   helpers `std` and `json` read and write float text with, in `float_text`,
   and `std`'s ASCII character classes, in `ascii`.
@@ -1422,12 +1423,58 @@ can continue to use ordinary file operations and their chosen locations.
 
 `exit(code)` and `abort(msg)` are builtins, so that the checker knows they
 diverge. For UTC calendar time and RFC 3339 / ASN.1 formatting, import
-[`time`](#time). For TCP, UDP, and Unix domain sockets, import [`net`](#net).
+[`time`](#time). For cross-platform raw terminal TTY control, import [`term`](#term). For TCP, UDP, and Unix domain sockets, import [`net`](#net).
+
+## term
+
+Thin cross-platform terminal TTY control primitives (`namespace term;`), backed
+by POSIX `termios`/`poll`/`SIGWINCH`, the Windows Console API, and WASI stubs
+in `src/runtime/runtime_os.h`. Escape-sequence (VT/CSI/UTF-8) and Win32 record
+decoding stays in pure K:
+
+```klang
+struct term::WinInputRecord {
+    event_type: i32,
+    a: i32, b: i32, c: i32, d: i32,
+    e: u32, f: u32,
+    win_left: i32, win_top: i32,
+}
+
+fn term::uses_vt_input() -> bool                         // true on POSIX; false on Windows & WASI
+fn term::is_tty_io() -> bool                             // true when both stdin & stdout are TTYs
+fn term::size() -> i32, i32, bool                        // visible viewport (width, height, ok)
+fn term::pixels() -> i32, i32, bool                      // viewport pixels (width, height, ok)
+fn term::enable_raw() -> bool                            // ref-counted raw mode enter
+fn term::disable_raw() -> bool                           // ref-counted raw mode exit (true when idle)
+fn term::set_alt_screen(active: bool)                    // mark alt-screen for POSIX emergency restore
+fn term::raw_generation() -> i64                         // increments on outermost raw enter & exit
+fn term::raw_size() -> i32, i32                          // viewport captured at raw enter, or (-1, -1)
+fn term::write(bytes: const u8[:]) -> bool               // reliable full write (UTF-8 chunked on Win32 console)
+fn term::write_cursor(bytes: const u8[:], x: i32, y: i32) -> bool  // write + Win32 cursor position sync
+fn term::cursor_position() -> i32, i32, bool             // Win32 visible-window cursor; false on POSIX/WASI
+fn term::read_raw(out: u8[:], timeout_ms: i32) -> i32    // POSIX stdin+SIGWINCH poll: >0 bytes, 0 timeout/winch, -1 EOF/err
+fn term::read_win_record(rec: term::WinInputRecord&, timeout_ms: i32) -> i32  // Win32 INPUT_RECORD: 1/0/-1
+```
+
+* **Ref-counted raw mode & emergency restore**: `enable_raw` / `disable_raw`
+  nest cleanly. On POSIX, the outermost `enable_raw` configures `termios` raw
+  mode, opens a `FD_CLOEXEC | O_NONBLOCK` self-pipe for `SIGWINCH`, and installs
+  `atexit` plus async-signal-safe `SIGTERM` / `SIGHUP` / `SIGQUIT` restore
+  handlers without touching `SIGSEGV` or `SIGBUS` (reserved for K's stack guard
+  pages). When `set_alt_screen(true)` is active, emergency restore also emits
+  `\x1b[?1049l` before restoring `termios`. On Windows, `enable_raw` saves and
+  restores console input/output modes and switches the output code page to
+  `CP_UTF8`.
+* **Platform boundaries**: `read_raw` returns `-1` on Windows and WASI;
+  `read_win_record` and `cursor_position` return `-1` / `(0, 0, false)` on
+  POSIX and WASI (POSIX callers perform VT DSR queries in pure K). On WASI,
+  `is_tty_io`, `size`, `pixels`, and `enable_raw` return `false`, while `write`
+  writes directly to `STDOUT_FILENO`.
 
 ## time
 
-Pure-K UTC civil calendar conversion and timestamp formatting (`namespace time;`),
-with no external timezone database dependency and full 64-bit year support (1970–2100+):
+Pure-K UTC civil calendar conversion, local civil date/time, and timestamp formatting (`namespace time;`),
+with no external timezone database dependency for UTC operations and full 64-bit year support (1970–2100+):
 
 ```klang
 struct time::UtcDateTime {
@@ -1437,6 +1484,9 @@ struct time::UtcDateTime {
 }
 
 fn time::now_unix() -> i64
+fn time::utc_datetime() -> time::UtcDateTime                    // current wall-clock UTC date-time
+fn time::local_datetime() -> time::UtcDateTime, bool            // local civil date-time (false on WASI)
+fn time::local_date() -> i32, i32, i32, bool                    // (year, month, day, ok); ok is false on WASI
 fn time::is_leap_year(year: i32) -> bool
 fn time::days_in_month(year: i32, month: u8) -> u8
 fn time::unix_to_utc(sec: i64) -> time::UtcDateTime

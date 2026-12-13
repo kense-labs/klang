@@ -49,7 +49,8 @@ def verify(k, clang, wasmtime, native):
             ("codegen", "pure_functions"), ("codegen", "async_task_type"),
             ("codegen", "async_combinators"), ("codegen", "tensor_views"),
             ("stdlib", "stdlib_slice_pool_model"), ("stdlib", "stdlib_os_dirs"),
-            ("stdlib", "stdlib_os_replace"), ("packages", "pkg_header_abi"),
+            ("stdlib", "stdlib_os_replace"), ("stdlib", "stdlib_time"),
+            ("stdlib", "stdlib_term"), ("packages", "pkg_header_abi"),
         ):
             source = repository / "test" / directory / f"{name}.k"
             expected = (repository / "test" / "expected" / f"{name}.out").read_bytes()
