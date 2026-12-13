@@ -19,6 +19,8 @@ import std;
 import os;
 import hex;
 
+extern fn crypto_detail::aes128_block_hw(rk: const u8[:], src: const u8[:], dst: u8[:]) -> bool = "k_crypto_aes128_block_hw";
+
 // ============================================================================
 // SHA-256 (FIPS 180-4)
 // ============================================================================
@@ -164,13 +166,16 @@ fn hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32] {
     var st1 = sha256_init();
     sha256_update(st1, inner[..]);
     sha256_update(st1, data);
-    let mid = sha256_final(st1);
+    var mid = sha256_final(st1);
 
     var st2 = sha256_init();
     sha256_update(st2, outer[..]);
     sha256_update(st2, mid[..]);
     let tag = sha256_final(st2);
 
+    secure_zero(st1.buf[..]);
+    secure_zero(st2.buf[..]);
+    secure_zero(mid[..]);
     secure_zero(kblock[..]);
     secure_zero(inner[..]);
     secure_zero(outer[..]);
@@ -205,6 +210,7 @@ fn hkdf_expand(prk: const u8[:], info: const u8[:], length: i64, out: u8[>..]&) 
         let take = if rem < 32 { rem } else { 32 };
         out.append(prev[..take]);
     }
+    secure_zero(msg[..]);
     secure_zero(prev[..]);
     return true;
 }
@@ -220,7 +226,9 @@ fn hkdf_expand_label(secret: const u8[:], label: const u8[:], context: const u8[
     info.push(context.len as! u8);
     info.append(context);
     info.push(1);
-    return hmac_sha256(secret, info[..]);
+    let out = hmac_sha256(secret, info[..]);
+    secure_zero(info[..]);
+    return out;
 }
 
 // ============================================================================
@@ -278,14 +286,19 @@ fn chacha20_block(key: const u8[:], nonce: const u8[:], counter: u32) -> u8[64] 
 }
 
 fn chacha20_xor(key: const u8[:], nonce: const u8[:], counter: u32, src: const u8[:], out: u8[>..]&) {
+    if src.len == 0 { return; }
+    let max_blocks: i64 = (0xffffffff as i64) - counter + 1;
+    let need_blocks = (src.len + 63) / 64;
+    if need_blocks > max_blocks { return; }
     var ctr = counter;
     var pos: i64 = 0;
     while pos < src.len {
-        let blk = chacha20_block(key, nonce, ctr);
+        var blk = chacha20_block(key, nonce, ctr);
         ctr += 1;
         let rem = src.len - pos;
         let take = if rem < 64 { rem } else { 64 };
         for i in take { out.push(src[pos + i] ^ blk[i]); }
+        secure_zero(blk[..]);
         pos += take;
     }
 }
@@ -403,7 +416,8 @@ fn chacha20_poly1305_tag(key: const u8[:], nonce: const u8[:], aad: const u8[:],
 
 fn chacha20_poly1305_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:],
                           plaintext: const u8[:], out: u8[>..]&) -> bool {
-    if key.len != 32 || nonce.len != 12 { return false; }
+    // RFC 8439 §2.4: counter starts at 1, max 2^32 - 1 keystream blocks (~256 GiB).
+    if key.len != 32 || nonce.len != 12 || plaintext.len > (0xfffffffe * 64) { return false; }
     let start = out.len;
     chacha20_xor(key, nonce, 1, plaintext, out);
     let tag = chacha20_poly1305_tag(key, nonce, aad, out[start..]);
@@ -415,6 +429,7 @@ fn chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:]
                           ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool {
     if key.len != 32 || nonce.len != 12 || ciphertext_and_tag.len < 16 { return false; }
     let ct_len = ciphertext_and_tag.len - 16;
+    if ct_len > (0xfffffffe * 64) { return false; }
     let ct = ciphertext_and_tag[..ct_len];
     let want_tag = ciphertext_and_tag[ct_len..];
     let got_tag = chacha20_poly1305_tag(key, nonce, aad, ct);
@@ -424,32 +439,49 @@ fn chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:]
 }
 
 // ============================================================================
-// AES-128-GCM (FIPS 197 + NIST SP 800-38D)
+// AES-128-GCM (FIPS 197 + NIST SP 800-38D) — Hardware AES-NI / ARMv8 CE + CT Fallback
 // ============================================================================
-
-let AES_SBOX: u8[256] = [
-    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
-    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
-    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
-    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
-    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
-    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
-    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
-    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
-    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
-    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
-    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
-    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
-    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
-    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
-    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
-    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
-];
 
 let AES_RCON: u8[10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
+// Branchless xtime in GF(2^8) mod x^8 + x^4 + x^3 + x + 1.
 fn aes_xtime(x: u8) -> u8 {
-    return (x << 1) ^ (if (x & 0x80) != 0 { 0x1b as u8 } else { 0 as u8 });
+    let hi: u8 = 0 - (x >> 7);
+    return (x << 1) ^ (hi & 0x1b);
+}
+
+// Constant-time GF(2^8) multiplication (no secret branches, no table lookups).
+fn gf256_mul(a_in: u8, b_in: u8) -> u8 {
+    var a = a_in;
+    var b = b_in;
+    var p: u8 = 0;
+    for _ in 8 {
+        let m: u8 = 0 - (b & 1);
+        p ^= a & m;
+        a = aes_xtime(a);
+        b >>= 1;
+    }
+    return p;
+}
+
+// Constant-time FIPS 197 §5.1.1 S-box: algebraic x^254 in GF(2^8) + affine map.
+fn aes_sbox_ct(x: u8) -> u8 {
+    let x2 = gf256_mul(x, x);
+    let x3 = gf256_mul(x2, x);
+    let x6 = gf256_mul(x3, x3);
+    let x12 = gf256_mul(x6, x6);
+    let x14 = gf256_mul(x12, x2);
+    let x15 = gf256_mul(x14, x);
+    let x30 = gf256_mul(x15, x15);
+    let x60 = gf256_mul(x30, x30);
+    let x120 = gf256_mul(x60, x60);
+    let x240 = gf256_mul(x120, x120);
+    let inv = gf256_mul(x240, x14);
+    let r1 = (inv << 1) | (inv >> 7);
+    let r2 = (inv << 2) | (inv >> 6);
+    let r3 = (inv << 3) | (inv >> 5);
+    let r4 = (inv << 4) | (inv >> 4);
+    return inv ^ r1 ^ r2 ^ r3 ^ r4 ^ 0x63;
 }
 
 fn aes128_expand_key(key: const u8[:], rk: u8[:]) {
@@ -457,10 +489,10 @@ fn aes128_expand_key(key: const u8[:], rk: u8[:]) {
     for r in 10 {
         let prev = r * 16;
         let cur = (r + 1) * 16;
-        rk[cur] = rk[prev] ^ AES_SBOX[rk[prev + 13]] ^ AES_RCON[r];
-        rk[cur + 1] = rk[prev + 1] ^ AES_SBOX[rk[prev + 14]];
-        rk[cur + 2] = rk[prev + 2] ^ AES_SBOX[rk[prev + 15]];
-        rk[cur + 3] = rk[prev + 3] ^ AES_SBOX[rk[prev + 12]];
+        rk[cur] = rk[prev] ^ aes_sbox_ct(rk[prev + 13]) ^ AES_RCON[r];
+        rk[cur + 1] = rk[prev + 1] ^ aes_sbox_ct(rk[prev + 14]);
+        rk[cur + 2] = rk[prev + 2] ^ aes_sbox_ct(rk[prev + 15]);
+        rk[cur + 3] = rk[prev + 3] ^ aes_sbox_ct(rk[prev + 12]);
         for i in 4..16 {
             rk[cur + i] = rk[prev + i] ^ rk[cur + i - 4];
         }
@@ -468,15 +500,16 @@ fn aes128_expand_key(key: const u8[:], rk: u8[:]) {
 }
 
 fn aes128_encrypt_block_rk(rk: const u8[:], src: const u8[:], dst: u8[:]) {
+    if crypto_detail::aes128_block_hw(rk, src, dst) { return; }
     var s: u8[16] = [0; 16];
     for i in 16 { s[i] = src[i] ^ rk[i]; }
     for r in 1..10 {
         var t: u8[16] = [0; 16];
-        // SubBytes + ShiftRows
-        t[0] = AES_SBOX[s[0]];   t[1] = AES_SBOX[s[5]];   t[2] = AES_SBOX[s[10]];  t[3] = AES_SBOX[s[15]];
-        t[4] = AES_SBOX[s[4]];   t[5] = AES_SBOX[s[9]];   t[6] = AES_SBOX[s[14]];  t[7] = AES_SBOX[s[3]];
-        t[8] = AES_SBOX[s[8]];   t[9] = AES_SBOX[s[13]];  t[10] = AES_SBOX[s[2]];  t[11] = AES_SBOX[s[7]];
-        t[12] = AES_SBOX[s[12]]; t[13] = AES_SBOX[s[1]];  t[14] = AES_SBOX[s[6]];  t[15] = AES_SBOX[s[11]];
+        // SubBytes + ShiftRows (constant-time algebraic S-box)
+        t[0] = aes_sbox_ct(s[0]);   t[1] = aes_sbox_ct(s[5]);   t[2] = aes_sbox_ct(s[10]);  t[3] = aes_sbox_ct(s[15]);
+        t[4] = aes_sbox_ct(s[4]);   t[5] = aes_sbox_ct(s[9]);   t[6] = aes_sbox_ct(s[14]);  t[7] = aes_sbox_ct(s[3]);
+        t[8] = aes_sbox_ct(s[8]);   t[9] = aes_sbox_ct(s[13]);  t[10] = aes_sbox_ct(s[2]);  t[11] = aes_sbox_ct(s[7]);
+        t[12] = aes_sbox_ct(s[12]); t[13] = aes_sbox_ct(s[1]);  t[14] = aes_sbox_ct(s[6]);  t[15] = aes_sbox_ct(s[11]);
         // MixColumns + AddRoundKey
         let off = r * 16;
         for col in 4 {
@@ -488,16 +521,18 @@ fn aes128_encrypt_block_rk(rk: const u8[:], src: const u8[:], dst: u8[:]) {
             s[i + 2] = a2 ^ xr ^ aes_xtime(a2 ^ a3) ^ rk[off + i + 2];
             s[i + 3] = a3 ^ xr ^ aes_xtime(a3 ^ a0) ^ rk[off + i + 3];
         }
+        secure_zero(t[..]);
     }
     // Final round (SubBytes + ShiftRows + AddRoundKey)
-    dst[0] = AES_SBOX[s[0]] ^ rk[160];   dst[1] = AES_SBOX[s[5]] ^ rk[161];
-    dst[2] = AES_SBOX[s[10]] ^ rk[162];  dst[3] = AES_SBOX[s[15]] ^ rk[163];
-    dst[4] = AES_SBOX[s[4]] ^ rk[164];   dst[5] = AES_SBOX[s[9]] ^ rk[165];
-    dst[6] = AES_SBOX[s[14]] ^ rk[166];  dst[7] = AES_SBOX[s[3]] ^ rk[167];
-    dst[8] = AES_SBOX[s[8]] ^ rk[168];   dst[9] = AES_SBOX[s[13]] ^ rk[169];
-    dst[10] = AES_SBOX[s[2]] ^ rk[170];  dst[11] = AES_SBOX[s[7]] ^ rk[171];
-    dst[12] = AES_SBOX[s[12]] ^ rk[172]; dst[13] = AES_SBOX[s[1]] ^ rk[173];
-    dst[14] = AES_SBOX[s[6]] ^ rk[174];  dst[15] = AES_SBOX[s[11]] ^ rk[175];
+    dst[0] = aes_sbox_ct(s[0]) ^ rk[160];   dst[1] = aes_sbox_ct(s[5]) ^ rk[161];
+    dst[2] = aes_sbox_ct(s[10]) ^ rk[162];  dst[3] = aes_sbox_ct(s[15]) ^ rk[163];
+    dst[4] = aes_sbox_ct(s[4]) ^ rk[164];   dst[5] = aes_sbox_ct(s[9]) ^ rk[165];
+    dst[6] = aes_sbox_ct(s[14]) ^ rk[166];  dst[7] = aes_sbox_ct(s[3]) ^ rk[167];
+    dst[8] = aes_sbox_ct(s[8]) ^ rk[168];   dst[9] = aes_sbox_ct(s[13]) ^ rk[169];
+    dst[10] = aes_sbox_ct(s[2]) ^ rk[170];  dst[11] = aes_sbox_ct(s[7]) ^ rk[171];
+    dst[12] = aes_sbox_ct(s[12]) ^ rk[172]; dst[13] = aes_sbox_ct(s[1]) ^ rk[173];
+    dst[14] = aes_sbox_ct(s[6]) ^ rk[174];  dst[15] = aes_sbox_ct(s[11]) ^ rk[175];
+    secure_zero(s[..]);
 }
 
 fn aes128_encrypt_block(key: const u8[:], src: const u8[:], dst: u8[:]) -> bool {
@@ -568,6 +603,8 @@ fn ghash_update(x_hi: u64&, x_lo: u64&, h_hi: u64, h_lo: u64, data: const u8[:])
 }
 
 fn aes128_gctr(rk: const u8[:], nonce: const u8[:], src: const u8[:], out: u8[>..]&) {
+    // NIST SP 800-38D §5.2.1.1: max 2^32 - 2 blocks (ctr starts at 2, never wraps to 0/1).
+    if src.len > (0xfffffffe * 16) { return; }
     var ctr_blk: u8[16] = [0; 16];
     for i in 12 { ctr_blk[i] = nonce[i]; }
     var ctr: u32    = 2;
@@ -585,6 +622,7 @@ fn aes128_gctr(rk: const u8[:], nonce: const u8[:], src: const u8[:], out: u8[>.
         for i in take { out.push(src[pos + i] ^ ks[i]); }
         pos += take;
     }
+    secure_zero(ctr_blk[..]);
     secure_zero(ks[..]);
 }
 
@@ -620,6 +658,7 @@ fn aes128_gcm_tag(rk: const u8[:], nonce: const u8[:], aad: const u8[:], ct: con
 fn aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:],
                    plaintext: const u8[:], out: u8[>..]&) -> bool {
     if key.len != 16 || nonce.len != 12 { return false; }
+    if plaintext.len > (0xfffffffe * 16) || aad.len > (1 << 60) { return false; }
     var rk: u8[176] = [0; 176];
     aes128_expand_key(key, rk[..]);
     let start = out.len;
@@ -633,9 +672,10 @@ fn aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:],
 fn aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:],
                    ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool {
     if key.len != 16 || nonce.len != 12 || ciphertext_and_tag.len < 16 { return false; }
+    let ct_len = ciphertext_and_tag.len - 16;
+    if ct_len > (0xfffffffe * 16) || aad.len > (1 << 60) { return false; }
     var rk: u8[176] = [0; 176];
     aes128_expand_key(key, rk[..]);
-    let ct_len = ciphertext_and_tag.len - 16;
     let ct = ciphertext_and_tag[..ct_len];
     let want_tag = ciphertext_and_tag[ct_len..];
     let got_tag = aes128_gcm_tag(rk[..], nonce, aad, ct);
@@ -878,16 +918,35 @@ struct U256 { v: u64[4] = [0; 4] }
 struct Mont256 { m: U256, n0: u64, one: U256, r2: U256 }
 struct P256Point { x: U256 = U256 { .. }, y: U256 = U256 { .. }, z: U256 = U256 { .. } }
 
-fn u256_zero() -> U256 { return U256 { v: [0, 0, 0, 0] }; }
-fn u256_is_zero(a: U256) -> bool { return (a.v[0] | a.v[1] | a.v[2] | a.v[3]) == 0; }
+fn u64_eq_ct(a: u64, b: u64) -> u64 {
+    let d = a ^ b;
+    return 1 - ((d | (0 - d)) >> 63);
+}
 
+fn u256_zero() -> U256 { return U256 { v: [0, 0, 0, 0] }; }
+fn u256_is_zero_ct(a: U256) -> u64 { return u64_eq_ct(a.v[0] | a.v[1] | a.v[2] | a.v[3], 0); }
+fn u256_is_zero(a: U256) -> bool { return u256_is_zero_ct(a) != 0; }
+
+// Constant-time a < b (returns 1 if a < b, 0 otherwise).
+fn u256_lt_ct(a: U256, b: U256) -> u64 {
+    let _, b0 = sub_borrow_u64(a.v[0], b.v[0], 0);
+    let _, b1 = sub_borrow_u64(a.v[1], b.v[1], b0);
+    let _, b2 = sub_borrow_u64(a.v[2], b.v[2], b1);
+    let _, b3 = sub_borrow_u64(a.v[3], b.v[3], b2);
+    return b3;
+}
+
+// Constant-time a == b (returns 1 if a == b, 0 otherwise).
+fn u256_eq_ct(a: U256, b: U256) -> u64 {
+    let diff = (a.v[0] ^ b.v[0]) | (a.v[1] ^ b.v[1]) | (a.v[2] ^ b.v[2]) | (a.v[3] ^ b.v[3]);
+    return u64_eq_ct(diff, 0);
+}
+
+// Constant-time three-way compare (-1, 0, 1).
 fn u256_cmp(a: U256, b: U256) -> i64 {
-    var i: i64 = 3;
-    while i >= 0 {
-        if a.v[i] != b.v[i] { return if a.v[i] < b.v[i] { -1 } else { 1 }; }
-        i -= 1;
-    }
-    return 0;
+    let lt = u256_lt_ct(a, b) as i64;
+    let gt = u256_lt_ct(b, a) as i64;
+    return gt - lt;
 }
 
 fn u256_select(cond: u64, a: U256, b: U256) -> U256 {
@@ -1077,56 +1136,178 @@ fn p256_base(f: const Mont256&) -> P256Point {
     return P256Point { x: mont_enter(f, gx), y: mont_enter(f, gy), z: f.one };
 }
 
+fn p256_b_mont(f: const Mont256&) -> U256 {
+    return mont_enter(f, u256_load_be("\x5a\xc6\x35\xd8\xaa\x3a\x93\xe7\xb3\xeb\xbd\x55\x76\x98\x86\xbc\x65\x1d\x06\xb0\xcc\x53\xb0\xf6\x3b\xce\x3c\x3e\x27\xd2\x60\x4b"));
+}
+
+fn p256_inf(f: const Mont256&) -> P256Point {
+    return P256Point { x: u256_zero(), y: f.one, z: u256_zero() };
+}
+
+fn p256_select_point(cond: u64, a: P256Point, b: P256Point) -> P256Point {
+    return P256Point {
+        x: u256_select(cond, a.x, b.x),
+        y: u256_select(cond, a.y, b.y),
+        z: u256_select(cond, a.z, b.z),
+    };
+}
+
 fn p256_twice(f: const Mont256&, a: U256) -> U256 { return mont_add(f, a, a); }
 
-// Jacobian doubling for a = -3.
-fn p256_double(f: const Mont256&, p: P256Point) -> P256Point {
-    if u256_is_zero(p.z) || u256_is_zero(p.y) { return P256Point { .. }; }
-    let delta = mont_sq(f, p.z);
-    let gamma = mont_sq(f, p.y);
-    let beta = mont_mul(f, p.x, gamma);
-    let factor = mont_mul(f, mont_sub(f, p.x, delta), mont_add(f, p.x, delta));
-    let alpha = mont_add(f, p256_twice(f, factor), factor);
-    let four = p256_twice(f, p256_twice(f, beta));
-    let x = mont_sub(f, mont_sq(f, alpha), p256_twice(f, four));
-    let z = p256_twice(f, mont_mul(f, p.y, p.z));
-    let y = mont_sub(f, mont_mul(f, alpha, mont_sub(f, four, x)),
-                     p256_twice(f, p256_twice(f, p256_twice(f, mont_sq(f, gamma)))));
-    return P256Point { x: x, y: y, z: z };
+// Renes-Costello-Batina (2015, Algorithm 6) complete projective doubling for a = -3.
+// Exception-free and branchless for all inputs including infinity (0 : 1 : 0).
+fn p256_double_complete(f: const Mont256&, b_m: U256, p: P256Point) -> P256Point {
+    var t0 = mont_sq(f, p.x);
+    let t1 = mont_sq(f, p.y);
+    var t2 = mont_sq(f, p.z);
+    var t3 = mont_mul(f, p.x, p.y);
+    t3 = mont_add(f, t3, t3);
+    var z3 = mont_mul(f, p.x, p.z);
+    z3 = mont_add(f, z3, z3);
+    var y3 = mont_mul(f, b_m, t2);
+    y3 = mont_sub(f, y3, z3);
+    var x3 = mont_add(f, y3, y3);
+    y3 = mont_add(f, x3, y3);
+    x3 = mont_sub(f, t1, y3);
+    y3 = mont_add(f, t1, y3);
+    y3 = mont_mul(f, x3, y3);
+    x3 = mont_mul(f, x3, t3);
+    t3 = mont_add(f, t2, t2);
+    t2 = mont_add(f, t2, t3);
+    z3 = mont_mul(f, b_m, z3);
+    z3 = mont_sub(f, z3, t2);
+    z3 = mont_sub(f, z3, t0);
+    t3 = mont_add(f, z3, z3);
+    z3 = mont_add(f, z3, t3);
+    t3 = mont_add(f, t0, t0);
+    t0 = mont_add(f, t3, t0);
+    t0 = mont_sub(f, t0, t2);
+    t0 = mont_mul(f, t0, z3);
+    y3 = mont_add(f, y3, t0);
+    t0 = mont_mul(f, p.y, p.z);
+    t0 = mont_add(f, t0, t0);
+    z3 = mont_mul(f, t0, z3);
+    x3 = mont_sub(f, x3, z3);
+    z3 = mont_mul(f, t0, t1);
+    z3 = mont_add(f, z3, z3);
+    z3 = mont_add(f, z3, z3);
+    return P256Point { x: x3, y: y3, z: z3 };
 }
 
-// Mixed Jacobian + affine addition (q.z == 1).
-fn p256_add_affine(f: const Mont256&, p: P256Point, q: P256Point) -> P256Point {
-    if u256_is_zero(p.z) { return q; }
-    let zz = mont_sq(f, p.z);
-    let h = mont_sub(f, mont_mul(f, q.x, zz), p.x);
-    let r = mont_sub(f, mont_mul(f, q.y, mont_mul(f, p.z, zz)), p.y);
-    if u256_is_zero(h) {
-        if u256_is_zero(r) { return p256_double(f, p); }
-        return P256Point { .. };
-    }
-    let hh = mont_sq(f, h);
-    let hhh = mont_mul(f, h, hh);
-    let v = mont_mul(f, p.x, hh);
-    let x = mont_sub(f, mont_sub(f, mont_sq(f, r), hhh), p256_twice(f, v));
-    let y = mont_sub(f, mont_mul(f, r, mont_sub(f, v, x)), mont_mul(f, p.y, hhh));
-    return P256Point { x: x, y: y, z: mont_mul(f, p.z, h) };
+// Renes-Costello-Batina (2015, Algorithm 4) complete projective addition for a = -3.
+// Exception-free and branchless for P=O, Q=O, P=Q, P=-Q, and general P+Q.
+fn p256_add_complete(f: const Mont256&, b_m: U256, p: P256Point, q: P256Point) -> P256Point {
+    var t0 = mont_mul(f, p.x, q.x);
+    var t1 = mont_mul(f, p.y, q.y);
+    var t2 = mont_mul(f, p.z, q.z);
+    var t3 = mont_add(f, p.x, p.y);
+    var t4 = mont_add(f, q.x, q.y);
+    t3 = mont_mul(f, t3, t4);
+    t4 = mont_add(f, t0, t1);
+    t3 = mont_sub(f, t3, t4);
+    t4 = mont_add(f, p.y, p.z);
+    var x3 = mont_add(f, q.y, q.z);
+    t4 = mont_mul(f, t4, x3);
+    x3 = mont_add(f, t1, t2);
+    t4 = mont_sub(f, t4, x3);
+    x3 = mont_add(f, p.x, p.z);
+    var y3 = mont_add(f, q.x, q.z);
+    x3 = mont_mul(f, x3, y3);
+    y3 = mont_add(f, t0, t2);
+    y3 = mont_sub(f, x3, y3);
+    var z3 = mont_mul(f, b_m, t2);
+    x3 = mont_sub(f, y3, z3);
+    z3 = mont_add(f, x3, x3);
+    x3 = mont_add(f, x3, z3);
+    z3 = mont_sub(f, t1, x3);
+    x3 = mont_add(f, t1, x3);
+    y3 = mont_mul(f, b_m, y3);
+    t1 = mont_add(f, t2, t2);
+    t2 = mont_add(f, t1, t2);
+    y3 = mont_sub(f, y3, t2);
+    y3 = mont_sub(f, y3, t0);
+    t1 = mont_add(f, y3, y3);
+    y3 = mont_add(f, t1, y3);
+    t1 = mont_add(f, t0, t0);
+    t0 = mont_add(f, t1, t0);
+    t0 = mont_sub(f, t0, t2);
+    t1 = mont_mul(f, t4, y3);
+    t2 = mont_mul(f, t0, y3);
+    y3 = mont_mul(f, x3, z3);
+    y3 = mont_add(f, y3, t2);
+    x3 = mont_mul(f, t3, x3);
+    x3 = mont_sub(f, x3, t1);
+    z3 = mont_mul(f, t4, z3);
+    t1 = mont_mul(f, t3, t0);
+    z3 = mont_add(f, z3, t1);
+    return P256Point { x: x3, y: y3, z: z3 };
 }
 
-// Constant-time scalar multiplication scalar * G.
+// Renes-Costello-Batina (2015, Algorithm 5) complete mixed addition (q.z == 1, q != O).
+fn p256_add_mixed_complete(f: const Mont256&, b_m: U256, p: P256Point, q: P256Point) -> P256Point {
+    var t0 = mont_mul(f, p.x, q.x);
+    var t1 = mont_mul(f, p.y, q.y);
+    var t3 = mont_add(f, q.x, q.y);
+    var t4 = mont_add(f, p.x, p.y);
+    t3 = mont_mul(f, t3, t4);
+    t4 = mont_add(f, t0, t1);
+    t3 = mont_sub(f, t3, t4);
+    t4 = mont_mul(f, q.y, p.z);
+    t4 = mont_add(f, t4, p.y);
+    var y3 = mont_mul(f, q.x, p.z);
+    y3 = mont_add(f, y3, p.x);
+    var z3 = mont_mul(f, b_m, p.z);
+    var x3 = mont_sub(f, y3, z3);
+    z3 = mont_add(f, x3, x3);
+    x3 = mont_add(f, x3, z3);
+    z3 = mont_sub(f, t1, x3);
+    x3 = mont_add(f, t1, x3);
+    y3 = mont_mul(f, b_m, y3);
+    t1 = mont_add(f, p.z, p.z);
+    var t2 = mont_add(f, t1, p.z);
+    y3 = mont_sub(f, y3, t2);
+    y3 = mont_sub(f, y3, t0);
+    t1 = mont_add(f, y3, y3);
+    y3 = mont_add(f, t1, y3);
+    t1 = mont_add(f, t0, t0);
+    t0 = mont_add(f, t1, t0);
+    t0 = mont_sub(f, t0, t2);
+    t1 = mont_mul(f, t4, y3);
+    t2 = mont_mul(f, t0, y3);
+    y3 = mont_mul(f, x3, z3);
+    y3 = mont_add(f, y3, t2);
+    x3 = mont_mul(f, t3, x3);
+    x3 = mont_sub(f, x3, t1);
+    z3 = mont_mul(f, t4, z3);
+    t1 = mont_mul(f, t3, t0);
+    z3 = mont_add(f, z3, t1);
+    return P256Point { x: x3, y: y3, z: z3 };
+}
+
+// Constant-time 4-bit fixed-window scalar multiplication scalar * G.
+// Zero secret-dependent branches or secret-indexed memory accesses.
 fn p256_scalar_base(f: const Mont256&, scalar: U256) -> P256Point {
+    let b_m = p256_b_mont(f);
     let g = p256_base(f);
-    var p = P256Point { .. };
-    for j in 256 {
-        let bit = 255 - j;
-        let take = u256_bit(scalar, bit);
-        let doubled = p256_double(f, p);
-        let added = p256_add_affine(f, doubled, g);
-        p = P256Point {
-            x: u256_select(take, added.x, doubled.x),
-            y: u256_select(take, added.y, doubled.y),
-            z: u256_select(take, added.z, doubled.z),
-        };
+    var tbl: P256Point[16] = [P256Point { .. }; 16];
+    tbl[0] = p256_inf(f);
+    tbl[1] = g;
+    for i in 2..16 {
+        tbl[i] = p256_add_mixed_complete(f, b_m, tbl[i - 1], g);
+    }
+    var p = p256_inf(f);
+    for w in 64 {
+        let shift = (63 - w) * 4;
+        let nib = (scalar.v[shift / 64] >> ((shift % 64) as u64)) & 15;
+        p = p256_double_complete(f, b_m, p);
+        p = p256_double_complete(f, b_m, p);
+        p = p256_double_complete(f, b_m, p);
+        p = p256_double_complete(f, b_m, p);
+        var chosen = tbl[0];
+        for idx in 1..16 {
+            chosen = p256_select_point(u64_eq_ct(nib, idx as u64), tbl[idx], chosen);
+        }
+        p = p256_add_complete(f, b_m, p, chosen);
     }
     return p;
 }
@@ -1138,7 +1319,7 @@ fn p256_parse_pubkey(f: const Mont256&, encoded: const u8[:], out: P256Point&) -
     if u256_cmp(x, f.m) >= 0 || u256_cmp(y, f.m) >= 0 { return false; }
     let a = mont_enter(f, x);
     let b = mont_enter(f, y);
-    let coef = mont_enter(f, u256_load_be("\x5a\xc6\x35\xd8\xaa\x3a\x93\xe7\xb3\xeb\xbd\x55\x76\x98\x86\xbc\x65\x1d\x06\xb0\xcc\x53\xb0\xf6\x3b\xce\x3c\x3e\x27\xd2\x60\x4b"));
+    let coef = p256_b_mont(f);
     let cube = mont_mul(f, mont_sq(f, a), a);
     let rhs = mont_add(f, mont_sub(f, cube, mont_add(f, p256_twice(f, a), a)), coef);
     if u256_cmp(mont_sq(f, b), rhs) != 0 { return false; }
@@ -1146,15 +1327,13 @@ fn p256_parse_pubkey(f: const Mont256&, encoded: const u8[:], out: P256Point&) -
     return true;
 }
 
+// Constant-time reduction of 256-bit x modulo P-256 order n (0 <= x < 2*n).
 fn p256_reduce_order(n: const Mont256&, x: U256) -> U256 {
-    if u256_cmp(x, n.m) >= 0 {
-        let d0, b0 = sub_borrow_u64(x.v[0], n.m.v[0], 0);
-        let d1, b1 = sub_borrow_u64(x.v[1], n.m.v[1], b0);
-        let d2, b2 = sub_borrow_u64(x.v[2], n.m.v[2], b1);
-        let d3, _ = sub_borrow_u64(x.v[3], n.m.v[3], b2);
-        return U256 { v: [d0, d1, d2, d3] };
-    }
-    return x;
+    let d0, b0 = sub_borrow_u64(x.v[0], n.m.v[0], 0);
+    let d1, b1 = sub_borrow_u64(x.v[1], n.m.v[1], b0);
+    let d2, b2 = sub_borrow_u64(x.v[2], n.m.v[2], b1);
+    let d3, b3 = sub_borrow_u64(x.v[3], n.m.v[3], b2);
+    return u256_select(b3, x, U256 { v: [d0, d1, d2, d3] });
 }
 
 fn p256_verify_rs(pub65: const u8[:], message: const u8[:], r: U256, s: U256) -> bool {
@@ -1168,16 +1347,17 @@ fn p256_verify_rs(pub65: const u8[:], message: const u8[:], r: U256, s: U256) ->
     let w = mont_inv(n, mont_enter(n, s));
     let u1 = mont_mul(n, w, z);
     let u2 = mont_mul(n, w, r);
+    let b_m = p256_b_mont(f);
     let g = p256_base(f);
-    var sum = P256Point { .. };
+    var sum = p256_inf(f);
     for i in 256 {
         let bit = 255 - i;
-        sum = p256_double(f, sum);
-        if u256_bit(u1, bit) != 0 { sum = p256_add_affine(f, sum, g); }
-        if u256_bit(u2, bit) != 0 { sum = p256_add_affine(f, sum, q); }
+        sum = p256_double_complete(f, b_m, sum);
+        if u256_bit(u1, bit) != 0 { sum = p256_add_mixed_complete(f, b_m, sum, g); }
+        if u256_bit(u2, bit) != 0 { sum = p256_add_mixed_complete(f, b_m, sum, q); }
     }
     if u256_is_zero(sum.z) { return false; }
-    let x = mont_leave(f, mont_mul(f, sum.x, mont_inv(f, mont_sq(f, sum.z))));
+    let x = mont_leave(f, mont_mul(f, sum.x, mont_inv(f, sum.z)));
     let xr = p256_reduce_order(n, x);
     return u256_cmp(xr, r) == 0;
 }
@@ -1226,7 +1406,7 @@ fn p256_der_write_int(bytes: const u8[:], out: u8[>..]&) {
     out.append(bytes[first..]);
 }
 
-// RFC 6979 deterministic ECDSA P-256 signing (DER-encoded signature).
+// RFC 6979 deterministic ECDSA P-256 signing (DER-encoded canonical low-S signature).
 fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool {
     if secret.len != 32 || pub65.len != 65 { return false; }
     let n = p256_order_field();
@@ -1235,12 +1415,8 @@ fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], 
     let f = p256_prime_field();
     var q = P256Point { .. };
     if !p256_parse_pubkey(f, pub65, q) { return false; }
-    let pub = p256_scalar_base(f, d);
-    let zz = mont_sq(f, pub.z);
-    let px = mont_mul(f, q.x, zz);
-    let py = mont_mul(f, q.y, mont_mul(f, zz, pub.z));
-    if u256_cmp(pub.x, px) != 0 || u256_cmp(pub.y, py) != 0 { return false; }
 
+    let half_n = U256 { v: [0x79dce5617e3192a8, 0xde737d56d38bcf42, 0x7fffffffffffffff, 0x7fffffff80000000] };
     let digest = sha256(message);
     let z = p256_reduce_order(n, u256_load_be(digest[..]));
     var input: u8[97] = [0; 97];
@@ -1261,10 +1437,13 @@ fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], 
         let nonce = u256_load_be(v[..]);
         if !u256_is_zero(nonce) && u256_cmp(nonce, n.m) < 0 {
             let p = p256_scalar_base(f, nonce);
-            let x = mont_leave(f, mont_mul(f, p.x, mont_inv(f, mont_sq(f, p.z))));
+            let x = mont_leave(f, mont_mul(f, p.x, mont_inv(f, p.z)));
             let r = p256_reduce_order(n, x);
             let rd = mont_mul(n, mont_enter(n, r), d);
-            let s = mont_mul(n, mont_inv(n, mont_enter(n, nonce)), mont_add(n, z, rd));
+            let s_raw = mont_mul(n, mont_inv(n, mont_enter(n, nonce)), mont_add(n, z, rd));
+            // Enforce canonical low-S (s <= n/2) in constant time to prevent malleability.
+            let neg_s = mont_sub(n, u256_zero(), s_raw);
+            let s = u256_select(u256_lt_ct(half_n, s_raw), neg_s, s_raw);
             if !u256_is_zero(r) && !u256_is_zero(s) {
                 var rbytes: u8[32] = [0; 32];
                 var sbytes: u8[32] = [0; 32];
@@ -1276,6 +1455,8 @@ fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], 
                 out.push(48);
                 out.push(body.len as! u8);
                 out.append(body[..]);
+                secure_zero(rbytes[..]);
+                secure_zero(sbytes[..]);
                 ok = true;
                 break;
             }
@@ -1300,9 +1481,8 @@ fn p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool {
     let p = p256_scalar_base(f, d);
     if u256_is_zero(p.z) { return false; }
     let inv = mont_inv(f, p.z);
-    let zz = mont_sq(f, inv);
-    let x = mont_leave(f, mont_mul(f, p.x, zz));
-    let y = mont_leave(f, mont_mul(f, p.y, mont_mul(f, zz, inv)));
+    let x = mont_leave(f, mont_mul(f, p.x, inv));
+    let y = mont_leave(f, mont_mul(f, p.y, inv));
     out65[0] = 4;
     u256_store_be(x, out65[1..33]);
     u256_store_be(y, out65[33..65]);
@@ -1320,6 +1500,7 @@ fn p256_encode_sec1(secret: const u8[:], out121: u8[:]) -> bool {
     for i in 32 { out121[7 + i] = secret[i]; }
     for i in 17 { out121[39 + i] = curve[i]; }
     for i in 65 { out121[56 + i] = pub65[i]; }
+    secure_zero(pub65[..]);
     return true;
 }
 

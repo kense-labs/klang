@@ -2315,6 +2315,12 @@ struct TcGrowConflict_g {
     AstSpan_g msg_g;
 };
 
+typedef struct TcScopeDynTask_g TcScopeDynTask_g;
+struct TcScopeDynTask_g {
+    uint32_t scope_nid_g;
+    uint32_t spec_id_g;
+};
+
 typedef struct TcRebindNode_g TcRebindNode_g;
 struct TcRebindNode_g {
     uint32_t vid_g;

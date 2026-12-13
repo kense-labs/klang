@@ -13159,6 +13159,46 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
             flags:           CF_TASK_SCOPE,
         });
         let body_v = if !tc_stopped() { tc_check_expr(fv.body, NO_ID) } else { tc_val_void() };
+        if !tc_stopped() {
+            var eti: u32 = 0;
+            while eti < st_len && !tc_stopped() {
+                let tsp_ex = g_tc_spec_ids[(st_off + eti) as i64];
+                if tsp_ex != NO_ID && tsp_ex < (g_tc_specs.len as u32) && g_tc_specs[tsp_ex as i64].argtypes_len > 0 {
+                    let p_ab = g_tc_arg_vals.len;
+                    let p_nb = g_tc_arg_nodes.len;
+                    g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_ex as i64].argtypes_off as i64]));
+                    g_tc_arg_nodes.push(nid);
+                    let co_sb_s = g_tc_stores.len as u32;
+                    let co_ob_s = g_tc_co_origins.len;
+                    tc_apply_callee_shrinks(nid, tsp_ex, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                    tc_apply_callee_grows(nid, tsp_ex, p_ab, 1, "task scope");
+                    tc_apply_callee_rebinds(tsp_ex);
+                    g_tc_arg_vals.pop();
+                    g_tc_arg_nodes.pop();
+                }
+                eti += 1;
+            }
+            var dti_ex: i64 = 0;
+            while dti_ex < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+                if g_tc_scope_dyn_tasks[dti_ex].scope_nid == nid {
+                    let tsp_ex = g_tc_scope_dyn_tasks[dti_ex].spec_id;
+                    if tsp_ex != NO_ID && tsp_ex < (g_tc_specs.len as u32) && g_tc_specs[tsp_ex as i64].argtypes_len > 0 {
+                        let p_ab = g_tc_arg_vals.len;
+                        let p_nb = g_tc_arg_nodes.len;
+                        g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_ex as i64].argtypes_off as i64]));
+                        g_tc_arg_nodes.push(nid);
+                        let co_sb_s = g_tc_stores.len as u32;
+                        let co_ob_s = g_tc_co_origins.len;
+                        tc_apply_callee_shrinks(nid, tsp_ex, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                        tc_apply_callee_grows(nid, tsp_ex, p_ab, 1, "task scope");
+                        tc_apply_callee_rebinds(tsp_ex);
+                        g_tc_arg_vals.pop();
+                        g_tc_arg_nodes.pop();
+                    }
+                }
+                dti_ex += 1;
+            }
+        }
         if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
         tc_pop_scope();
         g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
@@ -13203,6 +13243,26 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                     }
                     sti_op += 1;
                 }
+                var dti_op: i64 = 0;
+                while dti_op < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+                    if g_tc_scope_dyn_tasks[dti_op].scope_nid == scope_nid {
+                        let tsp_op = g_tc_scope_dyn_tasks[dti_op].spec_id;
+                        if tsp_op != NO_ID && tsp_op < (g_tc_specs.len as u32) && g_tc_specs[tsp_op as i64].argtypes_len > 0 {
+                            let p_ab = g_tc_arg_vals.len;
+                            let p_nb = g_tc_arg_nodes.len;
+                            g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_op as i64].argtypes_off as i64]));
+                            g_tc_arg_nodes.push(recv_node);
+                            let co_sb_s = g_tc_stores.len as u32;
+                            let co_ob_s = g_tc_co_origins.len;
+                            tc_apply_callee_shrinks(nid, tsp_op, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                            tc_apply_callee_grows(nid, tsp_op, p_ab, 1, "task scope");
+                            tc_apply_callee_rebinds(tsp_op);
+                            g_tc_arg_vals.pop();
+                            g_tc_arg_nodes.pop();
+                        }
+                    }
+                    dti_op += 1;
+                }
                 if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
             }
             if !is_step && !is_fin && !is_cancel && !is_join && !is_spawn && !is_active && !is_join_all {
@@ -13233,6 +13293,27 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                 }
                 tc_mark_task_consumed(g_tc_arg_nodes[node_base]);
                 let dyn_sp = tc_erased_task_join_spec(void_task_ty, nid);
+                let td_sp = tc_decay_ref(g_tc_arg_vals[arg_base]);
+                let tt_sp = td_sp.type_id;
+                var eff_sp = dyn_sp;
+                if g_ast_types[tt_sp as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tt_sp as i64].sub as i64].task_join != NO_ID {
+                    let cjoin_sp = tc_resolve_task_join_spec_val(td_sp, g_tc_arg_nodes[node_base]);
+                    if cjoin_sp != NO_ID { eff_sp = cjoin_sp; }
+                }
+                if !tc_stopped() && eff_sp != NO_ID && eff_sp < (g_tc_specs.len as u32) && g_tc_specs[eff_sp as i64].argtypes_len > 0 {
+                    tc_record_scope_dyn_task(scope_nid, eff_sp);
+                    let p_ab = g_tc_arg_vals.len;
+                    let p_nb = g_tc_arg_nodes.len;
+                    g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[eff_sp as i64].argtypes_off as i64]));
+                    g_tc_arg_nodes.push(recv_node);
+                    let co_sb_s = g_tc_stores.len as u32;
+                    let co_ob_s = g_tc_co_origins.len;
+                    tc_apply_callee_shrinks(nid, eff_sp, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                    tc_apply_callee_grows(nid, eff_sp, p_ab, 1, "task scope");
+                    tc_apply_callee_rebinds(eff_sp);
+                    g_tc_arg_vals.pop();
+                    g_tc_arg_nodes.pop();
+                }
                 tc_record_call_info(nid, TcCallInfo { spec_id: dyn_sp, scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_SPAWN });
                 g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
                 g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
@@ -13426,6 +13507,11 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                 });
                 g_tc_last_call_rets_off = sp.rets_off;
                 g_tc_last_call_rets_len = sp.rets_len;
+                let co_sb_ej = g_tc_stores.len as u32;
+                let co_ob_ej = g_tc_co_origins.len;
+                tc_apply_callee_shrinks(nid, jsp, arg_base, node_base, 0, ast_str(fname), co_sb_ej, co_ob_ej, 0);
+                tc_apply_callee_grows(nid, jsp, arg_base, 0, ast_str(fname));
+                tc_apply_callee_rebinds(jsp);
                 if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return tc_val_void(); }
                 let r0 = g_tc_type_ids[sp.rets_off as i64];
                 tc_set_node_ty(nid, r0);

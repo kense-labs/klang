@@ -890,6 +890,18 @@ fn tc_note_rebind_opt(vid: u32) {
 fn tc_apply_callee_rebinds(spec_id: u32) {
     if spec_id == NO_ID { return; }
     let sp = g_tc_specs[spec_id as i64];
+    if (g_ast_fns[sp.fn_id as i64].flags2 & FNF2_TASK_ERASED) != 0 {
+        var gi: i64 = 0;
+        while gi < g_tc_glob_vids.len {
+            let gd = g_tc_glob_vids[gi];
+            if gd != NO_ID && gd < g_tc_vars.len && (g_tc_vars[gd as i64].flags & VF_ISVAR) != 0 {
+                g_tc_vars[gd as i64].narrowed = NO_ID;
+                tc_note_rebind_opt(gd);
+            }
+            gi += 1;
+        }
+        return;
+    }
     var cur = if (sp.flags & (SPF_INPROGRESS | SPF_STALE)) != 0 {
         if sp.prev_rec != NO_ID { g_tc_prev_recs[sp.prev_rec as i64].rebind_head } else { NO_ID }
     } else {

@@ -135,6 +135,10 @@ async fn wait_writable_async(handle: i64, timeout_ms: i32) -> i32 {
 async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64 {
     if handle <= 0 || max < 0 { return -1; }
     if max == 0 { return 0; }
+    // Non-blocking fast path: avoid reactor registration when data/EOF is already buffered.
+    let n0 = read_some(handle, out, max);
+    if n0 != -2 { return n0; }
+    if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while true {
         var wait_ms = timeout_ms;
@@ -158,8 +162,17 @@ async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i6
 async fn write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64 {
     if handle <= 0 { return -1; }
     if data.len == 0 { return 0; }
-    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     var off: i64 = 0;
+    // Non-blocking fast path: TCP send buffers are usually writable immediately.
+    while off < data.len {
+        let w0 = write_some(handle, data[off..]);
+        if w0 > 0 { off += w0; continue; }
+        if w0 < 0 { return if off > 0 { off } else { -1 }; }
+        break;
+    }
+    if off == data.len { return off; }
+    if timeout_ms == 0 { return if off > 0 { off } else { -2 }; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while off < data.len {
         var wait_ms = timeout_ms;
         if timeout_ms > 0 {
@@ -199,6 +212,9 @@ async fn write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool {
 // Cancellable async UDP datagram receive. Returns >= 0 bytes, -2 timeout, -1 error.
 async fn recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64 {
     if fd <= 0 || max < 0 { return -1; }
+    let n0 = recvfrom_some(fd, out, max, peer_host, peer_port);
+    if n0 != -2 { return n0; }
+    if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while true {
         var wait_ms = timeout_ms;
@@ -221,6 +237,9 @@ async fn recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, p
 // Cancellable async UDP datagram send. Returns >= 0 bytes sent, -2 timeout, -1 error.
 async fn sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64 {
     if fd <= 0 || port < 0 || port > 65535 { return -1; }
+    let w0 = sendto_some(fd, data, host, port);
+    if w0 != -2 { return w0; }
+    if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while true {
         var wait_ms = timeout_ms;

@@ -1335,19 +1335,32 @@ static void test_runtime_wave8(void) {
             /* Blocking connect failure (L3890) */
             chk(k_net_connect_tcp(sl_of("127.0.0.1"), 1, 0) == -1, "blocking connect fail");
         }
-        /* accept/connect arm-when-done (L4317-4319, 4517-4519) & undelivered finish (L4305-4307, 4504-4506) */
+        /* accept/connect arm-when-done & undelivered finish */
         {
             int64_t cu = k_net_connect_tcp(sl_of("127.0.0.1"), l0_port, 2000);
             chk(cu > 0, "connect for undelivered accept");
             uint64_t atu = k_net_accept_task_open(l0, 200);
             k_os_foreign_task *afu = (k_os_foreign_task *)(uintptr_t)atu;
+            k_os_task_waker dw = { NULL, NULL };
+#ifdef K_HAVE_IO_REACTOR
+            chk(!afu->arm(afu->frame, &dw), "accept_arm returns false before start");
+            int64_t got_u = -1;
+            k_task_poll pr_u = afu->poll(afu->frame, &got_u);
+            while (pr_u == K_TASK_POLL_PENDING) {
+                k_os_sleep_ms(1);
+                pr_u = afu->poll(afu->frame, &got_u);
+            }
+            chk(pr_u == K_TASK_POLL_READY && got_u > 0, "reactor accept produced sock");
+            if (got_u > 0) k_net_close(got_u);
+            afu->finish(afu->frame, K_TASK_SUCCEEDED, true);
+#else
             k_net_accept_task *asu = (k_net_accept_task *)afu->frame;
             asu->cancel_pipe[0] = -1; asu->cancel_pipe[1] = -1;
             (void)k_net_accept_worker(asu);
             chk(asu->done == 1 && asu->result > 0, "accept_worker produced undelivered sock");
-            k_os_task_waker dw = { NULL, NULL };
             chk(!afu->arm(afu->frame, &dw), "accept_arm returns false when done");
             afu->finish(afu->frame, K_TASK_CANCELLED, true);
+#endif
             k_net_close(cu);
 
             uint64_t ctu = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), l0_port, 500);
@@ -1370,7 +1383,7 @@ static void test_runtime_wave8(void) {
         while (af->poll(af->frame, &acc_r) == K_TASK_POLL_PENDING) k_os_sleep_ms(1);
         af->finish(af->frame, K_TASK_CANCELLED, true);
 
-        /* async accept cancelled right after connection arrives (hits L4229-4231) */
+        /* async accept cancelled right after connection arrives */
         {
             int64_t c1 = k_net_connect_tcp(sl_of("127.0.0.1"), l0_port, 2000);
             chk(c1 > 0, "connect for cancelled accept");
@@ -1378,12 +1391,20 @@ static void test_runtime_wave8(void) {
             k_os_foreign_task *af2 = (k_os_foreign_task *)(uintptr_t)at2;
             k_net_accept_task *ast2 = (k_net_accept_task *)af2->frame;
             ast2->cancelled = 1;
+#ifdef K_HAVE_IO_REACTOR
+            int64_t res2 = 0;
+            chk(af2->poll(af2->frame, &res2) == K_TASK_POLL_ERROR, "reactor accept cancelled -> error");
+            af2->finish(af2->frame, K_TASK_CANCELLED, true);
+            int64_t acc_drop2 = k_net_accept(l0, 100);
+            if (acc_drop2 > 0) k_net_close(acc_drop2);
+#else
             /* Run worker directly with a ready connection and cancelled=1 */
             ast2->cancel_pipe[0] = -1;
             ast2->cancel_pipe[1] = -1;
             (void)k_net_accept_worker(ast2);
             chk(ast2->done == 1 && ast2->result == -1, "accept_worker cancelled closes res");
             af2->finish(af2->frame, K_TASK_CANCELLED, true);
+#endif
             k_net_close(c1);
         }
 
@@ -1402,16 +1423,23 @@ static void test_runtime_wave8(void) {
             if (acc_d > 0) k_net_close(acc_d);
         }
 
-        /* async accept on closed fd (hits L4220-4221) */
+        /* async accept with timeout 0 -> immediate 0 */
         {
             uint64_t at_bad = k_net_accept_task_open(l0, 0);
             k_os_foreign_task *af_bad = (k_os_foreign_task *)(uintptr_t)at_bad;
+#ifdef K_HAVE_IO_REACTOR
+            int64_t r_bad = -1;
+            chk(af_bad->poll(af_bad->frame, &r_bad) == K_TASK_POLL_READY && r_bad == 0,
+                "reactor accept timeout 0 -> 0");
+            af_bad->finish(af_bad->frame, K_TASK_SUCCEEDED, true);
+#else
             k_net_accept_task *ast_bad = (k_net_accept_task *)af_bad->frame;
             ast_bad->cancel_pipe[0] = -1;
             ast_bad->cancel_pipe[1] = -1;
             (void)k_net_accept_worker(ast_bad);
             chk(ast_bad->done == 1 && ast_bad->result == 0, "accept_worker timeout 0 -> 0");
             af_bad->finish(af_bad->frame, K_TASK_SUCCEEDED, true);
+#endif
         }
         k_net_close(l0);
 

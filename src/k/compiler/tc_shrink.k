@@ -3682,6 +3682,59 @@ fn tc_apply_callee_shrinks(at: u32, spec_id: u32, arg_base: i64, node_base: i64,
     if g_tc_kills.len > write_i { g_tc_kills.pop_n(g_tc_kills.len - write_i); }
 
     let sp = g_tc_specs[spec_id as i64];
+    if (g_ast_fns[sp.fn_id as i64].flags2 & FNF2_TASK_ERASED) != 0 {
+        var gi: i64 = 0;
+        while gi < g_tc_glob_vids.len && !tc_stopped() {
+            let gd = g_tc_glob_vids[gi];
+            if gd != NO_ID && gd < g_tc_vars.len {
+                let gvd = g_tc_vars[gd as i64];
+                if (gvd.flags & VF_ISVAR) != 0 && gvd.type_id != NO_ID && !tc_is_ref_or_slice(gvd.type_id) {
+                    let gcls = tc_class_of(gvd.type_id);
+                    let g_lim = g_ast_types[gvd.type_id as i64].kind == TY_ARRAY && g_ast_types[gvd.type_id as i64].akind == AK_LIMITED;
+                    if gcls == SC_RESIZABLE || g_lim {
+                        let gnm = ast_str(gvd.name);
+                        g_tc_msg2.clear();
+                        g_tc_msg2.append("run erased task ");
+                        g_tc_msg2.append(fn_name);
+                        g_tc_msg2.append(", which may shrink ");
+                        g_tc_msg2.append(gnm);
+                        let op_sp = tc_scratch_add(g_tc_msg2[..]);
+                        tc_shrink_grow_shrink(at, tc_scratch_str(op_sp), gd, gnm, NO_ID, SB_UNBALANCED);
+                        if !tc_stopped() {
+                            tc_note_shrink_event(at, gd, NO_ID, tc_scratch_str(op_sp), tc_load_type(gvd.type_id));
+                        }
+                    }
+                    var ci_g: u32 = 0;
+                    while ci_g < gvd.comps_len && !tc_stopped() {
+                        let cv = g_tc_var_ids[(gvd.comps_off + ci_g) as i64];
+                        if cv != NO_ID && cv < g_tc_vars.len {
+                            let cvd = g_tc_vars[cv as i64];
+                            if cvd.type_id != NO_ID && !tc_is_ref_or_slice(cvd.type_id) {
+                                let ccls = tc_class_of(cvd.type_id);
+                                let c_lim = g_ast_types[cvd.type_id as i64].kind == TY_ARRAY && g_ast_types[cvd.type_id as i64].akind == AK_LIMITED;
+                                if ccls == SC_RESIZABLE || c_lim {
+                                    let cnm = ast_str(cvd.name);
+                                    g_tc_msg2.clear();
+                                    g_tc_msg2.append("run erased task ");
+                                    g_tc_msg2.append(fn_name);
+                                    g_tc_msg2.append(", which may shrink ");
+                                    g_tc_msg2.append(cnm);
+                                    let op_sp = tc_scratch_add(g_tc_msg2[..]);
+                                    tc_shrink_grow_shrink(at, tc_scratch_str(op_sp), cv, cnm, NO_ID, SB_UNBALANCED);
+                                    if !tc_stopped() {
+                                        tc_note_shrink_event(at, cv, NO_ID, tc_scratch_str(op_sp), tc_load_type(cvd.type_id));
+                                    }
+                                }
+                            }
+                        }
+                        ci_g += 1;
+                    }
+                }
+            }
+            gi += 1;
+        }
+        return;
+    }
     var sh_head = sp.shrink_head;
     var lsh_head = sp.lshrink_head;
     if (sp.flags & SPF_INPROGRESS) != 0 {
@@ -4430,6 +4483,44 @@ fn tc_apply_callee_grows(at: u32, spec_id: u32, arg_base: i64, nwritten: i64, fn
     if spec_id == NO_ID || tc_stopped() { return; }
     let sp = g_tc_specs[spec_id as i64];
     let f = g_ast_fns[sp.fn_id as i64];
+    if (f.flags2 & FNF2_TASK_ERASED) != 0 {
+        var gi: i64 = 0;
+        while gi < g_tc_glob_vids.len && !tc_stopped() {
+            let gd = g_tc_glob_vids[gi];
+            if gd != NO_ID && gd < g_tc_vars.len {
+                let gvd = g_tc_vars[gd as i64];
+                if (gvd.flags & VF_ISVAR) != 0 && gvd.type_id != NO_ID && !tc_is_ref_or_slice(gvd.type_id) {
+                    if tc_class_of(gvd.type_id) == SC_RESIZABLE {
+                        g_tc_msg2.clear();
+                        g_tc_msg2.append("run erased task ");
+                        g_tc_msg2.append(fn_name);
+                        g_tc_msg2.append(", which may grow ");
+                        g_tc_msg2.append(ast_str(gvd.name));
+                        tc_note_grow(at, tc_roots_single(gd, true), g_tc_msg2[..], tc_load_type(gvd.type_id));
+                    }
+                    var ci_g: u32 = 0;
+                    while ci_g < gvd.comps_len && !tc_stopped() {
+                        let cv = g_tc_var_ids[(gvd.comps_off + ci_g) as i64];
+                        if cv != NO_ID && cv < g_tc_vars.len {
+                            let cvd = g_tc_vars[cv as i64];
+                            if cvd.type_id != NO_ID && !tc_is_ref_or_slice(cvd.type_id) &&
+                               tc_class_of(cvd.type_id) == SC_RESIZABLE {
+                                g_tc_msg2.clear();
+                                g_tc_msg2.append("run erased task ");
+                                g_tc_msg2.append(fn_name);
+                                g_tc_msg2.append(", which may grow ");
+                                g_tc_msg2.append(ast_str(cvd.name));
+                                tc_note_grow(at, tc_roots_single(cv, true), g_tc_msg2[..], tc_load_type(cvd.type_id));
+                            }
+                        }
+                        ci_g += 1;
+                    }
+                }
+            }
+            gi += 1;
+        }
+        return;
+    }
     if (f.flags & FNF_EXTERN) != 0 {
         var i: u32 = 0;
         while i < sp.argtypes_len && i < nwritten {
@@ -4783,6 +4874,15 @@ recursive fn tc_bu_walk_body_uses(nid: u32, wbase: i64, nbase: i64, pending: boo
                 tc_bu_visit_spec(g_tc_spec_ids[(ci.scope_tasks_off + ti) as i64], wbase, nbase, pending);
                 ti += 1;
             }
+            if (ci.flags & CF_TASK_SCOPE) != 0 {
+                var dti: i64 = 0;
+                while dti < g_tc_scope_dyn_tasks.len {
+                    if g_tc_scope_dyn_tasks[dti].scope_nid == nid {
+                        tc_bu_visit_spec(g_tc_scope_dyn_tasks[dti].spec_id, wbase, nbase, pending);
+                    }
+                    dti += 1;
+                }
+            }
             if ci.scope_ctrl != NO_ID && ci.scope_ctrl < g_tc_vars.len && (ci.flags & CF_SCOPE_OP) != 0 {
                 let snid = g_tc_vars[ci.scope_ctrl as i64].task_scope;
                 if snid != NO_ID && (g_tc_nflags[snid as i64] & TCNF_HAS_CINFO) != 0 {
@@ -4791,6 +4891,13 @@ recursive fn tc_bu_walk_body_uses(nid: u32, wbase: i64, nbase: i64, pending: boo
                     while sti < sci.scope_tasks_len {
                         tc_bu_visit_spec(g_tc_spec_ids[(sci.scope_tasks_off + sti) as i64], wbase, nbase, pending);
                         sti += 1;
+                    }
+                    var dti: i64 = 0;
+                    while dti < g_tc_scope_dyn_tasks.len {
+                        if g_tc_scope_dyn_tasks[dti].scope_nid == snid {
+                            tc_bu_visit_spec(g_tc_scope_dyn_tasks[dti].spec_id, wbase, nbase, pending);
+                        }
+                        dti += 1;
                     }
                 }
             }
@@ -5150,6 +5257,15 @@ recursive fn tc_bu_walk_rhs(nid: u32, lval: u32, target: u32, built: TcRoots, ar
                 tc_bu_check_callee(nid, g_tc_spec_ids[(ci.scope_tasks_off + ti) as i64], false, lval, target, built, arr, lvvar, what);
                 ti += 1;
             }
+            if (ci.flags & CF_TASK_SCOPE) != 0 {
+                var dti: i64 = 0;
+                while dti < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+                    if g_tc_scope_dyn_tasks[dti].scope_nid == nid {
+                        tc_bu_check_callee(nid, g_tc_scope_dyn_tasks[dti].spec_id, false, lval, target, built, arr, lvvar, what);
+                    }
+                    dti += 1;
+                }
+            }
             if ci.scope_ctrl != NO_ID && ci.scope_ctrl < g_tc_vars.len && (ci.flags & CF_SCOPE_OP) != 0 {
                 let snid = g_tc_vars[ci.scope_ctrl as i64].task_scope;
                 if snid != NO_ID && (g_tc_nflags[snid as i64] & TCNF_HAS_CINFO) != 0 {
@@ -5158,6 +5274,13 @@ recursive fn tc_bu_walk_rhs(nid: u32, lval: u32, target: u32, built: TcRoots, ar
                     while sti < sci.scope_tasks_len && !tc_stopped() {
                         tc_bu_check_callee(nid, g_tc_spec_ids[(sci.scope_tasks_off + sti) as i64], true, lval, target, built, arr, lvvar, what);
                         sti += 1;
+                    }
+                    var dti: i64 = 0;
+                    while dti < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+                        if g_tc_scope_dyn_tasks[dti].scope_nid == snid {
+                            tc_bu_check_callee(nid, g_tc_scope_dyn_tasks[dti].spec_id, true, lval, target, built, arr, lvvar, what);
+                        }
+                        dti += 1;
                     }
                 }
             }
@@ -5435,6 +5558,13 @@ recursive fn tc_trb_walk(nid: u32, target: u32, built: TcRoots, what: const u8[:
                     while sti < sci.scope_tasks_len && !tc_stopped() {
                         tc_trb_check_callee(nid, g_tc_spec_ids[(sci.scope_tasks_off + sti) as i64], target, built, what);
                         sti += 1;
+                    }
+                    var dti: i64 = 0;
+                    while dti < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+                        if g_tc_scope_dyn_tasks[dti].scope_nid == snid {
+                            tc_trb_check_callee(nid, g_tc_scope_dyn_tasks[dti].spec_id, target, built, what);
+                        }
+                        dti += 1;
                     }
                 }
             }

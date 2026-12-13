@@ -115,5 +115,30 @@ fn main() {
     sig1[sig1.len - 1] ^= 1;
     assert(!crypto::p256_verify_der(sec1[56..121], msg, sig1[..]));
 
+    // 8. P-256 edge scalars & complete-formula correctness (1*G, 2*G, (n-1)*G, reject 0 and n)
+    var sk_zero: u8[32] = [0; 32];
+    var sk_one: u8[32] = [0; 32];
+    sk_one[31] = 1;
+    var sk_n = unhex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+    var sk_nm1 = unhex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632550");
+    var pub_edge: u8[65] = [0; 65];
+    assert(!crypto::p256_public_from_secret(sk_zero[..], pub_edge[..]));
+    assert(!crypto::p256_public_from_secret(sk_n[..], pub_edge[..]));
+    assert(crypto::p256_public_from_secret(sk_one[..], pub_edge[..]));
+    // 1*G must equal standard NIST P-256 generator G
+    assert(to_hex(pub_edge[1..33])[..] == "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
+    assert(to_hex(pub_edge[33..65])[..] == "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    // (n-1)*G must equal -G = (Gx, p - Gy)
+    assert(crypto::p256_public_from_secret(sk_nm1[..], pub_edge[..]));
+    assert(to_hex(pub_edge[1..33])[..] == "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
+    assert(to_hex(pub_edge[33..65])[..] == "b01cbd1c01e58065711814b583f061e9d431cca994cea1313449bf97c840ae0a");
+
+    // 9. Verify AES-128 FIPS 197 Appendix B known-answer test vector
+    let fips_k = unhex("2b7e151628aed2a6abf7158809cf4f3c");
+    let fips_p = unhex("3243f6a8885a308d313198a2e0370734");
+    var fips_c: u8[16] = [0; 16];
+    assert(crypto::aes128_encrypt_block(fips_k[..], fips_p[..], fips_c[..]));
+    assert(to_hex(fips_c[..])[..] == "3925841d02dc09fbdc118597196a0b32");
+
     print("ok");
 }

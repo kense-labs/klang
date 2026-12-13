@@ -1341,9 +1341,15 @@ struct TcPendingTaskBox {
     dst_ty: u32 = NO_ID,
 }
 
+struct TcScopeDynTask {
+    scope_nid: u32 = NO_ID,
+    spec_id:   u32 = NO_ID,
+}
+
 var g_tc_task_boxes:      TcTaskBox[>..<]        = [];
 var g_tc_pending_tboxes:  TcPendingTaskBox[>..<] = [];
 var g_tc_erased_task_sp:  u32[>..<]              = [];
+var g_tc_scope_dyn_tasks: TcScopeDynTask[>..<]   = [];
 var g_tc_relstores:       TcRelStore[>..<]       = [];
 var g_tc_named_ret_uses:  TcNamedRetUse[>..<]    = [];
 var g_tc_dest_used:       u8[>..<]               = [];
@@ -1509,6 +1515,17 @@ fn tc_mark_tofloat(nid: u32, from_ty: u32, flt_ty: u32) {
     }
     g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_TOFLOAT;
     g_tc_tofloats.push(TcToFloat { nid: nid, from_ty: from_ty, flt_ty: flt_ty });
+}
+
+fn tc_record_scope_dyn_task(scope_nid: u32, spec_id: u32) {
+    if scope_nid == NO_ID || spec_id == NO_ID { return; }
+    var i: i64 = 0;
+    while i < g_tc_scope_dyn_tasks.len {
+        let e = g_tc_scope_dyn_tasks[i];
+        if e.scope_nid == scope_nid && e.spec_id == spec_id { return; }
+        i += 1;
+    }
+    g_tc_scope_dyn_tasks.push(TcScopeDynTask { scope_nid: scope_nid, spec_id: spec_id });
 }
 
 fn tc_mark_task_box(nid: u32, child_sp: u32, erased_sp: u32) {
@@ -1748,6 +1765,7 @@ fn tc_reset() {
     g_tc_task_boxes.clear();
     g_tc_pending_tboxes.clear();
     g_tc_erased_task_sp.clear();
+    g_tc_scope_dyn_tasks.clear();
     g_tc_has_task_resize_loans = false;
     g_tc_blob_bytes.clear();
     g_tc_blobs.clear();

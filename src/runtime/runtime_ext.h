@@ -442,10 +442,14 @@ static inline void k_secure_zero(sl_u8 buf) {
     for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
     __asm__ volatile("" : : "r"(p) : "memory");
+#elif defined(_MSC_VER)
+    _ReadWriteBarrier();
 #endif
 }
 
 #endif  /* K_RUNTIME_OBJECT */
+
+K_API uint8_t k_crypto_aes128_block_hw(sl_u8 rk, sl_u8 src, sl_u8 dst);
 
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);
 K_API uint64_t k_os_reader_open(sl_u8 path);

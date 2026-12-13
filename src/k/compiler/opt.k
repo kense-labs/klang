@@ -2587,10 +2587,21 @@ recursive fn opt_nonblock(nid: u32) -> u32 {
     if k == NK_CALL {
         let cd = g_ast_calls[n.b as i64];
         if opt_has_cinfo(nid) {
-            let ci = g_tc_calls[g_tc_naux[nid as i64] as i64];
+            let cid = g_tc_naux[nid as i64] as i64;
+            let ci = g_tc_calls[cid];
             if ci.scope_ctrl != NO_ID {
-                if (ci.flags & CF_SCOPE_WAIT) != 0 && cd.args_len > 0 {
-                    g_ast_node_ids[cd.args_off as i64] = opt_node(g_ast_node_ids[cd.args_off as i64]);
+                var ai: u32 = 0;
+                while ai < cd.args_len {
+                    let idx = (cd.args_off + ai) as i64;
+                    g_ast_node_ids[idx] = opt_in(nid, g_ast_node_ids[idx]);
+                    ai += 1;
+                }
+                if ci.fv_body != NO_ID {
+                    if g_ast_nodes[ci.fv_body as i64].kind == NK_BLOCK {
+                        opt_block(ci.fv_body);
+                    } else {
+                        g_tc_calls[cid].fv_body = opt_node(ci.fv_body);
+                    }
                 }
                 return nid;
             }

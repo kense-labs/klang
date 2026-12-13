@@ -40,7 +40,7 @@ typedef enum {
     K_TASK_STEP_WAITING
 } k_task_step;
 
-enum { K_TASK_WAKE_READY = 1, K_TASK_WAKE_CANCEL = 2 };
+enum { K_TASK_WAKE_READY = 1, K_TASK_WAKE_CANCEL = 2, K_TASK_WAKE_DIRECT = 4 };
 
 /* These two helpers may be called from other threads. A waker stays valid
    through task finish, or until a host stops its external signal senders. */
@@ -143,13 +143,20 @@ typedef struct k_task {
     const k_task_ops *ops;
     void *frame;
     k_task_scope *scope;
+    k_task_scope *wake_scope;
+    struct k_task *prev;
     struct k_task *next;
+    struct k_task *ready_next;
+    struct k_task *wake_next;
+    volatile long wake_queued;
     k_task_state state;
-    bool cancel_requested, parked;
+    bool cancel_requested, parked, in_ready;
 } k_task;
 
 struct k_task_scope {
     k_task *head, *tail;
+    k_task *ready_head, *ready_tail;
+    k_task * volatile wake_stack;
     size_t count, capacity;
     bool closing, driving;
     const k_task_wait_ops *wait;
@@ -414,10 +421,16 @@ static inline bool k_task_init(k_task *task, void *frame, const k_task_ops *ops)
         !ops || !ops->poll || !ops->drain) return false;
     task->ops = ops;
     task->frame = frame;
+    task->wake_scope = NULL;
+    task->prev = NULL;
     task->next = NULL;
+    task->ready_next = NULL;
+    task->wake_next = NULL;
+    task->wake_queued = 0;
     task->state = K_TASK_CREATED;
     task->cancel_requested = false;
     task->parked = false;
+    task->in_ready = false;
     return true;
 }
 
@@ -425,6 +438,8 @@ static inline bool k_task_init(k_task *task, void *frame, const k_task_ops *ops)
 static inline bool k_task_scope_init(k_task_scope *scope, size_t capacity) {
     if (scope->count || scope->driving || scope->event) return false;
     scope->head = scope->tail = NULL;
+    scope->ready_head = scope->ready_tail = NULL;
+    scope->wake_stack = NULL;
     scope->capacity = capacity;
     scope->closing = false;
     scope->wait = NULL;
@@ -473,18 +488,134 @@ static inline bool k_task_scope_release(k_task_scope *scope) {
     return true;
 }
 
+static inline void k_task_scope_ready_push(k_task_scope *scope, k_task *task) {
+    if (!scope || !task || task->in_ready || task->scope != scope) return;
+    task->in_ready = true;
+    task->ready_next = NULL;
+    if (scope->ready_tail) scope->ready_tail->ready_next = task;
+    else scope->ready_head = task;
+    scope->ready_tail = task;
+}
+
+static inline k_task *k_task_scope_ready_pop(k_task_scope *scope) {
+    k_task *task = scope->ready_head;
+    if (!task) return NULL;
+    scope->ready_head = task->ready_next;
+    if (!scope->ready_head) scope->ready_tail = NULL;
+    task->ready_next = NULL;
+    task->in_ready = false;
+    return task;
+}
+
 static inline void k_task_scope_append(k_task_scope *scope, k_task *task) {
+    task->prev = scope->tail;
     task->next = NULL;
     if (scope->tail) scope->tail->next = task;
     else scope->head = task;
     scope->tail = task;
 }
 
+static inline void k_task_scope_unlink(k_task_scope *scope, k_task *task) {
+    if (task->prev) task->prev->next = task->next;
+    else scope->head = task->next;
+    if (task->next) task->next->prev = task->prev;
+    else scope->tail = task->prev;
+    task->prev = NULL;
+    task->next = NULL;
+}
+
+#if !defined(__TINYC__) && !defined(__wasi__) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER))
+#define K_TASK_DIRECT_WAKER 1
+static inline long k_task_atomic_xchg_long(volatile long *p, long v) {
+#if defined(_MSC_VER)
+    return InterlockedExchange(p, v);
+#else
+    return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
+#endif
+}
+static inline k_task *k_task_atomic_load_ptr(k_task * volatile *p) {
+#if defined(_MSC_VER)
+    return (k_task *)InterlockedCompareExchangePointer((void * volatile *)p, NULL, NULL);
+#else
+    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#endif
+}
+static inline k_task *k_task_atomic_xchg_ptr(k_task * volatile *p, k_task *v) {
+#if defined(_MSC_VER)
+    return (k_task *)InterlockedExchangePointer((void * volatile *)p, (void *)v);
+#else
+    return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
+#endif
+}
+static inline bool k_task_atomic_cas_ptr(k_task * volatile *p, k_task **expected, k_task *desired) {
+#if defined(_MSC_VER)
+    k_task *prev = (k_task *)InterlockedCompareExchangePointer((void * volatile *)p, (void *)desired, (void *)*expected);
+    if (prev == *expected) return true;
+    *expected = prev;
+    return false;
+#else
+    return __atomic_compare_exchange_n(p, expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+#endif
+}
+static void k_task_directed_signal(void *ctx, uint32_t flags) {
+    k_task *task = (k_task *)ctx;
+    k_task_scope *scope = task ? task->wake_scope : NULL;
+    if (!scope || !scope->wait || !scope->event) return;
+    if (flags & K_TASK_WAKE_READY) {
+        if (k_task_atomic_xchg_long(&task->wake_queued, 1) == 0) {
+            k_task *old_head = k_task_atomic_load_ptr(&scope->wake_stack);
+            for (;;) {
+                task->wake_next = old_head;
+                if (k_task_atomic_cas_ptr(&scope->wake_stack, &old_head, task)) break;
+            }
+        }
+    }
+    scope->wait->signal(scope->event, (flags & K_TASK_WAKE_CANCEL) | K_TASK_WAKE_DIRECT);
+}
+static inline void k_task_scope_drain_wakes(k_task_scope *scope) {
+    if (!k_task_atomic_load_ptr(&scope->wake_stack)) return;
+    k_task *rev = k_task_atomic_xchg_ptr(&scope->wake_stack, NULL);
+    /* Reverse LIFO wake stack so tasks resume in FIFO wake order. */
+    k_task *list = NULL;
+    while (rev) {
+        k_task *next = rev->wake_next;
+        rev->wake_next = list;
+        list = rev;
+        rev = next;
+    }
+    while (list) {
+        k_task *t = list;
+        list = t->wake_next;
+        t->wake_next = NULL;
+        k_task_atomic_xchg_long(&t->wake_queued, 0);
+        if (t->scope == scope && !k_task_terminal(t->state)) {
+            t->parked = false;
+            k_task_scope_ready_push(scope, t);
+        }
+    }
+}
+static inline k_task_waker k_task_for_waker(k_task_scope *scope, k_task *task) {
+    k_task_waker sw = k_task_scope_waker(scope);
+    if (!sw.signal) return sw;
+    k_task_waker w = { task, k_task_directed_signal };
+    return w;
+}
+#else
+#define K_TASK_DIRECT_WAKER 0
+static inline void k_task_scope_drain_wakes(k_task_scope *scope) { (void)scope; }
+static inline k_task_waker k_task_for_waker(k_task_scope *scope, k_task *task) {
+    (void)task;
+    return k_task_scope_waker(scope);
+}
+#endif
+
 static inline bool k_task_scope_submit(k_task_scope *scope, k_task *task) {
     if (scope->closing || scope->count == scope->capacity || task->scope ||
         task->state != K_TASK_CREATED) return false;
     task->scope = scope;
+    task->wake_scope = scope;
     k_task_scope_append(scope, task);
+    k_task_scope_ready_push(scope, task);
     ++scope->count;
     return true;
 }
@@ -496,6 +627,7 @@ static inline void k_task_cancel(k_task *task) {
     if (task->state != K_TASK_EMPTY && !k_task_terminal(task->state) && !task->cancel_requested) {
         task->cancel_requested = true;
         task->parked = false;
+        if (task->scope) k_task_scope_ready_push(task->scope, task);
     }
 }
 
@@ -529,20 +661,24 @@ static inline k_task_state k_task_advance(k_task *task) {
 }
 
 static inline void k_task_scope_signals(k_task_scope *scope, uint32_t flags) {
+    k_task_scope_drain_wakes(scope);
     if (flags & K_TASK_WAKE_CANCEL) k_task_scope_shutdown(scope);
-    if (flags & K_TASK_WAKE_READY)
-        for (k_task *task = scope->head; task; task = task->next) task->parked = false;
+    if (flags & K_TASK_WAKE_READY) {
+        for (k_task *task = scope->head; task; task = task->next) {
+            task->parked = false;
+            k_task_scope_ready_push(scope, task);
+        }
+    }
 }
 
 static inline k_task_step k_task_scope_run_ready(k_task_scope *scope) {
-    k_task *task = scope->head;
-    if (!task) return K_TASK_STEP_IDLE;
-    for (size_t remaining = scope->count; task->parked && remaining > 1; --remaining) {
-        scope->head = task->next;
-        k_task_scope_append(scope, task);
-        task = scope->head;
+    if (!scope->count) return K_TASK_STEP_IDLE;
+    k_task_scope_drain_wakes(scope);
+    k_task *task = NULL;
+    while ((task = k_task_scope_ready_pop(scope)) != NULL) {
+        if (!task->parked || task->cancel_requested) break;
     }
-    if (task->parked) return K_TASK_STEP_WAITING;
+    if (!task) return K_TASK_STEP_WAITING;
     scope->driving = true;
 #if K_NEED_TASK_RESIZE_LOANS
     k_task_drive drive = { task, k_task_current_drive };
@@ -556,21 +692,23 @@ static inline k_task_step k_task_scope_run_ready(k_task_scope *scope) {
         (!task->cancel_requested || st == K_TASK_DRAINING)) {
         k_task_waker probe = { NULL, NULL };
         if (scope->event || task->ops->arm(task->frame, &probe)) {
-            k_task_waker waker = k_task_scope_waker(scope);
+            k_task_waker waker = k_task_for_waker(scope, task);
             if (waker.signal) task->parked = task->ops->arm(task->frame, &waker);
         }
     }
-    scope->head = task->next;
-    if (!scope->head) scope->tail = NULL;
     if (terminal) {
         void (*finish_fn)(void *, k_task_state, bool) = task->ops->finish;
         void *frame = task->frame;
+        k_task_scope_unlink(scope, task);
         task->scope = NULL;
-        task->next = NULL;
         --scope->count;
         if (finish_fn) finish_fn(frame, st, started);
+        k_task_scope_drain_wakes(scope);
+    } else if (!task->parked) {
+        k_task_scope_ready_push(scope, task);
     } else {
-        k_task_scope_append(scope, task);
+        /* Re-drain in case a directed wake raced during arm() before task->parked was set. */
+        k_task_scope_drain_wakes(scope);
     }
 #if K_NEED_TASK_RESIZE_LOANS
     k_task_current_drive = drive.parent;
@@ -654,6 +792,7 @@ static inline bool k_task_drain_local(void *frame) {
 typedef struct k_task_dyn {
     k_task task;
     k_erased_task_hdr *box;
+    k_task_scope *owner_scope;
     int64_t sp;
     const void *at;
 } k_task_dyn;
@@ -683,6 +822,7 @@ static inline void k_task_dyn_finish(void *frame, k_task_state terminal, bool st
     if (d->box && d->box->vt && d->box->vt->finish)
         d->box->vt->finish(d->box, terminal, started, d->sp, d->at);
     d->box = NULL;
+    if (d->owner_scope) k_task_scope_drain_wakes(d->owner_scope);
     free(d);
 }
 
@@ -712,6 +852,7 @@ static inline bool k_task_scope_spawn(k_task_scope *scope, uint64_t token,
         return false;
     }
     d->box = (k_erased_task_hdr *)(uintptr_t)token;
+    d->owner_scope = scope;
     d->sp = sp;
     d->at = at;
     if (scope->count >= scope->capacity) {
