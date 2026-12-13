@@ -1192,7 +1192,16 @@ fn opt_promote_cycle_inline() {
                 let f = g_ast_fns[sp.fn_id as i64];
                 let info = g_opt_info[si];
                 let cinfo = g_opt_info[caller as i64];
-                if (f.flags & (FNF_EXTERN | FNF_EXPORT | FNF_THREAD | FNF_SIMD)) == 0 &&
+                var small_ret = sp.rets_len == 0;
+                if sp.rets_len == 1 {
+                    let rt = g_tc_type_ids[sp.rets_off as i64];
+                    if rt != NO_ID {
+                        let rk = g_ast_types[rt as i64].kind;
+                        small_ret = rk == TY_INT || rk == TY_FLT || rk == TY_BOOL ||
+                                    rk == TY_REF || rk == TY_VOID;
+                    }
+                }
+                if small_ret && (f.flags & (FNF_EXTERN | FNF_EXPORT | FNF_THREAD | FNF_SIMD)) == 0 &&
                    (f.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE)) == 0 &&
                    info.nodecount > 0 && info.nodecount <= 80 && cinfo.nodecount <= 160 {
                     g_tc_specs[si].flags = g_tc_specs[si].flags | SPF_CINLINE;

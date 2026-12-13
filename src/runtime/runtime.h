@@ -191,9 +191,9 @@ typedef double k_f64 K_ALIGN1;
 #endif
 /* Inlined at every call: the byte search's helpers (runtime_impl.h), and a
    function K wanted to inline but could not (FnSpec::cinline). */
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__) && defined(__OPTIMIZE__)
 #define K_INLINE __attribute__((always_inline)) inline
-#elif defined(_MSC_VER)
+#elif defined(_MSC_VER) && !defined(_DEBUG)
 #define K_INLINE __forceinline
 #else
 #define K_INLINE inline
