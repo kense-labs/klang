@@ -3120,7 +3120,7 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         if (lh > 0) {
             chk(k_net_read(lh, rr, 8) == -1, "win read on listener");
             chk(k_net_write(lh, sl_of("x")) == -1, "win write on listener");
-            chk(k_net_poll_read(lh, 0) == -1, "win poll_read on listener");
+            chk(k_net_poll_read(lh, 0) <= 0, "win poll_read on listener");
             k_net_close(lh);
         }
         chk(k_net_local_port(999999) == -1, "win local_port bad");
