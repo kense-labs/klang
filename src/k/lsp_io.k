@@ -32,11 +32,13 @@ var g_lsp_cancelled:      u64 = 0;
 var g_lsp_cancel_atomics: u64 = 0;
 
 // Dynamic compiler extension state (e.g. libk_cordis_ext when -DK_ENABLE_CORDIS=ON).
-var g_lsp_ext_probed: bool = false;
-var g_lsp_ext_fn:     u64  = 0;
+var g_lsp_ext_probed:  bool = false;
+var g_lsp_ext_fn:      u64  = 0;
+var g_lsp_ext_free_fn: u64  = 0;
 
 extern ptr fn c_lsp_ext_dispatch(fp: u64, ctx: u64, op: i64, a_ptr: u64, a_len: u64,
                                  b_ptr: u64, b_len: u64, rep_ptr_out: u64, rep_len_out: u64) -> i64;
+extern ptr fn c_lsp_ext_free(fp: u64, p: u64);
 
 fn lsp_io_init() {
     if g_lsp_io_mu != 0 { return; }
@@ -396,7 +398,10 @@ fn lsp_io_probe_ext() {
     }
     if h == 0 { return; }
     let sym = ffi::dlsym(h, "k_cordis_ext_dispatch");
-    if sym != 0 { g_lsp_ext_fn = sym; }
+    if sym != 0 {
+        g_lsp_ext_fn = sym;
+        g_lsp_ext_free_fn = ffi::dlsym(h, "k_cordis_ext_free");
+    }
 }
 
 fn lsp_io_ext_call(op: i64, a: const u8[:], b: const u8[:], reply_out: u8[>..]&) -> i64 {
@@ -416,7 +421,7 @@ fn lsp_io_ext_call(op: i64, a: const u8[:], b: const u8[:], reply_out: u8[>..]&)
     ffi::free(slots);
     if rep_p != 0 {
         if rep_n > 0 { let _ = ffi::bytes(rep_p, rep_n, reply_out); }
-        ffi::free(rep_p);
+        if g_lsp_ext_free_fn != 0 { c_lsp_ext_free(g_lsp_ext_free_fn, rep_p); }
     }
     rc
 }

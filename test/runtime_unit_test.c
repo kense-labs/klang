@@ -2000,10 +2000,32 @@ static void test_runtime_win32(void) {
         chk(l_any > 0, "win listen empty host");
         k_net_close(l_any);
         const char *long_host = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        int64_t l_long = k_net_listen_tcp(sl_of(long_host), 0);
-        chk(l_long > 0, "win listen >64 host");
-        k_net_close(l_long);
+        chk(k_net_listen_tcp(sl_of(long_host), 0) == -1, "win listen unresolvable host");
+        char over256[260];
+        memset(over256, 'a', 258);
+        over256[258] = 0;
+        chk(k_net_listen_tcp(sl_of(over256), 0) == -1, "win listen >=256 host");
+        chk(k_net_bind_udp(sl_of(over256), 0) == -1, "win bind_udp >=256 host");
         chk(k_net_listen_tcp(sl_of("203.0.113.1"), 0) == -1, "win listen unbindable ip");
+        /* IPv6 loopback + blocking connect (timeout_ms==0) + addr/options coverage */
+        int64_t l6 = k_net_listen_tcp(sl_of("::1"), 0);
+        if (l6 > 0) {
+            int32_t p6 = k_net_local_port(l6);
+            chk(p6 > 0, "win ipv6 local_port");
+            int64_t c6 = k_net_connect_tcp(sl_of("::1"), p6, 0);
+            int64_t s6 = k_net_accept(l6, 2000);
+            chk(c6 > 0 && s6 > 0, "win ipv6 loopback pair");
+            int32_t lp6 = 0, pp6 = 0;
+            rb = tb_reset(&tb);
+            chk(k_net_local_addr(c6, rb, &lp6) == 1 && lp6 > 0, "win ipv6 local_addr");
+            rb = tb_reset(&tb);
+            chk(k_net_peer_addr(c6, rb, &pp6) == 1 && pp6 == p6, "win ipv6 peer_addr");
+            chk(k_net_set_nodelay(c6, 1) == 1, "win ipv6 set_nodelay");
+            chk(k_net_set_reuseport(l6, 1) == 0, "win set_reuseport unsupported");
+            k_net_close(c6);
+            k_net_close(s6);
+            k_net_close(l6);
+        }
 
         k_rt_fi_tag = "rt.os.local_ip_fail";
         rb = tb_reset(&tb);

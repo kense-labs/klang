@@ -10,6 +10,9 @@ extern ptr fn call_dispatch(fp: u64, ctx: u64, op: i64,
                             a_ptr: u64, a_len: i64,
                             b_ptr: u64, b_len: i64,
                             rep_out: u64, rep_len_out: u64) -> i64;
+extern ptr fn call_ext_free(fp: u64, p: u64);
+
+var g_ext_free_fp: u64 = 0;
 
 fn check(cond: bool, msg: const u8[:]) {
     if !cond {
@@ -41,7 +44,7 @@ fn dispatch(fp: u64, op: i64, a: const u8[:], b: const u8[:], rep: u8[>..]&) -> 
     let n = ffi::load_u64(rl);
     if p != 0 {
         if n > 0 { let _ = ffi::bytes(p, n as! i64, rep); }
-        ffi::free(p);
+        if g_ext_free_fp != 0 { call_ext_free(g_ext_free_fp, p); }
     }
     rc
 }
@@ -92,6 +95,8 @@ fn main() {
     defer ffi::dlclose(h);
     let fp = ffi::dlsym(h, "k_cordis_ext_dispatch");
     check(fp != 0, "missing k_cordis_ext_dispatch");
+    g_ext_free_fp = ffi::dlsym(h, "k_cordis_ext_free");
+    check(g_ext_free_fp != 0, "missing k_cordis_ext_free");
 
     // Write manifest v1
     let manifest = str(workdir, "/cordis-test.json");

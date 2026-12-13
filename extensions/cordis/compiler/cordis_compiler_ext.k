@@ -368,6 +368,10 @@ fn cmp_reset() {
 
 // ---- Main C-ABI extension dispatcher (`k_cordis_ext_dispatch`) --------------
 
+export raw "k_cordis_ext_free" fn cordis_ext_free(p: u64) {
+    ffi::free(p);
+}
+
 export raw "k_cordis_ext_dispatch" fn cordis_ext_dispatch(
     ctx:       u64, op: i64,
     a_ptr:     u64, a_len: i64,
