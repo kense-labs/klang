@@ -4,7 +4,14 @@
 
 > 本目录规则（[rules.md](rules.md)）尚未获人工冻结确认，按探索性候选规则归档。
 
-## 16 项基准统一现状（48/48 平台-基准项全部领先原 Rust）
+## 单提交三平台 16 项端到端统一验证（最新）
+
+在新增纯 K Windows MSVC-ABI Clang 动态 UCRT 优化（[win-clang-dll-crt](../../win-clang-dll-crt/README.md)，`-fms-runtime-lib=dll`）后，已使用同一提交、三平台自举逐字节一致的纯 K 编译器完成完整的单提交三平台 16 项端到端复测（6,495 条原始样本，0 条 `>= 1s`），详见 **[pure-k-e2e/README.md](../pure-k-e2e/README.md)**：
+
+- **对全部 16 项原 Rust**：**48/48 平台单元全部领先且 48/48 项 95% 区间下界严格 `> 1.0`**；`blur`（2.53% 跨度）、`sexp`（3.32%）、`strlist`（3.36%）、`respond`（5.85%）、`scene`（7.16%）、`calc`（7.83%）共 **6/16** 项通过最严格跨平台 `<= 10%` 跨度门槛。
+- **对 6 项同算法最优化安全 Rust**：**16/18 平台单元领先**（macOS **6/6**、Windows 4090 **6/6**、Linux 默认 GCC 15.2 **4/6**）；`sexp` 全过（5.87% 跨度），`particles` 三平台中位数全胜（4.37% 跨度），`push` 与 `lru` 三平台中位数全胜。
+
+## 16 项基准历史分批汇总（48/48 平台-基准项全部领先原 Rust）
 
 验收门槛沿用 [platforms/rules.md](../rules.md)：三平台全部 `Rust/K >= 1.0`、三平台 95% 配对重采样区间均不含 `1.0`（`lower95 > 1.0`）、且跨平台比值跨度 `max/min - 1 <= 10%`。
 
@@ -57,11 +64,19 @@ k --jit --stdlib stdlib bench/diagnostics/verify_0ac0f59.k -- --matrix-platforms
   verification/platforms/6d57c58/macos verification/platforms/6d57c58/linux verification/platforms/6d57c58/windows
 
 # 4. 本轮新增纯 K 形式化验证与检查器
+z3 verification/win-clang-dll-crt/select.smt2
+k --jit --stdlib stdlib verification/win-clang-dll-crt/check.k
 z3 verification/gcc-trapping-math/select.smt2
 k --jit --stdlib stdlib verification/gcc-trapping-math/check.k
 z3 verification/push-clean/batches.smt2
 z3 verification/clang-float-vec/fused_sum.smt2
 z3 verification/graph-msbfs/u32_bounds.smt2
+
+# 5. 单提交三平台 16 项端到端统一重放（预期退出码 1）
+k --jit --stdlib stdlib verification/platforms/pure-k-e2e/check.k -- \
+  verification/platforms/pure-k-e2e/macos \
+  verification/platforms/pure-k-e2e/linux \
+  verification/platforms/pure-k-e2e/windows
 ```
 
 验证记录：

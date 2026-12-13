@@ -126,10 +126,10 @@ fn main() {
     let ne = V * DEG;
     for v in V { seen.push(0); }
     let zero = 0 as Vertex;
-    for e in ne + 1 { out.push(zero); }
+    out.resize(ne + 1, zero);
     let no_edges: EdgeEnd = 0;
     var start: EdgeEnd[>..] = [];
-    for v in V + 1 { start.push(no_edges); }
+    start.resize(V + 1, no_edges);
     let start_s = start[..];
     let out_s = out[..];
     let initial: u64 = 12345;
