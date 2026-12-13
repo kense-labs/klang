@@ -13,24 +13,31 @@ fn matrix_names() -> (const u8[:])[14] {
             "fat_interp_box.rs.exe", "thin_interp_box.rs.exe"];
 }
 
+fn interp_names() -> (const u8[:])[6] {
+    return ["../bits/reduce.exe", "K_interp.k.exe", "fat_interp_arena.rs.exe",
+            "thin_interp_arena.rs.exe", "fat_interp_box.rs.exe", "thin_interp_box.rs.exe"];
+}
+
 fn main() {
     let av = args();
-    if av.len == 3 && (av[1] == "--check-matrix" || av[1] == "--group-matrix") {
-        summarize(av[2], av[1] == "--group-matrix");
+    if av.len == 3 && (av[1] == "--check-matrix" || av[1] == "--check-interp" || av[1] == "--group-matrix") {
+        summarize(av[2], av[1] == "--group-matrix", av[1] == "--check-interp");
         return;
     }
-    let matrix = av.len == 4 && av[3] == "--matrix";
+    let interp = av.len == 4 && av[3] == "--interp";
+    let matrix = interp || (av.len == 4 && av[3] == "--matrix");
     if (av.len != 3 && !matrix) || is_dir(av[2]) || file_exists(av[2]) || !make_dir(av[2]) { exit(2); }
     let original = ["K_blur_four.k.exe", "fat_blur_four.rs.exe", "thin_blur_four.rs.exe"];
     let all_names = matrix_names();
-    let names = if matrix { all_names[..] } else { original[..] };
+    let variants = interp_names();
+    let names = if interp { variants[..] } else if matrix { all_names[..] } else { original[..] };
     let rounds = if matrix { names.len } else { 6 };
     print("round,slot,program,spawn_ns,ready_ns,total_ns");
     for round in rounds {
         for slot in names.len {
             let id = (slot + round) % names.len;
             let name = names[id];
-            let expected = if id < 9 { "2048\n502239988\n" } else { "294997\n950682\n" };
+            let expected = if !interp && id < 9 { "2048\n502239988\n" } else { "294997\n950682\n" };
             var cmd: u8[>..] = [];
             cmd.append(av[1]); cmd.push('/'); cmd.append(name); cmd.push(0);
             var path: u8[>..] = [];
@@ -59,7 +66,7 @@ fn main() {
     }
 }
 
-// Replay only the 14-program rotation. The capture process must also exit
+// Replay the complete rotation. The capture process must also exit
 // successfully. No timing is removed from the end-to-end measurements.
 fn number(s: const u8[:]) -> i64 {
     let n, ok = parse_int(s);
@@ -73,8 +80,10 @@ fn median(values: i64[:]) -> f64 {
     return values[mid-1] * 0.5 + values[mid] * 0.5;
 }
 
-fn summarize(path: const u8[:], grouped: bool) {
-    let names = matrix_names();
+fn summarize(path: const u8[:], grouped: bool, interp: bool) {
+    let all_names = matrix_names();
+    let variants = interp_names();
+    let names = if interp { variants[..] } else { all_names[..] };
     let n = names.len;
     var data: u8[>..] = [];
     if !read_file(path, data) { exit(2); }
