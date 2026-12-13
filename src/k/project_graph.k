@@ -17,7 +17,7 @@ struct KpEdge { parent: i64, child: i64, dev: bool, rule: u8[..255] = "" }
 struct KpChoice { index: i64 = 0, count: i64 = 0 }
 struct KpTag { version: u8[..255] = "", commit: u8[..40] = "", peeled: bool = false, prefixed: bool = false }
 struct KpMode { offline: bool = false, refresh: bool = false, write: bool = false, strict: bool = false,
-                test: bool = false, vendor: bool = false, tree: bool = false }
+                test: bool = false, vendor: bool = false, tree: bool = false, lsp: bool = false }
 fn kp_fail(err: u8[>..]&, msg: const u8[:]) -> bool { err.append(msg); return false; }
 fn kp_join(root: const u8[:], name: const u8[:]) -> u8[>..] {
     var path: u8[>..] = []; fs_join_path(root, name, path); return path;
@@ -255,7 +255,7 @@ fn kp_graph(base: const u8[:], lock: const u8[:], mode: KpMode, nodes: KpNode[>.
                 while choices.len <= id { choices.push(KpChoice { .. }); }
                 if !d.local {
                     if !kp_checkout(base, d, n, lock, mode, choices[id], err) { return false; }
-                } else {
+                } else if !mode.lsp {
                     var digest = str(""); if !kp_content(n.path, "", digest, err) { return false; } n.digest = digest[..];
                 }
                 let manifest = kp_join(n.path, "k.kcl");
@@ -344,7 +344,7 @@ fn kp_resolve(project: const u8[:], mode: KpMode, nodes: KpNode[>..<]&, err: u8[
     let path = kp_join(base, "k.lock"); var old = str("");
     let exists = stat_kind(path, false) != 0;
     if exists && (stat_kind(path, false) != 1 || !read_file(path, old) || !kp_intact(old)) {
-        return kp_fail(err, "invalid or unreadable k.lock"); }
+        if mode.lsp { old.clear(); } else { return kp_fail(err, "invalid or unreadable k.lock"); } }
     if !exists && mode.strict { return kp_fail(err, "missing k.lock; run k lock"); }
     if mode.offline && mode.refresh { return kp_fail(err, "cannot refresh Git refs offline"); }
     var choices: KpChoice[>..<] = []; var edges: KpEdge[>..<] = [];
@@ -356,22 +356,24 @@ fn kp_resolve(project: const u8[:], mode: KpMode, nodes: KpNode[>..<]&, err: u8[
         if attempts >= 4096 { return kp_fail(err, "; dependency search limit reached"); }
         if mode.strict || !kp_next(choices) { return false; }
     }
-    var next = str(""); kp_encode(base, nodes, edges, next);
-    if (mode.strict || (!mode.write && exists)) && old[..] != next[..] {
-        return kp_fail(err, "k.lock differs from project inputs; run k lock"); }
-    if mode.write && old[..] != next[..] {
-        // Re-read all roots after possible network waits before publishing.
-        var unchanged = true;
-        for n in nodes { if n.is_root {
-            let manifest = kp_join(n.path, "k.kcl"); var text = str(""); var hash = str("");
-            if !read_file(manifest, text) { return kp_fail(err, "workspace changed during resolution"); }
-            sh_sha256_hex(text, hash); if hash[..] != n.digest[..] { unchanged = false; }
-        } else {
-            var hash = str(""); if !kp_content(n.path, "", hash, err) { return false; }
-            if hash[..] != n.digest[..] { unchanged = false; }
-        } }
-        if !kp_can_publish(valid, unchanged, mode) { return kp_fail(err, "workspace changed during resolution"); }
-        if !write_file_atomic(path, next) { return kp_fail(err, "cannot atomically replace k.lock"); }
+    if !mode.lsp {
+        var next = str(""); kp_encode(base, nodes, edges, next);
+        if (mode.strict || (!mode.write && exists)) && old[..] != next[..] {
+            return kp_fail(err, "k.lock differs from project inputs; run k lock"); }
+        if mode.write && old[..] != next[..] {
+            // Re-read all roots after possible network waits before publishing.
+            var unchanged = true;
+            for n in nodes { if n.is_root {
+                let manifest = kp_join(n.path, "k.kcl"); var text = str(""); var hash = str("");
+                if !read_file(manifest, text) { return kp_fail(err, "workspace changed during resolution"); }
+                sh_sha256_hex(text, hash); if hash[..] != n.digest[..] { unchanged = false; }
+            } else {
+                var hash = str(""); if !kp_content(n.path, "", hash, err) { return false; }
+                if hash[..] != n.digest[..] { unchanged = false; }
+            } }
+            if !kp_can_publish(valid, unchanged, mode) { return kp_fail(err, "workspace changed during resolution"); }
+            if !write_file_atomic(path, next) { return kp_fail(err, "cannot atomically replace k.lock"); }
+        }
     }
     kp_expose(nodes, edges, project, mode.test);
     if mode.vendor { for j in nodes.len { if nodes[j].commit.len > 0 && !kp_vendor(base, nodes[j], err) { return false; } } }

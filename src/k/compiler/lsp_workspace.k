@@ -22,6 +22,8 @@ import lsp_rpc;
 import lsp_features;
 import format;
 import diff;
+import packages;
+import project_graph;
 
 const LSP_DEBOUNCE_MS: i64 = 150;
 
@@ -886,6 +888,38 @@ fn lsp_ws_send_refresh(method: const u8[:]) {
 // Root Analysis Pipeline (100% Pure-K Compiler + Snapshot Finalization)
 // ============================================================================
 
+fn lsp_ws_build_sdirs(root_path: const u8[:], out: u8[>..]&) {
+    out.clear();
+    out.append(g_lw_stdlib_nul[..]);
+    if out.len > 0 && out[out.len - 1] != 0 { out.push(0); }
+    let rdir = prog_dir_of(root_path);
+    var project: u8[>..] = [];
+    if !kp_discover(if rdir.len == 0 { "." } else { rdir }, project) { return; }
+    var nodes: KpNode[>..<] = [];
+    var err: u8[>..] = [];
+    let mode = KpMode { offline: true, test: true, lsp: true, .. };
+    if kp_resolve(project[..], mode, nodes, err) {
+        for n in nodes {
+            if !n.visible || n.path[..] == project[..] { continue; }
+            var dir: u8[>..] = [];
+            sh_pkg_dir(n.path[..], dir);
+            if n.name.len > 0 && dir.len > 0 {
+                out.push(1);
+                out.append(n.name[..]);
+                out.push(2);
+                out.append(dir[..]);
+                out.push(0);
+            }
+        }
+    }
+    var pdir: u8[>..] = [];
+    sh_pkg_dir(project[..], pdir);
+    if pdir.len > 0 && !sh_bytes_eq(pdir[..], rdir) {
+        out.append(pdir[..]);
+        out.push(0);
+    }
+}
+
 fn lsp_ws_analyze_root(ri: i64, cancellable: bool) {
     if ri < 0 || ri >= g_lw_roots.len { return; }
     let rid = g_lw_roots[ri].id;
@@ -911,7 +945,9 @@ fn lsp_ws_analyze_root(ri: i64, cancellable: bool) {
     g_tc_exemplars = true;
     lsp_host_set_cancel_active(if cancellable { 1 } else { 0 });
 
-    let load_errs = comp_load_program_fs_ov(rpath[..], g_lw_stdlib_nul[..], "", false);
+    var sdirs: u8[>..] = [];
+    lsp_ws_build_sdirs(rpath[..], sdirs);
+    let load_errs = comp_load_program_fs_ov(rpath[..], sdirs[..], "", false);
     var parsed = false;
     if load_errs == 0 || g_prog_files.len > 0 {
         if ast_error_count() == 0 { let _ = comp_lower_async_all(); }
