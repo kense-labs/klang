@@ -52,16 +52,22 @@ control planes to cloud inference gateways and freestanding targets.
   Safe Rust ([3-platform evidence](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)).
 - **Formal Verification & 99% Coverage Gate**: Compiler passes, bounds-check
   soundness, 64×64→128 arithmetic, UTC calendar bijection, constant-time
-  primitives, and dynamic `task_scope` memory safety are formally checked with
-  **Z3** and **CBMC** (with planted-mutant validation), alongside a **99.07%**
+  AES/U256/low-S & RFC 6125 hostname rules, dynamic `task_scope` memory safety,
+  and the shared-FD `kqueue`/`epoll` OS event-loop reactor are formally checked
+  with **TLA+ (TLC)**, **Z3**, and **CBMC** (with planted-mutant validation),
+  alongside **ThreadSanitizer / ASan+UBSan+LSan** checks and a **99.07%**
   merged 4-OS LLVM line-coverage gate.
-- **Production Zero-Dependency Systems Stdlib**: Ships pure-K async/sync TCP &
-  UDP (`TCP_NODELAY` on by default, `SO_REUSEPORT`), pure-K UTC / RFC 3339 /
-  ASN.1 calendar (`time`), hardware-inlined 128-bit & constant-time crypto
-  intrinsics, SIMD Base64/Base64URL/Hex, zero-OpenSSL pure-K `crypto`
-  (SHA-256, HMAC, HKDF, ChaCha20-Poly1305, AES-128-GCM, X25519, ECDSA P-256)
-  and **RFC 8446 TLS 1.3 + mTLS** (`tls`), plus dynamic `task_scope.spawn` with
-  concurrency caps and zero-poll signal cancellation (`os::wait_cancel_async`).
+- **Production Zero-Dependency Systems Stdlib & OS Reactor**: Ships a
+  single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free
+  $O(1)$ directed Wakers, sync/async TCP & UDP (`TCP_NODELAY` on by default,
+  `SO_REUSEPORT`), pure-K UTC / RFC 3339 / ASN.1 calendar (`time`),
+  hardware-inlined 128-bit & constant-time crypto intrinsics, SIMD
+  Base64/Base64URL/Hex, hardened zero-OpenSSL pure-K `crypto` (constant-time
+  1.003× ECDSA P-256, hardware ARMv8 CE / x86-64 AES-NI + constant-time
+  algebraic $GF(2^8)$ AES-128-GCM, ChaCha20-Poly1305, X25519, SHA-256/HMAC/HKDF)
+  and **hardened RFC 8446 TLS 1.3 + mTLS** (`tls` with full X.509v3 SAN/chain/RFC 6125
+  validation and bidirectional `KeyUpdate`), plus dynamic `task_scope.spawn`
+  with concurrency caps and zero-poll signal cancellation (`os::wait_cancel_async`).
 
 ## Core architecture
 
@@ -245,11 +251,11 @@ build inputs described by `.build` files.
 
 ## Project status
 
-The latest stable release is **[`v0.5.0`](https://github.com/kense-labs/klang/releases/tag/v0.5.0)**
+The latest stable release is **[`v0.5.1`](https://github.com/kense-labs/klang/releases/tag/v0.5.1)**
 ([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
 for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
 
-`v0.5.0` completes K's production systems & network standard library (`stdlib/net.k` sync/async UDP + `TCP_NODELAY` default-on eliminating Linux 40 ms Delayed ACK spikes by **334×**, `stdlib/time.k` pure-K UTC/RFC 3339/ASN.1, hardware 64×64→128-bit & constant-time crypto intrinsics accelerating pure-K X25519 by **7.1×–15.7×** and ECDSA P-256 by **3.3×–6.1×**, `stdlib/os.k` recursive FS + `SIGHUP` reload + zero-poll `wait_cancel_async` + `os::` aliases, SIMD `base64url` & `hex`, zero-OpenSSL pure-K `stdlib/crypto.k` & `stdlib/tls.k` RFC 8446 TLS 1.3 + mTLS), dynamic `task_scope.spawn(task[, max_concurrent])` and read-only fixed-layout `const T&` borrows across `await`, declarative `k task` project workflows & `k.kcl` LSP resolution, and **Z3 + CBMC formal proofs** alongside a verified 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2) and zero C++ across the entire repository.
+`v0.5.1` builds on `v0.5.0`'s zero-dependency systems & network standard library with first-principles security, cryptography, compiler soundness, and async runtime upgrades: **constant-time ECDSA P-256** (Renes-Costello-Batina complete formulas + 4-bit fixed window, cutting Minerva timing variance from **3.36× to 1.003×** and accelerating signing by **~2.9×**) plus **ARMv8 Crypto CE & x86-64 AES-NI** hardware AES with a branchless algebraic $GF(2^8)$ fallback; **hardened X.509v3 & RFC 8446 TLS 1.3** (SAN/IPv4/RFC 6125 wildcard verification, ≤8-level chain & validity-window checks, mTLS empty-cert fix, bidirectional `KeyUpdate`); **single-thread shared OS event-loop reactor** (`kqueue`/`epoll` + lock-free $O(1)$ directed Waker, running 1,000 concurrent timers in `~29 ms` and 64 concurrent TCP connections on 1 thread); POSIX `SOCK_CLOEXEC`/`SYS_accept4`/`SYS_pipe2`/`CLOCK_MONOTONIC` & Win32 growable socket table + IPv6; two compiler `-O2`/UAF soundness fixes; and **TLA+ (TLC 1.7.4) + CBMC + Z3 + ThreadSanitizer + ASan/UBSan/LSan** verification ([`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md)) with a 3-stage byte-for-byte self-hosting fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2) and zero C++ across the repository.
 
 K supports generics, tagged enums and pattern matching (including `.Variant`
 shorthand), struct update syntax (`..base`), destructuring bindings, optional
@@ -299,7 +305,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 ### Quick install (one-liner)
 
 Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.5.0`), verify `SHA256SUMS`,
+**latest** published GitHub Release (currently `v0.5.1`), verify `SHA256SUMS`,
 preserve the compiler's runtime layout under `~/.klang/current`
 (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
@@ -322,7 +328,7 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.5.0 --profile core
+  sh -s -- --version v0.5.1 --profile core
 
 # Once installed, check environment health or self-update directly with k:
 k doctor
