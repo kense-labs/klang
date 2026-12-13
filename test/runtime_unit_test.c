@@ -3164,6 +3164,133 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
 #endif
 }
 
+static void v060_dummy_req_cancel(void *box) {
+    (void)box;
+}
+static bool v060_dummy_drain(void *box, int64_t sp, const void *at) {
+    (void)box; (void)sp; (void)at;
+    return true;
+}
+static k_task_poll v060_dummy_poll(void *box, void *out, int64_t sp, const void *at) {
+    (void)box; (void)out; (void)sp; (void)at;
+    return K_TASK_POLL_READY;
+}
+static bool v060_dummy_arm(void *box, const k_task_waker *w) {
+    (void)box; (void)w;
+    return false;
+}
+static void v060_dummy_finish(void *box, k_task_state s, bool deliv, int64_t sp, const void *at) {
+    (void)box; (void)s; (void)deliv; (void)sp; (void)at;
+}
+
+static void test_runtime_v060_cov(void) {
+    /* 1. k_os_threads() + Win32 GetSystemInfo fallback */
+    chk(k_os_threads() >= 1, "k_os_threads >= 1");
+#ifdef _WIN32
+    k_rt_fi_tag = "rt.thr.affinity_fail";
+    chk(k_os_threads() >= 1, "k_os_threads win fallback");
+    k_rt_fi_tag = NULL;
+#endif
+
+    /* 2. k_crypto_aes128_block_hw both HW and SW-fallback paths */
+    {
+        uint8_t rk[176], src[16], dst[16];
+        memset(rk, 0, sizeof rk);
+        memset(src, 0, sizeof src);
+        memset(dst, 0, sizeof dst);
+        sl_u8 srk = { rk, 176 }, ssrc = { src, 16 }, sdst = { dst, 16 };
+        (void)k_crypto_aes128_block_hw(srk, ssrc, sdst);
+        k_rt_fi_tag = "rt.crypto.no_aes_hw";
+        chk(k_crypto_aes128_block_hw(srk, ssrc, sdst) == 0, "aes hw fallback");
+        k_rt_fi_tag = NULL;
+    }
+
+    /* 3. k_task_scope_spawn error paths (closing, OOM, init-fail) */
+    {
+        static const k_erased_task_vtable vt = {
+            v060_dummy_poll, v060_dummy_req_cancel, v060_dummy_drain, v060_dummy_finish, v060_dummy_arm
+        };
+        k_erased_task_hdr hdr = { &vt };
+        k_task_scope sc = {0};
+        chk(k_task_scope_init(&sc, 4), "dyn scope init");
+        k_rt_fi_tag = "rt.task.dyn_oom";
+        chk(!k_task_scope_spawn(&sc, (uint64_t)(uintptr_t)&hdr, 0, NULL, 0), "dyn spawn oom");
+        k_rt_fi_tag = "rt.task.dyn_init_fail";
+        chk(!k_task_scope_spawn(&sc, (uint64_t)(uintptr_t)&hdr, 0, NULL, 0), "dyn spawn init fail");
+        k_rt_fi_tag = NULL;
+        sc.closing = true;
+        chk(!k_task_scope_spawn(&sc, (uint64_t)(uintptr_t)&hdr, 0, NULL, 0), "dyn spawn closing");
+        k_task_scope_release(&sc);
+    }
+
+#ifndef _WIN32
+    /* 4. POSIX net sockaddr_format AF_UNSPEC, recvfrom_some EBADF, poll_cancellable 0/err,
+          connect cancel race, and ffi_thread_spawn_raw pthread_create fail */
+    {
+        TestBuf hb;
+        k_rref hr = tb_reset(&hb);
+        struct sockaddr_storage ss;
+        memset(&ss, 0, sizeof ss);
+        ss.ss_family = AF_UNSPEC;
+        int32_t pout = 0;
+        chk(k_net_sockaddr_format(&ss, hr, &pout) == 0, "sockaddr AF_UNSPEC");
+
+        TestBuf ob;
+        k_rref orr = tb_reset(&ob);
+        chk(k_net_recvfrom_some(999999, orr, 16, hr, &pout) == -1, "recvfrom_some bad fd");
+
+        int pfd[2] = { -1, -1 };
+        chk(pipe(pfd) == 0, "pipe for poll_cancellable");
+        short rev = 0;
+        chk(k_net_poll_cancellable(pfd[0], POLLIN, -1, 0, 0, &rev) == 0, "poll_cancellable timeout 0");
+        k_rt_fi_tag = "rt.os.poll_err";
+        chk(k_net_poll_cancellable(pfd[0], POLLIN, -1, 10, k_os_clock_ns() + 10000000LL, &rev) == -1,
+            "poll_cancellable err");
+        k_rt_fi_tag = NULL;
+        close(pfd[0]);
+        close(pfd[1]);
+
+        int64_t lfd = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+        chk(lfd > 0, "listen for connect cancel race");
+        int32_t lport = k_net_local_port(lfd);
+        uint64_t ctok = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), lport, 500);
+        chk(ctok != 0, "connect_task_open");
+        k_os_foreign_task *cft = (k_os_foreign_task *)(uintptr_t)ctok;
+        k_rt_fi_tag = "rt.os.connect_cancel_race";
+        int64_t cres = 0;
+        while (cft->poll(cft->frame, &cres) == K_OS_POLL_PENDING) k_os_sleep_ms(1);
+        k_rt_fi_tag = NULL;
+        chk(cres == -1, "connect cancel race closed fd");
+        cft->finish(cft->frame, K_TASK_CANCELLED, true);
+        int64_t afd = k_net_accept(lfd, 50);
+        if (afd > 0) k_net_close(afd);
+        k_net_close(lfd);
+
+        k_rt_fi_tag = "rt.os.ffi_thr_fail";
+        chk(k_ffi_thread_spawn_raw((uint64_t)(uintptr_t)ffi_detach_worker, 0) == 0, "ffi thr fail");
+        k_rt_fi_tag = NULL;
+
+        /* Reactor cancel_pending wake path (runtime_os.h:2000-2002) */
+        uint64_t cwk = k_os_cancel_wait_open();
+        chk(cwk != 0, "reactor cancel_wait_open");
+        k_os_foreign_task *cwft = (k_os_foreign_task *)(uintptr_t)cwk;
+        int32_t cwr = 0;
+        (void)cwft->poll(cwft->frame, &cwr);
+        pthread_mutex_lock(&g_k_reactor.mu);
+        g_k_reactor.cancel_pending = 1;
+        k_reactor_wake_locked();
+        pthread_mutex_unlock(&g_k_reactor.mu);
+        for (int wi = 0; wi < 100 && cwft->poll(cwft->frame, &cwr) == K_OS_POLL_PENDING; wi++) {
+            k_os_sleep_ms(2);
+        }
+        cwft->finish(cwft->frame, K_TASK_SUCCEEDED, true);
+        pthread_mutex_lock(&g_k_reactor.mu);
+        g_k_reactor.cancel_pending = 0;
+        pthread_mutex_unlock(&g_k_reactor.mu);
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -3199,6 +3326,7 @@ int main(int argc, char **argv) {
     test_runtime_v051_cov();
     test_runtime_term_time_cov();
     test_runtime_reactor_and_net_edge_cov();
+    test_runtime_v060_cov();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

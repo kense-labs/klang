@@ -787,7 +787,13 @@ static void run_gfx_package_tests(void) {
     chk(k_gfx_open(gbytes("fi"), 64, 64, K_GFX_WINDOW_HIDDEN) == 0, "gfx fi open_win");
     setenv("K_FAULT_INJECT", "pkg.gfx.open_screen", 1);
     chk(k_gfx_open(gbytes("fi"), 64, 64, K_GFX_WINDOW_HIDDEN) == 0, "gfx fi open_screen");
+    setenv("K_FAULT_INJECT", "pkg.gfx.no_gpu_device", 1);
+    chk(k_gfx_open_headless(32, 32, 0) == 0, "gfx fi no_gpu_device");
     unsetenv("K_FAULT_INJECT");
+    if (k_gfx_open(gbytes("clip"), 32, 32, K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_ONLY)) {
+        (void)k_gfx_set_clipboard(gbytes("hello"));
+        k_gfx_close();
+    }
     /* Fresh headless open has empty handle tables (count == cap == 0), so table_full fires on first add */
     chk(k_gfx_open_headless(32, 32, 0) == 1, "gfx reopen headless for table_full");
     setenv("K_FAULT_INJECT", "pkg.gfx.table_full", 1);

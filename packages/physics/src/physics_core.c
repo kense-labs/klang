@@ -171,15 +171,24 @@ static phys_table phys_tables[PHYS_KINDS];
 static const char *phys_kind_names[PHYS_KINDS] = { "hull", "mesh", "height field", "compound",
                                                    "recording", "player" };
 
+#ifdef K_COVERAGE_BUILD
+static int phys_cov_fi(const char *tag) {
+    const char *v = getenv("K_FAULT_INJECT");
+    return v && strcmp(v, tag) == 0;
+}
+#else
+#define phys_cov_fi(tag) 0
+#endif
+
 uint32_t phys_add(phys_kind kind, void *data) {
     phys_table *t = &phys_tables[kind];
     uint32_t i;
-    if (t->nfree) {
+    if (!phys_cov_fi("pkg.phys.table_full") && t->nfree) {
         i = t->freelist[--t->nfree];
     } else {
-        if (t->count == t->cap) {
+        if (phys_cov_fi("pkg.phys.table_full") || t->count == t->cap) {
             uint32_t cap = t->cap ? t->cap * 2 : 64;
-            if (cap > PHYS_INDEX_MASK) {
+            if (phys_cov_fi("pkg.phys.table_full") || cap > PHYS_INDEX_MASK) {
                 phys_fail("too many %ses", phys_kind_names[kind]);
                 return 0;
             }

@@ -8,6 +8,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#ifndef K_RT_FI_DEFINED
+#define K_RT_FI_DEFINED 1
+#define k_rt_fi(tag) 0
+#endif
+
 #ifndef K_TASK_ABI_TYPES_DEFINED
 #define K_TASK_ABI_TYPES_DEFINED
 typedef enum k_task_state {
@@ -894,7 +899,7 @@ static inline bool k_task_scope_spawn(k_task_scope *scope, uint64_t token,
         if (token) k_erased_task_cancel(token, sp, at);
         return false;
     }
-    k_task_dyn *d = (k_task_dyn *)calloc(1, sizeof(k_task_dyn));
+    k_task_dyn *d = k_rt_fi("rt.task.dyn_oom") ? NULL : (k_task_dyn *)calloc(1, sizeof(k_task_dyn));
     if (!d) {
         k_erased_task_cancel(token, sp, at);
         return false;
@@ -906,7 +911,7 @@ static inline bool k_task_scope_spawn(k_task_scope *scope, uint64_t token,
     if (scope->count >= scope->capacity) {
         scope->capacity = scope->capacity ? scope->capacity * 2 : 16;
     }
-    if (!k_task_init(&d->task, d, &dyn_ops) || !k_task_scope_submit(scope, &d->task)) {
+    if (k_rt_fi("rt.task.dyn_init_fail") || !k_task_init(&d->task, d, &dyn_ops) || !k_task_scope_submit(scope, &d->task)) {
         k_erased_task_cancel(token, sp, at);
         free(d);
         return false;

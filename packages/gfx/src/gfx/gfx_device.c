@@ -553,10 +553,10 @@ static bool gfx_start(bool windowed, k_gfx_bytes title, int64_t width, int64_t h
                            (formats & SDL_GPU_SHADERFORMAT_DXBC) != 0);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
-    gfx.dev = SDL_CreateGPUDeviceWithProperties(props);
+    gfx.dev = gfx_cov_fi("pkg.gfx.no_gpu_device") ? NULL : SDL_CreateGPUDeviceWithProperties(props);
     if (!gfx.dev) {
         SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
-        gfx.dev = SDL_CreateGPUDeviceWithProperties(props);
+        gfx.dev = gfx_cov_fi("pkg.gfx.no_gpu_device") ? NULL : SDL_CreateGPUDeviceWithProperties(props);
     }
     SDL_DestroyProperties(props);
     if (!gfx.dev) {

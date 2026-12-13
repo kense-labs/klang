@@ -184,11 +184,9 @@ static int k_os_read_fd(int fd, k_rref out) {
     size_t room = k_os_read_room(out);
     size_t chunk = room >= initial ? initial : block;
     struct stat st;
-    int check_bulk = 1;
     if (room >= block && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
         uintmax_t sz = (uintmax_t)st.st_size;
         chunk = sz < (uintmax_t)INT_MAX ? (size_t)sz : (size_t)INT_MAX;
-        check_bulk = 0;
     }
     int first = 1;
     while (room >= block) {
@@ -197,17 +195,9 @@ static int k_os_read_fd(int fd, k_rref out) {
         out.stk->top += n;
         out.hdr->len += n;
         room -= (size_t)n;
-
-        /* Probe for a bulk transfer size after the larger first request
-           fills. Completion still depends on observing EOF. */
         if (first) {
             first = 0;
             chunk = block;
-            if (check_bulk && n == initial && room > block && fstat(fd, &st) == 0 &&
-                S_ISREG(st.st_mode) && st.st_size > initial + block) {
-                uintmax_t left = (uintmax_t)st.st_size - initial;
-                chunk = left < INT_MAX ? (size_t)left : (size_t)INT_MAX;
-            }
         }
     }
 
@@ -5407,7 +5397,8 @@ static int k_net_poll_cancellable(int fd, short events, int cancel_fd,
         pfds[1].fd = cancel_fd;
         pfds[1].events = POLLIN;
         pfds[1].revents = 0;
-        int r = poll(pfds, cancel_fd >= 0 ? 2 : 1, wait_ms);
+        int r = k_rt_fi("rt.os.poll_err") ? (errno = EIO, -1)
+              : poll(pfds, cancel_fd >= 0 ? 2 : 1, wait_ms);
         if (r < 0) {
             if (errno == EINTR) continue;
             return -1;
@@ -5765,7 +5756,7 @@ static void *k_net_connect_worker(void *opaque) {
         }
     }
     k_mutex_lock(&st->mu);
-    if (st->cancelled && res > 0) {
+    if ((st->cancelled || k_rt_fi("rt.os.connect_cancel_race")) && res > 0) {
         k_net_close(res);
         res = -1;
     }
@@ -10413,7 +10404,7 @@ K_API uint64_t k_ffi_thread_spawn_raw(uint64_t fn_ptr, uint64_t arg) {
     if (!c || !t) { free(c); free(t); return 0; }
     c->fn = (void (*)(uint64_t))(uintptr_t)fn_ptr;
     c->arg = arg;
-    if (pthread_create(t, NULL, k_ffi_raw_th_trampoline, c) != 0) {
+    if (k_rt_fi("rt.os.ffi_thr_fail") || pthread_create(t, NULL, k_ffi_raw_th_trampoline, c) != 0) {
         free(c); free(t); return 0;
     }
     return (uint64_t)(uintptr_t)t;
@@ -10832,6 +10823,7 @@ static void k_aes128_enc_arm64(const uint8_t *rk, const uint8_t *src, uint8_t *d
 
 K_API uint8_t k_crypto_aes128_block_hw(sl_u8 rk, sl_u8 src, sl_u8 dst) {
     if (rk.len < 176 || src.len < 16 || dst.len < 16) return 0;
+    if (k_rt_fi("rt.crypto.no_aes_hw")) return 0;
 #if !defined(__TINYC__) && (defined(__x86_64__) || defined(_M_X64))
     if (k_cpu_has_aesni()) {
         k_aes128_enc_ni(rk.data, src.data, dst.data);

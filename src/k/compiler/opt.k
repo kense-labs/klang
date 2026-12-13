@@ -74,10 +74,14 @@ var g_opt_addrof: u32[>..<] = [];
 var g_opt_consts: u32[>..<] = []; // NodeId of literal, or NO_ID
 
 // Dense per-FnSpecId tables
-var g_opt_info:      OptInlineInfo[>..<] = [];
-var g_opt_postorder: u32[>..<]           = [];
-var g_opt_deferred:  u32[>..<]           = [];
-var g_opt_loopnodes: u32[>..<]           = [];
+var g_opt_info:         OptInlineInfo[>..<] = [];
+var g_opt_postorder:    u32[>..<]           = [];
+var g_opt_deferred:     u32[>..<]           = [];
+var g_opt_loopnodes:    u32[>..<]           = [];
+var g_opt_sole_caller:  u32[>..<]           = [];
+var g_opt_self_rec:     u8[>..<]            = [];
+var g_opt_reach_cur:    u32                 = NO_ID;
+const OPT_MULTI_CALLER: u32                 = NO_ID - 1;
 
 // Loop-shaping outputs (dense per ForLoop / While NodeId, consumed by CodeGen)
 var g_opt_stripk:      i32[>..<] = [];
@@ -183,6 +187,9 @@ fn opt_reset() {
     g_opt_postorder.clear();
     g_opt_deferred.clear();
     g_opt_loopnodes.clear();
+    g_opt_sole_caller.clear();
+    g_opt_self_rec.clear();
+    g_opt_reach_cur = NO_ID;
     g_opt_stripk.clear();
     g_opt_sumred.clear();
     g_opt_countdown.clear();
@@ -902,15 +909,37 @@ recursive fn opt_returns_to(nid: u32, fn_id: u32) -> bool {
     return false;
 }
 
+fn opt_note_call(callee: u32, direct: bool) {
+    if callee == NO_ID || callee >= g_opt_sole_caller.len { return; }
+    if !direct || g_opt_reach_cur == NO_ID {
+        g_opt_sole_caller[callee as i64] = OPT_MULTI_CALLER;
+        return;
+    }
+    if callee == g_opt_reach_cur {
+        g_opt_self_rec[callee as i64] = 1;
+        return;
+    }
+    let cur = g_opt_sole_caller[callee as i64];
+    if cur == NO_ID {
+        g_opt_sole_caller[callee as i64] = g_opt_reach_cur;
+    } else if cur != g_opt_reach_cur {
+        g_opt_sole_caller[callee as i64] = OPT_MULTI_CALLER;
+    }
+}
+
 recursive fn opt_reach(sp_id: u32) {
     if sp_id == NO_ID || sp_id >= g_tc_specs.len { return; }
     if (g_tc_specs[sp_id as i64].flags & SPF_LIVE) != 0 { return; }
     g_tc_specs[sp_id as i64].flags = g_tc_specs[sp_id as i64].flags | SPF_LIVE;
     let sp = g_tc_specs[sp_id as i64];
     if sp.body == NO_ID { return; }
+    let prev_cur = g_opt_reach_cur;
+    g_opt_reach_cur = sp_id;
     opt_reach_tree(sp.body);
+    g_opt_reach_cur = prev_cur;
     if sp.task_cleanup != NO_ID && sp.task_cleanup < g_tc_specs.len {
         g_tc_specs[sp.task_cleanup as i64].uses += 1;
+        opt_note_call(sp.task_cleanup, false);
         opt_reach(sp.task_cleanup);
     }
     let fn_id = sp.fn_id;
@@ -922,6 +951,7 @@ recursive fn opt_reach(sp_id: u32) {
             let ch = g_tc_comb_kids[(coff + ci) as i64];
             if ch != NO_ID && ch < g_tc_specs.len {
                 g_tc_specs[ch as i64].uses += 1;
+                opt_note_call(ch, false);
                 opt_reach(ch);
             }
             ci += 1;
@@ -940,10 +970,12 @@ recursive fn opt_reach_tree(nid: u32) {
                 let e_sp = g_tc_task_boxes[tbi].erased_sp;
                 if c_sp != NO_ID && c_sp < g_tc_specs.len {
                     g_tc_specs[c_sp as i64].uses += 1;
+                    opt_note_call(c_sp, false);
                     opt_reach(c_sp);
                 }
                 if e_sp != NO_ID && e_sp < g_tc_specs.len {
                     g_tc_specs[e_sp as i64].uses += 1;
+                    opt_note_call(e_sp, false);
                     opt_reach(e_sp);
                 }
                 break;
@@ -957,7 +989,12 @@ recursive fn opt_reach_tree(nid: u32) {
         let bi = if nid < g_tc_nbi.len { g_tc_nbi[nid as i64] } else { B_NONE };
         let sp_id = g_tc_nsym[nid as i64];
         if sp_id != NO_ID && sp_id < g_tc_specs.len {
-            if bi == B_NONE { g_tc_specs[sp_id as i64].uses += 1; }
+            if bi == B_NONE {
+                g_tc_specs[sp_id as i64].uses += 1;
+                opt_note_call(sp_id, true);
+            } else {
+                opt_note_call(sp_id, false);
+            }
             opt_reach(sp_id);
         }
         let cd = g_ast_calls[n.b as i64];
@@ -965,14 +1002,17 @@ recursive fn opt_reach_tree(nid: u32) {
             let ci = g_tc_calls[g_tc_naux[nid as i64] as i64];
             if ci.callable_target != NO_ID && ci.callable_target < g_tc_specs.len {
                 g_tc_specs[ci.callable_target as i64].uses += 1;
+                opt_note_call(ci.callable_target, false);
                 opt_reach(ci.callable_target);
             }
             if ci.task_box_child != NO_ID && ci.task_box_child < g_tc_specs.len {
                 g_tc_specs[ci.task_box_child as i64].uses += 1;
+                opt_note_call(ci.task_box_child, false);
                 opt_reach(ci.task_box_child);
             }
             if ci.task_box_erased != NO_ID && ci.task_box_erased < g_tc_specs.len {
                 g_tc_specs[ci.task_box_erased as i64].uses += 1;
+                opt_note_call(ci.task_box_erased, false);
                 opt_reach(ci.task_box_erased);
             }
             var i: u32 = 0;
@@ -980,6 +1020,7 @@ recursive fn opt_reach_tree(nid: u32) {
                 let fs = g_tc_spec_ids[(ci.fmtspecs_off + i) as i64];
                 if fs != NO_ID && fs < g_tc_specs.len {
                     g_tc_specs[fs as i64].uses += 1;
+                    opt_note_call(fs, false);
                     opt_reach(fs);
                 }
                 i += 1;
@@ -989,6 +1030,7 @@ recursive fn opt_reach_tree(nid: u32) {
                 let ds = g_tc_spec_ids[(ci.dispatch_off + i) as i64];
                 if ds != NO_ID && ds < g_tc_specs.len {
                     g_tc_specs[ds as i64].uses += 1;
+                    opt_note_call(ds, false);
                     opt_reach(ds);
                 }
                 i += 1;
@@ -998,6 +1040,7 @@ recursive fn opt_reach_tree(nid: u32) {
                 let ts = g_tc_spec_ids[(ci.scope_tasks_off + i) as i64];
                 if ts != NO_ID && ts < g_tc_specs.len {
                     g_tc_specs[ts as i64].uses += 1;
+                    opt_note_call(ts, false);
                     opt_reach(ts);
                 }
                 i += 1;
@@ -1094,6 +1137,15 @@ recursive fn opt_reach_tree(nid: u32) {
 }
 
 fn opt_reach_roots() {
+    g_opt_sole_caller.clear();
+    g_opt_self_rec.clear();
+    var rzi: i64 = 0;
+    while rzi < g_tc_specs.len {
+        g_opt_sole_caller.push(NO_ID);
+        g_opt_self_rec.push(0);
+        rzi += 1;
+    }
+    g_opt_reach_cur = NO_ID;
     var fi: i64 = 0;
     while fi < g_ast_fns.len {
         let f = g_ast_fns[fi];
@@ -1103,7 +1155,10 @@ fn opt_reach_roots() {
             while sp0 != NO_ID && g_tc_specs[sp0 as i64].next_spec != NO_ID {
                 sp0 = g_tc_specs[sp0 as i64].next_spec;
             }
-            if sp0 != NO_ID { opt_reach(sp0); }
+            if sp0 != NO_ID {
+                opt_note_call(sp0, false);
+                opt_reach(sp0);
+            }
         }
         fi += 1;
     }
@@ -1117,6 +1172,33 @@ fn opt_reach_roots() {
             ii += 1;
         }
         gi += 1;
+    }
+}
+
+fn opt_promote_cycle_inline() {
+    let n = g_tc_specs.len;
+    var pinned: u8[>..] = [];
+    pinned.resize(n, 0);
+    var si: i64 = 0;
+    while si < n {
+        let sp = g_tc_specs[si];
+        if (sp.flags & SPF_LIVE) != 0 && (sp.flags & SPF_INCYCLE) != 0 &&
+           (sp.flags & (SPF_OUTOFLINE | SPF_CINLINE)) == 0 && sp.body != NO_ID &&
+           g_opt_self_rec[si] == 0 && pinned[si] == 0 && si < g_opt_info.len {
+            let caller = g_opt_sole_caller[si];
+            if caller != NO_ID && caller != OPT_MULTI_CALLER && caller != (si as u32) &&
+               (g_tc_specs[caller as i64].flags & SPF_CINLINE) == 0 {
+                let f = g_ast_fns[sp.fn_id as i64];
+                let info = g_opt_info[si];
+                if (f.flags & (FNF_EXTERN | FNF_EXPORT | FNF_THREAD | FNF_SIMD)) == 0 &&
+                   (f.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE)) == 0 &&
+                   info.nodecount > 0 && info.nodecount <= 160 {
+                    g_tc_specs[si].flags = g_tc_specs[si].flags | SPF_CINLINE;
+                    pinned[caller as i64] = 1;
+                }
+            }
+        }
+        si += 1;
     }
 }
 
@@ -6101,6 +6183,7 @@ fn comp_optimize_program(level: i32, debug: bool) {
     }
     g_opt_postorder.clear();
     opt_reach_roots();
+    if g_opt_caninline && !g_opt_debug { opt_promote_cycle_inline(); }
     if !g_opt_debug { opt_shape_loops(); }
 }
 

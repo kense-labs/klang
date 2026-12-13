@@ -1165,7 +1165,7 @@ class Runner:
         # A && or || condition is a chain of branches (CodeGen::GenBranch):
         # neither the 0/1 flag the right operand sets inside an `if`, which
         # a value keeps, nor the two flags combined with & or | of a loop that
-        # can be straight-line code (§6.11), nor an inlined bool call's result
+        # can be straight-line code (implementation notes §6.11), nor an inlined bool call's result
         # held for the branch (or the call left a call).
         def forms(body):
             got = set()

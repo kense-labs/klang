@@ -107,14 +107,20 @@ fn aead_seal(s: const Session&, nonce: const u8[:], aad: const u8[:], plain: con
     if s.cipher == CIPHER_AES_128_GCM_SHA256 {
         return crypto::aes128_gcm_seal(s.key[..16], nonce, aad, plain, out);
     }
-    return crypto::chacha20_poly1305_seal(s.key[..], nonce, aad, plain, out);
+    if s.cipher == CIPHER_CHACHA20_POLY1305_SHA256 {
+        return crypto::chacha20_poly1305_seal(s.key[..], nonce, aad, plain, out);
+    }
+    return false;
 }
 
 fn aead_open(s: const Session&, nonce: const u8[:], aad: const u8[:], ct_tag: const u8[:], out: u8[>..]&) -> bool {
     if s.cipher == CIPHER_AES_128_GCM_SHA256 {
         return crypto::aes128_gcm_open(s.key[..16], nonce, aad, ct_tag, out);
     }
-    return crypto::chacha20_poly1305_open(s.key[..], nonce, aad, ct_tag, out);
+    if s.cipher == CIPHER_CHACHA20_POLY1305_SHA256 {
+        return crypto::chacha20_poly1305_open(s.key[..], nonce, aad, ct_tag, out);
+    }
+    return false;
 }
 
 fn protect_record(tx: Session&, kind: u8, data: const u8[:], wire: u8[>..]&) -> bool {

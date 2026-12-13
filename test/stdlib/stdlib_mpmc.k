@@ -70,8 +70,21 @@ fn check_retry() {
     assert(!mpmc::same_side(1, mpmc::CLOSED, r));
 }
 
+fn check_lost_race() {
+    let q = mpmc::open(8);
+    assert(q.address != 0);
+    defer mpmc::release(q);
+    let state = mpmc::state_address(q.address);
+    ffi::atomic_store_i64(state, mpmc::WRITING);
+    mpmc::lost_race(state, 8, 0, mpmc::WRITING);
+    ffi::atomic_store_i64(state, mpmc::READING);
+    mpmc::lost_race(state, 8, 0, mpmc::WRITING);
+    ffi::atomic_store_i64(state, 0);
+}
+
 fn main() {
     check_retry();
+    check_lost_race();
     for offset in 128 {
         let raw = 128 + (offset as! u64);
         let aligned = mpmc::state_address(raw);

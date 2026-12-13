@@ -18,7 +18,7 @@ static int64_t k_os_threads(void) { return 1; }
    can make fewer than the machine has. */
 static int64_t k_os_threads(void) {
     DWORD_PTR proc, sys;
-    if (GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys) && proc) {
+    if (!k_rt_fi("rt.thr.affinity_fail") && GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys) && proc) {
         int64_t n = 0;
         for (; proc; proc &= proc - 1) n++;
         return n;

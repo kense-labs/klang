@@ -186,6 +186,9 @@ fn main() {
     check(dispatch(fp, 1, "klang/cordis/graph", "{}", rep) == 1 && contains(rep[..], "\"identity\""),
           "graph query");
     check(dispatch(fp, 1, "klang/cordis/unknown", "{}", rep) == 0, "unknown method returns 0");
+    // Select provider "a" then call op 5 reset while g_lsp_gen >= 0 (covers cordis_compiler_ext.k:347)
+    check(dispatch(fp, 1, "klang/cordis/selectDiagnostics", "{\"params\":{\"provider\":\"a\"}}", rep) == 5,
+          "re-select a before reset");
     check(dispatch(fp, 5, "", "", rep) == 1, "op 5 reset");
 
     // 7. Missing manifest error

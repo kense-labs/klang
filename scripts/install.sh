@@ -50,10 +50,6 @@ say() {
     printf '%s\n' "$*"
 }
 
-warn() {
-    printf 'warning: %s\n' "$*" >&2
-}
-
 err() {
     printf 'error: %s\n' "$*" >&2
     exit 1

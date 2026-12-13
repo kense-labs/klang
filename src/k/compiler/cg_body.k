@@ -9960,9 +9960,30 @@ fn cg_emit_reprefix(sp_id: u32, dd: CgDst, base: CgStr, cnt: CgStr) {
     cg_b_s(";\n");
 }
 
-recursive fn cg_emit_rf_check(callee: u32) {
+fn cg_ret_is_nonnull_ptr(sp_id: u32) -> bool {
+    if sp_id == NO_ID || sp_id >= g_tc_specs.len { return false; }
+    let ki = g_cg_sinfo[sp_id as i64];
+    if ki.cret < 0 { return false; }
+    let sp = g_tc_specs[sp_id as i64];
+    let sf = g_ast_fns[sp.fn_id as i64];
+    if (sf.flags & FNF_EXTERN) != 0 { return false; }
+    let rt = g_tc_type_ids[(sp.rets_off + (ki.cret as u32)) as i64];
+    if rt == NO_ID { return false; }
+    let t = g_ast_types[rt as i64];
+    return t.kind == TY_REF && (t.flags & TYF_OPTIONAL) == 0 &&
+           t.storage < 0 && !cg_is_resz(t.sub) && !cg_is_root(t.sub);
+}
+
+recursive fn cg_emit_rf_check(callee: u32, sentinel: CgStr = CgStr {}) {
     if g_cg_opts.norfcheck { return; }
-    cg_l1("if (K_UNLIKELY(k_rf)) {");
+    if sentinel.len > 0 {
+        cg_b_ind();
+        cg_b_s("if (K_UNLIKELY(!");
+        cg_b_str(sentinel);
+        cg_b_s(")) {\n");
+    } else {
+        cg_l1("if (K_UNLIKELY(k_rf)) {");
+    }
     g_cg_ind += 1;
     let caught = g_cg_curspec != NO_ID && cg_spec_needs_target(callee, g_cg_curspec);
     if caught {
@@ -10275,7 +10296,10 @@ recursive fn cg_emit_spec_call(call_nid: u32, sp_id: u32, d0: CgDst,
         cg_b_i64(loan_cnt);
         cg_b_s(");\n");
     }
-    if ki.hasrf && !skip_rf { cg_emit_rf_check(sp_id); }
+    if ki.hasrf && !skip_rf {
+        let rf_sent = if ki.cret >= 0 && cg_ret_is_nonnull_ptr(sp_id) { out_rets[rb + ki.cret] } else { CgStr {} };
+        cg_emit_rf_check(sp_id, rf_sent);
+    }
     if reprefixbase.len > 0 { cg_emit_reprefix(sp_id, reprefix, reprefixbase, reprefixcnt); }
     if slidebase.len > 0 {
         cg_emit_slide_prefix(slidebase, cg_len_store(g_tc_type_ids[sp.rets_off as i64]), slide.s, slide.lenlv);
@@ -10590,6 +10614,7 @@ recursive fn cg_emit_dispatch(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: 
                g_cg_b_str2.pop_n(1);
                g_cg_b_u32.pop_n(an_len);
                cg_mark_flush(reach);
+               var disp_tv = CgStr {};
                if cg_str_eq_s(ret, "void") {
                    cg_b_ind();
                    cg_b_str(dname);
@@ -10598,6 +10623,7 @@ recursive fn cg_emit_dispatch(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: 
                    cg_b_s(");\n");
                } else {
                    let tv = cg_fixed_local(g_tc_type_ids[sp0.rets_off as i64], cg_t(), CgStr {}, false, NO_ID);
+                   disp_tv = tv;
                    out_rets.push(tv);
                    cg_b_ind();
                    cg_b_str(tv);
@@ -10613,7 +10639,17 @@ recursive fn cg_emit_dispatch(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: 
                              g_tc_specs[g_cg_curspec as i64].rets_len > 0 &&
                              cg_teq(g_tc_type_ids[ci.rettypes_off as i64],
                                     g_tc_type_ids[g_tc_specs[g_cg_curspec as i64].rets_off as i64]);
-               if any_rf && !skip_rf { cg_emit_rf_check(rf_sp); }
+               if any_rf && !skip_rf {
+                   var all_nonnull = disp_tv.len > 0;
+                   var dvi: u32 = 0;
+                   while all_nonnull && dvi < en.vars_len {
+                       if !cg_ret_is_nonnull_ptr(g_tc_spec_ids[(ci.dispatch_off + dvi) as i64]) {
+                           all_nonnull = false;
+                       }
+                       dvi += 1;
+                   }
+                   cg_emit_rf_check(rf_sp, if all_nonnull { disp_tv } else { CgStr {} });
+               }
                return;
            }
        }
@@ -10910,7 +10946,10 @@ recursive fn cg_emit_dispatch(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: 
                       cg_teq(g_tc_type_ids[ci.rettypes_off as i64],
                              g_tc_type_ids[g_tc_specs[g_cg_curspec as i64].rets_off as i64]) &&
                       reprefix.t == NO_ID && !cg_spec_needs_target(sp_i, g_cg_curspec);
-        if ki.hasrf && !skip_rf { cg_emit_rf_check(sp_i); }
+        if ki.hasrf && !skip_rf {
+            let rf_sent = if ki.cret >= 0 && cg_ret_is_nonnull_ptr(sp_i) { out_rets[rb + ki.cret] } else { CgStr {} };
+            cg_emit_rf_check(sp_i, rf_sent);
+        }
         cg_pop_sc();
         g_cg_ind -= 1;
         cg_l1("} break;");

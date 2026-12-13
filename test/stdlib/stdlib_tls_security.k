@@ -131,14 +131,307 @@ async fn cli_corrupt_app_record(port: i32, ca_der: const u8[:], mode: i64) -> bo
         // Plaintext alert record (type 21) -> clean shutdown fail
         let al: u8[7] = [21, 3, 3, 0, 2, 2, 0];
         let _ = await net::write_all_async(cfd, al[..], 2000);
-    } else {
+    } else if mode == 3 {
         // Encrypted close_notify alert via shutdown_async -> server receive_async sees kind == 21
         await tls::shutdown_async(cfd, ch, 2000);
         return true;
+    } else if mode == 4 {
+        // Encrypted all-zero inner plaintext (no content-type byte -> n == 0 -> ALERT_UNEXPECTED_MESSAGE)
+        var wire: u8[>..] = [];
+        let zeros: u8[4] = [0; 4];
+        let _ = tls::protect_record(ch.tx, 0, zeros[..], wire);
+        let _ = await net::write_all_async(cfd, wire[..], 2000);
+    } else {
+        // Flood of 65 ChangeCipherSpec records -> hits 64-record non-data loop limit
+        var flood: u8[>..] = [];
+        let ccs: u8[6] = [20, 3, 3, 0, 1, 1];
+        for _ in 65 { flood.append(ccs[..]); }
+        let _ = await net::write_all_async(cfd, flood[..], 2000);
     }
     var r: u8[>..] = [];
     let _ = await net::read_async(cfd, r, 64, 1000);
     return true;
+}
+
+// Mock TLS 1.3 server exercising client handshake protocol-attack paths:
+// mode 0: out-of-order Certificate before EncryptedExtensions (line 1585)
+// mode 1: truncated Certificate handshake message (line 1598)
+// mode 2: valid EE + Certificate + tampered CertificateVerify signature (line 1628)
+// mode 3: valid EE + Certificate + CertificateVerify + tampered Finished MAC (lines 1643-1644)
+async fn srv_proto_attack(lfd: i64, srv_der: const u8[:], srv_key: const u8[:], mode: i64) -> bool {
+    let cfd = await net::accept_async(lfd, 5000);
+    if cfd < 0 { return false; }
+    defer net::close(cfd);
+    var rec: u8[>..] = [];
+    if !(await tls::receive_record_async(cfd, rec, 3000)) || rec.len < 9 || rec[0] != 22 { return false; }
+    let ch_msg = rec[5..];
+    var sid: u8[>..] = [];
+    var cli_pub: u8[32] = [0; 32];
+    var cipher: u16 = 0;
+    var want_h1 = false;
+    if !tls::parse_client_hello(ch_msg, sid, cli_pub[..], cipher, want_h1) { return false; }
+    var priv: u8[32] = [11; 32];
+    var spub: u8[32] = [0; 32];
+    var shared: u8[32] = [0; 32];
+    if !crypto::x25519_public(priv[..], spub[..]) { return false; }
+    if !crypto::x25519(priv[..], cli_pub[..], shared[..]) { return false; }
+
+    var sh: u8[>..] = [];
+    sh.push(2); sh.push(0); sh.push(0); sh.push(0);
+    sh.push(3); sh.push(3);
+    for i in 32 { sh.push((i + 7) as u8); }
+    sh.push(sid.len as! u8);
+    sh.append(sid[..]);
+    tls::put16(sh, cipher);
+    sh.push(0);
+    let ext_len_pos = sh.len;
+    tls::put16(sh, 0);
+    let ext_start = sh.len;
+    let sv: u8[6] = [0, 0x2b, 0, 2, 3, 4];
+    sh.append(sv[..]);
+    let ks: u8[8] = [0, 0x33, 0, 36, 0, 0x1d, 0, 32];
+    sh.append(ks[..]);
+    sh.append(spub[..]);
+    let el = sh.len - ext_start;
+    sh[ext_len_pos] = ((el >> 8) & 0xff) as! u8;
+    sh[ext_len_pos + 1] = (el & 0xff) as! u8;
+    let bl = sh.len - 4;
+    sh[1] = ((bl >> 16) & 0xff) as! u8;
+    sh[2] = ((bl >> 8) & 0xff) as! u8;
+    sh[3] = (bl & 0xff) as! u8;
+
+    var transcript: u8[>..] = [];
+    transcript.append(ch_msg);
+    transcript.append(sh[..]);
+    let zeros: u8[32] = [0; 32];
+    let empty_h = crypto::sha256("");
+    let early = crypto::hmac_sha256(zeros[..], zeros[..]);
+    let salt = crypto::hkdf_expand_label(early[..], "derived", empty_h[..], 32);
+    let hand = crypto::hmac_sha256(salt[..], shared[..]);
+    let hh = crypto::sha256(transcript[..]);
+    let s_hs = crypto::hkdf_expand_label(hand[..], "s hs traffic", hh[..], 32);
+    var hs_tx = tls::Session { .. };
+    tls::install_session(hs_tx, s_hs[..], cipher);
+
+    var sflight: u8[>..] = [];
+    if mode == 0 {
+        let bad_cert: u8[8] = [11, 0, 0, 4, 0, 0, 0, 0];
+        sflight.append(bad_cert[..]);
+    } else {
+        let ee: u8[6] = [8, 0, 0, 2, 0, 0];
+        sflight.append(ee[..]);
+        if mode == 1 {
+            // Truncated Certificate message: 5 + ctx_len(0) + 3 = 8 > msg.len (6)
+            let trunc_cert: u8[6] = [11, 0, 0, 2, 0, 0];
+            sflight.append(trunc_cert[..]);
+        } else {
+            let entry_total = 3 + srv_der.len + 2;
+            sflight.push(11);
+            tls::put24(sflight, 1 + 3 + entry_total);
+            sflight.push(0);
+            tls::put24(sflight, entry_total);
+            tls::put24(sflight, srv_der.len);
+            sflight.append(srv_der);
+            tls::put16(sflight, 0);
+
+            var tr_cv: u8[>..] = [];
+            tr_cv.append(transcript[..]);
+            tr_cv.append(sflight[..]);
+            let cv_h = crypto::sha256(tr_cv[..]);
+            var signed_srv: u8[>..] = [];
+            for _ in 64 { signed_srv.push(32); }
+            signed_srv.append("TLS 1.3, server CertificateVerify");
+            signed_srv.push(0);
+            signed_srv.append(cv_h[..]);
+            var sig: u8[>..] = [];
+            if !crypto::p256_sign_der(srv_key[7..39], srv_key[56..121], signed_srv[..], sig) { return false; }
+            if mode == 2 { sig[sig.len - 1] = sig[sig.len - 1] ^ 0xff; }
+            sflight.push(15);
+            tls::put24(sflight, 4 + sig.len);
+            tls::put16(sflight, 0x0403);
+            tls::put16(sflight, sig.len);
+            sflight.append(sig[..]);
+
+            var tr_fin: u8[>..] = [];
+            tr_fin.append(transcript[..]);
+            tr_fin.append(sflight[..]);
+            let fk = crypto::hkdf_expand_label(s_hs[..], "finished", "", 32);
+            let fh = crypto::sha256(tr_fin[..]);
+            var vd = crypto::hmac_sha256(fk[..], fh[..]);
+            if mode == 3 { vd[0] = vd[0] ^ 0xff; }
+            sflight.push(20);
+            tls::put24(sflight, 32);
+            sflight.append(vd[..]);
+        }
+    }
+
+    var wire: u8[>..] = [];
+    wire.push(22); wire.push(3); wire.push(3);
+    tls::put16(wire, sh.len);
+    wire.append(sh[..]);
+    if !tls::protect_record(hs_tx, 22, sflight[..], wire) { return false; }
+    let _ = await net::write_all_async(cfd, wire[..], 2000);
+    var al: u8[>..] = [];
+    let _ = await net::read_async(cfd, al, 64, 1000);
+    return true;
+}
+
+// Mock TLS 1.3 client exercising server mTLS handshake protocol-attack paths:
+// mode 0: truncated client Certificate (line 1348)
+// mode 1: valid client Certificate + tampered CertificateVerify (line 1378)
+// mode 2: valid client Certificate + valid CertificateVerify + tampered Finished MAC (lines 1394-1395)
+async fn cli_proto_attack(port: i32, cli_der: const u8[:], cli_key: const u8[:], mode: i64) -> bool {
+    let cfd = await net::connect_tcp_async("127.0.0.1", port, 5000);
+    if cfd < 0 { return false; }
+    defer net::close(cfd);
+    var priv: u8[32] = [13; 32];
+    var cpub: u8[32] = [0; 32];
+    if !crypto::x25519_public(priv[..], cpub[..]) { return false; }
+    var crand: u8[32] = [21; 32];
+    var ch_msg: u8[>..] = [];
+    if !tls::build_client_hello("localhost", crand[..], cpub[..], 0x1301, ch_msg) { return false; }
+    var wire: u8[>..] = [];
+    wire.push(22); wire.push(3); wire.push(1);
+    tls::put16(wire, ch_msg.len);
+    wire.append(ch_msg[..]);
+    if !(await net::write_all_async(cfd, wire[..], 2000)) { return false; }
+
+    var sh_pkt: u8[>..] = [];
+    if !(await tls::receive_record_async(cfd, sh_pkt, 3000)) || sh_pkt.len < 9 || sh_pkt[0] != 22 { return false; }
+    let sh = sh_pkt[5..];
+    var spub: u8[32] = [0; 32];
+    var cipher: u16 = 0;
+    if !tls::parse_server_hello(sh, spub[..], cipher) { return false; }
+    var shared: u8[32] = [0; 32];
+    if !crypto::x25519(priv[..], spub[..], shared[..]) { return false; }
+
+    var transcript: u8[>..] = [];
+    transcript.append(ch_msg[..]);
+    transcript.append(sh);
+    let zeros: u8[32] = [0; 32];
+    let empty_h = crypto::sha256("");
+    let early = crypto::hmac_sha256(zeros[..], zeros[..]);
+    let salt = crypto::hkdf_expand_label(early[..], "derived", empty_h[..], 32);
+    let hand = crypto::hmac_sha256(salt[..], shared[..]);
+    let hh = crypto::sha256(transcript[..]);
+    let s_hs = crypto::hkdf_expand_label(hand[..], "s hs traffic", hh[..], 32);
+    let c_hs = crypto::hkdf_expand_label(hand[..], "c hs traffic", hh[..], 32);
+    var hs_rx = tls::Session { .. };
+    var hs_tx = tls::Session { .. };
+    tls::install_session(hs_rx, s_hs[..], cipher);
+    tls::install_session(hs_tx, c_hs[..], cipher);
+
+    // Read encrypted server flight until Server Finished (type 20)
+    var hs_buf: u8[>..] = [];
+    var got_sfin = false;
+    while !got_sfin {
+        var r2: u8[>..] = [];
+        if !(await tls::receive_record_async(cfd, r2, 3000)) || r2.len < 5 { return false; }
+        if r2[0] == 20 { continue; }
+        if r2[0] != 23 { return false; }
+        var clear: u8[>..] = [];
+        if !tls::decrypt_record(hs_rx, r2[..], 22, clear) { return false; }
+        hs_buf.append(clear[..]);
+        var pos: i64 = 0;
+        while pos + 4 <= hs_buf.len {
+            let mlen = tls::big(hs_buf[..], pos + 1, 3);
+            if pos + 4 + mlen > hs_buf.len { break; }
+            transcript.append(hs_buf[pos..pos + 4 + mlen]);
+            if hs_buf[pos] == 20 { got_sfin = true; }
+            pos += 4 + mlen;
+        }
+        if pos > 0 {
+            var rem: u8[>..] = [];
+            rem.append(hs_buf[pos..]);
+            hs_buf.clear();
+            hs_buf.append(rem[..]);
+        }
+    }
+
+    var cflight: u8[>..] = [];
+    if mode == 0 {
+        // Truncated client Certificate (5 + 0 + 3 > 6)
+        let tc: u8[6] = [11, 0, 0, 2, 0, 0];
+        cflight.append(tc[..]);
+    } else {
+        let et = 3 + cli_der.len + 2;
+        cflight.push(11);
+        tls::put24(cflight, 1 + 3 + et);
+        cflight.push(0);
+        tls::put24(cflight, et);
+        tls::put24(cflight, cli_der.len);
+        cflight.append(cli_der);
+        tls::put16(cflight, 0);
+
+        var tr_cv: u8[>..] = [];
+        tr_cv.append(transcript[..]);
+        tr_cv.append(cflight[..]);
+        let cv_h = crypto::sha256(tr_cv[..]);
+        var sc: u8[>..] = [];
+        for _ in 64 { sc.push(32); }
+        sc.append("TLS 1.3, client CertificateVerify");
+        sc.push(0);
+        sc.append(cv_h[..]);
+        var sig: u8[>..] = [];
+        if !crypto::p256_sign_der(cli_key[7..39], cli_key[56..121], sc[..], sig) { return false; }
+        if mode == 1 { sig[sig.len - 1] = sig[sig.len - 1] ^ 0xff; }
+        cflight.push(15);
+        tls::put24(cflight, 4 + sig.len);
+        tls::put16(cflight, 0x0403);
+        tls::put16(cflight, sig.len);
+        cflight.append(sig[..]);
+
+        var tr_fin: u8[>..] = [];
+        tr_fin.append(transcript[..]);
+        tr_fin.append(cflight[..]);
+        let fk = crypto::hkdf_expand_label(c_hs[..], "finished", "", 32);
+        let fh = crypto::sha256(tr_fin[..]);
+        var vd = crypto::hmac_sha256(fk[..], fh[..]);
+        if mode == 2 { vd[0] = vd[0] ^ 0xff; }
+        cflight.push(20);
+        tls::put24(cflight, 32);
+        cflight.append(vd[..]);
+    }
+
+    var out: u8[>..] = [];
+    if !tls::protect_record(hs_tx, 22, cflight[..], out) { return false; }
+    let _ = await net::write_all_async(cfd, out[..], 2000);
+    var al: u8[>..] = [];
+    let _ = await net::read_async(cfd, al, 64, 1000);
+    return true;
+}
+
+async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der: const u8[:]) {
+    // 1. protect_record & decrypt_record invalid cipher fail closed and preserve wire length (tls.k:113,123,139-142)
+    var bad_sess = tls::Session { live: true, cipher: 99, .. };
+    var wire: u8[>..] = [];
+    wire.append("hdr");
+    assert(!tls::protect_record(bad_sess, 23, "abc", wire));
+    assert(wire[..] == "hdr");
+    let bad_wire: u8[22] = [23, 3, 3, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var bad_out: u8[>..] = [];
+    assert(!tls::decrypt_record(bad_sess, bad_wire[..], 23, bad_out));
+
+    // 2. key_update_async fails cleanly on invalid tx cipher (tls.k:870)
+    var bad_ch = tls::Channel { .. };
+    bad_ch.tx.live = true;
+    bad_ch.tx.cipher = 99;
+    assert(!(await tls::key_update_async(-1, bad_ch, false, 100)));
+    assert(!bad_ch.tx.live);
+
+    // 3. client_handshake_async rejects >255-byte SNI hostname cleanly (tls.k:1519)
+    var long_host: u8[>..] = [];
+    for _ in 260 { long_host.push('a'); }
+    var ch2 = tls::Channel { .. };
+    assert(!(await tls::client_handshake_async(-1, long_host[..], ca_der, ch2, "", "", 0, 100)));
+
+    // 4. x509_create_cert_p256 with invalid all-zero signer secret fails cleanly (tls.k:473)
+    var zero_key: u8[121] = [0; 121];
+    var bad_der: u8[>..] = [];
+    assert(!tls::x509_create_cert_p256("a", "b", "c", "d", zero_key[56..121], zero_key[..], false, 100, 200, bad_der));
+    let _ = lfd;
+    let _ = port;
+    let _ = srv_der;
 }
 
 async fn srv_bad_hs_mac(lfd: i64) -> bool {
@@ -392,8 +685,9 @@ fn main() {
     }
     assert(!s_ok && c_ok);
 
-    // 10. Post-handshake record validation errors (unexpected record type, bad MAC, plaintext & encrypted alert).
-    for mode in 0..4 {
+    // 10. Post-handshake record validation errors (unexpected record type, bad MAC,
+    //     plaintext & encrypted alert, all-zero inner plaintext, 65-CCS flood).
+    for mode in 0..6 {
         task_scope(
             srv_once(lfd, srv_der[..], leaf_key[..], ""),
             cli_corrupt_app_record(port, ca_der[..], mode),
@@ -413,6 +707,53 @@ fn main() {
         c_ok = scope.join(1);
     }
     assert(s_ok && !c_ok);
+
+    // 12. Direct unit error paths (invalid cipher, bad key update, >255B SNI, invalid signer key).
+    check_tls_unit_errors(lfd, port, srv_der[..], ca_der[..]).join();
+
+    // 13. Server protocol-attack paths rejected by client (bad EE order, truncated Cert, bad CertVerify, bad Finished).
+    for smode in 0..4 {
+        task_scope(
+            srv_proto_attack(lfd, srv_der[..], leaf_key[..], smode),
+            cli_ku(port, "localhost", ca_der[..], "", ""),
+        ) { scope =>
+            s_ok = scope.join(0);
+            c_ok = scope.join(1);
+        }
+        assert(s_ok && !c_ok);
+    }
+
+    // 14. Client mTLS protocol-attack paths rejected by server (truncated Cert, bad CertVerify, bad Finished).
+    for cmode in 0..3 {
+        task_scope(
+            srv_once(lfd, srv_der[..], leaf_key[..], ca_der[..]),
+            cli_proto_attack(port, srv_der[..], leaf_key[..], cmode),
+        ) { scope =>
+            s_ok = scope.join(0);
+            c_ok = scope.join(1);
+        }
+        assert(!s_ok && c_ok);
+    }
+
+    // 15. Invalid all-zero server key and invalid all-zero mTLS client key fail cleanly.
+    var bad_sec1: u8[121] = [0; 121];
+    task_scope(
+        srv_once(lfd, srv_der[..], bad_sec1[..], ""),
+        cli_ku(port, "localhost", ca_der[..], "", ""),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(!s_ok && !c_ok);
+
+    task_scope(
+        srv_once(lfd, srv_der[..], leaf_key[..], ca_der[..]),
+        cli_ku(port, "localhost", ca_der[..], srv_der[..], bad_sec1[..]),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(!s_ok && !c_ok);
 
     print("ok");
 }

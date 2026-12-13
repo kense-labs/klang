@@ -1504,8 +1504,10 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                             cg_out_s(out, " = ");
                             cg_out_str(out, g_cg_toporder[k]);
                             cg_out_s(out, "->top;\n");
+                            let is_cons_reg = g_cg_loopcons[id as i64].len > 0 &&
+                                              !cg_str_eq_s(g_cg_loopcons[id as i64], CG_BLOCKREGION);
                             j = 0;
-                            while j < g_cg_lenslots.len {
+                            while !is_cons_reg && j < g_cg_lenslots.len {
                                 if g_cg_lenslots[j].stk == (k as i32) && g_cg_exp_lenok[j] != 0 {
                                     let lv = cg_t();
                                     if g_cg_exp_lenlocal[j].len == 0 {

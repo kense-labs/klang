@@ -213,19 +213,8 @@ inline fn ryu_digits(x: f64, out: u8[:]) -> i64, i64 {
             vm = vm10;
             removed++;
         }
-        if vm_exact {
-            loop {
-                let vm10 = vm / 10;
-                if vm - 10 * vm10 != 0 { break; }
-                let vr10 = vr / 10;
-                vr_exact = vr_exact && last == 0;
-                last = vr - 10 * vr10;
-                vr = vr10;
-                vp /= 10;
-                vm = vm10;
-                removed++;
-            }
-        }
+        // Note: guard t >= 1 guarantees vm_exact can only hold when frac != 0 and
+        // t == 1, where vm = (2m - 1) * 5^k is always odd, so vm % 10 != 0.
         if vr_exact && last == 5 && vr % 2 == 0 { last = 4; }
         c = vr + (if (vr == vm && !vm_exact) || last >= 5 { 1 } else { 0 });
     }

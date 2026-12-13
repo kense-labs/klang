@@ -2075,6 +2075,22 @@ class TestInstallSh(unittest.TestCase):
             )
             self.assertEqual(r.returncode, 0, r.stderr)
 
+            # shasum fallback (no sha256sum, so shasum -a 256 runs on Linux too)
+            minbin_shasum = self._minimal_bin(tpath / "minbin_shasum", exclude={"curl", "python3", "sha256sum", "openssl"})
+            shasum_shim = f"#!{sys.executable}\nimport hashlib, sys\nprint(hashlib.sha256(open(sys.argv[-1],'rb').read()).hexdigest(), sys.argv[-1])\n"
+            r = self._run_install_sh(
+                ["-v", "v0.2.0", "-d", str(tpath / "inst_shasum"), "--no-modify-path"],
+                env={},
+                shims={
+                    "uname": self._uname_shim("Darwin", "arm64"),
+                    "wget": self._wget_shim(fix),
+                    "shasum": shasum_shim,
+                },
+                extra_dir=minbin_shasum,
+                include_sys_bin=False,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+
             # wget without GITHUB_TOKEN + openssl sha256 fallback
             openssl_shim = f"#!{sys.executable}\nimport hashlib, sys\nprint('SHA256(f)=', hashlib.sha256(open(sys.argv[-1],'rb').read()).hexdigest())\n"
             r = self._run_install_sh(

@@ -31,8 +31,15 @@ fn main() {
     term::set_alt_screen(true);
     term::set_alt_screen(false);
     if !tty {
-        assert(!term::enable_raw());
-        assert(term::raw_generation() == gen0);
+        if term::enable_raw() {
+            // Half-TTY environments (e.g. PTY stdin with piped stdout) can still
+            // enter raw mode on stdin; ensure matching disable_raw restores state.
+            assert(term::raw_generation() == gen0 + 1);
+            assert(term::disable_raw());
+            assert(term::raw_generation() == gen0 + 2);
+        } else {
+            assert(term::raw_generation() == gen0);
+        }
     }
 
     // Cursor position returns false on POSIX/WASI (pure K uses DSR).

@@ -34,6 +34,11 @@ ROOT = Path(__file__).resolve().parent.parent
 HEADING = re.compile(r"^(#{2,3})\s+(\d+(?:\.\d+)*)\.?\s+(.*)$")
 # A citation anywhere in a line: `§5.2`, with optional trailing punctuation.
 CITATION = re.compile(r"§\s*(\d+(?:\.\d+)*)")
+# Citations explicitly qualified as referring to another document (RFC, design doc,
+# implementation notes, or another markdown file) are not k_spec.md sections.
+EXTERNAL_DOC_PREFIX = re.compile(
+    r"(?:[\w./-]+\.md|RFC\s+\d+|implementation\s+notes)\s*(?:,\s*§\s*\d+(?:\.\d+)*\s*)*$"
+)
 
 
 def spec_sections(spec_path):
@@ -59,6 +64,10 @@ def citations(tests_dir):
         except OSError:
             continue
         for m in CITATION.finditer(text):
+            line_start = text.rfind("\n", 0, m.start()) + 1
+            prefix = text[line_start:m.start()].rstrip()
+            if EXTERNAL_DOC_PREFIX.search(prefix):
+                continue
             found.setdefault(m.group(1), []).append(path)
     return found
 

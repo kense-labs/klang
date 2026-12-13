@@ -264,6 +264,21 @@ void run_ui_package_tests(void) {
     k_ui_window_set_scroll(ctx, 0, 0);
     k_ui_end(ctx);
 
+    /* ui_draw.c:42 (>65535 points misuse), ui_window.c:327 (nested row) & 133 (hidden window content_region) */
+    if (k_ui_begin(ctx, ub("cov_win"), (k_ui_rect){ 0, 0, 100, 100 }, 0)) {
+        k_ui_float2_slice huge_pts = { NULL, 65536 };
+        k_ui_stroke_polyline(ctx, huge_pts, 1.0f, (k_ui_color){ 255, 255, 255, 255 });
+        k_ui_layout_row_begin(ctx, K_UI_STATIC, 20.0f, 1);
+        k_ui_layout_row_dynamic(ctx, 20.0f, 1); /* nested row misuse -> ui_window.c:327 */
+        k_ui_layout_row_end(ctx);
+    }
+    k_ui_end(ctx);
+    k_ui_clear(ctx);
+    k_ui_window_show(ctx, ub("cov_win"), K_UI_HIDDEN);
+    (void)k_ui_begin(ctx, ub("cov_win"), (k_ui_rect){ 0, 0, 100, 100 }, 0);
+    (void)k_ui_window_get_content_region(ctx); /* hidden window misuse -> ui_window.c:133 */
+    k_ui_end(ctx);
+
     k_ui_destroy_context(ctx);
     k_ui_destroy_font_atlas(atlas);
 
@@ -530,6 +545,46 @@ void run_physics_package_tests(void) {
     }
     chk(k_phys_create_player(rec, 1).id == 0, "player too many worlds");
     for (int i = 0; i < nextra; ++i) k_phys_world_destroy(extra_w[i]);
+
+    /* physics_shape.c:23-24 (negative friction), physics_joint.c:17,19 (cross-world & self-joint) */
+    {
+        k_phys_shape_def bad_mat = k_phys_default_shape_def();
+        bad_mat.material.friction = -1.0f;
+        chk(k_phys_create_sphere_shape(dyn_b, bad_mat, (k_phys_sphere){ z3, 0.5f }).id == 0, "phys neg friction");
+
+        k_phys_distance_joint_def jd = k_phys_default_distance_joint_def();
+        jd.base.body_a = dyn_b;
+        jd.base.body_b = dyn_b;
+        chk(k_phys_create_distance_joint(w, jd).id == 0, "phys self joint");
+
+        k_phys_body_def b2d = k_phys_default_body_def();
+        k_phys_body b_other = k_phys_create_body(w2, b2d);
+        jd.base.body_a = dyn_b;
+        jd.base.body_b = b_other;
+        chk(k_phys_create_distance_joint(w, jd).id == 0, "phys cross-world joint");
+        k_phys_body_destroy(b_other);
+    }
+
+#if defined(K_COVERAGE_BUILD) && !defined(_WIN32)
+    /* physics_core.c:183-185, physics_geometry.c:44-51, physics_shape.c:376-378 */
+    {
+        k_phys_shape hs = k_phys_create_hull_shape(dyn_b, sdef, h_ok);
+        if (hs.id) {
+            setenv("K_FAULT_INJECT", "pkg.phys.clone_hull", 1);
+            chk(k_phys_shape_hull(hs).id == 0, "phys fi clone_hull");
+            unsetenv("K_FAULT_INJECT");
+            k_phys_shape_destroy(hs);
+        }
+        setenv("K_FAULT_INJECT", "pkg.phys.table_full", 1);
+        chk(k_phys_create_box_hull(1.0f, 1.0f, 1.0f).id == 0, "phys fi hull table_full");
+        chk(k_phys_create_grid_mesh(2, 2, 1.0f, 1, 0).id == 0, "phys fi mesh table_full");
+        chk(k_phys_create_grid_height_field(2, 2, one3, 0).id == 0, "phys fi hf table_full");
+        chk(k_phys_create_compound((k_phys_compound_sphere_slice){ &cs, 1 },
+            (k_phys_compound_capsule_slice){ NULL, 0 }, (k_phys_compound_hull_slice){ NULL, 0 },
+            (k_phys_compound_mesh_slice){ NULL, 0 }).id == 0, "phys fi compound table_full");
+        unsetenv("K_FAULT_INJECT");
+    }
+#endif
 
     k_phys_recording_destroy(rec);
     k_phys_compound_destroy(cmp_ok);

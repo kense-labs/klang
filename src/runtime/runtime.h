@@ -68,6 +68,7 @@
 #endif
 #endif
 
+#define K_RT_FI_DEFINED 1
 #ifdef K_RUNTIME_FAULT_INJECT
 static const char *k_rt_fi_tag = NULL;
 static int k_rt_fi(const char *tag) {
