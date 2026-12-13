@@ -53,10 +53,160 @@ fn with_read_file<Body>(path: const u8[:]) -> bool {
 
 // Directories.
 extern fn make_dir(path: const u8[:]) -> bool = "k_os_make_dir";         // true if one is there afterwards
+extern fn os_detail::make_dir_exclusive(path: const u8[:]) -> bool = "k_os_make_dir_exclusive";
+extern fn sync_file(path: const u8[:]) -> bool = "k_os_sync_file";       // fsync / FlushFileBuffers
 extern fn is_dir(path: const u8[:]) -> bool = "k_os_is_dir";
 extern fn delete_dir(path: const u8[:]) -> bool = "k_os_remove_dir";     // an empty one
 // Appends each entry's name and a '\n', sorted bytewise, "." and ".." left out.
 extern fn list_dir(path: const u8[:], out: u8[>..]&) -> bool = "k_os_list_dir";
+
+// Recursively creates `path` and any missing parent directories (`mkdir -p`).
+fn os::make_dir_all(path: const u8[:]) -> bool {
+    if path.len == 0 { return false; }
+    if os::is_dir(path) { return true; }
+    var cur: u8[>..] = [];
+    var i:   i64     = 0;
+    // Skip root prefix (`/`, `\\`, or Windows drive `C:\`).
+    if path.len >= 2 && path[1] == ':' {
+        cur.append(path[..2]);
+        i = 2;
+        if i < path.len && (path[i] == '/' || path[i] == '\\') {
+            cur.push(path[i]);
+            i++;
+        }
+    } else if path[0] == '/' || path[0] == '\\' {
+        cur.push(path[0]);
+        i = 1;
+    }
+    while i < path.len {
+        let start = i;
+        while i < path.len && path[i] != '/' && path[i] != '\\' { i++; }
+        if i > start {
+            if cur.len > 0 && cur[cur.len - 1] != '/' && cur[cur.len - 1] != '\\' {
+                cur.push('/');
+            }
+            cur.append(path[start..i]);
+            if !os::make_dir(cur[..]) { return false; }
+        }
+        while i < path.len && (path[i] == '/' || path[i] == '\\') { i++; }
+    }
+    return os::is_dir(path);
+}
+
+// Recursively removes a directory tree iteratively without following symbolic links.
+// Returns true if `path` does not exist afterwards.
+fn os::remove_dir_all(path: const u8[:]) -> bool {
+    if path.len == 0 { return false; }
+    let kind = stat_kind(path, false);
+    if kind == 0 { return true; }
+    if kind != 2 {
+        return os::delete_file(path);
+    }
+    var buf:      u8[>..]  = [];
+    var starts:   i64[>..] = [];
+    var lens:     i64[>..] = [];
+    var expanded: u8[>..]  = [];
+    starts.push(0);
+    lens.push(path.len);
+    expanded.push(0);
+    buf.append(path);
+    var cur:     u8[>..] = [];
+    var entries: u8[>..] = [];
+    var child:   u8[>..] = [];
+    while starts.len > 0 {
+        let top = starts.len - 1;
+        let s = starts[top];
+        let n = lens[top];
+        if expanded[top] != 0 {
+            cur.clear();
+            cur.append(buf[s..s + n]);
+            starts.pop();
+            lens.pop();
+            expanded.pop();
+            buf.resize(s);
+            if !os::delete_dir(cur[..]) { return false; }
+            continue;
+        }
+        expanded[top] = 1;
+        cur.clear();
+        cur.append(buf[s..s + n]);
+        entries.clear();
+        if !os::list_dir(cur[..], entries) { return false; }
+        var pos: i64 = 0;
+        while pos < entries.len {
+            var end = pos;
+            while end < entries.len && entries[end] != '\n' { end++; }
+            if end > pos {
+                child.clear();
+                child.append(cur[..]);
+                if cur.len > 0 && cur[cur.len - 1] != '/' && cur[cur.len - 1] != '\\' {
+                    child.push('/');
+                }
+                child.append(entries[pos..end]);
+                let ckind = stat_kind(child[..], false);
+                if ckind == 2 {
+                    starts.push(buf.len);
+                    lens.push(child.len);
+                    expanded.push(0);
+                    buf.append(child[..]);
+                } else if ckind != 0 {
+                    if !os::delete_file(child[..]) { return false; }
+                }
+            }
+            pos = end + 1;
+        }
+    }
+    return true;
+}
+
+// Creates a uniquely named temporary directory inside the OS temp directory and appends its path to `out`.
+fn os::create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool {
+    var base: u8[>..] = [];
+    if !temp_dir(base) || base.len == 0 { return false; }
+    let hex_chars = "0123456789abcdef";
+    for attempt in 64 {
+        var rnd: u8[8] = [0; 8];
+        if !random_bytes(rnd[..]) { return false; }
+        var cand: u8[>..] = [];
+        cand.append(base[..]);
+        if base[base.len - 1] != '/' && base[base.len - 1] != '\\' { cand.push('/'); }
+        cand.append(prefix);
+        for b in rnd {
+            cand.push(hex_chars[(b >> 4) as i64]);
+            cand.push(hex_chars[(b & 15) as i64]);
+        }
+        if os_detail::make_dir_exclusive(cand[..]) {
+            out.append(cand[..]);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Copies `src` to `dst` in streamed chunks, preserving permissions on POSIX.
+fn os::copy_file(src: const u8[:], dst: const u8[:]) -> bool {
+    if !os::file_exists(src) { return false; }
+    let rid = os_reader::open(src);
+    if rid == 0 { return false; }
+    defer os_reader::close(rid);
+    if !os::write_file(dst, "") { return false; }
+    var buf: u8[>..] = [];
+    while true {
+        buf.clear();
+        let n = os_reader::read(rid, buf, 65536);
+        if n < 0 { return false; }
+        if n == 0 { break; }
+        if !os::append_file(dst, buf[..]) { return false; }
+    }
+    let mode = stat_mode(src, true);
+    if mode > 0 { let _ = chmod(dst, mode & 0x1ff); }
+    return true;
+}
+
+fn make_dir_all(path: const u8[:]) -> bool { return os::make_dir_all(path); }
+fn remove_dir_all(path: const u8[:]) -> bool { return os::remove_dir_all(path); }
+fn create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool { return os::create_temp_dir(prefix, out); }
+fn copy_file(src: const u8[:], dst: const u8[:]) -> bool { return os::copy_file(src, dst); }
 
 // Standard streams.
 extern fn read_line(out: u8[>..]&) -> bool = "k_os_read_line";  // one line of stdin, no newline; false at end
@@ -200,14 +350,48 @@ extern fn proc_wait(id: i64) -> i32 = "k_os_proc_wait";
 extern fn proc_kill(id: i64, sig: i32) -> bool = "k_os_proc_kill";
 extern fn proc_close(id: i64) = "k_os_proc_close";
 
-// Signal-based graceful cancellation, cross-thread cancel slots, and stdout mutex.
+// Signal-based graceful cancellation, SIGHUP reload, zero-poll async cancel wait,
+// cross-thread cancel slots, and stdout mutex.
 extern fn install_cancel_handlers() = "k_os_install_cancel_handlers";
 extern fn is_cancelled() -> bool = "k_os_is_cancelled";
 extern fn request_cancel() = "k_os_request_cancel";
 extern fn reset_cancel() = "k_os_reset_cancel";
+extern fn reload_requested() -> bool = "k_os_reload_requested";
+extern fn clear_reload() = "k_os_clear_reload";
+extern fn last_signal() -> i32 = "k_os_last_signal";
+struct CancelWaitTask { token: u64 }
+extern fn cancel_wait_open() -> own CancelWaitTask = "k_os_cancel_wait_open";
+extern fn cancel_wait_discard(task: own CancelWaitTask) = "k_os_cancel_wait_discard";
+async fn os::wait_cancel_async() -> bool {
+    return await native_task<i32>(cancel_wait_open()) != 0;
+}
+async fn wait_cancel_async() -> bool {
+    return await os::wait_cancel_async();
+}
 extern fn cancel_slot_alloc() -> i64 = "k_os_cancel_slot_alloc";
 extern fn cancel_slot_set(slot: i64) = "k_os_cancel_slot_set";
 extern fn cancel_slot_get(slot: i64) -> bool = "k_os_cancel_slot_get";
 extern fn cancel_slot_free(slot: i64) = "k_os_cancel_slot_free";
 extern fn stdout_lock() = "k_os_stdout_lock";
 extern fn stdout_unlock() = "k_os_stdout_unlock";
+
+// Namespaced `os::` externs for conflict-free qualified calls alongside root exports.
+extern fn os::read_file(path: const u8[:], out: u8[>..]&) -> bool = "k_os_read_file";
+extern fn os::write_file(path: const u8[:], data: const u8[:]) -> bool = "k_os_write_file";
+extern fn os::write_file_atomic(path: const u8[:], data: const u8[:]) -> bool = "k_os_write_file_atomic";
+extern fn os::append_file(path: const u8[:], data: const u8[:]) -> bool = "k_os_append_file";
+extern fn os::file_exists(path: const u8[:]) -> bool = "k_os_file_exists";
+extern fn os::delete_file(path: const u8[:]) -> bool = "k_os_remove_file";
+extern fn os::rename_file(from: const u8[:], to: const u8[:]) -> bool = "k_os_rename_file";
+extern fn os::sync_file(path: const u8[:]) -> bool = "k_os_sync_file";
+extern fn os::make_dir(path: const u8[:]) -> bool = "k_os_make_dir";
+extern fn os::is_dir(path: const u8[:]) -> bool = "k_os_is_dir";
+extern fn os::delete_dir(path: const u8[:]) -> bool = "k_os_remove_dir";
+extern fn os::list_dir(path: const u8[:], out: u8[>..]&) -> bool = "k_os_list_dir";
+extern fn os::install_cancel_handlers() = "k_os_install_cancel_handlers";
+extern fn os::is_cancelled() -> bool = "k_os_is_cancelled";
+extern fn os::request_cancel() = "k_os_request_cancel";
+extern fn os::reset_cancel() = "k_os_reset_cancel";
+extern fn os::reload_requested() -> bool = "k_os_reload_requested";
+extern fn os::clear_reload() = "k_os_clear_reload";
+extern fn os::last_signal() -> i32 = "k_os_last_signal";

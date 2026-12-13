@@ -940,6 +940,9 @@ const CF_CALLABLE_CONV:        u32 = 16384;
 const CF_SCOPE_STEP:           u32 = 32768;
 const CF_SCOPE_FINISHED:       u32 = 65536;
 const CF_SCOPE_WAITFOR:        u32 = 131072;
+const CF_SCOPE_SPAWN:          u32 = 262144;
+const CF_SCOPE_ACTIVE:         u32 = 524288;
+const CF_SCOPE_JOIN_ALL:       u32 = 1048576;
 
 struct TcBlob {
     off: u32 = 0,

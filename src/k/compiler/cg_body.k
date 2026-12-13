@@ -76,6 +76,7 @@ struct CgTaskScopeRec {
     line:      u32   = 0,
     tasks_off: u32   = 0,
     tasks_len: u32   = 0,
+    dyn_sp:    u32   = NO_ID,
     active:    bool  = false,
 }
 
@@ -8417,6 +8418,11 @@ recursive fn cg_emit_task_scope_begin(call_nid: u32) {
 
 recursive fn cg_task_scope_poll_effects(sc_idx: i64, fileidx: i32, line: u32, out_eff: i32[>..<]&) {
     let sc = g_cg_taskscopes[sc_idx];
+    cg_b_ind();
+    cg_b_str(sc.name);
+    cg_b_s(".cur_sp = ");
+    cg_b_str(cg_sp_top());
+    cg_b_s(";\n");
     var ti: u32 = 0;
     while ti < sc.tasks_len {
         let tk = g_cg_taskscope_tasks[(sc.tasks_off + ti) as i64];
@@ -8433,6 +8439,13 @@ recursive fn cg_task_scope_poll_effects(sc_idx: i64, fileidx: i32, line: u32, ou
         cg_mark_flush(reach);
         out_eff.push(reach);
         ti += 1;
+    }
+    if sc.dyn_sp != NO_ID {
+        cg_no_stack_across_cycle_call(sc.dyn_sp, fileidx, line);
+        cg_note_stack_call(sc.dyn_sp, fileidx, line);
+        let reach = cg_sync_reach(sc.dyn_sp, 0, 0, 0, 0);
+        cg_mark_flush(reach);
+        out_eff.push(reach);
     }
 }
 
@@ -8485,6 +8498,18 @@ recursive fn cg_emit_task_scope_operation(call_nid: u32, d0: CgDst, dst_base: i6
     let ci = g_tc_calls[g_tc_naux[call_nid as i64] as i64];
     let sc_idx = cg_find_task_scope(ci.scope_ctrl);
     let sc = g_cg_taskscopes[sc_idx];
+    if (ci.flags & CF_SCOPE_ACTIVE) != 0 {
+        let cnt = cg_t();
+        cg_b_ind();
+        cg_b_str(cg_ct0(g_tc_prim_ints[IS_I64 as i64]));
+        cg_b_c(' ');
+        cg_b_str(cnt);
+        cg_b_s(" = (int64_t)");
+        cg_b_str(sc.name);
+        cg_b_s(".count;\n");
+        out_rets.push(cnt);
+        return;
+    }
     if (ci.flags & CF_SCOPE_FINISHED) != 0 {
         let done = cg_t();
         let tk = g_cg_taskscope_tasks[(sc.tasks_off + ci.scope_slot) as i64];
@@ -8496,6 +8521,57 @@ recursive fn cg_emit_task_scope_operation(call_nid: u32, d0: CgDst, dst_base: i6
         cg_b_str(tk.task);
         cg_b_s(".state);\n");
         out_rets.push(done);
+        return;
+    }
+    if (ci.flags & CF_SCOPE_SPAWN) != 0 {
+        let tval = cg_gen_x(g_ast_node_ids[cd.args_off as i64]);
+        var lim = CgStr {};
+        if cd.args_len >= 2 {
+            let i64t = g_tc_prim_ints[IS_I64 as i64];
+            lim = cg_snapshot(i64t, cg_gen_xd(g_ast_node_ids[(cd.args_off + 1) as i64], i64t));
+        }
+        if ci.spec_id != NO_ID { g_cg_taskscopes[sc_idx].dyn_sp = ci.spec_id; }
+        let eb = g_cg_b_i32.len;
+        cg_task_scope_poll_effects(sc_idx, n.fileidx, n.line, g_cg_b_i32);
+        let ee = g_cg_b_i32.len;
+        let ok = cg_t();
+        let tok = cg_sanitize("token");
+        cg_b_ind();
+        cg_b_str(cg_ct0(g_tc_prim_bool));
+        cg_b_c(' ');
+        cg_b_str(ok);
+        cg_b_s(" = k_task_scope_spawn(&");
+        cg_b_str(sc.name);
+        cg_b_s(", ");
+        cg_b_str(tval);
+        cg_b_c('.');
+        cg_b_str(tok);
+        cg_b_s(", ");
+        cg_b_str(cg_sp_top());
+        cg_b_s(", ");
+        cg_b_str(cg_caller_loc(n.fileidx, n.line));
+        cg_b_s(", ");
+        if cd.args_len >= 2 { cg_b_str(lim); } else { cg_b_s("0"); }
+        cg_b_s(");\n");
+        out_rets.push(ok);
+        var ei = eb;
+        while ei < ee { cg_mark_reload(g_cg_b_i32[ei]); ei += 1; }
+        g_cg_b_i32.pop_n(ee - eb);
+        return;
+    }
+    if (ci.flags & CF_SCOPE_JOIN_ALL) != 0 {
+        let eb = g_cg_b_i32.len;
+        cg_task_scope_poll_effects(sc_idx, n.fileidx, n.line, g_cg_b_i32);
+        let ee = g_cg_b_i32.len;
+        cg_b_ind();
+        cg_b_s("while (");
+        cg_b_str(sc.name);
+        cg_b_s(".count) k_task_scope_wait_step(&");
+        cg_b_str(sc.name);
+        cg_b_s(");\n");
+        var ei = eb;
+        while ei < ee { cg_mark_reload(g_cg_b_i32[ei]); ei += 1; }
+        g_cg_b_i32.pop_n(ee - eb);
         return;
     }
     var dur = CgStr {};

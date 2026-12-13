@@ -73,4 +73,25 @@ k audit validates integrity and requirements offline. It does not consult a vuln
 
 Application builds produce native executables. The default library scaffold uses a namespace in name.k and output build. Its implicit build type-checks the source and stages a source artifact in build/name/version-hash. k publish --dry-run checks the library and prints its digest. k publish writes one immutable source version under K_HOME/registry/name/version on this machine. It never creates a Git tag or uploads to a remote registry. The source copy omits k.lock. Consumers resolve the package's declared dependencies. Local path dependencies need the same relative layout.
 
+## Declarative tasks (`tasks { ... }`)
+
+A manifest (including a workspace root or a standalone tasks-only `k.kcl`) may declare a `tasks { ... }` block providing `justfile`-style project recipes while preserving strict declarative parsing (zero command execution or environment lookup during `k lock`/`k audit`):
+
+~~~kcl
+tasks {
+    fmt = "k format ."
+    ci  = ["k lock --offline", "k audit", "k test --locked"]
+    build = {
+        desc = "Build optimized binary"
+        deps = ["fmt"]
+        args = ["profile=O3", "out=build/demo"]
+        env  = { K_PROGRESS = "plain" }
+        cwd  = "."
+        run  = "\"{{K}}\" build main.k -{{profile}} -o {{out}}"
+    }
+}
+~~~
+
+Run `k task --list` to inspect recipes, `k task --show <name>` to view details, `k task --dry-run <name>` to preview commands, or invoke `k task <name> [args...]` (and bare `k <name> [args...]` when `<name>` does not collide with a built-in verb or file). Supports topological dependency resolution with cycle detection and diamond deduplication, named/positional arguments with defaults, `{{K}}`/`{{DIR}}`/`{{ROOT}}`/`{{OS}}`/`{{ARCH}}`/`{{ARGS}}`/`{{env.VAR|default}}` interpolation, `dotenv`, `os` guards, and `@` (silent) / `-` (ignore error) step prefixes.
+
 See [the verification report](../../verification/kcl/README.md) for check boundaries and counterexamples.

@@ -10,6 +10,7 @@ import .cli_project;
 import .project_manifest;
 import .project_graph;
 import .project_cli;
+import .project_tasks;
 import .cli_doctor;
 import .cli_test;
 import .cli_update;
@@ -32,10 +33,10 @@ import .compiler.lsp_server;
 const SH_CLI_RC_RUN_JIT: i64 = 256;
 
 const SH_CLI_VERBS_NUL: const u8[:] =
-    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0init\0new\0run\0build\0test\0check\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
+    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0task\0init\0new\0run\0build\0test\0check\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
 
 const SH_CLI_VERBS_NL: const u8[:] =
-    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\ninit\nnew\nrun\nbuild\ntest\ncheck\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
+    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
 
 struct CliDiagRel {
     msg_o:   i64 = 0, msg_l: i64 = 0,
@@ -1507,6 +1508,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                 if v[k] == '/' || v[k] == '\\' || v[k] == '.' { has_path_ch = true; break; }
             }
             if !has_path_ch && stat_kind(v, true) == 0 {
+                if kp_has_task(v) {
+                    return kp_task_command(exe, args_nul[..]);
+                }
                 var near: u8[>..] = [];
                 var best: i64     = 3;
                 var vp:   i64     = 0;
@@ -1586,6 +1590,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         return 0;
     }
     if kp_verb(verb, rest_nul) { return kp_command(exe, verb, rest_nul); }
+    if verb[..] == "task" { return kp_task_command(exe, rest_nul); }
     if verb[..] == "init" { return sh_run_init_or_new(false, rest_nul); }
     if verb[..] == "new" { return sh_run_init_or_new(true, rest_nul); }
     if verb[..] == "doc" { return klang_sh_run_doc(rest_nul, if use_color { 1 } else { 0 }); }

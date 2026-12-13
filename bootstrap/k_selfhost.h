@@ -1151,6 +1151,83 @@ struct json_Number_g4 {
     int64_t end_g;
 };
 
+typedef struct KpMode_g KpMode_g;
+struct KpMode_g {
+    uint8_t offline_g;
+    uint8_t refresh_g;
+    uint8_t write_g;
+    uint8_t strict_g;
+    uint8_t test_g;
+    uint8_t vendor_g;
+    uint8_t tree_g;
+    uint8_t lsp_g;
+};
+
+typedef struct KpMeta_g KpMeta_g;
+typedef KpMeta_g *r_KpMeta_g K_ALIGN1;
+typedef struct KpCursor_g KpCursor_g;
+typedef KpCursor_g *r_KpCursor_g K_ALIGN1;
+typedef struct KpTaskTable_g KpTaskTable_g;
+struct KpTaskTable_g {
+    k_rref pool_g;
+    k_rref tasks_g;
+    k_rref deps_g;
+    k_rref args_g;
+    k_rref envs_g;
+    k_rref oses_g;
+    k_rref steps_g;
+};
+
+typedef struct KpSpan_g KpSpan_g;
+struct KpSpan_g {
+    int64_t off_g;
+    int64_t len_g;
+};
+
+typedef struct KpDep_g KpDep_g;
+typedef KpDep_g *r_KpDep_g K_ALIGN1;
+typedef struct KpNode_g KpNode_g;
+typedef KpNode_g *r_KpNode_g K_ALIGN1;
+typedef struct KpChoice_g KpChoice_g;
+typedef KpChoice_g *r_KpChoice_g K_ALIGN1;
+typedef struct { KpNode_g *data; int64_t len; } sl_KpNode_g;
+
+typedef struct { uint8_t len; uint8_t e[127]; } l127_u8;
+
+typedef struct { uint16_t len; uint8_t e[4095]; } l4095_u8;
+
+typedef struct { uint16_t len; uint8_t e[2047]; } l2047_u8;
+
+typedef struct { uint8_t len; uint8_t e[255]; } l255_u8;
+
+typedef struct { uint8_t len; uint8_t e[40]; } l40_u8;
+
+typedef struct { uint8_t len; uint8_t e[64]; } l64_u8;
+
+typedef struct { uint16_t len; uint8_t e[256]; } l256_u8;
+
+struct KpNode_g {
+    l127_u8 name_g;
+    l4095_u8 path_g;
+    l2047_u8 source_g;
+    l255_u8 version_g;
+    l40_u8 commit_g;
+    l64_u8 digest_g;
+    l256_u8 request_g;
+    uint8_t is_root_g;
+    uint8_t visible_g;
+};
+
+typedef struct KpEdge_g KpEdge_g;
+typedef struct { KpEdge_g *data; int64_t len; } sl_KpEdge_g;
+
+struct KpEdge_g {
+    int64_t parent_g;
+    int64_t child_g;
+    uint8_t dev_g;
+    l255_u8 rule_g;
+};
+
 typedef struct LspPlace_g LspPlace_g;
 struct LspPlace_g {
     int32_t fileidx_g;
@@ -1275,65 +1352,6 @@ struct PlSpan_g {
     int64_t len_g;
 };
 
-typedef struct KpMode_g KpMode_g;
-struct KpMode_g {
-    uint8_t offline_g;
-    uint8_t refresh_g;
-    uint8_t write_g;
-    uint8_t strict_g;
-    uint8_t test_g;
-    uint8_t vendor_g;
-    uint8_t tree_g;
-};
-
-typedef struct KpMeta_g KpMeta_g;
-typedef KpMeta_g *r_KpMeta_g K_ALIGN1;
-typedef struct KpCursor_g KpCursor_g;
-typedef KpCursor_g *r_KpCursor_g K_ALIGN1;
-typedef struct KpDep_g KpDep_g;
-typedef KpDep_g *r_KpDep_g K_ALIGN1;
-typedef struct KpNode_g KpNode_g;
-typedef KpNode_g *r_KpNode_g K_ALIGN1;
-typedef struct KpChoice_g KpChoice_g;
-typedef KpChoice_g *r_KpChoice_g K_ALIGN1;
-typedef struct { KpNode_g *data; int64_t len; } sl_KpNode_g;
-
-typedef struct { uint8_t len; uint8_t e[127]; } l127_u8;
-
-typedef struct { uint16_t len; uint8_t e[4095]; } l4095_u8;
-
-typedef struct { uint16_t len; uint8_t e[2047]; } l2047_u8;
-
-typedef struct { uint8_t len; uint8_t e[255]; } l255_u8;
-
-typedef struct { uint8_t len; uint8_t e[40]; } l40_u8;
-
-typedef struct { uint8_t len; uint8_t e[64]; } l64_u8;
-
-typedef struct { uint16_t len; uint8_t e[256]; } l256_u8;
-
-struct KpNode_g {
-    l127_u8 name_g;
-    l4095_u8 path_g;
-    l2047_u8 source_g;
-    l255_u8 version_g;
-    l40_u8 commit_g;
-    l64_u8 digest_g;
-    l256_u8 request_g;
-    uint8_t is_root_g;
-    uint8_t visible_g;
-};
-
-typedef struct KpEdge_g KpEdge_g;
-typedef struct { KpEdge_g *data; int64_t len; } sl_KpEdge_g;
-
-struct KpEdge_g {
-    int64_t parent_g;
-    int64_t child_g;
-    uint8_t dev_g;
-    l255_u8 rule_g;
-};
-
 typedef struct PlDeclPkg_g PlDeclPkg_g;
 typedef struct { PlDeclPkg_g *data; int64_t len; } sl_PlDeclPkg_g;
 
@@ -1364,6 +1382,8 @@ struct ShBuildOpts_g {
     uint8_t instrument_runtime_g;
 };
 
+typedef struct KpTask_g KpTask_g;
+typedef KpTask_g *r_KpTask_g K_ALIGN1;
 typedef struct ShSpan_g ShSpan_g;
 typedef struct { ShSpan_g *data; int64_t len; } sl_ShSpan_g;
 
@@ -2921,6 +2941,7 @@ struct CgTaskScopeRec_g {
     uint32_t line_g;
     uint32_t tasks_off_g;
     uint32_t tasks_len_g;
+    uint32_t dyn_sp_g;
     uint8_t active_g;
 };
 
@@ -3259,6 +3280,87 @@ struct LspRootFile_g {
     uint32_t key_len_g;
 };
 
+struct KpChoice_g {
+    int64_t index_g;
+    int64_t count_g;
+};
+
+typedef struct { uint16_t len; uint8_t e[1023]; } l1023_u8;
+
+struct KpMeta_g {
+    l64_u8 snapshot_g;
+    l127_u8 name_g;
+    l127_u8 version_g;
+    l127_u8 toolchain_g;
+    l1023_u8 entry_g;
+    l1023_u8 output_g;
+    l1023_u8 tests_g;
+    l1023_u8 verification_g;
+    int64_t regular_g;
+    int64_t development_g;
+    uint8_t workspace_g;
+};
+
+typedef struct KpMember_g KpMember_g;
+struct KpMember_g {
+    l1023_u8 path_g;
+};
+
+struct KpCursor_g {
+    int64_t pos_g;
+    int64_t line_g;
+};
+
+struct KpDep_g {
+    l127_u8 name_g;
+    l1023_u8 source_g;
+    l255_u8 rule_g;
+    l255_u8 pin_g;
+    uint8_t local_g;
+    uint8_t dev_g;
+    int64_t start_g;
+    int64_t end_g;
+};
+
+typedef struct { sl_u8 e[7]; } a7_sl_u8;
+
+typedef struct { sl_u8 e[4]; } a4_sl_u8;
+
+struct KpTask_g {
+    KpSpan_g name_g;
+    KpSpan_g desc_g;
+    KpSpan_g cwd_g;
+    KpSpan_g dotenv_g;
+    uint8_t quiet_g;
+    uint8_t is_private_g;
+    int64_t dep_start_g;
+    int64_t dep_count_g;
+    int64_t arg_start_g;
+    int64_t arg_count_g;
+    int64_t env_start_g;
+    int64_t env_count_g;
+    int64_t os_start_g;
+    int64_t os_count_g;
+    int64_t step_start_g;
+    int64_t step_count_g;
+};
+
+typedef struct KpTaskKV_g KpTaskKV_g;
+struct KpTaskKV_g {
+    KpSpan_g key_g;
+    KpSpan_g val_g;
+};
+
+typedef struct { sl_u8 e[5]; } a5_sl_u8;
+
+typedef struct KpTag_g KpTag_g;
+struct KpTag_g {
+    l255_u8 version_g;
+    l40_u8 commit_g;
+    uint8_t peeled_g;
+    uint8_t prefixed_g;
+};
+
 typedef struct LspBuildFile_g LspBuildFile_g;
 struct LspBuildFile_g {
     int32_t fileidx_g;
@@ -3492,62 +3594,6 @@ struct PlDylib_g {
     PlSpan_g linux_g;
 };
 
-typedef struct { uint16_t len; uint8_t e[1023]; } l1023_u8;
-
-struct KpMeta_g {
-    l64_u8 snapshot_g;
-    l127_u8 name_g;
-    l127_u8 version_g;
-    l127_u8 toolchain_g;
-    l1023_u8 entry_g;
-    l1023_u8 output_g;
-    l1023_u8 tests_g;
-    l1023_u8 verification_g;
-    int64_t regular_g;
-    int64_t development_g;
-    uint8_t workspace_g;
-};
-
-typedef struct KpMember_g KpMember_g;
-struct KpMember_g {
-    l1023_u8 path_g;
-};
-
-struct KpChoice_g {
-    int64_t index_g;
-    int64_t count_g;
-};
-
-struct KpCursor_g {
-    int64_t pos_g;
-    int64_t line_g;
-};
-
-struct KpDep_g {
-    l127_u8 name_g;
-    l1023_u8 source_g;
-    l255_u8 rule_g;
-    l255_u8 pin_g;
-    uint8_t local_g;
-    uint8_t dev_g;
-    int64_t start_g;
-    int64_t end_g;
-};
-
-typedef struct { sl_u8 e[7]; } a7_sl_u8;
-
-typedef struct { sl_u8 e[4]; } a4_sl_u8;
-
-typedef struct { sl_u8 e[5]; } a5_sl_u8;
-
-typedef struct KpTag_g KpTag_g;
-struct KpTag_g {
-    l255_u8 version_g;
-    l40_u8 commit_g;
-    uint8_t peeled_g;
-    uint8_t prefixed_g;
-};
-
 typedef struct PlDefErr_g PlDefErr_g;
 struct PlDefErr_g {
     PlSpan_g file_g;
@@ -3721,6 +3767,7 @@ struct PlFileDylib_g {
     PlSpan_g lib_g;
 };
 
+typedef k_u64 *r_u64 K_ALIGN1;
 typedef struct ByteSet_g ByteSet_g;
 typedef ByteSet_g *r_ByteSet_g K_ALIGN1;
 typedef struct { uint8_t e[256]; } a256_b;
@@ -3763,6 +3810,11 @@ struct FileReadTask_g {
 
 typedef struct FileWriteTask_g FileWriteTask_g;
 struct FileWriteTask_g {
+    uint64_t token_g;
+};
+
+typedef struct CancelWaitTask_g CancelWaitTask_g;
+struct CancelWaitTask_g {
     uint64_t token_g;
 };
 

@@ -111,3 +111,105 @@ simd fn decode(out: u8[>..]&, src: const u8[:]) -> bool {
     if !valid { out.resize(start); }
     return valid;
 }
+
+// URL-safe Base64 (RFC 4648 §5: '-' and '_' instead of '+' and '/').
+fn url_symbol(b: u8) -> u8 {
+    var d: u8 = 'A';
+    if b >= 26 { d = 'a' - 26; }
+    if b >= 52 { d = 252; }             // '0' - 52
+    if b == 62 { d = 239; }             // '-' - 62 (45 - 62 mod 256 = 239)
+    if b == 63 { d = 32; }              // '_' - 63 (95 - 63 = 32)
+    return b + d;
+}
+
+fn url_value(c: u8) -> u8 {
+    var v = INVALID;
+    if c - 'A' < 26 { v = c - 'A'; }
+    if c - 'a' < 26 { v = c - 'a' + 26; }
+    if c - '0' < 10 { v = c - '0' + 52; }
+    if c == '-' { v = 62; }
+    if c == '_' { v = 63; }
+    return v;
+}
+
+// Appends URL-safe Base64 (RFC 4648 §5) of `src` to `out`.
+// By default omits '=' padding (`padded = false`); pass `true` to emit '=' padding.
+simd fn encode_url(out: u8[>..]&, src: const u8[:], padded: bool = false) {
+    let start = out.len;
+    let full = src.len / 3;
+    let rem = src.len - full * 3;
+    let tail_len = if rem == 0 { 0 } else if padded { 4 } else { rem + 1 };
+    out.resize(start + full * 4 + tail_len, 0);
+    let dst = out[start..];
+    var s = src;
+    var d = dst;
+    while s.len >= 3 && d.len >= 4 {
+        d[0] = url_symbol(s[0] >> 2);
+        d[1] = url_symbol((s[0] & 3) << 4 | s[1] >> 4);
+        d[2] = url_symbol((s[1] & 15) << 2 | s[2] >> 6);
+        d[3] = url_symbol(s[2] & 63);
+        s = s[3..];
+        d = d[4..];
+    }
+    if rem == 1 && d.len >= 2 {
+        d[0] = url_symbol(s[0] >> 2);
+        d[1] = url_symbol((s[0] & 3) << 4);
+        if padded && d.len >= 4 { d[2] = '='; d[3] = '='; }
+    } else if rem == 2 && d.len >= 3 {
+        d[0] = url_symbol(s[0] >> 2);
+        d[1] = url_symbol((s[0] & 3) << 4 | s[1] >> 4);
+        d[2] = url_symbol((s[1] & 15) << 2);
+        if padded && d.len >= 4 { d[3] = '='; }
+    }
+}
+
+// Appends the bytes encoded by URL-safe Base64 (RFC 4648 §5, with or without '=' padding).
+// Invalid input restores `out` and returns false.
+simd fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool {
+    var eff_len = src.len;
+    var has_pad = false;
+    if eff_len > 0 && src[eff_len - 1] == '=' {
+        if src.len % 4 != 0 { return false; }
+        has_pad = true;
+        eff_len--;
+        if eff_len > 0 && src[eff_len - 1] == '=' { eff_len--; }
+    }
+    let rem = eff_len % 4;
+    if rem == 1 { return false; }
+    if has_pad && rem == 0 { return false; }
+    let full_len = eff_len - rem;
+    let extra_bytes = if rem == 0 { 0 } else { rem - 1 };
+    let start = out.len;
+    out.resize(start + full_len / 4 * 3 + extra_bytes, 0);
+    let dst = out[start..];
+    var s = src[..full_len];
+    var o = dst;
+    var seen: u8 = 0;
+    while s.len >= 4 && o.len >= 3 {
+        let a = url_value(s[0]);
+        let b = url_value(s[1]);
+        let c = url_value(s[2]);
+        let d = url_value(s[3]);
+        seen |= a | b | c | d;
+        o[0] = a << 2 | b >> 4;
+        o[1] = b << 4 | c >> 2;
+        o[2] = c << 6 | d;
+        s = s[4..];
+        o = o[3..];
+    }
+    var valid = seen != INVALID;
+    if valid && rem > 0 {
+        let tail = src[full_len..eff_len];
+        let a = url_value(tail[0]);
+        let b = url_value(tail[1]);
+        let c = if rem == 3 { url_value(tail[2]) } else { 0 };
+        if (a | b | c) == INVALID {
+            valid = false;
+        } else if o.len >= 1 {
+            o[0] = a << 2 | b >> 4;
+            if rem == 3 && o.len >= 2 { o[1] = b << 4 | c >> 2; }
+        }
+    }
+    if !valid { out.resize(start); }
+    return valid;
+}

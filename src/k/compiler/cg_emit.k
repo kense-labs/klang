@@ -4232,7 +4232,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         // export raw functions may be called from foreign/spawned OS threads; enable TLS outside JIT/WASI.
         cg_out_s(g_cg_predefs, "#if !defined(__TINYC__) && !defined(__wasi__)\n#define K_NEED_THREADS 1\n#endif\n");
     }
-    if g_tc_has_task_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_LOANS 1\n"); }
+    if g_tc_has_task_loans || g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_LOANS 1\n"); }
     if g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_RESIZE_LOANS 1\n"); }
     if g_tc_has_task_holder_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_HOLDER_LOANS 1\n"); }
     if g_cg_thv_cnt > 0 { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_HOLDER_GRAPHS 1\n"); }

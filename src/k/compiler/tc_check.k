@@ -11128,6 +11128,7 @@ fn tc_check_task_borrow_use(at: u32, operand: u32, use_kind: i32) -> u32, u32, u
                     }
                     if !dup_r { g_tc_task_res_owners.push(owner); }
                     g_tc_has_ownership = true;
+                    g_tc_has_task_loans = true;
                     g_tc_has_task_resize_loans = true;
                 }
                 oi += 1;
@@ -13179,7 +13180,10 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                           ast_span_eq_str(fname, "wait_for") || ast_span_eq_str(fname, "poll");
             let is_cancel = ast_span_eq_str(fname, "cancel");
             let is_join = ast_span_eq_str(fname, "join");
-            if (is_step || is_cancel || is_join) && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
+            let is_spawn = ast_span_eq_str(fname, "spawn");
+            let is_active = ast_span_eq_str(fname, "active");
+            let is_join_all = ast_span_eq_str(fname, "join_all");
+            if (is_step || is_cancel || is_join || is_spawn || is_join_all) && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
                 let sci_op = g_tc_calls[g_tc_naux[scope_nid as i64] as i64];
                 var sti_op: u32 = 0;
                 while sti_op < sci_op.scope_tasks_len && !tc_stopped() {
@@ -13201,10 +13205,65 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                 }
                 if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
             }
-            if !is_step && !is_fin && !is_cancel && !is_join {
+            if !is_step && !is_fin && !is_cancel && !is_join && !is_spawn && !is_active && !is_join_all {
                 g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
                 g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_error_node(nid, "a task scope controller provides step, wait, wait_for, finished, cancel, and join");
+                tc_error_node(nid, "a task scope controller provides step, wait, wait_for, finished, cancel, join, spawn, active, and join_all");
+                return tc_val_void();
+            }
+            if is_spawn {
+                if arg_cnt < 1 || arg_cnt > 2 {
+                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                    tc_error_node(nid, "spawn takes a void task and an optional i64 concurrency limit");
+                    return tc_val_void();
+                }
+                let void_task_ty = tc_new_type(AstType {
+                    kind:  TY_TASK,
+                    flags: TYF_OWNS,
+                });
+                let _ = tc_adapt_val(g_tc_arg_nodes[node_base], g_tc_arg_vals[arg_base], void_task_ty);
+                if !tc_stopped() && arg_cnt == 2 {
+                    let _ = tc_adapt_val(g_tc_arg_nodes[node_base + 1], g_tc_arg_vals[arg_base + 1], g_tc_prim_ints[IS_I64 as i64]);
+                }
+                if tc_stopped() {
+                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                    return tc_val_void();
+                }
+                tc_mark_task_consumed(g_tc_arg_nodes[node_base]);
+                let dyn_sp = tc_erased_task_join_spec(void_task_ty, nid);
+                tc_record_call_info(nid, TcCallInfo { spec_id: dyn_sp, scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_SPAWN });
+                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                tc_set_node_ty(nid, g_tc_prim_bool);
+                return tc_val_bool();
+            }
+            if is_active {
+                if arg_cnt != 0 {
+                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                    tc_error_node(nid, "active takes no arguments");
+                    return tc_val_void();
+                }
+                tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_ACTIVE });
+                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                let i64t = g_tc_prim_ints[IS_I64 as i64];
+                tc_set_node_ty(nid, i64t);
+                return tc_val_of(i64t);
+            }
+            if is_join_all {
+                if arg_cnt != 0 {
+                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                    tc_error_node(nid, "join_all takes no arguments");
+                    return tc_val_void();
+                }
+                tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_JOIN_ALL });
+                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
+                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                tc_set_node_ty(nid, g_tc_prim_void);
                 return tc_val_void();
             }
             if ast_span_eq_str(fname, "wait_for") {

@@ -369,11 +369,58 @@ fn tc_task_input_holder(tid: u32) -> bool {
     return tc_task_holder_storage(tid) && tc_class_of(tid) == SC_FIXED;
 }
 
+// Pure-value fixed-layout check for read-only `const T&` task parameters:
+// permits scalars, fixed arrays (`T[N]`), inline limited arrays (`T[..N]`),
+// and flat structs thereof (no dynamic/growable arrays, enums, refs, slices, or owned handles).
+recursive fn tc_task_readonly_value_walk(tid: u32) -> bool {
+    if tid == NO_ID || tc_stopped() { return false; }
+    let t = g_ast_types[tid as i64];
+    if (t.flags & TYF_OWNS) != 0 { return false; }
+    if t.kind == TY_REF || t.kind == TY_SLICE || t.kind == TY_ENUM || t.kind == TY_VARIANT { return false; }
+    if t.kind == TY_ARRAY {
+        if t.akind != AK_FIXED && t.akind != AK_LIMITED { return false; }
+        return tc_task_readonly_value_walk(t.sub);
+    }
+    if t.kind == TY_STRUCT {
+        let st = g_ast_structs[t.sub as i64];
+        if st.is_root || st.task_join != NO_ID { return false; }
+        var vi: i64 = 0;
+        while vi < g_tc_tmp_vis.len {
+            if g_tc_tmp_vis[vi] == tid { return true; }
+            vi += 1;
+        }
+        g_tc_tmp_vis.push(tid);
+        let si = tc_get_struct_inst(tid);
+        if si == NO_ID || tc_stopped() { return false; }
+        let inst = g_tc_sinsts[si as i64];
+        var fi: u32 = 0;
+        while fi < inst.ftypes_len {
+            let ft = g_tc_type_ids[(inst.ftypes_off + fi) as i64];
+            if ft != NO_ID && !tc_task_readonly_value_walk(ft) { return false; }
+            fi += 1;
+        }
+        return true;
+    }
+    return true;
+}
+
+fn tc_task_readonly_value_layout(tid: u32) -> bool {
+    let vbase = g_tc_tmp_vis.len;
+    let ok = tc_task_readonly_value_walk(tid);
+    if g_tc_tmp_vis.len > vbase { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vbase); }
+    return ok;
+}
+
 fn tc_task_input_borrow(tid: u32) -> bool {
     if !tc_is_ref_or_slice(tid) || tc_is_rel_ref(tid) { return false; }
     let t = g_ast_types[tid as i64];
     let payload = t.sub;
     if !tc_task_resident_storage(payload) { return tc_task_input_holder_ref(tid); }
+    if t.kind == TY_REF && (t.flags & TYF_CONST) != 0 && payload != NO_ID &&
+       tc_class_of(payload) == SC_FIXED && tc_is_flat(payload) &&
+       tc_task_readonly_value_layout(payload) {
+        return true;
+    }
     if t.kind == TY_REF && payload != NO_ID && g_ast_types[payload as i64].kind == TY_ARRAY {
         return tc_task_stable_layout(g_ast_types[payload as i64].sub);
     }

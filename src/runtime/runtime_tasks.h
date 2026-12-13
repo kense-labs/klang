@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #ifndef K_TASK_ABI_TYPES_DEFINED
 #define K_TASK_ABI_TYPES_DEFINED
@@ -153,7 +154,12 @@ struct k_task_scope {
     bool closing, driving;
     const k_task_wait_ops *wait;
     void *event;
+    int64_t cur_sp;
 };
+
+#if K_NEED_TASK_RESIZE_LOANS && !defined(K_NEED_TASK_LOANS)
+#define K_NEED_TASK_LOANS 1
+#endif
 
 #if K_NEED_TASK_RESIZE_LOANS
 /* A synchronous nested drive (an awaited child) keeps the authority of
@@ -543,30 +549,32 @@ static inline k_task_step k_task_scope_run_ready(k_task_scope *scope) {
     k_task_current_drive = &drive;
 #endif
     bool started = task->state != K_TASK_CREATED || !task->cancel_requested;
-    task->state = k_task_advance(task);
-    bool terminal = k_task_terminal(task->state);
-    if (terminal && task->ops->finish) task->ops->finish(task->frame, task->state, started);
+    k_task_state st = k_task_advance(task);
+    task->state = st;
+    bool terminal = k_task_terminal(st);
     if (!terminal && scope->wait && task->ops->arm &&
-        (!task->cancel_requested || task->state == K_TASK_DRAINING)) {
+        (!task->cancel_requested || st == K_TASK_DRAINING)) {
         k_task_waker probe = { NULL, NULL };
         if (scope->event || task->ops->arm(task->frame, &probe)) {
             k_task_waker waker = k_task_scope_waker(scope);
             if (waker.signal) task->parked = task->ops->arm(task->frame, &waker);
         }
     }
-
-#if K_NEED_TASK_RESIZE_LOANS
-    k_task_current_drive = drive.parent;
-#endif
     scope->head = task->next;
     if (!scope->head) scope->tail = NULL;
     if (terminal) {
+        void (*finish_fn)(void *, k_task_state, bool) = task->ops->finish;
+        void *frame = task->frame;
         task->scope = NULL;
         task->next = NULL;
         --scope->count;
+        if (finish_fn) finish_fn(frame, st, started);
     } else {
         k_task_scope_append(scope, task);
     }
+#if K_NEED_TASK_RESIZE_LOANS
+    k_task_current_drive = drive.parent;
+#endif
     scope->driving = false;
     return terminal ? K_TASK_STEP_FINISHED : K_TASK_STEP_PENDING;
 }
@@ -639,6 +647,81 @@ static inline bool k_task_child_arm(k_task_child *child, const k_task_waker *wak
 
 static inline bool k_task_drain_local(void *frame) {
     (void)frame;
+    return true;
+}
+
+/* Dynamically spawned erased void task attached to a task_scope. */
+typedef struct k_task_dyn {
+    k_task task;
+    k_erased_task_hdr *box;
+    int64_t sp;
+    const void *at;
+} k_task_dyn;
+
+static inline k_task_poll k_task_dyn_poll(void *frame) {
+    k_task_dyn *d = (k_task_dyn *)frame;
+    int64_t sp = d->task.scope ? d->task.scope->cur_sp : d->sp;
+    d->sp = sp;
+    return d->box->vt->poll(d->box, NULL, sp, d->at);
+}
+
+static inline void k_task_dyn_cancel(void *frame) {
+    k_task_dyn *d = (k_task_dyn *)frame;
+    if (d->box && d->box->vt && d->box->vt->request_cancel)
+        d->box->vt->request_cancel(d->box);
+}
+
+static inline bool k_task_dyn_drain(void *frame) {
+    k_task_dyn *d = (k_task_dyn *)frame;
+    int64_t sp = d->task.scope ? d->task.scope->cur_sp : d->sp;
+    d->sp = sp;
+    return !d->box || !d->box->vt || !d->box->vt->drain || d->box->vt->drain(d->box, sp, d->at);
+}
+
+static inline void k_task_dyn_finish(void *frame, k_task_state terminal, bool started) {
+    k_task_dyn *d = (k_task_dyn *)frame;
+    if (d->box && d->box->vt && d->box->vt->finish)
+        d->box->vt->finish(d->box, terminal, started, d->sp, d->at);
+    d->box = NULL;
+    free(d);
+}
+
+static inline bool k_task_dyn_arm(void *frame, const k_task_waker *waker) {
+    k_task_dyn *d = (k_task_dyn *)frame;
+    return d->box && d->box->vt && d->box->vt->arm && d->box->vt->arm(d->box, waker);
+}
+
+static inline bool k_task_scope_spawn(k_task_scope *scope, uint64_t token,
+                                      int64_t sp, const void *at, int64_t max_concurrent) {
+    static const k_task_ops dyn_ops = {
+        k_task_dyn_poll, k_task_dyn_cancel, k_task_dyn_drain, k_task_dyn_finish, k_task_dyn_arm
+    };
+    scope->cur_sp = sp;
+    if (max_concurrent > 0) {
+        while (!scope->closing && scope->count >= (size_t)max_concurrent) {
+            k_task_scope_wait_step(scope);
+        }
+    }
+    if (scope->closing || !token) {
+        if (token) k_erased_task_cancel(token, sp, at);
+        return false;
+    }
+    k_task_dyn *d = (k_task_dyn *)calloc(1, sizeof(k_task_dyn));
+    if (!d) {
+        k_erased_task_cancel(token, sp, at);
+        return false;
+    }
+    d->box = (k_erased_task_hdr *)(uintptr_t)token;
+    d->sp = sp;
+    d->at = at;
+    if (scope->count >= scope->capacity) {
+        scope->capacity = scope->capacity ? scope->capacity * 2 : 16;
+    }
+    if (!k_task_init(&d->task, d, &dyn_ops) || !k_task_scope_submit(scope, &d->task)) {
+        k_erased_task_cancel(token, sp, at);
+        free(d);
+        return false;
+    }
     return true;
 }
 

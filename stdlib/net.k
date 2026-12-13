@@ -18,8 +18,36 @@ extern fn connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64 = "k
 // Bind and listen on host:port (port 0 chooses an ephemeral port). Returns > 0 or -1.
 extern fn listen_tcp(host: const u8[:], port: i32) -> i64 = "k_net_listen_tcp";
 
+// Bind a UDP (SOCK_DGRAM) socket on host:port (port 0 chooses an ephemeral port). Returns > 0 or -1.
+extern fn bind_udp(host: const u8[:], port: i32) -> i64 = "k_net_bind_udp";
+
+// Receive one UDP datagram (up to max bytes) into out, appending sender IP to peer_host and setting peer_port.
+// timeout_ms < 0 blocks; 0 is non-blocking; > 0 polls up to timeout_ms. Returns >= 0 bytes, -2 timeout/would-block, -1 error.
+extern fn recvfrom(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64 = "k_net_recvfrom";
+
+// Non-blocking UDP datagram receive. Returns >= 0 bytes, -2 would-block, -1 error.
+extern fn recvfrom_some(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&) -> i64 = "k_net_recvfrom_some";
+
+// Send one UDP datagram to host:port. Returns bytes sent (>= 0), or -1 on error.
+extern fn sendto(fd: i64, data: const u8[:], host: const u8[:], port: i32) -> i64 = "k_net_sendto";
+
+// Non-blocking UDP datagram send. Returns bytes sent (>= 0), -2 would-block, or -1 error.
+extern fn sendto_some(fd: i64, data: const u8[:], host: const u8[:], port: i32) -> i64 = "k_net_sendto_some";
+
 // Bound local port of a listener or socket handle, or -1.
 extern fn local_port(handle: i64) -> i32 = "k_net_local_port";
+
+// Append bound local IP address to host_out and store local port in port_out.
+extern fn local_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool = "k_net_local_addr";
+
+// Append connected peer IP address to host_out and store peer port in port_out.
+extern fn peer_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool = "k_net_peer_addr";
+
+// Enable/disable TCP_NODELAY on a managed TCP socket (accepted/connected sockets default to on).
+extern fn set_nodelay(fd: i64, on: bool) -> bool = "k_net_set_nodelay";
+
+// Enable/disable SO_REUSEPORT on a managed socket (returns false on platforms without SO_REUSEPORT).
+extern fn set_reuseport(fd: i64, on: bool) -> bool = "k_net_set_reuseport";
 
 // Accept one connection from listener. timeout_ms < 0 blocks; >= 0 returns 0 on timeout, -1 on error.
 extern fn accept(listener: i64, timeout_ms: i32) -> i64 = "k_net_accept";
@@ -159,4 +187,55 @@ fn write_all(handle: i64, data: const u8[:]) -> bool {
         off += w;
     }
     return true;
+}
+
+// Cancellable async write of the entire slice to fd within timeout_ms.
+async fn write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool {
+    if fd <= 0 { return false; }
+    if data.len == 0 { return true; }
+    return await write_async(fd, data, timeout_ms) == data.len;
+}
+
+// Cancellable async UDP datagram receive. Returns >= 0 bytes, -2 timeout, -1 error.
+async fn recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64 {
+    if fd <= 0 || max < 0 { return -1; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    while true {
+        var wait_ms = timeout_ms;
+        if timeout_ms > 0 {
+            let rem_ns = deadline - clock_ns();
+            if rem_ns <= 0 { return -2; }
+            let rem_ms = (rem_ns + 999999) / 1000000;
+            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
+        }
+        let ready = await wait_readable_async(fd, wait_ms);
+        if ready == 0 { return -2; }
+        if ready < 0 { return -1; }
+        let n = recvfrom_some(fd, out, max, peer_host, peer_port);
+        if n != -2 { return n; }
+        if timeout_ms == 0 { return -2; }
+    }
+    return -1;
+}
+
+// Cancellable async UDP datagram send. Returns >= 0 bytes sent, -2 timeout, -1 error.
+async fn sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64 {
+    if fd <= 0 || port < 0 || port > 65535 { return -1; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    while true {
+        var wait_ms = timeout_ms;
+        if timeout_ms > 0 {
+            let rem_ns = deadline - clock_ns();
+            if rem_ns <= 0 { return -2; }
+            let rem_ms = (rem_ns + 999999) / 1000000;
+            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
+        }
+        let ready = await wait_writable_async(fd, wait_ms);
+        if ready == 0 { return -2; }
+        if ready < 0 { return -1; }
+        let w = sendto_some(fd, data, host, port);
+        if w != -2 { return w; }
+        if timeout_ms == 0 { return -2; }
+    }
+    return -1;
 }

@@ -94,6 +94,51 @@ fn byte_swap(x: u16) -> u16 { bits_detail::byte_swap16(x) }
 fn byte_swap(x: u32) -> u32 { bits_detail::byte_swap32(x) }
 fn byte_swap(x: u64) -> u64 { bits_detail::byte_swap64(x) }
 
+// Wide 64x64->128 multiply, add-with-carry, sub-with-borrow, and constant-time
+// cryptographic primitives backed by src/runtime/runtime_ext.h.
+extern fn bits_detail::mul_wide_u64(a: u64, b: u64, hi: u64&) -> u64 = "k_mul_wide_u64";
+extern fn bits_detail::add_carry_u64(a: u64, b: u64, carry_in: u64, carry_out: u64&) -> u64 = "k_add_carry_u64";
+extern fn bits_detail::sub_borrow_u64(a: u64, b: u64, borrow_in: u64, borrow_out: u64&) -> u64 = "k_sub_borrow_u64";
+extern fn bits_detail::ct_eq(a: const u8[:], b: const u8[:]) -> bool = "k_ct_eq";
+extern fn bits_detail::ct_select_u64(cond: u64, a: u64, b: u64) -> u64 = "k_ct_select_u64";
+extern fn bits_detail::secure_zero(buf: u8[:]) = "k_secure_zero";
+
+// Full 128-bit product of a and b, returning (lo, hi).
+inline fn mul_wide_u64(a: u64, b: u64) -> u64, u64 {
+    var hi: u64 = 0;
+    let lo = bits_detail::mul_wide_u64(a, b, hi);
+    return lo, hi;
+}
+
+// Sum a + b + (carry_in != 0 ? 1 : 0), returning (sum, carry_out in {0, 1}).
+inline fn add_carry_u64(a: u64, b: u64, carry_in: u64) -> u64, u64 {
+    var carry_out: u64 = 0;
+    let sum = bits_detail::add_carry_u64(a, b, carry_in, carry_out);
+    return sum, carry_out;
+}
+
+// Difference a - b - (borrow_in != 0 ? 1 : 0), returning (diff, borrow_out in {0, 1}).
+inline fn sub_borrow_u64(a: u64, b: u64, borrow_in: u64) -> u64, u64 {
+    var borrow_out: u64 = 0;
+    let diff = bits_detail::sub_borrow_u64(a, b, borrow_in, borrow_out);
+    return diff, borrow_out;
+}
+
+// Constant-time equality over byte slices (returns false immediately only if lengths differ).
+inline fn ct_eq(a: const u8[:], b: const u8[:]) -> bool {
+    return bits_detail::ct_eq(a, b);
+}
+
+// Constant-time select: returns a if cond != 0, else b, without data-dependent branches.
+inline fn ct_select_u64(cond: u64, a: u64, b: u64) -> u64 {
+    return bits_detail::ct_select_u64(cond, a, b);
+}
+
+// Zeroize a byte buffer with volatile stores and a memory barrier so the compiler cannot elide it.
+inline fn secure_zero(buf: u8[:]) {
+    bits_detail::secure_zero(buf);
+}
+
 // Integers of any type. ilog2 is floor(log2(x)), -1 where there is none
 // (x <= 0); isqrt is floor(sqrt(x)) and aborts on a negative x.
 fn is_pow2<T>(x: T) -> bool { x > 0 && (x & (x - 1)) == 0 }

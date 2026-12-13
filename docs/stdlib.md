@@ -13,6 +13,7 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [time](#time)
 - [net](#net)
 - [channel](#channel)
 - [tasks](#tasks)
@@ -20,6 +21,9 @@
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
+- [hex](#hex)
+- [crypto](#crypto)
+- [tls](#tls)
 - [csv](#csv)
 - [json](#json)
 - [regex](#regex)
@@ -30,9 +34,9 @@
 
 </details>
 
-The standard library has twenty-four modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has twenty-eight modules under `stdlib/`: `std`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -187,6 +191,23 @@ the truncating remainder (`fmod`). The identities
 `b * (a / b) + rem(a, b) == a` and
 `b * div_euclid(a, b) + a % b == a` hold mathematically when the quotient
 is representable, but evaluating their intermediate products can overflow.
+
+### Wide integer & constant-time cryptographic primitives
+
+```klang
+fn mul_wide_u64(a: u64, b: u64) -> u64, u64                      // (lo, hi) full 64x64->128 product
+fn add_carry_u64(a: u64, b: u64, carry_in: u64) -> u64, u64      // (sum, carry_out)
+fn sub_borrow_u64(a: u64, b: u64, borrow_in: u64) -> u64, u64    // (diff, borrow_out)
+fn ct_eq(a: const u8[:], b: const u8[:]) -> bool                 // constant-time byte equality
+fn ct_select_u64(cond: u64, a: u64, b: u64) -> u64               // constant-time select (cond != 0 ? a : b)
+fn secure_zero(buf: u8[:])                                       // wipe key/secret buffer (non-elidable)
+```
+
+`mul_wide_u64`, `add_carry_u64`, and `sub_borrow_u64` inline directly to
+compiler 128-bit arithmetic (`mul`/`umulh` on ARM64, `mul`/`adc`/`sbb` on
+x86-64, with portable fallback in TinyCC JIT). `ct_eq` and `ct_select_u64`
+avoid secret-dependent branches, and `secure_zero` uses volatile stores plus a
+compiler barrier to prevent dead-store elimination.
 
 ### Hashing
 
@@ -1151,8 +1172,13 @@ fn file_exists(path: const u8[:]) -> bool                  // a file, not a dire
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // replaces `to` atomically
 fn make_dir(path: const u8[:]) -> bool                     // true if one is there afterwards
+fn make_dir_all(path: const u8[:]) -> bool                 // recursive mkdir -p
 fn is_dir(path: const u8[:]) -> bool
 fn delete_dir(path: const u8[:]) -> bool                   // an empty one
+fn remove_dir_all(path: const u8[:]) -> bool               // iterative recursive delete; never follows symlinks
+fn create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool  // exclusive random dir inside OS temp dir
+fn copy_file(src: const u8[:], dst: const u8[:]) -> bool   // streamed copy preserving POSIX permissions
+fn sync_file(path: const u8[:]) -> bool                    // fsync / F_FULLFSYNC / FlushFileBuffers
 fn list_dir(path: const u8[:], out: u8[>..]&) -> bool      // appends each name and '\n', sorted
 fn read_line(out: u8[>..]&) -> bool                  // stdin, newline stripped; false at end
 fn read_stdin(out: u8[>..]&)                         // everything until end of input
@@ -1184,7 +1210,23 @@ fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> o
 fn file_write_task_discard(t: own FileWriteTask)
 fn random_seed() -> u64                              // entropy, for rng
 fn random_bytes(out: u8[:]) -> bool                  // cryptographic; false: the OS gave none
+fn install_cancel_handlers()                         // SIGINT/SIGTERM cancel; SIGHUP reload (POSIX)
+fn is_cancelled() -> bool
+fn request_cancel()
+fn reset_cancel()
+fn reload_requested() -> bool                        // true after SIGHUP
+fn clear_reload()
+fn last_signal() -> i32                              // last signal number received (e.g. 1=SIGHUP, 15=SIGTERM)
+async fn wait_cancel_async() -> bool                 // zero-poll async wait until cancellation
 ```
+
+All core filesystem, directory, and signal/cancel functions are also exported
+under the `os::` namespace (e.g. `os::read_file`, `os::make_dir_all`,
+`os::remove_dir_all`, `os::create_temp_dir`, `os::copy_file`, `os::sync_file`,
+`os::reload_requested`, `os::wait_cancel_async`) alongside the root exports for
+conflict-free qualified calls. `os::wait_cancel_async()` composes directly with
+`tasks::select2(net::accept_async(fd, -1), os::wait_cancel_async())` for
+zero-polling idle servers with immediate graceful shutdown.
 
 ### Scoped file readers
 
@@ -1379,26 +1421,64 @@ it is not guaranteed to be writable. User-supplied paths, outputs and saves
 can continue to use ordinary file operations and their chosen locations.
 
 `exit(code)` and `abort(msg)` are builtins, so that the checker knows they
-diverge. For TCP and Unix domain sockets, import [`net`](#net).
+diverge. For UTC calendar time and RFC 3339 / ASN.1 formatting, import
+[`time`](#time). For TCP, UDP, and Unix domain sockets, import [`net`](#net).
+
+## time
+
+Pure-K UTC civil calendar conversion and timestamp formatting (`namespace time;`),
+with no external timezone database dependency and full 64-bit year support (1970–2100+):
+
+```klang
+struct time::UtcDateTime {
+    year: i32, month: u8, day: u8,
+    hour: u8, minute: u8, second: u8,
+    weekday: u8, nano: i32,             // weekday: 0 = Sunday .. 6 = Saturday
+}
+
+fn time::now_unix() -> i64
+fn time::is_leap_year(year: i32) -> bool
+fn time::days_in_month(year: i32, month: u8) -> u8
+fn time::unix_to_utc(sec: i64) -> time::UtcDateTime
+fn time::utc_to_unix(dt: time::UtcDateTime) -> i64
+fn time::format_rfc3339(sec: i64, out: u8[>..]&) -> bool       // YYYY-MM-DDTHH:MM:SSZ
+fn time::parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool  // supports Z, ±HH:MM, fractional seconds
+fn time::format_asn1_utc(sec: i64, out: u8[>..]&) -> bool      // YYMMDDHHMMSSZ (1950..2049)
+fn time::format_asn1_gen(sec: i64, out: u8[>..]&) -> bool      // YYYYMMDDHHMMSSZ
+```
+
+```klang
+var ts: u8[>..] = [];
+time::format_rfc3339(2147483648, ts);      // "2038-01-19T03:14:08Z"
+var sec: i64 = 0;
+assert(time::parse_rfc3339("2026-04-05T20:34:56+08:00", sec));
+```
 
 ## net
 
-Minimal POSIX TCP and Unix domain socket primitives (`namespace net;`), plus
-cancellable async TCP operations backed by ABI v1 foreign completion tasks:
+TCP, UDP (`SOCK_DGRAM`), and Unix domain socket primitives (`namespace net;`),
+plus cancellable async TCP/UDP operations backed by ABI v1 foreign completion tasks:
 
 ```klang
 fn net::connect_unix(path: const u8[:]) -> i64
 fn net::connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64
 fn net::listen_tcp(host: const u8[:], port: i32) -> i64
+fn net::bind_udp(host: const u8[:], port: i32) -> i64
 fn net::local_port(handle: i64) -> i32
+fn net::local_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
+fn net::peer_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
 fn net::accept(listener: i64, timeout_ms: i32) -> i64
 fn net::read(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::read_some(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::write(handle: i64, data: const u8[:]) -> i64
 fn net::write_some(handle: i64, data: const u8[:]) -> i64
 fn net::write_all(handle: i64, data: const u8[:]) -> bool
+fn net::recvfrom(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+fn net::sendto(fd: i64, data: const u8[:], host: const u8[:], port: i32) -> i64
 fn net::poll_read(handle: i64, timeout_ms: i32) -> i32
 fn net::set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool
+fn net::set_nodelay(fd: i64, on: bool) -> bool
+fn net::set_reuseport(fd: i64, on: bool) -> bool
 fn net::shutdown_write(handle: i64) -> bool
 fn net::close(handle: i64)
 fn net::outbound_ip(out: u8[>..]&) -> bool
@@ -1409,22 +1489,28 @@ async fn net::wait_readable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::wait_writable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64
 async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
+async fn net::write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool
+async fn net::recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64
 ```
 
-Positive handles represent open sockets or listeners (`-1` on error).
-`net::accept_async` returns a positive connection handle, `0` on timeout, or
-`-1` on error; `net::read_async` returns bytes appended, `0` on EOF, `-2` on
-timeout, or `-1` on error; `net::write_async` interleaves `wait_writable_async`
-with non-blocking `write_some` chunks so concurrent tasks in one `task_scope`
-do not deadlock on full socket buffers. On POSIX, cancelling a pending
-`accept_async`, `connect_tcp_async`, `wait_readable_async`,
-`wait_writable_async`, `read_async`, or `write_async` wakes the worker
-immediately through a private self-pipe, closes any newly accepted or connected
-socket that was not yet delivered to K, and leaves caller-owned listeners and
-open sockets healthy for subsequent operations. Low-level linear handles
-`net::AcceptTask`, `net::ConnectTask`, and `net::NetPollTask` (with `*_open` /
-`*_discard`) are available when explicit ownership is needed. On Windows and
-WASI, socket primitives currently return `-1`/`false`.
+TCP connections returned by `accept` / `accept_async` / `connect_tcp` /
+`connect_tcp_async` enable `TCP_NODELAY` by default to prevent 40 ms Linux
+Delayed ACK stalls on consecutive small writes (e.g. TLS records); call
+`net::set_nodelay(fd, false)` to disable it explicitly. `net::recvfrom` and
+`net::recvfrom_async` return datagram bytes appended (`>= 0`, including `0` for
+empty datagrams), `-2` on timeout, or `-1` on error. Positive handles represent
+open sockets or listeners (`-1` on error). `net::accept_async` returns a
+positive connection handle, `0` on timeout, or `-1` on error; `net::read_async`
+returns bytes appended, `0` on EOF, `-2` on timeout, or `-1` on error;
+`net::write_async` interleaves `wait_writable_async` with non-blocking
+`write_some` chunks so concurrent tasks in one `task_scope` do not deadlock on
+full socket buffers. On POSIX, cancelling a pending async socket operation wakes
+the worker immediately through a private self-pipe, closes any newly accepted or
+connected socket not yet delivered to K, and leaves caller-owned sockets healthy.
+Low-level linear handles `net::AcceptTask`, `net::ConnectTask`, and
+`net::NetPollTask` (with `*_open` / `*_discard`) are available when explicit
+ownership is needed. On WASI, socket primitives currently return `-1`/`false`.
 
 ## mpmc
 
@@ -1539,6 +1625,24 @@ fixed-size results, `timeout_bytes` for resizable `u8[>..]` buffers, and
 `timeout_any` / `race_any` / `select2` / `select3` for fixed or variable-size
 non-resizable types (including `channel::Recv<T>..`, `u8[]`, and variable-size
 structs).
+
+`task_scope` also supports dynamic spawning without a fixed compile-time worker
+count:
+
+```klang
+task_scope() { scope =>
+    for conn in incoming {
+        scope.spawn(handle_conn(conn), 64);   // optional max concurrency backpressure
+    }
+    scope.join_all();                         // wait for all spawned tasks (early exit cancels & drains all)
+}
+```
+
+Use `scope.active() -> i64` to inspect the active task count. Read-only
+`const T&` parameters pointing to pure-value fixed-layout structs (scalars,
+fixed arrays `T[N]`, and inline limited arrays `T[..N]`, with no dynamic
+growable arrays or references) can be passed directly into `async fn` tasks and
+held across `await` without copying.
 
 ## tensor
 
@@ -1795,8 +1899,10 @@ Base64 as RFC 4648 §4 defines it: the standard alphabet (`A`-`Z`, `a`-`z`,
 `base64`.
 
 ```klang
-fn encode(out: u8[>..]&, src: const u8[:])            // appends 4 characters per 3 bytes, padded
-fn decode(out: u8[>..]&, src: const u8[:]) -> bool    // appends the bytes; false if src is invalid
+fn encode(out: u8[>..]&, src: const u8[:])                           // RFC 4648 §4 standard, padded
+fn decode(out: u8[>..]&, src: const u8[:]) -> bool                   // standard Base64; false on error
+fn encode_url(out: u8[>..]&, src: const u8[:], padded: bool = false) // RFC 4648 §5 URL-safe ('-'/'_')
+fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool               // URL-safe Base64 (padded or unpadded)
 ```
 
 `decode` accepts only whole groups of four characters, the last of which
@@ -1814,9 +1920,91 @@ if !base64::decode(bytes, text) { abort("not base64"); }
 ```
 
 The codec computes the alphabet rather than looking it up, so the C
-compiler vectorizes both loops. Both are also `simd fn`s (spec §7.12): when
-clang builds for x86-64, they run as AVX2 or AVX-512 code on a CPU that
-supports it, several times faster than with the baseline SSE2.
+compiler vectorizes both loops. All four functions are `simd fn`s (spec §7.12):
+when clang builds for x86-64, they run as AVX2 or AVX-512 code on a CPU that
+supports it, several times faster than with the baseline SSE2. `encode_url` and
+`decode_url` implement RFC 4648 §5 (`-` and `_`), defaulting to unpadded output
+suitable for JWTs and JWKs.
+
+## hex
+
+SIMD-friendly hexadecimal encoding and decoding (`namespace hex;`):
+
+```klang
+simd fn hex::encode(out: u8[>..]&, src: const u8[:])         // lowercase hex
+simd fn hex::decode(out: u8[>..]&, src: const u8[:]) -> bool // case-insensitive; leaves `out` intact on error
+```
+
+## crypto
+
+Zero-dependency pure-K cryptographic primitives (`namespace crypto;`),
+accelerated with `mul_wide_u64`, `add_carry_u64`, `sub_borrow_u64`, `ct_eq`,
+`ct_select_u64`, and `secure_zero`:
+
+```klang
+// SHA-256 (FIPS 180-4)
+fn crypto::sha256_init() -> crypto::Sha256
+fn crypto::sha256_update(st: crypto::Sha256&, data: const u8[:])
+fn crypto::sha256_final(st: crypto::Sha256&) -> u8[32]
+fn crypto::sha256(data: const u8[:]) -> u8[32]
+fn crypto::sha256_hex(data: const u8[:], out: u8[>..]&)
+
+// HMAC-SHA256 (RFC 2104) & HKDF-SHA256 (RFC 5869 / RFC 8446 §7.1)
+fn crypto::hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32]
+fn crypto::hkdf_extract(salt: const u8[:], ikm: const u8[:]) -> u8[32]
+fn crypto::hkdf_expand(prk: const u8[:], info: const u8[:], length: i64, out: u8[>..]&) -> bool
+fn crypto::hkdf_expand_label(secret: const u8[:], label: const u8[:], context: const u8[:], length: i64) -> u8[32]
+
+// AEAD: ChaCha20-Poly1305 (RFC 8439) & AES-128-GCM (NIST SP 800-38D)
+fn crypto::chacha20_poly1305_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+
+// X25519 (RFC 7748) & ECDSA P-256 (FIPS 186-4 / RFC 6979)
+fn crypto::x25519(scalar: const u8[:], peer: const u8[:], out: u8[:]) -> bool
+fn crypto::x25519_public(scalar: const u8[:], out: u8[:]) -> bool
+fn crypto::p256_keygen_sec1(out121: u8[:]) -> bool
+fn crypto::p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool
+fn crypto::p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool
+fn crypto::p256_verify_der(pub65: const u8[:], message: const u8[:], sig_der: const u8[:]) -> bool
+fn crypto::p256_verify_raw(pub65: const u8[:], message: const u8[:], sig64: const u8[:]) -> bool
+```
+
+## tls
+
+Zero-dependency pure-K RFC 8446 TLS 1.3 and X.509v3 P-256 (`namespace tls;`),
+supporting both `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`) and
+`TLS_AES_128_GCM_SHA256` (`0x1301`), X25519 key exchange, ECDSA P-256
+signatures, and optional Mutual TLS (mTLS):
+
+```klang
+const tls::CIPHER_AES_128_GCM_SHA256: u16 = 0x1301
+const tls::CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303
+
+fn tls::x509_create_cert_p256(subject_cn: const u8[:], subject_org: const u8[:],
+                              issuer_cn: const u8[:], issuer_org: const u8[:],
+                              subject_pub65: const u8[:], signer_sec1: const u8[:],
+                              is_ca: bool, not_before_unix: i64, not_after_unix: i64,
+                              der_out: u8[>..]&) -> bool
+fn tls::x509_parse_p256(...) -> bool
+fn tls::x509_verify_signed_by_ca(...) -> bool
+
+async fn tls::server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
+                                     ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cn: u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
+                                     prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool
+fn tls::client_handshake(...) -> bool
+
+async fn tls::send_async(fd: i64, ch: tls::Channel&, data: const u8[:], timeout_ms: i32 = 10000) -> bool
+async fn tls::receive_async(fd: i64, ch: tls::Channel&, out: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::shutdown_async(fd: i64, ch: tls::Channel&, timeout_ms: i32 = 2000)
+fn tls::send(fd: i64, ch: tls::Channel&, data: const u8[:]) -> bool
+fn tls::receive(fd: i64, ch: tls::Channel&, out: u8[>..]&) -> bool
+fn tls::shutdown(fd: i64, ch: tls::Channel&) -> bool
+```
 
 ## csv
 

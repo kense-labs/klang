@@ -294,7 +294,7 @@ fn dap_forward_raw_response(req_seq: i64, cmd: const u8[:], resp_raw: const u8[:
 // Only the session thread accesses this mapping. LLDB can defer the
 // launch response until configurationDone, so keep dispatching events.
 var g_launch_backend: i64 = 0;
-var g_launch_client: i64 = 0;
+var g_launch_client:  i64 = 0;
 
 fn dap_finish_launch(raw: const u8[:]) {
     if g_launch_backend == 0 { return; }
@@ -307,7 +307,7 @@ fn dap_finish_launch(raw: const u8[:]) {
     var text: u8[>..] = [];
     text.append(raw);
     var doc: json::Node[>..] = [];
-    var dec: u8[>..] = [];
+    var dec: u8[>..]         = [];
     let resp, err = json::parse(text[..], doc, dec);
     if err.len > 0 || dap_j_member_i64(resp, "request_seq", 0) != g_launch_backend { return; }
     g_launch_backend = 0;

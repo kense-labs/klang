@@ -1057,9 +1057,14 @@ recursive fn rf_visit(nid: u32, move: bool) {
                                    else { "an owned value must be moved or passed to a foreign borrow" });
                 return;
             }
-            if (ci.flags & CF_SCOPE_WAIT) != 0 {
+            if (ci.flags & (CF_SCOPE_WAIT | CF_SCOPE_WAITFOR)) != 0 {
                 let cd = g_ast_calls[n.b as i64];
                 if cd.args_len > 0 { rf_visit(g_ast_node_ids[cd.args_off as i64], false); }
+            }
+            if (ci.flags & CF_SCOPE_SPAWN) != 0 {
+                let cd = g_ast_calls[n.b as i64];
+                if cd.args_len > 0 { rf_visit(g_ast_node_ids[cd.args_off as i64], true); }
+                if cd.args_len > 1 { rf_visit(g_ast_node_ids[(cd.args_off + 1) as i64], false); }
             }
             if (ci.flags & (CF_SCOPE_JOIN | CF_SCOPE_CANCEL)) != 0 {
                 let ctrl = ci.scope_ctrl;

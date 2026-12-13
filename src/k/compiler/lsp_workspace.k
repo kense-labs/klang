@@ -896,7 +896,7 @@ fn lsp_ws_build_sdirs(root_path: const u8[:], out: u8[>..]&) {
     var project: u8[>..] = [];
     if !kp_discover(if rdir.len == 0 { "." } else { rdir }, project) { return; }
     var nodes: KpNode[>..<] = [];
-    var err: u8[>..] = [];
+    var err:   u8[>..]      = [];
     let mode = KpMode { offline: true, test: true, lsp: true, .. };
     if kp_resolve(project[..], mode, nodes, err) {
         for n in nodes {
