@@ -214,6 +214,22 @@ fn sh_build_cache_lock_path(out: u8[>..]&, err: u8[>..]&) -> bool {
     true
 }
 
+fn bd_banner_is_win_msvc(banner: const u8[:]) -> bool {
+    var pos: i64 = 0;
+    while pos < banner.len {
+        var end = sh_find_byte(banner, pos, '\n');
+        if end < 0 { end = banner.len; }
+        var trim = end;
+        while trim > pos && (banner[trim - 1] == '\r' || banner[trim - 1] == ' ') { trim--; }
+        let line = banner[pos..trim];
+        if sh_starts_with(line, "Target: ") && sh_ends_with(line, "-windows-msvc") {
+            return true;
+        }
+        pos = end + 1;
+    }
+    false
+}
+
 fn bd_flags_mask(opts: ShBuildOpts, has_lld_link: bool, tc: ShTc, tc_str: const u8[:]) -> i64 {
     var m: i64 = 0;
     if opts.debug { m |= 1; }
@@ -231,6 +247,15 @@ fn bd_flags_mask(opts: ShBuildOpts, has_lld_link: bool, tc: ShTc, tc_str: const 
             var kind: u8[>..] = [];
             sh_tc_driver_kind_from_banner(banner, kind);
             if kind[..] == "gcc" { m |= 256; }
+        }
+    }
+    // Windows MSVC-ABI Clang defaults to static libcmt; match rustc/CMake dynamic UCRT.
+    if bd_tc_name(tc, tc_str) == "clang" && bd_tc_style(tc, tc_str) == "cc" {
+        let banner = bd_tc_banner(tc, tc_str);
+        if bd_banner_is_win_msvc(banner) {
+            var kind: u8[>..] = [];
+            sh_tc_driver_kind_from_banner(banner, kind);
+            if kind[..] == "clang" { m |= 512; }
         }
     }
     m

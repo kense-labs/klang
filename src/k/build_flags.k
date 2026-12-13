@@ -13,6 +13,7 @@ import .strutil;
 //   bit 6 (64):  instrument_runtime
 //   bit 7 (128): has_lld_link
 //   bit 8 (256): confirmed GCC banner
+//   bit 9 (512): confirmed Windows MSVC-ABI Clang target
 //
 // `host_os`: 0 = darwin, 1 = linux, 2 = windows
 
@@ -79,6 +80,10 @@ fn sh_build_cflags(
             }
         } else {
             sh_build_push_arg(out, "-O2");
+        }
+        // Match rustc/CMake dynamic UCRT on Windows MSVC-ABI Clang release builds.
+        if !wasi && (flags_mask & 512) != 0 {
+            sh_build_push_arg(out, "-fms-runtime-lib=dll");
         }
         if lto && !wasi {
             if sh_bytes_eq(name, "clang") && opt_level < 3 {
