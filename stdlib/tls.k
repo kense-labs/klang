@@ -390,7 +390,7 @@ fn x509_create_cert_p256_san(subject_cn: const u8[:], subject_org: const u8[:],
                              subject_pub65: const u8[:], signer_sec1: const u8[:],
                              is_ca:         bool, not_before_unix: i64, not_after_unix: i64,
                              san_dns:       const u8[:], san_ipv4: const u8[:],
-                             der_out: u8[>..]&) -> bool {
+                             der_out: u8[>..]&, path_len: i32 = -1) -> bool {
     if subject_pub65.len != 65 || subject_pub65[0] != 4 || signer_sec1.len != 121 { return false; }
     var tbs_body: u8[>..] = [];
     // [0] EXPLICIT v3 (2)
@@ -435,8 +435,13 @@ fn x509_create_cert_p256_san(subject_cn: const u8[:], subject_org: const u8[:],
     // Optional [3] Extensions (BasicConstraints + SubjectAltName)
     var exts_seq: u8[>..] = [];
     if is_ca {
-        let bc_ext: u8[17] = [48, 15, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 5, 48, 3, 1, 1, 0xff];
-        exts_seq.append(bc_ext[..]);
+        if path_len >= 0 && path_len <= 127 {
+            let bc_ext: u8[20] = [48, 18, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 8, 48, 6, 1, 1, 0xff, 2, 1, path_len as! u8];
+            exts_seq.append(bc_ext[..]);
+        } else {
+            let bc_ext: u8[17] = [48, 15, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 5, 48, 3, 1, 1, 0xff];
+            exts_seq.append(bc_ext[..]);
+        }
     }
     var gn_body: u8[>..] = [];
     if san_dns.len > 0 { der_wrap(0x82, san_dns, gn_body); }
@@ -978,21 +983,21 @@ async fn send_async(fd: i64, ch: Channel&, data: const u8[:], timeout_ms: i32 = 
     return true;
 }
 
+async fn fail_rx_async(fd: i64, ch: Channel&, alert: u8) -> bool {
+    await send_fatal_alert_async(fd, ch.tx, alert, 1000);
+    reset(ch);
+    return false;
+}
+
 async fn receive_async(fd: i64, ch: Channel&, out: u8[>..]&, timeout_ms: i32 = 10000) -> bool {
     var packet: u8[>..] = [];
     for _ in 32 {
         if !ch.rx.live { return false; }
         if !(await receive_record_async(fd, packet, timeout_ms)) { reset(ch); return false; }
         if packet[0] == 21 { reset(ch); return false; }
-        if packet[0] != 23 || packet.len < 22 || big(packet, 3, 2) != packet.len - 5 {
-            await send_fatal_alert_async(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-            reset(ch);
-            return false;
-        }
-        if ch.rx.seq == 0xffffffffffffffff {
-            await send_fatal_alert_async(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-            reset(ch);
-            return false;
+        if packet[0] != 23 || packet.len < 22 || big(packet, 3, 2) != packet.len - 5 ||
+           ch.rx.seq == 0xffffffffffffffff {
+            return await fail_rx_async(fd, ch, ALERT_UNEXPECTED_MESSAGE);
         }
         var nonce = ch.rx.iv;
         for j in 8 { nonce[11 - j] ^= ((ch.rx.seq >> ((8 * j) as u64)) & 0xff) as! u8; }
@@ -1001,17 +1006,13 @@ async fn receive_async(fd: i64, ch: Channel&, out: u8[>..]&, timeout_ms: i32 = 1
         secure_zero(nonce[..]);
         if !dec_ok {
             secure_zero(clear[..]);
-            await send_fatal_alert_async(fd, ch.tx, ALERT_BAD_RECORD_MAC, 1000);
-            reset(ch);
-            return false;
+            return await fail_rx_async(fd, ch, ALERT_BAD_RECORD_MAC);
         }
         var n = clear.len;
         while n > 0 && clear[n - 1] == 0 { n -= 1; }
         if n == 0 || n > 16385 {
             secure_zero(clear[..]);
-            await send_fatal_alert_async(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-            reset(ch);
-            return false;
+            return await fail_rx_async(fd, ch, ALERT_UNEXPECTED_MESSAGE);
         }
         let kind = clear[n - 1];
         ch.rx.seq += 1;
@@ -1023,11 +1024,7 @@ async fn receive_async(fd: i64, ch: Channel&, out: u8[>..]&, timeout_ms: i32 = 1
         if kind == 22 {
             let act = handle_post_handshake(clear[..n - 1], ch);
             secure_zero(clear[..]);
-            if act == 0 {
-                await send_fatal_alert_async(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                reset(ch);
-                return false;
-            }
+            if act == 0 { return await fail_rx_async(fd, ch, ALERT_UNEXPECTED_MESSAGE); }
             if act == 2 && !(await key_update_async(fd, ch, false, timeout_ms)) { return false; }
             continue;
         }
@@ -1047,6 +1044,17 @@ async fn shutdown_async(fd: i64, ch: Channel&, timeout_ms: i32 = 2000) {
         let _ = await net::write_all_async(fd, packet[..], timeout_ms);
     }
     reset(ch);
+}
+
+async fn abort_hs_async(fd: i64, hs_tx: Session&, hs_rx: Session&, alert: u8,
+                        s1: u8[:], s2: u8[:], s3: u8[:]) -> bool {
+    if alert != 0 { await send_fatal_alert_async(fd, hs_tx, alert, 1000); }
+    close_session(hs_tx);
+    close_session(hs_rx);
+    if s1.len > 0 { secure_zero(s1); }
+    if s2.len > 0 { secure_zero(s2); }
+    if s3.len > 0 { secure_zero(s3); }
+    return false;
 }
 
 // ============================================================================
@@ -1259,10 +1267,10 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     signed_srv.append("TLS 1.3, server CertificateVerify");
     signed_srv.push(0);
     signed_srv.append(cv_hash[..]);
+    var ez:      u8[0]   = [];
     var sig_srv: u8[>..] = [];
     if !crypto::p256_sign_der(srv_sec1_key[7..39], srv_sec1_key[56..121], signed_srv[..], sig_srv) {
-        close_session(hs_tx); close_session(hs_rx); secure_zero(hand[..]);
-        return false;
+        return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], ez[..], ez[..]);
     }
     sflight.push(15);
     put24(sflight, 4 + sig_srv.len);
@@ -1287,14 +1295,12 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     while soff < sflight.len {
         let take = if sflight.len - soff > 16384 { 16384 } else { sflight.len - soff };
         if !protect_record(hs_tx, 22, sflight[soff..soff + take], out_wire) {
-            close_session(hs_tx); close_session(hs_rx); secure_zero(hand[..]); secure_zero(c_hs[..]);
-            return false;
+            return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], c_hs[..], ez[..]);
         }
         soff += take;
     }
     if !(await net::write_all_async(fd, out_wire[..], timeout_ms)) {
-        close_session(hs_tx); close_session(hs_rx); secure_zero(hand[..]); secure_zero(c_hs[..]);
-        return false;
+        return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], c_hs[..], ez[..]);
     }
 
     transcript.append(sflight[..]);
@@ -1335,50 +1341,32 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
 
             if !got_cert {
                 if mtype != 11 || mlen < 4 {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 let ctx_len = msg[4] as i64;
                 if 5 + ctx_len + 3 > msg.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECODE_ERROR, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECODE_ERROR, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 let clist_len = big(msg, 5 + ctx_len, 3);
                 let clist_off = 5 + ctx_len + 3;
                 // When mTLS is enabled (ca_cert_der non-empty), client MUST present a valid certificate chain!
                 if clist_len <= 0 || clist_off + clist_len != msg.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_CERTIFICATE_REQUIRED, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_CERTIFICATE_REQUIRED, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 if !x509_verify_tls_cert_list(msg[clist_off..clist_off + clist_len], ca_cert_der, "",
                                               time::now_unix(), cli_pub, cand_cn, cand_org) {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_BAD_CERTIFICATE, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_BAD_CERTIFICATE, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 transcript.append(msg);
                 got_cert = true;
             } else if !got_cv {
                 if mtype != 15 || mlen < 6 {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 let scheme = big(msg, 4, 2);
                 let slen = big(msg, 6, 2);
                 if scheme != 0x0403 || 8 + slen != msg.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECRYPT_ERROR, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECRYPT_ERROR, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 let cv_h = crypto::sha256(transcript[..]);
                 var signed_cli: u8[>..] = [];
@@ -1387,10 +1375,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
                 signed_cli.push(0);
                 signed_cli.append(cv_h[..]);
                 if !crypto::p256_verify_der(cli_pub[..], signed_cli[..], msg[8..8 + slen]) {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECRYPT_ERROR, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECRYPT_ERROR, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 transcript.append(msg);
                 got_cv = true;
@@ -1398,10 +1383,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
             } else {
                 // RFC 8446 §5.1: Finished must not share a record with trailing bytes.
                 if mtype != 20 || mlen != 32 || cpos != cplain.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(c_hs[..]); secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 var c_fin_key = crypto::hkdf_expand_label(c_hs[..], "finished", "", 32);
                 let c_fin_h = crypto::sha256(transcript[..]);
@@ -1409,10 +1391,8 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
                 secure_zero(c_fin_key[..]);
                 secure_zero(c_hs[..]);
                 if !ct_eq(exp_vd[..], msg[4..36]) {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECRYPT_ERROR, 1000);
-                    close_session(hs_tx); close_session(hs_rx);
-                    secure_zero(s_ap[..]); secure_zero(c_ap[..]);
-                    return false;
+                    var empty_z: u8[0] = [];
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECRYPT_ERROR, empty_z[..], s_ap[..], c_ap[..]);
                 }
                 close_session(hs_tx);
                 close_session(hs_rx);
@@ -1602,10 +1582,7 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
 
             if !got_ee {
                 if mtype != 8 {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, hand[..], s_hs[..], c_hs[..]);
                 }
                 transcript.append(msg);
                 got_ee = true;
@@ -1614,50 +1591,32 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 transcript.append(msg);
             } else if !got_cert {
                 if mtype != 11 || mlen < 7 {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, hand[..], s_hs[..], c_hs[..]);
                 }
                 let ctx_l = msg[4] as i64;
                 if 5 + ctx_l + 3 > msg.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECODE_ERROR, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECODE_ERROR, hand[..], s_hs[..], c_hs[..]);
                 }
                 let clist_len = big(msg, 5 + ctx_l, 3);
                 let clist_off = 5 + ctx_l + 3;
                 if clist_len <= 0 || clist_off + clist_len != msg.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_BAD_CERTIFICATE, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_BAD_CERTIFICATE, hand[..], s_hs[..], c_hs[..]);
                 }
                 var scn: u8[>..] = []; var sorg: u8[>..] = [];
                 if !x509_verify_tls_cert_list(msg[clist_off..clist_off + clist_len], ca_cert_der, host,
                                               time::now_unix(), srv_cert_pub, scn, sorg) {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_BAD_CERTIFICATE, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_BAD_CERTIFICATE, hand[..], s_hs[..], c_hs[..]);
                 }
                 transcript.append(msg);
                 got_cert = true;
             } else if !got_cv {
                 if mtype != 15 || mlen < 6 {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, hand[..], s_hs[..], c_hs[..]);
                 }
                 let scheme = big(msg, 4, 2);
                 let slen = big(msg, 6, 2);
                 if scheme != 0x0403 || 8 + slen != msg.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECRYPT_ERROR, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECRYPT_ERROR, hand[..], s_hs[..], c_hs[..]);
                 }
                 let cv_h = crypto::sha256(transcript[..]);
                 var signed_srv: u8[>..] = [];
@@ -1666,20 +1625,14 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 signed_srv.push(0);
                 signed_srv.append(cv_h[..]);
                 if !crypto::p256_verify_der(srv_cert_pub[..], signed_srv[..], msg[8..8 + slen]) {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECRYPT_ERROR, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECRYPT_ERROR, hand[..], s_hs[..], c_hs[..]);
                 }
                 transcript.append(msg);
                 got_cv = true;
             } else {
                 // RFC 8446 §5.1: Server Finished must end cleanly on record boundary.
                 if mtype != 20 || mlen != 32 || pos != plain.len {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_UNEXPECTED_MESSAGE, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(s_hs[..]); secure_zero(c_hs[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, hand[..], s_hs[..], c_hs[..]);
                 }
                 var s_fk = crypto::hkdf_expand_label(s_hs[..], "finished", "", 32);
                 let s_fh = crypto::sha256(transcript[..]);
@@ -1687,10 +1640,8 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 secure_zero(s_fk[..]);
                 secure_zero(s_hs[..]);
                 if !ct_eq(exp_vd[..], msg[4..36]) {
-                    await send_fatal_alert_async(fd, hs_tx, ALERT_DECRYPT_ERROR, 1000);
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(hand[..]); secure_zero(c_hs[..]);
-                    return false;
+                    var empty_z: u8[0] = [];
+                    return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECRYPT_ERROR, hand[..], empty_z[..], c_hs[..]);
                 }
                 transcript.append(msg);
 
@@ -1727,9 +1678,7 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                         signed_cli.append(ccv_h[..]);
                         var sig_cli: u8[>..] = [];
                         if !crypto::p256_sign_der(client_sec1_key[7..39], client_sec1_key[56..121], signed_cli[..], sig_cli) {
-                            close_session(hs_rx); close_session(hs_tx);
-                            secure_zero(c_hs[..]); secure_zero(c_ap[..]); secure_zero(s_ap[..]);
-                            return false;
+                            return await abort_hs_async(fd, hs_tx, hs_rx, 0, c_hs[..], c_ap[..], s_ap[..]);
                         }
                         let cv_start = cflight.len;
                         cflight.push(15);
@@ -1752,21 +1701,18 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 cflight.push(20); put24(cflight, 32); cflight.append(c_vd[..]);
 
                 // Chunk client flight at 16 KiB per TLS 1.3 record.
+                var ez:         u8[0]   = [];
                 var reply_wire: u8[>..] = [];
                 var coff:       i64     = 0;
                 while coff < cflight.len {
                     let take = if cflight.len - coff > 16384 { 16384 } else { cflight.len - coff };
                     if !protect_record(hs_tx, 22, cflight[coff..coff + take], reply_wire) {
-                        close_session(hs_rx); close_session(hs_tx);
-                        secure_zero(c_ap[..]); secure_zero(s_ap[..]);
-                        return false;
+                        return await abort_hs_async(fd, hs_tx, hs_rx, 0, c_ap[..], s_ap[..], ez[..]);
                     }
                     coff += take;
                 }
                 if !(await net::write_all_async(fd, reply_wire[..], timeout_ms)) {
-                    close_session(hs_rx); close_session(hs_tx);
-                    secure_zero(c_ap[..]); secure_zero(s_ap[..]);
-                    return false;
+                    return await abort_hs_async(fd, hs_tx, hs_rx, 0, c_ap[..], s_ap[..], ez[..]);
                 }
                 close_session(hs_rx);
                 close_session(hs_tx);
@@ -1779,12 +1725,7 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
             }
         }
     }
-    close_session(hs_rx);
-    close_session(hs_tx);
-    secure_zero(hand[..]);
-    secure_zero(s_hs[..]);
-    secure_zero(c_hs[..]);
-    return false;
+    return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], s_hs[..], c_hs[..]);
 }
 
 // Synchronous convenience wrapper around `client_handshake_async`.

@@ -35,6 +35,12 @@ export raw "k_ts_tr_last_err" fn ts_tr_last_err(st: u64, emit: u64, sink: u64) -
     cordis_guest::diag_report(st, emit, sink)
 }
 
+fn ts_fail_at(st: u64, si: u64, src: const u8[:], off: i64, msg: const u8[:]) -> i32 {
+    let ln, col = cordis_guest::position_of(src, off);
+    cordis_guest::diag_set(st, si as! i32, ln, col, msg);
+    1
+}
+
 export raw "k_ts_tr_transform" fn ts_tr_transform(st: u64, req: u64, emit: u64, sink: u64) -> i32 {
     cordis_guest::diag_clear(st);
     var native:      u8[>..] = [];
@@ -68,9 +74,7 @@ export raw "k_ts_tr_transform" fn ts_tr_transform(st: u64, req: u64, emit: u64, 
 
         var scan = cordis_guest::ScanResult {};
         if !cordis_guest::scan_blocks(src[..], TS_PROFILE, scan) {
-            let ln, col = cordis_guest::position_of(src[..], scan.fail_off);
-            cordis_guest::diag_set(st, si as! i32, ln, col, scan.fail_msg[..]);
-            return 1;
+            return ts_fail_at(st, si, src[..], scan.fail_off, scan.fail_msg[..]);
         }
         var mpath: u8[>..] = [];
         cordis_guest::module_path(spath[..], mpath);
@@ -85,22 +89,16 @@ export raw "k_ts_tr_transform" fn ts_tr_transform(st: u64, req: u64, emit: u64, 
         for bi in 0..scan.blocks.len {
             let blk = scan.blocks[bi];
             if native.len == 0 {
-                let ln, col = cordis_guest::position_of(src[..], blk.start);
-                cordis_guest::diag_set(st, si as! i32, ln, col, "TypeScript requires the tracked runtime input");
-                return 1;
+                return ts_fail_at(st, si, src[..], blk.start, "TypeScript requires the tracked runtime input");
             }
             if transpiler == 0 {
                 if compiler_js.len == 0 {
-                    let ln, col = cordis_guest::position_of(src[..], blk.start);
-                    cordis_guest::diag_set(st, si as! i32, ln, col, "TypeScript requires the tracked compiler input");
-                    return 1;
+                    return ts_fail_at(st, si, src[..], blk.start, "TypeScript requires the tracked compiler input");
                 }
                 transpiler = cordis_qjs::transpiler_new();
                 var lerr: u8[>..] = [];
                 if !cordis_qjs::transpiler_load(transpiler, compiler_js[..], lerr) {
-                    let ln, col = cordis_guest::position_of(src[..], blk.start);
-                    cordis_guest::diag_set(st, si as! i32, ln, col, lerr[..]);
-                    return 1;
+                    return ts_fail_at(st, si, src[..], blk.start, lerr[..]);
                 }
                 guests.push(cordis_guest::EmittedFile {
                     path: cordis_graph::pool_put(pool, "typescript/quickjs-license.txt"),
@@ -114,25 +112,19 @@ export raw "k_ts_tr_transform" fn ts_tr_transform(st: u64, req: u64, emit: u64, 
             var packet: u8[>..] = [];
             var cerr:   u8[>..] = [];
             if !cordis_qjs::transpiler_compile(transpiler, code, bfile[..], false, packet, cerr) {
-                let ln, col = cordis_guest::position_of(src[..], blk.start);
-                cordis_guest::diag_set(st, si as! i32, ln, col, cerr[..]);
-                return 1;
+                return ts_fail_at(st, si, src[..], blk.start, cerr[..]);
             }
             var jdoc: json::Node[>..] = [];
             var jdec: u8[>..]         = [];
             let jroot, perr = json::parse(packet[..], jdoc, jdec);
             if !jroot {
-                let ln, col = cordis_guest::position_of(src[..], blk.start);
-                cordis_guest::diag_set(st, si as! i32, ln, col, if perr.len > 0 { perr[..] } else { "invalid JSON" });
-                return 1;
+                return ts_fail_at(st, si, src[..], blk.start, if perr.len > 0 { perr[..] } else { "invalid JSON" });
             }
             var ts_err: u8[>..] = [];
             cordis_qjs::json_str_field(jroot, "error", ts_err);
             if ts_err.len > 0 {
                 let eoff = blk.body + cordis_qjs::json_error_offset(jroot, code);
-                let ln, col = cordis_guest::position_of(src[..], eoff);
-                cordis_guest::diag_set(st, si as! i32, ln, col, str("TypeScript: ", ts_err[..])[..]);
-                return 1;
+                return ts_fail_at(st, si, src[..], eoff, str("TypeScript: ", ts_err[..])[..]);
             }
             var js_out: u8[>..] = [];
             var sm_out: u8[>..] = [];

@@ -137,10 +137,6 @@ fn remove_tree(root: const u8[:]) {
                         s = i + 1;
                     }
                 }
-                if s < listing.len {
-                    let ch = str(cur, "/", listing[s..listing.len]);
-                    cordis_graph::strlist_push(dirs, ch[..]);
-                }
             }
         } else if k != 0 {
             let _ = delete_file(cur);
@@ -344,6 +340,11 @@ fn insert_out_file(arr: OutFile[>..]&, name: const u8[:], text: const u8[:]) {
     arr[lo] = item;
 }
 
+fn cap_bad_slice() -> bool {
+    g_cap_err.append("invalid source transform byte slice");
+    false
+}
+
 fn copy_out_files(items_ptr: u64, count: u64, is_mods: bool, dst: OutFile[>..]&) -> bool {
     if count > 0 && items_ptr == 0 {
         g_cap_err.append("missing output files");
@@ -358,10 +359,7 @@ fn copy_out_files(items_ptr: u64, count: u64, is_mods: bool, dst: OutFile[>..]&)
         let c_ptr = ffi::load_u64(base + 16);
         let c_sz = ffi::load_u64(base + 24);
         var nm: u8[>..] = [];
-        if !copy_ctext(p_ptr, p_sz, nm) {
-            g_cap_err.append("invalid source transform byte slice");
-            return false;
-        }
+        if !copy_ctext(p_ptr, p_sz, nm) { return cap_bad_slice(); }
         if !is_logical_path(nm[..]) {
             g_cap_err.append("invalid relative source or artifact name: ");
             g_cap_err.append(nm[..]);
@@ -375,10 +373,7 @@ fn copy_out_files(items_ptr: u64, count: u64, is_mods: bool, dst: OutFile[>..]&)
             return false;
         }
         var txt: u8[>..] = [];
-        if !copy_ctext(c_ptr, c_sz, txt) {
-            g_cap_err.append("invalid source transform byte slice");
-            return false;
-        }
+        if !copy_ctext(c_ptr, c_sz, txt) { return cap_bad_slice(); }
         if is_mods && (!ends_with(nm[..], ".k") || cordis_graph::has_nul(txt[..])) {
             g_cap_err.append("generated source must be a K module: ");
             g_cap_err.append(nm[..]);
@@ -412,10 +407,7 @@ export raw "k_cordis_source_emit_cb" fn source_emit_cb(ctx: u64, res: u64) -> i3
     let span_cnt = ffi::load_u64(res + 56);
 
     var entry: u8[>..] = [];
-    if !copy_ctext(e_ptr, e_sz, entry) {
-        g_cap_err.append("invalid source transform byte slice");
-        return 0;
-    }
+    if !copy_ctext(e_ptr, e_sz, entry) { let _ = cap_bad_slice(); return 0; }
     if !is_logical_path(entry[..]) {
         g_cap_err.append("invalid relative source or artifact name: ");
         g_cap_err.append(entry[..]);
@@ -444,10 +436,7 @@ export raw "k_cordis_source_emit_cb" fn source_emit_cb(ctx: u64, res: u64) -> i3
         let soff = ffi::load_u64(base + 32);
         let ssz = ffi::load_u64(base + 40);
         var gname: u8[>..] = [];
-        if !copy_ctext(gp_ptr, gp_sz, gname) {
-            g_cap_err.append("invalid source transform byte slice");
-            return 0;
-        }
+        if !copy_ctext(gp_ptr, gp_sz, gname) { let _ = cap_bad_slice(); return 0; }
         let midx = find_mod_idx(gname[..]);
         if ssz == 0 || midx < 0 || sidx >= (g_inputs.len as u64) ||
            !fits(g_out_mods[midx].text.len, goff, ssz) ||

@@ -68,6 +68,16 @@ fn main() {
     assert(remove_dir_all(outside[..]));
     assert(!is_dir(outside[..]));
 
+    // Removing a regular file via remove_dir_all deletes it cleanly.
+    var single_f: u8[>..] = [];
+    assert(create_temp_dir("k_os_f_", single_f));
+    var fpath: u8[>..] = [];
+    format(fpath, single_f[..], "/only.txt");
+    assert(write_file(fpath[..], "x"));
+    assert(os::remove_dir_all(fpath[..]));
+    assert(!file_exists(fpath[..]));
+    assert(os::remove_dir_all(single_f[..]));
+
     // Removing non-existent path returns true; empty path returns false.
     assert(remove_dir_all(root[..]));
     assert(!remove_dir_all(""));

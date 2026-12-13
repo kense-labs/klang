@@ -90,6 +90,7 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
         "k", "k_lsp_test", "k_core_unit_test", "k_runtime_unit_test", "k_packages_unit_test",
         "extensions/cordis/k-cordis", "extensions/cordis/k-cordis-source",
         "extensions/cordis/k-cordis-ts", "extensions/cordis/k_cordis_lsp_test",
+        "extensions/cordis/k_cordis_host_test",
         "extensions/cordis/k_cordis_static_test", "extensions/cordis/k_cordis_native_test",
         "extensions/cordis/k_cordis_unit_test", "extensions/cordis/k-inference-supervisor",
     ]
@@ -101,11 +102,12 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
     if ext_dir.is_dir():
         for pat in ("libk_cordis_*.so", "libk_cordis_*.dylib", "k_cordis_*.dll"):
             for p in sorted(ext_dir.glob(pat)):
-                if "_test_" in p.name or "_value_" in p.name or "_fixture" in p.name or "_app_" in p.name:
+                if any(k in p.name for k in ("_test_", "_value_", "_fixture", "_app_", "_quickjs")):
                     continue
                 objs.append(p)
     for rt_root in (
         build_dir / "k_home" / "build" / "runtime",
+        build_dir / "k_cordis_home" / "build" / "runtime",
         build_dir / "gen" / "runtime",
     ):
         if rt_root.is_dir():
@@ -137,7 +139,8 @@ def classify_file(rel: str) -> str | None:
     if rel.startswith("src/"):
         if rel in {"src/runtime_inline.h", "src/gfx_blob.h", "src/fault_inject.h"}:
             return None
-        if rel in {"src/dap.h", "src/lsp.h", "src/lsp_rpc.h", "src/lsp_analysis.h",
+        if rel in {"src/k_host.c", "src/k_host.h",
+                   "src/dap.h", "src/lsp.h", "src/lsp_rpc.h", "src/lsp_analysis.h",
                    "src/lsp_workspace.h", "src/lsp_features.h", "src/format.h",
                    "src/build.h", "src/build_cache.h", "src/artifact_cache.h",
                    "src/buildfile.h", "src/packages.h", "src/toolchain.h",
@@ -148,7 +151,7 @@ def classify_file(rel: str) -> str | None:
             return "S2:tools_lsp_dap"
         return "S1:compiler_core"
     if rel.startswith("extensions/cordis/src/") or rel.startswith("extensions/cordis/compiler/"):
-        if rel.endswith("cordis_lsp_test.cpp"):
+        if rel.endswith(("cordis_lsp_test.cpp", "cordis_lsp_test.k")):
             return None
         return "S4:cordis"
     if rel.startswith("stdlib/") and rel.endswith(".k"):
@@ -444,11 +447,18 @@ def run_vscode_coverage(compiler: Path) -> dict | None:
 def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
     """Map Clang C-level line counts from `k build --coverage` binaries back to
     original `.k` files via `#line <n> "<file.k>"` directives in generated C."""
-    k_bins = build_dir / "k-bins"
     profdata = build_dir / "merged.profdata"
-    if not k_bins.is_dir() or not profdata.is_file():
+    if not profdata.is_file():
         return {}
-    bins = [p for p in sorted(k_bins.iterdir()) if _is_cov_bin(p)]
+    bins: list[Path] = []
+    k_bins = build_dir / "k-bins"
+    if k_bins.is_dir():
+        bins.extend(p for p in sorted(k_bins.iterdir()) if _is_cov_bin(p))
+    ext_dir = build_dir / "extensions" / "cordis"
+    if ext_dir.is_dir():
+        for o in collect_cov_objects(build_dir):
+            if ext_dir in o.parents:
+                bins.append(o)
     if not bins:
         return {}
     llvm_cov = find_llvm_tool("llvm-cov")
@@ -469,7 +479,11 @@ def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
                 m = line_re.match(raw)
                 if m:
                     ln = int(m.group(1))
-                    rel = _strip_repo_prefix(m.group(2), repo_prefix)
+                    raw_fn = m.group(2)
+                    rel = _strip_repo_prefix(raw_fn, repo_prefix)
+                    if rel is None:
+                        norm = raw_fn.replace("\\\\", "/").replace("\\", "/")
+                        rel = norm if norm.endswith(".k") and classify_file(norm) else None
                     if rel is not None and rel.endswith(".k"):
                         cur_file = rel
                         cur_k_line = ln
@@ -480,46 +494,50 @@ def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
         c_line_maps[c_path] = mapping
         return mapping
 
-    cmd = [*llvm_cov, "export", str(bins[0])]
-    for b in bins[1:]:
-        cmd.extend(["-object", str(b)])
-    cmd.append(f"-instr-profile={profdata}")
-    res = run_cmd(cmd, capture=True, check=False)
-    if res.returncode != 0 or not res.stdout.strip():
-        return {}
-    data = json.loads(res.stdout)
-    for d in data.get("data", []):
-        for f in d.get("files", []):
-            c_path = f["filename"]
-            if not c_path.endswith(".c") or Path(c_path).name == "k_runtime.c":
-                continue
-            cmap = get_c_to_k_map(c_path)
-            if not cmap:
-                continue
-            segs = f.get("segments", [])
-            # First record every executable C line's execution status accurately:
-            # a `.k` line is covered iff at least one non-gap segment on it ran (>0),
-            # and uncovered if all executable segments mapped to it have count == 0.
-            for i, seg in enumerate(segs):
-                line, _col, count, has_count, _is_entry = seg[:5]
-                is_gap = seg[5] if len(seg) > 5 else False
-                if not has_count or is_gap:
+    def export_json(obj: Path) -> str:
+        res = run_cmd([*llvm_cov, "export", str(obj), f"-instr-profile={profdata}"],
+                      capture=True, check=False)
+        return res.stdout if res.returncode == 0 else ""
+
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(bins)))) as pool:
+        outputs = list(pool.map(export_json, bins))
+
+    for stdout in outputs:
+        if not stdout.strip():
+            continue
+        data = json.loads(stdout)
+        for d in data.get("data", []):
+            for f in d.get("files", []):
+                c_path = f["filename"]
+                if not c_path.endswith(".c") or Path(c_path).name == "k_runtime.c":
                     continue
-                next_line = segs[i + 1][0] if i + 1 < len(segs) else line
-                end_excl = next_line if next_line > line else line + 1
-                for c_ln in range(line, end_excl):
-                    hit = cmap.get(c_ln)
-                    if hit is None:
+                cmap = get_c_to_k_map(c_path)
+                if not cmap:
+                    continue
+                segs = f.get("segments", [])
+                # First record every executable C line's execution status accurately:
+                # a `.k` line is covered iff at least one non-gap segment on it ran (>0),
+                # and uncovered if all executable segments mapped to it have count == 0.
+                for i, seg in enumerate(segs):
+                    line, _col, count, has_count, _is_entry = seg[:5]
+                    is_gap = seg[5] if len(seg) > 5 else False
+                    if not has_count or is_gap:
                         continue
-                    k_rel, k_ln = hit
-                    sub = classify_file(k_rel)
-                    if sub not in {"S5:stdlib_k", "S6:packages"}:
-                        continue
-                    file_map = k_counts.setdefault(k_rel, {})
-                    if k_ln not in file_map:
-                        file_map[k_ln] = count
-                    elif count > file_map[k_ln]:
-                        file_map[k_ln] = count
+                    next_line = segs[i + 1][0] if i + 1 < len(segs) else line
+                    end_excl = next_line if next_line > line else line + 1
+                    for c_ln in range(line, end_excl):
+                        hit = cmap.get(c_ln)
+                        if hit is None:
+                            continue
+                        k_rel, k_ln = hit
+                        sub = classify_file(k_rel)
+                        if sub not in {"S4:cordis", "S5:stdlib_k", "S6:packages"}:
+                            continue
+                        file_map = k_counts.setdefault(k_rel, {})
+                        if k_ln not in file_map:
+                            file_map[k_ln] = count
+                        elif count > file_map[k_ln]:
+                            file_map[k_ln] = count
     return k_counts
 
 

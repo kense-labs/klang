@@ -5,8 +5,8 @@ import tasks;
 
 async fn udp_echo_once(server_fd: i64) -> i64 {
     var payload: u8[>..] = [];
-    var host: u8[>..] = [];
-    var port: i32 = 0;
+    var host:    u8[>..] = [];
+    var port:    i32     = 0;
     let n = await net::recvfrom_async(server_fd, payload, 4096, host, port, 3000);
     if n < 0 { return n; }
     let w = await net::sendto_async(server_fd, payload[..], host[..], port, 3000);
@@ -24,7 +24,7 @@ async fn udp_client_exchange(server_port: i32) -> bool {
 
     var reply: u8[>..] = [];
     var phost: u8[>..] = [];
-    var pport: i32 = 0;
+    var pport: i32     = 0;
     let r = await net::recvfrom_async(cfd, reply, 4096, phost, pport, 3000);
     if r != msg.len { return false; }
     if reply[..] != msg { return false; }
@@ -38,12 +38,12 @@ async fn tcp_server_task(lfd: i64) -> bool {
     defer net::close(cfd);
 
     var lhost: u8[>..] = [];
-    var lport: i32 = 0;
+    var lport: i32     = 0;
     if !net::local_addr(cfd, lhost, lport) || lhost[..] != "127.0.0.1" || lport <= 0 {
         return false;
     }
     var phost: u8[>..] = [];
-    var pport: i32 = 0;
+    var pport: i32     = 0;
     if !net::peer_addr(cfd, phost, pport) || phost[..] != "127.0.0.1" || pport <= 0 {
         return false;
     }
@@ -82,6 +82,47 @@ async fn tcp_client_task(port: i32) -> bool {
     return resp[..] == data[..];
 }
 
+async fn tcp_backpressure_drain(lfd: i64, expect_bytes: i64) -> i64 {
+    let sfd = await net::accept_async(lfd, 5000);
+    if sfd <= 0 { return -1; }
+    defer net::close(sfd);
+    let _ = await delay_ms(20);
+    var total: i64     = 0;
+    var chunk: u8[>..] = [];
+    while total < expect_bytes {
+        chunk.clear();
+        let n = await net::read_async(sfd, chunk, 65536, 5000);
+        if n <= 0 { break; }
+        total += n;
+    }
+    return total;
+}
+
+async fn tcp_backpressure_send(port: i32, total_bytes: i64) -> i64 {
+    let cfd = await net::connect_tcp_async("127.0.0.1", port, 5000);
+    if cfd <= 0 { return -1; }
+    defer net::close(cfd);
+    assert(await net::wait_writable_async(cfd, 1000) == 1);
+    var big: u8[>..] = [];
+    let blk: u8[16384] = [42; 16384];
+    while big.len < total_bytes { big.append(blk[..]); }
+    // Immediate non-blocking read timeout = -2
+    var rtmp: u8[>..] = [];
+    assert(await net::read_async(cfd, rtmp, 16, 0) == -2);
+    let written = await net::write_async(cfd, big[..], 5000);
+    return written;
+}
+
+async fn udp_nb_checks(sfd: i64, cfd: i64, sport: i32) -> bool {
+    var nb_buf:  u8[>..] = [];
+    var nb_host: u8[>..] = [];
+    var nb_port: i32     = 0;
+    if await net::recvfrom_async(sfd, nb_buf, 64, nb_host, nb_port, 0) != -2 { return false; }
+    if await net::sendto_async(-1, "x", "127.0.0.1", sport, 100) != -1 { return false; }
+    if await net::sendto_async(cfd, "hi", "127.0.0.1", sport, 500) != 2 { return false; }
+    return net::recvfrom(sfd, nb_buf, 64, nb_host, nb_port, 2000) == 2;
+}
+
 fn main() {
     // 1. Sync UDP: bind_udp, local_addr, sendto, recvfrom, timeout, 0-byte datagram, error cases.
     let sfd = net::bind_udp("127.0.0.1", 0);
@@ -89,7 +130,7 @@ fn main() {
     defer net::close(sfd);
 
     var shost: u8[>..] = [];
-    var sport: i32 = 0;
+    var sport: i32     = 0;
     assert(net::local_addr(sfd, shost, sport));
     assert(shost[..] == "127.0.0.1");
     assert(sport > 0);
@@ -103,8 +144,8 @@ fn main() {
 
     // Timeout on empty UDP socket returns -2.
     var empty_buf: u8[>..] = [];
-    var thost: u8[>..] = [];
-    var tport: i32 = 0;
+    var thost:     u8[>..] = [];
+    var tport:     i32     = 0;
     assert(net::recvfrom(sfd, empty_buf, 64, thost, tport, 20) == -2);
 
     let cfd = net::bind_udp("127.0.0.1", 0);
@@ -112,9 +153,9 @@ fn main() {
     defer net::close(cfd);
 
     assert(net::sendto(cfd, "ping-sync", "127.0.0.1", sport) == 9);
-    var rbuf: u8[>..] = [];
+    var rbuf:  u8[>..] = [];
     var rhost: u8[>..] = [];
-    var rport: i32 = 0;
+    var rport: i32     = 0;
     assert(net::recvfrom(sfd, rbuf, 128, rhost, rport, 2000) == 9);
     assert(rbuf[..] == "ping-sync");
     assert(rhost[..] == "127.0.0.1");
@@ -151,8 +192,8 @@ fn main() {
 
     // Async UDP recvfrom cancellation via task_scope exit (sibling delay finishes first).
     var cancel_buf: u8[>..] = [];
-    var chost: u8[>..] = [];
-    var cport: i32 = 0;
+    var chost:      u8[>..] = [];
+    var cport:      i32     = 0;
     let t0 = clock_ns();
     task_scope(delay_ms(40), net::recvfrom_async(sfd, cancel_buf, 64, chost, cport, 5000)) { scope =>
         let _ = scope.join(0);
@@ -172,7 +213,7 @@ fn main() {
     }
 
     var lhost: u8[>..] = [];
-    var lport: i32 = 0;
+    var lport: i32     = 0;
     assert(net::local_addr(lfd, lhost, lport));
     assert(lhost[..] == "127.0.0.1");
     assert(lport > 0);
@@ -185,6 +226,23 @@ fn main() {
     }
     assert(srv_ok);
     assert(tcp_ok);
+
+    // 4. Async wait_writable_async, timeout=0 non-blocking paths, and TCP write_async backpressure.
+    var nb_ok = false;
+    task_scope(udp_nb_checks(sfd, cfd, sport)) { scope =>
+        nb_ok = scope.join(0);
+    }
+    assert(nb_ok);
+
+    var bp_got:  i64 = 0;
+    var bp_sent: i64 = 0;
+    let bp_size: i64 = 2 * 1024 * 1024;
+    task_scope(tcp_backpressure_drain(lfd, bp_size), tcp_backpressure_send(lport, bp_size)) { scope =>
+        bp_got = scope.join(0);
+        bp_sent = scope.join(1);
+    }
+    assert(bp_sent == bp_size);
+    assert(bp_got == bp_size);
 
     print("ok");
 }

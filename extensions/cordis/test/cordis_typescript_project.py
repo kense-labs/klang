@@ -158,9 +158,33 @@ handled.catch(() => console.error("handled"));
                                 capture_output=True, cwd=root, env=env, encoding="utf-8", timeout=15)
         assert r_utf8.returncode != 0 and "not UTF-8" in r_utf8.stderr, r_utf8
 
-        # 5d. Console multi-arg + toString exception (typescript_project.cpp L124, L126) + bad JS syntax in .mjs
+        # 5d. Console multi-arg + toString exception + multiline syntax error + aliased/nested imports + bad JS syntax in .mjs
         r_c = run('console.log("a", "b");\nconsole.log({ toString() { throw new Error("strboom"); } });\n')
         assert r_c.returncode != 0 and "a b" in r_c.stdout and "strboom" in r_c.stderr, r_c
+        r_ml_syn = run('const ok = 1;\nconst bad = ;\n')
+        assert r_ml_syn.returncode != 0 and ":2:" in r_ml_syn.stderr, r_ml_syn
+        sub_dir = app / "sub"
+        sub_dir.mkdir(exist_ok=True)
+        (sub_dir / "leaf.ts").write_text("export const n = 7;\n", encoding="utf-8")
+        if os.name == "posix":
+            sym_leaf = sub_dir / "alias_leaf.ts"
+            sym_leaf.unlink(missing_ok=True)
+            sym_leaf.symlink_to("leaf.ts")
+            r_alias = run('import { n as a } from "./sub/leaf.ts";\nimport { n as b } from "./sub/alias_leaf.ts";\nconsole.log(a, b);\n')
+        else:
+            r_alias = run('import { n as a } from "./sub/leaf.ts";\nimport { n as b } from "./sub/./leaf.ts";\nconsole.log(a, b);\n')
+        assert r_alias.returncode == 0 and r_alias.stdout.strip() == "7 7", r_alias
+        # Subdir entry exercises parent_dir() in typescript_project.k
+        (sub_dir / "entry.ts").write_text('import { n } from "./leaf.ts";\nconsole.log(n + 1);\n', encoding="utf-8")
+        r_sub_e = subprocess.run([runner, "--manifest", manifest, "--lock", lock, "--root", app, "sub/entry.ts"],
+                                 capture_output=True, cwd=root, env=env, encoding="utf-8", timeout=20)
+        assert r_sub_e.returncode == 0 and r_sub_e.stdout.strip() == "8", r_sub_e
+        # Fault-injection recovery for typescript_driver.k OOM/ABI paths
+        for tag in ("cordis.ts_drv.dup_oom", "cordis.ts_drv.fe_abi", "cordis.ts_drv.fe_oom", "cordis.ts_drv.rt_oom"):
+            r_fi = subprocess.run([runner, "--manifest", manifest, "--lock", lock, "--root", app, "sub/entry.ts"],
+                                  capture_output=True, cwd=root, env=dict(env, K_TEST_FAULT_INJECT=tag),
+                                  encoding="utf-8", timeout=20)
+            assert r_fi.returncode != 0, (tag, r_fi)
         (app / "bad.mjs").write_text("export const = ;", encoding="utf-8")
         r_bmjs = run('import "./bad.mjs";\n')
         assert r_bmjs.returncode != 0, r_bmjs

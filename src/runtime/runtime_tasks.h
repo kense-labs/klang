@@ -569,18 +569,22 @@ static inline long k_task_atomic_xchg_long(volatile long *p, long v) {
 }
 static inline k_task *k_task_atomic_load_ptr(k_task * volatile *p) {
 #if defined(_MSC_VER)
-    if (sizeof(void *) == 8)
-        return (k_task *)(uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
+#if defined(_WIN64)
+    return (k_task *)(uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, 0, 0);
+#else
     return (k_task *)(uintptr_t)_InterlockedCompareExchange((volatile long *)p, 0, 0);
+#endif
 #else
     return __atomic_load_n(p, __ATOMIC_ACQUIRE);
 #endif
 }
 static inline k_task *k_task_atomic_xchg_ptr(k_task * volatile *p, k_task *v) {
 #if defined(_MSC_VER)
-    if (sizeof(void *) == 8)
-        return (k_task *)(uintptr_t)_InterlockedExchange64((volatile __int64 *)p, (__int64)(uintptr_t)v);
+#if defined(_WIN64)
+    return (k_task *)(uintptr_t)_InterlockedExchange64((volatile __int64 *)p, (__int64)(uintptr_t)v);
+#else
     return (k_task *)(uintptr_t)_InterlockedExchange((volatile long *)p, (long)(uintptr_t)v);
+#endif
 #else
     return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
 #endif
@@ -588,9 +592,11 @@ static inline k_task *k_task_atomic_xchg_ptr(k_task * volatile *p, k_task *v) {
 static inline bool k_task_atomic_cas_ptr(k_task * volatile *p, k_task **expected, k_task *desired) {
 #if defined(_MSC_VER)
     uintptr_t exp = (uintptr_t)*expected;
-    uintptr_t prev = (sizeof(void *) == 8)
-        ? (uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, (__int64)(uintptr_t)desired, (__int64)exp)
-        : (uintptr_t)_InterlockedCompareExchange((volatile long *)p, (long)(uintptr_t)desired, (long)exp);
+#if defined(_WIN64)
+    uintptr_t prev = (uintptr_t)_InterlockedCompareExchange64((volatile __int64 *)p, (__int64)(uintptr_t)desired, (__int64)exp);
+#else
+    uintptr_t prev = (uintptr_t)_InterlockedCompareExchange((volatile long *)p, (long)(uintptr_t)desired, (long)exp);
+#endif
     if (prev == exp) return true;
     *expected = (k_task *)prev;
     return false;

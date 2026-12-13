@@ -164,6 +164,8 @@ def check(driver, compiler, transform, runtime, cordis_cli=None):
         provider["inputs"] = {"runtime": runtime.name}
         relock()
         guest_err_cases = [
+            ('fn main() { let v, e = using "python" () -> i64 {|\n# coding: no_such_encoding_xyz\nanswer = 1\n|}; }\n',
+             "Python syntax error"),
             ('fn main() {\n    let v, e = using "python" (x: f64 = 1.0) -> i64 {| answer = 1 |};\n}\n',
              "expected i64, text or bytes"),
             ('fn main() {\n    let v, e = using "python" (x: i64 = (1 + 2 -> i64 {| answer = 1 |};\n}\n',
@@ -180,6 +182,11 @@ def check(driver, compiler, transform, runtime, cordis_cli=None):
             fr, fd = invoke("check")
             assert fr.returncode != 0 and any(want in d.get("message", "") for d in fd), (want, fd)
 
+        # NUL byte inside Python source exercises python_transform.k NUL check
+        entry.write_bytes(b'fn main() {\n    let v, e = using "python" () -> i64 {|\nanswer = 1\x00\n|};\n    print(v, e.len);\n}\n')
+        nul_r, nul_d = invoke("check")
+        assert nul_r.returncode != 0 and any("NUL" in d.get("message", "") for d in nul_d), (nul_r, nul_d)
+
         # Control character in guest snippet exercises hex escape in source_guest.h L218
         entry.write_text('fn main() {\n    let v, e = using "python" () -> text {|\n'
                          'answer = "\\x01ok"\n|};\n    print(v.len, e.len);\n}\n', encoding="utf-8")
@@ -187,6 +194,13 @@ def check(driver, compiler, transform, runtime, cordis_cli=None):
         entry.write_bytes(b'fn main() {\n    let v, e = using "python" () -> i64 {|\n# \x01\nanswer = 1\n|};\n    print(v, e.len);\n}\n')
         ok_ctrl, ok_d = invoke("check")
         assert ok_ctrl.returncode == 0 and ok_d == [], (ok_ctrl, ok_d)
+        # Fault-injection recovery for python_transform.k init_fail & missing-err-obj paths
+        entry.write_text('fn main() {\n    let v, e = using "python" () -> i64 {|\nanswer = (\n|};\n}\n', encoding="utf-8")
+        for tag in ("cordis.py_tr.init_fail", "cordis.py_tr.no_err"):
+            r_fi = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest,
+                                   "--lock", lock, "--root", root, "--input", helper.name, entry.name],
+                                  cwd=root, env=dict(env, K_TEST_FAULT_INJECT=tag), capture_output=True, timeout=30)
+            assert r_fi.returncode != 0, (tag, r_fi)
         assert failed.returncode and "tracked runtime input" in diagnostics[0]["message"]
 
 

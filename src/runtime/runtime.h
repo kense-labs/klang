@@ -223,9 +223,11 @@ typedef double k_f64 K_ALIGN1;
 static inline size_t k_region_size_load(size_t *value) {
 #if K_NEED_THREADS
 #ifdef _MSC_VER
-    if (sizeof(size_t) == 8)
-        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+#if defined(_WIN64)
+    return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+#else
     return (size_t)_InterlockedCompareExchange((volatile long *)value, 0, 0);
+#endif
 #else
     return __atomic_load_n(value, __ATOMIC_RELAXED);
 #endif
@@ -236,11 +238,13 @@ static inline size_t k_region_size_load(size_t *value) {
 static inline int k_region_size_reduce(size_t *value, size_t observed, size_t reduced) {
 #if K_NEED_THREADS
 #ifdef _MSC_VER
-    if (sizeof(size_t) == 8)
-        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
-                                                    (__int64)reduced, (__int64)observed) == observed;
+#if defined(_WIN64)
+    return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
+                                                (__int64)reduced, (__int64)observed) == observed;
+#else
     return (size_t)_InterlockedCompareExchange((volatile long *)value,
                                               (long)reduced, (long)observed) == observed;
+#endif
 #else
     return __atomic_compare_exchange_n(value, &observed, reduced, 0,
                                       __ATOMIC_RELAXED, __ATOMIC_RELAXED);

@@ -425,29 +425,29 @@ static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
     return diff == 0 ? 1 : 0;
 }
 
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
+#define K_CT_BARRIER_U64(m) __asm__ volatile("" : "+r"(m))
+#define K_CT_MEM_BARRIER(p) __asm__ volatile("" : : "r"(p) : "memory")
+#elif defined(_MSC_VER)
+#include <intrin.h>
+#define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
+#define K_CT_MEM_BARRIER(p) do { (void)(p); _ReadWriteBarrier(); } while (0)
+#else
+#define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
+#define K_CT_MEM_BARRIER(p) do { (void)(p); } while (0)
+#endif
+
 static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
     uint64_t nz = (cond | (0ull - cond)) >> 63;
     uint64_t mask = 0ull - nz;
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    __asm__ volatile("" : "+r"(mask));
-#else
-    volatile uint64_t vmask = mask;
-    mask = vmask;
-#endif
+    K_CT_BARRIER_U64(mask);
     return (a & mask) | (b & ~mask);
 }
 
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
 static inline void k_secure_zero(sl_u8 buf) {
     volatile uint8_t *p = (volatile uint8_t *)buf.data;
     for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    __asm__ volatile("" : : "r"(p) : "memory");
-#elif defined(_MSC_VER)
-    _ReadWriteBarrier();
-#endif
+    K_CT_MEM_BARRIER(p);
 }
 
 #endif  /* K_RUNTIME_OBJECT */

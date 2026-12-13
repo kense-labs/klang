@@ -4995,9 +4995,19 @@ K_API int64_t k_net_write_some(int64_t handle, sl_u8 data) {
 #endif
     size_t chunk = (size_t)data.len < (size_t)INT_MAX ? (size_t)data.len : (size_t)INT_MAX;
     ssize_t w;
+#ifdef __APPLE__
+    /* XNU sosend() can ignore MSG_DONTWAIT on large writes to blocking sockets. */
+    int old_fl = fcntl(fd, F_GETFL, 0);
+    int did_nb = (old_fl >= 0 && !(old_fl & O_NONBLOCK) && fcntl(fd, F_SETFL, old_fl | O_NONBLOCK) == 0);
+#endif
     do {
         w = send(fd, data.data, chunk, flags);
     } while (w < 0 && errno == EINTR);
+#ifdef __APPLE__
+    int saved_err = errno;
+    if (did_nb) (void)fcntl(fd, F_SETFL, old_fl);
+    errno = saved_err;
+#endif
     if (w > 0) return (int64_t)w;
     if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
     return -1;

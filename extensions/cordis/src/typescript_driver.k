@@ -183,7 +183,7 @@ fn open_module(name: const u8[:], out_src: cordis_qjs::CordisSource&, err: u8[>.
         err.append(name);
         return false;
     }
-    let pp = dup_bytes(local);
+    let pp = if cordis_service::fault_inject("cordis.ts_drv.dup_oom") { 0 } else { dup_bytes(local) };
     let bp = dup_bytes(body[..]);
     if pp == 0 || bp == 0 {
         ffi::free(pp);
@@ -256,6 +256,7 @@ fn fail_exit(msg: const u8[:]) {
     write_stderr(msg);
     if msg.len == 0 || msg[msg.len - 1] != '\n' { write_stderr("\n"); }
     flush_stderr();
+    if g_fe_gen != 0 { cordis_service::gen_release(g_fe_gen); g_fe_gen = 0; }
     cleanup_host();
     exit(1);
 }
@@ -359,12 +360,14 @@ fn main() {
                                                1, 40, 24, fe_h, fe_api, fe_st, fe_sd, fe_sf, ser_err) != cordis_service::ERR_OK {
         fail_exit(ser_err[..]);
     }
-    if ffi::load_u64(fe_api + 32) == 0 {
+    if cordis_service::fault_inject("cordis.ts_drv.fe_abi") || ffi::load_u64(fe_api + 32) == 0 {
         cordis_service::stop_and_close_provider(fe_h, fe_api, fe_st, fe_sd[..], fe_sf[..]);
         fail_exit(str("incompatible Cordis typescript-frontend ABI in ", fe_art)[..]);
     }
     let no_deps: u64[>..] = [];
-    g_fe_gen = cordis_service::gen_new(fe_id, fe_h, fe_api, fe_st, fe_sd[..], fe_sf[..], no_deps[..]);
+    g_fe_gen = if cordis_service::fault_inject("cordis.ts_drv.fe_oom") { 0 } else {
+        cordis_service::gen_new(fe_id, fe_h, fe_api, fe_st, fe_sd[..], fe_sf[..], no_deps[..])
+    };
     if g_fe_gen == 0 {
         cordis_service::stop_and_close_provider(fe_h, fe_api, fe_st, fe_sd[..], fe_sf[..]);
         fail_exit("out of memory");
@@ -373,8 +376,6 @@ fn main() {
     let cfg_fp = ffi::load_u64(fe_api + 24);
     if cordis_qjs::c_ts_configure(cfg_fp, fe_st, cordis_qjs::cordis_text_of(compiler[..]),
                                   c_fn_ptr(drv_error), 0) != 0 {
-        cordis_service::gen_release(g_fe_gen);
-        g_fe_gen = 0;
         let msg = if g_host_err.len > 0 { g_host_err[..] } else { "cannot initialize the TypeScript frontend" };
         fail_exit(msg);
     }
@@ -387,24 +388,20 @@ fn main() {
     if cordis_service::load_and_start_provider(rt_art, rt_dig, "typescript-project",
                                                "k_cordis_typescript_project_v1", rt_id,
                                                1, 32, 24, rt_h, rt_api, rt_st, rt_sd, rt_sf, ser_err) != cordis_service::ERR_OK {
-        cordis_service::gen_release(g_fe_gen);
-        g_fe_gen = 0;
         fail_exit(ser_err[..]);
     }
     var rt_deps: u64[>..] = [];
     rt_deps.push(g_fe_gen);
-    let rt_gen = cordis_service::gen_new(rt_id, rt_h, rt_api, rt_st, rt_sd[..], rt_sf[..], rt_deps[..]);
+    let rt_gen = if cordis_service::fault_inject("cordis.ts_drv.rt_oom") { 0 } else {
+        cordis_service::gen_new(rt_id, rt_h, rt_api, rt_st, rt_sd[..], rt_sf[..], rt_deps[..])
+    };
     if rt_gen == 0 {
         cordis_service::stop_and_close_provider(rt_h, rt_api, rt_st, rt_sd[..], rt_sf[..]);
-        cordis_service::gen_release(g_fe_gen);
-        g_fe_gen = 0;
         fail_exit("out of memory");
     }
 
     if !cordis_graph::graph_verify_inputs(graph, ge) || !cordis_graph::graph_verify_lock(graph, lock_file[..], ge) {
         cordis_service::gen_release(rt_gen);
-        cordis_service::gen_release(g_fe_gen);
-        g_fe_gen = 0;
         fail_exit(ge.msg[..]);
     }
 

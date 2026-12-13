@@ -86,7 +86,7 @@ fn main() {
     let alice_priv = unhex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
     let bob_priv = unhex("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
     var alice_pub: u8[32] = [0; 32];
-    var bob_pub: u8[32] = [0; 32];
+    var bob_pub:   u8[32] = [0; 32];
     assert(crypto::x25519_public(alice_priv[..], alice_pub[..]));
     assert(crypto::x25519_public(bob_priv[..], bob_pub[..]));
     assert(to_hex(alice_pub[..])[..] == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
@@ -117,7 +117,7 @@ fn main() {
 
     // 8. P-256 edge scalars & complete-formula correctness (1*G, 2*G, (n-1)*G, reject 0 and n)
     var sk_zero: u8[32] = [0; 32];
-    var sk_one: u8[32] = [0; 32];
+    var sk_one:  u8[32] = [0; 32];
     sk_one[31] = 1;
     var sk_n = unhex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
     var sk_nm1 = unhex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632550");
@@ -133,12 +133,30 @@ fn main() {
     assert(to_hex(pub_edge[1..33])[..] == "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
     assert(to_hex(pub_edge[33..65])[..] == "b01cbd1c01e58065711814b583f061e9d431cca994cea1313449bf97c840ae0a");
 
-    // 9. Verify AES-128 FIPS 197 Appendix B known-answer test vector
+    // 9. Verify AES-128 FIPS 197 Appendix B known-answer test vector (both HW and CT SW)
     let fips_k = unhex("2b7e151628aed2a6abf7158809cf4f3c");
     let fips_p = unhex("3243f6a8885a308d313198a2e0370734");
-    var fips_c: u8[16] = [0; 16];
+    var fips_c:    u8[16] = [0; 16];
+    var fips_c_sw: u8[16] = [0; 16];
     assert(crypto::aes128_encrypt_block(fips_k[..], fips_p[..], fips_c[..]));
+    assert(crypto::aes128_encrypt_block_sw(fips_k[..], fips_p[..], fips_c_sw[..]));
+    assert(fips_c[..] == fips_c_sw[..]);
     assert(to_hex(fips_c[..])[..] == "3925841d02dc09fbdc118597196a0b32");
+
+    // 10. Streaming SHA-256 across 64-byte block boundary, long-key HMAC, empty-salt HKDF
+    var big80: u8[80] = [0; 80];
+    for i in 80 { big80[i] = (i * 7 + 3) as u8; }
+    let d_oneshot = crypto::sha256(big80[..]);
+    var st = crypto::sha256_init();
+    crypto::sha256_update(st, big80[..30]);
+    crypto::sha256_update(st, big80[30..]);
+    let d_stream = crypto::sha256_final(st);
+    assert(d_oneshot[..] == d_stream[..]);
+    let mac_long = crypto::hmac_sha256(big80[..], "msg");
+    assert(mac_long.len == 32);
+    let prk_empty = crypto::hkdf_extract("", ikm[..]);
+    let prk_zeros = crypto::hkdf_extract(unhex("0000000000000000000000000000000000000000000000000000000000000000")[..], ikm[..]);
+    assert(prk_empty[..] == prk_zeros[..]);
 
     print("ok");
 }

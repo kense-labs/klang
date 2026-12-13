@@ -131,6 +131,14 @@ async fn wait_writable_async(handle: i64, timeout_ms: i32) -> i32 {
     return await native_task<i32>(poll_task_open(handle, 2, timeout_ms));
 }
 
+fn deadline_wait_ms(deadline: i64, timeout_ms: i32) -> i32 {
+    if timeout_ms <= 0 { return timeout_ms; }
+    let rem_ns = deadline - clock_ns();
+    if rem_ns <= 0 { return 0; }
+    let rem_ms = (rem_ns + 999999) / 1000000;
+    return if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
+}
+
 // Cancellable async read into out. Returns > 0 bytes read, 0 on EOF, -2 on timeout, -1 on error.
 async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64 {
     if handle <= 0 || max < 0 { return -1; }
@@ -141,19 +149,13 @@ async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i6
     if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while true {
-        var wait_ms = timeout_ms;
-        if timeout_ms > 0 {
-            let rem_ns = deadline - clock_ns();
-            if rem_ns <= 0 { return -2; }
-            let rem_ms = (rem_ns + 999999) / 1000000;
-            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
-        }
+        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
+        if timeout_ms > 0 && wait_ms == 0 { return -2; }
         let ready = await wait_readable_async(handle, wait_ms);
         if ready == 0 { return -2; }
         if ready < 0 { return -1; }
         let n = read_some(handle, out, max);
         if n != -2 { return n; }
-        if timeout_ms == 0 { return -2; }
     }
     return -1;
 }
@@ -174,13 +176,8 @@ async fn write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64 {
     if timeout_ms == 0 { return if off > 0 { off } else { -2 }; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while off < data.len {
-        var wait_ms = timeout_ms;
-        if timeout_ms > 0 {
-            let rem_ns = deadline - clock_ns();
-            if rem_ns <= 0 { return if off > 0 { off } else { -2 }; }
-            let rem_ms = (rem_ns + 999999) / 1000000;
-            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
-        }
+        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
+        if timeout_ms > 0 && wait_ms == 0 { return if off > 0 { off } else { -2 }; }
         let ready = await wait_writable_async(handle, wait_ms);
         if ready == 0 { return if off > 0 { off } else { -2 }; }
         if ready < 0 { return if off > 0 { off } else { -1 }; }
@@ -217,19 +214,13 @@ async fn recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, p
     if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while true {
-        var wait_ms = timeout_ms;
-        if timeout_ms > 0 {
-            let rem_ns = deadline - clock_ns();
-            if rem_ns <= 0 { return -2; }
-            let rem_ms = (rem_ns + 999999) / 1000000;
-            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
-        }
+        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
+        if timeout_ms > 0 && wait_ms == 0 { return -2; }
         let ready = await wait_readable_async(fd, wait_ms);
         if ready == 0 { return -2; }
         if ready < 0 { return -1; }
         let n = recvfrom_some(fd, out, max, peer_host, peer_port);
         if n != -2 { return n; }
-        if timeout_ms == 0 { return -2; }
     }
     return -1;
 }
@@ -242,19 +233,13 @@ async fn sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, 
     if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     while true {
-        var wait_ms = timeout_ms;
-        if timeout_ms > 0 {
-            let rem_ns = deadline - clock_ns();
-            if rem_ns <= 0 { return -2; }
-            let rem_ms = (rem_ns + 999999) / 1000000;
-            wait_ms = if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
-        }
+        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
+        if timeout_ms > 0 && wait_ms == 0 { return -2; }
         let ready = await wait_writable_async(fd, wait_ms);
         if ready == 0 { return -2; }
         if ready < 0 { return -1; }
         let w = sendto_some(fd, data, host, port);
         if w != -2 { return w; }
-        if timeout_ms == 0 { return -2; }
     }
     return -1;
 }

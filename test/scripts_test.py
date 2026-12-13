@@ -806,10 +806,13 @@ class TestCoverageReport(unittest.TestCase):
             self.assertIsNone(mod.classify_file("src/k/selfhost.k"))
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
+            self.assertEqual(mod.classify_file("src/k_host.c"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/compiler_extension.h"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/parser.h"), "S1:compiler_core")
             self.assertIsNone(mod.classify_file("extensions/cordis/compiler/cordis_lsp_test.cpp"))
+            self.assertIsNone(mod.classify_file("extensions/cordis/compiler/cordis_lsp_test.k"))
             self.assertEqual(mod.classify_file("extensions/cordis/src/graph.cpp"), "S4:cordis")
+            self.assertEqual(mod.classify_file("extensions/cordis/src/cordis_cli.k"), "S4:cordis")
             self.assertEqual(mod.classify_file("stdlib/std.k"), "S5:stdlib_k")
             self.assertIsNone(mod.classify_file("packages/gfx/src/ui_nuklear.c"))
             self.assertEqual(mod.classify_file("packages/gfx/src/gfx.c"), "S6:packages")
@@ -915,6 +918,7 @@ class TestCoverageReport(unittest.TestCase):
                     gen_c.write_text(
                         f'#line 1 "{rp}stdlib/std.k"\nint a = 1;\nint b = 2;\n'
                         f'#line 5 "{rp}test/other.k"\nint c = 3;\n'
+                        f'#line 9 "extensions/cordis/src/cordis_cli.k"\nint e = 5;\n'
                         f'#line 1 "/usr/include/x.h"\nint d = 4;\n',
                         encoding="utf-8",
                     )
@@ -927,7 +931,8 @@ class TestCoverageReport(unittest.TestCase):
                             [3, 5, 5, True, False, False],
                             [4, 1, 0, False, False, True],
                             [5, 1, 1, True, False, False],
-                            [7, 1, 1, True, False, False],
+                            [7, 1, 3, True, False, False],
+                            [9, 1, 1, True, False, False],
                         ]},
                         {"filename": str(gen_c), "segments": [
                             [2, 1, 5, True, True, False],

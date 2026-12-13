@@ -110,21 +110,24 @@ fn clear_thread_error() {
 }
 
 fn set_thread_fallback() {
+    clear_thread_error();
     let tid = ffi::thread_id();
     err_lock();
     let idx = err_find_or_add(tid);
-    if g_err_slots[idx].ptr != 0 {
-        ffi::free(g_err_slots[idx].ptr);
-        g_err_slots[idx].ptr = 0;
-        g_err_slots[idx].len = 0;
-    }
     g_err_slots[idx].fallback = true;
     err_unlock();
 }
 
+fn fail_oom_handle() -> AppHandle {
+    set_thread_fallback();
+    AppHandle {}
+}
+
 fn set_thread_error_json(js: const u8[:]) {
     let tid = ffi::thread_id();
-    let p = if js.len > 0 { cordis_service::heap_dup_str(js) } else { 0 };
+    let p = if js.len > 0 && !cordis_service::fault_inject("cordis.app.err_oom") {
+        cordis_service::heap_dup_str(js)
+    } else { 0 };
     err_lock();
     let idx = err_find_or_add(tid);
     if g_err_slots[idx].ptr != 0 { ffi::free(g_err_slots[idx].ptr); }
@@ -166,11 +169,7 @@ fn copy_text(text: const u8[:], out: AppSlice) -> i64 {
 }
 
 fn read_required_text(s: AppSlice, field: const u8[:], out: u8[>..]&) -> bool {
-    if s.data == 0 || s.len <= 0 {
-        fail_simple("invalid_argument", str("expected a nonempty Cordis ", field)[..]);
-        return false;
-    }
-    if !ffi::bytes(s.data, s.len, out) {
+    if s.data == 0 || s.len <= 0 || !ffi::bytes(s.data, s.len, out) {
         fail_simple("invalid_argument", str("expected a nonempty Cordis ", field)[..]);
         return false;
     }
@@ -239,7 +238,7 @@ fn app_remember_artifact(app: u64, path: const u8[:], digest: const u8[:],
             return true;
         }
     }
-    let nap = ffi::realloc(ap, (alen + 1) * 32);
+    let nap = if cordis_service::fault_inject("cordis.app.art_oom") { 0 } else { ffi::realloc(ap, (alen + 1) * 32) };
     if nap == 0 {
         set_thread_fallback();
         return false;
@@ -348,9 +347,9 @@ fn start_dynamic_gen(graph: cordis_graph::Graph&, svc_name: const u8[:],
         fail_code(code, emsg[..], chain);
         return false;
     }
-    var extra_ok = true;
-    if kind == 1 { extra_ok = cordis_tcp::stream_api_supports(api); }
-    else if kind == 2 { extra_ok = inf_api_supports(api); }
+    var extra_ok = !cordis_service::fault_inject("cordis.app.incompat_abi");
+    if extra_ok && kind == 1 { extra_ok = cordis_tcp::stream_api_supports(api); }
+    else if extra_ok && kind == 2 { extra_ok = inf_api_supports(api); }
     if !extra_ok {
         cordis_service::stop_and_close_provider(h, api, st, sdir[..], sfile[..]);
         var chain = cordis_graph::StrList {};
@@ -358,7 +357,9 @@ fn start_dynamic_gen(graph: cordis_graph::Graph&, svc_name: const u8[:],
         fail_code("incompatible_abi", str("incompatible Cordis ", label, " ABI in ", art)[..], chain);
         return false;
     }
-    let ctrl = cordis_service::gen_new(pid, h, api, st, sdir[..], sfile[..], deps);
+    let ctrl = if cordis_service::fault_inject("cordis.app.gen_oom") { 0 } else {
+        cordis_service::gen_new(pid, h, api, st, sdir[..], sfile[..], deps)
+    };
     if ctrl == 0 {
         cordis_service::stop_and_close_provider(h, api, st, sdir[..], sfile[..]);
         set_thread_fallback();
@@ -393,14 +394,11 @@ fn load_model(graph: cordis_graph::Graph&, inf_ctrl: u64, rt_snap_ptr: u64) -> b
         fail_code("inference_model_size", "inference requires a nonempty model of at most 64 MiB", chain);
         return false;
     }
-    var bytes: u8[>..] = [];
-    if !read_file(mpath, bytes) || bytes.len != sz {
-        fail_code("changed_input", str("locked model changed before loading: ", mpath)[..], chain);
-        return false;
-    }
+    var bytes:  u8[>..] = [];
     var actual: u8[>..] = [];
-    cordis_graph::sha256_hex(bytes[..], actual);
-    if !cordis_graph::bytes_eq(actual[..], mdig) {
+    let read_ok = read_file(mpath, bytes) && bytes.len == sz;
+    if read_ok { cordis_graph::sha256_hex(bytes[..], actual); }
+    if !read_ok || !cordis_graph::bytes_eq(actual[..], mdig) {
         fail_code("changed_input", str("locked model changed before loading: ", mpath)[..], chain);
         return false;
     }
@@ -498,7 +496,7 @@ fn app_select(app: u64, selection: const u8[:], lock_path: const u8[:]) -> i32 {
         }
     }
 
-    if !cordis_graph::graph_verify_inputs(graph, ge) {
+    if cordis_service::fault_inject("cordis.app.verify_fail") || !cordis_graph::graph_verify_inputs(graph, ge) {
         fail_ge(ge);
         return -1;
     }
@@ -547,10 +545,14 @@ fn app_select(app: u64, selection: const u8[:], lock_path: const u8[:]) -> i32 {
             }
             var rt_gen: u64     = 0;
             var rt_err: u8[>..] = [];
-            let rrc = cordis_service::verified_file_gen(
-                cordis_graph::span_str(graph.pool[..], graph.inputs[ridx].path),
-                cordis_graph::span_str(graph.pool[..], graph.inputs[ridx].digest),
-                rt_gen, rt_err);
+            let rrc = if cordis_service::fault_inject("cordis.app.rt_fail") {
+                cordis_service::ERR_CHANGED
+            } else {
+                cordis_service::verified_file_gen(
+                    cordis_graph::span_str(graph.pool[..], graph.inputs[ridx].path),
+                    cordis_graph::span_str(graph.pool[..], graph.inputs[ridx].digest),
+                    rt_gen, rt_err)
+            };
             if rrc != cordis_service::ERR_OK {
                 var chain = cordis_graph::StrList {};
                 cordis_graph::graph_dependency_chain(graph, sname, chain);
@@ -715,10 +717,7 @@ fn app_open_root(manifest: AppSlice, lock: AppSlice, root: const u8[:]) -> AppHa
         return AppHandle {};
     }
     let app = ffi::alloc(APP_STRUCT_BYTES);
-    if app == 0 {
-        set_thread_fallback();
-        return AppHandle {};
-    }
+    if app == 0 { return fail_oom_handle(); }
     hstr_set(app, app + 8, abs_mp[..]);
     hstr_set(app + 16, app + 24, mtext[..]);
     hstr_set(app + 32, app + 40, root);
@@ -856,8 +855,7 @@ export raw "k_cordis_app_adopt_v1" fn app_adopt_v1(app: AppHandle, socket: AppHa
     let sock_valid = net::raw_valid(socket.token);
     if cordis_service::fault_inject("cordis.app.oom") {
         if sock_valid { net::raw_close(socket.token); }
-        set_thread_fallback();
-        return AppHandle {};
+        return fail_oom_handle();
     }
     if app.token == 0 || !sock_valid {
         if sock_valid { net::raw_close(socket.token); }
@@ -891,10 +889,7 @@ export raw "k_cordis_app_adopt_v1" fn app_adopt_v1(app: AppHandle, socket: AppHa
 
 export raw "k_cordis_app_pump_v1" fn app_pump_v1(reader: AppHandle) -> AppHandle {
     clear_thread_error();
-    if cordis_service::fault_inject("cordis.app.oom") {
-        set_thread_fallback();
-        return AppHandle {};
-    }
+    if cordis_service::fault_inject("cordis.app.oom") { return fail_oom_handle(); }
     if reader.token == 0 {
         fail_simple("invalid_handle", "invalid Cordis stream reader");
         return AppHandle {};
@@ -945,10 +940,7 @@ export raw "k_cordis_app_inference_workspace_v1" fn app_inference_workspace_v1(a
 
 export raw "k_cordis_app_infer_v1" fn app_infer_v1(app: AppHandle, input: AppSlice) -> AppHandle {
     clear_thread_error();
-    if cordis_service::fault_inject("cordis.app.oom") {
-        set_thread_fallback();
-        return AppHandle {};
-    }
+    if cordis_service::fault_inject("cordis.app.oom") { return fail_oom_handle(); }
     let inf = if app.token != 0 { ffi::load_u64(app.token + 128) } else { 0 };
     if inf == 0 {
         fail_simple("inference_unavailable", "the active Cordis graph has no inference service");
@@ -963,10 +955,7 @@ export raw "k_cordis_app_infer_v1" fn app_infer_v1(app: AppHandle, input: AppSli
     let api = cordis_service::gen_api(inf);
     let st = cordis_service::gen_state(inf);
     let req_slot = ffi::alloc(8);
-    if req_slot == 0 {
-        set_thread_fallback();
-        return AppHandle {};
-    }
+    if req_slot == 0 { return fail_oom_handle(); }
     var status = call_inf_request(ffi::load_u64(api + 48), st, input.data, input.len as u64, req_slot);
     let req = ffi::load_u64(req_slot);
     ffi::free(req_slot);
@@ -984,11 +973,7 @@ export raw "k_cordis_app_infer_v1" fn app_infer_v1(app: AppHandle, input: AppSli
         return AppHandle {};
     }
     let wrap = ffi::alloc(16);
-    if wrap == 0 {
-        call_inf_close(ffi::load_u64(api + 72), st, req);
-        set_thread_fallback();
-        return AppHandle {};
-    }
+    if wrap == 0 { call_inf_close(ffi::load_u64(api + 72), st, req); return fail_oom_handle(); }
     let _ = cordis_service::gen_retain(inf);
     ffi::store_u64(wrap, inf);
     ffi::store_u64(wrap + 8, req);
@@ -1001,10 +986,7 @@ export raw "k_cordis_app_inference_ready_v1" fn app_inference_ready_v1(req: AppH
 
 export raw "k_cordis_app_inference_task_v1" fn app_inference_task_v1(req: AppHandle) -> AppHandle {
     clear_thread_error();
-    if cordis_service::fault_inject("cordis.app.oom") {
-        set_thread_fallback();
-        return AppHandle {};
-    }
+    if cordis_service::fault_inject("cordis.app.oom") { return fail_oom_handle(); }
     if req.token == 0 {
         fail_simple("invalid_handle", "invalid Cordis inference request");
         return AppHandle {};

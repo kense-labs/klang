@@ -499,8 +499,7 @@ fn aes128_expand_key(key: const u8[:], rk: u8[:]) {
     }
 }
 
-fn aes128_encrypt_block_rk(rk: const u8[:], src: const u8[:], dst: u8[:]) {
-    if crypto_detail::aes128_block_hw(rk, src, dst) { return; }
+fn aes128_encrypt_block_rk_sw(rk: const u8[:], src: const u8[:], dst: u8[:]) {
     var s: u8[16] = [0; 16];
     for i in 16 { s[i] = src[i] ^ rk[i]; }
     for r in 1..10 {
@@ -533,6 +532,20 @@ fn aes128_encrypt_block_rk(rk: const u8[:], src: const u8[:], dst: u8[:]) {
     dst[12] = aes_sbox_ct(s[12]) ^ rk[172]; dst[13] = aes_sbox_ct(s[1]) ^ rk[173];
     dst[14] = aes_sbox_ct(s[6]) ^ rk[174];  dst[15] = aes_sbox_ct(s[11]) ^ rk[175];
     secure_zero(s[..]);
+}
+
+fn aes128_encrypt_block_rk(rk: const u8[:], src: const u8[:], dst: u8[:]) {
+    if crypto_detail::aes128_block_hw(rk, src, dst) { return; }
+    aes128_encrypt_block_rk_sw(rk, src, dst);
+}
+
+fn aes128_encrypt_block_sw(key: const u8[:], src: const u8[:], dst: u8[:]) -> bool {
+    if key.len != 16 || src.len != 16 || dst.len != 16 { return false; }
+    var rk: u8[176] = [0; 176];
+    aes128_expand_key(key, rk[..]);
+    aes128_encrypt_block_rk_sw(rk[..], src, dst);
+    secure_zero(rk[..]);
+    return true;
 }
 
 fn aes128_encrypt_block(key: const u8[:], src: const u8[:], dst: u8[:]) -> bool {

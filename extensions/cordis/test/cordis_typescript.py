@@ -178,6 +178,38 @@ def check(driver, compiler, transform, runtime, typescript, cordis_cli=None):
         failed, diagnostics = invoke("check")
         assert failed.returncode and "tracked compiler input" in diagnostics[0]["message"], (failed, diagnostics)
 
+        # Exercise typescript_transform.k error paths: bad block syntax, missing runtime input, bad compiler JS, throwing transpileModule.
+        entry.write_text('fn main() {\n    let v, e = using "typescript" () -> i64 {|\nexport const answer = 1;\n}\n',
+                         encoding="utf-8")
+        failed, diagnostics = invoke("check")
+        assert failed.returncode and diagnostics, (failed, diagnostics)
+
+        entry.write_text('fn main() {\n    let v, e = using "typescript" () -> i64 {|\nexport const answer = 1;\n|};\n    print(v, e);\n}\n',
+                         encoding="utf-8")
+        del provider["inputs"]["runtime"]
+        relock()
+        failed, diagnostics = invoke("check")
+        assert failed.returncode and "tracked runtime input" in diagnostics[0]["message"], (failed, diagnostics)
+
+        provider["inputs"]["runtime"] = runtime.name
+        bad_ts = root / "bad_ts.js"
+        bad_ts.write_text("syntax error {{{", encoding="utf-8")
+        provider["inputs"]["compiler"] = bad_ts.name
+        relock()
+        failed, diagnostics = invoke("check")
+        assert failed.returncode and diagnostics, (failed, diagnostics)
+
+        throw_ts = root / "throw_ts.js"
+        throw_ts.write_text(
+            "var ts = { ScriptTarget: { ES2022: 9 }, ModuleKind: { CommonJS: 1 }, DiagnosticCategory: { Error: 1 }, "
+            "transpileModule() { throw new Error('transpile_boom'); } };\n",
+            encoding="utf-8",
+        )
+        provider["inputs"]["compiler"] = throw_ts.name
+        relock()
+        failed, diagnostics = invoke("check")
+        assert failed.returncode and "transpile_boom" in diagnostics[0]["message"], (failed, diagnostics)
+
 
 if __name__ == "__main__":
     check(*(str(Path(arg).resolve()) for arg in sys.argv[1:]))

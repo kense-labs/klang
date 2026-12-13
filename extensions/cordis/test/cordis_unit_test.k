@@ -607,6 +607,23 @@ fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const 
         "output == 42");
     c_app_close(g_a.close_inf, req1);
 
+    // Hot-swap back to v1 and then v2 after v1's pinned request closed so expired weak-gen cleanup runs.
+    req(c_app_select(g_a.select, app, sl("v1"), sl(l_v1[..])) == 1, "reselect v1 ok");
+    req(c_app_select(g_a.select, app, sl("v2"), sl(l_v2[..])) == 1, "reselect v2 ok");
+
+    // Fault-injection recovery on valid v1 manifest+lock before mutating prov1.
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.art_oom");
+    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "art_oom fails");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.incompat_abi");
+    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "incompat_abi fails");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.gen_oom");
+    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "gen_oom fails");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.verify_fail");
+    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "verify_fail fails");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.rt_fail");
+    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "rt_fail fails");
+    let _ = unsetenv("K_TEST_FAULT_INJECT");
+
     // Reusing artifact path with different bytes -> changed_input
     req(write_file(prov1[..], "MODIFIED_BYTES"), "w");
     let l_v1_mod = str(dir[..], "/v1_mod.lock");
@@ -616,9 +633,22 @@ fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const 
     last_err(em);
     req(contains(em[..], "changed_input"), em[..]);
 
-    // Fault-injection OOM recovery
+    // Invalid arguments & unreadable/bad manifest coverage
+    req(c_app_open(g_a.open_inf, sl(""), sl(l_v2[..])).token == 0, "empty manifest path fails");
+    req(c_app_open(g_a.open_inf, sl(str(dir[..], "/missing.json")[..]), sl(l_v2[..])).token == 0, "missing manifest fails");
+    let bad_m = str(dir[..], "/bad_syntax.json");
+    req(write_file(bad_m[..], "{not json"), "write bad_m");
+    req(c_app_open(g_a.open_inf, sl(bad_m[..]), sl(l_v2[..])).token == 0, "bad manifest fails");
+
+    // Fault-injection OOM recovery across all exported app entry points
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.oom");
     req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v2[..])).token == 0, "app oom fails");
+    req(c_app_budget(g_a.budget, 1048576) == 0, "budget oom fails");
+    req(c_app_select(g_a.select, app, sl("v2"), sl(l_v2[..])) == -1, "select oom fails");
+    req(c_app_adopt(g_a.adopt, app, Handle {}, 1).token == 0, "adopt oom fails");
+    req(c_app_handle1(g_a.pump, Handle {}).token == 0, "pump oom fails");
+    req(c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 1 }).token == 0, "infer oom fails");
+    req(c_app_handle1(g_a.inf_task, Handle {}).token == 0, "inf_task oom fails");
     let _ = unsetenv("K_TEST_FAULT_INJECT");
     last_err(em);
     req(contains(em[..], "host_error"), em[..]);
@@ -628,6 +658,8 @@ fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const 
     req(c_app_ready(g_a.inf_ready, req_oom) == 1, "req_oom ready");
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.foreign_task.alloc_fail");
     req(c_app_handle1(g_a.inf_task, req_oom).token == 0, "foreign_task OOM returns 0");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.err_oom");
+    req(c_app_open(g_a.open_inf, sl(""), sl(l_v2[..])).token == 0, "err_oom fallback");
     let _ = unsetenv("K_TEST_FAULT_INJECT");
     c_app_close(g_a.close_inf, req_oom);
 
@@ -748,6 +780,14 @@ fn test_app_and_tcp(tmp: const u8[:], incompat: const u8[:], tcp_read_path: cons
     req(c_app_open(g_a.open, sl(m_inc[..]), sl(l_inc[..])).token == 0, "incompat ABI fails");
     last_err(em);
     req(contains(em[..], "incompatible_abi") || contains(em[..], "activation_failed"), em[..]);
+
+    // Policy provider failing start_dynamic_gen rolls back staged providers cleanly.
+    let m_pol = str(dir[..], "/pol_bad.json");
+    let l_pol = str(dir[..], "/pol_bad.lock");
+    let _ = write_file(m_pol[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"s\",\"tcp.policy\":\"p\"},\"providers\":{\"s\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"tcp.lib\",\"requires\":{\"tcp.policy\":{\"minVersion\":1,\"maxVersion\":1}}},\"p\":{\"service\":\"tcp.policy\",\"version\":1,\"library\":\"inc.lib\"}}}");
+    resolve_doc(m_pol[..], "tcp.stream", "", doc);
+    let _ = write_file(l_pol[..], doc[..]);
+    req(c_app_open(g_a.open, sl(m_pol[..]), sl(l_pol[..])).token == 0, "bad policy provider fails");
 
     let m_tcp = str(dir[..], "/tcp.json");
     let l_tcp = str(dir[..], "/tcp.lock");
@@ -930,6 +970,18 @@ fn test_guest_runtimes(py_rt: const u8[:], ts_rt: const u8[:]) {
         req(c_guest_slice(f_slc, h, sl("x"), sl("a"), 99) == 0, "py bad kind");
         req(c_guest_eval(f_evl, h, sl("answer = ("), sl("bad.py"), 1, 0) == 0, "py syntax err");
         req(c_guest_size(f_sz, h) > 0, "py syntax err text");
+        // Exercise Python error fallback when traceback module is unavailable (python_runtime.k L54-60).
+        let h_fb = c_guest_new(f_new);
+        req(c_guest_eval(f_evl, h_fb, sl("import sys\nsys.modules['traceback'] = None\nraise RuntimeError('fb')\n"),
+                         sl("fb.py"), 1, 0) == 0, "py traceback fallback");
+        req(c_guest_size(f_sz, h_fb) > 0, "py fallback msg");
+        req(c_guest_eval(f_evl, h_fb, sl("import sys\nsys.modules.pop('traceback', None)\nanswer = 1\n"),
+                         sl("fb_restore.py"), 1, 0) == 1, "py traceback restore");
+        // Exercise invalid UTF-8 TEXT input binding error (python_runtime.k L134).
+        let bad_utf8: u8[2] = [0xff, 0xfe];
+        req(c_guest_slice(f_slc, h_fb, sl("t"), Slice { data: ffi::slice_ptr(bad_utf8[..]), len: 2 }, 1) == 1, "py add bad utf8");
+        req(c_guest_eval(f_evl, h_fb, sl("answer = 1"), sl("utf8.py"), 1, 0) == 0, "py bad utf8 text fails");
+        c_guest_drop(f_drp, h_fb);
         let _ = setenv("K_TEST_FAULT_INJECT", "cordis.guest.oom");
         req(c_guest_int(f_int, h, sl("k"), 1) == 0 && c_guest_slice(f_slc, h, sl("k"), sl("v"), 1) == 0, "guest oom");
         let _ = setenv("K_TEST_FAULT_INJECT", "cordis.py_rt.init_fail");
@@ -1085,6 +1137,12 @@ fn test_ts_project_and_frontend(ts_proj: const u8[:], ts_fe: const u8[:]) {
         run_case(6, "entry.ts", "export const a = 1;", true, "frontend failed");
         let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.rej_oom");
         run_case(6, "entry.mjs", "Promise.reject(new Error('x'));", true, "cannot track");
+        let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.read_oom");
+        run_case(6, "entry.mjs", "console.log(1);", true, "cannot read module");
+        let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.ctx_oom");
+        run_case(6, "entry.mjs", "console.log(1);", true, "cannot create");
+        let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.norm_not_in_use");
+        run_case(6, "entry.mjs", "import './dep.ts';", true, "cannot resolve");
         let _ = unsetenv("K_TEST_FAULT_INJECT");
 
         cordis_service::call_stop_v1(ffi::load_u64(api + 16), st);

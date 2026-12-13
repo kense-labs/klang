@@ -778,6 +778,7 @@ static K_NORETURN void k_end(int code) {
     if (!k_end_first()) k_park();
     fflush(NULL);
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        if (k_current_thread_id < 0) exit(code);
         __llvm_profile_write_file();
     #endif
     #ifdef __TINYC__

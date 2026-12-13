@@ -2206,6 +2206,295 @@ static void test_runtime_win32(void) {
 }
 #endif
 
+static int64_t g_ffi_th_done = 0;
+static int64_t g_foreign_dtor_hits = 0;
+typedef struct { uint64_t mu; uint64_t cv; int64_t *flag; } FfiCondArg;
+static void ffi_cond_worker(uint64_t arg) {
+    FfiCondArg *a = (FfiCondArg *)(uintptr_t)arg;
+    k_os_sleep_ms(5);
+    k_ffi_mutex_lock(a->mu);
+    k_ffi_atomic_store_i64((uint64_t)(uintptr_t)a->flag, 1);
+    k_ffi_cond_signal(a->cv);
+    k_ffi_cond_broadcast(a->cv);
+    k_ffi_mutex_unlock(a->mu);
+}
+static void ffi_detach_worker(uint64_t arg) {
+    (void)k_ffi_thread_id();
+    k_ffi_atomic_store_i64(arg, 1);
+}
+static void foreign_dtor_cb(void) {
+    k_raw_detach_foreign();
+    k_ffi_atomic_add_i64((uint64_t)(uintptr_t)&g_foreign_dtor_hits, 1);
+}
+static void foreign_attach_worker(uint64_t arg) {
+    (void)arg;
+    k_raw_once_lock();
+    k_raw_once_unlock();
+    k_raw_attach_foreign(2, NULL);
+    k_raw_detach_foreign();
+    k_raw_attach_foreign(2, foreign_dtor_cb);
+}
+
+static void test_runtime_v051_cov(void) {
+    /* 1. k_ffi_dlopen / dlsym / dlclose / dlerror / cond / thread / fs_type_magic */
+    {
+        TestBuf tb;
+        k_rref rb = tb_reset(&tb);
+        chk(k_ffi_dlopen(sl_of("/no/such/library/k_unit_missing_999.so")) == 0, "dlopen bad");
+        k_ffi_dlerror(rb);
+        chk(tb.hdr.len > 0, "dlerror non-empty");
+        chk(k_ffi_dlopen_global(sl_of("/no/such/library/k_unit_missing_999.so")) == 0, "dlopen_global bad");
+        chk(k_ffi_dlsym(0, sl_of("x")) == 0, "dlsym null");
+        k_ffi_dlclose(0);
+#ifdef _WIN32
+        uint64_t h1 = k_ffi_dlopen(sl_of("kernel32.dll"));
+        uint64_t h2 = k_ffi_dlopen_global(sl_of("kernel32.dll"));
+        chk(h1 != 0 && h2 != 0, "win dlopen kernel32");
+        chk(k_ffi_dlsym(h1, sl_of("GetCurrentProcessId")) != 0, "win dlsym ok");
+        chk(k_ffi_dlsym(h1, sl_of("k_no_such_sym_999")) == 0, "win dlsym miss");
+        k_ffi_dlclose(h2);
+        k_ffi_dlclose(h1);
+#else
+#ifdef __APPLE__
+        const char *sys_lib = "libSystem.B.dylib";
+#else
+        const char *sys_lib = "libc.so.6";
+#endif
+        uint64_t h1 = k_ffi_dlopen(sl_of(sys_lib));
+        uint64_t h2 = k_ffi_dlopen_global(sl_of(sys_lib));
+        chk(h1 != 0 && h2 != 0, "posix dlopen syslib");
+        chk(k_ffi_dlsym(h1, sl_of("strlen")) != 0, "posix dlsym strlen");
+        chk(k_ffi_dlsym(h1, sl_of("k_no_such_sym_999")) == 0, "posix dlsym miss");
+        k_ffi_dlclose(h2);
+        k_ffi_dlclose(h1);
+#endif
+        uint64_t mu = k_ffi_mutex_new();
+        uint64_t cv = k_ffi_cond_new();
+        chk(mu != 0 && cv != 0, "ffi mu/cv");
+        k_ffi_mutex_lock(mu);
+        chk(k_ffi_cond_timedwait_ms(cv, mu, 2) == 0, "ffi cond timeout");
+        chk(k_ffi_cond_timedwait_ms(cv, mu, 0) == 0, "ffi cond timeout 0");
+        k_ffi_mutex_unlock(mu);
+        chk(k_ffi_cond_timedwait_ms(0, 0, 1) == 0, "ffi cond null");
+        int64_t flag = 0;
+        FfiCondArg ca = { mu, cv, &flag };
+        uint64_t th = k_ffi_thread_spawn_raw((uint64_t)(uintptr_t)ffi_cond_worker, (uint64_t)(uintptr_t)&ca);
+        chk(th != 0, "ffi thread spawn");
+        k_ffi_mutex_lock(mu);
+        while (k_ffi_atomic_load_i64((uint64_t)(uintptr_t)&flag) == 0) k_ffi_cond_wait(cv, mu);
+        k_ffi_mutex_unlock(mu);
+        k_ffi_thread_join_raw(th);
+        k_ffi_cond_wait(0, 0);
+        k_ffi_cond_free(cv);
+        k_ffi_cond_free(0);
+        k_ffi_mutex_free(mu);
+        k_ffi_mutex_free(0);
+
+        g_ffi_th_done = 0;
+        uint64_t th2 = k_ffi_thread_spawn_raw((uint64_t)(uintptr_t)ffi_detach_worker,
+                                              (uint64_t)(uintptr_t)&g_ffi_th_done);
+        chk(th2 != 0, "ffi thread detach spawn");
+        k_ffi_thread_detach_raw(th2);
+        while (k_ffi_atomic_load_i64((uint64_t)(uintptr_t)&g_ffi_th_done) == 0) k_os_sleep_ms(1);
+        chk(k_ffi_thread_spawn_raw(0, 0) == 0, "ffi thread null");
+        k_ffi_thread_join_raw(0);
+        k_ffi_thread_detach_raw(0);
+        chk(k_ffi_thread_id() > 0, "ffi thread id");
+        (void)k_ffi_fs_type_magic(sl_of("."));
+    }
+
+    /* 3. Foreign thread attach/detach + TLS/FLS destructor */
+    {
+        g_foreign_dtor_hits = 0;
+        k_raw_set_shared_mode();
+        uint64_t fth = k_ffi_thread_spawn_raw((uint64_t)(uintptr_t)foreign_attach_worker, 0);
+        chk(fth != 0, "foreign thread spawn");
+        k_ffi_thread_join_raw(fth);
+        chk(k_ffi_atomic_load_i64((uint64_t)(uintptr_t)&g_foreign_dtor_hits) == 1, "foreign dtor ran");
+    }
+
+    /* 4. k_net_raw_* complete loopback + error + cancelable read paths */
+    {
+        uint64_t inv = ~(uint64_t)0;
+        uint32_t port = 0;
+        int32_t retry = 0, eintr = 0, err = 0;
+        uint8_t buf[16];
+        chk(k_net_raw_valid(inv) == 0 && k_net_raw_open(inv) == 0, "raw inv");
+        k_net_raw_close(inv);
+        k_net_raw_shutdown_read(inv);
+        chk(k_net_raw_shutdown_write(inv) == 0, "raw inv shutw");
+        chk(k_net_raw_set_nonblock(inv, 1) == 0, "raw inv nb");
+        chk(k_net_raw_set_nodelay(inv, 1) == 0, "raw inv nd");
+        chk(k_net_raw_set_abortive(inv) == 0, "raw inv ab");
+        chk(k_net_raw_listen_loopback(-1, 1, &port) == inv, "raw listen bad port");
+        chk(k_net_raw_accept(inv, &retry) == inv, "raw accept inv");
+        chk(k_net_raw_connect_loopback(0) == inv, "raw connect bad port");
+        chk(k_net_raw_poll(inv, 1, 0, &eintr) == -1, "raw poll inv");
+        chk(k_net_raw_recv(inv, (uint64_t)(uintptr_t)buf, 4, 0, &err) == -1, "raw recv inv");
+        chk(k_net_raw_send(inv, (uint64_t)(uintptr_t)buf, 4, &err) == -1, "raw send inv");
+        chk(k_net_raw_errno(1) != 0 && k_net_raw_errno(2) != 0, "raw errno");
+
+        uint64_t lfd = k_net_raw_listen_loopback(0, 4, &port);
+        chk(k_net_raw_valid(lfd) == 1 && k_net_raw_open(lfd) == 1 && port > 0, "raw listen ok");
+        chk(k_net_raw_accept(lfd, &retry) == inv && retry == 1, "raw accept retry");
+        uint64_t cfd = k_net_raw_connect_loopback((int32_t)port);
+        chk(k_net_raw_valid(cfd) == 1, "raw connect ok");
+        chk(k_net_raw_poll(lfd, 1, 1000, &eintr) > 0, "raw poll accept");
+        uint64_t sfd = k_net_raw_accept(lfd, &retry);
+        chk(k_net_raw_valid(sfd) == 1, "raw accept ok");
+        chk(k_net_raw_set_nonblock(sfd, 1) == 1 && k_net_raw_set_nonblock(cfd, 1) == 1, "raw nb");
+        chk(k_net_raw_set_nodelay(cfd, 1) == 1, "raw nd");
+        chk(k_net_raw_recv(sfd, (uint64_t)(uintptr_t)buf, 4, 0, &err) == -2, "raw recv eagain");
+        chk(k_net_raw_poll(cfd, 2, 1000, &eintr) > 0, "raw poll write");
+        const char msg[] = "ping";
+        chk(k_net_raw_send(cfd, (uint64_t)(uintptr_t)msg, 4, &err) == 4, "raw send");
+        chk(k_net_raw_poll(sfd, 1, 1000, &eintr) > 0, "raw poll read");
+        chk(k_net_raw_recv(sfd, (uint64_t)(uintptr_t)buf, 4, 1, &err) == 4, "raw recv peek");
+        chk(k_net_raw_recv(sfd, (uint64_t)(uintptr_t)buf, 4, 0, &err) == 4 && memcmp(buf, "ping", 4) == 0, "raw recv");
+
+        uint64_t cr = k_net_cancelable_new();
+        chk(cr != 0, "cancelable new");
+        chk(k_net_raw_send(cfd, (uint64_t)(uintptr_t)"ab", 2, &err) == 2, "raw send ab");
+        chk(k_net_raw_poll(sfd, 1, 1000, &eintr) > 0, "raw poll ab");
+        chk(k_net_cancelable_read(cr, sfd, (uint64_t)(uintptr_t)buf, 2, &err) == 2, "cancelable read");
+        chk(k_net_raw_shutdown_write(cfd) == 1, "raw shutw");
+        chk(k_net_raw_poll(sfd, 1, 1000, &eintr) > 0, "raw poll eof");
+        chk(k_net_cancelable_read(cr, sfd, (uint64_t)(uintptr_t)buf, 2, &err) == 0, "cancelable eof");
+        k_net_cancelable_interrupt(cr, sfd);
+        (void)k_net_cancelable_read(cr, sfd, (uint64_t)(uintptr_t)buf, 2, &err);
+        chk(k_net_cancelable_read(0, inv, (uint64_t)(uintptr_t)buf, 2, &err) == -1, "cancelable fallback err");
+        k_net_cancelable_free(cr);
+        k_net_cancelable_free(0);
+        chk(k_net_raw_set_abortive(sfd) == 1, "raw abortive");
+        k_net_raw_close(sfd);
+        k_net_raw_close(cfd);
+        k_net_raw_close(lfd);
+        chk(k_net_raw_connect_loopback((int32_t)port) == inv, "raw connect refused");
+    }
+
+    /* 5. tty_cols, last_signal, cancel_wait task lifecycle, IPv6 UDP + Win32 hostname UDP */
+    {
+        (void)k_os_tty_cols(0);
+        (void)k_os_tty_cols(1);
+        (void)k_os_tty_cols(-1);
+        (void)k_os_last_signal();
+
+        uint64_t ctok = k_os_cancel_wait_open();
+        chk(ctok != 0, "cancel_wait_open");
+        k_os_foreign_task *cft = (k_os_foreign_task *)(uintptr_t)ctok;
+        int32_t cres = -1;
+        k_os_task_waker cw = { &g_wake_flags, rec_wake };
+        chk(cft->poll(cft->frame, &cres) == K_TASK_POLL_PENDING, "cancel_wait poll pending");
+        chk(cft->arm(cft->frame, &cw), "cancel_wait arm");
+        cft->request_cancel(cft->frame);
+        chk(cft->poll(cft->frame, &cres) == K_TASK_POLL_ERROR, "cancel_wait cancelled");
+        chk(!cft->arm(cft->frame, &cw), "cancel_wait arm after cancel");
+        chk(cft->drain(cft->frame), "cancel_wait drain");
+        cft->finish(cft->frame, K_TASK_CANCELLED, true);
+        k_os_cancel_wait_discard(k_os_cancel_wait_open());
+        k_os_cancel_wait_discard(0);
+
+        /* IPv6 UDP roundtrip + local_addr/peer_addr formatting */
+        int64_t u6 = k_net_bind_udp(sl_of("::1"), 0);
+        if (u6 > 0) {
+            TestBuf hb, pb, ob;
+            int32_t uport = 0, pport = 0;
+            chk(k_net_local_addr(u6, tb_reset(&hb), &uport) == 1 && uport > 0, "udp6 local_addr");
+            int64_t u6b = k_net_bind_udp(sl_of("::1"), 0);
+            if (u6b > 0) {
+                chk(k_net_sendto(u6b, sl_of("v6ok"), sl_of("::1"), uport) == 4, "udp6 sendto");
+                chk(k_net_recvfrom(u6, tb_reset(&ob), 16, tb_reset(&pb), &pport, 1000) == 4, "udp6 recvfrom");
+                k_net_close(u6b);
+            }
+            k_net_close(u6);
+        }
+        /* Wildcard bind + hostname sendto (exercises Win32 getaddrinfo + 0.0.0.0 fallback) */
+        int64_t u4 = k_net_bind_udp(sl_of(""), 0);
+        if (u4 > 0) {
+            TestBuf hb, pb, ob;
+            int32_t uport = 0, pport = 0;
+            chk(k_net_local_addr(u4, tb_reset(&hb), &uport) == 1 && uport > 0, "udp4 wildcard local_addr");
+            (void)k_net_sendto(u4, sl_of("hi"), sl_of("localhost"), uport);
+            chk(k_net_sendto(u4, sl_of("hi"), sl_of("127.0.0.1"), uport) == 2, "udp4 loopback sendto");
+            (void)k_net_recvfrom(u4, tb_reset(&ob), 16, tb_reset(&pb), &pport, 500);
+            k_net_close(u4);
+        }
+    }
+
+    /* 6. runtime_tasks.h ready_unlink, ready_push_front, k_task_wake, spawn error paths */
+    {
+        k_task_scope sc;
+        memset(&sc, 0, sizeof sc);
+        chk(k_task_scope_init(&sc, 4), "cov scope init");
+        k_task_ops ops = { err_task_poll, err_task_cancel, err_task_drain, err_task_finish, parked_task_arm };
+        k_task_poll p = K_TASK_POLL_PENDING;
+        k_task t1, t2, t3;
+        memset(&t1, 0, sizeof t1); memset(&t2, 0, sizeof t2); memset(&t3, 0, sizeof t3);
+        chk(k_task_init(&t1, &p, &ops) && k_task_init(&t2, &p, &ops) && k_task_init(&t3, &p, &ops), "cov tasks init");
+        chk(k_task_scope_submit(&sc, &t1) && k_task_scope_submit(&sc, &t2) && k_task_scope_submit(&sc, &t3), "cov submit");
+        k_task_scope_ready_push_front(&sc, &t1); /* already head */
+        k_task_scope_ready_push_front(&sc, &t2); /* unlink middle + push front */
+        k_task_scope_ready_unlink(&sc, &t3);     /* unlink tail */
+        k_task_scope_ready_unlink(&sc, &t2);     /* unlink head */
+        k_task_scope_ready_unlink(&sc, &t1);     /* unlink sole */
+        k_task_scope_ready_push(&sc, &t1);
+        k_task_scope_ready_push(&sc, &t2);
+        k_task_scope_ready_push(&sc, &t3);
+        g_wake_flags = 0;
+        k_task_waker wk = { &g_wake_flags, rec_wake };
+        k_task_wake(wk);
+        chk((g_wake_flags & K_TASK_WAKE_READY) != 0, "k_task_wake");
+        k_task_waker wnull = { NULL, NULL };
+        k_task_wake(wnull);
+        chk(!k_task_scope_spawn(&sc, 0, 0, NULL, 0), "spawn null token");
+        k_task_scope_shutdown(&sc);
+        while (k_task_scope_step(&sc) != K_TASK_STEP_IDLE) {}
+        chk(k_task_scope_release(&sc), "cov scope release");
+    }
+
+#if !defined(_WIN32) && K_HAVE_IO_REACTOR
+    /* 7. POSIX I/O reactor: concurrent read + write waiters on same fd (EPOLL_CTL_MOD + w_head drain)
+          and multiple read waiters + middle unlink */
+    {
+        int64_t lfd = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+        chk(lfd > 0, "reactor listen");
+        TestBuf hb;
+        int32_t lport = 0;
+        chk(k_net_local_addr(lfd, tb_reset(&hb), &lport) == 1 && lport > 0, "reactor local_addr");
+        int64_t cfd = k_net_connect_tcp(sl_of("127.0.0.1"), lport, 1000);
+        int64_t sfd = k_net_accept(lfd, 1000);
+        chk(cfd > 0 && sfd > 0, "reactor pair");
+
+        /* Submit 2 read waiters + 1 write waiter on cfd simultaneously */
+        uint64_t r1 = k_net_poll_task_open(cfd, 1, 500);
+        uint64_t r2 = k_net_poll_task_open(cfd, 1, 500);
+        uint64_t w1 = k_net_poll_task_open(cfd, 2, 500);
+        k_os_foreign_task *fr1 = (k_os_foreign_task *)(uintptr_t)r1;
+        k_os_foreign_task *fr2 = (k_os_foreign_task *)(uintptr_t)r2;
+        k_os_foreign_task *fw1 = (k_os_foreign_task *)(uintptr_t)w1;
+        int32_t res1 = 0, res2 = 0, resw = 0;
+        chk(fr1->poll(fr1->frame, &res1) == K_TASK_POLL_PENDING, "reactor r1 pend");
+        chk(fr2->poll(fr2->frame, &res2) == K_TASK_POLL_PENDING, "reactor r2 pend");
+        (void)fw1->poll(fw1->frame, &resw);
+        while (fw1->poll(fw1->frame, &resw) == K_TASK_POLL_PENDING) k_os_sleep_ms(1);
+        chk(resw == 1, "reactor w1 ready");
+        /* Cancel r1 (middle/tail of r_head) while r2 stays registered, then wake r2 */
+        fr1->request_cancel(fr1->frame);
+        chk(fr1->drain(fr1->frame), "reactor r1 drain");
+        fr1->finish(fr1->frame, K_TASK_CANCELLED, true);
+        chk(k_net_write(sfd, sl_of("x")) == 1, "reactor wake r2");
+        while (fr2->poll(fr2->frame, &res2) == K_TASK_POLL_PENDING) k_os_sleep_ms(1);
+        chk(res2 == 1, "reactor r2 ready");
+        fr2->finish(fr2->frame, K_TASK_SUCCEEDED, true);
+        fw1->finish(fw1->frame, K_TASK_SUCCEEDED, true);
+
+        k_net_close(sfd);
+        k_net_close(cfd);
+        k_net_close(lfd);
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -2238,6 +2527,7 @@ int main(int argc, char **argv) {
 #else
     test_runtime_win32();
 #endif
+    test_runtime_v051_cov();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

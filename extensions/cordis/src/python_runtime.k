@@ -60,6 +60,16 @@ fn python_error(out: u8[>..]&) {
     if out.len == 0 { out.append("Python operation failed"); }
 }
 
+fn py_record_err(c: u64, prog: u64, globals: u64, gil: i32) -> i32 {
+    var perr: u8[>..] = [];
+    python_error(perr);
+    cordis_guest::call_set_result(c, perr[..]);
+    if prog != 0 { cordis_python::decref(prog); }
+    if globals != 0 { cordis_python::decref(globals); }
+    if gil >= 0 { cordis_python::c_py_void_i32(cordis_python::g_py.gil_release, gil); }
+    0
+}
+
 fn bind_input(base: u64) -> u64 {
     let kind = ffi::load_i64(base + 16);
     if kind == cordis_guest::KIND_INTEGER {
@@ -105,13 +115,7 @@ fn eval_v1(h: cordis_guest::GuestHandle, code_sl: cordis_guest::GuestSlice,
     ffi::free(padded);
     ffi::free(file_c);
     if globals == 0 || prog == 0 {
-        var perr: u8[>..] = [];
-        python_error(perr);
-        cordis_guest::call_set_result(c, perr[..]);
-        cordis_python::decref(prog);
-        cordis_python::decref(globals);
-        cordis_python::c_py_void_i32(cordis_python::g_py.gil_release, gil);
-        return 0;
+        return py_record_err(c, prog, globals, gil);
     }
 
     let ip = ffi::load_u64(c);
@@ -127,24 +131,13 @@ fn eval_v1(h: cordis_guest::GuestHandle, code_sl: cordis_guest::GuestSlice,
         if rc < 0 { bind_ok = false; break; }
     }
     if !bind_ok {
-        var perr: u8[>..] = [];
-        python_error(perr);
-        cordis_guest::call_set_result(c, perr[..]);
-        cordis_python::decref(prog);
-        cordis_python::decref(globals);
-        cordis_python::c_py_void_i32(cordis_python::g_py.gil_release, gil);
-        return 0;
+        return py_record_err(c, prog, globals, gil);
     }
 
     let res = cordis_python::c_py_ptr_3(cordis_python::g_py.eval_code, prog, globals, globals);
     cordis_python::decref(prog);
     if res == 0 {
-        var perr: u8[>..] = [];
-        python_error(perr);
-        cordis_guest::call_set_result(c, perr[..]);
-        cordis_python::decref(globals);
-        cordis_python::c_py_void_i32(cordis_python::g_py.gil_release, gil);
-        return 0;
+        return py_record_err(c, 0, globals, gil);
     }
     cordis_python::decref(res);
 
@@ -176,9 +169,7 @@ fn eval_v1(h: cordis_guest::GuestHandle, code_sl: cordis_guest::GuestSlice,
         var txt: u8[>..] = [];
         cordis_python::unicode_to_bytes(answer, txt);
         if cordis_python::c_py_ptr_0(cordis_python::g_py.err_occurred) != 0 {
-            var perr: u8[>..] = [];
-            python_error(perr);
-            cordis_guest::call_set_result(c, perr[..]);
+            let _ = py_record_err(c, 0, 0, -1);
         } else {
             cordis_guest::call_set_result(c, txt[..]);
             ret = 1;
@@ -196,9 +187,7 @@ fn eval_v1(h: cordis_guest::GuestHandle, code_sl: cordis_guest::GuestSlice,
             cordis_guest::call_set_result(c, bv[..]);
             ret = 1;
         } else {
-            var perr: u8[>..] = [];
-            python_error(perr);
-            cordis_guest::call_set_result(c, perr[..]);
+            let _ = py_record_err(c, 0, 0, -1);
         }
     } else {
         cordis_guest::call_set_result(c, "Python answer has the wrong type");

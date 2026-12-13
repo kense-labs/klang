@@ -233,9 +233,11 @@ typedef double k_f64 K_ALIGN1;
 static inline size_t k_region_size_load(size_t *value) {
 #if K_NEED_THREADS
 #ifdef _MSC_VER
-    if (sizeof(size_t) == 8)
-        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+#if defined(_WIN64)
+    return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+#else
     return (size_t)_InterlockedCompareExchange((volatile long *)value, 0, 0);
+#endif
 #else
     return __atomic_load_n(value, __ATOMIC_RELAXED);
 #endif
@@ -246,11 +248,13 @@ static inline size_t k_region_size_load(size_t *value) {
 static inline int k_region_size_reduce(size_t *value, size_t observed, size_t reduced) {
 #if K_NEED_THREADS
 #ifdef _MSC_VER
-    if (sizeof(size_t) == 8)
-        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
-                                                    (__int64)reduced, (__int64)observed) == observed;
+#if defined(_WIN64)
+    return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
+                                                (__int64)reduced, (__int64)observed) == observed;
+#else
     return (size_t)_InterlockedCompareExchange((volatile long *)value,
                                               (long)reduced, (long)observed) == observed;
+#endif
 #else
     return __atomic_compare_exchange_n(value, &observed, reduced, 0,
                                       __ATOMIC_RELAXED, __ATOMIC_RELAXED);
@@ -2266,6 +2270,7 @@ static K_NORETURN void k_end(int code) {
     if (!k_end_first()) k_park();
     fflush(NULL);
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        if (k_current_thread_id < 0) exit(code);
         __llvm_profile_write_file();
     #endif
     #ifdef __TINYC__
@@ -17977,29 +17982,29 @@ static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
     return diff == 0 ? 1 : 0;
 }
 
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
+#define K_CT_BARRIER_U64(m) __asm__ volatile("" : "+r"(m))
+#define K_CT_MEM_BARRIER(p) __asm__ volatile("" : : "r"(p) : "memory")
+#elif defined(_MSC_VER)
+#include <intrin.h>
+#define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
+#define K_CT_MEM_BARRIER(p) do { (void)(p); _ReadWriteBarrier(); } while (0)
+#else
+#define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
+#define K_CT_MEM_BARRIER(p) do { (void)(p); } while (0)
+#endif
+
 static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
     uint64_t nz = (cond | (0ull - cond)) >> 63;
     uint64_t mask = 0ull - nz;
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    __asm__ volatile("" : "+r"(mask));
-#else
-    volatile uint64_t vmask = mask;
-    mask = vmask;
-#endif
+    K_CT_BARRIER_U64(mask);
     return (a & mask) | (b & ~mask);
 }
 
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
 static inline void k_secure_zero(sl_u8 buf) {
     volatile uint8_t *p = (volatile uint8_t *)buf.data;
     for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    __asm__ volatile("" : : "r"(p) : "memory");
-#elif defined(_MSC_VER)
-    _ReadWriteBarrier();
-#endif
+    K_CT_MEM_BARRIER(p);
 }
 
 #endif  /* K_RUNTIME_OBJECT */
@@ -23263,9 +23268,19 @@ K_API int64_t k_net_write_some(int64_t handle, sl_u8 data) {
 #endif
     size_t chunk = (size_t)data.len < (size_t)INT_MAX ? (size_t)data.len : (size_t)INT_MAX;
     ssize_t w;
+#ifdef __APPLE__
+    /* XNU sosend() can ignore MSG_DONTWAIT on large writes to blocking sockets. */
+    int old_fl = fcntl(fd, F_GETFL, 0);
+    int did_nb = (old_fl >= 0 && !(old_fl & O_NONBLOCK) && fcntl(fd, F_SETFL, old_fl | O_NONBLOCK) == 0);
+#endif
     do {
         w = send(fd, data.data, chunk, flags);
     } while (w < 0 && errno == EINTR);
+#ifdef __APPLE__
+    int saved_err = errno;
+    if (did_nb) (void)fcntl(fd, F_SETFL, old_fl);
+    errno = saved_err;
+#endif
     if (w > 0) return (int64_t)w;
     if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
     return -1;

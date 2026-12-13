@@ -210,5 +210,58 @@ fn main() {
           contains(rep[..], "only activate the diagnostics service"), str("multi-service error: ", rep[..])[..]);
     let _ = delete_file(m2[..]);
 
+    // 9. op 16 unknown compile flag + op 13 compile session with non-ASCII manifest path (escape_c_string octal path)
+    var op16a: u8[>..] = [];
+    op16a.append("compile"); op16a.push(0); op16a.append("1"); op16a.push(0);
+    var op16b: u8[>..] = [];
+    op16b.append("--unknown-flag"); op16b.push(0); op16b.append("x"); op16b.push(0);
+    check(dispatch(fp, 16, op16a[..], op16b[..], rep) == 0, "op 16 unknown compile flag");
+
+    let udir = str(workdir, "/caf\xc3\xa9");
+    let _ = make_dir(udir[..]);
+    let ulib = str(udir[..], "/diag_a.lib");
+    var lib_bytes: u8[>..] = [];
+    check(read_file(lib_a, lib_bytes) && write_file(ulib[..], lib_bytes[..]), "copy lib_a to utf8 dir");
+    let um = str(udir[..], "/m.json");
+    let ul = str(udir[..], "/m.lock");
+    var umj: u8[>..] = [];
+    umj.append("{\"version\":1,\"diagnostics\":\"a\",\"providers\":{\"a\":");
+    cordis_graph::json_quote(umj, ulib[..]);
+    umj.append("}}");
+    check(write_file(um[..], umj[..]), "write utf8 manifest");
+    var ucat = cordis_graph::Catalog {};
+    var ug = cordis_graph::Graph {};
+    var uge = cordis_graph::GraphError {};
+    var ulink = cordis_graph::LinkedList {};
+    cordis_graph::linked_add(ulink, "builtin", "diagnostics", 1, av[0]);
+    check(cordis_graph::catalog_load(um[..], ulink, ucat, uge) &&
+          cordis_graph::catalog_resolve(ucat, "diagnostics", "", ug, uge), "resolve utf8 a");
+    var udoc: u8[>..] = [];
+    cordis_graph::graph_document(ug, udoc);
+    check(write_file(ul[..], udoc[..]), "write utf8 lock");
+    var op13a: u8[>..] = [];
+    op13a.append("check"); op13a.push(0); op13a.append("0"); op13a.push(0); op13a.append(av[0]); op13a.push(0);
+    var op13b: u8[>..] = [];
+    op13b.append("--cordis-manifest"); op13b.push(0); op13b.append(um[..]); op13b.push(0);
+    op13b.append("--cordis-lock"); op13b.push(0); op13b.append(ul[..]); op13b.push(0);
+    check(dispatch(fp, 13, op13a[..], op13b[..], rep) == 1 && contains(rep[..], "k_cordis_build_graph"), "op 13 utf8 compile session");
+    check(dispatch(fp, 15, "", "", rep) == 1, "op 15 reset compile session");
+
+    // Fault-injection recovery for cordis_compiler_ext.k reply_oom & verify_fail paths
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ext.verify_fail");
+    check(dispatch(fp, 13, op13a[..], op13b[..], rep) == -2, "op 13 verify_fail");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ext.reply_oom");
+    var op16g: u8[>..] = [];
+    op16g.append("lsp"); op16g.push(0); op16g.append("0"); op16g.push(0);
+    var op16gb: u8[>..] = [];
+    op16gb.append("--cordis-graph"); op16gb.push(0);
+    check(dispatch(fp, 16, op16g[..], op16gb[..], rep) == 1 && rep.len == 0, "op 16 reply_oom");
+    let _ = unsetenv("K_TEST_FAULT_INJECT");
+
+    let _ = delete_file(um[..]);
+    let _ = delete_file(ul[..]);
+    let _ = delete_file(ulib[..]);
+    let _ = delete_dir(udir[..]);
+
     write_stdout("cordis_lsp_test: ALL PASS\n");
 }

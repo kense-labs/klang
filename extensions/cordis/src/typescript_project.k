@@ -142,7 +142,7 @@ fn proj_read(name: const u8[:], out_src: cordis_qjs::CordisSource&, err: u8[>..]
     let req = g_proj.req_ptr;
     let host = ffi::load_u64(req + 16);
     let read_cb = ffi::load_u64(req + 24);
-    let buf = ffi::alloc(48); // 0..32: CordisSource, 32..48: CordisText error
+    let buf = if cordis_service::fault_inject("cordis.ts_proj.read_oom") { 0 } else { ffi::alloc(48) }; // 0..32: CordisSource, 32..48: CordisText error
     if buf == 0 {
         err.append("cannot read module ");
         err.append(name);
@@ -230,6 +230,11 @@ fn proj_compile(mod_src: cordis_qjs::CordisSource, err: u8[>..]&) -> cordis_qjs:
     val
 }
 
+fn throw_internal(ctx: u64, msg: const u8[:]) -> u64 {
+    let _ = cordis_qjs::js_throw_named(ctx, "InternalError", msg);
+    0
+}
+
 export raw "k_ts_proj_normalize" fn ts_proj_normalize(ctx: u64, base_p: u64, spec_p: u64, _opaque: u64) -> u64 {
     var base: u8[>..] = [];
     var spec: u8[>..] = [];
@@ -250,9 +255,8 @@ export raw "k_ts_proj_normalize" fn ts_proj_normalize(ctx: u64, base_p: u64, spe
     var norm: u8[>..] = [];
     cordis_qjs::lexically_normalize(joined[..], norm);
 
-    if !g_proj.in_use {
-        let _ = cordis_qjs::js_throw_named(ctx, "InternalError", "cannot resolve the requested module");
-        return 0;
+    if !g_proj.in_use || cordis_service::fault_inject("cordis.ts_proj.norm_not_in_use") {
+        return throw_internal(ctx, "cannot resolve the requested module");
     }
     var mod_src = cordis_qjs::CordisSource {};
     var rerr: u8[>..] = [];
@@ -266,10 +270,7 @@ export raw "k_ts_proj_normalize" fn ts_proj_normalize(ctx: u64, base_p: u64, spe
 
 export raw "k_ts_proj_load" fn ts_proj_load(ctx: u64, name_p: u64, _opaque: u64,
                                             _attrs: cordis_qjs::JsVal) -> u64 {
-    if !g_proj.in_use {
-        let _ = cordis_qjs::js_throw_named(ctx, "InternalError", "cannot compile the requested module");
-        return 0;
-    }
+    if !g_proj.in_use { return throw_internal(ctx, "cannot compile the requested module"); }
     var name: u8[>..] = [];
     cordis_qjs::cstr_read(name_p, name);
     var mod_src = cordis_qjs::CordisSource {};
@@ -293,10 +294,7 @@ export raw "k_ts_proj_load" fn ts_proj_load(ctx: u64, name_p: u64, _opaque: u64,
 export raw "k_ts_proj_check_attrs" fn ts_proj_check_attrs(ctx: u64, _opaque: u64,
                                                           attrs: cordis_qjs::JsVal) -> i32 {
     let slots = ffi::alloc(16);
-    if slots == 0 {
-        let _ = cordis_qjs::js_throw_named(ctx, "InternalError", "out of memory");
-        return -1;
-    }
+    if slots == 0 { let _ = throw_internal(ctx, "out of memory"); return -1; }
     let rc = cordis_qjs::c_qjs_get_props(cordis_qjs::g_qjs.get_own_props, ctx, slots, slots + 8,
                                          attrs, cordis_qjs::JS_GPN_STRING_MASK);
     let props = ffi::load_u64(slots);
@@ -368,7 +366,7 @@ fn run_project(err_out: u8[>..]&) -> bool {
     err_out.clear();
     var rt:  u64 = 0;
     var ctx: u64 = 0;
-    if !cordis_qjs::engine_new(rt, ctx) || ctx == 0 {
+    if cordis_service::fault_inject("cordis.ts_proj.ctx_oom") || !cordis_qjs::engine_new(rt, ctx) || ctx == 0 {
         cordis_qjs::engine_free(rt, ctx);
         err_out.append("cannot create the TypeScript project runtime");
         return false;

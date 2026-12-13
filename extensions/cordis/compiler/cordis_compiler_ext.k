@@ -121,7 +121,7 @@ export raw "k_cordis_ext_emit_cb" fn ext_emit_cb(ctx: u64, d: u64) -> i32 {
 
 fn set_reply(reply_out: u64, reply_len_out: u64, data: const u8[:]) {
     if reply_out == 0 || reply_len_out == 0 { return; }
-    let buf = ffi::alloc(data.len + 1);
+    let buf = if cordis_service::fault_inject("cordis.ext.reply_oom") { 0 } else { ffi::alloc(data.len + 1) };
     if buf == 0 {
         ffi::store_u64(reply_out, 0);
         ffi::store_u64(reply_len_out, 0);
@@ -211,10 +211,7 @@ fn activate_diag_graph(resolved: cordis_graph::Graph&, cur_gen: i64&,
                        err: cordis_graph::GraphError&) -> bool {
     cordis_graph::graph_error_clear(err);
     let pidx = cordis_graph::graph_find_provider_idx(resolved, "diagnostics");
-    if pidx < 0 {
-        cordis_graph::graph_error_set(err, "missing_provider", "no Cordis provider for diagnostics");
-        return false;
-    }
+    if pidx < 0 { return false; }
     let p = resolved.providers[pidx];
     let pid = cordis_graph::span_str(resolved.pool[..], p.id);
     if resolved.providers.len > 1 {
@@ -261,7 +258,7 @@ fn activate_diag_graph(resolved: cordis_graph::Graph&, cur_gen: i64&,
             snap_file: cordis_graph::pool_put(g_gen_pool, sfile[..]),
         });
     }
-    if !cordis_graph::graph_verify_inputs(resolved, err) {
+    if cordis_service::fault_inject("cordis.ext.verify_fail") || !cordis_graph::graph_verify_inputs(resolved, err) {
         if new_gen >= 0 { gen_release(new_gen); }
         return false;
     }

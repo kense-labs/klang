@@ -156,6 +156,33 @@ void run_runtime_inline_tests(void) {
     chk(k_ffi_bytes((uint64_t)(uintptr_t)hello, 5, b) == 1 && tb.hdr.len == 5 && memcmp(tb.buf, "hello", 5) == 0, "ffi_bytes");
     chk(k_ffi_bytes(0, 5, b) == 0, "ffi_bytes null");
 
+    {
+        uint8_t raw[16] = { 1, 2, 3, 4 };
+        sl_u8 s = { raw, 4 };
+        chk(k_ffi_slice_ptr(s) == (uint64_t)(uintptr_t)raw, "ffi_slice_ptr");
+        uint64_t p = k_ffi_alloc(16);
+        chk(p != 0, "ffi_alloc");
+        p = k_ffi_realloc(p, 32);
+        chk(p != 0, "ffi_realloc grow");
+        chk(k_ffi_write_bytes(p, s) == 1, "ffi_write_bytes");
+        chk(k_ffi_write_bytes(0, s) == 0, "ffi_write_bytes null");
+        k_ffi_store_u8(p, 0x5A); chk(k_ffi_load_u8(p) == 0x5A, "ffi u8");
+        k_ffi_store_i32(p, -42); chk(k_ffi_load_i32(p) == -42, "ffi i32");
+        k_ffi_store_u32(p, 0x12345678u); chk(k_ffi_load_u32(p) == 0x12345678u, "ffi u32");
+        k_ffi_store_i64(p, -999999999LL); chk(k_ffi_load_i64(p) == -999999999LL, "ffi i64");
+        k_ffi_store_u64(p, 0xCAFEBABE12345678ULL); chk(k_ffi_load_u64(p) == 0xCAFEBABE12345678ULL, "ffi u64");
+        k_ffi_store_f32(p, 1.5f); chk(k_ffi_load_f32(p) == 1.5f, "ffi f32");
+        k_ffi_store_f64(p, 2.25); chk(k_ffi_load_f64(p) == 2.25, "ffi f64");
+        uint64_t p2 = k_ffi_alloc(16);
+        k_ffi_memcpy(p2, p, 8);
+        chk(k_ffi_load_f64(p2) == 2.25, "ffi_memcpy");
+        chk(k_ffi_realloc(p2, 0) == 0, "ffi_realloc free");
+        k_ffi_free(p);
+        chk(k_ct_select_u64(1, 11, 22) == 11 && k_ct_select_u64(0, 11, 22) == 22, "ct_select");
+        k_secure_zero(s);
+        chk(raw[0] == 0 && raw[3] == 0, "secure_zero");
+    }
+
     chk(k_mul_add_separate(2.0, 3.0, 4.0) == 10.0, "mul_add_separate");
     chk(k_mul_addf_separate(2.0f, 3.0f, 4.0f) == 10.0f, "mul_addf_separate");
     chk(k_mul_add(2.0, 3.0, 4.0) == 10.0, "mul_add macro");
