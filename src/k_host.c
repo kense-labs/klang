@@ -762,11 +762,9 @@ typedef struct KJitBtCtx {
 static const char *k_jit_lookup_kname(const char *fn) {
     if (!fn || !*fn) return NULL;
     const char *stripped = fn[0] == '_' ? fn + 1 : fn;
-    for (size_t i = 0; i < g_jit_launch.debug_fn_count; i++)
-        if (strcmp(g_jit_launch.debug_fns[i].cname, fn) == 0) return g_jit_launch.debug_fns[i].kname;
-    if (stripped != fn) {
-        for (size_t i = 0; i < g_jit_launch.debug_fn_count; i++)
-            if (strcmp(g_jit_launch.debug_fns[i].cname, stripped) == 0) return g_jit_launch.debug_fns[i].kname;
+    for (size_t i = 0; i < g_jit_launch.debug_fn_count; i++) {
+        const char *cn = g_jit_launch.debug_fns[i].cname;
+        if (strcmp(cn, fn) == 0 || strcmp(cn, stripped) == 0) return g_jit_launch.debug_fns[i].kname;
     }
     return NULL;
 }
@@ -792,10 +790,9 @@ static int k_jit_bt_cb(void *opaque, void *pc, const char *file, int line,
         ctx->printed_header = 1;
     }
     const char *tag = ctx->shown == 0 ? "at" : "by";
-    if (file && *file && line > 0)
-        fprintf(stderr, "  %s %s (%s:%d)\n", tag, display, file, line);
-    else
-        fprintf(stderr, "  %s %s\n", tag, display);
+    fprintf(stderr, "  %s %s", tag, display);
+    if (file && *file && line > 0) fprintf(stderr, " (%s:%d)", file, line);
+    fputc('\n', stderr);
     fflush(stderr);
     ctx->shown++;
     if (strcmp(display, "main") == 0 || strcmp(raw, "main_g") == 0 || strcmp(stripped, "main_g") == 0)
@@ -814,10 +811,7 @@ static int k_jit_compile_worker(void *vp) {
     KJitCompileCtx *cc = (KJitCompileCtx *)vp;
     KBuf diags = { NULL, 0, 0 };
     TCCState *s = tcc_new();
-    if (!s) {
-        kbuf_append(&cc->err, "libtcc: out of memory", 21);
-        return 1;
-    }
+    if (!s) { kbuf_append(&cc->err, "libtcc: out of memory", 21); return 1; }
     tcc_set_error_func(s, &diags, k_jit_diag_cb);
     tcc_set_lib_path(s, g_jit_launch.libpath);
     tcc_set_options(s, "-nostdinc -nostdlib -Wl,-nostdlib");

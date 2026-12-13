@@ -19824,10 +19824,7 @@ static k_os_file_buf *k_os_file_read_into_buf(sl_u8 path,
         if (n > (size_t)INT64_MAX - len) { ok = 0; break; }
         if (len + n > cap) {
             size_t ncap = cap ? cap * 2 : 65536;
-            while (ncap < len + n) {
-                if (ncap > SIZE_MAX / 2) { ncap = len + n; break; }
-                ncap *= 2;
-            }
+            if (ncap < len + n) ncap = len + n;
             uint8_t *nd = (uint8_t *)realloc(data, ncap);
             if (!nd) { ok = 0; break; }
             data = nd;
@@ -19850,10 +19847,7 @@ static k_os_file_buf *k_os_file_read_into_buf(sl_u8 path,
         if (n > (size_t)INT64_MAX - len) { ok = 0; break; }
         if (len + n > cap) {
             size_t ncap = cap ? cap * 2 : 65536;
-            while (ncap < len + n) {
-                if (ncap > SIZE_MAX / 2) { ncap = len + n; break; }
-                ncap *= 2;
-            }
+            if (ncap < len + n) ncap = len + n;
             uint8_t *nd = (uint8_t *)realloc(data, ncap);
             if (!nd) { ok = 0; break; }
             data = nd;
@@ -20418,47 +20412,39 @@ static int k_reactor_ensure_locked(void) {
     if (g_k_reactor.init_state < 0) return 0;
 #ifdef K_REACTOR_KQUEUE
     int kq = kqueue();
-    if (kq < 0) { g_k_reactor.init_state = -1; return 0; }
+    if (kq < 0) goto fail;
     int kqfl = fcntl(kq, F_GETFD);
     if (kqfl >= 0) fcntl(kq, F_SETFD, kqfl | FD_CLOEXEC);
+    g_k_reactor.kfd = kq;
     struct kevent kev;
     EV_SET(&kev, 1, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
-    if (kevent(kq, &kev, 1, NULL, 0, NULL) != 0) {
-        close(kq);
-        g_k_reactor.init_state = -1;
-        return 0;
-    }
-    g_k_reactor.kfd = kq;
+    if (kevent(kq, &kev, 1, NULL, 0, NULL) != 0) goto fail;
 #else
     int ep = epoll_create1(EPOLL_CLOEXEC);
-    if (ep < 0) { g_k_reactor.init_state = -1; return 0; }
+    if (ep < 0) goto fail;
+    g_k_reactor.kfd = ep;
     int efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (efd < 0) { close(ep); g_k_reactor.init_state = -1; return 0; }
+    if (efd < 0) goto fail;
+    g_k_reactor.wake_fd = efd;
     struct epoll_event ev;
     memset(&ev, 0, sizeof ev);
     ev.events = EPOLLIN;
     ev.data.u64 = UINT64_MAX;
-    if (epoll_ctl(ep, EPOLL_CTL_ADD, efd, &ev) != 0) {
-        close(efd); close(ep);
-        g_k_reactor.init_state = -1;
-        return 0;
-    }
-    g_k_reactor.kfd = ep;
-    g_k_reactor.wake_fd = efd;
+    if (epoll_ctl(ep, EPOLL_CTL_ADD, efd, &ev) != 0) goto fail;
 #endif
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     int pr = pthread_create(&g_k_reactor.thr, &attr, k_reactor_thread, NULL);
     pthread_attr_destroy(&attr);
-    if (pr != 0) {
-        close(g_k_reactor.kfd); g_k_reactor.kfd = -1;
-        if (g_k_reactor.wake_fd >= 0) { close(g_k_reactor.wake_fd); g_k_reactor.wake_fd = -1; }
-        g_k_reactor.init_state = -1;
-        return 0;
-    }
+    if (pr != 0) goto fail;
     g_k_reactor.init_state = 1;
     return 1;
+fail:
+    if (g_k_reactor.kfd >= 0) { close(g_k_reactor.kfd); g_k_reactor.kfd = -1; }
+    if (g_k_reactor.wake_fd >= 0) { close(g_k_reactor.wake_fd); g_k_reactor.wake_fd = -1; }
+    g_k_reactor.init_state = -1;
+    return 0;
 }
 
 static int k_reactor_submit(k_reactor_op *op, int fd, int events, int64_t deadline_ns) {
@@ -23780,10 +23766,7 @@ static k_task_poll k_net_accept_poll(void *frame, void *result) {
         st->deadline_ns = st->timeout_ms > 0
             ? k_os_clock_ns() + (int64_t)st->timeout_ms * 1000000LL : 0;
         st->started = 1;
-        if (!k_reactor_submit(&st->rop, lfd, 1, st->deadline_ns)) {
-            *(int64_t *)result = -1;
-            return K_OS_POLL_READY;
-        }
+        if (!k_reactor_submit(&st->rop, lfd, 1, st->deadline_ns)) { *(int64_t *)result = -1; return K_OS_POLL_READY; }
         return K_OS_POLL_PENDING;
     }
     int rs = k_reactor_status(&st->rop);
@@ -23794,14 +23777,8 @@ static k_task_poll k_net_accept_poll(void *frame, void *result) {
     /* Ready: attempt non-blocking accept; re-arm if spurious wakeup (EAGAIN). */
     int64_t got = k_net_accept_try_now(lfd);
     if (got != -2) { *(int64_t *)result = got; return K_OS_POLL_READY; }
-    if (st->deadline_ns > 0 && k_os_clock_ns() >= st->deadline_ns) {
-        *(int64_t *)result = 0;
-        return K_OS_POLL_READY;
-    }
-    if (!k_reactor_submit(&st->rop, lfd, 1, st->deadline_ns)) {
-        *(int64_t *)result = -1;
-        return K_OS_POLL_READY;
-    }
+    if (st->deadline_ns > 0 && k_os_clock_ns() >= st->deadline_ns) { *(int64_t *)result = 0; return K_OS_POLL_READY; }
+    if (!k_reactor_submit(&st->rop, lfd, 1, st->deadline_ns)) { *(int64_t *)result = -1; return K_OS_POLL_READY; }
     return K_OS_POLL_PENDING;
 }
 static void k_net_accept_cancel(void *frame) {
@@ -24248,10 +24225,7 @@ static k_task_poll k_net_poll_task_poll(void *frame, void *result) {
         int64_t dl = st->timeout_ms > 0
             ? k_os_clock_ns() + (int64_t)st->timeout_ms * 1000000LL : 0;
         st->started = 1;
-        if (!k_reactor_submit(&st->rop, fd, st->events, dl)) {
-            *(int32_t *)result = -1;
-            return K_OS_POLL_READY;
-        }
+        if (!k_reactor_submit(&st->rop, fd, st->events, dl)) { *(int32_t *)result = -1; return K_OS_POLL_READY; }
         return K_OS_POLL_PENDING;
     }
     int rs = k_reactor_status(&st->rop);
@@ -24461,27 +24435,14 @@ static k_task_poll k_os_cancel_wait_poll(void *frame, void *result) {
         st->started = 1;
         k_os_ensure_cancel_wake_pipe();
         if (g_k_cancel_flag) { *(int32_t *)result = 1; return K_OS_POLL_READY; }
-        if (!k_reactor_submit_cancel_wait(&st->rop, g_k_cancel_wake_pipe[0])) {
-            *(int32_t *)result = 0;
-            return K_OS_POLL_READY;
-        }
-        if (g_k_cancel_flag) {
-            k_reactor_cancel(&st->rop, 1);
-            *(int32_t *)result = 1;
-            return K_OS_POLL_READY;
-        }
+        if (!k_reactor_submit_cancel_wait(&st->rop, g_k_cancel_wake_pipe[0])) { *(int32_t *)result = 0; return K_OS_POLL_READY; }
+        if (g_k_cancel_flag) { k_reactor_cancel(&st->rop, 1); *(int32_t *)result = 1; return K_OS_POLL_READY; }
         return K_OS_POLL_PENDING;
     }
     int rs = k_reactor_status(&st->rop);
     if (g_k_cancel_flag) { *(int32_t *)result = 1; return K_OS_POLL_READY; }
     if (rs == 4) return K_OS_POLL_ERROR;
-    if (rs != 0) {
-        /* Spurious wake before g_k_cancel_flag set: re-register cleanly. */
-        if (!k_reactor_submit_cancel_wait(&st->rop, g_k_cancel_wake_pipe[0])) {
-            *(int32_t *)result = 0;
-            return K_OS_POLL_READY;
-        }
-    }
+    if (rs != 0 && !k_reactor_submit_cancel_wait(&st->rop, g_k_cancel_wake_pipe[0])) { *(int32_t *)result = 0; return K_OS_POLL_READY; }
     return K_OS_POLL_PENDING;
 }
 static void k_os_cancel_wait_cancel(void *frame) {
@@ -24889,16 +24850,9 @@ K_API uint8_t k_term_enable_raw(void) {
                     ~(DWORD)(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_QUICK_EDIT_MODE);
     DWORD out_mode = k_term_win_out_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
     if (!SetConsoleMode(k_term_win_in, in_mode)) return 0;
-    if (!SetConsoleMode(k_term_win_out, out_mode)) {
-        SetConsoleMode(k_term_win_in, k_term_win_in_mode);
-        return 0;
-    }
+    if (!SetConsoleMode(k_term_win_out, out_mode)) { SetConsoleMode(k_term_win_in, k_term_win_in_mode); return 0; }
     k_term_win_cp = GetConsoleOutputCP();
-    if (!k_term_win_cp || !SetConsoleOutputCP(CP_UTF8)) {
-        SetConsoleMode(k_term_win_out, k_term_win_out_mode);
-        SetConsoleMode(k_term_win_in, k_term_win_in_mode);
-        return 0;
-    }
+    if (!k_term_win_cp || !SetConsoleOutputCP(CP_UTF8)) { SetConsoleMode(k_term_win_out, k_term_win_out_mode); SetConsoleMode(k_term_win_in, k_term_win_in_mode); return 0; }
     k_term_raw_w = -1;
     k_term_raw_h = -1;
     int32_t w = 0, h = 0;
