@@ -12,8 +12,8 @@ var log_sum = 0.0;
 var wins = 0;
 var cases = 0;
 let B = 2000;
-let MAX_BUILDS = 51;
-// Two rotations of 29 candidates are the longest schedule for counts 1..51.
+let MAX_BUILDS = 52;
+// Two rotations of 29 candidates are the longest schedule for counts 1..52.
 let MAX_ROUNDS = 58;
 var resampled_logs: f64[B] = [0.0; B];
 var seed:           u64    = 3419;
@@ -39,12 +39,12 @@ fn select_focus(focus: const u8[:]) {
     else if focus.len > 0 { selected.append(focus); }
 }
 
-fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64, focus: const u8[:]) {
+fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], staged: bool, list_count: i64, focus: const u8[:], local_graph: bool = false) {
     let paths = [mac, linux, windows];
     // A preselected workload uses the original expanded roster, without a focus override.
     let single = selected.len > 0;
     let case_count = if single || staged || focus.len > 0 || list_count > 5 { 1 } else { PLATFORM_CASES };
-    let count = if staged { 51 }
+    let count = if local_graph { 52 } else if staged { 51 }
                 else if focus == "lru" { 34 }
                 else if focus == "words-step" { 12 }
                 else if focus == "words" { 9 }
@@ -65,12 +65,17 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
     extended = true;
     matched_linux = true;
     var hashes: u8[>..] = [];
+    var local_blocking = false;
     for p in 3 {
         platform = p;
         cases = 0;
         seed = 3419;
         var input: u8[>..] = [];
-        if !read_file(paths[p], input) { exit(2); }
+        if local_graph {
+            let blocking = read_local_graph(paths[p], input);
+            if p == 0 { local_blocking = blocking; }
+            else if blocking != local_blocking { print("mixed wait modes"); exit(2); }
+        } else if !read_file(paths[p], input) { exit(2); }
         var digest: u8[>..] = [];
         sh_sha256_hex(input[..], digest);
         if digest.len != 64 { exit(2); }
@@ -85,7 +90,7 @@ fn platform_check(mac: const u8[:], linux: const u8[:], windows: const u8[:], st
         // check() consumes exactly rounds * roster.len rows for the selected case.
         // The final cursor and case count reject extra rows and unknown names.
         require_row((single || lines.len == line_count) && lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
-        let end = linux_medium(lines, true, false, false, if staged { 51 } else { 14 }, true, focus == "push-write", list_count, focus);
+        let end = linux_medium(lines, true, false, false, if staged { count } else { 14 }, true, focus == "push-write", list_count, focus);
         require_row(end + 1 == lines.len && lines[end].len == 0 && cases == case_count, end);
     }
     report_platforms(case_count);
@@ -145,10 +150,12 @@ fn sample_index(n: i64) -> i64 {
     return (seed % n as u64) as i64;
 }
 
+// Keep legacy replay exit codes. The directory-based graph report reserves 1 for a performance failure.
+var graph_directory = false;
 fn require_row(ok: bool, line: i64) {
     if !ok {
         print("invalid measurement at line ", line);
-        exit(1);
+        exit(if graph_directory { 2 } else { 1 });
     }
 }
 
@@ -333,6 +340,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     require_row(count <= MAX_BUILDS && batch_rounds <= MAX_ROUNDS, start + 1);
     var times:     f64[MAX_ROUNDS * RETEST_BATCHES][MAX_BUILDS] = [[0.0; MAX_ROUNDS * RETEST_BATCHES]; MAX_BUILDS];
     var positions: i64[MAX_BUILDS][MAX_BUILDS] = [[0; MAX_BUILDS]; MAX_BUILDS];
+    var first_order: i64[MAX_BUILDS] = [0; MAX_BUILDS];
     var pos = start;
     for round_no in rounds {
         var seen: bool[MAX_BUILDS] = [false; MAX_BUILDS];
@@ -346,6 +354,10 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
             var id = 0;
             while id < count && row[4] != names[id] { id++; }
             require_row(id < count && !seen[id], pos);
+            if workload == "graph" && count == 52 {
+                if round_no == 0 { first_order[slot] = id; }
+                else { require_row(first_order[(round_no + slot) % count] == id, pos); }
+            }
             seen[id] = true;
             // Every complete rotation visits every position exactly once.
             require_row(positions[id][slot] == round_no / count, pos);
@@ -409,7 +421,7 @@ fn check(lines: (const u8[:])[:], start: i64, workload: u8[:], size: u8[:],
     let ratio = best_rust / best_k;
     require_row(is_finite(ratio) && ratio > 0.0, pos);
     if platform >= 0 {
-        if retesting {
+        if retesting || graph_directory {
             let systems = ["macos", "linux", "windows"];
             print(systems[platform], ", rounds ", rounds, ", ", names[best_k_id], ", ", best_k,
                   ", ", names[best_rust_id], ", ", best_rust, ", ", ratio, ", ", samples[49], ", ", samples[1949]);
@@ -527,6 +539,12 @@ fn main() {
         matrix_check(argv[2], argv[3], argv[4]); return;
     }
     if argv.len == 3 && argv[1] == "--history" { history(argv[2][..]); return; }
+    if argv.len == 5 && (argv[1] == "--graph-local-platforms" || argv[1] == "--graph-local-best" || argv[1] == "--graph-local-baseline") {
+        if argv[1] == "--graph-local-platforms" { fixed_candidate.append("K/row64.k"); }
+        if argv[1] == "--graph-local-baseline" { fixed_candidate.append("K/graph_slice.k"); }
+        platform_check(argv[2][..], argv[3][..], argv[4][..], true, 5, "", true);
+        return;
+    }
     if argv.len == 6 && argv[1] == "--case-platforms" {
         if argv[2].len == 0 { exit(2); }
         selected.append(argv[2][..]);
@@ -628,13 +646,14 @@ fn main() {
     select_focus(focus);
     let grouped_write = argv.len == 3 && argv[2] == "--push-write";
     if grouped_write { selected.append("push"); }
-    let staged = argv.len == 3 && argv[2] == "--graph-stage";
+    let local_graph = argv.len == 3 && argv[2] == "--graph-local";
+    let staged = local_graph || (argv.len == 3 && argv[2] == "--graph-stage");
     if staged { selected.append("graph"); }
     let profile = argv.len == 3 || selected.len > 0;
     let legacy = profile && argv[2] == "--portable-frontier";
     let rows = profile && argv[2] == "--portable-rows";
     let first = profile && argv[2] == "--portable-first";
-    let graph_count = if staged { 51 } else if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
+    let graph_count = if local_graph { 52 } else if staged { 51 } else if legacy { 11 } else if rows { 12 } else if first { 13 } else { 14 };
     let portable = legacy || rows || first || (profile && argv[2] == "--portable");
     let expanded = staged || (profile && argv[2] == "--linux-ffd7a64");
     matched_linux = focus.len > 0 || list_count > 5 || grouped_write || expanded || portable || (profile && argv[2] == "--linux-00b6430");
@@ -642,7 +661,7 @@ fn main() {
     extended = linux_run || packed || (argv.len == 3 && argv[2] == "--extended");
     if argv.len != 2 && !extended { exit(2); }
     var input: u8[>..] = [];
-    if !read_file(argv[1], input) { exit(2); }
+    if local_graph { read_local_graph(argv[1], input); } else if !read_file(argv[1], input) { exit(2); }
     let lines = split(input[..], '\n');
     require_row(lines[0] == "case,N,round,slot,variant,ms,sha256", 1);
     let pos = if linux_run { linux_medium(lines, matched_linux, portable, false, graph_count, expanded, grouped_write, list_count, focus) } else { mac_runs(lines, packed) };
@@ -726,4 +745,18 @@ fn mac_runs(lines: (const u8[:])[:], packed: bool) -> i64 {
         orbits,
         "a209785651d3f855b56ffcac6bce1eda49dff67124f34418aedd4ddb91c384c8");
     return pos;
+}
+
+fn read_local_graph(dir: const u8[:], data: u8[>..]&) -> bool {
+    graph_directory = true;
+    var inputs: u8[>..] = [];
+    matrix_read(dir, "inputs.csv", inputs);
+    var digest: u8[>..] = [];
+    sh_sha256_hex(inputs[..], digest);
+    if digest[..] != "125f992742c9e110475b23685ecdd21b880ef39f515adb81f8000442146fbf2f" {
+        print("graph input mismatch");
+        exit(2);
+    }
+    matrix_read(dir, "partial.csv", data);
+    return matrix_blocking(dir);
 }

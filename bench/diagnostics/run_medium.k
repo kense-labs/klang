@@ -78,7 +78,7 @@ fn prepare(file: const u8[:], size: const u8[:], is_k: bool) {
     let arena = file == "sexp_arena_roots.rs";
     let boxed = file == "sexp_box_roots.rs";
     let original = if arena { "sexp_arena.rs" } else if boxed { "sexp_box.rs" } else { file };
-    var src = path(if is_k { "bench/klang" } else { "bench/rust" }, original);
+    var src = path(if is_k && file == "row64.k" { "verification/graph-slice/locals" } else if is_k { "bench/klang" } else { "bench/rust" }, original);
     if !is_k && !file_exists(src[..]) && extras.len > 0 {
         src = path(extras[..], file);
     }
@@ -269,13 +269,14 @@ fn main() {
     windows = host_os(hos) && hos[..] == "windows";
     let a = args();
     if a.len < 3 {
-        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--matrix RUST_DIR | --full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --push-split RUST_DIR | --push-block RUST_DIR | --push-matched RUST_DIR | --words-step RUST_DIR | --words-pair RUST_DIR | --bintrees-bottom RUST_DIR | --tree-leaf RUST_DIR | --lru-window RUST_DIR | --graph-stage RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots | --sexp-matched | --respond-reuse | --records-layout] [--only CASE] [--check-only] [--blocking]");
+        fail("usage: run_medium NEW_ABSOLUTE_DIR K", "[--matrix RUST_DIR | --full RUST_DIR | --linux-ffd7a64 RUST_DIR | --push-write RUST_DIR | --push-split RUST_DIR | --push-block RUST_DIR | --push-matched RUST_DIR | --words-step RUST_DIR | --words-pair RUST_DIR | --bintrees-bottom RUST_DIR | --tree-leaf RUST_DIR | --lru-window RUST_DIR | --graph-stage RUST_DIR | --graph-local RUST_DIR | --strlist-borrow | --strlist-offsets | --calc-table | --scene-update | --sexp-roots | --sexp-matched | --respond-reuse | --records-layout] [--only CASE] [--check-only] [--blocking]");
     }
     work.append(a[1][..]);
     compiler.append(a[2][..]);
     var expanded = false;
     var grouped_write = false;
     var staged = false;
+    var local_graph = false;
     var list_count = 5;
     var focus: u8[>..] = [];
     var check_only = false;
@@ -301,7 +302,7 @@ fn main() {
             only.append(a[i][..]);
         } else if (a[i][..] == "--matrix" || a[i][..] == "--full" || a[i][..] == "--linux-ffd7a64" ||
                    a[i][..] == "--push-write" || a[i][..] == "--push-split" || a[i][..] == "--push-block" || a[i][..] == "--push-matched" ||
-                   a[i][..] == "--words-step" || a[i][..] == "--words-pair" || a[i][..] == "--bintrees-bottom" || a[i][..] == "--tree-leaf" || a[i][..] == "--lru-window" || a[i][..] == "--graph-stage") &&
+                   a[i][..] == "--words-step" || a[i][..] == "--words-pair" || a[i][..] == "--bintrees-bottom" || a[i][..] == "--tree-leaf" || a[i][..] == "--lru-window" || a[i][..] == "--graph-stage" || a[i][..] == "--graph-local") &&
                   focus.len == 0 && list_count == 5 && extras.len == 0 && i + 1 < a.len && is_dir(a[i + 1][..]) {
             if a[i][..] == "--push-split" { focus.append("push"); }
             if a[i][..] == "--push-block" { focus.append("push-block"); }
@@ -313,7 +314,8 @@ fn main() {
             if a[i][..] == "--words-step" { focus.append("words-step"); }
             matrix = a[i][..] == "--matrix";
             grouped_write = a[i][..] == "--push-write";
-            staged = a[i][..] == "--graph-stage";
+            local_graph = a[i][..] == "--graph-local";
+            staged = local_graph || a[i][..] == "--graph-stage";
             expanded = staged || a[i][..] == "--linux-ffd7a64";
             i++;
             extras.append(a[i][..]);
@@ -338,6 +340,7 @@ fn main() {
                    else if focus[..] == "push-matched" { "bench/diagnostics/push-matched-inputs.csv" }
                    else if focus[..] == "push" { "bench/diagnostics/push-split-inputs.csv" }
                    else if grouped_write { "bench/diagnostics/push-write-inputs.csv" }
+                   else if local_graph { "bench/diagnostics/graph-local-inputs.csv" }
                    else if staged { "bench/diagnostics/graph-stage-inputs.csv" }
                    else if expanded { "bench/diagnostics/linux-inputs-ffd7a64.csv" }
                    else { "bench/diagnostics/linux-inputs-00b6430.csv" };
@@ -351,7 +354,7 @@ fn main() {
     let portable = extras.len == 0;
     csv.append("case,N,round,slot,variant,ms,sha256\n");
     while phase < 4 {
-        let n = if matrix { matrix_medium(empty[..]) - 1 } else { linux_medium(empty[..], true, portable, false, if staged { 51 } else { 14 }, expanded,
+        let n = if matrix { matrix_medium(empty[..]) - 1 } else { linux_medium(empty[..], true, portable, false, if local_graph { 52 } else if staged { 51 } else { 14 }, expanded,
                              grouped_write, list_count, focus[..]) - 1 };
         if matrix {
             if n != (if phase == 3 { MATRIX_ROWS } else { MATRIX_BUILDS }) { fail("invalid matrix", "count"); }

@@ -355,3 +355,7 @@ extra=verification/sexp-matched/retest
 ```
 
 该命令只分析指定项。它核对原清单摘要，从原清单提取对应的程序并核对六份复测清单，拒绝等待模式混用、整批计时行重复、轮换缺失或输出不符。每个平台合并三批原始耗时后计算中位数。每次重采样都在三批内部各自抽取等量的完整轮次，并重新选择最快的 K 与 Rust。报告给出 2000 次配对重采样的 95% 区间以及平台间跨度。合并结果用于补充分析，仍应报告每批结果，尤其是不同批次的达标结论发生变化时。
+
+## 图遍历的 52 项补测
+
+`--graph-local RUST_DIR` 保留 `--graph-stage` 的 51 个程序，另从 verification/graph-slice/locals 读取 row64.k。使用 [独立输入清单](graph-local-inputs.csv)。需另备同一组外部 Rust 对照，仓库中只提供其摘要。按[补测说明](../../verification/graph-52/README.md)重放。新选项的检查器接收包含 inputs.csv、partial.csv 和可选 wait-mode.txt 的目录。旧选项仍接收原始 CSV 路径。

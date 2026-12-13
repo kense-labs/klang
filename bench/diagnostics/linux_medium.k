@@ -62,12 +62,13 @@ fn linux_medium(lines: (const u8[:])[:], matched: bool, portable: bool, output_o
             "K/graph.k K/graph_csr.k fat/graph_nested.rs thin/graph_nested.rs fat/graph_csr.rs thin/graph_csr.rs fat/graph_arena.rs thin/graph_arena.rs"
         };
     var staged_names: u8[>..] = [];
-    if graph_count == 51 {
+    if graph_count == 51 || graph_count == 52 {
         staged_names.append(graph_names);
         staged_names.append(" K/graph_slice.k K/graph_stage.k K/graph_mixed.k");
+        if graph_count == 52 { staged_names.append(" K/row64.k"); }
     }
     pos = check(lines, pos, "graph", "500000",
-        if graph_count == 51 { staged_names[..] } else { graph_names },
+        if graph_count == 51 || graph_count == 52 { staged_names[..] } else { graph_names },
         "06b3555337d0a1ac1923cc01e3a523a19a4df374565435fb001f9f44dc225f9c");
     pos = check(lines, pos, "words", "4000000",
         if focus == "matrix" || focus == "words-step" {
