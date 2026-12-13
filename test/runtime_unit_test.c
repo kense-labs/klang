@@ -2875,13 +2875,15 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         /* Non-local IP fails bind cleanly (hits bind failure cleanup on POSIX & Win32) */
         int64_t bad_u = k_net_bind_udp(sl_of("192.0.2.1"), 0);
         if (bad_u > 0) k_net_close(bad_u);
-        /* IPv6 loopback UDP + local_addr format */
+        /* IPv6 loopback UDP + local_addr format + negative max recvfrom */
         int64_t u6 = k_net_bind_udp(sl_of("::1"), 0);
         if (u6 > 0) {
-            TestBuf hb;
+            TestBuf hb, ob;
             k_rref hr = tb_reset(&hb);
+            k_rref orr = tb_reset(&ob);
             int32_t hp = 0;
             chk(k_net_local_addr(u6, hr, &hp) == 1 && hp > 0, "udp ipv6 local_addr");
+            chk(k_net_recvfrom(u6, orr, -1, hr, &hp, 0) == -1, "udp recvfrom neg max");
             k_net_close(u6);
         }
     }
@@ -2936,22 +2938,22 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         char r1 = 0;
         chk(read(sp[0], &r1, 1) == 1, "reactor drain r1");
 
-        /* Batch overflow (>64 concurrent waiters with wakers on 1 fd -> re-arm ONESHOT) */
-        k_reactor_op batch_ops[72];
+        /* Batch overflow (>K_RBATCH_CAP=256 concurrent waiters with wakers on 1 fd -> re-arm ONESHOT) */
+        k_reactor_op batch_ops[264];
         memset(batch_ops, 0, sizeof batch_ops);
-        for (int i = 0; i < 72; i++) {
+        for (int i = 0; i < 264; i++) {
             chk(k_reactor_submit(&batch_ops[i], sp[0], 1, 0) == 1, "batch submit");
             (void)k_reactor_arm(&batch_ops[i], &dw);
         }
         chk(write(sp[1], &b1, 1) == 1, "batch wake");
         t0 = k_os_clock_ns();
         int done_n = 0;
-        while (done_n < 72 && k_os_clock_ns() - t0 < 3000000000LL) {
+        while (done_n < 264 && k_os_clock_ns() - t0 < 3000000000LL) {
             done_n = 0;
-            for (int i = 0; i < 72; i++) if (k_reactor_status(&batch_ops[i]) != 0) done_n++;
-            if (done_n < 72) k_os_sleep_ms(1);
+            for (int i = 0; i < 264; i++) if (k_reactor_status(&batch_ops[i]) != 0) done_n++;
+            if (done_n < 264) k_os_sleep_ms(1);
         }
-        chk(done_n == 72, "batch all 72 woken");
+        chk(done_n == 264, "batch all 264 woken");
         chk(read(sp[0], &r1, 1) == 1, "batch drain r1");
         close(sp[0]);
         close(sp[1]);
@@ -2974,6 +2976,13 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         chk(k_reactor_submit_cancel_wait(&cw1, g_k_cancel_wake_pipe[0]) == 1, "cw1 submit");
         chk(k_reactor_submit_cancel_wait(&cw2, g_k_cancel_wake_pipe[0]) == 1, "cw2 submit");
         k_reactor_cancel(&cw1, 1); /* cw1 is tail behind cw2 -> walks cancel_next */
+        /* Trigger cancel_pending && cancel_head immediate wait_ns=0 wakeup path */
+        pthread_mutex_lock(&g_k_reactor.mu);
+        g_k_reactor.cancel_pending = 1;
+        k_reactor_wake_locked();
+        pthread_mutex_unlock(&g_k_reactor.mu);
+        t0 = k_os_clock_ns();
+        while (k_reactor_status(&cw2) == 0 && k_os_clock_ns() - t0 < 2000000000LL) k_os_sleep_ms(1);
         k_reactor_cancel(&cw2, 1);
 
         /* Spurious wake re-registration in k_os_cancel_wait_poll */
@@ -3023,6 +3032,18 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         if (p2 == K_OS_POLL_READY && ar2 > 0) k_net_close(ar2);
         ft1->finish(ft1->frame, 0, true);
         ft2->finish(ft2->frame, 0, true);
+
+        /* k_net_poll_task_poll rs==4 (K_OS_POLL_ERROR) path */
+        uint64_t pt_tok = k_net_poll_task_open(lfd, 1, 5000);
+        chk(pt_tok != 0, "poll_task_open");
+        k_os_foreign_task *ptf = (k_os_foreign_task *)(uintptr_t)pt_tok;
+        int32_t pt_res = 0;
+        chk(ptf->poll(ptf->frame, &pt_res) == K_OS_POLL_PENDING, "poll_task pending");
+        k_net_poll_task *pst = (k_net_poll_task *)ptf->frame;
+        k_reactor_cancel(&pst->rop, 1);
+        chk(ptf->poll(ptf->frame, &pt_res) == K_OS_POLL_ERROR, "poll_task rs==4 err");
+        ptf->finish(ptf->frame, 0, true);
+
         k_net_close(cfd);
         k_net_close(lfd);
     }
@@ -3087,26 +3108,42 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
         k_net_cancelable_free(cr2);
         k_net_raw_close(lraw);
 
-        /* Win32 UDP sendto bad host + invalid handle net ops */
+        /* Win32 UDP sendto bad host + UDP handle passed to TCP-only net ops + invalid handle net ops */
         int64_t uh = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        TestBuf rb;
+        k_rref rr = tb_reset(&rb);
         if (uh > 0) {
             chk(k_net_sendto(uh, sl_of("x"), sl_of("nonexistent.invalid"), 9999) == -1, "win sendto bad host");
+            chk(k_net_read(uh, rr, 8) == -1, "win read on udp");
+            chk(k_net_write(uh, sl_of("x")) == -1, "win write on udp");
+            chk(k_net_poll_read(uh, 0) == -1, "win poll_read on udp");
             k_net_close(uh);
         }
         chk(k_net_local_port(999999) == -1, "win local_port bad");
-        TestBuf rb;
-        k_rref rr = tb_reset(&rb);
         chk(k_net_read(999999, rr, 8) == -1, "win read bad");
         chk(k_net_write(999999, sl_of("x")) == -1, "win write bad");
         chk(k_net_poll_read(999999, 0) == -1, "win poll_read bad");
 
-        /* Win32 cancel_wait_poll done=1 path */
+        /* Win32 k_os_timer_poll cancelled + k_os_timer_arm cancelled paths */
+        {
+            uint64_t ttok = k_os_timer_open(5000);
+            chk(ttok != 0, "win timer_open");
+            k_os_foreign_task *tft = (k_os_foreign_task *)(uintptr_t)ttok;
+            int32_t tres = 0;
+            tft->request_cancel(tft->frame);
+            chk(tft->poll(tft->frame, &tres) == K_OS_POLL_ERROR, "win timer cancelled poll");
+            chk(!tft->arm(tft->frame, NULL), "win timer cancelled arm");
+            tft->finish(tft->frame, 0, false);
+        }
+
+        /* Win32 cancel_wait_poll done=1 + cancel_flag=1 path */
         uint64_t wcw = k_os_cancel_wait_open();
         chk(wcw != 0, "win cancel_wait_open");
         k_os_foreign_task *wft = (k_os_foreign_task *)(uintptr_t)wcw;
         int32_t wres = 0;
         chk(wft->poll(wft->frame, &wres) == K_OS_POLL_PENDING, "win cw pending");
         k_win_cancel_wait_task *wst = (k_win_cancel_wait_task *)wft->frame;
+        InterlockedExchange(&g_k_win_cancel_flag, 1);
         if (g_k_win_cancel_ev) SetEvent(g_k_win_cancel_ev);
         for (int wi = 0; wi < 200; wi++) {
             EnterCriticalSection(&wst->mu);
@@ -3115,7 +3152,8 @@ static void test_runtime_reactor_and_net_edge_cov(void) {
             if (is_done) break;
             Sleep(5);
         }
-        chk(wft->poll(wft->frame, &wres) == K_OS_POLL_READY, "win cw ready");
+        InterlockedExchange(&g_k_win_cancel_flag, 0);
+        chk(wft->poll(wft->frame, &wres) == K_OS_POLL_READY && wres == 1, "win cw ready");
         wft->finish(wft->frame, 0, true);
         if (g_k_win_cancel_ev) ResetEvent(g_k_win_cancel_ev);
     }
