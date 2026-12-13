@@ -18,10 +18,10 @@ fn msbfs(srcs: Vertex[4], start: EdgeEnd[>..]&) -> i64 {
     let nv = seen.len;
     assert(nv == V);
     assert(start.len > nv);
-    var cur: u8[>..] = [];
-    var nxt: u8[>..] = [];
-    for v in nv { cur.push(0); }
-    for v in nv { nxt.push(0); }
+    var cur: u8[>..<] = [];
+    var nxt: u8[>..<] = [];
+    cur.resize(nv, 0);
+    nxt.resize(nv, 0);
     assert(cur.len == nv && nxt.len == nv);
     var q: Vertex[>..<] = [];
     var qn: Vertex[>..<] = [];
@@ -40,32 +40,38 @@ fn msbfs(srcs: Vertex[4], start: EdgeEnd[>..]&) -> i64 {
     var active = q.len;
     var cur_bits = SOURCES;
     var dense = false;
+    // Hoist fixed-length slices once so byte stores do not force global header reloads.
+    let seen_s = seen[..];
+    let cur_s = cur[..];
+    let nxt_s = nxt[..];
+    let out_s = out[..];
+    let start_s = start[..];
 
     while active > 0 {
         total += cur_bits * depth;
         if !dense && active <= nv / 8 {
             qn.clear();
-            var next_bits = 0;
+            var next_bits: u32 = 0;
             for u in q {
-                let m = cur[u];
-                cur[u] = 0;
-                for w in out[start[u]..start[u as i64 + 1]] {
-                    let s = seen[w];
+                let m = cur_s[u];
+                cur_s[u] = 0;
+                for w in out_s[start_s[u]..start_s[u as i64 + 1]] {
+                    let s = seen_s[w];
                     let add = m & (s ^ 15);
                     if add != 0 {
-                        if nxt[w] == 0 {
+                        if nxt_s[w] == 0 {
                             qn.push(w);
                         }
-                        seen[w] = s | add;
-                        nxt[w] |= add;
+                        seen_s[w] = s | add;
+                        nxt_s[w] |= add;
                     }
                 }
             }
             q.clear();
             for w in qn {
-                let m = nxt[w];
-                cur[w] = m;
-                nxt[w] = 0;
+                let m = nxt_s[w];
+                cur_s[w] = m;
+                nxt_s[w] = 0;
                 next_bits += (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
                 q.push(w);
             }
@@ -77,23 +83,23 @@ fn msbfs(srcs: Vertex[4], start: EdgeEnd[>..]&) -> i64 {
         } else {
             var pos: u32 = 0;
             for u in nv {
-                let m = cur[u];
-                let hi = start[u + 1];
+                let m = cur_s[u];
+                let hi = start_s[u + 1];
                 if m != 0 {
-                    for w in out[pos..hi] {
-                        nxt[w] |= m;
+                    for w in out_s[pos..hi] {
+                        nxt_s[w] |= m;
                     }
                 }
                 pos = hi;
             }
-            var next_active = 0;
-            var next_bits = 0;
+            var next_active: u32 = 0;
+            var next_bits: u32 = 0;
             for v in nv {
-                let s = seen[v];
-                let add = nxt[v] & (s ^ 15);
-                nxt[v] = 0;
-                cur[v] = add;
-                seen[v] = s | add;
+                let s = seen_s[v];
+                let add = nxt_s[v] & (s ^ 15);
+                nxt_s[v] = 0;
+                cur_s[v] = add;
+                seen_s[v] = s | add;
                 next_bits += (add & 1) + ((add >> 1) & 1) + ((add >> 2) & 1) + ((add >> 3) & 1);
                 next_active += if add != 0 { 1 } else { 0 };
             }
@@ -103,7 +109,7 @@ fn msbfs(srcs: Vertex[4], start: EdgeEnd[>..]&) -> i64 {
                 q.clear();
                 if active > 0 {
                     for v in nv {
-                        if cur[v] != 0 {
+                        if cur_s[v] != 0 {
                             q.push(v as Vertex);
                         }
                     }
@@ -124,17 +130,19 @@ fn main() {
     let no_edges: EdgeEnd = 0;
     var start: EdgeEnd[>..] = [];
     for v in V + 1 { start.push(no_edges); }
+    let start_s = start[..];
+    let out_s = out[..];
     let initial: u64 = 12345;
     var r = initial;
     for e in ne {
         r = xs_next(r);
         let row = xs_mod(r, V) + 1;
-        start[row] = start[row] + 1;
+        start_s[row] = start_s[row] + 1;
     }
     var offset: u32 = 0;
     for row in 1..V + 1 {
-        let size = start[row];
-        start[row] = offset;
+        let size = start_s[row];
+        start_s[row] = offset;
         offset += size;
     }
     assert(offset == ne);
@@ -142,9 +150,9 @@ fn main() {
     for e in ne {
         r = xs_next(r);
         let row = xs_mod(r, V) + 1;
-        let pos = start[row];
-        out[pos] = xs_mod(r >> 24, V) as Vertex;
-        start[row] = pos + 1;
+        let pos = start_s[row];
+        out_s[pos] = xs_mod(r >> 24, V) as Vertex;
+        start_s[row] = pos + 1;
     }
     var srcs: Vertex[4] = [zero; 4];
     var seed: u64 = 999;

@@ -32,11 +32,12 @@ fn main() {
     var u: f32[B] = [0.0; B];
     var v: f32[B] = [0.0; B];
     var w: f32[B] = [0.0; B];
+    var total = 0;
     var base = 0;
-    while base < ps.len {
-        let n = if ps.len - base < B { ps.len - base } else { B };
-        for i in n {
-            let p = ps[base+i];
+    while base + B <= ps.len {
+        let tile = ps[base..base + B];
+        for i in B {
+            let p = tile[i];
             x[i] = p.px;
             y[i] = p.pyz.x;
             z[i] = p.pyz.y;
@@ -44,46 +45,57 @@ fn main() {
             v[i] = p.vyz.x;
             w[i] = p.vyz.y;
         }
-        if n == B {
-            for s in STEPS {
-                for i in B {
-                    v[i] -= 0.0625;
-                    x[i] += u[i];
-                    y[i] += v[i];
-                    z[i] += w[i];
-                    let bounce = y[i] < 0.0;
-                    y[i] = abs(y[i]);
-                    let vi = v[i];
-                    let nv = if bounce { vi * (-0.5) } else { vi };
-                    v[i] = nv;
-                }
+        for s in STEPS {
+            for i in B {
+                v[i] -= 0.0625;
+                x[i] += u[i];
+                y[i] += v[i];
+                z[i] += w[i];
+                let bounce = y[i] < 0.0;
+                y[i] = abs(y[i]);
+                let vi = v[i];
+                let nv = if bounce { vi * (-0.5) } else { vi };
+                v[i] = nv;
             }
-        } else {
-            for s in STEPS {
-                for i in n {
-                    v[i] -= 0.0625;
-                    x[i] += u[i];
-                    y[i] += v[i];
-                    z[i] += w[i];
-                    let bounce = y[i] < 0.0;
-                    y[i] = abs(y[i]);
-                    let vi = v[i];
-                    let nv = if bounce { vi * (-0.5) } else { vi };
-                    v[i] = nv;
-                }
+        }
+        for i in B {
+            tile[i].px = x[i];
+            tile[i].pyz = float2 { y[i], z[i] };
+            tile[i].vyz.x = v[i];
+            total += (x[i] * 16.0) as i64 + (y[i] * 16.0) as i64 + (z[i] * 16.0) as i64;
+        }
+        base += B;
+    }
+    if base < ps.len {
+        let n = ps.len - base;
+        for i in n {
+            let p = ps[base + i];
+            x[i] = p.px;
+            y[i] = p.pyz.x;
+            z[i] = p.pyz.y;
+            u[i] = p.vx;
+            v[i] = p.vyz.x;
+            w[i] = p.vyz.y;
+        }
+        for s in STEPS {
+            for i in n {
+                v[i] -= 0.0625;
+                x[i] += u[i];
+                y[i] += v[i];
+                z[i] += w[i];
+                let bounce = y[i] < 0.0;
+                y[i] = abs(y[i]);
+                let vi = v[i];
+                let nv = if bounce { vi * (-0.5) } else { vi };
+                v[i] = nv;
             }
         }
         for i in n {
-            ps[base+i].px = x[i];
-            ps[base+i].pyz = float2 { y[i], z[i] };
-            ps[base+i].vyz.x = v[i];
+            ps[base + i].px = x[i];
+            ps[base + i].pyz = float2 { y[i], z[i] };
+            ps[base + i].vyz.x = v[i];
+            total += (x[i] * 16.0) as i64 + (y[i] * 16.0) as i64 + (z[i] * 16.0) as i64;
         }
-        base += n;
-    }
-    var total = 0;
-    for &p in ps {
-        total += (p.px * 16.0) as i64 + (p.pyz.x * 16.0) as i64
-               + (p.pyz.y * 16.0) as i64;
     }
     print(ps.len);
     print(total);
