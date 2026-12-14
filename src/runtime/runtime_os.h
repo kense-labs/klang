@@ -8061,10 +8061,10 @@ K_API int64_t k_net_read(int64_t handle, k_rref out, int64_t max) {
             }
         } else {
             for (;;) {
-                if (k_win_wait_fd(e.sock, 0, e.read_ms) <= 0) { res = -1; break; }
                 int n = g_ws.recv_fn(e.sock, (char *)buf, (int)max, 0);
                 if (n > 0) { k_bld_append(out, buf, (int64_t)n); res = (int64_t)n; break; }
-                if (n == 0 || !g_ws.getlasterror_fn || g_ws.getlasterror_fn() != K_WSA_EWOULDBLOCK) { res = (n == 0) ? 0 : -1; break; }
+                if (n == 0 || !g_ws.getlasterror_fn || g_ws.getlasterror_fn() != K_WSA_EWOULDBLOCK ||
+                    k_win_wait_fd(e.sock, 0, e.read_ms) <= 0) { res = (n == 0) ? 0 : -1; break; }
             }
         }
     }
@@ -8102,10 +8102,10 @@ K_API int64_t k_net_write(int64_t handle, sl_u8 data) {
         }
     } else {
         while (off < data.len) {
-            if (k_win_wait_fd(e.sock, 1, e.write_ms) <= 0) { off = -1; break; }
             int n = g_ws.send_fn(e.sock, (const char *)(data.data + off), (int)(data.len - off), 0);
             if (n > 0) off += (int64_t)n;
-            else if (!g_ws.getlasterror_fn || g_ws.getlasterror_fn() != K_WSA_EWOULDBLOCK) { off = -1; break; }
+            else if (!g_ws.getlasterror_fn || g_ws.getlasterror_fn() != K_WSA_EWOULDBLOCK ||
+                     k_win_wait_fd(e.sock, 1, e.write_ms) <= 0) { off = -1; break; }
         }
     }
     k_win_net_release(handle);
