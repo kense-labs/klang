@@ -2067,9 +2067,9 @@ static void test_runtime_win32(void) {
         chk(c0 > 0 && s0 > 0, "win loopback pair");
         rb = tb_reset(&tb);
         chk(k_net_read_some(s0, rb, 16) == -2, "win read_some wouldblock");
-        g_ws.closesocket_fn(g_win_net[s0 - 1].sock);
+        g_ws.closesocket_fn(g_win_net[(s0 & 0x1FFFF) - 1].sock);
         chk(k_net_write_some(s0, sl_of("x")) == -1, "win write_some bad sock");
-        g_win_net[s0 - 1].kind = 0;
+        g_win_net[(s0 & 0x1FFFF) - 1].kind = 0;
         k_net_close(c0);
 
         /* Async accept: ev fail, timeout 0, cancel before poll, thr fail, direct cancelled & undelivered */
@@ -4091,8 +4091,17 @@ static void test_runtime_v080_cov(void) {
         chk(k_net_local_port(sfd) == -1, "v080 win stale net handle");
         chk(k_net_read_some(sfd, rref, 16) == -1, "v080 win stale read_some");
         k_net_close(sfd);
+        /* Deferred close while a ref is held: covers k_net_close kick_sock + k_win_net_release close */
+        k_win_net_entry held_e;
+        chk(k_win_net_lookup(cfd, &held_e) == 1, "v080 win lookup for deferred close");
         k_net_close(cfd);
+        chk(k_net_local_port(cfd) == -1, "v080 win closing handle rejected");
+        k_win_net_release(cfd);
         k_net_close(lfd);
+        /* Invalid UTF-8 path rejected by k_ffi_dlopen (MB_ERR_INVALID_CHARS) */
+        uint8_t bad_utf8[2] = { 0xff, 0xfe };
+        sl_u8 bad_u8 = { bad_utf8, 2 };
+        chk(k_ffi_dlopen(bad_u8) == 0, "v080 win dlopen invalid utf8");
     }
 #endif
 }

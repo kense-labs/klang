@@ -13579,8 +13579,7 @@ R"KRT(static void k_win_net_release(int64_t handle) {
         }
     }
     k_win_spin_unlock(&g_win_net_lock);
-    if (old.kind == 1 && old.pipe_h) CloseHandle(old.pipe_h);
-    else if (old.kind == 2 && g_ws.closesocket_fn) g_ws.closesocket_fn(old.sock);
+    if (old.kind == 1 && old.pipe_h) CloseHandle(old.pipe_h); else if (old.kind == 2 && g_ws.closesocket_fn) g_ws.closesocket_fn(old.sock);
 }
 
 )KRT"
@@ -16557,9 +16556,9 @@ R"KRT(K_API uint64_t k_ffi_dlopen(sl_u8 path) {
     if (!s) { k_ffi_set_dlerr("out of memory"); return 0; }
     if (path.len > 0) memcpy(s, path.data, (size_t)path.len);
     s[path.len] = 0;
-    int wn = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    int wn = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
     wchar_t *wide = wn > 0 ? (wchar_t *)malloc((size_t)wn * sizeof(wchar_t)) : NULL;
-    if (!wide || MultiByteToWideChar(CP_UTF8, 0, s, -1, wide, wn) <= 0) {
+    if (!wide || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, wide, wn) <= 0) {
         free(s); free(wide);
         k_ffi_set_dlerr("invalid UTF-8 library path");
         return 0;
