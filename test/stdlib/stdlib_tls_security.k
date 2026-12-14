@@ -978,10 +978,36 @@ fn main() {
     }
     assert(s_ok && !c_ok);
 
-    // 13b. Write failures during handshake flights (peer closes while oversized cert flight writes).
+    // 13b. Write failures during handshake flights (peer closes while oversized valid DER chain writes)
+    //      plus invalid DER certificate chain rejection in both server and client handshakes.
+    var bad_cert: u8[>..] = [];
+    bad_cert.append(srv_der[..]);
+    bad_cert.push(0);
+    task_scope(
+        srv_once(lfd, bad_cert[..], leaf_key[..], ""),
+        cli_hello_then_close(port),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(!s_ok && c_ok);
+    task_scope(
+        srv_proto_attack(lfd, srv_der[..], leaf_key[..], 7),
+        cli_ku(port, "localhost", ca_der[..], bad_cert[..], leaf_key[..]),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(s_ok && !c_ok);
+
     var big_cert: u8[>..] = [];
     big_cert.append(srv_der[..]);
-    big_cert.resize(2 * 1024 * 1024, 0);
+    big_cert.push(0x30);
+    big_cert.push(0x83);
+    big_cert.push(0x20);
+    big_cert.push(0x00);
+    big_cert.push(0x00);
+    big_cert.resize(big_cert.len + 0x200000, 0);
     task_scope(
         srv_once(lfd, big_cert[..], leaf_key[..], ""),
         cli_hello_then_close(port),

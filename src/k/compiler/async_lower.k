@@ -673,6 +673,7 @@ fn comp_lower_async_fn(fn_id: u32) -> bool {
         }
         let sbase = g_tmp_nodes.len;
         al_push_bind_stmts(fn_id);
+        let bound = (g_tmp_nodes.len - sbase) as i32;
         var si: u32 = 0;
         while si < bn.b {
             g_tmp_nodes.push(g_ast_node_ids[(bn.a + si) as i64]);
@@ -683,6 +684,9 @@ fn comp_lower_async_fn(fn_id: u32) -> bool {
         g_ast_nodes[sblk as i64].a = so;
         g_ast_nodes[sblk as i64].b = sl;
         g_ast_nodes[sblk as i64].c = bn.c;
+        if bn.ebind > 0 {
+            g_ast_nodes[sblk as i64].ebind = bn.ebind + bound;
+        }
         al_reparent(fn_id, stage_id);
     }
 

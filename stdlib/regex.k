@@ -1108,15 +1108,102 @@ enum Frame { Explore { pc: i32, at: i64 }, Restore { slot: i32, old: i64 } }
 // thread to reach the match instruction is the one the match took. Each
 // (instruction, position) pair is explored once at most, which `visited`,
 // the caller's scratch, records.
+// Linear-memory PikeVM capture extractor: O(|prog| * |slots|) memory regardless
+// of match length, preserving exact leftmost-first capture semantics when the
+// bounded backtrack visited bitset would exceed MAX_BACKTRACK_WORDS.
+fn pike_add(prog: const Inst[:], pc0: i32, at: i64, src_caps: const i64[:],
+            seen: i32[:], gen: i32, pcs: i32[>..]&, caps: i64[>..]&,
+            best_caps: i64[:], hit_match: bool&, tmp_caps: i64[:], work: Frame[>..<]&) {
+    let nslots = src_caps.len;
+    for k in nslots { tmp_caps[k] = src_caps[k]; }
+    work.clear();
+    work.push(Frame.Explore { pc: pc0, at: 0 });
+    while work.len > 0 {
+        match work.pop() {
+            Restore r => { tmp_caps[r.slot] = r.old; },
+            Explore x => {
+                var pc = x.pc;
+                loop {
+                    if seen[pc] == gen { break; }
+                    seen[pc] = gen;
+                    match prog[pc] {
+                        Byte _ => {
+                            pcs.push(pc);
+                            caps.append(tmp_caps);
+                            break;
+                        },
+                        Split sp => {
+                            work.push(Frame.Explore { pc: sp.second, at: 0 });
+                            pc = sp.first;
+                        },
+                        Save sv => {
+                            work.push(Frame.Restore { slot: sv.slot, old: tmp_caps[sv.slot] });
+                            tmp_caps[sv.slot] = at;
+                            pc = sv.next;
+                        },
+                        Match => {
+                            hit_match = true;
+                            for k in nslots { best_caps[k] = tmp_caps[k]; }
+                            break;
+                        },
+                    }
+                }
+            },
+        }
+    }
+}
+
+fn pike_captures(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:]) {
+    let prog = re.prog;
+    let sets = re.sets;
+    let nslots = slots.len;
+    fill(slots, -1);
+    var seen: i32[>..] = [];
+    seen.resize(prog.len, 0);
+    var gen:      i32      = 1;
+    var cur_pcs:  i32[>..] = [];
+    var cur_caps: i64[>..] = [];
+    var nxt_pcs:  i32[>..] = [];
+    var nxt_caps: i64[>..] = [];
+    var tmp_caps: i64[>..] = [];
+    tmp_caps.resize(nslots, -1);
+    var work: Frame[>..<] = [];
+    var hit_match = false;
+    pike_add(prog, re.entry, start, slots, seen, gen, cur_pcs, cur_caps, slots, hit_match, tmp_caps, work);
+    var i = start;
+    while i < end && cur_pcs.len > 0 {
+        let ch = text[i];
+        gen += 1;
+        nxt_pcs.clear();
+        nxt_caps.clear();
+        var ti: i64 = 0;
+        while ti < cur_pcs.len {
+            match prog[cur_pcs[ti]] {
+                Byte b => {
+                    if sets[b.set][ch] {
+                        var hm = false;
+                        pike_add(prog, b.next, i + 1, cur_caps[ti * nslots..(ti + 1) * nslots],
+                                 seen, gen, nxt_pcs, nxt_caps, slots, hm, tmp_caps, work);
+                        if hm { break; }
+                    }
+                },
+                _ => {},
+            }
+            ti += 1;
+        }
+        cur_pcs.clear(); cur_pcs.append(nxt_pcs[..]);
+        cur_caps.clear(); cur_caps.append(nxt_caps[..]);
+        i += 1;
+    }
+}
+
 fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visited: u64[>..]&) {
     let prog = re.prog;
     let sets = re.sets;
     let width = end - start + 1;
     let words = (prog.len * width + 63) / 64;
     if words > MAX_BACKTRACK_WORDS {
-        fill(slots, -1);
-        slots[0] = start;
-        slots[1] = end;
+        pike_captures(re, text, start, end, slots);
         return;
     }
     if visited.len < words { visited.resize(words, 0); }

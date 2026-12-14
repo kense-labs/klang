@@ -1592,9 +1592,9 @@ fn cg_emit_rel_range_check(rt: u32, off: CgStr, fileidx: i32, line: u32, inroot:
     }
     if bits <= 32 {
         cg_b_ind();
-        cg_b_s("if (K_UNLIKELY((uint64_t)((");
+        cg_b_s("if (K_UNLIKELY(((uint64_t)(");
         cg_b_str(off);
-        cg_b_s(") + (1LL << ");
+        cg_b_s(") + (1ULL << ");
         cg_b_i64(bits - 1);
         cg_b_s(")) >= (1ULL << ");
         cg_b_i64(bits);
@@ -1680,18 +1680,18 @@ fn cg_rel_offset(rt: u32, org: CgStr, rv: CgStr, fileidx: i32, line: u32, f: CgR
         cg_b_str(off);
         cg_b_s(" = ");
         cg_b_str(addr);
-        cg_b_s(" ? (int64_t)(");
+        cg_b_s(" ? (int64_t)((uintptr_t)(");
         cg_b_str(addr);
-        cg_b_s(" - (");
+        cg_b_s(") - (uintptr_t)(");
         cg_b_str(org);
         cg_b_s(")) : 0;\n");
     } else {
         cg_b_ind();
         cg_b_s("int64_t ");
         cg_b_str(off);
-        cg_b_s(" = (int64_t)(");
+        cg_b_s(" = (int64_t)((uintptr_t)(");
         cg_b_str(addr);
-        cg_b_s(" - (");
+        cg_b_s(") - (uintptr_t)(");
         cg_b_str(org);
         cg_b_s("));\n");
     }

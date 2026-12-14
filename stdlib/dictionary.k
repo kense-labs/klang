@@ -21,15 +21,33 @@
 
 import std;
 
+extern fn dict_os_random(out: u8[:]) -> bool = "k_os_random_bytes";
+
 struct dictionary_slot<K, V> { key: K, val: V, tag: u32 }
-struct dictionary<K, V> { count: i64 = 0, slots: dictionary_slot<K, V>[>..<] = [] }
+struct dictionary<K, V> { count: i64 = 0, seed: u64 = 0, slots: dictionary_slot<K, V>[>..<] = [] }
+
+fn dict_new_seed() -> u64 {
+    var raw: u8[8] = [0x9e, 0x37, 0x79, 0xb9, 0x7f, 0x4a, 0x7c, 0x15];
+    let _ = dict_os_random(raw[..]);
+    return hash_mix(hash_le64(raw[..], 0) | 1);
+}
+
+fn dict_hash<K>(seed: u64, key: K) -> u64 {
+    const if same<K, u8[:]> {
+        return hash_seeded(key, seed);
+    } else const if same<K, const u8[:]> {
+        return hash_seeded(key, seed);
+    } else {
+        return hash_mix(key.hash() ^ seed);
+    }
+}
 
 fn dict_tag(h: u64) -> u32 { (h as! u32) | 2147483648 }
 
 // The slot holding key, or -1.
 fn dict_probe<K, V>(d: dictionary<K, V>&, key: K) -> i64 {
     if d.count == 0 { return -1; }
-    let h = key.hash();
+    let h = dict_hash(d.seed, key);
     let tag = dict_tag(h);
     let mask = d.slots.len - 1;
     var i = (h & (mask as u64)) as i64;
@@ -92,7 +110,7 @@ fn dict_grow<K, V>(d: dictionary<K, V>&, cap: i64) {
         let t = d.slots[p].tag;
         if t != 0 {
             var q = (t as i64) & mask;
-            if mask >= 2147483648 { q = (d.slots[p].key.hash() & (mask as u64)) as i64; }
+            if mask >= 2147483648 { q = (dict_hash(d.seed, d.slots[p].key) & (mask as u64)) as i64; }
             let e = d.slots[p];
             d.slots[p].tag = 0;
             while d.slots[q].tag != 0 { q = (q + 1) & mask; }
@@ -113,7 +131,8 @@ fn contains<K, V>(d: dictionary<K, V>&, key: K) -> bool { dict_probe(d, key) >= 
 // Sets key to val; true if the key was new. Probes existing keys before growing
 // so updates at the 2/3 load boundary never trigger a spurious rehash.
 fn insert<K, V>(d: dictionary<K, V>&, key: K, val: V) -> bool {
-    let h = key.hash();
+    if d.seed == 0 { d.seed = dict_new_seed(); }
+    let h = dict_hash(d.seed, key);
     if d.slots.len > 0 {
         let i = dict_slot(d, key, h);
         if d.slots[i].tag != 0 {
@@ -135,7 +154,8 @@ fn insert<K, V>(d: dictionary<K, V>&, key: K, val: V) -> bool {
 
 // The value for key, inserted as v0 first if absent.
 fn get_or_insert<K, V>(d: dictionary<K, V>&, key: K, v0: V) -> V& {
-    let h = key.hash();
+    if d.seed == 0 { d.seed = dict_new_seed(); }
+    let h = dict_hash(d.seed, key);
     if d.slots.len > 0 {
         let i = dict_slot(d, key, h);
         if d.slots[i].tag != 0 { return d.slots[i].val; }
@@ -168,7 +188,7 @@ fn remove<K, V>(d: dictionary<K, V>&, key: K) -> bool {
         let t = d.slots[j].tag;
         if t == 0 { break; }
         var h = (t as i64) & mask;
-        if mask >= 2147483648 { h = (d.slots[j].key.hash() & (mask as u64)) as i64; }
+        if mask >= 2147483648 { h = (dict_hash(d.seed, d.slots[j].key) & (mask as u64)) as i64; }
         // An entry whose home is not in the cyclic range (i, j] can move up
         // into the hole without leaving its probe sequence.
         if ((j - h) & mask) >= ((j - i) & mask) {
@@ -182,7 +202,7 @@ fn remove<K, V>(d: dictionary<K, V>&, key: K) -> bool {
 }
 
 fn clear<K, V>(d: dictionary<K, V>&) {
-    for &s in d.slots { s.tag = 0; }
+    for &s in d.slots { s = dictionary_slot<K, V> { default<K>(), default<V>(), 0 }; }
     d.count = 0;
 }
 

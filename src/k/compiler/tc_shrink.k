@@ -702,6 +702,16 @@ recursive fn tc_mentions_name_walk(nid: u32, name: AstSpan, seen_base: i64) -> b
             if tc_mentions_name_walk(g_ast_inits[(cf.inits_off + i) as i64].val, name, seen_base) { return true; }
             i += 1;
         }
+        i = 0;
+        while i < cf.constants_len {
+            if tc_mentions_name_walk(g_ast_node_ids[(cf.constants_off + i) as i64], name, seen_base) { return true; }
+            i += 1;
+        }
+        i = 0;
+        while i < cf.arms_len {
+            if tc_mentions_name_walk(g_ast_arms[(cf.arms_off + i) as i64].body, name, seen_base) { return true; }
+            i += 1;
+        }
         return false;
     }
     if k == NK_CONSTIF {
@@ -710,6 +720,16 @@ recursive fn tc_mentions_name_walk(nid: u32, name: AstSpan, seen_base: i64) -> b
             let br = g_ast_cibr[(n.a + i) as i64];
             if tc_mentions_name_walk(br.cond, name, seen_base) || tc_mentions_name_walk(br.body, name, seen_base) {
                 return true;
+            }
+            var j: u32 = 0;
+            while j < br.inits_len {
+                if tc_mentions_name_walk(g_ast_inits[(br.inits_off + j) as i64].val, name, seen_base) { return true; }
+                j += 1;
+            }
+            j = 0;
+            while j < br.arms_len {
+                if tc_mentions_name_walk(g_ast_arms[(br.arms_off + j) as i64].body, name, seen_base) { return true; }
+                j += 1;
             }
             i += 1;
         }
@@ -935,6 +955,16 @@ recursive fn tc_ident_summary_walk(nid: u32, si: i32, slot_base: i64, bm_base: i
             tc_ident_summary_walk(g_ast_inits[(cf.inits_off + i) as i64].val, si, slot_base, bm_base, seen_base);
             i += 1;
         }
+        i = 0;
+        while i < cf.constants_len {
+            tc_ident_summary_walk(g_ast_node_ids[(cf.constants_off + i) as i64], si, slot_base, bm_base, seen_base);
+            i += 1;
+        }
+        i = 0;
+        while i < cf.arms_len {
+            tc_ident_summary_walk(g_ast_arms[(cf.arms_off + i) as i64].body, si, slot_base, bm_base, seen_base);
+            i += 1;
+        }
         return;
     }
     if k == NK_CONSTIF {
@@ -943,6 +973,16 @@ recursive fn tc_ident_summary_walk(nid: u32, si: i32, slot_base: i64, bm_base: i
             let br = g_ast_cibr[(n.a + i) as i64];
             tc_ident_summary_walk(br.cond, si, slot_base, bm_base, seen_base);
             tc_ident_summary_walk(br.body, si, slot_base, bm_base, seen_base);
+            var j: u32 = 0;
+            while j < br.inits_len {
+                tc_ident_summary_walk(g_ast_inits[(br.inits_off + j) as i64].val, si, slot_base, bm_base, seen_base);
+                j += 1;
+            }
+            j = 0;
+            while j < br.arms_len {
+                tc_ident_summary_walk(g_ast_arms[(br.arms_off + j) as i64].body, si, slot_base, bm_base, seen_base);
+                j += 1;
+            }
             i += 1;
         }
         return;
@@ -1076,10 +1116,78 @@ recursive fn tc_escaping_continue(nid: u32) -> bool {
                 i += 1;
             }
         }
-    } else if k == NK_EARLYBLOCK || k == NK_INLINEBLOCK || k == NK_DEFER || k == NK_UNARY || k == NK_DOT || k == NK_ASCAST {
+    } else if k == NK_EARLYBLOCK || k == NK_INLINEBLOCK || k == NK_DEFER || k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_BREAK {
         res = tc_escaping_continue(n.a);
     } else if k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
         res = tc_escaping_continue(n.a) || tc_escaping_continue(n.b);
+    } else if k == NK_SLICEEXPR {
+        res = tc_escaping_continue(n.a) || tc_escaping_continue(n.b) || tc_escaping_continue(n.c);
+    } else if k == NK_RETURN {
+        var i: u32 = 0;
+        while i < n.b {
+            if tc_escaping_continue(g_ast_node_ids[(n.a + i) as i64]) { res = true; break; }
+            i += 1;
+        }
+    } else if k == NK_STRUCTLIT {
+        let sd = g_ast_slits[n.b as i64];
+        res = tc_escaping_continue(sd.spread);
+        if !res {
+            var i: u32 = 0;
+            while i < sd.inits_len {
+                if tc_escaping_continue(g_ast_inits[(sd.inits_off + i) as i64].val) { res = true; break; }
+                i += 1;
+            }
+        }
+    } else if k == NK_ARRAYLIT {
+        if (n.flags & NF_FLAG1) != 0 {
+            res = tc_escaping_continue(n.c);
+        } else if (n.flags & NF_FLAG0) != 0 {
+            res = tc_escaping_continue(n.a) || tc_escaping_continue(n.b);
+        } else {
+            var i: u32 = 0;
+            while i < n.b {
+                if tc_escaping_continue(g_ast_node_ids[(n.a + i) as i64]) { res = true; break; }
+                i += 1;
+            }
+        }
+    } else if k == NK_CONSTFOR {
+        if ni < g_tc_naux.len && g_tc_naux[ni] != NO_ID {
+            res = tc_escaping_continue(g_tc_naux[ni]);
+        } else {
+            let cf = g_ast_cfs[n.b as i64];
+            res = tc_escaping_continue(cf.body);
+            var i: u32 = 0;
+            while !res && i < cf.inits_len {
+                if tc_escaping_continue(g_ast_inits[(cf.inits_off + i) as i64].val) { res = true; }
+                i += 1;
+            }
+            i = 0;
+            while !res && i < cf.arms_len {
+                if tc_escaping_continue(g_ast_arms[(cf.arms_off + i) as i64].body) { res = true; }
+                i += 1;
+            }
+        }
+    } else if k == NK_CONSTIF {
+        if ni < g_tc_naux.len && g_tc_naux[ni] != NO_ID {
+            res = tc_escaping_continue(g_tc_naux[ni]);
+        } else {
+            var i: u32 = 0;
+            while !res && i < n.b {
+                let br = g_ast_cibr[(n.a + i) as i64];
+                if tc_escaping_continue(br.cond) || tc_escaping_continue(br.body) { res = true; break; }
+                var j: u32 = 0;
+                while !res && j < br.inits_len {
+                    if tc_escaping_continue(g_ast_inits[(br.inits_off + j) as i64].val) { res = true; }
+                    j += 1;
+                }
+                j = 0;
+                while !res && j < br.arms_len {
+                    if tc_escaping_continue(g_ast_arms[(br.arms_off + j) as i64].body) { res = true; }
+                    j += 1;
+                }
+                i += 1;
+            }
+        }
     } else if k == NK_VARDECL {
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;

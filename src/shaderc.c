@@ -24,6 +24,7 @@ typedef struct {
 static char *shaderc_strdup(const char *s) {
     size_t n = strlen(s) + 1;
     char *d = (char *)malloc(n);
+    if (!d) abort();
     memcpy(d, s, n);
     return d;
 }
@@ -34,6 +35,7 @@ static char *shaderc_printf(const char *fmt, ...) {
     int n = vsnprintf(NULL, 0, fmt, args);
     va_end(args);
     char *s = (char *)malloc((size_t)n + 1);
+    if (!s) abort();
     va_start(args, fmt);
     vsnprintf(s, (size_t)n + 1, fmt, args);
     va_end(args);
@@ -45,8 +47,9 @@ static char *shaderc_read(const char *path) {
     if (!f) return NULL;
     size_t cap = 4096, n = 0;
     char *buf = (char *)malloc(cap);
+    if (!buf) abort();
     for (;;) {
-        if (n + 1 >= cap) buf = (char *)realloc(buf, cap *= 2);
+        if (n + 1 >= cap) { buf = (char *)realloc(buf, cap *= 2); if (!buf) abort(); }
         size_t got = fread(buf + n, 1, cap - n - 1, f);
         if (!got) break;
         n += got;
@@ -61,6 +64,7 @@ static void shaderc_keep(shaderc_includes *inc, char *content, char *name) {
         inc->cap = inc->cap ? inc->cap * 2 : 8;
         inc->loaded = (char **)realloc(inc->loaded, sizeof(char *) * (size_t)inc->cap);
         inc->names = (char **)realloc(inc->names, sizeof(char *) * (size_t)inc->cap);
+        if (!inc->loaded || !inc->names) abort();
     }
     inc->loaded[inc->count] = content;
     inc->names[inc->count] = name;

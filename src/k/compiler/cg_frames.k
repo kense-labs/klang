@@ -1078,29 +1078,32 @@ fn cg_array_room(stk: CgStr, count: CgStr, width: i64, prefix: i32 = 0) {
 }
 
 fn cg_bump(stk: CgStr, n: CgStr) {
+    let bytes = cg_t();
+    cg_b_ind();
+    cg_b_s("uint64_t ");
+    cg_b_str(bytes);
+    cg_b_s(" = (uint64_t)(");
+    cg_b_str(n);
+    cg_b_s(");\n");
     if g_cg_opts.checked_data_stacks {
-        let bytes = cg_t();
-        cg_b_ind();
-        cg_b_s("uint64_t ");
-        cg_b_str(bytes);
-        cg_b_s(" = (uint64_t)(");
-        cg_b_str(n);
-        cg_b_s(");\n");
         cg_room(stk, bytes);
-        let tw = cg_top_w(stk);
-        cg_b_ind();
-        cg_b_str(tw);
-        cg_b_s(" += ");
-        cg_b_str(bytes);
-        cg_b_s(";\n");
     } else {
-        let tw = cg_top_w(stk);
+        let top = cg_top(stk);
         cg_b_ind();
-        cg_b_str(tw);
-        cg_b_s(" += ");
-        cg_b_str(n);
-        cg_b_s(";\n");
+        cg_b_s("if (K_UNLIKELY(");
+        cg_b_str(bytes);
+        cg_b_s(" >= K_STACK_GAP)) k_stack_check_large(");
+        cg_b_str(top);
+        cg_b_s(", ");
+        cg_b_str(bytes);
+        cg_b_s(");\n");
     }
+    let tw = cg_top_w(stk);
+    cg_b_ind();
+    cg_b_str(tw);
+    cg_b_s(" += ");
+    cg_b_str(bytes);
+    cg_b_s(";\n");
 }
 
 fn cg_mark_flush(rid: i32) {

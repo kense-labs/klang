@@ -72,13 +72,13 @@ static const KHostBuiltinPackage k_builtin_packages_c[] = { { NULL, NULL, NULL, 
 /* --- Portable mutex helper (for file lock table) ---------------------------- */
 
 #ifdef _WIN32
-typedef CRITICAL_SECTION k_mutex_t;
-static void k_mutex_init(k_mutex_t *m) { InitializeCriticalSection(m); }
-static void k_mutex_lock(k_mutex_t *m) { EnterCriticalSection(m); }
-static void k_mutex_unlock(k_mutex_t *m) { LeaveCriticalSection(m); }
+typedef SRWLOCK k_mutex_t;
+#define K_HOST_MUTEX_INIT SRWLOCK_INIT
+static void k_mutex_lock(k_mutex_t *m) { AcquireSRWLockExclusive(m); }
+static void k_mutex_unlock(k_mutex_t *m) { ReleaseSRWLockExclusive(m); }
 #else
 typedef pthread_mutex_t k_mutex_t;
-static void k_mutex_init(k_mutex_t *m) { pthread_mutex_init(m, NULL); }
+#define K_HOST_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
 static void k_mutex_lock(k_mutex_t *m) { pthread_mutex_lock(m); }
 static void k_mutex_unlock(k_mutex_t *m) { pthread_mutex_unlock(m); }
 #endif
@@ -389,14 +389,12 @@ typedef struct KLockSlot {
     struct KLockSlot *next;
 } KLockSlot;
 
-static int g_lk_init = 0;
-static k_mutex_t g_lk_mu;
+static k_mutex_t g_lk_mu = K_HOST_MUTEX_INIT;
 static int64_t g_lk_next = 1;
 static KLockSlot *g_lk_head = NULL;
 
 static int64_t k_hh_lock_acquire(const uint8_t *path_p, int64_t path_n, int64_t mode) {
     kbuf_clear(&t_host_err);
-    if (!g_lk_init) { k_mutex_init(&g_lk_mu); g_lk_init = 1; }
     char *p = k_dup_slice(path_p, path_n);
     intptr_t handle = -1;
 #ifdef _WIN32
@@ -455,6 +453,7 @@ static int64_t k_hh_lock_acquire(const uint8_t *path_p, int64_t path_n, int64_t 
 #endif
     free(p);
     KLockSlot *slot = (KLockSlot *)malloc(sizeof *slot);
+    if (!slot) abort();
     k_mutex_lock(&g_lk_mu);
     slot->id = g_lk_next++;
     slot->handle = handle;
@@ -465,7 +464,7 @@ static int64_t k_hh_lock_acquire(const uint8_t *path_p, int64_t path_n, int64_t 
 }
 
 static void k_lock_release_impl(int64_t handle_id, int close_os) {
-    if (handle_id <= 0 || !g_lk_init) return;
+    if (handle_id <= 0) return;
     intptr_t h = -1;
     k_mutex_lock(&g_lk_mu);
     KLockSlot **pp = &g_lk_head;
@@ -928,6 +927,7 @@ int k_host_execute_pending_jit(void) {
 
     size_t argc = 1 + g_jit_launch.progarg_count;
     char **argv = (char **)malloc((argc + 1) * sizeof(char *));
+    if (!argv) abort();
     argv[0] = k_dup_cstr(g_jit_launch.progname);
     for (size_t i = 0; i < g_jit_launch.progarg_count; i++)
         argv[i + 1] = k_dup_cstr(g_jit_launch.progargs[i]);
@@ -958,7 +958,11 @@ int k_host_execute_pending_jit(void) {
 static struct subprocess_s g_dap_proc;
 static int g_dap_proc_live = 0;
 
+static void k_hh_dap_proc_terminate(void);
+static void k_hh_dap_proc_join_destroy(void);
+
 static int64_t k_hh_dap_proc_spawn(const uint8_t *pp, int64_t pl) {
+    if (g_dap_proc_live) { k_hh_dap_proc_terminate(); k_hh_dap_proc_join_destroy(); }
     char *exe = k_dup_slice(pp, pl);
     const char *argv[2] = { exe, NULL };
     int opts = subprocess_option_inherit_environment |

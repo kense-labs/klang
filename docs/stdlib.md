@@ -218,6 +218,7 @@ compiler barrier to prevent dead-store elimination.
 fn hash(x: i8) -> u64               // ... one overload per integer type
 fn hash(x: bool) -> u64             fn hash(x: f32) -> u64      fn hash(x: f64) -> u64
 fn hash(s: u8[:]) -> u64            // 8 bytes per multiply; any u8 array coerces
+fn hash_seeded(s: u8[:], seed: u64) -> u64 // keyed byte-slice hash (used by dictionary)
 fn hash_combine(seed: u64, h: u64) -> u64
 ```
 
@@ -633,9 +634,10 @@ fn reserve<K, V>(d: dictionary<K, V>&, n: i64)                  // room for n en
 fn each<K, V, F>(d: dictionary<K, V>&)                          // F(key, val&); order unspecified
 ```
 
-The table uses open addressing with linear probing, a power-of-two capacity
-and backward-shift deletion. Keys and values are fixed-size; a key type
-needs `hash` and `==`. Each slot keeps 31 bits of its key's hash as a tag,
+The table uses open addressing with linear probing, a per-table CSPRNG hash
+seed (HashDoS-resistant), a power-of-two capacity and backward-shift deletion.
+Keys and values are fixed-size; a key type needs `hash` and `==`. Each slot
+keeps 31 bits of its key's keyed hash as a tag,
 so a lookup compares keys only where the tags agree, and growth and removal
 do not hash keys again (in tables of up to 2^31 slots). `insert`, `update`
 and `get_or_insert` look a key up once, whether or not it is there. The
@@ -1220,6 +1222,7 @@ fn reset_cancel()
 fn reload_requested() -> bool                        // true after SIGHUP
 fn clear_reload()
 fn last_signal() -> i32                              // last signal number received (e.g. 1=SIGHUP, 15=SIGTERM)
+fn last_error() -> i32                               // last OS errno / GetLastError() captured by runtime I/O
 async fn wait_cancel_async() -> bool                 // zero-poll async wait until cancellation
 ```
 
@@ -1533,6 +1536,7 @@ fn net::set_nodelay(fd: i64, on: bool) -> bool
 fn net::set_reuseport(fd: i64, on: bool) -> bool
 fn net::shutdown_write(handle: i64) -> bool
 fn net::close(handle: i64)
+fn net::last_error() -> i32                          // last socket errno / WSAGetLastError()
 fn net::outbound_ip(out: u8[>..]&) -> bool
 
 async fn net::accept_async(listener: i64, timeout_ms: i32) -> i64
@@ -1967,15 +1971,18 @@ Base64 as RFC 4648 §4 defines it: the standard alphabet (`A`-`Z`, `a`-`z`,
 ```klang
 fn encode(out: u8[>..]&, src: const u8[:])                           // RFC 4648 §4 standard, padded
 fn decode(out: u8[>..]&, src: const u8[:]) -> bool                   // standard Base64; false on error
+fn decode_strict(out: u8[>..]&, src: const u8[:]) -> bool            // RFC 4648 §3.5 canonical zero pad bits
 fn encode_url(out: u8[>..]&, src: const u8[:], padded: bool = false) // RFC 4648 §5 URL-safe ('-'/'_')
 fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool               // URL-safe Base64 (padded or unpadded)
+fn decode_url_strict(out: u8[>..]&, src: const u8[:]) -> bool        // URL-safe Base64 with canonical zero pad bits
 ```
 
 `decode` accepts only whole groups of four characters, the last of which
 may end in `=` or `==`. It rejects line breaks, white space, unpadded text
 and other alphabets (the `-` and `_` of the URL-safe alphabet are invalid).
 It does not require the bits left over before the padding to be zero, so
-`Zh==` decodes the same as `Zg==`; most decoders allow this. On invalid
+`Zh==` decodes the same as `Zg==`; use `decode_strict` / `decode_url_strict`
+when RFC 4648 §3.5 canonical zero trailing bits are required. On invalid
 input it returns `false` and leaves `out` as it was.
 
 ```klang
@@ -2071,6 +2078,15 @@ fn tls::send(fd: i64, ch: tls::Channel&, data: const u8[:]) -> bool
 fn tls::receive(fd: i64, ch: tls::Channel&, out: u8[>..]&) -> bool
 fn tls::shutdown(fd: i64, ch: tls::Channel&) -> bool
 ```
+
+`tls::Channel.eof` distinguishes an authenticated `close_notify` (`receive`
+returns `false` with `ch.eof == true`) from a transport truncation or protocol
+error (`ch.eof == false`). `server_handshake_async` and `client_handshake_async`
+accept concatenated DER certificate chains and multi-CA trust bundles, enforce
+RFC 8446 §5.5 AES-128-GCM `2^24` send/receive record limits, validate leaf
+`KeyUsage.digitalSignature`, intermediate CA EKU, and compressed (33-byte) or
+uncompressed (65-byte) SEC1 P-256 public keys, and enforce a monotonic handshake
+deadline against Slowloris stalls.
 
 ## csv
 
@@ -2177,7 +2193,8 @@ fn as_bool(n: Node?) -> bool, bool
 fn as_string(n: Node?) -> const u8[:], bool
 ```
 
-`parse` pushes a node for every value onto `doc`, in text order. Each node
+`parse` pushes a node for every value onto `doc`, in text order (rejecting
+nesting deeper than 65536 levels). Each node
 holds a link to its next sibling, a link to its first child (for a
 container), its key (empty in an array) and its value. Keys and strings are
 slices of `text`. Those that contained escapes are instead slices of their
@@ -2330,7 +2347,8 @@ contain that byte, the search skips through the text with `find_pair` or
 `find_any` (above) and only looks where a match can be. Where the pattern
 gives a group a fixed place in the match, the group is taken from that
 place; otherwise it comes from a backtracker that runs over the match
-alone. `find`, `matches` and `count` use neither.
+alone, falling back to a linear-memory PikeVM when the match exceeds the
+backtracker bitmap budget so capture groups are never silently dropped. `find`, `matches` and `count` use neither.
 A DFA can need exponentially many states, and a pattern whose program or
 DFAs would grow too large (`[ab]*a[ab]{20}`, or counted repetitions in the
 thousands) is reported as an error rather than compiled. Make the `Regex`

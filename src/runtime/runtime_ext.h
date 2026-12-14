@@ -541,6 +541,8 @@ K_API void k_os_reset_cancel(void);
 K_API uint8_t k_os_reload_requested(void);
 K_API void k_os_clear_reload(void);
 K_API int32_t k_os_last_signal(void);
+K_API int32_t k_os_last_error(void);
+K_API int32_t k_net_last_error(void);
 K_API uint64_t k_os_cancel_wait_open(void);
 K_API void k_os_cancel_wait_discard(uint64_t token);
 K_API int64_t k_os_cancel_slot_alloc(void);

@@ -313,6 +313,50 @@ fn hash_combine(seed: u64, h: u64) -> u64 {
     seed ^ (h + 11400714819323198485 + (seed << 6) + (seed >> 2))
 }
 
+// Keyed 64-bit byte-slice hash for HashDoS-resistant tables: mixes a secret
+// per-table seed into every lane and word before finalization.
+fn hash_seeded(s: u8[:], seed: u64) -> u64 {
+    let n = s.len;
+    var h = (seed ^ (n as! u64)) * 11400714819323198485;
+    if n > 24 {
+        var g = (rotl(seed, 31) ^ (n as! u64)) * 15485907386658061715;
+        var i = 0;
+        while i < n - 24 {
+            h = (h ^ hash_le64(s, i)) * 11400714819323198485;
+            h = rotl(h, 29);
+            g = (g ^ hash_le64(s, i + 8)) * 11400714819323198485;
+            g = rotl(g, 29);
+            i += 16;
+        }
+        h = h ^ rotl(g, 31);
+        while i < n - 8 {
+            h = (h ^ hash_le64(s, i)) * 11400714819323198485;
+            h = rotl(h, 29);
+            i += 8;
+        }
+        h = (h ^ hash_le64(s, n - 8)) * 11400714819323198485;
+        h = (h ^ (h >> 32)) * 15485907386658061715;
+        return h ^ (h >> 32);
+    }
+    var w: u64 = 0;
+    if n > 8 {
+        var i = 0;
+        while i < n - 8 {
+            h = (h ^ hash_le64(s, i)) * 11400714819323198485;
+            h = rotl(h, 29);
+            i += 8;
+        }
+        w = hash_le64(s, n - 8);
+    } else if n >= 4 {
+        w = hash_le32(s, 0) | hash_le32(s, n - 4) << 32;
+    } else if n > 0 {
+        w = s[0] | (s[n >> 1] as u64) << 8 | (s[n - 1] as u64) << 16;
+    }
+    h = (h ^ w) * 11400714819323198485;
+    h = (h ^ (h >> 32)) * 15485907386658061715;
+    return h ^ (h >> 32);
+}
+
 // ---- random numbers ---------------------------------------------------------
 // splitmix64: one word of state, which is also the seed.
 

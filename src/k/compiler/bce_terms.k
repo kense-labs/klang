@@ -645,12 +645,12 @@ recursive fn bce_ranged_op_term(bin_nid: u32) -> BceTerm {
     let m = bce_tmp_base();
     if bn.op == TK_MOD {
         bce_add_fact_b(bce_zero(), m, 0);
-        if bce_query(bce_zero(), rt.b, rt.off) {
+        if bce_cmp_admissible(rt) && bce_no_wrap(rt, g_ast_types[t as i64].storage) && bce_query(bce_zero(), rt.b, rt.off) {
             bce_add_fact_b(m, rt.b, bce_sat_sub(rt.off, 1));
         } else if rt.b.kind == BK_ZERO && rt.off < 0 {
             bce_add_fact_b(m, bce_zero(), bce_sat_sub(bce_sat_sub(0, rt.off), 1));
         }
-    } else if bce_cmp_admissible(rt) && bce_query(bce_zero(), rt.b, rt.off) {
+    } else if bce_cmp_admissible(rt) && bce_no_wrap(rt, g_ast_types[t as i64].storage) && bce_query(bce_zero(), rt.b, rt.off) {
         bce_add_fact_b(bce_zero(), m, 0);
         bce_add_fact_b(m, rt.b, rt.off);
     }
@@ -736,7 +736,7 @@ recursive fn bce_cast_term(ac_nid: u32) -> BceTerm {
         return BceTerm {};
     }
     let ct = bce_term_of(an.a);
-    if !ct.ok { return BceTerm {}; }
+    if !ct.ok || !bce_no_wrap(ct, g_ast_types[st as i64].storage) { return BceTerm {}; }
     let slo, shi = bce_int_range(g_ast_types[st as i64].storage);
     let tlo, thi = bce_int_range(g_ast_types[tt as i64].storage);
     if slo < tlo && !bce_query(bce_zero(), ct.b, bce_sat_sub(ct.off, tlo)) { return BceTerm {}; }

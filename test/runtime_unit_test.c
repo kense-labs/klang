@@ -871,9 +871,12 @@ static void panic_abort_oom_nofile(void) { k_rt_fi_tag = "rt.impl.abort_oom"; k_
 static void panic_sigaction_segv(void) { k_rt_fi_tag = "rt.impl.sigaction_segv"; k_regions_init(); }
 static void panic_sigaction_bus(void) { k_rt_fi_tag = "rt.impl.sigaction_bus"; k_regions_init(); }
 static void panic_mprotect_fail(void) {
-    k_page_size = 4096;
+    char *av[] = { (char *)"rtunit", NULL };
+    k_rt_start(1, av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+    k_region_usable = K_REGION_MIN;
     k_rt_fi_tag = "rt.impl.mprotect_fail";
-    (void)k_os_reserve(4096, 8192);
+    k_stack s;
+    (void)k_reserve_region(&s);
 }
 static void panic_too_many_regions(void) {
     char *av[] = { (char *)"rtunit", NULL };
@@ -1242,6 +1245,7 @@ static void test_runtime_wave8(void) {
             k_os_foreign_task *cff = (k_os_foreign_task *)(uintptr_t)ctf;
             k_net_connect_task *csf = (k_net_connect_task *)cff->frame;
             csf->cancel_pipe[0] = -1; csf->cancel_pipe[1] = -1;
+            csf->refs++;
             (void)k_net_connect_worker(csf);
             chk(csf->done == 1 && csf->result == -1, "connect_worker refused -> -1");
             cff->finish(cff->frame, K_TASK_SUCCEEDED, true);
@@ -1305,6 +1309,7 @@ static void test_runtime_wave8(void) {
             /* Trigger worker with cancelled already set via direct poll */
             k_os_file_read_task *fr_st = (k_os_file_read_task *)frt->frame;
             fr_st->cancelled = 1;
+            fr_st->refs++;
             (void)k_os_file_read_worker(fr_st);
             fr_st->started = 1;
             chk(frt->poll(frt->frame, &bid) == K_TASK_POLL_READY && bid == 0, "file_read cancelled worker");
@@ -1370,6 +1375,7 @@ static void test_runtime_wave8(void) {
             k_os_foreign_task *cfu = (k_os_foreign_task *)(uintptr_t)ctu;
             k_net_connect_task *csu = (k_net_connect_task *)cfu->frame;
             csu->cancel_pipe[0] = -1; csu->cancel_pipe[1] = -1;
+            csu->refs++;
             (void)k_net_connect_worker(csu);
             chk(csu->done == 1 && csu->result > 0, "connect_worker produced undelivered sock");
             chk(!cfu->arm(cfu->frame, &dw), "connect_arm returns false when done");
@@ -1419,6 +1425,7 @@ static void test_runtime_wave8(void) {
             cst->cancelled = 1;
             cst->cancel_pipe[0] = -1;
             cst->cancel_pipe[1] = -1;
+            cst->refs++;
             (void)k_net_connect_worker(cst);
             chk(cst->done == 1 && cst->result == -1, "connect_worker cancelled closes res");
             cf_c->finish(cf_c->frame, K_TASK_CANCELLED, true);
@@ -3924,6 +3931,172 @@ static void test_runtime_v071_cov(void) {
 #endif
 }
 
+#ifndef _WIN32
+static volatile int g_v080_prev_sig_hits = 0;
+static void v080_prev_sigaction(int sig, siginfo_t *info, void *ctx) {
+    (void)sig; (void)info; (void)ctx;
+    g_v080_prev_sig_hits++;
+}
+#endif
+
+static void test_runtime_v080_cov(void) {
+    /* 1. k_ffi_dlopen / k_ffi_dlopen_global negative len, NULL data, embedded NUL */
+    {
+        sl_u8 neg = { (uint8_t *)"x", -1 };
+        sl_u8 nulptr = { NULL, 4 };
+        uint8_t emb_b[4] = { 'a', 0, 'b', 0 };
+        sl_u8 emb = { emb_b, 3 };
+        chk(k_ffi_dlopen(neg) == 0, "v080 dlopen neg len");
+        chk(k_ffi_dlopen(nulptr) == 0, "v080 dlopen null ptr");
+        chk(k_ffi_dlopen(emb) == 0, "v080 dlopen embedded nul");
+        chk(k_ffi_dlopen_global(neg) == 0, "v080 dlopen_global neg len");
+        chk(k_ffi_dlopen_global(emb) == 0, "v080 dlopen_global embedded nul");
+    }
+
+    /* 2. k_os_chan O(1) generation-tagged slot table: growth (8 -> 16) + ABA rejection */
+    {
+        uint64_t chs[12];
+        for (int i = 0; i < 12; i++) {
+            chs[i] = k_os_chan_open(2, 0);
+            chk(chs[i] != 0, "v080 chan open");
+        }
+        uint64_t old0 = chs[0];
+        k_os_chan_release(old0);
+        uint64_t new0 = k_os_chan_open(2, 0);
+        chk(new0 != 0 && new0 != old0, "v080 chan slot reuse gen differs");
+        chk(k_os_chan_is_closed(old0) == 1, "v080 chan stale id rejected");
+        chk(k_os_chan_is_closed(new0) == 0, "v080 chan fresh id open");
+        k_os_chan_release(new0);
+        for (int i = 1; i < 12; i++) k_os_chan_release(chs[i]);
+    }
+
+    /* 3. k_task_stack_open / close pool reuse + >8 eviction + k_release_regions pool drain */
+    {
+        char *av[] = { (char *)"rtunit", NULL };
+        k_rt_start(1, av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+        k_stack *ts[10];
+        memset(ts, 0, sizeof ts);
+        for (int i = 0; i < 10; i++) k_task_stack_open(&ts[i]);
+        /* Close all 10: first 8 enter pool, last 2 evict & release */
+        for (int i = 0; i < 10; i++) k_task_stack_close(&ts[i]);
+        /* Reopen 3 from pool (0 syscalls), close 2 back into pool, leave 1 active for k_release_regions */
+        for (int i = 0; i < 3; i++) k_task_stack_open(&ts[i]);
+        k_task_stack_close(&ts[0]);
+        k_task_stack_close(&ts[1]);
+        k_rt_stop();
+    }
+
+    /* 4. k_os_last_error / k_net_last_error */
+    {
+        (void)k_os_last_error();
+        (void)k_net_last_error();
+    }
+
+#ifndef _WIN32
+    /* 5. k_fault_handler chains to previous SA_SIGINFO handler without uninstalling */
+    {
+        struct sigaction sa, saved;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = v080_prev_sigaction;
+        sa.sa_flags = SA_SIGINFO;
+        sigaction(SIGSEGV, &sa, &saved);
+        k_prev_segv = sa;
+        g_v080_prev_sig_hits = 0;
+        siginfo_t si;
+        memset(&si, 0, sizeof si);
+        si.si_addr = (void *)0x1;
+        k_fault_handler(SIGSEGV, &si, NULL);
+        chk(g_v080_prev_sig_hits == 1, "v080 fault handler chained");
+        memset(&k_prev_segv, 0, sizeof k_prev_segv);
+        k_fault_handler(SIGSEGV, &si, NULL);
+        sigaction(SIGSEGV, &saved, NULL);
+    }
+
+    /* 6. POSIX non-blocking listener k_net_accept / k_net_write_some without O_NONBLOCK toggle */
+    {
+        sl_u8 lo = { (uint8_t *)"127.0.0.1", 9 };
+        int64_t lfd = k_net_listen_tcp(lo, 0);
+        chk(lfd > 0, "v080 listen tcp");
+        chk(k_net_accept(lfd, 0) == 0, "v080 accept 0ms timeout");
+        chk(k_net_accept(lfd, 15) == 0, "v080 accept 15ms timeout");
+        int32_t port = k_net_local_port(lfd);
+        int64_t cfd = k_net_connect_tcp(lo, port, 1000);
+        chk(cfd > 0, "v080 connect tcp");
+        int64_t sfd = k_net_accept(lfd, 1000);
+        chk(sfd > 0, "v080 accept connected");
+        uint8_t msg[16] = "hello-v080-net!";
+        sl_u8 msl = { msg, 15 };
+        chk(k_net_write_some(cfd, msl) == 15, "v080 write_some");
+        /* accept() on readable non-listening socket hits cfd < 0 error path cleanly */
+        chk(k_net_accept(sfd, 100) == -1, "v080 accept on non-listener -> -1");
+        k_net_close(sfd);
+        k_net_close(cfd);
+        k_net_close(lfd);
+    }
+
+    /* 7. Async file read/write & connect detach-on-cancel non-blocking drain */
+    {
+        sl_u8 path = { (uint8_t *)"/tmp/k_v080_detach_test.tmp", 27 };
+        sl_u8 data = { (uint8_t *)"v080-async", 10 };
+        uint64_t wt = k_os_file_write_open(path, data, 0);
+        chk(wt != 0, "v080 file_write_open");
+        k_os_foreign_task *ftw = (k_os_foreign_task *)(uintptr_t)wt;
+        int32_t wres = 0;
+        (void)ftw->poll(ftw->frame, &wres);
+        chk(ftw->drain(ftw->frame), "v080 file_write drain nonblock");
+        k_os_file_write_discard(wt);
+
+        uint64_t rt = k_os_file_read_open(path);
+        chk(rt != 0, "v080 file_read_open");
+        k_os_foreign_task *ftr = (k_os_foreign_task *)(uintptr_t)rt;
+        uint64_t rres = 0;
+        (void)ftr->poll(ftr->frame, &rres);
+        chk(ftr->drain(ftr->frame), "v080 file_read drain nonblock");
+        k_os_file_read_discard(rt);
+
+        sl_u8 lo = { (uint8_t *)"127.0.0.1", 9 };
+        uint64_t ct = k_net_connect_tcp_task_open(lo, 1, 200);
+        chk(ct != 0, "v080 connect_open");
+        k_os_foreign_task *ftc = (k_os_foreign_task *)(uintptr_t)ct;
+        int64_t cres = -1;
+        (void)ftc->poll(ftc->frame, &cres);
+        chk(ftc->drain(ftc->frame), "v080 connect drain nonblock");
+        k_net_connect_tcp_task_discard(ct);
+        usleep(50000); /* allow detached workers to clean up before exit */
+        (void)unlink("/tmp/k_v080_detach_test.tmp");
+    }
+#else
+    /* 5-Win. Windows generation-tagged k_win_net + refcount + non-FIONBIO read/write/accept */
+    {
+        sl_u8 lo = { (uint8_t *)"127.0.0.1", 9 };
+        int64_t lfd = k_net_listen_tcp(lo, 0);
+        chk(lfd > 0, "v080 win listen");
+        int32_t port = k_net_local_port(lfd);
+        chk(port > 0, "v080 win local_port");
+        chk(k_net_accept(lfd, 0) == 0, "v080 win accept 0ms");
+        int64_t cfd = k_net_connect_tcp(lo, port, 1000);
+        chk(cfd > 0, "v080 win connect");
+        int64_t sfd = k_net_accept(lfd, 1000);
+        chk(sfd > 0, "v080 win accept");
+        uint8_t msg[8] = "winv080";
+        sl_u8 msl = { msg, 7 };
+        chk(k_net_write_some(cfd, msl) == 7, "v080 win write_some");
+        TestBuf rb;
+        k_rref rref = tb_reset(&rb);
+        chk(k_net_poll_read(sfd, 500) == 1, "v080 win poll_read");
+        chk(k_net_read_some(sfd, rref, 16) == 7, "v080 win read_some");
+        chk(k_net_read_some(sfd, rref, 16) == -2, "v080 win read_some wouldblock");
+        k_net_close(sfd);
+        /* Stale handle rejected after close */
+        chk(k_net_local_port(sfd) == -1, "v080 win stale net handle");
+        chk(k_net_read_some(sfd, rref, 16) == -1, "v080 win stale read_some");
+        k_net_close(sfd);
+        k_net_close(cfd);
+        k_net_close(lfd);
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -3962,6 +4135,7 @@ int main(int argc, char **argv) {
     test_runtime_v060_cov();
     test_runtime_v070_cov();
     test_runtime_v071_cov();
+    test_runtime_v080_cov();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

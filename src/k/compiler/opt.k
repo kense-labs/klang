@@ -6221,13 +6221,6 @@ fn comp_optimize_program(level: i32, debug: bool) {
         let sp_id = g_opt_postorder[pi];
         g_opt_curspec = sp_id;
         g_ra_loop_nid = NO_ID;
-        let sp_pre = g_tc_specs[sp_id as i64];
-        if !g_opt_debug && sp_pre.rets_len == 1 {
-            let rt_pre = g_tc_type_ids[sp_pre.rets_off as i64];
-            if rt_pre != NO_ID && g_ast_types[rt_pre as i64].kind == TY_REF {
-                opt_tail_recurse(sp_id);
-            }
-        }
         if g_opt_caninline { opt_setup_basecase(sp_id); }
         opt_body(sp_id);
         if !g_opt_debug { opt_tail_recurse(sp_id); }

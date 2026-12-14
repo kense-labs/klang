@@ -213,3 +213,30 @@ simd fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool {
     if !valid { out.resize(start); }
     return valid;
 }
+
+// Strict RFC 4648 §3.5 standard Base64 decode: rejects non-zero trailing pad bits.
+fn decode_strict(out: u8[>..]&, src: const u8[:]) -> bool {
+    if src.len >= 4 && src[src.len - 1] == '=' {
+        let pad2 = src[src.len - 2] == '=';
+        if pad2 {
+            if (value(src[src.len - 3]) & 15) != 0 { return false; }
+        } else if (value(src[src.len - 2]) & 3) != 0 {
+            return false;
+        }
+    }
+    return decode(out, src);
+}
+
+// Strict RFC 4648 §3.5 + §5 URL-safe Base64 decode: rejects non-zero trailing pad bits.
+fn decode_url_strict(out: u8[>..]&, src: const u8[:]) -> bool {
+    var eff = src.len;
+    if eff > 0 && src[eff - 1] == '=' {
+        if src.len % 4 != 0 { return false; }
+        eff--;
+        if eff > 0 && src[eff - 1] == '=' { eff--; }
+    }
+    let rem = eff % 4;
+    if rem == 2 && (url_value(src[eff - 1]) & 15) != 0 { return false; }
+    if rem == 3 && (url_value(src[eff - 1]) & 3) != 0 { return false; }
+    return decode_url(out, src);
+}

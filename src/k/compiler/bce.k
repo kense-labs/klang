@@ -1600,16 +1600,19 @@ recursive fn bce_walk(nid: u32) -> bool {
         let lent0 = if kills { BceTerm {} } else { bce_len_term_of(n.a) };
         g_bce_slicelen = BceTerm {};
         let _ = bce_walk(n.b);
-        var lot = if kills { BceTerm {} }
-                  else { bce_slice_bound(n.b, (n.flags & NF_FLAG0) != 0, lent0, BceTerm { ok: true, b: bce_zero(), off: 0 }) };
-        let gen = g_bce_nextgen;
-        let _ = bce_walk(n.c);
-        let hit = if kills { BceTerm {} }
-                  else { bce_slice_bound(n.c, (n.flags & NF_FLAG1) != 0, lent0, lent0) };
-        if g_bce_nextgen != gen { lot = BceTerm {}; }
-        let lent = if !kills && lent0.ok && lent0.b.kind == BK_LEN && !bce_base_eq(lent0.b, bce_len_base(lent0.b.id)) {
+        let lent1 = if !kills && lent0.ok && lent0.b.kind == BK_LEN && !bce_base_eq(lent0.b, bce_len_base(lent0.b.id)) {
             BceTerm {}
         } else { lent0 };
+        var lot = if kills { BceTerm {} }
+                  else { bce_slice_bound(n.b, (n.flags & NF_FLAG0) != 0, lent1, BceTerm { ok: true, b: bce_zero(), off: 0 }) };
+        let gen = g_bce_nextgen;
+        let _ = bce_walk(n.c);
+        let lent = if !kills && lent1.ok && lent1.b.kind == BK_LEN && !bce_base_eq(lent1.b, bce_len_base(lent1.b.id)) {
+            BceTerm {}
+        } else { lent1 };
+        let hit = if kills { BceTerm {} }
+                  else { bce_slice_bound(n.c, (n.flags & NF_FLAG1) != 0, lent, lent) };
+        if g_bce_nextgen != gen { lot = BceTerm {}; }
         if !kills { g_bce_slicelen = bce_slice_len_term(lot, hit); }
         if g_bce_mode == BM_JUDGE { bce_judge_slice(nid, lent, lot, hit); }
         if !kills {

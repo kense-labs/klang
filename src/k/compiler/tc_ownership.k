@@ -526,6 +526,8 @@ recursive fn rf_visit_block(nid: u32, move_result: bool) {
     if nid == NO_ID || !g_rf_flow.live || tc_stopped() { return; }
     let n = g_ast_nodes[nid as i64];
     let ad_mark = g_rf_active_defers.len;
+    let saved_nr = g_rf_in_normal_ret;
+    g_rf_in_normal_ret = false;
     g_rf_scope += 1;
     var i: u32 = 0;
     while i < n.b && g_rf_flow.live && !tc_stopped() {
@@ -533,11 +535,10 @@ recursive fn rf_visit_block(nid: u32, move_result: bool) {
         i += 1;
     }
     if g_rf_flow.live && !tc_stopped() && n.c != NO_ID {
-        let saved_nr = g_rf_in_normal_ret;
-        if move_result && g_rf_scope == 2 { g_rf_in_normal_ret = true; }
+        if move_result && (saved_nr || g_rf_scope == 2) { g_rf_in_normal_ret = true; }
         rf_visit(n.c, move_result);
-        g_rf_in_normal_ret = saved_nr;
     }
+    g_rf_in_normal_ret = saved_nr;
     g_rf_scope -= 1;
     if g_rf_active_defers.len > ad_mark { g_rf_active_defers.pop_n(g_rf_active_defers.len - ad_mark); }
     rf_leave(g_rf_scope, nid);
@@ -1083,6 +1084,9 @@ recursive fn rf_visit_children(nid: u32) {
     }
     if k == NK_STRUCTLIT {
         let sd = g_ast_slits[n.b as i64];
+        if sd.spread != NO_ID && g_rf_flow.live && !tc_stopped() {
+            rf_visit(sd.spread, false);
+        }
         var i: u32 = 0;
         while i < sd.inits_len && g_rf_flow.live && !tc_stopped() {
             rf_visit(g_ast_inits[(sd.inits_off + i) as i64].val, false);
@@ -1134,8 +1138,12 @@ recursive fn rf_visit(nid: u32, move: bool) {
                     return;
                 }
                 if tidx >= 0 {
-                    if g_rf_tasks[tidx].cleanup > 0 {
-                        tc_error_node(nid, "scoped task result is already claimed by defer");
+                    if g_rf_tasks[tidx].cleanup > 0 || (g_rf_tasks[tidx].err_cleanup > 0 && !g_rf_in_normal_ret) {
+                        tc_error_node(nid, if g_rf_tasks[tidx].cleanup > 0 {
+                            "scoped task result is already claimed by defer"
+                        } else {
+                            "scoped task result is already claimed by errdefer"
+                        });
                         return;
                     }
                     g_rf_tasks[tidx].moved = true;
@@ -1156,7 +1164,13 @@ recursive fn rf_visit(nid: u32, move: bool) {
     }
 
     if k == NK_BLOCK { rf_visit_block(nid, move); return; }
-    if k == NK_VARDECL { rf_visit_vardecl(nid); return; }
+    if k == NK_VARDECL {
+        let saved_nr = g_rf_in_normal_ret;
+        g_rf_in_normal_ret = false;
+        rf_visit_vardecl(nid);
+        g_rf_in_normal_ret = saved_nr;
+        return;
+    }
     if k == NK_DEFER { rf_visit_defer(nid); return; }
     if k == NK_RETURN {
         let tsp = g_tc_nsym[nid as i64];
@@ -1166,7 +1180,7 @@ recursive fn rf_visit(nid: u32, move: bool) {
         while i < n.b && g_rf_flow.live && !tc_stopped() {
             let moves = has_t && i < g_tc_specs[tsp as i64].rets_len &&
                         tc_has_ownership(g_tc_type_ids[(g_tc_specs[tsp as i64].rets_off + i) as i64]);
-            g_rf_in_normal_ret = moves && tsp == g_rf_spec && i + 1 == n.b;
+            g_rf_in_normal_ret = moves && tsp == g_rf_spec && n.text.len == 0 && i + 1 == n.b;
             rf_visit(g_ast_node_ids[(n.a + i) as i64], moves);
             i += 1;
         }
@@ -1179,7 +1193,10 @@ recursive fn rf_visit(nid: u32, move: bool) {
         return;
     }
     if k == NK_IFEXPR {
+        let saved_nr = g_rf_in_normal_ret;
+        g_rf_in_normal_ret = false;
         rf_visit(n.a, false);
+        g_rf_in_normal_ret = saved_nr;
         if !g_rf_flow.live || tc_stopped() { return; }
         let entry = rf_clone_flow(g_rf_flow);
         rf_visit(n.b, move);
@@ -1190,7 +1207,10 @@ recursive fn rf_visit(nid: u32, move: bool) {
         return;
     }
     if k == NK_MATCHEXPR {
+        let saved_nr = g_rf_in_normal_ret;
+        g_rf_in_normal_ret = false;
         rf_visit(n.a, false);
+        g_rf_in_normal_ret = saved_nr;
         if !g_rf_flow.live || tc_stopped() { return; }
         let entry = rf_clone_flow(g_rf_flow);
         var exits = TcRfFlow { live: false };
@@ -1293,18 +1313,30 @@ recursive fn rf_visit(nid: u32, move: bool) {
         }
         return;
     }
-    if k == NK_CALL { rf_visit_call(nid, move); return; }
+    if k == NK_CALL {
+        let saved_nr = g_rf_in_normal_ret;
+        g_rf_in_normal_ret = false;
+        rf_visit_call(nid, move);
+        g_rf_in_normal_ret = saved_nr;
+        return;
+    }
     if k == NK_STRUCTLIT && move {
+        let saved_nr = g_rf_in_normal_ret;
+        g_rf_in_normal_ret = false;
         let old_p = g_rf_pending;
         let ty = tc_get_node_ty(nid);
         let st_ok = ty != NO_ID && g_ast_types[ty as i64].kind == TY_STRUCT &&
                     (g_ast_structs[g_ast_types[ty as i64].sub as i64].closure_fn != NO_ID ||
                      g_ast_structs[g_ast_types[ty as i64].sub as i64].task_join != NO_ID);
         if !st_ok {
+            g_rf_in_normal_ret = saved_nr;
             tc_error_node(nid, "an owned handle must come from an owning producer");
             return;
         }
         let sd = g_ast_slits[n.b as i64];
+        if sd.spread != NO_ID && g_rf_flow.live && !tc_stopped() {
+            rf_visit(sd.spread, false);
+        }
         let si = tc_get_struct_inst(ty);
         if si != NO_ID {
             let inst = g_tc_sinsts[si as i64];
@@ -1326,13 +1358,17 @@ recursive fn rf_visit(nid: u32, move: bool) {
             }
         }
         g_rf_pending = old_p;
+        g_rf_in_normal_ret = saved_nr;
         return;
     }
     if move {
         tc_error_node(nid, "this expression cannot transfer ownership");
         return;
     }
+    let saved_nr = g_rf_in_normal_ret;
+    g_rf_in_normal_ret = false;
     rf_visit_children(nid);
+    g_rf_in_normal_ret = saved_nr;
 }
 
 fn rf_check_spec(spec_id: u32) {
@@ -1679,6 +1715,7 @@ recursive fn pure_visit(nid: u32) {
     }
     if k == NK_STRUCTLIT {
         let sd = g_ast_slits[n.b as i64];
+        if sd.spread != NO_ID && !tc_stopped() { pure_visit(sd.spread); }
         var i: u32 = 0;
         while i < sd.inits_len && !tc_stopped() {
             pure_visit(g_ast_inits[(sd.inits_off + i) as i64].val);
@@ -1902,6 +1939,14 @@ recursive fn tc_thread_visit_node(nid: u32, entry_fn: u32, seen: u8[>..]&) {
                 tc_thread_visit_spec(fsp, entry_fn, seen);
                 fi_m += 1;
             }
+            var ti_s: u32 = 0;
+            while ti_s < ci.scope_tasks_len && !tc_stopped() {
+                let tsp = g_tc_spec_ids[(ci.scope_tasks_off + ti_s) as i64];
+                tc_thread_check_main_only(tsp, nid, entry_fn);
+                if tc_stopped() { return; }
+                tc_thread_visit_spec(tsp, entry_fn, seen);
+                ti_s += 1;
+            }
             if ci.fv_body != NO_ID { tc_thread_visit_node(ci.fv_body, entry_fn, seen); }
         } else if nid < g_tc_nsym.len && g_tc_nsym[nid as i64] != NO_ID && g_tc_nsym[nid as i64] < (g_tc_specs.len as u32) {
             let csp = g_tc_nsym[nid as i64];
@@ -1987,6 +2032,7 @@ recursive fn tc_thread_visit_node(nid: u32, entry_fn: u32, seen: u8[>..]&) {
     }
     if k == NK_STRUCTLIT {
         let sd = g_ast_slits[n.b as i64];
+        if sd.spread != NO_ID && !tc_stopped() { tc_thread_visit_node(sd.spread, entry_fn, seen); }
         var i: u32 = 0;
         while i < sd.inits_len && !tc_stopped() {
             tc_thread_visit_node(g_ast_inits[(sd.inits_off + i) as i64].val, entry_fn, seen);

@@ -245,6 +245,35 @@ typedef struct k_task_region {
     struct k_task_region *previous, *next;
 } k_task_region;
 static K_TLS k_task_region *k_task_regions;
+static K_TLS k_task_region *k_task_region_pool;
+static K_TLS int k_task_region_pool_n;
+static int k_raw_shared_mode;
+
+static k_region *k_main_regions_load(void) {
+#if !defined(_WIN32) && !defined(__TINYC__)
+    return __atomic_load_n(&k_main_regions, __ATOMIC_ACQUIRE);
+#else
+    return k_main_regions;
+#endif
+}
+
+static long k_main_nregions_load(void) {
+#if !defined(_WIN32) && !defined(__TINYC__)
+    return __atomic_load_n(&k_main_nregions, __ATOMIC_ACQUIRE);
+#else
+    return k_main_nregions;
+#endif
+}
+
+static void k_main_regions_store(k_region *p, long n) {
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&k_main_nregions, n, __ATOMIC_RELEASE);
+    __atomic_store_n(&k_main_regions, p, __ATOMIC_RELEASE);
+#else
+    k_main_nregions = n;
+    k_main_regions = p;
+#endif
+}
 
 static k_region *k_find_region(const void *at) {
     for (long i = 0; i < k_nregions; i++) {
@@ -255,10 +284,11 @@ static k_region *k_find_region(const void *at) {
         k_region *r = &entry->region;
         if ((uintptr_t)at - (uintptr_t)r->base < r->size) return r;
     }
-    if (k_main_regions && k_regions != k_main_regions) {
-        long n = k_main_nregions;
+    k_region *mr = k_main_regions_load();
+    if (mr && k_regions != mr) {
+        long n = k_main_nregions_load();
         for (long i = 0; i < n; i++) {
-            k_region *r = &k_main_regions[i];
+            k_region *r = &mr[i];
             if (r->base && (uintptr_t)at - (uintptr_t)r->base < r->size) return r;
         }
     }
@@ -357,10 +387,7 @@ static void k_regions_begin(int64_t capacity) {
     k_regions = (k_region *)calloc((size_t)(capacity > 0 ? capacity : 1), sizeof(k_region));
     if (!k_regions) k_panic("out of memory allocating the data stack registry");
     k_nregions = 0;
-    if (!k_main_regions) {
-        k_main_nregions = 0;
-        k_main_regions = k_regions;
-    }
+    if (!k_main_regions_load()) k_main_regions_store(k_regions, 0);
 }
 
 static void k_release_region(const k_region *r);
@@ -384,10 +411,7 @@ K_API void k_task_cleanup_close(k_task_cleanup *entry) {
 
 /* Unregister before unmapping, then drop the registry. */
 K_API void k_release_regions(void) {
-    if (k_regions == k_main_regions) {
-        k_main_nregions = 0;
-        k_main_regions = NULL;
-    }
+    if (k_regions == k_main_regions_load()) k_main_regions_store(NULL, 0);
     while (k_task_cleanups) k_task_cleanup_close(k_task_cleanups);
     while (k_task_regions) {
         k_task_region *entry = k_task_regions;
@@ -395,6 +419,13 @@ K_API void k_release_regions(void) {
         k_release_region(&entry->region);
         free(entry);
     }
+    while (k_task_region_pool) {
+        k_task_region *entry = k_task_region_pool;
+        k_task_region_pool = entry->next;
+        k_release_region(&entry->region);
+        free(entry);
+    }
+    k_task_region_pool_n = 0;
     while (k_nregions) {
         long i = k_nregions - 1;
         k_region r = k_regions[i];
@@ -506,6 +537,7 @@ static size_t k_os_page_size(void) {
 /* Installed by main as the runtime starts, before any worker can. */
 static void k_regions_init(void) {
     k_page_size = k_region_page ? k_region_page : k_os_page_size();
+    if (k_raw_shared_mode) return;
     k_fault_handle = k_rt_fi("rt.impl.veh_fail") ? NULL : AddVectoredExceptionHandler(1, k_fault_filter);
     if (!k_fault_handle)
         k_panic("cannot install data stack fault handler");
@@ -603,7 +635,6 @@ static int k_main_sigstack_used = 0;
    and which of them it did (1: SIGSEGV, 2: SIGBUS), for k_fault_uninstall. */
 static struct sigaction k_prev_segv, k_prev_bus;
 static int k_fault_installed;
-static int k_raw_shared_mode;
 
 /* For k_trim_memory, which discards whole pages only. */
 static size_t k_page_size = 0;
@@ -630,9 +661,11 @@ static void k_fault_handler(int sig, siginfo_t *info, void *ctx) {
         #endif
         _exit(1);
     }
-    /* Not ours: the access faults again under what handled it before, the
-       default action or a sanitizer's report. */
-    sigaction(sig, sig == SIGSEGV ? &k_prev_segv : &k_prev_bus, NULL);
+    /* Not ours: chain directly to a previous handler when installed so other
+       threads keep K guard-page protection; otherwise restore default action. */
+    struct sigaction *prev = (sig == SIGSEGV) ? &k_prev_segv : &k_prev_bus;
+    if ((prev->sa_flags & SA_SIGINFO) && prev->sa_sigaction) { prev->sa_sigaction(sig, info, ctx); return; }
+    sigaction(sig, prev, NULL);
 }
 
 /* The unit memory is mapped and protected in. */
@@ -740,7 +773,7 @@ static uint8_t *k_os_reserve(size_t usable, size_t size) {
     if (p == MAP_FAILED) return NULL;
     if (k_rt_fi("rt.impl.mprotect_fail") || mprotect((uint8_t *)p + usable, size - usable, PROT_NONE)) {
         munmap(p, size);
-        k_panic("cannot protect data stack guard gap");
+        return NULL;
     }
     /* Most stacks hold a few bytes, which a transparent huge page at the
        start would commit 2 MB for. */
@@ -826,7 +859,7 @@ K_API uint8_t *k_reserve_region(k_stack *stack) {
     long i = k_nregions;
     k_regions[i] = k_make_region(stack);
     k_nregions = i + 1;  /* Publish only the initialized entry. */
-    if (k_regions == k_main_regions) k_main_nregions = i + 1;
+    if (k_regions == k_main_regions_load()) k_main_regions_store(k_regions, i + 1);
 
     /* Region bases agree in their low 16 or more address bits (Windows
        reserves on 64 KB boundaries; mmap'd regions lie 2 GB + 1 MB apart),
@@ -842,9 +875,15 @@ K_API uint8_t *k_reserve_region(k_stack *stack) {
 
 K_API void k_task_stack_open(k_stack **slot) {
     if (*slot) k_panic("task data stack already open");
-    k_task_region *entry = (k_task_region *)malloc(sizeof(k_task_region));
-    if (!entry) k_panic("out of memory allocating task data stack");
-    entry->region = k_make_region(&entry->stack);
+    k_task_region *entry = k_task_region_pool;
+    if (entry) {
+        k_task_region_pool = entry->next;
+        k_task_region_pool_n--;
+    } else {
+        entry = (k_task_region *)malloc(sizeof(k_task_region));
+        if (!entry) k_panic("out of memory allocating task data stack");
+        entry->region = k_make_region(&entry->stack);
+    }
     entry->stack.top = entry->region.base;
     entry->previous = NULL;
     entry->next = k_task_regions;
@@ -860,6 +899,14 @@ K_API void k_task_stack_close(k_stack **slot) {
     if (entry->previous) entry->previous->next = entry->next;
     else k_task_regions = entry->next;
     if (entry->next) entry->next->previous = entry->previous;
+    if (k_task_region_pool_n < 8) {
+        entry->stack.top = entry->region.base;
+        entry->previous = NULL;
+        entry->next = k_task_region_pool;
+        k_task_region_pool = entry;
+        k_task_region_pool_n++;
+        return;
+    }
     k_release_region(&entry->region);
     free(entry);
 }
@@ -1854,7 +1901,7 @@ static void k_rt_release(void) {
 }
 
 K_API void k_raw_set_shared_mode(void) {
-#if !defined(_WIN32) && !defined(__wasi__)
+#if !defined(__wasi__)
     k_raw_shared_mode = 1;
 #endif
 }

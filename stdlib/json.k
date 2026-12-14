@@ -582,6 +582,7 @@ fn parse(text: u8[:], doc: Node[>..]&, decoded: u8[>..]&) -> Node?, u8[>..] {
         last .= node;
         count++;
         if c == '{' || c == '[' {
+            guard outer.len < 65536 else { return parse_error("nesting too deep", pos); }
             outer.push(Open { node: parent, last: last, count: count, is_obj: is_obj });
             parent .= node;
             last .= null;

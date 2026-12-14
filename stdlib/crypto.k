@@ -449,10 +449,10 @@ fn chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:]
 
 const AES_RCON: u8[10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
-// Branchless xtime in GF(2^8) mod x^8 + x^4 + x^3 + x + 1.
+// Constant-time xtime in GF(2^8) mod x^8 + x^4 + x^3 + x + 1 (ct_select barrier).
 fn aes_xtime(x: u8) -> u8 {
-    let hi: u8 = 0 - (x >> 7);
-    return (x << 1) ^ (hi & 0x1b);
+    let hi = ct_select_u64(x >> 7, 0x1b, 0) as! u8;
+    return (x << 1) ^ hi;
 }
 
 // Constant-time GF(2^8) multiplication (no secret branches, no table lookups).
@@ -461,8 +461,7 @@ fn gf256_mul(a_in: u8, b_in: u8) -> u8 {
     var b = b_in;
     var p: u8 = 0;
     for _ in 8 {
-        let m: u8 = 0 - (b & 1);
-        p ^= a & m;
+        p ^= ct_select_u64(b & 1, a, 0) as! u8;
         a = aes_xtime(a);
         b >>= 1;
     }
@@ -1397,18 +1396,36 @@ fn p256_scalar_base(f: const Mont256&, scalar: U256) -> P256Point {
 }
 
 fn p256_parse_pubkey(f: const Mont256&, encoded: const u8[:], out: P256Point&) -> bool {
-    if encoded.len != 65 || encoded[0] != 4 { return false; }
-    let x = u256_load_be(encoded[1..33]);
-    let y = u256_load_be(encoded[33..65]);
-    if u256_cmp(x, f.m) >= 0 || u256_cmp(y, f.m) >= 0 { return false; }
-    let a = mont_enter(f, x);
-    let b = mont_enter(f, y);
-    let coef = p256_b_mont(f);
-    let cube = mont_mul(f, mont_sq(f, a), a);
-    let rhs = mont_add(f, mont_sub(f, cube, mont_add(f, p256_twice(f, a), a)), coef);
-    if u256_cmp(mont_sq(f, b), rhs) != 0 { return false; }
-    out = P256Point { x: a, y: b, z: f.one };
-    return true;
+    if encoded.len == 65 && encoded[0] == 4 {
+        let x = u256_load_be(encoded[1..33]);
+        let y = u256_load_be(encoded[33..65]);
+        if u256_cmp(x, f.m) >= 0 || u256_cmp(y, f.m) >= 0 { return false; }
+        let a = mont_enter(f, x);
+        let b = mont_enter(f, y);
+        let coef = p256_b_mont(f);
+        let cube = mont_mul(f, mont_sq(f, a), a);
+        let rhs = mont_add(f, mont_sub(f, cube, mont_add(f, p256_twice(f, a), a)), coef);
+        if u256_cmp(mont_sq(f, b), rhs) != 0 { return false; }
+        out = P256Point { x: a, y: b, z: f.one };
+        return true;
+    }
+    if encoded.len == 33 && (encoded[0] == 2 || encoded[0] == 3) {
+        let x = u256_load_be(encoded[1..33]);
+        if u256_cmp(x, f.m) >= 0 { return false; }
+        let a = mont_enter(f, x);
+        let coef = p256_b_mont(f);
+        let cube = mont_mul(f, mont_sq(f, a), a);
+        let rhs = mont_add(f, mont_sub(f, cube, mont_add(f, p256_twice(f, a), a)), coef);
+        // p ≡ 3 (mod 4): sqrt(rhs) = rhs^((p+1)/4) mod p
+        let sqrt_exp = U256 { v: [0x0000000000000000, 0x0000000040000000, 0x4000000000000000, 0x3fffffffc0000000] };
+        var b = mont_pow(f, rhs, sqrt_exp);
+        if u256_cmp(mont_sq(f, b), rhs) != 0 { return false; }
+        let y_std = mont_leave(f, b);
+        if ((y_std.v[0] & 1) as u8) != (encoded[0] & 1) { b = mont_sub(f, u256_zero(), b); }
+        out = P256Point { x: a, y: b, z: f.one };
+        return true;
+    }
+    return false;
 }
 
 // Constant-time reduction of 256-bit x modulo P-256 order n (0 <= x < 2*n).

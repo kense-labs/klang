@@ -368,6 +368,7 @@ extern fn reset_cancel() = "k_os_reset_cancel";
 extern fn reload_requested() -> bool = "k_os_reload_requested";
 extern fn clear_reload() = "k_os_clear_reload";
 extern fn last_signal() -> i32 = "k_os_last_signal";
+extern fn last_error() -> i32 = "k_os_last_error";
 struct CancelWaitTask { token: u64 }
 extern fn cancel_wait_open() -> own CancelWaitTask = "k_os_cancel_wait_open";
 extern fn cancel_wait_discard(task: own CancelWaitTask) = "k_os_cancel_wait_discard";
@@ -404,3 +405,4 @@ extern fn os::reset_cancel() = "k_os_reset_cancel";
 extern fn os::reload_requested() -> bool = "k_os_reload_requested";
 extern fn os::clear_reload() = "k_os_clear_reload";
 extern fn os::last_signal() -> i32 = "k_os_last_signal";
+extern fn os::last_error() -> i32 = "k_os_last_error";

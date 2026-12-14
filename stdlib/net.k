@@ -111,6 +111,7 @@ extern fn connect_tcp_task_open(host: const u8[:], port: i32, timeout_ms: i32) -
 extern fn connect_tcp_task_discard(task: own ConnectTask) = "k_net_connect_tcp_task_discard";
 extern fn poll_task_open(handle: i64, events: i32, timeout_ms: i32) -> own NetPollTask = "k_net_poll_task_open";
 extern fn poll_task_discard(task: own NetPollTask) = "k_net_poll_task_discard";
+extern fn last_error() -> i32 = "k_net_last_error";
 
 // Cancellable async accept. Returns > 0 socket handle, 0 on timeout, -1 on error.
 async fn accept_async(listener: i64, timeout_ms: i32) -> i64 {
