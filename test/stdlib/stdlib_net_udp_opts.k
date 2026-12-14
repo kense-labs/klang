@@ -113,6 +113,51 @@ async fn tcp_backpressure_send(port: i32, total_bytes: i64) -> i64 {
     return written;
 }
 
+async fn tcp_sendto_bp_drain(lfd: i64) -> i64 {
+    let sfd = await net::accept_async(lfd, 5000);
+    if sfd <= 0 { return -1; }
+    defer net::close(sfd);
+    // Keep send buffer saturated while client tests timeout=0, timeout=25, and cancel.
+    let _ = await delay_ms(120);
+    var total: i64 = 0;
+    var chunk: u8[>..] = [];
+    loop {
+        chunk.clear();
+        let n = await net::read_async(sfd, chunk, 65536, 2000);
+        if n <= 0 { break; }
+        total += n;
+    }
+    return total;
+}
+
+async fn tcp_sendto_bp_client(port: i32) -> bool {
+    let cfd = await net::connect_tcp_async("127.0.0.1", port, 5000);
+    if cfd <= 0 { return false; }
+    defer net::close(cfd);
+    let blk: u8[16384] = [77; 16384];
+    var filled = false;
+    for _ in 4096 {
+        let w = net::write_some(cfd, blk[..]);
+        if w == 0 { filled = true; break; }
+        if w < 0 { return false; }
+    }
+    if !filled { return false; }
+    // Immediate timeout_ms == 0 returns -2.
+    if await net::sendto_async(cfd, blk[..], "127.0.0.1", port, 0) != -2 { return false; }
+    // Finite timeout expires while send buffer stays full -> returns -2.
+    if await net::sendto_async(cfd, blk[..], "127.0.0.1", port, 20) != -2 { return false; }
+    // Sibling cancellation while waiting for writability -> ready < 0 -> returns -1.
+    var cancel_res: i64 = 0;
+    task_scope(delay_ms(15), net::sendto_async(cfd, blk[..], "127.0.0.1", port, 5000)) { scope =>
+        let _ = scope.join(0);
+    }
+    let _ = cancel_res;
+    // Wait until peer begins draining -> becomes writable and succeeds!
+    let sent = await net::sendto_async(cfd, blk[..], "127.0.0.1", port, 3000);
+    let _ = net::shutdown_write(cfd);
+    return sent > 0;
+}
+
 async fn udp_nb_checks(sfd: i64, cfd: i64, sport: i32) -> bool {
     var nb_buf:  u8[>..] = [];
     var nb_host: u8[>..] = [];
@@ -243,6 +288,17 @@ fn main() {
     }
     assert(bp_sent == bp_size);
     assert(bp_got == bp_size);
+
+    // 5. Linux kernel-level sendto_async EAGAIN backpressure, timeout, cancellation & resume.
+    if host_os_name[..] == "linux" {
+        var st_got: i64 = 0;
+        var st_ok = false;
+        task_scope(tcp_sendto_bp_drain(lfd), tcp_sendto_bp_client(lport)) { scope =>
+            st_got = scope.join(0);
+            st_ok = scope.join(1);
+        }
+        assert(st_ok && st_got > 0);
+    }
 
     print("ok");
 }

@@ -547,7 +547,8 @@ static int k_os_spawn_raw(sl_u8 argv, sl_u8 out_path, sl_u8 err_path, HANDLE *ou
         if (wlen <= 0) { ok = 0; break; }
         wchar_t *warg = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
         if (!warg) { ok = 0; break; }
-        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        if (k_rt_fi("rt.os.win_arg_utf8") ||
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                                 argv_c[i], (int)slen, warg, wlen) != wlen)
             ok = 0;
         else
@@ -761,6 +762,7 @@ K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
     const uint8_t *d = data.data;
     int64_t left = data.len;
     for (int tries = 0; tries < 8; tries++) {
+        if (k_rt_fi("rt.os.atomic_exhaust")) break;
         uint64_t tag = k_os_random_u64();
         int k = n;
         memcpy(t, p, (size_t)n * sizeof *t);
@@ -844,6 +846,97 @@ K_API uint8_t k_os_make_dir_exclusive(sl_u8 path) {
     return CreateDirectoryW(p, NULL) ? 1 : 0;
 #else
     return mkdir(p, 0700) == 0 ? 1 : 0;
+#endif
+}
+
+/* Streamed single-open file copy; preserves file contents when src and dst refer to the same file. */
+K_API uint8_t k_os_copy_file(sl_u8 src, sl_u8 dst) {
+    k_os_char sp[K_OS_PATH_MAX], dp[K_OS_PATH_MAX];
+    if (k_os_native(src, sp) < 0 || k_os_native(dst, dp) < 0) return 0;
+#ifdef _WIN32
+    HANDLE hs = CreateFileW(sp, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hs == INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION si, di;
+    int same = 0;
+    if (GetFileInformationByHandle(hs, &si)) {
+        if (si.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { CloseHandle(hs); return 0; }
+        HANDLE hd_chk = CreateFileW(dp, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hd_chk != INVALID_HANDLE_VALUE) {
+            if (GetFileInformationByHandle(hd_chk, &di) &&
+                si.dwVolumeSerialNumber == di.dwVolumeSerialNumber &&
+                si.nFileIndexHigh == di.nFileIndexHigh &&
+                si.nFileIndexLow == di.nFileIndexLow) {
+                same = 1;
+            }
+            CloseHandle(hd_chk);
+        }
+    }
+    if (same) { CloseHandle(hs); return 1; }
+    HANDLE hd = CreateFileW(dp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hd == INVALID_HANDLE_VALUE) { CloseHandle(hs); return 0; }
+    uint8_t buf[65536];
+    int ok = 1;
+    for (;;) {
+        DWORD got = 0;
+        if (k_rt_fi("rt.os.copy_read_fail") || !ReadFile(hs, buf, (DWORD)sizeof buf, &got, NULL)) { ok = 0; break; }
+        if (got == 0) break;
+        DWORD off = 0;
+        while (off < got) {
+            DWORD put = 0;
+            if (k_rt_fi("rt.os.copy_write_fail") || !WriteFile(hd, buf + off, got - off, &put, NULL) || put == 0) { ok = 0; break; }
+            off += put;
+        }
+        if (!ok) break;
+    }
+    CloseHandle(hd);
+    CloseHandle(hs);
+    return (uint8_t)ok;
+#else
+    int sfd = open(sp, O_RDONLY);
+    if (sfd < 0) return 0;
+    struct stat sst;
+    if (fstat(sfd, &sst) != 0 || !S_ISREG(sst.st_mode)) { close(sfd); return 0; }
+    struct stat dst_st;
+    if (stat(dp, &dst_st) == 0 && sst.st_dev == dst_st.st_dev && sst.st_ino == dst_st.st_ino) {
+        close(sfd);
+        return 1;
+    }
+    int dfd = open(dp, O_WRONLY | O_CREAT | O_TRUNC, (mode_t)(sst.st_mode & 0777));
+    if (dfd < 0) { close(sfd); return 0; }
+    uint8_t buf[65536];
+    int ok = 1;
+    for (;;) {
+        ssize_t n = k_rt_fi("rt.os.copy_read_eintr") ? (errno = EINTR, -1)
+                  : k_rt_fi("rt.os.copy_read_fail") ? (errno = EIO, -1)
+                  : read(sfd, buf, sizeof buf);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ok = 0;
+            break;
+        }
+        if (n == 0) break;
+        ssize_t off = 0;
+        while (off < n) {
+            ssize_t w = k_rt_fi("rt.os.copy_write_eintr") ? (errno = EINTR, -1)
+                      : k_rt_fi("rt.os.copy_write_fail") ? (errno = EIO, -1)
+                      : write(dfd, buf + off, (size_t)(n - off));
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                ok = 0;
+                break;
+            }
+            off += w;
+        }
+        if (!ok) break;
+    }
+#ifndef __wasi__
+    if (ok) { (void)fchmod(dfd, (mode_t)(sst.st_mode & 0777)); }
+#endif
+    if (close(dfd) != 0) ok = 0;
+    close(sfd);
+    return (uint8_t)ok;
 #endif
 }
 
@@ -1275,7 +1368,7 @@ K_API void k_os_arg(int64_t i, k_rref out) {
        character of the code page. */
     int n = MultiByteToWideChar(CP_ACP, 0, a, -1, NULL, 0);
     wchar_t *w = n > 0 ? (wchar_t *)malloc((size_t)n * sizeof *w) : NULL;
-    int ok = w && MultiByteToWideChar(CP_ACP, 0, a, -1, w, n) == n &&
+    int ok = !k_rt_fi("rt.os.win_arg_fallback") && w && MultiByteToWideChar(CP_ACP, 0, a, -1, w, n) == n &&
              k_os_append_wide(out, w, n - 1);
     free(w);
     if (ok) return;
@@ -1621,6 +1714,7 @@ static uint8_t k_os_file_write_from_buf(sl_u8 path, sl_u8 data, uint8_t atomic,
 
     k_os_char t[K_OS_PATH_MAX + 21];
     for (int tries = 0; tries < 8; tries++) {
+        if (k_rt_fi("rt.os.atomic_async_exhaust")) break;
         if (check_cancel && check_cancel(ctx)) return 0;
         uint64_t tag = k_os_random_u64();
         int k = n;
@@ -1782,10 +1876,11 @@ static struct {
     k_reactor_op *cancel_head;
     k_reactor_fd_slot *fd_map;
     int fd_map_cap;
+    int drain_waiters;
 } g_k_reactor = {
     PTHREAD_MUTEX_INITIALIZER,
     PTHREAD_COND_INITIALIZER,
-    0, -1, -1, 0, 0, 0, NULL, 0, 0, 0, NULL, NULL, 0
+    0, -1, -1, 0, 0, 0, NULL, 0, 0, 0, NULL, NULL, 0, 0
 };
 
 static void k_reactor_wake_locked(void) {
@@ -1903,7 +1998,10 @@ static int k_reactor_epoll_sync_fd_locked(int fd, int had_any) {
     ev.events = evs | EPOLLONESHOT;
     ev.data.u64 = (uint64_t)(uint32_t)fd;
     if (had_any) {
-        if (epoll_ctl(g_k_reactor.kfd, EPOLL_CTL_MOD, fd, &ev) == 0) return 1;
+        int mr = k_rt_fi("rt.os.epoll_mod_enoent") ? (errno = ENOENT, -1)
+               : k_rt_fi("rt.os.epoll_mod_err") ? (errno = EBADF, -1)
+               : epoll_ctl(g_k_reactor.kfd, EPOLL_CTL_MOD, fd, &ev);
+        if (mr == 0) return 1;
         if (errno == ENOENT) return epoll_ctl(g_k_reactor.kfd, EPOLL_CTL_ADD, fd, &ev) == 0 ? 1 : 0;
         return 0;
     }
@@ -2102,7 +2200,7 @@ static void *k_reactor_thread(void *opaque) {
             }
             pthread_mutex_lock(&g_k_reactor.mu);
             for (int i = 0; i < batch_len; i++) batch[i].op->in_cb = 0;
-            pthread_cond_broadcast(&g_k_reactor.drain_cv);
+            if (g_k_reactor.drain_waiters > 0) pthread_cond_broadcast(&g_k_reactor.drain_cv);
             pthread_mutex_unlock(&g_k_reactor.mu);
         }
     }
@@ -2122,17 +2220,17 @@ static int k_reactor_ensure_locked(void) {
     EV_SET(&kev, 1, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
     if (kevent(kq, &kev, 1, NULL, 0, NULL) != 0) goto fail;
 #else
-    int ep = epoll_create1(EPOLL_CLOEXEC);
+    int ep = k_rt_fi("rt.os.reactor_init_fail") ? -1 : epoll_create1(EPOLL_CLOEXEC);
     if (ep < 0) goto fail;
     g_k_reactor.kfd = ep;
-    int efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    int efd = k_rt_fi("rt.os.reactor_efd_fail") ? -1 : eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (efd < 0) goto fail;
     g_k_reactor.wake_fd = efd;
     struct epoll_event ev;
     memset(&ev, 0, sizeof ev);
     ev.events = EPOLLIN;
     ev.data.u64 = UINT64_MAX;
-    if (epoll_ctl(ep, EPOLL_CTL_ADD, efd, &ev) != 0) goto fail;
+    if (k_rt_fi("rt.os.reactor_add_fail") || epoll_ctl(ep, EPOLL_CTL_ADD, efd, &ev) != 0) goto fail;
 #endif
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -2149,9 +2247,16 @@ fail:
     return 0;
 }
 
+static void k_reactor_wait_drain_locked(k_reactor_op *op) {
+    if (!op->in_cb) return;
+    g_k_reactor.drain_waiters++;
+    while (op->in_cb) pthread_cond_wait(&g_k_reactor.drain_cv, &g_k_reactor.mu);
+    g_k_reactor.drain_waiters--;
+}
+
 static int k_reactor_submit(k_reactor_op *op, int fd, int events, int64_t deadline_ns) {
     pthread_mutex_lock(&g_k_reactor.mu);
-    while (op->in_cb) pthread_cond_wait(&g_k_reactor.drain_cv, &g_k_reactor.mu);
+    k_reactor_wait_drain_locked(op);
     if (!k_reactor_ensure_locked()) { pthread_mutex_unlock(&g_k_reactor.mu); return 0; }
     op->fd = fd;
     op->events = events;
@@ -2194,6 +2299,7 @@ static int k_reactor_submit(k_reactor_op *op, int fd, int events, int64_t deadli
     if (deadline_ns > 0) {
         if (!k_reactor_heap_push_locked(op)) { k_reactor_unreg_fd_locked(op); pthread_mutex_unlock(&g_k_reactor.mu); return 0; }
         if (g_k_reactor.next_wake_ns == 0 || deadline_ns < g_k_reactor.next_wake_ns) {
+            g_k_reactor.next_wake_ns = deadline_ns;
             k_reactor_wake_locked();
         }
     }
@@ -2203,7 +2309,7 @@ static int k_reactor_submit(k_reactor_op *op, int fd, int events, int64_t deadli
 
 static int k_reactor_submit_cancel_wait(k_reactor_op *op, int cancel_pipe_rfd) {
     pthread_mutex_lock(&g_k_reactor.mu);
-    while (op->in_cb) pthread_cond_wait(&g_k_reactor.drain_cv, &g_k_reactor.mu);
+    k_reactor_wait_drain_locked(op);
     if (!k_reactor_ensure_locked()) { pthread_mutex_unlock(&g_k_reactor.mu); return 0; }
     if (!g_k_reactor.cancel_pipe_watching && cancel_pipe_rfd >= 0) {
 #ifdef K_REACTOR_KQUEUE
@@ -2258,7 +2364,7 @@ static void k_reactor_cancel(k_reactor_op *op, int wait_cb) {
     op->waker.signal = NULL;
     if (op->done == 0) op->done = 4;
     if (wait_cb) {
-        while (op->in_cb) pthread_cond_wait(&g_k_reactor.drain_cv, &g_k_reactor.mu);
+        k_reactor_wait_drain_locked(op);
     }
     pthread_mutex_unlock(&g_k_reactor.mu);
 }
@@ -4241,7 +4347,7 @@ K_API int32_t k_term_read_raw(sl_u8 out, int32_t timeout_ms) {
             int64_t left_ms = (left_ns + 999999LL) / 1000000LL;
             wait = left_ms > 2147483647LL ? 2147483647 : (int)left_ms;
         }
-        int ready = poll(fds, nfds, wait);
+        int ready = k_rt_fi("rt.term.poll_err") ? (errno = EIO, -1) : poll(fds, nfds, wait);
         if (ready == 0) return 0;
         if (ready < 0) {
             if (errno == EINTR) continue;
@@ -4254,7 +4360,9 @@ K_API int32_t k_term_read_raw(sl_u8 out, int32_t timeout_ms) {
         }
         if (fds[0].revents & (POLLERR | POLLNVAL)) return -1;
         if (fds[0].revents & (POLLIN | POLLHUP)) {
-            ssize_t count = read(STDIN_FILENO, out.data, (size_t)out.len);
+            ssize_t count = k_rt_fi("rt.term.read_eintr") ? (errno = EINTR, -1)
+                          : k_rt_fi("rt.term.read_err") ? (errno = EIO, -1)
+                          : read(STDIN_FILENO, out.data, (size_t)out.len);
             if (count > 0) return (int32_t)count;
             if (count == 0) return -1;
             if (errno == EINTR) continue;
@@ -4818,8 +4926,10 @@ K_API void k_os_stdout_unlock(void) { pthread_mutex_unlock(&g_k_stdout_mu); }
 
 static int k_net_socket_cloexec(int domain, int type, int proto) {
 #ifdef SOCK_CLOEXEC
-    int s = socket(domain, type | SOCK_CLOEXEC, proto);
-    if (s >= 0) return s;
+    if (!k_rt_fi("rt.os.sock_cloexec_fb")) {
+        int s = socket(domain, type | SOCK_CLOEXEC, proto);
+        if (s >= 0) return s;
+    }
 #endif
     int fd = socket(domain, type, proto);
     if (fd >= 0) k_os_set_cloexec(fd);
@@ -5349,7 +5459,7 @@ K_API uint8_t k_net_outbound_ip(k_rref out) {
 static int k_net_cancel_pipe_init(int p[2]) {
     p[0] = p[1] = -1;
 #if defined(__linux__) && defined(SYS_pipe2) && defined(O_CLOEXEC) && defined(O_NONBLOCK)
-    if (syscall(SYS_pipe2, p, O_CLOEXEC | O_NONBLOCK) == 0) return 1;
+    if (!k_rt_fi("rt.os.pipe2_fb") && syscall(SYS_pipe2, p, O_CLOEXEC | O_NONBLOCK) == 0) return 1;
 #endif
     if (pipe(p) != 0) return 0;
     for (int i = 0; i < 2; i++) {
@@ -6724,7 +6834,7 @@ static void k_win_spin_unlock(volatile LONG *lk) {
 }
 
 static void k_win_ensure_cancel_ev(void) {
-    if (!g_k_win_cancel_ev) {
+    if (!g_k_win_cancel_ev || k_rt_fi("rt.os.win_cancel_ev_race")) {
         HANDLE ev = CreateEventW(NULL, TRUE, FALSE, NULL);
         if (ev) {
             if (InterlockedCompareExchangePointer((PVOID volatile *)&g_k_win_cancel_ev, ev, NULL) != NULL) {
@@ -7075,7 +7185,7 @@ static int64_t k_win_proc_read_pipe(HANDLE *hp, k_rref out, int64_t max) {
     DWORD want = (DWORD)(max < (int64_t)sizeof(buf) ? max : (int64_t)sizeof(buf));
     if (want > avail) want = avail;
     DWORD got = 0;
-    if (!ReadFile(*hp, buf, want, &got, NULL)) {
+    if (k_rt_fi("rt.os.win_pipe_read_fail") || !ReadFile(*hp, buf, want, &got, NULL)) {
         CloseHandle(*hp);
         *hp = NULL;
         return 0;
@@ -7371,7 +7481,7 @@ K_API int64_t k_net_connect_tcp(sl_u8 host, int32_t port, int32_t timeout_ms) {
                 if (timeout_ms > 0 && g_ws.ioctlsocket_fn && g_ws.getlasterror_fn && g_ws.getsockopt_fn) {
                     unsigned long nb = 1;
                     g_ws.ioctlsocket_fn(cand, K_WSA_FIONBIO, &nb);
-                    int r = g_ws.connect_fn(cand, it->addr, (int)it->addrlen);
+                    int r = k_rt_fi("rt.os.win_connect_imm") ? 0 : g_ws.connect_fn(cand, it->addr, (int)it->addrlen);
                     if (r == 0) {
                         connected = 1;
                     } else {
@@ -7461,6 +7571,7 @@ K_API int32_t k_net_local_port(int64_t handle) {
     if (g_ws.getsockname_fn(e.sock, &sa, &alen) != 0) return -1;
     uint16_t fam = 0;
     memcpy(&fam, sa.bytes, 2);
+    if (k_rt_fi("rt.os.win_bad_fam")) fam = 0;
     if (fam == 2) return (int32_t)g_ws.ntohs_fn(((const k_ws_sockaddr_in *)sa.bytes)->port);
     if (fam == 23) return (int32_t)g_ws.ntohs_fn(((const k_ws_sockaddr_in6 *)sa.bytes)->port);
     return -1;
@@ -7678,12 +7789,9 @@ K_API int64_t k_net_read(int64_t handle, k_rref out, int64_t max) {
         if (got > 0) k_bld_append(out, buf, (int64_t)got);
         return (int64_t)got;
     }
-    if (e.kind == 2) {
-        int n = g_ws.recv_fn(e.sock, (char *)buf, (int)max, 0);
-        if (n > 0) k_bld_append(out, buf, (int64_t)n);
-        return (int64_t)n;
-    }
-    return -1;
+    int n = g_ws.recv_fn(e.sock, (char *)buf, (int)max, 0);
+    if (n > 0) k_bld_append(out, buf, (int64_t)n);
+    return (int64_t)n;
 }
 K_API int64_t k_net_read_some(int64_t handle, k_rref out, int64_t max) {
     k_win_net_entry e;
@@ -7715,15 +7823,12 @@ K_API int64_t k_net_write(int64_t handle, sl_u8 data) {
         }
         return off;
     }
-    if (e.kind == 2) {
-        while (off < data.len) {
-            int n = g_ws.send_fn(e.sock, (const char *)(data.data + off), (int)(data.len - off), 0);
-            if (n <= 0) return -1;
-            off += (int64_t)n;
-        }
-        return off;
+    while (off < data.len) {
+        int n = g_ws.send_fn(e.sock, (const char *)(data.data + off), (int)(data.len - off), 0);
+        if (n <= 0) return -1;
+        off += (int64_t)n;
     }
-    return -1;
+    return off;
 }
 K_API int64_t k_net_write_some(int64_t handle, sl_u8 data) {
     k_win_net_entry e;
@@ -7753,17 +7858,14 @@ K_API int32_t k_net_poll_read(int64_t handle, int32_t timeout_ms) {
         if (!PeekNamedPipe(e.pipe_h, NULL, 0, NULL, &avail, NULL)) return 1;
         return avail > 0 ? 1 : 0;
     }
-    if (e.kind == 2) {
-        k_ws_fd_set rfds;
-        rfds.fd_count = 1;
-        rfds.fd_array[0] = e.sock;
-        k_ws_timeval tv;
-        tv.tv_sec = timeout_ms > 0 ? timeout_ms / 1000 : 0;
-        tv.tv_usec = timeout_ms > 0 ? (timeout_ms % 1000) * 1000 : 0;
-        int r = g_ws.select_fn(0, &rfds, NULL, NULL, timeout_ms < 0 ? NULL : &tv);
-        return r > 0 ? 1 : (r == 0 ? 0 : -1);
-    }
-    return -1;
+    k_ws_fd_set rfds;
+    rfds.fd_count = 1;
+    rfds.fd_array[0] = e.sock;
+    k_ws_timeval tv;
+    tv.tv_sec = timeout_ms > 0 ? timeout_ms / 1000 : 0;
+    tv.tv_usec = timeout_ms > 0 ? (timeout_ms % 1000) * 1000 : 0;
+    int r = g_ws.select_fn(0, &rfds, NULL, NULL, timeout_ms < 0 ? NULL : &tv);
+    return r > 0 ? 1 : (r == 0 ? 0 : -1);
 }
 
 K_API uint8_t k_net_set_timeout(int64_t handle, int32_t read_ms, int32_t write_ms) {
@@ -7947,7 +8049,7 @@ static DWORD WINAPI k_win_net_accept_worker(LPVOID arg) {
     }
     k_os_task_waker w = { NULL, NULL };
     EnterCriticalSection(&st->mu);
-    if (st->cancelled && res > 0) {
+    if ((st->cancelled || k_rt_fi("rt.os.win_accept_cancel_race")) && res > 0) {
         k_net_close(res);
         res = -1;
     }
@@ -8158,7 +8260,7 @@ static DWORD WINAPI k_win_net_connect_worker(LPVOID arg) {
     }
     k_os_task_waker w = { NULL, NULL };
     EnterCriticalSection(&st->mu);
-    if (st->cancelled && res > 0) {
+    if ((st->cancelled || k_rt_fi("rt.os.win_connect_cancel_race")) && res > 0) {
         k_net_close(res);
         res = -1;
     }
@@ -10619,8 +10721,9 @@ K_API int32_t k_net_cancelable_read(uint64_t cr_u, uint64_t raw, uint64_t dst, i
         int err = g_ws.getlasterror_fn ? g_ws.getlasterror_fn() : 10022;
         if (err == 10004) continue;
         if (err != K_WSA_EWOULDBLOCK) { if (out_err) *out_err = err; return -1; }
-        if (saw_close) {
-            if (close_err) { if (out_err) *out_err = close_err; return -1; }
+        int fi_cerr = k_rt_fi("rt.os.win_cr_close_err");
+        if (saw_close || fi_cerr || k_rt_fi("rt.os.win_cr_saw_close")) {
+            if (close_err || fi_cerr) { if (out_err) *out_err = close_err ? close_err : 10054; return -1; }
             return 0;
         }
         HANDLE evs[2] = { cr->cancel_ev, cr->net_ev };
@@ -10807,6 +10910,36 @@ static int k_cpu_has_aesni(void) {
 #endif
     return cached;
 }
+static int k_cpu_has_pclmul(void) {
+    static int cached = -1;
+    if (cached >= 0) return cached;
+#ifdef _WIN32
+    int r[4];
+    __cpuid(r, 1);
+    cached = (r[2] >> 1) & 1;
+#else
+    unsigned a, b, c, d;
+    cached = (__get_cpuid(1, &a, &b, &c, &d) && ((c >> 1) & 1)) ? 1 : 0;
+#endif
+    return cached;
+}
+#if defined(__GNUC__) || defined(__clang__)
+static __attribute__((target("pclmul"))) void k_ghash_clmul64(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {
+    __m128i va = _mm_cvtsi64_si128((long long)a);
+    __m128i vb = _mm_cvtsi64_si128((long long)b);
+    __m128i p = _mm_clmulepi64_si128(va, vb, 0x00);
+    *lo = (uint64_t)_mm_cvtsi128_si64(p);
+    *hi = (uint64_t)_mm_cvtsi128_si64(_mm_srli_si128(p, 8));
+}
+#else
+static void k_ghash_clmul64(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {
+    __m128i va = _mm_cvtsi64_si128((long long)a);
+    __m128i vb = _mm_cvtsi64_si128((long long)b);
+    __m128i p = _mm_clmulepi64_si128(va, vb, 0x00);
+    *lo = (uint64_t)_mm_cvtsi128_si64(p);
+    *hi = (uint64_t)_mm_cvtsi128_si64(_mm_srli_si128(p, 8));
+}
+#endif
 #elif !defined(__TINYC__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && \
       (defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO))
 static void k_aes128_enc_arm64(const uint8_t *rk, const uint8_t *src, uint8_t *dst) {
@@ -10819,20 +10952,92 @@ static void k_aes128_enc_arm64(const uint8_t *rk, const uint8_t *src, uint8_t *d
     s = veorq_u8(s, vld1q_u8(rk + 10 * 16));
     vst1q_u8(dst, s);
 }
+static inline void k_ghash_clmul64(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {
+    poly128_t p = vmull_p64((poly64_t)a, (poly64_t)b);
+    *lo = (uint64_t)p;
+    *hi = (uint64_t)(p >> 64);
+}
 #endif
+
+static inline uint64_t k_ghash_be64(const uint8_t *p) {
+    return ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) | ((uint64_t)p[3] << 32) |
+           ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) | ((uint64_t)p[6] << 8)  | (uint64_t)p[7];
+}
+static inline void k_ghash_put_be64(uint8_t *p, uint64_t v) {
+    p[0] = (uint8_t)(v >> 56); p[1] = (uint8_t)(v >> 48); p[2] = (uint8_t)(v >> 40); p[3] = (uint8_t)(v >> 32);
+    p[4] = (uint8_t)(v >> 24); p[5] = (uint8_t)(v >> 16); p[6] = (uint8_t)(v >> 8);  p[7] = (uint8_t)v;
+}
 
 K_API uint8_t k_crypto_aes128_block_hw(sl_u8 rk, sl_u8 src, sl_u8 dst) {
     if (rk.len < 176 || src.len < 16 || dst.len < 16) return 0;
-    if (k_rt_fi("rt.crypto.no_aes_hw")) return 0;
 #if !defined(__TINYC__) && (defined(__x86_64__) || defined(_M_X64))
-    if (k_cpu_has_aesni()) {
+    if (!k_rt_fi("rt.crypto.no_aes_hw") && k_cpu_has_aesni()) {
         k_aes128_enc_ni(rk.data, src.data, dst.data);
         return 1;
     }
 #elif !defined(__TINYC__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && \
       (defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO))
-    k_aes128_enc_arm64(rk.data, src.data, dst.data);
-    return 1;
+    if (!k_rt_fi("rt.crypto.no_aes_hw")) {
+        k_aes128_enc_arm64(rk.data, src.data, dst.data);
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+/* Hardware-accelerated constant-time GHASH over GF(2^128) (PCLMULQDQ / ARMv8 PMULL). */
+K_API uint8_t k_crypto_ghash_hw(sl_u8 x16, sl_u8 h16, sl_u8 data) {
+    if (x16.len < 16 || h16.len < 16) return 0;
+#if (!defined(__TINYC__) && (defined(__x86_64__) || defined(_M_X64))) || \
+    (!defined(__TINYC__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && \
+     (defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO)))
+    if (!k_rt_fi("rt.crypto.no_aes_hw")
+#if defined(__x86_64__) || defined(_M_X64)
+        && k_cpu_has_pclmul()
+#endif
+    ) {
+        uint64_t x_hi = k_ghash_be64(x16.data);
+        uint64_t x_lo = k_ghash_be64(x16.data + 8);
+        uint64_t h_hi = k_ghash_be64(h16.data);
+        uint64_t h_lo = k_ghash_be64(h16.data + 8);
+        int64_t pos = 0;
+        while (pos < data.len) {
+            uint8_t blk[16];
+            const uint8_t *bp = data.data + pos;
+            if (pos + 16 > data.len) {
+                memset(blk, 0, sizeof blk);
+                memcpy(blk, bp, (size_t)(data.len - pos));
+                bp = blk;
+            }
+            x_hi ^= k_ghash_be64(bp);
+            x_lo ^= k_ghash_be64(bp + 8);
+            uint64_t t0_hi, t0_lo, t1a_hi, t1a_lo, t1b_hi, t1b_lo, t2_hi, t2_lo;
+            k_ghash_clmul64(x_lo, h_lo, &t0_hi, &t0_lo);
+            k_ghash_clmul64(x_hi, h_lo, &t1a_hi, &t1a_lo);
+            k_ghash_clmul64(x_lo, h_hi, &t1b_hi, &t1b_lo);
+            k_ghash_clmul64(x_hi, h_hi, &t2_hi, &t2_lo);
+            uint64_t p0 = t0_lo;
+            uint64_t p1 = t0_hi ^ t1a_lo ^ t1b_lo;
+            uint64_t p2 = t2_lo ^ t1a_hi ^ t1b_hi;
+            uint64_t p3 = t2_hi;
+            p3 = (p3 << 1) | (p2 >> 63);
+            p2 = (p2 << 1) | (p1 >> 63);
+            p1 = (p1 << 1) | (p0 >> 63);
+            p0 = p0 << 1;
+            p1 ^= (p0 << 63) ^ (p0 << 62) ^ (p0 << 57);
+            p2 ^= p0 ^ (p0 >> 1) ^ (p0 >> 2) ^ (p0 >> 7);
+            p2 ^= (p1 << 63) ^ (p1 << 62) ^ (p1 << 57);
+            p3 ^= p1 ^ (p1 >> 1) ^ (p1 >> 2) ^ (p1 >> 7);
+            x_hi = p3;
+            x_lo = p2;
+            pos += 16;
+        }
+        k_ghash_put_be64(x16.data, x_hi);
+        k_ghash_put_be64(x16.data + 8, x_lo);
+        return 1;
+    }
+#else
+    (void)data;
 #endif
     return 0;
 }

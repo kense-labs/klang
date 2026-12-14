@@ -1331,10 +1331,14 @@ class TestToolchain(unittest.TestCase):
 
             # cpu_name, ram_bytes, os_name across macOS / Linux / Windows
             # macOS
-            with mock.patch.object(mod, "IS_WINDOWS", False), mock.patch.object(mod, "IS_MACOS", True):
-                self.assertTrue(bool(mod.cpu_name()))
+            with mock.patch.object(mod, "IS_WINDOWS", False), mock.patch.object(mod, "IS_MACOS", True), \
+                 mock.patch.object(mod, "_first_line", return_value="MockAppleSilicon"):
+                self.assertEqual(mod.cpu_name(), "MockAppleSilicon")
                 self.assertGreater(mod.ram_bytes(), 0)
                 self.assertIn("macOS", mod.os_name())
+            with mock.patch.object(mod, "IS_WINDOWS", False), mock.patch.object(mod, "IS_MACOS", True), \
+                 mock.patch.object(mod, "_first_line", return_value=""):
+                self.assertTrue(bool(mod.cpu_name()))
             # Linux
             fake_cpuinfo = tpath / "cpuinfo"
             fake_cpuinfo.write_text("processor : 0\nmodel name : MockCPU\n", encoding="utf-8")

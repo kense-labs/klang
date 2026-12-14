@@ -52,4 +52,13 @@ fn main() {
     var nd = dictionary<i64, i64> {};
     for i in 50 { nd.insert(-i, i * i); }
     block { let n7 = nd.get(-7); if n7 { print(n7, " ", nd.count); } }    // 49 50
+
+    // Updating an existing key at the 2/3 load boundary must not trigger a spurious rehash.
+    var bd = dictionary<i64, i64> {};
+    for i in 5 { assert(bd.insert(i, i * 10)); }
+    let cap_before = bd.slots.len;
+    assert(!bd.insert(0, 999));
+    assert(bd.slots.len == cap_before);
+    assert(bd.get_or_insert(1, 0) == 10);
+    assert(bd.slots.len == cap_before);
 }

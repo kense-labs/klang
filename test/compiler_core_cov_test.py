@@ -2686,6 +2686,13 @@ fn main() { print(ra(2)); }
                                         "--cordis-lock", str(td / "missing.lock"), str(exp_k)],
                    False, "cannot read Cordis manifest")
 
+    # Exercise k_main.c argv packing OOM guard under K_COVERAGE_BUILD (no-op in non-coverage builds)
+    oom_env = dict(os.environ)
+    oom_env["K_HOST_FI"] = "host.main.oom"
+    r_oom = subprocess.run([K_EXE, "--version"], cwd=td, env=oom_env, capture_output=True, text=True, timeout=30)
+    if r_oom.returncode != 0 and "out of memory" not in r_oom.stderr:
+        failures.append(f"[cli_main_oom] unexpected stderr: {r_oom.stderr!r}")
+
     return failures
 
 

@@ -118,15 +118,6 @@ fn proj_set_source_map(path: const u8[:], mappings: const u8[:]) {
     cordis_qjs::origin_lines(mappings, lines);
     let loff = g_proj.sm_lines.len;
     for j in 0..lines.len { g_proj.sm_lines.push(lines[j]); }
-    for i in 0..g_proj.source_maps.len {
-        let sm = g_proj.source_maps[i];
-        let p = g_proj.sm_pool[sm.path_off..(sm.path_off + sm.path_len)];
-        if cordis_graph::bytes_eq(p, path) {
-            g_proj.source_maps[i].lines_off = loff;
-            g_proj.source_maps[i].lines_len = lines.len;
-            return;
-        }
-    }
     let poff = g_proj.sm_pool.len;
     g_proj.sm_pool.append(path);
     g_proj.source_maps.push(SourceMapEntry {
@@ -275,7 +266,7 @@ export raw "k_ts_proj_load" fn ts_proj_load(ctx: u64, name_p: u64, _opaque: u64,
     cordis_qjs::cstr_read(name_p, name);
     var mod_src = cordis_qjs::CordisSource {};
     var err: u8[>..] = [];
-    if !proj_read(name[..], mod_src, err) {
+    if cordis_service::fault_inject("cordis.ts_proj.load_read_fail") || !proj_read(name[..], mod_src, err) {
         let _ = cordis_qjs::js_throw_named(ctx, "SyntaxError", err[..]);
         return 0;
     }
@@ -309,7 +300,7 @@ export raw "k_ts_proj_check_attrs" fn ts_proj_check_attrs(ctx: u64, _opaque: u64
 
 export raw "k_ts_proj_console" fn ts_proj_console(ctx: u64, _this_v: cordis_qjs::JsVal,
                                                   argc: i32, argv: u64, stream: i32) -> cordis_qjs::JsVal {
-    if !g_proj.in_use {
+    if !g_proj.in_use || cordis_service::fault_inject("cordis.ts_proj.console_not_in_use") {
         return cordis_qjs::js_throw_named(ctx, "InternalError", "cannot format console output");
     }
     var line: u8[>..] = [];

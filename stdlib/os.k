@@ -54,6 +54,7 @@ fn with_read_file<Body>(path: const u8[:]) -> bool {
 // Directories.
 extern fn make_dir(path: const u8[:]) -> bool = "k_os_make_dir";         // true if one is there afterwards
 extern fn os_detail::make_dir_exclusive(path: const u8[:]) -> bool = "k_os_make_dir_exclusive";
+extern fn os_detail::copy_file(src: const u8[:], dst: const u8[:]) -> bool = "k_os_copy_file";
 extern fn sync_file(path: const u8[:]) -> bool = "k_os_sync_file";       // fsync / FlushFileBuffers
 extern fn is_dir(path: const u8[:]) -> bool = "k_os_is_dir";
 extern fn delete_dir(path: const u8[:]) -> bool = "k_os_remove_dir";     // an empty one
@@ -66,13 +67,25 @@ fn os::make_dir_all(path: const u8[:]) -> bool {
     if os::is_dir(path) { return true; }
     var cur: u8[>..] = [];
     var i:   i64     = 0;
-    // Skip root prefix (`/`, `\\`, or Windows drive `C:\`).
+    // Skip root prefix (`/`, Windows UNC `\\server\share\`, or drive `C:\`).
     if path.len >= 2 && path[1] == ':' {
         cur.append(path[..2]);
         i = 2;
         if i < path.len && (path[i] == '/' || path[i] == '\\') {
             cur.push(path[i]);
             i++;
+        }
+    } else if path.len >= 2 && path[0] == '\\' && path[1] == '\\' {
+        cur.append("\\\\");
+        i = 2;
+        for _ in 2 {
+            let start = i;
+            while i < path.len && path[i] != '/' && path[i] != '\\' { i++; }
+            cur.append(path[start..i]);
+            if i < path.len && (path[i] == '/' || path[i] == '\\') {
+                cur.push(path[i]);
+                i++;
+            }
         }
     } else if path[0] == '/' || path[0] == '\\' {
         cur.push(path[0]);
@@ -183,24 +196,9 @@ fn os::create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool {
     return false;
 }
 
-// Copies `src` to `dst` in streamed chunks, preserving permissions on POSIX.
+// Copies `src` to `dst` in streamed chunks, safe on same-file copy and preserving permissions on POSIX.
 fn os::copy_file(src: const u8[:], dst: const u8[:]) -> bool {
-    if !os::file_exists(src) { return false; }
-    let rid = os_reader::open(src);
-    if rid == 0 { return false; }
-    defer os_reader::close(rid);
-    if !os::write_file(dst, "") { return false; }
-    var buf: u8[>..] = [];
-    while true {
-        buf.clear();
-        let n = os_reader::read(rid, buf, 65536);
-        if n < 0 { return false; }
-        if n == 0 { break; }
-        if !os::append_file(dst, buf[..]) { return false; }
-    }
-    let mode = stat_mode(src, true);
-    if mode > 0 { let _ = chmod(dst, mode & 0x1ff); }
-    return true;
+    return os_detail::copy_file(src, dst);
 }
 
 fn make_dir_all(path: const u8[:]) -> bool { return os::make_dir_all(path); }
@@ -232,16 +230,27 @@ fn resource_dir() -> u8[>..] {
     return out;
 }
 
-// The bytes behind args(): grow-only, so the slices handed out stay valid
-// however many times it is called.
-var argv_text: u8[>..] = [];
+// The bytes behind args(): populated once into grow-only storage so repeated
+// calls never leak memory while handed-out slices stay valid forever.
+var argv_text:   u8[>..]  = [];
+var argv_starts: i64[>..] = [];
+var argv_lens:   i64[>..] = [];
+var argv_loaded: bool     = false;
 
 fn args() -> u8[:][>..] {
+    if !argv_loaded {
+        for i in arg_count() {
+            let start = argv_text.len;
+            arg(i, argv_text);
+            argv_starts.push(start);
+            argv_lens.push(argv_text.len - start);
+        }
+        argv_loaded = true;
+    }
     var out: u8[:][>..] = [];
-    for i in arg_count() {
-        let start = argv_text.len;
-        arg(i, argv_text);
-        out.push(argv_text[start..]);
+    for i in argv_starts.len {
+        let s = argv_starts[i];
+        out.push(argv_text[s..s + argv_lens[i]]);
     }
     return out;
 }

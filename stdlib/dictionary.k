@@ -110,19 +110,24 @@ fn get<K, V>(d: dictionary<K, V>&, key: K) -> V? {
 
 fn contains<K, V>(d: dictionary<K, V>&, key: K) -> bool { dict_probe(d, key) >= 0 }
 
-// Sets key to val; true if the key was new. Like get_or_insert and update,
-// it makes room for the key before the one walk that finds it or the unused
-// slot where it goes.
+// Sets key to val; true if the key was new. Probes existing keys before growing
+// so updates at the 2/3 load boundary never trigger a spurious rehash.
 fn insert<K, V>(d: dictionary<K, V>&, key: K, val: V) -> bool {
-    dict_room(d);
     let h = key.hash();
-    let i = dict_slot(d, key, h);
-    if d.slots[i].tag != 0 {
-        // The whole slot, since `=` into a reference V would write its
-        // pointee (§3.8); the stored key stays.
-        d.slots[i] = dictionary_slot<K, V> { d.slots[i].key, val, d.slots[i].tag };
-        return false;
+    if d.slots.len > 0 {
+        let i = dict_slot(d, key, h);
+        if d.slots[i].tag != 0 {
+            d.slots[i] = dictionary_slot<K, V> { d.slots[i].key, val, d.slots[i].tag };
+            return false;
+        }
+        if (d.count + 1) * 3 <= d.slots.len * 2 {
+            d.slots[i] = dictionary_slot<K, V> { key, val, dict_tag(h) };
+            d.count += 1;
+            return true;
+        }
     }
+    dict_room(d);
+    let i = dict_slot(d, key, h);
     d.slots[i] = dictionary_slot<K, V> { key, val, dict_tag(h) };
     d.count += 1;
     return true;
@@ -130,26 +135,26 @@ fn insert<K, V>(d: dictionary<K, V>&, key: K, val: V) -> bool {
 
 // The value for key, inserted as v0 first if absent.
 fn get_or_insert<K, V>(d: dictionary<K, V>&, key: K, v0: V) -> V& {
-    dict_room(d);
     let h = key.hash();
-    let i = dict_slot(d, key, h);
-    if d.slots[i].tag == 0 {
-        d.slots[i] = dictionary_slot<K, V> { key, v0, dict_tag(h) };
-        d.count += 1;
+    if d.slots.len > 0 {
+        let i = dict_slot(d, key, h);
+        if d.slots[i].tag != 0 { return d.slots[i].val; }
+        if (d.count + 1) * 3 <= d.slots.len * 2 {
+            d.slots[i] = dictionary_slot<K, V> { key, v0, dict_tag(h) };
+            d.count += 1;
+            return d.slots[i].val;
+        }
     }
+    dict_room(d);
+    let i = dict_slot(d, key, h);
+    d.slots[i] = dictionary_slot<K, V> { key, v0, dict_tag(h) };
+    d.count += 1;
     return d.slots[i].val;
 }
 
 // F(val&) on the value for key, inserted as v0 first if absent.
 fn update<K, V, F>(d: dictionary<K, V>&, key: K, v0: V) {
-    dict_room(d);
-    let h = key.hash();
-    let i = dict_slot(d, key, h);
-    if d.slots[i].tag == 0 {
-        d.slots[i] = dictionary_slot<K, V> { key, v0, dict_tag(h) };
-        d.count += 1;
-    }
-    F(&d.slots[i].val);
+    F(&get_or_insert(d, key, v0));
 }
 
 // Removes key; true if it was there.

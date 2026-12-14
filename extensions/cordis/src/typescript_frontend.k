@@ -86,6 +86,7 @@ export raw "k_ts_fe_compile" fn ts_fe_compile(st: u64, module: cordis_qjs::Cordi
     if !cordis_qjs::transpiler_compile(st, source[..], path[..], true, packet, cerr) {
         return emit_compiled(emit_cb, sink, "", "", cerr[..]);
     }
+    if cordis_service::fault_inject("cordis.ts_fe.bad_json") { packet.clear(); packet.append("{bad"); }
     var jdoc: json::Node[>..] = [];
     var jdec: u8[>..]         = [];
     let jroot, perr = json::parse(packet[..], jdoc, jdec);

@@ -196,7 +196,7 @@ def check(driver, compiler, transform, runtime, cordis_cli=None):
         assert ok_ctrl.returncode == 0 and ok_d == [], (ok_ctrl, ok_d)
         # Fault-injection recovery for python_transform.k init_fail & missing-err-obj paths
         entry.write_text('fn main() {\n    let v, e = using "python" () -> i64 {|\nanswer = (\n|};\n}\n', encoding="utf-8")
-        for tag in ("cordis.py_tr.init_fail", "cordis.py_tr.no_err"):
+        for tag in ("cordis.py_tr.init_fail", "cordis.py_tr.no_err", "cordis.py_tr.no_msg"):
             r_fi = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest,
                                    "--lock", lock, "--root", root, "--input", helper.name, entry.name],
                                   cwd=root, env=dict(env, K_TEST_FAULT_INJECT=tag), capture_output=True, timeout=30)

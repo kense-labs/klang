@@ -1,6 +1,7 @@
 import std;
 import crypto;
 import hex;
+import os;
 
 fn unhex(s: const u8[:]) -> u8[>..] {
     var out: u8[>..] = [];
@@ -81,6 +82,15 @@ fn main() {
     gcm4[0] ^= 1;
     gcm4_dec.clear();
     assert(!crypto::aes128_gcm_open(aes_k4[..], aes_n4[..], aes_aad4[..], gcm4[..], gcm4_dec));
+    // Exercise constant-time software AES-GCM & GHASH fallback parity (in coverage builds)
+    let _ = setenv("K_RT_FAULT_INJECT", "rt.crypto.no_aes_hw");
+    var gcm4_sw: u8[>..] = [];
+    assert(crypto::aes128_gcm_seal(aes_k4[..], aes_n4[..], aes_aad4[..], aes_pt4[..], gcm4_sw));
+    assert(gcm4_sw[..] == want_gcm4[..]);
+    var gcm4_sw_dec: u8[>..] = [];
+    assert(crypto::aes128_gcm_open(aes_k4[..], aes_n4[..], aes_aad4[..], gcm4_sw[..], gcm4_sw_dec));
+    assert(gcm4_sw_dec[..] == aes_pt4[..]);
+    let _ = unsetenv("K_RT_FAULT_INJECT");
 
     // 6. X25519 (RFC 7748 §6.1)
     let alice_priv = unhex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
@@ -157,6 +167,26 @@ fn main() {
     let prk_empty = crypto::hkdf_extract("", ikm[..]);
     let prk_zeros = crypto::hkdf_extract(unhex("0000000000000000000000000000000000000000000000000000000000000000")[..], ikm[..]);
     assert(prk_empty[..] == prk_zeros[..]);
+
+    // 11. Algebraic RFC 6979 retry-path verification (construct z = (n - r1) mod n with d = 1
+    //     so iteration 0 yields s == 0 and triggers RFC 6979 §3.2(h.3) retry, succeeding on iter 1).
+    let pf = crypto::p256_prime_field();
+    let nf = crypto::p256_order_field();
+    var rk0: u8[32] = [0; 32];
+    var rv0: u8[32] = [1; 32];
+    var rinput: u8[97] = [0; 97];
+    let rv1 = crypto::hmac_sha256(rk0[..], rv0[..]);
+    let nonce1 = crypto::u256_load_be(rv1[..]);
+    let pt1 = crypto::p256_scalar_base(pf, nonce1);
+    let x1 = crypto::mont_leave(pf, crypto::mont_mul(pf, pt1.x, crypto::mont_inv(pf, pt1.z)));
+    let r1 = crypto::p256_reduce_order(nf, x1);
+    let z_zero_s = crypto::mont_sub(nf, crypto::u256_zero(), r1);
+    let d_one = crypto::U256 { v: [1, 0, 0, 0] };
+    var retry_sig: u8[>..] = [];
+    assert(crypto::p256_rfc6979_sign(pf, nf, d_one, z_zero_s, rk0[..], rv0[..], rinput[..], retry_sig));
+    assert(retry_sig.len >= 68 && retry_sig[0] == 48);
+    var bad_out: u8[10] = [0; 10];
+    assert(!crypto::p256_keygen_sec1(bad_out[..]));
 
     print("ok");
 }

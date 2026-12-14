@@ -141,11 +141,19 @@ async fn cli_corrupt_app_record(port: i32, ca_der: const u8[:], mode: i64) -> bo
         let zeros: u8[4] = [0; 4];
         let _ = tls::protect_record(ch.tx, 0, zeros[..], wire);
         let _ = await net::write_all_async(cfd, wire[..], 2000);
-    } else {
+    } else if mode == 5 {
         // Flood of 65 ChangeCipherSpec records -> hits 64-record non-data loop limit
         var flood: u8[>..] = [];
         let ccs: u8[6] = [20, 3, 3, 0, 1, 1];
         for _ in 65 { flood.append(ccs[..]); }
+        let _ = await net::write_all_async(cfd, flood[..], 2000);
+    } else {
+        // Flood of 32 encrypted NewSessionTicket records -> exhausts receive_async's 32-record loop
+        var nst: u8[10] = [4, 0, 0, 6, 0, 0, 0, 1, 0, 0];
+        var flood: u8[>..] = [];
+        for _ in 32 {
+            let _ = tls::protect_record(ch.tx, 22, nst[..], flood);
+        }
         let _ = await net::write_all_async(cfd, flood[..], 2000);
     }
     var r: u8[>..] = [];
@@ -221,10 +229,24 @@ async fn srv_proto_attack(lfd: i64, srv_der: const u8[:], srv_key: const u8[:], 
         let ee: u8[6] = [8, 0, 0, 2, 0, 0];
         sflight.append(ee[..]);
         if mode == 1 {
-            // Truncated Certificate message: 5 + ctx_len(0) + 3 = 8 > msg.len (6)
-            let trunc_cert: u8[6] = [11, 0, 0, 2, 0, 0];
+            // Truncated Certificate message: mlen >= 7, 5 + ctx_l(10) + 3 = 18 > msg.len (11)
+            let trunc_cert: u8[11] = [11, 0, 0, 7, 10, 0, 0, 0, 0, 0, 0];
             sflight.append(trunc_cert[..]);
+        } else if mode == 4 {
+            // Malformed CertificateRequest (msg.len < 7)
+            let bad_cr: u8[6] = [13, 0, 0, 2, 0, 0];
+            sflight.append(bad_cr[..]);
+        } else if mode == 5 {
+            // Duplicate CertificateRequest (second rejected as unexpected Certificate)
+            let cr1: u8[7] = [13, 0, 0, 3, 0, 0, 0];
+            sflight.append(cr1[..]);
+            sflight.append(cr1[..]);
         } else {
+            if mode == 6 || mode == 7 {
+                // CertificateRequest with non-empty 3-byte certificate_request_context [0xaa, 0xbb, 0xcc]
+                let cr_ctx: u8[10] = [13, 0, 0, 6, 3, 0xaa, 0xbb, 0xcc, 0, 0];
+                sflight.append(cr_ctx[..]);
+            }
             let entry_total = 3 + srv_der.len + 2;
             sflight.push(11);
             tls::put24(sflight, 1 + 3 + entry_total);
@@ -271,6 +293,10 @@ async fn srv_proto_attack(lfd: i64, srv_der: const u8[:], srv_key: const u8[:], 
     wire.append(sh[..]);
     if !tls::protect_record(hs_tx, 22, sflight[..], wire) { return false; }
     let _ = await net::write_all_async(cfd, wire[..], 2000);
+    if mode == 7 {
+        // Close immediately without reading so client's large reply_wire write fails!
+        return true;
+    }
     var al: u8[>..] = [];
     let _ = await net::read_async(cfd, al, 64, 1000);
     return true;
@@ -350,8 +376,8 @@ async fn cli_proto_attack(port: i32, cli_der: const u8[:], cli_key: const u8[:],
 
     var cflight: u8[>..] = [];
     if mode == 0 {
-        // Truncated client Certificate (5 + 0 + 3 > 6)
-        let tc: u8[6] = [11, 0, 0, 2, 0, 0];
+        // Truncated client Certificate: mlen >= 4, 5 + ctx_len(5) + 3 = 13 > msg.len (8)
+        let tc: u8[8] = [11, 0, 0, 4, 5, 0, 0, 0];
         cflight.append(tc[..]);
     } else {
         let et = 3 + cli_der.len + 2;
@@ -419,19 +445,155 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     assert(!(await tls::key_update_async(-1, bad_ch, false, 100)));
     assert(!bad_ch.tx.live);
 
-    // 3. client_handshake_async rejects >255-byte SNI hostname cleanly (tls.k:1519)
+    // 3. client_handshake_async rejects >255-byte SNI hostname cleanly (tls.k:1551)
     var long_host: u8[>..] = [];
     for _ in 260 { long_host.push('a'); }
     var ch2 = tls::Channel { .. };
-    assert(!(await tls::client_handshake_async(-1, long_host[..], ca_der, ch2, "", "", 0, 100)));
+    assert(!(await tls::client_handshake_async(lfd, long_host[..], ca_der, ch2, "", "", 0, 100)));
 
-    // 4. x509_create_cert_p256 with invalid all-zero signer secret fails cleanly (tls.k:473)
+    // 4. x509_create_cert_p256 with valid subject pubkey prefix + all-zero signer secret fails cleanly (tls.k:484)
     var zero_key: u8[121] = [0; 121];
+    var fake_pub: u8[65] = [0; 65];
+    fake_pub[0] = 4;
     var bad_der: u8[>..] = [];
-    assert(!tls::x509_create_cert_p256("a", "b", "c", "d", zero_key[56..121], zero_key[..], false, 100, 200, bad_der));
-    let _ = lfd;
+    assert(!tls::x509_create_cert_p256("a", "b", "c", "d", fake_pub[..], zero_key[..], false, 100, 200, bad_der));
+
+    // 5. der_wrap 3-byte 0x83 length for >= 65536-byte payloads.
+    var big_body: u8[>..] = [];
+    big_body.resize(65536, 0x5a);
+    var big_der: u8[>..] = [];
+    tls::der_wrap(4, big_body[..], big_der);
+    assert(big_der.len == 5 + 65536 && big_der[0] == 4 && big_der[1] == 0x83 && big_der[2] == 1 && big_der[3] == 0 && big_der[4] == 0);
+
+    // 6. parse_server_hello strict RFC 8446 checks (legacy_version, sid_len==0, duplicate extensions).
+    var sh_pub: u8[32] = [0; 32];
+    var sh_cs: u16 = 0;
+    var sh_ok: u8[>..] = [];
+    sh_ok.push(2); sh_ok.push(0); sh_ok.push(0); sh_ok.push(86);
+    sh_ok.push(3); sh_ok.push(3);
+    for _ in 32 { sh_ok.push(1); }
+    sh_ok.push(0); // sid_len == 0
+    sh_ok.push(0x13); sh_ok.push(0x01); sh_ok.push(0);
+    sh_ok.push(0); sh_ok.push(46); // ext len = 6 + 40
+    let sv_ext: u8[6] = [0, 0x2b, 0, 2, 3, 4];
+    sh_ok.append(sv_ext[..]);
+    let ks_hdr: u8[8] = [0, 0x33, 0, 36, 0, 0x1d, 0, 32];
+    sh_ok.append(ks_hdr[..]);
+    for _ in 32 { sh_ok.push(9); }
+    assert(tls::parse_server_hello(sh_ok[..], sh_pub[..], sh_cs));
+    // Bad legacy_version != 0x0303
+    sh_ok[5] = 4;
+    assert(!tls::parse_server_hello(sh_ok[..], sh_pub[..], sh_cs));
+    sh_ok[5] = 3;
+    // Non-empty legacy_session_id
+    sh_ok[38] = 1;
+    assert(!tls::parse_server_hello(sh_ok[..], sh_pub[..], sh_cs));
+    sh_ok[38] = 0;
+    // Duplicate supported_versions (0x002b)
+    var sh_dup_sv: u8[>..] = [];
+    sh_dup_sv.append(sh_ok[..]);
+    sh_dup_sv.append(sv_ext[..]);
+    sh_dup_sv[3] = (sh_dup_sv.len - 4) as! u8;
+    sh_dup_sv[43] = 52;
+    assert(!tls::parse_server_hello(sh_dup_sv[..], sh_pub[..], sh_cs));
+    // Duplicate key_share (0x0033)
+    var sh_dup_ks: u8[>..] = [];
+    sh_dup_ks.append(sh_ok[..]);
+    sh_dup_ks.append(ks_hdr[..]);
+    for _ in 32 { sh_dup_ks.push(8); }
+    sh_dup_ks[3] = (sh_dup_ks.len - 4) as! u8;
+    sh_dup_ks[43] = 86;
+    assert(!tls::parse_server_hello(sh_dup_ks[..], sh_pub[..], sh_cs));
+
+    // 7. X.509v3 strict RFC 5280 extension checks: unknown critical OID, duplicate BC/SAN, non-canonical DER bool.
+    fn make_cert_with_exts(exts_inner: const u8[:], out: u8[>..]&) {
+        var tbs: u8[>..] = [];
+        let v3: u8[5] = [0xa0, 3, 2, 1, 2];
+        tbs.append(v3[..]);
+        let ser: u8[3] = [2, 1, 1];
+        tbs.append(ser[..]);
+        let sig_alg: u8[12] = [48, 10, 6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 2];
+        tbs.append(sig_alg[..]);
+        let nm: u8[16] = [48, 14, 49, 12, 48, 10, 6, 3, 85, 4, 3, 12, 3, 'a', 'b', 'c'];
+        tbs.append(nm[..]);
+        let val: u8[32] = [48, 30, 23, 13, '2','5','0','1','0','1','0','0','0','0','0','0','Z',
+                           23, 13, '3','5','0','1','0','1','0','0','0','0','0','0','Z'];
+        tbs.append(val[..]);
+        tbs.append(nm[..]);
+        var spki: u8[>..] = [];
+        let alg_ec: u8[21] = [48, 19, 6, 7, 0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1, 6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7];
+        spki.append(alg_ec[..]);
+        var pbits: u8[>..] = [];
+        pbits.push(0); pbits.push(4);
+        for _ in 64 { pbits.push(1); }
+        tls::der_wrap(3, pbits[..], spki);
+        tls::der_wrap(48, spki[..], tbs);
+        var ewrap: u8[>..] = [];
+        tls::der_wrap(48, exts_inner, ewrap);
+        tls::der_wrap(0xa3, ewrap[..], tbs);
+        var cbody: u8[>..] = [];
+        tls::der_wrap(48, tbs[..], cbody);
+        cbody.append(sig_alg[..]);
+        let sbits: u8[11] = [3, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        cbody.append(sbits[..]);
+        tls::der_wrap(48, cbody[..], out);
+    }
+    var xinfo = tls::X509Info { .. };
+    var xsig: u8[>..] = []; var xpub: u8[>..] = []; var xser: u8[>..] = [];
+    var xcn: u8[>..] = []; var xorg: u8[>..] = [];
+    // Sanity check: single valid SAN cert parses cleanly (ensures below tests reach the extension loop).
+    let san_ok: u8[16] = [48, 14, 6, 3, 85, 29, 17, 4, 7, 48, 5, 0x82, 3, 'a', '.', 'b'];
+    var c_ok: u8[>..] = [];
+    make_cert_with_exts(san_ok[..], c_ok);
+    assert(tls::x509_parse_full(c_ok[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    // 7a. Unknown critical extension OID 2.5.29.99 -> MUST fail closed!
+    let unk_crit: u8[14] = [48, 12, 6, 3, 85, 29, 99, 1, 1, 0xff, 4, 2, 5, 0];
+    var c_unk: u8[>..] = [];
+    make_cert_with_exts(unk_crit[..], c_unk);
+    assert(!tls::x509_parse_full(c_unk[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    // 7b. Non-canonical DER boolean 0x01 on critical flag -> MUST fail!
+    let bad_crit_bool: u8[14] = [48, 12, 6, 3, 85, 29, 99, 1, 1, 0x01, 4, 2, 5, 0];
+    var c_bcb: u8[>..] = [];
+    make_cert_with_exts(bad_crit_bool[..], c_bcb);
+    assert(!tls::x509_parse_full(c_bcb[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    // 7c. Non-canonical DER boolean 0x01 on BasicConstraints cA -> MUST fail!
+    let bad_bc_bool: u8[17] = [48, 15, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 5, 48, 3, 1, 1, 0x01];
+    var c_bbb: u8[>..] = [];
+    make_cert_with_exts(bad_bc_bool[..], c_bbb);
+    assert(!tls::x509_parse_full(c_bbb[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    // 7d. Duplicate BasicConstraints extension -> MUST fail!
+    let bc_ok: u8[17] = [48, 15, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 5, 48, 3, 1, 1, 0xff];
+    var dup_bc: u8[>..] = [];
+    dup_bc.append(bc_ok[..]); dup_bc.append(bc_ok[..]);
+    var c_dbc: u8[>..] = [];
+    make_cert_with_exts(dup_bc[..], c_dbc);
+    assert(!tls::x509_parse_full(c_dbc[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    // 7e. Duplicate SAN extension -> MUST fail!
+    var dup_san: u8[>..] = [];
+    dup_san.append(san_ok[..]); dup_san.append(san_ok[..]);
+    var c_dsan: u8[>..] = [];
+    make_cert_with_exts(dup_san[..], c_dsan);
+    assert(!tls::x509_parse_full(c_dsan[..], xinfo, xsig, xpub, xser, xcn, xorg));
+
     let _ = port;
     let _ = srv_der;
+}
+
+async fn cli_hello_then_close(port: i32) -> bool {
+    let cfd = await net::connect_tcp_async("127.0.0.1", port, 5000);
+    if cfd < 0 { return false; }
+    var priv: u8[32] = [19; 32];
+    var cpub: u8[32] = [0; 32];
+    if !crypto::x25519_public(priv[..], cpub[..]) { net::close(cfd); return false; }
+    var crand: u8[32] = [29; 32];
+    var ch_msg: u8[>..] = [];
+    if !tls::build_client_hello("localhost", crand[..], cpub[..], 0x1301, ch_msg) { net::close(cfd); return false; }
+    var wire: u8[>..] = [];
+    wire.push(22); tls::put16(wire, 0x0301); tls::put16(wire, ch_msg.len);
+    wire.append(ch_msg[..]);
+    let ok = await net::write_all_async(cfd, wire[..], 2000);
+    net::close(cfd);
+    return ok;
 }
 
 async fn srv_bad_hs_mac(lfd: i64) -> bool {
@@ -686,8 +848,8 @@ fn main() {
     assert(!s_ok && c_ok);
 
     // 10. Post-handshake record validation errors (unexpected record type, bad MAC,
-    //     plaintext & encrypted alert, all-zero inner plaintext, 65-CCS flood).
-    for mode in 0..6 {
+    //     plaintext & encrypted alert, all-zero inner plaintext, 65-CCS flood, 32-NST flood).
+    for mode in 0..7 {
         task_scope(
             srv_once(lfd, srv_der[..], leaf_key[..], ""),
             cli_corrupt_app_record(port, ca_der[..], mode),
@@ -711,8 +873,9 @@ fn main() {
     // 12. Direct unit error paths (invalid cipher, bad key update, >255B SNI, invalid signer key).
     check_tls_unit_errors(lfd, port, srv_der[..], ca_der[..]).join();
 
-    // 13. Server protocol-attack paths rejected by client (bad EE order, truncated Cert, bad CertVerify, bad Finished).
-    for smode in 0..4 {
+    // 13. Server protocol-attack paths rejected by client (bad EE order, truncated Cert, bad CertVerify,
+    //     bad Finished, malformed CertificateRequest, duplicate CertificateRequest, non-empty cert_req_ctx).
+    for smode in 0..6 {
         task_scope(
             srv_proto_attack(lfd, srv_der[..], leaf_key[..], smode),
             cli_ku(port, "localhost", ca_der[..], "", ""),
@@ -722,6 +885,44 @@ fn main() {
         }
         assert(s_ok && !c_ok);
     }
+    // Non-empty certificate_request_context echoed in both client-cert and empty-cert flights.
+    task_scope(
+        srv_proto_attack(lfd, srv_der[..], leaf_key[..], 6),
+        cli_ku(port, "localhost", ca_der[..], srv_der[..], leaf_key[..]),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(s_ok && !c_ok);
+    task_scope(
+        srv_proto_attack(lfd, srv_der[..], leaf_key[..], 6),
+        cli_ku(port, "localhost", ca_der[..], "", ""),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(s_ok && !c_ok);
+
+    // 13b. Write failures during handshake flights (peer closes while oversized cert flight writes).
+    var big_cert: u8[>..] = [];
+    big_cert.append(srv_der[..]);
+    big_cert.resize(2 * 1024 * 1024, 0);
+    task_scope(
+        srv_once(lfd, big_cert[..], leaf_key[..], ""),
+        cli_hello_then_close(port),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(!s_ok && c_ok);
+    task_scope(
+        srv_proto_attack(lfd, srv_der[..], leaf_key[..], 7),
+        cli_ku(port, "localhost", ca_der[..], big_cert[..], leaf_key[..]),
+    ) { scope =>
+        s_ok = scope.join(0);
+        c_ok = scope.join(1);
+    }
+    assert(s_ok && !c_ok);
 
     // 14. Client mTLS protocol-attack paths rejected by server (truncated Cert, bad CertVerify, bad Finished).
     for cmode in 0..3 {

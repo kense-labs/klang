@@ -426,6 +426,13 @@ fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const 
     req(c_app_budget(g_a.budget, 0) == 0, "budget 0 fails");
     last_err(em);
     req(contains(em[..], "invalid_argument"), "budget 0 err");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.budget_swap");
+    req(c_app_budget(g_a.budget, 1048576) == 0, "budget swap allowed fails");
+    last_err(em);
+    req(contains(em[..], "memory_budget_swap_allowed"), "budget swap err");
+    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.budget_ok");
+    req(c_app_budget(g_a.budget, 1048576) == 1, "budget ok succeeds");
+    let _ = unsetenv("K_TEST_FAULT_INJECT");
     if !cordis_memory_budget::is_linux() {
         req(c_app_budget(g_a.budget, 1048576) == 0, "non-Linux cgroup unavailable");
         last_err(em);
@@ -551,6 +558,16 @@ fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const 
     req(c_app_open(g_a.open_inf, sl(m_unsup[..]), sl(l_unsup[..])).token == 0, "unsupported dep fails");
     last_err(em);
     req(contains(em[..], "unsupported_service"), em[..]);
+
+    // 4b. Service depending on inference exercises INFERENCE_SERVICE dependency wiring (application.k:526)
+    let diag2_copy = str(dir[..], "/diag2.lib");
+    copy_file_bin(diag_a, diag2_copy[..]);
+    let m_infdep = str(dir[..], "/m_infdep.json");
+    let l_infdep = str(dir[..], "/m_infdep.lock");
+    req(write_file(m_infdep[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"s1\",\"tcp.policy\":\"p1\",\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\",\"inputs\":{\"model\":\"model.onnx\",\"runtime\":\"mock_rt.bin\"}},\"p1\":{\"service\":\"tcp.policy\",\"version\":1,\"library\":\"diag.lib\",\"requires\":{\"inference\":{\"minVersion\":1,\"maxVersion\":1}}},\"s1\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"diag2.lib\",\"requires\":{\"tcp.policy\":{\"minVersion\":1,\"maxVersion\":1}}}}}"), "w");
+    resolve_doc(m_infdep[..], "tcp.stream", "", doc);
+    req(write_file(l_infdep[..], doc[..]), "w");
+    req(c_app_open(g_a.open, sl(m_infdep[..]), sl(l_infdep[..])).token == 0, "inf dep rolled back cleanly");
 
     // 5. Full working inference + hot swap v1 -> v2 + retired workspace accounting
     let m_ok = str(dir[..], "/m_ok.json");
@@ -1143,6 +1160,10 @@ fn test_ts_project_and_frontend(ts_proj: const u8[:], ts_fe: const u8[:]) {
         run_case(6, "entry.mjs", "console.log(1);", true, "cannot create");
         let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.norm_not_in_use");
         run_case(6, "entry.mjs", "import './dep.ts';", true, "cannot resolve");
+        let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.load_read_fail");
+        run_case(6, "entry.mjs", "import './dep.ts';", true, "SyntaxError");
+        let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_proj.console_not_in_use");
+        run_case(6, "entry.mjs", "console.log(1);", true, "cannot format console");
         let _ = unsetenv("K_TEST_FAULT_INJECT");
 
         cordis_service::call_stop_v1(ffi::load_u64(api + 16), st);
@@ -1167,6 +1188,9 @@ fn test_ts_project_and_frontend(ts_proj: const u8[:], ts_fe: const u8[:]) {
         req(c_ts_configure(cfg_fp, st, tx(ok_ts), c_fn_ptr(ut_ts_noop_err), 0) == 0, "fe cfg mock ok");
         let mod_src = TsSource { path: tx("m.ts"), contents: tx("const x = 1;") };
         req(c_ts_compile(cmp_fp, st, mod_src, c_fn_ptr(ut_ts_fail_emit), 0) != 0, "fe compile fail emit");
+        let _ = setenv("K_TEST_FAULT_INJECT", "cordis.ts_fe.bad_json");
+        req(c_ts_compile(cmp_fp, st, mod_src, c_fn_ptr(ut_ts_fail_emit), 0) != 0, "fe compile bad json");
+        let _ = unsetenv("K_TEST_FAULT_INJECT");
 
         cordis_service::call_stop_v1(ffi::load_u64(api + 16), st);
         ffi::dlclose(lh);

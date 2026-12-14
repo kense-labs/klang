@@ -114,11 +114,12 @@ export raw "k_ts_tr_transform" fn ts_tr_transform(st: u64, req: u64, emit: u64, 
             if !cordis_qjs::transpiler_compile(transpiler, code, bfile[..], false, packet, cerr) {
                 return ts_fail_at(st, si, src[..], blk.start, cerr[..]);
             }
+            if cordis_service::fault_inject("cordis.ts_tr.bad_json") { packet.clear(); packet.append("{bad"); }
             var jdoc: json::Node[>..] = [];
             var jdec: u8[>..]         = [];
             let jroot, perr = json::parse(packet[..], jdoc, jdec);
             if !jroot {
-                return ts_fail_at(st, si, src[..], blk.start, if perr.len > 0 { perr[..] } else { "invalid JSON" });
+                return ts_fail_at(st, si, src[..], blk.start, perr[..]);
             }
             var ts_err: u8[>..] = [];
             cordis_qjs::json_str_field(jroot, "error", ts_err);

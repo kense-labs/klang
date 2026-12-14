@@ -400,7 +400,8 @@ fn main() {
         fail_exit("out of memory");
     }
 
-    if !cordis_graph::graph_verify_inputs(graph, ge) || !cordis_graph::graph_verify_lock(graph, lock_file[..], ge) {
+    if cordis_service::fault_inject("cordis.ts_drv.verify_fail") ||
+       !cordis_graph::graph_verify_inputs(graph, ge) || !cordis_graph::graph_verify_lock(graph, lock_file[..], ge) {
         cordis_service::gen_release(rt_gen);
         fail_exit(ge.msg[..]);
     }

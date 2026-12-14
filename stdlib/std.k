@@ -102,6 +102,7 @@ extern fn bits_detail::sub_borrow_u64(a: u64, b: u64, borrow_in: u64, borrow_out
 extern fn bits_detail::ct_eq(a: const u8[:], b: const u8[:]) -> bool = "k_ct_eq";
 extern fn bits_detail::ct_select_u64(cond: u64, a: u64, b: u64) -> u64 = "k_ct_select_u64";
 extern fn bits_detail::secure_zero(buf: u8[:]) = "k_secure_zero";
+extern fn bits_detail::f64_to_bits(x: f64) -> u64 = "k_f64_to_bits";
 
 // Full 128-bit product of a and b, returning (lo, hi).
 inline fn mul_wide_u64(a: u64, b: u64) -> u64, u64 {
@@ -462,25 +463,25 @@ fn count<T, F>(xs: T[:]) -> i64 {
 fn min<T>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if x < m { m = x; } }
+    for x in xs[1..] { if x < m { m = x; } }
     return m;
 }
 fn min<T, F>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if F(x, m) { m = x; } }
+    for x in xs[1..] { if F(x, m) { m = x; } }
     return m;
 }
 fn max<T>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if m < x { m = x; } }
+    for x in xs[1..] { if m < x { m = x; } }
     return m;
 }
 fn max<T, F>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if F(m, x) { m = x; } }
+    for x in xs[1..] { if F(m, x) { m = x; } }
     return m;
 }
 
@@ -489,8 +490,8 @@ fn min_by<T, F>(xs: T[:]) -> i64 {
     if xs.len == 0 { return -1; }
     var best = 0;
     var bk = F(xs[0]);
-    for x, i in xs {
-        let k = F(x);
+    for i in 1..xs.len {
+        let k = F(xs[i]);
         if k < bk { bk = k; best = i; }
     }
     return best;
@@ -499,8 +500,8 @@ fn max_by<T, F>(xs: T[:]) -> i64 {
     if xs.len == 0 { return -1; }
     var best = 0;
     var bk = F(xs[0]);
-    for x, i in xs {
-        let k = F(x);
+    for i in 1..xs.len {
+        let k = F(xs[i]);
         if bk < k { bk = k; best = i; }
     }
     return best;
@@ -701,17 +702,19 @@ fn reverse<T>(xs: T[:]) {
     }
 }
 
-// ASCII, in place.
-fn to_lower(s: u8[:]) {
-    for &c in s {
+// ASCII, in place (auto-vectorized via simd fn).
+simd fn to_lower(s: u8[:]) {
+    for i in s.len {
+        let c = s[i];
         let mask: u8 = if c >= 'A' && c <= 'Z' { 32 } else { 0 };
-        c |= mask;
+        s[i] = c | mask;
     }
 }
-fn to_upper(s: u8[:]) {
-    for &c in s {
+simd fn to_upper(s: u8[:]) {
+    for i in s.len {
+        let c = s[i];
         let mask: u8 = if c >= 'a' && c <= 'z' { 32 } else { 0 };
-        c ^= mask;
+        s[i] = c ^ mask;
     }
 }
 
@@ -1760,10 +1763,11 @@ fn split(s: u8[:], sep: u8[:]) -> const u8[:][>..] {
         out.push(s);
         return out;
     }
+    let first = sep[0];
     var start = 0;
     var i = 0;
     while i + sep.len <= s.len {
-        if s[i..i + sep.len] == sep {
+        if s[i] == first && s[i..i + sep.len] == sep {
             out.push(s[start..i]);
             i += sep.len;
             start = i;
@@ -1791,10 +1795,11 @@ fn each_split<F>(s: u8[:], sep: u8[:]) {
         F(s);
         return;
     }
+    let first = sep[0];
     var start = 0;
     var i = 0;
     while i + sep.len <= s.len {
-        if s[i..i + sep.len] == sep {
+        if s[i] == first && s[i..i + sep.len] == sep {
             F(s[start..i]);
             i += sep.len;
             start = i;
@@ -1858,10 +1863,11 @@ fn format_replaced(out: u8[>..]&, s: u8[:], old: u8[:], with: u8[:]) {
         out.append(s);
         return;
     }
+    let first = old[0];
     var start = 0;
     var i = 0;
     while i + old.len <= s.len {
-        if s[i..i + old.len] == old {
+        if s[i] == first && s[i..i + old.len] == old {
             out.append(s[start..i]);
             out.append(with);
             i += old.len;
@@ -1969,25 +1975,15 @@ const float_text::POW5: u64[28] = [1, 5, 25, 125, 625, 3125, 15625, 78125, 39062
                                    11920928955078125, 59604644775390625, 298023223876953125,
                                    1490116119384765625, 7450580596923828125];
 
-// The bits of a double.
+// The bits of a double (direct intrinsic).
 fn float_text::bits_of(x: f64) -> u64 {
-    let a: f64[1] = [x];
-    let b = bytes_of(a);
-    return b[0] | (b[1] as u64) << 8 | (b[2] as u64) << 16 | (b[3] as u64) << 24 |
-        (b[4] as u64) << 32 | (b[5] as u64) << 40 | (b[6] as u64) << 48 | (b[7] as u64) << 56;
+    return bits_detail::f64_to_bits(x);
 }
 
-// a * b in 128 bits: the high and the low half.
+// a * b in 128 bits: the high and the low half (hardware 64x64->128 multiply).
 fn float_text::mul_wide(a: u64, b: u64) -> u64, u64 {
-    let a0 = a & 0xFFFFFFFF;
-    let a1 = a >> 32;
-    let b0 = b & 0xFFFFFFFF;
-    let b1 = b >> 32;
-    let p00 = a0 * b0;
-    let p01 = a0 * b1;
-    let p10 = a1 * b0;
-    let mid = (p00 >> 32) + (p01 & 0xFFFFFFFF) + (p10 & 0xFFFFFFFF);
-    return a1 * b1 + (p01 >> 32) + (p10 >> 32) + (mid >> 32), (mid << 32) | (p00 & 0xFFFFFFFF);
+    let lo, hi = mul_wide_u64(a, b);
+    return hi, lo;
 }
 
 // 2^53: the integers up to it are exact in binary64.

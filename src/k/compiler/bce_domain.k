@@ -355,12 +355,26 @@ var g_bf_mht_epoch: u32           = 0;
 var g_bf_mht_dirty: bool          = false;
 var g_bf_mht_scans: i32           = 0;
 
+struct BceLoopBrk {
+    is_loop: bool        = false,
+    has_brk: bool        = false,
+    snap:    BceFlowSnap = BceFlowSnap {},
+}
+
 var g_bfs_facts: BceFact[>..<] = [];
 var g_bfs_vgen:  BceGen[>..<]  = [];
 var g_bfs_pgen:  BceGen[>..<]  = [];
 var g_bfs_fgen:  BceGen[>..<]  = [];
 var g_bfs_lins:  BceLin[>..<]  = [];
 var g_bfs_lest:  i32[>..<]     = [];
+
+var g_bf_brk_stack: BceLoopBrk[>..<] = [];
+var g_bf_brk_facts: BceFact[>..<]    = [];
+var g_bf_brk_vgen:  BceGen[>..<]     = [];
+var g_bf_brk_pgen:  BceGen[>..<]     = [];
+var g_bf_brk_fgen:  BceGen[>..<]     = [];
+var g_bf_brk_lins:  BceLin[>..<]     = [];
+var g_bf_brk_lest:  i32[>..<]        = [];
 
 var g_bce_nextgen: i32 = 0;
 var g_bce_nexttmp: i32 = 0;
@@ -713,6 +727,13 @@ fn bce_reset_all() {
     g_bfs_fgen.clear();
     g_bfs_lins.clear();
     g_bfs_lest.clear();
+    g_bf_brk_stack.clear();
+    g_bf_brk_facts.clear();
+    g_bf_brk_vgen.clear();
+    g_bf_brk_pgen.clear();
+    g_bf_brk_fgen.clear();
+    g_bf_brk_lins.clear();
+    g_bf_brk_lest.clear();
     g_bce_nextgen = 0;
     g_bce_nexttmp = 0;
     g_bce_tmpival_has.clear();
@@ -1623,6 +1644,109 @@ fn bce_flow_pop(s: BceFlowSnap) {
 fn bce_flow_restore_pop(s: BceFlowSnap) {
     bce_flow_load(s);
     bce_flow_pop(s);
+}
+
+fn bce_brk_enter(is_loop: bool) {
+    let s = BceFlowSnap {
+        f_off:  g_bf_brk_facts.len,
+        f_len:  0,
+        vg_off: g_bf_brk_vgen.len,
+        vg_len: 0,
+        pg_off: g_bf_brk_pgen.len,
+        pg_len: 0,
+        fg_off: g_bf_brk_fgen.len,
+        fg_len: 0,
+        l_off:  g_bf_brk_lins.len,
+        l_len:  0,
+        le_off: g_bf_brk_lest.len,
+        le_len: 0,
+    };
+    g_bf_brk_stack.push(BceLoopBrk { is_loop: is_loop, has_brk: false, snap: s });
+}
+
+fn bce_brk_pop_pool(s: BceFlowSnap) {
+    if g_bf_brk_facts.len > s.f_off { g_bf_brk_facts.pop_n(g_bf_brk_facts.len - s.f_off); }
+    if g_bf_brk_vgen.len > s.vg_off { g_bf_brk_vgen.pop_n(g_bf_brk_vgen.len - s.vg_off); }
+    if g_bf_brk_pgen.len > s.pg_off { g_bf_brk_pgen.pop_n(g_bf_brk_pgen.len - s.pg_off); }
+    if g_bf_brk_fgen.len > s.fg_off { g_bf_brk_fgen.pop_n(g_bf_brk_fgen.len - s.fg_off); }
+    if g_bf_brk_lins.len > s.l_off { g_bf_brk_lins.pop_n(g_bf_brk_lins.len - s.l_off); }
+    if g_bf_brk_lest.len > s.le_off { g_bf_brk_lest.pop_n(g_bf_brk_lest.len - s.le_off); }
+}
+
+fn bce_brk_save_top() {
+    let top_i = g_bf_brk_stack.len - 1;
+    var s = g_bf_brk_stack[top_i].snap;
+    bce_brk_pop_pool(s);
+    s.f_len = g_bf_facts.len;
+    s.vg_len = g_bf_vgen.len;
+    s.pg_len = g_bf_pgen.len;
+    s.fg_len = g_bf_fgen.len;
+    s.l_len = g_bf_lins.len;
+    s.le_len = g_bf_lest.len;
+    g_bf_brk_facts.append(g_bf_facts[..]);
+    g_bf_brk_vgen.append(g_bf_vgen[..]);
+    g_bf_brk_pgen.append(g_bf_pgen[..]);
+    g_bf_brk_fgen.append(g_bf_fgen[..]);
+    g_bf_brk_lins.append(g_bf_lins[..]);
+    g_bf_brk_lest.append(g_bf_lest[..]);
+    g_bf_brk_stack[top_i].snap = s;
+    g_bf_brk_stack[top_i].has_brk = true;
+}
+
+fn bce_brk_load_pool(s: BceFlowSnap) {
+    g_bf_facts.clear();
+    g_bf_vgen.clear();
+    g_bf_pgen.clear();
+    g_bf_fgen.clear();
+    g_bf_lins.clear();
+    g_bf_lest.clear();
+    g_bf_facts.append(g_bf_brk_facts[s.f_off..(s.f_off + s.f_len)]);
+    g_bf_vgen.append(g_bf_brk_vgen[s.vg_off..(s.vg_off + s.vg_len)]);
+    g_bf_pgen.append(g_bf_brk_pgen[s.pg_off..(s.pg_off + s.pg_len)]);
+    g_bf_fgen.append(g_bf_brk_fgen[s.fg_off..(s.fg_off + s.fg_len)]);
+    g_bf_lins.append(g_bf_brk_lins[s.l_off..(s.l_off + s.l_len)]);
+    g_bf_lest.append(g_bf_brk_lest[s.le_off..(s.le_off + s.le_len)]);
+    bce_pgen_reindex();
+    g_bf_fht_dirty = true;
+    g_bf_fht_scans = 0;
+    g_bf_mht_dirty = true;
+    g_bf_mht_scans = 0;
+    bce_bf_invalidate();
+}
+
+fn bce_brk_record() {
+    if g_bf_brk_stack.len == 0 { return; }
+    let top_i = g_bf_brk_stack.len - 1;
+    if !g_bf_brk_stack[top_i].is_loop { return; }
+    if !g_bf_brk_stack[top_i].has_brk {
+        bce_brk_save_top();
+        return;
+    }
+    let cur = bce_flow_push();
+    bce_brk_load_pool(g_bf_brk_stack[top_i].snap);
+    let acc = bce_flow_push();
+    bce_flow_load(cur);
+    bce_meet_with_cur(acc, false, BcePhi {});
+    bce_brk_save_top();
+    bce_flow_pop(acc);
+    bce_flow_restore_pop(cur);
+}
+
+fn bce_brk_leave_nonloop() {
+    if g_bf_brk_stack.len > 0 { g_bf_brk_stack.pop(); }
+}
+
+fn bce_brk_leave(exitf: BceFlowSnap) {
+    let brk = g_bf_brk_stack[g_bf_brk_stack.len - 1];
+    g_bf_brk_stack.pop();
+    if brk.has_brk {
+        bce_brk_load_pool(brk.snap);
+        bce_brk_pop_pool(brk.snap);
+        bce_flow_pop(exitf);
+    } else {
+        bce_brk_pop_pool(brk.snap);
+        bce_flow_restore_pop(exitf);
+    }
 }
 
 fn bce_tmp_base() -> BceBase {
@@ -4696,6 +4820,13 @@ fn bce_release_scratch() {
     g_bfs_fgen.clear();
     g_bfs_lins.clear();
     g_bfs_lest.clear();
+    g_bf_brk_stack.clear();
+    g_bf_brk_facts.clear();
+    g_bf_brk_vgen.clear();
+    g_bf_brk_pgen.clear();
+    g_bf_brk_fgen.clear();
+    g_bf_brk_lins.clear();
+    g_bf_brk_lest.clear();
     g_bf_nodes.clear();
     g_bf_edges.clear();
     g_bf_dist.clear();

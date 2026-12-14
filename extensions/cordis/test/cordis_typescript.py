@@ -128,6 +128,11 @@ def check(driver, compiler, transform, runtime, typescript, cordis_cli=None):
         relock()
         checked, diagnostics = invoke("check")
         assert checked.returncode == 0 and diagnostics == [], (checked, diagnostics)
+        r_badj = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest, "--lock", lock,
+                                 "--root", root, "--input", helper.name, entry.name],
+                                cwd=root, env=dict(env, K_TEST_FAULT_INJECT="cordis.ts_tr.bad_json"),
+                                capture_output=True, text=True, timeout=60)
+        assert r_badj.returncode != 0 and "json:" in r_badj.stdout, r_badj
         bundle = root / "bundle"
         built, diagnostics = invoke("build", "-o", bundle)
         assert built.returncode == 0 and diagnostics == [], (built, diagnostics)

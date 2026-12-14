@@ -7,6 +7,9 @@
 #include <string.h>
 #ifndef _WIN32
 #include <unistd.h>
+#else
+#define setenv(k, v, ov) _putenv_s((k), (v))
+#define unsetenv(k) _putenv_s((k), "")
 #endif
 
 static void chk(int ok, const char *what) {
@@ -70,6 +73,7 @@ void run_ui_package_tests(void) {
     k_ui_float2 tri_pts[3];
     k_ui_triangle_from_direction(r_ok, 1, 1, K_UI_UP, (k_ui_float2_slice){ tri_pts, 2 }); /* misuse: <3 points */
     k_ui_triangle_from_direction(r_bad, 1, 1, K_UI_UP, (k_ui_float2_slice){ tri_pts, 3 }); /* bad rect L1009 */
+    k_ui_triangle_from_direction(r_ok, 1, 1, 99, (k_ui_float2_slice){ tri_pts, 3 }); /* bad direction L1016 */
 
     /* ui_style.c: image style item roundtrip (ui_item_to_gs), unbaked font, push font overflow, bad cursor */
     k_ui_style st = k_ui_style_of(ctx);
@@ -150,7 +154,9 @@ void run_ui_package_tests(void) {
     chk(k_ui_combo_separator(ctx, ub("a|b"), 300, 0, 2, 20, v_ok) == 0, "ui combo bad sep >127");
     chk(k_ui_combo_separator(ctx, ub("a|b"), '|', 0, 99, 20, v_ok) == 0, "ui combo count > items");
     chk(k_ui_combo_separator(ctx, ub("a|b"), '|', 0, 2, 0, v_ok) == 0, "ui combo item_height 0");
+    chk(k_ui_combo_separator(ctx, ub("a|b"), '|', 0, 2, 20, v_bad) == 0, "ui combo bad size L861");
     chk(k_ui_combobox_separator(ctx, ub("a|b"), 300, &csel, 2, 20, v_ok) == 0, "ui combobox bad sep >127");
+    chk(k_ui_combobox_separator(ctx, ub("a|b"), '|', &csel, 2, 20, v_bad) == 0, "ui combobox bad size L875");
     chk(k_ui_combo_begin_label(ctx, ub("s"), v_bad) == 0, "ui combo_begin_label bad");
     chk(k_ui_combo_begin_color(ctx, col, v_bad) == 0, "ui combo_begin_color bad");
     chk(k_ui_combo_begin_symbol(ctx, K_UI_SYMBOL_X, v_bad) == 0, "ui combo_begin_symbol bad");
@@ -219,6 +225,14 @@ void run_ui_package_tests(void) {
     k_ui_draw_text(ctx, r_ok, ub("hi"), unbaked_font, col, col);
 
     k_ui_end(ctx);
+#ifdef K_COVERAGE_BUILD
+    {
+        k_ui_command ucmds[8];
+        setenv("K_FAULT_INJECT", "pkg.ui.unknown_cmd", 1);
+        (void)k_ui_commands(ctx, (k_ui_command_slice){ ucmds, 8 });
+        unsetenv("K_FAULT_INJECT");
+    }
+#endif
 
     /* Fresh spacious window so k_ui_chart_begin succeeds and exercises slot overflow + bad slot + plot edge cases */
     if (k_ui_begin(ctx, ub("chart_win"), (k_ui_rect){ 0, 0, 400, 400 }, K_UI_WINDOW_BORDER)) {
@@ -565,9 +579,26 @@ void run_physics_package_tests(void) {
         k_phys_body_destroy(b_other);
     }
 
-#if defined(K_COVERAGE_BUILD) && !defined(_WIN32)
-    /* physics_core.c:183-185, physics_geometry.c:44-51, physics_shape.c:376-378 */
+    /* Retired compound still referenced by live shape exercises phys_find_user return 0 (physics_core.c:241) */
     {
+        k_phys_compound cmp_ret = k_phys_create_compound((k_phys_compound_sphere_slice){ &cs, 1 },
+            (k_phys_compound_capsule_slice){ NULL, 0 }, (k_phys_compound_hull_slice){ NULL, 0 },
+            (k_phys_compound_mesh_slice){ NULL, 0 });
+        k_phys_shape cs_sh = k_phys_create_compound_shape(floor_b, sdef, cmp_ret);
+        chk(cs_sh.id != 0, "compound shape created for retired lookup");
+        k_phys_compound_destroy(cmp_ret);
+        chk(k_phys_shape_compound(cs_sh).id == 0, "retired compound lookup returns 0");
+        k_phys_shape_destroy(cs_sh, 0);
+    }
+
+#ifdef K_COVERAGE_BUILD
+    /* physics_core.c:46-56, 183-185, 670; physics_geometry.c:44-51; physics_shape.c:376-378 */
+    {
+        setenv("K_FAULT_INJECT", "pkg.phys.assert_log", 1);
+        chk(k_phys_available() == 1, "phys assert_log cov");
+        setenv("K_FAULT_INJECT", "pkg.phys.replay_mismatch", 1);
+        chk(k_phys_recording_validate(rec, 1) == 0, "phys fi replay_mismatch");
+        unsetenv("K_FAULT_INJECT");
         k_phys_shape hs = k_phys_create_hull_shape(dyn_b, sdef, h_ok);
         if (hs.id) {
             setenv("K_FAULT_INJECT", "pkg.phys.clone_hull", 1);

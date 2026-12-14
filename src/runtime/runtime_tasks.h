@@ -226,7 +226,8 @@ static inline void k_task_holder_add(k_task_holder_graph *graph, const void *sta
     size_t key = graph->capacity ? k_task_holder_key(graph, start, bytes, visit) : 0;
     if (graph->capacity && graph->seen[key]) return;
     if (graph->count == graph->capacity) {
-        if (graph->capacity > (size_t)-1 / (4 * sizeof(k_task_holder_range)))
+        if (k_rt_fi("rt.tasks.holder_overflow") ||
+            graph->capacity > (size_t)-1 / (4 * sizeof(k_task_holder_range)))
             k_panic("task holder graph is too large");
         size_t capacity = graph->capacity ? graph->capacity * 2 : 8;
         k_task_holder_range *ranges = (k_task_holder_range *)realloc(graph->ranges, capacity * sizeof(*ranges));
@@ -366,12 +367,12 @@ static inline bool k_task_holder_overlaps(const k_task_holder_graph *graph, uint
 }
 #endif
 
+/* A scope input is protected from construction through finish.
+   Detachment follows finish, and the scope owns the token itself. */
 static inline bool k_task_loan_conflicts(const k_stack *owner, const void *start, size_t bytes,
                                         bool reserve) {
     uintptr_t address = (uintptr_t)start;
     for (const k_task_loan *loan = k_task_loans; loan; loan = loan->next) {
-        /* A scope input is protected from construction through finish.
-           Detachment follows finish, and the scope owns the token itself. */
         if (loan->task && !loan->task->scope && loan->task->state != K_TASK_EMPTY) continue;
         bool overlaps = k_task_ranges_overlap(address, bytes, loan->start, loan->bytes);
 #if K_NEED_TASK_HOLDER_GRAPHS

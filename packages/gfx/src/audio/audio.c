@@ -142,7 +142,7 @@ static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream,
     while (frames > 0) {
         int count = frames > 256 ? 256 : (int)frames;
         audio_mix(block, count);
-        if (!SDL_PutAudioStreamData(stream, block, count * 8)) {
+        if (audio_cov_fi("pkg.audio.put_stream") || !SDL_PutAudioStreamData(stream, block, count * 8)) {
             audio_sdl_fail();
             return;
         }

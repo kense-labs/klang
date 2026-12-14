@@ -1130,7 +1130,18 @@ recursive fn opt_reach_tree(nid: u32) {
     if k == NK_MATCHEXPR {
         opt_reach_tree(n.a);
         var i: u32 = 0;
-        while i < n.c { opt_reach_tree(g_ast_arms[(n.b + i) as i64].body); i += 1; }
+        while i < n.c {
+            let arm = g_ast_arms[(n.b + i) as i64];
+            var pi: u32 = 0;
+            while pi < arm.items_len {
+                let it = g_ast_patitems[(arm.items_off + pi) as i64];
+                if it.lo != NO_ID { opt_reach_tree(it.lo); }
+                if it.hi != NO_ID { opt_reach_tree(it.hi); }
+                pi += 1;
+            }
+            opt_reach_tree(arm.body);
+            i += 1;
+        }
         return;
     }
     if k == NK_INLINEBLOCK { opt_reach_tree(n.c); }
@@ -1183,7 +1194,7 @@ fn opt_promote_cycle_inline() {
     while si < n {
         let sp = g_tc_specs[si];
         if (sp.flags & SPF_LIVE) != 0 && (sp.flags & SPF_INCYCLE) != 0 &&
-           (sp.flags & (SPF_OUTOFLINE | SPF_CINLINE)) == 0 && sp.body != NO_ID &&
+           (sp.flags & (SPF_OUTOFLINE | SPF_CINLINE | SPF_RELNAMEDRESULT)) == 0 && sp.body != NO_ID &&
            g_opt_self_rec[si] == 0 && pinned[si] == 0 && si < g_opt_info.len {
             let caller = g_opt_sole_caller[si];
             if caller != NO_ID && caller != OPT_MULTI_CALLER && caller != (si as u32) &&
@@ -1201,9 +1212,10 @@ fn opt_promote_cycle_inline() {
                                     rk == TY_REF || rk == TY_VOID;
                     }
                 }
-                if small_ret && (f.flags & (FNF_EXTERN | FNF_EXPORT | FNF_THREAD | FNF_SIMD)) == 0 &&
-                   (f.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE)) == 0 &&
-                   info.nodecount > 0 && info.nodecount <= 80 && cinfo.nodecount <= 160 {
+                if small_ret && (f.flags & (FNF_EXTERN | FNF_EXPORT | FNF_THREAD | FNF_SIMD | FNF_ASYNC)) == 0 &&
+                   (f.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE | FNF2_TASK_ERASED)) == 0 &&
+                   info.nodecount > 0 && info.nodecount <= 80 && cinfo.nodecount <= 160 &&
+                   sp.uses > 0 && info.nodecount * (sp.uses as i64) <= 160 {
                     g_tc_specs[si].flags = g_tc_specs[si].flags | SPF_CINLINE;
                     pinned[caller as i64] = 1;
                 }
@@ -4302,6 +4314,44 @@ recursive fn opt_tre_locate(nid: u32, viewed: bool) -> u8 {
     }
     if k == NK_INDEX { return opt_tre_through(tc_get_node_ty(nid), opt_tre_locate(n.a, true), viewed); }
     if k == NK_SLICEEXPR { return opt_tre_locate(n.a, true); }
+    if k == NK_CALL && opt_has_cinfo(nid) {
+        let rt = tc_get_node_ty(nid);
+        if rt != NO_ID && g_ast_types[rt as i64].kind == TY_REF {
+            let ci = g_tc_calls[g_tc_naux[nid as i64] as i64];
+            if ci.fv_body == NO_ID {
+                var targets_ok = false;
+                if ci.dispatch_len > 0 {
+                    targets_ok = true;
+                    var di: u32 = 0;
+                    while di < ci.dispatch_len {
+                        let dsp = g_tc_spec_ids[(ci.dispatch_off + di) as i64];
+                        if dsp == NO_ID || dsp >= g_tc_specs.len { targets_ok = false; break; }
+                        let df = g_ast_fns[g_tc_specs[dsp as i64].fn_id as i64];
+                        if (df.flags & (FNF_NESTED | FNF_EXTERN)) != 0 { targets_ok = false; break; }
+                        di += 1;
+                    }
+                } else if ci.spec_id != NO_ID && ci.spec_id < g_tc_specs.len {
+                    let cf = g_ast_fns[g_tc_specs[ci.spec_id as i64].fn_id as i64];
+                    targets_ok = (cf.flags & (FNF_NESTED | FNF_EXTERN)) == 0;
+                }
+                if targets_ok {
+                    var ok_args = true;
+                    var ai: u32 = 0;
+                    while ai < ci.val_args_len {
+                        let a = g_tc_call_args[(ci.val_args_off + ai) as i64];
+                        let at = tc_get_node_ty(a);
+                        let ak = if at != NO_ID { g_ast_types[at as i64].kind } else { TY_VOID };
+                        if ak != TY_INT && ak != TY_FLT && ak != TY_BOOL {
+                            if opt_tre_locate(a, true) != LOC_OUT { ok_args = false; break; }
+                        }
+                        ai += 1;
+                    }
+                    if ok_args { return LOC_OUT; }
+                }
+            }
+        }
+        return LOC_ANY;
+    }
     if k != NK_IDENT { return LOC_ANY; }
     let v = g_tc_nsym[nid as i64];
     if v == NO_ID || v >= g_tc_vars.len { return LOC_ANY; }
@@ -6169,6 +6219,13 @@ fn comp_optimize_program(level: i32, debug: bool) {
         let sp_id = g_opt_postorder[pi];
         g_opt_curspec = sp_id;
         g_ra_loop_nid = NO_ID;
+        let sp_pre = g_tc_specs[sp_id as i64];
+        if !g_opt_debug && sp_pre.rets_len == 1 {
+            let rt_pre = g_tc_type_ids[sp_pre.rets_off as i64];
+            if rt_pre != NO_ID && g_ast_types[rt_pre as i64].kind == TY_REF {
+                opt_tail_recurse(sp_id);
+            }
+        }
         if g_opt_caninline { opt_setup_basecase(sp_id); }
         opt_body(sp_id);
         if !g_opt_debug { opt_tail_recurse(sp_id); }

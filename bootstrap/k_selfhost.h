@@ -1665,8 +1665,7 @@ struct LexErr_g {
 
 typedef struct { uint8_t e[24]; } a24_u8;
 
-typedef struct { double e[1]; } a1_f64;
-
+typedef k_u64 *r_u64 K_ALIGN1;
 typedef struct AstNsAlias_g AstNsAlias_g;
 struct AstNsAlias_g {
     AstSpan_g name_g;
@@ -2742,6 +2741,13 @@ struct BceIfaceBase_g {
     int32_t param_g;
 };
 
+typedef struct BceLoopBrk_g BceLoopBrk_g;
+struct BceLoopBrk_g {
+    uint8_t is_loop_g;
+    uint8_t has_brk_g;
+    BceFlowSnap_g snap_g;
+};
+
 typedef struct BceHoistField_g BceHoistField_g;
 struct BceHoistField_g {
     uint32_t rootv_g;
@@ -2786,6 +2792,8 @@ typedef struct { int64_t e[8]; } a8_i64;
 typedef struct { uint8_t e[8]; } a8_u8;
 
 typedef struct { float e[1]; } a1_f32;
+
+typedef struct { double e[1]; } a1_f64;
 
 typedef struct McScope_g McScope_g;
 struct McScope_g {
@@ -3773,7 +3781,6 @@ struct PlFileDylib_g {
     PlSpan_g lib_g;
 };
 
-typedef k_u64 *r_u64 K_ALIGN1;
 typedef struct ByteSet_g ByteSet_g;
 typedef ByteSet_g *r_ByteSet_g K_ALIGN1;
 typedef struct { uint8_t e[256]; } a256_b;

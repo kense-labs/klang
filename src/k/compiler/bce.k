@@ -1757,9 +1757,15 @@ recursive fn bce_walk(nid: u32) -> bool {
 
     if k == NK_EARLYBLOCK {
         if g_bce_mode == BM_KILLS { let _ = bce_walk(n.a); return true; }
-        if !bce_has_jumps(n.a, true, false) { return bce_walk(n.a); }
+        bce_brk_enter(false);
+        if !bce_has_jumps(n.a, true, false) {
+            let r = bce_walk(n.a);
+            bce_brk_leave_nonloop();
+            return r;
+        }
         let entry = bce_flow_push();
         let _ = bce_walk(n.a);
+        bce_brk_leave_nonloop();
         bce_flow_restore_pop(entry);
         bce_strip_kills(n.a);
         return true;
@@ -1783,7 +1789,9 @@ recursive fn bce_walk(nid: u32) -> bool {
         let exitf = bce_flow_push();
         let killfree = !bce_has_kill_effects(n.a);
         if killfree { bce_cond_facts(n.a, true); }
+        bce_brk_enter(false);
         let _ = bce_walk(n.b);
+        bce_brk_leave_nonloop();
         if condbreaks {
             bce_flow_load(top);
             bce_flow_pop(top);
@@ -1811,13 +1819,20 @@ recursive fn bce_walk(nid: u32) -> bool {
         bce_loop_view_refs(nid, n.a, NO_ID);
         bce_strip_kills(n.a);
         let exitf = bce_flow_push();
+        bce_brk_enter(true);
         let _ = bce_walk(n.a);
-        bce_flow_restore_pop(exitf);
+        bce_brk_leave(exitf);
         g_bce_loopdepth -= 1;
         return true;
     }
 
-    if k == NK_FORLOOP { return bce_walk_for(nid); }
+    if k == NK_FORLOOP {
+        if g_bce_mode == BM_KILLS { return bce_walk_for(nid); }
+        bce_brk_enter(false);
+        let r = bce_walk_for(nid);
+        bce_brk_leave_nonloop();
+        return r;
+    }
 
     if k == NK_INLINEBLOCK {
         if g_bce_mode == BM_KILLS { let _ = bce_walk(n.c); return true; }
@@ -1864,6 +1879,9 @@ recursive fn bce_walk(nid: u32) -> bool {
 
     if k == NK_BREAK {
         let _ = bce_walk(n.a);
+        if g_bce_mode != BM_KILLS {
+            bce_brk_record();
+        }
         return false;
     }
 

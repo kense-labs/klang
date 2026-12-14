@@ -901,8 +901,8 @@ static void panic_rt_stop_running(void) {
 static void panic_holder_overflow(void) {
     k_task_holder_graph g;
     memset(&g, 0, sizeof g);
-    g.count = g.capacity = (size_t)-1;
     int x = 0;
+    k_rt_fi_tag = "rt.tasks.holder_overflow";
     k_task_holder_add(&g, &x, 4, NULL);
 }
 static void panic_dl_bad_lib(void) {
@@ -1764,6 +1764,20 @@ static int run_win_child_mode(const char *mode) {
         k_release_region(&k_regions[k_nregions - 1]);
         return 0;
     }
+    if (strcmp(mode, "holder_overflow") == 0) {
+        k_task_holder_graph g = {0};
+        int x = 0;
+        k_rt_fi_tag = "rt.tasks.holder_overflow";
+        k_task_holder_add(&g, &x, 4, NULL);
+        return 0;
+    }
+    return 0;
+}
+
+static DWORD WINAPI win_release_long_thr(LPVOID arg) {
+    volatile LONG *p = (volatile LONG *)arg;
+    Sleep(10);
+    InterlockedExchange(p, 2);
     return 0;
 }
 
@@ -3291,6 +3305,380 @@ static void test_runtime_v060_cov(void) {
 #endif
 }
 
+static void test_runtime_v070_cov(void) {
+    /* 1. x86-64 SIMD CPUID detection fallback paths (runtime.h:434-453) */
+#if K_SIMD >= 1
+    k_rt_fi_tag = "rt.simd.no_avx";
+    chk(k_simd_detect() == 0, "simd no_avx");
+    k_rt_fi_tag = "rt.simd.no_avx2";
+    chk(k_simd_detect() == 0, "simd no_avx2");
+    k_rt_fi_tag = "rt.simd.no_avx512";
+    chk(k_simd_detect() <= 1, "simd no_avx512");
+    k_rt_fi_tag = NULL;
+#endif
+
+    /* 2. k_crypto_ghash_hw (aligned, unaligned/tail, bad len, SW fallback) */
+    {
+        uint8_t x[16], h[16], d[21];
+        memset(x, 0, sizeof x);
+        for (int i = 0; i < 16; i++) h[i] = (uint8_t)(i + 1);
+        for (int i = 0; i < 21; i++) d[i] = (uint8_t)(i * 3 + 7);
+        sl_u8 sx = { x, 16 }, sh = { h, 16 }, sd = { d, 21 }, bad = { x, 8 };
+        chk(k_crypto_ghash_hw(bad, sh, sd) == 0, "ghash_hw bad len");
+        (void)k_crypto_ghash_hw(sx, sh, sd);
+        k_rt_fi_tag = "rt.crypto.no_aes_hw";
+        chk(k_crypto_ghash_hw(sx, sh, sd) == 0, "ghash_hw sw fallback");
+        k_rt_fi_tag = NULL;
+    }
+
+    /* 3. k_task_event_take fast path (flags != 0 and flags == 0) + waiters signal */
+    {
+        void *ev = k_task_event_open();
+        chk(ev != NULL, "task_event_open");
+        chk(k_task_event_take(ev, 0) == 0, "task_event_take empty nonblock");
+        k_task_event_signal(ev, 3);
+        chk(k_task_event_take(ev, 0) == 3, "task_event_take fast path");
+        chk(k_task_event_take(ev, 0) == 0, "task_event_take cleared");
+        k_task_event_close(ev);
+    }
+
+    /* 4. k_os_copy_file (valid, same-file, missing, dir, read/write error seams) */
+    {
+#ifdef _WIN32
+        char td[MAX_PATH];
+        DWORD tl = GetTempPathA(MAX_PATH, td);
+        chk(tl > 0 && tl < MAX_PATH, "copy GetTempPathA");
+        char base[512], f1[560], f2[560];
+        snprintf(base, sizeof base, "%sk_rt_cp_%lu", td, (unsigned long)GetCurrentProcessId());
+        _mkdir(base);
+        snprintf(f1, sizeof f1, "%s\\a.bin", base);
+        snprintf(f2, sizeof f2, "%s\\b.bin", base);
+#else
+        char base[] = "/tmp/k_rt_cp_XXXXXX";
+        chk(mkdtemp(base) != NULL, "copy mkdtemp");
+        char f1[256], f2[256];
+        snprintf(f1, sizeof f1, "%s/a.bin", base);
+        snprintf(f2, sizeof f2, "%s/b.bin", base);
+#endif
+        chk(k_os_write_file(sl_of(f1), sl_of("hello copy world")), "copy write src");
+        chk(k_os_copy_file(sl_of(f1), sl_of(f2)) == 1, "copy ok");
+        chk(k_os_copy_file(sl_of(f1), sl_of(f1)) == 1, "copy same file");
+        chk(k_os_copy_file(sl_of(""), sl_of(f2)) == 0, "copy bad path");
+        chk(k_os_copy_file(sl_of(base), sl_of(f2)) == 0, "copy dir rejected");
+        chk(k_os_copy_file(sl_of(f1), sl_of(base)) == 0, "copy dst dir rejected");
+        k_rt_fi_tag = "rt.os.copy_read_fail";
+        chk(k_os_copy_file(sl_of(f1), sl_of(f2)) == 0, "copy read fail");
+        k_rt_fi_tag = "rt.os.copy_write_fail";
+        chk(k_os_copy_file(sl_of(f1), sl_of(f2)) == 0, "copy write fail");
+#ifndef _WIN32
+        k_rt_fi_tag = "rt.os.copy_read_eintr";
+        chk(k_os_copy_file(sl_of(f1), sl_of(f2)) == 1, "copy read eintr");
+        k_rt_fi_tag = "rt.os.copy_write_eintr";
+        chk(k_os_copy_file(sl_of(f1), sl_of(f2)) == 1, "copy write eintr");
+#endif
+        /* Atomic write loop exhaustion (runtime_os.h:823 & 1779) */
+        k_rt_fi_tag = "rt.os.atomic_exhaust";
+        chk(k_os_write_file_atomic(sl_of(f2), sl_of("x")) == 0, "atomic exhaust");
+        k_rt_fi_tag = "rt.os.atomic_async_exhaust";
+        chk(k_os_file_write_from_buf(sl_of(f2), sl_of("x"), 1, NULL, NULL) == 0,
+            "atomic async exhaust");
+        k_rt_fi_tag = NULL;
+        (void)k_os_remove_file(sl_of(f1));
+        (void)k_os_remove_file(sl_of(f2));
+        (void)k_os_remove_dir(sl_of(base));
+    }
+
+#ifndef _WIN32
+    /* 5. POSIX runtime_impl sigaltstack fail + holder_overflow + k_term_read_raw errors + Linux epoll/cloexec/pipe2/sched */
+    expect_child_exit(panic_holder_overflow, "panic_holder_overflow");
+    {
+        /* sigaltstack failure cleanup paths (runtime_impl.h:681, 686) */
+        stack_t saved_ss;
+        int had_ss = (sigaltstack(NULL, &saved_ss) == 0);
+        stack_t dis = {0};
+        dis.ss_flags = SS_DISABLE;
+        if (sigaltstack(&dis, NULL) == 0) {
+            int saved_used = k_main_sigstack_used;
+            k_main_sigstack_used = 0;
+            k_rt_fi_tag = "rt.impl.sigaltstack_main_fail";
+            k_native_stack_init();
+            k_main_sigstack_used = 1;
+            k_rt_fi_tag = "rt.impl.sigaltstack_heap_fail";
+            k_native_stack_init();
+            k_rt_fi_tag = NULL;
+            k_main_sigstack_used = saved_used;
+            if (had_ss) (void)sigaltstack(&saved_ss, NULL);
+        }
+
+        /* k_term_read_raw poll/read error seams */
+        int pfd[2] = { -1, -1 };
+        if (pipe(pfd) == 0) {
+            int saved_in = dup(STDIN_FILENO);
+            if (saved_in >= 0) {
+                dup2(pfd[0], STDIN_FILENO);
+                uint8_t b = 'Z';
+                (void)write(pfd[1], &b, 1);
+                uint8_t outb[4] = {0};
+                sl_u8 sout = { outb, 4 };
+                k_rt_fi_tag = "rt.term.poll_err";
+                chk(k_term_read_raw(sout, 50) == -1, "term poll_err");
+                k_rt_fi_tag = "rt.term.read_err";
+                chk(k_term_read_raw(sout, 50) == -1, "term read_err");
+                k_rt_fi_tag = "rt.term.read_eintr";
+                chk(k_term_read_raw(sout, 50) == 1 && outb[0] == 'Z', "term read_eintr");
+                k_rt_fi_tag = NULL;
+                dup2(saved_in, STDIN_FILENO);
+                close(saved_in);
+            }
+            close(pfd[0]);
+            close(pfd[1]);
+        }
+
+        /* Reactor cancel_pending && cancel_head wait_ns=0 branch (runtime_os.h:2079-2080) */
+        {
+            uint64_t cwk = k_os_cancel_wait_open();
+            chk(cwk != 0, "reactor cancel_wait_open v070");
+            k_os_foreign_task *cwft = (k_os_foreign_task *)(uintptr_t)cwk;
+            void *ev = k_task_event_open();
+            k_os_task_waker wk = { ev, k_task_event_signal };
+            (void)cwft->arm(cwft->frame, &wk);
+            pthread_mutex_lock(&g_k_reactor.mu);
+            g_k_reactor.cancel_pending = 1;
+            k_reactor_wake_locked();
+            pthread_mutex_unlock(&g_k_reactor.mu);
+            int32_t cwr = 0;
+            for (int wi = 0; wi < 100 && cwft->poll(cwft->frame, &cwr) == K_OS_POLL_PENDING; wi++) {
+                k_os_sleep_ms(2);
+            }
+            cwft->finish(cwft->frame, K_TASK_SUCCEEDED, true);
+            k_task_event_close(ev);
+            pthread_mutex_lock(&g_k_reactor.mu);
+            g_k_reactor.cancel_pending = 0;
+            pthread_mutex_unlock(&g_k_reactor.mu);
+        }
+
+        /* k_net_socket_cloexec fallback & k_net_cancel_pipe_init fallback & k_os_threads Linux fallback */
+        k_rt_fi_tag = "rt.os.sock_cloexec_fb";
+        int sfb = k_net_socket_cloexec(AF_INET, SOCK_DGRAM, 0);
+        if (sfb >= 0) close(sfb);
+        k_rt_fi_tag = "rt.os.pipe2_fb";
+        int pfb[2] = { -1, -1 };
+        if (k_net_cancel_pipe_init(pfb)) { close(pfb[0]); close(pfb[1]); }
+        k_rt_fi_tag = "rt.thr.sched_fallback";
+        chk(k_os_threads() >= 1, "sched_fallback");
+        k_rt_fi_tag = NULL;
+
+#ifdef __linux__
+        /* Linux epoll_mod ENOENT/EBADF + reactor init fail cleanup */
+        {
+            pthread_mutex_lock(&g_k_reactor.mu);
+            (void)k_reactor_ensure_locked();
+            int epipe[2] = { -1, -1 };
+            if (pipe(epipe) == 0 && epipe[0] < g_k_reactor.fd_map_cap) {
+                k_reactor_op dummy = {0};
+                dummy.fd = epipe[0];
+                dummy.events = 1;
+                g_k_reactor.fd_map[epipe[0]].r_head = &dummy;
+                k_rt_fi_tag = "rt.os.epoll_mod_enoent";
+                (void)k_reactor_epoll_sync_fd_locked(epipe[0], 1);
+                k_rt_fi_tag = "rt.os.epoll_mod_err";
+                chk(k_reactor_epoll_sync_fd_locked(epipe[0], 1) == 0, "epoll_mod_err");
+                k_rt_fi_tag = NULL;
+                g_k_reactor.fd_map[epipe[0]].r_head = NULL;
+                epoll_ctl(g_k_reactor.kfd, EPOLL_CTL_DEL, epipe[0], NULL);
+                close(epipe[0]); close(epipe[1]);
+            }
+            int saved_st = g_k_reactor.init_state;
+            int saved_kfd = g_k_reactor.kfd;
+            int saved_wfd = g_k_reactor.wake_fd;
+            g_k_reactor.init_state = 0; g_k_reactor.kfd = -1; g_k_reactor.wake_fd = -1;
+            k_rt_fi_tag = "rt.os.reactor_add_fail";
+            chk(k_reactor_ensure_locked() == 0, "reactor_add_fail");
+            g_k_reactor.init_state = 0; g_k_reactor.kfd = -1; g_k_reactor.wake_fd = -1;
+            k_rt_fi_tag = "rt.os.reactor_init_fail";
+            chk(k_reactor_ensure_locked() == 0, "reactor_init_fail");
+            k_rt_fi_tag = NULL;
+            g_k_reactor.init_state = saved_st;
+            g_k_reactor.kfd = saved_kfd;
+            g_k_reactor.wake_fd = saved_wfd;
+            pthread_mutex_unlock(&g_k_reactor.mu);
+        }
+#endif
+    }
+#else /* _WIN32 */
+    /* 6. Win32 remaining coverage paths */
+    expect_win_child_exit("holder_overflow", "win holder_overflow");
+    {
+        /* k_task_atomic_cas_ptr failure branch (runtime_tasks.h:606-607) */
+        k_task a = {0}, b = {0};
+        k_task * volatile slot = &a;
+        k_task *exp = &b;
+        chk(!k_task_atomic_cas_ptr(&slot, &exp, &b) && exp == &a, "win cas fail");
+
+        /* k_fault_filter committed CAS retry (runtime_impl.h:467-468) */
+        if (k_nregions > 0) {
+            k_region *r = &k_regions[k_nregions - 1];
+            uint8_t *orig_c = r->committed;
+            if (r->base + k_page_size * 2 <= r->base + r->usable) {
+                r->committed = r->base;
+                EXCEPTION_RECORD er;
+                memset(&er, 0, sizeof er);
+                er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+                er.NumberParameters = 2;
+                er.ExceptionInformation[0] = 1;
+                er.ExceptionInformation[1] = (ULONG_PTR)(r->base + k_page_size);
+                EXCEPTION_POINTERS ep = { &er, NULL };
+                k_rt_fi_tag = "rt.impl.veh_cas_retry_diff";
+                chk(k_fault_filter(&ep) == EXCEPTION_CONTINUE_EXECUTION, "veh cas retry");
+                k_rt_fi_tag = NULL;
+                if (orig_c > r->committed) r->committed = orig_c;
+            }
+        }
+
+        /* k_os_spawn_raw utf8 convert fail + k_os_arg fallback + win_cancel_ev race */
+        k_rt_fi_tag = "rt.os.win_arg_utf8";
+        chk(k_os_spawn(sl_of("cmd\0"), sl_of(""), sl_of(""), 100) == -1, "win arg utf8 fail");
+        TestBuf ab;
+        k_rref ar = tb_reset(&ab);
+        k_rt_fi_tag = "rt.os.win_arg_fallback";
+        k_os_arg(0, ar);
+        k_win_ensure_cancel_ev();
+        k_rt_fi_tag = "rt.os.win_cancel_ev_race";
+        k_win_ensure_cancel_ev();
+        k_rt_fi_tag = NULL;
+
+        /* k_win_proc_read_pipe ReadFile fail */
+        {
+            HANDLE hr = NULL, hw = NULL;
+            if (CreatePipe(&hr, &hw, NULL, 0)) {
+                DWORD put = 0;
+                WriteFile(hw, "hi", 2, &put, NULL);
+                k_rt_fi_tag = "rt.os.win_pipe_read_fail";
+                chk(k_win_proc_read_pipe(&hr, ar, 8) == 0 && hr == NULL, "win pipe read fail");
+                k_rt_fi_tag = NULL;
+                CloseHandle(hw);
+            }
+        }
+
+        /* k_ws_ensure_init & k_cb_ensure_bound spin waits (7349 & 9888) */
+        {
+            (void)k_ws_ensure_init();
+            k_cb_ensure_bound();
+            InterlockedExchange(&g_ws.init, 1);
+            HANDLE tw = CreateThread(NULL, 0, win_release_long_thr, (LPVOID)&g_ws.init, 0, NULL);
+            chk(k_ws_ensure_init() == g_ws.ok, "win ws spin wait");
+            WaitForSingleObject(tw, INFINITE); CloseHandle(tw);
+            InterlockedExchange(&k_cb_owner_bound, 1);
+            HANDLE tc = CreateThread(NULL, 0, win_release_long_thr, (LPVOID)&k_cb_owner_bound, 0, NULL);
+            k_cb_ensure_bound();
+            WaitForSingleObject(tc, INFINITE); CloseHandle(tc);
+        }
+
+        /* k_win_net_format_sa IPv6 fallback "::" & unknown family + k_net_local_port bad fam + sendto no-getaddrinfo */
+        {
+            k_ws_sockaddr_buf sa;
+            memset(&sa, 0, sizeof sa);
+            k_ws_sockaddr_in6 *a6 = (k_ws_sockaddr_in6 *)sa.bytes;
+            a6->family = 23;
+            a6->port = g_ws.htons_fn(8080);
+            const char *(WINAPI *saved_ntop)(int, const void *, char *, size_t) = g_ws.inet_ntop_fn;
+            g_ws.inet_ntop_fn = NULL;
+            int32_t pout = 0;
+            chk(k_win_net_format_sa(&sa, ar, &pout) == 1 && pout == 8080, "win ipv6 :: fallback");
+            g_ws.inet_ntop_fn = saved_ntop;
+            memset(&sa, 0, sizeof sa);
+            chk(k_win_net_format_sa(&sa, ar, &pout) == 0, "win sa bad fam");
+
+            int64_t lh = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+            if (lh > 0) {
+                k_rt_fi_tag = "rt.os.win_bad_fam";
+                chk(k_net_local_port(lh) == -1, "win local_port bad fam");
+                int32_t lp = k_net_local_port(lh);
+                /* immediate connect_fn == 0 branch */
+                k_rt_fi_tag = "rt.os.win_connect_imm";
+                int64_t ch = k_net_connect_tcp(sl_of("127.0.0.1"), lp, 500);
+                k_rt_fi_tag = NULL;
+                if (ch > 0) k_net_close(ch);
+
+                /* accept cancel race, then connect cancel race (sequential, deterministic) */
+                {
+                    uint64_t atok = k_net_accept_task_open(lh, 2000);
+                    k_rt_fi_tag = "rt.os.win_accept_cancel_race";
+                    int64_t ctmp = k_net_connect_tcp(sl_of("127.0.0.1"), lp, 2000);
+                    k_os_foreign_task *aft = (k_os_foreign_task *)(uintptr_t)atok;
+                    int64_t ares = 0;
+                    for (int i = 0; i < 200 && aft->poll(aft->frame, &ares) == K_OS_POLL_PENDING; i++) Sleep(2);
+                    k_rt_fi_tag = NULL;
+                    if (ares > 0) k_net_close(ares);
+                    if (ctmp > 0) k_net_close(ctmp);
+                    aft->finish(aft->frame, K_TASK_CANCELLED, true);
+                }
+                {
+                    k_rt_fi_tag = "rt.os.win_connect_cancel_race";
+                    uint64_t ctok = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), lp, 2000);
+                    k_os_foreign_task *cft = (k_os_foreign_task *)(uintptr_t)ctok;
+                    int64_t cres = 0;
+                    for (int i = 0; i < 200 && cft->poll(cft->frame, &cres) == K_OS_POLL_PENDING; i++) Sleep(2);
+                    k_rt_fi_tag = NULL;
+                    if (cres > 0) k_net_close(cres);
+                    cft->finish(cft->frame, K_TASK_CANCELLED, true);
+                    int64_t drain_a = k_net_accept(lh, 50);
+                    if (drain_a > 0) k_net_close(drain_a);
+                }
+
+                /* accept worker without ioctlsocket_fn on closed listener -> error break */
+                k_ws_ioctlsocket_fn saved_ioctl = g_ws.ioctlsocket_fn;
+                g_ws.ioctlsocket_fn = NULL;
+                uint64_t a2 = k_net_accept_task_open(lh, 500);
+                k_net_close(lh);
+                k_os_foreign_task *aft2 = (k_os_foreign_task *)(uintptr_t)a2;
+                int64_t ares2 = 0;
+                for (int i = 0; i < 200 && aft2->poll(aft2->frame, &ares2) == K_OS_POLL_PENDING; i++) Sleep(2);
+                aft2->finish(aft2->frame, K_TASK_SUCCEEDED, true);
+                g_ws.ioctlsocket_fn = saved_ioctl;
+            }
+
+            /* sendto without getaddrinfo_fn */
+            int64_t uh = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+            if (uh > 0) {
+                k_ws_getaddrinfo_fn saved_gai = g_ws.getaddrinfo_fn;
+                g_ws.getaddrinfo_fn = NULL;
+                chk(k_net_sendto(uh, sl_of("x"), sl_of("localhost"), 9999) == -1, "win sendto no gai");
+                g_ws.getaddrinfo_fn = saved_gai;
+                k_net_close(uh);
+            }
+
+            /* k_net_raw_listen_loopback bind fail + k_net_raw_recv error + k_net_cancelable_read saw_close */
+            uint32_t rp = 0;
+            uint64_t rl1 = k_net_raw_listen_loopback(0, 4, &rp);
+            if (rl1 != ~(uint64_t)0) {
+                chk(k_net_raw_listen_loopback((int32_t)rp, 4, NULL) == ~(uint64_t)0, "win raw bind fail");
+                int32_t rerr = 0;
+                char tmpb[8];
+                chk(k_net_raw_recv(rl1, (uint64_t)(uintptr_t)tmpb, 8, 0, &rerr) == -1, "win raw_recv err");
+                uint64_t c1 = k_net_raw_connect_loopback((int32_t)rp);
+                int32_t retry = 0;
+                uint64_t s1 = ~(uint64_t)0;
+                for (int i = 0; i < 200 && s1 == ~(uint64_t)0; i++) { s1 = k_net_raw_accept(rl1, &retry); if (s1 == ~(uint64_t)0) Sleep(2); }
+                if (s1 != ~(uint64_t)0) {
+                    k_net_raw_set_nonblock(s1, 1);
+                    uint64_t cr = k_net_cancelable_new();
+                    k_rt_fi_tag = "rt.os.win_cr_saw_close";
+                    chk(k_net_cancelable_read(cr, s1, (uint64_t)(uintptr_t)tmpb, 8, &rerr) == 0, "win cr saw_close 0");
+                    k_rt_fi_tag = "rt.os.win_cr_close_err";
+                    chk(k_net_cancelable_read(cr, s1, (uint64_t)(uintptr_t)tmpb, 8, &rerr) == -1 && rerr == 10054, "win cr close_err");
+                    k_rt_fi_tag = NULL;
+                    k_net_cancelable_free(cr);
+                    k_net_raw_close(s1);
+                }
+                if (c1 != ~(uint64_t)0) k_net_raw_close(c1);
+                k_net_raw_close(rl1);
+            }
+        }
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -3327,6 +3715,7 @@ int main(int argc, char **argv) {
     test_runtime_term_time_cov();
     test_runtime_reactor_and_net_edge_cov();
     test_runtime_v060_cov();
+    test_runtime_v070_cov();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

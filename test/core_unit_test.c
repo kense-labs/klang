@@ -349,6 +349,21 @@ static void test_host_primitives_and_update(const char *tmp) {
     require_ok(lk3 >= 0, "lock3 acquire ok");
     ((void (*)(int64_t))(uintptr_t)host_tbl()[18])(lk3); /* k_hh_lock_keep */
 
+#ifdef K_COVERAGE_BUILD
+    /* Exercise fallback exe_path and non-EAGAIN flock failure under K_COVERAGE_BUILD */
+#ifdef _WIN32
+    _putenv_s("K_HOST_FI", "host.exe_fallback");
+    ((void (*)(void))(uintptr_t)host_tbl()[14])();
+    _putenv_s("K_HOST_FI", "");
+#else
+    setenv("K_HOST_FI", "host.exe_fallback", 1);
+    ((void (*)(void))(uintptr_t)host_tbl()[14])();
+    setenv("K_HOST_FI", "host.lock_err", 1);
+    require_ok(t_lock_acquire(lp2, 0) < 0, "lock fault-injected error");
+    unsetenv("K_HOST_FI");
+#endif
+#endif
+
     /* Host utility setters/getters and missing runtime file */
     t_host_set_u64(0x12345678ULL);
     require_ok(k_host_get_u64() == 0x12345678ULL, "host u64 roundtrip");

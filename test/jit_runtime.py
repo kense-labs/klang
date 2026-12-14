@@ -29,6 +29,7 @@ def check_jit_runtime(exe, base):
         for name, body in (
             ("exit", 'fn main() { print("leaving"); exit(7); }'),
             ("abort", 'fn main() { abort("hosted failure"); }'),
+            ("panic", 'fn main() { var a: i64[2] = [1, 2]; var i = 5; print(a[i]); }'),
             ("normal", 'import os; import math; fn main() { '
              'var a: i64[>..] = []; for i in 1000 { a.push(i); } '
              'print("after ", a.len, " ", sqrt(81.0)); print(resource_dir()); }'),
@@ -37,14 +38,16 @@ def check_jit_runtime(exe, base):
             path.parent.mkdir()
             path.write_text(body + "\n")
             programs.append(path)
-        for code, path in zip((7, 1, 0), programs):
+        for code, path in zip((7, 1, 1, 0), programs):
             result = subprocess.run([str(exe), "--jit", str(path)], cwd=root, env=env,
                                     capture_output=True, text=True, timeout=60)
             text = result.stdout + result.stderr
             if result.returncode != code:
                 raise RuntimeError(f"incorrect program status {path}:\n{text}")
-            if code == 1 and "hosted failure" not in result.stderr:
+            if code == 1 and path.parent.name == "abort" and "hosted failure" not in result.stderr:
                 raise RuntimeError(f"missing abort diagnostics:\n{text}")
+            if code == 1 and path.parent.name == "panic" and "klang runtime error" not in result.stderr:
+                raise RuntimeError(f"missing panic diagnostics:\n{text}")
             if code == 0:
                 expected_root = path.parent.as_posix() + "/"
                 if "after 1000 9" not in result.stdout or expected_root not in result.stdout:

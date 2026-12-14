@@ -287,27 +287,36 @@ static int64_t k_hh_runtime_file(const uint8_t *p, int64_t n) {
     return 0;
 }
 
-static void k_hh_exe_path(void) {
-#ifdef _WIN32
-    char path[4096];
-    DWORD n = GetModuleFileNameA(NULL, path, (DWORD)sizeof path);
-    if (n > 0 && n < sizeof path) { k_reply_set(path, (size_t)n); return; }
-#elif defined(__linux__)
-    char path[4096];
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path);
-    if (n > 0 && (size_t)n < sizeof path) { k_reply_set(path, (size_t)n); return; }
-#elif defined(__APPLE__)
-    char path[4096];
-    uint32_t sz = (uint32_t)sizeof path;
-    if (_NSGetExecutablePath(path, &sz) == 0) {
-        char *resolved = realpath(path, NULL);
-        if (resolved) {
-            k_reply_set_cstr(resolved);
-            free(resolved);
-            return;
-        }
-    }
+#ifdef K_COVERAGE_BUILD
+int k_host_fi(const char *tag) {
+    const char *env = getenv("K_HOST_FI");
+    return env && strcmp(env, tag) == 0;
+}
 #endif
+
+static void k_hh_exe_path(void) {
+    if (!k_host_fi("host.exe_fallback")) {
+#ifdef _WIN32
+        char path[4096];
+        DWORD n = GetModuleFileNameA(NULL, path, (DWORD)sizeof path);
+        if (n > 0 && n < sizeof path) { k_reply_set(path, (size_t)n); return; }
+#elif defined(__linux__)
+        char path[4096];
+        ssize_t n = readlink("/proc/self/exe", path, sizeof path);
+        if (n > 0 && (size_t)n < sizeof path) { k_reply_set(path, (size_t)n); return; }
+#elif defined(__APPLE__)
+        char path[4096];
+        uint32_t sz = (uint32_t)sizeof path;
+        if (_NSGetExecutablePath(path, &sz) == 0) {
+            char *resolved = realpath(path, NULL);
+            if (resolved) {
+                k_reply_set_cstr(resolved);
+                free(resolved);
+                return;
+            }
+        }
+#endif
+    }
     k_reply_set_cstr(g_host_argv0);
 }
 
@@ -421,7 +430,12 @@ static int64_t k_hh_lock_acquire(const uint8_t *path_p, int64_t path_n, int64_t 
         int flags = (mode == 1) ? LOCK_SH : LOCK_EX;
         if (mode == 2) flags |= LOCK_NB;
         int rc;
-        do { rc = flock(fd, flags); } while (rc < 0 && errno == EINTR);
+        if (k_host_fi("host.lock_err")) {
+            rc = -1;
+            errno = EIO;
+        } else {
+            do { rc = flock(fd, flags); } while (rc < 0 && errno == EINTR);
+        }
         if (rc == 0) {
             handle = (intptr_t)fd;
         } else {

@@ -130,35 +130,42 @@ fn utc_to_unix(dt: UtcDateTime) -> i64 {
     return days * 86400 + (dt.hour as i64) * 3600 + (dt.minute as i64) * 60 + dt.second;
 }
 
-fn push_2d(out: u8[>..]&, v: i64) {
-    out.push(('0' + (v / 10) % 10) as! u8);
-    out.push(('0' + v % 10) as! u8);
+const UNIX_MIN_0000: i64 = -62167219200; // 0000-01-01T00:00:00Z
+const UNIX_MAX_9999: i64 = 253402300799; // 9999-12-31T23:59:59Z
+const UNIX_MIN_1950: i64 = -631152000;   // 1950-01-01T00:00:00Z
+const UNIX_MAX_2049: i64 = 2524607999;   // 2049-12-31T23:59:59Z
+
+fn put_2d(buf: u8[:], off: i64, v: i64) {
+    buf[off] = ('0' + (v / 10) % 10) as! u8;
+    buf[off + 1] = ('0' + v % 10) as! u8;
 }
 
-fn push_4d(out: u8[>..]&, v: i64) {
-    out.push(('0' + (v / 1000) % 10) as! u8);
-    out.push(('0' + (v / 100) % 10) as! u8);
-    out.push(('0' + (v / 10) % 10) as! u8);
-    out.push(('0' + v % 10) as! u8);
+fn put_4d(buf: u8[:], off: i64, v: i64) {
+    buf[off] = ('0' + (v / 1000) % 10) as! u8;
+    buf[off + 1] = ('0' + (v / 100) % 10) as! u8;
+    buf[off + 2] = ('0' + (v / 10) % 10) as! u8;
+    buf[off + 3] = ('0' + v % 10) as! u8;
 }
 
 // Append RFC 3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`) to out.
 // Returns false (without modifying out) if year is outside 0000..9999.
 fn format_rfc3339(sec: i64, out: u8[>..]&) -> bool {
+    if sec < UNIX_MIN_0000 || sec > UNIX_MAX_9999 { return false; }
     let dt = unix_to_utc(sec);
-    if dt.year < 0 || dt.year > 9999 { return false; }
-    push_4d(out, dt.year);
-    out.push('-');
-    push_2d(out, dt.month);
-    out.push('-');
-    push_2d(out, dt.day);
-    out.push('T');
-    push_2d(out, dt.hour);
-    out.push(':');
-    push_2d(out, dt.minute);
-    out.push(':');
-    push_2d(out, dt.second);
-    out.push('Z');
+    var buf: u8[20] = [0; 20];
+    put_4d(buf[..], 0, dt.year);
+    buf[4] = '-';
+    put_2d(buf[..], 5, dt.month);
+    buf[7] = '-';
+    put_2d(buf[..], 8, dt.day);
+    buf[10] = 'T';
+    put_2d(buf[..], 11, dt.hour);
+    buf[13] = ':';
+    put_2d(buf[..], 14, dt.minute);
+    buf[16] = ':';
+    put_2d(buf[..], 17, dt.second);
+    buf[19] = 'Z';
+    out.append(buf[..]);
     return true;
 }
 
@@ -242,28 +249,32 @@ fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
 
 // Append ASN.1 UTCTime (`YYMMDDHHMMSSZ`, RFC 5280 valid for years 1950..2049) to out.
 fn format_asn1_utc(sec: i64, out: u8[>..]&) -> bool {
+    if sec < UNIX_MIN_1950 || sec > UNIX_MAX_2049 { return false; }
     let dt = unix_to_utc(sec);
-    if dt.year < 1950 || dt.year > 2049 { return false; }
-    push_2d(out, dt.year % 100);
-    push_2d(out, dt.month);
-    push_2d(out, dt.day);
-    push_2d(out, dt.hour);
-    push_2d(out, dt.minute);
-    push_2d(out, dt.second);
-    out.push('Z');
+    var buf: u8[13] = [0; 13];
+    put_2d(buf[..], 0, dt.year % 100);
+    put_2d(buf[..], 2, dt.month);
+    put_2d(buf[..], 4, dt.day);
+    put_2d(buf[..], 6, dt.hour);
+    put_2d(buf[..], 8, dt.minute);
+    put_2d(buf[..], 10, dt.second);
+    buf[12] = 'Z';
+    out.append(buf[..]);
     return true;
 }
 
 // Append ASN.1 GeneralizedTime (`YYYYMMDDHHMMSSZ`, valid for years 0000..9999) to out.
 fn format_asn1_gen(sec: i64, out: u8[>..]&) -> bool {
+    if sec < UNIX_MIN_0000 || sec > UNIX_MAX_9999 { return false; }
     let dt = unix_to_utc(sec);
-    if dt.year < 0 || dt.year > 9999 { return false; }
-    push_4d(out, dt.year);
-    push_2d(out, dt.month);
-    push_2d(out, dt.day);
-    push_2d(out, dt.hour);
-    push_2d(out, dt.minute);
-    push_2d(out, dt.second);
-    out.push('Z');
+    var buf: u8[15] = [0; 15];
+    put_4d(buf[..], 0, dt.year);
+    put_2d(buf[..], 4, dt.month);
+    put_2d(buf[..], 6, dt.day);
+    put_2d(buf[..], 8, dt.hour);
+    put_2d(buf[..], 10, dt.minute);
+    put_2d(buf[..], 12, dt.second);
+    buf[14] = 'Z';
+    out.append(buf[..]);
     return true;
 }

@@ -461,9 +461,10 @@ static LONG WINAPI k_fault_filter(EXCEPTION_POINTERS *ep) {
                 #else
                     uint8_t *cur = r->committed;
                     while (end > cur) {
-                        uint8_t *prev = (uint8_t *)InterlockedCompareExchangePointer(
-                            (PVOID volatile *)&r->committed, end, cur);
-                        if (prev == cur) break;
+                        uint8_t *prev = k_rt_fi("rt.impl.veh_cas_retry") ? cur
+                            : (uint8_t *)InterlockedCompareExchangePointer(
+                                (PVOID volatile *)&r->committed, end, cur);
+                        if (!k_rt_fi("rt.impl.veh_cas_retry_diff") && prev == cur) break;
                         cur = prev;
                     }
                 #endif
@@ -677,12 +678,12 @@ static void k_native_stack_init(void) {
             __sync_bool_compare_and_swap(&k_main_sigstack_used, 0, 1)) {
             ss.ss_sp = k_main_sigstack_buf;
             ss.ss_flags = 0;
-            if (!sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
+            if (!k_rt_fi("rt.impl.sigaltstack_main_fail") && !sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
             else __sync_lock_release(&k_main_sigstack_used);
         } else {
             ss.ss_sp = malloc(ss.ss_size);
             ss.ss_flags = 0;
-            if (ss.ss_sp && !sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
+            if (ss.ss_sp && !k_rt_fi("rt.impl.sigaltstack_heap_fail") && !sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
             else free(ss.ss_sp);
         }
     }

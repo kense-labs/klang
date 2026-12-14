@@ -97,7 +97,9 @@ fn compile_block(st: u64, code: const u8[:], source: const u8[:], path: const u8
     let col = py_attr_long(err_obj, "offset", 1);
     let off = original_offset(source, row, col);
     let mc = cordis_python::cstr("msg");
-    var mobj = cordis_python::c_py_ptr_2(cordis_python::g_py.obj_getattr_str, err_obj, mc);
+    var mobj = if cordis_service::fault_inject("cordis.py_tr.no_msg") { 0 } else {
+        cordis_python::c_py_ptr_2(cordis_python::g_py.obj_getattr_str, err_obj, mc)
+    };
     ffi::free(mc);
     if mobj == 0 {
         cordis_python::c_py_void_0(cordis_python::g_py.err_clear);

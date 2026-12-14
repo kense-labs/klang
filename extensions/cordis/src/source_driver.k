@@ -1033,7 +1033,7 @@ fn main() {
         }
         var dig: u8[>..] = [];
         cordis_graph::sha256_hex(txt[..], dig);
-        if !cordis_graph::bytes_eq(dig[..], idig) {
+        if fault_inject("cordis.source.input_changed") || !cordis_graph::bytes_eq(dig[..], idig) {
             fail_msg(str("tracked input changed while reading ", iname)[..]);
         }
         set_names.push(cordis_graph::pool_put(set_pool, iname));
@@ -1261,13 +1261,13 @@ fn main() {
         write_receipt(graph, comp_sha[..], prog_sha[..], rcpt);
         var rcpt_path: u8[>..] = [];
         cordis_graph::join_path(stage_dir[..], "source-build.json", rcpt_path);
-        if !write_making_dirs(rcpt_path[..], rcpt[..]) {
+        if fault_inject("cordis.source.rcpt_fail") || !write_making_dirs(rcpt_path[..], rcpt[..]) {
             fail_msg(str("cannot write ", rcpt_path[..])[..]);
         }
         if stat_kind(dest[..], false) != 0 {
             fail_msg(str("output already exists: ", dest[..])[..]);
         }
-        if !rename_file(stage_dir[..], dest[..]) {
+        if fault_inject("cordis.source.rename_fail") || !rename_file(stage_dir[..], dest[..]) {
             fail_msg(str("cannot move output bundle into place: ", dest[..])[..]);
         }
         keep_stage = true;

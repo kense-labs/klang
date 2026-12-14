@@ -2687,7 +2687,8 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         g_cg_cs_tmp_args.pop_n(g_cg_cs_tmp_args.len - gbase);
 
         let ntk = g_ast_types[nt as i64].kind;
-        if ntk != TY_VOID && ntk != TY_FN && ntk != TY_GENERIC && cg_needs_stack(nt) {
+        if k != NK_IDENT && k != NK_DOT && k != NK_INDEX && k != NK_SLICEEXPR &&
+           ntk != TY_VOID && ntk != TY_FN && ntk != TY_GENERIC && cg_needs_stack(nt) {
             g_cg_sinfo[sp as i64].needssp = true;
         }
     }
@@ -2991,7 +2992,17 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         cg_cs_walk_node(sp, n.c, ty_ep);
         return;
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
+    if k == NK_ASSIGN {
+        let lt = tc_get_node_ty(n.a);
+        let rt = tc_get_node_ty(n.b);
+        if (lt != NO_ID && cg_needs_stack(lt)) || (rt != NO_ID && cg_needs_stack(rt)) {
+            g_cg_sinfo[sp as i64].needssp = true;
+        }
+        cg_cs_walk_node(sp, n.a, ty_ep);
+        cg_cs_walk_node(sp, n.b, ty_ep);
+        return;
+    }
+    if k == NK_WHILE || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR {
         cg_cs_walk_node(sp, n.a, ty_ep);
         cg_cs_walk_node(sp, n.b, ty_ep);
         return;

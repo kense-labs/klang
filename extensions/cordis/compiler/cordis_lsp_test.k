@@ -228,7 +228,7 @@ fn main() {
     let um = str(udir[..], "/m.json");
     let ul = str(udir[..], "/m.lock");
     var umj: u8[>..] = [];
-    umj.append("{\"version\":1,\"diagnostics\":\"a\",\"providers\":{\"a\":");
+    umj.append("{\"version\":1,\"diagnostics\":\"a\xc3\xa9\",\"providers\":{\"a\xc3\xa9\":");
     cordis_graph::json_quote(umj, ulib[..]);
     umj.append("}}");
     check(write_file(um[..], umj[..]), "write utf8 manifest");

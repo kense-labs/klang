@@ -69,12 +69,23 @@
 #endif
 
 #define K_RT_FI_DEFINED 1
+#if defined(K_RUNTIME_FAULT_INJECT) || (defined(K_COVERAGE_BUILD) && !defined(K_EMBEDDED_JIT))
 #ifdef K_RUNTIME_FAULT_INJECT
 static const char *k_rt_fi_tag = NULL;
-static int k_rt_fi(const char *tag) {
-    if (!k_rt_fi_tag || strcmp(k_rt_fi_tag, tag) != 0) return 0;
-    k_rt_fi_tag = NULL;
-    return 1;
+#endif
+static inline int k_rt_fi(const char *tag) {
+#ifdef K_RUNTIME_FAULT_INJECT
+    if (k_rt_fi_tag && strcmp(k_rt_fi_tag, tag) == 0) {
+        k_rt_fi_tag = NULL;
+        return 1;
+    }
+#endif
+#ifdef K_COVERAGE_BUILD
+    const char *env = getenv("K_RT_FAULT_INJECT");
+    if (env && strcmp(env, tag) == 0) return 1;
+#endif
+    (void)tag;
+    return 0;
 }
 #else
 #define k_rt_fi(tag) 0
@@ -431,25 +442,26 @@ static inline int k_simd_detect(void) {
     k_cpuid(0, r);
     if (r[0] < 7) return 0;
     k_cpuid(1, r);
-    /* OSXSAVE, AVX, POPCNT, FMA. */
-    if ((r[2] & (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12)) !=
-        (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12))
+    if (k_rt_fi("rt.simd.no_avx") ||
+        (r[2] & (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12)) !=
+        (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12)) /* OSXSAVE, AVX, POPCNT, FMA. */
         return 0;
     __asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(xhi) : "c"(0));
     (void)xhi;
     if ((xcr0 & 0x6) != 0x6) return 0;                  /* XMM and YMM state. */
     k_cpuid(7, r);
     b7 = r[1];
-    if ((b7 & (1u << 5 | 1u << 3 | 1u << 8)) != (1u << 5 | 1u << 3 | 1u << 8))
+    if (k_rt_fi("rt.simd.no_avx2") ||
+        (b7 & (1u << 5 | 1u << 3 | 1u << 8)) != (1u << 5 | 1u << 3 | 1u << 8))
         return 0;                                       /* AVX2, BMI1, BMI2. */
     k_cpuid(0x80000000u, r);
     if (r[0] < 0x80000001u) return 0;
     k_cpuid(0x80000001u, r);
     if (!(r[2] & (1u << 5))) return 0;                  /* LZCNT. */
     if (K_SIMD < 2 || (xcr0 & 0xe0) != 0xe0) return 1; /* Opmask and ZMM state. */
-    /* AVX512F, DQ, CD, BW, VL. */
-    if ((b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
-        (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31))
+    if (k_rt_fi("rt.simd.no_avx512") ||
+        (b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
+        (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) /* AVX512F, DQ, CD, BW, VL. */
         return 1;
     return 2;
 }

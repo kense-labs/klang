@@ -765,6 +765,11 @@ export raw "k_cordis_app_require_memory_budget_v1" fn app_require_memory_budget_
     }
     var b = cordis_memory_budget::MemoryBoundary {};
     cordis_memory_budget::process_memory_boundary(b);
+    if cordis_service::fault_inject("cordis.app.budget_swap") {
+        b.group_visible = true; b.has_max = true; b.memory_max = bytes; b.swap_disabled = false;
+    } else if cordis_service::fault_inject("cordis.app.budget_ok") {
+        b.group_visible = true; b.has_max = true; b.memory_max = bytes; b.swap_disabled = true;
+    }
     if !b.group_visible {
         fail_simple("memory_budget_unavailable", "the process needs a visible Linux cgroup v2 membership");
         return 0;

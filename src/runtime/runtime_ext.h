@@ -445,14 +445,16 @@ static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
 }
 
 static inline void k_secure_zero(sl_u8 buf) {
-    volatile uint8_t *p = (volatile uint8_t *)buf.data;
-    for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
-    K_CT_MEM_BARRIER(p);
+    if (buf.len > 0) {
+        memset(buf.data, 0, (size_t)buf.len);
+        K_CT_MEM_BARRIER(buf.data);
+    }
 }
 
 #endif  /* K_RUNTIME_OBJECT */
 
 K_API uint8_t k_crypto_aes128_block_hw(sl_u8 rk, sl_u8 src, sl_u8 dst);
+K_API uint8_t k_crypto_ghash_hw(sl_u8 x16, sl_u8 h16, sl_u8 data);
 
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);
 K_API uint64_t k_os_reader_open(sl_u8 path);
@@ -470,6 +472,7 @@ K_API uint8_t k_os_remove_file(sl_u8 path);
 K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to);
 K_API uint8_t k_os_make_dir(sl_u8 path);
 K_API uint8_t k_os_make_dir_exclusive(sl_u8 path);
+K_API uint8_t k_os_copy_file(sl_u8 src, sl_u8 dst);
 K_API uint8_t k_os_sync_file(sl_u8 path);
 K_API uint8_t k_os_is_dir(sl_u8 path);
 K_API uint8_t k_os_remove_dir(sl_u8 path);

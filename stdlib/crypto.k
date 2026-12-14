@@ -20,12 +20,13 @@ import os;
 import hex;
 
 extern fn crypto_detail::aes128_block_hw(rk: const u8[:], src: const u8[:], dst: u8[:]) -> bool = "k_crypto_aes128_block_hw";
+extern fn crypto_detail::ghash_hw(x: u8[:], h: const u8[:], data: const u8[:]) -> bool = "k_crypto_ghash_hw";
 
 // ============================================================================
 // SHA-256 (FIPS 180-4)
 // ============================================================================
 
-let SHA256_K: u32[64] = [
+const SHA256_K: u32[64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
     0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -290,17 +291,20 @@ fn chacha20_xor(key: const u8[:], nonce: const u8[:], counter: u32, src: const u
     let max_blocks: i64 = (0xffffffff as i64) - counter + 1;
     let need_blocks = (src.len + 63) / 64;
     if need_blocks > max_blocks { return; }
+    let base = out.len;
+    out.resize(base + src.len, 0);
     var ctr = counter;
-    var pos: i64 = 0;
+    var pos: i64    = 0;
+    var blk: u8[64] = [0; 64];
     while pos < src.len {
-        var blk = chacha20_block(key, nonce, ctr);
+        blk = chacha20_block(key, nonce, ctr);
         ctr += 1;
         let rem = src.len - pos;
         let take = if rem < 64 { rem } else { 64 };
-        for i in take { out.push(src[pos + i] ^ blk[i]); }
-        secure_zero(blk[..]);
+        for i in take { out[base + pos + i] = src[pos + i] ^ blk[i]; }
         pos += take;
     }
+    secure_zero(blk[..]);
 }
 
 // Poly1305 in 3 x 64-bit limbs (mod 2^130 - 5) using `mul_wide_u64` + `add_carry_u64`.
@@ -442,7 +446,7 @@ fn chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:]
 // AES-128-GCM (FIPS 197 + NIST SP 800-38D) — Hardware AES-NI / ARMv8 CE + CT Fallback
 // ============================================================================
 
-let AES_RCON: u8[10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+const AES_RCON: u8[10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
 // Branchless xtime in GF(2^8) mod x^8 + x^4 + x^3 + x + 1.
 fn aes_xtime(x: u8) -> u8 {
@@ -502,8 +506,8 @@ fn aes128_expand_key(key: const u8[:], rk: u8[:]) {
 fn aes128_encrypt_block_rk_sw(rk: const u8[:], src: const u8[:], dst: u8[:]) {
     var s: u8[16] = [0; 16];
     for i in 16 { s[i] = src[i] ^ rk[i]; }
+    var t: u8[16] = [0; 16];
     for r in 1..10 {
-        var t: u8[16] = [0; 16];
         // SubBytes + ShiftRows (constant-time algebraic S-box)
         t[0] = aes_sbox_ct(s[0]);   t[1] = aes_sbox_ct(s[5]);   t[2] = aes_sbox_ct(s[10]);  t[3] = aes_sbox_ct(s[15]);
         t[4] = aes_sbox_ct(s[4]);   t[5] = aes_sbox_ct(s[9]);   t[6] = aes_sbox_ct(s[14]);  t[7] = aes_sbox_ct(s[3]);
@@ -520,8 +524,8 @@ fn aes128_encrypt_block_rk_sw(rk: const u8[:], src: const u8[:], dst: u8[:]) {
             s[i + 2] = a2 ^ xr ^ aes_xtime(a2 ^ a3) ^ rk[off + i + 2];
             s[i + 3] = a3 ^ xr ^ aes_xtime(a3 ^ a0) ^ rk[off + i + 3];
         }
-        secure_zero(t[..]);
     }
+    secure_zero(t[..]);
     // Final round (SubBytes + ShiftRows + AddRoundKey)
     dst[0] = aes_sbox_ct(s[0]) ^ rk[160];   dst[1] = aes_sbox_ct(s[5]) ^ rk[161];
     dst[2] = aes_sbox_ct(s[10]) ^ rk[162];  dst[3] = aes_sbox_ct(s[15]) ^ rk[163];
@@ -618,6 +622,8 @@ fn ghash_update(x_hi: u64&, x_lo: u64&, h_hi: u64, h_lo: u64, data: const u8[:])
 fn aes128_gctr(rk: const u8[:], nonce: const u8[:], src: const u8[:], out: u8[>..]&) {
     // NIST SP 800-38D §5.2.1.1: max 2^32 - 2 blocks (ctr starts at 2, never wraps to 0/1).
     if src.len > (0xfffffffe * 16) { return; }
+    let base = out.len;
+    out.resize(base + src.len, 0);
     var ctr_blk: u8[16] = [0; 16];
     for i in 12 { ctr_blk[i] = nonce[i]; }
     var ctr: u32    = 2;
@@ -632,7 +638,7 @@ fn aes128_gctr(rk: const u8[:], nonce: const u8[:], src: const u8[:], out: u8[>.
         ctr += 1;
         let rem = src.len - pos;
         let take = if rem < 16 { rem } else { 16 };
-        for i in take { out.push(src[pos + i] ^ ks[i]); }
+        for i in take { out[base + pos + i] = src[pos + i] ^ ks[i]; }
         pos += take;
     }
     secure_zero(ctr_blk[..]);
@@ -643,17 +649,29 @@ fn aes128_gcm_tag(rk: const u8[:], nonce: const u8[:], aad: const u8[:], ct: con
     let zeros: u8[16] = [0; 16];
     var hblk: u8[16] = [0; 16];
     aes128_encrypt_block_rk(rk, zeros[..], hblk[..]);
-    let h_hi = load_be64(hblk[..], 0);
-    let h_lo = load_be64(hblk[..], 8);
-    secure_zero(hblk[..]);
 
-    var x_hi: u64 = 0;
-    var x_lo: u64 = 0;
-    ghash_update(x_hi, x_lo, h_hi, h_lo, aad);
-    ghash_update(x_hi, x_lo, h_hi, h_lo, ct);
-    x_hi ^= (aad.len as u64) * 8;
-    x_lo ^= (ct.len as u64) * 8;
-    ghash_mul(x_hi, x_lo, h_hi, h_lo);
+    var x_hi:   u64    = 0;
+    var x_lo:   u64    = 0;
+    var xblk:   u8[16] = [0; 16];
+    var lenblk: u8[16] = [0; 16];
+    store_be64((aad.len as u64) * 8, lenblk[..], 0);
+    store_be64((ct.len as u64) * 8, lenblk[..], 8);
+    if crypto_detail::ghash_hw(xblk[..], hblk[..], aad) {
+        let _ = crypto_detail::ghash_hw(xblk[..], hblk[..], ct);
+        let _ = crypto_detail::ghash_hw(xblk[..], hblk[..], lenblk[..]);
+        x_hi = load_be64(xblk[..], 0);
+        x_lo = load_be64(xblk[..], 8);
+    } else {
+        let h_hi = load_be64(hblk[..], 0);
+        let h_lo = load_be64(hblk[..], 8);
+        ghash_update(x_hi, x_lo, h_hi, h_lo, aad);
+        ghash_update(x_hi, x_lo, h_hi, h_lo, ct);
+        x_hi ^= (aad.len as u64) * 8;
+        x_lo ^= (ct.len as u64) * 8;
+        ghash_mul(x_hi, x_lo, h_hi, h_lo);
+    }
+    secure_zero(hblk[..]);
+    secure_zero(xblk[..]);
 
     var j0: u8[16] = [0; 16];
     for i in 12 { j0[i] = nonce[i]; }
@@ -766,7 +784,59 @@ fn fe_mul(a: Fe25519, b: Fe25519) -> Fe25519 {
     return Fe25519 { v: [r0 + k3 * 38, r1, r2, r3] };
 }
 
-fn fe_sq(a: Fe25519) -> Fe25519 { return fe_mul(a, a); }
+// Dedicated 10-multiply squaring in GF(2^255 - 19) using cross-term symmetry.
+fn fe_sq(a: Fe25519) -> Fe25519 {
+    let a0 = a.v[0]; let a1 = a.v[1]; let a2 = a.v[2]; let a3 = a.v[3];
+    let p01_lo, p01_hi = mul_wide_u64(a0, a1);
+    let p02_lo, p02_hi = mul_wide_u64(a0, a2);
+    let p03_lo, p03_hi = mul_wide_u64(a0, a3);
+    let p12_lo, p12_hi = mul_wide_u64(a1, a2);
+    let p13_lo, p13_hi = mul_wide_u64(a1, a3);
+    let p23_lo, p23_hi = mul_wide_u64(a2, a3);
+    let c1 = p01_lo;
+    let c2, k2 = add_carry_u64(p01_hi, p02_lo, 0);
+    let s3a, k3a = add_carry_u64(p02_hi, p03_lo, k2);
+    let c3, k3b = add_carry_u64(s3a, p12_lo, 0);
+    let s4a, k4a = add_carry_u64(p03_hi, p12_hi, k3a);
+    let s4b, k4b = add_carry_u64(s4a, p13_lo, k3b);
+    let c4 = s4b;
+    let s5a, k5a = add_carry_u64(p13_hi, p23_lo, k4a);
+    let c5, k5b = add_carry_u64(s5a, 0, k4b);
+    let c6 = p23_hi + k5a + k5b;
+    let d1 = c1 << 1;
+    let d2 = (c2 << 1) | (c1 >> 63);
+    let d3 = (c3 << 1) | (c2 >> 63);
+    let d4 = (c4 << 1) | (c3 >> 63);
+    let d5 = (c5 << 1) | (c4 >> 63);
+    let d6 = (c6 << 1) | (c5 >> 63);
+    let d7 = c6 >> 63;
+    let q0_lo, q0_hi = mul_wide_u64(a0, a0);
+    let q1_lo, q1_hi = mul_wide_u64(a1, a1);
+    let q2_lo, q2_hi = mul_wide_u64(a2, a2);
+    let q3_lo, q3_hi = mul_wide_u64(a3, a3);
+    var t: u64[8] = [0; 8];
+    t[0] = q0_lo;
+    let t1, u1 = add_carry_u64(d1, q0_hi, 0); t[1] = t1;
+    let t2, u2 = add_carry_u64(d2, q1_lo, u1); t[2] = t2;
+    let t3, u3 = add_carry_u64(d3, q1_hi, u2); t[3] = t3;
+    let t4, u4 = add_carry_u64(d4, q2_lo, u3); t[4] = t4;
+    let t5, u5 = add_carry_u64(d5, q2_hi, u4); t[5] = t5;
+    let t6, u6 = add_carry_u64(d6, q3_lo, u5); t[6] = t6;
+    t[7] = d7 + q3_hi + u6;
+    var carry: u64 = 0;
+    for i in 4 {
+        let p_lo, p_hi = mul_wide_u64(t[i + 4], 38);
+        let s1, m1 = add_carry_u64(t[i], p_lo, 0);
+        let s2, m2 = add_carry_u64(s1, carry, 0);
+        t[i] = s2;
+        carry = p_hi + m1 + m2;
+    }
+    let r0, w0 = add_carry_u64(t[0], carry * 38, 0);
+    let r1, w1 = add_carry_u64(t[1], 0, w0);
+    let r2, w2 = add_carry_u64(t[2], 0, w1);
+    let r3, w3 = add_carry_u64(t[3], 0, w2);
+    return Fe25519 { v: [r0 + w3 * 38, r1, r2, r3] };
+}
 
 fn fe_mul_a24(a: Fe25519) -> Fe25519 {
     // Multiply by 121665 ((486662 - 2) / 4)
@@ -1419,31 +1489,16 @@ fn p256_der_write_int(bytes: const u8[:], out: u8[>..]&) {
     out.append(bytes[first..]);
 }
 
-// RFC 6979 deterministic ECDSA P-256 signing (DER-encoded canonical low-S signature).
-fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool {
-    if secret.len != 32 || pub65.len != 65 { return false; }
-    let n = p256_order_field();
-    let d = u256_load_be(secret);
-    if u256_is_zero(d) || u256_cmp(d, n.m) >= 0 { return false; }
-    let f = p256_prime_field();
-    var q = P256Point { .. };
-    if !p256_parse_pubkey(f, pub65, q) { return false; }
-
+// RFC 6979 §3.2(h) deterministic candidate loop (factored for direct retry-path testing).
+fn p256_rfc6979_sign(f: const Mont256&, n: const Mont256&, d: U256, z: U256,
+                     k_in: const u8[:], v_in: const u8[:], input_in: const u8[:],
+                     out: u8[>..]&) -> bool {
     let half_n = U256 { v: [0x79dce5617e3192a8, 0xde737d56d38bcf42, 0x7fffffffffffffff, 0x7fffffff80000000] };
-    let digest = sha256(message);
-    let z = p256_reduce_order(n, u256_load_be(digest[..]));
+    var k:     u8[32] = [0; 32];
+    var v:     u8[32] = [0; 32];
     var input: u8[97] = [0; 97];
-    u256_store_be(z, input[65..97]);
-    var v: u8[32] = [1; 32];
-    var k: u8[32] = [0; 32];
-    for i in 32 { input[33 + i] = secret[i]; }
-    for step in 2 {
-        for i in 32 { input[i] = v[i]; }
-        input[32] = step as! u8;
-        k = hmac_sha256(k[..], input[..]);
-        v = hmac_sha256(k[..], v[..]);
-    }
-
+    for i in 32 { k[i] = k_in[i]; v[i] = v_in[i]; }
+    for i in 97 { input[i] = input_in[i]; }
     var ok = false;
     for _ in 16 {
         v = hmac_sha256(k[..], v[..]);
@@ -1485,6 +1540,36 @@ fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], 
     return ok;
 }
 
+// RFC 6979 deterministic ECDSA P-256 signing (DER-encoded canonical low-S signature).
+fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool {
+    if secret.len != 32 || pub65.len != 65 { return false; }
+    let n = p256_order_field();
+    let d = u256_load_be(secret);
+    if u256_is_zero(d) || u256_cmp(d, n.m) >= 0 { return false; }
+    let f = p256_prime_field();
+    var q = P256Point { .. };
+    if !p256_parse_pubkey(f, pub65, q) { return false; }
+
+    let digest = sha256(message);
+    let z = p256_reduce_order(n, u256_load_be(digest[..]));
+    var input: u8[97] = [0; 97];
+    u256_store_be(z, input[65..97]);
+    var v: u8[32] = [1; 32];
+    var k: u8[32] = [0; 32];
+    for i in 32 { input[33 + i] = secret[i]; }
+    for step in 2 {
+        for i in 32 { input[i] = v[i]; }
+        input[32] = step as! u8;
+        k = hmac_sha256(k[..], input[..]);
+        v = hmac_sha256(k[..], v[..]);
+    }
+    let ok = p256_rfc6979_sign(f, n, d, z, k[..], v[..], input[..], out);
+    secure_zero(input[..]);
+    secure_zero(v[..]);
+    secure_zero(k[..]);
+    return ok;
+}
+
 fn p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool {
     if secret.len != 32 || out65.len != 65 { return false; }
     let d = u256_load_be(secret);
@@ -1517,16 +1602,47 @@ fn p256_encode_sec1(secret: const u8[:], out121: u8[:]) -> bool {
     return true;
 }
 
+// FIPS 186-5 Appendix A.2.2 constant-time P-256 key generation using 384 random bits
+// reduced modulo (n - 1) and shifted by +1 into [1, n - 1] (bias < 2^-128, no rejection loop).
 fn p256_keygen_sec1(out121: u8[:]) -> bool {
     if out121.len != 121 { return false; }
-    var cand: u8[32] = [0; 32];
-    for _ in 16 {
-        if !random_bytes(cand[..]) { return false; }
-        if p256_encode_sec1(cand[..], out121) {
-            secure_zero(cand[..]);
-            return true;
+    var raw: u8[48] = [0; 48];
+    if !random_bytes(raw[..]) { return false; }
+    let m0: u64 = 0xf3b9cac2fc632550; // n - 1
+    let m1: u64 = 0xbce6faada7179e84;
+    let m2: u64 = 0xffffffffffffffff;
+    let m3: u64 = 0xffffffff00000000;
+    var r0: u64 = 0;
+    var r1: u64 = 0;
+    var r2: u64 = 0;
+    var r3: u64 = 0;
+    for bi in 48 {
+        let bv = raw[bi] as u64;
+        for j in 8 {
+            let bit = (bv >> ((7 - j) as u64)) & 1;
+            let c0 = r0 >> 63; let n0 = (r0 << 1) | bit;
+            let c1 = r1 >> 63; let n1 = (r1 << 1) | c0;
+            let c2 = r2 >> 63; let n2 = (r2 << 1) | c1;
+            let c3 = r3 >> 63; let n3 = (r3 << 1) | c2;
+            let d0, bw0 = sub_borrow_u64(n0, m0, 0);
+            let d1, bw1 = sub_borrow_u64(n1, m1, bw0);
+            let d2, bw2 = sub_borrow_u64(n2, m2, bw1);
+            let d3, bw3 = sub_borrow_u64(n3, m3, bw2);
+            let take_d = c3 | (1 - bw3);
+            r0 = ct_select_u64(take_d, d0, n0);
+            r1 = ct_select_u64(take_d, d1, n1);
+            r2 = ct_select_u64(take_d, d2, n2);
+            r3 = ct_select_u64(take_d, d3, n3);
         }
     }
+    let s0, a0 = add_carry_u64(r0, 1, 0);
+    let s1, a1 = add_carry_u64(r1, 0, a0);
+    let s2, a2 = add_carry_u64(r2, 0, a1);
+    let s3, _ = add_carry_u64(r3, 0, a2);
+    var cand: u8[32] = [0; 32];
+    u256_store_be(U256 { v: [s0, s1, s2, s3] }, cand[..]);
+    let ok = p256_encode_sec1(cand[..], out121);
+    secure_zero(raw[..]);
     secure_zero(cand[..]);
-    return false;
+    return ok;
 }

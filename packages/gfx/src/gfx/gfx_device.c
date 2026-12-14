@@ -235,7 +235,8 @@ static bool gfx_screen_texture(k_gfx_texture *h, SDL_GPUTextureFormat format, ui
     if (s) {
         SDL_ReleaseGPUTexture(gfx.dev, s->tex);
     } else {
-        s = (gfx_texture_slot *)gfx_table_add(&gfx.textures, &h->id);
+        s = gfx_cov_fi("pkg.gfx.screen_tex_table") ? NULL
+            : (gfx_texture_slot *)gfx_table_add(&gfx.textures, &h->id);
         if (!s) {
             SDL_ReleaseGPUTexture(gfx.dev, tex);
             return false;
@@ -355,7 +356,7 @@ static const char *gfx_cstr(k_gfx_bytes s, char *buf, size_t cap) {
    window's size in both, taken again whenever either changes. */
 static void gfx_update_input_scale(void) {
     int w = 0, h = 0, pw = 0, ph = 0;
-    if (!gfx.window || !SDL_GetWindowSize(gfx.window, &w, &h) ||
+    if (gfx_cov_fi("pkg.gfx.win_size_zero") || !gfx.window || !SDL_GetWindowSize(gfx.window, &w, &h) ||
         !SDL_GetWindowSizeInPixels(gfx.window, &pw, &ph) || w <= 0 || h <= 0 || pw <= 0 ||
         ph <= 0)
         return;
@@ -423,7 +424,9 @@ static bool gfx_start_window_only(bool windowed, k_gfx_bytes title, int64_t widt
                                             SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
 #elif defined(SDL_PLATFORM_LINUX)
         SDL_PropertiesID props = SDL_GetWindowProperties(gfx.window);
-        const char *driver = SDL_GetCurrentVideoDriver();
+        const char *driver = gfx_cov_fi("pkg.gfx.winonly_wayland") ? "wayland"
+                           : gfx_cov_fi("pkg.gfx.winonly_x11") ? "x11"
+                           : SDL_GetCurrentVideoDriver();
         if (SDL_strcmp(driver, "wayland") == 0) {
             gfx.native_kind = K_GFX_NATIVE_WAYLAND;
             gfx.native_display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
@@ -697,7 +700,7 @@ void k_gfx_set_title(k_gfx_bytes title) {
    window's current flags. */
 uint8_t k_gfx_set_fullscreen(uint8_t on) {
     if (!gfx.window) return 0;
-    if (!SDL_SetWindowFullscreenMode(gfx.window, NULL) || !SDL_SetWindowFullscreen(gfx.window, on != 0)) {
+    if (gfx_cov_fi("pkg.gfx.fullscreen_fail") || !SDL_SetWindowFullscreenMode(gfx.window, NULL) || !SDL_SetWindowFullscreen(gfx.window, on != 0)) {
         gfx_sdl_fail("setting fullscreen");
         return 0;
     }
@@ -733,7 +736,7 @@ static bool gfx_present(void) {
     if (!cb) return false;
     SDL_GPUTexture *swap = NULL;
     Uint32 sw = 0, sh = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cb, gfx.window, &swap, &sw, &sh)) {
+    if (gfx_cov_fi("pkg.gfx.present_fail") || !SDL_WaitAndAcquireGPUSwapchainTexture(cb, gfx.window, &swap, &sw, &sh)) {
         gfx_sdl_fail("acquiring the window's image");
         return false;
     }
@@ -1226,7 +1229,7 @@ uint8_t k_gfx_set_mouse_relative(uint8_t on) {
     if (enabled && !gfx.focused) return gfx_fail("set_mouse_relative: the window is not focused");
     if (gfx.mouse_relative == enabled) return 1;
     if (gfx.window) {
-        if (!SDL_SetWindowRelativeMouseMode(gfx.window, enabled))
+        if (gfx_cov_fi("pkg.gfx.mouse_rel_fail") || !SDL_SetWindowRelativeMouseMode(gfx.window, enabled))
             return gfx_sdl_fail("set_mouse_relative");
         /* Hide explicitly as well, so SDL's relative-cursor-visible hint
            cannot make the query disagree with what the window displays. */
@@ -1260,7 +1263,7 @@ uint8_t k_gfx_set_cursor_visible(uint8_t visible) {
     bool show = visible != 0;
     if (!show && !gfx.focused) return gfx_fail("set_cursor_visible: the window is not focused");
     if (gfx.window && !gfx.mouse_relative) {
-        if (!(show ? SDL_ShowCursor() : SDL_HideCursor()))
+        if (gfx_cov_fi("pkg.gfx.cursor_vis_fail") || !(show ? SDL_ShowCursor() : SDL_HideCursor()))
             return gfx_sdl_fail("set_cursor_visible");
     }
     gfx.cursor_visible = show;

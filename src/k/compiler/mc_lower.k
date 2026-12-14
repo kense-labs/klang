@@ -370,6 +370,27 @@ fn mc_alloc_slot(size: i64, align: i64) -> i64 {
 
 // ---- Low-level ARM64 Data Movement Helpers ---------------------------------
 
+fn mc_int_shift_mask_bits(tid: u32) -> u32 {
+    if tid == NO_ID || g_ast_types[tid as i64].kind != TY_INT { return 6; }
+    let sto = g_ast_types[tid as i64].storage;
+    if sto == IS_I8 || sto == IS_U8 { return 3; }
+    if sto == IS_I16 || sto == IS_U16 { return 4; }
+    if sto == IS_I32 || sto == IS_U32 { return 5; }
+    return 6;
+}
+
+fn mc_emit_var_shift(op: u8, is_signed: bool, op_ty: u32, rd: u32, la: u32, rb: u32) {
+    let mb = mc_int_shift_mask_bits(op_ty);
+    var sh_reg = rb;
+    if mb < 6 {
+        a64_and_imm_lowbits(R_X16, rb, mb);
+        sh_reg = R_X16;
+    }
+    if op == TK_SHL { a64_lslv(rd, la, sh_reg); }
+    else if is_signed { a64_asrv(rd, la, sh_reg); }
+    else { a64_lsrv(rd, la, sh_reg); }
+}
+
 fn mc_narrow_int(reg: u32, sto: i8) {
     if sto == IS_I8 { a64_sxtb(reg, reg); }
     else if sto == IS_I16 { a64_sxth(reg, reg); }
@@ -1323,7 +1344,6 @@ recursive fn mc_eval_addr(nid: u32, auto_deref: bool) -> u32 {
     // Materialize rvalue into a temp stack slot and return its address
     let sz = mc_type_size(ty);
     let slot = mc_alloc_slot(sz, mc_type_align(ty));
-    a64_add_off(R_X0, R_X29, slot);
     mc_eval_into(nid, ty, slot);
     a64_add_off(R_X0, R_X29, slot);
     if auto_deref && ty != NO_ID && g_ast_types[ty as i64].kind == TY_REF {
@@ -1601,12 +1621,14 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                     a64_add_reg_lsl(R_X0, la, la, 3);
                     handled = true;
                 }
-            } else if op == TK_SHL && rc_val >= 0 && rc_val < 64 {
-                a64_lsl_imm(R_X0, la, rc_val as u32);
+            } else if op == TK_SHL {
+                let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(op_ty)) - 1)) as u32;
+                a64_lsl_imm(R_X0, la, sh);
                 handled = true;
-            } else if op == TK_SHR && rc_val >= 0 && rc_val < 64 {
-                if is_signed { a64_asr_imm(R_X0, la, rc_val as u32); }
-                else { a64_lsr_imm(R_X0, la, rc_val as u32); }
+            } else if op == TK_SHR {
+                let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(op_ty)) - 1)) as u32;
+                if is_signed { a64_asr_imm(R_X0, la, sh); }
+                else { a64_lsr_imm(R_X0, la, sh); }
                 handled = true;
             } else if op == TK_EQ || op == TK_NEQ || op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ {
                 a64_cmp_imm_signed(la, rc_val);
@@ -1638,8 +1660,7 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 else if op == TK_BITAND { a64_and_reg(R_X0, la, rb); }
                 else if op == TK_BITOR { a64_orr_reg(R_X0, la, rb); }
                 else if op == TK_XOR { a64_eor_reg(R_X0, la, rb); }
-                else if op == TK_SHL { a64_lslv(R_X0, la, rb); }
-                else if op == TK_SHR { if is_signed { a64_asrv(R_X0, la, rb); } else { a64_lsrv(R_X0, la, rb); } }
+                else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, la, rb); }
                 else {
                     a64_cmp_reg(la, rb);
                     if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
@@ -1676,8 +1697,7 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 else if op == TK_BITAND { a64_and_reg(R_X0, treg, R_X0); }
                 else if op == TK_BITOR { a64_orr_reg(R_X0, treg, R_X0); }
                 else if op == TK_XOR { a64_eor_reg(R_X0, treg, R_X0); }
-                else if op == TK_SHL { a64_lslv(R_X0, treg, R_X0); }
-                else if op == TK_SHR { if is_signed { a64_asrv(R_X0, treg, R_X0); } else { a64_lsrv(R_X0, treg, R_X0); } }
+                else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, treg, R_X0); }
                 else {
                     a64_cmp_reg(treg, R_X0);
                     if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
@@ -1747,8 +1767,7 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
         } else if op == TK_BITAND { a64_and_reg(R_X0, R_X0, R_X1); }
         else if op == TK_BITOR { a64_orr_reg(R_X0, R_X0, R_X1); }
         else if op == TK_XOR { a64_eor_reg(R_X0, R_X0, R_X1); }
-        else if op == TK_SHL { a64_lslv(R_X0, R_X0, R_X1); }
-        else if op == TK_SHR { if is_signed { a64_asrv(R_X0, R_X0, R_X1); } else { a64_lsrv(R_X0, R_X0, R_X1); } }
+        else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, R_X0, R_X1); }
         else {
             a64_cmp_reg(R_X0, R_X1);
             if op == TK_EQ { a64_cset(R_X0, CC_EQ); }

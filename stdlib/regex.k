@@ -315,9 +315,21 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
         if more() && pattern[pos] == '?' {
             pos++;
             if more() && (pattern[pos] == '<' || pattern[pos] == 'P') {
-                // a named group: the name does not matter here
-                while more() && pattern[pos] != '>' { pos++; }
-                guard more() else { return fail("unclosed group name"); }
+                // Named group `(?<name>...)` or `(?P<name>...)`; reject lookbehind `(?<=`/`(?<!` and malformed names.
+                if pattern[pos] == 'P' {
+                    pos++;
+                    guard more() && pattern[pos] == '<' else { return fail("invalid group name"); }
+                }
+                pos++;
+                let nstart = pos;
+                while more() && pattern[pos] != '>' {
+                    let nc = pattern[pos];
+                    let ok_nc = (nc >= 'a' && nc <= 'z') || (nc >= 'A' && nc <= 'Z') ||
+                                (nc >= '0' && nc <= '9') || nc == '_';
+                    guard ok_nc else { return fail_at("invalid group name", pos); }
+                    pos++;
+                }
+                guard more() && pos > nstart else { return fail("unclosed group name"); }
                 pos++;
                 index = groups;
                 groups++;
@@ -619,9 +631,9 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     var inner: bool[256] = [false; 256];
     var inner_share = 1.0;
     var inner_at = -1;
+    var before: bool[256] = [false; 256];
     for t in 1..items.len {
-        var before: bool[256] = [false; 256];
-        for k in t { alphabet(items[k], before); }
+        alphabet(items[t - 1], before);
         var start: bool[256] = [false; 256];
         var empty = true;
         for k in t..items.len {
@@ -1090,13 +1102,13 @@ enum Frame { Explore { pc: i32, at: i64 }, Restore { slot: i32, old: i64 } }
 // thread to reach the match instruction is the one the match took. Each
 // (instruction, position) pair is explored once at most, which `visited`,
 // the caller's scratch, records.
-fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visited: bool[>..]&) {
+fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visited: u64[>..]&) {
     let prog = re.prog;
     let sets = re.sets;
     let width = end - start + 1;
-    let need = prog.len * width;
-    if visited.len < need { visited.resize(need, false); }
-    fill(visited[..need], false);
+    let words = (prog.len * width + 63) / 64;
+    if visited.len < words { visited.resize(words, 0); }
+    fill(visited[..words], 0);
     var stack: Frame[>..<] = [];
     fill(slots, -1);
     stack.push(Frame.Explore { pc: re.entry, at: start });
@@ -1108,8 +1120,10 @@ fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visit
                 var i = x.at;
                 loop {
                     let k = pc * width + (i - start);
-                    if visited[k] { break; }
-                    visited[k] = true;
+                    let w = k >> 6;
+                    let mask: u64 = 1 << ((k & 63) as u64);
+                    if (visited[w] & mask) != 0 { break; }
+                    visited[w] |= mask;
                     match prog[pc] {
                         Byte b => {
                             guard i < end && sets[b.set][text[i]] else { break; }
@@ -1135,7 +1149,7 @@ fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visit
 
 // The capture slots of the match [start, end): from the groups' places
 // where every group has a fixed one, and by backtracking where not.
-fn captures(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visited: bool[>..]&) {
+fn captures(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visited: u64[>..]&) {
     guard re.placed else { backtrack(re, text, start, end, slots, visited); return; }
     for &p, k in re.places {
         slots[2 * k] = if p.start_back { end - p.start } else { start + p.start };
@@ -1148,7 +1162,7 @@ fn captures(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visite
 fn each_captures<F>(re: Regex&, text: u8[:]) {
     var slots: i64[>..] = [];
     slots.resize(2 * re.groups, -1);
-    var visited: bool[>..] = [];
+    var visited: u64[>..] = [];
     each_match(re, text) { s, e =>
         captures(re, text, s, e, slots, visited);
         F(Captures { text: text, slots: slots });

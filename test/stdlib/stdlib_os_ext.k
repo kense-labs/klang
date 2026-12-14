@@ -41,6 +41,16 @@ fn main() {
     var copied: u8[>..] = [];
     assert(os::read_file(dst[..], copied));
     assert(copied[..] == payload[..]);
+    // Same-file copy must succeed without truncating content.
+    assert(os::copy_file(dst[..], dst[..]));
+    copied.clear();
+    assert(os::read_file(dst[..], copied));
+    assert(copied[..] == payload[..]);
+    // UNC root prefix parser path & cached args() stability.
+    assert(!os::make_dir_all("\\\\.\\NUL/sub"));
+    let a1 = args();
+    let a2 = args();
+    assert(a1.len == a2.len && a1.len > 0 && a1[0] == a2[0]);
 
     // 2. remove_dir_all must NOT follow symlinks outside the tree.
     var outside: u8[>..] = [];

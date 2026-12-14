@@ -9967,6 +9967,7 @@ fn cg_ret_is_nonnull_ptr(sp_id: u32) -> bool {
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
     if (sf.flags & FNF_EXTERN) != 0 { return false; }
+    if (sf.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE | FNF2_TASK_ERASED)) != 0 { return false; }
     let rt = g_tc_type_ids[(sp.rets_off + (ki.cret as u32)) as i64];
     if rt == NO_ID { return false; }
     let t = g_ast_types[rt as i64];

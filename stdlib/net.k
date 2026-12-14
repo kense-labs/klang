@@ -139,6 +139,12 @@ fn deadline_wait_ms(deadline: i64, timeout_ms: i32) -> i32 {
     return if rem_ms > 2147483647 { 2147483647 } else { rem_ms as! i32 };
 }
 
+async fn wait_io_step(fd: i64, writable: bool, deadline: i64, timeout_ms: i32) -> i32 {
+    let wait_ms = deadline_wait_ms(deadline, timeout_ms);
+    if timeout_ms > 0 && wait_ms == 0 { return 0; }
+    return if writable { await wait_writable_async(fd, wait_ms) } else { await wait_readable_async(fd, wait_ms) };
+}
+
 // Cancellable async read into out. Returns > 0 bytes read, 0 on EOF, -2 on timeout, -1 on error.
 async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64 {
     if handle <= 0 || max < 0 { return -1; }
@@ -148,16 +154,13 @@ async fn read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i6
     if n0 != -2 { return n0; }
     if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
-    while true {
-        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
-        if timeout_ms > 0 && wait_ms == 0 { return -2; }
-        let ready = await wait_readable_async(handle, wait_ms);
+    loop {
+        let ready = await wait_io_step(handle, false, deadline, timeout_ms);
         if ready == 0 { return -2; }
         if ready < 0 { return -1; }
         let n = read_some(handle, out, max);
         if n != -2 { return n; }
     }
-    return -1;
 }
 
 // Cancellable async write of data. Returns total bytes written, -2 on timeout before any byte, -1 on error.
@@ -213,16 +216,13 @@ async fn recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, p
     if n0 != -2 { return n0; }
     if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
-    while true {
-        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
-        if timeout_ms > 0 && wait_ms == 0 { return -2; }
-        let ready = await wait_readable_async(fd, wait_ms);
+    loop {
+        let ready = await wait_io_step(fd, false, deadline, timeout_ms);
         if ready == 0 { return -2; }
         if ready < 0 { return -1; }
         let n = recvfrom_some(fd, out, max, peer_host, peer_port);
         if n != -2 { return n; }
     }
-    return -1;
 }
 
 // Cancellable async UDP datagram send. Returns >= 0 bytes sent, -2 timeout, -1 error.
@@ -232,14 +232,11 @@ async fn sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, 
     if w0 != -2 { return w0; }
     if timeout_ms == 0 { return -2; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
-    while true {
-        let wait_ms = deadline_wait_ms(deadline, timeout_ms);
-        if timeout_ms > 0 && wait_ms == 0 { return -2; }
-        let ready = await wait_writable_async(fd, wait_ms);
+    loop {
+        let ready = await wait_io_step(fd, true, deadline, timeout_ms);
         if ready == 0 { return -2; }
         if ready < 0 { return -1; }
         let w = sendto_some(fd, data, host, port);
         if w != -2 { return w; }
     }
-    return -1;
 }

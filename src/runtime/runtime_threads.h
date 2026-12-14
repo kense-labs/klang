@@ -38,7 +38,7 @@ static int64_t k_os_threads(void) {
 static int64_t k_os_threads(void) {
     #ifdef __linux__
         unsigned long mask[1024 / (8 * sizeof(unsigned long))];
-        long len = syscall(SYS_sched_getaffinity, 0, sizeof mask, mask);
+        long len = k_rt_fi("rt.thr.sched_fallback") ? -1 : syscall(SYS_sched_getaffinity, 0, sizeof mask, mask);
         if (len > 0) {
             int64_t n = 0;
             for (long i = 0; i < len / (long)sizeof(unsigned long); i++)
@@ -117,6 +117,7 @@ typedef struct {
     k_mutex mutex;
     k_cond condition;
     uint32_t flags;
+    uint32_t waiters;
 } k_task_event;
 
 #ifdef __linux__
@@ -137,6 +138,7 @@ K_API void *k_task_event_open(void) {
     k_task_event *event = (k_task_event *)malloc(sizeof(*event));
     if (!event) return NULL;
     event->flags = 0;
+    event->waiters = 0;
 #ifdef _WIN32
     k_mutex_init(&event->mutex);
     k_cond_init(&event->condition);
@@ -166,17 +168,32 @@ K_API void k_task_event_close(void *opaque) {
 K_API void k_task_event_signal(void *opaque, uint32_t flags) {
     k_task_event *event = (k_task_event *)opaque;
     k_mutex_lock(&event->mutex);
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&event->flags, event->flags | flags, __ATOMIC_RELEASE);
+#else
     event->flags |= flags;
-    k_cond_signal(&event->condition);
+#endif
+    if (event->waiters > 0) k_cond_signal(&event->condition);
     k_mutex_unlock(&event->mutex);
 }
 
 K_API uint32_t k_task_event_take(void *opaque, int block) {
     k_task_event *event = (k_task_event *)opaque;
+#if !defined(_WIN32) && !defined(__TINYC__)
+    if (!block && __atomic_load_n(&event->flags, __ATOMIC_ACQUIRE) == 0) return 0;
+#endif
     k_mutex_lock(&event->mutex);
-    while (block && !event->flags) k_cond_wait(&event->condition, &event->mutex);
+    if (block && !event->flags) {
+        event->waiters++;
+        while (!event->flags) k_cond_wait(&event->condition, &event->mutex);
+        event->waiters--;
+    }
     uint32_t flags = event->flags;
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&event->flags, 0, __ATOMIC_RELEASE);
+#else
     event->flags = 0;
+#endif
     k_mutex_unlock(&event->mutex);
     return flags;
 }
@@ -185,6 +202,7 @@ K_API uint32_t k_task_event_take_for(void *opaque, uint32_t millis) {
     k_task_event *event = (k_task_event *)opaque;
     k_mutex_lock(&event->mutex);
     if (millis && !event->flags) {
+        event->waiters++;
 #ifdef _WIN32
         SleepConditionVariableSRW(&event->condition, &event->mutex, millis, 0);
 #else
@@ -210,9 +228,14 @@ K_API uint32_t k_task_event_take_for(void *opaque, uint32_t millis) {
         }
 #endif
 #endif
+        event->waiters--;
     }
     uint32_t flags = event->flags;
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&event->flags, 0, __ATOMIC_RELEASE);
+#else
     event->flags = 0;
+#endif
     k_mutex_unlock(&event->mutex);
     return flags;
 }

@@ -170,4 +170,12 @@ fn main() {
         return -1;
     }
     print(second_digit_run("a1b22c333"), " ", second_digit_run("a1"));
+
+    // Lookbehind & malformed named groups must fail closed.
+    let bad_groups = ["(?<=a)b", "(?<!a)b", "(?Pfoo>a)", "(?<>a)", "(?<bad-name>a)"];
+    for pat in bad_groups {
+        var gerr: u8[>..] = [];
+        let _ = regex::compile(pat, gerr);
+        assert(gerr.len > 0);
+    }
 }

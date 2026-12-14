@@ -1627,6 +1627,12 @@ recursive fn cg_non_null_ref_value(v: u32) -> bool {
     if v == NO_ID { return false; }
     if cg_type_is_nonnull_ref(tc_get_node_ty(v)) { return true; }
     let n = g_ast_nodes[v as i64];
+    if n.kind == NK_IDENT {
+        let vid = g_tc_nsym[v as i64];
+        if vid != NO_ID && vid < g_tc_vars.len && cg_type_is_nonnull_ref(g_tc_vars[vid as i64].type_id) {
+            return true;
+        }
+    }
     if n.kind == NK_CALL && bce_has_cinfo(v) {
         let ci = g_tc_calls[g_tc_naux[v as i64] as i64];
         return ci.rettypes_len > 0 && cg_type_is_nonnull_ref(g_tc_type_ids[ci.rettypes_off as i64]);
@@ -1648,9 +1654,12 @@ fn cg_rel_slot_apart(rt: u32, holder: u32, off: i64) -> bool {
 }
 
 fn cg_rel_offset(rt: u32, org: CgStr, rv: CgStr, fileidx: i32, line: u32, f: CgRelFacts) -> CgStr {
+    let opt = (g_ast_types[rt as i64].flags & TYF_OPTIONAL) != 0;
+    if opt && rv.len == 4 && cg_str_eq_s(rv, "NULL") {
+        return cg_str_add("0");
+    }
     let addr = cg_cat_s_str_s("(uint8_t *)(", rv, ")");
     let off = cg_t();
-    let opt = (g_ast_types[rt as i64].flags & TYF_OPTIONAL) != 0;
     if opt && !f.nonnull {
         cg_b_ind();
         cg_b_s("int64_t ");

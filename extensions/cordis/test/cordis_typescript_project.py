@@ -179,8 +179,11 @@ handled.catch(() => console.error("handled"));
         r_sub_e = subprocess.run([runner, "--manifest", manifest, "--lock", lock, "--root", app, "sub/entry.ts"],
                                  capture_output=True, cwd=root, env=env, encoding="utf-8", timeout=20)
         assert r_sub_e.returncode == 0 and r_sub_e.stdout.strip() == "8", r_sub_e
-        # Fault-injection recovery for typescript_driver.k OOM/ABI paths
-        for tag in ("cordis.ts_drv.dup_oom", "cordis.ts_drv.fe_abi", "cordis.ts_drv.fe_oom", "cordis.ts_drv.rt_oom"):
+        # Self-importing entry re-registers source map for the same path (typescript_project.k:125-126)
+        r_self_sm = run('import "./main.ts";\nconsole.log("self-sm");\n')
+        assert r_self_sm.returncode == 0 and "self-sm" in r_self_sm.stdout, r_self_sm
+        # Fault-injection recovery for typescript_driver.k OOM/ABI/verify paths
+        for tag in ("cordis.ts_drv.dup_oom", "cordis.ts_drv.fe_abi", "cordis.ts_drv.fe_oom", "cordis.ts_drv.rt_oom", "cordis.ts_drv.verify_fail"):
             r_fi = subprocess.run([runner, "--manifest", manifest, "--lock", lock, "--root", app, "sub/entry.ts"],
                                   capture_output=True, cwd=root, env=dict(env, K_TEST_FAULT_INJECT=tag),
                                   encoding="utf-8", timeout=20)

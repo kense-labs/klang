@@ -122,6 +122,13 @@ fn main() {
     asn_g.clear();
     assert(time::format_asn1_gen(4107542400, asn_g));
     assert(asn_g[..] == "21000301000000Z");
+    // Out-of-range 64-bit timestamps must fail closed without i32 year wraparound.
+    var oob: u8[>..] = [];
+    assert(!time::format_rfc3339(1000000000000000, oob));
+    assert(!time::format_rfc3339(-1000000000000000, oob));
+    assert(!time::format_asn1_utc(-631152001, oob));
+    assert(!time::format_asn1_gen(253402300800, oob));
+    assert(oob.len == 0);
 
     // Current wall clock is plausible (> 2020-01-01).
     let now = time::now_unix();

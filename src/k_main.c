@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) total += strlen(argv[i]) + 1;
     char *packed = NULL;
     if (total > 0) {
-        packed = (char *)malloc(total);
+        packed = k_host_fi("host.main.oom") ? NULL : (char *)malloc(total);
         if (!packed) {
             fprintf(stderr, "k: out of memory\n");
             return 1;
