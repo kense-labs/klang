@@ -28,7 +28,7 @@ K 不使用追踪式垃圾回收（GC），也不依赖通用堆分配器。诸�
 
 [![K v0.6.0 对比极致优化 Rust 的配对基准加速比、峰值内存、产物大小与冷编译耗时图解。](../diagrams/svg/zh/benchmark-architecture.svg)](../diagrams/svg/zh/benchmark-architecture.svg)
 
-在 20 规模配对实测中，K `v0.6.0` 对比开启全量极致编译选项的 Rust（`rustc 1.98.1`，`opt-level=3`，`lto="fat"`，`codegen-units=1`，`panic="abort"`，`-C target-cpu=native`）综合提速 **`1.225×`**（同算法 **`1.111×`**，惯用写法 **`1.851×`**；`--first k` **20/20** 更快，`--first rust` **19/20** 更快且 **0/20** 统计显著更慢），可执行文件中位体积缩小 **7.2×**（`55.0 KB` vs `398.7 KB`），冷构建提速 **2.5×**（`503 ms` vs `1,251 ms`），且全部 **20/20** 组峰值内存更低（最高省 **2.61×**）。详见 [`verification/perf-v060/README.md`](../../verification/perf-v060/README.md) 与 [三平台实测报告](../../verification/platforms/pure-k-e2e/README.md)。
+在 20 规模配对实测中，K `v0.6.0` 对比开启全量极致编译选项的 Rust（`rustc 1.98.1`，`opt-level=3`，`lto="fat"`，`codegen-units=1`，`panic="abort"`，`-C target-cpu=native`）综合提速 **`1.225×`**（同算法 **`1.111×`**，惯用写法 **`1.851×`**；`--first k` **20/20** 更快，`--first rust` **19/20** 更快且 **0/20** 统计显著更慢），可执行文件中位体积缩小 **7.2×**（`55.0 KB` vs `398.7 KB`），冷构建提速 **2.5×**（`503 ms` vs `1,251 ms`），且全部 **20/20** 组峰值内存更低（最高省 **2.61×**）。详见 [`verification/perf-v060/README.md`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) 与 [三平台实测报告](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)。
 
 ---
 

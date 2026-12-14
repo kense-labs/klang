@@ -107,7 +107,7 @@ k run && k test && k format --check .
 | `sexp-owned` | 惯用写法留出 | 100,000 | 310.31 ms | 418.91 ms | **`1.347×`** `[1.335, 1.361]` | **`1.387×`** | **124.6 vs 324.8 MB** |
 | **综合（全部 20 规模）** | **全部工作负载** | — | **20/20**（`--first k`）· **19/20**（`--first rust`） | 基线 | **`1.225×`** `[1.215, 1.236]` | **`1.224×`** `[1.214, 1.233]` | **20/20 更省内存** |
 
-> \* 在 `--first rust` 下，`file-copy 8 MiB`（`0.991×`，95% CI `[0.916, 1.074]`）处于系统 I/O 抖动区间内的统计持平（`0/20` 统计显著更慢）。分类汇总（`--first k` / `--first rust`）：**同算法评分 `1.111×` / `1.103×`**，**同算法留出 `1.026×` / `1.033×`**，**惯用写法评分 `1.851×` / `1.834×`**，**惯用写法留出 `1.355×` / `1.368×`**。复现方式与方法学见 [`verification/perf-v060/README.md`](verification/perf-v060/README.md)；三平台完整实测证据（macOS ARM64、Linux ARM64 GCC 15.2、Windows x64 Clang 22，7,620 组原始样本）见 [`verification/platforms/pure-k-e2e/README.md`](verification/platforms/pure-k-e2e/README.md)。
+> \* 在 `--first rust` 下，`file-copy 8 MiB`（`0.991×`，95% CI `[0.916, 1.074]`）处于系统 I/O 抖动区间内的统计持平（`0/20` 统计显著更慢）。分类汇总（`--first k` / `--first rust`）：**同算法评分 `1.111×` / `1.103×`**，**同算法留出 `1.026×` / `1.033×`**，**惯用写法评分 `1.851×` / `1.834×`**，**惯用写法留出 `1.355×` / `1.368×`**。复现方式与方法学见 [`verification/perf-v060/README.md`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md)；三平台完整实测证据（macOS ARM64、Linux ARM64 GCC 15.2、Windows x64 Clang 22，7,620 组原始样本）见 [`verification/platforms/pure-k-e2e/README.md`](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)。
 
 <a id="formal-verification-and-coverage"></a>
 ## 形式化验证与四端覆盖率
@@ -121,7 +121,7 @@ k run && k test && k format --check .
 | **有界模型检测与变异测试** | **CBMC 6.11**（`verify_v060.c`、`verify_v051.c`、`verify.c`） | **0 断言失败**（`k_os_read_fd` 边界/溢出、4 节点调用图无环性、无查表代数 $GF(2^8)$ AES S-box 对标 FIPS 197、恒定时间 `u256` 与 low-S、RFC 6125 通配符、进位借位与恒定时间选择/比较）；**CBMC 9/9 植入变异体全击杀** |
 | **内存/竞态检测与穷举调度** | **TSan + ASan + UBSan + LSan**（`verify_scope_exhaustive.c`） | **1,554/1,554** 穷举动态 `task_scope` 调度（`1/1` 变异体、0 泄漏、0 UAF、并发上限精确）；共享 `kqueue`/`epoll` Reactor 与 TLS 1.3 **0 数据竞争**（全栈共 **18/18 植入变异体全击杀**） |
 
-详细证明证据：[`verification/perf-v060`](verification/perf-v060/README.md) · [`verification/hardening-v051`](verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](verification/stdlib-runtime-v050/README.md)
+详细证明证据：[`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
 
 ### 四端合并源码级覆盖率门禁（Linux + macOS + Windows + WASI）
 
@@ -168,7 +168,7 @@ k run && k test && k format --check .
 | **语言服务器（`k lsp`）** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/zh/language-server.svg) | [编辑器接入](docs/zh/editors.md) · [LSP 设计](docs/zh/design/language_server.md) |
 | **标准库与原生包** | `stdlib/*.k`（27 个公开模块）· `packages/`（`gfx`/`audio`/`ui`/`physics`） | [`libraries.svg`](docs/diagrams/svg/zh/libraries.svg) | [标准库](docs/zh/stdlib.md) · [原生包](docs/zh/packages.md) |
 | **可选 Cordis 与客座语言** | `extensions/cordis/`（纯 K：`k-cordis`、TCP、ONNX、CPython/QuickJS/TS） | [`cordis.svg`](docs/diagrams/svg/zh/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/zh/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/zh/hosted-providers.svg) | [Cordis 设计](docs/zh/design/cordis_microkernel.md) · [嵌入式语言](docs/zh/design/embedded_languages.md) |
-| **对比极致 Rust 基准** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/zh/benchmark-architecture.svg) | [v0.6.0 报告](verification/perf-v060/README.md) |
+| **对比极致 Rust 基准** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/zh/benchmark-architecture.svg) | [v0.6.0 报告](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) |
 
 </details>
 
@@ -258,7 +258,7 @@ k build --target wasm32-wasip1 hello.k -o hello.wasm
 wasmtime run hello.wasm  # [1, 4, 9, 16]
 ```
 
-对于 `k.kcl` 项目，可执行 `k add kense-labs/k-io-buffer && k lock` 添加依赖、用 `k task <name>` 运行声明式任务，或用 `k vendor && k build --locked --offline` 离线构建。[WASM 构建选项](docs/zh/command_line.md#webassembly-executables) · [KCL 验证证据](verification/kcl/README.md)
+对于 `k.kcl` 项目，可执行 `k add kense-labs/k-io-buffer && k lock` 添加依赖、用 `k task <name>` 运行声明式任务，或用 `k vendor && k build --locked --offline` 离线构建。[WASM 构建选项](docs/zh/command_line.md#webassembly-executables) · [KCL 验证证据](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md)
 
 <a id="develop-k"></a>
 ## 参与开发

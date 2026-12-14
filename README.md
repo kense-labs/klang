@@ -110,7 +110,7 @@ Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7 measur
 | `sexp-owned` | idiomatic holdout | 100,000 | 310.31 ms | 418.91 ms | **`1.347×`** `[1.335, 1.361]` | **`1.387×`** | **124.6 vs 324.8 MB** |
 | **Overall (20 sizes)** | **all workloads** | — | **20/20** (`--first k`) · **19/20** (`--first rust`) | Baseline | **`1.225×`** `[1.215, 1.236]` | **`1.224×`** `[1.214, 1.233]` | **Lower on 20/20** |
 
-> \* Under `--first rust`, `file-copy 8 MiB` (`0.991×`, 95% CI `[0.916, 1.074]`) is a statistical tie within I/O jitter (`0/20` statistically slower). Series aggregates (`--first k` / `--first rust`): **matched score `1.111×` / `1.103×`**, **matched holdout `1.026×` / `1.033×`**, **idiomatic score `1.851×` / `1.834×`**, **idiomatic holdout `1.355×` / `1.368×`**. Reproduction & methodology: [`verification/perf-v060/README.md`](verification/perf-v060/README.md) · 3-OS cross-platform report (macOS ARM64, Linux ARM64 GCC 15.2, Windows x64 Clang 22, 7,620 raw samples): [`verification/platforms/pure-k-e2e/README.md`](verification/platforms/pure-k-e2e/README.md).
+> \* Under `--first rust`, `file-copy 8 MiB` (`0.991×`, 95% CI `[0.916, 1.074]`) is a statistical tie within I/O jitter (`0/20` statistically slower). Series aggregates (`--first k` / `--first rust`): **matched score `1.111×` / `1.103×`**, **matched holdout `1.026×` / `1.033×`**, **idiomatic score `1.851×` / `1.834×`**, **idiomatic holdout `1.355×` / `1.368×`**. Reproduction & methodology: [`verification/perf-v060/README.md`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · 3-OS cross-platform report (macOS ARM64, Linux ARM64 GCC 15.2, Windows x64 Clang 22, 7,620 raw samples): [`verification/platforms/pure-k-e2e/README.md`](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md).
 
 ## Formal Verification & 4-OS Coverage
 
@@ -123,7 +123,7 @@ Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7 measur
 | **Bounded Model Checking + Mutants** | **CBMC 6.11** (`verify_v060.c`, `verify_v051.c`, `verify.c`) | **0 assertion failures** (`k_os_read_fd` bounds/overflow, 4-node cycle-inline DAG, branchless $GF(2^8)$ AES S-box vs FIPS 197, CT `u256` & low-S, RFC 6125 wildcards, carry/borrow & CT select/eq); **9/9 CBMC planted mutants killed** |
 | **Sanitizers & Exhaustive Scheduling** | **TSan + ASan + UBSan + LSan** (`verify_scope_exhaustive.c`) | **1,554/1,554** exhaustive dynamic `task_scope` schedules (`1/1` mutant, 0 leaks, 0 UAF, exact concurrency cap); **0 data races** on shared `kqueue`/`epoll` reactor + TLS 1.3 (**18/18 total planted mutants killed**) |
 
-Evidence: [`verification/perf-v060`](verification/perf-v060/README.md) · [`verification/hardening-v051`](verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](verification/stdlib-runtime-v050/README.md)
+Evidence: [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
 
 ### Unified 4-OS Source Coverage Gate (Linux + macOS + Windows + WASI)
 
@@ -169,7 +169,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 | **Language server (`k lsp`)** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/language-server.svg) | [Editors](docs/editors.md) · [LSP design](docs/design/language_server.md) |
 | **Stdlib & native packages** | `stdlib/*.k` (27 public modules) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
 | **Optional Cordis & guests** | `extensions/cordis/` (pure K: `k-cordis`, TCP, ONNX, CPython/QuickJS/TS) | [`cordis.svg`](docs/diagrams/svg/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/hosted-providers.svg) | [Cordis design](docs/design/cordis_microkernel.md) · [Embedded languages](docs/design/embedded_languages.md) |
-| **Benchmarks vs Extreme Rust** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.6.0 report](verification/perf-v060/README.md) |
+| **Benchmarks vs Extreme Rust** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.6.0 report](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) |
 
 </details>
 
@@ -253,7 +253,7 @@ k build --target wasm32-wasip1 hello.k -o hello.wasm
 wasmtime run hello.wasm  # [1, 4, 9, 16]
 ```
 
-For `k.kcl` projects, run `k add kense-labs/k-io-buffer && k lock`, execute declarative recipes with `k task <name>`, or vendor offline builds with `k vendor && k build --locked --offline`. [WASM build options](docs/command_line.md#webassembly-executables) · [KCL verification evidence](verification/kcl/README.md)
+For `k.kcl` projects, run `k add kense-labs/k-io-buffer && k lock`, execute declarative recipes with `k task <name>`, or vendor offline builds with `k vendor && k build --locked --offline`. [WASM build options](docs/command_line.md#webassembly-executables) · [KCL verification evidence](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md)
 
 ## Develop K
 
