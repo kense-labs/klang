@@ -358,4 +358,8 @@ fn main() {
         json::skip_value(sr);
         assert(sr.error.len > 0);
     }
+    // Trailing backslash in decode_string returns false cleanly without OOB.
+    var dec_buf: u8[>..] = [];
+    let _, dec_ok = json::decode_string("abc\\", 0, 4, dec_buf);
+    assert(!dec_ok);
 }

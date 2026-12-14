@@ -2787,6 +2787,8 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
                 if cnt > CG_NATIVE_VALUE_LIMIT / (if esz > 1 { esz } else { 1 }) {
                     g_cg_sinfo[sp as i64].needssp = true;
                 }
+            } else if cg_needs_stack(sub) {
+                g_cg_sinfo[sp as i64].needssp = true;
             }
         }
         if (n.flags & NF_FLAG1) != 0 {
@@ -2964,6 +2966,8 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
                 }
             }
             if ci.fv_body != NO_ID { cg_cs_walk_node(sp, ci.fv_body, ty_ep); }
+            let di_node_ci = bce_call_defaultinit(nid);
+            if di_node_ci != NO_ID { cg_cs_walk_node(sp, di_node_ci, ty_ep); }
         } else {
             if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT {
                 cg_cs_walk_node(sp, g_ast_nodes[n.a as i64].a, ty_ep);
@@ -3020,6 +3024,9 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         let fd = g_ast_fors[n.b as i64];
         let vdef = g_tc_nsym[nid as i64];
         if vdef != NO_ID && g_tc_vars[vdef as i64].type_id != NO_ID {
+            if (n.flags & NF_FLAG0) == 0 && cg_needs_stack(g_tc_vars[vdef as i64].type_id) {
+                g_cg_sinfo[sp as i64].needssp = true;
+            }
             let gb = g_cg_cs_tmp_args.len;
             cg_named_arrays_in(g_tc_vars[vdef as i64].type_id, ty_ep, true, g_cg_cs_tmp_args);
             var gi = gb;

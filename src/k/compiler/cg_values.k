@@ -1583,10 +1583,10 @@ fn cg_emit_rel_range_check(rt: u32, off: CgStr, fileidx: i32, line: u32, inroot:
         return;
     }
     let half: i64 = (1 as i64) << ((bits - 1) as u64);
-    let guarded = inroot && g_cg_relrootmax <= half;
+    let guarded = inroot && g_cg_relrootmax < half;
     if guarded {
         cg_b_ind();
-        cg_b_s("#if K_STACK_RESERVE > (1ull << ");
+        cg_b_s("#if K_STACK_RESERVE >= (1ull << ");
         cg_b_i64(bits - 1);
         cg_b_s(")\n");
     }
@@ -1625,7 +1625,12 @@ fn cg_type_is_nonnull_ref(tid: u32) -> bool {
 
 recursive fn cg_non_null_ref_value(v: u32) -> bool {
     if v == NO_ID { return false; }
-    if cg_type_is_nonnull_ref(tc_get_node_ty(v)) { return true; }
+    let vt = tc_get_node_ty(v);
+    if vt != NO_ID && g_ast_types[vt as i64].kind == TY_REF {
+        if (g_ast_types[vt as i64].flags & TYF_OPTIONAL) == 0 { return true; }
+        let n_opt = g_ast_nodes[v as i64];
+        if n_opt.kind == NK_CALL && (n_opt.flags & NF_FLAG1) != 0 { return false; }
+    }
     let n = g_ast_nodes[v as i64];
     if n.kind == NK_IDENT {
         let vid = g_tc_nsym[v as i64];
@@ -1634,6 +1639,10 @@ recursive fn cg_non_null_ref_value(v: u32) -> bool {
         }
     }
     if n.kind == NK_CALL && bce_has_cinfo(v) {
+        if vt != NO_ID && g_ast_types[vt as i64].kind == TY_REF &&
+           (g_ast_types[vt as i64].flags & TYF_OPTIONAL) != 0 {
+            return false;
+        }
         let ci = g_tc_calls[g_tc_naux[v as i64] as i64];
         return ci.rettypes_len > 0 && cg_type_is_nonnull_ref(g_tc_type_ids[ci.rettypes_off as i64]);
     }
@@ -1649,8 +1658,13 @@ fn cg_rel_value(v: u32) -> CgRelFacts {
 }
 
 fn cg_rel_slot_apart(rt: u32, holder: u32, off: i64) -> bool {
+    let sub = g_ast_types[rt as i64].sub;
+    let st = g_ast_types[sub as i64];
+    if st.kind == TY_REF { return false; }
+    if st.kind == TY_INT && st.storage == IS_U8 { return false; }
+    if cg_is_fix(sub) && cg_fixed_size(sub) == 0 { return false; }
     return off > 0 && holder != NO_ID && g_ast_types[holder as i64].kind == TY_STRUCT &&
-           cg_is_fix(holder) && g_ast_types[g_ast_types[rt as i64].sub as i64].kind != TY_REF;
+           cg_is_fix(holder);
 }
 
 fn cg_rel_offset(rt: u32, org: CgStr, rv: CgStr, fileidx: i32, line: u32, f: CgRelFacts) -> CgStr {

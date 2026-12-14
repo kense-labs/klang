@@ -2511,6 +2511,7 @@ struct TcRfOwner_g {
     uint32_t vid_g;
     int32_t scope_g;
     int32_t cleanup_g;
+    int32_t err_cleanup_g;
     uint8_t moved_g;
 };
 
@@ -2520,6 +2521,7 @@ struct TcRfTaskOwner_g {
     uint32_t slot_g;
     int32_t scope_g;
     int32_t cleanup_g;
+    int32_t err_cleanup_g;
     uint8_t moved_g;
 };
 
@@ -2745,6 +2747,7 @@ typedef struct BceLoopBrk_g BceLoopBrk_g;
 struct BceLoopBrk_g {
     uint8_t is_loop_g;
     uint8_t has_brk_g;
+    int64_t defer_base_g;
     BceFlowSnap_g snap_g;
 };
 

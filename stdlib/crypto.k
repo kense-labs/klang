@@ -218,6 +218,7 @@ fn hkdf_expand(prk: const u8[:], info: const u8[:], length: i64, out: u8[>..]&) 
 
 // RFC 8446 §7.1 TLS 1.3 HKDF-Expand-Label (up to 32 bytes).
 fn hkdf_expand_label(secret: const u8[:], label: const u8[:], context: const u8[:], length: i64) -> u8[32] {
+    if label.len > 249 || context.len > 255 || length < 0 || length > 32 { return [0; 32]; }
     var info: u8[>..] = [];
     info.push(((length >> 8) & 0xff) as! u8);
     info.push((length & 0xff) as! u8);
@@ -287,7 +288,7 @@ fn chacha20_block(key: const u8[:], nonce: const u8[:], counter: u32) -> u8[64] 
 }
 
 fn chacha20_xor(key: const u8[:], nonce: const u8[:], counter: u32, src: const u8[:], out: u8[>..]&) {
-    if src.len == 0 { return; }
+    if src.len == 0 || key.len != 32 || nonce.len != 12 { return; }
     let max_blocks: i64 = (0xffffffff as i64) - counter + 1;
     let need_blocks = (src.len + 63) / 64;
     if need_blocks > max_blocks { return; }

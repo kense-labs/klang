@@ -83,15 +83,14 @@ fn local_date() -> i32, i32, i32, bool {
 // using Howard Hinnant's exact O(1) civil-from-days algorithm.
 fn unix_to_utc(sec: i64) -> UtcDateTime {
     let days = div_euclid(sec, 86400);
-    let sod = sec - days * 86400; // 0..86399
+    let sod = sec % 86400; // 0..86399 (Euclidean modulo, overflow-free at INT64_MIN)
     let hour = (sod / 3600) as! u8;
     let rem_h = sod - (hour as i64) * 3600;
     let minute = (rem_h / 60) as! u8;
     let second = (rem_h - (minute as i64) * 60) as! u8;
 
     // 1970-01-01 was Thursday (4).
-    let wday_raw = (days + 4) % 7;
-    let weekday = (if wday_raw < 0 { wday_raw + 7 } else { wday_raw }) as! u8;
+    let weekday = ((days + 4) % 7) as! u8;
 
     let z = days + 719468;
     let era = div_euclid(z, 146097);
@@ -206,7 +205,7 @@ fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
     if month < 1 || month > 12 { return false; }
     let dim = days_in_month(year as! i32, month as! u8) as i64;
     if day < 1 || day > dim { return false; }
-    if hour > 23 || minute > 59 || second > 59 { return false; }
+    if hour > 23 || minute > 59 || second > 60 { return false; }
 
     var pos: i64 = 19;
     // Optional fractional seconds `.digits` (at least one digit after `.`).
@@ -233,6 +232,11 @@ fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
         if tz == '-' { tz_off = -tz_off; }
     } else {
         return false;
+    }
+
+    if second == 60 {
+        if (hour * 3600 + minute * 60 - tz_off) % 86400 != 86340 { return false; }
+        second = 59;
     }
 
     let dt = UtcDateTime {

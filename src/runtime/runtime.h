@@ -332,6 +332,7 @@ K_API K_NORETURN void k_runtime_exit(int64_t code);
 /* Growth from the data stack whose top is `at` that no region could hold,
    reported as the fault handler reports an overrun into the guard gap. */
 K_API K_NORETURN void k_stack_overflow(const void *at);
+K_API void k_stack_check_large(const void *at, uint64_t n);
 #ifdef __wasi__
 static void k_stack_check(const void *at, uint64_t n);
 static void k_stack_check_array(const void *at, uint64_t count, uint64_t width, uint64_t prefix);
@@ -508,34 +509,7 @@ static inline int k_simd_level(void) {
    macros compile to the stores alone or to the library call alone; the
    stores name d and s several times, which the compiler's operands allow
    (addresses of locals, fields, elements and data-stack tops). */
-#ifdef __TINYC__
-#define K_KSZ(n, lo, hi) (__builtin_constant_p(n) && (n) >= (lo) && (n) <= (hi))
-#define K_AT(T, p, k) (*(T *)((uint8_t *)(p) + (k)))
-#define K_CP(T, d, s, k) (K_AT(T, d, k) = K_AT(const T, s, k))
-#define K_MEMCPY(d, s, n) \
-    (K_KSZ(n, 8, 8) ? (void)K_CP(uint64_t, d, s, 0) \
-     : K_KSZ(n, 4, 4) ? (void)K_CP(uint32_t, d, s, 0) \
-     : K_KSZ(n, 1, 1) ? (void)K_CP(uint8_t, d, s, 0) \
-     : K_KSZ(n, 2, 2) ? (void)K_CP(uint16_t, d, s, 0) \
-     : K_KSZ(n, 3, 3) ? (void)(K_CP(uint16_t, d, s, 0), K_CP(uint8_t, d, s, 2)) \
-     : K_KSZ(n, 5, 7) ? (void)(K_CP(uint32_t, d, s, 0), K_CP(uint32_t, d, s, (n) - 4)) \
-     : K_KSZ(n, 9, 16) ? (void)(K_CP(uint64_t, d, s, 0), K_CP(uint64_t, d, s, (n) - 8)) \
-     : K_KSZ(n, 17, 32) ? (void)(K_CP(uint64_t, d, s, 0), K_CP(uint64_t, d, s, 8), \
-                                  K_CP(uint64_t, d, s, (n) - 16), K_CP(uint64_t, d, s, (n) - 8)) \
-     : (void)memcpy((d), (s), (n)))
-#define K_MEMZERO(d, n) \
-    (K_KSZ(n, 8, 8) ? (void)(K_AT(uint64_t, d, 0) = 0) \
-     : K_KSZ(n, 4, 4) ? (void)(K_AT(uint32_t, d, 0) = 0) \
-     : K_KSZ(n, 1, 1) ? (void)(K_AT(uint8_t, d, 0) = 0) \
-     : K_KSZ(n, 2, 2) ? (void)(K_AT(uint16_t, d, 0) = 0) \
-     : K_KSZ(n, 3, 3) ? (void)(K_AT(uint16_t, d, 0) = 0, K_AT(uint8_t, d, 2) = 0) \
-     : K_KSZ(n, 5, 7) ? (void)(K_AT(uint32_t, d, 0) = 0, K_AT(uint32_t, d, (n) - 4) = 0) \
-     : K_KSZ(n, 9, 16) ? (void)(K_AT(uint64_t, d, 0) = 0, K_AT(uint64_t, d, (n) - 8) = 0) \
-     : K_KSZ(n, 17, 32) ? (void)(K_AT(uint64_t, d, 0) = 0, K_AT(uint64_t, d, 8) = 0, \
-                                  K_AT(uint64_t, d, (n) - 16) = 0, K_AT(uint64_t, d, (n) - 8) = 0) \
-     : (void)memset((d), 0, (n)))
-#define K_MEMSET(d, v, n) memset((d), (v), (n))
-#elif defined(_WIN32)
+#ifdef _WIN32
 /* Windows x64 CRT memcpy/memmove/memset/memcmp use AVX2 (ymm) / ERMS.
    Resuming a page fault inside an AVX2 store via VEH on Windows Server 2025 /
    Hyper-V can zero the upper 128 bits of ymm registers. Pre-touch each 4 KB
@@ -561,6 +535,32 @@ static inline void k_win_memset(void *d, int v, size_t n) {
     k_win_touch_w(d, n);
     memset(d, v, n);
 }
+#endif
+#ifdef __TINYC__
+#define K_KSZ(n, lo, hi) (__builtin_constant_p(n) && (n) >= (lo) && (n) <= (hi))
+#define K_AT(T, p, k) (*(T *)((uint8_t *)(p) + (k)))
+#define K_CP(T, d, s, k) (K_AT(T, d, k) = K_AT(const T, s, k))
+#ifdef _WIN32
+#define K_TCC_MEMCPY_LONG(d, s, n) k_win_memcpy((d), (s), (n))
+#define K_TCC_MEMSET_LONG(d, v, n) k_win_memset((d), (v), (n))
+#else
+#define K_TCC_MEMCPY_LONG(d, s, n) memcpy((d), (s), (n))
+#define K_TCC_MEMSET_LONG(d, v, n) memset((d), (v), (n))
+#endif
+#define K_MEMCPY(d, s, n) \
+    (K_KSZ(n, 8, 8) ? (void)K_CP(uint64_t, d, s, 0) \
+     : K_KSZ(n, 4, 4) ? (void)K_CP(uint32_t, d, s, 0) \
+     : K_KSZ(n, 1, 1) ? (void)K_CP(uint8_t, d, s, 0) \
+     : K_KSZ(n, 2, 2) ? (void)K_CP(uint16_t, d, s, 0) \
+     : (void)K_TCC_MEMCPY_LONG((d), (s), (n)))
+#define K_MEMZERO(d, n) \
+    (K_KSZ(n, 8, 8) ? (void)(K_AT(uint64_t, d, 0) = 0) \
+     : K_KSZ(n, 4, 4) ? (void)(K_AT(uint32_t, d, 0) = 0) \
+     : K_KSZ(n, 1, 1) ? (void)(K_AT(uint8_t, d, 0) = 0) \
+     : K_KSZ(n, 2, 2) ? (void)(K_AT(uint16_t, d, 0) = 0) \
+     : (void)K_TCC_MEMSET_LONG((d), 0, (n)))
+#define K_MEMSET(d, v, n) K_TCC_MEMSET_LONG((d), (v), (n))
+#elif defined(_WIN32)
 #define K_MEMCPY(d, s, n) k_win_memcpy((d), (s), (n))
 #define K_MEMZERO(d, n) k_win_memset((d), 0, (n))
 #define K_MEMSET(d, v, n) k_win_memset((d), (v), (n))
@@ -627,7 +627,7 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
 
 static void k_memmove(void *dst, const void *src, size_t n) {
     if (!n) return;
-#if defined(_WIN32) && !defined(__TINYC__)
+#ifdef _WIN32
     k_win_touch_r(src, n);
     k_win_touch_w(dst, n);
 #endif
@@ -1343,17 +1343,6 @@ static K_NOINLINE int64_t k_uleb_write_slow(uint8_t *p, uint64_t v) {
     return (int64_t)(q - p);
 }
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
-static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
-    if (K_LIKELY(v < 0x4000)) {
-        uint64_t two = (v >= 0x80);
-        p[0] = (uint8_t)(v | (two << 7));
-        p[1] = (uint8_t)(v >> 7);
-        return 1 + (int64_t)two;
-    }
-    return k_uleb_write_slow(p, v);
-}
-#else
 static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     if (K_LIKELY(v < 128)) {
         p[0] = (uint8_t)v;
@@ -1366,7 +1355,6 @@ static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     }
     return k_uleb_write_slow(p, v);
 }
-#endif
 
 static inline int64_t k_zig_read_safe(const uint8_t *p, uint8_t b0) {
     uint64_t u;
@@ -1383,27 +1371,9 @@ static inline int64_t k_zig_read_safe(const uint8_t *p, uint8_t b0) {
     return (int64_t)((u >> 1) ^ (0u - (u & 1)));
 }
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
-static inline int64_t k_zig_read(const uint8_t *p) {
-    uint64_t u;
-    uint8_t b0 = p[0];
-    if (K_LIKELY(((uintptr_t)p & 0xfffu) != 0xfffu)) {
-        uint8_t b1 = p[1];
-        if (K_LIKELY(!((b0 & 0x80) && (b1 & 0x80)))) {
-            u = (b0 & 0x80) ? ((uint64_t)(b0 & 0x7f) | ((uint64_t)b1 << 7))
-                            : (uint64_t)b0;
-            return (int64_t)((u >> 1) ^ (0u - (u & 1)));
-        }
-        u = (uint64_t)k_uleb_read_slow(p);
-        return (int64_t)((u >> 1) ^ (0u - (u & 1)));
-    }
-    return k_zig_read_safe(p, b0);
-}
-#else
 static inline int64_t k_zig_read(const uint8_t *p) {
     return k_zig_read_safe(p, p[0]);
 }
-#endif
 
 static inline int64_t k_zig_write(uint8_t *p, int64_t v) {
     return k_uleb_write(p, ((uint64_t)v << 1) ^ (uint64_t)(v >> 63));

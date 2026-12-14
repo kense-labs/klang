@@ -446,8 +446,14 @@ static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
 
 static inline void k_secure_zero(sl_u8 buf) {
     if (buf.len > 0) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
         memset(buf.data, 0, (size_t)buf.len);
         K_CT_MEM_BARRIER(buf.data);
+#else
+        volatile uint8_t *p = (volatile uint8_t *)buf.data;
+        for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
+        K_CT_MEM_BARRIER(p);
+#endif
     }
 }
 

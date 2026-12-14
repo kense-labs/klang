@@ -178,4 +178,28 @@ fn main() {
         let _ = regex::compile(pat, gerr);
         assert(gerr.len > 0);
     }
+
+    // Deep nesting guard (MAX_DEPTH) fails cleanly instead of overflowing stack.
+    var deep_pat: u8[>..] = [];
+    for _ in 140 { deep_pat.push('('); }
+    deep_pat.push('a');
+    for _ in 140 { deep_pat.push(')'); }
+    var derr: u8[>..] = [];
+    let _ = regex::compile(deep_pat[..], derr);
+    assert(derr.len > 0);
+
+    // Backtrack visited bitset cap (MAX_BACKTRACK_WORDS): oversized capture match returns whole span safely.
+    var many_alt: u8[>..] = [];
+    many_alt.append("(a+)");
+    for _ in 500 { many_alt.push('a'); }
+    many_alt.append("(.*)");
+    let big_re = regex::compile(many_alt[..]);
+    var big_txt: u8[>..] = [];
+    big_txt.resize(140000, 'a');
+    var got_big = false;
+    regex::each_captures(big_re, big_txt[..]) { c =>
+        assert(c.slots[0] == 0 && c.slots[1] == 140000);
+        got_big = true;
+    };
+    assert(got_big);
 }

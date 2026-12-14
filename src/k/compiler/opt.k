@@ -4358,8 +4358,9 @@ recursive fn opt_tre_locate(nid: u32, viewed: bool) -> u8 {
     let vd = g_tc_vars[v as i64];
     if vd.type_id == NO_ID { return LOC_ANY; }
     if (vd.flags & VF_ISGLOBAL) != 0 || vd.owner_spec != g_tre_sp { return LOC_OUT; }
+    if (vd.flags & VF_ISVAR) != 0 { return LOC_ANY; }
     if (vd.flags & VF_ISPARAM) != 0 { return opt_tre_through(vd.type_id, LOC_HOLDSOUT, viewed); }
-    if (vd.flags & VF_ISVAR) != 0 || v >= g_opt_tre_bgen.len || g_opt_tre_bgen[v as i64] != g_opt_tre_bound_gen {
+    if v >= g_opt_tre_bgen.len || g_opt_tre_bgen[v as i64] != g_opt_tre_bound_gen {
         return LOC_ANY;
     }
     let bv = g_opt_tre_bval[v as i64];
@@ -4732,6 +4733,7 @@ recursive fn opt_tre_rw_walk(nid: u32) {
         return;
     }
     if k == NK_IFEXPR {
+        opt_tre_rw_walk(n.a);
         opt_tre_rw_walk(n.b);
         if n.c != NO_ID { g_ast_nodes[nid as i64].c = opt_tre_rw_slot(n.c); }
         return;

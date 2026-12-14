@@ -356,9 +356,10 @@ var g_bf_mht_dirty: bool          = false;
 var g_bf_mht_scans: i32           = 0;
 
 struct BceLoopBrk {
-    is_loop: bool        = false,
-    has_brk: bool        = false,
-    snap:    BceFlowSnap = BceFlowSnap {},
+    is_loop:    bool        = false,
+    has_brk:    bool        = false,
+    defer_base: i64         = 0,
+    snap:       BceFlowSnap = BceFlowSnap {},
 }
 
 var g_bfs_facts: BceFact[>..<] = [];
@@ -375,6 +376,7 @@ var g_bf_brk_pgen:  BceGen[>..<]     = [];
 var g_bf_brk_fgen:  BceGen[>..<]     = [];
 var g_bf_brk_lins:  BceLin[>..<]     = [];
 var g_bf_brk_lest:  i32[>..<]        = [];
+var g_bf_defers:    u32[>..<]        = [];
 
 var g_bce_nextgen: i32 = 0;
 var g_bce_nexttmp: i32 = 0;
@@ -734,6 +736,7 @@ fn bce_reset_all() {
     g_bf_brk_fgen.clear();
     g_bf_brk_lins.clear();
     g_bf_brk_lest.clear();
+    g_bf_defers.clear();
     g_bce_nextgen = 0;
     g_bce_nexttmp = 0;
     g_bce_tmpival_has.clear();
@@ -906,6 +909,12 @@ fn bce_sat_sub(a: i64, b: i64) -> i64 {
         return (a + BCE_INF) + 1;
     }
     return bce_sat_add(a, -b);
+}
+
+fn bce_max_before_add(hi: i64, c: i64) -> i64 {
+    // Upper bound `hi - c` without treating finite INT64_MAX (`BCE_INF`) as symbolic infinity.
+    if hi == BCE_INF { return BCE_INF - c; }
+    return bce_sat_sub(hi, c);
 }
 
 fn bce_small_off(c: i64) -> bool {
@@ -1661,7 +1670,7 @@ fn bce_brk_enter(is_loop: bool) {
         le_off: g_bf_brk_lest.len,
         le_len: 0,
     };
-    g_bf_brk_stack.push(BceLoopBrk { is_loop: is_loop, has_brk: false, snap: s });
+    g_bf_brk_stack.push(BceLoopBrk { is_loop: is_loop, has_brk: false, defer_base: g_bf_defers.len, snap: s });
 }
 
 fn bce_brk_pop_pool(s: BceFlowSnap) {
@@ -1718,8 +1727,19 @@ fn bce_brk_record() {
     if g_bf_brk_stack.len == 0 { return; }
     let top_i = g_bf_brk_stack.len - 1;
     if !g_bf_brk_stack[top_i].is_loop { return; }
+    let dbase = g_bf_brk_stack[top_i].defer_base;
+    let has_defers = g_bf_defers.len > dbase;
+    let pre_d = if has_defers { bce_flow_push() } else { BceFlowSnap {} };
+    if has_defers {
+        var di = g_bf_defers.len - 1;
+        while di >= dbase {
+            bce_strip_kills(g_ast_nodes[g_bf_defers[di] as i64].a);
+            di -= 1;
+        }
+    }
     if !g_bf_brk_stack[top_i].has_brk {
         bce_brk_save_top();
+        if has_defers { bce_flow_restore_pop(pre_d); }
         return;
     }
     let cur = bce_flow_push();
@@ -1730,6 +1750,7 @@ fn bce_brk_record() {
     bce_brk_save_top();
     bce_flow_pop(acc);
     bce_flow_restore_pop(cur);
+    if has_defers { bce_flow_restore_pop(pre_d); }
 }
 
 fn bce_brk_leave_nonloop() {
@@ -2671,9 +2692,9 @@ fn bce_bounds_of(t: BceTerm) -> BceIval {
         if up == BCE_INF { return BceIval {}; }
         bce_bf_ensure_d0_fwd();
         let dn = g_bf_d0_fwd[tb_idx as i64];
-        if dn == BCE_INF { return BceIval {}; }
+        if dn == BCE_INF || up > BCE_CCAP || dn > BCE_CCAP { return BceIval {}; }
         let hi = bce_sat_add(up, t.off);
-        let lo = bce_sat_add(bce_sat_sub(0, dn), t.off);
+        let lo = bce_sat_add(-dn, t.off);
         if hi == BCE_INF || lo == BCE_INF || hi > BCE_CCAP || lo < -BCE_CCAP { return BceIval {}; }
         if lo > hi { return BceIval {}; }
         return BceIval { ok: true, lo: lo, hi: hi };
@@ -2682,11 +2703,11 @@ fn bce_bounds_of(t: BceTerm) -> BceIval {
         let up = bce_axiom_to_zero(t.b);
         if up == BCE_INF { return BceIval {}; }
         let dn = bce_axiom_from_zero(t.b);
-        if dn == BCE_INF { return BceIval {}; }
+        if dn == BCE_INF || up > BCE_CCAP || dn > BCE_CCAP { return BceIval {}; }
         bce_bf_ensure_d0_fwd();
         if !g_bf_d0_has_neg {
             let hi = bce_sat_add(up, t.off);
-            let lo = bce_sat_add(bce_sat_sub(0, dn), t.off);
+            let lo = bce_sat_add(-dn, t.off);
             if hi == BCE_INF || lo == BCE_INF || hi > BCE_CCAP || lo < -BCE_CCAP { return BceIval {}; }
             if lo > hi { return BceIval {}; }
             return BceIval { ok: true, lo: lo, hi: hi };
@@ -3869,7 +3890,7 @@ fn bce_record_shift(vid: u32, c: i64) {
     let ci = cid as i64;
     let lo, hi = bce_int_range(g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
     if c > 0 {
-        let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_sat_sub(hi, c));
+        let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, c));
         g_bce_cands[ci].wrapfree = g_bce_cands[ci].wrapfree && nowrap;
         g_bce_cands[ci].ge0 = g_bce_cands[ci].ge0 && nowrap;
         let loff = g_bce_cands[ci].le_off;
@@ -3990,7 +4011,7 @@ fn bce_state_lelen(vid: u32) {
 fn bce_shift_core(vid: u32, c: i64) {
     if !bce_small_off(c) { bce_bump_var(vid, false); return; }
     let lo, hi = bce_int_range(g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
-    let ok = if c > 0 { bce_query(bce_var_base(vid), bce_zero(), bce_sat_sub(hi, c)) }
+    let ok = if c > 0 { bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, c)) }
              else { bce_query(bce_zero(), bce_var_base(vid), bce_sat_sub(c, lo)) };
     if !ok { bce_bump_var(vid, true); return; }
     bce_materialize(vid);
@@ -4036,7 +4057,7 @@ fn bce_step_write(vid: u32) {
     if g_bce_mode == BM_RECORD { bce_record_shift(vid, 1); }
     if g_bce_mode == BM_KILLS { bce_bump_var(vid, true); return; }
     let _, hi = bce_int_range(g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
-    let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_sat_sub(hi, 1));
+    let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, 1));
     let old = bce_var_base(vid);
     bce_bump_var(vid, false);
     if !nowrap { return; }
@@ -4827,6 +4848,7 @@ fn bce_release_scratch() {
     g_bf_brk_fgen.clear();
     g_bf_brk_lins.clear();
     g_bf_brk_lest.clear();
+    g_bf_defers.clear();
     g_bf_nodes.clear();
     g_bf_edges.clear();
     g_bf_dist.clear();

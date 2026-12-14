@@ -1597,16 +1597,19 @@ recursive fn bce_walk(nid: u32) -> bool {
     if k == NK_SLICEEXPR {
         let kills = g_bce_mode == BM_KILLS;
         let _ = bce_walk(n.a);
-        let lent = if kills { BceTerm {} } else { bce_len_term_of(n.a) };
+        let lent0 = if kills { BceTerm {} } else { bce_len_term_of(n.a) };
         g_bce_slicelen = BceTerm {};
         let _ = bce_walk(n.b);
         var lot = if kills { BceTerm {} }
-                  else { bce_slice_bound(n.b, (n.flags & NF_FLAG0) != 0, lent, BceTerm { ok: true, b: bce_zero(), off: 0 }) };
+                  else { bce_slice_bound(n.b, (n.flags & NF_FLAG0) != 0, lent0, BceTerm { ok: true, b: bce_zero(), off: 0 }) };
         let gen = g_bce_nextgen;
         let _ = bce_walk(n.c);
         let hit = if kills { BceTerm {} }
-                  else { bce_slice_bound(n.c, (n.flags & NF_FLAG1) != 0, lent, lent) };
+                  else { bce_slice_bound(n.c, (n.flags & NF_FLAG1) != 0, lent0, lent0) };
         if g_bce_nextgen != gen { lot = BceTerm {}; }
+        let lent = if !kills && lent0.ok && lent0.b.kind == BK_LEN && !bce_base_eq(lent0.b, bce_len_base(lent0.b.id)) {
+                       BceTerm {}
+                   } else { lent0 };
         if !kills { g_bce_slicelen = bce_slice_len_term(lot, hit); }
         if g_bce_mode == BM_JUDGE { bce_judge_slice(nid, lent, lot, hit); }
         if !kills {
@@ -1622,15 +1625,20 @@ recursive fn bce_walk(nid: u32) -> bool {
     if k == NK_BLOCK {
         var fell = true;
         var defers = false;
+        let dbase = g_bf_defers.len;
         var i: u32 = 0;
         while i < n.b {
             let st = g_ast_node_ids[(n.a + i) as i64];
             fell = bce_walk(st);
             if !fell { break; }
-            if g_ast_nodes[st as i64].kind == NK_DEFER { defers = true; }
+            if g_ast_nodes[st as i64].kind == NK_DEFER {
+                defers = true;
+                if g_bce_mode != BM_KILLS { g_bf_defers.push(st); }
+            }
             i += 1;
         }
         if fell { let _ = bce_walk(n.c); }
+        if g_bf_defers.len > dbase { g_bf_defers.pop_n(g_bf_defers.len - dbase); }
         if fell && defers {
             i = 0;
             while i < n.b {

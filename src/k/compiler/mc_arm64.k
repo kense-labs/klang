@@ -268,7 +268,9 @@ fn a64_add_off(rd: u32, rn: u32, off: i64) {
         }
         return;
     }
-    let tmp = if rn == R_X16 || rd == R_X16 { R_X17 } else { R_X16 };
+    let tmp = if rn == R_X16 || rd == R_X16 {
+                  if rn == R_X17 || rd == R_X17 { R_X15 } else { R_X17 }
+              } else { R_X16 };
     a64_mov_i64(tmp, off);
     if rn == R_SP || rd == R_SP {
         // ADD (extended register): ADD Xd, SP, tmp, UXTX
@@ -413,7 +415,9 @@ fn a64_ld_mem(rt: u32, rn: u32, off: i64, size: i64, signed_ext: bool) {
     var base = rn;
     var disp = off;
     if disp < -256 || disp > 255 {
-        let tmp = if rn == R_X16 || rt == R_X16 { R_X17 } else { R_X16 };
+        let tmp = if rn == R_X16 || rt == R_X16 {
+                      if rn == R_X17 || rt == R_X17 { R_X15 } else { R_X17 }
+                  } else { R_X16 };
         a64_add_off(tmp, rn, disp);
         base = tmp;
         disp = 0;
@@ -430,7 +434,9 @@ fn a64_st_mem(rt: u32, rn: u32, off: i64, size: i64) {
     var base = rn;
     var disp = off;
     if disp < -256 || disp > 255 {
-        let tmp = if rn == R_X16 || rt == R_X16 { R_X17 } else { R_X16 };
+        let tmp = if rn == R_X16 || rt == R_X16 {
+                      if rn == R_X17 || rt == R_X17 { R_X15 } else { R_X17 }
+                  } else { R_X16 };
         a64_add_off(tmp, rn, disp);
         base = tmp;
         disp = 0;

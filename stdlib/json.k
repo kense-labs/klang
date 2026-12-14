@@ -326,6 +326,7 @@ fn decode_string(text: u8[:], at: i64, end: i64, out: u8[>..]&) -> const u8[:], 
         if pos > run { out.append(text[run..pos]); }
         if pos >= end { break; }
         pos++;
+        guard pos < end else { return out[first..], false; }
         let e = text[pos];
         pos++;
         if e == '"' || e == '\\' || e == '/' { out.push(e); }
@@ -470,7 +471,7 @@ fn scan_exponent(text: u8[:], at: i64) -> i64, i64 {
     let start = pos;
     var e = 0;
     while pos < text.len && ascii::is_digit(text[pos]) {
-        if e < 100000 { e = e * 10 + (text[pos] - '0'); }
+        if e < 100000000 { e = e * 10 + (text[pos] - '0'); }
         pos++;
     }
     if pos == start { return 0, at; }

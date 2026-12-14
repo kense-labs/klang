@@ -188,7 +188,8 @@ fn clear<K, V>(d: dictionary<K, V>&) {
 
 // Room for n entries without growing.
 fn reserve<K, V>(d: dictionary<K, V>&, n: i64) {
-    let need = max(next_pow2((n * 3 + 1) / 2), 8);
+    let cap = if n <= 0 { 0 } else if n > 3074457345618258602 { 4611686018427387904 } else { (n * 3 + 1) / 2 };
+    let need = max(next_pow2(cap), 8);
     if need > d.slots.len { dict_grow(d, need); }
 }
 

@@ -893,7 +893,10 @@ static inline bool k_task_scope_spawn(k_task_scope *scope, uint64_t token,
     scope->cur_sp = sp;
     if (max_concurrent > 0) {
         while (!scope->closing && scope->count >= (size_t)max_concurrent) {
-            k_task_scope_wait_step(scope);
+            if (k_task_scope_wait_step(scope) == K_TASK_STEP_BUSY) {
+                if (token) k_erased_task_cancel(token, sp, at);
+                return false;
+            }
         }
     }
     if (scope->closing || !token) {

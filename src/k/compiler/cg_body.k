@@ -2930,6 +2930,28 @@ recursive fn cg_gen_array_lit(al_nid: u32, stk: CgStr, lenlv: CgStr, as_ty: u32)
         let esz = cg_fixed_size(elem);
         cg_array_room(stk, tv, esz, 8);
         let top = cg_top(stk);
+        if !g_cg_opts.checked_data_stacks && esz > 0 {
+            cg_b_ind();
+            cg_b_s("if (K_UNLIKELY((uint64_t)");
+            cg_b_str(tv);
+            cg_b_s(" > (UINT64_MAX - 8) / ");
+            cg_b_i64(esz);
+            cg_b_s(")) k_stack_overflow(");
+            cg_b_str(top);
+            cg_b_s(");\n");
+            cg_b_ind();
+            cg_b_s("if (K_UNLIKELY(8 + (uint64_t)");
+            cg_b_str(tv);
+            cg_b_s(" * ");
+            cg_b_i64(esz);
+            cg_b_s(" >= K_STACK_GAP)) k_stack_check_large(");
+            cg_b_str(top);
+            cg_b_s(", 8 + (uint64_t)");
+            cg_b_str(tv);
+            cg_b_s(" * ");
+            cg_b_i64(esz);
+            cg_b_s(");\n");
+        }
         cg_b_ind();
         cg_b_s("*(k_u32 *)");
         cg_b_str(top);
@@ -2941,7 +2963,7 @@ recursive fn cg_gen_array_lit(al_nid: u32, stk: CgStr, lenlv: CgStr, as_ty: u32)
         cg_b_str(top);
         cg_b_s(" + 4) = 0;\n");
         let off = cg_str_begin();
-        cg_str_push_s("8 + ");
+        cg_str_push_s("8 + (uint64_t)");
         cg_str_push_str(tv);
         cg_str_push_s(" * ");
         cg_str_push_i64(esz);
@@ -4422,7 +4444,7 @@ recursive fn cg_emit_append(ab: i64, fileidx: i32, line: u32) {
         cg_b_i64(cg_fixed_size(elem));
         cg_b_s(";\n");
         cg_b_ind();
-        cg_b_s("memmove(");
+        cg_b_s("k_memmove(");
         cg_b_str(base);
         cg_b_s(", ");
         cg_b_str(base);
@@ -4817,6 +4839,23 @@ recursive fn cg_emit_default_elems(v: CgArrView, first: CgStr, count: CgStr, ini
 fn cg_pool_slice_indexof(lv: CgLoc, v: CgArrView, sv: CgStr, esz: i64,
                          poolcheck: bool, fileidx: i32, line: u32) -> CgStr {
     let iv = cg_t();
+    if esz == 0 {
+        cg_b_ind();
+        cg_b_s("int64_t ");
+        cg_b_str(iv);
+        cg_b_s(" = 0;\n");
+        if poolcheck {
+            cg_b_ind();
+            cg_b_s("if ((uint64_t)");
+            cg_b_str(sv);
+            cg_b_s(".len > (uint64_t)");
+            cg_b_str(lv.lenlv);
+            cg_b_s(") k_abort(K_E_POOLSLICE, ");
+            cg_b_str(cg_loc_args(fileidx, line));
+            cg_b_s(");\n");
+        }
+        return iv;
+    }
     if !poolcheck {
         cg_b_ind();
         cg_b_s("int64_t ");
@@ -5007,7 +5046,7 @@ recursive fn cg_emit_slice_pool(call_nid: u32, ab: i64, fileidx: i32, line: u32,
         cg_b_str(ni);
         cg_b_s(" != ");
         cg_b_str(iv);
-        cg_b_s(") memmove(");
+        cg_b_s(") k_memmove(");
         cg_b_str(cg_elem_addr(v, ni));
         cg_b_s(", ");
         cg_b_str(cg_elem_addr(v, iv));
@@ -5121,6 +5160,7 @@ recursive fn cg_bulk_default_loop(for_nid: u32) -> bool {
     let lv = cg_recv_loc(arr);
     let view = cg_array_view(lv, false);
     let esz = cg_fixed_size(elem);
+    if esz == 0 { return false; }
     if is_app {
         cg_note_len(lv.stk, view.lenlv, lv.lenroot);
         let first = cg_t();
@@ -6078,7 +6118,7 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
             cg_b_ind();
             cg_b_s("if (");
             cg_b_str(count);
-            cg_b_s(") memmove(");
+            cg_b_s(") k_memmove(");
             cg_b_str(base);
             cg_b_s(", ");
             cg_b_str(src);
@@ -6523,14 +6563,21 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
         let lv = cg_recv_loc(g_cg_b_u32[ab]);
         let v = cg_array_view(lv, false);
         let rx = cg_gen_x(g_cg_b_u32[ab + 1]);
+        let esz = cg_fixed_size(v.elem);
         let off = cg_str_begin();
-        cg_str_push_s("(((uint8_t *)(");
-        cg_str_push_str(rx);
-        cg_str_push_s(") - (uint8_t *)(");
-        cg_str_push_str(v.elems);
-        cg_str_push_s(")) / ");
-        cg_str_push_i64(cg_fixed_size(v.elem));
-        cg_str_push_c(')');
+        if esz == 0 {
+            cg_str_push_s("((void)(");
+            cg_str_push_str(rx);
+            cg_str_push_s("), (int64_t)0)");
+        } else {
+            cg_str_push_s("(((uint8_t *)(");
+            cg_str_push_str(rx);
+            cg_str_push_s(") - (uint8_t *)(");
+            cg_str_push_str(v.elems);
+            cg_str_push_s(")) / ");
+            cg_str_push_i64(esz);
+            cg_str_push_c(')');
+        }
         out_rets.push(cg_str_end(off));
         return;
     }
@@ -6838,6 +6885,18 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
             }
             var cur = CgStr {};
             if ak != AK_LIMITED && !(relref && g_ast_types[elem as i64].storage == IS_VARINT) {
+                if esz > 0 {
+                    cg_b_ind();
+                    cg_b_s("if ((uint64_t)(");
+                    cg_b_str(nn);
+                    cg_b_s(" - ");
+                    cg_b_str(ol);
+                    cg_b_s(") > (uint64_t)K_STACK_RESERVE / ");
+                    cg_b_i64(esz);
+                    cg_b_s(") k_stack_overflow(");
+                    cg_b_str(cg_top(lv.stk));
+                    cg_b_s(");\n");
+                }
                 cg_array_room(lv.stk, cg_cat_str_s_str(nn, " - ", ol), esz, 0);
                 cur = cg_t();
                 cg_b_ind();
@@ -8995,7 +9054,7 @@ fn cg_emit_slide_prefix(base: CgStr, ls: i8, stk: CgStr, lenlv: CgStr) {
     cg_b_str(count);
     cg_b_s(";\n");
     cg_b_ind();
-    cg_b_s("memmove(");
+    cg_b_s("k_memmove(");
     cg_b_str(base);
     cg_b_s(", ");
     cg_b_str(base);
@@ -9551,6 +9610,7 @@ recursive fn cg_emit_extern_call(call_nid: u32, sp_id: u32, out_rets: CgStr[>..<
                  else if sf.dylib.len == 0 { cg_str_from_ast(sf.cname) }
                  else { cg_dl_call(sp_id) };
     let is_rt_ext = !is_ptr_ext && sf.dylib.len == 0 && cg_is_runtime_extern(sp.fn_id, sf.cname);
+    if is_rt_ext && cg_str_eq_s(callee, "k_ffi_thread_spawn_raw") { g_cg_usesthreads = true; }
 
     let ab = g_cg_b_u32.len;
     cg_call_arg_nodes(call_nid, sp.argtypes_len, g_cg_b_u32);
@@ -9914,7 +9974,7 @@ fn cg_emit_reprefix(sp_id: u32, dd: CgDst, base: CgStr, cnt: CgStr) {
     cg_str_push_s(" : 0)");
     cg_room(dd.s, cg_str_end(roff));
     cg_b_ind();
-    cg_b_s("memmove(");
+    cg_b_s("k_memmove(");
     cg_b_str(base);
     cg_b_s(" + ");
     cg_b_str(ms);
@@ -12364,7 +12424,7 @@ fn cg_land_value(stk: CgStr, top0: CgStr, start: CgStr, tid: u32, lenlv: CgStr) 
     cg_b_str(start);
     cg_b_s(");\n");
     cg_b_ind();
-    cg_b_s("memmove(");
+    cg_b_s("k_memmove(");
     cg_b_str(top0);
     cg_b_s(", ");
     cg_b_str(start);
@@ -12839,7 +12899,7 @@ fn cg_emit_prefix_patch(pref: CgStr, ls: i8, stk: CgStr, count: CgStr, elems: Cg
     cg_b_s(", (uint64_t)("); cg_b_str(count); cg_b_s("));\n");
     cg_room(stk, cg_cat_sc(ms, " - 1"));
     cg_b_ind();
-    cg_b_s("memmove((");
+    cg_b_s("k_memmove((");
     cg_b_str(elems);
     cg_b_s(") + ");
     cg_b_str(ms);

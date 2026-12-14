@@ -1714,7 +1714,7 @@ recursive fn tl_reaches_var_ref(tid: u32, owner_storage: u32, vbase: i64) -> boo
     if t.kind == TY_VARIANT {
         let ei = tc_get_enum_inst(t.sub);
         if ei == NO_ID { return false; }
-        let key = ((ei * 64 + t.variant_idx) << 2) | 3;
+        let key = (((ei << 16) | (t.variant_idx & 0xFFFF)) << 2) | 3;
         var vi = vbase;
         while vi < g_tl_ps_vis.len { if g_tl_ps_vis[vi] == key { return false; } vi += 1; }
         g_tl_ps_vis.push(key);

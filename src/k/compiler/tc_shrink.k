@@ -519,7 +519,7 @@ fn tc_names_frame(fi: i32, target_fi: i32) -> bool {
         cur = if fr.isdefault { cur - 1 } else { fr.lex_frame };
         steps += 1;
     }
-    return false;
+    return cur >= 0;
 }
 
 fn tc_find_break_scope_sh() -> i32 {
@@ -1206,6 +1206,16 @@ fn tc_used_after(vid_in: u32) -> bool {
             return true;
         }
         let bn = g_ast_nodes[bp.blk_node as i64];
+        // Earlier defers in this open block execute in LIFO order at scope exit (even across early return/break).
+        var di: u32 = 0;
+        let d_lim = if bp.idx < bn.b { bp.idx } else { bn.b };
+        while di < d_lim {
+            let dst = g_ast_node_ids[(bn.a + di) as i64];
+            if g_ast_nodes[dst as i64].kind == NK_DEFER && tc_mentions_name(dst, vname) {
+                return true;
+            }
+            di += 1;
+        }
         let is_last = bpi == g_tc_block_pos.len - 1;
         let exits = is_last && exit_at != 0xFFFFFFFF;
         if bp.scope_idx >= cut && !exits {

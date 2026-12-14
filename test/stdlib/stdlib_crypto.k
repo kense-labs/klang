@@ -155,7 +155,7 @@ fn main() {
 
     // 10. Streaming SHA-256 across 64-byte block boundary, long-key HMAC, empty-salt HKDF
     var big80: u8[80] = [0; 80];
-    for i in 80 { big80[i] = (i * 7 + 3) as u8; }
+    for i in 80 { big80[i] = (i * 7 + 3) as! u8; }
     let d_oneshot = crypto::sha256(big80[..]);
     var st = crypto::sha256_init();
     crypto::sha256_update(st, big80[..30]);
@@ -187,6 +187,18 @@ fn main() {
     assert(retry_sig.len >= 68 && retry_sig[0] == 48);
     var bad_out: u8[10] = [0; 10];
     assert(!crypto::p256_keygen_sec1(bad_out[..]));
+
+    // 12. Input length guards in hkdf_expand_label & chacha20_xor.
+    var long_lbl: u8[>..] = [];
+    long_lbl.resize(250, 'a');
+    let z32: u8[32] = [0; 32];
+    let bad_hkdf1 = crypto::hkdf_expand_label(z32[..], long_lbl[..], "", 32);
+    let bad_hkdf2 = crypto::hkdf_expand_label(z32[..], "k", "", 64);
+    assert(bad_hkdf1[..] == z32[..] && bad_hkdf2[..] == z32[..]);
+    var cx_out: u8[>..] = [];
+    crypto::chacha20_xor(z32[..16], z32[..12], 0, "hi", cx_out);
+    crypto::chacha20_xor(z32[..], z32[..8], 0, "hi", cx_out);
+    assert(cx_out.len == 0);
 
     print("ok");
 }

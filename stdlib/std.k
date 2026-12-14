@@ -1671,7 +1671,7 @@ fn parse_flt(s: u8[:]) -> f64, bool {
         var e = 0;
         var edigits = 0;
         while i < s.len && s[i] >= '0' && s[i] <= '9' {
-            if e < 100000 { e = e * 10 + (s[i] - '0'); }
+            if e < 100000000 { e = e * 10 + (s[i] - '0'); }
             edigits += 1;
             i += 1;
         }
@@ -2135,8 +2135,24 @@ extern fn float_text::shortest_digits(x: f64, out: u8[:], point: i64&) -> i64 = 
 // even m. Each comparison is exact, in big integers.
 fn float_text::round_exact(text: u8[:], from: i64, to: i64, e10: i64, v: f64) -> f64 {
     var digits: u32[>..] = [];
+    // Clinger/Gay theorem: 768 significant decimal digits + 1 sticky digit suffice for exact binary64 rounding.
+    var eff_e10 = e10;
+    var sig: i64 = 0;
+    var nonzero_dropped = false;
     for c in text[from..to] {
-        if c != '.' { big_mul_add(digits, 10, c - '0'); }
+        if c == '.' { continue; }
+        if sig == 0 && c == '0' { continue; }
+        if sig < 768 {
+            big_mul_add(digits, 10, c - '0');
+            sig += 1;
+        } else {
+            if c != '0' { nonzero_dropped = true; }
+            eff_e10 += 1;
+        }
+    }
+    if nonzero_dropped {
+        big_mul_add(digits, 10, 1);
+        eff_e10 -= 1;
     }
     // m below 2^53, k from -1074, the subnormals' exponent, to 971, the
     // largest finite double's.
@@ -2156,7 +2172,7 @@ fn float_text::round_exact(text: u8[:], from: i64, to: i64, e10: i64, v: f64) ->
         }
     }
     loop {
-        let up = compare_exact(digits, e10, 2 * m + 1, k - 1);
+        let up = compare_exact(digits, eff_e10, 2 * m + 1, k - 1);
         if up > 0 || (up == 0 && m % 2 == 1) {
             m++;
             if m == MAX_EXACT { m = MAX_EXACT / 2; k++; }
@@ -2165,8 +2181,8 @@ fn float_text::round_exact(text: u8[:], from: i64, to: i64, e10: i64, v: f64) ->
         }
         if m == 0 { break; }
         // Below a power of two the neighbour is half as far.
-        let down = if m == MAX_EXACT / 2 && k > -1074 { compare_exact(digits, e10, 4 * m - 1, k - 2) }
-                   else { compare_exact(digits, e10, 2 * m - 1, k - 1) };
+        let down = if m == MAX_EXACT / 2 && k > -1074 { compare_exact(digits, eff_e10, 4 * m - 1, k - 2) }
+                   else { compare_exact(digits, eff_e10, 2 * m - 1, k - 1) };
         if down < 0 || (down == 0 && m % 2 == 1) {
             m--;
             if m < MAX_EXACT / 2 && k > -1074 { m = 2 * m + 1; k--; }

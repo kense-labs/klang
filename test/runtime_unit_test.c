@@ -3741,6 +3741,188 @@ static void test_runtime_v070_cov(void) {
 #endif
 }
 
+typedef struct {
+    uint64_t ch;
+    k_mutex mu;
+    k_cond cv;
+    int entered;
+    int release;
+    int done;
+} v071_chan_quiesce_ctx;
+
+static void v071_chan_slow_wake(void *p, uint32_t flags) {
+    (void)flags;
+    v071_chan_quiesce_ctx *c = (v071_chan_quiesce_ctx *)p;
+    k_mutex_lock(&c->mu);
+    c->entered = 1;
+    k_cond_broadcast(&c->cv);
+    k_mutex_unlock(&c->mu);
+    k_os_sleep_ms(15);
+    k_mutex_lock(&c->mu);
+    c->done = 1;
+    k_cond_broadcast(&c->cv);
+    k_mutex_unlock(&c->mu);
+}
+
+#ifdef _WIN32
+static DWORD WINAPI v071_chan_sender(LPVOID arg) {
+    v071_chan_quiesce_ctx *c = (v071_chan_quiesce_ctx *)arg;
+    k_os_chan_try_send(c->ch, sl_of("q"));
+    return 0;
+}
+#else
+static void *v071_chan_sender(void *arg) {
+    v071_chan_quiesce_ctx *c = (v071_chan_quiesce_ctx *)arg;
+    k_os_chan_try_send(c->ch, sl_of("q"));
+    return NULL;
+}
+#endif
+
+static void test_runtime_v071_cov(void) {
+    /* 1. k_stack_check_large valid in-region check */
+    {
+        char *v_av[] = { "v071" };
+        k_rt_start(1, v_av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+        k_stack stk = { NULL };
+        uint8_t *top = k_reserve_region(&stk);
+        k_stack_check_large(top, 1024);
+        k_rt_stop();
+    }
+
+    /* 2. k_task_scope_spawn re-entrant K_TASK_STEP_BUSY returns false cleanly instead of livelocking */
+    {
+        static const k_erased_task_vtable vt = {
+            v060_dummy_poll, v060_dummy_req_cancel, v060_dummy_drain, v060_dummy_finish, v060_dummy_arm
+        };
+        k_erased_task_hdr hdr = { &vt };
+        k_task_scope sc = {0};
+        chk(k_task_scope_init(&sc, 4), "v071 scope init");
+        sc.count = 1;
+        sc.driving = true;
+        chk(!k_task_scope_spawn(&sc, (uint64_t)(uintptr_t)&hdr, 0, NULL, 1), "v071 spawn reentrant busy");
+        sc.driving = false;
+        sc.count = 0;
+        k_task_scope_release(&sc);
+    }
+
+    /* 3. k_os_chan quiesce-before-free: finish MUST wait until in-flight waker callback completes */
+    {
+        v071_chan_quiesce_ctx ctx;
+        memset(&ctx, 0, sizeof ctx);
+        ctx.ch = k_os_chan_open(1, 0);
+        chk(ctx.ch != 0, "v071 chan open");
+        k_mutex_init(&ctx.mu);
+        k_cond_init(&ctx.cv);
+        uint64_t wtok = k_os_chan_wait_open(ctx.ch, 2);
+        chk(wtok != 0, "v071 chan wait open");
+        k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)wtok;
+        k_os_task_waker wk = { &ctx, v071_chan_slow_wake };
+        chk(ft->arm(ft->frame, &wk), "v071 chan arm");
+#ifdef _WIN32
+        HANDLE th = CreateThread(NULL, 0, v071_chan_sender, &ctx, 0, NULL);
+        chk(th != NULL, "v071 win sender thread");
+#else
+        pthread_t th;
+        chk(pthread_create(&th, NULL, v071_chan_sender, &ctx) == 0, "v071 posix sender thread");
+#endif
+        k_mutex_lock(&ctx.mu);
+        while (!ctx.entered) k_cond_wait(&ctx.cv, &ctx.mu);
+        k_mutex_unlock(&ctx.mu);
+        ft->finish(ft->frame, K_OS_TASK_SUCCEEDED, true);
+        k_mutex_lock(&ctx.mu);
+        int was_done = ctx.done;
+        k_mutex_unlock(&ctx.mu);
+        chk(was_done == 1, "v071 finish waited for in-flight waker");
+#ifdef _WIN32
+        WaitForSingleObject(th, INFINITE);
+        CloseHandle(th);
+#else
+        pthread_join(th, NULL);
+        pthread_cond_destroy(&ctx.cv);
+        pthread_mutex_destroy(&ctx.mu);
+#endif
+        k_os_chan_close(ctx.ch);
+        k_os_chan_release(ctx.ch);
+    }
+
+#ifndef _WIN32
+    /* 4. POSIX net POLLNVAL, reactor fd overflow guard, dual-stack sendto localhost, lift_fd <= 2 */
+    {
+        int pfd[2] = { -1, -1 };
+        chk(pipe(pfd) == 0, "v071 pipe");
+        int closed_fd = pfd[0];
+        close(pfd[0]);
+        close(pfd[1]);
+        chk(k_net_poll_read((int64_t)closed_fd + 1, 0) == -1, "v071 poll_read POLLNVAL");
+
+        pthread_mutex_lock(&g_k_reactor.mu);
+        chk(k_reactor_ensure_fd_locked(1 << 29) == 0, "v071 reactor fd overflow guard");
+        pthread_mutex_unlock(&g_k_reactor.mu);
+
+        int64_t u1 = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        int64_t u2 = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        chk(u1 > 0 && u2 > 0, "v071 udp bind");
+        int32_t u2p = k_net_local_port(u2);
+        chk(k_net_sendto(u1, sl_of("ok"), sl_of("localhost"), u2p) == 2, "v071 udp sendto localhost");
+        k_net_close(u1);
+        k_net_close(u2);
+
+        /* Exercise k_os_lift_fd when fd 0 is closed */
+        pid_t cpid = fork();
+        if (cpid == 0) {
+            close(0);
+            const char argv_b[] = "/bin/echo\0hi\0";
+            sl_u8 av = { (uint8_t *)argv_b, (int64_t)sizeof(argv_b) - 1 };
+            sl_u8 emp = { (uint8_t *)"", 0 };
+            int64_t pr = k_os_proc_spawn_ex(av, emp, emp, 1, sl_of("in"), 1, 1);
+            int st = pr > 0 ? k_os_proc_wait(pr) : -1;
+            if (pr > 0) k_os_proc_close(pr);
+#if defined(K_COVERAGE_BUILD) && defined(__clang__)
+            __llvm_profile_write_file();
+#endif
+            _exit(st == 0 ? 0 : 1);
+        }
+        chk(cpid > 0, "v071 fork lift_fd");
+        int wst = 0;
+        while (waitpid(cpid, &wst, 0) < 0 && errno == EINTR) {}
+        chk(WIFEXITED(wst) && WEXITSTATUS(wst) == 0, "v071 lift_fd child ok");
+    }
+#else
+    /* 4. Windows exact clock_ns, proc_spawn_ex env override + double-NUL + large stdin + generation ABA */
+    {
+        int64_t t1 = k_os_clock_ns();
+        int64_t t2 = k_os_clock_ns();
+        chk(t1 > 0 && t2 >= t1, "v071 win clock_ns");
+
+        SetEnvironmentVariableA("K_V071_OVR", "old");
+        const char argv_b[] = "cmd.exe\0/c\0echo %K_V071_OVR%\0\0";
+        const char env_b[] = "K_V071_OVR=new\0";
+        uint8_t big_in[8192];
+        memset(big_in, 'a', sizeof big_in);
+        sl_u8 av = { (uint8_t *)argv_b, (int64_t)sizeof(argv_b) - 1 };
+        sl_u8 ev = { (uint8_t *)env_b, (int64_t)sizeof(env_b) - 1 };
+        sl_u8 emp = { (uint8_t *)"", 0 };
+        sl_u8 sin = { big_in, (int64_t)sizeof(big_in) };
+        int64_t pid = k_os_proc_spawn_ex(av, emp, ev, 1, sin, 1, 1);
+        chk(pid > 256, "v071 win proc gen id");
+        int32_t st = k_os_proc_wait(pid);
+        chk(st == 0, "v071 win proc wait 0");
+        TestBuf ob;
+        k_rref orr = tb_reset(&ob);
+        (void)k_os_proc_read_out(pid, orr, 64);
+        chk(ob.hdr.len >= 3 && memcmp(ob.buf, "new", 3) == 0, "v071 win env override");
+        k_os_proc_close(pid);
+        /* Stale handle rejected after close & double-close safe */
+        chk(k_os_proc_poll(pid, 0) == -1, "v071 win stale poll");
+        chk(k_os_proc_wait(pid) == -1, "v071 win stale wait");
+        chk(k_os_proc_kill(pid, 9) == 0, "v071 win stale kill");
+        chk(k_os_proc_read_out(pid, orr, 16) == -1, "v071 win stale read_out");
+        chk(k_os_proc_read_err(pid, orr, 16) == -1, "v071 win stale read_err");
+        k_os_proc_close(pid);
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -3778,6 +3960,7 @@ int main(int argc, char **argv) {
     test_runtime_reactor_and_net_edge_cov();
     test_runtime_v060_cov();
     test_runtime_v070_cov();
+    test_runtime_v071_cov();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

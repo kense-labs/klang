@@ -334,11 +334,15 @@ K_API K_NORETURN void k_stack_overflow(const void *at) {
     k_panic("data stack overflow");
 }
 
+K_API void k_stack_check_large(const void *at, uint64_t n) {
+    const k_region *r = k_find_region(at);
+    if (!r || n > r->usable - ((uintptr_t)at - (uintptr_t)r->base)) k_stack_overflow(at);
+}
+
 #ifdef __wasi__
 static void k_stack_check(const void *at, uint64_t n) {
     if (!n) return;
-    const k_region *r = k_find_region(at);
-    if (!r || n > r->usable - ((uintptr_t)at - (uintptr_t)r->base)) k_stack_overflow(at);
+    k_stack_check_large(at, n);
 }
 
 static void k_stack_check_array(const void *at, uint64_t count, uint64_t width, uint64_t prefix) {
@@ -832,7 +836,7 @@ K_API uint8_t *k_reserve_region(k_stack *stack) {
        run at full speed. A different 64-byte step per region within the
        smallest page breaks the match. */
     long colors = 4096 / 64;
-    size_t pad = (size_t)(i % colors) * 64;
+    size_t pad = ((size_t)(i % colors) * 64) % k_regions[i].usable;
     return k_regions[i].base + pad;
 }
 

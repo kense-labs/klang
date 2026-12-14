@@ -61,4 +61,7 @@ fn main() {
     assert(bd.slots.len == cap_before);
     assert(bd.get_or_insert(1, 0) == 10);
     assert(bd.slots.len == cap_before);
+    bd.reserve(0);
+    bd.reserve(-5);
+    assert(bd.slots.len >= 8);
 }

@@ -159,5 +159,14 @@ fn main() {
         assert(ldt_sec >= now - 86400 && ldt_sec <= now + 86400);
     }
 
+    // INT64_MIN overflow-free unix_to_utc & RFC 3339 leap second (:60)
+    let min_i64: i64 = -9223372036854775807 - 1;
+    let dt_min = time::unix_to_utc(min_i64);
+    assert(dt_min.hour <= 23 && dt_min.minute <= 59 && dt_min.second <= 59 && dt_min.weekday <= 6);
+    var leap_s: i64 = 0;
+    assert(time::parse_rfc3339("2016-12-31T23:59:60Z", leap_s));
+    assert(leap_s == 1483228799);
+    assert(!time::parse_rfc3339("2016-12-31T23:59:61Z", leap_s));
+
     print("ok");
 }

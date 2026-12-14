@@ -42,6 +42,8 @@ let MAX_WORK = 50000000;    // per DFA: its states' threads times its columns
 let MAX_INSTS = 10000;      // per program
 let MAX_PREFIX = 8;         // leading byte positions the prefix test considers
 let MAX_REPEAT = 1000;      // the largest count a {n,m} may give
+let MAX_DEPTH: i32 = 128;   // maximum group nesting depth
+let MAX_BACKTRACK_WORDS = 1048576; // 8 MB cap on capture backtrack visited bitset
 
 // --- the syntax tree ---------------------------------------------------------
 
@@ -192,6 +194,7 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     var fold = false;           // (?i): letters match either case
     var dot_nl = false;         // (?s): `.` matches a newline too
     var groups = 1;
+    var depth: i32 = 0;
 
     // Ends the compile at an error: aborts with the message where `aborts`
     // says so, and otherwise appends it to `err` and returns a regex that
@@ -309,6 +312,9 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     // flags `(?i:...)`, or a bare flag setting `(?i)`, which holds to the end
     // of the group around it.
     recursive fn group() -> i32 {
+        guard depth < MAX_DEPTH else { return fail("nesting too deep"); }
+        depth += 1;
+        defer { depth -= 1; }
         let outer_fold = fold;
         let outer_dot = dot_nl;
         var index = -1;
@@ -423,11 +429,11 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     }
 
     recursive fn parse_alt() -> i32 {
-        let first = parse_cat();
-        if more() && pattern[pos] == '|' {
+        var first = parse_cat();
+        while more() && pattern[pos] == '|' {
             pos++;
-            let second = parse_alt();
-            return add(Node.Alt { first: first, second: second });
+            let second = parse_cat();
+            first = add(Node.Alt { first: first, second: second });
         }
         return first;
     }
@@ -1107,6 +1113,12 @@ fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visit
     let sets = re.sets;
     let width = end - start + 1;
     let words = (prog.len * width + 63) / 64;
+    if words > MAX_BACKTRACK_WORDS {
+        fill(slots, -1);
+        slots[0] = start;
+        slots[1] = end;
+        return;
+    }
     if visited.len < words { visited.resize(words, 0); }
     fill(visited[..words], 0);
     var stack: Frame[>..<] = [];

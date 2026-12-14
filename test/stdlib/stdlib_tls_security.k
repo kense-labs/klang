@@ -563,6 +563,81 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     assert(!tls::x509_parse_full(c_bbb[..], xinfo, xsig, xpub, xser, xcn, xorg));
     // 7d. Duplicate BasicConstraints extension -> MUST fail!
     let bc_ok: u8[17] = [48, 15, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 5, 48, 3, 1, 1, 0xff];
+    // 7e. KeyUsage (2.5.29.15) & ExtendedKeyUsage (2.5.29.37), critical & duplicate/malformed checks.
+    let ku_crit_ca: u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 1, 0x06]; // keyCertSign+cRLSign
+    let ku_crit_leaf: u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 7, 0x80]; // digitalSignature
+    let ku_bad_unused: u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 8, 0x80];
+    let eku_srv: u8[21] = [48, 19, 6, 3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6, 1, 5, 5, 7, 3, 1];
+    let eku_cli: u8[21] = [48, 19, 6, 3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6, 1, 5, 5, 7, 3, 2];
+    let eku_any: u8[17] = [48, 15, 6, 3, 85, 29, 37, 4, 8, 48, 6, 6, 4, 85, 29, 37, 0];
+    let eku_bad: u8[14] = [48, 12, 6, 3, 85, 29, 37, 4, 5, 48, 3, 2, 1, 1];
+    var c_ku: u8[>..] = [];
+    make_cert_with_exts(ku_crit_ca[..], c_ku);
+    assert(tls::x509_parse_full(c_ku[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    assert(xinfo.has_ku && (xinfo.ku_bits & 0x04) != 0);
+    var ku_dup_ex: u8[>..] = [];
+    ku_dup_ex.append(ku_crit_ca[..]); ku_dup_ex.append(ku_crit_leaf[..]);
+    var c_kud: u8[>..] = []; make_cert_with_exts(ku_dup_ex[..], c_kud);
+    assert(!tls::x509_parse_full(c_kud[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    var c_kub: u8[>..] = []; make_cert_with_exts(ku_bad_unused[..], c_kub);
+    assert(!tls::x509_parse_full(c_kub[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    var c_es: u8[>..] = []; make_cert_with_exts(eku_srv[..], c_es);
+    assert(tls::x509_parse_full(c_es[..], xinfo, xsig, xpub, xser, xcn, xorg) && xinfo.has_eku && xinfo.eku_server && !xinfo.eku_client);
+    var c_ec: u8[>..] = []; make_cert_with_exts(eku_cli[..], c_ec);
+    assert(tls::x509_parse_full(c_ec[..], xinfo, xsig, xpub, xser, xcn, xorg) && xinfo.has_eku && !xinfo.eku_server && xinfo.eku_client);
+    var c_ea: u8[>..] = []; make_cert_with_exts(eku_any[..], c_ea);
+    assert(tls::x509_parse_full(c_ea[..], xinfo, xsig, xpub, xser, xcn, xorg) && xinfo.has_eku && xinfo.eku_server && xinfo.eku_client);
+    var eku_dup_ex: u8[>..] = []; eku_dup_ex.append(eku_srv[..]); eku_dup_ex.append(eku_cli[..]);
+    var c_ed: u8[>..] = []; make_cert_with_exts(eku_dup_ex[..], c_ed);
+    assert(!tls::x509_parse_full(c_ed[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    var c_eb: u8[>..] = []; make_cert_with_exts(eku_bad[..], c_eb);
+    assert(!tls::x509_parse_full(c_eb[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    // 7f. IPv6 literal parsing, IPv6 iPAddress SAN matching, and RFC 6066 §3 no-IP-in-SNI.
+    var ip6: u8[16] = [0; 16];
+    assert(tls::parse_ipv6_literal("::", ip6[..]) && ip6[0] == 0 && ip6[15] == 0);
+    assert(tls::parse_ipv6_literal("::1", ip6[..]) && ip6[15] == 1);
+    assert(tls::parse_ipv6_literal("2001:db8::1", ip6[..]) && ip6[0] == 0x20 && ip6[1] == 0x01 && ip6[15] == 1);
+    assert(tls::parse_ipv6_literal("1:2:3:4:5:6:7:8", ip6[..]) && ip6[1] == 1 && ip6[15] == 8);
+    assert(!tls::parse_ipv6_literal(":1", ip6[..]));
+    assert(!tls::parse_ipv6_literal("1:", ip6[..]));
+    assert(!tls::parse_ipv6_literal("1::2::3", ip6[..]));
+    assert(!tls::parse_ipv6_literal("1:2:3:4:5:6:7::8", ip6[..]));
+    assert(!tls::parse_ipv6_literal("1:2:3:4:5:6:7:8:9", ip6[..]));
+    assert(!tls::parse_ipv6_literal("12345::1", ip6[..]));
+    assert(!tls::parse_ipv6_literal("1:2:3", ip6[..]));
+    assert(!tls::parse_ipv6_literal("a", ip6[..]));
+    let san_ip6: u8[29] = [48, 27, 6, 3, 85, 29, 17, 4, 20, 48, 18, 0x87, 16,
+                           0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1];
+    var c_ip6: u8[>..] = []; make_cert_with_exts(san_ip6[..], c_ip6);
+    assert(tls::x509_parse_full(c_ip6[..], xinfo, xsig, xpub, xser, xcn, xorg));
+    assert(tls::x509_match_host(c_ip6[..], xinfo, "", "::1"));
+    assert(!tls::x509_match_host(c_ip6[..], xinfo, "", "::2"));
+    var ch_ip: u8[>..] = [];
+    var ch_dns: u8[>..] = [];
+    let r32: u8[32] = [7; 32];
+    assert(tls::build_client_hello("127.0.0.1", r32[..], r32[..], tls::CIPHER_AES_128_GCM_SHA256, ch_ip));
+    assert(tls::build_client_hello("::1", r32[..], r32[..], tls::CIPHER_AES_128_GCM_SHA256, ch_ip));
+    assert(tls::build_client_hello("example.com", r32[..], r32[..], tls::CIPHER_AES_128_GCM_SHA256, ch_dns));
+    assert(ch_ip.len / 2 < ch_dns.len);
+    // 7g. AES-128-GCM 2^24 record sequence limit (RFC 8446 §5.5).
+    var lim_tx = tls::Session { live: true, cipher: tls::CIPHER_AES_128_GCM_SHA256, seq: 16777216 };
+    var lim_wire: u8[>..] = [];
+    assert(!tls::protect_record(lim_tx, 23, "hi", lim_wire));
+    var lim_rx = tls::Session { live: true, cipher: tls::CIPHER_AES_128_GCM_SHA256, seq: 16777216 };
+    let fake_rec: u8[22] = [23, 3, 3, 0, 17, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+    assert(!tls::decrypt_record(lim_rx, fake_rec[..], 23, lim_wire));
+    // 7h. CA missing keyCertSign and leaf with wrong EKU rejected in x509_verify_* checks.
+    var ca_noks_ex: u8[>..] = [];
+    ca_noks_ex.append(bc_ok[..]); ca_noks_ex.append(ku_crit_leaf[..]);
+    var c_ca_noks: u8[>..] = []; make_cert_with_exts(ca_noks_ex[..], c_ca_noks);
+    var dummy_p: u8[>..] = []; var dummy_c: u8[>..] = []; var dummy_o: u8[>..] = [];
+    assert(!tls::x509_verify_signed_by_ca_at(c_es[..], c_ca_noks[..], 1750000000, dummy_p, dummy_c, dummy_o));
+    var clist_bad_eku: u8[>..] = [];
+    tls::put24(clist_bad_eku, c_ec.len); clist_bad_eku.append(c_ec[..]); tls::put16(clist_bad_eku, 0);
+    assert(!tls::x509_verify_tls_cert_list(clist_bad_eku[..], ca_der[..], "abc", 1750000000, dummy_p, dummy_c, dummy_o));
+    var clist_srv_for_cli: u8[>..] = [];
+    tls::put24(clist_srv_for_cli, c_es.len); clist_srv_for_cli.append(c_es[..]); tls::put16(clist_srv_for_cli, 0);
+    assert(!tls::x509_verify_tls_cert_list(clist_srv_for_cli[..], ca_der[..], "", 1750000000, dummy_p, dummy_c, dummy_o));
     var dup_bc: u8[>..] = [];
     dup_bc.append(bc_ok[..]); dup_bc.append(bc_ok[..]);
     var c_dbc: u8[>..] = [];
