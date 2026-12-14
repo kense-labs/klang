@@ -82,7 +82,7 @@ See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manua
 | **Cold Release Build (`-O3 --lto`, median)** | **`503 ms`** (`474–538 ms`) | `1,251 ms` (`1,227–1,291 ms`) | **`2.4×–2.6×` faster** |
 | **Toolchain Install Footprint** | **`8.61 MB`** | `1,818.4 MB` | **`211×` smaller** |
 | **Formal Verification** | **15 TLA+ specs** (16 TLC runs) + **103 Z3 SMT2** + **CBMC** | — | **0 errors**, **0 deadlocks**, **30/30 planted mutants killed** (`21/21` CBMC) |
-| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`34,816/34,816`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **`72/72` (`100%`)** spec citations · **`0.0112%`** exemptions |
+| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`35,209/35,209`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **`72/72` (`100%`)** spec citations · **`0.0111%`** exemptions |
 
 ## Why K
 
@@ -127,17 +127,17 @@ Evidence: [`verification/perf-v080`](https://github.com/kense-labs/klang/blob/ma
 
 ### Unified 4-OS Source Coverage Gate (Linux + macOS + Windows + WASI)
 
-Exact merged metrics from `v0.7.0` (`4926d88`, `Coverage (99% Gate)` workflow):
+Exact merged metrics from `v0.8.0` (`8a20ace`, `Coverage (99% Gate)` workflow):
 
 | Subsystem | Scope | Covered / Total Lines | Line Coverage | Notes |
 | :--- | :--- | ---: | ---: | :--- |
-| **`S1:compiler_core`** | Pure-C11 compiler host & JIT glue | 339 / 339 | **`100.00%`** | **0** missed lines |
+| **`S1:compiler_core`** | Pure-C11 compiler host & JIT glue | 343 / 343 | **`100.00%`** | **0** missed lines |
 | **`S2:tools_lsp_dap`** | Host I/O hooks & CLI/LSP/DAP bridge | 790 / 790 | **`100.00%`** | **0** missed lines |
-| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, TTY | 11,598 / 11,598 | **`100.00%`** | **0** missed lines across all 6 headers |
+| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, TTY | 11,786 / 11,786 | **`100.00%`** | **0** missed lines across all 6 headers |
 | **`S4:cordis`** | Optional pure-K microkernel extension | 3,506 / 3,506 | **`100.00%`** | **0** missed lines across all 12 modules |
-| **`S5:stdlib_k`** | Pure-K stdlib (`crypto`, `tls`, `net`, `time`, `term`, `json`, `os`, …) | 7,226 / 7,226 | **`100.00%`** | **27/27** files at **`100.00%`** |
+| **`S5:stdlib_k`** | Pure-K stdlib (`crypto`, `tls`, `net`, `time`, `term`, `json`, `os`, …) | 7,427 / 7,427 | **`100.00%`** | **27/27** files at **`100.00%`** |
 | **`S6:packages`** | Native `gfx`, `audio`, `ui`, `physics` packages | 11,357 / 11,357 | **`100.00%`** | **0** missed lines |
-| **Merged LLVM (`S1..S6`)** | **4-OS Union (76 tracked files)** | **34,816 / 34,816** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.0112%`** (`4/35,768`, `< 0.500%` cap) |
+| **Merged LLVM (`S1..S6`)** | **4-OS Union (76 tracked files)** | **35,209 / 35,209** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.0111%`** (`4/36,006`, `< 0.500%` cap) |
 | **`S7:vscode_js`** | VS Code extension (`node --test`) | — | **`100.00%`** | 5/5 JS files · 47/47 tests |
 | **`S8:scripts`** | Release, coverage, doc & install scripts | 2,412 / 2,412 | **`100.00%`** | 8/8 scripts at **`100.00%`** |
 | **Spec Citation Audit** | `docs/k_spec.md` normative sections | **72 / 72** | **`100.00%`** | **0** broken citations |
