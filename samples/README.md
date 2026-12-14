@@ -99,6 +99,7 @@ run as part of the test suite.
 | Sample | What it shows |
 |---|---|
 | [26_file_tree](26_file_tree.k) | A directory tree: the nodes are kept in a stdlib `slot_pool` and passed around as references. Each directory's entries are one run of 4-byte `in nodes.items` links in a stdlib `slice_pool`, and a run is grown in place or moved by `realloc_slice`. `rm -r` returns slots and runs to the pools, `mv` relinks, and the pools' counts show the reuse. |
+| [32_pool_worker_snapshots](32_pool_worker_snapshots.k) | Flat `slot_pool` and `slice_pool` snapshots (initialized items plus allocator metadata) copied into a `thread_spawn` worker, where the worker reconstructs independent root owners while the parent retains its own values and freelists. |
 
 ## The GPU
 

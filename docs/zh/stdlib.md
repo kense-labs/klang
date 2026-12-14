@@ -17,6 +17,8 @@
 - [term](#term)
 - [time](#time)
 - [net](#net)
+- [spsc](#spsc)
+- [mpmc](#mpmc)
 - [channel](#channel)
 - [tasks](#tasks)
 - [tensor](#tensor)
@@ -36,7 +38,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下包含二十九个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`term`、`time`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`hex`、`crypto`、`tls`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
+标准库在 `stdlib/` 下包含三十一个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`term`、`time`、`net`、`spsc`、`mpmc`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`hex`、`crypto`、`tls`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -947,7 +949,22 @@ async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: 
 
 由 `accept`、`accept_async`、`connect_tcp` 与 `connect_tcp_async` 返回的 TCP 连接默认启用 `TCP_NODELAY`，以避免连续小包写（如 TLS 记录）在 Linux 上触发 40 ms Delayed ACK 抖动；如需显式关闭可调用 `net::set_nodelay(fd, false)`。`net::recvfrom` 与 `net::recvfrom_async` 返回追加的字节数（`>= 0`，含空数据报 `0`），超时返回 `-2`，出错返回 `-1`。正整数句柄表示已打开的套接字或监听器（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`；`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`；`net::write_async` 将 `wait_writable_async` 与非阻塞 `write_some` 分块交替推进，确保同一 `task_scope` 中的并发收发任务不会因套接字缓冲区写满而死锁。在 POSIX 上，取消挂起中的异步套接字操作会通过私有 self-pipe 立即唤醒工作线程，自动关闭尚未交付给 K 的新建连接句柄，并保持调用方持有的套接字完好可用。在 WASI 上，套接字原语当前返回 `-1`/`false`。
 
-<a id="channel"></a>
+<a id="spsc"></a>
+## spsc
+
+```klang
+struct spsc::Ring { address: u64, capacity: i64 }
+
+fn spsc::open(capacity: i64) -> spsc::Ring
+fn spsc::try_send(q: spsc::Ring, value: i64) -> i32
+fn spsc::try_recv(q: spsc::Ring) -> i64, i32
+fn spsc::close(q: spsc::Ring)
+fn spsc::release(q: spsc::Ring)
+```
+
+面向原生 OS 线程的缓存行隔离（128 字节间距）、无等待单生产者/单消费者有界 `i64` 环形队列（`namespace spsc;`）。要求 Clang、GCC 或 MSVC 提供真正的原子操作，TinyCC 回退实现不适用。容量超出 `1..268435423` 或分配失败时返回零地址。`try_send` 返回 `1` 表示成功、`0` 表示队列已满、`-1` 表示已关闭或句柄无效；`try_recv` 返回 `(value, 1)` 表示成功、`(0, 0)` 表示空、`(0, -1)` 表示关闭并排空（仅在状态为 `1` 时读取 `value`）。仅生产者可调用 `try_send` 与 `close`，仅消费者可调用 `try_recv`。等待双方线程停止后仅调用一次 `release`。多生产者/多消费者请使用 `mpmc`，可取消异步任务请使用 `channel`。
+
+<a id="mpmc"></a>
 ## mpmc
 
 ```k
@@ -962,6 +979,7 @@ fn mpmc::release(q: mpmc::Ring)
 
 任意线程均可关闭，可重复关闭，关闭可能自旋等待当前持有者发布。容量小于 32 时共享一个状态字。容量从 32 起使用独立的生产端和消费端互斥标记，允许读写双方同时访问不同槽位。两种布局除槽位外分别分配 136 和 384 字节，含对齐空间。较大队列遇到满或空时，在释放本端标记后最多探测时钟 128 次。同类线程竞争时一次调用最多探测时钟 1024 次，测得已过 12 微秒就提前结束。轮询会占用 CPU，不保证公平性。句柄副本共享原始地址，不可修改。等待全部线程退出后仅释放一次，释放后所有副本失效。可取消任务请用 channel。
 
+<a id="channel"></a>
 ## channel
 
 基于引用计数运行时队列与 ABI v1 外部完成任务实现的有界 FIFO 异步背压通道（`namespace channel;`，零后台线程，支持即时取消、级联唤醒与跨 OS 线程安全）：

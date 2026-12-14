@@ -9,7 +9,6 @@ static jmp_buf k_jit_jump;
 static int k_jit_status;
 static const char *k_jit_resource_dir;
 static KlangJitBacktraceHook k_jit_bt_hook;
-static void k_jit_exit(int code);
 static void k_jit_on_error(void);
 
 #define K_SEPARATE_RUNTIME 1
@@ -18,12 +17,13 @@ static void k_jit_on_error(void);
 #define K_HOSTED_JIT 1
 #define K_JIT_RESOURCE_DIR k_jit_resource_dir
 #include "runtime/runtime.h"
+static K_NORETURN void k_jit_exit(int code);
 #include "runtime/runtime_impl.h"
 #include "runtime/runtime_threads.h"
 #include "runtime/runtime_ext.h"
 #include "runtime/runtime_os.h"
 
-static void k_jit_exit(int code) {
+static K_NORETURN void k_jit_exit(int code) {
     k_jit_status = code;
     longjmp(k_jit_jump, 1);
 }

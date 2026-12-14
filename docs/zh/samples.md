@@ -101,6 +101,7 @@
 | 示例 | 演示内容 |
 |---|---|
 | [26_file_tree](../../samples/26_file_tree.k) | 目录树：节点保存在标准库 `slot_pool` 中并以引用形式传递。每个目录的条目是标准库 `slice_pool` 中的一段连续 4 字节 `in nodes.items` 链接，可通过 `realloc_slice` 原地扩展或迁移。`rm -r` 将槽位和片段归还给池，`mv` 重新建立链接，池计数直观展示了复用情况。 |
+| [32_pool_worker_snapshots](../../samples/32_pool_worker_snapshots.k) | 将扁平的 `slot_pool` 与 `slice_pool` 快照（含已初始化元素与分配器元数据）复制传入 `thread_spawn` 工作线程，工作线程在独立数据栈中重建根所有者并复用空闲槽位，而父线程保留原有数据与空闲链表。 |
 
 <a id="the-gpu"></a>
 ## GPU

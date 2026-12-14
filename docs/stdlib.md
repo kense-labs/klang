@@ -16,6 +16,8 @@
 - [term](#term)
 - [time](#time)
 - [net](#net)
+- [spsc](#spsc)
+- [mpmc](#mpmc)
 - [channel](#channel)
 - [tasks](#tasks)
 - [tensor](#tensor)
@@ -35,8 +37,8 @@
 
 </details>
 
-The standard library has twenty-nine modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `term`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+The standard library has thirty-one modules under `stdlib/`: `std`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `term`, `time`, `net`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
 `base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
@@ -1561,6 +1563,20 @@ connected socket not yet delivered to K, and leaves caller-owned sockets healthy
 Low-level linear handles `net::AcceptTask`, `net::ConnectTask`, and
 `net::NetPollTask` (with `*_open` / `*_discard`) are available when explicit
 ownership is needed. On WASI, socket primitives currently return `-1`/`false`.
+
+## spsc
+
+```klang
+struct spsc::Ring { address: u64, capacity: i64 }
+
+fn spsc::open(capacity: i64) -> spsc::Ring
+fn spsc::try_send(q: spsc::Ring, value: i64) -> i32
+fn spsc::try_recv(q: spsc::Ring) -> i64, i32
+fn spsc::close(q: spsc::Ring)
+fn spsc::release(q: spsc::Ring)
+```
+
+A cache-line-padded, wait-free single-producer / single-consumer bounded `i64` ring for native OS threads (`namespace spsc;`). Requires real atomic operations (Clang, GCC, or MSVC); TinyCC's fallback is unsuitable. Capacities outside `1..268435423` or failed allocation return a zero `address`. `try_send` returns `1` on success, `0` when full, and `-1` when closed or invalid; `try_recv` returns `(value, 1)` on success, `(0, 0)` when empty, and `(0, -1)` when closed and drained (only read `value` when status is `1`). Only the producer may call `try_send` and `close`; only the consumer may call `try_recv`. Release the handle exactly once after both threads stop. For multi-producer/multi-consumer rings use `mpmc`; for cancellable async tasks use `channel`.
 
 ## mpmc
 

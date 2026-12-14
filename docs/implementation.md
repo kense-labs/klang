@@ -63,8 +63,9 @@ specialization parameters alone proves that two arrays cannot alias.
 
 ## 1. Pipeline
 
-`main.cpp` runs the phases in this order; each is one or more headers in a
-single translation unit, included in the order the driver lists them.
+> **Self-hosted pure-K source mapping:** The compiler is now **100% pure K** under `src/k/compiler/` (with zero C++ anywhere in the repository), bootstrapped from `bootstrap/k_selfhost.{c,h}` and driven by `src/k/cli_main.k` + `src/k_main.c`. The historical `.h`/`.cpp` names referenced in the detailed design notes below map 1:1 to their pure-K counterparts: `main.cpp` → `src/k/cli_main.k`, `lexer.h`/`parser.h`/`program.h`/`resolve.h` → `src/k/compiler/{lexer,parser,program,resolve}.k`, `typecheck*.h` → `src/k/compiler/tc_*.k`, `optimize*.h` → `src/k/compiler/opt.k`, `bce.h` → `src/k/compiler/bce.k`, `codegen*.h` → `src/k/compiler/cg_*.k`, `lsp_*.h` → `src/k/compiler/lsp_*.k`, and `jit.h` → `src/k/jit.k` + `src/jit_runtime.c`.
+
+The driver (`src/k/cli_main.k`, historically `main.cpp`) runs the phases in this order:
 
 | Phase | Where | Consumes | Produces |
 |---|---|---|---|

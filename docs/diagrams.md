@@ -24,11 +24,11 @@ Bounds checks proven safe from control flow, slice ranges, or typed index contra
 
 Single-threaded `async fn` tasks compile to explicit state-machine task frames (`runtime_tasks.h`) governed by lexical task scopes with deterministic cancellation and cleanup. Multi-core parallelism uses isolated native worker threads (`runtime_threads.h`), each owning its own data stack and exchanging moved values through typed queues. See [Async functions and decorators](design/async_and_decorators.md) and [Reference § Workers](reference.md).
 
-### Performance & memory profile
+### Performance & footprint vs Extreme Rust (`v0.6.0`)
 
-[![Performance and memory profile across 16 large benchmarks comparing K against idiomatic C++, expert C++, and safe Rust.](diagrams/svg/benchmark-architecture.svg)](diagrams/svg/benchmark-architecture.svg)
+[![Performance, peak RSS, binary size, and cold build profile of K v0.6.0 versus Extreme Rust.](diagrams/svg/benchmark-architecture.svg)](diagrams/svg/benchmark-architecture.svg)
 
-Across the 16 large benchmark workloads, compact inline representation and `checkfree` loops give K geometric-mean speedups of **3.51x / 3.54x** over idiomatic C++, **1.24x / 1.26x** over expert C++, and **1.13x / 1.19x** over safe Rust while lowering peak memory by **1.25x–1.95x**. See [Benchmark summary](../bench/summary.md) and [October 2026 report](../bench/summary.md).
+Across the 20-size paired harness against Extreme Rust (`rustc 1.98.1`, `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native`), K `v0.6.0` achieves **`1.225×`** overall speedup (`1.111×` matched score, **`1.851×`** idiomatic score; `20/20` faster under `--first k`, `19/20` faster and `0/20` statistically slower under `--first rust`), **7.2× smaller** median binaries (`55.0 KB` vs `398.7 KB`), **2.5× faster** cold `-O3 --lto` builds (`503 ms` vs `1,251 ms`), and lower peak RSS on **20/20** workloads (up to **2.61× less RAM**). See [`verification/perf-v060/README.md`](../verification/perf-v060/README.md) and the [3-platform report](../verification/platforms/pure-k-e2e/README.md).
 
 ---
 
@@ -72,7 +72,7 @@ Lowers specialized `FnSpec` bodies into portable C layouts and state machines ac
 
 [![Target runtime primitives: data stacks, task frames, and native worker queues.](diagrams/svg/target-runtime.svg)](diagrams/svg/target-runtime.svg)
 
-The minimal C runtime provides data-stack storage (`runtime_impl.h`), task frames (`runtime_tasks.h`), and worker queues (`runtime_threads.h`). See [Runtime implementation](implementation.md#7-the-runtime).
+The minimal C runtime provides data-stack storage (`runtime_impl.h`), task frames (`runtime_tasks.h`), worker queues (`runtime_threads.h`), and the shared `kqueue`/`epoll` OS event-loop reactor (`runtime_os.h`). See [Runtime implementation](implementation.md#7-the-runtime).
 
 ### WebAssembly target
 

@@ -1,13 +1,6 @@
 # K architecture
 
-The Cordis microkernel is the organizing principle for K. The compiler owns
-language semantics and checks resource contracts. A shared component kernel
-lets each project choose the services required by its target. The current
-compiler already has a C backend, checked references, address-stable data
-stacks, isolated workers, and two execution paths. The language server hosts
-the first Cordis diagnostics service. An independent native host exercises
-the same lifecycle with linked and dynamically loaded implementations of a
-value service.
+K is a **100% pure-K self-hosted** systems language (`src/k/`, zero C++ across the repository). The compiler owns language semantics and checks resource contracts, driving native C11 builds, experimental Apple Silicon AArch64 Mach-O native builds, WASI WebAssembly modules, and in-process TinyCC JIT. [Cordis](design/cordis_microkernel.md) is an optional **100% pure-K** microkernel extension (`extensions/cordis/`, strictly decoupled from default builds via `K_ENABLE_CORDIS=OFF`) that lets hosted projects compose versioned native providers from verified lockfiles.
 [Compiler implementation](implementation.md) ·
 [Cordis diagnostics](design/cordis_microkernel.md#native-diagnostics-in-the-language-server)
 
@@ -26,7 +19,7 @@ bounded contexts and context map of domain-driven design. [DDD Reference](https:
 | Language semantics | Name resolution, types, lifetimes, and checked specializations | The compiler passes operate on one program's `Ast`. The AST and its derived nodes live for that analysis or build. |
 | Build and execution | Generated C, toolchains, link inputs, caches, and process execution | The driver selects the build or JIT path. The native builder takes explicit options and materializes the artifacts for that path. |
 | Editor workspace | Open buffers, analysis invalidation, cancellation, and published diagnostics | An editor buffer overlays disk text through `SourceProvider`. Each analysis uses offline package resolution and derives its indexes from the program that was checked. |
-| Component lifecycle | Explicit selection, activation, replacement, and cleanup of a native provider | `cordis::Service` checks the provider ABI, starts a candidate before publication, and keeps the selected generation alive through each request. The service adapter owns the request data and ABI-specific checks. |
+| Component lifecycle | Explicit selection, activation, replacement, and cleanup of an optional native provider | The pure-K Cordis host (`extensions/cordis/src/k/cordis_host.k`) checks the provider ABI, starts a candidate before publication, and keeps the selected generation alive through each request. The service adapter owns the request data and ABI-specific checks. |
 
 The CLI and the workspace both call the program loader. The loader asks
 package resolution for roots and uses the parser to read source. It has no
@@ -34,8 +27,7 @@ dependency on building native artifacts. The CLI selects package fetch mode
 per invocation and passes its offline choice to the native builder. The
 workspace selects offline mode per analysis, including when embedded in a
 process that also runs CLI commands. An import that needs an uncached package
-reports a diagnostic at the import. These boundaries work with the current
-single C++ translation unit for the compiler passes.
+reports a diagnostic at the import. All compiler passes are implemented in pure K under `src/k/compiler/` (bootstrapped through a pure-C11 seed in `bootstrap/k_selfhost.{c,h}` with a 3-stage byte-for-byte fixed point).
 
 ## Start with the resource
 

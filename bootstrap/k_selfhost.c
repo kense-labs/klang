@@ -2043,6 +2043,7 @@ static void k_fault_uninstall(void) {
 }
 
 /* Whether this is the first call of k_end; and where the later ones wait. */
+#ifndef K_HOSTED_JIT
 static int k_end_first(void) {
     static volatile LONG ended;
     return !InterlockedExchange(&ended, 1);
@@ -2050,6 +2051,7 @@ static int k_end_first(void) {
 static K_NORETURN void k_park(void) {
     for (;;) Sleep(INFINITE);
 }
+#endif
 
 #elif defined(__wasi__)
 
@@ -2251,6 +2253,7 @@ static void k_fault_uninstall(void) {
 
 /* Whether this is the first call of k_end; and where the later ones wait.
    TinyCC names the memory orders in its stdatomic.h alone. */
+#ifndef K_HOSTED_JIT
 #ifndef __ATOMIC_SEQ_CST
 #define __ATOMIC_SEQ_CST 5
 #endif
@@ -2261,6 +2264,7 @@ static int k_end_first(void) {
 static K_NORETURN void k_park(void) {
     for (;;) pause();
 }
+#endif
 
 #endif
 
