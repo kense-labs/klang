@@ -1,0 +1,2049 @@
+/* KUI Landing Page — Affect UI–Aligned Clean, Minimal, Spacious Architecture
+ * Supports Dark & Light themes, accent presets, zero little-bot, preserving KUI CAD entrance animation. */
+
+.kui-cover-page {
+  --af-card: #fafafa;
+  --af-card-hover: #f4f4f5;
+  --af-stage: #ffffff;
+  --af-border: rgb(0 0 0 / 0.085);
+  --af-border-strong: rgb(0 0 0 / 0.16);
+  --af-soft-bg: rgb(0 0 0 / 0.035);
+  --af-shadow: 0 22px 54px -26px rgb(0 0 0 / 0.12);
+  --af-inv-bg: #111113;
+  --af-inv-ink: #f4f4f5;
+  --af-inv-muted: #a1a1aa;
+  --af-inv-tile: rgb(255 255 255 / 0.07);
+  --af-inv-border: rgb(255 255 255 / 0.12);
+
+  background: var(--bg);
+  color: var(--ink);
+  overflow-x: clip;
+}
+
+html[data-theme="dark"] .kui-cover-page {
+  --af-card: #0c0c0e;
+  --af-card-hover: #131316;
+  --af-stage: #050506;
+  --af-border: rgb(255 255 255 / 0.085);
+  --af-border-strong: rgb(255 255 255 / 0.17);
+  --af-soft-bg: rgb(255 255 255 / 0.045);
+  --af-shadow: 0 28px 68px -24px rgb(0 0 0 / 0.72);
+  --af-inv-bg: #ffffff;
+  --af-inv-ink: #09090b;
+  --af-inv-muted: #52525b;
+  --af-inv-tile: #f4f4f5;
+  --af-inv-border: rgb(0 0 0 / 0.08);
+}
+
+.kui-cover-page .bounds {
+  width: min(calc(100% - 4rem), 74.5rem);
+  margin-inline: auto;
+}
+
+.kui-cover-page .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.kui-cover-page .icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  vertical-align: middle;
+  line-height: 0;
+}
+
+.kui-cover-page .icon svg {
+  display: block;
+}
+
+.kui-cover-page .copy-mark {
+  display: inline-grid;
+  place-items: center;
+}
+
+.kui-cover-page .copy-mark .icon {
+  grid-area: 1 / 1;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.kui-cover-page .copy-mark .icon-check,
+.kui-cover-page [data-copied] .copy-mark .icon-copy {
+  opacity: 0;
+  transform: scale(0.82);
+}
+
+.kui-cover-page [data-copied] .copy-mark .icon-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.kui-cover-page .af-section {
+  padding-block: clamp(4.25rem, 7.5vw, 6.5rem);
+}
+
+/* =========================================================================
+ * 1. Grand Centered Minimal Hero (matching affectui.com lp-hero2)
+ * ========================================================================= */
+
+.kui-cover-page .af-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: clamp(36rem, calc(86svh - 3.5rem), 49rem);
+  padding: clamp(4.5rem, 9vh, 7.5rem) 1.5rem clamp(2.5rem, 5vh, 3.75rem);
+  overflow: clip;
+  background: var(--bg);
+}
+
+.kui-cover-page .af-hero-flank {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-54%);
+  width: 390px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.24;
+  transition: opacity 320ms ease;
+}
+
+html[data-theme="light"] .kui-cover-page .af-hero-flank {
+  opacity: 0.34;
+}
+
+.kui-cover-page .af-hero-flank--left {
+  left: max(-180px, calc(50% - 920px));
+  mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.15) 0%, #000 35%, transparent 94%);
+  -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.15) 0%, #000 35%, transparent 94%);
+}
+
+.kui-cover-page .af-hero-flank--right {
+  right: max(-180px, calc(50% - 920px));
+  mask-image: linear-gradient(270deg, rgb(0 0 0 / 0.15) 0%, #000 35%, transparent 94%);
+  -webkit-mask-image: linear-gradient(270deg, rgb(0 0 0 / 0.15) 0%, #000 35%, transparent 94%);
+}
+
+.kui-cover-page .af-flank-card {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 16px;
+  border: 1px solid var(--af-border);
+  background-color: var(--af-card);
+  background-size: cover;
+  background-position: center;
+  box-shadow: var(--af-shadow);
+}
+
+html[data-theme="dark"] .kui-cover-page[data-locale="zh"] .af-flank-card--a { background-image: url("/assets/previews/cover-approval-card-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="zh"] .af-flank-card--a { background-image: url("/assets/previews/cover-approval-card-zh-light.jpg"); }
+html[data-theme="dark"] .kui-cover-page[data-locale="zh"] .af-flank-card--b { background-image: url("/assets/previews/cover-agent-graph-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="zh"] .af-flank-card--b { background-image: url("/assets/previews/cover-agent-graph-zh-light.jpg"); }
+html[data-theme="dark"] .kui-cover-page[data-locale="zh"] .af-flank-card--c { background-image: url("/assets/previews/cover-cost-waterfall-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="zh"] .af-flank-card--c { background-image: url("/assets/previews/cover-cost-waterfall-zh-light.jpg"); }
+html[data-theme="dark"] .kui-cover-page[data-locale="zh"] .af-flank-card--d { background-image: url("/assets/previews/cover-glow-keyboard-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="zh"] .af-flank-card--d { background-image: url("/assets/previews/cover-glow-keyboard-zh-light.jpg"); }
+
+html[data-theme="dark"] .kui-cover-page[data-locale="en"] .af-flank-card--a { background-image: url("/assets/previews/cover-approval-card-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="en"] .af-flank-card--a { background-image: url("/assets/previews/cover-approval-card-en-light.jpg"); }
+html[data-theme="dark"] .kui-cover-page[data-locale="en"] .af-flank-card--b { background-image: url("/assets/previews/cover-agent-graph-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="en"] .af-flank-card--b { background-image: url("/assets/previews/cover-agent-graph-en-light.jpg"); }
+html[data-theme="dark"] .kui-cover-page[data-locale="en"] .af-flank-card--c { background-image: url("/assets/previews/cover-cost-waterfall-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="en"] .af-flank-card--c { background-image: url("/assets/previews/cover-cost-waterfall-en-light.jpg"); }
+html[data-theme="dark"] .kui-cover-page[data-locale="en"] .af-flank-card--d { background-image: url("/assets/previews/cover-glow-keyboard-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page[data-locale="en"] .af-flank-card--d { background-image: url("/assets/previews/cover-glow-keyboard-en-light.jpg"); }
+
+@media (max-width: 1180px) {
+  .kui-cover-page .af-hero-flank {
+    display: none;
+  }
+}
+
+.kui-cover-page .af-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(100%, 46rem);
+  margin: auto 0;
+}
+
+.kui-cover-page .af-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.8rem 0.3rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid var(--af-border);
+  background: var(--af-card);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.kui-cover-page .af-hero-pill:hover {
+  border-color: var(--af-border-strong);
+  color: var(--ink);
+  background: var(--af-card-hover);
+  opacity: 1;
+}
+
+.kui-cover-page .af-hero-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+  background: var(--af-soft-bg);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 550;
+}
+
+.kui-cover-page .af-hero-title {
+  margin: 1.6rem 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.65rem, 5vw, 4rem);
+  font-weight: 500;
+  line-height: 1.07;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.kui-cover-page .af-hero-lead {
+  margin: 1.35rem 0 0;
+  max-width: 34rem;
+  color: var(--text-secondary);
+  font-size: clamp(0.98rem, 1.25vw, 1.12rem);
+  line-height: 1.62;
+  text-wrap: balance;
+}
+
+.kui-cover-page .af-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 2.15rem;
+}
+
+.kui-cover-page .af-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 520;
+  line-height: 1;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 160ms ease;
+}
+
+.kui-cover-page .af-btn:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.kui-cover-page .af-btn:active {
+  transform: translateY(0);
+}
+
+.kui-cover-page .af-btn--primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.kui-cover-page .af-btn--primary:hover {
+  opacity: 0.9;
+}
+
+.kui-cover-page .af-btn--ghost {
+  background: var(--af-card);
+  color: var(--ink);
+  border-color: var(--af-border);
+}
+
+.kui-cover-page .af-btn--ghost:hover {
+  background: var(--af-card-hover);
+  border-color: var(--af-border-strong);
+}
+
+.kui-cover-page .af-hero-strip {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 56rem);
+  margin-top: clamp(3rem, 7vh, 5.2rem);
+  text-align: center;
+}
+
+.kui-cover-page .af-hero-strip-label {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+
+.kui-cover-page .af-hero-strip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem 2.4rem;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  opacity: 0.72;
+}
+
+/* =========================================================================
+ * Split Editorial Section Header (shared across Sections 2, 4, 6)
+ * ========================================================================= */
+
+.kui-cover-page .af-split-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem 3rem;
+  margin-bottom: clamp(2.25rem, 4vw, 3.25rem);
+}
+
+.kui-cover-page .af-split-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.95rem, 3.2vw, 2.75rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-split-copy {
+  margin: 0;
+  max-width: 24.5rem;
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+
+/* =========================================================================
+ * 2. Category-Tabbed Live Component Showcase (matching lp-section--library)
+ * ========================================================================= */
+
+.kui-cover-page .af-lib-layout {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.kui-cover-page .af-cat-rail {
+  position: sticky;
+  top: 5.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.kui-cover-page .af-cat-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.62rem 0.82rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 0.875rem/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.kui-cover-page .af-cat-btn:hover {
+  color: var(--ink);
+  background: var(--af-soft-bg);
+}
+
+.kui-cover-page .af-cat-btn.is-active,
+.kui-cover-page .af-cat-btn[aria-selected="true"] {
+  color: var(--ink);
+  background: var(--af-card-hover);
+}
+
+.kui-cover-page .af-cat-btn .icon {
+  opacity: 0.72;
+}
+
+.kui-cover-page .af-cat-btn.is-active .icon,
+.kui-cover-page .af-cat-btn[aria-selected="true"] .icon {
+  opacity: 1;
+}
+
+.kui-cover-page .af-cat-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kui-cover-page .af-cat-count {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.kui-cover-page .af-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.kui-cover-page .af-card-grid[hidden] {
+  display: none;
+}
+
+.kui-cover-page .af-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 16px;
+  border: 1px solid var(--af-border);
+  background: var(--af-card);
+  overflow: hidden;
+  transition: border-color 180ms ease, transform 200ms ease, background-color 180ms ease;
+}
+
+.kui-cover-page .af-card:hover {
+  border-color: var(--af-border-strong);
+  transform: translateY(-2px);
+}
+
+.kui-cover-page .af-card-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--af-stage);
+  overflow: hidden;
+  border-bottom: 1px solid var(--af-border);
+}
+
+.kui-cover-page .af-thumb-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kui-cover-page .af-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.95rem 1.1rem;
+}
+
+.kui-cover-page .af-card-copytext {
+  min-width: 0;
+}
+
+.kui-cover-page .af-card-title {
+  display: inline-block;
+  color: var(--ink);
+  font-size: 0.94rem;
+  font-weight: 530;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.kui-cover-page .af-card-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.kui-cover-page .af-card-title:focus-visible {
+  outline: none;
+}
+
+.kui-cover-page .af-card:has(.af-card-title:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.kui-cover-page .af-card-desc {
+  margin: 0.22rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kui-cover-page .af-card-copy {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--af-border) !important;
+  background: var(--bg) !important;
+  color: var(--text-secondary) !important;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.kui-cover-page .af-card-copy:hover {
+  color: var(--ink) !important;
+  border-color: var(--af-border-strong) !important;
+  background: var(--af-card-hover) !important;
+}
+
+.kui-cover-page .af-lib-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.35rem;
+}
+
+.kui-cover-page .af-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.kui-cover-page .af-text-link:hover {
+  color: var(--ink);
+  opacity: 1;
+}
+
+/* =========================================================================
+ * 3. Interactive Horizontal Spotlight Strip (matching affectui.com rcards)
+ * ========================================================================= */
+
+.kui-cover-page .af-rcards {
+  display: flex;
+  gap: 0.85rem;
+  height: 416px;
+}
+
+.kui-cover-page .af-rcard {
+  position: relative;
+  flex: 0 0 78px;
+  min-width: 78px;
+  border-radius: 20px;
+  border: 1px solid var(--af-border);
+  background: var(--af-card);
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  transition:
+    flex-grow 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.kui-cover-page .af-rcard:hover {
+  border-color: var(--af-border-strong);
+}
+
+.kui-cover-page .af-rcard:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.kui-cover-page .af-rcard.is-active {
+  flex: 1 1 auto;
+  cursor: default;
+  background: radial-gradient(110% 90% at 82% 18%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 64%), var(--af-card);
+}
+
+.kui-cover-page .af-rcard-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 260ms ease, transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 2rem 2.25rem;
+}
+
+.kui-cover-page .af-rcard.is-active .af-rcard-art {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.kui-cover-page .af-art-frame,
+.kui-cover-page .af-art-terminal,
+.kui-cover-page .af-art-proof {
+  width: min(420px, 56%);
+  border-radius: 14px;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  padding: 1.15rem 1.25rem;
+  box-shadow: var(--af-shadow);
+}
+
+.kui-cover-page .af-art-chip {
+  display: inline-block;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--af-border);
+  font: 500 0.72rem/1 var(--mono);
+  color: var(--text-secondary);
+}
+
+.kui-cover-page .af-art-bars {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: end;
+  gap: 0.5rem;
+  height: 74px;
+  margin-top: 1.1rem;
+}
+
+.kui-cover-page .af-art-bars span {
+  border-radius: 6px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 28%, transparent), color-mix(in srgb, var(--ink) 6%, transparent));
+}
+
+.kui-cover-page .af-art-bars span:nth-child(1) { height: 42%; }
+.kui-cover-page .af-art-bars span:nth-child(2) { height: 74%; }
+.kui-cover-page .af-art-bars span:nth-child(3) { height: 96%; background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 18%, transparent)); }
+.kui-cover-page .af-art-bars span:nth-child(4) { height: 64%; }
+.kui-cover-page .af-art-bars span:nth-child(5) { height: 82%; }
+
+.kui-cover-page .af-art-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+}
+
+.kui-cover-page .af-art-grid i {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--af-soft-bg);
+}
+
+.kui-cover-page .af-art-dots {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 0.9rem;
+}
+
+.kui-cover-page .af-art-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--af-border-strong);
+}
+
+.kui-cover-page .af-art-terminal code {
+  display: block;
+  font: 450 0.78rem/1.8 var(--mono);
+  color: var(--text-secondary);
+}
+
+.kui-cover-page .af-art-ok {
+  color: var(--ink);
+}
+
+.kui-cover-page .af-proof-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--af-border);
+  font: 500 0.78rem/1.2 var(--mono);
+  color: var(--text-secondary);
+}
+
+.kui-cover-page .af-proof-row:last-child {
+  border-bottom: 0;
+}
+
+.kui-cover-page .af-proof-row b {
+  font-weight: 600;
+  color: var(--ink);
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--af-soft-bg);
+  font-size: 0.68rem;
+}
+
+.kui-cover-page .af-rcard-expanded {
+  position: relative;
+  z-index: 2;
+  max-width: 34rem;
+  padding: 2.25rem 2.5rem;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 220ms ease, transform 300ms ease;
+}
+
+.kui-cover-page .af-rcard.is-active .af-rcard-expanded {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition-delay: 110ms;
+}
+
+.kui-cover-page .af-rcard-kicker {
+  display: inline-block;
+  margin-bottom: 0.7rem;
+  font: 500 0.75rem/1 var(--mono);
+  color: var(--muted);
+}
+
+.kui-cover-page .af-rcard-expanded h3 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2vw, 1.8rem);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-rcard-expanded p {
+  margin: 0.85rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.kui-cover-page .af-rcard-collapsed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.35rem 0 1.75rem;
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.kui-cover-page .af-rcard.is-active .af-rcard-collapsed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.kui-cover-page .af-rcard-plus {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+
+.kui-cover-page .af-rcard:not(.is-active):hover .af-rcard-plus {
+  transform: scale(1.06);
+  border-color: var(--af-border-strong);
+}
+
+.kui-cover-page .af-rcard-vlabel {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font: 500 0.78rem/1 var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* =========================================================================
+ * 4. Complete Screens Live Interactive Stage (matching lp-screens)
+ * ========================================================================= */
+
+.kui-cover-page .af-screens-layout {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  gap: 1.75rem;
+  align-items: start;
+}
+
+.kui-cover-page .af-screen-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.kui-cover-page .live-tab-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cover-tab-w, 0);
+  height: var(--cover-tab-h, 0);
+  border-radius: 10px;
+  background: var(--af-card-hover);
+  border: 1px solid var(--af-border);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(var(--cover-tab-x, 0), var(--cover-tab-y, 0), 0);
+  will-change: transform, width, height;
+}
+
+.kui-cover-page .live-tabs[data-indicator-animate] .live-tab-indicator {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kui-cover-page .live-tabs[data-indicator-ready] .live-tab-indicator {
+  opacity: 1;
+}
+
+.kui-cover-page .af-screen-tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 0.65rem;
+  min-height: 40px;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 0.875rem/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.kui-cover-page .af-screen-tab:hover {
+  color: var(--ink);
+}
+
+.kui-cover-page .af-screen-tab[aria-pressed="true"] {
+  color: var(--ink);
+}
+
+.kui-cover-page .af-screen-tab .icon {
+  opacity: 0.72;
+}
+
+.kui-cover-page .af-screen-tab[aria-pressed="true"] .icon {
+  opacity: 1;
+}
+
+.kui-cover-page .af-screen-stage {
+  overflow: clip;
+  border-radius: 18px;
+  border: 1px solid var(--af-border);
+  background: #f8f8fa;
+  box-shadow: var(--af-shadow);
+}
+
+html[data-theme="dark"] .kui-cover-page .af-screen-stage {
+  background: #0c0c0e;
+}
+
+.kui-cover-page .af-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--af-border);
+  background: var(--af-card);
+}
+
+.kui-cover-page .af-stage-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.kui-cover-page .af-stage-name {
+  font-size: 0.84rem;
+  font-weight: 540;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kui-cover-page .af-stage-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: none;
+}
+
+.kui-cover-page .af-stage-cli {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  min-height: 30px !important;
+  padding: 0 0.7rem !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--af-border) !important;
+  background: var(--bg) !important;
+  color: var(--text-secondary) !important;
+  font: 450 0.74rem/1 var(--mono) !important;
+  cursor: pointer;
+}
+
+.kui-cover-page .af-stage-cli:hover {
+  color: var(--ink) !important;
+  border-color: var(--af-border-strong) !important;
+}
+
+.kui-cover-page .af-stage-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.kui-cover-page .af-stage-open:hover {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.kui-cover-page .live-frame {
+  position: relative;
+  padding: 0;
+  background: transparent;
+}
+
+.kui-cover-page .live-poster {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-position: top center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  transition: opacity 150ms ease-out, visibility 0s linear 150ms;
+}
+
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="mission-control"] .live-poster { background-image: url("/assets/previews/cover-mission-control-zh-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="mission-control"] .live-poster { background-image: url("/assets/previews/cover-mission-control-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="agent-graph"] .live-poster { background-image: url("/assets/previews/cover-agent-graph-zh-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="agent-graph"] .live-poster { background-image: url("/assets/previews/cover-agent-graph-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="approval-card"] .live-poster { background-image: url("/assets/previews/cover-approval-card-zh-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="approval-card"] .live-poster { background-image: url("/assets/previews/cover-approval-card-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="cost-waterfall"] .live-poster { background-image: url("/assets/previews/cover-cost-waterfall-zh-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="cost-waterfall"] .live-poster { background-image: url("/assets/previews/cover-cost-waterfall-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="glow-keyboard"] .live-poster { background-image: url("/assets/previews/cover-glow-keyboard-zh-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="glow-keyboard"] .live-poster { background-image: url("/assets/previews/cover-glow-keyboard-zh-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="agent-tree"] .live-poster { background-image: url("/assets/previews/cover-agent-tree-zh-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="zh"][data-active-story="agent-tree"] .live-poster { background-image: url("/assets/previews/cover-agent-tree-zh-dark.jpg"); }
+
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="mission-control"] .live-poster { background-image: url("/assets/previews/cover-mission-control-en-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="mission-control"] .live-poster { background-image: url("/assets/previews/cover-mission-control-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="agent-graph"] .live-poster { background-image: url("/assets/previews/cover-agent-graph-en-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="agent-graph"] .live-poster { background-image: url("/assets/previews/cover-agent-graph-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="approval-card"] .live-poster { background-image: url("/assets/previews/cover-approval-card-en-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="approval-card"] .live-poster { background-image: url("/assets/previews/cover-approval-card-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="cost-waterfall"] .live-poster { background-image: url("/assets/previews/cover-cost-waterfall-en-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="cost-waterfall"] .live-poster { background-image: url("/assets/previews/cover-cost-waterfall-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="glow-keyboard"] .live-poster { background-image: url("/assets/previews/cover-glow-keyboard-en-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="glow-keyboard"] .live-poster { background-image: url("/assets/previews/cover-glow-keyboard-en-dark.jpg"); }
+html[data-theme="light"] .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="agent-tree"] .live-poster { background-image: url("/assets/previews/cover-agent-tree-en-light.jpg"); }
+html[data-theme="dark"]  .kui-cover-page [data-cover-live-shell][data-locale="en"][data-active-story="agent-tree"] .live-poster { background-image: url("/assets/previews/cover-agent-tree-en-dark.jpg"); }
+
+.kui-cover-page .live-frame[data-gpui-painted] .live-poster {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.kui-cover-page .live-frame:not([data-gpui-painted]) > iframe {
+  opacity: 0.001;
+}
+
+.kui-cover-page .live-frame iframe {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 620px;
+  border: 0;
+  background: transparent;
+  color-scheme: inherit;
+  outline: none;
+}
+
+/* =========================================================================
+ * 5. Full-Width Atmospheric CTA Banner (matching affectui.com lp-cta)
+ * ========================================================================= */
+
+.kui-cover-page .af-banner-section {
+  padding-block: clamp(1.5rem, 3vw, 2.5rem) clamp(4.25rem, 7.5vw, 6.5rem);
+}
+
+.kui-cover-page .af-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: #0a0a0c;
+  color: #ffffff;
+  padding: clamp(3.4rem, 6.5vw, 5.2rem) 1.75rem;
+  text-align: center;
+}
+
+.kui-cover-page .af-banner-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(52% 88% at 6% 35%, rgb(168 85 247 / 0.36), transparent 72%),
+    radial-gradient(48% 84% at 94% 68%, rgb(236 72 153 / 0.34), transparent 72%),
+    radial-gradient(44% 76% at 50% 50%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 76%);
+}
+
+.kui-cover-page .af-banner-content {
+  position: relative;
+  z-index: 1;
+  max-width: 38rem;
+  margin-inline: auto;
+}
+
+.kui-cover-page .af-banner h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.2vw, 2.65rem);
+  font-weight: 500;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+  color: #ffffff;
+}
+
+.kui-cover-page .af-banner p {
+  margin: 0.9rem 0 0;
+  color: rgb(255 255 255 / 0.74);
+  font-size: 0.96rem;
+  line-height: 1.62;
+}
+
+.kui-cover-page .af-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.kui-cover-page .af-btn--banner-primary {
+  background: #ffffff;
+  color: #09090b;
+  border-color: #ffffff;
+}
+
+.kui-cover-page .af-btn--banner-primary:hover {
+  opacity: 0.92;
+}
+
+.kui-cover-page .af-btn--banner-ghost {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+  border-color: rgb(255 255 255 / 0.16);
+}
+
+.kui-cover-page .af-btn--banner-ghost:hover {
+  background: rgb(255 255 255 / 0.17);
+  border-color: rgb(255 255 255 / 0.28);
+}
+
+/* =========================================================================
+ * 6. Built for Agents, Code You Own Asymmetric Bento (matching lp-ab)
+ * ========================================================================= */
+
+.kui-cover-page .af-bento-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.54fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.kui-cover-page .af-bento-bottom {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.kui-cover-page .af-bento-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  border-radius: 20px;
+  border: 1px solid var(--af-border);
+  background: var(--af-card);
+  overflow: hidden;
+  padding: 1.4rem 1.5rem 1.5rem;
+}
+
+.kui-cover-page .af-bento-visual {
+  position: relative;
+  min-height: 224px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1.25rem;
+  overflow: hidden;
+}
+
+.kui-cover-page .af-bento-foot h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 540;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-bento-foot p {
+  margin: 0.42rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.855rem;
+  line-height: 1.58;
+}
+
+/* Bento Card 1: Wide Agent Dashboard Visual */
+.kui-cover-page .af-vis-agent {
+  display: grid;
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  gap: 0.9rem;
+  align-items: stretch;
+  min-height: 244px;
+}
+
+.kui-cover-page .af-mini-chat,
+.kui-cover-page .af-mini-dash {
+  border-radius: 14px;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  padding: 0.95rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.kui-cover-page .af-mini-bubble {
+  padding: 0.65rem 0.8rem;
+  border-radius: 11px;
+  background: var(--af-card-hover);
+  border: 1px solid var(--af-border);
+  font-size: 0.77rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-mini-reply {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.52rem 0.68rem;
+  border-radius: 9px;
+  background: var(--af-soft-bg);
+  font: 500 0.72rem/1.3 var(--mono);
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+.kui-cover-page .af-mini-reply code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kui-cover-page .af-mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.kui-cover-page .af-mini-dash-bar {
+  font-size: 0.75rem;
+  font-weight: 520;
+  color: var(--text-secondary);
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--af-border);
+}
+
+.kui-cover-page .af-mini-dash-body {
+  display: grid;
+  grid-template-columns: 0.42fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.8rem;
+  flex: 1;
+}
+
+.kui-cover-page .af-mini-dash-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.kui-cover-page .af-mini-dash-skel span {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--af-soft-bg);
+}
+
+.kui-cover-page .af-mini-dash-skel span:nth-child(2) { width: 78%; }
+.kui-cover-page .af-mini-dash-skel span:nth-child(3) { width: 62%; }
+
+.kui-cover-page .af-mini-meter {
+  border-radius: 11px;
+  border: 1px solid var(--af-border);
+  background: var(--af-card);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.kui-cover-page .af-mini-meter-head {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.kui-cover-page .af-mini-meter-num {
+  margin-top: 0.45rem;
+  font-size: 1rem;
+  font-weight: 560;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.kui-cover-page .af-mini-meter-num em {
+  font-style: normal;
+  font-size: 0.7rem;
+  font-weight: 450;
+  color: var(--muted);
+  margin-left: 0.35rem;
+}
+
+.kui-cover-page .af-mini-meter-bars {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 3px;
+  height: 28px;
+  margin-top: 0.75rem;
+}
+
+.kui-cover-page .af-mini-meter-bars i {
+  border-radius: 2px;
+}
+
+.kui-cover-page .af-mini-meter-bars .seg-a { background: #3b82f6; }
+.kui-cover-page .af-mini-meter-bars .seg-b { background: #8b5cf6; }
+.kui-cover-page .af-mini-meter-bars .seg-c { background: var(--af-soft-bg); }
+
+/* Bento Card 2: Orbital Clients Visual */
+.kui-cover-page .af-vis-orbit {
+  min-height: 244px;
+}
+
+.kui-cover-page .af-orbit-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid var(--af-border);
+}
+
+.kui-cover-page .af-orbit-ring--1 { width: 108px; height: 108px; }
+.kui-cover-page .af-orbit-ring--2 { width: 184px; height: 184px; }
+.kui-cover-page .af-orbit-ring--3 { width: 256px; height: 256px; opacity: 0.65; }
+
+.kui-cover-page .af-orbit-core {
+  position: relative;
+  z-index: 2;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  font: 600 0.82rem/1 var(--font-display);
+  box-shadow: 0 0 36px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.kui-cover-page .af-orbit-node {
+  position: absolute;
+  z-index: 2;
+  padding: 0.3rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  color: var(--text-secondary);
+  font: 500 0.72rem/1 var(--mono);
+  box-shadow: 0 8px 20px -10px rgb(0 0 0 / 0.35);
+}
+
+.kui-cover-page .af-orbit-n1 { top: 14%; left: 16%; }
+.kui-cover-page .af-orbit-n2 { top: 18%; right: 14%; }
+.kui-cover-page .af-orbit-n3 { bottom: 20%; left: 12%; }
+.kui-cover-page .af-orbit-n4 { bottom: 16%; right: 16%; }
+.kui-cover-page .af-orbit-n5 { top: 52%; left: 6%; }
+
+/* Bento Card 3: CLI + Pure K File Tree */
+.kui-cover-page .af-vis-cli {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.kui-cover-page .af-cli-tree {
+  border-radius: 12px;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.kui-cover-page .af-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  font: 480 0.76rem/1.2 var(--mono);
+  color: var(--text-secondary);
+}
+
+.kui-cover-page .af-tree-row.is-indent {
+  padding-left: 1.1rem;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-cli-term {
+  border-radius: 12px;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  padding: 0.7rem 0.85rem;
+}
+
+.kui-cover-page .af-cli-term-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+  font: 500 0.7rem/1 var(--mono);
+  color: var(--muted);
+}
+
+.kui-cover-page .af-cli-copy {
+  width: 26px;
+  height: 26px;
+  min-height: 26px !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--af-border) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.kui-cover-page .af-cli-copy:hover {
+  color: var(--ink) !important;
+  border-color: var(--af-border-strong) !important;
+}
+
+.kui-cover-page .af-cli-term code {
+  display: block;
+  font: 500 0.78rem/1.4 var(--mono);
+  color: var(--ink);
+}
+
+/* Bento Card 4: Live Interactive Token Customizer */
+.kui-cover-page .af-vis-tokens {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.9rem;
+}
+
+.kui-cover-page .af-tok-preview {
+  border-radius: 12px;
+  border: 1px solid var(--af-border);
+  background: var(--af-stage);
+  padding: 1.15rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.kui-cover-page .af-tok-tag {
+  padding: 0.22rem 0.58rem;
+  border-radius: 6px;
+  background: var(--demo-accent, #245bc4);
+  color: #ffffff;
+  font: 500 0.68rem/1.2 var(--mono);
+}
+
+.kui-cover-page .af-tok-btns {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.kui-cover-page .af-tok-save,
+.kui-cover-page .af-tok-cancel {
+  min-height: 34px;
+  padding: 0 0.95rem;
+  border-radius: var(--demo-radius, 8px);
+  font: 520 0.8rem/1 var(--font);
+  cursor: pointer;
+  transition: border-radius 120ms ease, background-color 150ms ease;
+}
+
+.kui-cover-page .af-tok-save {
+  border: 1px solid var(--demo-accent, #245bc4);
+  background: var(--demo-accent, #245bc4);
+  color: #ffffff;
+}
+
+.kui-cover-page .af-tok-cancel {
+  border: 1px solid var(--af-border-strong);
+  background: transparent;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-tok-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0 0.15rem;
+}
+
+.kui-cover-page .af-tok-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.kui-cover-page .af-tok-lbl {
+  font-size: 0.76rem;
+  color: var(--muted);
+  min-width: 3.4rem;
+}
+
+.kui-cover-page .af-tok-swatches {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.kui-cover-page .af-tok-dot {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.kui-cover-page .af-tok-dot:hover {
+  transform: scale(1.12);
+}
+
+.kui-cover-page .af-tok-dot.is-active {
+  box-shadow: 0 0 0 2px var(--af-card), 0 0 0 3.5px var(--ink);
+}
+
+.kui-cover-page .af-tok-range {
+  flex: 1 1 auto;
+  accent-color: var(--demo-accent, #245bc4);
+  cursor: pointer;
+}
+
+.kui-cover-page .af-tok-val {
+  font: 500 0.74rem/1 var(--mono);
+  color: var(--text-secondary);
+  min-width: 2.4rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bento Card 5: High-Contrast Inverted Polarity Card */
+.kui-cover-page .af-bento-card--invert {
+  background: var(--af-inv-bg);
+  color: var(--af-inv-ink);
+  border-color: var(--af-inv-border);
+  transition: background-color 240ms ease, color 240ms ease, border-color 240ms ease;
+}
+
+.kui-cover-page .af-bento-card--invert[data-polarity-flipped="true"] {
+  background: var(--af-card);
+  color: var(--ink);
+  border-color: var(--af-border);
+}
+
+.kui-cover-page .af-bento-card--invert .af-bento-foot h3 {
+  color: inherit;
+}
+
+.kui-cover-page .af-bento-card--invert .af-bento-foot p {
+  color: var(--af-inv-muted);
+}
+
+.kui-cover-page .af-bento-card--invert[data-polarity-flipped="true"] .af-bento-foot p {
+  color: var(--text-secondary);
+}
+
+.kui-cover-page .af-polarity-switch {
+  position: absolute;
+  top: 1.15rem;
+  right: 1.15rem;
+  z-index: 3;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--af-inv-border);
+  background: var(--af-inv-tile);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.kui-cover-page .af-polarity-switch span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--af-inv-ink);
+  transform: translateX(0);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+}
+
+.kui-cover-page .af-bento-card--invert[data-polarity-flipped="true"] .af-polarity-switch {
+  background: var(--af-soft-bg);
+  border-color: var(--af-border-strong);
+}
+
+.kui-cover-page .af-bento-card--invert[data-polarity-flipped="true"] .af-polarity-switch span {
+  transform: translateX(16px);
+  background: var(--ink);
+}
+
+.kui-cover-page .af-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 42px);
+  gap: 0.65rem;
+}
+
+.kui-cover-page .af-theme-tile {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  border: 1px solid var(--af-inv-border);
+  background: var(--af-inv-tile);
+  color: var(--af-inv-ink);
+  display: grid;
+  place-items: center;
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+
+.kui-cover-page .af-theme-tile.is-center {
+  background: var(--af-inv-ink);
+  color: var(--af-inv-bg);
+}
+
+.kui-cover-page .af-bento-card--invert[data-polarity-flipped="true"] .af-theme-tile {
+  background: var(--af-stage);
+  color: var(--ink);
+  border-color: var(--af-border);
+}
+
+.kui-cover-page .af-bento-card--invert[data-polarity-flipped="true"] .af-theme-tile.is-center {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+/* =========================================================================
+ * 7. Clean Centered FAQ Accordion (matching affectui.com lp-faq)
+ * ========================================================================= */
+
+.kui-cover-page .af-faq-inner {
+  max-width: 42.5rem;
+  margin-inline: auto;
+}
+
+.kui-cover-page .af-faq h2 {
+  margin: 0 0 2.5rem;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.2vw, 2.55rem);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+
+.kui-cover-page .af-faq-list {
+  border-top: 1px solid var(--af-border);
+}
+
+.kui-cover-page .af-faq-item {
+  border-bottom: 1px solid var(--af-border);
+}
+
+.kui-cover-page .af-faq-item summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 0;
+  font-size: 0.96rem;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.kui-cover-page .af-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.kui-cover-page .af-faq-item summary .icon {
+  color: var(--muted);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+}
+
+.kui-cover-page .af-faq-item[open] summary .icon {
+  transform: rotate(180deg);
+  color: var(--ink);
+}
+
+.kui-cover-page .af-faq-body {
+  padding: 0 0 1.35rem;
+}
+
+.kui-cover-page .af-faq-body p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.68;
+}
+
+/* =========================================================================
+ * 8. Spacious Architectural KUI Multi-Column Footer (matching affectui.com)
+ * ========================================================================= */
+
+.footer-kui-shell {
+  border-top: 1px solid var(--hairline);
+  background: var(--bg);
+  padding: clamp(3.5rem, 6vw, 5rem) 0 clamp(2.5rem, 4vw, 3.25rem);
+}
+
+.footer-kui-inner {
+  width: min(calc(100% - 4rem), 74.5rem);
+  margin-inline: auto;
+}
+
+.footer-kui-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) repeat(3, minmax(0, 0.68fr));
+  gap: 2.5rem 2rem;
+}
+
+.footer-kui-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 560;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.footer-kui-tagline {
+  margin: 0.95rem 0 0;
+  max-width: 19rem;
+  color: var(--muted);
+  font-size: 0.855rem;
+  line-height: 1.62;
+}
+
+.footer-kui-social {
+  margin-top: 1.2rem;
+}
+
+.footer-kui-social a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.footer-kui-social a:hover {
+  color: var(--ink);
+  background: var(--surface-muted);
+  opacity: 1;
+}
+
+.footer-kui-col h2 {
+  margin: 0 0 0.95rem;
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.footer-kui-col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+}
+
+.footer-kui-col a {
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.footer-kui-col a:hover {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.footer-kui-legal {
+  margin-top: clamp(2.75rem, 5vw, 4rem);
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.footer-kui-legal a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.footer-kui-legal a:hover {
+  color: var(--ink);
+}
+
+/* =========================================================================
+ * Responsive Breakpoints (Tablet & Mobile — Zero Horizontal Overflow)
+ * ========================================================================= */
+
+@media (max-width: 980px) {
+  .kui-cover-page .af-split-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .kui-cover-page .af-lib-layout,
+  .kui-cover-page .af-screens-layout {
+    grid-template-columns: 1fr;
+    gap: 1.35rem;
+  }
+  .kui-cover-page .af-cat-rail,
+  .kui-cover-page .af-screen-rail {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .kui-cover-page .af-cat-btn,
+  .kui-cover-page .af-screen-tab {
+    width: auto;
+    border: 1px solid var(--af-border) !important;
+    border-radius: 999px !important;
+    padding: 0.45rem 0.85rem !important;
+  }
+  .kui-cover-page .live-tab-indicator {
+    display: none;
+  }
+  .kui-cover-page .af-screen-tab[aria-pressed="true"] {
+    background: var(--af-card-hover) !important;
+    border-color: var(--af-border-strong) !important;
+  }
+  .kui-cover-page .af-bento-top,
+  .kui-cover-page .af-bento-bottom {
+    grid-template-columns: 1fr;
+  }
+  .kui-cover-page .af-rcards {
+    flex-direction: column;
+    height: auto;
+  }
+  .kui-cover-page .af-rcard,
+  .kui-cover-page .af-rcard.is-active {
+    flex: none;
+    min-width: 0;
+  }
+  .kui-cover-page .af-rcard:not(.is-active) {
+    height: 68px;
+  }
+  .kui-cover-page .af-rcard:not(.is-active) .af-rcard-collapsed {
+    flex-direction: row;
+    padding: 0 1.25rem;
+  }
+  .kui-cover-page .af-rcard:not(.is-active) .af-rcard-vlabel {
+    writing-mode: horizontal-tb;
+    transform: none;
+  }
+  .kui-cover-page .af-rcard-art {
+    display: none;
+  }
+  .kui-cover-page .af-rcard-expanded {
+    padding: 1.5rem;
+  }
+  .footer-kui-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .kui-cover-page .bounds,
+  .footer-kui-inner {
+    width: calc(100% - 2rem);
+  }
+  .kui-cover-page .af-card-grid {
+    grid-template-columns: 1fr;
+  }
+  .kui-cover-page .af-vis-agent {
+    grid-template-columns: 1fr;
+  }
+  .kui-cover-page .af-stage-cli {
+    display: none;
+  }
+  .kui-cover-page .live-frame iframe {
+    height: 460px;
+  }
+  .kui-cover-page .af-theme-grid {
+    grid-template-columns: repeat(5, 36px);
+    gap: 0.45rem;
+  }
+  .kui-cover-page .af-theme-tile {
+    width: 36px;
+    height: 36px;
+  }
+  .footer-kui-grid {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kui-cover-page .af-card,
+  .kui-cover-page .af-rcard,
+  .kui-cover-page .af-btn,
+  .kui-cover-page .live-poster,
+  .kui-cover-page .af-faq-item summary .icon {
+    transition: none;
+  }
+}
+
+/* =========================================================================
+ * KUI Product-Page Entrance Animation (`ProductIntro` CAD Blueprint + 3D Extrusion)
+ * ========================================================================= */
+
+body[data-kui-intro-active] header.topbar {
+  z-index: 65;
+  will-change: transform, opacity;
+}
+
+.kui-cover-page .kui-product-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: clip;
+  pointer-events: none;
+  contain: layout style;
+}
+
+.kui-cover-page .kui-product-intro[hidden] {
+  display: none !important;
+}
+
+.kui-cover-page .kui-intro-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: #171717;
+  will-change: background-color, opacity;
+}
+
+.kui-cover-page .kui-intro-word {
+  position: absolute;
+  font-family: var(--font-display);
+  font-size: clamp(8.5rem, 23vw, 22rem);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  line-height: 0.84;
+  color: rgb(255 255 255 / 0.055);
+  white-space: nowrap;
+  user-select: none;
+  will-change: transform, opacity;
+}
+
+.kui-cover-page .kui-intro-word--top {
+  top: 6vh;
+  left: 4vw;
+}
+
+.kui-cover-page .kui-intro-word--bottom {
+  right: 4vw;
+  bottom: 7vh;
+}
+
+.kui-cover-page .kui-intro-stage {
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  width: min(74vw, 440px);
+  aspect-ratio: 760 / 680;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+}
+
+.kui-cover-page .kui-intro-draft {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.kui-cover-page .kui-intro-guides :is(path, circle) {
+  stroke: rgb(255 255 255 / 0.24);
+  stroke-width: 1;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.kui-cover-page .kui-intro-outline :is(path, circle) {
+  stroke: #ffffff;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.kui-cover-page .kui-intro-extrude-base {
+  opacity: 0;
+}
+
+.kui-cover-page .kui-intro-extrude-base :is(path, circle) {
+  stroke: rgb(255 255 255 / 0.44);
+  stroke-width: 1.45;
+  stroke-linejoin: round;
+}
+
+.kui-cover-page .kui-intro-extrude-edges {
+  opacity: 0;
+}
+
+.kui-cover-page .kui-intro-extrude-edges line {
+  stroke: rgb(255 255 255 / 0.34);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+}
+
+.kui-cover-page .kui-intro-floater {
+  position: fixed;
+  z-index: 3;
+  margin: 0 !important;
+  pointer-events: none !important;
+  will-change: transform, opacity, color;
+}
+
+.kui-cover-page .kui-intro-floater * {
+  pointer-events: none !important;
+}
+
+.kui-cover-page .cover .af-hero-pill,
+.kui-cover-page .cover .af-hero-actions,
+.kui-cover-page .cover .af-hero-strip {
+  transition: opacity 320ms ease, transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kui-cover-page .cover[data-kui-intro-playing] :is(#cover-title, .lead, .af-hero-pill, .af-hero-actions, .af-hero-strip, .af-hero-flank) {
+  opacity: 0 !important;
+  transform: translateY(10px);
+  transition: none !important;
+  animation: none !important;
+}
+
+.kui-cover-page .cover[data-kui-intro-settled] :is(#cover-title, .lead) {
+  animation: none !important;
+}

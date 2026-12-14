@@ -1,0 +1,157 @@
+import std;
+import math;
+import kgpui from "../vendor/kgpui";
+import kgpui.browser;
+import kui from "../registry";
+import kui.components.client_context;
+
+fn test_client_entries_mentions_filter_and_isolation() {
+    var st = kui_client_context::new();
+    assert(st.clients.len == 3 && st.clients[0].context.len == 5 && st.clients[0].reports.len == 3);
+    assert(st.clients[0].kpis[0].value == 48.2 && st.clients[1].kpis[1].value == 1240.0);
+    st.composer.set_text("预算 @");
+    st.insert_report_mention("Unit Economics Deep Dive");
+    for i in 0..5 { st.stage_file(); }
+    assert(st.staged_files.len == 4);
+    st.submit();
+    let e = st.clients[0].context[0];
+    assert(e.mention == "Unit Economics Deep Dive" && e.body == "预算 @Unit Economics Deep Dive" && e.files.len == 4);
+    assert(e.matches_query(" 预算 ") && e.matches_query("cohort_REtentIon") && e.matches_query("hart"));
+    st.type_filter = kui_client_context::ContextTypeFilter.Files;
+    assert(st.visible(e));
+    st.type_filter = kui_client_context::ContextTypeFilter.Notes;
+    assert(st.visible(e));
+    assert(st.switch_client("lumen") && st.clients[1].context.len == 3);
+    st.remove_entry(0);
+    assert(st.switch_client("northwind") && st.clients[0].context.len == 6 && st.clients[1].context.len == 2);
+    st.new_client.set_text(" 墨云 ");
+    assert(st.create_client() && st.clients[3].name == "墨云" && st.clients[3].context.len == 1);
+    st.stage_file();
+    st.submit();
+    assert(st.clients[3].context[0].kind == kui_client_context::ContextEntryKind.File);
+    assert(st.clients[3].context[0].action == "uploaded 1 file(s)");
+    assert(!st.switch_client("unknown"));
+}
+
+fn draw_client(st: kui_client_context::ClientContextBlock&, ui: kui_ui::Ui&, dl: kui_ui::DrawList&, w: f32 = 894.0) {
+    if ui.events.len > 0 { kui_ui::dispatch_events(ui); }
+    ui.begin_frame(w,1250.0);
+    let root = st.render(ui);
+    kui_ui::finish_frame(ui,dl,root.idx);
+    ui.clear_events();
+}
+
+fn test_client_input_and_controls() {
+    var ui = kui_ui::Ui { .. };
+    var dl = kui_ui::DrawList { .. };
+    kui::reset_theme();
+    kui::theme_global_mut().reduced_motion = true;
+    kui::init(ui);
+    var st = kui_client_context::new();
+    draw_client(st,ui,dl);
+    assert(kui_ui::drawlist_has_text(dl,"€48.2k"));
+    let base = kui_ui::eid_hash(st.id_str);
+    let panel = kui_ui::eid_child(base,"panel");
+    assert(ui.bounds_of(panel).origin.x == 28.0 && ui.bounds_of(panel).origin.y == 164.0);
+    assert(ui.bounds_of(panel).size.height == 407.0 && ui.bounds_of(panel).size.width == 838.0);
+    assert(kui_ui::click_eid(ui,st.composer.id));
+    draw_client(st,ui,dl);
+    kui_ui::type_text(ui,"财务 @");
+    draw_client(st,ui,dl);
+    assert(st.mention_menu_open && kui_ui::drawlist_has_text(dl,"@Unit Economics Deep Dive"));
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,61)));
+    draw_client(st,ui,dl);
+    assert(ui.is_focused(st.composer.id) && !st.mention_menu_open);
+    kui_ui::press_key(ui,"Return");
+    kui_ui::type_text(ui,"复核");
+    draw_client(st,ui,dl);
+    assert(st.composer.value == "财务 @Unit Economics Deep Dive \n复核");
+    assert(kui_ui::click_id(ui,"client-context-attach"));
+    draw_client(st,ui,dl);
+    assert(st.staged_files.len == 1 && kui_ui::click_eid(ui,st.composer.id));
+    draw_client(st,ui,dl);
+    kui_ui::press_key(ui,"Return",false,true);
+    draw_client(st,ui,dl);
+    assert(st.event == kui_client_context::ClientContextEvent.ContextAdded && st.clients[0].context.len == 6);
+    assert(st.clients[0].context[0].files.len == 1 && st.staged_files.len == 0);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,43)));
+    draw_client(st,ui,dl);
+    assert(kui_ui::drawlist_has_text(dl,"Q4_Forecast_Model.xlsx") && kui_ui::drawlist_has_text(dl,"Carrier_SLA_Addendum.pdf"));
+    assert(kui_ui::click_eid(ui,st.search.id));
+    draw_client(st,ui,dl);
+    kui_ui::type_text(ui,"复核");
+    draw_client(st,ui,dl);
+    assert(kui_ui::drawlist_has_text(dl,"Q4_Forecast_Model.xlsx") && !kui_ui::drawlist_has_text(dl,"Carrier_SLA_Addendum.pdf"));
+    kui_ui::press_key(ui,"Escape");
+    draw_client(st,ui,dl);
+    assert(st.search.value.len == 0);
+    assert(kui_ui::click_id(ui,"client-context-remove-ctx-101"));
+    draw_client(st,ui,dl);
+    assert(st.event == kui_client_context::ClientContextEvent.ContextRemoved && st.clients[0].context.len == 5);
+    draw_client(st,ui,dl,390.0);
+    assert(ui.bounds_of(panel).origin.y == 282.0 && ui.bounds_of(panel).size.width == 358.0);
+    assert(ui.bounds_of(kui_ui::eid_index(base,22)).origin.y == 194.0);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,2)));
+    draw_client(st,ui,dl,390.0);
+    assert(st.switcher_open && kui_ui::click_eid(ui,st.new_client.id));
+    draw_client(st,ui,dl,390.0);
+    kui_ui::type_text(ui,"Blue Wood");
+    kui_ui::press_key(ui,"Return");
+    draw_client(st,ui,dl,390.0);
+    assert(st.clients.len == 4 && st.active_client_idx == 3 && kui_ui::drawlist_has_text(dl,"Blue Wood"));
+}
+
+fn test_client_tabs_and_timed_transitions() {
+    var ui = kui_ui::Ui { .. };
+    var dl = kui_ui::DrawList { .. };
+    kui::reset_theme();
+    kui::init(ui);
+    kui_ui::set_test_clock(true,1.0);
+    var st = kui_client_context::new();
+    let base = kui_ui::eid_hash(st.id_str);
+    let panel = kui_ui::eid_child(base,"panel");
+    draw_client(st,ui,dl);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,31)));
+    draw_client(st,ui,dl);
+    kui_ui::set_test_clock(true,2.0);
+    draw_client(st,ui,dl);
+    let h = ui.bounds_of(panel).size.height;
+    assert(kui_ui::drawlist_has_text(dl,"Cite in note") && h == 330.0);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,70)));
+    draw_client(st,ui,dl);
+    kui_ui::set_test_clock(true,2.07);
+    draw_client(st,ui,dl);
+    let half = ui.bounds_of(panel).size.height;
+    kui_ui::set_test_clock(true,3.0);
+    draw_client(st,ui,dl);
+    assert(half < h && half > ui.bounds_of(panel).size.height);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,71)));
+    draw_client(st,ui,dl);
+    kui_ui::set_test_clock(true,4.0);
+    draw_client(st,ui,dl);
+    assert(kui_ui::click_id(ui,"client-context-cite-1"));
+    draw_client(st,ui,dl);
+    assert(st.composer.value == "@Unit Economics Deep Dive " && ui.is_focused(st.composer.id));
+    kui_ui::set_test_clock(true,5.0);
+    draw_client(st,ui,dl);
+    st.submit();
+    draw_client(st,ui,dl);
+    let start = ui.bounds_of(panel).size.height;
+    kui_ui::set_test_clock(true,5.07);
+    draw_client(st,ui,dl);
+    let partial = ui.bounds_of(panel).size.height;
+    kui_ui::set_test_clock(true,6.0);
+    draw_client(st,ui,dl);
+    assert(start < partial && partial < ui.bounds_of(panel).size.height);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,32)));
+    draw_client(st,ui,dl);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,91)));
+    draw_client(st,ui,dl);
+    assert(st.selected_kpi == 1);
+    assert(kui_ui::click_eid(ui,kui_ui::eid_index(base,33)));
+    draw_client(st,ui,dl);
+    assert(kui_ui::click_id(ui,"client-context-meetings"));
+    draw_client(st,ui,dl);
+    assert(!st.auto_sync_meetings && st.auto_sync_emails);
+    kui_ui::set_test_clock(false);
+}

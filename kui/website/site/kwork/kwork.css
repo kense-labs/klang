@@ -1,0 +1,1868 @@
+/* KWork official product & download pages — Pure Kense Monochrome Studio Edition. */
+
+@property --kwork-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.kwork-page {
+  --kense-inset: clamp(20px, 5vw, 72px);
+  --kwork-surface: #fafafa;
+  --kwork-surface-elevated: #ffffff;
+  --kwork-line: rgb(0 0 0 / 0.085);
+  --kwork-line-strong: rgb(0 0 0 / 0.16);
+  --kwork-spot-border: rgb(0 0 0 / 0.3);
+  --kwork-spot-glow: rgb(0 0 0 / 0.032);
+  --kwork-ok: #059669;
+  flex: 1;
+  overflow-x: clip;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .kwork-page,
+[data-kui-surface="dark"] .kwork-page {
+  --kwork-surface: #090a0d;
+  --kwork-surface-elevated: #050608;
+  --kwork-line: rgb(255 255 255 / 0.08);
+  --kwork-line-strong: rgb(255 255 255 / 0.16);
+  --kwork-spot-border: rgb(255 255 255 / 0.24);
+  --kwork-spot-glow: rgb(255 255 255 / 0.032);
+  --kwork-ok: #34d399;
+}
+
+/* Scroll Reveal */
+.kwork-page[data-reveal-ready] .kense-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kwork-page[data-reveal-ready] .kense-reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Hero — Serene, Pure Typography + Whisper-Soft WebGL Horizon */
+.kwork-hero {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(68px, 8.5vw, 118px) 0 clamp(44px, 5vw, 68px);
+  overflow: hidden;
+}
+
+.kwork-aurora-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  mask-image: radial-gradient(ellipse 78% 68% at 50% 24%, #000 18%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 78% 68% at 50% 24%, #000 18%, transparent 82%);
+  transition: opacity 0.65s ease;
+}
+
+.kwork-aurora-canvas[data-aurora-ready] {
+  opacity: 0.34;
+}
+
+html[data-theme="dark"] .kwork-aurora-canvas[data-aurora-ready] {
+  opacity: 0.5;
+}
+
+.kwork-aurora-canvas--compact {
+  mask-image: radial-gradient(ellipse 84% 80% at 50% 10%, #000 12%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 84% 80% at 50% 10%, #000 12%, transparent 82%);
+}
+
+.kwork-hero-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.kwork-release-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.16s ease;
+}
+
+.kwork-release-link strong {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.kwork-release-link:hover {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.kwork-release-dot {
+  display: none;
+}
+
+.kwork-hero-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.08em;
+  margin: 0;
+  max-width: 980px;
+  font-size: clamp(2.25rem, 4.7vw, 3.85rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+html[lang="en"] .kwork-hero-title {
+  font-size: clamp(2.0rem, 3.7vw, 3.25rem);
+}
+
+/* Borderless Pure-Typography 3D Vertical Spring Reel */
+.kwork-reel {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.24em;
+  padding: 0 0.15em;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--ink) 50%, transparent);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.kwork-reel:hover {
+  color: color-mix(in srgb, var(--ink) 74%, transparent);
+}
+
+.kwork-reel-aperture {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+  height: 100%;
+  overflow: hidden;
+  perspective: 680px;
+  mask-image: linear-gradient(transparent 0%, #000 18%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(transparent 0%, #000 18%, #000 82%, transparent 100%);
+}
+
+.kwork-reel-ticket {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  transform-style: preserve-3d;
+}
+
+.kwork-hero-lead {
+  margin: 22px 0 0;
+  max-width: 660px;
+  color: var(--text-secondary);
+  font-size: clamp(0.96rem, 1.25vw, 1.06rem);
+  line-height: 1.68;
+  text-wrap: balance;
+}
+
+/* Primary & Secondary CTAs */
+.kwork-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.kwork-download-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  text-decoration: none;
+  box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.28);
+  transition: transform 0.2s var(--ease-standard), opacity 0.18s ease;
+}
+
+html[data-theme="dark"] .kwork-download-btn {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0b0d10;
+  box-shadow: 0 12px 28px -14px rgb(0 0 0 / 0.65);
+}
+
+.kwork-download-btn:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.kwork-heat-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+.kwork-download-btn[data-heat-ready] .kwork-heat-canvas {
+  opacity: 0.22;
+}
+
+html[data-theme="dark"] .kwork-download-btn[data-heat-ready] .kwork-heat-canvas {
+  opacity: 0.12;
+}
+
+.kwork-dl-os-icons,
+.kwork-dl-label,
+.kwork-dl-arrow {
+  position: relative;
+  z-index: 1;
+}
+
+.kwork-dl-os-icons {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  flex: none;
+}
+
+.kwork-dl-label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1;
+}
+
+.kwork-dl-arrow {
+  display: inline-grid;
+  place-items: center;
+  opacity: 0.78;
+  transition: transform 0.2s var(--ease-standard), opacity 0.2s ease;
+}
+
+.kwork-download-btn:hover .kwork-dl-arrow {
+  transform: translateY(1.5px);
+  opacity: 1;
+}
+
+.kwork-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid var(--kwork-line-strong);
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 560;
+  text-decoration: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.kwork-secondary-btn:hover {
+  opacity: 1;
+  background: var(--kwork-surface);
+  border-color: var(--ink);
+}
+
+/* Quiet Inline Platform & CLI Line (Zero Pill Clutter) */
+.kwork-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.kwork-hero-meta a {
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.kwork-hero-meta a:hover {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.kwork-meta-copy {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 0.78rem/1 var(--mono);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.kwork-meta-copy:hover {
+  color: var(--ink);
+  background: var(--kwork-surface);
+}
+
+/* Section 01: Immediate Live GPUI Workbench (`#live`) */
+.kwork-live-section {
+  padding: 0 0 clamp(68px, 8vw, 112px);
+}
+
+.kwork-live-bezel {
+  position: relative;
+  padding: 1px;
+  border-radius: 16px;
+  background: var(--kwork-line);
+  overflow: hidden;
+  box-shadow: 0 28px 68px -28px rgb(0 0 0 / 0.18);
+}
+
+html[data-theme="dark"] .kwork-live-bezel {
+  box-shadow: 0 36px 84px -26px rgb(0 0 0 / 0.78);
+}
+
+.kwork-beam-border {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(
+    from var(--kwork-beam-angle, 0deg) at 50% 50%,
+    transparent 0deg,
+    transparent 148deg,
+    color-mix(in srgb, var(--ink) 44%, transparent) 174deg,
+    transparent 182deg,
+    transparent 328deg,
+    color-mix(in srgb, var(--ink) 56%, transparent) 354deg,
+    transparent 360deg
+  );
+  animation: kwork-beam-spin 11s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes kwork-beam-spin {
+  to { --kwork-beam-angle: 360deg; }
+}
+
+.kwork-live-card {
+  position: relative;
+  z-index: 1;
+  border-radius: 15px;
+  background: var(--kwork-surface);
+  overflow: hidden;
+}
+
+.kwork-live-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--kwork-line);
+  background: var(--kwork-surface-elevated);
+}
+
+.kwork-window-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kwork-window-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+.kwork-live-title {
+  margin-right: auto;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.kwork-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.kwork-live-badge i {
+  display: none;
+}
+
+.kwork-live-slot {
+  padding: 10px;
+}
+
+.kwork-gpui-shell {
+  border-radius: 9px;
+}
+
+/* Shared Section Rhythm & Typography */
+.kwork-section {
+  padding: clamp(64px, 7vw, 100px) 0;
+}
+
+.kwork-eyebrow {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.kwork-section-head {
+  max-width: 780px;
+  margin: 0 0 clamp(32px, 4vw, 48px);
+}
+
+.kwork-section-head h2 {
+  margin: 0;
+  font-size: clamp(1.7rem, 2.9vw, 2.3rem);
+  font-weight: 640;
+  line-height: 1.16;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+
+.kwork-section-head p:last-child {
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.96rem;
+  line-height: 1.66;
+}
+
+/* Section 02: Clean Monochrome 4-Stage Workflow Theater (`#workflow`) */
+.kwork-theater {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.36fr) minmax(0, 0.64fr);
+  border-radius: 14px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface);
+  overflow: hidden;
+}
+
+@media (max-width: 920px) {
+  .kwork-theater {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-stage-rail {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--kwork-line);
+}
+
+@media (max-width: 920px) {
+  .kwork-stage-rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--kwork-line);
+  }
+}
+
+.kwork-stage-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  padding: 20px 24px 22px;
+  border: 0;
+  border-bottom: 1px solid var(--kwork-line);
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.kwork-stage-btn:last-child {
+  border-bottom: 0;
+}
+
+.kwork-stage-btn:hover {
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  color: var(--text-secondary);
+}
+
+.kwork-stage-btn.is-active {
+  background: var(--kwork-surface-elevated);
+  color: var(--ink);
+}
+
+.kwork-stage-btn-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kwork-stage-num {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kwork-stage-btn.is-active .kwork-stage-num {
+  color: var(--ink);
+}
+
+.kwork-stage-btn strong {
+  font-size: 0.94rem;
+  font-weight: 610;
+}
+
+.kwork-stage-btn p {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.54;
+  color: var(--muted);
+}
+
+.kwork-stage-btn.is-active p {
+  color: var(--text-secondary);
+}
+
+.kwork-stage-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  overflow: hidden;
+}
+
+.kwork-stage-bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  transform-origin: left center;
+  transform: scaleX(var(--stage-p, 0));
+  opacity: 0;
+}
+
+.kwork-stage-btn.is-active .kwork-stage-bar i {
+  opacity: 1;
+}
+
+.kwork-stage-viewport {
+  display: flex;
+  flex-direction: column;
+  min-height: 396px;
+  padding: clamp(24px, 3vw, 36px);
+  background: var(--kwork-surface-elevated);
+}
+
+.kwork-stage-scene[hidden] {
+  display: none !important;
+}
+
+.kwork-stage-scene {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 18px;
+}
+
+.kwork-theater[data-switched] .kwork-stage-scene {
+  animation: kwork-fade-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes kwork-fade-in {
+  from { opacity: 0.35; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+.kwork-scene-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--kwork-line);
+}
+
+.kwork-scene-label {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.kwork-scene-meta {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.kwork-scene-quote {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.kwork-plan-graph {
+  width: 100%;
+  height: auto;
+  max-height: 146px;
+}
+
+.kwork-wire-base {
+  stroke: color-mix(in srgb, var(--ink) 16%, transparent);
+  stroke-width: 1.25;
+}
+
+.kwork-wire-pulse {
+  stroke: var(--ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-dasharray: 0.22 0.78;
+  animation: kwork-wire-flow 2.3s linear infinite;
+}
+
+.kwork-wire-pulse--d1 { animation-delay: 0.35s; }
+.kwork-wire-pulse--d2 { animation-delay: 0.7s; }
+
+@keyframes kwork-wire-flow {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.kwork-node rect {
+  fill: var(--kwork-surface);
+  stroke: var(--kwork-line);
+  stroke-width: 1.1;
+}
+
+.kwork-node--focus rect {
+  stroke: color-mix(in srgb, var(--ink) 48%, transparent);
+}
+
+.kwork-svg-title {
+  fill: var(--ink);
+  font: 600 11.5px var(--mono);
+}
+
+.kwork-svg-sub {
+  fill: var(--muted);
+  font: 500 10px var(--mono);
+}
+
+.kwork-plan-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+  border-top: 1px solid var(--kwork-line);
+}
+
+.kwork-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--kwork-line);
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+}
+
+.kwork-plan-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.kwork-plan-row code {
+  margin-left: auto;
+  font-size: 0.73rem;
+  color: var(--muted);
+}
+
+.kwork-dot-ok,
+.kwork-dot-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.kwork-dot-ok {
+  background: var(--kwork-ok);
+}
+
+.kwork-dot-live {
+  background: var(--ink);
+}
+
+.kwork-scene-action {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.73rem;
+  font-weight: 600;
+}
+
+/* Stage 02: Parallel Subagents */
+.kwork-swarm-layout {
+  display: grid;
+  grid-template-columns: 140px 80px minmax(0, 1fr);
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+}
+
+@media (max-width: 680px) {
+  .kwork-swarm-layout {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .kwork-swarm-wires {
+    display: none;
+  }
+}
+
+.kwork-swarm-hub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 20px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface);
+}
+
+.kwork-swarm-ring {
+  position: absolute;
+  top: 16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 26%, transparent);
+  animation: kwork-ring-breathe 2.6s ease-in-out infinite;
+}
+
+@keyframes kwork-ring-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.16); opacity: 0.15; }
+}
+
+.kwork-swarm-mark {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 10px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--kwork-surface-elevated);
+  border: 1px solid var(--kwork-line);
+}
+
+.kwork-swarm-hub strong {
+  font-size: 0.85rem;
+  font-weight: 620;
+}
+
+.kwork-swarm-hub small {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.kwork-swarm-wires {
+  width: 100%;
+  height: 200px;
+}
+
+.kwork-swarm-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.kwork-worker-row {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--kwork-line);
+}
+
+.kwork-worker-row:first-child { padding-top: 0; }
+.kwork-worker-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.kwork-worker-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.kwork-worker-top span {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.kwork-worker-row p {
+  margin: 5px 0 9px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.kwork-meter {
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  overflow: hidden;
+}
+
+.kwork-meter i {
+  display: block;
+  width: var(--w-fill, 80%);
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 45%, transparent), var(--ink), color-mix(in srgb, var(--ink) 45%, transparent));
+  background-size: 200% 100%;
+  animation: kwork-shimmer 2.4s linear infinite;
+}
+
+@keyframes kwork-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: 0 0; }
+}
+
+/* Stage 03: Borderless Worktree Diff */
+.kwork-test-meta strong {
+  color: var(--kwork-ok);
+}
+
+.kwork-diff-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.kwork-diff-delta {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.kwork-diff-delta .plus { color: var(--kwork-ok); }
+.kwork-diff-delta .minus { color: #ef4444; margin-left: 5px; }
+
+.kwork-diff-stream {
+  flex: 1;
+  padding: 10px 0;
+  border-top: 1px solid var(--kwork-line);
+  border-bottom: 1px solid var(--kwork-line);
+  font-family: var(--mono);
+  font-size: 0.77rem;
+  line-height: 1.85;
+  overflow-x: auto;
+}
+
+.kwork-dline {
+  display: flex;
+  gap: 14px;
+  padding: 0 10px;
+  border-radius: 4px;
+  white-space: pre;
+}
+
+.kwork-dline > span {
+  width: 22px;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.kwork-dline--del {
+  background: rgb(239 68 68 / 0.1);
+  color: #dc2626;
+}
+html[data-theme="dark"] .kwork-dline--del { color: #fca5a5; }
+
+.kwork-dline--add {
+  background: rgb(16 185 129 / 0.11);
+  color: #047857;
+}
+html[data-theme="dark"] .kwork-dline--add { color: #86efac; }
+
+.kwork-diff-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Stage 04: Offline Whisper Spectrogram & Minimal Kanban */
+.kwork-voice-area {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--kwork-line);
+}
+
+.kwork-waveform {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  height: 36px;
+  margin-bottom: 12px;
+}
+
+.kwork-waveform i {
+  flex: none;
+  width: 3px;
+  height: var(--bar-h, 50%);
+  border-radius: 999px;
+  background: var(--ink);
+  opacity: 0.65;
+  transform-origin: center;
+  animation: kwork-wave 1.2s ease-in-out var(--bar-d, 0ms) infinite alternate;
+}
+
+@keyframes kwork-wave {
+  from { transform: scaleY(0.32); opacity: 0.28; }
+  to { transform: scaleY(1); opacity: 0.85; }
+}
+
+.kwork-voice-transcript {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+.kwork-kanban-mini {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .kwork-kanban-mini {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-kb-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kwork-kb-head {
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.kwork-kb-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface);
+  font-size: 0.77rem;
+  font-weight: 550;
+}
+
+.kwork-kb-card small {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.kwork-kb-slot-ghost {
+  height: 37px;
+  border-radius: 8px;
+  border: 1px dashed var(--kwork-line-strong);
+}
+
+.kwork-kb-card--gliding {
+  position: relative;
+  z-index: 2;
+  border-color: var(--ink);
+  background: var(--kwork-surface-elevated);
+  box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.25);
+  animation: kwork-card-glide 3.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes kwork-card-glide {
+  0%, 18% { transform: translate3d(0, 0, 0); }
+  48%, 74% { transform: translate3d(calc(100% + 14px), -45px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@media (max-width: 640px) {
+  .kwork-kb-card--gliding { animation: none; }
+}
+
+/* Section 03: Unified 4x2 Hairline Agent Matrix + Balanced 2x2 Pillars (`#agents`) */
+.kwork-agent-matrix {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  border-radius: 14px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-line);
+  overflow: hidden;
+}
+
+@media (max-width: 960px) {
+  .kwork-agent-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .kwork-agent-matrix {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-agent-cell {
+  background: var(--kwork-surface);
+}
+
+.kwork-agent-cell-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 22px 24px;
+  background:
+    radial-gradient(
+      320px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+      var(--kwork-spot-glow),
+      transparent 70%
+    ),
+    var(--kwork-surface);
+  transition: background-color 0.2s ease;
+}
+
+.kwork-agent-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.kwork-agent-mark {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: var(--ink);
+}
+
+.kwork-agent-role {
+  font-family: var(--mono);
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.kwork-agent-cell h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 610;
+}
+
+.kwork-agent-cell code {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+/* Balanced 2x2 Core Engineering Pillars — Unified Hairline Grid matching Agent Matrix */
+.kwork-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-line);
+  overflow: hidden;
+}
+
+@media (max-width: 820px) {
+  .kwork-pillars-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-pillar-card {
+  background: var(--kwork-surface);
+}
+
+.kwork-pillar-surface {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 28px 30px;
+  background:
+    radial-gradient(
+      380px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+      var(--kwork-spot-glow),
+      transparent 68%
+    ),
+    var(--kwork-surface);
+  transition: background-color 0.2s ease;
+}
+
+.kwork-pillar-line .kwork-dot-ok {
+  display: none;
+}
+
+.kwork-pillar-stat {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.kwork-mini-gauge {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 10px;
+}
+
+.kwork-mini-gauge span {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.kwork-mini-gauge strong {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.kwork-mini-gauge i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--kwork-line);
+}
+
+.kwork-mini-gauge i::after {
+  content: "";
+  display: block;
+  width: var(--g-w, 85%);
+  height: 100%;
+  background: var(--ink);
+}
+
+.kwork-pillar-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 22px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.kwork-pillar-metrics {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.kwork-pillar-metrics strong {
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.kwork-pillar-metrics small {
+  margin-left: 4px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.kwork-metric-sep {
+  color: var(--kwork-line-strong);
+}
+
+.kwork-pillar-surface h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.kwork-pillar-surface p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.89rem;
+  line-height: 1.64;
+}
+
+/* Section 04: Native Office (`#office`) */
+.kwork-office-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-bottom: clamp(28px, 3.5vw, 40px);
+}
+
+.kwork-office-header .kwork-section-head {
+  margin: 0;
+}
+
+.kwork-office-tabs {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface);
+}
+
+.kwork-office-indicator {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  z-index: 0;
+  width: var(--office-w, 0px);
+  height: calc(100% - 6px);
+  border-radius: 6px;
+  background: var(--ink);
+  opacity: 0;
+  transform: translate3d(var(--office-x, 3px), 0, 0);
+  pointer-events: none;
+}
+
+.kwork-office-tabs[data-indicator-ready] .kwork-office-indicator {
+  opacity: 1;
+}
+
+.kwork-office-tabs[data-indicator-animate] .kwork-office-indicator {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kwork-office-tab {
+  position: relative;
+  z-index: 1;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 550 0.8125rem/1 var(--font);
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.kwork-office-tab.is-active {
+  color: var(--bg);
+}
+
+.kwork-office-tabs:not([data-indicator-ready]) .kwork-office-tab.is-active {
+  background: var(--ink);
+}
+
+.kwork-office-frame {
+  padding: clamp(20px, 2.6vw, 32px);
+  border-radius: 14px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface);
+}
+
+.kwork-office-panel[hidden] {
+  display: none !important;
+}
+
+.kwork-office-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.62fr);
+  gap: 32px;
+  align-items: center;
+}
+
+@media (max-width: 860px) {
+  .kwork-office-panel {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-office-shot {
+  border-radius: 10px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface-elevated);
+  overflow: hidden;
+}
+
+.kwork-office-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.kwork-office-shot .light { display: var(--logo-light); }
+.kwork-office-shot .dark { display: var(--logo-dark); }
+
+.kwork-office-tag {
+  display: inline-block;
+  margin-bottom: 10px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.kwork-office-caption strong {
+  display: block;
+  font-size: 1.12rem;
+  font-weight: 630;
+}
+
+.kwork-office-caption p {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.91rem;
+  line-height: 1.66;
+}
+
+/* Section 05: Open Source & CLI (`#cli`) */
+.kwork-oss-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(28px, 4vw, 56px);
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .kwork-oss-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-oss-copy h2 {
+  margin: 0;
+  font-size: clamp(1.65rem, 2.7vw, 2.15rem);
+  font-weight: 630;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.kwork-oss-copy p {
+  margin: 14px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  line-height: 1.66;
+}
+
+.kwork-oss-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.kwork-terminal-card {
+  border-radius: 13px;
+  border: 1px solid rgb(255 255 255 / 0.11);
+  background: #0b0d10;
+  color: #f4f4f5;
+  overflow: hidden;
+  box-shadow: 0 22px 48px -22px rgb(0 0 0 / 0.36);
+}
+
+.kwork-terminal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  background: #111318;
+}
+
+.kwork-terminal-head .kwork-window-dots i {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.kwork-term-tabs {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.kwork-term-tab {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #8e8e98;
+  font: 500 0.73rem/1 var(--mono);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.kwork-term-tab:hover {
+  color: #e4e4e7;
+}
+
+.kwork-term-tab.is-active {
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+}
+
+.kwork-terminal-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.13);
+  background: rgb(255 255 255 / 0.05);
+  color: #e4e4e7;
+  font: 500 0.72rem/1 var(--font);
+  cursor: pointer;
+}
+
+.kwork-terminal-copy:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.kwork-terminal-body[hidden] {
+  display: none !important;
+}
+
+.kwork-terminal-body {
+  margin: 0;
+  min-height: 152px;
+  padding: 20px 22px;
+  overflow-x: auto;
+  font-size: 0.79rem;
+  line-height: 1.8;
+  color: #e4e4e7;
+}
+
+.kwork-terminal-card[data-switched] .kwork-terminal-body {
+  animation: kwork-fade-in 0.22s ease;
+}
+
+.kwork-terminal-body .prompt {
+  color: #a1a1aa;
+  user-select: none;
+}
+
+.kwork-terminal-body .comment {
+  color: #63636e;
+}
+
+.kwork-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 5px;
+  vertical-align: -2px;
+  background: #e4e4e7;
+  animation: kwork-blink 1.05s steps(2, start) infinite;
+}
+
+@keyframes kwork-blink {
+  to { visibility: hidden; }
+}
+
+/* Section 06: Serene Closing Download Monument (`#download`) */
+.kwork-closing {
+  padding-top: 24px;
+}
+
+.kwork-closing-card {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(56px, 7vw, 92px) clamp(24px, 4vw, 48px);
+  border-radius: 18px;
+  border: 1px solid var(--kwork-line);
+  background: var(--kwork-surface);
+  overflow: hidden;
+}
+
+.kwork-dot-field {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.11;
+  mask-image: radial-gradient(ellipse 48% 46% at 50% 50%, rgb(0 0 0 / 0.14) 10%, #000 74%);
+  -webkit-mask-image: radial-gradient(ellipse 48% 46% at 50% 50%, rgb(0 0 0 / 0.14) 10%, #000 74%);
+}
+
+.kwork-closing-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.kwork-closing-emblem {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+  place-items: center;
+  border: 0;
+  background: transparent;
+}
+
+.kwork-closing-content h2 {
+  margin: 0;
+  max-width: 780px;
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
+  font-weight: 640;
+  line-height: 1.16;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+
+.kwork-closing-content > p {
+  margin: 14px 0 0;
+  max-width: 640px;
+  color: var(--text-secondary);
+  font-size: 0.96rem;
+  line-height: 1.64;
+  text-wrap: balance;
+}
+
+.kwork-closing-meta {
+  margin: 22px 0 0 !important;
+  font-family: var(--mono);
+  font-size: 0.75rem !important;
+  color: var(--muted) !important;
+}
+
+/* Dedicated All-Platforms Download Page (`/kwork/download/`) */
+.kwork-dl-hero {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(56px, 7vw, 88px) 0 clamp(24px, 3vw, 36px);
+  overflow: hidden;
+}
+
+.kwork-dl-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.kwork-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 28px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.kwork-back-link:hover {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.kwork-dl-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.kwork-dl-emblem {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  margin-bottom: 2px;
+}
+
+.kwork-dl-head h1 {
+  margin: 0;
+  font-size: clamp(2.15rem, 4vw, 3rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.kwork-dl-lead {
+  margin: 0;
+  max-width: 480px;
+  color: var(--text-secondary);
+  font-size: 0.98rem;
+  line-height: 1.62;
+}
+
+.kwork-dl-section {
+  padding: clamp(24px, 3.5vw, 40px) 0 clamp(84px, 10vw, 128px);
+}
+
+.kwork-dl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 1020px;
+  margin: 0 auto;
+}
+
+@media (max-width: 980px) {
+  .kwork-dl-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kwork-os-card {
+  border-radius: 14px;
+  padding: 1px;
+  background: radial-gradient(
+    360px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+    var(--kwork-spot-border),
+    var(--kwork-line) 68%
+  );
+}
+
+.kwork-os-card[data-recommended="true"] {
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.kwork-spot-inner {
+  height: 100%;
+  border-radius: 13px;
+  background:
+    radial-gradient(
+      400px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+      var(--kwork-spot-glow),
+      transparent 65%
+    ),
+    var(--kwork-surface);
+}
+
+.kwork-os-card[data-recommended="true"] .kwork-spot-inner {
+  background:
+    radial-gradient(
+      400px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+      var(--kwork-spot-glow),
+      transparent 65%
+    ),
+    var(--kwork-surface-elevated);
+}
+
+.kwork-os-card-body {
+  display: flex;
+  flex-direction: column;
+  padding: 28px 26px 26px;
+}
+
+.kwork-os-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.kwork-os-glyph {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.kwork-os-titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.kwork-os-titles h2 {
+  margin: 0;
+  font-size: 1.14rem;
+  font-weight: 630;
+  letter-spacing: -0.02em;
+}
+
+.kwork-os-titles span {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.kwork-os-card[data-status="dev"] .kwork-os-glyph {
+  opacity: 0.65;
+}
+
+.kwork-os-rec-badge,
+.kwork-os-status-badge {
+  display: none;
+}
+
+.kwork-os-desc {
+  margin: 18px 0 24px;
+  min-height: 3.35em;
+  color: var(--text-secondary);
+  font-size: 0.87rem;
+  line-height: 1.64;
+}
+
+.kwork-os-actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.kwork-os-primary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.87rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: opacity 0.16s ease, transform 0.18s ease;
+}
+
+.kwork-os-primary-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+
+.kwork-os-soon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--kwork-line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: default;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kwork-page[data-reveal-ready] .kense-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .kwork-beam-border,
+  .kwork-wire-pulse,
+  .kwork-swarm-ring,
+  .kwork-meter i,
+  .kwork-waveform i,
+  .kwork-kb-card--gliding,
+  .kwork-cursor {
+    animation: none !important;
+  }
+}

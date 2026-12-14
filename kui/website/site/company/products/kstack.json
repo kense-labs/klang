@@ -1,0 +1,688 @@
+{
+  "id": "kstack",
+  "name": { "zh": "KStack", "en": "KStack" },
+  "tagline": { "zh": "异构 GPU 算力调度与 OpenAI /v1 模型服务平台", "en": "Heterogeneous GPU Scheduler & OpenAI /v1 Model Serving" },
+  "version": "~40 MB",
+  "repo": "https://github.com/kense-labs/kfik/tree/main/deploy/kstack",
+  "homeUrl": "{prefix}/#products-kstack",
+  "groups": [
+    {
+      "id": "getting-started",
+      "title": { "zh": "入门", "en": "Getting started" },
+      "pages": ["overview", "quickstart"]
+    },
+    {
+      "id": "concepts",
+      "title": { "zh": "核心概念", "en": "Core concepts" },
+      "pages": ["architecture"]
+    },
+    {
+      "id": "reference",
+      "title": { "zh": "参考与运维", "en": "Reference & operations" },
+      "pages": ["reference", "troubleshooting"]
+    }
+  ],
+  "pages": [
+    {
+      "slug": "overview",
+      "group": "getting-started",
+      "navTitle": { "zh": "概述", "en": "Overview" },
+      "title": { "zh": "概述", "en": "Overview" },
+      "lead": {
+        "zh": "KStack 是约 **40 MB** 的单一静态二进制异构 GPU 调度与模型推理平台，可纳管裸机、云主机、私有虚机与 Kubernetes 集群中的多厂商加速卡，并对外提供兼容 OpenAI 的 `/v1` 推理、Files 与 Batches 服务。",
+        "en": "KStack is an ~**40 MB** single-binary heterogeneous GPU scheduler and model serving platform that pools bare-metal, cloud, VM, and Kubernetes accelerators behind an OpenAI-compatible `/v1` inference, Files, and Batches API."
+      },
+      "blocks": [
+        {
+          "type": "p",
+          "text": {
+            "zh": "与要求先重构整套基础设施才能上线的传统 AI 平台不同，KStack 内嵌中英文 Web 控制台与硬件验证目录（**392 个模型、1,235 份真机验证规格**），在拉起推理引擎前即完成显存预估与可解释选卡，实测单控制面可稳定纳管跨 7 个地域的 **1,003 台** GPU 主机。",
+            "en": "Rather than forcing a full Kubernetes migration upfront, KStack ships an embedded bilingual console and a hardware-verified catalog (**392 models, 1,235 specs**) that estimates VRAM and explains placement decisions before launch — tested managing **1,003 GPU hosts across 7 regions**."
+          }
+        },
+        {
+          "type": "callout",
+          "kind": "note",
+          "text": {
+            "zh": "生产环境强烈建议将 KStack 与 [Kfik 公共网关]({prefix}/docs/kfik/) 配对部署：公网 TLS、Kense Key 鉴权与分层配额由 Kfik 终结，KStack 仅在私有平台网络上通过双向 mTLS 暴露 MaaS 监听器。详见 [快速入门]({prefix}/docs/kstack/quickstart/) 与 [旧入口迁移指南]({prefix}/docs/kstack/troubleshooting/#legacy-migration)。",
+            "en": "For production deployments, pair KStack with [Kfik]({prefix}/docs/kfik/): Kfik terminates public TLS, validates Kense Keys, and enforces scoped budgets, while KStack listens only on a private mTLS MaaS interface. See [Quickstart]({prefix}/docs/kstack/quickstart/) and [Legacy Migration]({prefix}/docs/kstack/troubleshooting/#legacy-migration)."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "get-started",
+          "text": { "zh": "开始使用", "en": "Get started" }
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "KStack 支持三种主流部署形态：生产推荐的 **KStack + Kfik 配对 Compose**、**单机静态二进制快速验证**以及**接入既有 Kubernetes 集群**。从下方标签页选择你的目标环境：",
+            "en": "Choose the deployment mode that matches your infrastructure — paired production Compose with Kfik, standalone static binary, or connecting existing Kubernetes GPU nodes:"
+          }
+        },
+        {
+          "type": "tabs",
+          "items": [
+            {
+              "label": { "zh": "配对生产部署（推荐）", "en": "Paired with Kfik (Recommended)" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "将 `kstack`、`kfik` 数据面与 `kfik control` 作为三个隔离服务运行在私有平台子网，默认关闭 KStack 主监听器上的旧 `/v1` 直连入口。",
+                    "en": "Run `kstack`, the `kfik` data plane, and `kfik control` as three isolated services on a private platform subnet with legacy direct `/v1` disabled."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "mkdir -p runtime/{gateway,kstack,control}/tls\ncp gateway.acl runtime/gateway/gateway.acl\ncat gateway.acl services.acl > runtime/control/gateway-snapshot.acl\ncp server.yaml runtime/kstack/server.yaml\ncp control.json runtime/control/control.json\ndocker compose config --quiet && docker compose up -d",
+                    "en": "mkdir -p runtime/{gateway,kstack,control}/tls\ncp gateway.acl runtime/gateway/gateway.acl\ncat gateway.acl services.acl > runtime/control/gateway-snapshot.acl\ncp server.yaml runtime/kstack/server.yaml\ncp control.json runtime/control/control.json\ndocker compose config --quiet && docker compose up -d"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "完成证书准备与模型注册步骤，请继续阅读 [快速入门 →]({prefix}/docs/kstack/quickstart/)。",
+                    "en": "For TLS provisioning, key grants, and model registration, continue to [Quickstart →]({prefix}/docs/kstack/quickstart/)."
+                  }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "从源码构建二进制", "en": "Build Static Binary" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "KStack 服务端打包为单一 Linux 可执行文件 `kstack`（源自 `cmd/gpuworks`），可直接在裸机或虚拟主机上运行，默认容器以 UID `10003` 启动。",
+                    "en": "KStack builds into a single static executable (`cmd/gpuworks`) named `kstack`, running directly on bare-metal or VM hosts (UID `10003` in official images)."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "go build -o ./bin/kstack ./cmd/gpuworks\n./bin/kstack --config runtime/kstack/server.yaml",
+                    "en": "go build -o ./bin/kstack ./cmd/gpuworks\n./bin/kstack --config runtime/kstack/server.yaml"
+                  }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "异构算力纳管范围", "en": "Supported Accelerators" },
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    { "zh": "加速卡 / 平台", "en": "Accelerator / Platform" },
+                    { "zh": "调度与推理特性", "en": "Scheduling & Serving Features" }
+                  ],
+                  "rows": [
+                    [{ "zh": "**NVIDIA GPU**", "en": "**NVIDIA GPU**" }, { "zh": "H100 / H200 / A100 / L40S / RTX；显存预估、dGPU 单卡切分、NVLink 拓扑、多机 TP/PP 与 PD 分离", "en": "H100 / H200 / A100 / L40S / RTX; VRAM sizing, dGPU slicing, NVLink topology, multi-node TP/PP & PD disaggregation" }],
+                    [{ "zh": "**AMD ROCm**", "en": "**AMD ROCm**" }, { "zh": "MI300X / MI250；自动探测驱动、显存水位与统一 Token 结算", "en": "MI300X / MI250; auto runtime discovery, VRAM tracking & unified token metering" }],
+                    [{ "zh": "**华为昇腾（Ascend）**", "en": "**Huawei Ascend**" }, { "zh": "Ascend 910B / 910C 集群；原生 NPU 拓扑识别与验证规格库", "en": "Ascend 910B / 910C clusters; native NPU topology discovery & verified catalog specs" }],
+                    [{ "zh": "**平头哥 PPU / 海光 Hygon**", "en": "**T-Head PPU / Hygon**" }, { "zh": "国产数据中心加速卡统一纳管、健康探活与 `/v1` 流量路由", "en": "Unified DC node pooling, health checks & `/v1` traffic routing" }],
+                    [{ "zh": "**Apple Silicon**", "en": "**Apple Silicon**" }, { "zh": "Mac Studio / Mac mini 统一内存集群，支持真实权重推理与 MaaS 计量", "en": "Mac Studio / Mac mini unified memory clusters with verified real-weight serving" }]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "kind": "tip",
+          "text": {
+            "zh": "所有节点 Agent 均采用**主动外拨（zero inbound）**注册到控制面，因此跨云与私有内网 GPU 主机无需向公网暴露管理端口。",
+            "en": "All node agents dial outbound (**zero inbound**) to the control plane, so bare-metal and private-VPC GPU hosts never need to expose management ports publicly."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "what-you-can-do",
+          "text": { "zh": "你可以做什么", "en": "What you can do" }
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "展开下方条目了解 KStack 在异构算力调度、模型上线与大规模批处理中的核心能力：",
+            "en": "Expand any item below to explore KStack's scheduling, serving, canary rollout, and batch processing capabilities:"
+          }
+        },
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "cpu",
+              "title": { "zh": "部署前精确估算显存并输出可解释选卡依据", "en": "Estimate VRAM upfront with explainable GPU placement" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "KStack 在实际拉起推理进程前，结合模型权重精度、最大上下文长度、并发批大小与 KV Cache 占用精确计算显存需求，并展示每台候选主机的匹配分数与过滤原因，避免“启动 10 分钟后 OOM 崩溃”的试错成本。",
+                    "en": "Before starting any inference engine, KStack computes model weight footprint, context window, batch concurrency, and KV-cache headroom, surfacing exact match scores and skip reasons for every candidate node."
+                  }
+                }
+              ]
+            },
+            {
+              "icon": "layers",
+              "title": { "zh": "单卡 dGPU 切分、多机 TP/PP 与 PD 分离", "en": "Single-card dGPU slicing, multi-node TP/PP & PD disaggregation" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "同一算力池内可按业务延迟与吞吐目标混合调度：小模型与向量嵌入使用单卡 dGPU 显存切分提高利用率，超大参数模型启用跨机张量/流水线并行，高并发长文本场景启用 Prefill/Decode 分离部署。",
+                    "en": "Mix scheduling topologies inside one pool: pack small models and embeddings via single-card dGPU slicing, run frontier weights with multi-node TP/PP, and separate Prefill/Decode pools for long-context throughput."
+                  }
+                }
+              ]
+            },
+            {
+              "icon": "sliders",
+              "title": { "zh": "在线权重灰度、64 租户定向覆写与一键回滚", "en": "Live weighted canary rollouts, 64-tenant overrides & rollback" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "为稳定版和候选版部署指定不同的 `served_name`，然后通过 `/v1/releases/maas` 事务接口在线调整权重（`1..65535`）。单条路由支持最多 **64 个独立租户**覆写，不中断正在进行的流式响应。",
+                    "en": "Assign distinct `served_name` values to stable and candidate deployments, then adjust weights (`1..65535`) online via `/v1/releases/maas`. Each route supports up to **64 per-tenant overrides** without dropping active streams."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "curl -sS -X POST https://control-plane/v1/releases/maas \\\n  -H \"Authorization: Bearer $MAAS_RELEASE_TOKEN\" \\\n  -H \"Idempotency-Key: canary-2026-12\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"expected_revision\":0,\"alias\":\"kense-coder-32b\",\"tenant\":\"tenant-alpha\",\"targets\":[{\"deployment\":{\"id\":\"dep-a\",\"version\":4},\"weight\":90},{\"deployment\":{\"id\":\"dep-b\",\"version\":5},\"weight\":10}]}'",
+                    "en": "curl -sS -X POST https://control-plane/v1/releases/maas \\\n  -H \"Authorization: Bearer $MAAS_RELEASE_TOKEN\" \\\n  -H \"Idempotency-Key: canary-2026-12\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"expected_revision\":0,\"alias\":\"kense-coder-32b\",\"tenant\":\"tenant-alpha\",\"targets\":[{\"deployment\":{\"id\":\"dep-a\",\"version\":4},\"weight\":90},{\"deployment\":{\"id\":\"dep-b\",\"version\":5},\"weight\":10}]}'"
+                  }
+                }
+              ]
+            },
+            {
+              "icon": "clock",
+              "title": { "zh": "持久化 Files 与 Batches 离线批处理及权威计量", "en": "Durable OpenAI Files & Batches with authoritative metering" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "原生支持 `/v1/files` 与 `/v1/batches` 全生命周期。批处理在创建时锁定部署版本并预留配额，执行期间约每 30 秒上报状态心跳并按行记录权威 Token 消耗，故障重启后从持久化 MaaS Journal 对账续跑，绝不重复提交已记录行。详见 [API 参考]({prefix}/docs/kstack/reference/#files-batches)。",
+                    "en": "Supports the full `/v1/files` and `/v1/batches` lifecycle. Batches pin their deployment revision on creation, emit ~30s heartbeats, log authoritative per-line token usage to a persistent MaaS journal, and reconcile cleanly across restarts. See [API Reference]({prefix}/docs/kstack/reference/#files-batches)."
+                  }
+                }
+              ]
+            },
+            {
+              "icon": "shield",
+              "title": { "zh": "与 Kfik 网关协作的零信任 mTLS 边界", "en": "Zero-trust mTLS boundary paired with Kfik" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "长期 API Key 永不离开边缘网关。Kfik 校验 Kense Key 后签发短时效 Ed25519 服务凭证，经双向 mTLS 转发至 KStack 私有 MaaS 监听器；KStack 校验签名与客户端证书后精确路由至目标部署版本。",
+                    "en": "Long-lived keys never leave the edge. Kfik verifies the Kense Key, mints a short-lived Ed25519 service credential over mTLS, and KStack verifies both the client cert and signature before routing to the exact deployment revision."
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "where-to-go",
+          "text": { "zh": "按场景选择文档入口", "en": "Choose the right guide" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "我想要…", "en": "I want to…" },
+            { "zh": "最佳入口", "en": "Best guide" }
+          ],
+          "rows": [
+            [{ "zh": "15 分钟从零拉起 KStack + Kfik 并完成首次 `/v1/chat/completions` 调用", "en": "Launch KStack + Kfik from scratch and run a verified `/v1/chat/completions` call" }, { "zh": "[快速入门]({prefix}/docs/kstack/quickstart/)", "en": "[Quickstart]({prefix}/docs/kstack/quickstart/)" }],
+            [{ "zh": "理解显存预估、mTLS 信任链、发布原语与数据面拓扑", "en": "Understand VRAM sizing, mTLS trust chains, release primitives & topology" }, { "zh": "[工作原理与架构]({prefix}/docs/kstack/architecture/)", "en": "[How KStack works]({prefix}/docs/kstack/architecture/)" }],
+            [{ "zh": "查阅 `/v1/releases/maas`、Files/Batches URN 映射与 TLS 证书清单", "en": "Look up `/v1/releases/maas`, Files/Batches URN mapping & TLS file layout" }, { "zh": "[API 与配置参考]({prefix}/docs/kstack/reference/)", "en": "[API & config reference]({prefix}/docs/kstack/reference/)" }],
+            [{ "zh": "平滑迁移历史 `/v1` 直连客户端、排查 `409` 版本冲突或执行回滚", "en": "Migrate legacy `/v1` clients, debug `409` conflicts, or execute rollbacks" }, { "zh": "[运维与故障排除]({prefix}/docs/kstack/troubleshooting/)", "en": "[Operations & troubleshooting]({prefix}/docs/kstack/troubleshooting/)" }],
+            [{ "zh": "配置网关路由、Kense Key 预算租约、MCP 2025-11-25 与审计见证", "en": "Configure gateway routes, Kense Key budgets, MCP 2025-11-25 & witness" }, { "zh": "[Kfik 网关文档]({prefix}/docs/kfik/)", "en": "[Kfik gateway docs]({prefix}/docs/kfik/)" }]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "next-steps",
+          "text": { "zh": "后续步骤", "en": "Next steps" }
+        },
+        {
+          "type": "ul",
+          "items": [
+            { "zh": "[快速入门]({prefix}/docs/kstack/quickstart/)：准备 TLS 证书、启动配对服务、签发 Kense Key 并注册首个模型别名", "en": "[Quickstart]({prefix}/docs/kstack/quickstart/): provision TLS, boot paired services, mint a Kense Key, and register your first model alias" },
+            { "zh": "[工作原理与架构]({prefix}/docs/kstack/architecture/)：深入了解 KStack 在 Kense OS（IaaS → MaaS → Releases）中的调度与计量边界", "en": "[How KStack works]({prefix}/docs/kstack/architecture/): deep dive into KStack's scheduling, placement, and metering boundaries" },
+            { "zh": "[API 与配置参考]({prefix}/docs/kstack/reference/)：完整的 OpenAI `/v1`、Files/Batches、灰度发布 API 与证书目录清单", "en": "[API & config reference]({prefix}/docs/kstack/reference/): complete `/v1`, Files/Batches, release APIs, and TLS layout" },
+            { "zh": "[运维与故障排除]({prefix}/docs/kstack/troubleshooting/)：存量客户端分批迁移、关闭旧网关与副本就绪检查", "en": "[Operations & troubleshooting]({prefix}/docs/kstack/troubleshooting/): zero-downtime legacy migration, cutover, and readiness verification" }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "quickstart",
+      "group": "getting-started",
+      "navTitle": { "zh": "快速入门", "en": "Quickstart" },
+      "title": { "zh": "快速入门", "en": "Quickstart" },
+      "lead": {
+        "zh": "按以下 5 个步骤完成 KStack + Kfik 配对部署、签发首个 Kense Key、注册模型部署修订版本，并验证线上灰度与回滚闭环。",
+        "en": "Follow these 5 steps to deploy a paired KStack + Kfik stack, issue your first Kense Key, register a model deployment revision, and verify live traffic and canary rollouts."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "prerequisites",
+          "text": { "zh": "准备条件", "en": "Prerequisites" }
+        },
+        {
+          "type": "ul",
+          "items": [
+            { "zh": "一台已安装 Docker Compose 的主机或 GPU 节点，并已获取配对版本的 `KFIK_IMAGE` 与 `KSTACK_IMAGE` 镜像摘要。", "en": "A host or GPU node with Docker Compose and matched `KFIK_IMAGE` and `KSTACK_IMAGE` immutable image references." },
+            { "zh": "每个服务独立的 32 字节以上随机令牌（Node、Gateway Usage、MaaS Usage、Operator、Auditor），以及对应的 mTLS 证书与 Ed25519 密钥对。", "en": "Distinct 32+ byte tokens (Node, Gateway Usage, MaaS Usage, Operator, Auditor) plus mTLS certificates and an Ed25519 signing keypair." }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "walkthrough",
+          "text": { "zh": "分步实战", "en": "Step-by-step walkthrough" }
+        },
+        {
+          "type": "steps",
+          "items": [
+            {
+              "title": { "zh": "初始化运行目录与证书布局", "en": "Prepare runtime directories and TLS certificates" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "创建 `runtime/{gateway,kstack,control}/tls` 目录并拷贝模板文件。注意官方镜像中 `kfik` 以 UID `10001` 运行，`kstack` 以 UID `10003` 运行，请确保各目录私钥对对应 UID 可读。",
+                    "en": "Create `runtime/{gateway,kstack,control}/tls` and copy templates. Official images run `kfik` as UID `10001` and `kstack` as UID `10003`; ensure private keys are readable by their service UID."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "mkdir -p runtime/{gateway,kstack,control}/tls\ncp gateway.acl runtime/gateway/gateway.acl\ncat gateway.acl services.acl > runtime/control/gateway-snapshot.acl\ncp server.yaml runtime/kstack/server.yaml\ncp control.json runtime/control/control.json",
+                    "en": "mkdir -p runtime/{gateway,kstack,control}/tls\ncp gateway.acl runtime/gateway/gateway.acl\ncat gateway.acl services.acl > runtime/control/gateway-snapshot.acl\ncp server.yaml runtime/kstack/server.yaml\ncp control.json runtime/control/control.json"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "在两份 ACL 与 `control.json` 中为每个网关副本分配唯一 UUID，并在首次启动前设置好 `budget_window_seconds`。完整证书文件名列表见 [TLS 证书清单]({prefix}/docs/kstack/reference/#tls-layout)。",
+                    "en": "Assign a unique replica UUID in both ACL files and `control.json`, and configure `budget_window_seconds` before first startup. See the complete [TLS certificate table]({prefix}/docs/kstack/reference/#tls-layout)."
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "校验并拉起三服务配对组合", "en": "Validate and start the paired Compose stack" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "docker compose config --quiet\ndocker compose up -d\ndocker compose logs --tail=50 kfik kstack control-plane",
+                    "en": "docker compose config --quiet\ndocker compose up -d\ndocker compose logs --tail=50 kfik kstack control-plane"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "公网 TLS 监听器仅由 `kfik` 暴露，两个运营管理口绑定在回环地址，Node API 与 MaaS 监听仅在私有平台子网（默认 `172.29.249.10`）内互通。",
+                    "en": "Only `kfik` binds the public TLS port; operator interfaces bind loopback, and the Node API + MaaS listener communicate strictly over the private platform subnet."
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "签发租户 Kense Key 并验证 `/v1/models`", "en": "Mint a Kense Key and verify `/v1/models`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "向控制面 `POST /v1/keys` 传入 `tenant`、`project`、`env`、`org`、`ttl_seconds` 以及精确 URN 授权 `{\"maas.models.list\":[\"urn:plat:maas:models\"]}`，使用返回的 Key 作为公网 Bearer 凭证调用 `/v1/models`。",
+                    "en": "Call `POST /v1/keys` with `tenant`, `project`, `env`, `org`, `ttl_seconds`, and `{\"maas.models.list\":[\"urn:plat:maas:models\"]}`, then call `/v1/models` using the returned key as a bearer token."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "curl -sS https://gateway.example.com/v1/models \\\n  -H \"Authorization: Bearer $KENSE_KEY\" | jq .",
+                    "en": "curl -sS https://gateway.example.com/v1/models \\\n  -H \"Authorization: Bearer $KENSE_KEY\" | jq ."
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "读取 `maas_revision` 并注册对话模型别名", "en": "Read `maas_revision` and register a chat model alias" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "在 KStack 控制台拉起模型部署后，通过 `GET /api/v1/deployments/{id}` 读取该部署的 `maas_revision`，将部署 ID、修订版本与权重加入目标模型别名的 `resource.targets`，并在控制面注册 `POST /v1/chat/completions`（`maas.chat.create`）与独立配额。",
+                    "en": "After launching a deployment in KStack, read `maas_revision` from `GET /api/v1/deployments/{id}`, register its deployment ID, revision, and weight under the public model alias in `resource.targets`, and enable `POST /v1/chat/completions` (`maas.chat.create`)."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "# 查询 KStack 部署详情中的 maas_revision\ncurl -sS http://127.0.0.1:8081/api/v1/deployments/dep-stable \\\n  -H \"Authorization: Bearer $KSTACK_ADMIN_TOKEN\" | jq '{id, served_name, maas_revision}'",
+                    "en": "# Read maas_revision from the authenticated KStack deployment endpoint\ncurl -sS http://127.0.0.1:8081/api/v1/deployments/dep-stable \\\n  -H \"Authorization: Bearer $KSTACK_ADMIN_TOKEN\" | jq '{id, served_name, maas_revision}'"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "验证在线权重灰度与副本就绪探针", "en": "Verify weighted rollout and replica readiness" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "通过 `/v1/releases/maas` 发布新权重后，轮询 `/v1/releases/maas/readiness?revision=N` 直至状态变为 `ready`，并确认每个网关副本的 Node API 返回 `ready: true`。",
+                    "en": "After publishing weights via `/v1/releases/maas`, poll `/v1/releases/maas/readiness?revision=N` until `ready` and confirm each replica's Node API returns `ready: true`."
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "curl -sS \"https://control-plane/v1/releases/maas/readiness?revision=1\" \\\n  -H \"Authorization: Bearer $MAAS_RELEASE_TOKEN\"",
+                    "en": "curl -sS \"https://control-plane/v1/releases/maas/readiness?revision=1\" \\\n  -H \"Authorization: Bearer $MAAS_RELEASE_TOKEN\""
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "kind": "tip",
+          "text": {
+            "zh": "需要给 CI/CD 流水线授予仅限发布权重的最小权限时，请在控制面配置 `maas_release_token_env` 并注入专用发布令牌，避免暴露全局运营管理员密钥。",
+            "en": "To grant CI/CD workflows least-privilege rollout access without exposing the full admin token, set `maas_release_token_env` in control-plane config and inject a dedicated release token."
+          }
+        }
+      ]
+    },
+    {
+      "slug": "architecture",
+      "group": "concepts",
+      "navTitle": { "zh": "工作原理与架构", "en": "How KStack works" },
+      "title": { "zh": "工作原理与架构", "en": "How KStack works" },
+      "lead": {
+        "zh": "了解 KStack 如何把异构硬件抽象为统一算力池，以及如何以「不可变版本 → 模型别名 → 流量权重」原语与 Kfik 实现安全、可计量、可秒级回滚的模型服务。",
+        "en": "Understand how KStack abstracts heterogeneous accelerators into one pool and pairs with Kfik around a single primitive — immutable version → alias → traffic weight — for auditable, reversible serving."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "data-and-control-flow",
+          "text": { "zh": "数据面与控制面拓扑", "en": "Data plane & control plane topology" }
+        },
+        {
+          "type": "diagram",
+          "title": { "zh": "KStack 私有 MaaS 推理与计量闭环", "en": "KStack Private MaaS Serving & Metering Loop" },
+          "steps": [
+            { "label": { "zh": "公网应用 / Agent", "en": "Clients & Agents" }, "sub": { "zh": "Bearer Kense Key", "en": "Bearer Kense Key" }, "accent": false },
+            { "label": { "zh": "Kfik 边缘网关", "en": "Kfik Edge Gateway" }, "sub": { "zh": "策略校验 · Ed25519 签发", "en": "Policy · Ed25519 Mint" }, "accent": false },
+            { "label": { "zh": "KStack MaaS 监听", "en": "KStack MaaS Listener" }, "sub": { "zh": "双向 mTLS · 版本路由", "en": "mTLS · Revision Select" }, "accent": true },
+            { "label": { "zh": "异构推理副本", "en": "GPU Replicas" }, "sub": { "zh": "权威 Token 结算回报", "en": "Authoritative Metering" }, "accent": false }
+          ]
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "在整个链路中遵循**三项不可违背的架构不变量**：① 主 Kense Key 仅在边缘出现一次，绝不透传到推理引擎或下游节点；② 外部调用方只感知公开模型别名，内部由签名凭证精确锁定 `(deployment.id, deployment.version)`；③ 算力池只接受控制面的调度声明，绝不直接暴露给租户。",
+            "en": "Three invariants govern the stack: (1) primary Kense Keys appear once at the edge and are never forwarded downstream; (2) callers see only public aliases while signed credentials pin exact `(deployment.id, deployment.version)` tuples; (3) the resource pool enforces control-plane placement declarations and is never exposed directly to tenants."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "scheduling-and-serving",
+          "text": { "zh": "调度策略与并行拓扑", "en": "Placement & parallelism modes" }
+        },
+        {
+          "type": "tabs",
+          "items": [
+            {
+              "label": { "zh": "显存预估与可解释选卡", "en": "VRAM Sizing & Placement" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "部署模型时，调度器结合 **392 个模型 / 1,235 份硬件验证规格**、权重精度、最大上下文与 KV Cache 预留容量，筛选满足显存和互联约束的节点，并输出透明的过滤依据（显存不足、架构不匹配、NVLink 拓扑不满足或标签受限），让排障一目了然。",
+                    "en": "Using **392 models and 1,235 hardware-verified launch specs**, the scheduler evaluates weight precision, context length, and KV-cache headroom across nodes and reports explicit filter reasons (insufficient VRAM, architecture mismatch, topology, or label constraints)."
+                  }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "dGPU 切分 / TP·PP / PD 分离", "en": "dGPU Slicing / TP·PP / PD" },
+              "blocks": [
+                {
+                  "type": "ul",
+                  "items": [
+                    { "zh": "**单卡 dGPU 切分**：在一张大显存 GPU 上安全隔离部署多个小模型或 Embedding 服务，消除显存碎片浪费。", "en": "**Single-GPU dGPU slicing**: Pack multiple small or embedding models onto one high-VRAM card without fragmentation." },
+                    { "zh": "**多卡 / 多机 TP & PP**：自动按节点内高速互联与跨节点网络编排张量并行（TP）与流水线并行（PP）。", "en": "**Multi-GPU / multi-node TP & PP**: Orchestrate tensor and pipeline parallelism across intra-node and inter-node fabrics." },
+                    { "zh": "**Prefill / Decode（PD）分离**：将算力密集的 Prefill 与显存带宽密集的 Decode 解耦到独立副本池，显著降低首字延迟（TTFT）与尾延迟。", "en": "**Prefill / Decode disaggregation**: Separate compute-bound Prefill from memory-bandwidth-bound Decode pools to reduce TTFT and tail latency." }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": { "zh": "不可变发布与批处理状态机", "en": "Immutable Releases & Batches" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "在线流量通过 `revision` 递增的发布清单控制：首次发布自动保存引导权重为修订 `0`，任意回滚均基于历史清单创建更高的修订号并落盘变更记录。离线批处理作业则会在创建瞬间锁定对应部署版本，执行期间每 30 秒发送心跳，终止后将未用完的预留请求配额准确核销回控制面。",
+                    "en": "Online routing uses monotonically increasing release revisions (saving bootstrap weights as revision `0`); rollbacks create a new higher revision with a full operator audit record. Batch jobs pin their deployment revision at admission, heartbeat every ~30s, and reconcile unused reserved quota on termination."
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "reference",
+      "group": "reference",
+      "navTitle": { "zh": "API 与配置参考", "en": "API & config reference" },
+      "title": { "zh": "API 与配置参考", "en": "API & config reference" },
+      "lead": {
+        "zh": "KStack 对外 MaaS 推理接口、Files/Batches 权限映射、灰度发布 API 与配对 TLS 证书清单完整参考。",
+        "en": "Complete reference for KStack MaaS endpoints, Files/Batches URN mappings, weighted release APIs, and paired TLS file layouts."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "files-batches",
+          "text": { "zh": "OpenAI /v1、Files 与 Batches 端点映射", "en": "OpenAI /v1, Files & Batches endpoints" }
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "在控制面注册 Files 与 Batches 时，受众（audience）统一设置为 `urn:plat:maas:kstack`，资产类型设为 `resource.kind = \"maas-asset\"` 并使用 `{id}` 详情路径参数。",
+            "en": "Register Files and Batches under audience `urn:plat:maas:kstack` with `resource.kind = \"maas-asset\"` and `{id}` for detail path parameters."
+          }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "HTTP 方法与路径", "en": "Method & Path" },
+            { "zh": "Operation", "en": "Operation" },
+            { "zh": "Resource URN", "en": "Resource URN" }
+          ],
+          "rows": [
+            ["`GET /v1/models`", "`maas.models.list`", "`urn:plat:maas:models`"],
+            ["`POST /v1/chat/completions`", "`maas.chat.create`", "`urn:plat:maas:models:<alias>`"],
+            ["`GET /v1/files`", "`maas.files.list`", "`urn:plat:maas:files`"],
+            ["`POST /v1/files`", "`maas.files.create`", "`urn:plat:maas:files`"],
+            ["`GET /v1/files/{id}`", "`maas.files.get`", "`urn:plat:maas:files`"],
+            ["`GET /v1/files/{id}/content`", "`maas.files.content`", "`urn:plat:maas:files`"],
+            ["`DELETE /v1/files/{id}`", "`maas.files.delete`", "`urn:plat:maas:files`"],
+            ["`GET /v1/batches`", "`maas.batches.list`", "`urn:plat:maas:batches`"],
+            ["`POST /v1/batches`", "`maas.batches.create`", "`urn:plat:maas:batches`"],
+            ["`GET /v1/batches/{id}`", "`maas.batches.get`", "`urn:plat:maas:batches`"],
+            ["`POST /v1/batches/{id}/cancel`", "`maas.batches.cancel`", "`urn:plat:maas:batches`"]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "releases-api",
+          "text": { "zh": "灰度发布与回滚 API（`/v1/releases/maas`）", "en": "Weighted release & rollback API (`/v1/releases/maas`)" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "接口", "en": "Endpoint" },
+            { "zh": "输入参数与行为", "en": "Input & Behavior" }
+          ],
+          "rows": [
+            ["`GET /v1/releases/maas`", { "zh": "返回当前 `revision`、默认 `targets`、各租户 `tenant_targets` 及每个副本最近确认的快照标识；全新安装从 `0` 开始。", "en": "Returns current `revision`, default `targets`, per-tenant `tenant_targets`, and each replica's last confirmed snapshot identity (starts at `0`)." }],
+            ["`POST /v1/releases/maas`", { "zh": "传入 `expected_revision`、`alias`、`targets`（`weight` 为 `1..65535`）与可选 `tenant`；支持 `Idempotency-Key` 幂等重放，修订号冲突返回 `409`。", "en": "Accepts `expected_revision`, `alias`, `targets` (`weight` `1..65535`), optional `tenant`, and `Idempotency-Key`; returns `409` on revision conflict." }],
+            ["`GET /v1/releases/maas?revision=N`", { "zh": "读取历史修订 `N` 的目标清单与运营变更记录。", "en": "Reads historical target manifest and operator change record for revision `N`." }],
+            ["`POST /v1/releases/maas/rollback`", { "zh": "传入 `expected_revision`、`alias`、`rollback_revision` 与可选 `tenant`，基于历史版本生成新递增修订号；回滚到无覆写的版本时恢复默认权重。", "en": "Restores an alias scope from `rollback_revision`, creating a new higher revision; rolling back past a tenant override resumes default weights." }],
+            ["`GET /v1/releases/maas/readiness?revision=N`", { "zh": "查询所有配置副本的实时应用态，返回 `pending`、`ready` 或 `superseded`。", "en": "Checks every replica's live Node API against revision `N`, returning `pending`, `ready`, or `superseded`." }]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "tls-layout",
+          "text": { "zh": "配对部署 TLS 证书目录清单", "en": "Paired TLS certificate layout" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "目录", "en": "Directory" },
+            { "zh": "必需证书与密钥", "en": "Required Files" }
+          ],
+          "rows": [
+            ["`runtime/kstack/tls`", { "zh": "`maas.crt`、`maas.key`（DNS `kstack`）、`gateway-client-ca.pem`、`gateway-1.pem`（Ed25519 公钥）、`platform-ca.pem`", "en": "`maas.crt`, `maas.key` (DNS `kstack`), `gateway-client-ca.pem`, `gateway-1.pem` (Ed25519 pubkey), `platform-ca.pem`" }],
+            ["`runtime/gateway/tls`", { "zh": "`edge.crt`/`edge.key`、`node.crt`/`node.key`（DNS `kfik`）、`node-client-ca.pem`、`platform-ca.pem`、`maas-client.pem`、`service-signing.key`（PKCS#8 PEM）", "en": "`edge.crt`/`edge.key`, `node.crt`/`node.key` (DNS `kfik`), `node-client-ca.pem`, `platform-ca.pem`, `maas-client.pem`, `service-signing.key` (PKCS#8 PEM)" }],
+            ["`runtime/control/tls`", { "zh": "`control.crt`/`control.key`、`platform-ca.pem`、`node-client.crt`/`node-client.key`", "en": "`control.crt`/`control.key`, `platform-ca.pem`, `node-client.crt`/`node-client.key`" }]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "troubleshooting",
+      "group": "reference",
+      "navTitle": { "zh": "运维与故障排除", "en": "Operations & troubleshooting" },
+      "title": { "zh": "运维与故障排除", "en": "Operations & troubleshooting" },
+      "lead": {
+        "zh": "存量 KStack 客户端无感迁移到 Kfik 网关的完整分步清单，以及发布冲突、版本升级与批处理恢复的常见排查方案。",
+        "en": "Zero-downtime migration checklist for legacy KStack clients plus fixes for release conflicts, paired upgrades, and batch reconciliation."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "legacy-migration",
+          "text": { "zh": "存量 `/v1` 客户端分批迁移清单", "en": "Migrating existing `/v1` clients" }
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "存量集群可在迁移窗口期内暂时在 `server.yaml` 中保持 `disable_legacy_gateway: false`（但务必保持匿名推理关闭），按租户逐批切换：",
+            "en": "Existing clusters may temporarily keep `disable_legacy_gateway: false` in `server.yaml` (with anonymous access disabled) while migrating tenant cohorts one by one:"
+          }
+        },
+        {
+          "type": "steps",
+          "items": [
+            {
+              "title": { "zh": "为试点租户发布模型别名并切换 Base URL", "en": "Publish aliases and switch the pilot cohort to Kfik" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "为目标租户签发新 Kense Key 并授予模型与操作权限，将客户端 Base URL 指向 Kfik，验证模型列表、流式推理与用量结算全部正常。", "en": "Issue new Kense Keys with matching grants, point clients at Kfik, and verify `/v1/models`, inference, and usage settlement." }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "排空旧入口上的在途流与 Batches 资产", "en": "Drain active streams and legacy Files/Batches" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "停止向旧入口提交新作业，等待进行中的流式响应与批处理完成并下载需要保留的结果文件（旧资产绑定在原 KStack Key 下，新作业由 Kense Key 独占拥有）。", "en": "Halt new submissions on the legacy endpoint, let active streams and batches finish, and download retained result files." }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "按前缀吊销已迁移旧 Key 并验证 `401`", "en": "Revoke migrated legacy keys by prefix" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "curl -sS -X DELETE http://127.0.0.1:8081/api/v1/apikeys/<legacy-prefix> \\\n  -H \"Authorization: Bearer $KSTACK_ADMIN_TOKEN\"",
+                    "en": "curl -sS -X DELETE http://127.0.0.1:8081/api/v1/apikeys/<legacy-prefix> \\\n  -H \"Authorization: Bearer $KSTACK_ADMIN_TOKEN\""
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "全面关闭旧网关入口并验证返回 `404`", "en": "Flip `disable_legacy_gateway: true` and verify `404`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "全部租户切换完毕后，在 `server.yaml` 中设置 `disable_legacy_gateway: true` 并重启 KStack，同时在外部反向代理/防火墙下线旧 `/v1` 路由，确认主监听器 `/v1` 返回 `404` 而经 Kfik 签名的 MaaS 流量持续健康。", "en": "Once all cohorts have moved, set `disable_legacy_gateway: true`, restart KStack, retire the legacy proxy route, and confirm direct `/v1` returns `404` while signed MaaS traffic through Kfik succeeds." }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "common-issues",
+          "text": { "zh": "常见问题与排障", "en": "Common issues & fixes" }
+        },
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "wrench",
+              "title": { "zh": "调用 `/v1/releases/maas` 返回 `409 Conflict`", "en": "`POST /v1/releases/maas` returns `409 Conflict`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "三种常见原因：① `expected_revision` 已落后于当前版本（先 `GET /v1/releases/maas` 读取最新版本号再重试）；② 复用了同一个 `Idempotency-Key` 但请求体或操作类型不同；③ 执行回滚时，目标历史修订版本缺少当前某条路由上的别名。", "en": "Three causes: (1) `expected_revision` is stale — re-read `GET /v1/releases/maas` first; (2) the same `Idempotency-Key` was reused with a different body or operation; (3) the target `rollback_revision` lacked that alias on one of its active routes." }
+                }
+              ]
+            },
+            {
+              "icon": "shield",
+              "title": { "zh": "配对升级 KStack 与 Kfik 的正确顺序", "en": "Safe upgrade order for paired KStack + Kfik releases" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "升级带 `model_aliases` 发现声明的版本时，请**先升级并启动兼容的 KStack**，再滚动升级 Kfik 副本；启用 `tenant_targets` 租户覆写前，必须确保所有网关副本均已升级到支持 `tenant_targets` 的版本，并通过 CI 产物 `paired-revisions.txt` 核对双方不可变镜像摘要。", "en": "Always start the compatible KStack release before rolling out a Kfik release emitting new claims, upgrade all gateway replicas before using `tenant_targets`, and verify matched immutable digests against `paired-revisions.txt`." }
+                }
+              ]
+            },
+            {
+              "icon": "clock",
+              "title": { "zh": "批处理作业提交时报错或重启后如何对账", "en": "Batch quota reservation errors & restart reconciliation" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "创建 Batch 时，接收该请求的网关副本必须至少拥有 `resource.batch_max_requests` 个剩余配额单位（创建瞬间即整额预留，即便后续文件校验失败也在当前窗口内计入预留）。务必将 KStack 的 batch 数据目录与 MaaS Journal 挂载在持久化卷上，以保证重启后精确对账不重跑。", "en": "The receiving replica must hold at least `resource.batch_max_requests` units in its current budget window (reserved upfront on admission). Keep KStack batch data and the MaaS journal on persistent storage so restarts reconcile recorded lines without resubmission." }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

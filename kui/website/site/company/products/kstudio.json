@@ -1,0 +1,359 @@
+{
+  "id": "kstudio",
+  "name": { "zh": "KStudio", "en": "KStudio" },
+  "tagline": { "zh": "基于 GPUI 的原生桌面代码编辑器与 K 语言一等 IDE", "en": "Native GPUI Desktop Code Editor & First-Class K Language IDE" },
+  "version": "v1.150.0.1",
+  "repo": "https://github.com/kense-labs/kstudio",
+  "homeUrl": "{prefix}/#products-kstudio",
+  "groups": [
+    {
+      "id": "getting-started",
+      "title": { "zh": "入门", "en": "Getting started" },
+      "pages": ["overview", "quickstart"]
+    },
+    {
+      "id": "concepts",
+      "title": { "zh": "核心概念", "en": "Core concepts" },
+      "pages": ["architecture"]
+    },
+    {
+      "id": "reference",
+      "title": { "zh": "参考与排障", "en": "Reference & operations" },
+      "pages": ["reference", "troubleshooting"]
+    }
+  ],
+  "pages": [
+    {
+      "slug": "overview",
+      "group": "getting-started",
+      "navTitle": { "zh": "概述", "en": "Overview" },
+      "title": { "zh": "概述", "en": "Overview" },
+      "lead": {
+        "zh": "KStudio 是基于 **Rust + GPUI** 原生渲染的桌面代码编辑器与 K 语言一等 IDE，兼容 VS Code 1.150.0 工作台（**439/441** 1:1 特性对等）、Open VSX 扩展（内嵌 Bun 扩展宿主）与 `libghostty-vt` GPU 终端，零微软遥测。",
+        "en": "KStudio is a native **Rust + GPUI** desktop code editor and first-class K IDE combining VS Code 1.150.0 workbench parity (**439/441**), Open VSX extensions via an embedded Bun extension host, and a `libghostty-vt` GPU terminal — with zero telemetry."
+      },
+      "blocks": [
+        {
+          "type": "p",
+          "text": {
+            "zh": "KStudio 开箱默认搭载 IntelliJ IDEA 快捷键（`kense-labs.idea-keymap`）、Material 图标主题、Fira Code 字体、英语 + **13 套离线显示语言包**，以及内置的 **K（`.k`）** 和 **KCL（`.kcl`）** 语言智能感知，提供 Developer ID 签名与 Apple 公证的 macOS Apple Silicon 原生安装器。",
+            "en": "Out of the box, KStudio ships with IntelliJ IDEA keybindings (`kense-labs.idea-keymap`), Material Icon Theme, Fira Code, English + **13 bundled offline display languages**, built-in **K (`.k`)** and **KCL (`.kcl`)** support, and a Developer ID–signed, Apple-notarized macOS Apple Silicon installer."
+          }
+        },
+        {
+          "type": "callout",
+          "kind": "note",
+          "text": {
+            "zh": "KStudio 自动兼容既有 `.vscode` 项目配置（工作区读取优先级 `.kstudio > .rscode > .vsrustium > .vscode`），且不含任何微软遥测或强制云端账号登录。",
+            "en": "KStudio seamlessly reads existing `.vscode` workspaces (precedence: `.kstudio > .rscode > .vsrustium > .vscode`) with zero Microsoft telemetry and no mandatory cloud accounts."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "get-started",
+          "text": { "zh": "开始使用", "en": "Get started" }
+        },
+        {
+          "type": "tabs",
+          "items": [
+            {
+              "label": { "zh": "macOS 公证安装器（推荐）", "en": "macOS Notarized DMG (Recommended)" },
+              "blocks": [
+                {
+                  "type": "ol",
+                  "items": [
+                    { "zh": "从 [GitHub Releases ↗](https://github.com/kense-labs/kstudio/releases/latest) 下载 `KStudio-Installer-<version>-darwin-arm64.dmg`。", "en": "Download `KStudio-Installer-<version>-darwin-arm64.dmg` from [GitHub Releases ↗](https://github.com/kense-labs/kstudio/releases/latest)." },
+                    { "zh": "挂载 DMG 并打开 **KStudio Installer**（已通过 Developer ID 签名与 Apple 公证，无需绕过 Gatekeeper）。", "en": "Open the DMG and launch **KStudio Installer** (Developer ID signed & Apple notarized — no Gatekeeper override needed)." },
+                    { "zh": "点击 **Install / Launch** 原子安装到 `/Applications/KStudio.app`（非管理员账户安装到 `~/Applications/KStudio.app`）。后续新版本自动校验 SHA-256 与 Team ID 签名并在重启时原子替换升级。", "en": "Click **Install / Launch** to install atomically into `/Applications/KStudio.app` (or `~/Applications/KStudio.app`). Future updates verify SHA-256 + Team ID and replace atomically with rollback." }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": { "zh": "源码一键拉起（just dev）", "en": "Develop from Source (just dev)" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "git clone https://github.com/kense-labs/kstudio.git\ncd kstudio\njust dev .",
+                    "en": "git clone https://github.com/kense-labs/kstudio.git\ncd kstudio\njust dev ."
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": { "zh": "首次运行会自动拉取锁定版 VS Code 参考树、构建 Bun 扩展宿主并编译原生编辑器；后续运行复用本地缓存。也可传入指定目录或文件，例如 `just dev src/main.k`。", "en": "First run fetches the pinned reference tree, builds the Bun extension host, and compiles the native editor; subsequent runs reuse caches. Pass any path like `just dev src/main.k`." }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "完整 Release 构建", "en": "Full Release Build" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "依赖 Rust 1.100.0 + `cargo-gc 0.2.0` + Bun 1.4.5 + Node.js 24 + Zig 0.17（用于编译 `libghostty-vt`）：", "en": "Requires Rust 1.100.0 + `cargo-gc 0.2.0` + Bun 1.4.5 + Node.js 24 + Zig 0.17 (for `libghostty-vt`):" }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream\n(cd upstream && npx -y pnpm@12.16.0 install && npx -y pnpm@12.16.0 run compile)\ncargo install cargo-gc --version 0.2.0 --locked\nbun port/tools/build-exthost\n(cd native && cargo gc build --release -p app -p installer)\nnative/target/release/kstudio",
+                    "en": "git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream\n(cd upstream && npx -y pnpm@12.16.0 install && npx -y pnpm@12.16.0 run compile)\ncargo install cargo-gc --version 0.2.0 --locked\nbun port/tools/build-exthost\n(cd native && cargo gc build --release -p app -p installer)\nnative/target/release/kstudio"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "what-you-can-do",
+          "text": { "zh": "你可以做什么", "en": "What you can do" }
+        },
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "sparkles",
+              "title": { "zh": "一等 K（`.k`）与 KCL（`.kcl`）全链路开发体验", "en": "First-class K (`.k`) & KCL (`.kcl`) editing and `k lsp`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "打开 `.k` 即获离线高亮与 `main` 代码片段；安装 [K 编译器]({prefix}/docs/klang/) 并信任工作区后自动启动 `k lsp`（基于 `k.kcl` 发现入口），支持悬停、跳转定义、语义补全、Inlay Hints、格式化与命令面板 **K: Check Program / Run with JIT / Build Executable**。`k.kcl`、`kpm.kcl`、`kboot.dev.kcl` 即使在受限模式（Restricted Mode）也完整支持 Schema 补全与重键诊断。", "en": "`.k` files get offline grammars & snippets; with [K]({prefix}/docs/klang/) installed and a trusted workspace, `k lsp` auto-activates hover, definitions, semantic completions, inlay hints, formatting, and Check/JIT/Build commands. `k.kcl`, `kpm.kcl`, and `kboot.dev.kcl` get full schema IntelliSense even in Restricted Mode." }
+                }
+              ]
+            },
+            {
+              "icon": "terminal",
+              "title": { "zh": "基于 `libghostty-vt` 的 GPU 原生集成终端", "en": "GPU-accelerated `libghostty-vt` integrated terminal" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "工作台与集成 PTY 终端共享原生 GPUI 渲染管线，支持多终端配置选择器、低延迟大输出滚动与无缝键盘焦点切换，无 Electron DOM 重排开销。", "en": "Both editor and PTY terminal run on the native GPUI pipeline with profile pickers, low-latency high-volume scrollback, and zero Electron overhead." }
+                }
+              ]
+            },
+            {
+              "icon": "plug",
+              "title": { "zh": "通过内嵌 Bun 扩展宿主直接运行 Open VSX 扩展", "en": "Run unmodified VS Code extensions from Open VSX via Bun" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "内嵌 Bun 扩展宿主直接兼容主流 VS Code 扩展，同时预置 80+ 编程语言语法与括号规则（Rust、TypeScript、Python、Go、Kotlin、Zig、Elixir、C/C++、Markdown 等）。", "en": "Embedded Bun extension host installs and runs Open VSX extensions unmodified alongside 80+ bundled language grammars (Rust, TypeScript, Python, Go, Kotlin, Zig, Elixir, C/C++, Markdown, and more)." }
+                }
+              ]
+            },
+            {
+              "icon": "globe",
+              "title": { "zh": "开箱即用的 13 套离线显示语言包", "en": "13 bundled offline UI language packs" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "首次启动自动跟随系统语言，或在命令面板执行 **Configure Display Language** 在英语与 `zh-cn`、`zh-tw`、`ja`、`ko`、`de`、`fr`、`es`、`it`、`pt-br`、`ru`、`tr`、`cs`、`pl` 之间全离线切换。", "en": "Follows OS locale out of the box or switch offline via **Configure Display Language** across English and `zh-cn`, `zh-tw`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-br`, `ru`, `tr`, `cs`, `pl`." }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "where-to-go",
+          "text": { "zh": "按场景选择文档入口", "en": "Choose the right guide" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "我想要…", "en": "I want to…" },
+            { "zh": "最佳入口", "en": "Best guide" }
+          ],
+          "rows": [
+            [{ "zh": "打开首个 K 项目、激活 `k lsp`、配置显示语言与键位", "en": "Open your first K project, activate `k lsp` & configure language/keymap" }, { "zh": "[快速入门]({prefix}/docs/kstudio/quickstart/)", "en": "[Quickstart]({prefix}/docs/kstudio/quickstart/)" }],
+            [{ "zh": "了解 GPUI 原生工作台、Bun 扩展宿主与原子回滚更新器架构", "en": "Learn GPUI workbench, Bun exthost & atomic rollback updater design" }, { "zh": "[工作原理与架构]({prefix}/docs/kstudio/architecture/)", "en": "[How KStudio works]({prefix}/docs/kstudio/architecture/)" }],
+            [{ "zh": "查询 IntelliJ IDEA 默认快捷键、配置文件目录与 6 个质量门禁命令", "en": "Look up IntelliJ IDEA shortcuts, storage paths & `just` verification gates" }, { "zh": "[快捷键与配置参考]({prefix}/docs/kstudio/reference/)", "en": "[Shortcuts & config reference]({prefix}/docs/kstudio/reference/)" }],
+            [{ "zh": "切回 VS Code 快捷键、排查 `k lsp` 未启动或更新器签名回滚", "en": "Revert to VS Code shortcuts, fix `k lsp` discovery or updater issues" }, { "zh": "[排障与验证]({prefix}/docs/kstudio/troubleshooting/)", "en": "[Troubleshooting & checks]({prefix}/docs/kstudio/troubleshooting/)" }]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "quickstart",
+      "group": "getting-started",
+      "navTitle": { "zh": "快速入门", "en": "Quickstart" },
+      "title": { "zh": "快速入门", "en": "Quickstart" },
+      "lead": {
+        "zh": "安装 KStudio、打开你的第一个 K（`.k` / `k.kcl`）工程、使用命令面板运行与构建，并切换显示语言或快捷键。",
+        "en": "Install KStudio, open your first K (`.k` / `k.kcl`) project, run Check/JIT/Build from the Command Palette, and customize locale or keybindings."
+      },
+      "blocks": [
+        {
+          "type": "steps",
+          "items": [
+            {
+              "title": { "zh": "安装 KStudio 与 `k` 编译器", "en": "Install KStudio and the `k` compiler" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "通过公证 DMG 安装 `/Applications/KStudio.app`，并确认终端中可执行 `k --version`（若 `k` 不在默认 `PATH`，可在 KStudio 设置中指定 `klang.compilerPath`）。", "en": "Install `/Applications/KStudio.app` from the notarized DMG and verify `k --version` (or set `klang.compilerPath` in Settings)." }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "打开工作区并激活 `k lsp`", "en": "Open a workspace and activate `k lsp`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "打开包含 `k.kcl` 的 K 工程并在弹窗中选择信任工作区。KStudio 会自动定位 `k.kcl` 入口并拉起 `k lsp`，打开 `k.kcl` 即可实时获得 Schema 补全、悬停文档、大纲与重复键诊断。", "en": "Open any project containing `k.kcl` and trust the workspace. KStudio automatically discovers the entry point, launches `k lsp`, and enables real-time `.kcl` schema diagnostics and completions." }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "使用命令面板一键检查、JIT 运行与构建", "en": "Check, JIT-run, and build from the Command Palette" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "按 `⇧⌘A`（Windows/Linux：`Ctrl+Shift+A`）调出命令面板，输入并执行 **K: Check Program**、**K: Run with JIT** 或 **K: Build Executable**；按双击 `Shift` 可全局模糊跳转任意文件与符号。", "en": "Press `⇧⌘A` (`Ctrl+Shift+A` on Windows/Linux) to run **K: Check Program**, **K: Run with JIT**, or **K: Build Executable**; press `Shift` twice for Search Everywhere." }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "切换离线显示语言（可选）", "en": "Switch offline display language (optional)" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "在命令面板运行 **Configure Display Language** 选择 `zh-cn`、`en` 或其余 12 套离线语言包，重启窗口即刻生效，全程无需联网下载。", "en": "Run **Configure Display Language** in the Command Palette to choose among English and 13 bundled offline language packs, then restart windows." }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "architecture",
+      "group": "concepts",
+      "navTitle": { "zh": "工作原理与架构", "en": "How KStudio works" },
+      "title": { "zh": "工作原理与架构", "en": "How KStudio works" },
+      "lead": {
+        "zh": "剖析 KStudio 如何以 Rust + GPUI 原生渲染、Bun 扩展宿主与 26 项 Z3 SMT 形式化证明构建零遥测的桌面 IDE。",
+        "en": "How KStudio combines retained-mode GPUI rendering, a Bun extension host, `libghostty-vt`, and 26 Z3 SMT formal proofs."
+      },
+      "blocks": [
+        {
+          "type": "diagram",
+          "title": { "zh": "KStudio 原生进程与扩展架构", "en": "KStudio Native Process & Extension Architecture" },
+          "steps": [
+            { "label": { "zh": "GPUI 原生工作台", "en": "GPUI Native UI" }, "sub": { "zh": "439/441 VS Code 对等", "en": "439/441 Workbench Parity" }, "accent": true },
+            { "label": { "zh": "libghostty-vt 终端", "en": "libghostty-vt PTY" }, "sub": { "zh": "Zig 编译 GPU 终端", "en": "GPU-Accelerated PTY" }, "accent": false },
+            { "label": { "zh": "Bun 扩展宿主", "en": "Bun ExtHost" }, "sub": { "zh": "Open VSX 隔离进程", "en": "Open VSX Process" }, "accent": false },
+            { "label": { "zh": "内置 k lsp & KCL", "en": "Built-in k lsp & KCL" }, "sub": { "zh": "受限模式原生可用", "en": "Restricted-Mode Ready" }, "accent": false }
+          ]
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "KStudio 彻底剥离了 Electron 与 Chromium 壳层：编辑器文本布局、多光标编辑、小地图、侧边栏 Diff 与终端全部在保留模式 GPUI 场景树中直接提交给 Metal GPU 渲染；同时通过独立原生安装器与带 SHA-256 + Team ID 验签的原子更新机制保证升级失败可无损回滚，关键状态机通过 **26 项 Z3 SMT 证明** 校验。",
+            "en": "KStudio eliminates Electron completely: editing, multi-cursor, minimap, inline/side-by-side diffs, and PTY rendering run on retained-mode GPUI directly on Metal, backed by a native GPUI installer, SHA-256 + Team ID atomic rollback updater, and **26 Z3 SMT proofs**."
+          }
+        }
+      ]
+    },
+    {
+      "slug": "reference",
+      "group": "reference",
+      "navTitle": { "zh": "快捷键与配置参考", "en": "Shortcuts & config reference" },
+      "title": { "zh": "快捷键与配置参考", "en": "Shortcuts & config reference" },
+      "lead": {
+        "zh": "默认 IntelliJ IDEA 键位表、配置存储路径优先级以及完整 `just` 自动化验证门禁。",
+        "en": "Default IntelliJ IDEA keybindings, user/workspace storage paths, and all `just` verification suites."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "shortcuts",
+          "text": { "zh": "常用快捷键（IntelliJ IDEA 默认）", "en": "Default shortcuts (IntelliJ IDEA keymap)" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "操作", "en": "Action" },
+            { "zh": "macOS", "en": "macOS" },
+            { "zh": "Windows & Linux", "en": "Windows & Linux" }
+          ],
+          "rows": [
+            [{ "zh": "全局搜索（Search Everywhere）", "en": "Quick Open (Search Everywhere)" }, { "zh": "`双击 Shift`", "en": "`Shift twice`" }, { "zh": "`双击 Shift`", "en": "`Shift twice`" }],
+            [{ "zh": "查找命令 / 动作", "en": "Find an action" }, "`⇧⌘A`", "`Ctrl+Shift+A`"],
+            [{ "zh": "按文件名快速打开", "en": "Open a file" }, "`⇧⌘O`", "`Ctrl+Shift+N`"],
+            [{ "zh": "符号重命名重构", "en": "Rename a symbol" }, "`Shift+F6`", "`Shift+F6`"]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "storage-and-checks",
+          "text": { "zh": "配置目录与自动化门禁命令", "en": "Storage paths & verification commands" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "路径 / 命令", "en": "Path / Command" },
+            { "zh": "说明", "en": "Details" }
+          ],
+          "rows": [
+            ["`~/.kstudio` / `~/.kstudio-shared`", { "zh": "用户设置、扩展目录与跨窗口共享数据", "en": "User settings, Open VSX extensions & cross-window shared data" }],
+            ["`.kstudio > .rscode > .vsrustium > .vscode`", { "zh": "工作区设置优先级链", "en": "Workspace settings precedence order" }],
+            ["`just studio-language-check`", { "zh": "验证 13 套离线语言包、80 种内置语言（含 `klang`/`kcl`）与文件关联", "en": "Checks 13 offline packs, 80 bundled languages (`klang`, `kcl`) & file associations" }],
+            ["`just studio-update-recovery-check`", { "zh": "无头 macOS 更新器原子替换、签名/哈希拒绝与回滚测试", "en": "Headless macOS updater atomic swap, signature/hash rejection & rollback" }],
+            ["`just studio-installer-check`", { "zh": "后台原生 GPUI 安装器离线/在线/校验失败与重试 E2E", "en": "Native GPUI installer offline/online/SHA-256 rejection & retry E2E" }],
+            ["`just studio-perf-check`", { "zh": "Quick Open、大文件输入、滚动与终端输入串行延迟基准", "en": "Serial latency measurements for Quick Open, typing, scroll & terminal" }],
+            ["`just studio-desktop-check`", { "zh": "全 13 语言包桌面界面、窗口缩放、搜索替换（`--search zh-cn`）与终端（`--terminal zh-cn`）", "en": "Full 13-pack desktop UI, zoom persistence, search/replace & terminal checks" }]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "troubleshooting",
+      "group": "reference",
+      "navTitle": { "zh": "排障与验证", "en": "Troubleshooting & checks" },
+      "title": { "zh": "排障与验证", "en": "Troubleshooting & checks" },
+      "lead": {
+        "zh": "恢复 VS Code 默认键位、修复 `k lsp` 未激活以及处理更新校验失败的常见方案。",
+        "en": "Revert to VS Code shortcuts, fix `k lsp` activation, and troubleshoot updater or workspace trust issues."
+      },
+      "blocks": [
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "sliders",
+              "title": { "zh": "想改回标准 VS Code 快捷键", "en": "Switching back to base VS Code shortcuts" },
+              "open": true,
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "用户自定义键位始终优先于内置键位包。如需彻底切回基础 VS Code 快捷键，在扩展面板禁用 `kense-labs.idea-keymap` 并重载窗口，或临时以命令行启动：", "en": "Disable `kense-labs.idea-keymap` in Extensions and reload, or test once from the terminal:" }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "just dev --disable-extension kense-labs.idea-keymap",
+                    "en": "just dev --disable-extension kense-labs.idea-keymap"
+                  }
+                }
+              ]
+            },
+            {
+              "icon": "wrench",
+              "title": { "zh": "打开 `.k` 文件有高亮但没有跳转到定义 / 语义诊断", "en": "`.k` files highlight but `k lsp` diagnostics don't appear" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "离线高亮无需外部编译器，但 `k lsp` 需要满足两个条件：① 在工作区信任横幅中点击**信任此工作区**（受限模式下仅 `kstudio.kcl` 生效）；② 确保 `k` 位于 `PATH` 或在设置中显式配置 `klang.compilerPath`。", "en": "`k lsp` requires two things: (1) trust the workspace (Restricted Mode keeps `.kcl` IntelliSense active while disabling external binaries); (2) ensure `k` is on `PATH` or configured via `klang.compilerPath`." }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

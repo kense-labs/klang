@@ -1,0 +1,14 @@
+# The parent repository ignores build-*, including the KUI build scripts.
+!/scripts/build-site.sh
+!/scripts/build-web.sh
+
+# Registry exports from tools/registry-build.
+/llms.txt
+/website/public/llms.txt
+/website/public/md/
+/website/public/r/
+
+# Generated previews and the assembled documentation site.
+/apps/web/www/frames/
+/website/public/preview/frames/
+/website/dist/

@@ -1,0 +1,11 @@
+package {
+    name = "kui"
+    version = "0.4.1"
+    license = "MIT"
+}
+dependencies {
+    kgpui = { git = "https://github.com/kense-labs/KGPUI", tag = "v1.0.0", rev = "eb3455f", path = "vendor/kgpui" }
+}
+dev_dependencies {}
+build { entry = "registry/kui.k" output = "build" }
+test { directory = "tests" }

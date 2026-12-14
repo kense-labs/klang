@@ -1,0 +1,105 @@
+.kui-cover-page {
+  .reel {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 5.95em;
+    height: 1.44em;
+    font-size: 0.86em;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .aperture {
+    position: absolute;
+    inset: -108% -8% -108%;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    perspective: 650px;
+    mask-image: linear-gradient(transparent 0%, rgba(0, 0, 0, 0.45) 12%, #000 33%, #000 67%, rgba(0, 0, 0, 0.45) 88%, transparent);
+  }
+  .ticket {
+    --domain-bg: #eef0ff;
+    --domain-ink: #2b2482;
+    --domain-rim: #6366f1;
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    width: max-content;
+    height: 1.42em;
+    padding: 0 0.44em 0 0.14em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.24em;
+    font-weight: 630;
+    white-space: nowrap;
+    border-radius: 999px;
+    color: var(--domain-ink);
+    border: 1px solid color-mix(in srgb, var(--domain-ink) 12%, transparent);
+    background: var(--domain-bg);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.68),
+      inset 0 -1px 0 rgb(0 0 0 / 0.04),
+      0 2px 2px rgb(0 0 0 / 0.1),
+      0 5px 10px -3px rgb(0 0 0 / 0.16);
+    backface-visibility: hidden;
+    will-change: transform, opacity;
+  }
+  .ticket.web {
+    --domain-bg: #e4f6f3;
+    --domain-ink: #0b4a43;
+    --domain-rim: #14b8a6;
+  }
+  html[data-theme="dark"] & .ticket {
+    --domain-bg: #1c1f44;
+    --domain-ink: #bac3ff;
+    --domain-rim: #818cf8;
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.14),
+      0 4px 12px -2px rgb(0 0 0 / 0.48);
+  }
+  html[data-theme="dark"] & .ticket.web {
+    --domain-bg: #112c29;
+    --domain-ink: #88eedf;
+    --domain-rim: #2dd4bf;
+  }
+  .tile {
+    width: 1.14em;
+    height: 1.14em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border-radius: 50%;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--domain-bg) 75%, #ffffff) 0%,
+      color-mix(in srgb, var(--domain-bg) 78%, var(--domain-rim)) 100%
+    );
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.65);
+    color: var(--domain-ink);
+  }
+  html[data-theme="dark"] & .tile {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--domain-bg) 82%, #ffffff) 0%,
+      color-mix(in srgb, var(--domain-bg) 72%, var(--domain-rim)) 100%
+    );
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.18);
+  }
+  .tile svg {
+    width: 72%;
+    height: 72%;
+  }
+  .ticket[data-slot="-1"] { transform: translateY(-105%) scale(0.89) rotateX(14deg); opacity: 0.18; }
+  .ticket[data-slot="1"] { transform: translateY(105%) scale(0.89) rotateX(-14deg); opacity: 0.18; }
+  .ticket[data-slot="2"] { opacity: 0; }
+  .hit {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    cursor: pointer;
+    border-radius: 999px;
+  }
+}

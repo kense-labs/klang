@@ -1,0 +1,505 @@
+{
+  "id": "kfik",
+  "name": { "zh": "Kfik", "en": "Kfik" },
+  "tagline": { "zh": "Kense OS 公共流量与 AI 网关（单二进制数据面 + 原生控制面）", "en": "Public Traffic & AI Gateway for Kense OS" },
+  "version": "v1.1.1",
+  "repo": "https://github.com/kense-labs/kfik",
+  "homeUrl": "https://kense-labs.github.io/kfik/",
+  "groups": [
+    {
+      "id": "getting-started",
+      "title": { "zh": "入门", "en": "Getting started" },
+      "pages": ["overview", "quickstart"]
+    },
+    {
+      "id": "concepts",
+      "title": { "zh": "核心概念", "en": "Core concepts" },
+      "pages": ["architecture"]
+    },
+    {
+      "id": "reference",
+      "title": { "zh": "参考与运维", "en": "Reference & operations" },
+      "pages": ["reference", "troubleshooting"]
+    }
+  ],
+  "pages": [
+    {
+      "slug": "overview",
+      "group": "getting-started",
+      "navTitle": { "zh": "概述", "en": "Overview" },
+      "title": { "zh": "概述", "en": "Overview" },
+      "lead": {
+        "zh": "`kfik` 是 Kense OS 的公共流量入口与 AI 原生网关。单一 Rust 可执行文件与多架构 OCI 镜像同时覆盖 6 协议高性能数据面与原生平台控制面（`control`、`registry`、`witness`、`recovery`）。",
+        "en": "`kfik` is the public traffic entry point and AI gateway for Kense OS. One Rust binary and multi-arch OCI image powers both a 6-protocol data plane and native control-plane subcommands (`control`, `registry`, `witness`, `recovery`)."
+      },
+      "blocks": [
+        {
+          "type": "p",
+          "text": {
+            "zh": "在**独立模式**下，`kfik` 直接加载声明式 ACL 配置文件路由 HTTP、gRPC、WebSocket、SSE、TCP 与 UDP 流量；在**受管模式**下，它以原子方式校验并应用来自 `kfik control` 的策略快照，完成 Kense Key 校验、分层预算扣减、MCP/A2A 路由与独立 Ed25519 审计见证。",
+            "en": "In **standalone mode**, `kfik` routes HTTP, gRPC, WebSocket, SSE, TCP, and UDP from a declarative local ACL file. In **managed mode**, it atomically validates policy snapshots from `kfik control`, enforces scoped budgets, proxies MCP/A2A traffic, and pairs with an independent Ed25519 audit witness."
+          }
+        },
+        {
+          "type": "callout",
+          "kind": "note",
+          "text": {
+            "zh": "官方预编译归档面向 **Linux AMD64 与 ARM64**（同时提供 glibc、musl 静态包与多架构 OCI 镜像），单一 `kfik` 二进制即可运行网关代理以及所有控制面、注册表导出、审计见证与恢复子命令。",
+            "en": "Official releases target **Linux AMD64 and ARM64** (glibc and musl static archives plus a multi-arch OCI image). The exact same `kfik` binary runs both the data-plane proxy and all control, registry, witness, and recovery subcommands."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "get-started",
+          "text": { "zh": "开始使用", "en": "Get started" }
+        },
+        {
+          "type": "tabs",
+          "items": [
+            {
+              "label": { "zh": "Linux 安装脚本（推荐）", "en": "Linux Installer (Recommended)" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "官方安装脚本会自动校验归档完整性并将可执行文件安装为 `kfik`：",
+                    "en": "The official installer verifies archive integrity and installs the executable as `kfik`:"
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "curl -fsSL https://kense-labs.github.io/kfik/install.sh | sh\nkfik --version",
+                    "en": "curl -fsSL https://kense-labs.github.io/kfik/install.sh | sh\nkfik --version"
+                  }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "从源码构建", "en": "Build from Source" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "cargo build --locked --bin kfik\n./target/debug/kfik validate --config gateway.acl\n./target/debug/kfik --config gateway.acl",
+                    "en": "cargo build --locked --bin kfik\n./target/debug/kfik validate --config gateway.acl\n./target/debug/kfik --config gateway.acl"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "如需跨多网关副本共享分布式限流状态，请追加 `--features redis` 构建。",
+                    "en": "To enable shared distributed rate limiting across multiple gateway replicas, build with `--features redis`."
+                  }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "配对 KStack MaaS", "en": "Paired KStack MaaS" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": {
+                    "zh": "与 KStack 配合提供生产级 OpenAI `/v1`、Files、Batches、MCP 与 A2A 入口时，使用配对 Compose 模板并记录双方不可变镜像摘要。详见 [KStack 快速入门 →]({prefix}/docs/kstack/quickstart/)。",
+                    "en": "When fronting KStack for production `/v1`, Files, Batches, MCP, and A2A workloads, run the paired Compose bundle with pinned immutable digests. See [KStack Quickstart →]({prefix}/docs/kstack/quickstart/)."
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "what-you-can-do",
+          "text": { "zh": "你可以做什么", "en": "What you can do" }
+        },
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "globe",
+              "title": { "zh": "单份 ACL 路由 HTTP / gRPC / WebSocket / SSE / TCP / UDP", "en": "Route HTTP, gRPC, WebSocket, SSE, TCP & UDP from one ACL" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "部署前用 `kfik validate --config gateway.acl` 静态检查路由规则，运行时受管快照以原子事务整体生效或整体回退，绝不出现半套路由状态。", "en": "Validate ACL rules ahead of rollout with `kfik validate --config gateway.acl`; managed snapshots apply atomically with zero partial-route drift." }
+                }
+              ]
+            },
+            {
+              "icon": "shield",
+              "title": { "zh": "Kense Key 鉴权与 `tenant → project → env` 分层预算租约", "en": "Kense Key auth & `tenant → project → env` scoped budgets" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "网关在边缘校验 Kense Key 并为下游服务签发短时效 Ed25519 凭证；控制面在每个预算窗口结束前 30 秒为各副本预分配下一窗口专属配额，无共享份额的副本直接拒绝请求，杜绝超发。", "en": "The edge validates Kense Keys and mints short-lived Ed25519 credentials downstream; the control plane pre-allocates next-window exclusive allowances 30s before rollover so replicas never oversubscribe." }
+                }
+              ]
+            },
+            {
+              "icon": "plug",
+              "title": { "zh": "原生 MCP 2025-11-25 路由与 A2A 智能体任务委派", "en": "Native MCP 2025-11-25 routing & A2A task delegation" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "通过 `resource.kind = \"rpc\"` + `protocol = \"mcp\"` 按方法与工具 URN 精细管控 MCP Server（含 32 字节有状态会话密钥），并通过 `kfik-a2a-task` 与 `POST /v1/delegations/exchange` 完成受限作用域的 Agent 间委派。", "en": "Control MCP servers per method and tool URN using `resource.kind = \"rpc\"` + `protocol = \"mcp\"` (with 32-byte stateful session keys) and exchange least-privilege task tokens via `POST /v1/delegations/exchange`." }
+                }
+              ]
+            },
+            {
+              "icon": "book",
+              "title": { "zh": "从 URN 注册表一键生成 OpenAPI 3.1 与 Rust / Go 客户端", "en": "Export OpenAPI 3.1, Rust & Go SDKs from the URN registry" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "kfik registry --config runtime/control/control.json --output runtime/registry",
+                    "en": "kfik registry --config runtime/control/control.json --output runtime/registry"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": { "zh": "自动生成 `openapi.json`、`client.rs`（`reqwest` 0.12）、`client.go`（Go 1.20+ stdlib）、`routers.acl` 与含 SHA-256 摘要的 `manifest.json`。", "en": "Generates `openapi.json`, `client.rs` (`reqwest` 0.12), `client.go` (Go 1.20+ stdlib), `routers.acl`, and a SHA-256 `manifest.json`." }
+                }
+              ]
+            },
+            {
+              "icon": "wrench",
+              "title": { "zh": "独立故障域 Ed25519 审计见证与进程内 `age` 隔离恢复", "en": "Independent Ed25519 audit witness & in-process `age` recovery" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "在独立存储与故障域运行 `kfik witness`，对高敏路由签发请求绑定回执；控制面迁移时使用 `kfik recovery handoff` / `restore`，进程内原生完成 `age` 加密、旧库隔离与 SQLite WAL 完整性校验。详见 [运维与恢复]({prefix}/docs/kfik/troubleshooting/)。", "en": "Run `kfik witness` in an isolated fault domain to sign durable receipts for sensitive routes, and migrate controllers via `kfik recovery handoff` / `restore` with in-process `age` encryption and SQLite WAL verification. See [Recovery & Troubleshooting]({prefix}/docs/kfik/troubleshooting/)." }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "where-to-go",
+          "text": { "zh": "按场景选择文档入口", "en": "Choose the right guide" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "我想要…", "en": "I want to…" },
+            { "zh": "最佳入口", "en": "Best guide" }
+          ],
+          "rows": [
+            [{ "zh": "编写第一份 `gateway.acl`、启动本地代理并导出 OpenAPI/SDK", "en": "Write your first `gateway.acl`, launch a local proxy & export SDKs" }, { "zh": "[快速入门]({prefix}/docs/kfik/quickstart/)", "en": "[Quickstart]({prefix}/docs/kfik/quickstart/)" }],
+            [{ "zh": "了解 Kense Key 交换、30 秒租约预分配、MCP/A2A 与 Vault 集成原理", "en": "Learn Kense Key exchange, 30s lease rollover, MCP/A2A & Vault flow" }, { "zh": "[工作原理与架构]({prefix}/docs/kfik/architecture/)", "en": "[How Kfik works]({prefix}/docs/kfik/architecture/)" }],
+            [{ "zh": "查询全部子命令、控制面端点、MCP/Vault 字段与 ACL 语法", "en": "Look up all subcommands, control endpoints, MCP/Vault config & ACL" }, { "zh": "[CLI 与配置参考]({prefix}/docs/kfik/reference/)", "en": "[CLI & config reference]({prefix}/docs/kfik/reference/)" }],
+            [{ "zh": "执行 `kfik recovery` 隔离交接、核验副本就绪或排查审计见证故障", "en": "Run fenced `kfik recovery`, check replica readiness or debug witness" }, { "zh": "[运维与故障排除]({prefix}/docs/kfik/troubleshooting/)", "en": "[Recovery & troubleshooting]({prefix}/docs/kfik/troubleshooting/)" }]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "quickstart",
+      "group": "getting-started",
+      "navTitle": { "zh": "快速入门", "en": "Quickstart" },
+      "title": { "zh": "快速入门", "en": "Quickstart" },
+      "lead": {
+        "zh": "5 分钟跑通 Kfik 独立反向代理，校验声明式 `gateway.acl`，并体验 URN 注册表导出与配对测试套件。",
+        "en": "Run your first standalone Kfik proxy in 5 minutes, validate `gateway.acl`, and export OpenAPI + typed clients from the registry."
+      },
+      "blocks": [
+        {
+          "type": "steps",
+          "items": [
+            {
+              "title": { "zh": "安装 `kfik` 二进制并确认版本", "en": "Install `kfik` and verify the binary" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "curl -fsSL https://kense-labs.github.io/kfik/install.sh | sh\nkfik --version",
+                    "en": "curl -fsSL https://kense-labs.github.io/kfik/install.sh | sh\nkfik --version"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "创建最小 `gateway.acl`", "en": "Create a minimal `gateway.acl`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "一份独立配置只需要定义一个 `entrypoints`、一个 `routers` 和一个 `services`。以下示例将本地 `8080` 端口转发到 `127.0.0.1:9000`：", "en": "A standalone ACL requires an entrypoint, a router, and a service. This example forwards `127.0.0.1:8080` to `127.0.0.1:9000`:" }
+                },
+                {
+                  "type": "code",
+                  "lang": "toml",
+                  "title": { "zh": "gateway.acl", "en": "gateway.acl" },
+                  "code": {
+                    "zh": "entrypoints \"web\" {\n  address = \"127.0.0.1:8080\"\n}\n\nrouters \"local\" {\n  rule = \"PathPrefix(`/`)\"\n  service = \"local\"\n  entrypoints = [\"web\"]\n}\n\nservices \"local\" {\n  load_balancer {\n    servers = [{ url = \"http://127.0.0.1:9000\" }]\n  }\n}",
+                    "en": "entrypoints \"web\" {\n  address = \"127.0.0.1:8080\"\n}\n\nrouters \"local\" {\n  rule = \"PathPrefix(`/`)\"\n  service = \"local\"\n  entrypoints = [\"web\"]\n}\n\nservices \"local\" {\n  load_balancer {\n    servers = [{ url = \"http://127.0.0.1:9000\" }]\n  }\n}"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "静态校验配置并启动代理", "en": "Validate the ACL and launch Kfik" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "kfik validate --config gateway.acl\nkfik --config gateway.acl",
+                    "en": "kfik validate --config gateway.acl\nkfik --config gateway.acl"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "导出注册表契约与多语言客户端（受管模式）", "en": "Export OpenAPI 3.1 and typed SDKs (managed mode)" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "kfik registry --config runtime/control/control.json --output runtime/registry\nls -la runtime/registry\n# openapi.json  client.rs  client.go  routers.acl  manifest.json",
+                    "en": "kfik registry --config runtime/control/control.json --output runtime/registry\nls -la runtime/registry\n# openapi.json  client.rs  client.go  routers.acl  manifest.json"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": { "zh": "运营方也可以携带 `CONTROL_ADMIN_TOKEN` 直接从 `GET /v1/registry/openapi.json` 在线拉取最新 OpenAPI 3.1 契约。", "en": "Operators can also fetch the live OpenAPI 3.1 document at `GET /v1/registry/openapi.json` using `CONTROL_ADMIN_TOKEN`." }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "architecture",
+      "group": "concepts",
+      "navTitle": { "zh": "工作原理与架构", "en": "How Kfik works" },
+      "title": { "zh": "工作原理与架构", "en": "How Kfik works" },
+      "lead": {
+        "zh": "剖析 Kfik 数据面、控制面、独立审计见证三者的职责划分、租约窗口机制与 MCP / A2A / Vault 零暴露凭据链路。",
+        "en": "Explore how Kfik's data plane, native control plane, and independent witness enforce atomic snapshots, lease-window budgets, MCP/A2A boundaries, and Vault/OpenBao credential redemption."
+      },
+      "blocks": [
+        {
+          "type": "diagram",
+          "title": { "zh": "Kfik 统一网关、控制面与独立见证架构", "en": "Kfik Data Plane, Control Plane & Audit Witness" },
+          "steps": [
+            { "label": { "zh": "客户端", "en": "Client" }, "sub": { "zh": "TLS · Kense Key", "en": "TLS · Kense Key" }, "accent": false },
+            { "label": { "zh": "kfik 数据面", "en": "kfik Data Plane" }, "sub": { "zh": "原子快照 · 本地预算借记", "en": "Atomic Policy · Budget" }, "accent": true },
+            { "label": { "zh": "kfik control", "en": "kfik control" }, "sub": { "zh": "Key · 租约 · 计量账本", "en": "Keys · Leases · Usage" }, "accent": false },
+            { "label": { "zh": "kfik witness", "en": "kfik witness" }, "sub": { "zh": "独立 Ed25519 哈希锚定", "en": "Ed25519 Chain Anchor" }, "accent": false }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "leases-and-budgets",
+          "text": { "zh": "分层预算与 30 秒租约预分配", "en": "Scoped budgets & 30s lease rollover" }
+        },
+        {
+          "type": "p",
+          "text": {
+            "zh": "每个预算绑定一条注册操作，并按 `tenant` → `project` → `env` 三层嵌套（子预算要求同租户同操作的父预算存在）。控制面在当前窗口结束前 **30 秒** 向各副本下发下一窗口的独占请求份额，副本在 `starts_at` 到达后自动切换，并在一次持久化借记中同时扣减所有适用作用域，将 `lease_id` 与按 `project → env` 排序的 `scope_lease_ids` 写入用量与审计记录。",
+            "en": "Budgets bind to a single registered operation and nest along `tenant` → `project` → `env`. The control plane allocates each replica's exclusive next-window share **30 seconds** before rollover; replicas debit all applicable scopes atomically and log `lease_id` + ordered `scope_lease_ids`."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "agent-protocols",
+          "text": { "zh": "MCP 2025-11-25、A2A 与 Vault / OpenBao", "en": "MCP 2025-11-25, A2A & Vault / OpenBao" }
+        },
+        {
+          "type": "tabs",
+          "items": [
+            {
+              "label": { "zh": "MCP 2025-11-25", "en": "MCP 2025-11-25" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "POST 路由声明 `resource.kind = \"rpc\"`、`protocol = \"mcp\"` 并逐一注册允许的方法、工具 URN 与输入 Schema；同路径 GET/DELETE 路由使用 `resource.kind = \"mcp-session\"` 共享同一受众与上游，有状态 MCP Server 需在各参与副本上配置专用 32 字节随机文件 `managed.platform.mcp_session_key_file`。", "en": "POST routes use `resource.kind = \"rpc\"` + `protocol = \"mcp\"` registering each allowed method, tool URN, and input schema; GET/DELETE share `resource.kind = \"mcp-session\"` bound via a dedicated 32-byte `managed.platform.mcp_session_key_file`." }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "A2A 任务委派", "en": "A2A Delegation" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "通过 `kfik-a2a-task` 与 `POST /v1/delegations/exchange` 执行 RFC 8693 风格的 on-behalf-of 令牌交换，绝不把调用方的原始身份或主密钥透传给下游智能体。", "en": "Performs on-behalf-of token exchange via `kfik-a2a-task` and `POST /v1/delegations/exchange` so raw caller identities and primary keys never enter downstream agents." }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "Vault & OpenBao Transit", "en": "Vault & OpenBao Transit" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "第三方服务密钥托管于 `(org, project, env)` 作用域，经 `vault/materialize` 封装密文、经 `vault/redeem` 受控兑换；当 `audit_witness` 启用时，兑换操作必须先取得独立见证的签名确认回执，明文永不进入沙箱、日志或审计链。", "en": "Third-party secrets live in `(org, project, env)` scope via `vault/materialize` and `vault/redeem`. When `audit_witness` is active, redemption requires a verified witness acknowledgement first; plaintext never enters sandboxes, logs, or audit chains." }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "reference",
+      "group": "reference",
+      "navTitle": { "zh": "CLI 与配置参考", "en": "CLI & config reference" },
+      "title": { "zh": "CLI 与配置参考", "en": "CLI & config reference" },
+      "lead": {
+        "zh": "`kfik` 全部子命令、审计与见证 API 端点、关键配置项与测试命令速查表。",
+        "en": "Quick reference for every `kfik` subcommand, audit & witness API endpoint, key configuration fields, and verification suites."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "subcommands",
+          "text": { "zh": "子命令总览", "en": "Subcommands" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "命令", "en": "Command" },
+            { "zh": "说明", "en": "Description" }
+          ],
+          "rows": [
+            ["`kfik --config gateway.acl`", { "zh": "运行数据面代理（支持独立 ACL 与受管快照热切换）", "en": "Start the data-plane proxy (standalone ACL or managed snapshots)" }],
+            ["`kfik validate --config gateway.acl`", { "zh": "离线校验 ACL 语法、路由与上游定义", "en": "Validate ACL syntax, routes, and services without starting" }],
+            ["`kfik control --config control.json`", { "zh": "运行原生平台控制面（Key、快照、配额、MaaS 发布）", "en": "Run the native platform control plane" }],
+            ["`kfik registry --config control.json --output dir`", { "zh": "导出 `openapi.json`、`client.rs`、`client.go`、`routers.acl`、`manifest.json`", "en": "Export OpenAPI 3.1, Rust/Go SDKs, `routers.acl` & `manifest.json`" }],
+            ["`kfik witness --config witness.json`", { "zh": "在独立故障域运行 Ed25519 审计见证服务", "en": "Run the independent fault-domain Ed25519 audit witness" }],
+            ["`kfik recovery handoff|restore ...`", { "zh": "执行带进程内 `age` 加密与见证签名的控制面隔离迁移", "en": "Perform fenced control-plane handoff/restore with in-process `age`" }]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "operator-endpoints",
+          "text": { "zh": "核心运营与审计 API", "en": "Operator, Node & Audit APIs" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "端点", "en": "Endpoint" },
+            { "zh": "认证角色与用途", "en": "Role & Purpose" }
+          ],
+          "rows": [
+            ["`POST /v1/keys`", { "zh": "Operator：签发携带 `tenant/project/env/org/ttl_seconds` 与 URN 授权的 Kense Key", "en": "Operator: issue Kense Keys with scope and URN grants" }],
+            ["`GET /v1/registry/openapi.json`", { "zh": "`CONTROL_ADMIN_TOKEN`：获取在线 OpenAPI 3.1 契约文档", "en": "`CONTROL_ADMIN_TOKEN`: fetch live OpenAPI 3.1 document" }],
+            ["`GET /api/gateway/snapshots/status`", { "zh": "Node API（mTLS）：校验指定 `gateway_id`、`revision`、`snapshot_digest` 是否 `ready: true`", "en": "Node API (mTLS): verify replica readiness for exact `revision` & `snapshot_digest`" }],
+            ["`GET /v1/audit/{tenant}?after=0&limit=128`", { "zh": "`CONTROL_AUDITOR_TOKEN`（与 Admin 互斥）：分页读取租户哈希链，每次读取自身也记入审计链", "en": "`CONTROL_AUDITOR_TOKEN` (mutually exclusive with admin): paginate tenant audit chain (self-audited)" }],
+            ["`GET /v1/anchors/{tenant}?after=0`", { "zh": "Witness Auditor：从独立见证端恢复带签名读回执的锚定记录", "en": "Witness Auditor: independently recover signed anchor records with read receipt" }]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "troubleshooting",
+      "group": "reference",
+      "navTitle": { "zh": "恢复与故障排除", "en": "Recovery & troubleshooting" },
+      "title": { "zh": "恢复与故障排除", "en": "Recovery & troubleshooting" },
+      "lead": {
+        "zh": "控制面隔离交接（`kfik recovery`）标准演练流程、副本快照就绪探针以及常见问题排查。",
+        "en": "Fenced control-plane handoff and restore procedures (`kfik recovery`), exact snapshot readiness checks, and troubleshooting."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "fenced-recovery",
+          "text": { "zh": "控制面隔离交接（Handoff & Restore）", "en": "Fenced control-plane handoff & restore" }
+        },
+        {
+          "type": "callout",
+          "kind": "security",
+          "text": {
+            "zh": "`kfik recovery` 在进程内原生执行 `age` 加密（无需外部 Python 或 `age` CLI），并通过独立 `kfik witness` 对归档、策略与审计头摘要签名；源主机仅持有公钥 `recipients.txt`，私钥 `recovery.agekey` 由独立托管方在目标主机提供。",
+            "en": "`kfik recovery` performs `age` encryption in-process (no external Python or `age` CLI) and obtains witness signatures over archive, policy, and audit-head digests. The source holds only `recipients.txt`, while `recovery.agekey` stays under separate custody."
+          }
+        },
+        {
+          "type": "steps",
+          "items": [
+            {
+              "title": { "zh": "停止旧控制面并执行隔离归档（`handoff`）", "en": "Stop the old controller and run `handoff`" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "保持独立 `kfik witness` 运行；停止旧控制面后执行 `handoff`，命令会校验写锁空闲、同步审计头、输出加密归档并持久隔离旧库状态：", "en": "Keep `kfik witness` running. Stop the old controller and run `handoff` to verify idle writer lock, sync audit heads, write the encrypted archive, and durably fence the old DB:" }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "kfik recovery handoff \\\n  --config /secure/primary/control.json \\\n  --archive /backup/control-2026-12-13.age \\\n  --recipients /secure/recipients.txt",
+                    "en": "kfik recovery handoff \\\n  --config /secure/primary/control.json \\\n  --archive /backup/control-2026-12-13.age \\\n  --recipients /secure/recipients.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "在替代节点校验签名并恢复（`restore`）", "en": "Verify witness checkpoint and `restore` on replacement" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "kfik recovery restore \\\n  --config /secure/replacement/control.json \\\n  --archive /backup/control-2026-12-13.age \\\n  --identity /secure/recovery.agekey \\\n  --witness-reader-env RECOVERY_WITNESS_READER",
+                    "en": "kfik recovery restore \\\n  --config /secure/replacement/control.json \\\n  --archive /backup/control-2026-12-13.age \\\n  --identity /secure/recovery.agekey \\\n  --witness-reader-env RECOVERY_WITNESS_READER"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": { "zh": "若恢复过程被中断，本地 `.restore` 标记会保留目标节点身份，使用完全相同的参数重试即可；成功后标记自动清除。", "en": "If interrupted, the local `.restore` marker preserves destination identity — simply retry with the same arguments; on success the marker clears automatically." }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "核验每个网关副本的精确快照就绪态", "en": "Verify exact snapshot readiness on every replica" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "启动新控制面后，从允许列表子网用 mTLS 访问每个网关的 `GET /api/gateway/snapshots/status`（传入 `gateway_id`、`revision`、`snapshot_digest`），确认全部返回 `ready: true` 且吊销游标一致后再切入公网流量。", "en": "After starting the replacement controller, query `GET /api/gateway/snapshots/status` over mTLS with `gateway_id`, `revision`, and `snapshot_digest` and require `ready: true` on every replica." }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "common-issues",
+          "text": { "zh": "常见排障问答", "en": "Common troubleshooting" }
+        },
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "wrench",
+              "title": { "zh": "自定义私有平台子网导致 Node API 被拒", "en": "Node API rejects control plane on custom subnet" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "示例配置默认仅在 `management.allowed_ips` 中放行 `172.29.249.10`。如修改了子网，需同时设置 `KFIK_PLATFORM_SUBNET` 与 `KFIK_CONTROL_INTERNAL_IP`，并同步更新两份运行态 ACL 文件中的 `management.allowed_ips`。", "en": "Sample ACLs allowlist `172.29.249.10` by default. When using a different subnet, set `KFIK_PLATFORM_SUBNET` and `KFIK_CONTROL_INTERNAL_IP` and update `management.allowed_ips` in both runtime ACL files." }
+                }
+              ]
+            },
+            {
+              "icon": "shield",
+              "title": { "zh": "升级控制面发布 `starts_at` 租约前需要注意什么", "en": "Upgrading control plane that publishes `starts_at` leases" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "请先将所有网关数据面副本升级到匹配版本，再启动发布 `starts_at` 预分配字段的新控制面，确保所有副本能够正确识别下一窗口预热租约。", "en": "Always upgrade every gateway data-plane replica to the matched release before starting a control plane that publishes `starts_at` pre-allocated leases." }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

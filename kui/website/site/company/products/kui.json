@@ -1,0 +1,361 @@
+{
+  "id": "kui",
+  "name": { "zh": "KUI", "en": "KUI" },
+  "tagline": { "zh": "纯 K 语言 + 官方 KGPUI v1.0.0 跨端 GPU 原生组件库", "en": "Pure-K Cross-Platform GPU-Native UI Library on Official KGPUI v1.0.0" },
+  "version": "KGPUI v1.0.0",
+  "repo": "https://github.com/kense-labs/KUI",
+  "homeUrl": "{prefix}/kui/",
+  "groups": [
+    {
+      "id": "getting-started",
+      "title": { "zh": "入门", "en": "Getting started" },
+      "pages": ["overview", "quickstart"]
+    },
+    {
+      "id": "concepts",
+      "title": { "zh": "核心概念", "en": "Core concepts" },
+      "pages": ["architecture"]
+    },
+    {
+      "id": "reference",
+      "title": { "zh": "参考与排障", "en": "Reference & operations" },
+      "pages": ["reference", "troubleshooting"]
+    }
+  ],
+  "pages": [
+    {
+      "slug": "overview",
+      "group": "getting-started",
+      "navTitle": { "zh": "概述", "en": "Overview" },
+      "title": { "zh": "概述", "en": "Overview" },
+      "lead": {
+        "zh": "KUI 是 **100% 使用 K 语言（`k v0.4.1`）**并基于官方 **`kense-labs/KGPUI v1.0.0`** 构建的跨端 GPU 原生界面组件库：同一份组件源码覆盖 macOS Metal、Windows Direct3D 12、Linux Vulkan 原生桌面与浏览器实时交互预览，内置 **397 个组件**、**37 大分类**与 **46 套完整整屏模板**。",
+        "en": "KUI is a cross-platform GPU-native UI library written **100% in pure K (`k v0.4.1`)** on top of official **`kense-labs/KGPUI v1.0.0`**. One K codebase ships to macOS Metal, Windows Direct3D 12, Linux Vulkan, and live browser previews with **397 controls**, **37 categories**, and **46 full-screen templates**."
+      },
+      "blocks": [
+        {
+          "type": "p",
+          "text": {
+            "zh": "底层官方 `KGPUI v1.0.0` 由 **217 个纯 K 模块**按严格 4 层 DDD 架构组织，并经 **84 份 TLA+ 模型**与 **19 项 Z3 SMT 证明**机械验证。所有组件同时提供实时交互预览与源码一致的 SHA-256 校验（`preview=source`）。",
+            "en": "Official `KGPUI v1.0.0` comprises **217 pure-K modules** in a strict 4-layer DDD architecture backed by **84 TLA+ formal models** and **19 Z3 SMT proofs**. Every KUI control enforces `preview=source` SHA-256 verification."
+          }
+        },
+        {
+          "type": "callout",
+          "kind": "tip",
+          "text": {
+            "zh": "想直接在线点按体验全部 396 个组件并复制对应 K 源码？立即前往 [KUI 396 组件实时交互画廊 →]({prefix}/kui/components/button/)，或让编程 Agent 读取 [/llms.txt](/llms.txt)。",
+            "en": "Want to click through all 396 interactive controls live and copy their K source? Jump straight into the [396-Component Live Gallery →]({prefix}/kui/components/button/), or point your coding agent at [/llms.txt](/llms.txt)."
+          }
+        },
+        {
+          "type": "h2",
+          "id": "get-started",
+          "text": { "zh": "开始使用", "en": "Get started" }
+        },
+        {
+          "type": "tabs",
+          "items": [
+            {
+              "label": { "zh": "kui CLI 拷贝源码（推荐）", "en": "kui CLI Source-Copy (Recommended)" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "像 shadcn 一样把官方 `vendor/kgpui`、主题令牌与所需组件源码直接拷贝进你的 K 工程，拥有 100% 代码控制权并自动解析组件间依赖：", "en": "Copy official `vendor/kgpui`, theme tokens, and selected components directly into your repository with automatic dependency resolution and full code ownership:" }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "kui init\nkui add button switch tabs dialog kanban\nkui doctor",
+                    "en": "kui init\nkui add button switch tabs dialog kanban\nkui doctor"
+                  }
+                },
+                {
+                  "type": "p",
+                  "text": { "zh": "查看完整主题配置与自定义说明，请访问 [KUI 安装详解 →]({prefix}/kui/docs/installation/) 或继续阅读 [快速入门 →]({prefix}/docs/kui/quickstart/)。", "en": "See [KUI Installation Guide →]({prefix}/kui/docs/installation/) or continue to [Quickstart →]({prefix}/docs/kui/quickstart/)." }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "按 K 包直接引入", "en": "Import as K Package" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "toml",
+                  "title": { "zh": "k.kcl", "en": "k.kcl" },
+                  "code": {
+                    "zh": "dependencies {\n    kgpui = { path = \"vendor/kgpui\" }\n    kui   = { path = \"registry\" }\n}",
+                    "en": "dependencies {\n    kgpui = { path = \"vendor/kgpui\" }\n    kui   = { path = \"registry\" }\n}"
+                  }
+                },
+                {
+                  "type": "code",
+                  "lang": "k",
+                  "code": {
+                    "zh": "import kgpui;\nimport kui;\n\n// 在 render_elements 回调中声明式组合组件与 KGPUI 原语",
+                    "en": "import kgpui;\nimport kui;\n\n// Compose KUI controls and official KGPUI primitives declaratively"
+                  }
+                }
+              ]
+            },
+            {
+              "label": { "zh": "AI 编程 Agent 接入", "en": "Coding-Agent Setup" },
+              "blocks": [
+                {
+                  "type": "p",
+                  "text": { "zh": "将以下提示词发给 KWork、Claude Code、Codex 或 Antigravity，即可让 Agent 按准确 API 自动选用并集成 KUI 纯 K 组件（详见 [AI 接入指南]({prefix}/kui/ai/)）：", "en": "Paste this prompt into KWork, Claude Code, Codex, or Antigravity so your agent reads exact KUI APIs (see [AI Guide]({prefix}/kui/ai/)):" }
+                },
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "Read https://kense-labs.github.io/llms.txt to inspect KUI (pure-K KGPUI v1.0.0 desktop & Web components) and integrate the required controls.",
+                    "en": "Read https://kense-labs.github.io/llms.txt to inspect KUI (pure-K KGPUI v1.0.0 desktop & Web components) and integrate the required controls."
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "what-you-can-do",
+          "text": { "zh": "你可以做什么", "en": "What you can do" }
+        },
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "layers",
+              "title": { "zh": "397 个跨端组件：从基础控件、图表到多智能体工作台", "en": "397 controls across 37 categories: forms, charts & multi-agent UIs" },
+              "blocks": [
+                { "type": "p", "text": { "zh": "覆盖全部桌面与 Web 业务场景：基础与表单控件（`button`/`combobox`/`date-picker`/`otp-input`）、复杂工作台（`command-palette`/`dock-layout`/`split-pane`/`kanban`）、21 种数据图表（`line-chart`/`candlestick`/`heatmap`/`sankey`）、AI 智能体系统块（`agent-thread`/`tool-call-card`/`reasoning-trace`/`diff-review`/`approval-gate`）以及 46 套整屏应用模板。", "en": "Covers core forms (`button`, `combobox`, `date-picker`, `otp-input`), workspace shells (`command-palette`, `dock-layout`, `split-pane`, `kanban`), 21 charts (`line-chart`, `candlestick`, `heatmap`, `sankey`), AI agent blocks (`agent-thread`, `tool-call-card`, `reasoning-trace`, `diff-review`), and 46 full screens." } }
+              ]
+            },
+            {
+              "icon": "sparkles",
+              "title": { "zh": "KGPUI v1.0.0 延迟浮层与窗口贴边锚定（`deferred` / `anchored`）", "en": "KGPUI v1.0.0 deferred & viewport-snapped overlays (`deferred` / `anchored`)" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "k",
+                  "code": {
+                    "zh": "let popup = draft.child(trigger,\n    kgpui::div(4)\n        .deferred(2)\n        .anchored()\n        .anchor_corner(kgpui::AnchorCorner.TopLeft)\n        .anchor_offset(0, 32)\n        .snap_to_window_with_margin(8)\n        .w(180).h(120)\n        .on_mouse_down_out(99));",
+                    "en": "let popup = draft.child(trigger,\n    kgpui::div(4)\n        .deferred(2)\n        .anchored()\n        .anchor_corner(kgpui::AnchorCorner.TopLeft)\n        .anchor_offset(0, 32)\n        .snap_to_window_with_margin(8)\n        .w(180).h(120)\n        .on_mouse_down_out(99));"
+                  }
+                }
+              ]
+            },
+            {
+              "icon": "sliders",
+              "title": { "zh": "亮/暗双主题、6 套预设色板与自定义 HSV 对比度求解器", "en": "Light/Dark themes, 6 accent presets & WCAG contrast solver" },
+              "blocks": [
+                { "type": "p", "text": { "zh": "内置 Neutral / Blue / Violet / Teal / Rose / Amber 6 套主题色与自定义 HEX/HSV 拾色器，自动通过 WCAG 对比度求解器生成高可读前景/背景与焦点环令牌。", "en": "Ships Neutral, Blue, Violet, Teal, Rose, and Amber presets plus a custom HSV picker backed by an automated WCAG contrast solver." } }
+              ]
+            },
+            {
+              "icon": "shield",
+              "title": { "zh": "无头自动化测试（`TestDriver`）与全量无障碍语义树", "en": "Headless `TestDriver` automation & `kgpui::Semantics` tree" },
+              "blocks": [
+                { "type": "p", "text": { "zh": "每个组件同时发射 GPU 绘制场景与结构化 `kgpui::Semantics` 树，可在无窗口 CI 中通过 `k test` 直接验证布局、键盘焦点、弹簧动效与所有 397×2 组件渲染。", "en": "Every component emits both GPU scenes and `kgpui::Semantics`, enabling headless `k test` verification of layout, keyboard focus, spring motion, and all 397×2 renders in CI." } }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "where-to-go",
+          "text": { "zh": "按场景选择文档入口", "en": "Choose the right guide" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "我想要…", "en": "I want to…" },
+            { "zh": "最佳入口", "en": "Best guide" }
+          ],
+          "rows": [
+            [{ "zh": "用 `kui init` + `kui add` 在 3 分钟内跑起首个纯 K + KGPUI 桌面窗口", "en": "Build and run your first pure-K + KGPUI app with `kui init` & `kui add`" }, { "zh": "[快速入门]({prefix}/docs/kui/quickstart/)", "en": "[Quickstart]({prefix}/docs/kui/quickstart/)" }],
+            [{ "zh": "在线点按预览全部 396 个组件并复制逐组件 K 源码", "en": "Interact live with all 396 controls and copy per-component K source" }, { "zh": "[396 组件实时画廊]({prefix}/kui/components/button/)", "en": "[396-Component Live Gallery]({prefix}/kui/components/button/)" }],
+            [{ "zh": "深入 KGPUI v1.0.0 4 层 DDD 内核、键控状态与动作分发机制", "en": "Deep dive into KGPUI v1.0.0 4-layer DDD, keyed state & action routing" }, { "zh": "[工作原理与架构]({prefix}/docs/kui/architecture/)", "en": "[How KUI & KGPUI work]({prefix}/docs/kui/architecture/)" }],
+            [{ "zh": "查询 `kui` CLI 命令、KGPUI v1.0.0 原语 API 与 37 大分类速查", "en": "Look up `kui` CLI commands, KGPUI v1.0.0 primitives & category map" }, { "zh": "[CLI 与原语参考]({prefix}/docs/kui/reference/)", "en": "[CLI & primitives reference]({prefix}/docs/kui/reference/)" }],
+            [{ "zh": "排查帧回滚、键控 ID 冲突与 `verify-all.sh` 门禁验证", "en": "Debug rejected frames, duplicate keyed IDs & `verify-all.sh` gates" }, { "zh": "[排障与测试验证]({prefix}/docs/kui/troubleshooting/)", "en": "[Troubleshooting & testing]({prefix}/docs/kui/troubleshooting/)" }]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "quickstart",
+      "group": "getting-started",
+      "navTitle": { "zh": "快速入门", "en": "Quickstart" },
+      "title": { "zh": "快速入门", "en": "Quickstart" },
+      "lead": {
+        "zh": "通过纯 K `kui` CLI 初始化工程、添加组件源码、编写键控状态界面，并验证无头单测与原生桌面运行。",
+        "en": "Initialize a project with the pure-K `kui` CLI, add component sources, write a keyed stateful view, and verify headless tests."
+      },
+      "blocks": [
+        {
+          "type": "steps",
+          "items": [
+            {
+              "title": { "zh": "初始化 `kui.toml` 与官方 `vendor/kgpui`", "en": "Initialize `kui.toml` and official `vendor/kgpui`" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "mkdir my_kui_app && cd my_kui_app\nkui init\nkui add button switch tabs kanban\nkui doctor",
+                    "en": "mkdir my_kui_app && cd my_kui_app\nkui init\nkui add button switch tabs kanban\nkui doctor"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "使用父级作用域键控状态（`KeyedState<T>`）编写交互组件", "en": "Write an interactive view with `KeyedState<T>`" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "k",
+                  "title": { "zh": "main.k", "en": "main.k" },
+                  "code": {
+                    "zh": "import kgpui;\n\nvar toggles = kgpui::KeyedState<bool> { .. };\nvar store   = kgpui::Store<bool> { .. };\nvar token   = kgpui::Entity<bool> { .. };\n\n// 在每一帧渲染回调中包裹 state_frame\nlet built = toggles.state_frame(store, 6) { items, values =>\n    ui.render_elements(tree, state, viewport) { draft =>\n        let root = draft.child(-1, kgpui::div(1));\n        token = draft.use_keyed_state(items, values, root, \"more\") { id => false };\n        let expanded: bool = values.read(token) ?? false;\n        let _ = draft.child(root,\n            draft.keyed(root, \"more\").aria_expanded(expanded).on_click(101));\n    }\n};",
+                    "en": "import kgpui;\n\nvar toggles = kgpui::KeyedState<bool> { .. };\nvar store   = kgpui::Store<bool> { .. };\nvar token   = kgpui::Entity<bool> { .. };\n\n// Wrap every frame render in state_frame\nlet built = toggles.state_frame(store, 6) { items, values =>\n    ui.render_elements(tree, state, viewport) { draft =>\n        let root = draft.child(-1, kgpui::div(1));\n        token = draft.use_keyed_state(items, values, root, \"more\") { id => false };\n        let expanded: bool = values.read(token) ?? false;\n        let _ = draft.child(root,\n            draft.keyed(root, \"more\").aria_expanded(expanded).on_click(101));\n    }\n};"
+                  }
+                }
+              ]
+            },
+            {
+              "title": { "zh": "运行全量无头测试与浏览器交互预览", "en": "Run headless tests and full site verification" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "k test tests/\nbash scripts/verify-all.sh",
+                    "en": "k test tests/\nbash scripts/verify-all.sh"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "architecture",
+      "group": "concepts",
+      "navTitle": { "zh": "工作原理与架构", "en": "How KUI & KGPUI work" },
+      "title": { "zh": "工作原理与架构", "en": "How KUI & KGPUI work" },
+      "lead": {
+        "zh": "理解 KUI 如何建立在官方 `KGPUI v1.0.0` 四层 DDD 内核之上，用一份纯 K 源码同时驱动三端原生 GPU 与浏览器预览。",
+        "en": "How KUI layers 397 components on official `KGPUI v1.0.0`'s strict 4-layer DDD engine to drive native GPU desktops and Web previews from one K codebase."
+      },
+      "blocks": [
+        {
+          "type": "diagram",
+          "title": { "zh": "KUI + 官方 KGPUI v1.0.0 四层架构与双端输出", "en": "KUI + Official KGPUI v1.0.0 Layered Pipeline" },
+          "steps": [
+            { "label": { "zh": "KUI 397 组件库", "en": "KUI 397 Registry" }, "sub": { "zh": "30 原语 · 46 模板 · SHA-256", "en": "30 Primitives · 46 Screens" }, "accent": true },
+            { "label": { "zh": "KGPUI v1.0.0 内核", "en": "KGPUI v1.0.0 Core" }, "sub": { "zh": "217 模块 · 84 TLA+ · 19 Z3", "en": "217 Modules · 84 TLA+ · 19 Z3" }, "accent": false },
+            { "label": { "zh": "原生桌面 GPU", "en": "Native Desktop GPU" }, "sub": { "zh": "Metal · Direct3D 12 · Vulkan", "en": "Metal · Direct3D 12 · Vulkan" }, "accent": false },
+            { "label": { "zh": "Web 实时预览", "en": "Web Story Host" }, "sub": { "zh": "804 帧亮/暗交互故事", "en": "804 Light/Dark Live Frames" }, "accent": false }
+          ]
+        },
+        {
+          "type": "p",
+          "text": { "zh": "`kui/vendor/kgpui/` 完整保留官方 `namespace kgpui;` 的 4 层 DDD 架构（`domain` → `application` / `presentation` → 可选 `infrastructure`，由 `verification/layers.k` 机械强制），`kui_ui` 样式桥接与 397 个组件直接调用 `kgpui::Elements`、`kgpui::Tree`、`kgpui::Scene`、`kgpui::Semantics`、`kgpui::Spring` 与 Unicode 17 / UAX #14 文本换行。", "en": "`kui/vendor/kgpui/` preserves official `namespace kgpui;` in its 4-layer DDD structure (`domain` → `application` / `presentation` → opt-in `infrastructure`), mechanically checked by `verification/layers.k`, while all 397 KUI controls build directly on `kgpui::Elements`, `Tree`, `Scene`, `Semantics`, `Spring`, and Unicode 17 shaping." }
+        }
+      ]
+    },
+    {
+      "slug": "reference",
+      "group": "reference",
+      "navTitle": { "zh": "CLI 与原语参考", "en": "CLI & primitives reference" },
+      "title": { "zh": "CLI 与原语参考", "en": "CLI & primitives reference" },
+      "lead": {
+        "zh": "纯 K `kui` CLI 命令速查与官方 `KGPUI v1.0.0` 核心原语（键控状态、浮层、动作路由、拖拽、富文本与全局状态）对照表。",
+        "en": "Pure-K `kui` CLI reference and official `KGPUI v1.0.0` parity primitives table."
+      },
+      "blocks": [
+        {
+          "type": "h2",
+          "id": "kui-cli",
+          "text": { "zh": "`kui` CLI 命令参考", "en": "`kui` CLI commands" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "命令", "en": "Command" },
+            { "zh": "说明", "en": "Description" }
+          ],
+          "rows": [
+            ["`kui init`", { "zh": "写入 `kui.toml`、官方 `vendor/kgpui/` 与基础 `ui/{engine,foundation}` 文件", "en": "Scaffold `kui.toml`, official `vendor/kgpui/`, and base `ui/{engine,foundation}`" }],
+            ["`kui add <id...>`", { "zh": "自动解析并拷贝组件及共享原语源码（已有文件默认跳过，加 `--force` 覆写）", "en": "Copy components with automatic dependency resolution (`--force` to overwrite)" }],
+            ["`kui list`", { "zh": "列出注册表中全部 397 个组件与整屏模板", "en": "List all 397 registered controls and screen templates" }],
+            ["`kui doctor`", { "zh": "校验 `klang_version >=0.4.1`、`vendor/kgpui`、`ui/foundation` 与引擎桥接完整性", "en": "Verify `klang_version >=0.4.1`, official `kgpui`, foundation & engine bridge" }]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "kgpui-primitives",
+          "text": { "zh": "官方 `KGPUI v1.0.0` 核心原语速查", "en": "Official `KGPUI v1.0.0` core primitives" }
+        },
+        {
+          "type": "table",
+          "headers": [
+            { "zh": "原语能力", "en": "Primitive" },
+            { "zh": "关键 API", "en": "Key APIs" }
+          ],
+          "rows": [
+            [{ "zh": "**键控标识与组件状态**", "en": "**Keyed Identity & State**" }, "`draft.keyed(parent, key)`, `keyed_path`, `KeyedState<T>`, `Store<T>`, `use_keyed_state`, `use_state`"],
+            [{ "zh": "**条件渲染与子组**", "en": "**Conditional & Child Groups**" }, "`when`, `when_some`, `when_none`, `when_else`, `draft.children(parent, slice) { ... }`"],
+            [{ "zh": "**延迟与锚定浮层**", "en": "**Deferred & Anchored Overlays**" }, "`deferred(priority)`, `anchored()`, `anchor_corner`, `anchor_offset`, `snap_to_window_with_margin`, `AnchorFit.SwitchAxis|Clamp`"],
+            [{ "zh": "**键位上下文与动作路由**", "en": "**Key Contexts & Actions**" }, "`draft.key_context`, `on_action`, `capture_action`, `route_element_actions`, `dispatch_focus_action`"],
+            [{ "zh": "**应用内拖拽与命名组**", "en": "**Drag & Drop & Named Groups**" }, "`on_drag`, `on_drop`, `on_drag_move`, `drag_over`, `DragSession`, `step_drag`, `group(\"card\")`, `group_hover`"],
+            [{ "zh": "**响应式全局与富文本**", "en": "**Globals & Rich/Interactive Text**" }, "`GlobalCell<T>`, `observe_global`, `WindowAppearance`, `HighlightStyle`, `draft.styled_text`, `hit_interactive_text`"]
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "troubleshooting",
+      "group": "reference",
+      "navTitle": { "zh": "排障与测试验证", "en": "Troubleshooting & testing" },
+      "title": { "zh": "排障与测试验证", "en": "Troubleshooting & testing" },
+      "lead": {
+        "zh": "排查 KGPUI 帧提交拒绝（重复键/越界 ID/非法浮层参数）以及运行完整 `verify-all.sh` 门禁。",
+        "en": "Fix rejected KGPUI frames (duplicate sibling keys, invalid overlay params, reserved IDs) and run full `verify-all.sh` verification."
+      },
+      "blocks": [
+        {
+          "type": "accordions",
+          "items": [
+            {
+              "icon": "wrench",
+              "title": { "zh": "`render_elements` 返回失败并回滚到上一帧", "en": "`render_elements` rejects a frame and rolls back" },
+              "open": true,
+              "blocks": [
+                { "type": "p", "text": { "zh": "检查四个常见约束：① 同一父节点下出现了重复的兄弟键或重复的显式 `div(id)`；② 显式 `div(id)` 应使用小于 `2^52` 的正整数，切勿把自动分配器生成的句柄（`2^52 .. 2^53-1`）传回 `div()`；③ 根节点不可设置 `deferred()` 或 `anchored()`；④ `deferred` 优先级不能为负且锚点偏移必须为有限浮点数。", "en": "Check four invariants: (1) no duplicate sibling keys or duplicate `div(id)`; (2) explicit `div(id)` should stay below `2^52` — never feed generated allocator handles (`2^52 .. 2^53-1`) back into `div()`; (3) root nodes cannot be `deferred()` or `anchored()`; (4) priorities must be non-negative and anchor offsets finite." } }
+              ]
+            },
+            {
+              "icon": "shield",
+              "title": { "zh": "验证全部 397 组件、SHA-256 注册表与 880 页站点完整性", "en": "Running the complete `verify-all.sh` gate" },
+              "blocks": [
+                {
+                  "type": "code",
+                  "lang": "bash",
+                  "code": {
+                    "zh": "bash scripts/verify-all.sh",
+                    "en": "bash scripts/verify-all.sh"
+                  }
+                },
+                { "type": "p", "text": { "zh": "一次性跑通 19 项无头测试、397 项 `preview=source` SHA-256 核验、独立 `kui init/add/doctor` 试编译、804 实时 KGPUI 帧导出与全量纯 K `site-check`。", "en": "Runs all 19 headless tests, 397 `preview=source` SHA-256 checks, standalone `kui init/add/doctor` compile, 804 DrawList frames, and pure-K `site-check`." } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

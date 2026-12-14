@@ -1,0 +1,5 @@
+upstream: https://github.com/kense-labs/KGPUI
+tag: v1.0.0
+commit: eb3455fb6aaf4f82cb7d6c82e5095eb8e12d93e8
+package: kgpui 1.0.0 (MIT)
+vendored: verbatim unmodified official Kense Labs KGPUI v1.0.0 GA source

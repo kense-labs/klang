@@ -1,0 +1,133 @@
+{
+  "id": "button",
+  "title": {
+    "en": "Button",
+    "zh": "按钮"
+  },
+  "rustType": "Button",
+  "usageRust": "import kgpui from \"./kui/vendor/kgpui\";\nimport kui from \"./kui/registry\";\nimport kui.components.button.button;\n\nkui::button(\"save\")\n    .primary()\n    .label(\"Save\")\n    .with_size(kui::Size.Md)\n    .render(ui)",
+  "lead": {
+    "en": "Small, medium and large buttons use the host theme’s radius.md (8px by default). The medium button is 44px high.",
+    "zh": "小、中、大三种尺寸都使用宿主主题的 radius.md，默认圆角为 8px。中号按钮高 44px。"
+  },
+  "rule": {
+    "en": "Tab to focus; press Enter or Space to activate.",
+    "zh": "Tab 聚焦，Enter 或空格激活。"
+  },
+  "copy": {
+    "en": {
+      "when": [
+        "Primary, secondary, ghost, and destructive actions in a KUI app.",
+        "Any single action that runs on click."
+      ],
+      "not": [
+        "Navigation that should be a link.",
+        "A parallel button when this item already fits."
+      ],
+      "motion": [
+        "Press feedback uses MOTION.snappy (about 0.97 scale).",
+        "Collapses to no scale when Theme.reduced_motion is true.",
+        "Primary disabled uses 52% opacity; other variants keep shape and mute the label."
+      ],
+      "ai": [
+        "Import Button from kui/registry or copy it with `kui add button` instead of rewriting it.",
+        "Customize through KUI theme tokens and pure K builders.",
+        "Keep the element id stable; changing it resets focus."
+      ],
+      "apiLead": "Chainable pure K builders on `kui::button(id)` powered by official `kense-labs/KGPUI`. Call `.render(ui)` to emit a themed `kui_ui::El`.",
+      "props": [
+        {
+          "name": "button(id)",
+          "type": "(const u8[:]) -> Button",
+          "description": "Creates a themed KUI button with a stable id."
+        },
+        {
+          "name": "variant",
+          "type": "ButtonVariant · Primary | Secondary | Ghost | Danger",
+          "description": "Selects the visual surface and contrast tokens.",
+          "default": "Primary"
+        },
+        {
+          "name": "with_size",
+          "type": "Size · Sm | Md | Lg",
+          "description": "Control height and horizontal padding.",
+          "default": "Md"
+        },
+        {
+          "name": "loading",
+          "type": "bool",
+          "description": "Shows an animated spinner; keeps keyboard focus and blocks activation.",
+          "default": "false"
+        },
+        {
+          "name": "disabled",
+          "type": "bool",
+          "description": "Blocks pointer and keyboard activation.",
+          "default": "false"
+        },
+        {
+          "name": "render(ui)",
+          "type": "(kui_ui::Ui&) -> (kui_ui::El, bool)",
+          "description": "Emits the laid-out, theme-resolved element backed by official kgpui::Tree."
+        }
+      ]
+    },
+    "zh": {
+      "when": [
+        "KUI 应用中的主要、次要、幽灵与破坏性操作。",
+        "任何点击即执行的单一操作。"
+      ],
+      "not": [
+        "应当作为链接的导航。",
+        "已有此组件时，不要另造一个并行按钮。"
+      ],
+      "motion": [
+        "按压反馈使用 MOTION.snappy（约 0.97 缩放）。",
+        "Theme.reduced_motion 为 true 时取消缩放。",
+        "主要按钮禁用时为 52% 不透明度；其他变体保持形状并弱化文字。"
+      ],
+      "ai": [
+        "直接从 kui/registry 导入 Button，或通过 `kui add button` 复制纯 K 源码，不要重写该控件。",
+        "通过 KUI 主题令牌与公开纯 K 构建器定制。",
+        "保持元素 id 稳定；更改会重置焦点。"
+      ],
+      "apiLead": "在 `kui::button(id)` 上链式配置，基于官方 `kense-labs/KGPUI`，调用 `.render(ui)` 输出应用实时主题令牌的 `kui_ui::El`。",
+      "props": [
+        {
+          "name": "button(id)",
+          "type": "(const u8[:]) -> Button",
+          "description": "创建带有稳定 id 的纯 K 按钮。"
+        },
+        {
+          "name": "variant",
+          "type": "ButtonVariant · Primary | Secondary | Ghost | Danger",
+          "description": "选择按钮表面与对比度变体。",
+          "default": "Primary"
+        },
+        {
+          "name": "with_size",
+          "type": "Size · Sm | Md | Lg",
+          "description": "控制高度与内边距。",
+          "default": "Md"
+        },
+        {
+          "name": "loading",
+          "type": "bool",
+          "description": "显示旋转指示器，保持聚焦并阻止重复提交。",
+          "default": "false"
+        },
+        {
+          "name": "disabled",
+          "type": "bool",
+          "description": "禁用点击与键盘触发。",
+          "default": "false"
+        },
+        {
+          "name": "render(ui)",
+          "type": "(kui_ui::Ui&) -> (kui_ui::El, bool)",
+          "description": "输出由官方 kgpui::Tree 布局、应用 KUI 主题令牌的渲染元素。"
+        }
+      ]
+    }
+  }
+}
