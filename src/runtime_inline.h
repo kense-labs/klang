@@ -1875,7 +1875,6 @@ typedef struct k_task_region {
 static K_TLS k_task_region *k_task_regions;
 static K_TLS k_task_region *k_task_region_pool;
 static K_TLS int k_task_region_pool_n;
-static int k_raw_shared_mode;
 
 )KRT"
 R"KRT(static k_region *k_main_regions_load(void) {
@@ -2188,7 +2187,6 @@ static size_t k_os_page_size(void) {
 R"KRT(/* Installed by main as the runtime starts, before any worker can. */
 static void k_regions_init(void) {
     k_page_size = k_region_page ? k_region_page : k_os_page_size();
-    if (k_raw_shared_mode) return;
     k_fault_handle = k_rt_fi("rt.impl.veh_fail") ? NULL : AddVectoredExceptionHandler(1, k_fault_filter);
     if (!k_fault_handle)
         k_panic("cannot install data stack fault handler");
@@ -2297,6 +2295,7 @@ static int k_main_sigstack_used = 0;
    and which of them it did (1: SIGSEGV, 2: SIGBUS), for k_fault_uninstall. */
 static struct sigaction k_prev_segv, k_prev_bus;
 static int k_fault_installed;
+static int k_raw_shared_mode;
 
 )KRT"
 R"KRT(/* For k_trim_memory, which discards whole pages only. */
@@ -3655,7 +3654,7 @@ static void k_rt_release(void) {
 
 )KRT"
 R"KRT(K_API void k_raw_set_shared_mode(void) {
-#if !defined(__wasi__)
+#if !defined(_WIN32) && !defined(__wasi__)
     k_raw_shared_mode = 1;
 #endif
 }

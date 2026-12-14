@@ -1720,7 +1720,6 @@ typedef struct k_task_region {
 static K_TLS k_task_region *k_task_regions;
 static K_TLS k_task_region *k_task_region_pool;
 static K_TLS int k_task_region_pool_n;
-static int k_raw_shared_mode;
 
 static k_region *k_main_regions_load(void) {
 #if !defined(_WIN32) && !defined(__TINYC__)
@@ -2010,7 +2009,6 @@ static size_t k_os_page_size(void) {
 /* Installed by main as the runtime starts, before any worker can. */
 static void k_regions_init(void) {
     k_page_size = k_region_page ? k_region_page : k_os_page_size();
-    if (k_raw_shared_mode) return;
     k_fault_handle = k_rt_fi("rt.impl.veh_fail") ? NULL : AddVectoredExceptionHandler(1, k_fault_filter);
     if (!k_fault_handle)
         k_panic("cannot install data stack fault handler");
@@ -2108,6 +2106,7 @@ static int k_main_sigstack_used = 0;
    and which of them it did (1: SIGSEGV, 2: SIGBUS), for k_fault_uninstall. */
 static struct sigaction k_prev_segv, k_prev_bus;
 static int k_fault_installed;
+static int k_raw_shared_mode;
 
 /* For k_trim_memory, which discards whole pages only. */
 static size_t k_page_size = 0;
@@ -3374,7 +3373,7 @@ static void k_rt_release(void) {
 }
 
 K_API void k_raw_set_shared_mode(void) {
-#if !defined(__wasi__)
+#if !defined(_WIN32) && !defined(__wasi__)
     k_raw_shared_mode = 1;
 #endif
 }
@@ -10892,10 +10891,10 @@ static const uint8_t k_str2692[24] = "internal: valueless leaf";
 static const uint8_t k_str2693[2] = ");";
 static const uint8_t k_str2694[12] = ", (uint64_t)";
 static const uint8_t k_str2695[12] = "k_zig_write(";
-static const uint8_t k_str2696[25] = " ? (int64_t)((uintptr_t)(";
+static const uint8_t k_str2696[35] = " ? (int64_t)(intptr_t)((uintptr_t)(";
 static const uint8_t k_str2697[16] = ") - (uintptr_t)(";
 static const uint8_t k_str2698[8] = ")) : 0;\012";
-static const uint8_t k_str2699[25] = " = (int64_t)((uintptr_t)(";
+static const uint8_t k_str2699[35] = " = (int64_t)(intptr_t)((uintptr_t)(";
 static const uint8_t k_str2700[23] = ") k_abort(K_E_RELNULL, ";
 static const uint8_t k_str2701[5] = ") = (";
 static const uint8_t k_str2702[32] = "#if K_STACK_RESERVE >= (1ull << ";
@@ -463101,7 +463100,7 @@ static CgStr_g cg_rel_offset_g(k_u32 rt_g, CgStr_g org_g, CgStr_g rv_g, k_i32 fi
             K_GL->g_cg_body_g.len = t106;
         }
         cg_b_str_g(addr_g);
-        t33.data = ((uint8_t *)k_str2696); t33.len = 25;
+        t33.data = ((uint8_t *)k_str2696); t33.len = 35;
         s_g_4 = t33;
         {
             uint8_t *t107 = (&K_GL->k_gstk_g_cg_body_g)->top;
@@ -463172,7 +463171,7 @@ static CgStr_g cg_rel_offset_g(k_u32 rt_g, CgStr_g org_g, CgStr_g rv_g, k_i32 fi
             K_GL->g_cg_body_g.len = t114;
         }
         cg_b_str_g(off_g_2);
-        t56.data = ((uint8_t *)k_str2699); t56.len = 25;
+        t56.data = ((uint8_t *)k_str2699); t56.len = 35;
         s_g_8 = t56;
         {
             uint8_t *t115 = (&K_GL->k_gstk_g_cg_body_g)->top;
@@ -595944,7 +595943,7 @@ static o_json_Node_g4 json_parse_g4_3222(void *text_g_data, int64_t text_g_len, 
         node_g = t150;
         if (last_g) {
             k_u32 *t157 = &((*last_g).next_g);
-            int64_t t158 = (int64_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t157)));
+            int64_t t158 = (int64_t)(intptr_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t157)));
             if (!t158) k_abort(K_E_RELNULL, k_at->file, k_at->line);
             #if K_STACK_RESERVE >= (1ull << 31)
             if (K_UNLIKELY(((uint64_t)(t158) + (1ULL << 31)) >= (1ULL << 32))) k_abort(K_E_RELOFF, k_at->file, k_at->line);
@@ -595953,7 +595952,7 @@ static o_json_Node_g4 json_parse_g4_3222(void *text_g_data, int64_t text_g_len, 
         } else {
             if (parent_g) {
                 k_u32 *t159 = &((*parent_g).first_g);
-                int64_t t160 = (int64_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t159)));
+                int64_t t160 = (int64_t)(intptr_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t159)));
                 #if K_STACK_RESERVE >= (1ull << 31)
                 if (K_UNLIKELY(((uint64_t)(t160) + (1ULL << 31)) >= (1ULL << 32))) k_abort(K_E_RELOFF, k_at->file, k_at->line);
                 #endif
@@ -649030,7 +649029,7 @@ static o_json_Node_g4 json_parse_g4_3752(void *text_g_data, int64_t text_g_len, 
         node_g = t101;
         if (last_g) {
             k_u32 *t108 = &((*last_g).next_g);
-            int64_t t109 = (int64_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t108)));
+            int64_t t109 = (int64_t)(intptr_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t108)));
             if (!t109) k_abort(K_E_RELNULL, k_at->file, k_at->line);
             #if K_STACK_RESERVE >= (1ull << 31)
             if (K_UNLIKELY(((uint64_t)(t109) + (1ULL << 31)) >= (1ULL << 32))) k_abort(K_E_RELOFF, k_at->file, k_at->line);
@@ -649039,7 +649038,7 @@ static o_json_Node_g4 json_parse_g4_3752(void *text_g_data, int64_t text_g_len, 
         } else {
             if (parent_g) {
                 k_u32 *t110 = &((*parent_g).first_g);
-                int64_t t111 = (int64_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t110)));
+                int64_t t111 = (int64_t)(intptr_t)((uintptr_t)((uint8_t *)(node_g)) - (uintptr_t)((uint8_t *)&(*t110)));
                 #if K_STACK_RESERVE >= (1ull << 31)
                 if (K_UNLIKELY(((uint64_t)(t111) + (1ULL << 31)) >= (1ULL << 32))) k_abort(K_E_RELOFF, k_at->file, k_at->line);
                 #endif

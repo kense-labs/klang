@@ -1680,7 +1680,7 @@ fn cg_rel_offset(rt: u32, org: CgStr, rv: CgStr, fileidx: i32, line: u32, f: CgR
         cg_b_str(off);
         cg_b_s(" = ");
         cg_b_str(addr);
-        cg_b_s(" ? (int64_t)((uintptr_t)(");
+        cg_b_s(" ? (int64_t)(intptr_t)((uintptr_t)(");
         cg_b_str(addr);
         cg_b_s(") - (uintptr_t)(");
         cg_b_str(org);
@@ -1689,7 +1689,7 @@ fn cg_rel_offset(rt: u32, org: CgStr, rv: CgStr, fileidx: i32, line: u32, f: CgR
         cg_b_ind();
         cg_b_s("int64_t ");
         cg_b_str(off);
-        cg_b_s(" = (int64_t)((uintptr_t)(");
+        cg_b_s(" = (int64_t)(intptr_t)((uintptr_t)(");
         cg_b_str(addr);
         cg_b_s(") - (uintptr_t)(");
         cg_b_str(org);
