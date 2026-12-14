@@ -379,8 +379,8 @@ fn parse_ipv6_literal(s: const u8[:], ip6: u8[:]) -> bool {
     if s.len < 2 || s.len > 39 || ip6.len != 16 { return false; }
     var head: u16[8] = [0; 8];
     var tail: u16[8] = [0; 8];
-    var nh: i64 = 0;
-    var nt: i64 = 0;
+    var nh:   i64    = 0;
+    var nt:   i64    = 0;
     var has_dc = false;
     var pos: i64 = 0;
     if s[0] == ':' {
@@ -1535,9 +1535,9 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
 fn build_client_hello(host: const u8[:], random: const u8[:], pub_x25519: const u8[:],
                       prefer_cipher: u16, out: u8[>..]&) -> bool {
     if random.len != 32 || pub_x25519.len != 32 || host.len > 253 { return false; }
-    var ext: u8[>..] = [];
-    var tmp_ip4: u8[4]  = [0; 4];
-    var tmp_ip6: u8[16] = [0; 16];
+    var ext:     u8[>..] = [];
+    var tmp_ip4: u8[4]   = [0; 4];
+    var tmp_ip6: u8[16]  = [0; 16];
     let sni_is_ip = parse_ipv4_literal(host, tmp_ip4[..]) || parse_ipv6_literal(host, tmp_ip6[..]);
     if host.len > 0 && !sni_is_ip {
         put16(ext, 0);

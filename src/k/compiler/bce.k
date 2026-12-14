@@ -1608,8 +1608,8 @@ recursive fn bce_walk(nid: u32) -> bool {
                   else { bce_slice_bound(n.c, (n.flags & NF_FLAG1) != 0, lent0, lent0) };
         if g_bce_nextgen != gen { lot = BceTerm {}; }
         let lent = if !kills && lent0.ok && lent0.b.kind == BK_LEN && !bce_base_eq(lent0.b, bce_len_base(lent0.b.id)) {
-                       BceTerm {}
-                   } else { lent0 };
+            BceTerm {}
+        } else { lent0 };
         if !kills { g_bce_slicelen = bce_slice_len_term(lot, hit); }
         if g_bce_mode == BM_JUDGE { bce_judge_slice(nid, lent, lot, hit); }
         if !kills {

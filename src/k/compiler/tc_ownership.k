@@ -77,12 +77,12 @@ var g_rf_ctrl_vids:     u32[>..<]           = [];
 var g_rf_ctrl_lvls:     i32[>..<]           = [];
 var g_rf_borrows:       u32[>..<]           = [];
 
-var g_rf_spec:       u32      = NO_ID;
-var g_rf_flow:       TcRfFlow = TcRfFlow {};
-var g_rf_scope:      i32      = 1;
-var g_rf_pending:       i32  = 0;
-var g_rf_in_cleanup:    bool = false;
-var g_rf_in_normal_ret: bool = false;
+var g_rf_spec:          u32      = NO_ID;
+var g_rf_flow:          TcRfFlow = TcRfFlow {};
+var g_rf_scope:         i32      = 1;
+var g_rf_pending:       i32      = 0;
+var g_rf_in_cleanup:    bool     = false;
+var g_rf_in_normal_ret: bool     = false;
 
 fn rf_reset_state() {
     g_rf_owners.clear();

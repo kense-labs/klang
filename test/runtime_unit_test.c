@@ -3864,6 +3864,7 @@ static void test_runtime_v071_cov(void) {
         chk(u1 > 0 && u2 > 0, "v071 udp bind");
         int32_t u2p = k_net_local_port(u2);
         chk(k_net_sendto(u1, sl_of("ok"), sl_of("localhost"), u2p) == 2, "v071 udp sendto localhost");
+        chk(k_net_sendto(999999, sl_of("x"), sl_of("127.0.0.1"), 9) == -1, "v071 udp sendto bad fd");
         k_net_close(u1);
         k_net_close(u2);
 
