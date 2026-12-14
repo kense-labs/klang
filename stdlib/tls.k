@@ -33,12 +33,14 @@ const ALERT_PROTOCOL_VERSION:     u8 = 70;
 const ALERT_CERTIFICATE_REQUIRED: u8 = 116;
 
 struct Session {
-    key:    u8[32] = [0; 32],
-    iv:     u8[12] = [0; 12],
-    secret: u8[32] = [0; 32],
-    seq:    u64    = 0,
-    cipher: u16    = 0x1303,
-    live:   bool   = false,
+    key:    u8[32]  = [0; 32],
+    rk:     u8[176] = [0; 176],
+    h:      u8[16]  = [0; 16],
+    iv:     u8[12]  = [0; 12],
+    secret: u8[32]  = [0; 32],
+    seq:    u64     = 0,
+    cipher: u16     = 0x1303,
+    live:   bool    = false,
 }
 
 struct Channel {
@@ -50,6 +52,8 @@ struct Channel {
 
 fn close_session(s: Session&) {
     secure_zero(s.key[..]);
+    secure_zero(s.rk[..]);
+    secure_zero(s.h[..]);
     secure_zero(s.iv[..]);
     secure_zero(s.secret[..]);
     s = Session { .. };
@@ -72,6 +76,11 @@ fn install_session(s: Session&, secret: const u8[:], cipher: u16) {
     var k = crypto::hkdf_expand_label(secret, "key", "", key_len);
     var iv = crypto::hkdf_expand_label(secret, "iv", "", 12);
     for i in key_len { s.key[i] = k[i]; }
+    if cipher == CIPHER_AES_128_GCM_SHA256 {
+        crypto::aes128_expand_key(s.key[..16], s.rk[..]);
+        let zeros16: u8[16] = [0; 16];
+        crypto::aes128_encrypt_block_rk(s.rk[..], zeros16[..], s.h[..]);
+    }
     for i in 12 { s.iv[i] = iv[i]; }
     let slen = if secret.len < 32 { secret.len } else { 32 };
     for i in slen { s.secret[i] = secret[i]; }
@@ -111,7 +120,7 @@ fn put24(buf: u8[>..]&, v: i64) {
 
 fn aead_seal(s: const Session&, nonce: const u8[:], aad: const u8[:], plain: const u8[:], out: u8[>..]&) -> bool {
     if s.cipher == CIPHER_AES_128_GCM_SHA256 {
-        return crypto::aes128_gcm_seal(s.key[..16], nonce, aad, plain, out);
+        return crypto::aes128_gcm_seal_rkh(s.rk[..], s.h[..], nonce, aad, plain, out);
     }
     if s.cipher == CIPHER_CHACHA20_POLY1305_SHA256 {
         return crypto::chacha20_poly1305_seal(s.key[..], nonce, aad, plain, out);
@@ -121,7 +130,7 @@ fn aead_seal(s: const Session&, nonce: const u8[:], aad: const u8[:], plain: con
 
 fn aead_open(s: const Session&, nonce: const u8[:], aad: const u8[:], ct_tag: const u8[:], out: u8[>..]&) -> bool {
     if s.cipher == CIPHER_AES_128_GCM_SHA256 {
-        return crypto::aes128_gcm_open(s.key[..16], nonce, aad, ct_tag, out);
+        return crypto::aes128_gcm_open_rkh(s.rk[..], s.h[..], nonce, aad, ct_tag, out);
     }
     if s.cipher == CIPHER_CHACHA20_POLY1305_SHA256 {
         return crypto::chacha20_poly1305_open(s.key[..], nonce, aad, ct_tag, out);
@@ -429,9 +438,11 @@ fn dns_match_rfc6125(pattern: const u8[:], host: const u8[:]) -> bool {
     var has_star = false;
     for i in pattern.len { if pattern[i] == '*' { has_star = true; break; } }
     if !has_star { return eq_ascii_ci(pattern, host); }
-    // Never match IPv4 literals against DNS wildcards.
-    var tmp4: u8[4] = [0; 4];
-    if parse_ipv4_literal(host, tmp4[..]) { return false; }
+    // Never match IPv4/IPv6 literals or strings containing ':' against DNS wildcards.
+    var tmp4: u8[4]  = [0; 4];
+    var tmp6: u8[16] = [0; 16];
+    if parse_ipv4_literal(host, tmp4[..]) || parse_ipv6_literal(host, tmp6[..]) { return false; }
+    for i in host.len { if host[i] == ':' { return false; } }
     if pattern.len < 4 || pattern[0] != '*' || pattern[1] != '.' { return false; }
     let suffix = pattern[2..];
     var suffix_dots: i64 = 0;
@@ -446,6 +457,13 @@ fn dns_match_rfc6125(pattern: const u8[:], host: const u8[:]) -> bool {
         if host[i] == '.' { first_dot = i; break; }
     }
     if first_dot <= 0 || first_dot + 1 >= host.len { return false; }
+    // Validate leftmost wildcard-matched label contains only valid DNS label chars.
+    for i in first_dot {
+        let c = host[i];
+        let ok_ch = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '-' || c == '_';
+        if !ok_ch { return false; }
+    }
     return eq_ascii_ci(suffix, host[first_dot + 1..]);
 }
 
@@ -591,6 +609,7 @@ fn x509_parse_full(der: const u8[:], info: X509Info&,
     sig_out.clear();
     sig_out.append(der[sigbit.first + 1..sigbit.end]);
 
+    var ver_num: u8 = 0;
     var is_v3 = false;
     var part = DerSpan { .. };
     if tbs.pos < tbs.end && der[tbs.pos] == 160 {
@@ -598,7 +617,9 @@ fn x509_parse_full(der: const u8[:], info: X509Info&,
         var ver = DerSpan { .. };
         if !der_tlv(der, part, 2, ver) || part.pos != part.end || ver.end - ver.first != 1 { return false; }
         let vv = der[ver.first];
-        if vv > 2 { return false; }
+        // DER forbids encoding DEFAULT v1 (0); only v2 (1) or v3 (2) may be explicitly encoded.
+        if vv != 1 && vv != 2 { return false; }
+        ver_num = vv;
         is_v3 = vv == 2;
     }
     var ser = DerSpan { .. };
@@ -656,12 +677,12 @@ fn x509_parse_full(der: const u8[:], info: X509Info&,
     pub_out.clear();
     pub_out.append(der[spki_key.first + 1..spki_key.end]);
 
-    // Optional issuerUniqueID [1], subjectUniqueID [2], extensions [3] (v3 only).
+    // Optional issuerUniqueID [1], subjectUniqueID [2] (v2/v3 only), extensions [3] (v3 only).
     if tbs.pos < tbs.end && der[tbs.pos] == 0x81 {
-        if !der_tlv(der, tbs, 0x81, part) { return false; }
+        if ver_num == 0 || !der_tlv(der, tbs, 0x81, part) { return false; }
     }
     if tbs.pos < tbs.end && der[tbs.pos] == 0x82 {
-        if !der_tlv(der, tbs, 0x82, part) { return false; }
+        if ver_num == 0 || !der_tlv(der, tbs, 0x82, part) { return false; }
     }
     if tbs.pos < tbs.end && der[tbs.pos] == 0xa3 {
         if !is_v3 { return false; }
@@ -709,9 +730,11 @@ fn x509_parse_full(der: const u8[:], info: X509Info&,
                     info.is_ca = true;
                 }
                 if bc.pos < bc.end && der[bc.pos] == 2 {
+                    if !info.is_ca { return false; }
                     var pl = DerSpan { .. };
                     if !der_tlv(der, bc, 2, pl) || pl.end - pl.first < 1 || pl.end - pl.first > 4 ||
-                       der[pl.first] >= 128 {
+                       der[pl.first] >= 128 ||
+                       (pl.end - pl.first > 1 && der[pl.first] == 0 && der[pl.first + 1] < 128) {
                         return false;
                     }
                     var pv: i64 = 0;
@@ -737,8 +760,7 @@ fn x509_parse_full(der: const u8[:], info: X509Info&,
                     return false;
                 }
                 let ku_unused = der[ku_bs.first];
-                if ku_bs.end - ku_bs.first == 2 && ku_unused > 0 &&
-                   (der[ku_bs.first + 1] & (((1 as u8) << ku_unused) - 1)) != 0 {
+                if ku_unused > 0 && (der[ku_bs.end - 1] & (((1 as u8) << ku_unused) - 1)) != 0 {
                     return false;
                 }
                 info.has_ku = true;
@@ -781,8 +803,12 @@ fn x509_parse_full(der: const u8[:], info: X509Info&,
             var val = DerSpan { .. };
             if !der_tlv(der, atv, vtag, val) || atv.pos != atv.end { return false; }
             if der[oid.first..oid.end] == oid_cn[..] && cn_out.len == 0 {
+                if vtag != 12 && vtag != 19 && vtag != 22 { return false; }
+                for ci in val.first..val.end { if der[ci] == 0 { return false; } }
                 cn_out.append(der[val.first..val.end]);
             } else if der[oid.first..oid.end] == oid_o[..] && org_out.len == 0 {
+                if vtag != 12 && vtag != 19 && vtag != 22 { return false; }
+                for ci in val.first..val.end { if der[ci] == 0 { return false; } }
                 org_out.append(der[val.first..val.end]);
             }
         }
@@ -840,12 +866,14 @@ fn x509_verify_signed_by_ca_at(leaf_der: const u8[:], ca_der: const u8[:], now_u
 
     var lf_info = X509Info { .. };
     var lf_sig: u8[>..] = []; var lf_ser: u8[>..] = [];
-    if !x509_parse_full(leaf_der, lf_info, lf_sig, leaf_pub_out, lf_ser, cn_out, org_out) { return false; }
-    if now_unix < lf_info.not_before || now_unix > lf_info.not_after { return false; }
-    if leaf_der[lf_info.issuer_start..lf_info.issuer_end] != ca_der[ca_info.subject_start..ca_info.subject_end] {
+    if !x509_parse_full(leaf_der, lf_info, lf_sig, leaf_pub_out, lf_ser, cn_out, org_out) ||
+       now_unix < lf_info.not_before || now_unix > lf_info.not_after ||
+       leaf_der[lf_info.issuer_start..lf_info.issuer_end] != ca_der[ca_info.subject_start..ca_info.subject_end] ||
+       !crypto::p256_verify_der(ca_pub[..], leaf_der[lf_info.tbs_start..lf_info.tbs_end], lf_sig[..]) {
+        leaf_pub_out.clear(); cn_out.clear(); org_out.clear();
         return false;
     }
-    return crypto::p256_verify_der(ca_pub[..], leaf_der[lf_info.tbs_start..lf_info.tbs_end], lf_sig[..]);
+    return true;
 }
 
 fn x509_verify_signed_by_ca(leaf_der: const u8[:], ca_der: const u8[:],
@@ -899,11 +927,14 @@ fn x509_verify_tls_cert_list(cert_list: const u8[:], ca_der: const u8[:], host: 
     let leaf_der = cert_list[starts[0]..ends[0]];
     var cur_info = X509Info { .. };
     var cur_sig: u8[>..] = []; var cur_ser: u8[>..] = [];
-    if !x509_parse_full(leaf_der, cur_info, cur_sig, leaf_pub_out, cur_ser, cn_out, org_out) { return false; }
-    if now_unix < cur_info.not_before || now_unix > cur_info.not_after { return false; }
-    if cur_info.has_ku && (cur_info.ku_bits & 0x80) == 0 { return false; }
-    if cur_info.has_eku && (if host.len > 0 { !cur_info.eku_server } else { !cur_info.eku_client }) { return false; }
-    if host.len > 0 && !x509_match_host(leaf_der, cur_info, cn_out[..], host) { return false; }
+    if !x509_parse_full(leaf_der, cur_info, cur_sig, leaf_pub_out, cur_ser, cn_out, org_out) ||
+       now_unix < cur_info.not_before || now_unix > cur_info.not_after ||
+       (cur_info.has_ku && (cur_info.ku_bits & 0x80) == 0) ||
+       (cur_info.has_eku && (if host.len > 0 { !cur_info.eku_server } else { !cur_info.eku_client })) ||
+       (host.len > 0 && !x509_match_host(leaf_der, cur_info, cn_out[..], host)) {
+        leaf_pub_out.clear(); cn_out.clear(); org_out.clear();
+        return false;
+    }
 
     // Walk intermediates [1..count-1] until signed by any valid trust anchor in `ca_der`.
     var cur_idx:     i64 = 0;
@@ -925,22 +956,19 @@ fn x509_verify_tls_cert_list(cert_list: const u8[:], ca_der: const u8[:], host: 
             }
         }
         // Otherwise must chain to next intermediate certificate in `cert_list`.
-        if cur_idx + 1 >= count { return false; }
+        if cur_idx + 1 >= count { leaf_pub_out.clear(); cn_out.clear(); org_out.clear(); return false; }
         let next_der = cert_list[starts[cur_idx + 1]..ends[cur_idx + 1]];
         var next_info = X509Info { .. };
         var next_sig: u8[>..] = []; var next_pub: u8[>..] = []; var next_ser: u8[>..] = [];
         var next_cn:  u8[>..] = []; var next_org: u8[>..] = [];
-        if !x509_parse_full(next_der, next_info, next_sig, next_pub, next_ser, next_cn, next_org) { return false; }
-        if !next_info.is_ca || (next_info.has_ku && (next_info.ku_bits & 0x04) == 0) ||
-           now_unix < next_info.not_before || now_unix > next_info.not_after { return false; }
-        if next_info.has_eku && (if host.len > 0 { !next_info.eku_server } else { !next_info.eku_client }) {
-            return false;
-        }
-        if next_info.has_path_len && depth_below > next_info.path_len { return false; }
-        if cur_der[cur_info.issuer_start..cur_info.issuer_end] != next_der[next_info.subject_start..next_info.subject_end] {
-            return false;
-        }
-        if !crypto::p256_verify_der(next_pub[..], cur_der[cur_info.tbs_start..cur_info.tbs_end], cur_sig[..]) {
+        if !x509_parse_full(next_der, next_info, next_sig, next_pub, next_ser, next_cn, next_org) ||
+           !next_info.is_ca || (next_info.has_ku && (next_info.ku_bits & 0x04) == 0) ||
+           now_unix < next_info.not_before || now_unix > next_info.not_after ||
+           (next_info.has_eku && (if host.len > 0 { !next_info.eku_server } else { !next_info.eku_client })) ||
+           (next_info.has_path_len && depth_below > next_info.path_len) ||
+           cur_der[cur_info.issuer_start..cur_info.issuer_end] != next_der[next_info.subject_start..next_info.subject_end] ||
+           !crypto::p256_verify_der(next_pub[..], cur_der[cur_info.tbs_start..cur_info.tbs_end], cur_sig[..]) {
+            leaf_pub_out.clear(); cn_out.clear(); org_out.clear();
             return false;
         }
         cur_info = next_info;
@@ -948,6 +976,7 @@ fn x509_verify_tls_cert_list(cert_list: const u8[:], ca_der: const u8[:], host: 
         cur_idx += 1;
         depth_below += 1;
     }
+    leaf_pub_out.clear(); cn_out.clear(); org_out.clear();
     return false;
 }
 
@@ -999,11 +1028,14 @@ fn send(fd: i64, ch: Channel&, data: const u8[:]) -> bool {
     var off:    i64     = 0;
     var packet: u8[>..] = [];
     while off < data.len {
+        packet.clear();
         let chunk = if data.len - off > 16384 { 16384 } else { data.len - off };
-        if !protect_record(ch.tx, 23, data[off..off + chunk], packet) { reset(ch); return false; }
+        if !protect_record(ch.tx, 23, data[off..off + chunk], packet) || !net::write_all(fd, packet[..]) {
+            reset(ch);
+            return false;
+        }
         off += chunk;
     }
-    if packet.len > 0 && !net::write_all(fd, packet[..]) { reset(ch); return false; }
     return true;
 }
 
@@ -1034,6 +1066,7 @@ async fn key_update_async(fd: i64, ch: Channel&, request_peer_update: bool = fal
 // Parse post-handshake TLS 1.3 handshake record (RFC 8446 §4.6).
 // Returns: 0 = invalid, 1 = ok (no reply needed), 2 = ok (send KeyUpdate(0) and rotate tx).
 fn handle_post_handshake(msg_bytes: const u8[:], ch: Channel&) -> i32 {
+    if msg_bytes.len == 0 { return 0; }
     var pos: i64 = 0;
     var need_reply = false;
     while pos < msg_bytes.len {
@@ -1077,33 +1110,35 @@ fn receive(fd: i64, ch: Channel&, out: u8[>..]&) -> bool {
         }
         var nonce = ch.rx.iv;
         for j in 8 { nonce[11 - j] ^= ((ch.rx.seq >> ((8 * j) as u64)) & 0xff) as! u8; }
-        var clear: u8[>..] = [];
-        let dec_ok = aead_open(ch.rx, nonce[..], packet[..5], packet[5..], clear);
+        let out_start = out.len;
+        let dec_ok = aead_open(ch.rx, nonce[..], packet[..5], packet[5..], out);
         secure_zero(nonce[..]);
         if !dec_ok {
-            secure_zero(clear[..]);
+            secure_zero(out[out_start..]);
+            out.resize(out_start);
             send_fatal_alert_sync(fd, ch.tx, ALERT_BAD_RECORD_MAC);
             reset(ch);
             return false;
         }
-        var n = clear.len;
-        while n > 0 && clear[n - 1] == 0 { n -= 1; }
+        var n = out.len - out_start;
+        while n > 0 && out[out_start + n - 1] == 0 { n -= 1; }
         if n == 0 || n > 16385 {
-            secure_zero(clear[..]);
+            secure_zero(out[out_start..]);
+            out.resize(out_start);
             send_fatal_alert_sync(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE);
             reset(ch);
             return false;
         }
-        let kind = clear[n - 1];
+        let kind = out[out_start + n - 1];
         ch.rx.seq += 1;
         if kind == 23 {
-            out.append(clear[..n - 1]);
-            secure_zero(clear[..]);
+            out.resize(out_start + n - 1);
             return true;
         }
         if kind == 22 {
-            let act = handle_post_handshake(clear[..n - 1], ch);
-            secure_zero(clear[..]);
+            let act = handle_post_handshake(out[out_start..out_start + n - 1], ch);
+            secure_zero(out[out_start..]);
+            out.resize(out_start);
             if act == 0 {
                 send_fatal_alert_sync(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE);
                 reset(ch);
@@ -1112,10 +1147,16 @@ fn receive(fd: i64, ch: Channel&, out: u8[>..]&) -> bool {
             if act == 2 && !key_update(fd, ch, false) { return false; }
             continue;
         }
-        let is_eof = kind == 21 && n == 3 && clear[1] == 0;
-        secure_zero(clear[..]);
+        let is_eof = kind == 21 && n == 3 && out[out_start] == 1 && out[out_start + 1] == 0;
+        secure_zero(out[out_start..]);
+        out.resize(out_start);
+        if is_eof {
+            close_session(ch.rx);
+            ch.eof = true;
+            return false;
+        }
+        if kind != 21 { send_fatal_alert_sync(fd, ch.tx, ALERT_UNEXPECTED_MESSAGE); }
         reset(ch);
-        ch.eof = is_eof;
         return false;
     }
     reset(ch);
@@ -1131,14 +1172,21 @@ fn shutdown(fd: i64, ch: Channel&) -> bool {
 }
 
 async fn send_async(fd: i64, ch: Channel&, data: const u8[:], timeout_ms: i32 = 10000) -> bool {
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     var off:    i64     = 0;
     var packet: u8[>..] = [];
     while off < data.len {
+        packet.clear();
         let chunk = if data.len - off > 16384 { 16384 } else { data.len - off };
-        if !protect_record(ch.tx, 23, data[off..off + chunk], packet) { reset(ch); return false; }
+        let wait_ms = rem_timeout_ms(timeout_ms, deadline);
+        if (timeout_ms > 0 && wait_ms <= 0) ||
+           !protect_record(ch.tx, 23, data[off..off + chunk], packet) ||
+           !(await net::write_all_async(fd, packet[..], wait_ms)) {
+            reset(ch);
+            return false;
+        }
         off += chunk;
     }
-    if packet.len > 0 && !(await net::write_all_async(fd, packet[..], timeout_ms)) { reset(ch); return false; }
     return true;
 }
 
@@ -1149,10 +1197,15 @@ async fn fail_rx_async(fd: i64, ch: Channel&, alert: u8) -> bool {
 }
 
 async fn receive_async(fd: i64, ch: Channel&, out: u8[>..]&, timeout_ms: i32 = 10000) -> bool {
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     var packet: u8[>..] = [];
     for _ in 32 {
         if !ch.rx.live { return false; }
-        if !(await receive_record_async(fd, packet, timeout_ms)) { reset(ch); return false; }
+        let wait_ms = rem_timeout_ms(timeout_ms, deadline);
+        if (timeout_ms > 0 && wait_ms <= 0) || !(await receive_record_async(fd, packet, wait_ms)) {
+            reset(ch);
+            return false;
+        }
         if packet[0] == 21 { reset(ch); return false; }
         if packet[0] != 23 || packet.len < 22 || big(packet, 3, 2) != packet.len - 5 ||
            ch.rx.seq >= cipher_seq_limit(ch.rx.cipher) {
@@ -1160,37 +1213,48 @@ async fn receive_async(fd: i64, ch: Channel&, out: u8[>..]&, timeout_ms: i32 = 1
         }
         var nonce = ch.rx.iv;
         for j in 8 { nonce[11 - j] ^= ((ch.rx.seq >> ((8 * j) as u64)) & 0xff) as! u8; }
-        var clear: u8[>..] = [];
-        let dec_ok = aead_open(ch.rx, nonce[..], packet[..5], packet[5..], clear);
+        let out_start = out.len;
+        let dec_ok = aead_open(ch.rx, nonce[..], packet[..5], packet[5..], out);
         secure_zero(nonce[..]);
         if !dec_ok {
-            secure_zero(clear[..]);
+            secure_zero(out[out_start..]);
+            out.resize(out_start);
             return await fail_rx_async(fd, ch, ALERT_BAD_RECORD_MAC);
         }
-        var n = clear.len;
-        while n > 0 && clear[n - 1] == 0 { n -= 1; }
+        var n = out.len - out_start;
+        while n > 0 && out[out_start + n - 1] == 0 { n -= 1; }
         if n == 0 || n > 16385 {
-            secure_zero(clear[..]);
+            secure_zero(out[out_start..]);
+            out.resize(out_start);
             return await fail_rx_async(fd, ch, ALERT_UNEXPECTED_MESSAGE);
         }
-        let kind = clear[n - 1];
+        let kind = out[out_start + n - 1];
         ch.rx.seq += 1;
         if kind == 23 {
-            out.append(clear[..n - 1]);
-            secure_zero(clear[..]);
+            out.resize(out_start + n - 1);
             return true;
         }
         if kind == 22 {
-            let act = handle_post_handshake(clear[..n - 1], ch);
-            secure_zero(clear[..]);
+            let act = handle_post_handshake(out[out_start..out_start + n - 1], ch);
+            secure_zero(out[out_start..]);
+            out.resize(out_start);
             if act == 0 { return await fail_rx_async(fd, ch, ALERT_UNEXPECTED_MESSAGE); }
-            if act == 2 && !(await key_update_async(fd, ch, false, timeout_ms)) { return false; }
+            let ku_ms = rem_timeout_ms(timeout_ms, deadline);
+            if act == 2 && ((timeout_ms > 0 && ku_ms <= 0) || !(await key_update_async(fd, ch, false, ku_ms))) {
+                return false;
+            }
             continue;
         }
-        let is_eof = kind == 21 && n == 3 && clear[1] == 0;
-        secure_zero(clear[..]);
+        let is_eof = kind == 21 && n == 3 && out[out_start] == 1 && out[out_start + 1] == 0;
+        secure_zero(out[out_start..]);
+        out.resize(out_start);
+        if is_eof {
+            close_session(ch.rx);
+            ch.eof = true;
+            return false;
+        }
+        if kind != 21 { return await fail_rx_async(fd, ch, ALERT_UNEXPECTED_MESSAGE); }
         reset(ch);
-        ch.eof = is_eof;
         return false;
     }
     reset(ch);
@@ -1224,7 +1288,7 @@ async fn abort_hs_async(fd: i64, hs_tx: Session&, hs_rx: Session&, alert: u8,
 
 fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
                       selected_cipher: u16&, want_http11: bool&) -> bool {
-    if ch.len < 42 || ch[0] != 1 || peer_x25519.len != 32 { return false; }
+    if ch.len < 42 || ch[0] != 1 || ch[4] != 3 || ch[5] != 3 || peer_x25519.len != 32 { return false; }
     if 4 + big(ch, 1, 3) != ch.len { return false; }
     var off: i64 = 38;
     let sid_len = ch[off] as i64;
@@ -1251,51 +1315,67 @@ fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
     off += cs_len;
 
     let comp_len = ch[off] as i64;
-    off += 1 + comp_len;
+    if comp_len != 1 || off + 2 > ch.len || ch[off + 1] != 0 { return false; }
+    off += 2;
     if off + 2 > ch.len { return false; }
     let ext_len = big(ch, off, 2);
     off += 2;
     let ext_end = off + ext_len;
-    if ext_end > ch.len { return false; }
+    if ext_end != ch.len { return false; }
 
     var has_tls13 = false;
     var has_x25519 = false;
+    var seen_sv = false;
+    var seen_ks = false;
+    var seen_alpn = false;
     want_http11 = false;
-    while off + 4 <= ext_end {
+    while off < ext_end {
+        if off + 4 > ext_end { return false; }
         let etype = big(ch, off, 2);
         let elen = big(ch, off + 2, 2);
         off += 4;
         if off + elen > ext_end { return false; }
-        if etype == 0x002b && elen >= 3 {
+        if etype == 0x002b {
+            if seen_sv || elen < 3 { return false; }
+            seen_sv = true;
             let vlen = ch[off] as i64;
+            if vlen < 2 || vlen % 2 != 0 || 1 + vlen != elen { return false; }
             var vi: i64 = 0;
-            while vi + 2 <= vlen && off + 1 + vi + 2 <= off + elen {
+            while vi + 2 <= vlen {
                 if big(ch, off + 1 + vi, 2) == 0x0304 { has_tls13 = true; break; }
                 vi += 2;
             }
-        } else if etype == 0x0033 && elen >= 2 {
+        } else if etype == 0x0033 {
+            if seen_ks || elen < 2 { return false; }
+            seen_ks = true;
             let ks_len = big(ch, off, 2);
+            if 2 + ks_len != elen { return false; }
             var ko = off + 2;
-            let ks_end = off + 2 + ks_len;
-            while ko + 4 <= ks_end && ko + 4 <= off + elen {
+            let ks_end = off + elen;
+            while ko < ks_end {
+                if ko + 4 > ks_end { return false; }
                 let grp = big(ch, ko, 2);
                 let klen = big(ch, ko + 2, 2);
                 ko += 4;
-                if ko + klen > off + elen { break; }
-                if grp == 0x001d && klen == 32 {
+                if ko + klen > ks_end { return false; }
+                if grp == 0x001d {
+                    if has_x25519 || klen != 32 { return false; }
                     for i in 32 { peer_x25519[i] = ch[ko + i]; }
                     has_x25519 = true;
                 }
                 ko += klen;
             }
-        } else if etype == 0x0010 && elen >= 2 {
+        } else if etype == 0x0010 {
+            if seen_alpn || elen < 2 { return false; }
+            seen_alpn = true;
             let alen = big(ch, off, 2);
+            if 2 + alen != elen { return false; }
             var ao = off + 2;
-            let aend = off + 2 + alen;
-            while ao + 1 <= aend && ao + 1 <= off + elen {
+            let aend = off + elen;
+            while ao < aend {
                 let plen = ch[ao] as i64;
                 ao += 1;
-                if ao + plen > off + elen { break; }
+                if plen <= 0 || ao + plen > aend { return false; }
                 if ch[ao..ao + plen] == "http/1.1" { want_http11 = true; }
                 ao += plen;
             }
@@ -1362,10 +1442,12 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
         await send_fatal_alert_async(fd, no_tx, ALERT_DECODE_ERROR, 1000);
         return false;
     }
+    let hs_deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     var ch_recs: i64 = 1;
     while ch_msg.len < ch_total {
-        if ch_recs >= 16 { return false; }
-        if !(await receive_record_async(fd, rec, timeout_ms)) || rec[0] != 22 { return false; }
+        let wms = rem_timeout_ms(timeout_ms, hs_deadline);
+        if ch_recs >= 16 || (timeout_ms > 0 && wms <= 0) { return false; }
+        if !(await receive_record_async(fd, rec, wms)) || rec[0] != 22 { return false; }
         if ch_msg.len + (rec.len - 5) > ch_total { return false; }
         ch_msg.append(rec[5..]);
         ch_recs += 1;
@@ -1448,8 +1530,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     }
     // Certificate (supports single DER cert or concatenated leaf+intermediate chain)
     if !append_certificate_msg(sflight, "", srv_cert_der) {
-        var ez0: u8[0] = [];
-        return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], ez0[..], ez0[..]);
+        return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], s_hs[..], c_hs[..]);
     }
 
     // CertificateVerify (0x0403)
@@ -1465,7 +1546,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     var ez:      u8[0]   = [];
     var sig_srv: u8[>..] = [];
     if !crypto::p256_sign_der(srv_sec1_key[7..39], srv_sec1_key[56..121], signed_srv[..], sig_srv) {
-        return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], ez[..], ez[..]);
+        return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], s_hs[..], c_hs[..]);
     }
     sflight.push(15);
     put24(sflight, 4 + sig_srv.len);
@@ -1489,10 +1570,13 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     var soff: i64 = 0;
     while soff < sflight.len {
         let take = if sflight.len - soff > 16384 { 16384 } else { sflight.len - soff };
-        let _ = protect_record(hs_tx, 22, sflight[soff..soff + take], out_wire);
+        if !protect_record(hs_tx, 22, sflight[soff..soff + take], out_wire) {
+            return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], c_hs[..], ez[..]);
+        }
         soff += take;
     }
-    if !(await net::write_all_async(fd, out_wire[..], timeout_ms)) {
+    let sw_ms = rem_timeout_ms(timeout_ms, hs_deadline);
+    if (timeout_ms > 0 && sw_ms <= 0) || !(await net::write_all_async(fd, out_wire[..], sw_ms)) {
         return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], c_hs[..], ez[..]);
     }
 
@@ -1517,8 +1601,9 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     var mtls_ok = false;
 
     for _ in 32 {
-        if !(await receive_record_async(fd, rec, timeout_ms)) { break; }
-        if rec[0] == 20 { continue; }
+        let rw_ms = rem_timeout_ms(timeout_ms, hs_deadline);
+        if (timeout_ms > 0 && rw_ms <= 0) || !(await receive_record_async(fd, rec, rw_ms)) { break; }
+        if rec[0] == 20 { if rec.len != 6 || rec[5] != 1 { break; } continue; }
         if rec[0] != 23 { break; }
         if !decrypt_record(hs_rx, rec[..], 22, cplain) {
             await send_fatal_alert_async(fd, hs_tx, ALERT_BAD_RECORD_MAC, 1000);
@@ -1537,7 +1622,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 let ctx_len = msg[4] as i64;
-                if 5 + ctx_len + 3 > msg.len {
+                if ctx_len != 0 || 5 + ctx_len + 3 > msg.len {
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECODE_ERROR, c_hs[..], s_ap[..], c_ap[..]);
                 }
                 let clist_len = big(msg, 5 + ctx_len, 3);
@@ -1688,7 +1773,8 @@ fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> 
     if ext_end != sh.len { return false; }
     var has_v = false;
     var has_ks = false;
-    while off + 4 <= ext_end {
+    while off < ext_end {
+        if off + 4 > ext_end { return false; }
         let et = big(sh, off, 2);
         let el = big(sh, off + 2, 2);
         off += 4;
@@ -1700,6 +1786,8 @@ fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> 
             if has_ks || el != 36 || big(sh, off, 2) != 0x001d || big(sh, off + 2, 2) != 32 { return false; }
             for i in 32 { peer_x25519[i] = sh[off + 4 + i]; }
             has_ks = true;
+        } else {
+            return false;
         }
         off += el;
     }
@@ -1723,16 +1811,24 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
         return false;
     }
 
+    let hs_deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     var pkt: u8[>..] = [];
     pkt.push(22); put16(pkt, 0x0301); put16(pkt, hello.len);
     pkt.append(hello[..]);
-    if !(await net::write_all_async(fd, pkt[..], timeout_ms)) { secure_zero(ent[..]); return false; }
+    if !(await net::write_all_async(fd, pkt[..], rem_timeout_ms(timeout_ms, hs_deadline))) {
+        secure_zero(ent[..]);
+        return false;
+    }
 
     var sh_buf:   u8[>..] = [];
     var sh_recs:  i64     = 0;
     var sh_total: i64     = 0;
     while sh_recs < 16 {
-        if !(await receive_record_async(fd, pkt, timeout_ms)) || pkt[0] != 22 { secure_zero(ent[..]); return false; }
+        let sh_ms = rem_timeout_ms(timeout_ms, hs_deadline);
+        if (timeout_ms > 0 && sh_ms <= 0) || !(await receive_record_async(fd, pkt, sh_ms)) || pkt[0] != 22 {
+            secure_zero(ent[..]);
+            return false;
+        }
         sh_buf.append(pkt[5..]);
         sh_recs += 1;
         if sh_buf.len >= 4 {
@@ -1782,8 +1878,9 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
     var srv_cert_pub: u8[>..] = [];
 
     for _ in 32 {
-        if !(await receive_record_async(fd, pkt, timeout_ms)) { break; }
-        if pkt[0] == 20 { continue; }
+        let cf_ms = rem_timeout_ms(timeout_ms, hs_deadline);
+        if (timeout_ms > 0 && cf_ms <= 0) || !(await receive_record_async(fd, pkt, cf_ms)) { break; }
+        if pkt[0] == 20 { if pkt.len != 6 || pkt[5] != 1 { break; } continue; }
         if pkt[0] != 23 { break; }
         if !decrypt_record(hs_rx, pkt[..], 22, plain) {
             await send_fatal_alert_async(fd, hs_tx, ALERT_BAD_RECORD_MAC, 1000);
@@ -1807,10 +1904,11 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 transcript.append(msg);
                 got_ee = true;
             } else if !got_cert && !saw_cert_req && mtype == 13 {
-                if msg.len < 7 || 5 + (msg[4] as i64) + 2 > msg.len {
+                let rctx_l = if msg.len >= 5 { msg[4] as i64 } else { -1 };
+                if rctx_l < 0 || 5 + rctx_l + 2 > msg.len ||
+                   5 + rctx_l + 2 + big(msg, 5 + rctx_l, 2) != msg.len {
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECODE_ERROR, hand[..], s_hs[..], c_hs[..]);
                 }
-                let rctx_l = msg[4] as i64;
                 cert_req_ctx.append(msg[5..5 + rctx_l]);
                 saw_cert_req = true;
                 transcript.append(msg);
@@ -1819,7 +1917,7 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_UNEXPECTED_MESSAGE, hand[..], s_hs[..], c_hs[..]);
                 }
                 let ctx_l = msg[4] as i64;
-                if 5 + ctx_l + 3 > msg.len {
+                if ctx_l != 0 || 5 + ctx_l + 3 > msg.len {
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_DECODE_ERROR, hand[..], s_hs[..], c_hs[..]);
                 }
                 let clist_len = big(msg, 5 + ctx_l, 3);
@@ -1930,10 +2028,13 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 var coff:       i64     = 0;
                 while coff < cflight.len {
                     let take = if cflight.len - coff > 16384 { 16384 } else { cflight.len - coff };
-                    let _ = protect_record(hs_tx, 22, cflight[coff..coff + take], reply_wire);
+                    if !protect_record(hs_tx, 22, cflight[coff..coff + take], reply_wire) {
+                        return await abort_hs_async(fd, hs_tx, hs_rx, 0, c_ap[..], s_ap[..], ez[..]);
+                    }
                     coff += take;
                 }
-                if !(await net::write_all_async(fd, reply_wire[..], timeout_ms)) {
+                let cw_ms = rem_timeout_ms(timeout_ms, hs_deadline);
+                if (timeout_ms > 0 && cw_ms <= 0) || !(await net::write_all_async(fd, reply_wire[..], cw_ms)) {
                     return await abort_hs_async(fd, hs_tx, hs_rx, 0, c_ap[..], s_ap[..], ez[..]);
                 }
                 close_session(hs_rx);
@@ -1965,5 +2066,6 @@ fn client_handshake(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: Ch
     }
     secure_zero(ck_buf[..]);
     if ok { ch = local_ch; } else { reset(ch); }
+    reset(local_ch);
     return ok;
 }

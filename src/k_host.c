@@ -664,7 +664,9 @@ static KJitLaunch g_jit_launch = { 0 };
 static void k_jit_push_sym(const char *name, const void *addr) {
     if (g_jit_launch.sym_count >= g_jit_launch.sym_cap) {
         size_t nc = g_jit_launch.sym_cap ? g_jit_launch.sym_cap * 2 : 64;
-        g_jit_launch.syms = (KJitSym *)realloc(g_jit_launch.syms, nc * sizeof(KJitSym));
+        KJitSym *ns = (KJitSym *)realloc(g_jit_launch.syms, nc * sizeof(KJitSym));
+        if (!ns) abort();
+        g_jit_launch.syms = ns;
         g_jit_launch.sym_cap = nc;
     }
     g_jit_launch.syms[g_jit_launch.sym_count].name = k_dup_cstr(name);
@@ -724,7 +726,9 @@ static void k_hh_jit_prepare(const uint8_t *cp, int64_t cl, const uint8_t *lp, i
         int64_t slen = (int64_t)(z - (ap + pos));
         if (g_jit_launch.progarg_count >= acap) {
             acap = acap ? acap * 2 : 8;
-            g_jit_launch.progargs = (char **)realloc(g_jit_launch.progargs, acap * sizeof(char *));
+            char **na = (char **)realloc(g_jit_launch.progargs, acap * sizeof(char *));
+            if (!na) abort();
+            g_jit_launch.progargs = na;
         }
         g_jit_launch.progargs[g_jit_launch.progarg_count++] = k_dup_slice(ap + pos, slen);
         pos += slen + 1;
@@ -751,7 +755,9 @@ static void k_hh_jit_prepare(const uint8_t *cp, int64_t cl, const uint8_t *lp, i
         int64_t l2 = (int64_t)(z2 - (dp + p2));
         if (g_jit_launch.debug_fn_count >= dcap) {
             dcap = dcap ? dcap * 2 : 16;
-            g_jit_launch.debug_fns = (KJitFnPair *)realloc(g_jit_launch.debug_fns, dcap * sizeof(KJitFnPair));
+            KJitFnPair *nd = (KJitFnPair *)realloc(g_jit_launch.debug_fns, dcap * sizeof(KJitFnPair));
+            if (!nd) abort();
+            g_jit_launch.debug_fns = nd;
         }
         g_jit_launch.debug_fns[g_jit_launch.debug_fn_count].cname = k_dup_slice(dp + pos, l1);
         g_jit_launch.debug_fns[g_jit_launch.debug_fn_count].kname = k_dup_slice(dp + p2, l2);
@@ -834,6 +840,13 @@ static int k_jit_compile_worker(void *vp) {
     char *inc1 = (char *)malloc(lplen + 32);
     char *inc2 = (char *)malloc(lplen + 32);
     char *sup = (char *)malloc(lplen + 32);
+    if (!inc1 || !inc2 || !sup) {
+        free(inc1); free(inc2); free(sup);
+        tcc_delete(s);
+        free(diags.data);
+        kbuf_append(&cc->err, "libtcc: out of memory", 21);
+        return 1;
+    }
     snprintf(inc1, lplen + 32, "%s/klang/include", g_jit_launch.libpath);
     snprintf(inc2, lplen + 32, "%s/include", g_jit_launch.libpath);
 #ifdef _WIN32
@@ -997,7 +1010,7 @@ static int64_t k_hh_dap_proc_read_stderr(uint8_t *buf, int64_t cap) {
 }
 
 static int64_t k_hh_dap_proc_write_stdin(const uint8_t *buf, int64_t len) {
-    if (!g_dap_proc_live || !g_dap_proc.stdin_file) return 0;
+    if (!g_dap_proc_live || !g_dap_proc.stdin_file || len < 0 || (len > 0 && !buf)) return 0;
     size_t n = (size_t)len;
     return ((n == 0 || fwrite(buf, 1, n, g_dap_proc.stdin_file) == n) &&
             fflush(g_dap_proc.stdin_file) == 0) ? 1 : 0;

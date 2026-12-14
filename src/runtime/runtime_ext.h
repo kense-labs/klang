@@ -41,7 +41,7 @@ static uint8_t k_ffi_cstr(uint64_t p, k_rref out) {
     return 1;
 }
 static uint8_t k_ffi_bytes(uint64_t p, int64_t n, k_rref out) {
-    if (!p) return 0;
+    if (!p || n < 0) return 0;
     k_bld_append(out, (const void *)(uintptr_t)p, n);
     return 1;
 }
@@ -460,6 +460,7 @@ static inline void k_secure_zero(sl_u8 buf) {
 #endif  /* K_RUNTIME_OBJECT */
 
 K_API uint8_t k_crypto_aes128_block_hw(sl_u8 rk, sl_u8 src, sl_u8 dst);
+K_API uint8_t k_crypto_aes128_ctr_hw(sl_u8 rk, sl_u8 nonce12, uint32_t ctr_init, sl_u8 src, sl_u8 dst);
 K_API uint8_t k_crypto_ghash_hw(sl_u8 x16, sl_u8 h16, sl_u8 data);
 
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);

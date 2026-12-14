@@ -279,6 +279,8 @@ recursive fn ps_parse_type_size_expr(p: ParseState&, src: const u8[:]) -> u32 {
 
 recursive fn ps_parse_type_primary(p: ParseState&, src: const u8[:]) -> u32 {
     if p.failed { return NO_ID; }
+    if !ps_depth_enter(p, src) { return NO_ID; }
+    defer p.depth -= 1;
     if !ps_check_lex_err(p, src) { return NO_ID; }
     let line, col = ps_cur_line_col(p);
     let k = ps_kind(p);
@@ -716,6 +718,8 @@ recursive fn ps_parse_scrutinee(p: ParseState&, src: const u8[:]) -> u32 {
 
 recursive fn ps_parse_expr(p: ParseState&, src: const u8[:]) -> u32 {
     if p.failed { return NO_ID; }
+    if !ps_depth_enter(p, src) { return NO_ID; }
+    defer p.depth -= 1;
     if !ps_check_lex_err(p, src) { return NO_ID; }
     let line, col = ps_cur_line_col(p);
     let k = ps_kind(p);
@@ -1179,6 +1183,8 @@ recursive fn ps_parse_unary(p: ParseState&, src: const u8[:]) -> u32 {
     if ps_at_ident(p, src, "await") {
         let nx = ps_peek_kind(p, 1);
         if nx == TK_IDENT || nx == TK_COLONCOLON {
+            if !ps_depth_enter(p, src) { return NO_ID; }
+            defer p.depth -= 1;
             ps_next(p, src);
             let op_expr = ps_parse_unary(p, src);
             if p.failed { return NO_ID; }
@@ -1205,6 +1211,8 @@ recursive fn ps_parse_unary(p: ParseState&, src: const u8[:]) -> u32 {
     }
     let k = ps_kind(p);
     if k == TK_MINUS || k == TK_NOT || k == TK_BITNOT || k == TK_BITAND {
+        if !ps_depth_enter(p, src) { return NO_ID; }
+        defer p.depth -= 1;
         ps_role(p, TR_UNARY);
         ps_next(p, src);
         let s_nsl = p.no_struct_lit;

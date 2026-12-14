@@ -62,16 +62,18 @@ fn compile_block(st: u64, code: const u8[:], source: const u8[:], path: const u8
         return false;
     }
     var init_err: u8[>..] = [];
-    let need_init = !cordis_service::fault_inject("cordis.py_tr.init_fail") &&
-                    cordis_python::load_syms(init_err) &&
-                    (cordis_python::c_py_i32_0(cordis_python::g_py.is_initialized) != 0 ||
-                     cordis_python::initialize(init_err));
-    if !need_init {
+    if cordis_service::fault_inject("cordis.py_tr.init_fail") || !cordis_python::load_syms(init_err) {
         fail_off = blk_start;
         fail_msg.append(init_err[..]);
         return false;
     }
-    if ffi::load_i32(st + 32) == 0 { ffi::store_i32(st + 32, 1); }
+    let was_init = cordis_python::c_py_i32_0(cordis_python::g_py.is_initialized) != 0;
+    if !was_init && !cordis_python::initialize(init_err) {
+        fail_off = blk_start;
+        fail_msg.append(init_err[..]);
+        return false;
+    }
+    if !was_init && ffi::load_i32(st + 32) == 0 { ffi::store_i32(st + 32, 1); }
     let first, _ = cordis_guest::position_of(source, blk_body);
     let gil = cordis_python::c_py_i32_0(cordis_python::g_py.gil_ensure);
     let padded = cordis_python::padded_cstr(code, first);

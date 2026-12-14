@@ -34,6 +34,7 @@ static char *shaderc_printf(const char *fmt, ...) {
     va_start(args, fmt);
     int n = vsnprintf(NULL, 0, fmt, args);
     va_end(args);
+    if (n < 0) abort();
     char *s = (char *)malloc((size_t)n + 1);
     if (!s) abort();
     va_start(args, fmt);
@@ -71,8 +72,25 @@ static void shaderc_keep(shaderc_includes *inc, char *content, char *name) {
     inc->count++;
 }
 
+static int shaderc_include_path_safe(const char *path) {
+    if (!path || !*path) return 0;
+    if (path[0] == '/' || path[0] == '\\') return 0;
+    if (((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':')
+        return 0;
+    const char *p = path;
+    while (*p) {
+        const char *seg = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        size_t slen = (size_t)(p - seg);
+        if (slen == 2 && seg[0] == '.' && seg[1] == '.') return 0;
+        if (*p) p++;
+    }
+    return 1;
+}
+
 static const char *shaderc_include(const char *path, void *user) {
     shaderc_includes *inc = (shaderc_includes *)user;
+    if (!shaderc_include_path_safe(path)) return NULL;
     char *full = shaderc_printf("%s%s", inc->dir, path);
     char *content = shaderc_read(full);
     if (!content) {
@@ -232,6 +250,7 @@ static unsigned char *write_blob(int stage, const CSPV_Result *r, size_t *size) 
     h.hlsl_size = (uint32_t)hlsl_len;
     off += hlsl_len + 1;
     unsigned char *blob = (unsigned char *)calloc(1, off);
+    if (!blob) abort();
     memcpy(blob, &h, sizeof h);
     unsigned char *p = blob + sizeof h;
     for (int b = 0; b < nu; b++) {

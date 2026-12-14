@@ -31,6 +31,8 @@ typedef struct { uint64_t e[28]; } a28_u64;
 
 typedef struct { uint64_t e[1392]; } a1392_u64;
 
+typedef struct { uint8_t e[16]; } a16_u8;
+
 typedef struct { uint8_t *data; int64_t len; } sl_u8;
 
 typedef struct { uint32_t e[64]; } a64_u32;
@@ -1622,6 +1624,7 @@ struct ParseState_g {
     uint8_t has_top_stmt_g;
     uint8_t eoferror_g;
     int32_t tentative_g;
+    int32_t depth_g;
     uint32_t curfn_g;
     uint32_t top_main_g;
     uint32_t cur_top_block_g;
@@ -3274,7 +3277,6 @@ struct json_Value_g4 {
     } u;
 };
 
-typedef json_Node_g4 *r_json_Node_g4 K_ALIGN1;
 struct json_Node_g4 {
     uint32_t next_g;
     uint32_t first_g;
@@ -3282,6 +3284,7 @@ struct json_Node_g4 {
     json_Value_g4 val_g;
 };
 
+typedef json_Node_g4 *r_json_Node_g4 K_ALIGN1;
 typedef struct json_Open_g4 json_Open_g4;
 struct json_Open_g4 {
     json_Node_g4 * node_g;
@@ -3757,8 +3760,6 @@ struct DapMemPage_g {
     int64_t off_g;
     int64_t len_g;
 };
-
-typedef struct { uint8_t e[16]; } a16_u8;
 
 struct DapWatchParser_g {
     int64_t frame_id_g;

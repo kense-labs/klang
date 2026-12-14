@@ -13,7 +13,15 @@ var g_dap_opt_exe:     u8[>..] = [];
 var g_dap_opt_lldb:    u8[>..] = [];
 var g_dap_opt_stdlib:  u8[>..] = [];
 var g_dap_opt_cc:      u8[>..] = [];
+var g_dap_tmp_dir:     u8[>..] = [];
 var g_dap_backend_seq: i64     = 1;
+
+fn sh_dap_cleanup_tmp() {
+    if g_dap_tmp_dir.len > 0 {
+        fs_remove_all(g_dap_tmp_dir[..]);
+        g_dap_tmp_dir.clear();
+    }
+}
 
 // Windows children inheriting the DAP input pipe can block behind the
 // client reader. Only probes and builds use this noninteractive path.
@@ -160,15 +168,20 @@ fn sh_dap_backend_stderr(out: u8[>..]&) {
 
 fn sh_dap_prep_build_k(prog: const u8[:], abs_out: u8[>..]&, exe_out: u8[>..]&, cwd_out: u8[>..]&) {
     fs_abs_path(prog, abs_out);
-    var tbase: u8[>..] = [];
-    let _ = temp_dir(tbase);
-    var tmp_dir: u8[>..] = [];
-    fs_join_path(tbase[..], "klang-dap", tmp_dir);
-    let _ = fs_make_dirs(tmp_dir[..]);
+    if g_dap_tmp_dir.len == 0 {
+        if fs_make_temp_dir("klang-dap-", g_dap_tmp_dir) {
+            if !fs_is_win() { let _ = chmod(g_dap_tmp_dir[..], 448); }
+        } else {
+            var tbase: u8[>..] = [];
+            let _ = temp_dir(tbase);
+            fs_join_path(tbase[..], "klang-dap", g_dap_tmp_dir);
+            let _ = fs_make_dirs(g_dap_tmp_dir[..]);
+        }
+    }
     let stem = fs_path_stem(abs_out[..]);
     var h8: u8[>..] = [];
     fs_fnv1a_hex8(abs_out[..], h8);
-    exe_out.append(tmp_dir[..]);
+    exe_out.append(g_dap_tmp_dir[..]);
     exe_out.push('/');
     exe_out.append(stem);
     exe_out.push('-');

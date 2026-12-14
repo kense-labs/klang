@@ -30,7 +30,7 @@ K 的长期目标是成为操作系统组件、云基础设施与 AI 基础设�
 <a id="run-a-program"></a>
 ## 快速开始
 
-一键安装经 `SHA256SUMS` 校验的最新正式发行版（`v0.7.0`，支持 macOS / Linux / Windows）：
+一键安装经 `SHA256SUMS` 校验的最新正式发行版（`v0.8.0`，支持 macOS / Linux / Windows）：
 
 ```sh
 # macOS / Linux（Windows PowerShell：irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex）
@@ -66,9 +66,9 @@ k run && k test && k format --check .
 
 更多安装方式见[安装发行版](#安装发行版)（`mise`、`--profile core|cloud`、手动压缩包），更多程序见[示例集合](docs/zh/samples.md)与 [K 项目清单](docs/design/kcl-dependencies.md)。
 
-## 核心指标总览（`v0.7.0` 实测验证）
+## 核心指标总览（`v0.8.0` 实测验证）
 
-| 核心维度 | K（`v0.7.0`，`-O3 --lto --cpu=native`） | 极致优化 Rust（`rustc 1.98.1`，`lto=fat`，`cgu=1`，`panic=abort`，`cpu=native`） | 核心优势 |
+| 核心维度 | K（`v0.8.0`，`-O3 --lto --cpu=native`） | 极致优化 Rust（`rustc 1.98.1`，`lto=fat`，`cgu=1`，`panic=abort`，`cpu=native`） | 核心优势 |
 | :--- | ---: | ---: | :--- |
 | **配对基准性能（Apple M6 · 10 负载 / 20 规模）** | **20/20**（`--first k`）· **19/20**（`--first rust`，**0 慢于**） | 基线（`1.000×`） | 综合 **`1.240×`**（同算法 **`1.125×`**，惯用写法 **`1.867×`**，`sexp-owned` **`1.408×`**） |
 | **三平台跨 OS 性能（macOS / Linux / Windows）** | 16 项基准 · 48 个平台单元 | 原始 / 同算法最优安全 Rust | 对比原始 Rust **48/48 全胜**（`1.03×–4.53×`）；对比最优安全 Rust **41/48 更快、0/48 更慢** |
@@ -76,7 +76,7 @@ k run && k test && k format --check .
 | **可执行文件体积（20 组中位数）** | **`55.0 KB`**（`54.6–55.4 KB`） | `398.7 KB`（`397.4–418.1 KB`） | 缩小 **`7.2×–7.6×`** |
 | **冷构建耗时（`-O3 --lto` 中位数）** | **`503 ms`**（`474–538 ms`） | `1,251 ms`（`1,227–1,291 ms`） | 提速 **`2.4×–2.6×`** |
 | **工具链安装体积** | **`8.61 MB`** | `1,818.4 MB` | 缩小 **`211×`** |
-| **形式化验证** | **15 份 TLA+ 规约**（16 次 TLC 运行）+ **103 份 Z3 SMT2** + **CBMC** | — | **0 错误、0 死锁、30/30 植入变异体全击杀**（CBMC `21/21`） |
+| **形式化验证** | **16 份 TLA+ 规约**（17 次 TLC 运行）+ **89 份 Z3 SMT2**（336 项检查）+ **CBMC 6.11** | — | **0 错误、0 死锁、100% cover、57/57 植入变异体全击杀**（CBMC `41/41`） |
 | **四端合并源码覆盖率（`S1..S8`）** | LLVM **`100.00%`**（`35,209/35,209`）· `S7` **`100.00%`** · `S8` **`100.00%`** | — | **`72/72`（`100%`）** 规范引用 · 豁免率仅 **`0.0111%`** |
 
 <a id="why-k"></a>
@@ -85,7 +85,7 @@ k run && k test && k format --check .
 - **100% 纯 K 自举内核（全仓零 C++）**：编译器、CLI、LSP（`k lsp`）、DAP（`k dap`）、声明式项目任务与依赖管理（`k.kcl`、`k task`）及可选 Cordis 微内核（`extensions/cordis/`）全部由纯 K 编写，通过 **三阶段逐字节不动点自举验证**（`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2），全仓仅保留 **5 个纯 C11 宿主文件（1,648 行）**，零 C++ 依赖。
 - **无 GC 停顿、低心智负担的内存安全**：地址稳定虚拟内存数据栈（含大分配守卫间隙检查 `k_stack_check_large`）+ 作用域退出确定性回退、编译期引用根/所有权验证（含 LIFO `defer` 缩容拦截与 `errdefer` 互斥所有权）、边界检查消除（BCE）、非空 `TY_REF` 零开销哨兵返回与 `defer` / `errdefer` / `using`，在零隐式堆逃逸前提下提供 C 级存储掌控力。
 - **全面超越极致优化 Rust（同机配对 + 三端矩阵双重实证）**：同机配对实测全面领先开启全量极致编译选项的 Rust（`rustc 1.98.1`，`opt-level=3`，`lto="fat"`，`codegen-units=1`，`panic="abort"`，`-C target-cpu=native`），`--first k` **20/20 更快**（综合 **`1.240×`**，同算法 **`1.125×`**，惯用写法 **`1.867×`**，`sexp-owned` **`1.408×`**），`--first rust` 稳定 **`1.227×`**（**19/20 更快、0/20 统计显著更慢**），同时二进制缩小 **7.2×**、冷编译提速 **2.5×**、全部 20 组峰值内存更低。
-- **全链路形式化验证 + 四端 `100.00%` 覆盖率门禁**：并发运行时、编译器优化、BCE 无回绕边界安全、数据栈守卫间隙检查、无 UB 相对偏移编码、64×64→128 位宽算术、UTC 日历双射、恒定时间 AES/GHASH/U256/low-S、FIPS 186-5 P-256 密钥生成、RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/关键扩展校验、TLS 1.3 加密套件与收发 $2^{24}$ 上限失败封闭校验、动态 `task_scope` 内存安全及共享 FD 的 `kqueue`/`epoll` 事件循环 Reactor 均经 **TLA+（TLC）**、**Z3** 与 **CBMC** 形式化证明（**30/30** 植入变异体全击杀），叠加 **TSan / ASan+UBSan+LSan** 与 **100.00%** 四端合并行覆盖率门禁（全部受控 `S1..S8` 子系统 **0 遗漏行**，`72/72` 规范 100% 覆盖）。
+- **全链路形式化验证 + 四端 `100.00%` 覆盖率门禁**：并发运行时、Reactor FD 复用无 ABA 死锁（`IoReactorFdReuse`）、Cordis 流控唤醒与双所有权释放（`CordisTcpStream`）、外部任务释放前静默等待（`ForeignTaskQuiesce`）、编译器优化（`??` 所有权汇合、混宽整数折叠、C-ABI 对齐暂存、BCE 无回绕与 `BCE_INF` 哨兵保护）、数据栈守卫间隙检查、无 UB 相对偏移编码、64×64→128 位宽算术、UTC 日历双射、恒定时间 4-way 硬件 AES-CTR/GHASH/U256/low-S、FIPS 186-5 P-256 密钥生成、RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/关键扩展校验、TLS 1.3 加密套件与收发 $2^{24}$ 上限失败封闭校验、动态 `task_scope` 内存安全均经 **TLA+（TLC）**、**Z3** 与 **CBMC** 形式化证明（**57/57** 植入变异体全击杀、CBMC **100%** cover），叠加 **TSan / ASan+UBSan+LSan** 与 **100.00%** 四端合并行覆盖率门禁（全部受控 `S1..S8` 子系统 **0 遗漏行**，`72/72` 规范 100% 覆盖）。
 - **生产级零外部依赖系统、网络安全标准库与共享 OS Reactor**：内置单线程共享 OS 事件循环 Reactor（macOS `kqueue` / Linux `epoll`）与无锁 $O(1)$ 定向 Waker 及释放前静默等待通道、同步/异步 TCP 与 UDP（默认启用 `TCP_NODELAY`，支持 `SO_REUSEPORT` 与双栈地址族匹配）、纯 K UTC / 本地民用时间 / RFC 3339（含 UTC 闰秒） / ASN.1（`time`）、跨平台终端 TTY（`term`）、硬件内联 128 位算术与恒定时间密码学原语、SIMD `base64url`/`hex`、加固版零 OpenSSL 纯 K `crypto`（`1.003×` 恒定时间完备公式 ECDSA P-256、ARMv8 CE/PMULL 与 x86-64 AES-NI/PCLMULQDQ 硬件加速 + 无查表代数 $GF(2^8)$ AES-128-GCM、ChaCha20-Poly1305、X25519、SHA-256/HMAC/HKDF）、**完整 X.509v3（`KeyUsage`/`EKU`/IPv4+IPv6 SAN/证书链/RFC 6125）+ RFC 8446 TLS 1.3 / mTLS / $2^{24}$ AES-GCM 记录上限 / 双向 `KeyUpdate`**（`tls`），以及支持并发上限的动态 `task_scope.spawn` 与零轮询信号取消（`os::wait_cancel_async`）。
 
 <a id="benchmarks-vs-extreme-rust"></a>
@@ -116,12 +116,12 @@ k run && k test && k format --check .
 
 | 验证层级 | 引擎与证明文件 | 验证范围与结论 |
 | :--- | :--- | :--- |
-| **并发与运行时状态机** | **TLA+ / TLC**（`specs/tla/*.tla`，15 份规约 / 16 次运行） | **0 错误、0 死锁**（覆盖 `Blocking`、`ByteInterval`、`Channel`、`DenseBatch`、`DenseLru`、`DirectAwait`、`DllFaultCleanup`、`IoReactor` 含 `5/5` 变异体、`Mpmc`、`ResultStack`、`Spsc`、`SpscCached`、`WideRing` 等全部 15 份规约） |
-| **编译器优化、算术与 TLS** | **Z3 SMT2**（`verification/**/*.smt2`，103 份证明） | **0 错误**：`v080_proofs.smt2`（7/7 `unsat`：无 UB 相对偏移范围、`cg_bump` 守卫间隙防跨越、BCE `%`/`&`/类型转换健全性、TLS $2^{24}$ 收发上限、叶证书 `KU.digitalSignature` + CA EKU、RFC 4648 §3.5 严格 Base64）、`v071_proofs.smt2`（6/6 `unsat`）、`v070_proofs.smt2`（6/6 `unsat`），以及 `v060_proofs.smt2`、`mul_wide.smt2`、`utc_bijection.smt2`（`3/3` Z3 变异体） |
-| **有界模型检测与变异测试** | **CBMC 6.11**（`verify_v080.c`、`verify_v071.c`、`verify_v070.c`、`verify_v060.c`、`verify_v051.c`、`verify.c`） | **0 断言失败**（`verify_v080.c` 146/146 + `4/4` 变异体：`k_ffi_dlopen` 路径校验、无 UB 相对偏移、`k_os_chan` O(1) 代际槽表、Windows `k_win_net` 引用计数/ABA、TLS 序号/KU、加盐字典探查；`verify_v071.c` 31/31 + `4/4` 变异体；`verify_v070.c` 94/94 + `4/4` 变异体；以及 `v060`/`v051`/`v050`）；**CBMC 21/21 植入变异体全击杀** |
-| **内存/竞态检测与穷举调度** | **TSan + ASan + UBSan + LSan**（`verify_scope_exhaustive.c`） | **1,554/1,554** 穷举动态 `task_scope` 调度（`1/1` 变异体、0 泄漏、0 UAF、并发上限精确）；共享 `kqueue`/`epoll` Reactor 与 TLS 1.3 **0 数据竞争**（全栈共 **30/30 植入变异体全击杀**） |
+| **并发与运行时状态机** | **TLA+ / TLC**（`specs/tla/*.tla`，16 份规约 / 17 次运行） | **0 错误、0 死锁**（覆盖 `Blocking`、`ByteInterval`、`Channel`、`CordisTcpStream` 含 `2/2` 变异体、`DenseBatch`、`DenseLru`、`DirectAwait`、`DllFaultCleanup`、`ForeignTaskQuiesce` 含 `3/3` 变异体、`IoReactor` 含 `5/5` 变异体、`IoReactorFdReuse` 含 `2/2` 变异体、`Mpmc`、`ResultStack`、`Spsc`、`SpscCached`、`WideRing`；**TLA+ `12/12` 植入变异体全击杀**） |
+| **编译器优化、算术与 TLS** | **Z3 SMT2**（`verification/**/*.smt2`，89 个文件 / 336 项检查） | **0 错误**：`v082_proofs.smt2`（6/6 `unsat`：混宽整数提升、`BCE_INF` 无碰撞、单调超时毫秒转换、Cordis ABI 边界、AES-CTR 32 位上限、Win32 sendto 守卫）、`v081_proofs.smt2`（6/6 `unsat`）、`v080_proofs.smt2`（7/7 `unsat`）、`v071_proofs.smt2`（6/6 `unsat`）、`v070_proofs.smt2`（6/6 `unsat`），以及 `v060_proofs.smt2`、`mul_wide.smt2`、`utc_bijection.smt2`（`3/3` Z3 变异体） |
+| **有界模型检测与变异测试** | **CBMC 6.11**（`verify_v082.c`、`verify_v081.c`、`verify_v080.c`、`verify_v071.c`、`verify_v070.c`、`verify_v060.c`、`verify_v051.c`、`verify.c`） | **0 断言失败**（`verify_v082.c` 10 项属性、`22/22` = `100%` cover、`10/10` 变异体；`verify_v081.c` `133/133`、`24/24` = `100%` cover、`10/10` 变异体；`verify_v080.c` `146/146` + `4/4` 变异体；`verify_v071.c` `31/31` + `4/4` 变异体；`verify_v070.c` `94/94` + `4/4` 变异体；以及 `v060`/`v051`/`v050`）；**CBMC `41/41` 植入变异体全击杀** |
+| **内存/竞态检测与穷举调度** | **TSan + ASan + UBSan + LSan**（`verify_scope_exhaustive.c`、`-Werror=align-mismatch`） | **1,554/1,554** 穷举动态 `task_scope` 调度（`1/1` 变异体、0 泄漏、0 UAF、并发上限精确）；共享 `kqueue`/`epoll` Reactor 与 TLS 1.3 **0 数据竞争、0 对齐 UB**（全栈共 **`57/57` 植入变异体全击杀**） |
 
-详细证明证据：[`verification/perf-v080`](https://github.com/kense-labs/klang/blob/main/verification/perf-v080/README.md) · [`verification/perf-v071`](https://github.com/kense-labs/klang/blob/main/verification/perf-v071/README.md) · [`verification/perf-v070`](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) · [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
+详细证明证据：[`verification/perf-v082`](https://github.com/kense-labs/klang/blob/main/verification/perf-v082/README.md) · [`verification/perf-v081`](https://github.com/kense-labs/klang/blob/main/verification/perf-v081/README.md) · [`verification/perf-v080`](https://github.com/kense-labs/klang/blob/main/verification/perf-v080/README.md) · [`verification/perf-v071`](https://github.com/kense-labs/klang/blob/main/verification/perf-v071/README.md) · [`verification/perf-v070`](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) · [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
 
 ### 四端合并源码级覆盖率门禁（Linux + macOS + Windows + WASI）
 
@@ -180,7 +180,7 @@ k run && k test && k format --check .
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.7.0`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.8.0`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -199,7 +199,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.7.0 --profile core
+  sh -s -- --version v0.8.0 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor

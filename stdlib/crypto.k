@@ -20,6 +20,7 @@ import os;
 import hex;
 
 extern fn crypto_detail::aes128_block_hw(rk: const u8[:], src: const u8[:], dst: u8[:]) -> bool = "k_crypto_aes128_block_hw";
+extern fn crypto_detail::aes128_ctr_hw(rk: const u8[:], nonce: const u8[:], ctr_init: u32, src: const u8[:], dst: u8[:]) -> bool = "k_crypto_aes128_ctr_hw";
 extern fn crypto_detail::ghash_hw(x: u8[:], h: const u8[:], data: const u8[:]) -> bool = "k_crypto_ghash_hw";
 
 // ============================================================================
@@ -153,8 +154,9 @@ fn sha256_hex(data: const u8[:], out: u8[>..]&) {
 fn hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32] {
     var kblock: u8[64] = [0; 64];
     if key.len > 64 {
-        let kh = sha256(key);
+        var kh = sha256(key);
         for i in 32 { kblock[i] = kh[i]; }
+        secure_zero(kh[..]);
     } else {
         for i in key.len { kblock[i] = key[i]; }
     }
@@ -176,6 +178,7 @@ fn hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32] {
 
     secure_zero(st1.buf[..]);
     secure_zero(st2.buf[..]);
+    for i in 8 { st1.h[i] = 0; st2.h[i] = 0; }
     secure_zero(mid[..]);
     secure_zero(kblock[..]);
     secure_zero(inner[..]);
@@ -283,6 +286,8 @@ fn chacha20_block(key: const u8[:], nonce: const u8[:], counter: u32) -> u8[64] 
         out[i * 4 + 1] = ((w >> 8) & 0xff) as! u8;
         out[i * 4 + 2] = ((w >> 16) & 0xff) as! u8;
         out[i * 4 + 3] = ((w >> 24) & 0xff) as! u8;
+        init[i] = 0;
+        x[i] = 0;
     }
     return out;
 }
@@ -292,8 +297,6 @@ fn chacha20_xor(key: const u8[:], nonce: const u8[:], counter: u32, src: const u
     let max_blocks: i64 = (0xffffffff as i64) - counter + 1;
     let need_blocks = (src.len + 63) / 64;
     if need_blocks > max_blocks { return; }
-    let base = out.len;
-    out.resize(base + src.len, 0);
     var ctr = counter;
     var pos: i64    = 0;
     var blk: u8[64] = [0; 64];
@@ -302,7 +305,8 @@ fn chacha20_xor(key: const u8[:], nonce: const u8[:], counter: u32, src: const u
         ctr += 1;
         let rem = src.len - pos;
         let take = if rem < 64 { rem } else { 64 };
-        for i in take { out[base + pos + i] = src[pos + i] ^ blk[i]; }
+        for i in take { blk[i] ^= src[pos + i]; }
+        out.append(blk[..take]);
         pos += take;
     }
     secure_zero(blk[..]);
@@ -416,7 +420,9 @@ fn chacha20_poly1305_tag(key: const u8[:], nonce: const u8[:], aad: const u8[:],
     store_le64(aad.len as u64, lens[..], 0);
     store_le64(ct.len as u64, lens[..], 8);
     poly1305_block(st, lens[..], 1);
-    return poly1305_final(st);
+    let tag = poly1305_final(st);
+    st = Poly1305 { .. };
+    return tag;
 }
 
 fn chacha20_poly1305_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:],
@@ -622,55 +628,63 @@ fn ghash_update(x_hi: u64&, x_lo: u64&, h_hi: u64, h_lo: u64, data: const u8[:])
 fn aes128_gctr(rk: const u8[:], nonce: const u8[:], src: const u8[:], out: u8[>..]&) {
     // NIST SP 800-38D §5.2.1.1: max 2^32 - 2 blocks (ctr starts at 2, never wraps to 0/1).
     if src.len > (0xfffffffe * 16) { return; }
-    let base = out.len;
-    out.resize(base + src.len, 0);
     var ctr_blk: u8[16] = [0; 16];
     for i in 12 { ctr_blk[i] = nonce[i]; }
-    var ctr: u32    = 2;
-    var ks:  u8[16] = [0; 16];
-    var pos: i64    = 0;
+    var ctr:   u32      = 2;
+    var ks:    u8[16]   = [0; 16];
+    var pos:   i64      = 0;
+    var chunk: u8[4096] = [0; 4096];
     while pos < src.len {
-        ctr_blk[12] = ((ctr >> 24) & 0xff) as! u8;
-        ctr_blk[13] = ((ctr >> 16) & 0xff) as! u8;
-        ctr_blk[14] = ((ctr >> 8) & 0xff) as! u8;
-        ctr_blk[15] = (ctr & 0xff) as! u8;
-        aes128_encrypt_block_rk(rk, ctr_blk[..], ks[..]);
-        ctr += 1;
         let rem = src.len - pos;
-        let take = if rem < 16 { rem } else { 16 };
-        for i in take { out[base + pos + i] = src[pos + i] ^ ks[i]; }
-        pos += take;
+        let step = if rem < 4096 { rem } else { 4096 };
+        if crypto_detail::aes128_ctr_hw(rk, nonce, ctr, src[pos..(pos + step)], chunk[..step]) {
+            ctr += ((step + 15) / 16) as! u32;
+            out.append(chunk[..step]);
+            pos += step;
+            continue;
+        }
+        var filled: i64 = 0;
+        while filled < step {
+            ctr_blk[12] = ((ctr >> 24) & 0xff) as! u8;
+            ctr_blk[13] = ((ctr >> 16) & 0xff) as! u8;
+            ctr_blk[14] = ((ctr >> 8) & 0xff) as! u8;
+            ctr_blk[15] = (ctr & 0xff) as! u8;
+            aes128_encrypt_block_rk_sw(rk, ctr_blk[..], ks[..]);
+            ctr += 1;
+            let brem = step - filled;
+            let take = if brem < 16 { brem } else { 16 };
+            for i in take { chunk[filled + i] = ks[i] ^ src[pos + filled + i]; }
+            filled += take;
+        }
+        out.append(chunk[..step]);
+        pos += step;
     }
+    secure_zero(chunk[..]);
     secure_zero(ctr_blk[..]);
     secure_zero(ks[..]);
 }
 
-fn aes128_gcm_tag(rk: const u8[:], nonce: const u8[:], aad: const u8[:], ct: const u8[:]) -> u8[16] {
-    let zeros: u8[16] = [0; 16];
-    var hblk: u8[16] = [0; 16];
-    aes128_encrypt_block_rk(rk, zeros[..], hblk[..]);
-
+fn aes128_gcm_tag_h(rk: const u8[:], hblk: const u8[:], nonce: const u8[:], aad: const u8[:], ct: const u8[:]) -> u8[16] {
     var x_hi:   u64    = 0;
     var x_lo:   u64    = 0;
     var xblk:   u8[16] = [0; 16];
     var lenblk: u8[16] = [0; 16];
     store_be64((aad.len as u64) * 8, lenblk[..], 0);
     store_be64((ct.len as u64) * 8, lenblk[..], 8);
-    if crypto_detail::ghash_hw(xblk[..], hblk[..], aad) {
-        let _ = crypto_detail::ghash_hw(xblk[..], hblk[..], ct);
-        let _ = crypto_detail::ghash_hw(xblk[..], hblk[..], lenblk[..]);
+    if crypto_detail::ghash_hw(xblk[..], hblk, aad) {
+        let _ = crypto_detail::ghash_hw(xblk[..], hblk, ct);
+        let _ = crypto_detail::ghash_hw(xblk[..], hblk, lenblk[..]);
         x_hi = load_be64(xblk[..], 0);
         x_lo = load_be64(xblk[..], 8);
     } else {
-        let h_hi = load_be64(hblk[..], 0);
-        let h_lo = load_be64(hblk[..], 8);
+        let h_hi = load_be64(hblk, 0);
+        let h_lo = load_be64(hblk, 8);
         ghash_update(x_hi, x_lo, h_hi, h_lo, aad);
         ghash_update(x_hi, x_lo, h_hi, h_lo, ct);
         x_hi ^= (aad.len as u64) * 8;
         x_lo ^= (ct.len as u64) * 8;
         ghash_mul(x_hi, x_lo, h_hi, h_lo);
     }
-    secure_zero(hblk[..]);
     secure_zero(xblk[..]);
 
     var j0: u8[16] = [0; 16];
@@ -686,37 +700,81 @@ fn aes128_gcm_tag(rk: const u8[:], nonce: const u8[:], aad: const u8[:], ct: con
     return tag;
 }
 
-fn aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:],
-                   plaintext: const u8[:], out: u8[>..]&) -> bool {
-    if key.len != 16 || nonce.len != 12 { return false; }
+fn aes128_gcm_tag(rk: const u8[:], nonce: const u8[:], aad: const u8[:], ct: const u8[:]) -> u8[16] {
+    let zeros: u8[16] = [0; 16];
+    var hblk: u8[16] = [0; 16];
+    aes128_encrypt_block_rk(rk, zeros[..], hblk[..]);
+    let tag = aes128_gcm_tag_h(rk, hblk[..], nonce, aad, ct);
+    secure_zero(hblk[..]);
+    return tag;
+}
+
+fn aes128_gcm_seal_rkh(rk: const u8[:], hblk: const u8[:], nonce: const u8[:], aad: const u8[:],
+                       plaintext: const u8[:], out: u8[>..]&) -> bool {
+    if rk.len != 176 || hblk.len != 16 || nonce.len != 12 { return false; }
     if plaintext.len > (0xfffffffe * 16) || aad.len > (1 << 60) { return false; }
-    var rk: u8[176] = [0; 176];
-    aes128_expand_key(key, rk[..]);
     let start = out.len;
-    aes128_gctr(rk[..], nonce, plaintext, out);
-    let tag = aes128_gcm_tag(rk[..], nonce, aad, out[start..]);
-    secure_zero(rk[..]);
+    aes128_gctr(rk, nonce, plaintext, out);
+    let tag = aes128_gcm_tag_h(rk, hblk, nonce, aad, out[start..]);
     out.append(tag[..]);
     return true;
 }
 
-fn aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:],
-                   ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool {
-    if key.len != 16 || nonce.len != 12 || ciphertext_and_tag.len < 16 { return false; }
+fn aes128_gcm_open_rkh(rk: const u8[:], hblk: const u8[:], nonce: const u8[:], aad: const u8[:],
+                       ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool {
+    if rk.len != 176 || hblk.len != 16 || nonce.len != 12 || ciphertext_and_tag.len < 16 { return false; }
     let ct_len = ciphertext_and_tag.len - 16;
     if ct_len > (0xfffffffe * 16) || aad.len > (1 << 60) { return false; }
-    var rk: u8[176] = [0; 176];
-    aes128_expand_key(key, rk[..]);
     let ct = ciphertext_and_tag[..ct_len];
     let want_tag = ciphertext_and_tag[ct_len..];
-    let got_tag = aes128_gcm_tag(rk[..], nonce, aad, ct);
-    if !ct_eq(got_tag[..], want_tag) {
-        secure_zero(rk[..]);
-        return false;
-    }
-    aes128_gctr(rk[..], nonce, ct, out);
-    secure_zero(rk[..]);
+    let got_tag = aes128_gcm_tag_h(rk, hblk, nonce, aad, ct);
+    if !ct_eq(got_tag[..], want_tag) { return false; }
+    aes128_gctr(rk, nonce, ct, out);
     return true;
+}
+
+fn aes128_gcm_seal_rk(rk: const u8[:], nonce: const u8[:], aad: const u8[:],
+                      plaintext: const u8[:], out: u8[>..]&) -> bool {
+    if rk.len != 176 || nonce.len != 12 { return false; }
+    if plaintext.len > (0xfffffffe * 16) || aad.len > (1 << 60) { return false; }
+    let start = out.len;
+    aes128_gctr(rk, nonce, plaintext, out);
+    let tag = aes128_gcm_tag(rk, nonce, aad, out[start..]);
+    out.append(tag[..]);
+    return true;
+}
+
+fn aes128_gcm_open_rk(rk: const u8[:], nonce: const u8[:], aad: const u8[:],
+                      ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool {
+    if rk.len != 176 || nonce.len != 12 || ciphertext_and_tag.len < 16 { return false; }
+    let ct_len = ciphertext_and_tag.len - 16;
+    if ct_len > (0xfffffffe * 16) || aad.len > (1 << 60) { return false; }
+    let ct = ciphertext_and_tag[..ct_len];
+    let want_tag = ciphertext_and_tag[ct_len..];
+    let got_tag = aes128_gcm_tag(rk, nonce, aad, ct);
+    if !ct_eq(got_tag[..], want_tag) { return false; }
+    aes128_gctr(rk, nonce, ct, out);
+    return true;
+}
+
+fn aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:],
+                   plaintext: const u8[:], out: u8[>..]&) -> bool {
+    if key.len != 16 { return false; }
+    var rk: u8[176] = [0; 176];
+    aes128_expand_key(key, rk[..]);
+    let ok = aes128_gcm_seal_rk(rk[..], nonce, aad, plaintext, out);
+    secure_zero(rk[..]);
+    return ok;
+}
+
+fn aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:],
+                   ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool {
+    if key.len != 16 { return false; }
+    var rk: u8[176] = [0; 176];
+    aes128_expand_key(key, rk[..]);
+    let ok = aes128_gcm_open_rk(rk[..], nonce, aad, ciphertext_and_tag, out);
+    secure_zero(rk[..]);
+    return ok;
 }
 
 // ============================================================================
@@ -1520,13 +1578,15 @@ fn p256_rfc6979_sign(f: const Mont256&, n: const Mont256&, d: U256, z: U256,
     var ok = false;
     for _ in 16 {
         v = hmac_sha256(k[..], v[..]);
-        let nonce = u256_load_be(v[..]);
+        var nonce = u256_load_be(v[..]);
         if !u256_is_zero(nonce) && u256_cmp(nonce, n.m) < 0 {
             let p = p256_scalar_base(f, nonce);
             let x = mont_leave(f, mont_mul(f, p.x, mont_inv(f, p.z)));
             let r = p256_reduce_order(n, x);
-            let rd = mont_mul(n, mont_enter(n, r), d);
+            var rd = mont_mul(n, mont_enter(n, r), d);
             let s_raw = mont_mul(n, mont_inv(n, mont_enter(n, nonce)), mont_add(n, z, rd));
+            nonce = u256_zero();
+            rd = u256_zero();
             // Enforce canonical low-S (s <= n/2) in constant time to prevent malleability.
             let neg_s = mont_sub(n, u256_zero(), s_raw);
             let s = u256_select(u256_lt_ct(half_n, s_raw), neg_s, s_raw);

@@ -155,6 +155,7 @@ void run_runtime_inline_tests(void) {
     b = ib_reset(&tb);
     chk(k_ffi_bytes((uint64_t)(uintptr_t)hello, 5, b) == 1 && tb.hdr.len == 5 && memcmp(tb.buf, "hello", 5) == 0, "ffi_bytes");
     chk(k_ffi_bytes(0, 5, b) == 0, "ffi_bytes null");
+    chk(k_ffi_bytes((uint64_t)(uintptr_t)hello, -1, b) == 0 && tb.hdr.len == 5, "ffi_bytes neg");
 
     {
         uint8_t raw[16] = { 1, 2, 3, 4 };

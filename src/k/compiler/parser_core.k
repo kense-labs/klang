@@ -23,6 +23,7 @@ struct ParseState {
     has_top_stmt:   bool    = false,
     eoferror:       bool    = false,
     tentative:      i32     = 0,
+    depth:          i32     = 0,
     curfn:          u32     = NO_ID,
     top_main:       u32     = NO_ID,
     cur_top_block:  u32     = NO_ID,
@@ -42,6 +43,16 @@ struct ParseState {
 
 fn ps_tok(p: const ParseState&) -> Tok {
     return g_toks[p.pos];
+}
+
+fn ps_depth_enter(p: ParseState&, src: const u8[:]) -> bool {
+    if p.depth >= 12288 {
+        if p.tentative > 0 { p.failed = true; }
+        else { ps_fail(p, src, "nesting depth exceeds limit"); }
+        return false;
+    }
+    p.depth += 1;
+    true
 }
 
 fn ps_kind(p: const ParseState&) -> u8 {

@@ -467,7 +467,7 @@ fn req_destroy(r: u64) {
     ffi::free(ffi::load_u64(r + 80));
     ffi::free(ffi::load_u64(r + 88));
     ffi::free(r);
-    if prov != 0 { ffi::store_i32(prov + 16, 0); }
+    if prov != 0 { ffi::atomic_store_i64(prov + 16, 0); }
 }
 
 export raw "k_onnx_worker" fn onnx_worker(r: u64) {
@@ -551,6 +551,8 @@ export raw "k_onnx_finish" fn onnx_finish(r: u64, state: i32, started: bool) {
         ffi::thread_join_raw(th);
         ffi::store_u64(r + 112, 0);
     }
+    let mu = ffi::load_u64(r + 104);
+    ffi::mutex_lock(mu);
     ffi::store_u64(r + 120, 0);
     ffi::store_u64(r + 128, 0);
     var fl = ffi::load_u32(r + 136) & (~RF_TASK_LIVE);
@@ -558,7 +560,9 @@ export raw "k_onnx_finish" fn onnx_finish(r: u64, state: i32, started: bool) {
         fl = fl | RF_PUBLISHED;
     }
     ffi::store_u32(r + 136, fl);
-    if (fl & RF_OWNER_OPEN) == 0 { req_destroy(r); }
+    let should_destroy = (fl & RF_OWNER_OPEN) == 0;
+    ffi::mutex_unlock(mu);
+    if should_destroy { req_destroy(r); }
 }
 
 // ---- Provider C-ABI entrypoints ---------------------------------------------
@@ -628,17 +632,20 @@ export raw "k_onnx_layout" fn onnx_layout(st: u64) -> InferenceLayout {
 
 export raw "k_onnx_request" fn onnx_request(st: u64, inp: u64, elems: u64, out_req: u64) -> i32 {
     if out_req != 0 { ffi::store_u64(out_req, 0); }
-    if st == 0 { return INF_INVALID_INPUT; }
+    if st == 0 || out_req == 0 { return INF_INVALID_INPUT; }
     let m = ffi::load_u64(st);
     if m == 0 || inp == 0 || elems != ffi::load_u32(m + 60) { return INF_INVALID_INPUT; }
-    if ffi::load_i32(st + 16) != 0 { return INF_BUSY; }
+    if !ffi::atomic_cas_i64(st + 16, 0, 1) { return INF_BUSY; }
     let api = ffi::load_u64(m + 8);
     let slot = ffi::alloc(8);
     var dummy: u8[>..] = [];
-    let ro_ok = ort_check(api, call_ort_status_1(ort_fn(api, IDX_CreateRunOptions), slot), dummy);
-    let ro = ffi::load_u64(slot);
+    let ro_ok = slot != 0 && ort_check(api, call_ort_status_1(ort_fn(api, IDX_CreateRunOptions), slot), dummy);
+    let ro = if slot != 0 { ffi::load_u64(slot) } else { 0 };
     ffi::free(slot);
-    if !ro_ok || ro == 0 { return INF_FAILED; }
+    if !ro_ok || ro == 0 {
+        ffi::atomic_store_i64(st + 16, 0);
+        return INF_FAILED;
+    }
     let in_bytes = (ffi::load_u32(m + 60) as i64) * 4;
     let out_bytes = (ffi::load_u32(m + 132) as i64) * 4;
     let r = ffi::alloc(152);
@@ -649,6 +656,7 @@ export raw "k_onnx_request" fn onnx_request(st: u64, inp: u64, elems: u64, out_r
         if mu != 0 { ffi::mutex_free(mu); }
         ffi::free(out_b); ffi::free(in_b); ffi::free(r);
         call_ort_release_1(ort_fn(api, IDX_ReleaseRunOptions), ro);
+        ffi::atomic_store_i64(st + 16, 0);
         return INF_FAILED;
     }
     ffi::memcpy(in_b, inp, in_bytes);
@@ -660,16 +668,20 @@ export raw "k_onnx_request" fn onnx_request(st: u64, inp: u64, elems: u64, out_r
     ffi::store_u64(r + 104, mu);
     ffi::store_u32(r + 136, RF_OWNER_OPEN);
     ffi::store_i32(r + 140, INF_FAILED);
-    ffi::store_i32(st + 16, 1);
-    if out_req != 0 { ffi::store_u64(out_req, r); }
+    ffi::store_u64(out_req, r);
     INF_OK
 }
 
 export raw "k_onnx_task" fn onnx_task(st: u64, r: u64) -> u64 {
     let _ = st;
     if r == 0 { return 0; }
+    let mu = ffi::load_u64(r + 104);
+    ffi::mutex_lock(mu);
     let fl = ffi::load_u32(r + 136);
-    if (fl & RF_CLAIMED) != 0 { return 0; }
+    if (fl & RF_CLAIMED) != 0 {
+        ffi::mutex_unlock(mu);
+        return 0;
+    }
     ffi::store_u32(r + 136, fl | RF_CLAIMED | RF_TASK_LIVE);
     ffi::store_u32(r, cordis_service::FT_ABI_VERSION);
     ffi::store_u32(r + 4, cordis_service::FT_READY_SIZE);
@@ -680,12 +692,18 @@ export raw "k_onnx_task" fn onnx_task(st: u64, r: u64) -> u64 {
     ffi::store_u64(r + 40, c_fn_ptr(onnx_drain));
     ffi::store_u64(r + 48, c_fn_ptr(onnx_finish));
     ffi::store_u64(r + 56, c_fn_ptr(onnx_arm));
+    ffi::mutex_unlock(mu);
     r
 }
 
 export raw "k_onnx_output" fn onnx_output(st: u64, r: u64, out: u64, elems: u64) -> u32 {
     let _ = st;
-    if r == 0 || out == 0 || (ffi::load_u32(r + 136) & RF_PUBLISHED) == 0 { return 0; }
+    if r == 0 || out == 0 { return 0; }
+    let mu = ffi::load_u64(r + 104);
+    ffi::mutex_lock(mu);
+    let pub_ok = (ffi::load_u32(r + 136) & RF_PUBLISHED) != 0;
+    ffi::mutex_unlock(mu);
+    if !pub_ok { return 0; }
     let m = ffi::load_u64(r + 72);
     let n = ffi::load_u32(m + 132);
     if elems < n { return 0; }
@@ -696,9 +714,13 @@ export raw "k_onnx_output" fn onnx_output(st: u64, r: u64, out: u64, elems: u64)
 export raw "k_onnx_close" fn onnx_close(st: u64, r: u64) {
     let _ = st;
     if r == 0 { return; }
+    let mu = ffi::load_u64(r + 104);
+    ffi::mutex_lock(mu);
     let fl = ffi::load_u32(r + 136) & (~RF_OWNER_OPEN);
     ffi::store_u32(r + 136, fl);
-    if (fl & RF_TASK_LIVE) != 0 { onnx_cancel_impl(r); }
+    let live = (fl & RF_TASK_LIVE) != 0;
+    ffi::mutex_unlock(mu);
+    if live { onnx_cancel_impl(r); }
     else { req_destroy(r); }
 }
 

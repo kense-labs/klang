@@ -409,23 +409,8 @@ fn lsp_asks_about_docs(method: const u8[:]) -> bool {
     return true;
 }
 
-fn lsp_msg_needs_settle(raw_json: const u8[:], is_cancelled: bool) -> bool {
-    if is_cancelled { return false; }
-    var doc:     json::Node[>..] = [];
-    var decoded: u8[>..]         = [];
-    let root, _ = json::parse(raw_json, doc, decoded);
-    guard root else { return false; }
-    let id_node = json::member(root, "id");
-    guard id_node else { return false; }
-    let method, ok_m = json::as_string(json::member(root, "method"));
-    if !ok_m || method.len == 0 { return false; }
-    return lsp_asks_about_docs(method);
-}
-
 fn lsp_handle_message(raw_json: const u8[:], is_cancelled: bool) -> bool {
-    if lsp_msg_needs_settle(raw_json, is_cancelled) {
-        lsp_ws_settle();
-    }
+    // Single JSON parse (eliminates redundant lsp_msg_needs_settle re-parse).
     var raw_buf: u8[>..] = [];
     raw_buf.append(raw_json);
     var doc:     json::Node[>..] = [];
@@ -451,6 +436,10 @@ fn lsp_handle_message(raw_json: const u8[:], is_cancelled: bool) -> bool {
         }
     }
     let has_id = id_raw.len > 0;
+
+    if !is_cancelled && id_node && lsp_asks_about_docs(method) {
+        lsp_ws_settle();
+    }
 
     if has_id && is_cancelled {
         lsp_respond_err(id_raw[..], -32800, "the request was cancelled", "");
@@ -496,12 +485,12 @@ fn lsp_handle_message(raw_json: const u8[:], is_cancelled: bool) -> bool {
         let _ = lsp_host_ext_call(0, "", "", exp_raw);
         var res: u8[>..] = [];
         sh_lsp_capabilities_json(g_lw_utf8, g_lw_runtime_ver[..], exp_raw[..], res);
-        lsp_respond_raw(id_raw[..], res[..], true);
+        if has_id { lsp_respond_raw(id_raw[..], res[..], true); }
         return true;
     }
     if sh_bytes_eq(method, "shutdown") {
         g_lw_shutdown = true;
-        lsp_respond_raw(id_raw[..], "", false);
+        if has_id { lsp_respond_raw(id_raw[..], "", false); }
         return true;
     }
     if sh_bytes_eq(method, "exit") {
@@ -555,6 +544,8 @@ fn lsp_handle_message(raw_json: const u8[:], is_cancelled: bool) -> bool {
         }
         return true;
     }
+
+    if !has_id { return true; }
 
     var res: u8[>..] = [];
     if sh_bytes_eq(method, "textDocument/hover") {

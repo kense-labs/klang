@@ -197,7 +197,7 @@ export raw "k_cordis_gw_acceptor" fn gw_acceptor(lst: u64) {
 
     ffi::mutex_lock(mu);
     ffi::store_i32(lst + 20, 1);
-    ffi::cond_signal(cv);
+    ffi::cond_broadcast(cv);
     ffi::mutex_unlock(mu);
 }
 
@@ -309,6 +309,7 @@ export raw "k_gateway_peer_status_v1" fn gw_peer_status_v1(conn: GwConnection) -
     if p == 0 { return GW_CLOSED; }
     if clock_ns() >= ffi::load_i64(p + 8) { return GW_DEADLINE; }
     let tmp = ffi::alloc(1);
+    if tmp == 0 { return GW_CLOSED; }
     var err: i32 = 0;
     let n = net::raw_recv(ffi::load_u64(p), tmp, 1, true, err);
     ffi::free(tmp);
@@ -332,10 +333,12 @@ export raw "k_gateway_finish_v1" fn gw_finish_v1(conn: GwConnection, status: u8)
     if p == 0 || status < GW_DONE || status > GW_INFERENCE_ERROR { return; }
     if status != GW_DEADLINE {
         let frame = ffi::alloc(5);
-        ffi::store_u8(frame, status);
-        let rc = transfer(p, 0, frame, 5);
-        ffi::free(frame);
-        if rc != GW_DEADLINE { return; }
+        if frame != 0 {
+            ffi::store_u8(frame, status);
+            let rc = transfer(p, 0, frame, 5);
+            ffi::free(frame);
+            if rc != GW_DEADLINE { return; }
+        }
     }
     send_control(ffi::load_u64(p), GW_DEADLINE as! u8);
 }

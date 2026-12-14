@@ -9593,6 +9593,10 @@ fn cg_is_runtime_extern(fn_id: u32, cname: AstSpan) -> bool {
     return found;
 }
 
+var g_cg_align_ptr: CgStr[>..] = [];
+var g_cg_align_tmp: CgStr[>..] = [];
+var g_cg_align_opt: bool[>..]  = [];
+
 recursive fn cg_emit_extern_call(call_nid: u32, sp_id: u32, out_rets: CgStr[>..<]&) {
     var seen = false;
     var ui: i64 = 0;
@@ -9616,33 +9620,87 @@ recursive fn cg_emit_extern_call(call_nid: u32, sp_id: u32, out_rets: CgStr[>..<
     cg_call_arg_nodes(call_nid, sp.argtypes_len, g_cg_b_u32);
     let acnt = g_cg_b_u32.len - ab;
 
+    // Marshal T& multi-byte scalar extern args through naturally-aligned C locals
+    // so packed-struct fields and K_ALIGN1 locals never cause C11 alignment UB.
+    let align_base = g_cg_align_ptr.len;
+
     let arg_mark = cg_nest_mark();
     var grows = (sf.flags2 & FNF2_READS_ALL_TOPS) != 0 || is_ptr_ext || (g_cg_has_raw_export && !is_rt_ext);
     var i: u32 = 0;
     while i < acnt {
         let an_i = g_cg_b_u32[ab + i];
         let pt = g_tc_type_ids[(sp.argtypes_off + i) as i64];
+        let pt_t = g_ast_types[pt as i64];
         if i > 0 { cg_nest_s(", "); }
         var expr = CgStr {};
         if cg_task_operand_type(an_i) != NO_ID {
             let op_nm = cg_task_op_begin(an_i);
-            let v = if g_ast_types[pt as i64].kind == TY_REF { cg_gen_x(an_i) } else { cg_gen_xd(an_i, pt) };
+            let v = if pt_t.kind == TY_REF { cg_gen_x(an_i) } else { cg_gen_xd(an_i, pt) };
             expr = cg_task_op_end(an_i, op_nm, v);
         } else {
-            let v = if g_ast_types[pt as i64].kind == TY_REF { cg_gen_x(an_i) } else { cg_gen_xd(an_i, pt) };
+            let v = if pt_t.kind == TY_REF { cg_gen_x(an_i) } else { cg_gen_xd(an_i, pt) };
             expr = cg_snapshot(pt, v);
         }
-        let owns_or_borrows = (g_ast_types[pt as i64].flags & TYF_OWNS) != 0 ||
-                              (i < sf.params_len && g_ast_params[(sf.params_off + i) as i64].borrows);
-        var tokf = CgStr {};
-        if is_rt_ext && owns_or_borrows { tokf = cg_runtime_token_field(pt); }
-        if tokf.len > 0 {
-            cg_nest_c('(');
-            cg_nest_str(expr);
-            cg_nest_s(").");
-            cg_nest_str(tokf);
-        } else {
-            cg_nest_str(expr);
+        var marshaled = false;
+        if pt_t.kind == TY_REF && pt_t.sub != NO_ID {
+            let subt = g_ast_types[pt_t.sub as i64];
+            let is_mb_scalar = subt.kind == TY_FLT ||
+                               (subt.kind == TY_INT && subt.storage != IS_VARINT && cg_int_size(subt.storage) > 1);
+            if is_mb_scalar {
+                let p_nm = cg_t();
+                let t_nm = cg_t();
+                let is_opt = (pt_t.flags & TYF_OPTIONAL) != 0;
+                let is_mut = (pt_t.flags & TYF_CONST) == 0;
+                cg_b_ind();
+                cg_b_str(cg_ct0(pt));
+                cg_b_c(' ');
+                cg_b_str(p_nm);
+                cg_b_s(" = ");
+                cg_b_str(expr);
+                cg_b_s(";\n");
+                cg_b_ind();
+                cg_b_str(cg_ct(pt_t.sub, false));
+                cg_b_c(' ');
+                cg_b_str(t_nm);
+                if is_opt {
+                    cg_b_s(" = ");
+                    cg_b_str(p_nm);
+                    cg_b_s(" ? *");
+                    cg_b_str(p_nm);
+                    cg_b_s(" : 0;\n");
+                    cg_nest_c('(');
+                    cg_nest_str(p_nm);
+                    cg_nest_s(" ? &");
+                    cg_nest_str(t_nm);
+                    cg_nest_s(" : NULL)");
+                } else {
+                    cg_b_s(" = *");
+                    cg_b_str(p_nm);
+                    cg_b_s(";\n");
+                    cg_nest_c('&');
+                    cg_nest_str(t_nm);
+                }
+                if is_mut {
+                    g_cg_align_ptr.push(p_nm);
+                    g_cg_align_tmp.push(t_nm);
+                    g_cg_align_opt.push(is_opt);
+                }
+                marshaled = true;
+            }
+        }
+        if !marshaled {
+            let owns_or_borrows = (pt_t.flags & TYF_OWNS) != 0 ||
+                                  (i < sf.params_len && g_ast_params[(sf.params_off + i) as i64].borrows);
+            var tokf = CgStr {};
+            if is_rt_ext && owns_or_borrows { tokf = cg_runtime_token_field(pt); }
+            if tokf.len > 0 {
+                cg_nest_c('(');
+                cg_nest_str(expr);
+                cg_nest_s(").");
+                cg_nest_str(tokf);
+            } else {
+                cg_nest_str(expr);
+            }
         }
         if cg_holds_fat_ref(pt) { grows = true; }
         i += 1;
@@ -9686,6 +9744,27 @@ recursive fn cg_emit_extern_call(call_nid: u32, sp_id: u32, out_rets: CgStr[>..<
             cg_b_s(");\n");
         }
         out_rets.push(r0);
+    }
+    var ai_b = align_base;
+    while ai_b < g_cg_align_ptr.len {
+        cg_b_ind();
+        if g_cg_align_opt[ai_b] {
+            cg_b_s("if (");
+            cg_b_str(g_cg_align_ptr[ai_b]);
+            cg_b_s(") ");
+        }
+        cg_b_c('*');
+        cg_b_str(g_cg_align_ptr[ai_b]);
+        cg_b_s(" = ");
+        cg_b_str(g_cg_align_tmp[ai_b]);
+        cg_b_s(";\n");
+        ai_b += 1;
+    }
+    let align_added = g_cg_align_ptr.len - align_base;
+    if align_added > 0 {
+        g_cg_align_ptr.pop_n(align_added);
+        g_cg_align_tmp.pop_n(align_added);
+        g_cg_align_opt.pop_n(align_added);
     }
     if grows { cg_mark_reload_all(); }
 }

@@ -827,6 +827,7 @@ fn skip_number(r: Reader&) {
     if p >= t.len || !ascii::is_digit(t[p]) { fail(r, "bad number"); return; }
     if t[p] == '0' {
         p++;
+        if p < t.len && ascii::is_digit(t[p]) { fail(r, "bad number"); return; }
     } else {
         while p < t.len && ascii::is_digit(t[p]) { p++; }
     }
@@ -860,6 +861,7 @@ fn skip_value(r: Reader&) {
         }
         let c = peek(r);
         if c == '{' || c == '[' {
+            if open.len >= 65536 { fail(r, "nesting too deep"); return; }
             r.pos++;
             open.push(c == '{');
             if peek(r) != (if c == '{' { '}' } else { ']' }) {

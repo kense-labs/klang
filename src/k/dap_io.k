@@ -79,7 +79,12 @@ fn dap_io_parse_i64(s: const u8[:]) -> i64 {
     else if i < s.len && s[i] == '+' { i += 1; }
     var v: i64 = 0;
     while i < s.len && s[i] >= '0' && s[i] <= '9' {
-        v = v * 10 + (s[i] - '0');
+        let d = (s[i] - '0') as i64;
+        if v < 922337203685477580 || (v == 922337203685477580 && d <= 7) {
+            v = v * 10 + d;
+        } else {
+            v = 9223372036854775807;
+        }
         i += 1;
     }
     if neg { -v } else { v }

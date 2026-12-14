@@ -2630,7 +2630,8 @@ fn bce_query(l: BceBase, r: BceBase, c: i64) -> bool {
             }
         } else if r.kind == BK_TMP {
             if r.id >= 0 && r.id < g_bce_tmpival_has.len && g_bce_tmpival_has[r.id as i64] != 0 {
-                if bce_sat_sub(0, g_bce_tmpival_lo[r.id as i64]) <= c { return true; }
+                let lo_neg = bce_sat_sub(0, g_bce_tmpival_lo[r.id as i64]);
+                if lo_neg < BCE_INF && lo_neg <= c { return true; }
             }
         } else if r.kind == BK_FIELD {
             if c >= 0 && g_bce_mode == BM_JUDGE && r.id < g_bce_fieldinvs.len &&
@@ -2676,7 +2677,7 @@ fn bce_query(l: BceBase, r: BceBase, c: i64) -> bool {
     }
     // 1-hop direct fact match in O(1) (handles `i < a.len` without Bellman-Ford!)
     let fhit = bce_fht_find(l, r);
-    if fhit >= 0 && g_bf_facts[fhit].c <= c { return true; }
+    if fhit >= 0 && g_bf_facts[fhit].c < BCE_INF && g_bf_facts[fhit].c <= c { return true; }
     let d = bce_dist(l, r);
     return d != BCE_INF && d <= c;
 }
@@ -4017,18 +4018,26 @@ fn bce_shift_core(vid: u32, c: i64) {
     bce_materialize(vid);
     g_bce_nextgen += 1;
     let vb = bce_var_base(vid);
-    var i: i64 = 0;
+    var i:  i64 = 0;
+    var wf: i64 = 0;
     var chg = false;
     while i < g_bf_facts.len {
-        let f = g_bf_facts[i];
+        var f = g_bf_facts[i];
         let l = bce_base_eq(f.l, vb);
         let r = bce_base_eq(f.r, vb);
         if l != r {
-            g_bf_facts[i].c = bce_sat_add(f.c, if l { c } else { -c });
+            f.c = bce_sat_add(f.c, if l { c } else { -c });
             chg = true;
+            if f.c >= BCE_INF {
+                i += 1;
+                continue;
+            }
         }
+        g_bf_facts[wf] = f;
+        wf += 1;
         i += 1;
     }
+    if wf < g_bf_facts.len { g_bf_facts.resize(wf); chg = true; }
     if chg { bce_bf_invalidate(); }
     var w: i64 = 0;
     var r: i64 = 0;

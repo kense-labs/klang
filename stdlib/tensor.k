@@ -150,19 +150,39 @@ fn is_copied(v: TensorView) -> bool {
     return (v.flags & FLAG_IS_COPIED) != 0;
 }
 
+fn checked_mul_i64(a: i64, b: i64) -> i64, bool {
+    if a == 0 || b == 0 { return 0, true; }
+    if a == -1 && b == (-9223372036854775807 - 1) { return 0, false; }
+    if b == -1 && a == (-9223372036854775807 - 1) { return 0, false; }
+    let neg = (a < 0) != (b < 0);
+    let ua: u64 = if a < 0 { 0 - (a as! u64) } else { a as! u64 };
+    let ub: u64 = if b < 0 { 0 - (b as! u64) } else { b as! u64 };
+    let lo, hi = mul_wide_u64(ua, ub);
+    if hi != 0 { return 0, false; }
+    if neg {
+        if lo > 9223372036854775808 { return 0, false; }
+        return (0 - lo) as! i64, true;
+    }
+    if lo > 9223372036854775807 { return 0, false; }
+    return lo as! i64, true;
+}
+
 fn numel(v: TensorView) -> i64 {
     if v.ndim < 0 || v.ndim > MAX_RANK { return 0; }
     var n: i64 = 1;
     for i in v.ndim {
         let d = v.shape[i];
         if d < 0 { return 0; }
-        n *= d;
+        let prod, ok = checked_mul_i64(n, d);
+        if !ok { return 0; }
+        n = prod;
     }
     return n;
 }
 
 fn nbytes(v: TensorView) -> i64 {
-    return numel(v) * itemsize(v.dtype);
+    let prod, ok = checked_mul_i64(numel(v), itemsize(v.dtype));
+    return if ok { prod } else { 0 };
 }
 
 fn row_major_strides(ndim: i32, shape: i64[8]) -> i64[8] {
@@ -173,7 +193,11 @@ fn row_major_strides(ndim: i32, shape: i64[8]) -> i64[8] {
     while i >= 0 {
         out[i] = stride;
         let dim = shape[i];
-        if dim > 1 { stride *= dim; }
+        if dim > 1 {
+            let next, ok = checked_mul_i64(stride, dim);
+            if !ok { return [0, 0, 0, 0, 0, 0, 0, 0]; }
+            stride = next;
+        }
         i -= 1;
     }
     return out;
@@ -189,7 +213,9 @@ fn is_contiguous(v: TensorView) -> bool {
         let dim = v.shape[i];
         if dim > 1 {
             if v.strides[i] != expected { return false; }
-            expected *= dim;
+            let next, ok = checked_mul_i64(expected, dim);
+            if !ok { return false; }
+            expected = next;
         }
         i -= 1;
     }
@@ -202,22 +228,30 @@ fn offset_bytes(v: TensorView, indices: const i64[:]) -> u64, bool {
     if indices.len != v.ndim { return 0, false; }
     let elem = itemsize(v.dtype);
     if elem <= 0 { return 0, false; }
-    var pos_elems: i64 = 0;
-    var neg_elems: i64 = 0;
+    var pos_elems: u64 = 0;
+    var neg_elems: u64 = 0;
     for i in v.ndim {
         let idx = indices[i];
         if idx < 0 || idx >= v.shape[i] { return 0, false; }
         let st = v.strides[i];
+        let u_idx = idx as! u64;
         if st >= 0 {
-            pos_elems += idx * st;
+            let lo, hi = mul_wide_u64(u_idx, st as! u64);
+            if hi != 0 || pos_elems > 0xffffffffffffffff - lo { return 0, false; }
+            pos_elems += lo;
         } else {
-            neg_elems += idx * (-st);
+            let abs_st: u64 = 0 - (st as! u64);
+            let lo, hi = mul_wide_u64(u_idx, abs_st);
+            if hi != 0 || neg_elems > 0xffffffffffffffff - lo { return 0, false; }
+            neg_elems += lo;
         }
     }
-    let add_b = (pos_elems as u64) * (elem as u64);
-    let sub_b = (neg_elems as u64) * (elem as u64);
-    if sub_b > v.byte_offset + add_b { return 0, false; }
-    return v.byte_offset + add_b - sub_b, true;
+    let add_b, ahi = mul_wide_u64(pos_elems, elem as! u64);
+    let sub_b, shi = mul_wide_u64(neg_elems, elem as! u64);
+    if ahi != 0 || shi != 0 || v.byte_offset > 0xffffffffffffffff - add_b { return 0, false; }
+    let total = v.byte_offset + add_b;
+    if sub_b > total { return 0, false; }
+    return total - sub_b, true;
 }
 
 // Zero-copy axis swap on a view.
@@ -260,19 +294,30 @@ fn slice_axis(v: TensorView, axis: i32, start: i64, end: i64, step: i64 = 1) -> 
     let elem = itemsize(v.dtype);
     if elem <= 0 { return v, false; }
     var out = v;
-    let count = if start == end { 0 } else { (end - start + step - 1) / step };
+    let count = if start == end { 0 } else { 1 + (end - start - 1) / step };
     if count > 0 {
         let st = v.strides[axis];
         if st >= 0 {
-            out.byte_offset += ((start * st) as u64) * (elem as u64);
+            let e_lo, e_hi = mul_wide_u64(start as! u64, st as! u64);
+            let b_lo, b_hi = mul_wide_u64(e_lo, elem as! u64);
+            if e_hi != 0 || b_hi != 0 || out.byte_offset > 0xffffffffffffffff - b_lo { return v, false; }
+            out.byte_offset += b_lo;
         } else {
-            let sub = ((start * (-st)) as u64) * (elem as u64);
-            if sub > out.byte_offset { return v, false; }
-            out.byte_offset -= sub;
+            let abs_st: u64 = 0 - (st as! u64);
+            let e_lo, e_hi = mul_wide_u64(start as! u64, abs_st);
+            let b_lo, b_hi = mul_wide_u64(e_lo, elem as! u64);
+            if e_hi != 0 || b_hi != 0 || b_lo > out.byte_offset { return v, false; }
+            out.byte_offset -= b_lo;
         }
     }
+    var new_st = v.strides[axis];
+    if count > 1 {
+        let mul_st, st_ok = checked_mul_i64(v.strides[axis], step);
+        if !st_ok { return v, false; }
+        new_st = mul_st;
+    }
     out.shape[axis] = count;
-    out.strides[axis] = v.strides[axis] * step;
+    out.strides[axis] = new_st;
     return out, true;
 }
 
@@ -333,7 +378,9 @@ fn reshape(v: TensorView, new_shape: const i64[:]) -> TensorView, bool {
             return v, false;
         } else {
             sh[i] = d;
-            known *= d;
+            let prod, ok = checked_mul_i64(known, d);
+            if !ok { return v, false; }
+            known = prod;
         }
     }
     if infer >= 0 {
@@ -592,6 +639,24 @@ fn copy_to_f32(borrow t: ManagedTensor, v: TensorView, out: f32[>..]&) -> bool {
         out.push(val);
         return true;
     }
+    // Contiguous fast path: bulk 4096-element FFI reads instead of per-element dispatch.
+    if is_contiguous(v) {
+        var buf:  u8[16384] = [0; 16384];
+        var done: i64       = 0;
+        var off:  u64       = v.byte_offset;
+        while done < total {
+            let take = if total - done > 4096 { 4096 } else { total - done };
+            let nbytes_take = take * 4;
+            if !dlpack_cpu_read(t, off, buf[..nbytes_take]) { return false; }
+            for i in take {
+                let val, _ = binary::read_f32le(buf[..nbytes_take], i * 4);
+                out.push(val);
+            }
+            done += take;
+            off += nbytes_take as! u64;
+        }
+        return true;
+    }
     var coords:  i64[8] = [0, 0, 0, 0, 0, 0, 0, 0];
     var emitted: i64    = 0;
     while emitted < total {
@@ -631,7 +696,7 @@ fn into_dlpack_v0(t: own ManagedTensor) -> u64 {
 }
 
 fn into_dlpack_v1(t: own ManagedTensor, v: TensorView, read_only: bool = false) -> u64 {
-    let flags: u64 = if read_only { FLAG_READ_ONLY } else { 0 };
+    let flags: u64 = v.flags | (if read_only { FLAG_READ_ONLY } else { 0 });
     return dlpack_to_v1(t, v.ndim, bytes_of(v.shape), bytes_of(v.strides), v.byte_offset, flags);
 }
 

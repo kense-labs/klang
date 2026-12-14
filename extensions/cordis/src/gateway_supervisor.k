@@ -27,9 +27,20 @@ const O_RDONLY:            i32 = 0;
 const O_WRONLY:            i32 = 1;
 const O_CREAT:             i32 = 64;
 const O_EXCL:              i32 = 128;
-const O_DIRECTORY:         i32 = 65536;
-const O_NOFOLLOW:          i32 = 131072;
-const O_CLOEXEC:           i32 = 524288;
+fn is_arm64_host() -> bool {
+    var a: u8[>..] = [];
+    let _ = host_arch(a);
+    return a[..] == "arm64" || a[..] == "aarch64";
+}
+fn o_directory() -> i32 {
+    if is_arm64_host() { return 16384; }
+    return 65536;
+}
+fn o_nofollow() -> i32 {
+    if is_arm64_host() { return 32768; }
+    return 131072;
+}
+const O_CLOEXEC: i32 = 524288;
 
 extern ptr fn c_open3(fp: u64, path: u64, flags: i32, mode: u32) -> i32;
 extern ptr fn c_openat4(fp: u64, dirfd: i32, path: u64, flags: i32, mode: u32) -> i32;
@@ -140,6 +151,14 @@ fn init_libc() {
     g_lc.sigtimedwait = ffi::dlsym(h, "sigtimedwait");
     g_lc.errno_loc = ffi::dlsym(h, "__errno_location");
     g_lc.strerror = ffi::dlsym(h, "strerror");
+    if g_lc.open == 0 || g_lc.openat == 0 || g_lc.close == 0 || g_lc.read == 0 || g_lc.write == 0 ||
+       g_lc.fsync == 0 || g_lc.faccessat == 0 || g_lc.fstatfs == 0 || g_lc.fstatat == 0 || g_lc.fork == 0 ||
+       g_lc.execv == 0 || g_lc.waitpid == 0 || g_lc.kill == 0 || g_lc.prctl == 0 || g_lc.getppid == 0 ||
+       g_lc._exit == 0 || g_lc.sigemptyset == 0 || g_lc.sigaddset == 0 || g_lc.sigdelset == 0 ||
+       g_lc.sigprocmask == 0 || g_lc.sigaction == 0 || g_lc.sigwaitinfo == 0 || g_lc.sigtimedwait == 0 ||
+       g_lc.errno_loc == 0 {
+        die("missing required libc symbol");
+    }
 }
 
 fn cstr_alloc(s: const u8[:]) -> u64 {
@@ -164,7 +183,7 @@ fn parse_u64(s: const u8[:]) -> u64 {
 
 fn read_attr(group_fd: i32, name: const u8[:], out: u8[>..]&) {
     let np = cstr_alloc(name);
-    let fd = c_openat4(g_lc.openat, group_fd, np, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0);
+    let fd = c_openat4(g_lc.openat, group_fd, np, O_RDONLY | O_CLOEXEC | o_nofollow(), 0);
     ffi::free(np);
     if fd < 0 { die_sys(name); }
     let buf = ffi::alloc(1024);
@@ -285,7 +304,7 @@ fn main() {
     let gw_exe = str(parent_of(exe_self[..]), "/k-inference-gateway");
 
     let gp = cstr_alloc(opt_group[..]);
-    let group_fd = c_open3(g_lc.open, gp, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+    let group_fd = c_open3(g_lc.open, gp, O_RDONLY | o_directory() | O_CLOEXEC, 0);
     ffi::free(gp);
     if group_fd < 0 { die_sys("open worker cgroup"); }
 
@@ -311,7 +330,7 @@ fn main() {
     if opt_rollback.len > 0 {
         if rb_file.len == 0 { die("expected a rollback file name"); }
         let rdp = cstr_alloc(parent_of(opt_rollback[..]));
-        state_fd = c_open3(g_lc.open, rdp, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+        state_fd = c_open3(g_lc.open, rdp, O_RDONLY | o_directory() | O_CLOEXEC, 0);
         ffi::free(rdp);
         if state_fd < 0 { die_sys("open rollback directory"); }
     }
@@ -322,8 +341,11 @@ fn main() {
         let rc = c_fstatat(g_lc.fstatat, state_fd, rfp, stbuf, AT_SYMLINK_NOFOLLOW);
         ffi::free(rfp);
         if rc == 0 {
-            // Check regular file via stat_kind on full path
-            if stat_kind(opt_rollback[..], false) != 1 {
+            // Check S_IFREG directly from fstatat(state_fd, ..., AT_SYMLINK_NOFOLLOW) to avoid path TOCTOU.
+            // Linux struct stat: st_mode is u32 at offset 16 (aarch64 asm-generic) or 24 (x86_64).
+            let mode_off: u64 = if is_arm64_host() { 16 } else { 24 };
+            let st_mode = ffi::load_u32(stbuf + mode_off);
+            if (st_mode & 61440) != 32768 {
                 ffi::free(stbuf);
                 die("rollback file must be a regular file");
             }
@@ -389,7 +411,7 @@ fn main() {
         cordis_graph::strlist_push(cmd, bstr[..]);
 
         let cg_procs = cstr_alloc("cgroup.procs");
-        let mem_fd = c_openat4(g_lc.openat, group_fd, cg_procs, O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0);
+        let mem_fd = c_openat4(g_lc.openat, group_fd, cg_procs, O_WRONLY | O_CLOEXEC | o_nofollow(), 0);
         ffi::free(cg_procs);
         if mem_fd < 0 { die_sys("open worker cgroup.procs"); }
 
@@ -450,7 +472,7 @@ fn main() {
         if after <= before { exit(128 + SIGKILL); }
         if allow_reload {
             let rfp = cstr_alloc(rb_file);
-            let rfd = c_openat4(g_lc.openat, state_fd, rfp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 384);
+            let rfd = c_openat4(g_lc.openat, state_fd, rfp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | o_nofollow(), 384);
             ffi::free(rfp);
             if rfd < 0 { die_sys("create rollback file"); }
             let ok_sync = c_fsync(g_lc.fsync, rfd) == 0 && c_fsync(g_lc.fsync, state_fd) == 0;

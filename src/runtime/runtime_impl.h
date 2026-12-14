@@ -249,25 +249,37 @@ static K_TLS k_task_region *k_task_region_pool;
 static K_TLS int k_task_region_pool_n;
 
 static k_region *k_main_regions_load(void) {
-#if !defined(_WIN32) && !defined(__TINYC__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
     return __atomic_load_n(&k_main_regions, __ATOMIC_ACQUIRE);
+#elif defined(_MSC_VER)
+    k_region *p = *(k_region *volatile *)&k_main_regions;
+    MemoryBarrier();
+    return p;
 #else
     return k_main_regions;
 #endif
 }
 
 static long k_main_nregions_load(void) {
-#if !defined(_WIN32) && !defined(__TINYC__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
     return __atomic_load_n(&k_main_nregions, __ATOMIC_ACQUIRE);
+#elif defined(_MSC_VER)
+    long n = *(volatile long *)&k_main_nregions;
+    MemoryBarrier();
+    return n;
 #else
     return k_main_nregions;
 #endif
 }
 
 static void k_main_regions_store(k_region *p, long n) {
-#if !defined(_WIN32) && !defined(__TINYC__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
     __atomic_store_n(&k_main_nregions, n, __ATOMIC_RELEASE);
     __atomic_store_n(&k_main_regions, p, __ATOMIC_RELEASE);
+#elif defined(_MSC_VER)
+    *(volatile long *)&k_main_nregions = n;
+    MemoryBarrier();
+    *(k_region *volatile *)&k_main_regions = p;
 #else
     k_main_nregions = n;
     k_main_regions = p;
@@ -664,6 +676,11 @@ static void k_fault_handler(int sig, siginfo_t *info, void *ctx) {
        threads keep K guard-page protection; otherwise restore default action. */
     struct sigaction *prev = (sig == SIGSEGV) ? &k_prev_segv : &k_prev_bus;
     if ((prev->sa_flags & SA_SIGINFO) && prev->sa_sigaction) { prev->sa_sigaction(sig, info, ctx); return; }
+    if (!(prev->sa_flags & SA_SIGINFO) && prev->sa_handler &&
+        prev->sa_handler != SIG_DFL && prev->sa_handler != SIG_IGN) {
+        prev->sa_handler(sig);
+        return;
+    }
     sigaction(sig, prev, NULL);
 }
 
@@ -978,6 +995,13 @@ K_API uint8_t k_trim_memory(void) {
     for (long i = 0; i < k_nregions; i++) ok &= k_trim_region(&k_regions[i]);
     for (k_task_region *entry = k_task_regions; entry; entry = entry->next)
         ok &= k_trim_region(&entry->region);
+    while (k_task_region_pool) {
+        k_task_region *entry = k_task_region_pool;
+        k_task_region_pool = entry->next;
+        k_release_region(&entry->region);
+        free(entry);
+    }
+    k_task_region_pool_n = 0;
     return (uint8_t)ok;
 }
 

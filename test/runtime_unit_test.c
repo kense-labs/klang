@@ -4106,6 +4106,290 @@ static void test_runtime_v080_cov(void) {
 #endif
 }
 
+typedef struct {
+    volatile int entered;
+    volatile int finished;
+} v081_slow_waker_ctx;
+
+#ifndef _WIN32
+static void v081_slow_waker_cb(void *ctx, uint32_t reason) {
+    (void)reason;
+    v081_slow_waker_ctx *s = (v081_slow_waker_ctx *)ctx;
+    s->entered = 1;
+    k_os_sleep_ms(15);
+    s->finished = 1;
+}
+#endif
+
+static void test_runtime_v081_m3_m4(void) {
+    /* 1. Saturating k_os_deadline_ns prevents signed overflow UB. */
+    chk(k_os_deadline_ns(0) == 0, "v081 deadline 0");
+    chk(k_os_deadline_ns(-5) == 0, "v081 deadline neg");
+    chk(k_os_deadline_ns(INT64_MAX) == INT64_MAX, "v081 deadline max sat");
+    chk(k_os_deadline_ns(100) > 0, "v081 deadline pos");
+
+    /* 2. k_ffi_dlsym rejects embedded NUL in symbol name. */
+    {
+        uint8_t bad_sym[5] = { 'p', 'u', 0, 't', 's' };
+        sl_u8 s = { bad_sym, 5 };
+        chk(k_ffi_dlsym(1, s) == 0, "v081 dlsym embedded nul");
+    }
+
+    /* 3. DLPack fail-closed on span overflow and read-only v0 downgrade. */
+    {
+        int64_t bad_shape[2] = { 0x4000000000000001LL, 4 };
+        int64_t bad_strides[2] = { 0x4000000000000000LL, 1 };
+        uint8_t dummy[16] = {0};
+        k_dl_managed_tensor_versioned mt;
+        memset(&mt, 0, sizeof mt);
+        mt.version.major = 1;
+        mt.dl_tensor.data = dummy;
+        mt.dl_tensor.device.device_type = K_DL_CPU;
+        mt.dl_tensor.ndim = 2;
+        mt.dl_tensor.dtype.code = 2;
+        mt.dl_tensor.dtype.bits = 32;
+        mt.dl_tensor.dtype.lanes = 1;
+        mt.dl_tensor.shape = bad_shape;
+        mt.dl_tensor.strides = bad_strides;
+        chk(k_dlpack_from_v1((uint64_t)(uintptr_t)&mt) == 0, "v081 dlpack overflow adopt rejected");
+
+        /* Read-only v1 tensor MUST NOT downgrade to mutable v0. */
+        int64_t ok_shape[1] = { 4 };
+        int64_t ok_strides[1] = { 1 };
+        sl_u8 sh_b = { (uint8_t *)ok_shape, (int64_t)sizeof ok_shape };
+        sl_u8 st_b = { (uint8_t *)ok_strides, (int64_t)sizeof ok_strides };
+        uint64_t t = k_dlpack_alloc_cpu(2, 32, 1, 1, sh_b);
+        chk(t != 0, "v081 dlpack alloc");
+        uint64_t v1 = k_dlpack_to_v1(t, 1, sh_b, st_b, 0, K_DLPACK_FLAG_READ_ONLY);
+        chk(v1 != 0, "v081 dlpack to_v1 ro");
+        uint64_t ro = k_dlpack_from_v1(v1);
+        chk(ro != 0, "v081 dlpack from_v1 ro");
+        chk(k_dlpack_to_v0(ro, 1, sh_b, st_b, 0) == 0, "v081 dlpack ro v0 downgrade rejected");
+    }
+
+#ifndef _WIN32
+    /* 4. POSIX copy_file rejects symlink destination without modifying target. */
+    {
+        char dir[128];
+        snprintf(dir, sizeof dir, "/tmp/k_v081_cp_%d", (int)getpid());
+        mkdir(dir, 0700);
+        char src[256], tgt[256], lnk[256];
+        snprintf(src, sizeof src, "%s/src.txt", dir);
+        snprintf(tgt, sizeof tgt, "%s/tgt.txt", dir);
+        snprintf(lnk, sizeof lnk, "%s/lnk.txt", dir);
+        chk(k_os_write_file(sl_of(src), sl_of("NEWDATA")) == 1, "v081 write src");
+        chk(k_os_write_file(sl_of(tgt), sl_of("PROTECTED")) == 1, "v081 write tgt");
+        unlink(lnk);
+        chk(symlink(tgt, lnk) == 0, "v081 symlink");
+        chk(k_os_copy_file(sl_of(src), sl_of(lnk)) == 0, "v081 copy_file rejects symlink dst");
+        TestBuf tb;
+        k_rref rb = tb_reset(&tb);
+        chk(k_os_read_file(sl_of(tgt), rb) == 1 && tb.hdr.len == 9 &&
+            memcmp(tb.buf, "PROTECTED", 9) == 0, "v081 symlink target untouched");
+        /* Self-copy preserves contents */
+        chk(k_os_copy_file(sl_of(src), sl_of(src)) == 1, "v081 copy_file self ok");
+        rb = tb_reset(&tb);
+        chk(k_os_read_file(sl_of(src), rb) == 1 && tb.hdr.len == 7 &&
+            memcmp(tb.buf, "NEWDATA", 7) == 0, "v081 self copy preserved");
+        unlink(lnk); unlink(tgt); unlink(src); rmdir(dir);
+    }
+
+    /* 5. M4-P0-1 Waker quiescence: finish() waits until in-flight w.signal returns. */
+    {
+        char fpath[128];
+        snprintf(fpath, sizeof fpath, "/tmp/k_v081_wq_%d.txt", (int)getpid());
+        chk(k_os_write_file(sl_of(fpath), sl_of("hello")) == 1, "v081 wq write seed");
+
+        /* 5a. file_read_task */
+        v081_slow_waker_ctx wctx = { 0, 0 };
+        k_os_task_waker wk = { &wctx, v081_slow_waker_cb };
+        uint64_t tok = k_os_file_read_open(sl_of(fpath));
+        chk(tok != 0, "v081 wq read open");
+        k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)tok;
+        uint64_t res = 0;
+        if (ft->poll(ft->frame, &res) == K_TASK_POLL_PENDING) {
+            if (ft->arm(ft->frame, &wk)) {
+                int spins = 0;
+                while (!wctx.entered && spins++ < 500) k_os_sleep_ms(1);
+            }
+        }
+        ft->finish(ft->frame, K_TASK_CANCELLED, true);
+        if (wctx.entered) chk(wctx.finished == 1, "v081 wq read quiesced");
+
+        /* 5b. file_write_task */
+        v081_slow_waker_ctx wctx2 = { 0, 0 };
+        k_os_task_waker wk2 = { &wctx2, v081_slow_waker_cb };
+        uint64_t tok2 = k_os_file_write_open(sl_of(fpath), sl_of("world"), 1);
+        chk(tok2 != 0, "v081 wq write open");
+        k_os_foreign_task *ft2 = (k_os_foreign_task *)(uintptr_t)tok2;
+        int32_t wres = 0;
+        if (ft2->poll(ft2->frame, &wres) == K_TASK_POLL_PENDING) {
+            if (ft2->arm(ft2->frame, &wk2)) {
+                int spins = 0;
+                while (!wctx2.entered && spins++ < 500) k_os_sleep_ms(1);
+            }
+        }
+        ft2->finish(ft2->frame, K_TASK_CANCELLED, true);
+        if (wctx2.entered) chk(wctx2.finished == 1, "v081 wq write quiesced");
+
+        /* 5c. net_connect_task */
+        v081_slow_waker_ctx wctx3 = { 0, 0 };
+        k_os_task_waker wk3 = { &wctx3, v081_slow_waker_cb };
+        uint64_t tok3 = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), 1, 50);
+        chk(tok3 != 0, "v081 wq connect open");
+        k_os_foreign_task *ft3 = (k_os_foreign_task *)(uintptr_t)tok3;
+        int64_t cres = 0;
+        if (ft3->poll(ft3->frame, &cres) == K_TASK_POLL_PENDING) {
+            if (ft3->arm(ft3->frame, &wk3)) {
+                int spins = 0;
+                while (!wctx3.entered && spins++ < 500) k_os_sleep_ms(1);
+            }
+        }
+        ft3->finish(ft3->frame, K_TASK_CANCELLED, true);
+        if (wctx3.entered) chk(wctx3.finished == 1, "v081 wq connect quiesced");
+        unlink(fpath);
+    }
+
+    /* 6. Process-group timeout kills child + grandchild cleanly. */
+    {
+        char av[] = "/bin/sh\0-c\0sleep 30 & wait\0";
+        sl_u8 argv_sl = { (uint8_t *)av, (int64_t)sizeof(av) };
+        int64_t cid = k_os_spawn(argv_sl, sl_of(""), sl_of(""), 120);
+        chk(cid >= 0, "v081 pg spawn");
+        int32_t st = k_os_wait((uint64_t)cid);
+        k_os_child_close((uint64_t)cid);
+        chk(st > 128, "v081 pg timeout killed");
+    }
+#endif
+}
+
+#ifdef K_HAVE_IO_REACTOR
+static void v082_waker_count_cb(void *ctx, uint32_t kind) {
+    (void)kind;
+    volatile int *c = (volatile int *)ctx;
+    *c = *c + 1;
+}
+#endif
+
+static void test_runtime_v082_pass2(void) {
+    /* 1. k_crypto_aes128_ctr_hw exact parity across 0/1/15/16/17/63/64/65/257 bytes + bad args + SW fallback */
+    {
+        uint8_t rk[176], nonce[12], src[257], dst_ctr[257], dst_blk[257];
+        for (int i = 0; i < 176; i++) rk[i] = (uint8_t)(i * 37 + 11);
+        for (int i = 0; i < 12; i++) nonce[i] = (uint8_t)(i * 19 + 5);
+        for (int i = 0; i < 257; i++) src[i] = (uint8_t)(i * 13 + 7);
+        sl_u8 srk = { rk, 176 }, sn = { nonce, 12 }, bad_rk = { rk, 16 };
+        sl_u8 ssrc0 = { src, 0 }, sdst0 = { dst_ctr, 0 };
+        chk(k_crypto_aes128_ctr_hw(bad_rk, sn, 2, ssrc0, sdst0) == 0, "v082 ctr bad rk");
+        static const int lens[] = { 0, 1, 15, 16, 17, 63, 64, 65, 257 };
+        for (size_t li = 0; li < sizeof(lens) / sizeof(lens[0]); li++) {
+            int len = lens[li];
+            memset(dst_ctr, 0xaa, sizeof dst_ctr);
+            memset(dst_blk, 0xbb, sizeof dst_blk);
+            sl_u8 ss = { src, len }, sd = { dst_ctr, len };
+            uint8_t ok = k_crypto_aes128_ctr_hw(srk, sn, 2, ss, sd);
+            if (ok) {
+                uint8_t cb[16], ks[16];
+                memcpy(cb, nonce, 12);
+                uint32_t ctr = 2;
+                for (int off = 0; off < len; off += 16, ctr++) {
+                    cb[12] = (uint8_t)(ctr >> 24); cb[13] = (uint8_t)(ctr >> 16);
+                    cb[14] = (uint8_t)(ctr >> 8);  cb[15] = (uint8_t)ctr;
+                    sl_u8 scb = { cb, 16 }, sks = { ks, 16 };
+                    chk(k_crypto_aes128_block_hw(srk, scb, sks) == 1, "v082 blk hw");
+                    int take = (len - off < 16) ? (len - off) : 16;
+                    for (int j = 0; j < take; j++) dst_blk[off + j] = (uint8_t)(src[off + j] ^ ks[j]);
+                }
+                chk(len == 0 || memcmp(dst_ctr, dst_blk, (size_t)len) == 0, "v082 ctr parity");
+            }
+        }
+        k_rt_fi_tag = "rt.crypto.no_aes_hw";
+        sl_u8 ss16 = { src, 16 }, sd16 = { dst_ctr, 16 };
+        chk(k_crypto_aes128_ctr_hw(srk, sn, 2, ss16, sd16) == 0, "v082 ctr sw fallback");
+        k_rt_fi_tag = NULL;
+    }
+
+#ifndef _WIN32
+    /* 3. k_net_raw_recv / k_net_raw_send reject negative/zero cap/null ptr */
+    {
+        int32_t err = 0;
+        uint8_t buf[8] = {0};
+        chk(k_net_raw_recv(0, (uint64_t)(uintptr_t)buf, 0, 0, &err) == -1 && err == EINVAL, "v082 raw_recv zero cap");
+        chk(k_net_raw_recv(0, (uint64_t)(uintptr_t)buf, -5, 0, &err) == -1 && err == EINVAL, "v082 raw_recv neg cap");
+        chk(k_net_raw_recv(0, 0, 8, 0, &err) == -1 && err == EINVAL, "v082 raw_recv null dst");
+        chk(k_net_raw_send(0, (uint64_t)(uintptr_t)buf, -1, &err) == -1 && err == EINVAL, "v082 raw_send neg len");
+        chk(k_net_raw_send(0, 0, 4, &err) == -1 && err == EINVAL, "v082 raw_send null src");
+    }
+
+    /* 4. k_os_reset_cancel drain-before-clear preserves subsequent cancel wakeup */
+    {
+        k_os_request_cancel();
+        chk(k_os_is_cancelled() == 1, "v082 cancel set");
+        k_os_reset_cancel();
+        chk(k_os_is_cancelled() == 0, "v082 cancel cleared");
+        k_os_request_cancel();
+        chk(k_os_is_cancelled() == 1, "v082 cancel re-set");
+        k_os_reset_cancel();
+    }
+
+    /* 5. k_net_recvfrom with timeout_ms=0 and timeout_ms=15 returns -2 without hanging */
+    {
+        int64_t uh = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        chk(uh > 0, "v082 udp bind");
+        TestBuf ob, hb;
+        int32_t pport = -1;
+        chk(k_net_recvfrom(uh, tb_reset(&ob), 64, tb_reset(&hb), &pport, 0) == -2, "v082 udp timeout 0");
+        chk(k_net_recvfrom(uh, tb_reset(&ob), 64, tb_reset(&hb), &pport, 15) == -2, "v082 udp timeout 15");
+        k_net_close(uh);
+    }
+
+#ifdef K_HAVE_IO_REACTOR
+    /* 6. k_reactor_on_fd_close detaches waiters BEFORE close(fd) and prevents recycled-FD hang */
+    {
+        int sv[2] = { -1, -1 };
+        chk(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "v082 sp1");
+        k_os_set_nonblock(sv[0]);
+        k_reactor_op op1;
+        memset(&op1, 0, sizeof op1);
+        op1.fd = -1; op1.heap_idx = -1;
+        volatile int woke1 = 0;
+        k_os_task_waker wk1 = { (void *)&woke1, v082_waker_count_cb };
+        chk(k_reactor_submit(&op1, sv[0], 1, 0) == 1, "v082 submit1");
+        chk(k_reactor_arm(&op1, &wk1) == true, "v082 arm1");
+        int closed_fd = sv[0];
+        k_net_close((int64_t)sv[0] + 1);
+        chk(woke1 == 1, "v082 on_fd_close woke waiter");
+        chk(k_reactor_status(&op1) == 3, "v082 on_fd_close err status");
+        chk(op1.fd == -1, "v082 on_fd_close detached fd");
+        close(sv[1]);
+
+        /* Immediately allocate a new socketpair reusing closed_fd and verify read wakes cleanly */
+        int sv2[2] = { -1, -1 };
+        chk(socketpair(AF_UNIX, SOCK_STREAM, 0, sv2) == 0, "v082 sp2");
+        k_os_set_nonblock(sv2[0]);
+        (void)closed_fd;
+        k_reactor_op op2;
+        memset(&op2, 0, sizeof op2);
+        op2.fd = -1; op2.heap_idx = -1;
+        volatile int woke2 = 0;
+        k_os_task_waker wk2 = { (void *)&woke2, v082_waker_count_cb };
+        chk(k_reactor_submit(&op2, sv2[0], 1, k_os_deadline_ns(2000)) == 1, "v082 submit2");
+        if (k_reactor_arm(&op2, &wk2)) {
+            uint8_t byte = 'K';
+            chk(write(sv2[1], &byte, 1) == 1, "v082 write2");
+            for (int i = 0; i < 500 && !woke2; i++) k_os_sleep_ms(1);
+        }
+        chk(k_reactor_status(&op2) == 1, "v082 recycled fd woke ready");
+        /* Cancelling stale op1 must NOT disturb op2 */
+        k_reactor_cancel(&op1, 1);
+        k_reactor_cancel(&op2, 1);
+        close(sv2[0]);
+        close(sv2[1]);
+    }
+#endif
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -4145,6 +4429,8 @@ int main(int argc, char **argv) {
     test_runtime_v070_cov();
     test_runtime_v071_cov();
     test_runtime_v080_cov();
+    test_runtime_v081_m3_m4();
+    test_runtime_v082_pass2();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

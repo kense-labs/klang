@@ -7,6 +7,7 @@
 
 static jmp_buf k_jit_jump;
 static int k_jit_status;
+static volatile int k_jit_active;
 static const char *k_jit_resource_dir;
 static KlangJitBacktraceHook k_jit_bt_hook;
 static void k_jit_on_error(void);
@@ -23,9 +24,24 @@ static K_NORETURN void k_jit_exit(int code);
 #include "runtime/runtime_ext.h"
 #include "runtime/runtime_os.h"
 
+#ifdef _WIN32
+static DWORD k_jit_main_tid;
+#else
+static pthread_t k_jit_main_tid;
+#endif
+
 static K_NORETURN void k_jit_exit(int code) {
-    k_jit_status = code;
-    longjmp(k_jit_jump, 1);
+    /* Only unwind to setjmp on the JIT entry thread; worker threads must not
+       longjmp onto the main thread's stack frame. */
+#ifdef _WIN32
+    if (k_jit_active && GetCurrentThreadId() == k_jit_main_tid) {
+#else
+    if (k_jit_active && pthread_equal(pthread_self(), k_jit_main_tid)) {
+#endif
+        k_jit_status = code;
+        longjmp(k_jit_jump, 1);
+    }
+    _Exit(code);
 }
 
 static void k_jit_on_error(void) {
@@ -180,7 +196,14 @@ int k_jit_run(int (*entry)(int, char **), void (*cleanup)(void),
     k_jit_resource_dir = resource_dir;
     k_thread_cap = INT64_MAX;
     k_jit_status = 0;
+#ifdef _WIN32
+    k_jit_main_tid = GetCurrentThreadId();
+#else
+    k_jit_main_tid = pthread_self();
+#endif
+    k_jit_active = 1;
     if (!setjmp(k_jit_jump)) k_jit_status = entry(argc, argv);
+    k_jit_active = 0;
     fflush(NULL);
     /* Main's regions and fault handling, then the program's stack block.
        Workers the program left running are the process's to end, as a

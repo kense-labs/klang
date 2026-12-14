@@ -65,17 +65,19 @@ extern fn list_dir(path: const u8[:], out: u8[>..]&) -> bool = "k_os_list_dir";
 fn os::make_dir_all(path: const u8[:]) -> bool {
     if path.len == 0 { return false; }
     if os::is_dir(path) { return true; }
+    var hos: u8[>..] = [];
+    let is_win = host_os(hos) && hos[..] == "windows";
     var cur: u8[>..] = [];
     var i:   i64     = 0;
-    // Skip root prefix (`/`, Windows UNC `\\server\share\`, or drive `C:\`).
-    if path.len >= 2 && path[1] == ':' {
+    // Skip root prefix (`/` on POSIX; `\\server\share\`, `C:\`, or `\` on Windows).
+    if is_win && path.len >= 2 && path[1] == ':' {
         cur.append(path[..2]);
         i = 2;
         if i < path.len && (path[i] == '/' || path[i] == '\\') {
             cur.push(path[i]);
             i++;
         }
-    } else if path.len >= 2 && path[0] == '\\' && path[1] == '\\' {
+    } else if is_win && path.len >= 2 && path[0] == '\\' && path[1] == '\\' {
         cur.append("\\\\");
         i = 2;
         for _ in 2 {
@@ -87,21 +89,21 @@ fn os::make_dir_all(path: const u8[:]) -> bool {
                 i++;
             }
         }
-    } else if path[0] == '/' || path[0] == '\\' {
+    } else if path[0] == '/' || (is_win && path[0] == '\\') {
         cur.push(path[0]);
         i = 1;
     }
     while i < path.len {
         let start = i;
-        while i < path.len && path[i] != '/' && path[i] != '\\' { i++; }
+        while i < path.len && path[i] != '/' && !(is_win && path[i] == '\\') { i++; }
         if i > start {
-            if cur.len > 0 && cur[cur.len - 1] != '/' && cur[cur.len - 1] != '\\' {
+            if cur.len > 0 && cur[cur.len - 1] != '/' && !(is_win && cur[cur.len - 1] == '\\') {
                 cur.push('/');
             }
             cur.append(path[start..i]);
             if !os::make_dir(cur[..]) { return false; }
         }
-        while i < path.len && (path[i] == '/' || path[i] == '\\') { i++; }
+        while i < path.len && (path[i] == '/' || (is_win && path[i] == '\\')) { i++; }
     }
     return os::is_dir(path);
 }
@@ -113,7 +115,7 @@ fn os::remove_dir_all(path: const u8[:]) -> bool {
     let kind = stat_kind(path, false);
     if kind == 0 { return true; }
     if kind != 2 {
-        return os::delete_file(path);
+        return os::delete_file(path) || (kind == 3 && os::delete_dir(path));
     }
     var buf:      u8[>..]  = [];
     var starts:   i64[>..] = [];
@@ -163,7 +165,7 @@ fn os::remove_dir_all(path: const u8[:]) -> bool {
                     expanded.push(0);
                     buf.append(child[..]);
                 } else if ckind != 0 {
-                    if !os::delete_file(child[..]) { return false; }
+                    if !os::delete_file(child[..]) && !(ckind == 3 && os::delete_dir(child[..])) { return false; }
                 }
             }
             pos = end + 1;
@@ -174,6 +176,13 @@ fn os::remove_dir_all(path: const u8[:]) -> bool {
 
 // Creates a uniquely named temporary directory inside the OS temp directory and appends its path to `out`.
 fn os::create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool {
+    for pi in prefix.len {
+        let b = prefix[pi];
+        if b == '/' || b == '\\' || b == ':' || b == 0 ||
+           (b == '.' && pi + 1 < prefix.len && prefix[pi + 1] == '.') {
+            return false;
+        }
+    }
     var base: u8[>..] = [];
     if !temp_dir(base) || base.len == 0 { return false; }
     let hex_chars = "0123456789abcdef";

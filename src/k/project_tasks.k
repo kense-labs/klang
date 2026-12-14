@@ -183,22 +183,27 @@ fn kp_task_plan(tbl: const KpTaskTable&, target_idx: i64, order: i64[>..]&, err:
 
 // Append a shell-safe token into `out` (used for {{ARGS}}).
 fn kp_task_append_shell_arg(out: u8[>..]&, arg: const u8[:]) {
-    var needs_quote = arg.len == 0;
+    var safe = arg.len > 0;
     for c in arg {
-        if c == ' ' || c == '\t' || c == '\'' || c == '"' || c == '\\' ||
-           c == '$' || c == '`' || c == ';' || c == '&' || c == '|' ||
-           c == '<' || c == '>' || c == '(' || c == ')' || c == '*' || c == '?' {
-            needs_quote = true;
-            break;
-        }
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+                 c == '/' || c == '@' || c == ':' || c == '+' || c == '-';
+        if !ok { safe = false; break; }
     }
-    if !needs_quote { out.append(arg); return; }
+    if safe { out.append(arg); return; }
     if fs_is_win() {
-        out.push('"');
+        // cmd.exe /c: escape every metacharacter with '^' (avoiding "..." where '"' and '%VAR%' break out)
+        if arg.len == 0 { out.append("\"\""); return; }
         for c in arg {
-            if c == '"' { out.append("\\\""); } else { out.push(c); }
+            if c == '\r' || c == '\n' || c == 0 { out.push(' '); continue; }
+            if c == '%' { out.append("%%"); continue; }
+            if c == ' ' || c == '\t' || c == '^' || c == '&' || c == '|' ||
+               c == '<' || c == '>' || c == '(' || c == ')' || c == '"' ||
+               c == '!' || c == ';' || c == ',' || c == '=' {
+                out.push('^');
+            }
+            out.push(c);
         }
-        out.push('"');
     } else {
         out.push('\'');
         for c in arg {

@@ -1249,7 +1249,7 @@ recursive fn rf_visit(nid: u32, move: bool) {
     }
     if k == NK_BREAK { rf_visit_jump(nid, false, n.a); return; }
     if k == NK_CONTINUE { rf_visit_jump(nid, true, NO_ID); return; }
-    if k == NK_BINARY && (n.op == TK_ANDAND || n.op == TK_OROR) {
+    if k == NK_BINARY && (n.op == TK_ANDAND || n.op == TK_OROR || n.op == TK_QQUESTION) {
         rf_visit(n.a, false);
         if !g_rf_flow.live || tc_stopped() { return; }
         let skip = rf_clone_flow(g_rf_flow);
@@ -1484,6 +1484,58 @@ fn pure_root_var(nid: u32) -> u32 {
     return NO_ID;
 }
 
+recursive fn pure_type_has_mut_ref_rec(tid: u32, vbase: i64) -> bool {
+    if tid == NO_ID { return false; }
+    var vi = vbase;
+    while vi < g_tc_tmp_vis.len {
+        if g_tc_tmp_vis[vi] == tid { return false; }
+        vi += 1;
+    }
+    g_tc_tmp_vis.push(tid);
+    let t = g_ast_types[tid as i64];
+    if t.kind == TY_REF || t.kind == TY_SLICE {
+        if (t.flags & TYF_CONST) == 0 { return true; }
+        return pure_type_has_mut_ref_rec(t.sub, vbase);
+    }
+    if t.kind == TY_ARRAY || t.kind == TY_VARIANT {
+        return pure_type_has_mut_ref_rec(t.sub, vbase);
+    }
+    if t.kind == TY_STRUCT {
+        let si = tc_get_struct_inst(tid);
+        if si != NO_ID {
+            let inst = g_tc_sinsts[si as i64];
+            var fi: u32 = 0;
+            while fi < inst.ftypes_len {
+                if pure_type_has_mut_ref_rec(g_tc_type_ids[(inst.ftypes_off + fi) as i64], vbase) { return true; }
+                fi += 1;
+            }
+        }
+    } else if t.kind == TY_ENUM {
+        let ei = tc_get_enum_inst(tid);
+        if ei != NO_ID {
+            let einst = g_tc_einsts[ei as i64];
+            var evi: u32 = 0;
+            while evi < einst.vft_len {
+                let vr = g_tc_vruns[(einst.vft_off + evi) as i64];
+                var fi: u32 = 0;
+                while fi < vr.fields_len {
+                    if pure_type_has_mut_ref_rec(g_tc_type_ids[(vr.ftypes_off + fi) as i64], vbase) { return true; }
+                    fi += 1;
+                }
+                evi += 1;
+            }
+        }
+    }
+    return false;
+}
+
+fn pure_type_has_mut_ref(tid: u32) -> bool {
+    let vb = g_tc_tmp_vis.len;
+    let res = pure_type_has_mut_ref_rec(tid, vb);
+    if g_tc_tmp_vis.len > vb { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vb); }
+    return res;
+}
+
 fn pure_check_write_target(target: u32, at: u32) {
     let vid = pure_root_var(target);
     if vid == NO_ID {
@@ -1505,7 +1557,7 @@ fn pure_check_write_target(target: u32, at: u32) {
         tc_error_node(at, g_tc_msg[..]);
         return;
     }
-    if (vd.flags & VF_ISPARAM) != 0 && tc_is_ref_or_slice(vd.type_id) {
+    if (vd.flags & VF_ISPARAM) != 0 && (tc_is_ref_or_slice(vd.type_id) || pure_type_has_mut_ref(vd.type_id)) {
         g_tc_msg.clear();
         g_tc_msg.append("pure fn cannot mutate through parameter ");
         g_tc_msg.append(ast_str(vd.name));
@@ -1530,13 +1582,13 @@ recursive fn pure_visit(nid: u32) {
         let vid = g_tc_nsym[nid as i64];
         if vid != NO_ID {
             let vd = g_tc_vars[vid as i64];
-            if (vd.flags & VF_ISGLOBAL) != 0 && (vd.flags & VF_ISVAR) != 0 {
+            if (vd.flags & VF_ISGLOBAL) != 0 && ((vd.flags & VF_ISVAR) != 0 || pure_type_has_mut_ref(vd.type_id)) {
                 g_tc_msg.clear();
                 g_tc_msg.append("pure fn cannot read mutable global ");
                 g_tc_msg.append(ast_str(vd.name));
                 tc_error_node(nid, g_tc_msg[..]);
             } else if (vd.flags & VF_ISGLOBAL) == 0 && vd.owner_spec != NO_ID &&
-                      vd.owner_spec != g_pure_spec && (vd.flags & VF_ISVAR) != 0 {
+                      vd.owner_spec != g_pure_spec && ((vd.flags & VF_ISVAR) != 0 || pure_type_has_mut_ref(vd.type_id)) {
                 g_tc_msg.clear();
                 g_tc_msg.append("pure fn cannot read outer mutable variable ");
                 g_tc_msg.append(ast_str(vd.name));
@@ -1754,7 +1806,7 @@ fn tc_check_pure_program() {
                         g_tc_msg.append(ast_str(p.name));
                         g_tc_msg.append(" cannot take an owned resource");
                         tc_error_at(p.fileidx, p.line, p.col, g_tc_msg[..]);
-                    } else if tc_is_ref_or_slice(p.type_id) && (g_ast_types[p.type_id as i64].flags & TYF_CONST) == 0 {
+                    } else if pure_type_has_mut_ref(p.type_id) {
                         g_tc_msg.clear();
                         g_tc_msg.append("pure fn parameter ");
                         g_tc_msg.append(ast_str(p.name));
@@ -1918,6 +1970,10 @@ recursive fn tc_thread_visit_node(nid: u32, entry_fn: u32, seen: u8[>..]&) {
                         g_tc_naux[nid as i64] < (g_tc_calls.len as u32);
         if has_cinfo {
             let ci = g_tc_calls[g_tc_naux[nid as i64] as i64];
+            if (ci.flags & CF_CALLABLE_CALL) != 0 {
+                tc_error_node(nid, "thread_fn cannot invoke an unchecked runtime callable");
+                return;
+            }
             if ci.spec_id != NO_ID {
                 tc_thread_check_main_only(ci.spec_id, nid, entry_fn);
                 if tc_stopped() { return; }

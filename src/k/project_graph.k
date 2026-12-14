@@ -22,6 +22,11 @@ fn kp_fail(err: u8[>..]&, msg: const u8[:]) -> bool { err.append(msg); return fa
 fn kp_join(root: const u8[:], name: const u8[:]) -> u8[>..] {
     var path: u8[>..] = []; fs_join_path(root, name, path); return path;
 }
+fn kp_path_eq(a: const u8[:], b: const u8[:]) -> bool {
+    var na: u8[>..] = []; fs_norm_path(a, na);
+    var nb: u8[>..] = []; fs_norm_path(b, nb);
+    na[..] == nb[..]
+}
 fn kp_discover(start: const u8[:], dir: u8[>..]&) -> bool {
     var buf: u8[>..] = []; if !realpath(start, buf) { fs_abs_path(start, buf); } var p: const u8[:] = buf[..];
     while p.len > 0 {
@@ -52,12 +57,14 @@ fn kp_workspace(project: const u8[:], base: u8[>..]&, err: u8[>..]&) -> bool {
     if stat_kind(git, false) == 0 && kp_discover(fs_parent_of(project), outer) && outer[..] != project {
         var m = KpMeta { .. }; var deps: KpDep[>..] = []; var members: KpMember[>..] = [];
         if !kp_read(outer, m, deps, members, err) { return false; }
-        for member in members { let p = kp_join(outer, member.path); if p[..] == project { base.append(outer); return true; } }
+        for member in members { let p = kp_join(outer, member.path); if kp_path_eq(p[..], project) { base.append(outer); return true; } }
     }
     base.append(project); return true;
 }
-fn kp_skip_file(name: const u8[:]) -> bool {
-    return name == ".git" || name == ".k-state" || name == "k.lock" || name == "build" || name == ".DS_Store";
+fn kp_skip_file(name: const u8[:], at_root: bool) -> bool {
+    if name == ".DS_Store" { return true; }
+    if !at_root { return false; }
+    return name == ".git" || name == ".k-state" || name == "k.lock" || name == "build";
 }
 // Length-delimited paths and bytes. Use exactly the same traversal for vendor copies.
 fn kp_content(root: const u8[:], copy_to: const u8[:], digest: u8[>..]&, err: u8[>..]&) -> bool {
@@ -67,7 +74,7 @@ fn kp_content(root: const u8[:], copy_to: const u8[:], digest: u8[>..]&, err: u8
         let dir = kp_join(root, sub); var names: u8[>..] = [];
         if !list_dir(dir, names) { return kp_fail(err, str("cannot list ", dir)); }
         for name in split(names, 10) {
-            if name.len == 0 || kp_skip_file(name) { continue; }
+            if name.len == 0 || kp_skip_file(name, sub.len == 0) { continue; }
             if !kp_safe(name) || name == "." || name == ".." { return kp_fail(err, "unsupported package filename"); }
             let rel = str(sub, name); let file = kp_join(root, rel); let kind = stat_kind(file, false);
             if kind == 2 { format(dirs, rel, "/"); dirs.push(0); continue; }
@@ -227,7 +234,7 @@ fn kp_graph(base: const u8[:], lock: const u8[:], mode: KpMode, nodes: KpNode[>.
                 nodes[at].digest = meta.snapshot;
                 for member in members {
                     let dir = kp_join(base, member.path); var canonical = str("");
-                    if !realpath(dir, canonical) || canonical[..] != dir[..] { return kp_fail(err, "missing or symlinked workspace member"); }
+                    if !realpath(dir, canonical) || !kp_path_eq(canonical[..], dir[..]) { return kp_fail(err, "missing or symlinked workspace member"); }
                     if !kp_root(dir, nodes, err) { return false; }
                 }
             }

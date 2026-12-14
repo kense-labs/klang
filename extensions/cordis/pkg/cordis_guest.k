@@ -461,7 +461,7 @@ fn runtime_asset_path(prof: Profile, out: u8[>..]&) {
     let _ = host_os(hos);
     out.append(prof.language);
     if cordis_graph::bytes_eq(hos[..], "windows") { out.append("/runtime.dll"); }
-    else if cordis_graph::bytes_eq(hos[..], "macos") { out.append("/runtime.dylib"); }
+    else if cordis_graph::bytes_eq(hos[..], "macos") || cordis_graph::bytes_eq(hos[..], "darwin") { out.append("/runtime.dylib"); }
     else { out.append("/runtime.so"); }
 }
 

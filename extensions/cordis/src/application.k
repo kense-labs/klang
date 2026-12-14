@@ -76,16 +76,25 @@ struct ErrSlot {
     len:      i64  = 0,
 }
 
-var g_err_mu:    u64          = 0;
-var g_err_slots: ErrSlot[>..] = [];
+var g_err_mu_buf: u8[16]       = [0; 16];
+var g_err_slots:  ErrSlot[>..] = [];
+
+fn err_mutex() -> u64 {
+    let slot = (ffi::slice_ptr(g_err_mu_buf[..]) + 7) & (~(7 as u64));
+    let cur = ffi::atomic_load_i64(slot);
+    if cur != 0 { return cur as! u64; }
+    let fresh = ffi::mutex_new();
+    if ffi::atomic_cas_i64(slot, 0, fresh as! i64) { return fresh; }
+    ffi::mutex_free(fresh);
+    return ffi::atomic_load_i64(slot) as! u64;
+}
 
 fn err_lock() {
-    if g_err_mu == 0 { g_err_mu = ffi::mutex_new(); }
-    ffi::mutex_lock(g_err_mu);
+    ffi::mutex_lock(err_mutex());
 }
 
 fn err_unlock() {
-    ffi::mutex_unlock(g_err_mu);
+    ffi::mutex_unlock(err_mutex());
 }
 
 fn err_find_or_add(tid: u64) -> i64 {

@@ -930,6 +930,7 @@ fn sh_run_dap(self_exe: const u8[:], args_nul: const u8[:]) -> i64 {
         }
     }
     dap_io_stop();
+    sh_dap_cleanup_tmp();
     klang_sh_host_fast_exit(0);
     0
 }

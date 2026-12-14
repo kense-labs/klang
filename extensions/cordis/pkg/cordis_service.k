@@ -31,8 +31,6 @@ const TASK_CANCELLED:    i32 = 6;
 const TASK_WAKE_READY:   u32 = 1;
 const TASK_WAKE_CANCEL:  u32 = 2;
 
-var g_snap_seq: i64 = 0;
-
 fn fault_inject(name: const u8[:]) -> bool {
     var v: u8[>..] = [];
     if !env("K_TEST_FAULT_INJECT", v) || v.len == 0 { return false; }
@@ -83,23 +81,8 @@ fn snapshot_verified_file(path: const u8[:], expected_sha256: const u8[:],
         return ERR_CHANGED;
     }
 
-    var tdir: u8[>..] = [];
-    if !temp_dir(tdir) {
-        err_msg.append("cannot allocate a private native snapshot directory");
-        return ERR_ACTIVATION;
-    }
-    let stamp = clock_ns();
     let pfx = if expected_sha256.len >= 16 { expected_sha256[0..16] } else { expected_sha256 };
-    var created = false;
-    for attempt in 0..100 {
-        g_snap_seq += 1;
-        let cand = str(tdir[..], "/klang-verified-", pfx, "-", stamp, "-", getpid(), "-", g_snap_seq);
-        if stat_kind(cand[..], false) == 0 && make_dir(cand[..]) {
-            out_snap_dir.append(cand[..]);
-            created = true;
-            break;
-        }
-    }
+    let created = create_temp_dir(str("klang-verified-", pfx, "-")[..], out_snap_dir);
     if !created {
         err_msg.append("cannot allocate a private native snapshot directory");
         return ERR_ACTIVATION;
@@ -211,11 +194,16 @@ fn load_and_start_provider(path: const u8[:], expected_sha256: const u8[:],
     if abi_ok {
         let ver = ffi::load_u32(api);
         let sz = ffi::load_u32(api + 4);
-        start_fp = ffi::load_u64(api + 8);
-        stop_fp = ffi::load_u64(api + 16);
-        let req_fp = if required_fn_offset >= 0 { ffi::load_u64(api + (required_fn_offset as u64)) } else { 1 };
-        if ver != expected_abi || sz < min_struct_size || start_fp == 0 || stop_fp == 0 || req_fp == 0 {
+        if ver != expected_abi || sz < min_struct_size || sz < 24 ||
+           (required_fn_offset >= 0 && (required_fn_offset as u32) + 8 > sz) {
             abi_ok = false;
+        } else {
+            start_fp = ffi::load_u64(api + 8);
+            stop_fp = ffi::load_u64(api + 16);
+            let req_fp = if required_fn_offset >= 0 { ffi::load_u64(api + (required_fn_offset as u64)) } else { 1 };
+            if start_fp == 0 || stop_fp == 0 || req_fp == 0 {
+                abi_ok = false;
+            }
         }
     }
     if !abi_ok {
@@ -311,29 +299,41 @@ fn gen_new(id: const u8[:], handle: u64, api: u64, state: u64,
         ffi::free(gen);
         return 0;
     }
+    let id_p = heap_dup_str(id);
+    let sdir_p = heap_dup_str(sdir);
+    let sfile_p = heap_dup_str(sfile);
+    var dp: u64 = 0;
+    if deps.len > 0 { dp = ffi::alloc(deps.len * 8); }
+    if (id.len > 0 && id_p == 0) || (sdir.len > 0 && sdir_p == 0) ||
+       (sfile.len > 0 && sfile_p == 0) || (deps.len > 0 && dp == 0) {
+        ffi::free(dp);
+        ffi::free(sfile_p);
+        ffi::free(sdir_p);
+        ffi::free(id_p);
+        ffi::free(ctrl);
+        ffi::free(gen);
+        return 0;
+    }
     ffi::store_i64(ctrl, 1);
     ffi::store_i64(ctrl + 8, 1);
     ffi::store_u64(ctrl + 16, gen);
     ffi::store_u64(gen, handle);
     ffi::store_u64(gen + 8, api);
     ffi::store_u64(gen + 16, state);
-    ffi::store_u64(gen + 24, heap_dup_str(id));
+    ffi::store_u64(gen + 24, id_p);
     ffi::store_i64(gen + 32, id.len);
-    ffi::store_u64(gen + 40, heap_dup_str(sdir));
+    ffi::store_u64(gen + 40, sdir_p);
     ffi::store_i64(gen + 48, sdir.len);
-    ffi::store_u64(gen + 56, heap_dup_str(sfile));
+    ffi::store_u64(gen + 56, sfile_p);
     ffi::store_i64(gen + 64, sfile.len);
     if deps.len > 0 {
-        let dp = ffi::alloc(deps.len * 8);
-        if dp != 0 {
-            for i in 0..deps.len {
-                let d = deps[i];
-                if d != 0 { let _ = gen_retain(d); }
-                ffi::store_u64(dp + ((i * 8) as u64), d);
-            }
-            ffi::store_u64(gen + 72, dp);
-            ffi::store_i64(gen + 80, deps.len);
+        for i in 0..deps.len {
+            let d = deps[i];
+            if d != 0 { let _ = gen_retain(d); }
+            ffi::store_u64(dp + ((i * 8) as u64), d);
         }
+        ffi::store_u64(gen + 72, dp);
+        ffi::store_i64(gen + 80, deps.len);
     }
     ctrl
 }
@@ -488,11 +488,16 @@ fn start_static_provider(entry_fp: u64, service_name: const u8[:], provider_id: 
     if abi_ok {
         let ver = ffi::load_u32(api);
         let sz = ffi::load_u32(api + 4);
-        start_fp = ffi::load_u64(api + 8);
-        stop_fp = ffi::load_u64(api + 16);
-        let req_fp = if required_fn_offset >= 0 { ffi::load_u64(api + (required_fn_offset as u64)) } else { 1 };
-        if ver != expected_abi || sz < min_struct_size || start_fp == 0 || stop_fp == 0 || req_fp == 0 {
+        if ver != expected_abi || sz < min_struct_size || sz < 24 ||
+           (required_fn_offset >= 0 && (required_fn_offset as u32) + 8 > sz) {
             abi_ok = false;
+        } else {
+            start_fp = ffi::load_u64(api + 8);
+            stop_fp = ffi::load_u64(api + 16);
+            let req_fp = if required_fn_offset >= 0 { ffi::load_u64(api + (required_fn_offset as u64)) } else { 1 };
+            if start_fp == 0 || stop_fp == 0 || req_fp == 0 {
+                abi_ok = false;
+            }
         }
     }
     if !abi_ok {

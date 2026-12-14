@@ -1136,11 +1136,18 @@ fn main() {
     } else {
         if !temp_dir(stage_parent) { fail_msg("cannot create a private source build directory"); }
     }
+    let hex_chars = "0123456789abcdef";
     for attempt in 0..32 {
-        let r1 = random_seed();
-        let r2 = random_seed();
-        let cand = str(stage_parent[..], "/.k-source-", r1, "-", r2);
-        if !fault_inject("cordis.source.stage_create") && stat_kind(cand[..], false) == 0 && make_dir(cand[..]) {
+        var rnd: u8[8] = [0; 8];
+        if !random_bytes(rnd[..]) { break; }
+        var cand: u8[>..] = [];
+        cand.append(stage_parent[..]);
+        cand.append("/.k-source-");
+        for b in rnd {
+            cand.push(hex_chars[(b >> 4) as i64]);
+            cand.push(hex_chars[(b & 15) as i64]);
+        }
+        if !fault_inject("cordis.source.stage_create") && os_detail::make_dir_exclusive(cand[..]) {
             if !is_win() {
                 if fault_inject("cordis.source.stage_perm") || !chmod(cand[..], 448) {
                     let _ = delete_dir(cand[..]);

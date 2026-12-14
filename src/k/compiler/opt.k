@@ -2640,8 +2640,20 @@ recursive fn opt_nonblock(nid: u32) -> u32 {
         let ln = g_ast_nodes[l as i64];
         let rn = g_ast_nodes[r as i64];
         if ln.kind == NK_INTLIT && rn.kind == NK_INTLIT {
-            let ot = opt_int_type_of(l);
+            var ot = opt_int_type_of(l);
             if ot == NO_ID { return nid; }
+            if op != TK_SHL && op != TK_SHR {
+                let rt_op = opt_int_type_of(r);
+                if rt_op != NO_ID {
+                    let ls_b = g_ast_types[ot as i64].storage;
+                    let rs_b = g_ast_types[rt_op as i64].storage;
+                    if ls_b != rs_b {
+                        if tc_implicit_int(ls_b, rs_b) { ot = rt_op; }
+                        else if tc_implicit_int(rs_b, ls_b) {}
+                        else if tc_int_bits(rs_b) > tc_int_bits(ls_b) { ot = rt_op; }
+                    }
+                }
+            }
             let st = g_ast_types[ot as i64].storage;
             let lv = g_ast_i64s[ln.a as i64];
             let rv = g_ast_i64s[rn.a as i64];
@@ -2866,7 +2878,7 @@ recursive fn opt_nonblock(nid: u32) -> u32 {
             let d: f64 = if opt_is_f32(tc_get_node_ty(ch)) { fv as f32 } else { fv };
             if tt.kind == TY_INT {
                 if d >= -9223372036854775808.0 && d < 9223372036854775808.0 {
-                    let tv = d as i64;
+                    let tv = d as! i64;
                     if unchk { return opt_new_int(nid, tc_wrap_storage(tv, tt.storage)); }
                     let tv_f: f64 = tv;
                     if tv_f == d && tc_fits_int_storage(tv, false, tt.storage) {

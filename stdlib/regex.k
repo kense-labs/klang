@@ -40,6 +40,7 @@ import dictionary;
 let MAX_STATES = 10000;     // per DFA
 let MAX_WORK = 50000000;    // per DFA: its states' threads times its columns
 let MAX_INSTS = 10000;      // per program
+let MAX_NODES = 16384;      // per AST
 let MAX_PREFIX = 8;         // leading byte positions the prefix test considers
 let MAX_REPEAT = 1000;      // the largest count a {n,m} may give
 let MAX_DEPTH: i32 = 128;   // maximum group nesting depth
@@ -188,8 +189,9 @@ fn nothing() -> Regex {
 }
 
 fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
-    var nodes: Node[>..]        = [];
-    var sets:  (bool[256])[>..] = [];
+    var nodes:   Node[>..]        = [];
+    var sets:    (bool[256])[>..] = [];
+    var scratch: i32[>..<]        = [];
     var pos = 0;
     var fold = false;           // (?i): letters match either case
     var dot_nl = false;         // (?s): `.` matches a newline too
@@ -208,6 +210,7 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     fn fail(what: u8[:]) -> i32 { fail_at(what, pos) }
 
     fn add(n: Node) -> i32 {
+        if nodes.len >= MAX_NODES { stop(str("regex: the pattern is too large: ", pattern)); }
         nodes.push(n);
         return (nodes.len - 1) as i32;
     }
@@ -382,9 +385,22 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
         return literal(c);
     }
 
+    recursive fn fold_cat(lo: i64, hi: i64) -> i32 {
+        if hi - lo == 1 { return scratch[lo]; }
+        let mid = lo + (hi - lo) / 2;
+        return add(Node.Cat { first: fold_cat(lo, mid), second: fold_cat(mid, hi) });
+    }
+
+    recursive fn fold_alt(lo: i64, hi: i64) -> i32 {
+        if hi - lo == 1 { return scratch[lo]; }
+        let mid = lo + (hi - lo) / 2;
+        return add(Node.Alt { first: fold_alt(lo, mid), second: fold_alt(mid, hi) });
+    }
+
     // An atom and the repetition operators after it.
     recursive fn parse_repeat() -> i32 {
         var sub = parse_atom();
+        var reps: i32 = 0;
         while more() {
             let c = pattern[pos];
             var min: i32 = 0;
@@ -411,6 +427,8 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
             } else {
                 break;
             }
+            reps += 1;
+            if reps > MAX_DEPTH { return fail("too many repetitions"); }
             var greedy = true;
             if more() && pattern[pos] == '?' { greedy = false; pos++; }
             sub = add(Node.Repeat { sub: sub, min: min, max: max, greedy: greedy });
@@ -419,23 +437,27 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     }
 
     recursive fn parse_cat() -> i32 {
-        var seq = -1;
+        let base = scratch.len;
         while more() && pattern[pos] != '|' && pattern[pos] != ')' {
-            let item = parse_repeat();
-            seq = if seq < 0 { item } else { add(Node.Cat { first: seq as i32, second: item }) };
+            scratch.push(parse_repeat());
         }
-        if seq < 0 { return add(Node.Empty); }
-        return seq as i32;
+        let end = scratch.len;
+        let res = if end == base { add(Node.Empty) } else { fold_cat(base, end) };
+        scratch.resize(base);
+        return res;
     }
 
     recursive fn parse_alt() -> i32 {
-        var first = parse_cat();
+        let base = scratch.len;
+        scratch.push(parse_cat());
         while more() && pattern[pos] == '|' {
             pos++;
-            let second = parse_cat();
-            first = add(Node.Alt { first: first, second: second });
+            scratch.push(parse_cat());
         }
-        return first;
+        let end = scratch.len;
+        let res = fold_alt(base, end);
+        scratch.resize(base);
+        return res;
     }
 
     fn push(prog: Inst[>..]&, i: Inst) -> i32 {
@@ -1144,7 +1166,8 @@ fn pike_add(prog: const Inst[:], pc0: i32, at: i64, src_caps: const i64[:],
                         Match => {
                             hit_match = true;
                             for k in nslots { best_caps[k] = tmp_caps[k]; }
-                            break;
+                            work.clear();
+                            return;
                         },
                     }
                 }

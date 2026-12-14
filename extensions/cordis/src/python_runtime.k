@@ -7,20 +7,30 @@ import os;
 import ffi;
 import cordis_python from "../pkg";
 
-var g_init_mu:   u64     = 0;
-var g_init_done: bool    = false;
-var g_init_err:  u8[>..] = [];
+var g_init_mu_buf: u8[16]  = [0; 16];
+var g_init_done:   bool    = false;
+var g_init_err:    u8[>..] = [];
+
+fn init_mutex() -> u64 {
+    let slot = (ffi::slice_ptr(g_init_mu_buf[..]) + 7) & (~(7 as u64));
+    let cur = ffi::atomic_load_i64(slot);
+    if cur != 0 { return cur as! u64; }
+    let fresh = ffi::mutex_new();
+    if ffi::atomic_cas_i64(slot, 0, fresh as! i64) { return fresh; }
+    ffi::mutex_free(fresh);
+    return ffi::atomic_load_i64(slot) as! u64;
+}
 
 fn ensure_ready(err_out: u8[>..]&) -> bool {
-    if g_init_mu == 0 { g_init_mu = ffi::mutex_new(); }
-    ffi::mutex_lock(g_init_mu);
+    let mu = init_mutex();
+    ffi::mutex_lock(mu);
     if !g_init_done {
         let _ = cordis_python::initialize(g_init_err);
         g_init_done = true;
     }
     err_out.clear();
     err_out.append(g_init_err[..]);
-    ffi::mutex_unlock(g_init_mu);
+    ffi::mutex_unlock(mu);
     err_out.len == 0
 }
 

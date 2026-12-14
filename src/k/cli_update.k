@@ -297,6 +297,9 @@ fn sh_download_url_to_file(url: const u8[:], dest: const u8[:], is_api: bool, ve
 
     var curl: u8[>..] = [];
     if fs_find_on_path("curl", curl) {
+        var auth_dir: u8[>..] = [];
+        var auth_cfg: u8[>..] = [];
+        defer if auth_dir.len > 0 { fs_remove_all(auth_dir[..]); }
         var argv: u8[>..] = [];
         argv.append(curl[..]); argv.push(0);
         if sh_starts_with(url, "https://") {
@@ -306,10 +309,23 @@ fn sh_download_url_to_file(url: const u8[:], dest: const u8[:], is_api: bool, ve
         if is_api {
             argv.append("-H\0Accept: application/vnd.github+json\0");
             argv.append("-H\0User-Agent: klang-updater\0");
-            if has_token {
-                argv.append("-H\0Authorization: Bearer ");
-                argv.append(token[..]);
-                argv.push(0);
+            if has_token && fs_make_temp_dir("k-upd-auth-", auth_dir) {
+                if !fs_is_win() { let _ = chmod(auth_dir[..], 448); }
+                fs_join_path(auth_dir[..], "curl.cfg", auth_cfg);
+                var cfg: u8[>..] = [];
+                cfg.append("header = \"Authorization: Bearer ");
+                for b in token[..] {
+                    if b == '\r' || b == '\n' || b == 0 { continue; }
+                    if b == '\\' || b == '"' { cfg.push('\\'); }
+                    cfg.push(b);
+                }
+                cfg.append("\"\n");
+                if write_file(auth_cfg[..], cfg[..]) {
+                    if !fs_is_win() { let _ = chmod(auth_cfg[..], 384); }
+                    argv.append("-K\0");
+                    argv.append(auth_cfg[..]);
+                    argv.push(0);
+                }
             }
         }
         argv.append("-o\0");
@@ -333,16 +349,31 @@ fn sh_download_url_to_file(url: const u8[:], dest: const u8[:], is_api: bool, ve
 
     var wget: u8[>..] = [];
     if fs_find_on_path("wget", wget) {
+        var auth_dir: u8[>..] = [];
+        var auth_cfg: u8[>..] = [];
+        defer if auth_dir.len > 0 { fs_remove_all(auth_dir[..]); }
         var argv: u8[>..] = [];
         argv.append(wget[..]); argv.push(0);
         argv.append("-q\0");
         if is_api {
             argv.append("--header=Accept: application/vnd.github+json\0");
             argv.append("--header=User-Agent: klang-updater\0");
-            if has_token {
-                argv.append("--header=Authorization: Bearer ");
-                argv.append(token[..]);
-                argv.push(0);
+            if has_token && fs_make_temp_dir("k-upd-auth-", auth_dir) {
+                if !fs_is_win() { let _ = chmod(auth_dir[..], 448); }
+                fs_join_path(auth_dir[..], "wget.cfg", auth_cfg);
+                var cfg: u8[>..] = [];
+                cfg.append("header = Authorization: Bearer ");
+                for b in token[..] {
+                    if b == '\r' || b == '\n' || b == 0 { continue; }
+                    cfg.push(b);
+                }
+                cfg.push('\n');
+                if write_file(auth_cfg[..], cfg[..]) {
+                    if !fs_is_win() { let _ = chmod(auth_cfg[..], 384); }
+                    argv.append("--config=");
+                    argv.append(auth_cfg[..]);
+                    argv.push(0);
+                }
             }
         }
         argv.append("-O\0");

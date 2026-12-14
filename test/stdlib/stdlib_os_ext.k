@@ -46,8 +46,17 @@ fn main() {
     copied.clear();
     assert(os::read_file(dst[..], copied));
     assert(copied[..] == payload[..]);
-    // UNC root prefix parser path & cached args() stability.
-    assert(!os::make_dir_all("\\\\.\\NUL/sub"));
+    // UNC root prefix parser path (Windows) & cached args() stability.
+    var host_os_pre: u8[>..] = [];
+    assert(host_os(host_os_pre));
+    if host_os_pre[..] == "windows" {
+        assert(!os::make_dir_all("\\\\.\\NUL/sub"));
+    } else {
+        var colon_dir: u8[>..] = [];
+        format(colon_dir, root[..], "/a:b/c");
+        assert(os::make_dir_all(colon_dir[..]));
+        assert(os::is_dir(colon_dir[..]));
+    }
     let a1 = args();
     let a2 = args();
     assert(a1.len == a2.len && a1.len > 0 && a1[0] == a2[0]);

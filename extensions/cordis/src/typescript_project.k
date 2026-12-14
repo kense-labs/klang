@@ -37,12 +37,21 @@ root struct ProjectState {
     compiled_emitted: bool                = false,
 }
 
-var g_proj_mu: u64          = 0;
-var g_proj:    ProjectState = ProjectState {};
+var g_proj_mu_buf: u8[16]       = [0; 16];
+var g_proj:        ProjectState = ProjectState {};
+
+fn proj_mutex() -> u64 {
+    let slot = (ffi::slice_ptr(g_proj_mu_buf[..]) + 7) & (~(7 as u64));
+    let cur = ffi::atomic_load_i64(slot);
+    if cur != 0 { return cur as! u64; }
+    let fresh = ffi::mutex_new();
+    if ffi::atomic_cas_i64(slot, 0, fresh as! i64) { return fresh; }
+    ffi::mutex_free(fresh);
+    return ffi::atomic_load_i64(slot) as! u64;
+}
 
 fn proj_begin(req_ptr: u64) {
-    if g_proj_mu == 0 { g_proj_mu = ffi::mutex_new(); }
-    ffi::mutex_lock(g_proj_mu);
+    ffi::mutex_lock(proj_mutex());
     g_proj.in_use = true;
     g_proj.req_ptr = req_ptr;
     g_proj.rt = 0;
@@ -81,7 +90,7 @@ fn proj_end() {
     g_proj.rt = 0;
     g_proj.ctx = 0;
     g_proj.in_use = false;
-    ffi::mutex_unlock(g_proj_mu);
+    ffi::mutex_unlock(proj_mutex());
 }
 
 fn ends_with(s: const u8[:], suf: const u8[:]) -> bool {

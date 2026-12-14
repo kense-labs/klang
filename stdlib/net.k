@@ -194,6 +194,7 @@ async fn write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64 {
 
 // Write the entire slice to handle; returns false if writing fails early.
 fn write_all(handle: i64, data: const u8[:]) -> bool {
+    if handle <= 0 { return false; }
     var off = 0;
     while off < data.len {
         let w = write(handle, data[off..]);

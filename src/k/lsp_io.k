@@ -158,6 +158,17 @@ fn lsp_q_push_locked(node: u64) {
     g_lsp_q_tail = node;
 }
 
+fn lsp_is_content_length_ci(line: const u8[:]) -> bool {
+    if line.len < 15 { return false; }
+    let pat = "content-length:";
+    for i in 0..15 {
+        var c = line[i];
+        if c >= 'A' && c <= 'Z' { c = c + 32; }
+        if c != pat[i] { return false; }
+    }
+    true
+}
+
 fn lsp_read_framed(body: u8[>..]&) -> bool {
     var length: i64     = -1;
     var line:   u8[>..] = [];
@@ -165,7 +176,7 @@ fn lsp_read_framed(body: u8[>..]&) -> bool {
         line.clear();
         if !read_line(line) { return false; }
         if line.len == 0 { break; }
-        if line.len >= 15 && sh_bytes_eq(line[0..15], "Content-Length:") {
+        if lsp_is_content_length_ci(line[..]) {
             var pos: i64 = 15;
             while pos < line.len && (line[pos] == ' ' || line[pos] == '\t') { pos += 1; }
             var v: i64 = 0;
@@ -202,8 +213,26 @@ export raw "k_sh_lsp_reader" fn lsp_io_reader_entry(_arg: u64) {
                         ffi::store_u64(cn, lsp_heap_dup(body[(ps + cs)..(ps + cs + cl)]));
                         ffi::store_i64(cn + 8, cl);
                         ffi::mutex_lock(g_lsp_io_mu);
+                        if g_lsp_cancel_atomics != 0 { ffi::atomic_store_i64(g_lsp_cancel_atomics, 1); }
                         ffi::store_u64(cn + 16, g_lsp_cancelled);
                         g_lsp_cancelled = cn;
+                        // Cap cancelled-ID list at 1024 to bound memory and O(N) scan
+                        var cnt:    i64 = 0;
+                        var prev_c: u64 = 0;
+                        var cur_c = g_lsp_cancelled;
+                        while cur_c != 0 {
+                            let nxt_c = ffi::load_u64(cur_c + 16);
+                            cnt += 1;
+                            if cnt > 1024 {
+                                if prev_c != 0 { ffi::store_u64(prev_c + 16, 0); }
+                                let cp = ffi::load_u64(cur_c);
+                                if cp != 0 { ffi::free(cp); }
+                                ffi::free(cur_c);
+                            } else {
+                                prev_c = cur_c;
+                            }
+                            cur_c = nxt_c;
+                        }
                         ffi::cond_broadcast(g_lsp_io_cv);
                         ffi::mutex_unlock(g_lsp_io_mu);
                     }
