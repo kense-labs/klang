@@ -3305,6 +3305,16 @@ static void test_runtime_v060_cov(void) {
 #endif
 }
 
+#ifndef _WIN32
+static void v070_set_cancel_pending_cb(void *ctx, uint32_t flags) {
+    (void)flags;
+    pthread_mutex_lock(&g_k_reactor.mu);
+    g_k_reactor.cancel_pending = 1;
+    pthread_mutex_unlock(&g_k_reactor.mu);
+    k_task_event_signal(ctx, K_OS_WAKE_READY);
+}
+#endif
+
 static void test_runtime_v070_cov(void) {
     /* 1. x86-64 SIMD CPUID detection fallback paths (runtime.h:434-453) */
 #if K_SIMD >= 1
@@ -3392,11 +3402,14 @@ static void test_runtime_v070_cov(void) {
     /* 5. POSIX runtime_impl sigaltstack fail + holder_overflow + k_term_read_raw errors + Linux epoll/cloexec/pipe2/sched */
     expect_child_exit(panic_holder_overflow, "panic_holder_overflow");
     {
-        /* sigaltstack failure cleanup paths (runtime_impl.h:681, 686) */
+        /* sigaltstack failure cleanup paths (runtime_impl.h:681-687) */
+        int saved_raw = k_raw_shared_mode;
+        k_raw_shared_mode = 0;
         stack_t saved_ss;
         int had_ss = (sigaltstack(NULL, &saved_ss) == 0);
         stack_t dis = {0};
         dis.ss_flags = SS_DISABLE;
+        dis.ss_size = k_sigstack_size();
         if (sigaltstack(&dis, NULL) == 0) {
             int saved_used = k_main_sigstack_used;
             k_main_sigstack_used = 0;
@@ -3409,6 +3422,7 @@ static void test_runtime_v070_cov(void) {
             k_main_sigstack_used = saved_used;
             if (had_ss) (void)sigaltstack(&saved_ss, NULL);
         }
+        k_raw_shared_mode = saved_raw;
 
         /* k_term_read_raw poll/read error seams */
         int pfd[2] = { -1, -1 };
@@ -3434,7 +3448,7 @@ static void test_runtime_v070_cov(void) {
             close(pfd[1]);
         }
 
-        /* Reactor cancel_pending && cancel_head wait_ns=0 branch (runtime_os.h:2079-2080) */
+        /* Reactor cancel_pending && cancel_head wait_ns=0 branch (runtime_os.h:2088-2090) */
         {
             uint64_t cwk = k_os_cancel_wait_open();
             chk(cwk != 0, "reactor cancel_wait_open v070");
@@ -3442,19 +3456,44 @@ static void test_runtime_v070_cov(void) {
             void *ev = k_task_event_open();
             k_os_task_waker wk = { ev, k_task_event_signal };
             (void)cwft->arm(cwft->frame, &wk);
-            pthread_mutex_lock(&g_k_reactor.mu);
-            g_k_reactor.cancel_pending = 1;
-            k_reactor_wake_locked();
-            pthread_mutex_unlock(&g_k_reactor.mu);
+            /* Fire a 1ms timer whose callback sets cancel_pending=1 while cancel_head != NULL,
+               so the reactor thread deterministically hits wait_ns=0 on its next loop iteration. */
+            k_reactor_op rop;
+            memset(&rop, 0, sizeof rop);
+            rop.fd = -1;
+            rop.heap_idx = -1;
+            void *ev2 = k_task_event_open();
+            k_os_task_waker wk2 = { ev2, v070_set_cancel_pending_cb };
+            chk(k_reactor_submit(&rop, -1, 0, k_os_clock_ns() + 1000000LL) == 1, "reactor timer submit v070");
+            (void)k_reactor_arm(&rop, &wk2);
             int32_t cwr = 0;
-            for (int wi = 0; wi < 100 && cwft->poll(cwft->frame, &cwr) == K_OS_POLL_PENDING; wi++) {
+            for (int wi = 0; wi < 200 && cwft->poll(cwft->frame, &cwr) == K_OS_POLL_PENDING; wi++) {
                 k_os_sleep_ms(2);
             }
+            k_reactor_cancel(&rop, 1);
             cwft->finish(cwft->frame, K_TASK_SUCCEEDED, true);
+            k_task_event_close(ev2);
             k_task_event_close(ev);
             pthread_mutex_lock(&g_k_reactor.mu);
             g_k_reactor.cancel_pending = 0;
             pthread_mutex_unlock(&g_k_reactor.mu);
+        }
+
+        /* k_os_proc_wait waitpid error path (runtime_os.h:4756-4757) */
+        {
+            int64_t pid_w = k_os_proc_spawn_ex_flags(sl_argv("/bin/true"), sl_of(""), sl_of(""), sl_of(""), 0);
+            if (pid_w > 0) {
+                k_os_proc_ex *pex = *k_os_proc_ex_slot(pid_w);
+                pid_t raw_pid = pex ? pex->pid : -1;
+                k_rt_fi_tag = "rt.os.waitpid_err";
+                chk(k_os_proc_wait(pid_w) == -1, "proc_wait waitpid_err");
+                k_rt_fi_tag = NULL;
+                if (raw_pid > 0) {
+                    int st = 0;
+                    while (waitpid(raw_pid, &st, 0) < 0 && errno == EINTR) {}
+                }
+                k_os_proc_close(pid_w);
+            }
         }
 
         /* k_net_socket_cloexec fallback & k_net_cancel_pipe_init fallback & k_os_threads Linux fallback */
@@ -3515,33 +3554,51 @@ static void test_runtime_v070_cov(void) {
         k_task *exp = &b;
         chk(!k_task_atomic_cas_ptr(&slot, &exp, &b) && exp == &a, "win cas fail");
 
-        /* k_fault_filter committed CAS retry (runtime_impl.h:467-468) */
-        if (k_nregions > 0) {
-            k_region *r = &k_regions[k_nregions - 1];
-            uint8_t *orig_c = r->committed;
-            if (r->base + k_page_size * 2 <= r->base + r->usable) {
-                r->committed = r->base;
-                EXCEPTION_RECORD er;
-                memset(&er, 0, sizeof er);
-                er.ExceptionCode = STATUS_ACCESS_VIOLATION;
-                er.NumberParameters = 2;
-                er.ExceptionInformation[0] = 1;
-                er.ExceptionInformation[1] = (ULONG_PTR)(r->base + k_page_size);
-                EXCEPTION_POINTERS ep = { &er, NULL };
-                k_rt_fi_tag = "rt.impl.veh_cas_retry_diff";
-                chk(k_fault_filter(&ep) == EXCEPTION_CONTINUE_EXECUTION, "veh cas retry");
-                k_rt_fi_tag = NULL;
-                if (orig_c > r->committed) r->committed = orig_c;
+        /* k_fault_filter committed CAS retry (runtime_impl.h:468-469) */
+        {
+            static char *veh_av[] = { "runtime_unit_test" };
+            k_rt_start(1, veh_av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+            k_stack veh_s;
+            (void)k_reserve_region(&veh_s);
+            if (k_nregions > 0) {
+                k_region *r = &k_regions[k_nregions - 1];
+                uint8_t *orig_c = r->committed;
+                if (r->base + k_page_size * 2 <= r->base + r->usable) {
+                    r->committed = r->base;
+                    EXCEPTION_RECORD er;
+                    memset(&er, 0, sizeof er);
+                    er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+                    er.NumberParameters = 2;
+                    er.ExceptionInformation[0] = 1;
+                    er.ExceptionInformation[1] = (ULONG_PTR)(r->base + k_page_size);
+                    EXCEPTION_POINTERS ep = { &er, NULL };
+                    k_rt_fi_tag = "rt.impl.veh_cas_retry_diff";
+                    chk(k_fault_filter(&ep) == EXCEPTION_CONTINUE_EXECUTION, "veh cas retry");
+                    k_rt_fi_tag = NULL;
+                    if (orig_c > r->committed) r->committed = orig_c;
+                }
             }
+            k_rt_stop();
         }
 
         /* k_os_spawn_raw utf8 convert fail + k_os_arg fallback + win_cancel_ev race */
         k_rt_fi_tag = "rt.os.win_arg_utf8";
-        chk(k_os_spawn(sl_of("cmd\0"), sl_of(""), sl_of(""), 100) == -1, "win arg utf8 fail");
+        chk(k_os_spawn((sl_u8){ (uint8_t *)"cmd\0", 4 }, sl_of(""), sl_of(""), 100) == -1, "win arg utf8 fail");
         TestBuf ab;
         k_rref ar = tb_reset(&ab);
-        k_rt_fi_tag = "rt.os.win_arg_fallback";
-        k_os_arg(0, ar);
+        {
+            static char *fake_av[] = { "prog" };
+            int saved_ac = k_argc;
+            char **saved_av = k_argv;
+            k_argc = 1;
+            k_argv = fake_av;
+            k_os_arg(0, ar);
+            k_rt_fi_tag = "rt.os.win_arg_fallback";
+            k_os_arg(0, ar);
+            k_rt_fi_tag = NULL;
+            k_argc = saved_ac;
+            k_argv = saved_av;
+        }
         k_win_ensure_cancel_ev();
         k_rt_fi_tag = "rt.os.win_cancel_ev_race";
         k_win_ensure_cancel_ev();
@@ -3626,16 +3683,21 @@ static void test_runtime_v070_cov(void) {
                     if (drain_a > 0) k_net_close(drain_a);
                 }
 
-                /* accept worker without ioctlsocket_fn on closed listener -> error break */
+                /* accept worker without ioctlsocket_fn hitting accept error -> werr + res=-1 break (8017, 8024, 8025) */
+                int64_t c_err = k_net_connect_tcp(sl_of("127.0.0.1"), lp, 2000);
                 k_ws_ioctlsocket_fn saved_ioctl = g_ws.ioctlsocket_fn;
                 g_ws.ioctlsocket_fn = NULL;
-                uint64_t a2 = k_net_accept_task_open(lh, 500);
-                k_net_close(lh);
+                k_rt_fi_tag = "rt.os.win_accept_err";
+                uint64_t a2 = k_net_accept_task_open(lh, 2000);
                 k_os_foreign_task *aft2 = (k_os_foreign_task *)(uintptr_t)a2;
                 int64_t ares2 = 0;
                 for (int i = 0; i < 200 && aft2->poll(aft2->frame, &ares2) == K_OS_POLL_PENDING; i++) Sleep(2);
+                k_rt_fi_tag = NULL;
+                chk(ares2 == -1, "win accept_err");
                 aft2->finish(aft2->frame, K_TASK_SUCCEEDED, true);
                 g_ws.ioctlsocket_fn = saved_ioctl;
+                if (c_err > 0) k_net_close(c_err);
+                k_net_close(lh);
             }
 
             /* sendto without getaddrinfo_fn */

@@ -741,7 +741,7 @@ K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to) {
     k_os_char f[K_OS_PATH_MAX], t[K_OS_PATH_MAX];
     if (k_os_native(from, f) < 0 || k_os_native(to, t) < 0) return 0;
 #ifdef _WIN32
-    return k_os_replace(f, t);
+    return (uint8_t)k_os_replace(f, t);
 #else
     if (rename(f, t) != 0) return 0;
     k_os_sync_dir(t);
@@ -1222,7 +1222,7 @@ K_API uint8_t k_os_resource_dir(k_rref out) {
     int n = k_os_resource_native(path);
     if (!n) return 0;
 #ifdef _WIN32
-    return k_os_append_wide(out, path, n);
+    return (uint8_t)k_os_append_wide(out, path, n);
 #else
     k_bld_append(out, path, (int64_t)n);
     return 1;
@@ -4747,7 +4747,7 @@ K_API int32_t k_os_proc_wait(int64_t id) {
         int status = 0;
         pid_t r;
         do {
-            r = waitpid(p->pid, &status, 0);
+            r = k_rt_fi("rt.os.waitpid_err") ? (errno = ECHILD, -1) : waitpid(p->pid, &status, 0);
         } while (r < 0 && errno == EINTR);
         if (r == p->pid) {
             p->status = WIFEXITED(status) ? WEXITSTATUS(status)
@@ -8012,7 +8012,8 @@ static DWORD WINAPI k_win_net_accept_worker(LPVOID arg) {
                     g_ws.ioctlsocket_fn(ls, K_WSA_FIONBIO, &nb);
                     k_win_spin_unlock(&g_win_net_lock);
                 } else {
-                    cs = g_ws.accept_fn(ls, NULL, NULL);
+                    cs = k_rt_fi("rt.os.win_accept_err") ? (k_ws_socket)~(uintptr_t)0
+                       : g_ws.accept_fn(ls, NULL, NULL);
                     if (cs == (k_ws_socket)~(uintptr_t)0 && g_ws.getlasterror_fn)
                         werr = g_ws.getlasterror_fn();
                 }

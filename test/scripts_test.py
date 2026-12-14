@@ -1206,9 +1206,13 @@ class TestToolchain(unittest.TestCase):
                 ok, _ = cc_msvc.compile_shared([c1], tpath / "a.dll", includes=[tpath])
                 self.assertTrue(ok)
 
-            # _first_line OSError, _version_of, _toolset_name, _is_real_gcc
+            # _first_line OSError + normal stdout/stderr/empty, _version_of, _toolset_name, _is_real_gcc
             with mock.patch.object(subprocess, "run", side_effect=OSError("missing")):
                 self.assertEqual(mod._first_line(["no_such"]), "")
+            self.assertEqual(mod._first_line([sys.executable, "-c", "print('  ok  ')"]), "ok")
+            self.assertEqual(mod._first_line([sys.executable, "-c", "import sys; sys.stderr.write('err\\n')"],
+                                             stderr_too=True), "err")
+            self.assertEqual(mod._first_line([sys.executable, "-c", ""]), "")
             self.assertEqual(mod._version_of("clang version 17.0.1"), "17.0.1")
             self.assertEqual(mod._version_of("gcc 13.2"), "13.2")
             self.assertEqual(mod._version_of(""), "unknown")

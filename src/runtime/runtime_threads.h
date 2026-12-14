@@ -331,6 +331,7 @@ static void *k_thread_main(void *p)
     k_current_thread_id = t->id;
     int aborted = 0;
     k_contained contain;
+    memset(&contain, 0, sizeof contain);
     if (t->contained) aborted = k_run_contained(t, &contain);
     else t->run(t->entry, t->args);
     t->release();

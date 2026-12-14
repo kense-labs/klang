@@ -18,6 +18,17 @@
 #endif
 #ifdef _MSC_VER
 #include <crtdbg.h>
+# if defined(__MSVC_RUNTIME_CHECKS)
+#  include <rtcapi.h>
+static int k_msvc_rtc_report(int errtype, const char *file, int line,
+                             const char *module, const char *fmt, ...) {
+    (void)module; (void)fmt;
+    fprintf(stderr, "k: MSVC RTC failure type=%d at %s:%d\n",
+            errtype, file ? file : "?", line);
+    fflush(stderr);
+    return 1;
+}
+# endif
 #endif
 
 typedef struct {
@@ -49,6 +60,9 @@ int main(int argc, char **argv) {
     _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
     _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
     _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+# if defined(__MSVC_RUNTIME_CHECKS)
+    _RTC_SetErrorFunc(k_msvc_rtc_report);
+# endif
 #endif
     k_host_set_argv0(argc > 0 && argv[0] ? argv[0] : "k");
 

@@ -52,3 +52,9 @@ def check_jit_runtime(exe, base):
                 expected_root = path.parent.as_posix() + "/"
                 if "after 1000 9" not in result.stdout or expected_root not in result.stdout:
                     raise RuntimeError(f"incorrect runtime output/resource root:\n{text}")
+        # Exercise hosted JIT abort OOM fallback (k_fail -> k_jit_on_error) under coverage builds.
+        oom_env = dict(env, K_RT_FAULT_INJECT="rt.impl.abort_oom")
+        oom_res = subprocess.run([str(exe), "--jit", str(programs[1])], cwd=root, env=oom_env,
+                                 capture_output=True, text=True, timeout=60)
+        if oom_res.returncode != 1 or "hosted failure" not in oom_res.stderr:
+            raise RuntimeError(f"incorrect abort OOM diagnostics:\n{oom_res.stdout + oom_res.stderr}")

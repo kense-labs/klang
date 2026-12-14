@@ -324,7 +324,7 @@ static void test_host_primitives_and_update(const char *tmp) {
     require_ok(klang_sh_buildcache_parse_headers(csl("k: a$$b.h\n")) != 0, "parse_headers $$");
     k_host_clear_out();
     require_ok(klang_sh_buildcache_parse_headers(csl("k: a$x.h\n")) == 0, "parse_headers bad $");
-    const char bad_kind[3] = { (char)0x99, 'x', '\0' };
+    const char bad_kind[3] = { (char)(int8_t)-103, 'x', '\0' };
     k_host_clear_out();
     require_ok(klang_sh_buildcache_parse_link_inputs(nsl(bad_kind, 3)) == 0, "parse_link_inputs bad kind");
 
