@@ -9,6 +9,8 @@
 - [collections](#collections)
 - [collections.bloom](#collectionsbloom)
 - [collections.trie](#collectionstrie)
+- [collections.ringbuf](#collectionsringbuf)
+- [collections.graph](#collectionsgraph)
 - [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
@@ -24,6 +26,7 @@
 - [metrics](#metrics)
 - [term](#term)
 - [time](#time)
+- [time.duration](#timeduration)
 - [rate](#rate)
 - [net](#net)
 - [net.ip](#netip)
@@ -50,6 +53,8 @@
 - [encoding.yaml](#encodingyaml)
 - [encoding.asn1](#encodingasn1)
 - [encoding.ulid](#encodingulid)
+- [encoding.base58](#encodingbase58)
+- [encoding.leb128](#encodingleb128)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
@@ -57,6 +62,8 @@
 - [crypto.blake2b](#cryptoblake2b)
 - [crypto.ed25519](#cryptoed25519)
 - [crypto.argon2](#cryptoargon2)
+- [crypto.x25519](#cryptox25519)
+- [crypto.hkdf](#cryptohkdf)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
@@ -81,6 +88,7 @@
 - [text.markdown](#textmarkdown)
 - [text.shell](#textshell)
 - [text.table](#texttable)
+- [text.case](#textcase)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -90,9 +98,9 @@
 
 </details>
 
-The standard library has eighty-five modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has ninety-three modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `collections.ringbuf`, `collections.graph`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `time.duration`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `encoding.base58`, `encoding.leb128`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `crypto.x25519`, `crypto.hkdf`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `text.case`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -4131,3 +4139,51 @@ Arena-backed byte-key Prefix Tree (`import collections.trie;`, namespace `trie`)
 UTF-8-aware CLI table formatter (`import text.table;`, namespace `table`):
 
 - `add_column` (`ALIGN_LEFT` / `ALIGN_RIGHT`), `add_cell`, and `render` supporting `STYLE_ASCII`, `STYLE_UNICODE` box-drawing, and `STYLE_MARKDOWN`.
+
+## crypto.x25519
+
+RFC 7748 X25519 Elliptic Curve Diffie-Hellman (`import crypto.x25519;`, namespace `x25519`):
+
+- Constant-time Montgomery ladder over `GF(2^255 - 19)`: `public_key(priv32, pub32)`, `scalar_mult_raw`, and `scalar_mult(priv32, peer_pub32, shared32)` (rejecting all-zero low-order shared secrets in constant time).
+
+## crypto.hkdf
+
+RFC 5869 HMAC-based Extract-and-Expand KDF (`import crypto.hkdf;`, namespace `hkdf`):
+
+- `extract_sha256` / `expand_sha256` / `derive_sha256` and `extract_sha512` / `expand_sha512` / `derive_sha512`.
+
+## encoding.base58
+
+Bitcoin / IPFS / Solana Base58 and Base58Check codec (`import encoding.base58;`, namespace `base58`):
+
+- `encode` / `decode` (preserving leading zero bytes as `'1'`) and double-SHA-256 4-byte checksummed `encode_check` / `decode_check`.
+
+## encoding.leb128
+
+Unsigned/Signed LEB128 and ZigZag binary integer codec (`import encoding.leb128;`, namespace `leb128`):
+
+- `encode_u64` / `decode_u64`, `encode_i64` / `decode_i64`, `zigzag_encode` / `zigzag_decode`, and `encode_zigzag` / `decode_zigzag` with strict 10th-byte overflow rejection.
+
+## collections.ringbuf
+
+Fixed-capacity circular byte ring buffer (`import collections.ringbuf;`, namespace `ringbuf`):
+
+- `init`, `write`, `write_overwrite`, `peek`, `skip`, `read`, `len`, `free_space`, `capacity`, `is_empty`, `is_full`, and `clear`.
+
+## collections.graph
+
+Arena-backed directed weighted graph algorithms (`import collections.graph;`, namespace `graph`):
+
+- `init`, `add_node`, `add_edge`, `bfs_shortest_path`, `dijkstra` (backed by `heap.PriorityQueue`, rejecting negative weights), Kahn `topo_sort`, and `has_cycle`.
+
+## time.duration
+
+Go-style and ISO-8601 duration parser and formatter (`import time.duration;`, namespace `duration`):
+
+- `parse` (`1h30m45s`, `1.5s`, `250ms`, `500us`/`500µs`, `2d4h`, `-15m`, `P1DT2H3M4.05S`, overflow-safe `i64` nanoseconds), `format`, and `format_iso8601`.
+
+## text.case
+
+Acronym-aware identifier case converter (`import text.case;`, namespace `text_case`):
+
+- `to_snake`, `to_screaming_snake`, `to_kebab`, `to_camel`, `to_pascal`, and `to_title`.

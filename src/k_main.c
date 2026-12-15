@@ -20,11 +20,18 @@
 #include <crtdbg.h>
 # if defined(__MSVC_RUNTIME_CHECKS)
 #  include <rtcapi.h>
+#  include <stdarg.h>
 static int k_msvc_rtc_report(int errtype, const char *file, int line,
                              const char *module, const char *fmt, ...) {
-    (void)module; (void)fmt;
-    fprintf(stderr, "k: MSVC RTC failure type=%d at %s:%d\n",
-            errtype, file ? file : "?", line);
+    fprintf(stderr, "k: MSVC RTC failure type=%d at %s:%d (%s): ",
+            errtype, file ? file : "?", line, module ? module : "?");
+    if (fmt) {
+        va_list ap;
+        va_start(ap, fmt);
+        vfprintf(stderr, fmt, ap);
+        va_end(ap);
+    }
+    fputc('\n', stderr);
     fflush(stderr);
     return 1;
 }
