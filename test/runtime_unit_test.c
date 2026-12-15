@@ -4469,8 +4469,16 @@ static void test_runtime_v081_native_caps(void) {
         int32_t lk = 0, lm = 0; int64_t ls = 0, lmt = 0;
         chk(k_os_lstat(sl_of("."), &lk, &lm, &ls, &lmt) == 1 && lk == 2, "v082 lstat dir");
         chk(k_os_lstat(sl_of("/nonexistent_k_lstat_xyz"), &lk, &lm, &ls, &lmt) == 0, "v082 lstat fail");
-        tb_reset(&tb); chk(k_os_read_dir_typed(sl_of("."), r) == 1, "v082 read_dir_typed");
-        tb_reset(&tb); chk(k_os_read_dir_typed(sl_of("/nonexistent_k_dir_xyz"), r) == 0, "v082 read_dir_typed fail");
+        /* Use a dedicated heap buffer (not 512-byte TestBuf) so large build dirs cannot overflow */
+        uint8_t *dir_buf = (uint8_t *)malloc(262144);
+        chk(dir_buf != NULL, "v082 dir_buf alloc");
+        k_rhdr dhdr = { dir_buf, 0 };
+        k_stack dstk = { dir_buf };
+        k_rref dr = { &dhdr, &dstk };
+        chk(k_os_read_dir_typed(sl_of("."), dr) == 1 && dhdr.len < 262144, "v082 read_dir_typed");
+        dhdr.len = 0; dstk.top = dir_buf;
+        chk(k_os_read_dir_typed(sl_of("/nonexistent_k_dir_xyz"), dr) == 0, "v082 read_dir_typed fail");
+        free(dir_buf);
         uint64_t su = 0;
         (void)k_os_sysctl_u64(sl_of("hw.ncpu"), &su);
         tb_reset(&tb); (void)k_os_sysctl_str(sl_of("kern.ostype"), r);
