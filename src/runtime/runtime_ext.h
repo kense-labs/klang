@@ -739,3 +739,50 @@ K_API void k_net_cancelable_interrupt(uint64_t cr, uint64_t raw);
 K_API int32_t k_net_cancelable_read(uint64_t cr, uint64_t raw, uint64_t dst, int32_t cap, int32_t *out_err);
 K_API void k_net_cancelable_free(uint64_t cr);
 K_API int32_t k_net_raw_errno(int32_t kind);
+/* Hardware-accelerated SHA-256 block compression (stdlib/crypto.k). */
+K_API void k_crypto_sha256_blocks(sl_u8 state32, sl_u8 data);
+/* Native RFC 1951 / RFC 1952 Gzip / Deflate (stdlib/compress/gzip.k). */
+K_API uint8_t k_gzip_compress(sl_u8 src, int32_t level, k_rref out);
+K_API int64_t k_gzip_decompress(sl_u8 src, int64_t max_output, k_rref out);
+/* Thread-safe atomics & wakeable cancellation tokens (stdlib/sync.k). */
+K_API uint64_t k_sync_atomic_new(int64_t init);
+K_API int64_t k_sync_atomic_load(uint64_t h);
+K_API void k_sync_atomic_store(uint64_t h, int64_t v);
+K_API int64_t k_sync_atomic_fetch_add(uint64_t h, int64_t delta);
+K_API uint8_t k_sync_atomic_cas(uint64_t h, int64_t expected, int64_t desired);
+K_API void k_sync_atomic_free(uint64_t h);
+K_API uint64_t k_sync_cancel_new(void);
+K_API uint64_t k_sync_cancel_clone(uint64_t tok);
+K_API void k_sync_cancel_trigger(uint64_t tok);
+K_API uint8_t k_sync_cancel_is_canceled(uint64_t tok);
+K_API void k_sync_cancel_mark_done(uint64_t tok);
+K_API uint8_t k_sync_cancel_wait_done(uint64_t tok, int64_t timeout_ms);
+K_API int64_t k_sync_cancel_poll_fd(uint64_t tok);
+K_API void k_sync_cancel_release(uint64_t tok);
+/* System facts, non-following lstat/read_dir & Apple GPU probe (stdlib/os.k, stdlib/sys.k). */
+K_API uint8_t k_os_uname_release(k_rref out);
+K_API int64_t k_os_cpu_count(void);
+K_API uint8_t k_os_cpu_brand(k_rref out);
+K_API int64_t k_os_mem_total_bytes(void);
+K_API int64_t k_os_mem_available_bytes(void);
+K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out);
+K_API uint8_t k_os_host_uuid(k_rref out);
+K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out);
+K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out);
+K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *out_val);
+K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out);
+K_API int64_t k_sys_apple_gpu_wired_limit_mb(void);
+/* DNS-first IP resolution, numeric-IP connect, multi-fd cancel poll, abortive close (stdlib/net.k). */
+K_API uint8_t k_net_resolve(sl_u8 host, k_rref out);
+K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64_t cancel_fd);
+K_API int32_t k_net_poll_multi(int64_t sock_h, int32_t events, int64_t cancel_h, int64_t peer_h, int32_t timeout_ms);
+K_API void k_net_close_abort(int64_t handle);
+/* Native TLS 1.2 / 1.3 client & server transport (stdlib/tls.k, stdlib/http/client.k). */
+K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_file, sl_u8 cert_file, sl_u8 key_file, uint8_t verify_peer);
+K_API uint64_t k_tls_server_open(int64_t sock_h, sl_u8 cert_file, sl_u8 key_file, sl_u8 client_ca_file, uint8_t require_client_cert);
+K_API int32_t k_tls_handshake_step(uint64_t h);
+K_API int64_t k_tls_read_some(uint64_t h, k_rref out, int64_t max);
+K_API int64_t k_tls_write_some(uint64_t h, sl_u8 data);
+K_API int32_t k_tls_pending(uint64_t h);
+K_API void k_tls_last_error(uint64_t h, k_rref out);
+K_API void k_tls_close(uint64_t h, uint8_t abortive);

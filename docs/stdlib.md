@@ -16,6 +16,8 @@
 - [term](#term)
 - [time](#time)
 - [net](#net)
+- [sync](#sync)
+- [sys](#sys)
 - [spsc](#spsc)
 - [mpmc](#mpmc)
 - [channel](#channel)
@@ -27,6 +29,8 @@
 - [hex](#hex)
 - [crypto](#crypto)
 - [tls](#tls)
+- [http.client](#httpclient)
+- [compress.gzip](#compressgzip)
 - [csv](#csv)
 - [json](#json)
 - [regex](#regex)
@@ -37,9 +41,9 @@
 
 </details>
 
-The standard library has thirty-one modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `term`, `time`, `net`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has thirty-six modules under `stdlib/`: `std`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `sys`, `term`, `time`, `net`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `hex`, `crypto`, `crypto.sha256`, `tls`, `http.client`, `compress.gzip`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -3736,3 +3740,32 @@ frame of input to the context, in order:
 `render` and `input_from_gfx` both work in the screen's pixels, so on a
 high-density display the ui has as many pixels as elsewhere, and so looks
 smaller, until the program sets a scale.
+
+## sync
+
+Thread-safe concurrency primitives (`import sync;`, namespace `sync`):
+
+- `AtomicI64` (`atomic_i64_new`, `atomic_i64_load`, `atomic_i64_store`, `atomic_i64_fetch_add`, `atomic_i64_cas`, `atomic_i64_free`) and `AtomicBool` (`atomic_bool_*`).
+- `Mutex` (`mutex_new`, `mutex_lock`, `mutex_unlock`, `mutex_free`).
+- `CancelToken` (`cancel_token_new`, `cancel_token_clone`, `cancel_token_cancel`, `cancel_token_is_canceled`, `cancel_token_mark_done`, `cancel_token_wait_done`, `cancel_token_poll_fd`, `cancel_token_release`) — refcounted cross-thread cancellation with a pollable wake fd on POSIX for immediate I/O interruption.
+
+## sys
+
+Platform hardware probes (`import sys;`, namespace `sys`):
+
+- `sys::apple_gpu_wired_limit_mb() -> i64`: lazily probes macOS `IOKit` `IOAccelerator` and `iogpu.wired_limit_mb` without linking `IOKit`; returns `-1` on non-Apple platforms or when unavailable.
+- Host-fact and non-following filesystem helpers live in `os`: `os::uname_release`, `os::cpu_count`, `os::cpu_brand`, `os::mem_total_bytes`, `os::mem_available_bytes`, `os::disk_stats`, `os::host_uuid`, `os::lstat`, `os::read_dir`, `os::sysctl_u64`, `os::sysctl_str`; monotonic/wall nanosecond clocks live in `time::monotonic_ns` and `time::wall_ns`; streaming hardware-accelerated SHA-256 is also exposed via `import crypto.sha256;` (`sha256::init`, `update`, `final`, `digest`, `hex_digest`).
+
+## http.client
+
+Bounded sync and non-blocking cancellable HTTP/HTTPS client (`import http.client;`, namespace `http_client`), built over `net` (`resolve`, `connect_ip`, `poll_multi`, `close_abort`) and `tls::Conn` (native TLS 1.2/1.3 with system roots, `SSL_CERT_FILE`, SNI, hostname/IP SAN verification, and mTLS):
+
+- `request(req, resp)` / `request_checked<OnConnectIp>(req, resp) { ip => ... }`: custom method, headers, body, connect/total timeouts, hard `max_response_bytes` cap, `Range` / `Content-Range`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (`CONNECT` tunnel), and per-hop IP verification across redirects to prevent SSRF and DNS rebinding.
+- `stream_start(req, tok, peer_fd)`, `stream_read(s, dst, timeout_ms)`, `stream_status(s)`, `stream_close(s, abortive)`: non-blocking SSE/streaming reads interruptible within milliseconds via `sync::CancelToken` or `peer_fd` disconnect with abortive TCP RST (`SO_LINGER`).
+
+## compress.gzip
+
+Native RFC 1951/1952 Gzip & Deflate (`import compress.gzip;`, namespace `gzip`, zero `-lz` dependency):
+
+- `gzip::compress(src: const u8[:], level: i32, out: u8[>..]&) -> bool`
+- `gzip::decompress(src: const u8[:], max_output: i64, out: u8[>..]&) -> i64` — enforces the `max_output` decompression-bomb cap, validates CRC32/ISIZE, and rejects trailing unconsumed bytes.

@@ -26,6 +26,8 @@
 #include <termios.h>
 #include <sys/ioctl.h>
 #include <signal.h>
+#include <sys/utsname.h>
+#include <sys/statvfs.h>
 #endif
 #include <limits.h>
 #include <sys/stat.h>
@@ -33,6 +35,9 @@
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <sys/event.h>
+#include <sys/sysctl.h>
+#include <mach/mach.h>
+#include <mach/mach_host.h>
 #endif
 #if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #include <sys/event.h>
@@ -45,6 +50,9 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/syscall.h>
+#if defined(__aarch64__)
+#include <sys/auxv.h>
+#endif
 #endif
 #ifndef __wasi__
 static int k_posix_pipe_cloexec(int p[2], int nonblock) {
@@ -12002,3 +12010,2246 @@ K_API uint8_t k_crypto_ghash_hw(sl_u8 x16, sl_u8 h16, sl_u8 data) {
 #endif
     return 0;
 }
+
+#if !defined(__TINYC__) && !defined(__wasi__)
+#if defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) || defined(__APPLE__))
+#include <arm_neon.h>
+#endif
+#if defined(__x86_64__) && !defined(_WIN32) && (defined(__clang__) || defined(__GNUC__))
+#include <immintrin.h>
+#include <cpuid.h>
+#endif
+#endif
+
+/* ============================================================================
+   Hardware-Accelerated SHA-256 Block Compression (FIPS 180-4)
+   ============================================================================ */
+
+static const uint32_t k_sha256_k[64] = {
+    0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+    0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+    0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+    0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+    0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+    0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+    0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+    0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+};
+
+static inline uint32_t k_sha256_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+static inline void k_sha256_put_be32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);  p[3] = (uint8_t)v;
+}
+static inline uint32_t k_sha256_rotr(uint32_t x, unsigned n) { return (x >> n) | (x << (32u - n)); }
+
+static inline void k_sha256_blocks_scalar(uint32_t h[8], const uint8_t *p, size_t nblocks) {
+    for (size_t blk = 0; blk < nblocks; blk++, p += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; i++) w[i] = k_sha256_be32(p + i * 4);
+        for (int i = 16; i < 64; i++) {
+            uint32_t s0 = k_sha256_rotr(w[i - 15], 7) ^ k_sha256_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            uint32_t s1 = k_sha256_rotr(w[i - 2], 17) ^ k_sha256_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; i++) {
+            uint32_t s1 = k_sha256_rotr(e, 6) ^ k_sha256_rotr(e, 11) ^ k_sha256_rotr(e, 25);
+            uint32_t ch = (e & f) ^ ((~e) & g);
+            uint32_t t1 = hh + s1 + ch + k_sha256_k[i] + w[i];
+            uint32_t s0 = k_sha256_rotr(a, 2) ^ k_sha256_rotr(a, 13) ^ k_sha256_rotr(a, 22);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = s0 + maj;
+            hh = g; g = f; f = e; e = d + t1;
+            d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+}
+
+#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) || defined(__APPLE__))
+static void k_sha256_blocks_arm64(uint32_t h[8], const uint8_t *p, size_t nblocks) {
+    uint32x4_t s0 = vld1q_u32(h);
+    uint32x4_t s1 = vld1q_u32(h + 4);
+    for (size_t blk = 0; blk < nblocks; blk++, p += 64) {
+        uint32x4_t abcd = s0;
+        uint32x4_t efgh = s1;
+        uint32x4_t m0 = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 0)));
+        uint32x4_t m1 = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16)));
+        uint32x4_t m2 = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 32)));
+        uint32x4_t m3 = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 48)));
+        uint32x4_t tmp, wk;
+#define K_SHA256_ARM_ROUND(idx, msg) \
+        do { wk = vaddq_u32((msg), vld1q_u32(k_sha256_k + (idx))); \
+             tmp = abcd; abcd = vsha256hq_u32(abcd, efgh, wk); \
+             efgh = vsha256h2q_u32(efgh, tmp, wk); } while (0)
+#define K_SHA256_ARM_SCHED(a, b, c, d) \
+        do { (a) = vsha256su1q_u32(vsha256su0q_u32((a), (b)), (c), (d)); } while (0)
+        K_SHA256_ARM_ROUND(0, m0);  K_SHA256_ARM_SCHED(m0, m1, m2, m3);
+        K_SHA256_ARM_ROUND(4, m1);  K_SHA256_ARM_SCHED(m1, m2, m3, m0);
+        K_SHA256_ARM_ROUND(8, m2);  K_SHA256_ARM_SCHED(m2, m3, m0, m1);
+        K_SHA256_ARM_ROUND(12, m3); K_SHA256_ARM_SCHED(m3, m0, m1, m2);
+        K_SHA256_ARM_ROUND(16, m0); K_SHA256_ARM_SCHED(m0, m1, m2, m3);
+        K_SHA256_ARM_ROUND(20, m1); K_SHA256_ARM_SCHED(m1, m2, m3, m0);
+        K_SHA256_ARM_ROUND(24, m2); K_SHA256_ARM_SCHED(m2, m3, m0, m1);
+        K_SHA256_ARM_ROUND(28, m3); K_SHA256_ARM_SCHED(m3, m0, m1, m2);
+        K_SHA256_ARM_ROUND(32, m0); K_SHA256_ARM_SCHED(m0, m1, m2, m3);
+        K_SHA256_ARM_ROUND(36, m1); K_SHA256_ARM_SCHED(m1, m2, m3, m0);
+        K_SHA256_ARM_ROUND(40, m2); K_SHA256_ARM_SCHED(m2, m3, m0, m1);
+        K_SHA256_ARM_ROUND(44, m3); K_SHA256_ARM_SCHED(m3, m0, m1, m2);
+        K_SHA256_ARM_ROUND(48, m0);
+        K_SHA256_ARM_ROUND(52, m1);
+        K_SHA256_ARM_ROUND(56, m2);
+        K_SHA256_ARM_ROUND(60, m3);
+#undef K_SHA256_ARM_ROUND
+#undef K_SHA256_ARM_SCHED
+        s0 = vaddq_u32(s0, abcd);
+        s1 = vaddq_u32(s1, efgh);
+    }
+    vst1q_u32(h, s0);
+    vst1q_u32(h + 4, s1);
+}
+#endif
+
+#if !defined(__TINYC__) && !defined(__wasi__) && defined(__x86_64__) && !defined(_WIN32) && (defined(__clang__) || defined(__GNUC__))
+static int k_sha256_has_shani(void) {
+    static int cached = -1;
+    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (v >= 0) return v;
+    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+    int res = 0;
+    if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) &&
+        (ecx & (1u << 9)) && (ecx & (1u << 19)) &&
+        __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) &&
+        (ebx & (1u << 29))) {
+        res = 1;
+    }
+    __atomic_store_n(&cached, res, __ATOMIC_RELAXED);
+    return res;
+}
+__attribute__((target("sha,sse4.1,ssse3")))
+static void k_sha256_blocks_x86_shani(uint32_t h[8], const uint8_t *p, size_t nblocks) {
+    __m128i tmp = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i *)h), 0xB1);
+    __m128i s1 = _mm_shuffle_epi32(_mm_loadu_si128((const __m128i *)(h + 4)), 0x1B);
+    __m128i s0 = _mm_alignr_epi8(tmp, s1, 8);
+    s1 = _mm_blend_epi16(s1, tmp, 0xF0);
+    const __m128i shuf = _mm_set_epi64x(0x0c0d0e0f08090a0bULL, 0x0405060700010203ULL);
+    for (size_t blk = 0; blk < nblocks; blk++, p += 64) {
+        __m128i abef = s0, cdgh = s1;
+        __m128i m0 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 0)), shuf);
+        __m128i m1 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 16)), shuf);
+        __m128i m2 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 32)), shuf);
+        __m128i m3 = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(p + 48)), shuf);
+        __m128i msg;
+#define K_SHA256_X86_R4(idx, m) do { \
+        msg = _mm_add_epi32((m), _mm_loadu_si128((const __m128i *)(k_sha256_k + (idx)))); \
+        cdgh = _mm_sha256rnds2_epu32(cdgh, abef, msg); \
+        msg = _mm_shuffle_epi32(msg, 0x0E); \
+        abef = _mm_sha256rnds2_epu32(abef, cdgh, msg); } while (0)
+#define K_SHA256_X86_S(a, b, c, d) do { \
+        (a) = _mm_sha256msg1_epu32((a), (b)); \
+        (a) = _mm_add_epi32((a), _mm_alignr_epi8((d), (c), 4)); \
+        (a) = _mm_sha256msg2_epu32((a), (d)); } while (0)
+        K_SHA256_X86_R4(0, m0);  K_SHA256_X86_S(m0, m1, m2, m3);
+        K_SHA256_X86_R4(4, m1);  K_SHA256_X86_S(m1, m2, m3, m0);
+        K_SHA256_X86_R4(8, m2);  K_SHA256_X86_S(m2, m3, m0, m1);
+        K_SHA256_X86_R4(12, m3); K_SHA256_X86_S(m3, m0, m1, m2);
+        K_SHA256_X86_R4(16, m0); K_SHA256_X86_S(m0, m1, m2, m3);
+        K_SHA256_X86_R4(20, m1); K_SHA256_X86_S(m1, m2, m3, m0);
+        K_SHA256_X86_R4(24, m2); K_SHA256_X86_S(m2, m3, m0, m1);
+        K_SHA256_X86_R4(28, m3); K_SHA256_X86_S(m3, m0, m1, m2);
+        K_SHA256_X86_R4(32, m0); K_SHA256_X86_S(m0, m1, m2, m3);
+        K_SHA256_X86_R4(36, m1); K_SHA256_X86_S(m1, m2, m3, m0);
+        K_SHA256_X86_R4(40, m2); K_SHA256_X86_S(m2, m3, m0, m1);
+        K_SHA256_X86_R4(44, m3); K_SHA256_X86_S(m3, m0, m1, m2);
+        K_SHA256_X86_R4(48, m0);
+        K_SHA256_X86_R4(52, m1);
+        K_SHA256_X86_R4(56, m2);
+        K_SHA256_X86_R4(60, m3);
+#undef K_SHA256_X86_R4
+#undef K_SHA256_X86_S
+        s0 = _mm_add_epi32(s0, abef);
+        s1 = _mm_add_epi32(s1, cdgh);
+    }
+    tmp = _mm_shuffle_epi32(s0, 0x1B);
+    s1 = _mm_shuffle_epi32(s1, 0xB1);
+    s0 = _mm_blend_epi16(tmp, s1, 0xF0);
+    s1 = _mm_alignr_epi8(s1, tmp, 8);
+    _mm_storeu_si128((__m128i *)h, s0);
+    _mm_storeu_si128((__m128i *)(h + 4), s1);
+}
+#endif
+
+K_API void k_crypto_sha256_blocks(sl_u8 state32, sl_u8 data) {
+    if (state32.len < 32 || data.len < 64) return;
+    size_t nblocks = (size_t)data.len / 64;
+    uint32_t h[8];
+    for (int i = 0; i < 8; i++) h[i] = k_sha256_be32(state32.data + i * 4);
+#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) || defined(__APPLE__))
+#ifdef __linux__
+    static int arm_sha2 = -1;
+    int has_sha2 = __atomic_load_n(&arm_sha2, __ATOMIC_RELAXED);
+    if (has_sha2 < 0) {
+        has_sha2 = (getauxval(AT_HWCAP) & (1UL << 6)) ? 1 : 0;
+        __atomic_store_n(&arm_sha2, has_sha2, __ATOMIC_RELAXED);
+    }
+    if (has_sha2) k_sha256_blocks_arm64(h, data.data, nblocks);
+    else k_sha256_blocks_scalar(h, data.data, nblocks);
+#else
+    k_sha256_blocks_arm64(h, data.data, nblocks);
+#endif
+#elif !defined(__TINYC__) && !defined(__wasi__) && defined(__x86_64__) && !defined(_WIN32) && (defined(__clang__) || defined(__GNUC__))
+    if (k_sha256_has_shani()) k_sha256_blocks_x86_shani(h, data.data, nblocks);
+    else k_sha256_blocks_scalar(h, data.data, nblocks);
+#else
+    k_sha256_blocks_scalar(h, data.data, nblocks);
+#endif
+    for (int i = 0; i < 8; i++) k_sha256_put_be32(state32.data + i * 4, h[i]);
+}
+
+/* ============================================================================
+   Native RFC 1951 / RFC 1952 Gzip & Deflate (zero external zlib dependency)
+   ============================================================================ */
+
+static uint32_t k_gz_crc_tbl[8][256];
+static void k_gz_crc_init_once(void) {
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = i;
+        for (int j = 0; j < 8; j++) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+        k_gz_crc_tbl[0][i] = c;
+    }
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = k_gz_crc_tbl[0][i];
+        for (int t = 1; t < 8; t++) {
+            c = k_gz_crc_tbl[0][c & 0xFFu] ^ (c >> 8);
+            k_gz_crc_tbl[t][i] = c;
+        }
+    }
+}
+static void k_gz_crc_init(void) {
+#if !defined(_WIN32) && !defined(__wasi__)
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, k_gz_crc_init_once);
+#elif defined(_WIN32)
+    static volatile LONG ready = 0;
+    static volatile LONG lock = 0;
+    if (InterlockedCompareExchange(&ready, 0, 0)) return;
+    k_win_spin_lock(&lock);
+    if (!ready) {
+        k_gz_crc_init_once();
+        InterlockedExchange(&ready, 1);
+    }
+    k_win_spin_unlock(&lock);
+#else
+    static int ready = 0;
+    if (!ready) { k_gz_crc_init_once(); ready = 1; }
+#endif
+}
+
+static uint32_t k_gz_crc32(const uint8_t *p, size_t len) {
+    k_gz_crc_init();
+    uint32_t c = 0xFFFFFFFFu;
+    size_t i = 0;
+#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && defined(__ARM_FEATURE_CRC32) && defined(__clang__)
+    while (i + 8 <= len) {
+        uint64_t v;
+        memcpy(&v, p + i, 8);
+        c = __builtin_arm_crc32d(c, v);
+        i += 8;
+    }
+    while (i < len) c = __builtin_arm_crc32b(c, p[i++]);
+#else
+    while (i + 8 <= len) {
+        uint32_t lo, hi;
+        memcpy(&lo, p + i, 4);
+        memcpy(&hi, p + i + 4, 4);
+        lo ^= c;
+        c = k_gz_crc_tbl[7][lo & 0xFFu] ^ k_gz_crc_tbl[6][(lo >> 8) & 0xFFu] ^
+            k_gz_crc_tbl[5][(lo >> 16) & 0xFFu] ^ k_gz_crc_tbl[4][lo >> 24] ^
+            k_gz_crc_tbl[3][hi & 0xFFu] ^ k_gz_crc_tbl[2][(hi >> 8) & 0xFFu] ^
+            k_gz_crc_tbl[1][(hi >> 16) & 0xFFu] ^ k_gz_crc_tbl[0][hi >> 24];
+        i += 8;
+    }
+    while (i < len) c = k_gz_crc_tbl[0][(c ^ p[i++]) & 0xFFu] ^ (c >> 8);
+#endif
+    return c ^ 0xFFFFFFFFu;
+}
+
+static const uint16_t k_gz_len_base[29] = {
+    3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258
+};
+static const uint8_t k_gz_len_extra[29] = {
+    0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
+};
+static const uint16_t k_gz_dist_base[30] = {
+    1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,
+    1025,1537,2049,3073,4097,6145,8193,12289,16385,24577
+};
+static const uint8_t k_gz_dist_extra[30] = {
+    0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
+};
+static const uint8_t k_gz_cl_order[19] = {
+    16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
+};
+
+/* ---- RFC 1951 / 1952 Inflate ---- */
+typedef struct {
+    uint16_t counts[16];
+    uint16_t syms[320];
+    uint16_t fast[512]; /* 9-bit fast table: (len<<10)|sym, or 0 for slow path */
+} k_gz_huff;
+
+static uint16_t k_gz_rev_bits(uint16_t v, int bits) {
+    uint16_t r = 0;
+    for (int i = 0; i < bits; i++) { r = (uint16_t)((r << 1) | (v & 1u)); v >>= 1; }
+    return r;
+}
+
+static int k_gz_huff_build(k_gz_huff *h, const uint8_t *lens, int nsyms) {
+    memset(h->counts, 0, sizeof h->counts);
+    memset(h->fast, 0, sizeof h->fast);
+    for (int i = 0; i < nsyms; i++) {
+        if (lens[i] > 15) return 0;
+        h->counts[lens[i]]++;
+    }
+    if (h->counts[0] == (uint16_t)nsyms) return 1; /* empty distance tree */
+    int left = 1;
+    for (int b = 1; b <= 15; b++) {
+        left <<= 1;
+        left -= h->counts[b];
+        if (left < 0) return 0; /* oversubscribed */
+    }
+    /* Incomplete tree is only valid if a single code of length 1 exists (e.g. distance tree). */
+    if (left > 0 && !(h->counts[1] == 1 && (nsyms - h->counts[0]) == 1)) return 0;
+    uint16_t offs[16];
+    offs[1] = 0;
+    for (int b = 1; b < 15; b++) offs[b + 1] = (uint16_t)(offs[b] + h->counts[b]);
+    for (int s = 0; s < nsyms; s++) {
+        if (lens[s] != 0) h->syms[offs[lens[s]]++] = (uint16_t)s;
+    }
+    uint16_t code = 0;
+    int idx = 0;
+    for (int b = 1; b <= 9; b++) {
+        for (int c = 0; c < h->counts[b]; c++) {
+            uint16_t sym = h->syms[idx++];
+            uint16_t rev = k_gz_rev_bits(code, b);
+            uint16_t entry = (uint16_t)((b << 10) | sym);
+            for (int fill = rev; fill < 512; fill += (1 << b)) h->fast[fill] = entry;
+            code++;
+        }
+        code <<= 1;
+    }
+    return 1;
+}
+
+typedef struct {
+    const uint8_t *src;
+    size_t len;
+    size_t pos;
+    uint64_t bb;
+    int bbits;
+} k_gz_br;
+
+static inline void k_gz_br_fill(k_gz_br *br) {
+    while (br->bbits <= 56 && br->pos < br->len) {
+        br->bb |= ((uint64_t)br->src[br->pos++]) << br->bbits;
+        br->bbits += 8;
+    }
+}
+static inline int k_gz_br_bits(k_gz_br *br, int n, uint32_t *out) {
+    if (n == 0) { *out = 0; return 1; }
+    if (br->bbits < n) k_gz_br_fill(br);
+    if (br->bbits < n) return 0;
+    *out = (uint32_t)(br->bb & ((1ULL << n) - 1ULL));
+    br->bb >>= n;
+    br->bbits -= n;
+    return 1;
+}
+static int k_gz_huff_dec(k_gz_br *br, const k_gz_huff *h, int *sym_out) {
+    if (br->bbits < 15) k_gz_br_fill(br);
+    if (br->bbits > 0) {
+        uint16_t e = h->fast[br->bb & 511u];
+        if (e != 0) {
+            int nb = e >> 10;
+            if (br->bbits >= nb) {
+                br->bb >>= nb;
+                br->bbits -= nb;
+                *sym_out = e & 0x3FFu;
+                return 1;
+            }
+        }
+    }
+    int code = 0, first = 0, idx = 0;
+    for (int b = 1; b <= 15; b++) {
+        uint32_t bit = 0;
+        if (!k_gz_br_bits(br, 1, &bit)) return 0;
+        code |= (int)bit;
+        int cnt = h->counts[b];
+        if (code - cnt < first) {
+            *sym_out = h->syms[idx + (code - first)];
+            return 1;
+        }
+        idx += cnt;
+        first = (first + cnt) << 1;
+        code <<= 1;
+    }
+    return 0;
+}
+
+K_API int64_t k_gzip_decompress(sl_u8 src, int64_t max_output, k_rref out) {
+    if (max_output < 0 || src.len < 18) return -1;
+    const uint8_t *p = src.data;
+    size_t slen = (size_t)src.len;
+    if (p[0] != 0x1F || p[1] != 0x8B || p[2] != 0x08) return -1;
+    uint8_t flg = p[3];
+    if (flg & 0xE0u) return -1; /* reserved RFC 1952 flags */
+    size_t pos = 10;
+    if (flg & 0x04u) { /* FEXTRA */
+        if (pos + 2 > slen) return -1;
+        uint16_t xlen = (uint16_t)(p[pos] | ((uint16_t)p[pos + 1] << 8));
+        pos += 2;
+        if (pos + xlen > slen) return -1;
+        pos += xlen;
+    }
+    if (flg & 0x08u) { /* FNAME */
+        while (pos < slen && p[pos] != 0) pos++;
+        if (pos >= slen) return -1;
+        pos++;
+    }
+    if (flg & 0x10u) { /* FCOMMENT */
+        while (pos < slen && p[pos] != 0) pos++;
+        if (pos >= slen) return -1;
+        pos++;
+    }
+    if (flg & 0x02u) { /* FHCRC */
+        if (pos + 2 > slen) return -1;
+        uint16_t hcrc = (uint16_t)(p[pos] | ((uint16_t)p[pos + 1] << 8));
+        if (hcrc != (uint16_t)(k_gz_crc32(p, pos) & 0xFFFFu)) return -1;
+        pos += 2;
+    }
+    if (pos + 8 > slen) return -1;
+
+    size_t out_cap = 4096;
+    if (out_cap > (size_t)max_output) out_cap = (size_t)max_output;
+    if (out_cap == 0) out_cap = 1;
+    uint8_t *buf = (uint8_t *)malloc(out_cap);
+    if (!buf) return -1;
+    size_t out_len = 0;
+
+    k_gz_br br;
+    br.src = p;
+    br.len = slen - 8; /* leave 8 bytes for CRC32 + ISIZE trailer */
+    br.pos = pos;
+    br.bb = 0;
+    br.bbits = 0;
+
+    int ok = 1;
+    uint32_t bfinal = 0;
+    k_gz_huff lit_h, dist_h, cl_h;
+    while (!bfinal) {
+        uint32_t btype = 0;
+        if (!k_gz_br_bits(&br, 1, &bfinal) || !k_gz_br_bits(&br, 2, &btype)) { ok = 0; break; }
+        if (btype == 0) {
+            /* Stored block: discard padding bits up to byte boundary */
+            int drop = br.bbits & 7;
+            br.bb >>= drop;
+            br.bbits -= drop;
+            uint32_t blen = 0, nlen = 0;
+            if (!k_gz_br_bits(&br, 16, &blen) || !k_gz_br_bits(&br, 16, &nlen)) { ok = 0; break; }
+            if ((blen ^ 0xFFFFu) != nlen) { ok = 0; break; }
+            if ((int64_t)(out_len + blen) > max_output) { ok = 0; break; }
+            if (out_len + blen > out_cap) {
+                size_t nc = out_cap;
+                while (nc < out_len + blen) nc = nc < ((size_t)max_output / 2) ? nc * 2 : (size_t)max_output;
+                uint8_t *nb = (uint8_t *)realloc(buf, nc);
+                if (!nb) { ok = 0; break; }
+                buf = nb; out_cap = nc;
+            }
+            while (blen > 0 && br.bbits >= 8) {
+                buf[out_len++] = (uint8_t)(br.bb & 0xFFu);
+                br.bb >>= 8;
+                br.bbits -= 8;
+                blen--;
+            }
+            if (blen > 0) {
+                if (br.pos + blen > br.len) { ok = 0; break; }
+                memcpy(buf + out_len, br.src + br.pos, blen);
+                br.pos += blen;
+                out_len += blen;
+            }
+        } else if (btype == 1 || btype == 2) {
+            if (btype == 1) {
+                uint8_t ll[288], dl[32];
+                for (int i = 0; i <= 143; i++) ll[i] = 8;
+                for (int i = 144; i <= 255; i++) ll[i] = 9;
+                for (int i = 256; i <= 279; i++) ll[i] = 7;
+                for (int i = 280; i <= 287; i++) ll[i] = 8;
+                for (int i = 0; i < 32; i++) dl[i] = 5;
+                k_gz_huff_build(&lit_h, ll, 288);
+                k_gz_huff_build(&dist_h, dl, 32);
+            } else {
+                uint32_t hlit = 0, hdist = 0, hclen = 0;
+                if (!k_gz_br_bits(&br, 5, &hlit) || !k_gz_br_bits(&br, 5, &hdist) ||
+                    !k_gz_br_bits(&br, 4, &hclen)) { ok = 0; break; }
+                int nlit = (int)hlit + 257, ndist = (int)hdist + 1, ncl = (int)hclen + 4;
+                if (nlit > 286 || ndist > 30) { ok = 0; break; }
+                uint8_t cl_lens[19];
+                memset(cl_lens, 0, sizeof cl_lens);
+                for (int i = 0; i < ncl; i++) {
+                    uint32_t v = 0;
+                    if (!k_gz_br_bits(&br, 3, &v)) { ok = 0; break; }
+                    cl_lens[k_gz_cl_order[i]] = (uint8_t)v;
+                }
+                if (!ok || !k_gz_huff_build(&cl_h, cl_lens, 19)) { ok = 0; break; }
+                uint8_t lens[316];
+                int idx = 0, total = nlit + ndist;
+                while (idx < total) {
+                    int sym = 0;
+                    if (!k_gz_huff_dec(&br, &cl_h, &sym)) { ok = 0; break; }
+                    if (sym < 16) {
+                        lens[idx++] = (uint8_t)sym;
+                    } else if (sym == 16) {
+                        uint32_t rep = 0;
+                        if (idx == 0 || !k_gz_br_bits(&br, 2, &rep)) { ok = 0; break; }
+                        rep += 3;
+                        if (idx + (int)rep > total) { ok = 0; break; }
+                        uint8_t prev = lens[idx - 1];
+                        while (rep--) lens[idx++] = prev;
+                    } else if (sym == 17) {
+                        uint32_t rep = 0;
+                        if (!k_gz_br_bits(&br, 3, &rep)) { ok = 0; break; }
+                        rep += 3;
+                        if (idx + (int)rep > total) { ok = 0; break; }
+                        while (rep--) lens[idx++] = 0;
+                    } else if (sym == 18) {
+                        uint32_t rep = 0;
+                        if (!k_gz_br_bits(&br, 7, &rep)) { ok = 0; break; }
+                        rep += 11;
+                        if (idx + (int)rep > total) { ok = 0; break; }
+                        while (rep--) lens[idx++] = 0;
+                    } else { ok = 0; break; }
+                }
+                if (!ok || lens[256] == 0) { ok = 0; break; }
+                if (!k_gz_huff_build(&lit_h, lens, nlit) || !k_gz_huff_build(&dist_h, lens + nlit, ndist)) {
+                    ok = 0; break;
+                }
+            }
+            for (;;) {
+                int sym = 0;
+                if (!k_gz_huff_dec(&br, &lit_h, &sym)) { ok = 0; break; }
+                if (sym < 256) {
+                    if ((int64_t)(out_len + 1) > max_output) { ok = 0; break; }
+                    if (out_len + 1 > out_cap) {
+                        size_t nc = out_cap < ((size_t)max_output / 2) ? out_cap * 2 : (size_t)max_output;
+                        if (nc < out_len + 1) nc = out_len + 1;
+                        uint8_t *nb = (uint8_t *)realloc(buf, nc);
+                        if (!nb) { ok = 0; break; }
+                        buf = nb; out_cap = nc;
+                    }
+                    buf[out_len++] = (uint8_t)sym;
+                } else if (sym == 256) {
+                    break;
+                } else {
+                    int li = sym - 257;
+                    if (li < 0 || li >= 29) { ok = 0; break; }
+                    uint32_t lex = 0;
+                    if (!k_gz_br_bits(&br, k_gz_len_extra[li], &lex)) { ok = 0; break; }
+                    size_t mlen = (size_t)k_gz_len_base[li] + lex;
+                    int dsym = 0;
+                    if (!k_gz_huff_dec(&br, &dist_h, &dsym) || dsym >= 30) { ok = 0; break; }
+                    uint32_t dex = 0;
+                    if (!k_gz_br_bits(&br, k_gz_dist_extra[dsym], &dex)) { ok = 0; break; }
+                    size_t dist = (size_t)k_gz_dist_base[dsym] + dex;
+                    if (dist == 0 || dist > out_len) { ok = 0; break; }
+                    if ((int64_t)(out_len + mlen) > max_output) { ok = 0; break; }
+                    if (out_len + mlen > out_cap) {
+                        size_t nc = out_cap;
+                        while (nc < out_len + mlen) {
+                            size_t next = nc < ((size_t)max_output / 2) ? nc * 2 : (size_t)max_output;
+                            if (next <= nc) { nc = out_len + mlen; break; }
+                            nc = next;
+                        }
+                        uint8_t *nb = (uint8_t *)realloc(buf, nc);
+                        if (!nb) { ok = 0; break; }
+                        buf = nb; out_cap = nc;
+                    }
+                    size_t src_i = out_len - dist;
+                    for (size_t k = 0; k < mlen; k++) buf[out_len++] = buf[src_i + k];
+                }
+            }
+            if (!ok) break;
+        } else {
+            ok = 0; break;
+        }
+    }
+
+    if (ok) {
+        /* Reject unconsumed trailing garbage: remaining whole bytes before 8-byte trailer must be 0. */
+        int rem_bytes = br.bbits / 8;
+        size_t consumed = br.pos - (size_t)rem_bytes;
+        if (consumed != slen - 8) ok = 0;
+    }
+    if (ok) {
+        const uint8_t *tr = p + (slen - 8);
+        uint32_t exp_crc = (uint32_t)tr[0] | ((uint32_t)tr[1] << 8) | ((uint32_t)tr[2] << 16) | ((uint32_t)tr[3] << 24);
+        uint32_t exp_sz  = (uint32_t)tr[4] | ((uint32_t)tr[5] << 8) | ((uint32_t)tr[6] << 16) | ((uint32_t)tr[7] << 24);
+        uint32_t got_crc = k_gz_crc32(buf, out_len);
+        if (got_crc != exp_crc || ((uint32_t)out_len != exp_sz)) ok = 0;
+    }
+    if (!ok) {
+        free(buf);
+        return -1;
+    }
+    if (out_len > 0) k_bld_append(out, buf, (int64_t)out_len);
+    free(buf);
+    return (int64_t)out_len;
+}
+
+/* ---- RFC 1951 / 1952 Deflate / Gzip Compress (LZ77 + Canonical Dynamic Huffman) ---- */
+typedef struct {
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+    uint64_t bb;
+    int bbits;
+    int oom;
+} k_gz_bw;
+
+static void k_gz_bw_grow(k_gz_bw *bw, size_t extra) {
+    if (bw->oom || bw->len + extra <= bw->cap) return;
+    size_t nc = bw->cap ? bw->cap * 2 : 4096;
+    while (nc < bw->len + extra) nc *= 2;
+    uint8_t *nb = (uint8_t *)realloc(bw->data, nc);
+    if (!nb) { bw->oom = 1; return; }
+    bw->data = nb; bw->cap = nc;
+}
+static inline void k_gz_bw_put(k_gz_bw *bw, uint32_t bits, int n) {
+    bw->bb |= ((uint64_t)bits) << bw->bbits;
+    bw->bbits += n;
+    if (bw->bbits >= 32) {
+        if (bw->len + 8 > bw->cap) k_gz_bw_grow(bw, 8);
+        if (!bw->oom) {
+            uint32_t w = (uint32_t)bw->bb;
+            memcpy(bw->data + bw->len, &w, 4);
+            bw->len += 4;
+        }
+        bw->bb >>= 32;
+        bw->bbits -= 32;
+    }
+}
+static void k_gz_bw_flush_byte(k_gz_bw *bw) {
+    if (bw->len + 8 > bw->cap) k_gz_bw_grow(bw, 8);
+    while (bw->bbits > 0) {
+        if (!bw->oom) bw->data[bw->len++] = (uint8_t)(bw->bb & 0xFFu);
+        bw->bb >>= 8;
+        bw->bbits = bw->bbits >= 8 ? bw->bbits - 8 : 0;
+    }
+}
+static void k_gz_bw_bytes(k_gz_bw *bw, const uint8_t *p, size_t n) {
+    if (n == 0) return;
+    k_gz_bw_grow(bw, n);
+    if (!bw->oom) { memcpy(bw->data + bw->len, p, n); bw->len += n; }
+}
+
+/* Length-limited canonical Huffman code generator (max_bits <= 15). */
+static void k_gz_build_codes(const uint32_t *freqs, int nsyms, int max_bits,
+                             uint8_t *lens, uint16_t *codes) {
+    memset(lens, 0, (size_t)nsyms);
+    memset(codes, 0, (size_t)nsyms * sizeof(uint16_t));
+    int active[288];
+    int nact = 0;
+    for (int i = 0; i < nsyms; i++) if (freqs[i] > 0) active[nact++] = i;
+    if (nact == 0) return;
+    if (nact == 1) {
+        lens[active[0]] = 1;
+        codes[active[0]] = 0;
+        return;
+    }
+    /* Sort active symbols by ascending frequency (tie-break by symbol index). */
+    for (int i = 1; i < nact; i++) {
+        int key = active[i];
+        uint32_t kf = freqs[key];
+        int j = i - 1;
+        while (j >= 0 && (freqs[active[j]] > kf || (freqs[active[j]] == kf && active[j] > key))) {
+            active[j + 1] = active[j];
+            j--;
+        }
+        active[j + 1] = key;
+    }
+    /* Standard Moffat-Katajainen in-place Huffman tree -> depths, then Kraft length-limiting. */
+    uint64_t a[288];
+    int parent[576];
+    uint64_t weight[576];
+    for (int i = 0; i < nact; i++) { a[i] = freqs[active[i]]; weight[i] = a[i]; parent[i] = -1; }
+    int leaf = 0, node = nact, next_node = nact;
+    for (int step = 0; step < nact - 1; step++) {
+        int c1, c2;
+        if (leaf < nact && (node >= next_node || weight[leaf] <= weight[node])) c1 = leaf++;
+        else c1 = node++;
+        if (leaf < nact && (node >= next_node || weight[leaf] <= weight[node])) c2 = leaf++;
+        else c2 = node++;
+        weight[next_node] = weight[c1] + weight[c2];
+        parent[c1] = next_node;
+        parent[c2] = next_node;
+        parent[next_node] = -1;
+        next_node++;
+    }
+    int bl_count[32];
+    memset(bl_count, 0, sizeof bl_count);
+    int overflow = 0;
+    uint8_t depth[288];
+    for (int i = 0; i < nact; i++) {
+        int d = 0, cur = i;
+        while (parent[cur] >= 0) { d++; cur = parent[cur]; }
+        if (d > max_bits) { d = max_bits; overflow++; }
+        depth[i] = (uint8_t)d;
+        bl_count[d]++;
+    }
+    /* Enforce exact Kraft equality sum(2^(max_bits - d)) == 2^max_bits when clamped. */
+    if (overflow > 0) {
+        int kraft = 0;
+        for (int b = 1; b <= max_bits; b++) kraft += bl_count[b] << (max_bits - b);
+        int limit = 1 << max_bits;
+        while (kraft > limit) {
+            int b = max_bits - 1;
+            while (b > 0 && bl_count[b] == 0) b--;
+            bl_count[b]--;
+            bl_count[b + 1]++;
+            kraft -= (1 << (max_bits - b - 1));
+        }
+        while (kraft < limit) {
+            int gap = limit - kraft;
+            int chosen = -1;
+            for (int b = 2; b <= max_bits; b++) {
+                if (bl_count[b] > 0 && (1 << (max_bits - b)) <= gap) { chosen = b; break; }
+            }
+            if (chosen < 0) break;
+            bl_count[chosen]--;
+            bl_count[chosen - 1]++;
+            kraft += (1 << (max_bits - chosen));
+        }
+        /* Assign clamped lengths: highest freq gets shortest length. */
+        int ai = nact - 1;
+        for (int b = 1; b <= max_bits; b++) {
+            for (int c = 0; c < bl_count[b]; c++) depth[ai--] = (uint8_t)b;
+        }
+    }
+    for (int i = 0; i < nact; i++) lens[active[i]] = depth[i];
+    uint16_t next_code[16];
+    uint16_t code = 0;
+    bl_count[0] = 0;
+    for (int b = 1; b <= max_bits; b++) {
+        code = (uint16_t)((code + bl_count[b - 1]) << 1);
+        next_code[b] = code;
+    }
+    for (int s = 0; s < nsyms; s++) {
+        int l = lens[s];
+        if (l > 0) codes[s] = k_gz_rev_bits(next_code[l]++, l);
+    }
+}
+
+static inline int k_gz_len_code(int len) {
+    if (len == 258) return 28;
+    int lo = 0, hi = 27;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) >> 1;
+        if (k_gz_len_base[mid] <= len) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+}
+static inline int k_gz_dist_code(int dist) {
+    int lo = 0, hi = 29;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) >> 1;
+        if (k_gz_dist_base[mid] <= dist) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+}
+
+typedef struct {
+    uint16_t litlen; /* 0..255 literal, 257..514 => match len = litlen - 256 (3..258) */
+    uint16_t dist;   /* 1..32768 when litlen >= 257 */
+} k_gz_tok;
+
+static void k_gz_emit_block(k_gz_bw *bw, const uint8_t *blk_src, size_t blk_len,
+                            const k_gz_tok *toks, size_t ntoks, int is_final) {
+    uint32_t lfreq[286], dfreq[30];
+    memset(lfreq, 0, sizeof lfreq);
+    memset(dfreq, 0, sizeof dfreq);
+    lfreq[256] = 1;
+    for (size_t i = 0; i < ntoks; i++) {
+        if (toks[i].litlen < 256) {
+            lfreq[toks[i].litlen]++;
+        } else {
+            lfreq[257 + k_gz_len_code((int)toks[i].litlen - 256)]++;
+            dfreq[k_gz_dist_code((int)toks[i].dist)]++;
+        }
+    }
+    uint8_t ll[286], dl[30];
+    uint16_t lc[286], dc[30];
+    k_gz_build_codes(lfreq, 286, 15, ll, lc);
+    k_gz_build_codes(dfreq, 30, 15, dl, dc);
+
+    int hlit = 286;
+    while (hlit > 257 && ll[hlit - 1] == 0) hlit--;
+    int hdist = 30;
+    while (hdist > 1 && dl[hdist - 1] == 0) hdist--;
+
+    /* RLE encode ll[0..hlit] + dl[0..hdist] */
+    uint8_t all_l[316];
+    memcpy(all_l, ll, (size_t)hlit);
+    memcpy(all_l + hlit, dl, (size_t)hdist);
+    int nall = hlit + hdist;
+    uint8_t rle_sym[320], rle_ex[320];
+    int nrle = 0;
+    uint32_t clfreq[19];
+    memset(clfreq, 0, sizeof clfreq);
+    for (int i = 0; i < nall; ) {
+        uint8_t v = all_l[i];
+        int run = 1;
+        while (i + run < nall && all_l[i + run] == v) run++;
+        if (v == 0) {
+            while (run > 0) {
+                if (run >= 11) {
+                    int take = run > 138 ? 138 : run;
+                    rle_sym[nrle] = 18; rle_ex[nrle++] = (uint8_t)(take - 11);
+                    clfreq[18]++; run -= take;
+                } else if (run >= 3) {
+                    rle_sym[nrle] = 17; rle_ex[nrle++] = (uint8_t)(run - 3);
+                    clfreq[17]++; run = 0;
+                } else {
+                    rle_sym[nrle] = 0; rle_ex[nrle++] = 0;
+                    clfreq[0]++; run--;
+                }
+            }
+        } else {
+            rle_sym[nrle] = v; rle_ex[nrle++] = 0;
+            clfreq[v]++; run--;
+            while (run > 0) {
+                if (run >= 3) {
+                    int take = run > 6 ? 6 : run;
+                    rle_sym[nrle] = 16; rle_ex[nrle++] = (uint8_t)(take - 3);
+                    clfreq[16]++; run -= take;
+                } else {
+                    rle_sym[nrle] = v; rle_ex[nrle++] = 0;
+                    clfreq[v]++; run--;
+                }
+            }
+        }
+        i += (v == 0) ? 0 : 0; /* advance handled below */
+        /* Recompute run cleanly: */
+        int adv = 1;
+        while (i + adv < nall && all_l[i + adv] == v) adv++;
+        i += adv;
+    }
+
+    uint8_t cll[19];
+    uint16_t clc[19];
+    k_gz_build_codes(clfreq, 19, 7, cll, clc);
+    int hclen = 19;
+    while (hclen > 4 && cll[k_gz_cl_order[hclen - 1]] == 0) hclen--;
+
+    /* Compute bit costs: dynamic vs fixed vs stored */
+    uint64_t dyn_bits = 3 + 5 + 5 + 4 + (uint64_t)hclen * 3;
+    for (int i = 0; i < nrle; i++) {
+        uint8_t s = rle_sym[i];
+        dyn_bits += cll[s] + (s == 16 ? 2 : (s == 17 ? 3 : (s == 18 ? 7 : 0)));
+    }
+    uint64_t fix_bits = 3;
+    for (int s = 0; s < 286; s++) {
+        if (!lfreq[s]) continue;
+        uint64_t ex = (s >= 257) ? k_gz_len_extra[s - 257] : 0;
+        dyn_bits += (uint64_t)lfreq[s] * (ll[s] + ex);
+        uint64_t fl = (s <= 143) ? 8 : (s <= 255 ? 9 : (s <= 279 ? 7 : 8));
+        fix_bits += (uint64_t)lfreq[s] * (fl + ex);
+    }
+    for (int s = 0; s < 30; s++) {
+        if (!dfreq[s]) continue;
+        uint64_t ex = k_gz_dist_extra[s];
+        dyn_bits += (uint64_t)dfreq[s] * (dl[s] + ex);
+        fix_bits += (uint64_t)dfreq[s] * (5 + ex);
+    }
+    uint64_t stored_bits = (blk_len <= 65535) ? (3 + 7 + 32 + (uint64_t)blk_len * 8) : (uint64_t)-1;
+
+    if (stored_bits <= dyn_bits && stored_bits <= fix_bits) {
+        k_gz_bw_put(bw, (uint32_t)is_final, 1);
+        k_gz_bw_put(bw, 0, 2);
+        k_gz_bw_flush_byte(bw);
+        uint8_t hdr[4];
+        uint16_t l16 = (uint16_t)blk_len, n16 = (uint16_t)(~l16);
+        hdr[0] = (uint8_t)(l16 & 0xFFu); hdr[1] = (uint8_t)(l16 >> 8);
+        hdr[2] = (uint8_t)(n16 & 0xFFu); hdr[3] = (uint8_t)(n16 >> 8);
+        k_gz_bw_bytes(bw, hdr, 4);
+        k_gz_bw_bytes(bw, blk_src, blk_len);
+        return;
+    }
+
+    if (fix_bits <= dyn_bits) {
+        k_gz_bw_put(bw, (uint32_t)is_final, 1);
+        k_gz_bw_put(bw, 1, 2);
+        for (int i = 0; i <= 143; i++) ll[i] = 8;
+        for (int i = 144; i <= 255; i++) ll[i] = 9;
+        for (int i = 256; i <= 279; i++) ll[i] = 7;
+        for (int i = 280; i <= 285; i++) ll[i] = 8;
+        uint16_t fnext[10] = {0,0,0,0,0,0,0,0,0x30,0x190};
+        for (int i = 0; i < 286; i++) {
+            uint16_t c = (i <= 143) ? fnext[8]++ : (i <= 255 ? fnext[9]++ : (i <= 279 ? fnext[7]++ : fnext[8]++));
+            lc[i] = k_gz_rev_bits(c, ll[i]);
+        }
+        for (int i = 0; i < 30; i++) { dl[i] = 5; dc[i] = k_gz_rev_bits((uint16_t)i, 5); }
+    } else {
+        k_gz_bw_put(bw, (uint32_t)is_final, 1);
+        k_gz_bw_put(bw, 2, 2);
+        k_gz_bw_put(bw, (uint32_t)(hlit - 257), 5);
+        k_gz_bw_put(bw, (uint32_t)(hdist - 1), 5);
+        k_gz_bw_put(bw, (uint32_t)(hclen - 4), 4);
+        for (int i = 0; i < hclen; i++) k_gz_bw_put(bw, cll[k_gz_cl_order[i]], 3);
+        for (int i = 0; i < nrle; i++) {
+            uint8_t s = rle_sym[i];
+            k_gz_bw_put(bw, clc[s], cll[s]);
+            if (s == 16) k_gz_bw_put(bw, rle_ex[i], 2);
+            else if (s == 17) k_gz_bw_put(bw, rle_ex[i], 3);
+            else if (s == 18) k_gz_bw_put(bw, rle_ex[i], 7);
+        }
+    }
+
+    for (size_t i = 0; i < ntoks; i++) {
+        uint16_t v = toks[i].litlen;
+        if (v < 256) {
+            k_gz_bw_put(bw, lc[v], ll[v]);
+        } else {
+            int mlen = (int)v - 256;
+            int li = k_gz_len_code(mlen);
+            k_gz_bw_put(bw, lc[257 + li], ll[257 + li]);
+            if (k_gz_len_extra[li]) k_gz_bw_put(bw, (uint32_t)(mlen - k_gz_len_base[li]), k_gz_len_extra[li]);
+            int dist = (int)toks[i].dist;
+            int di = k_gz_dist_code(dist);
+            k_gz_bw_put(bw, dc[di], dl[di]);
+            if (k_gz_dist_extra[di]) k_gz_bw_put(bw, (uint32_t)(dist - k_gz_dist_base[di]), k_gz_dist_extra[di]);
+        }
+    }
+    k_gz_bw_put(bw, lc[256], ll[256]);
+}
+
+static inline uint32_t k_gz_hash3(const uint8_t *p) {
+    uint32_t v = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[2];
+    return ((v * 2654435761u) >> 17) & 0x7FFFu;
+}
+
+static size_t k_gz_match_len(const uint8_t *a, const uint8_t *b, size_t max_len) {
+    size_t n = 0;
+    while (n + 8 <= max_len) {
+        uint64_t va, vb;
+        memcpy(&va, a + n, 8);
+        memcpy(&vb, b + n, 8);
+        uint64_t diff = va ^ vb;
+        if (diff != 0) {
+            while (n < max_len && a[n] == b[n]) n++;
+            return n;
+        }
+        n += 8;
+    }
+    while (n < max_len && a[n] == b[n]) n++;
+    return n;
+}
+
+K_API uint8_t k_gzip_compress(sl_u8 src, int32_t level, k_rref out) {
+    if (src.len < 0) return 0;
+    int lvl = level < 0 ? 6 : (level > 9 ? 9 : level);
+    const uint8_t *p = src.data;
+    size_t len = (size_t)src.len;
+    k_gz_bw bw;
+    memset(&bw, 0, sizeof bw);
+    k_gz_bw_grow(&bw, len / 2 + 64);
+    static const uint8_t hdr[10] = {0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0xFF};
+    k_gz_bw_bytes(&bw, hdr, 10);
+
+    if (len == 0) {
+        k_gz_bw_put(&bw, 1, 1); /* BFINAL=1 */
+        k_gz_bw_put(&bw, 1, 2); /* BTYPE=fixed */
+        k_gz_bw_put(&bw, 0, 7); /* EOB (256) */
+    } else if (lvl == 0) {
+        size_t pos = 0;
+        while (pos < len) {
+            size_t chunk = len - pos;
+            if (chunk > 65535) chunk = 65535;
+            int is_fin = (pos + chunk == len);
+            k_gz_bw_put(&bw, (uint32_t)is_fin, 1);
+            k_gz_bw_put(&bw, 0, 2);
+            k_gz_bw_flush_byte(&bw);
+            uint8_t sh[4];
+            uint16_t l16 = (uint16_t)chunk, n16 = (uint16_t)(~l16);
+            sh[0] = (uint8_t)(l16 & 0xFFu); sh[1] = (uint8_t)(l16 >> 8);
+            sh[2] = (uint8_t)(n16 & 0xFFu); sh[3] = (uint8_t)(n16 >> 8);
+            k_gz_bw_bytes(&bw, sh, 4);
+            k_gz_bw_bytes(&bw, p + pos, chunk);
+            pos += chunk;
+        }
+    } else {
+        const size_t HASH_SZ = 32768;
+        const size_t WIN_SZ  = 32768;
+        const size_t BLK_MAX = 65536;
+        int32_t *head = (int32_t *)malloc(HASH_SZ * sizeof(int32_t));
+        int32_t *prev = (int32_t *)malloc(WIN_SZ * sizeof(int32_t));
+        k_gz_tok *toks = (k_gz_tok *)malloc(BLK_MAX * sizeof(k_gz_tok));
+        if (!head || !prev || !toks) {
+            free(head); free(prev); free(toks); free(bw.data);
+            return 0;
+        }
+        for (size_t i = 0; i < HASH_SZ; i++) head[i] = -1;
+        for (size_t i = 0; i < WIN_SZ; i++) prev[i] = -1;
+
+        static const int chain_tbl[10] = {0, 4, 8, 16, 24, 32, 48, 96, 192, 512};
+        static const int nice_tbl[10]  = {0, 16, 32, 48, 64, 96, 128, 192, 258, 258};
+        int max_chain = chain_tbl[lvl];
+        size_t nice_len = (size_t)nice_tbl[lvl];
+        int do_lazy = (lvl >= 4);
+
+        size_t pos = 0, blk_start = 0, ntoks = 0;
+        while (pos < len) {
+            size_t best_len = 0, best_dist = 0;
+            if (pos + 3 <= len) {
+                uint32_t h = k_gz_hash3(p + pos);
+                int32_t cand = head[h];
+                prev[pos & 32767u] = cand;
+                head[h] = (int32_t)pos;
+                size_t max_l = len - pos;
+                if (max_l > 258) max_l = 258;
+                int steps = max_chain;
+                while (cand >= 0 && steps-- > 0) {
+                    size_t dist = pos - (size_t)cand;
+                    if (dist == 0 || dist > 32768) break;
+                    if (p[(size_t)cand + best_len] == p[pos + best_len] &&
+                        p[(size_t)cand] == p[pos] && p[(size_t)cand + 1] == p[pos + 1]) {
+                        size_t ml = k_gz_match_len(p + (size_t)cand, p + pos, max_l);
+                        if (ml > best_len) {
+                            best_len = ml;
+                            best_dist = dist;
+                            if (best_len >= nice_len) break;
+                        }
+                    }
+                    int32_t nxt = prev[(size_t)cand & 32767u];
+                    if (nxt >= cand) break;
+                    cand = nxt;
+                }
+            }
+            /* Lazy matching at level >= 4: check pos + 1 for a strictly longer match */
+            if (do_lazy && best_len >= 3 && best_len < nice_len && pos + 4 <= len) {
+                size_t np = pos + 1;
+                uint32_t h2 = k_gz_hash3(p + np);
+                int32_t cand = head[h2];
+                size_t max_l2 = len - np;
+                if (max_l2 > 258) max_l2 = 258;
+                size_t lazy_len = best_len;
+                int steps = max_chain / 2;
+                while (cand >= 0 && steps-- > 0) {
+                    size_t dist = np - (size_t)cand;
+                    if (dist == 0 || dist > 32768) break;
+                    if (p[(size_t)cand + lazy_len] == p[np + lazy_len] &&
+                        p[(size_t)cand] == p[np]) {
+                        size_t ml = k_gz_match_len(p + (size_t)cand, p + np, max_l2);
+                        if (ml > lazy_len) { lazy_len = ml; break; }
+                    }
+                    int32_t nxt = prev[(size_t)cand & 32767u];
+                    if (nxt >= cand) break;
+                    cand = nxt;
+                }
+                if (lazy_len > best_len + 1) best_len = 0; /* defer to pos + 1 */
+            }
+
+            if (best_len >= 3) {
+                toks[ntoks].litlen = (uint16_t)(256 + best_len);
+                toks[ntoks].dist = (uint16_t)best_dist;
+                ntoks++;
+                size_t end_p = pos + best_len;
+                for (size_t ins = pos + 1; ins < end_p && ins + 3 <= len; ins++) {
+                    uint32_t hi = k_gz_hash3(p + ins);
+                    prev[ins & 32767u] = head[hi];
+                    head[hi] = (int32_t)ins;
+                }
+                pos = end_p;
+            } else {
+                toks[ntoks].litlen = p[pos];
+                toks[ntoks].dist = 0;
+                ntoks++;
+                pos++;
+            }
+            if (ntoks == BLK_MAX && pos < len) {
+                k_gz_emit_block(&bw, p + blk_start, pos - blk_start, toks, ntoks, 0);
+                blk_start = pos;
+                ntoks = 0;
+            }
+        }
+        k_gz_emit_block(&bw, p + blk_start, pos - blk_start, toks, ntoks, 1);
+        free(head); free(prev); free(toks);
+    }
+
+    k_gz_bw_flush_byte(&bw);
+    uint32_t crc = k_gz_crc32(p, len);
+    uint32_t isz = (uint32_t)len;
+    uint8_t tr[8] = {
+        (uint8_t)(crc & 0xFFu), (uint8_t)((crc >> 8) & 0xFFu),
+        (uint8_t)((crc >> 16) & 0xFFu), (uint8_t)(crc >> 24),
+        (uint8_t)(isz & 0xFFu), (uint8_t)((isz >> 8) & 0xFFu),
+        (uint8_t)((isz >> 16) & 0xFFu), (uint8_t)(isz >> 24)
+    };
+    k_gz_bw_bytes(&bw, tr, 8);
+    if (bw.oom) { free(bw.data); return 0; }
+    k_bld_append(out, bw.data, (int64_t)bw.len);
+    free(bw.data);
+    return 1;
+}
+
+/* ============================================================================
+   Thread-Safe Atomics & Wakeable CancelToken (stdlib/sync.k)
+   ============================================================================ */
+
+#if !defined(_WIN32) && !defined(__wasi__)
+
+K_API uint64_t k_sync_atomic_new(int64_t init) {
+    int64_t *p = (int64_t *)calloc(1, sizeof(int64_t));
+    if (!p) return 0;
+    __atomic_store_n(p, init, __ATOMIC_SEQ_CST);
+    return (uint64_t)(uintptr_t)p;
+}
+K_API int64_t k_sync_atomic_load(uint64_t h) {
+    if (!h) return 0;
+    return __atomic_load_n((int64_t *)(uintptr_t)h, __ATOMIC_SEQ_CST);
+}
+K_API void k_sync_atomic_store(uint64_t h, int64_t v) {
+    if (!h) return;
+    __atomic_store_n((int64_t *)(uintptr_t)h, v, __ATOMIC_SEQ_CST);
+}
+K_API int64_t k_sync_atomic_fetch_add(uint64_t h, int64_t delta) {
+    if (!h) return 0;
+    return __atomic_fetch_add((int64_t *)(uintptr_t)h, delta, __ATOMIC_SEQ_CST);
+}
+K_API uint8_t k_sync_atomic_cas(uint64_t h, int64_t expected, int64_t desired) {
+    if (!h) return 0;
+    int64_t exp = expected;
+    return __atomic_compare_exchange_n((int64_t *)(uintptr_t)h, &exp, desired, 0,
+                                       __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 1 : 0;
+}
+K_API void k_sync_atomic_free(uint64_t h) {
+    if (h) free((void *)(uintptr_t)h);
+}
+
+typedef struct {
+    int32_t refcount;
+    int32_t canceled;
+    int32_t done;
+    int pipe_rd;
+    int pipe_wr;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+} k_sync_cancel;
+
+K_API uint64_t k_sync_cancel_new(void) {
+    k_sync_cancel *c = (k_sync_cancel *)calloc(1, sizeof(k_sync_cancel));
+    if (!c) return 0;
+    int fds[2] = {-1, -1};
+    if (k_posix_pipe_cloexec(fds, 1) != 0) { free(c); return 0; }
+    c->refcount = 1;
+    c->canceled = 0;
+    c->done = 0;
+    c->pipe_rd = fds[0];
+    c->pipe_wr = fds[1];
+    pthread_mutex_init(&c->mu, NULL);
+    pthread_cond_init(&c->cv, NULL);
+    return (uint64_t)(uintptr_t)c;
+}
+
+K_API uint64_t k_sync_cancel_clone(uint64_t tok) {
+    if (!tok) return 0;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    __atomic_fetch_add(&c->refcount, 1, __ATOMIC_SEQ_CST);
+    return tok;
+}
+
+K_API void k_sync_cancel_trigger(uint64_t tok) {
+    if (!tok) return;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    int32_t prev = __atomic_exchange_n(&c->canceled, 1, __ATOMIC_SEQ_CST);
+    if (prev == 0 && c->pipe_wr >= 0) {
+        uint8_t b = 1;
+        ssize_t w = write(c->pipe_wr, &b, 1);
+        (void)w;
+    }
+}
+
+K_API uint8_t k_sync_cancel_is_canceled(uint64_t tok) {
+    if (!tok) return 0;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    return __atomic_load_n(&c->canceled, __ATOMIC_SEQ_CST) ? 1 : 0;
+}
+
+K_API void k_sync_cancel_mark_done(uint64_t tok) {
+    if (!tok) return;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    pthread_mutex_lock(&c->mu);
+    __atomic_store_n(&c->done, 1, __ATOMIC_SEQ_CST);
+    pthread_cond_broadcast(&c->cv);
+    pthread_mutex_unlock(&c->mu);
+}
+
+K_API uint8_t k_sync_cancel_wait_done(uint64_t tok, int64_t timeout_ms) {
+    if (!tok) return 1;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    pthread_mutex_lock(&c->mu);
+    if (!__atomic_load_n(&c->done, __ATOMIC_SEQ_CST) && timeout_ms != 0) {
+        if (timeout_ms < 0) {
+            while (!__atomic_load_n(&c->done, __ATOMIC_SEQ_CST)) {
+                pthread_cond_wait(&c->cv, &c->mu);
+            }
+        } else {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += (time_t)(timeout_ms / 1000);
+            ts.tv_nsec += (long)((timeout_ms % 1000) * 1000000L);
+            if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
+            while (!__atomic_load_n(&c->done, __ATOMIC_SEQ_CST)) {
+                if (pthread_cond_timedwait(&c->cv, &c->mu, &ts) == ETIMEDOUT) break;
+            }
+        }
+    }
+    uint8_t ok = __atomic_load_n(&c->done, __ATOMIC_SEQ_CST) ? 1 : 0;
+    pthread_mutex_unlock(&c->mu);
+    return ok;
+}
+
+K_API int64_t k_sync_cancel_poll_fd(uint64_t tok) {
+    if (!tok) return 0;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    return c->pipe_rd >= 0 ? ((int64_t)c->pipe_rd + 1) : 0;
+}
+
+K_API void k_sync_cancel_release(uint64_t tok) {
+    if (!tok) return;
+    k_sync_cancel *c = (k_sync_cancel *)(uintptr_t)tok;
+    if (__atomic_sub_fetch(&c->refcount, 1, __ATOMIC_SEQ_CST) == 0) {
+        if (c->pipe_rd >= 0) close(c->pipe_rd);
+        if (c->pipe_wr >= 0) close(c->pipe_wr);
+        pthread_cond_destroy(&c->cv);
+        pthread_mutex_destroy(&c->mu);
+        free(c);
+    }
+}
+
+/* ============================================================================
+   System Facts, Non-Following lstat/read_dir & Apple GPU Probe
+   ============================================================================ */
+
+K_API uint8_t k_os_uname_release(k_rref out) {
+    struct utsname u;
+    if (uname(&u) != 0) return 0;
+    k_bld_append(out, u.release, (int64_t)strlen(u.release));
+    return 1;
+}
+
+K_API int64_t k_os_cpu_count(void) {
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? (int64_t)n : 0;
+}
+
+K_API uint8_t k_os_cpu_brand(k_rref out) {
+#ifdef __APPLE__
+    char buf[256];
+    size_t n = sizeof(buf) - 1;
+    if (sysctlbyname("machdep.cpu.brand_string", buf, &n, NULL, 0) != 0 || n == 0) return 0;
+    while (n > 0 && buf[n - 1] == '\0') n--;
+    if (n == 0) return 0;
+    k_bld_append(out, buf, (int64_t)n);
+    return 1;
+#elif defined(__linux__)
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    if (!f) return 0;
+    char line[512];
+    uint8_t found = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (strncmp(line, "model name", 10) == 0 || strncmp(line, "Hardware", 8) == 0) {
+            char *colon = strchr(line, ':');
+            if (!colon) continue;
+            colon++;
+            while (*colon == ' ' || *colon == '\t') colon++;
+            size_t len = strlen(colon);
+            while (len > 0 && (colon[len - 1] == '\n' || colon[len - 1] == '\r' || colon[len - 1] == ' ')) len--;
+            if (len > 0) { k_bld_append(out, colon, (int64_t)len); found = 1; break; }
+        }
+    }
+    fclose(f);
+    return found;
+#else
+    (void)out;
+    return 0;
+#endif
+}
+
+K_API int64_t k_os_mem_total_bytes(void) {
+#ifdef __APPLE__
+    uint64_t mem = 0;
+    size_t sz = sizeof mem;
+    return sysctlbyname("hw.memsize", &mem, &sz, NULL, 0) == 0 ? (int64_t)mem : 0;
+#elif defined(__linux__)
+    long pages = sysconf(_SC_PHYS_PAGES);
+    long ps = sysconf(_SC_PAGESIZE);
+    return (pages > 0 && ps > 0) ? (int64_t)pages * (int64_t)ps : 0;
+#else
+    return 0;
+#endif
+}
+
+K_API int64_t k_os_mem_available_bytes(void) {
+#ifdef __APPLE__
+    vm_statistics64_data_t vm;
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    vm_size_t ps = 0;
+    host_page_size(mach_host_self(), &ps);
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) != KERN_SUCCESS) return 0;
+    return (int64_t)((uint64_t)(vm.free_count + vm.inactive_count) * (uint64_t)ps);
+#elif defined(__linux__)
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (f) {
+        char line[256];
+        int64_t kb = -1;
+        while (fgets(line, sizeof line, f)) {
+            if (strncmp(line, "MemAvailable:", 13) == 0) {
+                char *p = line + 13;
+                while (*p == ' ' || *p == '\t') p++;
+                kb = strtoll(p, NULL, 10);
+                break;
+            }
+        }
+        fclose(f);
+        if (kb >= 0) return kb * 1024LL;
+    }
+    long pages = sysconf(_SC_AVPHYS_PAGES);
+    long ps = sysconf(_SC_PAGESIZE);
+    return (pages > 0 && ps > 0) ? (int64_t)pages * (int64_t)ps : 0;
+#else
+    return 0;
+#endif
+}
+
+K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out) {
+    int64_t z = 0;
+    if (total_out) memcpy(total_out, &z, sizeof z);
+    if (avail_out) memcpy(avail_out, &z, sizeof z);
+    char p[K_OS_PATH_MAX];
+    if (k_os_native(path, p) < 0) return 0;
+    struct statvfs v;
+    if (statvfs(p, &v) != 0) return 0;
+    int64_t tot = (int64_t)((uint64_t)v.f_blocks * (uint64_t)v.f_frsize);
+    int64_t av  = (int64_t)((uint64_t)v.f_bavail * (uint64_t)v.f_frsize);
+    if (total_out) memcpy(total_out, &tot, sizeof tot);
+    if (avail_out) memcpy(avail_out, &av, sizeof av);
+    return 1;
+}
+
+K_API uint8_t k_os_host_uuid(k_rref out) {
+#ifdef __APPLE__
+    unsigned char raw[16];
+    struct timespec wait = {0, 0};
+    if (gethostuuid(raw, &wait) != 0) return 0;
+    char text[37];
+    snprintf(text, sizeof text,
+             "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+             raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+             raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]);
+    k_bld_append(out, text, 36);
+    return 1;
+#elif defined(__linux__)
+    const char *paths[2] = {"/sys/class/dmi/id/product_uuid", "/etc/machine-id"};
+    for (int i = 0; i < 2; i++) {
+        FILE *f = fopen(paths[i], "r");
+        if (!f) continue;
+        char buf[64];
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) n--;
+        if (n == 36) {
+            for (size_t j = 0; j < 36; j++) if (buf[j] >= 'a' && buf[j] <= 'f') buf[j] = (char)(buf[j] - 'a' + 'A');
+            k_bld_append(out, buf, 36);
+            return 1;
+        }
+        if (n == 32) {
+            char fmt[37];
+            for (size_t j = 0; j < 32; j++) if (buf[j] >= 'a' && buf[j] <= 'f') buf[j] = (char)(buf[j] - 'a' + 'A');
+            snprintf(fmt, sizeof fmt, "%.8s-%.4s-%.4s-%.4s-%.12s", buf, buf + 8, buf + 12, buf + 16, buf + 20);
+            k_bld_append(out, fmt, 36);
+            return 1;
+        }
+    }
+    return 0;
+#else
+    (void)out;
+    return 0;
+#endif
+}
+
+K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out) {
+    int32_t z32 = 0; int64_t z64 = 0;
+    if (kind_out)  memcpy(kind_out,  &z32, sizeof z32);
+    if (mode_out)  memcpy(mode_out,  &z32, sizeof z32);
+    if (size_out)  memcpy(size_out,  &z64, sizeof z64);
+    if (mtime_out) memcpy(mtime_out, &z64, sizeof z64);
+    char p[K_OS_PATH_MAX];
+    if (k_os_native(path, p) < 0) return 0;
+    struct stat st;
+    if (lstat(p, &st) != 0) return 0;
+    int32_t kind = 4;
+    if (S_ISREG(st.st_mode)) kind = 1;
+    else if (S_ISDIR(st.st_mode)) kind = 2;
+    else if (S_ISLNK(st.st_mode)) kind = 3;
+    int32_t mode = (int32_t)(st.st_mode & 07777);
+    int64_t sz = (int64_t)st.st_size;
+    int64_t mt = (int64_t)st.st_mtime;
+    if (kind_out)  memcpy(kind_out,  &kind, sizeof kind);
+    if (mode_out)  memcpy(mode_out,  &mode, sizeof mode);
+    if (size_out)  memcpy(size_out,  &sz,   sizeof sz);
+    if (mtime_out) memcpy(mtime_out, &mt,   sizeof mt);
+    return 1;
+}
+
+K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out) {
+    char p[K_OS_PATH_MAX];
+    if (k_os_native(path, p) < 0) return 0;
+    DIR *d = opendir(p);
+    if (!d) return 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        char kch = '?';
+#ifdef DT_REG
+        if (e->d_type == DT_REG) kch = 'f';
+        else if (e->d_type == DT_DIR) kch = 'd';
+        else if (e->d_type == DT_LNK) kch = 'l';
+        else if (e->d_type != DT_UNKNOWN) kch = 'o';
+#endif
+        k_bld_append(out, &kch, 1);
+        k_bld_append(out, e->d_name, (int64_t)strlen(e->d_name));
+        char nl = '\n';
+        k_bld_append(out, &nl, 1);
+    }
+    closedir(d);
+    return 1;
+}
+
+K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *out_val) {
+    uint64_t z = 0;
+    if (out_val) memcpy(out_val, &z, sizeof z);
+#ifdef __APPLE__
+    char n[256];
+    if (!k_os_cstr(name, n, sizeof n) || !n[0]) return 0;
+    uint64_t v = 0;
+    size_t sz = sizeof v;
+    if (sysctlbyname(n, &v, &sz, NULL, 0) != 0) return 0;
+    if (sz == 4) {
+        uint32_t v32 = 0;
+        memcpy(&v32, &v, 4);
+        v = (uint64_t)v32;
+    }
+    if (out_val) memcpy(out_val, &v, sizeof v);
+    return 1;
+#else
+    (void)name;
+    return 0;
+#endif
+}
+
+K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out) {
+#ifdef __APPLE__
+    char n[256];
+    if (!k_os_cstr(name, n, sizeof n) || !n[0]) return 0;
+    size_t sz = 0;
+    if (sysctlbyname(n, NULL, &sz, NULL, 0) != 0 || sz == 0 || sz > 65536) return 0;
+    char *buf = (char *)malloc(sz + 1);
+    if (!buf) return 0;
+    if (sysctlbyname(n, buf, &sz, NULL, 0) != 0) { free(buf); return 0; }
+    while (sz > 0 && buf[sz - 1] == '\0') sz--;
+    if (sz > 0) k_bld_append(out, buf, (int64_t)sz);
+    free(buf);
+    return 1;
+#else
+    (void)name; (void)out;
+    return 0;
+#endif
+}
+
+K_API int64_t k_sys_apple_gpu_wired_limit_mb(void) {
+#ifdef __APPLE__
+    static void *iokit_lib = NULL;
+    static void *(*p_matching)(const char *) = NULL;
+    static unsigned int (*p_get)(unsigned int, void *) = NULL;
+    static int (*p_release)(unsigned int) = NULL;
+    static int probed = 0;
+    if (!probed) {
+        iokit_lib = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY | RTLD_LOCAL);
+        if (iokit_lib) {
+            p_matching = (void *(*)(const char *))dlsym(iokit_lib, "IOServiceMatching");
+            p_get = (unsigned int (*)(unsigned int, void *))dlsym(iokit_lib, "IOServiceGetMatchingService");
+            p_release = (int (*)(unsigned int))dlsym(iokit_lib, "IOObjectRelease");
+        }
+        probed = 1;
+    }
+    if (!p_matching || !p_get || !p_release) return -1;
+    void *m = p_matching("IOAccelerator");
+    if (!m) return -1;
+    unsigned int svc = p_get(0, m);
+    if (!svc) return -1;
+    p_release(svc);
+    uint64_t limit = 0;
+    size_t sz = sizeof limit;
+    if (sysctlbyname("iogpu.wired_limit_mb", &limit, &sz, NULL, 0) == 0) return (int64_t)limit;
+    return errno == ENOENT ? 0 : -1;
+#else
+    return -1;
+#endif
+}
+
+/* ============================================================================
+   DNS-First IP Resolution, Numeric-IP Connect, Multi-FD Poll, Abortive Close
+   ============================================================================ */
+
+K_API uint8_t k_net_resolve(sl_u8 host, k_rref out) {
+    char h[512];
+    if (!k_os_cstr(host, h, sizeof h) || !h[0]) return 0;
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(h, NULL, &hints, &res) != 0 || !res) return 0;
+    int count = 0;
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        char ip[INET6_ADDRSTRLEN];
+        const void *addr = NULL;
+        if (ai->ai_family == AF_INET) addr = &((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+        else if (ai->ai_family == AF_INET6) addr = &((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+        if (addr && inet_ntop(ai->ai_family, addr, ip, sizeof ip)) {
+            k_bld_append(out, ip, (int64_t)strlen(ip));
+            char nl = '\n';
+            k_bld_append(out, &nl, 1);
+            count++;
+        }
+    }
+    freeaddrinfo(res);
+    return count > 0 ? 1 : 0;
+}
+
+K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64_t cancel_fd) {
+    char ip_s[128];
+    if (!k_os_cstr(ip, ip_s, sizeof ip_s) || !ip_s[0] || port < 1 || port > 65535) return -1;
+    struct sockaddr_storage ss;
+    socklen_t slen = 0;
+    memset(&ss, 0, sizeof ss);
+    struct in_addr in4;
+    struct in6_addr in6;
+    if (inet_pton(AF_INET, ip_s, &in4) == 1) {
+        struct sockaddr_in *a = (struct sockaddr_in *)&ss;
+        a->sin_family = AF_INET;
+        a->sin_port = htons((uint16_t)port);
+        a->sin_addr = in4;
+        slen = sizeof(*a);
+    } else if (inet_pton(AF_INET6, ip_s, &in6) == 1) {
+        struct sockaddr_in6 *a = (struct sockaddr_in6 *)&ss;
+        a->sin6_family = AF_INET6;
+        a->sin6_port = htons((uint16_t)port);
+        a->sin6_addr = in6;
+        slen = sizeof(*a);
+    } else {
+        return -1;
+    }
+    int s = k_net_socket_cloexec(ss.ss_family, SOCK_STREAM, 0);
+    if (s < 0) return -1;
+    k_net_prep_sock(s);
+    int fl = fcntl(s, F_GETFL);
+    if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
+    int r = connect(s, (struct sockaddr *)&ss, slen);
+    if (r != 0 && errno == EINPROGRESS) {
+        int64_t deadline = timeout_ms > 0 ? k_os_clock_ns() + (int64_t)timeout_ms * 1000000LL : 0;
+        for (;;) {
+            int wait_ms = -1;
+            if (timeout_ms > 0) {
+                int64_t rem = deadline - k_os_clock_ns();
+                if (rem <= 0) { r = -1; break; }
+                wait_ms = (int)((rem + 999999LL) / 1000000LL);
+            } else if (timeout_ms == 0) {
+                wait_ms = 0;
+            }
+            struct pollfd pfds[2];
+            nfds_t nfds = 1;
+            pfds[0].fd = s; pfds[0].events = POLLOUT; pfds[0].revents = 0;
+            if (cancel_fd > 0) {
+                pfds[1].fd = (int)(cancel_fd - 1);
+                pfds[1].events = POLLIN;
+                pfds[1].revents = 0;
+                nfds = 2;
+            }
+            int pr = poll(pfds, nfds, wait_ms);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                r = -1; break;
+            }
+            if (pr == 0) { r = -1; break; }
+            if (nfds == 2 && (pfds[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
+                r = -1; break;
+            }
+            if (pfds[0].revents & (POLLOUT | POLLERR | POLLHUP)) {
+                int soerr = 0;
+                socklen_t elen = sizeof soerr;
+                if (getsockopt(s, SOL_SOCKET, SO_ERROR, &soerr, &elen) == 0 && soerr == 0) r = 0;
+                else r = -1;
+                break;
+            }
+        }
+    }
+    if (fl >= 0) fcntl(s, F_SETFL, fl);
+    if (r != 0) { close(s); return -1; }
+    k_net_enable_nodelay_fd(s);
+    return (int64_t)s + 1;
+}
+
+K_API int32_t k_net_poll_multi(int64_t sock_h, int32_t events, int64_t cancel_h, int64_t peer_h, int32_t timeout_ms) {
+    struct pollfd pfds[3];
+    int map[3];
+    nfds_t n = 0;
+    if (sock_h > 0 && events != 0) {
+        pfds[n].fd = (int)(sock_h - 1);
+        pfds[n].events = (short)(((events & 1) ? POLLIN : 0) | ((events & 2) ? POLLOUT : 0));
+        pfds[n].revents = 0;
+        map[n] = 1;
+        n++;
+    }
+    if (cancel_h > 0) {
+        pfds[n].fd = (int)(cancel_h - 1);
+        pfds[n].events = POLLIN;
+        pfds[n].revents = 0;
+        map[n] = 2;
+        n++;
+    }
+    if (peer_h > 0) {
+        pfds[n].fd = (int)(peer_h - 1);
+        pfds[n].events = POLLIN;
+        pfds[n].revents = 0;
+        map[n] = 4;
+        n++;
+    }
+    if (n == 0) return 0;
+    int pr;
+    do { pr = poll(pfds, n, timeout_ms); } while (pr < 0 && errno == EINTR);
+    if (pr <= 0) return pr;
+    int32_t mask = 0;
+    for (nfds_t i = 0; i < n; i++) {
+        if (pfds[i].revents != 0) mask |= map[i];
+    }
+    return mask;
+}
+
+K_API void k_net_close_abort(int64_t handle) {
+    if (handle <= 0) return;
+    int fd = (int)(handle - 1);
+#ifdef K_HAVE_IO_REACTOR
+    k_reactor_on_fd_close(fd);
+#endif
+    struct linger lg;
+    lg.l_onoff = 1;
+    lg.l_linger = 0;
+    setsockopt(fd, SOL_SOCKET, SO_LINGER, &lg, sizeof lg);
+    close(fd);
+}
+
+/* ============================================================================
+   Native TLS 1.2 / 1.3 Client & Server Transport (lazy dlopen OpenSSL/LibreSSL)
+   ============================================================================ */
+
+typedef struct {
+    int loaded;
+    int ok;
+    void *ssl_lib;
+    void *crypto_lib;
+    void *(*TLS_client_method)(void);
+    void *(*TLS_server_method)(void);
+    void *(*SSL_CTX_new)(void *);
+    void  (*SSL_CTX_free)(void *);
+    long  (*SSL_CTX_ctrl)(void *, int, long, void *);
+    int   (*SSL_CTX_set_default_verify_paths)(void *);
+    int   (*SSL_CTX_load_verify_locations)(void *, const char *, const char *);
+    void  (*SSL_CTX_set_verify)(void *, int, void *);
+    int   (*SSL_CTX_use_certificate_chain_file)(void *, const char *);
+    int   (*SSL_CTX_use_PrivateKey_file)(void *, const char *, int);
+    int   (*SSL_CTX_check_private_key)(void *);
+    void *(*SSL_new)(void *);
+    void  (*SSL_free)(void *);
+    int   (*SSL_set_fd)(void *, int);
+    long  (*SSL_ctrl)(void *, int, long, void *);
+    int   (*SSL_connect)(void *);
+    int   (*SSL_accept)(void *);
+    int   (*SSL_read)(void *, void *, int);
+    int   (*SSL_write)(void *, const void *, int);
+    int   (*SSL_get_error)(const void *, int);
+    int   (*SSL_pending)(const void *);
+    int   (*SSL_shutdown)(void *);
+    void *(*SSL_get0_param)(void *);
+    int   (*X509_VERIFY_PARAM_set1_host)(void *, const char *, size_t);
+    int   (*X509_VERIFY_PARAM_set1_ip_asc)(void *, const char *);
+    unsigned long (*ERR_get_error)(void);
+    void  (*ERR_error_string_n)(unsigned long, char *, size_t);
+    void  (*ERR_clear_error)(void);
+} k_tls_api;
+
+static k_tls_api g_k_tls;
+static pthread_mutex_t g_k_tls_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void *k_tls_sym(void *a, void *b, const char *name) {
+    void *p = a ? dlsym(a, name) : NULL;
+    if (!p && b) p = dlsym(b, name);
+    return p;
+}
+
+static int k_tls_ensure_loaded(void) {
+    pthread_mutex_lock(&g_k_tls_mu);
+    if (g_k_tls.loaded) {
+        int ok = g_k_tls.ok;
+        pthread_mutex_unlock(&g_k_tls_mu);
+        return ok;
+    }
+    g_k_tls.loaded = 1;
+#ifdef __APPLE__
+    static const char *ssl_cands[] = {
+        "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib",
+        "/usr/local/opt/openssl@3/lib/libssl.3.dylib",
+        "/usr/lib/libssl.48.dylib",
+        "/usr/lib/libssl.46.dylib",
+        NULL
+    };
+    static const char *crypto_cands[] = {
+        "/opt/homebrew/opt/openssl@3/lib/libcrypto.3.dylib",
+        "/usr/local/opt/openssl@3/lib/libcrypto.3.dylib",
+        "/usr/lib/libcrypto.46.dylib",
+        "/usr/lib/libcrypto.44.dylib",
+        NULL
+    };
+#else
+    static const char *ssl_cands[] = { "libssl.so.3", "libssl.so.1.1", "libssl.so", NULL };
+    static const char *crypto_cands[] = { "libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so", NULL };
+#endif
+    for (int i = 0; ssl_cands[i]; i++) {
+        void *s = dlopen(ssl_cands[i], RTLD_LAZY | RTLD_LOCAL);
+        if (s) {
+            g_k_tls.ssl_lib = s;
+            if (crypto_cands[i]) g_k_tls.crypto_lib = dlopen(crypto_cands[i], RTLD_LAZY | RTLD_LOCAL);
+            break;
+        }
+    }
+    if (!g_k_tls.ssl_lib) {
+        pthread_mutex_unlock(&g_k_tls_mu);
+        return 0;
+    }
+    void *S = g_k_tls.ssl_lib, *C = g_k_tls.crypto_lib;
+#define K_TLS_LOAD(fn) g_k_tls.fn = k_tls_sym(S, C, #fn)
+    K_TLS_LOAD(TLS_client_method);
+    K_TLS_LOAD(TLS_server_method);
+    K_TLS_LOAD(SSL_CTX_new);
+    K_TLS_LOAD(SSL_CTX_free);
+    K_TLS_LOAD(SSL_CTX_ctrl);
+    K_TLS_LOAD(SSL_CTX_set_default_verify_paths);
+    K_TLS_LOAD(SSL_CTX_load_verify_locations);
+    K_TLS_LOAD(SSL_CTX_set_verify);
+    K_TLS_LOAD(SSL_CTX_use_certificate_chain_file);
+    K_TLS_LOAD(SSL_CTX_use_PrivateKey_file);
+    K_TLS_LOAD(SSL_CTX_check_private_key);
+    K_TLS_LOAD(SSL_new);
+    K_TLS_LOAD(SSL_free);
+    K_TLS_LOAD(SSL_set_fd);
+    K_TLS_LOAD(SSL_ctrl);
+    K_TLS_LOAD(SSL_connect);
+    K_TLS_LOAD(SSL_accept);
+    K_TLS_LOAD(SSL_read);
+    K_TLS_LOAD(SSL_write);
+    K_TLS_LOAD(SSL_get_error);
+    K_TLS_LOAD(SSL_pending);
+    K_TLS_LOAD(SSL_shutdown);
+    K_TLS_LOAD(SSL_get0_param);
+    K_TLS_LOAD(X509_VERIFY_PARAM_set1_host);
+    K_TLS_LOAD(X509_VERIFY_PARAM_set1_ip_asc);
+    K_TLS_LOAD(ERR_get_error);
+    K_TLS_LOAD(ERR_error_string_n);
+    K_TLS_LOAD(ERR_clear_error);
+#undef K_TLS_LOAD
+    g_k_tls.ok = (g_k_tls.TLS_client_method && g_k_tls.TLS_server_method &&
+                  g_k_tls.SSL_CTX_new && g_k_tls.SSL_CTX_free && g_k_tls.SSL_new &&
+                  g_k_tls.SSL_free && g_k_tls.SSL_set_fd && g_k_tls.SSL_connect &&
+                  g_k_tls.SSL_accept && g_k_tls.SSL_read && g_k_tls.SSL_write &&
+                  g_k_tls.SSL_get_error && g_k_tls.SSL_pending && g_k_tls.SSL_shutdown) ? 1 : 0;
+    int ok = g_k_tls.ok;
+    pthread_mutex_unlock(&g_k_tls_mu);
+    return ok;
+}
+
+typedef struct {
+    void *ctx;
+    void *ssl;
+    int fd;
+    int is_server;
+    char err_msg[256];
+} k_tls_conn;
+
+static void k_tls_capture_err(k_tls_conn *tc, const char *fallback) {
+    if (g_k_tls.ERR_get_error && g_k_tls.ERR_error_string_n) {
+        unsigned long e = g_k_tls.ERR_get_error();
+        if (e != 0) {
+            g_k_tls.ERR_error_string_n(e, tc->err_msg, sizeof tc->err_msg);
+            return;
+        }
+    }
+    if (fallback) snprintf(tc->err_msg, sizeof tc->err_msg, "%s", fallback);
+}
+
+K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_file,
+                                 sl_u8 cert_file, sl_u8 key_file, uint8_t verify_peer) {
+    if (sock_h <= 0 || !k_tls_ensure_loaded()) return 0;
+    int fd = (int)(sock_h - 1);
+    if (g_k_tls.ERR_clear_error) g_k_tls.ERR_clear_error();
+    void *ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_client_method());
+    if (!ctx) return 0;
+    /* Enforce minimum TLS 1.2 (0x0303) and non-blocking partial/moving write buffers. */
+    if (g_k_tls.SSL_CTX_ctrl) {
+        g_k_tls.SSL_CTX_ctrl(ctx, 123 /* SSL_CTRL_SET_MIN_PROTO_VERSION */, 0x0303, NULL);
+        g_k_tls.SSL_CTX_ctrl(ctx, 33  /* SSL_CTRL_MODE */, 3 /* PARTIAL_WRITE|ACCEPT_MOVING_WRITE_BUFFER */, NULL);
+    }
+    if (verify_peer) {
+        char ca_buf[K_OS_PATH_MAX];
+        int ca_loaded = 0;
+        if (ca_file.len > 0) {
+            if (!k_os_cstr(ca_file, ca_buf, sizeof ca_buf)) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+            ca_loaded = (g_k_tls.SSL_CTX_load_verify_locations &&
+                         g_k_tls.SSL_CTX_load_verify_locations(ctx, ca_buf, NULL) == 1);
+            if (!ca_loaded) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+        } else {
+            const char *env_ca = getenv("SSL_CERT_FILE");
+            if (env_ca && env_ca[0]) {
+                ca_loaded = (g_k_tls.SSL_CTX_load_verify_locations &&
+                             g_k_tls.SSL_CTX_load_verify_locations(ctx, env_ca, NULL) == 1);
+                if (!ca_loaded) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+            } else {
+                if (g_k_tls.SSL_CTX_set_default_verify_paths)
+                    g_k_tls.SSL_CTX_set_default_verify_paths(ctx);
+                static const char *sys_cas[] = {
+                    "/etc/ssl/cert.pem",
+                    "/etc/ssl/certs/ca-certificates.crt",
+                    "/etc/pki/tls/certs/ca-bundle.crt",
+                    NULL
+                };
+                for (int i = 0; sys_cas[i]; i++) {
+                    if (access(sys_cas[i], R_OK) == 0 && g_k_tls.SSL_CTX_load_verify_locations) {
+                        if (g_k_tls.SSL_CTX_load_verify_locations(ctx, sys_cas[i], NULL) == 1) {
+                            ca_loaded = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 1 /* SSL_VERIFY_PEER */, NULL);
+    } else {
+        if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 0 /* SSL_VERIFY_NONE */, NULL);
+    }
+    if (cert_file.len > 0 && key_file.len > 0) {
+        char cf[K_OS_PATH_MAX], kf[K_OS_PATH_MAX];
+        if (!k_os_cstr(cert_file, cf, sizeof cf) || !k_os_cstr(key_file, kf, sizeof kf) ||
+            !g_k_tls.SSL_CTX_use_certificate_chain_file || !g_k_tls.SSL_CTX_use_PrivateKey_file ||
+            g_k_tls.SSL_CTX_use_certificate_chain_file(ctx, cf) != 1 ||
+            g_k_tls.SSL_CTX_use_PrivateKey_file(ctx, kf, 1 /* SSL_FILETYPE_PEM */) != 1 ||
+            (g_k_tls.SSL_CTX_check_private_key && g_k_tls.SSL_CTX_check_private_key(ctx) != 1)) {
+            g_k_tls.SSL_CTX_free(ctx);
+            return 0;
+        }
+    }
+    void *ssl = g_k_tls.SSL_new(ctx);
+    if (!ssl) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+    char host[512];
+    if (server_name.len > 0 && k_os_cstr(server_name, host, sizeof host) && host[0]) {
+        struct in_addr in4; struct in6_addr in6;
+        int is_ip = (inet_pton(AF_INET, host, &in4) == 1 || inet_pton(AF_INET6, host, &in6) == 1);
+        if (!is_ip && g_k_tls.SSL_ctrl) {
+            g_k_tls.SSL_ctrl(ssl, 55 /* SSL_CTRL_SET_TLSEXT_HOSTNAME */, 0, host);
+        }
+        if (verify_peer && g_k_tls.SSL_get0_param) {
+            void *param = g_k_tls.SSL_get0_param(ssl);
+            if (param) {
+                int v_ok = is_ip
+                    ? (g_k_tls.X509_VERIFY_PARAM_set1_ip_asc && g_k_tls.X509_VERIFY_PARAM_set1_ip_asc(param, host) == 1)
+                    : (g_k_tls.X509_VERIFY_PARAM_set1_host && g_k_tls.X509_VERIFY_PARAM_set1_host(param, host, strlen(host)) == 1);
+                if (!v_ok) { g_k_tls.SSL_free(ssl); g_k_tls.SSL_CTX_free(ctx); return 0; }
+            }
+        }
+    }
+    int fl = fcntl(fd, F_GETFL);
+    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    if (g_k_tls.SSL_set_fd(ssl, fd) != 1) {
+        g_k_tls.SSL_free(ssl);
+        g_k_tls.SSL_CTX_free(ctx);
+        return 0;
+    }
+    k_tls_conn *tc = (k_tls_conn *)calloc(1, sizeof(k_tls_conn));
+    if (!tc) { g_k_tls.SSL_free(ssl); g_k_tls.SSL_CTX_free(ctx); return 0; }
+    tc->ctx = ctx; tc->ssl = ssl; tc->fd = fd; tc->is_server = 0;
+    return (uint64_t)(uintptr_t)tc;
+}
+
+K_API uint64_t k_tls_server_open(int64_t sock_h, sl_u8 cert_file, sl_u8 key_file,
+                                 sl_u8 client_ca_file, uint8_t require_client_cert) {
+    if (sock_h <= 0 || cert_file.len <= 0 || key_file.len <= 0 || !k_tls_ensure_loaded()) return 0;
+    int fd = (int)(sock_h - 1);
+    if (g_k_tls.ERR_clear_error) g_k_tls.ERR_clear_error();
+    void *ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_server_method());
+    if (!ctx) return 0;
+    if (g_k_tls.SSL_CTX_ctrl) {
+        g_k_tls.SSL_CTX_ctrl(ctx, 123, 0x0303, NULL);
+        g_k_tls.SSL_CTX_ctrl(ctx, 33, 3, NULL);
+    }
+    char cf[K_OS_PATH_MAX], kf[K_OS_PATH_MAX];
+    if (!k_os_cstr(cert_file, cf, sizeof cf) || !k_os_cstr(key_file, kf, sizeof kf) ||
+        !g_k_tls.SSL_CTX_use_certificate_chain_file || !g_k_tls.SSL_CTX_use_PrivateKey_file ||
+        g_k_tls.SSL_CTX_use_certificate_chain_file(ctx, cf) != 1 ||
+        g_k_tls.SSL_CTX_use_PrivateKey_file(ctx, kf, 1) != 1 ||
+        (g_k_tls.SSL_CTX_check_private_key && g_k_tls.SSL_CTX_check_private_key(ctx) != 1)) {
+        g_k_tls.SSL_CTX_free(ctx);
+        return 0;
+    }
+    if (client_ca_file.len > 0) {
+        char caf[K_OS_PATH_MAX];
+        if (!k_os_cstr(client_ca_file, caf, sizeof caf) ||
+            !g_k_tls.SSL_CTX_load_verify_locations ||
+            g_k_tls.SSL_CTX_load_verify_locations(ctx, caf, NULL) != 1) {
+            g_k_tls.SSL_CTX_free(ctx);
+            return 0;
+        }
+        int mode = 1 /* SSL_VERIFY_PEER */ | (require_client_cert ? 2 /* SSL_VERIFY_FAIL_IF_NO_PEER_CERT */ : 0);
+        if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, mode, NULL);
+    }
+    void *ssl = g_k_tls.SSL_new(ctx);
+    if (!ssl) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+    int fl = fcntl(fd, F_GETFL);
+    if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    if (g_k_tls.SSL_set_fd(ssl, fd) != 1) {
+        g_k_tls.SSL_free(ssl);
+        g_k_tls.SSL_CTX_free(ctx);
+        return 0;
+    }
+    k_tls_conn *tc = (k_tls_conn *)calloc(1, sizeof(k_tls_conn));
+    if (!tc) { g_k_tls.SSL_free(ssl); g_k_tls.SSL_CTX_free(ctx); return 0; }
+    tc->ctx = ctx; tc->ssl = ssl; tc->fd = fd; tc->is_server = 1;
+    return (uint64_t)(uintptr_t)tc;
+}
+
+K_API int32_t k_tls_handshake_step(uint64_t h) {
+    if (!h) return -1;
+    k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
+    if (g_k_tls.ERR_clear_error) g_k_tls.ERR_clear_error();
+    int r = tc->is_server ? g_k_tls.SSL_accept(tc->ssl) : g_k_tls.SSL_connect(tc->ssl);
+    if (r == 1) return 1;
+    int err = g_k_tls.SSL_get_error(tc->ssl, r);
+    if (err == 2 /* SSL_ERROR_WANT_READ */) return 2;
+    if (err == 3 /* SSL_ERROR_WANT_WRITE */) return 3;
+    k_tls_capture_err(tc, "TLS handshake failed");
+    return -1;
+}
+
+K_API int64_t k_tls_read_some(uint64_t h, k_rref out, int64_t max) {
+    if (!h || max <= 0) return -1;
+    k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
+    int want = max > 65536 ? 65536 : (int)max;
+    uint8_t sbuf[16384];
+    uint8_t *buf = want <= (int)sizeof(sbuf) ? sbuf : (uint8_t *)malloc((size_t)want);
+    if (!buf) return -1;
+    if (g_k_tls.ERR_clear_error) g_k_tls.ERR_clear_error();
+    int n = g_k_tls.SSL_read(tc->ssl, buf, want);
+    if (n > 0) {
+        k_bld_append(out, buf, (int64_t)n);
+        if (buf != sbuf) free(buf);
+        return (int64_t)n;
+    }
+    int err = g_k_tls.SSL_get_error(tc->ssl, n);
+    if (buf != sbuf) free(buf);
+    if (err == 6 /* SSL_ERROR_ZERO_RETURN */) return 0;
+    if (err == 2 /* SSL_ERROR_WANT_READ */) return -2;
+    if (err == 3 /* SSL_ERROR_WANT_WRITE */) return -3;
+    if (err == 5 /* SSL_ERROR_SYSCALL */ && n == 0) return 0;
+    k_tls_capture_err(tc, "TLS read failed");
+    return -1;
+}
+
+K_API int64_t k_tls_write_some(uint64_t h, sl_u8 data) {
+    if (!h) return -1;
+    if (data.len <= 0) return 0;
+    k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
+    int want = data.len > 65536 ? 65536 : (int)data.len;
+    if (g_k_tls.ERR_clear_error) g_k_tls.ERR_clear_error();
+    int n = g_k_tls.SSL_write(tc->ssl, data.data, want);
+    if (n > 0) return (int64_t)n;
+    int err = g_k_tls.SSL_get_error(tc->ssl, n);
+    if (err == 2 /* SSL_ERROR_WANT_READ */) return -2;
+    if (err == 3 /* SSL_ERROR_WANT_WRITE */) return -3;
+    k_tls_capture_err(tc, "TLS write failed");
+    return -1;
+}
+
+K_API int32_t k_tls_pending(uint64_t h) {
+    if (!h) return 0;
+    k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
+    return (int32_t)g_k_tls.SSL_pending(tc->ssl);
+}
+
+K_API void k_tls_last_error(uint64_t h, k_rref out) {
+    if (!h) return;
+    k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
+    if (tc->err_msg[0]) k_bld_append(out, tc->err_msg, (int64_t)strlen(tc->err_msg));
+}
+
+K_API void k_tls_close(uint64_t h, uint8_t abortive) {
+    if (!h) return;
+    k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
+    if (!abortive && tc->ssl) g_k_tls.SSL_shutdown(tc->ssl);
+    if (tc->ssl) g_k_tls.SSL_free(tc->ssl);
+    if (tc->ctx) g_k_tls.SSL_CTX_free(tc->ctx);
+    free(tc);
+}
+
+
+#elif defined(_WIN32)
+/* Windows native implementations for sync, host facts, lstat/read_dir, and abortive close */
+K_API uint64_t k_sync_atomic_new(int64_t init) {
+    volatile LONG64 *p = (volatile LONG64 *)calloc(1, sizeof(LONG64));
+    if (!p) return 0;
+    InterlockedExchange64(p, (LONG64)init);
+    return (uint64_t)(uintptr_t)p;
+}
+K_API int64_t k_sync_atomic_load(uint64_t h) {
+    if (!h) return 0;
+    return (int64_t)InterlockedCompareExchange64((volatile LONG64 *)(uintptr_t)h, 0, 0);
+}
+K_API void k_sync_atomic_store(uint64_t h, int64_t v) {
+    if (h) InterlockedExchange64((volatile LONG64 *)(uintptr_t)h, (LONG64)v);
+}
+K_API int64_t k_sync_atomic_fetch_add(uint64_t h, int64_t delta) {
+    if (!h) return 0;
+    return (int64_t)InterlockedExchangeAdd64((volatile LONG64 *)(uintptr_t)h, (LONG64)delta);
+}
+K_API uint8_t k_sync_atomic_cas(uint64_t h, int64_t expected, int64_t desired) {
+    if (!h) return 0;
+    return InterlockedCompareExchange64((volatile LONG64 *)(uintptr_t)h, (LONG64)desired, (LONG64)expected) == (LONG64)expected ? 1 : 0;
+}
+K_API void k_sync_atomic_free(uint64_t h) {
+    if (h) free((void *)(uintptr_t)h);
+}
+
+typedef struct {
+    volatile LONG refcount;
+    volatile LONG canceled;
+    volatile LONG done;
+    HANDLE done_ev;
+} k_win_cancel;
+
+K_API uint64_t k_sync_cancel_new(void) {
+    k_win_cancel *c = (k_win_cancel *)calloc(1, sizeof(k_win_cancel));
+    if (!c) return 0;
+    c->done_ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!c->done_ev) { free(c); return 0; }
+    c->refcount = 1;
+    return (uint64_t)(uintptr_t)c;
+}
+K_API uint64_t k_sync_cancel_clone(uint64_t tok) {
+    if (!tok) return 0;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    InterlockedIncrement(&c->refcount);
+    return tok;
+}
+K_API void k_sync_cancel_trigger(uint64_t tok) {
+    if (!tok) return;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    InterlockedExchange(&c->canceled, 1);
+}
+K_API uint8_t k_sync_cancel_is_canceled(uint64_t tok) {
+    if (!tok) return 0;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    return InterlockedCompareExchange(&c->canceled, 0, 0) ? 1 : 0;
+}
+K_API void k_sync_cancel_mark_done(uint64_t tok) {
+    if (!tok) return;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    InterlockedExchange(&c->done, 1);
+    if (c->done_ev) SetEvent(c->done_ev);
+}
+K_API uint8_t k_sync_cancel_wait_done(uint64_t tok, int64_t timeout_ms) {
+    if (!tok) return 1;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    if (InterlockedCompareExchange(&c->done, 0, 0)) return 1;
+    if (timeout_ms == 0) return 0;
+    DWORD ms = timeout_ms < 0 ? INFINITE : (timeout_ms > 0x7FFFFFFFLL ? 0x7FFFFFFFU : (DWORD)timeout_ms);
+    if (c->done_ev) WaitForSingleObject(c->done_ev, ms);
+    return InterlockedCompareExchange(&c->done, 0, 0) ? 1 : 0;
+}
+K_API int64_t k_sync_cancel_poll_fd(uint64_t tok) { (void)tok; return 0; }
+K_API void k_sync_cancel_release(uint64_t tok) {
+    if (!tok) return;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    if (InterlockedDecrement(&c->refcount) == 0) {
+        if (c->done_ev) CloseHandle(c->done_ev);
+        free(c);
+    }
+}
+
+K_API uint8_t k_os_uname_release(k_rref out) {
+    k_bld_append(out, "windows", 7);
+    return 1;
+}
+K_API int64_t k_os_cpu_count(void) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwNumberOfProcessors > 0 ? (int64_t)si.dwNumberOfProcessors : 1;
+}
+K_API uint8_t k_os_cpu_brand(k_rref out) { (void)out; return 0; }
+K_API int64_t k_os_mem_total_bytes(void) {
+    MEMORYSTATUSEX ms;
+    ms.dwLength = sizeof ms;
+    return GlobalMemoryStatusEx(&ms) ? (int64_t)ms.ullTotalPhys : 0;
+}
+K_API int64_t k_os_mem_available_bytes(void) {
+    MEMORYSTATUSEX ms;
+    ms.dwLength = sizeof ms;
+    return GlobalMemoryStatusEx(&ms) ? (int64_t)ms.ullAvailPhys : 0;
+}
+K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out) {
+    int64_t z = 0;
+    if (total_out) memcpy(total_out, &z, sizeof z);
+    if (avail_out) memcpy(avail_out, &z, sizeof z);
+    wchar_t p[K_OS_PATH_MAX];
+    if (k_os_native(path, p) < 0) return 0;
+    ULARGE_INTEGER avail, total, freeb;
+    if (!GetDiskFreeSpaceExW(p, &avail, &total, &freeb)) return 0;
+    int64_t tot = (int64_t)total.QuadPart;
+    int64_t av = (int64_t)avail.QuadPart;
+    if (total_out) memcpy(total_out, &tot, sizeof tot);
+    if (avail_out) memcpy(avail_out, &av, sizeof av);
+    return 1;
+}
+K_API uint8_t k_os_host_uuid(k_rref out) { (void)out; return 0; }
+K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out) {
+    int32_t z32 = 0; int64_t z64 = 0;
+    if (kind_out)  memcpy(kind_out,  &z32, sizeof z32);
+    if (mode_out)  memcpy(mode_out,  &z32, sizeof z32);
+    if (size_out)  memcpy(size_out,  &z64, sizeof z64);
+    if (mtime_out) memcpy(mtime_out, &z64, sizeof z64);
+    wchar_t p[K_OS_PATH_MAX];
+    if (k_os_native(path, p) < 0) return 0;
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    if (!GetFileAttributesExW(p, GetFileExInfoStandard, &fad)) return 0;
+    int32_t kind = 1;
+    if (fad.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) kind = 3;
+    else if (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) kind = 2;
+    int32_t mode = (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 0755 : 0644;
+    int64_t sz = ((int64_t)fad.nFileSizeHigh << 32) | (int64_t)fad.nFileSizeLow;
+    ULARGE_INTEGER ft;
+    ft.LowPart = fad.ftLastWriteTime.dwLowDateTime;
+    ft.HighPart = fad.ftLastWriteTime.dwHighDateTime;
+    int64_t mt = ft.QuadPart > 116444736000000000ULL ? (int64_t)((ft.QuadPart - 116444736000000000ULL) / 10000000ULL) : 0;
+    if (kind_out)  memcpy(kind_out,  &kind, sizeof kind);
+    if (mode_out)  memcpy(mode_out,  &mode, sizeof mode);
+    if (size_out)  memcpy(size_out,  &sz,   sizeof sz);
+    if (mtime_out) memcpy(mtime_out, &mt,   sizeof mt);
+    return 1;
+}
+K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out) {
+    wchar_t p[K_OS_PATH_MAX];
+    int n = k_os_native(path, p);
+    if (n < 0 || n + 3 >= K_OS_PATH_MAX) return 0;
+    if (n > 0 && p[n - 1] != L'\\' && p[n - 1] != L'/') p[n++] = L'\\';
+    p[n++] = L'*';
+    p[n] = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(p, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if ((fd.cFileName[0] == L'.' && fd.cFileName[1] == 0) ||
+            (fd.cFileName[0] == L'.' && fd.cFileName[1] == L'.' && fd.cFileName[2] == 0)) continue;
+        char kch = 'f';
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) kch = 'l';
+        else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) kch = 'd';
+        k_bld_append(out, &kch, 1);
+        k_os_append_wide(out, fd.cFileName, (int)wcslen(fd.cFileName));
+        char nl = '\n';
+        k_bld_append(out, &nl, 1);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return 1;
+}
+K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *v) { (void)name; if (v) { uint64_t z = 0; memcpy(v, &z, sizeof z); } return 0; }
+K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out) { (void)name; (void)out; return 0; }
+K_API int64_t k_sys_apple_gpu_wired_limit_mb(void) { return -1; }
+K_API uint8_t k_net_resolve(sl_u8 host, k_rref out) { (void)host; (void)out; return 0; }
+K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64_t cfd) { (void)ip; (void)port; (void)timeout_ms; (void)cfd; return -1; }
+K_API int32_t k_net_poll_multi(int64_t s, int32_t e, int64_t c, int64_t p, int32_t t) { (void)s; (void)e; (void)c; (void)p; (void)t; return -1; }
+K_API void k_net_close_abort(int64_t h) {
+    k_win_net_entry e;
+    if (k_win_net_lookup(h, &e)) {
+        if (e.kind == 2 && g_ws.setsockopt_fn) {
+            struct { unsigned short onoff, linger; } lg = {1, 0};
+            g_ws.setsockopt_fn(e.sock, 0xFFFF, 0x0080, (const char *)&lg, (int)sizeof lg);
+        }
+        k_win_net_release(h);
+    }
+    k_net_close(h);
+}
+K_API uint64_t k_tls_client_open(int64_t s, sl_u8 sn, sl_u8 ca, sl_u8 ce, sl_u8 ke, uint8_t vp) { (void)s; (void)sn; (void)ca; (void)ce; (void)ke; (void)vp; return 0; }
+K_API uint64_t k_tls_server_open(int64_t s, sl_u8 ce, sl_u8 ke, sl_u8 ca, uint8_t req) { (void)s; (void)ce; (void)ke; (void)ca; (void)req; return 0; }
+K_API int32_t k_tls_handshake_step(uint64_t h) { (void)h; return -1; }
+K_API int64_t k_tls_read_some(uint64_t h, k_rref o, int64_t m) { (void)h; (void)o; (void)m; return -1; }
+K_API int64_t k_tls_write_some(uint64_t h, sl_u8 d) { (void)h; (void)d; return -1; }
+K_API int32_t k_tls_pending(uint64_t h) { (void)h; return 0; }
+K_API void k_tls_last_error(uint64_t h, k_rref o) { (void)h; (void)o; }
+K_API void k_tls_close(uint64_t h, uint8_t a) { (void)h; (void)a; }
+
+#else
+/* WASI fallback stubs for sync, sys facts, net_resolve, native TLS */
+K_API uint64_t k_sync_atomic_new(int64_t init) { int64_t *p = (int64_t *)calloc(1, sizeof(int64_t)); if (p) *p = init; return (uint64_t)(uintptr_t)p; }
+K_API int64_t k_sync_atomic_load(uint64_t h) { return h ? *(volatile int64_t *)(uintptr_t)h : 0; }
+K_API void k_sync_atomic_store(uint64_t h, int64_t v) { if (h) *(volatile int64_t *)(uintptr_t)h = v; }
+K_API int64_t k_sync_atomic_fetch_add(uint64_t h, int64_t d) { if (!h) return 0; int64_t *p = (int64_t *)(uintptr_t)h; int64_t old = *p; *p += d; return old; }
+K_API uint8_t k_sync_atomic_cas(uint64_t h, int64_t e, int64_t d) { if (!h) return 0; int64_t *p = (int64_t *)(uintptr_t)h; if (*p == e) { *p = d; return 1; } return 0; }
+K_API void k_sync_atomic_free(uint64_t h) { if (h) free((void *)(uintptr_t)h); }
+K_API uint64_t k_sync_cancel_new(void) { return k_sync_atomic_new(0); }
+K_API uint64_t k_sync_cancel_clone(uint64_t tok) { return tok; }
+K_API void k_sync_cancel_trigger(uint64_t tok) { k_sync_atomic_store(tok, 1); }
+K_API uint8_t k_sync_cancel_is_canceled(uint64_t tok) { return k_sync_atomic_load(tok) != 0 ? 1 : 0; }
+K_API void k_sync_cancel_mark_done(uint64_t tok) { (void)tok; }
+K_API uint8_t k_sync_cancel_wait_done(uint64_t tok, int64_t timeout_ms) { (void)tok; (void)timeout_ms; return 1; }
+K_API int64_t k_sync_cancel_poll_fd(uint64_t tok) { (void)tok; return 0; }
+K_API void k_sync_cancel_release(uint64_t tok) { (void)tok; }
+K_API uint8_t k_os_uname_release(k_rref out) { (void)out; return 0; }
+K_API int64_t k_os_cpu_count(void) { return 1; }
+K_API uint8_t k_os_cpu_brand(k_rref out) { (void)out; return 0; }
+K_API int64_t k_os_mem_total_bytes(void) { return 0; }
+K_API int64_t k_os_mem_available_bytes(void) { return 0; }
+K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *t, int64_t *a) { (void)path; (void)t; (void)a; return 0; }
+K_API uint8_t k_os_host_uuid(k_rref out) { (void)out; return 0; }
+K_API uint8_t k_os_lstat(sl_u8 path, int32_t *k, int32_t *m, int64_t *s, int64_t *mt) { (void)path; (void)k; (void)m; (void)s; (void)mt; return 0; }
+K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out) { (void)path; (void)out; return 0; }
+K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *v) { (void)name; (void)v; return 0; }
+K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out) { (void)name; (void)out; return 0; }
+K_API int64_t k_sys_apple_gpu_wired_limit_mb(void) { return -1; }
+K_API uint8_t k_net_resolve(sl_u8 host, k_rref out) { (void)host; (void)out; return 0; }
+K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64_t cfd) { (void)ip; (void)port; (void)timeout_ms; (void)cfd; return -1; }
+K_API int32_t k_net_poll_multi(int64_t s, int32_t e, int64_t c, int64_t p, int32_t t) { (void)s; (void)e; (void)c; (void)p; (void)t; return -1; }
+K_API void k_net_close_abort(int64_t h) { k_net_close(h); }
+K_API uint64_t k_tls_client_open(int64_t s, sl_u8 sn, sl_u8 ca, sl_u8 ce, sl_u8 ke, uint8_t vp) { (void)s; (void)sn; (void)ca; (void)ce; (void)ke; (void)vp; return 0; }
+K_API uint64_t k_tls_server_open(int64_t s, sl_u8 ce, sl_u8 ke, sl_u8 ca, uint8_t req) { (void)s; (void)ce; (void)ke; (void)ca; (void)req; return 0; }
+K_API int32_t k_tls_handshake_step(uint64_t h) { (void)h; return -1; }
+K_API int64_t k_tls_read_some(uint64_t h, k_rref o, int64_t m) { (void)h; (void)o; (void)m; return -1; }
+K_API int64_t k_tls_write_some(uint64_t h, sl_u8 d) { (void)h; (void)d; return -1; }
+K_API int32_t k_tls_pending(uint64_t h) { (void)h; return 0; }
+K_API void k_tls_last_error(uint64_t h, k_rref o) { (void)h; (void)o; }
+K_API void k_tls_close(uint64_t h, uint8_t a) { (void)h; (void)a; }
+#endif

@@ -76,6 +76,20 @@ extern fn shutdown_write(handle: i64) -> bool = "k_net_shutdown_write";
 // Close a socket or listener handle.
 extern fn close(handle: i64) = "k_net_close";
 
+// Abortive close (SO_LINGER {1,0} -> immediate TCP RST to peer).
+extern fn close_abort(handle: i64) = "k_net_close_abort";
+
+// DNS resolution: appends resolved IPv4/IPv6 addresses separated by '\n'.
+extern fn resolve(host: const u8[:], out: u8[>..]&) -> bool = "k_net_resolve";
+
+// Connect directly to a numeric IP literal (no DNS lookup; immune to DNS rebinding),
+// polling `cancel_fd` (managed handle > 0) for immediate cancellation.
+extern fn connect_ip(ip: const u8[:], port: i32, timeout_ms: i32, cancel_fd: i64 = 0) -> i64 = "k_net_connect_ip";
+
+// Multi-fd poll: events bit0=POLLIN, bit1=POLLOUT.
+// Returns bitmask (1=sock ready, 2=cancel triggered, 4=peer closed/readable), 0=timeout, -1=error.
+extern fn poll_multi(sock_h: i64, events: i32, cancel_h: i64, peer_h: i64, timeout_ms: i32) -> i32 = "k_net_poll_multi";
+
 // Preferred outbound IPv4 address (or 127.0.0.1 fallback).
 extern fn outbound_ip(out: u8[>..]&) -> bool = "k_net_outbound_ip";
 

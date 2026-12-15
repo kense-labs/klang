@@ -415,3 +415,92 @@ extern fn os::reload_requested() -> bool = "k_os_reload_requested";
 extern fn os::clear_reload() = "k_os_clear_reload";
 extern fn os::last_signal() -> i32 = "k_os_last_signal";
 extern fn os::last_error() -> i32 = "k_os_last_error";
+
+// Host facts, non-following lstat / typed directory listing, and platform sysctl queries.
+struct os::DiskStats {
+    total_bytes: i64 = 0,
+    avail_bytes: i64 = 0,
+}
+
+struct os::FileStat {
+    kind:  i32 = 0, // 0=none, 1=file, 2=dir, 3=symlink, 4=other
+    mode:  i32 = 0,
+    size:  i64 = 0,
+    mtime: i64 = 0,
+}
+
+struct os::DirEntry {
+    name: u8[..256] = "",
+    kind: i32       = 0, // 1=file, 2=dir, 3=symlink, 4=other, 0=unknown
+}
+
+extern fn os::uname_release(out: u8[>..]&) -> bool = "k_os_uname_release";
+extern fn os::cpu_count() -> i64 = "k_os_cpu_count";
+extern fn os::cpu_brand(out: u8[>..]&) -> bool = "k_os_cpu_brand";
+extern fn os::mem_total_bytes() -> i64 = "k_os_mem_total_bytes";
+extern fn os::mem_available_bytes() -> i64 = "k_os_mem_available_bytes";
+extern fn os_detail::disk_stats_raw(path: const u8[:], total_out: i64&, avail_out: i64&) -> bool = "k_os_disk_stats";
+extern fn os::host_uuid(out: u8[>..]&) -> bool = "k_os_host_uuid";
+extern fn os_detail::lstat_raw(path: const u8[:], kind_out: i32&, mode_out: i32&, size_out: i64&, mtime_out: i64&) -> bool = "k_os_lstat";
+extern fn os_detail::read_dir_typed_raw(path: const u8[:], out: u8[>..]&) -> bool = "k_os_read_dir_typed";
+extern fn os_detail::sysctl_u64_raw(name: const u8[:], out_val: u64&) -> bool = "k_os_sysctl_u64";
+extern fn os::sysctl_str(name: const u8[:], out: u8[>..]&) -> bool = "k_os_sysctl_str";
+
+fn os::disk_stats(path: const u8[:]) -> os::DiskStats, bool {
+    var tot: i64 = 0;
+    var av:  i64 = 0;
+    if !os_detail::disk_stats_raw(path, tot, av) {
+        return os::DiskStats { .. }, false;
+    }
+    return os::DiskStats { total_bytes: tot, avail_bytes: av }, true;
+}
+
+fn os::lstat(path: const u8[:]) -> os::FileStat, bool {
+    var k:  i32 = 0;
+    var m:  i32 = 0;
+    var sz: i64 = 0;
+    var mt: i64 = 0;
+    if !os_detail::lstat_raw(path, k, m, sz, mt) {
+        return os::FileStat { .. }, false;
+    }
+    return os::FileStat { kind: k, mode: m, size: sz, mtime: mt }, true;
+}
+
+fn os::read_dir(path: const u8[:], out: os::DirEntry[>..]&) -> bool {
+    var raw: u8[>..] = [];
+    if !os_detail::read_dir_typed_raw(path, raw) { return false; }
+    var pos: i64 = 0;
+    while pos < raw.len {
+        var end = pos;
+        while end < raw.len && raw[end] != '\n' { end += 1; }
+        if end > pos + 1 {
+            let kc = raw[pos];
+            let k: i32 = if kc == 'f' { 1 } else if kc == 'd' { 2 } else if kc == 'l' { 3 } else if kc == 'o' { 4 } else { 0 };
+            let nm = raw[pos + 1..end];
+            var entry = os::DirEntry { kind: k };
+            let take = if nm.len > 256 { 256 } else { nm.len };
+            entry.name.append(nm[..take]);
+            out.push(entry);
+        }
+        pos = end + 1;
+    }
+    return true;
+}
+
+fn os::sysctl_u64(name: const u8[:]) -> u64, bool {
+    var v: u64 = 0;
+    if !os_detail::sysctl_u64_raw(name, v) { return 0, false; }
+    return v, true;
+}
+
+fn uname_release(out: u8[>..]&) -> bool { return os::uname_release(out); }
+fn cpu_count() -> i64 { return os::cpu_count(); }
+fn cpu_brand(out: u8[>..]&) -> bool { return os::cpu_brand(out); }
+fn mem_total_bytes() -> i64 { return os::mem_total_bytes(); }
+fn mem_available_bytes() -> i64 { return os::mem_available_bytes(); }
+fn disk_stats(path: const u8[:]) -> os::DiskStats, bool { return os::disk_stats(path); }
+fn host_uuid(out: u8[>..]&) -> bool { return os::host_uuid(out); }
+fn lstat(path: const u8[:]) -> os::FileStat, bool { return os::lstat(path); }
+fn read_dir(path: const u8[:], out: os::DirEntry[>..]&) -> bool { return os::read_dir(path, out); }
+fn sysctl_u64(name: const u8[:]) -> u64, bool { return os::sysctl_u64(name); }
+fn sysctl_str(name: const u8[:], out: u8[>..]&) -> bool { return os::sysctl_str(name, out); }

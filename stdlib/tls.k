@@ -2069,3 +2069,89 @@ fn client_handshake(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: Ch
     reset(local_ch);
     return ok;
 }
+
+// ============================================================================
+// Native TLS 1.2 / 1.3 Client & Server Transport (System Roots, SSL_CERT_FILE,
+// SNI, Hostname/IP Verification, mTLS, Non-Blocking Pollable I/O)
+// ============================================================================
+
+extern fn raw_client_open(sock_h: i64, server_name: const u8[:], ca_file: const u8[:],
+                          cert_file: const u8[:], key_file: const u8[:], verify_peer: bool) -> u64 = "k_tls_client_open";
+extern fn raw_server_open(sock_h: i64, cert_file: const u8[:], key_file: const u8[:],
+                          client_ca_file: const u8[:], require_client_cert: bool) -> u64 = "k_tls_server_open";
+extern fn raw_handshake_step(h: u64) -> i32 = "k_tls_handshake_step";
+extern fn raw_read_some(h: u64, out: u8[>..]&, max: i64) -> i64 = "k_tls_read_some";
+extern fn raw_write_some(h: u64, data: const u8[:]) -> i64 = "k_tls_write_some";
+extern fn raw_pending(h: u64) -> i32 = "k_tls_pending";
+extern fn raw_last_error(h: u64, out: u8[>..]&) = "k_tls_last_error";
+extern fn raw_close(h: u64, abortive: bool) = "k_tls_close";
+
+struct Conn {
+    h:    u64 = 0,
+    sock: i64 = 0,
+}
+
+fn conn_valid(c: Conn) -> bool { return c.h != 0; }
+
+// Open a non-blocking TLS 1.2/1.3 client over an existing connected `net` socket handle.
+// Empty `ca_file` uses `SSL_CERT_FILE` if set, otherwise the system root CA store.
+fn client_open(sock: i64, server_name: const u8[:], ca_file: const u8[:] = "",
+               cert_file: const u8[:] = "", key_file: const u8[:] = "",
+               verify_peer: bool = true) -> Conn {
+    let h = raw_client_open(sock, server_name, ca_file, cert_file, key_file, verify_peer);
+    if h == 0 { return Conn { .. }; }
+    return Conn { h: h, sock: sock };
+}
+
+// Open a non-blocking TLS 1.2/1.3 server over an accepted `net` socket handle.
+fn server_open(sock: i64, cert_file: const u8[:], key_file: const u8[:],
+               client_ca_file: const u8[:] = "", require_client_cert: bool = false) -> Conn {
+    let h = raw_server_open(sock, cert_file, key_file, client_ca_file, require_client_cert);
+    if h == 0 { return Conn { .. }; }
+    return Conn { h: h, sock: sock };
+}
+
+// Drive TLS 1.2/1.3 handshake to completion with timeout and optional cancel/peer handles.
+// Returns 1 on success, 0 on timeout/error, -1 on cancellation/peer disconnect.
+fn handshake(c: Conn, timeout_ms: i32 = 15000, cancel_fd: i64 = 0, peer_fd: i64 = 0) -> i32 {
+    if c.h == 0 { return 0; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    while true {
+        let st = raw_handshake_step(c.h);
+        if st == 1 { return 1; }
+        if st < 0 { return 0; }
+        let ev: i32 = if st == 3 { 2 } else { 1 };
+        var wait_ms: i32 = timeout_ms;
+        if timeout_ms > 0 {
+            let rem = deadline - clock_ns();
+            if rem <= 0 { return 0; }
+            let ms = (rem + 999999) / 1000000;
+            wait_ms = if ms > 2147483647 { 2147483647 } else { ms as! i32 };
+        }
+        let pr = net::poll_multi(c.sock, ev, cancel_fd, peer_fd, wait_ms);
+        if pr == 0 { return 0; }
+        if pr < 0 { return 0; }
+        if (pr & 6) != 0 { return -1; }
+    }
+    return 0;
+}
+
+// Non-blocking read into `out`: >0 bytes, 0 EOF, -2 want_read, -3 want_write, -1 error.
+fn read_some(c: Conn, out: u8[>..]&, max: i64) -> i64 { return raw_read_some(c.h, out, max); }
+
+// Non-blocking write: >0 bytes, -2 want_read, -3 want_write, -1 error.
+fn write_some(c: Conn, data: const u8[:]) -> i64 { return raw_write_some(c.h, data); }
+
+// Bytes already decrypted in the TLS buffer waiting to be read without polling the socket.
+fn pending(c: Conn) -> i32 { return raw_pending(c.h); }
+
+// Append last TLS error string to `out`.
+fn last_error(c: Conn, out: u8[>..]&) { raw_last_error(c.h, out); }
+
+// Close the TLS state (does not close the underlying `net` socket handle).
+fn conn_close(c: Conn&, abortive: bool = false) {
+    if c.h != 0 {
+        raw_close(c.h, abortive);
+        c.h = 0;
+    }
+}

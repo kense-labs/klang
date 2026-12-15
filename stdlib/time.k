@@ -38,6 +38,12 @@ fn now_unix() -> i64 {
     return div_euclid(ns, 1000000000);
 }
 
+// Monotonic high-resolution nanosecond clock (CLOCK_MONOTONIC / QPC) for intervals.
+fn monotonic_ns() -> i64 { return clock_ns(); }
+
+// Wall-clock Unix timestamp in nanoseconds.
+fn wall_ns() -> i64 { return time_ns(); }
+
 // Current wall-clock UTC date-time with nanosecond precision.
 fn utc_datetime() -> UtcDateTime {
     let ns = time_ns();
