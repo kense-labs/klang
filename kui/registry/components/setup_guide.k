@@ -1,6 +1,9 @@
-// Collapsible onboarding setup guide with animated check drawing and strikethrough groups.
-// Direct pure-K port of upstream KUI `registry/src/components/setup_guide.rs`
-// and `apps/story/src/extra_story/affect_pro.rs` ("setup-guide").
+// SetupGuide — Collapsible onboarding setup guide with spring-driven progress bar,
+// measured-height `pro_fold` body and group disclosures, progressive `pro_check_draw`
+// check marks, smooth left-to-right strikethroughs, and per-step action buttons.
+// 1:1 source-level, layout, motion, and interaction pure-K port of upstream KUI:
+//   - registry/src/components/setup_guide.rs
+//   - apps/story/src/extra_story/affect_pro.rs ("setup-guide")
 
 namespace kui_setup_guide;
 
@@ -22,138 +25,748 @@ import primitives.family;
 import primitives.pro_icons;
 import components.pro_chrome;
 
+const MAX_GROUPS: i64 = 12;
+const MAX_TASKS_PER_GROUP: i64 = 16;
+const MAX_COMPLETED_IDS: i64 = 48;
+const MAX_EVENTS: i64 = 12;
+
 let ICON_MINIMIZE: const u8[:] = "<path d=\"M9.5 2.5v4h4M9.5 6.5l4.5-4.5M6.5 13.5v-4h-4M6.5 9.5 2 14\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>";
 let ICON_EXPAND: const u8[:] = "<path d=\"M10 2h4v4M14 2 9.2 6.8M6 14H2v-4M2 14l4.8-4.8\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>";
 
+let PREVIEW_DEMO_KEYS: (const u8[:])[16] = [
+    "demo:setup_guide:slot0",  "demo:setup_guide:slot1",
+    "demo:setup_guide:slot2",  "demo:setup_guide:slot3",
+    "demo:setup_guide:slot4",  "demo:setup_guide:slot5",
+    "demo:setup_guide:slot6",  "demo:setup_guide:slot7",
+    "demo:setup_guide:slot8",  "demo:setup_guide:slot9",
+    "demo:setup_guide:slot10", "demo:setup_guide:slot11",
+    "demo:setup_guide:slot12", "demo:setup_guide:slot13",
+    "demo:setup_guide:slot14", "demo:setup_guide:slot15",
+];
+
+// --- ElementId Helpers ---
+
+fn eid_key(base: u64, suffix: const u8[:]) -> u64 {
+    kui_ui::eid_child(base, suffix)
+}
+
+fn card_eid(base: u64) -> u64 { eid_key(base, "card-shell") }
+fn loading_card_eid(base: u64) -> u64 { eid_key(base, "loading-shell") }
+fn empty_state_eid(base: u64) -> u64 { eid_key(base, "empty-state") }
+fn reopen_pill_eid(base: u64) -> u64 { eid_key(base, "reopen-pill") }
+fn edit_btn_eid(base: u64) -> u64 { eid_key(base, "edit-btn") }
+fn min_btn_eid(base: u64) -> u64 { eid_key(base, "min-btn") }
+fn close_btn_eid(base: u64) -> u64 { eid_key(base, "close-btn") }
+fn overall_bar_eid(base: u64) -> u64 { eid_key(base, "overall-bar") }
+fn overall_cnt_lbl_eid(base: u64) -> u64 { eid_key(base, "overall-cnt-lbl") }
+fn body_fold_phase_eid(base: u64) -> u64 { eid_key(base, "guide-body-fold-phase") }
+fn body_fold_box_eid(base: u64) -> u64 { eid_key(base, "guide-body-fold") }
+fn grp_head_eid(base: u64, gid: const u8[:]) -> u64 { eid_key(base, str("grp-head-", gid)) }
+fn grp_lbl_eid(base: u64, gid: const u8[:]) -> u64 { eid_key(base, str("grp-lbl-", gid)) }
+fn grp_ring_sp_eid(base: u64, gid: const u8[:]) -> u64 { eid_key(base, str("grp-ring-sp-", gid)) }
+fn grp_cnt_eid(base: u64, gid: const u8[:]) -> u64 { eid_key(base, str("grp-cnt-", gid)) }
+fn grp_fold_phase_eid(base: u64, gid: const u8[:]) -> u64 { eid_key(base, str("grp-fold-phase-", gid)) }
+fn grp_fold_box_eid(base: u64, gid: const u8[:]) -> u64 { eid_key(base, str("grp-fold-", gid)) }
+fn task_row_eid(base: u64, tid: const u8[:]) -> u64 { eid_key(base, str("task-row-", tid)) }
+fn task_chk_eid(base: u64, tid: const u8[:]) -> u64 { eid_key(base, str("task-chk-", tid)) }
+fn task_lbl_eid(base: u64, tid: const u8[:]) -> u64 { eid_key(base, str("task-lbl-", tid)) }
+fn task_act_eid(base: u64, tid: const u8[:]) -> u64 { eid_key(base, str("task-act-", tid)) }
+fn toast_eid(base: u64) -> u64 { eid_key(base, "sg-toast") }
+
+// --- UTF-8 Bounded Buffer & String Helpers ---
+
+fn utf8_clip(src: const u8[:], cap: i64) -> i64 {
+    var n = min(src.len, cap);
+    while n > 0 && n < src.len && (src[n] & 0xc0) == 0x80 {
+        n -= 1;
+    }
+    n
+}
+
+fn buf48(src: const u8[:]) -> u8[..48] {
+    var out: u8[..48] = [];
+    let n = utf8_clip(src, 48);
+    if n > 0 { out.append(src[0..n]); }
+    out
+}
+
+fn buf64(src: const u8[:]) -> u8[..64] {
+    var out: u8[..64] = [];
+    let n = utf8_clip(src, 64);
+    if n > 0 { out.append(src[0..n]); }
+    out
+}
+
+fn buf128(src: const u8[:]) -> u8[..128] {
+    var out: u8[..128] = [];
+    let n = utf8_clip(src, 128);
+    if n > 0 { out.append(src[0..n]); }
+    out
+}
+
+fn bytes_eq(lhs: const u8[:], rhs: const u8[:]) -> bool {
+    if lhs.len != rhs.len { return false; }
+    var idx: i64 = 0;
+    while idx < lhs.len {
+        if lhs[idx] != rhs[idx] { return false; }
+        idx += 1;
+    }
+    true
+}
+
+// --- Public API Types (1:1 Rust Parity with setup_guide.rs) ---
+
+// Single onboarding checklist task inside a `SetupGroup`.
 struct SetupTask {
-    id: u8[..48],
-    label: u8[..128],
-    action_label: u8[..48],
-    done: bool,
+    id: u8[..48] = [],
+    label: u8[..128] = [],
+    has_action: bool = false,
+    action_label: u8[..48] = [],
+    done: bool = false,
 }
 
-fn task(id: const u8[:], label: const u8[:], action_label: const u8[:], done: bool = false) -> SetupTask {
-    var tid: u8[..48] = [];
-    tid.append(id);
-    var lbl: u8[..128] = [];
-    lbl.append(label);
-    var act: u8[..48] = [];
-    act.append(action_label);
-    return SetupTask { id: tid, label: lbl, action_label: act, done: done };
+// Construct an incomplete `SetupTask` with `id` and `label`.
+fn task_new(id: const u8[:], label: const u8[:]) -> SetupTask {
+    SetupTask {
+        id: buf48(id),
+        label: buf128(label),
+        has_action: false,
+        action_label: [],
+        done: false,
+    }
 }
 
+// 2-arg overload `new(id, label) -> SetupTask` matching `SetupTask::new`.
+fn new(id: const u8[:], label: const u8[:]) -> SetupTask {
+    task_new(id, label)
+}
+
+// Attach a per-step call-to-action button label (e.g. `"Connect"`, `"Verify"`).
+fn with_action(task: SetupTask, action: const u8[:]) -> SetupTask {
+    var out = task;
+    out.has_action = action.len > 0;
+    out.action_label = buf48(action);
+    out
+}
+
+// Mark whether this task starts completed.
+fn with_done(task: SetupTask, done: bool) -> SetupTask {
+    var out = task;
+    out.done = done;
+    out
+}
+
+// Collapsible section of `SetupTask`s inside `SetupGuide`.
 struct SetupGroup {
-    id: u8[..48],
-    title: u8[..128],
-    tasks: SetupTask[..8],
-    open: bool,
+    id: u8[..48] = [],
+    title: u8[..128] = [],
+    tasks: SetupTask[..16] = [],
+    open: bool = false,
 }
 
-fn group(id: const u8[:], title: const u8[:], tasks: SetupTask[..8], open: bool) -> SetupGroup {
-    var gid: u8[..48] = [];
-    gid.append(id);
-    var t: u8[..128] = [];
-    t.append(title);
-    return SetupGroup { id: gid, title: t, tasks: tasks, open: open };
+// Construct a `SetupGroup` with `id`, `title`, and `tasks` (auto-sets `open = !all_done`).
+fn group_new(id: const u8[:], title: const u8[:], tasks_in: const SetupTask[:]) -> SetupGroup {
+    var items: SetupTask[..16] = [];
+    let lim = min(tasks_in.len, MAX_TASKS_PER_GROUP);
+    var idx: i64 = 0;
+    var all_done = lim > 0;
+    while idx < lim {
+        let item = tasks_in[idx];
+        if !item.done { all_done = false; }
+        items.push(item);
+        idx += 1;
+    }
+    SetupGroup {
+        id: buf48(id),
+        title: buf128(title),
+        tasks: items,
+        open: !all_done,
+    }
 }
 
-fn default_setup_groups(zh: bool) -> SetupGroup[>..] {
-    var groups: SetupGroup[>..] = [];
+// 3-arg overload `new(id, title, tasks) -> SetupGroup` matching `SetupGroup::new`.
+fn new(id: const u8[:], title: const u8[:], tasks_in: const SetupTask[:]) -> SetupGroup {
+    group_new(id, title, tasks_in)
+}
+
+// Explicitly set whether this group starts expanded.
+fn with_open(grp: SetupGroup, open: bool) -> SetupGroup {
+    var out = grp;
+    out.open = open;
+    out
+}
+
+// Return `true` when every task in this group is completed (false for empty groups).
+fn is_complete(grp: const SetupGroup&) -> bool {
+    if grp.tasks.len == 0 { return false; }
+    var idx: i64 = 0;
+    while idx < grp.tasks.len {
+        if !grp.tasks[idx].done { return false; }
+        idx += 1;
+    }
+    true
+}
+
+// Return `(completed_count, total_count)` for this group.
+fn counts(grp: const SetupGroup&) -> i64, i64 {
+    var done_n: i64 = 0;
+    var idx: i64 = 0;
+    while idx < grp.tasks.len {
+        if grp.tasks[idx].done { done_n += 1; }
+        idx += 1;
+    }
+    return done_n, grp.tasks.len;
+}
+
+// Typed events emitted by `SetupGuide`.
+enum SetupGuideEvent {
+    TaskToggled {
+        task_id: u8[..48],
+        done: bool,
+        completed_ids: u8[..48][..48],
+    },
+    ActionTriggered {
+        group_id: u8[..48],
+        task_id: u8[..48],
+        action: u8[..48],
+    },
+    GroupToggled {
+        group_id: u8[..48],
+        open: bool,
+    },
+    Minimized {
+        minimized: bool,
+    },
+    EditRequested,
+    Dismissed,
+}
+
+// Default 3-group, 7-step onboarding guide (`"3 of 7 completed"` initially).
+fn default_setup_groups(zh: bool = false) -> SetupGroup[..12] {
+    var out: SetupGroup[..12] = [];
     if zh {
-        var t0: SetupTask[..8] = [];
-        t0.push(task("ws-name", "设置工作区名称与标识", "修改", true));
-        t0.push(task("ws-invite", "邀请核心协作成员", "邀请", true));
-        groups.push(group("workspace", "配置团队工作区", t0, false));
+        var t0: SetupTask[..16] = [];
+        t0.push(task_new("ws-name", "设置工作区名称与标识").with_action("修改").with_done(true));
+        t0.push(task_new("ws-invite", "邀请核心协作成员").with_action("邀请").with_done(true));
+        out.push(group_new("workspace", "配置团队工作区", t0).with_open(false));
 
-        var t1: SetupTask[..8] = [];
-        t1.push(task("link-github", "关联 GitHub 代码仓库", "管理", true));
-        t1.push(task("link-slack", "连接 Slack 消息通知频道", "连接", false));
-        t1.push(task("webhook-key", "生成 Webhook 签名密钥", "生成", false));
-        groups.push(group("integrations", "接入研发与沟通工具", t1, true));
+        var t1: SetupTask[..16] = [];
+        t1.push(task_new("link-github", "关联 GitHub 代码仓库").with_action("管理").with_done(true));
+        t1.push(task_new("link-slack", "连接 Slack 消息通知频道").with_action("连接"));
+        t1.push(task_new("webhook-key", "生成 Webhook 签名密钥").with_action("生成"));
+        out.push(group_new("integrations", "接入研发与沟通工具", t1).with_open(true));
 
-        var t2: SetupTask[..8] = [];
-        t2.push(task("custom-domain", "验证自定义访问域名", "验证", false));
-        t2.push(task("first-check", "运行首次健康发布检查", "运行", false));
-        groups.push(group("verify", "验证并上线生产环境", t2, false));
+        var t2: SetupTask[..16] = [];
+        t2.push(task_new("custom-domain", "验证自定义访问域名").with_action("验证"));
+        t2.push(task_new("first-check", "运行首次健康发布检查").with_action("运行"));
+        out.push(group_new("verify", "验证并上线生产环境", t2).with_open(false));
     } else {
-        var t0: SetupTask[..8] = [];
-        t0.push(task("ws-name", "Choose a workspace name", "Rename", true));
-        t0.push(task("ws-invite", "Invite your teammates", "Invite", true));
-        groups.push(group("workspace", "Set up your workspace", t0, false));
+        var t0: SetupTask[..16] = [];
+        t0.push(task_new("ws-name", "Choose a workspace name").with_action("Rename").with_done(true));
+        t0.push(task_new("ws-invite", "Invite your teammates").with_action("Invite").with_done(true));
+        out.push(group_new("workspace", "Set up your workspace", t0).with_open(false));
 
-        var t1: SetupTask[..8] = [];
-        t1.push(task("link-github", "Link GitHub repository", "Manage", true));
-        t1.push(task("link-slack", "Connect Slack notifications", "Connect", false));
-        t1.push(task("webhook-key", "Generate webhook signing key", "Generate", false));
-        groups.push(group("integrations", "Connect your tools", t1, true));
+        var t1: SetupTask[..16] = [];
+        t1.push(task_new("link-github", "Link GitHub repository").with_action("Manage").with_done(true));
+        t1.push(task_new("link-slack", "Connect Slack notifications").with_action("Connect"));
+        t1.push(task_new("webhook-key", "Generate webhook signing key").with_action("Generate"));
+        out.push(group_new("integrations", "Connect your tools", t1).with_open(true));
 
-        var t2: SetupTask[..8] = [];
-        t2.push(task("custom-domain", "Verify custom domain", "Verify", false));
-        t2.push(task("first-check", "Run first deployment check", "Run check", false));
-        groups.push(group("verify", "Verify & go live", t2, false));
+        var t2: SetupTask[..16] = [];
+        t2.push(task_new("custom-domain", "Verify custom domain").with_action("Verify"));
+        t2.push(task_new("first-check", "Run first deployment check").with_action("Run check"));
+        out.push(group_new("verify", "Verify & go live", t2).with_open(false));
     }
-    return groups;
+    out
 }
 
-fn render_check_draw(ui: kui_ui::Ui&, ceid: u64, checked: bool, sz: f32, accent: kgpui::Hsla) -> kui_ui::El {
-    let p = kui::pro_palette();
-    let reduced = kui::disabled_motion();
-    let target: f32 = if checked { 1.0 } else { 0.0 };
-    var t: f32 = target;
-    {
-        let st .= ui.state_of(ceid);
-        if !st.initialized {
-            st.initialized = true;
-            st.primary_slide = kui_ui::slide_new(target);
-        } else if abs(st.primary_slide.to - target) > 0.001 {
-            st.primary_slide.duration(target, 0.24, reduced);
+// --- Main SetupGuide State Struct ---
+
+struct SetupGuide {
+    id_buf: u8[..64] = [],
+    has_custom_title: bool = false,
+    title_buf: u8[..128] = [],
+    group_items: SetupGroup[..12] = [],
+    custom_groups: bool = false,
+    groups_lang_zh: bool = false,
+    minimized: bool = false,
+    dismissed: bool = false,
+    show_edit: bool = true,
+    show_close: bool = true,
+    started_at: f64 = 0.0,
+    loading: bool = false,
+    empty: bool = false,
+    toast_msg: u8[..128] = [],
+    toast_timer: kui::ProToastTimer = kui::ProToastTimer {},
+    event_log: SetupGuideEvent[..12] = [],
+}
+
+fn id_str(sg: const SetupGuide&) -> const u8[:] {
+    if sg.id_buf.len > 0 { return sg.id_buf; }
+    "setup-guide"
+}
+
+fn push_event(sg: SetupGuide&, ev: SetupGuideEvent) {
+    if sg.event_log.len >= MAX_EVENTS {
+        var idx: i64 = 0;
+        while idx + 1 < sg.event_log.len {
+            sg.event_log[idx] = sg.event_log[idx + 1];
+            idx += 1;
         }
-        let v, act = st.primary_slide.value(reduced);
-        t = kui_ui::clamp01(v);
-        if act { ui.request_animation_frame(); }
+        sg.event_log.resize(MAX_EVENTS - 1);
     }
+    sg.event_log.push(ev);
+}
 
-    var dl = kui_ui::DrawList { .. };
-    var pb = kui_ui::PathBuilder { .. };
-    let cx = sz * 0.5;
-    let cy = sz * 0.5;
-    let rad = sz * 0.44;
+fn show_toast(sg: SetupGuide&, msg: const u8[:]) {
+    sg.toast_msg = buf128(msg);
+    sg.toast_timer = kui::ProToastTimer {
+        started: kui_ui::now_secs(),
+        paused: 0.0,
+        hover_start: -1.0,
+    };
+}
 
-    if t < 0.99 {
-        pb.reset();
-        pb.add_circle(cx, cy, rad, 24);
-        pb.stroke_into(dl, 1.35, p.line_strong.opacity(1.0 - t * 0.8), true);
+// --- Public Constructor & Builders (1:1 Rust Parity) ---
+
+// Construct a `SetupGuide` with 3 groups and 7 onboarding tasks (`3 of 7 completed`).
+fn new(id: const u8[:] = "setup-guide") -> SetupGuide {
+    let clean_id = if id.len > 0 { id } else { "setup-guide" };
+    let zh = kui::ui_language() == kui::UiLanguage.Chinese;
+    SetupGuide {
+        id_buf: buf64(clean_id),
+        has_custom_title: false,
+        title_buf: [],
+        group_items: default_setup_groups(zh),
+        custom_groups: false,
+        groups_lang_zh: zh,
+        minimized: false,
+        dismissed: false,
+        show_edit: true,
+        show_close: true,
+        started_at: kui_ui::now_secs(),
+        loading: false,
+        empty: false,
+        toast_msg: [],
+        toast_timer: kui::ProToastTimer {},
+        event_log: [],
     }
-    if t > 0.01 {
-        pb.reset();
-        pb.add_circle(cx, cy, rad * (0.65 + 0.35 * t), 24);
-        pb.fill_into(dl, accent.opacity(t));
+}
 
-        let draw_t = kui_ui::clamp01((t - 0.15) / 0.85);
-        if draw_t > 0.01 {
-            let x0 = sz * 0.28;
-            let y0 = sz * 0.52;
-            let x1 = sz * 0.44;
-            let y1 = sz * 0.68;
-            let x2 = sz * 0.74;
-            let y2 = sz * 0.35;
-            pb.reset();
-            pb.move_to(kgpui::Point { x: x0, y: y0 });
-            if draw_t <= 0.42 {
-                let u = draw_t / 0.42;
-                pb.line_to(kgpui::Point { x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u });
-            } else {
-                let u = (draw_t - 0.42) / 0.58;
-                pb.line_to(kgpui::Point { x: x1, y: y1 });
-                pb.line_to(kgpui::Point { x: x1 + (x2 - x1) * u, y: y1 + (y2 - y1) * u });
+// Override the panel heading above the progress bar.
+fn with_title(sg: SetupGuide, title: const u8[:]) -> SetupGuide {
+    var out = sg;
+    out.has_custom_title = true;
+    out.title_buf = buf128(title);
+    out
+}
+
+// Replace the onboarding task groups.
+fn with_groups(sg: SetupGuide, items: const SetupGroup[:]) -> SetupGuide {
+    var out = sg;
+    out.group_items.resize(0);
+    let lim = min(items.len, MAX_GROUPS);
+    var idx: i64 = 0;
+    while idx < lim {
+        out.group_items.push(items[idx]);
+        idx += 1;
+    }
+    out.custom_groups = true;
+    out
+}
+
+// Set whether the task list starts minimized into a compact progress header.
+fn with_minimized(sg: SetupGuide, minimized: bool) -> SetupGuide {
+    var out = sg;
+    out.minimized = minimized;
+    out
+}
+
+// Show or hide the header `"Edit"` button.
+fn with_edit_button(sg: SetupGuide, show: bool) -> SetupGuide {
+    var out = sg;
+    out.show_edit = show;
+    out
+}
+
+// Show or hide the header close (`×`) button.
+fn with_close_button(sg: SetupGuide, show: bool) -> SetupGuide {
+    var out = sg;
+    out.show_close = show;
+    out
+}
+
+// Enable or disable the loading skeleton state.
+fn with_loading(sg: SetupGuide, loading: bool) -> SetupGuide {
+    var out = sg;
+    out.loading = loading;
+    out
+}
+
+// Enable or disable the empty state override.
+fn with_empty(sg: SetupGuide, empty: bool) -> SetupGuide {
+    var out = sg;
+    out.empty = empty;
+    out
+}
+
+// --- Public Queries & Domain Methods (1:1 Rust Parity) ---
+
+// Return `(completed_tasks, total_tasks)` across all groups.
+fn progress_counts(sg: const SetupGuide&) -> i64, i64 {
+    var done_n: i64 = 0;
+    var total_n: i64 = 0;
+    var gi: i64 = 0;
+    while gi < sg.group_items.len {
+        var ti: i64 = 0;
+        while ti < sg.group_items[gi].tasks.len {
+            total_n += 1;
+            if sg.group_items[gi].tasks[ti].done {
+                done_n += 1;
             }
-            pb.stroke_into(dl, 1.7, kui_ui::rgb(0xffffff), false);
+            ti += 1;
+        }
+        gi += 1;
+    }
+    return done_n, total_n;
+}
+
+// Return the ids of all completed tasks in catalog order.
+fn completed_ids(sg: const SetupGuide&) -> u8[..48][>..] {
+    var out: u8[..48][>..] = [];
+    var gi: i64 = 0;
+    while gi < sg.group_items.len {
+        var ti: i64 = 0;
+        while ti < sg.group_items[gi].tasks.len {
+            if sg.group_items[gi].tasks[ti].done {
+                out.push(sg.group_items[gi].tasks[ti].id);
+            }
+            ti += 1;
+        }
+        gi += 1;
+    }
+    out
+}
+
+fn completed_ids_bounded(sg: const SetupGuide&) -> u8[..48][..48] {
+    var out: u8[..48][..48] = [];
+    var gi: i64 = 0;
+    while gi < sg.group_items.len {
+        var ti: i64 = 0;
+        while ti < sg.group_items[gi].tasks.len {
+            if sg.group_items[gi].tasks[ti].done && out.len < MAX_COMPLETED_IDS {
+                out.push(sg.group_items[gi].tasks[ti].id);
+            }
+            ti += 1;
+        }
+        gi += 1;
+    }
+    out
+}
+
+// Return the current onboarding groups.
+fn groups(sg: const SetupGuide&) -> const SetupGroup[:] {
+    sg.group_items
+}
+
+// Return whether the body is minimized.
+fn is_minimized(sg: const SetupGuide&) -> bool {
+    sg.minimized
+}
+
+// Return whether the panel is dismissed to the reopen pill.
+fn is_dismissed(sg: const SetupGuide&) -> bool {
+    sg.dismissed
+}
+
+fn events(sg: const SetupGuide&) -> const SetupGuideEvent[:] {
+    sg.event_log
+}
+
+fn clear_events(sg: SetupGuide&) {
+    sg.event_log.resize(0);
+}
+
+// Toggle whether `group_id` is expanded.
+fn toggle_group(sg: SetupGuide&, group_id: const u8[:]) {
+    var gi: i64 = 0;
+    while gi < sg.group_items.len {
+        if bytes_eq(sg.group_items[gi].id, group_id) {
+            sg.group_items[gi].open = !sg.group_items[gi].open;
+            let open_now = sg.group_items[gi].open;
+            let gid = sg.group_items[gi].id;
+            push_event(sg, SetupGuideEvent.GroupToggled {
+                group_id: gid,
+                open: open_now,
+            });
+            return;
+        }
+        gi += 1;
+    }
+}
+
+// Toggle completion of `(group_idx, task_idx)`; auto-folds completed group
+// and cyclically opens the next incomplete group `(group_idx + offset) % total_groups`.
+fn toggle_task(sg: SetupGuide&, group_idx: i64, task_idx: i64) {
+    if group_idx < 0 || group_idx >= sg.group_items.len { return; }
+    if task_idx < 0 || task_idx >= sg.group_items[group_idx].tasks.len { return; }
+
+    let was_complete = sg.group_items[group_idx].is_complete();
+    sg.group_items[group_idx].tasks[task_idx].done = !sg.group_items[group_idx].tasks[task_idx].done;
+    let new_done = sg.group_items[group_idx].tasks[task_idx].done;
+    let task_id = sg.group_items[group_idx].tasks[task_idx].id;
+    let now_complete = sg.group_items[group_idx].is_complete();
+
+    if !was_complete && now_complete {
+        sg.group_items[group_idx].open = false;
+        let total_groups = sg.group_items.len;
+        var offset: i64 = 1;
+        while offset < total_groups {
+            let candidate = (group_idx + offset) % total_groups;
+            if !sg.group_items[candidate].is_complete() {
+                sg.group_items[candidate].open = true;
+                break;
+            }
+            offset += 1;
         }
     }
 
-    return kui_ui::canvas_el(ui, sz, sz, dl.vertices);
+    let cids = completed_ids_bounded(sg);
+    push_event(sg, SetupGuideEvent.TaskToggled {
+        task_id: task_id,
+        done: new_done,
+        completed_ids: cids,
+    });
 }
 
+// Trigger the per-step action button. Emits `ActionTriggered`; only toggles completion
+// (and runs auto-advance) if the task was NOT already done.
+fn trigger_task_action(sg: SetupGuide&, group_idx: i64, task_idx: i64) {
+    if group_idx < 0 || group_idx >= sg.group_items.len { return; }
+    if task_idx < 0 || task_idx >= sg.group_items[group_idx].tasks.len { return; }
+    if !sg.group_items[group_idx].tasks[task_idx].has_action { return; }
+
+    let group_id = sg.group_items[group_idx].id;
+    let task_id = sg.group_items[group_idx].tasks[task_idx].id;
+    let action = sg.group_items[group_idx].tasks[task_idx].action_label;
+    let already_done = sg.group_items[group_idx].tasks[task_idx].done;
+
+    push_event(sg, SetupGuideEvent.ActionTriggered {
+        group_id: group_id,
+        task_id: task_id,
+        action: action,
+    });
+    if !already_done {
+        sg.toggle_task(group_idx, task_idx);
+    }
+}
+
+fn toggle_minimized(sg: SetupGuide&) {
+    sg.minimized = !sg.minimized;
+    push_event(sg, SetupGuideEvent.Minimized { minimized: sg.minimized });
+}
+
+fn dismiss(sg: SetupGuide&) {
+    sg.dismissed = true;
+    push_event(sg, SetupGuideEvent.Dismissed);
+}
+
+fn reopen(sg: SetupGuide&) {
+    sg.dismissed = false;
+}
+
+fn request_edit(sg: SetupGuide&, zh: bool) {
+    push_event(sg, SetupGuideEvent.EditRequested);
+    if zh {
+        show_toast(sg, "正在编辑配置步骤");
+    } else {
+        show_toast(sg, "Editing setup steps");
+    }
+}
+
+// Synchronize default bilingual group/task labels while preserving open and done flags.
+struct SavedFlag {
+    id: u8[..48] = [],
+    flag: bool = false,
+}
+
+fn sync_language_defaults(sg: SetupGuide&, ui: const kui_ui::Ui&) {
+    if sg.custom_groups { return; }
+    let zh = ui.chinese || kui::ui_language() == kui::UiLanguage.Chinese;
+    if sg.groups_lang_zh == zh { return; }
+
+    var open_saved: SavedFlag[..12] = [];
+    var done_saved: SavedFlag[..48] = [];
+    var gi: i64 = 0;
+    while gi < sg.group_items.len {
+        if open_saved.len < MAX_GROUPS {
+            open_saved.push(SavedFlag {
+                id: sg.group_items[gi].id,
+                flag: sg.group_items[gi].open,
+            });
+        }
+        var ti: i64 = 0;
+        while ti < sg.group_items[gi].tasks.len {
+            if done_saved.len < MAX_COMPLETED_IDS {
+                done_saved.push(SavedFlag {
+                    id: sg.group_items[gi].tasks[ti].id,
+                    flag: sg.group_items[gi].tasks[ti].done,
+                });
+            }
+            ti += 1;
+        }
+        gi += 1;
+    }
+
+    var next = default_setup_groups(zh);
+    var ngi: i64 = 0;
+    while ngi < next.len {
+        var oi: i64 = 0;
+        while oi < open_saved.len {
+            if bytes_eq(open_saved[oi].id, next[ngi].id) {
+                next[ngi].open = open_saved[oi].flag;
+                break;
+            }
+            oi += 1;
+        }
+        var nti: i64 = 0;
+        while nti < next[ngi].tasks.len {
+            var di: i64 = 0;
+            while di < done_saved.len {
+                if bytes_eq(done_saved[di].id, next[ngi].tasks[nti].id) {
+                    next[ngi].tasks[nti].done = done_saved[di].flag;
+                    break;
+                }
+                di += 1;
+            }
+            nti += 1;
+        }
+        ngi += 1;
+    }
+
+    sg.group_items = next;
+    sg.groups_lang_zh = zh;
+}
+
+// --- Shared Visual, Tactile & Motion Helpers ---
+
+fn pro_card_shadow_token(dark: bool) -> kgpui::BoxShadow {
+    if dark {
+        return kui_ui::box_shadow(kgpui::black().opacity(0.38), kui_ui::point(0.0, 2.0), 8.0, -1.0);
+    }
+    kui_ui::box_shadow(kgpui::black().opacity(0.045), kui_ui::point(0.0, 4.0), 12.0, -2.0)
+}
+
+fn activated(ui: const kui_ui::Ui&, eid: u64) -> bool {
+    if eid == 0 { return false; }
+    if ui.was_clicked(eid) { return true; }
+    if ui.clicked_eid == 0 && ui.is_focused(eid)
+        && (ui.key_pressed_named("Return")
+            || ui.key_pressed_named("Enter")
+            || ui.key_pressed_named("Space")
+            || ui.key_pressed_named(" "))
+    {
+        return true;
+    }
+    false
+}
+
+fn build_tactile_btn(
+    ui: kui_ui::Ui&,
+    eid: u64,
+    aria: const u8[:],
+    radius: f32,
+    rest_bg: kgpui::Hsla,
+    hover_bg: kgpui::Hsla,
+    rest_border: kgpui::Hsla,
+    hover_border: kgpui::Hsla,
+    selected: bool,
+    content: kui_ui::El,
+    p: kui::ProPalette,
+    rm: bool,
+) -> kui_ui::El {
+    let hov = kui::pro_snappy(ui, eid_key(eid, "hov"), ui.is_hovered(eid));
+    let prs = kui::pro_snappy(ui, eid_key(eid, "prs"), ui.control_pressed(eid));
+    let sel_t = kui::pro_phase(ui, eid_key(eid, "sel"), selected, 0.20, 0.20);
+    let bg_c = kui::pro_mix_color(rest_bg, hover_bg, max(hov, sel_t * 0.65));
+    let bdr_c = kui::pro_mix_color(rest_border, hover_border, max(hov, sel_t));
+    let dy: f32 = if rm { 0.0 } else { 0.75 * prs };
+
+    let inner = kui_ui::div(ui)
+        .relative()
+        .top(dy)
+        .flex_row()
+        .items_center()
+        .child(content);
+
+    var btn = kui_ui::div(ui)
+        .id_u64(eid)
+        .role(kgpui::Role.Button)
+        .aria_label(aria)
+        .selected(selected)
+        .tab_index(0)
+        .flex_none()
+        .rounded(radius)
+        .bg(bg_c)
+        .cursor_pointer()
+        .focus_ring(p.focus)
+        .flex_row()
+        .items_center()
+        .child(inner);
+    if bdr_c.a > 0.001 {
+        btn = btn.border_1().border_color(bdr_c);
+    }
+    btn
+}
+
+fn build_tactile_icon_btn(
+    ui: kui_ui::Ui&,
+    eid: u64,
+    aria: const u8[:],
+    icon: kui::ProIcon,
+    side: f32,
+    active: bool,
+    p: kui::ProPalette,
+    rm: bool,
+) -> kui_ui::El {
+    let hov = kui::pro_snappy(ui, eid_key(eid, "hov"), ui.is_hovered(eid));
+    let prs = kui::pro_snappy(ui, eid_key(eid, "prs"), ui.control_pressed(eid));
+    let act = kui::pro_phase(ui, eid_key(eid, "act"), active, 0.18, 0.18);
+    let base_bg = kui::pro_mix_color(kgpui::transparent_black(), p.chip, act);
+    let face_bg = kui::pro_mix_color(base_bg, p.hover, hov * (1.0 - 0.35 * act));
+    let fg = kui::pro_mix_color(kui::pro_mix_color(p.muted, p.ink, act), p.ink, hov * 0.75);
+    let icon_base = kui_ui::clampf(round(side * 0.56), 12.0, 16.0);
+    let shrink: f32 = if rm { 0.0 } else { 0.10 * prs };
+    let icon_px = icon_base * (1.0 - shrink);
+    let dy: f32 = if rm { 0.0 } else { 0.75 * prs };
+
+    kui_ui::div(ui)
+        .id_u64(eid)
+        .role(kgpui::Role.Button)
+        .aria_label(aria)
+        .tab_index(0)
+        .size(side)
+        .flex_none()
+        .rounded(7.0)
+        .bg(face_bg)
+        .cursor_pointer()
+        .focus_ring(p.focus)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(
+            kui_ui::div(ui)
+                .relative()
+                .top(dy)
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .child(kui::pro_icon(ui, icon, icon_px, fg)),
+        )
+}
+
+// Render single-line text with an animated left-to-right strikethrough line (`0.0..=1.0`),
+// exact `line_height(20.0)`, `top(10.0)`, and `.truncate()`.
 fn render_strikethrough_label(
     ui: kui_ui::Ui&,
     seid: u64,
@@ -164,335 +777,765 @@ fn render_strikethrough_label(
     active_fg: kgpui::Hsla,
     done_fg: kgpui::Hsla,
 ) -> kui_ui::El {
-    let reduced = kui::disabled_motion();
-    let target: f32 = if struck { 1.0 } else { 0.0 };
-    var strike_t: f32 = target;
-    {
-        let st .= ui.state_of(seid);
-        if !st.initialized {
-            st.initialized = true;
-            st.primary_slide = kui_ui::slide_new(target);
-        } else if abs(st.primary_slide.to - target) > 0.001 {
-            st.primary_slide.duration(target, 0.30, reduced);
-        }
-        let v, act = st.primary_slide.value(reduced);
-        strike_t = kui_ui::clamp01(v);
-        if act { ui.request_animation_frame(); }
-    }
-
+    let strike_t = kui_ui::clamp01(kui::pro_spring_f32(
+        ui,
+        eid_key(seid, "strike"),
+        if struck { 1.0 } else { 0.0 },
+        0.30,
+    ));
     let fg = if struck { done_fg } else { active_fg };
+
     var txt = kui_ui::text_el(ui, label)
+        .min_w_0()
         .text_size(font_size)
-        .text_color(fg);
-    if medium { txt = txt.font_medium(); }
+        .line_height(20.0)
+        .text_color(fg)
+        .truncate();
+    if medium {
+        txt = txt.font_medium();
+    }
 
     var inner = kui_ui::div(ui)
         .relative()
-        .min_w(0.0)
+        .min_w_0()
+        .flex_row()
+        .items_center()
+        .overflow_hidden()
         .child(txt);
+
     if strike_t > 0.005 {
         inner = inner.child(
             kui_ui::div(ui)
                 .absolute()
                 .left(0.0)
-                .top(9.5)
+                .top(10.0)
                 .h(1.0)
                 .w_pct(strike_t)
-                .bg(done_fg)
+                .bg(done_fg),
         );
     }
 
-    return kui_ui::div(ui)
+    kui_ui::div(ui)
         .relative()
+        .w_full()
         .flex_row()
         .items_center()
-        .min_w(0.0)
+        .min_w_0()
         .overflow_hidden()
-        .child(inner);
+        .child(inner)
 }
 
-fn render_group_ring(ui: kui_ui::Ui&, frac: f32, sz: f32, fill_c: kgpui::Hsla, track_c: kgpui::Hsla) -> kui_ui::El {
+// Exact port of `pro_progress_ring(ratio, 14., 1.8, color, track_bg)` with open progress arc.
+fn build_group_ring(
+    ui: kui_ui::Ui&,
+    frac: f32,
+    sz: f32,
+    stroke: f32,
+    fill_c: kgpui::Hsla,
+    track_c: kgpui::Hsla,
+) -> kui_ui::El {
     var dl = kui_ui::DrawList { .. };
     var pb = kui_ui::PathBuilder { .. };
     let cx = sz * 0.5;
     let cy = sz * 0.5;
-    let rad = sz * 0.42;
+    let rad = max(1.0, (sz - stroke) * 0.5);
     pb.reset();
-    pb.add_circle(cx, cy, rad, 24);
-    pb.stroke_into(dl, 1.8, track_c, true);
+    pb.add_circle(cx, cy, rad, 32);
+    pb.stroke_into(dl, stroke, track_c, true);
 
     let f = kui_ui::clamp01(frac);
     if f > 0.005 {
-        let a0: f32 = -1.5707963;
-        let a1: f32 = a0 + f * 6.2831853;
+        let a0: f32 = -(PI as f32) * 0.5;
+        let a1: f32 = a0 + f * TAU;
         pb.reset();
-        pb.add_arc(cx, cy, rad, a0, a1, 24);
-        pb.stroke_into(dl, 1.8, fill_c, false);
+        pb.add_arc(cx, cy, rad, a0, a1, 32);
+        pb.stroke_into(dl, stroke, fill_c, false);
     }
-    return kui_ui::canvas_el(ui, sz, sz, dl.vertices);
+    kui_ui::canvas_el(ui, sz, sz, dl.vertices)
 }
 
-struct SetupGuide {
-    id: u8[..96],
-    title: u8[..128],
-    show_edit: bool,
-    show_close: bool,
+// --- Loop-Safe Extracted UI Builders (libtcc -O2 safe) ---
+
+fn build_loading_card(
+    ui: kui_ui::Ui&,
+    base: u64,
+    started_at: f64,
+    p: kui::ProPalette,
+    rm: bool,
+) -> kui_ui::El {
+    if !rm { ui.request_animation_frame(); }
+    let elapsed = max(0.0, (kui_ui::now_secs() - started_at) as f32);
+    let raw_cycle = elapsed / 1.4;
+    let phase: f32 = if rm { 0.3 } else { raw_cycle - floor(raw_cycle) };
+    let card_bg = kui_ui::rgb(if p.dark { 0x1c1c1e } else { 0xffffff });
+
+    let card = kui_ui::div(ui)
+        .id_u64(loading_card_eid(base))
+        .w_full()
+        .max_w(368.0)
+        .rounded(10.0)
+        .bg(card_bg)
+        .border_1()
+        .border_color(p.line)
+        .shadow(pro_card_shadow_token(p.dark))
+        .overflow_hidden()
+        .p(16.0)
+        .flex_col()
+        .gap(12.0)
+        .child(kui::pro_skeleton_bar_shimmer(ui, 124.0, 16.0, 5.0, phase))
+        .child(kui::pro_skeleton_bar_shimmer(ui, 320.0, 5.0, 3.0, phase + 0.1).w_full().max_w(320.0))
+        .child(kui::pro_skeleton_bar_shimmer(ui, 336.0, 34.0, 7.0, phase + 0.2).w_full().max_w(336.0))
+        .child(kui::pro_skeleton_bar_shimmer(ui, 336.0, 96.0, 7.0, phase + 0.3).w_full().max_w(336.0));
+
+    kui_ui::div(ui)
+        .id_u64(base)
+        .role(kgpui::Role.Region)
+        .aria_label(kui::tr(ui, "Loading setup guide", "正在加载配置向导"))
+        .busy(true)
+        .w_full()
+        .flex_row()
+        .justify_center()
+        .child(card)
 }
 
-fn new(id: const u8[:]) -> SetupGuide {
-    var gid: u8[..96] = [];
-    gid.append(id);
-    return SetupGuide {
-        id: gid,
-        title: [],
-        show_edit: true,
-        show_close: true,
-    };
+fn build_empty_card(ui: kui_ui::Ui&, base: u64, p: kui::ProPalette) -> kui_ui::El {
+    let card_bg = kui_ui::rgb(if p.dark { 0x1c1c1e } else { 0xffffff });
+    let empty_title = kui::tr(ui, "No setup steps", "暂无初始化任务");
+    let empty_desc = kui::tr(
+        ui,
+        "All workspace onboarding milestones are configured.",
+        "当前工作区已完成全部初始化配置。",
+    );
+
+    let empty_inner = kui_ui::div(ui)
+        .id_u64(empty_state_eid(base))
+        .w_full()
+        .py_pad(48.0)
+        .px_pad(24.0)
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(10.0)
+        .child(
+            kui_ui::div(ui)
+                .size(40.0)
+                .flex_none()
+                .rounded(10.0)
+                .bg(p.chip)
+                .border_1()
+                .border_color(p.line)
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .child(kui::pro_icon(ui, kui::ProIcon.Tasks, 18.0, p.muted)),
+        )
+        .child(
+            kui_ui::text_el(ui, empty_title)
+                .text_size(14.0)
+                .font_medium()
+                .text_color(p.ink)
+                .text_center(),
+        )
+        .child(
+            kui_ui::text_el(ui, empty_desc)
+                .w_full()
+                .max_w(320.0)
+                .text_size(13.0)
+                .line_height(19.0)
+                .text_color(p.muted)
+                .text_center(),
+        );
+
+    let card = kui_ui::div(ui)
+        .id_u64(card_eid(base))
+        .w_full()
+        .max_w(368.0)
+        .rounded(10.0)
+        .bg(card_bg)
+        .border_1()
+        .border_color(p.line)
+        .shadow(pro_card_shadow_token(p.dark))
+        .overflow_hidden()
+        .flex_col()
+        .child(empty_inner);
+
+    kui_ui::div(ui)
+        .id_u64(base)
+        .w_full()
+        .flex_row()
+        .justify_center()
+        .child(card)
 }
 
-fn render(sg: const SetupGuide&, ui: kui_ui::Ui&) -> kui_ui::El {
-    let p = kui::pro_palette();
-    let reduced = kui::disabled_motion();
-    let is_zh = ui.chinese || kui::ui_language() == kui::UiLanguage.Chinese;
-    let groups_tpl = default_setup_groups(is_zh);
-    let ng = groups_tpl.len;
+fn build_reopen_pill(
+    ui: kui_ui::Ui&,
+    base: u64,
+    done_count: i64,
+    total_count: i64,
+    p: kui::ProPalette,
+    rm: bool,
+) -> kui_ui::El {
+    let reopen_lbl = kui::tr(ui, "Reopen setup guide", "重新打开配置向导");
+    let reopen_bg = kui_ui::rgb(if p.dark { 0x1c1c1e } else { 0xffffff });
+    let count_str = str(done_count, "/", total_count);
 
-    let root_eid = kui_ui::eid_hash(sg.id);
-    var bits: i64 = 7 | (1 << 9);
-    {
-        let st .= ui.state_of(root_eid);
-        if !st.initialized {
-            st.initialized = true;
-            st.int_val = bits;
-            st.primary_slide = kui_ui::slide_new(3.0 / 7.0);
-            st.secondary_slide = kui_ui::slide_new(1.0);
-        }
-        bits = st.int_val;
-    }
+    let pill_content = kui_ui::div(ui)
+        .h(34.0)
+        .px_pad(12.0)
+        .flex_row()
+        .items_center()
+        .gap(8.0)
+        .child(kui::pro_icon(ui, kui::ProIcon.Tasks, 14.0, p.blue))
+        .child(
+            kui_ui::text_el(ui, reopen_lbl)
+                .text_size(12.5)
+                .font_medium()
+                .text_color(p.ink)
+                .whitespace_nowrap(),
+        )
+        .child(
+            kui_ui::text_el(ui, count_str)
+                .text_size(11.5)
+                .text_color(p.muted)
+                .whitespace_nowrap(),
+        );
 
-    var minimized = ((bits >> 12) & 1) != 0;
-    var dismissed = ((bits >> 13) & 1) != 0;
+    let pill = build_tactile_btn(
+        ui,
+        reopen_pill_eid(base),
+        reopen_lbl,
+        8.0,
+        reopen_bg,
+        p.hover,
+        p.line_strong,
+        p.line_strong,
+        false,
+        pill_content,
+        p,
+        rm,
+    )
+    .flex_none()
+    .shadow(pro_card_shadow_token(p.dark));
 
-    let reopen_eid = kui_ui::eid_child(root_eid, "reopen");
-    if dismissed && ui.was_clicked(reopen_eid) {
-        dismissed = false;
-        bits = bits & ~(1 << 13);
-        {
-            let st .= ui.state_of(root_eid);
-            st.int_val = bits;
-        }
-    }
+    kui_ui::div(ui)
+        .id_u64(base)
+        .w_full()
+        .relative()
+        .flex_row()
+        .justify_center()
+        .child(pill)
+}
 
-    if dismissed {
-        let reopen_lbl = kui::tr(ui, "Reopen setup guide", "重新打开配置向导");
-        return kui_ui::div(ui)
-            .id(sg.id)
-            .w_full()
+fn build_tasks_list(
+    ui: kui_ui::Ui&,
+    base: u64,
+    g_idx: i64,
+    task_slice: const SetupTask[:],
+    first_inc_g: i64,
+    first_inc_t: i64,
+    accent_col: kgpui::Hsla,
+    p: kui::ProPalette,
+    rm: bool,
+) -> kui_ui::El {
+    var tasks_list = kui_ui::div(ui)
+        .w_full()
+        .px_pad(4.0)
+        .pb(6.0)
+        .flex_col()
+        .gap(2.0);
+
+    var t_idx: i64 = 0;
+    while t_idx < task_slice.len {
+        let task = task_slice[t_idx];
+        let is_done = task.done;
+        let is_next = first_inc_g == g_idx && first_inc_t == t_idx;
+
+        let tr_eid = task_row_eid(base, task.id);
+        let tc_eid = task_chk_eid(base, task.id);
+        let tl_eid = task_lbl_eid(base, task.id);
+        let ta_eid = task_act_eid(base, task.id);
+
+        var chk_wrap = kui_ui::div(ui)
+            .relative()
+            .size(16.0)
+            .flex_none()
             .flex_row()
+            .items_center()
             .justify_center()
+            .child(kui::pro_check_draw(ui, tc_eid, is_done, 16.0, false, accent_col));
+        if is_next && !is_done {
+            chk_wrap = chk_wrap
+                .rounded_full()
+                .border_1()
+                .border_color(accent_col.opacity(0.45));
+        }
+
+        let title_el = render_strikethrough_label(
+            ui,
+            tl_eid,
+            task.label,
+            is_done,
+            13.0,
+            false,
+            p.ink,
+            p.muted,
+        );
+
+        let row_hov = ui.is_hovered(tr_eid) || (task.has_action && ui.is_hovered(ta_eid));
+        let row_press_dy: f32 = if !rm && ui.control_pressed(tr_eid) { 0.75 } else { 0.0 };
+
+        var trow = kui_ui::div(ui)
+            .id_u64(tr_eid)
+            .role(kgpui::Role.CheckBox)
+            .aria_label(task.label)
+            .checked(is_done)
+            .tab_index(0)
+            .w_full()
+            .px_pad(8.0)
+            .py_pad(6.0)
+            .rounded(6.0)
+            .bg(if row_hov { p.hover } else { kgpui::transparent_black() })
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(8.0)
+            .cursor_pointer()
+            .focus_ring(p.focus)
             .child(
                 kui_ui::div(ui)
-                    .id_u64(reopen_eid)
-                    .h(34.0)
-                    .px_pad(14.0)
-                    .rounded(8.0)
-                    .border_1()
-                    .border_color(p.line)
-                    .bg(if ui.is_hovered(reopen_eid) { p.hover } else { p.card })
-                    .cursor_pointer()
+                    .flex_1()
+                    .min_w_0()
                     .flex_row()
                     .items_center()
-                    .gap(8.0)
-                    .child(kui::pro_icon(ui, kui::ProIcon.Tasks, 15.0, p.muted))
-                    .child(
-                        kui_ui::text_el(ui, reopen_lbl)
-                            .text_size(13.0)
-                            .font_medium()
-                            .text_color(p.ink)
-                            .whitespace_nowrap()
-                    )
+                    .gap(10.0)
+                    .child(chk_wrap)
+                    .child(kui_ui::div(ui).flex_1().min_w_0().child(title_el)),
             );
+
+        if row_press_dy > 0.0 {
+            trow = trow.relative().top(row_press_dy);
+        }
+
+        if task.has_action {
+            let act_rest_bg = if is_done {
+                kgpui::transparent_black()
+            } else if is_next {
+                p.card
+            } else {
+                p.chip
+            };
+            let act_rest_bdr = if is_next && !is_done {
+                p.line_strong
+            } else {
+                p.line
+            };
+            let act_content = kui_ui::div(ui)
+                .h(23.0)
+                .px_pad(7.5)
+                .flex_row()
+                .items_center()
+                .child(
+                    kui_ui::text_el(ui, task.action_label)
+                        .text_size(11.5)
+                        .font_medium()
+                        .text_color(if is_done { p.muted } else { p.ink })
+                        .whitespace_nowrap(),
+                );
+            let act_btn = build_tactile_btn(
+                ui,
+                ta_eid,
+                task.action_label,
+                5.0,
+                act_rest_bg,
+                p.chip_hover,
+                act_rest_bdr,
+                p.line_strong,
+                false,
+                act_content,
+                p,
+                rm,
+            )
+            .flex_none();
+            trow = trow.child(act_btn);
+        }
+
+        tasks_list = tasks_list.child(trow);
+        t_idx += 1;
     }
 
-    let edit_eid = kui_ui::eid_child(root_eid, "edit-btn");
-    let min_eid = kui_ui::eid_child(root_eid, "min-btn");
-    let close_eid = kui_ui::eid_child(root_eid, "close-btn");
+    tasks_list
+}
 
-    if ui.was_clicked(min_eid) {
-        minimized = !minimized;
-        if minimized {
-            bits = bits | (1 << 12);
+fn build_groups_col(
+    ui: kui_ui::Ui&,
+    base: u64,
+    group_slice: const SetupGroup[:],
+    first_inc_g: i64,
+    first_inc_t: i64,
+    open_group_bg: kgpui::Hsla,
+    track_bg: kgpui::Hsla,
+    accent_col: kgpui::Hsla,
+    p: kui::ProPalette,
+    rm: bool,
+) -> kui_ui::El {
+    var groups_col = kui_ui::div(ui)
+        .w_full()
+        .px_pad(4.0)
+        .py_pad(4.0)
+        .border_t_1()
+        .border_color(p.line)
+        .flex_col()
+        .gap(2.0);
+
+    var g_idx: i64 = 0;
+    while g_idx < group_slice.len {
+        let grp = group_slice[g_idx];
+        let g_complete = grp.is_complete();
+        let g_done, g_total = grp.counts();
+        let g_open = grp.open;
+
+        let head_title = render_strikethrough_label(
+            ui,
+            grp_lbl_eid(base, grp.id),
+            grp.title,
+            g_complete,
+            13.0,
+            true,
+            p.strong,
+            p.muted,
+        );
+
+        let g_ratio_target: f32 = if g_total == 0 {
+            0.0
         } else {
-            bits = bits & ~(1 << 12);
+            (g_done as f32) / g_total
+        };
+        let g_ratio = kui_ui::clamp01(kui::pro_spring_f32(
+            ui,
+            grp_ring_sp_eid(base, grp.id),
+            g_ratio_target,
+            0.26,
+        ));
+        let g_ring = build_group_ring(
+            ui,
+            g_ratio,
+            14.0,
+            1.8,
+            if g_complete { p.green } else { accent_col },
+            track_bg,
+        );
+
+        let gh_eid = grp_head_eid(base, grp.id);
+        let gh_hov = !g_open && ui.is_hovered(gh_eid);
+        let gh_press_dy: f32 = if !rm && ui.control_pressed(gh_eid) { 0.75 } else { 0.0 };
+
+        let grp_cnt_str = str(g_done, "/", g_total);
+
+        var group_head = kui_ui::div(ui)
+            .id_u64(gh_eid)
+            .role(kgpui::Role.Button)
+            .aria_label(grp.title)
+            .expanded(g_open)
+            .tab_index(0)
+            .w_full()
+            .pl(12.0)
+            .pr(8.0)
+            .py_pad(8.0)
+            .rounded(8.0)
+            .bg(if gh_hov { p.hover } else { kgpui::transparent_black() })
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(8.0)
+            .cursor_pointer()
+            .focus_ring(p.focus)
+            .child(kui_ui::div(ui).flex_1().min_w_0().child(head_title))
+            .child(
+                kui_ui::div(ui)
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
+                    .gap(6.0)
+                    .child(g_ring)
+                    .child(kui::pro_swap_label(
+                        ui,
+                        grp_cnt_eid(base, grp.id),
+                        grp_cnt_str,
+                        11.5,
+                        p.muted,
+                        false,
+                    ))
+                    .child(kui::pro_icon(
+                        ui,
+                        if g_open { kui::ProIcon.ChevronUp } else { kui::ProIcon.ChevronDown },
+                        15.0,
+                        p.muted,
+                    )),
+            );
+
+        if gh_press_dy > 0.0 {
+            group_head = group_head.relative().top(gh_press_dy);
         }
-    }
-    if ui.was_clicked(close_eid) {
-        dismissed = true;
-        bits = bits | (1 << 13);
-    }
 
-    let grp_head_base = kui_ui::eid_child(root_eid, "grp-head");
-    let task_row_base = kui_ui::eid_child(root_eid, "task-row");
-    let task_act_base = kui_ui::eid_child(root_eid, "task-act");
-
-    var flat_offset: i64 = 0;
-    for gi in 0..ng {
-        if ui.was_clicked(kui_ui::eid_child(grp_head_base, groups_tpl[gi].id)) {
-            let gbit: i64 = 1 << (8 + gi);
-            bits = bits ^ gbit;
+        var grp_box = kui_ui::div(ui)
+            .w_full()
+            .rounded(8.0)
+            .flex_col()
+            .child(group_head);
+        if g_open {
+            grp_box = grp_box.bg(open_group_bg);
         }
 
-        let nt = groups_tpl[gi].tasks.len;
-        for ti in 0..nt {
-            let tid_s = groups_tpl[gi].tasks[ti].id;
-            let row_clicked = ui.was_clicked(kui_ui::eid_child(task_row_base, tid_s));
-            let act_clicked = ui.was_clicked(kui_ui::eid_child(task_act_base, tid_s));
-            if row_clicked || act_clicked {
-                let tbit: i64 = 1 << (flat_offset + ti);
-                let was_done = (bits & tbit) != 0;
-                let now_done = if act_clicked { true } else { !was_done };
-                if now_done {
-                    bits = bits | tbit;
-                } else {
-                    bits = bits & ~tbit;
-                }
-                if now_done {
-                    var all_g_done = true;
-                    for k in 0..nt {
-                        if (bits & (1 << (flat_offset + k))) == 0 {
-                            all_g_done = false;
-                        }
-                    }
-                    if all_g_done {
-                        bits = bits & ~(1 << (8 + gi));
-                        var off2: i64 = 0;
-                        var opened_next = false;
-                        for g2 in 0..ng {
-                            let nt2 = groups_tpl[g2].tasks.len;
-                            if !opened_next && g2 != gi {
-                                var g2_done = true;
-                                for k2 in 0..nt2 {
-                                    if (bits & (1 << (off2 + k2))) == 0 {
-                                        g2_done = false;
-                                    }
-                                }
-                                if !g2_done {
-                                    bits = bits | (1 << (8 + g2));
-                                    opened_next = true;
-                                }
-                            }
-                            off2 = off2 + nt2;
-                        }
-                    }
-                }
+        let g_fold_amt = kui::pro_phase(
+            ui,
+            grp_fold_phase_eid(base, grp.id),
+            g_open,
+            0.24,
+            0.24,
+        );
+        if g_open || g_fold_amt > 0.002 {
+            let est_h = (grp.tasks.len as f32) * 34.0 + 8.0;
+            let tasks_list = build_tasks_list(
+                ui,
+                base,
+                g_idx,
+                grp.tasks,
+                first_inc_g,
+                first_inc_t,
+                accent_col,
+                p,
+                rm,
+            );
+            let fold_panel = kui::pro_fold(
+                ui,
+                grp_fold_box_eid(base, grp.id),
+                g_fold_amt,
+                est_h,
+                tasks_list,
+            );
+            grp_box = grp_box.child(fold_panel);
+        }
+
+        groups_col = groups_col.child(grp_box);
+        g_idx += 1;
+    }
+
+    groups_col
+}
+
+// --- Pre-Render Pointer & Keyboard Interaction Pass ---
+
+fn handle_interactions(
+    sg: SetupGuide&,
+    ui: kui_ui::Ui&,
+    base: u64,
+    zh: bool,
+) {
+    if sg.loading || sg.empty { return; }
+
+    if sg.dismissed {
+        if activated(ui, reopen_pill_eid(base)) {
+            sg.reopen();
+        }
+        return;
+    }
+
+    if sg.show_edit && activated(ui, edit_btn_eid(base)) {
+        request_edit(sg, zh);
+        return;
+    }
+
+    if activated(ui, min_btn_eid(base)) {
+        sg.toggle_minimized();
+        return;
+    }
+
+    if sg.show_close && activated(ui, close_btn_eid(base)) {
+        sg.dismiss();
+        return;
+    }
+
+    var gi: i64 = 0;
+    while gi < sg.group_items.len {
+        let gid = sg.group_items[gi].id;
+        if activated(ui, grp_head_eid(base, gid)) {
+            sg.toggle_group(gid);
+            return;
+        }
+        var ti: i64 = 0;
+        while ti < sg.group_items[gi].tasks.len {
+            let tid = sg.group_items[gi].tasks[ti].id;
+            if sg.group_items[gi].tasks[ti].has_action && activated(ui, task_act_eid(base, tid)) {
+                sg.trigger_task_action(gi, ti);
+                return;
             }
-        }
-        flat_offset = flat_offset + nt;
-    }
-
-    var done_count: i64 = 0;
-    var total_count: i64 = 0;
-    var first_inc_g: i64 = -1;
-    var first_inc_t: i64 = -1;
-    var off_cnt: i64 = 0;
-    for gi in 0..ng {
-        let nt = groups_tpl[gi].tasks.len;
-        for ti in 0..nt {
-            total_count = total_count + 1;
-            let is_done = (bits & (1 << (off_cnt + ti))) != 0;
-            if is_done {
-                done_count = done_count + 1;
-            } else if first_inc_g < 0 {
-                first_inc_g = gi;
-                first_inc_t = ti;
+            if activated(ui, task_row_eid(base, tid)) {
+                sg.toggle_task(gi, ti);
+                return;
             }
+            ti += 1;
         }
-        off_cnt = off_cnt + nt;
+        gi += 1;
+    }
+}
+
+// --- Main Render Entry Point ---
+
+fn render(sg: SetupGuide&, ui: kui_ui::Ui&) -> kui_ui::El {
+    sync_language_defaults(sg, ui);
+    let p = kui::pro_palette();
+    let rm = kui::disabled_motion() || ui.reduced_motion;
+    let zh = ui.chinese || kui::ui_language() == kui::UiLanguage.Chinese;
+    let base = kui_ui::eid_hash(sg.id_str());
+
+    if sg.loading {
+        return build_loading_card(ui, base, sg.started_at, p, rm);
     }
 
-    let ratio_target: f32 = if total_count > 0 { (done_count as f32) / total_count } else { 0.0 };
-    var ratio_shown: f32 = ratio_target;
-    var body_fold: f32 = if minimized { 0.0 } else { 1.0 };
-    {
-        let st .= ui.state_of(root_eid);
-        st.int_val = bits;
-        if abs(st.primary_slide.to - ratio_target) > 0.001 {
-            st.primary_slide.duration(ratio_target, 0.30, reduced);
-        }
-        let target_body: f32 = if minimized { 0.0 } else { 1.0 };
-        if abs(st.secondary_slide.to - target_body) > 0.001 {
-            st.secondary_slide.duration(target_body, 0.24, reduced);
-        }
-        let rv, r_act = st.primary_slide.value(reduced);
-        let bv, b_act = st.secondary_slide.value(reduced);
-        ratio_shown = kui_ui::clamp01(rv);
-        body_fold = kui_ui::clamp01(bv);
-        if r_act || b_act { ui.request_animation_frame(); }
+    if sg.empty {
+        return build_empty_card(ui, base, p);
     }
 
-    let card_bg = if p.dark { kui_ui::rgb(0x1c1c1e) } else { kui_ui::rgb(0xffffff) };
-    let card_border = if p.dark { kui_ui::hsla(0.0, 0.0, 1.0, 0.10) } else { kui_ui::hsla(0.0, 0.0, 0.0, 0.06) };
-    let open_group_bg = if p.dark { kui_ui::hsla(0.0, 0.0, 1.0, 0.03) } else { kui_ui::hsla(0.0, 0.0, 0.0, 0.025) };
-    let track_bg = if p.dark { kui_ui::hsla(0.0, 0.0, 1.0, 0.08) } else { kui_ui::hsla(0.0, 0.0, 0.0, 0.06) };
-    let accent_col = if p.dark { kui_ui::rgb(0x4fb0fe) } else { kui_ui::rgb(0x0060e2).opacity(0.77) };
+    // Process pointer & keyboard interactions BEFORE painting so updates land on the same frame.
+    handle_interactions(sg, ui, base, zh);
 
+    let done_count, total_count = sg.progress_counts();
+
+    if sg.dismissed {
+        var dismissed_root = build_reopen_pill(ui, base, done_count, total_count, p, rm);
+        if sg.toast_msg.len > 0 && sg.toast_timer.started >= 0.0 {
+            dismissed_root = dismissed_root.child(
+                kui::pro_timed_toast(ui, toast_eid(base), sg.toast_timer, sg.toast_msg).overlay(),
+            );
+        }
+        return dismissed_root;
+    }
+
+    let card_bg = kui_ui::rgb(if p.dark { 0x1c1c1e } else { 0xffffff });
+    let card_border = if p.dark {
+        kgpui::hsla(0.0, 0.0, 1.0, 0.10)
+    } else {
+        kgpui::hsla(0.0, 0.0, 0.0, 0.06)
+    };
+    let open_group_bg = if p.dark {
+        kgpui::hsla(0.0, 0.0, 1.0, 0.03)
+    } else {
+        kgpui::hsla(0.0, 0.0, 0.0, 0.025)
+    };
+    let track_bg = if p.dark {
+        kgpui::hsla(0.0, 0.0, 1.0, 0.08)
+    } else {
+        kgpui::hsla(0.0, 0.0, 0.0, 0.06)
+    };
+    let accent_col = if p.dark {
+        kui_ui::rgb(0x4fb0fe)
+    } else {
+        kui_ui::rgb(0x0060e2).opacity(196.0 / 255.0)
+    };
+
+    let title_str: const u8[:] = if sg.has_custom_title {
+        sg.title_buf
+    } else {
+        kui::tr(ui, "Setup guide", "配置向导")
+    };
+    let ratio: f32 = if total_count == 0 {
+        0.0
+    } else {
+        (done_count as f32) / total_count
+    };
     let all_finished = total_count > 0 && done_count == total_count;
     let bar_fill = if all_finished { p.green } else { accent_col };
 
-    let title_str = if sg.title.len > 0 { sg.title } else { kui::tr(ui, "Setup guide", "配置向导") };
+    let min_aria = if sg.minimized {
+        kui::tr(ui, "Expand setup guide", "展开配置向导")
+    } else {
+        kui::tr(ui, "Minimize setup guide", "收起配置向导")
+    };
+    let edit_lbl = kui::tr(ui, "Edit", "编辑");
+    let close_aria = kui::tr(ui, "Close setup guide", "关闭配置向导");
 
     var hdr_actions = kui_ui::div(ui)
         .flex_none()
         .flex_row()
         .items_center()
         .gap(2.0);
+
     if sg.show_edit {
-        hdr_actions = hdr_actions.child(
-            kui_ui::div(ui)
-                .id_u64(edit_eid)
-                .flex_none()
-                .h(28.0)
-                .px_pad(8.0)
-                .rounded(6.0)
-                .bg(if ui.is_hovered(edit_eid) { p.hover } else { kui_ui::transparent_black() })
-                .cursor_pointer()
-                .flex_row()
-                .items_center()
-                .child(
-                    kui_ui::text_el(ui, kui::tr(ui, "Edit", "编辑"))
-                        .text_size(13.0)
-                        .font_medium()
-                        .text_color(p.text)
-                        .whitespace_nowrap()
-                )
-        );
-    }
-    hdr_actions = hdr_actions.child(
-        kui_ui::div(ui)
-            .id_u64(min_eid)
-            .flex_none()
-            .size(28.0)
-            .rounded(6.0)
-            .bg(if ui.is_hovered(min_eid) { p.hover } else { kui_ui::transparent_black() })
-            .cursor_pointer()
+        let edit_content = kui_ui::div(ui)
+            .h(28.0)
+            .px_pad(8.0)
             .flex_row()
             .items_center()
-            .justify_center()
-            .child(kui::pro_svg(ui, if minimized { ICON_EXPAND } else { ICON_MINIMIZE }, 15.0, 16.0, p.muted))
+            .child(
+                kui_ui::text_el(ui, edit_lbl)
+                    .text_size(13.0)
+                    .font_medium()
+                    .text_color(p.text)
+                    .whitespace_nowrap(),
+            );
+        hdr_actions = hdr_actions.child(
+            build_tactile_btn(
+                ui,
+                edit_btn_eid(base),
+                edit_lbl,
+                6.0,
+                kgpui::transparent_black(),
+                p.hover,
+                kgpui::transparent_black(),
+                kgpui::transparent_black(),
+                false,
+                edit_content,
+                p,
+                rm,
+            )
+            .flex_none(),
+        );
+    }
+
+    let min_content = kui_ui::div(ui)
+        .size(28.0)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(kui::pro_svg(
+            ui,
+            if sg.minimized { ICON_EXPAND } else { ICON_MINIMIZE },
+            15.0,
+            16.0,
+            p.muted,
+        ));
+    hdr_actions = hdr_actions.child(
+        build_tactile_btn(
+            ui,
+            min_btn_eid(base),
+            min_aria,
+            6.0,
+            kgpui::transparent_black(),
+            p.hover,
+            kgpui::transparent_black(),
+            kgpui::transparent_black(),
+            sg.minimized,
+            min_content,
+            p,
+            rm,
+        )
+        .expanded(!sg.minimized)
+        .flex_none(),
     );
+
     if sg.show_close {
         hdr_actions = hdr_actions.child(
-            kui_ui::div(ui)
-                .id_u64(close_eid)
-                .flex_none()
-                .size(28.0)
-                .rounded(6.0)
-                .bg(if ui.is_hovered(close_eid) { p.hover } else { kui_ui::transparent_black() })
-                .cursor_pointer()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .child(kui::pro_icon(ui, kui::ProIcon.Close, 15.0, p.muted))
+            build_tactile_icon_btn(
+                ui,
+                close_btn_eid(base),
+                close_aria,
+                kui::ProIcon.Close,
+                28.0,
+                false,
+                p,
+                rm,
+            )
+            .flex_none(),
         );
     }
 
@@ -508,34 +1551,20 @@ fn render(sg: const SetupGuide&, ui: kui_ui::Ui&) -> kui_ui::El {
         .child(
             kui_ui::text_el(ui, title_str)
                 .flex_1()
-                .min_w(0.0)
+                .min_w_0()
                 .text_size(15.0)
+                .line_height(24.0)
                 .font_medium()
                 .text_color(p.strong)
+                .truncate(),
         )
         .child(hdr_actions);
 
-    var count_caption: u8[>..] = [];
-    if is_zh {
-        format(count_caption, "已完成 ", done_count, " / ", total_count, " 项");
+    let count_caption = if zh {
+        str("已完成 ", done_count, " / ", total_count, " 项")
     } else {
-        format(count_caption, done_count, " of ", total_count, " completed");
-    }
-
-    let overall_bar = kui_ui::div(ui)
-        .flex_1()
-        .min_w(0.0)
-        .h(4.0)
-        .rounded(2.0)
-        .bg(track_bg)
-        .overflow_hidden()
-        .child(
-            kui_ui::div(ui)
-                .h_full()
-                .w_pct(ratio_shown)
-                .rounded(2.0)
-                .bg(bar_fill)
-        );
+        str(done_count, " of ", total_count, " completed")
+    };
 
     let progress_row = kui_ui::div(ui)
         .w_full()
@@ -545,216 +1574,127 @@ fn render(sg: const SetupGuide&, ui: kui_ui::Ui&) -> kui_ui::El {
         .flex_row()
         .items_center()
         .gap(10.0)
-        .child(overall_bar)
         .child(
-            kui_ui::text_el(ui, count_caption)
+            kui_ui::div(ui)
+                .flex_1()
+                .min_w_0()
+                .child(kui::pro_spring_bar_keyed(
+                    ui,
+                    overall_bar_eid(base),
+                    ratio,
+                    bar_fill,
+                    track_bg,
+                    4.0,
+                    2.0,
+                )),
+        )
+        .child(
+            kui_ui::div(ui)
                 .flex_none()
-                .text_size(12.0)
-                .text_color(if all_finished { p.green_ink } else { p.muted })
-                .whitespace_nowrap()
+                .child(kui::pro_swap_label(
+                    ui,
+                    overall_cnt_lbl_eid(base),
+                    count_caption,
+                    12.0,
+                    if all_finished { p.green_ink } else { p.muted },
+                    false,
+                )),
         );
 
+    // Identify the very first incomplete task globally for its highlighted next ring.
+    var first_inc_g: i64 = -1;
+    var first_inc_t: i64 = -1;
+    var fg_i: i64 = 0;
+    while fg_i < sg.group_items.len && first_inc_g < 0 {
+        var ft_i: i64 = 0;
+        while ft_i < sg.group_items[fg_i].tasks.len {
+            if !sg.group_items[fg_i].tasks[ft_i].done {
+                first_inc_g = fg_i;
+                first_inc_t = ft_i;
+                break;
+            }
+            ft_i += 1;
+        }
+        fg_i += 1;
+    }
+
     var card = kui_ui::div(ui)
+        .id_u64(card_eid(base))
         .w_full()
         .max_w(368.0)
         .rounded(10.0)
         .bg(card_bg)
         .border_1()
         .border_color(card_border)
+        .shadow(pro_card_shadow_token(p.dark))
         .overflow_hidden()
         .flex_col()
         .child(header)
         .child(progress_row);
 
-    let grp_ring_base = kui_ui::eid_child(root_eid, "grp-ring");
-    let grp_lbl_base = kui_ui::eid_child(root_eid, "grp-lbl");
-    let task_chk_base = kui_ui::eid_child(root_eid, "task-chk");
-    let task_lbl_base = kui_ui::eid_child(root_eid, "task-lbl");
-
-    if !minimized || body_fold > 0.01 {
-        var groups_col = kui_ui::div(ui)
-            .w_full()
-            .px_pad(4.0)
-            .py_pad(4.0)
-            .border_t_1()
-            .border_color(p.line)
-            .flex_col()
-            .gap(2.0)
-            .opacity(body_fold);
-
-        var off_r: i64 = 0;
-        for gi in 0..ng {
-            let nt = groups_tpl[gi].tasks.len;
-            let g_open = ((bits >> (8 + gi)) & 1) != 0;
-            var g_done: i64 = 0;
-            for ti in 0..nt {
-                if (bits & (1 << (off_r + ti))) != 0 { g_done = g_done + 1; }
-            }
-            let g_complete = nt > 0 && g_done == nt;
-            let g_ratio_target: f32 = if nt > 0 { (g_done as f32) / nt } else { 0.0 };
-
-            let gsp_eid = kui_ui::eid_child(grp_ring_base, groups_tpl[gi].id);
-            var g_ratio: f32 = g_ratio_target;
-            {
-                let st .= ui.state_of(gsp_eid);
-                if !st.initialized {
-                    st.initialized = true;
-                    st.primary_slide = kui_ui::slide_new(g_ratio_target);
-                } else if abs(st.primary_slide.to - g_ratio_target) > 0.001 {
-                    st.primary_slide.duration(g_ratio_target, 0.26, reduced);
-                }
-                let v, act = st.primary_slide.value(reduced);
-                g_ratio = kui_ui::clamp01(v);
-                if act { ui.request_animation_frame(); }
-            }
-
-            let gh_eid = kui_ui::eid_child(grp_head_base, groups_tpl[gi].id);
-            let gl_eid = kui_ui::eid_child(grp_lbl_base, groups_tpl[gi].id);
-
-            var g_cnt_txt: u8[>..] = [];
-            format(g_cnt_txt, g_done, "/", nt);
-
-            let head_title = render_strikethrough_label(ui, gl_eid, groups_tpl[gi].title, g_complete, 13.0, true, p.strong, p.muted);
-            let g_ring = render_group_ring(ui, g_ratio, 14.0, if g_complete { p.green } else { accent_col }, track_bg);
-
-            let gh_bg = if !g_open && ui.is_hovered(gh_eid) { p.hover } else { kui_ui::transparent_black() };
-            let group_head = kui_ui::div(ui)
-                .id_u64(gh_eid)
-                .w_full()
-                .pl(12.0)
-                .pr(8.0)
-                .py_pad(8.0)
-                .rounded(8.0)
-                .bg(gh_bg)
-                .cursor_pointer()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(8.0)
-                .child(kui_ui::div(ui).flex_1().min_w(0.0).child(head_title))
-                .child(
-                    kui_ui::div(ui)
-                        .flex_none()
-                        .flex_row()
-                        .items_center()
-                        .gap(6.0)
-                        .child(g_ring)
-                        .child(kui_ui::text_el(ui, g_cnt_txt).text_size(11.5).text_color(p.muted).whitespace_nowrap())
-                        .child(kui::pro_icon(ui, if g_open { kui::ProIcon.ChevronUp } else { kui::ProIcon.ChevronDown }, 15.0, p.muted))
-                );
-
-            var grp_box = kui_ui::div(ui)
-                .w_full()
-                .rounded(8.0)
-                .flex_col()
-                .child(group_head);
-            if g_open {
-                grp_box = grp_box.bg(open_group_bg);
-                var tasks_list = kui_ui::div(ui)
-                    .w_full()
-                    .px_pad(4.0)
-                    .pb(6.0)
-                    .flex_col()
-                    .gap(2.0);
-                for ti in 0..nt {
-                    let is_done = (bits & (1 << (off_r + ti))) != 0;
-                    let is_next = first_inc_g == gi && first_inc_t == ti;
-                    let tid_s = groups_tpl[gi].tasks[ti].id;
-
-                    let tr_eid = kui_ui::eid_child(task_row_base, tid_s);
-                    let tc_eid = kui_ui::eid_child(task_chk_base, tid_s);
-                    let tl_eid = kui_ui::eid_child(task_lbl_base, tid_s);
-
-                    var chk_wrap = kui_ui::div(ui)
-                        .relative()
-                        .flex_none()
-                        .size(16.0)
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .child(render_check_draw(ui, tc_eid, is_done, 16.0, accent_col));
-                    if is_next && !is_done {
-                        chk_wrap = chk_wrap.rounded_full().border_1().border_color(accent_col.opacity(0.45));
-                    }
-
-                    let t_lbl = render_strikethrough_label(ui, tl_eid, groups_tpl[gi].tasks[ti].label, is_done, 13.0, false, p.ink, p.muted);
-
-                    var trow = kui_ui::div(ui)
-                        .id_u64(tr_eid)
-                        .w_full()
-                        .px_pad(8.0)
-                        .py_pad(6.0)
-                        .rounded(6.0)
-                        .bg(if ui.is_hovered(tr_eid) { p.hover } else { kui_ui::transparent_black() })
-                        .cursor_pointer()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(8.0)
-                        .child(
-                            kui_ui::div(ui)
-                                .flex_1()
-                                .min_w(0.0)
-                                .flex_row()
-                                .items_center()
-                                .gap(10.0)
-                                .child(chk_wrap)
-                                .child(kui_ui::div(ui).flex_1().min_w(0.0).child(t_lbl))
-                        );
-
-                    if groups_tpl[gi].tasks[ti].action_label.len > 0 {
-                        let ta_eid = kui_ui::eid_child(task_act_base, tid_s);
-                        let act_bg = if ui.is_hovered(ta_eid) {
-                            p.chip_hover
-                        } else if is_done {
-                            kui_ui::transparent_black()
-                        } else if is_next {
-                            p.card
-                        } else {
-                            p.chip
-                        };
-                        let act_bdr = if is_next && !is_done { p.line_strong } else { p.line };
-                        trow = trow.child(
-                            kui_ui::div(ui)
-                                .id_u64(ta_eid)
-                                .flex_none()
-                                .h(23.0)
-                                .px_pad(7.5)
-                                .rounded(5.0)
-                                .border_1()
-                                .border_color(act_bdr)
-                                .bg(act_bg)
-                                .cursor_pointer()
-                                .flex_row()
-                                .items_center()
-                                .child(
-                                    kui_ui::text_el(ui, groups_tpl[gi].tasks[ti].action_label)
-                                        .text_size(11.5)
-                                        .font_medium()
-                                        .text_color(if is_done { p.muted } else { p.ink })
-                                        .whitespace_nowrap()
-                                )
-                        );
-                    }
-                    tasks_list = tasks_list.child(trow);
-                }
-                grp_box = grp_box.child(tasks_list);
-            }
-            groups_col = groups_col.child(grp_box);
-            off_r = off_r + nt;
-        }
-        card = card.child(groups_col);
+    // Body minimize fold (`pro_fold`, est 240.0)
+    let body_amt = kui::pro_phase(
+        ui,
+        body_fold_phase_eid(base),
+        !sg.minimized,
+        0.24,
+        0.24,
+    );
+    if !sg.minimized || body_amt > 0.002 {
+        let groups_col = build_groups_col(
+            ui,
+            base,
+            sg.group_items,
+            first_inc_g,
+            first_inc_t,
+            open_group_bg,
+            track_bg,
+            accent_col,
+            p,
+            rm,
+        );
+        let body_fold = kui::pro_fold(
+            ui,
+            body_fold_box_eid(base),
+            body_amt,
+            240.0,
+            groups_col,
+        );
+        card = card.child(body_fold);
     }
 
-    return kui_ui::div(ui)
-        .id(sg.id)
+    var root = kui_ui::div(ui)
+        .id_u64(base)
         .w_full()
+        .relative()
         .flex_row()
         .justify_center()
         .child(card);
+
+    if sg.toast_msg.len > 0 && sg.toast_timer.started >= 0.0 {
+        root = root.child(
+            kui::pro_timed_toast(ui, toast_eid(base), sg.toast_timer, sg.toast_msg).overlay(),
+        );
+    }
+
+    root
+}
+
+// --- Session-Isolated Preview Demo (`previews[16]` indexed by `ui.preview_slot` + `begin_demo`) ---
+
+var previews: SetupGuide[16] = [SetupGuide {}; 16];
+
+fn preview_slot_id(slot: i64) -> u8[..48] {
+    if slot == 0 { return buf48("setup-guide"); }
+    buf48(str("setup-guide-", slot))
 }
 
 fn demo(ui: kui_ui::Ui&) -> kui_ui::El {
-    let sg = new("setup-guide-demo");
-    return render(sg, ui);
+    let slot = if ui.preview_slot >= 0 && ui.preview_slot < 16 { ui.preview_slot } else { 0 };
+    let sg .= previews[slot];
+    if kui_ui::begin_demo(ui, PREVIEW_DEMO_KEYS[slot]) {
+        let sid = preview_slot_id(slot);
+        sg = new(sid);
+    }
+    sg.render(ui)
 }

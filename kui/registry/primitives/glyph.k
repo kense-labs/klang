@@ -442,3 +442,21 @@ fn glyph_reveal(ui: kui_ui::Ui&, g: Glyph, side: f32, ink: kgpui::Hsla, progress
     pb.stroke_into(dl,1.8*unit,ink,true);
     kui_ui::canvas_el(ui,side,side,dl.vertices)
 }
+
+// Rotated Down chevron (0 rad = pointing down, PI rad = pointing up) matching Rust `glyph::transformed(Glyph::Down, ...)`.
+fn glyph_chevron_rotated(ui: kui_ui::Ui&, size_px: f32, color: kgpui::Hsla, angle: f32) -> kui_ui::El {
+    let sc = size_px / 24.0;
+    let sw = 1.8 * sc;
+    let cx: f32 = 12.0;
+    let cy: f32 = 12.0;
+    let x0, y0 = morph_rot_pt(6.0, 9.0, cx, cy, angle);
+    let x1, y1 = morph_rot_pt(12.0, 15.0, cx, cy, angle);
+    let x2, y2 = morph_rot_pt(18.0, 9.0, cx, cy, angle);
+    var dl = kui_ui::DrawList { .. };
+    var pb = kui_ui::PathBuilder { .. };
+    pb.move_to(kui_ui::point(x0 * sc, y0 * sc));
+    pb.line_to(kui_ui::point(x1 * sc, y1 * sc));
+    pb.line_to(kui_ui::point(x2 * sc, y2 * sc));
+    pb.stroke_into(dl, sw, color, true);
+    kui_ui::canvas_el(ui, size_px, size_px, dl.vertices)
+}

@@ -701,6 +701,17 @@ fn pro_skeleton_bar(ui: kui_ui::Ui&, w_px: f32, h_px: f32 = 12.0) -> kui_ui::El 
     kui_ui::div(ui).w(w_px).h(h_px).rounded(6.0).bg(p.chip)
 }
 
+// Skeleton placeholder bar with synchronized sweep opacity (matches pro_chrome.rs `pro_skeleton_bar`).
+fn pro_skeleton_bar_shimmer(ui: kui_ui::Ui&, w_px: f32, h_px: f32, radius: f32, phase: f32) -> kui_ui::El {
+    let p = pro_palette();
+    let pulse: f32 = if disabled_motion() || ui.reduced_motion {
+        0.55
+    } else {
+        (0.42 + 0.26 * abs(sin((phase as f64) * TAU))) as f32
+    };
+    kui_ui::div(ui).w(w_px).h(h_px).rounded(radius).bg(p.chip_hover.opacity(pulse))
+}
+
 fn pro_empty_state(ui: kui_ui::Ui&, icon: ProIcon, title: const u8[:], desc: const u8[:]) -> kui_ui::El {
     let p = pro_palette();
     kui_ui::div(ui)
@@ -790,6 +801,108 @@ fn pro_view_transition(ui: kui_ui::Ui&, id: u64, key: i64, content: kui_ui::El) 
     kui_ui::div(ui).relative().w_full().flex_col().top(5.0 * (1.0 - t)).opacity(0.42 + 0.58 * t).child(content)
 }
 
+fn pro_spring_f32(ui: kui_ui::Ui&, id: u64, target: f32, seconds: f32 = 0.24, bypass: bool = false) -> f32 {
+    let rm = bypass || disabled_motion() || ui.reduced_motion;
+    let st .= ui.state_of(id);
+    if !st.initialized {
+        st.initialized = true;
+        st.primary_slide = kui_ui::slide_new(target);
+    }
+    st.primary_slide.duration(target, seconds, rm);
+    let v, moving = st.primary_slide.value(rm);
+    if moving { ui.request_animation_frame(); }
+    v
+}
+
+fn pro_spring_bar_keyed(
+    ui: kui_ui::Ui&,
+    id: u64,
+    frac: f32,
+    fill_color: kgpui::Hsla,
+    track_color: kgpui::Hsla,
+    height_px: f32 = 6.0,
+    radius: f32 = 999.0,
+) -> kui_ui::El {
+    let f = kui_ui::clamp01(pro_spring_f32(ui, id, kui_ui::clamp01(frac), 0.34));
+    kui_ui::div(ui)
+        .w_full()
+        .h(height_px)
+        .rounded(radius)
+        .bg(track_color)
+        .overflow_hidden()
+        .child(kui_ui::div(ui).w_pct(f).h_full().rounded(radius).bg(fill_color))
+}
+
+fn pro_step_transition(ui: kui_ui::Ui&, id: u64, step: i64, content: kui_ui::El) -> kui_ui::El {
+    let rm = disabled_motion() || ui.reduced_motion;
+    let st .= ui.state_of(id);
+    if st.initialized && st.int_val != step {
+        st.float_val = if step > st.int_val { 1.0 } else { -1.0 };
+        st.clock.restart(rm);
+    }
+    st.initialized = true;
+    st.int_val = step;
+    let elapsed, moving = st.clock.time(0.22, rm);
+    if moving { ui.request_animation_frame(); }
+    let t = pro_ease(elapsed / 0.22);
+    let dx = st.float_val * 8.0 * (1.0 - t);
+    kui_ui::div(ui).relative().w_full().flex_col().left(dx).opacity(0.35 + 0.65 * t).child(content)
+}
+
+fn pro_switch_aria(
+    ui: kui_ui::Ui&,
+    id_str: const u8[:],
+    checked: bool,
+    aria: const u8[:],
+    w_px: f32 = 30.0,
+    h_px: f32 = 18.0,
+    use_blue: bool = true,
+) -> kui_ui::El, bool {
+    let p = pro_palette();
+    let eid = kui_ui::eid_hash(id_str);
+    let clicked = ui.was_clicked(eid);
+    let next_val = if clicked { !checked } else { checked };
+    let rm = disabled_motion() || ui.reduced_motion;
+    let st .= ui.state_of(eid);
+    if !st.initialized {
+        st.initialized = true;
+        st.primary_slide = kui_ui::slide_new(if next_val { 1.0 } else { 0.0 });
+    }
+    st.primary_slide.duration(if next_val { 1.0 } else { 0.0 }, 0.16, rm);
+    let f, moving = st.primary_slide.value(rm);
+    if moving { ui.request_animation_frame(); }
+    let on_bg = if use_blue { p.blue } else { p.primary };
+    let track_bg = pro_mix_color(p.line_strong, on_bg, f);
+    let knob = max(10.0, h_px - 4.0);
+    let travel = max(0.0, w_px - knob - 4.0);
+    let knob_col = if use_blue { kgpui::white() } else if p.dark && next_val { kui_ui::rgb(0x111113) } else { kgpui::white() };
+    let el = kui_ui::div(ui)
+        .id_u64(eid)
+        .role(kgpui::Role.Switch)
+        .aria_label(aria)
+        .checked(next_val)
+        .tab_index(0)
+        .relative()
+        .w(w_px)
+        .h(h_px)
+        .rounded_full()
+        .bg(track_bg)
+        .flex_none()
+        .focus_ring(p.focus)
+        .cursor_pointer()
+        .child(
+            kui_ui::div(ui)
+                .absolute()
+                .top(2.0)
+                .left(2.0 + travel * f)
+                .size(knob)
+                .rounded_full()
+                .bg(knob_col)
+                .shadow_sm()
+        );
+    return el, next_val;
+}
+
 // Match ProSwapLabel's 180ms glide. Only the incoming label participates in layout.
 fn pro_swap_label(ui: kui_ui::Ui&, id: u64, text: const u8[:], size: f32, color: kgpui::Hsla, medium: bool = false) -> kui_ui::El {
     let old = ui.read_text_state(id, text);
@@ -868,6 +981,27 @@ fn pro_pill_indicator(ui: kui_ui::Ui&, surface: u64, selected: u64, radius: f32,
     var pill = kui_ui::div(ui).absolute().left(x).top(y).w(w).h(h).rounded(radius).bg(fill).border_1().border_color(border);
     if shadow { pill = pill.shadow_sm(); }
     pill
+}
+
+// Sliding bottom underline indicator placed as Child 0 of a `.relative()` tab strip (matches pro_chrome.rs `pro_underline_indicator`).
+fn pro_underline_indicator(ui: kui_ui::Ui&, surface: u64, selected: u64, thickness: f32, color: kgpui::Hsla) -> kui_ui::El {
+    let parent = ui.bounds_of(surface);
+    let rect = ui.bounds_of(selected);
+    if parent.size.width < 1.0 || rect.size.width < 1.0 || rect.size.height < 1.0 {
+        ui.request_animation_frame();
+        return kui_ui::div(ui).absolute();
+    }
+    let dx = rect.origin.x - parent.origin.x;
+    let x, w = pro_indicator_axis(ui, kui_ui::eid_child(surface, "uline-x"), selected, dx, dx + rect.size.width);
+    if w <= 0.5 { return kui_ui::div(ui).absolute(); }
+    kui_ui::div(ui)
+        .absolute()
+        .left(x)
+        .bottom(0.0)
+        .w(w)
+        .h(thickness)
+        .rounded(thickness * 0.5)
+        .bg(color)
 }
 
 // ProRollingNumber samples the displayed value before retargeting. Reversing

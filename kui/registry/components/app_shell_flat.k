@@ -22,9 +22,20 @@ fn app_shell_flat_new(id_str: const u8[:] = "app-shell-flat") -> AppShellFlat {
 
 fn app_shell_flat_with_preset(flat_sh: AppShellFlat, preset: AppShellPreset) -> AppShellFlat {
     var out = flat_sh;
-    out.inner.preset = preset;
+    app_shell_apply_preset(out.inner, preset);
     out.inner.layout = AppShellLayout.Flat;
     out
+}
+
+fn app_shell_flat_with_workspace(flat_sh: AppShellFlat, workspace: const u8[:]) -> AppShellFlat {
+    var out = flat_sh;
+    out.inner = app_shell_with_workspace(out.inner, workspace);
+    out.inner.layout = AppShellLayout.Flat;
+    out
+}
+
+fn app_shell_flat_shell(flat_sh: AppShellFlat&) -> AppShell& {
+    return flat_sh.inner;
 }
 
 fn app_shell_flat_render(flat_sh: AppShellFlat&, ui: kui_ui::Ui&) -> kui_ui::El {

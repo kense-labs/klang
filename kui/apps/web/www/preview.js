@@ -646,7 +646,7 @@
     ev.preventDefault();
   });
 
-  const fieldStory = () => ["agent-permissions", "agent-plan", "agent-memory", "agent-inbox-board", "inbox", "agent-activity", "input", "textarea", "password-field", "search-field", "password-strength"].includes(state.story);
+  const fieldStory = () => Boolean(editorBox) || ["agent-permissions", "agent-plan", "agent-memory", "agent-inbox-board", "inbox", "agent-activity", "agent-tasks", "agent-tool-calls", "input", "textarea", "password-field", "search-field", "password-strength"].includes(state.story);
   // Transient browser input for IME and mobile keyboards. The editor's
   // value, selection, undo log and visual layout all stay in KGPUI.
   const mirror = document.createElement("textarea");
@@ -827,7 +827,7 @@
       const selectAll = (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "a";
       const shiftColumn = ev.altKey && (
         (state.story === "task-board" && ["ArrowLeft", "ArrowRight"].includes(ev.key)) ||
-        (state.story === "workflow-builder" && ev.key.startsWith("Arrow")) ||
+        ((state.story === "workflow-builder" || state.story === "agent-tool-calls" || state.story === "agent-orchestration" || state.story === "agent-chat") && ev.key.startsWith("Arrow")) ||
         (state.story === "kanban" && (ev.key.startsWith("Arrow") || ["j", "k"].includes(ev.key)))
       );
       const submit = (ev.metaKey || ev.ctrlKey) && ev.key === "Enter";

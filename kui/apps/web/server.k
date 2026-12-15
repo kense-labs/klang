@@ -257,7 +257,7 @@ fn handle_api_story(
     let req_w = max(240.0, min(2400.0, j_f32(root_j, "w", 960.0)));
     let req_h = max(180.0, min(1600.0, j_f32(root_j, "h", 540.0)));
     let gallery = story_owned == "gallery";
-    let editable = story_owned == "inbox" || story_owned == "agent-activity" || story_owned == "input" || story_owned == "textarea" || story_owned == "search-field" || story_owned == "password-field" || story_owned == "password-strength";
+    let editable = story_owned == "inbox" || story_owned == "agent-activity" || story_owned == "agent-tasks" || story_owned == "agent-tool-calls" || story_owned == "input" || story_owned == "textarea" || story_owned == "search-field" || story_owned == "password-field" || story_owned == "password-strength";
     let w, scene_height = kui_story::preview_size(story_owned, req_w, req_h);
     // The standalone ButtonGallery fills its own viewport (760×360 on export).
     // The account sheet is attached to the visible viewport, not the scrollable story.
@@ -367,7 +367,7 @@ fn handle_api_story(
             // A press and the drag it starts may arrive together. Render the
             // pressed item once before hit-testing the destination.
             let drag_start = pending_down && (kind == "mousemove" || kind == "mouseup");
-            let shortcut = (story_owned == "inbox" || story_owned == "agent-activity" || story_owned == "kanban" || story_owned == "workflow-builder") && pending_text && kind == "text";
+            let shortcut = (story_owned == "inbox" || story_owned == "agent-activity" || story_owned == "agent-tasks" || story_owned == "agent-tool-calls" || story_owned == "kanban" || story_owned == "workflow-builder") && pending_text && kind == "text";
             if drag_start || shortcut || (press && (pending_action || pending_text)) || (kind == "text" && pending_action) {
                 if ui.events.len > 0 && (breaks.len == 0 || breaks[breaks.len-1] != ui.events.len) {
                     breaks.push(ui.events.len);
@@ -375,7 +375,7 @@ fn handle_api_story(
                 pending_action = false;
                 pending_text = false;
             }
-            pending_down = kind == "mousedown" && (story_owned == "kanban" || story_owned == "task-board" || story_owned == "workflow-builder" || story_owned == "swipe-actions" || story_owned == "user-menu" || editable);
+            pending_down = kind == "mousedown" && (story_owned == "kanban" || story_owned == "task-board" || story_owned == "workflow-builder" || story_owned == "swipe-actions" || story_owned == "user-menu" || story_owned == "agent-tool-calls" || editable);
             if kind == "mouseup" || kind == "click" || kind == "keydown" { pending_action = true; }
             if kind == "text" { pending_text = true; }
             let ex = j_f32(e, "x", 0.0);
@@ -443,14 +443,16 @@ fn handle_api_story(
             } else if kind == "text" {
                 let txt = j_str(e, "text", "");
                 if txt.len > 0 {
-                    if editable {
-                        ui.push_event_key(kui_ui::UiEvent {kind:kui_ui::UiEventKind.TextInput,..},txt);
+                    let cp0, nxt0 = kui_ui::utf8_next(txt, 0);
+                    if nxt0 == txt.len {
+                        ui.push_event_key(kui_ui::UiEvent { kind: kui_ui::UiEventKind.TextInput, codepoint: cp0, shift: j_bool(e, "shift", false), .. }, txt);
+                    } else if editable {
+                        ui.push_event_key(kui_ui::UiEvent { kind: kui_ui::UiEventKind.TextInput, .. }, txt);
                     } else {
-                        // Editor consumes codepoints. Keyboard visualizers also read the UTF-8 slice.
                         var offset: i64 = 0;
                         while offset < txt.len {
                             let cp, next = kui_ui::utf8_next(txt, offset);
-                            ui.push_event_key(kui_ui::UiEvent { kind: kui_ui::UiEventKind.TextInput, codepoint: cp, shift: j_bool(e,"shift",false), .. }, txt[offset..next]);
+                            ui.push_event_key(kui_ui::UiEvent { kind: kui_ui::UiEventKind.TextInput, codepoint: cp, shift: j_bool(e, "shift", false), .. }, txt[offset..next]);
                             offset = next;
                         }
                     }
@@ -503,13 +505,11 @@ fn handle_api_story(
     }
 
     if gallery { ui.state_of(gallery_id).int_val = host.gallery.clicks; }
-    var cursor_pointer = false;
-    if ui.active_cursor == kgpui::CursorStyle.PointingHand {
-        cursor_pointer = true;
-    } else if ui.hovered_eid != 0 {
+    var eff_cursor = ui.active_cursor;
+    if eff_cursor == kgpui::CursorStyle.Arrow && ui.hovered_eid != 0 {
         for n in ui.nodes {
-            if n.eid == ui.hovered_eid && n.style.cursor == kgpui::CursorStyle.PointingHand {
-                cursor_pointer = true;
+            if n.eid == ui.hovered_eid && n.style.cursor != kgpui::CursorStyle.Arrow {
+                eff_cursor = n.style.cursor;
                 break;
             }
         }
@@ -522,29 +522,29 @@ fn handle_api_story(
 
     var resp: u8[>..] = [];
     resp.append("{\"cursor\":");
-    let cursor_name = if cursor_pointer { "pointer" } else if ui.active_cursor == kgpui::CursorStyle.IBeam { "text" }
-        else if ui.active_cursor == kgpui::CursorStyle.ResizeUpDown { "ns-resize" }
-        else if ui.active_cursor == kgpui::CursorStyle.ResizeLeftRight { "ew-resize" } else { "default" };
+    let cursor_name = if eff_cursor == kgpui::CursorStyle.PointingHand { "pointer" }
+        else if eff_cursor == kgpui::CursorStyle.IBeam { "text" }
+        else if eff_cursor == kgpui::CursorStyle.ResizeUpDown || eff_cursor == kgpui::CursorStyle.ResizeRow { "ns-resize" }
+        else if eff_cursor == kgpui::CursorStyle.ResizeLeftRight { "ew-resize" }
+        else { "default" };
     json::format_string(resp,cursor_name);
-    if editable {
-        // Workspaces may have an editor in both the page and inspector.
-        var candidate: i64 = -1;
-        for i in 0..ui.nodes.len {
-            let node = ui.nodes[i];
-            if node.eid == 0 || !node.style.has_explicit_role { continue; }
-            let role = node.style.role;
-            if role != kgpui::Role.TextInput && role != kgpui::Role.MultilineTextInput && role != kgpui::Role.SearchInput { continue; }
-            if candidate < 0 || ui.is_focused(node.eid) { candidate = i; }
-            if ui.is_focused(node.eid) { break; }
-        }
-        if candidate >= 0 {
-            let node = ui.nodes[candidate];
-            let b = ui.bounds_of(node.eid);
-            format(resp,",\"editor\":{\"x\":",b.origin.x,",\"y\":",b.origin.y,",\"w\":",b.size.width,",\"h\":",b.size.height,
-                ",\"focused\":",if ui.is_focused(node.eid) { "true" } else { "false" },",\"label\":");
-            json::format_string(resp,ui.node_str(node.aria_offset,node.aria_len));
-            resp.push('}');
-        }
+    // Workspaces may have an editor in both the page and inspector. Report the focused/active editor automatically.
+    var candidate: i64 = -1;
+    for i in 0..ui.nodes.len {
+        let node = ui.nodes[i];
+        if node.eid == 0 || !node.style.has_explicit_role { continue; }
+        let role = node.style.role;
+        if role != kgpui::Role.TextInput && role != kgpui::Role.MultilineTextInput && role != kgpui::Role.SearchInput { continue; }
+        if candidate < 0 || ui.is_focused(node.eid) { candidate = i; }
+        if ui.is_focused(node.eid) { break; }
+    }
+    if candidate >= 0 {
+        let node = ui.nodes[candidate];
+        let b = ui.bounds_of(node.eid);
+        format(resp,",\"editor\":{\"x\":",b.origin.x,",\"y\":",b.origin.y,",\"w\":",b.size.width,",\"h\":",b.size.height,
+            ",\"focused\":",if ui.is_focused(node.eid) { "true" } else { "false" },",\"label\":");
+        json::format_string(resp,ui.node_str(node.aria_offset,node.aria_len));
+        resp.push('}');
     }
     resp.append(",\"animating\":");
     resp.append(if animating { "true" } else { "false" });

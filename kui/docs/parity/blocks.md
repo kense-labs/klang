@@ -110,3 +110,200 @@
 - 两版在 960 × 580 时，输入框位于约 (252, 98)，键盘约 (136, 192)，共 78 键。390 × 520 时舞台高 213、顶边约 154，输入框约 (102, 193)，键盘约 (55, 232)。参考页有透明边框，边缘位置相差约 1 到 2 像素。舞台圆角沿用项目的 8 像素，部分键帽符号使用矢量轮廓。
 - 浏览器在相同位置连点 Shift、Q、Shift、1 得到 Q!，背光滑到左上方，左侧光波上升。K 版用实体退格键删掉感叹号，按回车清空。切到中文窄屏，输入 Shift+Q、Shift+1、空格、A 得到 Q! a，按 Esc 恢复演示。原生 GPU 另核对了桌面深色画面。两端共用 K 计算的 160 × 92 像素纹理、三轮横纵模糊和最多八道波峰。
 - 时钟测试覆盖 480 毫秒首字、922 毫秒 guihua 上屏、1416 毫秒错字、1606 毫秒回删、6115 毫秒首条提交、220 毫秒后清空，以及手动输入后 4.5 秒恢复。测试另核对组合字符和家庭表情的整簇退格、焦点、长按、加载和空态。演示最多 32 条，每条显示文本及手动输入最多 4096 字节。事件按帧读取，提交内容保留最近一条。拼音是演示脚本，实测未覆盖手机系统输入法。
+
+## inspect-agent-card
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/inspect_agent_card.rs#L1-L2031) · [K 实现](../../registry/components/inspect_agent_card.k) · [七组回归测试](../../tests/inspect_agent_card_test.k)
+- 补齐 `InspectAgent`（支持 0..4 工具与完整构建器）、`InspectAgentCardEvent`（`PinRow` / `PlayingChanged`）、可配置主/上卡片与 `loading`/`empty`/`mirror`/`flat` 状态，移除冗余演示外框并改为按 `preview_slot` 隔离。
+- 使用 `raster_el` 缓存 `504×404` RGBA8 SDF 底板（Bayer 4×4 抖动、8 邻域溢色、前驱卡 `ABOVE_H = 112` 纵向平滑渐隐、二次投影与逐像素 `stage_mask_alpha` 边缘淡出，彻底移除硬编码遮罩条），叠加矢量透明斜线填充（无蓝色实底）、`r=3` 圆角虚线内框、透视倾斜 `5×5` 角柄、动态虚线红间距标尺（7px T 帽）、`pro_swap_label` 与修正后的尺寸胶囊 X 坐标（`cur_fw - 106`）。
+- 键盘改为原生 `Up`/`Down`/`Left`/`Right`/`Return`/`Space`/`Escape` 并以焦点门控 + `.tab_index(0)` 焦点环，统一 `disabled_motion() || ui.reduced_motion` 与 RAF 门控；实机浏览器 `1280×760`、`390×760` 与点击固定 `Task •` 均与 Rust 一致。
+
+## inspect-composer
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/inspect_composer.rs#L1-L1941) · [K 实现](../../registry/components/inspect_composer.k) · [回归测试](../../tests/inspect_composer_test.k)
+- 补齐 `InspectComposerEvent`（`PinRegion` / `PlayingChanged`）、可配置 `message`/`above`/`mode` 与 `loading`/`empty`/`mirror`/`flat` 状态及全部构建器/域方法。
+- 采用缓存 `504×404` RGBA8 SDF 底板 + 透明斜线检视层、透视 `5×5` 角柄、动态虚线红 `14px` 标尺（7px T 帽）、`stage_mask_alpha(ps_x, ...)` 精确边罩、含 `4.19` 描边的文件夹矢量、ClickUp `50:60` 比例及多色 Gmail/Slack 图标，移除冗余演示卡片外框。
+- 焦点门控原生键盘导航、`0.08s/0.14s/0.12s` 按压时序、离卡/取消固定时钟复位与减动效门控全部对齐；实机浏览器 `1280×760`、`390×760` 与点击固定 `Message •` 均通过校验。
+
+## ai-answer
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/ai_answer.rs#L1-L1480) · [K 实现](../../registry/components/ai_answer.k) · [十一组回归测试](../../tests/ai_answer_test.k)
+- 补齐 `AnswerSource`、`AiAnswerEvent`、`format_plain_answer` 与 `AiAnswer` 完整构建器/域方法；解析器支持连续段落合并、`- `/`• ` 项目符号成组，并静默丢弃越界 `[9]`/`[0]` 引用；真实调用 `kui::clipboard_write` 写入无标记正文加编号文献表。
+- 容器实测宽度 `< 480px` 响应断点、展开来源均匀 `flex_wrap` 网格、`loading`/`empty`/`framed: false` 状态，以及 `pro_shimmer_text`、引文悬停/点击浮层与 `Escape` 关闭、`pro_view_transition`、`pro_fold`、跟进滑移箭头、`pro_check_draw` + `pro_swap_label` 与悬浮 `pro_timed_toast` 全部对齐。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `+2 more` 展开均匀双行五来源卡片全部通过验证。
+
+## chat-composer
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/chat_composer.rs#L1-L1520) · [K 实现](../../registry/components/chat_composer.k) · [九组回归测试](../../tests/chat_composer_test.k)
+- 移除 `render_editor` 内嵌 88px 边框盒，改为无边框 `kui::input_multi` + `edit_input(..., false, true)`（`Return` 直接发送、`Shift+Return` 换行，聚焦高亮外框并关闭打开弹层），补齐 `ChatComposerEvent`、动态附件插入顺序列表（消除 4 位掩码）、`provider == "auto"` 识别及全套构建器。
+- 底部应用栏改用 `pro_app_artwork` 五色 Gmail / 四色 Slack / Linear 图标，应用弹层改用无重字单色 `pro_switch_aria`，并补齐 4 个悬浮弹层、`pro_fold`、1.1s 权限握手扫光、`pro_pill_indicator`、`pro_check_draw`、语音听写提交回焦与键盘 `Up`/`Down`/`Home`/`End`/`Return`/`Space`/`Escape`。
+- 实机浏览器 `1280×760`、`390×760` 验证无边框输入 `"Ship KUI parity"` 点亮发送按钮并展开上方悬浮 `CONNECTED APPS` 弹层。
+
+## cited-answer
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/cited_answer.rs#L1-L1390) · [K 实现](../../registry/components/cited_answer.k) · [十一组回归测试](../../tests/cited_answer_test.k)
+- 补齐 `CitedSource`（`domain_hint` 与动态高亮短语）、`CitedSegment`（字符串引用 ID 与 `seg.paragraph` 动态分段）、`CitedAnswerEvent`、实算 `pages_read` 与 `backed_sentence_counts()`；`compute_quote_runs` 支持显式短语与共享 `>=5` 字母词 / `>=2` 数字词自动回退高亮。
+- 正文每个带引句子逐词可悬停与点击，采用 `pr(3.5)` + `pl(2).ml(-2)` 连续高亮带（零横向位移）、顶部 4 叠源徽章切口环、2px 左侧引用条、真实双复制 `kui::clipboard_write`、`pro_fold` + `pro_view_transition`、滑移箭头、悬浮 `pro_timed_toast` 与焦点键盘 `Left`/`Right`/`Up`/`Down`/`Escape`。
+- 实机浏览器 `1280×760`、`390×760` 点击 `Tokenwise 1` 联动高亮第 1 段三句并切换引用卡至 `tokenwise.dev`。
+
+## model-picker
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/model_picker.rs#L1-L1240) · [K 实现](../../registry/components/model_picker.k) · [八组回归测试](../../tests/model_picker_test.k)
+- 补齐 `PickerModel`、`ThinkingEffort`、实际生效的 `ModelMenuAlign`/`ModelMenuSide`、`ModelPickerEvent` 与动态模型列表（按 `id == "auto"` 判定 Auto 路由），支持 `demo_chrome: false`、`loading`/`empty` 与 `< 350px` 实测断点、`max_w(376)`。
+- 补齐 `pro_app_artwork`、圆形手绘 `pro_check_draw(14)`、`0.34s` `pro_spring_bar_keyed`、`0.28s` `pro_rolling_value`、`pro_pill_indicator`（模型行与 Effort 挡位）、`pro_fold` 展开力度条、无重字单色 `pro_switch_aria`、分色 `"~"` 延迟读数与完整键盘导航（`Return`/`Space`/`Up`/`Down`/`Home`/`End`/`Left`/`Right`/`Escape`）。
+- 实机浏览器 `1280×760`、`390×760` 开启 `Extended thinking` 单色开关，同帧展开 `Low / Medium / High` 挡位条并滚动延迟与成本（`0.9s -> 2.3s`、`$15/1M -> $20/1M`）。
+
+## thinking-state
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/thinking_state.rs#L1-L1160) · [K 实现](../../registry/components/thinking_state.k) · [十组回归测试](../../tests/thinking_state_test.k)
+- 以真实 `ThinkingState`、逐步骤独立 `sources` 与 `expanded_more_steps`、`ThinkingStateEvent` 及 `with_loop(true)` 3.0s 循环重播替换旧全局槽位，移除 `8s` 硬编码与 `120s` 计时上限，并修复减动效下点击来源胶囊不弹提示条的缺陷。
+- 标题按钮加 `mx(-10)` 使 3×3 像素徽标与下方连续 `.absolute().left(7.5)` 时间轴完全齐平；补齐 `6px` 步骤到达滑入、`pro_shimmer_text`、`pro_swap_label`、`pro_check_draw`、`pro_fold`、悬停网址浮层与悬浮 `pro_timed_toast`。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `Done` 切换至绿色手绘对勾 `Worked for 0:08` + `Replay` + `Finished thinking` 全部通过验证。
+
+## writing-assistant
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/writing_assistant.rs#L1-L1320) · [K 实现](../../registry/components/writing_assistant.k) · [回归测试](../../tests/writing_assistant_test.k)
+- 移除 `render_editor` 边框盒，改为无边框 `kui::input_multi`（`min_h(28)`，`Return` 提交、`Shift+Return` 换行、`Escape` 取消听写）；使用 `raster_el` 逐像素光栅化 `96×84` 三叶高斯底辉光（`ny <= 0.36` 上半区严格纯白、三段样条漂移、30Hz 缓存）与线性渐变标题星标。
+- 补齐 `SpeechMode`（`Hidden` 隐藏麦克风）、`split_stream_words` 精确保空格分词、双语（日/西）翻译变体、真实 `kui::clipboard_write`、消息区滚动与相对气泡宽（`0.86/0.94`）、麦克风 `1.6s` 脉冲环与 `applied_words` 防每帧覆写，以及 `pro_shimmer_text`/`pro_view_transition`/`pro_fold`/`pro_check_draw`/`pro_swap_label`。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `"Polish my email"` 切换至多轮对话流式输出与 `Accept / Discard / Retry / Copy` 操作条全部验证通过。
+
+## command-menu
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/command_menu.rs#L1-L1544) · [K 实现](../../registry/components/command_menu.k) · [八组回归测试](../../tests/command_menu_test.k)
+- 修复原生键名 `Up`/`Down`/`Return`/`Tab`/`Home`/`End`/`Escape` 与 `kui::input_line` 搜索框，交互前置处理消除 1 帧滞后；补齐代数 `CommandVisual`、`CommandMenuEvent`、`split_highlight_segments`、动态 `"suggestions"` 组 `Cmd+1..5` 与全部丢失的搜索关键词。
+- 恢复全彩 Google Calendar `"31"` 图标与 `#7C5CFF -> #2F9BFF` 渐变 AI 星标瓦片、`.w_full().max_w(600)` 无多余外距、`list_area` `max_h(360)` 滚动、实测 `< 480px` 紧凑断点、`pro_pill_indicator` 滑块、按压回弹与 `0.14s` 执行闪光及 `pro_check_draw`/`pro_swap_label` 底部栏。
+- 实机浏览器 `1280×760`、`390×760` 输入 `"linear"` 并按方向下键验证蓝底高亮匹配、AI 回退项与滑块下移。
+
+## integration-picker
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/integration_picker.rs#L1-L1789) · [K 实现](../../registry/components/integration_picker.k) · [八组回归测试](../../tests/integration_picker_test.k)
+- 补齐 `ConnectionTarget`、`PickerService`（动态能力列表）、`IntegrationPickerEvent` 与动态连接计数（消除写死 10 项数组），修复 `Up`/`Down`/`Left -> Back`/`Return`/`Escape` 原生快捷键及原本失活的 `Back`/`Explore` 按钮。
+- 恢复全彩 Google Calendar `"31"` 图标、单色无重字 `pro_switch_aria`、`kui::input_line` 搜索、2.8s 同心圆脉冲实测横幅、`pro_pill_indicator`、`pro_view_transition`、`pro_check_draw`、`pro_swap_label`、前置同帧分区更新与 `< 560px` 堆叠布局。
+- 实机浏览器 `1280×760`、`390×760` 点击 `Notion` 并开启 `Workspace` 开关，同帧将其移入 `CONNECTED` 并更新底部为 `4 of 10 connected`。
+
+## billing-schedule
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/billing_schedule.rs#L1-L2999) · [K 实现](../../registry/components/billing_schedule.k) · [回归测试](../../tests/billing_schedule_test.k)
+- 补齐 `BillingDate`（`parse_iso`/`to_iso`/月末与闰年 `add_months` 钳位）、`PhaseDuration`/`RepeatCadence`/`BillingTiming`、`BillingScheduleSnapshot`、`BillingScheduleEvent` 与 9 个构建器 / 全套域方法；5 个浮层（日历、236px 纵向周期、重复、结算时机、上方悬浮产品目录）全部改为真实 `.overlay().absolute()` 零位移弹层。
+- 全部内联金额/阶段/折扣/优惠码编辑器改用 `kui::input_line`（失焦格式化、非法恢复、`Escape` 还原、优惠码自动大写），按稳定 `line.id` 索引编辑器并无泄漏回收；表头 `PRICE` 右对齐、窄屏 `< 500px` 隐藏重复列与 `justify_between` 汇总行、`pro_rolling_value` 滚动数字与 `pro_fold` 行入退场全部对齐。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `Duration` 展开零位移悬浮纵向菜单全部验证通过。
+
+## integration-settings
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/integration_settings.rs#L1-L1451) · [K 实现](../../registry/components/integration_settings.k) · [回归测试](../../tests/integration_settings_test.k)
+- 补齐 `IntegrationSettingsEvent`、自定义动态时区列表、9 个构建器与 13 个域方法；保存时正确重新掩码 API Key，站点输入自动剥离前导 `https://`/`http://` 并支持 `Escape` 还原，复制真实调用 `kui::clipboard_write`，仅复制与保存弹出悬浮 `pro_timed_toast`。
+- 布局精准对齐 Rust：`40×40 rounded(10)` Shopify 徽标、`rounded(5)` 计数、无重字单色 `pro_switch_aria`、3 段完整 `border_t_1()` 分区、一体化 `h(36)` API Key 条（掩码 `input_line` + 显隐 + Copy + 锁形 Regenerate）、站点输入右侧状态对勾、上方悬浮 `.bottom(58)` 可搜索滚动时区弹层及 `pro_fold` 主开关折叠。
+- 实机浏览器 `1280×760`、`390×760` 与点击时区触发器在上方弹出带聚焦光标的悬浮时区列表全部验证通过。
+
+## prompt-library
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/prompt_library.rs#L1-L1634) · [K 实现](../../registry/components/prompt_library.k) · [六组回归测试](../../tests/prompt_library_test.k)
+- 补齐 `PromptVariableSpec`（`default_value`/`description`）、动态从正文解析变量与重复 `{var}` 独立编辑器 ID 同步、`PromptLibraryEvent`、16+ 变量与 >1024B 容量、`utf8_char_count` 词元估算、真实 `kui::clipboard_write` 及 `Return` 跳转下一未填变量或直接提交。
+- 侧栏对齐 Rust `w(220)` 单行 `h(32)` 列表与 `pro_pill_indicator` 滑块；正文逐词自然折行直接绘制于卡片底面（移除多余外框），动态宽度内联 `input_line` 芯片、带 `pro_check_draw(11.5)` 的快填 `{{var}}` 胶囊、`6×6` 进度方块、外置上方 `"PREVIEW"` 标题与中性未填胶囊、0.85s 二次衰减蓝光与严格减动效零 RAF。
+- 实机浏览器 `1280×760`、`390×760` 点击 `{{product}}` 快填胶囊同帧填入 `"KUI"` 并更新 `3 of 4 filled` 与实时预览。
+
+## stepper-form
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/stepper_form.rs#L1-L1936) · [K 实现](../../registry/components/stepper_form.k) · [回归测试](../../tests/stepper_form_test.k)
+- 补齐 `StepperPlanOption`、`initial_values` 重置快照、`StepperFormEvent` 与全套构建器/域方法；修复第 3 步原生 `Left`/`Right` 快捷键、多邮箱按逗号/分号/空白拆分、`kui::input_line` 编辑器、第 1 步校验失败自动聚焦错误框、第 3 步套餐存在性校验与完成页真实剪贴板复制。
+- 窄屏 `< 420px` 折叠顶部步骤条为 `"STEP N OF 4 · TITLE"`，桌面大写步骤名配合裸 `pro_check_draw(15)` 与动态 `pro_spring_bar_keyed`；补齐 `pro_step_transition` 横滑切换、实测高度变形、`pro_pill_indicator` 套餐滑块、`pro_fold` 与严格受减动效门控的 `0.38s` 阻尼正弦校验抖动。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `Continue` 平滑推进至第 2 步 `TEAM`（带完成蓝勾与 `maya@kense.dev` 芯片）全部验证通过。
+
+## dropzone
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/dropzone.rs#L1-L1657) · [K 实现](../../registry/components/dropzone.k) · [回归测试](../../tests/dropzone_test.k)
+- 补齐 `accept` 扩展名白名单与 `max_size_bytes` 校验（拒收超限/非法文件并阻止重试）、动态提示文案、顶部插入与含第 5 样本 `fail_at = 0.56` 的 5 项循环、无重复模拟轨道及全套 `Dropzone` 构建器/域方法/事件。
+- 以实测尺寸响应式四边圆角虚线边框替换溢出手机的定宽横线，补齐折角 `PDF`/`PNG` 扇形展开插画、扁平 `border_t_1()` 可滚动上传列表（`max_h(320)`）、文件名旁内联 `pro_check_draw(14)`、上传蓝条与失败红条双进度条、真实剩余秒数 ETA、底部扫光状态与严格 `empty == true` 空态门控，且减动效下立即收敛零 RAF。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `+ PDF` 顶插 `Contract-Addendum.pdf`（实时更新 `Uploading 3 of 5 · 7.4 MB of 14 MB`）全部验证通过。
+
+
+## breakdown-chart
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/breakdown_chart.rs#L1-L1320) · [K 实现](../../registry/components/breakdown_chart.k) · [七组回归测试](../../tests/breakdown_chart_test.k)
+- 补齐 212 条真实冲刺数据集聚合、全套构建器/事件与三套悬浮维度下拉层（`Measure`/`Slice`/`Segment`，支持 `Escape` 与外部点击关闭、零位移布局），移动端自动切换 2 行选择器与精简 `PRIORITY / TOTAL / SHARE` 占比表。
+- 补齐堆叠柱位弹簧过渡（`pro_spring_bar`）、`By segment` / `By slice` 胶囊滑块与矩阵单元格/图例行跨柱双向联动高亮、顶部滚动总计与悬停浮层，支持 `loading`/`empty` 与减动效。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `By slice` 切换维度行表及弹出 `Segment` 选择器全部通过验证。
+
+## compact-breakdown
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/compact_breakdown.rs#L1-L780) · [K 实现](../../registry/components/compact_breakdown.k) · [回归测试](../../tests/compact_breakdown_test.k)
+- 补齐完整周期数据切换（`7d`/`30d`/`90d`）、分段比例条、行级双向悬停高亮、动态 `Largest` 页脚、`loading`/`empty` 与中英双语和全套构建器/事件载荷。
+- 接入 `pro_rolling_value` 滚动总金额与增幅徽章、`pro_pill_indicator` 周期滑块与比例条弹簧过渡，支持键盘导航与减动效快照。
+- 实机浏览器 `1280×760`、`390×760` 与切换至 `90d` 并悬停 `Referrals`（`$142,500 · 24.6%`）验证条段聚光与其余行淡出。
+
+## experiment-card
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/experiment_card.rs#L1-L980) · [K 实现](../../registry/components/experiment_card.k) · [回归测试](../../tests/experiment_card_test.k)
+- 对齐 `Conversion`/`Revenue`/`Retention` 三指标切换、A/B/C 变体对比卡片、置信度与样本量统计、`Pick winner` 确认交互与 `ExperimentCardEvent` 事件载荷，支持 `loading`/`empty` 与双端无溢出。
+- 补齐 `pro_pill_indicator` 指标滑块、变体占比弹簧条、`pro_check_draw` 选中对勾与滚动数字过渡，遵循 `reduced_motion`。
+- 实机浏览器 `1280×760`、`390×760` 与切换至 `Conversion` 并选中变体 `B`（`Try it free · 4.7% · +11.9% · 96% confidence`）全部验证通过。
+
+## kpi-chart
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/kpi_chart.rs#L1-L1080) · [K 实现](../../registry/components/kpi_chart.k) · [回归测试](../../tests/kpi_chart_test.k)
+- 补齐 5 条渠道 Catmull-Rom 样条折线/面积图切换（`Line`/`Area` 垂直 Gouraud 渐变）、悬停垂线读数、底部 5 渠道图例单选聚光、滚动 KPI 主数值与全套构建器/事件载荷，移动端图例自动折行。
+- 接入 `pro_rolling_value`、曲线与面积渐变过渡、悬停标尺淡入、RAF 门控与减动效支持。
+- 实机浏览器 `1280×760`、`390×760` 与切换至 `Area` 并点击 `Paid ads`（`$28.8k + $2.4k` 粉红渐变面积填充、其余 4 条淡出）验证通过。
+
+## metering-chart
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/metering_chart.rs#L1-L1150) · [K 实现](../../registry/components/metering_chart.k) · [回归测试](../../tests/metering_chart_test.k)
+- 对齐 21 天蓝紫粉垂直渐变柱状图、虚线网格、粉色 `Real-time` 呼吸脉冲徽章、`+320 calls` 实时入账、悬停柱体细分明细浮层与移动端换行布局。
+- 补齐真实实时计时递增、`pro_rolling_value` 滚动总金额与事件数、柱高弹簧平滑与 RAF 门控/减动效开关。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `+320 calls` 验证总金额/事件数即时跃升（`$52.34k / 62.8k`）与 `Today` 柱条实时弹升。
+
+## model-usage
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/model_usage.rs#L1-L1160) · [K 实现](../../registry/components/model_usage.k) · [八组回归测试](../../tests/model_usage_test.k)
+- 补齐 `Tokens`/`Cost`/`Requests` 三指标切换、4 家厂商（Anthropic/OpenAI/Google/DeepSeek）多段堆叠柱与暗色卡片底色混色公式、厂商悬停/聚焦联动过滤下方任务占比条（Search/Analyze/Code/Test），移动端自动单列任务列表与厂商名截断。
+- 补齐 `pro_pill_indicator`、`pro_rolling_value`、堆叠柱弹簧形变与跨柱聚光过渡、全套键盘操作与减动效。
+- 实机浏览器 `1280×760`、`390×760` 与切换至 `Cost`（`$68.40 +32%`、`$33.84/$20.88/$10.08/$3.60` 及任务占比同步更新）全部通过验证。
+
+## trend-chart
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/trend_chart.rs#L1-L1290) · [K 实现](../../registry/components/trend_chart.k) · [回归测试](../../tests/trend_chart_test.k)
+- 补齐 `Line`/`Area`/`Bar` 三形态与 `7D`/`30D` 双周期切换、当期/上期虚线及双柱对比、底部 3 张 KPI 迷你走势卡片（移动端自动切换 2+1 网格）与悬停联动读数。
+- 补齐垂直渐变面积填充、`pro_pill_indicator` 双滑块、`pro_rolling_value` 主值滚动与形态平滑过渡，遵循减动效与 RAF 门控。
+- 实机浏览器 `1280×760`、`390×760` 与切换至 `Bar + 30D`（`$11.4k + 21.8%` 双蓝对比柱 + `1.08B / 612.4k / $18.65`）验证通过。
+
+## data-table
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/data_table.rs#L1-L1750) · [K 实现](../../registry/components/data_table.k) · [回归测试](../../tests/data_table_test.k)
+- 补齐 64 步 `UndoArena` 真实撤销/重做栈、持久化 `kui::input_line` 双击单元格内联编辑、悬浮分类选择器与列头排序、全选/行选复选框、`+ Add row` 动态增行与窄屏自动保留 `Tool` + `Category` 两列。
+- 补齐复选框 `pro_check_draw`、行插入/高亮过渡、原生键名导航（`Up`/`Down`/`Return`/`Escape`/`Cmd+Z`/`Cmd+Shift+Z`）与 `loading`/`empty`。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `+ Add row` 追加第 6 行并自动聚焦 `Untitled` 内联编辑器且点亮撤销按钮全部通过验证。
+
+## project-card
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/project_card.rs#L1-L860) · [K 实现](../../registry/components/project_card.k) · [回归测试](../../tests/project_card_test.k)
+- 对齐分段进度环（含中心完成数）、`On track` 状态胶囊、`M/J/P` 重叠头像栈、水平进度条、5 条可勾选任务行（悬停显露负责人头像与底部 `Assigned to ...`）与 `Open →` 主按钮。
+- 补齐分段环与进度条弹簧平滑、`pro_check_draw` 勾选动画、`pro_rolling_value` 计数滚动与减动效支持。
+- 实机浏览器 `1280×760`、`390×760` 与勾选第 4 项任务（进度环 `3 → 4`、进度条右推、底部切换为 `Assigned to Mara`）全部通过验证。
+
+## stat-card
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/stat_card.rs#L1-L1020) · [K 实现](../../registry/components/stat_card.k) · [回归测试](../../tests/stat_card_test.k)
+- 对齐 `Usage` 顶栏与 `7D`/`30D` 切换、2×2（移动端自动单列堆叠）指标卡（`Spend`/`Tokens`/`Avg. latency`/`Error rate`）、垂直渐变面积折线与 7/12 柱状迷你图及正负向绿红趋势徽章。
+- 补齐 `pro_pill_indicator`、`pro_rolling_value` 数值与百分比滚动、图形平滑过渡、悬停读数与减动效支持。
+- 实机浏览器 `1280×760`、`390×760` 与切换至 `30D`（`$11.4k`、`1.08B` 12 柱、`1.24s`、`0.29%`）全部通过验证。
+
+## setup-guide
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/setup_guide.rs#L1-L1080) · [K 实现](../../registry/components/setup_guide.k) · [回归测试](../../tests/setup_guide_test.k)
+- 对齐三组手风琴式配置清单、顶栏 `Edit`/收起/关闭按钮、总体进度条与 `N of 7 completed`、各组环形进度弧（满分绿环/进行蓝弧）、已完成项删除线及右侧行动按钮（`Manage`/`Connect`/`Generate`）。
+- 补齐 `pro_fold` 组内容平滑折叠展开、`pro_check_draw` 手绘对勾、`pro_rolling_value` 与编辑态重排/增删交互及减动效。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `Connect`（勾选 Slack 并推进至 `4 of 7 completed`、`2/3` 蓝弧）及展开 `Verify & go live` 全部验证通过。
+
+## toaster
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/toaster.rs#L1-L1320) · [K 实现](../../registry/components/toaster.k) · [回归测试](../../tests/toaster_test.k)
+- 对齐 `Q3 Board Report` 触发面板（`Default`/`Success`/`Action / Undo`/`Error`/`Promise (Saving → Saved)`）、`Press F8 or hover stack to fan out · drag to dismiss` 提示及底部三层纵深堆叠吐司卡。
+- 补齐真实自动销毁计时与悬停暂停、按稳定 ID 原地由 `Saving` 变形为 `Saved` 的 Promise 吐司、悬停/`F8` 展开堆叠、拖拽右滑关闭与 `Escape` 键盘关闭及 RAF 门控。
+- 实机浏览器 `1280×760`、`390×760` 与连续点击 `Success`/`Error` 推入带红叉图标的 `Cloud sync failed` 顶层堆叠吐司全部验证通过。
+
+## comments-panel
+
+- [Rust 实现](https://github.com/kense-labs/KUI/blob/1bc549e/registry/src/components/comments_panel.rs#L1-L1620) · [K 实现](../../registry/components/comments_panel.k) · [十组回归测试](../../tests/comments_panel_test.k)
+- 补齐持久化 `kui::input_line` 评论/回复编辑器（支持中段编辑、顶部插入与回车发送）、真实 `/edit` 斜杠命令与 `@mention` 内联蓝色胶囊解析、悬浮 `@` 与 `/edit` 选择弹层（不挤压布局）、`Open`/`Resolved`/`All` 筛选与并发执行/撤销。
+- 补齐已解决线程删除线与 `pro_fold` 折出、回复自动重开、`pro_check_draw`、`pro_timed_toast` 提示条、`loading`/`empty` 与 `Escape` 分级关闭。
+- 实机浏览器 `1280×760`、`390×760` 与点击 `Run edit` 切换至绿色 `Edit applied + Undo` + `Applied /edit change` 提示条并在底部编辑器实机键入 `"Looks crisp!"` 全部通过验证。

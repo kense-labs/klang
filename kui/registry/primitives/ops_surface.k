@@ -158,7 +158,7 @@ fn ops_swap_label(ui: kui_ui::Ui&, id: u64, text: const u8[:], size:f32, ink:kgp
     let leave = kui_ui::clamp01(1.0-t/0.10);
     var row = kui_ui::div(ui).relative().h(height).overflow_hidden()
         .child(kui_ui::text_el(ui,text).text_size(size).line_height(height).text_color(ink).whitespace_nowrap()
-            .when(truncate) { it.w_full().truncate() }.absolute().top(2.0*(1.0-enter)).left(0.0).opacity(enter));
+            .when(truncate) { it.w_full().truncate() }.relative().top(2.0*(1.0-enter)).opacity(enter));
     if leave <= 0.0 { ui.state_of(prev).int_val = 0; }
     for i in 0..ui.state_of(prev).int_val {
         let key = kui_ui::eid_index(prev,i);

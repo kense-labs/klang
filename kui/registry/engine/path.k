@@ -667,8 +667,8 @@ fn stroke_into(pb: const PathBuilder&, dl: DrawList&, width: f32, color: kgpui::
             let b0x = p0.x - vnx[k];  let b0y = p0.y - vny[k];
             let a1x = p1.x + vnx[k1]; let a1y = p1.y + vny[k1];
             let b1x = p1.x - vnx[k1]; let b1y = p1.y - vny[k1];
-            dl.emit_tri(a0x, a0y, a1x, a1y, b1x, b1y, c);
-            dl.emit_tri(a0x, a0y, b1x, b1y, b0x, b0y, c);
+            dl.emit_tri(a0x, a0y, b1x, b1y, a1x, a1y, c);
+            dl.emit_tri(a0x, a0y, b0x, b0y, b1x, b1y, c);
         }
 
         if round_caps && !sub.closed && n_pts >= 2 {
