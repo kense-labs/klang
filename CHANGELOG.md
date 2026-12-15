@@ -18,6 +18,13 @@
   - **`stdlib/log.k`**: structured logging in logfmt (`FMT_TEXT`) and NDJSON (`FMT_JSON`) with RFC 3339 UTC timestamps, level filtering, and thread-safe stderr emission.
   - **`stdlib/cli.k`**: POSIX/GNU CLI parser (`--flag=val`, `--no-flag`, `-abc` short clusters, `--` sentinel, auto `--help`).
   - **`stdlib/toml.k`**: TOML v1.0 parser (`[tables]`, dotted keys, escaped/literal strings, hex/oct/bin/underscore ints, floats, bools, arrays, duplicate-key rejection, line-numbered diagnostics).
+  - **`stdlib/semver.k`**: strict SemVer 2.0.0 `parse`/`format`/`cmp` and constraint `matches` (`=`, `>=`, `<=`, `>`, `<`, `^`, `~`, `*`, comma-separated AND clauses).
+  - **`stdlib/jwt.k`**: RFC 7519 HS256/HS512 signing and constant-time `verify` (rejecting `alg: "none"` and algorithm confusion, enforcing `exp`/`nbf`).
+  - **`stdlib/dotenv.k` & `stdlib/encoding/ini.k`**: 12-Factor `.env` parser (`export`, quotes, `${VAR}` interpolation) and roundtrip INI parser/formatter (`[section]`, `;`/`#` comments, typed getters).
+  - **`stdlib/text/template.k`**: Mustache-style template engine with XSS-safe HTML-escaped `{{key}}`, raw `{{{key}}}`, truthy/inverted sections, comments, and strict tag-balance checks.
+  - **`stdlib/archive/tar.k`**: POSIX USTAR tar writer & checksum-verified reader (pairs directly with `compress.gzip` for zero-C-dep `.tar.gz`).
+  - **`stdlib/net/ws.k`**: RFC 6455 WebSocket frame encoder/decoder (7/16/64-bit lengths, masking, strict protocol violation checks) and §1.3 `accept_key`.
+  - **`stdlib/rate.k`**: deterministic nanosecond `TokenBucket`, overflow-safe exponential backoff with AWS Full Jitter, and 3-state `CircuitBreaker`.
 
 ## v0.8.1 (2026-12-15)
 

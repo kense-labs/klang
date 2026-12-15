@@ -4432,6 +4432,92 @@ static void test_runtime_v081_native_caps(void) {
     k_tls_last_error(0, r);
     k_tls_close(0, 0);
     k_net_close_abort(0);
+
+    /* Cross-platform (POSIX + Win32) exercise of sync, sys facts, net, tls, and gzip internals */
+    {
+        uint64_t ah = k_sync_atomic_new(7);
+        chk(ah != 0 && k_sync_atomic_load(ah) == 7, "v082 atomic new/load");
+        chk(k_sync_atomic_fetch_add(ah, 3) == 7 && k_sync_atomic_load(ah) == 10, "v082 atomic add");
+        chk(!k_sync_atomic_cas(ah, 9, 20) && k_sync_atomic_cas(ah, 10, 20), "v082 atomic cas");
+        k_sync_atomic_store(ah, 33);
+        chk(k_sync_atomic_load(ah) == 33, "v082 atomic store");
+        k_sync_atomic_free(ah);
+
+        uint64_t ct = k_sync_cancel_new();
+        uint64_t ct2 = k_sync_cancel_clone(ct);
+        chk(!k_sync_cancel_is_canceled(ct), "v082 cancel init");
+        chk(!k_sync_cancel_wait_done(ct, 0), "v082 cancel wait 0");
+        chk(!k_sync_cancel_wait_done(ct, 5), "v082 cancel wait timeout");
+        k_sync_cancel_trigger(ct);
+        chk(k_sync_cancel_is_canceled(ct2), "v082 cancel triggered");
+        (void)k_sync_cancel_poll_fd(ct);
+        k_sync_cancel_mark_done(ct2);
+        chk(k_sync_cancel_wait_done(ct, -1), "v082 cancel wait -1 done");
+        k_sync_cancel_release(ct2);
+        k_sync_cancel_release(ct);
+
+        tb_reset(&tb);
+        chk(k_os_uname_release(r) == 1, "v082 uname_release");
+        chk(k_os_cpu_count() >= 1, "v082 cpu_count");
+        tb_reset(&tb); (void)k_os_cpu_brand(r);
+        chk(k_os_mem_total_bytes() > 0, "v082 mem_total");
+        chk(k_os_mem_available_bytes() >= 0, "v082 mem_avail");
+        int64_t dtot = 0, dav = 0;
+        chk(k_os_disk_stats(sl_of("."), &dtot, &dav) == 1 && dtot > 0, "v082 disk_stats");
+        chk(k_os_disk_stats(sl_of("/nonexistent_k_disk_xyz"), &dtot, &dav) == 0, "v082 disk_stats fail");
+        tb_reset(&tb); (void)k_os_host_uuid(r);
+        int32_t lk = 0, lm = 0; int64_t ls = 0, lmt = 0;
+        chk(k_os_lstat(sl_of("."), &lk, &lm, &ls, &lmt) == 1 && lk == 2, "v082 lstat dir");
+        chk(k_os_lstat(sl_of("/nonexistent_k_lstat_xyz"), &lk, &lm, &ls, &lmt) == 0, "v082 lstat fail");
+        tb_reset(&tb); chk(k_os_read_dir_typed(sl_of("."), r) == 1, "v082 read_dir_typed");
+        tb_reset(&tb); chk(k_os_read_dir_typed(sl_of("/nonexistent_k_dir_xyz"), r) == 0, "v082 read_dir_typed fail");
+        uint64_t su = 0;
+        (void)k_os_sysctl_u64(sl_of("hw.ncpu"), &su);
+        tb_reset(&tb); (void)k_os_sysctl_str(sl_of("kern.ostype"), r);
+        (void)k_sys_apple_gpu_wired_limit_mb();
+
+        tb_reset(&tb); (void)k_net_resolve(sl_of("127.0.0.1"), r);
+        (void)k_net_connect_ip(sl_of("bad-ip"), 80, 5, 0);
+        (void)k_net_poll_multi(0, 0, 0, 0, 0);
+        int64_t lst = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+        if (lst > 0) {
+            int32_t lp = k_net_local_port(lst);
+            int64_t cs = k_net_connect_tcp(sl_of("127.0.0.1"), lp, 2000);
+            int64_t as = k_net_accept(lst, 2000);
+            if (cs > 0) k_net_close_abort(cs);
+            if (as > 0) k_net_close(as);
+            k_net_close(lst);
+        }
+        (void)k_tls_client_open(0, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 1);
+        (void)k_tls_server_open(0, sl_of(""), sl_of(""), sl_of(""), 0);
+
+        /* Direct Kraft >15-bit Huffman length-limiting test (Fibonacci frequencies -> depth > 15) */
+        uint32_t freqs[32];
+        memset(freqs, 0, sizeof freqs);
+        uint32_t f0 = 1, f1 = 1;
+        for (int i = 0; i < 26; i++) {
+            freqs[i] = f0;
+            uint32_t fn = f0 + f1; f0 = f1; f1 = fn;
+        }
+        uint8_t lens[32]; uint16_t codes[32];
+        k_gz_build_codes(freqs, 26, 15, lens, codes);
+        int max_l = 0;
+        for (int i = 0; i < 26; i++) if (lens[i] > max_l) max_l = lens[i];
+        chk(max_l == 15, "v082 kraft length limit == 15");
+
+        /* Direct >9-bit Huffman slow-path decode test (k_gz_huff_dec slow path) */
+        uint8_t hlen[16];
+        memset(hlen, 0, sizeof hlen);
+        /* 10 symbols of length 1..9 and 2 symbols of length 10: Kraft sum = 1 */
+        for (int i = 0; i < 9; i++) hlen[i] = (uint8_t)(i + 1);
+        hlen[9] = 10; hlen[10] = 10;
+        k_gz_huff ht;
+        chk(k_gz_huff_build(&ht, hlen, 11) == 1, "v082 10-bit huff build");
+        uint8_t bs[4] = { 0xff, 0x03, 0x00, 0x00 }; /* 10 one-bits -> symbol 10 (len 10) */
+        k_gz_br br = { bs, 4, 0, 0, 0 };
+        int sym = -1;
+        chk(k_gz_huff_dec(&br, &ht, &sym) == 1 && sym == 10, "v082 10-bit huff slow dec");
+    }
 }
 
 int main(int argc, char **argv) {

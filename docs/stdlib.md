@@ -19,7 +19,9 @@
 - [log](#log)
 - [term](#term)
 - [time](#time)
+- [rate](#rate)
 - [net](#net)
+- [net.ws](#netws)
 - [url](#url)
 - [uuid](#uuid)
 - [sync](#sync)
@@ -35,13 +37,19 @@
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
+- [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
 - [http.server](#httpserver)
 - [compress.gzip](#compressgzip)
+- [archive.tar](#archivetar)
 - [csv](#csv)
 - [json](#json)
 - [toml](#toml)
+- [dotenv](#dotenv)
+- [encoding.ini](#encodingini)
+- [text.template](#texttemplate)
+- [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
 - [audio](#audio)
@@ -50,9 +58,9 @@
 
 </details>
 
-The standard library has forty-five modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `sys`, `term`, `time`, `net`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `hex`, `hash`, `crypto`, `crypto.sha256`, `tls`, `http.client`, `http.server`, `compress.gzip`, `csv`, `json`, `toml`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has fifty-three modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `sys`, `term`, `time`, `rate`, `net`, `net.ws`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `hex`, `hash`, `crypto`, `crypto.sha256`, `jwt`, `tls`, `http.client`, `http.server`, `compress.gzip`, `archive.tar`, `csv`, `json`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -3844,3 +3852,53 @@ Pure-K TOML v1.0 configuration parser (`import toml;`, namespace `toml`):
 
 - `parse(src, doc) -> bool` supporting `[tables]`, dotted keys, escaped basic and literal strings, decimal/`0x`/`0o`/`0b`/underscore integers, floats, booleans, string/integer arrays, `#` comments, duplicate-key rejection, and line-numbered errors (`doc.error`, `doc.error_line`).
 - Typed lookups: `has`, `kind`, `get_str`, `get_i64`, `get_f64`, `get_bool`, `array_len`, `array_get_str`, `array_get_i64`.
+
+## semver
+
+Semantic Versioning 2.0.0 (`import semver;`, namespace `semver`):
+
+- `parse`, `format`, `cmp` (§11 precedence: numeric vs alphanumeric pre-release, ignores build metadata), and `matches(v, req)` (`=`, `>=`, `<=`, `>`, `<`, `^`, `~`, `*`, comma-separated AND clauses).
+
+## jwt
+
+RFC 7519 JSON Web Tokens (`import jwt;`, namespace `jwt`):
+
+- `sign_hs256`, `sign_hs512`, and constant-time `verify(token, secret, expected_alg, now_unix, out_payload, out_err)` enforcing explicit algorithm matching (rejecting `alg: "none"` and algorithm confusion) and `exp`/`nbf` time claims.
+
+## dotenv
+
+12-Factor `.env` parser (`import dotenv;`, namespace `dotenv`):
+
+- `parse(src, doc)` supporting `KEY=VALUE`, `export`, single/double-quoted escapes, inline `#` comments, `${VAR}` interpolation, and `get`/`has`/`count`/`key_at`/`val_at`.
+
+## encoding.ini
+
+INI configuration parser and writer (`import encoding.ini;`, namespace `ini`):
+
+- `parse(src, doc)`, `has`, `get`, `get_i64`, `get_bool`, `set`, and roundtrip `format(doc, out)` with `[section]` headers, `;`/`#` comments, and quoted values.
+
+## text.template
+
+XSS-safe Mustache-style template engine (`import text.template;`, namespace `template`):
+
+- `Context` (`set_str`, `set_bool`, `set_i64`) and `render(tmpl, ctx, out, err)` supporting HTML-escaped `{{key}}`, raw `{{{key}}}`, truthy `{{#flag}}...{{/flag}}`, inverted `{{^flag}}...{{/flag}}`, comments `{{! ... }}`, and nested tag-balance validation.
+
+## archive.tar
+
+POSIX USTAR tar reader and writer (`import archive.tar;`, namespace `tar`, pairs with `compress.gzip` for `.tar.gz`):
+
+- `add_file`, `add_dir`, `finish` (with USTAR prefix splitting for >100-byte paths and exact octal checksums), `parse`, `entry_count`, `entry_name`, `entry_data`.
+
+## net.ws
+
+RFC 6455 WebSocket wire codec (`import net.ws;`, namespace `ws`):
+
+- `encode_frame` (7/16/64-bit payload lengths, client XOR masking), `encode_close`, `decode_frame` (rejects RSV bits, fragmented/oversized control frames, non-minimal lengths, and payloads exceeding `max_payload`), and `accept_key` (RFC 6455 §1.3 `Sec-WebSocket-Accept`).
+
+## rate
+
+Production resilience primitives (`import rate;`, namespace `rate`):
+
+- `TokenBucket` (`bucket_init`, `bucket_allow`, `bucket_allow_n`, `bucket_wait_ns`, `bucket_tokens`).
+- Overflow-safe capped exponential backoff (`backoff_delay_ms`) and AWS Full Jitter (`backoff_jitter_ms`).
+- 3-state `CircuitBreaker` (`CB_CLOSED`/`CB_OPEN`/`CB_HALF_OPEN`: `cb_init`, `cb_allow`, `cb_on_success`, `cb_on_failure`, `cb_state`).
