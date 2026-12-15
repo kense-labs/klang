@@ -14,6 +14,7 @@
 - [mat](#mat)
 - [quat](#quat)
 - [math](#math)
+- [stats](#stats)
 - [os](#os)
 - [path](#path)
 - [cli](#cli)
@@ -25,6 +26,7 @@
 - [net](#net)
 - [net.ip](#netip)
 - [net.ws](#netws)
+- [net.dns](#netdns)
 - [url](#url)
 - [uuid](#uuid)
 - [sync](#sync)
@@ -42,11 +44,14 @@
 - [encoding.cbor](#encodingcbor)
 - [encoding.xml](#encodingxml)
 - [encoding.protobuf](#encodingprotobuf)
+- [encoding.msgpack](#encodingmsgpack)
+- [encoding.yaml](#encodingyaml)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
 - [crypto.otp](#cryptootp)
 - [crypto.blake2b](#cryptoblake2b)
+- [crypto.ed25519](#cryptoed25519)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
@@ -58,6 +63,7 @@
 - [archive.tar](#archivetar)
 - [csv](#csv)
 - [json](#json)
+- [json.pointer](#jsonpointer)
 - [toml](#toml)
 - [dotenv](#dotenv)
 - [encoding.ini](#encodingini)
@@ -65,6 +71,8 @@
 - [text.diff](#textdiff)
 - [text.unicode](#textunicode)
 - [text.cron](#textcron)
+- [text.markdown](#textmarkdown)
+- [text.shell](#textshell)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -74,9 +82,9 @@
 
 </details>
 
-The standard library has sixty-nine modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `archive.tar`, `csv`, `json`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has seventy-seven modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `archive.tar`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -4019,3 +4027,51 @@ Strict RFC 3629 UTF-8 codec and text helpers (`import text.unicode;`, namespace 
 RFC 7693 BLAKE2b cryptographic hash and keyed MAC (`import crypto.blake2b;`, namespace `blake2b`):
 
 - Streaming `State` (`init`, `update`, `final`) supporting 1..64-byte digests and 0..64-byte MAC keys, plus one-shot `hash`, `sum256`, and `sum512`.
+
+## crypto.ed25519
+
+RFC 8032 Ed25519 digital signatures (`import crypto.ed25519;`, namespace `ed25519`):
+
+- Constant-time `GF(2^255 - 19)` and mod-L scalar arithmetic: `public_key(seed32, pub32)`, deterministic `sign(seed32, msg, sig64)`, and non-malleable `verify(pub32, msg, sig64)`.
+
+## encoding.yaml
+
+YAML 1.2 safe configuration subset parser (`import encoding.yaml;`, namespace `yaml`):
+
+- Indentation-aware nested mappings (dotted keys), block sequences (`- item`), inline flow lists (`[a, b]`), quoted escapes, `#` comments, typed getters (`get_str`, `get_i64`, `get_bool`, `list_len`, `list_get`), and line-numbered errors.
+
+## encoding.msgpack
+
+MessagePack binary serialization codec (`import encoding.msgpack;`, namespace `msgpack`):
+
+- Full spec encoders & decoders (`nil`, `bool`, `uint`/`int`, `f32`/`f64`, `str`, `bin`, `array`, `map`) and bounded `skip_value` (`MAX_DEPTH = 64`).
+
+## json.pointer
+
+RFC 6901 JSON Pointer evaluator (`import json.pointer;`, namespace `json_pointer`):
+
+- `escape_token`, `unescape_token` (`~0`/`~1`), and `resolve(root, pointer)` over `stdlib/json.k` DOM nodes.
+
+## text.markdown
+
+XSS-safe CommonMark-subset Markdown-to-HTML renderer (`import text.markdown;`, namespace `markdown`):
+
+- `to_html(src, out)` supporting headings, fenced code blocks, blockquotes, ordered/unordered lists, horizontal rules, inline emphasis/code/links with HTML escaping and unsafe URL scheme blocking.
+
+## text.shell
+
+POSIX shell tokenizer and quoter (`import text.shell;`, namespace `shell`):
+
+- `split(cmd, words)` (single/double quotes, escapes), minimal safe `quote(arg, out)`, and roundtrip `join(words, out)`.
+
+## stats
+
+Descriptive statistics, quantiles, and streaming accumulators (`import stats;`, namespace `stats`):
+
+- `mean`, `variance`, `stddev`, `min_max`, `median`, `percentile` (P50/P95/P99), `covariance`, `pearson_corr`, `linear_regression`, and Welford/Chan O(1)-memory `RunningStats` (`rs_push`, `rs_variance`, `rs_stddev`, `rs_merge`).
+
+## net.dns
+
+RFC 1035 DNS wire packet codec (`import net.dns;`, namespace `dns`):
+
+- `encode_query` (`TYPE_A`, `TYPE_AAAA`, `TYPE_CNAME`, `TYPE_MX`, `TYPE_TXT`), `parse_header`, compression-pointer-safe `decode_name` (`MAX_JUMPS = 16` loop guard), and `parse_response` (ready for UDP and DoH).

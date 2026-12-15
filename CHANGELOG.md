@@ -10,7 +10,7 @@
   - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090`/`C4133` lock mismatch in `k_gz_crc_init` (`SRWLOCK`).
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
   - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+33 Modules, Zero C Dependencies)**:
+- **Industry Best-Practice Pure-K Standard Library Expansion (+41 Modules, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
@@ -39,6 +39,11 @@
   - **`stdlib/encoding/xml.k` & `stdlib/encoding/protobuf.k`**: W3C XML 1.0 streaming pull tokenizer + entity codec, and Protocol Buffers v3 binary wire codec (varint, ZigZag, fixed32/64, f32/f64, bytes, unknown-field skip).
   - **`stdlib/text/unicode.k` & `stdlib/text/cron.k`**: strict RFC 3629 UTF-8 validator/codec/truncation/U+FFFD sanitizer, and 5-field POSIX/Vixie cron parser + jump-ahead UTC `next_after` scheduler.
   - **`stdlib/crypto/blake2b.k`**: RFC 7693 BLAKE2b streaming/one-shot cryptographic hash and keyed MAC (`sum256`, `sum512`, 1..64B digests).
+  - **`stdlib/crypto/ed25519.k`**: RFC 8032 Ed25519 digital signatures (`public_key`, deterministic `sign`, non-malleable `verify`) in pure constant-time K.
+  - **`stdlib/encoding/yaml.k` & `stdlib/encoding/msgpack.k`**: YAML 1.2 safe configuration subset parser (nested maps, block/flow lists, typed getters) and MessagePack full-spec binary codec with bounded `skip_value`.
+  - **`stdlib/json/pointer.k`**: RFC 6901 JSON Pointer token escaping and DOM `resolve` over `stdlib/json.k`.
+  - **`stdlib/text/markdown.k` & `stdlib/text/shell.k`**: XSS-safe Markdown-to-HTML renderer (blocking `javascript:`/`data:` URLs) and POSIX `shlex` word splitter/quoter.
+  - **`stdlib/stats.k` & `stdlib/net/dns.k`**: descriptive statistics, P50/P95/P99 percentiles, linear regression, Welford/Chan `RunningStats`, and RFC 1035 DNS wire query/response codec with anti-loop compression pointer decoding.
 
 ## v0.8.1 (2026-12-15)
 
