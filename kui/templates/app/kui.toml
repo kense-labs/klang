@@ -1,6 +1,0 @@
-name = "kui-starter-app"
-namespace = "@kui"
-klang_version = ">=0.2.2"
-ui_install_dir = "ui"
-registry_url = "https://kense-labs.github.io/r/{name}.json"
-local_registry = "../../registry"
