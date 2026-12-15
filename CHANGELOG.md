@@ -4,12 +4,13 @@
 
 ### Highlights
 
-- **Cross-Platform Runtime & Coverage Hardening (`src/runtime/runtime_impl.h`, `src/runtime/runtime_os.h`, `test/runtime_unit_test.c`, `test/stdlib/stdlib_native_caps.k`)**:
+- **Cross-Platform Compiler, Runtime & Coverage Hardening (`src/k/toolchain.k`, `src/runtime/runtime_impl.h`, `src/runtime/runtime_os.h`, `test/runtime_unit_test.c`, `test/stdlib/stdlib_native_caps.k`)**:
+  - Fixed Windows MSVC `cl.exe` stdout/stderr pipe-ordering race in `sh_tc_describe()` (`src/k/toolchain.k`), scanning full combined output for the compiler version so the toolchain cache key never flips between `msvc-<ver>-<hash>` and `msvc--<hash>`.
   - Fixed a 1-byte end-of-buffer out-of-bounds read in `k_gzip_compress` (`src/runtime/runtime_os.h`, `src/runtime_inline.h`) when an LZ77 match reaches the end of input (`best_len >= max_l` early exit and `best_len + 2 <= len - pos` lazy-match guard).
   - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090`/`C4133` lock mismatch in `k_gz_crc_init` (`SRWLOCK`).
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
   - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+25 Modules, Zero C Dependencies)**:
+- **Industry Best-Practice Pure-K Standard Library Expansion (+33 Modules, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
@@ -33,6 +34,11 @@
   - **`stdlib/heap.k`**: generic trailing-block binary heap (`heapify`/`push`/`pop`) and deterministic FIFO `PriorityQueue<T>`.
   - **`stdlib/http/mime.k`**: MIME extension table, RFC 2045 media-type parser, and RFC 7578 `multipart/form-data` encoder & streaming parser.
   - **`stdlib/text/diff.k`**: O(min(m, n))-space Levenshtein edit distance and LCS unified diff formatter (`--- a / +++ b / @@ ... @@`).
+  - **`stdlib/http/router.k` & `stdlib/http/cookie.k`**: method-aware HTTP path router (exact > `:param` > `*wildcard`, 405 `Allow` vs 404) and RFC 6265 Cookie/`Set-Cookie` parser/hardened formatter.
+  - **`stdlib/metrics.k`**: Prometheus/OpenMetrics `Counter`, `Gauge`, `Histogram`, and v0.0.4 text exposition formatters.
+  - **`stdlib/encoding/xml.k` & `stdlib/encoding/protobuf.k`**: W3C XML 1.0 streaming pull tokenizer + entity codec, and Protocol Buffers v3 binary wire codec (varint, ZigZag, fixed32/64, f32/f64, bytes, unknown-field skip).
+  - **`stdlib/text/unicode.k` & `stdlib/text/cron.k`**: strict RFC 3629 UTF-8 validator/codec/truncation/U+FFFD sanitizer, and 5-field POSIX/Vixie cron parser + jump-ahead UTC `next_after` scheduler.
+  - **`stdlib/crypto/blake2b.k`**: RFC 7693 BLAKE2b streaming/one-shot cryptographic hash and keyed MAC (`sum256`, `sum512`, 1..64B digests).
 
 ## v0.8.1 (2026-12-15)
 

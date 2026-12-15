@@ -18,6 +18,7 @@
 - [path](#path)
 - [cli](#cli)
 - [log](#log)
+- [metrics](#metrics)
 - [term](#term)
 - [time](#time)
 - [rate](#rate)
@@ -39,15 +40,20 @@
 - [encoding.base32](#encodingbase32)
 - [encoding.pem](#encodingpem)
 - [encoding.cbor](#encodingcbor)
+- [encoding.xml](#encodingxml)
+- [encoding.protobuf](#encodingprotobuf)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
 - [crypto.otp](#cryptootp)
+- [crypto.blake2b](#cryptoblake2b)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
 - [http.server](#httpserver)
 - [http.mime](#httpmime)
+- [http.router](#httprouter)
+- [http.cookie](#httpcookie)
 - [compress.gzip](#compressgzip)
 - [archive.tar](#archivetar)
 - [csv](#csv)
@@ -57,6 +63,8 @@
 - [encoding.ini](#encodingini)
 - [text.template](#texttemplate)
 - [text.diff](#textdiff)
+- [text.unicode](#textunicode)
+- [text.cron](#textcron)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -66,9 +74,9 @@
 
 </details>
 
-The standard library has sixty-one modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `compress.gzip`, `archive.tar`, `csv`, `json`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has sixty-nine modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `archive.tar`, `csv`, `json`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -3963,3 +3971,51 @@ RFC 2045/7578 MIME types and `multipart/form-data` (`import http.mime;`, namespa
 Levenshtein edit distance and LCS unified diff (`import text.diff;`, namespace `diff`):
 
 - O(min(m, n))-space `levenshtein(a, b)`, exact LCS `diff_lines(a, b, edits)`, and standard `format_unified(a, b, label_a, label_b, context, out)` with merged hunk headers.
+
+## http.router
+
+Method-aware HTTP path router (`import http.router;`, namespace `router`):
+
+- `Router` (`add`), `dispatch` with exact > `:param` > `*wildcard` precedence, query/trailing-slash normalization, `MATCH_OK` (200) / `MATCH_METHOD_NOT_ALLOWED` (405 + `Allow` list) / `MATCH_NOT_FOUND` (404), and `Params` (`param_count`, `param_get`).
+
+## http.cookie
+
+RFC 6265 HTTP Cookie parser and hardened formatter (`import http.cookie;`, namespace `cookie`):
+
+- `get_request_cookie` for `Cookie:` request headers and `format_set_cookie` (`SetCookie` with `Path`, `Domain`, `Max-Age`, `HttpOnly`, `Secure`, `SameSite`, rejecting CR/LF and unsafe delimiters).
+
+## metrics
+
+Prometheus / OpenMetrics observability primitives (`import metrics;`, namespace `metrics`):
+
+- `Counter` (`counter_inc`, `counter_add`, `counter_get`), `Gauge` (`gauge_set`, `gauge_add`, `gauge_sub`, `gauge_get`), `Histogram` (`histogram_init`, `histogram_observe`, `histogram_count`, `histogram_sum`), and text exposition v0.0.4 formatters (`format_counter`, `format_gauge`, `format_histogram`).
+
+## encoding.xml
+
+W3C XML 1.0 streaming pull tokenizer (`import encoding.xml;`, namespace `xml`):
+
+- `next_token` (`TOK_START_ELEM`, `TOK_END_ELEM`, `TOK_SELF_CLOSE`, `TOK_TEXT`, `TOK_CDATA`, `TOK_COMMENT`, `TOK_PI`, `TOK_EOF`, `TOK_ERR`), `next_attr`, entity `unescape` (`&lt;`..`&apos;`, `&#dec;`, `&#xhex;` -> UTF-8), `escape_text`, and `escape_attr`.
+
+## encoding.protobuf
+
+Protocol Buffers v3 binary wire codec (`import encoding.protobuf;`, namespace `protobuf`):
+
+- `write_varint`/`read_varint`, `zigzag_encode`/`zigzag_decode`, `write_tag`/`read_tag`, typed field encoders/decoders (`u64`, `sint64`, `bool`, `fixed32`/`64`, `f32`/`f64`, `bytes`), and unknown-field `skip_field`.
+
+## text.unicode
+
+Strict RFC 3629 UTF-8 codec and text helpers (`import text.unicode;`, namespace `unicode`):
+
+- `decode_rune`, `encode_rune`, `valid_utf8`, `rune_count`, boundary-safe `truncate_utf8`, and U+FFFD `sanitize_utf8` (rejecting overlong sequences, UTF-16 surrogates, and > `U+10FFFF`).
+
+## text.cron
+
+5-field POSIX/Vixie cron expression parser and UTC scheduler (`import text.cron;`, namespace `cron`):
+
+- `parse` (`*`, ranges, steps, lists, `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`), `matches(sched, unix_sec)`, and jump-ahead `next_after(sched, unix_sec, next_out)`.
+
+## crypto.blake2b
+
+RFC 7693 BLAKE2b cryptographic hash and keyed MAC (`import crypto.blake2b;`, namespace `blake2b`):
+
+- Streaming `State` (`init`, `update`, `final`) supporting 1..64-byte digests and 0..64-byte MAC keys, plus one-shot `hash`, `sum256`, and `sum512`.
