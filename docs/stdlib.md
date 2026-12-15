@@ -6,6 +6,7 @@
 - [std](#std)
 - [exception](#exception)
 - [dictionary](#dictionary)
+- [collections](#collections)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
 - [vec](#vec)
@@ -13,9 +14,14 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [path](#path)
+- [cli](#cli)
+- [log](#log)
 - [term](#term)
 - [time](#time)
 - [net](#net)
+- [url](#url)
+- [uuid](#uuid)
 - [sync](#sync)
 - [sys](#sys)
 - [spsc](#spsc)
@@ -27,12 +33,15 @@
 - [binary](#binary)
 - [base64](#base64)
 - [hex](#hex)
+- [hash](#hash)
 - [crypto](#crypto)
 - [tls](#tls)
 - [http.client](#httpclient)
+- [http.server](#httpserver)
 - [compress.gzip](#compressgzip)
 - [csv](#csv)
 - [json](#json)
+- [toml](#toml)
 - [regex](#regex)
 - [gfx](#gfx)
 - [audio](#audio)
@@ -41,9 +50,9 @@
 
 </details>
 
-The standard library has thirty-six modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `sys`, `term`, `time`, `net`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `hex`, `crypto`, `crypto.sha256`, `tls`, `http.client`, `compress.gzip`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has forty-five modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `sys`, `term`, `time`, `net`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `hex`, `hash`, `crypto`, `crypto.sha256`, `tls`, `http.client`, `http.server`, `compress.gzip`, `csv`, `json`, `toml`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -3758,10 +3767,17 @@ Platform hardware probes (`import sys;`, namespace `sys`):
 
 ## http.client
 
-Bounded sync and non-blocking cancellable HTTP/HTTPS client (`import http.client;`, namespace `http_client`), built over `net` (`resolve`, `connect_ip`, `poll_multi`, `close_abort`) and `tls::Conn` (native TLS 1.2/1.3 with system roots, `SSL_CERT_FILE`, SNI, hostname/IP SAN verification, and mTLS):
+Bounded sync and non-blocking cancellable HTTP/HTTPS client (`import http.client;`, namespace `http`), built over `net` (`resolve`, `connect_ip`, `poll_multi`, `close_abort`) and `tls::Conn` (native TLS 1.2/1.3 with system roots, `SSL_CERT_FILE`, SNI, hostname/IP SAN verification, and mTLS):
 
-- `request(req, resp)` / `request_checked<OnConnectIp>(req, resp) { ip => ... }`: custom method, headers, body, connect/total timeouts, hard `max_response_bytes` cap, `Range` / `Content-Range`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (`CONNECT` tunnel), and per-hop IP verification across redirects to prevent SSRF and DNS rebinding.
+- `request(req, resp, err)` / `request_checked<OnConnectIp>(req, resp, err) { ip => ... }`: custom method, headers, body, connect/total timeouts, hard `max_response_bytes` cap, `Range` / `Content-Range`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (`CONNECT` tunnel), and per-hop IP verification across redirects to prevent SSRF and DNS rebinding.
 - `stream_start(req, tok, peer_fd)`, `stream_read(s, dst, timeout_ms)`, `stream_status(s)`, `stream_close(s, abortive)`: non-blocking SSE/streaming reads interruptible within milliseconds via `sync::CancelToken` or `peer_fd` disconnect with abortive TCP RST (`SO_LINGER`).
+
+## http.server
+
+Pure-K RFC 9112 HTTP/1.1 wire codec and hardened connection server (`import http.server;`, namespace `http_server`):
+
+- `parse_request(raw, req, max_header_bytes, max_body_bytes) -> i32` (`1` complete, `0` incomplete, `-1` invalid): enforces `Host` on HTTP/1.1, rejects `Content-Length` + `Transfer-Encoding` smuggling and duplicate `Content-Length`, and decodes `Transfer-Encoding: chunked` with bounded limits.
+- `req_header`, `resp_add_header` (rejects CR/LF/NUL header injection), `resp_text`, `resp_json`, `format_response`, and `serve_conn<Handler>(fd, ...) { req, resp => ... }` with keep-alive and pipelining support.
 
 ## compress.gzip
 
@@ -3769,3 +3785,62 @@ Native RFC 1951/1952 Gzip & Deflate (`import compress.gzip;`, namespace `gzip`, 
 
 - `gzip::compress(src: const u8[:], level: i32, out: u8[>..]&) -> bool`
 - `gzip::decompress(src: const u8[:], max_output: i64, out: u8[>..]&) -> i64` — enforces the `max_output` decompression-bomb cap, validates CRC32/ISIZE, and rejects trailing unconsumed bytes.
+
+## path
+
+Cross-platform lexical path manipulation (`import path;`, namespace `path`, zero OS I/O):
+
+- `clean`, `join`, `join3`, `is_abs`, `has_drive`, `base`, `dir`, `ext`, `stem`, `with_ext`, `relative`.
+- `safe_join(root, rel, out) -> bool`: traversal-safe join rejecting NUL bytes, absolute escapes, Windows drive prefixes, and `..` escapes above `root`.
+- `match_glob(pat, text) -> bool`: non-backtracking linear/bounded glob matcher supporting `*`, `?`, and `[abc]` / `[a-z]` / `[!a-z]`.
+
+## url
+
+RFC 3986 URL parser, serializer, relative resolver, and percent/query codec (`import url;`, namespace `url`):
+
+- `Url` (`scheme`, `userinfo`, `host`, `port`, `has_port`, `path`, `query`, `fragment`), `parse`, `format`, `resolve` (RFC 3986 §5.2 + §5.2.4 dot-segment removal, IPv6 `[::1]` support).
+- `percent_encode`, `percent_encode_query`, `percent_decode`, `percent_decode_query`, `query_append`, `query_get`.
+
+## uuid
+
+RFC 9562 UUID generation, parsing, formatting, and chronological ordering (`import uuid;`, namespace `uuid`):
+
+- `v4()` (CSPRNG), `v7()` / `v7_at_ms(unix_ms)` (48-bit Unix-ms time-ordered sortable UUIDv7), `v8_sha256(ns, name)` (deterministic SHA-256), `nil()`, `max()`, `is_nil`, `version`, `variant`, `timestamp_ms`.
+- `format`, `format_upper`, `format_urn`, `parse` (canonical 36-char, uppercase, `{...}`, `urn:uuid:...`, compact 32-hex), `eq`, `cmp`.
+
+## hash
+
+Pure-K checksums and keyed hashing (`import hash;`, namespace `hash`):
+
+- `crc32` (IEEE 802.3), `crc32c` (Castagnoli), `adler32` (RFC 1950), `fnv1a_64` — each with streaming `*_init`/`*_update`/`*_final` and one-shot forms.
+- `siphash24(k0, k1, data) -> u64`: keyed Aumasson-Bernstein SipHash-2-4 DoS-resistant PRF.
+- Cryptographic additions in `crypto`: FIPS 180-4 `sha512` / `sha512_hex` / streaming `Sha512`, `hmac_sha512`, and RFC 2898 `pbkdf2_hmac_sha256`.
+
+## collections
+
+Generic pure-K data structures (`import collections;`, namespace `collections`):
+
+- `Deque<T>`: O(1) amortized circular ring buffer (`deque_push_back`, `deque_push_front`, `deque_pop_back`, `deque_pop_front`, `deque_front`, `deque_back`, `deque_get`, `deque_len`, `deque_is_empty`, `deque_clear`).
+- `Set<K>`: open-addressed hash set backed by CSPRNG-seeded `dictionary<K, u8>` (`set_insert`, `set_contains`, `set_remove`, `set_len`, `set_is_empty`, `set_clear`).
+- `BitSet`: compact packed `u64` bitset (`bitset_set`, `bitset_unset`, `bitset_test`, `bitset_toggle`, `bitset_count`, `bitset_union`, `bitset_intersect`, `bitset_next_set`, `bitset_clear`).
+- `LruCache<K, V>`: O(1) bounded LRU cache (`lru_init`, `lru_get`, `lru_put`, `lru_remove`, `lru_contains`, `lru_len`, `lru_capacity`, `lru_clear`).
+
+## log
+
+Structured logging in logfmt (`FMT_TEXT`) and NDJSON (`FMT_JSON`) (`import log;`, namespace `log`):
+
+- Levels (`DEBUG`, `INFO`, `WARN`, `ERROR`, `parse_level`, `level_name`, `enabled`), typed `Field` constructors (`str_field`, `i64_field`, `bool_field`, `f64_field`).
+- `format_record` (RFC 3339 timestamps + full JSON/logfmt escaping) and thread-safe stderr emission (`emit`, `debug`, `info`, `warn`, `error`).
+
+## cli
+
+POSIX/GNU-style CLI flag and positional argument parser (`import cli;`, namespace `cli`):
+
+- `Spec` (`add_bool`, `add_str`, `add_i64`), `Args` (`args_push`, `args_from_os`), `parse` supporting `--flag=val`, `--flag val`, `--no-flag`, `-abc` short clusters, `-p8080`, `--` stop sentinel, and `format_help`.
+
+## toml
+
+Pure-K TOML v1.0 configuration parser (`import toml;`, namespace `toml`):
+
+- `parse(src, doc) -> bool` supporting `[tables]`, dotted keys, escaped basic and literal strings, decimal/`0x`/`0o`/`0b`/underscore integers, floats, booleans, string/integer arrays, `#` comments, duplicate-key rejection, and line-numbered errors (`doc.error`, `doc.error_line`).
+- Typed lookups: `has`, `kind`, `get_str`, `get_i64`, `get_f64`, `get_bool`, `array_len`, `array_get_str`, `array_get_i64`.

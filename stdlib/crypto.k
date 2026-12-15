@@ -1679,3 +1679,211 @@ fn p256_keygen_sec1(out121: u8[:]) -> bool {
     secure_zero(cand[..]);
     return ok;
 }
+
+// ============================================================================
+// SHA-512 (FIPS 180-4) & HMAC-SHA512 (RFC 2104 / RFC 4231)
+// ============================================================================
+
+const SHA512_K: u64[80] = [
+    0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
+    0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
+    0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
+    0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
+    0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
+    0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
+    0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
+    0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
+    0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
+    0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
+    0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
+    0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
+    0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
+    0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
+    0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
+    0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
+    0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
+    0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
+    0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
+    0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
+];
+
+struct Sha512 {
+    h: u64[8] = [
+        0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
+        0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179,
+    ],
+    buf:      u8[128] = [0; 128],
+    buf_len:  i64     = 0,
+    total_lo: u64     = 0,
+    total_hi: u64     = 0,
+}
+
+fn sha512_init() -> Sha512 { return Sha512 { .. }; }
+
+fn sha512_block(st: Sha512&, blk: const u8[:]) {
+    var w: u64[80] = [0; 80];
+    for i in 16 {
+        let j = i * 8;
+        w[i] = ((blk[j] as u64) << 56) | ((blk[j + 1] as u64) << 48) |
+               ((blk[j + 2] as u64) << 40) | ((blk[j + 3] as u64) << 32) |
+               ((blk[j + 4] as u64) << 24) | ((blk[j + 5] as u64) << 16) |
+               ((blk[j + 6] as u64) << 8) | blk[j + 7];
+    }
+    for i in 16..80 {
+        let s0 = rotr(w[i - 15], 1) ^ rotr(w[i - 15], 8) ^ (w[i - 15] >> 7);
+        let s1 = rotr(w[i - 2], 19) ^ rotr(w[i - 2], 61) ^ (w[i - 2] >> 6);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    var a = st.h[0];
+    var b = st.h[1];
+    var c = st.h[2];
+    var d = st.h[3];
+    var e = st.h[4];
+    var f = st.h[5];
+    var g = st.h[6];
+    var h = st.h[7];
+    for i in 80 {
+        let s1 = rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41);
+        let ch = (e & f) ^ ((~e) & g);
+        let t1 = h + s1 + ch + SHA512_K[i] + w[i];
+        let s0 = rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39);
+        let maj = (a & b) ^ (a & c) ^ (b & c);
+        let t2 = s0 + maj;
+        h = g; g = f; f = e; e = d + t1;
+        d = c; c = b; b = a; a = t1 + t2;
+    }
+    st.h[0] += a; st.h[1] += b; st.h[2] += c; st.h[3] += d;
+    st.h[4] += e; st.h[5] += f; st.h[6] += g; st.h[7] += h;
+}
+
+fn sha512_update(st: Sha512&, data: const u8[:]) {
+    let add_lo = (data.len as! u64) << 3;
+    let add_hi = (data.len as! u64) >> 61;
+    let new_lo, carry = add_carry_u64(st.total_lo, add_lo, 0);
+    st.total_lo = new_lo;
+    st.total_hi += add_hi + carry;
+    var pos: i64 = 0;
+    if st.buf_len > 0 {
+        let need = 128 - st.buf_len;
+        let take = if data.len < need { data.len } else { need };
+        for i in take { st.buf[st.buf_len + i] = data[i]; }
+        st.buf_len += take;
+        pos += take;
+        if st.buf_len == 128 {
+            sha512_block(st, st.buf[..]);
+            st.buf_len = 0;
+        }
+    }
+    while pos + 128 <= data.len {
+        sha512_block(st, data[pos..pos + 128]);
+        pos += 128;
+    }
+    while pos < data.len {
+        st.buf[st.buf_len] = data[pos];
+        st.buf_len += 1;
+        pos += 1;
+    }
+}
+
+fn sha512_final(st: Sha512&) -> u8[64] {
+    st.buf[st.buf_len] = 0x80;
+    st.buf_len += 1;
+    if st.buf_len > 112 {
+        while st.buf_len < 128 { st.buf[st.buf_len] = 0; st.buf_len += 1; }
+        sha512_block(st, st.buf[..]);
+        st.buf_len = 0;
+    }
+    while st.buf_len < 112 { st.buf[st.buf_len] = 0; st.buf_len += 1; }
+    for i in 8 {
+        st.buf[112 + i] = ((st.total_hi >> (((7 - i) * 8) as u64)) & 0xff) as! u8;
+        st.buf[120 + i] = ((st.total_lo >> (((7 - i) * 8) as u64)) & 0xff) as! u8;
+    }
+    sha512_block(st, st.buf[..]);
+    var out: u8[64] = [0; 64];
+    for i in 8 {
+        let v = st.h[i];
+        for b in 8 {
+            out[i * 8 + b] = ((v >> (((7 - b) * 8) as u64)) & 0xff) as! u8;
+        }
+    }
+    return out;
+}
+
+fn sha512(data: const u8[:]) -> u8[64] {
+    var st = sha512_init();
+    sha512_update(st, data);
+    return sha512_final(st);
+}
+
+fn sha512_hex(data: const u8[:], out: u8[>..]&) {
+    let dig = sha512(data);
+    hex::encode(out, dig[..]);
+}
+
+fn hmac_sha512(key: const u8[:], data: const u8[:]) -> u8[64] {
+    var kblock: u8[128] = [0; 128];
+    if key.len > 128 {
+        var kh = sha512(key);
+        for i in 64 { kblock[i] = kh[i]; }
+        secure_zero(kh[..]);
+    } else {
+        for i in key.len { kblock[i] = key[i]; }
+    }
+    var inner: u8[128] = [0x36; 128];
+    var outer: u8[128] = [0x5c; 128];
+    for i in 128 {
+        inner[i] ^= kblock[i];
+        outer[i] ^= kblock[i];
+    }
+    var st1 = sha512_init();
+    sha512_update(st1, inner[..]);
+    sha512_update(st1, data);
+    var mid = sha512_final(st1);
+
+    var st2 = sha512_init();
+    sha512_update(st2, outer[..]);
+    sha512_update(st2, mid[..]);
+    let tag = sha512_final(st2);
+
+    secure_zero(st1.buf[..]);
+    secure_zero(st2.buf[..]);
+    secure_zero(mid[..]);
+    secure_zero(kblock[..]);
+    secure_zero(inner[..]);
+    secure_zero(outer[..]);
+    return tag;
+}
+
+// ============================================================================
+// PBKDF2-HMAC-SHA256 (RFC 2898 / RFC 8018 / NIST SP 800-132)
+// ============================================================================
+
+// Derives `dk_len` bytes from `password` and `salt` with `iterations >= 1`, appending to `out`.
+fn pbkdf2_hmac_sha256(password: const u8[:], salt: const u8[:], iterations: i64, dk_len: i64, out: u8[>..]&) -> bool {
+    if iterations < 1 || dk_len < 0 { return false; }
+    if dk_len == 0 { return true; }
+    let blocks = (dk_len + 31) / 32;
+    let start = out.len;
+    var salt_blk: u8[>..] = [];
+    salt_blk.append(salt);
+    salt_blk.resize(salt.len + 4, 0);
+    for bi in 1..(blocks + 1) {
+        let be = bi as! u32;
+        salt_blk[salt.len] = ((be >> 24) & 0xff) as! u8;
+        salt_blk[salt.len + 1] = ((be >> 16) & 0xff) as! u8;
+        salt_blk[salt.len + 2] = ((be >> 8) & 0xff) as! u8;
+        salt_blk[salt.len + 3] = (be & 0xff) as! u8;
+        var u = hmac_sha256(password, salt_blk[..]);
+        var t = u;
+        for iter in 1..iterations {
+            u = hmac_sha256(password, u[..]);
+            for j in 32 { t[j] ^= u[j]; }
+        }
+        let rem = dk_len - (out.len - start);
+        let take = if rem < 32 { rem } else { 32 };
+        out.append(t[..take]);
+        secure_zero(u[..]);
+        secure_zero(t[..]);
+    }
+    return true;
+}

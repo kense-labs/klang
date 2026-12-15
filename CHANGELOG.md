@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+
+- **Cross-Platform Runtime & Coverage Hardening (`src/runtime/runtime_impl.h`, `src/runtime/runtime_os.h`, `test/runtime_unit_test.c`, `test/stdlib/stdlib_native_caps.k`)**:
+  - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090` `volatile` warning in `k_gz_crc_init`.
+  - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
+  - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
+- **Industry Best-Practice Pure-K Standard Library Expansion (+9 Modules, Zero C Dependencies)**:
+  - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
+  - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
+  - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
+  - **`stdlib/hash.k` & `stdlib/crypto.k`**: streaming & one-shot `crc32` (IEEE), `crc32c` (Castagnoli), `adler32`, `fnv1a_64`, keyed `siphash24` (HashDoS-resistant), plus FIPS 180-4 `sha512`, `hmac_sha512`, and RFC 2898 `pbkdf2_hmac_sha256`.
+  - **`stdlib/collections.k`**: generic `Deque<T>`, CSPRNG-seeded `Set<K>`, packed `BitSet` (with hardware `popcount`/`ctz`), and O(1) bounded `LruCache<K, V>`.
+  - **`stdlib/http/server.k`**: RFC 9112 smuggling-hardened HTTP/1.1 request parser (rejecting `CL`+`TE` and duplicate `CL`), chunked transfer decoder, CRLF-safe response encoder, and keep-alive `serve_conn<Handler>`.
+  - **`stdlib/log.k`**: structured logging in logfmt (`FMT_TEXT`) and NDJSON (`FMT_JSON`) with RFC 3339 UTC timestamps, level filtering, and thread-safe stderr emission.
+  - **`stdlib/cli.k`**: POSIX/GNU CLI parser (`--flag=val`, `--no-flag`, `-abc` short clusters, `--` sentinel, auto `--help`).
+  - **`stdlib/toml.k`**: TOML v1.0 parser (`[tables]`, dotted keys, escaped/literal strings, hex/oct/bin/underscore ints, floats, bools, arrays, duplicate-key rejection, line-numbered diagnostics).
+
 ## v0.8.1 (2026-12-15)
 
 Native stdlib & runtime capability release eliminating C FFI glue (`libcurl`, `zlib`, `CommonCrypto`, POSIX/macOS `sysctl`/`statvfs`/`mach`/IOKit wrappers) from downstream pure-K services — adding native **TLS 1.2/1.3 & HTTP/HTTPS client** (with per-hop SSRF/Redirect-SSRF IP hooks, Range, proxy CONNECT, and millisecond-cancellable SSE streaming), zero-dependency **RFC 1951/1952 Gzip/Deflate**, **monotonic nanosecond clock + thread-safe atomics & wakeable `CancelToken`**, **cross-platform OS host facts & non-following `lstat`/`read_dir` + lazy Apple GPU probe**, and **hardware-accelerated SHA-256** (`ARMv8 SHA2` / `x86-64 SHA-NI`, **12.2–12.9 ms** for 32 MiB warm-cache hashing, matching CommonCrypto/Go).

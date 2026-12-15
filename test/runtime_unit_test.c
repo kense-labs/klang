@@ -4390,6 +4390,50 @@ static void test_runtime_v082_pass2(void) {
 #endif
 }
 
+static void test_runtime_v081_native_caps(void) {
+    /* Exercise scalar SHA-256 fallback path via fault-injection seam alongside HW path */
+    uint8_t st_hw[32] = {
+        0x6a,0x09,0xe6,0x67, 0xbb,0x67,0xae,0x85, 0x3c,0x6e,0xf3,0x72, 0xa5,0x4f,0xf5,0x3a,
+        0x51,0x0e,0x52,0x7f, 0x9b,0x05,0x68,0x8c, 0x1f,0x83,0xd9,0xab, 0x5b,0xe0,0xcd,0x19
+    };
+    uint8_t st_sw[32];
+    memcpy(st_sw, st_hw, 32);
+    uint8_t blk[64];
+    memset(blk, 0, sizeof blk);
+    blk[0] = 'a'; blk[1] = 'b'; blk[2] = 'c'; blk[3] = 0x80; blk[63] = 24;
+    k_crypto_sha256_blocks((sl_u8){st_hw, 32}, (sl_u8){blk, 64});
+    k_rt_fi_tag = "rt.crypto.no_sha256_hw";
+    k_crypto_sha256_blocks((sl_u8){st_sw, 32}, (sl_u8){blk, 64});
+    k_rt_fi_tag = NULL;
+    chk(memcmp(st_hw, st_sw, 32) == 0, "v081 sha256 hw == scalar");
+    k_crypto_sha256_blocks((sl_u8){st_hw, 16}, (sl_u8){blk, 64}); /* short state guard */
+
+    /* Exercise sync/cancel null handle guards */
+    chk(k_sync_atomic_load(0) == 0, "v081 atomic load 0");
+    k_sync_atomic_store(0, 1);
+    chk(k_sync_atomic_fetch_add(0, 1) == 0, "v081 atomic add 0");
+    chk(k_sync_atomic_cas(0, 0, 1) == 0, "v081 atomic cas 0");
+    k_sync_atomic_free(0);
+    chk(k_sync_cancel_clone(0) == 0, "v081 cancel clone 0");
+    k_sync_cancel_trigger(0);
+    chk(k_sync_cancel_is_canceled(0) == 0, "v081 cancel is_canceled 0");
+    k_sync_cancel_mark_done(0);
+    chk(k_sync_cancel_wait_done(0, 0) == 1, "v081 cancel wait_done 0");
+    chk(k_sync_cancel_poll_fd(0) == 0, "v081 cancel poll_fd 0");
+    k_sync_cancel_release(0);
+
+    /* Exercise null/invalid TLS & net guards */
+    chk(k_tls_handshake_step(0) == -1, "v081 tls hs 0");
+    TestBuf tb;
+    k_rref r = tb_reset(&tb);
+    chk(k_tls_read_some(0, r, 16) == -1, "v081 tls read 0");
+    chk(k_tls_write_some(0, sl_of("x")) == -1, "v081 tls write 0");
+    chk(k_tls_pending(0) == 0, "v081 tls pending 0");
+    k_tls_last_error(0, r);
+    k_tls_close(0, 0);
+    k_net_close_abort(0);
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -4431,6 +4475,7 @@ int main(int argc, char **argv) {
     test_runtime_v080_cov();
     test_runtime_v081_m3_m4();
     test_runtime_v082_pass2();
+    test_runtime_v081_native_caps();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

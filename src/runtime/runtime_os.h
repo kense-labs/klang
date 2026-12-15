@@ -12012,7 +12012,7 @@ K_API uint8_t k_crypto_ghash_hw(sl_u8 x16, sl_u8 h16, sl_u8 data) {
 }
 
 #if !defined(__TINYC__) && !defined(__wasi__)
-#if defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) || defined(__APPLE__))
+#if defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
 #include <arm_neon.h>
 #endif
 #if defined(__x86_64__) && !defined(_WIN32) && (defined(__clang__) || defined(__GNUC__))
@@ -12070,7 +12070,7 @@ static inline void k_sha256_blocks_scalar(uint32_t h[8], const uint8_t *p, size_
     }
 }
 
-#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) || defined(__APPLE__))
+#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
 static void k_sha256_blocks_arm64(uint32_t h[8], const uint8_t *p, size_t nblocks) {
     uint32x4_t s0 = vld1q_u32(h);
     uint32x4_t s1 = vld1q_u32(h + 4);
@@ -12188,7 +12188,7 @@ K_API void k_crypto_sha256_blocks(sl_u8 state32, sl_u8 data) {
     size_t nblocks = (size_t)data.len / 64;
     uint32_t h[8];
     for (int i = 0; i < 8; i++) h[i] = k_sha256_be32(state32.data + i * 4);
-#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO) || defined(__APPLE__))
+#if !defined(__TINYC__) && !defined(__wasi__) && defined(__aarch64__) && !defined(__ARM_BIG_ENDIAN) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
 #ifdef __linux__
     static int arm_sha2 = -1;
     int has_sha2 = __atomic_load_n(&arm_sha2, __ATOMIC_RELAXED);
@@ -12196,13 +12196,14 @@ K_API void k_crypto_sha256_blocks(sl_u8 state32, sl_u8 data) {
         has_sha2 = (getauxval(AT_HWCAP) & (1UL << 6)) ? 1 : 0;
         __atomic_store_n(&arm_sha2, has_sha2, __ATOMIC_RELAXED);
     }
-    if (has_sha2) k_sha256_blocks_arm64(h, data.data, nblocks);
+    if (!k_rt_fi("rt.crypto.no_sha256_hw") && has_sha2) k_sha256_blocks_arm64(h, data.data, nblocks);
     else k_sha256_blocks_scalar(h, data.data, nblocks);
 #else
-    k_sha256_blocks_arm64(h, data.data, nblocks);
+    if (!k_rt_fi("rt.crypto.no_sha256_hw")) k_sha256_blocks_arm64(h, data.data, nblocks);
+    else k_sha256_blocks_scalar(h, data.data, nblocks);
 #endif
 #elif !defined(__TINYC__) && !defined(__wasi__) && defined(__x86_64__) && !defined(_WIN32) && (defined(__clang__) || defined(__GNUC__))
-    if (k_sha256_has_shani()) k_sha256_blocks_x86_shani(h, data.data, nblocks);
+    if (!k_rt_fi("rt.crypto.no_sha256_hw") && k_sha256_has_shani()) k_sha256_blocks_x86_shani(h, data.data, nblocks);
     else k_sha256_blocks_scalar(h, data.data, nblocks);
 #else
     k_sha256_blocks_scalar(h, data.data, nblocks);
@@ -12235,7 +12236,7 @@ static void k_gz_crc_init(void) {
     pthread_once(&once, k_gz_crc_init_once);
 #elif defined(_WIN32)
     static volatile LONG ready = 0;
-    static volatile LONG lock = 0;
+    static LONG lock = 0;
     if (InterlockedCompareExchange(&ready, 0, 0)) return;
     k_win_spin_lock(&lock);
     if (!ready) {
