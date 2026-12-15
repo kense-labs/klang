@@ -1726,7 +1726,8 @@ static k_region *k_main_regions_load(void) {
     return __atomic_load_n(&k_main_regions, __ATOMIC_ACQUIRE);
 #elif defined(_MSC_VER)
     k_region *p = *(k_region *volatile *)&k_main_regions;
-    MemoryBarrier();
+    long fence = 0;
+    _InterlockedOr(&fence, 0);
     return p;
 #else
     return k_main_regions;
@@ -1738,7 +1739,8 @@ static long k_main_nregions_load(void) {
     return __atomic_load_n(&k_main_nregions, __ATOMIC_ACQUIRE);
 #elif defined(_MSC_VER)
     long n = *(volatile long *)&k_main_nregions;
-    MemoryBarrier();
+    long fence = 0;
+    _InterlockedOr(&fence, 0);
     return n;
 #else
     return k_main_nregions;
@@ -1751,7 +1753,8 @@ static void k_main_regions_store(k_region *p, long n) {
     __atomic_store_n(&k_main_regions, p, __ATOMIC_RELEASE);
 #elif defined(_MSC_VER)
     *(volatile long *)&k_main_nregions = n;
-    MemoryBarrier();
+    long fence = 0;
+    _InterlockedOr(&fence, 0);
     *(k_region *volatile *)&k_main_regions = p;
 #else
     k_main_nregions = n;

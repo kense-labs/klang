@@ -12236,7 +12236,7 @@ static void k_gz_crc_init(void) {
     pthread_once(&once, k_gz_crc_init_once);
 #elif defined(_WIN32)
     static volatile LONG ready = 0;
-    static LONG lock = 0;
+    static SRWLOCK lock = SRWLOCK_INIT;
     if (InterlockedCompareExchange(&ready, 0, 0)) return;
     k_win_spin_lock(&lock);
     if (!ready) {
