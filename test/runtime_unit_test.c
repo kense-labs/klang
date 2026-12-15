@@ -4390,6 +4390,16 @@ static void test_runtime_v082_pass2(void) {
 #endif
 }
 
+#ifndef _WIN32
+static void *v082_cancel_done_thr(void *arg) {
+    uint64_t tok = (uint64_t)(uintptr_t)arg;
+    k_os_sleep_ms(10);
+    k_sync_cancel_mark_done(tok);
+    k_sync_cancel_release(tok);
+    return NULL;
+}
+#endif
+
 static void test_runtime_v081_native_caps(void) {
     /* Exercise scalar SHA-256 fallback path via fault-injection seam alongside HW path */
     uint8_t st_hw[32] = {
@@ -4525,6 +4535,205 @@ static void test_runtime_v081_native_caps(void) {
         k_gz_br br = { bs, 4, 0, 0, 0 };
         int sym = -1;
         chk(k_gz_huff_dec(&br, &ht, &sym) == 1 && sym == 10, "v082 10-bit huff slow dec");
+        /* Unassigned 10-bit code hits slow-path return 0 */
+        ht.counts[10] = 1;
+        k_gz_br br_bad = { bs, 4, 0, 0, 0 };
+        chk(k_gz_huff_dec(&br_bad, &ht, &sym) == 0, "v082 10-bit huff slow fail");
+
+        /* Single-symbol tree (nact == 1) and Kraft underflow healing (while (kraft < limit)) */
+        {
+            uint32_t f_one[4] = { 0, 5, 0, 0 };
+            uint8_t l_one[4]; uint16_t c_one[4];
+            k_gz_build_codes(f_one, 4, 15, l_one, c_one);
+            chk(l_one[1] == 1 && c_one[1] == 0, "v082 huff single symbol");
+
+            uint32_t f_under[16];
+            for (int i = 0; i < 13; i++) f_under[i] = 1;
+            f_under[13] = 100000;
+            f_under[14] = 1000000;
+            uint8_t l_under[16]; uint16_t c_under[16];
+            k_gz_build_codes(f_under, 15, 5, l_under, c_under);
+            int ksum = 0;
+            for (int i = 0; i < 15; i++) {
+                chk(l_under[i] >= 1 && l_under[i] <= 5, "v082 kraft underflow bounds");
+                ksum += 1 << (5 - l_under[i]);
+            }
+            chk(ksum == 32, "v082 kraft underflow exact equality");
+        }
+
+        /* Gzip fixed-Huffman emit, literal-growth realloc, multi-block flush, and malformed blocks */
+        {
+            uint8_t *gz_mem = (uint8_t *)malloc(131072);
+            uint8_t *out_mem = (uint8_t *)malloc(131072);
+            chk(gz_mem != NULL && out_mem != NULL, "v082 gz alloc");
+            k_rhdr gh = { gz_mem, 0 }, oh = { out_mem, 0 };
+            k_stack gs = { gz_mem }, os = { out_mem };
+            k_rref gr = { &gh, &gs }, orr = { &oh, &os };
+
+            /* Small repetitive string selects fixed Huffman (fix_bits <= dyn_bits) */
+            chk(k_gzip_compress(sl_of("abcabcabcabc"), 6, gr) == 1, "v082 gz fixed compress");
+            chk(k_gzip_decompress((sl_u8){ gz_mem, gh.len }, 4096, orr) == 12 &&
+                memcmp(out_mem, "abcabcabcabc", 12) == 0, "v082 gz fixed roundtrip");
+
+            /* 4096 'a' + literal 'b' triggers out_len + 1 > out_cap literal realloc in decompress */
+            uint8_t lit_grow[4097];
+            memset(lit_grow, 'a', 4096);
+            lit_grow[4096] = 'b';
+            gh.len = 0; gs.top = gz_mem;
+            chk(k_gzip_compress((sl_u8){ lit_grow, 4097 }, 6, gr) == 1, "v082 gz litgrow compress");
+            oh.len = 0; os.top = out_mem;
+            chk(k_gzip_decompress((sl_u8){ gz_mem, gh.len }, 65536, orr) == 4097 &&
+                out_mem[4096] == 'b', "v082 gz litgrow roundtrip");
+
+            /* 70000 pseudo-random bytes at level 1 triggers ntoks == BLK_MAX (65536) multi-block flush */
+            uint8_t *rnd_in = (uint8_t *)malloc(70000);
+            chk(rnd_in != NULL, "v082 gz rnd alloc");
+            uint32_t x = 0x12345678u;
+            for (int i = 0; i < 70000; i++) {
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                rnd_in[i] = (uint8_t)(x & 0xffu);
+            }
+            gh.len = 0; gs.top = gz_mem;
+            chk(k_gzip_compress((sl_u8){ rnd_in, 70000 }, 1, gr) == 1, "v082 gz multiblock compress");
+            oh.len = 0; os.top = out_mem;
+            chk(k_gzip_decompress((sl_u8){ gz_mem, gh.len }, 131072, orr) == 70000 &&
+                memcmp(out_mem, rnd_in, 70000) == 0, "v082 gz multiblock roundtrip");
+            free(rnd_in);
+
+            /* Malformed gzip: invalid btype == 3 */
+            uint8_t bad_btype[19] = { 0x1f,0x8b,8,0, 0,0,0,0, 0,0xff, 0x07, 0,0,0,0, 0,0,0,0 };
+            oh.len = 0; os.top = out_mem;
+            chk(k_gzip_decompress((sl_u8){ bad_btype, 19 }, 1024, orr) == -1, "v082 gz btype 3");
+
+            /* Malformed gzip: dynamic block with oversubscribed literal Huffman table */
+            uint8_t bad_dyn[28] = {
+                0x1f,0x8b,8,0, 0,0,0,0, 0,0xff,
+                /* bfinal=1, btype=2 (101b), hlit=0 (257), hdist=0 (1), hclen=15 (19) -> cl lens: all sym 1=len 1, sym 16=len 1, sym 0=len 2 */
+                0x05, 0x80, 0x07,
+                /* cl lengths (19 * 3 = 57 bits): order [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15] */
+                /* Give code len 1 to sym 16 (idx 0) and sym 1 (idx 17): all other 0 -> valid 2-sym CL tree!
+                   idx 0 (bits 0..2)=1, idx 17 (bits 51..53)=1 -> sym 16=code 0 (len 1), sym 1=code 1 (len 1). */
+                0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00,
+                /* Now emit 257 ones (using sym 1 = bit '1' -> 257 literal symbols all with length 1 -> oversubscribed!) */
+                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+            };
+            oh.len = 0; os.top = out_mem;
+            chk(k_gzip_decompress((sl_u8){ bad_dyn, 28 }, 1024, orr) == -1, "v082 gz bad dyn");
+
+            free(gz_mem);
+            free(out_mem);
+        }
+
+#ifdef _WIN32
+        /* Exercise Windows non-blocking accept timeout_ms == 0 (WSAEWOULDBLOCK) */
+        {
+            int64_t wl = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+            if (wl > 0) {
+                chk(k_net_accept(wl, 0) == 0, "v082 win accept timeout 0");
+                k_net_close(wl);
+            }
+        }
+#else
+        /* POSIX: blocking cancel_wait_done(-1) woken by worker thread */
+        {
+            uint64_t wct = k_sync_cancel_new();
+            uint64_t wct2 = k_sync_cancel_clone(wct);
+            pthread_t th;
+            chk(pthread_create(&th, NULL, v082_cancel_done_thr, (void *)(uintptr_t)wct2) == 0, "v082 cancel thr");
+            chk(k_sync_cancel_wait_done(wct, -1) == 1, "v082 cancel wait_done woken");
+            pthread_join(th, NULL);
+            k_sync_cancel_release(wct);
+        }
+
+        /* POSIX: k_net_connect_ip timeout_ms == 0 and pre-canceled cancel_fd */
+        {
+            int64_t r0 = k_net_connect_ip(sl_of("192.0.2.1"), 81, 0, 0);
+            if (r0 > 0) k_net_close(r0);
+            uint64_t cct = k_sync_cancel_new();
+            k_sync_cancel_trigger(cct);
+            int64_t cfd = k_sync_cancel_poll_fd(cct);
+            int64_t rc = k_net_connect_ip(sl_of("192.0.2.1"), 81, 2000, cfd);
+            if (rc > 0) k_net_close(rc);
+            k_sync_cancel_release(cct);
+        }
+
+        /* POSIX: TLS SSL_CERT_FILE bad path + raw socketpair read/write/handshake error & fallback */
+        {
+            int sv[2] = { -1, -1 };
+            chk(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "v082 tls sp");
+            const char *prev_ca = getenv("SSL_CERT_FILE");
+            char saved_ca[512];
+            saved_ca[0] = 0;
+            if (prev_ca) snprintf(saved_ca, sizeof saved_ca, "%s", prev_ca);
+            setenv("SSL_CERT_FILE", "/nonexistent_k_ssl_ca_xyz.pem", 1);
+            chk(k_tls_client_open((int64_t)sv[0] + 1, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 1) == 0,
+                "v082 tls bad SSL_CERT_FILE");
+            if (prev_ca) setenv("SSL_CERT_FILE", saved_ca, 1);
+            else unsetenv("SSL_CERT_FILE");
+
+            uint64_t th = k_tls_client_open((int64_t)sv[0] + 1, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+            if (th != 0) {
+                /* Close peer immediately so handshake/read/write exercise error & EOF paths */
+                signal(SIGPIPE, SIG_IGN);
+                close(sv[1]);
+                sv[1] = -1;
+                (void)k_tls_handshake_step(th);
+                tb_reset(&tb);
+                (void)k_tls_read_some(th, r, 16);
+                (void)k_tls_write_some(th, sl_of("hello"));
+                (void)k_tls_pending(th);
+                tb_reset(&tb);
+                k_tls_last_error(th, r);
+                k_tls_close(th, 1);
+            }
+            if (sv[1] >= 0) close(sv[1]);
+            close(sv[0]);
+        }
+
+        /* POSIX: k_os_kill_tree_and_reap SIGKILL fallback (child ignores SIGTERM) */
+        {
+            char av[] = "/bin/sh\0-c\0trap '' TERM; sleep 10\0";
+            sl_u8 av_sl = { (uint8_t *)av, (int64_t)sizeof(av) };
+            int64_t cid = k_os_spawn(av_sl, sl_of(""), sl_of(""), 40);
+            if (cid > 0) {
+                (void)k_os_wait((uint64_t)cid);
+            }
+        }
+
+        /* POSIX: k_os_copy_file rejects non-regular destination (/dev/null) */
+        {
+            char tmp_src[128];
+            snprintf(tmp_src, sizeof tmp_src, "/tmp/k_v082_cp_%d.txt", (int)getpid());
+            if (k_os_write_file(sl_of(tmp_src), sl_of("abc")) == 1) {
+                chk(k_os_copy_file(sl_of(tmp_src), sl_of("/dev/null")) == 0, "v082 copy to /dev/null");
+                unlink(tmp_src);
+            }
+        }
+
+#ifdef K_HAVE_IO_REACTOR
+        /* POSIX: k_reactor_on_fd_close write-waiter cleanup path */
+        {
+            int svw[2] = { -1, -1 };
+            chk(socketpair(AF_UNIX, SOCK_STREAM, 0, svw) == 0, "v082 reactor w sp");
+            k_os_set_nonblock(svw[0]);
+            k_os_set_nonblock(svw[1]);
+            /* Fill send buffer so EVFILT_WRITE / EPOLLOUT stays pending */
+            uint8_t fill[4096];
+            memset(fill, 'W', sizeof fill);
+            while (write(svw[0], fill, sizeof fill) > 0) {}
+            k_reactor_op opw;
+            memset(&opw, 0, sizeof opw);
+            opw.fd = -1; opw.heap_idx = -1;
+            volatile int wokew = 0;
+            k_os_task_waker wkw = { (void *)&wokew, v082_waker_count_cb };
+            chk(k_reactor_submit(&opw, svw[0], 2, 0) == 1, "v082 submit write");
+            (void)k_reactor_arm(&opw, &wkw);
+            k_net_close((int64_t)svw[0] + 1);
+            k_reactor_cancel(&opw, 1);
+            close(svw[1]);
+        }
+#endif
+#endif
     }
 }
 

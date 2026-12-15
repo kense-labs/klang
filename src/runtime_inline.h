@@ -19260,7 +19260,7 @@ R"KRT(        size_t pos = 0, blk_start = 0, ntoks = 0;
                         if (ml > best_len) {
                             best_len = ml;
                             best_dist = dist;
-                            if (best_len >= nice_len) break;
+                            if (best_len >= nice_len || best_len >= max_l) break;
                         }
                     }
                     int32_t nxt = prev[(size_t)cand & 32767u];
@@ -19269,7 +19269,7 @@ R"KRT(        size_t pos = 0, blk_start = 0, ntoks = 0;
                 }
             }
             /* Lazy matching at level >= 4: check pos + 1 for a strictly longer match */
-            if (do_lazy && best_len >= 3 && best_len < nice_len && pos + 4 <= len) {
+            if (do_lazy && best_len >= 3 && best_len < nice_len && best_len + 2 <= len - pos) {
                 size_t np = pos + 1;
                 uint32_t h2 = k_gz_hash3(p + np);
                 int32_t cand = head[h2];
