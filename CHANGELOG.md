@@ -9,8 +9,9 @@
   - Fixed a 1-byte end-of-buffer out-of-bounds read in `k_gzip_compress` (`src/runtime/runtime_os.h`, `src/runtime_inline.h`) when an LZ77 match reaches the end of input (`best_len >= max_l` early exit and `best_len + 2 <= len - pos` lazy-match guard).
   - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090`/`C4133` lock mismatch in `k_gz_crc_init` (`SRWLOCK`).
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
+  - Fixed macOS `test/debug_lines.py` cold-start `lldb --version` 15-second timeout flake by raising LLDB probe and batch execution timeouts to 90 seconds.
   - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+41 Modules, Zero C Dependencies)**:
+- **Industry Best-Practice Pure-K Standard Library Expansion (+49 Modules, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
@@ -44,6 +45,12 @@
   - **`stdlib/json/pointer.k`**: RFC 6901 JSON Pointer token escaping and DOM `resolve` over `stdlib/json.k`.
   - **`stdlib/text/markdown.k` & `stdlib/text/shell.k`**: XSS-safe Markdown-to-HTML renderer (blocking `javascript:`/`data:` URLs) and POSIX `shlex` word splitter/quoter.
   - **`stdlib/stats.k` & `stdlib/net/dns.k`**: descriptive statistics, P50/P95/P99 percentiles, linear regression, Welford/Chan `RunningStats`, and RFC 1035 DNS wire query/response codec with anti-loop compression pointer decoding.
+  - **`stdlib/crypto/argon2.k`**: RFC 9106 Argon2id/Argon2i/Argon2d memory-hard KDF (verified against official §5.1–§5.3 vectors) with PHC string `encode_phc` and constant-time `verify_phc`.
+  - **`stdlib/compress/lz4.k`**: LZ4 block format compressor and zip-bomb-safe `decompress_block` with overlapping RLE match support.
+  - **`stdlib/encoding/asn1.k` & `stdlib/encoding/ulid.k`**: ITU-T X.690 strict ASN.1 DER TLV/integer/OID codec and 128-bit Crockford Base32 ULID sortable identifier generator/parser.
+  - **`stdlib/archive/zip.k`**: PKZIP Store archive writer and CRC-32-verified reader with anti-Zip-Slip traversal protection.
+  - **`stdlib/collections/bloom.k` & `stdlib/collections/trie.k`**: double-hashed Bloom Filter (`union_with`/`fill_ratio`) and arena-backed byte-key Prefix Tree (`count_with_prefix`/`longest_prefix`).
+  - **`stdlib/text/table.k`**: UTF-8 rune-width-aware CLI table formatter supporting ASCII, Unicode box-drawing, and Markdown styles with left/right column alignment.
 
 ## v0.8.1 (2026-12-15)
 

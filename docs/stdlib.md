@@ -7,6 +7,8 @@
 - [exception](#exception)
 - [dictionary](#dictionary)
 - [collections](#collections)
+- [collections.bloom](#collectionsbloom)
+- [collections.trie](#collectionstrie)
 - [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
@@ -46,12 +48,15 @@
 - [encoding.protobuf](#encodingprotobuf)
 - [encoding.msgpack](#encodingmsgpack)
 - [encoding.yaml](#encodingyaml)
+- [encoding.asn1](#encodingasn1)
+- [encoding.ulid](#encodingulid)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
 - [crypto.otp](#cryptootp)
 - [crypto.blake2b](#cryptoblake2b)
 - [crypto.ed25519](#cryptoed25519)
+- [crypto.argon2](#cryptoargon2)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
@@ -60,7 +65,9 @@
 - [http.router](#httprouter)
 - [http.cookie](#httpcookie)
 - [compress.gzip](#compressgzip)
+- [compress.lz4](#compresslz4)
 - [archive.tar](#archivetar)
+- [archive.zip](#archivezip)
 - [csv](#csv)
 - [json](#json)
 - [json.pointer](#jsonpointer)
@@ -73,6 +80,7 @@
 - [text.cron](#textcron)
 - [text.markdown](#textmarkdown)
 - [text.shell](#textshell)
+- [text.table](#texttable)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -82,9 +90,9 @@
 
 </details>
 
-The standard library has seventy-seven modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `archive.tar`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has eighty-five modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -4075,3 +4083,51 @@ Descriptive statistics, quantiles, and streaming accumulators (`import stats;`, 
 RFC 1035 DNS wire packet codec (`import net.dns;`, namespace `dns`):
 
 - `encode_query` (`TYPE_A`, `TYPE_AAAA`, `TYPE_CNAME`, `TYPE_MX`, `TYPE_TXT`), `parse_header`, compression-pointer-safe `decode_name` (`MAX_JUMPS = 16` loop guard), and `parse_response` (ready for UDP and DoH).
+
+## crypto.argon2
+
+RFC 9106 Argon2id / Argon2i / Argon2d memory-hard password hashing and KDF (`import crypto.argon2;`, namespace `argon2`):
+
+- `derive`, `derive_ext` (optional secret key and associated data), PHC string formatter `encode_phc` (`$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>`), and constant-time `verify_phc`.
+
+## compress.lz4
+
+LZ4 block format compressor and zip-bomb-safe decompressor (`import compress.lz4;`, namespace `lz4`):
+
+- `compress_block(src, out)` and `decompress_block(src, max_output, out)` with strict `max_output` bounds, overlapping RLE match support, and rollback on corrupt streams.
+
+## encoding.asn1
+
+ITU-T X.690 strict ASN.1 DER TLV, integer, and OID codec (`import encoding.asn1;`, namespace `asn1`):
+
+- `read_tlv` / `write_tlv` (rejecting indefinite and non-minimal DER lengths), `write_null`, `write_bool` / `decode_bool`, minimal unsigned `write_u64` / `decode_u64`, and dotted `encode_oid` / `write_oid` / `decode_oid`.
+
+## encoding.ulid
+
+ULID 128-bit lexicographically sortable identifiers (`import encoding.ulid;`, namespace `ulid`):
+
+- `nil`, `generate`, `generate_at(unix_ms)`, `timestamp_ms`, Crockford Base32 `encode` / `decode` (case-insensitive with `I`/`L`->`1`, `O`->`0`, and 128-bit overflow rejection), `eq`, and `cmp`.
+
+## archive.zip
+
+PKZIP Store (method 0) archive writer and CRC-32-verified reader (`import archive.zip;`, namespace `zip`):
+
+- `Writer` (`writer_add_stored`, `writer_finish`) and `Archive` (`parse`, `entry_count`, `entry_name`, `entry_data`) with IEEE CRC-32 verification and anti-Zip-Slip path traversal rejection.
+
+## collections.bloom
+
+Space-efficient Bloom Filter using Kirsch-Mitzenmacher double hashing (`import collections.bloom;`, namespace `bloom`):
+
+- `init(f, num_bits, num_hashes)`, `add`, `might_contain`, `union_with`, `clear`, `bit_count`, and `fill_ratio`.
+
+## collections.trie
+
+Arena-backed byte-key Prefix Tree (`import collections.trie;`, namespace `trie`):
+
+- `init`, `insert`, `get`, `remove`, `count_with_prefix`, `has_prefix`, `longest_prefix`, and `size`.
+
+## text.table
+
+UTF-8-aware CLI table formatter (`import text.table;`, namespace `table`):
+
+- `add_column` (`ALIGN_LEFT` / `ALIGN_RIGHT`), `add_cell`, and `render` supporting `STYLE_ASCII`, `STYLE_UNICODE` box-drawing, and `STYLE_MARKDOWN`.
