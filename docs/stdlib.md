@@ -7,6 +7,7 @@
 - [exception](#exception)
 - [dictionary](#dictionary)
 - [collections](#collections)
+- [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
 - [vec](#vec)
@@ -21,6 +22,7 @@
 - [time](#time)
 - [rate](#rate)
 - [net](#net)
+- [net.ip](#netip)
 - [net.ws](#netws)
 - [url](#url)
 - [uuid](#uuid)
@@ -34,13 +36,18 @@
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
+- [encoding.base32](#encodingbase32)
+- [encoding.pem](#encodingpem)
+- [encoding.cbor](#encodingcbor)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
+- [crypto.otp](#cryptootp)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
 - [http.server](#httpserver)
+- [http.mime](#httpmime)
 - [compress.gzip](#compressgzip)
 - [archive.tar](#archivetar)
 - [csv](#csv)
@@ -49,6 +56,7 @@
 - [dotenv](#dotenv)
 - [encoding.ini](#encodingini)
 - [text.template](#texttemplate)
+- [text.diff](#textdiff)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -58,9 +66,9 @@
 
 </details>
 
-The standard library has fifty-three modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `sys`, `term`, `time`, `rate`, `net`, `net.ws`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `hex`, `hash`, `crypto`, `crypto.sha256`, `jwt`, `tls`, `http.client`, `http.server`, `compress.gzip`, `archive.tar`, `csv`, `json`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has sixty-one modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `path`, `cli`, `log`, `sys`, `term`, `time`, `rate`, `net`, `net.ip`, `net.ws`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `compress.gzip`, `archive.tar`, `csv`, `json`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -3902,3 +3910,56 @@ Production resilience primitives (`import rate;`, namespace `rate`):
 - `TokenBucket` (`bucket_init`, `bucket_allow`, `bucket_allow_n`, `bucket_wait_ns`, `bucket_tokens`).
 - Overflow-safe capped exponential backoff (`backoff_delay_ms`) and AWS Full Jitter (`backoff_jitter_ms`).
 - 3-state `CircuitBreaker` (`CB_CLOSED`/`CB_OPEN`/`CB_HALF_OPEN`: `cb_init`, `cb_allow`, `cb_on_success`, `cb_on_failure`, `cb_state`).
+
+## net.ip
+
+Pure-K IPv4/IPv6 addresses, CIDR prefixes, and SSRF safety predicates (`import net.ip;`, namespace `ip`):
+
+- Compact value types `IpAddr` and `Prefix` (`v4`, `v6`, `eq`, `is_v4_mapped`, `unmap`).
+- Strict `parse` / `parse_v4` / `parse_v6` (rejecting leading-zero octal IPv4 octets, supporting `::` and embedded IPv4 `::ffff:a.b.c.d`) and canonical RFC 5952 `format_ip`.
+- CIDR operations `parse_prefix`, `masked`, `contains`, `overlaps`, `format_prefix`.
+- SSRF-hardened predicates (unwrapping IPv4-mapped IPv6): `is_unspecified`, `is_loopback`, `is_private`, `is_link_local`, `is_multicast`, `is_cgnat`, `is_documentation`, `is_global_unicast`.
+
+## encoding.base32
+
+RFC 4648 Standard Base32 (§6) and Base32hex (§7) codec (`import encoding.base32;`, namespace `base32`):
+
+- `encode`, `encode_nopad`, `decode`, `encode_hex`, `decode_hex` with strict canonical padding and zero-trailing-bit verification.
+
+## encoding.pem
+
+RFC 7468 PEM textual armor codec (`import encoding.pem;`, namespace `pem`):
+
+- `encode` (64-char wrapped Base64 lines) and streaming `decode_next` / `decode` supporting multi-block CA bundles, pre-encapsulation prose skipping, CRLF/LF handling, and strict BEGIN/END label matching.
+
+## encoding.cbor
+
+RFC 8949 CBOR binary serialization (`import encoding.cbor;`, namespace `cbor`):
+
+- Streaming encoders (`encode_uint`, `encode_int`, `encode_bytes`, `encode_text`, `encode_array_hdr`, `encode_map_hdr`, `encode_tag`, `encode_bool`, `encode_null`, `encode_f64`) and bounded `Decoder` (`peek_major`, `decode_*`, `skip_value` with `MAX_DEPTH = 64` DoS protection).
+
+## crypto.otp
+
+RFC 4226 HOTP and RFC 6238 TOTP 2FA authentication (`import crypto.otp;`, namespace `otp`):
+
+- `hotp`, `totp`, `format_code`, constant-time `verify_totp` with configurable skew window (`ALGO_SHA1`, `ALGO_SHA256`, `ALGO_SHA512`), and `format_otpauth_uri`.
+
+## heap
+
+Binary heap algorithms and priority queue (`import heap;`, namespace `heap`):
+
+- Generic trailing-block primitives `heapify<T, Less>`, `push<T, Less>`, `pop<T, Less>`.
+- Deterministic FIFO priority-keyed `PriorityQueue<T>` (`pq_push`, `pq_pop`, `pq_peek_priority`, `pq_len`, `pq_is_empty`, `pq_clear`).
+
+## http.mime
+
+RFC 2045/7578 MIME types and `multipart/form-data` (`import http.mime;`, namespace `mime`):
+
+- `from_ext` extension-to-MIME lookup and `parse_media_type` parameter extraction.
+- `multipart_append_field`, `multipart_append_file`, `multipart_finish`, and streaming `multipart_next` (`MultipartPart`).
+
+## text.diff
+
+Levenshtein edit distance and LCS unified diff (`import text.diff;`, namespace `diff`):
+
+- O(min(m, n))-space `levenshtein(a, b)`, exact LCS `diff_lines(a, b, edits)`, and standard `format_unified(a, b, label_a, label_b, context, out)` with merged hunk headers.

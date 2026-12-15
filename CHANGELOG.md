@@ -5,10 +5,11 @@
 ### Highlights
 
 - **Cross-Platform Runtime & Coverage Hardening (`src/runtime/runtime_impl.h`, `src/runtime/runtime_os.h`, `test/runtime_unit_test.c`, `test/stdlib/stdlib_native_caps.k`)**:
-  - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090` `volatile` warning in `k_gz_crc_init`.
+  - Fixed a 1-byte end-of-buffer out-of-bounds read in `k_gzip_compress` (`src/runtime/runtime_os.h`, `src/runtime_inline.h`) when an LZ77 match reaches the end of input (`best_len >= max_l` early exit and `best_len + 2 <= len - pos` lazy-match guard).
+  - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090`/`C4133` lock mismatch in `k_gz_crc_init` (`SRWLOCK`).
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
   - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+9 Modules, Zero C Dependencies)**:
+- **Industry Best-Practice Pure-K Standard Library Expansion (+25 Modules, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
@@ -25,6 +26,13 @@
   - **`stdlib/archive/tar.k`**: POSIX USTAR tar writer & checksum-verified reader (pairs directly with `compress.gzip` for zero-C-dep `.tar.gz`).
   - **`stdlib/net/ws.k`**: RFC 6455 WebSocket frame encoder/decoder (7/16/64-bit lengths, masking, strict protocol violation checks) and §1.3 `accept_key`.
   - **`stdlib/rate.k`**: deterministic nanosecond `TokenBucket`, overflow-safe exponential backoff with AWS Full Jitter, and 3-state `CircuitBreaker`.
+  - **`stdlib/net/ip.k`**: IPv4/IPv6 strict parser (anti-octal SSRF defense), canonical RFC 5952 formatter, CIDR prefix algebra (`masked`/`contains`/`overlaps`), and SSRF predicates (`is_loopback`/`is_private`/`is_link_local`/`is_cgnat`/`is_global_unicast`, unwrapping IPv4-mapped IPv6).
+  - **`stdlib/encoding/base32.k` & `stdlib/encoding/pem.k`**: RFC 4648 Base32/Base32hex codec with canonical zero-pad-bit checks, and RFC 7468 multi-block PEM armor encoder/decoder.
+  - **`stdlib/encoding/cbor.k`**: RFC 8949 CBOR streaming encoder and bounded decoder (`MAX_DEPTH = 64` DoS protection).
+  - **`stdlib/crypto/otp.k`**: RFC 4226 HOTP & RFC 6238 TOTP (SHA-1/SHA-256/SHA-512), constant-time skew-window verification, and `otpauth://` URI formatter.
+  - **`stdlib/heap.k`**: generic trailing-block binary heap (`heapify`/`push`/`pop`) and deterministic FIFO `PriorityQueue<T>`.
+  - **`stdlib/http/mime.k`**: MIME extension table, RFC 2045 media-type parser, and RFC 7578 `multipart/form-data` encoder & streaming parser.
+  - **`stdlib/text/diff.k`**: O(min(m, n))-space Levenshtein edit distance and LCS unified diff formatter (`--- a / +++ b / @@ ... @@`).
 
 ## v0.8.1 (2026-12-15)
 
