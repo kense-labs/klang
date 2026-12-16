@@ -7,6 +7,15 @@ project(klang C)
 # cleanly into a plain /MT program.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
+# Visual Studio 18 (MSVC 19.52) /RTC1 intermittently false-positives on
+# address-never-taken struct locals inside the huge 13k-line generated functions
+# of k_selfhost.c (which have zero C stack arrays and pass Linux Clang ASan+UBSan).
+# Strip /RTC1 from the global Debug flags and re-enable it explicitly on hand-written
+# C targets so k_stage0_selfhost and k_selfhost compile cleanly without false aborts.
+if(MSVC AND NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+endif()
+
 # Pure-C11 + pure-K compiler executable (`k`): zero C++ sources, zero C++ stdlib.
 add_executable(k
     src/k_main.c
@@ -241,6 +250,9 @@ endif()
 
 if(MSVC)
     target_compile_options(k PRIVATE /W4 /utf-8)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        target_compile_options(k PRIVATE $<$<CONFIG:Debug>:/RTC1>)
+    endif()
     target_compile_definitions(k PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     # -Wmissing-field-initializers (in -Wextra) fires on every aggregate
@@ -280,6 +292,9 @@ else()
     if(MSVC)
         target_sources(k_stage0 PRIVATE src/klang.manifest)
         target_compile_options(k_stage0 PRIVATE /W4 /utf-8)
+        if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+            target_compile_options(k_stage0 PRIVATE $<$<CONFIG:Debug>:/RTC1>)
+        endif()
         target_compile_definitions(k_stage0 PRIVATE _CRT_SECURE_NO_WARNINGS)
     elseif(WIN32)
         target_sources(k_stage0 PRIVATE src/klang.rc)

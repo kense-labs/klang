@@ -9,9 +9,9 @@
   - Fixed a 1-byte end-of-buffer out-of-bounds read in `k_gzip_compress` (`src/runtime/runtime_os.h`, `src/runtime_inline.h`) when an LZ77 match reaches the end of input (`best_len >= max_l` early exit and `best_len + 2 <= len - pos` lazy-match guard).
   - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090`/`C4133` lock mismatch in `k_gz_crc_init` (`SRWLOCK`).
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
-  - Fixed macOS `test/debug_lines.py` cold-start `lldb --version` 15-second timeout flake by raising LLDB probe and batch execution timeouts to 90 seconds, and enriched `k_msvc_rtc_report` in `src/k_main.c` to print the formatted MSVC RTC diagnostic message.
+  - Fixed macOS `test/debug_lines.py` cold-start `lldb --version` 15-second timeout flake by raising LLDB probe and batch execution timeouts to 90 seconds, enriched `k_msvc_rtc_report` in `src/k_main.c`, and scoped MSVC Debug `/RTC1` away from auto-generated `k_stage0_selfhost`/`k_selfhost` archives in `CMakeLists.txt` (preserving `/RTC1` on all hand-written C host targets) to eliminate Visual Studio 18 (MSVC 19.52) `/RTCs` false stack-guard aborts.
   - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+57 Modules, Zero C Dependencies)**:
+- **Industry Best-Practice Pure-K Standard Library Expansion (+65 Modules, 101 Total, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
@@ -55,6 +55,10 @@
   - **`stdlib/encoding/base58.k` & `stdlib/encoding/leb128.k`**: Base58 / Base58Check (double-SHA-256 4-byte checksum) and strict unsigned/signed LEB128 + ZigZag binary integer codecs.
   - **`stdlib/collections/ringbuf.k` & `stdlib/collections/graph.k`**: fixed-capacity circular byte ring buffer (`write`/`read`/`peek`/`skip`/`write_overwrite`) and arena-backed directed weighted graph (BFS shortest path, Dijkstra, Kahn topological sort, cycle detection).
   - **`stdlib/time/duration.k` & `stdlib/text/case.k`**: Go-style & ISO-8601 nanosecond duration parser/formatter (`1h30m`, `1.5s`, `P1DT2H3M4.05S`) and acronym-aware identifier case converter (`snake_case`, `SCREAMING_SNAKE`, `kebab-case`, `camelCase`, `PascalCase`, `Title Case`).
+  - **`stdlib/crypto/scrypt.k` & `stdlib/crypto/aes256.k`**: RFC 7914 scrypt memory-hard KDF (verified against §12 vectors) and FIPS 197 constant-time AES-256 + NIST SP 800-38D AES-256-GCM AEAD (verified against FIPS 197 C.3 & NIST GCM vectors).
+  - **`stdlib/encoding/bech32.k` & `stdlib/encoding/punycode.k`**: BIP-173/BIP-350 Bech32 & Bech32m checksummed encoding (`convert_bits`, `encode`, `decode`) and RFC 3492 Punycode / IDNA `xn--` label codec.
+  - **`stdlib/math/bigint.k` & `stdlib/math/decimal.k`**: arbitrary-precision signed `BigInt` (`add`/`sub`/`mul`/`div_rem`/`pow_mod`/`gcd`) and exact base-10 financial `Decimal` (`parse`/`format`/`add`/`sub`/`mul`/`div_round` with `ROUND_HALF_UP` and Banker's `ROUND_HALF_EVEN`).
+  - **`stdlib/collections/union_find.k` & `stdlib/http/sse.k`**: Disjoint-Set Union (path halving + union by size) and W3C Server-Sent Events (SSE) incremental streaming parser & CR/LF-injection-safe encoder.
 
 ## v0.8.1 (2026-12-15)
 

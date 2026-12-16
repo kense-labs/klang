@@ -11,6 +11,7 @@
 - [collections.trie](#collectionstrie)
 - [collections.ringbuf](#collectionsringbuf)
 - [collections.graph](#collectionsgraph)
+- [collections.union_find](#collectionsunion_find)
 - [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
@@ -18,6 +19,8 @@
 - [mat](#mat)
 - [quat](#quat)
 - [math](#math)
+- [math.bigint](#mathbigint)
+- [math.decimal](#mathdecimal)
 - [stats](#stats)
 - [os](#os)
 - [path](#path)
@@ -55,6 +58,8 @@
 - [encoding.ulid](#encodingulid)
 - [encoding.base58](#encodingbase58)
 - [encoding.leb128](#encodingleb128)
+- [encoding.bech32](#encodingbech32)
+- [encoding.punycode](#encodingpunycode)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
@@ -64,6 +69,8 @@
 - [crypto.argon2](#cryptoargon2)
 - [crypto.x25519](#cryptox25519)
 - [crypto.hkdf](#cryptohkdf)
+- [crypto.scrypt](#cryptoscrypt)
+- [crypto.aes256](#cryptoaes256)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
@@ -71,6 +78,7 @@
 - [http.mime](#httpmime)
 - [http.router](#httprouter)
 - [http.cookie](#httpcookie)
+- [http.sse](#httpsse)
 - [compress.gzip](#compressgzip)
 - [compress.lz4](#compresslz4)
 - [archive.tar](#archivetar)
@@ -98,9 +106,9 @@
 
 </details>
 
-The standard library has ninety-three modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `collections.ringbuf`, `collections.graph`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `time.duration`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `encoding.base58`, `encoding.leb128`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `crypto.x25519`, `crypto.hkdf`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `text.case`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has one hundred and one modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `collections.ringbuf`, `collections.graph`, `collections.union_find`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.bigint`, `math.decimal`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `time.duration`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `encoding.base58`, `encoding.leb128`, `encoding.bech32`, `encoding.punycode`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `crypto.x25519`, `crypto.hkdf`, `crypto.scrypt`, `crypto.aes256`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `http.sse`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `text.case`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -4187,3 +4195,51 @@ Go-style and ISO-8601 duration parser and formatter (`import time.duration;`, na
 Acronym-aware identifier case converter (`import text.case;`, namespace `text_case`):
 
 - `to_snake`, `to_screaming_snake`, `to_kebab`, `to_camel`, `to_pascal`, and `to_title`.
+
+## crypto.scrypt
+
+RFC 7914 scrypt password-based memory-hard KDF (`import crypto.scrypt;`, namespace `scrypt`):
+
+- `derive(password, salt, n, r, p, dk_len, out)` (Salsa20/8 + BlockMix + ROMix + PBKDF2-HMAC-SHA256, verified against official RFC 7914 §12 vectors).
+
+## crypto.aes256
+
+FIPS 197 constant-time AES-256 block cipher and NIST SP 800-38D AES-256-GCM AEAD (`import crypto.aes256;`, namespace `aes256`):
+
+- `encrypt_block`, `gcm_seal(key32, nonce12, aad, pt, ct_out, tag16)`, and verify-before-decrypt `gcm_open(key32, nonce12, aad, ct, tag16, pt_out)`.
+
+## encoding.bech32
+
+BIP-173 Bech32 and BIP-350 Bech32m checksummed encoding (`import encoding.bech32;`, namespace `bech32`):
+
+- `convert_bits` (8<->5 bit group packing), `encode` (`SPEC_BECH32` / `SPEC_BECH32M`), and `decode` with strict case and polymod validation.
+
+## encoding.punycode
+
+RFC 3492 Punycode and IDNA `xn--` domain label codec (`import encoding.punycode;`, namespace `punycode`):
+
+- `encode`, `decode`, `to_ascii_label`, and `to_unicode_label` over strict UTF-8 (`text.unicode`).
+
+## math.bigint
+
+Arbitrary-precision signed integers (`import math.bigint;`, namespace `bigint`):
+
+- `from_u64` / `from_i64` / `from_dec` / `from_hex`, `to_dec` / `to_hex`, `cmp` / `eq`, `add`, `sub`, `mul`, `div_rem`, `pow_mod`, and `gcd`.
+
+## math.decimal
+
+Exact base-10 fixed-point financial `Decimal` (`import math.decimal;`, namespace `decimal`):
+
+- `from_i64`, `make`, `parse`, `format`, `normalize`, `rescale`, `cmp` / `eq`, overflow-checked `add` / `sub` / `mul`, and `div_round` with `ROUND_HALF_UP` and Banker's `ROUND_HALF_EVEN`.
+
+## collections.union_find
+
+Disjoint-Set Union with path halving and union by size (`import collections.union_find;`, namespace `union_find`):
+
+- `init`, `find`, `unite`, `connected`, `component_size`, `components`, and `len`.
+
+## http.sse
+
+W3C Server-Sent Events (EventSource) streaming parser and encoder (`import http.sse;`, namespace `sse`):
+
+- Incremental `Parser` (`feed`, `finish`, `event_count`, `event_type`, `event_data`, `event_id`, `event_retry`, `clear_events`) and CR/LF-injection-safe `format_event`.
