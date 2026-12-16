@@ -713,23 +713,12 @@
 
     var openKey = null;
     var closeTimer = null;
-    var islandTimer = null;
     var springs = [];
     var rafId = 0;
     var lastMs = 0;
 
     function clearCloseTimer() {
       if (closeTimer !== null) { clearTimeout(closeTimer); closeTimer = null; }
-    }
-
-    function pulseIsland() {
-      if (isReducedMotion()) return;
-      if (islandTimer !== null) clearTimeout(islandTimer);
-      cluster.setAttribute("data-island-press", "");
-      islandTimer = setTimeout(function () {
-        cluster.removeAttribute("data-island-press");
-        islandTimer = null;
-      }, 150);
     }
 
     function clearColHighlights(scope) {
@@ -816,7 +805,6 @@
       if (openKey === next) return;
       if (next) {
         closeShellMenus(false, window.__kCloseAccentEditor);
-        pulseIsland();
       }
       openKey = next;
       if (next) cluster.setAttribute("data-menu-active", "");
@@ -965,6 +953,10 @@
   var activeIntroCancel = null;
 
   function playProductIntro(forceReplay) {
+    return false;
+  }
+
+  function _unusedPlayProductIntro(forceReplay) {
     var hero = document.querySelector("[data-k-intro-hero]");
     var curtain = document.querySelector("[data-k-product-intro]");
     if (!hero || !curtain) return false;
@@ -3071,7 +3063,6 @@
     scrollActiveSidebar();
     syncAllPillBars(false);
     window.addEventListener("resize", function () { syncAllPillBars(false); }, { passive: true });
-    playProductIntro(false);
     initOptics();
   }
 

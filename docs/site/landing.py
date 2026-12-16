@@ -7,44 +7,7 @@ def _t(zh, zh_text, en_text):
 
 
 def _product_intro():
-    return """<div class="k-product-intro" data-k-product-intro data-intro-key="klang:product-intro:v1" hidden aria-hidden="true">
-  <div class="k-intro-backdrop"></div>
-  <div class="k-intro-word k-intro-word--top" data-k-intro-word data-intro-direction="right">KLANG</div>
-  <div class="k-intro-word k-intro-word--bottom" data-k-intro-word data-intro-direction="left">CORDIS</div>
-  <div class="k-intro-stage">
-    <svg class="k-intro-draft" viewBox="-120 -120 760 680" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
-      <g class="k-intro-guides">
-        <path d="M-40 72H560" data-k-trace pathLength="1"/>
-        <path d="M-40 220H560" data-k-trace pathLength="1"/>
-        <path d="M-40 368H560" data-k-trace pathLength="1"/>
-        <path d="M128 -40V480" data-k-trace pathLength="1"/>
-        <path d="M260 -40V480" data-k-trace pathLength="1"/>
-        <path d="M424 -40V480" data-k-trace pathLength="1"/>
-        <path d="M64 24L456 416" data-k-trace pathLength="1"/>
-        <circle cx="260" cy="220" r="204" data-k-trace pathLength="1"/>
-        <circle cx="162" cy="106" r="34" data-k-trace pathLength="1"/>
-        <circle cx="388" cy="334" r="34" data-k-trace pathLength="1"/>
-      </g>
-      <g class="k-intro-extrude-base">
-        <path d="M146 72H178A18 18 0 0 1 196 90V350A18 18 0 0 1 178 368H146A18 18 0 0 1 128 350V90A18 18 0 0 1 146 72Z"/>
-        <path d="M214 206L342 72H424L292 220H214Z"/>
-        <path d="M284 206L432 368H344L214 236V206Z"/>
-        <path d="M248 188L280 220L248 252L216 220Z"/>
-        <path d="M96 124H76V316H96"/>
-        <path d="M456 124H476V316H456"/>
-      </g>
-      <g class="k-intro-extrude-edges"></g>
-      <g class="k-intro-outline">
-        <path d="M146 72H178A18 18 0 0 1 196 90V350A18 18 0 0 1 178 368H146A18 18 0 0 1 128 350V90A18 18 0 0 1 146 72Z" data-k-trace pathLength="1"/>
-        <path d="M214 206L342 72H424L292 220H214Z" data-k-trace pathLength="1"/>
-        <path d="M284 206L432 368H344L214 236V206Z" data-k-trace pathLength="1"/>
-        <path d="M248 188L280 220L248 252L216 220Z" data-k-trace pathLength="1"/>
-        <path d="M96 124H76V316H96" data-k-trace pathLength="1"/>
-        <path d="M456 124H476V316H456" data-k-trace pathLength="1"/>
-      </g>
-    </svg>
-  </div>
-</div>"""
+    return ""
 
 
 def _reel(zh):
