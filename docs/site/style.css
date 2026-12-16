@@ -926,13 +926,16 @@ html[data-theme="dark"] .kense-mega-panel {
 .editor .apply:disabled { opacity: .45; cursor: not-allowed; }
 
 @media (max-width: 1020px) {
-  .topbar[data-kense-topbar] .company-nav-extra { display: none; }
+  .topbar[data-kense-topbar] .company-nav > .company-nav-extra { display: none; }
 }
 @media (max-width: 940px) {
   .kense-mega-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 860px) {
+  .topbar[data-kense-topbar] .company-nav > .company-nav-link { display: none; }
+}
 @media (max-width: 720px) {
-  .topbar .inner { gap: 0.75rem; }
+  .topbar .inner { gap: 0.65rem; }
   .topbar .cta span { display: none; }
   .topbar .cta { width: 2rem; justify-content: center; padding: 0; }
   .kense-mega-grid { grid-template-columns: minmax(0, 1fr); }
@@ -940,10 +943,21 @@ html[data-theme="dark"] .kense-mega-panel {
   .topbar[data-kense-topbar] .company-nav > .company-nav-link { padding: 0 8px; font-size: 0.75rem; }
 }
 @media (max-width: 480px) {
+  .topbar .inner, .topbar[data-kense-topbar] .inner { width: calc(100% - 1rem); gap: 0.4rem; }
+  .topbar .actions { gap: 0.25rem; }
+  .topbar[data-kense-topbar] .company-nav { padding: 2px 3px; }
+  .topbar[data-kense-topbar] .company-nav-trigger { padding: 0 7px; gap: 3px; }
+  html[lang="en"] .topbar .wordmark,
+  html[data-lang="en"] .topbar .wordmark,
+  html[lang="en"] .topbar .brand-product,
+  html[data-lang="en"] .topbar .brand-product { display: none; }
+  .controls { gap: 4px; }
+  .controls .accent-picker { display: none; }
   .controls [data-lang-label] { display: none; }
   .controls .lang-short { display: inline; }
-  .controls .lang-trigger { padding-inline: 6px; gap: 4px; min-width: 32px; }
+  .controls .lang-trigger { padding-inline: 7px; gap: 5px; min-width: 38px; white-space: nowrap; flex: none; }
 }
+html[data-layout="landing"] .mobile-nav-btn { display: none !important; }
 
 /* ---------- 3-Column KUI Docs Frame ---------- */
 .docs-frame {
@@ -2223,12 +2237,6 @@ footer.doc-footer a:hover {
 }
 
 /* ---------- Responsive Breakpoints ---------- */
-@media (max-width: 1040px) {
-  .company-nav {
-    display: none;
-  }
-}
-
 @media (max-width: 900px) {
   .mobile-nav-btn {
     display: inline-flex;
@@ -2958,15 +2966,20 @@ html[data-theme="dark"] .k-ticket--jit {
 
 .k-cmd-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   align-items: center;
   gap: 2px;
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-muted);
 }
+.k-cmd-tabs::-webkit-scrollbar { display: none; }
 
 .k-cmd-tab {
+  flex: none;
+  white-space: nowrap;
   height: 25px;
   padding: 0 0.65rem;
   border-radius: 6px;
@@ -4594,16 +4607,40 @@ html[data-layout="landing"] .k-spec-section {
 
 .k-cover--clean {
   min-height: clamp(32rem, 74svh, 44rem);
-  padding: 5.5rem 0 4.5rem;
+  padding: 5.5rem 1.25rem 4.5rem;
   gap: 2.2rem;
+  overflow-x: clip;
+}
+
+.k-landing-clean {
+  overflow-x: clip;
 }
 
 .k-cover--clean .k-hero-copy {
   margin-top: 0;
+  max-width: 100%;
 }
 
 .k-cover--clean .k-agent-row {
   margin: 0 auto;
+  max-width: 100%;
+}
+
+@media (max-width: 680px) {
+  .k-cover--clean {
+    min-height: auto;
+    padding: 3.25rem 1rem 3rem;
+    gap: 1.75rem;
+  }
+  .k-cover--clean h1,
+  html[data-lang="en"] .k-cover--clean h1 {
+    font-size: clamp(1.7rem, 6.8vw, 2.45rem);
+    line-height: 1.25;
+  }
+  .k-title-prefix {
+    white-space: normal;
+    text-wrap: balance;
+  }
 }
 
 .k-landing-clean .k-section {
@@ -4637,7 +4674,7 @@ html[data-layout="landing"] .k-spec-section {
 }
 
 .k-pillar-card h3 a {
-  color: var(--text);
+  color: var(--ink);
   text-decoration: none;
 }
 
