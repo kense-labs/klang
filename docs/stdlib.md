@@ -12,6 +12,8 @@
 - [collections.ringbuf](#collectionsringbuf)
 - [collections.graph](#collectionsgraph)
 - [collections.union_find](#collectionsunion_find)
+- [collections.hll](#collectionshll)
+- [collections.fenwick](#collectionsfenwick)
 - [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
@@ -21,6 +23,7 @@
 - [math](#math)
 - [math.bigint](#mathbigint)
 - [math.decimal](#mathdecimal)
+- [math.rational](#mathrational)
 - [stats](#stats)
 - [os](#os)
 - [path](#path)
@@ -60,6 +63,7 @@
 - [encoding.leb128](#encodingleb128)
 - [encoding.bech32](#encodingbech32)
 - [encoding.punycode](#encodingpunycode)
+- [encoding.html](#encodinghtml)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
@@ -71,6 +75,8 @@
 - [crypto.hkdf](#cryptohkdf)
 - [crypto.scrypt](#cryptoscrypt)
 - [crypto.aes256](#cryptoaes256)
+- [crypto.xchacha20](#cryptoxchacha20)
+- [crypto.sha3](#cryptosha3)
 - [jwt](#jwt)
 - [tls](#tls)
 - [http.client](#httpclient)
@@ -79,6 +85,7 @@
 - [http.router](#httprouter)
 - [http.cookie](#httpcookie)
 - [http.sse](#httpsse)
+- [http.headers](#httpheaders)
 - [compress.gzip](#compressgzip)
 - [compress.lz4](#compresslz4)
 - [archive.tar](#archivetar)
@@ -97,6 +104,7 @@
 - [text.shell](#textshell)
 - [text.table](#texttable)
 - [text.case](#textcase)
+- [text.fuzzy](#textfuzzy)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -106,9 +114,9 @@
 
 </details>
 
-The standard library has one hundred and one modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `collections.ringbuf`, `collections.graph`, `collections.union_find`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.bigint`, `math.decimal`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `time.duration`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `encoding.base58`, `encoding.leb128`, `encoding.bech32`, `encoding.punycode`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `crypto.x25519`, `crypto.hkdf`, `crypto.scrypt`, `crypto.aes256`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `http.sse`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `text.case`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library has one hundred and nine modules under `stdlib/`: `std`,
+`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `collections.ringbuf`, `collections.graph`, `collections.union_find`, `collections.hll`, `collections.fenwick`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.bigint`, `math.decimal`, `math.rational`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `time.duration`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
+`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `encoding.base58`, `encoding.leb128`, `encoding.bech32`, `encoding.punycode`, `encoding.html`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `crypto.x25519`, `crypto.hkdf`, `crypto.scrypt`, `crypto.aes256`, `crypto.xchacha20`, `crypto.sha3`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `http.sse`, `http.headers`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `text.case`, `text.fuzzy`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -4243,3 +4251,51 @@ Disjoint-Set Union with path halving and union by size (`import collections.unio
 W3C Server-Sent Events (EventSource) streaming parser and encoder (`import http.sse;`, namespace `sse`):
 
 - Incremental `Parser` (`feed`, `finish`, `event_count`, `event_type`, `event_data`, `event_id`, `event_retry`, `clear_events`) and CR/LF-injection-safe `format_event`.
+
+## crypto.xchacha20
+
+draft-irtf-cfrg-xchacha HChaCha20 and XChaCha20-Poly1305 192-bit-nonce AEAD (`import crypto.xchacha20;`, namespace `xchacha20`):
+
+- `hchacha20(key32, nonce16, out32)`, `seal(key32, nonce24, aad, pt, out)`, and constant-time verify-before-decrypt `open`.
+
+## crypto.sha3
+
+NIST FIPS 202 SHA3-256, SHA3-512, SHAKE128, and SHAKE256 (`import crypto.sha3;`, namespace `sha3`):
+
+- Streaming Keccak-f[1600] `State` (`init_sha3_256`, `init_sha3_512`, `init_shake128`, `init_shake256`, `update`, `squeeze`) and one-shot `sum256`, `sum512`, `shake128`, `shake256`.
+
+## encoding.html
+
+HTML5 entity escaping and unescaping (`import encoding.html;`, namespace `html`):
+
+- OWASP XSS-safe `escape` (`&`, `<`, `>`, `"`, `'`) and `unescape` (named entities, decimal `&#...;`, and hex `&#x...;` character references decoded to UTF-8).
+
+## http.headers
+
+RFC 9110 / RFC 7617 / RFC 6750 HTTP header codecs (`import http.headers;`, namespace `http_headers`):
+
+- `format_basic_auth` / `parse_basic_auth`, `parse_bearer_token`, `parse_range` / `format_content_range`, and q-value-aware `accepts_encoding`.
+
+## collections.hll
+
+HyperLogLog streaming cardinality estimator (`import collections.hll;`, namespace `hll`):
+
+- Fixed 1 KiB (1024-register) `HyperLogLog` with SipHash-2-4, Linear Counting small-range correction, `add`, `count`, `merge`, and `clear`.
+
+## collections.fenwick
+
+Binary Indexed Tree / Fenwick Tree (`import collections.fenwick;`, namespace `fenwick`):
+
+- O(log n) `init`, `add`, `prefix_sum`, `range_sum`, `get`, `set`, and order-statistic `lower_bound`.
+
+## text.fuzzy
+
+Subsequence fuzzy matcher and ranker (`import text.fuzzy;`, namespace `fuzzy`):
+
+- `match_positions` and `match_score` with consecutive-run, word-boundary, camelCase, and exact-case scoring.
+
+## math.rational
+
+Exact reduced rational arithmetic (`import math.rational;`, namespace `rational`):
+
+- Canonical GCD-reduced `Rat` (`make`, `from_i64`, `neg`, `abs`, `to_f64`, 128-bit overflow-free `cmp`/`eq`, overflow-checked `add`/`sub`/`mul`/`div`, `parse`, and `format`).

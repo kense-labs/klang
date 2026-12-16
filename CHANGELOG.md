@@ -11,7 +11,7 @@
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
   - Fixed macOS `test/debug_lines.py` cold-start `lldb --version` 15-second timeout flake by raising LLDB probe and batch execution timeouts to 90 seconds, enriched `k_msvc_rtc_report` in `src/k_main.c`, and scoped MSVC Debug `/RTC1` away from auto-generated `k_stage0_selfhost`/`k_selfhost` archives in `CMakeLists.txt` (preserving `/RTC1` on all hand-written C host targets) to eliminate Visual Studio 18 (MSVC 19.52) `/RTCs` false stack-guard aborts.
   - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+65 Modules, 101 Total, Zero C Dependencies)**:
+- **Industry Best-Practice Pure-K Standard Library Expansion (+73 Modules, 109 Total, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
@@ -59,6 +59,10 @@
   - **`stdlib/encoding/bech32.k` & `stdlib/encoding/punycode.k`**: BIP-173/BIP-350 Bech32 & Bech32m checksummed encoding (`convert_bits`, `encode`, `decode`) and RFC 3492 Punycode / IDNA `xn--` label codec.
   - **`stdlib/math/bigint.k` & `stdlib/math/decimal.k`**: arbitrary-precision signed `BigInt` (`add`/`sub`/`mul`/`div_rem`/`pow_mod`/`gcd`) and exact base-10 financial `Decimal` (`parse`/`format`/`add`/`sub`/`mul`/`div_round` with `ROUND_HALF_UP` and Banker's `ROUND_HALF_EVEN`).
   - **`stdlib/collections/union_find.k` & `stdlib/http/sse.k`**: Disjoint-Set Union (path halving + union by size) and W3C Server-Sent Events (SSE) incremental streaming parser & CR/LF-injection-safe encoder.
+  - **`stdlib/crypto/xchacha20.k` & `stdlib/crypto/sha3.k`**: draft-irtf-cfrg-xchacha HChaCha20 & XChaCha20-Poly1305 (192-bit nonce AEAD, verified against §2.2.1 & A.3.1 vectors) and NIST FIPS 202 SHA3-256/SHA3-512/SHAKE128/SHAKE256 Keccak-f[1600] streaming sponge.
+  - **`stdlib/encoding/html.k` & `stdlib/http/headers.k`**: HTML5 XSS-safe entity escaper/unescaper (named, decimal, hex -> UTF-8) and RFC 9110/7617/6750 HTTP Basic/Bearer auth, Byte `Range`/`Content-Range`, and q-value `Accept-Encoding` codecs.
+  - **`stdlib/collections/hll.k` & `stdlib/collections/fenwick.k`**: 1 KiB HyperLogLog streaming cardinality estimator (with Linear Counting & `merge`) and O(log n) Fenwick Tree (`prefix_sum`/`range_sum`/`lower_bound`).
+  - **`stdlib/text/fuzzy.k` & `stdlib/math/rational.k`**: boundary/camelCase-scored subsequence fuzzy matcher (`match_positions`/`match_score`) and exact GCD-reduced overflow-checked `Rat` rational arithmetic.
 
 ## v0.8.1 (2026-12-15)
 
