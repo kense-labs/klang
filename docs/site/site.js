@@ -2285,8 +2285,9 @@
     syncThemeDiagrams();
   }
 
-  // ---------- KUI Companion Guide Bot (#k-guide) — Spring-Damper + Card-Rim Perches ----------
+  // ---------- Companion Guide Bot disabled (clean uncluttered UI) ----------
   function initGuideBot() {
+    return;
     var guide = document.getElementById("k-guide");
     var shell = document.getElementById("k-guide-shell") || (guide && guide.querySelector(".k-guide-shell"));
     var trigger = document.getElementById("k-guide-trigger");

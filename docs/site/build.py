@@ -119,21 +119,14 @@ ZH_TO_EN["docs/zh/quickstart.html"] = "docs/tutorial.html"
 TOPNAV_ITEMS = [
     ("Overview", "概览", "index.html", "README.zh-CN.html",
      {"index.html", "README.zh-CN.html", "docs/architecture.html", "docs/zh/architecture.html", "docs/roadmap.html", "docs/zh/roadmap.html"}),
-    ("Docs", "文档", "docs/index.html", "docs/zh/index.html",
-     {"docs/index.html", "docs/zh/index.html", "docs/site/index.html", "docs/zh/site.html",
-      "docs/command_line.html", "docs/zh/command_line.html", "docs/packages.html", "docs/zh/packages.html",
-      "docs/editors.html", "docs/zh/editors.html", "docs/testing.html", "docs/zh/testing.html",
-      "vscode/index.html", "docs/zh/vscode.html", "test/k_in_k/index.html", "docs/zh/k_in_k.html"}),
+    ("Docs", "文档", "https://kense-labs.github.io/en/docs/klang/", "https://kense-labs.github.io/docs/klang/",
+     set()),
     ("Tutorial", "教程", "docs/tutorial.html", "docs/zh/tutorial.html",
      {"docs/tutorial.html", "docs/zh/tutorial.html", "docs/zh/quickstart.html",
       "docs/stdlib.html", "docs/zh/stdlib.html",
       "docs/K for C++ and Rust Programmers Translating Common Patterns.html", "docs/zh/cpp_rust_guide.html"}),
     ("Reference", "语言参考", "docs/reference.html", "docs/zh/reference.html",
      {"docs/reference.html", "docs/zh/reference.html", "docs/k_spec.html", "docs/zh/k_spec.html"}),
-    ("Diagrams", "架构图解", "docs/diagrams.html", "docs/zh/diagrams.html",
-     {"docs/diagrams.html", "docs/zh/diagrams.html", "docs/implementation.html", "docs/zh/implementation.html"}),
-    ("Samples", "示例", "samples/index.html", "docs/zh/samples.html",
-     {"samples/index.html", "docs/zh/samples.html"}),
     ("Benchmarks", "性能基准", "bench/summary.html", "docs/zh/bench/summary.html",
      {"bench/summary.html", "docs/zh/bench/summary.html", "bench/results.html", "docs/zh/bench/results.html",
       "bench/design.html", "docs/zh/bench/design.html"}),
@@ -719,10 +712,7 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         "<!--KUI_EXTRA_SCRIPTS-->",
         render_tutorial_gpui_script() if is_zh_tutorial else "",
     )
-    raw = raw.replace(
-        "<!--KUI_GUIDE_BOT-->",
-        "" if is_zh_tutorial else render_guide_bot(root, zh_mode, is_home=is_home),
-    )
+    raw = raw.replace("<!--KUI_GUIDE_BOT-->", "")
     raw = raw.replace("<!--KUI_HERO-->", "")
     raw = raw.replace("<!--KUI_DOC_HEAD-->", "" if is_home else render_doc_head(root, out_url, src_rel, groups))
     raw = raw.replace("<!--KUI_SPEC_OPEN-->", render_spec_open(zh_mode) if is_home else "")

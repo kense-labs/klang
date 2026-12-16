@@ -43,10 +43,18 @@ def silhouette_paths(kind):
         return '<path fill="currentColor" fill-opacity="0.46" fill-rule="evenodd" d="M12 11h40a6 6 0 0 1 6 6v24a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6V17a6 6 0 0 1 6-6Zm3 7v20h34V18H15Z"/><path fill="currentColor" fill-opacity="0.9" d="M21 23h9v10h-9Zm13 0h9v4h-9Zm0 6h9v4h-9ZM20 51h24l3 4H17Z"/>'
     if kind == "kui":
         return '<path fill="currentColor" fill-opacity="0.44" fill-rule="evenodd" d="M18 8h16a10 10 0 0 1 10 10v16a10 10 0 0 1-10 10H18A10 10 0 0 1 8 34V18A10 10 0 0 1 18 8Zm1 9a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V19a2 2 0 0 0-2-2H19Z"/><path fill="currentColor" fill-opacity="0.88" fill-rule="evenodd" d="M30 20h16a10 10 0 0 1 10 10v16a10 10 0 0 1-10 10H30a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10Zm1 9a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V31a2 2 0 0 0-2-2H31Z"/>'
+    if kind == "kfik":
+        return '<path fill="currentColor" fill-opacity="0.54" d="M9 17 24 9l4.2 6.8L17.5 22v20l10.7 6.2L24 55 9 47Z"/><path fill="currentColor" fill-opacity="0.9" d="M55 17 40 9l-4.2 6.8L46.5 22v20l-10.7 6.2L40 55l15-8Z"/><path fill="currentColor" d="m32 21 10.5 11L32 43 21.5 32Z"/>'
+    if kind == "krun":
+        return '<path fill="currentColor" fill-opacity="0.38" d="M9 14h14l16 18-16 18H9l16-18Z"/><path fill="currentColor" fill-opacity="0.68" d="M23 14h14l16 18-16 18H23l16-18Z"/><path fill="currentColor" fill-opacity="0.95" d="m38 20 18 12-18 12 6.5-12Z"/>'
     if kind == "kbox":
         return '<path fill="currentColor" fill-opacity="0.42" d="M32 6 54 18.8 44.2 24.5 32 17.4 19.8 24.5 10 18.8Z"/><path fill="currentColor" fill-opacity="0.68" d="M10 18.8 19.8 24.5v15L32 46.6V58L10 45.2Z"/><path fill="currentColor" fill-opacity="0.92" d="M54 18.8v26.4L32 58V46.6L44.2 39.5v-15Z"/><path fill="currentColor" d="m32 23.5 7.6 4.4v8.8L32 41.1l-7.6-4.4v-8.8Z"/>'
     if kind == "ksandbox":
         return '<path fill="currentColor" fill-opacity="0.52" d="M32 6C22 9.5 12 12 10 14.2V30c0 13.5 9.5 23.2 22 28V39.6c-5.2-1.3-8.6-5.7-8.6-11.1 0-5.8 3.7-10.1 8.6-11.1Z"/><path fill="currentColor" fill-opacity="0.9" d="M32 6c10 3.5 20 6 22 8.2V30c0 13.5-9.5 23.2-22 28V39.6c5.2-1.3 8.6-5.7 8.6-11.1 0-5.8-3.7-10.1-8.6-11.1Z"/><path fill="currentColor" d="m32 23 4.8 5.5L32 34l-4.8-5.5Z"/>'
+    if kind == "kfik":
+        return '<path fill="#6EE7B7" d="M9 17 24 9l4.2 6.8L17.5 22v10H9Z"/><path fill="#10B981" d="M9 32h8.5v10l10.7 6.2L24 55 9 47Z"/><path fill="#34D399" d="M55 17 40 9l-4.2 6.8L46.5 22v10H55Z"/><path fill="#047857" d="M55 32h-8.5v10l-10.7 6.2L40 55l15-8Z"/><path fill="#059669" d="m32 21 10.5 11L32 43 21.5 32Z"/><path fill="#A7F3D0" d="m32 21 10.5 11H21.5Z"/><path fill="#ECFDF5" d="m32 26.8 5.2 5.2-5.2 5.2-5.2-5.2Z"/>'
+    if kind == "krun":
+        return '<path fill="#FDA4AF" d="M8 14h14l16 18-16 18H8l16-18Z"/><path fill="#FB7185" d="M21 14h14.5l16 18-16 18H21l16-18Z"/><path fill="#E11D48" d="m35.5 18 20.5 14-20.5 14 7.5-14Z"/><path fill="#9F1239" d="m43 32 13 0-20.5 14Z"/>'
     if kind == "kwork":
         return '<path fill="currentColor" fill-opacity="0.52" fill-rule="evenodd" d="M16 9h32a6 6 0 0 1 6 6v22H10V15a6 6 0 0 1 6-6Zm4 9h11v4.5H20V18Zm0 8h20v4.5H20V26Z"/><path fill="currentColor" fill-opacity="0.9" d="M10 40h44l5 11.5A3.5 3.5 0 0 1 55.8 56H8.2A3.5 3.5 0 0 1 5 51.5Z"/>'
     if kind == "klang":
@@ -63,10 +71,18 @@ def detail_paths(kind):
         return '<rect x="7" y="10" width="50" height="36" rx="8" fill="#0F766E"/><path fill="#14B8A6" d="M15 10h34a8 8 0 0 1 8 8v5H7v-5a8 8 0 0 1 8-8Z"/><rect x="13" y="18" width="16" height="20" rx="3.5" fill="#CCFBF1"/><rect x="33" y="18" width="18" height="8.5" rx="2.5" fill="#5EEAD4"/><rect x="33" y="29.5" width="18" height="8.5" rx="2.5" fill="#99F6E4"/><path fill="#115E59" d="M24 46h16l4 7.5a2 2 0 0 1-1.8 2.9H21.8a2 2 0 0 1-1.8-2.9Z"/>'
     if kind == "kui":
         return '<path fill="#60A5FA" fill-rule="evenodd" d="M18 8h16a10 10 0 0 1 10 10v16a10 10 0 0 1-10 10H18A10 10 0 0 1 8 34V18A10 10 0 0 1 18 8Zm1 9a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V19a2 2 0 0 0-2-2H19Z"/><path fill="#2563EB" fill-rule="evenodd" d="M30 20h16a10 10 0 0 1 10 10v16a10 10 0 0 1-10 10H30a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10Zm1 9a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V31a2 2 0 0 0-2-2H31Z"/><path fill="#1E3A8A" d="M35 20h9v9h-9z" opacity="0.32"/><path fill="#93C5FD" d="M35 16h9v15h-9z"/><path fill="#1D4ED8" d="M20 35h9v9h-9z"/><path fill="#DBEAFE" d="m32 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>'
+    if kind == "kfik":
+        return '<path fill="currentColor" fill-opacity="0.54" d="M9 17 24 9l4.2 6.8L17.5 22v20l10.7 6.2L24 55 9 47Z"/><path fill="currentColor" fill-opacity="0.9" d="M55 17 40 9l-4.2 6.8L46.5 22v20l-10.7 6.2L40 55l15-8Z"/><path fill="currentColor" d="m32 21 10.5 11L32 43 21.5 32Z"/>'
+    if kind == "krun":
+        return '<path fill="currentColor" fill-opacity="0.38" d="M9 14h14l16 18-16 18H9l16-18Z"/><path fill="currentColor" fill-opacity="0.68" d="M23 14h14l16 18-16 18H23l16-18Z"/><path fill="currentColor" fill-opacity="0.95" d="m38 20 18 12-18 12 6.5-12Z"/>'
     if kind == "kbox":
         return '<path fill="#6EE7B7" d="M32 6 54 18.8 44.2 24.5 32 17.4 19.8 24.5 10 18.8Z"/><path fill="#10B981" d="M10 18.8 19.8 24.5v15L32 46.6V58L10 45.2Z"/><path fill="#047857" d="M54 18.8v26.4L32 58V46.6L44.2 39.5v-15Z"/><path fill="#A7F3D0" d="m32 22.8 8.2 4.7-8.2 4.7-8.2-4.7Z"/><path fill="#34D399" d="m23.8 27.5 8.2 4.7v9.4l-8.2-4.7Z"/><path fill="#059669" d="m40.2 27.5-8.2 4.7v9.4l8.2-4.7Z"/>'
     if kind == "ksandbox":
         return '<path fill="#38BDF8" d="M32 6C22 9.5 12 12 10 14.2V30c0 13.5 9.5 23.2 22 28V39.6c-5.2-1.3-8.6-5.7-8.6-11.1 0-5.8 3.7-10.1 8.6-11.1Z"/><path fill="#0284C7" d="M32 6c10 3.5 20 6 22 8.2V30c0 13.5-9.5 23.2-22 28V39.6c5.2-1.3 8.6-5.7 8.6-11.1 0-5.8-3.7-10.1-8.6-11.1Z"/><path fill="#BAE6FD" d="M32 6 47 11.4 32 17.4 17 11.4Z"/><path fill="#E0F2FE" d="m32 22.8 5.2 5.7-5.2 5.7-5.2-5.7Z"/><path fill="#0369A1" d="m32 22.8 5.2 5.7-5.2 5.7Z" opacity="0.45"/>'
+    if kind == "kfik":
+        return '<path fill="#6EE7B7" d="M9 17 24 9l4.2 6.8L17.5 22v10H9Z"/><path fill="#10B981" d="M9 32h8.5v10l10.7 6.2L24 55 9 47Z"/><path fill="#34D399" d="M55 17 40 9l-4.2 6.8L46.5 22v10H55Z"/><path fill="#047857" d="M55 32h-8.5v10l-10.7 6.2L40 55l15-8Z"/><path fill="#059669" d="m32 21 10.5 11L32 43 21.5 32Z"/><path fill="#A7F3D0" d="m32 21 10.5 11H21.5Z"/><path fill="#ECFDF5" d="m32 26.8 5.2 5.2-5.2 5.2-5.2-5.2Z"/>'
+    if kind == "krun":
+        return '<path fill="#FDA4AF" d="M8 14h14l16 18-16 18H8l16-18Z"/><path fill="#FB7185" d="M21 14h14.5l16 18-16 18H21l16-18Z"/><path fill="#E11D48" d="m35.5 18 20.5 14-20.5 14 7.5-14Z"/><path fill="#9F1239" d="m43 32 13 0-20.5 14Z"/>'
     if kind == "kwork":
         return '<path fill="#FBBF24" d="M16 9h32a6 6 0 0 1 6 6v23H10V15a6 6 0 0 1 6-6Z"/><path fill="#FDE68A" d="M16 9h32a6 6 0 0 1 6 6v5H10v-5a6 6 0 0 1 6-6Z"/><path fill="#B45309" d="M10 36h44v4H10Z"/><path fill="#D97706" d="M10 39h44l5.2 11.8A3.4 3.4 0 0 1 56 55.6H8a3.4 3.4 0 0 1-3.2-4.8Z"/><path fill="#78350F" d="m19 20 6.5 5-6.5 5v-3.4l3.2-1.6-3.2-1.6Zm9.5 6.8h15v3.4h-15Z"/><rect x="24" y="45.5" width="16" height="4" rx="2" fill="#FEF3C7"/>'
     if kind == "klang":
@@ -103,11 +119,9 @@ def render_mega_menus(root, zh):
     en_org = "https://kense-labs.github.io/en"
     klang_zh = f"{root}README.zh-CN.html"
     klang_en = f"{root}index.html"
-    tut_zh = f"{root}docs/zh/tutorial.html"
-    tut_en = f"{root}docs/tutorial.html"
 
-    kui_desc_zh = f"{COMPONENT_COUNT} 个桌面与 Web 共用源码的 Rust + GPUI 组件"
-    kui_desc_en = f"{COMPONENT_COUNT} Rust + GPUI controls shared by desktop and web"
+    kui_desc_zh = f"{COMPONENT_COUNT} 个桌面与 Web 共用源码的纯 K 语言跨端 UI 组件"
+    kui_desc_en = f"{COMPONENT_COUNT} pure K GPU-native controls shared by desktop and web"
     comp_zh = f"实时组件画廊（{COMPONENT_COUNT} 个）"
     comp_en = f"Component gallery ({COMPONENT_COUNT})"
 
@@ -118,12 +132,13 @@ def render_mega_menus(root, zh):
         desc_html = _bi_span(zh, zh_d, en_d, "kense-mega-desc")
         return _bi_a(zh, zh_href, en_href, f'{mega_logo(logo_kind)}<div class="kense-mega-copy">{title_html}{desc_html}</div>', cls, extra)
 
-    def sub_item(zh_href, en_href, zh_t, en_t):
-        return _bi_a(zh, zh_href, en_href, _bi_span(zh, zh_t, en_t, "kense-mega-title"), "kense-mega-item kense-mega-item--sub", "data-mega-entry")
+    def sub_item(zh_href, en_href, zh_t, en_t, target_blank=False):
+        extra = 'target="_blank" rel="noreferrer" data-mega-entry' if target_blank else "data-mega-entry"
+        return _bi_a(zh, zh_href, en_href, _bi_span(zh, zh_t, en_t, "kense-mega-title"), "kense-mega-item kense-mega-item--sub", extra)
 
     prod_overview = _bi_a(
         zh, f"{zh_org}/#products", f"{en_org}/#products",
-        _bi_span(zh, "查看 KStack、KStudio、KWork、KUI 与 K 语言五款核心产品", "Browse KStack, KStudio, KWork, KUI, and K") + '<span aria-hidden="true">→</span>',
+        _bi_span(zh, "查看 KStack、Kfik、KStudio、KWork、KRun、KUI 与 K 语言七款核心产品", "Browse KStack, Kfik, KStudio, KWork, KRun, KUI, and K") + '<span aria-hidden="true">→</span>',
         "kense-mega-overview"
     )
     dev_overview = _bi_a(
@@ -140,42 +155,49 @@ def render_mega_menus(root, zh):
       <div class="kense-mega-list">
         {item("kstack", f"{zh_org}/#products-kstack", f"{en_org}/#products-kstack", "KStack", "KStack", "40 MB 异构 GPU 算力池调度与一键模型推理服务", "40 MB heterogeneous GPU scheduler & /v1 model serving", has_sub=True)}
         <div class="kense-mega-sub">
-          {sub_item(f"{zh_org}/docs/#kstack", f"{en_org}/docs/#kstack", "架构说明与支持范围", "Product overview & specs")}
-          {sub_item(f"{zh_org}/#experience", f"{en_org}/#experience", "在线体验选卡调度面板", "Try live placement panel")}
+          {sub_item(f"{zh_org}/docs/kstack/", f"{en_org}/docs/kstack/", "KStack 完整文档与 MaaS 接入", "KStack documentation & MaaS API")}
         </div>
-        {item("klang", klang_zh, klang_en, "K 语言", "K Language", "编译期生命周期检查与数据栈内存安全的系统编程语言", "Memory-safe systems language with C, WASI & TinyCC targets", has_sub=True)}
+        {item("kfik", f"{zh_org}/#products-kfik", f"{en_org}/#products-kfik", "Kfik", "Kfik", "Kense OS 公共流量与 AI 网关，支持 mTLS 与多协议路由", "Public traffic & AI gateway with mTLS and MCP routing", has_sub=True)}
         <div class="kense-mega-sub">
-          {sub_item(tut_zh, tut_en, "语法教程、规范与性能基准", "Tutorial, spec & benchmarks")}
-          {sub_item(f"{zh_org}/#experience-klang", f"{en_org}/#experience-klang", "在线体验编译验证面板", "Try live compiler panel")}
+          {sub_item(f"{zh_org}/docs/kfik/", f"{en_org}/docs/kfik/", "Kfik 网关文档、ACL 与审计见证", "Kfik docs, ACL & witness guide")}
+        </div>
+        {item("klang", klang_zh, klang_en, "K 语言", "K Language", "100% K 自举、全仓零 C++ 的内存安全系统编程语言", "100% self-hosted (0 C++) memory-safe systems language", has_sub=True)}
+        <div class="kense-mega-sub">
+          {sub_item(f"{zh_org}/docs/klang/", f"{en_org}/docs/klang/", "K 语言文档", "K Language docs")}
         </div>
       </div>
-      <p class="kense-mega-label" data-en="Compute &amp; Systems" data-zh="算力与系统">{_tr(zh, "算力与系统", "Compute & Systems")}</p>
+      <p class="kense-mega-label" data-en="Compute, Gateway &amp; K" data-zh="算力、网关与语言">{_tr(zh, "算力、网关与语言", "Compute, Gateway & K")}</p>
     </div>
     <div class="kense-mega-col" data-mega-col>
       <div class="kense-mega-highlight" aria-hidden="true"></div>
       <div class="kense-mega-list">
-        {item("kstudio", f"{zh_org}/#products-kstudio", f"{en_org}/#products-kstudio", "KStudio", "KStudio", "在一个窗口里连上名下所有机器、终端与 18 种编程 Agent", "One native GPUI app for all your machines & agents", has_sub=True)}
+        {item("kstudio", f"{zh_org}/#products-kstudio", f"{en_org}/#products-kstudio", "KStudio", "KStudio", "原生桌面代码编辑器与 K 语言 IDE", "Native GPUI desktop code editor & K Language IDE", has_sub=True)}
         <div class="kense-mega-sub">
-          {sub_item(f"{zh_org}/docs/#kstudio", f"{en_org}/docs/#kstudio", "多机连接与后台常驻说明", "Multi-machine workflow")}
+          {sub_item(f"{zh_org}/docs/kstudio/", f"{en_org}/docs/kstudio/", "KStudio 完整文档、快捷键与下载", "KStudio docs, IDEA keys & releases")}
         </div>
-        {item("kwork", f"{zh_org}/kwork/", f"{en_org}/kwork/", "KWork", "KWork", "面向编程智能体的原生桌面工作台，集成 Git Diff、离线语音与 Office", "Native Rust + GPUI desktop for coding agents, Git diffs & Office", has_sub=True)}
+        {item("kwork", f"{zh_org}/kwork/", f"{en_org}/kwork/", "KWork", "KWork", "面向编程智能体的原生桌面工作台，集成 Git Diff、离线语音与 Office", "Native desktop for coding agents, Git diffs & Office", has_sub=True)}
         <div class="kense-mega-sub">
-          {sub_item(f"{zh_org}/kwork/download/", f"{en_org}/kwork/download/", "下载 macOS / Windows / Linux 客户端", "Download for macOS, Windows & Linux")}
-          {sub_item(f"{zh_org}/kwork/#live", f"{en_org}/kwork/#live", "在线体验实时 GPUI 工作台", "Try live GPUI workbench")}
+          {sub_item(f"{zh_org}/docs/kwork/", f"{en_org}/docs/kwork/", "KWork 与 Kar 文档", "KWork & Kar docs")}
+          {sub_item(f"{zh_org}/kwork/download/", f"{en_org}/kwork/download/", "下载 macOS 客户端与 Kar CLI", "Download for macOS & Kar CLI")}
         </div>
       </div>
-      <p class="kense-mega-label" data-en="Machines &amp; Desktop" data-zh="机器与工作台">{_tr(zh, "机器与工作台", "Machines & Desktop")}</p>
+      <p class="kense-mega-label" data-en="IDE &amp; Agent Desktop" data-zh="编辑器与工作台">{_tr(zh, "编辑器与工作台", "IDE & Agent Desktop")}</p>
     </div>
     <div class="kense-mega-col" data-mega-col>
       <div class="kense-mega-highlight" aria-hidden="true"></div>
       <div class="kense-mega-list">
+        {item("krun", f"{zh_org}/#products-krun", f"{en_org}/#products-krun", "KRun", "KRun", "跨平台硬件隔离 Linux 微虚拟机沙箱（1.0–1.3 ms 暖池）", "Hardware-isolated Linux microVM sandbox (WHP / HVF / KVM)", has_sub=True)}
+        <div class="kense-mega-sub">
+          {sub_item(f"{zh_org}/docs/krun/", f"{en_org}/docs/krun/", "KRun 完整文档、基准与 E2B 接入", "KRun docs, benchmarks & E2B")}
+          {sub_item("https://github.com/kense-labs/krun/releases", "https://github.com/kense-labs/krun/releases", "GitHub 与发行版 ↗", "GitHub & releases ↗", target_blank=True)}
+        </div>
         {item("kui", f"{zh_org}/kui/", f"{en_org}/kui/", "KUI", "KUI", kui_desc_zh, kui_desc_en, has_sub=True)}
         <div class="kense-mega-sub">
+          {sub_item(f"{zh_org}/docs/kui/", f"{en_org}/docs/kui/", "KUI 与 KGPUI 架构文档", "KUI & KGPUI docs")}
           {sub_item(f"{zh_org}/kui/components/button/", f"{en_org}/kui/components/button/", comp_zh, comp_en)}
-          {sub_item(f"{zh_org}/kui/ai/", f"{en_org}/kui/ai/", "kui CLI 与编程 Agent 接入", "CLI & coding-agent guide")}
         </div>
       </div>
-      <p class="kense-mega-label" data-en="UI System" data-zh="跨端界面">{_tr(zh, "跨端界面", "UI System")}</p>
+      <p class="kense-mega-label" data-en="Sandbox &amp; UI" data-zh="沙箱与界面">{_tr(zh, "沙箱与界面", "Sandbox & UI")}</p>
     </div>
   </div>
 </div>
@@ -185,17 +207,17 @@ def render_mega_menus(root, zh):
     <div class="kense-mega-col" data-mega-col>
       <div class="kense-mega-highlight" aria-hidden="true"></div>
       <div class="kense-mega-list">
-        {item("docs", f"{zh_org}/docs/", f"{en_org}/docs/", "产品文档总览", "Product Documentation", "K 语言、KStack、KStudio、KWork 与 KUI 功能说明", "Guides for K, KStack, KStudio, KWork, and KUI")}
-        {item("klang", tut_zh, tut_en, "K 语言教程与参考", "K Language Docs", "语法教程、生命周期规范、Cordis 微内核与 WASI 构建", "Tutorial, language spec, Cordis microkernel & WASI guides")}
-        {item("kstack", f"{zh_org}/#architecture", f"{en_org}/#architecture", "五款产品怎么配合", "How Products Fit Together", "桌面端、模型算力池、K 语言与底层运行环境的配合方式", "How desktop tools, KStack, K, and runtimes connect")}
+        {item("docs", f"{zh_org}/docs/", f"{en_org}/docs/", "产品文档总览", "Product Documentation Hub", "七款核心产品的独立技术文档与架构参考", "Full guides for all 7 Kense products")}
+        {item("klang", f"{zh_org}/docs/klang/", f"{en_org}/docs/klang/", "K 语言文档与工具链", "K Language Docs", "数据栈生命周期、k.kcl、多目标后端与 k 命令参考", "Data stacks, k.kcl, C/WASI/Native backends & k CLI")}
+        {item("kstack", f"{zh_org}/docs/kstack/", f"{en_org}/docs/kstack/", "KStack 算力调度与 MaaS 文档", "KStack GPU & MaaS Docs", "异构 GPU 池、mTLS MaaS、Files/Batches 与灰度回滚", "Heterogeneous GPU pooling, /v1 Files/Batches & canary rollout")}
       </div>
       <p class="kense-mega-label" data-en="Documentation" data-zh="文档与架构">{_tr(zh, "文档与架构", "Documentation")}</p>
     </div>
     <div class="kense-mega-col" data-mega-col>
       <div class="kense-mega-highlight" aria-hidden="true"></div>
       <div class="kense-mega-list">
-        {item("kui", f"{zh_org}/kui/docs/installation/", f"{en_org}/kui/docs/installation/", "KUI 安装与 CLI", "KUI Setup & CLI", "按 Cargo 依赖引入或用 kui add 拷贝组件源码", "Add the crate or copy component source with kui add")}
-        {item("cli", f"{zh_org}/kui/components/button/", f"{en_org}/kui/components/button/", comp_zh, comp_en, "直接在浏览器里点按预览并查看 Rust 源码", "Live GPUI WebAssembly previews and Rust source")}
+        {item("kui", f"{zh_org}/docs/kui/", f"{en_org}/docs/kui/", "KUI 与 KGPUI 文档", "KUI & KGPUI Docs", "纯 K 跨端架构、延迟浮层原语与 kui add 拷贝源码", "Pure-K component architecture, overlays & kui CLI")}
+        {item("cli", f"{zh_org}/kui/components/button/", f"{en_org}/kui/components/button/", comp_zh, comp_en, "直接在浏览器里点按预览并查看 K 源码", "Live KUI interactive previews and K source")}
         {item("docs", f"{zh_org}/llms.txt", f"{zh_org}/llms.txt", "llms.txt", "llms.txt", "供编程工具直接读取的纯文本组件目录", "Plain-text component index for LLM tools")}
       </div>
       <p class="kense-mega-label" data-en="UI &amp; Tooling" data-zh="组件与工具">{_tr(zh, "组件与工具", "UI & Tooling")}</p>
@@ -203,11 +225,11 @@ def render_mega_menus(root, zh):
     <div class="kense-mega-col" data-mega-col>
       <div class="kense-mega-highlight" aria-hidden="true"></div>
       <div class="kense-mega-list">
-        {item("kbox", f"{zh_org}/docs/#middleware", f"{en_org}/docs/#middleware", "KBox", "KBox", "容器与轻量 MicroVM 运行时中间件（含 KRun 桥接）", "Container and libkrun MicroVM runtime middleware")}
-        {item("ksandbox", f"{zh_org}/docs/#middleware", f"{en_org}/docs/#middleware", "KSandbox", "KSandbox", "限制工具子进程文件与网络边界的轻量沙箱中间件", "OS-level process sandbox for tool subprocesses")}
-        {item("klang", "https://github.com/kense-labs/klang", "https://github.com/kense-labs/klang", "klang GitHub", "klang GitHub", "k 编译器、k lsp 语言服务器与基准测试源码", "k compiler, k lsp, Cordis & benchmark suite source", target_blank=True)}
+        {item("krun", f"{zh_org}/docs/krun/", f"{en_org}/docs/krun/", "KRun 微虚拟机文档", "KRun MicroVM Docs", "四端真实硬件基准、E2B 兼容层与 10 TLA+ / 33 Kani 验证", "WHP/HVF/KVM benchmarks, E2B drop-in & 10 TLA+ / 33 Kani")}
+        {item("kfik", f"{zh_org}/docs/kfik/", f"{en_org}/docs/kfik/", "Kfik 网关文档", "Kfik Gateway Docs", "ACL 路由、Kense Key、MCP/A2A、审计见证与隔离恢复", "ACL routing, Kense Keys, MCP/A2A, witness & age recovery")}
+        {item("kstudio", f"{zh_org}/docs/kstudio/", f"{en_org}/docs/kstudio/", "KStudio 编辑器文档", "KStudio & KWork Docs", "k lsp 自动发现、KCL 智能感知、IDEA 快捷键与验证门禁", "k lsp, KCL IntelliSense, IDEA shortcuts & quality gates")}
       </div>
-      <p class="kense-mega-label" data-en="Runtime &amp; Source" data-zh="中间件与源码">{_tr(zh, "中间件与源码", "Runtime & Source")}</p>
+      <p class="kense-mega-label" data-en="Platform &amp; IDE Docs" data-zh="平台与工具文档">{_tr(zh, "平台与工具文档", "Platform & IDE Docs")}</p>
     </div>
   </div>
 </div>"""
@@ -242,12 +264,14 @@ def render_topnav_island(root, out_url, zh_mode, topnav_items):
         elif en_lbl == "Docs" and out_url in ("docs/architecture.html", "docs/zh/architecture.html", "docs/roadmap.html", "docs/zh/roadmap.html"):
             is_cur = True
         cur_attr = ' aria-current="page"' if is_cur else ""
-        extra_cls = " company-nav-extra" if en_lbl in ("Diagrams", "Samples", "Benchmarks") else ""
-        href = zh_tgt if zh_mode else en_tgt
+        extra_cls = " company-nav-extra" if en_lbl in ("Benchmarks",) else ""
+        en_href = en_tgt if en_tgt.startswith("https://") else f"{root}{en_tgt}"
+        zh_href = zh_tgt if zh_tgt.startswith("https://") else f"{root}{zh_tgt}"
+        href = zh_href if zh_mode else en_href
         txt = zh_lbl if zh_mode else en_lbl
         links.append(
-            f'<a class="company-nav-link{extra_cls}" href="{root}{href}" '
-            f'data-en-href="{root}{en_tgt}" data-zh-href="{root}{zh_tgt}" '
+            f'<a class="company-nav-link{extra_cls}" href="{href}" '
+            f'data-en-href="{en_href}" data-zh-href="{zh_href}" '
             f'data-en="{html.escape(en_lbl)}" data-zh="{html.escape(zh_lbl)}"{cur_attr}>{html.escape(txt)}</a>'
         )
 

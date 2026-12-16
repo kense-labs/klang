@@ -4582,3 +4582,74 @@ html[data-theme="dark"] .k-atlas-frame {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- Clean uncluttered K Language landing overrides & bot removal --- */
+.k-guide,
+.k-guide-trail,
+.kense-guide-bot,
+.guide-bot,
+html[data-layout="landing"] .k-spec-section {
+  display: none !important;
+}
+
+.k-cover--clean {
+  min-height: clamp(32rem, 74svh, 44rem);
+  padding: 5.5rem 0 4.5rem;
+  gap: 2.2rem;
+}
+
+.k-cover--clean .k-hero-copy {
+  margin-top: 0;
+}
+
+.k-cover--clean .k-agent-row {
+  margin: 0 auto;
+}
+
+.k-landing-clean .k-section {
+  padding-block: 4.5rem;
+}
+
+.k-clean-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-top: 2rem;
+}
+
+.k-pillar-card {
+  padding: 1.5rem 1.6rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color 180ms ease;
+}
+
+.k-pillar-card:hover {
+  border-color: var(--border-strong, var(--border));
+}
+
+.k-pillar-card h3 {
+  margin: 0 0 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.k-pillar-card h3 a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.k-pillar-card p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 860px) {
+  .k-clean-pillars {
+    grid-template-columns: 1fr;
+  }
+}
