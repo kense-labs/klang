@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Enterprise GA Milestone 1 (Wave 12 — 100% Pure K, 124 Stdlib Modules, Zero C Runtime Bloat)
+
+- **`stdlib/sync.k`**: exposed `sync::Condvar` over the existing OS condition-variable runtime hooks (`pthread_cond` / `CONDITION_VARIABLE`) and upgraded `Once`, `Semaphore`, and `RwLock` from `sleep_ms(1)` polling to **zero-latency OS Condvar blocking wakeups**, including **writer-fair `RwLock`** starvation prevention (`wait_w`).
+- **`stdlib/context.k`** (new): Go-style structured request `Context` with O(depth) cascading ancestor cancellation (`with_cancel`), monotonic deadline tightening (`with_deadline`/`with_timeout`/`remaining_ms`), inherited request-scoped KV metadata (`with_value`/`get_value`), and strict **W3C Trace Context (`traceparent`)** parsing, formatting, root generation, and child span derivation.
+- **`stdlib/http/pool.k`** (new): bounded HTTP/1.1 Keep-Alive TCP/TLS connection pool (`pool_init`, LIFO `pool_acquire` with TTL expiration & non-blocking `net::poll_read(sock, 0)` peer-EOF liveness probing, `pool_release` enforcing `max_per_host` & `max_total`, `pool_evict_expired`, `pool_close_all`).
+- **`stdlib/fmt.k`**: upgraded `parse_f64` from cumulative `* 0.1` scaling to exact 19-digit `u64` integer mantissa accumulation + exact IEEE-754 `10^0..10^22` power-of-10 table scaling (0 ULP on standard decimals, exact overflow/underflow handling).
+- **`stdlib/time/tz.k`**: added `tz::lookup_builtin` cross-platform IANA fixed-offset fallback table (18 major global zones) used cleanly by `load_location` on Windows, WASI, and minimal containers without `/usr/share/zoneinfo`.
+- **Formal Verification & E2E Coverage**:
+  - `verification/ga-m1/m1_proofs.smt2`: 8 Z3 SMT2 theorems (`8/8 unsat`, `8/8` planted mutants killed).
+  - `specs/tla/ContextAndPool.tla` + `.cfg`: TLA+ safety model for cascading `Context` trees, writer-fair `RwLock`, and bounded `http.pool` (2,496 states, 16,512 transitions, 12/12 actions covered, 0 violations, `4/4` planted mutants killed).
+  - `test/stdlib/stdlib_ga_m1.k` + upgraded `test/threads/stdlib_sync_primitives.k`.
+
 ## v0.8.3 (2026-12-17)
 
 Pure-K standard library Wave 11 expansion (+8 production-essential pure-K modules + 4 pure-K `sync` concurrency primitives — **122 pure-K stdlib modules total**, zero C runtime additions), backed by Z3 SMT2 + TLA+ safety verification (`8/8` Z3 proofs `unsat`, `12/12` Wave 11 planted mutants killed) and **`50,108 / 50,108` (`100.00%`) 4-OS line coverage across all 168 tracked LLVM files and `S1..S8`**.

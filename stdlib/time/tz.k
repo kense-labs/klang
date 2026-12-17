@@ -159,8 +159,30 @@ fn parse_tzif(name: const u8[:], data: const u8[:], out: Location&) -> bool {
     return true;
 }
 
+// Built-in fixed-offset IANA zone fallback table for Windows, WASI, and minimal containers
+// that do not ship `/usr/share/zoneinfo`.
+fn lookup_builtin(name: const u8[:], out: Location&) -> bool {
+    if name == "Etc/UTC" || name == "Etc/GMT" { fixed_zone("UTC", 0, out); return true; }
+    if name == "Asia/Shanghai" || name == "Asia/Chongqing" || name == "Asia/Taipei" {
+        fixed_zone("CST", 8 * 3600, out); return true;
+    }
+    if name == "Asia/Hong_Kong" { fixed_zone("HKT", 8 * 3600, out); return true; }
+    if name == "Asia/Singapore" { fixed_zone("SGT", 8 * 3600, out); return true; }
+    if name == "Asia/Tokyo" { fixed_zone("JST", 9 * 3600, out); return true; }
+    if name == "Asia/Seoul" { fixed_zone("KST", 9 * 3600, out); return true; }
+    if name == "Asia/Kolkata" { fixed_zone("IST", 5 * 3600 + 1800, out); return true; }
+    if name == "Asia/Dubai" { fixed_zone("GST", 4 * 3600, out); return true; }
+    if name == "Asia/Bangkok" || name == "Asia/Jakarta" { fixed_zone("ICT", 7 * 3600, out); return true; }
+    if name == "Europe/Moscow" { fixed_zone("MSK", 3 * 3600, out); return true; }
+    if name == "Africa/Johannesburg" { fixed_zone("SAST", 2 * 3600, out); return true; }
+    if name == "America/Sao_Paulo" { fixed_zone("BRT", -3 * 3600, out); return true; }
+    if name == "Pacific/Honolulu" { fixed_zone("HST", -10 * 3600, out); return true; }
+    return false;
+}
+
 // Load a timezone by IANA name (`UTC`, `Asia/Shanghai`, `America/New_York`) or fixed offset (`UTC+08:00`).
-// Searches standard POSIX zoneinfo roots (`/usr/share/zoneinfo`, `/var/db/timezone/zoneinfo`).
+// Searches standard POSIX zoneinfo roots (`/usr/share/zoneinfo`, `/var/db/timezone/zoneinfo`)
+// and falls back to `lookup_builtin` on platforms without zoneinfo files (Windows / WASI).
 fn load_location(name: const u8[:], out: Location&) -> bool {
     if name.len == 0 { return false; }
     if parse_fixed_offset(name, out) { return true; }
@@ -178,7 +200,8 @@ fn load_location(name: const u8[:], out: Location&) -> bool {
     fp.clear();
     fp.append("/var/db/timezone/zoneinfo/");
     fp.append(name);
-    return os::read_file(fp[..], raw) && parse_tzif(name, raw[..], out);
+    if os::read_file(fp[..], raw) && parse_tzif(name, raw[..], out) { return true; }
+    return lookup_builtin(name, out);
 }
 
 // Binary search active ZoneType index at `unix_sec` (returns 0 if empty/before first transition).

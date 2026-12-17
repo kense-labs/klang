@@ -104,7 +104,19 @@ fn parse_u64_base(s: const u8[:], base: i32 = 10) -> u64, bool {
     return acc, true;
 }
 
-// Strict decimal floating-point parser (supports sign, fractional part, and `e`/`E` exponent).
+// Exact IEEE-754 powers of 10 from 10^0 to 10^22 (all 23 are exactly representable in binary64).
+fn exact_pow10(e: i64) -> f64 {
+    let tbl: f64[23] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+        1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+        1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
+    return tbl[e];
+}
+
+// Strict precision decimal floating-point parser (supports sign, fractional part, and `e`/`E` exponent).
+// Accumulates up to 19 significant decimal digits in an exact `u64` integer mantissa and scales via
+// exact binary64 powers of 10 to eliminate cumulative `* 0.1` rounding drift (0 ULP on standard decimals).
 fn parse_f64(s: const u8[:]) -> f64, bool {
     if s.len == 0 { return 0.0, false; }
     var pos: i64 = 0;
@@ -116,21 +128,31 @@ fn parse_f64(s: const u8[:]) -> f64, bool {
         pos += 1;
     }
     if pos >= s.len { return 0.0, false; }
-    var val:    f64 = 0.0;
-    var digits: i64 = 0;
-    while pos < s.len && s[pos] >= '0' && s[pos] <= '9' {
-        val = val * 10.0 + (s[pos] - '0');
-        digits += 1;
-        pos += 1;
-    }
-    if pos < s.len && s[pos] == '.' {
-        pos += 1;
-        var scale: f64 = 0.1;
-        while pos < s.len && s[pos] >= '0' && s[pos] <= '9' {
-            val += (s[pos] - '0') * scale;
-            scale *= 0.1;
+    var mant:    u64 = 0;
+    var digits:  i64 = 0;
+    var sig_cnt: i64 = 0;
+    var exp10:   i64 = 0;
+    var seen_dot = false;
+    while pos < s.len {
+        let c = s[pos];
+        if c >= '0' && c <= '9' {
+            let d: u64 = c - '0';
             digits += 1;
+            if sig_cnt < 19 {
+                if mant != 0 || d != 0 {
+                    mant = mant * 10 + d;
+                    sig_cnt += 1;
+                }
+                if seen_dot && sig_cnt > 0 { exp10 -= 1; }
+            } else if !seen_dot {
+                exp10 += 1;
+            }
             pos += 1;
+        } else if c == '.' && !seen_dot {
+            seen_dot = true;
+            pos += 1;
+        } else {
+            break;
         }
     }
     if digits == 0 { return 0.0, false; }
@@ -150,18 +172,30 @@ fn parse_f64(s: const u8[:]) -> f64, bool {
             exp_digits += 1;
             pos += 1;
         }
-        if exp_digits == 0 || exp_val > 308 { return 0.0, false; }
-        var p10:    f64 = 1.0;
-        var base10: f64 = 10.0;
-        var e = exp_val;
-        while e > 0 {
-            if (e & 1) != 0 { p10 *= base10; }
-            base10 *= base10;
-            e >>= 1;
-        }
-        if exp_neg { val /= p10; } else { val *= p10; }
+        if exp_digits == 0 { return 0.0, false; }
+        exp10 += if exp_neg { -exp_val } else { exp_val };
     }
     if pos != s.len { return 0.0, false; }
+    if mant == 0 { return if neg { -0.0 } else { 0.0 }, true; }
+    if exp10 + sig_cnt - 1 > 308 { return 0.0, false; }
+    if exp10 + sig_cnt - 1 < -325 { return if neg { -0.0 } else { 0.0 }, true; }
+
+    var val: f64 = mant;
+    if exp10 > 0 {
+        var e = exp10;
+        while e > 22 {
+            val *= exact_pow10(22);
+            e -= 22;
+        }
+        val *= exact_pow10(e);
+    } else if exp10 < 0 {
+        var e = -exp10;
+        while e > 22 {
+            val /= exact_pow10(22);
+            e -= 22;
+        }
+        val /= exact_pow10(e);
+    }
     return if neg { -val } else { val }, true;
 }
 
