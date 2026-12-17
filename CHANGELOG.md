@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.8.2 (2026-12-17)
+
+Pure-K standard library expansion (+81 zero-dependency pure-K modules across cryptography, compression, encodings, HTTP/networking, data structures, math, and CLI/text/ops — **114 pure-K stdlib modules total**), full cross-platform compiler/runtime hardening (Windows MSVC `MemoryBarrier` & `/RTC1` fixes, gzip OOB fix, ARM64 SHA2 guard), and **literal `100.00%` 4-OS line coverage enforced across all `S1..S8` subsystems (`48,421/48,421` LLVM lines, `0.010%` exemptions)**.
 
 ### Highlights
+
+- **100.00% 4-OS Coverage Gate Enforcement (`.github/workflows/coverage.yml`, `CMakeLists.txt`, `src/runtime/runtime_os.h`, `stdlib/tls.k`, `stdlib/channel.k`, `extensions/cordis/*`)**:
+  - Upgraded CI coverage workflow to `Coverage (100% Gate)` enforcing `100.0%` line coverage per subsystem across `S1..S6` (`48,421/48,421` across 160 files), `S7` (`--test-coverage-lines=100`), and `S8` (`--enforce-min 100.0`), with `0.010%` exemptions (`4/39,072` lines, zero new exemptions added).
+  - Closed all 173 remaining uncovered lines across `S1..S5`: deduplicated Cordis lazy mutex init into `cordis_service::lazy_mutex`/`lazy_mutex_init`, eliminated dead/unreachable branches in `stdlib/tls.k` and `stdlib/channel.k`, eliminated Clang `#elif`/`#else` and Windows `do-while` coverage mapping artifacts in `src/runtime/runtime_os.h`, and added deterministic cross-platform unit tests & fault-injection coverage across `test/runtime_unit_test.c`, `test/core_unit_test.c`, and `test/stdlib/*.k`.
 
 - **Cross-Platform Compiler, Runtime & Coverage Hardening (`src/k/toolchain.k`, `src/runtime/runtime_impl.h`, `src/runtime/runtime_os.h`, `test/runtime_unit_test.c`, `test/stdlib/stdlib_native_caps.k`)**:
   - Fixed Windows MSVC `cl.exe` stdout/stderr pipe-ordering race in `sh_tc_describe()` (`src/k/toolchain.k`), scanning full combined output for the compiler version so the toolchain cache key never flips between `msvc-<ver>-<hash>` and `msvc--<hash>`.
@@ -10,8 +16,8 @@
   - Fixed Windows MSVC `MemoryBarrier` unresolved external symbol in `k_main_regions_*` (using `<intrin.h>` `_InterlockedOr` full fence across x86/x64/ARM64) and eliminated MSVC `C4090`/`C4133` lock mismatch in `k_gz_crc_init` (`SRWLOCK`).
   - Fixed macOS ARM64 `-march=armv8-a` (no-`+crypto`) cross-compile guard for `k_sha256_blocks_arm64` (gating strictly on `__ARM_FEATURE_SHA2 || __ARM_FEATURE_CRYPTO`) and added `rt.crypto.no_sha256_hw` fault-injection seam for scalar SHA-256 verification.
   - Fixed macOS `test/debug_lines.py` cold-start `lldb --version` 15-second timeout flake by raising LLDB probe and batch execution timeouts to 90 seconds, enriched `k_msvc_rtc_report` in `src/k_main.c`, and scoped MSVC Debug `/RTC1` away from auto-generated `k_stage0_selfhost`/`k_selfhost` archives in `CMakeLists.txt` (preserving `/RTC1` on all hand-written C host targets) to eliminate Visual Studio 18 (MSVC 19.52) `/RTCs` false stack-guard aborts.
-  - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `>= 99.0%` 4-OS line coverage.
-- **Industry Best-Practice Pure-K Standard Library Expansion (+81 Modules, 117 Total, Zero C Dependencies)**:
+  - Added single-thread non-blocking loopback TLS 1.2/1.3 + mTLS, hostname-mismatch, Kraft-limited / fixed-Huffman / multi-block gzip, and `net::connect_ip` / `poll_multi` / `CancelToken` timeout coverage tests to maintain `100.00%` 4-OS line coverage.
+- **Industry Best-Practice Pure-K Standard Library Expansion (+81 Modules, 114 Total, Zero C Dependencies)**:
   - **`stdlib/path.k`**: cross-platform lexical `clean`, `join`, `join3`, `dir`, `base`, `stem`, `ext`, `with_ext`, `relative`, traversal-safe `safe_join`, and non-backtracking `match_glob`.
   - **`stdlib/url.k`**: RFC 3986 `parse`/`format` (IPv6 `[::1]`, userinfo, port, fragment), §5.2 relative `resolve`, strict percent-codec, and query-string `query_append`/`query_get`.
   - **`stdlib/uuid.k`**: RFC 9562 `v4` (CSPRNG), `v7` / `v7_at_ms` (time-ordered sortable), `v8_sha256` (deterministic), canonical/uppercase/URN/braced/compact `parse` & `format`, and lexicographic `cmp`.
