@@ -200,7 +200,8 @@ fn test_cli() {
     cli::args_from_os(os_a);
     var exe: u8[>..] = [];
     arg(0, exe);
-    if exe.len > 0 {
+    if has_substring(exe[..], "stdlib_collections_log_cli_toml") {
+        flush_stdout();
         var av: u8[>..] = [];
         av.append(exe[..]); av.push(0);
         av.append("--cov-arg"); av.push(0);
@@ -285,12 +286,26 @@ fn test_toml() {
     print("toml: ok");
 }
 
+fn has_substring(hay: const u8[:], needle: const u8[:]) -> bool {
+    if needle.len == 0 || needle.len > hay.len { return false; }
+    for i in 0..(hay.len - needle.len + 1) {
+        if hay[i..i + needle.len] == needle { return true; }
+    }
+    return false;
+}
+
 fn main() {
-    if arg_count() > 1 {
-        var os_a = cli::Args { .. };
-        cli::args_from_os(os_a);
-        assert(cli::args_count(os_a) == 2 && cli::args_at(os_a, 0) == "--cov-arg" && cli::args_at(os_a, 1) == "ok");
-        return;
+    if arg_count() == 3 {
+        var a1: u8[>..] = [];
+        var a2: u8[>..] = [];
+        arg(1, a1);
+        arg(2, a2);
+        if a1[..] == "--cov-arg" && a2[..] == "ok" {
+            var os_a = cli::Args { .. };
+            cli::args_from_os(os_a);
+            assert(cli::args_count(os_a) == 2 && cli::args_at(os_a, 0) == "--cov-arg" && cli::args_at(os_a, 1) == "ok");
+            return;
+        }
     }
     test_collections();
     test_log();
