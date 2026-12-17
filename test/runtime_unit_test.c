@@ -5065,13 +5065,17 @@ static void test_runtime_cov100(void) {
         chk(k_os_mem_available_bytes() >= 0, "cov100 meminfo_fail fallback");
         k_rt_fi_tag = NULL;
 
-        char u36[128], ush[128];
+        char u36[128], u32[128], ush[128];
         snprintf(u36, sizeof u36, "/tmp/k_cov100_u36_%d.txt", (int)getpid());
+        snprintf(u32, sizeof u32, "/tmp/k_cov100_u32_%d.txt", (int)getpid());
         snprintf(ush, sizeof ush, "/tmp/k_cov100_ush_%d.txt", (int)getpid());
         chk(k_os_write_file(sl_of(u36), sl_of("a1b2c3d4-e5f6-7890-abcd-ef0123456789\n")) == 1, "cov100 write u36");
+        chk(k_os_write_file(sl_of(u32), sl_of("a1b2c3d4e5f67890abcdef0123456789\n")) == 1, "cov100 write u32");
         chk(k_os_write_file(sl_of(ush), sl_of("short\n")) == 1, "cov100 write ush");
         tb_reset(&tb);
         chk(k_os_read_uuid_file(u36, r) == 1 && tb.hdr.len == 36, "cov100 read_uuid 36");
+        tb_reset(&tb);
+        chk(k_os_read_uuid_file(u32, r) == 1 && tb.hdr.len == 36, "cov100 read_uuid 32");
         tb_reset(&tb);
         chk(k_os_read_uuid_file(ush, r) == 0, "cov100 read_uuid short");
         k_rt_fi_tag = "rt.os.host_uuid_fail";
@@ -5080,6 +5084,7 @@ static void test_runtime_cov100(void) {
         chk(k_os_host_uuid(r) == 0, "cov100 host_uuid none");
         k_rt_fi_tag = NULL;
         unlink(u36);
+        unlink(u32);
         unlink(ush);
     }
 #endif

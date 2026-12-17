@@ -296,6 +296,7 @@ jobs:
           coverage-artifacts/coverage-wasi/wasi.lcov
           --lcov-out merged-all-os.lcov
           --json-out merged-all-os-summary.json
+          --missed-ranges 10
           --enforce-min 100.0
           --enforce-per-subsystem 100.0
 
