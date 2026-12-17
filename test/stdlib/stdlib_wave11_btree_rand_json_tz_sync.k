@@ -80,10 +80,12 @@ fn test_btree() {
     let xk, xv, okmax = btree::max_key(m);
     assert(okmin && mk == 0 && mv == 0 && okmax && xk == 119 && xv == 1190);
 
-    // lower_bound / upper_bound / range_query
+    // lower_bound / upper_bound / range_query (exact hit, below-min, above-max)
     let lbk, _, oklb = btree::lower_bound(m, 50);
+    let lbm, _, oklbm = btree::lower_bound(m, -1);
+    let _, _, no_lb = btree::lower_bound(m, 999);
     let ubk, _, okub = btree::upper_bound(m, 50);
-    assert(oklb && lbk == 50 && okub && ubk == 51);
+    assert(oklb && lbk == 50 && oklbm && lbm == 0 && !no_lb && okub && ubk == 51);
     let _, _, no_ub = btree::upper_bound(m, 119);
     assert(!no_ub);
     btree::range_query(m, 20, 35, rks, rvs);
