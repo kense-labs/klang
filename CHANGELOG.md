@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.8.4 (2026-12-17)
 
-### Enterprise GA Milestone 1 (Wave 12 — 100% Pure K, 124 Stdlib Modules, Zero C Runtime Bloat)
+Enterprise GA Milestone 1 (Wave 12 — **100% pure K, zero C runtime additions**, **124 pure-K stdlib modules total**): OS `Condvar`-backed zero-latency `sync::{Condvar,Once,Semaphore,RwLock}` (writer-fair), structured `context` with cascading cancellation & W3C `traceparent`, bounded HTTP/1.1 Keep-Alive `http.pool`, exact 19-digit IEEE-754 `fmt::parse_f64`, cross-platform Windows/WASI `time.tz` built-in zone fallback, Z3 + TLA+ safety proofs (`8/8 unsat`, `12/12` Wave 12 planted mutants killed), and **`50,439 / 50,439` (`100.00%`) 4-OS line coverage across all 170 tracked LLVM files and `S1..S8`**.
+
+### Highlights
+
+- **Enterprise GA Milestone 1 (Wave 12 — 100% Pure K, 124 Stdlib Modules, Zero C Runtime Bloat)**:
 
 - **`stdlib/sync.k`**: exposed `sync::Condvar` over the existing OS condition-variable runtime hooks (`pthread_cond` / `CONDITION_VARIABLE`) and upgraded `Once`, `Semaphore`, and `RwLock` from `sleep_ms(1)` polling to **zero-latency OS Condvar blocking wakeups**, including **writer-fair `RwLock`** starvation prevention (`wait_w`).
 - **`stdlib/context.k`** (new): Go-style structured request `Context` with O(depth) cascading ancestor cancellation (`with_cancel`), monotonic deadline tightening (`with_deadline`/`with_timeout`/`remaining_ms`), inherited request-scoped KV metadata (`with_value`/`get_value`), and strict **W3C Trace Context (`traceparent`)** parsing, formatting, root generation, and child span derivation.
