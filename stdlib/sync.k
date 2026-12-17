@@ -2,6 +2,7 @@
 namespace sync;
 
 import std;
+import os;
 
 extern fn raw_atomic_new(init: i64) -> u64 = "k_sync_atomic_new";
 extern fn raw_atomic_load(h: u64) -> i64 = "k_sync_atomic_load";
@@ -59,3 +60,170 @@ fn cancel_token_mark_done(t: CancelToken) { raw_cancel_mark_done(t.h); }
 fn cancel_token_wait_done(t: CancelToken, timeout_ms: i64) -> bool { return raw_cancel_wait_done(t.h, timeout_ms); }
 fn cancel_token_poll_fd(t: CancelToken) -> i64 { return raw_cancel_poll_fd(t.h); }
 fn cancel_token_release(t: CancelToken&) { raw_cancel_release(t.h); t.h = 0; }
+
+// ============================================================================
+// Pure-K Composite Concurrency Primitives (formally verified in SyncPrimitives.tla)
+// ============================================================================
+
+// Thread-safe one-time initialization guard (0=uninit, 1=running, 2=done).
+struct Once {
+    state: AtomicI64 = AtomicI64 { .. },
+}
+
+fn once_new() -> Once { return Once { state: atomic_i64_new(0) }; }
+
+fn once_is_done(o: Once) -> bool { return atomic_i64_load(o.state) == 2; }
+
+// Returns true for the single thread that must run initialization and then call `once_finish`.
+// Concurrent callers wait until `once_finish` completes and then return false.
+fn once_begin(o: Once) -> bool {
+    if atomic_i64_load(o.state) == 2 { return false; }
+    if atomic_i64_cas(o.state, 0, 1) { return true; }
+    while atomic_i64_load(o.state) != 2 { sleep_ms(1); }
+    return false;
+}
+
+fn once_finish(o: Once) { atomic_i64_store(o.state, 2); }
+
+fn once_free(o: Once&) { atomic_i64_free(o.state); }
+
+// WaitGroup barrier: waits until all `wg_add(n)` workers call `wg_done()`.
+struct WaitGroup {
+    mu:       Mutex       = Mutex { .. },
+    count:    AtomicI64   = AtomicI64 { .. },
+    done_tok: CancelToken = CancelToken { .. },
+}
+
+fn wg_new() -> WaitGroup {
+    let tok = cancel_token_new();
+    cancel_token_mark_done(tok);
+    return WaitGroup { mu: mutex_new(), count: atomic_i64_new(0), done_tok: tok };
+}
+
+fn wg_count(wg: WaitGroup) -> i64 { return atomic_i64_load(wg.count); }
+
+fn wg_add(wg: WaitGroup&, delta: i64) -> bool {
+    if delta <= 0 { return false; }
+    mutex_lock(wg.mu);
+    let prev = atomic_i64_load(wg.count);
+    if prev == 0 {
+        cancel_token_release(wg.done_tok);
+        wg.done_tok = cancel_token_new();
+    }
+    atomic_i64_store(wg.count, prev + delta);
+    mutex_unlock(wg.mu);
+    return true;
+}
+
+fn wg_done(wg: WaitGroup) -> bool {
+    mutex_lock(wg.mu);
+    let cur = atomic_i64_load(wg.count);
+    if cur <= 0 {
+        mutex_unlock(wg.mu);
+        return false;
+    }
+    let next = cur - 1;
+    atomic_i64_store(wg.count, next);
+    if next == 0 { cancel_token_mark_done(wg.done_tok); }
+    mutex_unlock(wg.mu);
+    return true;
+}
+
+fn wg_wait(wg: WaitGroup, timeout_ms: i64 = -1) -> bool {
+    if atomic_i64_load(wg.count) == 0 { return true; }
+    return cancel_token_wait_done(wg.done_tok, timeout_ms);
+}
+
+fn wg_free(wg: WaitGroup&) {
+    cancel_token_release(wg.done_tok);
+    atomic_i64_free(wg.count);
+    mutex_free(wg.mu);
+}
+
+// Counting semaphore with strict permit conservation: 0 <= permits <= cap.
+struct Semaphore {
+    permits: AtomicI64 = AtomicI64 { .. },
+    cap:     i64       = 0,
+}
+
+fn sem_new(initial: i64, cap: i64) -> Semaphore {
+    let c = if cap < 1 { 1 } else { cap };
+    var init = initial;
+    if init < 0 { init = 0; }
+    if init > c { init = c; }
+    return Semaphore { permits: atomic_i64_new(init), cap: c };
+}
+
+fn sem_available(s: Semaphore) -> i64 { return atomic_i64_load(s.permits); }
+
+fn sem_try_acquire(s: Semaphore) -> bool {
+    loop {
+        let cur = atomic_i64_load(s.permits);
+        if cur <= 0 { return false; }
+        if atomic_i64_cas(s.permits, cur, cur - 1) { return true; }
+    }
+}
+
+fn sem_acquire(s: Semaphore, timeout_ms: i64 = -1) -> bool {
+    if sem_try_acquire(s) { return true; }
+    let deadline = if timeout_ms >= 0 { clock_ns() + timeout_ms * 1000000 } else { 0 };
+    loop {
+        if sem_try_acquire(s) { return true; }
+        if timeout_ms >= 0 && clock_ns() >= deadline { return false; }
+        sleep_ms(1);
+    }
+}
+
+fn sem_release(s: Semaphore) -> bool {
+    loop {
+        let cur = atomic_i64_load(s.permits);
+        if cur >= s.cap { return false; }
+        if atomic_i64_cas(s.permits, cur, cur + 1) { return true; }
+    }
+}
+
+fn sem_free(s: Semaphore&) {
+    atomic_i64_free(s.permits);
+    s.cap = 0;
+}
+
+// Reader-writer lock: state == 0 (unlocked), >0 (shared reader count), -1 (exclusive writer).
+struct RwLock {
+    state: AtomicI64 = AtomicI64 { .. },
+}
+
+fn rwlock_new() -> RwLock { return RwLock { state: atomic_i64_new(0) }; }
+
+fn rwlock_try_read_lock(rw: RwLock) -> bool {
+    loop {
+        let cur = atomic_i64_load(rw.state);
+        if cur < 0 { return false; }
+        if atomic_i64_cas(rw.state, cur, cur + 1) { return true; }
+    }
+}
+
+fn rwlock_read_lock(rw: RwLock) {
+    while !rwlock_try_read_lock(rw) { sleep_ms(1); }
+}
+
+fn rwlock_read_unlock(rw: RwLock) -> bool {
+    loop {
+        let cur = atomic_i64_load(rw.state);
+        if cur <= 0 { return false; }
+        if atomic_i64_cas(rw.state, cur, cur - 1) { return true; }
+    }
+}
+
+fn rwlock_try_write_lock(rw: RwLock) -> bool {
+    return atomic_i64_cas(rw.state, 0, -1);
+}
+
+fn rwlock_write_lock(rw: RwLock) {
+    while !rwlock_try_write_lock(rw) { sleep_ms(1); }
+}
+
+fn rwlock_write_unlock(rw: RwLock) -> bool {
+    return atomic_i64_cas(rw.state, -1, 0);
+}
+
+fn rwlock_free(rw: RwLock&) { atomic_i64_free(rw.state); }

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Pure-K Standard Library Wave 11 (+8 Modules, 122 Total, Zero C Runtime Bloat)
+
+- **`stdlib/io.k`**: seekable `BytesReader`, `LimitReader`, `BufWriter`, bounded-token `LineScanner` (DoS guard), and `copy_file_chunked`.
+- **`stdlib/fmt.k`**: overflow-safe `parse_i64_base` / `parse_u64_base` (bases 2..36 & base-0 auto-prefix, exact `INT64_MIN`), `parse_f64`, `parse_bool`, `pad_left`/`pad_right`/`center`, `format_int_grouped`, `format_float_fixed`, `format_bytes_human`, and `Args` + `format` placeholder template engine.
+- **`stdlib/fs.k`**: symlink-safe iterative `walk_dir`, `glob_walk` (basename & relative-path globs), `dir_size_bytes`, `copy_tree`, `find_up`, and CSPRNG-unique `temp_file`.
+- **`stdlib/testing.k`**: structured test `Suite` (`expect`, `expect_eq_{i64,u64,f64,str}`, `expect_contains`, `format_summary`) and micro-benchmark statistics (`BenchResult`, `bench_compute` min/max/mean/P50/P95/P99/ops/MB/s, `bench_format`).
+- **`stdlib/sync.k`**: added 4 pure-K composite concurrency primitives (`Once`, `WaitGroup`, `Semaphore`, `RwLock`) built directly on existing atomics/mutexes/cancel tokens.
+- **`stdlib/collections/btree.k`**: cache-friendly arena-backed ordered B-Tree (`T = 4`, keys `[3..7]`, `insert`/`get`/`contains`/`remove` with borrow/merge/root-collapse, `min_key`/`max_key`, `lower_bound`/`upper_bound`, `range_query`, `verify_invariants`).
+- **`stdlib/rand.k`**: `Xoshiro256**` + `SplitMix64` + OS CSPRNG seeding, exact zero-bias rejection `next_u64_bound`/`range_i64`, `next_f64`/`uniform_f64`/`bernoulli`/`normal_f64`/`exp_f64`, Fisher-Yates `shuffle_i64`, `weighted_index`, and Floyd's O(k) `sample_k`.
+- **`stdlib/json/stream.k`**: zero-copy O(1)-memory RFC 8259 pull JSON tokenizer (`MAX_DEPTH = 64`), `skip_value`, `unescape_string` (UTF-16 surrogate pairs), and `ndjson_next`.
+- **`stdlib/time/tz.k`**: pure-K RFC 8536 TZif v1/v2/v3 binary parser, fixed-offset parser (`UTC+08:00`), traversal-safe OS zoneinfo loader, and O(log n) `offset_at`/`abbr_at`/`to_local`/`from_local`.
+- **Formal Verification & E2E Coverage**:
+  - `verification/stdlib-wave11/wave11_proofs.smt2`: 8 Z3 SMT2 theorems (8/8 `unsat`, 8/8 planted mutants killed).
+  - `specs/tla/SyncPrimitives.tla` + `.cfg`: TLA+ safety model for `Once`/`WaitGroup`/`Semaphore`/`RwLock` (2,640 reachable states, 21,016 transitions, 9/9 actions covered, 0 violations, 4/4 planted mutants killed).
+  - `test/stdlib/stdlib_wave11_io_fmt_fs_testing.k`, `test/stdlib/stdlib_wave11_btree_rand_json_tz_sync.k`, and `test/threads/stdlib_sync_primitives.k`.
+
 ## v0.8.2 (2026-12-17)
 
 Pure-K standard library expansion (+81 zero-dependency pure-K modules across cryptography, compression, encodings, HTTP/networking, data structures, math, and CLI/text/ops — **114 pure-K stdlib modules total**), full cross-platform compiler/runtime hardening (Windows MSVC `MemoryBarrier` & `/RTC1` fixes, gzip OOB fix, ARM64 SHA2 guard), and **literal `100.00%` 4-OS line coverage enforced across all `S1..S8` subsystems (`48,421/48,421` LLVM lines, `0.010%` exemptions)**.
