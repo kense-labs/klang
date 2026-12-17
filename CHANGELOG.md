@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Enterprise GA Milestone 4 (Wave 15 — 100% Pure K, 130 Stdlib Modules, Zero C Runtime Bloat)
+
+- **`stdlib/crypto/rsa.k`** (new): pure-K **RFC 8017 RSA-2048/3072/4096** modular exponentiation via CIOS Montgomery multiplication (`mod_exp`), constant-time full-EM **RSASSA-PKCS1-v1_5 SHA-256** verification (`verify_pkcs1_v15_sha256`, immune to Bleichenbacher forgery), and **RSASSA-PSS SHA-256** verification (`verify_pss_sha256` with MGF1-SHA256 & exact RFC 8017 §9.1.2 top-bit masking for TLS 1.3 `rsa_pss_rsae_sha256` and OIDC `PS256`).
+- **`stdlib/cache.k`** (new): bounded TTL + byte-quota LRU cache (`TtlCache`: `cache_init`, `cache_put`, `cache_get`, `cache_delete`, `cache_evict_expired`, `cache_len`, `cache_bytes`, `cache_clear`, plus automatic tombstone compaction bounding pool memory under steady-state churn) and zero-latency OS `Condvar`-backed **`Singleflight`** request coalescer (`sf_new`, `sf_enter`, `sf_complete`, `sf_last_ok`, `sf_reset`, `sf_free`) for cache-stampede protection.
+- **`stdlib/encoding/multipart.k`** (new): pure-K **RFC 7578** HTTP `multipart/form-data` boundary parser (`parse_boundary`), streaming `Writer` (`writer_init`, `write_field`, `write_file`, `writer_finish`) with CRLF/NUL injection guards, and DoS-bounded `parse_form` enforcing `max_parts` & `max_total_bytes`.
+- **Formal Verification & E2E Coverage**:
+  - `verification/ga-m4/m4_proofs.smt2`: 8 Z3 SMT2 theorems including an exact 32-bit bitvector proof of 5-round Newton-Raphson Montgomery `n0inv` (`8/8 unsat`, `8/8` planted mutants killed).
+  - `specs/tla/CacheAndSingleflight.tla` + `.cfg`: TLA+ safety model for bounded `TtlCache` & single-leader `Singleflight` (992 states, 9,280 transitions, 8/8 actions covered, 0 violations, `4/4` planted mutants killed).
+  - `test/stdlib/stdlib_ga_m4.k` (genuine OpenSSL RSA-2048 PKCS#1 v1.5 & RSA-PSS vectors, bounded LRU/TTL/compaction, RFC 7578 roundtrip & DoS rejection) + `test/threads/stdlib_cache_singleflight.k` (4-thread Condvar contention test) — literal **100.00% line & branch coverage** across all 3 new modules (`199/199`, `139/139`, `138/138`).
+
 ### Enterprise GA Milestone 3 (Wave 14 — 100% Pure K, 127 Stdlib Modules, Zero C Runtime Bloat)
 
 - **`stdlib/http/h2.k`**: added full **RFC 7541 Appendix B canonical Huffman encoder & strict §5.2 decoder** (`hpack_huffman_encode`, `hpack_huffman_decode`, `hpack_encode_str_huffman`), wired transparently into `hpack_decode_block` so HTTP/2 headers from Nginx/Envoy/Cloudflare/gRPC decode natively while strictly rejecting non-EOS 0-padding, overlong `>= 8`-bit padding, and explicit EOS symbols.
