@@ -1253,6 +1253,12 @@ fn main() {
     req(make_dir(tmp[..]), "create temp dir");
 
     test_gateway_net();
+    var lmu_buf: u8[16] = [0; 16];
+    let lmu_slot = (ffi::slice_ptr(lmu_buf[..]) + 7) & (~(7 as u64));
+    let lmu1 = cordis_service::lazy_mutex(lmu_buf[..]);
+    let lmu2 = cordis_service::lazy_mutex_init(lmu_slot);
+    req(lmu1 != 0 && lmu1 == lmu2 && cordis_service::lazy_mutex(lmu_buf[..]) == lmu1, "lazy_mutex cas_lost");
+    ffi::mutex_free(lmu1);
     test_application_host(tmp[..], av[2], av[3]);
     test_graph_validation(tmp[..], av[3]);
     if av.len >= 7 { test_app_and_tcp(tmp[..], av[5], av[6]); }

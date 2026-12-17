@@ -2693,6 +2693,13 @@ fn main() { print(ra(2)); }
     if r_oom.returncode != 0 and "out of memory" not in r_oom.stderr:
         failures.append(f"[cli_main_oom] unexpected stderr: {r_oom.stderr!r}")
 
+    # Exercise k_host.c JIT include-path OOM guard under K_COVERAGE_BUILD
+    jit_oom_env = dict(os.environ)
+    jit_oom_env["K_HOST_FI"] = "host.jit.inc_oom"
+    r_joom = subprocess.run([K_EXE, "--jit", str(exp_k)], cwd=td, env=jit_oom_env, capture_output=True, text=True, timeout=30)
+    if r_joom.returncode != 0 and "out of memory" not in r_joom.stderr:
+        failures.append(f"[jit_inc_oom] unexpected stderr: {r_joom.stderr!r}")
+
     return failures
 
 

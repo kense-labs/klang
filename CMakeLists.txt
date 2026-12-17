@@ -486,7 +486,7 @@ if(K_BUILD_LSP_TESTS)
         set_tests_properties(term_pty_test PROPERTIES TIMEOUT 90)
         if(NOT WIN32)
             add_test(NAME scripts_test
-                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 99.0)
+                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 100.0)
         endif()
     endif()
     add_executable(k_runtime_unit_test test/runtime_unit_test.c test/runtime_unit_inline.c test/runtime_unit_debug.c)

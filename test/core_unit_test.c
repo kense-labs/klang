@@ -2,6 +2,7 @@
    and self-hosted K exports (`k_selfhost`), zero C++ dependencies. */
 
 #include "../src/k_host.h"
+#include "../src/jit_runtime.h"
 #include "../src/shaderc.h"
 #include "../src/gfx_blob.h"
 #include "k_selfhost.h"
@@ -316,6 +317,13 @@ static void test_sha256_and_shader(const char *tmp) {
         inc_main, K_GFX_STAGE_VERTEX);
     require_ok(r2.error != NULL, "k_shaderc_compile included error");
     k_shaderc_free(&r2);
+
+    /* Reject Windows drive-letter include paths on all platforms (shaderc_include_path_safe). */
+    k_shaderc_result r3 = k_shaderc_compile(
+        "#version 450\n#include \"C:drive_escape.glsl\"\nvoid main() { gl_Position = vec4(0.0); }\n",
+        inc_main, K_GFX_STAGE_VERTEX);
+    require_ok(r3.error != NULL, "k_shaderc_compile drive-letter include rejected");
+    k_shaderc_free(&r3);
 }
 
 static void test_host_primitives_and_update(const char *tmp) {
@@ -495,6 +503,22 @@ static void test_host_primitives_and_update(const char *tmp) {
     require_ok(klang_sh_publish_update(csl(src1), csl(dst1)) != 0, "publish_update ok");
     k_host_clear_out();
     require_ok(klang_sh_publish_update(csl(missing), csl(dst1)) == 0, "publish_update missing fails");
+#ifndef _WIN32
+    /* Exercise k_jit_exit() fallback to _Exit() when invoked outside k_jit_run. */
+    void (*jit_exit_fn)(int) = NULL;
+    for (const KlangJitSymbol *p = k_jit_symbols(); p && p->name; ++p) {
+        if (strcmp(p->name, "exit") == 0) {
+            jit_exit_fn = (void (*)(int))(uintptr_t)p->address;
+            break;
+        }
+    }
+    require_ok(jit_exit_fn != NULL, "jit_symbols has exit");
+    pid_t jpid = fork();
+    if (jpid == 0) jit_exit_fn(42);
+    require_ok(jpid > 0, "fork for k_jit_exit");
+    int jst = 0;
+    require_ok(waitpid(jpid, &jst, 0) == jpid && WIFEXITED(jst) && WEXITSTATUS(jst) == 42, "k_jit_exit _Exit(42)");
+#endif
 }
 
 static int unit_worker(void *vp) {

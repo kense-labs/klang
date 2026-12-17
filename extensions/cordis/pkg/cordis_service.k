@@ -44,6 +44,20 @@ fn fault_inject(name: const u8[:]) -> bool {
     false
 }
 
+fn lazy_mutex_init(slot: u64) -> u64 {
+    let fresh = ffi::mutex_new();
+    if ffi::atomic_cas_i64(slot, 0, fresh as! i64) { return fresh; }
+    ffi::mutex_free(fresh);
+    return ffi::atomic_load_i64(slot) as! u64;
+}
+
+fn lazy_mutex(buf: const u8[:]) -> u64 {
+    let slot = (ffi::slice_ptr(buf) + 7) & (~(7 as u64));
+    let cur = ffi::atomic_load_i64(slot);
+    if cur != 0 { return cur as! u64; }
+    return lazy_mutex_init(slot);
+}
+
 fn path_basename(path: const u8[:]) -> const u8[:] {
     var last: i64 = -1;
     for i in 0..path.len {

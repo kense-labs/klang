@@ -4606,19 +4606,16 @@ static void test_runtime_v081_native_caps(void) {
             chk(k_gzip_decompress((sl_u8){ bad_btype, 19 }, 1024, orr) == -1, "v082 gz btype 3");
 
             /* Malformed gzip: dynamic block with oversubscribed literal Huffman table */
-            uint8_t bad_dyn[28] = {
-                0x1f,0x8b,8,0, 0,0,0,0, 0,0xff,
-                /* bfinal=1, btype=2 (101b), hlit=0 (257), hdist=0 (1), hclen=15 (19) -> cl lens: all sym 1=len 1, sym 16=len 1, sym 0=len 2 */
-                0x05, 0x80, 0x07,
-                /* cl lengths (19 * 3 = 57 bits): order [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15] */
-                /* Give code len 1 to sym 16 (idx 0) and sym 1 (idx 17): all other 0 -> valid 2-sym CL tree!
-                   idx 0 (bits 0..2)=1, idx 17 (bits 51..53)=1 -> sym 16=code 0 (len 1), sym 1=code 1 (len 1). */
-                0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00,
-                /* Now emit 257 ones (using sym 1 = bit '1' -> 257 literal symbols all with length 1 -> oversubscribed!) */
-                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+            uint8_t bad_dyn[60] = {
+                0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
+                0x05, 0xe0, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
             };
             oh.len = 0; os.top = out_mem;
-            chk(k_gzip_decompress((sl_u8){ bad_dyn, 28 }, 1024, orr) == -1, "v082 gz bad dyn");
+            chk(k_gzip_decompress((sl_u8){ bad_dyn, (int64_t)sizeof(bad_dyn) }, 1024, orr) == -1, "v082 gz bad dyn");
 
             free(gz_mem);
             free(out_mem);
@@ -4737,6 +4734,444 @@ static void test_runtime_v081_native_caps(void) {
     }
 }
 
+#ifndef _WIN32
+static volatile sig_atomic_t g_cov100_segv_hits = 0;
+static void cov100_prev_segv_handler(int sig) { (void)sig; g_cov100_segv_hits++; }
+#endif
+
+static void test_runtime_cov100(void) {
+    TestBuf tb;
+    k_rref r = tb_reset(&tb);
+
+    /* 1. runtime_impl.h: k_trim_memory drains k_task_region_pool (L1002-1006) */
+    {
+        k_stack *ts = NULL;
+        k_task_stack_open(&ts);
+        chk(ts != NULL, "cov100 task_stack_open");
+        k_task_stack_close(&ts);
+        chk(ts == NULL && k_task_region_pool != NULL, "cov100 task_region_pool populated");
+        chk(k_trim_memory() == 1, "cov100 trim_memory drains pool");
+        chk(k_task_region_pool == NULL && k_task_region_pool_n == 0, "cov100 pool empty");
+    }
+
+    /* 2. runtime_os.h: k_gzip_compress OOM guard (L13000-13002) */
+    {
+        tb_reset(&tb);
+        k_rt_fi_tag = "rt.os.gz_oom";
+        chk(k_gzip_compress(sl_of("hello gzip oom test"), 6, r) == 0, "cov100 gz_oom");
+        k_rt_fi_tag = NULL;
+    }
+
+    /* 3. runtime_os.h: k_chan_open slot-table full / realloc OOM (L3941-3962) */
+    {
+        uint32_t cap = k_chan_slots_cap ? k_chan_slots_cap : 8u;
+        uint64_t *held = (uint64_t *)calloc(cap, sizeof(uint64_t));
+        chk(held != NULL, "cov100 held alloc");
+        uint32_t nheld = 0;
+        for (uint32_t i = 0; i < cap; i++) {
+            uint64_t id = k_os_chan_open(2, 0);
+            if (id) held[nheld++] = id;
+            /* Stop once table has no NULL slots remaining */
+            int has_free = 0;
+            for (uint32_t j = 0; j < k_chan_slots_cap; j++) {
+                if (!k_chan_slots[j]) { has_free = 1; break; }
+            }
+            if (!has_free) break;
+        }
+        k_rt_fi_tag = "rt.os.chan_slots_full";
+        chk(k_os_chan_open(2, 0) == 0, "cov100 chan_slots_full");
+        k_rt_fi_tag = "rt.os.chan_slots_oom";
+        chk(k_os_chan_open(2, 0) == 0, "cov100 chan_slots_oom");
+        k_rt_fi_tag = NULL;
+        for (uint32_t i = 0; i < nheld; i++) k_os_chan_release(held[i]);
+        free(held);
+    }
+
+#ifdef _WIN32
+    /* 4W. Windows job object failure seams (L767-769, L786-788) */
+    {
+        char av[] = "cmd.exe\0/c\0exit\0" "0\0";
+        sl_u8 av_sl = { (uint8_t *)av, (int64_t)sizeof(av) };
+        k_rt_fi_tag = "rt.os.win_job_info_fail";
+        int64_t c1 = k_os_spawn(av_sl, sl_of(""), sl_of(""), 5000);
+        k_rt_fi_tag = NULL;
+        if (c1 > 0) { (void)k_os_wait((uint64_t)c1); k_os_child_close((uint64_t)c1); }
+
+        k_rt_fi_tag = "rt.os.win_job_assign_fail";
+        int64_t c2 = k_os_spawn(av_sl, sl_of(""), sl_of(""), 5000);
+        k_rt_fi_tag = NULL;
+        if (c2 > 0) { (void)k_os_wait((uint64_t)c2); k_os_child_close((uint64_t)c2); }
+    }
+
+    /* 5W. Windows k_os_remove_file on directory junction (L942-943) */
+    {
+        tb_reset(&tb);
+        chk(k_os_temp_dir(r) == 1, "cov100 win temp_dir");
+        char base[512], tgt[512], junc[512], cmd[1600];
+        snprintf(base, sizeof base, "%.*sk_cov100_j_%lu", (int)tb.hdr.len, (const char *)tb.buf,
+                 (unsigned long)GetCurrentProcessId());
+        snprintf(tgt, sizeof tgt, "%s\\tgt", base);
+        snprintf(junc, sizeof junc, "%s\\junc", base);
+        k_os_make_dir(sl_of(base));
+        k_os_make_dir(sl_of(tgt));
+        snprintf(cmd, sizeof cmd, "cmd.exe /c mklink /J \"%s\" \"%s\" >NUL 2>&1", junc, tgt);
+        if (system(cmd) == 0) {
+            chk(k_os_remove_file(sl_of(junc)) == 1, "cov100 win remove junction");
+        }
+        k_os_remove_dir(sl_of(tgt));
+        k_os_remove_dir(sl_of(base));
+    }
+
+    /* 6W. Windows k_win_strip_device_prefix (UNC + \\?\ + plain) & k_os_realpath fallback (L7064-7074) */
+    {
+        wchar_t ubuf[64];
+        wcscpy(ubuf, L"\\\\?\\UNC\\srv\\share\\f.txt");
+        int ulen = (int)wcslen(ubuf);
+        const wchar_t *usrc = k_win_strip_device_prefix(ubuf, &ulen);
+        chk(wcsncmp(usrc, L"\\\\srv\\share\\f.txt", (size_t)ulen) == 0, "cov100 win unc strip");
+
+        wchar_t lbuf[64];
+        wcscpy(lbuf, L"\\\\?\\C:\\dir\\a.txt");
+        int llen = (int)wcslen(lbuf);
+        const wchar_t *lsrc = k_win_strip_device_prefix(lbuf, &llen);
+        chk(wcsncmp(lsrc, L"C:\\dir\\a.txt", (size_t)llen) == 0, "cov100 win verbatim strip");
+
+        wchar_t pbuf[64];
+        wcscpy(pbuf, L"C:\\plain.txt");
+        int plen = (int)wcslen(pbuf);
+        chk(k_win_strip_device_prefix(pbuf, &plen) == pbuf, "cov100 win plain strip");
+
+        tb_reset(&tb);
+        k_rt_fi_tag = "rt.os.win_realpath_fb";
+        chk(k_os_realpath(sl_of("."), r) == 1 && tb.hdr.len > 0, "cov100 win realpath fallback");
+        k_rt_fi_tag = NULL;
+    }
+
+    /* 7W. Windows k_net_sendto WSAEWOULDBLOCK retry (L8477-8478) + k_net_accept seams (L8521-8526) */
+    {
+        int64_t u1 = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        int64_t u2 = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        if (u1 > 0 && u2 > 0) {
+            int32_t p2 = k_net_local_port(u2);
+            k_rt_fi_tag = "rt.os.win_sendto_wouldblock";
+            chk(k_net_sendto(u1, sl_of("hi"), sl_of("127.0.0.1"), p2) == 2, "cov100 win sendto wb retry");
+            k_rt_fi_tag = NULL;
+        }
+        if (u1 > 0) k_net_close(u1);
+        if (u2 > 0) k_net_close(u2);
+
+        int64_t lst = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+        if (lst > 0) {
+            int32_t lp = k_net_local_port(lst);
+            int64_t cli = k_net_connect_tcp(sl_of("127.0.0.1"), lp, 2000);
+            if (cli > 0) {
+                k_rt_fi_tag = "rt.os.win_accept_wouldblock";
+                chk(k_net_accept(lst, 0) == 0, "cov100 win accept wb");
+                k_rt_fi_tag = "rt.os.win_accept_err";
+                chk(k_net_accept(lst, 500) == -1, "cov100 win accept err");
+                k_rt_fi_tag = NULL;
+                int64_t acc = k_net_accept(lst, 2000);
+                if (acc > 0) k_net_close(acc);
+                k_net_close(cli);
+            }
+            k_net_close(lst);
+        }
+    }
+#else
+    /* 4P. runtime_impl.h: k_fault_handler non-SA_SIGINFO chaining (L684-686) */
+    {
+        struct sigaction saved = k_prev_segv;
+        memset(&k_prev_segv, 0, sizeof k_prev_segv);
+        k_prev_segv.sa_handler = cov100_prev_segv_handler;
+        g_cov100_segv_hits = 0;
+        siginfo_t si;
+        memset(&si, 0, sizeof si);
+        si.si_addr = (void *)(uintptr_t)0x1234;
+        k_fault_handler(SIGSEGV, &si, NULL);
+        k_prev_segv = saved;
+        chk(g_cov100_segv_hits == 1, "cov100 prev sa_handler chain");
+    }
+
+    /* 5P. runtime_os.h: k_posix_pipe_cloexec pipe2 fallback (L63) + k_os_wait_pid_event fallback (L526-541) */
+    {
+        int p[2] = { -1, -1 };
+        k_rt_fi_tag = "rt.os.pipe2_fb";
+        chk(k_posix_pipe_cloexec(p, 1) == 0, "cov100 pipe2_fb");
+        k_rt_fi_tag = NULL;
+
+        k_rt_fi_tag = "rt.os.wait_pid_fb";
+        k_os_wait_pid_event(getpid(), k_os_deadline_ns(2), p[0]);
+        k_rt_fi_tag = "rt.os.wait_pid_fb";
+        k_os_wait_pid_event(getpid(), k_os_deadline_ns(2), -1);
+        k_rt_fi_tag = NULL;
+        close(p[0]);
+        close(p[1]);
+    }
+
+    /* 6P. runtime_os.h: k_os_kill_tree_and_reap (L563-567) + k_os_wait reap fail (L614-615) */
+    {
+        int st = 0;
+        chk(k_os_kill_tree_and_reap(0, &st) == 0, "cov100 kill_tree pid<=0");
+
+        char av[] = "/bin/sh\0-c\0trap '' TERM; sleep 10\0";
+        sl_u8 av_sl = { (uint8_t *)av, (int64_t)sizeof(av) };
+        int64_t c1 = k_os_spawn(av_sl, sl_of(""), sl_of(""), 20);
+        if (c1 > 0) {
+            k_rt_fi_tag = "rt.os.kill_wait_eintr";
+            (void)k_os_wait((uint64_t)c1);
+            k_rt_fi_tag = NULL;
+            k_os_child_close((uint64_t)c1);
+        }
+
+        int64_t c2 = k_os_spawn(av_sl, sl_of(""), sl_of(""), 20);
+        if (c2 > 0) {
+            k_os_child *ch = *k_os_child_slot((uint64_t)c2);
+            pid_t saved_pid = ch ? ch->pid : -1;
+            k_rt_fi_tag = "rt.os.kill_wait_fail";
+            chk(k_os_wait((uint64_t)c2) == -1, "cov100 kill_wait_fail status -1");
+            k_rt_fi_tag = NULL;
+            k_os_child_close((uint64_t)c2);
+            if (saved_pid > 0) {
+                (void)kill(saved_pid, SIGKILL);
+                while (waitpid(saved_pid, NULL, 0) < 0 && errno == EINTR) {}
+            }
+        }
+    }
+
+    /* 7P. runtime_os.h: k_os_copy_file ftruncate fail (L1132-1135) */
+    {
+        char sfn[128], dfn[128];
+        snprintf(sfn, sizeof sfn, "/tmp/k_cov100_src_%d.txt", (int)getpid());
+        snprintf(dfn, sizeof dfn, "/tmp/k_cov100_dst_%d.txt", (int)getpid());
+        chk(k_os_write_file(sl_of(sfn), sl_of("hello")) == 1, "cov100 copy src");
+        chk(k_os_write_file(sl_of(dfn), sl_of("old")) == 1, "cov100 copy dst");
+        k_rt_fi_tag = "rt.os.copy_trunc_fail";
+        chk(k_os_copy_file(sl_of(sfn), sl_of(dfn)) == 0, "cov100 copy_trunc_fail");
+        k_rt_fi_tag = NULL;
+        unlink(sfn);
+        unlink(dfn);
+    }
+
+#ifdef K_HAVE_IO_REACTOR
+    /* 8P. runtime_os.h: k_reactor_on_fd_close with unarmed op -> batch_len == 0 (L2651) */
+    {
+        int sv[2] = { -1, -1 };
+        chk(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "cov100 reactor sp");
+        k_os_set_nonblock(sv[0]);
+        k_os_set_nonblock(sv[1]);
+        k_reactor_op op;
+        memset(&op, 0, sizeof op);
+        op.fd = -1; op.heap_idx = -1;
+        chk(k_reactor_submit(&op, sv[0], 1, 0) == 1, "cov100 reactor submit unarmed");
+        k_net_close((int64_t)sv[0] + 1);
+        k_reactor_cancel(&op, 1);
+        close(sv[1]);
+    }
+#endif
+
+    /* 9P. runtime_os.h: k_os_spawn_worker already_killed waitpid EINTR/fail (L2976-2978) & cancel_pipe fail (L3151-3152) */
+    {
+        k_rt_fi_tag = "rt.os.spawn_cancel_pipe_fail";
+        uint64_t th = k_os_spawn_task_open(sl_argv("/bin/true"), sl_of(""), sl_of(""), 1000);
+        k_rt_fi_tag = NULL;
+        chk(th != 0, "cov100 spawn_cancel_pipe_fail");
+        k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)th;
+        ft->finish(ft->frame, K_TASK_CANCELLED, false);
+
+        /* Direct deterministic call to k_os_spawn_worker with already_killed=1 */
+        for (int pass = 0; pass < 2; pass++) {
+            pid_t pid = -1;
+            char av[] = "/bin/sh\0-c\0sleep 0.03\0";
+            sl_u8 av_sl = { (uint8_t *)av, (int64_t)sizeof(av) };
+            chk(k_os_spawn_raw(av_sl, sl_of(""), sl_of(""), &pid) == 1 && pid > 0, "cov100 spawn_raw");
+            k_os_spawn_task st;
+            memset(&st, 0, sizeof st);
+            st.cancel_pipe[0] = st.cancel_pipe[1] = -1;
+            k_mutex_init(&st.mu);
+            k_os_cond_init_mono(&st.cv);
+            st.pid = pid;
+            st.started = 1;
+            st.cancelled = 1;
+            st.killed = 1;
+            k_rt_fi_tag = (pass == 0) ? "rt.os.spawn_wait_eintr" : "rt.os.spawn_wait_fail";
+            (void)k_os_spawn_worker(&st);
+            k_rt_fi_tag = NULL;
+            if (pass == 1) {
+                (void)kill(pid, SIGKILL);
+                while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+            }
+            pthread_cond_destroy(&st.cv);
+            pthread_mutex_destroy(&st.mu);
+        }
+    }
+
+    /* 10P. runtime_os.h: k_os_build_envp oom cleanup (L4962-4966) */
+    {
+        char env_bytes[] = "K_A=1\0K_B=2";
+        sl_u8 env_sl = { (uint8_t *)env_bytes, (int64_t)sizeof(env_bytes) - 1 };
+        char **owned = NULL;
+        size_t ocnt = 0;
+        k_rt_fi_tag = "rt.os.envp_oom";
+        chk(k_os_build_envp(env_sl, 0, &owned, &ocnt) == NULL, "cov100 envp_oom");
+        k_rt_fi_tag = NULL;
+    }
+
+    /* 11P. runtime_os.h: k_net_connect timeout (L5479-5480) + k_net_connect_ip poll EINTR/err (L13593-13595) */
+    {
+        k_rt_fi_tag = "rt.os.connect_timeout";
+        int64_t ct = k_net_connect_tcp(sl_of("192.0.2.1"), 81, 30);
+        k_rt_fi_tag = NULL;
+        if (ct > 0) k_net_close(ct);
+
+        k_rt_fi_tag = "rt.os.connect_ip_poll_eintr";
+        int64_t ci1 = k_net_connect_ip(sl_of("192.0.2.1"), 81, 15, 0);
+        k_rt_fi_tag = NULL;
+        if (ci1 > 0) k_net_close(ci1);
+
+        k_rt_fi_tag = "rt.os.connect_ip_poll_err";
+        int64_t ci2 = k_net_connect_ip(sl_of("192.0.2.1"), 81, 30, 0);
+        k_rt_fi_tag = NULL;
+        if (ci2 > 0) k_net_close(ci2);
+    }
+
+    /* 12P. runtime_os.h: k_net_recvfrom timeout_ms < 0 (L5657-5658) & poll EINTR/err (L5679-5681) */
+    {
+        int64_t u1 = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        int64_t u2 = k_net_bind_udp(sl_of("127.0.0.1"), 0);
+        if (u1 > 0 && u2 > 0) {
+            int32_t p2 = k_net_local_port(u2), pport = 0;
+            TestBuf ph;
+            k_rref phr = tb_reset(&ph);
+            chk(k_net_sendto(u1, sl_of("hi"), sl_of("127.0.0.1"), p2) == 2, "cov100 udp send 1");
+            tb_reset(&tb);
+            chk(k_net_recvfrom(u2, r, 64, phr, &pport, -1) == 2, "cov100 udp recvfrom blocking");
+
+            chk(k_net_sendto(u1, sl_of("yo"), sl_of("127.0.0.1"), p2) == 2, "cov100 udp send 2");
+            tb_reset(&tb); tb_reset(&ph);
+            k_rt_fi_tag = "rt.os.recvfrom_poll_eintr";
+            chk(k_net_recvfrom(u2, r, 64, phr, &pport, 500) == 2, "cov100 udp recvfrom poll eintr");
+            k_rt_fi_tag = "rt.os.recvfrom_poll_err";
+            chk(k_net_recvfrom(u2, r, 64, phr, &pport, 500) == -1, "cov100 udp recvfrom poll err");
+            k_rt_fi_tag = NULL;
+        }
+        if (u1 > 0) k_net_close(u1);
+        if (u2 > 0) k_net_close(u2);
+    }
+
+    /* 13P. runtime_os.h: Linux meminfo fallback (L13329-13331) & host_uuid 36-char + fail (L13374-13386) */
+#ifdef __linux__
+    {
+        k_rt_fi_tag = "rt.os.meminfo_fail";
+        chk(k_os_mem_available_bytes() >= 0, "cov100 meminfo_fail fallback");
+        k_rt_fi_tag = NULL;
+
+        char u36[128], ush[128];
+        snprintf(u36, sizeof u36, "/tmp/k_cov100_u36_%d.txt", (int)getpid());
+        snprintf(ush, sizeof ush, "/tmp/k_cov100_ush_%d.txt", (int)getpid());
+        chk(k_os_write_file(sl_of(u36), sl_of("a1b2c3d4-e5f6-7890-abcd-ef0123456789\n")) == 1, "cov100 write u36");
+        chk(k_os_write_file(sl_of(ush), sl_of("short\n")) == 1, "cov100 write ush");
+        tb_reset(&tb);
+        chk(k_os_read_uuid_file(u36, r) == 1 && tb.hdr.len == 36, "cov100 read_uuid 36");
+        tb_reset(&tb);
+        chk(k_os_read_uuid_file(ush, r) == 0, "cov100 read_uuid short");
+        k_rt_fi_tag = "rt.os.host_uuid_fail";
+        chk(k_os_read_uuid_file(u36, r) == 0, "cov100 read_uuid fail");
+        k_rt_fi_tag = "rt.os.host_uuid_none";
+        chk(k_os_host_uuid(r) == 0, "cov100 host_uuid none");
+        k_rt_fi_tag = NULL;
+        unlink(u36);
+        unlink(ush);
+    }
+#endif
+
+    /* 14P. runtime_os.h: k_os_read_dir_typed FIFO 'o' entry (L13430) */
+    {
+        char fdir[128], fpath[160];
+        snprintf(fdir, sizeof fdir, "/tmp/k_cov100_fdir_%d", (int)getpid());
+        snprintf(fpath, sizeof fpath, "%s/pipe0", fdir);
+        k_os_make_dir(sl_of(fdir));
+        if (mkfifo(fpath, 0600) == 0) {
+            tb_reset(&tb);
+            chk(k_os_read_dir_typed(sl_of(fdir), r) == 1, "cov100 read_dir_typed fifo");
+            unlink(fpath);
+        }
+        rmdir(fdir);
+    }
+
+    /* 15P. runtime_os.h: macOS k_sys_apple_gpu_wired_limit_mb sysctl fail (L13507) */
+#ifdef __APPLE__
+    {
+        k_rt_fi_tag = "rt.os.apple_gpu_sysctl_fail";
+        errno = ENOENT;
+        chk(k_sys_apple_gpu_wired_limit_mb() == 0, "cov100 apple_gpu ENOENT");
+        k_rt_fi_tag = NULL;
+    }
+#endif
+
+    /* 16P. runtime_os.h: TLS dlopen fail (L13748-13750) + SSL_set_fd fail (L13893-13896, L13939-13942) */
+    {
+        /* Ensure loaded first, then test dlopen failure on a clean saved state */
+        (void)k_tls_ensure_loaded();
+        k_tls_api saved_tls = g_k_tls;
+        memset(&g_k_tls, 0, sizeof g_k_tls);
+        k_rt_fi_tag = "rt.os.tls_dlopen_fail";
+        chk(k_tls_ensure_loaded() == 0, "cov100 tls_dlopen_fail");
+        k_rt_fi_tag = NULL;
+        g_k_tls = saved_tls;
+
+        if (g_k_tls.ok) {
+            int sv[2] = { -1, -1 };
+            chk(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "cov100 tls sp");
+            k_rt_fi_tag = "rt.os.tls_set_fd_fail";
+            chk(k_tls_client_open((int64_t)sv[0] + 1, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0) == 0,
+                "cov100 tls client SSL_set_fd fail");
+            k_rt_fi_tag = NULL;
+
+            const char *cert_pem =
+                "-----BEGIN CERTIFICATE-----\n"
+                "MIICRDCCAeqgAwIBAgIJAMer+Bx+/tmuMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMM\n"
+                "CWxvY2FsaG9zdDAgFw0yNjEyMTUwODM3NTNaGA8yMTA5MDIwMzA4Mzc1M1owFDES\n"
+                "MBAGA1UEAwwJbG9jYWxob3N0MIIBSzCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZI\n"
+                "zj0BAQIhAP////8AAAABAAAAAAAAAAAAAAAA////////////////MFsEIP////8A\n"
+                "AAABAAAAAAAAAAAAAAAA///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0G\n"
+                "sMxTsPY7zjw+J9JgSwMVAMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4\n"
+                "vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7L\n"
+                "tkBoN79R9QIhAP////8AAAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBA0IA\n"
+                "BIEUGDBtoDSnKcmPohFEaSbWpYW5HCUsoIdRiOfFfeNKIgrKF9etwz3Y5f1UDEsb\n"
+                "rD3HZWblWN4UpdlL8Qe01YOjLzAtMBoGA1UdEQQTMBGHBH8AAAGCCWxvY2FsaG9z\n"
+                "dDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCIazYyU2DQ/pMf\n"
+                "GeelNvBp42sm6TCGLie3wMHBJFa9jgIgNrSEgzH9R4AK9qieXro+U8Iz77yKfUBP\n"
+                "B1kDXzfDoq0=\n-----END CERTIFICATE-----\n";
+            const char *key_pem =
+                "-----BEGIN PRIVATE KEY-----\n"
+                "MIIBeQIBADCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP////8AAAAB\n"
+                "AAAAAAAAAAAAAAAA////////////////MFsEIP////8AAAABAAAAAAAAAAAAAAAA\n"
+                "///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMV\n"
+                "AMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg\n"
+                "9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QIhAP////8A\n"
+                "AAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBBG0wawIBAQQgvYE+j5RhIGTn\n"
+                "rhq9Udz2an/Cgud+qi+x4bakrwuK1eGhRANCAASBFBgwbaA0pynJj6IRRGkm1qWF\n"
+                "uRwlLKCHUYjnxX3jSiIKyhfXrcM92OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWD\n"
+                "-----END PRIVATE KEY-----\n";
+            char cfn[128], kfn[128];
+            snprintf(cfn, sizeof cfn, "/tmp/k_cov100_cert_%d.pem", (int)getpid());
+            snprintf(kfn, sizeof kfn, "/tmp/k_cov100_key_%d.pem", (int)getpid());
+            if (k_os_write_file(sl_of(cfn), sl_of(cert_pem)) == 1 &&
+                k_os_write_file(sl_of(kfn), sl_of(key_pem)) == 1) {
+                k_rt_fi_tag = "rt.os.tls_set_fd_fail";
+                chk(k_tls_server_open((int64_t)sv[1] + 1, sl_of(cfn), sl_of(kfn), sl_of(""), 0) == 0,
+                    "cov100 tls server SSL_set_fd fail");
+                k_rt_fi_tag = NULL;
+                unlink(cfn);
+                unlink(kfn);
+            }
+            close(sv[0]);
+            close(sv[1]);
+        }
+    }
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -4779,6 +5214,7 @@ int main(int argc, char **argv) {
     test_runtime_v081_m3_m4();
     test_runtime_v082_pass2();
     test_runtime_v081_native_caps();
+    test_runtime_cov100();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

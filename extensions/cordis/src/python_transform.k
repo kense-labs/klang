@@ -68,7 +68,7 @@ fn compile_block(st: u64, code: const u8[:], source: const u8[:], path: const u8
         return false;
     }
     let was_init = cordis_python::c_py_i32_0(cordis_python::g_py.is_initialized) != 0;
-    if !was_init && !cordis_python::initialize(init_err) {
+    if cordis_service::fault_inject("cordis.py_tr.py_init_fail") || (!was_init && !cordis_python::initialize(init_err)) {
         fail_off = blk_start;
         fail_msg.append(init_err[..]);
         return false;

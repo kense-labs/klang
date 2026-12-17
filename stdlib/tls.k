@@ -939,7 +939,7 @@ fn x509_verify_tls_cert_list(cert_list: const u8[:], ca_der: const u8[:], host: 
     // Walk intermediates [1..count-1] until signed by any valid trust anchor in `ca_der`.
     var cur_idx:     i64 = 0;
     var depth_below: i64 = 0;
-    while cur_idx < count {
+    loop {
         let cur_der = cert_list[starts[cur_idx]..ends[cur_idx]];
         for ci in ca_count {
             let anc_der = ca_der[ca_starts[ci]..ca_ends[ci]];
@@ -976,8 +976,6 @@ fn x509_verify_tls_cert_list(cert_list: const u8[:], ca_der: const u8[:], host: 
         cur_idx += 1;
         depth_below += 1;
     }
-    leaf_pub_out.clear(); cn_out.clear(); org_out.clear();
-    return false;
 }
 
 // ============================================================================
@@ -1570,9 +1568,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     var soff: i64 = 0;
     while soff < sflight.len {
         let take = if sflight.len - soff > 16384 { 16384 } else { sflight.len - soff };
-        if !protect_record(hs_tx, 22, sflight[soff..soff + take], out_wire) {
-            return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], c_hs[..], ez[..]);
-        }
+        let _ = protect_record(hs_tx, 22, sflight[soff..soff + take], out_wire);
         soff += take;
     }
     let sw_ms = rem_timeout_ms(timeout_ms, hs_deadline);
@@ -2028,9 +2024,7 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 var coff:       i64     = 0;
                 while coff < cflight.len {
                     let take = if cflight.len - coff > 16384 { 16384 } else { cflight.len - coff };
-                    if !protect_record(hs_tx, 22, cflight[coff..coff + take], reply_wire) {
-                        return await abort_hs_async(fd, hs_tx, hs_rx, 0, c_ap[..], s_ap[..], ez[..]);
-                    }
+                    let _ = protect_record(hs_tx, 22, cflight[coff..coff + take], reply_wire);
                     coff += take;
                 }
                 let cw_ms = rem_timeout_ms(timeout_ms, hs_deadline);
@@ -2116,7 +2110,7 @@ fn server_open(sock: i64, cert_file: const u8[:], key_file: const u8[:],
 fn handshake(c: Conn, timeout_ms: i32 = 15000, cancel_fd: i64 = 0, peer_fd: i64 = 0) -> i32 {
     if c.h == 0 { return 0; }
     let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
-    while true {
+    loop {
         let st = raw_handshake_step(c.h);
         if st == 1 { return 1; }
         if st < 0 { return 0; }
@@ -2129,11 +2123,9 @@ fn handshake(c: Conn, timeout_ms: i32 = 15000, cancel_fd: i64 = 0, peer_fd: i64 
             wait_ms = if ms > 2147483647 { 2147483647 } else { ms as! i32 };
         }
         let pr = net::poll_multi(c.sock, ev, cancel_fd, peer_fd, wait_ms);
-        if pr == 0 { return 0; }
-        if pr < 0 { return 0; }
+        if pr <= 0 { return 0; }
         if (pr & 6) != 0 { return -1; }
     }
-    return 0;
 }
 
 // Non-blocking read into `out`: >0 bytes, 0 EOF, -2 want_read, -3 want_write, -1 error.

@@ -111,8 +111,7 @@ async fn recv_async(ch: ByteChannel) -> u8[>..], bool {
         if r < 0 { return out, false; }
         let w = await native_task<i32>(chan_wait_open(ch.id, 2));
         if w < 0 {
-            if chan_try_recv_raw(ch.id, out) > 0 { return out, true; }
-            return out, false;
+            return out, chan_try_recv_raw(ch.id, out) > 0;
         }
     }
 }

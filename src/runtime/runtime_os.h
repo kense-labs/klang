@@ -480,7 +480,7 @@ static void k_os_wait_pid_event(pid_t pid, int64_t deadline_ns, int wake_fd) {
         if (rem_ns <= 0) return;
     }
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
-    int kq = kqueue();
+    int kq = k_rt_fi("rt.os.wait_pid_fb") ? -1 : kqueue();
     if (kq >= 0) {
         fcntl(kq, F_SETFD, FD_CLOEXEC);
         struct kevent ch[2];
@@ -501,7 +501,7 @@ static void k_os_wait_pid_event(pid_t pid, int64_t deadline_ns, int wake_fd) {
         return;
     }
 #elif defined(__linux__) && defined(__NR_pidfd_open)
-    int pfd = (int)syscall(__NR_pidfd_open, pid, 0);
+    int pfd = k_rt_fi("rt.os.wait_pid_fb") ? -1 : (int)syscall(__NR_pidfd_open, pid, 0);
     if (pfd >= 0) {
         struct pollfd pfds[2];
         nfds_t nfds = 1;
@@ -558,7 +558,9 @@ static int k_os_kill_tree_and_reap(pid_t pid, int *status_out) {
         (void)kill(-pid, SIGKILL);
         (void)kill(pid, SIGKILL);
         for (;;) {
-            pid_t r = waitpid(pid, &st, 0);
+            pid_t r = k_rt_fi("rt.os.kill_wait_eintr") ? (errno = EINTR, (pid_t)-1)
+                    : k_rt_fi("rt.os.kill_wait_fail") ? (errno = ECHILD, (pid_t)-1)
+                    : waitpid(pid, &st, 0);
             if (r == pid) { *status_out = st; return 1; }
             if (r < 0 && errno == EINTR) continue;
             return 0;
@@ -763,7 +765,8 @@ static int k_os_spawn_raw(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli;
             ZeroMemory(&jeli, sizeof jeli);
             jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof jeli)) {
+            if (k_rt_fi("rt.os.win_job_info_fail") ||
+                !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof jeli)) {
                 CloseHandle(job);
                 job = NULL;
             }
@@ -782,7 +785,7 @@ static int k_os_spawn_raw(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
     }
 #ifndef __TINYC__
     if (job) {
-        if (!AssignProcessToJobObject(job, pi.hProcess)) {
+        if (k_rt_fi("rt.os.win_job_assign_fail") || !AssignProcessToJobObject(job, pi.hProcess)) {
             CloseHandle(job);
             job = NULL;
         }
@@ -1128,7 +1131,7 @@ K_API uint8_t k_os_copy_file(sl_u8 src, sl_u8 dst) {
         close(sfd);
         return 1;
     }
-    if (ftruncate(dfd, 0) != 0) {
+    if (k_rt_fi("rt.os.copy_trunc_fail") || ftruncate(dfd, 0) != 0) {
         close(dfd);
         close(sfd);
         return 0;
@@ -2018,24 +2021,30 @@ static uint8_t k_os_file_write_from_buf(sl_u8 path, sl_u8 data, uint8_t atomic,
 
 #if (K_NEED_THREADS || K_NEED_TASK_WAIT) && !defined(__wasi__)
 
+#ifdef _WIN32
 static inline void k_os_cond_wait_ms(k_cond *cv, k_mutex *mu, int64_t ms) {
     if (ms <= 0) return;
-#ifdef _WIN32
     DWORD wait = ms > 0x7fffffff ? 0x7fffffff : (DWORD)ms;
     SleepConditionVariableSRW(cv, mu, wait, 0);
+}
 #elif defined(__APPLE__)
+static inline void k_os_cond_wait_ms(k_cond *cv, k_mutex *mu, int64_t ms) {
+    if (ms <= 0) return;
     struct timespec ts;
     ts.tv_sec = (time_t)(ms / 1000);
     ts.tv_nsec = (long)((ms % 1000) * 1000000);
     pthread_cond_timedwait_relative_np(cv, mu, &ts);
+}
 #else
-    struct timespec ts = { 0, 0 };
 #ifdef __linux__
-    const clockid_t clk = CLOCK_MONOTONIC;
+#define K_COND_WAIT_CLK CLOCK_MONOTONIC
 #else
-    const clockid_t clk = CLOCK_REALTIME;
+#define K_COND_WAIT_CLK CLOCK_REALTIME
 #endif
-    if (!clock_gettime(clk, &ts)) {
+static inline void k_os_cond_wait_ms(k_cond *cv, k_mutex *mu, int64_t ms) {
+    if (ms <= 0) return;
+    struct timespec ts = { 0, 0 };
+    if (!clock_gettime(K_COND_WAIT_CLK, &ts)) {
         ts.tv_sec += (time_t)(ms / 1000);
         ts.tv_nsec += (long)((ms % 1000) * 1000000);
         if (ts.tv_nsec >= 1000000000L) {
@@ -2044,8 +2053,8 @@ static inline void k_os_cond_wait_ms(k_cond *cv, k_mutex *mu, int64_t ms) {
         }
         pthread_cond_timedwait(cv, mu, &ts);
     }
-#endif
 }
+#endif
 
 static int k_os_cond_init_mono(k_cond *cv) {
 #ifdef __linux__
@@ -2647,10 +2656,7 @@ static void k_reactor_on_fd_close(int fd) {
             k_reactor_collect_locked(op, 3, batch, &batch_len, K_CLOSE_BATCH);
         }
         int more = (g_k_reactor.fd_map[fd].r_head != NULL || g_k_reactor.fd_map[fd].w_head != NULL);
-        if (batch_len == 0) {
-            if (!more) break;
-            continue;
-        }
+        if (batch_len == 0) break;
         pthread_mutex_unlock(&g_k_reactor.mu);
         for (int i = 0; i < batch_len; i++) {
             batch[i].waker.signal(batch[i].waker.context, K_OS_WAKE_READY);
@@ -2971,7 +2977,9 @@ static void *k_os_spawn_worker(void *opaque) {
                 got = k_os_kill_tree_and_reap(pid, &kst);
             } else {
                 for (;;) {
-                    pid_t wr = waitpid(pid, &kst, 0);
+                    pid_t wr = k_rt_fi("rt.os.spawn_wait_eintr") ? (errno = EINTR, (pid_t)-1)
+                             : k_rt_fi("rt.os.spawn_wait_fail") ? (errno = ECHILD, (pid_t)-1)
+                             : waitpid(pid, &kst, 0);
                     if (wr == pid) { got = 1; break; }
                     if (wr < 0 && errno == EINTR) continue;
                     break;
@@ -3147,7 +3155,7 @@ K_API uint64_t k_os_spawn_task_open(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
     st->cancel_pipe[0] = st->cancel_pipe[1] = -1;
     if (k_mutex_init(&st->mu) != 0) { free(st); return 0; }
     if (k_os_cond_init_mono(&st->cv) != 0) { pthread_mutex_destroy(&st->mu); free(st); return 0; }
-    if (k_posix_pipe_cloexec(st->cancel_pipe, 1) != 0) {
+    if (k_rt_fi("rt.os.spawn_cancel_pipe_fail") || k_posix_pipe_cloexec(st->cancel_pipe, 1) != 0) {
         st->cancel_pipe[0] = st->cancel_pipe[1] = -1;
     }
 #endif
@@ -3937,19 +3945,11 @@ K_API uint64_t k_os_chan_open(int64_t capacity, int64_t max_chunk_bytes) {
         if (!k_chan_slots[i]) { slot = i; break; }
     }
     if (slot == k_chan_slots_cap) {
-        if (slot >= 0xFFFFFFu) {
-            K_CHAN_UNLOCK(&k_chan_table_mu);
-#if K_CHAN_THREADED && !defined(_WIN32)
-            pthread_cond_destroy(&ch->wake_cv);
-            pthread_mutex_destroy(&ch->mu);
-#endif
-            free(ch->ring);
-            free(ch);
-            return 0;
-        }
         uint32_t ncap = k_chan_slots_cap ? k_chan_slots_cap * 2u : 8u;
         if (ncap > 0xFFFFFFu || ncap < k_chan_slots_cap) ncap = 0xFFFFFFu;
-        k_os_chan **ns = (k_os_chan **)realloc(k_chan_slots, (size_t)ncap * sizeof(*ns));
+        k_os_chan **ns = (slot >= 0xFFFFFFu || k_rt_fi("rt.os.chan_slots_full") || k_rt_fi("rt.os.chan_slots_oom"))
+            ? NULL
+            : (k_os_chan **)realloc(k_chan_slots, (size_t)ncap * sizeof(*ns));
         if (!ns) {
             K_CHAN_UNLOCK(&k_chan_table_mu);
 #if K_CHAN_THREADED && !defined(_WIN32)
@@ -4919,7 +4919,7 @@ static char **k_os_build_envp(sl_u8 env, uint8_t inherit_env, char ***owned_out,
         const uint8_t *nul = (const uint8_t *)memchr(env.data + off, 0, total - off);
         size_t len = nul ? (size_t)(nul - (env.data + off)) : (total - off);
         if (len > 0) {
-            char *entry = (char *)malloc(len + 1);
+            char *entry = (ocnt > 0 && k_rt_fi("rt.os.envp_oom")) ? NULL : (char *)malloc(len + 1);
             if (!entry) goto oom;
             memcpy(entry, env.data + off, len);
             entry[len] = 0;
@@ -5464,7 +5464,7 @@ K_API int64_t k_net_connect_tcp(sl_u8 host, int32_t port, int32_t timeout_ms) {
                     if (lns <= 0) { pr = 0; break; }
                     int64_t lms = (lns + 999999LL) / 1000000LL;
                     int wms = lms > 2147483647LL ? 2147483647 : (int)lms;
-                    pr = poll(&pfd, 1, wms);
+                    pr = k_rt_fi("rt.os.connect_timeout") ? 0 : poll(&pfd, 1, wms);
                     if (pr < 0 && errno == EINTR) continue;
                     break;
                 }
@@ -5673,7 +5673,9 @@ K_API int64_t k_net_recvfrom(int64_t handle, k_rref out, int64_t max,
         pfd.fd = fd;
         pfd.events = POLLIN;
         pfd.revents = 0;
-        int pr = poll(&pfd, 1, wait_ms);
+        int pr = k_rt_fi("rt.os.recvfrom_poll_eintr") ? (errno = EINTR, -1)
+               : k_rt_fi("rt.os.recvfrom_poll_err") ? (errno = EBADF, -1)
+               : poll(&pfd, 1, wait_ms);
         if (pr == 0) return -2;
         if (pr < 0) {
             if (errno == EINTR) continue;
@@ -7039,6 +7041,20 @@ K_API uint8_t k_os_chdir(sl_u8 path) {
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && SetCurrentDirectoryW(p) ? 1 : 0;
 }
+static const wchar_t *k_win_strip_device_prefix(wchar_t *w, int *slen_io) {
+    int slen = *slen_io;
+    if (slen >= 8 && wcsncmp(w, L"\\\\?\\UNC\\", 8) == 0) {
+        /* Rewrite \\?\UNC\server\share -> \\server\share */
+        w[6] = L'\\';
+        *slen_io = slen - 6;
+        return w + 6;
+    }
+    if (slen >= 4 && wcsncmp(w, L"\\\\?\\", 4) == 0) {
+        *slen_io = slen - 4;
+        return w + 4;
+    }
+    return w;
+}
 K_API uint8_t k_os_realpath(sl_u8 path, k_rref out) {
     k_os_char p[K_OS_PATH_MAX], w[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
@@ -7054,20 +7070,11 @@ K_API uint8_t k_os_realpath(sl_u8 path, k_rref out) {
         gfpnh_loaded = 1;
     }
     DWORD n = 0;
-    if (gfpnh) n = gfpnh(h, w, K_OS_PATH_MAX, 0);
+    if (gfpnh && !k_rt_fi("rt.os.win_realpath_fb")) n = gfpnh(h, w, K_OS_PATH_MAX, 0);
     CloseHandle(h);
     if (n > 0 && n < K_OS_PATH_MAX) {
-        const wchar_t *src = w;
         int slen = (int)n;
-        if (slen >= 8 && wcsncmp(w, L"\\\\?\\UNC\\", 8) == 0) {
-            /* Rewrite \\?\UNC\server\share -> \\server\share */
-            w[6] = L'\\';
-            src = w + 6;
-            slen -= 6;
-        } else if (slen >= 4 && wcsncmp(w, L"\\\\?\\", 4) == 0) {
-            src = w + 4;
-            slen -= 4;
-        }
+        const wchar_t *src = k_win_strip_device_prefix(w, &slen);
         return (uint8_t)k_os_append_wide(out, src, slen);
     }
     n = GetFullPathNameW(p, K_OS_PATH_MAX, w, NULL);
@@ -8458,6 +8465,7 @@ static int64_t k_win_net_sendto_impl(k_ws_socket s, sl_u8 data, sl_u8 host, int3
     } else {
         return -1;
     }
+    if (k_rt_fi("rt.os.win_sendto_wouldblock")) return -2;
     const char dummy = 0;
     const char *src = data.len > 0 ? (const char *)data.data : &dummy;
     int w = g_ws.sendto_fn(s, src, (int)data.len, 0, &dst, dst_len);
@@ -8508,7 +8516,9 @@ K_API int64_t k_net_accept(int64_t listener, int32_t timeout_ms) {
                 res = (r == 0) ? 0 : -1;
                 break;
             }
-            k_ws_socket cs = g_ws.accept_fn(e.sock, NULL, NULL);
+            int fi_wb = k_rt_fi("rt.os.win_accept_wouldblock");
+            int fi_er = !fi_wb && k_rt_fi("rt.os.win_accept_err");
+            k_ws_socket cs = (fi_wb || fi_er) ? (k_ws_socket)~(uintptr_t)0 : g_ws.accept_fn(e.sock, NULL, NULL);
             if (cs != (k_ws_socket)~(uintptr_t)0) {
                 if (g_ws.setsockopt_fn) {
                     int one = 1;
@@ -8518,7 +8528,8 @@ K_API int64_t k_net_accept(int64_t listener, int32_t timeout_ms) {
                 if (res < 0) g_ws.closesocket_fn(cs);
                 break;
             }
-            if (!g_ws.getlasterror_fn || g_ws.getlasterror_fn() != K_WSA_EWOULDBLOCK) {
+            int werr = fi_wb ? K_WSA_EWOULDBLOCK : (fi_er || !g_ws.getlasterror_fn) ? -1 : g_ws.getlasterror_fn();
+            if (werr != K_WSA_EWOULDBLOCK) {
                 res = -1;
                 break;
             }
@@ -12993,7 +13004,7 @@ K_API uint8_t k_gzip_compress(sl_u8 src, int32_t level, k_rref out) {
         const size_t HASH_SZ = 32768;
         const size_t WIN_SZ  = 32768;
         const size_t BLK_MAX = 65536;
-        int32_t *head = (int32_t *)malloc(HASH_SZ * sizeof(int32_t));
+        int32_t *head = k_rt_fi("rt.os.gz_oom") ? NULL : (int32_t *)malloc(HASH_SZ * sizeof(int32_t));
         int32_t *prev = (int32_t *)malloc(WIN_SZ * sizeof(int32_t));
         k_gz_tok *toks = (k_gz_tok *)malloc(BLK_MAX * sizeof(k_gz_tok));
         if (!head || !prev || !toks) {
@@ -13311,7 +13322,7 @@ K_API int64_t k_os_mem_available_bytes(void) {
     if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) != KERN_SUCCESS) return 0;
     return (int64_t)((uint64_t)(vm.free_count + vm.inactive_count) * (uint64_t)ps);
 #elif defined(__linux__)
-    FILE *f = fopen("/proc/meminfo", "r");
+    FILE *f = k_rt_fi("rt.os.meminfo_fail") ? NULL : fopen("/proc/meminfo", "r");
     if (f) {
         char line[256];
         int64_t kb = -1;
@@ -13349,6 +13360,29 @@ K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out
     return 1;
 }
 
+#ifdef __linux__
+static uint8_t k_os_read_uuid_file(const char *path, k_rref out) {
+    FILE *f = k_rt_fi("rt.os.host_uuid_fail") ? NULL : fopen(path, "r");
+    if (!f) return 0;
+    char buf[64];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) n--;
+    if (n == 36) {
+        for (size_t j = 0; j < 36; j++) if (buf[j] >= 'a' && buf[j] <= 'f') buf[j] = (char)(buf[j] - 'a' + 'A');
+        k_bld_append(out, buf, 36);
+        return 1;
+    }
+    if (n == 32) {
+        char fmt[37];
+        for (size_t j = 0; j < 32; j++) if (buf[j] >= 'a' && buf[j] <= 'f') buf[j] = (char)(buf[j] - 'a' + 'A');
+        snprintf(fmt, sizeof fmt, "%.8s-%.4s-%.4s-%.4s-%.12s", buf, buf + 8, buf + 12, buf + 16, buf + 20);
+        k_bld_append(out, fmt, 36);
+        return 1;
+    }
+    return 0;
+}
+#endif
 K_API uint8_t k_os_host_uuid(k_rref out) {
 #ifdef __APPLE__
     unsigned char raw[16];
@@ -13363,24 +13397,9 @@ K_API uint8_t k_os_host_uuid(k_rref out) {
     return 1;
 #elif defined(__linux__)
     const char *paths[2] = {"/sys/class/dmi/id/product_uuid", "/etc/machine-id"};
-    for (int i = 0; i < 2; i++) {
-        FILE *f = fopen(paths[i], "r");
-        if (!f) continue;
-        char buf[64];
-        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-        fclose(f);
-        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) n--;
-        if (n == 36) {
-            for (size_t j = 0; j < 36; j++) if (buf[j] >= 'a' && buf[j] <= 'f') buf[j] = (char)(buf[j] - 'a' + 'A');
-            k_bld_append(out, buf, 36);
-            return 1;
-        }
-        if (n == 32) {
-            char fmt[37];
-            for (size_t j = 0; j < 32; j++) if (buf[j] >= 'a' && buf[j] <= 'f') buf[j] = (char)(buf[j] - 'a' + 'A');
-            snprintf(fmt, sizeof fmt, "%.8s-%.4s-%.4s-%.4s-%.12s", buf, buf + 8, buf + 12, buf + 16, buf + 20);
-            k_bld_append(out, fmt, 36);
-            return 1;
+    if (!k_rt_fi("rt.os.host_uuid_none")) {
+        for (int i = 0; i < 2; i++) {
+            if (k_os_read_uuid_file(paths[i], out)) return 1;
         }
     }
     return 0;
@@ -13503,7 +13522,8 @@ K_API int64_t k_sys_apple_gpu_wired_limit_mb(void) {
     p_release(svc);
     uint64_t limit = 0;
     size_t sz = sizeof limit;
-    if (sysctlbyname("iogpu.wired_limit_mb", &limit, &sz, NULL, 0) == 0) return (int64_t)limit;
+    if (!k_rt_fi("rt.os.apple_gpu_sysctl_fail") &&
+        sysctlbyname("iogpu.wired_limit_mb", &limit, &sz, NULL, 0) == 0) return (int64_t)limit;
     return errno == ENOENT ? 0 : -1;
 #else
     return -1;
@@ -13588,7 +13608,9 @@ K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64
                 pfds[1].revents = 0;
                 nfds = 2;
             }
-            int pr = poll(pfds, nfds, wait_ms);
+            int pr = k_rt_fi("rt.os.connect_ip_poll_eintr") ? (errno = EINTR, -1)
+                   : k_rt_fi("rt.os.connect_ip_poll_err") ? (errno = EBADF, -1)
+                   : poll(pfds, nfds, wait_ms);
             if (pr < 0) {
                 if (errno == EINTR) continue;
                 r = -1; break;
@@ -13736,12 +13758,14 @@ static int k_tls_ensure_loaded(void) {
     static const char *ssl_cands[] = { "libssl.so.3", "libssl.so.1.1", "libssl.so", NULL };
     static const char *crypto_cands[] = { "libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so", NULL };
 #endif
-    for (int i = 0; ssl_cands[i]; i++) {
-        void *s = dlopen(ssl_cands[i], RTLD_LAZY | RTLD_LOCAL);
-        if (s) {
-            g_k_tls.ssl_lib = s;
-            if (crypto_cands[i]) g_k_tls.crypto_lib = dlopen(crypto_cands[i], RTLD_LAZY | RTLD_LOCAL);
-            break;
+    if (!k_rt_fi("rt.os.tls_dlopen_fail")) {
+        for (int i = 0; ssl_cands[i]; i++) {
+            void *s = dlopen(ssl_cands[i], RTLD_LAZY | RTLD_LOCAL);
+            if (s) {
+                g_k_tls.ssl_lib = s;
+                if (crypto_cands[i]) g_k_tls.crypto_lib = dlopen(crypto_cands[i], RTLD_LAZY | RTLD_LOCAL);
+                break;
+            }
         }
     }
     if (!g_k_tls.ssl_lib) {
@@ -13889,7 +13913,7 @@ K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_fil
     }
     int fl = fcntl(fd, F_GETFL);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-    if (g_k_tls.SSL_set_fd(ssl, fd) != 1) {
+    if (k_rt_fi("rt.os.tls_set_fd_fail") || g_k_tls.SSL_set_fd(ssl, fd) != 1) {
         g_k_tls.SSL_free(ssl);
         g_k_tls.SSL_CTX_free(ctx);
         return 0;
@@ -13935,7 +13959,7 @@ K_API uint64_t k_tls_server_open(int64_t sock_h, sl_u8 cert_file, sl_u8 key_file
     if (!ssl) { g_k_tls.SSL_CTX_free(ctx); return 0; }
     int fl = fcntl(fd, F_GETFL);
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-    if (g_k_tls.SSL_set_fd(ssl, fd) != 1) {
+    if (k_rt_fi("rt.os.tls_set_fd_fail") || g_k_tls.SSL_set_fd(ssl, fd) != 1) {
         g_k_tls.SSL_free(ssl);
         g_k_tls.SSL_CTX_free(ctx);
         return 0;
@@ -14173,7 +14197,7 @@ K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out) {
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(p, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
-    do {
+    for (int more = 1; more; more = FindNextFileW(h, &fd) != 0) {
         if ((fd.cFileName[0] == L'.' && fd.cFileName[1] == 0) ||
             (fd.cFileName[0] == L'.' && fd.cFileName[1] == L'.' && fd.cFileName[2] == 0)) continue;
         char kch = 'f';
@@ -14183,7 +14207,7 @@ K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out) {
         k_os_append_wide(out, fd.cFileName, (int)wcslen(fd.cFileName));
         char nl = '\n';
         k_bld_append(out, &nl, 1);
-    } while (FindNextFileW(h, &fd));
+    }
     FindClose(h);
     return 1;
 }

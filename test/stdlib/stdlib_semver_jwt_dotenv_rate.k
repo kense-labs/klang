@@ -1,4 +1,5 @@
 import std;
+import crypto;
 import semver;
 import jwt;
 import dotenv;
@@ -116,6 +117,14 @@ fn test_jwt() {
     var bad_pay_tok: u8[>..] = [];
     assert(jwt::sign_hs256("not-json", "k", bad_pay_tok));
     assert(!jwt::verify(bad_pay_tok[..], "k", jwt::ALG_HS256, 0, pay, err));
+    // Valid HMAC over invalid base64url payload segment exercises payload base64url failure.
+    var bad_b64_pay: u8[>..] = [];
+    base64::encode_url(bad_b64_pay, "{\"alg\":\"HS256\"}", false);
+    bad_b64_pay.append(".!!!");
+    let bp_mac = crypto::hmac_sha256("k", bad_b64_pay[..]);
+    bad_b64_pay.push('.');
+    base64::encode_url(bad_b64_pay, bp_mac[..], false);
+    assert(!jwt::verify(bad_b64_pay[..], "k", jwt::ALG_HS256, 0, pay, err) && err[..] == "invalid payload base64url");
     print("jwt: ok");
 }
 

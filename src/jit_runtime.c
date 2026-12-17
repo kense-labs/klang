@@ -41,6 +41,9 @@ static K_NORETURN void k_jit_exit(int code) {
         k_jit_status = code;
         longjmp(k_jit_jump, 1);
     }
+    #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        __llvm_profile_write_file();
+    #endif
     _Exit(code);
 }
 

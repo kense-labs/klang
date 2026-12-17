@@ -2,8 +2,8 @@
 # Collects LLVM source-based coverage on each OS (covering OS-specific #ifdef
 # branches in src/runtime/*, src/toolchain.h, src/process.cpp, packages/*, and
 # extensions/cordis/*), merges all LCOV artifacts by line union, and enforces
-# >= 99.0% line coverage across every subsystem plus < 0.5% exemption cap.
-name: Coverage (99% Gate)
+# 100.0% line coverage across every subsystem plus < 0.5% exemption cap.
+name: Coverage (100% Gate)
 
 on:
   push:
@@ -240,7 +240,7 @@ jobs:
             build-wasi/wasi-summary.json
 
   scripts-and-vscode:
-    name: S7 (VS Code JS) & S8 (Scripts & Spec) 99% Gate
+    name: S7 (VS Code JS) & S8 (Scripts & Spec) 100% Gate
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -259,19 +259,19 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_CORDIS=OFF
           cmake --build build --target k --parallel 4
 
-      - name: Verify S7 VS Code JS coverage (>= 99.0%)
+      - name: Verify S7 VS Code JS coverage (100.0%)
         working-directory: vscode
         env:
           K_TEST_COMPILER: ${{ github.workspace }}/build/k
         run: |
           npm ci --no-audit --no-fund
-          node --test --experimental-test-coverage '--test-coverage-include=src/*.js' --test-coverage-lines=99 test/*.test.js
+          node --test --experimental-test-coverage '--test-coverage-include=src/*.js' --test-coverage-lines=100 test/*.test.js
 
-      - name: Verify S8 Python & shell scripts coverage (>= 99.0%)
-        run: python3 test/scripts_test.py --enforce-min 99.0
+      - name: Verify S8 Python & shell scripts coverage (100.0%)
+        run: python3 test/scripts_test.py --enforce-min 100.0
 
   merge-and-gate:
-    name: Merge LCOV and enforce 99% line coverage
+    name: Merge LCOV and enforce 100% line coverage
     needs: [collect-desktop, collect-wasi, scripts-and-vscode]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -286,7 +286,7 @@ jobs:
         with:
           path: coverage-artifacts
 
-      - name: Merge four LCOV artifacts and enforce >= 99.0% per subsystem and < 0.5% exemptions
+      - name: Merge four LCOV artifacts and enforce 100.0% per subsystem and < 0.5% exemptions
         run: >-
           python3 scripts/coverage_report.py
           --merge-lcov
@@ -296,8 +296,8 @@ jobs:
           coverage-artifacts/coverage-wasi/wasi.lcov
           --lcov-out merged-all-os.lcov
           --json-out merged-all-os-summary.json
-          --enforce-min 99.0
-          --enforce-per-subsystem 99.0
+          --enforce-min 100.0
+          --enforce-per-subsystem 100.0
 
       - uses: actions/upload-artifact@v4
         with:

@@ -837,7 +837,7 @@ static int k_jit_compile_worker(void *vp) {
     if (g_jit_launch.is_debug) tcc_set_options(s, "-bt64");
 
     size_t lplen = strlen(g_jit_launch.libpath);
-    char *inc1 = (char *)malloc(lplen + 32);
+    char *inc1 = k_host_fi("host.jit.inc_oom") ? NULL : (char *)malloc(lplen + 32);
     char *inc2 = (char *)malloc(lplen + 32);
     char *sup = (char *)malloc(lplen + 32);
     if (!inc1 || !inc2 || !sup) {

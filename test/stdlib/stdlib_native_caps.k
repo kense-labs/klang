@@ -250,6 +250,10 @@ fn test_sys_and_symlink_safety() {
     assert(os::mem_available_bytes() >= 0);
     let ds, ok_ds = os::disk_stats(".");
     assert(ok_ds && ds.total_bytes > 0);
+    let _, bad_ds = os::disk_stats("/nonexistent_k_cov_disk_stats_99999");
+    assert(!bad_ds);
+    let _, bad_ls = os::lstat("/nonexistent_k_cov_lstat_99999");
+    assert(!bad_ls);
     var uid: u8[>..] = [];
     let _ = os::host_uuid(uid);
     var brand: u8[>..] = [];
@@ -369,6 +373,50 @@ fn test_sys_and_symlink_safety() {
         assert(!tls::conn_valid(tls::server_open(s2, cp[..], kp[..], "/nonexistent_k_ca.pem", true)));
         net::close(c2);
         net::close(s2);
+
+        // Exercise tls::handshake(): success (via worker thread), peer error, cancel, timeout, and deadline expiry
+        let c3 = net::connect_ip("127.0.0.1", lp, 2000, 0);
+        let s3 = net::accept(lst, 2000);
+        assert(c3 > 0 && s3 > 0);
+        var srv_t3 = tls::server_open(s3, cp[..], kp[..]);
+        var cli_t3 = tls::client_open(c3, "localhost", cp[..], "", "", true);
+        if tls::conn_valid(srv_t3) && tls::conn_valid(cli_t3) {
+            let tid_hs = thread_spawn(tls_srv_hs_worker, srv_t3.h, srv_t3.sock);
+            assert(tls::handshake(cli_t3, 5000) == 1);
+            thread_wait(tid_hs);
+            tls::conn_close(cli_t3, false);
+            tls::conn_close(srv_t3, true);
+        }
+        net::close(c3);
+        net::close(s3);
+
+        // tls::handshake(): peer sends invalid TLS bytes -> st < 0 -> returns 0; cancel -> returns -1; timeout -> 0
+        let c4 = net::connect_ip("127.0.0.1", lp, 2000, 0);
+        let s4 = net::accept(lst, 2000);
+        assert(c4 > 0 && s4 > 0);
+        var cli_t4 = tls::client_open(c4, "localhost", cp[..], "", "", false);
+        if tls::conn_valid(cli_t4) {
+            var htok = sync::cancel_token_new();
+            let hcfd = sync::cancel_token_poll_fd(htok);
+            // Timeout via poll_multi returning 0
+            assert(tls::handshake(cli_t4, 5, 0, 0) == 0);
+            // Immediate cancel via pre-cancelled token
+            sync::cancel_token_cancel(htok);
+            assert(tls::handshake(cli_t4, 5000, hcfd, 0) == -1);
+            sync::cancel_token_release(htok);
+            // Deadline expiry (rem <= 0) via dripping incomplete TLS record bytes
+            let tid_drip = thread_spawn(tls_drip_worker, s4);
+            assert(tls::handshake(cli_t4, 15, 0, 0) == 0);
+            thread_wait(tid_drip);
+            // Protocol error (st < 0) via unexpected peer EOF during handshake
+            net::close(s4);
+            assert(tls::handshake(cli_t4, 1000, 0, 0) == 0);
+            tls::conn_close(cli_t4, true);
+        } else {
+            net::close(s4);
+        }
+        net::close(c4);
+
         net::close(lst);
         let _ = os::remove_dir_all(tls_tmp[..]);
     }
@@ -403,6 +451,21 @@ fn test_sys_and_symlink_safety() {
     assert(bytes == 10);
     let _ = os::remove_dir_all(tmp[..]);
     print("sys_fs: ok");
+}
+
+thread_fn tls_srv_hs_worker(h: u64, sock: i64) {
+    let c = tls::Conn { h: h, sock: sock };
+    let _ = tls::handshake(c, 5000);
+}
+
+thread_fn tls_drip_worker(sfd: i64) {
+    let hdr: u8[5] = [22, 3, 3, 16, 0];
+    let _ = net::write_all(sfd, hdr[..]);
+    let b: u8[1] = [0];
+    for _ in 25 {
+        sleep_ms(1);
+        if !net::write_all(sfd, b[..]) { break; }
+    }
 }
 
 fn main() {

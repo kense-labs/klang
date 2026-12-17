@@ -147,14 +147,26 @@ async fn cli_corrupt_app_record(port: i32, ca_der: const u8[:], mode: i64) -> bo
         let ccs: u8[6] = [20, 3, 3, 0, 1, 1];
         for _ in 65 { flood.append(ccs[..]); }
         let _ = await net::write_all_async(cfd, flood[..], 2000);
-    } else {
+    } else if mode == 6 {
         // Flood of 32 encrypted NewSessionTicket records -> exhausts receive_async's 32-record loop
-        var nst: u8[10] = [4, 0, 0, 6, 0, 0, 0, 1, 0, 0];
+        var nst:   u8[10]  = [4, 0, 0, 6, 0, 0, 0, 1, 0, 0];
         var flood: u8[>..] = [];
         for _ in 32 {
             let _ = tls::protect_record(ch.tx, 22, nst[..], flood);
         }
         let _ = await net::write_all_async(cfd, flood[..], 2000);
+    } else if mode == 7 {
+        // Encrypted unknown inner content type (20) -> ALERT_UNEXPECTED_MESSAGE (tls.k L1256)
+        var wire: u8[>..] = [];
+        let ccs_inner: u8[1] = [1];
+        let _ = tls::protect_record(ch.tx, 20, ccs_inner[..], wire);
+        let _ = await net::write_all_async(cfd, wire[..], 2000);
+    } else {
+        // Encrypted non-close_notify fatal alert -> clean reset false (tls.k L1257)
+        var wire: u8[>..] = [];
+        let fatal_al: u8[2] = [2, 40];
+        let _ = tls::protect_record(ch.tx, 21, fatal_al[..], wire);
+        let _ = await net::write_all_async(cfd, wire[..], 2000);
     }
     var r: u8[>..] = [];
     let _ = await net::read_async(cfd, r, 64, 1000);
@@ -173,13 +185,13 @@ async fn srv_proto_attack(lfd: i64, srv_der: const u8[:], srv_key: const u8[:], 
     var rec: u8[>..] = [];
     if !(await tls::receive_record_async(cfd, rec, 3000)) || rec.len < 9 || rec[0] != 22 { return false; }
     let ch_msg = rec[5..];
-    var sid: u8[>..] = [];
-    var cli_pub: u8[32] = [0; 32];
-    var cipher: u16 = 0;
+    var sid:     u8[>..] = [];
+    var cli_pub: u8[32]  = [0; 32];
+    var cipher:  u16     = 0;
     var want_h1 = false;
     if !tls::parse_client_hello(ch_msg, sid, cli_pub[..], cipher, want_h1) { return false; }
-    var priv: u8[32] = [11; 32];
-    var spub: u8[32] = [0; 32];
+    var priv:   u8[32] = [11; 32];
+    var spub:   u8[32] = [0; 32];
     var shared: u8[32] = [0; 32];
     if !crypto::x25519_public(priv[..], spub[..]) { return false; }
     if !crypto::x25519(priv[..], cli_pub[..], shared[..]) { return false; }
@@ -313,7 +325,7 @@ async fn cli_proto_attack(port: i32, cli_der: const u8[:], cli_key: const u8[:],
     var priv: u8[32] = [13; 32];
     var cpub: u8[32] = [0; 32];
     if !crypto::x25519_public(priv[..], cpub[..]) { return false; }
-    var crand: u8[32] = [21; 32];
+    var crand:  u8[32]  = [21; 32];
     var ch_msg: u8[>..] = [];
     if !tls::build_client_hello("localhost", crand[..], cpub[..], 0x1301, ch_msg) { return false; }
     var wire: u8[>..] = [];
@@ -325,8 +337,8 @@ async fn cli_proto_attack(port: i32, cli_der: const u8[:], cli_key: const u8[:],
     var sh_pkt: u8[>..] = [];
     if !(await tls::receive_record_async(cfd, sh_pkt, 3000)) || sh_pkt.len < 9 || sh_pkt[0] != 22 { return false; }
     let sh = sh_pkt[5..];
-    var spub: u8[32] = [0; 32];
-    var cipher: u16 = 0;
+    var spub:   u8[32] = [0; 32];
+    var cipher: u16    = 0;
     if !tls::parse_server_hello(sh, spub[..], cipher) { return false; }
     var shared: u8[32] = [0; 32];
     if !crypto::x25519(priv[..], spub[..], shared[..]) { return false; }
@@ -453,7 +465,7 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
 
     // 4. x509_create_cert_p256 with valid subject pubkey prefix + all-zero signer secret fails cleanly (tls.k:484)
     var zero_key: u8[121] = [0; 121];
-    var fake_pub: u8[65] = [0; 65];
+    var fake_pub: u8[65]  = [0; 65];
     fake_pub[0] = 4;
     var bad_der: u8[>..] = [];
     assert(!tls::x509_create_cert_p256("a", "b", "c", "d", fake_pub[..], zero_key[..], false, 100, 200, bad_der));
@@ -466,9 +478,9 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     assert(big_der.len == 5 + 65536 && big_der[0] == 4 && big_der[1] == 0x83 && big_der[2] == 1 && big_der[3] == 0 && big_der[4] == 0);
 
     // 6. parse_server_hello strict RFC 8446 checks (legacy_version, sid_len==0, duplicate extensions).
-    var sh_pub: u8[32] = [0; 32];
-    var sh_cs: u16 = 0;
-    var sh_ok: u8[>..] = [];
+    var sh_pub: u8[32]  = [0; 32];
+    var sh_cs:  u16     = 0;
+    var sh_ok:  u8[>..] = [];
     sh_ok.push(2); sh_ok.push(0); sh_ok.push(0); sh_ok.push(86);
     sh_ok.push(3); sh_ok.push(3);
     for _ in 32 { sh_ok.push(1); }
@@ -516,8 +528,8 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
         tbs.append(sig_alg[..]);
         let nm: u8[16] = [48, 14, 49, 12, 48, 10, 6, 3, 85, 4, 3, 12, 3, 'a', 'b', 'c'];
         tbs.append(nm[..]);
-        let val: u8[32] = [48, 30, 23, 13, '2','5','0','1','0','1','0','0','0','0','0','0','Z',
-                           23, 13, '3','5','0','1','0','1','0','0','0','0','0','0','Z'];
+        let val: u8[32] = [48, 30, 23, 13, '2', '5', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0', 'Z',
+                           23, 13, '3', '5', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0', 'Z'];
         tbs.append(val[..]);
         tbs.append(nm[..]);
         var spki: u8[>..] = [];
@@ -540,7 +552,7 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     }
     var xinfo = tls::X509Info { .. };
     var xsig: u8[>..] = []; var xpub: u8[>..] = []; var xser: u8[>..] = [];
-    var xcn: u8[>..] = []; var xorg: u8[>..] = [];
+    var xcn:  u8[>..] = []; var xorg: u8[>..] = [];
     // Sanity check: single valid SAN cert parses cleanly (ensures below tests reach the extension loop).
     let san_ok: u8[16] = [48, 14, 6, 3, 85, 29, 17, 4, 7, 48, 5, 0x82, 3, 'a', '.', 'b'];
     var c_ok: u8[>..] = [];
@@ -564,13 +576,13 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     // 7d. Duplicate BasicConstraints extension -> MUST fail!
     let bc_ok: u8[17] = [48, 15, 6, 3, 85, 29, 19, 1, 1, 0xff, 4, 5, 48, 3, 1, 1, 0xff];
     // 7e. KeyUsage (2.5.29.15) & ExtendedKeyUsage (2.5.29.37), critical & duplicate/malformed checks.
-    let ku_crit_ca: u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 1, 0x06]; // keyCertSign+cRLSign
-    let ku_crit_leaf: u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 7, 0x80]; // digitalSignature
+    let ku_crit_ca:    u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 1, 0x06]; // keyCertSign+cRLSign
+    let ku_crit_leaf:  u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 7, 0x80]; // digitalSignature
     let ku_bad_unused: u8[16] = [48, 14, 6, 3, 85, 29, 15, 1, 1, 0xff, 4, 4, 3, 2, 8, 0x80];
-    let eku_srv: u8[21] = [48, 19, 6, 3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6, 1, 5, 5, 7, 3, 1];
-    let eku_cli: u8[21] = [48, 19, 6, 3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6, 1, 5, 5, 7, 3, 2];
-    let eku_any: u8[17] = [48, 15, 6, 3, 85, 29, 37, 4, 8, 48, 6, 6, 4, 85, 29, 37, 0];
-    let eku_bad: u8[14] = [48, 12, 6, 3, 85, 29, 37, 4, 5, 48, 3, 2, 1, 1];
+    let eku_srv:       u8[21] = [48, 19, 6, 3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6, 1, 5, 5, 7, 3, 1];
+    let eku_cli:       u8[21] = [48, 19, 6, 3, 85, 29, 37, 4, 12, 48, 10, 6, 8, 43, 6, 1, 5, 5, 7, 3, 2];
+    let eku_any:       u8[17] = [48, 15, 6, 3, 85, 29, 37, 4, 8, 48, 6, 6, 4, 85, 29, 37, 0];
+    let eku_bad:       u8[14] = [48, 12, 6, 3, 85, 29, 37, 4, 5, 48, 3, 2, 1, 1];
     var c_ku: u8[>..] = [];
     make_cert_with_exts(ku_crit_ca[..], c_ku);
     assert(tls::x509_parse_full(c_ku[..], xinfo, xsig, xpub, xser, xcn, xorg));
@@ -588,7 +600,7 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     var c_ea: u8[>..] = []; make_cert_with_exts(eku_any[..], c_ea);
     assert(tls::x509_parse_full(c_ea[..], xinfo, xsig, xpub, xser, xcn, xorg) && xinfo.has_eku && xinfo.eku_server && xinfo.eku_client);
     var eku_dup_ex: u8[>..] = []; eku_dup_ex.append(eku_srv[..]); eku_dup_ex.append(eku_cli[..]);
-    var c_ed: u8[>..] = []; make_cert_with_exts(eku_dup_ex[..], c_ed);
+    var c_ed:       u8[>..] = []; make_cert_with_exts(eku_dup_ex[..], c_ed);
     assert(!tls::x509_parse_full(c_ed[..], xinfo, xsig, xpub, xser, xcn, xorg));
     var c_eb: u8[>..] = []; make_cert_with_exts(eku_bad[..], c_eb);
     assert(!tls::x509_parse_full(c_eb[..], xinfo, xsig, xpub, xser, xcn, xorg));
@@ -607,12 +619,12 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     assert(!tls::parse_ipv6_literal("1:2:3", ip6[..]));
     assert(!tls::parse_ipv6_literal("a", ip6[..]));
     let san_ip6: u8[29] = [48, 27, 6, 3, 85, 29, 17, 4, 20, 48, 18, 0x87, 16,
-                           0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1];
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     var c_ip6: u8[>..] = []; make_cert_with_exts(san_ip6[..], c_ip6);
     assert(tls::x509_parse_full(c_ip6[..], xinfo, xsig, xpub, xser, xcn, xorg));
     assert(tls::x509_match_host(c_ip6[..], xinfo, "", "::1"));
     assert(!tls::x509_match_host(c_ip6[..], xinfo, "", "::2"));
-    var ch_ip: u8[>..] = [];
+    var ch_ip:  u8[>..] = [];
     var ch_dns: u8[>..] = [];
     let r32: u8[32] = [7; 32];
     assert(tls::build_client_hello("127.0.0.1", r32[..], r32[..], tls::CIPHER_AES_128_GCM_SHA256, ch_ip));
@@ -624,13 +636,13 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     var lim_wire: u8[>..] = [];
     assert(!tls::protect_record(lim_tx, 23, "hi", lim_wire));
     var lim_rx = tls::Session { live: true, cipher: tls::CIPHER_AES_128_GCM_SHA256, seq: 16777216 };
-    let fake_rec: u8[22] = [23, 3, 3, 0, 17, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+    let fake_rec: u8[22] = [23, 3, 3, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     assert(!tls::decrypt_record(lim_rx, fake_rec[..], 23, lim_wire));
     // 7h. CA missing keyCertSign and leaf with wrong EKU rejected in x509_verify_* checks.
     var ca_noks_ex: u8[>..] = [];
     ca_noks_ex.append(bc_ok[..]); ca_noks_ex.append(ku_crit_leaf[..]);
     var c_ca_noks: u8[>..] = []; make_cert_with_exts(ca_noks_ex[..], c_ca_noks);
-    var dummy_p: u8[>..] = []; var dummy_c: u8[>..] = []; var dummy_o: u8[>..] = [];
+    var dummy_p:   u8[>..] = []; var dummy_c: u8[>..] = []; var dummy_o: u8[>..] = [];
     assert(!tls::x509_verify_signed_by_ca_at(c_es[..], c_ca_noks[..], 1750000000, dummy_p, dummy_c, dummy_o));
     var clist_bad_eku: u8[>..] = [];
     tls::put24(clist_bad_eku, c_ec.len); clist_bad_eku.append(c_ec[..]); tls::put16(clist_bad_eku, 0);
@@ -650,6 +662,11 @@ async fn check_tls_unit_errors(lfd: i64, port: i32, srv_der: const u8[:], ca_der
     make_cert_with_exts(dup_san[..], c_dsan);
     assert(!tls::x509_parse_full(c_dsan[..], xinfo, xsig, xpub, xser, xcn, xorg));
 
+    // send_async failure on inactive channel (tls.k L1185) + client_handshake_async write failure on bad fd (tls.k L1819-1820)
+    var dead_ch = tls::Channel { .. };
+    assert(!(await tls::send_async(0, dead_ch, "hi", 100)));
+    assert(!(await tls::client_handshake_async(999999, "localhost", ca_der, dead_ch, "", "", 0, 100)));
+
     let _ = port;
     let _ = srv_der;
 }
@@ -660,7 +677,7 @@ async fn cli_hello_then_close(port: i32) -> bool {
     var priv: u8[32] = [19; 32];
     var cpub: u8[32] = [0; 32];
     if !crypto::x25519_public(priv[..], cpub[..]) { net::close(cfd); return false; }
-    var crand: u8[32] = [29; 32];
+    var crand:  u8[32]  = [29; 32];
     var ch_msg: u8[>..] = [];
     if !tls::build_client_hello("localhost", crand[..], cpub[..], 0x1301, ch_msg) { net::close(cfd); return false; }
     var wire: u8[>..] = [];
@@ -923,8 +940,9 @@ fn main() {
     assert(!s_ok && c_ok);
 
     // 10. Post-handshake record validation errors (unexpected record type, bad MAC,
-    //     plaintext & encrypted alert, all-zero inner plaintext, 65-CCS flood, 32-NST flood).
-    for mode in 0..7 {
+    //     plaintext & encrypted alert, all-zero inner plaintext, 65-CCS flood, 32-NST flood,
+    //     unknown inner content type, encrypted fatal alert).
+    for mode in 0..9 {
         task_scope(
             srv_once(lfd, srv_der[..], leaf_key[..], ""),
             cli_corrupt_app_record(port, ca_der[..], mode),

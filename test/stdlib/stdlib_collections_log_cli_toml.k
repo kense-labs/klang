@@ -1,4 +1,5 @@
 import std;
+import os;
 import collections;
 import log;
 import cli;
@@ -197,6 +198,21 @@ fn test_cli() {
 
     var os_a = cli::Args { .. };
     cli::args_from_os(os_a);
+    var exe: u8[>..] = [];
+    arg(0, exe);
+    if exe.len > 0 {
+        var av: u8[>..] = [];
+        av.append(exe[..]); av.push(0);
+        av.append("--cov-arg"); av.push(0);
+        av.append("ok"); av.push(0);
+        av.push(0);
+        let cid = spawn(av[..], "", "", 10000);
+        if cid > 0 {
+            let rc = wait(cid as! u64);
+            child_close(cid as! u64);
+            assert(rc == 0);
+        }
+    }
     var help: u8[>..] = [];
     cli::format_help(spec, "myapp", help);
     assert(help.len > 40);
@@ -270,6 +286,12 @@ fn test_toml() {
 }
 
 fn main() {
+    if arg_count() > 1 {
+        var os_a = cli::Args { .. };
+        cli::args_from_os(os_a);
+        assert(cli::args_count(os_a) == 2 && cli::args_at(os_a, 0) == "--cov-arg" && cli::args_at(os_a, 1) == "ok");
+        return;
+    }
     test_collections();
     test_log();
     test_cli();
