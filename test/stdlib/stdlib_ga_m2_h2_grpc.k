@@ -157,7 +157,7 @@ fn test_h2_hpack() {
     let bad_nidx:      u8[3] = [0x0f, 0x7f, 0x00];
     let bad_trunc_val: u8[3] = [0x00, 0x01, 'a'];
     let bad_szu:       u8[4] = [0x3f, 0xff, 0xff, 0x07];
-    let bad_lit_hdr:   u8[2] = [0x4f, 0x80];
+    let bad_lit_hdr:   u8[2] = [0x7f, 0x80];
     assert(!http_h2::hpack_decode_block(dec_t, bad_idx0[..], hl));
     assert(!http_h2::hpack_decode_block(dec_t, bad_idx99[..], hl));
     assert(!http_h2::hpack_decode_block(dec_t, bad_huff[..], hl));

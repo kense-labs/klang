@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Enterprise GA Milestone 3 (Wave 14 — 100% Pure K, 127 Stdlib Modules, Zero C Runtime Bloat)
+
+- **`stdlib/http/h2.k`**: added full **RFC 7541 Appendix B canonical Huffman encoder & strict §5.2 decoder** (`hpack_huffman_encode`, `hpack_huffman_decode`, `hpack_encode_str_huffman`), wired transparently into `hpack_decode_block` so HTTP/2 headers from Nginx/Envoy/Cloudflare/gRPC decode natively while strictly rejecting non-EOS 0-padding, overlong `>= 8`-bit padding, and explicit EOS symbols.
+- **`stdlib/io.k`**: added composable streaming I/O combinators — bounded FIFO `RingPipe` (`pipe_init`, `pipe_write`, `pipe_read`, `pipe_close_write`, `pipe_len`, `pipe_avail`, `pipe_eof`), `read_exact`, `discard`, `tee_read`, `chain_read`, and quota-enforcing `CountingWriter` (`counting_writer_new`, `counting_write`).
+- **`stdlib/errors.k`** (new): structured enterprise error chains (`Error`, `error_new`, `error_wrap`, `error_clear`, `is_ok`, `is_code`, `format_chain`) with 16 canonical codes mapped 1:1 to HTTP (`http_status`) & gRPC (`grpc_status`) plus `is_retryable`.
+- **Formal Verification & E2E Coverage**:
+  - `verification/ga-m3/m3_proofs.smt2`: 8 Z3 SMT2 theorems (`8/8 unsat`, `8/8` planted mutants killed).
+  - `specs/tla/RingPipeAndHuffman.tla` + `.cfg`: TLA+ safety model for `RingPipe` FIFO conservation & Huffman bit-accumulator draining (320 states, 1,136 transitions, 5/5 actions covered, 0 violations, `4/4` planted mutants killed).
+  - `test/stdlib/stdlib_ga_m3.k` (bit-for-bit RFC 7541 Appendix C.4/C.6 vectors, all 256 byte values roundtrip, strict §5.2 rejections, `io` combinators, and `errors` chains).
+
 ### Enterprise GA Milestone 2 (Wave 13 — 100% Pure K, 126 Stdlib Modules, Zero C Runtime Bloat)
 
 - **`stdlib/http/h2.k`** (new): pure-K RFC 9113 HTTP/2 wire framing (`DATA`/`HEADERS`/`SETTINGS`/`WINDOW_UPDATE`/`RST_STREAM`/`GOAWAY`/`PING`, preface validation, 24-bit frame & 31-bit stream ID codecs), connection & stream flow-control state machine with strict parity/monotonicity/overflow guards & **CVE-2023-44487 Rapid-Reset defense**, and full **RFC 7541 HPACK** static (all 61 Appendix A entries) + bounded dynamic header compression with 32-byte overhead accounting and anti-HPACK-bomb limits.

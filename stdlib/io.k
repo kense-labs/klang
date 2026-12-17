@@ -268,3 +268,111 @@ fn copy_file_chunked(src_path: const u8[:], dst_path: const u8[:], chunk_bytes: 
     }
     return total, true;
 }
+
+// ============================================================================
+// Composable Streaming I/O Combinators (RingPipe, Tee, Chain, CountingWriter)
+// ============================================================================
+
+// Read exactly `n` bytes from `r` into `out`, or leave `r` unchanged and return false if insufficient.
+fn read_exact(r: BytesReader&, src: const u8[:], n: i64, out: u8[>..]&) -> bool {
+    if n < 0 || r.pos + n > r.len { return false; }
+    out.append(src[r.pos..r.pos + n]);
+    r.pos += n;
+    return true;
+}
+
+// Skip up to `n` bytes from `r`, returning actual bytes skipped.
+fn discard(r: BytesReader&, n: i64) -> i64 {
+    if n <= 0 { return 0; }
+    let avail = r.len - r.pos;
+    let skip = if n < avail { n } else { avail };
+    r.pos += skip;
+    return skip;
+}
+
+// Read up to `max` bytes from `r` into `dst` while simultaneously mirroring every byte into `tee_out`.
+fn tee_read(r: BytesReader&, src: const u8[:], dst: u8[>..]&, tee_out: u8[>..]&, max: i64) -> i64 {
+    let start = dst.len;
+    let n = reader_read(r, src, dst, max);
+    if n > 0 { tee_out.append(dst[start..start + n]); }
+    return n;
+}
+
+// Seamlessly read up to `max` bytes sequentially across two readers (`r1` then `r2`).
+fn chain_read(r1: BytesReader&, s1: const u8[:], r2: BytesReader&, s2: const u8[:],
+              dst: u8[>..]&, max: i64) -> i64 {
+    if max <= 0 { return 0; }
+    let n1 = reader_read(r1, s1, dst, max);
+    if n1 >= max { return n1; }
+    let n2 = reader_read(r2, s2, dst, max - n1);
+    return n1 + n2;
+}
+
+// Bounded in-memory FIFO byte ring pipe with explicit write-EOF signaling.
+struct RingPipe {
+    head:   i64     = 0,
+    count:  i64     = 0,
+    cap:    i64     = 0,
+    closed: bool    = false,
+    buf:    u8[>..] = [],
+}
+
+fn pipe_init(p: RingPipe&, cap: i64 = 4096) {
+    let c = if cap < 1 { 1 } else { cap };
+    p.head = 0;
+    p.count = 0;
+    p.cap = c;
+    p.closed = false;
+    p.buf.clear();
+    p.buf.resize(c, 0);
+}
+
+fn pipe_len(p: RingPipe&) -> i64 { return p.count; }
+fn pipe_avail(p: RingPipe&) -> i64 { return p.cap - p.count; }
+fn pipe_eof(p: RingPipe&) -> bool { return p.closed && p.count == 0; }
+fn pipe_close_write(p: RingPipe&) { p.closed = true; }
+
+// Write up to available ring capacity from `data`. Returns bytes written (-1 if closed).
+fn pipe_write(p: RingPipe&, data: const u8[:]) -> i64 {
+    if p.closed { return -1; }
+    let space = p.cap - p.count;
+    let n = if data.len < space { data.len } else { space };
+    var tail = (p.head + p.count) % p.cap;
+    for i in n {
+        p.buf[tail] = data[i];
+        tail += 1;
+        if tail == p.cap { tail = 0; }
+    }
+    p.count += n;
+    return n;
+}
+
+// Read up to `max` buffered bytes into `out`. Returns bytes read (0 on empty or EOF).
+fn pipe_read(p: RingPipe&, out: u8[>..]&, max: i64) -> i64 {
+    if max <= 0 || p.count == 0 { return 0; }
+    let n = if max < p.count { max } else { p.count };
+    for _ in n {
+        out.push(p.buf[p.head]);
+        p.head += 1;
+        if p.head == p.cap { p.head = 0; }
+    }
+    p.count -= n;
+    return n;
+}
+
+// Quota-enforcing byte-counting writer wrapper over any `u8[>..]` destination.
+struct CountingWriter {
+    written:   i64 = 0,
+    max_bytes: i64 = 0, // <= 0 means unlimited
+}
+
+fn counting_writer_new(max_bytes: i64 = 0) -> CountingWriter {
+    return CountingWriter { written: 0, max_bytes: max_bytes };
+}
+
+fn counting_write(w: CountingWriter&, dst: u8[>..]&, data: const u8[:]) -> bool {
+    if w.max_bytes > 0 && data.len > w.max_bytes - w.written { return false; }
+    dst.append(data);
+    w.written += data.len;
+    return true;
+}

@@ -391,19 +391,138 @@ fn hpack_find_match(t: HpackTable&, name: const u8[:], val: const u8[:],
     }
 }
 
+// RFC 7541 Appendix B canonical Huffman bit lengths for symbols 0..255.
+const HPACK_HUFF_LENS: u8[256] = [
+    13, 23, 28, 28, 28, 28, 28, 28, 28, 24, 30, 28, 28, 30, 28, 28,
+    28, 28, 28, 28, 28, 28, 30, 28, 28, 28, 28, 28, 28, 28, 28, 28,
+    6, 10, 10, 12, 13, 6, 8, 11, 10, 10, 8, 11, 8, 6, 6, 6,
+    5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 7, 8, 15, 6, 12, 10,
+    13, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+    7, 7, 7, 7, 7, 7, 7, 7, 8, 7, 8, 13, 19, 13, 14, 6,
+    15, 5, 6, 5, 6, 5, 6, 6, 6, 5, 7, 7, 6, 6, 6, 5,
+    6, 7, 6, 5, 5, 6, 7, 7, 7, 7, 7, 15, 11, 14, 13, 28,
+    20, 22, 20, 20, 22, 22, 22, 23, 22, 23, 23, 23, 23, 23, 24, 23,
+    24, 24, 22, 23, 24, 23, 23, 23, 23, 21, 22, 23, 22, 23, 23, 24,
+    22, 21, 20, 22, 22, 23, 23, 21, 23, 22, 22, 24, 21, 22, 23, 23,
+    21, 21, 22, 21, 23, 22, 23, 23, 20, 22, 22, 22, 23, 22, 22, 23,
+    26, 26, 20, 19, 22, 23, 22, 25, 26, 26, 26, 27, 27, 26, 24, 25,
+    19, 21, 26, 27, 27, 26, 27, 24, 21, 21, 26, 26, 28, 27, 27, 27,
+    20, 24, 20, 21, 22, 21, 21, 23, 22, 22, 25, 25, 24, 24, 26, 23,
+    26, 27, 26, 26, 27, 27, 27, 27, 27, 28, 27, 27, 27, 27, 27, 26,
+];
+
+struct HuffTable {
+    codes:    u32[256] = [0; 256],
+    min_code: u32[31]  = [0; 31],
+    count:    u32[31]  = [0; 31],
+    offset:   i32[31]  = [0; 31],
+    syms:     u8[256]  = [0; 256],
+}
+
+fn huff_build_table() -> HuffTable {
+    var ht = HuffTable { .. };
+    var code:     u32 = 0;
+    var prev_len: i64 = 0;
+    var idx:      i32 = 0;
+    for blen in 5..31 {
+        ht.offset[blen] = idx;
+        var first = true;
+        var cnt: u32 = 0;
+        for sym in 256 {
+            if HPACK_HUFF_LENS[sym] == blen {
+                if prev_len > 0 { code <<= ((blen - prev_len) as! u32); }
+                if first {
+                    ht.min_code[blen] = code;
+                    first = false;
+                }
+                ht.codes[sym] = code;
+                ht.syms[idx] = sym as! u8;
+                idx += 1;
+                code += 1;
+                cnt += 1;
+                prev_len = blen;
+            }
+        }
+        ht.count[blen] = cnt;
+    }
+    return ht;
+}
+
+// RFC 7541 Appendix B Huffman-encode `src` into `out` (MSB-first + EOS 1-bit padding).
+fn hpack_huffman_encode(src: const u8[:], out: u8[>..]&) {
+    let ht = huff_build_table();
+    var acc:   u64 = 0;
+    var nbits: i32 = 0;
+    for i in src.len {
+        let sym = src[i];
+        let blen: i32 = HPACK_HUFF_LENS[sym];
+        acc = (acc << (blen as! u64)) | ht.codes[sym];
+        nbits += blen;
+        while nbits >= 8 {
+            nbits -= 8;
+            out.push(((acc >> (nbits as! u64)) & 0xff) as! u8);
+        }
+    }
+    if nbits > 0 {
+        let pbits: u64 = (8 - nbits) as! u64;
+        let last = ((acc << pbits) | ((1 << pbits) - 1)) & 0xff;
+        out.push(last as! u8);
+    }
+}
+
+// RFC 7541 §5.2 strict Huffman decoder: rejects non-EOS padding, >=8-bit overlong padding, and explicit EOS.
+fn hpack_huffman_decode(src: const u8[:], out: u8[>..]&) -> bool {
+    let ht = huff_build_table();
+    var code: u32 = 0;
+    var blen: i32 = 0;
+    for i in src.len {
+        let b = src[i];
+        var bit: i32 = 7;
+        while bit >= 0 {
+            let bbit: u32 = ((b >> (bit as! u8)) & 1);
+            code = (code << 1) | bbit;
+            blen += 1;
+            if blen > 30 { return false; }
+            let cnt = ht.count[blen];
+            if cnt > 0 && code >= ht.min_code[blen] && code < ht.min_code[blen] + cnt {
+                let sidx = ht.offset[blen] + ((code - ht.min_code[blen]) as! i32);
+                out.push(ht.syms[sidx]);
+                code = 0;
+                blen = 0;
+            }
+            bit -= 1;
+        }
+    }
+    if blen >= 8 { return false; }
+    if blen > 0 {
+        let one:      u32 = 1;
+        let pad_mask: u32 = (one << (blen as! u32)) - 1;
+        if code != pad_mask { return false; }
+    }
+    return true;
+}
+
 fn hpack_encode_str_raw(s: const u8[:], out: u8[>..]&) {
     let _ = hpack_encode_int(7, 0x00, s.len, out);
     out.append(s);
 }
 
+fn hpack_encode_str_huffman(s: const u8[:], out: u8[>..]&) {
+    var hbuf: u8[>..] = [];
+    hpack_huffman_encode(s, hbuf);
+    let _ = hpack_encode_int(7, 0x80, hbuf.len, out);
+    out.append(hbuf[..]);
+}
+
 fn hpack_decode_str_raw(src: const u8[:], pos: i64&, out: u8[>..]&) -> bool {
     if pos >= src.len { return false; }
-    // Bit 7 == 1 indicates Huffman coding (reject unsupported Huffman in raw decoder cleanly).
-    if (src[pos] & 0x80) != 0 { return false; }
+    let is_huff = (src[pos] & 0x80) != 0;
     let slen, ok = hpack_decode_int(src, pos, 7);
     if !ok || slen < 0 || pos + slen > src.len { return false; }
-    out.append(src[pos..pos + slen]);
+    let raw = src[pos..pos + slen];
     pos += slen;
+    if is_huff { return hpack_huffman_decode(raw, out); }
+    out.append(raw);
     return true;
 }
 
