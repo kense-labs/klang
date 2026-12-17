@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Enterprise GA Milestone 2 (Wave 13 — 100% Pure K, 126 Stdlib Modules, Zero C Runtime Bloat)
+
+- **`stdlib/http/h2.k`** (new): pure-K RFC 9113 HTTP/2 wire framing (`DATA`/`HEADERS`/`SETTINGS`/`WINDOW_UPDATE`/`RST_STREAM`/`GOAWAY`/`PING`, preface validation, 24-bit frame & 31-bit stream ID codecs), connection & stream flow-control state machine with strict parity/monotonicity/overflow guards & **CVE-2023-44487 Rapid-Reset defense**, and full **RFC 7541 HPACK** static (all 61 Appendix A entries) + bounded dynamic header compression with 32-byte overhead accounting and anti-HPACK-bomb limits.
+- **`stdlib/net/grpc.k`** (new): pure-K gRPC 5-byte length-prefixed wire framing (optional transparent gzip compression + `max_msg_bytes` anti-OOM enforcement), all 17 canonical gRPC status codes, overflow-safe `grpc-timeout` (`H`/`M`/`S`/`m`/`u`/`n`, including Z3-discovered `>2562047H` `i64` clamp fix), and `grpc-message` percent-encoding/decoding.
+- **Compliance, Adversarial Fuzzing & Formal Verification**:
+  - `test/stdlib/stdlib_ga_m2_h2_grpc.k`: full RFC 9113 + RFC 7541 Appendix C + gRPC E2E suite (100.00% coverage across both new modules).
+  - `test/stdlib/stdlib_ga_m2_compliance.k`: Wycheproof-style cryptographic tamper/malleability vectors (AES-256-GCM, XChaCha20-Poly1305, Ed25519 non-canonical `S >= L`, RFC 7748 X25519 & low-order point rejection, JWT `alg:none`), JSONTestSuite adversarial inputs, and 300-round deterministic PRNG-seeded parser fuzzing across HTTP/2, HPACK, gRPC, streaming JSON, TZif, and `fmt` parsers (executed under ASan + UBSan in CI).
+  - `verification/ga-m2/m2_proofs.smt2`: 8 Z3 SMT2 theorems (`8/8 unsat`, `8/8` planted mutants killed; caught and fixed `grpc-timeout` `"99999999H"` `i64` overflow).
+  - `specs/tla/Http2FlowControl.tla` + `.cfg`: TLA+ safety model for HTTP/2 flow control, stream lifecycle, Rapid-Reset defense, and HPACK eviction (690 states, 3,015 transitions, 10/10 actions covered, 0 violations, `4/4` planted mutants killed).
+
 ## v0.8.4 (2026-12-17)
 
 Enterprise GA Milestone 1 (Wave 12 — **100% pure K, zero C runtime additions**, **124 pure-K stdlib modules total**): OS `Condvar`-backed zero-latency `sync::{Condvar,Once,Semaphore,RwLock}` (writer-fair), structured `context` with cascading cancellation & W3C `traceparent`, bounded HTTP/1.1 Keep-Alive `http.pool`, exact 19-digit IEEE-754 `fmt::parse_f64`, cross-platform Windows/WASI `time.tz` built-in zone fallback, Z3 + TLA+ safety proofs (`8/8 unsat`, `12/12` Wave 12 planted mutants killed), and **`50,439 / 50,439` (`100.00%`) 4-OS line coverage across all 170 tracked LLVM files and `S1..S8`**.
