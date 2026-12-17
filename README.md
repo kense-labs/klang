@@ -35,7 +35,7 @@ control planes to cloud inference gateways and freestanding targets.
 ## Quick Start
 
 <a id="run-a-program"></a>
-Install the latest `SHA256SUMS`-verified release (`v0.8.2` on macOS, Linux, or Windows):
+Install the latest `SHA256SUMS`-verified release (`v0.8.3` on macOS, Linux, or Windows):
 
 ```sh
 # macOS / Linux (Windows PowerShell: irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex)
@@ -71,9 +71,9 @@ k run && k test && k format --check .
 
 See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manual archives), [More programs](samples/README.md), and [K project manifests](docs/design/kcl-dependencies.md).
 
-## At a Glance (`v0.8.2` Verified Metrics)
+## At a Glance (`v0.8.3` Verified Metrics)
 
-| Metric | K (`v0.8.2`, `-O3 --lto --cpu=native`) | Extreme Rust (`rustc 1.98.1`, `lto=fat`, `cgu=1`, `panic=abort`, `cpu=native`) | Advantage |
+| Metric | K (`v0.8.3`, `-O3 --lto --cpu=native`) | Extreme Rust (`rustc 1.98.1`, `lto=fat`, `cgu=1`, `panic=abort`, `cpu=native`) | Advantage |
 | :--- | ---: | ---: | :--- |
 | **Paired Runtime (10 workloads / 20 sizes, Apple M6)** | **20/20** (`--first k`) · **19/20** (`--first rust`, **0 slower**) | Baseline (`1.000×`) | **`1.240×`** overall (`1.125×` matched, **`1.867×`** idiomatic, **`1.408×`** `sexp-owned`) |
 | **3-Platform Runtime (macOS / Linux / Windows)** | 16 workloads · 48 platform cells | Original / Optimal Safe Rust | **48/48** faster vs original (`1.03×–4.53×`); **41/48** faster, **0/48** slower vs optimal |
@@ -81,16 +81,16 @@ See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manua
 | **Executable Size (median, 20 cases)** | **`55.0 KB`** (`54.6–55.4 KB`) | `398.7 KB` (`397.4–418.1 KB`) | **`7.2×–7.6×` smaller** |
 | **Cold Release Build (`-O3 --lto`, median)** | **`503 ms`** (`474–538 ms`) | `1,251 ms` (`1,227–1,291 ms`) | **`2.4×–2.6×` faster** |
 | **Toolchain Install Footprint** | **`8.61 MB`** | `1,818.4 MB` | **`211×` smaller** |
-| **Formal Verification** | **16 TLA+ specs** (17 TLC runs) + **89 Z3 SMT2** (336 checks) + **CBMC 6.11** | — | **0 errors**, **0 deadlocks**, **100% cover**, **57/57 planted mutants killed** (`41/41` CBMC) |
-| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`48,421/48,421`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **100% CI gate** · **`72/72` (`100%`)** spec citations · **`0.010%`** exemptions |
+| **Formal Verification** | **17 TLA+ specs** + **90 Z3 SMT2** (344 checks) + **CBMC 6.11** | — | **0 errors**, **0 deadlocks**, **100% cover**, **69/69 planted mutants killed** (`41/41` CBMC) |
+| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`50,108/50,108`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **100% CI gate** · **`72/72` (`100%`)** spec citations · **`0.010%`** exemptions |
 
 ## Why K
 
 - **100% Pure-K Self-Hosted Core (Zero C++)**: The entire compiler, CLI, LSP (`k lsp`), DAP (`k dap`), package/task runner (`k.kcl`, `k task`), and optional Cordis microkernel (`extensions/cordis/`) are written in K and verified by a **3-stage byte-for-byte fixed point** (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2), backed by only **5 pure-C11 host files (1,648 LOC)** and zero C++ across the repository.
 - **Predictable Memory Safety Without GC Pauses**: Growable values live on address-stable virtual-memory data stacks with guard-gap non-leap checks (`k_stack_check_large`) and rewind deterministically at scope exit. Compile-time lifetime checking (incl. LIFO `defer` shrink & exclusive `errdefer` ownership), bounds-check elimination (BCE), non-null `TY_REF` sentinel returns, and `defer` / `errdefer` / `using` deliver C-level storage control with zero implicit heap escapes.
 - **Faster Than Extreme Rust — Verified Head-to-Head & Across 3 OSes**: Beats maximum-optimization Rust (`opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native`) across paired workloads (**`1.240×`** overall under `--first k`, **`1.227×`** under `--first rust`; **`1.125×`** matched, **`1.867×`** idiomatic, **`1.408×`** `sexp-owned`), with **7.2× smaller** binaries, **2.5× faster** cold builds, and lower peak RSS on **20/20** cases.
-- **Formally Verified & Literal 100.00% 4-OS Coverage Gate**: Concurrency primitives, reactor FD-reuse ABA freedom (`IoReactorFdReuse`), Cordis stream wakeups/lifecycle (`CordisTcpStream`), foreign-task quiesce-before-free (`ForeignTaskQuiesce`), compiler passes (`??` ownership, mixed-width folding, C-ABI alignment, BCE wrap-free & `BCE_INF` soundness), data-stack guard checks, UB-free relative-offset encoding, 64×64→128 wide arithmetic, UTC calendar bijection, constant-time 4-way HW AES-CTR/GHASH/U256/low-S, FIPS 186-5 P-256 keygen, RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/critical extensions, fail-closed TLS 1.3 validation & $2^{24}$ limits, and dynamic `task_scope` memory safety are formally checked with **TLA+ (TLC)**, **Z3**, and **CBMC** (**57/57** planted mutants killed, **100%** CBMC cover), alongside **TSan / ASan+UBSan+LSan** and a literal **`100.00%`** merged 4-OS line-coverage gate across all tracked `S1..S8` subsystems (**0 missed lines**, **100%** `72/72` spec citations).
-- **Batteries-Included Zero-Dependency Pure-K Stdlib (114 Modules) & OS Reactor**: Ships a single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free $O(1)$ directed Wakers and wakeable `sync::CancelToken`; native TLS 1.2/1.3 & SSRF-hardened streaming HTTP/HTTPS client (`http.client`) and smuggling-hardened `http.server` (`http.router`, `http.cookie`, `http.headers`, `http.mime`, `http.sse`); pure-K RFC 8446 TLS 1.3 + mTLS and constant-time cryptography (`aes256`, `xchacha20`, `ed25519`, `x25519`, `blake3`, `blake2b`, `sha3`, `sha256` HW-accelerated, `argon2`, `scrypt`, `hkdf`, `otp`, `jwt`); native compression & archives (`compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`); rich encodings (`json`/`json.pointer`, `toml`, `yaml`, `xml`, `ini`, `dotenv`, `cbor`, `msgpack`, `protobuf`, `asn1`, `pem`, `base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`); networking (`net.ip`, `net.dns`, `net.ws`, `net.mac`); data structures & math (`collections`, `heap`, `bloom`, `trie`, `ringbuf`, `graph`, `union_find`, `hll`, `fenwick`, `cms`, `interval`, `bigint`, `decimal`, `rational`, `complex`, `stats`); and ops/text/system tooling (`cli`, `log`, `metrics`, `rate`, `semver`, `path`, `url`, `uuid`, `time.duration`, `text.{diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`, `os`, `sys`, `term`).
+- **Formally Verified & Literal 100.00% 4-OS Coverage Gate**: Concurrency primitives (`Once`/`WaitGroup`/`Semaphore`/`RwLock` via `SyncPrimitives`), reactor FD-reuse ABA freedom (`IoReactorFdReuse`), Cordis stream wakeups/lifecycle (`CordisTcpStream`), foreign-task quiesce-before-free (`ForeignTaskQuiesce`), compiler passes (`??` ownership, mixed-width folding, C-ABI alignment, BCE wrap-free & `BCE_INF` soundness), data-stack guard checks, UB-free relative-offset encoding, 64×64→128 wide arithmetic, UTC calendar bijection, constant-time 4-way HW AES-CTR/GHASH/U256/low-S, FIPS 186-5 P-256 keygen, RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/critical extensions, fail-closed TLS 1.3 validation & $2^{24}$ limits, Wave 11 parser/B-Tree/PRNG/TZif/streaming-JSON bounds, and dynamic `task_scope` memory safety are formally checked with **TLA+**, **Z3**, and **CBMC** (**69/69** planted mutants killed, **100%** CBMC cover), alongside **TSan / ASan+UBSan+LSan** and a literal **`100.00%`** merged 4-OS line-coverage gate across all tracked `S1..S8` subsystems (**0 missed lines**, **100%** `72/72` spec citations).
+- **Batteries-Included Zero-Dependency Pure-K Stdlib (122 Modules) & OS Reactor**: Ships a single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free $O(1)$ directed Wakers, wakeable `sync::CancelToken`, and pure-K `sync::{Once,WaitGroup,Semaphore,RwLock}`; core ergonomics (`io`, `fmt`, `fs`, `testing`, `rand`, `time.tz`); native TLS 1.2/1.3 & SSRF-hardened streaming HTTP/HTTPS client (`http.client`) and smuggling-hardened `http.server` (`http.router`, `http.cookie`, `http.headers`, `http.mime`, `http.sse`); pure-K RFC 8446 TLS 1.3 + mTLS and constant-time cryptography (`aes256`, `xchacha20`, `ed25519`, `x25519`, `blake3`, `blake2b`, `sha3`, `sha256` HW-accelerated, `argon2`, `scrypt`, `hkdf`, `otp`, `jwt`); native compression & archives (`compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`); rich encodings (`json`/`json.pointer`/`json.stream`, `toml`, `yaml`, `xml`, `ini`, `dotenv`, `cbor`, `msgpack`, `protobuf`, `asn1`, `pem`, `base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`); networking (`net.ip`, `net.dns`, `net.ws`, `net.mac`); data structures & math (`collections`, `collections.btree`, `heap`, `bloom`, `trie`, `ringbuf`, `graph`, `union_find`, `hll`, `fenwick`, `cms`, `interval`, `bigint`, `decimal`, `rational`, `complex`, `stats`); and ops/text/system tooling (`cli`, `log`, `metrics`, `rate`, `semver`, `path`, `url`, `uuid`, `time.duration`, `text.{diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`, `os`, `sys`, `term`).
 
 ## Benchmarks vs Extreme Rust
 
@@ -118,26 +118,26 @@ Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7 measur
 
 | Verification Layer | Engine & Artifacts | Scope & Verified Result |
 | :--- | :--- | :--- |
-| **Concurrency & Runtime State Machines** | **TLA+ / TLC** (`specs/tla/*.tla`, 16 specs / 17 runs) | **0 errors, 0 deadlocks** across all 16 specs (`Blocking`, `ByteInterval`, `Channel`, `CordisTcpStream` + `2/2` mutants, `DenseBatch`, `DenseLru`, `DirectAwait`, `DllFaultCleanup`, `ForeignTaskQuiesce` + `3/3` mutants, `IoReactor` + `5/5` mutants, `IoReactorFdReuse` + `2/2` mutants, `Mpmc`, `ResultStack`, `Spsc`, `SpscCached`, `WideRing`; **`12/12` TLA+ planted mutants killed**) |
-| **Compiler Passes, Arithmetic & TLS** | **Z3 SMT2** (`verification/**/*.smt2`, 89 files / 336 checks) | **0 errors**: `v082_proofs.smt2` (6/6 `unsat`: mixed-width promotion, `BCE_INF` non-collision, monotonic poll ceiling-ms, Cordis ABI bounds, AES-CTR 32-bit bound, Win32 sendto guard), `v081_proofs.smt2` (6/6 `unsat`), `v080_proofs.smt2` (7/7 `unsat`), `v071_proofs.smt2` (6/6 `unsat`), `v070_proofs.smt2` (6/6 `unsat`), plus `v060_proofs.smt2`, `mul_wide.smt2`, `utc_bijection.smt2` (`3/3` Z3 mutants) |
+| **Concurrency & Runtime State Machines** | **TLA+ / TLC & Exhaustive BFS** (`specs/tla/*.tla`, 17 specs) | **0 errors, 0 deadlocks** across all 17 specs (`Blocking`, `ByteInterval`, `Channel`, `CordisTcpStream` + `2/2` mutants, `DenseBatch`, `DenseLru`, `DirectAwait`, `DllFaultCleanup`, `ForeignTaskQuiesce` + `3/3` mutants, `IoReactor` + `5/5` mutants, `IoReactorFdReuse` + `2/2` mutants, `Mpmc`, `ResultStack`, `Spsc`, `SpscCached`, `SyncPrimitives` + `4/4` mutants, `WideRing`; **`16/16` TLA+ planted mutants killed**) |
+| **Compiler Passes, Arithmetic, TLS & Stdlib** | **Z3 SMT2** (`verification/**/*.smt2`, 90 files / 344 checks) | **0 errors**: `wave11_proofs.smt2` (`8/8` `unsat`, `8/8` mutants: `parse_i64`/`parse_u64` overflow, `io::reader_seek`, B-Tree split/merge, rejection-sampling PRNG, TZif binary search, `RwLock` CAS, streaming JSON depth), `v082_proofs.smt2` (`6/6`), `v081_proofs.smt2` (`6/6`), `v080_proofs.smt2` (`7/7`), `v071_proofs.smt2` (`6/6`), `v070_proofs.smt2` (`6/6`), plus `v060_proofs.smt2`, `mul_wide.smt2`, `utc_bijection.smt2` (`11/11` Z3 mutants) |
 | **Bounded Model Checking + Mutants** | **CBMC 6.11** (`verify_v082.c`, `verify_v081.c`, `verify_v080.c`, `verify_v071.c`, `verify_v070.c`, `verify_v060.c`, `verify_v051.c`, `verify.c`) | **0 assertion failures** (`verify_v082.c` 10 properties, `22/22` = `100%` cover, `10/10` mutants; `verify_v081.c` `133/133`, `24/24` = `100%` cover, `10/10` mutants; `verify_v080.c` `146/146`, `4/4` mutants; `verify_v071.c` `31/31`, `4/4` mutants; `verify_v070.c` `94/94`, `4/4` mutants; plus `v060`/`v051`/`v050`); **`41/41` CBMC planted mutants killed** |
-| **Sanitizers & Exhaustive Scheduling** | **TSan + ASan + UBSan + LSan** (`verify_scope_exhaustive.c`, `-Werror=align-mismatch`) | **1,554/1,554** exhaustive dynamic `task_scope` schedules (`1/1` mutant, 0 leaks, 0 UAF, exact concurrency cap); **0 data races, 0 alignment UB** on shared `kqueue`/`epoll` reactor + TLS 1.3 (**`57/57` total planted mutants killed**) |
+| **Sanitizers & Exhaustive Scheduling** | **TSan + ASan + UBSan + LSan** (`verify_scope_exhaustive.c`, `-Werror=align-mismatch`) | **1,554/1,554** exhaustive dynamic `task_scope` schedules (`1/1` mutant, 0 leaks, 0 UAF, exact concurrency cap); **0 data races, 0 alignment UB** on shared `kqueue`/`epoll` reactor + TLS 1.3 (**`69/69` total planted mutants killed**) |
 
-Evidence: [`verification/perf-v082`](https://github.com/kense-labs/klang/blob/main/verification/perf-v082/README.md) · [`verification/perf-v081`](https://github.com/kense-labs/klang/blob/main/verification/perf-v081/README.md) · [`verification/perf-v080`](https://github.com/kense-labs/klang/blob/main/verification/perf-v080/README.md) · [`verification/perf-v071`](https://github.com/kense-labs/klang/blob/main/verification/perf-v071/README.md) · [`verification/perf-v070`](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) · [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
+Evidence: [`verification/stdlib-wave11`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-wave11/README.md) · [`verification/perf-v082`](https://github.com/kense-labs/klang/blob/main/verification/perf-v082/README.md) · [`verification/perf-v081`](https://github.com/kense-labs/klang/blob/main/verification/perf-v081/README.md) · [`verification/perf-v080`](https://github.com/kense-labs/klang/blob/main/verification/perf-v080/README.md) · [`verification/perf-v071`](https://github.com/kense-labs/klang/blob/main/verification/perf-v071/README.md) · [`verification/perf-v070`](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) · [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
 
 ### Unified 4-OS Source Coverage Gate (Linux + macOS + Windows + WASI)
 
-Exact merged metrics from `v0.8.2` (`871aa87`, `Coverage (100% Gate)` workflow — enforced at **100.0%** per subsystem):
+Exact merged metrics from `v0.8.3` (`227aee0`, `Coverage (100% Gate)` workflow — enforced at **100.0%** per subsystem):
 
 | Subsystem | Scope | Covered / Total Lines | Line Coverage | Notes |
 | :--- | :--- | ---: | ---: | :--- |
 | **`S1:compiler_core`** | Pure-C11 compiler host & JIT glue | 376 / 376 | **`100.00%`** | **0** missed lines |
 | **`S2:tools_lsp_dap`** | Host I/O hooks & CLI/LSP/DAP bridge | 803 / 803 | **`100.00%`** | **0** missed lines |
-| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, gzip/TLS/SHA256 | 14,326 / 14,326 | **`100.00%`** | **0** missed lines across all 6 headers |
+| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, gzip/TLS/SHA256 | 14,323 / 14,323 | **`100.00%`** | **0** missed lines across all 6 headers |
 | **`S4:cordis`** | Optional pure-K microkernel extension | 3,520 / 3,520 | **`100.00%`** | **0** missed lines across all 12 modules |
-| **`S5:stdlib_k`** | Pure-K stdlib (114 modules: `crypto.*`, `http.*`, `encoding.*`, `collections.*`, `math.*`, `text.*`, `net.*`, `tls`, `os`, …) | 18,039 / 18,039 | **`100.00%`** | **111/111** tracked files at **`100.00%`** |
+| **`S5:stdlib_k`** | Pure-K stdlib (122 modules: `io`, `fmt`, `fs`, `testing`, `rand`, `time.tz`, `json.stream`, `collections.btree`, `crypto.*`, `http.*`, …) | 19,729 / 19,729 | **`100.00%`** | **119/119** tracked files at **`100.00%`** |
 | **`S6:packages`** | Native `gfx`, `audio`, `ui`, `physics` packages | 11,357 / 11,357 | **`100.00%`** | **0** missed lines |
-| **Merged LLVM (`S1..S6`)** | **4-OS Union (160 tracked files)** | **48,421 / 48,421** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.010%`** (`4/39,072`, `< 0.500%` cap) |
+| **Merged LLVM (`S1..S6`)** | **4-OS Union (168 tracked files)** | **50,108 / 50,108** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.010%`** (`4/39,072`, `< 0.500%` cap) |
 | **`S7:vscode_js`** | VS Code extension (`node --test`) | — | **`100.00%`** | 5/5 JS files · 47/47 tests (`--test-coverage-lines=100`) |
 | **`S8:scripts`** | Release, coverage, doc & install scripts | 2,412 / 2,412 | **`100.00%`** | 8/8 scripts at **`100.00%`** (`--enforce-min 100.0`) |
 | **Spec Citation Audit** | `docs/k_spec.md` normative sections | **72 / 72** | **`100.00%`** | **0** broken citations |
@@ -169,7 +169,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 | **C interoperability** | `extern`, `extern ptr fn`, `export [raw] fn` | [`c-interop.svg`](docs/diagrams/svg/c-interop.svg) | [C handles](docs/reference.md#owning-c-handles) · [Dynamic externs](docs/design/dynamic_externs.md) |
 | **CLI, builds, packages & DAP** | `src/k/{cli_main,build,packages,project_tasks,dap}.k` | [`toolchain.svg`](docs/diagrams/svg/toolchain.svg) | [CLI](docs/command_line.md) · [Packages](docs/packages.md) · [DAP](docs/design/debugging.md) |
 | **Language server (`k lsp`)** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/language-server.svg) | [Editors](docs/editors.md) · [LSP design](docs/design/language_server.md) |
-| **Stdlib & native packages** | `stdlib/**/*.k` (114 pure-K modules) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
+| **Stdlib & native packages** | `stdlib/**/*.k` (122 pure-K modules) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
 | **Optional Cordis & guests** | `extensions/cordis/` (pure K: `k-cordis`, TCP, ONNX, CPython/QuickJS/TS) | [`cordis.svg`](docs/diagrams/svg/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/hosted-providers.svg) | [Cordis design](docs/design/cordis_microkernel.md) · [Embedded languages](docs/design/embedded_languages.md) |
 | **Benchmarks vs Extreme Rust** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.7.0 report](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
@@ -179,7 +179,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 
 ### Quick install (one-liner)
 
-Without `--version`, the installers resolve the **latest** GitHub Release (`v0.8.2`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
+Without `--version`, the installers resolve the **latest** GitHub Release (`v0.8.3`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
 **macOS / Linux:**
 
@@ -198,7 +198,7 @@ Pass `--version <tag>`, `--profile <default|core|cloud>`, `--dir <path>`, or `--
 ```sh
 # Install a specific release with the macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.8.2 --profile core
+  sh -s -- --version v0.8.3 --profile core
 
 # Once installed, verify environment health or self-update directly with k:
 k doctor

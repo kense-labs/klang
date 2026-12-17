@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.8.3 (2026-12-17)
 
-### Pure-K Standard Library Wave 11 (+8 Modules, 122 Total, Zero C Runtime Bloat)
+Pure-K standard library Wave 11 expansion (+8 production-essential pure-K modules + 4 pure-K `sync` concurrency primitives — **122 pure-K stdlib modules total**, zero C runtime additions), backed by Z3 SMT2 + TLA+ safety verification (`8/8` Z3 proofs `unsat`, `12/12` Wave 11 planted mutants killed) and **`50,108 / 50,108` (`100.00%`) 4-OS line coverage across all 168 tracked LLVM files and `S1..S8`**.
+
+### Highlights
+
+- **Pure-K Standard Library Wave 11 (+8 Modules, 122 Total, Zero C Runtime Bloat)**:
 
 - **`stdlib/io.k`**: seekable `BytesReader`, `LimitReader`, `BufWriter`, bounded-token `LineScanner` (DoS guard), and `copy_file_chunked`.
 - **`stdlib/fmt.k`**: overflow-safe `parse_i64_base` / `parse_u64_base` (bases 2..36 & base-0 auto-prefix, exact `INT64_MIN`), `parse_f64`, `parse_bool`, `pad_left`/`pad_right`/`center`, `format_int_grouped`, `format_float_fixed`, `format_bytes_human`, and `Args` + `format` placeholder template engine.
