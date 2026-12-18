@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Enterprise GA Milestone 6 (Wave 17 — 100% Pure K, 135 Stdlib Modules, Zero C Runtime Bloat)
+
+- **`stdlib/encoding/jwk.k`** (new): pure-K **RFC 7517** JWK & JWKS (`{"keys":[...]}`) parser supporting `RSA`, `EC` (`P-256` -> 65-byte uncompressed SEC1), and `OKP` (`Ed25519`), bounded by `max_keys`, with `jwks_find_kid`, `extract_jwt_header`, and zero-trust OIDC **`verify_jwt`** (auto-routing by `kid` across `RS256` / `PS256` / `ES256` / `EdDSA` while strictly blocking cross-family `kty` ↔ `alg` key-confusion attacks).
+- **`stdlib/json/patch.k`** (new): pure-K **RFC 7396** JSON Merge Patch (`merge_patch` with `max_depth` recursion guard) and atomic **RFC 6902** JSON Patch (`apply_patch` supporting `add`, `remove`, `replace`, `move`, `copy`, `test` across nested objects & arrays with `-` append, RFC 6901 `~0`/`~1` escapes, proper-prefix move rejection, `max_ops` DoS cap, and all-or-nothing output semantics).
+- **`stdlib/http/cors.k`** (new): pure-K Fetch-specification **HTTP CORS** policy validator (`policy_validate`, rejecting wildcard `*` + `allow_credentials = true`), exact-origin & preflight evaluator (`evaluate` preventing origin-prefix spoofing and enforcing case-insensitive `Access-Control-Request-Headers`), and CRLF header formatter (`format_headers`).
+- **Formal Verification & E2E Coverage**:
+  - `verification/ga-m6/m6_proofs.smt2`: 8 Z3 SMT2 theorems (`8/8 unsat`, `8/8` planted mutants killed).
+  - `specs/tla/JsonPatchAndCors.tla` + `.cfg`: TLA+ safety model for atomic RFC 6902 patch staging & CORS security invariants (496 states, 32,528 transitions, 5/5 actions covered, 0 violations, `4/4` planted mutants killed).
+  - `test/stdlib/stdlib_ga_m6.k`: OpenSSL-signed `kid`-routed `RS256`/`PS256` + pure-K `ES256`/`EdDSA` JWKS verification, RFC 7396 Appendix A + atomic RFC 6902 patch suites, and CORS preflight/security tests — literal **100.00% line & branch coverage** across all 3 new modules (`jwk.k` `150/150`, `json/patch.k` `366/366`, `http/cors.k` `139/139`).
+
 ### Enterprise GA Milestone 5 (Wave 16 — 100% Pure K, 132 Stdlib Modules, Zero C Runtime Bloat)
 
 - **`stdlib/crypto/x509.k`** (new): pure-K **RFC 5280** X.509 v3 DER & PEM certificate parser (`parse_der`, `parse_pem`, `san_count`, `san_dns`), `UTCTime` (RFC 5280 1950–2049 pivot) & `GeneralizedTime` validity checker (`is_valid_at`), strict **RFC 6125** wildcard hostname matcher (`match_hostname`, `match_dns_pattern` — forbids CN fallback when SANs exist and rejects single-label `*.com` / non-leftmost wildcards), and multi-algorithm issuer cryptographic signature verification (`verify_signature` for **RSA-PKCS1v1.5-SHA256**, **ECDSA-P256-SHA256**, and **Ed25519**).
