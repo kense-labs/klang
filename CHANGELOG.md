@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Enterprise GA Milestone 5 (Wave 16 — 100% Pure K, 132 Stdlib Modules, Zero C Runtime Bloat)
+
+- **`stdlib/crypto/x509.k`** (new): pure-K **RFC 5280** X.509 v3 DER & PEM certificate parser (`parse_der`, `parse_pem`, `san_count`, `san_dns`), `UTCTime` (RFC 5280 1950–2049 pivot) & `GeneralizedTime` validity checker (`is_valid_at`), strict **RFC 6125** wildcard hostname matcher (`match_hostname`, `match_dns_pattern` — forbids CN fallback when SANs exist and rejects single-label `*.com` / non-leftmost wildcards), and multi-algorithm issuer cryptographic signature verification (`verify_signature` for **RSA-PKCS1v1.5-SHA256**, **ECDSA-P256-SHA256**, and **Ed25519**).
+- **`stdlib/jwt.k`**: upgraded from symmetric-only (`HS256`/`HS512`) to full enterprise asymmetric **OIDC / RFC 7518 JWS** support — **`verify_rs256`**, **`verify_ps256`**, **`sign_es256` / `verify_es256`** (RFC 6979 deterministic P-256 + RFC 7518 64-byte `R || S` via `der_ecdsa_to_raw64`), and **`sign_eddsa` / `verify_eddsa`** (RFC 8032 Ed25519), while maintaining strict algorithm-confusion defenses and `exp`/`nbf` claim enforcement.
+- **`stdlib/resilience.k`** (new): pure-K enterprise fault-tolerance primitives — **`CircuitBreaker`** FSM (`Closed` → `Open` → `HalfOpen` with monotonic cooldown & bounded probes), overflow-safe exponential **`backoff_delay_ms`** with optional SplitMix64 full jitter, and Envoy/Finagle-style **`RetryBudget`** token bucket preventing cascading retry storms.
+- **Formal Verification & E2E Coverage**:
+  - `verification/ga-m5/m5_proofs.smt2`: 8 Z3 SMT2 theorems (`8/8 unsat`, `8/8` planted mutants killed).
+  - `specs/tla/CircuitBreakerAndBudget.tla` + `.cfg`: TLA+ safety model for `CircuitBreaker` & `RetryBudget` (30 states, 133 transitions, 9/9 actions covered, 0 violations, `4/4` planted mutants killed).
+  - `test/stdlib/stdlib_ga_m5.k`: real OpenSSL-generated RSA-2048 CA, ECDSA P-256 leaf & Ed25519 (GeneralizedTime 2059) X.509 v3 certificates, real OpenSSL RS256/PS256 + K-signed ES256/EdDSA JWTs, and full resilience FSM/backoff/budget tests — literal **100.00% line & branch coverage** across all 3 modules (`x509.k` `298/298`, `jwt.k` `166/166`, `resilience.k` `81/81`).
+
 ### Enterprise GA Milestone 4 (Wave 15 — 100% Pure K, 130 Stdlib Modules, Zero C Runtime Bloat)
 
 - **`stdlib/crypto/rsa.k`** (new): pure-K **RFC 8017 RSA-2048/3072/4096** modular exponentiation via CIOS Montgomery multiplication (`mod_exp`), constant-time full-EM **RSASSA-PKCS1-v1_5 SHA-256** verification (`verify_pkcs1_v15_sha256`, immune to Bleichenbacher forgery), and **RSASSA-PSS SHA-256** verification (`verify_pss_sha256` with MGF1-SHA256 & exact RFC 8017 §9.1.2 top-bit masking for TLS 1.3 `rsa_pss_rsae_sha256` and OIDC `PS256`).
