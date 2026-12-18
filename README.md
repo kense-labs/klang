@@ -18,7 +18,7 @@ English · [简体中文](README.zh-CN.md)
 [Benchmarks vs Rust](#benchmarks-vs-extreme-rust) ·
 [Formal Verification & Coverage](#formal-verification--4-os-coverage) ·
 [Architecture](#core-architecture) · [Install](#install-a-release) ·
-[Build](#build-from-source) · [WebAssembly](#build-a-webassembly-executable) ·
+[KStudio IDE](#ide-kstudio) · [Build](#build-from-source) · [WebAssembly](#build-a-webassembly-executable) ·
 [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
 
 K is a **100% self-hosted**, memory-safe systems programming language with
@@ -35,7 +35,7 @@ control planes to cloud inference gateways and freestanding targets.
 ## Quick Start
 
 <a id="run-a-program"></a>
-Install the latest `SHA256SUMS`-verified release (`v0.8.4` on macOS, Linux, or Windows):
+Install the latest `SHA256SUMS`-verified release (`v0.8.5` on macOS, Linux, or Windows):
 
 ```sh
 # macOS / Linux (Windows PowerShell: irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex)
@@ -90,7 +90,7 @@ See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manua
 - **Predictable Memory Safety Without GC Pauses**: Growable values live on address-stable virtual-memory data stacks with guard-gap non-leap checks (`k_stack_check_large`) and rewind deterministically at scope exit. Compile-time lifetime checking (incl. LIFO `defer` shrink & exclusive `errdefer` ownership), bounds-check elimination (BCE), non-null `TY_REF` sentinel returns, and `defer` / `errdefer` / `using` deliver C-level storage control with zero implicit heap escapes.
 - **Faster Than Extreme Rust — Verified Head-to-Head & Across 3 OSes**: Beats maximum-optimization Rust (`opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native`) across paired workloads (**`1.240×`** overall under `--first k`, **`1.227×`** under `--first rust`; **`1.125×`** matched, **`1.867×`** idiomatic, **`1.408×`** `sexp-owned`), with **7.2× smaller** binaries, **2.5× faster** cold builds, and lower peak RSS on **20/20** cases.
 - **Formally Verified & Literal 100.00% 4-OS Coverage Gate**: Concurrency primitives (`Condvar`-backed `Once`/`WaitGroup`/`Semaphore`/writer-fair `RwLock` via `SyncPrimitives` & `ContextAndPool`), cascading `Context` cancellation trees & bounded `http.pool`, reactor FD-reuse ABA freedom (`IoReactorFdReuse`), Cordis stream wakeups/lifecycle (`CordisTcpStream`), foreign-task quiesce-before-free (`ForeignTaskQuiesce`), compiler passes (`??` ownership, mixed-width folding, C-ABI alignment, BCE wrap-free & `BCE_INF` soundness), data-stack guard checks, UB-free relative-offset encoding, 64×64→128 wide arithmetic, UTC calendar bijection, constant-time 4-way HW AES-CTR/GHASH/U256/low-S, FIPS 186-5 P-256 keygen, RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/critical extensions, fail-closed TLS 1.3 validation & $2^{24}$ limits, Wave 11–12 parser/B-Tree/PRNG/TZif/streaming-JSON/W3C `traceparent` bounds, and dynamic `task_scope` memory safety are formally checked with **TLA+**, **Z3**, and **CBMC** (**81/81** planted mutants killed, **100%** CBMC cover), alongside **TSan / ASan+UBSan+LSan** and a literal **`100.00%`** merged 4-OS line-coverage gate across all tracked `S1..S8` subsystems (**0 missed lines**, **100%** `72/72` spec citations).
-- **Batteries-Included Zero-Dependency Pure-K Stdlib (124 Modules) & OS Reactor**: Ships a single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free $O(1)$ directed Wakers, wakeable `sync::CancelToken`, zero-latency OS `Condvar`-backed `sync::{Condvar,Once,WaitGroup,Semaphore,RwLock}`, and structured `context` (cascading cancellation, deadlines, W3C `traceparent`); core ergonomics (`io`, `fmt` with exact IEEE-754 `parse_f64`, `fs`, `testing`, `rand`, cross-platform `time.tz`); native TLS 1.2/1.3 & SSRF-hardened streaming HTTP/HTTPS client (`http.client`), bounded Keep-Alive connection pool (`http.pool`), and smuggling-hardened `http.server` (`http.router`, `http.cookie`, `http.headers`, `http.mime`, `http.sse`); pure-K RFC 8446 TLS 1.3 + mTLS and constant-time cryptography (`aes256`, `xchacha20`, `ed25519`, `x25519`, `blake3`, `blake2b`, `sha3`, `sha256` HW-accelerated, `argon2`, `scrypt`, `hkdf`, `otp`, `jwt`); native compression & archives (`compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`); rich encodings (`json`/`json.pointer`/`json.stream`, `toml`, `yaml`, `xml`, `ini`, `dotenv`, `cbor`, `msgpack`, `protobuf`, `asn1`, `pem`, `base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`); networking (`net.ip`, `net.dns`, `net.ws`, `net.mac`); data structures & math (`collections`, `collections.btree`, `heap`, `bloom`, `trie`, `ringbuf`, `graph`, `union_find`, `hll`, `fenwick`, `cms`, `interval`, `bigint`, `decimal`, `rational`, `complex`, `stats`); and ops/text/system tooling (`cli`, `log`, `metrics`, `rate`, `semver`, `path`, `url`, `uuid`, `time.duration`, `text.{diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`, `os`, `sys`, `term`).
+- **Batteries-Included Zero-Dependency Pure-K Stdlib (141 Modules) & OS Reactor**: Ships a single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free $O(1)$ directed Wakers, wakeable `sync::CancelToken`, zero-latency OS `Condvar`-backed `sync::{Condvar,Once,WaitGroup,Semaphore,RwLock}`, and structured `context` (cascading cancellation, deadlines, W3C `traceparent`); core ergonomics (`io`, `fmt` with exact IEEE-754 `parse_f64`, `fs`, `testing`, `rand`, cross-platform `time.tz`); native TLS 1.2/1.3 & SSRF-hardened streaming HTTP/HTTPS client (`http.client`), bounded Keep-Alive connection pool (`http.pool`), and smuggling-hardened `http.server` (`http.router`, `http.cookie`, `http.headers`, `http.mime`, `http.sse`); pure-K RFC 8446 TLS 1.3 + mTLS and constant-time cryptography (`aes256`, `xchacha20`, `ed25519`, `x25519`, `blake3`, `blake2b`, `sha3`, `sha256` HW-accelerated, `argon2`, `scrypt`, `hkdf`, `otp`, `jwt`); native compression & archives (`compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`); rich encodings (`json`/`json.pointer`/`json.stream`, `toml`, `yaml`, `xml`, `ini`, `dotenv`, `cbor`, `msgpack`, `protobuf`, `asn1`, `pem`, `base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`); networking (`net.ip`, `net.dns`, `net.ws`, `net.mac`); data structures & math (`collections`, `collections.btree`, `heap`, `bloom`, `trie`, `ringbuf`, `graph`, `union_find`, `hll`, `fenwick`, `cms`, `interval`, `bigint`, `decimal`, `rational`, `complex`, `stats`); and ops/text/system tooling (`cli`, `log`, `metrics`, `rate`, `semver`, `path`, `url`, `uuid`, `time.duration`, `text.{diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`, `os`, `sys`, `term`).
 
 ## Benchmarks vs Extreme Rust
 
@@ -169,7 +169,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 | **C interoperability** | `extern`, `extern ptr fn`, `export [raw] fn` | [`c-interop.svg`](docs/diagrams/svg/c-interop.svg) | [C handles](docs/reference.md#owning-c-handles) · [Dynamic externs](docs/design/dynamic_externs.md) |
 | **CLI, builds, packages & DAP** | `src/k/{cli_main,build,packages,project_tasks,dap}.k` | [`toolchain.svg`](docs/diagrams/svg/toolchain.svg) | [CLI](docs/command_line.md) · [Packages](docs/packages.md) · [DAP](docs/design/debugging.md) |
 | **Language server (`k lsp`)** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/language-server.svg) | [Editors](docs/editors.md) · [LSP design](docs/design/language_server.md) |
-| **Stdlib & native packages** | `stdlib/**/*.k` (124 pure-K modules) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
+| **Stdlib & native packages** | `stdlib/**/*.k` (141 pure-K modules) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
 | **Optional Cordis & guests** | `extensions/cordis/` (pure K: `k-cordis`, TCP, ONNX, CPython/QuickJS/TS) | [`cordis.svg`](docs/diagrams/svg/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/hosted-providers.svg) | [Cordis design](docs/design/cordis_microkernel.md) · [Embedded languages](docs/design/embedded_languages.md) |
 | **Benchmarks vs Extreme Rust** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.7.0 report](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
@@ -179,7 +179,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 
 ### Quick install (one-liner)
 
-Without `--version`, the installers resolve the **latest** GitHub Release (`v0.8.4`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
+Without `--version`, the installers resolve the **latest** GitHub Release (`v0.8.5`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
 **macOS / Linux:**
 
@@ -198,7 +198,7 @@ Pass `--version <tag>`, `--profile <default|core|cloud>`, `--dir <path>`, or `--
 ```sh
 # Install a specific release with the macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.8.4 --profile core
+  sh -s -- --version v0.8.5 --profile core
 
 # Once installed, verify environment health or self-update directly with k:
 k doctor
@@ -234,6 +234,15 @@ Verify the archive against the release's `SHA256SUMS`, extract it, and put the d
 
 Choose the Linux `cloud` archive for the prebuilt optional Cordis inference gateway and ONNX Runtime CPU provider (`k-cordis` / `k cordis`). [Gateway setup](docs/design/cordis_microkernel.md#loopback-inference-gateway)
 
+## IDE: KStudio
+
+For an out-of-the-box desktop IDE experience with K (`.k`) and KCL (`.kcl`), download **[KStudio](https://github.com/kense-labs/kstudio)** — a native GPU-accelerated IDE built with Rust & GPUI (zero telemetry, MIT-licensed):
+
+- **Download (macOS Apple Silicon)**: Grab the latest Developer ID–signed and Apple-notarized offline installer (`KStudio-Installer-<version>-darwin-arm64.dmg`) from **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)**; once installed, KStudio checks for updates automatically with SHA-256 and code-signature verification.
+- **First-class K & KCL tooling**: Built-in `.k` and `.kcl` syntax highlighting, snippets, `k.kcl` diagnostics/completions/formatting/outline, and automatic `k lsp` + `k dap` integration once `k` is on `PATH` (or set via `klang.compilerPath`), plus **K: Check Program**, **K: Run with JIT**, and **K: Build Executable**.
+- **Familiar workflow**: Ships with IntelliJ IDEA keybindings, an integrated GPU terminal (`libghostty-vt`), VS Code extension compatibility via Open VSX, and 13 offline display languages.
+- **Other editors**: You can also use the [VS Code extension](vscode/README.md) or connect any LSP/DAP editor to `k lsp` / `k dap` ([editor guide](docs/editors.md)).
+
 ## Build from source
 
 Requires CMake 3.27+, a C11 compiler, Git, and Python 3 for tests (zero C++ compiler required, including for the optional pure-K Cordis extension). Run from the repository root:
@@ -261,7 +270,7 @@ For `k.kcl` projects, run `k add kense-labs/k-io-buffer && k lock`, execute decl
 
 - Learn the language: [tutorial](docs/tutorial.md) · [language reference](docs/reference.md) · [standard library](docs/stdlib.md) · [samples](samples/README.md)
 - Work on the compiler: [specification](docs/k_spec.md) · [implementation notes](docs/implementation.md) · [testing & 100% coverage gate](docs/testing.md#source-based-coverage-and-99-gate)
-- Editor tooling: [VS Code extension](vscode/README.md) · [language server guide](docs/editors.md)
+- Editor tooling: [KStudio IDE](https://github.com/kense-labs/kstudio) · [VS Code extension](vscode/README.md) · [language server guide](docs/editors.md)
 - Direction & design: [architecture](docs/architecture.md) · [roadmap](docs/roadmap.md) · [design notes](docs/index.md#design-notes) · [CHANGELOG](CHANGELOG.md)
 
 Run the baseline compiler regression suite (with Clang available) and script coverage gate:

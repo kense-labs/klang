@@ -1,6 +1,32 @@
 # Changelog
 
-## Unreleased
+## v0.8.5 (2026-12-18)
+
+Enterprise GA Milestones 2–9 (Waves 13–20 — **100% pure K, zero C runtime additions**, **141 pure-K stdlib modules total**, 3-stage bit-identical self-host fixed point): pure-K HTTP/2 (`RFC 9113` + `RFC 7541` HPACK/Huffman) & gRPC framing, composable `io` RingPipe/combinators & structured `errors`, pure-K RSA-2048/4096 PKCS1v1.5/PSS, bounded TTL/LRU `cache` + `Singleflight`, `encoding.multipart`, `crypto.x509` v3 & asymmetric OIDC JWT (`RS256`/`PS256`/`ES256`/`EdDSA`), `resilience` (`CircuitBreaker`/`RetryBudget`/backoff), `encoding.jwk` JWKS verifier, atomic `json.patch` (`RFC 7396`/`6902`), Fetch-spec `http.cors`, fluent UFCS chaining (`-> Self&`) with sticky-error safety, `functional` zero-cost slice combinators, `crypto.crl` X.509 v2 CRL verifier, `http.signature` HMAC webhook signing/rotation, W3C `trace` (`tracestate` + OTLP spans), `http.cache` (`RFC 9110` ETag + `RFC 9111` Cache-Control), `sync.lease` Kleppmann fenced leases, pure-K multi-return closure typechecker fix (`src/k/compiler/tc_check.k`), KStudio IDE README guidance, full Z3 SMT2 + real OpenJDK 21 `tlc2.TLC` formal proofs (planted mutants killed), and **100.00% exact line coverage** across every new module.
+
+### Enterprise GA Milestone 9 (Wave 20 — W3C Trace Context / OTLP Spans, HTTP ETag/Cache-Control & Kleppmann Fenced Leases)
+
+- **3 New 100% Pure-K Enterprise Stdlib Modules (141 Stdlib Modules Total)**:
+  - **`stdlib/trace.k`** (new): pure-K W3C Trace Context Level 2 `tracestate` parser & fluent mutator (`parse_tracestate`, move-to-front `set` with 32-entry tail eviction, `del`, `get`, `format_header`, sticky `failed`), OpenTelemetry `Span` fluent builder (`start_span`, `with_parent`, `attr_str`, `attr_i64`, `attr_bool`, `set_status`, `end_span`, `duration_ns`), and bounded `SpanBatch` (`batch_init`, `record`, `export_otlp_json`).
+  - **`stdlib/http/cache.k`** (new): pure-K RFC 9110 ETag codec & precondition evaluator (`parse_etag`, `format_etag`, `strong_match`, `weak_match`, `match_if_match`, `match_if_none_match`) and RFC 9111 `CacheControl` parser, fluent UFCS builder (`set_public`, `set_private`, `set_no_store`, `set_no_cache`, `set_must_revalidate`, `set_immutable`, `set_max_age`, `set_s_maxage`, `set_swr`, `format_header`), and shared/private `freshness_lifetime`.
+  - **`stdlib/sync/lease.k`** (new): pure-K Kleppmann fenced `LeaseTable` (`init`, `acquire`, `renew`, `release`, `verify`, `reclaim_expired`, `active_count`) with strictly monotonic 64-bit fencing tokens, overflow-safe saturating expirations (`sat_add_ms`), bounded capacity, and stale-holder isolation.
+- **Formal Verification & 100.00% Line Coverage**:
+  - `test/formal_ga_m9_z3.py`: 4 Z3 SMT-LIB2 theorems proving `sat_add_ms` overflow freedom, ETag strong/weak monotonicity, RFC 9111 shared cache privacy/no-store safety, and non-negative span durations (`4/4 unsat`).
+  - `specs/tla/FencedLeaseAndHttpCache.tla` + `.cfg`: verified with real **`tlc2.TLC` (OpenJDK 21)** (`6,690` states generated, `846` distinct states, `0` errors, depth `14`, `2/2` planted mutants killed for `NoStaleRelease` & `NoStaleWrite`).
+  - `test/stdlib/stdlib_ga_m9.k`: full E2E test suite achieving **100.00% exact K line coverage** across all 3 new modules via `gcov` (`264/264` + `183/183` + `107/107` = `554/554`, `0` missed lines, `0` compiler warnings).
+
+### Enterprise GA Milestone 8 (Wave 19 — Pure-K Compiler Multi-Return Closure Fix, X.509 CRL v2, Webhook Signatures & Zero-Cost Functional Combinators)
+
+- **Pure-K Compiler Fix & Stage-2 Bit-Identical Self-Host**:
+  - **`src/k/compiler/tc_check.k`**: fixed stale `g_tc_last_call_rets_*` / `g_tc_last_call_vals` leak when calling multi-return functions inside trailing closures or builtin call arguments (`return F()` / `find(s, { let _, b = pair(); ... })`); verified with `test/codegen/trailing_block_multiret.k` and Stage-1 == Stage-2 bit-identical self-hosting.
+- **3 New 100% Pure-K Enterprise Stdlib Modules (138 Stdlib Modules Total)**:
+  - **`stdlib/functional.k`** (new): zero-cost monomorphized slice combinators (`all`, `any`, `none`, `count`, `find_index`, `find_last_index`, `fold`, `each_indexed`, `zip_each`, `chunk_each`, `filter_into`, `map_into`, `partition_into`) with zero heap allocation and zero closure boxing.
+  - **`stdlib/crypto/crl.k`** (new): pure-K RFC 5280 X.509 v2 CRL DER/PEM parser (`parse_der`, `parse_pem`), multi-algorithm CA signature verification (`RSA-SHA256`, `ECDSA-P256-SHA256`, `Ed25519`), freshness window checking (`is_fresh`), CRL entry reason-code parsing, and fail-closed `check_cert` lookup.
+  - **`stdlib/http/signature.k`** (new): pure-K HMAC-SHA256 webhook/API request signing (`t=<unix>,v1=<hex>`), dual-secret zero-downtime rotation (`verify_rotating`), overflow-safe anti-replay timestamp skew verification (`within_skew`), fluent UFCS `Verifier`, and sticky-error RFC 9110 `WWW-Authenticate` `ChallengeBuilder`.
+- **Formal Verification & 100.00% Line Coverage**:
+  - `test/formal_ga_m8_z3.py`: 5 Z3 SMT-LIB2 theorems proving CRL freshness half-open bounds, overflow-free 64-bit signed anti-replay skew arithmetic, `chunk_each` progress/bounds, and `partition_into` length conservation (`5/5 unsat`).
+  - `specs/tla/CrlRevocationAndWebhookAuth.tla` + `.cfg`: verified with real **`tlc2.TLC` (OpenJDK 21)** (`9,691` states generated, `350` distinct states, `0` errors, depth `10`, planted mutants killed).
+  - `test/stdlib/stdlib_ga_m8.k`: full E2E test suite achieving **100.00% exact K line coverage** across all 3 new modules (`284/284` + `146/146` + `258/258` = `688/688`, `0` missed lines).
 
 ### Enterprise GA Milestone 7 (Wave 18 — Pure-K Fluent UFCS Builder Chaining & Real TLC Verification)
 
