@@ -103,6 +103,15 @@
 | [26_file_tree](../../samples/26_file_tree.k) | 目录树：节点保存在标准库 `slot_pool` 中并以引用形式传递。每个目录的条目是标准库 `slice_pool` 中的一段连续 4 字节 `in nodes.items` 链接，可通过 `realloc_slice` 原地扩展或迁移。`rm -r` 将槽位和片段归还给池，`mv` 重新建立链接，池计数直观展示了复用情况。 |
 | [32_pool_worker_snapshots](../../samples/32_pool_worker_snapshots.k) | 将扁平的 `slot_pool` 与 `slice_pool` 快照（含已初始化元素与分配器元数据）复制传入 `thread_spawn` 工作线程，工作线程在独立数据栈中重建根所有者并复用空闲槽位，而父线程保留原有数据与空闲链表。 |
 
+<a id="production-web-cli-sql-pki"></a>
+## 现代云原生、CLI、SQL 与安全实战
+
+| 示例 | 演示内容 |
+|---|---|
+| [33_http_api_server](../../samples/33_http_api_server.k) | 端到端 HTTP/1.1 回环 API 服务：串联 `http.server` 链式响应、`http.router` 路径参数、`http.cors`、`http.cache`（ETag `304` 与 `Cache-Control`）及 `sync::CancelToken` 优雅停机。 |
+| [34_cli_json_tool](../../samples/34_cli_json_tool.k) | 生产级 CLI 与数据管道：组合 `cli` 参数解析、零分配 `functional` 切片组合子、$O(1)$ 内存 `json.stream`、原子 RFC 6902 `json.patch`、结构化 `errors` 链与 `testing` 测试套件。 |
+| [35_async_sql_pki](../../samples/35_async_sql_pki.k) | 企业级微服务内核：组合 `task_scope` 结构化并发、W3C `context`/`trace` OTLP 导出、`resilience` 熔断器、`sync.lease` 围栏租约、`sql` 防注入绑定/连接池/保存点、`crypto.pkcs8` CSR 及 `http.signature` 双密钥轮换验签。 |
+
 <a id="the-gpu"></a>
 ## GPU
 

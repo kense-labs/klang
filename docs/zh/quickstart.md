@@ -32,12 +32,17 @@ k --version
 
 | 命令 | 用途 |
 |---|---|
-| `k hello.k` / `k run hello.k` | 通过 C/TinyCC 路径快速编译并直接运行程序 |
-| `k build -O3 --lto --cpu=native app.k` | 开启最高级别优化、链接时优化与本机指令集构建发布产物 |
+| `k new myapp` | 初始化带 `k.kcl` 项目清单的新工程 |
+| `k hello.k` / `k run hello.k` | 通过进程内 TinyCC JIT 即时运行程序 |
+| `k build -O3 --lto --cpu=native app.k` | 开启最高级别优化、LTO 与本机指令集构建原生发布产物 |
 | `k build --target wasm32-wasip1 app.k` | 编译为 WASI Preview 1 WebAssembly (`.wasm`) 模块 |
 | `k check app.k` | 执行完整类型、生命周期与 `checkfree` 静态校验（不生成可执行文件） |
-| `k fmt app.k` | 按官方规范格式化 `.k` 源码 |
-| `k pkg list` | 查看与解析当前项目依赖与锁定图 |
+| `k test` / `k task <name>` | 运行项目测试或 `k.kcl` 声明式任务配方 |
+| `k format --check .` | 按官方规范格式化或检查 `.k` 源码排版 |
+| `k add <repo>` / `k lock` / `k vendor` | 管理 Git 依赖、锁定校验和并离线打包 |
+| `k doctor` / `k update` | 诊断本机工具链健康状态或一键自升级 |
+
+如需开箱即用的桌面 IDE（内置 `.k`/`.kcl` 语法高亮、补全诊断与 `k lsp`/`k dap`），推荐下载 **[KStudio](https://github.com/kense-labs/kstudio/releases/latest)**，其他编辑器见 [编辑器与 LSP 指南](editors.md)。
 
 ---
 
@@ -82,6 +87,7 @@ K 把容器按照所有权与可变性清晰划分为多个轻量形态：
 
 ## 下一步阅读
 
-- 浏览全部 [18 张中文 Kense OS 架构图解](diagrams.md)
-- 查看 [31 个精选实战示例](samples.md)
-- 阅读 [完整教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)
+- 查阅 [K 语言生产实战手册（Cookbook）](cookbook.md)（全部示例自动编译执行验证）
+- 浏览 [143 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
+- 查看 [35 个精选实战示例](samples.md)
+- 阅读 [零基础入门教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)

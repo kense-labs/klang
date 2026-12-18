@@ -33,6 +33,8 @@ k file.k [options] [-- program args...]
 
 | 命令 | 说明 |
 |---|---|
+| `k add / remove / lock / install / tree / audit / vendor / verify / publish` | 管理 `k.kcl` 项目清单、锁文件、本地 vendor 依赖与包发布（参见 `k help lock` 与 [packages.md](packages.md)）。 |
+| `k task [name]` | 列出或运行 `k.kcl` 中声明的 justfile 风格项目任务。 |
 | `k init [dir]` | 在 `dir` 或当前目录初始化 K 项目（`main.k` 或 `--lib`、入门测试与 `.gitignore`）（[§9](#project-scaffolding-init-new)）。 |
 | `k new <dir>` | 在 `<dir>` 创建新 K 项目（`--lib` 创建库模板，`--name` 指定模块名）（[§9](#project-scaffolding-init-new)）。 |
 | `k run file.k` | 编译程序并在当前进程中运行（[§2](#2-running-a-program)）。`k file.k` 与其等价。 |

@@ -36,6 +36,8 @@ k file.k [options] [-- program args...]
 
 | Command | What it does |
 |---|---|
+| `k add / remove / lock / install / tree / audit / vendor / verify / publish` | Manage `k.kcl` project manifests, lockfiles, vendored dependencies, and registries (`k help lock`, [packages.md](packages.md)). |
+| `k task [name]` | List or run declarative justfile-style project tasks defined in `k.kcl`. |
 | `k init [dir]` | Initialize a K project (`main.k` or `--lib`, starter test, `.gitignore`) in `dir` or the current directory ([§9](#project-scaffolding-init-new)). |
 | `k new <dir>` | Create a new K project in `<dir>` (`--lib` for a library, `--name` for the module name) ([§9](#project-scaffolding-init-new)). |
 | `k run file.k` | Compile the program and run it in this process ([§2](#2-running-a-program)). `k file.k` is the same. |

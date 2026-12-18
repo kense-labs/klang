@@ -8,17 +8,19 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 |---|---|---|
 | [中文项目主页](../../README.zh-CN.md) | 语言设计理念、系统架构全览与快速起步。 | 初次了解 K 语言、安装编译器并运行首个程序。 |
 | [零基础交互式教程（Tutorial）](tutorial.md) | 面向编程新手的 16 章交互式课程：从计算机地基到 K 语言核心机制，配可操作图解、77 词大白话名词翻译器与内置可运行终端。 | 零基础或初次系统学习 K 语言。 |
-| [快速上手与核心要点](quickstart.md) | 10 分钟速览：安装、常用命令与 K 相比 C++/Rust/Go 的 5 大核心差异。 | 已有其他语言经验，希望快速建立整体心智模型。 |
+| [快速上手与核心要点](quickstart.md) | 10 分钟速览：安装、常用命令、KStudio IDE 与 K 相比 C++/Rust/Go 的 5 大核心差异。 | 已有其他语言经验，希望快速建立整体心智模型。 |
+| [生产实战手册（Cookbook）](cookbook.md) | 全部通过编译执行验证的纯 K 生产配方：HTTP/TLS 1.3 服务、异步 `task_scope` 与 OTLP 追踪、熔断/缓存/围栏租约、SQL 连接池、PKCS#8/CSR PKI、函数式管道与 CLI。 | 用纯 K 标准库落地真实后端、CLI 与安全系统。 |
+| [惯用 K 最佳实践（Effective K）](effective_k.md) | 系统总结调用方缓冲区、`slot_pool`、UFCS 粘性错误链式构建器、错误处理选型矩阵、`checkfree` 零检查证明、结构化并发与默认安全防护规范。 | 希望按业界最佳实践编写地道、高性能、内存安全的 K 代码。 |
 | [语言参考手册（Reference）](reference.md) | 逐主题全面覆盖语法、类型、存储与 FFI 规则（含 `using`、`errdefer`、`?.`/`??`、`.Variant`、`..base`、解构、具名实参、`async`/`await` 及无 `main` 脚本），每节均附可编译例程与规范索引。 | 掌握基础后系统查阅特性与写法。 |
 | [形式化语言规范（Specification）](k_spec.md) | 编译器实现级精准规则：尺寸分类、构造/收缩规则、底层表示与编译模型。 | 排查复杂编译报错或实现编译器时精确查阅。 |
 
 ## 标准库、工具链与实战示例
 
-* [标准库指南（Standard Library）](stdlib.md)：覆盖 `std`、`dictionary`、`vec`、`math`、`os`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`exception` 以及图形/音频/物理/UI 等全部 16 个标准模块。
-* [命令行工具 `k`](command_line.md)：`k run`、`k build`、`k check`、`k fmt`、`k pkg`、`k lsp` 以及代码发射选项详解。
+* [标准库指南（Standard Library）](stdlib.md)：完整收录 **143 个零外部依赖纯 K 模块**（HTTP/1.1/H2/TLS 1.3/gRPC、现代密码学与 PKI、SQL/缓存/容错/租约/追踪/上下文、函数式组合子、编解码、集合与文本/CLI/测试）及 4 个可选原生包（`gfx`/`audio`/`physics`/`ui`）。
+* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`、`k check`、`k test`、`k task`、`k format`、`k add`/`lock`/`vendor`、`k doctor`、`k lsp` 与 `k dap` 详解。
 * [包管理与多目标构建](packages.md)：Git 仓库或本地目录依赖、`.build` 原生 C 集成、多目标产物缓存与包发布规范。
-* [编辑器与 LSP 集成](editors.md) · [VS Code 扩展指南](vscode.md)
-* [31 个精选实战示例](samples.md)：从语言导览到 JSON 解析器、多线程曼德勃罗集、旋转立方体与小游戏。
+* [编辑器、KStudio IDE 与 LSP 集成](editors.md) · [VS Code 扩展指南](vscode.md)
+* [35 个精选实战示例](samples.md)：从语言导览、算法、JSON 解析器到 HTTP API、CLI 管道、异步 SQL/PKI 微服务与 GPU 小游戏。
 * [C++ 与 Rust 开发者迁移指南](cpp_rust_guide.md)：常见系统编程模式在 K 中的对应写法。
 * [K, Byte by Byte（图解内存字节布局）](../html/K,%20Byte%20by%20Byte%20(zh).html)：单页互动图文，逐字节剖析数组族、内联布局与速度来源。
 

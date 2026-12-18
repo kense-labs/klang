@@ -1,10 +1,30 @@
-# K in other editors
+# Editors, KStudio IDE, and LSP
 
-The compiler is its own language server: `k lsp` speaks the Language
-Server Protocol on stdin and stdout, so any editor with an LSP client can
-use it. VS Code has an [extension](../vscode/README.md) that starts it for
-you. For Neovim, Helix and Emacs, the configuration below is all that is
-needed.
+The compiler is its own language server (`k lsp`) and debug adapter (`k dap`),
+so K works across desktop IDEs and terminal editors alike.
+
+## KStudio IDE (Recommended)
+
+**[KStudio](https://github.com/kense-labs/kstudio)** is a native desktop IDE built
+with Rust & GPUI for first-class **K (`.k`)** and **KCL (`.kcl`)** development
+(zero telemetry, MIT-licensed):
+
+- **Download**: Grab the Developer ID–signed and Apple-notarized macOS Apple Silicon
+  offline installer (`KStudio-Installer-<version>-darwin-arm64.dmg`) from
+  **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)**
+  (with automatic SHA-256 & signature-verified updates).
+- **Zero-config K & KCL tooling**: Built-in `.k` and `.kcl` syntax highlighting,
+  snippets, `k.kcl` real-time diagnostics/completions/formatting/outline, and
+  automatic `k lsp` + `k dap` integration once `k` is on `PATH` (or configured via
+  `klang.compilerPath`), plus **K: Check Program**, **K: Run with JIT**, and
+  **K: Build Executable**.
+- **Familiar workflow**: Ships with IntelliJ IDEA keybindings, an integrated GPU
+  terminal (`libghostty-vt`), Open VSX extensions, and 13 offline display languages.
+
+## VS Code, Neovim, Helix, and Emacs
+
+VS Code has an [extension](../vscode/README.md) that starts `k lsp` for you.
+For Neovim, Helix and Emacs, the configuration below is all that is needed.
 
 Every snippet starts `k lsp` assuming the compiler is on PATH; if it
 is not, replace `k` with the executable's full path. The server finds

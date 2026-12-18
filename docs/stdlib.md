@@ -16,6 +16,35 @@
 - [collections.fenwick](#collectionsfenwick)
 - [collections.cms](#collectionscms)
 - [collections.interval](#collectionsinterval)
+- [collections.btree](#collectionsbtree)
+- [functional](#functional)
+- [cache](#cache)
+- [context](#context)
+- [errors](#errors)
+- [resilience](#resilience)
+- [sql](#sql)
+- [sync.lease](#synclease)
+- [trace](#trace)
+- [io](#io)
+- [fmt](#fmt)
+- [fs](#fs)
+- [rand](#rand)
+- [testing](#testing)
+- [time.tz](#timetz)
+- [crypto.rsa](#cryptorsa)
+- [crypto.x509](#cryptox509)
+- [crypto.crl](#cryptocrl)
+- [crypto.pkcs8](#cryptopkcs8)
+- [encoding.jwk](#encodingjwk)
+- [encoding.multipart](#encodingmultipart)
+- [http.pool](#httppool)
+- [http.h2](#httph2)
+- [http.cors](#httpcors)
+- [http.signature](#httpsignature)
+- [http.cache](#httpcache)
+- [net.grpc](#netgrpc)
+- [json.stream](#jsonstream)
+- [json.patch](#jsonpatch)
 - [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
@@ -122,9 +151,9 @@
 
 </details>
 
-The standard library has one hundred and seventeen modules under `stdlib/`: `std`,
-`dictionary`, `collections`, `collections.bloom`, `collections.trie`, `collections.ringbuf`, `collections.graph`, `collections.union_find`, `collections.hll`, `collections.fenwick`, `collections.cms`, `collections.interval`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.bigint`, `math.decimal`, `math.rational`, `math.complex`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `sys`, `term`, `time`, `time.duration`, `rate`, `net`, `net.ip`, `net.ws`, `net.dns`, `net.mac`, `url`, `uuid`, `sync`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `encoding.base32`, `encoding.pem`, `encoding.cbor`, `encoding.xml`, `encoding.protobuf`, `encoding.msgpack`, `encoding.yaml`, `encoding.asn1`, `encoding.ulid`, `encoding.base58`, `encoding.leb128`, `encoding.bech32`, `encoding.punycode`, `encoding.html`, `encoding.qp`, `encoding.z85`, `hex`, `hash`, `crypto`, `crypto.sha256`, `crypto.otp`, `crypto.blake2b`, `crypto.ed25519`, `crypto.argon2`, `crypto.x25519`, `crypto.hkdf`, `crypto.scrypt`, `crypto.aes256`, `crypto.xchacha20`, `crypto.sha3`, `crypto.blake3`, `jwt`, `tls`, `http.client`, `http.server`, `http.mime`, `http.router`, `http.cookie`, `http.sse`, `http.headers`, `compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`, `csv`, `json`, `json.pointer`, `toml`, `dotenv`, `encoding.ini`, `text.template`, `text.diff`, `text.unicode`, `text.cron`, `text.markdown`, `text.shell`, `text.table`, `text.case`, `text.fuzzy`, `text.wrap`, `semver`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library ships **143 zero-dependency pure-K modules** under `stdlib/` (plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
+
+Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.lease`, `sys`, `dictionary`, `collections`, `collections.{bloom,btree,cms,fenwick,graph,hll,interval,ringbuf,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,complex,decimal,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{case,cron,diff,fuzzy,markdown,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -4355,3 +4384,177 @@ IEEE-754 `f64` complex number arithmetic (`import math.complex;`, namespace `com
 UTF-8-aware text layout utilities (`import text.wrap;`, namespace `text_wrap`):
 
 - Paragraph-preserving `wrap`, `indent`, common-prefix `dedent`, and `truncate_ellipsis`.
+
+## io
+
+Seekable cursors, buffered writers, bounded readers, and composable byte pipes (`import io;`, namespace `io`):
+
+- `BytesReader`, `LimitReader`, `BufWriter`, bounded-token `LineScanner` (anti-DoS cap), `RingPipe` (`pipe_write`/`pipe_read`), `copy_file_chunked`, and `TeeReader`.
+
+## fmt
+
+Overflow-checked parsing and placeholder string formatting (`import fmt;`, namespace `fmt`):
+
+- `parse_i64_base` / `parse_u64_base` (bases 2..36 & base-0 auto-prefix), exact 19-digit IEEE-754 `parse_f64`, `parse_bool`, `pad_left`/`pad_right`/`center`, `format_int_grouped`, `format_float_fixed`, `format_bytes_human`, and `Args` + `format`.
+
+## fs
+
+Symlink-safe filesystem traversal and utilities (`import fs;`, namespace `fs`):
+
+- Iterative `walk_dir`, `glob_walk`, `dir_size_bytes`, `copy_tree`, `find_up`, and CSPRNG-unique `temp_file`.
+
+## rand
+
+Fast PRNG and statistical sampling (`import rand;`, namespace `rand`):
+
+- `Xoshiro256**` + `SplitMix64` + OS CSPRNG seeding, unbiased `next_u64_bound` / `range_i64`, `next_f64` / `uniform_f64` / `bernoulli` / `normal_f64` / `exp_f64`, Fisher-Yates `shuffle_i64`, `weighted_index`, and Floyd's O(k) `sample_k`.
+
+## testing
+
+Structured test suites and micro-benchmark statistics (`import testing;`, namespace `testing`):
+
+- `Suite` (`expect`, `expect_eq_i64`/`u64`/`f64`/`str`, `expect_contains`, `format_summary`) and `BenchResult` (`bench_compute` min/max/mean/P50/P95/P99/ops/MB/s, `bench_format`).
+
+## collections.btree
+
+Cache-friendly arena-backed ordered B-Tree map (`import collections.btree;`, namespace `btree`):
+
+- Order `T = 4` (`i64 -> i64`) supporting O(log n) `insert`, `get`, `contains`, `remove`, `min_key`/`max_key`, `lower_bound`/`upper_bound`, `range_query`, and `verify_invariants`.
+
+## functional
+
+Zero-cost monomorphized functional slice combinators (`import functional;`, namespace `functional`):
+
+- Zero-allocation trailing-closure combinators: `all`, `any`, `none`, `count`, `find_index`, `find_last_index`, `fold`, `each_indexed`, `zip_each`, `chunk_each`, `filter_into`, `map_into`, and `partition_into`.
+
+## time.tz
+
+Pure-K RFC 8536 TZif timezone database parser (`import time.tz;`, namespace `tz`):
+
+- `parse_tzif` (v1/v2/v3), fixed-offset `parse_fixed_offset` (`UTC+08:00`), cross-platform `lookup_builtin` fallback, traversal-safe `load_location`, and O(log n) `offset_at`/`abbr_at`/`to_local`/`from_local`.
+
+## json.stream
+
+Zero-copy O(1)-memory RFC 8259 pull JSON tokenizer (`import json.stream;`, namespace `json_stream`):
+
+- Bounded-depth `Reader` (`MAX_DEPTH = 64`), `next_token`, `token_slice`, `skip_value`, `unescape_string` (with UTF-16 surrogate pairs), and `ndjson_next`.
+
+## json.patch
+
+RFC 7396 Merge Patch & atomic RFC 6902 JSON Patch (`import json.patch;`, namespace `json_patch`):
+
+- `merge_patch` (with `max_depth` guard) and all-or-nothing `apply_patch` (`add`, `remove`, `replace`, `move`, `copy`, `test`, RFC 6901 `~0`/`~1` escaping, `max_ops` DoS cap).
+
+## context
+
+Structured request context & W3C Trace Context (`import context;`, namespace `context`):
+
+- Cascading ancestor cancellation (`background`, `with_cancel`, `with_deadline`, `with_timeout`, `cancel_ctx`, `is_done`, `remaining_ms`), inherited KV metadata (`with_value`/`get_value`), and W3C `traceparent` (`parse_traceparent`, `format_traceparent`, `new_root_trace`, `child_span`).
+
+## trace
+
+W3C Trace Context Level 2 `tracestate` & OTLP/JSON spans (`import trace;`, namespace `trace`):
+
+- `TraceState` (`parse_tracestate`, fluent move-to-front `set` with 32-entry eviction, `del`, `get`, `format_header`, sticky `failed`), OpenTelemetry `Span` fluent builder (`start_span`, `with_parent`, `attr_str`/`attr_i64`/`attr_bool`, `set_status`, `end_span`, `duration_ns`), and bounded `SpanBatch` (`batch_init`, `record`, `export_otlp_json`).
+
+## errors
+
+Structured enterprise error chains (`import errors;`, namespace `errors`):
+
+- Canonical HTTP/gRPC-aligned error codes (`OK`, `CANCELED`, `INVALID_ARG`, `DEADLINE`, `NOT_FOUND`, `UNAVAILABLE`, …) with fluent UFCS methods (`e.set(...).wrap(...)`, `has_code`, `http_code`, `grpc_code`, `retryable`, `write_chain`).
+
+## cache
+
+Bounded TTL/LRU cache and `Singleflight` request coalescing (`import cache;`, namespace `cache`):
+
+- `TtlCache` with fluent UFCS methods (`c.init(...).set(...)`, `get`, `del`, `evict_expired`, `count`, `bytes`, `clear`) enforcing both entry-count and byte quotas, plus OS Condvar-backed `Singleflight` (`sf_new`, `sf_enter`, `sf_complete`, `sf_last_ok`, `sf_free`).
+
+## resilience
+
+Enterprise fault-tolerance primitives (`import resilience;`, namespace `resilience`):
+
+- `CircuitBreaker` FSM (`Closed` → `Open` → `HalfOpen`, fluent `configure`/`record_failure_at`/`record_success`/`allow_at`/`state_at`), overflow-safe jittered `backoff_delay_ms`, and Envoy/Finagle-style `RetryBudget` (`configure`/`deposit`/`try_retry`/`tokens`).
+
+## sync.lease
+
+Kleppmann fenced lease table (`import sync.lease;`, namespace `lease`):
+
+- `LeaseTable` (`init`, `acquire`, `renew`, `release`, `verify`, `reclaim_expired`, `active_count`) with strictly monotonic 64-bit fencing tokens, saturating overflow-safe expirations, bounded capacity, and stale-holder isolation.
+
+## sql
+
+Typed SQL parameters, injection-safe binding, connection pool & savepoints (`import sql;`, namespace `sql`):
+
+- Fluent `Params` (`null_val`/`int_val`/`float_val`/`bool_val`/`text_val`/`blob_val`), `quote_ident`/`quote_literal` & `$1`/`?` `bind_query`, bounded LIFO `ConnPool` (`init`/`acquire`/`release`/`discard`/`reclaim_idle`/`close`), and strict LIFO `TxState` (`begin`/`savepoint`/`rollback_to`/`release_savepoint`/`commit`/`rollback`).
+
+## http.pool
+
+Bounded HTTP/1.1 Keep-Alive connection pool (`import http.pool;`, namespace `http_pool`):
+
+- `pool_init`, LIFO `pool_acquire` with TTL expiry and non-blocking peer-EOF liveness probing, `pool_release` enforcing `max_per_host` & `max_total`, `pool_evict_expired`, and `pool_close_all`.
+
+## http.h2
+
+Pure-K RFC 9113 HTTP/2 & RFC 7541 HPACK (`import http.h2;`, namespace `http_h2`):
+
+- Binary frame codec, connection/stream flow-control FSM (with Rapid-Reset `CVE-2023-44487` defense), and HPACK static + bounded dynamic table + Huffman header compression.
+
+## http.cors
+
+Fetch-specification HTTP CORS policy & preflight evaluator (`import http.cors;`, namespace `cors`):
+
+- Fluent `CorsPolicy` with sticky error latch (`p.reset().origin(...).method(...).header(...).is_valid()`, rejects `*` + credentials), exact-origin & preflight `check`, and CRLF-safe `write_headers`.
+
+## http.signature
+
+HMAC-SHA256 webhook signing & RFC 9110 `WWW-Authenticate` (`import http.signature;`, namespace `http_signature`):
+
+- `sign_header` (`t=<unix>,v1=<hex>`), dual-secret `verify_rotating`, overflow-safe anti-replay `within_skew`, fluent `Verifier` (`with_active`/`with_previous`/`with_max_skew`/`verify`), and sticky-error `ChallengeBuilder`.
+
+## http.cache
+
+RFC 9110 ETag preconditions & RFC 9111 `Cache-Control` (`import http.cache;`, namespace `http_cache`):
+
+- `parse_etag`/`format_etag`, `strong_match`/`weak_match`, `match_if_match`/`match_if_none_match`, `parse_cache_control`, fluent `CacheControl` (`set_public`/`set_private`/`set_no_store`/`set_no_cache`/`set_max_age`/`set_s_maxage`/`set_swr`/`set_must_revalidate`/`set_immutable`), `format_header`, and shared/private `freshness_lifetime`.
+
+## net.grpc
+
+Pure-K gRPC wire framing & metadata codecs (`import net.grpc;`, namespace `grpc`):
+
+- 5-byte length-prefixed framing with optional gzip & `max_msg_bytes` cap, all 17 canonical gRPC status codes, overflow-safe `grpc-timeout`, and `grpc-message` percent-encoding.
+
+## crypto.rsa
+
+Pure-K RFC 8017 RSA-2048/3072/4096 verification (`import crypto.rsa;`, namespace `rsa`):
+
+- CIOS Montgomery modular exponentiation, `RSASSA-PKCS1-v1_5` SHA-256 verification, and `RSASSA-PSS` SHA-256 verification for TLS 1.3 and OIDC.
+
+## crypto.x509
+
+Pure-K RFC 5280 X.509 v3 & RFC 6125 hostname verification (`import crypto.x509;`, namespace `x509`):
+
+- DER/PEM parsing (`parse_der`/`parse_pem`), SAN extraction, `UTCTime`/`GeneralizedTime` `is_valid_at`, strict RFC 6125 `match_hostname`, and multi-algorithm issuer `verify_signature` (RSA-SHA256, ECDSA-P256-SHA256, Ed25519).
+
+## crypto.crl
+
+Pure-K RFC 5280 X.509 v2 CRL verification (`import crypto.crl;`, namespace `crl`):
+
+- `parse_der`/`parse_pem`, multi-algorithm CA signature verification, `is_fresh`, entry reason codes, and fail-closed `check_cert`.
+
+## crypto.pkcs8
+
+Pure-K RFC 5958 PKCS#8, RFC 5280 SPKI & RFC 2986 CSR (`import crypto.pkcs8;`, namespace `pkcs8`):
+
+- DER/PEM `PrivateKeyInfo` and `SubjectPublicKeyInfo` codecs for Ed25519 and P-256, plus fluent `CsrBuilder` (`.cn().org().san_dns()`) -> `sign_ed25519_der`/`pem` and `parse_and_verify_csr_der`/`pem` (byte-identical interop with OpenSSL).
+
+## encoding.jwk
+
+Pure-K RFC 7517 JWK/JWKS & zero-trust OIDC JWT verification (`import encoding.jwk;`, namespace `jwk`):
+
+- Parses RSA, EC (`P-256`), and OKP (`Ed25519`) key sets bounded by `max_keys`, selects by `kid`, and verifies `RS256`/`PS256`/`ES256`/`EdDSA` while blocking cross-family `kty` ↔ `alg` key-confusion attacks.
+
+## encoding.multipart
+
+Pure-K RFC 7578 `multipart/form-data` codec (`import encoding.multipart;`, namespace `multipart`):
+
+- Fluent sticky-error `Writer` (`w.init(b).field(k, v).file(k, fnm, ct, data).finish().ok()`) and strict bounded form parser.

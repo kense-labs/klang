@@ -1142,7 +1142,7 @@ fn main() {
 ```klang
 fn main() {
     let age = 18;
-    age = 19;
+    age = 19;  // error
 }
 ```
 
@@ -1375,17 +1375,54 @@ fn main() {
 - **与 C 语言双向无缝互通（`extern fn` 与 `export fn`）**：用 `extern fn` 可以直接调用现成的 C 语言系统库；反过来用 `export fn` 配合 `k --standalone --header app.h -o app.c app.k` 还能把你写的 K 函数生成标准 C 头文件与源码，嵌入任何 C/C++ 宿主工程中（详见 [命令行工具指南](command_line.md#8-writing-the-c-yourself) 与 [语言参考手册](reference.md#export-fn)）。
 - **多平台输出（原生机器码 + WebAssembly）**：同一份 K 代码既能生成极致速度的本机程序，也能用 `k build --target wasm32-wasip1` 编译成 `.wasm` 模块在沙箱或网页运行时中执行。
 
+### 12.4 现代工程实战：结构化异步、资源清理、链式 API 与 KStudio
+
+掌握核心语法后，现代 K 开发中最常用的四项工程特性可以让你用极简代码写出生产级服务：
+
+1. **确定性清理与错误回滚（`defer` / `errdefer`）**：`defer` 在任意退出路径执行；`errdefer` 仅在异常展开路径（`return ... from` 或 `exception::throw`）执行。
+2. **UFCS 链式风格（`-> Self&`）**：无需类或继承，返回自身引用的自由函数即可写出流畅的链式构造器（如 `cc.set_public().set_max_age(60)`、`cb.configure(...).record_success()`）。
+3. **结构化并发（`async fn` / `await` / `task_scope`）**：在词法作用域内并发执行异步任务，退出前保证所有子任务收敛，无孤儿任务泄漏：
+
+```klang
+import std;
+import http.cache;
+
+async fn square_async(x: i64) -> i64 {
+    await yield_now();
+    return x * x;
+}
+
+fn main() {
+    var r0: i64 = 0;
+    var r1: i64 = 0;
+    task_scope(square_async(4), square_async(9)) { sc =>
+        r0 = sc.join(0);
+        r1 = sc.join(1);
+    }
+    assert(r0 == 16 && r1 == 81);
+
+    var cc = http_cache::CacheControl { .. };
+    let _ = cc.set_public().set_max_age(60).set_immutable();
+    var hdr: u8[>..] = [];
+    cc.format_header(hdr);
+    assert(hdr[..] == "public, max-age=60, immutable");
+}
+```
+
+4. **完整工程工具链与 KStudio IDE**：使用 `k new myapp` 创建带 `k.kcl` 项目清单的工程，用 `k test`、`k format --check .`、`k task` 与 `k doctor` 管理构建与测试；桌面开发推荐使用内置 `.k`/`.kcl` 支持与 `k lsp`/`k dap` 的 **[KStudio IDE](https://github.com/kense-labs/kstudio/releases/latest)**。
+
 <div id="20-where-to-go-next"></div>
 
-### 12.4 你的下一步学习路线
+### 12.5 你的下一步学习路线
 
 入门通关之后，不需要死记硬背整本语法书，按你的兴趣挑选下一站即可：
 
 | 你接下来想做什么 | 推荐打开的文档 |
 | --- | --- |
-| **看真实好玩的完整代码**（小游戏、JSON 解析器、词频统计等 31 个例子） | [31 个精选实战示例](samples.md) |
-| **查自带了哪些现成模块**（JSON、CSV、正则、网络、2D/3D 图形、音频、物理引擎） | [K 标准库指南](stdlib.md) |
+| **直接上手生产级后端 / CLI / 安全实战配方**（全部自动编译验证） | [K 语言生产实战手册（Cookbook）](cookbook.md) |
+| **看完整可运行程序**（语言基础、算法、HTTP/CLI/SQL/PKI 实战、小游戏共 35 个示例） | [35 个精选实战示例](samples.md) |
+| **查全部 143 个零外部依赖纯 K 标准库模块**（HTTP/TLS 1.3/gRPC/SQL/密码学/PKI/追踪/容错等） | [K 标准库指南](stdlib.md) |
 | **遇到某个语法想查完整规则与细节** | [K 语言参考手册](reference.md) |
 | **看图理解内存字节是怎么排布的、速度从哪来** | [K, Byte by Byte（图解内存字节布局）](../html/K,%20Byte%20by%20Byte%20(zh).html) · [18 张 Kense OS 架构图解](diagrams.md) |
 | **从 C++ 或 Rust 转过来，想看常见写法对照表** | [C++ 与 Rust 开发者迁移指南](cpp_rust_guide.md) |
-| **配置 VS Code 代码高亮与智能提示插件** | [VS Code 扩展指南](vscode.md) · [命令行工具 `k`](command_line.md) |
+| **安装 KStudio IDE 或配置 VS Code / Neovim / Helix / Emacs** | [编辑器与 LSP 指南](editors.md) · [VS Code 扩展指南](vscode.md) · [命令行工具 `k`](command_line.md) |

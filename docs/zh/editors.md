@@ -1,7 +1,21 @@
 <a id="k-in-other-editors"></a>
-# 在其他编辑器中使用 K
+# 编辑器、KStudio IDE 与 LSP 集成
 
-编译器本身就是自己的语言服务器：`k lsp` 通过 stdin 和 stdout 使用 Language Server Protocol（语言服务器协议），因此任何带有 LSP 客户端的编辑器都可以使用它。VS Code 提供了一个[扩展](vscode.md)会自动为你启动该服务。对于 Neovim、Helix 和 Emacs，只需如下配置即可。
+K 编译器内置语言服务器（`k lsp`）与调试适配器（`k dap`），可在桌面 IDE 与主流终端编辑器中开箱使用。
+
+<a id="kstudio-ide"></a>
+## KStudio IDE（推荐）
+
+**[KStudio](https://github.com/kense-labs/kstudio)** 是基于 Rust 与 GPUI 打造的原生高性能桌面 IDE，专为 **K 语言（`.k`）** 与 **KCL（`.kcl`）** 开发设计（零遥测，MIT 开源协议）：
+
+- **下载安装**：前往 **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)** 下载经 Apple Developer ID 签名与公证的 macOS Apple Silicon 离线安装器（`KStudio-Installer-<version>-darwin-arm64.dmg`），安装后自动检测更新并经 SHA-256 与签名校验原地升级。
+- **开箱即用的 K 与 KCL 支持**：内置 `.k` 与 `.kcl` 语法高亮、代码片段、`k.kcl` 实时诊断/补全/悬停文档/格式化/大纲；将 `k` 加入 `PATH`（或配置 `klang.compilerPath`）后自动拉起 `k lsp` 与 `k dap`，并提供 **K: Check Program**、**K: Run with JIT** 与 **K: Build Executable** 命令。
+- **熟悉的工作台**：预装 IntelliJ IDEA 快捷键方案、基于 `libghostty-vt` 的 GPU 终端、兼容 Open VSX 扩展生态及 13 种离线显示语言（含简体中文）。
+
+<a id="other-editors"></a>
+## VS Code、Neovim、Helix 与 Emacs
+
+VS Code 提供了官方[扩展](vscode.md)会自动为你启动 `k lsp`。对于 Neovim、Helix 和 Emacs，只需如下配置即可。
 
 以下所有配置片段都假定编译器位于 `PATH` 中并直接启动 `k lsp`；如果不在 `PATH` 中，请将 `k` 替换为可执行文件的完整路径。语言服务器查找标准库的方式与 `k check` 相同（`K_STDLIB`，或可执行文件附近的 `stdlib/` 目录）。对于不在源码检出目录中的编译器，请在命令中加上 `--stdlib` 及对应目录：`k lsp --stdlib /path/to/klang/stdlib`。
 

@@ -123,6 +123,8 @@ TOPNAV_ITEMS = [
      set()),
     ("Tutorial", "教程", "docs/tutorial.html", "docs/zh/tutorial.html",
      {"docs/tutorial.html", "docs/zh/tutorial.html", "docs/zh/quickstart.html",
+      "docs/cookbook.html", "docs/zh/cookbook.html",
+      "docs/effective_k.html", "docs/zh/effective_k.html",
       "docs/stdlib.html", "docs/zh/stdlib.html",
       "docs/K for C++ and Rust Programmers Translating Common Patterns.html", "docs/zh/cpp_rust_guide.html"}),
     ("Reference", "语言参考", "docs/reference.html", "docs/zh/reference.html",
@@ -160,13 +162,15 @@ def label_pair(en_url, page_titles):
         "docs/architecture.html": ("K Architecture", "K 语言架构设计"),
         "docs/roadmap.html": ("Roadmap", "发展路线图"),
         "docs/tutorial.html": ("Tutorial", "零基础入门教程"),
+        "docs/cookbook.html": ("Production Cookbook", "生产实战手册"),
+        "docs/effective_k.html": ("Effective K", "惯用 K 最佳实践"),
         "docs/reference.html": ("Language Reference", "语言参考手册"),
         "docs/k_spec.html": ("Specification", "形式化语言规范"),
         "docs/stdlib.html": ("Standard Library", "标准库指南"),
         "docs/K for C++ and Rust Programmers Translating Common Patterns.html": ("C++ & Rust Guide", "C++ 与 Rust 迁移指南"),
         "docs/command_line.html": ("Command Line (k)", "命令行工具 (k)"),
         "docs/packages.html": ("Packages & Builds", "包管理与多目标构建"),
-        "docs/editors.html": ("Editors & LSP", "编辑器与 LSP"),
+        "docs/editors.html": ("Editors & KStudio IDE", "编辑器与 KStudio IDE"),
         "vscode/index.html": ("VS Code Extension", "VS Code 扩展"),
         "docs/implementation.html": ("Compiler Implementation", "编译器实现笔记"),
         "docs/testing.html": ("Testing", "测试套件指南"),
@@ -182,7 +186,7 @@ def label_pair(en_url, page_titles):
         "bench/pool_workloads.html": ("Pool Workloads", "存储池基准负载"),
         "bench/slice_pool.html": ("Slice Pool", "Slice Pool 设计"),
         "bench/slot_pool.html": ("Slot Pool", "Slot Pool 设计"),
-        "samples/index.html": ("Samples Index", "31 个实战示例"),
+        "samples/index.html": ("Samples Index (35)", "35 个实战示例"),
         "LICENSE.html": ("MIT License", "MIT 开源协议"),
     }
     if en_url in custom:
@@ -212,6 +216,8 @@ def build_sidebar_groups():
     ]
     language_order = [
         "docs/tutorial.html",
+        "docs/cookbook.html",
+        "docs/effective_k.html",
         "docs/reference.html",
         "docs/k_spec.html",
         "docs/stdlib.html",
@@ -276,7 +282,7 @@ def build_sidebar_groups():
     sample_items = []
     if "samples/index.html" in built_urls:
         zh_s = EN_TO_ZH.get("samples/index.html", "samples/index.html")
-        sample_items.append(("samples/index.html", zh_s, "Samples Index", "31 个实战示例", False))
+        sample_items.append(("samples/index.html", zh_s, "Samples Index", "35 个实战示例", False))
     for s in SOURCES:
         u = s + ".html"
         t = "MIT License" if s == "LICENSE" else os.path.basename(s)

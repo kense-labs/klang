@@ -1,0 +1,423 @@
+# K Production Cookbook
+
+Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**143 modules**, zero external C/C++ dependencies).
+
+Every `klang` example on this page is automatically compiled and executed against the K compiler (`python3 scripts/check_doc_examples.py docs/cookbook.md --run --exe build/k`).
+
+- New to K? Start with the [Tutorial](tutorial.md).
+- Looking up syntax or rules? See the [Language Reference](reference.md) and [Specification](k_spec.md).
+- Need full API listings? See the [Standard Library Guide](stdlib.md).
+
+---
+
+## 1. HTTP/1.1 Server with Fluent Responses, Routing, CORS, Caching & Graceful Shutdown
+
+Combine `http.server`, `http.router`, `http.cors`, `http.cache`, and `sync::CancelToken` for a zero-dependency HTTP server with request-smuggling protection and clean shutdown:
+
+```klang
+import std;
+import http.server;
+import http.router;
+import http.cors;
+import http.cache;
+import net;
+import sync;
+
+fn main() {
+    // 1. Configure CORS policy and Cache-Control header using fluent UFCS chaining
+    var cors = cors::CorsPolicy { .. };
+    let _ = cors.reset()
+        .origin("https://app.kense.io")
+        .method("GET")
+        .header("Authorization")
+        .max_age(600);
+    assert(cors.is_valid());
+
+    var cc = http_cache::CacheControl { .. };
+    let _ = cc.set_public().set_max_age(60).set_s_maxage(300).set_swr(30);
+    var cc_hdr: u8[>..] = [];
+    cc.format_header(cc_hdr);
+
+    // 2. Register routes with typed path parameters
+    var r = router::Router { .. };
+    router::add(r, "GET", "/v1/items/:id", 1);
+
+    // 3. Start loopback listener and serve one connection cleanly
+    let lst = net::listen_tcp("127.0.0.1", 0);
+    assert(lst > 0);
+    defer net::close(lst);
+    let port = net::local_port(lst);
+
+    let cli = net::connect_tcp("127.0.0.1", port, 2000);
+    assert(cli > 0);
+    defer net::close(cli);
+    assert(net::write_all(cli, "GET /v1/items/42 HTTP/1.1\r\nHost: localhost\r\nOrigin: https://app.kense.io\r\nConnection: close\r\n\r\n"));
+
+    var stop = sync::cancel_token_new();
+    defer sync::cancel_token_release(stop);
+    let cfg = http_server::ServerConfig { max_conns: 1, accept_poll_ms: 20, .. };
+    var stats = http_server::ServerStats { .. };
+
+    assert(http_server::serve_listener(lst, stop, cfg, stats) { req, resp =>
+        var params = router::Params { .. };
+        var allow: u8[>..] = [];
+        let status, hid = router::dispatch(r, req.method[..], req.path[..], params, allow);
+        if status == 200 && hid == 1 {
+            var item_id: u8[>..] = [];
+            let _ = router::param_get(params, "id", item_id);
+            var body: u8[>..] = [];
+            format(body, "{\"id\":\"", item_id[..], "\"}");
+            let _ = resp.set_status(200)
+                .header("Cache-Control", cc_hdr[..])
+                .header("Access-Control-Allow-Origin", "https://app.kense.io")
+                .json(200, body[..]);
+        } else {
+            let _ = resp.text(404, "not found");
+        }
+    });
+    assert(stats.accepted == 1 && stats.requests == 1);
+
+    var raw: u8[>..] = [];
+    loop {
+        let n = net::read(cli, raw, 4096);
+        if n <= 0 { break; }
+    }
+    assert(http_server::contains_ci(raw[..], "{\"id\":\"42\"}"));
+    assert(http_server::contains_ci(raw[..], "max-age=60, s-maxage=300"));
+    print("http_recipe ok");
+}
+```
+
+### Pure-K Async RFC 8446 TLS 1.3 HTTPS Framing
+
+For zero-OpenSSL HTTPS across macOS, Linux, and Windows, pair `tls::server_handshake_async` with `http_server::tls13_read_frame` and `http_server::tls13_write_wire` inside `task_scope`. See [samples/33_http_api_server.k](../samples/33_http_api_server.k) for the full HTTP/1.1 API sample and `test/stdlib/stdlib_ga_m10.k` in the repository for the complete loopback TLS 1.3 server and client.
+
+---
+
+## 2. Structured Concurrency, Cascading Context & OTLP Tracing
+
+Propagate deadlines, cancellation, W3C `traceparent`/`tracestate`, and OpenTelemetry spans across structured `task_scope` tasks without leaking background work:
+
+```klang
+import std;
+import context;
+import trace;
+
+async fn compute_part(x: i64) -> i64 {
+    await yield_now();
+    return x * x;
+}
+
+fn main() {
+    // 1. Run concurrent tasks in a structured scope (all tasks finish before scope exits)
+    var a: i64 = 0;
+    var b: i64 = 0;
+    task_scope(compute_part(6), compute_part(7)) { sc =>
+        a = sc.join(0);
+        b = sc.join(1);
+    }
+    assert(a == 36 && b == 49);
+
+    // 2. Cascading Context cancellation + W3C traceparent / tracestate
+    var root = context::Context { .. };
+    context::background(root);
+    defer context::free_ctx(root);
+
+    var child = context::Context { .. };
+    context::with_timeout(root, 5000, child);
+    defer context::free_ctx(child);
+    let rem_ms, has_dl = context::remaining_ms(child);
+    assert(has_dl && rem_ms > 0 && !context::is_done(child));
+
+    let tc, ok_tc = context::new_root_trace(true);
+    assert(ok_tc);
+    var ts = trace::TraceState { .. };
+    let _ = ts.set("kense", "prod").set("tenant1@edge", "eu-west");
+    var ts_hdr: u8[>..] = [];
+    assert(ts.format_header(ts_hdr));
+
+    // 3. Record spans and export OTLP/JSON
+    var sp = trace::Span { .. };
+    let _ = sp.start_span(tc, "order.checkout", 1000)
+        .attr_str("http.method", "POST")
+        .attr_i64("items.count", 2)
+        .attr_bool("cache.hit", false)
+        .set_status(trace::SPAN_STATUS_OK, "ok")
+        .end_span(2400);
+    assert(sp.duration_ns() == 1400);
+
+    var batch = trace::SpanBatch { .. };
+    let _ = batch.batch_init(16);
+    assert(batch.record(sp));
+    var otlp: u8[>..] = [];
+    batch.export_otlp_json("checkout-svc", otlp);
+    assert(find(otlp[..], "\"resourceSpans\"") >= 0);
+    print("trace_recipe ok");
+}
+```
+
+---
+
+## 3. Fault Tolerance, Bounded Caching & Distributed Fenced Leases
+
+Protect downstream dependencies with `resilience` (`CircuitBreaker`, `RetryBudget`, jittered backoff), coalesce thundering herds with `cache` (`TtlCache` + `Singleflight`), and guard distributed writes with Kleppmann fencing tokens (`sync.lease`):
+
+```klang
+import std;
+import resilience;
+import cache;
+import sync.lease;
+
+fn main() {
+    // 1. CircuitBreaker + RetryBudget + overflow-safe exponential backoff
+    var cb = resilience::CircuitBreaker { .. };
+    let _ = cb.configure(2, 5000, 1)
+        .record_failure_at(1000 * 1000000)
+        .record_failure_at(1010 * 1000000);
+    assert(cb.state_at(2000 * 1000000) == resilience::CB_OPEN);
+    assert(!cb.allow_at(2000 * 1000000));
+    assert(cb.allow_at(6500 * 1000000)); // Half-Open probe after 5000ms cooldown
+    let _ = cb.record_success();
+    assert(cb.state() == resilience::CB_CLOSED);
+
+    let delay = resilience::backoff_delay_ms(100, 5000, 3, 0);
+    assert(delay == 800);
+
+    // 2. Bounded TTL/LRU cache
+    var c = cache::TtlCache { .. };
+    let _ = c.init(64, 65536).set("user:42", "alice", 60000);
+    var hit: u8[>..] = [];
+    assert(c.get("user:42", hit) && hit[..] == "alice");
+
+    // 3. Kleppmann fenced lease prevents stale holders from overwriting or releasing
+    var leases = lease::LeaseTable { .. };
+    let _ = leases.init(16);
+    let tok1 = leases.acquire("shard-0", "worker-a", 1000, 100);
+    assert(tok1 > 0 && leases.verify("shard-0", "worker-a", tok1, 500));
+
+    // After lease expires at t=1100, worker-b takes over with strictly higher fencing token
+    let tok2 = leases.acquire("shard-0", "worker-b", 1000, 1100);
+    assert(tok2 > tok1);
+    assert(!leases.verify("shard-0", "worker-a", tok1, 1200));
+    assert(!leases.release("shard-0", "worker-a", tok1)); // stale release blocked
+    assert(leases.release("shard-0", "worker-b", tok2));
+    print("resilience_recipe ok");
+}
+```
+
+---
+
+## 4. SQL Parameters, Injection-Safe Binding, Connection Pool & Savepoints
+
+Use `sql` for typed parameter binding (`$1..$N` and `?`), LIFO connection pooling with idle reclamation, and strict LIFO nested savepoint tracking:
+
+```klang
+import std;
+import sql;
+
+fn main() {
+    // 1. Fluent typed parameters & injection-safe query binding
+    var params = sql::Params { .. };
+    let _ = params.int_val(42).text_val("O'Brien'; DROP TABLE users;--").bool_val(true);
+
+    var rendered: u8[>..] = [];
+    assert(sql::bind_query("SELECT id, name FROM users WHERE id = $1 AND name = $2 AND active = $3", params, rendered));
+    assert(rendered[..] == "SELECT id, name FROM users WHERE id = 42 AND name = 'O''Brien''; DROP TABLE users;--' AND active = TRUE");
+
+    // 2. Bounded LIFO connection pool
+    var pool = sql::ConnPool { .. };
+    let _ = pool.init(4, 2, 30000);
+    let c1 = pool.acquire(1000);
+    assert(c1 > 0 && pool.in_use_count() == 1);
+    assert(pool.release(c1, 1500) && pool.idle_count() == 1);
+    assert(pool.acquire(2000) == c1); // LIFO reuse
+    assert(pool.release(c1, 2500));
+    pool.close();
+
+    // 3. Strict LIFO transaction & savepoint state machine
+    var tx = sql::TxState { .. };
+    assert(tx.begin() && tx.savepoint("sp_order") && tx.savepoint("sp_item"));
+    assert(tx.rollback_to("sp_order") && tx.depth() == 1);
+    assert(tx.commit() && tx.status() == sql::TX_COMMITTED);
+    assert(!tx.savepoint("late")); // immutable once committed
+    print("sql_recipe ok");
+}
+```
+
+---
+
+## 5. Pure-K PKI (PKCS#8 / SPKI / RFC 2986 CSR) & Webhook HMAC Rotation
+
+Generate standard OpenSSL-compatible Ed25519 keys and CSRs (`crypto.pkcs8`) and verify rotating HMAC-SHA256 webhook signatures with anti-replay skew checks (`http.signature`):
+
+```klang
+import std;
+import crypto.ed25519;
+import crypto.pkcs8;
+import http.signature;
+
+fn main() {
+    // 1. Ed25519 PKCS#8 private key + RFC 2986 CSR builder & self-signature verification
+    var seed: u8[32] = [0; 32];
+    for i in 32 { seed[i] = (i + 1) as! u8; }
+
+    var priv_pem: u8[>..] = [];
+    assert(pkcs8::encode_ed25519_private_pem(seed[..], priv_pem));
+    var kind: i32 = 0;
+    var raw_seed: u8[>..] = [];
+    assert(pkcs8::parse_private_pem(priv_pem[..], kind, raw_seed) && raw_seed[..] == seed[..]);
+
+    var builder = pkcs8::CsrBuilder { .. };
+    let _ = builder.cn("api.kense.io").org("Kense Labs").san_dns("api.kense.io");
+    var csr_pem: u8[>..] = [];
+    assert(builder.sign_ed25519_pem(seed[..], csr_pem));
+
+    var csr = pkcs8::ParsedCsr { .. };
+    assert(pkcs8::parse_and_verify_csr_pem(csr_pem[..], csr));
+    assert(csr.cn[..] == "api.kense.io" && csr.san_count() == 1);
+
+    // 2. Dual-secret zero-downtime webhook HMAC-SHA256 verification
+    let payload = "{\"event\":\"invoice.paid\"}";
+    var sig_hdr: u8[>..] = [];
+    assert(http_signature::sign_header("old_secret", 1700000100, payload, sig_hdr));
+
+    var verifier = http_signature::Verifier { .. };
+    let _ = verifier.with_active("new_secret")
+        .with_previous("old_secret")
+        .with_max_skew(300);
+    assert(verifier.verify(sig_hdr[..], payload, 1700000150) == http_signature::VERIFY_OK);
+    assert(verifier.verify(sig_hdr[..], payload, 1700001000) == http_signature::VERIFY_SKEW_EXCEEDED);
+    print("security_recipe ok");
+}
+```
+
+---
+
+## 6. Zero-Cost Functional Combinators, Streaming JSON & Atomic JSON Patch
+
+Process slices with zero heap allocations (`functional`), stream arbitrarily large JSON in O(1) memory (`json.stream`), and apply atomic RFC 6902 patches (`json.patch`):
+
+```klang
+import std;
+import functional;
+import json.stream;
+import json.patch;
+
+fn main() {
+    // 1. Monomorphized zero-allocation slice pipelines
+    let nums: i64[6] = [1, 2, 3, 4, 5, 6];
+    let sum = functional::fold(nums[..], 0) { acc, x => acc + x };
+    assert(sum == 21);
+
+    var evens: i64[>..] = [];
+    var odds: i64[>..] = [];
+    functional::partition_into(nums[..], evens, odds) { x => x % 2 == 0 };
+    assert(evens.len == 3 && odds.len == 3);
+
+    // 2. O(1)-memory pull JSON tokenizer
+    let doc = "{\"service\":\"gateway\",\"replicas\":3}";
+    var rdr = json_stream::reader_new();
+    var tokens: i64 = 0;
+    loop {
+        let tok = json_stream::next_token(rdr, doc);
+        if tok.kind == json_stream::TOK_EOF { break; }
+        assert(tok.kind != json_stream::TOK_ERROR);
+        tokens += 1;
+    }
+    assert(tokens == 6);
+
+    // 3. Atomic RFC 6902 JSON Patch (all-or-nothing)
+    let ops = "[{\"op\":\"replace\",\"path\":\"/replicas\",\"value\":5},{\"op\":\"add\",\"path\":\"/canary\",\"value\":true}]";
+    var patched: u8[>..] = [];
+    assert(json_patch::apply_patch(doc, ops, patched, 32));
+    assert(find(patched[..], "\"replicas\":5") >= 0 && find(patched[..], "\"canary\":true") >= 0);
+    print("data_recipe ok");
+}
+```
+
+---
+
+## 7. CLI Parsing, Structured Errors, Resource Cleanup & Unit Tests
+
+Build ergonomic CLIs with `cli`, structured error chains with `errors`, deterministic cleanup via `defer` / `errdefer`, and built-in test suites with `testing`:
+
+```klang
+import std;
+import cli;
+import errors;
+import testing;
+
+fn open_resource(fail_midway: bool, cleaned: bool&) -> bool {
+    errdefer { cleaned = true; }
+    if fail_midway { return false from open_resource; }
+    return true;
+}
+
+fn main() {
+    // 1. CLI flag parsing
+    var spec = cli::Spec { .. };
+    let f_port = cli::add_i64(spec, "port", 'p', 3000, "listen port");
+    let f_verb = cli::add_bool(spec, "verbose", 'v', false, "enable verbose logs");
+    var args = cli::Args { .. };
+    cli::args_push(args, "--port=8080");
+    cli::args_push(args, "-v");
+    cli::args_push(args, "serve");
+    var parsed = cli::Parsed { .. };
+    assert(cli::parse(spec, args, parsed));
+    assert(cli::get_i64(parsed, f_port) == 8080 && cli::get_bool(parsed, f_verb));
+    assert(cli::pos_count(parsed) == 1 && cli::pos_at(parsed, 0) == "serve");
+
+    // 2. Structured Error chain with HTTP/gRPC status mapping
+    var err = errors::Error { .. };
+    let _ = err.set(errors::DEADLINE, "postgres.query", "deadline exceeded")
+        .wrap("order.create", "could not persist order");
+    assert(err.has_code(errors::DEADLINE) && err.retryable() && err.http_code() == 504);
+
+    // 3. errdefer runs only on error-unwind (`return ... from` or `exception::throw`)
+    var cleaned = false;
+    assert(!open_resource(true, cleaned) && cleaned);
+    var ok_cleaned = false;
+    assert(open_resource(false, ok_cleaned) && !ok_cleaned);
+
+    // 4. Built-in testing Suite
+    var suite = testing::Suite { .. };
+    assert(testing::expect_eq_i64(suite, err.http_code(), 504, "http timeout maps to 504"));
+    assert(suite.failed == 0 && suite.passed == 1);
+    print("cli_recipe ok");
+}
+```
+
+---
+
+## 8. Project Workflow (`k.kcl`), Offline Builds & KStudio IDE
+
+Scaffold a project, lock dependencies, run declarative tasks, check formatting, and develop in **[KStudio](https://github.com/kense-labs/kstudio)**:
+
+```sh
+# 1. Create a new project with a k.kcl manifest
+k new order-service && cd order-service
+
+# 2. Add a Git dependency and lock its SHA-256 digest
+k add kense-labs/k-io-buffer && k lock
+
+# 3. Vendor dependencies for air-gapped CI builds
+k vendor && k build --locked --offline
+
+# 4. Run tests, format check, and environment diagnostics
+k test && k format --check . && k doctor
+```
+
+Example `k.kcl` manifest:
+
+```kcl
+package "order-service" {
+    version = "0.1.0"
+    entry = "src/main.k"
+}
+
+task "ci" {
+    run = "k format --check . && k test && k build -O2"
+}
+```
+
+For desktop development with built-in `.k` and `.kcl` highlighting, diagnostics, `k lsp`, and `k dap`, install **[KStudio](https://github.com/kense-labs/kstudio/releases/latest)** or see [Editors & LSP](editors.md).

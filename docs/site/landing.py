@@ -58,7 +58,7 @@ def render_landing(root, zh):
          _t(zh, "循序渐进掌握数据栈、数组族、受检引用与并发模型。", "Step-by-step guide to data stacks, arrays, checked references, and concurrency.")),
         (_t(zh, "语言参考手册", "Language Reference"), ref_href,
          _t(zh, "查阅值域索引类型、生命周期规则、checkfree 契约与 C ABI。", "Specification for domain indices, lifetime roots, checkfree, and C ABI.")),
-        (_t(zh, "31 个可运行示例", "31 Runnable Samples"), samples_href,
+        (_t(zh, "35 个可运行示例", "35 Runnable Samples"), samples_href,
          _t(zh, "可直接通过 k run 或 k build 编译执行的真实系统与算法例程。", "Real systems, algorithm, and concurrency programs ready for k run.")),
     ]
     gateway_html = "".join(
@@ -359,6 +359,8 @@ def render_landing_footer(root, zh, source_rel):
     kui_home = "https://kense-labs.github.io/kui/" if zh else "https://kense-labs.github.io/en/kui/"
     docs_home = "https://kense-labs.github.io/docs/klang/" if zh else "https://kense-labs.github.io/en/docs/klang/"
     tut = f"{root}docs/zh/tutorial.html" if zh else f"{root}docs/tutorial.html"
+    cookbook = f"{root}docs/zh/cookbook.html" if zh else f"{root}docs/cookbook.html"
+    effective = f"{root}docs/zh/effective_k.html" if zh else f"{root}docs/effective_k.html"
     ref = f"{root}docs/zh/reference.html" if zh else f"{root}docs/reference.html"
     bench = f"{root}docs/zh/bench/summary.html" if zh else f"{root}bench/summary.html"
     samples = f"{root}docs/zh/samples.html" if zh else f"{root}samples/index.html"
@@ -384,13 +386,15 @@ def render_landing_footer(root, zh, source_rel):
         <ul>
           <li><a href="{docs_home}">{_t(zh, "K 语言官方文档", "Official K Docs")}</a></li>
           <li><a href="{tut}">{_t(zh, "语言教程", "Tutorial")}</a></li>
+          <li><a href="{cookbook}">{_t(zh, "生产实战手册", "Production Cookbook")}</a></li>
+          <li><a href="{effective}">{_t(zh, "惯用 K 最佳实践", "Effective K")}</a></li>
           <li><a href="{ref}">{_t(zh, "语言参考手册", "Language Reference")}</a></li>
         </ul>
       </div>
       <div class="k-footer-col">
         <h3>{_t(zh, "实践与基准", "Samples & Data")}</h3>
         <ul>
-          <li><a href="{samples}">{_t(zh, "31 个实战示例", "31 Code Samples")}</a></li>
+          <li><a href="{samples}">{_t(zh, "35 个实战示例", "35 Code Samples")}</a></li>
           <li><a href="{bench}">{_t(zh, "16 项性能基准", "Benchmark Suite")}</a></li>
           <li><a href="https://github.com/kense-labs/klang">GitHub · kense-labs/klang</a></li>
         </ul>
@@ -399,6 +403,7 @@ def render_landing_footer(root, zh, source_rel):
         <h3>{_t(zh, "Kense 生态", "Kense Ecosystem")}</h3>
         <ul>
           <li><a href="{kense_home}">{_t(zh, "Kense 官网", "Kense Home")}</a></li>
+          <li><a href="https://github.com/kense-labs/kstudio">{_t(zh, "KStudio 桌面 IDE", "KStudio Desktop IDE")}</a></li>
           <li><a href="{kui_home}">{_t(zh, "KUI 组件库", "KUI Components")}</a></li>
           <li><a href="https://kense-labs.github.io/docs/">{_t(zh, "全部产品文档", "All Product Docs")}</a></li>
         </ul>

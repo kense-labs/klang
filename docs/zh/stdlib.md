@@ -38,7 +38,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下包含三十一个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`term`、`time`、`net`、`spsc`、`mpmc`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`hex`、`crypto`、`tls`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
+标准库在 `stdlib/` 下内置 **143 个零外部依赖的纯 K 模块**（以及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -2580,3 +2580,95 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 * 双向剪贴板操作，即粘贴系统剪贴板中的文本，并将输入框复制的内容写入系统剪贴板。
 
 `render` 和 `input_from_gfx` 均以屏幕像素为单位工作，因此在高像素密度显示器上，ui 占用的像素数量与其他显示器相同，看起来会偏小，直到程序设置了缩放比例为止。
+
+---
+
+<a id="enterprise-pure-k-modules"></a>
+## 企业级纯 K 标准库扩展全览（全部 143 个模块）
+
+除上文详述的核心 31 个基础与多媒体模块外，`stdlib/` 还内置了以下 **112 个 100% 纯 K 零依赖企业级模块**（按领域分类，完整实战用法见 [生产实战手册（Cookbook）](cookbook.md)）：
+
+### 1. 基础 I/O、函数式、系统与测试
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `functional` | `functional` | 零堆分配单态化切片组合子：`all`/`any`/`none`/`count`/`find_index`/`find_last_index`/`fold`/`each_indexed`/`zip_each`/`chunk_each`/`filter_into`/`map_into`/`partition_into` |
+| `io` | `io` | `BytesReader`、`LimitReader`、`BufWriter`、防 DoS `LineScanner`、`RingPipe`、`TeeReader`、`copy_file_chunked` |
+| `fmt` | `fmt` | 占位符模板格式化 `format`、`parse_i64_base`/`parse_u64_base`、精确 19 位 IEEE-754 `parse_f64`、`format_bytes_human` |
+| `fs` | `fs` | 符号链接安全递归遍历 `walk_dir`、`glob_walk`、`dir_size_bytes`、`copy_tree`、`find_up`、CSPRNG `temp_file` |
+| `path` | `path` | 跨平台词法 `clean`/`join`/`dir`/`base`/`stem`/`ext`/`relative`、防目录穿越 `safe_join`、`match_glob` |
+| `sys` | `sys` | 只读宿主探测：`uname_release`、`cpu_count`/`cpu_brand`、`mem_total_bytes`/`mem_available_bytes`、`disk_stats`、`host_uuid`、`apple_gpu_wired_limit_mb` |
+| `rand` | `rand` | `Xoshiro256**` + `SplitMix64` + OS CSPRNG 种子、无偏 `range_i64`、正态/指数/伯努利分布、`shuffle_i64`、`weighted_index`、`sample_k` |
+| `testing` | `testing` | 结构化测试套件 `Suite`（`expect`/`expect_eq_*`/`format_summary`）与微基准分位数统计 `BenchResult`（P50/P95/P99/吞吐） |
+| `cli` | `cli` | POSIX/GNU 命令行解析（`Spec`/`Args`/`Parsed`、`--flag=val`、短选项簇、自动 `format_help`） |
+| `log` | `log` | 结构化日志（logfmt 与 NDJSON、RFC 3339 UTC 时间戳、级别过滤、线程安全 stderr 输出） |
+| `metrics` | `metrics` | 线程安全 `Counter`、`Gauge`、`Histogram` 与 Prometheus 文本导出 |
+| `errors` | `errors` | 结构化错误链 `Error`（UFCS `set`/`wrap`/`has_code`/`http_code`/`grpc_code`/`retryable`/`write_chain`） |
+
+### 2. 并发、上下文、容错、缓存、SQL 与分布式协调
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `sync` | `sync` | 原子类型 `AtomicI64`/`AtomicBool`、`Mutex`、OS `Condvar`、零延迟 `Once`/`WaitGroup`/`Semaphore`/写者公平 `RwLock`、可唤醒 `CancelToken` |
+| `sync.lease` | `lease` | Kleppmann 围栏令牌租约表 `LeaseTable`（严格单调 64 位 fencing token、防溢出饱和过期时间、陈旧持有者隔离） |
+| `context` | `context` | 级联取消树 `Context`（`background`/`with_cancel`/`with_deadline`/`with_timeout`/`with_value`）与 W3C `traceparent` |
+| `trace` | `trace` | W3C Trace Context Level 2 `tracestate`（32 项移至队首与淘汰）、OpenTelemetry `Span` 链式构造与 `SpanBatch` OTLP/JSON 导出 |
+| `cache` | `cache` | 有界条目与字节配额 `TtlCache`（UFCS `init`/`set`/`get`/`del`/`evict_expired`）与 Condvar `Singleflight` 防缓存击穿 |
+| `resilience` | `resilience` | 熔断器 `CircuitBreaker`（Closed/Open/HalfOpen）、防溢出抖动指数退避 `backoff_delay_ms` 与 `RetryBudget` |
+| `rate` | `rate` | 令牌桶限流器 `Limiter`（突发容量 + 纳秒单调时钟补充） |
+| `sql` | `sql` | 类型化参数 `Params`、防注入 `quote_ident`/`quote_literal`/`$1`/`?` `bind_query`、有界 LIFO `ConnPool` 与严格 LIFO 保存点 `TxState` |
+
+### 3. HTTP、网络、RPC 与时间
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `http.client` | `http` | 原生 TLS 1.2/1.3 与防 SSRF / 防重定向 SSRF 的有界 HTTP/HTTPS 客户端与可即时取消 SSE 流式客户端 |
+| `http.server` | `http_server` | 防请求走私 HTTP/1.1 编解码、UFCS 链式 `Response&`、`serve_listener`（`CancelToken` 优雅停机）与纯 K 异步 TLS 1.3 `tls13_read_frame`/`tls13_write_wire` |
+| `http.router` | `router` | 参数化 `:id` 与通配符 `*rest` HTTP 路由分发与 `405 Allow` 计算 |
+| `http.pool` | `http_pool` | 有界 HTTP/1.1 Keep-Alive TCP/TLS 连接池（按主机/全局上限、LIFO 复用、TTL 淘汰、非阻塞 peer-EOF 探活） |
+| `http.h2` | `http_h2` | 纯 K RFC 9113 HTTP/2 帧与流控状态机（含 Rapid-Reset 防护）及 RFC 7541 HPACK 静态/动态表与 Huffman 压缩 |
+| `http.cors` | `cors` | Fetch 规范 CORS 策略校验（拒绝 `*` + credentials）与预检求值器（UFCS + sticky error） |
+| `http.cache` | `http_cache` | RFC 9110 ETag 强弱比较与 `If-Match`/`If-None-Match`，RFC 9111 `CacheControl` 链式构造与共享/私有新鲜度模型 |
+| `http.signature` | `http_signature` | HMAC-SHA256 Webhook 签名/双密钥轮换与防重放时间窗 `Verifier`，RFC 9110 `WWW-Authenticate` `ChallengeBuilder` |
+| `http.cookie` | `cookie` | RFC 6265 Cookie 解析与 `Set-Cookie` 序列化（`HttpOnly`/`Secure`/`SameSite`） |
+| `http.headers` | `http_headers` | Basic/Bearer 鉴权、`Range`/`Content-Range` 与带 `q` 值 `Accept-Encoding` 协商 |
+| `http.mime` | `mime` | `Content-Type` 媒体类型解析与扩展名映射 |
+| `http.sse` | `sse` | Server-Sent Events 事件流解析与格式化 |
+| `net.grpc` | `grpc` | gRPC 5 字节长度前缀帧（支持 gzip 与 `max_msg_bytes` 上限）、17 种标准状态码、防溢出 `grpc-timeout` 与 `grpc-message` |
+| `net.ws` | `ws` | RFC 6455 WebSocket 握手与帧编解码 |
+| `net.dns` | `dns` | RFC 1035 DNS 报文编解码（A/AAAA/CNAME/TXT/SRV 与压缩指针防环保护） |
+| `net.ip` | `ip` | IPv4/IPv6 解析格式化、CIDR 前缀匹配与私网/环回/云元数据段分类 |
+| `net.mac` | `mac` | IEEE 802 MAC-48 / EUI-48 解析、格式化与多播/本地管理位分类 |
+| `url` | `url` | RFC 3986 URL 解析/格式化、相对路径解析、百分号编解码与 Query 查询串 |
+| `uuid` | `uuid` | RFC 9562 UUID v4 / v7（时间有序）/ v8 生成、多格式解析与字典序比较 |
+| `time.duration` | `duration` | 人类可读时长解析与格式化（如 `1h30m250ms`） |
+| `time.tz` | `tz` | RFC 8536 TZif v1/v2/v3 二进制时区解析、固定偏移、跨平台内置时区回退与 $O(\log n)$ 换算 |
+
+### 4. 现代密码学、PKI 与鉴权
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `crypto.sha256` | `sha256` | 硬件加速（ARM64 SHA2 / x86_64 SHA-NI + 纯 K 回退）流式 SHA-256 |
+| `crypto.sha3` | `sha3` | NIST FIPS 202 SHA3-256/512、SHAKE128/256 |
+| `crypto.blake2b` / `crypto.blake3` | `blake2b` / `blake3` | RFC 7693 BLAKE2b 与官方 BLAKE3（流式/MAC/KDF/XOF） |
+| `crypto.aes256` / `crypto.xchacha20` | `aes256` / `xchacha20` | AES-256-GCM 与 XChaCha20-Poly1305 AEAD |
+| `crypto.ed25519` / `crypto.x25519` | `ed25519` / `x25519` | RFC 8032 Ed25519 签名验签与 RFC 7748 X25519 密钥交换 |
+| `crypto.rsa` | `rsa` | RFC 8017 RSA-2048/3072/4096 PKCS1v1.5 & PSS SHA-256 验签 |
+| `crypto.hkdf` / `crypto.argon2` / `crypto.scrypt` / `crypto.otp` | `hkdf` / `argon2` / `scrypt` / `otp` | RFC 5869 HKDF、Argon2id、scrypt 密码派生与 RFC 4226/6238 HOTP/TOTP |
+| `crypto.x509` / `crypto.crl` / `crypto.pkcs8` | `x509` / `crl` / `pkcs8` | X.509 v3 证书与 RFC 6125 主机名校验、X.509 v2 CRL 吊销验证、PKCS#8 私钥 / SPKI 公钥 / RFC 2986 CSR 签发与验签 |
+| `jwt` / `encoding.jwk` | `jwt` / `jwk` | RFC 7519/7518 对称与非对称 JWT（HS/RS/PS/ES256/EdDSA）与 RFC 7517 JWK/JWKS `kid` 自动路由验签 |
+| `hash` | `hash` | CRC32/CRC32C、Adler-32、FNV-1a 与抗 HashDoS 的 SipHash-2-4 |
+
+### 5. 数据格式、编解码、压缩与归档
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `json.pointer` / `json.stream` / `json.patch` | `json_pointer` / `json_stream` / `json_patch` | RFC 6901 JSON Pointer、$O(1)$ 内存拉取式流式 JSON/NDJSON、RFC 7396 Merge Patch 与原子 RFC 6902 JSON Patch |
+| `toml` / `dotenv` / `encoding.yaml` / `encoding.xml` / `encoding.ini` | `toml` / `dotenv` / `yaml` / `xml` / `ini` | TOML v1.0、`.env`、YAML、XML 与 INI 配置文件解析与序列化 |
+| `encoding.cbor` / `encoding.msgpack` / `encoding.protobuf` / `encoding.asn1` / `encoding.pem` / `encoding.multipart` | `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` | 二进制协议（CBOR/MsgPack/Protobuf/DER ASN.1）、PEM 封装与 RFC 7578 `multipart/form-data` |
+| `encoding.base32` / `encoding.base58` / `encoding.bech32` / `encoding.leb128` / `encoding.punycode` / `encoding.html` / `encoding.qp` / `encoding.z85` / `encoding.ulid` | 对应同名 | 常用 ASCII/二进制/Web/标识符编解码全家桶 |
+| `compress.gzip` / `compress.lz4` / `archive.tar` / `archive.zip` | `gzip` / `lz4` / `tar` / `zip` | RFC 1951/1952 Gzip（含解压炸弹上限校验）、LZ4 块压缩、USTAR/PAX Tar 与防 Zip-Slip 的 ZIP 归档 |
+
+### 6. 数据结构、数学、统计与文本处理
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `collections` / `heap` | `collections` / `heap` | 泛型 `Deque<T>`、`Set<K>`、`BitSet`、`LruCache<K,V>` 与二叉堆 |
+| `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法（BFS/Dijkstra/拓扑排序）、并查集、HyperLogLog、树状数组、Count-Min Sketch 与区间集合 |
+| `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `stats` | `bigint` / `decimal` / `rational` / `complex` / `stats` | 任意精度大整数、高精度十进制金融小数、约分有理数、复数运算与描述统计学/分位数 |
+| `semver` | `semver` | SemVer 2.0.0 解析、比较与 `^`/`~`/范围约束匹配 |
+| `text.template` / `text.diff` / `text.unicode` / `text.cron` / `text.markdown` / `text.shell` / `text.table` / `text.case` / `text.fuzzy` / `text.wrap` | 对应短名 | 模板引擎、行级 Diff、UTF-8 Unicode、Cron 表达式、Markdown 渲染、Shell 引号、对齐表格、命名风格转换、模糊搜索与文本折行 |
