@@ -5551,6 +5551,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
     let cd = g_ast_calls[n.b as i64];
     let meta = comp_builtin_meta(bi);
     let total_args = arg_cnt + (if has_recv { 1 } else { 0 });
+    g_tc_last_call_rets_off = 0;
+    g_tc_last_call_rets_len = 0;
+    g_tc_last_call_vals.clear();
 
     if cd.tyargs_len > 0 && bi != B_DEFAULT && bi != B_FROM_BYTES && bi != B_QGET && bi != B_QPOLL && bi != B_QLIMIT {
         g_tc_msg.clear();
@@ -12895,6 +12898,16 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                     fv_params_len: fvp_len,
                 });
                 let fv_out = tc_copy_to_temp_if_val(fv_res);
+                g_tc_last_call_vals.clear();
+                if fv_out.type_id != NO_ID && g_ast_types[fv_out.type_id as i64].kind != TY_VOID {
+                    let fv_roff = g_tc_type_ids.len as u32;
+                    g_tc_type_ids.push(fv_out.type_id);
+                    g_tc_last_call_rets_off = fv_roff;
+                    g_tc_last_call_rets_len = 1;
+                } else {
+                    g_tc_last_call_rets_off = 0;
+                    g_tc_last_call_rets_len = 0;
+                }
                 tc_set_node_ty(nid, fv_out.type_id);
                 return fv_out;
             }
