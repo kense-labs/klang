@@ -125507,7 +125507,6 @@ static TcVal_g tc_adapt_val_g(k_u32 nid_g, TcVal_g v_g, k_u32 dst_id_g, uint8_t 
         if (!((uint8_t)(!((k_u32)((k_u32)(nid_g)) == (k_u32)(4294967295LL))))) goto L340;
         t341 = (k_i64)(dst_id_g);
         if (!((uint8_t)((uint8_t)((uint8_t)((*(AstType_g *)(((K_GL->g_ast_types_g.base) + K_IDX((int64_t)(t341), (K_GL->g_ast_types_g.len), k_file12, 7119) * 68))).kind_g)) == (uint8_t)(6)))) goto L340;
-        if (!((uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(v_g.flags_g)) & (k_u32)(1024)))) == (k_u32)(0))))) goto L340;
         if (!((uint8_t)((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(v_g.flags_g)) & (k_u32)(8)))) == (k_u32)(0)))) goto L340;
         if (!((uint8_t)(!((k_u32)((k_u32)(v_g.type_id_g)) == (k_u32)(4294967295LL))))) goto L340;
         t342 = (k_i64)(v_g.type_id_g);

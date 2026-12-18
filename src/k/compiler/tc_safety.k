@@ -7117,7 +7117,7 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
             tc_warn_node(nid, g_tc_warn_buf[..]);
         }
         if !g_tc_no_node_mut && nid != NO_ID && g_ast_types[dst_id as i64].kind == TY_REF &&
-           (v.flags & VALF_LVALUE) != 0 && (v.flags & VALF_ISNULL) == 0 &&
+           (v.flags & VALF_ISNULL) == 0 &&
            v.type_id != NO_ID && g_ast_types[v.type_id as i64].kind != TY_REF {
             if nid >= g_tc_nflags.len { tc_ensure_node_tables(); }
             g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_AUTOREF;

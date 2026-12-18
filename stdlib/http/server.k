@@ -6,6 +6,8 @@ namespace http_server;
 
 import std;
 import net;
+import sync;
+import tls;
 
 struct HeaderSpan {
     name_start: i64 = 0,
@@ -28,11 +30,12 @@ root struct Request {
 }
 
 root struct Response {
-    status:  i32             = 200,
-    hdr_buf: u8[>..]         = [],
-    headers: HeaderSpan[>..] = [],
-    body:    u8[>..]         = [],
-    close:   bool            = false,
+    status:     i32             = 200,
+    hdr_buf:    u8[>..]         = [],
+    headers:    HeaderSpan[>..] = [],
+    body:       u8[>..]         = [],
+    close:      bool            = false,
+    header_err: bool            = false,
 }
 
 fn req_reset(req: Request&) {
@@ -54,6 +57,7 @@ fn resp_reset(resp: Response&) {
     resp.headers.clear();
     resp.body.clear();
     resp.close = false;
+    resp.header_err = false;
 }
 
 fn ascii_lower(c: u8) -> u8 {
@@ -132,6 +136,46 @@ fn resp_json(resp: Response&, status: i32, json_body: const u8[:]) {
     resp.status = status;
     let _ = resp_add_header(resp, "Content-Type", "application/json");
     resp.body.append(json_body);
+}
+
+// Fluent UFCS response builders (preserve existing headers unless reset).
+fn set_status(resp: Response&, code: i32) -> Response& {
+    resp.status = code;
+    return resp;
+}
+
+fn header(resp: Response&, name: const u8[:], val: const u8[:]) -> Response& {
+    if !resp_add_header(resp, name, val) {
+        resp.header_err = true;
+    }
+    return resp;
+}
+
+fn text(resp: Response&, code: i32, body: const u8[:]) -> Response& {
+    resp.status = code;
+    let _ = resp_add_header(resp, "Content-Type", "text/plain; charset=utf-8");
+    resp.body.clear();
+    resp.body.append(body);
+    return resp;
+}
+
+fn json(resp: Response&, code: i32, body: const u8[:]) -> Response& {
+    resp.status = code;
+    let _ = resp_add_header(resp, "Content-Type", "application/json");
+    resp.body.clear();
+    resp.body.append(body);
+    return resp;
+}
+
+fn no_content(resp: Response&) -> Response& {
+    resp.status = 204;
+    resp.body.clear();
+    return resp;
+}
+
+fn with_close(resp: Response&, close: bool = true) -> Response& {
+    resp.close = close;
+    return resp;
 }
 
 fn status_reason(code: i32) -> const u8[:] {
@@ -432,4 +476,127 @@ fn serve_conn<Handler>(fd: i64, max_header_bytes: i64 = 65536, max_body_bytes: i
         if resp.close { break; }
     }
     net::close(fd);
+}
+
+struct ServerConfig {
+    max_header_bytes: i64 = 65536,
+    max_body_bytes:   i64 = 16777216,
+    read_timeout_ms:  i32 = 5000,
+    accept_poll_ms:   i32 = 50,
+    max_conns:        i64 = 0,
+}
+
+struct ServerStats {
+    accepted:     i64 = 0,
+    requests:     i64 = 0,
+    bad_requests: i64 = 0,
+}
+
+fn normalize_config(cfg: const ServerConfig&) -> ServerConfig {
+    return ServerConfig {
+        max_header_bytes: if cfg.max_header_bytes > 0 { cfg.max_header_bytes } else { 65536 },
+        max_body_bytes:   if cfg.max_body_bytes > 0 { cfg.max_body_bytes } else { 16777216 },
+        read_timeout_ms:  if cfg.read_timeout_ms > 0 { cfg.read_timeout_ms } else { 5000 },
+        accept_poll_ms:   if cfg.accept_poll_ms > 0 { cfg.accept_poll_ms } else { 50 },
+        max_conns:        if cfg.max_conns > 0 { cfg.max_conns } else { 0 },
+    };
+}
+
+// Read and frame the next complete HTTP/1.1 request over an established pure-K RFC 8446 TLS 1.3 channel.
+// Copies the exact framed request bytes into `frame_out` (ready for `parse_request`) and keeps
+// any pipelined unread bytes in `buf`.
+// Returns: 1 = complete request framed; 0 = clean EOF; -1 = malformed (400 response sent).
+async fn tls13_read_frame(fd: i64, ch: tls::Channel&, buf: u8[>..]&, frame_out: u8[>..]&,
+                          max_header_bytes: i64 = 65536, max_body_bytes: i64 = 16777216,
+                          timeout_ms: i32 = 5000) -> i32 {
+    frame_out.clear();
+    var chunk: u8[>..] = [];
+    var probe = Request { .. };
+    loop {
+        let rc = parse_request(buf[..], probe, max_header_bytes, max_body_bytes);
+        if rc == 0 {
+            chunk.clear();
+            if !(await tls::receive_async(fd, ch, chunk, timeout_ms)) || chunk.len == 0 {
+                return 0;
+            }
+            buf.append(chunk[..]);
+            continue;
+        }
+        if rc < 0 {
+            var bad = Response { .. };
+            resp_text(bad, 400, "Bad Request");
+            bad.close = true;
+            var wire: u8[>..] = [];
+            format_response(bad, wire);
+            let _ = await tls::send_async(fd, ch, wire[..], timeout_ms);
+            return -1;
+        }
+        let consumed = probe.consumed;
+        frame_out.append(buf[..consumed]);
+        let rem = buf.len - consumed;
+        if rem > 0 {
+            for k in rem { buf[k] = buf[consumed + k]; }
+        }
+        buf.resize(rem);
+        return 1;
+    }
+}
+
+// Send a pre-formatted HTTP/1.1 wire response over an established pure-K RFC 8446 TLS 1.3 channel.
+async fn tls13_write_wire(fd: i64, ch: tls::Channel&, wire: const u8[:],
+                          timeout_ms: i32 = 5000) -> bool {
+    return await tls::send_async(fd, ch, wire, timeout_ms);
+}
+
+// Accept and serve HTTP/1.1 connections on `listener` until `stop` is cancelled or `max_conns` is reached.
+fn serve_listener<Handler>(listener: i64, stop: sync::CancelToken, cfg_in: const ServerConfig&,
+                           stats: ServerStats&) -> bool {
+    if listener < 0 { return false; }
+    let cfg = normalize_config(cfg_in);
+    stats = ServerStats { .. };
+    while !sync::cancel_token_is_canceled(stop) {
+        if cfg.max_conns > 0 && stats.accepted >= cfg.max_conns { break; }
+        let fd = net::accept(listener, cfg.accept_poll_ms);
+        if fd < 0 { continue; }
+        stats.accepted += 1;
+        let _ = net::set_timeout(fd, cfg.read_timeout_ms, cfg.read_timeout_ms);
+        var buf: u8[>..] = [];
+        var req = Request { .. };
+        var resp = Response { .. };
+        var wire: u8[>..] = [];
+        loop {
+            let rc = parse_request(buf[..], req, cfg.max_header_bytes, cfg.max_body_bytes);
+            if rc == 0 {
+                let n = net::read(fd, buf, 16384);
+                if n <= 0 { break; }
+                continue;
+            }
+            if rc < 0 {
+                stats.bad_requests += 1;
+                resp_text(resp, 400, "Bad Request");
+                resp.close = true;
+                wire.clear();
+                format_response(resp, wire);
+                let _ = net::write_all(fd, wire[..]);
+                break;
+            }
+            let rem = buf.len - req.consumed;
+            if rem > 0 {
+                for k in rem { buf[k] = buf[req.consumed + k]; }
+            }
+            buf.resize(rem);
+
+            resp_reset(resp);
+            resp.close = !req.keep_alive;
+            Handler(req, resp);
+            if !req.keep_alive { resp.close = true; }
+            wire.clear();
+            format_response(resp, wire);
+            if !net::write_all(fd, wire[..]) { break; }
+            stats.requests += 1;
+            if resp.close || sync::cancel_token_is_canceled(stop) { break; }
+        }
+        net::close(fd);
+    }
+    return true;
 }
