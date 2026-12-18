@@ -130,3 +130,26 @@ fn format_chain(e: Error&, out: u8[>..]&) {
     out.append(code_name(e.code));
     out.push(']');
 }
+
+// Fluent UFCS API on `Error&`
+fn clear(e: Error&) -> Error& {
+    error_clear(e);
+    return e;
+}
+
+fn set(e: Error&, code: i32, op: const u8[:], msg: const u8[:]) -> Error& {
+    error_new(e, code, op, msg);
+    return e;
+}
+
+fn wrap(e: Error&, op: const u8[:], msg: const u8[:]) -> Error& {
+    error_wrap(e, op, msg);
+    return e;
+}
+
+fn ok(e: Error&) -> bool { return is_ok(e); }
+fn has_code(e: Error&, code: i32) -> bool { return is_code(e, code); }
+fn http_code(e: Error&) -> i32 { return http_status(e.code); }
+fn grpc_code(e: Error&) -> i32 { return grpc_status(e.code); }
+fn retryable(e: Error&) -> bool { return is_retryable(e.code); }
+fn write_chain(e: Error&, out: u8[>..]&) { format_chain(e, out); }

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Enterprise GA Milestone 7 (Wave 18 — Pure-K Fluent UFCS Builder Chaining & Real TLC Verification)
+
+- **Ergonomic UFCS Method Chaining (`-> Self&`) with Sticky-Error Safety** (100% backward-compatible with all existing procedural functions):
+  - **`stdlib/http/cors.k`**: added sticky `has_err` latch to `CorsPolicy` + fluent chain `p.reset().any_origin(b).credentials(b).max_age(s).origin(o).method(m).header(h).expose(e).is_valid()` / `p.check(...)` and `d.write_headers(out)`.
+  - **`stdlib/encoding/multipart.k`**: added sticky `has_err` latch to `Writer` + fluent chain `w.init(b).field(k, v).file(k, fnm, ct, data).finish().ok()`.
+  - **`stdlib/cache.k`**: added prefix-free fluent UFCS methods on `TtlCache` (`c.init(...).set(...).set(...)`, `c.get`, `c.del`, `c.evict_expired`, `c.count`, `c.bytes`, `c.clear`).
+  - **`stdlib/resilience.k`**: added prefix-free fluent UFCS methods on `CircuitBreaker` (`cb.configure(...).record_failure_at(...)`, `cb.allow`, `cb.record_success`, `cb.state`, `cb.reset`) and `RetryBudget` (`rb.configure(...).deposit()`, `rb.try_retry`, `rb.tokens`).
+  - **`stdlib/errors.k`**: added fluent UFCS methods on `Error` (`e.set(...).wrap(...)`, `e.clear`, `e.ok`, `e.has_code`, `e.http_code`, `e.grpc_code`, `e.retryable`, `e.write_chain`).
+- **Formal Verification & E2E Coverage**:
+  - `verification/ga-m7/m7_proofs.smt2`: 6 Z3 SMT2 theorems proving sticky-error monotonicity & quota preservation (`6/6 unsat`, `6/6` planted mutants killed).
+  - `specs/tla/FluentStickyError.tla` + `.cfg`: verified with real **`tlc2.TLC` (OpenJDK 21)** (`15` distinct states, `4/4` actions enabled, `2/2` TLC mutants killed); also confirmed real `tlc2.TLC` `PASS` on GA M4–M6 TLA+ specs (`CacheAndSingleflight`, `CircuitBreakerAndBudget`, `JsonPatchAndCors`).
+  - `test/stdlib/stdlib_ga_m7_fluent.k`: full fluent chaining & sticky-error monotonicity E2E suite — literal **100.00% line & branch coverage** across all 5 modified stdlib modules.
+
 ### Enterprise GA Milestone 6 (Wave 17 — 100% Pure K, 135 Stdlib Modules, Zero C Runtime Bloat)
 
 - **`stdlib/encoding/jwk.k`** (new): pure-K **RFC 7517** JWK & JWKS (`{"keys":[...]}`) parser supporting `RSA`, `EC` (`P-256` -> 65-byte uncompressed SEC1), and `OKP` (`Ed25519`), bounded by `max_keys`, with `jwks_find_kid`, `extract_jwt_header`, and zero-trust OIDC **`verify_jwt`** (auto-routing by `kid` across `RS256` / `PS256` / `ES256` / `EdDSA` while strictly blocking cross-family `kty` ↔ `alg` key-confusion attacks).

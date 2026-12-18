@@ -64,14 +64,19 @@ root struct Writer {
     boundary: u8[>..] = [],
     buf:      u8[>..] = [],
     finished: bool    = false,
+    has_err:  bool    = false,
 }
 
 fn writer_init(w: Writer&, boundary: const u8[:]) -> bool {
-    if !valid_boundary(boundary) { return false; }
+    if !valid_boundary(boundary) {
+        w.has_err = true;
+        return false;
+    }
     w.boundary.clear();
     w.boundary.append(boundary);
     w.buf.clear();
     w.finished = false;
+    w.has_err = false;
     return true;
 }
 
@@ -113,6 +118,30 @@ fn writer_finish(w: Writer&) {
     w.buf.append("--\r\n");
     w.finished = true;
 }
+
+// Fluent UFCS Builder API (sticky `has_err` guarantees invalid writes cannot be silently dropped)
+fn init(w: Writer&, boundary: const u8[:]) -> Writer& {
+    let _ = writer_init(w, boundary);
+    return w;
+}
+
+fn field(w: Writer&, name: const u8[:], val: const u8[:]) -> Writer& {
+    if w.has_err || !write_field(w, name, val) { w.has_err = true; }
+    return w;
+}
+
+fn file(w: Writer&, name: const u8[:], filename: const u8[:],
+        content_type: const u8[:], data: const u8[:]) -> Writer& {
+    if w.has_err || !write_file(w, name, filename, content_type, data) { w.has_err = true; }
+    return w;
+}
+
+fn finish(w: Writer&) -> Writer& {
+    if !w.has_err { writer_finish(w); }
+    return w;
+}
+
+fn ok(w: Writer&) -> bool { return !w.has_err; }
 
 struct Part {
     name_off: i64 = 0,

@@ -184,6 +184,28 @@ fn cache_delete(c: TtlCache&, key: const u8[:]) -> bool {
     return true;
 }
 
+// Fluent UFCS API on `TtlCache&`
+fn init(c: TtlCache&, max_entries: i64 = 256, max_bytes: i64 = 1048576) -> TtlCache& {
+    cache_init(c, max_entries, max_bytes);
+    return c;
+}
+
+fn clear(c: TtlCache&) -> TtlCache& {
+    cache_clear(c);
+    return c;
+}
+
+fn set(c: TtlCache&, key: const u8[:], val: const u8[:], ttl_ms: i64 = 0) -> TtlCache& {
+    let _ = cache_put(c, key, val, ttl_ms);
+    return c;
+}
+
+fn get(c: TtlCache&, key: const u8[:], out: u8[>..]&) -> bool { return cache_get(c, key, out); }
+fn del(c: TtlCache&, key: const u8[:]) -> bool { return cache_delete(c, key); }
+fn evict_expired(c: TtlCache&) -> i64 { return cache_evict_expired(c); }
+fn count(c: TtlCache&) -> i64 { return cache_len(c); }
+fn bytes(c: TtlCache&) -> i64 { return cache_bytes(c); }
+
 // ============================================================================
 // Singleflight — Zero-Latency OS Condvar Request Coalescer (Cache-Stampede Guard)
 // ============================================================================

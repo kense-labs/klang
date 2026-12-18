@@ -9,6 +9,7 @@ import std;
 root struct CorsPolicy {
     allow_any_origin:  bool     = false,
     allow_credentials: bool     = false,
+    has_err:           bool     = false,
     max_age_sec:       i64      = 0,
     pool:              u8[>..]  = [],
     origin_offs:       i64[>..] = [],
@@ -56,6 +57,7 @@ fn policy_init(p: CorsPolicy&, allow_any_origin: bool = false,
                allow_credentials: bool = false, max_age_sec: i64 = 0) {
     p.allow_any_origin = allow_any_origin;
     p.allow_credentials = allow_credentials;
+    p.has_err = false;
     p.max_age_sec = max_age_sec;
     p.pool.clear();
     p.origin_offs.clear();
@@ -93,8 +95,10 @@ fn add_expose_header(p: CorsPolicy&, hdr: const u8[:]) -> bool {
     return push_item(p.pool, p.expose_offs, p.expose_lens, hdr);
 }
 
-// Validate policy safety: forbids wildcard origin `*` combined with `allow_credentials = true`.
+// Validate policy safety: forbids wildcard origin `*` combined with `allow_credentials = true`
+// and rejects policies whose fluent builder recorded an invalid entry (`has_err`).
 fn policy_validate(p: CorsPolicy&) -> bool {
+    if p.has_err { return false; }
     if p.allow_any_origin && p.allow_credentials { return false; }
     if p.max_age_sec < 0 { return false; }
     return true;
@@ -232,3 +236,56 @@ fn format_headers(d: CorsDecision&, out: u8[>..]&) {
         out.append("\r\n");
     }
 }
+
+// ============================================================================
+// Fluent UFCS Builder API (sticky `has_err` prevents silently dropping errors)
+// ============================================================================
+fn reset(p: CorsPolicy&, allow_any_origin: bool = false,
+         allow_credentials: bool = false, max_age_sec: i64 = 0) -> CorsPolicy& {
+    policy_init(p, allow_any_origin, allow_credentials, max_age_sec);
+    return p;
+}
+
+fn any_origin(p: CorsPolicy&, v: bool = true) -> CorsPolicy& {
+    p.allow_any_origin = v;
+    return p;
+}
+
+fn credentials(p: CorsPolicy&, v: bool = true) -> CorsPolicy& {
+    p.allow_credentials = v;
+    return p;
+}
+
+fn max_age(p: CorsPolicy&, sec: i64) -> CorsPolicy& {
+    p.max_age_sec = sec;
+    return p;
+}
+
+fn origin(p: CorsPolicy&, o: const u8[:]) -> CorsPolicy& {
+    if !add_origin(p, o) { p.has_err = true; }
+    return p;
+}
+
+fn method(p: CorsPolicy&, m: const u8[:]) -> CorsPolicy& {
+    if !add_method(p, m) { p.has_err = true; }
+    return p;
+}
+
+fn header(p: CorsPolicy&, h: const u8[:]) -> CorsPolicy& {
+    if !add_header(p, h) { p.has_err = true; }
+    return p;
+}
+
+fn expose(p: CorsPolicy&, h: const u8[:]) -> CorsPolicy& {
+    if !add_expose_header(p, h) { p.has_err = true; }
+    return p;
+}
+
+fn is_valid(p: CorsPolicy&) -> bool { return policy_validate(p); }
+
+fn check(p: CorsPolicy&, o: const u8[:], req_method: const u8[:],
+         req_headers: const u8[:], is_preflight: bool, out: CorsDecision&) -> bool {
+    return evaluate(p, o, req_method, req_headers, is_preflight, out);
+}
+
+fn write_headers(d: CorsDecision&, out: u8[>..]&) { format_headers(d, out); }

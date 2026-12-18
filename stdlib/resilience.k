@@ -145,3 +145,48 @@ fn budget_try_retry(b: RetryBudget&) -> bool {
 }
 
 fn budget_tokens(b: RetryBudget&) -> i64 { return b.tokens; }
+
+// Fluent UFCS API on `CircuitBreaker&` and `RetryBudget&`
+fn configure(cb: CircuitBreaker&, fail_threshold: i64 = 5, open_cooldown_ms: i64 = 5000,
+             half_open_max: i64 = 1) -> CircuitBreaker& {
+    cb_init(cb, fail_threshold, open_cooldown_ms, half_open_max);
+    return cb;
+}
+
+fn reset(cb: CircuitBreaker&) -> CircuitBreaker& {
+    cb_reset(cb);
+    return cb;
+}
+
+fn state(cb: CircuitBreaker&) -> i32 { return cb_state(cb); }
+fn state_at(cb: CircuitBreaker&, now_ns: i64) -> i32 { return cb_state_at(cb, now_ns); }
+fn allow(cb: CircuitBreaker&) -> bool { return cb_allow(cb); }
+fn allow_at(cb: CircuitBreaker&, now_ns: i64) -> bool { return cb_allow_at(cb, now_ns); }
+
+fn record_success(cb: CircuitBreaker&) -> CircuitBreaker& {
+    cb_record_success(cb);
+    return cb;
+}
+
+fn record_failure(cb: CircuitBreaker&) -> CircuitBreaker& {
+    cb_record_failure(cb);
+    return cb;
+}
+
+fn record_failure_at(cb: CircuitBreaker&, now_ns: i64) -> CircuitBreaker& {
+    cb_record_failure_at(cb, now_ns);
+    return cb;
+}
+
+fn configure(b: RetryBudget&, max_tokens: i64 = 100, deposit: i64 = 1, withdraw: i64 = 5) -> RetryBudget& {
+    budget_init(b, max_tokens, deposit, withdraw);
+    return b;
+}
+
+fn deposit(b: RetryBudget&) -> RetryBudget& {
+    budget_deposit(b);
+    return b;
+}
+
+fn try_retry(b: RetryBudget&) -> bool { return budget_try_retry(b); }
+fn tokens(b: RetryBudget&) -> i64 { return budget_tokens(b); }
