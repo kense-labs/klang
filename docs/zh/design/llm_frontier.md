@@ -306,7 +306,7 @@ abortfree fn blur(src: u8[>..]&, dst: u8[>..]&)
 
 边界检查遍记录了每处保留检查的保留原因（`KeptWhy`）。对称地记录每处*已移除*检查的移除原因即可：依据哪条事实、来自哪条语句或哪个调用点、经由哪一代。有了这些信息，就可以按函数输出如下报告：
 
-```
+```text
 blur (bench/klang/blur.k:19): abortfree, requires src.len == W * W && dst.len == W * W
   18 index checks removed: 18 by the requires clause and the bounds of y and x
   may abort: nothing

@@ -4,6 +4,7 @@
 <details>
 <summary>目录</summary>
 
+- [0. 现代项目清单与任务编排（`k.kcl`）](#0-declarative-projects-and-tasks-kkcl)
 - [1. 运行与构建](#1-running-and-building)
 - [2. 使用包](#2-using-a-package)
 - [3. 自带 C 代码的程序](#3-a-program-with-c-of-its-own)
@@ -13,6 +14,32 @@
 </details>
 
 本文说明如何将 K 程序编译为可执行文件、如何使用不属于编译器内置部分的库，以及如何编写这样的库。其背后的设计理念以及编译器的具体实现方式，请参阅 [design/packages.md](design/packages.md)。
+
+<a id="0-declarative-projects-and-tasks-kkcl"></a>
+## 0. 现代项目清单与任务编排（`k.kcl`）
+
+对于多文件工程、可复现依赖锁定、离线 vendor 构建与声明式任务编排，推荐使用 `k.kcl` 项目工作流：
+
+```bash
+k new myapp && cd myapp          # 初始化 main.k、入门测试与 .gitignore
+k add kense-labs/k-io-buffer     # 向 k.kcl 添加依赖
+k lock                           # 生成锁文件，固定精确修订与校验摘要
+k tree                           # 查看解析后的依赖树
+k audit                          # 校验离线完整性与版本约束
+k vendor                         # 将锁定依赖拷贝到本地以支持离线构建
+k build --locked --offline       # 可复现的离线发布构建
+```
+
+借助 `k task` 可直接运行 `k.kcl` 中 `tasks { ... }` 代码块声明的 justfile 风格配方（自动向上定位项目根目录）：
+
+```bash
+k task --list                    # 列出所有公开任务与参数说明
+k task --show release            # 查看任务依赖、参数、环境变量与步骤
+k task --dry-run release         # 仅预览展开后的命令而不执行
+k task release                   # 执行任务（也可简写为 k release）
+```
+
+配方支持模板变量（`{{K}}`、`{{DIR}}`、`{{ROOT}}`、`{{OS}}`、`{{ARCH}}`、`{{ARGS}}`、`{{env.VAR|default}}`）与步骤前缀（`@cmd` 静默回显、`-cmd` 忽略非零退出码）。完整参数说明可执行 `k help lock` 与 `k help task`。
 
 <a id="1-running-and-building"></a>
 ## 1. 运行与构建
@@ -86,7 +113,7 @@ extern fn impl_count(s: const u8[:], c: u8) -> i64;   // 切片按 { data, len }
 
 一个包就是一个目录（或 git 仓库），其布局如下：
 
-```
+```text
 mylib/
   mylib.k        入口文件：`namespace mylib;`，包含其对外声明
   mylib.build        附属构建文件，当有 C 代码需要构建时使用（可选）
@@ -237,7 +264,7 @@ K 没有需要注册的中心仓库。由于 tag 可能移动而分支总会变�
 <a id="5-the-cache"></a>
 ## 5. 缓存
 
-```
+```text
 ~/.klang/
   config                          cc = "clang";
   pkg/<host>/<owner>/<repo>/<ref>/   拉取的包，包含子模块

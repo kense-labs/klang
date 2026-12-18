@@ -1173,7 +1173,7 @@ the caller: the call site applies the summary against it.
 
 The lifetime system of §9 is one record on every reference-like value:
 
-```
+```cpp
 struct RootAlt {         // one place the value may point
     VarDef *root;        // the variable whose scope bounds the pointee; null = static data
     bool exact;          // root's own storage holds the pointee (else it only outlives it)

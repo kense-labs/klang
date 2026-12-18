@@ -862,7 +862,7 @@ C 后端通过现有的局部/全局存储路径绑定每个组件，并构造�
 
 §9 的生命周期系统体现在每个类引用值上的一条记录中：
 
-```
+```cpp
 struct RootAlt {         // one place the value may point
     VarDef *root;        // the variable whose scope bounds the pointee; null = static data
     bool exact;          // root's own storage holds the pointee (else it only outlives it)

@@ -2035,102 +2035,82 @@
     });
     renderBceMode("on");
 
-    // --- Applet 4: Cordis Microkernel Service Graph ---
-    var nodeBtns = shell.querySelectorAll("[data-node]");
-    var cordisTitle = document.getElementById("k-cordis-title");
-    var cordisAbi = document.getElementById("k-cordis-abi");
-    var cordisDetail = document.getElementById("k-cordis-detail");
-    var cordisLog = document.getElementById("k-cordis-log");
-    var cordisGenBadge = document.getElementById("k-cordis-gen-badge");
-    var onnxVer = document.getElementById("k-onnx-ver");
-    var swapBtn = document.getElementById("k-cordis-swap");
-    var faultBtn = document.getElementById("k-cordis-fault");
+    // --- Applet 4: Pure-K Standard Library Explorer ---
+    var modBtns = shell.querySelectorAll("[data-stdlib-mod]");
+    var stdTitle = document.getElementById("k-stdlib-title");
+    var stdProof = document.getElementById("k-stdlib-proof");
+    var stdDetail = document.getElementById("k-stdlib-detail");
+    var stdCode = document.getElementById("k-stdlib-code");
+    var curMod = "http";
 
-    var curGen = 1;
-    var curNode = "onnx";
-
-    var NODE_SPECS = {
-      onnx: {
-        abi: "cordis.inference.v1",
-        zh: "可选 Linux 云端推理提供方。由监督进程限制并发队列与内存上限；热替换时在途请求钉住旧代际直至完成，零请求中断。",
-        en: "Optional Linux cloud inference provider with bounded admission and supervised memory recovery. In-flight requests pin their active generation across hot-swaps."
+    var STDLIB_SPECS = {
+      http: {
+        file: "stdlib/http/server.k + stdlib/crypto/tls.k",
+        proof: "100.00% cov · TLA+ & Z3",
+        zh: "纯 K RFC 8446 TLS 1.3 + HTTP/1.1 & H2 服务端：UFCS 链式响应构建、粘性错误锁存、请求走私防护与 CancelToken 优雅停机，零 OpenSSL 依赖。",
+        en: "Pure-K RFC 8446 TLS 1.3 + HTTP/1.1 & H2 server: fluent UFCS responses with sticky error safety, smuggling hardening, and CancelToken graceful shutdown — zero OpenSSL.",
+        code:
+          'res.set_status(200)\n' +
+          '   .header("Cache-Control", "public, max-age=60")\n' +
+          '   .json("{\\"ok\\":true}");\n' +
+          'http_server::serve_listener(fd, cfg, cancel_tok) { req, res => ... };'
       },
-      tcp: {
-        abi: "cordis.stream.tcp.v1",
-        zh: "有界 TCP 流与背压队列提供方，由已验证的 cordis.lock 静态或动态接入应用宿主，绝不污染 K 编译器核心依赖。",
-        en: "Bounded TCP ingress and queue-policy provider activated from verified cordis.lock contracts without bloating the core K runtime."
+      sql: {
+        file: "stdlib/sql.k",
+        proof: "100.00% cov · TLA+ (3/3 mutants)",
+        zh: "类型化 SQL 参数构建器、防注入 quote_ident / bind_query（$1..$N 与 ?）、有界 LIFO 连接池 ConnPool 与严格 LIFO 保存点事务状态机 TxState。",
+        en: "Typed SQL Params builder, injection-safe quote_ident / bind_query ($1..$N and ?), bounded LIFO ConnPool, and strict LIFO savepoint TxState.",
+        code:
+          'var p = sql::Params { .. };\n' +
+          'p.text_val("alice\' OR \'1\'=\'1").int_val(10);\n' +
+          'sql::bind_query("SELECT id FROM users WHERE name=$1 LIMIT $2", p, out);'
       },
-      ts: {
-        abi: "cordis.guest.quickjs.v1",
-        zh: "独立 k-cordis-ts 运行器通过锁定前端与 QuickJS 服务直接执行本地 TypeScript ESM 与顶级 await。",
-        en: "Standalone k-cordis-ts runner executing local TypeScript ESM with top-level await through locked QuickJS service contracts."
+      async: {
+        file: "stdlib/context.k + stdlib/sync.k + stdlib/trace.k",
+        proof: "100.00% cov · TLA+ & TSan",
+        zh: "词法 task_scope 结构化并发、级联 Context 截止时间与取消、毫秒级唤醒阻塞 I/O 的 CancelToken，以及 W3C traceparent / OTLP Span 批导出。",
+        en: "Lexical task_scope structured concurrency, cascading Context deadlines/cancellation, socket-wakeable CancelToken, and W3C traceparent / OTLP spans.",
+        code:
+          'task_scope(fetch_user(id), fetch_orders(id)) { sc =>\n' +
+          '    user = sc.join(0); orders = sc.join(1);\n' +
+          '}\n' +
+          'context::cancel_ctx(req_ctx); sync::cancel_token_cancel(tok);'
       },
-      wasi: {
-        abi: "wasi_snapshot_preview1",
-        zh: "基于能力授权的 WebAssembly 沙箱宿主，仅向 .wasm 命令模块暴露预打开目录与受控时钟句柄。",
-        en: "Capability-based WebAssembly host granting .wasm command modules strictly scoped preopened directories and clocks."
+      pki: {
+        file: "stdlib/crypto/pkcs8.k + stdlib/crypto/x509.k",
+        proof: "100.00% cov · OpenSSL byte-identical",
+        zh: "纯 K 恒定时间 Ed25519 / P-256 / RSA / AES-256-GCM、RFC 5958 PKCS#8 与 RFC 2986 CSR 链式签发验签、X.509 v3 证书链与 JWKS OIDC 校验。",
+        en: "Constant-time Ed25519 / P-256 / RSA / AES-256-GCM, RFC 5958 PKCS#8 & RFC 2986 CSR builder/verifier, X.509 v3 chain validation, and JWKS OIDC.",
+        code:
+          'var b = pkcs8::CsrBuilder { .. };\n' +
+          'b.cn("api.example.com").org("K").san_dns("api.example.com")\n' +
+          ' .build_ed25519_pem(seed, csr_pem);\n' +
+          'pkcs8::parse_and_verify_csr_pem(csr_pem, parsed);'
       }
     };
 
-    function renderCordisNode(id, customLog) {
-      curNode = id;
-      nodeBtns.forEach(function (b) {
-        b.classList.toggle("is-selected", b.getAttribute("data-node") === id);
+    function renderStdlibMod(id) {
+      curMod = id;
+      modBtns.forEach(function (b) {
+        b.classList.toggle("is-selected", b.getAttribute("data-stdlib-mod") === id);
       });
-      var spec = NODE_SPECS[id] || NODE_SPECS.onnx;
-      if (cordisTitle) cordisTitle.textContent = "Service Contract · " + id;
-      if (cordisAbi) cordisAbi.textContent = spec.abi;
-      if (cordisDetail) cordisDetail.textContent = isZh() ? spec.zh : spec.en;
-      if (cordisLog) {
-        cordisLog.innerHTML = customLog || (
-          "[cordis] lock verified · sha256:9f4c…82a1 · active gen #" + curGen + "\n" +
-          "[host]   in-flight requests pinned to gen #" + curGen + " · 0 dropped streams"
-        );
-      }
+      var spec = STDLIB_SPECS[id] || STDLIB_SPECS.http;
+      if (stdTitle) stdTitle.textContent = spec.file;
+      if (stdProof) stdProof.textContent = spec.proof;
+      if (stdDetail) stdDetail.textContent = isZh() ? spec.zh : spec.en;
+      if (stdCode) stdCode.textContent = spec.code;
     }
 
-    nodeBtns.forEach(function (b) {
-      b.addEventListener("click", function () { renderCordisNode(b.getAttribute("data-node")); });
+    modBtns.forEach(function (b) {
+      b.addEventListener("click", function () { renderStdlibMod(b.getAttribute("data-stdlib-mod")); });
     });
+    renderStdlibMod("http");
 
-    if (swapBtn) {
-      swapBtn.addEventListener("click", function () {
-        var prev = curGen;
-        curGen = (curGen % 5) + 1;
-        if (onnxVer) onnxVer.textContent = "provider · gen #" + curGen + " · pinned";
-        if (cordisGenBadge) {
-          cordisGenBadge.textContent = isZh()
-            ? ("当前激活代际：gen #" + curGen + " (零停机切换完成)")
-            : ("Active generation: gen #" + curGen + " (atomic cutover)");
-        }
-        renderCordisNode(
-          "onnx",
-          "[cordis] verifying candidate onnx-runtime-cpu@gen#" + curGen + " ABI & SHA-256... OK\n" +
-          "[cordis] req #408..#419 drained on gen #" + prev + " · new traffic routed to gen #" + curGen
-        );
-      });
-    }
-
-    if (faultBtn) {
-      faultBtn.addEventListener("click", function () {
-        if (cordisGenBadge) {
-          cordisGenBadge.textContent = isZh()
-            ? ("异常已拦截：保留稳定代际 gen #" + curGen)
-            : ("Fault blocked: preserved healthy gen #" + curGen);
-        }
-        renderCordisNode(
-          "onnx",
-          "[cordis] candidate gen #" + (curGen + 1) + " failed SHA-256 / health probe!\n" +
-          "[cordis] ROLLBACK: kept active gen #" + curGen + " online · 0 failed requests"
-        );
-      });
-    }
-    renderCordisNode("onnx");
     window.__kRefreshStudioLocale = function () {
       renderStackStep(curStep);
       renderLifetimeCase(curLtCase);
       renderBceMode(curBceMode);
-      renderCordisNode(curNode);
+      renderStdlibMod(curMod);
     };
   }
 
@@ -2141,20 +2121,20 @@
     var metricBtns = document.querySelectorAll("[data-bench-metric]");
 
     var WORKLOADS = [
-      { name: "records", subZh: "内联可变模式枚举", subEn: "Variable-mode inline enum", speed: 2.26, mem: 3.98 },
-      { name: "respond-dto", subZh: "DTO 构造与序列化 (400K)", subEn: "DTO serialize (400K, M6)", speed: 2.04, mem: 1.85 },
-      { name: "word-count", subZh: "词频统计 (400 万词)", subEn: "Token frequency (4M, M6)", speed: 1.84, mem: 1.42 },
-      { name: "interp", subZh: "AST 表达式树求值", subEn: "AST tree interpreter", speed: 1.41, mem: 2.04 },
-      { name: "sexp-owned", subZh: "S-表达式所有权树", subEn: "Owned S-expression tree", speed: 1.34, mem: 2.43 },
-      { name: "graph-csr", subZh: "checkfree 无越界图遍历", subEn: "checkfree CSR BFS", speed: 1.32, mem: 1.18 },
-      { name: "bintrees", subZh: "数据栈类型化引用树", subEn: "Data-stack binary trees", speed: 1.15, mem: 1.28 }
+      { name: "respond-dto", subZh: "DTO 构造与序列化 (400K)", subEn: "DTO serialize (400K, idiomatic)", speed: 2.11, mem: 1.14 },
+      { name: "word-count", subZh: "词频统计 (400 万词)", subEn: "Token frequency (4M, idiomatic)", speed: 1.70, mem: 1.38 },
+      { name: "sexp-owned", subZh: "S-表达式所有权树 (100K)", subEn: "Owned S-expression tree (100K)", speed: 1.41, mem: 2.61 },
+      { name: "sum", subZh: "大数组规约 (1,600 万)", subEn: "Array reduction (16M, matched)", speed: 1.27, mem: 1.00 },
+      { name: "logscan", subZh: "日志扫描 (200 万行)", subEn: "Log scanner (2M lines, matched)", speed: 1.13, mem: 1.00 },
+      { name: "graph-csr", subZh: "checkfree 无越界图遍历 (500K)", subEn: "checkfree CSR BFS (500K)", speed: 1.09, mem: 1.00 },
+      { name: "calc", subZh: "表达式求值器 (400K)", subEn: "Expression evaluator (400K)", speed: 1.03, mem: 1.02 }
     ];
 
     var curMetric = "speed";
     function renderRows(metric) {
       curMetric = metric;
       var zh = isZh();
-      var maxVal = metric === "mem" ? 4.0 : 2.5;
+      var maxVal = metric === "mem" ? 3.0 : 2.4;
       var basePct = (1.0 / maxVal) * 100;
       container.innerHTML = WORKLOADS.map(function (w) {
         var val = metric === "mem" ? w.mem : w.speed;
@@ -2163,7 +2143,7 @@
           '<div class="k-bench-row">' +
             '<div class="k-bench-name">' + w.name + '<small>' + (zh ? w.subZh : w.subEn) + '</small></div>' +
             '<div class="k-bench-track">' +
-              '<div class="k-bench-baseline" style="left:' + basePct.toFixed(1) + '%" title="Safe Rust = 1.00x"></div>' +
+              '<div class="k-bench-baseline" style="left:' + basePct.toFixed(1) + '%" title="Extreme Rust = 1.00x"></div>' +
               '<div class="k-bench-fill" style="width:' + pct.toFixed(1) + '%"></div>' +
             '</div>' +
             '<div class="k-bench-val">' + val.toFixed(2) + 'x</div>' +
@@ -2201,7 +2181,7 @@
     var themedHref = svgUrl ? themedDiagramUrl(svgUrl) : "";
     img.src = themedSrc;
     img.alt = title || "Diagram";
-    if (ttl) ttl.textContent = title || (isZh() ? "Kense OS 架构图解" : "Kense OS Diagram");
+    if (ttl) ttl.textContent = title || (isZh() ? "K 语言架构图解" : "K Architecture Diagram");
     if (openLink) {
       if (themedHref) {
         openLink.href = themedHref;
@@ -2261,9 +2241,9 @@
         var bar = document.createElement("div");
         bar.className = "diagram-frame-bar";
         var desc = document.createElement("span");
-        desc.setAttribute("data-en", "Kense OS Architecture Diagram");
-        desc.setAttribute("data-zh", "Kense OS 架构图解");
-        desc.textContent = activeLang === "zh" ? "Kense OS 架构图解" : "Kense OS Architecture Diagram";
+        desc.setAttribute("data-en", "K Architecture Diagram");
+        desc.setAttribute("data-zh", "K 语言架构图解");
+        desc.textContent = activeLang === "zh" ? "K 语言架构图解" : "K Architecture Diagram";
         var acts = document.createElement("span");
         acts.className = "diagram-frame-actions";
         var zoomBtn = document.createElement("button");
@@ -2274,7 +2254,7 @@
         zoomBtn.textContent = activeLang === "zh" ? "放大查看" : "Inspect";
         zoomBtn.addEventListener("click", function () {
           var liveHref = parentLink ? parentLink.getAttribute("href") : img.getAttribute("src");
-          openLightbox(liveHref || img.src, img.alt || "Kense OS Diagram", liveHref);
+          openLightbox(liveHref || img.src, img.alt || "K Architecture Diagram", liveHref);
         });
         acts.appendChild(zoomBtn);
         bar.appendChild(desc);
@@ -2923,26 +2903,62 @@
   }
 
   // ---------- Code Blocks, Tables, Outline Spy & Full-Spec Hash Auto-Open ----------
+  function formatLangLabel(id) {
+    var map = {
+      klang: "K",
+      k: "K",
+      cpp: "C++",
+      "c++": "C++",
+      rust: "Rust",
+      rs: "Rust",
+      c: "C",
+      sh: "Shell",
+      bash: "Shell",
+      zsh: "Shell",
+      powershell: "PowerShell",
+      json: "JSON",
+      toml: "TOML",
+      kcl: "k.kcl",
+      lua: "Lua",
+      commonlisp: "Emacs Lisp",
+      elisp: "Emacs Lisp",
+      cmake: "CMake",
+      xml: "XML",
+      diff: "Diff",
+      text: "Text",
+      txt: "Text",
+      output: "Output"
+    };
+    return map[id] || id;
+  }
+
   function detectLang(el) {
-    var cls = (el.className || "").split(/\s+/);
-    for (var i = 0; i < cls.length; i++) {
-      var c = cls[i];
-      if (c && c !== "sourceCode" && c !== "numberLines") {
-        return c === "klang" ? "k" : c;
+    // 1. Check Pandoc language class on el, child <pre>, and child <code>
+    var candidates = [el];
+    var pre = el.tagName === "PRE" ? el : el.querySelector("pre");
+    var code = el.querySelector("code");
+    if (pre && pre !== el) candidates.push(pre);
+    if (code) candidates.push(code);
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var cls = (candidates[ci].className || "").split(/\s+/);
+      for (var i = 0; i < cls.length; i++) {
+        var c = cls[i];
+        if (!c || c === "sourceCode" || c === "numberLines") continue;
+        if (c.indexOf("language-") === 0) c = c.slice(9);
+        if (c) return formatLangLabel(c.toLowerCase());
       }
     }
-    var code = el.querySelector("code");
-    if (code && code.className) {
-      var m = code.className.match(/language-([a-zA-Z0-9_+-]+)/);
-      if (m) return m[1] === "klang" ? "k" : m[1];
+    // 2. Untagged bare <pre> blocks: never mislabel as K; distinguish output/shell/json/text
+    var prev = el.previousElementSibling;
+    if (prev && (prev.classList.contains("kui-code-wrap") || prev.classList.contains("k-pg"))) {
+      return "Output";
     }
     var raw = (el.textContent || "").trim();
-    if (/^(\$ |curl |git |k (?:build|run|check|fmt|pkg|lsp)\b|cmake |ninja |python3? )/m.test(raw)) return "sh";
-    if (/^(irm |powershell)/im.test(raw)) return "powershell";
-    if (/^#include\b|\bint32_t\b|\bvoid\s+\w+\s*\(/m.test(raw)) return "c";
-    if (/^\s*\{[\s\S]*"[^"]+"\s*:/.test(raw)) return "json";
-    if (/\b(?:fn|async\s+fn|checkfree\s+fn|struct|enum|import|var|let|defer|errdefer|using)\b|\[>\.\.<?\]|\[:\]/.test(raw)) return "k";
-    return "txt";
+    if (/^(\$ |curl |git |k (?:build|run|check|format|test|task|lsp)\b|cmake |ninja |python3? )/m.test(raw)) return "Shell";
+    if (/^(irm |powershell)/im.test(raw)) return "PowerShell";
+    if (/^\s*\{[\s\S]*"[^"]+"\s*:/.test(raw)) return "JSON";
+    if (/:=\s*"/.test(raw)) return "Grammar";
+    return "Text";
   }
 
   function enhanceCodeBlocks() {
@@ -2950,6 +2966,8 @@
     if (!body) return;
     var activeLang = getActiveLang();
     body.querySelectorAll("div.sourceCode, pre").forEach(function (block) {
+      if (block.hasAttribute("data-k-playground")) return;
+      if (block.closest && block.closest(".k-pg")) return;
       if (block.tagName === "PRE" && block.parentElement && block.parentElement.classList.contains("sourceCode")) return;
       if (block.parentElement && block.parentElement.classList.contains("kui-code-wrap")) return;
 

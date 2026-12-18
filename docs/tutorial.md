@@ -1068,7 +1068,7 @@ fn main() {
 ```
 
 ```
-3: rect 2 by 3
+3: rect 2.0 by 3.0
 0: label "hello, klang"
 4: label "x"
 1: circle 1.5
@@ -1789,35 +1789,86 @@ called `k_init`. The signatures that may cross are the ones from
 
 ---
 
-## 20. Resource safety, optionals, and fluent chaining
+## 20. Modern K syntax sugars: `using`, `..base`, destructuring, `?.` / `??`, named args, `defer` / `errdefer`, and UFCS
 
-K has no hidden destructors. Instead, resource cleanup is explicit and lexical:
+K pairs zero-overhead systems semantics with ergonomic syntax sugars so production code stays flat, expressive, and self-documenting:
 
-- `defer { ... }` runs in LIFO order on every exit from the enclosing block.
-- `errdefer { ... }` runs only when unwinding on an error path (`return ... from` or `exception::throw`), so rollback code stays right next to the acquisition that needs it.
-- `?.` and `??` navigate optional references safely without nested `if` blocks.
-- Functions returning `Self&` compose cleanly via UFCS (`builder.step1().step2()`) with zero wrapper overhead.
+- **`using let x = open();` / `using (let y = open()) { ... }`**: deterministic LIFO disposal via `x.dispose()` at scope exit (sugar over `defer`).
+- **`defer` / `errdefer`**: `defer` runs on every exit; `errdefer` runs **only** when unwinding on an error path (`return ... from` or `exception::throw`).
+- **`..base` struct update & `let { field, other: alias } = val;` destructuring**: derive modified structs cleanly and unpack fields without boilerplate.
+- **`?.` optional chaining & `??` null coalescing**: navigate nullable references safely without nested `if` ladders.
+- **Named arguments + defaults**: call `dial("api.k", retries: 5)` in any order without positional guesswork.
+- **UFCS chaining (`-> Self&`) + trailing blocks (`{ it ... }`)**: compose pipelines (`nums.filter() { it % 2 == 0 }.map() { it * 10 }`) and fluent builders with zero wrapper overhead.
 
 ```klang
 import std;
 import http.cache;
 
+struct Endpoint { host: const u8[:], port: i64 = 8080, tls: bool = false }
+struct Session  { id: i64 }
+struct Node     { val: i64, next: Node? = null }
+
+fn open_session(id: i64) -> Session { Session { id: id } }
+fn dispose(s: Session) { print("close#", s.id); }
+
+fn dial(host: const u8[:], port: i64 = 443, retries: i64 = 2) -> i64 {
+    port + retries
+}
+
 fn prepare(fail: bool, rolled_back: bool&) -> bool {
     errdefer { rolled_back = true; }
-    if fail { return false from prepare; }
+    guard !fail else { return false from prepare; }
     return true;
 }
 
 fn main() {
+    // 1. Struct update (..base), field defaults, and destructuring
+    let dev  = Endpoint { host: "localhost" };
+    let prod = Endpoint { port: 443, tls: true, ..dev };
+    let { host, port, tls } = prod;
+    print(host, ":", port, " tls=", tls);
+
+    // 2. Named arguments + trailing-expression function body
+    print("dial=", dial("api.k", retries: 5));
+
+    // 3. Optional chaining (?.) and null coalescing (??)
+    let tail = Node { val: 42 };
+    let head = Node { val: 10, next: tail };
+    let p: Node? = head;
+    let empty: Node? = null;
+    print("opt=", p?.next?.val ?? -1, " fallback=", empty?.val ?? 99);
+
+    // 4. UFCS + trailing-block pipeline + end-relative slice
+    let nums: i64[5] = [1, 2, 3, 4, 5];
+    let doubled_evens = nums.filter() { it % 2 == 0 }.map() { it * 10 };
+    print("evens=", doubled_evens, " tail=", nums[^2..]);
+
+    // 5. Fluent UFCS builder + errdefer error-only rollback
     var rolled = false;
     assert(!prepare(true, rolled) && rolled);
-
     var cc = http_cache::CacheControl { .. };
-    let _ = cc.set_public().set_max_age(60).set_s_maxage(300).set_immutable();
-    var out: u8[>..] = [];
-    cc.format_header(out);
-    assert(out[..] == "public, max-age=60, s-maxage=300, immutable");
+    let _ = cc.set_public().set_max_age(60).set_immutable();
+    var hdr: u8[>..] = [];
+    cc.format_header(hdr);
+    print("cache=", hdr);
+
+    // 6. C#-style `using` scoped disposal (LIFO)
+    using let outer = open_session(1);
+    using (let inner = open_session(2)) {
+        print("active#", outer.id, ",", inner.id);
+    }
 }
+```
+
+```
+localhost:443 tls=true
+dial=448
+opt=42 fallback=99
+evens=[20, 40] tail=[4, 5]
+cache=public, max-age=60, immutable
+active#1,2
+close#2
+close#1
 ```
 
 ---

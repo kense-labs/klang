@@ -56,7 +56,7 @@ the type is a container format's job, not the language's.
 
 ## 3. The image
 
-```
+```text
 uleb128(payload byte count)  payload = the array's element region
 ```
 

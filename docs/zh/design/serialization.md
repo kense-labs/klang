@@ -38,7 +38,7 @@
 <a id="3-the-image"></a>
 ## 3. 映像格式
 
-```
+```text
 uleb128(payload byte count)  payload = the array's element region
 ```
 

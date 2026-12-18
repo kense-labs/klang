@@ -1,13 +1,9 @@
-"""Clean, restrained landing page generator for the K programming language site."""
+"""Clean, restrained, 100% pure K Language landing page generator in KUI style."""
 import html
 
 
 def _t(zh, zh_text, en_text):
     return zh_text if zh else en_text
-
-
-def _product_intro():
-    return ""
 
 
 def _reel(zh):
@@ -44,22 +40,25 @@ def render_landing(root, zh):
     win_cmd = "irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex"
     wasi_cmd = "k build --target wasm32-wasip1 hello.k -o build/hello.wasm"
 
-    docs_href = "https://kense-labs.github.io/docs/klang/" if zh else "https://kense-labs.github.io/en/docs/klang/"
+    docs_href = f"{root}docs/zh/index.html" if zh else f"{root}docs/index.html"
+    start_href = f"{root}docs/zh/quickstart.html" if zh else f"{root}docs/tutorial.html"
     tut_href = f"{root}docs/zh/tutorial.html" if zh else f"{root}docs/tutorial.html"
+    cookbook_href = f"{root}docs/zh/cookbook.html" if zh else f"{root}docs/cookbook.html"
+    effective_href = f"{root}docs/zh/effective_k.html" if zh else f"{root}docs/effective_k.html"
     ref_href = f"{root}docs/zh/reference.html" if zh else f"{root}docs/reference.html"
+    stdlib_href = f"{root}docs/zh/stdlib.html" if zh else f"{root}docs/stdlib.html"
     bench_href = f"{root}docs/zh/bench/summary.html" if zh else f"{root}bench/summary.html"
     samples_href = f"{root}docs/zh/samples.html" if zh else f"{root}samples/index.html"
-    wasm_href = f"{root}docs/zh/design/wasm.html" if zh else f"{root}docs/design/wasm.html"
 
     gateway_cards = [
-        (_t(zh, "K 语言官方文档", "Official K Docs"), docs_href,
-         _t(zh, "与 Kense 官网同步的完整文档、快速入门、架构与命令参考。", "Unified Kense documentation covering quickstart, architecture, and CLI.")),
-        (_t(zh, "交互式教程", "Language Tutorial"), tut_href,
-         _t(zh, "循序渐进掌握数据栈、数组族、受检引用与并发模型。", "Step-by-step guide to data stacks, arrays, checked references, and concurrency.")),
-        (_t(zh, "语言参考手册", "Language Reference"), ref_href,
-         _t(zh, "查阅值域索引类型、生命周期规则、checkfree 契约与 C ABI。", "Specification for domain indices, lifetime roots, checkfree, and C ABI.")),
-        (_t(zh, "35 个可运行示例", "35 Runnable Samples"), samples_href,
-         _t(zh, "可直接通过 k run 或 k build 编译执行的真实系统与算法例程。", "Real systems, algorithm, and concurrency programs ready for k run.")),
+        (_t(zh, "零基础入门教程", "Language Tutorial"), tut_href,
+         _t(zh, "循序渐进掌握数据栈、数组族、受检引用、defer/errdefer 与结构化并发。", "Step-by-step guide to data stacks, arrays, checked references, defer/errdefer, and async.")),
+        (_t(zh, "生产实战手册", "Production Cookbook"), cookbook_href,
+         _t(zh, "全部通过编译器实跑校验的 HTTP/TLS 1.3、SQL 连接池、PKCS#8 PKI 与 CLI 配方。", "Compiler-verified recipes for HTTP/TLS 1.3, SQL pools, PKCS#8 PKI, tracing, and CLIs.")),
+        (_t(zh, "惯用 K 最佳实践", "Effective K"), effective_href,
+         _t(zh, "调用方缓冲区、UFCS 链式构建器、错误处理矩阵与 checkfree 性能工程规范。", "Idiomatic K engineering guide for buffers, UFCS builders, error handling, and checkfree.")),
+        (_t(zh, "143 标准库与 35 示例", "143 Stdlib & 35 Samples"), stdlib_href,
+         _t(zh, "零外部依赖纯 K 标准库全量索引，以及可直接 k run 的 35 个完整程序。", "All 143 zero-dependency pure-K stdlib modules plus 35 runnable sample programs.")),
     ]
     gateway_html = "".join(
         f'<a class="k-gateway-card" href="{href}">'
@@ -75,11 +74,11 @@ def render_landing(root, zh):
         <span class="k-title-prefix">{_t(zh, "内存安全的系统速度，编译至", "Zero-GC systems speed for")}</span>
         {_reel(zh)}
       </h1>
-      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 自举、零 C++ 的内存安全系统编程语言。编译期验证引用生命周期并消除越界检查，数据栈作用域退出时 O(1) 瞬时回收。", "A 100% self-hosted, zero-C++ memory-safe systems language with compile-time lifetime proofs, bounds-check elimination, and O(1) scope-exit data stacks.")}</p>
+      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。编译期验证引用生命周期并消除越界检查，内置 143 个零外部依赖纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with compile-time lifetime proofs, bounds-check elimination, and 143 zero-dependency stdlib modules.")}</p>
 
       <div class="k-cta-row">
-        <a class="k-cover-btn k-cover-btn--primary" href="{docs_href}">{_t(zh, "阅读文档", "Read Docs")} <span aria-hidden="true">→</span></a>
-        <a class="k-cover-btn k-cover-btn--secondary" href="{tut_href}">{_t(zh, "快速教程", "Tutorial")}</a>
+        <a class="k-cover-btn k-cover-btn--primary" href="{start_href}">{_t(zh, "快速开始", "Get Started")} <span aria-hidden="true">→</span></a>
+        <a class="k-cover-btn k-cover-btn--secondary" href="{docs_href}">{_t(zh, "浏览全部文档", "Documentation")}</a>
       </div>
     </div>
 
@@ -105,14 +104,14 @@ def render_landing(root, zh):
     <div class="k-section-head">
       <div>
         <h2 id="k-specimens-heading">{_t(zh, "三项核心机制", "Three core primitives")}</h2>
-        <p class="k-section-note">{_t(zh, "无垃圾回收停顿，无繁琐生命周期标注，一套源码覆盖原生桌面与 WebAssembly。", "No GC pauses, no lifetime gymnastics — one source base targeting native binaries and WebAssembly.")}</p>
+        <p class="k-section-note">{_t(zh, "无垃圾回收停顿，无繁琐生命周期标注，一套源码覆盖原生二进制、WASI 与即时运行。", "No GC pauses, no lifetime annotations — one source base targeting native binaries, WASI, and instant JIT.")}</p>
       </div>
-      <a class="k-more-link" href="{docs_href}">{_t(zh, "查看官方文档", "Read official docs")} <span aria-hidden="true">→</span></a>
+      <a class="k-more-link" href="{docs_href}">{_t(zh, "文档总览", "All documentation")} <span aria-hidden="true">→</span></a>
     </div>
 
     <div class="k-clean-pillars">
       <article class="k-pillar-card">
-        <h3><a href="{docs_href}">{_t(zh, "地址稳定数据栈", "Address-stable data stacks")} <span aria-hidden="true">→</span></a></h3>
+        <h3><a href="{tut_href}">{_t(zh, "地址稳定数据栈", "Address-stable data stacks")} <span aria-hidden="true">→</span></a></h3>
         <p>{_t(zh, "变长容器与可变模式枚举直接按真实载荷紧凑排列在数据栈上，作用域退出时单指令 O(1) 回收，配合 defer / errdefer 确定性清理。", "Growable slices and inline enums live on address-stable data stacks that rewind in O(1) at scope exit with deterministic defer / errdefer cleanup.")}</p>
       </article>
       <article class="k-pillar-card">
@@ -120,20 +119,20 @@ def render_landing(root, zh):
         <p>{_t(zh, "通过 u32 in arr 与 u32 upto end 表达索引不变量；若热循环残留任何运行时越界分支，checkfree 在编译期直接报错。", "Express index invariants via u32 in arr and u32 upto end; checkfree rejects compilation if any bounds check remains in a hot loop.")}</p>
       </article>
       <article class="k-pillar-card">
-        <h3><a href="{wasm_href}">{_t(zh, "原生、WASI 与 C 互操作", "Native, WASI & C ABI")} <span aria-hidden="true">→</span></a></h3>
-        <p>{_t(zh, "单可执行文件 k 集成纯 K 原生后端、C/LTO、TinyCC JIT 与 wasm32-wasip1，通过 extern / export fn 零胶水直连 C 库。", "One k binary bundles pure-K native codegen, C/LTO, TinyCC JIT, and wasm32-wasip1 with direct extern / export C ABI bindings.")}</p>
+        <h3><a href="{stdlib_href}">{_t(zh, "143 个零依赖纯 K 标准库", "143 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化异步与 W3C 追踪，全量通过 100% 覆盖率门禁与形式化验证。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async, and tracing — backed by a 100% coverage gate and formal proofs.")}</p>
       </article>
     </div>
   </section>
 
-  <!-- Live Compiler & Data Stack Workbench -->
+  <!-- Live Compiler & Stdlib Workbench -->
   <section class="k-section k-bounds" id="k-live-studio" aria-labelledby="k-studio-heading">
     <div class="k-section-head">
       <div>
-        <h2 id="k-studio-heading">{_t(zh, "交互推演数据栈与编译检查", "Interactive compiler workbench")}</h2>
-        <p class="k-section-note">{_t(zh, "单步观察数据栈 O(1) 回退、引用逃逸拦截、checkfree 汇编消除与 Cordis 热切换。", "Step through O(1) stack rewind, escape diagnostics, checkfree codegen, and Cordis hot-swap.")}</p>
+        <h2 id="k-studio-heading">{_t(zh, "交互推演数据栈、编译检查与标准库", "Interactive compiler & stdlib workbench")}</h2>
+        <p class="k-section-note">{_t(zh, "单步观察数据栈 O(1) 回退、引用逃逸拦截、checkfree 汇编消除与纯 K 生产标准库。", "Step through O(1) stack rewind, escape diagnostics, checkfree codegen, and pure-K production stdlib modules.")}</p>
       </div>
-      <a class="k-more-link" href="{tut_href}">{_t(zh, "打开完整教程", "Open tutorial")} <span aria-hidden="true">→</span></a>
+      <a class="k-more-link" href="{cookbook_href}">{_t(zh, "打开生产实战手册", "Open Cookbook")} <span aria-hidden="true">→</span></a>
     </div>
 
     <div class="k-live-toolbar">
@@ -142,7 +141,7 @@ def render_landing(root, zh):
         <button type="button" class="k-pill-tab" data-studio-tab="stack" aria-pressed="true">{_t(zh, "数据栈回退", "Data Stack")}</button>
         <button type="button" class="k-pill-tab" data-studio-tab="lifetime" aria-pressed="false">{_t(zh, "生命周期检查", "Lifetimes")}</button>
         <button type="button" class="k-pill-tab" data-studio-tab="bce" aria-pressed="false">{_t(zh, "checkfree", "checkfree")}</button>
-        <button type="button" class="k-pill-tab" data-studio-tab="cordis" aria-pressed="false">{_t(zh, "Cordis 热切换", "Cordis")}</button>
+        <button type="button" class="k-pill-tab" data-studio-tab="stdlib" aria-pressed="false">{_t(zh, "纯 K 标准库", "Pure-K Stdlib")}</button>
       </div>
     </div>
 
@@ -156,7 +155,7 @@ def render_landing(root, zh):
             <button type="button" class="k-step-pill" data-stack-step="3" aria-pressed="false">{_t(zh, "4. O(1) 回退", "4. O(1) Rewind")}</button>
           </div>
           <div class="k-pane-actions">
-            <button type="button" class="k-mini-btn" id="k-stack-grow">{_t(zh, "+ 16 KB", "+ 16 KB")}</button>
+            <button type="button" class="k-mini-btn" id="k-stack-grow">+ 16 KB</button>
             <button type="button" class="k-mini-btn" id="k-stack-auto" aria-pressed="false">{_t(zh, "自动", "Auto")}</button>
             <button type="button" class="k-mini-btn k-mini-btn--solid" id="k-stack-next">{_t(zh, "下一步 →", "Step →")}</button>
           </div>
@@ -166,7 +165,7 @@ def render_landing(root, zh):
             <div class="k-code-card-bar"><span>request_batch.k</span><span class="k-code-tag" id="k-stack-line-tag">line 2 · frame #0</span></div>
             <div class="k-sim-lines" id="k-stack-code">
               <div class="k-sim-line" data-line="0"><i>1</i><span><b class="kw">fn</b> <b>serve_batch</b>(packets: <b class="kw">const</b> <em class="ty">Packet</em>[:]) -&gt; <em class="ty">Summary</em> {{</span></div>
-              <div class="k-sim-line is-active" data-line="0"><i>2</i><span>    <b class="kw">var</b> out = <em class="ty">Summary</em> {{ count: 0, bytes: 0 }};</span></div>
+              <div class="k-sim-line is-active" data-line="0"><i>2</i><span>    <b class="kw">var</b> out = <em class="ty">Summary</em> {{ .. }};</span></div>
               <div class="k-sim-line" data-line="1"><i>3</i><span>    <b class="kw">for</b> pkt <b class="kw">in</b> packets {{</span></div>
               <div class="k-sim-line" data-line="1"><i>4</i><span>        <b class="kw">var</b> tokens: <em class="ty">Token</em>[&gt;..] = parse_batch(pkt);</span></div>
               <div class="k-sim-line" data-line="2"><i>5</i><span>        expand_macros(tokens, pkt);</span></div>
@@ -254,44 +253,43 @@ def render_landing(root, zh):
         </div>
       </div>
 
-      <div class="k-studio-pane" data-studio-pane="cordis" hidden>
+      <div class="k-studio-pane" data-studio-pane="stdlib" hidden>
         <div class="k-pane-head">
           <div class="k-step-pills">
-            <span class="k-cordis-lock-pill">cordis.lock · sha256:9f4c…82a1</span>
-            <span class="k-cordis-gen-pill" id="k-cordis-gen-badge">{_t(zh, "代际 gen #1", "gen #1")}</span>
+            <span class="k-cordis-lock-pill">{_t(zh, "143 个零外部依赖纯 K 模块", "143 zero-dependency pure-K modules")}</span>
+            <span class="k-cordis-gen-pill">{_t(zh, "100% 覆盖率门禁 + Z3 / TLA+", "100% coverage gate + Z3 / TLA+")}</span>
           </div>
           <div class="k-pane-actions">
-            <button type="button" class="k-mini-btn k-mini-btn--solid" id="k-cordis-swap">{_t(zh, "热切换 v1 → v2", "Hot-Swap v1 → v2")}</button>
-            <button type="button" class="k-mini-btn" id="k-cordis-fault">{_t(zh, "模拟回滚", "Simulate Rollback")}</button>
+            <a class="k-mini-btn k-mini-btn--solid" href="{stdlib_href}">{_t(zh, "标准库索引 →", "Stdlib Index →")}</a>
           </div>
         </div>
         <div class="k-cordis-grid">
-          <div class="k-cordis-nodes" id="k-cordis-nodes">
-            <button type="button" class="k-cordis-node is-selected" data-node="onnx">
+          <div class="k-cordis-nodes" id="k-stdlib-nodes">
+            <button type="button" class="k-cordis-node is-selected" data-stdlib-mod="http">
               <span class="k-node-dot is-live"></span>
-              <div><strong>onnx-runtime-cpu</strong><small id="k-onnx-ver">provider · gen #1 · pinned</small></div>
-              <span class="k-node-tag">AI</span>
-            </button>
-            <button type="button" class="k-cordis-node" data-node="tcp">
-              <span class="k-node-dot is-live"></span>
-              <div><strong>bounded-tcp-gateway</strong><small>ingress · max 4,096 streams</small></div>
+              <div><strong>http.server + tls</strong><small>RFC 8446 TLS 1.3 · HTTP/1.1 &amp; H2</small></div>
               <span class="k-node-tag">NET</span>
             </button>
-            <button type="button" class="k-cordis-node" data-node="ts">
+            <button type="button" class="k-cordis-node" data-stdlib-mod="sql">
               <span class="k-node-dot is-live"></span>
-              <div><strong>k-cordis-ts (QuickJS)</strong><small>guest ESM · top-level await</small></div>
-              <span class="k-node-tag">ESM</span>
+              <div><strong>sql + ConnPool</strong><small>bind_query · LIFO pool &amp; savepoints</small></div>
+              <span class="k-node-tag">DATA</span>
             </button>
-            <button type="button" class="k-cordis-node" data-node="wasi">
+            <button type="button" class="k-cordis-node" data-stdlib-mod="async">
               <span class="k-node-dot is-live"></span>
-              <div><strong>wasm32-wasip1-host</strong><small>sandbox · preopened caps</small></div>
-              <span class="k-node-tag">WASI</span>
+              <div><strong>task_scope + context</strong><small>structured async · CancelToken · OTLP</small></div>
+              <span class="k-node-tag">ASYNC</span>
+            </button>
+            <button type="button" class="k-cordis-node" data-stdlib-mod="pki">
+              <span class="k-node-dot is-live"></span>
+              <div><strong>crypto.pkcs8 + x509</strong><small>Ed25519 · P-256 · CSR · JWT/JWKS</small></div>
+              <span class="k-node-tag">PKI</span>
             </button>
           </div>
           <div class="k-cordis-inspector">
-            <div class="k-code-card-bar"><span id="k-cordis-title">Service Contract · onnx-runtime-cpu</span><span class="k-code-tag" id="k-cordis-abi">ABI v1 · Verified</span></div>
-            <div class="k-cordis-detail" id="k-cordis-detail"></div>
-            <div class="k-cordis-log" id="k-cordis-log"></div>
+            <div class="k-code-card-bar"><span id="k-stdlib-title">stdlib/http/server.k</span><span class="k-code-tag" id="k-stdlib-proof">100.00% cov · TLA+ &amp; Z3</span></div>
+            <div class="k-cordis-detail" id="k-stdlib-detail"></div>
+            <pre class="k-cordis-log" id="k-stdlib-code"></pre>
           </div>
         </div>
       </div>
@@ -302,28 +300,28 @@ def render_landing(root, zh):
   <section class="k-section k-bounds" id="k-benchmarks" aria-labelledby="k-bench-heading">
     <div class="k-section-head">
       <div>
-        <h2 id="k-bench-heading">{_t(zh, "性能与内存实测", "Benchmarks")}</h2>
-        <p class="k-section-note">{_t(zh, "16 项大型负载几何平均对比安全 Rust 与现代 C++。", "16-workload geometric mean against Safe Rust and modern C++.")}</p>
+        <h2 id="k-bench-heading">{_t(zh, "对比极致优化 Rust 实测", "Benchmarks vs Extreme Rust")}</h2>
+        <p class="k-section-note">{_t(zh, "同机配对实测对比开启全量极致编译选项的 Rust（opt-level=3, fat LTO, panic=abort, target-cpu=native）。", "Paired head-to-head against maximum-optimization Rust (opt-level=3, fat LTO, panic=abort, target-cpu=native).")}</p>
       </div>
       <a class="k-more-link" href="{bench_href}">{_t(zh, "完整基准报告", "Full benchmark report")} <span aria-hidden="true">→</span></a>
     </div>
 
     <div class="k-metric-bento">
       <div class="k-metric-tile">
-        <strong class="k-metric-big">1.19<span>x</span></strong>
-        <p>{_t(zh, "快于安全 Rust 基线", "Faster than Safe Rust")}</p>
+        <strong class="k-metric-big">1.24<span>×</span></strong>
+        <p>{_t(zh, "综合快于极致优化 Rust", "Faster than Extreme Rust")}</p>
       </div>
       <div class="k-metric-tile">
-        <strong class="k-metric-big">3.54<span>x</span></strong>
-        <p>{_t(zh, "快于惯用 C++", "Faster than idiomatic C++")}</p>
+        <strong class="k-metric-big">2.61<span>×</span></strong>
+        <p>{_t(zh, "最高峰值内存更低（20/20 全胜）", "Lower peak RSS (20/20 wins)")}</p>
       </div>
       <div class="k-metric-tile">
-        <strong class="k-metric-big">1.25<span>x</span></strong>
-        <p>{_t(zh, "峰值内存低于安全 Rust", "Lower peak RAM vs Rust")}</p>
+        <strong class="k-metric-big">7.2<span>×</span></strong>
+        <p>{_t(zh, "原生可执行文件更小（55 KB 中位数）", "Smaller binaries (55 KB median)")}</p>
       </div>
       <div class="k-metric-tile">
-        <strong class="k-metric-big">0<span>ms</span></strong>
-        <p>{_t(zh, "运行时 GC 停顿", "Runtime GC pauses")}</p>
+        <strong class="k-metric-big">143</strong>
+        <p>{_t(zh, "零外部依赖纯 K 标准库模块", "Zero-dep pure-K stdlib modules")}</p>
       </div>
     </div>
 
@@ -334,7 +332,7 @@ def render_landing(root, zh):
           <button type="button" class="k-pill-tab" data-bench-metric="speed" aria-pressed="true">{_t(zh, "速度倍率", "Speedup")}</button>
           <button type="button" class="k-pill-tab" data-bench-metric="mem" aria-pressed="false">{_t(zh, "内存优势", "Peak RAM")}</button>
         </div>
-        <span class="k-bench-legend"><i></i>{_t(zh, "1.0x 为安全 Rust 基线", "1.0x = Safe Rust baseline")}</span>
+        <span class="k-bench-legend"><i></i>{_t(zh, "1.0x 为极致优化 Rust 基线", "1.0x = Extreme Rust (-O3 fat LTO)")}</span>
       </div>
       <div class="k-bench-rows" id="k-bench-rows"></div>
     </div>
@@ -355,63 +353,75 @@ def render_spec_close():
 
 
 def render_landing_footer(root, zh, source_rel):
-    kense_home = "https://kense-labs.github.io/" if zh else "https://kense-labs.github.io/en/"
-    kui_home = "https://kense-labs.github.io/kui/" if zh else "https://kense-labs.github.io/en/kui/"
-    docs_home = "https://kense-labs.github.io/docs/klang/" if zh else "https://kense-labs.github.io/en/docs/klang/"
+    quick = f"{root}docs/zh/quickstart.html" if zh else f"{root}docs/tutorial.html#2-running-something"
     tut = f"{root}docs/zh/tutorial.html" if zh else f"{root}docs/tutorial.html"
     cookbook = f"{root}docs/zh/cookbook.html" if zh else f"{root}docs/cookbook.html"
     effective = f"{root}docs/zh/effective_k.html" if zh else f"{root}docs/effective_k.html"
     ref = f"{root}docs/zh/reference.html" if zh else f"{root}docs/reference.html"
-    bench = f"{root}docs/zh/bench/summary.html" if zh else f"{root}bench/summary.html"
+    spec = f"{root}docs/zh/k_spec.html" if zh else f"{root}docs/k_spec.html"
+    stdlib = f"{root}docs/zh/stdlib.html" if zh else f"{root}docs/stdlib.html"
     samples = f"{root}docs/zh/samples.html" if zh else f"{root}samples/index.html"
+    cli = f"{root}docs/zh/command_line.html" if zh else f"{root}docs/command_line.html"
+    pkgs = f"{root}docs/zh/packages.html" if zh else f"{root}docs/packages.html"
+    editors = f"{root}docs/zh/editors.html" if zh else f"{root}docs/editors.html"
+    bench = f"{root}docs/zh/bench/summary.html" if zh else f"{root}bench/summary.html"
+    changelog = f"{root}CHANGELOG.html"
     return f"""<footer class="k-company-footer k-bounds">
   <div class="k-footer-card">
     <div class="k-footer-grid">
       <div class="k-footer-brand">
         <a class="k-footer-lockup" href="{root}{"README.zh-CN.html" if zh else "index.html"}">
-          <svg width="20" height="20" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <path fill="var(--klang-stem, #18181B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>
-            <path fill="var(--klang-cap, #52525B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z"/>
-            <path fill="var(--klang-wing-top, #3F3F46)" d="M23 29.5 40.5 9H52.5L33.5 31.5H23Z"/>
-            <path fill="var(--klang-wing-bot, #09090B)" d="M32.5 29.5 53.5 55H40.5L23 34V29.5Z"/>
-            <path fill="var(--klang-fold, #000000)" d="m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z"/>
-            <path fill="var(--klang-spark, #FFFFFF)" d="m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>
+          <svg width="22" height="22" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+            <defs>
+              <clipPath id="kense-bars-footer">
+                <path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>
+                <path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>
+                <path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>
+              </clipPath>
+            </defs>
+            <path fill="currentColor" d="M33.8 14.6V46.7L47.0 35.8L52.2 41.3L38.0 54.0H57.4L85.8 86.4H57.3L34.0 61.2V72.5L17.6 86.8H14.2V34.0Z"/>
+            <g fill="currentColor">
+              <path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>
+              <path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>
+              <path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>
+            </g>
+            <path clip-path="url(#kense-bars-footer)" fill="#4D60FD" d="M36 11H86V14.2C83.2 14.2 81.8 14.8 79.8 14.5C77.5 14.1 76.2 13.0 74.0 15.2C71.8 17.4 69.2 17.0 66.8 15.7C64.2 14.4 62.2 16.2 60.0 20.1C57.6 24.0 54.4 16.4 50.8 17.2C47.5 17.9 45.2 21.2 41.8 21.1C39.2 21.0 37.2 18.2 36 16.5Z"/>
           </svg>
           <span>{_t(zh, "K 编程语言", "K Language")}</span>
         </a>
-        <p>{_t(zh, "100% 自举、零 C++ 的内存安全系统编程语言。", "100% self-hosted, zero-C++ memory-safe systems language.")}</p>
+        <p>{_t(zh, "100% 纯 K 自举、零 C++、无 GC 的内存安全系统编程语言。", "100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language.")}</p>
       </div>
       <div class="k-footer-col">
-        <h3>{_t(zh, "文档与学习", "Docs & Learn")}</h3>
+        <h3>{_t(zh, "学习路径", "Learn")}</h3>
         <ul>
-          <li><a href="{docs_home}">{_t(zh, "K 语言官方文档", "Official K Docs")}</a></li>
-          <li><a href="{tut}">{_t(zh, "语言教程", "Tutorial")}</a></li>
+          <li><a href="{quick}">{_t(zh, "10 分钟快速上手", "Quick Start")}</a></li>
+          <li><a href="{tut}">{_t(zh, "零基础入门教程", "Tutorial")}</a></li>
           <li><a href="{cookbook}">{_t(zh, "生产实战手册", "Production Cookbook")}</a></li>
           <li><a href="{effective}">{_t(zh, "惯用 K 最佳实践", "Effective K")}</a></li>
+        </ul>
+      </div>
+      <div class="k-footer-col">
+        <h3>{_t(zh, "语言与标准库", "Reference & Stdlib")}</h3>
+        <ul>
           <li><a href="{ref}">{_t(zh, "语言参考手册", "Language Reference")}</a></li>
-        </ul>
-      </div>
-      <div class="k-footer-col">
-        <h3>{_t(zh, "实践与基准", "Samples & Data")}</h3>
-        <ul>
+          <li><a href="{spec}">{_t(zh, "形式化语言规范", "Language Specification")}</a></li>
+          <li><a href="{stdlib}">{_t(zh, "标准库（143 模块）", "Standard Library (143)")}</a></li>
           <li><a href="{samples}">{_t(zh, "35 个实战示例", "35 Code Samples")}</a></li>
-          <li><a href="{bench}">{_t(zh, "16 项性能基准", "Benchmark Suite")}</a></li>
-          <li><a href="https://github.com/kense-labs/klang">GitHub · kense-labs/klang</a></li>
         </ul>
       </div>
       <div class="k-footer-col">
-        <h3>{_t(zh, "Kense 生态", "Kense Ecosystem")}</h3>
+        <h3>{_t(zh, "工具链与 KStudio", "Toolchain & KStudio")}</h3>
         <ul>
-          <li><a href="{kense_home}">{_t(zh, "Kense 官网", "Kense Home")}</a></li>
-          <li><a href="https://github.com/kense-labs/kstudio">{_t(zh, "KStudio 桌面 IDE", "KStudio Desktop IDE")}</a></li>
-          <li><a href="{kui_home}">{_t(zh, "KUI 组件库", "KUI Components")}</a></li>
-          <li><a href="https://kense-labs.github.io/docs/">{_t(zh, "全部产品文档", "All Product Docs")}</a></li>
+          <li><a href="{cli}">{_t(zh, "命令行工具 (k)", "Command Line (k)")}</a></li>
+          <li><a href="{pkgs}">{_t(zh, "包管理与 k.kcl 项目", "Packages & k.kcl")}</a></li>
+          <li><a href="{editors}">{_t(zh, "KStudio IDE 与编辑器", "KStudio IDE & Editors")}</a></li>
+          <li><a href="{bench}">{_t(zh, "性能基准报告", "Benchmark Suite")}</a></li>
         </ul>
       </div>
     </div>
     <div class="k-footer-legal">
-      <span>© Kense · MIT License</span>
-      <a href="{docs_home}">{_t(zh, "K 语言官方文档", "Official K Docs")}</a>
+      <span>© K Programming Language · MIT License</span>
+      <a href="{changelog}">{_t(zh, "版本变更日志", "Changelog")}</a>
     </div>
   </div>
 </footer>"""

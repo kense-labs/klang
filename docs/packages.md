@@ -3,6 +3,7 @@
 <details>
 <summary>Table of contents</summary>
 
+- [0. Declarative projects and tasks (`k.kcl`)](#0-declarative-projects-and-tasks-kkcl)
 - [1. Running and building](#1-running-and-building)
 - [2. Using a package](#2-using-a-package)
 - [3. A program with C of its own](#3-a-program-with-c-of-its-own)
@@ -15,6 +16,31 @@ This page explains how to turn a K program into an executable, how to
 use libraries that are not part of the compiler, and how to make such a
 library. The design behind this, and how the compiler implements it, are
 described in [design/packages.md](design/packages.md).
+
+## 0. Declarative projects and tasks (`k.kcl`)
+
+For multi-file projects, reproducible dependency locking, offline vendoring, and declarative build/test tasks, initialize a `k.kcl` workspace:
+
+```bash
+k new myapp && cd myapp          # scaffold main.k, starter test, .gitignore
+k add kense-labs/k-io-buffer     # add a dependency to k.kcl
+k lock                           # pin exact revisions & checksums
+k tree                           # inspect resolved dependency graph
+k audit                          # verify offline integrity and constraints
+k vendor                         # copy locked deps for air-gapped builds
+k build --locked --offline       # reproducible offline release build
+```
+
+Use `k task` to run justfile-style recipes declared in the `tasks { ... }` block of `k.kcl` (walks upward to the manifest directory automatically):
+
+```bash
+k task --list                    # list public tasks and parameters
+k task --show release            # inspect task deps, args, env, and commands
+k task --dry-run release         # preview expanded commands without running
+k task release                   # execute the recipe (or shorthand: k release)
+```
+
+Recipes support template variables (`{{K}}`, `{{DIR}}`, `{{ROOT}}`, `{{OS}}`, `{{ARCH}}`, `{{ARGS}}`, `{{env.VAR|default}}`) and step prefixes (`@cmd` to silence echo, `-cmd` to ignore non-zero exit). Run `k help lock` and `k help task` for the complete flag reference.
 
 ## 1. Running and building
 
@@ -134,7 +160,7 @@ C; this still works for small shims written against the generated types
 
 A package is a git repository (or any directory) laid out like this:
 
-```
+```text
 mylib/
   mylib.k        the entry: `namespace mylib;`, its declarations
   mylib.build        the sidecar, when there is C to build (optional)
@@ -360,7 +386,7 @@ any build script; pinning a version expresses trust in that code.
 
 ## 5. The cache
 
-```
+```text
 ~/.klang/
   config                          cc = "clang";
   pkg/<host>/<owner>/<repo>/<ref>/   fetched packages, submodules included

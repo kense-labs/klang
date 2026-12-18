@@ -26,7 +26,7 @@
 <a id="1-commands"></a>
 ## 1. 命令
 
-```
+```text
 k <command> file.k [options] [-- program args...]
 k file.k [options] [-- program args...]
 ```
@@ -206,7 +206,7 @@ k check hello.k
 
 运行模式仅打印程序自身输出的内容。检查成功时不打印任何内容，而构建成功时仅打印 `built` 那一行。错误和警告信息输出到 stderr，每条都附带其所指向的源码行；当编译器知道列位置时，还会在对应代码下方标出 `^~~~`：
 
-```
+```text
 x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
     xs.push(((r as i64) << 32) | (c as i64));
                                   ^~~~~~~~

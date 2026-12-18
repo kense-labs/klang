@@ -81,36 +81,36 @@ struct RangeQuery {
 }
 
 fn from_table(q: RangeQuery&, name: const u8[:]) -> RangeQuery& {
-    if name.len == 0 || name.len > 32 { q.err = true; return q; }
+    guard name.len > 0 && name.len <= 32 else { q.err = true; return q; }
     format(q.table, name);
     return q;
 }
 
 fn skip(q: RangeQuery&, n: i64) -> RangeQuery& {
-    if n < 0 { q.err = true; return q; }
+    guard n >= 0 else { q.err = true; return q; }
     q.offset = n;
     return q;
 }
 
 fn take(q: RangeQuery&, n: i64) -> RangeQuery& {
-    if n <= 0 || n > 1000 { q.err = true; return q; }
+    guard n > 0 && n <= 1000 else { q.err = true; return q; }
     q.limit = n;
     return q;
 }
 
 fn render(q: RangeQuery&, out: u8[>..]&) -> bool {
-    if q.err || q.table.len == 0 { return false; }
+    guard !q.err && q.table.len > 0 else { return false; }
     format(out, "SELECT * FROM ", q.table, " LIMIT ", q.limit, " OFFSET ", q.offset);
     return true;
 }
 
 fn main() {
-    var q = RangeQuery { table: "", limit: 0, offset: 0, err: false };
+    var q = RangeQuery { .. };
     var out: u8[>..] = [];
     let ok = q.from_table("events").skip(20).take(50).render(out);
     print("ok=", ok, " sql=", out);
 
-    var bad = RangeQuery { table: "", limit: 0, offset: 0, err: false };
+    var bad = RangeQuery { .. };
     out.clear();
     let bad_ok = bad.from_table("events").take(-5).render(out);
     print("bad_ok=", bad_ok);
@@ -144,10 +144,10 @@ struct Config { port: i64? }
 
 fn validate_port(raw: const u8[:]) -> i64 {
     let p, ok = parse_int(raw);
-    if !ok || p < 1 || p > 65535 {
+    guard ok && p >= 1 && p <= 65535 else {
         return false from load_port;
     }
-    return p;
+    p
 }
 
 fn load_port(raw: const u8[:], out: i64&, rolled_back: bool&) -> bool {
@@ -157,7 +157,7 @@ fn load_port(raw: const u8[:], out: i64&, rolled_back: bool&) -> bool {
 }
 
 fn main() {
-    let cfg = Config { port: null };
+    let cfg = Config { .. };
     let effective = cfg.port ?? 8080;
     print("default_port=", effective);
 

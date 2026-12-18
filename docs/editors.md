@@ -5,21 +5,33 @@ so K works across desktop IDEs and terminal editors alike.
 
 ## KStudio IDE (Recommended)
 
-**[KStudio](https://github.com/kense-labs/kstudio)** is a native desktop IDE built
-with Rust & GPUI for first-class **K (`.k`)** and **KCL (`.kcl`)** development
-(zero telemetry, MIT-licensed):
+**[KStudio](https://github.com/kense-labs/kstudio)** is a native GPU-accelerated desktop IDE built with Rust & GPUI for first-class **K (`.k`)** and **KCL (`.kcl`)** development (zero telemetry, MIT-licensed).
 
-- **Download**: Grab the Developer ID–signed and Apple-notarized macOS Apple Silicon
-  offline installer (`KStudio-Installer-<version>-darwin-arm64.dmg`) from
-  **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)**
-  (with automatic SHA-256 & signature-verified updates).
-- **Zero-config K & KCL tooling**: Built-in `.k` and `.kcl` syntax highlighting,
-  snippets, `k.kcl` real-time diagnostics/completions/formatting/outline, and
-  automatic `k lsp` + `k dap` integration once `k` is on `PATH` (or configured via
-  `klang.compilerPath`), plus **K: Check Program**, **K: Run with JIT**, and
-  **K: Build Executable**.
-- **Familiar workflow**: Ships with IntelliJ IDEA keybindings, an integrated GPU
-  terminal (`libghostty-vt`), Open VSX extensions, and 13 offline display languages.
+### Download & Verified Updates
+
+- **macOS Apple Silicon**: Download the Developer ID–signed and Apple-notarized offline installer (`KStudio-Installer-<version>-darwin-arm64.dmg`) from **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)**.
+- **Automatic Updates**: Once installed, KStudio checks for updates automatically with SHA-256 checksum and code-signature verification before applying in-place upgrades.
+
+### Built-In K & KCL Capabilities
+
+| Capability | What works out of the box |
+|---|---|
+| **K Language Server (`k lsp`)** | Auto-discovers `k` on `PATH` (or via `klang.compilerPath`): live diagnostics, hover types & lifetime roots, go-to-definition, find references, rename, inlay hints, semantic tokens, generic instantiation code lenses, and `k format` on save |
+| **KCL (`k.kcl`) IntelliSense** | Native `.kcl` syntax highlighting, schema diagnostics, completions, hover docs, formatting, and document outline for manifests and `tasks { ... }` |
+| **One-Click Commands** | Command palette actions for **K: Check Program**, **K: Run with JIT**, **K: Build Executable**, and `k test` |
+| **Source-Level Debugging (`k dap`)** | Integrates with `k dap` + `k build --debug` (`<exe>.debug.json` layout map) for `.k` breakpoints, stepping, call stacks, and variable inspection |
+| **Productive Workspace** | Familiar IntelliJ IDEA keybindings, integrated GPU terminal (`libghostty-vt`), Open VSX extension compatibility, and 13 offline display languages |
+
+### Recommended Setup Flow
+
+```bash
+k doctor                         # 1. verify k, stdlib, TinyCC JIT, C toolchain & lldb-dap
+k new myapp && cd myapp          # 2. scaffold a K project with starter tests
+k test                           # 3. confirm tests pass in the integrated terminal
+k build --debug main.k           # 4. generate debug binary + main.debug.json for k dap
+```
+
+Open `myapp/` in KStudio: `.k` and `k.kcl` diagnostics, completions, and run/debug commands activate automatically.
 
 ## VS Code, Neovim, Helix, and Emacs
 
@@ -159,7 +171,7 @@ them together when pulling a newer K checkout.
 
 With Eglot (built in since Emacs 29), in `init.el`:
 
-```elisp
+```commonlisp
 (define-derived-mode klang-mode prog-mode "K"
   (setq-local comment-start "// "))
 (add-to-list 'auto-mode-alist '("\\.k\\'" . klang-mode))
@@ -210,7 +222,7 @@ entry above formats on save.
 
 In Emacs, `eglot-format-buffer` formats; to format on save:
 
-```elisp
+```commonlisp
 (add-hook 'klang-mode-hook
           (lambda () (add-hook 'before-save-hook #'eglot-format-buffer nil t)))
 ```

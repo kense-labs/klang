@@ -53,14 +53,17 @@ In C++ and Rust you allocate when a value's size is dynamic or when it must outl
 
 ### "I need a buffer of runtime size"
 
-```
+```cpp
 // C++
 auto buf = std::make_unique<uint8_t[]>(n);
+```
+
+```rust
 // Rust
 let mut buf = vec![0u8; n];
 ```
 
-```
+```klang
 // K: a local. It lives on a data stack and is freed at the closing brace.
 var buf: u8[>..] = [];
 buf.resize(n, 0);
@@ -72,7 +75,7 @@ A scratch buffer in a loop costs one pointer store per iteration to free, so ref
 
 C++ programmers often pass an out-parameter to avoid a copy; Rust returns a `Vec` and relies on a move. K returns by value and the result is **built directly in the caller's destination**, through any number of calls. There is no temporary and no move.
 
-```
+```klang
 fn squares(n: i64) -> i64[>..] {
     var out: i64[>..] = [];
     for i in n { out.push(i * i); }
@@ -92,7 +95,7 @@ So prefer return values over out-parameters; both cost the same, and the return 
 
 Fixed-size values (scalars, structs of fixed fields, `T[k]`, references, slices) copy silently on `=`, like C. Anything whose size isn't known at compile time **never copies implicitly**: `let b = a;` binds `b` to `a` by reference. You write `copy(a)` to get an O(n) copy, so every expensive copy is visible in the source.
 
-```
+```klang
 var a: i64[>..] = [1, 2, 3];
 let alias = a;        // same array
 var mine = copy(a);   // independent
@@ -119,7 +122,7 @@ Two rules shape how you use them. At most one *resizable* value (`T[>..]` or `T[
 
 ### `vector<string>` and `Vec<String>`
 
-```
+```klang
 var words: u8[][>..] = [];
 for i in 5 { words.push(str("word", i)); }
 ```
@@ -128,7 +131,7 @@ This is one contiguous block: a count, then five `(length, bytes)` runs. No per-
 
 If you need to index or sort, make each element fixed-size with an inline capacity:
 
-```
+```klang
 var names: u8[..16][>..] = [];   // each name up to 16 bytes, indexable, sortable
 ```
 
@@ -138,7 +141,7 @@ Or keep the compact array and an index of references beside it (Linked structure
 
 There is no string type: a string is a `u8` array. `print`, `format` and `str` take any number of arguments of any type.
 
-```
+```klang
 var s: u8[>..] = [];
 s.append("hello");
 s.push(',');
@@ -153,7 +156,7 @@ A `u8[..16]` field is a builder too, up to capacity: `format(p.name, "linus")`.
 
 Slices are free and checked, so library functions return views rather than new strings. `split` returns an array of slices into its input; no text is copied.
 
-```
+```klang
 let body = trim(line);
 let eq   = find(body, "=");
 let key  = trim(body[..eq]);
@@ -173,19 +176,21 @@ K has no inheritance, no traits and no vtables. Its only runtime polymorphism is
 
 ### The classic shape hierarchy
 
-```
+```cpp
 // C++
 struct Shape { virtual double area() const = 0; virtual ~Shape() = default; };
 struct Circle : Shape { double r; double area() const override { return 3.14159*r*r; } };
 struct Rect   : Shape { double w, h; double area() const override { return w*h; } };
 std::vector<std::unique_ptr<Shape>> shapes;
+```
 
+```rust
 // Rust
 trait Shape { fn area(&self) -> f64; }
 let shapes: Vec<Box<dyn Shape>> = ...;
 ```
 
-```
+```klang
 // K
 enum Shape { Circle { r: f64 }, Rect { w: f64, h: f64 }, Dot }
 
@@ -217,7 +222,7 @@ The trade-off is the usual one for sum types. Adding an *operation* is easy (wri
 
 Put the common data in a struct and the varying part in an enum field:
 
-```
+```klang
 enum Kind { Player { lives: i32 }, Enemy { aggro: f32 }, Pickup { value: i32 } }
 struct Entity { x: f32, y: f32, hp: i32, kind: Kind }
 
@@ -243,7 +248,7 @@ Every enum can be stored two ways, and you choose by the type you write, not the
 
 This is what replaces "a vector of pointers to heap objects of different sizes". Use fixed mode for things you index and mutate; use variable mode for compact trees, records and logs you walk.
 
-```
+```klang
 var packed: Shape..[>..] = [];
 packed.push(Shape.Circle { r: 1.0 });
 packed.push(Shape.Rect { w: 2.0, h: 3.0 });
@@ -271,7 +276,7 @@ Static polymorphism in K works like C++ templates without concepts: a generic bo
 
 ### Generic functions
 
-```
+```klang
 fn twice(x) { x + x }                         // an untyped parameter is generic
 fn span<T>(a: T, b: T) -> T { if a > b { a - b } else { b - a } }   // <T> says a and b agree
 fn zero<T>() -> T { default<T>() }           // explicit type arg when nothing infers it
@@ -286,7 +291,7 @@ Errors appear at the instantiation, with the call chain that produced it, much l
 
 Write a `hash` overload. `dictionary` finds it by overload resolution.
 
-```
+```klang
 struct key { a: i64, b: i64 }
 fn hash(k: key) -> u64 { hash_combine(hash(k.a), hash(k.b)) }
 
@@ -299,7 +304,7 @@ Equality is structural and built in (`==` compares structs memberwise), so there
 
 Write a `format` overload. `print`, `str` and `format` then render your type that way everywhere, including inside arrays and other structs.
 
-```
+```klang
 struct Person { name: u8[..16], age: i32 }
 fn format(out: u8[>..]&, p: Person) { format(out, p.name, " (", p.age, ")"); }
 
@@ -312,7 +317,7 @@ Without an overload, everything still prints structurally (`Point { 1, 2 }`), wh
 
 Ordering comparisons (`<`, `>`, `<=`, `>=`) exist on numbers only. Sorting takes a block that says "a goes before b":
 
-```
+```klang
 sort(people) { a, b => a.age < b.age };
 let oldest = max_by(people) { it.age };   // index of the largest
 ```
@@ -321,7 +326,7 @@ let oldest = max_by(people) { it.age };   // index of the largest
 
 There is no operator overloading. Instead, `+ - * / %` and unary `-` apply memberwise to any struct or fixed array whose leaves are all integers or all floats, and `*` and `/` broadcast a scalar. That is how the library's `vec3<T>` works.
 
-```
+```klang
 struct V3 { x: f32, y: f32, z: f32 }
 var c = V3 { 1, 2, 3 } + V3 { 0.5, 0.5, 0.5 };
 c *= 2;
@@ -345,7 +350,7 @@ Function values in K are compile-time entities. You can pass a function or a blo
 
 The trailing-block syntax replaces lambdas. `it` is the implicit parameter, or name them with `a, b =>`. The block sees and can write the enclosing locals.
 
-```
+```klang
 // Rust: let evens: Vec<_> = xs.iter().filter(|x| *x % 2 == 0).collect();
 let evens   = xs.filter() { it % 2 == 0 };
 let squares = xs.map()    { it * it };
@@ -361,7 +366,7 @@ each_pair(xs) { a, b => gaps.push(b - a); };   // writes an enclosing local
 
 Take the function as a type parameter and call it:
 
-```
+```klang
 fn each_pair<T, F>(xs: T[:]) {
     for i in 0..xs.len - 1 { F(xs[i], xs[i + 1]); }
 }
@@ -369,7 +374,7 @@ fn each_pair<T, F>(xs: T[:]) {
 
 A `return` inside a block returns from the **enclosing function you wrote it in**, not from the HOF. So a custom iterator has the same control power as a built-in `for`:
 
-```
+```klang
 fn each_step<F>(lo: i64, hi: i64, step: i64) {
     var i = lo;
     while i < hi { F(i); i += step; }
@@ -387,7 +392,7 @@ This replaces Rust's `try_for_each`/`ControlFlow` gymnastics and C++'s "return a
 
 A nested `fn` reads and writes the enclosing function's locals as free variables. Recursive-descent parsers in the samples are written this way: the input, cursor and output pools are locals of `parse`, and the grammar rules are nested functions.
 
-```
+```klang
 var budget = 0;
 fn spend(e: Employee&) { budget += e.salary; }
 for &e in staff { if e.dept == "eng" { spend(e); } }
@@ -401,7 +406,7 @@ Generic functions can take a concrete closure as an ordinary argument.
 
 This is the pattern that changes most. When C++ keeps a `vector<std::function<void()>>` of handlers or a `map<string, Command*>`, the set of behaviours is almost always known at compile time. Store *which* behaviour as data, and dispatch with an enum.
 
-```
+```klang
 // C++: std::vector<std::function<void(World&)>> on_tick;
 enum Action { Spawn { kind: i32 }, Heal { amount: i32 }, Log }
 
@@ -426,13 +431,13 @@ Where C++ uses `unique_ptr<Node>` children and safe Rust gives up and uses `Vec<
 
 ### Binary search tree
 
-```
+```rust
 // Rust, the usual arena workaround
 struct Node { key: i32, left: Option<u32>, right: Option<u32> }
 let mut pool: Vec<Node> = Vec::new();
 ```
 
-```
+```klang
 // K
 struct Node { key: i32, count: i32 = 1, left: Node&<u32>?, right: Node&<u32>? }
 
@@ -471,7 +476,7 @@ A value holding self-relative links cannot be copied (the offsets would point el
 
 `self` initializes a non-optional link to the value being constructed, so a circular list can have a sentinel and no null links at all. The nodes live in a `slot_pool` (see [Non-nested lifetimes](#non-nested-lifetimes-shared_ptr-and-rc-become-pools)), which constructs the sentinel in its slot with `alloc_index_with`:
 
-```
+```klang
 import slot_pool;
 
 struct Node { val: i64, prev: Node&<u32 in pool.items>, next: Node&<u32 in pool.items> }
@@ -497,7 +502,7 @@ fn remove(n: Node&) {
 
 Recursion is opt-in: mark the cycle's entry `recursive fn` and write out every signature in the cycle. Accumulators are passed in by reference (see "Structs that own several vectors" for why):
 
-```
+```klang
 recursive fn in_order(n: Node&, out: i32[>..]&) {
     let l = n.left;
     if l { in_order(l, out); }
@@ -511,7 +516,7 @@ recursive fn in_order(n: Node&, out: i32[>..]&) {
 
 Combine a variable-mode enum with narrow links. Each node is exactly as big as its variant:
 
-```
+```klang
 enum Expr { Num { v: f64 }, Add { l: Expr..&<u16>, r: Expr..&<u16> } }
 
 fn eval(e: Expr.Num&) -> f64 { e.v }
@@ -529,7 +534,7 @@ For an adjacency list, the `index types` feature turns `u32` node ids into a typ
 
 An array of variable-size elements (a `Shape..[>..]`, a `u8[][>..]`) can't be indexed. Keep a second array of links beside it and index that:
 
-```
+```klang
 var marks: Mark..[>..] = [];
 var mark_at: (Mark..&<u32 in marks>)[>..] = [];
 mark_at.push(marks.push(Mark.Circle { r: 1.5 }));
@@ -542,7 +547,7 @@ The `in` form needs a global array; for a local one use `(Mark..&)[>..]` at 8 by
 
 Some data really does not die in stack order: cache entries, nodes of a graph being edited, open documents closed in any order, entities in a game. C++ reaches for `new`/`delete` or `shared_ptr`; Rust for `Rc<RefCell<T>>` or a slab crate. K's standard library gives you a **`slot_pool`**: a grow-only array, `items`, paired with a freelist. It is a root struct (see [Structs that own several vectors](#structs-that-own-several-vectors-a-root-struct)), so each pool is a local or global variable.
 
-```
+```klang
 import slot_pool;
 
 struct Item { id: i32, weight: f32 }
@@ -570,7 +575,7 @@ The practical rules that follow:
 
 When each object owns a growable buffer (a document's text, a node's child list), use a `slice_pool`. It hands out contiguous runs of its `items` and merges freed neighbours.
 
-```
+```klang
 // C++: std::unordered_map<DocId, std::unique_ptr<Document>> open;
 import slot_pool;
 import slice_pool;
@@ -605,7 +610,7 @@ Many "I need `shared_ptr`" cases are really "I need this to outlive the function
 
 A C++ `class Compiler { vector<Node> nodes; vector<Symbol> syms; string out; }` or a Rust `struct World { entities: Vec<E>, events: Vec<Ev>, ... }` becomes a **`root struct`**. Each of its fields gets storage of its own, so all three can grow independently:
 
-```
+```klang
 root struct Compiler {
     nodes: Node[>..] = [],
     syms: Symbol[>..] = [],
@@ -638,7 +643,7 @@ If your "vectors" have a real small bound, `T[..k]` keeps them inline and the st
 
 When the tables already exist as separate variables, or the working code also needs data it does not own, make each table a **local of a driver function** and hand the working code one ordinary struct of references. A struct of references and slices is fixed-size and cheap to pass.
 
-```
+```klang
 struct Ctx {
     source: const u8[:],
     nodes: Node[>..]&,
@@ -667,7 +672,7 @@ Every activation would need its own data stack, so the compiler forbids a functi
 2. **Scope the scratch so it ends before the call**: build a line in a `{ }` block, print it, then recurse.
 3. **Share one grow-shrink stack across the recursion**, truncating back to a mark before returning:
 
-```
+```klang
 recursive fn walk(c: Ctx&, n: i64, depth: i64) -> i64 {
     let mark = c.scratch.len;
     c.scratch.push(depth);            // this activation's entries
@@ -698,7 +703,7 @@ There is no `Result` type, no `?` operator and no unwinding exceptions. K gives 
 
 ### Trailing `bool`
 
-```
+```klang
 fn divide(a: i64, b: i64) -> i64, bool {
     if b == 0 { return 0, false; }
     return a / b, true;
@@ -711,7 +716,7 @@ Multiple results are a calling convention, not a tuple. Library functions follow
 
 ### Optional references
 
-```
+```klang
 let big = xs.find() { it > 100 };   // T? into xs, null if none
 if big { print(big); }               // narrowed: big is a T& inside
 guard big else { return 0; }         // or: narrowed for the rest of the block
@@ -721,7 +726,7 @@ guard big else { return 0; }         // or: narrowed for the rest of the block
 
 `return E from f` returns `E` as the result of the innermost active call to `f`, skipping every frame in between. The functions in the middle say nothing about it: no `Result` in their signatures, no `?` on their calls.
 
-```
+```klang
 fn load(text: u8[:]) -> User[>..], u8[] {          // users, error message
     var users: User[>..] = [];
     var lineno = 0;
@@ -749,7 +754,7 @@ It is checked statically: every call path to the `return … from load` must be 
 
 When you don't want to name the target function at each throw site, the `exception` module wraps the same mechanism:
 
-```
+```klang
 import exception;
 
 fn load() { exception::throw(str("cannot load item ", 42)); }
@@ -790,7 +795,7 @@ Coupled with `own Handle` linear wrappers (`reference.md#owning-c-handles`), non
 
 There is no shared mutable memory in K, so there are no `Mutex`, `Arc`, atomics or memory orderings either. A worker is a `thread_fn`; the compiler compiles it and everything it calls as a separate program with its own data stacks and **its own copy of every global it uses**. Values cross between threads through queues, one per type.
 
-```
+```klang
 // Rust: let results = Arc<Mutex<Vec<R>>>; spawn workers that lock and push.
 struct Job    { n: i32 }
 struct Result { n: i32, digits: i32 }
@@ -828,7 +833,7 @@ What changes in practice:
 
 In C++ and Rust, saving a pointer-linked structure needs a serializer (serde, protobuf, hand-written) because addresses mean nothing outside the process. In K, data that uses self-relative links (`T&<u32>`) and inline nested values is position-independent, so saving it is writing its bytes.
 
-```
+```klang
 struct Node { word: u8[..24], count: i32, left: Node&<u32>?, right: Node&<u32>? }
 var index: Node[>..] = [];
 // ... build the tree ...

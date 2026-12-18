@@ -1,4 +1,11 @@
 /* K Language Documentation — KUI Design System Stylesheet */
+@font-face {
+  font-family: "Fira Code";
+  src: url("fonts/FiraCode-Regular.ttf") format("truetype");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
 :root,
 html[data-theme="light"],
 [data-kui-surface="light"] {
@@ -279,6 +286,7 @@ header.topbar {
 .brand-split > a {
   display: inline-flex;
   align-items: center;
+  gap: 0.44rem;
   color: var(--ink);
   text-decoration: none;
   line-height: 1;
@@ -928,29 +936,22 @@ html[data-theme="dark"] .kense-mega-panel {
 @media (max-width: 1020px) {
   .topbar[data-kense-topbar] .company-nav > .company-nav-extra { display: none; }
 }
-@media (max-width: 940px) {
-  .kense-mega-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 860px) {
-  .topbar[data-kense-topbar] .company-nav > .company-nav-link { display: none; }
-}
 @media (max-width: 720px) {
   .topbar .inner { gap: 0.65rem; }
   .topbar .cta span { display: none; }
   .topbar .cta { width: 2rem; justify-content: center; padding: 0; }
-  .kense-mega-grid { grid-template-columns: minmax(0, 1fr); }
-  .topbar[data-kense-topbar] .company-nav-trigger,
   .topbar[data-kense-topbar] .company-nav > .company-nav-link { padding: 0 8px; font-size: 0.75rem; }
+}
+@media (max-width: 640px) {
+  .topbar[data-kense-topbar] .company-nav { display: none; }
 }
 @media (max-width: 480px) {
   .topbar .inner, .topbar[data-kense-topbar] .inner { width: calc(100% - 1rem); gap: 0.4rem; }
   .topbar .actions { gap: 0.25rem; }
   .topbar[data-kense-topbar] .company-nav { padding: 2px 3px; }
   .topbar[data-kense-topbar] .company-nav-trigger { padding: 0 7px; gap: 3px; }
-  html[lang="en"] .topbar .wordmark,
-  html[data-lang="en"] .topbar .wordmark,
-  html[lang="en"] .topbar .brand-product,
-  html[data-lang="en"] .topbar .brand-product { display: none; }
+  html[lang="en"] .topbar .brand-wordmark > span:last-child,
+  html[data-lang="en"] .topbar .brand-wordmark > span:last-child { display: none; }
   .controls { gap: 4px; }
   .controls .accent-picker { display: none; }
   .controls [data-lang-label] { display: none; }
@@ -1096,14 +1097,38 @@ aside.aside {
 
 .sb-rows {
   position: relative;
-  margin: 0.2rem 0 0.35rem 0;
-  padding-left: 0.85rem;
+  margin: 0.2rem 0 0.5rem 0;
+  padding-left: 0.2rem;
 }
 
-.sb-rows::before {
+.sb-subgroup {
+  margin: 0.5rem 0 0.35rem 0;
+}
+
+.sb-subgroup:first-child {
+  margin-top: 0.15rem;
+}
+
+.sb-subhead {
+  padding: 0.18rem 0.55rem 0.22rem 0.72rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+}
+
+.sb-subrows {
+  position: relative;
+  margin-left: 0.72rem;
+  padding-left: 0.65rem;
+}
+
+.sb-subrows::before {
   content: "";
   position: absolute;
-  left: 13px;
+  left: 0;
   top: 4px;
   bottom: 4px;
   width: 1px;
@@ -1115,7 +1140,7 @@ aside.aside {
   display: flex;
   align-items: center;
   min-height: 30px;
-  padding: 0.22rem 0.65rem 0.22rem 0.85rem;
+  padding: 0.22rem 0.65rem 0.22rem 0.65rem;
   margin: 1px 0;
   border-radius: var(--radius);
   font-size: 0.8125rem;
@@ -1140,7 +1165,7 @@ aside.aside {
 .sb-row[aria-current="page"]::before {
   content: "";
   position: absolute;
-  left: -1.5px;
+  left: calc(-0.65rem - 0.5px);
   top: 50%;
   transform: translateY(-50%);
   width: 2px;
@@ -1717,47 +1742,72 @@ aside.doc-outline {
   display: none;
 }
 
-/* ---------- Typography inside Document Body ---------- */
+/* ---------- Typography inside Document Body (Technical Writing Best Practices) ---------- */
+.doc-body {
+  font-size: 0.96875rem;
+  line-height: 1.78;
+  letter-spacing: 0.004em;
+  color: var(--ink);
+}
+
+.doc-body h1,
+.doc-body h2,
+.doc-body h3,
+.doc-body h4 {
+  scroll-margin-top: 4.75rem;
+}
+
 .doc-body h1 {
-  margin: 0 0 0.75rem;
+  margin: 0 0 1.1rem;
   font-family: var(--font-display);
-  font-size: clamp(1.85rem, 3vw, 2.45rem);
-  font-weight: 550;
-  line-height: 1.15;
-  letter-spacing: -0.038em;
+  font-size: clamp(1.9rem, 3vw, 2.4rem);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.036em;
   color: var(--ink);
 }
 
 .doc-body h2 {
-  margin: 2.35rem 0 0.75rem;
-  padding-bottom: 0.4rem;
-  border-bottom: 1px solid var(--border-subtle);
+  margin: 2.85rem 0 0.95rem;
+  padding-top: 1.35rem;
+  border-top: 1px solid var(--border-subtle);
   font-family: var(--font-display);
   font-size: 1.375rem;
-  font-weight: 550;
-  line-height: 1.25;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.028em;
   color: var(--ink);
 }
 
+.doc-body h1 + p + h2,
+.doc-body h1 + h2 {
+  margin-top: 2rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .doc-body h3 {
-  margin: 1.75rem 0 0.5rem;
+  margin: 2rem 0 0.65rem;
   font-family: var(--font-display);
   font-size: 1.125rem;
-  font-weight: 550;
-  letter-spacing: -0.022em;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
 
 .doc-body h4 {
-  margin: 1.35rem 0 0.4rem;
-  font-size: 1rem;
+  margin: 1.5rem 0 0.45rem;
+  font-size: 0.975rem;
   font-weight: 600;
+  line-height: 1.45;
   color: var(--ink);
 }
 
 .doc-body p {
-  margin: 0 0 1rem;
+  margin: 0 0 1.2rem;
+  max-width: 68ch;
+  line-height: 1.82;
   color: var(--ink);
 }
 
@@ -1768,6 +1818,7 @@ aside.doc-outline {
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
+  transition: text-decoration-color 0.14s ease;
 }
 
 .doc-body p a:hover,
@@ -1778,32 +1829,84 @@ aside.doc-outline {
 
 .doc-body ul,
 .doc-body ol {
-  margin: 0 0 1rem;
-  padding-left: 1.4rem;
+  margin: 0 0 1.25rem;
+  padding-left: 1.45rem;
+  max-width: 68ch;
 }
 
 .doc-body li {
-  margin: 0.3rem 0;
+  margin: 0.5rem 0;
+  line-height: 1.78;
 }
 
 .doc-body li > p {
-  margin: 0.3rem 0;
+  margin: 0.35rem 0;
+}
+
+.doc-body li strong {
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .doc-body hr {
   border: 0;
-  border-top: 1px solid var(--border);
-  margin: 2rem 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 2.5rem 0;
 }
 
-/* Inline code */
+/* Inline code — Fira Code with ligatures */
+code, pre, kbd, samp,
+.k-ed-input, .k-ed-pre, .k-ed-gutter, .k-pg-stdout, .k-sim-lines, .k-live-pre, .k-cordis-log {
+  font-family: var(--mono);
+  font-variant-ligatures: contextual;
+  font-feature-settings: "calt" 1, "liga" 1;
+}
+
 .doc-body :not(pre) > code {
-  padding: 0.12rem 0.42rem;
+  padding: 0.12rem 0.4rem;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-muted);
-  font: 450 0.84em/1.4 var(--mono);
+  font: 450 0.85em/1.4 var(--mono);
   color: var(--ink);
+  transition: border-color var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard);
+}
+
+/* Semantic inline-code syntax highlighting */
+.doc-body code.k-ic-kw { color: var(--doc-keyword); font-weight: 500; }
+.doc-body code.k-ic-ty { color: var(--doc-type); font-weight: 500; }
+.doc-body code.k-ic-fn { color: var(--doc-tag); }
+.doc-body code.k-ic-cli { color: var(--doc-string); font-weight: 500; }
+.doc-body code.k-ic-flag { color: var(--doc-number); }
+.doc-body code.k-ic-env { color: var(--doc-number); font-weight: 500; }
+.doc-body code.k-ic-mod { color: var(--doc-type); }
+.doc-body code.k-ic-expr .k-tk-kw { color: var(--doc-keyword); font-weight: 500; }
+.doc-body code.k-ic-expr .k-tk-ty { color: var(--doc-type); font-weight: 500; }
+.doc-body code.k-ic-expr .k-tk-str { color: var(--doc-string); }
+.doc-body code.k-ic-expr .k-tk-num { color: var(--doc-number); }
+
+/* Clickable inline-code reference links */
+.doc-body a.k-ic-link,
+.doc-body p a.k-ic-link,
+.doc-body li a.k-ic-link,
+.doc-body td a.k-ic-link {
+  text-decoration: none;
+  border-bottom: 0;
+}
+
+.doc-body a.k-ic-link > code {
+  border-bottom-style: dashed;
+  border-bottom-color: color-mix(in srgb, currentColor 42%, var(--border));
+  cursor: pointer;
+}
+
+.doc-body a.k-ic-link:hover > code,
+.doc-body a.k-ic-link:focus-visible > code {
+  border-color: color-mix(in srgb, currentColor 65%, var(--border-strong));
+  border-bottom-style: solid;
+  background: color-mix(in srgb, currentColor 8%, var(--surface-muted));
 }
 
 /* ---------- KUI Code Blocks ---------- */
@@ -1861,14 +1964,6 @@ aside.doc-outline {
   border-color: color-mix(in srgb, var(--doc-string) 45%, var(--border));
 }
 
-.kui-code-wrap > div.sourceCode,
-.kui-code-wrap > pre {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: var(--code-bg);
-}
-
 div.sourceCode,
 .doc-body pre {
   margin: 1.1rem 0;
@@ -1885,11 +1980,18 @@ div.sourceCode pre {
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
 }
 
-.kui-code-wrap div.sourceCode {
+.doc-body .kui-code-wrap > div.sourceCode,
+.doc-body .kui-code-wrap > pre {
+  margin: 0;
   padding: 0.85rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--code-bg);
+}
 }
 
 /* Override Pandoc syntax highlighting with KUI palette */
@@ -1926,28 +2028,36 @@ code span.er { color: var(--danger) !important; font-weight: 600; }
 
 .doc-body th {
   text-align: left;
-  padding: 0.65rem 0.9rem;
-  font-size: 0.75rem;
-  font-weight: 550;
-  color: var(--muted);
+  padding: 0.72rem 0.95rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
   border-bottom: 1px solid var(--border);
 }
 
 .doc-body td {
-  padding: 0.68rem 0.9rem;
+  padding: 0.72rem 0.95rem;
   border-top: 1px solid var(--border-subtle);
   vertical-align: top;
+  line-height: 1.6;
+}
+
+.doc-body tbody tr:hover td {
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
 }
 
 /* ---------- Callouts (Blockquote) ---------- */
 .doc-body blockquote {
-  margin: 1.15rem 0 1.45rem;
-  padding: 0.75rem 1rem;
+  margin: 1.35rem 0 1.6rem;
+  padding: 0.9rem 1.15rem;
+  max-width: 74ch;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius);
-  background: var(--surface-muted);
-  font-size: 0.9rem;
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-muted));
+  font-size: 0.92rem;
+  line-height: 1.72;
   color: var(--text-secondary);
 }
 
@@ -3571,6 +3681,10 @@ html[data-theme="dark"] .k-live-shell {
 }
 
 .k-step-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
   height: 28px;
   padding: 0 0.7rem;
   border: 1px solid var(--border);
@@ -3579,6 +3693,9 @@ html[data-theme="dark"] .k-live-shell {
   color: var(--text-secondary);
   font-size: 0.75rem;
   font-weight: 520;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
   transition: all 140ms ease;
 }
 
@@ -3601,6 +3718,10 @@ html[data-theme="dark"] .k-live-shell {
 }
 
 .k-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
   height: 29px;
   padding: 0 0.72rem;
   border: 1px solid var(--border);
@@ -3609,6 +3730,9 @@ html[data-theme="dark"] .k-live-shell {
   color: var(--ink);
   font-size: 0.75rem;
   font-weight: 530;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
   transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -3678,6 +3802,7 @@ html[data-theme="dark"] :is(.k-code-card, .k-mem-track-card, .k-diag-console, .k
 .k-sim-lines {
   padding: 0.65rem 0;
   font: 450 12.5px/1.68 var(--mono);
+  overflow-x: auto;
 }
 
 .k-sim-line {
@@ -3694,6 +3819,10 @@ html[data-theme="dark"] :is(.k-code-card, .k-mem-track-card, .k-diag-console, .k
   color: var(--muted);
   opacity: 0.55;
   user-select: none;
+}
+
+.k-sim-line > span {
+  white-space: pre;
 }
 
 .k-sim-line.is-active {
@@ -4603,6 +4732,245 @@ html[data-theme="dark"] .k-atlas-frame {
 .guide-bot,
 html[data-layout="landing"] .k-spec-section {
   display: none !important;
+}
+
+/* --- Inline Runnable K Playground Widget (KUI style) --- */
+.k-pg {
+  margin: 1.2rem 0 1.4rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
+}
+.k-pg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+}
+.k-pg-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.k-pg-file {
+  font: 500 0.75rem/1 var(--mono);
+  color: var(--ink);
+}
+.k-pg-badge {
+  padding: 0.18rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: 500 0.6875rem/1.1 var(--font);
+}
+.k-pg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.k-pg:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.k-pg-cursor {
+  font: 450 0.7rem/1 var(--mono);
+  color: var(--muted);
+  margin-left: 0.2rem;
+}
+.k-pg-btn[hidden],
+.k-pg-out[hidden] {
+  display: none !important;
+}
+.k-pg-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 0.75rem/1 var(--font);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+.k-pg-btn:hover { background: var(--surface-muted); }
+.k-pg-btn:active { transform: scale(0.97); }
+.k-pg-btn[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--surface-muted);
+}
+.k-pg-btn.k-pg-run {
+  border-color: transparent;
+  background: var(--accent, var(--ink));
+  color: var(--accent-ink, #ffffff);
+  font-weight: 600;
+}
+.k-pg-btn.k-pg-run:hover { opacity: 0.9; }
+.k-pg > div.sourceCode {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.k-pg > div.sourceCode > pre.sourceCode {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+/* ---------- Unified Live K Code Editor (gutter + syntax highlight + overlay textarea) ---------- */
+.k-ed {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  background: var(--code-bg, var(--surface-muted));
+  overflow: hidden;
+}
+.k-ed-gutter {
+  box-sizing: border-box;
+  min-width: 3.1rem;
+  padding: 14px 12px 14px 10px;
+  border-right: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--ink) 1.8%, var(--code-bg, var(--surface-muted)));
+  color: var(--muted);
+  font: 400 12.5px/22px var(--mono);
+  text-align: right;
+  user-select: none;
+  overflow: hidden;
+}
+.k-ed-ln {
+  height: 22px;
+  line-height: 22px;
+  transition: color 0.12s ease;
+}
+.k-ed-ln.is-active {
+  color: var(--ink);
+  font-weight: 500;
+}
+.k-ed-stage {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.k-ed-active-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+/* Pixel-locked metrics between highlight layer and transparent textarea (color-only spans = 0 caret drift) */
+.doc-body pre.k-ed-pre,
+.k-ed-pre,
+.k-ed-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 14px 16px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0;
+  font: 400 13.5px/22px var(--mono) !important;
+  letter-spacing: 0 !important;
+  tab-size: 4;
+  -moz-tab-size: 4;
+  white-space: pre !important;
+  word-wrap: normal !important;
+  overflow-wrap: normal !important;
+}
+.doc-body pre.k-ed-pre,
+.k-ed-pre {
+  background: transparent !important;
+  color: var(--code-fg, var(--ink));
+  pointer-events: none;
+  overflow: hidden !important;
+}
+.doc-body pre.k-ed-pre > code.k-ed-code,
+.k-ed-code {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  white-space: pre;
+}
+.k-ed-input {
+  resize: none;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--ink);
+  overflow: auto;
+}
+.k-ed-input::selection {
+  background: color-mix(in srgb, var(--doc-tag) 26%, transparent);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+/* Color-only syntax tokens (no font-weight/style shifts -> exact ASCII + CJK caret lock) */
+.k-ed-cm { color: var(--doc-comment); }
+.k-ed-kw { color: var(--doc-keyword); }
+.k-ed-ty { color: var(--doc-type); }
+.k-ed-fn { color: var(--doc-tag); }
+.k-ed-str { color: var(--doc-string); }
+.k-ed-num { color: var(--doc-number); }
+.k-pg-out {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--ink) 3.5%, var(--surface));
+}
+.k-pg-out-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.42rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  font: 500 0.72rem/1 var(--mono);
+}
+.k-pg-status.is-ok { color: #15803d; }
+html[data-theme="dark"] .k-pg-status.is-ok { color: #4ade80; }
+.k-pg-status.is-warn { color: #b45309; }
+html[data-theme="dark"] .k-pg-status.is-warn { color: #fbbf24; }
+.k-pg-status.is-err { color: #dc2626; }
+html[data-theme="dark"] .k-pg-status.is-err { color: #f87171; }
+.k-pg-close {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 1rem/1 var(--font);
+  cursor: pointer;
+  padding: 0 0.25rem;
+}
+.k-pg-close:hover { color: var(--ink); }
+.k-pg-stdout {
+  margin: 0 !important;
+  padding: 0.75rem 1rem !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--ink);
+  font: 400 0.8125rem/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-x: auto;
 }
 
 .k-cover--clean {

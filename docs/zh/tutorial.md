@@ -1239,8 +1239,8 @@ fn main() {
         return;
     }
 
-    // 自定义比较规则：`a.score > b.score` 表示高分排在前面
-    sort(students) { a, b => a.score > b.score };
+    // 自定义比较规则：UFCS 链式调用 + 尾随闭包，`a.score > b.score` 表示高分排在前面
+    students.sort() { a, b => a.score > b.score };
 
     var total_score = 0;
     var pass_count = 0;
@@ -1375,21 +1375,92 @@ fn main() {
 - **与 C 语言双向无缝互通（`extern fn` 与 `export fn`）**：用 `extern fn` 可以直接调用现成的 C 语言系统库；反过来用 `export fn` 配合 `k --standalone --header app.h -o app.c app.k` 还能把你写的 K 函数生成标准 C 头文件与源码，嵌入任何 C/C++ 宿主工程中（详见 [命令行工具指南](command_line.md#8-writing-the-c-yourself) 与 [语言参考手册](reference.md#export-fn)）。
 - **多平台输出（原生机器码 + WebAssembly）**：同一份 K 代码既能生成极致速度的本机程序，也能用 `k build --target wasm32-wasip1` 编译成 `.wasm` 模块在沙箱或网页运行时中执行。
 
-### 12.4 现代工程实战：结构化异步、资源清理、链式 API 与 KStudio
+### 12.4 现代 K 语法糖与工程实战（`using`、`..base`、解构、`?.`/`??`、具名实参、UFCS 与异步）
 
-掌握核心语法后，现代 K 开发中最常用的四项工程特性可以让你用极简代码写出生产级服务：
+掌握基础语法后，善用 K 的现代语法糖可以让系统级代码既零开销又像高级脚本一样清爽：
 
-1. **确定性清理与错误回滚（`defer` / `errdefer`）**：`defer` 在任意退出路径执行；`errdefer` 仅在异常展开路径（`return ... from` 或 `exception::throw`）执行。
-2. **UFCS 链式风格（`-> Self&`）**：无需类或继承，返回自身引用的自由函数即可写出流畅的链式构造器（如 `cc.set_public().set_max_age(60)`、`cb.configure(...).record_success()`）。
-3. **结构化并发（`async fn` / `await` / `task_scope`）**：在词法作用域内并发执行异步任务，退出前保证所有子任务收敛，无孤儿任务泄漏：
+1. **结构体更新 `..base`、字段默认值与解构绑定**：`Endpoint { port: 443, tls: true, ..dev }` + `let { host, port, tls } = prod;`。
+2. **具名实参 + 尾表达式返回**：`dial("api.k", retries: 5)`，单表达式函数体可省略 `return`。
+3. **可选链 `?.` 与空合并 `??`**：`p?.next?.val ?? -1`，彻底告别多层空值判空嵌套。
+4. **`using` 自动清理与 `defer` / `errdefer`**：`using let s = open_session(1);` 离开作用域自动 LIFO 调用 `s.dispose()`；`errdefer` 仅在错误展开（`return ... from` / `exception::throw`）时回滚。
+5. **UFCS 链式调用 + 尾随闭包 + 反向切片**：`nums.filter() { it % 2 == 0 }.map() { it * 10 }` 与 `nums[^2..]`，零中间堆分配。
 
 ```klang
 import std;
 import http.cache;
 
+struct Endpoint { host: const u8[:], port: i64 = 8080, tls: bool = false }
+struct Session  { id: i64 }
+struct Node     { val: i64, next: Node? = null }
+
+fn open_session(id: i64) -> Session { Session { id: id } }
+fn dispose(s: Session) { print("close#", s.id); }
+fn dial(host: const u8[:], port: i64 = 443, retries: i64 = 2) -> i64 { port + retries }
+
+fn prepare(fail: bool, rolled_back: bool&) -> bool {
+    errdefer { rolled_back = true; }
+    guard !fail else { return false from prepare; }
+    return true;
+}
+
+fn main() {
+    // 1. 结构体更新 (..base) 与解构绑定
+    let dev  = Endpoint { host: "localhost" };
+    let prod = Endpoint { port: 443, tls: true, ..dev };
+    let { host, port, tls } = prod;
+    print(host, ":", port, " tls=", tls);
+
+    // 2. 具名实参与默认参数
+    print("dial=", dial("api.k", retries: 5));
+
+    // 3. 可选链 (?.) 与空合并 (??)
+    let tail = Node { val: 42 };
+    let head = Node { val: 10, next: tail };
+    let p: Node? = head;
+    let empty: Node? = null;
+    print("opt=", p?.next?.val ?? -1, " fallback=", empty?.val ?? 99);
+
+    // 4. UFCS 链式组合子 + 尾随闭包 + 反向切片
+    let nums: i64[5] = [1, 2, 3, 4, 5];
+    let doubled = nums.filter() { it % 2 == 0 }.map() { it * 10 };
+    print("evens=", doubled, " tail=", nums[^2..]);
+
+    // 5. 流式构建器 + errdefer 错误回滚
+    var rolled = false;
+    assert(!prepare(true, rolled) && rolled);
+    var cc = http_cache::CacheControl { .. };
+    let _ = cc.set_public().set_max_age(60).set_immutable();
+    var hdr: u8[>..] = [];
+    cc.format_header(hdr);
+    print("cache=", hdr);
+
+    // 6. C# 风格 `using` 作用域自动释放（LIFO）
+    using let outer = open_session(1);
+    using (let inner = open_session(2)) {
+        print("active#", outer.id, ",", inner.id);
+    }
+}
+```
+
+```
+localhost:443 tls=true
+dial=448
+opt=42 fallback=99
+evens=[20, 40] tail=[4, 5]
+cache=public, max-age=60, immutable
+active#1,2
+close#2
+close#1
+```
+
+6. **结构化并发（`async fn` / `await` / `task_scope`）**：在词法作用域内并发执行异步任务，退出前保证所有子任务收敛，无孤儿任务泄漏：
+
+```klang
+import std;
+
 async fn square_async(x: i64) -> i64 {
     await yield_now();
-    return x * x;
+    x * x
 }
 
 fn main() {
@@ -1399,17 +1470,15 @@ fn main() {
         r0 = sc.join(0);
         r1 = sc.join(1);
     }
-    assert(r0 == 16 && r1 == 81);
-
-    var cc = http_cache::CacheControl { .. };
-    let _ = cc.set_public().set_max_age(60).set_immutable();
-    var hdr: u8[>..] = [];
-    cc.format_header(hdr);
-    assert(hdr[..] == "public, max-age=60, immutable");
+    print("async=", r0, ",", r1);
 }
 ```
 
-4. **完整工程工具链与 KStudio IDE**：使用 `k new myapp` 创建带 `k.kcl` 项目清单的工程，用 `k test`、`k format --check .`、`k task` 与 `k doctor` 管理构建与测试；桌面开发推荐使用内置 `.k`/`.kcl` 支持与 `k lsp`/`k dap` 的 **[KStudio IDE](https://github.com/kense-labs/kstudio/releases/latest)**。
+```
+async=16,81
+```
+
+7. **完整工程工具链与 KStudio IDE**：使用 `k new myapp` 创建带 `k.kcl` 项目清单的工程，用 `k test`、`k format --check .`、`k task` 与 `k doctor` 管理构建与测试；桌面开发推荐使用内置 `.k`/`.kcl` 支持与 `k lsp`/`k dap` 的 **[KStudio IDE](editors.md#kstudio-ide)**。
 
 <div id="20-where-to-go-next"></div>
 
@@ -1420,9 +1489,10 @@ fn main() {
 | 你接下来想做什么 | 推荐打开的文档 |
 | --- | --- |
 | **直接上手生产级后端 / CLI / 安全实战配方**（全部自动编译验证） | [K 语言生产实战手册（Cookbook）](cookbook.md) |
+| **掌握地道 K 工程写法与性能/安全惯用法** | [惯用 K 最佳实践（Effective K）](effective_k.md) |
 | **看完整可运行程序**（语言基础、算法、HTTP/CLI/SQL/PKI 实战、小游戏共 35 个示例） | [35 个精选实战示例](samples.md) |
-| **查全部 143 个零外部依赖纯 K 标准库模块**（HTTP/TLS 1.3/gRPC/SQL/密码学/PKI/追踪/容错等） | [K 标准库指南](stdlib.md) |
+| **查全部 143 个零外部依赖纯 K 标准库模块**（HTTP/TLS 1.3/gRPC/SQL/密码学/PKI/追踪/容错等） | [K 标准库指南](stdlib.md#module-map) |
 | **遇到某个语法想查完整规则与细节** | [K 语言参考手册](reference.md) |
-| **看图理解内存字节是怎么排布的、速度从哪来** | [K, Byte by Byte（图解内存字节布局）](../html/K,%20Byte%20by%20Byte%20(zh).html) · [18 张 Kense OS 架构图解](diagrams.md) |
+| **看图理解内存字节是怎么排布的、速度从哪来** | [K, Byte by Byte（图解内存字节布局）](../html/K,%20Byte%20by%20Byte%20(zh).html) · [18 张 K 语言架构图解](diagrams.md) |
 | **从 C++ 或 Rust 转过来，想看常见写法对照表** | [C++ 与 Rust 开发者迁移指南](cpp_rust_guide.md) |
-| **安装 KStudio IDE 或配置 VS Code / Neovim / Helix / Emacs** | [编辑器与 LSP 指南](editors.md) · [VS Code 扩展指南](vscode.md) · [命令行工具 `k`](command_line.md) |
+| **安装 KStudio IDE 或配置 VS Code / Neovim / Helix / Emacs** | [KStudio IDE 与编辑器指南](editors.md) · [VS Code 扩展指南](vscode.md) · [命令行工具 `k`](command_line.md) |

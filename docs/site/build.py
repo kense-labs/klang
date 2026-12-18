@@ -9,6 +9,7 @@ and publishes full 1:1 Simplified Chinese mirrors under `README.zh-CN.html` and
     python docs/site/build.py --out build/site --check
 """
 import argparse
+import base64
 import glob
 import hashlib
 import html
@@ -25,18 +26,13 @@ SITE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SITE))
 if SITE not in sys.path:
     sys.path.insert(0, SITE)
-from kui_shell import render_actions, render_topnav_island
+from kui_shell import render_actions
 from landing import (
     render_guide_bot,
     render_landing,
     render_landing_footer,
     render_spec_close,
     render_spec_open,
-)
-from tutorial_studio import (
-    render_tutorial_gpui_studio,
-    render_tutorial_gpui_script,
-    render_tutorial_gpui_styles,
 )
 
 # Markdown pages, as (source relative to the repository, output page).
@@ -87,7 +83,15 @@ COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
                  if os.path.isfile(p))
 
 ASSET_ARGS = []
-TUTORIAL_VERS = {}
+PLAYGROUND_VER = "1"
+PLAYGROUND_PAGES = {
+    "docs/tutorial.html",
+    "docs/zh/tutorial.html",
+    "docs/cookbook.html",
+    "docs/zh/cookbook.html",
+    "docs/effective_k.html",
+    "docs/zh/effective_k.html",
+}
 
 # Full 1:1 EN <-> ZH document pairs across the entire site
 EN_TO_ZH = {
@@ -116,24 +120,6 @@ for src in sorted(glob.glob(os.path.join(ROOT, "bench", "*.md"))):
 ZH_TO_EN = {v: k for k, v in EN_TO_ZH.items()}
 ZH_TO_EN["docs/zh/quickstart.html"] = "docs/tutorial.html"
 
-TOPNAV_ITEMS = [
-    ("Overview", "概览", "index.html", "README.zh-CN.html",
-     {"index.html", "README.zh-CN.html", "docs/architecture.html", "docs/zh/architecture.html", "docs/roadmap.html", "docs/zh/roadmap.html"}),
-    ("Docs", "文档", "https://kense-labs.github.io/en/docs/klang/", "https://kense-labs.github.io/docs/klang/",
-     set()),
-    ("Tutorial", "教程", "docs/tutorial.html", "docs/zh/tutorial.html",
-     {"docs/tutorial.html", "docs/zh/tutorial.html", "docs/zh/quickstart.html",
-      "docs/cookbook.html", "docs/zh/cookbook.html",
-      "docs/effective_k.html", "docs/zh/effective_k.html",
-      "docs/stdlib.html", "docs/zh/stdlib.html",
-      "docs/K for C++ and Rust Programmers Translating Common Patterns.html", "docs/zh/cpp_rust_guide.html"}),
-    ("Reference", "语言参考", "docs/reference.html", "docs/zh/reference.html",
-     {"docs/reference.html", "docs/zh/reference.html", "docs/k_spec.html", "docs/zh/k_spec.html"}),
-    ("Benchmarks", "性能基准", "bench/summary.html", "docs/zh/bench/summary.html",
-     {"bench/summary.html", "docs/zh/bench/summary.html", "bench/results.html", "docs/zh/bench/results.html",
-      "bench/design.html", "docs/zh/bench/design.html"}),
-]
-
 
 def is_zh_page(out_url):
     return out_url == "README.zh-CN.html" or out_url.startswith("docs/zh/")
@@ -157,23 +143,24 @@ def label_pair(en_url, page_titles):
     zh_url = EN_TO_ZH.get(en_url)
     custom = {
         "index.html": ("Overview", "项目概览"),
-        "docs/index.html": ("Documentation Index", "文档总览"),
-        "docs/diagrams.html": ("Architecture & Diagrams", "Kense OS 图解中心"),
+        "docs/index.html": ("Documentation Home", "文档总览"),
+        "docs/diagrams.html": ("Architecture & Diagrams", "架构与原理图解"),
         "docs/architecture.html": ("K Architecture", "K 语言架构设计"),
         "docs/roadmap.html": ("Roadmap", "发展路线图"),
         "docs/tutorial.html": ("Tutorial", "零基础入门教程"),
         "docs/cookbook.html": ("Production Cookbook", "生产实战手册"),
         "docs/effective_k.html": ("Effective K", "惯用 K 最佳实践"),
         "docs/reference.html": ("Language Reference", "语言参考手册"),
-        "docs/k_spec.html": ("Specification", "形式化语言规范"),
-        "docs/stdlib.html": ("Standard Library", "标准库指南"),
-        "docs/K for C++ and Rust Programmers Translating Common Patterns.html": ("C++ & Rust Guide", "C++ 与 Rust 迁移指南"),
+        "docs/k_spec.html": ("Language Specification", "形式化语言规范"),
+        "docs/stdlib.html": ("Standard Library (143)", "标准库指南（143 模块）"),
+        "docs/K for C++ and Rust Programmers Translating Common Patterns.html": ("C++ & Rust Migration", "C++ 与 Rust 迁移指南"),
         "docs/command_line.html": ("Command Line (k)", "命令行工具 (k)"),
-        "docs/packages.html": ("Packages & Builds", "包管理与多目标构建"),
-        "docs/editors.html": ("Editors & KStudio IDE", "编辑器与 KStudio IDE"),
+        "docs/packages.html": ("Packages & k.kcl", "包管理与 k.kcl 项目"),
+        "docs/editors.html": ("KStudio IDE & Editors", "KStudio IDE 与编辑器"),
         "vscode/index.html": ("VS Code Extension", "VS Code 扩展"),
         "docs/implementation.html": ("Compiler Implementation", "编译器实现笔记"),
-        "docs/testing.html": ("Testing", "测试套件指南"),
+        "docs/testing.html": ("Testing & 100% Coverage", "测试与 100% 覆盖率"),
+        "CHANGELOG.html": ("Changelog", "版本变更日志"),
         "test/k_in_k/index.html": ("Self-Hosting (k_in_k)", "自举前端测试 (k_in_k)"),
         "docs/site/index.html": ("Site Generator", "文档站生成器"),
         "bench/summary.html": ("Benchmark Summary", "基准总结报告"),
@@ -186,7 +173,7 @@ def label_pair(en_url, page_titles):
         "bench/pool_workloads.html": ("Pool Workloads", "存储池基准负载"),
         "bench/slice_pool.html": ("Slice Pool", "Slice Pool 设计"),
         "bench/slot_pool.html": ("Slot Pool", "Slot Pool 设计"),
-        "samples/index.html": ("Samples Index (35)", "35 个实战示例"),
+        "samples/index.html": ("35 Runnable Samples", "35 个实战示例"),
         "LICENSE.html": ("MIT License", "MIT 开源协议"),
     }
     if en_url in custom:
@@ -197,7 +184,7 @@ def label_pair(en_url, page_titles):
 
 
 def build_sidebar_groups():
-    """Organize unified EN/ZH sidebar groups mapped cleanly to 1:1 paired URLs."""
+    """Organize unified EN/ZH 2-level sidebar groups mapped cleanly to 1:1 paired URLs."""
     page_titles = {}
     built_urls = set()
     for src_rel, out_url in PAGES:
@@ -207,94 +194,125 @@ def build_sidebar_groups():
             page_titles[out_url] = title_of(text, os.path.basename(src_rel))
             built_urls.add(out_url)
 
-    overview_order = [
-        "index.html",
-        "docs/index.html",
-        "docs/diagrams.html",
-        "docs/architecture.html",
-        "docs/roadmap.html",
-    ]
-    language_order = [
-        "docs/tutorial.html",
-        "docs/cookbook.html",
-        "docs/effective_k.html",
-        "docs/reference.html",
-        "docs/k_spec.html",
-        "docs/stdlib.html",
-        "docs/K for C++ and Rust Programmers Translating Common Patterns.html",
-    ]
-    toolchain_order = [
-        "docs/command_line.html",
-        "docs/packages.html",
-        "docs/editors.html",
-        "vscode/index.html",
-        "docs/implementation.html",
-        "docs/testing.html",
-        "test/k_in_k/index.html",
-        "docs/site/index.html",
-    ]
-    bench_order = [
-        "bench/summary.html",
-        "bench/results.html",
-        "bench/design.html",
-        "bench/notes.html",
-        "bench/adoption.html",
-        "bench/plan.html",
-        "bench/pool_workloads.html",
-        "bench/slice_pool.html",
-        "bench/slot_pool.html",
-    ]
+    def resolve_items(entries):
+        items = []
+        for e in entries:
+            if isinstance(e, tuple):
+                items.append(e)
+                continue
+            if e not in built_urls:
+                continue
+            zh_u = EN_TO_ZH.get(e, e)
+            en_t, zh_t, en_only = label_pair(e, page_titles)
+            items.append((url_quote_rel(e), url_quote_rel(zh_u), en_t, zh_t, en_only))
+        return items
 
     groups = []
 
-    def add_group(key, en_label, zh_label, urls, default_open=True):
-        items = []
-        for en_u in urls:
-            if en_u not in built_urls:
-                continue
-            zh_u = EN_TO_ZH.get(en_u, en_u)
-            en_t, zh_t, en_only = label_pair(en_u, page_titles)
-            items.append((url_quote_rel(en_u), url_quote_rel(zh_u), en_t, zh_t, en_only))
-        if key == "language":
-            if os.path.exists(os.path.join(ROOT, "docs", "zh", "quickstart.md")):
-                items.insert(0, ("docs/tutorial.html#2-running-something", "docs/zh/quickstart.html", "Quick Start", "10 分钟快速上手", False))
-            if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")):
-                en_html = "docs/html/K,%20Byte%20by%20Byte.html"
-                zh_html = "docs/html/K,%20Byte%20by%20Byte%20(zh).html" if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte (zh).html")) else en_html
-                items.append((en_html, zh_html, "K, Byte by Byte", "图解内存字节布局", False))
-        if items:
-            groups.append((key, en_label, zh_label, items, default_open))
+    def add_group(key, en_label, zh_label, subgroups_spec, default_open=True):
+        subgroups = []
+        flat_items = []
+        for sub_en, sub_zh, entries in subgroups_spec:
+            items = resolve_items(entries)
+            if items:
+                subgroups.append((sub_en, sub_zh, items))
+                flat_items.extend(items)
+        if flat_items:
+            groups.append((key, en_label, zh_label, subgroups, flat_items, default_open))
 
-    add_group("overview", "Overview", "概览与架构", overview_order, True)
-    add_group("language", "Language", "语言指南", language_order, True)
-    add_group("toolchain", "Compiler & Tools", "工具链与编译器", toolchain_order, True)
-    add_group("benchmarks", "Benchmarks", "性能基准", bench_order, True)
+    quickstart_entry = (
+        [("docs/tutorial.html#2-running-something", "docs/zh/quickstart.html", "Quick Start (10 min)", "10 分钟快速上手", False)]
+        if os.path.exists(os.path.join(ROOT, "docs", "zh", "quickstart.md")) else []
+    )
+    byte_entry = []
+    if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")):
+        en_html = "docs/html/K,%20Byte%20by%20Byte.html"
+        zh_html = "docs/html/K,%20Byte%20by%20Byte%20(zh).html" if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte (zh).html")) else en_html
+        byte_entry.append((en_html, zh_html, "K, Byte by Byte", "图解内存字节布局", False))
 
-    design_items = []
-    for en_u in sorted(u for u in built_urls if u.startswith("docs/design/")):
-        zh_u = EN_TO_ZH.get(en_u, en_u)
-        en_t = page_titles.get(en_u, os.path.basename(en_u))
-        zh_t = page_titles.get(zh_u, en_t)
-        design_items.append((en_u, zh_u, en_t, zh_t, zh_u not in built_urls))
-    if design_items:
-        groups.append(("design", "Design Notes", "设计笔记", design_items, False))
+    add_group("learn", "Start & Learn", "快速入门与学习", [
+        ("Getting Started", "起步入门", ["index.html", "docs/index.html"] + quickstart_entry + ["docs/tutorial.html"]),
+        ("Guides & Idioms", "实战与规范", ["docs/cookbook.html", "docs/effective_k.html"]),
+        ("Migration & Deep Dive", "迁移与图解", ["docs/K for C++ and Rust Programmers Translating Common Patterns.html"] + byte_entry),
+    ], True)
 
-    sample_items = []
-    if "samples/index.html" in built_urls:
-        zh_s = EN_TO_ZH.get("samples/index.html", "samples/index.html")
-        sample_items.append(("samples/index.html", zh_s, "Samples Index", "35 个实战示例", False))
+    add_group("reference", "Reference & Stdlib", "参考与标准库", [
+        ("Language", "语言规范", ["docs/reference.html", "docs/k_spec.html"]),
+        ("Standard Library & Samples", "标准库与示例", [
+            "docs/stdlib.html",
+            ("docs/stdlib.html#module-map", "docs/zh/stdlib.html#module-map", "Stdlib: Module Map", "标准库领域速查表", False),
+            "samples/index.html",
+        ]),
+    ], True)
+
+    add_group("toolchain", "Toolchain & KStudio", "工具链与 KStudio", [
+        ("CLI & Packages", "命令行与包管理", ["docs/command_line.html", "docs/packages.html"]),
+        ("IDE & Editors", "IDE 与编辑器", ["docs/editors.html", "vscode/index.html"]),
+        ("Quality & Releases", "质量与发布", ["docs/testing.html", "CHANGELOG.html"]),
+    ], True)
+
+    add_group("benchmarks", "Benchmarks", "性能与内存基准", [
+        ("Core Reports", "核心报告", ["bench/summary.html", "bench/results.html", "bench/design.html"]),
+        ("Analysis & Pools", "分析与存储池", [
+            "bench/notes.html", "bench/adoption.html", "bench/plan.html",
+            "bench/pool_workloads.html", "bench/slice_pool.html", "bench/slot_pool.html",
+        ]),
+    ], False)
+
+    add_group("internals", "Architecture & Internals", "架构与编译器内部", [
+        ("Architecture", "系统架构", ["docs/architecture.html", "docs/diagrams.html", "docs/roadmap.html"]),
+        ("Compiler", "编译器实现", ["docs/implementation.html", "test/k_in_k/index.html", "docs/site/index.html"]),
+    ], False)
+
+    # 2nd-level categorized Design Notes
+    design_urls = sorted(u for u in built_urls if u.startswith("docs/design/"))
+    design_buckets = [
+        ("Indices, Types & Meta", "索引、类型与元编程", {"index_types", "analysis_inventory", "const_for", "namespaces", "call_location", "stdlib_design", "prior_art", "llm_frontier"}),
+        ("Storage & Ownership", "存储、布局与所有权", {"owning_dynamic_data", "scope_exit_cleanup", "nested_growth", "root_structs", "result_construction", "soa", "string_constants", "ownership", "relative_references", "serialization"}),
+        ("Concurrency & Runtime", "并发、异步与运行时", {"async_and_decorators", "coroutines", "child_threads", "functions_and_typescript_runtime"}),
+        ("Tooling, Targets & Extensions", "工具链、目标与扩展", {"cordis_microkernel", "embedded_languages", "dynamic_externs", "jit_backend", "wasm", "packages", "language_server", "debugging"}),
+        ("Multimedia Packages", "多媒体包设计", {"gfx", "audio", "physics", "ui"}),
+    ]
+    used_design = set()
+    design_specs = []
+    for sub_en, sub_zh, stems in design_buckets:
+        sub_urls = [u for u in design_urls if os.path.basename(u)[:-5] in stems]
+        used_design.update(sub_urls)
+        if sub_urls:
+            design_specs.append((sub_en, sub_zh, sub_urls))
+    rem_design = [u for u in design_urls if u not in used_design]
+    if rem_design:
+        design_specs.append(("Other Design Notes", "其他设计笔记", rem_design))
+    if design_specs:
+        add_group("design", "Design Notes", "设计笔记", design_specs, False)
+
+    # 2nd-level categorized Sample Sources
+    s_found, s_ds, s_prod, s_mm = [], [], [], []
     for s in SOURCES:
         u = s + ".html"
         t = "MIT License" if s == "LICENSE" else os.path.basename(s)
-        sample_items.append((u, u, t, "MIT 开源协议" if s == "LICENSE" else t, False))
-    groups.append(("samples", "Samples", "示例源码", sample_items, False))
+        row = (u, u, t, "MIT 开源协议" if s == "LICENSE" else t, False)
+        if s == "LICENSE":
+            s_mm.append(row)
+        else:
+            m = re.match(r"samples/(\d+)_", s)
+            num = int(m.group(1)) if m else 99
+            if num <= 12:
+                s_found.append(row)
+            elif num <= 22:
+                s_ds.append(row)
+            elif 27 <= num <= 31:
+                s_mm.append(row)
+            else:
+                s_prod.append(row)
+    add_group("samples", "Sample Sources", "示例源码", [
+        ("Foundations & Algorithms (01–12)", "基础与算法（01–12）", s_found),
+        ("Structures, Parsers & Graphics (13–22)", "数据结构与解析器（13–22）", s_ds),
+        ("Concurrency, Systems & Production", "并发、系统与生产实战", s_prod),
+        ("Native Multimedia & License", "多媒体包与开源协议", s_mm),
+    ], False)
 
     return groups
-
-
-def render_topnav(root, out_url):
-    zh_mode = is_zh_page(out_url)
-    return render_topnav_island(root, out_url, zh_mode, TOPNAV_ITEMS)
 
 
 def render_sidebar(root, out_url, groups):
@@ -303,31 +321,40 @@ def render_sidebar(root, out_url, groups):
     quoted_equiv = url_quote_rel(ZH_TO_EN.get(out_url, out_url))
     parts = []
     chevron = '<svg class="sb-group-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>'
-    for key, en_g, zh_g, items, default_open in groups:
-        contains_active = any(en_u == quoted_out or zh_u == quoted_out for en_u, zh_u, _, _, _ in items)
+    for key, en_g, zh_g, subgroups, flat_items, default_open in groups:
+        contains_active = any(en_u == quoted_out or zh_u == quoted_out for en_u, zh_u, _, _, _ in flat_items)
         open_attr = " open" if (default_open or contains_active) else ""
-        rows = []
-        for en_u, zh_u, en_t, zh_t, en_only in items:
-            target_u = zh_u if zh_mode else en_u
-            is_active = (quoted_out == target_u) or (zh_mode and target_u == en_u and quoted_equiv == en_u)
-            cur = ' aria-current="page"' if is_active else ""
-            href = zh_u if zh_mode else en_u
-            txt = zh_t if zh_mode else en_t
-            badge = '<span class="sb-en-badge">EN</span>' if en_only else ""
-            rows.append(
-                f'<a class="sb-row" href="{root}{href}" '
-                f'data-en-href="{root}{en_u}" data-zh-href="{root}{zh_u}"{cur}>'
-                f'<span class="sb-row-label" data-en="{html.escape(en_t)}" data-zh="{html.escape(zh_t)}">{html.escape(txt)}</span>'
-                f'{badge}</a>'
+        sub_html = []
+        for sub_en, sub_zh, items in subgroups:
+            rows = []
+            for en_u, zh_u, en_t, zh_t, en_only in items:
+                target_u = zh_u if zh_mode else en_u
+                is_active = (quoted_out == target_u) or (zh_mode and target_u == en_u and quoted_equiv == en_u)
+                cur = ' aria-current="page"' if is_active else ""
+                href = zh_u if zh_mode else en_u
+                txt = zh_t if zh_mode else en_t
+                badge = '<span class="sb-en-badge">EN</span>' if en_only else ""
+                rows.append(
+                    f'<a class="sb-row" href="{root}{href}" '
+                    f'data-en-href="{root}{en_u}" data-zh-href="{root}{zh_u}"{cur}>'
+                    f'<span class="sb-row-label" data-en="{html.escape(en_t)}" data-zh="{html.escape(zh_t)}">{html.escape(txt)}</span>'
+                    f'{badge}</a>'
+                )
+            sub_txt = sub_zh if zh_mode else sub_en
+            sub_html.append(
+                f'<div class="sb-subgroup">'
+                f'<div class="sb-subhead" data-en="{html.escape(sub_en)}" data-zh="{html.escape(sub_zh)}">{html.escape(sub_txt)}</div>'
+                f'<div class="sb-subrows">{"".join(rows)}</div>'
+                f'</div>'
             )
         g_txt = zh_g if zh_mode else en_g
         parts.append(
             f'<details class="sb-group" data-group="{key}"{open_attr}>'
             f'<summary class="sb-group-head">'
             f'<span class="sb-group-label">{chevron}<span data-en="{html.escape(en_g)}" data-zh="{html.escape(zh_g)}">{html.escape(g_txt)}</span></span>'
-            f'<span class="sb-group-count">{len(items)}</span>'
+            f'<span class="sb-group-count">{len(flat_items)}</span>'
             f'</summary>'
-            f'<div class="sb-rows">{"".join(rows)}</div>'
+            f'<div class="sb-rows">{"".join(sub_html)}</div>'
             f'</details>'
         )
     return "".join(parts)
@@ -341,153 +368,12 @@ def render_lang_dropdown(root, out_url):
     return render_actions(root, out_url, zh_mode, has_pair, en_href, zh_href)
 
 
-def render_hero(root, is_zh):
-    if is_zh:
-        eyebrow = "K 编程语言 · Kense OS 架构"
-        title = "无 GC 内存安全系统语言，性能领先极致 Rust"
-        lead = "K 将可变大小数据存放在地址稳定的数据栈中，在作用域退出时以 O(1) 时间回收，并通过编译期边界检查消除（BCE）与 C/LTO 后端生成高速原生与 WASI 可执行文件。"
-        cta_tut = ("快速上手", f"{root}docs/zh/quickstart.html")
-        cta_diag = ("Kense OS 图解中心", f"{root}docs/zh/diagrams.html")
-        tab_labels = [
-            ("core", "系统核心架构", f"{root}docs/diagrams/svg/zh/core-architecture.svg",
-             "统一前端驱动原生 C/LTO 构建、WASI 命令模块与进程内 TinyCC JIT。", "K 核心架构图"),
-            ("stacks", "数据栈与生命周期", f"{root}docs/diagrams/svg/zh/data-stacks-memory.svg",
-             "地址稳定数据栈与作用域退出回退机制：零 GC 停顿、零逐对象释放。", "数据栈与生命周期图解"),
-            ("bce", "优化与 BCE", f"{root}docs/diagrams/svg/zh/optimization-bce-pipeline.svg",
-             "编译期范围证明与 checkfree 门禁彻底消除热循环数组越界检查。", "优化与边界检查消除图解"),
-            ("async", "异步与隔离线程", f"{root}docs/diagrams/svg/zh/async-tasks-workers.svg",
-             "词法任务作用域约束协作式 async fn，原生线程仅通过类型化队列通信。", "结构化异步与隔离线程图解"),
-            ("bench", "性能与内存基准", f"{root}docs/diagrams/svg/zh/benchmark-architecture.svg",
-             "16 项大型基准几何平均：速度最高 1.19x 安全 Rust、内存占用降低 1.25x。", "性能与内存基准图解"),
-        ]
-        install_unix_lbl = "macOS / Linux"
-        install_win_lbl = "Windows"
-        copy_lbl = "复制"
-        expand_lbl = "放大图解"
-        open_svg_lbl = "打开 SVG"
-        metrics = [
-            ("1.19x", "对比最佳安全 Rust (Clang)"),
-            ("3.54x", "对比惯用 C++ (Clang)"),
-            ("1.25x", "峰值内存较 Rust 更省"),
-            ("0", "运行时 GC 停顿"),
-        ]
-        cards = [
-            ("零基础中文教程", "Tutorial", f"{root}docs/zh/tutorial.html", "无需任何编程基础，16 章可交互图解、77 词大白话翻译器与内置终端带你从零学透 K 语言。"),
-            ("Kense OS 图解中心", "18 张中文图解", f"{root}docs/zh/diagrams.html", "全套 18 张中文 Kense OS 架构矢量图解，支持全屏放大与 SVG 检视。"),
-            ("语言参考与规范", "完整中文版", f"{root}docs/zh/reference.html", "逐主题查阅完整语言参考手册与形式化语言规范，含可编译代码例程。"),
-            ("性能与内存基准报告", "16 项基准", f"{root}docs/zh/bench/summary.html", "查看 2026 年 10 月完整测速数据与峰值内存对比（对比 C++ 与安全 Rust）。"),
-        ]
-    else:
-        eyebrow = "K Programming Language · Kense OS"
-        title = "Memory-safe systems speed without a garbage collector."
-        lead = "K stores growable values on address-stable data stacks with O(1) scope-exit rewind, eliminates inner-loop bounds checks at compile time, and compiles through a C/LTO backend to native and WASI binaries."
-        cta_tut = ("Start Tutorial", f"{root}docs/tutorial.html")
-        cta_diag = ("Explore Diagrams", f"{root}docs/diagrams.html")
-        tab_labels = [
-            ("core", "Core Architecture", f"{root}docs/diagrams/svg/core-architecture.svg",
-             "Unified semantic checker powering native C/LTO, WASI WebAssembly, and TinyCC JIT.", "K core architecture diagram"),
-            ("stacks", "Data Stacks", f"{root}docs/diagrams/svg/data-stacks-memory.svg",
-             "Address-stable growable storage with checked reference roots and O(1) scope rewind.", "Data stacks and value lifetimes diagram"),
-            ("bce", "BCE & Optimizer", f"{root}docs/diagrams/svg/optimization-bce-pipeline.svg",
-             "Compile-time range proofs and checkfree contracts compile away hot-loop bounds checks.", "Optimization and bounds-check elimination diagram"),
-            ("async", "Async & Workers", f"{root}docs/diagrams/svg/async-tasks-workers.svg",
-             "Lexical task scopes for cooperative async paired with zero-shared-state native workers.", "Structured async and isolated workers diagram"),
-            ("bench", "Benchmarks", f"{root}docs/diagrams/svg/benchmark-architecture.svg",
-             "16 large workloads: 1.13x–1.19x faster than safe Rust with 1.25x lower peak memory.", "Performance and memory benchmark profile"),
-        ]
-        install_unix_lbl = "macOS / Linux"
-        install_win_lbl = "Windows"
-        copy_lbl = "Copy"
-        expand_lbl = "Expand diagram"
-        open_svg_lbl = "Open SVG"
-        metrics = [
-            ("1.19x", "vs Best Safe Rust (Clang)"),
-            ("3.54x", "vs Idiomatic C++ (Clang)"),
-            ("1.25x", "Lower peak RAM vs Rust"),
-            ("0", "Runtime GC pauses"),
-        ]
-        cards = [
-            ("Language Tutorial", "Start here", f"{root}docs/tutorial.html", "Learn K's data stacks, array family, checked references, enums, and isolated threads."),
-            ("Kense OS Diagrams", "18 SVGs", f"{root}docs/diagrams.html", "Explore interactive technical diagrams of the compiler pipeline, runtime, WASI, and Cordis."),
-            ("Language Reference", "Manual", f"{root}docs/reference.html", "Topic-by-topic specification of types, lifetimes, checkfree contracts, and C interop."),
-            ("Benchmark Suite", "16 workloads", f"{root}bench/summary.html", "Detailed timing and peak-memory methodology vs idiomatic C++, expert C++, and safe Rust."),
-        ]
-
-    unix_cmd = "curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | bash"
-    win_cmd = "irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex"
-
-    tabs_html = []
-    for idx, (tid, tlabel, tsrc, tcap, talt) in enumerate(tab_labels):
-        sel = "true" if idx == 0 else "false"
-        tabs_html.append(
-            f'<button type="button" class="stage-tab" role="tab" aria-selected="{sel}" '
-            f'data-tab="{tid}" data-src="{tsrc}" data-caption="{html.escape(tcap)}" data-alt="{html.escape(talt)}">'
-            f'{html.escape(tlabel)}</button>'
-        )
-
-    metrics_html = "".join(
-        f'<div class="kui-metric-card"><div class="kui-metric-val">{html.escape(v)}</div>'
-        f'<div class="kui-metric-label">{html.escape(lbl)}</div></div>'
-        for v, lbl in metrics
-    )
-    cards_html = "".join(
-        f'<a class="kui-card" href="{href}">'
-        f'<div class="kui-card-top"><span class="kui-card-title">{html.escape(ctitle)}</span>'
-        f'<span class="kui-badge">{html.escape(cbadge)}</span></div>'
-        f'<span class="kui-card-desc">{html.escape(cdesc)}</span></a>'
-        for ctitle, cbadge, href, cdesc in cards
-    )
-
-    first_src = tab_labels[0][2]
-    first_cap = tab_labels[0][3]
-    first_alt = tab_labels[0][4]
-
-    return (
-        f'<section class="kui-hero">'
-        f'<div class="hero-eyebrow"><span class="hero-dot"></span><span>{html.escape(eyebrow)}</span></div>'
-        f'<h1 class="kui-hero-title">{html.escape(title)}</h1>'
-        f'<p class="kui-hero-lead">{html.escape(lead)}</p>'
-        f'<div class="hero-actions">'
-        f'<a class="btn-primary" href="{cta_tut[1]}">{html.escape(cta_tut[0])}</a>'
-        f'<a class="btn-secondary" href="{cta_diag[1]}">{html.escape(cta_diag[0])}</a>'
-        f'</div>'
-        f'<div class="install-box">'
-        f'<div class="install-box-head">'
-        f'<div class="install-os-tabs" role="tablist">'
-        f'<button type="button" class="install-os-tab" aria-selected="true" data-cmd="{html.escape(unix_cmd)}">{html.escape(install_unix_lbl)}</button>'
-        f'<button type="button" class="install-os-tab" aria-selected="false" data-cmd="{html.escape(win_cmd)}">{html.escape(install_win_lbl)}</button>'
-        f'</div>'
-        f'<button type="button" class="kui-copy-btn" id="k-install-copy" data-en="Copy" data-zh="复制">{html.escape(copy_lbl)}</button>'
-        f'</div>'
-        f'<div class="install-box-body"><code class="install-cmd" id="k-install-cmd">{html.escape(unix_cmd)}</code></div>'
-        f'</div>'
-        f'<div class="kui-stage">'
-        f'<div class="view-bar">'
-        f'<div class="stage-tabs" role="tablist">{"".join(tabs_html)}</div>'
-        f'<div class="stage-bar-end">'
-        f'<a class="stage-chip" id="k-stage-open-svg" href="{first_src}" target="_blank" rel="noopener">{html.escape(open_svg_lbl)}</a>'
-        f'<button type="button" class="stage-expand" id="k-stage-expand" aria-label="{html.escape(expand_lbl)}" title="{html.escape(expand_lbl)}">'
-        f'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M6 14H2v-4M14 2l-4.5 4.5M2 14l4.5-4.5"/></svg>'
-        f'</button>'
-        f'</div>'
-        f'</div>'
-        f'<div class="stage-canvas">'
-        f'<img id="k-stage-img" class="stage-canvas-img" src="{first_src}" alt="{html.escape(first_alt)}">'
-        f'<div class="stage-caption"><span id="k-stage-caption-text">{html.escape(first_cap)}</span></div>'
-        f'</div>'
-        f'</div>'
-        f'<div class="kui-metrics">{metrics_html}</div>'
-        f'<div class="kui-cards">{cards_html}</div>'
-        f'</section>'
-    )
-
-
 def render_doc_head(root, out_url, src_rel, groups):
     zh_mode = is_zh_page(out_url)
     quoted_out = url_quote_rel(out_url)
     quoted_equiv = url_quote_rel(ZH_TO_EN.get(out_url, out_url))
     en_group, zh_group = "Docs", "文档"
-    for _, eg, zg, items, _ in groups:
+    for _, eg, zg, _, items, _ in groups:
         if any(eu == quoted_equiv or zu == quoted_out for eu, zu, _, _, _ in items):
             en_group, zh_group = eg, zg
             break
@@ -500,24 +386,27 @@ def render_doc_head(root, out_url, src_rel, groups):
 
 
 def render_pager(root, out_url, groups):
+    """Render Previous/Next navigation scoped strictly within the current sidebar section."""
     zh_mode = is_zh_page(out_url)
     quoted_out = url_quote_rel(out_url)
-    en_order = []
-    zh_order = []
-    for _, _, _, items, _ in groups:
-        for en_u, zh_u, en_t, zh_t, _ in items:
-            if not en_u.startswith("docs/html/") and "#" not in en_u:
-                en_order.append((en_u, en_t, zh_t))
-        for en_u, zh_u, en_t, zh_t, _ in items:
-            if not zh_u.startswith("docs/html/") and "#" not in zh_u:
-                if not any(x[0] == zh_u for x in zh_order):
-                    zh_order.append((zh_u, en_t, zh_t))
-
-    order = zh_order if zh_mode else en_order
+    order = []
     idx = None
-    for i, (u, _, _) in enumerate(order):
-        if u == quoted_out:
-            idx = i
+    for _, _, _, _, items, _ in groups:
+        grp_order = []
+        for en_u, zh_u, en_t, zh_t, _ in items:
+            u = zh_u if zh_mode else en_u
+            if u.startswith("docs/html/") or "#" in u:
+                continue
+            if u in ("index.html", "README.zh-CN.html"):
+                continue
+            if not any(x[0] == u for x in grp_order):
+                grp_order.append((u, en_t, zh_t))
+        for i, (u, _, _) in enumerate(grp_order):
+            if u == quoted_out:
+                order = grp_order
+                idx = i
+                break
+        if idx is not None:
             break
     if idx is None:
         return ""
@@ -655,14 +544,496 @@ def generate_dark_svgs(out_dir):
             tree.write(dst_path, encoding="utf-8", xml_declaration=True)
 
 
+def break_dense_paragraphs(doc_html):
+    """Split overly dense multi-sentence walls of prose into readable paragraphs."""
+    def split_p(m):
+        inner = m.group(1)
+        if "<img" in inner or "<picture" in inner or "<math" in inner:
+            return m.group(0)
+        plain = re.sub(r"<[^>]+>", "", inner)
+        is_cjk = bool(re.search(r"[\u4e00-\u9fff]", plain))
+        limit = 230 if is_cjk else 440
+        if len(plain) < limit:
+            return m.group(0)
+        # Split on safe top-level sentence endings outside tags/code/links
+        parts = []
+        buf = []
+        depth = 0
+        i = 0
+        n = len(inner)
+        while i < n:
+            if inner[i] == "<":
+                end_tag = inner.find(">", i)
+                if end_tag == -1:
+                    buf.append(inner[i:])
+                    break
+                tag = inner[i:end_tag + 1]
+                buf.append(tag)
+                if re.match(r"^<(?:a|code|strong|em)\b", tag, re.I) and not tag.endswith("/>"):
+                    depth += 1
+                elif re.match(r"^</(?:a|code|strong|em)>", tag, re.I):
+                    depth = max(0, depth - 1)
+                i = end_tag + 1
+                continue
+            ch = inner[i]
+            buf.append(ch)
+            if depth == 0:
+                if ch == "。" and i + 1 < n and inner[i + 1] not in ("”", "」", ")", "）"):
+                    parts.append("".join(buf).strip())
+                    buf = []
+                elif ch == "." and i + 1 < n and inner[i + 1] in (" ", "\n") and i >= 2 and inner[i - 1].islower():
+                    parts.append("".join(buf).strip())
+                    buf = []
+            i += 1
+        tail = "".join(buf).strip()
+        if tail:
+            parts.append(tail)
+        if len(parts) < 3:
+            return m.group(0)
+        # Group sentences into balanced chunks of ~140-200 CJK / ~280-360 Latin chars
+        target_len = 165 if is_cjk else 320
+        chunks = []
+        cur = []
+        cur_len = 0
+        for s in parts:
+            slen = len(re.sub(r"<[^>]+>", "", s))
+            starts_new_code = s.startswith("<code") and cur_len >= (target_len * 0.45)
+            if cur and (starts_new_code or (cur_len + slen > target_len and cur_len >= target_len * 0.6)):
+                chunks.append(("" if is_cjk else " ").join(cur))
+                cur = [s]
+                cur_len = slen
+            else:
+                cur.append(s)
+                cur_len += slen
+        if cur:
+            chunks.append(("" if is_cjk else " ").join(cur))
+        if len(chunks) <= 1:
+            return m.group(0)
+        return "\n".join(f"<p>{c}</p>" for c in chunks)
+
+    return re.sub(r"<p>([\s\S]*?)</p>", split_p, doc_html)
+
+
+def highlight_kcl_blocks(raw_html):
+    """Syntax-highlight ```kcl blocks (not built into pandoc) using pandoc's sourceCode classes."""
+    kcl_kw = {"package", "dep", "deps", "task", "target", "profile", "workspace", "bin", "lib", "feature", "true", "false"}
+    tok_re = re.compile(r'//[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_-]*\b')
+
+    def hl_line(line):
+        out = []
+        pos = 0
+        for tm in tok_re.finditer(line):
+            out.append(html.escape(line[pos:tm.start()]))
+            t = tm.group(0)
+            if t.startswith("//") or t.startswith("#"):
+                out.append(f'<span class="co">{html.escape(t)}</span>')
+            elif t.startswith('"'):
+                out.append(f'<span class="st">{html.escape(t)}</span>')
+            elif t[0].isdigit():
+                out.append(f'<span class="dv">{html.escape(t)}</span>')
+            elif t in kcl_kw:
+                out.append(f'<span class="kw">{html.escape(t)}</span>')
+            else:
+                after = line[tm.end():].lstrip()
+                if after.startswith("="):
+                    out.append(f'<span class="dt">{html.escape(t)}</span>')
+                else:
+                    out.append(html.escape(t))
+            pos = tm.end()
+        out.append(html.escape(line[pos:]))
+        return "".join(out)
+
+    def repl(m):
+        body = html.unescape(m.group(1)).rstrip("\n")
+        lines = [f"<span>{hl_line(ln)}</span>" for ln in body.split("\n")]
+        return (
+            '<div class="sourceCode"><pre class="sourceCode kcl">'
+            '<code class="sourceCode kcl">' + "\n".join(lines) + "</code></pre></div>"
+        )
+
+    return re.sub(r'<pre class="kcl"><code>([\s\S]*?)</code></pre>', repl, raw_html)
+
+
+def enhance_inline_code(raw_html, root, out_url, zh_mode):
+    """Apply K semantic syntax highlighting and canonical jump links to inline <code> tokens."""
+    ref_page = "docs/zh/reference.html" if zh_mode else "docs/reference.html"
+    cli_page = "docs/zh/command_line.html" if zh_mode else "docs/command_line.html"
+    std_page = "docs/zh/stdlib.html" if zh_mode else "docs/stdlib.html"
+    pkg_page = "docs/zh/packages.html" if zh_mode else "docs/packages.html"
+
+    # (css_class, target_rel_url_or_None)
+    KW_LINKS = {
+        "let": f"{ref_page}#2-declarations-variables-and-scope",
+        "var": f"{ref_page}#2-declarations-variables-and-scope",
+        "const": f"{ref_page}#2-declarations-variables-and-scope",
+        "struct": f"{ref_page}#8-structs",
+        "enum": f"{ref_page}#9-enums-algebraic-data-types",
+        "match": f"{ref_page}#match",
+        "guard": f"{ref_page}#guard",
+        "defer": f"{ref_page}#defer",
+        "errdefer": f"{ref_page}#defer",
+        "using": f"{ref_page}#using",
+        "checkfree": f"{ref_page}#checkfree-fn",
+        "checkfree fn": f"{ref_page}#checkfree-fn",
+        "fn": f"{ref_page}#17-functions",
+        "async": f"{ref_page}#16-expressions-and-control-flow",
+        "async fn": f"{ref_page}#16-expressions-and-control-flow",
+        "await": f"{ref_page}#16-expressions-and-control-flow",
+        "task_scope": f"{ref_page}#16-expressions-and-control-flow",
+        "thread_fn": f"{ref_page}#22-threads",
+        "extern": f"{ref_page}#extern-fn",
+        "extern fn": f"{ref_page}#extern-fn",
+        "export": f"{ref_page}#export-fn",
+        "export fn": f"{ref_page}#export-fn",
+        "return": f"{ref_page}#17-functions",
+        "return ... from": f"{ref_page}#20-long-distance-return-and-errors",
+        "return … from": f"{ref_page}#20-long-distance-return-and-errors",
+        "recursive": f"{ref_page}#19-recursion",
+        "for": f"{ref_page}#16-expressions-and-control-flow",
+        "while": f"{ref_page}#16-expressions-and-control-flow",
+        "loop": f"{ref_page}#16-expressions-and-control-flow",
+        "if": f"{ref_page}#16-expressions-and-control-flow",
+        "else": f"{ref_page}#16-expressions-and-control-flow",
+        "block": f"{ref_page}#16-expressions-and-control-flow",
+        "break": f"{ref_page}#16-expressions-and-control-flow",
+        "continue": f"{ref_page}#16-expressions-and-control-flow",
+        "import": f"{ref_page}#21-program-structure",
+        "namespace": f"{ref_page}#21-program-structure",
+        "reusable": f"{ref_page}#14-reusable-pools",
+        "reusable[]": f"{ref_page}#14-reusable-pools",
+        "as": f"{ref_page}#3-scalars-and-arithmetic",
+        "as!": f"{ref_page}#3-scalars-and-arithmetic",
+        "true": None, "false": None, "null": f"{ref_page}#optionals",
+    }
+    TY_LINKS = {
+        "i8": f"{ref_page}#3-scalars-and-arithmetic",
+        "i16": f"{ref_page}#3-scalars-and-arithmetic",
+        "i32": f"{ref_page}#3-scalars-and-arithmetic",
+        "i64": f"{ref_page}#3-scalars-and-arithmetic",
+        "u8": f"{ref_page}#3-scalars-and-arithmetic",
+        "u16": f"{ref_page}#3-scalars-and-arithmetic",
+        "u32": f"{ref_page}#3-scalars-and-arithmetic",
+        "u64": f"{ref_page}#3-scalars-and-arithmetic",
+        "f32": f"{ref_page}#3-scalars-and-arithmetic",
+        "f64": f"{ref_page}#3-scalars-and-arithmetic",
+        "bool": f"{ref_page}#3-scalars-and-arithmetic",
+        "varint": f"{ref_page}#3-scalars-and-arithmetic",
+        "T[:]": f"{ref_page}#7-slices",
+        "u8[:]": f"{ref_page}#7-slices",
+        "const u8[:]": f"{ref_page}#7-slices",
+        "u8[>..]": f"{ref_page}#5-the-array-family",
+        "T[>..]": f"{ref_page}#5-the-array-family",
+        "T[>..<]": f"{ref_page}#5-the-array-family",
+        "T&": f"{ref_page}#10-references-and-optionals",
+        "T?": f"{ref_page}#optionals",
+        "slot_pool": f"{std_page}#slot_pool",
+        "slot_pool<T>": f"{std_page}#slot_pool",
+        "slice_pool": f"{std_page}#slice_pool",
+        "slice_pool<T>": f"{std_page}#slice_pool",
+        "dictionary": f"{std_page}#dictionary",
+    }
+    CLI_LINKS = {
+        "k run": f"{cli_page}#2-running-a-program",
+        "k build": f"{cli_page}#3-building-an-executable",
+        "k check": f"{cli_page}#4-checking-a-program",
+        "k format": f"{cli_page}#9-formatting",
+        "k test": f"{cli_page}#9-formatting",
+        "k doc": f"{cli_page}#9-formatting",
+        "k lsp": f"{cli_page}#10-the-language-server",
+        "k dap": f"{cli_page}#10-the-language-server",
+        "k doctor": f"{cli_page}#11-toolchain-version-help-and-completion",
+        "k update": f"{cli_page}#11-toolchain-version-help-and-completion",
+        "k toolchain": f"{cli_page}#11-toolchain-version-help-and-completion",
+        "k fetch": f"{cli_page}#7-packages",
+        "k new": f"{pkg_page}#0-declarative-projects-and-tasks-kkcl",
+        "k init": f"{cli_page}#1-commands",
+        "k add": f"{pkg_page}#0-declarative-projects-and-tasks-kkcl",
+        "k lock": f"{pkg_page}#0-declarative-projects-and-tasks-kkcl",
+        "k task": f"{pkg_page}#0-declarative-projects-and-tasks-kkcl",
+        "k vendor": f"{pkg_page}#0-declarative-projects-and-tasks-kkcl",
+        "k.kcl": f"{pkg_page}#0-declarative-projects-and-tasks-kkcl",
+    }
+    MOD_LINKS = {
+        "std": f"{std_page}#std",
+        "os": f"{std_page}#os",
+        "net": f"{std_page}#net",
+        "tls": f"{std_page}#tls",
+        "json": f"{std_page}#json",
+        "csv": f"{std_page}#csv",
+        "regex": f"{std_page}#regex",
+        "binary": f"{std_page}#binary",
+        "base64": f"{std_page}#base64",
+        "hex": f"{std_page}#hex",
+        "crypto": f"{std_page}#crypto",
+        "math": f"{std_page}#math",
+        "time": f"{std_page}#time",
+        "tasks": f"{std_page}#tasks",
+        "channel": f"{std_page}#channel",
+        "spsc": f"{std_page}#spsc",
+        "mpmc": f"{std_page}#mpmc",
+        "ffi": f"{std_page}#ffi",
+        "gfx": f"{std_page}#gfx",
+        "audio": f"{std_page}#audio",
+        "physics": f"{std_page}#physics",
+        "ui": f"{std_page}#ui",
+        "sql": f"{std_page}#ext-concurrency" if zh_mode else f"{std_page}#sql",
+        "http.server": f"{std_page}#ext-http-net" if zh_mode else f"{std_page}#httpserver",
+        "http.client": f"{std_page}#ext-http-net" if zh_mode else f"{std_page}#httpclient",
+        "crypto.pkcs8": f"{std_page}#ext-crypto" if zh_mode else f"{std_page}#cryptopkcs8",
+        "crypto.x509": f"{std_page}#ext-crypto" if zh_mode else f"{std_page}#cryptox509",
+        "context": f"{std_page}#ext-concurrency" if zh_mode else f"{std_page}#context",
+        "sync": f"{std_page}#ext-concurrency" if zh_mode else f"{std_page}#sync",
+        "trace": f"{std_page}#ext-concurrency" if zh_mode else f"{std_page}#trace",
+        "errors": f"{std_page}#ext-core" if zh_mode else f"{std_page}#errors",
+        "functional": f"{std_page}#ext-core" if zh_mode else f"{std_page}#functional",
+    }
+    ENV_LINKS = {
+        "K_HOME": f"{cli_page}#12-environment-and-files",
+        "K_CC": f"{cli_page}#12-environment-and-files",
+        "K_STDLIB": f"{cli_page}#12-environment-and-files",
+        "K_PROGRESS": f"{cli_page}#12-environment-and-files",
+        "WASI_SDK_PATH": f"{cli_page}#webassembly-executables",
+    }
+    BUILTIN_FN_LINKS = {
+        "from_bytes": f"{ref_page}#23-serialization",
+        "to_bytes": f"{ref_page}#23-serialization",
+        "bytes_of": f"{ref_page}#23-serialization",
+        "from_bytes<T>": f"{ref_page}#23-serialization",
+        "ct_eq": f"{std_page}#std",
+        "parse_int": f"{std_page}#std",
+        "print": f"{ref_page}#25-builtins",
+        "assert": f"{ref_page}#25-builtins",
+    }
+
+    def classify(txt):
+        t = txt.strip()
+        if not t or "\n" in t:
+            return None, None
+        if t in KW_LINKS:
+            return "k-ic-kw", KW_LINKS[t]
+        if t in TY_LINKS:
+            return "k-ic-ty", TY_LINKS[t]
+        if t in CLI_LINKS:
+            return "k-ic-cli", CLI_LINKS[t]
+        if t in MOD_LINKS:
+            return "k-ic-mod", MOD_LINKS[t]
+        if t in ENV_LINKS:
+            return "k-ic-env", ENV_LINKS[t]
+        if t in BUILTIN_FN_LINKS:
+            return "k-ic-fn", BUILTIN_FN_LINKS[t]
+        if re.match(r"^k\s+(?:run|build|check|test|task|format|doc|lsp|dap|doctor|update|toolchain|fetch|new|init|add|lock|vendor)\b", t):
+            cmd2 = " ".join(t.split()[:2])
+            return "k-ic-cli", CLI_LINKS.get(cmd2, f"{cli_page}#1-commands")
+        if re.match(r"^--?[a-zA-Z0-9][a-zA-Z0-9_=-]*$", t):
+            flag_link = f"{cli_page}#5-options-for-run-build-and-check" if t in ("--debug", "--offline", "--lto", "--no-bce", "--bce-lines", "--stats", "-O0", "-O1", "-O2", "-O3") else None
+            return "k-ic-flag", flag_link
+        if re.match(r"^[A-Z][A-Z0-9_]{2,}(?:=.*)?$", t):
+            return "k-ic-env", ENV_LINKS.get(t.split("=")[0])
+        if re.match(r"^(?:const\s+)?(?:[iu](?:8|16|32|64)|f(?:32|64)|bool|varint|[A-Z][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\[[^\]]*\]|\.\.|&|\?)+$", t):
+            return "k-ic-ty", f"{ref_page}#5-the-array-family" if "[" in t else f"{ref_page}#10-references-and-optionals"
+        if "::" in t and re.match(r"^[a-zA-Z_][a-zA-Z0-9_:<>]*(\(\))?$", t):
+            ns = t.split("::")[0]
+            return "k-ic-fn", MOD_LINKS.get(ns)
+        if re.match(r"^[a-z_][a-z0-9_]*\(.*\)$", t):
+            base_fn = t.split("(")[0]
+            return "k-ic-fn", BUILTIN_FN_LINKS.get(base_fn)
+        if re.match(r"^[A-Z][a-zA-Z0-9_]+(?:<[^>]+>)?$", t):
+            return "k-ic-ty", None
+        if re.match(r"^(?:\?\?|\?\.|\.\.|->|=>|\.=)$", t):
+            op_link = f"{ref_page}#optionals" if t in ("??", "?.") else (f"{ref_page}#8-structs" if t == ".." else None)
+            return "k-ic-kw", op_link
+        return None, None
+
+    INLINE_K_KW = {
+        "fn", "var", "let", "const", "struct", "enum", "root", "match", "guard", "defer",
+        "errdefer", "using", "checkfree", "async", "await", "extern", "export", "return",
+        "from", "for", "in", "while", "loop", "if", "else", "block", "break", "continue",
+        "import", "namespace", "as", "true", "false", "null", "recursive", "reusable",
+    }
+    INLINE_K_TY = {
+        "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "varint",
+        "slot_pool", "slice_pool", "dictionary",
+    }
+    INLINE_EXPR_LEAD = (
+        "fn ", "var ", "let ", "const ", "struct ", "enum ", "import ", "namespace ",
+        "return ", "guard ", "defer ", "errdefer ", "using ", "match ", "for ", "while ",
+        "if ", "async ", "checkfree ", "extern ", "export ",
+    )
+    TK_PAT = re.compile(r'"(?:\\.|[^"\\])*"|\b(?:[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?)\b')
+
+    def highlight_k_expr(txt):
+        out = []
+        last = 0
+        for m in TK_PAT.finditer(txt):
+            out.append(html.escape(txt[last:m.start()]))
+            tok = m.group(0)
+            if tok.startswith('"'):
+                out.append(f'<span class="k-tk-str">{html.escape(tok)}</span>')
+            elif tok[0].isdigit():
+                out.append(f'<span class="k-tk-num">{html.escape(tok)}</span>')
+            elif tok in INLINE_K_KW:
+                out.append(f'<span class="k-tk-kw">{html.escape(tok)}</span>')
+            elif tok in INLINE_K_TY or (tok[0].isupper() and any(c.islower() for c in tok)):
+                out.append(f'<span class="k-tk-ty">{html.escape(tok)}</span>')
+            else:
+                out.append(html.escape(tok))
+            last = m.end()
+        out.append(html.escape(txt[last:]))
+        return "".join(out)
+
+    def render_code_chip(raw_inner, allow_link):
+        if "<" in raw_inner:
+            return None
+        txt = html.unescape(raw_inner)
+        cls, target = classify(txt)
+        if cls:
+            code_el = f'<code class="k-ic {cls}">{raw_inner}</code>'
+        elif any(txt.startswith(p) for p in INLINE_EXPR_LEAD) and len(txt) <= 120:
+            lead = txt.split()[0]
+            target = KW_LINKS.get(lead)
+            code_el = f'<code class="k-ic k-ic-expr">{highlight_k_expr(txt)}</code>'
+        else:
+            return None
+        if allow_link and target and target.split("#")[0] != out_url:
+            href = root + url_quote_rel(target.split("#")[0]) + ("#" + target.split("#")[1] if "#" in target else "")
+            ttl = ("查阅参考：" if zh_mode else "Jump to reference: ") + txt
+            return f'<a class="k-ic-link" href="{href}" title="{html.escape(ttl)}">{code_el}</a>'
+        if allow_link and target and "#" in target and target.split("#")[0] == out_url:
+            return f'<a class="k-ic-link" href="#{target.split("#")[1]}">{code_el}</a>'
+        return code_el
+
+    # Only transform inside <div class="doc-body...">...</div>
+    body_start = raw_html.find('<div class="doc-body')
+    if body_start == -1:
+        return raw_html
+    body_tag_end = raw_html.find(">", body_start)
+    if body_tag_end == -1:
+        return raw_html
+    # Find end marker before pager/footer/spec-close
+    end_markers = [
+        raw_html.find("</section>", body_tag_end),
+        raw_html.find('<nav class="doc-pager"', body_tag_end),
+        raw_html.find('<footer class="doc-footer"', body_tag_end),
+        raw_html.find('<footer class="k-company-footer"', body_tag_end),
+        raw_html.find("</article>", body_tag_end),
+    ]
+    valid_ends = [e for e in end_markers if e != -1]
+    body_end = min(valid_ends) if valid_ends else len(raw_html)
+    body = raw_html[body_tag_end + 1:body_end]
+
+    # Step 1: break overly dense walls of prose
+    body = break_dense_paragraphs(body)
+
+    # Step 2: syntax-highlight + link inline <code> outside <pre>, <a>, and headings
+    out_parts = []
+    pos = 0
+    skip_pat = re.compile(
+        r"<pre\b[^>]*>[\s\S]*?</pre>|<a\b[^>]*>[\s\S]*?</a>|<h[1-6]\b[^>]*>[\s\S]*?</h[1-6]>|<code\b[^>]*>([\s\S]*?)</code>",
+        re.IGNORECASE,
+    )
+    code_in_a_pat = re.compile(r"<code\b[^>]*>([\s\S]*?)</code>", re.IGNORECASE)
+    for m in skip_pat.finditer(body):
+        out_parts.append(body[pos:m.start()])
+        full = m.group(0)
+        low = full.lower()
+        if low.startswith("<code") and m.group(1) is not None:
+            rendered = render_code_chip(m.group(1), allow_link=True)
+            out_parts.append(rendered if rendered is not None else full)
+        elif low.startswith("<a"):
+            # Colorize <code> inside existing <a> without introducing nested <a>
+            def _style_a_code(cm):
+                rendered = render_code_chip(cm.group(1), allow_link=False)
+                return rendered if rendered is not None else cm.group(0)
+            out_parts.append(code_in_a_pat.sub(_style_a_code, full))
+        else:
+            out_parts.append(full)
+        pos = m.end()
+    out_parts.append(body[pos:])
+    return raw_html[:body_tag_end + 1] + "".join(out_parts) + raw_html[body_end:]
+
+
+def extract_klang_playgrounds(md_text):
+    """Return metadata for every ```klang fence in Markdown order."""
+    lines = md_text.splitlines()
+    blocks = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == "```klang":
+            prev = lines[i - 1].strip() if i > 0 else ""
+            marker = None
+            if prev == "<!-- fragment -->":
+                marker = "fragment"
+            elif prev == "<!-- check-only -->":
+                marker = "check-only"
+            j = i + 1
+            body = []
+            while j < len(lines) and lines[j].strip() != "```":
+                body.append(lines[j])
+                j += 1
+            code = "\n".join(body)
+            is_err = any(not ln.lstrip().startswith("//") and re.search(r"//\s*error", ln) for ln in body)
+            exp = ""
+            k = j + 1
+            while k < len(lines) and lines[k].strip() == "":
+                k += 1
+            if k < len(lines) and lines[k].strip() in ("```", "```text"):
+                m = k + 1
+                eb = []
+                while m < len(lines) and lines[m].strip() != "```":
+                    eb.append(lines[m])
+                    m += 1
+                exp = "\n".join(eb)
+            has_entry = bool(re.search(r"^\s*(?:async\s+)?fn\s+main\(", code, re.M)) or (
+                ("print(" in code or "assert(" in code)
+                and not re.search(r"^\s*(?:async\s+|checkfree\s+|recursive\s+|export\s+)*fn\s+", code, re.M)
+            )
+            blocks.append({
+                "runnable": (marker is None) and (not is_err) and has_entry and len(body) >= 2,
+                "expected": exp,
+            })
+            i = j + 1
+            continue
+        i += 1
+    return blocks
+
+
+def attach_playgrounds(raw_html, src_rel):
+    """Attach data-k-playground attributes to runnable klang code blocks."""
+    src_path = os.path.join(ROOT, src_rel)
+    if not os.path.exists(src_path):
+        return raw_html
+    meta = extract_klang_playgrounds(open(src_path, encoding="utf-8").read())
+    stem = os.path.splitext(os.path.basename(src_rel))[0]
+    idx = [0]
+    run_num = [0]
+
+    def repl(m):
+        i = idx[0]
+        idx[0] += 1
+        if i >= len(meta) or not meta[i]["runnable"]:
+            return m.group(0)
+        run_num[0] += 1
+        b64 = base64.b64encode(meta[i]["expected"].encode("utf-8")).decode("ascii") if meta[i]["expected"] else ""
+        attrs = f' data-k-playground="1" data-k-file="{stem}_{run_num[0]:02d}.k"'
+        if b64:
+            attrs += f' data-k-expected="{b64}"'
+        return m.group(1) + attrs + m.group(2)
+
+    return re.sub(
+        r'(<div class="sourceCode"[^>]*)(><pre\s+class="sourceCode klang")',
+        repl,
+        raw_html,
+    )
+
+
 def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     raw = open(out_path, encoding="utf-8").read()
     is_home = out_url in ("index.html", "README.zh-CN.html")
     zh_mode = is_zh_page(out_url)
     doc_footer = (
         '<footer class="doc-footer">'
-        '<span data-en="K Programming Language · Kense Labs" data-zh="K 编程语言 · Kense Labs">'
-        + ("K 编程语言 · Kense Labs" if zh_mode else "K Programming Language · Kense Labs")
+        '<span data-en="K Programming Language" data-zh="K 编程语言">'
+        + ("K 编程语言" if zh_mode else "K Programming Language")
         + "</span>"
         + (
             f'<span><span data-en="Built from" data-zh="源文件">{"源文件" if zh_mode else "Built from"}</span> '
@@ -671,52 +1042,46 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         )
         + "</footer>"
     )
-    kense_href = "https://kense-labs.github.io/" if zh_mode else "https://kense-labs.github.io/en/"
-    kense_title = "返回 Kense 首页" if zh_mode else "Kense home"
     klang_href = f"{root}README.zh-CN.html" if zh_mode else f"{root}index.html"
     klang_title = "返回 K 语言首页" if zh_mode else "K Language home"
-    klang_word = "语言" if zh_mode else "Language"
+    klang_word = "K 语言" if zh_mode else "K Language"
     brand_lockup = (
         '<div class="brand-split">'
-        f'<a class="brand-home" href="{kense_href}" '
-        'data-en-href="https://kense-labs.github.io/en/" data-zh-href="https://kense-labs.github.io/" '
-        f'aria-label="{kense_title}" title="{kense_title}" '
-        'data-en-title="Kense home" data-zh-title="返回 Kense 首页">'
-        '<svg class="k-brand-emblem" width="22" height="22" viewBox="0 0 64 64" fill="none" aria-hidden="true">'
-        '<path fill="var(--klang-stem, #18181B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z"/>'
-        '<path fill="var(--klang-cap, #52525B)" d="M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z"/>'
-        '<path fill="var(--klang-wing-top, #3F3F46)" d="M23 29.5 40.5 9H52.5L33.5 31.5H23Z"/>'
-        '<path fill="var(--klang-wing-bot, #09090B)" d="M32.5 29.5 53.5 55H40.5L23 34V29.5Z"/>'
-        '<path fill="var(--klang-fold, #000000)" d="m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z"/>'
-        '<path fill="var(--klang-spark, #FFFFFF)" d="m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z"/>'
-        '</svg>'
-        '</a>'
         f'<a class="brand-product brand-wordmark" href="{klang_href}" '
         f'data-en-href="{root}index.html" data-zh-href="{root}README.zh-CN.html" '
         f'aria-label="{klang_title}" title="{klang_title}" '
-        'data-en-title="K Language home" data-zh-title="返回 K 语言首页" '
-        f'data-en="Language" data-zh="语言">{klang_word}</a>'
+        'data-en-title="K Language home" data-zh-title="返回 K 语言首页">'
+        '<span class="brand-home" aria-hidden="true">'
+        '<svg class="k-brand-emblem" width="24" height="24" viewBox="0 0 100 100" fill="none" aria-hidden="true">'
+        '<defs><clipPath id="kense-bars-top">'
+        '<path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>'
+        '<path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>'
+        '<path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>'
+        '</clipPath></defs>'
+        '<path fill="currentColor" d="M33.8 14.6V46.7L47.0 35.8L52.2 41.3L38.0 54.0H57.4L85.8 86.4H57.3L34.0 61.2V72.5L17.6 86.8H14.2V34.0Z"/>'
+        '<g fill="currentColor">'
+        '<path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>'
+        '<path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>'
+        '<path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>'
+        '</g>'
+        '<path clip-path="url(#kense-bars-top)" fill="#4D60FD" d="M36 11H86V14.2C83.2 14.2 81.8 14.8 79.8 14.5C77.5 14.1 76.2 13.0 74.0 15.2C71.8 17.4 69.2 17.0 66.8 15.7C64.2 14.4 62.2 16.2 60.0 20.1C57.6 24.0 54.4 16.4 50.8 17.2C47.5 17.9 45.2 21.2 41.8 21.1C39.2 21.0 37.2 18.2 36 16.5Z"/>'
+        '</svg>'
+        '</span>'
+        f'<span data-en="K Language" data-zh="K 语言">{klang_word}</span>'
+        '</a>'
         '</div>'
     )
-    is_zh_tutorial = out_url == "docs/zh/tutorial.html"
+    has_playground = out_url in PLAYGROUND_PAGES
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
-    raw = raw.replace("<!--KUI_TOPNAV-->", render_topnav(root, out_url))
+    raw = raw.replace("<!--KUI_TOPNAV-->", "")
     raw = raw.replace("<!--KUI_ACTIONS-->", render_lang_dropdown(root, out_url))
     raw = raw.replace("<!--KUI_SIDEBAR-->", render_sidebar(root, out_url, groups))
-    raw = raw.replace(
-        "<!--KUI_LANDING-->",
-        render_landing(root, zh_mode)
-        if is_home
-        else (render_tutorial_gpui_studio(root, TUTORIAL_VERS.get("gpui", "1")) if is_zh_tutorial else ""),
-    )
-    raw = raw.replace(
-        "<!--KUI_EXTRA_HEAD-->",
-        render_tutorial_gpui_styles() if is_zh_tutorial else "",
-    )
+    raw = raw.replace("<!--KUI_LANDING-->", render_landing(root, zh_mode) if is_home else "")
+    raw = raw.replace("<!--KUI_EXTRA_HEAD-->", "")
     raw = raw.replace(
         "<!--KUI_EXTRA_SCRIPTS-->",
-        render_tutorial_gpui_script() if is_zh_tutorial else "",
+        f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>' if has_playground else "",
     )
     raw = raw.replace("<!--KUI_GUIDE_BOT-->", "")
     raw = raw.replace("<!--KUI_HERO-->", "")
@@ -727,6 +1092,11 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     raw = raw.replace("<!--KUI_PAGER-->", "" if is_home else render_pager(root, out_url, groups))
     raw = raw.replace("<!--KUI_FOOTER-->", render_landing_footer(root, zh_mode, src_rel) if is_home else doc_footer)
     raw = upgrade_inline_diagrams(raw, zh_mode)
+    raw = highlight_kcl_blocks(raw)
+    if not is_home and not out_url.endswith(".k.html") and out_url != "LICENSE.html":
+        raw = enhance_inline_code(raw, root, out_url, zh_mode)
+    if has_playground:
+        raw = attach_playgrounds(raw, src_rel)
     if out_url == "README.zh-CN.html":
         raw = localize_zh_home_body(raw)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -873,12 +1243,12 @@ def main():
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
 
-    for asset in ("style.css", "search.js", "site.js"):
+    for asset in ("style.css", "search.js", "site.js", "playground.js"):
         shutil.copy(os.path.join(SITE, asset), os.path.join(out_dir, asset))
 
-    gpui_www = os.path.join(SITE, "gpui-tutorial", "www")
-    if os.path.isdir(gpui_www):
-        shutil.copytree(gpui_www, os.path.join(out_dir, "gpui_tutorial"))
+    fonts_dir = os.path.join(SITE, "fonts")
+    if os.path.isdir(fonts_dir):
+        shutil.copytree(fonts_dir, os.path.join(out_dir, "fonts"))
 
     sys.path.insert(0, SITE)
     from generate_search import build_index
@@ -887,20 +1257,8 @@ def main():
         with open(os.path.join(SITE, fname), "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()[:10]
 
-    gpui_hash = hashlib.sha256()
-    gpui_found = False
-    for rel in (
-        "index.html",
-        "boot.js",
-        os.path.join("pkg", "klang_tutorial_gpui.js"),
-        os.path.join("pkg", "klang_tutorial_gpui_bg.wasm"),
-    ):
-        fp = os.path.join(gpui_www, rel)
-        if os.path.isfile(fp):
-            gpui_found = True
-            with open(fp, "rb") as f:
-                gpui_hash.update(f.read())
-    TUTORIAL_VERS["gpui"] = gpui_hash.hexdigest()[:10] if gpui_found else "1"
+    global PLAYGROUND_VER
+    PLAYGROUND_VER = file_hash("playground.js")
 
     ASSET_ARGS.extend([
         "--metadata", "searchfile=" + build_index(out_dir),
@@ -917,15 +1275,16 @@ def main():
     for src_rel in SOURCES:
         build_source_page(src_rel, out_dir, a.pandoc, groups)
     favicon_link_tag = (
-        '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'6 6 52 52\' fill=\'none\'%3E'
-        '%3Cstyle%3E.s%7Bfill:%2318181B%7D.c%7Bfill:%2352525B%7D.t%7Bfill:%233F3F46%7D.b%7Bfill:%2309090B%7D.f%7Bfill:%23000%7D'
-        '@media(prefers-color-scheme:dark)%7B.s%7Bfill:%2371717A%7D.c%7Bfill:%23D4D4D8%7D.t%7Bfill:%23A1A1AA%7D.b%7Bfill:%2352525B%7D.f%7Bfill:%2318181B%7D%7D%3C/style%3E'
-        '%3Cpath class=\'s\' d=\'M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v40a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3Z\'/%3E'
-        '%3Cpath class=\'c\' d=\'M11 12a3 3 0 0 1 3-3h5a3 3 0 0 1 3 3v8H11Z\'/%3E'
-        '%3Cpath class=\'t\' d=\'M23 29.5 40.5 9H52.5L33.5 31.5H23Z\'/%3E'
-        '%3Cpath class=\'b\' d=\'M32.5 29.5 53.5 55H40.5L23 34V29.5Z\'/%3E'
-        '%3Cpath class=\'f\' d=\'m32.5 29.5 6.8 8.2-9.5 1.8L23 34Z\'/%3E'
-        '%3Cpath fill=\'%23FFF\' d=\'m27.5 27.2 4.8 4.8-4.8 4.8-4.8-4.8Z\'/%3E%3C/svg%3E">'
+        '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\' fill=\'none\'%3E'
+        '%3Cstyle%3E.m%7Bfill:%230B0B0F%7D@media(prefers-color-scheme:dark)%7B.m%7Bfill:%23FCFCFC%7D%7D%3C/style%3E'
+        '%3Cdefs%3E%3CclipPath id=\'c\'%3E%3Cpath d=\'M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z\'/%3E'
+        '%3Cpath d=\'M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z\'/%3E'
+        '%3Cpath d=\'M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z\'/%3E%3C/clipPath%3E%3C/defs%3E'
+        '%3Cpath class=\'m\' d=\'M33.8 14.6V46.7L47.0 35.8L52.2 41.3L38.0 54.0H57.4L85.8 86.4H57.3L34.0 61.2V72.5L17.6 86.8H14.2V34.0Z\'/%3E'
+        '%3Cg class=\'m\'%3E%3Cpath d=\'M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z\'/%3E'
+        '%3Cpath d=\'M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z\'/%3E'
+        '%3Cpath d=\'M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z\'/%3E%3C/g%3E'
+        '%3Cpath clip-path=\'url(%23c)\' fill=\'%234D60FD\' d=\'M36 11H86V14.2C83.2 14.2 81.8 14.8 79.8 14.5C77.5 14.1 76.2 13.0 74.0 15.2C71.8 17.4 69.2 17.0 66.8 15.7C64.2 14.4 62.2 16.2 60.0 20.1C57.6 24.0 54.4 16.4 50.8 17.2C47.5 17.9 45.2 21.2 41.8 21.1C39.2 21.0 37.2 18.2 36 16.5Z\'/%3E%3C/svg%3E">'
     )
     for rel in COPIES:
         dst = os.path.join(out_dir, rel)

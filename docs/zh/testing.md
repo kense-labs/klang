@@ -43,24 +43,27 @@ cmake --build build-cordis --config Debug
 ctest --test-dir build-cordis -C Debug -R '^(lsp_|cordis_)' --output-on-failure
 ```
 
-Cordis 测试会在替换提供方（provider）期间保持其存活，并测试激活失败、ABI 不匹配以及提供方状态释放。独立原生宿主通过与 LSP 相同的服务生命周期来交换已链接的提供方与共享库。第二个宿主在不依赖动态加载器的情况下验证已链接路径。当 Python 可用时，`lsp_cordis_protocol` 会针对已构建的 `k lsp` 可执行文件检查清单（manifest）选择与关闭流程。它会将选定的产物、受追踪输入以及图摘要（graph digest）与 Python 的 SHA-256 进行对比，在清单重排后检查图等价性，并验证无效依赖路径会在任何提供方启动之前被报告。它还会检查切换失败时是否保留活动图。
-`cordis_source_transform` 针对普通 K 编译器运行可选构建驱动（build driver）。它检查多模块转换、保留的二进制产物、UTF-8 诊断映射、过期锁、ABI 拒绝、无效输出路径、输入漂移以及向同一目录的并发发布。
-[可选构建驱动](design/embedded_languages.md#optional-build-driver)
-当启用 `K_BUILD_CORDIS_PYTHON=ON` 时，`cordis_python_guest` 会测试真实的 CPython 提供方及其单独锁定的运行时桥接。它涵盖带类型的输入与结果、UTF-8 诊断信息、异常、溢出、离线构建以及重定位后的包（bundle）。[CPython 适配器](design/embedded_languages.md#optional-cpython-adapter)
+### Cordis 扩展与宿主集成测试
 
-当启用 `K_BUILD_CORDIS_TYPESCRIPT=ON` 时，`cordis_typescript_guest` 使用锁定的编译器与运行时输入对真实的 TypeScript 代码块进行检查和构建。它涵盖 `enum` 降级（lowering）、精确的 BigInt 与类型化数组转换、UTF-8 错误列号、重映射后的堆栈行号，以及在空搜索路径下运行重定位后的可执行文件。[TypeScript 适配器](design/embedded_languages.md#optional-typescript-adapter)
-`cordis_typescript_project` 使用单独锁定的前端与执行服务测试静态与动态 ESM 导入、顶层 `await`、Promise 拒绝、映射后的依赖错误以及项目根目录模块加载。该测试在空可执行文件搜索路径下运行。
-[TypeScript 项目运行器](design/functions_and_typescript_runtime.md#optional-project-runner)
+Cordis 测试会在替换提供方（provider）期间保持其存活，并验证激活失败、ABI 不匹配与状态释放。独立原生宿主通过与 LSP 相同的服务生命周期交换已链接的提供方与共享库，第二个宿主则在不依赖动态加载器的情况下验证静态链接路径。
 
-`cordis_locked_build` 在启用 `--offline` 的 `k check` 与 `k build` 中使用同一份锁文件。它检查 ABI 拒绝、分析期间的变更，以及出错时保留旧输出。它会从生成的可执行文件中提取图结构，并在 macOS 可执行文件缓存可用时检查缓存复用与失效。
-`cordis_tcp_receive` 测试通过 `k run` 与 `k build` 运行回环（loopback）TCP 接收。任务在等待原生接收之前会让出执行权。该测试涵盖接收字节、EOF、TCP 重置，以及在启动前、提供方替换期间和作用域退出时的取消操作。该夹具在替换期间延迟完成，以验证在另一个 K 任务运行时，套接字和旧提供方仍保持存活。
-`cordis_application_stream` 使用 `k-cordis resolve` 生成启动锁和替换锁（`cordis_pure_core_interop` 则验证纯核心 `k` 通过显式 `import cordis from "<path>/extensions/cordis/pkg"` 与独立 `k-cordis` 协同工作）。一个 K 应用程序打开可选宿主，在两种后端中处理真实的 TCP 数据并检查其活动图。它检查队列策略是否在流提供方之前启动，并拒绝超出其限制的套接字请求。过期锁、ABI 不匹配以及提供方启动期间变更的输入会触发逆序回滚。替换后的提供方在旧套接字仍处于挂起状态时为新请求提供服务。队列已满时会停止读取，且已退役的流提供方及其策略会在泵（pump）和读取器释放后按逆序停止。
+核心集成测试夹具如下：
 
-在启用可选 ONNX Runtime SDK 后，`cordis_onnx_inference` 会在 TinyCC 与原生构建中测试真实的 CPU 提供方。具有不同权重的冻结 ONNX 图用于检查精确输出、输入拷贝、请求限制、取消操作以及失败和成功的模型替换。工作区检查同时追踪重叠的 arena 区域以及已关闭请求句柄的任务所持有的资源。第二个夹具将回环 TCP 载荷送入作为依赖项选定的推理服务。[构建配方](design/cordis_microkernel.md#locked-cpu-inference)
-`cordis_inference_gateway` 使用真实的 TCP 客户端驱动两种 K 后端。它验证拆分输入、具有精确数值的多输出帧、超大请求、准入限制和截止时间。一个受控门控测试提供方在替换和取消期间暂停，使测试能够检查已完成和已取消的请求是否在最后一次回调之后释放已退役的代（generation）。该夹具还测试了省略分配器遥测信息的原始推理 ABI 前缀。
-[线协议](design/cordis_microkernel.md#loopback-inference-gateway)
+- **`lsp_cordis_protocol`**：当 Python 可用时，针对 `k lsp` 可执行文件检查清单（manifest）选择与关闭流程；对比选定产物、受追踪输入与图摘要（SHA-256），验证清单重排后的图等价性、无效依赖路径拦截，以及切换失败时活动图保持不变。
+- **`cordis_source_transform`**：针对普通 K 编译器运行可选构建驱动（[可选构建驱动](design/embedded_languages.md#optional-build-driver)），覆盖多模块转换、保留的二进制产物、UTF-8 诊断映射、过期锁、ABI 拒绝、无效输出路径、输入漂移以及向同一目录的并发发布。
+- **`cordis_python_guest`**（需启用 `K_BUILD_CORDIS_PYTHON=ON`）：测试真实 CPython 提供方及其独立锁定的运行时桥接，覆盖带类型输入输出、UTF-8 诊断、异常、溢出、离线构建与重定位包（[CPython 适配器](design/embedded_languages.md#optional-cpython-adapter)）。
+- **`cordis_typescript_guest`**（需启用 `K_BUILD_CORDIS_TYPESCRIPT=ON`）：使用锁定输入对真实 TypeScript 代码块执行检查与构建，涵盖 `enum` 降级、精确 BigInt 与类型化数组转换、UTF-8 错误列号、重映射堆栈行号及空搜索路径运行（[TypeScript 适配器](design/embedded_languages.md#optional-typescript-adapter)）。
+- **`cordis_typescript_project`**：使用独立锁定的前端与执行服务测试静态/动态 ESM 导入、顶层 `await`、Promise 拒绝、映射后的依赖错误以及空搜索路径下的项目根目录模块加载（[TypeScript 项目运行器](design/functions_and_typescript_runtime.md#optional-project-runner)）。
 
-使用暂存的发布版和可选原生库，通过 Python 3.11 或更高版本测量网关性能。例如在 macOS 上运行：
+网络流、锁文件与推理网关夹具：
+
+- **`cordis_locked_build`**：在启用 `--offline` 的 `k check` 与 `k build` 中共用同一锁文件，验证 ABI 拒绝、分析期变更拦截、出错时保留旧输出、图结构提取以及 macOS 可执行文件缓存复用与失效。
+- **`cordis_tcp_receive`**：通过 `k run` 与 `k build` 运行回环 TCP 接收，验证任务让出、字节接收、EOF、TCP 重置，以及在启动前、提供方替换期间和作用域退出时的取消与旧提供方存活。
+- **`cordis_application_stream` 与 `cordis_pure_core_interop`**：使用 `k-cordis resolve` 生成启动锁与替换锁（并验证纯核心 `k` 通过显式 `import cordis from "<path>/extensions/cordis/pkg"` 与独立 `k-cordis` 协同）；检查队列策略先于流提供方启动、超限拒绝、过期锁/ABI 不匹配逆序回滚、替换期双代际并发服务，以及队列满停止读取与逆序停机。
+- **`cordis_onnx_inference`**（需启用可选 ONNX Runtime SDK）：在 TinyCC 与原生构建中测试真实 CPU 推理提供方，覆盖冻结图精确输出、输入拷贝、请求上限、取消、成功/失败模型替换、重叠 arena 工作区追踪及回环 TCP 推理（[构建配方](design/cordis_microkernel.md#locked-cpu-inference)）。
+- **`cordis_inference_gateway`**：使用真实 TCP 客户端驱动两种后端，验证拆分输入、多输出帧、超大请求、准入限制与截止时间；通过门控提供方检查替换/取消后退役代际释放，以及无遥测前缀的原始推理 ABI（[线协议](design/cordis_microkernel.md#loopback-inference-gateway)）。
+
+使用暂存的发布版和可选原生库，可通过 Python 3.11+ 测量网关性能（例如在 macOS 上运行）：
 
 ```sh
 python bench/inference_gateway.py --install dist/klang \
@@ -70,31 +73,38 @@ python bench/inference_gateway.py --install dist/klang \
   --out build/inference_gateway.json
 ```
 
-该基准使用全新的 `K_HOME`，验证每次预测结果，并交替执行 TinyCC 与原生运行。默认模型宽度为 2、512 和 32768，可通过 `--widths` 配置。另一项额外工作负载会预热最小模型并将其替换为最大模型。报告记录两个模型的摘要和大小、原始延迟、从启动到就绪的时间、顺序回环吞吐量、p95/p99 以及进程峰值 RSS。它还记录分配器快照以及触发替换的请求耗时。
+该基准在全新 `K_HOME` 下交替执行 TinyCC 与原生运行并验证每次预测结果。默认模型宽度为 2、512 和 32768（可通过 `--widths` 配置），另含“小模型预热 → 大模型替换”工作负载。报告记录模型摘要/大小、原始延迟、冷启动就绪耗时、顺序回环吞吐量、p95/p99、峰值 RSS、分配器快照以及触发替换的请求耗时。
 
-`cordis_tcp_stream` 测试通过 `k run` 与 `k build` 驱动一个双槽流（two-slot stream）。它填满队列，验证在槽位释放前提交计数保持不变，并检查按 FIFO 顺序交付到更小切片中。它涵盖 EOF、缓冲字节后紧跟套接字错误、轮询前取消、接收期间释放读取器以及排空（drain）期间替换提供方。TCP 夹具检查当对端空闲时原生轮询计数保持固定，以及后续载荷会唤醒等待者。
+- **`cordis_tcp_stream`**：通过 `k run` 与 `k build` 驱动双槽流（two-slot stream），验证队列满时提交计数锁定、按 FIFO 向小切片交付、EOF 后紧跟套接字错误、轮询前取消、接收期释放读取器、排空期替换提供方，以及空闲时原生轮询计数固定与新载荷唤醒等待者。
 
-使用 `scripts/package_release.py` 暂存发布版本后，运行 `python scripts/archive_release.py dist/klang dist/klang.tar.gz`。如需 ZIP 发布包，请使用 `.zip` 后缀。发布工作流会将 `SOURCE_DATE_EPOCH` 设为源码提交时间。归档器使用该时间戳并按路径排序条目，因此相同的打包字节在相同的压缩工具链下可生成相同的归档文件。请分别对比干净构建的载荷，以验证编译器和链接产物。
+### 发布包归档与可复现校验
+
+使用 `scripts/package_release.py` 暂存发布版本后，执行 `python scripts/archive_release.py dist/klang dist/klang.tar.gz`（如需 ZIP 包请改用 `.zip` 后缀）。发布工作流会将 `SOURCE_DATE_EPOCH` 设为提交时间并按路径排序条目，确保相同字节在一致的压缩工具链下产出完全一致的归档。
 
 <a id="rebuilding-core-and-bundled-releases"></a>
 ### 重新构建核心版与捆绑版发布
 
-在 macOS 上，使用 Python 3.12 或更高版本、CMake、Ninja 以及选定的 Xcode 工具链运行核心发布验证器：
+在 macOS 上，使用 Python 3.12+、CMake、Ninja 以及选定的 Xcode 工具链运行核心发布验证器：
 
 ```sh
 python3 scripts/reproduce_core.py --out build/repro-core --version 0.0.0-repro
 ```
 
-该验证器将工作源码捕获到两个全新的源码和 Ninja 构建目录中。`inputs.json` 记录提交（commit）、工作区文件与 vendored 输入、编译器和链接器指纹、SDK 版本和设置摘要、配置选项、归档纪元（epoch）以及打包工具。本地工作区变更也会包含并在记录中标明。传入 `--lock build/repro-core/inputs.json` 可在后续使用新输出目录、相同版本和纪元选项的调用中强制要求完全一致的输入。
+该验证器会将工作源码捕获到两个全新的源码与 Ninja 构建目录中，并在 `inputs.json` 中记录提交哈希、工作区/vendored 输入、编译器与链接器指纹、SDK 版本、配置选项、归档纪元及打包工具。传入 `--lock build/repro-core/inputs.json` 可在后续调用中强制校验输入完全一致。
 
-使用 `--profile bundled` 可构建包含物理、图形（gfx）、音频和 UI 的版本。`--deps` 接受包含固定版本 `k_box3d.tar.gz`、`k_sdl.tar.gz` 和 `k_nuklear.tar.gz` 文件的目录，或包含相同归档的 CMake FetchContent 缓存。每条通道（lane）会对照包声明检查归档摘要，然后解压各自的源码树。
+如需同时构建包含 `physics`、`gfx`、`audio` 与 `ui` 的捆绑版，可传入 `--profile bundled` 与固定版本依赖目录（`--deps`，包含 `k_box3d.tar.gz`、`k_sdl.tar.gz` 和 `k_nuklear.tar.gz`）：
 
 ```sh
 python3 scripts/reproduce_core.py --profile bundled --deps build/_deps \
   --out build/repro-bundled --version 0.0.0-repro --jobs 6 --serial
 ```
 
-该验证器按路径、权限模式（mode）和 SHA-256 对比暂存载荷，然后对比两个归档的摘要。它会将配置好的源码树和构建树移开，解压其归档，并在空 `K_HOME` 环境下运行 `k check`、`k run` 和 `k build`。JIT 与原生运行结果均需匹配导览示例（tour）的预期输出。首次 macOS 原生构建必须复用随发布版选定系统 Clang 与 SDK 打包的运行时对象。带有损坏对象的隔离副本必须在本地重新构建并产生相同输出。另一项单独的离线检查会导入已打包的 Cordis 应用模块。`report.json` 按组件记录下载与安装字节数、冷构建与热构建耗时、修剪（pruning）前后的缓存字节数，以及失败时首个出现差异的输入或载荷条目。捆绑版冒烟测试在没有显示器或音频设备的情况下测试已链接的包与 JIT。每次构建都有各自的日志和载荷清单。使用 `--serial` 可在同一台宿主机上按顺序逐条计时运行各通道。
+验证器按以下阶段完成端到端可复现检验：
+
+1. **载荷与归档摘要比对**：逐一校验路径、权限模式与 SHA-256，并比对两条通道的最终归档摘要。
+2. **隔离解压冒烟**：移开源码与构建树，在空 `K_HOME` 下执行 `k check`、`k run` 与 `k build`，确认 JIT 与原生运行输出均匹配导览示例，且离线导入 Cordis 模块正常。
+3. **运行时对象缓存校验**：首次 macOS 原生构建必须复用随发布版打包的系统 Clang 运行时对象；损坏副本则必须在本地自动重建并产出一致结果。
+4. **详细度量报告**：`report.json` 按组件记录下载/安装字节数、冷/热构建耗时、修剪前后缓存大小及首个差异条目；传入 `--serial` 可在同机按顺序稳定计时。
 
 发布工作流在 macOS arm64 上运行此检查，并将经过验证的核心归档与各平台捆绑归档一并附带发布。
 

@@ -65,6 +65,21 @@
 * 移动元素的函数（`swap_at`、`reverse`、`shuffle`、`sort`、`stable_sort`、`fill`、`copy_from`、`insert_at`、`remove_at`、`swap_remove`、`retain`、`dedup` 以及各堆函数）会移动元素自身（包括引用）：`reverse(refs)` 会重排引用数组，而它们所指的对象保持不变；指向不可复制值的引用数组（规范 §3.9）同样可以排序。这些函数按泛型代码的常规方式使用 `.=` 存储整个元素（规范 §3.8）。相对引用数组（自相对引用或 `in pool`）也以相同方式重排。`T` 局部变量或参数保存的是普通引用，每次将该引用存回元素时都会重新编码。对于自相对链接，这要求该链接指向所属元素的根对象内部（规范 §3.9），而在其自身数组内移动的链接满足这一条件。`swap(a, b)` 交换 `a` 和 `b` 所指的值。`remove_at`、`swap_remove` 和 `heap_pop` 返回被移除值的副本；若元素是引用，则返回其所指对象的副本。按值传递引用元素（`insert_at`、`heap_push`）时写作 `&x`，此时 `T` 为引用类型。`stable_sort` 可以对 `in pool` 链接数组排序，但其临时数组无法保存自相对链接的副本（规范 §3.9）。
 * `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
+<a id="module-map"></a>
+## 标准库领域速查表（143 个零外部依赖纯 K 模块）
+
+| 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
+|---|---|---|
+| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `errors`](#ext-core) |
+| **并发、容错与 SQL** | [`tasks`](#tasks)、[`channel`](#channel)、[`spsc`](#spsc)、[`mpmc`](#mpmc) | [`sync` / `sync.lease` / `context` / `trace` / `cache` / `resilience` / `rate` / `sql`](#ext-concurrency) |
+| **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.client` / `http.server` / `http.router` / `http.pool` / `http.h2` / `http.cors` / `http.cache` / `http.signature` / `net.grpc` / `net.ws` / `net.dns` / `net.ip` / `url` / `uuid` / `time.tz`](#ext-http-net) |
+| **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.sha256` / `sha3` / `blake3` / `aes256` / `xchacha20` / `ed25519` / `x25519` / `rsa` / `x509` / `crl` / `pkcs8` / `argon2` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
+| **数据格式、压缩与归档** | [`json`](#json)、[`csv`](#csv)、[`binary`](#binary)、[`regex`](#regex) | [`json.stream` / `json.patch` / `toml` / `yaml` / `xml` / `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` / `compress.gzip` / `lz4` / `archive.tar` / `zip`](#ext-encodings) |
+| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph）/ `heap` / `math.bigint` / `decimal` / `stats` / `semver` / `text.*`](#ext-ds-math-text) |
+| **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
+
+> 端到端组合示例见[生产实战手册（Cookbook）](cookbook.md)，缓冲区、UFCS 链式构建与错误处理惯用法见[惯用 K 最佳实践（Effective K）](effective_k.md)。
+
 <a id="std"></a>
 ## std
 
@@ -967,7 +982,7 @@ fn spsc::release(q: spsc::Ring)
 <a id="mpmc"></a>
 ## mpmc
 
-```k
+```klang
 fn mpmc::open(capacity: i64) -> mpmc::Ring
 fn mpmc::try_send(q: mpmc::Ring, value: i64) -> i32
 fn mpmc::try_recv(q: mpmc::Ring) -> i64, i32
@@ -2588,6 +2603,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 
 除上文详述的核心 31 个基础与多媒体模块外，`stdlib/` 还内置了以下 **112 个 100% 纯 K 零依赖企业级模块**（按领域分类，完整实战用法见 [生产实战手册（Cookbook）](cookbook.md)）：
 
+<a id="ext-core"></a>
 ### 1. 基础 I/O、函数式、系统与测试
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
@@ -2604,6 +2620,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `metrics` | `metrics` | 线程安全 `Counter`、`Gauge`、`Histogram` 与 Prometheus 文本导出 |
 | `errors` | `errors` | 结构化错误链 `Error`（UFCS `set`/`wrap`/`has_code`/`http_code`/`grpc_code`/`retryable`/`write_chain`） |
 
+<a id="ext-concurrency"></a>
 ### 2. 并发、上下文、容错、缓存、SQL 与分布式协调
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
@@ -2616,6 +2633,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `rate` | `rate` | 令牌桶限流器 `Limiter`（突发容量 + 纳秒单调时钟补充） |
 | `sql` | `sql` | 类型化参数 `Params`、防注入 `quote_ident`/`quote_literal`/`$1`/`?` `bind_query`、有界 LIFO `ConnPool` 与严格 LIFO 保存点 `TxState` |
 
+<a id="ext-http-net"></a>
 ### 3. HTTP、网络、RPC 与时间
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
@@ -2641,6 +2659,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `time.duration` | `duration` | 人类可读时长解析与格式化（如 `1h30m250ms`） |
 | `time.tz` | `tz` | RFC 8536 TZif v1/v2/v3 二进制时区解析、固定偏移、跨平台内置时区回退与 $O(\log n)$ 换算 |
 
+<a id="ext-crypto"></a>
 ### 4. 现代密码学、PKI 与鉴权
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
@@ -2655,6 +2674,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `jwt` / `encoding.jwk` | `jwt` / `jwk` | RFC 7519/7518 对称与非对称 JWT（HS/RS/PS/ES256/EdDSA）与 RFC 7517 JWK/JWKS `kid` 自动路由验签 |
 | `hash` | `hash` | CRC32/CRC32C、Adler-32、FNV-1a 与抗 HashDoS 的 SipHash-2-4 |
 
+<a id="ext-encodings"></a>
 ### 5. 数据格式、编解码、压缩与归档
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
@@ -2664,6 +2684,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `encoding.base32` / `encoding.base58` / `encoding.bech32` / `encoding.leb128` / `encoding.punycode` / `encoding.html` / `encoding.qp` / `encoding.z85` / `encoding.ulid` | 对应同名 | 常用 ASCII/二进制/Web/标识符编解码全家桶 |
 | `compress.gzip` / `compress.lz4` / `archive.tar` / `archive.zip` | `gzip` / `lz4` / `tar` / `zip` | RFC 1951/1952 Gzip（含解压炸弹上限校验）、LZ4 块压缩、USTAR/PAX Tar 与防 Zip-Slip 的 ZIP 归档 |
 
+<a id="ext-ds-math-text"></a>
 ### 6. 数据结构、数学、统计与文本处理
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|

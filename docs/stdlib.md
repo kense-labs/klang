@@ -242,6 +242,24 @@ The library uses these conventions:
   Slice allocator implementation types and helpers use `slice_pool_detail`;
   applications should use the public pool operations.
 
+<a id="module-map"></a>
+## Module Map by Domain (143 Pure-K Modules)
+
+| Domain | Modules |
+|---|---|
+| **Core & Functional** | [`std`](#std), [`io`](#io), [`fmt`](#fmt), [`fs`](#fs), [`errors`](#errors), [`exception`](#exception), [`functional`](#functional), [`rand`](#rand), [`testing`](#testing) |
+| **Collections & Pools** | [`dictionary`](#dictionary), [`collections`](#collections), [`collections.btree`](#collectionsbtree), [`collections.bloom`](#collectionsbloom), [`collections.trie`](#collectionstrie), [`collections.ringbuf`](#collectionsringbuf), [`collections.graph`](#collectionsgraph), [`collections.union_find`](#collectionsunion_find), [`collections.hll`](#collectionshll), [`collections.fenwick`](#collectionsfenwick), [`collections.cms`](#collectionscms), [`collections.interval`](#collectionsinterval), [`heap`](#heap), [`slot_pool`](#slot_pool), [`slice_pool`](#slice_pool) |
+| **Concurrency & Async** | [`sync`](#sync), [`sync.lease`](#synclease), [`context`](#context), [`tasks`](#tasks), [`channel`](#channel), [`spsc`](#spsc), [`mpmc`](#mpmc) |
+| **Networking, HTTP & TLS** | [`net`](#net), [`net.ip`](#netip), [`net.dns`](#netdns), [`net.ws`](#netws), [`net.mac`](#netmac), [`net.grpc`](#netgrpc), [`tls`](#tls), [`http.client`](#httpclient), [`http.pool`](#httppool), [`http.server`](#httpserver), [`http.h2`](#httph2), [`http.cors`](#httpcors), [`http.signature`](#httpsignature), [`http.cache`](#httpcache), [`http.mime`](#httpmime), [`url`](#url) |
+| **Cryptography, PKI & Auth** | [`crypto`](#crypto), [`crypto.aes256`](#cryptoaes256), [`crypto.xchacha20`](#cryptoxchacha20), [`crypto.ed25519`](#cryptoed25519), [`crypto.x25519`](#cryptox25519), [`crypto.rsa`](#cryptorsa), [`crypto.x509`](#cryptox509), [`crypto.crl`](#cryptocrl), [`crypto.pkcs8`](#cryptopkcs8), [`crypto.sha3`](#cryptosha3), [`crypto.blake2b`](#cryptoblake2b), [`crypto.blake3`](#cryptoblake3), [`crypto.hkdf`](#cryptohkdf), [`crypto.argon2`](#cryptoargon2), [`crypto.scrypt`](#cryptoscrypt), [`crypto.otp`](#cryptootp), [`hash`](#hash), [`jwt`](#jwt), [`encoding.jwk`](#encodingjwk) |
+| **Data, Resilience & Ops** | [`sql`](#sql), [`cache`](#cache), [`resilience`](#resilience), [`rate`](#rate), [`trace`](#trace), [`log`](#log), [`metrics`](#metrics), [`uuid`](#uuid) |
+| **Encodings & Archives** | [`json`](#json), [`json.stream`](#jsonstream), [`json.patch`](#jsonpatch), [`csv`](#csv), [`binary`](#binary), [`hex`](#hex), [`base64`](#base64), [`encoding.base32`](#encodingbase32), [`encoding.base58`](#encodingbase58), [`encoding.bech32`](#encodingbech32), [`encoding.pem`](#encodingpem), [`encoding.asn1`](#encodingasn1), [`encoding.cbor`](#encodingcbor), [`encoding.msgpack`](#encodingmsgpack), [`encoding.protobuf`](#encodingprotobuf), [`encoding.yaml`](#encodingyaml), [`encoding.xml`](#encodingxml), [`encoding.multipart`](#encodingmultipart), [`encoding.ulid`](#encodingulid), [`encoding.leb128`](#encodingleb128), [`encoding.punycode`](#encodingpunycode), [`encoding.html`](#encodinghtml), [`encoding.qp`](#encodingqp), [`encoding.z85`](#encodingz85) |
+| **Math, Geometry & Tensors** | [`math`](#math), [`math.bigint`](#mathbigint), [`math.decimal`](#mathdecimal), [`math.rational`](#mathrational), [`math.complex`](#mathcomplex), [`stats`](#stats), [`vec`](#vec), [`mat`](#mat), [`quat`](#quat), [`tensor`](#tensor) |
+| **OS, Time, CLI & Text** | [`os`](#os), [`sys`](#sys), [`path`](#path), [`cli`](#cli), [`term`](#term), [`time`](#time), [`time.duration`](#timeduration), [`time.tz`](#timetz), [`regex`](#regex), [`ffi`](#ffi) |
+| **Optional Native Packages** | [`gfx`](#gfx), [`audio`](#audio), [`physics`](#physics), [`ui`](#ui) |
+
+> See the [Production Cookbook](cookbook.md) for runnable end-to-end recipes combining these modules, and [Effective K](effective_k.md) for idiomatic buffer, UFCS, and error-handling conventions.
+
 ## std
 
 ### Scalars and bits
@@ -1698,7 +1716,7 @@ A cache-line-padded, wait-free single-producer / single-consumer bounded `i64` r
 
 ## mpmc
 
-```k
+```klang
 fn mpmc::open(capacity: i64) -> mpmc::Ring
 fn mpmc::try_send(q: mpmc::Ring, value: i64) -> i32
 fn mpmc::try_recv(q: mpmc::Ring) -> i64, i32

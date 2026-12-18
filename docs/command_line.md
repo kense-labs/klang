@@ -29,7 +29,7 @@ to make one, is in [packages.md](packages.md).
 
 ## 1. Commands
 
-```
+```text
 k <command> file.k [options] [-- program args...]
 k file.k [options] [-- program args...]
 ```
@@ -293,7 +293,7 @@ nothing, and a build prints only the `built` line. Errors and warnings go to
 stderr, each with the line of source it is about and, where the compiler
 knows the column, a `^~~~` under the code it is about:
 
-```
+```text
 x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
     xs.push(((r as i64) << 32) | (c as i64));
                                   ^~~~~~~~
