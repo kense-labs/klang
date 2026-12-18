@@ -389,3 +389,27 @@ The milestones below are planned. The [language reference](reference.md) and
   component ABI, and adapter contracts. Publish tested host and runtime
   combinations. Test that upgrades reject unsupported component versions
   before they activate and preserve locked builds when inputs match.
+
+## Path to Enterprise GA (v1.0)
+
+As of `v0.8.5` (+ Enterprise GA M10 on `main`), K is in **Pre-GA / RC**
+readiness for controlled internal production workloads: 3-stage bit-identical
+pure-K self-hosting, **143** zero-dependency pure-K stdlib modules, ASan+UBSan
+and WASI CI, 100% coverage gates, Z3 + TLC formal verification, LSP/DAP/KStudio
+support, and bilingual documentation with an inline K code editor sandbox.
+
+To declare general **v1.0 Enterprise GA**, five remaining gates must be closed
+with reproducible evidence:
+
+| Gate | Area | Required deliverables | Exit criteria |
+| --- | --- | --- | --- |
+| **GA-1** | Production database & middleware wire drivers | Pure-K PostgreSQL v3 (SCRAM-SHA-256, TLS upgrade, prepared statements, transactions), MySQL, Redis (RESP3 + pipelining/pub-sub), and Kafka clients wired into `stdlib/sql.k` and `stdlib/context.k`. | End-to-end integration and failover suites pass against live server containers on Linux and macOS with bounded memory, timeout/cancellation cleanup, and 100% line coverage. |
+| **GA-2** | Cryptography & TLS security audit and interop | Constant-time / side-channel verification of pure-K crypto primitives, independent third-party security audit, full TLS 1.3 / X.509 / CRL / OCSP interop matrix against OpenSSL, BoringSSL, and Go `crypto/tls`, plus full platform root-store integration. | Zero high/critical audit findings; automated cross-implementation TLS/PKI handshake, mTLS, and revocation matrix green on every CI run. |
+| **GA-3** | Production profiling, diagnostics & fuzzing | Continuous CPU and memory profiler (`pprof` / flamegraph output), live async task and lock-contention dump, crash/core-dump symbolication, and continuous coverage-guided fuzzing for compiler frontend, parsers, and wire decoders. | Zero unresolved crashes/leaks under sustained fuzzing; live production service profiles and symbolicated crash traces verified on Linux and macOS. |
+| **GA-4** | `v1.0` API/ABI freeze & LTS policy | Freeze K 1.0 language grammar, core stdlib APIs, `k.kcl` manifest schema, and C FFI ABI; publish SemVer 1.0 compatibility guarantees, deprecation windows, and LTS security-patch lifecycle. | Compatibility test suite enforces zero breaking changes across minor releases; formal `v1.0.0` specification and LTS schedule published. |
+| **GA-5** | Supply-chain security & multi-platform soak | Enterprise private package registry/mirror support, signed release and package artifacts, automated SBOM generation, and 7×24 multi-platform (Linux / macOS / Windows) production soak and fault-injection drills. | Reproducible signed releases with SBOM verification pass offline air-gapped install; 7×24 soak tests show bounded RSS, zero leaks, and clean recovery under fault injection. |
+
+### Target cadence
+
+- **`v0.9.0-rc` (Internal & Kense-stack production readiness):** Ship M10 (`stdlib/sql.k`, `stdlib/crypto/pkcs8.k`, async TLS 1.3 `stdlib/http/server.k`), complete **GA-1** PostgreSQL + Redis pure-K wire drivers, and land the **GA-2** cross-implementation TLS interoperability test matrix.
+- **`v1.0.0` (Enterprise GA):** Sign off all five gates (**GA-1** through **GA-5**) with published audit, soak, and compatibility evidence.
