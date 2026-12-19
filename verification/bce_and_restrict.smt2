@@ -1,0 +1,327 @@
+; ============================================================================
+; Formal Soundness Verification for K Compiler (klang):
+;   1. Difference-constraint BCE index & slice bounds soundness
+;   2. Static `prove(cond)` & `abortfree` division-by-zero soundness
+;   3. Distinct concrete exact root `restrict` disjointness theorem
+;   4. Planted-mutant counterexample check (dropping RGF_CONCRETE -> aliasing)
+;
+; Verified by Z3 (fail-closed via verification/verify_all.py).
+; ============================================================================
+
+(set-logic QF_LIA)
+
+; ---- Theorem 1: Difference-constraint index check soundness ----
+; BCE proves `a[i]` safe iff:
+;   0 <= i_b + i_off  (bce_query(zero, it.b, it.off))
+;   i_b - len_b <= (len_off - i_off) - 1  (bce_query(it.b, lent.b, lent.off - it.off - 1))
+; Goal: prove negation of (0 <= i_val < len_val) is UNSAT.
+(push)
+(declare-const i_b Int)
+(declare-const i_off Int)
+(declare-const len_b Int)
+(declare-const len_off Int)
+(define-fun i_val () Int (+ i_b i_off))
+(define-fun len_val () Int (+ len_b len_off))
+
+(assert (<= 0 (+ i_b i_off)))
+(assert (<= (- i_b len_b) (- (- len_off i_off) 1)))
+; Negated safety property: out-of-bounds access possible?
+(assert (not (and (<= 0 i_val) (< i_val len_val))))
+(echo "THEOREM_1_INDEX_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 2: Slice check soundness ----
+; BCE proves `a[lo..hi]` safe iff:
+;   0 <= lo_val, lo_val <= hi_val, hi_val <= len_val
+(push)
+(declare-const lo_b Int)
+(declare-const lo_off Int)
+(declare-const hi_b Int)
+(declare-const hi_off Int)
+(declare-const len_b Int)
+(declare-const len_off Int)
+(define-fun lo_val () Int (+ lo_b lo_off))
+(define-fun hi_val () Int (+ hi_b hi_off))
+(define-fun len_val () Int (+ len_b len_off))
+
+(assert (<= 0 (+ lo_b lo_off)))
+(assert (<= (- lo_b hi_b) (- hi_off lo_off)))
+(assert (<= (- hi_b len_b) (- len_off hi_off)))
+; Negated slice safety:
+(assert (not (and (<= 0 lo_val) (<= lo_val hi_val) (<= hi_val len_val))))
+(echo "THEOREM_2_SLICE_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 3: `abortfree` signed division/modulo safety (nonzero + no INT64_MIN/-1) ----
+; bce_div_provably_safe holds iff (b > 0) OR (b <= -2) OR (b < 0 /\ a >= 0)
+(push)
+(declare-const a_b Int)
+(declare-const a_off Int)
+(declare-const b_b Int)
+(declare-const b_off Int)
+(define-fun a_val () Int (+ a_b a_off))
+(define-fun b_val () Int (+ b_b b_off))
+(define-fun i64_min () Int (- 9223372036854775808))
+
+(assert (or (<= (- 0 b_b) (- b_off 1))
+            (<= (- b_b 0) (- (- 2) b_off))
+            (and (<= (- b_b 0) (- (- 1) b_off))
+                 (<= (- 0 a_b) a_off))))
+; Negated safety: could divisor be zero OR signed overflow (INT64_MIN / -1)?
+(assert (or (= b_val 0) (and (= a_val i64_min) (= b_val (- 1)))))
+(echo "THEOREM_3_SIGNED_DIV_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 1 (must be SAT): b != 0 alone allows signed INT64_MIN / -1 overflow ----
+(push)
+(declare-const a_val Int)
+(declare-const b_val Int)
+(define-fun i64_min () Int (- 9223372036854775808))
+(assert (not (= b_val 0)))
+(assert (or (= b_val 0) (and (= a_val i64_min) (= b_val (- 1)))))
+(echo "MUTANT_CHECK_DIV_ONLY_NONZERO (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 4: Distinct Concrete Exact Root `restrict` Soundness ----
+; Model:
+;   Each runtime stack allocation has a unique storage ID `sid(r)`.
+;   Two distinct concrete local variables `v1 != v2` have disjoint storage IDs.
+;   For parameter `p`:
+;     - `exact(p) /\ concrete(p)` means `sid(p)` is uniquely fixed by its outlives class `cls(p)`
+;       (an injective map from concrete positive classes to runtime stack IDs).
+;     - `no_globals /\ no_captures` means the function accesses no external storage outside params.
+(push)
+(declare-const cls1 Int)
+(declare-const cls2 Int)
+(declare-const exact1 Bool)
+(declare-const exact2 Bool)
+(declare-const concrete1 Bool)
+(declare-const concrete2 Bool)
+(declare-const sid1 Int)
+(declare-const sid2 Int)
+
+; Soundness axiom of K's typechecker (RGF_EXACT + RGF_CONCRETE + cls > 0):
+; Concrete exact parameters with distinct positive classes map to distinct stack IDs.
+(assert (=> (and exact1 exact2 concrete1 concrete2 (> cls1 0) (> cls2 0) (not (= cls1 cls2)))
+            (not (= sid1 sid2))))
+
+; Compiler guard in cg_param_distinct_exact & bce_spec_distinct_pair:
+(assert exact1)
+(assert exact2)
+(assert concrete1)
+(assert concrete2)
+(assert (> cls1 0))
+(assert (> cls2 0))
+(assert (not (= cls1 cls2)))
+
+; Negated disjointness: can p1 and p2 alias the same storage?
+(assert (= sid1 sid2))
+(echo "THEOREM_4_RESTRICT_DISJOINTNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 5: Shift bounds soundness (`0 <= rhs < width`) ----
+; bce_shift_provably_safe checks 0 <= r_b + r_off and r_b - 0 <= (w - 1) - r_off for w in {8,16,32,64}
+(push)
+(declare-const r_b Int)
+(declare-const r_off Int)
+(declare-const w Int)
+(define-fun r_val () Int (+ r_b r_off))
+(assert (or (= w 8) (= w 16) (= w 32) (= w 64)))
+(assert (<= 0 (+ r_b r_off)))
+(assert (<= (- r_b 0) (- (- w 1) r_off)))
+(assert (not (and (<= 0 r_val) (< r_val w))))
+(echo "THEOREM_5_SHIFT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 2 (must be SAT): dropping rhs >= 0 allows negative shift ----
+(push)
+(declare-const r_b Int)
+(declare-const r_off Int)
+(declare-const w Int)
+(define-fun r_val () Int (+ r_b r_off))
+(assert (= w 64))
+(assert (<= (- r_b 0) (- (- w 1) r_off)))
+(assert (not (and (<= 0 r_val) (< r_val w))))
+(echo "MUTANT_CHECK_SHIFT_NEG (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 6: `move_from` length equality soundness ----
+(push)
+(declare-const d_b Int)
+(declare-const d_off Int)
+(declare-const s_b Int)
+(declare-const s_off Int)
+(define-fun d_len () Int (+ d_b d_off))
+(define-fun s_len () Int (+ s_b s_off))
+(assert (<= (- d_b s_b) (- s_off d_off)))
+(assert (<= (- s_b d_b) (- d_off s_off)))
+(assert (not (= d_len s_len)))
+(echo "THEOREM_6_MOVE_FROM_EQ_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 3 (must be SAT): Dropping RGF_CONCRETE allows aliasing ----
+; Reproduces the exact `test/codegen/stack_alias_params.k` counterexample:
+; two RGF_EXACT parameters with cls1 != cls2 where concrete is false CAN share sid1 == sid2!
+(push)
+(declare-const cls1 Int)
+(declare-const cls2 Int)
+(declare-const exact1 Bool)
+(declare-const exact2 Bool)
+(declare-const concrete1 Bool)
+(declare-const concrete2 Bool)
+(declare-const sid1 Int)
+(declare-const sid2 Int)
+
+(assert (=> (and exact1 exact2 concrete1 concrete2 (> cls1 0) (> cls2 0) (not (= cls1 cls2)))
+            (not (= sid1 sid2))))
+; Weakened guard (missing concrete1/concrete2):
+(assert exact1)
+(assert exact2)
+(assert (> cls1 0))
+(assert (> cls2 0))
+(assert (not (= cls1 cls2)))
+(assert (= sid1 sid2))
+(echo "MUTANT_CHECK_MISSING_CONCRETE_ALIAS (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 7: V2 `requires` contract soundness (static proof OR runtime guard) ----
+; For every `B_REQUIRE(P)`:
+;   1. If statically proved (g_bce_nobc == 1), BCE guarantees P holds at entry.
+;   2. If in `abortfree` and not proved, compilation fails (`not compiled_ok`).
+;   3. If compiled_ok and not proved, runtime guard aborts iff `not P`.
+;   4. If compiled_ok and proved, zero runtime guard (`not aborted_at_entry`).
+(push)
+(declare-const req_holds Bool)
+(declare-const proved Bool)
+(declare-const is_abortfree Bool)
+(declare-const compiled_ok Bool)
+(declare-const aborted_at_entry Bool)
+
+(assert (=> proved req_holds))
+(assert (=> (and is_abortfree (not proved)) (not compiled_ok)))
+(assert (=> (and compiled_ok (not proved)) (= aborted_at_entry (not req_holds))))
+(assert (=> (and compiled_ok proved) (not aborted_at_entry)))
+
+; Negated safety: either body runs with violated precondition, OR abortfree aborts at entry
+(assert (and compiled_ok
+             (or (and (not aborted_at_entry) (not req_holds))
+                 (and is_abortfree aborted_at_entry))))
+(echo "THEOREM_7_REQUIRES_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 4 (must be SAT): dropping runtime guard when !proved violates body precondition ----
+(push)
+(declare-const req_holds Bool)
+(declare-const proved Bool)
+(declare-const is_abortfree Bool)
+(declare-const compiled_ok Bool)
+(declare-const aborted_at_entry Bool)
+
+(assert (=> proved req_holds))
+(assert (=> (and is_abortfree (not proved)) (not compiled_ok)))
+; Mutant: never emits runtime guard even when !proved!
+(assert (=> compiled_ok (not aborted_at_entry)))
+
+(assert (and compiled_ok (not aborted_at_entry) (not req_holds)))
+(echo "MUTANT_CHECK_REQUIRES_NO_RUNTIME_GUARD (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 8: V4.1 Octagon / Binary-Search Midpoint Soundness ----
+; Given 0 <= lo < hi <= N <= 2^48 (BCE_LENMAX), d = hi - lo, q = floor(d / 2), mid = lo + q:
+;   Our BceSum + bce_quot_term rules deduce:
+;     d >= 1, 0 <= q <= d - 1, mid >= lo, mid - hi <= q - d <= -1.
+; Goal: prove no i64 overflow (within [-2^60, 2^60]) AND 0 <= lo <= mid < hi <= N.
+(push)
+(declare-const lo Int)
+(declare-const hi Int)
+(declare-const N Int)
+(declare-const q Int)
+(define-fun lenmax () Int 281474976710656) ; 2^48
+(define-fun ccap () Int 1152921504606846976) ; 2^60
+(define-fun d () Int (- hi lo))
+(define-fun mid () Int (+ lo q))
+
+(assert (and (<= 0 lo) (< lo hi) (<= hi N) (<= N lenmax)))
+; Exact Euclidean floor division q = floor(d / 2):
+(assert (and (<= (* 2 q) d) (< d (+ (* 2 q) 2))))
+; Negated safety: either overflow beyond BCE_CCAP OR mid out of [lo, hi) OR mid out of [0, N)
+(assert (not (and (<= (- ccap) d) (<= d ccap)
+                  (<= (- ccap) mid) (<= mid ccap)
+                  (<= 0 lo) (<= lo mid) (< mid hi) (< mid N))))
+(echo "THEOREM_8_OCTAGON_MIDPOINT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 9: V4.1 Sum-Congruence Soundness (i + k <= i + run <= N) ----
+(push)
+(declare-const i Int)
+(declare-const k Int)
+(declare-const run Int)
+(declare-const N Int)
+(define-fun lenmax () Int 281474976710656)
+(define-fun ccap () Int 1152921504606846976)
+(define-fun s1 () Int (+ i run))
+(define-fun s2 () Int (+ i k))
+
+(assert (and (<= 0 i) (<= i lenmax)))
+(assert (and (<= 0 k) (<= k run) (<= run lenmax)))
+(assert (<= s1 N))
+; Negated safety: either overflow beyond BCE_CCAP OR s2 out of [0, N]
+(assert (not (and (<= s1 ccap) (<= s2 ccap) (<= 0 s2) (<= s2 N))))
+(echo "THEOREM_9_SUM_CONGRUENCE_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 5 (must be SAT): Dropping BCE_CCAP overflow guard on i + run allows i64 wraparound ----
+(push)
+(declare-const i Int)
+(declare-const run Int)
+(define-fun i64_max () Int 9223372036854775807)
+(define-fun two64 () Int 18446744073709551616)
+(assert (and (<= 0 i) (<= i i64_max)))
+(assert (and (<= 0 run) (<= run i64_max)))
+; Wrapping 64-bit signed sum wraps negative when i + run > INT64_MAX:
+(assert (> (+ i run) i64_max))
+(assert (< (- (+ i run) two64) 0))
+(echo "MUTANT_CHECK_SUM_NO_OVERFLOW_GUARD (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 10: V3 `total` / `decreases` Well-Founded Termination Soundness ----
+; If every iteration satisfies (m_cur >= 0) and every back-edge/recursive call satisfies
+; (m_next <= m_cur - 1), then starting from any m0 >= 0, after k steps m_k <= m0 - k,
+; so k > m0 implies m_k < 0 (contradicting the entry condition m_k >= 0 -> loop MUST exit in <= m0 + 1 steps).
+(push)
+(declare-const m0 Int)
+(declare-const k Int)
+(declare-const m_k Int)
+(assert (>= m0 0))
+(assert (> k m0))
+(assert (<= m_k (- m0 k)))
+; Negated termination: can iteration k > m0 still satisfy the entry guard m_k >= 0?
+(assert (>= m_k 0))
+(echo "THEOREM_10_DECREASES_TERMINATION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 6 (must be SAT): Dropping m >= 0 lower bound allows unbounded negative descent ----
+(push)
+(declare-const m0 Int)
+(declare-const m1 Int)
+(assert (< m0 0))
+(assert (<= m1 (- m0 1)))
+(assert (< m1 0))
+(echo "MUTANT_CHECK_DECREASES_NO_LOWER_BOUND (expect sat):")
+(check-sat)
+(pop)

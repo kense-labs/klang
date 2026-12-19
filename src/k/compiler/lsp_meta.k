@@ -505,7 +505,15 @@ fn lsp_fmt_fn_header(out: u8[>..]&, fn_id: u32) {
         out.append("extern ");
         if (sf.flags2 & FNF2_EXTERN_PTR) != 0 { out.append("ptr "); }
     }
-    if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_NESTED) == 0 { out.append("checkfree "); }
+    if (sf.flags & FNF_TOTAL) != 0 && (sf.flags & FNF_INHERIT_TOT) == 0 && (sf.flags & FNF_NESTED) == 0 {
+        out.append("total ");
+    } else if (sf.flags & FNF_ABORTFREE) != 0 && (sf.flags & FNF_INHERIT_AF) == 0 && (sf.flags & FNF_NESTED) == 0 {
+        out.append("abortfree ");
+    } else if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 && (sf.flags & FNF_NESTED) == 0 {
+        out.append("checkfree ");
+    } else if (sf.flags & FNF_MAY_ABORT) != 0 && (sf.flags & FNF_NESTED) == 0 {
+        out.append("may_abort ");
+    }
     if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_INLINE) != 0 { out.append("inline "); }
     if (sf.flags & FNF_SIMD) != 0 { out.append("simd "); }
@@ -539,6 +547,21 @@ fn lsp_fmt_fn_header(out: u8[>..]&, fn_id: u32) {
             lsp_fmt_type_into(out, g_ast_type_ids[(roff + ri) as i64]);
             ri += 1;
         }
+    }
+    var ci: u32 = 0;
+    while ci < sf.contracts_len {
+        let cc = g_ast_contracts[(sf.contracts_off + ci) as i64];
+        out.append(if cc.is_ensures { "\n    ensures" } else { "\n    requires" });
+        if cc.name.len > 0 {
+            out.push(' ');
+            out.append(ast_str(cc.name));
+            out.push(':');
+        }
+        out.append(" ...");
+        ci += 1;
+    }
+    if sf.decreases != NO_ID {
+        out.append("\n    decreases ...");
     }
 }
 

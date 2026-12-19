@@ -525,6 +525,7 @@ struct TcFnSpec {
     next_spec:         u32 = NO_ID, // Intrusive list per AstFn
     lex_parent:        u32 = NO_ID, // Defining FnSpecId
     body:              u32 = NO_ID, // Cloned Block NodeId
+    decreases:         u32 = NO_ID, // Cloned decreases expr NodeId
     argtypes_off:      u32 = 0,     // Into g_tc_type_ids
     argtypes_len:      u32 = 0,
     bindings_off:      u32 = 0,  // Into g_tc_binds

@@ -174,7 +174,7 @@ fn bce_der_slot(nid: u32) -> i64 {
 }
 
 fn bce_derived_lookup(nid: u32) -> bool, BceTerm {
-    if g_bce_mode == BM_KILLS || nid == NO_ID || g_bce_der_tag == 0 {
+    if g_bce_no_derived || g_bce_mode == BM_KILLS || nid == NO_ID || g_bce_der_tag == 0 {
         return false, BceTerm {};
     }
     let s = bce_der_slot(nid);
@@ -187,7 +187,7 @@ fn bce_derived_lookup(nid: u32) -> bool, BceTerm {
 }
 
 fn bce_derived_store(nid: u32, t: BceTerm) {
-    if nid == NO_ID || g_bce_der_tag == 0 { return; }
+    if g_bce_no_derived || nid == NO_ID || g_bce_der_tag == 0 { return; }
     let s = bce_der_slot(nid);
     if s < 0 { return; }
     if g_bce_probing {
@@ -374,6 +374,17 @@ fn bce_len_term_of(obj: u32) -> BceTerm {
         let sz = bce_arr_size(t);
         if sz >= 0 { return BceTerm { ok: true, b: bce_zero(), off: sz }; }
     }
+    if g_ast_nodes[obj as i64].kind == NK_IDENT {
+        let vid = g_tc_nsym[obj as i64];
+        if vid != NO_ID && vid < g_tc_vars.len {
+            var vt = g_tc_vars[vid as i64].type_id;
+            if vt != NO_ID && g_ast_types[vt as i64].kind == TY_REF { vt = g_ast_types[vt as i64].sub; }
+            if vt != NO_ID && g_ast_types[vt as i64].kind == TY_ARRAY && g_ast_types[vt as i64].akind == AK_FIXED {
+                let sz = bce_arr_size(vt);
+                if sz >= 0 { return BceTerm { ok: true, b: bce_zero(), off: sz }; }
+            }
+        }
+    }
     let pid = bce_place_of(obj);
     if pid >= 0 { return BceTerm { ok: true, b: bce_len_base(pid), off: 0 }; }
     return BceTerm {};
@@ -439,7 +450,97 @@ fn bce_ival_sum_term(bin_nid: u32, lt: BceTerm, rt: BceTerm) -> BceTerm {
     let lo = if minus { li.lo - ri.hi } else { li.lo + ri.lo };
     let hi = if minus { li.hi - ri.lo } else { li.hi + ri.hi };
     if lo < -BCE_CCAP || hi > BCE_CCAP { return BceTerm {}; }
-    let s = bce_ival_term(bce_op_type(bin_nid), lo, hi);
+    let ty = bce_op_type(bin_nid);
+    if g_ast_types[ty as i64].storage == IS_I64 && lt.b.kind != BK_ZERO && rt.b.kind != BK_ZERO {
+        let off = if minus { bce_sat_sub(lt.off, rt.off) } else { bce_sat_add(lt.off, rt.off) };
+        if bce_small_off(off) {
+            if minus && bce_base_eq(lt.b, rt.b) {
+                return BceTerm { ok: true, b: bce_zero(), off: off };
+            }
+            let alo0 = li.lo - lt.off;
+            let ahi0 = li.hi - lt.off;
+            let blo0 = ri.lo - rt.off;
+            let bhi0 = ri.hi - rt.off;
+            var a = lt.b;
+            var b = rt.b;
+            var alo = alo0;
+            var ahi = ahi0;
+            var blo = blo0;
+            var bhi = bhi0;
+            if !minus && bce_base_lt(b, a) {
+                a = rt.b;
+                b = lt.b;
+                alo = blo0;
+                ahi = bhi0;
+                blo = alo0;
+                bhi = ahi0;
+            }
+            var si: i64 = 0;
+            while si < g_bf_sums.len {
+                let e = g_bf_sums[si];
+                if e.minus == minus && bce_base_eq(e.a, a) && bce_base_eq(e.b, b) {
+                    return BceTerm { ok: true, b: bce_tmp_b(e.tmp), off: off };
+                }
+                si += 1;
+            }
+            let slo = if minus { alo - bhi } else { alo + blo };
+            let shi = if minus { ahi - blo } else { ahi + bhi };
+            if slo >= -BCE_CCAP && shi <= BCE_CCAP {
+                let s = bce_ival_term(ty, slo, shi);
+                if s.ok {
+                    if minus {
+                        if blo >= 0 {
+                            let step = if blo < BCE_OFFCAP { blo } else { 0 };
+                            bce_add_fact_b(s.b, a, bce_sat_sub(0, step));
+                        }
+                        if bhi <= 0 {
+                            let step = if bhi > -BCE_OFFCAP { bhi } else { 0 };
+                            bce_add_fact_b(a, s.b, step);
+                        }
+                        if bce_query(b, a, -1) {
+                            bce_add_fact_b(bce_zero(), s.b, -1);
+                        } else if bce_query(b, a, 0) {
+                            bce_add_fact_b(bce_zero(), s.b, 0);
+                        }
+                        let plo = -bhi;
+                        let phi = -blo;
+                        if bce_small_off(plo) && bce_small_off(phi) && bce_small_off(phi - plo) {
+                            bce_add_fact_b(s.b, a, phi);
+                            bce_add_fact_b(a, s.b, bce_sat_sub(0, plo));
+                        }
+                    } else {
+                        if blo >= 0 {
+                            let step = if blo < BCE_OFFCAP { blo } else { 0 };
+                            bce_add_fact_b(a, s.b, bce_sat_sub(0, step));
+                        }
+                        if bhi <= 0 {
+                            let step = if bhi > -BCE_OFFCAP { bhi } else { 0 };
+                            bce_add_fact_b(s.b, a, step);
+                        }
+                        if alo >= 0 {
+                            let step = if alo < BCE_OFFCAP { alo } else { 0 };
+                            bce_add_fact_b(b, s.b, bce_sat_sub(0, step));
+                        }
+                        if ahi <= 0 {
+                            let step = if ahi > -BCE_OFFCAP { ahi } else { 0 };
+                            bce_add_fact_b(s.b, b, step);
+                        }
+                        if bce_small_off(blo) && bce_small_off(bhi) && bce_small_off(bhi - blo) {
+                            bce_add_fact_b(s.b, a, bhi);
+                            bce_add_fact_b(a, s.b, bce_sat_sub(0, blo));
+                        }
+                        if bce_small_off(alo) && bce_small_off(ahi) && bce_small_off(ahi - alo) {
+                            bce_add_fact_b(s.b, b, ahi);
+                            bce_add_fact_b(b, s.b, bce_sat_sub(0, alo));
+                        }
+                    }
+                    bce_sum_relate(BceSum { tmp: s.b.id, a: a, b: b, minus: minus });
+                    return BceTerm { ok: true, b: s.b, off: off };
+                }
+            }
+        }
+    }
+    let s = bce_ival_term(ty, lo, hi);
     if !s.ok { return BceTerm {}; }
     if minus {
         let plo = -ri.hi;
@@ -462,7 +563,12 @@ fn bce_ival_sum_term(bin_nid: u32, lt: BceTerm, rt: BceTerm) -> BceTerm {
 }
 
 recursive fn bce_term_of(nid: u32) -> BceTerm {
-    if nid == NO_ID || bce_is_effectful(nid) { return BceTerm {}; }
+    if nid == NO_ID { return BceTerm {}; }
+    if g_ast_nodes[nid as i64].kind == NK_CALL || g_ast_nodes[nid as i64].kind == NK_INLINEBLOCK {
+        let hit, cached = bce_derived_lookup(nid);
+        if hit { return cached; }
+    }
+    if bce_is_effectful(nid) { return BceTerm {}; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_INTLIT {
@@ -1026,6 +1132,285 @@ recursive fn bce_cond_facts(c: u32, truth: bool) {
     }
 }
 
+// Symmetric dual of bce_cond_facts: returns true iff `c == truth` is provable
+// from the current difference-constraint flow state.
+recursive fn bce_cond_provable(c: u32, truth: bool) -> bool {
+    if c == NO_ID || c >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[c as i64];
+    if n.kind == NK_BOOLLIT {
+        return ((n.flags & NF_FLAG0) != 0) == truth;
+    }
+    if n.kind == NK_UNARY && n.op == TK_NOT {
+        return bce_cond_provable(n.a, !truth);
+    }
+    if n.kind != NK_BINARY { return false; }
+    var op = n.op;
+    if (op == TK_ANDAND && truth) || (op == TK_OROR && !truth) {
+        return bce_cond_provable(n.a, truth) && bce_cond_provable(n.b, truth);
+    }
+    if (op == TK_OROR && truth) || (op == TK_ANDAND && !truth) {
+        return bce_cond_provable(n.a, truth) || bce_cond_provable(n.b, truth);
+    }
+    if op != TK_LT && op != TK_GT && op != TK_LTEQ && op != TK_GTEQ && op != TK_EQ && op != TK_NEQ {
+        return false;
+    }
+    if !bce_machine_int(bce_node_ty(n.a)) || !bce_machine_int(bce_node_ty(n.b)) { return false; }
+    var lt = bce_term_of(n.a);
+    var rt = bce_term_of(n.b);
+    var moved = false;
+    if g_ast_types[bce_op_type(c) as i64].storage == IS_I64 {
+        let ok1, nl1, nr1 = bce_move_subtrahend(n.a, rt);
+        if ok1 {
+            lt = nl1;
+            rt = nr1;
+            moved = true;
+        } else {
+            let ok2, nr2, nl2 = bce_move_subtrahend(n.b, lt);
+            if ok2 {
+                rt = nr2;
+                lt = nl2;
+                moved = true;
+            }
+        }
+    }
+    if !moved && (!bce_cmp_admissible(lt) || !bce_cmp_admissible(rt)) { return false; }
+    if !lt.ok || !rt.ok { return false; }
+    if !truth {
+        if op == TK_LT { op = TK_GTEQ; }
+        else if op == TK_LTEQ { op = TK_GT; }
+        else if op == TK_GT { op = TK_LTEQ; }
+        else if op == TK_GTEQ { op = TK_LT; }
+        else if op == TK_EQ { op = TK_NEQ; }
+        else { op = TK_EQ; }
+    }
+    if op == TK_LT {
+        return bce_query(lt.b, rt.b, bce_sat_add(bce_sat_sub(rt.off, lt.off), -1));
+    }
+    if op == TK_LTEQ {
+        return bce_query(lt.b, rt.b, bce_sat_sub(rt.off, lt.off));
+    }
+    if op == TK_GT {
+        return bce_query(rt.b, lt.b, bce_sat_add(bce_sat_sub(lt.off, rt.off), -1));
+    }
+    if op == TK_GTEQ {
+        return bce_query(rt.b, lt.b, bce_sat_sub(lt.off, rt.off));
+    }
+    if op == TK_EQ {
+        return bce_query(lt.b, rt.b, bce_sat_sub(rt.off, lt.off)) &&
+               bce_query(rt.b, lt.b, bce_sat_sub(lt.off, rt.off));
+    }
+    return bce_query(lt.b, rt.b, bce_sat_add(bce_sat_sub(rt.off, lt.off), -1)) ||
+           bce_query(rt.b, lt.b, bce_sat_add(bce_sat_sub(lt.off, rt.off), -1));
+}
+
+// Proves integer division/modulo `a / b` cannot trap (neither `b == 0` nor signed `INT_MIN / -1`).
+fn bce_div_provably_safe(a_nid: u32, b_nid: u32, op_ty: u32) -> bool {
+    if b_nid == NO_ID || b_nid >= g_ast_nodes.len { return false; }
+    let bt = bce_term_of(b_nid);
+    if !bt.ok { return false; }
+    // b > 0 rules out both b == 0 and b == -1 for signed and unsigned alike.
+    if bce_query(bce_zero(), bt.b, bce_sat_sub(bt.off, 1)) { return true; }
+    if op_ty == NO_ID || op_ty >= g_ast_types.len { return false; }
+    let sto = g_ast_types[op_ty as i64].storage;
+    // Unsigned division only needs b > 0 (already checked above).
+    if sto >= IS_U8 && sto <= IS_U64 { return false; }
+    // Signed division: b <= -2 rules out both b == 0 and b == -1.
+    if bce_query(bt.b, bce_zero(), bce_sat_sub(-2, bt.off)) { return true; }
+    // Signed division: b < 0 && a >= 0 rules out both b == 0 and a == INT_MIN.
+    if bce_query(bt.b, bce_zero(), bce_sat_sub(-1, bt.off)) && a_nid != NO_ID && a_nid < g_ast_nodes.len {
+        let at = bce_term_of(a_nid);
+        if at.ok && bce_query(bce_zero(), at.b, at.off) { return true; }
+    }
+    return false;
+}
+
+// Proves shift amount `rhs` satisfies `0 <= rhs < bit_width(lhs_ty)`.
+fn bce_shift_provably_safe(lhs_ty: u32, rhs_nid: u32) -> bool {
+    if lhs_ty == NO_ID || lhs_ty >= g_ast_types.len || rhs_nid == NO_ID || rhs_nid >= g_ast_nodes.len {
+        return false;
+    }
+    let lt = g_ast_types[lhs_ty as i64];
+    if lt.kind != TY_INT { return false; }
+    let w = bce_int_bits(lt.storage);
+    if w <= 0 { return false; }
+    let rt = bce_term_of(rhs_nid);
+    if !rt.ok { return false; }
+    return bce_query(bce_zero(), rt.b, rt.off) &&
+           bce_query(rt.b, bce_zero(), bce_sat_sub(w - 1, rt.off));
+}
+
+fn bce_fail_prove(fileidx: i32, line: u32, col: u32, why: const u8[:]) {
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("prove(...) failed: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
+fn bce_in_total(fileidx: i32, line: u32) -> bool, u32 {
+    if g_bce_tot_spans.len == 0 { return false, NO_ID; }
+    let own = bce_innermost_span(g_bce_tot_spans[..], fileidx, line);
+    if own >= 0 { return true, g_bce_tot_spans[own].fn_id; }
+    if g_bce_judging != NO_ID && g_bce_judging < g_bce_tot_owner.len && g_bce_tot_owner[g_bce_judging as i64] != NO_ID {
+        return true, g_bce_tot_owner[g_bce_judging as i64];
+    }
+    if g_bce_judging != NO_ID && g_bce_judging < g_tc_specs.len {
+        let jfn = g_tc_specs[g_bce_judging as i64].fn_id;
+        if jfn != NO_ID && (g_ast_fns[jfn as i64].flags & FNF_TOTAL) != 0 { return true, jfn; }
+    }
+    var j: i64 = 0;
+    while j < g_bce_inlined.len {
+        let isp = g_ast_nodes[g_bce_inlined[j] as i64].b;
+        if isp != NO_ID && isp < g_tc_specs.len {
+            let ifn = g_tc_specs[isp as i64].fn_id;
+            if ifn != NO_ID && (g_ast_fns[ifn as i64].flags & FNF_TOTAL) != 0 { return true, ifn; }
+        }
+        j += 1;
+    }
+    return false, NO_ID;
+}
+
+fn bce_fail_total(fileidx: i32, line: u32, col: u32, tot_fn: u32, why: const u8[:]) {
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("total fn");
+    if tot_fn != NO_ID && tot_fn < g_ast_fns.len {
+        g_bce_tmp_str2.push(' ');
+        g_bce_tmp_str2.append(ast_str(g_ast_fns[tot_fn as i64].qname));
+    }
+    g_bce_tmp_str2.append(" termination check failed: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
+fn bce_fail_invariant(fileidx: i32, line: u32, col: u32, st_name: const u8[:], inv_name: const u8[:], why: const u8[:]) {
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("struct ");
+    g_bce_tmp_str2.append(st_name);
+    g_bce_tmp_str2.append(" invariant ");
+    if inv_name.len > 0 {
+        g_bce_tmp_str2.append(inv_name);
+        g_bce_tmp_str2.append(" ");
+    }
+    g_bce_tmp_str2.append("failed: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
+fn bce_fail_ensure(fileidx: i32, line: u32, col: u32, cname: const u8[:], why: const u8[:]) {
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("ensures ");
+    if cname.len > 0 {
+        g_bce_tmp_str2.append(cname);
+        g_bce_tmp_str2.append(" ");
+    }
+    g_bce_tmp_str2.append("failed: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
+fn bce_abort_in_abortfree(fileidx: i32, line: u32, col: u32, why: const u8[:]) {
+    if g_bce_af_spans.len == 0 { return; }
+    var in_af = bce_innermost_span(g_bce_af_spans[..], fileidx, line) >= 0;
+    var af_fn = NO_ID;
+    let own = bce_innermost_span(g_bce_af_spans[..], fileidx, line);
+    if own >= 0 {
+        af_fn = g_bce_af_spans[own].fn_id;
+    } else if g_bce_judging != NO_ID && g_bce_judging < g_bce_af_owner.len && g_bce_af_owner[g_bce_judging as i64] != NO_ID {
+        in_af = true;
+        af_fn = g_bce_af_owner[g_bce_judging as i64];
+    } else if g_bce_judging != NO_ID && g_bce_judging < g_tc_specs.len {
+        let jfn = g_tc_specs[g_bce_judging as i64].fn_id;
+        if jfn != NO_ID && (g_ast_fns[jfn as i64].flags & FNF_ABORTFREE) != 0 {
+            in_af = true;
+            af_fn = jfn;
+        }
+    }
+    if !in_af {
+        var j: i64 = 0;
+        while j < g_bce_inlined.len {
+            let isp = g_ast_nodes[g_bce_inlined[j] as i64].b;
+            if isp != NO_ID && isp < g_tc_specs.len {
+                let ifn = g_tc_specs[isp as i64].fn_id;
+                if ifn != NO_ID && (g_ast_fns[ifn as i64].flags & FNF_ABORTFREE) != 0 {
+                    in_af = true;
+                    af_fn = ifn;
+                    break;
+                }
+            }
+            j += 1;
+        }
+    }
+    if !in_af { return; }
+    if g_bce_collect_claims {
+        bce_record_claim_check(fileidx, line, col, BCK_ABORT, false, why);
+    }
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("abortfree fn ");
+    if af_fn != NO_ID { g_bce_tmp_str2.append(ast_str(g_ast_fns[af_fn as i64].qname)); }
+    g_bce_tmp_str2.append(" may abort: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
 // ============================================================================
 // Judging, Line Outcomes & Checkfree Diagnostics
 // ============================================================================
@@ -1438,6 +1823,47 @@ fn bce_kept_why(out: u8[>..]&, x: u32, obj: u32, xt: BceTerm, lent: BceTerm, sla
     }
 }
 
+fn bce_proven_why(out: u8[>..]&, x: u32, obj: u32, xt: BceTerm, lent: BceTerm, slack: i64, into: u32) {
+    let t = bce_node_ty(x);
+    if bce_is_index_t(t) {
+        out.append("index type ");
+        dump_type(out, t);
+        return;
+    }
+    let xk = g_ast_nodes[x as i64].kind;
+    if xk == NK_INTLIT {
+        out.append("constant ");
+        bce_expr_text_into(out, x);
+        out.append(if slack < 0 { " < " } else { " <= " });
+        if obj != NO_ID { bce_expr_text_into(out, obj); }
+        else { out.append(ast_str(g_tc_vars[bce_ix_arr(into) as i64].name)); }
+        out.append(".len");
+        return;
+    }
+    out.append("flow facts show 0 <= ");
+    bce_expr_text_into(out, x);
+    out.append(if slack < 0 { " < " } else { " <= " });
+    if obj != NO_ID { bce_expr_text_into(out, obj); }
+    else { out.append(ast_str(g_tc_vars[bce_ix_arr(into) as i64].name)); }
+    out.append(".len");
+}
+
+fn bce_record_claim_check(fileidx: i32, line: u32, col: u32, kind: u8, proven: bool, why: const u8[:]) {
+    if !g_bce_collect_claims { return; }
+    let sp_id = g_bce_judging;
+    let fn_id = if sp_id != NO_ID && sp_id < g_tc_specs.len { g_tc_specs[sp_id as i64].fn_id } else { NO_ID };
+    g_bce_claim_checks.push(BceClaimCheck {
+        spec_id: sp_id,
+        fn_id:   fn_id,
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        kind:    kind,
+        proven:  proven,
+        why:     ast_text_add(why),
+    });
+}
+
 fn bce_judge_index(ix_nid: u32, lent: BceTerm) {
     if g_bce_mode == BM_KILLS { return; }
     let ix = g_ast_nodes[ix_nid as i64];
@@ -1455,6 +1881,12 @@ fn bce_judge_index(ix_nid: u32, lent: BceTerm) {
             g_bce_idxelided += 1;
         }
         bce_record_line(ix.fileidx, ix.line, proven);
+        if g_bce_collect_claims {
+            g_bce_tmp_why.clear();
+            if proven { bce_proven_why(g_bce_tmp_why, ix.b, ix.a, it, lent, -1, NO_ID); }
+            else { bce_kept_why(g_bce_tmp_why, ix.b, ix.a, it, lent, -1, NO_ID); }
+            bce_record_claim_check(ix.fileidx, ix.line, ix.col, BCK_INDEX, proven, g_bce_tmp_why[..]);
+        }
         if !proven && g_bce_cf_spans.len > 0 {
             g_bce_tmp_why.clear();
             bce_kept_why(g_bce_tmp_why, ix.b, ix.a, it, lent, -1, NO_ID);
@@ -1486,6 +1918,12 @@ fn bce_judge_index_cast(ac_nid: u32) {
             g_bce_idxelided += 1;
         }
         bce_record_line(ac.fileidx, ac.line, proven);
+        if g_bce_collect_claims {
+            g_bce_tmp_why.clear();
+            if proven { bce_proven_why(g_bce_tmp_why, ac.a, NO_ID, xt, lent, slack, t); }
+            else { bce_kept_why(g_bce_tmp_why, ac.a, NO_ID, xt, lent, slack, t); }
+            bce_record_claim_check(ac.fileidx, ac.line, ac.col, BCK_INDEX_CAST, proven, g_bce_tmp_why[..]);
+        }
         if !proven && g_bce_cf_spans.len > 0 {
             g_bce_tmp_why.clear();
             bce_kept_why(g_bce_tmp_why, ac.a, NO_ID, xt, lent, slack, t);
@@ -1521,6 +1959,34 @@ fn bce_judge_slice(se_nid: u32, lent: BceTerm, lot: BceTerm, hit: BceTerm) {
         g_bce_slice_bc[se_nid as i64] = bc;
     }
     bce_record_line(se.fileidx, se.line, ok);
+    if g_bce_collect_claims {
+        g_bce_tmp_why.clear();
+        if ok {
+            g_bce_tmp_why.append("flow facts show 0 <= lo <= hi <= ");
+            bce_expr_text_into(g_bce_tmp_why, se.a);
+            g_bce_tmp_why.append(".len");
+        } else {
+            g_bce_tmp_why.append("slice ");
+            bce_expr_text_into(g_bce_tmp_why, se_nid);
+            g_bce_tmp_why.append(": ");
+            if !lent.ok {
+                g_bce_tmp_why.append("the length of ");
+                bce_expr_text_into(g_bce_tmp_why, se.a);
+                g_bce_tmp_why.append(" is not one the analysis tracks here");
+            } else if !lot.ok || !hit.ok {
+                g_bce_tmp_why.append("the analysis cannot relate the slice's bounds to the length");
+            } else if !lower {
+                g_bce_tmp_why.append("nothing shows the lower bound >= 0");
+            } else if !ordered {
+                g_bce_tmp_why.append("nothing shows the lower bound <= the upper bound");
+            } else {
+                g_bce_tmp_why.append("nothing shows the upper bound <= ");
+                bce_expr_text_into(g_bce_tmp_why, se.a);
+                g_bce_tmp_why.append(".len");
+            }
+        }
+        bce_record_claim_check(se.fileidx, se.line, se.col, BCK_SLICE, ok, g_bce_tmp_why[..]);
+    }
     if !ok && g_bce_cf_spans.len > 0 {
         g_bce_tmp_why.clear();
         g_bce_tmp_why.append("slice ");
@@ -2548,9 +3014,7 @@ recursive fn bce_pivot_var(nid: u32) -> u32 {
     return NO_ID;
 }
 
-fn bce_note_rel(obj: u32, idx: u32) {
-    if idx == NO_ID { return; }
-    let vid = bce_pivot_var(idx);
+fn bce_note_rel_vid(obj: u32, vid: u32) {
     if vid == NO_ID || vid >= g_bce_vf_ep.len { return; }
     let pid = bce_place_of(obj);
     if pid < 0 { return; }
@@ -2569,6 +3033,25 @@ fn bce_note_rel(obj: u32, idx: u32) {
     g_bce_rel_pool.push(BceIntNode { val: pid, next: prev });
     g_bce_rel_head[vi] = idx_p;
     let _ = bce_vf_set(vid, BVF_REL);
+}
+
+fn bce_note_rel(obj: u32, idx: u32) {
+    if idx == NO_ID { return; }
+    bce_note_rel_vid(obj, bce_pivot_var(idx));
+}
+
+recursive fn bce_len_obj_of(nid: u32) -> u32 {
+    if nid == NO_ID { return NO_ID; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_DOT && nid < g_tc_nbi.len && g_tc_nbi[nid as i64] == B_LEN {
+        return n.a;
+    }
+    if n.kind == NK_BINARY && (n.op == TK_PLUS || n.op == TK_MINUS) {
+        let a = bce_len_obj_of(n.a);
+        if a != NO_ID { return a; }
+        if n.op == TK_PLUS { return bce_len_obj_of(n.b); }
+    }
+    return NO_ID;
 }
 
 fn bce_mark_wkind(vid: u32, bit: u8) {
@@ -2692,6 +3175,8 @@ recursive fn bce_mark(nid: u32) {
             if bce_vf_set(d0, BVF_WDECL) {
                 g_bce_wdecl_list.push(d0);
             }
+            let len_obj = bce_len_obj_of(g_ast_node_ids[vd.inits_off as i64]);
+            if len_obj != NO_ID { bce_note_rel_vid(len_obj, d0); }
         } else {
             i = 0;
             while i < cnt {

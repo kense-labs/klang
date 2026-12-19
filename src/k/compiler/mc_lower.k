@@ -12,6 +12,7 @@ import .tc_state;
 import .tc_types;
 import .bce_domain;
 import .bce_terms;
+import .bce;
 import .mc_arm64;
 import .mc_macho;
 
@@ -92,7 +93,38 @@ var g_mc_ro_err_divo: i64 = 0;
 var g_mc_ro_err_asrt: i64 = 0;
 var g_mc_ro_err_oom:  i64 = 0;
 
+struct McFallbackRec {
+    spec_id: u32     = NO_ID,
+    fileidx: i32     = -1,
+    line:    u32     = 0,
+    reason:  AstSpan = AstSpan {},
+}
+
+var g_mc_collect_fallbacks: bool                = false;
+var g_mc_fallbacks:         McFallbackRec[>..<] = [];
+
 fn mc_fail(fileidx: i32, line: u32, msg: const u8[:]) {
+    if g_mc_collect_fallbacks {
+        var dup = false;
+        var i: i64 = 0;
+        while i < g_mc_fallbacks.len {
+            let r = g_mc_fallbacks[i];
+            if r.spec_id == g_mc_cur_spec && r.fileidx == fileidx && r.line == line &&
+               ast_span_eq_str(r.reason, msg) {
+                dup = true;
+                break;
+            }
+            i += 1;
+        }
+        if !dup {
+            g_mc_fallbacks.push(McFallbackRec {
+                spec_id: g_mc_cur_spec,
+                fileidx: fileidx,
+                line:    line,
+                reason:  ast_text_add(msg),
+            });
+        }
+    }
     if g_mc_failed { return; }
     g_mc_failed = true;
     g_mc_err.clear();
@@ -1149,7 +1181,7 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
                 let an = g_mc_call_args[abase + ai];
                 let aty = tc_get_node_ty(an);
                 let need_addr = if bi == B_PRINT || bi == B_COPY { !mc_is_scalar(aty) }
-                                else if bi == B_ASSERT || bi == B_EXIT { false }
+                                else if bi == B_ASSERT || bi == B_PROVE || bi == B_REQUIRE || bi == B_ENSURE || bi == B_EXIT { false }
                                 else { ai == 0 };
                 let _ = mc_scan_reg_safety(an, need_addr);
                 ai += 1;
@@ -2349,7 +2381,15 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             g_mc_call_args.pop_n(acnt);
             return;
         }
-        if bi == B_ASSERT {
+        if bi == B_PROVE || bi == B_ENSURE {
+            g_mc_call_args.pop_n(acnt);
+            return; // Compile-time only BCE check; zero machine instructions.
+        }
+        if bi == B_REQUIRE && call_nid < g_bce_nobc.len && g_bce_nobc[call_nid as i64] != 0 {
+            g_mc_call_args.pop_n(acnt);
+            return; // Statically proved precondition; zero machine instructions.
+        }
+        if bi == B_ASSERT || bi == B_REQUIRE {
             let cond_nid = g_mc_call_args[abase];
             mc_eval_scalar(cond_nid, tc_get_node_ty(cond_nid));
             let ok_l = mc_new_label();
@@ -3787,6 +3827,7 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
     mc_reset();
     g_mc_failed = false;
     g_mc_err.clear();
+    g_mc_fallbacks.clear();
     g_mc_var_off.clear();
     g_mc_var_kind.clear();
     g_mc_var_badreg.clear();
@@ -3875,11 +3916,15 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
     mc_emit_epilogue(g_mc_cur_epilogue);
     mc_patch_prologue_frame(init_movz, g_mc_frame_bytes);
 
-    // Emit every live specialization
+    // Emit every live specialization (in fallback-report mode, audit all specs instead of bailing on first error).
+    var any_failed = g_mc_failed;
     for si in 0..g_mc_live_specs.len {
-        if g_mc_failed { break; }
+        if g_mc_failed && !g_mc_collect_fallbacks { break; }
+        if g_mc_collect_fallbacks { g_mc_failed = false; }
         mc_lower_spec(g_mc_live_specs[si]);
+        if g_mc_failed { any_failed = true; }
     }
+    g_mc_failed = any_failed;
     if g_mc_failed {
         err_out.append(g_mc_err[..]);
         return false;
@@ -3905,4 +3950,85 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
         return false;
     }
     true
+}
+
+fn comp_format_mc_fallbacks(out: u8[>..]&, json_mode: bool) {
+    // Count how many live specializations had at least one fallback reason.
+    var fb_specs: i64 = 0;
+    var si: i64 = 0;
+    while si < g_mc_live_specs.len {
+        let sp = g_mc_live_specs[si];
+        var bad = false;
+        var fi: i64 = 0;
+        while fi < g_mc_fallbacks.len {
+            if g_mc_fallbacks[fi].spec_id == sp { bad = true; break; }
+            fi += 1;
+        }
+        if bad { fb_specs += 1; }
+        si += 1;
+    }
+    let ready_specs = g_mc_live_specs.len - fb_specs;
+
+    if json_mode {
+        out.append("{\"live_specs\":");
+        sh_append_i64(out, g_mc_live_specs.len);
+        out.append(",\"native_ready\":");
+        sh_append_i64(out, ready_specs);
+        out.append(",\"fallback_specs\":");
+        sh_append_i64(out, fb_specs);
+        out.append(",\"fallbacks\":[");
+        var i: i64 = 0;
+        while i < g_mc_fallbacks.len {
+            let r = g_mc_fallbacks[i];
+            if i > 0 { out.push(','); }
+            out.append("{\"function\":");
+            if r.spec_id != NO_ID && r.spec_id < g_tc_specs.len {
+                bce_json_append(out, ast_str(g_ast_fns[g_tc_specs[r.spec_id as i64].fn_id as i64].qname));
+            } else {
+                out.append("\"<globals>\"");
+            }
+            out.append(",\"file\":");
+            if r.fileidx >= 0 && r.fileidx < g_prog_files.len {
+                bce_json_append(out, ast_str(g_prog_files[r.fileidx as i64].path));
+            } else {
+                out.append("\"\"");
+            }
+            out.append(",\"line\":");
+            sh_append_i64(out, r.line);
+            out.append(",\"reason\":");
+            bce_json_append(out, ast_str(r.reason));
+            out.push('}');
+            i += 1;
+        }
+        out.append("]}\n");
+        return;
+    }
+
+    out.append("native-fallback-report: ");
+    sh_append_i64(out, ready_specs);
+    out.push('/');
+    sh_append_i64(out, g_mc_live_specs.len);
+    out.append(" live specialization(s) native-ready, ");
+    sh_append_i64(out, fb_specs);
+    out.append(" fallback(s)\n");
+    var i: i64 = 0;
+    while i < g_mc_fallbacks.len {
+        let r = g_mc_fallbacks[i];
+        out.append("  fallback ");
+        if r.spec_id != NO_ID && r.spec_id < g_tc_specs.len {
+            out.append(ast_str(g_ast_fns[g_tc_specs[r.spec_id as i64].fn_id as i64].qname));
+        } else {
+            out.append("<globals>");
+        }
+        if r.fileidx >= 0 && r.fileidx < g_prog_files.len {
+            out.append(" (");
+            out.append(ast_str(g_prog_files[r.fileidx as i64].path));
+            if r.line > 0 { out.push(':'); sh_append_i64(out, r.line); }
+            out.push(')');
+        }
+        out.append(": ");
+        out.append(ast_str(r.reason));
+        out.push('\n');
+        i += 1;
+    }
 }

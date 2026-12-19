@@ -2541,7 +2541,7 @@ def main():
         checks.append(("--help", code == 0 and "build" in overview and
                        "--multi-test" not in overview, overview + err))
         pages = overview
-        for cmd in ["init", "new", "run", "build", "test", "check", "doc", "fetch", "cache",
+        for cmd in ["init", "new", "run", "build", "test", "check", "claims", "verify", "doc", "fetch", "cache",
                     "format", "doctor", "toolchain", "update", "version", "lsp", "dap",
                     "completion"]:
             code, out, err = tc.run_capture([exe, cmd, "--help"])

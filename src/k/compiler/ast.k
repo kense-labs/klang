@@ -157,6 +157,11 @@ const FNF_SYNTH_MAIN: u32 = 8192;
 const FNF_BROKEN:     u32 = 16384;
 const FNF_BROKEN_SIG: u32 = 32768;
 const FNF_INHERIT_CF: u32 = 65536; // Nested fn inherited checkfree from outer
+const FNF_ABORTFREE:  u32 = 131072;
+const FNF_INHERIT_AF: u32 = 262144; // Nested fn or default-mode fn inherited abortfree
+const FNF_MAY_ABORT:  u32 = 524288; // Explicit opt-out from module default abortfree/checkfree
+const FNF_TOTAL:      u32 = 1048576; // Terminating + abortfree + checkfree
+const FNF_INHERIT_TOT: u32 = 2097152; // Nested fn or default-mode fn inherited total
 
 // Secondary function flags (flags2)
 const FNF2_TASK_JOIN:      u32 = 1;
@@ -359,6 +364,15 @@ struct AstFunValData {
     body:       u32 = NO_ID,
 }
 
+struct AstContract {
+    is_ensures: bool    = false,
+    name:       AstSpan = AstSpan {},
+    expr:       u32     = NO_ID, // NodeId
+    fileidx:    i32     = 0,
+    line:       u32     = 0,
+    col:        u32     = 0,
+}
+
 // Symbol declarations
 struct AstFn {
     name:               AstSpan = AstSpan {},
@@ -386,6 +400,9 @@ struct AstFn {
     async_rets_len:     u32     = 0,
     decos_off:          u32     = 0,
     decos_len:          u32     = 0,
+    contracts_off:      u32     = 0,
+    contracts_len:      u32     = 0,
+    decreases:          u32     = NO_ID, // Termination measure expr NodeId
     body:               u32     = NO_ID, // Block NodeId
     closure_body:       u32     = NO_ID,
     async_body:         u32     = NO_ID,
@@ -426,6 +443,8 @@ struct AstStruct {
     generics_len:    u32     = 0,
     fields_off:      u32     = 0,
     fields_len:      u32     = 0,
+    invs_off:        u32     = 0,
+    invs_len:        u32     = 0,
     decos_off:       u32     = 0,
     decos_len:       u32     = 0,
 }
@@ -545,8 +564,9 @@ var g_ast_inits:    AstFieldInit[>..<]     = [];
 var g_ast_patitems: AstPatItem[>..<]       = [];
 var g_ast_arms:     AstMatchArm[>..<]      = [];
 var g_ast_decos:    AstDecoApp[>..<]       = [];
-var g_ast_cibr:     AstConstIfBranch[>..<] = [];
-var g_ast_variants: AstVariant[>..<]       = [];
+var g_ast_cibr:      AstConstIfBranch[>..<] = [];
+var g_ast_variants:  AstVariant[>..<]       = [];
+var g_ast_contracts: AstContract[>..<]      = [];
 
 var g_ast_fns:           AstFn[>..<]          = [];
 var g_ast_structs:       AstStruct[>..<]      = [];
@@ -575,13 +595,15 @@ var g_tmp_inits:    AstFieldInit[>..<]     = [];
 var g_tmp_patitems: AstPatItem[>..<]       = [];
 var g_tmp_arms:     AstMatchArm[>..<]      = [];
 var g_tmp_decos:    AstDecoApp[>..<]       = [];
-var g_tmp_cibr:     AstConstIfBranch[>..<] = [];
-var g_tmp_variants: AstVariant[>..<]       = [];
+var g_tmp_cibr:      AstConstIfBranch[>..<] = [];
+var g_tmp_variants:  AstVariant[>..<]       = [];
+var g_tmp_contracts: AstContract[>..<]      = [];
 
 struct AstMark {
     types:     i64  = 0,
     nodes:     i64  = 0,
     fns:       i64  = 0,
+    contracts: i64  = 0,
     structs:   i64  = 0,
     enums:     i64  = 0,
     aliases:   i64  = 0,
@@ -619,6 +641,7 @@ fn ast_reset() {
     g_ast_decos.clear();
     g_ast_cibr.clear();
     g_ast_variants.clear();
+    g_ast_contracts.clear();
     g_ast_fns.clear();
     g_ast_structs.clear();
     g_ast_enums.clear();
@@ -647,6 +670,7 @@ fn ast_reset() {
     g_tmp_decos.clear();
     g_tmp_cibr.clear();
     g_tmp_variants.clear();
+    g_tmp_contracts.clear();
 }
 
 fn ast_mark() -> AstMark {
@@ -654,6 +678,7 @@ fn ast_mark() -> AstMark {
         types:     g_ast_types.len,
         nodes:     g_ast_nodes.len,
         fns:       g_ast_fns.len,
+        contracts: g_ast_contracts.len,
         structs:   g_ast_structs.len,
         enums:     g_ast_enums.len,
         aliases:   g_ast_aliases.len,
@@ -670,6 +695,7 @@ fn ast_drop_since(m: AstMark) {
     if g_ast_types.len > m.types { g_ast_types.pop_n(g_ast_types.len - m.types); }
     if g_ast_nodes.len > m.nodes { g_ast_nodes.pop_n(g_ast_nodes.len - m.nodes); }
     if g_ast_fns.len > m.fns { g_ast_fns.pop_n(g_ast_fns.len - m.fns); }
+    if g_ast_contracts.len > m.contracts { g_ast_contracts.pop_n(g_ast_contracts.len - m.contracts); }
     if g_ast_structs.len > m.structs { g_ast_structs.pop_n(g_ast_structs.len - m.structs); }
     if g_ast_enums.len > m.enums { g_ast_enums.pop_n(g_ast_enums.len - m.enums); }
     if g_ast_aliases.len > m.aliases { g_ast_aliases.pop_n(g_ast_aliases.len - m.aliases); }
@@ -678,6 +704,21 @@ fn ast_drop_since(m: AstMark) {
     if g_ast_typenames.len > m.typenames { g_ast_typenames.pop_n(g_ast_typenames.len - m.typenames); }
     if g_ast_globnames.len > m.globnames { g_ast_globnames.pop_n(g_ast_globnames.len - m.globnames); }
     g_ast_has_main = m.has_main;
+}
+
+fn ast_pop_tmp_contracts(base: i64) {
+    if g_tmp_contracts.len > base { g_tmp_contracts.pop_n(g_tmp_contracts.len - base); }
+}
+
+fn ast_commit_contracts(base: i64) -> u32, u32 {
+    let off = g_ast_contracts.len as u32;
+    var i = base;
+    while i < g_tmp_contracts.len {
+        g_ast_contracts.push(g_tmp_contracts[i]);
+        i += 1;
+    }
+    ast_pop_tmp_contracts(base);
+    return off, (g_ast_contracts.len as u32) - off;
 }
 
 fn ast_str(sp: AstSpan) -> const u8[:] {

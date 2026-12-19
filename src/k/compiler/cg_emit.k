@@ -2254,6 +2254,7 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
         cg_out_str(g_cg_code, cg_line_directive(sf.fileidx, sf.line));
         cg_out_s(g_cg_code, "static ");
         cg_out_s(g_cg_code, cg_fn_attrs(sp_id));
+        if !er && !g_cg_tf_active { cg_out_s(g_cg_code, cg_purity_attr(sp_id)); }
         cg_out_str(g_cg_code, ret);
         cg_out_c(g_cg_code, ' ');
         cg_out_str(g_cg_code, name);
@@ -4150,6 +4151,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         let params = cg_sig_params(sp_id, false, false);
         cg_out_s(g_cg_protos, "static ");
         cg_out_s(g_cg_protos, cg_fn_attrs(sp_id));
+        cg_out_s(g_cg_protos, cg_purity_attr(sp_id));
         cg_out_str(g_cg_protos, ret);
         cg_out_c(g_cg_protos, ' ');
         cg_out_str(g_cg_protos, g_cg_sinfo[sp_id as i64].cname);
@@ -4365,7 +4367,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
 
     cg_out_s(g_cg_result, "\n/* ---- extern prototypes ---- */\n");
     g_cg_result.append(g_cg_e_buf4[..]);
-    cg_out_s(g_cg_result, "\n/* ---- prototypes ---- */\n");
+    cg_out_s(g_cg_result, "\n#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)\n#define K_ATTR_CONST __attribute__((const))\n#define K_ATTR_PURE __attribute__((pure))\n#else\n#define K_ATTR_CONST\n#define K_ATTR_PURE\n#endif\n\n/* ---- prototypes ---- */\n");
     g_cg_result.append(g_cg_protos[..]);
     cg_out_s(g_cg_result, "\n/* ---- code ---- */\n");
     g_cg_result.append(g_cg_callable_code[..]);

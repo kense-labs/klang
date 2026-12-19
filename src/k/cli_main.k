@@ -33,10 +33,10 @@ import .compiler.lsp_server;
 const SH_CLI_RC_RUN_JIT: i64 = 256;
 
 const SH_CLI_VERBS_NUL: const u8[:] =
-    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0task\0init\0new\0run\0build\0test\0check\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
+    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
 
 const SH_CLI_VERBS_NL: const u8[:] =
-    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
+    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
 
 struct CliDiagRel {
     msg_o:   i64 = 0, msg_l: i64 = 0,
@@ -616,10 +616,16 @@ struct CliConfig {
     includes_o:     i64         = 0, includes_l: i64 = 0,
     progargs_o:     i64         = 0, progargs_l: i64 = 0,
     ext_opts_o:     i64         = 0, ext_opts_l: i64 = 0,
+    claims_only_o:  i64         = 0, claims_only_l: i64 = 0,
+    verify_solver_o: i64        = 0, verify_solver_l: i64 = 0,
+    verify_timeout_ms: i64      = 5000,
     dump:           bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
     specs:          bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
     nobce:          bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
-    noelide:        bool        = false, stacks: bool = false, stats: bool = false,
+    noelide:        bool        = false, norestrict: bool = false, stacks: bool = false, stats: bool = false,
+    claims_mode:    bool        = false, claims_json: bool = false, claims_fail_ffi: bool = false,
+    verify_mode:    bool        = false,
+    mc_fb_report:   bool        = false, mc_fb_json: bool = false,
     jit:            bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
     wasi:           bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
     native_backend: bool        = false,
@@ -1106,6 +1112,22 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         sh_flags |= 65536; // Read g_cg_predefs/head/result directly without copying into comp_out
         if ext_has_insp { sh_flags |= 131072; }
         if cfg.native_backend { sh_flags |= 262144; }
+        if cfg.claims_mode { sh_flags |= 524288; }
+        if cfg.claims_json { sh_flags |= 1048576; }
+        if cfg.claims_fail_ffi { sh_flags |= 2097152; }
+        if cfg.norestrict { sh_flags |= 4194304; }
+        if cfg.mc_fb_report { sh_flags |= 8388608; }
+        if cfg.mc_fb_json { sh_flags |= 16777216; }
+        if cfg.verify_mode { sh_flags |= 33554432; }
+        g_sh_claims_only.clear();
+        if cfg.claims_only_l > 0 {
+            g_sh_claims_only.append(cli_cfg_s(cfg_buf, cfg.claims_only_o, cfg.claims_only_l));
+        }
+        g_sh_verify_solver.clear();
+        if cfg.verify_solver_l > 0 {
+            g_sh_verify_solver.append(cli_cfg_s(cfg_buf, cfg.verify_solver_o, cfg.verify_solver_l));
+        }
+        g_sh_verify_timeout_ms = cfg.verify_timeout_ms;
 
         var comp_out: u8[>..] = [];
         let crc = sh_compile_fs_into(file, sdirs_nul[..], test_overlay[..], rt_ext[..],
@@ -1171,7 +1193,22 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                     if cfg.stats { bd_write_msg(cfg.msgs_to_stderr, comp_out[so[10]..(so[10] + sl[10])]); }
                     if cfg.bcelines { bd_write_msg(cfg.msgs_to_stderr, comp_out[so[11]..(so[11] + sl[11])]); }
                     if cfg.bcetest { bd_write_msg(cfg.msgs_to_stderr, comp_out[so[12]..(so[12] + sl[12])]); }
-                    if cfg.nocgen && !cfg.stacks { code = 0; done = true; }
+                    if cfg.claims_mode {
+                        write_stdout(g_sh_claims_out[..]);
+                        flush_stdout();
+                        code = g_sh_claims_rc;
+                        done = true;
+                    } else if cfg.verify_mode {
+                        write_stdout(g_sh_verify_out[..]);
+                        flush_stdout();
+                        code = g_sh_verify_rc;
+                        done = true;
+                    } else if cfg.mc_fb_report {
+                        write_stdout(g_sh_mcfb_out[..]);
+                        flush_stdout();
+                        code = if g_mc_fallbacks.len > 0 { 1 } else { 0 };
+                        done = true;
+                    } else if cfg.nocgen && !cfg.stacks { code = 0; done = true; }
                     else {
                         if cfg.stacks { bd_write_msg(cfg.msgs_to_stderr, comp_out[so[6]..(so[6] + sl[6])]); }
                         if cfg.nocgen { code = 0; done = true; }
@@ -1638,7 +1675,12 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var dump = false; var dumpdocs = false; var tokens = false; var parseonly = false; var specs = false;
     var nocgen = false; var roundtrip = false; var multitest = false;
     var nobce = false; var bcetest = false; var bcelines = false; var norfcheck = false;
-    var noelide = false; var stacks = false; var stats = false;
+    var noelide = false; var norestrict = false; var stacks = false; var stats = false;
+    var claims_only: u8[>..] = [];
+    var claims_json = false; var claims_fail_ffi = false;
+    var verify_solver: u8[>..] = [];
+    var verify_timeout_ms: i64 = 5000;
+    var mc_fb_report = false; var mc_fb_json = false;
     var forcejit = false; var standalone = false; var shared = false;
     var native_backend = false;
     var lto = false; var native_cpu = false; var coverage = false;
@@ -1708,6 +1750,27 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         else if arg == "--bce-lines" { bcelines = true; }
         else if arg == "--unsafe-no-rf-check" { norfcheck = true; }
         else if arg == "--no-copy-elision" { noelide = true; }
+        else if arg == "--no-restrict" { norestrict = true; }
+        else if arg == "--native-fallback-report" { mc_fb_report = true; }
+        else if arg == "--native-fallback-report=json" { mc_fb_report = true; mc_fb_json = true; }
+        else if arg == "--only" && i + 1 < a_off.len {
+            i += 1; claims_only.clear(); claims_only.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--json" && (verb[..] == "claims" || verb[..] == "verify") { claims_json = true; }
+        else if arg == "--fail-on-assumed-ffi" && verb[..] == "claims" { claims_fail_ffi = true; }
+        else if arg == "--solver" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_solver.clear(); verify_solver.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--timeout" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1;
+            let raw = args_nul[a_off[i]..(a_off[i] + a_len[i])];
+            let ok_t, tv = sh_parse_u64_dec(raw);
+            if !ok_t || tv == 0 || tv > 600000 {
+                var m: u8[>..] = "--timeout takes milliseconds in 1..600000, not "; m.append(raw);
+                return cli_usage_error(verb[..], wants_json, m[..]);
+            }
+            verify_timeout_ms = tv as i64;
+        }
         else if arg == "--jit" { forcejit = true; }
         else if arg == "--standalone" { standalone = true; }
         else if sh_starts_with(arg, "--backend=") {
@@ -1937,6 +2000,19 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
             return cli_usage_error(verb[..], wants_json, "k check requires typechecking and does not write files; see k help internals");
         }
         nocgen = true;
+    } else if verb[..] == "claims" {
+        if tokens || parseonly || dumpdocs || outname.len > 0 || headername.len > 0 || dumpfile.len > 0 ||
+           debugmapname.len > 0 || natvisname.len > 0 || forcejit || nobce {
+            return cli_usage_error(verb[..], wants_json, "k claims runs typechecking and BCE and does not write files");
+        }
+        nocgen = true;
+    } else if verb[..] == "verify" {
+        if tokens || parseonly || dumpdocs || outname.len > 0 || headername.len > 0 || dumpfile.len > 0 ||
+           debugmapname.len > 0 || natvisname.len > 0 || forcejit || nobce {
+            return cli_usage_error(verb[..], wants_json, "k verify runs modular BCE and SMT verification and does not write files");
+        }
+        if !optset { optlevel = 0; }
+        nocgen = true;
     } else if verb[..] == "fetch" {
         parseonly = true;
     } else if verb[..] == "build" {
@@ -2039,10 +2115,14 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
 
     var cfg_buf: u8[>..] = [];
     var cfg = CliConfig {
+        verify_timeout_ms: verify_timeout_ms,
         dump:           dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
         nocgen:         nocgen, roundtrip: roundtrip, multitest: multitest,
         nobce:          nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
-        noelide:        noelide, stacks: stacks, stats: stats,
+        noelide:        noelide, norestrict: norestrict, stacks: stacks, stats: stats,
+        claims_mode:    verb[..] == "claims", claims_json: claims_json, claims_fail_ffi: claims_fail_ffi,
+        verify_mode:    verb[..] == "verify",
+        mc_fb_report:   mc_fb_report, mc_fb_json: mc_fb_json,
         jit:            jit, standalone: standalone, shared: shared, library: library,
         wasi:           wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
         native_backend: native_backend,
@@ -2065,6 +2145,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.includes_o = cfg_buf.len; cfg.includes_l = includes_nul.len; cfg_buf.append(includes_nul[..]);
     cfg.progargs_o = cfg_buf.len; cfg.progargs_l = progargs_nul.len; cfg_buf.append(progargs_nul[..]);
     cfg.ext_opts_o = cfg_buf.len; cfg.ext_opts_l = ext_opts_nul.len; cfg_buf.append(ext_opts_nul[..]);
+    cfg.claims_only_o = cfg_buf.len; cfg.claims_only_l = claims_only.len; cfg_buf.append(claims_only[..]);
+    cfg.verify_solver_o = cfg_buf.len; cfg.verify_solver_l = verify_solver.len; cfg_buf.append(verify_solver[..]);
 
     var tclooked = false;
     var havetc = false;

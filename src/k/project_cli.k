@@ -9,7 +9,17 @@ import .project_manifest;
 fn kp_error(s: const u8[:]) -> i64 {
     let msg = str("k: ", s, "\n"); write_stderr(msg); return 1;
 }
+fn kp_verify_is_smt(args: const u8[:]) -> bool {
+    let parts = split(args, 0);
+    for a in parts {
+        if a.len == 0 { continue; }
+        if a == "--solver" || a == "--timeout" || a == "--only" || a == "--json" { return true; }
+        if a.len >= 2 && a[a.len - 2] == '.' && a[a.len - 1] == 'k' { return true; }
+    }
+    return false;
+}
 fn kp_verb(verb: const u8[:], args: const u8[:]) -> bool {
+    if verb == "verify" && kp_verify_is_smt(args) { return false; }
     for cmd in ["lock", "add", "remove", "install", "tree", "vendor", "audit", "verify", "publish"] {
         if cmd == verb { return true; }
     }

@@ -112,6 +112,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               build      Build an executable or shared library with a C compiler.
               test       Discover and run K tests (*_test.k, test_*.k, fn test_*).
               check      Parse and typecheck a program, and run nothing.
+              claims     Print per-function compiler claims, bounds proofs, and FFI assumptions.
+              verify     Discharge contracts via BCE + external SMT solver (z3) with counterexamples.
               doc        Show or export documentation for K files and symbols.
               fetch      Fetch the packages a program declares.
               cache      Report, prune, or clean K_HOME build artifacts.
@@ -269,6 +271,42 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
         out.push('\n');
         sh_append_compile_options(out);
         out.append(ext_compile_opts);
+        return true;
+    }
+    if sh_bytes_eq(topic, "claims") {
+        out.append("""
+            usage: k claims file.k [options]
+
+            Runs typechecking, optimization, and bounds-check elimination offline and
+            prints a per-function certificate: checkfree status, proven and kept bounds
+            checks with reasons, distinct exact roots, effects, and assumed FFI externs.
+
+            Options:
+              --only prefix         Show only functions whose qualified name starts with prefix.
+              --json                Emit the certificate as machine-readable JSON on stdout.
+              --fail-on-assumed-ffi Exit with status 1 if any reachable extern/FFI is assumed.
+            """);
+        out.push('\n');
+        sh_append_compile_options(out);
+        return true;
+    }
+    if sh_bytes_eq(topic, "verify") {
+        out.append("""
+            usage: k verify file.k [options]
+
+            Runs modular BCE proofs plus an optional SMT-LIB2 solver backend (default: z3)
+            to discharge nonlinear contracts with machine-integer overflow checks and
+            source-level counterexamples, reporting tiered certificates:
+              Compiler-Proved | SMT-Verified | Counterexample | Unknown | Assumed (FFI)
+
+            Options:
+              --only prefix         Verify only functions whose qualified name starts with prefix.
+              --solver path         SMT solver executable name or path (default: z3).
+              --timeout ms          Per-obligation solver timeout in milliseconds (default: 5000).
+              --json                Emit the tiered verification certificate as JSON on stdout.
+            """);
+        out.push('\n');
+        sh_append_compile_options(out);
         return true;
     }
     if sh_bytes_eq(topic, "fetch") {
@@ -600,6 +638,12 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --no-copy-elision     Copy every argument and result of a fixed struct over
                                     256 bytes, which the C otherwise often shares: a
                                     reference the same program must print the same with.
+              --no-restrict         Disable C __restrict qualifiers derived from distinct
+                                    exact concrete roots (for A/B testing and debugging).
+              --native-fallback-report
+                                    Audit all live specializations for the native ARM64
+                                    backend and report functions that require fallback
+                                    (use --native-fallback-report=json for JSON).
               --gen-runtime-header  Regenerate src/runtime_inline.h from src/runtime/.
 
             k format --verify file.k|dir... formats each file in memory and
@@ -706,6 +750,15 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
         return sh_bytes_eq(arg, "--version") || sh_bytes_eq(arg, "--dir") ||
                sh_bytes_eq(arg, "--profile") || sh_bytes_eq(arg, "--base-url") ||
                sh_bytes_eq(arg, "--api-url");
+    }
+    if sh_bytes_eq(verb, "claims") {
+        return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--diagnostics") ||
+               sh_bytes_eq(arg, "--diagnostics-file") || sh_bytes_eq(arg, "-D");
+    }
+    if sh_bytes_eq(verb, "verify") {
+        return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--solver") ||
+               sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--diagnostics") ||
+               sh_bytes_eq(arg, "--diagnostics-file") || sh_bytes_eq(arg, "-D");
     }
     if verb.len > 0 && !sh_bytes_eq(verb, "run") && !sh_bytes_eq(verb, "check") &&
        !sh_bytes_eq(verb, "build") && !sh_bytes_eq(verb, "fetch") {

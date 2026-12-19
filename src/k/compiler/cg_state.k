@@ -324,6 +324,7 @@ struct CgOptions {
     debuglines:          bool = false,
     pointer_bytes:       i64  = 8,
     split_code:          bool = false,
+    norestrict:          bool = false,
 }
 
 struct CgPairStr {
@@ -1701,6 +1702,39 @@ fn cg_fn_attrs(sp: u32) -> const u8[:] {
     if (fl & SPF_OUTOFLINE) != 0 { return "K_NOINLINE "; }
     if (fl & SPF_CINLINE) != 0 { return "K_INLINE "; }
     return "";
+}
+
+fn cg_purity_attr(sp_id: u32) -> const u8[:] {
+    if sp_id == NO_ID || sp_id >= g_tc_specs.len || sp_id >= g_cg_sinfo.len { return ""; }
+    let sp = g_tc_specs[sp_id as i64];
+    let sf = g_ast_fns[sp.fn_id as i64];
+    if (sf.flags & FNF_PURE) == 0 || (sf.flags & FNF_TOTAL) == 0 { return ""; }
+    if (sf.flags & (FNF_EXPORT | FNF_SIMD | FNF_ASYNC | FNF_THREAD)) != 0 { return ""; }
+    if (sf.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_ERASED | FNF2_TASK_FOREIGN)) != 0 { return ""; }
+    let info = g_cg_sinfo[sp_id as i64];
+    if info.needssp || info.located || info.hasrf || info.readsalltops || info.glb_len > 0 || info.fv_len > 0 { return ""; }
+    if sp.rets_len != 1 { return ""; }
+    let rt = g_tc_type_ids[sp.rets_off as i64];
+    if rt == NO_ID { return ""; }
+    let rk = g_ast_types[rt as i64].kind;
+    if rk != TY_INT && rk != TY_FLT && rk != TY_BOOL { return ""; }
+    var all_scalar = true;
+    var pi: u32 = 0;
+    while pi < sp.argtypes_len {
+        let at = g_tc_type_ids[(sp.argtypes_off + pi) as i64];
+        if at == NO_ID { return ""; }
+        let atk = g_ast_types[at as i64].kind;
+        if atk == TY_INT || atk == TY_FLT || atk == TY_BOOL {
+            // scalar value parameter
+        } else if (atk == TY_SLICE || atk == TY_REF) && (g_ast_types[at as i64].flags & TYF_CONST) != 0 {
+            all_scalar = false;
+        } else {
+            return "";
+        }
+        pi += 1;
+    }
+    if all_scalar { return "K_ATTR_CONST "; }
+    return "K_ATTR_PURE ";
 }
 
 fn cg_copy_fn() -> const u8[:] {

@@ -374,6 +374,7 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/lsp_features.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/build_flags.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/stacks_report.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/verify_smt.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/token.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/lexer.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/ast.k"
@@ -481,6 +482,15 @@ if(K_BUILD_LSP_TESTS)
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/compiler_core_cov_test.py" "$<TARGET_FILE:k>")
         add_test(NAME cli_commands_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_commands_test.py" "$<TARGET_FILE:k>")
+        add_test(NAME claims_and_restrict_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/claims_and_restrict.py" "$<TARGET_FILE:k>")
+        add_test(NAME diff_backends_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/diff_backends.py" "$<TARGET_FILE:k>")
+        find_program(K_Z3_EXE NAMES z3 PATHS /opt/homebrew/bin /usr/local/bin)
+        if(K_Z3_EXE)
+            add_test(NAME formal_verification_test
+                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/verification/verify_all.py")
+        endif()
         add_test(NAME term_pty_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/term_pty_test.py" "$<TARGET_FILE:k>")
         set_tests_properties(term_pty_test PROPERTIES TIMEOUT 90)

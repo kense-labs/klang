@@ -29,6 +29,7 @@ const BCE_OFFCAP:   i64 = 1 << 32;
 const BCE_CCAP:     i64 = 1 << 60;
 const BCE_MAXFACTS: i64 = 200;
 const BCE_MAXLINS:  i64 = 16;
+const BCE_MAXSUMS:  i64 = 32;
 
 // Base kinds
 const BK_ZERO:  u8 = 0;
@@ -131,6 +132,13 @@ struct BceLin {
     exact: bool    = false,
 }
 
+struct BceSum {
+    tmp:   i32     = 0,
+    a:     BceBase = BceBase {},
+    b:     BceBase = BceBase {},
+    minus: bool    = false,
+}
+
 struct BceGen {
     id:  i32 = 0,
     gen: i32 = 0,
@@ -165,6 +173,8 @@ struct BceFlowSnap {
     fg_len: i64 = 0,
     l_off:  i64 = 0,
     l_len:  i64 = 0,
+    s_off:  i64 = 0,
+    s_len:  i64 = 0,
     le_off: i64 = 0,
     le_len: i64 = 0,
 }
@@ -265,6 +275,42 @@ struct BceKeptCheck {
     msg:     AstSpan = AstSpan {},
 }
 
+const BCK_INDEX:      u8 = 0;
+const BCK_INDEX_CAST: u8 = 1;
+const BCK_SLICE:      u8 = 2;
+const BCK_PROVE:      u8 = 3;
+const BCK_ABORT:      u8 = 4;
+const BCK_REQUIRE:    u8 = 5;
+const BCK_ENSURE:     u8 = 6;
+const BCK_INVARIANT:  u8 = 7;
+const BCK_DECREASES:  u8 = 8;
+
+struct BceLoopDec {
+    expr:    u32     = NO_ID,
+    m0:      BceBase = BceBase {},
+    ok:      bool    = false,
+    failed:  bool    = false,
+    auto_lt: bool    = false,
+    auto_a:  u32     = NO_ID,
+    auto_b:  u32     = NO_ID,
+    a0:      BceBase = BceBase {},
+    b0:      BceBase = BceBase {},
+    fileidx: i32     = 0,
+    line:    u32     = 0,
+    col:     u32     = 0,
+}
+
+struct BceClaimCheck {
+    spec_id: u32     = NO_ID,
+    fn_id:   u32     = NO_ID,
+    fileidx: i32     = 0,
+    line:    u32     = 0,
+    col:     u32     = 0,
+    kind:    u8      = BCK_INDEX,
+    proven:  bool    = false,
+    why:     AstSpan = AstSpan {},
+}
+
 struct BceDerivedUndo {
     slot: i32     = 0,
     nid:  u32     = NO_ID,
@@ -323,9 +369,15 @@ var g_bce_idxelided: i32                = 0;
 var g_bce_idxtotal:  i32                = 0;
 var g_bce_slelided:  i32                = 0;
 var g_bce_sltotal:   i32                = 0;
-var g_bce_lineout:   BceLineRec[>..<]   = [];
-var g_bce_line_ht:   i32[>..<]          = []; // open-addressed hash table -> g_bce_lineout index (-1 empty)
-var g_bce_cf_fails:  BceKeptCheck[>..<] = [];
+const BCE_MAX_QUERIES: i64 = 4000000;
+
+var g_bce_lineout:        BceLineRec[>..<]    = [];
+var g_bce_line_ht:        i32[>..<]           = []; // open-addressed hash table -> g_bce_lineout index (-1 empty)
+var g_bce_cf_fails:       BceKeptCheck[>..<]  = [];
+var g_bce_collect_claims: bool                = false;
+var g_bce_claim_checks:   BceClaimCheck[>..<] = [];
+var g_bce_query_count:    i64                 = 0;
+var g_bce_budget_hit:     bool                = false;
 
 // ============================================================================
 // Active Flow & Flat Stack Pools
@@ -336,6 +388,7 @@ var g_bf_vgen:  BceGen[>..<]  = [];
 var g_bf_pgen:  BceGen[>..<]  = [];
 var g_bf_fgen:  BceGen[>..<]  = [];
 var g_bf_lins:  BceLin[>..<]  = [];
+var g_bf_sums:  BceSum[>..<]  = [];
 var g_bf_lest:  i32[>..<]     = []; // Sorted VarIds
 
 // O(1) direct-indexed shadow map for active flow's pgen (indexed by pid)
@@ -367,6 +420,7 @@ var g_bfs_vgen:  BceGen[>..<]  = [];
 var g_bfs_pgen:  BceGen[>..<]  = [];
 var g_bfs_fgen:  BceGen[>..<]  = [];
 var g_bfs_lins:  BceLin[>..<]  = [];
+var g_bfs_sums:  BceSum[>..<]  = [];
 var g_bfs_lest:  i32[>..<]     = [];
 
 var g_bf_brk_stack: BceLoopBrk[>..<] = [];
@@ -524,6 +578,8 @@ var g_bce_lelen_len:   u32[>..<]       = [];
 var g_bce_lelen_pool:  BcePidOff[>..<] = [];
 var g_bce_rebound_ep:  u32[>..<]       = []; // indexed by PlaceId (current spec)
 var g_bce_rebound_tag: u32             = 0;
+var g_bce_rec_pass:    i32             = 0;
+var g_bce_rec_dropped: bool            = false;
 
 // Index arrays (program-wide) & ixpid (per-spec)
 var g_bce_indexarr_has:  u8[>..<]  = []; // indexed by VarId
@@ -588,6 +644,7 @@ var g_bce_eff_vars:     u32[>..<]        = [];
 var g_bce_cg_head:      i32[>..<]        = [];
 var g_bce_cg_pool:      BceIntNode[>..<] = [];
 var g_bce_nsites:       i32[>..<]        = [];
+var g_bce_self_sites:   i32[>..<]        = [];
 var g_bce_opaque_sp:    u8[>..<]         = [];
 var g_bce_calleesfirst: u32[>..<]        = [];
 
@@ -601,6 +658,17 @@ var g_bce_site_cells:  i64[>..<]          = [];
 
 // Checkfree spans & verified call chains
 var g_bce_cf_spans:   BceSpan[>..<] = [];
+var g_bce_af_spans:   BceSpan[>..<] = [];
+var g_bce_af_owner:   u32[>..<]     = []; // indexed by FnSpecId -> originating abortfree AstFn id (NO_ID if none)
+var g_bce_tot_spans:  BceSpan[>..<] = [];
+var g_bce_tot_owner:  u32[>..<]     = []; // indexed by FnSpecId -> originating total AstFn id (NO_ID if none)
+var g_bce_loop_decs:  BceLoopDec[>..<] = [];
+var g_bce_fn_dec_sp:  u32           = NO_ID;
+var g_bce_fn_dec_expr: u32          = NO_ID;
+var g_bce_fn_dec_m0:  BceBase       = BceBase {};
+var g_bce_fn_dec_has: bool          = false;
+var g_bce_self_req_nids: u32[>..<]  = [];
+var g_bce_no_derived: bool          = false;
 var g_bce_fn_spans:   BceSpan[>..<] = [];
 var g_bce_ver_off:    u32[>..<]     = []; // indexed by FnSpecId (0 if unverified? use has!)
 var g_bce_ver_len:    u32[>..<]     = [];
@@ -658,6 +726,7 @@ fn bce_ensure_spec_tables() {
     while g_bce_effects.len < n { g_bce_effects.push(BceEffects {}); }
     while g_bce_cg_head.len < n { g_bce_cg_head.push(-1); }
     while g_bce_nsites.len < n { g_bce_nsites.push(0); }
+    while g_bce_self_sites.len < n { g_bce_self_sites.push(0); }
     while g_bce_opaque_sp.len < n { g_bce_opaque_sp.push(0); }
     while g_bce_iface_built.len < n { g_bce_iface_built.push(0); }
     while g_bce_iface_off.len < n { g_bce_iface_off.push(0); }
@@ -688,12 +757,16 @@ fn bce_reset_all() {
     g_bce_lineout.clear();
     g_bce_line_ht.clear();
     g_bce_cf_fails.clear();
+    g_bce_claim_checks.clear();
+    g_bce_query_count = 0;
+    g_bce_budget_hit = false;
 
     g_bf_facts.clear();
     g_bf_vgen.clear();
     g_bf_pgen.clear();
     g_bf_fgen.clear();
     g_bf_lins.clear();
+    g_bf_sums.clear();
     g_bf_lest.clear();
     g_bf_pgen_ep.clear();
     g_bf_pgen_pos.clear();
@@ -728,6 +801,7 @@ fn bce_reset_all() {
     g_bfs_pgen.clear();
     g_bfs_fgen.clear();
     g_bfs_lins.clear();
+    g_bfs_sums.clear();
     g_bfs_lest.clear();
     g_bf_brk_stack.clear();
     g_bf_brk_facts.clear();
@@ -849,6 +923,7 @@ fn bce_reset_all() {
     g_bce_cg_head.clear();
     g_bce_cg_pool.clear();
     g_bce_nsites.clear();
+    g_bce_self_sites.clear();
     g_bce_opaque_sp.clear();
     g_bce_calleesfirst.clear();
     g_bce_iface_built.clear();
@@ -858,6 +933,16 @@ fn bce_reset_all() {
     g_bce_sites.clear();
     g_bce_site_cells.clear();
     g_bce_cf_spans.clear();
+    g_bce_af_spans.clear();
+    g_bce_af_owner.clear();
+    g_bce_tot_spans.clear();
+    g_bce_tot_owner.clear();
+    g_bce_loop_decs.clear();
+    g_bce_fn_dec_sp = NO_ID;
+    g_bce_fn_dec_expr = NO_ID;
+    g_bce_fn_dec_has = false;
+    g_bce_self_req_nids.clear();
+    g_bce_no_derived = false;
     g_bce_fn_spans.clear();
     g_bce_ver_off.clear();
     g_bce_ver_len.clear();
@@ -1587,6 +1672,7 @@ fn bce_flow_clear() {
     g_bf_pgen.clear();
     g_bf_fgen.clear();
     g_bf_lins.clear();
+    g_bf_sums.clear();
     g_bf_lest.clear();
     bce_pgen_reset_map();
     bce_fht_reset();
@@ -1608,6 +1694,8 @@ fn bce_flow_push() -> BceFlowSnap {
         fg_len: g_bf_fgen.len,
         l_off:  g_bfs_lins.len,
         l_len:  g_bf_lins.len,
+        s_off:  g_bfs_sums.len,
+        s_len:  g_bf_sums.len,
         le_off: g_bfs_lest.len,
         le_len: g_bf_lest.len,
     };
@@ -1616,6 +1704,7 @@ fn bce_flow_push() -> BceFlowSnap {
     g_bfs_pgen.append(g_bf_pgen[..]);
     g_bfs_fgen.append(g_bf_fgen[..]);
     g_bfs_lins.append(g_bf_lins[..]);
+    g_bfs_sums.append(g_bf_sums[..]);
     g_bfs_lest.append(g_bf_lest[..]);
     return s;
 }
@@ -1626,12 +1715,14 @@ fn bce_flow_load(s: BceFlowSnap) {
     g_bf_pgen.clear();
     g_bf_fgen.clear();
     g_bf_lins.clear();
+    g_bf_sums.clear();
     g_bf_lest.clear();
     g_bf_facts.append(g_bfs_facts[s.f_off..(s.f_off + s.f_len)]);
     g_bf_vgen.append(g_bfs_vgen[s.vg_off..(s.vg_off + s.vg_len)]);
     g_bf_pgen.append(g_bfs_pgen[s.pg_off..(s.pg_off + s.pg_len)]);
     g_bf_fgen.append(g_bfs_fgen[s.fg_off..(s.fg_off + s.fg_len)]);
     g_bf_lins.append(g_bfs_lins[s.l_off..(s.l_off + s.l_len)]);
+    g_bf_sums.append(g_bfs_sums[s.s_off..(s.s_off + s.s_len)]);
     g_bf_lest.append(g_bfs_lest[s.le_off..(s.le_off + s.le_len)]);
     bce_pgen_reindex();
     g_bf_fht_dirty = true;
@@ -1647,6 +1738,7 @@ fn bce_flow_pop(s: BceFlowSnap) {
     if g_bfs_pgen.len > s.pg_off { g_bfs_pgen.pop_n(g_bfs_pgen.len - s.pg_off); }
     if g_bfs_fgen.len > s.fg_off { g_bfs_fgen.pop_n(g_bfs_fgen.len - s.fg_off); }
     if g_bfs_lins.len > s.l_off { g_bfs_lins.pop_n(g_bfs_lins.len - s.l_off); }
+    if g_bfs_sums.len > s.s_off { g_bfs_sums.pop_n(g_bfs_sums.len - s.s_off); }
     if g_bfs_lest.len > s.le_off { g_bfs_lest.pop_n(g_bfs_lest.len - s.le_off); }
 }
 
@@ -2615,6 +2707,11 @@ fn bce_dist(l: BceBase, r: BceBase) -> i64 {
 
 fn bce_query(l: BceBase, r: BceBase, c: i64) -> bool {
     if bce_base_eq(l, r) { return 0 <= c; }
+    g_bce_query_count += 1;
+    if g_bce_query_count > BCE_MAX_QUERIES {
+        g_bce_budget_hit = true;
+        return false; // fail-closed: never assume unproved fact when budget exhausted
+    }
     // O(1) sufficient axiom fast-paths (exact subset of edges built by bce_dists_from)
     if l.kind == BK_ZERO {
         if r.kind == BK_LEN {
@@ -2865,6 +2962,65 @@ fn bce_lin_relate(l_in: BceLin) {
         g_bce_lin_bwd.pop_n(cnt);
     }
     bce_add_lin(l);
+}
+
+fn bce_base_lt(a: BceBase, b: BceBase) -> bool {
+    if a.kind != b.kind { return a.kind < b.kind; }
+    if a.id != b.id { return a.id < b.id; }
+    return a.gen < b.gen;
+}
+
+fn bce_add_sum(s: BceSum) {
+    if g_bf_sums.len >= BCE_MAXSUMS {
+        var drop: i64 = 0;
+        var i:    i64 = 0;
+        while i < g_bf_sums.len {
+            if !bce_mentioned(bce_tmp_b(g_bf_sums[i].tmp)) { drop = i; break; }
+            i += 1;
+        }
+        var k = drop;
+        while k + 1 < g_bf_sums.len {
+            g_bf_sums[k] = g_bf_sums[k + 1];
+            k += 1;
+        }
+        g_bf_sums[g_bf_sums.len - 1] = s;
+        return;
+    }
+    g_bf_sums.push(s);
+}
+
+fn bce_sum_pair_relate(u: BceBase, v: BceBase, p: BceBase, q: BceBase) {
+    if bce_base_eq(u, v) { return; }
+    let d1 = bce_dist(p, q);
+    if d1 != BCE_INF && d1 > -BCE_CCAP && d1 < BCE_CCAP { bce_add_fact_b(u, v, d1); }
+    let d2 = bce_dist(q, p);
+    if d2 != BCE_INF && d2 > -BCE_CCAP && d2 < BCE_CCAP { bce_add_fact_b(v, u, d2); }
+}
+
+fn bce_sum_relate(s: BceSum) {
+    let sb = bce_tmp_b(s.tmp);
+    var i: i64 = 0;
+    while i < g_bf_sums.len {
+        let e = g_bf_sums[i];
+        let eb = bce_tmp_b(e.tmp);
+        if !s.minus && !e.minus {
+            if bce_base_eq(s.a, e.a) { bce_sum_pair_relate(sb, eb, s.b, e.b); }
+            else if bce_base_eq(s.b, e.b) { bce_sum_pair_relate(sb, eb, s.a, e.a); }
+            else if bce_base_eq(s.a, e.b) { bce_sum_pair_relate(sb, eb, s.b, e.a); }
+            else if bce_base_eq(s.b, e.a) { bce_sum_pair_relate(sb, eb, s.a, e.b); }
+        } else if s.minus && e.minus {
+            if bce_base_eq(s.a, e.a) { bce_sum_pair_relate(sb, eb, e.b, s.b); }
+            else if bce_base_eq(s.b, e.b) { bce_sum_pair_relate(sb, eb, s.a, e.a); }
+        } else if !s.minus && e.minus {
+            if bce_base_eq(s.a, e.b) { bce_sum_pair_relate(sb, e.a, s.b, eb); }
+            else if bce_base_eq(s.b, e.b) { bce_sum_pair_relate(sb, e.a, s.a, eb); }
+        } else {
+            if bce_base_eq(s.b, e.a) { bce_sum_pair_relate(eb, s.a, e.b, sb); }
+            else if bce_base_eq(s.b, e.b) { bce_sum_pair_relate(eb, s.a, e.a, sb); }
+        }
+        i += 1;
+    }
+    bce_add_sum(s);
 }
 
 fn bce_quot_back(t: BceTerm) {
@@ -3185,10 +3341,24 @@ fn bce_track_field(dot_nid: u32) -> bool, u32, i32, u32 {
     let vid = g_tc_nsym[dn.a as i64];
     if vid == NO_ID || vid >= g_tc_vars.len { return false, NO_ID, -1, NO_ID; }
     let vd = g_tc_vars[vid as i64];
-    if (vd.flags & (VF_ISPARAM | VF_CAPTURED | VF_ISGLOBAL)) != 0 || bce_is_addrof(vid) {
+    if (vd.flags & (VF_CAPTURED | VF_ISGLOBAL)) != 0 || bce_is_addrof(vid) {
         return false, NO_ID, -1, NO_ID;
     }
-    if vd.type_id == NO_ID || g_ast_types[vd.type_id as i64].kind != TY_STRUCT {
+    var vt = vd.type_id;
+    if vt == NO_ID { return false, NO_ID, -1, NO_ID; }
+    if (vd.flags & VF_ISPARAM) != 0 {
+        if g_ast_types[vt as i64].kind == TY_REF {
+            if (g_ast_types[vt as i64].flags & TYF_CONST) == 0 { return false, NO_ID, -1, NO_ID; }
+            vt = g_ast_types[vt as i64].sub;
+        }
+        if vt == NO_ID || g_ast_types[vt as i64].kind != TY_STRUCT { return false, NO_ID, -1, NO_ID; }
+        let st_id = g_ast_types[vt as i64].sub;
+        if st_id == NO_ID || st_id >= g_ast_structs.len || g_ast_structs[st_id as i64].invs_len == 0 {
+            return false, NO_ID, -1, NO_ID;
+        }
+        return true, vid, g_tc_naux[dot_nid as i64] as i32, dt;
+    }
+    if g_ast_types[vt as i64].kind != TY_STRUCT {
         return false, NO_ID, -1, NO_ID;
     }
     return true, vid, g_tc_naux[dot_nid as i64] as i32, dt;
@@ -3890,6 +4060,8 @@ fn bce_record_shift(vid: u32, c: i64) {
     if cid < 0 { return; }
     let ci = cid as i64;
     let lo, hi = bce_int_range(g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
+    let old_ge0 = g_bce_cands[ci].ge0;
+    let old_len = g_bce_cands[ci].le_len;
     if c > 0 {
         let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, c));
         g_bce_cands[ci].wrapfree = g_bce_cands[ci].wrapfree && nowrap;
@@ -3912,6 +4084,11 @@ fn bce_record_shift(vid: u32, c: i64) {
         g_bce_cands[ci].ge0 = g_bce_cands[ci].ge0 && bce_query(bce_zero(), bce_var_base(vid), c);
         if !nowrap { g_bce_cands[ci].le_len = 0; }
     }
+    if g_bce_cands[ci].declseen && (g_bce_cands[ci].ge0 != old_ge0 || g_bce_cands[ci].le_len < old_len) {
+        g_bce_rec_dropped = true;
+        if !g_bce_cands[ci].ge0 { bce_vf_clear_bit(vid, BVF_GE0); }
+        if g_bce_cands[ci].le_len < old_len { bce_vf_clear_bit(vid, BVF_LELEN); }
+    }
 }
 
 var g_bce_tmp_le: BcePidOff[>..<] = [];
@@ -3921,7 +4098,8 @@ fn bce_record_set(vid: u32, t: BceTerm, isdecl: bool) {
     if cid < 0 { return; }
     let ci = cid as i64;
     let exact = bce_no_wrap(t, g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
-    if isdecl && !g_bce_cands[ci].declseen {
+    let was_decl = g_bce_cands[ci].declseen;
+    if isdecl && !was_decl && g_bce_rec_pass == 0 {
         let base = g_bce_tmp_le.len;
         let loff = g_bce_cands[ci].le_off;
         var k: u32 = 0;
@@ -3949,6 +4127,8 @@ fn bce_record_set(vid: u32, t: BceTerm, isdecl: bool) {
         g_bce_cands[ci].le_off = new_off;
         g_bce_cands[ci].le_len = nlen;
     }
+    let old_ge0 = g_bce_cands[ci].ge0;
+    let old_len = g_bce_cands[ci].le_len;
     if isdecl { g_bce_cands[ci].declseen = true; }
     g_bce_cands[ci].ge0 = g_bce_cands[ci].ge0 && exact && bce_query(bce_zero(), t.b, t.off);
     let loff2 = g_bce_cands[ci].le_off;
@@ -3963,6 +4143,25 @@ fn bce_record_set(vid: u32, t: BceTerm, isdecl: bool) {
         r += 1;
     }
     g_bce_cands[ci].le_len = w;
+    if was_decl && (g_bce_cands[ci].ge0 != old_ge0 || w < old_len) {
+        g_bce_rec_dropped = true;
+        if !g_bce_cands[ci].ge0 { bce_vf_clear_bit(vid, BVF_GE0); }
+        if w < old_len { bce_vf_clear_bit(vid, BVF_LELEN); }
+    } else if isdecl && !was_decl && !g_bce_seedglobals {
+        if g_bce_cands[ci].ge0 { let _ = bce_vf_set(vid, BVF_GE0); }
+        if w > 0 {
+            let vi = vid as i64;
+            let po_off = g_bce_lelen_pool.len as u32;
+            var pk: u32 = 0;
+            while pk < w {
+                g_bce_lelen_pool.push(g_bce_cand_le[(loff2 + pk) as i64]);
+                pk += 1;
+            }
+            g_bce_lelen_off[vi] = po_off;
+            g_bce_lelen_len[vi] = w;
+            let _ = bce_vf_set(vid, BVF_LELEN);
+        }
+    }
 }
 
 fn bce_record_set_dir(vid: u32, t: BceTerm) {
@@ -4051,6 +4250,17 @@ fn bce_shift_core(vid: u32, c: i64) {
         r += 1;
     }
     if g_bf_lins.len > w { g_bf_lins.pop_n(g_bf_lins.len - w); }
+    var sw: i64 = 0;
+    var sr: i64 = 0;
+    while sr < g_bf_sums.len {
+        let sm = g_bf_sums[sr];
+        if !bce_base_eq(sm.a, vb) && !bce_base_eq(sm.b, vb) {
+            g_bf_sums[sw] = sm;
+            sw += 1;
+        }
+        sr += 1;
+    }
+    if g_bf_sums.len > sw { g_bf_sums.pop_n(g_bf_sums.len - sw); }
 }
 
 fn bce_shift_write(vid: u32, c: i64) {
@@ -4570,6 +4780,21 @@ fn bce_meet_snaps(sa: BceFlowSnap, sb: BceFlowSnap, has_val: bool, val_phi: BceP
         }
         ia += 1;
     }
+    // Sum intersection
+    var sia: i64 = 0;
+    while sia < sa.s_len {
+        let sm = g_bfs_sums[sa.s_off + sia];
+        var sib: i64 = 0;
+        while sib < sb.s_len {
+            let sk = g_bfs_sums[sb.s_off + sib];
+            if sm.tmp == sk.tmp && sm.minus == sk.minus && bce_base_eq(sm.a, sk.a) && bce_base_eq(sm.b, sk.b) {
+                g_bf_sums.push(sm);
+                break;
+            }
+            sib += 1;
+        }
+        sia += 1;
+    }
     // Max generations (pgen via O(1) dense map, vgen/fgen sorted merge)
     bce_gens_max_into(g_bf_vgen, g_bfs_vgen[sa.vg_off..(sa.vg_off + sa.vg_len)],
                       g_bfs_vgen[sb.vg_off..(sb.vg_off + sb.vg_len)]);
@@ -4841,6 +5066,7 @@ fn bce_release_scratch() {
     g_bf_pgen.clear();
     g_bf_fgen.clear();
     g_bf_lins.clear();
+    g_bf_sums.clear();
     g_bf_lest.clear();
     g_bf_pgen_ep.clear();
     g_bf_pgen_pos.clear();
@@ -4849,6 +5075,7 @@ fn bce_release_scratch() {
     g_bfs_pgen.clear();
     g_bfs_fgen.clear();
     g_bfs_lins.clear();
+    g_bfs_sums.clear();
     g_bfs_lest.clear();
     g_bf_brk_stack.clear();
     g_bf_brk_facts.clear();

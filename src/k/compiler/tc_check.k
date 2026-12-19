@@ -6395,7 +6395,7 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
     }
 
     // Free builtins
-    if bi == B_ASSERT {
+    if bi == B_ASSERT || bi == B_PROVE || bi == B_REQUIRE || bi == B_ENSURE {
         let an = g_tc_arg_nodes[arg_base];
         let raw_av = g_tc_arg_vals[arg_base];
         let cv = tc_decay_ref(raw_av);
@@ -8356,6 +8356,16 @@ recursive fn tc_spec_signature(spec_id: u32, sp: TcFnSpec, f: AstFn, fr_idx: i64
             pi += 1;
         }
         tc_setup_spec_class_roots(spec_id);
+        let dec_clone = g_tc_specs[spec_id as i64].decreases;
+        if dec_clone != NO_ID {
+            let dv_raw = tc_check_expr(dec_clone, NO_ID);
+            if !tc_stopped() {
+                let dv = tc_decay_ref(dv_raw);
+                if g_ast_types[dv.type_id as i64].kind != TY_INT {
+                    tc_error_node(dec_clone, "decreases measure must have integer type");
+                }
+            }
+        }
     }
 
     // Final async stage shares its task join's return contract (src/typecheck_calls.h:4610-4617).
@@ -8518,6 +8528,260 @@ recursive fn tc_check_spec_tail(spec_id: u32, f: AstFn, body: u32, has_explicit_
     }
 }
 
+fn tc_mk_contract_call(c: AstContract, is_ens: bool) -> u32 {
+    let cal_id = ast_new_node(AstNode {
+        kind:    NK_IDENT,
+        fileidx: c.fileidx,
+        line:    c.line,
+        col:     c.col,
+        text:    ast_text_add(if is_ens { "__k_ensure" } else { "__k_require" }),
+    });
+    let expr_cp = comp_clone_node(c.expr);
+    let aoff = g_ast_node_ids.len as u32;
+    g_ast_node_ids.push(expr_cp);
+    let cidx = g_ast_calls.len as u32;
+    g_ast_calls.push(AstCallData { args_off: aoff, args_len: 1 });
+    return ast_new_node(AstNode {
+        kind:    NK_CALL,
+        fileidx: c.fileidx,
+        line:    c.line,
+        col:     c.col,
+        a:       cal_id,
+        b:       cidx,
+        text:    c.name,
+    });
+}
+
+fn tc_mk_result_wrap(fn_id: u32, expr: u32, is_ret: bool, ret_node: AstNode) -> u32 {
+    let f = g_ast_fns[fn_id as i64];
+    let sbase = g_tmp_nodes.len;
+    var tail: u32 = NO_ID;
+    if expr != NO_ID {
+        let res_sp = ast_text_add("result");
+        let noff = g_ast_spans.len as u32;
+        g_ast_spans.push(res_sp);
+        let ioff = g_ast_node_ids.len as u32;
+        g_ast_node_ids.push(expr);
+        let vd_idx = g_ast_vardecls.len as u32;
+        g_ast_vardecls.push(AstVarDeclData {
+            names_off: noff,
+            names_len: 1,
+            inits_off: ioff,
+            inits_len: 1,
+            type_id:   NO_ID,
+        });
+        g_tmp_nodes.push(ast_new_node(AstNode {
+            kind:    NK_VARDECL,
+            fileidx: ret_node.fileidx,
+            line:    ret_node.line,
+            col:     ret_node.col,
+            b:       vd_idx,
+        }));
+    }
+    var ci: u32 = 0;
+    while ci < f.contracts_len {
+        let c = g_ast_contracts[(f.contracts_off + ci) as i64];
+        if c.is_ensures {
+            g_tmp_nodes.push(tc_mk_contract_call(c, true));
+        }
+        ci += 1;
+    }
+    if is_ret {
+        if expr != NO_ID {
+            let res_id = ast_new_node(AstNode {
+                kind:    NK_IDENT,
+                fileidx: ret_node.fileidx,
+                line:    ret_node.line,
+                col:     ret_node.col,
+                text:    ast_text_add("result"),
+            });
+            let voff = g_ast_node_ids.len as u32;
+            g_ast_node_ids.push(res_id);
+            g_tmp_nodes.push(ast_new_node(AstNode {
+                kind:    NK_RETURN,
+                fileidx: ret_node.fileidx,
+                line:    ret_node.line,
+                col:     ret_node.col,
+                a:       voff,
+                b:       1,
+                text:    ret_node.text,
+                ns:      ret_node.ns,
+            }));
+        } else {
+            g_tmp_nodes.push(ast_new_node(ret_node));
+        }
+    } else if expr != NO_ID {
+        tail = ast_new_node(AstNode {
+            kind:    NK_IDENT,
+            fileidx: ret_node.fileidx,
+            line:    ret_node.line,
+            col:     ret_node.col,
+            text:    ast_text_add("result"),
+        });
+    }
+    let soff, slen = ast_commit_nodes(sbase);
+    return ast_new_node(AstNode {
+        kind:    NK_BLOCK,
+        fileidx: ret_node.fileidx,
+        line:    ret_node.line,
+        col:     ret_node.col,
+        a:       soff,
+        b:       slen,
+        c:       tail,
+    });
+}
+
+recursive fn tc_rewrite_ensures_returns(nid: u32, fn_id: u32, single_ret: bool) -> u32 {
+    if nid == NO_ID { return NO_ID; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_FNDECL || k == NK_FUNVAL || k == NK_DEFER { return nid; }
+    if k == NK_RETURN {
+        if n.text.len > 0 { return nid; }
+        if single_ret && n.b == 1 {
+            let v0 = tc_rewrite_ensures_returns(g_ast_node_ids[n.a as i64], fn_id, single_ret);
+            return tc_mk_result_wrap(fn_id, v0, true, n);
+        }
+        if n.b == 0 {
+            return tc_mk_result_wrap(fn_id, NO_ID, true, n);
+        }
+        var i: u32 = 0;
+        while i < n.b {
+            let idx = (n.a + i) as i64;
+            g_ast_node_ids[idx] = tc_rewrite_ensures_returns(g_ast_node_ids[idx], fn_id, single_ret);
+            i += 1;
+        }
+        return tc_mk_result_wrap(fn_id, NO_ID, true, g_ast_nodes[nid as i64]);
+    }
+    if k == NK_BLOCK {
+        var i: u32 = 0;
+        while i < n.b {
+            let idx = (n.a + i) as i64;
+            g_ast_node_ids[idx] = tc_rewrite_ensures_returns(g_ast_node_ids[idx], fn_id, single_ret);
+            i += 1;
+        }
+        if n.c != NO_ID {
+            let nc = tc_rewrite_ensures_returns(n.c, fn_id, single_ret);
+            g_ast_nodes[nid as i64].c = nc;
+        }
+        return nid;
+    }
+    if k == NK_IFEXPR {
+        let na = tc_rewrite_ensures_returns(n.a, fn_id, single_ret);
+        let nb = tc_rewrite_ensures_returns(n.b, fn_id, single_ret);
+        let nc = tc_rewrite_ensures_returns(n.c, fn_id, single_ret);
+        g_ast_nodes[nid as i64].a = na;
+        g_ast_nodes[nid as i64].b = nb;
+        g_ast_nodes[nid as i64].c = nc;
+        return nid;
+    }
+    if k == NK_MATCHEXPR {
+        let na = tc_rewrite_ensures_returns(n.a, fn_id, single_ret);
+        g_ast_nodes[nid as i64].a = na;
+        var i: u32 = 0;
+        while i < n.c {
+            let aidx = (n.b + i) as i64;
+            let nb = tc_rewrite_ensures_returns(g_ast_arms[aidx].body, fn_id, single_ret);
+            g_ast_arms[aidx].body = nb;
+            i += 1;
+        }
+        return nid;
+    }
+    if k == NK_EARLYBLOCK || k == NK_LOOPEXPR || k == NK_INLINEBLOCK {
+        let na = tc_rewrite_ensures_returns(n.a, fn_id, single_ret);
+        g_ast_nodes[nid as i64].a = na;
+        return nid;
+    }
+    if k == NK_WHILE || k == NK_ASSIGN {
+        let na = tc_rewrite_ensures_returns(n.a, fn_id, single_ret);
+        let nb = tc_rewrite_ensures_returns(n.b, fn_id, single_ret);
+        g_ast_nodes[nid as i64].a = na;
+        g_ast_nodes[nid as i64].b = nb;
+        return nid;
+    }
+    if k == NK_FORLOOP {
+        let fi = n.b as i64;
+        let nit = tc_rewrite_ensures_returns(g_ast_fors[fi].iter, fn_id, single_ret);
+        let nbd = tc_rewrite_ensures_returns(g_ast_fors[fi].body, fn_id, single_ret);
+        g_ast_fors[fi].iter = nit;
+        g_ast_fors[fi].body = nbd;
+        return nid;
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var i: u32 = 0;
+        while i < vd.inits_len {
+            let idx = (vd.inits_off + i) as i64;
+            g_ast_node_ids[idx] = tc_rewrite_ensures_returns(g_ast_node_ids[idx], fn_id, single_ret);
+            i += 1;
+        }
+        return nid;
+    }
+    return nid;
+}
+
+fn tc_lower_fn_contracts(fn_id: u32, body: u32) -> u32 {
+    let f = g_ast_fns[fn_id as i64];
+    if f.contracts_len == 0 || body == NO_ID || g_ast_nodes[body as i64].kind != NK_BLOCK {
+        return body;
+    }
+    var has_req = false;
+    var has_ens = false;
+    var ci: u32 = 0;
+    while ci < f.contracts_len {
+        if g_ast_contracts[(f.contracts_off + ci) as i64].is_ensures { has_ens = true; }
+        else { has_req = true; }
+        ci += 1;
+    }
+    if has_ens {
+        let single_ret = f.rets_len == 1;
+        let _ = tc_rewrite_ensures_returns(body, fn_id, single_ret);
+        let bn_t = g_ast_nodes[body as i64];
+        if bn_t.c != NO_ID {
+            let tail_n = g_ast_nodes[bn_t.c as i64];
+            if single_ret {
+                let wrapped = tc_mk_result_wrap(fn_id, bn_t.c, false, tail_n);
+                g_ast_nodes[body as i64].c = wrapped;
+            }
+        }
+    }
+    let bn = g_ast_nodes[body as i64];
+    let need_end_ens = has_ens && bn.c == NO_ID && f.rets_len == 0 &&
+                       (bn.b == 0 || g_ast_nodes[g_ast_node_ids[(bn.a + bn.b - 1) as i64] as i64].kind != NK_RETURN);
+    if has_req || need_end_ens {
+        let sbase = g_tmp_nodes.len;
+        if has_req {
+            var ri: u32 = 0;
+            while ri < f.contracts_len {
+                let c = g_ast_contracts[(f.contracts_off + ri) as i64];
+                if !c.is_ensures {
+                    g_tmp_nodes.push(tc_mk_contract_call(c, false));
+                }
+                ri += 1;
+            }
+        }
+        var si: u32 = 0;
+        while si < bn.b {
+            g_tmp_nodes.push(g_ast_node_ids[(bn.a + si) as i64]);
+            si += 1;
+        }
+        if need_end_ens {
+            var ei: u32 = 0;
+            while ei < f.contracts_len {
+                let c = g_ast_contracts[(f.contracts_off + ei) as i64];
+                if c.is_ensures {
+                    g_tmp_nodes.push(tc_mk_contract_call(c, true));
+                }
+                ei += 1;
+            }
+        }
+        let soff, slen = ast_commit_nodes(sbase);
+        g_ast_nodes[body as i64].a = soff;
+        g_ast_nodes[body as i64].b = slen;
+    }
+    return body;
+}
+
 recursive fn tc_check_spec_body_once(spec_id: u32, call_arg_base: i64, call_arg_len: i64, call_nid: u32) {
     let sp_ca_mark = g_tc_cast_alts.len;
     defer { if g_tc_cast_alts.len > sp_ca_mark { g_tc_cast_alts.pop_n(g_tc_cast_alts.len - sp_ca_mark); } }
@@ -8551,10 +8815,13 @@ recursive fn tc_check_spec_body_once(spec_id: u32, call_arg_base: i64, call_arg_
     // Clone body for this specialization (preserving shared types)
     let saved_clone = g_clone_active;
     g_clone_active = false;
-    let body = comp_clone_node(f.body);
+    var body = comp_clone_node(f.body);
+    if f.contracts_len > 0 { body = tc_lower_fn_contracts(sp.fn_id, body); }
+    let dec_clone = if f.decreases != NO_ID { comp_clone_node(f.decreases) } else { NO_ID };
     g_clone_active = saved_clone;
     tc_ensure_node_tables();
     g_tc_specs[spec_id as i64].body = body;
+    g_tc_specs[spec_id as i64].decreases = dec_clone;
     g_tc_specs[spec_id as i64].env_read_head = NO_ID;
     g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_INPROGRESS;
 
@@ -11585,7 +11852,8 @@ fn tc_call_arg_mode(fname: AstSpan, fns_ns: AstSpan, has_recv: bool, pos: i64) -
     let fnm = ast_str(fname);
     let bi = comp_lookup_builtin(fnm);
     if bi != B_NONE {
-        if bi == B_PRINT || bi == B_STR || bi == B_FORMAT || bi == B_ASSERT ||
+        if bi == B_PRINT || bi == B_STR || bi == B_FORMAT || bi == B_ASSERT || bi == B_PROVE ||
+           bi == B_REQUIRE || bi == B_ENSURE ||
            bi == B_ABORT || bi == B_EXIT || bi == B_QLIMIT || bi == B_PUSH ||
            bi == B_POP_N || bi == B_RESIZE || bi == B_ALLOC_SLICE ||
            bi == B_CHECK_LENGTH || bi == B_APPEND {
@@ -18115,6 +18383,17 @@ recursive fn tc_check_while(nid: u32) {
         tc_collect_cond_narrows(n.a, true);
         tc_apply_narrows(nbase_t);
         tc_pop_narrows(nbase_t);
+        if n.c != NO_ID {
+            let dv_raw = tc_check_expr(n.c, NO_ID);
+            if tc_stopped() { tc_pop_scope(); let _ = g_tc_loop_passes.pop(); return; }
+            let dv = tc_decay_ref(dv_raw);
+            if g_ast_types[dv.type_id as i64].kind != TY_INT {
+                tc_pop_scope();
+                let _ = g_tc_loop_passes.pop();
+                tc_error_node(n.c, "while decreases measure must have integer type");
+                return;
+            }
+        }
         let saved_wse = g_tc_stmt_expr;
         g_tc_stmt_expr = n.b;
         let _ = tc_check_block(n.b, NO_ID, true);

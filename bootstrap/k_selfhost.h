@@ -153,6 +153,7 @@ struct CgOptions_g {
     uint8_t debuglines_g;
     int64_t pointer_bytes_g;
     uint8_t split_code_g;
+    uint8_t norestrict_g;
 };
 
 typedef struct CgStr_g CgStr_g;
@@ -170,6 +171,7 @@ struct AstMark_g {
     int64_t types_g;
     int64_t nodes_g;
     int64_t fns_g;
+    int64_t contracts_g;
     int64_t structs_g;
     int64_t enums_g;
     int64_t aliases_g;
@@ -591,6 +593,7 @@ struct TcFnSpec_g {
     uint32_t next_spec_g;
     uint32_t lex_parent_g;
     uint32_t body_g;
+    uint32_t decreases_g;
     uint32_t argtypes_off_g;
     uint32_t argtypes_len_g;
     uint32_t bindings_off_g;
@@ -668,6 +671,9 @@ struct AstFn_g {
     uint32_t async_rets_len_g;
     uint32_t decos_off_g;
     uint32_t decos_len_g;
+    uint32_t contracts_off_g;
+    uint32_t contracts_len_g;
+    uint32_t decreases_g;
     uint32_t body_g;
     uint32_t closure_body_g;
     uint32_t async_body_g;
@@ -757,6 +763,8 @@ struct BceFlowSnap_g {
     int64_t fg_len_g;
     int64_t l_off_g;
     int64_t l_len_g;
+    int64_t s_off_g;
+    int64_t s_len_g;
     int64_t le_off_g;
     int64_t le_len_g;
 };
@@ -805,6 +813,14 @@ struct BceIval_g {
     int64_t hi_g;
 };
 
+typedef struct BceSum_g BceSum_g;
+struct BceSum_g {
+    int32_t tmp_g;
+    BceBase_g a_g;
+    BceBase_g b_g;
+    uint8_t minus_g;
+};
+
 typedef struct BceLin_g BceLin_g;
 struct BceLin_g {
     int32_t tmp_g;
@@ -847,6 +863,32 @@ struct BceChain_g {
     uint32_t root_g;
     uint8_t anycross_g;
     uint8_t rootonlycross_g;
+};
+
+typedef struct AstContract_g AstContract_g;
+struct AstContract_g {
+    uint8_t is_ensures_g;
+    AstSpan_g name_g;
+    uint32_t expr_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+};
+
+typedef struct VsmtCtx_g VsmtCtx_g;
+struct VsmtCtx_g {
+    r_u32 fn_id_g;
+    r_u32 sp_id_g;
+    r_b in_spec_g;
+    r_b has_ovf_g;
+    r_b ok_g;
+    r_i64 path_o_g;
+    r_i64 path_l_g;
+    k_rref fail_why_g;
+    k_rref binds_g;
+    k_rref snap_stack_g;
+    k_rref tmp_buf_g;
+    k_rref ovf_buf_g;
 };
 
 typedef a32_u8 *r_a32_u8 K_ALIGN1;
@@ -970,6 +1012,15 @@ typedef struct CgViewScopeMark_g CgViewScopeMark_g;
 struct CgViewScopeMark_g {
     int64_t refs_mark_g;
     int64_t fields_mark_g;
+};
+
+typedef struct BceLoopHoist_g BceLoopHoist_g;
+struct BceLoopHoist_g {
+    uint32_t loop_nid_g;
+    uint32_t href_off_g;
+    uint32_t href_len_g;
+    uint32_t hfld_off_g;
+    uint32_t hfld_len_g;
 };
 
 typedef struct CgOpenedLoop_g CgOpenedLoop_g;
@@ -1489,6 +1540,11 @@ struct CliConfig_g {
     int64_t progargs_l_g;
     int64_t ext_opts_o_g;
     int64_t ext_opts_l_g;
+    int64_t claims_only_o_g;
+    int64_t claims_only_l_g;
+    int64_t verify_solver_o_g;
+    int64_t verify_solver_l_g;
+    int64_t verify_timeout_ms_g;
     uint8_t dump_g;
     uint8_t dumpdocs_g;
     uint8_t tokens_g;
@@ -1502,8 +1558,15 @@ struct CliConfig_g {
     uint8_t bcelines_g;
     uint8_t norfcheck_g;
     uint8_t noelide_g;
+    uint8_t norestrict_g;
     uint8_t stacks_g;
     uint8_t stats_g;
+    uint8_t claims_mode_g;
+    uint8_t claims_json_g;
+    uint8_t claims_fail_ffi_g;
+    uint8_t verify_mode_g;
+    uint8_t mc_fb_report_g;
+    uint8_t mc_fb_json_g;
     uint8_t jit_g;
     uint8_t standalone_g;
     uint8_t shared_g;
@@ -1631,6 +1694,7 @@ struct ParseState_g {
     uint32_t top_root_blk_g;
     uint32_t pendingdot_g;
     int64_t using_anon_seq_g;
+    uint32_t default_fn_flags_g;
     AstSpan_g filens_g;
     AstSpan_g curns_g;
     uint8_t failed_g;
@@ -1705,6 +1769,8 @@ struct AstStruct_g {
     uint32_t generics_len_g;
     uint32_t fields_off_g;
     uint32_t fields_len_g;
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
     uint32_t decos_off_g;
     uint32_t decos_len_g;
 };
@@ -2641,6 +2707,15 @@ struct BceIntNode_g {
     int32_t next_g;
 };
 
+typedef struct BceKeptCheck_g BceKeptCheck_g;
+struct BceKeptCheck_g {
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    AstSpan_g why_g;
+    AstSpan_g msg_g;
+};
+
 typedef struct BcePlace_g BcePlace_g;
 struct BcePlace_g {
     uint32_t rootv_g;
@@ -2658,6 +2733,22 @@ struct BcePlace_g {
     uint32_t arr_cls_g;
     int32_t next_root_g;
     int32_t next_ult_g;
+};
+
+typedef struct BceLoopDec_g BceLoopDec_g;
+struct BceLoopDec_g {
+    uint32_t expr_g;
+    BceBase_g m0_g;
+    uint8_t ok_g;
+    uint8_t failed_g;
+    uint8_t auto_lt_g;
+    uint32_t auto_a_g;
+    uint32_t auto_b_g;
+    BceBase_g a0_g;
+    BceBase_g b0_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
 };
 
 typedef struct BceFieldInv_g BceFieldInv_g;
@@ -2678,6 +2769,8 @@ struct BceFact_g {
 typedef struct { BceFact_g *data; int64_t len; } sl_BceFact_g;
 
 typedef struct { BceLin_g *data; int64_t len; } sl_BceLin_g;
+
+typedef struct { BceSum_g *data; int64_t len; } sl_BceSum_g;
 
 typedef a1024_u32 *r_a1024_u32 K_ALIGN1;
 typedef a1024_BceBase_g *r_a1024_BceBase_g K_ALIGN1;
@@ -2711,21 +2804,24 @@ struct BceDerivedUndo_g {
     BceTerm_g term_g;
 };
 
+typedef struct BceClaimCheck_g BceClaimCheck_g;
+struct BceClaimCheck_g {
+    uint32_t spec_id_g;
+    uint32_t fn_id_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint8_t kind_g;
+    uint8_t proven_g;
+    AstSpan_g why_g;
+};
+
 typedef struct BceLineRec_g BceLineRec_g;
 struct BceLineRec_g {
     int32_t fileidx_g;
     uint32_t line_g;
     int32_t elided_g;
     int32_t kept_g;
-};
-
-typedef struct BceKeptCheck_g BceKeptCheck_g;
-struct BceKeptCheck_g {
-    int32_t fileidx_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    AstSpan_g why_g;
-    AstSpan_g msg_g;
 };
 
 typedef struct BceCand_g BceCand_g;
@@ -2761,13 +2857,31 @@ struct BceHoistField_g {
     uint32_t path_len_g;
 };
 
-typedef struct BceLoopHoist_g BceLoopHoist_g;
-struct BceLoopHoist_g {
-    uint32_t loop_nid_g;
-    uint32_t href_off_g;
-    uint32_t href_len_g;
-    uint32_t hfld_off_g;
-    uint32_t hfld_len_g;
+typedef struct VsmtClauseRes_g VsmtClauseRes_g;
+struct VsmtClauseRes_g {
+    int64_t name_o_g;
+    int64_t name_l_g;
+    int64_t expr_o_g;
+    int64_t expr_l_g;
+    int64_t detail_o_g;
+    int64_t detail_l_g;
+    uint32_t line_g;
+    uint8_t status_g;
+};
+
+typedef struct VsmtBind_g VsmtBind_g;
+struct VsmtBind_g {
+    uint32_t vid_g;
+    int64_t off_g;
+    int64_t len_g;
+};
+
+typedef struct McFallbackRec_g McFallbackRec_g;
+struct McFallbackRec_g {
+    uint32_t spec_id_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    AstSpan_g reason_g;
 };
 
 typedef struct McImportSpan_g McImportSpan_g;
@@ -3497,6 +3611,9 @@ struct LspCodeLens_g {
     LspStr_g qname_g;
     uint8_t is_main_g;
     uint8_t is_gen_g;
+    uint8_t is_checkfree_g;
+    uint8_t is_abortfree_g;
+    uint8_t is_pure_g;
     uint32_t lines_off_g;
     uint32_t lines_len_g;
 };

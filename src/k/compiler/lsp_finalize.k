@@ -1175,7 +1175,10 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
         if p.fileidx != fidx { di += 1; continue; }
         let is_gen = tc_fn_is_generic(dn.a);
         let is_main = ast_span_eq_str(sf.qname, "main") || (sf.flags & FNF_ASYNC_MAIN) != 0;
-        if is_gen || is_main {
+        let is_af = (sf.flags & FNF_ABORTFREE) != 0 && (sf.flags & FNF_INHERIT_AF) == 0;
+        let is_cf = (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0;
+        let is_pure = (sf.flags & FNF_PURE) != 0;
+        if is_gen || is_main || is_af || is_cf || is_pure {
             let loff = g_ls_cl_lines.len as u32;
             if is_gen {
                 var lines: LspStr[>..] = [];
@@ -1185,13 +1188,16 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
             }
             let llen = (g_ls_cl_lines.len as u32) - loff;
             g_ls_clenses.push(LspCodeLens {
-                start:     p.start,
-                len:       p.len,
-                qname:     lsp_str_add(ast_str(sf.qname)),
-                is_main:   is_main,
-                is_gen:    is_gen,
-                lines_off: loff,
-                lines_len: llen,
+                start:        p.start,
+                len:          p.len,
+                qname:        lsp_str_add(ast_str(sf.qname)),
+                is_main:      is_main,
+                is_gen:       is_gen,
+                is_checkfree: is_cf,
+                is_abortfree: is_af,
+                is_pure:      is_pure,
+                lines_off:    loff,
+                lines_len:    llen,
             });
         }
         di += 1;

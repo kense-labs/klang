@@ -735,7 +735,7 @@ recursive fn cg_gen_loc_now(nid: u32) -> CgLoc {
     return lv;
 }
 
-recursive fn cg_add_view(vid: u32) -> bool {
+recursive fn cg_add_view(vid: u32, restrict_ptr: bool = false) -> bool {
     cg_ensure_var_tables();
     if g_cg_view_ep[vid as i64] == g_cg_fn_ep { return false; }
     let t = g_tc_vars[vid as i64].type_id;
@@ -754,7 +754,7 @@ recursive fn cg_add_view(vid: u32) -> bool {
     if cg_is_resz(s) {
         nb = cg_t();
         cg_b_ind();
-        cg_b_s("uint8_t *");
+        cg_b_s(if restrict_ptr { "uint8_t *__restrict " } else { "uint8_t *" });
         cg_b_str(nb);
         cg_b_s(" = ");
         cg_b_str(v.elems);
@@ -6031,7 +6031,13 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
         }
         return;
     }
-    if bi == B_ASSERT {
+    if bi == B_PROVE || bi == B_ENSURE {
+        return; // Compile-time only BCE check; zero runtime code.
+    }
+    if bi == B_REQUIRE && call_nid < g_bce_nobc.len && g_bce_nobc[call_nid as i64] != 0 {
+        return; // Statically proved precondition; zero runtime code.
+    }
+    if bi == B_ASSERT || bi == B_REQUIRE {
         let a0 = g_cg_b_u32[ab];
         if cg_branch_chain(a0) {
             let ok = cg_lbl();
@@ -11418,6 +11424,98 @@ fn cg_name_scope_end(mark: i64) {
     }
 }
 
+recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_IDENT { return g_tc_nsym[nid as i64] == target_vid; }
+    if k == NK_BLOCK {
+        var i: u32 = 0;
+        while i < n.b {
+            if cg_loop_mentions_var(g_ast_node_ids[(n.a + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return cg_loop_mentions_var(n.c, target_vid);
+    }
+    if k == NK_IFEXPR || k == NK_SLICEEXPR {
+        return cg_loop_mentions_var(n.a, target_vid) ||
+               cg_loop_mentions_var(n.b, target_vid) ||
+               cg_loop_mentions_var(n.c, target_vid);
+    }
+    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
+        return cg_loop_mentions_var(n.a, target_vid) || cg_loop_mentions_var(n.b, target_vid);
+    }
+    if k == NK_INLINEBLOCK { return cg_loop_mentions_var(n.c, target_vid); }
+    if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY ||
+       k == NK_DOT || k == NK_ASCAST || k == NK_INCDEC || k == NK_BREAK {
+        return cg_loop_mentions_var(n.a, target_vid);
+    }
+    if k == NK_FORLOOP {
+        let fd = g_ast_fors[n.b as i64];
+        return cg_loop_mentions_var(fd.iter, target_vid) || cg_loop_mentions_var(fd.body, target_vid);
+    }
+    if k == NK_MATCHEXPR {
+        if cg_loop_mentions_var(n.a, target_vid) { return true; }
+        var i: u32 = 0;
+        while i < n.c {
+            if cg_loop_mentions_var(g_ast_arms[(n.b + i) as i64].body, target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var i: u32 = 0;
+        while i < vd.inits_len {
+            if cg_loop_mentions_var(g_ast_node_ids[(vd.inits_off + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if k == NK_CALL {
+        if cg_loop_mentions_var(n.a, target_vid) { return true; }
+        let cd = g_ast_calls[n.b as i64];
+        var i: u32 = 0;
+        while i < cd.args_len {
+            if cg_loop_mentions_var(g_ast_node_ids[(cd.args_off + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if k == NK_RETURN {
+        var i: u32 = 0;
+        while i < n.b {
+            if cg_loop_mentions_var(g_ast_node_ids[(n.a + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    return false;
+}
+
+fn cg_view_can_restrict(loop_nid: u32, lh: BceLoopHoist, ri: u32) -> bool {
+    if g_cg_opts.norestrict { return false; }
+    let vid = g_bce_hoist_refs[(lh.href_off + ri) as i64];
+    if vid >= g_cg_refalias_ep.len { return false; }
+    if g_cg_refalias_ep[vid as i64] != g_cg_fn_ep { return false; }
+    let r = g_cg_refalias[vid as i64];
+    if r == NO_ID || g_cg_aliaspath[vid as i64] != NO_ID { return false; }
+    let rvd = g_tc_vars[r as i64];
+    if rvd.owner_spec != g_cg_curspec || rvd.global_idx >= 0 { return false; }
+    // Ensure no other hoisted ref in this loop aliases the same local root or has an unknown root.
+    var rj: u32 = 0;
+    while rj < lh.href_len {
+        if rj != ri {
+            let v2 = g_bce_hoist_refs[(lh.href_off + rj) as i64];
+            if v2 >= g_cg_refalias_ep.len || g_cg_refalias_ep[v2 as i64] != g_cg_fn_ep { return false; }
+            let r2 = g_cg_refalias[v2 as i64];
+            if r2 == NO_ID || r2 == r { return false; }
+        }
+        rj += 1;
+    }
+    return !cg_loop_mentions_var(loop_nid, r);
+}
+
 recursive fn cg_view_scope_enter(loop_nid: u32) -> CgViewScopeMark {
     let m = CgViewScopeMark { refs_mark: g_cg_vs_refs.len, fields_mark: g_cg_vs_fields.len };
     var i: i64 = 0;
@@ -11427,7 +11525,8 @@ recursive fn cg_view_scope_enter(loop_nid: u32) -> CgViewScopeMark {
             var ri: u32 = 0;
             while ri < lh.href_len {
                 let vid = g_bce_hoist_refs[(lh.href_off + ri) as i64];
-                if cg_add_view(vid) { g_cg_vs_refs.push(vid); }
+                let use_r = cg_view_can_restrict(loop_nid, lh, ri);
+                if cg_add_view(vid, use_r) { g_cg_vs_refs.push(vid); }
                 ri += 1;
             }
             var fi: u32 = 0;

@@ -1816,10 +1816,10 @@ recursive fn opt_cp_node(nid: u32) -> u32 {
     } else if k == NK_UNARY || k == NK_ASCAST || k == NK_EARLYBLOCK || k == NK_LOOPEXPR ||
               k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC || k == NK_DOT {
         nn.a = opt_cp_node(n.a);
-    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
+    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
         nn.a = opt_cp_node(n.a);
         nn.b = opt_cp_node(n.b);
-    } else if k == NK_SLICEEXPR || k == NK_IFEXPR {
+    } else if k == NK_SLICEEXPR || k == NK_IFEXPR || k == NK_WHILE {
         nn.a = opt_cp_node(n.a);
         nn.b = opt_cp_node(n.b);
         nn.c = opt_cp_node(n.c);
@@ -5200,6 +5200,8 @@ fn opt_tail_recurse(sp_id: u32) {
     if g_opt_nc == 0 { return; }
     let sp = g_tc_specs[sp_id as i64];
     if sp.rets_len != 1 || sp.body == NO_ID { return; }
+    let fn_d = g_ast_fns[sp.fn_id as i64];
+    if sp.decreases != NO_ID || (fn_d.flags & (FNF_TOTAL | FNF_INHERIT_TOT)) != 0 || fn_d.contracts_len > 0 { return; }
     let rt = g_tc_type_ids[sp.rets_off as i64];
     let rtt = g_ast_types[rt as i64];
     if rtt.kind != TY_INT || rtt.storage == IS_VARINT { return; }
@@ -5940,10 +5942,10 @@ recursive fn opt_materialize_node(nid: u32) -> u32 {
     if k == NK_UNARY || k == NK_ASCAST || k == NK_EARLYBLOCK || k == NK_LOOPEXPR ||
        k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC || k == NK_DOT {
         if n.a != NO_ID { g_ast_nodes[nid as i64].a = opt_materialize_node(n.a); }
-    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
+    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
         if n.a != NO_ID { g_ast_nodes[nid as i64].a = opt_materialize_node(n.a); }
         if n.b != NO_ID { g_ast_nodes[nid as i64].b = opt_materialize_node(n.b); }
-    } else if k == NK_SLICEEXPR || k == NK_IFEXPR {
+    } else if k == NK_SLICEEXPR || k == NK_IFEXPR || k == NK_WHILE {
         if n.a != NO_ID { g_ast_nodes[nid as i64].a = opt_materialize_node(n.a); }
         if n.b != NO_ID { g_ast_nodes[nid as i64].b = opt_materialize_node(n.b); }
         if n.c != NO_ID { g_ast_nodes[nid as i64].c = opt_materialize_node(n.c); }
