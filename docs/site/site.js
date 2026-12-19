@@ -98,6 +98,7 @@
     });
 
     if (window.__kRefreshLocaleViews) window.__kRefreshLocaleViews();
+    try { window.dispatchEvent(new CustomEvent("klang:locale-change", { detail: { lang: lang } })); } catch (e) {}
     requestAnimationFrame(function () { syncAllPillBars(false); });
   }
 

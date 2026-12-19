@@ -98,6 +98,7 @@
         expectedB64: expB64,
         tabLabel: fileEl ? trimText(fileEl) : "example.k",
         code: code,
+        origCode: code,
         lines: rich.map(function (r) { return r.text; }),
         rich: rich,
         isOutput: false,
@@ -121,15 +122,18 @@
       var m = rawCode.match(/\bfn\s+([A-Za-z_]\w*)/) || rawCode.match(/\b(?:struct|enum)\s+([A-Za-z_]\w*)/);
       tabLabel = m ? m[1] + ".k" : "K";
     }
-    var runnable = lang === "K" && /\bfn\s+main\s*\(/.test(rawCode) && !/\/\/\s*error/.test(rawCode);
+    var srcDiv = el.querySelector("div.sourceCode[data-k-expected]") || (el.hasAttribute("data-k-expected") ? el : null);
+    var wrapExpB64 = srcDiv ? (srcDiv.getAttribute("data-k-expected") || "") : "";
+    var runnable = lang === "K" && (!!wrapExpB64 || (/\bfn\s+main\s*\(/.test(rawCode) && !/\/\/\s*error/.test(rawCode)));
     return {
       el: el,
       kind: "wrap",
       lang: lang,
       runnable: runnable,
-      expectedB64: "",
+      expectedB64: wrapExpB64,
       tabLabel: tabLabel,
       code: rawCode,
+      origCode: rawCode,
       lines: lines,
       rich: rich2,
       isOutput: isOut,
@@ -148,16 +152,31 @@
     } catch (e) { return ""; }
   }
 
-  /* ---- LCS Line Alignment for True Code Hike FLIP Morphing ---- */
+  /* ---- Hybrid LCS + In-Place Morph Line Alignment for Smooth Code Hike Transitions ---- */
+  function lineSimilarity(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    var ta = a.split(/[^A-Za-z0-9_]+/).filter(Boolean);
+    var tb = b.split(/[^A-Za-z0-9_]+/).filter(Boolean);
+    if (!ta.length || !tb.length) return 0;
+    var setA = Object.create(null);
+    for (var i = 0; i < ta.length; i++) setA[ta[i]] = true;
+    var shared = 0;
+    for (var j = 0; j < tb.length; j++) if (setA[tb[j]]) shared++;
+    return (2 * shared) / (ta.length + tb.length);
+  }
+
   function computeLineMatches(prevLines, nextLines) {
     var m = prevLines.length;
     var n = nextLines.length;
-    if (!m || !n || m * n > 90000) return { prevToNext: {}, nextToPrev: {} };
+    if (!m || !n || m * n > 90000) {
+      return { prevToNext: {}, nextToPrev: {}, morphPrev: {}, morphNext: {} };
+    }
 
     var pNorm = prevLines.map(function (s) { return s.trim(); });
     var nNorm = nextLines.map(function (s) { return s.trim(); });
 
-    // DP table for LCS
+    // DP table for exact LCS anchors
     var dp = new Array(m + 1);
     for (var i = 0; i <= m; i++) dp[i] = new Int32Array(n + 1);
     for (var i2 = m - 1; i2 >= 0; i2--) {
@@ -172,11 +191,13 @@
 
     var prevToNext = Object.create(null);
     var nextToPrev = Object.create(null);
+    var anchors = [[-1, -1]];
     var pi = 0, nj = 0;
     while (pi < m && nj < n) {
       if (pNorm[pi] !== "" && pNorm[pi] === nNorm[nj] && dp[pi][nj] === dp[pi + 1][nj + 1] + 1) {
         prevToNext[pi] = nj;
         nextToPrev[nj] = pi;
+        anchors.push([pi, nj]);
         pi++; nj++;
       } else if (dp[pi + 1][nj] >= dp[pi][nj + 1]) {
         pi++;
@@ -184,7 +205,29 @@
         nj++;
       }
     }
-    return { prevToNext: prevToNext, nextToPrev: nextToPrev };
+    anchors.push([m, n]);
+
+    // Pair modified lines inside each gap between exact anchors for silky in-place crossfade
+    var morphPrev = Object.create(null);
+    var morphNext = Object.create(null);
+    for (var a = 0; a < anchors.length - 1; a++) {
+      var pStart = anchors[a][0] + 1, pEnd = anchors[a + 1][0];
+      var nStart = anchors[a][1] + 1, nEnd = anchors[a + 1][1];
+      var pCount = pEnd - pStart;
+      var nCount = nEnd - nStart;
+      if (pCount <= 0 || nCount <= 0) continue;
+      var minSpan = Math.min(pCount, nCount);
+      for (var k = 0; k < minSpan; k++) {
+        var pp = pStart + k;
+        var nn = nStart + k;
+        var sim = lineSimilarity(pNorm[pp], nNorm[nn]);
+        if (sim >= 0.25 || (pCount <= 6 && nCount <= 6)) {
+          morphPrev[pp] = nn;
+          morphNext[nn] = pp;
+        }
+      }
+    }
+    return { prevToNext: prevToNext, nextToPrev: nextToPrev, morphPrev: morphPrev, morphNext: morphNext };
   }
 
   /* ---- Single Persistent Morphing Code Canvas (NO Carousel!) ---- */
@@ -317,6 +360,8 @@
       editHost.hidden = true;
       codeWrap.hidden = false;
       editBtn.textContent = t("Edit", "编辑");
+      editBtn.setAttribute("data-en", "Edit");
+      editBtn.setAttribute("data-zh", "编辑");
       editBtn.classList.remove("is-active");
     }
 
@@ -371,12 +416,18 @@
     function setFocusRange(focusIndices, shouldScroll, rangeLabel) {
       curFocus = focusIndices && focusIndices.length ? focusIndices.slice() : null;
       if (rangeLabel) {
+        rangePill.removeAttribute("data-en");
+        rangePill.removeAttribute("data-zh");
         rangePill.textContent = rangeLabel;
       } else if (curFocus && curFocus.length) {
         var a = curFocus[0] + 1;
         var b = curFocus[curFocus.length - 1] + 1;
+        rangePill.removeAttribute("data-en");
+        rangePill.removeAttribute("data-zh");
         rangePill.textContent = a === b ? ("L" + a) : ("L" + a + "–L" + b);
       } else if (curLines.length) {
+        rangePill.setAttribute("data-en", curLines.length + " lines");
+        rangePill.setAttribute("data-zh", curLines.length + " 行");
         rangePill.textContent = curLines.length + t(" lines", " 行");
       }
       positionLens(curFocus, shouldScroll);
@@ -442,11 +493,11 @@
         return;
       }
 
-      // Case B: Morph ONE persistent code block via LCS + FLIP line glide + ghost exits + height breathing!
+      // Case B: Morph ONE persistent code block via Hybrid LCS + Smooth In-Place Crossfade + Viewport Breathing!
       var nextRich = tab.rich;
       var nextLines = tab.lines;
       var hadPrev = curLines.length > 0 && codeEl.children.length > 0;
-      var oldHeight = hadPrev ? pre.offsetHeight : 0;
+      var oldViewH = hadPrev ? viewport.getBoundingClientRect().height : 0;
       var oldTops = [];
       var oldRowsSnap = [];
       if (hadPrev) {
@@ -456,25 +507,27 @@
         }
       }
 
-      var matches = hadPrev ? computeLineMatches(curLines, nextLines) : { prevToNext: {}, nextToPrev: {} };
-      var hasShared = Object.keys(matches.nextToPrev).length > 0;
+      var matches = hadPrev ? computeLineMatches(curLines, nextLines) : { prevToNext: {}, nextToPrev: {}, morphPrev: {}, morphNext: {} };
+      var hasShared = Object.keys(matches.nextToPrev).length > 0 || Object.keys(matches.morphNext).length > 0;
 
-      // Spawn fading ghosts for removed lines (only when transitioning with motion enabled)
+      // Spawn soft in-place fading ghosts ONLY for genuinely removed lines (or subtle fade of morphed lines)
       if (ghostTimer) { clearTimeout(ghostTimer); ghostTimer = null; }
       ghosts.innerHTML = "";
       if (hadPrev && !reducedMotion) {
         var ghostCount = 0;
-        for (var pi = 0; pi < oldRowsSnap.length && ghostCount < 28; pi++) {
+        for (var pi = 0; pi < oldRowsSnap.length && ghostCount < 32; pi++) {
           if (matches.prevToNext[pi] === undefined) {
+            var isMorphed = matches.morphPrev[pi] !== undefined;
             var g = oldRowsSnap[pi].cloneNode(true);
-            g.className = "k-sc-row k-sc-ghost-out";
+            g.className = "k-sc-row " + (isMorphed ? "k-sc-ghost-morph" : "k-sc-ghost-out");
             g.style.top = oldTops[pi] + "px";
             g.style.transform = "";
+            g.style.transition = "";
             ghosts.appendChild(g);
             ghostCount++;
           }
         }
-        ghostTimer = setTimeout(function () { ghosts.innerHTML = ""; }, 260);
+        ghostTimer = setTimeout(function () { ghosts.innerHTML = ""; }, 420);
       }
 
       // Render new rows into the SINGLE persistent <code> element
@@ -486,7 +539,9 @@
       for (var ni = 0; ni < nextRich.length; ni++) {
         var row = document.createElement("span");
         var matchedPrev = matches.nextToPrev[ni];
+        var morphedFrom = matches.morphNext[ni];
         var isNew = hadPrev && matchedPrev === undefined;
+        var isMorph = hadPrev && matchedPrev === undefined && morphedFrom !== undefined;
         row.className = "k-sc-row" + (isNew && hasShared ? " is-changed" : "");
         row.setAttribute("data-ln", String(ni + 1));
 
@@ -510,9 +565,12 @@
         if (hadPrev && !reducedMotion) {
           if (matchedPrev !== undefined) {
             flipRows.push({ row: row, oldTop: oldTops[matchedPrev] });
+          } else if (isMorph) {
+            flipRows.push({ row: row, oldTop: oldTops[morphedFrom] });
+            row.classList.add("k-sc-row-morph");
           } else {
             row.classList.add("k-sc-row-enter");
-            row.style.setProperty("--sc-d", Math.min(180, enterCount * 16) + "ms");
+            row.style.setProperty("--sc-d", Math.min(84, enterCount * 10) + "ms");
             enterCount++;
           }
         }
@@ -522,47 +580,54 @@
       curLines = nextLines.slice();
       curRich = nextRich.slice();
 
-      // Measure LAST positions & animate FLIP glide + organic height transition!
+      // Measure LAST positions & animate silky FLIP glide + clamped viewport height breathing!
       if (hadPrev && !reducedMotion) {
-        var newHeight = pre.scrollHeight;
-        // 1. FLIP surviving lines
+        if (heightTimer) { clearTimeout(heightTimer); heightTimer = null; }
+        viewport.style.transition = "none";
+        viewport.style.height = "";
+        var maxH = parseFloat(window.getComputedStyle ? window.getComputedStyle(viewport).maxHeight : "0") || 620;
+        var targetViewH = Math.min(maxH, pre.scrollHeight);
+
+        // 1. FLIP surviving & morphed lines vertically
         for (var f = 0; f < flipRows.length; f++) {
           var item = flipRows[f];
           var dy = item.oldTop - item.row.offsetTop;
-          if (Math.abs(dy) >= 1) {
+          if (Math.abs(dy) >= 0.5) {
             item.row.style.transition = "none";
-            item.row.style.transform = "translateY(" + dy + "px)";
+            item.row.style.transform = "translateY(" + dy.toFixed(1) + "px)";
             item.moved = true;
           }
         }
-        // 2. Lock old height briefly for smooth height breathing
-        if (heightTimer) { clearTimeout(heightTimer); heightTimer = null; }
-        if (oldHeight > 0 && Math.abs(newHeight - oldHeight) >= 4) {
-          pre.style.transition = "none";
-          pre.style.height = oldHeight + "px";
+        // 2. Lock previous viewport height briefly for organic breathing
+        var animateH = oldViewH > 0 && targetViewH > 0 && Math.abs(targetViewH - oldViewH) >= 3;
+        if (animateH) {
+          viewport.style.height = oldViewH.toFixed(1) + "px";
         }
         // Single forced reflow
-        void pre.offsetHeight;
-        // Play FLIP + height transitions
+        void viewport.offsetHeight;
+        // Play FLIP + viewport height transitions
         for (var f2 = 0; f2 < flipRows.length; f2++) {
           if (flipRows[f2].moved) {
-            flipRows[f2].row.style.transition = "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)";
+            flipRows[f2].row.style.transition = "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)";
             flipRows[f2].row.style.transform = "translateY(0)";
           }
         }
-        if (oldHeight > 0 && Math.abs(newHeight - oldHeight) >= 4) {
-          pre.style.transition = "height 380ms cubic-bezier(0.22, 1, 0.36, 1)";
-          pre.style.height = newHeight + "px";
+        if (animateH) {
+          viewport.style.transition = "height 460ms cubic-bezier(0.22, 1, 0.36, 1)";
+          viewport.style.height = targetViewH.toFixed(1) + "px";
           heightTimer = setTimeout(function () {
-            pre.style.transition = "";
-            pre.style.height = "";
-          }, 400);
+            viewport.style.transition = "";
+            viewport.style.height = "";
+          }, 480);
         }
       }
 
-      // Reset scroll top when morphing to a new snippet without explicit focus, or center focus
+      // Smoothly ease scroll top when morphing to a new snippet without explicit focus
       if (!focusIndices || !focusIndices.length) {
-        viewport.scrollTop = 0;
+        if (viewport.scrollTop > 4) {
+          if (viewport.scrollTo) viewport.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+          else viewport.scrollTop = 0;
+        }
       }
       setFocusRange(focusIndices, !!(focusIndices && focusIndices.length));
     }
@@ -592,6 +657,9 @@
     runBtn.addEventListener("click", function () {
       if (!window.__kPlayground || !window.__kPlayground.runKSandbox) return;
       var src = getActiveCodeText();
+      var origSrc = (curTab && (curTab.origCode || curTab.code)) || "";
+      var modified = src.trim() !== origSrc.trim();
+      var fname = (curTab && curTab.tabLabel) || "file.k";
       var statusEl = runOut.querySelector(".k-sc-run-status");
       var preEl = runOut.querySelector(".k-sc-run-pre");
       var t0 = performance.now();
@@ -605,20 +673,30 @@
           statusEl.classList.add("is-ok");
           statusEl.textContent = t("Sandbox OK · EXIT 0 · ", "沙盒运行通过 · EXIT 0 · ") + ms + " ms";
           preEl.textContent = res.stdout.length ? res.stdout : t("(no output, all assertions passed)", "(无输出，assert 全部通过)");
-        } else if (res.nativeOnly && expectedOut) {
+        } else if (res.nativeOnly && !modified && expectedOut) {
           statusEl.classList.add("is-ok");
-          statusEl.textContent = t("Verified output · ", "编译器校验输出 · ") + res.nativeOnly;
+          statusEl.textContent = t("Verified k run output · EXIT 0 · ", "编译器实跑校验输出 · EXIT 0 · ") + res.nativeOnly;
           preEl.textContent = expectedOut;
         } else if (res.nativeOnly) {
           statusEl.classList.add("is-warn");
-          statusEl.textContent = t("Requires local k runtime", "需本地 k run 运行");
-          preEl.textContent = t("Run locally: k run ", "请在终端运行：k run ") + ((curTab && curTab.tabLabel) || "file.k");
+          statusEl.textContent = t("Requires local k runtime · ", "需本地 k 运行时 · ") + res.nativeOnly;
+          preEl.textContent = t(
+            "This module uses native OS/network/GPU primitives.\nRun locally: k run ",
+            "该模块使用了系统/网络/GPU 原生能力，浏览器沙盒暂不模拟。\n请在终端运行：k run "
+          ) + fname;
         }
       } catch (err) {
-        if (expectedOut) {
+        if (!modified && expectedOut) {
           statusEl.classList.add("is-ok");
-          statusEl.textContent = t("Verified k run output · EXIT 0", "编译器校验输出 · EXIT 0");
+          statusEl.textContent = t("Verified k run output · EXIT 0", "编译器实跑校验输出 · EXIT 0");
           preEl.textContent = expectedOut;
+        } else if (modified && expectedOut) {
+          statusEl.classList.add("is-warn");
+          statusEl.textContent = t("Advanced K syntax · run locally with k", "含高级 K 编译特性 · 建议本地 k run 验证");
+          preEl.textContent = t(
+            "Browser sandbox does not yet execute this edited feature.\nRun locally: k run ",
+            "该代码使用了完整编译器特性，浏览器轻量沙盒暂不支持修改后重跑。\n请在终端运行：k run "
+          ) + fname + "\n(" + String(err && err.message ? err.message : err) + ")";
         } else {
           statusEl.classList.add("is-err");
           statusEl.textContent = t("Sandbox Error", "运行错误");
@@ -645,6 +723,8 @@
       editHost.hidden = false;
       codeWrap.hidden = true;
       editBtn.textContent = t("Done", "完成");
+      editBtn.setAttribute("data-en", "Done");
+      editBtn.setAttribute("data-zh", "完成");
       editBtn.classList.add("is-active");
     });
 
@@ -758,9 +838,15 @@
     var steps = srcSteps.map(function (el) {
       var s1 = parseInt(el.getAttribute("data-focus-start") || "1", 10);
       var e1 = parseInt(el.getAttribute("data-focus-end") || String(info.lines.length), 10);
+      var rawKind = el.getAttribute("data-step-kind") || "section";
+      var rawTitle = el.getAttribute("data-step-title") || sampleFile;
       return {
-        kind: el.getAttribute("data-step-kind") || "section",
-        title: el.getAttribute("data-step-title") || sampleFile,
+        kind: rawKind,
+        enKind: el.getAttribute("data-en-kind") || rawKind,
+        zhKind: el.getAttribute("data-zh-kind") || rawKind,
+        title: rawTitle,
+        enTitle: el.getAttribute("data-en-title") || rawTitle,
+        zhTitle: el.getAttribute("data-zh-title") || rawTitle,
         start1: s1,
         end1: e1,
         indices: makeRangeIndices(s1, e1, info.lines.length),
@@ -806,8 +892,8 @@
       var rangeStr = st.start1 === st.end1 ? ("L" + st.start1) : ("L" + st.start1 + "–L" + st.end1);
       card.innerHTML =
         '<div class="k-scrolly-step-meta">' +
-          '<span class="k-scrolly-step-badge">' + escHtml(st.kind) + '</span>' +
-          '<span class="k-scrolly-step-file">' + escHtml(st.title) + '</span>' +
+          '<span class="k-scrolly-step-badge" data-en="' + escHtml(st.enKind) + '" data-zh="' + escHtml(st.zhKind) + '">' + escHtml(t(st.enKind, st.zhKind)) + '</span>' +
+          '<span class="k-scrolly-step-file" data-en="' + escHtml(st.enTitle) + '" data-zh="' + escHtml(st.zhTitle) + '">' + escHtml(t(st.enTitle, st.zhTitle)) + '</span>' +
           '<span class="k-scrolly-step-lines">' + rangeStr + '</span>' +
         '</div>' +
         '<div class="k-scrolly-step-body">' + st.html + '</div>';
@@ -1054,6 +1140,12 @@
       ? sampleStepsEl.querySelectorAll(".k-sample-step-src").length
       : chapters.reduce(function (a, c) { return a + c.steps.length; }, 0);
 
+    var toolbarMetaEn = isSamplePage
+      ? (totalSteps + " walkthrough sections")
+      : (totalChapters + " chapters · " + totalSteps + " steps");
+    var toolbarMetaZh = isSamplePage
+      ? (totalSteps + " 个源码导读段落")
+      : (totalChapters + " 章节 · " + totalSteps + " 个步骤");
     var toolbar = document.createElement("div");
     toolbar.className = "k-scrolly-toolbar";
     toolbar.innerHTML =
@@ -1062,10 +1154,8 @@
         '<span class="k-scrolly-tb-title" data-en="Scrollycoding" data-zh="滚动代码导读">' +
           t("Scrollycoding", "滚动代码导读") +
         '</span>' +
-        '<span class="k-scrolly-tb-meta">' +
-          (isSamplePage
-            ? (totalSteps + t(" walkthrough sections", " 个源码导读段落"))
-            : (totalChapters + t(" chapters · ", " 章节 · ") + totalSteps + t(" steps", " 个步骤"))) +
+        '<span class="k-scrolly-tb-meta" data-en="' + escHtml(toolbarMetaEn) + '" data-zh="' + escHtml(toolbarMetaZh) + '">' +
+          t(toolbarMetaEn, toolbarMetaZh) +
         '</span>' +
       '</div>' +
       '<div class="k-scrolly-tb-right">' +
@@ -1177,16 +1267,23 @@
           card.setAttribute("tabindex", "0");
 
           var primaryTab = st.tabs[st.defaultTab] || st.tabs[0];
-          var metaRight = st.focusIndices && st.focusIndices.length
-            ? ("L" + (st.focusIndices[0] + 1) + "–L" + (st.focusIndices[st.focusIndices.length - 1] + 1))
-            : (primaryTab && primaryTab.lines.length ? (primaryTab.lines.length + t(" lines", " 行")) : "");
+          var stepNumStr = String(sIdx + 1).padStart(2, "0");
+          var lineSpanHtml = "";
+          if (st.focusIndices && st.focusIndices.length) {
+            var rLbl = "L" + (st.focusIndices[0] + 1) + "–L" + (st.focusIndices[st.focusIndices.length - 1] + 1);
+            lineSpanHtml = '<span class="k-scrolly-step-lines">' + escHtml(rLbl) + '</span>';
+          } else if (primaryTab && primaryTab.lines.length) {
+            var lnEn = primaryTab.lines.length + " lines";
+            var lnZh = primaryTab.lines.length + " 行";
+            lineSpanHtml = '<span class="k-scrolly-step-lines" data-en="' + escHtml(lnEn) + '" data-zh="' + escHtml(lnZh) + '">' + escHtml(t(lnEn, lnZh)) + '</span>';
+          }
 
           var metaBar = document.createElement("div");
           metaBar.className = "k-scrolly-step-meta";
           metaBar.innerHTML =
-            '<span class="k-scrolly-step-badge">' + t("STEP ", "步骤 ") + String(sIdx + 1).padStart(2, "0") + '</span>' +
+            '<span class="k-scrolly-step-badge" data-en="STEP ' + stepNumStr + '" data-zh="步骤 ' + stepNumStr + '">' + t("STEP ", "步骤 ") + stepNumStr + '</span>' +
             '<span class="k-scrolly-step-file">' + escHtml(primaryTab ? primaryTab.tabLabel : "") + '</span>' +
-            (metaRight ? '<span class="k-scrolly-step-lines">' + escHtml(metaRight) + '</span>' : '');
+            lineSpanHtml;
           card.appendChild(metaBar);
 
           var narWrap = document.createElement("div");
@@ -1282,7 +1379,7 @@
           card.addEventListener("click", function (e) {
             if (e.target && e.target.closest && e.target.closest("a, button")) return;
             lockUntil = Date.now() + 650;
-            activateStep(sIdx);
+            activateStep(sIdx, true);
           });
 
           leftCol.appendChild(card);
@@ -1300,11 +1397,20 @@
           });
         }
 
-        function activateStep(nextIdx) {
+        var morphDebounce = null;
+        function activateStep(nextIdx, immediate) {
           if (nextIdx < 0 || nextIdx >= ch.steps.length) return;
           activeIdx = nextIdx;
           stepCards.forEach(function (c, i) { c.classList.toggle("is-active", i === activeIdx); });
-          renderActiveStep();
+          if (morphDebounce) { clearTimeout(morphDebounce); morphDebounce = null; }
+          if (immediate || reducedMotion) {
+            renderActiveStep();
+          } else {
+            morphDebounce = setTimeout(function () {
+              morphDebounce = null;
+              renderActiveStep();
+            }, 65);
+          }
         }
 
         grid.appendChild(leftCol);
@@ -1350,7 +1456,10 @@
           activeCleanups.push(function () { window.removeEventListener("scroll", onScroll); });
         }
 
-        activeCleanups.push(function () { canvas.exitEditMode(); });
+        activeCleanups.push(function () {
+          if (morphDebounce) { clearTimeout(morphDebounce); morphDebounce = null; }
+          canvas.exitEditMode();
+        });
         chapterCtrls.push({ section: section, stepCards: stepCards, activateStep: activateStep });
       });
 

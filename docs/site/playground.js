@@ -200,7 +200,7 @@
         continue;
       }
       var three = src.slice(i, i + 3);
-      if (three === "<<=" || three === ">>=") {
+      if (three === "<<=" || three === ">>=" || three === ".==" || three === ".!=") {
         toks.push({ t: "op", v: three, line: line }); i += 3; continue;
       }
       var two = src.slice(i, i + 2);
@@ -239,7 +239,11 @@
 
     function skipType() {
       if (eatKw("const")) {}
-      if (peek().t === "id" || peek().t === "kw") {
+      if (eatOp("(")) {
+        skipType();
+        while (eatOp(",")) skipType();
+        expectOp(")");
+      } else if (peek().t === "id" || peek().t === "kw") {
         next();
         while (eatOp("::")) next();
       }
@@ -276,7 +280,10 @@
         if (eatOp("?")) continue;
         if (isKw("in") || (peek().t === "id" && peek().v === "upto")) {
           next();
-          if (peek().t === "id") next();
+          if (peek().t === "id") {
+            next();
+            while (eatOp(".")) { if (peek().t === "id") next(); }
+          }
           continue;
         }
         break;
@@ -547,7 +554,7 @@
       }
 
       var expr = parseExpr();
-      if (isOp("=") || isOp(".=") || isOp("+=") || isOp("-=") || isOp("*=") || isOp("/=") || isOp("%=")) {
+      if (isOp("=") || isOp(".=") || isOp("+=") || isOp("-=") || isOp("*=") || isOp("/=") || isOp("%=") || isOp("<<=") || isOp(">>=") || isOp("&=") || isOp("|=") || isOp("^=")) {
         var aop = next().v;
         var rhs = parseExpr();
         eatOp(";");
@@ -601,21 +608,44 @@
       return left;
     }
     function parseAnd() {
+      var left = parseBitOr();
+      while (eatOp("&&")) left = { kind: "bin", op: "&&", left: left, right: parseBitOr() };
+      return left;
+    }
+    function parseBitOr() {
+      var left = parseBitXor();
+      while (eatOp("|")) left = { kind: "bin", op: "|", left: left, right: parseBitXor() };
+      return left;
+    }
+    function parseBitXor() {
+      var left = parseBitAnd();
+      while (eatOp("^")) left = { kind: "bin", op: "^", left: left, right: parseBitAnd() };
+      return left;
+    }
+    function parseBitAnd() {
       var left = parseEq();
-      while (eatOp("&&")) left = { kind: "bin", op: "&&", left: left, right: parseEq() };
+      while (eatOp("&")) left = { kind: "bin", op: "&", left: left, right: parseEq() };
       return left;
     }
     function parseEq() {
       var left = parseCmp();
-      while (isOp("==") || isOp("!=")) {
+      while (isOp("==") || isOp("!=") || isOp(".==") || isOp(".!=")) {
         var op = next().v;
         left = { kind: "bin", op: op, left: left, right: parseCmp() };
       }
       return left;
     }
     function parseCmp() {
-      var left = parseAdd();
+      var left = parseShift();
       while (isOp("<") || isOp("<=") || isOp(">") || isOp(">=")) {
+        var op = next().v;
+        left = { kind: "bin", op: op, left: left, right: parseShift() };
+      }
+      return left;
+    }
+    function parseShift() {
+      var left = parseAdd();
+      while (isOp("<<") || isOp(">>")) {
         var op = next().v;
         left = { kind: "bin", op: op, left: left, right: parseAdd() };
       }
@@ -639,7 +669,7 @@
     }
     function parseUnary() {
       if (eatKw("await")) return { kind: "await", expr: parseUnary() };
-      if (isOp("-") || isOp("!") || isOp("&")) {
+      if (isOp("-") || isOp("!") || isOp("&") || isOp("~")) {
         var op = next().v;
         return { kind: "un", op: op, expr: parseUnary() };
       }
@@ -864,26 +894,43 @@
   }
 
   // ---------- Sandbox Evaluator ----------
-  var NATIVE_ONLY_PREFIXES = ["http.server", "http.client", "http.pool", "http.h2", "tls", "net", "os", "fs", "sys", "crypto", "encoding", "compress", "archive"];
+  var NATIVE_ONLY_PREFIXES = ["http.server", "http.client", "http.pool", "http.h2", "tls", "net", "fs", "sys", "crypto", "encoding", "compress", "archive", "gfx", "ui", "physics", "audio", "trace", "resilience", "cli", "json.stream", "json.patch"];
 
-  function needsNativeRuntime(prog, src) {
-    if (/\b(?:ConnPool|TxState|from_bytes|to_bytes|bytes_of|slice_pool|alloc_with)\b/.test(src)) {
-      return "native_stdlib";
-    }
-    for (var i = 0; i < prog.imports.length; i++) {
-      var m = prog.imports[i];
-      if (m === "std" || m === "http.cache" || m === "sql" || m === "errors" || m === "functional" || m === "dictionary" || m === "slot_pool" || m === "context" || m === "sync") {
+  function detectNativeBeforeParse(src) {
+    var impRe = /^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;/gm;
+    var im;
+    while ((im = impRe.exec(src))) {
+      var mod = im[1];
+      if (mod === "std" || mod === "os" || mod === "http.cache" || mod === "sql" || mod === "errors" || mod === "functional" || mod === "dictionary" || mod === "slot_pool" || mod === "context" || mod === "sync") {
         continue;
       }
       for (var j = 0; j < NATIVE_ONLY_PREFIXES.length; j++) {
-        if (m === NATIVE_ONLY_PREFIXES[j] || m.indexOf(NATIVE_ONLY_PREFIXES[j] + ".") === 0) return m;
+        if (mod === NATIVE_ONLY_PREFIXES[j] || mod.indexOf(NATIVE_ONLY_PREFIXES[j] + ".") === 0) return mod;
       }
-      return m;
+      return mod;
     }
+    if (/\b(?:thread_fn|thread_spawn|hardware_threads|qput|qget)\b/.test(src)) return "threads";
+    if (/\bextern\s+fn\b/.test(src)) return "extern_c";
+    if (/\bembed_shader\b/.test(src)) return "gfx";
+    if (/\b(?:ConnPool|TxState|from_bytes|to_bytes|bytes_of|slice_pool|alloc_with)\b/.test(src)) return "native_stdlib";
+    if (/\b(?:read_stdin|read_line|open_dir|list_dir|args\(\)|argv)\b/.test(src) || /"data\/[^"]+"/.test(src)) return "os_io";
     return null;
   }
 
+  function needsNativeRuntime(prog, src) {
+    return detectNativeBeforeParse(src);
+  }
+
+  function utf8ByteLen(s) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(String(s)).length;
+    return unescape(encodeURIComponent(String(s))).length;
+  }
+
   function runKSandbox(src) {
+    var earlyNative = detectNativeBeforeParse(src);
+    if (earlyNative) {
+      return { ok: false, nativeOnly: earlyNative };
+    }
     var prog = parseK(src);
     var nativeMod = needsNativeRuntime(prog, src);
     if (nativeMod) {
@@ -891,6 +938,7 @@
     }
 
     var stdout = [];
+    var vfs = Object.create(null);
     var steps = 0;
     function tick() {
       if (++steps > MAX_STEPS) throw new Error("sandbox step limit exceeded (" + MAX_STEPS + " steps)");
@@ -976,6 +1024,52 @@
         if (fdst && fdst.__kbuf) fdst.s += formatted;
         return null;
       }
+      if (name === "format_int") {
+        var idst = vs[0];
+        var ival = Math.trunc(Number(vs[1] || 0));
+        var base = Number(vs[2] || 10);
+        var fstr = ival.toString(base >= 2 && base <= 36 ? base : 10);
+        if (idst && idst.__kbuf) { idst.s += fstr; return null; }
+        return fstr;
+      }
+      if (name === "abort") {
+        throw new Error("abort" + (vs[0] ? ": " + kStr(vs[0]) : ""));
+      }
+      if (name === "exit") {
+        throw { __exit: true, code: Number(vs[0] || 0) };
+      }
+      if (name === "write_file") {
+        var wp = String(kVal(vs[0]));
+        vfs[wp] = kStr(vs[1]);
+        return true;
+      }
+      if (name === "read_file") {
+        var rp = String(kVal(vs[0]));
+        if (!(rp in vfs)) return false;
+        var rdst = vs[1];
+        if (rdst && rdst.__kbuf) { rdst.s += vfs[rp]; return true; }
+        return true;
+      }
+      if (name === "delete_file") {
+        delete vfs[String(kVal(vs[0]))];
+        return true;
+      }
+      if (name === "file_exists") {
+        return String(kVal(vs[0])) in vfs;
+      }
+      if (name === "time_ns" || name === "monotonic_ns") {
+        return Math.floor((typeof performance !== "undefined" ? performance.now() : Date.now()) * 1e6);
+      }
+      if (name === "write_stderr") {
+        return null;
+      }
+      if (name === "sqrt") return Math.sqrt(Number(vs[0]));
+      if (name === "floor") return Math.floor(Number(vs[0]));
+      if (name === "ceil") return Math.ceil(Number(vs[0]));
+      if (name === "round") return Math.round(Number(vs[0]));
+      if (name === "sin") return Math.sin(Number(vs[0]));
+      if (name === "cos") return Math.cos(Number(vs[0]));
+      if (name === "pow") return Math.pow(Number(vs[0]), Number(vs[1]));
       if (name === "assert") {
         if (!vs[0]) throw new Error("assertion failed" + (vs[1] ? ": " + kStr(vs[1]) : ""));
         return null;
@@ -1086,6 +1180,13 @@
           return null;
         }
         if (name === "clear") { target.length = 0; return null; }
+        if (name === "each") {
+          for (var eai = 0; eai < target.length; eai++) {
+            tick();
+            callClosure(block, [target[eai], eai], env);
+          }
+          return null;
+        }
         if (name === "filter" || name === "map" || name === "fold" || name === "sort") {
           return callBuiltin(name, [{ name: null, val: target }].concat(args), block, env);
         }
@@ -1156,6 +1257,10 @@
           }
           target.items.push(args[0].val);
           return target.items.length - 1;
+        }
+        if (name === "alloc_ref") {
+          var ridx = callMethod(target, "alloc_index", args, null, env);
+          return target.items[ridx];
         }
         if (name === "free") { target.free.push(args[0].val); return null; }
       }
@@ -1266,6 +1371,11 @@
         if (op === "*=") return cur * v;
         if (op === "/=") return (Number.isInteger(cur) && Number.isInteger(v)) ? Math.trunc(cur / v) : (cur / v);
         if (op === "%=") return cur % v;
+        if (op === "<<=") return cur << v;
+        if (op === ">>=") return cur >> v;
+        if (op === "&=") return cur & v;
+        if (op === "|=") return cur | v;
+        if (op === "^=") return cur ^ v;
         return v;
       }
       if (lhsNode.kind === "id") {
@@ -1445,7 +1555,6 @@
     }
 
     function evalExpr(ex, env) {
-      tick();
       if (!ex) return null;
       if (ex.kind === "lit") return ex.value;
       if (ex.kind === "await") return evalExpr(ex.expr, env);
@@ -1492,6 +1601,7 @@
         var uv = evalExpr(ex.expr, env);
         if (ex.op === "-") return -uv;
         if (ex.op === "!") return !uv;
+        if (ex.op === "~") return ~uv;
         return uv;
       }
       if (ex.kind === "cast") {
@@ -1514,12 +1624,17 @@
         if (ex.op === "*") return l * r;
         if (ex.op === "/") return (Number.isInteger(l) && Number.isInteger(r) && !ex.left.isFloat && !ex.right.isFloat) ? Math.trunc(l / r) : (l / r);
         if (ex.op === "%") return ((l % r) + r) % r;
-        if (ex.op === "==") return l === r;
-        if (ex.op === "!=") return l !== r;
+        if (ex.op === "==" || ex.op === ".==") return l === r;
+        if (ex.op === "!=" || ex.op === ".!=") return l !== r;
         if (ex.op === "<") return l < r;
         if (ex.op === "<=") return l <= r;
         if (ex.op === ">") return l > r;
         if (ex.op === ">=") return l >= r;
+        if (ex.op === "<<") return l << r;
+        if (ex.op === ">>") return l >> r;
+        if (ex.op === "&") return l & r;
+        if (ex.op === "|") return l | r;
+        if (ex.op === "^") return l ^ r;
       }
       if (ex.kind === "member") {
         if (ex.target.kind === "id" && prog.enums[ex.target.name]) {
@@ -1527,7 +1642,7 @@
         }
         var t = evalExpr(ex.target, env);
         if (ex.opt && (t === null || t === undefined)) return null;
-        if (t && t.__kbuf && ex.name === "len") return t.s.length;
+        if (t && t.__kbuf && ex.name === "len") return utf8ByteLen(t.s);
         if (t && t.__kbuf && ex.name === "cap") return t.cap || t.s.length;
         if (t && t.__kdict && ex.name === "len") return Object.keys(t.m).length;
         if (typeof t === "string" && ex.name === "len") return t.length;
@@ -1618,11 +1733,15 @@
     }
 
     // Evaluate top-level statements, then call main() if defined
-    if (prog.stmts.length) {
-      evalBlock({ kind: "block", stmts: prog.stmts }, rootEnv, true, "__top");
-    }
-    if (prog.fns.main) {
-      callUserFn("main", [], null);
+    try {
+      if (prog.stmts.length) {
+        evalBlock({ kind: "block", stmts: prog.stmts }, rootEnv, true, "__top");
+      }
+      if (prog.fns.main) {
+        callUserFn("main", [], null);
+      }
+    } catch (e) {
+      if (!e || !e.__exit) throw e;
     }
     return { ok: true, stdout: stdout.join("\n"), steps: steps };
   }
@@ -1942,6 +2061,13 @@
             statusEl.classList.add("is-ok");
             statusEl.textContent = isZh() ? "编译器实跑校验输出 · EXIT 0" : "Verified k run output · EXIT 0";
             stdoutEl.textContent = expectedOut;
+          } else if (modified && expectedOut) {
+            statusEl.classList.add("is-warn");
+            statusEl.textContent = isZh() ? "含高级 K 编译特性 · 建议本地 k run 验证" : "Advanced K syntax · run locally with k";
+            stdoutEl.textContent = (isZh()
+              ? ("该代码使用了完整编译器特性，浏览器轻量沙盒暂不支持修改后重跑。\n请在终端执行：k run " + filename + "\n(")
+              : ("Browser sandbox does not yet execute this edited feature.\nRun locally via: k run " + filename + "\n(")) +
+              String(err && err.message ? err.message : err) + ")";
           } else {
             statusEl.classList.add("is-err");
             statusEl.textContent = isZh() ? "沙盒执行错误" : "Sandbox Error";

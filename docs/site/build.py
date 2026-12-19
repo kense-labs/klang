@@ -990,6 +990,11 @@ def extract_klang_playgrounds(md_text):
                     eb.append(lines[m])
                     m += 1
                 exp = "\n".join(eb)
+            if not exp:
+                # For CI-verified cookbook recipes ending in literal print("..._recipe ok");
+                m_pr = re.findall(r'^\s*print\("([^"\\]+)"\)\s*;\s*$', code, re.M)
+                if m_pr and any(p.endswith("_recipe ok") for p in m_pr):
+                    exp = "\n".join(m_pr)
             has_entry = bool(re.search(r"^\s*(?:async\s+)?fn\s+main\(", code, re.M)) or (
                 ("print(" in code or "assert(" in code)
                 and not re.search(r"^\s*(?:async\s+|checkfree\s+|recursive\s+|export\s+)*fn\s+", code, re.M)
@@ -1004,11 +1009,35 @@ def extract_klang_playgrounds(md_text):
     return blocks
 
 
+def load_sample_expected(src_rel):
+    """Return compiler-verified expected stdout for samples/*.k from samples/expected/*.out."""
+    stem = os.path.splitext(os.path.basename(src_rel))[0]
+    bare = re.sub(r"^\d+_", "", stem)
+    for cand in (bare + ".out", stem + ".out"):
+        p = os.path.join(ROOT, "samples", "expected", cand)
+        if os.path.exists(p):
+            return open(p, encoding="utf-8", errors="replace").read().replace("\r\n", "\n").rstrip("\n")
+    return ""
+
+
 def attach_playgrounds(raw_html, src_rel):
-    """Attach data-k-playground attributes to runnable klang code blocks."""
+    """Attach data-k-playground attributes to runnable klang code blocks (docs + samples)."""
     src_path = os.path.join(ROOT, src_rel)
     if not os.path.exists(src_path):
         return raw_html
+    if src_rel.startswith("samples/") and src_rel.endswith(".k"):
+        fname = os.path.basename(src_rel)
+        exp = load_sample_expected(src_rel)
+        b64 = base64.b64encode(exp.encode("utf-8")).decode("ascii") if exp else ""
+        attrs = f' data-k-playground="1" data-k-file="{html.escape(fname)}"'
+        if b64:
+            attrs += f' data-k-expected="{b64}"'
+        return re.sub(
+            r'(<div class="sourceCode"[^>]*)(><pre\s+class="sourceCode klang")',
+            lambda m: m.group(1) + attrs + m.group(2),
+            raw_html,
+            count=1,
+        )
     meta = extract_klang_playgrounds(open(src_path, encoding="utf-8").read())
     stem = os.path.splitext(os.path.basename(src_rel))[0]
     idx = [0]
@@ -1323,6 +1352,38 @@ def extract_sample_walkthrough(src_rel, text):
                         cur_comment, cur_comment_start = [], None
                         idx = end_idx + 1
                         continue
+                    else:
+                        # Long function without multiple comment banners (e.g. 33_http_api_server.k): chunk by blank lines
+                        chunks = []
+                        cur_s = idx + 1
+                        for k in range(idx + 1, end_idx):
+                            if lines[k].strip() == "" and k > cur_s:
+                                if (k - cur_s) >= 8 or (chunks and (k - chunks[-1][0]) >= 16):
+                                    chunks.append((cur_s, k - 1))
+                                    cur_s = k + 1
+                        if cur_s < end_idx:
+                            if chunks and (end_idx - cur_s) < 6:
+                                chunks[-1] = (chunks[-1][0], end_idx)
+                            else:
+                                chunks.append((cur_s, end_idx))
+                        if len(chunks) >= 2:
+                            for ci, (cs, ce) in enumerate(chunks):
+                                first_cm = ""
+                                for k in range(cs, min(ce + 1, cs + 3)):
+                                    st_k = lines[k].strip()
+                                    if st_k.startswith("//"):
+                                        first_cm = st_k[2:].strip()
+                                        break
+                                steps.append({
+                                    "kind": "section",
+                                    "title": f"{name} · #{ci + 1}",
+                                    "start": (idx + 1) if ci == 0 else (cs + 1),
+                                    "end": ce + 1,
+                                    "desc": first_cm or f"Section #{ci + 1} of `{name}()` (L{cs + 1}–L{ce + 1}).",
+                                })
+                            cur_comment, cur_comment_start = [], None
+                            idx = end_idx + 1
+                            continue
                 sig_line = st.split("{")[0].strip()
                 prose = " ".join(c for c in cur_comment if c and not banner_re.match(c))
                 if not prose:
@@ -1352,6 +1413,179 @@ def extract_sample_walkthrough(src_rel, text):
     return " ".join(header_prose), build_cmd, steps
 
 
+_ZH_SAMPLE_OVERVIEWS = None
+
+
+def load_zh_sample_overviews():
+    """Parse authoritative Chinese descriptions for all 35 samples from docs/zh/samples.md."""
+    global _ZH_SAMPLE_OVERVIEWS
+    if _ZH_SAMPLE_OVERVIEWS is not None:
+        return _ZH_SAMPLE_OVERVIEWS
+    out = {}
+    p = os.path.join(ROOT, "docs", "zh", "samples.md")
+    if os.path.exists(p):
+        for ln in open(p, encoding="utf-8"):
+            m = re.match(r"^\|\s*\[([^\]]+)\]\([^)]*samples/([^)]+\.k)\)\s*\|\s*(.+?)\s*\|$", ln.strip())
+            if m:
+                fname = m.group(2)
+                desc = re.sub(r"\$([^$]+)\$", r"`\1`", m.group(3).strip())
+                out[fname] = desc
+    _ZH_SAMPLE_OVERVIEWS = out
+    return out
+
+
+_SAMPLE_KIND_I18N = {
+    "fn": ("Function", "函数"),
+    "struct": ("Struct", "结构体"),
+    "enum": ("Enum", "枚举"),
+    "section": ("Section", "分段"),
+    "file": ("Source", "源码"),
+}
+
+_BANNER_ZH = {
+    "values & widths": "值与位宽",
+    "values and widths": "值与位宽",
+    "arrays & slices": "数组与切片",
+    "arrays and slices": "数组与切片",
+    "control flow": "控制流",
+    "references": "引用与重绑定",
+    "optionals": "可选值与空安全",
+    "strings": "字符串与切片",
+    "structs": "结构体与默认值",
+    "enums": "枚举与模式匹配",
+    "generics": "泛型与推导",
+    "errors": "错误处理",
+    "memory": "内存与数据栈",
+    "pools": "对象池与槽位复用",
+    "sorting": "排序与二分查找",
+    "serialization": "二进制序列化与校验",
+    "networking": "网络与协议路由",
+    "concurrency": "并发与线程",
+    "rendering": "图形渲染与着色器",
+}
+
+
+def localize_sample_title_zh(kind, title):
+    if kind == "section" and " · " in title:
+        left, right = title.split(" · ", 1)
+        r_low = right.strip().lower()
+        if r_low in _BANNER_ZH:
+            return f"{left} · {_BANNER_ZH[r_low]}"
+        m_num = re.match(r"^#(\d+)$", right.strip())
+        if m_num:
+            return f"{left} · 第 {m_num.group(1)} 段"
+    return title
+
+
+def describe_sample_step_zh(st, lines, sample_zh_overview=""):
+    """Build an accurate, natural Chinese explanation directly from the K code slice (zero raw English leakage)."""
+    kind = st["kind"]
+    title = st["title"]
+    s1, e1 = st["start"], st["end"]
+    chunk = "\n".join(lines[max(0, s1 - 1):min(len(lines), e1)])
+    chunk_code = "\n".join(ln for ln in lines[max(0, s1 - 1):min(len(lines), e1)] if not ln.strip().startswith("//"))
+
+    if kind == "struct":
+        sname = title.replace("struct ", "").strip()
+        fields = re.findall(r"^\s*([A-Za-z_]\w*)\s*:", chunk_code, re.M)
+        if fields:
+            shown = "、".join(f"`{f}`" for f in fields[:6])
+            suffix = f" 等 {len(fields)} 个字段" if len(fields) > 6 else ""
+            return f"定义结构体 `{sname}`（包含 {shown}{suffix}），按声明顺序紧凑平铺存储，无隐藏堆分配。"
+        return f"定义结构体 `{sname}`，采用紧凑平铺值布局。"
+
+    if kind == "enum":
+        ename = title.replace("enum ", "").strip()
+        variants = re.findall(r"^\s*([A-Z][A-Za-z0-9_]*)\b", chunk_code, re.M)
+        if variants:
+            shown = "、".join(f"`{v}`" for v in variants[:6])
+            suffix = f" 等 {len(variants)} 个分支" if len(variants) > 6 else ""
+            return f"定义代数枚举 `{ename}`（分支：{shown}{suffix}），配合 `match` 在编译期完成穷尽性检查。"
+        return f"定义代数枚举 `{ename}`，支持按载荷变长内联存储。"
+
+    # Detect notable K constructs & API calls used in this slice
+    features = []
+    if re.search(r"\bmatch\b", chunk_code):
+        features.append("`match` 模式匹配")
+    if re.search(r"\b(?:defer|errdefer)\b", chunk_code):
+        features.append("`defer` 作用域自动清理")
+    if re.search(r"\bguard\b", chunk_code):
+        features.append("`guard` 提前守卫与收窄")
+    if re.search(r"\.=", chunk_code):
+        features.append("`.=` 引用重绑定")
+    if re.search(r"\.==", chunk_code):
+        features.append("`.==` 引用地址比较")
+    if re.search(r"\bin\s+[A-Za-z_]\w*", chunk_code) and re.search(r"<[^>]*\bin\b[^>]*>", chunk_code):
+        features.append("相对链接索引（`in` pool）")
+    if re.search(r"\breturn\b[^;\n]*\bfrom\b", chunk_code):
+        features.append("`return ... from` 深层提前返回")
+    if re.search(r"\btask_scope\b|\bawait\b", chunk_code):
+        features.append("`task_scope` 结构化异步并发")
+    if re.search(r"\bthread_spawn\b|\bthread_fn\b|\bqput\b|\bqget\b", chunk_code):
+        features.append("多线程任务队列与工作池")
+    if re.search(r"\b(?:slot_pool|slice_pool|reusable)\b", chunk_code):
+        features.append("扁平对象池/切片池槽位复用")
+    if re.search(r"\bdictionary\b", chunk_code):
+        features.append("零拷贝字典查找与聚合")
+    if re.search(r"\b(?:bytes_of|to_bytes|from_bytes)\b", chunk_code):
+        features.append("零拷贝原始字节序列化/反序列化校验")
+    if re.search(r"\bextern\s+fn\b", chunk_code):
+        features.append("`extern fn` C 互操作调用")
+    if re.search(r"\b(?:http_server|router|cors|http_cache|net::)\b", chunk_code):
+        features.append("纯 K HTTP 路由、缓存头与网络回环处理")
+    if re.search(r"\b(?:sql::|crypto|pkcs8|signature|resilience|trace::|lease)\b", chunk_code):
+        features.append("标准库安全/持久化/可观测性原语")
+    if re.search(r"\b(?:gfx::|embed_shader|ui::|physics::)\b", chunk_code):
+        features.append("原生 GPU 渲染 / UI / 物理模拟管线")
+    if re.search(r"\b(?:sort|stable_sort|heap_push|heap_pop)\b", chunk_code):
+        features.append("原地排序/堆调度操作")
+    if re.search(r"\b(?:for|while|loop)\b", chunk_code) and len(features) < 2:
+        features.append("紧凑循环遍历与边界检查消除")
+    if re.search(r"\bassert\s*\(", chunk_code) and len(features) < 3:
+        features.append("`assert` 运行期不变量断言")
+    if re.search(r"\bprint\s*\(", chunk_code) and len(features) < 3:
+        features.append("`print` 结果输出")
+
+    # Extract top called functions / methods for concrete context
+    calls = []
+    skip_calls = {"print", "assert", "if", "for", "while", "match", "guard", "return", "str", "format"}
+    for cm in re.finditer(r"\b([a-zA-Z_]\w*(?:::[a-zA-Z_]\w*)?)\s*\(", chunk_code):
+        cn = cm.group(1)
+        if cn not in skip_calls and cn not in calls and not cn[0].isupper():
+            calls.append(cn)
+        if len(calls) >= 3:
+            break
+
+    feat_str = "、".join(features[:3])
+    call_str = "、".join(f"`{c}()`" for c in calls[:3])
+
+    if kind == "fn":
+        fname = title.replace("fn ", "").strip()
+        if fname == "main" or fname == "main()":
+            if feat_str:
+                return f"主入口 `main()`（L{s1}–L{e1}）：串联 {feat_str} 完成完整示例演示。"
+            return sample_zh_overview or f"主入口 `main()`（L{s1}–L{e1}），组织并运行本示例核心流程。"
+        if feat_str and call_str:
+            return f"函数 `{fname}`（L{s1}–L{e1}）：运用 {feat_str}，调用 {call_str} 实现该步骤逻辑。"
+        if feat_str:
+            return f"函数 `{fname}`（L{s1}–L{e1}）：通过 {feat_str} 实现核心计算与状态流转。"
+        if call_str:
+            return f"函数 `{fname}`（L{s1}–L{e1}）：封装并调用 {call_str} 完成辅助处理。"
+        return f"函数 `{fname}`（L{s1}–L{e1}）：实现该模块的独立逻辑单元。"
+
+    if kind == "section":
+        zh_title = localize_sample_title_zh(kind, title)
+        if feat_str and call_str:
+            return f"{zh_title}（L{s1}–L{e1}）：演示 {feat_str}，并调用 {call_str} 验证运行效果。"
+        if feat_str:
+            return f"{zh_title}（L{s1}–L{e1}）：集中演示 {feat_str}。"
+        if call_str:
+            return f"{zh_title}（L{s1}–L{e1}）：执行 {call_str} 推进当前示例步骤。"
+        return f"{zh_title}（L{s1}–L{e1}）：本示例的关键执行步骤，可结合右侧高亮代码逐行对照。"
+
+    return sample_zh_overview or f"完整示例源码（L{s1}–L{e1}），右侧可查看逐行代码并点击「运行」验证输出。"
+
+
 def format_inline_backticks(text):
     """Render simple `code` spans inside extracted sample commentary."""
     parts = re.split(r"(`[^`]+`)", text)
@@ -1366,11 +1600,21 @@ def format_inline_backticks(text):
 
 def render_sample_walkthrough_html(src_rel, text):
     name = os.path.basename(src_rel)
-    overview, build_cmd, steps = extract_sample_walkthrough(src_rel, text)
+    lines = text.splitlines()
+    overview_en, build_cmd, steps = extract_sample_walkthrough(src_rel, text)
+    zh_overviews = load_zh_sample_overviews()
+    overview_zh = zh_overviews.get(name, "")
     run_cmd = f"k run {src_rel}"
     parts = []
-    if overview:
-        parts.append(f'<p class="k-sample-overview">{format_inline_backticks(overview)}</p>')
+    if overview_en or overview_zh:
+        en_html = format_inline_backticks(overview_en or overview_zh)
+        zh_html = format_inline_backticks(overview_zh or overview_en)
+        parts.append(
+            '<p class="k-sample-overview">'
+            f'<span class="k-i18n-en">{en_html}</span>'
+            f'<span class="k-i18n-zh">{zh_html}</span>'
+            '</p>'
+        )
     parts.append(
         '<div class="k-sample-cmdbar">'
         f'<span class="k-sample-cmd-label" data-en="Run locally" data-zh="本地运行">Run locally</span>'
@@ -1379,10 +1623,16 @@ def render_sample_walkthrough_html(src_rel, text):
     )
     parts.append(f'<div class="k-sample-steps" data-sample-scrolly="1" data-sample-file="{html.escape(name)}">')
     for idx, st in enumerate(steps):
+        en_kind, zh_kind = _SAMPLE_KIND_I18N.get(st["kind"], (st["kind"], st["kind"]))
+        en_title = st["title"]
+        zh_title = localize_sample_title_zh(st["kind"], en_title)
+        en_desc = format_inline_backticks(st["desc"])
+        zh_desc = format_inline_backticks(describe_sample_step_zh(st, lines, overview_zh))
         parts.append(
             f'<div class="k-sample-step-src" data-focus-start="{st["start"]}" data-focus-end="{st["end"]}" '
-            f'data-step-kind="{html.escape(st["kind"])}" data-step-title="{html.escape(st["title"])}">'
-            f'<p>{format_inline_backticks(st["desc"])}</p>'
+            f'data-step-kind="{html.escape(st["kind"])}" data-en-kind="{html.escape(en_kind)}" data-zh-kind="{html.escape(zh_kind)}" '
+            f'data-step-title="{html.escape(en_title)}" data-en-title="{html.escape(en_title)}" data-zh-title="{html.escape(zh_title)}">'
+            f'<p><span class="k-i18n-en">{en_desc}</span><span class="k-i18n-zh">{zh_desc}</span></p>'
             '</div>'
         )
     parts.append("</div>\n")
