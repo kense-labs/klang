@@ -7002,6 +7002,10 @@ html[data-theme="dark"] .k-mc-ribbon {
   will-change: height;
 }
 
+.k-sc-viewport.is-morphing {
+  overflow: hidden;
+}
+
 .k-sc-code-wrap {
   position: relative;
   min-width: 100%;
@@ -7109,7 +7113,7 @@ html[data-theme="dark"] .k-mc-ribbon {
 }
 
 .k-sc-code-wrap.has-focus .k-sc-row.is-focus {
-  opacity: 1 !important;
+  opacity: 1;
 }
 
 .k-sc-code-wrap.has-focus .k-sc-row.is-focus .k-sc-ln {
@@ -7118,68 +7122,57 @@ html[data-theme="dark"] .k-mc-ribbon {
   font-weight: 600;
 }
 
-/* Silky Code Hike Morph Entrance, In-Place Crossfade & Soft Accent Tint */
+/* Spatial Four-Edge Code Choreography (slow glide in from outside container edges & outward dispersion) */
 .k-sc-row.is-changed {
-  border-left-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  animation: kScMorphSweep 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.k-sc-row.k-sc-row-morph {
-  animation: kScRowMorph 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.k-sc-row.k-sc-row-morph.is-changed {
-  animation: kScRowMorph 440ms cubic-bezier(0.22, 1, 0.36, 1) both,
-             kScMorphSweep 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border-left-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  animation: kScMorphSweep 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .k-sc-row.k-sc-row-enter {
-  animation: kScRowIn 440ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
+  will-change: transform, opacity;
+  animation: kScRowFlyIn 780ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
 .k-sc-row.k-sc-row-enter.is-changed {
-  animation: kScRowIn 440ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both,
-             kScMorphSweep 780ms cubic-bezier(0.22, 1, 0.36, 1) var(--sc-d, 0ms) both;
+  will-change: transform, opacity;
+  animation: kScRowFlyIn 780ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both,
+             kScMorphSweep 940ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
+}
+
+.k-sc-row.k-sc-row-arrive {
+  will-change: transform, opacity;
+  animation: kScFocusArrive 640ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
 .k-sc-row.k-sc-ghost-out {
   position: absolute;
   left: 0;
   right: 0;
-  animation: kScGhostOut 360ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  will-change: transform, opacity;
+  animation: kScGhostFlyOut 580ms cubic-bezier(0.32, 0, 0.67, 0) var(--sc-d, 0ms) forwards;
 }
 
-.k-sc-row.k-sc-ghost-morph {
-  position: absolute;
-  left: 0;
-  right: 0;
-  animation: kScGhostMorph 260ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+@keyframes kScRowFlyIn {
+  0%   { opacity: 0; transform: translate3d(var(--sc-ix, 160px), var(--sc-iy, 0px), 0) scale(0.985); }
+  30%  { opacity: 0.94; }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
-@keyframes kScRowIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
+@keyframes kScFocusArrive {
+  0%   { opacity: 0; transform: translate3d(var(--sc-ix, 90px), var(--sc-iy, 16px), 0); }
+  32%  { opacity: 0.95; }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-@keyframes kScRowMorph {
-  from { opacity: 0.18; }
-  to   { opacity: 1; }
-}
-
-@keyframes kScGhostOut {
-  from { opacity: 0.92; }
-  to   { opacity: 0; }
-}
-
-@keyframes kScGhostMorph {
-  from { opacity: 0.65; }
-  to   { opacity: 0; }
+@keyframes kScGhostFlyOut {
+  0%   { opacity: 0.88; transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(var(--sc-ox, -140px), var(--sc-oy, 0px), 0) scale(0.985); }
 }
 
 @keyframes kScMorphSweep {
-  0%   { background: color-mix(in srgb, var(--accent) 11%, transparent); }
-  55%  { background: color-mix(in srgb, var(--accent) 5.5%, transparent); }
-  100% { background: color-mix(in srgb, var(--accent) 2.5%, transparent); }
+  0%   { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  62%  { background: color-mix(in srgb, var(--accent) 3.5%, transparent); }
+  100% { background: transparent; }
 }
 
 /* Bilingual Inline Visibility (Instant EN <-> ZH switch without page reload) */
@@ -7348,10 +7341,9 @@ html[data-theme="dark"] .k-sc-run-status.is-err { color: #f87171; }
   .k-sc-row,
   .k-sc-viewport,
   .k-sc-row.is-changed,
-  .k-sc-row.k-sc-row-morph,
   .k-sc-row.k-sc-row-enter,
-  .k-sc-row.k-sc-ghost-out,
-  .k-sc-row.k-sc-ghost-morph {
+  .k-sc-row.k-sc-row-arrive,
+  .k-sc-row.k-sc-ghost-out {
     transition: none !important;
     animation: none !important;
   }

@@ -327,9 +327,50 @@
     var curLines = [];
     var curRich = [];
     var curFocus = null; // array of 0-based line indices or null
+    var lastStepIdx = 0;
     var editingPg = null;
     var heightTimer = null;
     var ghostTimer = null;
+    var clipTimer = null;
+    var arriveTimer = null;
+
+    function computeEdgeVector(idx, total, vw, vh, dir, isMorph, isExit) {
+      var edgeX = Math.min(240, Math.max(115, Math.round((vw || 520) * 0.44)));
+      var edgeY = Math.min(148, Math.max(76, Math.round(Math.max(220, vh || 320) * 0.40)));
+      var band = total >= 5 ? Math.max(1, Math.floor(total * 0.18)) : 0;
+      var scale = isExit ? 0.78 : 1;
+      var x = 0, y = 0;
+
+      if (isMorph) {
+        x = (isExit ? -1 : 1) * Math.round(edgeX * 0.82 * scale);
+        y = ((idx % 2 === 0 ? -10 : 10) * dir);
+      } else if (band > 0 && idx < band) {
+        // Top band: enter from above top edge / exit upward
+        x = (idx % 2 === 0 ? -34 : 34);
+        y = -Math.round(edgeY * scale) * dir;
+      } else if (band > 0 && idx >= total - band) {
+        // Bottom band: enter from below bottom edge / exit downward
+        x = (idx % 2 === 0 ? 34 : -34);
+        y = Math.round(edgeY * scale) * dir;
+      } else {
+        // Core body: alternate gracefully from left & right outside container edges
+        var side = (idx % 2 === 0) ? -1 : 1;
+        if (isExit) side = -side;
+        var norm = total > 1 ? ((idx / (total - 1)) - 0.5) : 0;
+        x = Math.round(side * edgeX * scale);
+        y = Math.round(norm * 46 * dir);
+      }
+      return { x: x, y: y };
+    }
+
+    function armMorphClip(ms) {
+      if (clipTimer) { clearTimeout(clipTimer); clipTimer = null; }
+      viewport.classList.add("is-morphing");
+      clipTimer = setTimeout(function () {
+        viewport.classList.remove("is-morphing");
+        clipTimer = null;
+      }, ms);
+    }
 
     function getActiveCodeText() {
       if (editingPg) {
@@ -483,21 +524,74 @@
 
       if (!tab) return;
 
-      // Case A: Same source code (e.g. Sample Source walkthrough or single-file section focus) -> glide lens ONLY!
+      var dir = stepIdx >= lastStepIdx ? 1 : -1;
+      var prevFocusSet = Object.create(null);
+      if (curFocus && curFocus.length) {
+        for (var pf = 0; pf < curFocus.length; pf++) prevFocusSet[curFocus[pf]] = true;
+      }
+
+      // Case A: Same source code (Sample Source walkthrough / single-file section focus)
+      // Glide spotlight lens AND softly bring newly focused lines in from the container edges!
       var sameCode = curTab === tab && curLines.length === tab.lines.length &&
         (curLines.length === 0 || curLines.join("\n") === tab.lines.join("\n"));
       curTab = tab;
 
       if (sameCode && codeEl.children.length === tab.rich.length) {
+        var changedFocus = !!(focusIndices && focusIndices.length && stepIdx !== lastStepIdx);
+        lastStepIdx = stepIdx;
         setFocusRange(focusIndices, true);
+        if (changedFocus && !reducedMotion) {
+          var rows = codeEl.children;
+          var vwSame = viewport.clientWidth || 520;
+          var vhSame = viewport.clientHeight || 340;
+          var newlyFocused = [];
+          for (var fi = 0; fi < focusIndices.length; fi++) {
+            var rIdx = focusIndices[fi];
+            if (rIdx >= 0 && rIdx < rows.length && !prevFocusSet[rIdx]) {
+              newlyFocused.push(rows[rIdx]);
+            }
+          }
+          if (!newlyFocused.length) {
+            for (var fi2 = 0; fi2 < focusIndices.length; fi2++) {
+              var rIdx2 = focusIndices[fi2];
+              if (rIdx2 >= 0 && rIdx2 < rows.length) newlyFocused.push(rows[rIdx2]);
+            }
+          }
+          if (newlyFocused.length) {
+            armMorphClip(780);
+            if (arriveTimer) { clearTimeout(arriveTimer); arriveTimer = null; }
+            for (var cl = 0; cl < rows.length; cl++) rows[cl].classList.remove("k-sc-row-arrive");
+            void codeEl.offsetHeight;
+            var lim = Math.min(newlyFocused.length, 28);
+            for (var nf = 0; nf < lim; nf++) {
+              var rv = computeEdgeVector(nf, lim, vwSame * 0.65, vhSame * 0.65, dir, false, false);
+              var nr = newlyFocused[nf];
+              nr.style.setProperty("--sc-ix", rv.x + "px");
+              nr.style.setProperty("--sc-iy", rv.y + "px");
+              nr.style.setProperty("--sc-d", Math.min(180, nf * 20) + "ms");
+              nr.classList.add("k-sc-row-arrive");
+            }
+            arriveTimer = setTimeout(function () {
+              for (var c2 = 0; c2 < rows.length; c2++) rows[c2].classList.remove("k-sc-row-arrive");
+              arriveTimer = null;
+            }, 860);
+          }
+        }
         return;
       }
 
-      // Case B: Morph ONE persistent code block via Hybrid LCS + Smooth In-Place Crossfade + Viewport Breathing!
+      lastStepIdx = stepIdx;
+
+      // Case B: True Spatial Four-Edge Morphing on ONE persistent code block!
+      // - Exact LCS anchor lines glide smoothly vertically via FLIP
+      // - Removed lines drift gracefully OUT past the four edges of the viewport
+      // - New & edited lines glide slowly IN from outside all four edges into exact alignment
       var nextRich = tab.rich;
       var nextLines = tab.lines;
       var hadPrev = curLines.length > 0 && codeEl.children.length > 0;
       var oldViewH = hadPrev ? viewport.getBoundingClientRect().height : 0;
+      var vw = viewport.clientWidth || 520;
+      var vh = Math.max(220, oldViewH || viewport.clientHeight || 340);
       var oldTops = [];
       var oldRowsSnap = [];
       if (hadPrev) {
@@ -510,24 +604,29 @@
       var matches = hadPrev ? computeLineMatches(curLines, nextLines) : { prevToNext: {}, nextToPrev: {}, morphPrev: {}, morphNext: {} };
       var hasShared = Object.keys(matches.nextToPrev).length > 0 || Object.keys(matches.morphNext).length > 0;
 
-      // Spawn soft in-place fading ghosts ONLY for genuinely removed lines (or subtle fade of morphed lines)
+      // Spawn exiting ghosts drifting smoothly OUT past the four container edges
       if (ghostTimer) { clearTimeout(ghostTimer); ghostTimer = null; }
       ghosts.innerHTML = "";
       if (hadPrev && !reducedMotion) {
+        armMorphClip(1020);
         var ghostCount = 0;
-        for (var pi = 0; pi < oldRowsSnap.length && ghostCount < 32; pi++) {
+        for (var pi = 0; pi < oldRowsSnap.length && ghostCount < 36; pi++) {
           if (matches.prevToNext[pi] === undefined) {
-            var isMorphed = matches.morphPrev[pi] !== undefined;
+            var isMorphedOut = matches.morphPrev[pi] !== undefined;
+            var gv = computeEdgeVector(pi, oldRowsSnap.length, vw, vh, dir, isMorphedOut, true);
             var g = oldRowsSnap[pi].cloneNode(true);
-            g.className = "k-sc-row " + (isMorphed ? "k-sc-ghost-morph" : "k-sc-ghost-out");
+            g.className = "k-sc-row k-sc-ghost-out";
             g.style.top = oldTops[pi] + "px";
             g.style.transform = "";
             g.style.transition = "";
+            g.style.setProperty("--sc-ox", gv.x + "px");
+            g.style.setProperty("--sc-oy", gv.y + "px");
+            g.style.setProperty("--sc-d", Math.min(120, ghostCount * 14) + "ms");
             ghosts.appendChild(g);
             ghostCount++;
           }
         }
-        ghostTimer = setTimeout(function () { ghosts.innerHTML = ""; }, 420);
+        ghostTimer = setTimeout(function () { ghosts.innerHTML = ""; }, 760);
       }
 
       // Render new rows into the SINGLE persistent <code> element
@@ -535,8 +634,9 @@
       var frag = document.createDocumentFragment();
       var flipRows = [];
       var enterCount = 0;
+      var totalNext = nextRich.length;
 
-      for (var ni = 0; ni < nextRich.length; ni++) {
+      for (var ni = 0; ni < totalNext; ni++) {
         var row = document.createElement("span");
         var matchedPrev = matches.nextToPrev[ni];
         var morphedFrom = matches.morphNext[ni];
@@ -565,12 +665,12 @@
         if (hadPrev && !reducedMotion) {
           if (matchedPrev !== undefined) {
             flipRows.push({ row: row, oldTop: oldTops[matchedPrev] });
-          } else if (isMorph) {
-            flipRows.push({ row: row, oldTop: oldTops[morphedFrom] });
-            row.classList.add("k-sc-row-morph");
           } else {
+            var ev = computeEdgeVector(ni, totalNext, vw, vh, dir, isMorph, false);
             row.classList.add("k-sc-row-enter");
-            row.style.setProperty("--sc-d", Math.min(84, enterCount * 10) + "ms");
+            row.style.setProperty("--sc-ix", ev.x + "px");
+            row.style.setProperty("--sc-iy", ev.y + "px");
+            row.style.setProperty("--sc-d", Math.min(240, enterCount * 26) + "ms");
             enterCount++;
           }
         }
@@ -588,7 +688,7 @@
         var maxH = parseFloat(window.getComputedStyle ? window.getComputedStyle(viewport).maxHeight : "0") || 620;
         var targetViewH = Math.min(maxH, pre.scrollHeight);
 
-        // 1. FLIP surviving & morphed lines vertically
+        // 1. FLIP surviving anchor lines vertically
         for (var f = 0; f < flipRows.length; f++) {
           var item = flipRows[f];
           var dy = item.oldTop - item.row.offsetTop;
@@ -608,17 +708,17 @@
         // Play FLIP + viewport height transitions
         for (var f2 = 0; f2 < flipRows.length; f2++) {
           if (flipRows[f2].moved) {
-            flipRows[f2].row.style.transition = "transform 520ms cubic-bezier(0.22, 1, 0.36, 1)";
+            flipRows[f2].row.style.transition = "transform 720ms cubic-bezier(0.16, 1, 0.3, 1)";
             flipRows[f2].row.style.transform = "translateY(0)";
           }
         }
         if (animateH) {
-          viewport.style.transition = "height 460ms cubic-bezier(0.22, 1, 0.36, 1)";
+          viewport.style.transition = "height 620ms cubic-bezier(0.16, 1, 0.3, 1)";
           viewport.style.height = targetViewH.toFixed(1) + "px";
           heightTimer = setTimeout(function () {
             viewport.style.transition = "";
             viewport.style.height = "";
-          }, 480);
+          }, 640);
         }
       }
 
