@@ -1198,10 +1198,11 @@ def build_byte_by_byte_pages(out_dir, pandoc_exe, groups):
             f.write(
                 f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
                 f'<title>{html.escape(title)}</title>'
-                f'<meta http-equiv="refresh" content="0; url={target_href}">'
                 f'<link rel="canonical" href="{target_href}">'
-                f'<script>location.replace("{target_href}");</script></head>'
-                f'<body><a href="{target_href}">{html.escape(title)}</a></body></html>\n'
+                f'<script>(function(){{var u="{target_href}";'
+                f'if(window.top&&window.top!==window.self){{window.top.location.replace(u+"?v={BBB_VER}");}}'
+                f'else{{window.location.replace(u);}}}})();</script></head>'
+                f'<body><a href="{target_href}" target="_top">{html.escape(title)}</a></body></html>\n'
             )
 
 
