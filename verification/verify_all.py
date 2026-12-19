@@ -62,6 +62,9 @@ def run_z3() -> None:
         ("MUTANT_CHECK_SUM_NO_OVERFLOW_GUARD", "sat"),
         ("THEOREM_10_DECREASES_TERMINATION_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_DECREASES_NO_LOWER_BOUND", "sat"),
+        ("THEOREM_11_SELF_CLOSING_NO_VACUOUS_OR_WEAK", "unsat"),
+        ("MUTANT_CHECK_NO_WITNESS_GATE", "sat"),
+        ("THEOREM_12_QUANT_SLICE_SOUNDNESS", "unsat"),
     ]
     idx = 0
     for name, want in expected:

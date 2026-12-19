@@ -1,10 +1,8 @@
 # K for C++ and Rust Programmers: Translating Common Patterns
 
-Oct 22, 2026 · @Ben
-
 Most C++ and Rust code translates to K once you stop asking "where do I allocate this?" and start asking "which scope owns this, and what array does it live in?" This guide takes patterns you already write daily and shows the K shape of each, with the reason it differs.
 
-It is drawn from the official [tutorial](tutorial.md), [language reference](reference.md), [standard library](stdlib.md) and design notes. The examples use syntax shown in those documents; check the reference when something does not compile. Most examples assume `import std;` at the top of the file (for `trim`, `split`, `sort`, `filter`, `remove_at` and friends), and the `dictionary` examples also need `import dictionary;`.
+All examples align with the [tutorial](tutorial.md), [language reference](reference.md), and [standard library](stdlib.md). Most examples assume `import std;` at the top of the file (for `trim`, `split`, `sort`, `filter`, `remove_at` and friends), and the `dictionary` examples also need `import dictionary;`.
 
 ## The one shift: memory is a few stacks
 

@@ -4933,6 +4933,9 @@ The language's own functions:
 | `str(a, b, …) -> u8[>..]` | the arguments' text as a fresh string, built at its destination (§3.7) |
 | `format(out, a, b, …)` | the arguments' text appended to `out`, any growable `u8` array (§3.7) |
 | `assert(c)` | aborts unless `c`, a `bool` or an optional, which it narrows (§9.3, §3.8) |
+| `prove(c)` | compile-time-only BCE proof check; fails compilation unless `c` is provable from current flow facts |
+| `old(x: T) -> T` | references the pre-state entry value of `x` inside an `ensures` contract clause |
+| `distinct(a, b) -> bool` | non-aliasing precondition in `requires` clauses; checked statically by BCE and unlocks C `__restrict` |
 | `abort(msg: u8[:])`, `exit(code: i64)` | end the program; both diverge (§9.3) |
 | `copy(x) -> T` | a fresh copy of the stored value `x` names (§4.1) |
 | `default<T>() -> T` | the value a fixed-size `T` has before anything is written to it (§4.2) |

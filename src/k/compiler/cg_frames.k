@@ -449,12 +449,68 @@ fn cg_param_may_point(tid: u32) -> bool {
     return k == TY_REF || k == TY_SLICE || cg_is_resz(tid) || cg_is_bytes_t(tid) || cg_ptr_abi(tid);
 }
 
+recursive fn cg_contract_has_distinct(nid: u32, na: const u8[:], nb: const u8[:]) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_BINARY && n.op == TK_ANDAND {
+        return cg_contract_has_distinct(n.a, na, nb) || cg_contract_has_distinct(n.b, na, nb);
+    }
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            let a0 = g_ast_node_ids[cd.args_off as i64];
+            let a1 = g_ast_node_ids[(cd.args_off + 1) as i64];
+            if g_ast_nodes[a0 as i64].kind == NK_IDENT && g_ast_nodes[a1 as i64].kind == NK_IDENT {
+                let s0 = ast_str(g_ast_nodes[a0 as i64].text);
+                let s1 = ast_str(g_ast_nodes[a1 as i64].text);
+                if (sh_bytes_eq(s0, na) && sh_bytes_eq(s1, nb)) ||
+                   (sh_bytes_eq(s0, nb) && sh_bytes_eq(s1, na)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+fn cg_contract_distinct_pair(sf: AstFn, pi: u32, pj: u32) -> bool {
+    if sf.contracts_len == 0 || pi >= sf.params_len || pj >= sf.params_len { return false; }
+    let na = ast_str(g_ast_params[(sf.params_off + pi) as i64].name);
+    let nb = ast_str(g_ast_params[(sf.params_off + pj) as i64].name);
+    var ci: u32 = 0;
+    while ci < sf.contracts_len {
+        let c = g_ast_contracts[(sf.contracts_off + ci) as i64];
+        if !c.is_ensures && cg_contract_has_distinct(c.expr, na, nb) { return true; }
+        ci += 1;
+    }
+    return false;
+}
+
 fn cg_param_distinct_exact(sp: u32, pi: u32) -> bool {
     if g_cg_opts.norestrict { return false; }
     let spec = g_tc_specs[sp as i64];
     let sf = g_ast_fns[spec.fn_id as i64];
     let si = g_cg_sinfo[sp as i64];
-    if (sf.flags & FNF_EXPORT) != 0 || si.glb_len > 0 || si.fv_len > 0 { return false; }
+    if si.glb_len > 0 || si.fv_len > 0 { return false; }
+    // Check explicit `requires distinct(a, b)` contract first (valid even on exported functions).
+    if sf.contracts_len > 0 && pi < sf.params_len {
+        var all_cd = true;
+        var has_other = false;
+        var pj0: u32 = 0;
+        while pj0 < spec.params_len {
+            if pj0 != pi && pj0 < spec.argtypes_len {
+                let ptj0 = g_tc_type_ids[(spec.argtypes_off + pj0) as i64];
+                if cg_param_may_point(ptj0) {
+                    has_other = true;
+                    if !cg_contract_distinct_pair(sf, pi, pj0) { all_cd = false; break; }
+                }
+            }
+            pj0 += 1;
+        }
+        if has_other && all_cd { return true; }
+    }
+    if (sf.flags & FNF_EXPORT) != 0 { return false; }
     if pi >= spec.rootargs_len || pi >= spec.argtypes_len { return false; }
     let rai = g_tc_root_args[(spec.rootargs_off + pi) as i64];
     if rai.cls <= 0 || (rai.flags & RGF_EXACT) == 0 || (rai.flags & RGF_CONCRETE) == 0 || (rai.flags & RGF_UNKNOWN) != 0 { return false; }
@@ -3104,7 +3160,7 @@ fn cg_collect_specs() {
     var si: i64 = 0;
     while si < g_tc_specs.len {
         let sp = g_tc_specs[si];
-        if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
+        if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID && (g_ast_fns[sp.fn_id as i64].flags & FNF_SPEC) == 0 {
             g_cg_cs_sp_lidx.push(g_cg_livespecs.len as i32);
             g_cg_livespecs.push(si as u32);
             g_cg_sinfo[si].live = true;

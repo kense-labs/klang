@@ -8,7 +8,7 @@
 ; Verified by Z3 (fail-closed via verification/verify_all.py).
 ; ============================================================================
 
-(set-logic QF_LIA)
+(set-logic ALL)
 
 ; ---- Theorem 1: Difference-constraint index check soundness ----
 ; BCE proves `a[i]` safe iff:
@@ -323,5 +323,51 @@
 (assert (<= m1 (- m0 1)))
 (assert (< m1 0))
 (echo "MUTANT_CHECK_DECREASES_NO_LOWER_BOUND (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 11: Self-Closing Gate Soundness (No Vacuous or Tautological SMT-Verified) ----
+; A verdict is accepted as SMT-Verified iff witness_sat AND proof_unsat AND mutant_caught.
+; Prove that no accepted verdict can ever arise from contradictory preconditions (vacuous)
+; or an unfalsifiable/tautological postcondition (weak_spec).
+(push)
+(declare-const req_sat Bool)
+(declare-const proof_unsat Bool)
+(declare-const mut_sat Bool)
+(declare-const accepted Bool)
+(assert (= accepted (and req_sat proof_unsat mut_sat)))
+; Negated soundness: can accepted hold when req is unsatisfiable OR no mutant can violate post?
+(assert (and accepted (or (not req_sat) (not mut_sat))))
+(echo "THEOREM_11_SELF_CLOSING_NO_VACUOUS_OR_WEAK (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 7 (must be SAT): Dropping K_WITNESS allows vacuous false => P to be accepted ----
+(push)
+(declare-const req_sat Bool)
+(declare-const proof_unsat Bool)
+(declare-const accepted Bool)
+; Vacuous preconditions imply proof_unsat holds trivially:
+(assert (=> (not req_sat) proof_unsat))
+; Mutant: accept whenever proof_unsat without checking req_sat!
+(assert (= accepted proof_unsat))
+(assert (and accepted (not req_sat)))
+(echo "MUTANT_CHECK_NO_WITNESS_GATE (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 12: Slice Quantifier + Bounds Soundness ----
+; Given xs.len > 0 and forall i in [0, xs.len). xs[i] >= 0, index 0 is in-bounds,
+; xs[0] >= 0, and exists i in [0, xs.len). xs[i] == xs[0].
+(push)
+(declare-const xs_arr (Array Int Int))
+(declare-const xs_len Int)
+(assert (> xs_len 0))
+(assert (forall ((i Int)) (=> (and (<= 0 i) (< i xs_len)) (>= (select xs_arr i) 0))))
+(define-fun res () Int (select xs_arr 0))
+(assert (not (and (<= 0 0) (< 0 xs_len)
+                  (>= res 0)
+                  (exists ((j Int)) (and (<= 0 j) (< j xs_len) (= (select xs_arr j) res))))))
+(echo "THEOREM_12_QUANT_SLICE_SOUNDNESS (expect unsat):")
 (check-sat)
 (pop)

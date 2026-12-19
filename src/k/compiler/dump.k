@@ -778,7 +778,8 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
     if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 {
         out.append("checkfree ");
     }
-    if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
+    if (sf.flags & FNF_SPEC) != 0 { out.append("spec "); }
+    else if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_SIMD) != 0 { out.append("simd "); }
     if (sf.flags & FNF_INLINE) != 0 { out.append("inline "); }
     if (sf.flags & FNF_REC) != 0 { out.append("recursive "); }
@@ -1095,6 +1096,17 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_operand(out, n.a, ind, false);
         out.append("..");
         dump_operand(out, n.b, ind, false);
+        return;
+    }
+    if k == NK_QUANT {
+        out.append(if (n.flags & NF_FLAG0) != 0 { "exists(" } else { "forall(" });
+        out.append(ast_str(n.text));
+        out.append(" in ");
+        dump_operand(out, n.a, ind, false);
+        out.append("..");
+        dump_operand(out, n.b, ind, false);
+        out.append(") ");
+        dump_operand(out, n.c, ind, false);
         return;
     }
     if k == NK_IFEXPR {

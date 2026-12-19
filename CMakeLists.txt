@@ -374,6 +374,7 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/lsp_features.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/build_flags.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/stacks_report.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/verify_native.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/verify_smt.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/token.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/lexer.k"

@@ -3537,6 +3537,9 @@ Hello, world! 42
 | `str(a, b, …) -> u8[>..]` | 将文本作为新字符串，直接构建于目标位置 | [6](#rendering-text) |
 | `format(out, a, b, …)` | 将文本追加到 `out`（任意可增长的 `u8` 数组） | [6](#rendering-text) |
 | `assert(c)` | 若 `c` 不成立则中止程序；`c` 可为 `bool` 或可选类型（并将其收窄） | [20](#stopping-the-program) |
+| `prove(c)` | 编译期零开销 BCE 证明检查；若无法由当前流事实证明 `c` 则编译失败 | [20](#stopping-the-program) |
+| `old(x: T) -> T` | 在 `ensures` 后置条件中引用参数 `x` 进入函数前的初始值 | [20](#stopping-the-program) |
+| `distinct(a, b) -> bool` | 在 `requires` 中声明两个切片/数组/引用参数互不别名；由 BCE 静态强制并解锁 C `__restrict` | [20](#stopping-the-program) |
 | `abort(msg)`, `exit(code)` | 终止程序；两者均不返回 | [20](#stopping-the-program) |
 | `copy(x) -> T` | 创建 `x` 所指存储值的一份新副本 | [4](#copies-are-visible) |
 | `default<T>() -> T` | 定长类型 `T` 在写入任何内容前的初始值，并应用已声明的默认值 | [8](#field-defaults) |

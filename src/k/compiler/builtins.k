@@ -73,7 +73,9 @@ const B_C_FN_PTR:               i8 = 41;
 const B_PROVE:                  i8 = 42;
 const B_REQUIRE:                i8 = 43;
 const B_ENSURE:                 i8 = 44;
-const B_COUNT:                  i8 = 45;
+const B_OLD:                    i8 = 45;
+const B_DISTINCT:               i8 = 46;
+const B_COUNT:                  i8 = 47;
 
 struct BuiltinMeta {
     minargs: u8  = 0,
@@ -110,6 +112,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
             if c0 == 'l' && sh_bytes_eq(name, "len") { return B_LEN; }
             if c0 == 'c' && sh_bytes_eq(name, "cap") { return B_CAP; }
             if c0 == 'p' && sh_bytes_eq(name, "pop") { return B_POP; }
+            if c0 == 'o' && sh_bytes_eq(name, "old") { return B_OLD; }
         },
         4 => {
             if c0 == 'e' && sh_bytes_eq(name, "exit") { return B_EXIT; }
@@ -152,6 +155,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
             }
             if c0 == 'i' && sh_bytes_eq(name, "index_of") { return B_INDEX_OF; }
             if c0 == 'c' && sh_bytes_eq(name, "c_fn_ptr") { return B_C_FN_PTR; }
+            if c0 == 'd' && sh_bytes_eq(name, "distinct") { return B_DISTINCT; }
         },
         9 => {
             if c0 == 'm' && sh_bytes_eq(name, "move_from") { return B_MOVE_FROM; }
@@ -202,6 +206,8 @@ fn comp_builtin_meta(k: i8) -> BuiltinMeta {
         B_PROVE => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_REQUIRE => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_ENSURE => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_OLD => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_DISTINCT => BuiltinMeta { minargs: 2, maxargs: 2 },
         B_ABORT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_EXIT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_HARDWARE_THREADS => BuiltinMeta { minargs: 0, maxargs: 0, ret_ch: 'i' },

@@ -91,7 +91,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
                       ext_lsp_usage:    const u8[:],
                       ext_lsp_opts:     const u8[:],
                       ext_help_kv: const u8[:]) -> bool {
-    for cmd in ["add", "remove", "install", "lock", "tree", "audit", "vendor", "verify", "publish"] {
+    for cmd in ["add", "remove", "install", "lock", "tree", "audit", "vendor", "publish"] {
         if cmd == topic {
             out.append("k add [--dev] [--name module] (owner/repo | --path dir) [--version range | --ref ref]\nk remove module\nk lock | install | tree | vendor [--offline] [--locked]\nk update --deps    Refresh dependency pins\nk audit            Check offline integrity and constraints\nk verify           Run tests/e2e.k and check verification/model.k rows\nk publish [--dry-run]    Stage a local release in K_HOME/registry\n"); return true;
         }
@@ -293,16 +293,25 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
     if sh_bytes_eq(topic, "verify") {
         out.append("""
             usage: k verify file.k [options]
+                   k verify                 (inside a k.kcl project: runs tests/e2e.k)
 
-            Runs modular BCE proofs plus an optional SMT-LIB2 solver backend (default: z3)
-            to discharge nonlinear contracts with machine-integer overflow checks and
-            source-level counterexamples, reporting tiered certificates:
-              Compiler-Proved | SMT-Verified | Counterexample | Unknown | Assumed (FFI)
+            Runs modular BCE proofs plus K's built-in pure-K mathematical theorem prover
+            (default: builtin, zero external dependencies; optional external SMT via --solver z3)
+            with vacuity (witness) checks, planted-mutant able-to-fail checks, spec fn twin
+            oracles, quantifiers (forall/exists), SHA-256 proof caching, contract freeze /
+            escape-hatch guards, and executable counterexample replay:
+              Compiler-Proved | SMT-Verified | Counterexample | Vacuous | Weak-Spec | Unknown | Assumed (FFI)
 
             Options:
               --only prefix         Verify only functions whose qualified name starts with prefix.
-              --solver path         SMT solver executable name or path (default: z3).
+              --solver path         Prover backend: builtin (default, pure K) or external solver (e.g. z3).
               --timeout ms          Per-obligation solver timeout in milliseconds (default: 5000).
+              --no-cache            Bypass the SHA-256 proof cache under K_HOME/verify-cache.
+              --freeze path         Write a SHA-256 contract lockfile after verification passes.
+              --check-freeze path   Fail closed (ESCAPE_HATCH) if contracts/flags/FFI weakened.
+              --emit-repro dir      Write runnable .k counterexample repro files into dir.
+              --replay              Execute emitted counterexample repro(s) via k run --no-bce.
+              --no-mutant-check     Skip planted-mutant able-to-fail check on ensures clauses.
               --json                Emit the tiered verification certificate as JSON on stdout.
             """);
         out.push('\n');
@@ -757,7 +766,9 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     }
     if sh_bytes_eq(verb, "verify") {
         return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--solver") ||
-               sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--diagnostics") ||
+               sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--freeze") ||
+               sh_bytes_eq(arg, "--check-freeze") || sh_bytes_eq(arg, "--emit-repro") ||
+               sh_bytes_eq(arg, "--diagnostics") ||
                sh_bytes_eq(arg, "--diagnostics-file") || sh_bytes_eq(arg, "-D");
     }
     if verb.len > 0 && !sh_bytes_eq(verb, "run") && !sh_bytes_eq(verb, "check") &&

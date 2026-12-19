@@ -618,7 +618,11 @@ struct CliConfig {
     ext_opts_o:     i64         = 0, ext_opts_l: i64 = 0,
     claims_only_o:  i64         = 0, claims_only_l: i64 = 0,
     verify_solver_o: i64        = 0, verify_solver_l: i64 = 0,
+    verify_freeze_o: i64        = 0, verify_freeze_l: i64 = 0,
+    verify_chkfrz_o: i64        = 0, verify_chkfrz_l: i64 = 0,
+    verify_repro_o:  i64        = 0, verify_repro_l:  i64 = 0,
     verify_timeout_ms: i64      = 5000,
+    verify_no_cache: bool       = false, verify_replay: bool = false, verify_no_mutant: bool = false,
     dump:           bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
     specs:          bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
     nobce:          bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
@@ -1127,7 +1131,26 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         if cfg.verify_solver_l > 0 {
             g_sh_verify_solver.append(cli_cfg_s(cfg_buf, cfg.verify_solver_o, cfg.verify_solver_l));
         }
+        g_sh_verify_freeze.clear();
+        if cfg.verify_freeze_l > 0 {
+            g_sh_verify_freeze.append(cli_cfg_s(cfg_buf, cfg.verify_freeze_o, cfg.verify_freeze_l));
+        }
+        g_sh_verify_check_freeze.clear();
+        if cfg.verify_chkfrz_l > 0 {
+            g_sh_verify_check_freeze.append(cli_cfg_s(cfg_buf, cfg.verify_chkfrz_o, cfg.verify_chkfrz_l));
+        }
+        g_sh_verify_emit_repro.clear();
+        if cfg.verify_repro_l > 0 {
+            g_sh_verify_emit_repro.append(cli_cfg_s(cfg_buf, cfg.verify_repro_o, cfg.verify_repro_l));
+        }
+        g_sh_verify_exe.clear();
+        if cfg.exe_l > 0 {
+            g_sh_verify_exe.append(cli_cfg_s(cfg_buf, cfg.exe_o, cfg.exe_l));
+        }
         g_sh_verify_timeout_ms = cfg.verify_timeout_ms;
+        g_sh_verify_no_cache = cfg.verify_no_cache;
+        g_sh_verify_replay = cfg.verify_replay;
+        g_sh_verify_no_mutant = cfg.verify_no_mutant;
 
         var comp_out: u8[>..] = [];
         let crc = sh_compile_fs_into(file, sdirs_nul[..], test_overlay[..], rt_ext[..],
@@ -1679,7 +1702,13 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var claims_only: u8[>..] = [];
     var claims_json = false; var claims_fail_ffi = false;
     var verify_solver: u8[>..] = [];
+    var verify_freeze: u8[>..] = [];
+    var verify_chkfrz: u8[>..] = [];
+    var verify_repro:  u8[>..] = [];
     var verify_timeout_ms: i64 = 5000;
+    var verify_no_cache = false;
+    var verify_replay = false;
+    var verify_no_mutant = false;
     var mc_fb_report = false; var mc_fb_json = false;
     var forcejit = false; var standalone = false; var shared = false;
     var native_backend = false;
@@ -1761,6 +1790,18 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         else if arg == "--solver" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1; verify_solver.clear(); verify_solver.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
         }
+        else if arg == "--freeze" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_freeze.clear(); verify_freeze.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--check-freeze" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_chkfrz.clear(); verify_chkfrz.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--emit-repro" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_repro.clear(); verify_repro.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--no-cache" && verb[..] == "verify" { verify_no_cache = true; }
+        else if arg == "--replay" && verb[..] == "verify" { verify_replay = true; }
+        else if arg == "--no-mutant-check" && verb[..] == "verify" { verify_no_mutant = true; }
         else if arg == "--timeout" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1;
             let raw = args_nul[a_off[i]..(a_off[i] + a_len[i])];
@@ -2116,6 +2157,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var cfg_buf: u8[>..] = [];
     var cfg = CliConfig {
         verify_timeout_ms: verify_timeout_ms,
+        verify_no_cache: verify_no_cache, verify_replay: verify_replay, verify_no_mutant: verify_no_mutant,
         dump:           dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
         nocgen:         nocgen, roundtrip: roundtrip, multitest: multitest,
         nobce:          nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
@@ -2147,6 +2189,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.ext_opts_o = cfg_buf.len; cfg.ext_opts_l = ext_opts_nul.len; cfg_buf.append(ext_opts_nul[..]);
     cfg.claims_only_o = cfg_buf.len; cfg.claims_only_l = claims_only.len; cfg_buf.append(claims_only[..]);
     cfg.verify_solver_o = cfg_buf.len; cfg.verify_solver_l = verify_solver.len; cfg_buf.append(verify_solver[..]);
+    cfg.verify_freeze_o = cfg_buf.len; cfg.verify_freeze_l = verify_freeze.len; cfg_buf.append(verify_freeze[..]);
+    cfg.verify_chkfrz_o = cfg_buf.len; cfg.verify_chkfrz_l = verify_chkfrz.len; cfg_buf.append(verify_chkfrz[..]);
+    cfg.verify_repro_o = cfg_buf.len; cfg.verify_repro_l = verify_repro.len; cfg_buf.append(verify_repro[..]);
 
     var tclooked = false;
     var havetc = false;

@@ -1273,6 +1273,7 @@ var g_tc_exp_nodes:      i64                  = 0;
 var g_tc_cond_rebinds:   TcCondRebind[>..<]   = [];
 var g_tc_defer_mentions: TcDeferMention[>..<] = [];
 var g_tc_in_defer_depth: i32                  = 0;
+var g_tc_in_spec:        i32                  = 0;
 var g_tc_lit_adapts:     TcLitAdapt[>..<]     = [];
 var g_tc_lit_checks:     TcLitCheck[>..<]     = [];
 var g_tc_lit_flows:      TcLitFlow[>..<]      = [];
@@ -1697,6 +1698,7 @@ fn tc_reset() {
     g_tc_cond_rebinds.clear();
     g_tc_defer_mentions.clear();
     g_tc_in_defer_depth = 0;
+    g_tc_in_spec = 0;
     g_tc_lit_adapts.clear();
     g_tc_lit_checks.clear();
     g_tc_lit_flows.clear();

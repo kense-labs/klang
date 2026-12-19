@@ -1584,6 +1584,17 @@ recursive fn bce_expr_text_into(out: u8[>..]&, nid_in: u32) {
         out.push(')');
         return;
     }
+    if k == NK_QUANT {
+        out.append(if (n.flags & NF_FLAG0) != 0 { "exists(" } else { "forall(" });
+        out.append(ast_str(n.text));
+        out.append(" in ");
+        bce_expr_text_into(out, n.a);
+        out.append("..");
+        bce_expr_text_into(out, n.b);
+        out.append(") ");
+        bce_expr_text_into(out, n.c);
+        return;
+    }
     dump_node(out, nid, 0);
 }
 

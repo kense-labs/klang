@@ -128,6 +128,7 @@ const NK_FNDECL:      u8 = 36;
 const NK_STRUCTDECL:  u8 = 37;
 const NK_ENUMDECL:    u8 = 38;
 const NK_ALIASDECL:   u8 = 39;
+const NK_QUANT:       u8 = 40;
 
 // Node flags (per-kind bit meanings)
 const NF_FLAG0: u16 = 1;  // IntLit.uns, BoolLit.val, StrLit.multiline, AsCast.unchecked, Dot.optchain,
@@ -162,6 +163,7 @@ const FNF_INHERIT_AF: u32 = 262144; // Nested fn or default-mode fn inherited ab
 const FNF_MAY_ABORT:  u32 = 524288; // Explicit opt-out from module default abortfree/checkfree
 const FNF_TOTAL:      u32 = 1048576; // Terminating + abortfree + checkfree
 const FNF_INHERIT_TOT: u32 = 2097152; // Nested fn or default-mode fn inherited total
+const FNF_SPEC:       u32 = 4194304; // Mathematical specification oracle (erased from runtime codegen)
 
 // Secondary function flags (flags2)
 const FNF2_TASK_JOIN:      u32 = 1;

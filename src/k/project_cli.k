@@ -13,7 +13,9 @@ fn kp_verify_is_smt(args: const u8[:]) -> bool {
     let parts = split(args, 0);
     for a in parts {
         if a.len == 0 { continue; }
-        if a == "--solver" || a == "--timeout" || a == "--only" || a == "--json" { return true; }
+        if a == "--solver" || a == "--timeout" || a == "--only" || a == "--json" ||
+           a == "--no-cache" || a == "--freeze" || a == "--check-freeze" ||
+           a == "--emit-repro" || a == "--replay" || a == "--no-mutant-check" { return true; }
         if a.len >= 2 && a[a.len - 2] == '.' && a[a.len - 1] == 'k' { return true; }
     }
     return false;

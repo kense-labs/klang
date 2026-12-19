@@ -823,7 +823,7 @@ recursive fn mc_mark_spec_live(sp_id: u32) {
     if g_mc_spec_lbl[sp_id as i64] != NO_ID { return; }
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
-    if (sf.flags & FNF_EXTERN) != 0 { return; }
+    if (sf.flags & (FNF_EXTERN | FNF_SPEC)) != 0 { return; }
     g_mc_spec_lbl[sp_id as i64] = mc_new_label();
     g_mc_live_specs.push(sp_id);
     if sp.body != NO_ID { mc_scan_calls_in(sp.body); }

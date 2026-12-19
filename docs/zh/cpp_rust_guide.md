@@ -1,11 +1,9 @@
 <a id="k-for-c-and-rust-programmers-translating-common-patterns"></a>
 # 面向 C++ 与 Rust 程序员的 K 语言指南：常见模式转换
 
-2026 年 10 月 22 日 · @Ben
+一旦你不再问“我该在哪里分配它？”，而是开始问“哪个作用域拥有它，它住在哪个数组里？”，大多数 C++ 和 Rust 代码就能直接转换到 K。本指南选取系统编程中每天都会遇到的常见模式，对照展示 C++/Rust 与 K 的对应写法及其背后的内存模型差异。
 
-一旦你不再问“我该在哪里分配它？”，而是开始问“哪个作用域拥有它，它住在哪个数组里？”，大多数 C++ 和 Rust 代码就能直接转换到 K。本指南选取你每天都在写的常见模式，展示它们在 K 中的对应写法，并解释其背后的差异原因。
-
-本文内容整理自官方[教程](tutorial.md)、[语言参考](reference.md)、[标准库](stdlib.md)和设计笔记。文中的示例使用这些文档所示的语法；如果某段代码无法编译，请查阅语言参考。大多数示例假设文件顶部已有 `import std;`（用于 `trim`、`split`、`sort`、`filter`、`remove_at` 等函数），而 `dictionary` 示例还需要 `import dictionary;`。
+文中的示例与 [零基础入门教程](tutorial.md)、[语言参考](reference.md)、[标准库](stdlib.md) 保持一致；大多数示例默认顶部已有 `import std;`（用于 `trim`、`split`、`sort`、`filter`、`remove_at` 等函数），`dictionary` 示例还需 `import dictionary;`。
 
 <a id="the-one-shift-memory-is-a-few-stacks"></a>
 ## 核心转变：内存只是几个栈

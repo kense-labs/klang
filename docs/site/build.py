@@ -99,6 +99,7 @@ EN_TO_ZH = {
     "index.html": "README.zh-CN.html",
     "docs/index.html": "docs/zh/index.html",
     "docs/K for C++ and Rust Programmers Translating Common Patterns.html": "docs/zh/cpp_rust_guide.html",
+    "docs/byte_by_byte.html": "docs/zh/byte_by_byte.html",
     "samples/index.html": "docs/zh/samples.html",
     "vscode/index.html": "docs/zh/vscode.html",
     "test/k_in_k/index.html": "docs/zh/k_in_k.html",
@@ -155,6 +156,7 @@ def label_pair(en_url, page_titles):
         "docs/k_spec.html": ("Language Specification", "形式化语言规范"),
         "docs/stdlib.html": ("Standard Library (143)", "标准库指南（143 模块）"),
         "docs/K for C++ and Rust Programmers Translating Common Patterns.html": ("C++ & Rust Migration", "C++ 与 Rust 迁移指南"),
+        "docs/byte_by_byte.html": ("K, Byte by Byte", "图解内存字节布局"),
         "docs/command_line.html": ("Command Line (k)", "命令行工具 (k)"),
         "docs/packages.html": ("Packages & k.kcl", "包管理与 k.kcl 项目"),
         "docs/editors.html": ("KStudio IDE & Editors", "KStudio IDE 与编辑器"),
@@ -194,6 +196,8 @@ def build_sidebar_groups():
             text = open(src_path, encoding="utf-8").read()
             page_titles[out_url] = title_of(text, os.path.basename(src_rel))
             built_urls.add(out_url)
+    if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")):
+        built_urls.add("docs/byte_by_byte.html")
 
     def resolve_items(entries):
         items = []
@@ -225,16 +229,18 @@ def build_sidebar_groups():
         [("docs/tutorial.html#2-running-something", "docs/zh/quickstart.html", "Quick Start (10 min)", "10 分钟快速上手", False)]
         if os.path.exists(os.path.join(ROOT, "docs", "zh", "quickstart.md")) else []
     )
-    byte_entry = []
-    if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")):
-        en_html = "docs/html/K,%20Byte%20by%20Byte.html"
-        zh_html = "docs/html/K,%20Byte%20by%20Byte%20(zh).html" if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte (zh).html")) else en_html
-        byte_entry.append((en_html, zh_html, "K, Byte by Byte", "图解内存字节布局", False))
+    byte_entry = (
+        ["docs/byte_by_byte.html"]
+        if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")) else []
+    )
 
     add_group("learn", "Start & Learn", "快速入门与学习", [
         ("Getting Started", "起步入门", ["index.html", "docs/index.html"] + quickstart_entry + ["docs/tutorial.html"]),
-        ("Guides & Idioms", "实战与规范", ["docs/cookbook.html", "docs/effective_k.html"]),
-        ("Migration & Deep Dive", "迁移与图解", ["docs/K for C++ and Rust Programmers Translating Common Patterns.html"] + byte_entry),
+        ("Guides & Idioms", "实战与规范", [
+            "docs/cookbook.html",
+            "docs/effective_k.html",
+            "docs/K for C++ and Rust Programmers Translating Common Patterns.html",
+        ] + byte_entry),
     ], True)
 
     add_group("reference", "Reference & Stdlib", "参考与标准库", [
@@ -1160,6 +1166,53 @@ def build_page(src_rel, out_rel, out_dir, pandoc_exe, groups):
     apply_kui_chrome(out, root, out_rel, src_rel, groups)
 
 
+def build_byte_by_byte_pages(out_dir, pandoc_exe, groups):
+    """Wrap the interactive K, Byte by Byte diagrams inside the unified K docs site chrome."""
+    pairs = [
+        ("docs/html/K, Byte by Byte.html", "docs/byte_by_byte.html", "K, Byte by Byte", False),
+        ("docs/html/K, Byte by Byte (zh).html", "docs/zh/byte_by_byte.html", "图解内存字节布局（K, Byte by Byte）", True),
+    ]
+    for raw_rel, out_rel, title, zh in pairs:
+        if not os.path.exists(os.path.join(ROOT, raw_rel)):
+            continue
+        out = os.path.join(out_dir, out_rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        depth = out_rel.count("/")
+        root = "../" * depth
+        iframe_src = root + url_quote_rel(raw_rel)
+        open_label = "在新标签页全屏打开 ↗" if zh else "Open standalone poster ↗"
+        lead = (
+            "逐字节互动图解 K 的数据栈、数组族、内联布局与零开销性能来源。"
+            if zh else
+            "Interactive byte-grid visual guide to K's data stacks, array family, inline layout, and zero-overhead speed."
+        )
+        md = (
+            f"# {title}\n\n"
+            f"{lead} [{open_label}]({iframe_src})\n\n"
+            f'<div class="k-embed-wrap" style="margin:1.25rem 0;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface);">'
+            f'<iframe id="k-bbb-frame" src="{iframe_src}" title="{title}" '
+            f'style="width:100%;height:82vh;min-height:760px;border:0;display:block;" loading="eager"></iframe>'
+            f'</div>\n'
+            f'<script>(function(){{var f=document.getElementById("k-bbb-frame");if(!f)return;'
+            f'function sync(){{try{{var d=f.contentDocument;if(!d||!d.documentElement)return;'
+            f'var t=document.documentElement.getAttribute("data-theme")||"light";'
+            f'd.documentElement.setAttribute("data-theme",t);'
+            f'var h=Math.max(d.body.scrollHeight,d.documentElement.scrollHeight);'
+            f'if(h>600)f.style.height=(h+32)+"px";}}catch(e){{}}}}'
+            f'f.addEventListener("load",function(){{sync();setTimeout(sync,400);}});'
+            f'new MutationObserver(sync).observe(document.documentElement,{{attributes:true,attributeFilter:["data-theme"]}});'
+            f'}})();</script>\n'
+        )
+        args = ["--metadata", "pagetitle=" + title,
+                "--variable", "titlesuffix= · K",
+                "--variable", "root=" + root,
+                "--variable", "source=" + raw_rel] + locale_vars(root, out_rel)
+        html_text = pandoc(args, pandoc_exe, stdin_text=md)
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(html_text)
+        apply_kui_chrome(out, root, out_rel, raw_rel, groups)
+
+
 def build_source_page(src_rel, out_dir, pandoc_exe, groups):
     """A program or text file as one highlighted code block on a page."""
     src = os.path.join(ROOT, src_rel)
@@ -1274,6 +1327,7 @@ def main():
     for src_rel, out_rel in PAGES:
         if os.path.exists(os.path.join(ROOT, src_rel)):
             build_page(src_rel, out_rel, out_dir, a.pandoc, groups)
+    build_byte_by_byte_pages(out_dir, a.pandoc, groups)
     for src_rel in SOURCES:
         build_source_page(src_rel, out_dir, a.pandoc, groups)
     favicon_link_tag = (

@@ -4908,6 +4908,9 @@ standard library, written in K under `stdlib/` and documented in
 | `str(a, b, …) -> u8[>..]` | the text as a fresh string, built at its destination | [6](#rendering-text) |
 | `format(out, a, b, …)` | the text appended to `out`, any growable `u8` array | [6](#rendering-text) |
 | `assert(c)` | aborts unless `c`, a `bool` or an optional, which it narrows | [20](#stopping-the-program) |
+| `prove(c)` | compile-time-only BCE proof check; fails compilation unless `c` is provable from current flow facts | [20](#stopping-the-program) |
+| `old(x: T) -> T` | references the pre-state entry value of `x` inside an `ensures` contract clause | [20](#stopping-the-program) |
+| `distinct(a, b) -> bool` | non-aliasing precondition in `requires` clauses; checked statically by BCE and unlocks C `__restrict` | [20](#stopping-the-program) |
 | `abort(msg)`, `exit(code)` | end the program; neither returns | [20](#stopping-the-program) |
 | `copy(x) -> T` | a fresh copy of the stored value `x` names | [4](#copies-are-visible) |
 | `default<T>() -> T` | the value a fixed-size `T` has before anything is written to it, declared defaults applied | [8](#field-defaults) |

@@ -41,6 +41,8 @@ k file.k [options] [-- program args...]
 | `k build file.k` | 使用本机上的 C 编译器构建可执行文件，或配合 `--shared` 构建共享库（[§3](#3-building-an-executable)）。 |
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
 | `k check file.k` | 对程序进行语法解析和类型检查，不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
+| `k claims file.k` | 输出每个函数的编译器安全声明、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
+| `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行自闭环契约证明：含空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、溢出与越界证明、SHA-256 证明缓存、`--freeze`/`--check-freeze` 契约防削弱锁、以及 `--emit-repro`/`--replay` 反例自动复现。 |
 | `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k` 及 `fn test_*()` / `async fn test_*()` 测试（[§9](#running-tests)）。 |
 | `k doc [file.k\|dir...]` | 提取并以纯文本、Markdown 或 JSON 输出 K 源码的文档注释与签名（[§9](#documentation-generation)）。 |
 | `k fetch file.k` | 拉取程序所声明的包（[§7](#7-packages)）。 |

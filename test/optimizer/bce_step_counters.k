@@ -114,12 +114,13 @@ fn unknown_start(v: i64[:], w0: i64) -> i64 {
     return s;
 }
 
-// Declared in the body, the counter starts over every iteration.
+// Declared in the body, the counter starts over every iteration;
+// the Octagon linear domain tracks `w + i == v.len - 1`, proving `0 <= w < v.len`.
 fn redeclared(v: i64[:]) -> i64 {
     var s = 0;
     for i in v.len {
         var w = v.len - 1 - i;
-        s += v[w];                            // bce:keep
+        s += v[w];                            // bce:elide
         w += 1;
     }
     return s;

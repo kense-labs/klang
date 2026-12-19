@@ -440,7 +440,7 @@ recursive fn comp_clone_node_inner(nid: u32) -> u32 {
         nn.b = comp_clone_node(n.b);
         return ast_new_node(nn);
     }
-    if k == NK_WHILE {
+    if k == NK_WHILE || k == NK_QUANT {
         nn.a = comp_clone_node(n.a);
         nn.b = comp_clone_node(n.b);
         nn.c = comp_clone_node(n.c);

@@ -73,7 +73,7 @@ test('all builtin calls and namespace declarations highlight', async () => {
     const lookup = builtins.split('fn comp_lookup_builtin')[1].split('fn comp_builtin_meta')[0];
     const names = [...lookup.matchAll(/sh_bytes_eq\(name,\s*"(\w+)"\)/g)]
         .map(match => match[1])
-        .filter(name => !['len', 'cap'].includes(name));
+        .filter(name => !['len', 'cap'].includes(name) && !name.startsWith('__k_'));
     assert.ok(names.length >= 35, 'expected builtin table from src/k/compiler/builtins.k');
     for (const name of names) {
         const [line] = await tokenize(`${name}()`);

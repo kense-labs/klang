@@ -55,8 +55,8 @@ def render_asm_drawer(zh=False, verified_map=None):
     replay_lbl = "重播动画" if zh else "Replay"
     src_hdr = "K"
     asm_hdr = "Machine code (ARM64)"
-    pipe_en = ["1. Extract VCs", "2. Invariant / Rank", "3. Z3 Refute (¬φ)", "4. Q.E.D. ∎"]
-    pipe_zh = ["1. 提取 VC", "2. 不变式 / 秩函数", "3. Z3 归谬 (¬φ)", "4. Q.E.D. ∎"]
+    pipe_en = ["1. Extract VCs", "2. Invariant / Rank", "3. Pure-K Prover (¬φ)", "4. Q.E.D. ∎"]
+    pipe_zh = ["1. 提取 VC", "2. 不变式 / 秩函数", "3. 纯 K 证明器归谬 (¬φ)", "4. Q.E.D. ∎"]
     pipe_labels = pipe_zh if zh else pipe_en
     pipe_html = "".join(
         f'<span class="k-mc-pipe-step" data-mc-pipe="{i}" data-en="{html.escape(pipe_en[i])}" data-zh="{html.escape(pipe_zh[i])}">'

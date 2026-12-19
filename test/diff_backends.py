@@ -752,20 +752,11 @@ fn main() {
 """
         v5_ok_k = tdp / "v5_ok.k"
         v5_ok_k.write_text(v5_ok_src, encoding="utf-8")
-        has_z3 = bool(
-            shutil.which("z3")
-            or Path("/opt/homebrew/bin/z3").exists()
-            or Path("/usr/local/bin/z3").exists()
-            or Path("/usr/bin/z3").exists()
-        )
-        if not has_z3:
-            print("  [E2E SKIP] V5 k verify Z3 assertions skipped (z3 not installed on runner)")
-            print("diff_backends.py: ALL E2E TESTS PASSED")
-            return
+        # Default `k verify` uses the zero-dependency pure-K built-in prover (`builtin`)!
         r_v5_ok = run_text([str(exe), "verify", "--json", str(v5_ok_k)])
         assert r_v5_ok.returncode == 0, f"V5 k verify --json failed: rc={r_v5_ok.returncode} out={r_v5_ok.stdout} err={r_v5_ok.stderr}"
         v5_doc = json.loads(r_v5_ok.stdout)
-        assert v5_doc["ok"] is True and v5_doc["summary"]["smt_verified"] == 3 and v5_doc["summary"]["counterexamples"] == 0, (
+        assert v5_doc["ok"] is True and v5_doc["solver"] == "builtin" and v5_doc["summary"]["smt_verified"] == 3 and v5_doc["summary"]["counterexamples"] == 0, (
             f"Unexpected V5 verify summary: {v5_doc}"
         )
         v5_tiers = {ob["tier"] for fn_d in v5_doc["functions"] for ob in fn_d["obligations"]}
@@ -779,11 +770,11 @@ fn main() {
             encoding="utf-8",
         )
         r_v5_pos = run_text([str(exe), "verify", str(v5_bad_pos)])
-        assert r_v5_pos.returncode != 0 and "[Counterexample (z3)]" in r_v5_pos.stdout and "x = 0" in r_v5_pos.stdout, (
+        assert r_v5_pos.returncode != 0 and "[Counterexample (builtin)]" in r_v5_pos.stdout and "x = 0" in r_v5_pos.stdout, (
             f"Expected V5 counterexample x = 0: rc={r_v5_pos.returncode} out={r_v5_pos.stdout} err={r_v5_pos.stderr}"
         )
 
-        # V5 negative test 2: missing overflow precondition caught by SMT overflow check!
+        # V5 negative test 2: missing overflow precondition caught by native prover overflow check!
         v5_bad_ovf = tdp / "v5_bad_ovf.k"
         v5_bad_ovf.write_text(
             "fn sq_ovf(x: i64) -> i64 ensures non_neg: result >= 0 { return x * x; }\n"
@@ -795,7 +786,142 @@ fn main() {
         assert r_v5_ovf.returncode != 0 and v5_ovf_doc["ok"] is False and v5_ovf_doc["summary"]["counterexamples"] == 1, (
             f"Expected V5 overflow counterexample: rc={r_v5_ovf.returncode} out={r_v5_ovf.stdout}"
         )
-        print("  [E2E PASS] V5 k verify (SMT-LIB2/Z3 nonlinear proofs + overflow check + source counterexamples + tiered JSON) verified")
+        # Optional external `--solver z3` backend smoke check if z3 is installed on this host
+        has_z3 = bool(
+            shutil.which("z3")
+            or Path("/opt/homebrew/bin/z3").exists()
+            or Path("/usr/local/bin/z3").exists()
+            or Path("/usr/bin/z3").exists()
+        )
+        if has_z3:
+            r_z3 = run_text([str(exe), "verify", "--solver", "z3", "--json", str(v5_ok_k)])
+            j_z3 = json.loads(r_z3.stdout)
+            assert r_z3.returncode == 0 and j_z3["ok"] is True and j_z3["solver"] == "z3" and j_z3["summary"]["smt_verified"] == 3, j_z3
+        print("  [E2E PASS] V5 k verify (zero-dependency pure-K builtin prover + optional z3 + overflow check + counterexamples) verified")
+
+        # 10. V6 Self-Closing Native Formal Verification (Rattle specs + dmoka fail-closed loops)
+        env_v6 = dict(os.environ)
+        env_v6["K_HOME"] = str(tdp / "v6_khome")
+
+        # 10a. Vacuous `requires` MUST fail closed as `Vacuous` (never `SMT-Verified`)
+        v6_vac = tdp / "v6_vac.k"
+        v6_vac.write_text(
+            "fn impossible(x: i64) -> i64\n"
+            "    requires x > 10 && x < 5\n"
+            "    ensures absurd: result == 999\n"
+            "{ return x; }\n"
+            "fn main() { let _ = impossible(0); }\n",
+            encoding="utf-8",
+        )
+        r_vac = subprocess.run([str(exe), "verify", "--json", str(v6_vac)], capture_output=True, text=True, env=env_v6)
+        j_vac = json.loads(r_vac.stdout)
+        assert r_vac.returncode == 1 and j_vac["ok"] is False and j_vac["summary"]["vacuous"] == 1, f"Vacuous gate failed: {j_vac}"
+
+        # 10b. Tautological `ensures` MUST fail closed via planted mutant as `Weak-Spec`
+        v6_weak = tdp / "v6_weak.k"
+        v6_weak.write_text(
+            "fn taut(x: i64) -> i64\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures trivial: result == result\n"
+            "{ return x; }\n"
+            "fn main() { let _ = taut(1); }\n",
+            encoding="utf-8",
+        )
+        r_weak = subprocess.run([str(exe), "verify", "--json", str(v6_weak)], capture_output=True, text=True, env=env_v6)
+        j_weak = json.loads(r_weak.stdout)
+        assert r_weak.returncode == 1 and j_weak["ok"] is False and j_weak["summary"]["weak_spec"] == 1, f"Weak-Spec gate failed: {j_weak}"
+
+        # 10c. `spec fn` Twin proof + `old(x)` + SHA-256 proof cache + `--no-cache` + runtime erasure
+        v6_twin = tdp / "v6_twin.k"
+        v6_twin.write_text(
+            "spec fn math_diff_sq(a: i64, b: i64) -> i64 { return a * a - b * b; }\n"
+            "abortfree fn fast_diff_sq(a: i64, b: i64) -> i64\n"
+            "    requires -1000 <= a && a <= 1000\n"
+            "    requires -1000 <= b && b <= 1000\n"
+            "    ensures twin: result == math_diff_sq(a, b)\n"
+            "{ return (a - b) * (a + b); }\n"
+            "fn bump(var x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures grew: result == old(x) + 1\n"
+            "{ x += 1; return x; }\n"
+            "fn main() { print(fast_diff_sq(5, 3), \" \", bump(4)); }\n",
+            encoding="utf-8",
+        )
+        r_t1 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        j_t1 = json.loads(r_t1.stdout)
+        assert r_t1.returncode == 0 and j_t1["ok"] is True and j_t1["summary"]["smt_verified"] == 2 and j_t1["summary"]["cached_hits"] == 0, j_t1
+        r_t2 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_t2.returncode == 0 and json.loads(r_t2.stdout)["summary"]["cached_hits"] == 2, r_t2.stdout
+        r_t3 = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_t3.returncode == 0 and json.loads(r_t3.stdout)["summary"]["cached_hits"] == 0, r_t3.stdout
+        r_trun = subprocess.run([str(exe), "run", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_trun.returncode == 0 and r_trun.stdout.strip() == "16 5", f"spec fn runtime run failed: {r_trun}"
+
+        # Runtime call to `spec fn` MUST be rejected at compile time
+        v6_bad_spec = tdp / "v6_bad_spec.k"
+        v6_bad_spec.write_text("spec fn oracle(x: i64) -> i64 { return x + 1; }\nfn main() { let _ = oracle(1); }\n", encoding="utf-8")
+        r_bs = subprocess.run([str(exe), "check", str(v6_bad_spec)], capture_output=True, text=True, env=env_v6)
+        assert r_bs.returncode != 0 and "spec fn" in r_bs.stderr, f"Expected spec fn isolation error: {r_bs}"
+
+        # 10d. Contract Freeze & Escape-Hatch Guard (`--freeze` / `--check-freeze`)
+        v6_lock = tdp / "v6_twin.proof.lock"
+        r_frz = subprocess.run([str(exe), "verify", "--freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_frz.returncode == 0 and v6_lock.exists(), f"Freeze failed: {r_frz.stdout} {r_frz.stderr}"
+        r_chk_ok = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_chk_ok.returncode == 0 and json.loads(r_chk_ok.stdout)["summary"]["freeze_ok"] is True, r_chk_ok.stdout
+        v6_twin_weak = tdp / "v6_twin_weak.k"
+        v6_twin_weak.write_text(v6_twin.read_text(encoding="utf-8").replace("abortfree fn fast_diff_sq", "fn fast_diff_sq"), encoding="utf-8")
+        r_chk_eh = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin_weak)], capture_output=True, text=True, env=env_v6)
+        j_eh = json.loads(r_chk_eh.stdout)
+        assert r_chk_eh.returncode == 1 and j_eh["ok"] is False and "ESCAPE_HATCH" in j_eh["escape_hatches"], j_eh
+
+        # 10e. Counterexample -> Executable K Repro & Runtime Replay (`--emit-repro` + `--replay`)
+        repro_dir = tdp / "v6_repros"
+        r_rep = subprocess.run([str(exe), "verify", "--emit-repro", str(repro_dir), "--replay", "--json", str(v5_bad_pos)], capture_output=True, text=True, env=env_v6)
+        j_rep = json.loads(r_rep.stdout)
+        rep_obs = [ob for ob in j_rep["functions"][0]["obligations"] if ob["tier"] == "Counterexample"]
+        assert r_rep.returncode == 1 and len(rep_obs) == 1 and rep_obs[0].get("replay_confirmed") is True and Path(rep_obs[0]["repro"]).exists(), j_rep
+
+        # 10f. `forall` & `exists` over Slice Array Theory
+        v6_quant = tdp / "v6_quant.k"
+        v6_quant.write_text(
+            "fn first_nonneg(xs: const i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    requires forall(i in 0..xs.len) xs[i] >= 0\n"
+            "    ensures non_neg: result >= 0\n"
+            "    ensures has_elem: exists(i in 0..xs.len) xs[i] == result\n"
+            "{ return xs[0]; }\n"
+            "fn main() { let a: i64[3] = [1, 2, 3]; print(first_nonneg(a[..])); }\n",
+            encoding="utf-8",
+        )
+        r_q = subprocess.run([str(exe), "verify", "--json", str(v6_quant)], capture_output=True, text=True, env=env_v6)
+        j_q = json.loads(r_q.stdout)
+        assert r_q.returncode == 0 and j_q["ok"] is True and j_q["summary"]["smt_verified"] == 2, j_q
+
+        # 10g. `requires distinct(a, b)` disjoint pass + alias rejection
+        v6_dist_ok = tdp / "v6_dist_ok.k"
+        v6_dist_ok.write_text(
+            "fn add_first(a: const i64[:], b: const i64[:]) -> i64\n"
+            "    requires distinct(a, b)\n"
+            "    requires a.len > 0 && b.len > 0\n"
+            "{ return a[0] + b[0]; }\n"
+            "fn main() { let x: i64[2] = [1, 2]; let y: i64[2] = [3, 4]; print(add_first(x[..], y[..])); }\n",
+            encoding="utf-8",
+        )
+        r_dok = subprocess.run([str(exe), "run", str(v6_dist_ok)], capture_output=True, text=True, env=env_v6)
+        assert r_dok.returncode == 0 and r_dok.stdout.strip() == "4", r_dok
+        v6_dist_bad = tdp / "v6_dist_bad.k"
+        v6_dist_bad.write_text(
+            "fn add_first(a: const i64[:], b: const i64[:]) -> i64\n"
+            "    requires distinct(a, b)\n"
+            "    requires a.len > 0 && b.len > 0\n"
+            "{ return a[0] + b[0]; }\n"
+            "fn main() { let x: i64[2] = [1, 2]; print(add_first(x[..], x[..])); }\n",
+            encoding="utf-8",
+        )
+        r_dbad = subprocess.run([str(exe), "check", str(v6_dist_bad)], capture_output=True, text=True, env=env_v6)
+        assert r_dbad.returncode != 0 and "aliases" in r_dbad.stderr, f"Expected alias error for distinct(a, b): {r_dbad}"
+        print("  [E2E PASS] V6 self-closing proofs (Vacuous/Weak-Spec/spec fn/old/cache/freeze/replay/forall+exists/distinct) verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

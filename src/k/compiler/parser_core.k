@@ -431,6 +431,12 @@ fn ps_at_may_abort(p: const ParseState&, src: const u8[:]) -> bool {
            nx == TK_SIMD || nx == TK_EXTERN || nx == TK_EXPORT || nx == TK_IDENT;
 }
 
+fn ps_at_spec(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "spec") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    return nx == TK_FN || nx == TK_RECURSIVE || nx == TK_IDENT;
+}
+
 fn ps_at_default_directive(p: const ParseState&, src: const u8[:]) -> bool {
     if !ps_at_ident(p, src, "default") { return false; }
     if ps_peek_kind(p, 1) != TK_IDENT { return false; }

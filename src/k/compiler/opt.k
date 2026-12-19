@@ -2259,6 +2259,13 @@ recursive fn opt_try_inline(call_nid: u32) -> u32 {
     let ksp = g_tc_specs[K as i64];
     let kfn = g_ast_fns[ksp.fn_id as i64];
     if (kfn.flags2 & (FNF2_TASK_JOIN | FNF2_TASK_STAGE)) != 0 { return NO_ID; }
+    if kfn.contracts_len > 0 {
+        if (ksp.flags & SPF_OUTOFLINE) == 0 && (kfn.flags & (FNF_SIMD | FNF_REC)) == 0 &&
+           (ksp.flags & SPF_INCYCLE) == 0 {
+            g_tc_specs[K as i64].flags = g_tc_specs[K as i64].flags | SPF_CINLINE;
+        }
+        return NO_ID;
+    }
     if (ksp.flags & SPF_LIVE) == 0 || ksp.body == NO_ID { return NO_ID; }
     let info = g_opt_info[K as i64];
     let ncuhere = if g_opt_loopdepth > 0 && g_opt_colddepth == 0 { g_opt_ncu * OPT_LOOPNCU } else { g_opt_ncu };

@@ -48,7 +48,7 @@ recursive fn ps_contains_await(nid: u32) -> bool {
        k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC {
         return ps_contains_await(n.a);
     }
-    if k == NK_SLICEEXPR {
+    if k == NK_SLICEEXPR || k == NK_QUANT {
         return ps_contains_await(n.a) || ps_contains_await(n.b) || ps_contains_await(n.c);
     }
     if k == NK_FORLOOP {
@@ -181,7 +181,7 @@ recursive fn ps_validate_async_node(p: ParseState&, src: const u8[:], nid: u32) 
         ps_validate_async_node(p, src, n.a);
         return;
     }
-    if k == NK_SLICEEXPR {
+    if k == NK_SLICEEXPR || k == NK_QUANT {
         ps_validate_async_node(p, src, n.a);
         ps_validate_async_node(p, src, n.b);
         ps_validate_async_node(p, src, n.c);
@@ -2458,6 +2458,40 @@ recursive fn ps_parse_primary(p: ParseState&, src: const u8[:]) -> u32 {
     }
     if k == TK_IDENT || k == TK_COLONCOLON {
         if ps_at_async_block(p, src) { return ps_parse_async_block(p, src); }
+        if k == TK_IDENT && (ps_at_ident(p, src, "forall") || ps_at_ident(p, src, "exists")) &&
+           ps_peek_kind(p, 1) == TK_LPAREN && ps_peek_kind(p, 2) == TK_IDENT && ps_peek_kind(p, 3) == TK_IN {
+            let is_ex = ps_at_ident(p, src, "exists");
+            ps_next(p, src);
+            ps_next(p, src);
+            let bvar = ps_expect_ident(p, src, "quantifier variable");
+            ps_expect(p, src, TK_IN, "quantifier range");
+            let s_nsl = p.no_struct_lit;
+            let s_sl = p.stmt_level;
+            let s_se = p.stmt_ended;
+            p.no_struct_lit = false;
+            p.stmt_level = false;
+            p.stmt_ended = false;
+            let qlo = ps_parse_expr(p, src);
+            if !p.failed { ps_expect(p, src, TK_DOTDOT, "quantifier range '..'"); }
+            let qhi = if !p.failed { ps_parse_expr(p, src) } else { NO_ID };
+            if !p.failed { ps_expect(p, src, TK_RPAREN, "quantifier header"); }
+            p.no_struct_lit = s_nsl;
+            p.stmt_level = s_sl;
+            p.stmt_ended = s_se;
+            if p.failed { return NO_ID; }
+            let qbody = ps_parse_expr(p, src);
+            if p.failed { return NO_ID; }
+            return ps_finish(p, ast_new_node(AstNode {
+                kind:  NK_QUANT,
+                flags: if is_ex { NF_FLAG0 } else { 0 },
+                line:  line,
+                col:   col,
+                a:     qlo,
+                b:     qhi,
+                c:     qbody,
+                text:  bvar,
+            }));
+        }
         if p.constcond && k == TK_IDENT && ps_peek_kind(p, 1) == TK_LT &&
            (ps_at_ident(p, src, "has_default") || ps_at_ident(p, src, "same")) {
             return ps_parse_const_query(p, src, line, col);
@@ -2706,7 +2740,7 @@ recursive fn ps_parse_block_body(p: ParseState&, src: const u8[:], blk_id: u32) 
 // Returns (continue_block, tail_node_id).
 recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64) -> bool, u32 {
     let _ = blk_base;
-    if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) ||
+    if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) || ps_at_spec(p, src) ||
        ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         let fd = ps_parse_fn_decl(p, src, true, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
         if p.failed { return false, NO_ID; }
@@ -3876,11 +3910,14 @@ recursive fn ps_parse_fn_decl(
     var is_total = false;
     var is_may_abort = false;
     var ispure = false;
+    var is_spec = false;
+    if ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
     if ps_at_pure(p, src) { ispure = true; ps_next(p, src); }
     if ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if ps_at_total(p, src) { is_total = true; ps_next(p, src); }
     if ps_at_may_abort(p, src) { is_may_abort = true; ps_next(p, src); }
+    if !is_spec && ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
     if !is_checkfree && ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if !is_abortfree && ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if !is_total && ps_at_total(p, src) { is_total = true; ps_next(p, src); }
@@ -3956,6 +3993,15 @@ recursive fn ps_parse_fn_decl(
     if !is_may_abort && !is_abortfree && (is_total || outer_af || outer_tot || def_af || def_tot) { fflags = fflags | FNF_INHERIT_AF; }
     if !is_may_abort && (is_total || outer_tot || def_tot) { fflags = fflags | FNF_TOTAL; }
     if !is_may_abort && !is_total && (outer_tot || def_tot) { fflags = fflags | FNF_INHERIT_TOT; }
+    if !is_spec && ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
+    if is_spec {
+        if (fflags & (FNF_EXTERN | FNF_EXPORT)) != 0 {
+            ps_fail(p, src, "spec fn cannot be extern or export");
+            return NO_ID;
+        }
+        fflags = fflags | FNF_SPEC | FNF_PURE;
+        ispure = true;
+    }
     if ispure { fflags = fflags | FNF_PURE; }
 
     if ps_is_next(p, src, TK_SIMD) {
@@ -4485,7 +4531,7 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         ps_parse_deco_decl(p, src);
         return;
     }
-    if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) ||
+    if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) || ps_at_spec(p, src) ||
        ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         let fd = ps_parse_fn_decl(p, src, false, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
         if !p.failed { g_ast_topdecls.push(fd); }
@@ -4520,7 +4566,7 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         }
         if nk == TK_FN || nk == TK_RECURSIVE || nk == TK_SIMD || nk == TK_EXPORT ||
            nk == TK_EXTERN || nk == TK_THREADFN || ps_at_async(p, src) || ps_at_pure(p, src) ||
-           ps_at_inline(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
+           ps_at_inline(p, src) || ps_at_spec(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
             let fd = ps_parse_fn_decl(p, src, false, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
             if p.failed { return; }
             g_ast_nodes[fd as i64].line = line;
