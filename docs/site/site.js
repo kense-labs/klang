@@ -4631,6 +4631,62 @@
     }
   }
 
+  function initBackToTopFab() {
+    if (document.getElementById("k-btt-fab")) return;
+    var isZh = (document.documentElement.getAttribute("data-lang") || "") === "zh";
+    var label = isZh ? "返回顶部" : "Back to top";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "k-btt-fab";
+    btn.className = "k-btt-fab";
+    btn.setAttribute("aria-label", label);
+    btn.setAttribute("title", label);
+    btn.setAttribute("aria-hidden", "true");
+    btn.tabIndex = -1;
+    btn.innerHTML =
+      '<svg class="k-btt-ring" viewBox="0 0 40 40" aria-hidden="true">' +
+        '<circle class="k-btt-ring-track" cx="20" cy="20" r="18.5"/>' +
+        '<circle class="k-btt-ring-fill" cx="20" cy="20" r="18.5"/>' +
+      '</svg>' +
+      '<svg class="k-btt-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M8 12.5V3.5M4 7.5 8 3.5l4 4"/>' +
+      '</svg>';
+    document.body.appendChild(btn);
+
+    var ringFill = btn.querySelector(".k-btt-ring-fill");
+    var circ = 2 * Math.PI * 18.5;
+    if (ringFill) {
+      ringFill.style.strokeDasharray = circ.toFixed(2);
+      ringFill.style.strokeDashoffset = circ.toFixed(2);
+    }
+
+    var rafId = 0;
+    function sync() {
+      rafId = 0;
+      var y = window.scrollY || window.pageYOffset || 0;
+      var max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      var visible = y > 320;
+      btn.classList.toggle("is-visible", visible);
+      btn.setAttribute("aria-hidden", visible ? "false" : "true");
+      btn.tabIndex = visible ? 0 : -1;
+      if (ringFill) {
+        var p = Math.min(1, Math.max(0, y / max));
+        ringFill.style.strokeDashoffset = (circ * (1 - p)).toFixed(2);
+      }
+    }
+    function scheduleSync() {
+      if (!rafId) rafId = window.requestAnimationFrame(sync);
+    }
+
+    btn.addEventListener("click", function () {
+      var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+    });
+    window.addEventListener("scroll", scheduleSync, { passive: true });
+    window.addEventListener("resize", scheduleSync, { passive: true });
+    sync();
+  }
+
   function init() {
     initTheme();
     initAccent();
@@ -4651,6 +4707,7 @@
     syncAllPillBars(false);
     window.addEventListener("resize", function () { syncAllPillBars(false); }, { passive: true });
     initOptics();
+    initBackToTopFab();
   }
 
   if (document.readyState === "loading") {

@@ -6447,3 +6447,81 @@ html[data-theme="dark"] .k-mc-ribbon {
     transition: none !important;
   }
 }
+
+/* ---------- Back-to-Top Scroll Progress FAB (Site-Wide KUI) ---------- */
+.k-btt-fab {
+  position: fixed;
+  right: 1.5rem;
+  bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(10px) scale(0.92);
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-standard, ease),
+              transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 140ms ease;
+}
+.k-btt-fab.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.k-btt-fab:hover {
+  background: var(--surface-muted);
+  transform: translateY(-2px) scale(1);
+}
+.k-btt-fab:active {
+  transform: translateY(0) scale(0.95);
+}
+.k-btt-fab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.k-btt-ring {
+  position: absolute;
+  inset: 0;
+  width: 40px;
+  height: 40px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.k-btt-ring-track {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1.25;
+}
+.k-btt-ring-fill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 80ms linear;
+}
+.k-btt-arrow {
+  position: relative;
+  z-index: 1;
+}
+@media (max-width: 640px) {
+  .k-btt-fab {
+    right: 1rem;
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-btt-fab,
+  .k-btt-ring-fill {
+    transition: none !important;
+  }
+}
