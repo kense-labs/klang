@@ -1736,10 +1736,13 @@
     return out.join("");
   }
 
-  // Expose for Node.js verification if present
+  // Expose for Node.js verification and Scrollycoding unified canvas
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { runKSandbox: runKSandbox, highlightK: highlightK };
     return;
+  }
+  if (typeof window !== "undefined") {
+    window.__kPlayground = { runKSandbox: runKSandbox, highlightK: highlightK };
   }
 
   // ---------- UI Mount for [data-k-playground] blocks ----------

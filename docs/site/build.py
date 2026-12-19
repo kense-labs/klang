@@ -1078,9 +1078,9 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         '</a>'
         '</div>'
     )
-    has_playground = out_url in PLAYGROUND_PAGES
+    has_playground = out_url in PLAYGROUND_PAGES or (out_url.startswith("samples/") and out_url.endswith(".k.html"))
     has_bbb = out_url in ("docs/byte_by_byte.html", "docs/zh/byte_by_byte.html")
-    has_scrolly = out_url in SCROLLY_PAGES
+    has_scrolly = out_url in SCROLLY_PAGES or (out_url.startswith("samples/") and out_url.endswith(".k.html"))
     extra_scripts = []
     if has_playground:
         extra_scripts.append(f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>')
@@ -1214,8 +1214,183 @@ def build_byte_by_byte_pages(out_dir, pandoc_exe, groups):
             )
 
 
+def extract_sample_walkthrough(src_rel, text):
+    """Extract structured Code Hike walkthrough steps (title, kind, line range, commentary) from a sample .k file."""
+    lines = text.splitlines()
+    n = len(lines)
+    i = 0
+    header_prose = []
+    build_cmd = ""
+    while i < n and (lines[i].strip().startswith("//") or lines[i].strip() == ""):
+        st = lines[i].strip()
+        if st.startswith("//"):
+            body = st[2:].strip()
+            if re.match(r"^Build and run", body, re.I):
+                i += 1
+                while i < n and lines[i].strip().startswith("//"):
+                    cmd = lines[i].strip()[2:].strip()
+                    if cmd and not build_cmd:
+                        build_cmd = cmd
+                    i += 1
+                break
+            elif body:
+                header_prose.append(body)
+        elif header_prose:
+            break
+        i += 1
+
+    decl_re = re.compile(
+        r"^(?:export\s+|extern\s+|pure\s+|spec\s+|checkfree\s+|abortfree\s+|total\s+|async\s+|recursive\s+|root\s+)*"
+        r"(fn|struct|enum)\s+([A-Za-z_]\w*)"
+    )
+    banner_re = re.compile(r"^-{2,}\s*(.+?)\s*-{2,}$")
+    steps = []
+    cur_comment = []
+    cur_comment_start = None
+    brace_depth = 0
+    idx = i
+    while idx < n:
+        ln = lines[idx]
+        st = ln.strip()
+        if brace_depth == 0:
+            if st.startswith("//"):
+                if cur_comment_start is None:
+                    cur_comment_start = idx
+                cur_comment.append(st[2:].strip())
+                idx += 1
+                continue
+            if st == "":
+                if cur_comment:
+                    cur_comment = []
+                    cur_comment_start = None
+                idx += 1
+                continue
+            m = decl_re.match(st)
+            if m:
+                kind, name = m.group(1), m.group(2)
+                start_ln = cur_comment_start if cur_comment_start is not None else idx
+                end_idx = idx
+                d = ln.count("{") - ln.count("}")
+                while d > 0 and end_idx + 1 < n:
+                    end_idx += 1
+                    d += lines[end_idx].count("{") - lines[end_idx].count("}")
+                # Split long functions (>26 lines) at internal top-level comment-headed sections
+                if kind == "fn" and (end_idx - idx) > 26:
+                    sub_starts = []
+                    sub_d = 1
+                    for k in range(idx + 1, end_idx):
+                        ks = lines[k].strip()
+                        if sub_d == 1 and ks.startswith("//") and not lines[k - 1].strip().startswith("//"):
+                            clines = []
+                            ck = k
+                            while ck < end_idx and lines[ck].strip().startswith("//"):
+                                clines.append(lines[ck].strip()[2:].strip())
+                                ck += 1
+                            if ck < end_idx and lines[ck].strip() != "" and not lines[ck].strip().startswith("}"):
+                                sub_starts.append((k, ck, clines))
+                        sub_d += lines[k].count("{") - lines[k].count("}")
+                    if len(sub_starts) >= 2:
+                        # Include signature + setup lines before first sub-comment if substantial
+                        if sub_starts[0][0] > idx + 3:
+                            setup_desc = " ".join(c for c in cur_comment if c) or f"Entry and initial setup for `{name}()`."
+                            steps.append({
+                                "kind": kind,
+                                "title": f"{name}()",
+                                "start": start_ln + 1,
+                                "end": sub_starts[0][0],
+                                "desc": setup_desc,
+                            })
+                        for si, (c0, code0, clines) in enumerate(sub_starts):
+                            s_end = (sub_starts[si + 1][0] - 1) if si + 1 < len(sub_starts) else end_idx
+                            while s_end > code0 and lines[s_end].strip() == "":
+                                s_end -= 1
+                            sub_title = f"{name} · #{si + 1}"
+                            prose_parts = []
+                            for cl in clines:
+                                bm = banner_re.match(cl)
+                                if bm:
+                                    sub_title = f"{name} · {bm.group(1)}"
+                                elif cl:
+                                    prose_parts.append(cl)
+                            desc = " ".join(prose_parts) or lines[code0].strip()
+                            steps.append({
+                                "kind": "section",
+                                "title": sub_title,
+                                "start": c0 + 1,
+                                "end": s_end + 1,
+                                "desc": desc,
+                            })
+                        cur_comment, cur_comment_start = [], None
+                        idx = end_idx + 1
+                        continue
+                sig_line = st.split("{")[0].strip()
+                prose = " ".join(c for c in cur_comment if c and not banner_re.match(c))
+                if not prose:
+                    prose = f"Defines `{sig_line}`."
+                steps.append({
+                    "kind": kind,
+                    "title": f"{kind} {name}",
+                    "start": start_ln + 1,
+                    "end": end_idx + 1,
+                    "desc": prose,
+                })
+                cur_comment, cur_comment_start = [], None
+                idx = end_idx + 1
+                continue
+        brace_depth += ln.count("{") - ln.count("}")
+        idx += 1
+
+    # Fallback: if a short sample has no extracted steps, chunk by logical blank-line paragraphs
+    if not steps and n > 0:
+        steps.append({
+            "kind": "file",
+            "title": os.path.basename(src_rel),
+            "start": 1,
+            "end": n,
+            "desc": " ".join(header_prose) or f"Complete source of `{os.path.basename(src_rel)}`.",
+        })
+    return " ".join(header_prose), build_cmd, steps
+
+
+def format_inline_backticks(text):
+    """Render simple `code` spans inside extracted sample commentary."""
+    parts = re.split(r"(`[^`]+`)", text)
+    out = []
+    for p in parts:
+        if len(p) >= 2 and p[0] == "`" and p[-1] == "`":
+            out.append(f"<code>{html.escape(p[1:-1])}</code>")
+        else:
+            out.append(html.escape(p))
+    return "".join(out)
+
+
+def render_sample_walkthrough_html(src_rel, text):
+    name = os.path.basename(src_rel)
+    overview, build_cmd, steps = extract_sample_walkthrough(src_rel, text)
+    run_cmd = f"k run {src_rel}"
+    parts = []
+    if overview:
+        parts.append(f'<p class="k-sample-overview">{format_inline_backticks(overview)}</p>')
+    parts.append(
+        '<div class="k-sample-cmdbar">'
+        f'<span class="k-sample-cmd-label" data-en="Run locally" data-zh="本地运行">Run locally</span>'
+        f'<code class="k-sample-cmd">{html.escape(run_cmd)}</code>'
+        '</div>'
+    )
+    parts.append(f'<div class="k-sample-steps" data-sample-scrolly="1" data-sample-file="{html.escape(name)}">')
+    for idx, st in enumerate(steps):
+        parts.append(
+            f'<div class="k-sample-step-src" data-focus-start="{st["start"]}" data-focus-end="{st["end"]}" '
+            f'data-step-kind="{html.escape(st["kind"])}" data-step-title="{html.escape(st["title"])}">'
+            f'<p>{format_inline_backticks(st["desc"])}</p>'
+            '</div>'
+        )
+    parts.append("</div>\n")
+    return "\n".join(parts)
+
+
 def build_source_page(src_rel, out_dir, pandoc_exe, groups):
-    """A program or text file as one highlighted code block on a page."""
+    """A program or text file as a Code Hike scrollycoding walkthrough (for .k) or highlighted block."""
     src = os.path.join(ROOT, src_rel)
     out_rel = src_rel + ".html"
     out = os.path.join(out_dir, out_rel)
@@ -1223,7 +1398,11 @@ def build_source_page(src_rel, out_dir, pandoc_exe, groups):
     text = open(src, encoding="utf-8").read()
     lang = "klang" if src_rel.endswith(".k") else ""
     name = os.path.basename(src_rel)
-    md = "# %s\n\n```%s\n%s\n```\n" % (name, lang, text.rstrip("\n"))
+    if src_rel.startswith("samples/") and src_rel.endswith(".k"):
+        walk_html = render_sample_walkthrough_html(src_rel, text)
+        md = "# %s\n\n%s\n```%s\n%s\n```\n" % (name, walk_html, lang, text.rstrip("\n"))
+    else:
+        md = "# %s\n\n```%s\n%s\n```\n" % (name, lang, text.rstrip("\n"))
     depth = src_rel.count("/")
     root = "../" * depth
     args = ["--metadata", "pagetitle=" + name,
