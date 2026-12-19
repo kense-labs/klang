@@ -923,6 +923,123 @@ fn main() {
         assert r_dbad.returncode != 0 and "aliases" in r_dbad.stderr, f"Expected alias error for distinct(a, b): {r_dbad}"
         print("  [E2E PASS] V6 self-closing proofs (Vacuous/Weak-Spec/spec fn/old/cache/freeze/replay/forall+exists/distinct) verified")
 
+        # 11. V7 Inductive Loop Verification (`while`/`for` + `invariant` + `decreases` + `forall`, builtin & z3)
+        v7_pos = tdp / "v7_loop_pos.k"
+        v7_pos.write_text(
+            "fn mul_by_add(a: i64, n: i64) -> i64\n"
+            "    requires 0 <= a && a <= 1000 && 0 <= n && n <= 1000\n"
+            "    ensures mul_ok: result == a * n\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    var acc: i64 = 0;\n"
+            "    while i < n\n"
+            "        invariant 0 <= i && i <= n\n"
+            "        invariant acc == a * i\n"
+            "        decreases n - i\n"
+            "    {\n"
+            "        acc += a;\n"
+            "        i += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn sum_2x(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10000\n"
+            "    ensures gauss: result == n * (n + 1)\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    var acc: i64 = 0;\n"
+            "    while i < n\n"
+            "        invariant 0 <= i && i <= n\n"
+            "        invariant acc == i * (i + 1)\n"
+            "        decreases n - i\n"
+            "    {\n"
+            "        i++;\n"
+            "        acc += 2 * i;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn find_max_nonneg(xs: const i64[:]) -> i64\n"
+            "    requires xs.len > 0 && xs.len <= 1000\n"
+            "    requires forall(k in 0..xs.len) (0 <= xs[k] && xs[k] <= 1000000)\n"
+            "    ensures nonneg: result >= 0\n"
+            "    ensures upper: forall(k in 0..xs.len) (result >= xs[k])\n"
+            "{\n"
+            "    var best: i64 = xs[0];\n"
+            "    for i in 1..xs.len\n"
+            "        invariant 0 <= best && best <= 1000000\n"
+            "        invariant forall(k in 0..i) (best >= xs[k])\n"
+            "    {\n"
+            "        if xs[i] > best { best = xs[i]; }\n"
+            "    }\n"
+            "    return best;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let a: i64[4] = [3, 9, 2, 7];\n"
+            "    print(mul_by_add(7, 6), sum_2x(10), find_max_nonneg(a[..]));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # Positive: zero-dependency pure-K built-in prover
+        r_v7_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+        j_v7_bi = json.loads(r_v7_bi.stdout)
+        assert r_v7_bi.returncode == 0 and j_v7_bi["ok"] is True and j_v7_bi["summary"]["smt_verified"] == 4 and j_v7_bi["solver"] == "builtin", j_v7_bi
+        # Dump roundtrip check preserves `invariant` syntax
+        r_v7_dump = subprocess.run([str(exe), "--dump", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v7_dump.returncode == 0 and "invariant " in r_v7_dump.stdout, r_v7_dump
+        # Optional Z3 solver parity check (when z3 is installed)
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v7_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+            j_v7_z3 = json.loads(r_v7_z3.stdout)
+            assert r_v7_z3.returncode == 0 and j_v7_z3["ok"] is True and j_v7_z3["summary"]["smt_verified"] == 4, j_v7_z3
+
+        # Negative: broken base case, broken inductive step, broken termination, missing invariant, weak spec
+        v7_neg = tdp / "v7_loop_neg.k"
+        v7_neg.write_text(
+            "fn bad_base(a: i64, n: i64) -> i64\n"
+            "    requires 0 <= a && a <= 100 && n <= 100\n"
+            "    ensures mul_ok: result == a * n\n"
+            "{\n"
+            "    var i: i64 = 0; var acc: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n invariant acc == a * i decreases n - i {\n"
+            "        acc += a; i += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn bad_step(a: i64, n: i64) -> i64\n"
+            "    requires 0 <= a && a <= 100 && 0 <= n && n <= 100\n"
+            "    ensures mul_ok: result == a * n\n"
+            "{\n"
+            "    var i: i64 = 0; var acc: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n invariant acc == a * i decreases n - i {\n"
+            "        acc += a + 1; i += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn bad_term(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures ok: result == n\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n decreases i { i += 1; }\n"
+            "    return i;\n"
+            "}\n"
+            "fn weak_loop_spec(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures taut: result == result\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n decreases n - i { i += 1; }\n"
+            "    return i;\n"
+            "}\n"
+            "fn main() { print(bad_base(2, 3), bad_step(2, 3), bad_term(3), weak_loop_spec(3)); }\n",
+            encoding="utf-8",
+        )
+        r_v7_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_neg)], capture_output=True, text=True, env=env_v6)
+        j_v7_neg = json.loads(r_v7_neg.stdout)
+        assert r_v7_neg.returncode == 1 and j_v7_neg["ok"] is False, j_v7_neg
+        assert j_v7_neg["summary"]["counterexamples"] == 3 and j_v7_neg["summary"]["weak_spec"] == 1, j_v7_neg
+        print("  [E2E PASS] V7 inductive loop verification (while/for + invariant + decreases + forall, builtin & z3 + negative fail-closed) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

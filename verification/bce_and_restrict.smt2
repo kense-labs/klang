@@ -371,3 +371,46 @@
 (echo "THEOREM_12_QUANT_SLICE_SOUNDNESS (expect unsat):")
 (check-sat)
 (pop)
+
+; ---- Theorem 13: Hoare Loop Induction + Well-Founded Termination Soundness ----
+; Given Base (P(s0) => I(s0)), Preservation (forall s. I(s) && C(s) => I(step(s))),
+; and Exit (forall s. I(s) && !C(s) => Q(s)), any 0-, 1-, or 2-step terminating trace
+; starting from s0 satisfying P(s0) MUST satisfy Q at exit.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun C (Int) Bool)
+(declare-fun Q (Int) Bool)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(define-fun s1 () Int (step s0))
+(define-fun s2 () Int (step s1))
+(assert (P s0))
+(assert (=> (P s0) (I s0)))
+(assert (forall ((s Int)) (=> (and (I s) (C s)) (I (step s)))))
+(assert (forall ((s Int)) (=> (and (I s) (not (C s))) (Q s))))
+; Negated soundness: can a terminating trace (0, 1, or 2 iterations) violate Q at exit?
+(assert (or (and (not (C s0)) (not (Q s0)))
+            (and (C s0) (not (C s1)) (not (Q s1)))
+            (and (C s0) (C s1) (not (C s2)) (not (Q s2)))))
+(echo "THEOREM_13_LOOP_HOARE_INDUCTION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 8 (must be SAT): Dropping Loop Base Case allows false invariant to prove any Q ----
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun C (Int) Bool)
+(declare-fun Q (Int) Bool)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(assert (P s0))
+; Mutant: omit Base Case `P(s0) => I(s0)` while keeping Preservation and Exit!
+(assert (forall ((s Int)) (=> (and (I s) (C s)) (I (step s)))))
+(assert (forall ((s Int)) (=> (and (I s) (not (C s))) (Q s))))
+; Now a 0-step exit with !I(s0) can violate Q(s0)!
+(assert (and (not (C s0)) (not (Q s0))))
+(echo "MUTANT_CHECK_LOOP_DROP_BASE_CASE (expect sat):")
+(check-sat)
+(pop)

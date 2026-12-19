@@ -18325,6 +18325,32 @@ recursive fn tc_check_for(nid: u32) {
                 rri += 1;
             }
         }
+        if fd.invs_len > 0 {
+            g_tc_in_spec += 1;
+            var fii: u32 = 0;
+            while fii < fd.invs_len {
+                let fct = g_ast_contracts[(fd.invs_off + fii) as i64];
+                let iv_raw = tc_check_expr(fct.expr, NO_ID);
+                if tc_stopped() {
+                    g_tc_in_spec -= 1;
+                    tc_held_pop_to(for_hm);
+                    tc_pop_scope();
+                    let _ = g_tc_loop_passes.pop();
+                    return;
+                }
+                let iv = tc_decay_ref(iv_raw);
+                if g_ast_types[iv.type_id as i64].kind != TY_BOOL {
+                    g_tc_in_spec -= 1;
+                    tc_held_pop_to(for_hm);
+                    tc_pop_scope();
+                    let _ = g_tc_loop_passes.pop();
+                    tc_error_node(fct.expr, "for invariant must have bool type");
+                    return;
+                }
+                fii += 1;
+            }
+            g_tc_in_spec -= 1;
+        }
         let saved_fse = g_tc_stmt_expr;
         g_tc_stmt_expr = fd.body;
         let _ = tc_check_block(fd.body, NO_ID, true);
@@ -18488,6 +18514,31 @@ recursive fn tc_check_while(nid: u32) {
         tc_collect_cond_narrows(n.a, true);
         tc_apply_narrows(nbase_t);
         tc_pop_narrows(nbase_t);
+        let w_ioff, w_ilen = ast_while_invs(nid);
+        if w_ilen > 0 {
+            g_tc_in_spec += 1;
+            var wii: u32 = 0;
+            while wii < w_ilen {
+                let wct = g_ast_contracts[(w_ioff + wii) as i64];
+                let iv_raw = tc_check_expr(wct.expr, NO_ID);
+                if tc_stopped() {
+                    g_tc_in_spec -= 1;
+                    tc_pop_scope();
+                    let _ = g_tc_loop_passes.pop();
+                    return;
+                }
+                let iv = tc_decay_ref(iv_raw);
+                if g_ast_types[iv.type_id as i64].kind != TY_BOOL {
+                    g_tc_in_spec -= 1;
+                    tc_pop_scope();
+                    let _ = g_tc_loop_passes.pop();
+                    tc_error_node(wct.expr, "while invariant must have bool type");
+                    return;
+                }
+                wii += 1;
+            }
+            g_tc_in_spec -= 1;
+        }
         if n.c != NO_ID {
             let dv_raw = tc_check_expr(n.c, NO_ID);
             if tc_stopped() { tc_pop_scope(); let _ = g_tc_loop_passes.pop(); return; }

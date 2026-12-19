@@ -333,6 +333,13 @@ struct AstForData {
     idx_type: u32     = NO_ID,
     iter:     u32     = NO_ID,
     body:     u32     = NO_ID,
+    invs_off: u32     = 0,
+    invs_len: u32     = 0,
+}
+
+struct AstLoopInvRange {
+    invs_off: u32 = 0,
+    invs_len: u32 = 0,
 }
 
 struct AstStructLitData {
@@ -569,6 +576,7 @@ var g_ast_decos:     AstDecoApp[>..<]       = [];
 var g_ast_cibr:      AstConstIfBranch[>..<] = [];
 var g_ast_variants:  AstVariant[>..<]       = [];
 var g_ast_contracts: AstContract[>..<]      = [];
+var g_ast_loop_invs: AstLoopInvRange[>..<]  = [];
 
 var g_ast_fns:           AstFn[>..<]          = [];
 var g_ast_structs:       AstStruct[>..<]      = [];
@@ -606,6 +614,7 @@ struct AstMark {
     nodes:     i64  = 0,
     fns:       i64  = 0,
     contracts: i64  = 0,
+    loop_invs: i64  = 0,
     structs:   i64  = 0,
     enums:     i64  = 0,
     aliases:   i64  = 0,
@@ -644,6 +653,7 @@ fn ast_reset() {
     g_ast_cibr.clear();
     g_ast_variants.clear();
     g_ast_contracts.clear();
+    g_ast_loop_invs.clear();
     g_ast_fns.clear();
     g_ast_structs.clear();
     g_ast_enums.clear();
@@ -681,6 +691,7 @@ fn ast_mark() -> AstMark {
         nodes:     g_ast_nodes.len,
         fns:       g_ast_fns.len,
         contracts: g_ast_contracts.len,
+        loop_invs: g_ast_loop_invs.len,
         structs:   g_ast_structs.len,
         enums:     g_ast_enums.len,
         aliases:   g_ast_aliases.len,
@@ -698,6 +709,7 @@ fn ast_drop_since(m: AstMark) {
     if g_ast_nodes.len > m.nodes { g_ast_nodes.pop_n(g_ast_nodes.len - m.nodes); }
     if g_ast_fns.len > m.fns { g_ast_fns.pop_n(g_ast_fns.len - m.fns); }
     if g_ast_contracts.len > m.contracts { g_ast_contracts.pop_n(g_ast_contracts.len - m.contracts); }
+    if g_ast_loop_invs.len > m.loop_invs { g_ast_loop_invs.pop_n(g_ast_loop_invs.len - m.loop_invs); }
     if g_ast_structs.len > m.structs { g_ast_structs.pop_n(g_ast_structs.len - m.structs); }
     if g_ast_enums.len > m.enums { g_ast_enums.pop_n(g_ast_enums.len - m.enums); }
     if g_ast_aliases.len > m.aliases { g_ast_aliases.pop_n(g_ast_aliases.len - m.aliases); }
@@ -721,6 +733,14 @@ fn ast_commit_contracts(base: i64) -> u32, u32 {
     }
     ast_pop_tmp_contracts(base);
     return off, (g_ast_contracts.len as u32) - off;
+}
+
+fn ast_while_invs(nid: u32) -> u32, u32 {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return 0, 0; }
+    let eb = g_ast_nodes[nid as i64].ebind;
+    if eb <= 0 || eb - 1 >= g_ast_loop_invs.len { return 0, 0; }
+    let r = g_ast_loop_invs[eb - 1];
+    return r.invs_off, r.invs_len;
 }
 
 fn ast_str(sp: AstSpan) -> const u8[:] {

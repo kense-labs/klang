@@ -172,6 +172,7 @@ struct AstMark_g {
     int64_t nodes_g;
     int64_t fns_g;
     int64_t contracts_g;
+    int64_t loop_invs_g;
     int64_t structs_g;
     int64_t enums_g;
     int64_t aliases_g;
@@ -911,6 +912,11 @@ struct VnCtx_g {
     k_rref param_spis_g;
     k_rref ovf_checks_g;
     k_rref req_nodes_g;
+    k_rref loop_vcs_g;
+    k_rref exit_assumps_g;
+    k_rref mod_scratch_g;
+    k_rref eq_sub_vid_g;
+    k_rref eq_sub_nid_g;
     k_rref binds_g;
     k_rref snap_stack_g;
     k_rref qbinds_g;
@@ -968,16 +974,22 @@ struct VsmtCtx_g {
     r_u32 sp_id_g;
     r_b in_spec_g;
     r_b has_ovf_g;
+    r_b has_loop_vc_g;
     r_b ok_g;
     r_i64 next_qid_g;
+    r_i64 next_lv_g;
     r_i64 path_o_g;
     r_i64 path_l_g;
     k_rref fail_why_g;
     k_rref binds_g;
     k_rref snap_stack_g;
     k_rref qbinds_g;
+    k_rref mod_scratch_g;
     k_rref tmp_buf_g;
     k_rref ovf_buf_g;
+    k_rref decls_buf_g;
+    k_rref exit_buf_g;
+    k_rref loop_vc_buf_g;
 };
 
 typedef a32_u8 *r_a32_u8 K_ALIGN1;
@@ -1938,6 +1950,12 @@ struct TokRoleRec_g {
     uint16_t _pad_g;
 };
 
+typedef struct AstLoopInvRange_g AstLoopInvRange_g;
+struct AstLoopInvRange_g {
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
+};
+
 typedef struct AstParam_g AstParam_g;
 struct AstParam_g {
     AstSpan_g name_g;
@@ -1959,6 +1977,8 @@ struct AstForData_g {
     uint32_t idx_type_g;
     uint32_t iter_g;
     uint32_t body_g;
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
 };
 
 typedef struct AstStructLitData_g AstStructLitData_g;
@@ -2969,6 +2989,13 @@ struct VsmtClauseRes_g {
     int8_t replay_st_g;
 };
 
+typedef struct VnLoopVc_g VnLoopVc_g;
+struct VnLoopVc_g {
+    uint32_t assump_g;
+    uint32_t goal_g;
+    uint8_t kind_g;
+};
+
 typedef struct VnQBind_g VnQBind_g;
 struct VnQBind_g {
     uint32_t vid_g;
@@ -2982,16 +3009,16 @@ struct VnAstBind_g {
     uint32_t vn_id_g;
 };
 
-typedef struct VnTerm_g VnTerm_g;
-struct VnTerm_g {
-    I128_g c_g;
-    uint64_t exps_g;
-};
-
 typedef struct VnLinRow_g VnLinRow_g;
 struct VnLinRow_g {
     I128_g c_g;
     int64_t off_g;
+};
+
+typedef struct VnTerm_g VnTerm_g;
+struct VnTerm_g {
+    I128_g c_g;
+    uint64_t exps_g;
 };
 
 typedef struct VsmtQBind_g VsmtQBind_g;

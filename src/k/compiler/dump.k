@@ -651,6 +651,14 @@ recursive fn dump_for(out: u8[>..]&, nid: u32, ind: i64) {
     }
     out.append(" in ");
     dump_operand(out, fd.iter, ind, false);
+    var ii: u32 = 0;
+    while ii < fd.invs_len {
+        let ct = g_ast_contracts[(fd.invs_off + ii) as i64];
+        out.append(" invariant ");
+        if ct.name.len > 0 { out.append(ast_str(ct.name)); out.append(": "); }
+        dump_operand(out, ct.expr, ind, false);
+        ii += 1;
+    }
     out.push(' ');
     dump_node(out, fd.body, ind);
 }
@@ -1132,6 +1140,15 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
     if k == NK_WHILE {
         out.append("while ");
         dump_operand(out, n.a, ind, false);
+        let ioff, ilen = ast_while_invs(nid);
+        var ii: u32 = 0;
+        while ii < ilen {
+            let ct = g_ast_contracts[(ioff + ii) as i64];
+            out.append(" invariant ");
+            if ct.name.len > 0 { out.append(ast_str(ct.name)); out.append(": "); }
+            dump_operand(out, ct.expr, ind, false);
+            ii += 1;
+        }
         if n.c != NO_ID {
             out.append(" decreases ");
             dump_operand(out, n.c, ind, false);

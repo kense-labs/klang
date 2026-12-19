@@ -752,17 +752,54 @@ recursive fn ps_parse_expr(p: ParseState&, src: const u8[:]) -> u32 {
         let cond = ps_parse_scrutinee(p, src);
         if p.failed { return NO_ID; }
         var dec = NO_ID;
-        if ps_at_ident(p, src, "decreases") {
-            ps_next(p, src);
-            let saved_nsl = p.no_struct_lit;
-            p.no_struct_lit = true;
-            dec = ps_parse_expr(p, src);
-            p.no_struct_lit = saved_nsl;
-            if p.failed { return NO_ID; }
+        let cbase = g_tmp_contracts.len;
+        while !p.failed && (ps_at_ident(p, src, "decreases") || ps_at_ident(p, src, "invariant")) {
+            if ps_at_ident(p, src, "decreases") {
+                if dec != NO_ID {
+                    ast_pop_tmp_contracts(cbase);
+                    ps_fail(p, src, "while loop can only have one decreases clause");
+                    return NO_ID;
+                }
+                ps_next(p, src);
+                let saved_nsl = p.no_struct_lit;
+                p.no_struct_lit = true;
+                dec = ps_parse_expr(p, src);
+                p.no_struct_lit = saved_nsl;
+            } else {
+                let il, ic = ps_cur_line_col(p);
+                ps_next(p, src);
+                var iname = AstSpan {};
+                if ps_kind(p) == TK_IDENT && ps_peek_kind(p, 1) == TK_COLON {
+                    iname = ast_text_add(ps_raw(p, src));
+                    ps_next(p, src);
+                    ps_next(p, src);
+                }
+                let saved_nsl = p.no_struct_lit;
+                p.no_struct_lit = true;
+                let iexpr = ps_parse_expr(p, src);
+                p.no_struct_lit = saved_nsl;
+                if !p.failed {
+                    g_tmp_contracts.push(AstContract {
+                        is_ensures: false,
+                        name:       iname,
+                        expr:       iexpr,
+                        fileidx:    p.fileidx,
+                        line:       il,
+                        col:        ic,
+                    });
+                }
+            }
+        }
+        if p.failed { ast_pop_tmp_contracts(cbase); return NO_ID; }
+        let ioff, ilen = ast_commit_contracts(cbase);
+        var inv_eb: i32 = 0;
+        if ilen > 0 {
+            g_ast_loop_invs.push(AstLoopInvRange { invs_off: ioff, invs_len: ilen });
+            inv_eb = g_ast_loop_invs.len as i32;
         }
         let body = ps_parse_block_expr(p, src, "while body");
         if p.failed { return NO_ID; }
-        let e = ps_finish(p, ast_new_node(AstNode { kind: NK_WHILE, line: line, col: col, a: cond, b: body, c: dec }));
+        let e = ps_finish(p, ast_new_node(AstNode { kind: NK_WHILE, ebind: inv_eb, line: line, col: col, a: cond, b: body, c: dec }));
         if p.stmt_level { p.stmt_ended = true; }
         return e;
     }
@@ -925,6 +962,34 @@ recursive fn ps_parse_for(p: ParseState&, src: const u8[:]) -> u32 {
     p.stmt_ended = s_se;
     if p.failed { return NO_ID; }
 
+    let cbase = g_tmp_contracts.len;
+    while !p.failed && ps_at_ident(p, src, "invariant") {
+        let il, ic = ps_cur_line_col(p);
+        ps_next(p, src);
+        var iname = AstSpan {};
+        if ps_kind(p) == TK_IDENT && ps_peek_kind(p, 1) == TK_COLON {
+            iname = ast_text_add(ps_raw(p, src));
+            ps_next(p, src);
+            ps_next(p, src);
+        }
+        let saved_nsl2 = p.no_struct_lit;
+        p.no_struct_lit = true;
+        let iexpr = ps_parse_expr(p, src);
+        p.no_struct_lit = saved_nsl2;
+        if !p.failed {
+            g_tmp_contracts.push(AstContract {
+                is_ensures: false,
+                name:       iname,
+                expr:       iexpr,
+                fileidx:    p.fileidx,
+                line:       il,
+                col:        ic,
+            });
+        }
+    }
+    if p.failed { ast_pop_tmp_contracts(cbase); return NO_ID; }
+    let ioff, ilen = ast_commit_contracts(cbase);
+
     let body = ps_parse_block_expr(p, src, "for body");
     if p.failed { return NO_ID; }
     let fidx = g_ast_fors.len as u32;
@@ -935,6 +1000,8 @@ recursive fn ps_parse_for(p: ParseState&, src: const u8[:]) -> u32 {
         idx_type: idx_ty,
         iter:     iter,
         body:     body,
+        invs_off: ioff,
+        invs_len: ilen,
     });
     let fflags: u16 = if byref { NF_FLAG0 } else { 0 };
     return ps_finish(p, ast_new_node(AstNode {
