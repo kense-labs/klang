@@ -935,10 +935,10 @@ export fn klang_sh_codegen_fs(root_path: const u8[:], stdlib_dirs_nul: const u8[
     0
 }
 
-var g_sh_claims_only:       u8[>..] = [];
-var g_sh_claims_out:        u8[>..] = [];
-var g_sh_claims_rc:         i64     = 0;
-var g_sh_mcfb_out:          u8[>..] = [];
+var g_sh_claims_only:         u8[>..] = [];
+var g_sh_claims_out:          u8[>..] = [];
+var g_sh_claims_rc:           i64     = 0;
+var g_sh_mcfb_out:            u8[>..] = [];
 var g_sh_verify_solver:       u8[>..] = [];
 var g_sh_verify_timeout_ms:   i64     = 5000;
 var g_sh_verify_freeze:       u8[>..] = [];
@@ -1062,11 +1062,11 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         }
         if want_verify {
             let vopts = VsmtOpts {
-                timeout_ms:    g_sh_verify_timeout_ms,
-                json_mode:     claims_json,
-                no_cache:      g_sh_verify_no_cache,
-                replay:        g_sh_verify_replay,
-                no_mutant:     g_sh_verify_no_mutant,
+                timeout_ms: g_sh_verify_timeout_ms,
+                json_mode:  claims_json,
+                no_cache:   g_sh_verify_no_cache,
+                replay:     g_sh_verify_replay,
+                no_mutant:  g_sh_verify_no_mutant,
             };
             g_sh_verify_rc = comp_verify_smt(g_sh_verify_out, g_sh_claims_only[..],
                                              g_sh_verify_solver[..],
@@ -1122,7 +1122,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                              g_prog_pkgs[g_prog_files[pfi].pkg as i64].is_stdlib;
                 if !is_std {
                     g_ast_diags.push(AstDiag {
-                        msg:     ast_text_add(if f_cf.contracts_len > 0 {
+                        msg: ast_text_add(if f_cf.contracts_len > 0 {
                             "contracts (requires/ensures) are not statically verified under --no-bce"
                         } else if (f_cf.flags & FNF_ABORTFREE) != 0 {
                             "abortfree and checkfree are not verified under --no-bce"

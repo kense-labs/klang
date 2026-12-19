@@ -38,7 +38,7 @@ struct I128 {
     lo:  u64  = 0,
 }
 
-const U64_MAX_V: u64 = 0xFFFFFFFFFFFFFFFF;
+const U64_MAX_V:   u64 = 0xFFFFFFFFFFFFFFFF;
 const I128_HI_MAX: u64 = 0x7FFFFFFFFFFFFFFF;
 
 fn i128_zero() -> I128 { return I128 {}; }
@@ -190,7 +190,7 @@ fn i128_divmod_u(n_hi: u64, n_lo: u64, d_hi: u64, d_lo: u64) -> u64, u64, u64, u
     var q_lo: u64 = 0;
     var r_hi: u64 = 0;
     var r_lo: u64 = 0;
-    var bit: i32 = 127;
+    var bit:  i32 = 127;
     while bit >= 0 {
         let nbit: u64 = if bit >= 64 { (n_hi >> ((bit - 64) as u64)) & 1 }
                         else { (n_lo >> (bit as u64)) & 1 };
@@ -244,11 +244,11 @@ fn i128_append(out: u8[>..]&, v: I128) {
 }
 
 fn vn_storage_bounds(storage: i8) -> bool, I128, I128 {
-    if storage == IS_I8  { return true, i128_from_i64(-128), i128_from_i64(127); }
+    if storage == IS_I8 { return true, i128_from_i64(-128), i128_from_i64(127); }
     if storage == IS_I16 { return true, i128_from_i64(-32768), i128_from_i64(32767); }
     if storage == IS_I32 { return true, i128_from_i64(-2147483648), i128_from_i64(2147483647); }
     if storage == IS_I64 { return true, i128_from_i64(-9223372036854775807 - 1), i128_from_i64(9223372036854775807); }
-    if storage == IS_U8  { return true, i128_zero(), i128_from_u64(255); }
+    if storage == IS_U8 { return true, i128_zero(), i128_from_u64(255); }
     if storage == IS_U16 { return true, i128_zero(), i128_from_u64(65535); }
     if storage == IS_U32 { return true, i128_zero(), i128_from_u64(4294967295); }
     if storage == IS_U64 { return true, i128_zero(), i128_from_u64(U64_MAX_V); }
@@ -333,45 +333,45 @@ struct VnLinRow {
 const VN_MAX_VARS: i64 = 16;
 
 root struct VnCtx {
-    fn_id:        u32 = NO_ID,
-    sp_id:        u32 = NO_ID,
-    in_spec:      bool = false,
-    ok:           bool = true,
-    inline_depth: i32 = 0,
-    next_qid:     i32 = 0,
-    path_cond:    u32 = NO_ID,
-    result_vn:    u32 = NO_ID,
-    fail_why:     u8[>..] = [],
-    nodes:        VnNode[>..] = [],
+    fn_id:        u32            = NO_ID,
+    sp_id:        u32            = NO_ID,
+    in_spec:      bool           = false,
+    ok:           bool           = true,
+    inline_depth: i32            = 0,
+    next_qid:     i32            = 0,
+    path_cond:    u32            = NO_ID,
+    result_vn:    u32            = NO_ID,
+    fail_why:     u8[>..]        = [],
+    nodes:        VnNode[>..]    = [],
     vars:         VnVarInfo[>..] = [],
-    param_vns:    u32[>..] = [],  // per-param VnNode (or NO_ID for slices)
-    param_slens:  u32[>..] = [],  // per-param slice length VnNode
-    param_spis:   i32[>..] = [],  // maps current fn param index -> root slice param index
-    ovf_checks:   u32[>..] = [],
-    req_nodes:    u32[>..] = [],
+    param_vns:    u32[>..]       = [], // per-param VnNode (or NO_ID for slices)
+    param_slens:  u32[>..]       = [], // per-param slice length VnNode
+    param_spis:   i32[>..]       = [], // maps current fn param index -> root slice param index
+    ovf_checks:   u32[>..]       = [],
+    req_nodes:    u32[>..]       = [],
     binds:        VnAstBind[>..] = [],
     snap_stack:   VnAstBind[>..] = [],
-    qbinds:       VnQBind[>..] = [],
+    qbinds:       VnQBind[>..]   = [],
     // Scratch pools for polynomial & linear solver (zero resizable locals in recursive fns)
-    pterms:       VnTerm[>..] = [],
-    p_tmp:        VnTerm[>..] = [],
+    pterms: VnTerm[>..] = [],
+    p_tmp:  VnTerm[>..] = [],
     // Cube-level solver scratch
-    cube_lits:    u32[>..] = [],
-    cube_quants:  u32[>..] = [],
-    cube_qneg:    u8[>..]  = [],
-    lo_cur:       I128[>..] = [],
-    hi_cur:       I128[>..] = [],
-    lin_rows:     VnLinRow[>..] = [],
-    lin_coeffs:   I128[>..] = [],
+    cube_lits:   u32[>..]      = [],
+    cube_quants: u32[>..]      = [],
+    cube_qneg:   u8[>..]       = [],
+    lo_cur:      I128[>..]     = [],
+    hi_cur:      I128[>..]     = [],
+    lin_rows:    VnLinRow[>..] = [],
+    lin_coeffs:  I128[>..]     = [],
     // Model evaluation / search scratch
-    model_vals:   I128[>..] = [],
-    model_valid:  bool = false,
-    cubes_used:   i32 = 0,
-    slice_len_m:  I128[>..] = [],
-    slice_e0_m:   I128[>..] = [],
-    slice_e1_m:   I128[>..] = [],
-    qval_stack:   I128[>..] = [],
-    qid_stack:    i32[>..]  = [],
+    model_vals:  I128[>..] = [],
+    model_valid: bool      = false,
+    cubes_used:  i32       = 0,
+    slice_len_m: I128[>..] = [],
+    slice_e0_m:  I128[>..] = [],
+    slice_e1_m:  I128[>..] = [],
+    qval_stack:  I128[>..] = [],
+    qid_stack:   i32[>..]  = [],
 }
 
 fn vn_fail(ctx: VnCtx&, msg: const u8[:]) {
@@ -837,14 +837,14 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
             vn_add_div_ovf(ctx, vn_node_ty(nid), l, r);
             return vn_mk_bin(ctx, if op == TK_DIV { VN_DIV } else { VN_MOD }, l, r);
         }
-        if op == TK_LT   { return vn_mk_bin(ctx, VN_LT, l, r); }
+        if op == TK_LT { return vn_mk_bin(ctx, VN_LT, l, r); }
         if op == TK_LTEQ { return vn_mk_bin(ctx, VN_LTEQ, l, r); }
-        if op == TK_GT   { return vn_mk_bin(ctx, VN_GT, l, r); }
+        if op == TK_GT { return vn_mk_bin(ctx, VN_GT, l, r); }
         if op == TK_GTEQ { return vn_mk_bin(ctx, VN_GTEQ, l, r); }
-        if op == TK_EQ   { return vn_mk_bin(ctx, VN_EQ, l, r); }
-        if op == TK_NEQ  { return vn_mk_bin(ctx, VN_NEQ, l, r); }
+        if op == TK_EQ { return vn_mk_bin(ctx, VN_EQ, l, r); }
+        if op == TK_NEQ { return vn_mk_bin(ctx, VN_NEQ, l, r); }
         if op == TK_ANDAND { return vn_mk_bin(ctx, VN_AND, l, r); }
-        if op == TK_OROR   { return vn_mk_bin(ctx, VN_OR, l, r); }
+        if op == TK_OROR { return vn_mk_bin(ctx, VN_OR, l, r); }
         vn_fail(ctx, "unsupported binary operator in native VC");
         return NO_ID;
     }
@@ -1086,7 +1086,7 @@ fn vn_exp_get(exps: u64, v: i64) -> u64 {
 
 fn vn_exp_mul(e1: u64, e2: u64) -> bool, u64 {
     var out: u64 = 0;
-    var v: i64 = 0;
+    var v:   i64 = 0;
     while v < VN_MAX_VARS {
         let s = vn_exp_get(e1, v) + vn_exp_get(e2, v);
         if s > 15 { return false, 0; }
@@ -1350,8 +1350,8 @@ fn vn_poly_alg_sign(ctx: const VnCtx&, p: VnPolyRef) -> i32 {
         if t.exps == 0 { qc = t.c; }
         else {
             var vfound: i64 = -1;
-            var deg: u64 = 0;
-            var v: i64 = 0;
+            var deg:    u64 = 0;
+            var v:      i64 = 0;
             while v < VN_MAX_VARS {
                 let e = vn_exp_get(t.exps, v);
                 if e > 0 {
@@ -1390,17 +1390,17 @@ fn vn_poly_rel_is_unsat(ctx: const VnCtx&, p: VnPolyRef, op: u8) -> bool {
         return op == VN_NEQ || op == VN_LT || op == VN_GT;
     }
     let asgn = vn_poly_alg_sign(ctx, p);
-    if asgn == 2  && (op == VN_EQ || op == VN_LT || op == VN_LTEQ) { return true; }
-    if asgn == 1  && op == VN_LT { return true; }
+    if asgn == 2 && (op == VN_EQ || op == VN_LT || op == VN_LTEQ) { return true; }
+    if asgn == 1 && op == VN_LT { return true; }
     if asgn == -2 && (op == VN_EQ || op == VN_GT || op == VN_GTEQ) { return true; }
     if asgn == -1 && op == VN_GT { return true; }
 
     let ok_iv, iv_lo, iv_hi = vn_poly_interval(ctx, p);
     if ok_iv {
-        if op == VN_EQ   && (i128_gt(iv_lo, i128_zero()) || i128_lt(iv_hi, i128_zero())) { return true; }
-        if op == VN_LT   && i128_ge(iv_lo, i128_zero()) { return true; }
+        if op == VN_EQ && (i128_gt(iv_lo, i128_zero()) || i128_lt(iv_hi, i128_zero())) { return true; }
+        if op == VN_LT && i128_ge(iv_lo, i128_zero()) { return true; }
         if op == VN_LTEQ && i128_gt(iv_lo, i128_zero()) { return true; }
-        if op == VN_GT   && i128_le(iv_hi, i128_zero()) { return true; }
+        if op == VN_GT && i128_le(iv_hi, i128_zero()) { return true; }
         if op == VN_GTEQ && i128_lt(iv_hi, i128_zero()) { return true; }
     }
     return false;
@@ -1419,7 +1419,7 @@ fn vn_fm_add_row(ctx: VnCtx&, nvars: i64, p: VnPolyRef, negate_p: bool, strict: 
         let t = ctx.pterms[p.off + i];
         if t.exps != 0 {
             var vcnt: i32 = 0;
-            var v: i64 = 0;
+            var v:    i64 = 0;
             while v < nvars {
                 let e = vn_exp_get(t.exps, v);
                 if e > 1 { return false; }
@@ -1453,7 +1453,7 @@ fn vn_fm_add_row(ctx: VnCtx&, nvars: i64, p: VnPolyRef, negate_p: bool, strict: 
         c0 = nc;
     }
     // Tighten 1-variable interval directly too!
-    var nz_v: i64 = -1;
+    var nz_v:   i64 = -1;
     var nz_cnt: i32 = 0;
     v = 0;
     while v < nvars {
@@ -1515,8 +1515,8 @@ fn vn_fm_check_unsat(ctx: VnCtx&, nvars: i64) -> bool {
     }
 
     var active_start: i64 = 0;
-    var active_end: i64 = ctx.lin_rows.len;
-    var elim_v: i64 = 0;
+    var active_end:   i64 = ctx.lin_rows.len;
+    var elim_v:       i64 = 0;
     while elim_v < nvars {
         let next_start = ctx.lin_rows.len;
         var ri = active_start;
@@ -1701,9 +1701,9 @@ recursive fn vn_eval_bool(ctx: VnCtx&, nid: u32) -> bool, bool {
         let ok1, i1 = vn_eval_int(ctx, n.a);
         let ok2, i2 = vn_eval_int(ctx, n.b);
         if !ok1 || !ok2 { return false, false; }
-        if n.kind == VN_LT   { return true, i128_lt(i1, i2); }
+        if n.kind == VN_LT { return true, i128_lt(i1, i2); }
         if n.kind == VN_LTEQ { return true, i128_le(i1, i2); }
-        if n.kind == VN_GT   { return true, i128_gt(i1, i2); }
+        if n.kind == VN_GT { return true, i128_gt(i1, i2); }
         return true, i128_ge(i1, i2);
     }
     if n.kind == VN_FORALL || n.kind == VN_EXISTS {
@@ -1724,7 +1724,7 @@ recursive fn vn_eval_bool(ctx: VnCtx&, nid: u32) -> bool, bool {
             ctx.qval_stack.pop();
             if !ok_b { return false, false; }
             if n.kind == VN_FORALL && !bv { return true, false; }
-            if n.kind == VN_EXISTS && bv  { return true, true; }
+            if n.kind == VN_EXISTS && bv { return true, true; }
             let ok_n, nxt = i128_add(cur, i128_one());
             if !ok_n { return false, false; }
             cur = nxt;
@@ -1814,7 +1814,7 @@ fn vn_cube_entails_le(ctx: VnCtx&, nvars: i64, a: u32, b: u32, strict: bool) -> 
     let saved_l = ctx.cube_lits.len;
     var saved_lo: I128[>..] = [];
     var saved_hi: I128[>..] = [];
-    var v: i64 = 0;
+    var v:        i64       = 0;
     while v < nvars { saved_lo.push(ctx.lo_cur[v]); saved_hi.push(ctx.hi_cur[v]); v += 1; }
     let neg_goal = vn_mk_bin(ctx, if strict { VN_GTEQ } else { VN_GT }, a, b);
     ctx.cube_lits.push(neg_goal);
@@ -1878,13 +1878,13 @@ fn vn_norm_neg_lit(ctx: VnCtx&, nid: u32) -> u32 {
     let n = ctx.nodes[nid as i64];
     if n.kind != VN_NOT { return nid; }
     let sn = ctx.nodes[n.a as i64];
-    if sn.kind == VN_EQ   { return vn_mk_bin(ctx, VN_NEQ, sn.a, sn.b); }
-    if sn.kind == VN_NEQ  { return vn_mk_bin(ctx, VN_EQ, sn.a, sn.b); }
-    if sn.kind == VN_LT   { return vn_mk_bin(ctx, VN_GTEQ, sn.a, sn.b); }
+    if sn.kind == VN_EQ { return vn_mk_bin(ctx, VN_NEQ, sn.a, sn.b); }
+    if sn.kind == VN_NEQ { return vn_mk_bin(ctx, VN_EQ, sn.a, sn.b); }
+    if sn.kind == VN_LT { return vn_mk_bin(ctx, VN_GTEQ, sn.a, sn.b); }
     if sn.kind == VN_LTEQ { return vn_mk_bin(ctx, VN_GT, sn.a, sn.b); }
-    if sn.kind == VN_GT   { return vn_mk_bin(ctx, VN_LTEQ, sn.a, sn.b); }
+    if sn.kind == VN_GT { return vn_mk_bin(ctx, VN_LTEQ, sn.a, sn.b); }
     if sn.kind == VN_GTEQ { return vn_mk_bin(ctx, VN_LT, sn.a, sn.b); }
-    if sn.kind == VN_NOT  { return sn.a; }
+    if sn.kind == VN_NOT { return sn.a; }
     return nid;
 }
 
@@ -1990,7 +1990,7 @@ fn vn_search_model(ctx: VnCtx&, root_formula: u32, body_vn: u32, res_vid: i64, n
     if vn_test_model_on_root(ctx, root_formula, body_vn, res_vid) { return true; }
 
     // 1. Try 1-variable sweeps + slice element sweeps
-    var fi: i64 = 0;
+    var fi:    i64       = 0;
     var cands: I128[>..] = [];
     while fi < free_ids.len {
         let vid = free_ids[fi];
@@ -2020,7 +2020,7 @@ fn vn_search_model(ctx: VnCtx&, root_formula: u32, body_vn: u32, res_vid: i64, n
     if free_ids.len >= 2 {
         var c0: I128[>..] = [];
         var c1: I128[>..] = [];
-        var i0: i64 = 0;
+        var i0: i64       = 0;
         while i0 < free_ids.len && i0 < 4 {
             var i1 = i0 + 1;
             while i1 < free_ids.len && i1 < 4 {
@@ -2337,18 +2337,18 @@ fn vn_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
         } else if ptk == TY_SLICE && g_ast_types[pt as i64].sub != NO_ID &&
                   (g_ast_types[g_ast_types[pt as i64].sub as i64].kind == TY_INT ||
                    g_ast_types[g_ast_types[pt as i64].sub as i64].kind == TY_BOOL) {
-            has_slice = true;
-            let vn_len = vn_add_var(ctx, VnVarInfo {
-                lo: i128_zero(), hi: i128_from_i64(9223372036854775807),
-                is_slice_l: true, slice_pi: pi as i32, param_pi: pi as i32,
-            });
-            ctx.param_vns.push(NO_ID);
-            ctx.param_slens.push(vn_len);
-            ctx.param_spis.push(pi as i32);
-        } else {
-            detail_out.append("native prover supports integer, bool, and slice parameters");
-            return 3;
-        }
+                      has_slice = true;
+                      let vn_len = vn_add_var(ctx, VnVarInfo {
+                          lo:         i128_zero(), hi: i128_from_i64(9223372036854775807),
+                          is_slice_l: true, slice_pi: pi as i32, param_pi: pi as i32,
+                      });
+                      ctx.param_vns.push(NO_ID);
+                      ctx.param_slens.push(vn_len);
+                      ctx.param_spis.push(pi as i32);
+                  } else {
+                      detail_out.append("native prover supports integer, bool, and slice parameters");
+                      return 3;
+                  }
         pi += 1;
     }
     let n_param_vars = ctx.vars.len;

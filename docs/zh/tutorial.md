@@ -1493,6 +1493,6 @@ async=16,81
 | **看完整可运行程序**（语言基础、算法、HTTP/CLI/SQL/PKI 实战、小游戏共 35 个示例） | [35 个精选实战示例](samples.md) |
 | **查全部 143 个零外部依赖纯 K 标准库模块**（HTTP/TLS 1.3/gRPC/SQL/密码学/PKI/追踪/容错等） | [K 标准库指南](stdlib.md#module-map) |
 | **遇到某个语法想查完整规则与细节** | [K 语言参考手册](reference.md) |
-| **看图理解内存字节是怎么排布的、速度从哪来** | [K, Byte by Byte（图解内存字节布局）](../html/K,%20Byte%20by%20Byte%20(zh).html) · [18 张 K 语言架构图解](diagrams.md) |
+| **看图理解内存字节是怎么排布的、速度从哪来** | [图解内存字节布局（K, Byte by Byte）](byte_by_byte.html) · [18 张 K 语言架构图解](diagrams.md) |
 | **从 C++ 或 Rust 转过来，想看常见写法对照表** | [C++ 与 Rust 开发者迁移指南](cpp_rust_guide.md) |
 | **安装 KStudio IDE 或配置 VS Code / Neovim / Helix / Emacs** | [KStudio IDE 与编辑器指南](editors.md) · [VS Code 扩展指南](vscode.md) · [命令行工具 `k`](command_line.md) |

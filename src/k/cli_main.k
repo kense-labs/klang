@@ -601,42 +601,42 @@ fn cli_find_tc(wasi: bool, dryrun: bool, ccrequest: const u8[:],
 }
 
 struct CliConfig {
-    exe_o:          i64         = 0, exe_l: i64 = 0,
-    verb_o:         i64         = 0, verb_l: i64 = 0,
-    outname_o:      i64         = 0, outname_l: i64 = 0,
-    header_o:       i64         = 0, header_l: i64 = 0,
-    dmap_o:         i64         = 0, dmap_l: i64 = 0,
-    natvis_o:       i64         = 0, natvis_l: i64 = 0,
-    stdlib_o:       i64         = 0, stdlib_l: i64 = 0,
-    dumpfile_o:     i64         = 0, dumpfile_l: i64 = 0,
-    diagfile_o:     i64         = 0, diagfile_l: i64 = 0,
-    ccreq_o:        i64         = 0, ccreq_l: i64 = 0,
-    build_exe_o:    i64         = 0, build_exe_l: i64 = 0,
-    cdefines_o:     i64         = 0, cdefines_l: i64 = 0,
-    includes_o:     i64         = 0, includes_l: i64 = 0,
-    progargs_o:     i64         = 0, progargs_l: i64 = 0,
-    ext_opts_o:     i64         = 0, ext_opts_l: i64 = 0,
-    claims_only_o:  i64         = 0, claims_only_l: i64 = 0,
-    verify_solver_o: i64        = 0, verify_solver_l: i64 = 0,
-    verify_freeze_o: i64        = 0, verify_freeze_l: i64 = 0,
-    verify_chkfrz_o: i64        = 0, verify_chkfrz_l: i64 = 0,
-    verify_repro_o:  i64        = 0, verify_repro_l:  i64 = 0,
-    verify_timeout_ms: i64      = 5000,
-    verify_no_cache: bool       = false, verify_replay: bool = false, verify_no_mutant: bool = false,
-    dump:           bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
-    specs:          bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
-    nobce:          bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
-    noelide:        bool        = false, norestrict: bool = false, stacks: bool = false, stats: bool = false,
-    claims_mode:    bool        = false, claims_json: bool = false, claims_fail_ffi: bool = false,
-    verify_mode:    bool        = false,
-    mc_fb_report:   bool        = false, mc_fb_json: bool = false,
-    jit:            bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
-    wasi:           bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
-    native_backend: bool        = false,
-    debug:          bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
-    use_color:      bool        = false, msgs_to_stderr: bool = false,
-    optlevel:       i64         = 2, fetch_mode: i64 = 0, locked: bool = false, project_test: bool = false,
-    buildopts:      ShBuildOpts = ShBuildOpts {},
+    exe_o:             i64         = 0, exe_l: i64 = 0,
+    verb_o:            i64         = 0, verb_l: i64 = 0,
+    outname_o:         i64         = 0, outname_l: i64 = 0,
+    header_o:          i64         = 0, header_l: i64 = 0,
+    dmap_o:            i64         = 0, dmap_l: i64 = 0,
+    natvis_o:          i64         = 0, natvis_l: i64 = 0,
+    stdlib_o:          i64         = 0, stdlib_l: i64 = 0,
+    dumpfile_o:        i64         = 0, dumpfile_l: i64 = 0,
+    diagfile_o:        i64         = 0, diagfile_l: i64 = 0,
+    ccreq_o:           i64         = 0, ccreq_l: i64 = 0,
+    build_exe_o:       i64         = 0, build_exe_l: i64 = 0,
+    cdefines_o:        i64         = 0, cdefines_l: i64 = 0,
+    includes_o:        i64         = 0, includes_l: i64 = 0,
+    progargs_o:        i64         = 0, progargs_l: i64 = 0,
+    ext_opts_o:        i64         = 0, ext_opts_l: i64 = 0,
+    claims_only_o:     i64         = 0, claims_only_l: i64 = 0,
+    verify_solver_o:   i64         = 0, verify_solver_l: i64 = 0,
+    verify_freeze_o:   i64         = 0, verify_freeze_l: i64 = 0,
+    verify_chkfrz_o:   i64         = 0, verify_chkfrz_l: i64 = 0,
+    verify_repro_o:    i64         = 0, verify_repro_l: i64 = 0,
+    verify_timeout_ms: i64         = 5000,
+    verify_no_cache:   bool        = false, verify_replay: bool = false, verify_no_mutant: bool = false,
+    dump:              bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
+    specs:             bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
+    nobce:             bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
+    noelide:           bool        = false, norestrict: bool = false, stacks: bool = false, stats: bool = false,
+    claims_mode:       bool        = false, claims_json: bool = false, claims_fail_ffi: bool = false,
+    verify_mode:       bool        = false,
+    mc_fb_report:      bool        = false, mc_fb_json: bool = false,
+    jit:               bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
+    wasi:              bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
+    native_backend:    bool        = false,
+    debug:             bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
+    use_color:         bool        = false, msgs_to_stderr: bool = false,
+    optlevel:          i64         = 2, fetch_mode: i64 = 0, locked: bool = false, project_test: bool = false,
+    buildopts:         ShBuildOpts = ShBuildOpts {},
 }
 
 fn cli_cfg_s(cfg_buf: const u8[:], o: i64, l: i64) -> const u8[:] { cfg_buf[o..(o + l)] }
@@ -1701,11 +1701,11 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var noelide = false; var norestrict = false; var stacks = false; var stats = false;
     var claims_only: u8[>..] = [];
     var claims_json = false; var claims_fail_ffi = false;
-    var verify_solver: u8[>..] = [];
-    var verify_freeze: u8[>..] = [];
-    var verify_chkfrz: u8[>..] = [];
-    var verify_repro:  u8[>..] = [];
-    var verify_timeout_ms: i64 = 5000;
+    var verify_solver:     u8[>..] = [];
+    var verify_freeze:     u8[>..] = [];
+    var verify_chkfrz:     u8[>..] = [];
+    var verify_repro:      u8[>..] = [];
+    var verify_timeout_ms: i64     = 5000;
     var verify_no_cache = false;
     var verify_replay = false;
     var verify_no_mutant = false;
@@ -2157,20 +2157,20 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var cfg_buf: u8[>..] = [];
     var cfg = CliConfig {
         verify_timeout_ms: verify_timeout_ms,
-        verify_no_cache: verify_no_cache, verify_replay: verify_replay, verify_no_mutant: verify_no_mutant,
-        dump:           dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
-        nocgen:         nocgen, roundtrip: roundtrip, multitest: multitest,
-        nobce:          nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
-        noelide:        noelide, norestrict: norestrict, stacks: stacks, stats: stats,
-        claims_mode:    verb[..] == "claims", claims_json: claims_json, claims_fail_ffi: claims_fail_ffi,
-        verify_mode:    verb[..] == "verify",
-        mc_fb_report:   mc_fb_report, mc_fb_json: mc_fb_json,
-        jit:            jit, standalone: standalone, shared: shared, library: library,
-        wasi:           wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
-        native_backend: native_backend,
-        debug:          debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
-        use_color:      use_color, msgs_to_stderr: jit || wants_json,
-        optlevel:       optlevel, fetch_mode: fetch_mode, locked: locked, project_test: project_test, buildopts: buildopts,
+        verify_no_cache:   verify_no_cache, verify_replay: verify_replay, verify_no_mutant: verify_no_mutant,
+        dump:              dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
+        nocgen:            nocgen, roundtrip: roundtrip, multitest: multitest,
+        nobce:             nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
+        noelide:           noelide, norestrict: norestrict, stacks: stacks, stats: stats,
+        claims_mode:       verb[..] == "claims", claims_json: claims_json, claims_fail_ffi: claims_fail_ffi,
+        verify_mode:       verb[..] == "verify",
+        mc_fb_report:      mc_fb_report, mc_fb_json: mc_fb_json,
+        jit:               jit, standalone: standalone, shared: shared, library: library,
+        wasi:              wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
+        native_backend:    native_backend,
+        debug:             debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
+        use_color:         use_color, msgs_to_stderr: jit || wants_json,
+        optlevel:          optlevel, fetch_mode: fetch_mode, locked: locked, project_test: project_test, buildopts: buildopts,
     };
     cfg.exe_o = cfg_buf.len; cfg.exe_l = exe.len; cfg_buf.append(exe[..]);
     cfg.verb_o = cfg_buf.len; cfg.verb_l = verb.len; cfg_buf.append(verb[..]);

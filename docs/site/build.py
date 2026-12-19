@@ -35,6 +35,7 @@ from landing import (
     render_spec_open,
 )
 from asm_explorer import render_asm_drawer, select_page_verified
+from byte_by_byte import render_byte_by_byte
 
 # Markdown pages, as (source relative to the repository, output page).
 PAGES = []
@@ -79,12 +80,10 @@ for pattern in ("*.png", "svg/*.svg", "svg/zh/*.svg"):
 COPIES.extend(("LICENSE-APACHE", "NOTICE", "vscode/klang-language.vsix"))
 COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
                  for p in glob.glob(os.path.join(ROOT, "bench", "*.json")))
-COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
-                 for p in glob.glob(os.path.join(ROOT, "docs", "html", "**", "*"), recursive=True)
-                 if os.path.isfile(p))
 
 ASSET_ARGS = []
 PLAYGROUND_VER = "1"
+BBB_VER = "1"
 PLAYGROUND_PAGES = {
     "docs/tutorial.html",
     "docs/zh/tutorial.html",
@@ -196,8 +195,7 @@ def build_sidebar_groups():
             text = open(src_path, encoding="utf-8").read()
             page_titles[out_url] = title_of(text, os.path.basename(src_rel))
             built_urls.add(out_url)
-    if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")):
-        built_urls.add("docs/byte_by_byte.html")
+    built_urls.add("docs/byte_by_byte.html")
 
     def resolve_items(entries):
         items = []
@@ -229,10 +227,7 @@ def build_sidebar_groups():
         [("docs/tutorial.html#2-running-something", "docs/zh/quickstart.html", "Quick Start (10 min)", "10 分钟快速上手", False)]
         if os.path.exists(os.path.join(ROOT, "docs", "zh", "quickstart.md")) else []
     )
-    byte_entry = (
-        ["docs/byte_by_byte.html"]
-        if os.path.exists(os.path.join(ROOT, "docs", "html", "K, Byte by Byte.html")) else []
-    )
+    byte_entry = ["docs/byte_by_byte.html"]
 
     add_group("learn", "Start & Learn", "快速入门与学习", [
         ("Getting Started", "起步入门", ["index.html", "docs/index.html"] + quickstart_entry + ["docs/tutorial.html"]),
@@ -1079,6 +1074,12 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         '</div>'
     )
     has_playground = out_url in PLAYGROUND_PAGES
+    has_bbb = out_url in ("docs/byte_by_byte.html", "docs/zh/byte_by_byte.html")
+    extra_scripts = []
+    if has_playground:
+        extra_scripts.append(f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>')
+    if has_bbb:
+        extra_scripts.append(f'<script src="{root}byte_by_byte.js?v={BBB_VER}"></script>')
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
     raw = raw.replace("<!--KUI_TOPNAV-->", "")
@@ -1086,10 +1087,7 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     raw = raw.replace("<!--KUI_SIDEBAR-->", render_sidebar(root, out_url, groups))
     raw = raw.replace("<!--KUI_LANDING-->", render_landing(root, zh_mode) if is_home else "")
     raw = raw.replace("<!--KUI_EXTRA_HEAD-->", "")
-    raw = raw.replace(
-        "<!--KUI_EXTRA_SCRIPTS-->",
-        f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>' if has_playground else "",
-    )
+    raw = raw.replace("<!--KUI_EXTRA_SCRIPTS-->", "".join(extra_scripts))
     raw = raw.replace("<!--KUI_HERO-->", "")
     raw = raw.replace("<!--KUI_DOC_HEAD-->", "" if is_home else render_doc_head(root, out_url, src_rel, groups))
     raw = raw.replace("<!--KUI_SPEC_OPEN-->", render_spec_open(zh_mode) if is_home else "")
@@ -1167,50 +1165,44 @@ def build_page(src_rel, out_rel, out_dir, pandoc_exe, groups):
 
 
 def build_byte_by_byte_pages(out_dir, pandoc_exe, groups):
-    """Wrap the interactive K, Byte by Byte diagrams inside the unified K docs site chrome."""
+    """Build native KUI-styled K, Byte by Byte interactive pages (EN & ZH) plus legacy redirects."""
     pairs = [
-        ("docs/html/K, Byte by Byte.html", "docs/byte_by_byte.html", "K, Byte by Byte", False),
-        ("docs/html/K, Byte by Byte (zh).html", "docs/zh/byte_by_byte.html", "图解内存字节布局（K, Byte by Byte）", True),
+        ("docs/site/byte_by_byte.py", "docs/byte_by_byte.html", "K, Byte by Byte", False),
+        ("docs/site/byte_by_byte.py", "docs/zh/byte_by_byte.html", "图解内存字节布局（K, Byte by Byte）", True),
     ]
-    for raw_rel, out_rel, title, zh in pairs:
-        if not os.path.exists(os.path.join(ROOT, raw_rel)):
-            continue
+    for src_rel, out_rel, title, zh in pairs:
         out = os.path.join(out_dir, out_rel)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         depth = out_rel.count("/")
         root = "../" * depth
-        iframe_src = root + url_quote_rel(raw_rel)
-        open_label = "在新标签页全屏打开 ↗" if zh else "Open standalone poster ↗"
-        lead = (
-            "逐字节互动图解 K 的数据栈、数组族、内联布局与零开销性能来源。"
-            if zh else
-            "Interactive byte-grid visual guide to K's data stacks, array family, inline layout, and zero-overhead speed."
-        )
-        md = (
-            f"# {title}\n\n"
-            f"{lead} [{open_label}]({iframe_src})\n\n"
-            f'<div class="k-embed-wrap" style="margin:1.25rem 0;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface);">'
-            f'<iframe id="k-bbb-frame" src="{iframe_src}" title="{title}" '
-            f'style="width:100%;height:82vh;min-height:760px;border:0;display:block;" loading="eager"></iframe>'
-            f'</div>\n'
-            f'<script>(function(){{var f=document.getElementById("k-bbb-frame");if(!f)return;'
-            f'function sync(){{try{{var d=f.contentDocument;if(!d||!d.documentElement)return;'
-            f'var t=document.documentElement.getAttribute("data-theme")||"light";'
-            f'd.documentElement.setAttribute("data-theme",t);'
-            f'var h=Math.max(d.body.scrollHeight,d.documentElement.scrollHeight);'
-            f'if(h>600)f.style.height=(h+32)+"px";}}catch(e){{}}}}'
-            f'f.addEventListener("load",function(){{sync();setTimeout(sync,400);}});'
-            f'new MutationObserver(sync).observe(document.documentElement,{{attributes:true,attributeFilter:["data-theme"]}});'
-            f'}})();</script>\n'
-        )
-        args = ["--metadata", "pagetitle=" + title,
+        md = render_byte_by_byte(zh=zh)
+        args = ["--toc", "--toc-depth", "3",
+                "--metadata", "pagetitle=" + title,
                 "--variable", "titlesuffix= · K",
                 "--variable", "root=" + root,
-                "--variable", "source=" + raw_rel] + locale_vars(root, out_rel)
+                "--variable", "source=" + src_rel] + locale_vars(root, out_rel)
         html_text = pandoc(args, pandoc_exe, stdin_text=md)
         with open(out, "w", encoding="utf-8", newline="\n") as f:
             f.write(html_text)
-        apply_kui_chrome(out, root, out_rel, raw_rel, groups)
+        apply_kui_chrome(out, root, out_rel, src_rel, groups)
+
+    # Preserve legacy URLs under docs/html/ as instant redirects to the native KUI pages.
+    redirects = [
+        ("docs/html/K, Byte by Byte.html", "../byte_by_byte.html", "K, Byte by Byte"),
+        ("docs/html/K, Byte by Byte (zh).html", "../zh/byte_by_byte.html", "图解内存字节布局（K, Byte by Byte）"),
+    ]
+    for legacy_rel, target_href, title in redirects:
+        dst = os.path.join(out_dir, legacy_rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+                f'<title>{html.escape(title)}</title>'
+                f'<meta http-equiv="refresh" content="0; url={target_href}">'
+                f'<link rel="canonical" href="{target_href}">'
+                f'<script>location.replace("{target_href}");</script></head>'
+                f'<body><a href="{target_href}">{html.escape(title)}</a></body></html>\n'
+            )
 
 
 def build_source_page(src_rel, out_dir, pandoc_exe, groups):
@@ -1298,7 +1290,7 @@ def main():
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
 
-    for asset in ("style.css", "search.js", "site.js", "playground.js"):
+    for asset in ("style.css", "search.js", "site.js", "playground.js", "byte_by_byte.js"):
         shutil.copy(os.path.join(SITE, asset), os.path.join(out_dir, asset))
 
     fonts_dir = os.path.join(SITE, "fonts")
@@ -1312,8 +1304,9 @@ def main():
         with open(os.path.join(SITE, fname), "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()[:10]
 
-    global PLAYGROUND_VER
+    global PLAYGROUND_VER, BBB_VER
     PLAYGROUND_VER = file_hash("playground.js")
+    BBB_VER = file_hash("byte_by_byte.js")
 
     ASSET_ARGS.extend([
         "--metadata", "searchfile=" + build_index(out_dir),

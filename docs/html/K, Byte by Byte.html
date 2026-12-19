@@ -326,7 +326,7 @@ footer p { max-width: 100ch; }
 <div class="page">
   <header class="masthead">
   <div class="topbar">
-    <p class="eyebrow">An unofficial introduction · K v2026.3</p>
+    <p class="eyebrow">K Language · Memory Layout</p>
     <div class="themes" role="group" aria-label="Colour theme">
       <button type="button" id="theme-auto" data-choice="auto" aria-pressed="true">Auto</button>
       <button type="button" id="theme-light" data-choice="light" aria-pressed="false">Light</button>
@@ -596,10 +596,6 @@ pool.free(s0);                                  <span class="tc">// the slot goe
         <p><code>k build</code> makes an executable with whatever C compiler it finds. Packages come from git at a pinned tag or commit. <code>k lsp</code> is a language server for VS Code, Neovim, Helix and Emacs, with hover, go to definition, rename and inlay hints, and <code>--debug</code> adds overflow and range checks.</p>
         <pre class="code" aria-label="K code"><code><span class="tk">import</span> mylib <span class="tk">from</span> <span class="ts">"joe/mylib@v2"</span>;      <span class="tc">// fetched from GitHub at tag v2</span></code></pre>
       </div>
-      <div class="blk">
-        <h3>The project</h3>
-        <p>Apache 2.0 licensed. Designed by Wouter van Oortmerssen, who also created the Lobster language. The README says the compiler, about 30,000 lines of C++, was written almost entirely by Claude Fable from his design. CI runs the test suite on Windows, macOS and Linux, plus a sanitizer job.</p>
-      </div>
     </div>
   </section>
 
@@ -629,7 +625,6 @@ k build hello.k</code></pre></li>
   </section>
 
   <footer>
-    <p>An unofficial explainer, not affiliated with the K project. Figures come from the K repository at v2026.3: the README, the tutorial, the specification, and <code>bench/results.md</code> from the run of 16 October 2026 on a Ryzen 9 9950X3D under Windows 11.</p>
     <p>Every byte layout on this page was printed by the K compiler.</p>
   </footer>
 </div>

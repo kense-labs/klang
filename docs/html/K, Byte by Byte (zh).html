@@ -326,7 +326,7 @@ footer p { max-width: 100ch; }
 <div class="page">
   <header class="masthead">
   <div class="topbar">
-    <p class="eyebrow">非官方介绍 · K v2026.3</p>
+    <p class="eyebrow">K 语言 · 内存布局</p>
     <div class="themes" role="group" aria-label="配色主题">
       <button type="button" id="theme-auto" data-choice="auto" aria-pressed="true">自动</button>
       <button type="button" id="theme-light" data-choice="light" aria-pressed="false">浅色</button>
@@ -596,10 +596,6 @@ pool.free(s0);                                  <span class="tc">// 槽位进入
         <p><code>k build</code> 会调用找到的任意 C 编译器生成可执行文件。包通过指定 tag 或 commit 从 git 拉取。<code>k lsp</code> 是支持 VS Code、Neovim、Helix 和 Emacs 的语言服务器，提供悬停提示、跳转定义、重命名和内联提示，<code>--debug</code> 则会开启溢出与范围检查。</p>
         <pre class="code" aria-label="K 代码"><code><span class="tk">import</span> mylib <span class="tk">from</span> <span class="ts">"joe/mylib@v2"</span>;      <span class="tc">// 从 GitHub 拉取 tag v2</span></code></pre>
       </div>
-      <div class="blk">
-        <h3>关于项目</h3>
-        <p>采用 Apache 2.0 许可证。由 Lobster 语言的作者 Wouter van Oortmerssen 设计。README 中提到，这个约 30,000 行 C++ 的编译器几乎完全由 Claude Fable 根据他的设计写成。CI 在 Windows、macOS 和 Linux 上运行测试套件，并配有 sanitizer 检查任务。</p>
-      </div>
     </div>
   </section>
 
@@ -629,7 +625,6 @@ k build hello.k</code></pre></li>
   </section>
 
   <footer>
-    <p>本文为非官方导读，与 K 项目本身无隶属关系。数据均取自 K 仓库 v2026.3 版本：包括 README、教程、语言规范，以及 2026 年 10 月 16 日在 Windows 11、Ryzen 9 9950X3D 上运行得到的 <code>bench/results.md</code>。</p>
     <p>本页面上的每一个字节布局均由 K 编译器实际输出。</p>
   </footer>
 </div>

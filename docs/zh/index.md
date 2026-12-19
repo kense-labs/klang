@@ -22,7 +22,7 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 * [编辑器、KStudio IDE 与 LSP 集成](editors.md) · [VS Code 扩展指南](vscode.md)
 * [35 个精选实战示例](samples.md)：从语言导览、算法、JSON 解析器到 HTTP API、CLI 管道、异步 SQL/PKI 微服务与 GPU 小游戏。
 * [C++ 与 Rust 开发者迁移指南](cpp_rust_guide.md)：常见系统编程模式在 K 中的对应写法。
-* [K, Byte by Byte（图解内存字节布局）](../html/K,%20Byte%20by%20Byte%20(zh).html)：单页互动图文，逐字节剖析数组族、内联布局与速度来源。
+* [图解内存字节布局（K, Byte by Byte）](byte_by_byte.html)：交互式逐字节动效图解，直观演示数据栈、数组族、内联记录、相对链接、变长枚举与性能基准。
 
 ## 架构图解与编译器内部实现
 

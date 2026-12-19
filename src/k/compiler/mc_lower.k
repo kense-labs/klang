@@ -3955,7 +3955,7 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
 fn comp_format_mc_fallbacks(out: u8[>..]&, json_mode: bool) {
     // Count how many live specializations had at least one fallback reason.
     var fb_specs: i64 = 0;
-    var si: i64 = 0;
+    var si:       i64 = 0;
     while si < g_mc_live_specs.len {
         let sp = g_mc_live_specs[si];
         var bad = false;

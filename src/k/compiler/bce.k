@@ -3847,7 +3847,7 @@ fn bce_verified_specs() {
     g_bce_af_owner.resize(n, NO_ID);
     if g_bce_af_spans.len > 0 {
         var af_q: u32[>..] = [];
-        var ai: i64 = 0;
+        var ai:   i64      = 0;
         while ai < n {
             let sp = g_tc_specs[ai];
             if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
@@ -3902,7 +3902,7 @@ fn bce_verified_specs() {
     g_bce_tot_owner.resize(n, NO_ID);
     if g_bce_tot_spans.len > 0 {
         var tot_q: u32[>..] = [];
-        var ti2: i64 = 0;
+        var ti2:   i64      = 0;
         while ti2 < n {
             let sp = g_tc_specs[ti2];
             if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
@@ -3951,9 +3951,9 @@ fn bce_verified_specs() {
             }
         }
         // Check self-recursion without decreases and mutual recursion cycles
-        var cyc_vis: u8[>..] = [];
-        var cyc_q: u32[>..] = [];
-        var ci2: i64 = 0;
+        var cyc_vis: u8[>..]  = [];
+        var cyc_q:   u32[>..] = [];
+        var ci2:     i64      = 0;
         while ci2 < n {
             if g_bce_tot_owner[ci2] != NO_ID && ci2 < g_bce_cg_head.len {
                 let sp = g_tc_specs[ci2];
@@ -4407,8 +4407,8 @@ fn bce_collect_reachable_ffi(seeds: const u32[:], out_fns: u32[>..]&) {
     if seeds.len == 0 || g_tc_specs.len == 0 { return; }
     var vis: u8[>..] = [];
     vis.resize(g_tc_specs.len, 0);
-    var q: u32[>..] = [];
-    var si: i64 = 0;
+    var q:  u32[>..] = [];
+    var si: i64      = 0;
     while si < seeds.len {
         let s = seeds[si];
         if s != NO_ID && s < g_tc_specs.len && vis[s as i64] == 0 {
@@ -4461,7 +4461,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
     }
     // Attribute each recorded claim check to its written source function (handles inlining).
     var chk_owner: u32[>..] = [];
-    var ci: i64 = 0;
+    var ci:        i64      = 0;
     while ci < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ci];
         let w = bce_innermost_span(g_bce_fn_spans[..], c.fileidx, c.line);
@@ -4472,7 +4472,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
 
     // Collect program-wide live externs (FFI trust boundary).
     var all_seeds: u32[>..] = [];
-    var spi0: i64 = 0;
+    var spi0:      i64      = 0;
     while spi0 < g_tc_specs.len {
         if (g_tc_specs[spi0].flags & SPF_LIVE) != 0 { all_seeds.push(spi0 as u32); }
         spi0 += 1;
@@ -4482,7 +4482,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
 
     // Select functions to display.
     var sel_fns: u32[>..] = [];
-    var fi: i64 = 0;
+    var fi:      i64      = 0;
     while fi < g_ast_fns.len {
         let f = g_ast_fns[fi];
         let fid = fi as u32;
@@ -4513,10 +4513,10 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
     }
 
     // Deduplicate identical source-level checks (e.g. when a function is inlined at multiple call sites).
-    var uniq_idx:  i64[>..] = [];
-    var total_proven: i64 = 0;
-    var total_kept:   i64 = 0;
-    var ccnt: i64 = 0;
+    var uniq_idx:     i64[>..] = [];
+    var total_proven: i64      = 0;
+    var total_kept:   i64      = 0;
+    var ccnt:         i64      = 0;
     while ccnt < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ccnt];
         let ow = chk_owner[ccnt];
@@ -4582,7 +4582,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
 
     var fn_seeds: u32[>..] = [];
     var fn_ffi:   u32[>..] = [];
-    var idx: i64 = 0;
+    var idx:      i64      = 0;
     while idx < sel_fns.len {
         let fid = sel_fns[idx];
         let f = g_ast_fns[fid as i64];
@@ -4616,7 +4616,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         // Count deduplicated proven/kept checks owned by this function.
         var fn_proven: i64 = 0;
         var fn_kept:   i64 = 0;
-        var k: i64 = 0;
+        var k:         i64 = 0;
         while k < uniq_idx.len {
             let ui = uniq_idx[k];
             if chk_owner[ui] == fid {

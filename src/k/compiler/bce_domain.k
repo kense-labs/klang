@@ -365,10 +365,10 @@ var g_bce_hoist_refs:   u32[>..<]           = []; // VarIds
 var g_bce_hoist_fields: BceHoistField[>..<] = [];
 var g_bce_hoist_fpaths: i32[>..<]           = [];
 
-var g_bce_idxelided: i32                = 0;
-var g_bce_idxtotal:  i32                = 0;
-var g_bce_slelided:  i32                = 0;
-var g_bce_sltotal:   i32                = 0;
+var g_bce_idxelided: i32 = 0;
+var g_bce_idxtotal:  i32 = 0;
+var g_bce_slelided:  i32 = 0;
+var g_bce_sltotal:   i32 = 0;
 const BCE_MAX_QUERIES: i64 = 4000000;
 
 var g_bce_lineout:        BceLineRec[>..<]    = [];
@@ -657,24 +657,24 @@ var g_bce_sites:       BceSiteRec[>..<]   = [];
 var g_bce_site_cells:  i64[>..<]          = [];
 
 // Checkfree spans & verified call chains
-var g_bce_cf_spans:   BceSpan[>..<] = [];
-var g_bce_af_spans:   BceSpan[>..<] = [];
-var g_bce_af_owner:   u32[>..<]     = []; // indexed by FnSpecId -> originating abortfree AstFn id (NO_ID if none)
-var g_bce_tot_spans:  BceSpan[>..<] = [];
-var g_bce_tot_owner:  u32[>..<]     = []; // indexed by FnSpecId -> originating total AstFn id (NO_ID if none)
-var g_bce_loop_decs:  BceLoopDec[>..<] = [];
-var g_bce_fn_dec_sp:  u32           = NO_ID;
-var g_bce_fn_dec_expr: u32          = NO_ID;
-var g_bce_fn_dec_m0:  BceBase       = BceBase {};
-var g_bce_fn_dec_has: bool          = false;
-var g_bce_self_req_nids: u32[>..<]  = [];
-var g_bce_no_derived: bool          = false;
-var g_bce_fn_spans:   BceSpan[>..<] = [];
-var g_bce_ver_off:    u32[>..<]     = []; // indexed by FnSpecId (0 if unverified? use has!)
-var g_bce_ver_len:    u32[>..<]     = [];
-var g_bce_ver_has:    u8[>..<]      = [];
-var g_bce_ver_chains: u32[>..<]     = [];
-var g_bce_inlined:    u32[>..<]     = []; // Stack of InlineBlock NodeIds
+var g_bce_cf_spans:      BceSpan[>..<]    = [];
+var g_bce_af_spans:      BceSpan[>..<]    = [];
+var g_bce_af_owner:      u32[>..<]        = []; // indexed by FnSpecId -> originating abortfree AstFn id (NO_ID if none)
+var g_bce_tot_spans:     BceSpan[>..<]    = [];
+var g_bce_tot_owner:     u32[>..<]        = []; // indexed by FnSpecId -> originating total AstFn id (NO_ID if none)
+var g_bce_loop_decs:     BceLoopDec[>..<] = [];
+var g_bce_fn_dec_sp:     u32              = NO_ID;
+var g_bce_fn_dec_expr:   u32              = NO_ID;
+var g_bce_fn_dec_m0:     BceBase          = BceBase {};
+var g_bce_fn_dec_has:    bool             = false;
+var g_bce_self_req_nids: u32[>..<]        = [];
+var g_bce_no_derived:    bool             = false;
+var g_bce_fn_spans:      BceSpan[>..<]    = [];
+var g_bce_ver_off:       u32[>..<]        = []; // indexed by FnSpecId (0 if unverified? use has!)
+var g_bce_ver_len:       u32[>..<]        = [];
+var g_bce_ver_has:       u8[>..<]         = [];
+var g_bce_ver_chains:    u32[>..<]        = [];
+var g_bce_inlined:       u32[>..<]        = []; // Stack of InlineBlock NodeIds
 
 // ============================================================================
 // Table Sizing Helpers

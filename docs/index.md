@@ -132,15 +132,11 @@ Follow the [build instructions](../README.md#build-from-source) to compile
 `k` and the [quick start](../README.md#run-a-program) to run a program.
 The [GitHub repository](https://github.com/kense-labs/klang) hosts the project.
 
-## Standalone pages
+## Interactive memory guide
 
-These pages were made as finished HTML. They are kept in `docs/html` and
-published as they are.
-
-* [K, Byte by Byte](html/K,%20Byte%20by%20Byte.html): the
-  language on one long illustrated page, with its data drawn byte by byte.
-  It covers the array family, nested data kept inline, references the
-  compiler proves valid, and where the speed comes from.
+* [K, Byte by Byte](byte_by_byte.html): interactive byte-by-byte animations of
+  K's data stacks, array family, inline nested records, relative links,
+  variable-length enums, static root safety, and benchmark numbers.
 
 ---
 

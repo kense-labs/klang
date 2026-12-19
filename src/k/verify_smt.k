@@ -47,38 +47,38 @@ struct VsmtBind {
 }
 
 struct VsmtQBind {
-    vid:  u32 = NO_ID,
+    vid:  u32     = NO_ID,
     name: AstSpan = AstSpan {},
-    qid:  i64 = 0,
+    qid:  i64     = 0,
 }
 
 // Arena-backed context: recursive translation functions hold zero resizable locals (K §7.8).
 root struct VsmtCtx {
-    fn_id:      u32 = NO_ID,
-    sp_id:      u32 = NO_ID,
-    in_spec:    bool = false,
-    has_ovf:    bool = false,
-    ok:         bool = true,
-    next_qid:   i64 = 0,
-    path_o:     i64 = 0,
-    path_l:     i64 = 0,
-    fail_why:   u8[>..] = [],
-    binds:      VsmtBind[>..] = [],
-    snap_stack: VsmtBind[>..] = [],
+    fn_id:      u32            = NO_ID,
+    sp_id:      u32            = NO_ID,
+    in_spec:    bool           = false,
+    has_ovf:    bool           = false,
+    ok:         bool           = true,
+    next_qid:   i64            = 0,
+    path_o:     i64            = 0,
+    path_l:     i64            = 0,
+    fail_why:   u8[>..]        = [],
+    binds:      VsmtBind[>..]  = [],
+    snap_stack: VsmtBind[>..]  = [],
     qbinds:     VsmtQBind[>..] = [],
-    tmp_buf:    u8[>..] = [],
-    ovf_buf:    u8[>..] = [],
+    tmp_buf:    u8[>..]        = [],
+    ovf_buf:    u8[>..]        = [],
 }
 
 struct VsmtClauseRes {
-    name_o:    i64 = 0, name_l:   i64 = 0,
-    expr_o:    i64 = 0, expr_l:   i64 = 0,
-    detail_o:  i64 = 0, detail_l: i64 = 0,
-    repro_o:   i64 = 0, repro_l:  i64 = 0,
-    line:      u32 = 0,
-    status:    u8 = VSMT_UNKNOWN,
+    name_o:    i64  = 0, name_l: i64 = 0,
+    expr_o:    i64  = 0, expr_l: i64 = 0,
+    detail_o:  i64  = 0, detail_l: i64 = 0,
+    repro_o:   i64  = 0, repro_l: i64 = 0,
+    line:      u32  = 0,
+    status:    u8   = VSMT_UNKNOWN,
     cached:    bool = false,
-    replay_st: i8 = 0, // 0=not run, 1=reproduced abort, -1=did not abort
+    replay_st: i8   = 0, // 0=not run, 1=reproduced abort, -1=did not abort
 }
 
 fn vsmt_find_solver(requested: const u8[:], out_path: u8[>..]&) -> bool {
@@ -1202,7 +1202,7 @@ fn vsmt_cache_path(solver_path: const u8[:], timeout_ms: i64, smt: const u8[:], 
 
 fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                              solver_path: const u8[:], opts: VsmtOpts,
-                             detail_out: u8[>..]&, cex_args_out: u8[>..]&,
+                             detail_out:  u8[>..]&, cex_args_out: u8[>..]&,
                              was_cached: bool&) -> u8 {
     detail_out.clear();
     cex_args_out.clear();
@@ -1297,7 +1297,7 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
     }
 
     // Collect & emit referenced `spec fn` / pure helper oracles in topological order.
-    var deps: u32[>..] = [];
+    var deps:     u32[>..] = [];
     var visiting: u32[>..] = [];
     visiting.push(fn_id);
     var dci: u32 = 0;
@@ -1603,7 +1603,7 @@ fn vsmt_emit_repro_file(dir: const u8[:], src_path: const u8[:], fn_id: u32, sp_
     let f = g_ast_fns[fn_id as i64];
     let fn_qname = ast_str(f.qname);
     var fname: u8[>..] = "repro_";
-    var i: i64 = 0;
+    var i:     i64     = 0;
     while i < fn_qname.len {
         let ch = fn_qname[i];
         let is_alnum = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
@@ -1618,7 +1618,7 @@ fn vsmt_emit_repro_file(dir: const u8[:], src_path: const u8[:], fn_id: u32, sp_
 
     // Neutralize any existing `fn main(` so the repro driver can supply its own `main`.
     var repro: u8[>..] = [];
-    var pos: i64 = 0;
+    var pos:   i64     = 0;
     let main_at = sh_find_sub(src_buf[..], 0, "fn main(");
     if main_at >= 0 {
         repro.append(src_buf[0..main_at]);
@@ -1629,7 +1629,7 @@ fn vsmt_emit_repro_file(dir: const u8[:], src_path: const u8[:], fn_id: u32, sp_
     repro.append("\n// Auto-generated counterexample repro by `k verify --emit-repro`\n");
     repro.append("fn main() {\n");
     var vpos: i64 = 0;
-    var pi: u32 = 0;
+    var pi:   u32 = 0;
     while pi < f.params_len && vpos < cex_vals_nul.len {
         let zend = sh_find_byte(cex_vals_nul, vpos, 0);
         if zend < 0 { break; }
@@ -1741,7 +1741,7 @@ fn vsmt_build_freeze_bundle(sel_fns: const u32[:], prog_ffi: const u32[:], out: 
         let st = g_ast_structs[si];
         if st.invs_len > 0 && !st.broken {
             var inv_t: u8[>..] = [];
-            var ii: u32 = 0;
+            var ii:    u32     = 0;
             while ii < st.invs_len {
                 if ii > 0 { inv_t.push('|'); }
                 let iv = g_ast_contracts[(st.invs_off + ii) as i64];
@@ -1861,7 +1861,7 @@ fn vsmt_tier_str(st: u8) -> const u8[:] {
 // verification certificate (text or JSON). Fails closed on any Counterexample, Vacuous,
 // Weak-Spec, Unknown, Failed check, or Freeze Escape-Hatch violation.
 fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8[:],
-                   freeze_path: const u8[:], check_freeze_path: const u8[:],
+                   freeze_path:    const u8[:], check_freeze_path: const u8[:],
                    emit_repro_dir: const u8[:], exe_path: const u8[:],
                    opts: VsmtOpts) -> i64 {
     if g_bce_fn_spans.len == 0 {
@@ -1878,7 +1878,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Attribute BCE claim checks to source functions.
     var chk_owner: u32[>..] = [];
-    var ci: i64 = 0;
+    var ci:        i64      = 0;
     while ci < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ci];
         let w = bce_innermost_span(g_bce_fn_spans[..], c.fileidx, c.line);
@@ -1889,7 +1889,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Program-wide reachable FFI (Assumed tier).
     var all_seeds: u32[>..] = [];
-    var spi0: i64 = 0;
+    var spi0:      i64      = 0;
     while spi0 < g_tc_specs.len {
         if (g_tc_specs[spi0].flags & SPF_LIVE) != 0 { all_seeds.push(spi0 as u32); }
         spi0 += 1;
@@ -1899,7 +1899,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Select user functions (skipping extern, synth_main, and erased `spec fn`).
     var sel_fns: u32[>..] = [];
-    var fi: i64 = 0;
+    var fi:      i64      = 0;
     while fi < g_ast_fns.len {
         let f = g_ast_fns[fi];
         let fid = fi as u32;
@@ -1926,7 +1926,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Deduplicate BCE claim checks.
     var uniq_idx: i64[>..] = [];
-    var ccnt: i64 = 0;
+    var ccnt:     i64      = 0;
     while ccnt < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ccnt];
         let ow = chk_owner[ccnt];
@@ -1947,14 +1947,14 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         ccnt += 1;
     }
 
-    var cnt_comp_proved: i64 = 0;
+    var cnt_comp_proved:  i64 = 0;
     var cnt_smt_verified: i64 = 0;
-    var cnt_cached: i64 = 0;
-    var cnt_cex: i64 = 0;
-    var cnt_vacuous: i64 = 0;
-    var cnt_weak: i64 = 0;
-    var cnt_unknown: i64 = 0;
-    var cnt_failed: i64 = 0;
+    var cnt_cached:       i64 = 0;
+    var cnt_cex:          i64 = 0;
+    var cnt_vacuous:      i64 = 0;
+    var cnt_weak:         i64 = 0;
+    var cnt_unknown:      i64 = 0;
+    var cnt_failed:       i64 = 0;
 
     var replay_tmp_dir: u8[>..] = [];
     let need_tmp_repro = opts.replay && emit_repro_dir.len == 0;
@@ -1962,17 +1962,17 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
     defer { if need_tmp_repro && replay_tmp_dir.len > 0 { fs_remove_all(replay_tmp_dir[..]); } }
 
     var body_out: u8[>..] = [];
-    var idx: i64 = 0;
+    var idx:      i64     = 0;
     while idx < sel_fns.len {
         let fid = sel_fns[idx];
         let f = g_ast_fns[fid as i64];
         let path = if f.fileidx >= 0 && f.fileidx < g_prog_files.len { ast_str(g_prog_files[f.fileidx as i64].path) } else { "<input>" };
         let primary_sp = vsmt_find_primary_spec(fid);
 
-        var smt_pool: u8[>..] = [];
+        var smt_pool:    u8[>..]            = [];
         var smt_results: VsmtClauseRes[>..] = [];
-        var smt_lines: u32[>..] = [];
-        var ec: u32 = 0;
+        var smt_lines:   u32[>..]           = [];
+        var ec:          u32                = 0;
         while ec < f.contracts_len {
             let ct = g_ast_contracts[(f.contracts_off + ec) as i64];
             if ct.is_ensures {
@@ -1987,7 +1987,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                     }
                     ui += 1;
                 }
-                var cdetail: u8[>..] = [];
+                var cdetail:  u8[>..] = [];
                 var cex_args: u8[>..] = [];
                 var was_cached = false;
                 var cstatus = VSMT_UNKNOWN;
@@ -2032,7 +2032,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                               cstatus == VSMT_VACUOUS || cstatus == VSMT_WEAK_SPEC;
                 if use_smt {
                     var repro_p: u8[>..] = [];
-                    var rep_st: i8 = 0;
+                    var rep_st:  i8      = 0;
                     if cstatus == VSMT_COUNTEREXAMPLE && cex_args.len > 0 {
                         let rdir = if emit_repro_dir.len > 0 { emit_repro_dir } else { replay_tmp_dir[..] };
                         if rdir.len > 0 && vsmt_emit_repro_file(rdir, path, fid, primary_sp, ct, cex_args[..], repro_p) {
@@ -2065,12 +2065,12 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                     else { cnt_unknown += 1; }
                     smt_lines.push(ct.line);
                     smt_results.push(VsmtClauseRes {
-                        name_o: no, name_l: nl2,
-                        expr_o: eo, expr_l: el2,
+                        name_o:   no, name_l: nl2,
+                        expr_o:   eo, expr_l: el2,
                         detail_o: do2, detail_l: dl2,
-                        repro_o: ro2, repro_l: rl2,
-                        line: ct.line, status: cstatus,
-                        cached: was_cached, replay_st: rep_st,
+                        repro_o:  ro2, repro_l: rl2,
+                        line:     ct.line, status: cstatus,
+                        cached:   was_cached, replay_st: rep_st,
                     });
                 }
             }
@@ -2090,7 +2090,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             sh_append_i64(body_out, f.line);
             body_out.append(",\"obligations\":[");
             var ob_cnt: i64 = 0;
-            var ui: i64 = 0;
+            var ui:     i64 = 0;
             while ui < uniq_idx.len {
                 let cidx = uniq_idx[ui];
                 let chk = g_bce_claim_checks[cidx];
@@ -2220,7 +2220,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Check if any un-discharged BCE hard failure remains (excluding ensures handled by SMT).
     var undis_cf: i64 = 0;
-    var cfi: i64 = 0;
+    var cfi:      i64 = 0;
     while cfi < g_bce_cf_fails.len {
         let cf = g_bce_cf_fails[cfi];
         let msg = ast_str(cf.msg);
@@ -2234,7 +2234,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Contract Freeze & Escape-Hatch Guard.
     var freeze_bundle: u8[>..] = [];
-    var freeze_errs: u8[>..] = [];
+    var freeze_errs:   u8[>..] = [];
     var freeze_ok = true;
     var freeze_written = false;
     if freeze_path.len > 0 || check_freeze_path.len > 0 {
