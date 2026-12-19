@@ -3127,9 +3127,9 @@
     var backdrop = document.getElementById("k-mc-backdrop");
     if (!drawer) return;
 
-    var presetsEl = drawer.querySelector("[data-mc-presets]");
-    var presets = [];
-    try { presets = JSON.parse((presetsEl && presetsEl.textContent) || "[]"); } catch (e) {}
+    var verifiedEl = drawer.querySelector("[data-mc-verified]");
+    var verifiedMap = {};
+    try { verifiedMap = JSON.parse((verifiedEl && verifiedEl.textContent) || "{}"); } catch (e) {}
 
     var stageEl = drawer.querySelector("[data-mc-stage]");
     var srcEl = drawer.querySelector("[data-mc-src]");
@@ -3143,19 +3143,14 @@
     var archEl = drawer.querySelector("[data-mc-arch]");
     var capEl = drawer.querySelector("[data-mc-caption]");
     var srcTagEl = drawer.querySelector("[data-mc-source-tag]");
-    var ptabsWrap = drawer.querySelector("[data-mc-ptabs]");
-    var ptabBtns = drawer.querySelectorAll("[data-mc-preset]");
-    var modeBtns = drawer.querySelectorAll("[data-mc-mode]");
     var viewBtns = drawer.querySelectorAll("[data-mc-view]");
     var closeBtn = drawer.querySelector("[data-mc-close]");
     var replayBtn = drawer.querySelector("[data-mc-replay]");
 
     var PALETTE = ["amber", "blue", "violet", "teal", "rose"];
     var curView = "asm";
-    var curMode = "block";
-    var curPresetId = presets.length ? presets[0].id : "";
     var curBlockEx = null;
-    var curEx = presets[0] || null;
+    var curEx = null;
     var curRunIdx = 0;
     var activeTrigger = null;
     var hoverGroup = null;
@@ -3870,7 +3865,7 @@
               addAsm("adrp", "x" + aIdx + ", " + sLbl + "@PAGE", '"' + shortStr(strLit[1], 18) + '" (' + bLen + "B)", gpr);
               fmtNotes.push('"' + shortStr(strLit[1], 16) + '" (' + bLen + "B UTF-8)");
             } else {
-              var lowered = lowerExpr(arg, "x" + Math.min(aIdx + 1, 7), gpr);
+              var lowered = lowerExpr(arg, "x" + Math.min(aIdx, 7), gpr);
               if (lowered.bin) {
                 var b = lowered.bin;
                 if (b.op === "/" || b.op === "%") {
@@ -4102,8 +4097,8 @@
         fn: fnName || "snippet",
         arch: isCheckfree ? "ARM64 · BCE 0 traps" : (hasDataStack ? "ARM64 · Data Stack" : "ARM64 · " + (fnName || "snippet")),
         caption: zh
-          ? "针对当前代码（" + (title || fnName || "snippet.k") + "）实时分配寄存器并推演的 ARM64 指令映射；切换到「精选实测」可查看真实 k build -O2 反汇编。"
-          : "Live register-allocated ARM64 lowering for " + (title || fnName || "snippet.k") + "; switch to -O2 Demos for real k build -O2 disassembly.",
+          ? "针对当前代码（" + (title || fnName || "snippet.k") + "）实时分配寄存器并推演的 ARM64 指令映射；修改沙盒代码实时刷新。"
+          : "Live register-allocated ARM64 lowering for " + (title || fnName || "snippet.k") + "; updates live as you edit.",
         src: srcRows,
         asm: asmRows,
         proof: {
@@ -4520,6 +4515,37 @@
       });
     }
 
+    function normCode(s) {
+      return String(s || "").replace(/\r\n/g, "\n").trim();
+    }
+
+    function resolveBlock(code, title) {
+      var nc = normCode(code);
+      var entry = title && verifiedMap[title];
+      if (!entry) {
+        var keys = Object.keys(verifiedMap);
+        for (var i = 0; i < keys.length; i++) {
+          var cand = verifiedMap[keys[i]];
+          if (cand && cand.src && normCode(cand.src.map(function (l) { return l.code; }).join("\n")) === nc) {
+            entry = cand;
+            break;
+          }
+        }
+      }
+      if (entry && entry.src && normCode(entry.src.map(function (l) { return l.code; }).join("\n")) === nc) {
+        if (entry.verified && entry.asm && entry.asm.length) {
+          return entry;
+        }
+        // Real Z3 proof matched, but snippet wasn't standalone for k build -> pair live ARM64 + real Z3 proof
+        var live = lowerKToArm64(code, title);
+        if (entry.proof && entry.proof.steps && entry.proof.steps.length) {
+          live.proof = entry.proof;
+        }
+        return live;
+      }
+      return lowerKToArm64(code, title);
+    }
+
     function setView(view, animate) {
       curView = view === "proof" ? "proof" : "asm";
       viewBtns.forEach(function (b) {
@@ -4527,28 +4553,7 @@
         b.classList.toggle("is-active", on);
         b.setAttribute("aria-selected", on ? "true" : "false");
       });
-      renderExample(curEx || curBlockEx || presets[0], animate);
-    }
-
-    function setMode(mode, animate) {
-      curMode = mode;
-      modeBtns.forEach(function (b) {
-        var on = b.getAttribute("data-mc-mode") === mode;
-        b.classList.toggle("is-active", on);
-        b.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      if (ptabsWrap) ptabsWrap.hidden = mode !== "presets";
-      if (mode === "presets") {
-        var found = presets.filter(function (p) { return p.id === curPresetId; })[0] || presets[0];
-        ptabBtns.forEach(function (b) {
-          var on = found && b.getAttribute("data-mc-preset") === found.id;
-          b.classList.toggle("is-active", on);
-          b.setAttribute("aria-selected", on ? "true" : "false");
-        });
-        renderExample(found, animate);
-      } else {
-        renderExample(curBlockEx || presets[0], animate);
-      }
+      if (curEx || curBlockEx) renderExample(curEx || curBlockEx, animate);
     }
 
     function closeDrawer() {
@@ -4579,13 +4584,13 @@
       if (activeTrigger) activeTrigger.setAttribute("aria-expanded", "true");
       if (srcTagEl) srcTagEl.textContent = title || "snippet.k";
 
-      curBlockEx = lowerKToArm64(code, title);
+      curBlockEx = resolveBlock(code, title);
       drawer.hidden = false;
       if (backdrop) backdrop.hidden = false;
       requestAnimationFrame(function () {
         drawer.classList.add("is-open");
         if (backdrop) backdrop.classList.add("is-open");
-        setMode("block", true);
+        renderExample(curBlockEx, true);
         setTimeout(drawRibbons, 240);
       });
     }
@@ -4593,19 +4598,6 @@
     viewBtns.forEach(function (b) {
       b.addEventListener("click", function () {
         setView(b.getAttribute("data-mc-view"), true);
-      });
-    });
-
-    modeBtns.forEach(function (b) {
-      b.addEventListener("click", function () {
-        setMode(b.getAttribute("data-mc-mode"), true);
-      });
-    });
-
-    ptabBtns.forEach(function (b) {
-      b.addEventListener("click", function () {
-        curPresetId = b.getAttribute("data-mc-preset");
-        setMode("presets", true);
       });
     });
 
@@ -4624,9 +4616,9 @@
 
     window.addEventListener("klang:update-asm", function (ev) {
       var d = ev.detail || {};
-      if (drawer.hidden || curMode !== "block") return;
+      if (drawer.hidden) return;
       if (activeTrigger && d.trigger && activeTrigger !== d.trigger) return;
-      curBlockEx = lowerKToArm64(d.code || "", d.title || "snippet.k");
+      curBlockEx = resolveBlock(d.code || "", d.title || "snippet.k");
       renderExample(curBlockEx, false);
     });
 
