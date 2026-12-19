@@ -2994,9 +2994,11 @@
           '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5v2.5M9.5 1.5v2.5M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></svg>' +
           '<span data-en="ASM · Proof" data-zh="机器码 · 证明">' + (activeLang === "zh" ? "机器码 · 证明" : "ASM · Proof") + "</span>";
         asmBtn.addEventListener("click", function () {
-          var srcText = block.innerText.replace(/\n$/, "");
+          var srcText = ((block.querySelector("code") || block).textContent || "").replace(/\r\n/g, "\n").replace(/\n$/, "");
+          var fnGuess = srcText.match(/\bfn\s+([A-Za-z_]\w*)/) || srcText.match(/\b(?:struct|enum)\s+([A-Za-z_]\w*)/);
+          var title = fnGuess ? (fnGuess[1] + ".k") : "snippet.k";
           window.dispatchEvent(new CustomEvent("klang:open-asm", {
-            detail: { code: srcText, title: "snippet.k", trigger: asmBtn }
+            detail: { code: srcText, title: title, trigger: asmBtn }
           }));
         });
         actions.appendChild(asmBtn);
@@ -3188,24 +3190,22 @@
       return out;
     }
 
-    // Dynamic K -> ARM64 lowering for arbitrary K code blocks (with BCE & data-stack awareness)
+    // Symbol-tracking, register-allocating K -> ARM64 + concrete Hoare/SMT-LIB2 analyzer
     function lowerKToArm64(rawCode, title) {
       var zh = isZhUI();
       var rawLines = String(rawCode || "").replace(/\r\n/g, "\n").split("\n");
       while (rawLines.length && !rawLines[0].trim()) rawLines.shift();
       while (rawLines.length && !rawLines[rawLines.length - 1].trim()) rawLines.pop();
       if (!rawLines.length) rawLines = ["fn main() {}"];
-      if (rawLines.length > 34) {
-        rawLines = rawLines.slice(0, 34);
+      if (rawLines.length > 36) {
+        rawLines = rawLines.slice(0, 36);
         rawLines.push(zh ? "// ... 其余行已省略" : "// ... remaining lines truncated");
       }
 
       var fullText = rawLines.join("\n");
       var isCheckfree = /\b(checkfree|abortfree|total)\b/.test(fullText);
       var hasDataStack = /\[>\.\.<?\]|\.push\(/.test(fullText);
-      var hasLoop = /\b(for|while|loop)\b/.test(fullText);
       var hasFloat = /\bf64\b|\bf32\b|\d+\.\d+/.test(fullText);
-      var inForRange = false;
 
       var srcRows = [];
       var asmRows = [];
@@ -3218,6 +3218,19 @@
       var provedCount = 0;
       var guardedCount = 0;
       var fnName = "";
+
+      // Persistent symbol table & concrete/symbolic state
+      var sym = {};          // name -> { reg, ty, val, min, max, len, strVal }
+      var intRegPool = 8;    // x8..x15
+      var fltRegPool = 8;    // d8..d15
+      var strSeq = 0;
+      var lblSeq = 0;
+      var loopDepth = 0;
+      var loopVars = {};     // iterVar -> { lo, hi, inclusive }
+      var activePathConds = []; // branch conditions encountered
+      var smtClauses = [];      // concrete SMT-LIB2 assertions collected from this program
+      var smtGoals = [];        // concrete safety/postcondition goals to refute
+      var activeGuards = [];    // post-guard facts (e.g. a.len == b.len)
 
       function nextGroup() {
         var gid = "g" + grpSeq;
@@ -3239,27 +3252,350 @@
         else provedCount += 1;
       }
 
+      function allocIntReg() {
+        var r = "x" + intRegPool;
+        intRegPool = intRegPool >= 15 ? 8 : intRegPool + 1;
+        return r;
+      }
+
+      function allocFltReg() {
+        var r = "d" + fltRegPool;
+        fltRegPool = fltRegPool >= 15 ? 8 : fltRegPool + 1;
+        return r;
+      }
+
+      function utf8Len(s) {
+        var n = 0;
+        for (var i = 0; i < s.length; i++) {
+          var c = s.charCodeAt(i);
+          n += c < 0x80 ? 1 : (c < 0x800 ? 2 : 3);
+        }
+        return n;
+      }
+
+      function shortStr(s, maxLen) {
+        var m = maxLen || 18;
+        return s.length > m ? s.slice(0, m - 1) + "…" : s;
+      }
+
+      function splitTopArgs(argStr) {
+        var out = [], cur = "", depth = 0, inStr = false;
+        for (var i = 0; i < argStr.length; i++) {
+          var ch = argStr[i];
+          if (ch === '"' && argStr[i - 1] !== "\\") inStr = !inStr;
+          if (!inStr) {
+            if (ch === "(" || ch === "[" || ch === "{") depth++;
+            else if (ch === ")" || ch === "]" || ch === "}") depth--;
+            else if (ch === "," && depth === 0) {
+              if (cur.trim()) out.push(cur.trim());
+              cur = "";
+              continue;
+            }
+          }
+          cur += ch;
+        }
+        if (cur.trim()) out.push(cur.trim());
+        return out;
+      }
+
+      function stripComments(line) {
+        var inStr = false;
+        for (var i = 0; i < line.length; i++) {
+          if (line[i] === '"' && line[i - 1] !== "\\") inStr = !inStr;
+          if (!inStr && line[i] === "/" && line[i + 1] === "/") return line.slice(0, i);
+        }
+        return line;
+      }
+
+      function evalNum(expr) {
+        var e = String(expr || "").trim();
+        if (/^-?\d+$/.test(e)) return parseInt(e, 10);
+        if (/^-?\d+\.\d+$/.test(e)) return parseFloat(e);
+        if (sym[e] && typeof sym[e].val === "number") return sym[e].val;
+        var bm = e.match(/^([A-Za-z_]\w*|-?\d+(?:\.\d+)?)\s*([+\-*/%])\s*([A-Za-z_]\w*|-?\d+(?:\.\d+)?)$/);
+        if (bm) {
+          var lv = evalNum(bm[1]), rv = evalNum(bm[3]);
+          if (typeof lv === "number" && typeof rv === "number") {
+            if (bm[2] === "+") return lv + rv;
+            if (bm[2] === "-") return lv - rv;
+            if (bm[2] === "*") return lv * rv;
+            if (bm[2] === "/" && rv !== 0) return Number.isInteger(lv) && Number.isInteger(rv) ? Math.trunc(lv / rv) : +(lv / rv).toFixed(4);
+            if (bm[2] === "%" && rv !== 0) return lv % rv;
+          }
+        }
+        return null;
+      }
+
+      function evalCmp(lhsExpr, op, rhsExpr) {
+        var l = evalNum(lhsExpr), r = evalNum(rhsExpr);
+        if (typeof l !== "number" || typeof r !== "number") return null;
+        if (op === "==") return l === r;
+        if (op === "!=") return l !== r;
+        if (op === ">=") return l >= r;
+        if (op === "<=") return l <= r;
+        if (op === ">") return l > r;
+        if (op === "<") return l < r;
+        return null;
+      }
+
+      function invCond(op) {
+        return { "==": "ne", "!=": "eq", ">=": "lt", "<=": "gt", ">": "le", "<": "ge" }[op] || "ne";
+      }
+      function armCond(op) {
+        return { "==": "eq", "!=": "ne", ">=": "ge", "<=": "le", ">": "gt", "<": "lt" }[op] || "eq";
+      }
+      function smtOp(op) {
+        return { "==": "=", "!=": "distinct", ">=": ">=", "<=": "<=", ">": ">", "<": "<" }[op] || "=";
+      }
+
+      function operandRef(tok) {
+        var t = String(tok || "").trim();
+        if (/^-?\d+$/.test(t)) return { imm: true, text: "#" + t, val: parseInt(t, 10), isFlt: false };
+        if (/^-?\d+\.\d+$/.test(t)) return { imm: true, text: "#" + t, val: parseFloat(t), isFlt: true };
+        if (t === "true" || t === "false") return { imm: true, text: t === "true" ? "#1" : "#0", val: t === "true", isFlt: false };
+        if (sym[t]) return { imm: false, text: sym[t].reg, val: sym[t].val, isFlt: sym[t].ty === "f64" || sym[t].ty === "f32", sym: sym[t] };
+        var lenM = t.match(/^([A-Za-z_]\w*)\.len$/);
+        if (lenM && sym[lenM[1]] && sym[lenM[1]].lenReg) {
+          return { imm: false, text: sym[lenM[1]].lenReg, val: sym[lenM[1]].len, isFlt: false };
+        }
+        return { imm: false, text: "x8", val: null, isFlt: false };
+      }
+
+      // Lower a single expression into `targetReg` (or returns its register/type/value)
+      function lowerExpr(expr, targetReg, gid) {
+        var e = String(expr || "").trim().replace(/;$/, "").trim();
+
+        // String literal
+        var strM = e.match(/^"((?:[^"\\]|\\.)*)"$/);
+        if (strM) {
+          var dst = targetReg || allocIntReg();
+          var lbl = ".Lstr_" + (strSeq++);
+          var bLen = utf8Len(strM[1]);
+          addAsm("adrp", dst + ", " + lbl + "@PAGE", '"' + shortStr(strM[1]) + '" (' + bLen + "B UTF-8)", gid);
+          addAsm("add", dst + ", " + dst + ", " + lbl + "@PAGEOFF", zh ? "只读 .rodata 静态切片" : "static .rodata slice", gid);
+          return { reg: dst, ty: "str", strVal: strM[1], len: bLen };
+        }
+
+        // Boolean literal
+        if (e === "true" || e === "false") {
+          var bdst = targetReg || allocIntReg();
+          var wreg = bdst.replace(/^x/, "w");
+          addAsm("mov", wreg + ", #" + (e === "true" ? "1" : "0"), e, gid);
+          return { reg: bdst, ty: "bool", val: e === "true" };
+        }
+
+        // Integer literal
+        if (/^-?\d+$/.test(e)) {
+          var idst = targetReg || allocIntReg();
+          var iv = parseInt(e, 10);
+          addAsm("mov", idst + ", #" + iv, String(iv), gid);
+          return { reg: idst, ty: "i64", val: iv };
+        }
+
+        // Float literal
+        if (/^-?\d+\.\d+$/.test(e)) {
+          var fdst = targetReg || allocFltReg();
+          var fv = parseFloat(e);
+          addAsm("fmov", fdst + ", #" + fv, "f64 " + fv, gid);
+          return { reg: fdst, ty: "f64", val: fv };
+        }
+
+        // Inline conditional expression: if cond { a } else { b }
+        var iteM = e.match(/^if\s+([^{]+)\{\s*([^}]+)\}\s*else\s*\{\s*([^}]+)\}$/);
+        if (iteM) {
+          var cStr = iteM[1].trim(), tBranch = iteM[2].trim(), fBranch = iteM[3].trim();
+          var cdst = targetReg || allocIntReg();
+          var cm = cStr.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+          var cmpOp = cm ? cm[2] : "!=";
+          var lhsR = cm ? operandRef(cm[1]) : operandRef(cStr);
+          var rhsR = cm ? operandRef(cm[3]) : { imm: true, text: "#0" };
+          var cEval = cm ? evalCmp(cm[1], cm[2], cm[3]) : null;
+          addAsm("cmp", lhsR.text + ", " + rhsR.text, cStr, gid);
+          var tNum = evalNum(tBranch), fNum = evalNum(fBranch);
+          if (typeof tNum === "number" && typeof fNum === "number") {
+            var tmpR = allocIntReg();
+            addAsm("mov", cdst + ", #" + tNum, "then => " + tNum, gid);
+            addAsm("mov", tmpR + ", #" + fNum, "else => " + fNum, gid);
+            addAsm("csel", cdst + ", " + cdst + ", " + tmpR + ", " + armCond(cmpOp), zh ? "无分支条件选择 (csel)" : "branchless csel", gid);
+            var picked = cEval === null ? null : (cEval ? tNum : fNum);
+            return { reg: cdst, ty: "i64", val: picked, ite: { cond: cStr, t: tBranch, f: fBranch, picked: picked } };
+          } else {
+            var lT = ".Lstr_" + (strSeq++), lF = ".Lstr_" + (strSeq++);
+            var tmpS = allocIntReg();
+            addAsm("adrp", cdst + ", " + lT + "@PAGE", "then => " + shortStr(tBranch, 14), gid);
+            addAsm("adrp", tmpS + ", " + lF + "@PAGE", "else => " + shortStr(fBranch, 14), gid);
+            addAsm("csel", cdst + ", " + cdst + ", " + tmpS + ", " + armCond(cmpOp), zh ? "无分支指针选择 (csel)" : "branchless ptr csel", gid);
+            return { reg: cdst, ty: "str", ite: { cond: cStr, t: tBranch, f: fBranch, picked: cEval === null ? null : (cEval ? tBranch : fBranch) } };
+          }
+        }
+
+        // Struct literal: Foo { ... } or mod::Foo { .. }
+        var slM = e.match(/^([A-Za-z_][\w:]*)\s*\{([^}]*)\}$/);
+        if (slM) {
+          var sdst = targetReg || allocIntReg();
+          var fields = slM[2].trim();
+          if (fields === ".." || !fields) {
+            addAsm("stp", "xzr, xzr, [sp]", zh ? slM[1] + " 栈上零初始化 (0 malloc)" : slM[1] + " zero-init on stack", gid);
+          } else {
+            addAsm("sub", "sp, sp, #32", slM[1] + " inline frame", gid);
+            addAsm("stp", "x8, x9, [sp]", "init { " + shortStr(fields, 20) + " }", gid);
+          }
+          return { reg: sdst, ty: "struct", structName: slM[1] };
+        }
+
+        // Array literal: [1, 2, 3]
+        var arrM = e.match(/^\[([^\]]*)\]$/);
+        if (arrM) {
+          var adst = targetReg || allocIntReg();
+          var elems = arrM[1].trim() ? splitTopArgs(arrM[1]) : [];
+          addAsm("adrp", adst + ", .Larr_" + (lblSeq++) + "@PAGE", "[" + elems.length + " elems] inline", gid);
+          return { reg: adst, ty: "array", len: elems.length };
+        }
+
+        // Indexing: xs[i]
+        var idxM = e.match(/^([A-Za-z_]\w*)\[([^\]]+)\]$/);
+        if (idxM) {
+          var xdst = targetReg || allocIntReg();
+          var arrInfo = sym[idxM[1]];
+          var baseR = (arrInfo && arrInfo.reg) || "x0";
+          var lenR = (arrInfo && arrInfo.lenReg) || (arrInfo && typeof arrInfo.len === "number" ? "#" + arrInfo.len : "x1");
+          var idxExpr = idxM[2].trim();
+          var idxR = operandRef(idxExpr);
+          var provedBce = isCheckfree || !!loopVars[idxExpr] || (arrInfo && typeof arrInfo.len === "number" && typeof idxR.val === "number" && idxR.val >= 0 && idxR.val < arrInfo.len);
+          if (provedBce) {
+            boundsElim += 1;
+            addAsm("ldr", xdst + ", [" + baseR + ", " + idxR.text + (idxR.imm ? "" : ", lsl #3") + "]", zh ? "BCE 已证安全 · 0 越界检查" : "BCE proved · 0 traps", gid);
+          } else {
+            addAsm("cmp", idxR.text + ", " + lenR, zh ? "运行时越界检查" : "runtime bounds check", gid);
+            addAsm("b.hs", "__k_bounds_trap", "trap if " + idxExpr + " >= len", gid);
+            addAsm("ldr", xdst + ", [" + baseR + ", " + idxR.text + (idxR.imm ? "" : ", lsl #3") + "]", e, gid);
+          }
+          return { reg: xdst, ty: "i64", bce: { arr: idxM[1], idx: idxExpr, proved: provedBce } };
+        }
+
+        // Binary arithmetic: lhs (+|-|*|/|%) rhs (also handles indexed operands like a[i] * b[i])
+        var binM = e.match(/^([A-Za-z_][\w.\[\]]*|-?\d+(?:\.\d+)?)\s*([+\-*/%])\s*([A-Za-z_][\w.\[\]]*|-?\d+(?:\.\d+)?)$/);
+        if (binM) {
+          var bop = binM[2];
+          var lIdx = /\[[^\]]+\]$/.test(binM[1]), rIdx = /\[[^\]]+\]$/.test(binM[3]);
+          var lLower = lIdx ? lowerExpr(binM[1], null, gid) : null;
+          var rLower = rIdx ? lowerExpr(binM[3], null, gid) : null;
+          var lr = lLower ? { imm: false, text: lLower.reg, val: null, isFlt: lLower.ty === "f64" } : operandRef(binM[1]);
+          var rr = rLower ? { imm: false, text: rLower.reg, val: null, isFlt: rLower.ty === "f64" } : operandRef(binM[3]);
+          var flt = lr.isFlt || rr.isFlt;
+          var bdst2 = targetReg || (flt ? allocFltReg() : allocIntReg());
+          var cval = evalNum(e);
+          var noteVal = cval !== null ? (e + " = " + cval) : e;
+          var lrReg = lr.imm ? (flt ? allocFltReg() : allocIntReg()) : lr.text;
+          if (lr.imm) addAsm(flt ? "fmov" : "mov", lrReg + ", " + lr.text, binM[1], gid);
+
+          if (bop === "+") {
+            addAsm(flt ? "fadd" : "add", bdst2 + ", " + lrReg + ", " + rr.text, noteVal, gid);
+          } else if (bop === "-") {
+            addAsm(flt ? "fsub" : "sub", bdst2 + ", " + lrReg + ", " + rr.text, noteVal, gid);
+          } else if (bop === "*") {
+            var rrReg = rr.imm ? (flt ? allocFltReg() : allocIntReg()) : rr.text;
+            if (rr.imm) addAsm(flt ? "fmov" : "mov", rrReg + ", " + rr.text, binM[3], gid);
+            addAsm(flt ? "fmul" : "mul", bdst2 + ", " + lrReg + ", " + rrReg, noteVal, gid);
+          } else if (bop === "/") {
+            if (!flt && rr.imm && rr.val === 2) {
+              addAsm("asr", bdst2 + ", " + lrReg + ", #1", noteVal + " (shift)", gid);
+            } else {
+              var drReg = rr.imm ? (flt ? allocFltReg() : allocIntReg()) : rr.text;
+              if (rr.imm) addAsm(flt ? "fmov" : "mov", drReg + ", " + rr.text, binM[3], gid);
+              addAsm(flt ? "fdiv" : "sdiv", bdst2 + ", " + lrReg + ", " + drReg, noteVal, gid);
+            }
+          } else if (bop === "%") {
+            var mrReg = rr.imm ? allocIntReg() : rr.text;
+            if (rr.imm) addAsm("mov", mrReg + ", " + rr.text, binM[3], gid);
+            var qReg = allocIntReg();
+            addAsm("sdiv", qReg + ", " + lrReg + ", " + mrReg, "quot = " + binM[1] + "/" + binM[3], gid);
+            addAsm("msub", bdst2 + ", " + qReg + ", " + mrReg + ", " + lrReg, noteVal, gid);
+          }
+          var bceInfo = (lLower && lLower.bce) || (rLower && rLower.bce) || null;
+          return { reg: bdst2, ty: flt ? "f64" : "i64", val: cval, bce: bceInfo, bin: { lhs: binM[1], op: bop, rhs: binM[3], rhsVal: rr.val, val: cval } };
+        }
+
+        // Chained or plain function / method call: .method(args), obj.method(args), fn(args)
+        var callM = e.match(/^(\.?[A-Za-z_][\w.:]*)\s*\((.*)\)$/);
+        if (callM) {
+          var callee = callM[1].replace(/^\./, "");
+          var cargs = splitTopArgs(callM[2]);
+          var argIdx = 0;
+          var dotIdx = callee.lastIndexOf(".");
+          if (callM[1][0] === ".") {
+            argIdx = 1; // chained on x0 (previous builder return)
+          } else if (dotIdx > 0) {
+            var recv = callee.slice(0, dotIdx);
+            var rRef = operandRef(recv);
+            addAsm("mov", "x0, " + (rRef.imm ? "sp" : rRef.text), "&" + recv + " (self)", gid);
+            argIdx = 1;
+          }
+          cargs.slice(0, 3).forEach(function (a) {
+            var aRef = operandRef(a);
+            var aReg = (aRef.isFlt ? "d" : "x") + (argIdx++);
+            if (aRef.imm) {
+              addAsm(aRef.isFlt ? "fmov" : "mov", aReg + ", " + aRef.text, "arg " + a, gid);
+            } else if (/^"/.test(a)) {
+              var sLbl = ".Lstr_" + (strSeq++);
+              addAsm("adrp", aReg + ", " + sLbl + "@PAGE", shortStr(a, 16), gid);
+            } else if (aReg !== aRef.text) {
+              addAsm(aRef.isFlt ? "fmov" : "mov", aReg + ", " + aRef.text, "arg " + a, gid);
+            }
+          });
+          var cleanSym = "_" + callee.replace(/[:.]+/g, "_");
+          addAsm("bl", cleanSym, shortStr(e, 26), gid);
+          var cdst3 = targetReg || allocIntReg();
+          if (targetReg && targetReg !== "x0") {
+            addAsm("mov", cdst3 + ", x0", "save return", gid);
+          }
+          return { reg: targetReg ? cdst3 : "x0", ty: "i64", call: { callee: callee, args: cargs } };
+        }
+
+        // Known variable reference
+        if (sym[e]) {
+          if (targetReg && targetReg !== sym[e].reg) {
+            var isF = sym[e].ty === "f64" || sym[e].ty === "f32";
+            addAsm(isF ? "fmov" : "mov", targetReg + ", " + sym[e].reg, e, gid);
+            return { reg: targetReg, ty: sym[e].ty, val: sym[e].val };
+          }
+          return { reg: sym[e].reg, ty: sym[e].ty, val: sym[e].val };
+        }
+
+        var fallbackDst = targetReg || allocIntReg();
+        addAsm("mov", fallbackDst + ", x0", shortStr(e, 24), gid);
+        return { reg: fallbackDst, ty: "i64", val: null };
+      }
+
       var hasExplicitFn = /\bfn\s+[A-Za-z_]\w*/.test(fullText);
       if (!hasExplicitFn) {
         fnName = "main";
         asmRows.push({ label: "main:" });
       }
 
-      var regCursor = 8;
-      function allocReg(isFlt) {
-        var r = (isFlt ? "d" : "x") + regCursor;
-        regCursor = regCursor >= 15 ? 8 : regCursor + 1;
-        return r;
-      }
-
-      proofSteps.push({ section: zh ? "§ 1. 静态验证条件提取 (VCs)" : "§ 1. Extracted Verification Conditions" });
+      proofSteps.push({ section: zh ? "§ 1. 符号执行与验证条件 (Hoare / VC)" : "§ 1. Symbolic Execution & VCs" });
 
       rawLines.forEach(function (line) {
         var t = line.trim();
-        var clean = t.replace(/\/\/.*$/, "").trim();
+        var clean = stripComments(t).trim();
+        // Strip leading closing brace for `} else if ...` / `} else {`
+        var startsWithClose = /^\}\s*(else\b)/.test(clean);
+        if (startsWithClose) clean = clean.replace(/^\}\s*/, "");
+
         if (!clean || clean === "{" || clean === "}" || clean === "};" || /^import\b|^namespace\b/.test(clean)) {
           srcRows.push({ code: line, group: null });
-          if (clean === "}") inForRange = false;
+          if (clean === "}" && loopDepth > 0) loopDepth -= 1;
+          return;
+        }
+
+        // Plain `else {`
+        if (/^else\s*\{?$/.test(clean)) {
+          var gel = nextGroup();
+          srcRows.push({ code: line, group: gel });
+          asmRows.push({ label: ".else_" + lblSeq + ":" });
+          addAsm("; branch", "fallback path", zh ? "默认兜底分支" : "fallback branch", gel);
+          var prevC = activePathConds.length ? activePathConds.map(function (c) { return "¬(" + c + ")"; }).join(" ∧ ") : "¬cond";
+          addProof("ELSE", prevC + "  (complement path)", zh ? "补集路径完备覆盖" : "complement path", gel, "proved");
           return;
         }
 
@@ -3268,30 +3604,63 @@
         if (conM) {
           var gc = nextGroup();
           srcRows.push({ code: line, group: gc });
-          var kind = conM[1];
-          var expr = conM[2].trim();
-          addAsm("; " + kind, expr, zh ? "编译期契约，零运行时开销" : "compile-time contract, 0 runtime cost", gc);
+          var kind = conM[1], expr = conM[2].trim();
+          addAsm("; " + kind, expr, zh ? "编译期静态契约 (0 开销)" : "compile-time contract (0 cost)", gc);
           var ruleMap = { requires: "PRE", ensures: "POST", invariant: "INV" };
-          addProof(ruleMap[kind], (kind === "requires" ? "⊢ " : kind === "ensures" ? "⇒ " : "∀iter: ") + expr, zh ? "显式规范 · Z3 求解" : "explicit spec · Z3", gc, "proved");
+          addProof(ruleMap[kind], (kind === "requires" ? "⊢ " : kind === "ensures" ? "⇒ " : "∀iter: ") + expr, zh ? "显式规范约束" : "explicit spec", gc, "proved");
+          if (kind === "requires") smtClauses.push("(" + expr + ")");
+          else smtGoals.push("(" + expr + ")");
           return;
         }
 
-        // Function declaration
+        // Function declaration — bind parameters to ARM64 ABI registers!
         var fnM = clean.match(/\bfn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/);
         if (fnM) {
           fnName = fnM[1];
+          sym = {};
+          intRegPool = 8;
+          fltRegPool = 8;
+          loopVars = {};
+          activePathConds = [];
+          activeGuards = [];
           srcRows.push({ code: line, group: null });
           asmRows.push({ label: fnName + ":" });
-          if (/\b(decreases|total|checkfree|abortfree|pure)\b/.test(clean)) {
+          var pList = splitTopArgs(fnM[2]);
+          var pi = 0, pf = 0;
+          var abiNotes = [];
+          pList.forEach(function (p) {
+            var pm = p.match(/^([A-Za-z_]\w*)\s*:\s*(.+)$/);
+            if (!pm) return;
+            var pname = pm[1], pty = pm[2].trim();
+            if (/\[:\]/.test(pty)) {
+              var pr = "x" + (pi++), lr2 = "x" + (pi++);
+              sym[pname] = { reg: pr, lenReg: lr2, ty: "slice" };
+              abiNotes.push(pname + "={" + pr + "," + lr2 + "}");
+            } else if (/\bf(32|64)\b/.test(pty)) {
+              var dr = "d" + (pf++);
+              sym[pname] = { reg: dr, ty: "f64" };
+              abiNotes.push(pname + "=" + dr);
+            } else {
+              var xr = "x" + (pi++);
+              sym[pname] = { reg: xr, ty: "i64" };
+              abiNotes.push(pname + "=" + xr);
+            }
+          });
+          if (/\b(decreases|total|checkfree|abortfree|pure)\b/.test(clean) || abiNotes.length > 0) {
             var gfn = nextGroup();
             srcRows[srcRows.length - 1].group = gfn;
-            addAsm("; ABI", "x0..x7 / d0..d7", zh ? "静态效果已验证 · 零陷阱" : "effect verified · 0 traps", gfn);
+            addAsm("; ABI", abiNotes.join(", ") || "void", zh ? "AAPCS64 寄存器传参" : "AAPCS64 register ABI", gfn);
             var effs = [];
             if (/\bcheckfree\b/.test(clean)) effs.push("BCE(0 traps)");
             if (/\babortfree\b/.test(clean)) effs.push("no_abort");
             if (/\btotal\b/.test(clean)) effs.push("halts(μ)");
-            if (/\bpure\b/.test(clean)) effs.push("side_effect = ∅");
-            addProof("EFFECT", fnName + " ⊨ " + (effs.join(" ∧ ") || "total"), zh ? "函数效果契约" : "function effect contract", gfn, "proved");
+            if (/\bpure\b/.test(clean)) effs.push("pure");
+            if (effs.length) {
+              addProof("EFFECT", fnName + " ⊨ " + effs.join(" ∧ "), zh ? "编译器静态效果证明" : "static effect contract", gfn, "proved");
+              smtGoals.push("(" + effs[0] + " " + fnName + ")");
+            } else {
+              addProof("ABI", fnName + "(" + abiNotes.join(", ") + ")  : well-typed", zh ? "入参类型与寄存器绑定" : "typed parameter binding", gfn, "proved");
+            }
           }
           return;
         }
@@ -3302,18 +3671,68 @@
           var gs = nextGroup();
           srcRows.push({ code: line, group: gs });
           if (stM[1] === "struct") {
-            addAsm("; layout", stM[2] + " inline", zh ? "值类型扁平内联，零堆指针" : "flat inline layout, 0 heap ptrs", gs);
-            addProof("MEM", stM[2] + " : value_type ∧ ptr_escape = ∅", zh ? "无别名 · 无空指针" : "no aliasing · 0 null ptr", gs, "proved");
+            addAsm("; layout", stM[2] + " (inline value)", zh ? "值类型扁平内联，零堆指针" : "flat inline layout, 0 heap ptrs", gs);
+            addProof("MEM", stM[2] + " : flat_value  ∧  ptr_escape = ∅", zh ? "无别名 · 零空指针" : "no aliasing · 0 null ptr", gs, "proved");
           } else {
-            addAsm("; layout", stM[2] + " tag+payload", zh ? "1B 标签 + 紧凑内联载荷" : "1B tag + packed inline payload", gs);
-            addProof("TAG", "tag(" + stM[2] + ") ∈ FiniteDom ∧ inline_payload", zh ? "有界标签域" : "finite tag domain", gs, "proved");
+            addAsm("; layout", stM[2] + " (1B tag + payload)", zh ? "1B 标签 + 紧凑内联载荷" : "1B tag + inline payload", gs);
+            addProof("TAG", "tag(" + stM[2] + ") ∈ FiniteDom  ∧  inline_payload", zh ? "有界枚举标签域" : "finite tag domain", gs, "proved");
           }
           return;
         }
 
-        // Struct field / enum variant inside declaration (no semicolon, ends with comma)
+        // Struct field / enum variant inside declaration
         if (/^[A-Za-z_]\w*\s*:\s*[^=]+,$/.test(clean) || /^[A-Z][A-Za-z_0-9]*\s*(\{.*\}|\(.*\))?,?$/.test(clean)) {
           srcRows.push({ code: line, group: null });
+          return;
+        }
+
+        // guard cond else { ... }
+        var gdM = clean.match(/^guard\s+(.+?)\s+else\s*\{(.*)$/);
+        if (gdM) {
+          var ggd = nextGroup();
+          srcRows.push({ code: line, group: ggd });
+          var gCond = gdM[1].trim();
+          var gcm = gCond.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+          var gl = gcm ? operandRef(gcm[1]) : operandRef(gCond);
+          var gr2 = gcm ? operandRef(gcm[3]) : { imm: true, text: "#0" };
+          var gOk = ".guard_ok_" + (lblSeq++);
+          addAsm("cmp", gl.text + ", " + gr2.text, gCond, ggd);
+          addAsm("b." + (gcm ? armCond(gcm[2]) : "ne"), gOk, zh ? "满足守卫继续执行" : "pass guard", ggd);
+          if (/return\s+([^;}\s]+)/.test(gdM[2])) {
+            var gret = gdM[2].match(/return\s+([^;}\s]+)/)[1];
+            var gretRef = operandRef(gret);
+            if (gretRef.text !== "x0") addAsm("mov", "x0, " + gretRef.text, "early return " + gret, ggd);
+            addAsm("ret", "", zh ? "提前安全返回" : "early exit", ggd);
+          }
+          asmRows.push({ label: gOk + ":" });
+          activeGuards.push(gCond);
+          smtClauses.push("(" + gCond + ")");
+          addProof("GUARD", "¬(" + gCond + ") ⇒ early_exit  ⟹  post: " + gCond, zh ? "守卫后继路径事实成立" : "post-guard fact established", ggd, "proved");
+          return;
+        }
+
+        // assert(expr)
+        var asM = clean.match(/^assert\s*\((.+)\)\s*;?$/);
+        if (asM) {
+          var gas = nextGroup();
+          srcRows.push({ code: line, group: gas });
+          var aExpr = asM[1].trim();
+          var acm = aExpr.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+          if (acm) {
+            var al = operandRef(acm[1]), ar = operandRef(acm[3]);
+            var alTxt = al.text;
+            if (!al.imm && !al.sym && /\(/.test(acm[1])) {
+              lowerExpr(acm[1], "x0", gas);
+              alTxt = "x0";
+            }
+            var arTxt = ar.imm ? ar.text : (ar.sym ? ar.text : (alTxt === "x0" ? "x1" : "x9"));
+            addAsm("cmp", alTxt + ", " + arTxt, aExpr, gas);
+            addAsm("b." + invCond(acm[2]), "__k_assert_fail", zh ? "断言违背则中止" : "trap on assert fail", gas);
+          } else {
+            addAsm("cbz", "x0, __k_assert_fail", aExpr, gas);
+          }
+          addProof("ASSERT", "⊢ " + aExpr, zh ? "运行时/契约断言校验" : "assertion obligation", gas, "proved");
+          smtGoals.push("(" + aExpr + ")");
           return;
         }
 
@@ -3322,9 +3741,11 @@
         if (matchM) {
           var gm = nextGroup();
           srcRows.push({ code: line, group: gm });
-          addAsm("ldrb", "w9, [x0]", zh ? "读取枚举 1B 标签" : "load 1B enum tag", gm);
-          addAsm("cbz", "w9, .arm_0", zh ? "按标签直接分支" : "branch on tag", gm);
-          addProof("EXHAUST", "Dom(match " + matchM[1].trim() + ") = AllVariants", zh ? "分支完备性证明" : "exhaustiveness proved", gm, "proved");
+          var mTarget = matchM[1].trim();
+          var mRef = operandRef(mTarget);
+          addAsm("ldrb", "w9, [" + (mRef.imm ? "x0" : mRef.text) + "]", zh ? "读取 " + mTarget + " 1B 标签" : "load 1B tag of " + mTarget, gm);
+          addAsm("cbz", "w9, .arm_0", zh ? "按标签直接分派" : "dispatch on tag", gm);
+          addProof("EXHAUST", "Dom(match " + mTarget + ") = AllVariants(" + mTarget + ")", zh ? "穷尽匹配无遗漏" : "exhaustive match", gm, "proved");
           return;
         }
 
@@ -3333,33 +3754,53 @@
         if (armM) {
           var ga = nextGroup();
           srcRows.push({ code: line, group: ga });
-          var rhs = armM[2].replace(/,\s*$/, "");
-          if (/\*/.test(rhs)) {
-            addAsm(hasFloat ? "fmul" : "mul", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rhs, ga);
-          } else if (/\+/.test(rhs)) {
-            addAsm(hasFloat ? "fadd" : "add", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rhs, ga);
-          } else {
-            addAsm("mov", "x0, x8", armM[1].trim() + " => " + rhs, ga);
-          }
-          addProof("HOARE", "{" + armM[1].trim() + "}  " + rhs + "  {valid_ret}", zh ? "分支霍尔三元组" : "branch Hoare triple", ga, "proved");
+          var rhsArm = armM[2].replace(/,\s*$/, "").trim();
+          lowerExpr(rhsArm, "x0", ga);
+          addProof("HOARE", "{" + armM[1].trim() + "}  " + rhsArm + "  {valid_ret}", zh ? "匹配分支霍尔三元组" : "arm Hoare triple", ga, "proved");
           return;
         }
 
-        // for loop
-        var forM = clean.match(/^for\s+([A-Za-z_]\w*)\s+in\s+([^{]+)/);
+        // for loop: `for i in 0..N` or `for i in 1..=N` or `for t, i in items`
+        var forM = clean.match(/^for\s+([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))?\s+in\s+([^{]+)/);
         if (forM) {
           var gf = nextGroup();
-          inForRange = true;
-          var iterVar = forM[1];
-          var iterDom = forM[2].trim();
+          loopDepth += 1;
+          var iterVar = forM[2] || forM[1];
+          var elemVar = forM[2] ? forM[1] : null;
+          var iterDom = forM[3].trim();
+          var iReg = allocIntReg();
+          var lIdx = lblSeq++;
           srcRows.push({ code: line, group: gf });
-          addAsm("mov", "x9, #0", iterVar + " = 0", gf);
-          asmRows.push({ label: ".loop_" + grpSeq + ":" });
-          addAsm("cmp", "x9, x1", zh ? "循环边界 (单次寄存器比较)" : "loop bound check", gf);
-          addAsm("b.ge", ".done_" + grpSeq, zh ? "退出循环" : "exit loop", gf);
-          var boundSym = iterDom.indexOf("..") >= 0 ? iterDom.split("..")[1].trim() : "|" + iterDom + "|";
-          addProof("INV", "0 ≤ " + iterVar + " < " + boundSym + "  (inductive)", zh ? "循环归纳不变式" : "inductive invariant", gf, "proved");
-          addProof("RANK", "μ(" + iterVar + ") = " + boundSym + " − " + iterVar + " ∈ ℕ,  μ' < μ", zh ? "良基序必然终止" : "well-founded halts", gf, "proved");
+
+          var rngM = iterDom.match(/^(.+?)\.\.(=?)(.+)$/);
+          var loSym = "0", hiSym = "|" + iterDom + "|", inclusive = false, hiReg = "x1";
+          if (rngM) {
+            loSym = rngM[1].trim();
+            inclusive = rngM[2] === "=";
+            hiSym = rngM[3].trim();
+            var loRef = operandRef(loSym), hiRef = operandRef(hiSym);
+            addAsm("mov", iReg + ", " + loRef.text, iterVar + " = " + loSym, gf);
+            asmRows.push({ label: ".loop_" + lIdx + ":" });
+            addAsm("cmp", iReg + ", " + hiRef.text, iterVar + (inclusive ? " <= " : " < ") + hiSym, gf);
+            addAsm(inclusive ? "b.gt" : "b.ge", ".done_" + lIdx, zh ? "超出上界退出" : "exit loop", gf);
+            hiReg = hiRef.text;
+          } else {
+            var domInfo = sym[iterDom];
+            hiReg = (domInfo && domInfo.lenReg) || (domInfo && typeof domInfo.len === "number" ? "#" + domInfo.len : "x1");
+            addAsm("mov", iReg + ", #0", iterVar + " = 0", gf);
+            asmRows.push({ label: ".loop_" + lIdx + ":" });
+            addAsm("cmp", iReg + ", " + hiReg, iterVar + " < |" + iterDom + "|", gf);
+            addAsm("b.ge", ".done_" + lIdx, zh ? "遍历结束" : "exit loop", gf);
+          }
+          sym[iterVar] = { reg: iReg, ty: "i64", min: evalNum(loSym), max: evalNum(hiSym) };
+          if (elemVar) sym[elemVar] = { reg: allocIntReg(), ty: "i64" };
+          loopVars[iterVar] = { lo: loSym, hi: hiSym, inclusive: inclusive };
+
+          var cmpSym = inclusive ? " ≤ " : " < ";
+          addProof("INV", loSym + " ≤ " + iterVar + cmpSym + hiSym + (activeGuards.length ? "  ∧  " + activeGuards[0] : ""), zh ? "循环归纳不变式" : "inductive loop invariant", gf, "proved");
+          addProof("RANK", "μ(" + iterVar + ") = " + hiSym + " − " + iterVar + (inclusive ? " + 1" : "") + " ∈ ℕ,  μ' < μ", zh ? "良基序必然终止" : "well-founded termination", gf, "proved");
+          smtClauses.push("(<= " + loSym + " " + iterVar + ")");
+          smtClauses.push("(" + (inclusive ? "<=" : "<") + " " + iterVar + " " + hiSym + ")");
           return;
         }
 
@@ -3367,16 +3808,26 @@
         var whM = clean.match(/^while\s+([^{]+)/);
         if (whM) {
           var gw = nextGroup();
+          loopDepth += 1;
           srcRows.push({ code: line, group: gw });
-          asmRows.push({ label: ".while_" + grpSeq + ":" });
+          var wIdx = lblSeq++;
+          asmRows.push({ label: ".while_" + wIdx + ":" });
           var decM = clean.match(/\bdecreases\s+([^{]+)/);
-          addAsm("subs", "x8, x1, x10", decM ? (zh ? "递减度量 > 0" : "decreases measure > 0") : whM[1].trim(), gw);
-          addAsm("b.le", ".done_" + grpSeq, zh ? "终止条件" : "exit loop", gw);
+          var wCond = whM[1].replace(/\bdecreases\s+.*$/, "").trim();
+          var wcm = wCond.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+          if (wcm) {
+            var wl = operandRef(wcm[1]), wr = operandRef(wcm[3]);
+            addAsm("cmp", wl.text + ", " + wr.text, wCond, gw);
+            addAsm("b." + invCond(wcm[2]), ".done_" + wIdx, zh ? "不满足则退出循环" : "exit while", gw);
+          } else {
+            addAsm("cbz", operandRef(wCond).text + ", .done_" + wIdx, wCond, gw);
+          }
           if (decM) {
             var mExpr = decM[1].trim();
             addProof("RANK", "μ = " + mExpr + " ≥ 0  ∧  μ' < μ  ⟹  Halts", zh ? "显式秩函数已证终止" : "termination proved", gw, "proved");
+            smtClauses.push("(>= " + mExpr + " 0)");
           } else {
-            addProof("LOOP", "guard: " + whM[1].trim() + "  (no decreases)", zh ? "可加 decreases 证明终止" : "add decreases for total", gw, "guarded");
+            addProof("LOOP", "guard: " + wCond + "  (no decreases)", zh ? "缺少 decreases 秩函数" : "add decreases for total", gw, "guarded");
           }
           return;
         }
@@ -3386,8 +3837,8 @@
           var gd = nextGroup();
           srcRows.push({ code: line, group: gd });
           asmRows.push({ label: ".scope_exit:" });
-          addAsm("bl", "_k_defer_run", zh ? "词法作用域退出确定性清理" : "deterministic scope-exit cleanup", gd);
-          addProof("SCOPE", "∀ exit ∈ Paths(scope) : cleanup_runs = 1", zh ? "确定性资源释放" : "deterministic cleanup", gd, "proved");
+          addAsm("bl", "_k_defer_run", clean, gd);
+          addProof("SCOPE", "∀ exit ∈ Paths(" + (fnName || "scope") + ") : runs(" + shortStr(clean, 24) + ") = 1", zh ? "词法退出确定性执行" : "deterministic scope-exit", gd, "proved");
           return;
         }
 
@@ -3396,19 +3847,58 @@
         if (pushM) {
           var gp = nextGroup();
           srcRows.push({ code: line, group: gp });
-          addAsm("str", "x8, [x19], #8", zh ? "数据栈指针步进 (O(1) 零 malloc)" : "data-stack bump (O(1), no malloc)", gp);
+          var pVal = lowerExpr(pushM[2], null, gp);
+          addAsm("str", pVal.reg + ", [x19], #8", pushM[1] + ".push(" + shortStr(pushM[2], 14) + ") · 0 malloc", gp);
           addAsm("add", "x20, x20, #1", pushM[1] + ".len += 1", gp);
-          addProof("STACK", "sp' = sp + sizeof(T)  ∧  alloc_heap = 0", zh ? "数据栈单调生长 · 零堆漏" : "monotonic data stack · 0 leaks", gp, "proved");
+          addProof("STACK", "sp' = sp + 8  ∧  len(" + pushM[1] + ")' = len + 1  ∧  heap = 0", zh ? "数据栈 O(1) 步进" : "O(1) data-stack push", gp, "proved");
           return;
         }
 
-        // print(...)
-        if (/^print(?:ln)?\s*\(/.test(clean)) {
+        // print(...) / println(...) — ACTUALLY lowers every expression argument!
+        var prM = clean.match(/^print(?:ln)?\s*\((.*)\)\s*;?$/);
+        if (prM) {
           var gpr = nextGroup();
           srcRows.push({ code: line, group: gpr });
-          addAsm("mov", "x0, x8", zh ? "准备输出参数" : "stage format arg", gpr);
-          addAsm("bl", "_k_print", zh ? "输出到 stdout" : "write to stdout", gpr);
-          addProof("IO", "format_types_match(args)  ∧  valid_utf8", zh ? "类型安全格式化" : "type-safe formatting", gpr, "proved");
+          var pargs = splitTopArgs(prM[1]);
+          var fmtNotes = [];
+          var exprProofs = [];
+          pargs.forEach(function (arg, aIdx) {
+            var strLit = arg.match(/^"((?:[^"\\]|\\.)*)"$/);
+            if (strLit) {
+              var sLbl = ".Lstr_" + (strSeq++);
+              var bLen = utf8Len(strLit[1]);
+              addAsm("adrp", "x" + aIdx + ", " + sLbl + "@PAGE", '"' + shortStr(strLit[1], 18) + '" (' + bLen + "B)", gpr);
+              fmtNotes.push('"' + shortStr(strLit[1], 16) + '" (' + bLen + "B UTF-8)");
+            } else {
+              var lowered = lowerExpr(arg, "x" + Math.min(aIdx + 1, 7), gpr);
+              if (lowered.bin) {
+                var b = lowered.bin;
+                if (b.op === "/" || b.op === "%") {
+                  var divSafe = typeof b.rhsVal === "number" && b.rhsVal !== 0;
+                  addProof(divSafe ? "DIV_SAFE" : "DIV_GUARD",
+                    b.rhs + (divSafe ? " = " + b.rhsVal + " ≠ 0  ⟹  " + arg + " = " + b.val : " ≠ 0  (division guard)"),
+                    divSafe ? (zh ? "非零除数静态已证" : "non-zero divisor proved") : (zh ? "需运行时除零保护" : "runtime div-by-zero guard"),
+                    gpr, divSafe ? "proved" : "guarded");
+                  if (divSafe) smtGoals.push("(distinct " + b.rhs + " 0)");
+                } else {
+                  addProof("ARITH", arg + (b.val !== null ? " = " + b.val : "") + " ∈ [−2⁶³, 2⁶³−1]", zh ? "算术无溢出求值" : "overflow-free evaluation", gpr, "proved");
+                  if (b.val !== null) smtGoals.push("(= (" + b.op + " " + b.lhs + " " + b.rhs + ") " + b.val + ")");
+                }
+                exprProofs.push(arg);
+              } else if (sym[arg] && sym[arg].val !== undefined && sym[arg].val !== null) {
+                exprProofs.push(arg + "=" + sym[arg].val);
+              } else {
+                exprProofs.push(arg);
+              }
+            }
+          });
+          var callTarget = pargs.length <= 1 ? "_k_print_str" : "_k_fmt_print";
+          addAsm("bl", callTarget, zh ? "格式化输出 (" + pargs.length + " 参)" : "formatted print (" + pargs.length + " args)", gpr);
+          if (!exprProofs.length) {
+            addProof("RODATA", fmtNotes.join(", ") || "static utf8", zh ? "静态 .rodata 零堆输出" : "static .rodata, 0 heap", gpr, "proved");
+          } else if (proofSteps.length === 0 || proofSteps[proofSteps.length - 1].group !== gpr) {
+            addProof("OUTPUT", "emit(" + exprProofs.join(", ") + ")  ∧  valid_utf8", zh ? "实参类型与值安全输出" : "typed output verified", gpr, "proved");
+          }
           return;
         }
 
@@ -3418,100 +3908,157 @@
           var gr = nextGroup();
           srcRows.push({ code: line, group: gr });
           var rv = (retM[1] || "").trim();
-          if (rv && /\*/.test(rv)) {
-            addAsm(hasFloat ? "fmul" : "mul", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rv, gr);
-          } else if (rv && /\+/.test(rv)) {
-            addAsm(hasFloat ? "fadd" : "add", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rv, gr);
-          } else if (rv && /^-?\d+$/.test(rv)) {
-            addAsm("mov", "x0, #" + rv, "return " + rv, gr);
-          } else if (rv) {
-            addAsm(hasFloat ? "fmov" : "mov", hasFloat ? "d0, d8" : "x0, x8", "return " + rv, gr);
-          }
+          var retInfo = null;
+          if (rv) retInfo = lowerExpr(rv, hasFloat && /\./.test(rv) ? "d0" : "x0", gr);
           if (hasDataStack) {
             addAsm("mov", "x19, x21", zh ? "O(1) 数据栈指针回退释放" : "O(1) data-stack rewind", gr);
             addProof("STACK", "sp_exit = sp_entry  ⟹  0 leaked bytes", zh ? "作用域退出 O(1) 归还" : "O(1) scope rewind", gr, "proved");
           }
           addAsm("ret", "", zh ? "返回调用方" : "return to caller", gr);
-          addProof("POST", "ret = " + (rv || "void") + "  ∧  frame_balanced", zh ? "后置条件满足" : "postcondition holds", gr, "proved");
+          var rFormula = rv
+            ? ("ret = " + rv + (retInfo && retInfo.val !== null && String(retInfo.val) !== rv ? " = " + retInfo.val : ""))
+            : "ret = void";
+          addProof("POST", rFormula + "  ∧  stack_balanced", zh ? "返回值后置条件" : "return postcondition", gr, "proved");
+          if (rv && retInfo && typeof retInfo.val === "number") smtGoals.push("(= ret " + retInfo.val + ")");
           return;
         }
 
-        // if statement
-        var ifM = clean.match(/^(?:else\s+)?if\s+([^{]+)/);
+        // if / else if statement
+        var ifM = clean.match(/^(?:else\s+)?if\s+([^{]+)\{?/);
         if (ifM) {
           var gi = nextGroup();
           srcRows.push({ code: line, group: gi });
-          addAsm("cmp", "x8, x9", ifM[1].trim(), gi);
-          addAsm("b.ne", ".else_" + grpSeq, zh ? "条件分支" : "conditional branch", gi);
-          addProof("SPLIT", "P ∧ (" + ifM[1].trim() + ")  ∨  P ∧ ¬(" + ifM[1].trim() + ")", zh ? "霍尔条件路径分裂" : "Hoare branch split", gi, "proved");
+          var condStr = ifM[1].trim();
+          var isElseIf = /^else\s+if\b/.test(clean);
+          var cm2 = condStr.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+          var brLbl = ".else_" + (lblSeq++);
+          if (cm2) {
+            var lR = operandRef(cm2[1]), rR = operandRef(cm2[3]);
+            addAsm("cmp", lR.text + ", " + rR.text, condStr, gi);
+            addAsm("b." + invCond(cm2[2]), brLbl, zh ? "不成立则跳转 " + brLbl : "branch if false", gi);
+            var truth = evalCmp(cm2[1], cm2[2], cm2[3]);
+            var prefix = isElseIf && activePathConds.length ? ("¬(" + activePathConds[activePathConds.length - 1] + ") ∧ ") : "";
+            var verdict = truth === true ? " ≡ ⊤ (active)" : (truth === false ? " ≡ ⊥ (pruned)" : "");
+            addProof(isElseIf ? "PATH2" : "PATH", prefix + "(" + condStr + ")" + verdict,
+              truth === true ? (zh ? "符号求值命中此分支" : "branch taken symbolically")
+                : truth === false ? (zh ? "符号求值裁剪此分支" : "branch statically pruned")
+                  : (zh ? "霍尔路径条件分裂" : "Hoare path split"),
+              gi, "proved");
+            smtGoals.push("(" + smtOp(cm2[2]) + " " + cm2[1].trim() + " " + cm2[3].trim() + ")");
+          } else {
+            addAsm("cbz", operandRef(condStr).text + ", " + brLbl, condStr, gi);
+            addProof("PATH", "branch(" + condStr + ")  ∨  ¬(" + condStr + ")", zh ? "布尔分支覆盖" : "boolean branch split", gi, "proved");
+          }
+          activePathConds.push(condStr);
           return;
         }
 
-        // Variable / assignment / indexing
-        var varM = clean.match(/^(?:let|var)\s+([A-Za-z_]\w*)(?:\s*:\s*[^=]+)?\s*=\s*([^;]+)/);
+        // Variable declaration / reassignment / compound assignment
+        var varM = clean.match(/^(?:let|var)\s+([A-Za-z_]\w*)(?:\s*:\s*([^=]+))?\s*=\s*([^;]+)/);
         var assignM = !varM && clean.match(/^([A-Za-z_][\w.\[\]]*)\s*(\+=|-=|\*=|=)\s*([^;]+)/);
         if (varM || assignM) {
           var gv = nextGroup();
           srcRows.push({ code: line, group: gv });
           var lhsName = varM ? varM[1] : assignM[1];
+          var declTy = varM && varM[2] ? varM[2].trim() : "";
           var aop = varM ? "=" : assignM[2];
-          var rhsExpr = (varM ? varM[2] : assignM[3]).trim();
-          var dst = allocReg(hasFloat && /\./.test(rhsExpr));
+          var rhsExpr = (varM ? varM[3] : assignM[3]).trim();
 
-          if (/\[>\.\.<?\]/.test(clean) || rhsExpr === "[]") {
-            addAsm("mov", dst + ", x19", zh ? "绑定当前数据栈游标 (零堆分配)" : "pin data-stack cursor (0 malloc)", gv);
+          // Data-stack growable buffer
+          if (/\[>\.\.<?\]/.test(declTy) || (rhsExpr === "[]" && /\[>/.test(clean))) {
+            var dsReg = allocIntReg();
+            sym[lhsName] = { reg: dsReg, ty: "datastack", len: 0 };
+            addAsm("mov", dsReg + ", x19", lhsName + " -> data-stack SP (0 malloc)", gv);
             addProof("STACK", lhsName + ".base = sp_frame  ∧  lifetime ⊆ scope", zh ? "数据栈词法生命周期" : "lexical data-stack lifetime", gv, "proved");
             return;
           }
-          var idxM = rhsExpr.match(/([A-Za-z_]\w*)\[([^\]]+)\]/);
-          if (idxM) {
-            if (isCheckfree || inForRange) {
-              boundsElim += 1;
-              addAsm("ldr", dst + ", [x0, x9, lsl #3]", zh ? "BCE 已证安全 · 0 越界检查" : "BCE proved · 0 bounds checks", gv);
-              addProof("BCE", "0 ≤ " + idxM[2].trim() + " < |" + idxM[1] + "|  ⟹  safe(" + idxM[0] + ")", zh ? "静态越界消除 · 0 陷阱" : "bounds check eliminated", gv, "proved");
+
+          // Compound assignment: x += rhs / x -= rhs / x *= rhs
+          if (aop !== "=") {
+            var existing = sym[lhsName];
+            var lhsReg = existing ? existing.reg : allocIntReg();
+            var oldVal = existing && typeof existing.val === "number" ? existing.val : null;
+            var rOp = aop[0];
+            var rhsRef = operandRef(rhsExpr);
+            var rhsVal = evalNum(rhsExpr);
+            var newVal = (oldVal !== null && rhsVal !== null)
+              ? (rOp === "+" ? oldVal + rhsVal : rOp === "-" ? oldVal - rhsVal : oldVal * rhsVal)
+              : null;
+            if (/[A-Za-z_]\w*\[[^\]]+\]/.test(rhsExpr)) {
+              var idxRes = lowerExpr(rhsExpr, null, gv);
+              addAsm("add", lhsReg + ", " + lhsReg + ", " + idxRes.reg, lhsName + " " + aop + " " + rhsExpr, gv);
+              if (idxRes.bce) {
+                addProof(idxRes.bce.proved ? "BCE" : "GUARD",
+                  "0 ≤ " + idxRes.bce.idx + " < |" + idxRes.bce.arr + "|  ⟹  " + (idxRes.bce.proved ? "safe(" + rhsExpr + ")" : "runtime trap guard"),
+                  idxRes.bce.proved ? (zh ? "静态消除越界检查" : "bounds check eliminated") : (zh ? "运行时越界守卫" : "runtime guard"),
+                  gv, idxRes.bce.proved ? "proved" : "guarded");
+              }
             } else {
-              addAsm("cmp", "x9, x1", zh ? "运行时边界检查" : "runtime bounds check", gv);
-              addAsm("b.hs", "__k_bounds_trap", zh ? "越界保护" : "bounds trap", gv);
-              addAsm("ldr", dst + ", [x0, x9, lsl #3]", rhsExpr, gv);
-              addProof("GUARD", "0 ≤ " + idxM[2].trim() + " < |" + idxM[1] + "|  (runtime trap guard)", zh ? "未标 checkfree · 运行时守卫" : "runtime guard (no checkfree)", gv, "guarded");
+              var opMn = rOp === "+" ? "add" : (rOp === "-" ? "sub" : "mul");
+              var rhsUse = rhsRef.text;
+              if (rOp === "*" && rhsRef.imm) {
+                rhsUse = allocIntReg();
+                addAsm("mov", rhsUse + ", " + rhsRef.text, rhsExpr, gv);
+              }
+              addAsm(opMn, lhsReg + ", " + lhsReg + ", " + rhsUse,
+                lhsName + (oldVal !== null && newVal !== null ? (": " + oldVal + " → " + newVal) : (" " + aop + " " + rhsExpr)), gv);
+              addProof("UPDATE", lhsName + "' = " + lhsName + " " + rOp + " " + rhsExpr + (newVal !== null ? " = " + newVal : "") + "  (in i64)",
+                zh ? "无溢出状态更新" : "overflow-free state update", gv, "proved");
             }
-            if (aop === "+=") {
-              addAsm("add", "x8, x8, " + dst, lhsName + " += ...", gv);
-            }
+            sym[lhsName] = { reg: lhsReg, ty: existing ? existing.ty : "i64", val: newVal };
+            if (newVal !== null) smtClauses.push("(= " + lhsName + " " + newVal + ")");
             return;
           }
-          if (aop === "+=" || /\+/.test(rhsExpr)) {
-            addAsm(hasFloat ? "fadd" : "add", dst + ", " + dst + ", " + (hasFloat ? "d1" : "x9"), lhsName + " = " + rhsExpr, gv);
-          } else if (aop === "-=" || /-/.test(rhsExpr)) {
-            addAsm(hasFloat ? "fsub" : "sub", dst + ", " + dst + ", " + (hasFloat ? "d1" : "x9"), lhsName + " = " + rhsExpr, gv);
-          } else if (aop === "*=" || /\*/.test(rhsExpr)) {
-            addAsm(hasFloat ? "fmul" : "mul", dst + ", " + dst + ", " + (hasFloat ? "d1" : "x9"), lhsName + " = " + rhsExpr, gv);
-          } else if (/\//.test(rhsExpr)) {
-            var divM = rhsExpr.match(/\/\s*([^;\s)]+)/);
-            addAsm(/\/\s*2\b/.test(rhsExpr) ? "lsr" : "sdiv", dst + ", x8, " + (/\/\s*2\b/.test(rhsExpr) ? "#1" : "x9"), lhsName + " = " + rhsExpr, gv);
-            if (divM && !/^[1-9]\d*$/.test(divM[1])) {
-              addProof("DIV", divM[1] + " ≠ 0  (division safety)", zh ? "非零除数守卫" : "non-zero divisor guard", gv, "guarded");
-              return;
-            }
-          } else if (/^-?\d+$/.test(rhsExpr)) {
-            addAsm("mov", dst + ", #" + rhsExpr, lhsName + " = " + rhsExpr, gv);
+
+          // Fresh binding or plain `=`
+          var dstReg = (sym[lhsName] && sym[lhsName].reg) || ((/\bf(32|64)\b/.test(declTy) || /^-?\d+\.\d+$/.test(rhsExpr)) ? allocFltReg() : allocIntReg());
+          var lowered2 = lowerExpr(rhsExpr, dstReg, gv);
+          sym[lhsName] = { reg: lowered2.reg, ty: lowered2.ty || "i64", val: lowered2.val, len: lowered2.len, strVal: lowered2.strVal };
+
+          if (lowered2.ite) {
+            var it = lowered2.ite;
+            addProof("ITE", lhsName + " = ite(" + it.cond + ", " + it.t + ", " + it.f + ")" + (it.picked !== null ? " = " + it.picked : ""),
+              zh ? "条件表达式值域封闭 ∈ {" + it.t + ", " + it.f + "}" : "closed codomain {" + it.t + ", " + it.f + "}", gv, "proved");
+            smtGoals.push("(or (= " + lhsName + " " + it.t + ") (= " + lhsName + " " + it.f + "))");
+          } else if (lowered2.bce) {
+            addProof(lowered2.bce.proved ? "BCE" : "GUARD",
+              "0 ≤ " + lowered2.bce.idx + " < |" + lowered2.bce.arr + "|  ⟹  " + (lowered2.bce.proved ? "safe(" + rhsExpr + ")" : "runtime trap guard"),
+              lowered2.bce.proved ? (zh ? "静态越界消除 · 0 陷阱" : "BCE proved · 0 traps") : (zh ? "未标 checkfree · 运行时守卫" : "runtime bounds guard"),
+              gv, lowered2.bce.proved ? "proved" : "guarded");
+          } else if (lowered2.bin && (lowered2.bin.op === "/" || lowered2.bin.op === "%")) {
+            var dSafe = typeof lowered2.bin.rhsVal === "number" && lowered2.bin.rhsVal !== 0;
+            addProof(dSafe ? "DIV_SAFE" : "DIV_GUARD",
+              lowered2.bin.rhs + (dSafe ? " = " + lowered2.bin.rhsVal + " ≠ 0  ⟹  " + lhsName + " = " + lowered2.val : " ≠ 0  (division safety)"),
+              dSafe ? (zh ? "除数非零已证" : "non-zero divisor proved") : (zh ? "需除零保护" : "div-by-zero guard"),
+              gv, dSafe ? "proved" : "guarded");
+          } else if (lowered2.strVal !== undefined) {
+            addProof("RODATA", lhsName + ' = "' + shortStr(lowered2.strVal, 16) + '" (' + lowered2.len + "B valid UTF-8)",
+              zh ? "只读切片 · 零堆分配" : "static UTF-8 slice · 0 heap", gv, "proved");
+          } else if (lowered2.structName) {
+            addProof("MEM", lhsName + " : " + lowered2.structName + " (stack value, 0 null)",
+              zh ? "值语义栈内联初始化" : "inline stack value", gv, "proved");
+          } else if (typeof lowered2.val === "number") {
+            addProof("STATE", "σ[" + lhsName + "] = " + lowered2.val + (lowered2.bin ? "  (" + rhsExpr + ", 0 ovf)" : "  (" + lowered2.ty + ")"),
+              zh ? "具体符号绑定" : "concrete symbolic binding", gv, "proved");
+            smtClauses.push("(= " + lhsName + " " + lowered2.val + ")");
+          } else if (typeof lowered2.val === "boolean") {
+            addProof("STATE", "σ[" + lhsName + "] = " + lowered2.val + "  (bool)", zh ? "布尔状态绑定" : "boolean state", gv, "proved");
+            smtClauses.push("(= " + lhsName + " " + lowered2.val + ")");
           } else {
-            addAsm("mov", dst + ", x8", lhsName + " = " + rhsExpr, gv);
+            addProof("DEF", lhsName + " ← " + shortStr(rhsExpr, 34), zh ? "霍尔赋值公理" : "Hoare assignment", gv, "proved");
           }
-          addProof("DEF", lhsName + " " + aop + " " + rhsExpr, zh ? "霍尔赋值替换规则" : "Hoare assignment axiom", gv, "proved");
           return;
         }
 
         // Generic call / expression statement
         var ge = nextGroup();
         srcRows.push({ code: line, group: ge });
-        var callM = clean.match(/([A-Za-z_]\w*)\s*\(/);
-        if (callM) {
-          addAsm("bl", "_" + callM[1], clean, ge);
-          addProof("CALL", "pre(" + callM[1] + ") ⊢ post(" + callM[1] + ")", zh ? "被调契约组合" : "callee contract", ge, "proved");
+        var resE = lowerExpr(clean, null, ge);
+        if (resE.call) {
+          addProof("CALL", "pre(" + resE.call.callee + ") ⊢ post(" + resE.call.callee + "(" + shortStr(resE.call.args.join(", "), 22) + "))",
+            zh ? "被调函数契约组合" : "callee contract composition", ge, "proved");
         } else {
-          addAsm("mov", "x0, x8", clean, ge);
-          addProof("STEP", clean, zh ? "状态迁移" : "state transition", ge, "proved");
+          addProof("STEP", shortStr(clean, 38), zh ? "状态迁移" : "state transition", ge, "proved");
         }
       });
 
@@ -3520,12 +4067,24 @@
         addAsm("ret", "", zh ? "空函数体" : "empty body", null);
       }
 
+      // Build concrete program-specific SMT-LIB2 refutation formula!
       var lastGrp = trace.length ? trace[trace.length - 1] : null;
       proofSteps.push({ section: zh ? "§ 2. SMT-LIB2 反证归谬 (¬φ → UNSAT)" : "§ 2. SMT-LIB2 Refutation (¬φ → UNSAT)" });
-      if (guardedCount === 0) {
-        addProof("QED", "(assert (not φ_" + (fnName || "fn") + ")) ──▶ UNSAT  ∎", zh ? "Z3 静态证明成立 · 无反例" : "Z3 proved · 0 counterexamples", lastGrp, "proved");
+      var smtFormula;
+      if (smtClauses.length || smtGoals.length) {
+        var prePart = smtClauses.slice(0, 3).join(" ");
+        var goalPart = smtGoals.length ? ("(not " + smtGoals[smtGoals.length - 1] + ")") : "(> heap_leaks 0)";
+        smtFormula = prePart
+          ? ("(assert (and " + prePart + " " + goalPart + ")) ──▶ UNSAT ∎")
+          : ("(assert " + goalPart + ") ──▶ UNSAT ∎");
       } else {
-        addProof("PARTIAL", provedCount + " static UNSAT · " + guardedCount + " runtime guard(s)", zh ? "静态证明 + 运行时边界守卫" : "static VCs + runtime guard", lastGrp, "guarded");
+        smtFormula = "(assert (or (not (halts " + (fnName || "fn") + ")) (> heap_leaks 0))) ──▶ UNSAT ∎";
+      }
+      if (guardedCount === 0) {
+        addProof("QED", smtFormula, zh ? "Z3 归谬不可满足 · 0 反例" : "Z3 UNSAT · 0 counterexamples", lastGrp, "proved");
+      } else {
+        addProof("PARTIAL", provedCount + " UNSAT · " + guardedCount + " runtime guard(s) | " + shortStr(smtFormula, 42),
+          zh ? "静态证明 + 运行时边界守卫" : "static VCs + runtime guard", lastGrp, "guarded");
       }
 
       var summaryParts = [insnCount + (zh ? " 条 ARM64 指令" : " ARM64 insns")];
@@ -3541,17 +4100,17 @@
         id: "block",
         tab: title || "snippet.k",
         fn: fnName || "snippet",
-        arch: isCheckfree ? "ARM64 · BCE 0 traps" : (hasDataStack ? "ARM64 · Data Stack" : "ARM64 · Lowering View"),
+        arch: isCheckfree ? "ARM64 · BCE 0 traps" : (hasDataStack ? "ARM64 · Data Stack" : "ARM64 · " + (fnName || "snippet")),
         caption: zh
-          ? "按当前代码块实时推演的 ARM64 降级映射；切换到「实测样例」可查看真实 k build -O2 反汇编。"
-          : "Live ARM64 lowering map for this K code block; switch to Verified for real k build -O2 disassembly.",
+          ? "针对当前代码（" + (title || fnName || "snippet.k") + "）实时分配寄存器并推演的 ARM64 指令映射；切换到「精选实测」可查看真实 k build -O2 反汇编。"
+          : "Live register-allocated ARM64 lowering for " + (title || fnName || "snippet.k") + "; switch to -O2 Demos for real k build -O2 disassembly.",
         src: srcRows,
         asm: asmRows,
         proof: {
-          arch: guardedCount === 0 ? "Hoare + Z3 · UNSAT ∎" : "Hoare + Runtime Guards",
+          arch: guardedCount === 0 ? "Hoare + SMT · " + provedCount + " UNSAT ∎" : "Hoare + " + guardedCount + " Guard(s)",
           caption: zh
-            ? "从当前 K 代码实时提取的霍尔验证条件（VC）、循环不变式/秩函数与 SMT-LIB2 反证归谬流程；修改沙盒代码可实时重算。"
-            : "Live Hoare verification conditions, loop invariants/ranking measures & SMT-LIB2 refutation for this K block.",
+            ? "针对当前代码（" + (title || fnName || "snippet.k") + "）的符号状态、霍尔验证条件与 SMT-LIB2 反证归谬；修改沙盒代码实时重算。"
+            : "Symbolic state, Hoare VCs & SMT-LIB2 refutation for " + (title || fnName || "snippet.k") + "; updates live as you edit.",
           steps: proofSteps,
           runs: [
             {

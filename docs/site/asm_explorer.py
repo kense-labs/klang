@@ -482,7 +482,7 @@ def render_asm_drawer(zh=False):
     view_asm = "ARM64 机器码" if zh else "ARM64 Code"
     view_proof = "形式化证明" if zh else "Formal Proof"
     mode_cur = "当前代码" if zh else "This Block"
-    mode_ref = "实测样例" if zh else "Verified"
+    mode_ref = "精选实测" if zh else "-O2 Demos"
     close_lbl = "关闭侧边面板 (Esc)" if zh else "Close side panel (Esc)"
     replay_lbl = "重播动画" if zh else "Replay"
     src_hdr = "K"
@@ -522,7 +522,7 @@ def render_asm_drawer(zh=False):
     <div class="k-mc-subbar-row">
       <div class="k-mc-seg k-mc-seg--sm" role="tablist">
         <button type="button" class="k-mc-seg-btn is-active" data-mc-mode="block" aria-selected="true" data-en="This Block" data-zh="当前代码">{html.escape(mode_cur)}</button>
-        <button type="button" class="k-mc-seg-btn" data-mc-mode="presets" aria-selected="false" data-en="Verified" data-zh="实测样例">{html.escape(mode_ref)}</button>
+        <button type="button" class="k-mc-seg-btn" data-mc-mode="presets" aria-selected="false" data-en="-O2 Demos" data-zh="精选实测">{html.escape(mode_ref)}</button>
       </div>
       <div class="k-mc-ptabs" data-mc-ptabs role="tablist" hidden>{preset_tabs_html}</div>
       <span class="k-mc-arch" data-mc-arch>ARM64 · k build -O2</span>
