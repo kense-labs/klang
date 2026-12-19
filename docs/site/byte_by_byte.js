@@ -35,6 +35,7 @@
     var btnCompare = root.querySelector("[data-stack-compare]");
     var kPane = root.querySelector('[data-stack-pane="k"]');
     var heapPane = root.querySelector('[data-stack-pane="heap"]');
+    if (!rowsWrap || !spAddr || !spRail || !spNote || !statEl || !btnPlay || !btnStep || !btnExit || !btnCompare || !kPane || !heapPane) return;
 
     var WORDS = ["word0", "word1", "word2", "word3", "word4"];
     var count = 5;
@@ -195,6 +196,7 @@
     var btnPop = root.querySelector("[data-fam-pop]");
     var btnSlice = root.querySelector("[data-fam-slice]");
     var btnReset = root.querySelector("[data-fam-reset]");
+    if (!gridEl || !sigEl || !roleEl || !pinEl || !stripEl || !descEl || !statEl || !btnPush || !btnPop || !btnSlice || !btnReset) return;
 
     var FAMS = [
       {
@@ -230,7 +232,7 @@
         name: zh ? "构建期定容数组" : "Runtime-bounded array",
         blurb: zh ? "在创建该值时确定最大容量。" : "Maximum capacity fixed at creation.",
         eq: zh ? "无标准等价物" : "No standard equivalent",
-        hdr: "u32", canPush: false, canPop: true, cap: 5, init: [10, 20, 30, 40],
+        hdr: "u32", canPush: true, canPop: true, cap: 5, init: [10, 20, 30, 40],
       },
       {
         id: "grow", spell: "T[>..]", sig: "u32[>..]",
@@ -344,7 +346,7 @@
         off += elemB;
       });
 
-      if (active.id === "capk" && items.length < active.cap) {
+      if ((active.id === "capk" || active.id === "caprun") && items.length < active.cap) {
         for (var s = items.length; s < active.cap; s++) {
           var sg = el("div", "k-bbb-grp");
           var scs = el("div", "k-bbb-cells");
@@ -365,7 +367,7 @@
       var total = active.isView
         ? 12
         : (active.hdr === "u32" ? 4 : active.hdr === "varint" ? 1 : 0) +
-          (active.id === "capk" ? active.cap : items.length) * elemB;
+          (active.id === "capk" || active.id === "caprun" ? active.cap : items.length) * elemB;
       statEl.textContent = total + " B" + (sliced ? (zh ? " · 零拷贝切片 [1..3]" : " · 0-copy slice [1..3]") : "");
     }
 
@@ -404,6 +406,7 @@
     var btnPlay = root.querySelector("[data-order-play]");
     var btnStep = root.querySelector("[data-order-step]");
     var btnAll = root.querySelector("[data-order-all]");
+    if (!stripEl || !decodeEl || !statEl || !btnPlay || !btnStep || !btnAll) return;
 
     // Exact compiler bytes: d2 0f 05 61 6c 69 63 65 02 07 53 4b 55 2d 34 34 31 04 9e 1f 05 53 4b 55 2d 37 02 e8 07
     var GROUPS = [
@@ -583,7 +586,26 @@
     var btnPulse = root.querySelector("[data-links-pulse]");
     var btnSave = root.querySelector("[data-links-save]");
     var parts = root.querySelectorAll("[data-lk-part]");
+    if (!traceEl || !kRow || !btnPulse || !btnSave) return;
     var timer = null;
+    var partMsgs = {
+      key: zh ? "① 读取 4 B <code>key</code>（偏移 +0..+3），无需跳过对齐空洞。" : "1. Read 4 B <code>key</code> at +0..+3 with zero padding gap.",
+      left: zh ? "② 读取 4 B 相对偏移 <code>left = +12</code> → 一步跳到相邻 <code>Node[1]</code>（同一缓存行命中！）。" : "2. Read 4 B relative offset <code>left = +12</code> → lands on <code>Node[1]</code> in the same cache line.",
+      right: zh ? "③ 读取 4 B 相对偏移 <code>right = +24</code> → 直达 <code>Node[2]</code>；无 8 B 指针解引用与堆碎片。" : "3. Read 4 B relative offset <code>right = +24</code> → lands on <code>Node[2]</code> with no heap chasing.",
+    };
+
+    function focusPart(key) {
+      parts.forEach(function (p) { p.classList.toggle("is-pulse", p.getAttribute("data-lk-part") === key); });
+      if (partMsgs[key]) traceEl.innerHTML = partMsgs[key];
+    }
+
+    parts.forEach(function (p) {
+      p.addEventListener("click", function () {
+        if (timer) { clearInterval(timer); timer = null; }
+        kRow.classList.remove("is-saving");
+        focusPart(p.getAttribute("data-lk-part"));
+      });
+    });
 
     function setIdle() {
       parts.forEach(function (p) { p.classList.remove("is-pulse"); });
@@ -641,6 +663,7 @@
     var saveEl = root.querySelector("[data-enum-save]");
     var btnDemo = root.querySelector("[data-enum-demo]");
     var btnReset = root.querySelector("[data-enum-reset]");
+    if (!fixedEl || !varEl || !fixedTot || !varTot || !saveEl || !btnDemo || !btnReset) return;
 
     var SPEC = { Circle: { pay: 8, tot: 9 }, Rect: { pay: 16, tot: 17 }, Dot: { pay: 0, tot: 1 } };
     var seq = ["Circle", "Rect", "Dot"];
@@ -728,10 +751,11 @@
       if (!readout) return;
       fig.querySelectorAll(".k-bbb-brow[data-bname]").forEach(function (row) {
         function show() {
+          var desc = row.getAttribute("data-bdesc");
           readout.hidden = false;
           readout.innerHTML =
-            "<strong>" + row.getAttribute("data-bname") + " · " + row.getAttribute("data-bval") + "</strong> — " +
-            (row.getAttribute("data-bdesc") || "");
+            "<strong>" + row.getAttribute("data-bname") + " · " + row.getAttribute("data-bval") + "</strong>" +
+            (desc ? " — " + desc : "");
         }
         row.addEventListener("mouseenter", show);
         row.addEventListener("focus", show);
@@ -740,13 +764,21 @@
     });
   }
 
+  function safeRun(fn, arg) {
+    try {
+      fn(arg);
+    } catch (err) {
+      if (window.console && console.error) console.error("[k-bbb]", err);
+    }
+  }
+
   function boot() {
-    document.querySelectorAll("[data-bbb-stack]").forEach(initDataStack);
-    document.querySelectorAll("[data-bbb-family]").forEach(initArrayFamily);
-    document.querySelectorAll("[data-bbb-order]").forEach(initOrderStrip);
-    document.querySelectorAll("[data-bbb-links]").forEach(initRelativeLinks);
-    document.querySelectorAll("[data-bbb-enums]").forEach(initEnumStrip);
-    initCharts();
+    document.querySelectorAll("[data-bbb-stack]").forEach(function (n) { safeRun(initDataStack, n); });
+    document.querySelectorAll("[data-bbb-family]").forEach(function (n) { safeRun(initArrayFamily, n); });
+    document.querySelectorAll("[data-bbb-order]").forEach(function (n) { safeRun(initOrderStrip, n); });
+    document.querySelectorAll("[data-bbb-links]").forEach(function (n) { safeRun(initRelativeLinks, n); });
+    document.querySelectorAll("[data-bbb-enums]").forEach(function (n) { safeRun(initEnumStrip, n); });
+    safeRun(initCharts);
   }
 
   if (document.readyState === "loading") {

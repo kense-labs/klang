@@ -132,19 +132,15 @@ def render_byte_by_byte(zh=False):
     <div class="k-bbb-stackgrid">
       <div class="k-bbb-sfree" style="grid-row:1"><span>{_t(zh, 'Reserved, untouched', '已保留，未触及')}</span></div>
       <p class="k-bbb-snote" style="grid-row:1">{_t(zh, 'Each data stack reserves address space up front, consuming physical RAM only as values actually grow into it.', '每个数据栈会预先保留一段地址空间，但只有当值实际增长进去时才消耗物理内存。')}</p>
-
       <div class="k-bbb-sptr" data-sp-rail style="grid-row:2">
         <span class="k-bbb-sptr-bar"></span>
         <code class="k-bbb-sptr-off" data-sp-addr>+0x2D</code>
       </div>
       <p class="k-bbb-snote" style="grid-row:2" data-sp-note><b>{_t(zh, 'Top of stack', '栈顶')}</b>{_t(zh, '. The next push writes here and bumps the pointer up. No capacity check, no relocating existing data.', '。下一次 push 会写在这里并把栈顶上移。无需容量检查，也不会移动已有数据。')}</p>
-
       <div class="k-bbb-srows" data-stack-rows style="grid-row:3 / span 5"></div>
       <p class="k-bbb-snote k-bbb-bracket" style="grid-row:3 / span 5" data-stack-bracket><span>{_t(zh, '<code>words</code> packs all 5 strings contiguously in 45 bytes with zero pointers. Each string is a 4-byte length prefix followed immediately by its text.', '<code>words</code> 将 5 个字符串连续存放在 45 字节的一整块内存中，没有任何指针。每个字符串由 4 字节长度和文本内容组成。')}</span></p>
-
       <div class="k-bbb-smark" style="grid-row:8" aria-hidden="true"></div>
       <p class="k-bbb-snote" style="grid-row:8"><b>{_t(zh, 'Scope exit', '作用域结束')}</b>{_t(zh, '. The stack top snaps back to this mark—one single write frees all 45 bytes.', '。栈顶回到这个标记处，只需一次写入即可释放全部 45 字节。')}</p>
-
       <div class="k-bbb-solder" style="grid-row:9"><span>{_t(zh, 'Outer scope values', '外层作用域的值')}</span></div>
     </div>
   </div>
@@ -195,7 +191,7 @@ def render_byte_by_byte(zh=False):
     <div class="k-bbb-metric-sub">{_t(zh, '1.95× less than idiomatic C++', '比地道写法 C++ 少 1.95×')}</div>
   </div>
 </div>
-<p class="k-bbb-note-line">{_t(zh, 'Geometric means across all 16 large-scale benchmarks (clang / LLVM build). Full breakdown in <a href="../bench/results.html">bench/results.md</a>.', '以上为仓库中 16 项基准测试在大数据规模下的几何平均值（clang / LLVM 构建），完整数据见 <a href="bench/results.html">bench/results.md</a>。')}</p>
+<p class="k-bbb-note-line">{_t(zh, 'Geometric means across all 16 large-scale benchmarks (clang / LLVM build). Full breakdown in <a href="../bench/results.html">bench/results.md</a>.', '以上为仓库中 16 项基准测试在大数据规模下的几何平均值（clang / LLVM 构建），完整数据见 <a href="../../bench/results.html">bench/results.md</a>。')}</p>
 """
 
     # 3. Array Family (8 cards + interactive inline byte-strip preview)
@@ -840,7 +836,7 @@ enum Shape {{ Circle {{ r: f64 }}, Rect {{ w: f64, h: f64 }}, Dot }}
 
 ## 5. 运行速度如何
 
-仓库的基准测试套件（[`bench/results.md`](bench/results.html)）包含 16 个程序，每个都分别用 K、C++ 和 Rust 实现并校验输出完全一致。每次计时覆盖完整流程，从生成输入到清理退出。
+仓库的基准测试套件（[`bench/results.md`](../../bench/results.html)）包含 16 个程序，每个都分别用 K、C++ 和 Rust 实现并校验输出完全一致。每次计时覆盖完整流程，从生成输入到清理退出。
 
 {vs_rust_chart}
 

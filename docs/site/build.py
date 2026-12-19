@@ -938,7 +938,7 @@ def enhance_inline_code(raw_html, root, out_url, zh_mode):
         out_parts.append(body[pos:m.start()])
         full = m.group(0)
         low = full.lower()
-        if low.startswith("<code") and m.group(1) is not None:
+        if low.startswith("<code>") and m.group(1) is not None:
             rendered = render_code_chip(m.group(1), allow_link=True)
             out_parts.append(rendered if rendered is not None else full)
         elif low.startswith("<a"):

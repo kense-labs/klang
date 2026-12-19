@@ -5993,7 +5993,7 @@ html[data-theme="dark"] .k-mc-ribbon {
 .k-bbb-stack-wrap { padding: 1.1rem 1rem; }
 .k-bbb-stackgrid {
   display: grid;
-  grid-template-columns: minmax(220px, 248px) minmax(0, 1fr);
+  grid-template-columns: minmax(236px, 264px) minmax(0, 1fr);
   gap: 6px 1.25rem;
   align-items: center;
 }
@@ -6240,6 +6240,7 @@ html[data-theme="dark"] .k-mc-ribbon {
 .k-bbb-nname { font: 500 0.75rem/1.4 var(--mono); color: var(--muted); padding-top: 2px; }
 .k-bbb-ntot { font: 600 0.8rem/1.4 var(--mono); color: var(--ink); white-space: nowrap; }
 .k-bbb-ntot span { font-weight: 400; color: var(--muted); font-family: var(--font); font-size: 0.75rem; }
+.k-bbb-grp[data-lk-part] { cursor: pointer; }
 .k-bbb-grp.is-pulse .k-bbb-cell {
   background: var(--accent) !important;
   border-color: var(--accent) !important;

@@ -2968,6 +2968,7 @@
     body.querySelectorAll("div.sourceCode, pre").forEach(function (block) {
       if (block.hasAttribute("data-k-playground")) return;
       if (block.closest && block.closest(".k-pg")) return;
+      if (block.classList && (block.classList.contains("k-bbb-term") || block.classList.contains("k-bbb-code"))) return;
       if (block.tagName === "PRE" && block.parentElement && block.parentElement.classList.contains("sourceCode")) return;
       if (block.parentElement && block.parentElement.classList.contains("kui-code-wrap")) return;
 
