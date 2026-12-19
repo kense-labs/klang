@@ -6526,3 +6526,678 @@ html[data-theme="dark"] .k-mc-ribbon {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+ * Code Hike-Style Scrollycoding Layout (KUI Editorial System)
+ * ============================================================================ */
+
+@media (min-width: 1080px) {
+  html[data-scrolly="on"] .docs-frame {
+    width: min(1540px, 100%);
+  }
+
+  html[data-scrolly="on"] aside.doc-outline {
+    display: none !important;
+  }
+
+  html[data-scrolly="on"] .toc-drawer {
+    display: block !important;
+  }
+
+  html[data-scrolly="on"] .docs-pad {
+    width: min(1180px, calc(100% - 3rem));
+  }
+}
+
+/* Top Scrollycoding Mode Toolbar */
+.k-scrolly-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.35rem 0 1.65rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+}
+
+.k-scrolly-toolbar[hidden] {
+  display: none !important;
+}
+
+.k-scrolly-tb-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.k-scrolly-tb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  flex-shrink: 0;
+}
+
+.k-scrolly-tb-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.k-scrolly-tb-meta {
+  font: 500 0.72rem/1.3 var(--mono);
+  color: var(--muted);
+  padding: 0.14rem 0.48rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.k-scrolly-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.k-scrolly-seg-btn {
+  height: 26px;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard),
+              box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.k-scrolly-seg-btn:hover {
+  color: var(--ink);
+}
+
+.k-scrolly-seg-btn[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-resting);
+}
+
+/* Chapter Section & Header */
+.k-scrolly {
+  margin: 2.25rem 0 2.75rem;
+}
+
+.k-scrolly-ch-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.k-scrolly-ch-head > h2 {
+  margin: 0 !important;
+  padding: 0 !important;
+  border-bottom: 0 !important;
+}
+
+.k-scrolly-ch-count {
+  flex-shrink: 0;
+  font: 500 0.74rem/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+/* 2-Column Split Grid */
+.k-scrolly-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  gap: 1.65rem;
+  align-items: start;
+}
+
+/* Left Column: Narrative Step Cards */
+.k-scrolly-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  padding-bottom: 1.5rem;
+}
+
+.k-scrolly-step {
+  position: relative;
+  padding: 1rem 1.15rem 1.05rem;
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius);
+  background: var(--surface);
+  opacity: 0.68;
+  cursor: pointer;
+  transition: opacity 220ms var(--ease-standard),
+              border-color 220ms var(--ease-standard),
+              background-color 220ms var(--ease-standard),
+              box-shadow 220ms var(--ease-standard),
+              transform 220ms var(--ease-standard);
+}
+
+.k-scrolly-step:hover {
+  opacity: 0.94;
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--surface-muted) 45%, var(--surface));
+}
+
+.k-scrolly-step:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.k-scrolly-step.is-active {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 3.5%, var(--surface));
+  box-shadow: var(--shadow-resting);
+}
+
+.k-scrolly-step-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.55rem;
+}
+
+.k-scrolly-step-badge {
+  font: 600 0.66rem/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.22rem 0.48rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--muted);
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.k-scrolly-step.is-active .k-scrolly-step-badge {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.k-scrolly-step-file {
+  font: 500 0.72rem/1.2 var(--mono);
+  color: var(--text-secondary);
+}
+
+.k-scrolly-step-lines {
+  margin-left: auto;
+  font: 400 0.68rem/1.2 var(--mono);
+  color: var(--muted);
+}
+
+.k-scrolly-step-body > :first-child {
+  margin-top: 0 !important;
+}
+
+.k-scrolly-step-body > :last-child {
+  margin-bottom: 0 !important;
+}
+
+.k-scrolly-step-body h3 {
+  font-size: 1.04rem;
+  margin-top: 0.2rem;
+  margin-bottom: 0.55rem;
+}
+
+.k-scrolly-step-body p,
+.k-scrolly-step-body li {
+  font-size: 0.915rem;
+  line-height: 1.72;
+}
+
+.k-scrolly-step-body blockquote {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.86rem;
+}
+
+.k-scrolly-step-fallback {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Interactive Narrative -> Code Line Spotlight Tokens */
+.doc-body .k-scrolly-step code.k-sc-token-link {
+  cursor: pointer;
+  border-bottom: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.doc-body .k-scrolly-step code.k-sc-token-link:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-muted));
+  border-bottom-style: solid;
+  border-bottom-color: var(--accent);
+}
+
+.k-scrolly-step.is-active li.k-sc-li-link {
+  border-radius: var(--radius-sm);
+  padding: 0.18rem 0.35rem;
+  margin-inline: -0.35rem;
+  transition: background-color 140ms ease;
+}
+
+.k-scrolly-step.is-active li.k-sc-li-link:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* Right Column: Sticky Code Stage */
+.k-scrolly-stage-col {
+  min-width: 0;
+  position: sticky;
+  top: calc(var(--topbar-h) + 1.15rem);
+  align-self: start;
+}
+
+.k-scrolly-stage {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+  box-shadow: var(--shadow-resting);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.k-scrolly-progress {
+  height: 2px;
+  width: 100%;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.k-scrolly-progress-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 260ms var(--ease-standard);
+}
+
+.k-scrolly-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.65rem 0.4rem 0.85rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.k-scrolly-stage-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.k-scrolly-stage-num {
+  flex-shrink: 0;
+  font: 600 0.7rem/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  padding: 0.22rem 0.45rem;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.k-scrolly-stage-title {
+  font-size: 0.8rem;
+  font-weight: 550;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.k-scrolly-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.k-scrolly-tabs[hidden] {
+  display: none !important;
+}
+
+.k-scrolly-tabs::-webkit-scrollbar { display: none; }
+
+.k-scrolly-tab {
+  height: 22px;
+  padding: 0 0.55rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 0.72rem/1 var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.k-scrolly-tab:hover {
+  color: var(--ink);
+}
+
+.k-scrolly-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.k-scrolly-stage-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.k-scrolly-nav-btn {
+  width: 26px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.k-scrolly-nav-btn:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+}
+
+.k-scrolly-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Stage Body: Seamless hosting of .k-pg and .kui-code-wrap */
+.k-scrolly-stage-body {
+  position: relative;
+  overflow-y: auto;
+  max-height: calc(100dvh - var(--topbar-h) - 10.5rem);
+  background: var(--code-bg);
+}
+
+.k-scrolly-stage-body > .k-pg,
+.k-scrolly-stage-body > .kui-code-wrap {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.k-scrolly-stage-body > .k-pg[hidden],
+.k-scrolly-stage-body > .kui-code-wrap[hidden] {
+  display: none !important;
+}
+
+.k-scrolly-stage-body > .kui-code-wrap > .kui-code-head,
+.k-scrolly-stage-body > .k-pg > .k-pg-bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.k-scrolly-stage-body > .kui-code-wrap > div.sourceCode,
+.k-scrolly-stage-body > .kui-code-wrap > pre {
+  padding: 0.75rem 0 !important;
+  background: var(--code-bg);
+}
+
+/* Numbered Lines & Spotlight / Diff Highlighting on Static Code Panels */
+.kui-code-wrap.k-sc-has-lines pre > code {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 100%;
+}
+
+.kui-code-wrap.k-sc-has-lines code > .k-sc-line {
+  display: block;
+  position: relative;
+  padding: 0 1rem 0 3.1rem;
+  min-height: 1.55em;
+  width: 100%;
+  border-left: 2px solid transparent;
+  transition: opacity 200ms var(--ease-standard),
+              background-color 200ms var(--ease-standard),
+              border-color 200ms var(--ease-standard);
+}
+
+.kui-code-wrap.k-sc-has-lines code > .k-sc-line::before {
+  content: attr(data-ln);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2.35rem;
+  text-align: right;
+  padding-right: 0.65rem;
+  color: var(--muted);
+  opacity: 0.55;
+  font-size: 0.75rem;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Diff-focus mode: subtle spotlight on newly added/changed lines; hover restores full opacity */
+.kui-code-wrap.k-sc-diff-active code > .k-sc-line {
+  opacity: 0.56;
+}
+
+.kui-code-wrap.k-sc-diff-active:hover code > .k-sc-line {
+  opacity: 0.92;
+}
+
+.kui-code-wrap.k-sc-diff-active code > .k-sc-line.is-diff-new {
+  opacity: 1 !important;
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  animation: kScrollyLineSweep 320ms var(--ease-standard) both;
+}
+
+.kui-code-wrap.k-sc-diff-active code > .k-sc-line.is-diff-new::before {
+  color: var(--accent);
+  opacity: 1;
+  font-weight: 600;
+}
+
+/* Interactive token/bullet spotlight mode */
+.kui-code-wrap.k-sc-spot-active code > .k-sc-line {
+  opacity: 0.36;
+}
+
+.kui-code-wrap.k-sc-spot-active code > .k-sc-line.is-spotlight {
+  opacity: 1 !important;
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.kui-code-wrap.k-sc-spot-active code > .k-sc-line.is-spotlight::before {
+  color: var(--accent);
+  opacity: 1;
+  font-weight: 600;
+}
+
+/* Live Playground (.k-pg) Spotlight Overlay */
+.k-sc-pg-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.k-sc-pg-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  transition: top 140ms ease, opacity 180ms ease;
+}
+
+.k-sc-pg-band.is-diff-new {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  animation: kScrollyLineSweep 320ms var(--ease-standard) both;
+}
+
+/* Smooth Panel Enter Transition */
+.k-sc-panel-enter {
+  animation: kScrollyPanelIn 220ms var(--ease-standard) both;
+}
+
+@keyframes kScrollyPanelIn {
+  from { opacity: 0.35; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes kScrollyLineSweep {
+  from { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  to   { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+}
+
+/* Docked Expected Output Console */
+.k-scrolly-expected {
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.k-scrolly-expected[hidden] {
+  display: none !important;
+}
+
+.k-scrolly-exp-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.36rem 0.85rem;
+  font: 500 0.7rem/1.2 var(--mono);
+  color: var(--muted);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.k-scrolly-exp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--doc-string);
+}
+
+.k-scrolly-exp-pre {
+  margin: 0 !important;
+  padding: 0.55rem 0.85rem !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--ink) !important;
+  font: 400 12.5px/1.5 var(--mono) !important;
+  max-height: 150px;
+  overflow: auto;
+}
+
+/* Stage Footer: Stepper Dots + Hint */
+.k-scrolly-stage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.85rem;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+.k-scrolly-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.k-scrolly-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 200ms var(--ease-standard), background-color 180ms ease;
+}
+
+.k-scrolly-dot:hover {
+  background: var(--muted);
+}
+
+.k-scrolly-dot.is-active {
+  width: 20px;
+  background: var(--accent);
+}
+
+.k-scrolly-hint {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.k-scrolly-hint[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .k-scrolly-step,
+  .k-scrolly-progress-fill,
+  .k-scrolly-dot,
+  .k-sc-panel-enter,
+  .kui-code-wrap.k-sc-diff-active code > .k-sc-line.is-diff-new,
+  .k-sc-pg-band.is-diff-new {
+    transition: none !important;
+    animation: none !important;
+  }
+}

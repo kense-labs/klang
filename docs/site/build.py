@@ -84,6 +84,7 @@ COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
 ASSET_ARGS = []
 PLAYGROUND_VER = "1"
 BBB_VER = "1"
+SCROLLY_VER = "1"
 PLAYGROUND_PAGES = {
     "docs/tutorial.html",
     "docs/zh/tutorial.html",
@@ -91,6 +92,10 @@ PLAYGROUND_PAGES = {
     "docs/zh/cookbook.html",
     "docs/effective_k.html",
     "docs/zh/effective_k.html",
+}
+SCROLLY_PAGES = set(PLAYGROUND_PAGES) | {
+    "docs/K for C++ and Rust Programmers Translating Common Patterns.html",
+    "docs/zh/cpp_rust_guide.html",
 }
 
 # Full 1:1 EN <-> ZH document pairs across the entire site
@@ -1075,11 +1080,14 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     )
     has_playground = out_url in PLAYGROUND_PAGES
     has_bbb = out_url in ("docs/byte_by_byte.html", "docs/zh/byte_by_byte.html")
+    has_scrolly = out_url in SCROLLY_PAGES
     extra_scripts = []
     if has_playground:
         extra_scripts.append(f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>')
     if has_bbb:
         extra_scripts.append(f'<script src="{root}byte_by_byte.js?v={BBB_VER}"></script>')
+    if has_scrolly:
+        extra_scripts.append(f'<script src="{root}scrollycoding.js?v={SCROLLY_VER}"></script>')
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
     raw = raw.replace("<!--KUI_TOPNAV-->", "")
@@ -1291,7 +1299,7 @@ def main():
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
 
-    for asset in ("style.css", "search.js", "site.js", "playground.js", "byte_by_byte.js"):
+    for asset in ("style.css", "search.js", "site.js", "playground.js", "byte_by_byte.js", "scrollycoding.js"):
         shutil.copy(os.path.join(SITE, asset), os.path.join(out_dir, asset))
 
     fonts_dir = os.path.join(SITE, "fonts")
@@ -1305,9 +1313,10 @@ def main():
         with open(os.path.join(SITE, fname), "rb") as f:
             return hashlib.sha256(f.read()).hexdigest()[:10]
 
-    global PLAYGROUND_VER, BBB_VER
+    global PLAYGROUND_VER, BBB_VER, SCROLLY_VER
     PLAYGROUND_VER = file_hash("playground.js")
     BBB_VER = file_hash("byte_by_byte.js")
+    SCROLLY_VER = file_hash("scrollycoding.js")
 
     ASSET_ARGS.extend([
         "--metadata", "searchfile=" + build_index(out_dir),
