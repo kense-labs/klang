@@ -34,6 +34,7 @@ from landing import (
     render_spec_close,
     render_spec_open,
 )
+from asm_explorer import render_asm_drawer
 
 # Markdown pages, as (source relative to the repository, output page).
 PAGES = []
@@ -1083,7 +1084,7 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         "<!--KUI_EXTRA_SCRIPTS-->",
         f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>' if has_playground else "",
     )
-    raw = raw.replace("<!--KUI_GUIDE_BOT-->", "")
+    raw = raw.replace("<!--KUI_GUIDE_BOT-->", render_asm_drawer(zh=zh_mode))
     raw = raw.replace("<!--KUI_HERO-->", "")
     raw = raw.replace("<!--KUI_DOC_HEAD-->", "" if is_home else render_doc_head(root, out_url, src_rel, groups))
     raw = raw.replace("<!--KUI_SPEC_OPEN-->", render_spec_open(zh_mode) if is_home else "")

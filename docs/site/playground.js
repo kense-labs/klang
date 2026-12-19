@@ -1770,6 +1770,10 @@
         '</div>' +
         '<div class="k-pg-actions">' +
           '<button type="button" class="k-pg-btn k-pg-reset" hidden data-en="Reset" data-zh="重置">' + (zh ? "重置" : "Reset") + '</button>' +
+          '<button type="button" class="k-pg-btn k-pg-asm" aria-expanded="false" data-en="Machine Code &amp; Formal Proof" data-zh="机器码 · 形式化证明">' +
+            '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5v2.5M9.5 1.5v2.5M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></svg>' +
+            '<span>' + (zh ? "机器码 · 证明" : "ASM · Proof") + '</span>' +
+          '</button>' +
           '<button type="button" class="k-pg-btn k-pg-copy" data-en="Copy" data-zh="复制">' + (zh ? "复制" : "Copy") + '</button>' +
           '<button type="button" class="k-pg-btn k-pg-run" title="⌘/Ctrl + Enter" data-en="▶ Run" data-zh="▶ 运行">' + (zh ? "▶ 运行" : "▶ Run") + '</button>' +
         '</div>';
@@ -1831,6 +1835,7 @@
 
       var runBtn = bar.querySelector(".k-pg-run");
       var resetBtn = bar.querySelector(".k-pg-reset");
+      var asmBtn = bar.querySelector(".k-pg-asm");
       var copyBtn = bar.querySelector(".k-pg-copy");
       var cursorEl = bar.querySelector(".k-pg-cursor");
       var statusEl = outBox.querySelector(".k-pg-status");
@@ -1944,9 +1949,26 @@
 
       runBtn.addEventListener("click", execute);
 
+      var asmTimer = 0;
+      if (asmBtn) {
+        asmBtn.addEventListener("click", function () {
+          window.dispatchEvent(new CustomEvent("klang:open-asm", {
+            detail: { code: editor.value, title: filename, trigger: asmBtn }
+          }));
+        });
+      }
+
       editor.addEventListener("input", function () {
         resetBtn.hidden = editor.value === origCode;
         renderCode();
+        if (asmBtn && asmBtn.getAttribute("aria-expanded") === "true") {
+          clearTimeout(asmTimer);
+          asmTimer = setTimeout(function () {
+            window.dispatchEvent(new CustomEvent("klang:update-asm", {
+              detail: { code: editor.value, title: filename, trigger: asmBtn }
+            }));
+          }, 160);
+        }
       });
 
       editor.addEventListener("scroll", syncScroll);

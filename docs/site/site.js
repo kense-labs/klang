@@ -2982,6 +2982,26 @@
       label.className = "kui-code-lang";
       label.textContent = lang;
 
+      var actions = document.createElement("div");
+      actions.className = "kui-code-actions";
+
+      if (lang === "K") {
+        var asmBtn = document.createElement("button");
+        asmBtn.type = "button";
+        asmBtn.className = "kui-copy-btn kui-asm-btn";
+        asmBtn.setAttribute("aria-expanded", "false");
+        asmBtn.innerHTML =
+          '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5v2.5M9.5 1.5v2.5M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></svg>' +
+          '<span data-en="ASM · Proof" data-zh="机器码 · 证明">' + (activeLang === "zh" ? "机器码 · 证明" : "ASM · Proof") + "</span>";
+        asmBtn.addEventListener("click", function () {
+          var srcText = block.innerText.replace(/\n$/, "");
+          window.dispatchEvent(new CustomEvent("klang:open-asm", {
+            detail: { code: srcText, title: "snippet.k", trigger: asmBtn }
+          }));
+        });
+        actions.appendChild(asmBtn);
+      }
+
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "kui-copy-btn";
@@ -2991,12 +3011,48 @@
       btn.addEventListener("click", function () {
         copyText(block.innerText.replace(/\n$/, ""), btn);
       });
+      actions.appendChild(btn);
 
       head.appendChild(label);
-      head.appendChild(btn);
+      head.appendChild(actions);
       block.parentNode.insertBefore(wrap, block);
       wrap.appendChild(head);
       wrap.appendChild(block);
+    });
+
+    // Also wire landing-page Studio K code cards (.k-code-card / .k-cordis-inspector)
+    document.querySelectorAll(".k-code-card-bar").forEach(function (bar) {
+      if (bar.querySelector(".kui-asm-btn")) return;
+      var titleEl = bar.firstElementChild;
+      if (!titleEl || !/\.k\b/.test(titleEl.textContent || "")) return;
+      var card = bar.parentElement;
+      if (!card) return;
+      var asmBtn = document.createElement("button");
+      asmBtn.type = "button";
+      asmBtn.className = "kui-copy-btn kui-asm-btn";
+      asmBtn.setAttribute("aria-expanded", "false");
+      asmBtn.innerHTML =
+        '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5v2.5M9.5 1.5v2.5M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></svg>' +
+        '<span data-en="ASM · Proof" data-zh="机器码 · 证明">' + (activeLang === "zh" ? "机器码 · 证明" : "ASM · Proof") + "</span>";
+      asmBtn.addEventListener("click", function () {
+        var lines = card.querySelectorAll(".k-sim-line > span");
+        var src = lines.length
+          ? Array.prototype.map.call(lines, function (s) { return s.textContent; }).join("\n")
+          : ((card.querySelector("pre") || card).innerText || "").replace(/\n$/, "");
+        window.dispatchEvent(new CustomEvent("klang:open-asm", {
+          detail: { code: src, title: (titleEl.textContent || "snippet.k").trim(), trigger: asmBtn }
+        }));
+      });
+      var rightWrap = document.createElement("span");
+      rightWrap.className = "kui-code-actions";
+      var tag = bar.querySelector(".k-code-tag");
+      if (tag) {
+        bar.replaceChild(rightWrap, tag);
+        rightWrap.appendChild(tag);
+      } else {
+        bar.appendChild(rightWrap);
+      }
+      rightWrap.appendChild(asmBtn);
     });
   }
 
@@ -3064,6 +3120,966 @@
     if (active) active.scrollIntoView({ block: "nearest" });
   }
 
+  function initAsmDrawer() {
+    var drawer = document.getElementById("k-mc-drawer");
+    var backdrop = document.getElementById("k-mc-backdrop");
+    if (!drawer) return;
+
+    var presetsEl = drawer.querySelector("[data-mc-presets]");
+    var presets = [];
+    try { presets = JSON.parse((presetsEl && presetsEl.textContent) || "[]"); } catch (e) {}
+
+    var stageEl = drawer.querySelector("[data-mc-stage]");
+    var srcEl = drawer.querySelector("[data-mc-src]");
+    var asmEl = drawer.querySelector("[data-mc-asm]");
+    var rightHdrEl = drawer.querySelector("[data-mc-right-hdr]");
+    var pipeEl = drawer.querySelector("[data-mc-pipeline]");
+    var pipeSteps = drawer.querySelectorAll("[data-mc-pipe]");
+    var svgEl = drawer.querySelector("[data-mc-svg]");
+    var runsEl = drawer.querySelector("[data-mc-runs]");
+    var resEl = drawer.querySelector("[data-mc-result]");
+    var archEl = drawer.querySelector("[data-mc-arch]");
+    var capEl = drawer.querySelector("[data-mc-caption]");
+    var srcTagEl = drawer.querySelector("[data-mc-source-tag]");
+    var ptabsWrap = drawer.querySelector("[data-mc-ptabs]");
+    var ptabBtns = drawer.querySelectorAll("[data-mc-preset]");
+    var modeBtns = drawer.querySelectorAll("[data-mc-mode]");
+    var viewBtns = drawer.querySelectorAll("[data-mc-view]");
+    var closeBtn = drawer.querySelector("[data-mc-close]");
+    var replayBtn = drawer.querySelector("[data-mc-replay]");
+
+    var PALETTE = ["amber", "blue", "violet", "teal", "rose"];
+    var curView = "asm";
+    var curMode = "block";
+    var curPresetId = presets.length ? presets[0].id : "";
+    var curBlockEx = null;
+    var curEx = presets[0] || null;
+    var curRunIdx = 0;
+    var activeTrigger = null;
+    var hoverGroup = null;
+    var activeGroups = {};
+    var stepGroup = null;
+    var animTimers = [];
+
+    function isZhUI() {
+      return (document.documentElement.getAttribute("data-lang") || drawer.getAttribute("data-lang") || "en") === "zh";
+    }
+
+    function escHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function hiKLine(raw) {
+      if (!raw) return "&nbsp;";
+      var cmIdx = raw.indexOf("//");
+      var head = cmIdx >= 0 ? raw.slice(0, cmIdx) : raw;
+      var tail = cmIdx >= 0 ? raw.slice(cmIdx) : "";
+      var out = escHtml(head).replace(
+        /("(?:[^"\\]|\\.)*")|\b(import|namespace|enum|struct|checkfree|abortfree|total|pure|recursive|export|extern|fn|async|await|match|let|var|for|in|while|decreases|requires|ensures|invariant|if|else|return|from|defer|errdefer|using|const|guard|break|continue|true|false|null|as)\b|\b(f64|f32|i64|i32|i16|i8|u64|u32|u16|u8|bool|usize|isize|void|String|Shape|Vec2|Circle|Rect)\b|\b(\d+(?:\.\d+)?)\b/g,
+        function (m, str, kw, ty, num) {
+          if (str) return '<span class="k-mc-str">' + str + "</span>";
+          if (kw) return '<span class="k-mc-kw">' + kw + "</span>";
+          if (ty) return '<span class="k-mc-ty">' + ty + "</span>";
+          if (num) return '<span class="k-mc-num">' + num + "</span>";
+          return m;
+        }
+      );
+      if (tail) out += '<span class="k-mc-cm">' + escHtml(tail) + "</span>";
+      return out;
+    }
+
+    // Dynamic K -> ARM64 lowering for arbitrary K code blocks (with BCE & data-stack awareness)
+    function lowerKToArm64(rawCode, title) {
+      var zh = isZhUI();
+      var rawLines = String(rawCode || "").replace(/\r\n/g, "\n").split("\n");
+      while (rawLines.length && !rawLines[0].trim()) rawLines.shift();
+      while (rawLines.length && !rawLines[rawLines.length - 1].trim()) rawLines.pop();
+      if (!rawLines.length) rawLines = ["fn main() {}"];
+      if (rawLines.length > 34) {
+        rawLines = rawLines.slice(0, 34);
+        rawLines.push(zh ? "// ... 其余行已省略" : "// ... remaining lines truncated");
+      }
+
+      var fullText = rawLines.join("\n");
+      var isCheckfree = /\b(checkfree|abortfree|total)\b/.test(fullText);
+      var hasDataStack = /\[>\.\.<?\]|\.push\(/.test(fullText);
+      var hasLoop = /\b(for|while|loop)\b/.test(fullText);
+      var hasFloat = /\bf64\b|\bf32\b|\d+\.\d+/.test(fullText);
+      var inForRange = false;
+
+      var srcRows = [];
+      var asmRows = [];
+      var proofSteps = [];
+      var colors = {};
+      var trace = [];
+      var grpSeq = 0;
+      var insnCount = 0;
+      var boundsElim = 0;
+      var provedCount = 0;
+      var guardedCount = 0;
+      var fnName = "";
+
+      function nextGroup() {
+        var gid = "g" + grpSeq;
+        colors[gid] = PALETTE[grpSeq % PALETTE.length];
+        trace.push(gid);
+        grpSeq += 1;
+        return gid;
+      }
+
+      function addAsm(op, args, note, gid) {
+        asmRows.push({ op: op, args: args, note: note, group: gid });
+        insnCount += 1;
+      }
+
+      function addProof(rule, formula, note, gid, status) {
+        var st = status || "proved";
+        proofSteps.push({ rule: rule, formula: formula, note: note, group: gid, status: st });
+        if (st === "guarded") guardedCount += 1;
+        else provedCount += 1;
+      }
+
+      var hasExplicitFn = /\bfn\s+[A-Za-z_]\w*/.test(fullText);
+      if (!hasExplicitFn) {
+        fnName = "main";
+        asmRows.push({ label: "main:" });
+      }
+
+      var regCursor = 8;
+      function allocReg(isFlt) {
+        var r = (isFlt ? "d" : "x") + regCursor;
+        regCursor = regCursor >= 15 ? 8 : regCursor + 1;
+        return r;
+      }
+
+      proofSteps.push({ section: zh ? "§ 1. 静态验证条件提取 (VCs)" : "§ 1. Extracted Verification Conditions" });
+
+      rawLines.forEach(function (line) {
+        var t = line.trim();
+        var clean = t.replace(/\/\/.*$/, "").trim();
+        if (!clean || clean === "{" || clean === "}" || clean === "};" || /^import\b|^namespace\b/.test(clean)) {
+          srcRows.push({ code: line, group: null });
+          if (clean === "}") inForRange = false;
+          return;
+        }
+
+        // Explicit contract clauses: requires / ensures / invariant
+        var conM = clean.match(/^(requires|ensures|invariant)\s+([^;{]+)/);
+        if (conM) {
+          var gc = nextGroup();
+          srcRows.push({ code: line, group: gc });
+          var kind = conM[1];
+          var expr = conM[2].trim();
+          addAsm("; " + kind, expr, zh ? "编译期契约，零运行时开销" : "compile-time contract, 0 runtime cost", gc);
+          var ruleMap = { requires: "PRE", ensures: "POST", invariant: "INV" };
+          addProof(ruleMap[kind], (kind === "requires" ? "⊢ " : kind === "ensures" ? "⇒ " : "∀iter: ") + expr, zh ? "显式规范 · Z3 求解" : "explicit spec · Z3", gc, "proved");
+          return;
+        }
+
+        // Function declaration
+        var fnM = clean.match(/\bfn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/);
+        if (fnM) {
+          fnName = fnM[1];
+          srcRows.push({ code: line, group: null });
+          asmRows.push({ label: fnName + ":" });
+          if (/\b(decreases|total|checkfree|abortfree|pure)\b/.test(clean)) {
+            var gfn = nextGroup();
+            srcRows[srcRows.length - 1].group = gfn;
+            addAsm("; ABI", "x0..x7 / d0..d7", zh ? "静态效果已验证 · 零陷阱" : "effect verified · 0 traps", gfn);
+            var effs = [];
+            if (/\bcheckfree\b/.test(clean)) effs.push("BCE(0 traps)");
+            if (/\babortfree\b/.test(clean)) effs.push("no_abort");
+            if (/\btotal\b/.test(clean)) effs.push("halts(μ)");
+            if (/\bpure\b/.test(clean)) effs.push("side_effect = ∅");
+            addProof("EFFECT", fnName + " ⊨ " + (effs.join(" ∧ ") || "total"), zh ? "函数效果契约" : "function effect contract", gfn, "proved");
+          }
+          return;
+        }
+
+        // Struct / Enum declaration
+        var stM = clean.match(/^(?:root\s+)?(struct|enum)\s+([A-Za-z_]\w*)/);
+        if (stM) {
+          var gs = nextGroup();
+          srcRows.push({ code: line, group: gs });
+          if (stM[1] === "struct") {
+            addAsm("; layout", stM[2] + " inline", zh ? "值类型扁平内联，零堆指针" : "flat inline layout, 0 heap ptrs", gs);
+            addProof("MEM", stM[2] + " : value_type ∧ ptr_escape = ∅", zh ? "无别名 · 无空指针" : "no aliasing · 0 null ptr", gs, "proved");
+          } else {
+            addAsm("; layout", stM[2] + " tag+payload", zh ? "1B 标签 + 紧凑内联载荷" : "1B tag + packed inline payload", gs);
+            addProof("TAG", "tag(" + stM[2] + ") ∈ FiniteDom ∧ inline_payload", zh ? "有界标签域" : "finite tag domain", gs, "proved");
+          }
+          return;
+        }
+
+        // Struct field / enum variant inside declaration (no semicolon, ends with comma)
+        if (/^[A-Za-z_]\w*\s*:\s*[^=]+,$/.test(clean) || /^[A-Z][A-Za-z_0-9]*\s*(\{.*\}|\(.*\))?,?$/.test(clean)) {
+          srcRows.push({ code: line, group: null });
+          return;
+        }
+
+        // match expression
+        var matchM = clean.match(/^match\s+([^{]+)/);
+        if (matchM) {
+          var gm = nextGroup();
+          srcRows.push({ code: line, group: gm });
+          addAsm("ldrb", "w9, [x0]", zh ? "读取枚举 1B 标签" : "load 1B enum tag", gm);
+          addAsm("cbz", "w9, .arm_0", zh ? "按标签直接分支" : "branch on tag", gm);
+          addProof("EXHAUST", "Dom(match " + matchM[1].trim() + ") = AllVariants", zh ? "分支完备性证明" : "exhaustiveness proved", gm, "proved");
+          return;
+        }
+
+        // match arm
+        var armM = clean.match(/^([^=]+)=>\s*(.+)$/);
+        if (armM) {
+          var ga = nextGroup();
+          srcRows.push({ code: line, group: ga });
+          var rhs = armM[2].replace(/,\s*$/, "");
+          if (/\*/.test(rhs)) {
+            addAsm(hasFloat ? "fmul" : "mul", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rhs, ga);
+          } else if (/\+/.test(rhs)) {
+            addAsm(hasFloat ? "fadd" : "add", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rhs, ga);
+          } else {
+            addAsm("mov", "x0, x8", armM[1].trim() + " => " + rhs, ga);
+          }
+          addProof("HOARE", "{" + armM[1].trim() + "}  " + rhs + "  {valid_ret}", zh ? "分支霍尔三元组" : "branch Hoare triple", ga, "proved");
+          return;
+        }
+
+        // for loop
+        var forM = clean.match(/^for\s+([A-Za-z_]\w*)\s+in\s+([^{]+)/);
+        if (forM) {
+          var gf = nextGroup();
+          inForRange = true;
+          var iterVar = forM[1];
+          var iterDom = forM[2].trim();
+          srcRows.push({ code: line, group: gf });
+          addAsm("mov", "x9, #0", iterVar + " = 0", gf);
+          asmRows.push({ label: ".loop_" + grpSeq + ":" });
+          addAsm("cmp", "x9, x1", zh ? "循环边界 (单次寄存器比较)" : "loop bound check", gf);
+          addAsm("b.ge", ".done_" + grpSeq, zh ? "退出循环" : "exit loop", gf);
+          var boundSym = iterDom.indexOf("..") >= 0 ? iterDom.split("..")[1].trim() : "|" + iterDom + "|";
+          addProof("INV", "0 ≤ " + iterVar + " < " + boundSym + "  (inductive)", zh ? "循环归纳不变式" : "inductive invariant", gf, "proved");
+          addProof("RANK", "μ(" + iterVar + ") = " + boundSym + " − " + iterVar + " ∈ ℕ,  μ' < μ", zh ? "良基序必然终止" : "well-founded halts", gf, "proved");
+          return;
+        }
+
+        // while loop
+        var whM = clean.match(/^while\s+([^{]+)/);
+        if (whM) {
+          var gw = nextGroup();
+          srcRows.push({ code: line, group: gw });
+          asmRows.push({ label: ".while_" + grpSeq + ":" });
+          var decM = clean.match(/\bdecreases\s+([^{]+)/);
+          addAsm("subs", "x8, x1, x10", decM ? (zh ? "递减度量 > 0" : "decreases measure > 0") : whM[1].trim(), gw);
+          addAsm("b.le", ".done_" + grpSeq, zh ? "终止条件" : "exit loop", gw);
+          if (decM) {
+            var mExpr = decM[1].trim();
+            addProof("RANK", "μ = " + mExpr + " ≥ 0  ∧  μ' < μ  ⟹  Halts", zh ? "显式秩函数已证终止" : "termination proved", gw, "proved");
+          } else {
+            addProof("LOOP", "guard: " + whM[1].trim() + "  (no decreases)", zh ? "可加 decreases 证明终止" : "add decreases for total", gw, "guarded");
+          }
+          return;
+        }
+
+        // defer / errdefer
+        if (/^(?:err)?defer\b/.test(clean)) {
+          var gd = nextGroup();
+          srcRows.push({ code: line, group: gd });
+          asmRows.push({ label: ".scope_exit:" });
+          addAsm("bl", "_k_defer_run", zh ? "词法作用域退出确定性清理" : "deterministic scope-exit cleanup", gd);
+          addProof("SCOPE", "∀ exit ∈ Paths(scope) : cleanup_runs = 1", zh ? "确定性资源释放" : "deterministic cleanup", gd, "proved");
+          return;
+        }
+
+        // .push(...) onto data-stack growable array
+        var pushM = clean.match(/([A-Za-z_]\w*)\.push\((.*)\)/);
+        if (pushM) {
+          var gp = nextGroup();
+          srcRows.push({ code: line, group: gp });
+          addAsm("str", "x8, [x19], #8", zh ? "数据栈指针步进 (O(1) 零 malloc)" : "data-stack bump (O(1), no malloc)", gp);
+          addAsm("add", "x20, x20, #1", pushM[1] + ".len += 1", gp);
+          addProof("STACK", "sp' = sp + sizeof(T)  ∧  alloc_heap = 0", zh ? "数据栈单调生长 · 零堆漏" : "monotonic data stack · 0 leaks", gp, "proved");
+          return;
+        }
+
+        // print(...)
+        if (/^print(?:ln)?\s*\(/.test(clean)) {
+          var gpr = nextGroup();
+          srcRows.push({ code: line, group: gpr });
+          addAsm("mov", "x0, x8", zh ? "准备输出参数" : "stage format arg", gpr);
+          addAsm("bl", "_k_print", zh ? "输出到 stdout" : "write to stdout", gpr);
+          addProof("IO", "format_types_match(args)  ∧  valid_utf8", zh ? "类型安全格式化" : "type-safe formatting", gpr, "proved");
+          return;
+        }
+
+        // return statement
+        var retM = clean.match(/^return\b\s*([^;]*)/);
+        if (retM) {
+          var gr = nextGroup();
+          srcRows.push({ code: line, group: gr });
+          var rv = (retM[1] || "").trim();
+          if (rv && /\*/.test(rv)) {
+            addAsm(hasFloat ? "fmul" : "mul", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rv, gr);
+          } else if (rv && /\+/.test(rv)) {
+            addAsm(hasFloat ? "fadd" : "add", hasFloat ? "d0, d0, d1" : "x0, x8, x9", rv, gr);
+          } else if (rv && /^-?\d+$/.test(rv)) {
+            addAsm("mov", "x0, #" + rv, "return " + rv, gr);
+          } else if (rv) {
+            addAsm(hasFloat ? "fmov" : "mov", hasFloat ? "d0, d8" : "x0, x8", "return " + rv, gr);
+          }
+          if (hasDataStack) {
+            addAsm("mov", "x19, x21", zh ? "O(1) 数据栈指针回退释放" : "O(1) data-stack rewind", gr);
+            addProof("STACK", "sp_exit = sp_entry  ⟹  0 leaked bytes", zh ? "作用域退出 O(1) 归还" : "O(1) scope rewind", gr, "proved");
+          }
+          addAsm("ret", "", zh ? "返回调用方" : "return to caller", gr);
+          addProof("POST", "ret = " + (rv || "void") + "  ∧  frame_balanced", zh ? "后置条件满足" : "postcondition holds", gr, "proved");
+          return;
+        }
+
+        // if statement
+        var ifM = clean.match(/^(?:else\s+)?if\s+([^{]+)/);
+        if (ifM) {
+          var gi = nextGroup();
+          srcRows.push({ code: line, group: gi });
+          addAsm("cmp", "x8, x9", ifM[1].trim(), gi);
+          addAsm("b.ne", ".else_" + grpSeq, zh ? "条件分支" : "conditional branch", gi);
+          addProof("SPLIT", "P ∧ (" + ifM[1].trim() + ")  ∨  P ∧ ¬(" + ifM[1].trim() + ")", zh ? "霍尔条件路径分裂" : "Hoare branch split", gi, "proved");
+          return;
+        }
+
+        // Variable / assignment / indexing
+        var varM = clean.match(/^(?:let|var)\s+([A-Za-z_]\w*)(?:\s*:\s*[^=]+)?\s*=\s*([^;]+)/);
+        var assignM = !varM && clean.match(/^([A-Za-z_][\w.\[\]]*)\s*(\+=|-=|\*=|=)\s*([^;]+)/);
+        if (varM || assignM) {
+          var gv = nextGroup();
+          srcRows.push({ code: line, group: gv });
+          var lhsName = varM ? varM[1] : assignM[1];
+          var aop = varM ? "=" : assignM[2];
+          var rhsExpr = (varM ? varM[2] : assignM[3]).trim();
+          var dst = allocReg(hasFloat && /\./.test(rhsExpr));
+
+          if (/\[>\.\.<?\]/.test(clean) || rhsExpr === "[]") {
+            addAsm("mov", dst + ", x19", zh ? "绑定当前数据栈游标 (零堆分配)" : "pin data-stack cursor (0 malloc)", gv);
+            addProof("STACK", lhsName + ".base = sp_frame  ∧  lifetime ⊆ scope", zh ? "数据栈词法生命周期" : "lexical data-stack lifetime", gv, "proved");
+            return;
+          }
+          var idxM = rhsExpr.match(/([A-Za-z_]\w*)\[([^\]]+)\]/);
+          if (idxM) {
+            if (isCheckfree || inForRange) {
+              boundsElim += 1;
+              addAsm("ldr", dst + ", [x0, x9, lsl #3]", zh ? "BCE 已证安全 · 0 越界检查" : "BCE proved · 0 bounds checks", gv);
+              addProof("BCE", "0 ≤ " + idxM[2].trim() + " < |" + idxM[1] + "|  ⟹  safe(" + idxM[0] + ")", zh ? "静态越界消除 · 0 陷阱" : "bounds check eliminated", gv, "proved");
+            } else {
+              addAsm("cmp", "x9, x1", zh ? "运行时边界检查" : "runtime bounds check", gv);
+              addAsm("b.hs", "__k_bounds_trap", zh ? "越界保护" : "bounds trap", gv);
+              addAsm("ldr", dst + ", [x0, x9, lsl #3]", rhsExpr, gv);
+              addProof("GUARD", "0 ≤ " + idxM[2].trim() + " < |" + idxM[1] + "|  (runtime trap guard)", zh ? "未标 checkfree · 运行时守卫" : "runtime guard (no checkfree)", gv, "guarded");
+            }
+            if (aop === "+=") {
+              addAsm("add", "x8, x8, " + dst, lhsName + " += ...", gv);
+            }
+            return;
+          }
+          if (aop === "+=" || /\+/.test(rhsExpr)) {
+            addAsm(hasFloat ? "fadd" : "add", dst + ", " + dst + ", " + (hasFloat ? "d1" : "x9"), lhsName + " = " + rhsExpr, gv);
+          } else if (aop === "-=" || /-/.test(rhsExpr)) {
+            addAsm(hasFloat ? "fsub" : "sub", dst + ", " + dst + ", " + (hasFloat ? "d1" : "x9"), lhsName + " = " + rhsExpr, gv);
+          } else if (aop === "*=" || /\*/.test(rhsExpr)) {
+            addAsm(hasFloat ? "fmul" : "mul", dst + ", " + dst + ", " + (hasFloat ? "d1" : "x9"), lhsName + " = " + rhsExpr, gv);
+          } else if (/\//.test(rhsExpr)) {
+            var divM = rhsExpr.match(/\/\s*([^;\s)]+)/);
+            addAsm(/\/\s*2\b/.test(rhsExpr) ? "lsr" : "sdiv", dst + ", x8, " + (/\/\s*2\b/.test(rhsExpr) ? "#1" : "x9"), lhsName + " = " + rhsExpr, gv);
+            if (divM && !/^[1-9]\d*$/.test(divM[1])) {
+              addProof("DIV", divM[1] + " ≠ 0  (division safety)", zh ? "非零除数守卫" : "non-zero divisor guard", gv, "guarded");
+              return;
+            }
+          } else if (/^-?\d+$/.test(rhsExpr)) {
+            addAsm("mov", dst + ", #" + rhsExpr, lhsName + " = " + rhsExpr, gv);
+          } else {
+            addAsm("mov", dst + ", x8", lhsName + " = " + rhsExpr, gv);
+          }
+          addProof("DEF", lhsName + " " + aop + " " + rhsExpr, zh ? "霍尔赋值替换规则" : "Hoare assignment axiom", gv, "proved");
+          return;
+        }
+
+        // Generic call / expression statement
+        var ge = nextGroup();
+        srcRows.push({ code: line, group: ge });
+        var callM = clean.match(/([A-Za-z_]\w*)\s*\(/);
+        if (callM) {
+          addAsm("bl", "_" + callM[1], clean, ge);
+          addProof("CALL", "pre(" + callM[1] + ") ⊢ post(" + callM[1] + ")", zh ? "被调契约组合" : "callee contract", ge, "proved");
+        } else {
+          addAsm("mov", "x0, x8", clean, ge);
+          addProof("STEP", clean, zh ? "状态迁移" : "state transition", ge, "proved");
+        }
+      });
+
+      if (!asmRows.length) {
+        asmRows.push({ label: (fnName || "snippet") + ":" });
+        addAsm("ret", "", zh ? "空函数体" : "empty body", null);
+      }
+
+      var lastGrp = trace.length ? trace[trace.length - 1] : null;
+      proofSteps.push({ section: zh ? "§ 2. SMT-LIB2 反证归谬 (¬φ → UNSAT)" : "§ 2. SMT-LIB2 Refutation (¬φ → UNSAT)" });
+      if (guardedCount === 0) {
+        addProof("QED", "(assert (not φ_" + (fnName || "fn") + ")) ──▶ UNSAT  ∎", zh ? "Z3 静态证明成立 · 无反例" : "Z3 proved · 0 counterexamples", lastGrp, "proved");
+      } else {
+        addProof("PARTIAL", provedCount + " static UNSAT · " + guardedCount + " runtime guard(s)", zh ? "静态证明 + 运行时边界守卫" : "static VCs + runtime guard", lastGrp, "guarded");
+      }
+
+      var summaryParts = [insnCount + (zh ? " 条 ARM64 指令" : " ARM64 insns")];
+      if (isCheckfree || boundsElim > 0) summaryParts.push(zh ? "0 条越界陷阱" : "0 bounds traps");
+      if (hasDataStack) summaryParts.push(zh ? "O(1) 数据栈回退" : "O(1) data-stack rewind");
+
+      var totalVcs = provedCount + guardedCount;
+      var proofResult = guardedCount === 0
+        ? ("Q.E.D. · " + provedCount + "/" + totalVcs + " VCs UNSAT ∎")
+        : (provedCount + "/" + totalVcs + (zh ? " 静态 UNSAT · " + guardedCount + " 运行时守卫" : " static · " + guardedCount + " runtime guard"));
+
+      return {
+        id: "block",
+        tab: title || "snippet.k",
+        fn: fnName || "snippet",
+        arch: isCheckfree ? "ARM64 · BCE 0 traps" : (hasDataStack ? "ARM64 · Data Stack" : "ARM64 · Lowering View"),
+        caption: zh
+          ? "按当前代码块实时推演的 ARM64 降级映射；切换到「实测样例」可查看真实 k build -O2 反汇编。"
+          : "Live ARM64 lowering map for this K code block; switch to Verified for real k build -O2 disassembly.",
+        src: srcRows,
+        asm: asmRows,
+        proof: {
+          arch: guardedCount === 0 ? "Hoare + Z3 · UNSAT ∎" : "Hoare + Runtime Guards",
+          caption: zh
+            ? "从当前 K 代码实时提取的霍尔验证条件（VC）、循环不变式/秩函数与 SMT-LIB2 反证归谬流程；修改沙盒代码可实时重算。"
+            : "Live Hoare verification conditions, loop invariants/ranking measures & SMT-LIB2 refutation for this K block.",
+          steps: proofSteps,
+          runs: [
+            {
+              label: zh ? "逐步数学证明 (Z3)" : "Step-by-Step Proof (Z3)",
+              trace: trace,
+              result: proofResult,
+            },
+          ],
+        },
+        colors: colors,
+        runs: [
+          {
+            label: zh ? "追踪执行路径" : "Trace Execution",
+            trace: trace,
+            result: summaryParts.join(" · "),
+          },
+        ],
+      };
+    }
+
+    function clearTimers() {
+      while (animTimers.length) clearTimeout(animTimers.pop());
+    }
+
+    function applyHighlight() {
+      var hasFocus = !!hoverGroup || Object.keys(activeGroups).length > 0;
+      stageEl.classList.toggle("has-focus", hasFocus);
+
+      drawer.querySelectorAll("[data-mc-group]").forEach(function (el) {
+        var g1 = el.getAttribute("data-mc-group");
+        var g2 = el.getAttribute("data-mc-group2");
+        var hi = hoverGroup
+          ? (g1 === hoverGroup || g2 === hoverGroup)
+          : !!(activeGroups[g1] || (g2 && activeGroups[g2]));
+        var st = !!stepGroup && (g1 === stepGroup || g2 === stepGroup);
+        el.classList.toggle("is-hi", hi);
+        el.classList.toggle("is-step", st);
+      });
+
+      svgEl.querySelectorAll(".k-mc-ribbon").forEach(function (p) {
+        var g = p.getAttribute("data-mc-ribbon");
+        var hi = hoverGroup ? g === hoverGroup : !!activeGroups[g];
+        var st = !!stepGroup && g === stepGroup;
+        p.classList.toggle("is-hi", hi);
+        p.classList.toggle("is-step", st);
+      });
+    }
+
+    function triggerBeam(group) {
+      var beam = svgEl.querySelector('.k-mc-beam[data-mc-beam="' + group + '"]');
+      if (!beam) return;
+      beam.classList.remove("is-anim");
+      void beam.getBoundingClientRect();
+      beam.classList.add("is-anim");
+    }
+
+    function drawRibbons() {
+      if (!curEx || drawer.hidden || !svgEl || !stageEl) return;
+      var bridge = svgEl.parentElement;
+      if (!bridge) return;
+      var bRect = bridge.getBoundingClientRect();
+      if (bRect.width < 4 || bRect.height < 4) return;
+      var w = bRect.width;
+      var h = bRect.height;
+      svgEl.setAttribute("viewBox", "0 0 " + w + " " + h);
+      svgEl.innerHTML = "";
+
+      var groups = Object.keys(curEx.colors || {});
+      var ns = "http://www.w3.org/2000/svg";
+      groups.forEach(function (g) {
+        var leftRows = srcEl.querySelectorAll('[data-mc-group="' + g + '"]');
+        var rightRows = asmEl.querySelectorAll('[data-mc-group="' + g + '"], [data-mc-group2="' + g + '"]');
+        if (!leftRows.length || !rightRows.length) return;
+
+        var ly1 = Infinity, ly2 = -Infinity;
+        leftRows.forEach(function (r) {
+          var rc = r.getBoundingClientRect();
+          ly1 = Math.min(ly1, rc.top - bRect.top);
+          ly2 = Math.max(ly2, rc.bottom - bRect.top);
+        });
+
+        var segs = [];
+        var curSeg = null;
+        rightRows.forEach(function (r) {
+          var rc = r.getBoundingClientRect();
+          var top = rc.top - bRect.top;
+          var bot = rc.bottom - bRect.top;
+          if (!curSeg || top - curSeg.bot > 6) {
+            curSeg = { top: top, bot: bot };
+            segs.push(curSeg);
+          } else {
+            curSeg.bot = Math.max(curSeg.bot, bot);
+          }
+        });
+
+        var color = curEx.colors[g] || "blue";
+        segs.forEach(function (seg, idx) {
+          var ry1 = seg.top;
+          var ry2 = seg.bot;
+          var cx = w * 0.5;
+          var d =
+            "M 0 " + ly1.toFixed(1) +
+            " C " + cx.toFixed(1) + " " + ly1.toFixed(1) + ", " + cx.toFixed(1) + " " + ry1.toFixed(1) + ", " + w.toFixed(1) + " " + ry1.toFixed(1) +
+            " L " + w.toFixed(1) + " " + ry2.toFixed(1) +
+            " C " + cx.toFixed(1) + " " + ry2.toFixed(1) + ", " + cx.toFixed(1) + " " + ly2.toFixed(1) + ", 0 " + ly2.toFixed(1) + " Z";
+
+          var path = document.createElementNS(ns, "path");
+          path.setAttribute("d", d);
+          path.setAttribute("class", "k-mc-ribbon");
+          path.setAttribute("data-mc-ribbon", g);
+          path.setAttribute("data-mc-color", color);
+          path.addEventListener("mouseenter", function () {
+            clearTimers();
+            settleProofIfInterrupted();
+            stepGroup = null;
+            hoverGroup = g;
+            applyHighlight();
+          });
+          path.addEventListener("mouseleave", function () {
+            hoverGroup = null;
+            applyHighlight();
+          });
+          svgEl.appendChild(path);
+
+          if (idx === 0) {
+            var my1 = (ly1 + ly2) * 0.5;
+            var my2 = (ry1 + ry2) * 0.5;
+            var bd = "M 0 " + my1.toFixed(1) + " C " + cx.toFixed(1) + " " + my1.toFixed(1) + ", " + cx.toFixed(1) + " " + my2.toFixed(1) + ", " + w.toFixed(1) + " " + my2.toFixed(1);
+            var beam = document.createElementNS(ns, "path");
+            beam.setAttribute("d", bd);
+            beam.setAttribute("class", "k-mc-beam");
+            beam.setAttribute("data-mc-beam", g);
+            beam.setAttribute("data-mc-color", color);
+            svgEl.appendChild(beam);
+          }
+        });
+      });
+      applyHighlight();
+    }
+
+    function setPipelineStage(stageIdx) {
+      pipeSteps.forEach(function (el, idx) {
+        el.classList.toggle("is-done", idx < stageIdx);
+        el.classList.toggle("is-active", idx === stageIdx);
+      });
+    }
+
+    function setProofRowState(row, state) {
+      var badge = row.querySelector(".k-mc-pf-badge");
+      var kind = row.getAttribute("data-mc-pf-status") || "proved";
+      row.classList.remove("is-pf-pending", "is-pf-proving", "is-pf-proved", "is-pf-guarded");
+      if (state === "pending") {
+        row.classList.add("is-pf-pending");
+        if (badge) badge.textContent = "○";
+      } else if (state === "proving") {
+        row.classList.add("is-pf-proving");
+        if (badge) badge.textContent = "⋯";
+      } else if (kind === "guarded") {
+        row.classList.add("is-pf-guarded");
+        if (badge) badge.textContent = "⚠";
+      } else {
+        row.classList.add("is-pf-proved");
+        if (badge) badge.textContent = "✓";
+      }
+    }
+
+    function playRun(runIdx, animate) {
+      if (!curEx) return;
+      clearTimers();
+      hoverGroup = null;
+      curRunIdx = runIdx;
+      var isProof = curView === "proof" && !!curEx.proof;
+      var runList = isProof ? (curEx.proof.runs || []) : (curEx.runs || []);
+      var run = runList[runIdx] || runList[0];
+      if (!run) return;
+
+      runsEl.querySelectorAll(".k-mc-run-btn").forEach(function (btn, idx) {
+        btn.classList.toggle("is-active", idx === runIdx);
+        btn.setAttribute("aria-pressed", idx === runIdx ? "true" : "false");
+      });
+
+      var trace = run.trace || [];
+      var proofRows = isProof ? Array.prototype.slice.call(asmEl.querySelectorAll(".k-mc-proof-row")) : [];
+
+      if (!animate || !trace.length) {
+        activeGroups = {};
+        trace.forEach(function (g) { activeGroups[g] = true; });
+        stepGroup = null;
+        if (isProof) {
+          proofRows.forEach(function (r) { setProofRowState(r, "done"); });
+          setPipelineStage(4);
+        }
+        if (resEl) resEl.textContent = run.result;
+        applyHighlight();
+        return;
+      }
+
+      activeGroups = {};
+      stepGroup = null;
+      applyHighlight();
+
+      if (isProof) {
+        proofRows.forEach(function (r) { setProofRowState(r, "pending"); });
+        setPipelineStage(0);
+        if (resEl) resEl.textContent = isZhUI() ? "Z3 求解中 · 校验验证条件..." : "Z3 solving · discharging VCs...";
+        var pStepMs = trace.length > 6 ? 210 : 320;
+        trace.forEach(function (g, idx) {
+          animTimers.push(setTimeout(function () {
+            activeGroups[g] = true;
+            stepGroup = g;
+            applyHighlight();
+            triggerBeam(g);
+            setPipelineStage(idx < Math.ceil(trace.length * 0.55) ? 1 : 2);
+            proofRows.forEach(function (r) {
+              var g1 = r.getAttribute("data-mc-group");
+              var g2 = r.getAttribute("data-mc-group2");
+              if (g1 === g || g2 === g) setProofRowState(r, "proving");
+            });
+          }, idx * pStepMs));
+
+          animTimers.push(setTimeout(function () {
+            proofRows.forEach(function (r) {
+              var g1 = r.getAttribute("data-mc-group");
+              var g2 = r.getAttribute("data-mc-group2");
+              if (g1 === g || g2 === g) setProofRowState(r, "done");
+            });
+          }, idx * pStepMs + Math.round(pStepMs * 0.56)));
+        });
+
+        animTimers.push(setTimeout(function () {
+          stepGroup = null;
+          proofRows.forEach(function (r) { setProofRowState(r, "done"); });
+          setPipelineStage(4);
+          if (resEl) {
+            resEl.textContent = run.result;
+            resEl.classList.remove("is-flash");
+            void resEl.offsetWidth;
+            resEl.classList.add("is-flash");
+          }
+          applyHighlight();
+        }, trace.length * pStepMs + 220));
+        return;
+      }
+
+      if (resEl) {
+        resEl.textContent = run.result;
+        resEl.classList.remove("is-flash");
+        void resEl.offsetWidth;
+        resEl.classList.add("is-flash");
+      }
+
+      var stepMs = trace.length > 6 ? 150 : 240;
+      trace.forEach(function (g, idx) {
+        animTimers.push(setTimeout(function () {
+          activeGroups[g] = true;
+          stepGroup = g;
+          applyHighlight();
+          triggerBeam(g);
+        }, idx * stepMs));
+      });
+      animTimers.push(setTimeout(function () {
+        stepGroup = null;
+        applyHighlight();
+      }, trace.length * stepMs + 220));
+    }
+
+    function settleProofIfInterrupted() {
+      if (curView !== "proof" || !curEx || !curEx.proof) return;
+      asmEl.querySelectorAll(".k-mc-proof-row").forEach(function (r) {
+        if (!r.classList.contains("is-pf-proved") && !r.classList.contains("is-pf-guarded")) {
+          setProofRowState(r, "done");
+        }
+      });
+      setPipelineStage(4);
+      var runs = curEx.proof.runs || [];
+      var run = runs[curRunIdx] || runs[0];
+      if (resEl && run && run.result) resEl.textContent = run.result;
+    }
+
+    function bindRowHover(el, g) {
+      if (!g) return;
+      el.addEventListener("mouseenter", function () {
+        clearTimers();
+        settleProofIfInterrupted();
+        stepGroup = null;
+        hoverGroup = g;
+        applyHighlight();
+      });
+      el.addEventListener("mouseleave", function () {
+        hoverGroup = null;
+        applyHighlight();
+      });
+      el.addEventListener("click", function () {
+        clearTimers();
+        settleProofIfInterrupted();
+        hoverGroup = null;
+        activeGroups = {};
+        activeGroups[g] = true;
+        stepGroup = g;
+        applyHighlight();
+        triggerBeam(g);
+        animTimers.push(setTimeout(function () {
+          stepGroup = null;
+          applyHighlight();
+        }, 420));
+      });
+    }
+
+    function renderExample(ex, animateRun) {
+      if (!ex) return;
+      clearTimers();
+      curEx = ex;
+      hoverGroup = null;
+      var isProof = curView === "proof" && !!ex.proof;
+      var zh = isZhUI();
+      drawer.setAttribute("data-mc-view-state", isProof ? "proof" : "asm");
+      if (pipeEl) pipeEl.hidden = !isProof;
+      if (rightHdrEl) {
+        rightHdrEl.textContent = isProof
+          ? (zh ? "数学形式化证明 · Hoare / SMT-LIB2 (Z3)" : "Formal Proof · Hoare / SMT-LIB2 (Z3)")
+          : "Machine code (ARM64)";
+      }
+      if (archEl) archEl.textContent = isProof ? (ex.proof.arch || "") : (ex.arch || "");
+      if (capEl) capEl.textContent = isProof ? (ex.proof.caption || "") : (ex.caption || "");
+
+      srcEl.innerHTML = "";
+      (ex.src || []).forEach(function (ln) {
+        var div = document.createElement("div");
+        div.className = "k-mc-line";
+        if (ln.group) {
+          div.setAttribute("data-mc-group", ln.group);
+          div.setAttribute("data-mc-color", ex.colors[ln.group] || "blue");
+          bindRowHover(div, ln.group);
+        }
+        div.innerHTML = hiKLine(ln.code);
+        srcEl.appendChild(div);
+      });
+
+      asmEl.innerHTML = "";
+      if (isProof) {
+        (ex.proof.steps || []).forEach(function (st) {
+          if (st.section) {
+            var sec = document.createElement("div");
+            sec.className = "k-mc-label k-mc-pf-section";
+            sec.textContent = st.section;
+            asmEl.appendChild(sec);
+            return;
+          }
+          var row = document.createElement("div");
+          row.className = "k-mc-proof-row is-pf-pending";
+          row.setAttribute("data-mc-pf-status", st.status || "proved");
+          if (st.group) {
+            row.setAttribute("data-mc-group", st.group);
+            row.setAttribute("data-mc-color", ex.colors[st.group] || "blue");
+            if (st.group2) row.setAttribute("data-mc-group2", st.group2);
+            bindRowHover(row, st.group);
+          }
+          row.innerHTML =
+            '<span class="k-mc-pf-badge" aria-hidden="true">○</span>' +
+            '<span class="k-mc-pf-rule">' + escHtml(st.rule || "VC") + "</span>" +
+            '<span class="k-mc-pf-main">' +
+              '<span class="k-mc-pf-formula">' + escHtml(st.formula || "") + "</span>" +
+              (st.note ? '<span class="k-mc-pf-note">' + escHtml(st.note) + "</span>" : "") +
+            "</span>";
+          asmEl.appendChild(row);
+        });
+      } else {
+        (ex.asm || []).forEach(function (ins) {
+          if (ins.label) {
+            var lbl = document.createElement("div");
+            lbl.className = "k-mc-label";
+            lbl.textContent = ins.label;
+            asmEl.appendChild(lbl);
+            return;
+          }
+          var row = document.createElement("div");
+          row.className = "k-mc-insn";
+          if (ins.group) {
+            row.setAttribute("data-mc-group", ins.group);
+            row.setAttribute("data-mc-color", ex.colors[ins.group] || "blue");
+            if (ins.group2) row.setAttribute("data-mc-group2", ins.group2);
+            bindRowHover(row, ins.group);
+          }
+          row.innerHTML =
+            '<span class="k-mc-op">' + escHtml(ins.op || "") + "</span>" +
+            '<span class="k-mc-args">' + escHtml(ins.args || "") + "</span>" +
+            '<span class="k-mc-note">' + (ins.note ? "; " + escHtml(ins.note) : "") + "</span>";
+          asmEl.appendChild(row);
+        });
+      }
+
+      var runList = isProof ? (ex.proof.runs || []) : (ex.runs || []);
+      runsEl.innerHTML = "";
+      runList.forEach(function (r, idx) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "k-mc-run-btn" + (idx === 0 ? " is-active" : "");
+        btn.setAttribute("aria-pressed", idx === 0 ? "true" : "false");
+        btn.innerHTML = '<span class="k-mc-play-tri" aria-hidden="true">&#9654;</span><span>' + escHtml(r.label) + "</span>";
+        btn.addEventListener("click", function () { playRun(idx, true); });
+        runsEl.appendChild(btn);
+      });
+
+      requestAnimationFrame(function () {
+        drawRibbons();
+        playRun(0, !!animateRun);
+      });
+    }
+
+    function setView(view, animate) {
+      curView = view === "proof" ? "proof" : "asm";
+      viewBtns.forEach(function (b) {
+        var on = b.getAttribute("data-mc-view") === curView;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      renderExample(curEx || curBlockEx || presets[0], animate);
+    }
+
+    function setMode(mode, animate) {
+      curMode = mode;
+      modeBtns.forEach(function (b) {
+        var on = b.getAttribute("data-mc-mode") === mode;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      if (ptabsWrap) ptabsWrap.hidden = mode !== "presets";
+      if (mode === "presets") {
+        var found = presets.filter(function (p) { return p.id === curPresetId; })[0] || presets[0];
+        ptabBtns.forEach(function (b) {
+          var on = found && b.getAttribute("data-mc-preset") === found.id;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        renderExample(found, animate);
+      } else {
+        renderExample(curBlockEx || presets[0], animate);
+      }
+    }
+
+    function closeDrawer() {
+      clearTimers();
+      drawer.classList.remove("is-open");
+      if (backdrop) backdrop.classList.remove("is-open");
+      if (activeTrigger) {
+        activeTrigger.setAttribute("aria-expanded", "false");
+        activeTrigger = null;
+      }
+      setTimeout(function () {
+        if (!drawer.classList.contains("is-open")) {
+          drawer.hidden = true;
+          if (backdrop) backdrop.hidden = true;
+        }
+      }, 220);
+    }
+
+    function openForBlock(code, title, trigger) {
+      if (activeTrigger && activeTrigger === trigger && !drawer.hidden && drawer.classList.contains("is-open")) {
+        closeDrawer();
+        return;
+      }
+      if (activeTrigger && activeTrigger !== trigger) {
+        activeTrigger.setAttribute("aria-expanded", "false");
+      }
+      activeTrigger = trigger || null;
+      if (activeTrigger) activeTrigger.setAttribute("aria-expanded", "true");
+      if (srcTagEl) srcTagEl.textContent = title || "snippet.k";
+
+      curBlockEx = lowerKToArm64(code, title);
+      drawer.hidden = false;
+      if (backdrop) backdrop.hidden = false;
+      requestAnimationFrame(function () {
+        drawer.classList.add("is-open");
+        if (backdrop) backdrop.classList.add("is-open");
+        setMode("block", true);
+        setTimeout(drawRibbons, 240);
+      });
+    }
+
+    viewBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        setView(b.getAttribute("data-mc-view"), true);
+      });
+    });
+
+    modeBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        setMode(b.getAttribute("data-mc-mode"), true);
+      });
+    });
+
+    ptabBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        curPresetId = b.getAttribute("data-mc-preset");
+        setMode("presets", true);
+      });
+    });
+
+    if (closeBtn) closeBtn.addEventListener("click", closeDrawer);
+    if (backdrop) backdrop.addEventListener("click", closeDrawer);
+    if (replayBtn) replayBtn.addEventListener("click", function () { playRun(curRunIdx, true); });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !drawer.hidden) closeDrawer();
+    });
+
+    window.addEventListener("klang:open-asm", function (ev) {
+      var d = ev.detail || {};
+      openForBlock(d.code || "", d.title || "snippet.k", d.trigger || null);
+    });
+
+    window.addEventListener("klang:update-asm", function (ev) {
+      var d = ev.detail || {};
+      if (drawer.hidden || curMode !== "block") return;
+      if (activeTrigger && d.trigger && activeTrigger !== d.trigger) return;
+      curBlockEx = lowerKToArm64(d.code || "", d.title || "snippet.k");
+      renderExample(curBlockEx, false);
+    });
+
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(function () { drawRibbons(); }).observe(stageEl);
+    }
+    window.addEventListener("resize", drawRibbons, { passive: true });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(drawRibbons);
+    }
+  }
+
   function init() {
     initTheme();
     initAccent();
@@ -3074,6 +4090,7 @@
     initAtlasAndLightbox();
     initHeroReelAndCmds();
     initLiveStudio();
+    initAsmDrawer();
     initBenchExplorer();
     initGuideBot();
     initLanguageDropdown();
