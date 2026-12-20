@@ -217,8 +217,14 @@ module.exports = grammar({
 
     field_declaration_list: $ => seq(
       '{',
-      commaSep(choice($.field_declaration, $.pad_declaration)),
+      commaSep(choice($.field_declaration, $.pad_declaration, $.invariant_declaration)),
       '}',
+    ),
+
+    invariant_declaration: $ => seq(
+      'invariant',
+      optional(seq(field('name', $.identifier), ':')),
+      field('condition', $._value_expression),
     ),
 
     field_declaration: $ => seq(
@@ -309,8 +315,18 @@ module.exports = grammar({
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('result', sep1($._type, ',')))),
+      repeat($.contract_clause),
       // An extern's C symbol goes where its body would.
       choice(field('body', $.block), seq(optional($._symbol), ';')),
+    ),
+
+    contract_clause: $ => choice(
+      seq(
+        choice('requires', 'ensures'),
+        optional(seq(field('name', $.identifier), ':')),
+        field('condition', $._value_expression),
+      ),
+      seq('decreases', field('measure', $._value_expression)),
     ),
 
     // `extern "lib" { ... }`: functions bound from a shared library, each
@@ -342,6 +358,9 @@ module.exports = grammar({
     function_modifier: $ => choice(
       'pure',
       'checkfree',
+      'abortfree',
+      'nowrap',
+      'may_abort',
       'simd',
       'inline',
       'recursive',
