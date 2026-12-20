@@ -27,9 +27,22 @@ fn init(uf: UnionFind&, n: i64) -> bool {
 fn len(uf: const UnionFind&) -> i64 { return uf.parent.len; }
 fn components(uf: const UnionFind&) -> i64 { return uf.comps; }
 
+fn uf_valid_elem(x: i32, n: i64) -> bool
+    ensures iff_valid: result == (0 <= x && x < n)
+{
+    return x >= 0 && x < n;
+}
+
+fn uf_merged_comps(comps: i64) -> i64
+    requires comps >= 2
+    ensures dec: result == comps - 1 && result >= 1
+{
+    return comps - 1;
+}
+
 // Find the representative root of `x` with path halving. Returns -1 if out of bounds.
 fn find(uf: UnionFind&, x: i32) -> i32 {
-    if x < 0 || x >= uf.parent.len { return -1; }
+    if !uf_valid_elem(x, uf.parent.len) { return -1; }
     var cur = x;
     while uf.parent[cur] != cur {
         let gp = uf.parent[uf.parent[cur]];
@@ -51,7 +64,7 @@ fn unite(uf: UnionFind&, a: i32, b: i32) -> bool {
     }
     uf.parent[rb] = ra;
     uf.sz[ra] += uf.sz[rb];
-    uf.comps -= 1;
+    uf.comps = uf_merged_comps(uf.comps);
     return true;
 }
 

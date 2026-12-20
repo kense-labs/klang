@@ -487,6 +487,8 @@ if(K_BUILD_LSP_TESTS)
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/claims_and_restrict.py" "$<TARGET_FILE:k>")
         add_test(NAME diff_backends_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/diff_backends.py" "$<TARGET_FILE:k>")
+        add_test(NAME stdlib_verify_gate_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/stdlib_verify_gate.py" "$<TARGET_FILE:k>")
         find_program(K_Z3_EXE NAMES z3 PATHS /opt/homebrew/bin /usr/local/bin)
         if(K_Z3_EXE)
             add_test(NAME formal_verification_test

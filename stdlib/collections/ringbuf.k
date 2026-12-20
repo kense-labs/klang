@@ -33,6 +33,24 @@ fn clear(r: RingBuf&) {
     r.count = 0;
 }
 
+// Overflow-free circular index advance in `[0, cap)` proved by `k verify --solver builtin`.
+fn ring_wrap_add(head: i64, delta: i64, cap: i64) -> i64
+    requires 0 <= head && head < cap && 0 <= delta && delta <= cap
+    ensures in_cap: 0 <= result && result < cap
+{
+    let rem = cap - head;
+    return if delta < rem { head + delta } else { delta - rem };
+}
+
+// Split a contiguous `n`-byte circular transfer starting at `pos` into two in-bounds chunks.
+fn ring_split_chunks(pos: i64, n: i64, cap: i64) -> i64, i64
+    requires 0 <= pos && pos < cap && 0 <= n && n <= cap
+    ensures split_ok: 0 <= result_0 && 0 <= result_1 && result_0 + result_1 == n && pos + result_0 <= cap && result_1 <= pos
+{
+    let first = if n < cap - pos { n } else { cap - pos };
+    return first, n - first;
+}
+
 // Append up to `free_space(r)` bytes from `src` without overwriting unread data.
 // Returns the number of bytes actually written.
 fn write(r: RingBuf&, src: const u8[:]) -> i64 {
@@ -40,10 +58,9 @@ fn write(r: RingBuf&, src: const u8[:]) -> i64 {
     let n = if src.len < avail { src.len } else { avail };
     if n == 0 { return 0; }
     let cap = r.data.len;
-    let tail = (r.head + r.count) % cap;
-    let first = if n < cap - tail { n } else { cap - tail };
+    let tail = ring_wrap_add(r.head, r.count, cap);
+    let first, second = ring_split_chunks(tail, n, cap);
     for i in first { r.data[tail + i] = src[i]; }
-    let second = n - first;
     for i in second { r.data[i] = src[first + i]; }
     r.count += n;
     return n;
@@ -65,7 +82,7 @@ fn write_overwrite(r: RingBuf&, src: const u8[:]) {
     let avail = cap - r.count;
     if slice.len > avail {
         let drop = slice.len - avail;
-        r.head = (r.head + drop) % cap;
+        r.head = ring_wrap_add(r.head, drop, cap);
         r.count -= drop;
     }
     let _ = write(r, slice);
@@ -76,9 +93,8 @@ fn peek(r: const RingBuf&, dst: u8[:]) -> i64 {
     let n = if dst.len < r.count { dst.len } else { r.count };
     if n == 0 { return 0; }
     let cap = r.data.len;
-    let first = if n < cap - r.head { n } else { cap - r.head };
+    let first, second = ring_split_chunks(r.head, n, cap);
     for i in first { dst[i] = r.data[r.head + i]; }
-    let second = n - first;
     for i in second { dst[first + i] = r.data[i]; }
     return n;
 }
@@ -87,7 +103,7 @@ fn peek(r: const RingBuf&, dst: u8[:]) -> i64 {
 fn skip(r: RingBuf&, n: i64) -> i64 {
     if n <= 0 || r.count == 0 { return 0; }
     let drop = if n < r.count { n } else { r.count };
-    r.head = (r.head + drop) % r.data.len;
+    r.head = ring_wrap_add(r.head, drop, r.data.len);
     r.count -= drop;
     return drop;
 }

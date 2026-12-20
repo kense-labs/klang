@@ -33,6 +33,10 @@ fn main() {
     assert(time::days_in_month(2100, 2) == 28);
     assert(time::days_in_month(2024, 2) == 29);
     assert(time::days_in_month(2023, 2) == 28);
+    assert(time::days_in_month(2024, 0) == 0);
+    assert(time::days_in_month(2024, 13) == 0);
+    assert(time::days_in_month(2024, 4) == 30);
+    assert(time::days_in_month(2024, 1) == 31);
 
     // Epoch & weekday checks (1970-01-01 was Thursday = 4).
     let ep = time::unix_to_utc(0);

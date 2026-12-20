@@ -6,7 +6,9 @@ import std;
 
 // Negative offsets/sizes wrap above every valid slice length. Check the
 // offset before subtracting, so even extreme inputs cannot wrap the range.
-fn range_ok(data: const u8[:], at: i64, size: i64) -> bool {
+fn range_ok(data: const u8[:], at: i64, size: i64) -> bool
+    ensures bounds_iff: result == (0 <= at && 0 <= size && at <= data.len && size <= data.len - at)
+{
     let start = at as! u64;
     start <= data.len as u64 && (size as! u64) <= data.len as u64 - start
 }
@@ -30,11 +32,15 @@ pure extern fn f64_of_bits(bits: u64) -> f64 = "k_f64_from_bits";
 pure extern fn bits_of_f32(v: f32) -> u32 = "k_f32_to_bits";
 pure extern fn bits_of_f64(v: f64) -> u64 = "k_f64_to_bits";
 
-fn read_u8(data: const u8[:], at: i64) -> u8, bool {
+fn read_u8(data: const u8[:], at: i64) -> u8, bool
+    ensures ok_iff: result_1 == (0 <= at && at < data.len) && ((!result_1) || result_0 == data[at])
+{
     if !range_ok(data, at, 1) { return 0, false; }
     return data[at], true;
 }
-fn read_i8(data: const u8[:], at: i64) -> i8, bool {
+fn read_i8(data: const u8[:], at: i64) -> i8, bool
+    ensures ok_iff: result_1 == (0 <= at && at < data.len)
+{
     let value, ok = read_u8(data, at);
     return value as! i8, ok;
 }

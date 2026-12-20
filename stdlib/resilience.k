@@ -30,14 +30,18 @@ fn cb_init(cb: CircuitBreaker&, fail_threshold: i64 = 5, open_cooldown_ms: i64 =
     cb_reset(cb);
 }
 
-fn cb_reset(cb: CircuitBreaker&) {
+fn cb_reset(cb: CircuitBreaker&)
+    ensures closed: cb.state == 0 && cb.consecutive_fails == 0 && cb.half_open_in_flight == 0 && cb.open_until_ns == 0
+{
     cb.state = CB_CLOSED;
     cb.consecutive_fails = 0;
     cb.half_open_in_flight = 0;
     cb.open_until_ns = 0;
 }
 
-fn cb_state_at(cb: CircuitBreaker&, now_ns: i64) -> i32 {
+fn cb_state_at(cb: CircuitBreaker&, now_ns: i64) -> i32
+    ensures state_ok: (cb.state == 1 && now_ns >= cb.open_until_ns && result == 2) || ((cb.state != 1 || now_ns < cb.open_until_ns) && result == cb.state)
+{
     if cb.state == CB_OPEN && now_ns >= cb.open_until_ns {
         return CB_HALF_OPEN;
     }
@@ -124,27 +128,38 @@ struct RetryBudget {
     max_tokens: i64 = 100,
     deposit:    i64 = 1,
     withdraw:   i64 = 5,
+    invariant valid_budget: tokens >= 0 && max_tokens >= 1 && deposit >= 1 && withdraw >= 1 && tokens <= max_tokens,
 }
 
-fn budget_init(b: RetryBudget&, max_tokens: i64 = 100, deposit: i64 = 1, withdraw: i64 = 5) {
+fn budget_init(b: RetryBudget&, max_tokens: i64 = 100, deposit: i64 = 1, withdraw: i64 = 5)
+    ensures pos_init: b.max_tokens >= 1 && b.deposit >= 1 && b.withdraw >= 1 && b.tokens == b.max_tokens
+{
     b.max_tokens = if max_tokens < 1 { 1 } else { max_tokens };
     b.deposit = if deposit < 1 { 1 } else { deposit };
     b.withdraw = if withdraw < 1 { 1 } else { withdraw };
     b.tokens = b.max_tokens;
 }
 
-fn budget_deposit(b: RetryBudget&) {
+fn budget_deposit(b: RetryBudget&)
+    ensures bounded: b.tokens >= old(b.tokens) && b.tokens <= b.max_tokens
+{
     let rem = b.max_tokens - b.tokens;
     b.tokens += if b.deposit > rem { rem } else { b.deposit };
 }
 
-fn budget_try_retry(b: RetryBudget&) -> bool {
+fn budget_try_retry(b: RetryBudget&) -> bool
+    ensures spent: (old(b.tokens) < old(b.withdraw) && !result && b.tokens == old(b.tokens)) || (old(b.tokens) >= old(b.withdraw) && result && b.tokens == old(b.tokens) - old(b.withdraw))
+{
     if b.tokens < b.withdraw { return false; }
     b.tokens -= b.withdraw;
     return true;
 }
 
-fn budget_tokens(b: RetryBudget&) -> i64 { return b.tokens; }
+fn budget_tokens(b: RetryBudget&) -> i64
+    ensures exact: result == b.tokens
+{
+    return b.tokens;
+}
 
 // Fluent UFCS API on `CircuitBreaker&` and `RetryBudget&`
 fn configure(cb: CircuitBreaker&, fail_threshold: i64 = 5, open_cooldown_ms: i64 = 5000,

@@ -36,13 +36,19 @@ fn mul_checked(a: i64, b: i64) -> i64, bool {
     return if neg { -mag } else { mag }, true;
 }
 
-fn add_checked(a: i64, b: i64) -> i64, bool {
+fn add_checked(a: i64, b: i64) -> i64, bool
+    ensures exact: (!result_1) || (result_0 == a + b)
+{
     if b > 0 && a > MAX_I64 - b { return 0, false; }
     if b < 0 && a < (-MAX_I64) - b { return 0, false; }
     return a + b, true;
 }
 
-fn from_i64(v: i64) -> Rat { return Rat { num: v, den: 1 }; }
+fn from_i64(v: i64) -> Rat
+    ensures unit_den: result.num == v && result.den == 1
+{
+    return Rat { num: v, den: 1 };
+}
 
 // Construct a reduced canonical rational `num / den`. Rejects `den == 0` and MIN_I64 overflow.
 fn make(num: i64, den: i64) -> Rat, bool {
@@ -81,7 +87,11 @@ fn cmp(a: Rat, b: Rat) -> i32 {
     return if a.num < 0 { -c } else { c };
 }
 
-fn eq(a: Rat, b: Rat) -> bool { return a.num == b.num && a.den == b.den; }
+fn eq(a: Rat, b: Rat) -> bool
+    ensures iff_eq: result == (a.num == b.num && a.den == b.den)
+{
+    return a.num == b.num && a.den == b.den;
+}
 
 fn add(a: Rat, b: Rat) -> Rat, bool {
     let g = gcd_u64(abs_u64(a.den), abs_u64(b.den)) as! i64;

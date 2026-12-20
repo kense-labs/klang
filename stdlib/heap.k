@@ -4,12 +4,34 @@ namespace heap;
 
 import std;
 
+// Overflow-free binary heap parent/left-child index helpers proved by `k verify --solver builtin`.
+fn heap_parent(idx: i64) -> i64
+    requires idx > 0
+    ensures parent_lt: 0 <= result && result < idx && result == (idx - 1) / 2
+{
+    return (idx - 1) / 2;
+}
+
+fn heap_left(idx: i64) -> i64
+    requires 0 <= idx && idx <= 4611686018427387902
+    ensures left_gt: result > idx && result == idx * 2 + 1
+{
+    return idx * 2 + 1;
+}
+
+fn entry_before_keys(p1: i64, s1: i64, p2: i64, s2: i64) -> bool
+    ensures lex_order: result == (p1 < p2 || (p1 == p2 && s1 < s2))
+{
+    if p1 != p2 { return p1 < p2; }
+    return s1 < s2;
+}
+
 // ---- Generic slice/array binary min-heap primitives (trailing-block `<Less>`) ----
 
 fn sift_up<T, Less>(arr: T[:], start: i64) {
     var idx = start;
     while idx > 0 {
-        let parent = (idx - 1) / 2;
+        let parent = heap_parent(idx);
         if !Less(arr[idx], arr[parent]) { break; }
         let tmp = arr[idx];
         arr[idx] = arr[parent];
@@ -21,7 +43,7 @@ fn sift_up<T, Less>(arr: T[:], start: i64) {
 fn sift_down<T, Less>(arr: T[:], start: i64, n: i64) {
     var idx = start;
     while true {
-        let left = idx * 2 + 1;
+        let left = heap_left(idx);
         if left >= n { break; }
         var best = left;
         let right = left + 1;
@@ -79,8 +101,7 @@ struct PriorityQueue<T> {
 }
 
 fn entry_before<T>(a: Entry<T>, b: Entry<T>) -> bool {
-    if a.priority != b.priority { return a.priority < b.priority; }
-    return a.seq < b.seq;
+    return entry_before_keys(a.priority, a.seq, b.priority, b.seq);
 }
 
 fn pq_push<T>(pq: PriorityQueue<T>&, priority: i64, value: T) {
@@ -89,7 +110,7 @@ fn pq_push<T>(pq: PriorityQueue<T>&, priority: i64, value: T) {
     pq.items.push(e);
     var idx = pq.items.len - 1;
     while idx > 0 {
-        let parent = (idx - 1) / 2;
+        let parent = heap_parent(idx);
         if !entry_before<T>(pq.items[idx], pq.items[parent]) { break; }
         let tmp = pq.items[idx];
         pq.items[idx] = pq.items[parent];
@@ -112,7 +133,7 @@ fn pq_pop<T>(pq: PriorityQueue<T>&) -> Entry<T> {
         var idx: i64 = 0;
         let n = pq.items.len;
         while true {
-            let left = idx * 2 + 1;
+            let left = heap_left(idx);
             if left >= n { break; }
             var best = left;
             let right = left + 1;

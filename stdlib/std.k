@@ -556,12 +556,20 @@ fn last<T>(xs: T[:]) -> T& {
     xs[xs.len - 1]
 }
 
+// Overflow-free midpoint in `[lo, hi)` proved by `k verify --solver builtin`.
+fn midpoint_i64(lo: i64, hi: i64) -> i64
+    requires 0 <= lo && lo < hi
+    ensures in_half_open: lo <= result && result < hi && result == lo + (hi - lo) / 2
+{
+    return lo + (hi - lo) / 2;
+}
+
 // The first i with !F(xs[i]), where F holds on a prefix of xs.
 fn lower_bound<T, F>(xs: T[:]) -> i64 {
     var lo = 0;
     var hi = xs.len;
     while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+        let mid = midpoint_i64(lo, hi);
         if F(xs[mid]) { lo = mid + 1; } else { hi = mid; }
     }
     return lo;
@@ -576,7 +584,7 @@ fn binary_search<T, F>(xs: T[:], v: T) -> i64, bool {
     var lo = 0;
     var hi = xs.len;
     while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+        let mid = midpoint_i64(lo, hi);
         if F(xs[mid], v) { lo = mid + 1; } else { hi = mid; }
     }
     return lo, lo < xs.len && !F(v, xs[lo]);

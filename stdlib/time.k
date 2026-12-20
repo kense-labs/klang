@@ -20,16 +20,22 @@ struct UtcDateTime {
     nano:    i32 = 0,
 }
 
-fn is_leap_year(year: i32) -> bool {
+fn is_leap_year(year: i32) -> bool
+    ensures gregorian: result == (((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0))
+{
     let y: i64 = year;
     return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
 }
 
-fn days_in_month(year: i32, month: u8) -> u8 {
+fn days_in_month(year: i32, month: u8) -> u8
+    ensures valid_range: result == 0 || (28 <= result && result <= 31)
+    ensures zero_iff_invalid: (result == 0) == (month < 1 || month > 12)
+{
+    if month < 1 { return 0; }
+    if month > 12 { return 0; }
     if month == 2 { return if is_leap_year(year) { 29 } else { 28 }; }
     if month == 4 || month == 6 || month == 9 || month == 11 { return 30; }
-    if month >= 1 && month <= 12 { return 31; }
-    return 0;
+    return 31;
 }
 
 // Current wall-clock Unix timestamp in whole seconds.

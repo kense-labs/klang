@@ -21,10 +21,24 @@ fn len(f: const Fenwick&) -> i64 {
     return if f.tree.len > 0 { f.tree.len - 1 } else { 0 };
 }
 
+fn fenwick_valid_idx(idx: i64, n: i64) -> bool
+    ensures iff_valid: result == (0 <= idx && idx < n)
+{
+    return idx >= 0 && idx < n;
+}
+
+fn fenwick_clamp_count(count: i64, n: i64) -> i64
+    requires 0 <= n
+    ensures clamped: 0 <= result && result <= n && ((count <= 0 && result == 0) || (0 < count && count <= n && result == count) || (count > n && result == n))
+{
+    if count <= 0 { return 0; }
+    return if count > n { n } else { count };
+}
+
 // Add `delta` to 0-based index `idx` in O(log n). Returns false if out of bounds.
 fn add(f: Fenwick&, idx: i64, delta: i64) -> bool {
     let n = len(f);
-    if idx < 0 || idx >= n { return false; }
+    if !fenwick_valid_idx(idx, n) { return false; }
     var i = idx + 1;
     while i <= n {
         f.tree[i] += delta;
@@ -36,8 +50,8 @@ fn add(f: Fenwick&, idx: i64, delta: i64) -> bool {
 // Sum of elements in `[0 .. count)` in O(log n), clamped to `[0, len(f)]`.
 fn prefix_sum(f: const Fenwick&, count: i64) -> i64 {
     let n = len(f);
-    if count <= 0 || n == 0 { return 0; }
-    var i = if count > n { n } else { count };
+    var i = fenwick_clamp_count(count, n);
+    if i == 0 { return 0; }
     var sum: i64 = 0;
     while i > 0 {
         sum += f.tree[i];

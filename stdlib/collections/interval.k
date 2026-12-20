@@ -18,10 +18,28 @@ root struct IntervalSet {
 fn count(s: const IntervalSet&) -> i64 { return s.items.len; }
 fn clear(s: IntervalSet&) { s.items.resize(0); }
 
+fn interval_valid(start: i64, end: i64) -> bool
+    ensures iff_valid: result == (start < end)
+{
+    return start < end;
+}
+
+fn interval_contains(iv: Interval, point: i64) -> bool
+    ensures iff_in: result == (iv.start <= point && point < iv.end)
+{
+    return iv.start <= point && point < iv.end;
+}
+
+fn interval_disjoint(a: Interval, b: Interval) -> bool
+    ensures iff_disj: result == (a.end <= b.start || b.end <= a.start)
+{
+    return a.end <= b.start || b.end <= a.start;
+}
+
 // Insert half-open interval `[start, end)`, merging any overlapping or adjacent intervals.
 // Returns false if `start >= end`.
 fn add(s: IntervalSet&, start: i64, end: i64) -> bool {
-    if start >= end { return false; }
+    if !interval_valid(start, end) { return false; }
     var ns = start;
     var ne = end;
     var out: Interval[>..] = [];
@@ -50,11 +68,12 @@ fn add(s: IntervalSet&, start: i64, end: i64) -> bool {
 // Subtract half-open interval `[start, end)`, trimming or splitting existing intervals.
 // Returns false if `start >= end`.
 fn remove(s: IntervalSet&, start: i64, end: i64) -> bool {
-    if start >= end { return false; }
+    if !interval_valid(start, end) { return false; }
+    let cut = Interval { start: start, end: end };
     var out: Interval[>..] = [];
     for i in s.items.len {
         let cur = s.items[i];
-        if cur.end <= start || cur.start >= end {
+        if interval_disjoint(cur, cut) {
             out.push(cur);
         } else {
             if cur.start < start {
@@ -77,12 +96,12 @@ fn contains(s: const IntervalSet&, point: i64) -> bool {
     while lo < hi {
         let mid = lo + ((hi - lo) >> 1);
         let cur = s.items[mid];
-        if point < cur.start {
-            hi = mid;
-        } else if point >= cur.end {
-            lo = mid + 1;
-        } else {
+        if interval_contains(cur, point) {
             return true;
+        } else if point < cur.start {
+            hi = mid;
+        } else {
+            lo = mid + 1;
         }
     }
     return false;
