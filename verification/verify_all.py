@@ -87,6 +87,14 @@ def run_z3() -> None:
         ("MUTANT_CHECK_SKIP_ALIAS_DISTINCT_GATE", "sat"),
         ("THEOREM_24_PURE_FN_SAFETY_OBLIGATION_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_PURE_FN_DROP_SAFETY_OK", "sat"),
+        ("THEOREM_25_NULLABLE_REF_NULL_SAFETY_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_NULLABLE_DROP_DEREF_GUARD", "sat"),
+        ("THEOREM_26_MULTIRET_AND_WRAP_CAST_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_WRAP_CAST_IDENTITY", "sat"),
+        ("THEOREM_27_SUBSLICE_DISJOINT_AND_HOUDINI_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_OVERLAPPING_SUBSLICE", "sat"),
+        ("THEOREM_28_FINITE_FLOAT_AND_CERT_BINDING_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_FLOAT_DROP_DIVZERO", "sat"),
     ]
     idx = 0
     for name, want in expected:
@@ -172,13 +180,34 @@ def main() -> None:
         "    NoStaleCacheHit\n"
         "    NoSilentFFIBypass\n"
         "    AbortFreeImpliesNoKept\n"
-        "    ReportingNeverHitsCache\n",
+        "    ReportingNeverHitsCache\n"
+        "    CertBindsAllSpecs\n",
         encoding="utf-8",
     )
     try:
         run_tlc(tla_jar, mut_cfg, expect_pass=False, label="mutant_drop_strictness_from_cache_key")
     finally:
         mut_cfg.unlink(missing_ok=True)
+
+    # Planted mutant 2: issue proof certificate without checking specs -> must violate CertBindsAllSpecs!
+    mut_cfg2 = VERIF / "_mutant_cert_tmp.cfg"
+    mut_cfg2.write_text(
+        "SPECIFICATION Spec\n"
+        "CONSTANTS\n"
+        "    MaxVer = 1\n"
+        '    CacheKeyMode = "mutant_cert_skip_check"\n'
+        "INVARIANTS\n"
+        "    NoStaleCacheHit\n"
+        "    NoSilentFFIBypass\n"
+        "    AbortFreeImpliesNoKept\n"
+        "    ReportingNeverHitsCache\n"
+        "    CertBindsAllSpecs\n",
+        encoding="utf-8",
+    )
+    try:
+        run_tlc(tla_jar, mut_cfg2, expect_pass=False, label="mutant_issue_cert_without_spec_check")
+    finally:
+        mut_cfg2.unlink(missing_ok=True)
 
     print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
 

@@ -2292,10 +2292,10 @@ fn main() {
 
         v13_optref_neg = tdp / "v13_optref_neg.k"
         v13_optref_neg.write_text(
-            "fn opt_ref(x: i64&?) -> i64\n"
+            "fn opt_ref_unsup(x: u8[>..]&?) -> i64\n"
             "    ensures ok: result >= 0\n"
             "{ if x != null { return 1; } return 0; }\n"
-            "fn main() { var a: i64 = 1; print(opt_ref(a)); }\n",
+            "fn main() { var a: u8[>..] = []; print(opt_ref_unsup(a)); }\n",
             encoding="utf-8",
         )
         for slv in v13_solvers:
@@ -2304,6 +2304,440 @@ fn main() {
             assert j_v["summary"]["smt_verified"] == 0, (slv, j_v)
 
         print("  [E2E PASS] V13 deep soundness & expressiveness closure (S-019 mutable aliasing distinct gate + call-site distinct, S-020 pure fn spec_ok safety, S-021 optional ref fail-closed + /= %=, local fixed-size arrays) verified")
+
+    # ------------------------------------------------------------------
+    # 18. V14 Formal Verification: Nullable `T&?` (S-022), Multi-Return
+    #     Contracts `result_0`..`result_7` (S-023), & Wrapping `as!` Cast
+    # ------------------------------------------------------------------
+    print("[18/18] V14 formal verification: T&? null safety, multi-return contracts, and wrapping as!...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v14_") as td:
+        tdp = Path(td)
+        env_v14 = os.environ.copy()
+        v14_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V14.1 (S-022): Nullable `T&?` flow-sensitive null-safety (`!= null`, truthy `if p`, `??`)
+        v14_opt = tdp / "v14_opt.k"
+        v14_opt.write_text(
+            "struct Pair { a: i64, b: i64 }\n"
+            "fn read_opt(p: const i64&?, d: i64) -> i64\n"
+            "    requires d >= 0 && (p == null || (p >= 0 && p <= 1000))\n"
+            "    ensures nonneg: result >= 0\n"
+            "    ensures exact: (p != null && result == p) || (p == null && result == d)\n"
+            "{ return p ?? d; }\n"
+            "fn inc_opt(p: const i64&?) -> i64\n"
+            "    requires p == null || (p >= 0 && p <= 100)\n"
+            "    ensures ok: result >= -1\n"
+            "{\n"
+            "    if p != null { return p + 1; }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn pair_sum_opt(p: const Pair&?) -> i64\n"
+            "    requires p == null || (p.a >= 0 && p.a <= 100 && p.b >= 0 && p.b <= 100)\n"
+            "    ensures ok: result >= 0\n"
+            "{\n"
+            "    if p { return p.a + p.b; }\n"
+            "    return 0;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let x: i64 = 41;\n"
+            "    let pr = Pair { a: 3, b: 4 };\n"
+            "    print(read_opt(x, 7), \" \", read_opt(null, 7), \" \", inc_opt(x), \" \", pair_sum_opt(pr));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v14_opt_run = run([str(exe), "run", str(v14_opt)])
+        assert r_v14_opt_run.returncode == 0 and r_v14_opt_run.stdout.decode().strip() == "41 7 42 7", (r_v14_opt_run.stdout, r_v14_opt_run.stderr)
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
+
+        # V14.1 negative: buggy contract on `T&?` caught with counterexample
+        v14_opt_neg = tdp / "v14_opt_neg.k"
+        v14_opt_neg.write_text(
+            "fn bad_opt(p: const i64&?) -> i64\n"
+            "    ensures wrong: result > 0\n"
+            "{ return p ?? 0; }\n"
+            "fn main() { print(bad_opt(null)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt_neg)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V14.2 (S-023): Multi-return contracts (`result_0`, `result_1`) + modular caller destructuring
+        v14_mret = tdp / "v14_mret.k"
+        v14_mret.write_text(
+            "fn checked_div(a: i64, b: i64) -> i64, bool\n"
+            "    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000\n"
+            "    ensures ok_div: (!result_1 && b == 0 && result_0 == 0) || (result_1 && b > 0 && result_0 == a / b && result_0 >= 0)\n"
+            "{\n"
+            "    if b == 0 { return 0, false; }\n"
+            "    return a / b, true;\n"
+            "}\n"
+            "fn div_or_zero(a: i64, b: i64) -> i64\n"
+            "    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000\n"
+            "    ensures nonneg: result >= 0\n"
+            "{\n"
+            "    let q, ok = checked_div(a, b);\n"
+            "    if ok { return q; }\n"
+            "    return 0;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let q1, ok1 = checked_div(42, 6);\n"
+            "    let q2, ok2 = checked_div(42, 0);\n"
+            "    print(q1, \" \", ok1, \" \", q2, \" \", ok2, \" \", div_or_zero(15, 3));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v14_mr_run = run([str(exe), "run", str(v14_mret)])
+        assert r_v14_mr_run.returncode == 0 and r_v14_mr_run.stdout.decode().strip() == "7 true 0 false 5", (r_v14_mr_run.stdout, r_v14_mr_run.stderr)
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        # V14.2 negative: wrong multi-return contract caught
+        v14_mret_neg = tdp / "v14_mret_neg.k"
+        v14_mret_neg.write_text(
+            "fn bad_mret(a: i64, b: i64) -> i64, bool\n"
+            "    requires 0 <= a && a <= 100 && 0 <= b && b <= 100\n"
+            "    ensures always_ok: result_1\n"
+            "{\n"
+            "    if b == 0 { return 0, false; }\n"
+            "    return a / b, true;\n"
+            "}\n"
+            "fn main() { let q, ok = bad_mret(10, 2); print(q, ok); }\n",
+            encoding="utf-8",
+        )
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret_neg)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V14.3: Wrapping / bit-reinterpret cast `as!` (`binary::range_ok` exact bit-twiddling proof + u8 wrap)
+        v14_wrap = tdp / "v14_wrap.k"
+        v14_wrap.write_text(
+            "fn range_ok(off: i64, need: i64, total: i64) -> bool\n"
+            "    requires total >= 0\n"
+            "    ensures exact: result == (off >= 0 && need >= 0 && off <= total && need <= total - off)\n"
+            "{\n"
+            "    let uoff = off as! u64;\n"
+            "    let utot = total as! u64;\n"
+            "    if uoff > utot { return false; }\n"
+            "    return (need as! u64) <= utot - uoff;\n"
+            "}\n"
+            "fn low_byte(x: u64) -> u8\n"
+            "    requires x <= 1000\n"
+            "    ensures exact: result == x % 256\n"
+            "{ return x as! u8; }\n"
+            "fn main() {\n"
+            "    print(range_ok(2, 3, 5), \" \", range_ok(-1, 0, 5), \" \", range_ok(4, 2, 5), \" \", low_byte(257) as i64);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v14_w_run = run([str(exe), "run", str(v14_wrap)])
+        assert r_v14_w_run.returncode == 0 and r_v14_w_run.stdout.decode().strip() == "true false false 1", (r_v14_w_run.stdout, r_v14_w_run.stderr)
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_wrap)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        print("  [E2E PASS] V14 formal verification (S-022 T&? null safety, S-023 multi-return contracts + destructuring, as! wrapping casts) verified")
+
+    # ------------------------------------------------------------------
+    # 19. V15 Formal Verification: Nested Scalar Structs, Sub-Slices
+    #     `xs[lo..hi]` + Disjoint `distinct`, & Zero-TCB Houdini (S-024)
+    # ------------------------------------------------------------------
+    print("[19/19] V15 formal verification: nested structs, sub-slices xs[lo..hi], and Zero-TCB Houdini...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v15_") as td:
+        tdp = Path(td)
+        env_v15 = os.environ.copy()
+        v15_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V15.1: Nested scalar structs + nested struct invariants + chained field mutation
+        v15_nested = tdp / "v15_nested.k"
+        v15_nested.write_text(
+            "struct Point {\n"
+            "    x: i64,\n"
+            "    y: i64,\n"
+            "    invariant nonneg: 0 <= x && x <= 1000 && 0 <= y && y <= 1000,\n"
+            "}\n"
+            "struct Rect {\n"
+            "    origin: Point,\n"
+            "    w: i64,\n"
+            "    h: i64,\n"
+            "    invariant dim: 1 <= w && w <= 1000 && 1 <= h && h <= 1000,\n"
+            "}\n"
+            "struct Vec2 { x: i64, y: i64 }\n"
+            "struct Body { pos: Vec2, mass: i64 }\n"
+            "fn rect_right(r: Rect) -> i64\n"
+            "    ensures ok: result >= 1 && result == r.origin.x + r.w\n"
+            "{ return r.origin.x + r.w; }\n"
+            "fn shift_rect(r: Rect&, dx: i64)\n"
+            "    requires 0 <= dx && dx <= 500 && r.origin.x + dx <= 1000\n"
+            "    ensures moved: r.origin.x == old(r.origin.x) + dx\n"
+            "{ r = Rect { origin: Point { x: r.origin.x + dx, y: r.origin.y }, w: r.w, h: r.h }; }\n"
+            "fn move_body(b: Body&, dx: i64)\n"
+            "    requires 0 <= b.pos.x && b.pos.x <= 1000 && 0 <= dx && dx <= 500\n"
+            "    ensures moved: b.pos.x == old(b.pos.x) + dx\n"
+            "{ b.pos.x += dx; }\n"
+            "fn make_rect(x: i64, y: i64, w: i64, h: i64) -> Rect\n"
+            "    requires 0 <= x && x <= 1000 && 0 <= y && y <= 1000 && 1 <= w && w <= 1000 && 1 <= h && h <= 1000\n"
+            "    ensures ok: result.origin.x == x && result.w == w\n"
+            "{ return Rect { origin: Point { x: x, y: y }, w: w, h: h }; }\n"
+            "fn main() {\n"
+            "    var r = make_rect(10, 20, 30, 40);\n"
+            "    shift_rect(r, 5);\n"
+            "    var b = Body { pos: Vec2 { x: 2, y: 3 }, mass: 10 };\n"
+            "    move_body(b, 7);\n"
+            "    print(r.origin.x, \" \", rect_right(r), \" \", b.pos.x);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v15_n_run = run([str(exe), "run", str(v15_nested)])
+        assert r_v15_n_run.returncode == 0 and r_v15_n_run.stdout.decode().strip() == "15 45 9", (r_v15_n_run.stdout, r_v15_n_run.stderr)
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
+
+        # V15.1 negative: violating inner nested struct invariant on construction fails closed
+        v15_nested_neg = tdp / "v15_nested_neg.k"
+        v15_nested_neg.write_text(
+            "struct Point { x: i64, invariant nonneg: x >= 0, }\n"
+            "struct Box { p: Point, }\n"
+            "fn bad_shift(b: Box) -> Box\n"
+            "    ensures ok: result.p.x == b.p.x - 1\n"
+            "{ return Box { p: Point { x: b.p.x - 1 } }; }\n"
+            "fn main() { let b = Box { p: Point { x: 1 } }; let b2 = bad_shift(b); print(b2.p.x); }\n",
+            encoding="utf-8",
+        )
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested_neg)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V15.2: Sub-slices `xs[lo..hi]` + offset-shifted indexing + disjoint sub-slice `distinct`
+        v15_sub = tdp / "v15_sub.k"
+        v15_sub.write_text(
+            "fn read_mid(xs: const i64[:], lo: i64, hi: i64) -> i64\n"
+            "    requires 0 <= lo && lo < hi && hi <= xs.len\n"
+            "    ensures same: result == xs[lo]\n"
+            "{\n"
+            "    let sub = xs[lo..hi];\n"
+            "    return sub[0];\n"
+            "}\n"
+            "fn write_two(a: i64[:], b: i64[:])\n"
+            "    requires distinct(a, b) && a.len > 0 && b.len > 0\n"
+            "    ensures ok: a[0] == 11 && b[0] == 22\n"
+            "{\n"
+            "    a[0] = 11;\n"
+            "    b[0] = 22;\n"
+            "}\n"
+            "fn split_write(xs: i64[:], mid: i64)\n"
+            "    requires 1 <= mid && mid < xs.len\n"
+            "    ensures ok: xs[0] == 11 && xs[mid] == 22\n"
+            "{\n"
+            "    write_two(xs[0..mid], xs[mid..xs.len]);\n"
+            "}\n"
+            "fn main() {\n"
+            "    var arr: i64[4] = [1, 2, 3, 4];\n"
+            "    let m = read_mid(arr[..], 1, 3);\n"
+            "    split_write(arr[..], 2);\n"
+            "    print(m, \" \", arr[0], \" \", arr[2]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v15_s_run = run([str(exe), "run", str(v15_sub)])
+        assert r_v15_s_run.returncode == 0 and r_v15_s_run.stdout.decode().strip() == "2 11 22", (r_v15_s_run.stdout, r_v15_s_run.stderr)
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
+
+        # V15.2 negative: overlapping sub-slices rejected by `distinct`
+        v15_sub_neg = tdp / "v15_sub_neg.k"
+        v15_sub_neg.write_text(
+            "fn write_two(a: i64[:], b: i64[:])\n"
+            "    requires distinct(a, b) && a.len > 0 && b.len > 0\n"
+            "    ensures ok: a[0] == 1 && b[0] == 2\n"
+            "{ a[0] = 1; b[0] = 2; }\n"
+            "fn bad_split(xs: i64[:], mid: i64)\n"
+            "    requires 1 <= mid && mid + 1 < xs.len\n"
+            "    ensures ok: xs[0] == 1\n"
+            "{ write_two(xs[0..mid + 1], xs[mid..xs.len]); }\n"
+            "fn main() { var a: i64[4] = [0; 4]; bad_split(a[..], 1); }\n",
+            encoding="utf-8",
+        )
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub_neg)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] >= 1, (slv, j_v)
+
+        # V15.3 (S-024): Zero-TCB Template Houdini automatic loop invariant synthesis (ZERO manual `invariant`!)
+        v15_houdini = tdp / "v15_houdini.k"
+        v15_houdini.write_text(
+            "fn count_pos(xs: const i64[:]) -> i64\n"
+            "    requires xs.len <= 1000\n"
+            "    ensures bounded: 0 <= result && result <= xs.len\n"
+            "{\n"
+            "    var cnt: i64 = 0;\n"
+            "    for i in 0..xs.len {\n"
+            "        if xs[i] > 0 { cnt += 1; }\n"
+            "    }\n"
+            "    return cnt;\n"
+            "}\n"
+            "fn auto_fill(xs: i64[:], v: i64)\n"
+            "    requires xs.len <= 1000\n"
+            "    ensures filled: forall(k in 0..xs.len) xs[k] == v\n"
+            "{\n"
+            "    for i in 0..xs.len {\n"
+            "        xs[i] = v;\n"
+            "    }\n"
+            "}\n"
+            "fn main() {\n"
+            "    var a: i64[3] = [-1, 5, 7];\n"
+            "    let c = count_pos(a[..]);\n"
+            "    auto_fill(a[..], 9);\n"
+            "    print(c, \" \", a[0], \" \", a[2]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v15_h_run = run([str(exe), "run", str(v15_houdini)])
+        assert r_v15_h_run.returncode == 0 and r_v15_h_run.stdout.decode().strip() == "2 9 9", (r_v15_h_run.stdout, r_v15_h_run.stderr)
+        r_v15_h = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v15_houdini)], capture_output=True, text=True, env=env_v15)
+        j_v15_h = json.loads(r_v15_h.stdout)
+        assert r_v15_h.returncode == 0 and j_v15_h["ok"] is True and j_v15_h["summary"]["smt_verified"] == 2, j_v15_h
+
+        print("  [E2E PASS] V15 formal verification (nested structs + invariants, sub-slices xs[lo..hi] + distinct, Zero-TCB Houdini S-024) verified")
+
+    print("[20/20] V16 formal verification: finite-float (S-025), --sarif, --proof-cert, and --dir...")
+    import hashlib
+    with tempfile.TemporaryDirectory(prefix="k_diff_v16_") as td:
+        tdp = Path(td)
+        env_v16 = dict(os.environ)
+        env_v16["K_HOME"] = str(tdp / "khome")
+        has_z3_v16 = shutil.which("z3") is not None
+
+        # V16.1 (S-025): Finite-float contracts (`Real` on --solver z3, fail-closed Unknown on --solver builtin)
+        v16_flt = tdp / "v16_float.k"
+        v16_flt.write_text(
+            "fn lerp(a: f64, b: f64, t: f64) -> f64\n"
+            "    requires -1000.0 <= a && a <= 1000.0 && -1000.0 <= b && b <= 1000.0 && 0.0 <= t && t <= 1.0 && a <= b\n"
+            "    ensures in_range: a <= result && result <= b\n"
+            "{ return a + (b - a) * t; }\n"
+            "fn safe_div_f64(a: f64, b: f64) -> f64\n"
+            "    requires -1000.0 <= a && a <= 1000.0 && 1.0 <= b && b <= 1000.0\n"
+            "    ensures bounded: -1000.0 <= result && result <= 1000.0\n"
+            "{ return a / b; }\n"
+            "fn main() { print(lerp(2.0, 10.0, 0.5), \" \", safe_div_f64(10.0, 2.0)); }\n",
+            encoding="utf-8",
+        )
+        r_f_run = run([str(exe), "run", "--no-bce", str(v16_flt)])
+        assert r_f_run.returncode == 0 and r_f_run.stdout.decode().strip() == "6.0 5.0", (r_f_run.stdout, r_f_run.stderr)
+        # Builtin must fail closed (Unknown) on floats
+        r_f_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
+        j_f_bi = json.loads(r_f_bi.stdout)
+        assert r_f_bi.returncode == 1 and j_f_bi["ok"] is False and j_f_bi["summary"]["unknown"] >= 1, j_f_bi
+
+        if has_z3_v16:
+            r_f_z3 = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
+            j_f_z3 = json.loads(r_f_z3.stdout)
+            assert r_f_z3.returncode == 0 and j_f_z3["ok"] is True and j_f_z3["summary"]["smt_verified"] == 2, j_f_z3
+
+            # Negative S-025a: unguarded float param (missing finite bounds -> NaN/Inf risk) must fail closed Unknown!
+            v16_flt_unb = tdp / "v16_float_unbounded.k"
+            v16_flt_unb.write_text(
+                "fn bad_unbounded(x: f64) -> f64\n"
+                "    ensures eq: result == x\n"
+                "{ return x; }\n"
+                "fn main() { let _ = bad_unbounded(1.0); }\n",
+                encoding="utf-8",
+            )
+            r_u = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt_unb)], capture_output=True, text=True, env=env_v16)
+            j_u = json.loads(r_u.stdout)
+            assert r_u.returncode == 1 and j_u["ok"] is False and j_u["summary"]["unknown"] >= 1, j_u
+
+            # Negative S-025b: float division by zero must be caught as Counterexample!
+            v16_flt_div0 = tdp / "v16_float_div0.k"
+            v16_flt_div0.write_text(
+                "fn bad_div(a: f64, b: f64) -> f64\n"
+                "    requires 0.0 <= a && a <= 10.0 && -1.0 <= b && b <= 1.0\n"
+                "    ensures ok: result == a / b\n"
+                "{ return a / b; }\n"
+                "fn main() { let _ = bad_div(1.0, 1.0); }\n",
+                encoding="utf-8",
+            )
+            r_d0 = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt_div0)], capture_output=True, text=True, env=env_v16)
+            j_d0 = json.loads(r_d0.stdout)
+            assert r_d0.returncode == 1 and j_d0["ok"] is False and j_d0["summary"]["counterexamples"] >= 1, j_d0
+
+        # V16.2 + V16.3: `--sarif` (SARIF 2.1.0) & `--proof-cert` (tamper-evident SHA-256 certificate)
+        v16_ok = tdp / "v16_ok.k"
+        v16_ok.write_text(
+            "fn clamp_pos(x: i64, hi: i64) -> i64\n"
+            "    requires 0 <= hi && hi <= 1000\n"
+            "    ensures ok: 0 <= result && result <= hi\n"
+            "{ if x < 0 { return 0; } if x > hi { return hi; } return x; }\n"
+            "fn main() { print(clamp_pos(5, 10)); }\n",
+            encoding="utf-8",
+        )
+        sarif_ok = tdp / "ok.sarif.json"
+        cert_ok = tdp / "ok.cert.json"
+        r_sc = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_ok), "--proof-cert", str(cert_ok), str(v16_ok)], capture_output=True, text=True, env=env_v16)
+        j_sc = json.loads(r_sc.stdout)
+        assert r_sc.returncode == 0 and j_sc["ok"] is True and j_sc["summary"]["sarif_written"] == str(sarif_ok) and j_sc["summary"]["proof_cert_written"] == str(cert_ok), j_sc
+        sarif_doc = json.loads(sarif_ok.read_text(encoding="utf-8"))
+        assert sarif_doc["version"] == "2.1.0" and sarif_doc["runs"][0]["results"] == [], sarif_doc
+        cert_raw = cert_ok.read_text(encoding="utf-8")
+        cert_doc = json.loads(cert_raw)
+        assert cert_doc["schema"] == "klang-proof-cert-v1" and len(cert_doc["certificate_sha256"]) == 64, cert_doc
+        # Verify exact cryptographic binding of `payload` bytes -> `certificate_sha256`
+        p_start = cert_raw.index('"payload":') + len('"payload":')
+        p_end = cert_raw.rindex(',"certificate_sha256":')
+        payload_bytes = cert_raw[p_start:p_end].encode("utf-8")
+        assert hashlib.sha256(payload_bytes).hexdigest() == cert_doc["certificate_sha256"], cert_doc
+        assert hashlib.sha256(payload_bytes + b" ").hexdigest() != cert_doc["certificate_sha256"]
+
+        # Failing file: SARIF reports error finding, AND proof certificate MUST NOT be issued!
+        v16_bad = tdp / "v16_bad.k"
+        v16_bad.write_text(
+            "fn bad_inc(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures wrong: result > x + 1\n"
+            "{ return x + 1; }\n"
+            "fn main() { let _ = bad_inc(1); }\n",
+            encoding="utf-8",
+        )
+        sarif_bad = tdp / "bad.sarif.json"
+        cert_bad = tdp / "bad.cert.json"
+        r_sb = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_bad), "--proof-cert", str(cert_bad), str(v16_bad)], capture_output=True, text=True, env=env_v16)
+        assert r_sb.returncode == 1 and not cert_bad.exists(), (r_sb.stdout, cert_bad.exists())
+        sarif_bdoc = json.loads(sarif_bad.read_text(encoding="utf-8"))
+        assert sarif_bdoc["version"] == "2.1.0" and len(sarif_bdoc["runs"][0]["results"]) >= 1, sarif_bdoc
+        assert sarif_bdoc["runs"][0]["results"][0]["ruleId"] == "K-VERIFY/counterexample", sarif_bdoc
+
+        # V16.4: `--dir` batch directory verification (fail-closed)
+        bdir = tdp / "batch_ok"
+        bdir.mkdir()
+        (bdir / "a.k").write_text(v16_ok.read_text(encoding="utf-8"), encoding="utf-8")
+        (bdir / "b.k").write_text(
+            "fn double_pos(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures ok: result == x + x && result >= 0\n"
+            "{ return x + x; }\n"
+            "fn main() { let _ = double_pos(3); }\n",
+            encoding="utf-8",
+        )
+        r_dir_ok = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
+        assert r_dir_ok.returncode == 0, (r_dir_ok.stdout, r_dir_ok.stderr)
+        (bdir / "c_bad.k").write_text(v16_bad.read_text(encoding="utf-8"), encoding="utf-8")
+        r_dir_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
+        assert r_dir_bad.returncode == 1, (r_dir_bad.stdout, r_dir_bad.stderr)
+
+        print("  [E2E PASS] V16 formal verification (S-025 finite-float, --sarif 2.1.0, --proof-cert SHA-256, --dir batch) verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

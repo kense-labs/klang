@@ -8611,6 +8611,18 @@ recursive fn tc_check_spec_contracts(spec_id: u32, fn_id: u32) {
                 let rvid = tc_reset_local_var(NO_ID, ast_text_add("result"), rt, c.fileidx, c.line, c.col, false, RU_NONE, false);
                 tc_bind_var_in_scope(rvid);
                 pushed_res = true;
+            } else if c.is_ensures && sp.rets_len >= 2 && sp.rets_len <= 8 {
+                let _ = tc_push_scope(SK_PLAIN, c.expr);
+                var rri: u32 = 0;
+                while rri < sp.rets_len {
+                    var rnb: u8[>..] = "result_";
+                    rnb.push('0' + (rri as u8));
+                    let rt = g_tc_type_ids[(sp.rets_off + rri) as i64];
+                    let rvid = tc_reset_local_var(NO_ID, ast_text_add(rnb[..]), rt, c.fileidx, c.line, c.col, false, RU_NONE, false);
+                    tc_bind_var_in_scope(rvid);
+                    rri += 1;
+                }
+                pushed_res = true;
             }
             let cv = tc_decay_ref(tc_check_expr(c.expr, g_tc_prim_bool));
             if !tc_stopped() && g_ast_types[cv.type_id as i64].kind != TY_BOOL {
@@ -8729,6 +8741,79 @@ fn tc_mk_result_wrap(fn_id: u32, expr: u32, is_ret: bool, ret_node: AstNode) -> 
     });
 }
 
+fn tc_mk_multi_result_wrap(fn_id: u32, ret_node: AstNode) -> u32 {
+    let f = g_ast_fns[fn_id as i64];
+    let sbase = g_tmp_nodes.len;
+    let nret = ret_node.b;
+    var ri: u32 = 0;
+    while ri < nret && ri < 8 {
+        var rnb: u8[>..] = "result_";
+        rnb.push('0' + (ri as u8));
+        let noff = g_ast_spans.len as u32;
+        g_ast_spans.push(ast_text_add(rnb[..]));
+        let ioff = g_ast_node_ids.len as u32;
+        g_ast_node_ids.push(g_ast_node_ids[(ret_node.a + ri) as i64]);
+        let vd_idx = g_ast_vardecls.len as u32;
+        g_ast_vardecls.push(AstVarDeclData {
+            names_off: noff,
+            names_len: 1,
+            inits_off: ioff,
+            inits_len: 1,
+            type_id:   if ri < f.rets_len { g_ast_type_ids[(f.rets_off + ri) as i64] } else { NO_ID },
+        });
+        g_tmp_nodes.push(ast_new_node(AstNode {
+            kind:    NK_VARDECL,
+            fileidx: ret_node.fileidx,
+            line:    ret_node.line,
+            col:     ret_node.col,
+            b:       vd_idx,
+        }));
+        ri += 1;
+    }
+    var ci: u32 = 0;
+    while ci < f.contracts_len {
+        let c = g_ast_contracts[(f.contracts_off + ci) as i64];
+        if c.is_ensures && !tc_expr_is_spec_only(c.expr) {
+            g_tmp_nodes.push(tc_mk_contract_call(c, true));
+        }
+        ci += 1;
+    }
+    let voff = g_ast_node_ids.len as u32;
+    ri = 0;
+    while ri < nret && ri < 8 {
+        var rnb: u8[>..] = "result_";
+        rnb.push('0' + (ri as u8));
+        g_ast_node_ids.push(ast_new_node(AstNode {
+            kind:    NK_IDENT,
+            fileidx: ret_node.fileidx,
+            line:    ret_node.line,
+            col:     ret_node.col,
+            text:    ast_text_add(rnb[..]),
+        }));
+        ri += 1;
+    }
+    g_tmp_nodes.push(ast_new_node(AstNode {
+        kind:    NK_RETURN,
+        fileidx: ret_node.fileidx,
+        line:    ret_node.line,
+        col:     ret_node.col,
+        a:       voff,
+        b:       nret,
+        text:    ret_node.text,
+        ns:      ret_node.ns,
+    }));
+    let soff, slen = ast_commit_nodes(sbase);
+    return ast_new_node(AstNode {
+        kind:    NK_BLOCK,
+        fileidx: ret_node.fileidx,
+        line:    ret_node.line,
+        col:     ret_node.col,
+        a:       soff,
+        b:       slen,
+        c:       NO_ID,
+    });
+}
+
 recursive fn tc_rewrite_ensures_returns(nid: u32, fn_id: u32, single_ret: bool) -> u32 {
     if nid == NO_ID { return NO_ID; }
     let n = g_ast_nodes[nid as i64];
@@ -8748,6 +8833,9 @@ recursive fn tc_rewrite_ensures_returns(nid: u32, fn_id: u32, single_ret: bool) 
             let idx = (n.a + i) as i64;
             g_ast_node_ids[idx] = tc_rewrite_ensures_returns(g_ast_node_ids[idx], fn_id, single_ret);
             i += 1;
+        }
+        if n.b >= 2 && n.b <= 8 && n.b == g_ast_fns[fn_id as i64].rets_len {
+            return tc_mk_multi_result_wrap(fn_id, g_ast_nodes[nid as i64]);
         }
         return tc_mk_result_wrap(fn_id, NO_ID, true, g_ast_nodes[nid as i64]);
     }

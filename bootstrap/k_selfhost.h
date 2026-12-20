@@ -866,13 +866,6 @@ struct BceChain_g {
     uint8_t rootonlycross_g;
 };
 
-typedef struct I128_g I128_g;
-struct I128_g {
-    uint8_t neg_g;
-    uint64_t hi_g;
-    uint64_t lo_g;
-};
-
 typedef struct VnCtx_g VnCtx_g;
 typedef k_i32 *r_i32 K_ALIGN1;
 struct VnCtx_g {
@@ -890,6 +883,7 @@ struct VnCtx_g {
     r_i32 next_qid_g;
     r_u32 next_arr_ver_g;
     r_u32 path_cond_g;
+    r_u32 req_all_vn_g;
     r_u32 result_vn_g;
     r_u32 ens_expr_nid_g;
     r_i32 struct_inv_sval_g;
@@ -901,6 +895,7 @@ struct VnCtx_g {
     r_u32 cur_for_iarb_g;
     r_i64 cur_sa_mark_g;
     r_b cur_has_break_g;
+    r_b used_houdini_g;
     r_i64 bmc_unwind_g;
     r_u32 bmc_broke_g;
     k_rref fail_why_g;
@@ -913,6 +908,8 @@ struct VnCtx_g {
     k_rref param_arr0_g;
     k_rref param_est_g;
     k_rref param_ety_g;
+    k_rref param_parent_g;
+    k_rref param_boff_g;
     k_rref param_spis_g;
     k_rref call_old_vns_g;
     k_rref call_old_arrs_g;
@@ -948,6 +945,13 @@ struct VnCtx_g {
     k_rref slice_e1_m_g;
     k_rref qval_stack_g;
     k_rref qid_stack_g;
+};
+
+typedef struct I128_g I128_g;
+struct I128_g {
+    uint8_t neg_g;
+    uint64_t hi_g;
+    uint64_t lo_g;
 };
 
 typedef struct VnVarInfo_g VnVarInfo_g;
@@ -1055,6 +1059,10 @@ struct VsmtCtx_g {
     k_rref local_arr_vids_g;
     k_rref local_arr_spis_g;
     k_rref local_arr_etys_g;
+    k_rref sub_spis_g;
+    k_rref sub_parents_g;
+    k_rref sub_boffs_g;
+    k_rref sub_slens_g;
     k_rref param_svals_g;
     k_rref svals_g;
     k_rref sval_foff_g;
@@ -1729,6 +1737,10 @@ struct CliConfig_g {
     int64_t verify_repro_l_g;
     int64_t verify_bmc_o_g;
     int64_t verify_bmc_l_g;
+    int64_t verify_sarif_o_g;
+    int64_t verify_sarif_l_g;
+    int64_t verify_cert_o_g;
+    int64_t verify_cert_l_g;
     int64_t verify_timeout_ms_g;
     int64_t verify_unwind_g;
     uint8_t verify_no_cache_g;
@@ -3082,6 +3094,12 @@ struct VnQBind_g {
     int32_t qid_g;
 };
 
+typedef struct { int32_t e[8]; } a8_i32;
+
+typedef struct { uint32_t e[16]; } a16_u32;
+
+typedef struct { uint8_t e[16]; } a16_b;
+
 typedef struct VnLinRow_g VnLinRow_g;
 struct VnLinRow_g {
     I128_g c_g;
@@ -3111,12 +3129,16 @@ struct VsmtBind_g {
     int64_t len_g;
 };
 
+typedef struct { int64_t e[8]; } a8_i64;
+
 typedef struct VsmtQBind_g VsmtQBind_g;
 struct VsmtQBind_g {
     uint32_t vid_g;
     AstSpan_g name_g;
     int64_t qid_g;
 };
+
+typedef struct { int64_t e[16]; } a16_i64;
 
 typedef struct McFallbackRec_g McFallbackRec_g;
 struct McFallbackRec_g {
@@ -3148,8 +3170,6 @@ struct McReloc_g {
     uint32_t sym_idx_g;
     int64_t addend_g;
 };
-
-typedef struct { int64_t e[8]; } a8_i64;
 
 typedef struct { uint8_t e[8]; } a8_u8;
 

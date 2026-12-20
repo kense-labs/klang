@@ -22,7 +22,7 @@ CONSTANTS
     CacheKeyMode    \* "sound" (full key) or "mutant_drop_flags" (planted bug)
 
 Strictness == {"none", "checkfree", "abortfree"}
-Commands   == {"build", "claims", "fallback_report"}
+Commands   == {"build", "claims", "fallback_report", "verify_cert"}
 
 VARIABLES
     srcVer,         \* Current source revision (1..MaxVer)
@@ -142,12 +142,26 @@ RunFallbackReport ==
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
                    lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
 
+\* Run `k verify --proof-cert`: issues tamper-evident certificate ONLY when all specs pass
+RunVerifyCert ==
+    /\ lastCmd' = "verify_cert"
+    /\ lastFromCache' = FALSE
+    /\ lastVerdict' = IF CacheKeyMode = "mutant_cert_skip_check"
+                      THEN "ok"
+                      ELSE IF ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI) THEN "ok" ELSE "fail"
+    /\ lastServedVer' = srcVer
+    /\ lastServedStrict' = strictness
+    /\ lastServedFFI' = hasFFI
+    /\ lastServedNR' = noRestrict
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache>>
+
 Next ==
     \/ EditProgram
     \/ ToggleFlags
     \/ RunBuild
     \/ RunClaims
     \/ RunFallbackReport
+    \/ RunVerifyCert
 
 Spec == Init /\ [][Next]_vars
 
@@ -168,6 +182,15 @@ AbortFreeImpliesNoKept ==
         ~hasKeptCheck
 
 ReportingNeverHitsCache ==
-    (lastCmd \in {"claims", "fallback_report"}) => ~lastFromCache
+    (lastCmd \in {"claims", "fallback_report", "verify_cert"}) => ~lastFromCache
+
+CertBindsAllSpecs ==
+    (lastCmd = "verify_cert" /\ lastVerdict = "ok") =>
+        /\ ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI)
+        /\ lastServedVer = srcVer
+        /\ lastServedStrict = strictness
+        /\ lastServedFFI = hasFFI
+        /\ lastServedNR = noRestrict
+        /\ ~lastFromCache
 
 ============================================================================

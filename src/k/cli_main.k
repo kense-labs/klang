@@ -622,6 +622,8 @@ struct CliConfig {
     verify_chkfrz_o:   i64         = 0, verify_chkfrz_l: i64 = 0,
     verify_repro_o:    i64         = 0, verify_repro_l: i64 = 0,
     verify_bmc_o:      i64         = 0, verify_bmc_l: i64 = 0,
+    verify_sarif_o:    i64         = 0, verify_sarif_l: i64 = 0,
+    verify_cert_o:     i64         = 0, verify_cert_l: i64 = 0,
     verify_timeout_ms: i64         = 5000,
     verify_unwind:     i64         = 16,
     verify_no_cache:   bool        = false, verify_replay: bool = false, verify_no_mutant: bool = false,
@@ -1149,6 +1151,14 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         g_sh_verify_emit_bmc.clear();
         if cfg.verify_bmc_l > 0 {
             g_sh_verify_emit_bmc.append(cli_cfg_s(cfg_buf, cfg.verify_bmc_o, cfg.verify_bmc_l));
+        }
+        g_sh_verify_sarif.clear();
+        if cfg.verify_sarif_l > 0 {
+            g_sh_verify_sarif.append(cli_cfg_s(cfg_buf, cfg.verify_sarif_o, cfg.verify_sarif_l));
+        }
+        g_sh_verify_cert.clear();
+        if cfg.verify_cert_l > 0 {
+            g_sh_verify_cert.append(cli_cfg_s(cfg_buf, cfg.verify_cert_o, cfg.verify_cert_l));
         }
         g_sh_verify_exe.clear();
         if cfg.exe_l > 0 {
@@ -1715,6 +1725,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var verify_chkfrz:     u8[>..] = [];
     var verify_repro:      u8[>..] = [];
     var verify_emit_bmc:   u8[>..] = [];
+    var verify_sarif:      u8[>..] = [];
+    var verify_cert:       u8[>..] = [];
+    var verify_dir:        u8[>..] = [];
     var verify_timeout_ms: i64     = 5000;
     var verify_unwind:     i64     = 16;
     var verify_no_cache = false;
@@ -1813,6 +1826,15 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         }
         else if arg == "--emit-bmc" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1; verify_emit_bmc.clear(); verify_emit_bmc.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--sarif" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_sarif.clear(); verify_sarif.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--proof-cert" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_cert.clear(); verify_cert.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--dir" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_dir.clear(); verify_dir.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
         }
         else if arg == "--bmc" && verb[..] == "verify" { verify_bmc_mode = true; }
         else if arg == "--unwind" && verb[..] == "verify" && i + 1 < a_off.len {
@@ -2101,7 +2123,26 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         outname.clear();
     }
 
-    if file_count > 1 && !multitest {
+    if verb[..] == "verify" && verify_dir.len > 0 {
+        var dir_err: u8[>..] = [];
+        if !fs_collect_k_files(verify_dir[..], false, files_nul, dir_err) {
+            if dir_err.len > 0 { write_stderr(dir_err[..]); write_stderr("\n"); }
+            else { write_stderr("k verify --dir: failed to scan directory\n"); }
+            return 1;
+        }
+        var dp: i64 = 0;
+        while dp < files_nul.len {
+            let de = sh_find_byte(files_nul[..], dp, 0);
+            if de < 0 { break; }
+            file_count += 1;
+            dp = de + 1;
+        }
+        if file_count == 0 {
+            write_stderr("k verify --dir: no .k files found\n");
+            return 1;
+        }
+    }
+    if file_count > 1 && !multitest && !(verb[..] == "verify" && verify_dir.len > 0) {
         return cli_usage_error(verb[..], wants_json, "multiple input files given");
     }
     if shaderfile.len > 0 {
@@ -2221,6 +2262,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.verify_chkfrz_o = cfg_buf.len; cfg.verify_chkfrz_l = verify_chkfrz.len; cfg_buf.append(verify_chkfrz[..]);
     cfg.verify_repro_o = cfg_buf.len; cfg.verify_repro_l = verify_repro.len; cfg_buf.append(verify_repro[..]);
     cfg.verify_bmc_o = cfg_buf.len; cfg.verify_bmc_l = verify_emit_bmc.len; cfg_buf.append(verify_emit_bmc[..]);
+    cfg.verify_sarif_o = cfg_buf.len; cfg.verify_sarif_l = verify_sarif.len; cfg_buf.append(verify_sarif[..]);
+    cfg.verify_cert_o = cfg_buf.len; cfg.verify_cert_l = verify_cert.len; cfg_buf.append(verify_cert[..]);
 
     var tclooked = false;
     var havetc = false;
@@ -2228,6 +2271,19 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var tc_pack: u8[>..] = [];
     var tcwhy:   u8[>..] = [];
 
+    if verb[..] == "verify" && verify_dir.len > 0 {
+        var any_fail = false;
+        var vp: i64 = 0;
+        while vp < files_nul.len {
+            let ve = sh_find_byte(files_nul[..], vp, 0);
+            if ve < 0 { break; }
+            let vf = files_nul[vp..ve];
+            vp = ve + 1;
+            let rc = cli_run_one(vf, cfg, cfg_buf[..], tclooked, havetc, tc, tc_pack, tcwhy);
+            if rc != 0 { any_fail = true; }
+        }
+        return if any_fail { 1 } else { 0 };
+    }
     if !multitest {
         let f_end = sh_find_byte(files_nul[..], 0, 0);
         return cli_run_one(files_nul[0..f_end], cfg, cfg_buf[..], tclooked, havetc, tc, tc_pack, tcwhy);

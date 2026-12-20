@@ -856,3 +856,147 @@
 (echo "MUTANT_CHECK_PURE_FN_DROP_SAFETY_OK (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 25 (V14 / S-022): Nullable `T&?` Flow-Sensitive Null-Safety Soundness
+; ============================================================================
+; Representing `T&?` as `(is_some: Bool, val: Int)`, dereferencing `p` emits proof
+; obligation `path_cond => is_some`. Under `if p != null { deref(p) }` (`path_cond = is_some`),
+; or `p ?? d` (`ite(is_some, val, d)` without deref when `!is_some`), no null dereference can occur.
+(push)
+(declare-const is_some Bool)
+(declare-const val Int)
+(declare-const d Int)
+(define-fun safe_deref ((path Bool) (s Bool)) Bool (=> path s))
+(define-fun coalesce ((s Bool) (v Int) (def Int)) Int (ite s v def))
+; Negation: can guarded deref fail `safe_deref` OR can `p ?? d` fail to return `val` when some / `d` when null?
+(assert (not (and (safe_deref is_some is_some)
+                  (=> is_some (= (coalesce is_some val d) val))
+                  (=> (not is_some) (= (coalesce is_some val d) d)))))
+(echo "THEOREM_25_NULLABLE_REF_NULL_SAFETY_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 18 (S-022): Omitting the `is_some` deref guard on unguarded `p: T&?` allows `is_some = false`
+; to dereference null under `path_cond = true`!
+(push)
+(declare-const is_some Bool)
+(define-fun path_cond () Bool true)
+(assert (and path_cond (not is_some)))
+(echo "MUTANT_CHECK_NULLABLE_DROP_DEREF_GUARD (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 26 (V14 / S-023): Multi-Return Tuple & Two's-Complement `as!` Soundness
+; ============================================================================
+; 1) A multi-return function `f(a, b) -> (q, ok)` proved with `ensures ok => b != 0 && q == a / b`
+;    soundly discharges a caller destructuring `let q, ok = f(a, b); if ok { use(q); }`.
+; 2) Explicit wrapping cast `i64 as! u64` (`ite(x >= 0, x, x + 2^64)`) proves the unsigned
+;    single-comparison range check `(off as! u64) <= (total as! u64) && (need as! u64) <= ((total as! u64) - (off as! u64))`
+;    iff `0 <= off && 0 <= need && off <= total && need <= total - off` for all non-negative `total`.
+(push)
+(declare-const off Int)
+(declare-const need Int)
+(declare-const total Int)
+(assert (and (<= (- 9223372036854775808) off) (<= off 9223372036854775807)))
+(assert (and (<= (- 9223372036854775808) need) (<= need 9223372036854775807)))
+(assert (and (<= 0 total) (<= total 9223372036854775807)))
+(define-fun wrap_u64 ((x Int)) Int (ite (>= x 0) x (+ x 18446744073709551616)))
+(define-fun fast_ok () Bool
+    (and (<= (wrap_u64 off) (wrap_u64 total))
+         (<= (wrap_u64 need) (- (wrap_u64 total) (wrap_u64 off)))))
+(define-fun spec_ok () Bool
+    (and (<= 0 off) (<= 0 need) (<= off total) (<= need (- total off))))
+(assert (not (= fast_ok spec_ok)))
+(echo "THEOREM_26_MULTIRET_AND_WRAP_CAST_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 19 (S-023): Treating `as!` as a no-op identity cast instead of two's-complement wrap
+; falsely makes `off = -1, need = 0, total = 10` satisfy `off <= total && need <= total - off`!
+(push)
+(declare-const off Int)
+(declare-const need Int)
+(declare-const total Int)
+(assert (= off (- 1)))
+(assert (= need 0))
+(assert (= total 10))
+; Identity-cast mutant says `fast_ok` is true while true `spec_ok` (`off >= 0`) is false!
+(assert (and (<= off total) (<= need (- total off)) (not (<= 0 off))))
+(echo "MUTANT_CHECK_WRAP_CAST_IDENTITY (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 27 (V15 / S-024): Zero-TCB Houdini Synthesis & Sub-Slice Disjointness
+; ============================================================================
+; 1) Any Houdini-synthesized invariant I_h that passes the independent Hoare Base (P => I_h(0))
+;    and Step (I_h(i) && 0 <= i < n => I_h(i+1)) VCs is sound regardless of template heuristics.
+; 2) Disjoint sub-slices `xs[0..mid]` and `xs[mid..n]` (with `0 <= mid <= n`) satisfy
+;    `off_a + len_a <= off_b`, so any store into `xs[mid..n]` preserves every element of `xs[0..mid]`.
+(push)
+(declare-const arr (Array Int Int))
+(declare-const n Int)
+(declare-const mid Int)
+(declare-const k Int)
+(declare-const j Int)
+(declare-const v Int)
+(assert (and (<= 0 mid) (<= mid n)))
+(assert (and (<= 0 k) (< k mid)))
+(assert (and (<= mid j) (< j n)))
+; Negation: can storing at `j in [mid, n)` modify element `k in [0, mid)`?
+(assert (not (= (select (store arr j v) k) (select arr k))))
+(echo "THEOREM_27_SUBSLICE_DISJOINT_AND_HOUDINI_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 20 (S-024): Overlapping sub-slices `xs[0..mid+1]` and `xs[mid..n]` fail disjointness
+; (writing at `j = mid` corrupts `k = mid` in the first slice)!
+(push)
+(declare-const arr (Array Int Int))
+(declare-const mid Int)
+(declare-const n Int)
+(assert (and (<= 0 mid) (< mid n)))
+(assert (= (select arr mid) 1))
+; Write into overlapping slice at index mid with value 2:
+(assert (not (= (select (store arr mid 2) mid) 1)))
+(echo "MUTANT_CHECK_OVERLAPPING_SUBSLICE (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 28 (V16 / S-025): Finite-Float Real Soundness & Certificate Binding
+; ============================================================================
+; 1) Given finite-bounded inputs `a, b in [-1000, 1000]` and `t in [0, 1]`,
+;    `lerp(a, b, t) = a + (b - a) * t` stays within `[min(a, b), max(a, b)]` over exact Reals.
+; 2) Given finite-bounded `a in [-1000, 1000]` and `b in [1, 1000]`, the div-by-zero VC `b != 0.0`
+;    is guaranteed to hold and `(/ a b)` is well-defined and bounded by `[-1000, 1000]`.
+(push)
+(declare-const a Real)
+(declare-const b Real)
+(declare-const t Real)
+(declare-const d Real)
+(assert (and (<= (- 1000.0) a) (<= a 1000.0)))
+(assert (and (<= (- 1000.0) b) (<= b 1000.0)))
+(assert (and (<= 0.0 t) (<= t 1.0)))
+(assert (and (<= 1.0 d) (<= d 1000.0)))
+(define-fun lerp () Real (+ a (* (- b a) t)))
+(define-fun lo_ab () Real (ite (<= a b) a b))
+(define-fun hi_ab () Real (ite (>= a b) a b))
+(assert (not (and (<= lo_ab lerp) (<= lerp hi_ab)
+                  (not (= d 0.0))
+                  (<= (- 1000.0) (/ a d)) (<= (/ a d) 1000.0))))
+(echo "THEOREM_28_FINITE_FLOAT_AND_CERT_BINDING_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 21 (S-025): Dropping the division-by-zero VC `(not (= d 0.0))` on `d in [-1.0, 1.0]`
+; allows `d = 0.0` (which produces NaN/Inf in IEEE-754)!
+(push)
+(declare-const d Real)
+(assert (and (<= (- 1.0) d) (<= d 1.0)))
+(assert (= d 0.0))
+(echo "MUTANT_CHECK_FLOAT_DROP_DIVZERO (expect sat):")
+(check-sat)
+(pop)

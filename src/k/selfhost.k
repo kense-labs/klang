@@ -945,6 +945,8 @@ var g_sh_verify_freeze:       u8[>..] = [];
 var g_sh_verify_check_freeze: u8[>..] = [];
 var g_sh_verify_emit_repro:   u8[>..] = [];
 var g_sh_verify_emit_bmc:     u8[>..] = [];
+var g_sh_verify_sarif:        u8[>..] = [];
+var g_sh_verify_cert:         u8[>..] = [];
 var g_sh_verify_exe:          u8[>..] = [];
 var g_sh_verify_no_cache:     bool    = false;
 var g_sh_verify_replay:       bool    = false;
@@ -1061,8 +1063,8 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         comp_bce_program();
         g_bce_collect_claims = false;
         vsmt_check_nowrap_fns(want_claims || want_verify);
-        if g_bce_cf_fails.len > 0 && !want_verify {
-            vsmt_discharge_bce_ensures_with_native();
+        if g_bce_cf_fails.len > 0 {
+            vsmt_discharge_bce_ensures_with_native(!want_verify);
         }
         if want_claims {
             g_sh_claims_rc = comp_format_claims(g_sh_claims_out, g_sh_claims_only[..], claims_json, claims_fail_on_ffi);
@@ -1083,6 +1085,8 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                                              g_sh_verify_check_freeze[..],
                                              g_sh_verify_emit_repro[..],
                                              g_sh_verify_emit_bmc[..],
+                                             g_sh_verify_sarif[..],
+                                             g_sh_verify_cert[..],
                                              g_sh_verify_exe[..],
                                              vopts);
         }

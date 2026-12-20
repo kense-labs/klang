@@ -314,6 +314,9 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --emit-bmc path       Emit a standalone CBMC/ESBMC C11 verification harness to path.
               --bmc                 Run bounded model checking via cbmc (requires cbmc on PATH).
               --unwind N            Loop unwind bound for --bmc / --emit-bmc (default: 16).
+              --sarif path          Write a SARIF 2.1.0 verification report to path.
+              --proof-cert path     Write a tamper-evident SHA-256 proof certificate on success.
+              --dir dir             Recursively verify every .k file under dir (fail-closed).
               --no-mutant-check     Skip planted-mutant able-to-fail check on ensures clauses.
               --json                Emit the tiered verification certificate as JSON on stdout.
             """);
@@ -771,6 +774,9 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
         return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--solver") ||
                sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--freeze") ||
                sh_bytes_eq(arg, "--check-freeze") || sh_bytes_eq(arg, "--emit-repro") ||
+               sh_bytes_eq(arg, "--emit-bmc") || sh_bytes_eq(arg, "--unwind") ||
+               sh_bytes_eq(arg, "--sarif") || sh_bytes_eq(arg, "--proof-cert") ||
+               sh_bytes_eq(arg, "--dir") ||
                sh_bytes_eq(arg, "--diagnostics") ||
                sh_bytes_eq(arg, "--diagnostics-file") || sh_bytes_eq(arg, "-D");
     }
