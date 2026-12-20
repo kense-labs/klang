@@ -88,6 +88,7 @@ def render_landing(root, zh):
         <div class="k-cmd-tabs" role="tablist">
           <button type="button" class="k-cmd-tab" aria-selected="true" data-cmd-target="native" data-cmd="{html.escape(unix_cmd)}">macOS / Linux</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="{html.escape(win_cmd)}">Windows</button>
+          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="k verify --json app.k &amp;&amp; k claims --json app.k">k verify</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="wasi" data-cmd="{html.escape(wasi_cmd)}">WASI .wasm</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="jit" data-cmd="k check hello.k &amp;&amp; k run hello.k">TinyCC JIT</button>
         </div>
@@ -104,8 +105,8 @@ def render_landing(root, zh):
   <section class="k-section k-bounds" id="k-specimens" aria-labelledby="k-specimens-heading">
     <div class="k-section-head">
       <div>
-        <h2 id="k-specimens-heading">{_t(zh, "三项核心机制", "Three core primitives")}</h2>
-        <p class="k-section-note">{_t(zh, "无垃圾回收停顿，无繁琐生命周期标注，一套源码覆盖原生二进制、WASI 与即时运行。", "No GC pauses, no lifetime annotations — one source base targeting native binaries, WASI, and instant JIT.")}</p>
+        <h2 id="k-specimens-heading">{_t(zh, "四项核心机制", "Four core primitives")}</h2>
+        <p class="k-section-note">{_t(zh, "无 GC 停顿、无繁琐生命周期标注，内置零依赖数学形式化证明器与静态无竞态并行，一套源码覆盖原生二进制、WASI 与即时运行。", "No GC pauses, no lifetime annotations — built-in zero-dependency formal verification and race-free parallelism across native binaries, WASI, and instant JIT.")}</p>
       </div>
       <a class="k-more-link" href="{docs_href}">{_t(zh, "文档总览", "All documentation")} <span aria-hidden="true">→</span></a>
     </div>
@@ -113,16 +114,76 @@ def render_landing(root, zh):
     <div class="k-clean-pillars">
       <article class="k-pillar-card">
         <h3><a href="{tut_href}">{_t(zh, "地址稳定数据栈", "Address-stable data stacks")} <span aria-hidden="true">→</span></a></h3>
-        <p>{_t(zh, "变长容器与可变模式枚举直接按真实载荷紧凑排列在数据栈上，作用域退出时单指令 O(1) 回收，配合 defer / errdefer 确定性清理。", "Growable slices and inline enums live on address-stable data stacks that rewind in O(1) at scope exit with deterministic defer / errdefer cleanup.")}</p>
+        <p>{_t(zh, "变长容器与可变模式枚举直接按真实载荷紧凑排列在数据栈上，作用域退出时单指令 O(1) 回收，配合 defer / errdefer / using 实现确定性清理。", "Growable slices and inline enums live on address-stable data stacks that rewind in O(1) at scope exit with deterministic defer / errdefer / using cleanup.")}</p>
       </article>
       <article class="k-pillar-card">
-        <h3><a href="{fv_href}">{_t(zh, "原生数学形式化验证（k verify）", "Native formal verification (k verify)")} <span aria-hidden="true">→</span></a></h3>
-        <p>{_t(zh, "内置零依赖纯 K 定理证明器，支持 checkfree/abortfree/total/nowrap、requires/ensures、循环与递归归纳、struct invariant、ghost 与无竞态 par for，编译期一键闭环证明。", "Built-in zero-dependency pure-K prover for checkfree/abortfree/total/nowrap, requires/ensures, inductive loops & recursion, struct invariants, ghost blocks, and proven race-free par for.")}</p>
+        <h3><a href="{fv_href}">{_t(zh, "零依赖原生数学证明（k verify）", "Zero-dependency formal prover (k verify)")} <span aria-hidden="true">→</span></a></h3>
+        <p>{_t(zh, "内置纯 K 数学定理证明器，执行三阶段自闭环检测（Vacuous / Weak-Spec / SMT-Verified），支持循环与良基递归归纳、struct invariant、无负载 enum 状态机、--freeze 防削弱锁与 C11 --emit-bmc。", "Built-in pure-K theorem prover with 3-phase fail-closed verification (Vacuous / Weak-Spec / SMT-Verified), inductive loops & recursion, struct invariants, enum state machines, --freeze locks, and C11 --emit-bmc.")}</p>
+      </article>
+      <article class="k-pillar-card">
+        <h3><a href="{fv_href}">{_t(zh, "安全契约阶梯与无竞态 par for", "Safety ladder & race-free par for")} <span aria-hidden="true">→</span></a></h3>
+        <p>{_t(zh, "逐级声明 checkfree / abortfree / total / nowrap 与文件级 default nowrap;，零运行时开销 ghost 证明块，以及静态证明无数据竞争的 par for（自动生成 OpenMP / Clang / GCC 并行向量化指令）。", "Climb checkfree / abortfree / total / nowrap and module-wide default nowrap;, zero-cost ghost proof blocks, and statically proven race-free par for emitting OpenMP / Clang / GCC pragmas.")}</p>
       </article>
       <article class="k-pillar-card">
         <h3><a href="{stdlib_href}">{_t(zh, "143 个零依赖纯 K 标准库", "143 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
-        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化异步与 W3C 追踪，全量通过 100% 覆盖率门禁与形式化验证。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async, and tracing — backed by a 100% coverage gate and formal proofs.")}</p>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化 async/task_scope 与 W3C 追踪，全量通过四端 100.00% 覆盖率门禁与 19 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async/task_scope, and tracing — backed by a 100% 4-OS coverage gate and 19 Z3 + TLA+ meta-proofs.")}</p>
       </article>
+    </div>
+  </section>
+
+  <!-- Live Typing Syntax & Capabilities Showcase -->
+  <section class="k-section k-bounds" id="k-type-showcase" aria-labelledby="k-type-heading">
+    <div class="k-section-head">
+      <div>
+        <h2 id="k-type-heading">{_t(zh, "边敲边看：K 语言语法与最新原生能力", "Type & see: K syntax & latest native capabilities")}</h2>
+        <p class="k-section-note">{_t(zh, "点击下方主题章节，通过逐字打字动效与实时语法高亮，直观感受 K 的数学形式化证明、无溢出契约、无竞态并行与现代系统语法。", "Select any chapter to watch live syntax-highlighted typing paired with real compiler & prover verification output.")}</p>
+      </div>
+      <a class="k-more-link" href="{fv_href}">{_t(zh, "阅读形式化验证指南", "Formal Verification Guide")} <span aria-hidden="true">→</span></a>
+    </div>
+
+    <div class="k-type-toolbar">
+      <div class="k-pill-tabs k-type-tabs" role="tablist" aria-label="{_t(zh, "K 语言能力章节", "K capability chapters")}">
+        <button type="button" class="k-pill-tab k-type-tab" data-type-chapter="verify" aria-pressed="true">{_t(zh, "1. k verify 归纳证明", "1. k verify Proofs")}</button>
+        <button type="button" class="k-pill-tab k-type-tab" data-type-chapter="nowrap" aria-pressed="false">{_t(zh, "2. nowrap 与良基递归", "2. nowrap & Recursion")}</button>
+        <button type="button" class="k-pill-tab k-type-tab" data-type-chapter="parfor" aria-pressed="false">{_t(zh, "3. 无竞态 par for", "3. Race-Free par for")}</button>
+        <button type="button" class="k-pill-tab k-type-tab" data-type-chapter="statemachine" aria-pressed="false">{_t(zh, "4. 不变量与状态机", "4. Invariants & Enums")}</button>
+        <button type="button" class="k-pill-tab k-type-tab" data-type-chapter="modern" aria-pressed="false">{_t(zh, "5. 现代系统语法", "5. Modern Systems")}</button>
+      </div>
+      <div class="k-type-controls">
+        <button type="button" class="k-mini-btn" id="k-type-replay">{_t(zh, "重播打字", "Replay")}</button>
+        <button type="button" class="k-mini-btn" id="k-type-skip">{_t(zh, "显示全文", "Show Full")}</button>
+        <button type="button" class="k-mini-btn" id="k-type-auto" aria-pressed="true">{_t(zh, "自动轮播", "Auto")}</button>
+      </div>
+    </div>
+
+    <div class="k-type-stage">
+      <div class="k-code-card k-type-editor">
+        <div class="k-code-card-bar">
+          <div class="k-type-file-wrap">
+            <span class="k-type-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="k-type-filename">binary_search.k</span>
+          </div>
+          <span class="k-code-tag" id="k-type-lang-tag">K · typing...</span>
+        </div>
+        <div class="k-type-code-shell">
+          <div class="k-type-gutter" id="k-type-gutter" aria-hidden="true">1</div>
+          <pre class="k-live-pre k-type-pre"><code id="k-type-code"></code><span class="k-type-caret" id="k-type-caret" aria-hidden="true"></span></pre>
+        </div>
+      </div>
+
+      <div class="k-type-side">
+        <div class="k-diag-console k-type-term">
+          <div class="k-code-card-bar">
+            <span id="k-type-cmd">$ k verify --json binary_search.k</span>
+            <span class="k-diag-pill k-diag-pill--ok" id="k-type-verdict">{_t(zh, "等待输入…", "Typing…")}</span>
+          </div>
+          <div class="k-diag-body k-type-term-body" id="k-type-term-out"></div>
+        </div>
+        <div class="k-type-meta-card">
+          <p class="k-type-desc" id="k-type-desc"></p>
+          <div class="k-type-chips" id="k-type-chips"></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -140,6 +201,7 @@ def render_landing(root, zh):
       <div class="k-pill-tabs" data-k-pill-bar="studio" role="tablist" aria-label="{_t(zh, "编译器交互视图", "Interactive compiler views")}">
         <span class="k-pill-indicator" aria-hidden="true"></span>
         <button type="button" class="k-pill-tab" data-studio-tab="stack" aria-pressed="true">{_t(zh, "数据栈回退", "Data Stack")}</button>
+        <button type="button" class="k-pill-tab" data-studio-tab="verify" aria-pressed="false">{_t(zh, "k verify 证明", "k verify")}</button>
         <button type="button" class="k-pill-tab" data-studio-tab="lifetime" aria-pressed="false">{_t(zh, "生命周期检查", "Lifetimes")}</button>
         <button type="button" class="k-pill-tab" data-studio-tab="bce" aria-pressed="false">{_t(zh, "checkfree", "checkfree")}</button>
         <button type="button" class="k-pill-tab" data-studio-tab="stdlib" aria-pressed="false">{_t(zh, "纯 K 标准库", "Pure-K Stdlib")}</button>
@@ -206,6 +268,30 @@ def render_landing(root, zh):
               </div>
               <p class="k-mem-caption" id="k-stack-narr">{_t(zh, "点击「下一步 →」观察数据栈的原位增长与单指令回退。", "Click Step to inspect in-place growth and single-instruction rewind.")}</p>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="k-studio-pane" data-studio-pane="verify" hidden>
+        <div class="k-pane-head">
+          <div class="k-step-pills">
+            <button type="button" class="k-step-pill" data-vf-case="bsearch" aria-pressed="true">{_t(zh, "二分查找 + ghost", "Binary Search + ghost")}</button>
+            <button type="button" class="k-step-pill" data-vf-case="recursion" aria-pressed="false">{_t(zh, "良基归纳递归", "Inductive Recursion")}</button>
+            <button type="button" class="k-step-pill" data-vf-case="nowrap_par" aria-pressed="false">{_t(zh, "nowrap + par for", "nowrap + par for")}</button>
+          </div>
+          <span class="k-diag-pill k-diag-pill--ok" id="k-vf-badge">{_t(zh, "SMT-Verified · 0 外部依赖", "SMT-Verified · 0 External Deps")}</span>
+        </div>
+        <div class="k-studio-split">
+          <div class="k-code-card">
+            <div class="k-code-card-bar"><span id="k-vf-file">binary_search.k</span><span class="k-code-tag">builtin pure-K prover</span></div>
+            <pre class="k-live-pre" id="k-vf-code"></pre>
+          </div>
+          <div class="k-diag-stage">
+            <div class="k-diag-console">
+              <div class="k-code-card-bar"><span id="k-vf-cmd">$ k verify --json binary_search.k</span><span class="k-code-tag" id="k-vf-status-tag">EXIT 0</span></div>
+              <div class="k-diag-body" id="k-vf-output"></div>
+            </div>
+            <div class="k-root-graph" id="k-vf-note"></div>
           </div>
         </div>
       </div>
@@ -317,8 +403,8 @@ def render_landing(root, zh):
         <p>{_t(zh, "最高峰值内存更低（20/20 全胜）", "Lower peak RSS (20/20 wins)")}</p>
       </div>
       <div class="k-metric-tile">
-        <strong class="k-metric-big">7.2<span>×</span></strong>
-        <p>{_t(zh, "原生可执行文件更小（55 KB 中位数）", "Smaller binaries (55 KB median)")}</p>
+        <strong class="k-metric-big">100<span>%</span></strong>
+        <p>{_t(zh, "四端覆盖率门禁 · 19 Z3 + TLA+ 元证明", "4-OS coverage gate · 19 Z3 + TLA+ proofs")}</p>
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">143</strong>

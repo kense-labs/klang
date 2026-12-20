@@ -1748,11 +1748,18 @@
 
   // ---------- Live K Syntax Highlighter (color-only spans -> 0 caret drift) ----------
   var HL_KW = new Set([
-    "fn", "var", "let", "const", "struct", "enum", "root", "match", "guard", "defer",
-    "errdefer", "using", "checkfree", "async", "await", "extern", "export", "return",
-    "from", "for", "in", "while", "loop", "if", "else", "block", "break", "continue",
-    "import", "namespace", "as", "true", "false", "null", "recursive", "reusable",
-    "thread_fn", "task_scope", "where"
+    "fn", "var", "let", "const", "struct", "enum", "type", "root", "match", "guard", "defer",
+    "errdefer", "using", "checkfree", "abortfree", "total", "nowrap", "pure", "may_abort",
+    "spec", "requires", "ensures", "invariant", "decreases", "forall", "exists", "ghost", "par",
+    "async", "await", "extern", "export", "return", "from", "for", "in", "upto", "while", "loop",
+    "if", "else", "block", "break", "continue", "import", "namespace", "as", "recursive",
+    "reusable", "thread_fn", "task_scope", "where", "own", "inline", "simd", "pad", "default"
+  ]);
+  var HL_CN = new Set(["true", "false", "null", "self", "result"]);
+  var HL_BU = new Set([
+    "print", "str", "format", "assert", "prove", "old", "distinct", "abort", "exit", "copy",
+    "len", "cap", "push", "append", "pop", "pop_n", "resize", "clear", "index_of",
+    "alloc_index", "alloc_ref", "free", "qput", "qget", "qpoll"
   ]);
   var HL_TY = new Set([
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "varint",
@@ -1829,6 +1836,10 @@
         while (p < n && src[p] === " ") p++;
         if (HL_KW.has(word)) {
           out.push('<span class="k-ed-kw">' + word + "</span>");
+        } else if (HL_CN.has(word)) {
+          out.push('<span class="k-ed-cn">' + word + "</span>");
+        } else if (HL_BU.has(word)) {
+          out.push('<span class="k-ed-bu">' + word + "</span>");
         } else if (HL_TY.has(word) || (word[0] >= "A" && word[0] <= "Z" && /[a-z]/.test(word))) {
           out.push('<span class="k-ed-ty">' + word + "</span>");
         } else if (src[p] === "(" || src[p] === "!" && word === "as") {

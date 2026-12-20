@@ -2099,7 +2099,7 @@
       if (stdTitle) stdTitle.textContent = spec.file;
       if (stdProof) stdProof.textContent = spec.proof;
       if (stdDetail) stdDetail.textContent = isZh() ? spec.zh : spec.en;
-      if (stdCode) stdCode.textContent = spec.code;
+      if (stdCode) stdCode.innerHTML = highlightKHtml(spec.code);
     }
 
     modBtns.forEach(function (b) {
@@ -2107,12 +2107,574 @@
     });
     renderStdlibMod("http");
 
+    // --- Applet 5: k verify Native Formal Prover ---
+    var vfBtns = shell.querySelectorAll("[data-vf-case]");
+    var vfFile = document.getElementById("k-vf-file");
+    var vfBadge = document.getElementById("k-vf-badge");
+    var vfCode = document.getElementById("k-vf-code");
+    var vfCmd = document.getElementById("k-vf-cmd");
+    var vfStatus = document.getElementById("k-vf-status-tag");
+    var vfOut = document.getElementById("k-vf-output");
+    var vfNote = document.getElementById("k-vf-note");
+    var curVfCase = "bsearch";
+
+    var VF_CASES = {
+      bsearch: {
+        file: "binary_search.k",
+        cmd: "$ k verify --json binary_search.k",
+        badgeZh: "SMT-Verified · 0 外部依赖",
+        badgeEn: "SMT-Verified · 0 External Deps",
+        code:
+          'fn binary_search(xs: const i64[:], key: i64) -> i64\n' +
+          '    requires xs.len <= 1000\n' +
+          '    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n' +
+          '{\n' +
+          '    var lo: i64 = 0; var hi: i64 = xs.len;\n' +
+          '    ghost var steps: i64 = 0;\n' +
+          '    while lo < hi\n' +
+          '        invariant 0 <= lo && lo <= hi && hi <= xs.len && steps >= 0\n' +
+          '        decreases hi - lo\n' +
+          '    {\n' +
+          '        ghost { steps += 1; }\n' +
+          '        let mid = lo + (hi - lo) / 2;\n' +
+          '        if xs[mid] == key { return mid; }\n' +
+          '        if xs[mid] < key { lo = mid + 1; } else { hi = mid; }\n' +
+          '    }\n' +
+          '    return -1;\n' +
+          '}',
+        out:
+          '<span class="diag-ok">✓ [SMT-Verified]</span> binary_search :: ensures found_ok (builtin pure-K prover)\n' +
+          '  • Phase 1 K_WITNESS:  sat (non-vacuous preconditions)\n' +
+          '  • Phase 2 K_MUTANT:   caught (spec rejects mutated return)\n' +
+          '  • Phase 3 K_PROOF:    Base + Preservation + Decreases + Early-Return + No-Overflow\n' +
+          '  • ghost `steps`:      0 bytes emitted in machine code',
+        noteZh: "<strong>循环归纳 + 早退证明：</strong>无需安装 Z3，编译器内置纯 K 证明器直接完成二分查找的早退 return、无溢出 mid 计算与 ghost 擦除证明。",
+        noteEn: "<strong>Inductive Loop + Early Return:</strong> Proved end-to-end by K's built-in pure-K prover with zero external installs — covering early return, overflow-free mid, and erased ghost state."
+      },
+      recursion: {
+        file: "tri_sum.k",
+        cmd: "$ k verify --json tri_sum.k",
+        badgeZh: "良基强归纳 · SMT-Verified",
+        badgeEn: "Well-Founded Induction · Verified",
+        code:
+          'recursive fn tri_sum(n: i64) -> i64\n' +
+          '    requires 0 <= n && n <= 1000\n' +
+          '    ensures closed: 2 * result == n * (n + 1)\n' +
+          '    decreases n\n' +
+          '{\n' +
+          '    if n == 0 { return 0; }\n' +
+          '    return n + tri_sum(n - 1);\n' +
+          '}',
+        out:
+          '<span class="diag-ok">✓ [Compiler-Proved]</span> decreases n >= 0 &amp; strictly decreases (n - 1 &lt; n)\n' +
+          '<span class="diag-ok">✓ [SMT-Verified]</span>    tri_sum :: ensures closed (2 * result == n * (n + 1))\n' +
+          '  • polynomial elimination: 2 * (n + call_res) - n*(n+1) == 0\n' +
+          '  • circular recursion without `decreases` is fail-closed rejected',
+        noteZh: "<strong>声音性保障（Z3 Theorem 19）：</strong>自递归调用必须先证明 <code>0 &lt;= decreases(args) &lt; decreases(params)</code> 才引入归纳假设，彻底杜绝无终止循环自证。",
+        noteEn: "<strong>Soundness (Z3 Theorem 19):</strong> Self-recursion must prove <code>0 &lt;= decreases(args) &lt; decreases(params)</code> before assuming the inductive hypothesis, blocking circular self-proofs."
+      },
+      nowrap_par: {
+        file: "nowrap_par.k",
+        cmd: "$ k check nowrap_par.k && k claims --json nowrap_par.k",
+        badgeZh: "无溢出 + 无竞态并行",
+        badgeEn: "Overflow-Free + Race-Free",
+        code:
+          'nowrap fn sq_plus1(x: i64) -> i64\n' +
+          '    requires -1000 <= x && x <= 1000\n' +
+          '    ensures positive: result >= 1\n' +
+          '{ return x * x + 1; }\n\n' +
+          'fn par_add1(dst: i64[:], src: const i64[:])\n' +
+          '    requires dst.len == src.len\n' +
+          '    requires distinct(dst, src)\n' +
+          '{\n' +
+          '    par for i in 0..dst.len { dst[i] = src[i] + 1; }\n' +
+          '}',
+        out:
+          '<span class="diag-ok">✓ [nowrap]</span>  sq_plus1 proven overflow-free (0..1,000,001 in i64)\n' +
+          '<span class="diag-ok">✓ [par for]</span> par_add1 proven race-free (injective affine write + distinct slices)\n' +
+          '  • C codegen: #pragma omp parallel for schedule(static)\n' +
+          '  • C codegen: #pragma clang loop vectorize(enable) interleave(enable)',
+        noteZh: "<strong>把证明花在优化上：</strong><code>nowrap</code> 静态排除溢出，<code>par for</code> 静态证明单射无别名后直接输出 OpenMP / Clang SIMD 并行指令。",
+        noteEn: "<strong>Proofs Spent on Speed:</strong> <code>nowrap</code> proves overflow freedom statically; <code>par for</code> proves disjoint writes and emits OpenMP / Clang SIMD pragmas automatically."
+      }
+    };
+
+    function renderVerifyCase(kind) {
+      curVfCase = kind;
+      var zh = isZh();
+      var spec = VF_CASES[kind] || VF_CASES.bsearch;
+      vfBtns.forEach(function (b) {
+        b.setAttribute("aria-pressed", b.getAttribute("data-vf-case") === kind ? "true" : "false");
+      });
+      if (vfFile) vfFile.textContent = spec.file;
+      if (vfCmd) vfCmd.textContent = spec.cmd;
+      if (vfStatus) vfStatus.textContent = "EXIT 0";
+      if (vfBadge) {
+        vfBadge.className = "k-diag-pill k-diag-pill--ok";
+        vfBadge.textContent = zh ? spec.badgeZh : spec.badgeEn;
+      }
+      if (vfCode) vfCode.innerHTML = highlightKHtml(spec.code);
+      if (vfOut) vfOut.innerHTML = spec.out;
+      if (vfNote) vfNote.innerHTML = zh ? spec.noteZh : spec.noteEn;
+    }
+
+    vfBtns.forEach(function (b) {
+      b.addEventListener("click", function () { renderVerifyCase(b.getAttribute("data-vf-case")); });
+    });
+    renderVerifyCase("bsearch");
+
     window.__kRefreshStudioLocale = function () {
       renderStackStep(curStep);
+      renderVerifyCase(curVfCase);
       renderLifetimeCase(curLtCase);
       renderBceMode(curBceMode);
       renderStdlibMod(curMod);
+      if (window.__kRefreshTypeShowcaseLocale) window.__kRefreshTypeShowcaseLocale();
     };
+  }
+
+  // ---------- Shared Pure-JS K Syntax Highlighter (matches style.css tokens 1:1) ----------
+  var SITE_K_KW = {
+    fn: 1, var: 1, let: 1, const: 1, struct: 1, enum: 1, type: 1, root: 1, match: 1, guard: 1,
+    defer: 1, errdefer: 1, using: 1, checkfree: 1, abortfree: 1, total: 1, nowrap: 1, pure: 1,
+    may_abort: 1, spec: 1, requires: 1, ensures: 1, invariant: 1, decreases: 1, forall: 1,
+    exists: 1, ghost: 1, par: 1, async: 1, await: 1, extern: 1, export: 1, return: 1, from: 1,
+    for: 1, in: 1, upto: 1, while: 1, loop: 1, if: 1, else: 1, block: 1, break: 1, continue: 1,
+    import: 1, namespace: 1, as: 1, recursive: 1, reusable: 1, thread_fn: 1, task_scope: 1,
+    where: 1, own: 1, inline: 1, simd: 1, pad: 1, default: 1
+  };
+  var SITE_K_CN = { true: 1, false: 1, null: 1, self: 1, result: 1 };
+  var SITE_K_BU = {
+    print: 1, str: 1, format: 1, assert: 1, prove: 1, old: 1, distinct: 1, abort: 1, exit: 1,
+    copy: 1, len: 1, cap: 1, push: 1, append: 1, pop: 1, pop_n: 1, resize: 1, clear: 1
+  };
+  var SITE_K_TY = {
+    i8: 1, i16: 1, i32: 1, i64: 1, u8: 1, u16: 1, u32: 1, u64: 1, f32: 1, f64: 1, bool: 1,
+    varint: 1, slot_pool: 1, slice_pool: 1, dictionary: 1, void: 1
+  };
+
+  function escHtmlFast(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlightKHtml(src) {
+    var out = [];
+    var i = 0, n = src.length;
+    while (i < n) {
+      var ch = src[i];
+      if (ch === "/" && src[i + 1] === "/") {
+        var j = src.indexOf("\n", i);
+        if (j === -1) j = n;
+        out.push('<span class="cm">' + escHtmlFast(src.slice(i, j)) + "</span>");
+        i = j;
+        continue;
+      }
+      if (ch === "/" && src[i + 1] === "*") {
+        var ce = src.indexOf("*/", i + 2);
+        ce = ce === -1 ? n : ce + 2;
+        out.push('<span class="cm">' + escHtmlFast(src.slice(i, ce)) + "</span>");
+        i = ce;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        var q = ch, s = i + 1;
+        while (s < n && src[s] !== q && src[s] !== "\n") {
+          if (src[s] === "\\" && s + 1 < n) s += 2;
+          else s++;
+        }
+        if (s < n && src[s] === q) s++;
+        out.push('<span class="str">' + escHtmlFast(src.slice(i, s)) + "</span>");
+        i = s;
+        continue;
+      }
+      if (ch >= "0" && ch <= "9") {
+        var k = i;
+        if (ch === "0" && (src[i + 1] === "x" || src[i + 1] === "X")) {
+          k += 2;
+          while (k < n && /[0-9a-fA-F_]/.test(src[k])) k++;
+        } else {
+          while (k < n && /[0-9_]/.test(src[k])) k++;
+          if (src[k] === "." && src[k + 1] >= "0" && src[k + 1] <= "9") {
+            k++;
+            while (k < n && /[0-9_]/.test(src[k])) k++;
+          }
+        }
+        out.push('<span class="num">' + escHtmlFast(src.slice(i, k)) + "</span>");
+        i = k;
+        continue;
+      }
+      if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_") {
+        var m = i + 1;
+        while (m < n && /[A-Za-z0-9_]/.test(src[m])) m++;
+        var w = src.slice(i, m);
+        var p = m;
+        while (p < n && src[p] === " ") p++;
+        if (SITE_K_KW[w]) out.push('<span class="kw">' + w + "</span>");
+        else if (SITE_K_CN[w]) out.push('<span class="cn">' + w + "</span>");
+        else if (SITE_K_BU[w]) out.push('<span class="bu">' + w + "</span>");
+        else if (SITE_K_TY[w] || (w[0] >= "A" && w[0] <= "Z" && /[a-z]/.test(w))) out.push('<span class="ty">' + w + "</span>");
+        else if (src[p] === "(") out.push('<span class="fn">' + w + "</span>");
+        else out.push(w);
+        i = m;
+        continue;
+      }
+      if ("+-*/%=&|^!<>~?.:;,".indexOf(ch) !== -1) {
+        var o = i + 1;
+        while (o < n && "+-*/%=&|^!<>~?.:;,".indexOf(src[o]) !== -1) o++;
+        out.push('<span class="op">' + escHtmlFast(src.slice(i, o)) + "</span>");
+        i = o;
+        continue;
+      }
+      out.push(escHtmlFast(ch));
+      i++;
+    }
+    return out.join("");
+  }
+
+  // ---------- 01b: Homepage Live Typing Syntax & Capabilities Showcase ----------
+  function initTypeShowcase() {
+    var root = document.getElementById("k-type-showcase");
+    if (!root) return;
+    var tabBtns = Array.prototype.slice.call(root.querySelectorAll("[data-type-chapter]"));
+    var fileEl = document.getElementById("k-type-filename");
+    var langTag = document.getElementById("k-type-lang-tag");
+    var gutterEl = document.getElementById("k-type-gutter");
+    var codeEl = document.getElementById("k-type-code");
+    var caretEl = document.getElementById("k-type-caret");
+    var cmdEl = document.getElementById("k-type-cmd");
+    var verdictEl = document.getElementById("k-type-verdict");
+    var termOut = document.getElementById("k-type-term-out");
+    var descEl = document.getElementById("k-type-desc");
+    var chipsEl = document.getElementById("k-type-chips");
+    var replayBtn = document.getElementById("k-type-replay");
+    var skipBtn = document.getElementById("k-type-skip");
+    var autoBtn = document.getElementById("k-type-auto");
+
+    var CHAPTER_ORDER = ["verify", "nowrap", "parfor", "statemachine", "modern"];
+    var CHAPTERS = {
+      verify: {
+        file: "binary_search.k",
+        cmd: "$ k verify --json binary_search.k",
+        verdictZh: "SMT-Verified · 0 外部依赖",
+        verdictEn: "SMT-Verified · 0 External Deps",
+        descZh: "内置纯 K 数学定理证明器直接验证循环不变量、早退 return、防溢出中点计算与零运行时开销的 ghost 证明状态，并自动通过三阶段自闭环门禁。",
+        descEn: "K's built-in pure-K theorem prover verifies loop invariants, early returns, overflow-free midpoints, and zero-overhead ghost proof state through a 3-phase fail-closed gate.",
+        chips: ["k verify (builtin)", "invariant + decreases", "ghost 0-cost", "K_WITNESS + K_MUTANT"],
+        code:
+          'fn binary_search(xs: const i64[:], key: i64) -> i64\n' +
+          '    requires xs.len <= 1000\n' +
+          '    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n' +
+          '{\n' +
+          '    var lo: i64 = 0;\n' +
+          '    var hi: i64 = xs.len;\n' +
+          '    ghost var steps: i64 = 0;\n' +
+          '    while lo < hi\n' +
+          '        invariant 0 <= lo && lo <= hi && hi <= xs.len && steps >= 0\n' +
+          '        decreases hi - lo\n' +
+          '    {\n' +
+          '        ghost { steps += 1; }\n' +
+          '        let mid = lo + (hi - lo) / 2;\n' +
+          '        if xs[mid] == key { return mid; }\n' +
+          '        if xs[mid] < key { lo = mid + 1; } else { hi = mid; }\n' +
+          '    }\n' +
+          '    return -1;\n' +
+          '}',
+        lines: [
+          '<span class="diag-ok">✓ [K_WITNESS]</span>  requires satisfiable (non-vacuous)',
+          '<span class="diag-ok">✓ [K_MUTANT]</span>   planted mutant caught (non-tautological)',
+          '<span class="diag-ok">✓ [SMT-Verified]</span> binary_search :: ensures found_ok (builtin)',
+          '  • early return + overflow-free mid + ghost erased (0 insns)'
+        ]
+      },
+      nowrap: {
+        file: "inductive_nowrap.k",
+        cmd: "$ k verify inductive_nowrap.k && k run inductive_nowrap.k",
+        verdictZh: "无溢出 + 良基强归纳通过",
+        verdictEn: "Overflow-Free + Inductive Proof",
+        descZh: "nowrap fn 在编译期静态排除一切机器整数溢出；recursive fn 强制显式 decreases 严格递减，防止循环自证，并用多项式伪除消元零依赖证通闭式公式。",
+        descEn: "nowrap fn proves every integer operation overflow-free at compile time; recursive fn requires strict decreases to guarantee well-founded induction and block circular self-proofs.",
+        chips: ["nowrap fn", "default nowrap;", "recursive + decreases", "Z3 Theorem 19"],
+        code:
+          'nowrap fn sq_plus1(x: i64) -> i64\n' +
+          '    requires -1000 <= x && x <= 1000\n' +
+          '    ensures positive: result >= 1\n' +
+          '{ return x * x + 1; }\n\n' +
+          'recursive fn tri_sum(n: i64) -> i64\n' +
+          '    requires 0 <= n && n <= 1000\n' +
+          '    ensures closed: 2 * result == n * (n + 1)\n' +
+          '    decreases n\n' +
+          '{\n' +
+          '    if n == 0 { return 0; }\n' +
+          '    return n + tri_sum(n - 1);\n' +
+          '}',
+        lines: [
+          '<span class="diag-ok">✓ [nowrap]</span>       sq_plus1 proven overflow-free in i64',
+          '<span class="diag-ok">✓ [decreases]</span>    tri_sum(n - 1): 0 <= n - 1 < n verified',
+          '<span class="diag-ok">✓ [SMT-Verified]</span> tri_sum :: 2 * result == n * (n + 1)',
+          '  • stdout: sq_plus1(7) = 50, tri_sum(10) = 55'
+        ]
+      },
+      parfor: {
+        file: "par_simd.k",
+        cmd: "$ k claims --only par_add1 par_simd.k && k build -O3 par_simd.k",
+        verdictZh: "无竞态 par for · OpenMP / SIMD",
+        verdictEn: "Race-Free par for · OpenMP / SIMD",
+        descZh: "par for 由编译器静态证明单射仿射写入（a * i + c, a != 0）、无外层可变状态修改与切片 distinct 非别名，直接生成 OpenMP 与 Clang/GCC 向量化指令。",
+        descEn: "par for statically proves injective affine writes (a * i + c, a != 0), zero outer mutations, and distinct non-aliasing slices — emitting OpenMP and Clang/GCC SIMD pragmas.",
+        chips: ["par for", "requires distinct", "#pragma omp parallel for", "clang vectorize(enable)"],
+        code:
+          'fn par_add1(dst: i64[:], src: const i64[:])\n' +
+          '    requires dst.len == src.len\n' +
+          '    requires distinct(dst, src)\n' +
+          '{\n' +
+          '    par for i in 0..dst.len {\n' +
+          '        dst[i] = src[i] + 1;\n' +
+          '    }\n' +
+          '}\n\n' +
+          'fn main() {\n' +
+          '    let src: i64[4] = [10, 20, 30, 40];\n' +
+          '    var dst: i64[4] = [0; 4];\n' +
+          '    par_add1(dst[..], src[..]);\n' +
+          '    print(dst[3]);\n' +
+          '}',
+        lines: [
+          '<span class="diag-ok">✓ [BCE + Distinct]</span> dst and src statically non-aliasing',
+          '<span class="diag-ok">✓ [par for]</span>        proven race-free (stride a = 1 != 0)',
+          '  • C11 emit: #pragma omp parallel for schedule(static)',
+          '  • C11 emit: #pragma clang loop vectorize(enable)'
+        ]
+      },
+      statemachine: {
+        file: "state_window.k",
+        cmd: "$ k verify --emit-bmc harness.c --unwind 8 state_window.k",
+        verdictZh: "不变量 + 状态机 + C11 BMC",
+        verdictEn: "Invariants + Enum FSM + C11 BMC",
+        descZh: "struct invariant 在构造与读取时自动校验并注入前提；无负载 enum 状态机与 match 表达式支持全路径证明，且可导出零告警 C11 CBMC 校验桩。",
+        descEn: "struct invariants are checked on construction and injected on read; fieldless enum state machines and match arms are verified path-sensitively and export clean C11 CBMC harnesses.",
+        chips: ["struct invariant", "enum state machine", "match", "--emit-bmc C11"],
+        code:
+          'struct Window {\n' +
+          '    lo: i64 = 0, hi: i64 = 0,\n' +
+          '    invariant ord: 0 <= lo && lo <= hi && hi <= 10000,\n' +
+          '}\n' +
+          'enum Conn { Idle, Open, Closed }\n\n' +
+          'fn conn_step(s: Conn, close: bool) -> Conn\n' +
+          '    ensures not_idle: result != Conn.Idle\n' +
+          '{\n' +
+          '    return match s {\n' +
+          '        Idle => if close { Conn.Closed } else { Conn.Open },\n' +
+          '        Open => if close { Conn.Closed } else { Conn.Open },\n' +
+          '        Closed => Conn.Closed,\n' +
+          '    };\n' +
+          '}',
+        lines: [
+          '<span class="diag-ok">✓ [struct invariant]</span> Window.ord checked &amp; auto-assumed',
+          '<span class="diag-ok">✓ [SMT-Verified]</span>     conn_step :: ensures not_idle',
+          '<span class="diag-ok">✓ [--emit-bmc]</span>       harness.c emitted (typedef struct + enum)',
+          '  • clang -std=c11 -Wall -Wextra -Werror -fsyntax-only: 0 warnings'
+        ]
+      },
+      modern: {
+        file: "modern_systems.k",
+        cmd: "$ k build -O3 --lto modern_systems.k && ./modern_systems",
+        verdictZh: "零 GC · O(1) 栈回收 · 55 KB",
+        verdictEn: "Zero GC · O(1) Rewind · 55 KB",
+        descZh: "using / defer / errdefer 确定性清理、可选链 ?. 与空合并 ??、结构体更新 ..base、UFCS 链式构建器与结构化 async task_scope，兼具现代表达力与极致性能。",
+        descEn: "Deterministic using / defer / errdefer cleanup, ?. and ?? optionals, ..base struct updates, fluent UFCS pipelines, and structured async task_scope — modern ergonomics at C speed.",
+        chips: ["using + errdefer", "?. / ?? / ..base", "UFCS pipeline", "async task_scope"],
+        code:
+          'import std;\n\n' +
+          'struct Config { host: const u8[:] = "127.0.0.1", port: u16 = 8080 }\n\n' +
+          'fn main() {\n' +
+          '    let prod = Config { ..Config {}, port: 443 };\n' +
+          '    var nums: i64[>..] = [1, 2, 3, 4, 5];\n' +
+          '    defer { print("scope rewound in O(1), port=", prod.port); }\n' +
+          '    let sq = nums.map() { it * it };\n' +
+          '    print("squares=", sq);\n' +
+          '}',
+        lines: [
+          '<span class="diag-ok">✓ [k build -O3 --lto]</span> built 55 KB native executable (0 GC)',
+          '  • stdout: squares=[1, 4, 9, 16, 25]',
+          '  • stdout: scope rewound in O(1), port=443',
+          '  • heap allocations: 0 · datastack rewind: 1 CPU instruction'
+        ]
+      }
+    };
+
+    var curKey = "verify";
+    var curIdx = 0;
+    var typeTimer = 0;
+    var autoNextTimer = 0;
+    var autoCycle = true;
+    var hasStarted = false;
+    var reducedMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+    function clearTimers() {
+      if (typeTimer) { clearTimeout(typeTimer); typeTimer = 0; }
+      if (autoNextTimer) { clearTimeout(autoNextTimer); autoNextTimer = 0; }
+    }
+
+    function updateGutter(text) {
+      if (!gutterEl) return;
+      var lineCount = text.split("\n").length;
+      var nums = [];
+      for (var i = 1; i <= lineCount; i++) nums.push(String(i));
+      gutterEl.textContent = nums.join("\n");
+    }
+
+    function renderMeta(key, finished) {
+      var spec = CHAPTERS[key] || CHAPTERS.verify;
+      var zh = isZh();
+      tabBtns.forEach(function (b) {
+        b.setAttribute("aria-pressed", b.getAttribute("data-type-chapter") === key ? "true" : "false");
+      });
+      if (fileEl) fileEl.textContent = spec.file;
+      if (cmdEl) cmdEl.textContent = spec.cmd;
+      if (langTag) langTag.textContent = finished ? "K · ready" : (zh ? "K · 正在输入…" : "K · typing…");
+      if (verdictEl) {
+        verdictEl.textContent = finished ? (zh ? spec.verdictZh : spec.verdictEn) : (zh ? "等待输入完成…" : "Typing…");
+      }
+      if (descEl) descEl.textContent = zh ? spec.descZh : spec.descEn;
+      if (chipsEl) {
+        chipsEl.innerHTML = spec.chips.map(function (c) {
+          return '<span class="k-type-chip">' + escHtmlFast(c) + "</span>";
+        }).join("");
+      }
+    }
+
+    function renderTermLines(spec, instant) {
+      if (!termOut) return;
+      if (instant) {
+        termOut.innerHTML = spec.lines.map(function (ln) {
+          return '<span class="k-type-term-line">' + ln + "</span>";
+        }).join("");
+        return;
+      }
+      termOut.innerHTML = "";
+      spec.lines.forEach(function (ln, idx) {
+        setTimeout(function () {
+          if (curKey !== Object.keys(CHAPTERS).find(function (k) { return CHAPTERS[k] === spec; })) return;
+          var sp = document.createElement("span");
+          sp.className = "k-type-term-line";
+          sp.innerHTML = ln;
+          termOut.appendChild(sp);
+        }, idx * 140);
+      });
+    }
+
+    function scheduleAutoAdvance() {
+      if (!autoCycle || reducedMotion) return;
+      autoNextTimer = setTimeout(function () {
+        var pos = CHAPTER_ORDER.indexOf(curKey);
+        var nextKey = CHAPTER_ORDER[(pos + 1) % CHAPTER_ORDER.length];
+        startChapter(nextKey, false);
+      }, 4200);
+    }
+
+    function finishChapter(key, instant) {
+      var spec = CHAPTERS[key] || CHAPTERS.verify;
+      curIdx = spec.code.length;
+      if (codeEl) codeEl.innerHTML = highlightKHtml(spec.code);
+      updateGutter(spec.code);
+      if (caretEl) caretEl.classList.add("is-done");
+      renderMeta(key, true);
+      renderTermLines(spec, instant);
+      scheduleAutoAdvance();
+    }
+
+    function startChapter(key, instant) {
+      clearTimers();
+      curKey = key;
+      var spec = CHAPTERS[key] || CHAPTERS.verify;
+      if (caretEl) caretEl.classList.remove("is-done");
+      if (instant || reducedMotion) {
+        finishChapter(key, true);
+        return;
+      }
+      curIdx = 0;
+      if (codeEl) codeEl.innerHTML = "";
+      updateGutter(" ");
+      if (termOut) {
+        termOut.innerHTML = '<span class="cm">' + (isZh() ? "// 正在输入源码，完成后自动运行编译与证明…" : "// Typing source code — verification runs automatically on completion…") + "</span>";
+      }
+      renderMeta(key, false);
+
+      function step() {
+        if (curKey !== key) return;
+        var src = spec.code;
+        if (curIdx >= src.length) {
+          finishChapter(key, false);
+          return;
+        }
+        // Advance 2–4 chars smoothly (faster across indentation spaces)
+        var chunk = 2;
+        if (src[curIdx] === " " && src[curIdx + 1] === " ") {
+          while (curIdx + chunk < src.length && src[curIdx + chunk] === " ") chunk++;
+        } else if (src[curIdx] === "\n") {
+          chunk = 1;
+        } else if (src.length > 360) {
+          chunk = 3;
+        }
+        curIdx = Math.min(src.length, curIdx + chunk);
+        var slice = src.slice(0, curIdx);
+        if (codeEl) codeEl.innerHTML = highlightKHtml(slice);
+        updateGutter(slice);
+        var ch = src[curIdx - 1];
+        var delay = ch === "\n" ? 72 : (ch === ";" || ch === "{" || ch === "}" ? 44 : 18);
+        typeTimer = setTimeout(step, delay);
+      }
+      typeTimer = setTimeout(step, 80);
+    }
+
+    tabBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        startChapter(b.getAttribute("data-type-chapter"), false);
+      });
+    });
+    if (replayBtn) {
+      replayBtn.addEventListener("click", function () { startChapter(curKey, false); });
+    }
+    if (skipBtn) {
+      skipBtn.addEventListener("click", function () {
+        clearTimers();
+        finishChapter(curKey, true);
+      });
+    }
+    if (autoBtn) {
+      autoBtn.addEventListener("click", function () {
+        autoCycle = !autoCycle;
+        autoBtn.setAttribute("aria-pressed", autoCycle ? "true" : "false");
+        if (!autoCycle && autoNextTimer) {
+          clearTimeout(autoNextTimer);
+          autoNextTimer = 0;
+        } else if (autoCycle && curIdx >= (CHAPTERS[curKey] || CHAPTERS.verify).code.length) {
+          scheduleAutoAdvance();
+        }
+      });
+    }
+
+    window.__kRefreshTypeShowcaseLocale = function () {
+      var spec = CHAPTERS[curKey] || CHAPTERS.verify;
+      renderMeta(curKey, curIdx >= spec.code.length);
+    };
+
+    if ("IntersectionObserver" in window && !reducedMotion) {
+      var obs = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting && !hasStarted) {
+            hasStarted = true;
+            obs.disconnect();
+            startChapter("verify", false);
+          }
+        });
+      }, { threshold: 0.18 });
+      obs.observe(root);
+      // Pre-populate meta so card looks rich before scroll
+      renderMeta("verify", false);
+    } else {
+      hasStarted = true;
+      startChapter("verify", true);
+    }
   }
 
   // ---------- 02: Interactive Benchmark Explorer ----------
@@ -2988,6 +3550,11 @@
       actions.className = "kui-code-actions";
 
       if (lang === "K") {
+        // Fallback K highlighting if a static K block arrived without Pandoc token spans
+        var innerCode = block.querySelector("code");
+        if (innerCode && !innerCode.querySelector("span.kw, span.dt, span.fu, span.co, span.st, span.dv, span.k-ed-kw")) {
+          innerCode.innerHTML = highlightKHtml(innerCode.textContent || "");
+        }
         var asmBtn = document.createElement("button");
         asmBtn.type = "button";
         asmBtn.className = "kui-copy-btn kui-asm-btn";
@@ -4698,6 +5265,7 @@
     enhanceTables();
     initAtlasAndLightbox();
     initHeroReelAndCmds();
+    initTypeShowcase();
     initLiveStudio();
     initAsmDrawer();
     initBenchExplorer();
