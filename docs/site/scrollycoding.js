@@ -278,22 +278,35 @@
     var codeWrap = document.createElement("div");
     codeWrap.className = "k-sc-code-wrap";
 
+    var pre = document.createElement("pre");
+    pre.className = "k-sc-pre";
+
     var lens = document.createElement("div");
     lens.className = "k-sc-lens";
     lens.setAttribute("aria-hidden", "true");
 
-    var ghosts = document.createElement("div");
+    var gutterEl = document.createElement("div");
+    gutterEl.className = "k-sc-gutter";
+    gutterEl.setAttribute("aria-hidden", "true");
+
+    var stageClip = document.createElement("div");
+    stageClip.className = "k-sc-stage-clip";
+
+    // Real <code> inside <pre> so exiting ghosts keep exact monospace metrics & full Pandoc/K syntax colors!
+    var ghosts = document.createElement("code");
     ghosts.className = "k-sc-ghosts";
     ghosts.setAttribute("aria-hidden", "true");
 
-    var pre = document.createElement("pre");
-    pre.className = "k-sc-pre";
     var codeEl = document.createElement("code");
     codeEl.className = "k-sc-code";
-    pre.appendChild(codeEl);
 
-    codeWrap.appendChild(lens);
-    codeWrap.appendChild(ghosts);
+    stageClip.appendChild(ghosts);
+    stageClip.appendChild(codeEl);
+
+    pre.appendChild(lens);
+    pre.appendChild(gutterEl);
+    pre.appendChild(stageClip);
+
     codeWrap.appendChild(pre);
     viewport.appendChild(codeWrap);
 
@@ -408,10 +421,14 @@
 
     function positionLens(focusIndices, shouldScroll) {
       var rows = codeEl.children;
+      var lns = gutterEl.children;
       if (!focusIndices || !focusIndices.length || !rows.length) {
         codeWrap.classList.remove("has-focus");
         lens.style.opacity = "0";
-        for (var i = 0; i < rows.length; i++) rows[i].classList.remove("is-focus");
+        for (var i = 0; i < rows.length; i++) {
+          rows[i].classList.remove("is-focus");
+          if (lns[i]) lns[i].classList.remove("is-focus");
+        }
         return;
       }
       var set = Object.create(null);
@@ -431,16 +448,19 @@
       }
       codeWrap.classList.add("has-focus");
       for (var r = 0; r < rows.length; r++) {
-        rows[r].classList.toggle("is-focus", !!set[r]);
+        var on = !!set[r];
+        rows[r].classList.toggle("is-focus", on);
+        if (lns[r]) lns[r].classList.toggle("is-focus", on);
       }
 
-      // Glide lens smoothly to bounding box of first..last focused line (when contiguous or short span)
+      // Glide lens smoothly to bounding box of first..last focused line (relative to <pre>)
       var firstRow = rows[minIdx];
       var lastRow = rows[maxIdx];
       var isContiguous = (maxIdx - minIdx + 1) === Object.keys(set).length;
+      var clipTop = stageClip.offsetTop || 0;
       if (firstRow && lastRow && isContiguous) {
-        var top = firstRow.offsetTop;
-        var h = (lastRow.offsetTop + lastRow.offsetHeight) - top;
+        var top = clipTop + firstRow.offsetTop;
+        var h = (lastRow.offsetTop + lastRow.offsetHeight) - firstRow.offsetTop;
         lens.style.transform = "translateY(" + top + "px)";
         lens.style.height = Math.max(20, h) + "px";
         lens.style.opacity = "1";
@@ -449,7 +469,7 @@
       }
 
       if (shouldScroll && firstRow && viewport.scrollHeight > viewport.clientHeight + 12) {
-        var targetTop = Math.max(0, firstRow.offsetTop - Math.max(32, viewport.clientHeight * 0.24));
+        var targetTop = Math.max(0, (clipTop + firstRow.offsetTop) - Math.max(32, viewport.clientHeight * 0.24));
         viewport.scrollTo({ top: targetTop, behavior: reducedMotion ? "auto" : "smooth" });
       }
     }
@@ -604,11 +624,11 @@
       var matches = hadPrev ? computeLineMatches(curLines, nextLines) : { prevToNext: {}, nextToPrev: {}, morphPrev: {}, morphNext: {} };
       var hasShared = Object.keys(matches.nextToPrev).length > 0 || Object.keys(matches.morphNext).length > 0;
 
-      // Spawn exiting ghosts drifting smoothly OUT past the four container edges
+      // Spawn translucent exiting ghosts drifting smoothly OUT past the four clipped code-stage edges
       if (ghostTimer) { clearTimeout(ghostTimer); ghostTimer = null; }
       ghosts.innerHTML = "";
       if (hadPrev && !reducedMotion) {
-        armMorphClip(1020);
+        armMorphClip(1040);
         var ghostCount = 0;
         for (var pi = 0; pi < oldRowsSnap.length && ghostCount < 36; pi++) {
           if (matches.prevToNext[pi] === undefined) {
@@ -626,22 +646,28 @@
             }
             g.style.setProperty("--sc-ox", gv.x + "px");
             g.style.setProperty("--sc-oy", gv.y + "px");
-            g.style.setProperty("--sc-d", Math.min(120, ghostCount * 14) + "ms");
+            g.style.setProperty("--sc-d", Math.min(72, ghostCount * 9) + "ms");
             ghosts.appendChild(g);
             ghostCount++;
           }
         }
-        ghostTimer = setTimeout(function () { ghosts.innerHTML = ""; }, 760);
+        ghostTimer = setTimeout(function () { ghosts.innerHTML = ""; }, 560);
       }
 
-      // Render new rows into the SINGLE persistent <code> element
+      // Render stationary gutter line numbers + code rows into separate containers
+      gutterEl.innerHTML = "";
       codeEl.innerHTML = "";
+      var gutterFrag = document.createDocumentFragment();
       var frag = document.createDocumentFragment();
       var flipRows = [];
       var enterCount = 0;
       var totalNext = nextRich.length;
 
       for (var ni = 0; ni < totalNext; ni++) {
+        var lnSpan = document.createElement("span");
+        lnSpan.className = "k-sc-ln";
+        lnSpan.textContent = String(ni + 1);
+
         var row = document.createElement("span");
         var matchedPrev = matches.nextToPrev[ni];
         var morphedFrom = matches.morphNext[ni];
@@ -650,20 +676,16 @@
         row.className = "k-sc-row" + (isNew && hasShared ? " is-changed" : "");
         row.setAttribute("data-ln", String(ni + 1));
 
-        var lnSpan = document.createElement("span");
-        lnSpan.className = "k-sc-ln";
-        lnSpan.textContent = String(ni + 1);
-
         var txtSpan = document.createElement("span");
         txtSpan.className = "k-sc-txt";
         txtSpan.innerHTML = nextRich[ni].html || " ";
 
-        row.appendChild(lnSpan);
         row.appendChild(txtSpan);
 
         if (opts && opts.onLineClick) {
           (function (lineNum) {
             row.addEventListener("click", function () { opts.onLineClick(lineNum); });
+            lnSpan.addEventListener("click", function () { opts.onLineClick(lineNum); });
           })(ni + 1);
         }
 
@@ -675,12 +697,15 @@
             row.classList.add("k-sc-row-enter");
             row.style.setProperty("--sc-ix", ev.x + "px");
             row.style.setProperty("--sc-iy", ev.y + "px");
-            row.style.setProperty("--sc-d", Math.min(240, enterCount * 26) + "ms");
+            // Stagger slightly after ghosts begin fading so exiting & entering code never collide darkly
+            row.style.setProperty("--sc-d", (75 + Math.min(200, enterCount * 22)) + "ms");
             enterCount++;
           }
         }
+        gutterFrag.appendChild(lnSpan);
         frag.appendChild(row);
       }
+      gutterEl.appendChild(gutterFrag);
       codeEl.appendChild(frag);
       curLines = nextLines.slice();
       curRich = nextRich.slice();

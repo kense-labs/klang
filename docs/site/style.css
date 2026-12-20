@@ -7026,23 +7026,50 @@ html[data-theme="dark"] .k-mc-ribbon {
 }
 
 .k-sc-pre {
+  --sc-lh: 21px;
+  position: relative;
+  display: flex;
+  align-items: stretch;
   margin: 0 !important;
   padding: 0.85rem 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
   color: var(--code-fg);
-  font: 400 13px/1.62 var(--mono) !important;
+  font: 400 13px/21px var(--mono) !important;
   overflow: visible !important;
 }
 
+.k-sc-gutter {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 2.75rem;
+  user-select: none;
+}
+
+.k-sc-stage-clip {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  z-index: 2;
+}
+
+.k-sc-viewport.is-morphing .k-sc-stage-clip {
+  overflow: hidden;
+}
+
 .k-sc-code {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   min-width: 100%;
 }
 
-/* Sliding Spotlight Lens (GPU-accelerated smooth glide) */
+/* Sliding Spotlight Lens (GPU-accelerated smooth glide across gutter + code) */
 .k-sc-lens {
   position: absolute;
   left: 0;
@@ -7053,28 +7080,34 @@ html[data-theme="dark"] .k-mc-ribbon {
   pointer-events: none;
   z-index: 4;
   border-left: 3px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 8.5%, transparent);
+  background: color-mix(in srgb, var(--accent) 7.5%, transparent);
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
               height 420ms cubic-bezier(0.22, 1, 0.36, 1),
               opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Removed-Line Ghost Layer during FLIP Morph (clipped cleanly to right of stationary gutter) */
+/* Removed-Line Ghost Layer: real <code> inside <pre> & .k-sc-stage-clip so syntax colors & font match 1:1 */
 .k-sc-ghosts {
   position: absolute;
   inset: 0;
+  display: block;
   pointer-events: none;
   z-index: 1;
   overflow: hidden;
-  clip-path: inset(0 0 0 2.75rem);
+  font: inherit;
+  line-height: inherit;
+  background: transparent !important;
+  padding: 0 !important;
+  border: 0 !important;
 }
 
 .k-sc-row {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: baseline;
-  min-height: 1.62em;
+  align-items: center;
+  height: var(--sc-lh);
+  line-height: var(--sc-lh);
   padding: 0 1rem 0 0;
   border-left: 2px solid transparent;
   transition: opacity 340ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -7082,28 +7115,25 @@ html[data-theme="dark"] .k-mc-ribbon {
               border-color 340ms ease;
 }
 
-.k-scrolly-sample .k-sc-row {
+.k-scrolly-sample .k-sc-row,
+.k-scrolly-sample .k-sc-ln {
   cursor: pointer;
 }
 
 .k-sc-ln {
-  position: relative;
-  z-index: 3;
-  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--sc-lh);
+  line-height: var(--sc-lh);
   width: 2.75rem;
   padding-right: 0.8rem;
-  text-align: right;
   font-size: 0.74rem;
   color: var(--muted);
   opacity: 0.52;
   user-select: none;
   font-variant-numeric: tabular-nums;
   transition: color 260ms ease, opacity 260ms ease;
-}
-
-/* Mask left-entering code cleanly at the stationary line-number gutter edge during morph */
-.k-sc-viewport.is-morphing .k-sc-ln {
-  background: var(--code-bg);
 }
 
 .k-sc-txt {
@@ -7115,11 +7145,13 @@ html[data-theme="dark"] .k-mc-ribbon {
 }
 
 /* Focus Dimming + Spotlight Highlight */
-.k-sc-code-wrap.has-focus .k-sc-row {
+.k-sc-code-wrap.has-focus .k-sc-row,
+.k-sc-code-wrap.has-focus .k-sc-ln {
   opacity: 0.32;
 }
 
-.k-sc-code-wrap.has-focus:hover .k-sc-row {
+.k-sc-code-wrap.has-focus:hover .k-sc-row,
+.k-sc-code-wrap.has-focus:hover .k-sc-ln {
   opacity: 0.72;
 }
 
@@ -7127,63 +7159,62 @@ html[data-theme="dark"] .k-mc-ribbon {
   opacity: 1;
 }
 
-.k-sc-code-wrap.has-focus .k-sc-row.is-focus .k-sc-ln {
+.k-sc-code-wrap.has-focus .k-sc-ln.is-focus {
   color: var(--accent);
   opacity: 1;
   font-weight: 600;
 }
 
-/* Spatial Four-Edge Code Choreography (code text glides in from outside container edges; line numbers stay fixed) */
+/* Spatial Four-Edge Code Choreography (translucent fade-out ghosts + smooth syntax-colored fly-in; fixed gutter) */
 .k-sc-row.is-changed {
-  border-left-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-left-color: color-mix(in srgb, var(--accent) 42%, transparent);
   animation: kScMorphSweep 900ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
 .k-sc-row.k-sc-row-enter > .k-sc-txt {
   will-change: transform, opacity;
-  animation: kScRowFlyIn 780ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
+  animation: kScRowFlyIn 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
 .k-sc-row.k-sc-row-arrive > .k-sc-txt {
   will-change: transform, opacity;
-  animation: kScFocusArrive 640ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
+  animation: kScFocusArrive 600ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
 .k-sc-row.k-sc-ghost-out {
   position: absolute;
   left: 0;
   right: 0;
-}
-
-.k-sc-row.k-sc-ghost-out > .k-sc-ln {
-  visibility: hidden;
+  border-left-color: transparent !important;
+  background: transparent !important;
 }
 
 .k-sc-row.k-sc-ghost-out > .k-sc-txt {
   will-change: transform, opacity;
-  animation: kScGhostFlyOut 580ms cubic-bezier(0.32, 0, 0.67, 0) var(--sc-d, 0ms) forwards;
+  animation: kScGhostFlyOut 420ms cubic-bezier(0.32, 0, 0.67, 0) var(--sc-d, 0ms) forwards;
 }
 
 @keyframes kScRowFlyIn {
   0%   { opacity: 0; transform: translate3d(var(--sc-ix, 160px), var(--sc-iy, 0px), 0) scale(0.985); }
-  30%  { opacity: 0.94; }
+  45%  { opacity: 0.72; }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes kScFocusArrive {
   0%   { opacity: 0; transform: translate3d(var(--sc-ix, 90px), var(--sc-iy, 16px), 0); }
-  32%  { opacity: 0.95; }
+  45%  { opacity: 0.78; }
   100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes kScGhostFlyOut {
-  0%   { opacity: 0.88; transform: translate3d(0, 0, 0) scale(1); }
+  0%   { opacity: 0.52; transform: translate3d(0, 0, 0) scale(1); }
+  55%  { opacity: 0.14; }
   100% { opacity: 0; transform: translate3d(var(--sc-ox, -140px), var(--sc-oy, 0px), 0) scale(0.985); }
 }
 
 @keyframes kScMorphSweep {
-  0%   { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  62%  { background: color-mix(in srgb, var(--accent) 3.5%, transparent); }
+  0%   { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+  55%  { background: color-mix(in srgb, var(--accent) 1.8%, transparent); }
   100% { background: transparent; }
 }
 
