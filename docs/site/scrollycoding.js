@@ -619,6 +619,11 @@
             g.style.top = oldTops[pi] + "px";
             g.style.transform = "";
             g.style.transition = "";
+            var gTxt = g.querySelector(".k-sc-txt");
+            if (gTxt) {
+              gTxt.style.transform = "";
+              gTxt.style.transition = "";
+            }
             g.style.setProperty("--sc-ox", gv.x + "px");
             g.style.setProperty("--sc-oy", gv.y + "px");
             g.style.setProperty("--sc-d", Math.min(120, ghostCount * 14) + "ms");
@@ -664,7 +669,7 @@
 
         if (hadPrev && !reducedMotion) {
           if (matchedPrev !== undefined) {
-            flipRows.push({ row: row, oldTop: oldTops[matchedPrev] });
+            flipRows.push({ row: row, txt: txtSpan, oldTop: oldTops[matchedPrev] });
           } else {
             var ev = computeEdgeVector(ni, totalNext, vw, vh, dir, isMorph, false);
             row.classList.add("k-sc-row-enter");
@@ -688,13 +693,13 @@
         var maxH = parseFloat(window.getComputedStyle ? window.getComputedStyle(viewport).maxHeight : "0") || 620;
         var targetViewH = Math.min(maxH, pre.scrollHeight);
 
-        // 1. FLIP surviving anchor lines vertically
+        // 1. FLIP surviving anchor code text vertically (keep line-number gutter stationary)
         for (var f = 0; f < flipRows.length; f++) {
           var item = flipRows[f];
           var dy = item.oldTop - item.row.offsetTop;
           if (Math.abs(dy) >= 0.5) {
-            item.row.style.transition = "none";
-            item.row.style.transform = "translateY(" + dy.toFixed(1) + "px)";
+            item.txt.style.transition = "none";
+            item.txt.style.transform = "translateY(" + dy.toFixed(1) + "px)";
             item.moved = true;
           }
         }
@@ -708,8 +713,8 @@
         // Play FLIP + viewport height transitions
         for (var f2 = 0; f2 < flipRows.length; f2++) {
           if (flipRows[f2].moved) {
-            flipRows[f2].row.style.transition = "transform 720ms cubic-bezier(0.16, 1, 0.3, 1)";
-            flipRows[f2].row.style.transform = "translateY(0)";
+            flipRows[f2].txt.style.transition = "transform 720ms cubic-bezier(0.16, 1, 0.3, 1)";
+            flipRows[f2].txt.style.transform = "translateY(0)";
           }
         }
         if (animateH) {

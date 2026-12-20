@@ -7051,7 +7051,7 @@ html[data-theme="dark"] .k-mc-ribbon {
   height: 0;
   opacity: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: 4;
   border-left: 3px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 8.5%, transparent);
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -7059,13 +7059,14 @@ html[data-theme="dark"] .k-mc-ribbon {
               opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Removed-Line Ghost Layer during FLIP Morph */
+/* Removed-Line Ghost Layer during FLIP Morph (clipped cleanly to right of stationary gutter) */
 .k-sc-ghosts {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 1;
   overflow: hidden;
+  clip-path: inset(0 0 0 2.75rem);
 }
 
 .k-sc-row {
@@ -7086,6 +7087,8 @@ html[data-theme="dark"] .k-mc-ribbon {
 }
 
 .k-sc-ln {
+  position: relative;
+  z-index: 3;
   flex-shrink: 0;
   width: 2.75rem;
   padding-right: 0.8rem;
@@ -7098,7 +7101,15 @@ html[data-theme="dark"] .k-mc-ribbon {
   transition: color 260ms ease, opacity 260ms ease;
 }
 
+/* Mask left-entering code cleanly at the stationary line-number gutter edge during morph */
+.k-sc-viewport.is-morphing .k-sc-ln {
+  background: var(--code-bg);
+}
+
 .k-sc-txt {
+  position: relative;
+  z-index: 1;
+  display: block;
   white-space: pre;
   flex: 1;
 }
@@ -7122,24 +7133,18 @@ html[data-theme="dark"] .k-mc-ribbon {
   font-weight: 600;
 }
 
-/* Spatial Four-Edge Code Choreography (slow glide in from outside container edges & outward dispersion) */
+/* Spatial Four-Edge Code Choreography (code text glides in from outside container edges; line numbers stay fixed) */
 .k-sc-row.is-changed {
   border-left-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  animation: kScMorphSweep 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: kScMorphSweep 900ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
-.k-sc-row.k-sc-row-enter {
+.k-sc-row.k-sc-row-enter > .k-sc-txt {
   will-change: transform, opacity;
   animation: kScRowFlyIn 780ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
 
-.k-sc-row.k-sc-row-enter.is-changed {
-  will-change: transform, opacity;
-  animation: kScRowFlyIn 780ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both,
-             kScMorphSweep 940ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
-}
-
-.k-sc-row.k-sc-row-arrive {
+.k-sc-row.k-sc-row-arrive > .k-sc-txt {
   will-change: transform, opacity;
   animation: kScFocusArrive 640ms cubic-bezier(0.16, 1, 0.3, 1) var(--sc-d, 0ms) both;
 }
@@ -7148,6 +7153,13 @@ html[data-theme="dark"] .k-mc-ribbon {
   position: absolute;
   left: 0;
   right: 0;
+}
+
+.k-sc-row.k-sc-ghost-out > .k-sc-ln {
+  visibility: hidden;
+}
+
+.k-sc-row.k-sc-ghost-out > .k-sc-txt {
   will-change: transform, opacity;
   animation: kScGhostFlyOut 580ms cubic-bezier(0.32, 0, 0.67, 0) var(--sc-d, 0ms) forwards;
 }
@@ -7339,11 +7351,12 @@ html[data-theme="dark"] .k-sc-run-status.is-err { color: #f87171; }
   .k-scrolly-progress-fill,
   .k-sc-lens,
   .k-sc-row,
+  .k-sc-txt,
   .k-sc-viewport,
   .k-sc-row.is-changed,
-  .k-sc-row.k-sc-row-enter,
-  .k-sc-row.k-sc-row-arrive,
-  .k-sc-row.k-sc-ghost-out {
+  .k-sc-row.k-sc-row-enter > .k-sc-txt,
+  .k-sc-row.k-sc-row-arrive > .k-sc-txt,
+  .k-sc-row.k-sc-ghost-out > .k-sc-txt {
     transition: none !important;
     animation: none !important;
   }
