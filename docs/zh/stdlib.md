@@ -38,7 +38,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下内置 **143 个零外部依赖的纯 K 模块**（以及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
+标准库在 `stdlib/` 下内置 **153 个零外部依赖的纯 K 模块**（含 **20 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -2678,18 +2678,18 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 ### 5. 数据格式、编解码、压缩与归档
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
-| `json.pointer` / `json.stream` / `json.patch` | `json_pointer` / `json_stream` / `json_patch` | RFC 6901 JSON Pointer、$O(1)$ 内存拉取式流式 JSON/NDJSON、RFC 7396 Merge Patch 与原子 RFC 6902 JSON Patch |
+| `json.pointer` / `json.stream` / `json.patch` / `encoding.json_schema` | `json_pointer` / `json_stream` / `json_patch` / `json_schema` | RFC 6901 JSON Pointer、$O(1)$ 内存拉取式流式 JSON/NDJSON、RFC 7396 Merge Patch、原子 RFC 6902 JSON Patch 与 JSON Schema Draft-2020-12 子集校验 |
 | `toml` / `dotenv` / `encoding.yaml` / `encoding.xml` / `encoding.ini` | `toml` / `dotenv` / `yaml` / `xml` / `ini` | TOML v1.0、`.env`、YAML、XML 与 INI 配置文件解析与序列化 |
 | `encoding.cbor` / `encoding.msgpack` / `encoding.protobuf` / `encoding.asn1` / `encoding.pem` / `encoding.multipart` | `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` | 二进制协议（CBOR/MsgPack/Protobuf/DER ASN.1）、PEM 封装与 RFC 7578 `multipart/form-data` |
 | `encoding.base32` / `encoding.base58` / `encoding.bech32` / `encoding.leb128` / `encoding.punycode` / `encoding.html` / `encoding.qp` / `encoding.z85` / `encoding.ulid` | 对应同名 | 常用 ASCII/二进制/Web/标识符编解码全家桶 |
-| `compress.gzip` / `compress.lz4` / `archive.tar` / `archive.zip` | `gzip` / `lz4` / `tar` / `zip` | RFC 1951/1952 Gzip（含解压炸弹上限校验）、LZ4 块压缩、USTAR/PAX Tar 与防 Zip-Slip 的 ZIP 归档 |
+| `compress.gzip` / `compress.lz4` / `compress.columnar` / `archive.tar` / `archive.zip` | `gzip` / `lz4` / `columnar` / `tar` / `zip` | RFC 1951/1952 Gzip（含解压炸弹上限校验）、LZ4 块压缩、经形式化证明 ZigZag 双射的列式 Delta-Varint & RLE 压缩、USTAR/PAX Tar 与防 Zip-Slip 的 ZIP 归档 |
 
 <a id="ext-ds-math-text"></a>
-### 6. 数据结构、数学、统计与文本处理
+### 6. 数据结构、数学、统计、状态机与文本处理
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
-| `collections` / `heap` | `collections` / `heap` | 泛型 `Deque<T>`、`Set<K>`、`BitSet`、`LruCache<K,V>` 与二叉堆 |
-| `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法（BFS/Dijkstra/拓扑排序）、并查集、HyperLogLog、树状数组、Count-Min Sketch 与区间集合 |
-| `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `stats` | `bigint` / `decimal` / `rational` / `complex` / `stats` | 任意精度大整数、高精度十进制金融小数、约分有理数、复数运算与描述统计学/分位数 |
+| `collections` / `heap` / `fsm` | `collections` / `heap` / `fsm` | 泛型 `Deque<T>`、`Set<K>`、`BitSet`、`LruCache<K,V>`、二叉堆与确定性表驱动有限状态机（含历史记录与 BFS 可达性） |
+| `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` / `collections.sparse_set` / `collections.piece_table` / `collections.consistent_hash` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法、并查集、HyperLogLog、树状数组、Count-Min Sketch、区间集合、$O(1)$ 稀疏集合、文本编辑器 Piece Table 与 Jump/虚拟节点一致性哈希环 |
+| `math.checked` / `math.linalg` / `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `stats` | `checked` / `linalg` / `bigint` / `decimal` / `rational` / `complex` / `stats` | 经 `k verify` 证明的防溢出/饱和算术、稠密矩阵与部分主元 LU 线性求解、任意精度大整数、高精度十进制金融小数、约分有理数、复数运算与描述统计学/分位数 |
 | `semver` | `semver` | SemVer 2.0.0 解析、比较与 `^`/`~`/范围约束匹配 |
-| `text.template` / `text.diff` / `text.unicode` / `text.cron` / `text.markdown` / `text.shell` / `text.table` / `text.case` / `text.fuzzy` / `text.wrap` | 对应短名 | 模板引擎、行级 Diff、UTF-8 Unicode、Cron 表达式、Markdown 渲染、Shell 引号、对齐表格、命名风格转换、模糊搜索与文本折行 |
+| `text.glob` / `text.scanner` / `text.template` / `text.diff` / `text.unicode` / `text.cron` / `text.markdown` / `text.shell` / `text.table` / `text.case` / `text.fuzzy` / `text.wrap` | 对应短名 | 路径通配符 Glob（`*`/`**`/`[...]`）、零分配行列流式词法扫描器、模板引擎、行级 Diff、UTF-8 Unicode、Cron、Markdown、Shell 引号、对齐表格、命名转换、模糊搜索与文本折行 |

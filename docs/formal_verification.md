@@ -210,19 +210,29 @@ k verify --bmc --unwind 16 --json app.k
 # 6. Export real C11 CBMC/ESBMC harness (scalars, structs + invariants, slices, enums)
 k verify --emit-bmc harness.c --unwind 16 app.k
 
-# 7. Audit compiler safety claims & fail on any unexpected FFI assumption
+# 7. Emit SARIF 2.1.0 report & tamper-evident SHA-256 proof certificate (issued only on pass)
+k verify --sarif report.sarif.json --proof-cert app.cert.json app.k
+
+# 8. Batch-verify every .k file under a directory (fail-closed)
+k verify --dir src/
+
+# 9. Verify finite-float (Real) contracts with explicit finite bounds via Z3
+k verify --solver z3 float_math.k
+
+# 10. Audit compiler safety claims & fail on any unexpected FFI assumption
 k claims --json --fail-on-assumed-ffi app.k
 ```
 
 ---
 
-## 8. Compiler Meta-Verification & Soundness Record
+## 8. Compiler Meta-Verification & Verified Standard Library
 
-K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, and claims-cache protocol are meta-verified by `verification/verify_all.py`:
+K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, Zero-TCB Houdini, finite-float bounds, and claims-cache/certificate protocol are meta-verified by `verification/verify_all.py`:
 
-- **24 Z3 SMT2 soundness theorems** + **17 planted mutants** (`verification/bce_and_restrict.smt2`)
-- **TLA+ / TLC model checking** of the claims/FFI/cache protocol (`verification/ClaimsCacheProtocol.tla`, 6,806,129 states, `queue=0`, planted cache-key mutant caught)
-- Full ledger of every soundness invariant and resolved finding: [Soundness Record](SOUNDNESS_RECORD.md)
+- **28 Z3 SMT2 soundness theorems** + **21 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert protocol (`verification/ClaimsCacheProtocol.tla`, 8,909,121 states, `queue=0`, 2 planted mutants caught including `CertBindsAllSpecs`)
+- **20 formally verified core standard library modules** (63 obligations locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver)
+- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-025`): [Soundness Record](SOUNDNESS_RECORD.md)
 
 ## Next Steps
 

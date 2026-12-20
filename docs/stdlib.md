@@ -151,9 +151,9 @@
 
 </details>
 
-The standard library ships **143 zero-dependency pure-K modules** under `stdlib/` (plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
+The standard library ships **153 zero-dependency pure-K modules** under `stdlib/` (including **20 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
 
-Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.lease`, `sys`, `dictionary`, `collections`, `collections.{bloom,btree,cms,fenwick,graph,hll,interval,ringbuf,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,complex,decimal,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{case,cron,diff,fuzzy,markdown,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
+Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.lease`, `sys`, `dictionary`, `collections`, `collections.{bloom,btree,cms,consistent_hash,fenwick,graph,hll,interval,piece_table,ringbuf,sparse_set,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,linalg,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{columnar,gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -243,19 +243,19 @@ The library uses these conventions:
   applications should use the public pool operations.
 
 <a id="module-map"></a>
-## Module Map by Domain (143 Pure-K Modules)
+## Module Map by Domain (153 Pure-K Modules)
 
 | Domain | Modules |
 |---|---|
-| **Core & Functional** | [`std`](#std), [`io`](#io), [`fmt`](#fmt), [`fs`](#fs), [`errors`](#errors), [`exception`](#exception), [`functional`](#functional), [`rand`](#rand), [`testing`](#testing) |
-| **Collections & Pools** | [`dictionary`](#dictionary), [`collections`](#collections), [`collections.btree`](#collectionsbtree), [`collections.bloom`](#collectionsbloom), [`collections.trie`](#collectionstrie), [`collections.ringbuf`](#collectionsringbuf), [`collections.graph`](#collectionsgraph), [`collections.union_find`](#collectionsunion_find), [`collections.hll`](#collectionshll), [`collections.fenwick`](#collectionsfenwick), [`collections.cms`](#collectionscms), [`collections.interval`](#collectionsinterval), [`heap`](#heap), [`slot_pool`](#slot_pool), [`slice_pool`](#slice_pool) |
+| **Core & Functional** | [`std`](#std), [`io`](#io), [`fmt`](#fmt), [`fs`](#fs), [`fsm`](#fsm), [`errors`](#errors), [`exception`](#exception), [`functional`](#functional), [`rand`](#rand), [`testing`](#testing) |
+| **Collections & Pools** | [`dictionary`](#dictionary), [`collections`](#collections), [`collections.btree`](#collectionsbtree), [`collections.bloom`](#collectionsbloom), [`collections.trie`](#collectionstrie), [`collections.ringbuf`](#collectionsringbuf), [`collections.graph`](#collectionsgraph), [`collections.union_find`](#collectionsunion_find), [`collections.hll`](#collectionshll), [`collections.fenwick`](#collectionsfenwick), [`collections.cms`](#collectionscms), [`collections.interval`](#collectionsinterval), [`collections.sparse_set`](#collectionssparse_set), [`collections.piece_table`](#collectionspiece_table), [`collections.consistent_hash`](#collectionsconsistent_hash), [`heap`](#heap), [`slot_pool`](#slot_pool), [`slice_pool`](#slice_pool) |
 | **Concurrency & Async** | [`sync`](#sync), [`sync.lease`](#synclease), [`context`](#context), [`tasks`](#tasks), [`channel`](#channel), [`spsc`](#spsc), [`mpmc`](#mpmc) |
 | **Networking, HTTP & TLS** | [`net`](#net), [`net.ip`](#netip), [`net.dns`](#netdns), [`net.ws`](#netws), [`net.mac`](#netmac), [`net.grpc`](#netgrpc), [`tls`](#tls), [`http.client`](#httpclient), [`http.pool`](#httppool), [`http.server`](#httpserver), [`http.h2`](#httph2), [`http.cors`](#httpcors), [`http.signature`](#httpsignature), [`http.cache`](#httpcache), [`http.mime`](#httpmime), [`url`](#url) |
 | **Cryptography, PKI & Auth** | [`crypto`](#crypto), [`crypto.aes256`](#cryptoaes256), [`crypto.xchacha20`](#cryptoxchacha20), [`crypto.ed25519`](#cryptoed25519), [`crypto.x25519`](#cryptox25519), [`crypto.rsa`](#cryptorsa), [`crypto.x509`](#cryptox509), [`crypto.crl`](#cryptocrl), [`crypto.pkcs8`](#cryptopkcs8), [`crypto.sha3`](#cryptosha3), [`crypto.blake2b`](#cryptoblake2b), [`crypto.blake3`](#cryptoblake3), [`crypto.hkdf`](#cryptohkdf), [`crypto.argon2`](#cryptoargon2), [`crypto.scrypt`](#cryptoscrypt), [`crypto.otp`](#cryptootp), [`hash`](#hash), [`jwt`](#jwt), [`encoding.jwk`](#encodingjwk) |
 | **Data, Resilience & Ops** | [`sql`](#sql), [`cache`](#cache), [`resilience`](#resilience), [`rate`](#rate), [`trace`](#trace), [`log`](#log), [`metrics`](#metrics), [`uuid`](#uuid) |
-| **Encodings & Archives** | [`json`](#json), [`json.stream`](#jsonstream), [`json.patch`](#jsonpatch), [`csv`](#csv), [`binary`](#binary), [`hex`](#hex), [`base64`](#base64), [`encoding.base32`](#encodingbase32), [`encoding.base58`](#encodingbase58), [`encoding.bech32`](#encodingbech32), [`encoding.pem`](#encodingpem), [`encoding.asn1`](#encodingasn1), [`encoding.cbor`](#encodingcbor), [`encoding.msgpack`](#encodingmsgpack), [`encoding.protobuf`](#encodingprotobuf), [`encoding.yaml`](#encodingyaml), [`encoding.xml`](#encodingxml), [`encoding.multipart`](#encodingmultipart), [`encoding.ulid`](#encodingulid), [`encoding.leb128`](#encodingleb128), [`encoding.punycode`](#encodingpunycode), [`encoding.html`](#encodinghtml), [`encoding.qp`](#encodingqp), [`encoding.z85`](#encodingz85) |
-| **Math, Geometry & Tensors** | [`math`](#math), [`math.bigint`](#mathbigint), [`math.decimal`](#mathdecimal), [`math.rational`](#mathrational), [`math.complex`](#mathcomplex), [`stats`](#stats), [`vec`](#vec), [`mat`](#mat), [`quat`](#quat), [`tensor`](#tensor) |
-| **OS, Time, CLI & Text** | [`os`](#os), [`sys`](#sys), [`path`](#path), [`cli`](#cli), [`term`](#term), [`time`](#time), [`time.duration`](#timeduration), [`time.tz`](#timetz), [`regex`](#regex), [`ffi`](#ffi) |
+| **Encodings & Archives** | [`json`](#json), [`json.stream`](#jsonstream), [`json.patch`](#jsonpatch), [`encoding.json_schema`](#encodingjson_schema), [`csv`](#csv), [`binary`](#binary), [`hex`](#hex), [`base64`](#base64), [`compress.columnar`](#compresscolumnar), [`encoding.base32`](#encodingbase32), [`encoding.base58`](#encodingbase58), [`encoding.bech32`](#encodingbech32), [`encoding.pem`](#encodingpem), [`encoding.asn1`](#encodingasn1), [`encoding.cbor`](#encodingcbor), [`encoding.msgpack`](#encodingmsgpack), [`encoding.protobuf`](#encodingprotobuf), [`encoding.yaml`](#encodingyaml), [`encoding.xml`](#encodingxml), [`encoding.multipart`](#encodingmultipart), [`encoding.ulid`](#encodingulid), [`encoding.leb128`](#encodingleb128), [`encoding.punycode`](#encodingpunycode), [`encoding.html`](#encodinghtml), [`encoding.qp`](#encodingqp), [`encoding.z85`](#encodingz85) |
+| **Math, Geometry & Tensors** | [`math`](#math), [`math.checked`](#mathchecked), [`math.linalg`](#mathlinalg), [`math.bigint`](#mathbigint), [`math.decimal`](#mathdecimal), [`math.rational`](#mathrational), [`math.complex`](#mathcomplex), [`stats`](#stats), [`vec`](#vec), [`mat`](#mat), [`quat`](#quat), [`tensor`](#tensor) |
+| **OS, Time, CLI & Text** | [`os`](#os), [`sys`](#sys), [`path`](#path), [`cli`](#cli), [`term`](#term), [`time`](#time), [`time.duration`](#timeduration), [`time.tz`](#timetz), [`regex`](#regex), [`text.glob`](#textglob), [`text.scanner`](#textscanner), [`ffi`](#ffi) |
 | **Optional Native Packages** | [`gfx`](#gfx), [`audio`](#audio), [`physics`](#physics), [`ui`](#ui) |
 
 > See the [Production Cookbook](cookbook.md) for runnable end-to-end recipes combining these modules, and [Effective K](effective_k.md) for idiomatic buffer, UFCS, and error-handling conventions.
@@ -4576,3 +4576,63 @@ Pure-K RFC 7517 JWK/JWKS & zero-trust OIDC JWT verification (`import encoding.jw
 Pure-K RFC 7578 `multipart/form-data` codec (`import encoding.multipart;`, namespace `multipart`):
 
 - Fluent sticky-error `Writer` (`w.init(b).field(k, v).file(k, fnm, ct, data).finish().ok()`) and strict bounded form parser.
+
+## math.checked
+
+Formally verified overflow-checked and saturating 64-bit arithmetic (`import math.checked;`, namespace `checked`):
+
+- `add_i64`, `sub_i64`, `mul_i64`, `div_i64`, `add_u64`, `sub_u64`, `mul_u64`, `shl_u64`, `sat_add_i64`, `sat_sub_i64`, `sat_add_u64`, `sat_sub_u64` — 10 core contracts proved `SMT-Verified` by `k verify --solver builtin` (`test/stdlib_verify.lock`).
+
+## math.linalg
+
+Pure-K dense `f64` matrix & linear algebra (`import math.linalg;`, namespace `linalg`):
+
+- `Matrix` (`init`, `identity`, `get`, `set`, `add`, `transpose`, `matmul`), vector `dot`/`norm2`, determinant `det`, and partial-pivot Gaussian elimination solver `solve_lu` backed by verified `mat_index`.
+
+## collections.sparse_set
+
+O(1) dense/sparse integer entity set (`import collections.sparse_set;`, namespace `sparse_set`):
+
+- `SparseSet` with O(1) `insert`, swap-`remove`, `contains`, `clear`, and contiguous `dense_slice` iteration backed by verified `ss_valid_id`.
+
+## collections.piece_table
+
+Zero-copy text-editor piece table (`import collections.piece_table;`, namespace `piece_table`):
+
+- `PieceTable` supporting `init`, `insert`, `delete_range`, `materialize`, and `slice` without mutating the original read-only buffer, backed by verified `pt_valid_pos`.
+
+## collections.consistent_hash
+
+Consistent hashing for distributed sharding (`import collections.consistent_hash;`, namespace `consistent_hash`):
+
+- Google Jump Consistent Hash (`jump_hash`) and weighted virtual-node ring `HashRing` (`add_node`, `remove_node`, `lookup`, distinct replica `lookup_n`) backed by verified `ch_valid_buckets` & `ring_pick_index`.
+
+## text.glob
+
+Wildcard & path-aware glob matcher (`import text.glob;`, namespace `glob`):
+
+- `matches` and `match_path` supporting `*`, `**`, `?`, `[a-z]`/`[!0-9]` character classes, and `\` escapes, backed by verified `in_char_range`.
+
+## text.scanner
+
+Zero-allocation streaming cursor scanner (`import text.scanner;`, namespace `scanner`):
+
+- `Scanner` with `line`/`col` tracking, `peek`, `advance`, `skip_ws`, `eat_char`, `eat_prefix`, `take_ident`, `take_int`, and `take_until`, backed by verified `scan_remaining`.
+
+## compress.columnar
+
+Formally verified ZigZag + Delta-Varint & RLE columnar integer codecs (`import compress.columnar;`, namespace `columnar`):
+
+- `zigzag_encode`/`zigzag_decode` (full 64-bit parity/zero contracts) and `zigzag_encode_i32`/`zigzag_decode_i32`/`zigzag_roundtrip_i32` (full bijection proved by `k verify --solver builtin`), plus `delta_encode`/`delta_decode` and `rle_encode_i64`/`rle_decode_i64`.
+
+## encoding.json_schema
+
+JSON Schema Draft-2020-12 subset validator (`import encoding.json_schema;`, namespace `json_schema`):
+
+- `validate(schema_json, instance_json, err_out)` supporting `type`, `enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems`, `items`, `required`, and `properties`, backed by verified `len_in_bounds`.
+
+## fsm
+
+Deterministic table-driven finite state machine (`import fsm;`, namespace `fsm`):
+
+- `Machine` with `init`, duplicate-checked `add_transition`, `can_step`, `step`, `reset`, `history_slice`, and BFS `is_reachable`, backed by verified `fsm_valid_state`.

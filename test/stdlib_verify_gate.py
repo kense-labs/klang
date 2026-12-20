@@ -31,6 +31,16 @@ import heap;
 import math.rational;
 import time;
 import resilience;
+import math.checked;
+import math.linalg;
+import collections.sparse_set;
+import collections.piece_table;
+import collections.consistent_hash;
+import text.glob;
+import text.scanner;
+import compress.columnar;
+import encoding.json_schema;
+import fsm;
 
 fn main() {
     // 1. std
@@ -76,6 +86,40 @@ fn main() {
     resilience::budget_deposit(b);
     let _ = resilience::budget_try_retry(b);
     let _ = resilience::budget_tokens(b);
+    // 11. math.checked (Wave 12)
+    let _, _ = checked::add_i64(1, 2);
+    let _, _ = checked::sub_i64(5, 2);
+    let _, _ = checked::div_i64(10, 2);
+    let _, _ = checked::add_u64(1, 2);
+    let _, _ = checked::sub_u64(5, 2);
+    let _, _ = checked::shl_u64(1, 3);
+    let _ = checked::sat_add_i64(1, 2);
+    let _ = checked::sat_sub_i64(5, 2);
+    let _ = checked::sat_add_u64(1, 2);
+    let _ = checked::sat_sub_u64(5, 2);
+    // 12. math.linalg (Wave 12)
+    let _ = linalg::mat_index(1, 2, 4, 4);
+    // 13. collections.sparse_set (Wave 12)
+    let _ = sparse_set::ss_valid_id(1, 16);
+    // 14. collections.piece_table (Wave 12)
+    let _ = piece_table::pt_valid_pos(2, 10);
+    // 15. collections.consistent_hash (Wave 12)
+    let _ = consistent_hash::ch_valid_buckets(8);
+    let _ = consistent_hash::ring_pick_index(3, 8);
+    // 16. text.glob (Wave 13)
+    let _ = glob::in_char_range('k', 'a', 'z');
+    // 17. text.scanner (Wave 13)
+    let _ = scanner::scan_remaining(2, 10);
+    // 18. compress.columnar (Wave 13)
+    let _ = columnar::zigzag_encode(5);
+    let _ = columnar::zigzag_decode(10);
+    let _ = columnar::zigzag_encode_i32(-3);
+    let _ = columnar::zigzag_decode_i32(5);
+    let _ = columnar::zigzag_roundtrip_i32(-3);
+    // 19. encoding.json_schema (Wave 13)
+    let _ = json_schema::len_in_bounds(5, 1, 10);
+    // 20. fsm (Wave 13)
+    let _ = fsm::fsm_valid_state(1, 4);
 }
 """
 
@@ -99,6 +143,23 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("resilience::cb_reset", ["resilience::cb_reset"]),
     ("resilience::cb_state_at", ["resilience::cb_state_at"]),
     ("resilience::budget_", ["resilience::budget_init", "resilience::budget_deposit", "resilience::budget_try_retry", "resilience::budget_tokens"]),
+    ("checked::add_i64", ["checked::add_i64"]),
+    ("checked::sub_i64", ["checked::sub_i64"]),
+    ("checked::div_i64", ["checked::div_i64"]),
+    ("checked::add_u64", ["checked::add_u64"]),
+    ("checked::sub_u64", ["checked::sub_u64"]),
+    ("checked::shl_u64", ["checked::shl_u64"]),
+    ("checked::sat_", ["checked::sat_add_i64", "checked::sat_sub_i64", "checked::sat_add_u64", "checked::sat_sub_u64"]),
+    ("linalg::mat_index", ["linalg::mat_index"]),
+    ("sparse_set::ss_valid_id", ["sparse_set::ss_valid_id"]),
+    ("piece_table::pt_valid_pos", ["piece_table::pt_valid_pos"]),
+    ("consistent_hash::ch_valid_buckets", ["consistent_hash::ch_valid_buckets"]),
+    ("consistent_hash::ring_pick_index", ["consistent_hash::ring_pick_index"]),
+    ("glob::in_char_range", ["glob::in_char_range"]),
+    ("scanner::scan_remaining", ["scanner::scan_remaining"]),
+    ("columnar::zigzag", ["columnar::zigzag_encode", "columnar::zigzag_decode", "columnar::zigzag_encode_i32", "columnar::zigzag_decode_i32", "columnar::zigzag_roundtrip_i32"]),
+    ("json_schema::len_in_bounds", ["json_schema::len_in_bounds"]),
+    ("fsm::fsm_valid_state", ["fsm::fsm_valid_state"]),
 ]
 
 

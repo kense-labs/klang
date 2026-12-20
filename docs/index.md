@@ -19,7 +19,7 @@ specification. The other documents cover the library, tools, and compiler.
 
 ## Library and tools
 
-* [Standard library](stdlib.md): **143 zero-dependency pure-K modules** under `stdlib/` (HTTP/1.1/H2/TLS 1.3/gRPC, modern cryptography & PKI, SQL/cache/resilience/leases/trace/context, functional combinators, encodings, collections, text/CLI/testing), plus four optional native packages (`gfx`, `audio`, `physics`, `ui`).
+* [Standard library](stdlib.md): **153 zero-dependency pure-K modules** under `stdlib/` (including 20 formally verified core modules proved by `k verify --solver builtin`, HTTP/1.1/H2/TLS 1.3/gRPC, modern cryptography & PKI, SQL/cache/resilience/leases/trace/context, functional combinators, encodings, collections, text/CLI/testing), plus four optional native packages (`gfx`, `audio`, `physics`, `ui`).
 * [The command line](command_line.md): every command and option of `k`: `new`, `run`, `build`, `check`, `claims`, `verify`, `test`, `task`, `add`/`lock`/`vendor`, `format`, `doctor`, `update`, `lsp`, and `dap`.
 * [Building programs and using packages](packages.md): libraries from git repositories or directories, a program's own C, and how to make a package.
 * [Samples](../samples/README.md): **35 complete programs** in reading order, from a language tour, algorithms, and JSON parser to HTTP/1.1 APIs, CLI pipelines, async SQL/PKI services, and GPU games.
@@ -45,7 +45,7 @@ specification. The other documents cover the library, tools, and compiler.
   by pass: the typechecker's roots and provenance, the shrink rules, the
   optimizer, bounds-check elimination, code generation and the runtime.
 * [Testing](testing.md): the test suite, its fixtures and how to run it.
-* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-021`), and the 24 Z3 theorem + 17 mutant + TLA+ TLC verification suite.
+* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-025`), and the 28 Z3 theorem + 21 mutant + TLA+ TLC verification suite.
 
 ### Design notes
 

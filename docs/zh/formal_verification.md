@@ -210,19 +210,29 @@ k verify --bmc --unwind 16 --json app.k
 # 6. 导出完整 C11 CBMC/ESBMC 校验桩（支持标量、结构体+不变量、切片与枚举）
 k verify --emit-bmc harness.c --unwind 16 app.k
 
-# 7. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
+# 7. 导出 SARIF 2.1.0 报告与防篡改 SHA-256 证明证书（仅在全量通过时签发）
+k verify --sarif report.sarif.json --proof-cert app.cert.json app.k
+
+# 8. 递归批量验证目录下全部 .k 源文件（fail-closed）
+k verify --dir src/
+
+# 9. 使用 Z3 验证显式有界浮点契约（S-025，含除零检查与 NaN/Inf 排除）
+k verify --solver z3 float_math.k
+
+# 10. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
 k claims --json --fail-on-assumed-ffi app.k
 ```
 
 ---
 
-## 8. 编译器自身元验证与声音性台账
+## 8. 编译器自身元验证与已验证核心标准库
 
-K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归以及声明缓存协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
+K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、零可信基 Houdini、有界浮点以及声明缓存/证书协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **24 条 Z3 SMT2 声音性定理 + 17 个植入变异体**（`verification/bce_and_restrict.smt2`）
-- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，穷举 6,806,129 状态、`queue=0` 并捕获缓存键削弱变异体）
-- 完整声音性记录见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
+- **28 条 Z3 SMT2 声音性定理 + 21 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，穷举 8,909,121 状态、`queue=0` 并捕获缓存键削弱与未验签发证书 2 个变异体）
+- **20 个核心标准库模块形式化验证门禁**（63 条核心契约由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验）
+- 完整声音性记录（`S-001`–`S-025`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
 ## 下一步阅读
 
