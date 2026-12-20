@@ -182,9 +182,15 @@ api.orders: failed to fetch order: db.query: replica timeout [DEADLINE]
 
 ---
 
-## 4. Bounds-check elimination and `checkfree` contracts
+<a id="4-bounds-check-elimination-checkfree-and-formal-verification"></a>
+## 4. Bounds-check elimination, `checkfree` and formal verification
 
-Never sprinkle unsafe unchecked indexing—K does not need an `unsafe` escape hatch for speed. Instead, validate bounds once at the entry boundary and mark hot loops `checkfree fn`: the compiler **proves** every index in the function is in bounds and fails the build if a single runtime check remains.
+Never sprinkle unsafe unchecked indexing—K does not need an `unsafe` escape hatch for speed. Instead, validate bounds once at the entry boundary and climb K's static safety ladder as far as your module requires:
+
+- **`checkfree fn`** / `default checkfree;`: proves every array/slice access is in bounds and fails compilation if a single runtime bounds check remains.
+- **`abortfree fn`** / `default abortfree;`: implies `checkfree` and additionally eliminates panics, `abort()`, unproved `pop()`, and unproved division/modulo by zero (use `may_abort fn` for explicit boundary opt-outs).
+- **`total fn`** / **`nowrap fn`** / `default nowrap;`: statically prove well-founded termination (`decreases`) and integer overflow freedom across all inputs in `requires`.
+- **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**: discharge functional correctness, loop & inductive recursion proofs, and race-free parallel loops directly via K's zero-dependency built-in prover (`k verify`).
 
 ```klang
 import std;
@@ -209,7 +215,7 @@ fn main() {
 dot=300
 ```
 
-Inspect bounds-check elimination on any source file with `k check --bce-lines file.k`.
+Inspect bounds-check elimination with `k check --bce-lines file.k`, audit safety claims with `k claims --json file.k`, and verify full mathematical contracts with `k verify file.k` (see [Native Formal Verification](formal_verification.md)).
 
 ---
 

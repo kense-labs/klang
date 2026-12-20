@@ -1,0 +1,226 @@
+# Native Formal Verification (`k verify` & Contracts)
+
+K ships a **zero-dependency, pure-K mathematical theorem prover** directly inside the `k` compiler (`--solver builtin` by default, with optional `--solver z3` fallback). You do not need to install Z3, Coq, Lean, or any external runtime to write and prove functional correctness, overflow freedom, bounds safety, termination, or race-free parallelism.
+
+```sh
+k check app.k          # Typecheck + BCE + checkfree/abortfree/total/nowrap + ensures
+k claims app.k --json  # Audit per-function safety proofs and reachable FFI assumptions
+k verify app.k         # Self-closing 3-phase mathematical contract proofs (zero deps)
+```
+
+---
+
+## 1. The Safety & Proof Ladder
+
+K layers static guarantees progressively, from zero-overhead bounds-check elimination up to full mathematical postcondition proofs:
+
+| Qualifier / Directive | What the compiler proves statically | Compile-time failure condition |
+|---|---|---|
+| `checkfree fn` / `default checkfree;` | Every slice/array index and slice subrange inside the function (and its callees) is in bounds | Any kept runtime bounds check |
+| `abortfree fn` / `default abortfree;` | Implies `checkfree`, plus no `abort()`, `exit()`, unproved `assert()`, unproved `pop()`/`pop_n()`, or unproved integer division/modulo by zero | Any reachable abort path |
+| `total fn` / `default total;` | Implies `abortfree`, plus well-founded termination (`for`, monotonic `while`, explicit `decreases`; rejects `loop {}`, `extern`, unproved recursion). `pure total fn` emits C `__attribute__((const/pure))` | Any non-terminating loop or unproved recursion |
+| `nowrap fn` / `default nowrap;` | Every integer arithmetic operation inside the function is overflow-free across all inputs satisfying `requires` (discharged by K's built-in pure-K prover) | Any possible machine-integer overflow/wraparound |
+| `may_abort fn` | Explicit opt-out inside a `default abortfree;` / `default total;` module (attributed in `k claims` and locked by `--freeze`) | — |
+| `requires` / `ensures` | Preconditions checked at every call site (eliminated when proved; preserved at `export fn` C ABI boundaries) and postconditions proved on every return path | Unproved `requires` in `abortfree` / unproved `ensures` |
+| `struct invariant` | Struct field invariants checked on construction, `default(...)`, and tracked mutation; automatically assumed whenever the struct is read | Any literal, default, or write that can violate the invariant |
+| `par for` | Counting range + `abortfree` body + no outer scalar mutation + injective affine writes `a * i + c` (`a != 0`) + statically disjoint slices; emits `#pragma omp parallel for` / `#pragma clang loop vectorize(enable)` / `#pragma GCC ivdep` | Any potential cross-iteration data race |
+
+---
+
+## 2. Contracts, Overflow Freedom & `nowrap fn`
+
+Use `requires` and `ensures` on any function, and mark functions `nowrap fn` (or a whole module `default nowrap;`) when every integer operation must be mathematically overflow-free:
+
+```klang
+nowrap fn sq_plus1(x: i64) -> i64
+    requires bounded: -1000 <= x && x <= 1000
+    ensures positive: result >= 1
+{
+    return x * x + 1;
+}
+
+fn main() {
+    print(sq_plus1(7));
+}
+```
+
+- During `k check`, `k build`, and `k run`, nonlinear `ensures` and `nowrap` obligations that exceed linear BCE are automatically discharged by K's built-in pure-K prover (`src/k/verify_native.k`).
+- **`export fn` C ABI boundary**: Even when all internal K callers satisfy `requires`, an `export fn` always retains its entry runtime `requires` guard for external C callers.
+
+---
+
+## 3. Loops (`invariant`, `decreases`, Early `return`/`break`/`continue`) & `ghost`
+
+`k verify` proves loops inductively via Hoare logic (Base Case, Preservation, Termination, Body Safety, Early-Return/Break/Continue, and Normal Exit). Variables declared with `ghost let` / `ghost var` or blocks inside `ghost { ... }` participate in proofs, cannot leak into or mutate runtime state, and emit **zero runtime instructions**.
+
+```klang
+fn binary_search(xs: const i64[:], key: i64) -> i64
+    requires xs.len <= 1000
+    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)
+{
+    var lo: i64 = 0;
+    var hi: i64 = xs.len;
+    ghost var steps: i64 = 0;
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= xs.len && steps >= 0
+        decreases hi - lo
+    {
+        ghost { steps += 1; }
+        let mid = lo + (hi - lo) / 2;
+        if xs[mid] == key { return mid; }
+        if xs[mid] < key { lo = mid + 1; } else { hi = mid; }
+    }
+    return -1;
+}
+
+fn main() {
+    let arr: i64[5] = [2, 5, 9, 14, 21];
+    print(binary_search(arr[..], 14));
+}
+```
+
+Run `k verify binary_search.k` to verify `found_ok` with zero external dependencies.
+
+---
+
+## 4. Sound Inductive `recursive fn` + `decreases`
+
+Self-recursive functions are verified by **well-founded strong induction**:
+
+1. Every self-recursive call **must** have an explicit `decreases` measure (omitting `decreases` fails closed so non-terminating `f(x) = f(x)` can never circularly self-prove arbitrary postconditions).
+2. At function entry, the prover verifies `decreases(params) >= 0`.
+3. At each recursive call site, the prover verifies `requires(args)` **and** `0 <= decreases(args) < decreases(params)` **before** assuming the inductive hypothesis `ensures(args, call_result)`.
+
+```klang
+recursive fn tri_sum(n: i64) -> i64
+    requires 0 <= n && n <= 1000
+    ensures closed: 2 * result == n * (n + 1)
+    decreases n
+{
+    if n == 0 { return 0; }
+    return n + tri_sum(n - 1);
+}
+
+fn main() {
+    print(tri_sum(10));
+}
+```
+
+---
+
+## 5. `struct invariant`, Fieldless `enum` State Machines & `match`
+
+Scalar-field structs automatically inject their `struct invariant` as preconditions on parameter reads and as proof obligations on construction. Fieldless `enum` state machines and `match` expressions are verified path-sensitively:
+
+```klang
+struct Window {
+    lo: i64 = 0,
+    hi: i64 = 0,
+    invariant ord: 0 <= lo && lo <= hi && hi <= 10000,
+}
+
+fn shift_window(w: Window, d: i64) -> Window
+    requires 0 <= d && d <= 1000 && w.hi + d <= 10000
+    ensures same_len: result.hi - result.lo == w.hi - w.lo
+{
+    return Window { lo: w.lo + d, hi: w.hi + d };
+}
+
+enum Conn { Idle, Open, Closed }
+
+fn conn_step(s: Conn, close: bool) -> Conn
+    ensures not_idle: result != Conn.Idle
+{
+    return match s {
+        Idle => if close { Conn.Closed } else { Conn.Open },
+        Open => if close { Conn.Closed } else { Conn.Open },
+        Closed => Conn.Closed,
+    };
+}
+
+fn main() {
+    let w = shift_window(Window { lo: 2, hi: 7 }, 10);
+    let s = conn_step(Conn.Idle, false);
+    let tag = match s { Idle => 0, Open => 1, Closed => 2 };
+    print(w.hi - w.lo, " ", tag);
+}
+```
+
+---
+
+## 6. Specification Oracles (`spec fn`), Quantifiers, `old`, `distinct` & `par for`
+
+- **`spec fn`**: Pure mathematical specification oracle erased from generated code.
+- **`forall(i in lo..hi) P(i)` / `exists(i in lo..hi) P(i)`**: Bounded quantifiers over slice array theory (McCarthy `select`/`store` with loop havoc and `old(xs[i])`).
+- **`requires distinct(a, b)`**: Statically enforced non-aliasing across slice parameters; unlocks C `__restrict` optimization and proves `par for` write-read disjointness.
+- **`prove(cond)`**: Zero-runtime-cost compile-time assertion discharged by BCE.
+- **`par for`**: Statically proven race-free parallel loop that emits OpenMP / Clang / GCC vectorization and parallelization pragmas in generated C:
+
+```klang
+fn par_add1(dst: i64[:], src: const i64[:])
+    requires dst.len == src.len
+    requires distinct(dst, src)
+{
+    par for i in 0..dst.len {
+        dst[i] = src[i] + 1;
+    }
+}
+
+fn main() {
+    let src: i64[4] = [10, 20, 30, 40];
+    var dst: i64[4] = [0; 4];
+    par_add1(dst[..], src[..]);
+    print(dst[3]);
+}
+```
+
+---
+
+## 7. Self-Closing 3-Phase Proof Gate & CI Workflows
+
+Every `ensures` clause in `k verify` passes three mandatory fail-closed phases:
+
+| Phase | Question Checked | Failure Tier |
+|---|---|---|
+| **Phase 1 — Witness (`K_WITNESS`)** | Are the `requires` preconditions satisfiable? | `Vacuous` (prevents `false ==> anything`) |
+| **Phase 2 — Planted Mutant (`K_MUTANT`)** | Can a mutated result violate `ensures`? | `Weak-Spec` (prevents tautologies like `result == result`) |
+| **Phase 3 — Proof (`K_PROOF`)** | Are all overflow checks, bounds, loop/recursion VCs, and `ensures` valid for all inputs? | `SMT-Verified`, verified `Counterexample`, or fail-closed `Unknown` |
+
+### Production CI Commands
+
+```sh
+# 1. Zero-dependency proof certificate (JSON)
+k verify --json app.k
+
+# 2. Cross-check with external Z3 SMT solver (optional)
+k verify --solver z3 --timeout 10000 app.k
+
+# 3. Freeze contracts & qualifiers (detects weakened ensures, removed nowrap/abortfree, or new may_abort/FFI)
+k verify --freeze verify.lock app.k
+k verify --check-freeze verify.lock app.k
+
+# 4. Generate & replay concrete counterexample reproducers
+k verify --emit-repro repro_dir --replay app.k
+
+# 5. Export real C11 CBMC/ESBMC harness (scalars, structs + invariants, slices, enums)
+k verify --emit-bmc harness.c --unwind 16 app.k
+
+# 6. Audit compiler safety claims & fail on any unexpected FFI assumption
+k claims --json --fail-on-assumed-ffi app.k
+```
+
+---
+
+## 8. Compiler Meta-Verification & Soundness Record
+
+K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, and claims-cache protocol are meta-verified by `verification/verify_all.py`:
+
+- **19 Z3 SMT2 soundness theorems** + **12 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **TLA+ / TLC model checking** of the claims/FFI/cache protocol (`verification/ClaimsCacheProtocol.tla`, 6,806,129 states, `queue=0`, planted cache-key mutant caught)
+- Full ledger of every soundness invariant and resolved finding: [Soundness Record](SOUNDNESS_RECORD.md)
+
+## Next Steps
+
+- Full flag reference: [Command line (`k claims` & `k verify`)](command_line.md#41-safety-claims-k-claims-and-formal-verification-k-verify)
+- Engineering idioms: [Effective K](effective_k.md#4-bounds-check-elimination-checkfree-and-formal-verification)
+- Soundness ledger: [Soundness Record](SOUNDNESS_RECORD.md)

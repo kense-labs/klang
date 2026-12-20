@@ -45,18 +45,19 @@ def render_landing(root, zh):
     tut_href = f"{root}docs/zh/tutorial.html" if zh else f"{root}docs/tutorial.html"
     cookbook_href = f"{root}docs/zh/cookbook.html" if zh else f"{root}docs/cookbook.html"
     effective_href = f"{root}docs/zh/effective_k.html" if zh else f"{root}docs/effective_k.html"
+    fv_href = f"{root}docs/zh/formal_verification.html" if zh else f"{root}docs/formal_verification.html"
     ref_href = f"{root}docs/zh/reference.html" if zh else f"{root}docs/reference.html"
     stdlib_href = f"{root}docs/zh/stdlib.html" if zh else f"{root}docs/stdlib.html"
     bench_href = f"{root}docs/zh/bench/summary.html" if zh else f"{root}bench/summary.html"
     samples_href = f"{root}docs/zh/samples.html" if zh else f"{root}samples/index.html"
 
     gateway_cards = [
-        (_t(zh, "零基础入门教程", "Language Tutorial"), tut_href,
-         _t(zh, "循序渐进掌握数据栈、数组族、受检引用、defer/errdefer 与结构化并发。", "Step-by-step guide to data stacks, arrays, checked references, defer/errdefer, and async.")),
+        (_t(zh, "原生数学形式化验证", "Native Formal Verification"), fv_href,
+         _t(zh, "零外部依赖纯 K 定理证明器（k verify）：契约、无溢出 nowrap、循环/递归归纳、ghost 与无竞态 par for。", "Zero-dependency pure-K prover (k verify): contracts, nowrap, inductive loops/recursion, ghost, and race-free par for.")),
         (_t(zh, "生产实战手册", "Production Cookbook"), cookbook_href,
          _t(zh, "全部通过编译器实跑校验的 HTTP/TLS 1.3、SQL 连接池、PKCS#8 PKI 与 CLI 配方。", "Compiler-verified recipes for HTTP/TLS 1.3, SQL pools, PKCS#8 PKI, tracing, and CLIs.")),
         (_t(zh, "惯用 K 最佳实践", "Effective K"), effective_href,
-         _t(zh, "调用方缓冲区、UFCS 链式构建器、错误处理矩阵与 checkfree 性能工程规范。", "Idiomatic K engineering guide for buffers, UFCS builders, error handling, and checkfree.")),
+         _t(zh, "调用方缓冲区、UFCS 链式构建器、错误处理矩阵与 checkfree/abortfree 安全工程规范。", "Idiomatic K engineering guide for buffers, UFCS builders, error handling, and checkfree/abortfree.")),
         (_t(zh, "143 标准库与 35 示例", "143 Stdlib & 35 Samples"), stdlib_href,
          _t(zh, "零外部依赖纯 K 标准库全量索引，以及可直接 k run 的 35 个完整程序。", "All 143 zero-dependency pure-K stdlib modules plus 35 runnable sample programs.")),
     ]
@@ -74,7 +75,7 @@ def render_landing(root, zh):
         <span class="k-title-prefix">{_t(zh, "内存安全的系统速度，编译至", "Zero-GC systems speed for")}</span>
         {_reel(zh)}
       </h1>
-      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。编译期验证引用生命周期并消除越界检查，内置 143 个零外部依赖纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with compile-time lifetime proofs, bounds-check elimination, and 143 zero-dependency stdlib modules.")}</p>
+      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify），编译期静态证明生命周期、无越界、无溢出与无竞态并行，自带 143 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency mathematical theorem prover (k verify), compile-time lifetime/bounds/overflow/race-free proofs, and 143 pure-K stdlib modules.")}</p>
 
       <div class="k-cta-row">
         <a class="k-cover-btn k-cover-btn--primary" href="{start_href}">{_t(zh, "快速开始", "Get Started")} <span aria-hidden="true">→</span></a>
@@ -115,8 +116,8 @@ def render_landing(root, zh):
         <p>{_t(zh, "变长容器与可变模式枚举直接按真实载荷紧凑排列在数据栈上，作用域退出时单指令 O(1) 回收，配合 defer / errdefer 确定性清理。", "Growable slices and inline enums live on address-stable data stacks that rewind in O(1) at scope exit with deterministic defer / errdefer cleanup.")}</p>
       </article>
       <article class="k-pillar-card">
-        <h3><a href="{ref_href}">{_t(zh, "值域索引与 checkfree", "Domain indices & checkfree")} <span aria-hidden="true">→</span></a></h3>
-        <p>{_t(zh, "通过 u32 in arr 与 u32 upto end 表达索引不变量；若热循环残留任何运行时越界分支，checkfree 在编译期直接报错。", "Express index invariants via u32 in arr and u32 upto end; checkfree rejects compilation if any bounds check remains in a hot loop.")}</p>
+        <h3><a href="{fv_href}">{_t(zh, "原生数学形式化验证（k verify）", "Native formal verification (k verify)")} <span aria-hidden="true">→</span></a></h3>
+        <p>{_t(zh, "内置零依赖纯 K 定理证明器，支持 checkfree/abortfree/total/nowrap、requires/ensures、循环与递归归纳、struct invariant、ghost 与无竞态 par for，编译期一键闭环证明。", "Built-in zero-dependency pure-K prover for checkfree/abortfree/total/nowrap, requires/ensures, inductive loops & recursion, struct invariants, ghost blocks, and proven race-free par for.")}</p>
       </article>
       <article class="k-pillar-card">
         <h3><a href="{stdlib_href}">{_t(zh, "143 个零依赖纯 K 标准库", "143 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
@@ -357,6 +358,7 @@ def render_landing_footer(root, zh, source_rel):
     tut = f"{root}docs/zh/tutorial.html" if zh else f"{root}docs/tutorial.html"
     cookbook = f"{root}docs/zh/cookbook.html" if zh else f"{root}docs/cookbook.html"
     effective = f"{root}docs/zh/effective_k.html" if zh else f"{root}docs/effective_k.html"
+    fv = f"{root}docs/zh/formal_verification.html" if zh else f"{root}docs/formal_verification.html"
     ref = f"{root}docs/zh/reference.html" if zh else f"{root}docs/reference.html"
     spec = f"{root}docs/zh/k_spec.html" if zh else f"{root}docs/k_spec.html"
     stdlib = f"{root}docs/zh/stdlib.html" if zh else f"{root}docs/stdlib.html"
@@ -398,6 +400,7 @@ def render_landing_footer(root, zh, source_rel):
           <li><a href="{tut}">{_t(zh, "零基础入门教程", "Tutorial")}</a></li>
           <li><a href="{cookbook}">{_t(zh, "生产实战手册", "Production Cookbook")}</a></li>
           <li><a href="{effective}">{_t(zh, "惯用 K 最佳实践", "Effective K")}</a></li>
+          <li><a href="{fv}">{_t(zh, "原生数学形式化验证", "Formal Verification")}</a></li>
         </ul>
       </div>
       <div class="k-footer-col">

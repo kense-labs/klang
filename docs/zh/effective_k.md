@@ -186,9 +186,14 @@ api.orders: failed to fetch order: db.query: replica timeout [DEADLINE]
 ---
 
 <a id="4-bounds-check-elimination-and-checkfree-contracts"></a>
-## 4. 边界检查消除与 `checkfree` 契约
+## 4. 边界检查消除、`checkfree` 契约与原生形式化验证
 
-在 K 中无需借助 `unsafe` 关闭安全检查来换取性能。最佳实践是在入口处统一验证范围（或使用 `u32 in arr` / `u32 upto end` 索引类型），并为热循环内核标注 `checkfree fn`——编译器会静态**证明**函数内全部索引访问均安全，若残留哪怕一条运行时越界检查就会直接拒绝编译。
+在 K 中无需借助 `unsafe` 关闭安全检查来换取性能。最佳实践是在入口处统一验证范围（或使用 `u32 in arr` / `u32 upto end` 索引类型），并按模块要求逐级启用 K 的静态安全保证：
+
+- **`checkfree fn`** / `default checkfree;`：证明函数内全部索引访问均安全，若残留哪怕一条运行时越界检查就会直接拒绝编译。
+- **`abortfree fn`** / `default abortfree;`：在 `checkfree` 之上进一步排除 `abort()`、未证 `assert()`、空容器 `pop()` 与未证除零（显式边界函数可标注 `may_abort fn`）。
+- **`total fn`** / **`nowrap fn`** / `default nowrap;`：静态证明良基必终止（`decreases`）与全输入域无整数溢出。
+- **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**：直接通过零外部依赖纯 K 证明器（`k verify`）完成功能正确性、循环/递归归纳与无数据竞争并行证明。
 
 ```klang
 import std;
@@ -213,7 +218,7 @@ fn main() {
 dot=300
 ```
 
-随时可以运行 `k check --bce-lines file.k` 逐行审计编译器消除了哪些边界检查。
+随时可以运行 `k check --bce-lines file.k` 逐行审计越界消除，运行 `k claims --json file.k` 审计安全声明，或运行 `k verify file.k` 执行完整数学契约证明（详见[原生数学形式化验证](formal_verification.md)）。
 
 ---
 

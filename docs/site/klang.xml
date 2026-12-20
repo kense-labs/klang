@@ -10,6 +10,10 @@
       <item>import</item> <item>namespace</item> <item>struct</item> <item>enum</item>
       <item>type</item> <item>fn</item> <item>thread_fn</item> <item>export</item>
       <item>simd</item> <item>recursive</item> <item>inline</item> <item>checkfree</item>
+      <item>abortfree</item> <item>total</item> <item>nowrap</item> <item>pure</item>
+      <item>may_abort</item> <item>spec</item> <item>requires</item> <item>ensures</item>
+      <item>invariant</item> <item>decreases</item> <item>forall</item> <item>exists</item>
+      <item>ghost</item> <item>par</item>
       <item>let</item> <item>var</item> <item>extern</item> <item>const</item>
       <item>pad</item> <item>reusable</item> <item>if</item> <item>else</item>
       <item>while</item> <item>for</item> <item>in</item> <item>upto</item> <item>loop</item>
@@ -28,6 +32,7 @@
     </list>
     <list name="builtins">
       <item>print</item> <item>str</item> <item>format</item> <item>assert</item>
+      <item>prove</item> <item>old</item> <item>distinct</item>
       <item>abort</item> <item>exit</item> <item>copy</item> <item>default</item>
       <item>hardware_threads</item> <item>thread_spawn</item>
       <item>thread_spawn_contained</item> <item>thread_wait</item>

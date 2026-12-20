@@ -10,14 +10,15 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 | [零基础交互式教程（Tutorial）](tutorial.md) | 面向编程新手的 16 章交互式课程：从计算机地基到 K 语言核心机制，配可操作图解、77 词大白话名词翻译器与内置可运行终端。 | 零基础或初次系统学习 K 语言。 |
 | [快速上手与核心要点](quickstart.md) | 10 分钟速览：安装、常用命令、KStudio IDE 与 K 相比 C++/Rust/Go 的 5 大核心差异。 | 已有其他语言经验，希望快速建立整体心智模型。 |
 | [生产实战手册（Cookbook）](cookbook.md) | 全部通过编译执行验证的纯 K 生产配方：HTTP/TLS 1.3 服务、异步 `task_scope` 与 OTLP 追踪、熔断/缓存/围栏租约、SQL 连接池、PKCS#8/CSR PKI、函数式管道与 CLI。 | 用纯 K 标准库落地真实后端、CLI 与安全系统。 |
-| [惯用 K 最佳实践（Effective K）](effective_k.md) | 系统总结调用方缓冲区、`slot_pool`、UFCS 粘性错误链式构建器、错误处理选型矩阵、`checkfree` 零检查证明、结构化并发与默认安全防护规范。 | 希望按业界最佳实践编写地道、高性能、内存安全的 K 代码。 |
+| [惯用 K 最佳实践（Effective K）](effective_k.md) | 系统总结调用方缓冲区、`slot_pool`、UFCS 粘性错误链式构建器、错误处理选型矩阵、`checkfree`/`abortfree`/`total`/`nowrap` 安全证明、结构化并发与默认安全防护规范。 | 希望按业界最佳实践编写地道、高性能、内存安全的 K 代码。 |
+| [原生数学形式化验证（`k verify`）](formal_verification.md) | 零外部依赖纯 K 数学定理证明器完整指南：覆盖 `checkfree`/`abortfree`/`total`/`nowrap`、`requires`/`ensures`/`invariant`/`decreases`、`struct invariant`、良基归纳 `recursive fn`、无负载 `enum` 状态机、`spec fn`/`forall`/`old`/`distinct`/`ghost`、无竞态 `par for`、`--freeze` 防削弱锁与 C11 `--emit-bmc`。 | 希望在编译期零依赖完成无溢出、必终止、无竞态与功能正确性数学证明。 |
 | [语言参考手册（Reference）](reference.md) | 逐主题全面覆盖语法、类型、存储与 FFI 规则（含 `using`、`errdefer`、`?.`/`??`、`.Variant`、`..base`、解构、具名实参、`async`/`await` 及无 `main` 脚本），每节均附可编译例程与规范索引。 | 掌握基础后系统查阅特性与写法。 |
 | [形式化语言规范（Specification）](k_spec.md) | 编译器实现级精准规则：尺寸分类、构造/收缩规则、底层表示与编译模型。 | 排查复杂编译报错或实现编译器时精确查阅。 |
 
 ## 标准库、工具链与实战示例
 
 * [标准库指南（Standard Library）](stdlib.md)：完整收录 **143 个零外部依赖纯 K 模块**（HTTP/1.1/H2/TLS 1.3/gRPC、现代密码学与 PKI、SQL/缓存/容错/租约/追踪/上下文、函数式组合子、编解码、集合与文本/CLI/测试）及 4 个可选原生包（`gfx`/`audio`/`physics`/`ui`）。
-* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`、`k check`、`k test`、`k task`、`k format`、`k add`/`lock`/`vendor`、`k doctor`、`k lsp` 与 `k dap` 详解。
+* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`、`k check`、`k claims`、`k verify`、`k test`、`k task`、`k format`、`k add`/`lock`/`vendor`、`k doctor`、`k lsp` 与 `k dap` 详解。
 * [包管理与多目标构建](packages.md)：Git 仓库或本地目录依赖、`.build` 原生 C 集成、多目标产物缓存与包发布规范。
 * [编辑器、KStudio IDE 与 LSP 集成](editors.md) · [VS Code 扩展指南](vscode.md)
 * [35 个精选实战示例](samples.md)：从语言导览、算法、JSON 解析器到 HTTP API、CLI 管道、异步 SQL/PKI 微服务与 GPU 小游戏。
@@ -29,7 +30,7 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 * [Kense OS 架构与原理图解中心](diagrams.md)：全部 **18 张中文 Kense OS 架构图解**（数据栈、BCE、并发、基准、前后端、WASI、Cordis）。
 * [K 语言架构设计](architecture.md)：限界上下文、资源所有权、Cordis 组件微内核与宿主目标装配。
 * [编译器实现笔记](implementation.md)：逐阶段解析前端加载、类型检查根分析、优化器、边界检查消除（BCE）、代码生成与运行时。
-* [发展路线图](roadmap.md) · [测试套件指南](testing.md) · [自举测试 `k_in_k`](k_in_k.md) · [文档站生成器说明](site.md)
+* [发展路线图](roadmap.md) · [测试套件指南](testing.md) · [声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md) · [自举测试 `k_in_k`](k_in_k.md) · [文档站生成器说明](site.md)
 
 ## 性能与内存基准报告
 

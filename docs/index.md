@@ -12,14 +12,15 @@ specification. The other documents cover the library, tools, and compiler.
 | [README](../README.md) | Project overview and a quick start. | You want to build the compiler and run your first program. |
 | [Tutorial](tutorial.md) | The language by example, concentrating on what is different about K: data stacks, the array family, references that survive growth, enums in two sizes, `return … from`, `defer`/`errdefer`, structured `async`/`task_scope`, threads, and `k.kcl` projects. | You are new to K. It takes about an afternoon to read. |
 | [Production Cookbook](cookbook.md) | Copy-pasteable, compiler-verified recipes for HTTP/TLS 1.3 servers, async `task_scope` + OTLP tracing, resilience/caching/fenced leases, SQL pools, PKCS#8/CSR PKI, functional pipelines, and CLIs. | You want idiomatic, production-ready patterns using K's pure-K standard library. |
-| [Effective K](effective_k.md) | Idiomatic engineering guide covering caller-owned buffers, `slot_pool`, UFCS sticky-error builders, error-handling selection, `checkfree` BCE proofs, structured concurrency, and security defaults. | You want to write clean, fast, idiomatic K code following best practices. |
+| [Effective K](effective_k.md) | Idiomatic engineering guide covering caller-owned buffers, `slot_pool`, UFCS sticky-error builders, error-handling selection, `checkfree`/`abortfree`/`total`/`nowrap` proofs, structured concurrency, and security defaults. | You want to write clean, fast, idiomatic K code following best practices. |
+| [Native Formal Verification](formal_verification.md) | Complete guide to K's zero-dependency built-in prover (`k verify` & `k claims`): `checkfree`/`abortfree`/`total`/`nowrap`, `requires`/`ensures`/`invariant`/`decreases`, `struct invariant`, inductive `recursive fn`, fieldless `enum` state machines, `spec fn`/`forall`/`old`/`distinct`/`ghost`, race-free `par for`, `--freeze`, and C11 `--emit-bmc`. | You want compile-time mathematical proofs of safety, overflow freedom, termination, and correctness. |
 | [Language reference](reference.md) | Every feature, topic by topic, with a compiling example for each (including `using`, `errdefer`, `?.` / `??`, `.Variant`, `..base`, destructuring, named arguments, `async`/`await`, and mainless scripts). It covers the whole language in a form meant for reading, and points into the specification for every rule. | You know the basics and want all of it, or want to look something up. |
 | [Specification](k_spec.md) | The exact rules, in the language an implementor needs: size classes, construction, the lifetime and shrink rules, the compilation model, the representation. | You want to know why something did not compile, or are writing an implementation. |
 
 ## Library and tools
 
 * [Standard library](stdlib.md): **143 zero-dependency pure-K modules** under `stdlib/` (HTTP/1.1/H2/TLS 1.3/gRPC, modern cryptography & PKI, SQL/cache/resilience/leases/trace/context, functional combinators, encodings, collections, text/CLI/testing), plus four optional native packages (`gfx`, `audio`, `physics`, `ui`).
-* [The command line](command_line.md): every command and option of `k`: `new`, `run`, `build`, `check`, `test`, `task`, `add`/`lock`/`vendor`, `format`, `doctor`, `update`, `lsp`, and `dap`.
+* [The command line](command_line.md): every command and option of `k`: `new`, `run`, `build`, `check`, `claims`, `verify`, `test`, `task`, `add`/`lock`/`vendor`, `format`, `doctor`, `update`, `lsp`, and `dap`.
 * [Building programs and using packages](packages.md): libraries from git repositories or directories, a program's own C, and how to make a package.
 * [Samples](../samples/README.md): **35 complete programs** in reading order, from a language tour, algorithms, and JSON parser to HTTP/1.1 APIs, CLI pipelines, async SQL/PKI services, and GPU games.
 * [Editors, KStudio IDE & LSP](editors.md) · [VS Code extension](../vscode/README.md): **[KStudio](https://github.com/kense-labs/kstudio)** native desktop IDE, VS Code, Neovim, Helix, Emacs, and `k format`.
@@ -44,6 +45,7 @@ specification. The other documents cover the library, tools, and compiler.
   by pass: the typechecker's roots and provenance, the shrink rules, the
   optimizer, bounds-check elimination, code generation and the runtime.
 * [Testing](testing.md): the test suite, its fixtures and how to run it.
+* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-015`), and the 19 Z3 theorem + 12 mutant + TLA+ TLC verification suite.
 
 ### Design notes
 

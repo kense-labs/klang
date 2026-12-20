@@ -163,6 +163,31 @@ k check hello.k
 
 `k check` 会对程序及其导入的所有内容进行语法解析和类型检查，包括生命周期检查和边界检查。它默认只使用本地依赖。可先运行 `k fetch`，也可以在检查时传入 `--update` 显式允许拉取。程序有误时退出码为 1。`k check --dump` 在类型检查通过后打印源码，`--stacks` 报告程序的数据栈情况。`--diagnostics json` 为编辑器和其他工具提供结构化诊断。[编译选项](#5-options-for-run-build-and-check) · [诊断输出](#6-what-k-prints)
 
+<a id="41-safety-claims-k-claims-and-formal-verification-k-verify"></a>
+### 4.1 安全声明审计（`k claims`）与原生形式化验证（`k verify`）
+
+```bash
+k claims app.k --json --fail-on-assumed-ffi
+k verify app.k --json
+```
+
+`k claims` 输出每个函数的编译器静态安全声明（`checkfree`、`abortfree`、`total`、`nowrap`、`may_abort`、BCE 越界消除证明与无竞态 `par for` 证明）及所有可达的 `extern` FFI 假设清单。传入 `--only <prefix>` 可按函数前缀过滤，`--json` 输出机器可读报告，`--fail-on-assumed-ffi` 会在存在任意可达 FFI 假设时返回退出码 1。
+
+`k verify` 使用 K 编译器**内置零外部依赖纯 K 数学证明引擎**（默认 `--solver builtin`，可选 `--solver z3`）执行三阶段自闭环契约证明：前置条件见证（拦截 `Vacuous`）、植入变异体检测（拦截 `Weak-Spec`）以及全输入域无溢出/无越界/后置条件证明（输出 `SMT-Verified`、实证 `Counterexample` 或 fail-closed `Unknown`）。完整契约语法见[原生数学形式化验证](formal_verification.md)。
+
+| 选项 | 适用子命令 | 说明 |
+|---|---|---|
+| `--only <prefix>` | `claims`、`verify` | 仅审计或验证限定名以 `<prefix>` 开头的函数。 |
+| `--json` | `claims`、`verify` | 输出结构化 JSON 证明证书、逐条义务定级与具体反例。 |
+| `--fail-on-assumed-ffi` | `claims` | 若可达调用图中包含任意 `extern` FFI 函数，直接返回退出码 1。 |
+| `--solver builtin\|z3` | `verify` | 选择内置零依赖纯 K 证明器（默认 `builtin`）或外部 Z3 求解器路径。 |
+| `--timeout <ms>` | `verify` | 单条验证义务的求解超时时间（毫秒）。 |
+| `--no-cache` | `verify` | 跳过 SHA-256 证明缓存重新求解。 |
+| `--no-mutant` | `verify` | 跳过植入变异体 `Weak-Spec` 检测（CI 中不建议关闭）。 |
+| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | 生成或校验所有函数限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`may_abort`）、契约与 FFI 清单的哈希锁；任何削弱都会触发 `ESCAPE_HATCH` 失败。 |
+| `--emit-repro <dir>` / `--replay` | `verify` | 导出可独立编译运行的 K 反例复现文件，并可自动编译回放以确认违约行为。 |
+| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | 导出自包含 C11 CBMC/ESBMC 校验桩（支持标量、结构体与不变量、切片与枚举），`--unwind` 指定有界展开深度 `<N>`。 |
+
 <a id="5-options-for-run-build-and-check"></a>
 ## 5. run、build 与 check 的选项
 

@@ -156,6 +156,8 @@ def label_pair(en_url, page_titles):
         "docs/tutorial.html": ("Tutorial", "零基础入门教程"),
         "docs/cookbook.html": ("Production Cookbook", "生产实战手册"),
         "docs/effective_k.html": ("Effective K", "惯用 K 最佳实践"),
+        "docs/formal_verification.html": ("Formal Verification", "原生数学形式化验证"),
+        "docs/SOUNDNESS_RECORD.html": ("Soundness Record", "声音性证明台账"),
         "docs/reference.html": ("Language Reference", "语言参考手册"),
         "docs/k_spec.html": ("Language Specification", "形式化语言规范"),
         "docs/stdlib.html": ("Standard Library (143)", "标准库指南（143 模块）"),
@@ -239,6 +241,7 @@ def build_sidebar_groups():
         ("Guides & Idioms", "实战与规范", [
             "docs/cookbook.html",
             "docs/effective_k.html",
+            "docs/formal_verification.html",
             "docs/K for C++ and Rust Programmers Translating Common Patterns.html",
         ] + byte_entry),
     ], True)
@@ -255,7 +258,7 @@ def build_sidebar_groups():
     add_group("toolchain", "Toolchain & KStudio", "工具链与 KStudio", [
         ("CLI & Packages", "命令行与包管理", ["docs/command_line.html", "docs/packages.html"]),
         ("IDE & Editors", "IDE 与编辑器", ["docs/editors.html", "vscode/index.html"]),
-        ("Quality & Releases", "质量与发布", ["docs/testing.html", "CHANGELOG.html"]),
+        ("Quality & Releases", "质量与发布", ["docs/testing.html", "docs/SOUNDNESS_RECORD.html", "CHANGELOG.html"]),
     ], True)
 
     add_group("benchmarks", "Benchmarks", "性能与内存基准", [
@@ -667,6 +670,7 @@ def enhance_inline_code(raw_html, root, out_url, zh_mode):
     cli_page = "docs/zh/command_line.html" if zh_mode else "docs/command_line.html"
     std_page = "docs/zh/stdlib.html" if zh_mode else "docs/stdlib.html"
     pkg_page = "docs/zh/packages.html" if zh_mode else "docs/packages.html"
+    fv_page = "docs/zh/formal_verification.html" if zh_mode else "docs/formal_verification.html"
 
     # (css_class, target_rel_url_or_None)
     KW_LINKS = {
@@ -682,6 +686,25 @@ def enhance_inline_code(raw_html, root, out_url, zh_mode):
         "using": f"{ref_page}#using",
         "checkfree": f"{ref_page}#checkfree-fn",
         "checkfree fn": f"{ref_page}#checkfree-fn",
+        "abortfree": fv_page,
+        "abortfree fn": fv_page,
+        "total": fv_page,
+        "total fn": fv_page,
+        "nowrap": fv_page,
+        "nowrap fn": fv_page,
+        "may_abort": fv_page,
+        "may_abort fn": fv_page,
+        "requires": fv_page,
+        "ensures": fv_page,
+        "invariant": fv_page,
+        "decreases": fv_page,
+        "spec fn": fv_page,
+        "forall": fv_page,
+        "exists": fv_page,
+        "ghost": fv_page,
+        "par for": fv_page,
+        "prove": fv_page,
+        "distinct": fv_page,
         "fn": f"{ref_page}#17-functions",
         "async": f"{ref_page}#16-expressions-and-control-flow",
         "async fn": f"{ref_page}#16-expressions-and-control-flow",
@@ -853,7 +876,9 @@ def enhance_inline_code(raw_html, root, out_url, zh_mode):
 
     INLINE_K_KW = {
         "fn", "var", "let", "const", "struct", "enum", "root", "match", "guard", "defer",
-        "errdefer", "using", "checkfree", "async", "await", "extern", "export", "return",
+        "errdefer", "using", "checkfree", "abortfree", "total", "nowrap", "pure", "may_abort",
+        "spec", "requires", "ensures", "invariant", "decreases", "forall", "exists", "ghost",
+        "par", "async", "await", "extern", "export", "return",
         "from", "for", "in", "while", "loop", "if", "else", "block", "break", "continue",
         "import", "namespace", "as", "true", "false", "null", "recursive", "reusable",
     }
@@ -864,7 +889,8 @@ def enhance_inline_code(raw_html, root, out_url, zh_mode):
     INLINE_EXPR_LEAD = (
         "fn ", "var ", "let ", "const ", "struct ", "enum ", "import ", "namespace ",
         "return ", "guard ", "defer ", "errdefer ", "using ", "match ", "for ", "while ",
-        "if ", "async ", "checkfree ", "extern ", "export ",
+        "if ", "async ", "checkfree ", "abortfree ", "total ", "nowrap ", "may_abort ",
+        "spec ", "ghost ", "par ", "extern ", "export ",
     )
     TK_PAT = re.compile(r'"(?:\\.|[^"\\])*"|\b(?:[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?)\b')
 
@@ -997,7 +1023,7 @@ def extract_klang_playgrounds(md_text):
                     exp = "\n".join(m_pr)
             has_entry = bool(re.search(r"^\s*(?:async\s+)?fn\s+main\(", code, re.M)) or (
                 ("print(" in code or "assert(" in code)
-                and not re.search(r"^\s*(?:async\s+|checkfree\s+|recursive\s+|export\s+)*fn\s+", code, re.M)
+                and not re.search(r"^\s*(?:async\s+|checkfree\s+|abortfree\s+|total\s+|nowrap\s+|may_abort\s+|spec\s+|pure\s+|recursive\s+|export\s+)*fn\s+", code, re.M)
             )
             blocks.append({
                 "runnable": (marker is None) and (not is_err) and has_entry and len(body) >= 2,
@@ -1269,7 +1295,7 @@ def extract_sample_walkthrough(src_rel, text):
         i += 1
 
     decl_re = re.compile(
-        r"^(?:export\s+|extern\s+|pure\s+|spec\s+|checkfree\s+|abortfree\s+|total\s+|async\s+|recursive\s+|root\s+)*"
+        r"^(?:export\s+|extern\s+|pure\s+|spec\s+|checkfree\s+|abortfree\s+|total\s+|nowrap\s+|may_abort\s+|async\s+|recursive\s+|root\s+)*"
         r"(fn|struct|enum)\s+([A-Za-z_]\w*)"
     )
     banner_re = re.compile(r"^-{2,}\s*(.+?)\s*-{2,}$")

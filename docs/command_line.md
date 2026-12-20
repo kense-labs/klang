@@ -245,6 +245,31 @@ editor or another tool the errors as data ([§6](#6-what-k-prints)), and
 with `--stacks` a check also reports the program's data stacks. `k check --dump`
 prints source after a successful typecheck.
 
+<a id="41-safety-claims-k-claims-and-formal-verification-k-verify"></a>
+### 4.1 Safety claims (`k claims`) and formal verification (`k verify`)
+
+```bash
+k claims app.k --json --fail-on-assumed-ffi
+k verify app.k --json
+```
+
+`k claims` audits every function's compiler-proved safety claims (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`, BCE bounds proofs, race-free `par for` proofs) together with all reachable `extern` FFI assumptions. Pass `--only <prefix>` to scope the report, `--json` for machine-readable output, and `--fail-on-assumed-ffi` to exit 1 if any reachable function relies on an unverified FFI call.
+
+`k verify` runs self-closing formal mathematical contract verification using K's **zero-dependency built-in pure-K prover** (`--solver builtin` by default; optional `--solver z3`). Every `ensures` clause passes three fail-closed gates (`Vacuous` witness check, `Weak-Spec` planted-mutant check, and full `SMT-Verified` / verified `Counterexample` proof). See [Native Formal Verification](formal_verification.md) for the full contract language.
+
+| Option | Command | What it does |
+|---|---|---|
+| `--only <prefix>` | `claims`, `verify` | Restrict auditing/verification to functions whose qualified name starts with `<prefix>`. |
+| `--json` | `claims`, `verify` | Emit structured JSON certificates, per-obligation tiers, and counterexamples. |
+| `--fail-on-assumed-ffi` | `claims` | Exit 1 when any reachable `extern` FFI function appears in the assumption set. |
+| `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path). |
+| `--timeout <ms>` | `verify` | Per-obligation solver timeout in milliseconds. |
+| `--no-cache` | `verify` | Bypass the SHA-256 verification proof cache. |
+| `--no-mutant` | `verify` | Skip the planted-mutant `Weak-Spec` gate (not recommended for CI). |
+| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | Record or enforce a cryptographic lock of all function qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`), contracts, and FFI assumptions; any weakening fails with `ESCAPE_HATCH`. |
+| `--emit-repro <dir>` / `--replay` | `verify` | Emit standalone K counterexample reproducer files and optionally compile/run them to confirm the contract failure dynamically. |
+| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | Export a self-contained C11 CBMC/ESBMC verification harness (supporting scalars, structs + invariants, slices, and enums) with unwind bound `<N>`. |
+
 ## 5. Options for run, build and check
 
 These options have the same meaning for `k run`, `k build`,
