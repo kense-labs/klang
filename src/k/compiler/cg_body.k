@@ -11367,6 +11367,7 @@ recursive fn cg_ns_collect(nid: u32) {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let cnt = bce_vardecl_def_count(nid);
         var i: u32 = 0;
         while i < cnt {
@@ -11430,6 +11431,7 @@ recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
     let k = n.kind;
     if k == NK_IDENT { return g_tc_nsym[nid as i64] == target_vid; }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return false; }
         var i: u32 = 0;
         while i < n.b {
             if cg_loop_mentions_var(g_ast_node_ids[(n.a + i) as i64], target_vid) { return true; }
@@ -11464,6 +11466,7 @@ recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
         return false;
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return false; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len {
@@ -11926,6 +11929,7 @@ recursive fn cg_hd_walk(nid: u32, ep: u32) {
     let k = n.kind;
     if k == NK_FNDECL || k == NK_FUNVAL { return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let cnt = bce_vardecl_def_count(nid);
         var i: u32 = 0;
         while i < cnt { cg_hd_mark_var(bce_vardecl_def_at(nid, i), ep); i += 1; }
@@ -12193,6 +12197,7 @@ recursive fn cg_dupable(nid: u32) -> bool {
         return false;
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return true; }
         let cnt = bce_vardecl_def_count(nid);
         var i: u32 = 0;
         while i < cnt {
@@ -14584,6 +14589,7 @@ recursive fn cg_gen_any(nid: u32, d: CgDst) {
     let et = tc_get_node_ty(nid);
 
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let first = cg_gen_inline_args(nid);
         cg_push_sc(CG_SC_PLAIN);
         cg_l1("{");
@@ -15037,6 +15043,7 @@ recursive fn cg_gen_stmt2(nid: u32) {
     let k = n.kind;
 
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         let byref = (n.flags & NF_FLAG0) != 0;
         let inline_arg = (g_tc_nflags[nid as i64] & TCNF_INLINE_ARG) != 0;

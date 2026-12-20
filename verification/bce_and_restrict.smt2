@@ -516,3 +516,65 @@
 (echo "THEOREM_16_BITWISE_EUCLIDEAN_DIVMOD_SOUNDNESS (expect unsat):")
 (check-sat)
 (pop)
+
+; ---- Theorem 17: V9 `par for` Injective Affine Write Disjointness (Race-Freedom) ----
+; If every write index in `par for i in lo..hi` has affine form `a * i + c` with non-zero stride
+; `a != 0` and loop-invariant `c`, then two distinct iterations `i1 != i2` NEVER write to the
+; same element address, so any execution order (parallel or sequential) produces identical state.
+(push)
+(declare-const a Int)
+(declare-const c Int)
+(declare-const i1 Int)
+(declare-const i2 Int)
+(assert (not (= a 0)))
+(assert (not (= i1 i2)))
+; Negated disjointness: can two distinct iterations collide on the same write index?
+(assert (= (+ (* a i1) c) (+ (* a i2) c)))
+(echo "THEOREM_17_PAR_FOR_DISJOINT_WRITES_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 11 (must be SAT): Dropping `a != 0` Allows Zero-Stride Data Race ----
+(push)
+(declare-const a Int)
+(declare-const c Int)
+(declare-const i1 Int)
+(declare-const i2 Int)
+(assert (= a 0))
+(assert (not (= i1 i2)))
+(assert (= (+ (* a i1) c) (+ (* a i2) c)))
+(echo "MUTANT_CHECK_PAR_FOR_ZERO_STRIDE (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 18: V9 Loop Early-Return Hoare Rule Soundness ----
+; Given Base (P(s0) => I(s0)), Early-Return obligation (forall s. I(s) && C(s) && G(s) => Q_ret(ret(s))),
+; Preservation on non-returning path (forall s. I(s) && C(s) && !G(s) => I(step(s))),
+; and Normal-Exit obligation (forall s. I(s) && !C(s) => Q_ret(exit_val(s))),
+; every 0-, 1-, or 2-iteration trace (whether returning early or exiting normally) satisfies Q_ret.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun C (Int) Bool)
+(declare-fun G (Int) Bool)
+(declare-fun Q_ret (Int) Bool)
+(declare-fun ret (Int) Int)
+(declare-fun exit_val (Int) Int)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(define-fun s1 () Int (step s0))
+(define-fun s2 () Int (step s1))
+(assert (P s0))
+(assert (=> (P s0) (I s0)))
+(assert (forall ((s Int)) (=> (and (I s) (C s) (G s)) (Q_ret (ret s)))))
+(assert (forall ((s Int)) (=> (and (I s) (C s) (not (G s))) (I (step s)))))
+(assert (forall ((s Int)) (=> (and (I s) (not (C s))) (Q_ret (exit_val s)))))
+; Negated soundness: can ANY early-return or normal-exit path (up to 2 steps) violate Q_ret?
+(assert (or (and (not (C s0)) (not (Q_ret (exit_val s0))))
+            (and (C s0) (G s0) (not (Q_ret (ret s0))))
+            (and (C s0) (not (G s0)) (not (C s1)) (not (Q_ret (exit_val s1))))
+            (and (C s0) (not (G s0)) (C s1) (G s1) (not (Q_ret (ret s1))))
+            (and (C s0) (not (G s0)) (C s1) (not (G s1)) (not (C s2)) (not (Q_ret (exit_val s2))))))
+(echo "THEOREM_18_LOOP_EARLY_RETURN_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)

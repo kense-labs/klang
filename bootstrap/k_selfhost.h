@@ -866,18 +866,6 @@ struct BceChain_g {
     uint8_t rootonlycross_g;
 };
 
-typedef struct VsmtOpts_g VsmtOpts_g;
-struct VsmtOpts_g {
-    int64_t timeout_ms_g;
-    uint8_t json_mode_g;
-    uint8_t no_cache_g;
-    uint8_t replay_g;
-    uint8_t no_mutant_g;
-    uint8_t bmc_mode_g;
-    int64_t bmc_unwind_g;
-};
-
-typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct AstContract_g AstContract_g;
 struct AstContract_g {
     uint8_t is_ensures_g;
@@ -909,9 +897,21 @@ struct VnCtx_g {
     r_u32 next_arr_ver_g;
     r_u32 path_cond_g;
     r_u32 result_vn_g;
+    r_u32 ens_expr_nid_g;
+    r_i32 struct_inv_sval_g;
+    r_u32 cur_inv_off_g;
+    r_u32 cur_inv_len_g;
+    r_u32 cur_dec_nid_g;
+    r_u32 cur_dec_before_g;
+    r_u32 cur_for_vid_g;
+    r_u32 cur_for_iarb_g;
+    r_i64 cur_sa_mark_g;
+    r_b cur_has_break_g;
     k_rref fail_why_g;
     k_rref nodes_g;
     k_rref vars_g;
+    k_rref svals_g;
+    k_rref sval_fields_g;
     k_rref param_vns_g;
     k_rref param_slens_g;
     k_rref param_arr0_g;
@@ -988,6 +988,18 @@ struct VnTerm_g {
     uint64_t exps_hi_g;
 };
 
+typedef struct VsmtOpts_g VsmtOpts_g;
+struct VsmtOpts_g {
+    int64_t timeout_ms_g;
+    uint8_t json_mode_g;
+    uint8_t no_cache_g;
+    uint8_t replay_g;
+    uint8_t no_mutant_g;
+    uint8_t bmc_mode_g;
+    int64_t bmc_unwind_g;
+};
+
+typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct VsmtCtx_g VsmtCtx_g;
 struct VsmtCtx_g {
     r_u32 fn_id_g;
@@ -1006,10 +1018,26 @@ struct VsmtCtx_g {
     r_i64 path_l_g;
     r_i64 res_o_g;
     r_i64 res_l_g;
+    r_u32 ens_expr_nid_g;
+    r_i32 struct_inv_sval_g;
+    r_u32 cur_inv_off_g;
+    r_u32 cur_inv_len_g;
+    r_u32 cur_dec_nid_g;
+    r_i64 cur_dec_bo_g;
+    r_i64 cur_dec_bl_g;
+    r_u32 cur_for_vid_g;
+    r_i64 cur_for_iao_g;
+    r_i64 cur_for_ial_g;
+    r_i64 cur_sa_mark_g;
+    r_b cur_has_break_g;
     k_rref fail_why_g;
     k_rref binds_g;
     k_rref snap_stack_g;
     k_rref param_ov_g;
+    k_rref param_svals_g;
+    k_rref svals_g;
+    k_rref sval_foff_g;
+    k_rref sval_flen_g;
     k_rref scope_assumps_g;
     k_rref qbinds_g;
     k_rref mod_scratch_g;
@@ -3005,6 +3033,39 @@ struct BceHoistField_g {
     uint32_t path_len_g;
 };
 
+typedef struct VnAstBind_g VnAstBind_g;
+struct VnAstBind_g {
+    uint32_t vid_g;
+    uint32_t vn_id_g;
+};
+
+typedef struct VnLoopVc_g VnLoopVc_g;
+struct VnLoopVc_g {
+    uint32_t assump_g;
+    uint32_t goal_g;
+    uint8_t kind_g;
+};
+
+typedef struct VnStructVal_g VnStructVal_g;
+struct VnStructVal_g {
+    uint32_t st_id_g;
+    uint32_t f_off_g;
+    uint32_t f_len_g;
+};
+
+typedef struct VnQBind_g VnQBind_g;
+struct VnQBind_g {
+    uint32_t vid_g;
+    AstSpan_g name_g;
+    int32_t qid_g;
+};
+
+typedef struct VnLinRow_g VnLinRow_g;
+struct VnLinRow_g {
+    I128_g c_g;
+    int64_t off_g;
+};
+
 typedef struct VsmtClauseRes_g VsmtClauseRes_g;
 struct VsmtClauseRes_g {
     int64_t name_o_g;
@@ -3019,32 +3080,6 @@ struct VsmtClauseRes_g {
     uint8_t status_g;
     uint8_t cached_g;
     int8_t replay_st_g;
-};
-
-typedef struct VnAstBind_g VnAstBind_g;
-struct VnAstBind_g {
-    uint32_t vid_g;
-    uint32_t vn_id_g;
-};
-
-typedef struct VnLoopVc_g VnLoopVc_g;
-struct VnLoopVc_g {
-    uint32_t assump_g;
-    uint32_t goal_g;
-    uint8_t kind_g;
-};
-
-typedef struct VnQBind_g VnQBind_g;
-struct VnQBind_g {
-    uint32_t vid_g;
-    AstSpan_g name_g;
-    int32_t qid_g;
-};
-
-typedef struct VnLinRow_g VnLinRow_g;
-struct VnLinRow_g {
-    I128_g c_g;
-    int64_t off_g;
 };
 
 typedef struct VsmtBind_g VsmtBind_g;

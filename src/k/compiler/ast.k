@@ -139,6 +139,7 @@ const NF_FLAG2: u16 = 4;  // VarDecl.isconst, Call.await_marker
 const NF_FLAG3: u16 = 8;  // VarDecl.isglobal, Call.has_async_blk
 const NF_FLAG4: u16 = 16; // VarDecl.results
 const NF_FLAG5: u16 = 32; // VarDecl.using_anon
+const NF_FLAG6: u16 = 64; // ForLoop.is_par, VarDecl.is_ghost, Block.is_ghost
 
 // Function flags
 const FNF_HAS_RETS:    u32 = 1;

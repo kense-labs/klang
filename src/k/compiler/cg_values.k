@@ -2280,6 +2280,7 @@ fn cg_push_run_children(nid: u32, dst: u32[>..<]&) {
     if nid == NO_ID { return; }
     let n = g_ast_nodes[nid as i64];
     if n.kind == NK_FUNVAL || n.kind == NK_FNDECL { return; }
+    if (n.kind == NK_VARDECL || n.kind == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return; }
     if n.kind == NK_CALL {
         let cd = g_ast_calls[n.b as i64];
         var i: u32 = 0;

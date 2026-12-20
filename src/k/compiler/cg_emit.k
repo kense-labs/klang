@@ -317,6 +317,7 @@ recursive fn cg_scan_cancel_erased(nid: u32) {
         return;
     }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { cg_scan_cancel_erased(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         cg_scan_cancel_erased(n.c);
@@ -324,6 +325,7 @@ recursive fn cg_scan_cancel_erased(nid: u32) {
     }
     if k == NK_INLINEBLOCK { cg_scan_cancel_erased(n.c); return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { cg_scan_cancel_erased(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }
@@ -1072,6 +1074,7 @@ recursive fn cg_tf_collect_children(nid: u32) {
         return;
     }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { cg_tf_collect_children(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         cg_tf_collect_children(n.c);
@@ -1079,6 +1082,7 @@ recursive fn cg_tf_collect_children(nid: u32) {
     }
     if k == NK_INLINEBLOCK { cg_tf_collect_children(n.c); return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { cg_tf_collect_children(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }
@@ -1198,6 +1202,7 @@ recursive fn cg_tf_collect_flow(nid: u32) {
         return;
     }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { cg_tf_collect_flow(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         cg_tf_collect_flow(n.c);
@@ -1205,6 +1210,7 @@ recursive fn cg_tf_collect_flow(nid: u32) {
     }
     if k == NK_INLINEBLOCK { cg_tf_collect_flow(n.c); return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { cg_tf_collect_flow(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }

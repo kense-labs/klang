@@ -1060,6 +1060,9 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         g_bce_collect_claims = want_claims || want_verify;
         comp_bce_program();
         g_bce_collect_claims = false;
+        if g_bce_cf_fails.len > 0 && !want_verify {
+            vsmt_discharge_bce_ensures_with_native();
+        }
         if want_claims {
             g_sh_claims_rc = comp_format_claims(g_sh_claims_out, g_sh_claims_only[..], claims_json, claims_fail_on_ffi);
         }
@@ -1084,9 +1087,6 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         }
         if want_stats {
             comp_format_bce_stats(stats_out);
-        }
-        if g_bce_cf_fails.len > 0 && !want_claims && !want_verify {
-            vsmt_discharge_bce_ensures_with_native();
         }
         if g_bce_cf_fails.len > 0 && !want_claims && !want_verify {
             comp_pack_structured_diags(dpack);

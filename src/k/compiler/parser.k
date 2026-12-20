@@ -816,6 +816,15 @@ recursive fn ps_parse_expr(p: ParseState&, src: const u8[:]) -> u32 {
         if p.stmt_level { p.stmt_ended = true; }
         return e;
     }
+    if ps_at_par_for(p, src) {
+        ps_next(p, src);
+        let e = ps_parse_for(p, src);
+        if !p.failed && e != NO_ID {
+            g_ast_nodes[e as i64].flags = g_ast_nodes[e as i64].flags | NF_FLAG6;
+        }
+        if p.stmt_level { p.stmt_ended = true; }
+        return e;
+    }
     if k == TK_GUARD {
         ps_fail(p, src, "guard is a statement: it guards the rest of the block it is in");
         return NO_ID;
@@ -2821,6 +2830,24 @@ recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64)
         let d = ps_parse_defer(p, src, true);
         if p.failed { return false, NO_ID; }
         g_tmp_nodes.push(d);
+        return true, NO_ID;
+    }
+    if ps_at_ghost(p, src) {
+        ps_next(p, src);
+        if ps_kind(p) == TK_LCURLY {
+            let gb = ps_parse_block_expr(p, src, "ghost block");
+            if p.failed { return false, NO_ID; }
+            g_ast_nodes[gb as i64].flags = g_ast_nodes[gb as i64].flags | NF_FLAG6;
+            let _ = ps_is_next(p, src, TK_SEMI);
+            g_tmp_nodes.push(gb);
+            return true, NO_ID;
+        }
+        let gvd = ps_parse_vardecl(p, src, false, false);
+        if p.failed { return false, NO_ID; }
+        g_ast_nodes[gvd as i64].flags = g_ast_nodes[gvd as i64].flags | NF_FLAG6;
+        ps_expect(p, src, TK_SEMI, "ghost variable declaration");
+        if p.failed { return false, NO_ID; }
+        g_tmp_nodes.push(gvd);
         return true, NO_ID;
     }
     let k = ps_kind(p);

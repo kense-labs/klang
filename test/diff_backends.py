@@ -1167,6 +1167,192 @@ fn main() {
         assert r_v8_eh.returncode == 1 and "ESCAPE_HATCH" in j_v8_eh["escape_hatches"], j_v8_eh
         print("  [E2E PASS] V8 complete native formal verification (modular calls/nested loops/mutable slices/bitwise+divmod/assert/k run fallback/may_abort freeze/--emit-bmc) verified")
 
+        # 13. V9 100% Formal Verification Self-Closure:
+        #     - Loop early `return` (real `binary_search`!), `break`, `continue`
+        #     - `struct` params/fields/literals/returns + automatic `struct invariant` injection
+        #     - `match` expressions (literal + range + wildcard arms)
+        #     - Runtime-erased `ghost let`/`ghost var`/`ghost { ... }` (verified + compile-time isolation)
+        #     - Proven race-free `par for` (disjoint/injective accepted; aliasing/zero-stride/outer-write rejected)
+        #     - Real C11 `--emit-bmc` harness (no `|| 1` stub, passes `clang -std=c11 -Wall -Wextra -Werror -fsyntax-only`)
+        v9_pos = tdp / "v9_complete_pos.k"
+        v9_pos.write_text(
+            "struct Window {\n"
+            "    lo: i64 = 0,\n"
+            "    hi: i64 = 0,\n"
+            "    invariant ord: 0 <= lo && lo <= hi && hi <= 10000,\n"
+            "}\n"
+            "fn window_len(w: Window) -> i64\n"
+            "    ensures nonneg: result >= 0 && result <= 10000\n"
+            "{ return w.hi - w.lo; }\n"
+            "fn shift_window(w: Window, d: i64) -> Window\n"
+            "    requires 0 <= d && w.hi + d <= 10000\n"
+            "    ensures kept_len: result.hi - result.lo == w.hi - w.lo\n"
+            "{\n"
+            "    return Window { lo: w.lo + d, hi: w.hi + d };\n"
+            "}\n"
+            "fn classify(x: i64) -> i64\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures bounded: 0 <= result && result <= 3\n"
+            "{\n"
+            "    return match x {\n"
+            "        0 => 0,\n"
+            "        1..5 => 1,\n"
+            "        10 => 2,\n"
+            "        _ => 3,\n"
+            "    };\n"
+            "}\n"
+            "fn binary_search(xs: const i64[:], key: i64) -> i64\n"
+            "    requires bounded: xs.len <= 1000000\n"
+            "    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n"
+            "{\n"
+            "    var lo: i64 = 0;\n"
+            "    var hi: i64 = xs.len;\n"
+            "    while lo < hi\n"
+            "        invariant bounds: 0 <= lo && lo <= hi && hi <= xs.len\n"
+            "        decreases hi - lo\n"
+            "    {\n"
+            "        let mid = lo + (hi - lo) / 2;\n"
+            "        if xs[mid] == key {\n"
+            "            return mid;\n"
+            "        }\n"
+            "        if xs[mid] < key {\n"
+            "            lo = mid + 1;\n"
+            "        } else {\n"
+            "            hi = mid;\n"
+            "        }\n"
+            "    }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn find_or_break(n: i64, stop: i64) -> i64\n"
+            "    requires 0 <= n && n <= 1000 && 0 <= stop && stop <= 1000\n"
+            "    ensures in_rng: 0 <= result && result <= n\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    while i < n\n"
+            "        invariant 0 <= i && i <= n\n"
+            "        decreases n - i\n"
+            "    {\n"
+            "        if i == stop { break; }\n"
+            "        i += 1;\n"
+            "    }\n"
+            "    return i;\n"
+            "}\n"
+            "fn count_non_skip(n: i64, skip: i64) -> i64\n"
+            "    requires 0 <= n && n <= 1000\n"
+            "    ensures bounded: 0 <= result && result <= n\n"
+            "{\n"
+            "    var acc: i64 = 0;\n"
+            "    ghost var steps: i64 = 0;\n"
+            "    for i in 0..n\n"
+            "        invariant 0 <= i && i <= n && 0 <= acc && acc <= i && steps == i\n"
+            "    {\n"
+            "        ghost { steps += 1; }\n"
+            "        if i == skip { continue; }\n"
+            "        acc += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn par_add1(dst: i64[:], src: const i64[:])\n"
+            "    requires dst.len == src.len\n"
+            "{\n"
+            "    par for i in 0..dst.len {\n"
+            "        dst[i] = src[i] + 1;\n"
+            "    }\n"
+            "}\n"
+            "fn main() {\n"
+            "    let arr: i64[5] = [2, 5, 9, 14, 21];\n"
+            "    let idx = binary_search(arr[..], 14);\n"
+            "    let w = shift_window(Window { lo: 2, hi: 7 }, 10);\n"
+            "    var out: i64[5] = [0; 5];\n"
+            "    par_add1(out[..], arr[..]);\n"
+            "    print(idx, \" \", window_len(w), \" \", classify(3), \" \", find_or_break(10, 4), \" \", count_non_skip(5, 2), \" \", out[4]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v9_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        j_v9_bi = json.loads(r_v9_bi.stdout)
+        assert r_v9_bi.returncode == 0 and j_v9_bi["ok"] is True and j_v9_bi["summary"]["smt_verified"] == 6 and j_v9_bi["solver"] == "builtin", j_v9_bi
+        r_v9_run = subprocess.run([str(exe), "run", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v9_run.returncode == 0 and r_v9_run.stdout.strip() == "3 5 1 4 4 22", f"V9 k run failed: {r_v9_run}"
+        r_v9_cl = subprocess.run([str(exe), "claims", "--only", "par_add1", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v9_cl.returncode == 0 and "par for proven race-free" in r_v9_cl.stdout, r_v9_cl.stdout
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v9_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+            j_v9_z3 = json.loads(r_v9_z3.stdout)
+            assert r_v9_z3.returncode == 0 and j_v9_z3["ok"] is True and j_v9_z3["summary"]["smt_verified"] == 6, j_v9_z3
+
+        # V9.6 Real C11 `--emit-bmc` harness (NO `|| 1` stub!) + compile-check with clang/cc -std=c11!
+        v9_bmc = tdp / "v9_bmc.c"
+        r_v9_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--emit-bmc", str(v9_bmc), "--unwind", "8", "--json", str(v9_pos)],
+                                  capture_output=True, text=True, env=env_v6)
+        j_v9_bmc = json.loads(r_v9_bmc.stdout)
+        bmc_txt = v9_bmc.read_text(encoding="utf-8") if v9_bmc.exists() else ""
+        assert r_v9_bmc.returncode == 0 and "k_bmc_fn_" in bmc_txt and "|| 1" not in bmc_txt and "__CPROVER_assert(" in bmc_txt, (j_v9_bmc, bmc_txt)
+        c_cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
+        if c_cc:
+            r_cc_bmc = subprocess.run([c_cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(v9_bmc)],
+                                      capture_output=True, text=True)
+            assert r_cc_bmc.returncode == 0, f"Generated BMC C11 harness failed syntax check:\n{r_cc_bmc.stderr}\n{bmc_txt}"
+
+        # V9 Negative tests: buggy binary_search early return, bad struct invariant literal, ghost runtime leak, racy par for
+        v9_neg = tdp / "v9_neg_verify.k"
+        v9_neg.write_text(
+            "struct Window { lo: i64 = 0, hi: i64 = 0, invariant ord: 0 <= lo && lo <= hi && hi <= 10000, }\n"
+            "fn bad_bsearch(xs: const i64[:], key: i64) -> i64\n"
+            "    requires xs.len <= 1000\n"
+            "    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n"
+            "{\n"
+            "    var lo: i64 = 0;\n"
+            "    var hi: i64 = xs.len;\n"
+            "    while lo < hi invariant 0 <= lo && lo <= hi && hi <= xs.len decreases hi - lo {\n"
+            "        let mid = lo + (hi - lo) / 2;\n"
+            "        if xs[mid] != key { return mid; }\n"
+            "        lo = mid + 1;\n"
+            "    }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn bad_window(a: i64, b: i64) -> Window\n"
+            "    requires 0 <= a && a <= 100 && 0 <= b && b <= 100\n"
+            "    ensures ok: result.hi >= result.lo\n"
+            "{ return Window { lo: a, hi: b }; }\n"
+            "fn main() { let arr: i64[2] = [1, 2]; let _ = bad_bsearch(arr[..], 1); let _ = bad_window(1, 2); }\n",
+            encoding="utf-8",
+        )
+        r_v9_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_neg)], capture_output=True, text=True, env=env_v6)
+        j_v9_neg = json.loads(r_v9_neg.stdout)
+        assert r_v9_neg.returncode == 1 and j_v9_neg["ok"] is False and j_v9_neg["summary"]["counterexamples"] == 2, j_v9_neg
+
+        # Ghost compile-time isolation: runtime code cannot read ghost var; ghost code cannot mutate runtime var
+        v9_g1 = tdp / "v9_ghost_leak.k"
+        v9_g1.write_text("fn main() { ghost let g: i64 = 1; print(g); }\n", encoding="utf-8")
+        r_g1 = subprocess.run([str(exe), "check", str(v9_g1)], capture_output=True, text=True)
+        assert r_g1.returncode != 0 and "ghost variable" in (r_g1.stdout + r_g1.stderr), r_g1.stderr
+        v9_g2 = tdp / "v9_ghost_mut.k"
+        v9_g2.write_text("fn main() { var x: i64 = 0; ghost { x = 1; } print(x); }\n", encoding="utf-8")
+        r_g2 = subprocess.run([str(exe), "check", str(v9_g2)], capture_output=True, text=True)
+        assert r_g2.returncode != 0 and "ghost code cannot mutate" in (r_g2.stdout + r_g2.stderr), r_g2.stderr
+
+        # Racy `par for` rejections: outer scalar mutation, zero-stride write, aliasing slice read/write
+        v9_p1 = tdp / "v9_par_outer.k"
+        v9_p1.write_text("fn main() { var s: i64 = 0; par for i in 0..8 { s += i; } print(s); }\n", encoding="utf-8")
+        r_p1 = subprocess.run([str(exe), "check", str(v9_p1)], capture_output=True, text=True)
+        assert r_p1.returncode != 0 and "cannot mutate outer variable" in (r_p1.stdout + r_p1.stderr), r_p1.stderr
+        v9_p2 = tdp / "v9_par_stride0.k"
+        v9_p2.write_text("fn main() { var a: i64[8] = [0; 8]; par for i in 0..8 { a[0] = i; } print(a[0]); }\n", encoding="utf-8")
+        r_p2 = subprocess.run([str(exe), "check", str(v9_p2)], capture_output=True, text=True)
+        assert r_p2.returncode != 0 and "not provably injective" in (r_p2.stdout + r_p2.stderr), r_p2.stderr
+        v9_p3 = tdp / "v9_par_alias.k"
+        v9_p3.write_text(
+            "fn bad_alias(dst: i64[:], src: const i64[:]) requires dst.len == src.len {\n"
+            "    par for i in 0..dst.len { dst[i] = src[i] + 1; }\n"
+            "}\n"
+            "fn main() { var a: i64[4] = [1, 2, 3, 4]; bad_alias(a[..], a[..]); print(a[0]); }\n",
+            encoding="utf-8",
+        )
+        r_p3 = subprocess.run([str(exe), "check", str(v9_p3)], capture_output=True, text=True)
+        assert r_p3.returncode != 0 and "may alias" in (r_p3.stdout + r_p3.stderr), r_p3.stderr
+        print("  [E2E PASS] V9 100% formal verification closure (binary_search/break/continue, struct+invariant, match, ghost erasure, race-free par for, real C11 --emit-bmc) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

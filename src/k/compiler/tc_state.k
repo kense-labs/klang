@@ -162,6 +162,7 @@ const VF_HAS_INDEX_TYPE:  u32 = 134217728;
 const VF_REBOUND:         u32 = 268435456;
 const VF_INSCOPE:         u32 = 536870912;
 const VF_POOLGLOBAL:      u32 = 1073741824;
+const VF_GHOST:           u32 = 2147483648;
 
 // Secondary variable flags (TcVar.flags2 — recursive cycle threading & pool class)
 const VF2_TRUE_POOLCLASS: u8 = 1;

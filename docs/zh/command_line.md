@@ -42,7 +42,7 @@ k file.k [options] [-- program args...]
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
 | `k check file.k` | 对程序进行语法解析和类型检查，不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
 | `k claims file.k` | 输出每个函数的编译器安全声明、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
-| `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行完整自闭环契约证明：支持跨函数模块化 `requires`/`ensures` 组合、嵌套 `while`/`for` `invariant`/`decreases` 归纳证明、可变切片 `select`/`store` 与 `old(xs[k])`、位运算/移位/整除取模、`assert(...)`、空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、SHA-256 证明缓存、`--freeze`/`--check-freeze` 防削弱锁、`--emit-repro`/`--replay` 反例复现以及 `--emit-bmc`/`--bmc` CBMC 校验桩导出。 |
+| `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行完整自闭环契约证明：支持跨函数模块化 `requires`/`ensures` 组合、嵌套 `while`/`for` `invariant`/`decreases` 归纳证明（含循环内早退 `return`/`break`/`continue`）、结构体参数/返回值与 `struct invariant` 自动注入、`match` 分支证明、零运行时开销 `ghost` 证明块、可变切片 `select`/`store` 与 `old(xs[k])`、位运算/移位/整除取模、`assert(...)`、空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、SHA-256 证明缓存、`--freeze`/`--check-freeze` 防削弱锁、`--emit-repro`/`--replay` 反例复现以及完整 C11 函数体 `--emit-bmc`/`--bmc` CBMC 校验桩导出。 |
 | `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k` 及 `fn test_*()` / `async fn test_*()` 测试（[§9](#running-tests)）。 |
 | `k doc [file.k\|dir...]` | 提取并以纯文本、Markdown 或 JSON 输出 K 源码的文档注释与签名（[§9](#documentation-generation)）。 |
 | `k fetch file.k` | 拉取程序所声明的包（[§7](#7-packages)）。 |

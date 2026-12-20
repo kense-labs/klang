@@ -2841,6 +2841,7 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         return;
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let dc = bce_vardecl_def_count(nid);
         var di: u32 = 0;
         while di < dc {
@@ -3517,6 +3518,7 @@ recursive fn cg_kr_walk(nid: u32, caller: u32) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if (k == NK_VARDECL || k == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return; }
     if k == NK_VARDECL {
         let vd = g_ast_vardecls[n.b as i64];
         let dc = bce_vardecl_def_count(nid);
@@ -3880,6 +3882,7 @@ recursive fn cg_sr_walk(nid: u32) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if (k == NK_VARDECL || k == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return; }
     if k == NK_VARDECL {
         let vd = g_ast_vardecls[n.b as i64];
         let dc = bce_vardecl_def_count(nid);

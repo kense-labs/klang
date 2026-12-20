@@ -834,6 +834,7 @@ recursive fn mc_scan_calls_in(nid: u32) {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_BLOCK || k == NK_EARLYBLOCK {
+        if k == NK_BLOCK && (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { mc_scan_calls_in(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         mc_scan_calls_in(n.c);
@@ -858,6 +859,7 @@ recursive fn mc_scan_calls_in(nid: u32) {
         return;
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { mc_scan_calls_in(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }
@@ -1040,6 +1042,7 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         return mc_scan_reg_safety(n.a, !direct_id);
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return false; }
         let vd = g_ast_vardecls[n.b as i64];
         if vd.names_len > 1 && vd.inits_len == 1 {
             let voff = g_tc_naux[nid as i64];
@@ -1065,6 +1068,7 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         return hc;
     }
     if k == NK_BLOCK || k == NK_EARLYBLOCK {
+        if k == NK_BLOCK && (n.flags & NF_FLAG6) != 0 { return false; }
         var hc = false;
         var i: u32 = 0;
         while i < n.b {
@@ -1948,7 +1952,11 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
 
     if mc_is_void(ty) {
         if k == NK_CALL { mc_eval_call(nid, 0, NO_ID); return; }
-        if k == NK_BLOCK { mc_lower_block(nid, false, NO_ID, 0); return; }
+        if k == NK_BLOCK {
+            if (n.flags & NF_FLAG6) != 0 { return; }
+            mc_lower_block(nid, false, NO_ID, 0);
+            return;
+        }
         if k == NK_EARLYBLOCK { mc_lower_early_block(nid, false, NO_ID, 0); return; }
         if k == NK_INLINEBLOCK { mc_lower_inline_block(nid, false, NO_ID, 0); return; }
         if k == NK_IFEXPR { mc_lower_if(nid, false, NO_ID, 0); return; }
@@ -3169,6 +3177,7 @@ recursive fn mc_lower_stmt(nid: u32) {
     }
 
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         // Multi-return binding: let a, b = foo();
         if vd.names_len > 1 && vd.inits_len == 1 {
@@ -3613,7 +3622,11 @@ recursive fn mc_lower_stmt(nid: u32) {
         return;
     }
 
-    if k == NK_BLOCK { mc_lower_block(nid, false, NO_ID, 0); return; }
+    if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
+        mc_lower_block(nid, false, NO_ID, 0);
+        return;
+    }
     if k == NK_EARLYBLOCK { mc_lower_early_block(nid, false, NO_ID, 0); return; }
     if k == NK_INLINEBLOCK { mc_lower_inline_block(nid, false, NO_ID, 0); return; }
     if k == NK_IFEXPR { mc_lower_if(nid, false, NO_ID, 0); return; }

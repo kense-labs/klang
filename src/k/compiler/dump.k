@@ -628,6 +628,7 @@ recursive fn dump_call(out: u8[>..]&, nid: u32, ind: i64) {
 recursive fn dump_for(out: u8[>..]&, nid: u32, ind: i64) {
     let n = g_ast_nodes[nid as i64];
     let fd = g_ast_fors[n.b as i64];
+    if (n.flags & NF_FLAG6) != 0 { out.append("par "); }
     out.append("for ");
     if (n.flags & NF_FLAG0) != 0 { out.push('&'); }
     out.append(ast_str(fd.var_name));
@@ -709,6 +710,7 @@ recursive fn dump_constfor(out: u8[>..]&, nid: u32, ind: i64) {
 recursive fn dump_vardecl(out: u8[>..]&, nid: u32, ind: i64) {
     let n = g_ast_nodes[nid as i64];
     let vdd = g_ast_vardecls[n.b as i64];
+    if (n.flags & NF_FLAG6) != 0 { out.append("ghost "); }
     if n.op == RU_SLICES { out.append("reusable[] "); }
     else if n.op == RU_SLOTS { out.append("reusable "); }
     if (n.flags & NF_FLAG2) != 0 { out.append("const "); }
@@ -981,6 +983,7 @@ recursive fn dump_block_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_node(out, ubody, ind);
         return;
     }
+    if (g_ast_nodes[nid as i64].flags & NF_FLAG6) != 0 { out.append("ghost "); }
     out.push('{');
     dump_block_body(out, nid, ind);
 }

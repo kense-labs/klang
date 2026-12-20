@@ -1609,6 +1609,14 @@ recursive fn tc_check_ident(nid: u32) -> TcVal {
     }
     if vid != NO_ID {
         let vd = g_tc_vars[vid as i64];
+        if (vd.flags & VF_GHOST) != 0 && g_tc_in_spec == 0 {
+            g_tc_msg.clear();
+            g_tc_msg.append("ghost variable ");
+            g_tc_msg.append(ast_str(vd.name));
+            g_tc_msg.append(" cannot be used in runtime code");
+            tc_error_node(nid, g_tc_msg[..]);
+            return tc_val_void();
+        }
         if vd.task_scope != NO_ID {
             tc_error_node(nid, "a task scope controller cannot be used as a value");
             return tc_val_void();
@@ -15506,6 +15514,9 @@ recursive fn tc_check_vardecl(nid: u32, is_global: bool) {
     let vd_dm = g_tc_dests.len;
     defer { if g_tc_dests.len > vd_dm { g_tc_dests.pop_n(g_tc_dests.len - vd_dm); } }
     let n = g_ast_nodes[nid as i64];
+    let is_ghost = (n.flags & NF_FLAG6) != 0;
+    if is_ghost { g_tc_in_spec += 1; }
+    defer { if is_ghost { g_tc_in_spec -= 1; } }
     let vd = g_ast_vardecls[n.b as i64];
     let is_var = (n.flags & NF_FLAG1) != 0;
     let is_byref = (n.flags & NF_FLAG0) != 0;
@@ -16192,6 +16203,17 @@ recursive fn tc_check_assign(nid: u32) {
     if (lhs.flags & VALF_LVALUE) == 0 && (lhs.flags & VALF_POINTEE) == 0 {
         tc_error_node(n.a, "left side of assignment is not an assignable location");
         return;
+    }
+    if g_tc_in_spec > 0 {
+        var r_nid = n.a;
+        while r_nid != NO_ID && (g_ast_nodes[r_nid as i64].kind == NK_DOT || g_ast_nodes[r_nid as i64].kind == NK_INDEX) {
+            r_nid = g_ast_nodes[r_nid as i64].a;
+        }
+        let r_vid = if r_nid != NO_ID && g_ast_nodes[r_nid as i64].kind == NK_IDENT { g_tc_nsym[r_nid as i64] } else { NO_ID };
+        if r_vid == NO_ID || (g_tc_vars[r_vid as i64].flags & VF_GHOST) == 0 {
+            tc_error_node(n.a, "ghost code cannot mutate runtime variables or memory");
+            return;
+        }
     }
     var writable_lhs = if is_dot_or_idx {
         if is_rebind || slot_is_slice { slot_wr }
@@ -19482,6 +19504,9 @@ recursive fn tc_finish_block(nid: u32, tail: u32, expected: u32, push_scope: boo
 
 recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal {
     let n = g_ast_nodes[nid as i64];
+    let is_ghost_blk = (n.flags & NF_FLAG6) != 0;
+    if is_ghost_blk { g_tc_in_spec += 1; }
+    defer { if is_ghost_blk { g_tc_in_spec -= 1; } }
     if push_scope {
         let sk: u8 = if (n.flags & NF_FLAG0) != 0 { SK_EXPANSION } else { SK_PLAIN };
         let _ = tc_push_scope(sk, nid);
@@ -19654,6 +19679,9 @@ recursive fn tc_check_stmt(nid: u32) -> TcVal {
             let dec_inc_ty = tc_decay_ref(v).type_id;
             if (v.flags & VALF_LVALUE) == 0 && (v.flags & VALF_POINTEE) == 0 {
                 tc_error_node(tgt_n, "++/-- requires an assignable location");
+            } else if g_tc_in_spec > 0 && (g_ast_nodes[tgt_n as i64].kind != NK_IDENT || g_tc_nsym[tgt_n as i64] == NO_ID ||
+                                           (g_tc_vars[g_tc_nsym[tgt_n as i64] as i64].flags & VF_GHOST) == 0) {
+                tc_error_node(tgt_n, "ghost code cannot mutate runtime variables or memory");
             } else if (v.flags & VALF_ISVARINT) != 0 {
                 tc_error_node(nid, "varint fields are written only at construction");
             } else if !can_w {
