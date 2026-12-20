@@ -1851,6 +1851,7 @@ fn main() {
         #     - V12.5 Fixed-size array parameters (`const i64[4]`, `i64[4]&`)
         env_v12 = os.environ.copy()
         env_v12["PATH"] = "/opt/homebrew/bin:" + env_v12.get("PATH", "")
+        v12_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
 
         # V12.1 Positive: void ref calls, mutable slice calls, UFCS struct method calls
         v12_mut_pos = tdp / "v12_mut_pos.k"
@@ -1893,7 +1894,7 @@ fn main() {
         )
         r_v12_mut_run = run([str(exe), "run", str(v12_mut_pos)])
         assert r_v12_mut_run.returncode == 0 and r_v12_mut_run.stdout.decode().strip() == "12 0 7", (r_v12_mut_run.stdout, r_v12_mut_run.stderr)
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_mut_pos)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6 and j_v["summary"]["counterexamples"] == 0, (slv, j_v)
@@ -1924,7 +1925,7 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "bogus_", "--json", str(v12_mut_neg)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
@@ -1948,7 +1949,7 @@ fn main() {
         )
         r_v12_gen_run = run([str(exe), "run", str(v12_gen_pos)])
         assert r_v12_gen_run.returncode == 0 and r_v12_gen_run.stdout.decode().strip() == "500 100", (r_v12_gen_run.stdout, r_v12_gen_run.stderr)
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_pos)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
@@ -1966,7 +1967,7 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_neg)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
@@ -2003,7 +2004,7 @@ fn main() {
         )
         r_v12_c_run = run([str(exe), "run", str(v12_const)])
         assert r_v12_c_run.returncode == 0 and r_v12_c_run.stdout.decode().strip() == "200", (r_v12_c_run.stdout, r_v12_c_run.stderr)
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_const)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
@@ -2031,7 +2032,7 @@ fn main() {
         )
         r_v12_se_run = run([str(exe), "run", str(v12_st_enum)])
         assert r_v12_se_run.returncode == 0 and r_v12_se_run.stdout.decode().strip() == "1", (r_v12_se_run.stdout, r_v12_se_run.stderr)
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
@@ -2047,7 +2048,7 @@ fn main() {
             "fn main() { let s = bad_advance(Session {}); print(s.retries); }\n",
             encoding="utf-8",
         )
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum_neg)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
@@ -2073,7 +2074,7 @@ fn main() {
         )
         r_v12_fx_run = run([str(exe), "run", str(v12_fixed)])
         assert r_v12_fx_run.returncode == 0 and r_v12_fx_run.stdout.decode().strip() == "10 2", (r_v12_fx_run.stdout, r_v12_fx_run.stderr)
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
@@ -2087,7 +2088,7 @@ fn main() {
             "fn main() { let xs: i64[4] = [1, 2, 3, 4]; print(oob4(xs, 0)); }\n",
             encoding="utf-8",
         )
-        for slv in ("builtin", "z3"):
+        for slv in v12_solvers:
             r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed_neg)], capture_output=True, text=True, env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
