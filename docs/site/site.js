@@ -2355,21 +2355,22 @@
       verify: {
         file: "binary_search.k",
         cmd: "$ k verify --json binary_search.k",
-        verdictZh: "SMT-Verified · 0 外部依赖",
-        verdictEn: "SMT-Verified · 0 External Deps",
+        verdictZh: "SMT-Verified",
+        verdictEn: "SMT-Verified",
         descZh: "内置纯 K 数学定理证明器直接验证循环不变量、早退 return、防溢出中点计算与零运行时开销的 ghost 证明状态，并自动通过三阶段自闭环门禁。",
         descEn: "K's built-in pure-K theorem prover verifies loop invariants, early returns, overflow-free midpoints, and zero-overhead ghost proof state through a 3-phase fail-closed gate.",
         chips: ["k verify (builtin)", "invariant + decreases", "ghost 0-cost", "K_WITNESS + K_MUTANT"],
         code:
           'fn binary_search(xs: const i64[:], key: i64) -> i64\n' +
           '    requires xs.len <= 1000\n' +
-          '    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n' +
+          '    ensures found_ok: result < 0 ||\n' +
+          '        (0 <= result && result < xs.len && xs[result] == key)\n' +
           '{\n' +
           '    var lo: i64 = 0;\n' +
           '    var hi: i64 = xs.len;\n' +
           '    ghost var steps: i64 = 0;\n' +
           '    while lo < hi\n' +
-          '        invariant 0 <= lo && lo <= hi && hi <= xs.len && steps >= 0\n' +
+          '        invariant 0 <= lo && lo <= hi && hi <= xs.len\n' +
           '        decreases hi - lo\n' +
           '    {\n' +
           '        ghost { steps += 1; }\n' +
@@ -2389,8 +2390,8 @@
       nowrap: {
         file: "inductive_nowrap.k",
         cmd: "$ k verify inductive_nowrap.k && k run inductive_nowrap.k",
-        verdictZh: "无溢出 + 良基强归纳通过",
-        verdictEn: "Overflow-Free + Inductive Proof",
+        verdictZh: "无溢出 · 强归纳",
+        verdictEn: "Overflow-Free",
         descZh: "nowrap fn 在编译期静态排除一切机器整数溢出；recursive fn 强制显式 decreases 严格递减，防止循环自证，并用多项式伪除消元零依赖证通闭式公式。",
         descEn: "nowrap fn proves every integer operation overflow-free at compile time; recursive fn requires strict decreases to guarantee well-founded induction and block circular self-proofs.",
         chips: ["nowrap fn", "default nowrap;", "recursive + decreases", "Z3 Theorem 19"],
@@ -2417,8 +2418,8 @@
       parfor: {
         file: "par_simd.k",
         cmd: "$ k claims --only par_add1 par_simd.k && k build -O3 par_simd.k",
-        verdictZh: "无竞态 par for · OpenMP / SIMD",
-        verdictEn: "Race-Free par for · OpenMP / SIMD",
+        verdictZh: "无竞态 · SIMD",
+        verdictEn: "Race-Free · SIMD",
         descZh: "par for 由编译器静态证明单射仿射写入（a * i + c, a != 0）、无外层可变状态修改与切片 distinct 非别名，直接生成 OpenMP 与 Clang/GCC 向量化指令。",
         descEn: "par for statically proves injective affine writes (a * i + c, a != 0), zero outer mutations, and distinct non-aliasing slices — emitting OpenMP and Clang/GCC SIMD pragmas.",
         chips: ["par for", "requires distinct", "#pragma omp parallel for", "clang vectorize(enable)"],
@@ -2447,8 +2448,8 @@
       statemachine: {
         file: "state_window.k",
         cmd: "$ k verify --emit-bmc harness.c --unwind 8 state_window.k",
-        verdictZh: "不变量 + 状态机 + C11 BMC",
-        verdictEn: "Invariants + Enum FSM + C11 BMC",
+        verdictZh: "不变量 · BMC",
+        verdictEn: "Invariants · BMC",
         descZh: "struct invariant 在构造与读取时自动校验并注入前提；无负载 enum 状态机与 match 表达式支持全路径证明，且可导出零告警 C11 CBMC 校验桩。",
         descEn: "struct invariants are checked on construction and injected on read; fieldless enum state machines and match arms are verified path-sensitively and export clean C11 CBMC harnesses.",
         chips: ["struct invariant", "enum state machine", "match", "--emit-bmc C11"],
@@ -2477,8 +2478,8 @@
       modern: {
         file: "modern_systems.k",
         cmd: "$ k build -O3 --lto modern_systems.k && ./modern_systems",
-        verdictZh: "零 GC · O(1) 栈回收 · 55 KB",
-        verdictEn: "Zero GC · O(1) Rewind · 55 KB",
+        verdictZh: "零 GC · 55 KB",
+        verdictEn: "Zero GC · 55 KB",
         descZh: "using / defer / errdefer 确定性清理、可选链 ?. 与空合并 ??、结构体更新 ..base、UFCS 链式构建器与结构化 async task_scope，兼具现代表达力与极致性能。",
         descEn: "Deterministic using / defer / errdefer cleanup, ?. and ?? optionals, ..base struct updates, fluent UFCS pipelines, and structured async task_scope — modern ergonomics at C speed.",
         chips: ["using + errdefer", "?. / ?? / ..base", "UFCS pipeline", "async task_scope"],
@@ -2529,10 +2530,15 @@
         b.setAttribute("aria-pressed", b.getAttribute("data-type-chapter") === key ? "true" : "false");
       });
       if (fileEl) fileEl.textContent = spec.file;
-      if (cmdEl) cmdEl.textContent = spec.cmd;
-      if (langTag) langTag.textContent = finished ? "K · ready" : (zh ? "K · 正在输入…" : "K · typing…");
+      if (cmdEl) {
+        cmdEl.textContent = spec.cmd;
+        cmdEl.title = spec.cmd;
+      }
+      var editorCard = root.querySelector(".k-type-editor");
+      if (editorCard) editorCard.setAttribute("data-full-src", spec.code);
+      if (langTag) langTag.textContent = finished ? "K · ready" : (zh ? "正在输入…" : "Typing…");
       if (verdictEl) {
-        verdictEl.textContent = finished ? (zh ? spec.verdictZh : spec.verdictEn) : (zh ? "等待输入完成…" : "Typing…");
+        verdictEl.textContent = finished ? (zh ? spec.verdictZh : spec.verdictEn) : (zh ? "等待输入…" : "Typing…");
       }
       if (descEl) descEl.textContent = zh ? spec.descZh : spec.descEn;
       if (chipsEl) {
@@ -3591,13 +3597,13 @@
       wrap.appendChild(block);
     });
 
-    // Also wire landing-page Studio K code cards (.k-code-card / .k-cordis-inspector)
+    // Also wire landing-page Studio K code cards (.k-code-card / .k-cordis-inspector), never terminal consoles
     document.querySelectorAll(".k-code-card-bar").forEach(function (bar) {
       if (bar.querySelector(".kui-asm-btn")) return;
+      var card = bar.parentElement;
+      if (!card || card.classList.contains("k-diag-console")) return;
       var titleEl = bar.firstElementChild;
       if (!titleEl || !/\.k\b/.test(titleEl.textContent || "")) return;
-      var card = bar.parentElement;
-      if (!card) return;
       var asmBtn = document.createElement("button");
       asmBtn.type = "button";
       asmBtn.className = "kui-copy-btn kui-asm-btn";
@@ -3606,10 +3612,13 @@
         '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5v2.5M9.5 1.5v2.5M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></svg>' +
         '<span data-en="ASM · Proof" data-zh="机器码 · 证明">' + (activeLang === "zh" ? "机器码 · 证明" : "ASM · Proof") + "</span>";
       asmBtn.addEventListener("click", function () {
+        var fullSrc = card.getAttribute("data-full-src");
         var lines = card.querySelectorAll(".k-sim-line > span");
-        var src = lines.length
-          ? Array.prototype.map.call(lines, function (s) { return s.textContent; }).join("\n")
-          : ((card.querySelector("pre") || card).innerText || "").replace(/\n$/, "");
+        var src = fullSrc
+          ? fullSrc
+          : lines.length
+            ? Array.prototype.map.call(lines, function (s) { return s.textContent; }).join("\n")
+            : ((card.querySelector("pre") || card).innerText || "").replace(/\n$/, "");
         window.dispatchEvent(new CustomEvent("klang:open-asm", {
           detail: { code: src, title: (titleEl.textContent || "snippet.k").trim(), trigger: asmBtn }
         }));

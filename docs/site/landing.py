@@ -113,19 +113,39 @@ def render_landing(root, zh):
 
     <div class="k-clean-pillars">
       <article class="k-pillar-card">
-        <h3><a href="{tut_href}">{_t(zh, "地址稳定数据栈", "Address-stable data stacks")} <span aria-hidden="true">→</span></a></h3>
+        <div class="k-pillar-head">
+          <span class="k-pillar-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+          </span>
+          <h3><a href="{tut_href}">{_t(zh, "地址稳定数据栈", "Address-stable data stacks")} <span aria-hidden="true">→</span></a></h3>
+        </div>
         <p>{_t(zh, "变长容器与可变模式枚举直接按真实载荷紧凑排列在数据栈上，作用域退出时单指令 O(1) 回收，配合 defer / errdefer / using 实现确定性清理。", "Growable slices and inline enums live on address-stable data stacks that rewind in O(1) at scope exit with deterministic defer / errdefer / using cleanup.")}</p>
       </article>
       <article class="k-pillar-card">
-        <h3><a href="{fv_href}">{_t(zh, "零依赖原生数学证明（k verify）", "Zero-dependency formal prover (k verify)")} <span aria-hidden="true">→</span></a></h3>
+        <div class="k-pillar-head">
+          <span class="k-pillar-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4.5 5.8v5.7c0 5.1 3.2 9.4 7.5 10.5 4.3-1.1 7.5-5.4 7.5-10.5V5.8L12 2.5Z"/><path d="m9 12.2 2 2 4.2-4.4"/></svg>
+          </span>
+          <h3><a href="{fv_href}">{_t(zh, "零依赖原生数学证明（k verify）", "Zero-dependency formal prover (k verify)")} <span aria-hidden="true">→</span></a></h3>
+        </div>
         <p>{_t(zh, "内置纯 K 数学定理证明器，执行三阶段自闭环检测（Vacuous / Weak-Spec / SMT-Verified），支持循环与良基递归归纳、struct invariant、无负载 enum 状态机、--freeze 防削弱锁与 C11 --emit-bmc。", "Built-in pure-K theorem prover with 3-phase fail-closed verification (Vacuous / Weak-Spec / SMT-Verified), inductive loops & recursion, struct invariants, enum state machines, --freeze locks, and C11 --emit-bmc.")}</p>
       </article>
       <article class="k-pillar-card">
-        <h3><a href="{fv_href}">{_t(zh, "安全契约阶梯与无竞态 par for", "Safety ladder & race-free par for")} <span aria-hidden="true">→</span></a></h3>
+        <div class="k-pillar-head">
+          <span class="k-pillar-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/><path d="M9.5 10h5M9.5 14h5"/></svg>
+          </span>
+          <h3><a href="{fv_href}">{_t(zh, "安全契约阶梯与无竞态 par for", "Safety ladder & race-free par for")} <span aria-hidden="true">→</span></a></h3>
+        </div>
         <p>{_t(zh, "逐级声明 checkfree / abortfree / total / nowrap 与文件级 default nowrap;，零运行时开销 ghost 证明块，以及静态证明无数据竞争的 par for（自动生成 OpenMP / Clang / GCC 并行向量化指令）。", "Climb checkfree / abortfree / total / nowrap and module-wide default nowrap;, zero-cost ghost proof blocks, and statically proven race-free par for emitting OpenMP / Clang / GCC pragmas.")}</p>
       </article>
       <article class="k-pillar-card">
-        <h3><a href="{stdlib_href}">{_t(zh, "143 个零依赖纯 K 标准库", "143 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
+        <div class="k-pillar-head">
+          <span class="k-pillar-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8-8.2 4.6v9.2L12 21.2l8.2-4.6V7.4L12 2.8Z"/><path d="M12 12 3.8 7.4M12 12l8.2-4.6M12 12v9.2"/></svg>
+          </span>
+          <h3><a href="{stdlib_href}">{_t(zh, "143 个零依赖纯 K 标准库", "143 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
+        </div>
         <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化 async/task_scope 与 W3C 追踪，全量通过四端 100.00% 覆盖率门禁与 19 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async/task_scope, and tracing — backed by a 100% 4-OS coverage gate and 19 Z3 + TLA+ meta-proofs.")}</p>
       </article>
     </div>
