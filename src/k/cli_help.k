@@ -113,7 +113,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               test       Discover and run K tests (*_test.k, test_*.k, fn test_*).
               check      Parse and typecheck a program, and run nothing.
               claims     Print per-function compiler claims, bounds proofs, and FFI assumptions.
-              verify     Discharge contracts via BCE + external SMT solver (z3) with counterexamples.
+              verify     Discharge contracts via pure-K built-in theorem prover (or optional --solver z3).
               doc        Show or export documentation for K files and symbols.
               fetch      Fetch the packages a program declares.
               cache      Report, prune, or clean K_HOME build artifacts.
@@ -311,6 +311,9 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --check-freeze path   Fail closed (ESCAPE_HATCH) if contracts/flags/FFI weakened.
               --emit-repro dir      Write runnable .k counterexample repro files into dir.
               --replay              Execute emitted counterexample repro(s) via k run --no-bce.
+              --emit-bmc path       Emit a standalone CBMC/ESBMC C11 verification harness to path.
+              --bmc                 Run bounded model checking via cbmc (requires cbmc on PATH).
+              --unwind N            Loop unwind bound for --bmc / --emit-bmc (default: 16).
               --no-mutant-check     Skip planted-mutant able-to-fail check on ensures clauses.
               --json                Emit the tiered verification certificate as JSON on stdout.
             """);

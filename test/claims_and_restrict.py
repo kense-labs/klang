@@ -137,6 +137,24 @@ def main():
         assert d_fb["fallback_specs"] >= 1 and len(d_fb["fallbacks"]) >= 1
         assert d_fb["fallbacks"][0]["reason"]
 
+        # 7. default abortfree; + explicit may_abort opt-out surfaced in `k claims`
+        ma_k = tdp / "may_abort_claims.k"
+        ma_k.write_text(
+            "default abortfree;\n"
+            "fn safe_inc(x: i64) -> i64 requires 0 <= x && x <= 100 ensures ok: result == x + 1 { return x + 1; }\n"
+            "may_abort fn boundary_read(xs: const i64[:], i: i64) -> i64 { return xs[i]; }\n"
+            "fn main() { let a: i64[2] = [1, 2]; print(safe_inc(1), boundary_read(a[..], 0)); }\n",
+            encoding="utf-8",
+        )
+        r_ma = run([str(exe), "claims", "--json", str(ma_k)])
+        assert r_ma.returncode == 0, f"may_abort claims failed: {r_ma.stdout} {r_ma.stderr}"
+        d_ma = json.loads(r_ma.stdout)
+        assert d_ma["ok"] is True and d_ma["summary"]["may_abort_functions"] == 1, d_ma
+        ma_fn = [f for f in d_ma["functions"] if f["name"] == "boundary_read"][0]
+        assert ma_fn["may_abort"] is True and ma_fn["abortfree"] is False, ma_fn
+        safe_fn = [f for f in d_ma["functions"] if f["name"] == "safe_inc"][0]
+        assert safe_fn["may_abort"] is False and safe_fn["abortfree"] is True, safe_fn
+
     print("claims_and_restrict.py: ALL PASS")
 
 

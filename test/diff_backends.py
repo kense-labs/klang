@@ -1040,6 +1040,133 @@ fn main() {
         assert j_v7_neg["summary"]["counterexamples"] == 3 and j_v7_neg["summary"]["weak_spec"] == 1, j_v7_neg
         print("  [E2E PASS] V7 inductive loop verification (while/for + invariant + decreases + forall, builtin & z3 + negative fail-closed) verified")
 
+        # 12. V8 Complete Self-Closing Native Formal Verification (modular calls, nested loops,
+        #     mutable slice select/store + old(xs[k]) + void ensures, bitwise/shift/div/mod,
+        #     assert obligations, seamless k run native fallback, may_abort freeze, --emit-bmc)
+        v8_pos = tdp / "v8_complete_pos.k"
+        v8_pos.write_text(
+            "fn double_pos(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures dbl: result == 2 * x\n"
+            "{ return x + x; }\n"
+            "fn quad_via_call(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 500\n"
+            "    ensures quad: result == 4 * x\n"
+            "{\n"
+            "    let d = double_pos(x);\n"
+            "    assert(d >= 0 && d <= 1000);\n"
+            "    return double_pos(d);\n"
+            "}\n"
+            "fn bit_roundtrip(x: i64) -> i64\n"
+            "    requires -10000 <= x && x <= 10000\n"
+            "    ensures exact: result == x\n"
+            "{\n"
+            "    let hi = x >> 2;\n"
+            "    let lo = x & 3;\n"
+            "    return (hi << 2) + lo;\n"
+            "}\n"
+            "fn divmod_ok(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 10000\n"
+            "    ensures recon: result == x\n"
+            "{\n"
+            "    let q = x / 4;\n"
+            "    let r = x % 4;\n"
+            "    assert(0 <= r && r < 4);\n"
+            "    return q * 4 + r;\n"
+            "}\n"
+            "fn nested_rect_area(r: i64, c: i64) -> i64\n"
+            "    requires 0 <= r && r <= 100 && 0 <= c && c <= 100\n"
+            "    ensures area: result == r * c\n"
+            "{\n"
+            "    var acc: i64 = 0;\n"
+            "    for i in 0..r\n"
+            "        invariant 0 <= i && i <= r\n"
+            "        invariant acc == i * c\n"
+            "    {\n"
+            "        var row: i64 = 0;\n"
+            "        for j in 0..c\n"
+            "            invariant 0 <= j && j <= c\n"
+            "            invariant row == j\n"
+            "        {\n"
+            "            row += 1;\n"
+            "        }\n"
+            "        acc += row;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn fill_slice(xs: i64[:], v: i64)\n"
+            "    requires xs.len > 0 && xs.len <= 1000\n"
+            "    requires -1000 <= v && v <= 1000\n"
+            "    ensures filled: forall(k in 0..xs.len) xs[k] == v\n"
+            "{\n"
+            "    for i in 0..xs.len\n"
+            "        invariant forall(k in 0..i) xs[k] == v\n"
+            "    {\n"
+            "        xs[i] = v;\n"
+            "    }\n"
+            "}\n"
+            "fn inc_first(xs: i64[:])\n"
+            "    requires xs.len > 0 && xs.len <= 1000\n"
+            "    requires -1000 <= xs[0] && xs[0] <= 1000\n"
+            "    ensures bumped: xs[0] == old(xs[0]) + 1\n"
+            "{\n"
+            "    xs[0] += 1;\n"
+            "}\n"
+            "fn main() {\n"
+            "    var a: i64[3] = [1, 2, 3];\n"
+            "    fill_slice(a[..], 7);\n"
+            "    inc_first(a[..]);\n"
+            "    print(quad_via_call(5), \" \", bit_roundtrip(-13), \" \", divmod_ok(37), \" \", nested_rect_area(3, 4), \" \", a[0], \" \", a[2]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # Positive: pure-K zero-dependency builtin prover + seamless `k run` native fallback!
+        r_v8_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+        j_v8_bi = json.loads(r_v8_bi.stdout)
+        assert r_v8_bi.returncode == 0 and j_v8_bi["ok"] is True and j_v8_bi["summary"]["smt_verified"] == 7 and j_v8_bi["solver"] == "builtin", j_v8_bi
+        r_v8_run = subprocess.run([str(exe), "run", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v8_run.returncode == 0 and r_v8_run.stdout.strip() == "20 -13 37 12 8 7", f"V8 k run failed: {r_v8_run}"
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v8_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+            j_v8_z3 = json.loads(r_v8_z3.stdout)
+            assert r_v8_z3.returncode == 0 and j_v8_z3["ok"] is True and j_v8_z3["summary"]["smt_verified"] == 7, j_v8_z3
+
+        # Negative: bad modular call requires, bad assert, bad slice fill, bad shift bounds, weak void spec
+        v8_neg = tdp / "v8_complete_neg.k"
+        v8_neg.write_text(
+            "fn needs_pos(x: i64) -> i64 requires x > 0 && x <= 1000 ensures gt0: result > 0 { return x; }\n"
+            "fn bad_caller(x: i64) -> i64 requires -10 <= x && x <= 100 ensures ok: result > 0 { return needs_pos(x); }\n"
+            "fn bad_assert(x: i64) -> i64 requires -10 <= x && x <= 10 ensures ok: result == x { assert(x >= 0); return x; }\n"
+            "fn bad_fill(xs: i64[:], v: i64)\n"
+            "    requires xs.len > 0 && xs.len <= 100 && -100 <= v && v <= 100\n"
+            "    ensures filled: forall(k in 0..xs.len) xs[k] == v\n"
+            "{ for i in 0..xs.len invariant forall(k in 0..i) xs[k] == v { xs[i] = v + 1; } }\n"
+            "fn bad_shift(x: i64, s: i64) -> i64 requires 0 <= x && x <= 10 && 0 <= s && s <= 64 ensures ok: result >= 0 { return x >> s; }\n"
+            "fn weak_void(xs: i64[:], v: i64) requires xs.len > 0 && xs.len <= 100 ensures taut: forall(k in 0..xs.len) xs[k] == xs[k] { xs[0] = v; }\n"
+            "fn main() { var a: i64[2] = [1, 2]; bad_fill(a[..], 3); weak_void(a[..], 3); print(bad_caller(1), bad_assert(1), bad_shift(1, 1)); }\n",
+            encoding="utf-8",
+        )
+        r_v8_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_neg)], capture_output=True, text=True, env=env_v6)
+        j_v8_neg = json.loads(r_v8_neg.stdout)
+        assert r_v8_neg.returncode == 1 and j_v8_neg["ok"] is False, j_v8_neg
+        assert j_v8_neg["summary"]["counterexamples"] == 4 and j_v8_neg["summary"]["weak_spec"] == 1, j_v8_neg
+
+        # Freeze lock catches adding `may_abort` + `--emit-bmc` generates valid CBMC C11 harness
+        v8_bmc = tdp / "v8_bmc.c"
+        v8_lock = tdp / "v8_pos.proof.lock"
+        r_v8_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--freeze", str(v8_lock), "--emit-bmc", str(v8_bmc), "--unwind", "8", "--json", str(v8_pos)],
+                                  capture_output=True, text=True, env=env_v6)
+        j_v8_bmc = json.loads(r_v8_bmc.stdout)
+        assert r_v8_bmc.returncode == 0 and v8_bmc.exists() and "__CPROVER_assume" in v8_bmc.read_text(encoding="utf-8"), j_v8_bmc
+        assert j_v8_bmc["summary"]["bmc_harnesses"] >= 5 and j_v8_bmc["summary"]["bmc_unwind"] == 8, j_v8_bmc
+        v8_ma_weak = tdp / "v8_ma_weak.k"
+        v8_ma_weak.write_text(v8_pos.read_text(encoding="utf-8").replace("fn double_pos", "may_abort fn double_pos"), encoding="utf-8")
+        r_v8_eh = subprocess.run([str(exe), "verify", "--no-cache", "--check-freeze", str(v8_lock), "--json", str(v8_ma_weak)],
+                                 capture_output=True, text=True, env=env_v6)
+        j_v8_eh = json.loads(r_v8_eh.stdout)
+        assert r_v8_eh.returncode == 1 and "ESCAPE_HATCH" in j_v8_eh["escape_hatches"], j_v8_eh
+        print("  [E2E PASS] V8 complete native formal verification (modular calls/nested loops/mutable slices/bitwise+divmod/assert/k run fallback/may_abort freeze/--emit-bmc) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

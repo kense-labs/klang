@@ -67,6 +67,11 @@ def run_z3() -> None:
         ("THEOREM_12_QUANT_SLICE_SOUNDNESS", "unsat"),
         ("THEOREM_13_LOOP_HOARE_INDUCTION_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_LOOP_DROP_BASE_CASE", "sat"),
+        ("THEOREM_14_MODULAR_CALL_CONTRACT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_CALL_DROP_REQUIRES", "sat"),
+        ("THEOREM_15_MCCARTHY_STORE_LOOP_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_LOOP_SKIP_SLICE_HAVOC", "sat"),
+        ("THEOREM_16_BITWISE_EUCLIDEAN_DIVMOD_SOUNDNESS", "unsat"),
     ]
     idx = 0
     for name, want in expected:

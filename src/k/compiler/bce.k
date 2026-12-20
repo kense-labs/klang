@@ -4540,6 +4540,13 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         ccnt += 1;
     }
 
+    var may_abort_cnt: i64 = 0;
+    var mai:           i64 = 0;
+    while mai < sel_fns.len {
+        if (g_ast_fns[sel_fns[mai] as i64].flags & FNF_MAY_ABORT) != 0 { may_abort_cnt += 1; }
+        mai += 1;
+    }
+
     let ok_verdict = g_bce_cf_fails.len == 0 && !g_bce_budget_hit && (!fail_on_ffi || prog_ffi.len == 0);
 
     if json_mode {
@@ -4557,6 +4564,8 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         sh_append_i64(out, g_bce_cf_fails.len);
         out.append(",\"assumed_ffi\":");
         sh_append_i64(out, prog_ffi.len);
+        out.append(",\"may_abort_functions\":");
+        sh_append_i64(out, may_abort_cnt);
         out.append("},\"assumed_ffi\":[");
         var pfi: i64 = 0;
         while pfi < prog_ffi.len {
@@ -4590,6 +4599,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         let is_af = (f.flags & FNF_ABORTFREE) != 0;
         let is_tot = (f.flags & FNF_TOTAL) != 0;
         let is_pure = (f.flags & FNF_PURE) != 0;
+        let is_ma = (f.flags & FNF_MAY_ABORT) != 0;
         let path = if f.fileidx >= 0 && f.fileidx < g_prog_files.len { ast_str(g_prog_files[f.fileidx as i64].path) } else { "<input>" };
 
         // Gather all specializations of this function (live + inlined).
@@ -4662,6 +4672,8 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             out.append(if is_tot { "true" } else { "false" });
             out.append(",\"pure\":");
             out.append(if is_pure { "true" } else { "false" });
+            out.append(",\"may_abort\":");
+            out.append(if is_ma { "true" } else { "false" });
             out.append(",\"proven_count\":");
             sh_append_i64(out, fn_proven);
             out.append(",\"kept_count\":");
@@ -4748,7 +4760,8 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
                 out.append(if fn_kept == 0 { " checkfree [ok]" } else { " checkfree [FAILED]" });
             }
             if is_pure { out.append(" pure"); }
-            if !is_cf && !is_af && !is_pure { out.append(" checked"); }
+            if is_ma { out.append(" may_abort"); }
+            if !is_cf && !is_af && !is_pure && !is_ma { out.append(" checked"); }
             out.push('\n');
 
             out.append("  bounds checks: ");

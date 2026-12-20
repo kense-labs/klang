@@ -621,8 +621,11 @@ struct CliConfig {
     verify_freeze_o:   i64         = 0, verify_freeze_l: i64 = 0,
     verify_chkfrz_o:   i64         = 0, verify_chkfrz_l: i64 = 0,
     verify_repro_o:    i64         = 0, verify_repro_l: i64 = 0,
+    verify_bmc_o:      i64         = 0, verify_bmc_l: i64 = 0,
     verify_timeout_ms: i64         = 5000,
+    verify_unwind:     i64         = 16,
     verify_no_cache:   bool        = false, verify_replay: bool = false, verify_no_mutant: bool = false,
+    verify_bmc_mode:   bool        = false,
     dump:              bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
     specs:             bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
     nobce:             bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
@@ -1143,6 +1146,10 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         if cfg.verify_repro_l > 0 {
             g_sh_verify_emit_repro.append(cli_cfg_s(cfg_buf, cfg.verify_repro_o, cfg.verify_repro_l));
         }
+        g_sh_verify_emit_bmc.clear();
+        if cfg.verify_bmc_l > 0 {
+            g_sh_verify_emit_bmc.append(cli_cfg_s(cfg_buf, cfg.verify_bmc_o, cfg.verify_bmc_l));
+        }
         g_sh_verify_exe.clear();
         if cfg.exe_l > 0 {
             g_sh_verify_exe.append(cli_cfg_s(cfg_buf, cfg.exe_o, cfg.exe_l));
@@ -1151,6 +1158,8 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         g_sh_verify_no_cache = cfg.verify_no_cache;
         g_sh_verify_replay = cfg.verify_replay;
         g_sh_verify_no_mutant = cfg.verify_no_mutant;
+        g_sh_verify_bmc = cfg.verify_bmc_mode;
+        g_sh_verify_unwind = cfg.verify_unwind;
 
         var comp_out: u8[>..] = [];
         let crc = sh_compile_fs_into(file, sdirs_nul[..], test_overlay[..], rt_ext[..],
@@ -1705,10 +1714,13 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var verify_freeze:     u8[>..] = [];
     var verify_chkfrz:     u8[>..] = [];
     var verify_repro:      u8[>..] = [];
+    var verify_emit_bmc:   u8[>..] = [];
     var verify_timeout_ms: i64     = 5000;
+    var verify_unwind:     i64     = 16;
     var verify_no_cache = false;
     var verify_replay = false;
     var verify_no_mutant = false;
+    var verify_bmc_mode = false;
     var mc_fb_report = false; var mc_fb_json = false;
     var forcejit = false; var standalone = false; var shared = false;
     var native_backend = false;
@@ -1798,6 +1810,20 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         }
         else if arg == "--emit-repro" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1; verify_repro.clear(); verify_repro.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--emit-bmc" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_emit_bmc.clear(); verify_emit_bmc.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--bmc" && verb[..] == "verify" { verify_bmc_mode = true; }
+        else if arg == "--unwind" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1;
+            let raw = args_nul[a_off[i]..(a_off[i] + a_len[i])];
+            let ok_u, uv = sh_parse_u64_dec(raw);
+            if !ok_u || uv == 0 || uv > 10000 {
+                var m: u8[>..] = "--unwind takes iterations in 1..10000, not "; m.append(raw);
+                return cli_usage_error(verb[..], wants_json, m[..]);
+            }
+            verify_unwind = uv as i64;
         }
         else if arg == "--no-cache" && verb[..] == "verify" { verify_no_cache = true; }
         else if arg == "--replay" && verb[..] == "verify" { verify_replay = true; }
@@ -2157,7 +2183,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var cfg_buf: u8[>..] = [];
     var cfg = CliConfig {
         verify_timeout_ms: verify_timeout_ms,
+        verify_unwind:     verify_unwind,
         verify_no_cache:   verify_no_cache, verify_replay: verify_replay, verify_no_mutant: verify_no_mutant,
+        verify_bmc_mode:   verify_bmc_mode,
         dump:              dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
         nocgen:            nocgen, roundtrip: roundtrip, multitest: multitest,
         nobce:             nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,
@@ -2192,6 +2220,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.verify_freeze_o = cfg_buf.len; cfg.verify_freeze_l = verify_freeze.len; cfg_buf.append(verify_freeze[..]);
     cfg.verify_chkfrz_o = cfg_buf.len; cfg.verify_chkfrz_l = verify_chkfrz.len; cfg_buf.append(verify_chkfrz[..]);
     cfg.verify_repro_o = cfg_buf.len; cfg.verify_repro_l = verify_repro.len; cfg_buf.append(verify_repro[..]);
+    cfg.verify_bmc_o = cfg_buf.len; cfg.verify_bmc_l = verify_emit_bmc.len; cfg_buf.append(verify_emit_bmc[..]);
 
     var tclooked = false;
     var havetc = false;
