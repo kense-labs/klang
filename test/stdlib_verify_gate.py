@@ -194,7 +194,7 @@ def main() -> None:
             if not update_lock:
                 if prefix not in existing_locks:
                     raise SystemExit(f"Missing lock entry for prefix {prefix!r} in {LOCK}")
-                mod_lock.write_text(existing_locks[prefix], encoding="utf-8")
+                mod_lock.write_bytes(existing_locks[prefix].replace("\r\n", "\n").encode("utf-8"))
 
             cmd = [
                 str(exe),
@@ -234,10 +234,10 @@ def main() -> None:
             assert summary["freeze_ok"] is True, (prefix, summary)
             total_verified += summary["smt_verified"] + summary["compiler_proved"]
             if update_lock:
-                new_locks[prefix] = mod_lock.read_text(encoding="utf-8")
+                new_locks[prefix] = mod_lock.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
     if update_lock:
-        LOCK.write_text(json.dumps(new_locks, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        LOCK.write_bytes((json.dumps(new_locks, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
     mode = "LOCK UPDATED & VERIFIED" if update_lock else "FREEZE VERIFIED"
     print(
