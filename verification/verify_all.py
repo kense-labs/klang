@@ -79,6 +79,10 @@ def run_z3() -> None:
         ("MUTANT_CHECK_RECURSION_DROP_DECREASES", "sat"),
         ("THEOREM_20_MUTUAL_RECURSION_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_MUTUAL_REC_DROP_DECREASES", "sat"),
+        ("THEOREM_21_MUTABLE_CALL_HAVOC_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_CALL_SKIP_REF_HAVOC", "sat"),
+        ("THEOREM_22_GENERIC_ALL_SPECS_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_GENERIC_PRIMARY_ONLY", "sat"),
     ]
     idx = 0
     for name, want in expected:

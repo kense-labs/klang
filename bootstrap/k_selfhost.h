@@ -913,6 +913,8 @@ struct VnCtx_g {
     k_rref param_est_g;
     k_rref param_ety_g;
     k_rref param_spis_g;
+    k_rref call_old_vns_g;
+    k_rref call_old_arrs_g;
     k_rref ovf_checks_g;
     k_rref req_nodes_g;
     k_rref loop_vcs_g;
@@ -1043,6 +1045,8 @@ struct VsmtCtx_g {
     k_rref binds_g;
     k_rref snap_stack_g;
     k_rref param_ov_g;
+    k_rref call_old_ov_g;
+    k_rref call_old_arrs_g;
     k_rref param_svals_g;
     k_rref svals_g;
     k_rref sval_foff_g;

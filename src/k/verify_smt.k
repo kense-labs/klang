@@ -94,6 +94,8 @@ root struct VsmtCtx {
     binds:           VsmtBind[>..]    = [],
     snap_stack:      VsmtBind[>..]    = [],
     param_ov:        VsmtBind[>..]    = [], // modular call param overrides (vid=1 for slice spi in off, vid=0 for scalar off/len)
+    call_old_ov:     VsmtBind[>..]    = [], // pre-call param values for modular call `old(p)`
+    call_old_arrs:   VsmtBind[>..]    = [], // pre-call slice arrays for modular call `old(xs[i])`
     param_svals:     i32[>..]         = [], // per-param struct sval index (or -1)
     svals:           VnStructVal[>..] = [],
     sval_foff:       i64[>..]         = [],
@@ -309,7 +311,11 @@ fn vsmt_ast_const_i64(nid: u32) -> bool, i64 {
 }
 
 fn vsmt_get_slice_arr(ctx: VsmtCtx&, spi: i64) -> i64, i64 {
-    if !ctx.in_old {
+    if ctx.in_old {
+        if spi >= 0 && spi < ctx.call_old_arrs.len && ctx.call_old_arrs[spi].len > 0 {
+            return ctx.call_old_arrs[spi].off, ctx.call_old_arrs[spi].len;
+        }
+    } else {
         let ok_b, bo, bl = vsmt_lookup_var(ctx, VSMT_SYN_SLICE_BASE | (spi as u32));
         if ok_b { return bo, bl; }
     }
@@ -329,9 +335,8 @@ fn vsmt_slice_elem_ty(ctx: const VsmtCtx&, spi: i64) -> u32 {
     let rfn = if ctx.root_fn_id != NO_ID { ctx.root_fn_id } else { ctx.fn_id };
     let rsp = if ctx.root_sp_id != NO_ID { ctx.root_sp_id } else { ctx.sp_id };
     let pt = vsmt_param_type_id(rfn, rsp, spi as u32);
-    if pt != NO_ID && pt < g_ast_types.len && g_ast_types[pt as i64].kind == TY_SLICE {
-        return g_ast_types[pt as i64].sub;
-    }
+    let ok_a, et, _ = vn_is_array_like(pt);
+    if ok_a { return et; }
     return NO_ID;
 }
 
@@ -463,11 +468,8 @@ fn vsmt_param_type_id(fn_id: u32, sp_id: u32, pi: u32) -> u32 {
 }
 
 fn vsmt_is_supported_slice(tid: u32) -> bool {
-    if tid == NO_ID || tid >= g_ast_types.len { return false; }
-    let t = g_ast_types[tid as i64];
-    if t.kind != TY_SLICE || t.sub == NO_ID || t.sub >= g_ast_types.len { return false; }
-    let ek = g_ast_types[t.sub as i64].kind;
-    return ek == TY_INT || ek == TY_BOOL;
+    let ok_a, _, _ = vn_is_array_like(tid);
+    return ok_a;
 }
 
 fn vsmt_ident_slice_param(ctx: VsmtCtx&, nid: u32) -> i64 {
@@ -762,6 +764,10 @@ fn vsmt_lookup_param_name(ctx: VsmtCtx&, name: const u8[:]) -> bool, i64, i64 {
     while pi < f.params_len {
         let p = g_ast_params[(f.params_off + pi) as i64];
         if ast_span_eq_str(p.name, name) {
+            if ctx.in_old && pi < ctx.call_old_ov.len {
+                let oov = ctx.call_old_ov[pi as i64];
+                if oov.vid == 0 { return true, oov.off, oov.len; }
+            }
             if pi < ctx.param_ov.len {
                 let ov = ctx.param_ov[pi as i64];
                 if ov.vid == 0 { return true, ov.off, ov.len; }
@@ -807,6 +813,68 @@ fn vsmt_find_primary_spec(fn_id: u32) -> u32 {
         spi += 1;
     }
     return best;
+}
+
+// V12 (S-018): Collect ALL live specializations of `fn_id` (falling back to all non-stale
+// specs when none are marked `SPF_LIVE`, e.g. uncalled library functions).
+fn vsmt_collect_fn_specs(fn_id: u32, out: u32[>..]&) {
+    var spi: i64 = 0;
+    while spi < g_tc_specs.len {
+        let sp = g_tc_specs[spi];
+        if sp.fn_id == fn_id && (sp.flags & SPF_STALE) == 0 && sp.body != NO_ID && (sp.flags & SPF_LIVE) != 0 {
+            out.push(spi as u32);
+        }
+        spi += 1;
+    }
+    if out.len == 0 {
+        spi = 0;
+        while spi < g_tc_specs.len {
+            let sp = g_tc_specs[spi];
+            if sp.fn_id == fn_id && (sp.flags & SPF_STALE) == 0 && sp.body != NO_ID {
+                out.push(spi as u32);
+            }
+            spi += 1;
+        }
+    }
+}
+
+fn vsmt_append_spec_sig(sp_id: u32, out: u8[>..]&) {
+    if sp_id == NO_ID || sp_id >= g_tc_specs.len { return; }
+    let sp = g_tc_specs[sp_id as i64];
+    out.append("spec:");
+    sh_append_i64(out, sp.params_len);
+    var pi: u32 = 0;
+    while pi < sp.params_len {
+        let pv = g_tc_var_ids[(sp.params_off + pi) as i64];
+        let pt = g_tc_vars[pv as i64].type_id;
+        out.push(':');
+        if pt != NO_ID && pt < g_ast_types.len {
+            let t = g_ast_types[pt as i64];
+            sh_append_i64(out, t.kind);
+            out.push(',');
+            sh_append_i64(out, t.storage);
+            out.push(',');
+            sh_append_i64(out, t.sub);
+            out.push(',');
+            sh_append_i64(out, t.detail_id);
+        } else {
+            out.push('?');
+        }
+        pi += 1;
+    }
+    if sp.rets_len > 0 {
+        let rt = g_tc_type_ids[sp.rets_off as i64];
+        out.append("->");
+        if rt != NO_ID && rt < g_ast_types.len {
+            let t = g_ast_types[rt as i64];
+            sh_append_i64(out, t.kind);
+            out.push(',');
+            sh_append_i64(out, t.storage);
+            out.push(',');
+            sh_append_i64(out, t.detail_id);
+        }
+    }
+    out.push(0);
 }
 
 fn vsmt_resolve_callee_fn(call_nid: u32) -> u32 {
@@ -937,6 +1005,14 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
             }
             let ok_p, po, pl = vsmt_lookup_param_name(ctx, ast_str(n.text));
             if ok_p { return true, po, pl; }
+            let ok_cg, is_cb, cv = vn_lookup_const_global(vid, n.text);
+            if ok_cg {
+                let off = ctx.tmp_buf.len;
+                if is_cb { ctx.tmp_buf.append(if i128_is_zero(cv) { "false" } else { "true" }); }
+                else if cv.neg { ctx.tmp_buf.append("(- "); i128_append(ctx.tmp_buf, i128_abs(cv)); ctx.tmp_buf.push(')'); }
+                else { i128_append(ctx.tmp_buf, cv); }
+                return true, off, ctx.tmp_buf.len - off;
+            }
             vsmt_set_fail(ctx, "unknown identifier in contract");
             return false, 0, 0;
         }
@@ -946,6 +1022,14 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
         }
         let ok_p2, po2, pl2 = vsmt_lookup_param_name(ctx, ast_str(n.text));
         if ok_p2 { return true, po2, pl2; }
+        let ok_cg2, is_cb2, cv2 = vn_lookup_const_global(vid, n.text);
+        if ok_cg2 {
+            let off = ctx.tmp_buf.len;
+            if is_cb2 { ctx.tmp_buf.append(if i128_is_zero(cv2) { "false" } else { "true" }); }
+            else if cv2.neg { ctx.tmp_buf.append("(- "); i128_append(ctx.tmp_buf, i128_abs(cv2)); ctx.tmp_buf.push(')'); }
+            else { i128_append(ctx.tmp_buf, cv2); }
+            return true, off, ctx.tmp_buf.len - off;
+        }
         vsmt_set_fail(ctx, "unsupported variable reference in SMT VC");
         return false, 0, 0;
     }
@@ -1276,143 +1360,10 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
                 return true, off, ctx.tmp_buf.len - off;
             }
-            // Modular Interprocedural Contract Composition (`requires` check + inductive `decreases` + `ensures` summary)
-            if !ctx.in_spec && (cf.flags & FNF_EXTERN) == 0 && cf.contracts_len > 0 && cd.args_len == cf.params_len {
-                let is_rec_cycle = callee_fid == ctx.root_fn_id || vn_fn_can_reach(callee_fid, ctx.root_fn_id);
-                if is_rec_cycle && (cf.decreases == NO_ID || ctx.fn_dec_el == 0) {
-                    vsmt_set_fail(ctx, "recursive or mutually recursive call requires an explicit decreases clause on all functions in the cycle");
-                    return false, 0, 0;
-                }
-                let csp = vsmt_find_primary_spec(callee_fid);
-                var crt = NO_ID;
-                if csp != NO_ID && g_tc_specs[csp as i64].rets_len == 1 {
-                    crt = g_tc_type_ids[g_tc_specs[csp as i64].rets_off as i64];
-                } else if cf.rets_len == 1 {
-                    crt = g_ast_type_ids[cf.rets_off as i64];
-                }
-                let ok_fr, fro, frl = vsmt_mk_fresh_ty(ctx, crt);
-                if !ok_fr {
-                    vsmt_set_fail(ctx, "modular call supports integer, bool, enum, and scalar-struct return types");
-                    return false, 0, 0;
-                }
-                let arg_mark = ctx.snap_stack.len;
-                var ai: u32 = 0;
-                while ai < cd.args_len {
-                    let an = g_ast_node_ids[(cd.args_off + ai) as i64];
-                    let pt = vsmt_param_type_id(callee_fid, csp, ai);
-                    if vsmt_is_supported_slice(pt) {
-                        let spi = vsmt_ident_slice_param(ctx, an);
-                        if spi < 0 {
-                            ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
-                            vsmt_set_fail(ctx, "slice argument to modular call must be a slice parameter");
-                            return false, 0, 0;
-                        }
-                        ctx.snap_stack.push(VsmtBind { vid: 1, off: spi, len: 0 });
-                    } else {
-                        let ok_a, ao, al = vsmt_expr(ctx, an);
-                        if !ok_a {
-                            ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
-                            return false, 0, 0;
-                        }
-                        ctx.snap_stack.push(VsmtBind { vid: 0, off: ao, len: al });
-                    }
-                    ai += 1;
-                }
-                let old_fn = ctx.fn_id;
-                let old_sp = ctx.sp_id;
-                let old_in = ctx.in_spec;
-                let old_ro = ctx.res_o;
-                let old_rl = ctx.res_l;
-                let old_en = ctx.active_enum_id;
-                let old_ov_len = ctx.param_ov.len;
-                let ov_save_mark = ctx.snap_stack.len;
-                var oi0: i64 = 0;
-                while oi0 < old_ov_len { ctx.snap_stack.push(ctx.param_ov[oi0]); oi0 += 1; }
-                ctx.param_ov.clear();
-                var ai2: i64 = 0;
-                while ai2 < cd.args_len { ctx.param_ov.push(ctx.snap_stack[arg_mark + ai2]); ai2 += 1; }
-                ctx.fn_id = callee_fid;
-                ctx.sp_id = csp;
-                ctx.res_o = fro;
-                ctx.res_l = frl;
-                let c_is_en, c_en_id = vn_is_fieldless_enum(crt);
-                let c_is_adt, c_adt_en = vn_is_scalar_adt_enum(crt);
-                if c_is_en { ctx.active_enum_id = c_en_id; }
-                else if c_is_adt { ctx.active_enum_id = c_adt_en; }
-
-                var ci: u32 = 0;
-                while ci < cf.contracts_len && ctx.ok {
-                    let ct = g_ast_contracts[(cf.contracts_off + ci) as i64];
-                    if !ct.is_ensures {
-                        ctx.in_spec = true;
-                        let ok_r, ro, rl = vsmt_expr(ctx, ct.expr);
-                        ctx.in_spec = false;
-                        if !ok_r { break; }
-                        vsmt_add_loop_vc(ctx, ctx.path_o, ctx.path_l, ro, rl);
-                    }
-                    ci += 1;
-                }
-                if is_rec_cycle && ctx.ok {
-                    ctx.in_spec = true;
-                    let ok_dr, dro, drl = vsmt_expr(ctx, cf.decreases);
-                    ctx.in_spec = false;
-                    if !ok_dr {
-                        ctx.ok = false;
-                    } else {
-                        let t_off = ctx.tmp_buf.len;
-                        ctx.tmp_buf.append("(and (>= ");
-                        vsmt_append_slice(ctx.tmp_buf, dro, drl);
-                        ctx.tmp_buf.append(" 0) (< ");
-                        vsmt_append_slice(ctx.tmp_buf, dro, drl);
-                        ctx.tmp_buf.push(' ');
-                        vsmt_append_slice(ctx.tmp_buf, ctx.fn_dec_eo, ctx.fn_dec_el);
-                        ctx.tmp_buf.append("))");
-                        vsmt_add_loop_vc(ctx, ctx.path_o, ctx.path_l, t_off, ctx.tmp_buf.len - t_off);
-                    }
-                }
-                // Inject returned scalar struct invariants as assumed post-call facts.
-                let c_is_st, c_st_id = vn_is_scalar_struct(crt);
-                if c_is_st && fro < 0 && g_ast_structs[c_st_id as i64].invs_len > 0 && ctx.ok {
-                    let cst = g_ast_structs[c_st_id as i64];
-                    let saved_siv = ctx.struct_inv_sval;
-                    ctx.struct_inv_sval = ((-fro) - 1) as i32;
-                    ctx.in_spec = true;
-                    var ici: u32 = 0;
-                    while ici < cst.invs_len && ctx.ok {
-                        let ok_iv, ivo, ivl = vsmt_expr(ctx, g_ast_contracts[(cst.invs_off + ici) as i64].expr);
-                        if !ok_iv { break; }
-                        vsmt_add_scope_fact(ctx, ivo, ivl);
-                        ici += 1;
-                    }
-                    ctx.in_spec = false;
-                    ctx.struct_inv_sval = saved_siv;
-                }
-                ci = 0;
-                while ci < cf.contracts_len && ctx.ok {
-                    let ct = g_ast_contracts[(cf.contracts_off + ci) as i64];
-                    if ct.is_ensures {
-                        ctx.in_spec = true;
-                        let ok_e, eo, el = vsmt_expr(ctx, ct.expr);
-                        ctx.in_spec = false;
-                        if !ok_e { break; }
-                        vsmt_add_scope_fact(ctx, eo, el);
-                    }
-                    ci += 1;
-                }
-
-                ctx.fn_id = old_fn;
-                ctx.sp_id = old_sp;
-                ctx.in_spec = old_in;
-                ctx.res_o = old_ro;
-                ctx.res_l = old_rl;
-                ctx.active_enum_id = old_en;
-                ctx.param_ov.clear();
-                oi0 = 0;
-                while oi0 < old_ov_len { ctx.param_ov.push(ctx.snap_stack[ov_save_mark + oi0]); oi0 += 1; }
-                ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
-                if !ctx.ok { return false, 0, 0; }
-                return true, fro, frl;
-            }
+            // Modular Interprocedural Contract Composition (`requires` + `decreases` + S-017 havoc + `ensures`)
+            let ok_mc, mco, mcl = vsmt_tr_modular_call(ctx, nid, false);
+            if ok_mc { return true, mco, mcl; }
+            if !ctx.ok { return false, 0, 0; }
         }
         vsmt_set_fail(ctx, "unsupported function call in SMT VC");
         return false, 0, 0;
@@ -1834,6 +1785,263 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
     return false, 0, 0;
 }
 
+recursive fn vsmt_tr_modular_call(ctx: VsmtCtx&, nid: u32, is_stmt: bool) -> bool, i64, i64 {
+    if !ctx.ok || nid == NO_ID || nid >= g_ast_nodes.len { return false, 0, 0; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind != NK_CALL || ctx.in_spec { return false, 0, 0; }
+    let cd = g_ast_calls[n.b as i64];
+    let callee_fid = vsmt_resolve_callee_fn(nid);
+    if callee_fid == NO_ID { return false, 0, 0; }
+    let cf = g_ast_fns[callee_fid as i64];
+    if (cf.flags & FNF_EXTERN) != 0 || cf.contracts_len == 0 { return false, 0, 0; }
+    let has_recv = n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT &&
+                   g_ast_nodes[n.a as i64].a != NO_ID && (g_ast_nodes[n.a as i64].flags & NF_FLAG0) == 0 &&
+                   (cd.args_len + 1) == cf.params_len;
+    let total_args = if has_recv { cd.args_len + 1 } else { cd.args_len };
+    if total_args != cf.params_len { return false, 0, 0; }
+    let csp_exact = vn_resolve_callee_spec(nid);
+    let csp = if csp_exact != NO_ID { csp_exact } else { vsmt_find_primary_spec(callee_fid) };
+    let is_void_call = if csp != NO_ID && csp < g_tc_specs.len { g_tc_specs[csp as i64].rets_len == 0 } else { cf.rets_len == 0 };
+    if is_void_call && !is_stmt { return false, 0, 0; }
+
+    let is_rec_cycle = callee_fid == ctx.root_fn_id || vn_fn_can_reach(callee_fid, ctx.root_fn_id);
+    if is_rec_cycle && (cf.decreases == NO_ID || ctx.fn_dec_el == 0) {
+        vsmt_set_fail(ctx, "recursive or mutually recursive call requires an explicit decreases clause on all functions in the cycle");
+        return false, 0, 0;
+    }
+
+    var crt = NO_ID;
+    var fro: i64 = 0; var frl: i64 = 0;
+    if !is_void_call {
+        if csp != NO_ID && g_tc_specs[csp as i64].rets_len == 1 {
+            crt = g_tc_type_ids[g_tc_specs[csp as i64].rets_off as i64];
+        } else if cf.rets_len == 1 {
+            crt = g_ast_type_ids[cf.rets_off as i64];
+        }
+        let ok_fr, o_fr, l_fr = vsmt_mk_fresh_ty(ctx, crt);
+        if !ok_fr {
+            vsmt_set_fail(ctx, "modular call supports integer, bool, enum, and scalar-struct return types");
+            return false, 0, 0;
+        }
+        fro = o_fr; frl = l_fr;
+    }
+
+    // snap_stack layout per arg (2 entries each):
+    //   [0]: param override (vid=1: slice/array spi in off; vid=0: scalar/struct/ADT off, len)
+    //   [1]: havoc target (vid=0: none; vid=1: mut_ref arg_vid in off; vid=2: mut_arr spi in off)
+    let arg_mark = ctx.snap_stack.len;
+    var ai: u32 = 0;
+    while ai < total_args {
+        let an = if has_recv && ai == 0 { g_ast_nodes[n.a as i64].a }
+                 else { g_ast_node_ids[(cd.args_off + (if has_recv { ai - 1 } else { ai })) as i64] };
+        let pt = vsmt_param_type_id(callee_fid, csp, ai);
+        if vsmt_is_supported_slice(pt) {
+            let spi = vsmt_ident_slice_param(ctx, an);
+            if spi < 0 {
+                ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
+                vsmt_set_fail(ctx, "slice/array argument to modular call must be a slice/array parameter");
+                return false, 0, 0;
+            }
+            let pty = g_ast_types[pt as i64];
+            let is_mut_arr = if pty.kind == TY_SLICE { (pty.flags & TYF_CONST) == 0 }
+                             else if pty.kind == TY_REF { (pty.flags & TYF_CONST) == 0 }
+                             else { false };
+            ctx.snap_stack.push(VsmtBind { vid: 1, off: spi, len: 0 });
+            ctx.snap_stack.push(VsmtBind { vid: if is_mut_arr { 2 } else { 0 }, off: spi, len: 0 });
+        } else {
+            let ok_a, ao, al = vsmt_expr(ctx, an);
+            if !ok_a {
+                ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
+                return false, 0, 0;
+            }
+            let is_mut_ref = pt != NO_ID && pt < g_ast_types.len &&
+                             g_ast_types[pt as i64].kind == TY_REF && (g_ast_types[pt as i64].flags & TYF_CONST) == 0;
+            var hvid: i64 = 0;
+            if is_mut_ref {
+                if an == NO_ID || an >= g_ast_nodes.len || g_ast_nodes[an as i64].kind != NK_IDENT ||
+                   an >= g_tc_nsym.len || g_tc_nsym[an as i64] == NO_ID {
+                    ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
+                    vsmt_set_fail(ctx, "mutable ref argument to modular call must be a tracked local or parameter variable");
+                    return false, 0, 0;
+                }
+                hvid = g_tc_nsym[an as i64];
+            }
+            ctx.snap_stack.push(VsmtBind { vid: 0, off: ao, len: al });
+            ctx.snap_stack.push(VsmtBind { vid: if is_mut_ref { 1 } else { 0 }, off: hvid, len: 0 });
+        }
+        ai += 1;
+    }
+
+    let old_fn = ctx.fn_id;
+    let old_sp = ctx.sp_id;
+    let old_in = ctx.in_spec;
+    let old_ro = ctx.res_o;
+    let old_rl = ctx.res_l;
+    let old_en = ctx.active_enum_id;
+    let old_ov_len = ctx.param_ov.len;
+    let old_cov_len = ctx.call_old_ov.len;
+    let old_coa_len = ctx.call_old_arrs.len;
+    let ov_save_mark = ctx.snap_stack.len;
+    var oi0: i64 = 0;
+    while oi0 < old_ov_len { ctx.snap_stack.push(ctx.param_ov[oi0]); oi0 += 1; }
+    let cov_save_mark = ctx.snap_stack.len;
+    oi0 = 0;
+    while oi0 < old_cov_len { ctx.snap_stack.push(ctx.call_old_ov[oi0]); oi0 += 1; }
+    let coa_save_mark = ctx.snap_stack.len;
+    oi0 = 0;
+    while oi0 < old_coa_len { ctx.snap_stack.push(ctx.call_old_arrs[oi0]); oi0 += 1; }
+
+    ctx.param_ov.clear();
+    ctx.call_old_ov.clear();
+    ctx.call_old_arrs.clear();
+    let root_sp = if ctx.root_sp_id != NO_ID { ctx.root_sp_id } else { ctx.sp_id };
+    let n_root_p = if root_sp != NO_ID && root_sp < g_tc_specs.len { g_tc_specs[root_sp as i64].params_len as i64 } else { 0 };
+    oi0 = 0;
+    while oi0 < n_root_p { ctx.call_old_arrs.push(VsmtBind { vid: 0, off: 0, len: 0 }); oi0 += 1; }
+    var ai2: i64 = 0;
+    while ai2 < total_args {
+        let e0 = ctx.snap_stack[arg_mark + ai2 * 2];
+        ctx.param_ov.push(e0);
+        ctx.call_old_ov.push(e0);
+        ai2 += 1;
+    }
+    ctx.fn_id = callee_fid;
+    ctx.sp_id = csp;
+    ctx.res_o = fro;
+    ctx.res_l = frl;
+    if !is_void_call {
+        let c_is_en, c_en_id = vn_is_fieldless_enum(crt);
+        let c_is_adt, c_adt_en = vn_is_scalar_adt_enum(crt);
+        if c_is_en { ctx.active_enum_id = c_en_id; }
+        else if c_is_adt { ctx.active_enum_id = c_adt_en; }
+    }
+
+    // Step A: Verify callee `requires` & inductive `decreases` on PRE-CALL values/arrays!
+    var ci: u32 = 0;
+    while ci < cf.contracts_len && ctx.ok {
+        let ct = g_ast_contracts[(cf.contracts_off + ci) as i64];
+        if !ct.is_ensures {
+            ctx.in_spec = true;
+            let ok_r, ro, rl = vsmt_expr(ctx, ct.expr);
+            ctx.in_spec = false;
+            if !ok_r { break; }
+            vsmt_add_loop_vc(ctx, ctx.path_o, ctx.path_l, ro, rl);
+        }
+        ci += 1;
+    }
+    if is_rec_cycle && ctx.ok {
+        ctx.in_spec = true;
+        let ok_dr, dro, drl = vsmt_expr(ctx, cf.decreases);
+        ctx.in_spec = false;
+        if !ok_dr {
+            ctx.ok = false;
+        } else {
+            let t_off = ctx.tmp_buf.len;
+            ctx.tmp_buf.append("(and (>= ");
+            vsmt_append_slice(ctx.tmp_buf, dro, drl);
+            ctx.tmp_buf.append(" 0) (< ");
+            vsmt_append_slice(ctx.tmp_buf, dro, drl);
+            ctx.tmp_buf.push(' ');
+            vsmt_append_slice(ctx.tmp_buf, ctx.fn_dec_eo, ctx.fn_dec_el);
+            ctx.tmp_buf.append("))");
+            vsmt_add_loop_vc(ctx, ctx.path_o, ctx.path_l, t_off, ctx.tmp_buf.len - t_off);
+        }
+    }
+
+    // Step B (S-017): Havoc EVERY mutable `TY_REF` & mutable slice/array parameter BEFORE assuming `ensures`!
+    ai2 = 0;
+    while ai2 < total_args && ctx.ok {
+        let e1 = ctx.snap_stack[arg_mark + ai2 * 2 + 1];
+        if e1.vid == 1 {
+            let pt = vsmt_param_type_id(callee_fid, csp, ai2 as u32);
+            let ok_hv, hvo, hvl = vsmt_mk_fresh_ty(ctx, pt);
+            if !ok_hv {
+                vsmt_set_fail(ctx, "unsupported mutable ref parameter type in modular call");
+                break;
+            }
+            ctx.param_ov[ai2] = VsmtBind { vid: 0, off: hvo, len: hvl };
+            vsmt_bind_var(ctx, e1.off as u32, hvo, hvl);
+            let ok_hst, hst_id = vn_is_scalar_struct(pt);
+            if ok_hst && hvo < 0 && g_ast_structs[hst_id as i64].invs_len > 0 {
+                let hst = g_ast_structs[hst_id as i64];
+                let saved_siv_h = ctx.struct_inv_sval;
+                ctx.struct_inv_sval = ((-hvo) - 1) as i32;
+                ctx.in_spec = true;
+                var ici_h: u32 = 0;
+                while ici_h < hst.invs_len && ctx.ok {
+                    let ok_iv_h, ivo_h, ivl_h = vsmt_expr(ctx, g_ast_contracts[(hst.invs_off + ici_h) as i64].expr);
+                    if !ok_iv_h { break; }
+                    vsmt_add_scope_fact(ctx, ivo_h, ivl_h);
+                    ici_h += 1;
+                }
+                ctx.in_spec = false;
+                ctx.struct_inv_sval = saved_siv_h;
+            }
+        } else if e1.vid == 2 {
+            let spi = e1.off;
+            let pre_ao, pre_al = vsmt_get_slice_arr(ctx, spi);
+            if spi >= 0 && spi < ctx.call_old_arrs.len {
+                ctx.call_old_arrs[spi] = VsmtBind { vid: 0, off: pre_ao, len: pre_al };
+            }
+            let ok_ha, hao, hal = vsmt_mk_fresh_lv(ctx, VSMT_SYN_SLICE_BASE | (spi as u32));
+            if !ok_ha { break; }
+            vsmt_set_slice_arr(ctx, spi, hao, hal);
+        }
+        ai2 += 1;
+    }
+
+    // Step C: Inject returned scalar struct invariants + assume EVERY callee `ensures`!
+    if !is_void_call && ctx.ok {
+        let c_is_st, c_st_id = vn_is_scalar_struct(crt);
+        if c_is_st && fro < 0 && g_ast_structs[c_st_id as i64].invs_len > 0 {
+            let cst = g_ast_structs[c_st_id as i64];
+            let saved_siv = ctx.struct_inv_sval;
+            ctx.struct_inv_sval = ((-fro) - 1) as i32;
+            ctx.in_spec = true;
+            var ici: u32 = 0;
+            while ici < cst.invs_len && ctx.ok {
+                let ok_iv, ivo, ivl = vsmt_expr(ctx, g_ast_contracts[(cst.invs_off + ici) as i64].expr);
+                if !ok_iv { break; }
+                vsmt_add_scope_fact(ctx, ivo, ivl);
+                ici += 1;
+            }
+            ctx.in_spec = false;
+            ctx.struct_inv_sval = saved_siv;
+        }
+    }
+    ci = 0;
+    while ci < cf.contracts_len && ctx.ok {
+        let ct = g_ast_contracts[(cf.contracts_off + ci) as i64];
+        if ct.is_ensures {
+            ctx.in_spec = true;
+            let ok_e, eo, el = vsmt_expr(ctx, ct.expr);
+            ctx.in_spec = false;
+            if !ok_e { break; }
+            vsmt_add_scope_fact(ctx, eo, el);
+        }
+        ci += 1;
+    }
+
+    ctx.fn_id = old_fn;
+    ctx.sp_id = old_sp;
+    ctx.in_spec = old_in;
+    ctx.res_o = old_ro;
+    ctx.res_l = old_rl;
+    ctx.active_enum_id = old_en;
+    ctx.param_ov.clear();
+    oi0 = 0;
+    while oi0 < old_ov_len { ctx.param_ov.push(ctx.snap_stack[ov_save_mark + oi0]); oi0 += 1; }
+    ctx.call_old_ov.clear();
+    oi0 = 0;
+    while oi0 < old_cov_len { ctx.call_old_ov.push(ctx.snap_stack[cov_save_mark + oi0]); oi0 += 1; }
+    ctx.call_old_arrs.clear();
+    oi0 = 0;
+    while oi0 < old_coa_len { ctx.call_old_arrs.push(ctx.snap_stack[coa_save_mark + oi0]); oi0 += 1; }
+    ctx.snap_stack.pop_n(ctx.snap_stack.len - arg_mark);
+    if !ctx.ok { return false, 0, 0; }
+    return true, fro, frl;
+}
+
 recursive fn vsmt_stmt_or_expr(ctx: VsmtCtx&, nid: u32) -> bool, bool, i64, i64 {
     if !ctx.ok || nid == NO_ID || nid >= g_ast_nodes.len { return false, false, 0, 0; }
     let n = g_ast_nodes[nid as i64];
@@ -1845,6 +2053,11 @@ recursive fn vsmt_stmt_or_expr(ctx: VsmtCtx&, nid: u32) -> bool, bool, i64, i64 
     if n.kind == NK_INCDEC { return vsmt_tr_incdec_stmt(ctx, n), false, 0, 0; }
     if n.kind == NK_WHILE { return vsmt_tr_while_loop(ctx, nid), false, 0, 0; }
     if n.kind == NK_FORLOOP { return vsmt_tr_for_loop(ctx, nid), false, 0, 0; }
+    if n.kind == NK_CALL {
+        let ok_mc, mco, mcl = vsmt_tr_modular_call(ctx, nid, true);
+        if ok_mc { return true, mco < 0 || mcl > 0, mco, mcl; }
+        if !ctx.ok { return false, false, 0, 0; }
+    }
     if n.kind == NK_RETURN {
         if n.b == 0 { return true, true, 0, 0; }
         if n.b != 1 {
@@ -1906,6 +2119,48 @@ recursive fn vsmt_collect_mods(ctx: VsmtCtx&, nid: u32, base: i64) {
             } else if lvn.kind == NK_INDEX {
                 let spi = vsmt_ident_slice_param(ctx, lvn.a);
                 if spi >= 0 { vsmt_push_mod_uniq(ctx, VSMT_SYN_SLICE_BASE | (spi as u32), base); }
+            } else if lvn.kind == NK_DOT && lvn.a != NO_ID && g_ast_nodes[lvn.a as i64].kind == NK_IDENT {
+                let svid = if lvn.a < g_tc_nsym.len { g_tc_nsym[lvn.a as i64] } else { NO_ID };
+                if svid != NO_ID {
+                    let ok_sl, _, _ = vsmt_lookup_var(ctx, svid);
+                    if ok_sl { vsmt_push_mod_uniq(ctx, svid, base); }
+                }
+            }
+        }
+        return;
+    }
+    if k == NK_CALL {
+        let cfid = vsmt_resolve_callee_fn(nid);
+        if cfid != NO_ID {
+            let cf = g_ast_fns[cfid as i64];
+            let cd = g_ast_calls[n.b as i64];
+            let has_recv = n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT &&
+                           g_ast_nodes[n.a as i64].a != NO_ID && (g_ast_nodes[n.a as i64].flags & NF_FLAG0) == 0 &&
+                           (cd.args_len + 1) == cf.params_len;
+            let total_args = if has_recv { cd.args_len + 1 } else { cd.args_len };
+            if total_args == cf.params_len {
+                let csp_e = vn_resolve_callee_spec(nid);
+                let csp = if csp_e != NO_ID { csp_e } else { vsmt_find_primary_spec(cfid) };
+                var ai: u32 = 0;
+                while ai < total_args {
+                    let an = if has_recv && ai == 0 { g_ast_nodes[n.a as i64].a }
+                             else { g_ast_node_ids[(cd.args_off + (if has_recv { ai - 1 } else { ai })) as i64] };
+                    let pt = vsmt_param_type_id(cfid, csp, ai);
+                    if vsmt_is_supported_slice(pt) {
+                        let spi = vsmt_ident_slice_param(ctx, an);
+                        if spi >= 0 && (g_ast_types[pt as i64].flags & TYF_CONST) == 0 {
+                            vsmt_push_mod_uniq(ctx, VSMT_SYN_SLICE_BASE | (spi as u32), base);
+                        }
+                    } else if pt != NO_ID && pt < g_ast_types.len && g_ast_types[pt as i64].kind == TY_REF &&
+                              (g_ast_types[pt as i64].flags & TYF_CONST) == 0 &&
+                              an != NO_ID && an < g_ast_nodes.len && g_ast_nodes[an as i64].kind == NK_IDENT &&
+                              an < g_tc_nsym.len && g_tc_nsym[an as i64] != NO_ID {
+                        let vid = g_tc_nsym[an as i64];
+                        let ok_vl, _, _ = vsmt_lookup_var(ctx, vid);
+                        if ok_vl { vsmt_push_mod_uniq(ctx, vid, base); }
+                    }
+                    ai += 1;
+                }
             }
         }
         return;
@@ -2275,6 +2530,11 @@ recursive fn vsmt_tr_loop_stmt(ctx: VsmtCtx&, nid: u32) -> bool, bool {
     if sk == NK_INCDEC { return vsmt_tr_incdec_stmt(ctx, sn), false; }
     if sk == NK_WHILE { return vsmt_tr_while_loop(ctx, nid), false; }
     if sk == NK_FORLOOP { return vsmt_tr_for_loop(ctx, nid), false; }
+    if sk == NK_CALL {
+        let ok_mc, _, _ = vsmt_tr_modular_call(ctx, nid, true);
+        if ok_mc { return true, false; }
+        if !ctx.ok { return false, false; }
+    }
     if sk == NK_RETURN {
         if ctx.ens_expr_nid == NO_ID {
             vsmt_set_fail(ctx, "early return in loop requires active postcondition");
@@ -2844,6 +3104,12 @@ recursive fn vsmt_block_value(ctx: VsmtCtx&, blk_nid: u32, start_idx: u32) -> bo
             }
             i += 1;
             continue;
+        }
+        if sk == NK_CALL {
+            let ok_mc, _, _ = vsmt_tr_modular_call(ctx, sid, true);
+            if ok_mc { i += 1; continue; }
+            ctx.binds.pop_n(ctx.binds.len - saved_binds);
+            return false, false, 0, 0;
         }
         if sk == NK_RETURN {
             if sn.b == 0 {
@@ -3422,10 +3688,23 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                         smt.push(' ');
                         smt.append(hi);
                         smt.append(")))\n");
-                    } else {
+                    } else if ft.kind == TY_BOOL {
                         smt.append("(declare-const ");
                         smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
                         smt.append(" Bool)\n");
+                    } else {
+                        let ok_fen, fen_id = vn_is_fieldless_enum(fl.type_id);
+                        if !ok_fen { detail_out.append("unsupported struct field type"); return VSMT_UNKNOWN; }
+                        let fen = g_ast_enums[fen_id as i64];
+                        smt.append("(declare-const ");
+                        smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                        smt.append(" Int)\n(assert (and (<= 0 ");
+                        smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                        smt.append(") (<= ");
+                        smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                        smt.push(' ');
+                        sh_append_i64(smt, (fen.vars_len as i64) - 1);
+                        smt.append(")))\n");
                     }
                     f_len += 1;
                 }
@@ -3455,18 +3734,26 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
             }
         } else if vsmt_is_supported_slice(pt) {
             has_slice_param = true;
-            let et = g_ast_types[pt as i64].sub;
+            let _, et, fixed_sz = vn_is_array_like(pt);
             let etk = g_ast_types[et as i64].kind;
             smt.append("(declare-const p_");
             sh_append_i64(smt, pi);
             smt.append(if etk == TY_BOOL { "_arr (Array Int Bool))\n" } else { "_arr (Array Int Int))\n" });
             smt.append("(declare-const p_");
             sh_append_i64(smt, pi);
-            smt.append("_len Int)\n(assert (and (<= 0 p_");
-            sh_append_i64(smt, pi);
-            smt.append("_len) (<= p_");
-            sh_append_i64(smt, pi);
-            smt.append("_len 9223372036854775807)))\n");
+            if fixed_sz > 0 {
+                smt.append("_len Int)\n(assert (= p_");
+                sh_append_i64(smt, pi);
+                smt.append("_len ");
+                sh_append_i64(smt, fixed_sz);
+                smt.append("))\n");
+            } else {
+                smt.append("_len Int)\n(assert (and (<= 0 p_");
+                sh_append_i64(smt, pi);
+                smt.append("_len) (<= p_");
+                sh_append_i64(smt, pi);
+                smt.append("_len 9223372036854775807)))\n");
+            }
             if etk == TY_INT {
                 let elo = vsmt_int_lo_str(g_ast_types[et as i64].storage);
                 let ehi = vsmt_int_hi_str(g_ast_types[et as i64].storage);
@@ -3788,6 +4075,18 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                             smt.append(rhi);
                             smt.append(")))\n");
                         }
+                    } else if ft.kind == TY_ENUM {
+                        let ok_fen, fen_id = vn_is_fieldless_enum(fl.type_id);
+                        if ok_fen {
+                            let fen = g_ast_enums[fen_id as i64];
+                            smt.append("(assert (and (<= 0 k_mut_f_");
+                            sh_append_i64(smt, fpos);
+                            smt.append(") (<= k_mut_f_");
+                            sh_append_i64(smt, fpos);
+                            smt.push(' ');
+                            sh_append_i64(smt, (fen.vars_len as i64) - 1);
+                            smt.append(")))\n");
+                        }
                     }
                     fpos += 1;
                 }
@@ -4067,7 +4366,7 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
             smt.append("p_");
             sh_append_i64(smt, pi);
             gv_cnt += 1;
-        } else if ptk == TY_SLICE {
+        } else if vsmt_is_supported_slice(u_pt) {
             if gv_cnt > 0 { smt.push(' '); }
             smt.append("p_");
             sh_append_i64(smt, pi);
@@ -5461,7 +5760,9 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         let fid = sel_fns[idx];
         let f = g_ast_fns[fid as i64];
         let path = if f.fileidx >= 0 && f.fileidx < g_prog_files.len { ast_str(g_prog_files[f.fileidx as i64].path) } else { "<input>" };
-        let primary_sp = vsmt_find_primary_spec(fid);
+        var fn_specs: u32[>..] = [];
+        vsmt_collect_fn_specs(fid, fn_specs);
+        let primary_sp = if fn_specs.len > 0 { fn_specs[0] } else { NO_ID };
 
         var smt_pool:    u8[>..]            = [];
         var smt_results: VsmtClauseRes[>..] = [];
@@ -5485,59 +5786,105 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                 var cex_args: u8[>..] = [];
                 var was_cached = false;
                 var cstatus = VSMT_UNKNOWN;
-                if primary_sp != NO_ID {
-                    if use_builtin {
-                        var bkey: u8[>..] = "builtin-v2\0";
-                        if opts.no_mutant { bkey.append("nm\0"); }
-                        vsmt_build_fn_record(fid, bkey);
-                        bkey.push(0);
-                        bce_expr_text_into(bkey, ct.expr);
-                        bkey.push(0);
-                        dump_node(bkey, g_tc_specs[primary_sp as i64].body, 0);
-                        var cfile: u8[>..] = [];
-                        let can_c = !opts.no_cache && vsmt_cache_path("builtin", 0, bkey[..], cfile);
-                        if can_c && file_exists(cfile[..]) {
-                            var cbuf: u8[>..] = [];
-                            if fs_read_source(cfile[..], cbuf) && sh_starts_with(cbuf[..], "OK\n") {
-                                cdetail.append(cbuf[3..cbuf.len]);
-                                cdetail.append(" (cached)");
-                                was_cached = true;
-                                cstatus = VSMT_SMT_VERIFIED;
+                var fail_sp = primary_sp;
+                if fn_specs.len > 0 {
+                    // V12 (S-018): Verify EVERY live specialization (e.g. both `f<i64>` and `f<u8>`).
+                    // Fail closed immediately if ANY specialization fails!
+                    var all_cached = true;
+                    var any_bmc = false;
+                    var sp_i: i64 = 0;
+                    while sp_i < fn_specs.len {
+                        let cur_sp = fn_specs[sp_i];
+                        var sp_det: u8[>..] = [];
+                        var sp_cex: u8[>..] = [];
+                        var sp_cch = false;
+                        var sp_st = VSMT_UNKNOWN;
+                        if use_builtin {
+                            var bkey: u8[>..] = "builtin-v3\0";
+                            if opts.no_mutant { bkey.append("nm\0"); }
+                            vsmt_build_fn_record(fid, bkey);
+                            bkey.push(0);
+                            vsmt_append_spec_sig(cur_sp, bkey);
+                            bce_expr_text_into(bkey, ct.expr);
+                            bkey.push(0);
+                            dump_node(bkey, g_tc_specs[cur_sp as i64].body, 0);
+                            var cfile: u8[>..] = [];
+                            let can_c = !opts.no_cache && vsmt_cache_path("builtin", 0, bkey[..], cfile);
+                            if can_c && file_exists(cfile[..]) {
+                                var cbuf: u8[>..] = [];
+                                if fs_read_source(cfile[..], cbuf) && sh_starts_with(cbuf[..], "OK\n") {
+                                    sp_det.append(cbuf[3..cbuf.len]);
+                                    sp_det.append(" (cached)");
+                                    sp_cch = true;
+                                    sp_st = VSMT_SMT_VERIFIED;
+                                }
+                            }
+                            if !sp_cch {
+                                sp_st = vn_verify_ensure_clause(fid, cur_sp, ct, opts.no_mutant, sp_det, sp_cex);
+                                if sp_st == VSMT_SMT_VERIFIED && can_c {
+                                    var cdata: u8[>..] = "OK\n";
+                                    cdata.append(sp_det[..]);
+                                    let _ = fs_write_making_dirs(cfile[..], cdata[..]);
+                                }
+                            }
+                        } else {
+                            sp_st = vsmt_verify_ensure_clause(fid, cur_sp, ct,
+                                                              if has_solver { solver_path[..] } else { "" },
+                                                              opts, sp_det, sp_cex, sp_cch);
+                        }
+                        if opts.bmc_mode && sp_st == VSMT_UNKNOWN {
+                            var bdet: u8[>..] = [];
+                            var bcex: u8[>..] = [];
+                            let bst = vn_verify_ensure_clause_ex(fid, cur_sp, ct, opts.no_mutant, opts.bmc_unwind, bdet, bcex);
+                            if bst == VSMT_SMT_VERIFIED {
+                                sp_st = VSMT_BOUNDED_CHECKED;
+                                sp_det.clear();
+                                sp_det.append("bounded-checked (builtin, unwind=");
+                                sh_append_i64(sp_det, opts.bmc_unwind);
+                                sp_det.append("): ");
+                                sp_det.append(bdet[..]);
+                            } else if bst == VSMT_COUNTEREXAMPLE || bst == VSMT_VACUOUS || bst == VSMT_WEAK_SPEC {
+                                sp_st = bst;
+                                sp_det.clear();
+                                sp_det.append(bdet[..]);
+                                sp_cex.clear();
+                                sp_cex.append(bcex[..]);
+                            } else if bdet.len > 0 {
+                                sp_det.clear();
+                                sp_det.append(bdet[..]);
                             }
                         }
-                        if !was_cached {
-                            cstatus = vn_verify_ensure_clause(fid, primary_sp, ct, opts.no_mutant, cdetail, cex_args);
-                            if cstatus == VSMT_SMT_VERIFIED && can_c {
-                                var cdata: u8[>..] = "OK\n";
-                                cdata.append(cdetail[..]);
-                                let _ = fs_write_making_dirs(cfile[..], cdata[..]);
+                        if !sp_cch { all_cached = false; }
+                        if sp_st == VSMT_BOUNDED_CHECKED { any_bmc = true; }
+                        if sp_st != VSMT_SMT_VERIFIED && sp_st != VSMT_BOUNDED_CHECKED {
+                            cstatus = sp_st;
+                            cdetail.clear();
+                            if fn_specs.len > 1 {
+                                cdetail.append("[spec #");
+                                sh_append_i64(cdetail, sp_i + 1);
+                                cdetail.push('/');
+                                sh_append_i64(cdetail, fn_specs.len);
+                                cdetail.append("] ");
                             }
-                        }
-                    } else {
-                        cstatus = vsmt_verify_ensure_clause(fid, primary_sp, ct,
-                                                            if has_solver { solver_path[..] } else { "" },
-                                                            opts, cdetail, cex_args, was_cached);
-                    }
-                    if opts.bmc_mode && cstatus == VSMT_UNKNOWN {
-                        var bdet: u8[>..] = [];
-                        var bcex: u8[>..] = [];
-                        let bst = vn_verify_ensure_clause_ex(fid, primary_sp, ct, opts.no_mutant, opts.bmc_unwind, bdet, bcex);
-                        if bst == VSMT_SMT_VERIFIED {
-                            cstatus = VSMT_BOUNDED_CHECKED;
-                            cdetail.clear();
-                            cdetail.append("bounded-checked (builtin, unwind=");
-                            sh_append_i64(cdetail, opts.bmc_unwind);
-                            cdetail.append("): ");
-                            cdetail.append(bdet[..]);
-                        } else if bst == VSMT_COUNTEREXAMPLE || bst == VSMT_VACUOUS || bst == VSMT_WEAK_SPEC {
-                            cstatus = bst;
-                            cdetail.clear();
-                            cdetail.append(bdet[..]);
+                            cdetail.append(sp_det[..]);
                             cex_args.clear();
-                            cex_args.append(bcex[..]);
-                        } else if bdet.len > 0 {
-                            cdetail.clear();
-                            cdetail.append(bdet[..]);
+                            cex_args.append(sp_cex[..]);
+                            fail_sp = cur_sp;
+                            was_cached = false;
+                            break;
+                        }
+                        if sp_i == 0 {
+                            cdetail.append(sp_det[..]);
+                        }
+                        sp_i += 1;
+                    }
+                    if sp_i == fn_specs.len {
+                        cstatus = if any_bmc { VSMT_BOUNDED_CHECKED } else { VSMT_SMT_VERIFIED };
+                        was_cached = all_cached && !any_bmc;
+                        if fn_specs.len > 1 {
+                            cdetail.append(" [all ");
+                            sh_append_i64(cdetail, fn_specs.len);
+                            cdetail.append(" specs]");
                         }
                     }
                 } else {
@@ -5552,7 +5899,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                     var rep_st:  i8      = 0;
                     if cstatus == VSMT_COUNTEREXAMPLE && cex_args.len > 0 {
                         let rdir = if emit_repro_dir.len > 0 { emit_repro_dir } else { replay_tmp_dir[..] };
-                        if rdir.len > 0 && vsmt_emit_repro_file(rdir, path, fid, primary_sp, ct, cex_args[..], repro_p) {
+                        if rdir.len > 0 && vsmt_emit_repro_file(rdir, path, fid, fail_sp, ct, cex_args[..], repro_p) {
                             if opts.replay {
                                 rep_st = vsmt_replay_repro(exe_path, repro_p[..]);
                                 if rep_st == 1 { cdetail.append(" [replay: CONFIRMED abort]"); }
@@ -5980,8 +6327,11 @@ fn vsmt_check_nowrap_fns(record_claims: bool) {
         let f = g_ast_fns[fi];
         if (f.flags & FNF_NOWRAP) != 0 && f.body != NO_ID && (f.flags & (FNF_EXTERN | FNF_SPEC | FNF_SYNTH_MAIN)) == 0 {
             let fid = fi as u32;
-            let sp = vsmt_find_primary_spec(fid);
-            if sp != NO_ID {
+            var fn_specs: u32[>..] = [];
+            vsmt_collect_fn_specs(fid, fn_specs);
+            var sp_i: i64 = 0;
+            while sp_i < fn_specs.len {
+                let sp = fn_specs[sp_i];
                 var det: u8[>..] = [];
                 let st = vn_verify_nowrap_fn(fid, sp, det);
                 let ok = st == VSMT_SMT_VERIFIED;
@@ -6009,7 +6359,9 @@ fn vsmt_check_nowrap_fns(record_claims: bool) {
                         why:     ast_text_add(det[..]),
                         msg:     ast_text_add(msg[..]),
                     });
+                    break;
                 }
+                sp_i += 1;
             }
         }
         fi += 1;
@@ -6036,14 +6388,19 @@ fn vsmt_discharge_bce_ensures_with_native() {
                     while ci < f.contracts_len {
                         let ct = g_ast_contracts[(f.contracts_off + ci) as i64];
                         if ct.is_ensures && ct.line == cf.line {
-                            let sp = vsmt_find_primary_spec(fi as u32);
-                            if sp != NO_ID {
-                                var det: u8[>..] = [];
-                                var cex: u8[>..] = [];
-                                let st = vn_verify_ensure_clause(fi as u32, sp, ct, false, det, cex);
-                                if st == VSMT_SMT_VERIFIED {
-                                    discharged = true;
+                            var fn_specs: u32[>..] = [];
+                            vsmt_collect_fn_specs(fi as u32, fn_specs);
+                            if fn_specs.len > 0 {
+                                var all_ok = true;
+                                var sp_i: i64 = 0;
+                                while sp_i < fn_specs.len {
+                                    var det: u8[>..] = [];
+                                    var cex: u8[>..] = [];
+                                    let st = vn_verify_ensure_clause(fi as u32, fn_specs[sp_i], ct, false, det, cex);
+                                    if st != VSMT_SMT_VERIFIED { all_ok = false; break; }
+                                    sp_i += 1;
                                 }
+                                if all_ok { discharged = true; }
                             }
                             break;
                         }

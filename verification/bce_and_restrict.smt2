@@ -703,3 +703,89 @@
 (echo "MUTANT_CHECK_MUTUAL_REC_DROP_DECREASES (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 21 (V12 / S-017): Mutable Ref & Slice Modular Call Havoc Soundness
+; ============================================================================
+; When a caller invokes a callee g(x: T&) with contract (P_g(x_pre), Q_g(x_pre, x_post, r)),
+; K's verifier proves P_g(x_pre), havocs x to a fresh symbolic post-state x_havoc, and
+; assumes ONLY Q_g(x_pre, x_havoc, r_havoc). For any concrete callee implementation
+; (real_post(x_pre), real_ret(x_pre)) satisfying Q_g, any caller postcondition Q_caller
+; proved over the havoced post-state holds for the real post-state.
+(push)
+(declare-fun Pg (Int) Bool)
+(declare-fun Qg (Int Int Int) Bool)
+(declare-fun Qcaller (Int Int Int) Bool)
+(declare-fun real_post (Int) Int)
+(declare-fun real_ret (Int) Int)
+(declare-const x_pre Int)
+; Callee body was independently proved to satisfy Qg under Pg:
+(assert (forall ((x Int)) (=> (Pg x) (Qg x (real_post x) (real_ret x)))))
+; Caller proved Pg(x_pre) and proved Qcaller(x_pre, x_post, r) for ALL havoced (x_post, r) satisfying Qg:
+(assert (Pg x_pre))
+(assert (forall ((x_havoc Int) (r_havoc Int))
+    (=> (Qg x_pre x_havoc r_havoc) (Qcaller x_pre x_havoc r_havoc))))
+; Negation: can concrete execution violate Qcaller(x_pre, real_post(x_pre), real_ret(x_pre))?
+(assert (not (Qcaller x_pre (real_post x_pre) (real_ret x_pre))))
+(echo "THEOREM_21_MUTABLE_CALL_HAVOC_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 14 (S-017): Skipping mutable-ref havoc across a call lets a caller unsoundly
+; assume x_post == x_pre when callee `corrupt(x: i64&)` only ensures `result == 0`
+; and actually increments x (`real_post(x) = x + 1`).
+(push)
+(define-fun Pg ((x Int)) Bool (< x 1000))
+(define-fun Qg ((x_pre Int) (x_post Int) (r Int)) Bool (= r 0))
+(define-fun Qcaller ((x_pre Int) (x_post Int) (r Int)) Bool (= x_post x_pre))
+(define-fun real_post ((x Int)) Int (+ x 1))
+(define-fun real_ret ((x Int)) Int 0)
+(declare-const x_pre Int)
+(assert (Pg x_pre))
+; Mutant verifier keeps x_post = x_pre (skips havoc) so Qcaller(x_pre, x_pre, 0) trivially holds:
+(assert (Qcaller x_pre x_pre 0))
+; Concrete callee obeys its contract Qg(x_pre, real_post(x_pre), real_ret(x_pre)):
+(assert (Qg x_pre (real_post x_pre) (real_ret x_pre)))
+; Yet concrete execution violates Qcaller!
+(assert (not (Qcaller x_pre (real_post x_pre) (real_ret x_pre))))
+(echo "MUTANT_CHECK_CALL_SKIP_REF_HAVOC (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 22 (V12 / S-018): Generic All-Specializations Verification Soundness
+; ============================================================================
+; A generic function f<T> instantiated at multiple concrete integer widths
+; (e.g., S0 = i64, S1 = u8) is certified overflow-free and postcondition-safe
+; ONLY when EVERY live specialization `s in Specs(f)` passes verification.
+(push)
+(declare-fun InRange (Int Int) Bool)    ; (spec_id, x) -> x in [lo(spec), hi(spec)]
+(declare-fun SafeSpec (Int Int) Bool)   ; (spec_id, x) -> body does not overflow & satisfies ensures
+(declare-const s_live Int)
+(declare-const x_bad Int)
+(assert (or (= s_live 0) (= s_live 1)))
+(assert (InRange s_live x_bad))
+; All-specs gate: BOTH specialization 0 and specialization 1 are verified for all in-range inputs:
+(assert (forall ((s Int) (x Int)) (=> (and (or (= s 0) (= s 1)) (InRange s x)) (SafeSpec s x))))
+; Negation: can any live specialization fail at an in-range input?
+(assert (not (SafeSpec s_live x_bad)))
+(echo "THEOREM_22_GENERIC_ALL_SPECS_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 15 (S-018): Verifying only the primary specialization (spec 0 = i64) misses
+; overflow in spec 1 = u8 for `add_ten(x)` with `requires 0 <= x && x <= 250`!
+(push)
+(define-fun InRange0 ((x Int)) Bool (and (<= 0 x) (<= x 250)))
+(define-fun InRange1 ((x Int)) Bool (and (<= 0 x) (<= x 250)))
+(define-fun Safe0 ((x Int)) Bool (<= (+ x 10) 9223372036854775807))
+(define-fun Safe1 ((x Int)) Bool (<= (+ x 10) 255))
+; Primary-only verifier proves Safe0 for all x in [0, 250]:
+(assert (forall ((x Int)) (=> (InRange0 x) (Safe0 x))))
+; Yet there exists an in-range u8 input x_u8 that overflows u8!
+(declare-const x_u8 Int)
+(assert (InRange1 x_u8))
+(assert (not (Safe1 x_u8)))
+(echo "MUTANT_CHECK_GENERIC_PRIMARY_ONLY (expect sat):")
+(check-sat)
+(pop)

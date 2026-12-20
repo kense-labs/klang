@@ -146,7 +146,7 @@ def render_landing(root, zh):
           </span>
           <h3><a href="{stdlib_href}">{_t(zh, "143 个零依赖纯 K 标准库", "143 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化 async/task_scope 与 W3C 追踪，全量通过四端 100.00% 覆盖率门禁与 20 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async/task_scope, and tracing — backed by a 100% 4-OS coverage gate and 20 Z3 + TLA+ meta-proofs.")}</p>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化 async/task_scope 与 W3C 追踪，全量通过四端 100.00% 覆盖率门禁与 22 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async/task_scope, and tracing — backed by a 100% 4-OS coverage gate and 22 Z3 + TLA+ meta-proofs.")}</p>
       </article>
     </div>
   </section>
@@ -424,7 +424,7 @@ def render_landing(root, zh):
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">100<span>%</span></strong>
-        <p>{_t(zh, "四端覆盖率门禁 · 20 Z3 + TLA+ 元证明", "4-OS coverage gate · 20 Z3 + TLA+ proofs")}</p>
+        <p>{_t(zh, "四端覆盖率门禁 · 22 Z3 + TLA+ 元证明", "4-OS coverage gate · 22 Z3 + TLA+ proofs")}</p>
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">143</strong>

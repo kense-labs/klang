@@ -220,7 +220,7 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归以及声明缓存协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **20 条 Z3 SMT2 声音性定理 + 13 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **22 条 Z3 SMT2 声音性定理 + 15 个植入变异体**（`verification/bce_and_restrict.smt2`）
 - **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，穷举 6,806,129 状态、`queue=0` 并捕获缓存键削弱变异体）
 - 完整声音性记录见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 

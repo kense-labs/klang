@@ -1843,6 +1843,257 @@ fn main() {
         assert any("claims: total · nowrap · 2 contracts" in t for t in v11_titles), f"Missing V11 total/nowrap codeLens: {v11_titles}"
         print("  [E2E PASS] V11 100% self-closure (S-016 mutual recursion, TY_REF+old()+post-invariant, payload enum ADT, modular struct/ADT calls, zero-dep builtin --bmc, LSP total/nowrap codeLens) verified")
 
+        # 16. V12 Deep Soundness & Expressiveness Closure:
+        #     - V12.1 (S-017) Mutable TY_REF & mutable slice modular call havoc + void calls + UFCS struct methods
+        #     - V12.2 (S-018) All-specializations verification for generic `fn f<T>` & `nowrap fn f<T>`
+        #     - V12.3 Module-level `const` constants (`i64`, `bool`)
+        #     - V12.4 Fieldless `enum` fields inside `struct`s (including `struct invariant`)
+        #     - V12.5 Fixed-size array parameters (`const i64[4]`, `i64[4]&`)
+        env_v12 = os.environ.copy()
+        env_v12["PATH"] = "/opt/homebrew/bin:" + env_v12.get("PATH", "")
+
+        # V12.1 Positive: void ref calls, mutable slice calls, UFCS struct method calls
+        v12_mut_pos = tdp / "v12_mut_pos.k"
+        v12_mut_pos.write_text(
+            "struct Counter { val: i64 = 0 }\n"
+            "fn inc_ref(x: i64&)\n"
+            "    requires x < 1000\n"
+            "    ensures inc_ok: x == old(x) + 1\n"
+            "{ x += 1; }\n"
+            "fn inc_twice(x: i64&)\n"
+            "    requires x < 500\n"
+            "    ensures twice_ok: x == old(x) + 2\n"
+            "{ inc_ref(x); inc_ref(x); }\n"
+            "fn zero_first(xs: i64[:])\n"
+            "    requires xs.len > 0\n"
+            "    ensures z0: xs[0] == 0\n"
+            "{ xs[0] = 0; }\n"
+            "fn zero_and_read(xs: i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    ensures zr: result == 0 && xs[0] == 0\n"
+            "{ zero_first(xs); return xs[0]; }\n"
+            "fn inc_counter(c: Counter&)\n"
+            "    requires c.val < 1000\n"
+            "    ensures ok: c.val == old(c.val) + 1\n"
+            "{ c.val += 1; }\n"
+            "fn bump_counter(c: Counter&)\n"
+            "    requires c.val < 500\n"
+            "    ensures ok: c.val == old(c.val) + 2\n"
+            "{ c.inc_counter(); c.inc_counter(); }\n"
+            "fn main() {\n"
+            "    var a: i64 = 10;\n"
+            "    inc_twice(a);\n"
+            "    var buf: i64[2] = [7, 8];\n"
+            "    let z = zero_and_read(buf[..]);\n"
+            "    var c = Counter { val: 5 };\n"
+            "    bump_counter(c);\n"
+            "    print(a, \" \", z, \" \", c.val);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_mut_run = run([str(exe), "run", str(v12_mut_pos)])
+        assert r_v12_mut_run.returncode == 0 and r_v12_mut_run.stdout.decode().strip() == "12 0 7", (r_v12_mut_run.stdout, r_v12_mut_run.stderr)
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_mut_pos)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6 and j_v["summary"]["counterexamples"] == 0, (slv, j_v)
+
+        # V12.1 Negative (S-017 soundness regression): caller MUST NOT assume x == old(x) or xs[0] == old(xs[0]) across mutating call!
+        v12_mut_neg = tdp / "v12_mut_neg.k"
+        v12_mut_neg.write_text(
+            "fn corrupt_ref(x: i64&) -> i64\n"
+            "    requires x < 1000\n"
+            "    ensures ok: result == 0\n"
+            "{ x += 1; return 0; }\n"
+            "fn bogus_preserve_ref(x: i64&) -> i64\n"
+            "    requires x < 500\n"
+            "    ensures bogus: x == old(x)\n"
+            "{ return corrupt_ref(x); }\n"
+            "fn corrupt_slice(xs: i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    ensures ok: result == 0\n"
+            "{ xs[0] = 99; return 0; }\n"
+            "fn bogus_preserve_slice(xs: i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    ensures bogus: xs[0] == old(xs[0])\n"
+            "{ return corrupt_slice(xs); }\n"
+            "fn main() {\n"
+            "    var a: i64 = 1;\n"
+            "    var b: i64[2] = [1, 2];\n"
+            "    print(bogus_preserve_ref(a) + bogus_preserve_slice(b[..]));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "bogus_", "--json", str(v12_mut_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        # V12.2 (S-018) Generic All-Specializations Verification (positive + negative + nowrap negative)
+        v12_gen_pos = tdp / "v12_gen_pos.k"
+        v12_gen_pos.write_text(
+            "fn clamp_hi<T>(x: T, hi: T) -> T\n"
+            "    requires x >= 0 && hi >= 0\n"
+            "    ensures ok: result <= hi\n"
+            "{\n"
+            "    if x > hi { return hi; }\n"
+            "    return x;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let a = clamp_hi(1000, 500);\n"
+            "    let b = clamp_hi(200 as u8, 100 as u8);\n"
+            "    print(a, \" \", b);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_gen_run = run([str(exe), "run", str(v12_gen_pos)])
+        assert r_v12_gen_run.returncode == 0 and r_v12_gen_run.stdout.decode().strip() == "500 100", (r_v12_gen_run.stdout, r_v12_gen_run.stderr)
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_pos)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        v12_gen_neg = tdp / "v12_gen_neg.k"
+        v12_gen_neg.write_text(
+            "fn add_ten<T>(x: T) -> T\n"
+            "    requires 0 <= x && x <= 250\n"
+            "    ensures ok: result == x + 10\n"
+            "{ return x + 10; }\n"
+            "fn main() {\n"
+            "    let a = add_ten(10);\n"
+            "    let b = add_ten(200 as u8);\n"
+            "    print(a, \" \", b);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        v12_gen_nw_neg = tdp / "v12_gen_nw_neg.k"
+        v12_gen_nw_neg.write_text(
+            "nowrap fn nw_add_ten<T>(x: T) -> T\n"
+            "    requires 0 <= x && x <= 250\n"
+            "{ return x + 10; }\n"
+            "fn main() {\n"
+            "    let a = nw_add_ten(10);\n"
+            "    let b = nw_add_ten(200 as u8);\n"
+            "    print(a, \" \", b);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_nw_neg = run([str(exe), "check", str(v12_gen_nw_neg)])
+        assert r_v12_nw_neg.returncode != 0, f"S-018 regression: nowrap generic u8 overflow passed check: {r_v12_nw_neg.stdout} {r_v12_nw_neg.stderr}"
+
+        # V12.3 Module-level `const` constants (`i64`, `bool`)
+        v12_const = tdp / "v12_const.k"
+        v12_const.write_text(
+            "const MAX_LIMIT: i64 = 500;\n"
+            "const SCALE_ON: bool = true;\n"
+            "fn scaled_cap(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= MAX_LIMIT\n"
+            "    ensures ok: 0 <= result && result <= 2 * MAX_LIMIT\n"
+            "{\n"
+            "    if SCALE_ON { return x + x; }\n"
+            "    return x;\n"
+            "}\n"
+            "fn main() { print(scaled_cap(100)); }\n",
+            encoding="utf-8",
+        )
+        r_v12_c_run = run([str(exe), "run", str(v12_const)])
+        assert r_v12_c_run.returncode == 0 and r_v12_c_run.stdout.decode().strip() == "200", (r_v12_c_run.stdout, r_v12_c_run.stderr)
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_const)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        # V12.4 Fieldless `enum` fields inside `struct`s (positive + negative)
+        v12_st_enum = tdp / "v12_st_enum.k"
+        v12_st_enum.write_text(
+            "enum Phase { Init, Active, Done }\n"
+            "struct Session {\n"
+            "    phase: Phase = Phase.Init,\n"
+            "    retries: i64 = 0,\n"
+            "    invariant ok: 0 <= retries && retries <= 10,\n"
+            "}\n"
+            "fn advance_session(s: Session) -> Session\n"
+            "    requires s.retries < 10\n"
+            "    ensures moved: result.retries == s.retries + 1 && result.phase != Phase.Init\n"
+            "{\n"
+            "    return Session { phase: Phase.Active, retries: s.retries + 1 };\n"
+            "}\n"
+            "fn main() {\n"
+            "    let s = advance_session(Session { phase: Phase.Init, retries: 0 });\n"
+            "    print(s.retries);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_se_run = run([str(exe), "run", str(v12_st_enum)])
+        assert r_v12_se_run.returncode == 0 and r_v12_se_run.stdout.decode().strip() == "1", (r_v12_se_run.stdout, r_v12_se_run.stderr)
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        v12_st_enum_neg = tdp / "v12_st_enum_neg.k"
+        v12_st_enum_neg.write_text(
+            "enum Phase { Init, Active, Done }\n"
+            "struct Session { phase: Phase = Phase.Init, retries: i64 = 0 }\n"
+            "fn bad_advance(s: Session) -> Session\n"
+            "    requires s.retries < 10\n"
+            "    ensures wrong: result.phase == Phase.Done\n"
+            "{ return Session { phase: Phase.Active, retries: s.retries }; }\n"
+            "fn main() { let s = bad_advance(Session {}); print(s.retries); }\n",
+            encoding="utf-8",
+        )
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V12.5 Fixed-size array parameters (`const i64[4]`, `i64[4]&`) (positive + negative)
+        v12_fixed = tdp / "v12_fixed.k"
+        v12_fixed.write_text(
+            "fn sum4(a: const i64[4]) -> i64\n"
+            "    requires forall(i in 0..a.len) (0 <= a[i] && a[i] <= 100)\n"
+            "    ensures ok: 0 <= result && result <= 400\n"
+            "{ return a[0] + a[1] + a[2] + a[3]; }\n"
+            "fn bump0(a: i64[4]&)\n"
+            "    requires a[0] < 1000\n"
+            "    ensures ok: a[0] == old(a[0]) + 1\n"
+            "{ a[0] = a[0] + 1; }\n"
+            "fn main() {\n"
+            "    var xs: i64[4] = [1, 2, 3, 4];\n"
+            "    let s = sum4(xs);\n"
+            "    bump0(xs);\n"
+            "    print(s, \" \", xs[0]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_fx_run = run([str(exe), "run", str(v12_fixed)])
+        assert r_v12_fx_run.returncode == 0 and r_v12_fx_run.stdout.decode().strip() == "10 2", (r_v12_fx_run.stdout, r_v12_fx_run.stderr)
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        v12_fixed_neg = tdp / "v12_fixed_neg.k"
+        v12_fixed_neg.write_text(
+            "fn oob4(a: const i64[4], idx: i64) -> i64\n"
+            "    requires 0 <= idx && idx <= 4\n"
+            "    ensures ok: result == a[idx]\n"
+            "{ return a[idx]; }\n"
+            "fn main() { let xs: i64[4] = [1, 2, 3, 4]; print(oob4(xs, 0)); }\n",
+            encoding="utf-8",
+        )
+        for slv in ("builtin", "z3"):
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        print("  [E2E PASS] V12 deep soundness & expressiveness closure (S-017 mutable call havoc + void/UFCS calls, S-018 all-specs generics + nowrap generics, module consts, enum fields in structs, fixed-size arrays) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 
