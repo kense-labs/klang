@@ -100,6 +100,7 @@ root struct VsmtCtx {
     sval_flen:       i64[>..]         = [],
     scope_assumps:   VsmtBind[>..]    = [],
     qbinds:          VsmtQBind[>..]   = [],
+    arm_binds:       VsmtQBind[>..]   = [],
     mod_scratch:     u32[>..]         = [],
     tmp_buf:         u8[>..]          = [],
     ovf_buf:         u8[>..]          = [],
@@ -205,8 +206,9 @@ fn vsmt_ovf_end(ctx: VsmtCtx&) {
 }
 
 fn vsmt_add_range_ovf(ctx: VsmtCtx&, tid: u32, eo: i64, el: i64) {
-    if !ctx.ok || ctx.in_spec || vsmt_in_spec_fn(ctx) || tid == NO_ID || tid >= g_ast_types.len { return; }
-    let t = g_ast_types[tid as i64];
+    let utid = vn_unwrap_ref(tid);
+    if !ctx.ok || ctx.in_spec || vsmt_in_spec_fn(ctx) || utid == NO_ID || utid >= g_ast_types.len { return; }
+    let t = g_ast_types[utid as i64];
     if t.kind != TY_INT { return; }
     let lo = vsmt_int_lo_str(t.storage);
     let hi = vsmt_int_hi_str(t.storage);
@@ -333,9 +335,74 @@ fn vsmt_slice_elem_ty(ctx: const VsmtCtx&, spi: i64) -> u32 {
     return NO_ID;
 }
 
-fn vsmt_mk_fresh_ty(ctx: VsmtCtx&, tid: u32) -> bool, i64, i64 {
-    if tid == NO_ID || tid >= g_ast_types.len { return false, 0, 0; }
-    let tk = g_ast_types[tid as i64].kind;
+recursive fn vsmt_mk_fresh_ty(ctx: VsmtCtx&, tid: u32) -> bool, i64, i64 {
+    let utid = vn_unwrap_ref(tid);
+    if utid == NO_ID || utid >= g_ast_types.len { return false, 0, 0; }
+    let tk = g_ast_types[utid as i64].kind;
+    let ok_st, st_id = vn_is_scalar_struct(utid);
+    if ok_st {
+        let st = g_ast_structs[st_id as i64];
+        let f_off = ctx.sval_foff.len as u32;
+        var f_len: u32 = 0;
+        var fi:    u32 = 0;
+        while fi < st.fields_len {
+            let fl = g_ast_fields[(st.fields_off + fi) as i64];
+            if !fl.is_pad {
+                let ok_f, fo, flen = vsmt_mk_fresh_ty(ctx, fl.type_id);
+                if !ok_f { return false, 0, 0; }
+                ctx.sval_foff.push(fo);
+                ctx.sval_flen.push(flen);
+                f_len += 1;
+            }
+            fi += 1;
+        }
+        let so, sl = vsmt_mk_struct_val(ctx, st_id, f_off, f_len);
+        return true, so, sl;
+    }
+    let ok_adt, adt_en = vn_is_scalar_adt_enum(utid);
+    if ok_adt {
+        let en = g_ast_enums[adt_en as i64];
+        let id_t = ctx.next_lv;
+        ctx.next_lv += 1;
+        let toff = ctx.tmp_buf.len;
+        ctx.tmp_buf.append("lv_");
+        sh_append_i64(ctx.tmp_buf, id_t);
+        let tlen = ctx.tmp_buf.len - toff;
+        ctx.decls_buf.append("(declare-const lv_");
+        sh_append_i64(ctx.decls_buf, id_t);
+        ctx.decls_buf.append(" Int)\n(assert (and (<= 0 lv_");
+        sh_append_i64(ctx.decls_buf, id_t);
+        ctx.decls_buf.append(") (<= lv_");
+        sh_append_i64(ctx.decls_buf, id_t);
+        ctx.decls_buf.push(' ');
+        sh_append_i64(ctx.decls_buf, (en.vars_len as i64) - 1);
+        ctx.decls_buf.append(")))\n");
+        let f_off = ctx.sval_foff.len as u32;
+        ctx.sval_foff.push(toff);
+        ctx.sval_flen.push(tlen);
+        var f_len: u32 = 1;
+        var vi:    u32 = 0;
+        while vi < en.vars_len {
+            let vd = g_ast_variants[(en.vars_off + vi) as i64];
+            if vd.has_payload {
+                var fi: u32 = 0;
+                while fi < vd.fields_len {
+                    let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                    if !fl.is_pad {
+                        let ok_f, fo, flen = vsmt_mk_fresh_ty(ctx, fl.type_id);
+                        if !ok_f { return false, 0, 0; }
+                        ctx.sval_foff.push(fo);
+                        ctx.sval_flen.push(flen);
+                        f_len += 1;
+                    }
+                    fi += 1;
+                }
+            }
+            vi += 1;
+        }
+        let so, sl = vsmt_mk_struct_val(ctx, VN_ADT_TAG_BASE | adt_en, f_off, f_len);
+        return true, so, sl;
+    }
     let id = ctx.next_lv;
     ctx.next_lv += 1;
     let off = ctx.tmp_buf.len;
@@ -343,8 +410,8 @@ fn vsmt_mk_fresh_ty(ctx: VsmtCtx&, tid: u32) -> bool, i64, i64 {
     sh_append_i64(ctx.tmp_buf, id);
     let len = ctx.tmp_buf.len - off;
     if tk == TY_INT {
-        let lo = vsmt_int_lo_str(g_ast_types[tid as i64].storage);
-        let hi = vsmt_int_hi_str(g_ast_types[tid as i64].storage);
+        let lo = vsmt_int_lo_str(g_ast_types[utid as i64].storage);
+        let hi = vsmt_int_hi_str(g_ast_types[utid as i64].storage);
         if lo.len == 0 || hi.len == 0 { return false, 0, 0; }
         ctx.decls_buf.append("(declare-const lv_");
         sh_append_i64(ctx.decls_buf, id);
@@ -365,7 +432,7 @@ fn vsmt_mk_fresh_ty(ctx: VsmtCtx&, tid: u32) -> bool, i64, i64 {
         ctx.decls_buf.append(" Bool)\n");
         return true, off, len;
     }
-    let ok_en, en_id = vn_is_fieldless_enum(tid);
+    let ok_en, en_id = vn_is_fieldless_enum(utid);
     if ok_en {
         let en = g_ast_enums[en_id as i64];
         ctx.decls_buf.append("(declare-const lv_");
@@ -506,12 +573,134 @@ fn vsmt_struct_get_field(ctx: const VsmtCtx&, so: i64, fname: AstSpan) -> bool, 
     let idx = (-so) - 1;
     if idx < 0 || idx >= ctx.svals.len { return false, 0, 0; }
     let sv = ctx.svals[idx];
+    if (sv.st_id & VN_VAR_TAG_BASE) != 0 {
+        let en_id = (sv.st_id & 0x3FFFFFFF) >> 12;
+        let vi = sv.st_id & 0xFFF;
+        let fi = vn_adt_variant_field_idx(en_id, vi, fname);
+        if fi >= 0 && (fi as u32) < sv.f_len {
+            let pos = (sv.f_off + (fi as u32)) as i64;
+            return true, ctx.sval_foff[pos], ctx.sval_flen[pos];
+        }
+        return false, 0, 0;
+    }
     let fi = vn_struct_field_idx(sv.st_id, fname);
     if fi >= 0 && (fi as u32) < sv.f_len {
         let pos = (sv.f_off + (fi as u32)) as i64;
         return true, ctx.sval_foff[pos], ctx.sval_flen[pos];
     }
     return false, 0, 0;
+}
+
+fn vsmt_mk_adt_unit(ctx: VsmtCtx&, en_id: u32, ev_idx: i64) -> i64, i64 {
+    let en = g_ast_enums[en_id as i64];
+    let f_off = ctx.sval_foff.len as u32;
+    let toff = ctx.tmp_buf.len;
+    sh_append_i64(ctx.tmp_buf, ev_idx);
+    ctx.sval_foff.push(toff);
+    ctx.sval_flen.push(ctx.tmp_buf.len - toff);
+    var f_len: u32 = 1;
+    var vi:    u32 = 0;
+    while vi < en.vars_len {
+        let vd = g_ast_variants[(en.vars_off + vi) as i64];
+        if vd.has_payload {
+            var fi: u32 = 0;
+            while fi < vd.fields_len {
+                let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                if !fl.is_pad {
+                    let zoff = ctx.tmp_buf.len;
+                    if g_ast_types[fl.type_id as i64].kind == TY_BOOL { ctx.tmp_buf.append("false"); }
+                    else { ctx.tmp_buf.push('0'); }
+                    ctx.sval_foff.push(zoff);
+                    ctx.sval_flen.push(ctx.tmp_buf.len - zoff);
+                    f_len += 1;
+                }
+                fi += 1;
+            }
+        }
+        vi += 1;
+    }
+    return vsmt_mk_struct_val(ctx, VN_ADT_TAG_BASE | en_id, f_off, f_len);
+}
+
+fn vsmt_mk_struct_eq(ctx: VsmtCtx&, lo: i64, ro: i64, is_neq: bool) -> bool, i64, i64 {
+    if lo >= 0 || ro >= 0 { return false, 0, 0; }
+    let i1 = (-lo) - 1;
+    let i2 = (-ro) - 1;
+    if i1 < 0 || i1 >= ctx.svals.len || i2 < 0 || i2 >= ctx.svals.len { return false, 0, 0; }
+    let sv1 = ctx.svals[i1];
+    let sv2 = ctx.svals[i2];
+    if sv1.st_id != sv2.st_id || sv1.f_len != sv2.f_len { return false, 0, 0; }
+    var eq_o: i64 = 0; var eq_l: i64 = 0;
+    if (sv1.st_id & VN_ADT_TAG_BASE) != 0 {
+        let en_id = sv1.st_id & 0x7FFFFFFF;
+        let en = g_ast_enums[en_id as i64];
+        let t1o = ctx.sval_foff[sv1.f_off as i64]; let t1l = ctx.sval_flen[sv1.f_off as i64];
+        let t2o = ctx.sval_foff[sv2.f_off as i64]; let t2l = ctx.sval_flen[sv2.f_off as i64];
+        let off = ctx.tmp_buf.len;
+        ctx.tmp_buf.append("(and (= ");
+        vsmt_append_slice(ctx.tmp_buf, t1o, t1l);
+        ctx.tmp_buf.push(' ');
+        vsmt_append_slice(ctx.tmp_buf, t2o, t2l);
+        ctx.tmp_buf.push(')');
+        var slot: u32 = 1;
+        var vi:   u32 = 0;
+        while vi < en.vars_len {
+            let vd = g_ast_variants[(en.vars_off + vi) as i64];
+            if vd.has_payload {
+                var fi: u32 = 0;
+                while fi < vd.fields_len {
+                    let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                    if !fl.is_pad && slot < sv1.f_len {
+                        let o1 = ctx.sval_foff[(sv1.f_off + slot) as i64];
+                        let l1 = ctx.sval_flen[(sv1.f_off + slot) as i64];
+                        let o2 = ctx.sval_foff[(sv2.f_off + slot) as i64];
+                        let l2 = ctx.sval_flen[(sv2.f_off + slot) as i64];
+                        ctx.tmp_buf.append(" (=> (= ");
+                        vsmt_append_slice(ctx.tmp_buf, t1o, t1l);
+                        ctx.tmp_buf.push(' ');
+                        sh_append_i64(ctx.tmp_buf, vi);
+                        ctx.tmp_buf.append(") (= ");
+                        vsmt_append_slice(ctx.tmp_buf, o1, l1);
+                        ctx.tmp_buf.push(' ');
+                        vsmt_append_slice(ctx.tmp_buf, o2, l2);
+                        ctx.tmp_buf.append("))");
+                        slot += 1;
+                    }
+                    fi += 1;
+                }
+            }
+            vi += 1;
+        }
+        ctx.tmp_buf.push(')');
+        eq_o = off; eq_l = ctx.tmp_buf.len - off;
+    } else if sv1.f_len == 0 {
+        eq_o = ctx.tmp_buf.len; ctx.tmp_buf.append("true"); eq_l = 4;
+    } else {
+        let off = ctx.tmp_buf.len;
+        if sv1.f_len > 1 { ctx.tmp_buf.append("(and"); }
+        var fi: u32 = 0;
+        while fi < sv1.f_len {
+            let o1 = ctx.sval_foff[(sv1.f_off + fi) as i64]; let l1 = ctx.sval_flen[(sv1.f_off + fi) as i64];
+            let o2 = ctx.sval_foff[(sv2.f_off + fi) as i64]; let l2 = ctx.sval_flen[(sv2.f_off + fi) as i64];
+            if sv1.f_len > 1 { ctx.tmp_buf.push(' '); }
+            ctx.tmp_buf.append("(= ");
+            vsmt_append_slice(ctx.tmp_buf, o1, l1);
+            ctx.tmp_buf.push(' ');
+            vsmt_append_slice(ctx.tmp_buf, o2, l2);
+            ctx.tmp_buf.push(')');
+            fi += 1;
+        }
+        if sv1.f_len > 1 { ctx.tmp_buf.push(')'); }
+        eq_o = off; eq_l = ctx.tmp_buf.len - off;
+    }
+    if is_neq {
+        let no = ctx.tmp_buf.len;
+        ctx.tmp_buf.append("(not ");
+        vsmt_append_slice(ctx.tmp_buf, eq_o, eq_l);
+        ctx.tmp_buf.push(')');
+        return true, no, ctx.tmp_buf.len - no;
+    }
+    return true, eq_o, eq_l;
 }
 
 fn vsmt_mk_ite_val(ctx: VsmtCtx&, co: i64, cl: i64, to: i64, tl: i64, eo: i64, el: i64) -> i64, i64 {
@@ -577,6 +766,16 @@ fn vsmt_lookup_param_name(ctx: VsmtCtx&, name: const u8[:]) -> bool, i64, i64 {
                 let ov = ctx.param_ov[pi as i64];
                 if ov.vid == 0 { return true, ov.off, ov.len; }
                 return false, 0, 0;
+            }
+            if !ctx.in_old && ctx.sp_id != NO_ID && ctx.sp_id < g_tc_specs.len && pi < g_tc_specs[ctx.sp_id as i64].params_len {
+                let pv = g_tc_var_ids[(g_tc_specs[ctx.sp_id as i64].params_off + pi) as i64];
+                if pv != NO_ID && pv < g_tc_vars.len {
+                    let pt_raw = g_tc_vars[pv as i64].type_id;
+                    if pt_raw != NO_ID && pt_raw < g_ast_types.len && g_ast_types[pt_raw as i64].kind == TY_REF {
+                        let ok_b, bo, bl = vsmt_lookup_var(ctx, pv);
+                        if ok_b { return true, bo, bl; }
+                    }
+                }
             }
             if pi < ctx.param_svals.len && ctx.param_svals[pi as i64] >= 0 {
                 return true, -(ctx.param_svals[pi as i64] as i64 + 1), 0;
@@ -719,6 +918,14 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
         }
         let ok_q, qo, ql = vsmt_lookup_qbind(ctx, vid, ast_str(n.text));
         if ok_q { return true, qo, ql; }
+        var abi = ctx.arm_binds.len;
+        while abi > 0 {
+            abi -= 1;
+            let ab = ctx.arm_binds[abi];
+            if (vid != NO_ID && ab.vid == vid) || ast_span_eq(ab.name, n.text) {
+                return true, ab.qid, 0;
+            }
+        }
         if ctx.in_old {
             let ok_op, opo, opl = vsmt_lookup_param_name(ctx, ast_str(n.text));
             if ok_op { return true, opo, opl; }
@@ -745,6 +952,24 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
     if k == NK_DOT {
         let ok_ev, ev_i = vn_resolve_enum_dot(nid, n, ctx.active_enum_id);
         if ok_ev {
+            let ok_adt, adt_en = vn_is_scalar_adt_enum(vsmt_node_ty(nid));
+            if ok_adt {
+                let ao, al = vsmt_mk_adt_unit(ctx, adt_en, ev_i);
+                return true, ao, al;
+            }
+            if ctx.active_enum_id != NO_ID && ctx.active_enum_id < g_ast_enums.len {
+                let en_c = g_ast_enums[ctx.active_enum_id as i64];
+                var has_p = false;
+                var vi_c: u32 = 0;
+                while vi_c < en_c.vars_len {
+                    if g_ast_variants[(en_c.vars_off + vi_c) as i64].has_payload { has_p = true; break; }
+                    vi_c += 1;
+                }
+                if has_p {
+                    let ao, al = vsmt_mk_adt_unit(ctx, ctx.active_enum_id, ev_i);
+                    return true, ao, al;
+                }
+            }
             let off = ctx.tmp_buf.len;
             sh_append_i64(ctx.tmp_buf, ev_i);
             return true, off, ctx.tmp_buf.len - off;
@@ -769,6 +994,77 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
     }
     if k == NK_STRUCTLIT {
         let st_ty = vsmt_node_ty(nid);
+        let ok_adt, adt_en = vn_is_scalar_adt_enum(st_ty);
+        if ok_adt {
+            let sl = g_ast_slits[n.b as i64];
+            let en = g_ast_enums[adt_en as i64];
+            var vi: i32 = -1;
+            if st_ty != NO_ID && st_ty < g_ast_types.len && g_ast_types[st_ty as i64].kind == TY_VARIANT {
+                vi = g_ast_types[st_ty as i64].variant_idx as i32;
+            } else if sl.type_id != NO_ID && sl.type_id < g_ast_types.len && g_ast_types[sl.type_id as i64].kind == TY_VARIANT {
+                vi = g_ast_types[sl.type_id as i64].variant_idx as i32;
+            } else if sl.implicit_variant.len > 0 {
+                vi = vn_find_enum_variant(adt_en, sl.implicit_variant);
+            }
+            if vi < 0 || (vi as u32) >= en.vars_len {
+                vsmt_set_fail(ctx, "cannot resolve enum variant literal in SMT VC");
+                return false, 0, 0;
+            }
+            let f_off = ctx.sval_foff.len as u32;
+            let toff = ctx.tmp_buf.len;
+            sh_append_i64(ctx.tmp_buf, vi);
+            ctx.sval_foff.push(toff);
+            ctx.sval_flen.push(ctx.tmp_buf.len - toff);
+            var f_len: u32 = 1;
+            var vj:    u32 = 0;
+            while vj < en.vars_len {
+                let vd = g_ast_variants[(en.vars_off + vj) as i64];
+                if vd.has_payload {
+                    var fi: u32 = 0;
+                    while fi < vd.fields_len {
+                        let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                        if !fl.is_pad {
+                            var got = false;
+                            var vo: i64 = 0; var vl: i64 = 0;
+                            if vj == (vi as u32) {
+                                var ii: u32 = 0;
+                                while ii < sl.inits_len {
+                                    let ini = g_ast_inits[(sl.inits_off + ii) as i64];
+                                    if ast_span_eq(ini.name, fl.name) {
+                                        let ok_v, o_v, l_v = vsmt_expr(ctx, ini.val);
+                                        if !ok_v { return false, 0, 0; }
+                                        got = true; vo = o_v; vl = l_v;
+                                        break;
+                                    }
+                                    ii += 1;
+                                }
+                                if !got && fl.default_val != NO_ID {
+                                    let ok_dv, o_dv, l_dv = vsmt_expr(ctx, fl.default_val);
+                                    if !ok_dv { return false, 0, 0; }
+                                    got = true; vo = o_dv; vl = l_dv;
+                                }
+                            }
+                            if !got {
+                                vo = ctx.tmp_buf.len;
+                                if g_ast_types[fl.type_id as i64].kind == TY_BOOL { ctx.tmp_buf.append("false"); }
+                                else { ctx.tmp_buf.push('0'); }
+                                vl = ctx.tmp_buf.len - vo;
+                            }
+                            if vj == (vi as u32) && g_ast_types[fl.type_id as i64].kind == TY_INT {
+                                vsmt_add_range_ovf(ctx, fl.type_id, vo, vl);
+                            }
+                            ctx.sval_foff.push(vo);
+                            ctx.sval_flen.push(vl);
+                            f_len += 1;
+                        }
+                        fi += 1;
+                    }
+                }
+                vj += 1;
+            }
+            let s_o, s_l = vsmt_mk_struct_val(ctx, VN_ADT_TAG_BASE | adt_en, f_off, f_len);
+            return true, s_o, s_l;
+        }
         let ok_st, st_id = vn_is_scalar_struct(st_ty);
         if !ok_st {
             vsmt_set_fail(ctx, "SMT VC supports scalar-field struct literals");
@@ -982,9 +1278,9 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
             }
             // Modular Interprocedural Contract Composition (`requires` check + inductive `decreases` + `ensures` summary)
             if !ctx.in_spec && (cf.flags & FNF_EXTERN) == 0 && cf.contracts_len > 0 && cd.args_len == cf.params_len {
-                let is_self_rec = callee_fid == ctx.root_fn_id;
-                if is_self_rec && (cf.decreases == NO_ID || ctx.fn_dec_el == 0) {
-                    vsmt_set_fail(ctx, "recursive call requires an explicit decreases clause for sound inductive verification");
+                let is_rec_cycle = callee_fid == ctx.root_fn_id || vn_fn_can_reach(callee_fid, ctx.root_fn_id);
+                if is_rec_cycle && (cf.decreases == NO_ID || ctx.fn_dec_el == 0) {
+                    vsmt_set_fail(ctx, "recursive or mutually recursive call requires an explicit decreases clause on all functions in the cycle");
                     return false, 0, 0;
                 }
                 let csp = vsmt_find_primary_spec(callee_fid);
@@ -996,7 +1292,7 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 }
                 let ok_fr, fro, frl = vsmt_mk_fresh_ty(ctx, crt);
                 if !ok_fr {
-                    vsmt_set_fail(ctx, "modular call supports integer, bool, and fieldless-enum return types");
+                    vsmt_set_fail(ctx, "modular call supports integer, bool, enum, and scalar-struct return types");
                     return false, 0, 0;
                 }
                 let arg_mark = ctx.snap_stack.len;
@@ -1040,7 +1336,9 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 ctx.res_o = fro;
                 ctx.res_l = frl;
                 let c_is_en, c_en_id = vn_is_fieldless_enum(crt);
+                let c_is_adt, c_adt_en = vn_is_scalar_adt_enum(crt);
                 if c_is_en { ctx.active_enum_id = c_en_id; }
+                else if c_is_adt { ctx.active_enum_id = c_adt_en; }
 
                 var ci: u32 = 0;
                 while ci < cf.contracts_len && ctx.ok {
@@ -1054,7 +1352,7 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                     }
                     ci += 1;
                 }
-                if is_self_rec && ctx.ok {
+                if is_rec_cycle && ctx.ok {
                     ctx.in_spec = true;
                     let ok_dr, dro, drl = vsmt_expr(ctx, cf.decreases);
                     ctx.in_spec = false;
@@ -1071,6 +1369,23 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                         ctx.tmp_buf.append("))");
                         vsmt_add_loop_vc(ctx, ctx.path_o, ctx.path_l, t_off, ctx.tmp_buf.len - t_off);
                     }
+                }
+                // Inject returned scalar struct invariants as assumed post-call facts.
+                let c_is_st, c_st_id = vn_is_scalar_struct(crt);
+                if c_is_st && fro < 0 && g_ast_structs[c_st_id as i64].invs_len > 0 && ctx.ok {
+                    let cst = g_ast_structs[c_st_id as i64];
+                    let saved_siv = ctx.struct_inv_sval;
+                    ctx.struct_inv_sval = ((-fro) - 1) as i32;
+                    ctx.in_spec = true;
+                    var ici: u32 = 0;
+                    while ici < cst.invs_len && ctx.ok {
+                        let ok_iv, ivo, ivl = vsmt_expr(ctx, g_ast_contracts[(cst.invs_off + ici) as i64].expr);
+                        if !ok_iv { break; }
+                        vsmt_add_scope_fact(ctx, ivo, ivl);
+                        ici += 1;
+                    }
+                    ctx.in_spec = false;
+                    ctx.struct_inv_sval = saved_siv;
                 }
                 ci = 0;
                 while ci < cf.contracts_len && ctx.ok {
@@ -1276,6 +1591,12 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
             vsmt_add_scope_fact(ctx, ax_o, ctx.tmp_buf.len - ax_o);
             return true, fo, fl;
         }
+        if (op == TK_EQ || op == TK_NEQ) && lo < 0 && ro < 0 {
+            let ok_eq, eqo, eql = vsmt_mk_struct_eq(ctx, lo, ro, op == TK_NEQ);
+            if ok_eq { return true, eqo, eql; }
+            vsmt_set_fail(ctx, "unsupported composite equality in SMT VC");
+            return false, 0, 0;
+        }
         if op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ || op == TK_EQ {
             let off = ctx.tmp_buf.len;
             ctx.tmp_buf.push('(');
@@ -1339,6 +1660,20 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
         if !ok_s || n.c == 0 { return false, 0, 0; }
         let scr_ty = vsmt_node_ty(n.a);
         let scr_is_en, scr_en_id = vn_is_fieldless_enum(scr_ty);
+        var is_adt_scr, adt_en_id = vn_is_scalar_adt_enum(scr_ty);
+        if !is_adt_scr && so < 0 {
+            let s_st = ctx.svals[((-so) - 1) as i64].st_id;
+            if (s_st & VN_ADT_TAG_BASE) != 0 {
+                is_adt_scr = true;
+                adt_en_id = s_st & 0x7FFFFFFF;
+            }
+        }
+        var cmp_o = so; var cmp_l = sl;
+        if is_adt_scr && so < 0 {
+            let asv = ctx.svals[((-so) - 1) as i64];
+            cmp_o = ctx.sval_foff[asv.f_off as i64];
+            cmp_l = ctx.sval_flen[asv.f_off as i64];
+        }
         let sbase, scnt = vsmt_snap_binds(ctx);
         let old_po = ctx.path_o; let old_pl = ctx.path_l;
         let arm_mark = ctx.snap_stack.len; // pairs of (cond_bind, val_bind)
@@ -1347,8 +1682,10 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
         var wo: i64 = 0; var wl: i64 = 0;
         var ai: u32 = 0;
         while ai < n.c {
-            let arm = g_ast_arms[(n.b + ai) as i64];
-            var ac_o: i64 = 0; var ac_l: i64 = 0;
+            let aidx = (n.b + ai) as i64;
+            let arm = g_ast_arms[aidx];
+            var ac_o:   i64 = 0; var ac_l: i64 = 0;
+            var arm_vi: i32 = -1;
             if arm.is_wildcard {
                 has_wild = true;
             } else {
@@ -1357,12 +1694,22 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                     let pit = g_ast_patitems[(arm.items_off + pi) as i64];
                     var ok_lo = false;
                     var lo_o: i64 = 0; var lo_l: i64 = 0;
-                    if scr_is_en && pit.hi == NO_ID && pit.lo != NO_ID && g_ast_nodes[pit.lo as i64].kind == NK_IDENT {
-                        let ev_i = vn_find_enum_variant(scr_en_id, g_ast_nodes[pit.lo as i64].text);
+                    if (scr_is_en || is_adt_scr) && pit.hi == NO_ID && pit.lo != NO_ID && g_ast_nodes[pit.lo as i64].kind == NK_IDENT {
+                        let ev_i = vn_find_enum_variant(if is_adt_scr { adt_en_id } else { scr_en_id }, g_ast_nodes[pit.lo as i64].text);
                         if ev_i >= 0 {
+                            if arm_vi < 0 { arm_vi = ev_i; }
                             ok_lo = true;
                             lo_o = ctx.tmp_buf.len;
                             sh_append_i64(ctx.tmp_buf, ev_i);
+                            lo_l = ctx.tmp_buf.len - lo_o;
+                        }
+                    } else if (scr_is_en || is_adt_scr) && pit.hi == NO_ID && pit.lo != NO_ID && g_ast_nodes[pit.lo as i64].kind == NK_DOT {
+                        let ok_ed, evi_d = vn_resolve_enum_dot(pit.lo, g_ast_nodes[pit.lo as i64], if is_adt_scr { adt_en_id } else { scr_en_id });
+                        if ok_ed && evi_d >= 0 {
+                            if arm_vi < 0 { arm_vi = evi_d as i32; }
+                            ok_lo = true;
+                            lo_o = ctx.tmp_buf.len;
+                            sh_append_i64(ctx.tmp_buf, evi_d);
                             lo_l = ctx.tmp_buf.len - lo_o;
                         }
                     }
@@ -1386,16 +1733,16 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                         ctx.tmp_buf.append("(and (<= ");
                         vsmt_append_slice(ctx.tmp_buf, lo_o, lo_l);
                         ctx.tmp_buf.push(' ');
-                        vsmt_append_slice(ctx.tmp_buf, so, sl);
+                        vsmt_append_slice(ctx.tmp_buf, cmp_o, cmp_l);
                         ctx.tmp_buf.append(") (<= ");
-                        vsmt_append_slice(ctx.tmp_buf, so, sl);
+                        vsmt_append_slice(ctx.tmp_buf, cmp_o, cmp_l);
                         ctx.tmp_buf.push(' ');
                         vsmt_append_slice(ctx.tmp_buf, hi_o, hi_l);
                         ctx.tmp_buf.append("))");
                     } else {
                         ic_o = ctx.tmp_buf.len;
                         ctx.tmp_buf.append("(= ");
-                        vsmt_append_slice(ctx.tmp_buf, so, sl);
+                        vsmt_append_slice(ctx.tmp_buf, cmp_o, cmp_l);
                         ctx.tmp_buf.push(' ');
                         vsmt_append_slice(ctx.tmp_buf, lo_o, lo_l);
                         ctx.tmp_buf.push(')');
@@ -1416,11 +1763,22 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 }
             }
             vsmt_restore_binds(ctx, sbase, scnt, false);
+            let ab_mark = ctx.arm_binds.len;
+            if is_adt_scr && so < 0 && arm.binder.len > 0 && arm_vi >= 0 {
+                let bvid = if aidx < g_tc_arm_binder.len { g_tc_arm_binder[aidx] } else { NO_ID };
+                let asv = ctx.svals[((-so) - 1) as i64];
+                let voff, vcnt = vn_adt_variant_slot_off(adt_en_id, arm_vi as u32);
+                let packed = VN_VAR_TAG_BASE | (adt_en_id << 12) | ((arm_vi as u32) & 0xFFF);
+                let vvo, vvl = vsmt_mk_struct_val(ctx, packed, asv.f_off + voff, vcnt);
+                if bvid != NO_ID { vsmt_bind_var(ctx, bvid, vvo, vvl); }
+                ctx.arm_binds.push(VsmtQBind { vid: bvid, name: arm.binder, qid: vvo });
+            }
             ctx.path_o = old_po; ctx.path_l = old_pl;
             if pm_l > 0 { let _, _ = vsmt_push_path(ctx, pm_o, pm_l, false); }
             if ac_l > 0 { let _, _ = vsmt_push_path(ctx, ac_o, ac_l, false); }
             let ok_a, has_a, avo, avl = vsmt_stmt_or_expr(ctx, arm.body);
             ctx.path_o = old_po; ctx.path_l = old_pl;
+            if ctx.arm_binds.len > ab_mark { ctx.arm_binds.pop_n(ctx.arm_binds.len - ab_mark); }
             if !ok_a || !has_a {
                 vsmt_restore_binds(ctx, sbase, scnt, false);
                 ctx.snap_stack.pop_n(ctx.snap_stack.len - sbase);
@@ -1691,6 +2049,75 @@ fn vsmt_tr_assign_stmt(ctx: VsmtCtx&, sn: AstNode) -> bool {
         ctx.tmp_buf.push(')');
         vsmt_set_slice_arr(ctx, spi, soff, ctx.tmp_buf.len - soff);
         return true;
+    }
+    if lvn.kind == NK_DOT && lvn.a != NO_ID && g_ast_nodes[lvn.a as i64].kind == NK_IDENT {
+        let svid = if lvn.a < g_tc_nsym.len { g_tc_nsym[lvn.a as i64] } else { NO_ID };
+        var ok_s = false;
+        var cur_so: i64 = 0;
+        if svid != NO_ID {
+            let ok_l, lo_s, _ = vsmt_lookup_var(ctx, svid);
+            ok_s = ok_l; cur_so = lo_s;
+        }
+        if ok_s && cur_so < 0 {
+            let sidx = (-cur_so) - 1;
+            if sidx >= 0 && sidx < ctx.svals.len {
+                let sv = ctx.svals[sidx];
+                let fi = vn_struct_field_idx(sv.st_id, lvn.text);
+                if fi >= 0 && (fi as u32) < sv.f_len {
+                    let ok_r, ro, rl = vsmt_expr(ctx, sn.b);
+                    if !ok_r { return false; }
+                    let old_fo = ctx.sval_foff[(sv.f_off + (fi as u32)) as i64];
+                    let old_fl = ctx.sval_flen[(sv.f_off + (fi as u32)) as i64];
+                    var new_fo = ro; var new_fl = rl;
+                    if sn.op == TK_PLUSEQ || sn.op == TK_MINUSEQ || sn.op == TK_MULEQ {
+                        let off = ctx.tmp_buf.len;
+                        ctx.tmp_buf.push('(');
+                        if sn.op == TK_PLUSEQ { ctx.tmp_buf.push('+'); }
+                        else if sn.op == TK_MINUSEQ { ctx.tmp_buf.push('-'); }
+                        else { ctx.tmp_buf.push('*'); }
+                        ctx.tmp_buf.push(' ');
+                        vsmt_append_slice(ctx.tmp_buf, old_fo, old_fl);
+                        ctx.tmp_buf.push(' ');
+                        vsmt_append_slice(ctx.tmp_buf, ro, rl);
+                        ctx.tmp_buf.push(')');
+                        new_fo = off; new_fl = ctx.tmp_buf.len - off;
+                    } else if sn.op != TK_ASSIGN {
+                        vsmt_set_fail(ctx, "unsupported compound field assignment in SMT VC");
+                        return false;
+                    }
+                    if sv.st_id < g_ast_structs.len {
+                        let pst = g_ast_structs[sv.st_id as i64];
+                        var fpos: i32 = 0;
+                        var fii:  u32 = 0;
+                        while fii < pst.fields_len {
+                            let fl = g_ast_fields[(pst.fields_off + fii) as i64];
+                            if !fl.is_pad {
+                                if fpos == fi {
+                                    vsmt_add_range_ovf(ctx, fl.type_id, new_fo, new_fl);
+                                    break;
+                                }
+                                fpos += 1;
+                            }
+                            fii += 1;
+                        }
+                    }
+                    let f_off = ctx.sval_foff.len as u32;
+                    var j: u32 = 0;
+                    while j < sv.f_len {
+                        if j == (fi as u32) {
+                            ctx.sval_foff.push(new_fo); ctx.sval_flen.push(new_fl);
+                        } else {
+                            ctx.sval_foff.push(ctx.sval_foff[(sv.f_off + j) as i64]);
+                            ctx.sval_flen.push(ctx.sval_flen[(sv.f_off + j) as i64]);
+                        }
+                        j += 1;
+                    }
+                    let nso, nsl = vsmt_mk_struct_val(ctx, sv.st_id, f_off, sv.f_len);
+                    vsmt_bind_var(ctx, svid, nso, nsl);
+                    return true;
+                }
+            }
+        }
     }
     if lvn.kind != NK_IDENT || sn.a >= g_tc_nsym.len || g_tc_nsym[sn.a as i64] == NO_ID {
         vsmt_set_fail(ctx, "unsupported assignment target in SMT VC");
@@ -2807,25 +3234,30 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
         return VSMT_UNKNOWN;
     }
     let has_ret = sp.rets_len == 1;
-    var rt:        u32  = NO_ID;
-    var rtk:       u8   = 0;
-    var ret_st_id: u32  = NO_ID;
-    var is_st_ret: bool = false;
-    var ret_en_id: u32  = NO_ID;
-    var is_en_ret: bool = false;
+    var rt:         u32  = NO_ID;
+    var rtk:        u8   = 0;
+    var ret_st_id:  u32  = NO_ID;
+    var is_st_ret:  bool = false;
+    var ret_en_id:  u32  = NO_ID;
+    var is_en_ret:  bool = false;
+    var is_adt_ret: bool = false;
     if has_ret {
         rt = g_tc_type_ids[sp.rets_off as i64];
         rtk = g_ast_types[rt as i64].kind;
         let ok_rst, rst_id = vn_is_scalar_struct(rt);
         let ok_ren, ren_id = vn_is_fieldless_enum(rt);
+        let ok_radt, radt_en = vn_is_scalar_adt_enum(rt);
         if ok_rst {
             is_st_ret = true;
             ret_st_id = rst_id;
         } else if ok_ren {
             is_en_ret = true;
             ret_en_id = ren_id;
+        } else if ok_radt {
+            is_adt_ret = true;
+            ret_en_id = radt_en;
         } else if rtk != TY_INT && rtk != TY_BOOL {
-            detail_out.append("SMT VC currently supports integer, bool, fieldless-enum, and scalar-struct return types");
+            detail_out.append("SMT VC currently supports integer, bool, enum, and scalar-struct return types");
             return VSMT_UNKNOWN;
         }
     }
@@ -2845,10 +3277,12 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
     var pi: u32 = 0;
     while pi < sp.params_len {
         let pv = g_tc_var_ids[(sp.params_off + pi) as i64];
-        let pt = g_tc_vars[pv as i64].type_id;
+        let raw_pt = g_tc_vars[pv as i64].type_id;
+        let pt = vn_unwrap_ref(raw_pt);
         let ptk = g_ast_types[pt as i64].kind;
         let ok_pst, pst_id = vn_is_scalar_struct(pt);
         let ok_pen, pen_id = vn_is_fieldless_enum(pt);
+        let ok_padt, padt_en = vn_is_scalar_adt_enum(pt);
         if ptk == TY_INT {
             let lo = vsmt_int_lo_str(g_ast_types[pt as i64].storage);
             let hi = vsmt_int_hi_str(g_ast_types[pt as i64].storage);
@@ -2886,6 +3320,75 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
             sh_append_i64(smt, (pen.vars_len as i64) - 1);
             smt.append(")))\n");
             ctx.param_svals.push(-1);
+        } else if ok_padt {
+            has_struct_param = true;
+            let pen = g_ast_enums[padt_en as i64];
+            if ctx.active_enum_id == NO_ID { ctx.active_enum_id = padt_en; }
+            let f_off = ctx.sval_foff.len as u32;
+            let toff = ctx.tmp_buf.len;
+            ctx.tmp_buf.append("p_");
+            sh_append_i64(ctx.tmp_buf, pi);
+            ctx.tmp_buf.append("_f_0");
+            let tlen = ctx.tmp_buf.len - toff;
+            ctx.sval_foff.push(toff);
+            ctx.sval_flen.push(tlen);
+            smt.append("(declare-const ");
+            smt.append(ctx.tmp_buf[toff..(toff + tlen)]);
+            smt.append(" Int)\n(assert (and (<= 0 ");
+            smt.append(ctx.tmp_buf[toff..(toff + tlen)]);
+            smt.append(") (<= ");
+            smt.append(ctx.tmp_buf[toff..(toff + tlen)]);
+            smt.push(' ');
+            sh_append_i64(smt, (pen.vars_len as i64) - 1);
+            smt.append(")))\n");
+            var f_len: u32 = 1;
+            var vi:    u32 = 0;
+            while vi < pen.vars_len {
+                let vd = g_ast_variants[(pen.vars_off + vi) as i64];
+                if vd.has_payload {
+                    var fi: u32 = 0;
+                    while fi < vd.fields_len {
+                        let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                        if !fl.is_pad {
+                            let ft = g_ast_types[fl.type_id as i64];
+                            let noff = ctx.tmp_buf.len;
+                            ctx.tmp_buf.append("p_");
+                            sh_append_i64(ctx.tmp_buf, pi);
+                            ctx.tmp_buf.append("_f_");
+                            sh_append_i64(ctx.tmp_buf, f_len);
+                            let nlen = ctx.tmp_buf.len - noff;
+                            ctx.sval_foff.push(noff);
+                            ctx.sval_flen.push(nlen);
+                            if ft.kind == TY_INT {
+                                let lo = vsmt_int_lo_str(ft.storage);
+                                let hi = vsmt_int_hi_str(ft.storage);
+                                if lo.len == 0 || hi.len == 0 { detail_out.append("unsupported enum payload field storage"); return VSMT_UNKNOWN; }
+                                smt.append("(declare-const ");
+                                smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                                smt.append(" Int)\n(assert (and (<= ");
+                                smt.append(lo);
+                                smt.push(' ');
+                                smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                                smt.append(") (<= ");
+                                smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                                smt.push(' ');
+                                smt.append(hi);
+                                smt.append(")))\n");
+                            } else {
+                                smt.append("(declare-const ");
+                                smt.append(ctx.tmp_buf[noff..(noff + nlen)]);
+                                smt.append(" Bool)\n");
+                            }
+                            f_len += 1;
+                        }
+                        fi += 1;
+                    }
+                }
+                vi += 1;
+            }
+            let s_idx = ctx.svals.len as i32;
+            ctx.svals.push(VnStructVal { st_id: VN_ADT_TAG_BASE | padt_en, f_off: f_off, f_len: f_len });
+            ctx.param_svals.push(s_idx);
         } else if ok_pst {
             has_struct_param = true;
             let pst = g_ast_structs[pst_id as i64];
@@ -3009,7 +3512,7 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
         di += 1;
     }
 
-    // Pre-bind initial slice arrays so post-body mutations persist in `ctx.binds` for `ensures` translation!
+    // Pre-bind initial slice arrays and mutable `TY_REF` params so post-body mutations persist in `ctx.binds`!
     pi = 0;
     while pi < sp.params_len {
         let pv = g_tc_var_ids[(sp.params_off + pi) as i64];
@@ -3020,6 +3523,15 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
             sh_append_i64(ctx.tmp_buf, pi);
             ctx.tmp_buf.append("_arr");
             ctx.binds.push(VsmtBind { vid: VSMT_SYN_SLICE_BASE | pi, off: aoff, len: ctx.tmp_buf.len - aoff });
+        } else if pt != NO_ID && pt < g_ast_types.len && g_ast_types[pt as i64].kind == TY_REF {
+            if pi < ctx.param_svals.len && ctx.param_svals[pi as i64] >= 0 {
+                ctx.binds.push(VsmtBind { vid: pv, off: -(ctx.param_svals[pi as i64] as i64 + 1), len: 0 });
+            } else {
+                let poff = ctx.tmp_buf.len;
+                ctx.tmp_buf.append("p_");
+                sh_append_i64(ctx.tmp_buf, pi);
+                ctx.binds.push(VsmtBind { vid: pv, off: poff, len: ctx.tmp_buf.len - poff });
+            }
         }
         pi += 1;
     }
@@ -3077,7 +3589,46 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
         sa_i += 1;
     }
 
+    // Re-check struct invariants on post-body values of mutable `TY_REF` struct parameters.
+    var rpi: u32 = 0;
+    while rpi < sp.params_len {
+        let rpv = g_tc_var_ids[(sp.params_off + rpi) as i64];
+        let raw_rpt = g_tc_vars[rpv as i64].type_id;
+        if raw_rpt != NO_ID && raw_rpt < g_ast_types.len && g_ast_types[raw_rpt as i64].kind == TY_REF {
+            let rpt = vn_unwrap_ref(raw_rpt);
+            let ok_rst_p, rst_p_id = vn_is_scalar_struct(rpt);
+            if ok_rst_p && g_ast_structs[rst_p_id as i64].invs_len > 0 {
+                let ok_ps, post_so, _ = vsmt_lookup_var(ctx, rpv);
+                if ok_ps && post_so < 0 {
+                    let pst_p = g_ast_structs[rst_p_id as i64];
+                    let saved_siv_p = ctx.struct_inv_sval;
+                    let saved_sp_p = ctx.in_spec;
+                    ctx.struct_inv_sval = ((-post_so) - 1) as i32;
+                    ctx.in_spec = true;
+                    var ici_p: u32 = 0;
+                    while ici_p < pst_p.invs_len && ctx.ok {
+                        let ok_iv_p, ivo_p, ivl_p = vsmt_expr(ctx, g_ast_contracts[(pst_p.invs_off + ici_p) as i64].expr);
+                        if !ok_iv_p { break; }
+                        ctx.in_spec = false;
+                        vsmt_add_cond_ovf(ctx, ivo_p, ivl_p);
+                        ctx.in_spec = true;
+                        ici_p += 1;
+                    }
+                    ctx.in_spec = saved_sp_p;
+                    ctx.struct_inv_sval = saved_siv_p;
+                    if !ctx.ok {
+                        detail_out.append("cannot verify post-state struct invariant: ");
+                        detail_out.append(ctx.fail_why[..]);
+                        return VSMT_UNKNOWN;
+                    }
+                }
+            }
+        }
+        rpi += 1;
+    }
+
     // Translate target `ensures` clause into a parameterized postcondition predicate `k_post`.
+    let is_comp_ret = is_st_ret || is_adt_ret;
     var res_sv_idx: i64 = -1;
     if has_ret && is_st_ret {
         let rst = g_ast_structs[ret_st_id as i64];
@@ -3098,6 +3649,38 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
         }
         res_sv_idx = ctx.svals.len;
         ctx.svals.push(VnStructVal { st_id: ret_st_id, f_off: rf_off, f_len: rf_len });
+        ctx.res_o = -(res_sv_idx + 1);
+        ctx.res_l = 0;
+    } else if has_ret && is_adt_ret {
+        let ren = g_ast_enums[ret_en_id as i64];
+        let rf_off = ctx.sval_foff.len as u32;
+        let toff = ctx.tmp_buf.len;
+        ctx.tmp_buf.append("k_result_f_0");
+        ctx.sval_foff.push(toff);
+        ctx.sval_flen.push(ctx.tmp_buf.len - toff);
+        var rf_len: u32 = 1;
+        var vi:     u32 = 0;
+        while vi < ren.vars_len {
+            let vd = g_ast_variants[(ren.vars_off + vi) as i64];
+            if vd.has_payload {
+                var fi: u32 = 0;
+                while fi < vd.fields_len {
+                    let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                    if !fl.is_pad {
+                        let noff = ctx.tmp_buf.len;
+                        ctx.tmp_buf.append("k_result_f_");
+                        sh_append_i64(ctx.tmp_buf, rf_len);
+                        ctx.sval_foff.push(noff);
+                        ctx.sval_flen.push(ctx.tmp_buf.len - noff);
+                        rf_len += 1;
+                    }
+                    fi += 1;
+                }
+            }
+            vi += 1;
+        }
+        res_sv_idx = ctx.svals.len;
+        ctx.svals.push(VnStructVal { st_id: VN_ADT_TAG_BASE | ret_en_id, f_off: rf_off, f_len: rf_len });
         ctx.res_o = -(res_sv_idx + 1);
         ctx.res_l = 0;
     }
@@ -3133,6 +3716,29 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                 fpos += 1;
             }
             rfi += 1;
+        }
+        smt.append(") Bool ");
+    } else if has_ret && is_adt_ret {
+        let ren = g_ast_enums[ret_en_id as i64];
+        smt.append("(define-fun k_post ((k_result_f_0 Int)");
+        var fpos: u32 = 1;
+        var vi:   u32 = 0;
+        while vi < ren.vars_len {
+            let vd = g_ast_variants[(ren.vars_off + vi) as i64];
+            if vd.has_payload {
+                var fi: u32 = 0;
+                while fi < vd.fields_len {
+                    let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                    if !fl.is_pad {
+                        smt.append(" (k_result_f_");
+                        sh_append_i64(smt, fpos);
+                        smt.append(if g_ast_types[fl.type_id as i64].kind == TY_BOOL { " Bool)" } else { " Int)" });
+                        fpos += 1;
+                    }
+                    fi += 1;
+                }
+            }
+            vi += 1;
         }
         smt.append(") Bool ");
     } else if has_ret {
@@ -3207,6 +3813,68 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                 mfi += 1;
             }
             smt.append(")))\n(check-sat)\n(pop 1)\n");
+        } else if has_ret && is_adt_ret && bo < 0 {
+            if ctx.exit_buf.len > 0 { smt.append(ctx.exit_buf[..]); }
+            let ren = g_ast_enums[ret_en_id as i64];
+            let bsv = ctx.svals[((-bo) - 1) as i64];
+            smt.append("(declare-const k_mut_f_0 Int)\n(assert (and (<= 0 k_mut_f_0) (<= k_mut_f_0 ");
+            sh_append_i64(smt, (ren.vars_len as i64) - 1);
+            smt.append(")))\n");
+            var fpos: u32 = 1;
+            var vi:   u32 = 0;
+            while vi < ren.vars_len {
+                let vd = g_ast_variants[(ren.vars_off + vi) as i64];
+                if vd.has_payload {
+                    var fi: u32 = 0;
+                    while fi < vd.fields_len {
+                        let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                        if !fl.is_pad {
+                            let ft = g_ast_types[fl.type_id as i64];
+                            smt.append("(declare-const k_mut_f_");
+                            sh_append_i64(smt, fpos);
+                            smt.append(if ft.kind == TY_BOOL { " Bool)\n" } else { " Int)\n" });
+                            if ft.kind == TY_INT {
+                                let rlo = vsmt_int_lo_str(ft.storage);
+                                let rhi = vsmt_int_hi_str(ft.storage);
+                                if rlo.len > 0 && rhi.len > 0 {
+                                    smt.append("(assert (and (<= ");
+                                    smt.append(rlo);
+                                    smt.append(" k_mut_f_");
+                                    sh_append_i64(smt, fpos);
+                                    smt.append(") (<= k_mut_f_");
+                                    sh_append_i64(smt, fpos);
+                                    smt.push(' ');
+                                    smt.append(rhi);
+                                    smt.append(")))\n");
+                                }
+                            }
+                            fpos += 1;
+                        }
+                        fi += 1;
+                    }
+                }
+                vi += 1;
+            }
+            smt.append("(assert (or");
+            var mfi: u32 = 0;
+            while mfi < bsv.f_len {
+                let bfo = ctx.sval_foff[(bsv.f_off + mfi) as i64];
+                let bfl = ctx.sval_flen[(bsv.f_off + mfi) as i64];
+                smt.append(" (not (= k_mut_f_");
+                sh_append_i64(smt, mfi);
+                smt.push(' ');
+                smt.append(ctx.tmp_buf[bfo..(bfo + bfl)]);
+                smt.append("))");
+                mfi += 1;
+            }
+            smt.append("))\n(assert (not (k_post");
+            mfi = 0;
+            while mfi < bsv.f_len {
+                smt.append(" k_mut_f_");
+                sh_append_i64(smt, mfi);
+                mfi += 1;
+            }
+            smt.append(")))\n(check-sat)\n(pop 1)\n");
         } else if has_ret {
             if ctx.exit_buf.len > 0 { smt.append(ctx.exit_buf[..]); }
             smt.append("(declare-const k_mut ");
@@ -3231,7 +3899,7 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
             smt.append(ctx.tmp_buf[bo..(bo + bl)]);
             smt.append(")))\n(assert (not (k_post k_mut)))\n(check-sat)\n(pop 1)\n");
         } else {
-            // Void function mutant: replace all slice params with fresh unconstrained arrays!
+            // Void function mutant: replace all modified slice & mutable `TY_REF` params with fresh unconstrained values!
             var bi_m: i64 = 0;
             while bi_m < ctx.binds.len {
                 if (ctx.binds[bi_m].vid & 0xF0000000) == VSMT_SYN_SLICE_BASE {
@@ -3246,6 +3914,28 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                     sh_append_i64(ctx.tmp_buf, spi_m);
                     ctx.binds[bi_m].off = moff;
                     ctx.binds[bi_m].len = ctx.tmp_buf.len - moff;
+                } else {
+                    var mpi: u32 = 0;
+                    while mpi < sp.params_len {
+                        let mpv = g_tc_var_ids[(sp.params_off + mpi) as i64];
+                        if mpv == ctx.binds[bi_m].vid {
+                            let mraw = g_tc_vars[mpv as i64].type_id;
+                            if mraw != NO_ID && mraw < g_ast_types.len && g_ast_types[mraw as i64].kind == TY_REF {
+                                let dmark = ctx.decls_buf.len;
+                                let ok_mf, mfo, mfl = vsmt_mk_fresh_ty(ctx, mraw);
+                                if ok_mf {
+                                    if ctx.decls_buf.len > dmark {
+                                        smt.append(ctx.decls_buf[dmark..ctx.decls_buf.len]);
+                                        ctx.decls_buf.pop_n(ctx.decls_buf.len - dmark);
+                                    }
+                                    ctx.binds[bi_m].off = mfo;
+                                    ctx.binds[bi_m].len = mfl;
+                                }
+                            }
+                            break;
+                        }
+                        mpi += 1;
+                    }
                 }
                 bi_m += 1;
             }
@@ -3293,6 +3983,45 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
             rfi += 1;
         }
         kpost_call.push(')');
+    } else if has_ret && is_adt_ret && bo < 0 {
+        let ren = g_ast_enums[ret_en_id as i64];
+        let bsv = ctx.svals[((-bo) - 1) as i64];
+        kpost_call.append("(k_post k_result_f_0");
+        let tfo = ctx.sval_foff[bsv.f_off as i64];
+        let tfl = ctx.sval_flen[bsv.f_off as i64];
+        smt.append("(declare-const k_result_f_0 Int)\n(assert (= k_result_f_0 ");
+        smt.append(ctx.tmp_buf[tfo..(tfo + tfl)]);
+        smt.append("))\n");
+        var fpos: u32 = 1;
+        var vi:   u32 = 0;
+        while vi < ren.vars_len {
+            let vd = g_ast_variants[(ren.vars_off + vi) as i64];
+            if vd.has_payload {
+                var fi: u32 = 0;
+                while fi < vd.fields_len {
+                    let fl = g_ast_fields[(vd.fields_off + fi) as i64];
+                    if !fl.is_pad && fpos < bsv.f_len {
+                        let ft = g_ast_types[fl.type_id as i64];
+                        let bfo = ctx.sval_foff[(bsv.f_off + fpos) as i64];
+                        let bfl = ctx.sval_flen[(bsv.f_off + fpos) as i64];
+                        smt.append("(declare-const k_result_f_");
+                        sh_append_i64(smt, fpos);
+                        smt.append(if ft.kind == TY_BOOL { " Bool)\n" } else { " Int)\n" });
+                        smt.append("(assert (= k_result_f_");
+                        sh_append_i64(smt, fpos);
+                        smt.push(' ');
+                        smt.append(ctx.tmp_buf[bfo..(bfo + bfl)]);
+                        smt.append("))\n");
+                        kpost_call.append(" k_result_f_");
+                        sh_append_i64(kpost_call, fpos);
+                        fpos += 1;
+                    }
+                    fi += 1;
+                }
+            }
+            vi += 1;
+        }
+        kpost_call.push(')');
     } else if has_ret {
         smt.append("(declare-const k_result ");
         smt.append(if rtk == TY_BOOL { "Bool)\n" } else { "Int)\n" });
@@ -3319,19 +4048,9 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
     pi = 0;
     while pi < sp.params_len {
         let pv = g_tc_var_ids[(sp.params_off + pi) as i64];
-        let ptk = g_ast_types[g_tc_vars[pv as i64].type_id as i64].kind;
-        if ptk == TY_INT || ptk == TY_BOOL || ptk == TY_ENUM {
-            if gv_cnt > 0 { smt.push(' '); }
-            smt.append("p_");
-            sh_append_i64(smt, pi);
-            gv_cnt += 1;
-        } else if ptk == TY_SLICE {
-            if gv_cnt > 0 { smt.push(' '); }
-            smt.append("p_");
-            sh_append_i64(smt, pi);
-            smt.append("_len");
-            gv_cnt += 1;
-        } else if pi < ctx.param_svals.len && ctx.param_svals[pi as i64] >= 0 {
+        let u_pt = vn_unwrap_ref(g_tc_vars[pv as i64].type_id);
+        let ptk = g_ast_types[u_pt as i64].kind;
+        if pi < ctx.param_svals.len && ctx.param_svals[pi as i64] >= 0 {
             let psv = ctx.svals[ctx.param_svals[pi as i64] as i64];
             var pfi: u32 = 0;
             while pfi < psv.f_len {
@@ -3343,10 +4062,21 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                 gv_cnt += 1;
                 pfi += 1;
             }
+        } else if ptk == TY_INT || ptk == TY_BOOL || ptk == TY_ENUM {
+            if gv_cnt > 0 { smt.push(' '); }
+            smt.append("p_");
+            sh_append_i64(smt, pi);
+            gv_cnt += 1;
+        } else if ptk == TY_SLICE {
+            if gv_cnt > 0 { smt.push(' '); }
+            smt.append("p_");
+            sh_append_i64(smt, pi);
+            smt.append("_len");
+            gv_cnt += 1;
         }
         pi += 1;
     }
-    if has_ret && !is_st_ret {
+    if has_ret && !is_comp_ret {
         if gv_cnt > 0 { smt.push(' '); }
         smt.append("k_result");
     } else if gv_cnt == 0 {
@@ -4712,6 +5442,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     var cnt_comp_proved:  i64 = 0;
     var cnt_smt_verified: i64 = 0;
+    var cnt_bmc_checked:  i64 = 0;
     var cnt_cached:       i64 = 0;
     var cnt_cex:          i64 = 0;
     var cnt_vacuous:      i64 = 0;
@@ -4787,11 +5518,34 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                                                             if has_solver { solver_path[..] } else { "" },
                                                             opts, cdetail, cex_args, was_cached);
                     }
+                    if opts.bmc_mode && cstatus == VSMT_UNKNOWN {
+                        var bdet: u8[>..] = [];
+                        var bcex: u8[>..] = [];
+                        let bst = vn_verify_ensure_clause_ex(fid, primary_sp, ct, opts.no_mutant, opts.bmc_unwind, bdet, bcex);
+                        if bst == VSMT_SMT_VERIFIED {
+                            cstatus = VSMT_BOUNDED_CHECKED;
+                            cdetail.clear();
+                            cdetail.append("bounded-checked (builtin, unwind=");
+                            sh_append_i64(cdetail, opts.bmc_unwind);
+                            cdetail.append("): ");
+                            cdetail.append(bdet[..]);
+                        } else if bst == VSMT_COUNTEREXAMPLE || bst == VSMT_VACUOUS || bst == VSMT_WEAK_SPEC {
+                            cstatus = bst;
+                            cdetail.clear();
+                            cdetail.append(bdet[..]);
+                            cex_args.clear();
+                            cex_args.append(bcex[..]);
+                        } else if bdet.len > 0 {
+                            cdetail.clear();
+                            cdetail.append(bdet[..]);
+                        }
+                    }
                 } else {
                     cdetail.append("no specialization available for SMT translation");
                 }
                 let use_smt = bce_failed_here || !bce_proved_here ||
-                              cstatus == VSMT_SMT_VERIFIED || cstatus == VSMT_COUNTEREXAMPLE ||
+                              cstatus == VSMT_SMT_VERIFIED || cstatus == VSMT_BOUNDED_CHECKED ||
+                              cstatus == VSMT_COUNTEREXAMPLE ||
                               cstatus == VSMT_VACUOUS || cstatus == VSMT_WEAK_SPEC;
                 if use_smt {
                     var repro_p: u8[>..] = [];
@@ -4822,7 +5576,8 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                     if cstatus == VSMT_SMT_VERIFIED {
                         cnt_smt_verified += 1;
                         if was_cached { cnt_cached += 1; }
-                    } else if cstatus == VSMT_COUNTEREXAMPLE { cnt_cex += 1; }
+                    } else if cstatus == VSMT_BOUNDED_CHECKED { cnt_bmc_checked += 1; }
+                    else if cstatus == VSMT_COUNTEREXAMPLE { cnt_cex += 1; }
                     else if cstatus == VSMT_VACUOUS { cnt_vacuous += 1; }
                     else if cstatus == VSMT_WEAK_SPEC { cnt_weak += 1; }
                     else { cnt_unknown += 1; }
@@ -5008,8 +5763,10 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
     }
 
     var bmc_written = false;
-    var bmc_fns:    i64 = 0;
-    var bmc_status: u8  = 0; // 0=not run, 1=cbmc passed, 2=cbmc failed, 3=cbmc missing
+    var bmc_fns:    i64     = 0;
+    var bmc_status: u8      = 0; // 0=not run, 1=passed, 2=failed, 3=unknown
+    var bmc_engine: u8[>..] = [];
+    var bmc_detail: u8[>..] = [];
     if emit_bmc_path.len > 0 || opts.bmc_mode {
         var bmc_p:   u8[>..] = [];
         var bmc_tmp: u8[>..] = [];
@@ -5022,9 +5779,10 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             let ok_w, n_em = vsmt_emit_bmc_harness(sel_fns[..], opts.bmc_unwind, bmc_p[..]);
             bmc_written = ok_w;
             bmc_fns = n_em;
-            if opts.bmc_mode && ok_w {
+            if opts.bmc_mode {
                 var cbmc_path: u8[>..] = [];
-                if vsmt_find_solver("cbmc", cbmc_path) {
+                if !use_builtin && ok_w && vsmt_find_solver("cbmc", cbmc_path) {
+                    bmc_engine.append("cbmc");
                     var ustr: u8[>..] = [];
                     sh_append_i64(ustr, opts.bmc_unwind);
                     var argv_b: u8[>..] = [];
@@ -5036,10 +5794,16 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                     argv_b.append(bmc_p[..]); argv_b.push(0);
                     var b_out: u8[>..] = [];
                     let brc, bfl = fs_run_proc_capture(argv_b[..], opts.timeout_ms + 5000, 32768, b_out);
-                    if (bfl & 1) != 0 && (bfl & 2) == 0 && brc == 0 { bmc_status = 1; }
-                    else { bmc_status = 2; }
+                    if (bfl & 1) != 0 && (bfl & 2) == 0 && brc == 0 {
+                        bmc_status = 1;
+                        bmc_detail.append("cbmc verified");
+                    } else {
+                        bmc_status = 2;
+                        bmc_detail.append("cbmc check failed");
+                    }
                 } else {
-                    bmc_status = 3;
+                    bmc_engine.append("builtin-bmc");
+                    bmc_status = vn_verify_bmc_program(sel_fns[..], opts.bmc_unwind, bmc_detail);
                 }
             }
         }
@@ -5071,6 +5835,8 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         sh_append_i64(out, cnt_comp_proved);
         out.append(",\"smt_verified\":");
         sh_append_i64(out, cnt_smt_verified);
+        out.append(",\"bounded_checked\":");
+        sh_append_i64(out, cnt_bmc_checked);
         out.append(",\"cached_hits\":");
         sh_append_i64(out, cnt_cached);
         out.append(",\"counterexamples\":");
@@ -5101,8 +5867,10 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                 bce_json_append(out, emit_bmc_path);
             }
             if opts.bmc_mode {
+                out.append(",\"bmc_engine\":");
+                bce_json_append(out, bmc_engine[..]);
                 out.append(",\"bmc_tier\":");
-                bce_json_append(out, if bmc_status == 1 { "Bounded-Checked" } else if bmc_status == 3 { "Unknown (cbmc not installed)" } else { "Counterexample" });
+                bce_json_append(out, if bmc_status == 1 { "Bounded-Checked" } else if bmc_status == 3 { "Unknown" } else { "Counterexample" });
             }
         }
         out.append("},\"escape_hatches\":");
@@ -5155,19 +5923,35 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         if opts.bmc_mode {
             out.append("bmc: ");
             if bmc_status == 1 {
-                out.append("[Bounded-Checked (unwind=");
+                out.append("[Bounded-Checked (");
+                out.append(bmc_engine[..]);
+                out.append(", unwind=");
                 sh_append_i64(out, opts.bmc_unwind);
-                out.append(")] cbmc verified\n");
+                out.append(")] ");
+                out.append(bmc_detail[..]);
+                out.push('\n');
             } else if bmc_status == 3 {
-                out.append("[Unknown] cbmc not found on PATH (use --emit-bmc <file> to inspect C11 harness)\n");
+                out.append("[Unknown (");
+                out.append(bmc_engine[..]);
+                out.append(")] ");
+                out.append(bmc_detail[..]);
+                out.push('\n');
             } else {
-                out.append("[Counterexample] cbmc check failed\n");
+                out.append("[Counterexample (");
+                out.append(bmc_engine[..]);
+                out.append(")] ");
+                out.append(bmc_detail[..]);
+                out.push('\n');
             }
         }
         out.append("summary: compiler_proved=");
         sh_append_i64(out, cnt_comp_proved);
         out.append(" smt_verified=");
         sh_append_i64(out, cnt_smt_verified);
+        if cnt_bmc_checked > 0 {
+            out.append(" bounded_checked=");
+            sh_append_i64(out, cnt_bmc_checked);
+        }
         out.append(" cached=");
         sh_append_i64(out, cnt_cached);
         out.append(" counterexamples=");

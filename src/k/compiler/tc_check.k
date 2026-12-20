@@ -8666,7 +8666,7 @@ fn tc_mk_result_wrap(fn_id: u32, expr: u32, is_ret: bool, ret_node: AstNode) -> 
             names_len: 1,
             inits_off: ioff,
             inits_len: 1,
-            type_id:   NO_ID,
+            type_id:   if f.rets_len == 1 { g_ast_type_ids[f.rets_off as i64] } else { NO_ID },
         });
         g_tmp_nodes.push(ast_new_node(AstNode {
             kind:    NK_VARDECL,

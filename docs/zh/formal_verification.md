@@ -83,13 +83,13 @@ fn main() {
 
 ---
 
-## 4. 良基归纳递归（`recursive fn` + `decreases`）
+## 4. 良基直接递归与互递归归纳（`recursive fn` + `decreases`）
 
-自递归函数采用**良基强归纳法**验证：
+直接递归与互递归函数（`f <-> g`）均采用**良基强归纳法**验证：
 
-1. 任何自递归调用必须显式声明 `decreases` 度量（缺失 `decreases` 直接 fail-closed 拒绝，防止 `f(x) = f(x)` 发生循环自证）。
+1. 任何递归或互递归调用环路中的所有函数都必须显式声明 `decreases` 度量（通过调用图环检测 fail-closed 拦截，彻底杜绝 `f(x) = g(x) = f(x)` 发生循环自证）。
 2. 函数入口必须证明 `decreases(params) >= 0`。
-3. 在每个递归调用点，证明器先验证 `requires(args)` 与严格递减 `0 <= decreases(args) < decreases(params)`，**之后**才允许假设递归调用满足归纳假设 `ensures(args, call_result)`。
+3. 在每个递归或互递归调用点，证明器先验证 `requires(args)` 与严格递减 `0 <= callee.decreases(args) < caller.decreases(params)`，**之后**才允许假设被调函数满足归纳假设 `ensures(args, call_result)`。
 
 ```klang
 recursive fn tri_sum(n: i64) -> i64
@@ -108,9 +108,11 @@ fn main() {
 
 ---
 
-## 5. `struct invariant`、无负载 `enum` 状态机与 `match`
+## 5. `struct invariant`、可变引用参数、带负载 `enum`（ADT）与 `match`
 
-标量字段结构体在作为参数读取时自动注入 `struct invariant` 前提，并在字面量构造时强制校验不变量；无负载 `enum` 状态机与 `match` 分支支持逐路径精确证明：
+- **标量结构体与 `struct invariant`**：参数读取时自动注入不变量前提，字面量构造及可变引用结构体（`w: Window&`）退出时强制验证不变量，并支持模块化结构体返回调用。
+- **可变引用参数（`x: i64&`、`w: Window&`）**：精确区分入口前态 `old(x)` 与退出后态 `x`，逐字段校验整数溢出，并在 void 契约中植入变异体拦截永真水契约。
+- **无负载与带负载 `enum`（代数数据类型 ADT）**：支持单元变体、标量负载构造（`Opt.Some { val: x }`）、等值比较，以及在函数体、`requires` 与 `ensures` 中逐路径验证带负载绑定的 `match`（`Some s => s.val`）：
 
 ```klang
 struct Window {
@@ -202,10 +204,13 @@ k verify --check-freeze verify.lock app.k
 # 4. 自动生成并编译实跑具体反例复现文件
 k verify --emit-repro repro_dir --replay app.k
 
-# 5. 导出完整 C11 CBMC/ESBMC 校验桩（支持标量、结构体+不变量、切片与枚举）
+# 5. 零外部依赖内置纯 K 有界模型检测（无手工 invariant 循环也可自动展开，严格定级为 `Bounded-Checked`）
+k verify --bmc --unwind 16 --json app.k
+
+# 6. 导出完整 C11 CBMC/ESBMC 校验桩（支持标量、结构体+不变量、切片与枚举）
 k verify --emit-bmc harness.c --unwind 16 app.k
 
-# 6. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
+# 7. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
 k claims --json --fail-on-assumed-ffi app.k
 ```
 
@@ -215,7 +220,7 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归以及声明缓存协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **19 条 Z3 SMT2 声音性定理 + 12 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **20 条 Z3 SMT2 声音性定理 + 13 个植入变异体**（`verification/bce_and_restrict.smt2`）
 - **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，穷举 6,806,129 状态、`queue=0` 并捕获缓存键削弱变异体）
 - 完整声音性记录见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 

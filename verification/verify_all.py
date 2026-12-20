@@ -77,6 +77,8 @@ def run_z3() -> None:
         ("THEOREM_18_LOOP_EARLY_RETURN_SOUNDNESS", "unsat"),
         ("THEOREM_19_INDUCTIVE_RECURSION_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_RECURSION_DROP_DECREASES", "sat"),
+        ("THEOREM_20_MUTUAL_RECURSION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_MUTUAL_REC_DROP_DECREASES", "sat"),
     ]
     idx = 0
     for name, want in expected:

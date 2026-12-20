@@ -83,13 +83,13 @@ Run `k verify binary_search.k` to verify `found_ok` with zero external dependenc
 
 ---
 
-## 4. Sound Inductive `recursive fn` + `decreases`
+## 4. Sound Direct & Mutual Inductive `recursive fn` + `decreases`
 
-Self-recursive functions are verified by **well-founded strong induction**:
+Direct and mutually recursive functions (`f <-> g`) are verified by **well-founded strong induction**:
 
-1. Every self-recursive call **must** have an explicit `decreases` measure (omitting `decreases` fails closed so non-terminating `f(x) = f(x)` can never circularly self-prove arbitrary postconditions).
+1. Every recursive or mutually recursive call cycle **must** have an explicit `decreases` measure on every function in the cycle (omitting `decreases` fails closed via call-graph cycle detection so non-terminating `f(x) = g(x) = f(x)` can never circularly self-prove arbitrary postconditions).
 2. At function entry, the prover verifies `decreases(params) >= 0`.
-3. At each recursive call site, the prover verifies `requires(args)` **and** `0 <= decreases(args) < decreases(params)` **before** assuming the inductive hypothesis `ensures(args, call_result)`.
+3. At each recursive or mutually recursive call site, the prover verifies `requires(args)` **and** `0 <= callee.decreases(args) < caller.decreases(params)` **before** assuming the inductive hypothesis `ensures(args, call_result)`.
 
 ```klang
 recursive fn tri_sum(n: i64) -> i64
@@ -108,9 +108,11 @@ fn main() {
 
 ---
 
-## 5. `struct invariant`, Fieldless `enum` State Machines & `match`
+## 5. `struct invariant`, Mutable `TY_REF` Params, Payload `enum` ADTs & `match`
 
-Scalar-field structs automatically inject their `struct invariant` as preconditions on parameter reads and as proof obligations on construction. Fieldless `enum` state machines and `match` expressions are verified path-sensitively:
+- **Scalar-field `struct` & `struct invariant`**: Automatically inject `struct invariant` as preconditions on parameter reads, verify invariants on construction and on post-state of mutable `TY_REF` struct parameters (`w: Window&`), and support modular struct-returning calls.
+- **Mutable reference parameters (`x: i64&`, `w: Window&`)**: Track pre-state `old(x)` vs post-state `x`, check field integer overflow on writes, and run void planted-mutant havoc to reject tautologies.
+- **Fieldless & payload `enum` (ADTs)**: Support unit variants, scalar-payload variant literals (`Opt.Some { val: x }`), equality, and path-sensitive `match` expressions with payload binders (`Some s => s.val`) in bodies, `requires`, and `ensures`:
 
 ```klang
 struct Window {
@@ -202,10 +204,13 @@ k verify --check-freeze verify.lock app.k
 # 4. Generate & replay concrete counterexample reproducers
 k verify --emit-repro repro_dir --replay app.k
 
-# 5. Export real C11 CBMC/ESBMC harness (scalars, structs + invariants, slices, enums)
+# 5. Zero-dependency built-in pure-K Bounded Model Checking (even on loops without manual invariants; reported strictly as `Bounded-Checked`)
+k verify --bmc --unwind 16 --json app.k
+
+# 6. Export real C11 CBMC/ESBMC harness (scalars, structs + invariants, slices, enums)
 k verify --emit-bmc harness.c --unwind 16 app.k
 
-# 6. Audit compiler safety claims & fail on any unexpected FFI assumption
+# 7. Audit compiler safety claims & fail on any unexpected FFI assumption
 k claims --json --fail-on-assumed-ffi app.k
 ```
 
@@ -215,7 +220,7 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, and claims-cache protocol are meta-verified by `verification/verify_all.py`:
 
-- **19 Z3 SMT2 soundness theorems** + **12 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **20 Z3 SMT2 soundness theorems** + **13 planted mutants** (`verification/bce_and_restrict.smt2`)
 - **TLA+ / TLC model checking** of the claims/FFI/cache protocol (`verification/ClaimsCacheProtocol.tla`, 6,806,129 states, `queue=0`, planted cache-key mutant caught)
 - Full ledger of every soundness invariant and resolved finding: [Soundness Record](SOUNDNESS_RECORD.md)
 

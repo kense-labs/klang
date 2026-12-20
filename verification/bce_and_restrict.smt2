@@ -629,3 +629,77 @@
 (echo "MUTANT_CHECK_RECURSION_DROP_DECREASES (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 20 (V11 / S-016): Mutual Recursion Well-Founded Induction Soundness
+; ============================================================================
+; Two mutually recursive functions f <-> g with contracts (Pf, Qf, Mf) and
+; (Pg, Qg, Mg). If every mutual call f -> g proves Pg(argF(x)) and
+; 0 <= Mg(argF(x)) < Mf(x) before assuming Qg(argF(x), r), and every call
+; g -> f proves Pf(argG(y)) and 0 <= Mf(argG(y)) < Mg(y) before assuming
+; Qf(argG(y), r), then NO minimal-measure counterexample can exist.
+(push)
+(declare-fun Pf (Int) Bool)
+(declare-fun Pg (Int) Bool)
+(declare-fun Qf (Int Int) Bool)
+(declare-fun Qg (Int Int) Bool)
+(declare-fun Mf (Int) Int)
+(declare-fun Mg (Int) Int)
+(declare-fun RecF (Int) Bool)
+(declare-fun RecG (Int) Bool)
+(declare-fun argF (Int) Int)
+(declare-fun argG (Int) Int)
+(declare-fun baseF (Int) Int)
+(declare-fun baseG (Int) Int)
+(declare-fun combF (Int Int) Int)
+(declare-fun combG (Int Int) Int)
+(declare-fun evalF (Int) Int)
+(declare-fun evalG (Int) Int)
+; Base cases + step VCs verified modularly by K's prover for both f and g:
+(assert (forall ((x Int)) (=> (and (Pf x) (not (RecF x))) (and (= (evalF x) (baseF x)) (Qf x (baseF x))))))
+(assert (forall ((y Int)) (=> (and (Pg y) (not (RecG y))) (and (= (evalG y) (baseG y)) (Qg y (baseG y))))))
+(assert (forall ((x Int)) (=> (and (Pf x) (RecF x))
+    (and (Pg (argF x)) (<= 0 (Mg (argF x))) (< (Mg (argF x)) (Mf x))
+         (= (evalF x) (combF x (evalG (argF x))))))))
+(assert (forall ((y Int)) (=> (and (Pg y) (RecG y))
+    (and (Pf (argG y)) (<= 0 (Mf (argG y))) (< (Mf (argG y)) (Mg y))
+         (= (evalG y) (combG y (evalF (argG y))))))))
+(assert (forall ((x Int) (r Int)) (=> (and (Pf x) (RecF x) (Qg (argF x) r)) (Qf x (combF x r)))))
+(assert (forall ((y Int) (r Int)) (=> (and (Pg y) (RecG y) (Qf (argG y) r)) (Qg y (combG y r)))))
+; Suppose a minimal-measure counterexample exists for f at x0 with Mf(x0) = k_min:
+(declare-const x0 Int)
+(declare-const k_min Int)
+(assert (Pf x0))
+(assert (>= (Mf x0) 0))
+(assert (= k_min (Mf x0)))
+(assert (not (Qf x0 (evalF x0))))
+; Strong induction hypothesis: every y with Mg(y) < k_min satisfies Qg(y, evalG(y)):
+(assert (forall ((y Int)) (=> (and (Pg y) (<= 0 (Mg y)) (< (Mg y) k_min)) (Qg y (evalG y)))))
+(echo "THEOREM_20_MUTUAL_RECURSION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 13: Dropping `decreases` on mutual recursion (f(x) -> g(x) -> f(x))
+; allows a circularly self-proved false postcondition (`result == 42`) to pass!
+(push)
+(define-fun Pf ((x Int)) Bool true)
+(define-fun Pg ((y Int)) Bool true)
+(define-fun Qf ((x Int) (r Int)) Bool (= r 42))
+(define-fun Qg ((y Int) (r Int)) Bool (= r 42))
+(define-fun RecF ((x Int)) Bool true)
+(define-fun RecG ((y Int)) Bool true)
+(define-fun argF ((x Int)) Int x)
+(define-fun argG ((y Int)) Int y)
+(define-fun combF ((x Int) (r Int)) Int r)
+(define-fun combG ((y Int) (r Int)) Int r)
+(declare-const x0 Int)
+(declare-const f_x0 Int)
+(declare-const g_x0 Int)
+(assert (forall ((x Int) (r Int)) (=> (and (Pf x) (RecF x) (Qg (argF x) r)) (Qf x (combF x r)))))
+(assert (forall ((y Int) (r Int)) (=> (and (Pg y) (RecG y) (Qf (argG y) r)) (Qg y (combG y r)))))
+(assert (= f_x0 (combF x0 g_x0)))
+(assert (= g_x0 (combG x0 f_x0)))
+(assert (not (Qf x0 f_x0)))
+(echo "MUTANT_CHECK_MUTUAL_REC_DROP_DECREASES (expect sat):")
+(check-sat)
+(pop)

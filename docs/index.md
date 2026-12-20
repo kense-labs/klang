@@ -45,7 +45,7 @@ specification. The other documents cover the library, tools, and compiler.
   by pass: the typechecker's roots and provenance, the shrink rules, the
   optimizer, bounds-check elimination, code generation and the runtime.
 * [Testing](testing.md): the test suite, its fixtures and how to run it.
-* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-015`), and the 19 Z3 theorem + 12 mutant + TLA+ TLC verification suite.
+* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-016`), and the 20 Z3 theorem + 13 mutant + TLA+ TLC verification suite.
 
 ### Design notes
 

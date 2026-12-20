@@ -1528,6 +1528,321 @@ fn main() {
         assert r_exp_c.returncode == 0 and "requires" in exp_c_txt and "safe_div" in exp_c_txt, (r_exp_c.stderr, exp_c_txt[:600])
         print("  [E2E PASS] V10 ultimate closure (par for C pragma, nowrap fn + default nowrap, sound inductive recursion + decreases, enum state machines, struct+slice+enum C11 --emit-bmc, export fn ABI requires guard) verified")
 
+        # 15. V11 100% Native Formal Verification Self-Closure:
+        #     (a) S-016 Sound Mutual Recursion (`is_even` <-> `is_odd` with `decreases`, reject cycles without `decreases`)
+        #     (b) Mutable Reference Params (`x: i64&`, `w: Window&`) + `old(x)` + Post-State Struct Invariant Check
+        #     (c) Payload `enum` (ADT) construction, match payload binders, equality & contracts
+        #     (d) Modular Interprocedural Calls with Scalar `struct` & Payload `enum` Returns
+        #     (e) Zero-Dependency Built-in Pure-K Bounded Model Checker (`k verify --bmc --unwind 8`) on invariant-free loops
+        #     (f) LSP Code Lens badges (`total`, `nowrap`, `contracts`)
+        has_z3 = bool(shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists())
+        env_v11 = env_v6.copy()
+        if Path("/opt/homebrew/bin").exists():
+            env_v11["PATH"] = "/opt/homebrew/bin:" + env_v11.get("PATH", "")
+
+        # V11.1 Mutual Recursion Positive
+        v11_mut_pos = tdp / "v11_mut_pos.k"
+        v11_mut_pos.write_text(
+            "recursive fn is_even(n: i64) -> bool\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures ok: result == (n % 2 == 0)\n"
+            "    decreases n\n"
+            "{\n"
+            "    if n == 0 { return true; }\n"
+            "    return is_odd(n - 1);\n"
+            "}\n"
+            "recursive fn is_odd(n: i64) -> bool\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures ok: result == (n % 2 == 1)\n"
+            "    decreases n\n"
+            "{\n"
+            "    if n == 0 { return false; }\n"
+            "    return is_even(n - 1);\n"
+            "}\n"
+            "fn main() { print(is_even(10), \" \", is_odd(10)); }\n",
+            encoding="utf-8",
+        )
+        r_mpos_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+        j_mpos_bi = json.loads(r_mpos_bi.stdout)
+        assert r_mpos_bi.returncode == 0 and j_mpos_bi["ok"] is True and j_mpos_bi["summary"]["smt_verified"] == 2, j_mpos_bi
+        r_mpos_run = subprocess.run([str(exe), "run", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+        assert r_mpos_run.returncode == 0 and r_mpos_run.stdout.strip() == "true false", r_mpos_run
+        if has_z3:
+            r_mpos_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+            j_mpos_z3 = json.loads(r_mpos_z3.stdout)
+            assert r_mpos_z3.returncode == 0 and j_mpos_z3["ok"] is True and j_mpos_z3["summary"]["smt_verified"] == 2, j_mpos_z3
+
+        # V11.1 Negative 1 (S-016): Circular mutual recursion WITHOUT `decreases` MUST FAIL CLOSED!
+        v11_mut_nodec = tdp / "v11_mut_nodec.k"
+        v11_mut_nodec.write_text(
+            "recursive fn mut_a(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures bogus: result == 42\n"
+            "{ return mut_b(x); }\n"
+            "recursive fn mut_b(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures bogus: result == 42\n"
+            "{ return mut_a(x); }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_mnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_nodec)], capture_output=True, text=True, env=env_v11)
+        j_mnd_bi = json.loads(r_mnd_bi.stdout)
+        assert r_mnd_bi.returncode == 1 and j_mnd_bi["ok"] is False and j_mnd_bi["summary"]["smt_verified"] == 0, j_mnd_bi
+        if has_z3:
+            r_mnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_nodec)], capture_output=True, text=True, env=env_v11)
+            j_mnd_z3 = json.loads(r_mnd_z3.stdout)
+            assert r_mnd_z3.returncode == 1 and j_mnd_z3["ok"] is False and j_mnd_z3["summary"]["smt_verified"] == 0, j_mnd_z3
+
+        # V11.1 Negative 2: Mutual recursion with non-decreasing `decreases n` -> Counterexample!
+        v11_mut_baddec = tdp / "v11_mut_baddec.k"
+        v11_mut_baddec.write_text(
+            "recursive fn bad_a(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10\n"
+            "    ensures ok: result >= 0\n"
+            "    decreases n\n"
+            "{ if n == 0 { return 0; } return bad_b(n); }\n"
+            "recursive fn bad_b(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10\n"
+            "    ensures ok: result >= 0\n"
+            "    decreases n\n"
+            "{ if n == 0 { return 0; } return bad_a(n - 1); }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_mbd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_baddec)], capture_output=True, text=True, env=env_v11)
+        j_mbd_bi = json.loads(r_mbd_bi.stdout)
+        assert r_mbd_bi.returncode == 1 and j_mbd_bi["ok"] is False and j_mbd_bi["summary"]["counterexamples"] >= 1, j_mbd_bi
+        if has_z3:
+            r_mbd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_baddec)], capture_output=True, text=True, env=env_v11)
+            j_mbd_z3 = json.loads(r_mbd_z3.stdout)
+            assert r_mbd_z3.returncode == 1 and j_mbd_z3["ok"] is False and j_mbd_z3["summary"]["counterexamples"] >= 1, j_mbd_z3
+
+        # V11.2 Mutable Reference Params + `old(x)` + Post-State Struct Invariant Check
+        v11_ref_pos = tdp / "v11_ref_pos.k"
+        v11_ref_pos.write_text(
+            "struct Pair { lo: i64, hi: i64 }\n"
+            "struct Window {\n"
+            "    lo: i64 = 0,\n"
+            "    hi: i64 = 0,\n"
+            "    invariant ordered: 0 <= lo && lo <= hi && hi <= 10000,\n"
+            "}\n"
+            "fn bump_all(x: i64&, p: Pair&, w: Window&)\n"
+            "    requires x < 1000 && p.hi < 9000 && w.hi < 9000\n"
+            "    ensures inc_x: x == old(x) + 1\n"
+            "    ensures inc_p: p.hi == old(p.hi) + 1\n"
+            "    ensures inc_w: w.hi == old(w.hi) + 1\n"
+            "{\n"
+            "    x += 1;\n"
+            "    p.hi += 1;\n"
+            "    let lo0 = w.lo;\n"
+            "    let hi0 = w.hi;\n"
+            "    assert(0 <= lo0 && lo0 <= hi0 && hi0 < 9000);\n"
+            "    w = Window { lo: lo0, hi: hi0 + 1 };\n"
+            "}\n"
+            "fn main() {\n"
+            "    var x: i64 = 10;\n"
+            "    var p = Pair { lo: 1, hi: 3 };\n"
+            "    var w = Window { lo: 2, hi: 5 };\n"
+            "    bump_all(x, p, w);\n"
+            "    print(x, \" \", p.hi, \" \", w.hi);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_ref_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+        j_ref_bi = json.loads(r_ref_bi.stdout)
+        assert r_ref_bi.returncode == 0 and j_ref_bi["ok"] is True and j_ref_bi["summary"]["smt_verified"] == 3, j_ref_bi
+        r_ref_run = subprocess.run([str(exe), "run", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+        assert r_ref_run.returncode == 0 and r_ref_run.stdout.strip() == "11 4 6", r_ref_run
+        if has_z3:
+            r_ref_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+            j_ref_z3 = json.loads(r_ref_z3.stdout)
+            assert r_ref_z3.returncode == 0 and j_ref_z3["ok"] is True and j_ref_z3["summary"]["smt_verified"] == 3, j_ref_z3
+
+        # V11.2 Negative: Counterexample, Weak-Spec tautology on `i64&`, AND post-state struct invariant violation on `Window&`!
+        v11_ref_neg = tdp / "v11_ref_neg.k"
+        v11_ref_neg.write_text(
+            "struct Window {\n"
+            "    lo: i64,\n"
+            "    hi: i64,\n"
+            "    invariant ordered: lo <= hi,\n"
+            "}\n"
+            "fn bad_bump(x: i64&)\n"
+            "    requires x < 1000\n"
+            "    ensures inc: x == old(x) + 1\n"
+            "{ x += 2; }\n"
+            "fn weak_bump(x: i64&)\n"
+            "    requires x < 1000\n"
+            "    ensures taut: x == x\n"
+            "{ x += 1; }\n"
+            "fn break_inv(w: Window&)\n"
+            "    requires w.lo > -1000 && w.hi < 1000\n"
+            "    ensures changed: w.hi == w.lo - 1\n"
+            "{ w.hi = w.lo - 1; }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_rneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_neg)], capture_output=True, text=True, env=env_v11)
+        j_rneg_bi = json.loads(r_rneg_bi.stdout)
+        assert r_rneg_bi.returncode == 1 and j_rneg_bi["summary"]["counterexamples"] == 2 and j_rneg_bi["summary"]["weak_spec"] == 1, j_rneg_bi
+        if has_z3:
+            r_rneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_neg)], capture_output=True, text=True, env=env_v11)
+            j_rneg_z3 = json.loads(r_rneg_z3.stdout)
+            assert r_rneg_z3.returncode == 1 and j_rneg_z3["summary"]["counterexamples"] == 2 and j_rneg_z3["summary"]["weak_spec"] == 1, j_rneg_z3
+
+        # V11.3 Payload `enum` (ADT) + V11.4 Modular Struct & ADT Interprocedural Calls
+        v11_adt_pos = tdp / "v11_adt_pos.k"
+        v11_adt_pos.write_text(
+            "enum Opt { None, Some { val: i64 } }\n"
+            "struct Window {\n"
+            "    lo: i64 = 0,\n"
+            "    hi: i64 = 0,\n"
+            "    invariant ordered: 0 <= lo && lo <= hi && hi <= 10000,\n"
+            "}\n"
+            "fn mk_nonneg(x: i64) -> Opt\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures ok: match result { None => x < 0, Some s => s.val == x && s.val >= 0 }\n"
+            "{\n"
+            "    if x < 0 { return Opt.None; }\n"
+            "    return Opt.Some { val: x };\n"
+            "}\n"
+            "fn unwrap_or_zero(o: Opt) -> i64\n"
+            "    requires match o { None => true, Some s => s.val >= 0 && s.val <= 1000 }\n"
+            "    ensures nonneg: result >= 0\n"
+            "{\n"
+            "    return match o { None => 0, Some s => s.val };\n"
+            "}\n"
+            "fn clamp_via_opt(x: i64) -> i64\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures nonneg: result >= 0\n"
+            "{\n"
+            "    let o = mk_nonneg(x);\n"
+            "    return unwrap_or_zero(o);\n"
+            "}\n"
+            "fn shift_w(w: Window, d: i64) -> Window\n"
+            "    requires 0 <= d && d <= 100 && w.hi <= 9000\n"
+            "    ensures same_span: result.hi - result.lo == w.hi - w.lo\n"
+            "    ensures moved_hi: result.hi == w.hi + d\n"
+            "{\n"
+            "    return Window { lo: w.lo + d, hi: w.hi + d };\n"
+            "}\n"
+            "fn double_shift(w: Window) -> Window\n"
+            "    requires w.hi <= 8000\n"
+            "    ensures same_span: result.hi - result.lo == w.hi - w.lo\n"
+            "{\n"
+            "    let w1 = shift_w(w, 5);\n"
+            "    return shift_w(w1, 5);\n"
+            "}\n"
+            "fn main() {\n"
+            "    let w = double_shift(Window { lo: 1, hi: 4 });\n"
+            "    print(clamp_via_opt(-3), \" \", clamp_via_opt(7), \" \", w.hi - w.lo);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_adt_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+        j_adt_bi = json.loads(r_adt_bi.stdout)
+        assert r_adt_bi.returncode == 0 and j_adt_bi["ok"] is True and j_adt_bi["summary"]["smt_verified"] == 6, j_adt_bi
+        r_adt_run = subprocess.run([str(exe), "run", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+        assert r_adt_run.returncode == 0 and r_adt_run.stdout.strip() == "0 7 3", r_adt_run
+        if has_z3:
+            r_adt_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+            j_adt_z3 = json.loads(r_adt_z3.stdout)
+            assert r_adt_z3.returncode == 0 and j_adt_z3["ok"] is True and j_adt_z3["summary"]["smt_verified"] == 6, j_adt_z3
+
+        # V11.3 Negative: buggy payload enum function -> Counterexample on BOTH!
+        v11_adt_neg = tdp / "v11_adt_neg.k"
+        v11_adt_neg.write_text(
+            "enum Opt { None, Some { val: i64 } }\n"
+            "fn bad_mk(x: i64) -> Opt\n"
+            "    requires -10 <= x && x <= 10\n"
+            "    ensures ok: match result { None => true, Some s => s.val >= 0 }\n"
+            "{ return Opt.Some { val: x }; }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_aneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_neg)], capture_output=True, text=True, env=env_v11)
+        j_aneg_bi = json.loads(r_aneg_bi.stdout)
+        assert r_aneg_bi.returncode == 1 and j_aneg_bi["summary"]["counterexamples"] == 1, j_aneg_bi
+        if has_z3:
+            r_aneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_neg)], capture_output=True, text=True, env=env_v11)
+            j_aneg_z3 = json.loads(r_aneg_z3.stdout)
+            assert r_aneg_z3.returncode == 1 and j_aneg_z3["summary"]["counterexamples"] == 1, j_aneg_z3
+
+        # V11.5 Zero-Dependency Built-in Pure-K Bounded Model Checker (`--bmc --unwind 8`) on invariant-free loops!
+        v11_bmc_pos = tdp / "v11_bmc_pos.k"
+        v11_bmc_pos.write_text(
+            "fn sum_no_inv(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 6\n"
+            "    ensures closed: 2 * result == n * (n + 1)\n"
+            "{\n"
+            "    var s: i64 = 0;\n"
+            "    for i in 1..(n + 1) {\n"
+            "        s += i;\n"
+            "    }\n"
+            "    return s;\n"
+            "}\n"
+            "fn main() { print(sum_no_inv(5)); }\n",
+            encoding="utf-8",
+        )
+        # Unbounded `k verify` MUST refuse loop without invariant (Unknown)
+        r_bmc_unb = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_bmc_pos)], capture_output=True, text=True, env=env_v11)
+        j_bmc_unb = json.loads(r_bmc_unb.stdout)
+        assert r_bmc_unb.returncode == 1 and j_bmc_unb["ok"] is False and j_bmc_unb["summary"]["unknown"] == 1, j_bmc_unb
+        # Built-in pure-K `--bmc --unwind 8` MUST pass with strictly separated `Bounded-Checked` tier!
+        r_bmc_ok = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_pos)], capture_output=True, text=True, env=env_v11)
+        j_bmc_ok = json.loads(r_bmc_ok.stdout)
+        assert (
+            r_bmc_ok.returncode == 0
+            and j_bmc_ok["ok"] is True
+            and j_bmc_ok["summary"]["bounded_checked"] == 1
+            and j_bmc_ok["summary"]["smt_verified"] == 0
+            and j_bmc_ok["summary"]["bmc_tier"] == "Bounded-Checked"
+            and j_bmc_ok["summary"]["bmc_engine"] == "builtin-bmc"
+        ), j_bmc_ok
+        # Negative BMC: buggy invariant-free loop MUST report Counterexample!
+        v11_bmc_neg = tdp / "v11_bmc_neg.k"
+        v11_bmc_neg.write_text(
+            "fn bad_sum_no_inv(n: i64) -> i64\n"
+            "    requires 1 <= n && n <= 6\n"
+            "    ensures closed: 2 * result == n * (n + 1)\n"
+            "{\n"
+            "    var s: i64 = 0;\n"
+            "    for i in 1..(n + 1) {\n"
+            "        s += i + 1;\n"
+            "    }\n"
+            "    return s;\n"
+            "}\n"
+            "fn main() { print(bad_sum_no_inv(3)); }\n",
+            encoding="utf-8",
+        )
+        r_bmc_neg = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_neg)], capture_output=True, text=True, env=env_v11)
+        j_bmc_neg = json.loads(r_bmc_neg.stdout)
+        assert r_bmc_neg.returncode == 1 and j_bmc_neg["ok"] is False and j_bmc_neg["summary"]["counterexamples"] == 1, j_bmc_neg
+
+        # V11.6 LSP Code Lens (`total`, `nowrap`, `contracts`)
+        v11_lsp_src = (
+            "total nowrap fn safe_inc(x: i64) -> i64\n"
+            "    requires x < 1000\n"
+            "    ensures ok: result == x + 1\n"
+            "{ return x + 1; }\n"
+            "fn main() { print(safe_inc(1)); }\n"
+        )
+        v11_uri = (tdp / "v11_lsp.k").as_uri()
+        v11_payload = b"".join([
+            lsp_frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            lsp_frame({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": v11_uri, "languageId": "k", "version": 1, "text": v11_lsp_src}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeLens", "params": {"textDocument": {"uri": v11_uri}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": None}),
+            lsp_frame({"jsonrpc": "2.0", "method": "exit", "params": None}),
+        ])
+        r_v11_lsp = run([str(exe), "lsp"], input_bytes=v11_payload)
+        assert r_v11_lsp.returncode == 0, r_v11_lsp.stderr.decode()
+        v11_msgs = parse_lsp_frames(r_v11_lsp.stdout)
+        v11_lens = [m for m in v11_msgs if m.get("id") == 2]
+        v11_titles = [item["command"]["title"] for item in v11_lens[0]["result"]]
+        assert any("claims: total · nowrap · 2 contracts" in t for t in v11_titles), f"Missing V11 total/nowrap codeLens: {v11_titles}"
+        print("  [E2E PASS] V11 100% self-closure (S-016 mutual recursion, TY_REF+old()+post-invariant, payload enum ADT, modular struct/ADT calls, zero-dep builtin --bmc, LSP total/nowrap codeLens) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

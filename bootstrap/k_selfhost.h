@@ -900,6 +900,8 @@ struct VnCtx_g {
     r_u32 cur_for_iarb_g;
     r_i64 cur_sa_mark_g;
     r_b cur_has_break_g;
+    r_i64 bmc_unwind_g;
+    r_u32 bmc_broke_g;
     k_rref fail_why_g;
     k_rref nodes_g;
     k_rref vars_g;
@@ -922,6 +924,7 @@ struct VnCtx_g {
     k_rref binds_g;
     k_rref snap_stack_g;
     k_rref qbinds_g;
+    k_rref arm_binds_g;
     k_rref pterms_g;
     k_rref p_tmp_g;
     k_rref cube_lits_g;
@@ -1046,6 +1049,7 @@ struct VsmtCtx_g {
     k_rref sval_flen_g;
     k_rref scope_assumps_g;
     k_rref qbinds_g;
+    k_rref arm_binds_g;
     k_rref mod_scratch_g;
     k_rref tmp_buf_g;
     k_rref ovf_buf_g;
@@ -3839,7 +3843,11 @@ struct LspCodeLens_g {
     uint8_t is_gen_g;
     uint8_t is_checkfree_g;
     uint8_t is_abortfree_g;
+    uint8_t is_total_g;
+    uint8_t is_nowrap_g;
+    uint8_t is_may_abort_g;
     uint8_t is_pure_g;
+    uint32_t contracts_len_g;
     uint32_t lines_off_g;
     uint32_t lines_len_g;
 };

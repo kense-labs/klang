@@ -1177,8 +1177,11 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
         let is_main = ast_span_eq_str(sf.qname, "main") || (sf.flags & FNF_ASYNC_MAIN) != 0;
         let is_af = (sf.flags & FNF_ABORTFREE) != 0 && (sf.flags & FNF_INHERIT_AF) == 0;
         let is_cf = (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0;
+        let is_tot = (sf.flags & FNF_TOTAL) != 0 && (sf.flags & FNF_INHERIT_TOT) == 0;
+        let is_nw = (sf.flags & FNF_NOWRAP) != 0;
+        let is_ma = (sf.flags & FNF_MAY_ABORT) != 0;
         let is_pure = (sf.flags & FNF_PURE) != 0;
-        if is_gen || is_main || is_af || is_cf || is_pure {
+        if is_gen || is_main || is_af || is_cf || is_tot || is_nw || is_ma || is_pure || sf.contracts_len > 0 {
             let loff = g_ls_cl_lines.len as u32;
             if is_gen {
                 var lines: LspStr[>..] = [];
@@ -1188,16 +1191,20 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
             }
             let llen = (g_ls_cl_lines.len as u32) - loff;
             g_ls_clenses.push(LspCodeLens {
-                start:        p.start,
-                len:          p.len,
-                qname:        lsp_str_add(ast_str(sf.qname)),
-                is_main:      is_main,
-                is_gen:       is_gen,
-                is_checkfree: is_cf,
-                is_abortfree: is_af,
-                is_pure:      is_pure,
-                lines_off:    loff,
-                lines_len:    llen,
+                start:         p.start,
+                len:           p.len,
+                qname:         lsp_str_add(ast_str(sf.qname)),
+                is_main:       is_main,
+                is_gen:        is_gen,
+                is_checkfree:  is_cf,
+                is_abortfree:  is_af,
+                is_total:      is_tot,
+                is_nowrap:     is_nw,
+                is_may_abort:  is_ma,
+                is_pure:       is_pure,
+                contracts_len: sf.contracts_len,
+                lines_off:     loff,
+                lines_len:     llen,
             });
         }
         di += 1;

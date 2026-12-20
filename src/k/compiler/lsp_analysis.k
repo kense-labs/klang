@@ -225,16 +225,20 @@ struct LspInlayHint {
 }
 
 struct LspCodeLens {
-    start:        u32    = 0,
-    len:          u32    = 0,
-    qname:        LspStr = LspStr {},
-    is_main:      bool   = false,
-    is_gen:       bool   = false,
-    is_checkfree: bool   = false,
-    is_abortfree: bool   = false,
-    is_pure:      bool   = false,
-    lines_off:    u32    = 0,
-    lines_len:    u32    = 0,
+    start:         u32    = 0,
+    len:           u32    = 0,
+    qname:         LspStr = LspStr {},
+    is_main:       bool   = false,
+    is_gen:        bool   = false,
+    is_checkfree:  bool   = false,
+    is_abortfree:  bool   = false,
+    is_total:      bool   = false,
+    is_nowrap:     bool   = false,
+    is_may_abort:  bool   = false,
+    is_pure:       bool   = false,
+    contracts_len: u32    = 0,
+    lines_off:     u32    = 0,
+    lines_len:     u32    = 0,
 }
 
 struct LspImportRec {
