@@ -373,6 +373,7 @@ root struct VnCtx {
     fn_id:           u32              = NO_ID,
     sp_id:           u32              = NO_ID,
     root_fn_id:      u32              = NO_ID,
+    root_sp_id:      u32              = NO_ID,
     fn_dec_entry:    u32              = NO_ID,
     active_enum_id:  u32              = NO_ID,
     in_spec:         bool             = false,
@@ -409,6 +410,9 @@ root struct VnCtx {
     param_spis:      i32[>..]         = [], // maps current fn param index -> root slice param index
     call_old_vns:    u32[>..]         = [], // pre-call param values for modular call `old(p)`
     call_old_arrs:   u32[>..]         = [], // pre-call slice arrays for modular call `old(xs[i])`
+    call_arg_nids:   u32[>..]         = [], // caller argument AST nodes for modular call `distinct(a, b)`
+    local_arr_vids:  u32[>..]         = [], // local fixed-size array VarIds
+    local_arr_spis:  i32[>..]         = [], // synthetic slice slot indices for local fixed-size arrays
     ovf_checks:      u32[>..]         = [],
     req_nodes:       u32[>..]         = [],
     loop_vcs:        VnLoopVc[>..]    = [],
@@ -484,7 +488,8 @@ fn vn_add_ovf(ctx: VnCtx&, cond_id: u32) {
 }
 
 fn vn_unwrap_ref(tid: u32) -> u32 {
-    if tid != NO_ID && tid < g_ast_types.len && g_ast_types[tid as i64].kind == TY_REF {
+    if tid != NO_ID && tid < g_ast_types.len && g_ast_types[tid as i64].kind == TY_REF &&
+       (g_ast_types[tid as i64].flags & TYF_OPTIONAL) == 0 {
         return g_ast_types[tid as i64].sub;
     }
     return tid;
@@ -581,6 +586,12 @@ recursive fn vn_mk_select(ctx: VnCtx&, arr_nid: u32, idx_nid: u32, est: i32) -> 
     if arr_nid == NO_ID { return NO_ID; }
     let an = ctx.nodes[arr_nid as i64];
     if an.kind == VN_STORE {
+        let ok_i, iv = vn_const_int(ctx, idx_nid);
+        let ok_w, wv = vn_const_int(ctx, an.b);
+        if ok_i && ok_w {
+            if i128_eq(iv, wv) { return an.c; }
+            return vn_mk_select(ctx, an.a, idx_nid, est);
+        }
         let eq_i = vn_mk_bin(ctx, VN_EQ, idx_nid, an.b);
         let rest = vn_mk_select(ctx, an.a, idx_nid, est);
         return vn_new(ctx, VnNode { kind: VN_ITE, a: eq_i, b: an.c, c: rest });
@@ -650,17 +661,28 @@ fn vn_lookup_param_name(ctx: VnCtx&, name: const u8[:]) -> u32 {
 
 fn vn_ident_slice_root(ctx: VnCtx&, nid: u32) -> i32 {
     if nid == NO_ID || nid >= g_ast_nodes.len { return -1; }
-    let n = g_ast_nodes[nid as i64];
+    var cur = nid;
+    let cn0 = g_ast_nodes[cur as i64];
+    if cn0.kind == NK_SLICEEXPR && cn0.b == NO_ID && cn0.c == NO_ID { cur = cn0.a; }
+    if cur == NO_ID || cur >= g_ast_nodes.len { return -1; }
+    let n = g_ast_nodes[cur as i64];
     if n.kind != NK_IDENT { return -1; }
-    if !ctx.in_spec && ctx.sp_id != NO_ID && nid < g_tc_nsym.len && g_tc_nsym[nid as i64] != NO_ID {
-        let vid = g_tc_nsym[nid as i64];
-        let sp = g_tc_specs[ctx.sp_id as i64];
-        var pi: u32 = 0;
-        while pi < sp.params_len && pi < ctx.param_spis.len {
-            if g_tc_var_ids[(sp.params_off + pi) as i64] == vid {
-                return ctx.param_spis[pi as i64];
+    if !ctx.in_spec && cur < g_tc_nsym.len && g_tc_nsym[cur as i64] != NO_ID {
+        let vid = g_tc_nsym[cur as i64];
+        var li = ctx.local_arr_vids.len;
+        while li > 0 {
+            li -= 1;
+            if ctx.local_arr_vids[li] == vid { return ctx.local_arr_spis[li]; }
+        }
+        if ctx.sp_id != NO_ID {
+            let sp = g_tc_specs[ctx.sp_id as i64];
+            var pi: u32 = 0;
+            while pi < sp.params_len && pi < ctx.param_spis.len {
+                if g_tc_var_ids[(sp.params_off + pi) as i64] == vid {
+                    return ctx.param_spis[pi as i64];
+                }
+                pi += 1;
             }
-            pi += 1;
         }
     }
     let f = g_ast_fns[ctx.fn_id as i64];
@@ -841,6 +863,201 @@ recursive fn vn_lookup_const_global_rec(vid: u32, name: AstSpan, depth: i32) -> 
 
 fn vn_lookup_const_global(vid: u32, name: AstSpan) -> bool, bool, I128 {
     return vn_lookup_const_global_rec(vid, name, 0);
+}
+
+// ============================================================================
+// V13 (S-019): Fail-Closed Mutable Parameter Aliasing & Call-Site `distinct`
+// ============================================================================
+
+fn vn_root_ident_var(nid: u32) -> u32 {
+    var cur = nid;
+    var depth: i32 = 0;
+    while cur != NO_ID && cur < g_ast_nodes.len && depth < 16 {
+        let n = g_ast_nodes[cur as i64];
+        if n.kind == NK_IDENT {
+            return if cur < g_tc_nsym.len { g_tc_nsym[cur as i64] } else { NO_ID };
+        }
+        if n.kind == NK_SLICEEXPR || n.kind == NK_UNARY || n.kind == NK_DOT || n.kind == NK_INDEX {
+            cur = n.a;
+            depth += 1;
+            continue;
+        }
+        break;
+    }
+    return NO_ID;
+}
+
+recursive fn vn_expr_has_distinct(nid: u32, na: const u8[:], nb: const u8[:]) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_BINARY && n.op == TK_ANDAND {
+        return vn_expr_has_distinct(n.a, na, nb) || vn_expr_has_distinct(n.b, na, nb);
+    }
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            let a0 = g_ast_node_ids[cd.args_off as i64];
+            let a1 = g_ast_node_ids[(cd.args_off + 1) as i64];
+            if g_ast_nodes[a0 as i64].kind == NK_IDENT && g_ast_nodes[a1 as i64].kind == NK_IDENT {
+                let s0 = ast_str(g_ast_nodes[a0 as i64].text);
+                let s1 = ast_str(g_ast_nodes[a1 as i64].text);
+                return (sh_bytes_eq(s0, na) && sh_bytes_eq(s1, nb)) || (sh_bytes_eq(s0, nb) && sh_bytes_eq(s1, na));
+            }
+        }
+    }
+    return false;
+}
+
+fn vn_fn_has_distinct(fn_id: u32, pi: u32, pj: u32) -> bool {
+    if fn_id == NO_ID || fn_id >= g_ast_fns.len || pi == pj { return false; }
+    let f = g_ast_fns[fn_id as i64];
+    if pi >= f.params_len || pj >= f.params_len { return false; }
+    let na = ast_str(g_ast_params[(f.params_off + pi) as i64].name);
+    let nb = ast_str(g_ast_params[(f.params_off + pj) as i64].name);
+    var ci: u32 = 0;
+    while ci < f.contracts_len {
+        let ct = g_ast_contracts[(f.contracts_off + ci) as i64];
+        if !ct.is_ensures && vn_expr_has_distinct(ct.expr, na, nb) { return true; }
+        ci += 1;
+    }
+    return false;
+}
+
+fn vn_is_aliasable_param(tid: u32) -> bool {
+    if tid == NO_ID || tid >= g_ast_types.len { return false; }
+    let t = g_ast_types[tid as i64];
+    if t.kind == TY_REF && (t.flags & TYF_OPTIONAL) == 0 { return true; }
+    let ok_a, _, _ = vn_is_array_like(tid);
+    return ok_a;
+}
+
+fn vn_leaf_val_ty(tid: u32) -> u32 {
+    let ok_a, et, _ = vn_is_array_like(tid);
+    if ok_a { return et; }
+    return vn_unwrap_ref(tid);
+}
+
+fn vn_val_ty_eq(t1: u32, t2: u32) -> bool {
+    if t1 == NO_ID || t2 == NO_ID || t1 >= g_ast_types.len || t2 >= g_ast_types.len { return false; }
+    if t1 == t2 { return true; }
+    let a = g_ast_types[t1 as i64];
+    let b = g_ast_types[t2 as i64];
+    if a.kind != b.kind { return false; }
+    if a.kind == TY_INT { return a.storage == b.storage; }
+    if a.kind == TY_BOOL { return true; }
+    if a.kind == TY_STRUCT || a.kind == TY_ENUM { return a.detail_id == b.detail_id; }
+    return false;
+}
+
+fn vn_struct_contains_ty(st_ty: u32, target: u32) -> bool {
+    let ok_st, st_id = vn_is_scalar_struct(st_ty);
+    if !ok_st { return false; }
+    let st = g_ast_structs[st_id as i64];
+    var fi: u32 = 0;
+    while fi < st.fields_len {
+        let fl = g_ast_fields[(st.fields_off + fi) as i64];
+        if !fl.is_pad && vn_val_ty_eq(fl.type_id, target) { return true; }
+        fi += 1;
+    }
+    return false;
+}
+
+fn vn_params_may_alias(t1: u32, t2: u32) -> bool {
+    if !vn_is_aliasable_param(t1) || !vn_is_aliasable_param(t2) { return false; }
+    let v1 = vn_leaf_val_ty(t1);
+    let v2 = vn_leaf_val_ty(t2);
+    if vn_val_ty_eq(v1, v2) { return true; }
+    if vn_struct_contains_ty(v1, v2) || vn_struct_contains_ty(v2, v1) { return true; }
+    return false;
+}
+
+// Fail closed if any mutated reference/slice/fixed-array parameter can alias another
+// reference/slice/fixed-array parameter without an explicit `requires distinct(a, b)`.
+fn vn_check_param_aliasing(fn_id: u32, sp_id: u32, mods: const u32[:],
+                           syn_slice_base: u32, fail_out: u8[>..]&) -> bool {
+    let f = g_ast_fns[fn_id as i64];
+    let sp = g_tc_specs[sp_id as i64];
+    var pi: u32 = 0;
+    while pi < sp.params_len && pi < f.params_len {
+        let pv = g_tc_var_ids[(sp.params_off + pi) as i64];
+        let pt = g_tc_vars[pv as i64].type_id;
+        var is_mutated = false;
+        var mi: i64 = 0;
+        while mi < mods.len {
+            if mods[mi] == pv || mods[mi] == (syn_slice_base | pi) { is_mutated = true; break; }
+            mi += 1;
+        }
+        if is_mutated && vn_is_aliasable_param(pt) {
+            var pj: u32 = 0;
+            while pj < sp.params_len && pj < f.params_len {
+                if pj != pi {
+                    let qv = g_tc_var_ids[(sp.params_off + pj) as i64];
+                    let qt = g_tc_vars[qv as i64].type_id;
+                    if vn_params_may_alias(pt, qt) && !vn_fn_has_distinct(fn_id, pi, pj) {
+                        fail_out.append("potential aliasing between mutated parameter '");
+                        fail_out.append(ast_str(g_ast_params[(f.params_off + pi) as i64].name));
+                        fail_out.append("' and parameter '");
+                        fail_out.append(ast_str(g_ast_params[(f.params_off + pj) as i64].name));
+                        fail_out.append("' (add 'requires distinct(");
+                        fail_out.append(ast_str(g_ast_params[(f.params_off + pi) as i64].name));
+                        fail_out.append(", ");
+                        fail_out.append(ast_str(g_ast_params[(f.params_off + pj) as i64].name));
+                        fail_out.append(")')");
+                        return false;
+                    }
+                }
+                pj += 1;
+            }
+        }
+        pi += 1;
+    }
+    return true;
+}
+
+// Verify callee `requires distinct(pa, pb)` against caller arguments `arg_nids`.
+fn vn_check_call_distinct(root_fn: u32, root_sp: u32, callee_fn: u32,
+                          arg_nids: const u32[:], pa_nid: u32, pb_nid: u32) -> bool {
+    if pa_nid == NO_ID || pb_nid == NO_ID || pa_nid >= g_ast_nodes.len || pb_nid >= g_ast_nodes.len { return false; }
+    if g_ast_nodes[pa_nid as i64].kind != NK_IDENT || g_ast_nodes[pb_nid as i64].kind != NK_IDENT { return false; }
+    let cf = g_ast_fns[callee_fn as i64];
+    let na = ast_str(g_ast_nodes[pa_nid as i64].text);
+    let nb = ast_str(g_ast_nodes[pb_nid as i64].text);
+    var ia: i64 = -1;
+    var ib: i64 = -1;
+    var pi: u32 = 0;
+    while pi < cf.params_len {
+        let pn = ast_str(g_ast_params[(cf.params_off + pi) as i64].name);
+        if sh_bytes_eq(pn, na) { ia = pi; }
+        if sh_bytes_eq(pn, nb) { ib = pi; }
+        pi += 1;
+    }
+    if ia < 0 || ib < 0 || ia >= arg_nids.len || ib >= arg_nids.len { return false; }
+    let ra = vn_root_ident_var(arg_nids[ia]);
+    let rb = vn_root_ident_var(arg_nids[ib]);
+    if ra == NO_ID || rb == NO_ID || ra == rb { return false; }
+    let fa = g_tc_vars[ra as i64].flags;
+    let fb = g_tc_vars[rb as i64].flags;
+    let ca = (fa & VF_ISPARAM) == 0 && !tc_is_ref_or_slice(g_tc_vars[ra as i64].type_id);
+    let cb = (fb & VF_ISPARAM) == 0 && !tc_is_ref_or_slice(g_tc_vars[rb as i64].type_id);
+    if ca && cb { return true; }
+    if (ca && (fb & VF_ISPARAM) != 0) || (cb && (fa & VF_ISPARAM) != 0) { return true; }
+    if (fa & VF_ISPARAM) != 0 && (fb & VF_ISPARAM) != 0 && root_sp != NO_ID && root_sp < g_tc_specs.len {
+        let rsp = g_tc_specs[root_sp as i64];
+        var cpa: i64 = -1;
+        var cpb: i64 = -1;
+        var rpi: u32 = 0;
+        while rpi < rsp.params_len {
+            let rpv = g_tc_var_ids[(rsp.params_off + rpi) as i64];
+            if rpv == ra { cpa = rpi; }
+            if rpv == rb { cpb = rpi; }
+            rpi += 1;
+        }
+        if cpa >= 0 && cpb >= 0 && cpa != cpb {
+            return vn_fn_has_distinct(root_fn, cpa as u32, cpb as u32);
+        }
+    }
+    return false;
 }
 
 fn vn_resolve_callee_fn(call_nid: u32) -> u32 {
@@ -1504,6 +1721,7 @@ recursive fn vn_tr_modular_call(ctx: VnCtx&, nid: u32, is_stmt: bool) -> bool, u
     let old_pvn_len = ctx.param_vns.len;
     let old_cov_len = ctx.call_old_vns.len;
     let old_coa_len = ctx.call_old_arrs.len;
+    let old_can_len = ctx.call_arg_nids.len;
     let b_base, b_cnt = vn_snap_binds(ctx);
     let pv_mark = ctx.snap_stack.len;
     var k0: i64 = 0;
@@ -1517,15 +1735,22 @@ recursive fn vn_tr_modular_call(ctx: VnCtx&, nid: u32, is_stmt: bool) -> bool, u
     let coa_mark = ctx.snap_stack.len;
     k0 = 0;
     while k0 < old_coa_len { ctx.snap_stack.push(VnAstBind { vid: 0, vn_id: ctx.call_old_arrs[k0] }); k0 += 1; }
+    let can_mark = ctx.snap_stack.len;
+    k0 = 0;
+    while k0 < old_can_len { ctx.snap_stack.push(VnAstBind { vid: 0, vn_id: ctx.call_arg_nids[k0] }); k0 += 1; }
 
     ctx.param_vns.clear();
     ctx.param_spis.clear();
     ctx.call_old_vns.clear();
     ctx.call_old_arrs.clear();
+    ctx.call_arg_nids.clear();
     k0 = 0;
     while k0 < ctx.param_arr0.len { ctx.call_old_arrs.push(NO_ID); k0 += 1; }
     var k1: i64 = 0;
     while k1 < total_args {
+        let an_c = if has_recv && k1 == 0 { g_ast_nodes[n.a as i64].a }
+                   else { g_ast_node_ids[(cd.args_off + (if has_recv { (k1 as u32) - 1 } else { k1 as u32 })) as i64] };
+        ctx.call_arg_nids.push(an_c);
         let e0 = ctx.snap_stack[amark + k1 * 2];
         if e0.vid == 1 {
             ctx.param_vns.push(NO_ID);
@@ -1670,6 +1895,9 @@ recursive fn vn_tr_modular_call(ctx: VnCtx&, nid: u32, is_stmt: bool) -> bool, u
     ctx.call_old_arrs.clear();
     k0 = 0;
     while k0 < old_coa_len { ctx.call_old_arrs.push(ctx.snap_stack[coa_mark + k0].vn_id); k0 += 1; }
+    ctx.call_arg_nids.clear();
+    k0 = 0;
+    while k0 < old_can_len { ctx.call_arg_nids.push(ctx.snap_stack[can_mark + k0].vn_id); k0 += 1; }
     let havoc_end = ctx.snap_stack.len;
     vn_restore_binds(ctx, b_base, b_cnt, false);
     var hi = havoc_mark;
@@ -1955,6 +2183,12 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
                 return r;
             }
             if sh_bytes_eq(cname, "distinct") && cd.args_len == 2 {
+                if ctx.call_arg_nids.len > 0 {
+                    let ok_d = vn_check_call_distinct(ctx.root_fn_id, ctx.root_sp_id, ctx.fn_id, ctx.call_arg_nids[..],
+                                                      g_ast_node_ids[cd.args_off as i64],
+                                                      g_ast_node_ids[(cd.args_off + 1) as i64]);
+                    return vn_mk_bool(ctx, ok_d);
+                }
                 return vn_mk_bool(ctx, true);
             }
             if sh_bytes_eq(cname, "len") && cd.args_len == 1 {
@@ -2075,6 +2309,17 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
         if s == NO_ID { return NO_ID; }
         let dt = vn_node_ty(nid);
         if dt != NO_ID && dt < g_ast_types.len && g_ast_types[dt as i64].kind == TY_INT {
+            if ctx.in_spec {
+                let st_ty = vn_unwrap_ref(vn_node_ty(n.a));
+                if st_ty != NO_ID && st_ty < g_ast_types.len && g_ast_types[st_ty as i64].kind == TY_INT {
+                    let ok_s, slo, shi = vn_storage_bounds(g_ast_types[st_ty as i64].storage);
+                    let ok_d, dlo, dhi = vn_storage_bounds(g_ast_types[dt as i64].storage);
+                    if !ok_s || !ok_d || i128_lt(slo, dlo) || i128_gt(shi, dhi) {
+                        vn_fail(ctx, "narrowing or sign-changing cast inside contract spec is unsupported");
+                        return NO_ID;
+                    }
+                }
+            }
             vn_add_range_ovf(ctx, dt, s);
             return s;
         }
@@ -2295,6 +2540,18 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
         }
         return acc;
     }
+    if k == NK_INLINEBLOCK {
+        let ok_b, has_b, bid = vn_tr_stmt_or_expr(ctx, n.c);
+        if ok_b && has_b { return bid; }
+        vn_fail(ctx, "unsupported inline block in native VC");
+        return NO_ID;
+    }
+    if k == NK_EARLYBLOCK {
+        let ok_b, has_b, bid = vn_tr_stmt_or_expr(ctx, n.a);
+        if ok_b && has_b { return bid; }
+        vn_fail(ctx, "unsupported early block in native VC");
+        return NO_ID;
+    }
     if k == NK_BLOCK {
         let ok_b, has_b, bid = vn_tr_block(ctx, nid, 0);
         if ok_b && has_b { return bid; }
@@ -2311,6 +2568,8 @@ recursive fn vn_tr_stmt_or_expr(ctx: VnCtx&, nid: u32) -> bool, bool, u32 {
     if vn_is_contract_call(nid) { return true, false, NO_ID; }
     let is_ap, ok_ap = vn_tr_assert_or_prove_stmt(ctx, nid);
     if is_ap { return ok_ap, false, NO_ID; }
+    if n.kind == NK_INLINEBLOCK { return vn_tr_stmt_or_expr(ctx, n.c); }
+    if n.kind == NK_EARLYBLOCK { return vn_tr_stmt_or_expr(ctx, n.a); }
     if n.kind == NK_BLOCK { return vn_tr_block(ctx, nid, 0); }
     if n.kind == NK_ASSIGN { return vn_tr_assign_stmt(ctx, n), false, NO_ID; }
     if n.kind == NK_INCDEC { return vn_tr_incdec_stmt(ctx, n), false, NO_ID; }
@@ -2386,6 +2645,7 @@ recursive fn vn_collect_mods(ctx: VnCtx&, nid: u32, base: i64) {
                 if svid != NO_ID && vn_lookup_var(ctx, svid) != NO_ID { vn_push_mod_uniq(ctx, svid, base); }
             }
         }
+        if n.b != NO_ID { vn_collect_mods(ctx, n.b, base); }
         return;
     }
     if k == NK_CALL {
@@ -2425,6 +2685,37 @@ recursive fn vn_collect_mods(ctx: VnCtx&, nid: u32, base: i64) {
         }
         return;
     }
+    if k == NK_RETURN {
+        var ri: u32 = 0;
+        while ri < n.b { vn_collect_mods(ctx, g_ast_node_ids[(n.a + ri) as i64], base); ri += 1; }
+        return;
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var vi: u32 = 0;
+        while vi < vd.inits_len { vn_collect_mods(ctx, g_ast_node_ids[(vd.inits_off + vi) as i64], base); vi += 1; }
+        return;
+    }
+    if k == NK_BINARY {
+        vn_collect_mods(ctx, n.a, base);
+        vn_collect_mods(ctx, n.b, base);
+        return;
+    }
+    if k == NK_UNARY || k == NK_ASCAST || k == NK_DOT {
+        vn_collect_mods(ctx, n.a, base);
+        return;
+    }
+    if k == NK_MATCHEXPR {
+        vn_collect_mods(ctx, n.a, base);
+        var mi: u32 = 0;
+        while mi < n.c {
+            vn_collect_mods(ctx, g_ast_arms[(n.b + mi) as i64].body, base);
+            mi += 1;
+        }
+        return;
+    }
+    if k == NK_INLINEBLOCK { vn_collect_mods(ctx, n.c, base); return; }
+    if k == NK_EARLYBLOCK { vn_collect_mods(ctx, n.a, base); return; }
     if k == NK_BLOCK {
         var i: u32 = 0;
         while i < n.b {
@@ -2520,6 +2811,10 @@ fn vn_tr_assign_stmt(ctx: VnCtx&, sn: AstNode) -> bool {
             let vk = if sn.op == TK_PLUSEQ { VN_ADD } else if sn.op == TK_MINUSEQ { VN_SUB } else { VN_MUL };
             val_nid = vn_mk_bin(ctx, vk, cur_v, rv);
             vn_add_range_ovf(ctx, ety, val_nid);
+        } else if sn.op == TK_DIVEQ || sn.op == TK_MODEQ {
+            let cur_v = vn_mk_select(ctx, cur_arr, idx, est);
+            vn_add_div_ovf(ctx, ety, cur_v, rv);
+            val_nid = vn_mk_bin(ctx, if sn.op == TK_DIVEQ { VN_DIV } else { VN_MOD }, cur_v, rv);
         } else {
             vn_fail(ctx, "unsupported compound slice assignment in native VC");
             return false;
@@ -2542,6 +2837,10 @@ fn vn_tr_assign_stmt(ctx: VnCtx&, sn: AstNode) -> bool {
                 if sn.op == TK_PLUSEQ || sn.op == TK_MINUSEQ || sn.op == TK_MULEQ {
                     let vk = if sn.op == TK_PLUSEQ { VN_ADD } else if sn.op == TK_MINUSEQ { VN_SUB } else { VN_MUL };
                     new_fv = vn_mk_bin(ctx, vk, old_fv, rv);
+                } else if sn.op == TK_DIVEQ || sn.op == TK_MODEQ {
+                    let mut_ft = vn_node_ty(sn.a);
+                    vn_add_div_ovf(ctx, mut_ft, old_fv, rv);
+                    new_fv = vn_mk_bin(ctx, if sn.op == TK_DIVEQ { VN_DIV } else { VN_MOD }, old_fv, rv);
                 } else if sn.op != TK_ASSIGN {
                     vn_fail(ctx, "unsupported compound field assignment in native VC");
                     return false;
@@ -2588,6 +2887,12 @@ fn vn_tr_assign_stmt(ctx: VnCtx&, sn: AstNode) -> bool {
         let vk = if sn.op == TK_PLUSEQ { VN_ADD } else if sn.op == TK_MINUSEQ { VN_SUB } else { VN_MUL };
         let nv = vn_mk_bin(ctx, vk, cv, rv);
         vn_add_range_ovf(ctx, g_tc_vars[vid as i64].type_id, nv);
+        vn_bind_var(ctx, vid, nv);
+    } else if sn.op == TK_DIVEQ || sn.op == TK_MODEQ {
+        let cv = vn_lookup_var(ctx, vid);
+        if cv == NO_ID { vn_fail(ctx, "untracked compound assignment var in native VC"); return false; }
+        vn_add_div_ovf(ctx, vn_unwrap_ref(g_tc_vars[vid as i64].type_id), cv, rv);
+        let nv = vn_mk_bin(ctx, if sn.op == TK_DIVEQ { VN_DIV } else { VN_MOD }, cv, rv);
         vn_bind_var(ctx, vid, nv);
     } else {
         vn_fail(ctx, "unsupported compound assignment in native VC");
@@ -3353,10 +3658,54 @@ recursive fn vn_tr_block(ctx: VnCtx&, blk_nid: u32, start_idx: u32) -> bool, boo
                 return false, false, NO_ID;
             }
             let vid = bce_vardecl_def_at(sid, 0);
+            let init_nid = g_ast_node_ids[vd.inits_off as i64];
+            let vty = if vid != NO_ID && vid < g_tc_vars.len { g_tc_vars[vid as i64].type_id } else { NO_ID };
+            let ok_la, la_et, la_sz = vn_is_array_like(vty);
+            if ok_la && la_sz > 0 && la_sz <= 16 && init_nid != NO_ID &&
+               g_ast_nodes[init_nid as i64].kind == NK_ARRAYLIT &&
+               (g_ast_nodes[init_nid as i64].flags & NF_FLAG1) == 0 {
+                let aln = g_ast_nodes[init_nid as i64];
+                let est = if g_ast_types[la_et as i64].kind == TY_BOOL { -2 }
+                          else { g_ast_types[la_et as i64].storage as i32 };
+                let lspi = ctx.param_arr0.len as i32;
+                let arr0 = vn_new(ctx, VnNode { kind: VN_ARR, a: lspi as u32, b: 0 });
+                ctx.param_slens.push(vn_mk_int(ctx, i128_from_i64(la_sz)));
+                ctx.param_arr0.push(arr0);
+                ctx.param_est.push(est);
+                ctx.param_ety.push(la_et);
+                var cur_a = arr0;
+                if (aln.flags & NF_FLAG0) != 0 {
+                    let ev = vn_tr_expr(ctx, aln.a);
+                    if ev == NO_ID { ctx.binds.pop_n(ctx.binds.len - saved_b); return false, false, NO_ID; }
+                    vn_add_range_ovf(ctx, la_et, ev);
+                    var ei: i64 = 0;
+                    while ei < la_sz {
+                        cur_a = vn_new(ctx, VnNode { kind: VN_STORE, a: cur_a, b: vn_mk_int(ctx, i128_from_i64(ei)), c: ev, aux: est });
+                        ei += 1;
+                    }
+                } else if aln.b == la_sz {
+                    var ei: i64 = 0;
+                    while ei < la_sz {
+                        let ev = vn_tr_expr(ctx, g_ast_node_ids[(aln.a + (ei as u32)) as i64]);
+                        if ev == NO_ID { ctx.binds.pop_n(ctx.binds.len - saved_b); return false, false, NO_ID; }
+                        vn_add_range_ovf(ctx, la_et, ev);
+                        cur_a = vn_new(ctx, VnNode { kind: VN_STORE, a: cur_a, b: vn_mk_int(ctx, i128_from_i64(ei)), c: ev, aux: est });
+                        ei += 1;
+                    }
+                } else {
+                    vn_fail(ctx, "local fixed array literal length mismatch in native VC");
+                    ctx.binds.pop_n(ctx.binds.len - saved_b);
+                    return false, false, NO_ID;
+                }
+                vn_bind_var(ctx, VN_SYN_SLICE_BASE | (lspi as u32), cur_a);
+                ctx.local_arr_vids.push(vid);
+                ctx.local_arr_spis.push(lspi);
+                i += 1; continue;
+            }
             let is_g = (sn.flags & NF_FLAG6) != 0;
             let saved_sp = ctx.in_spec;
             if is_g { ctx.in_spec = true; }
-            let iv = vn_tr_expr(ctx, g_ast_node_ids[vd.inits_off as i64]);
+            let iv = vn_tr_expr(ctx, init_nid);
             ctx.in_spec = saved_sp;
             if iv == NO_ID { ctx.binds.pop_n(ctx.binds.len - saved_b); return false, false, NO_ID; }
             vn_bind_var(ctx, vid, iv);
@@ -3858,6 +4207,14 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
         });
         if q_vid == NO_ID { return NO_ID; }
         return if kind == VN_DIV { q_vid } else { r_vid };
+    }
+    if kind == VN_DIV && !is_cb {
+        let ex_q = vn_find_intern_op(ctx, VN_DIV, a_nid, b_nid);
+        if ex_q != NO_ID { return ex_q; }
+        return vn_push_solver_var(ctx, VnVarInfo {
+            lo:       i64_lo, hi: i64_hi,
+            slice_pi: -1, op_kind: VN_DIV, op_a: a_nid, op_b: b_nid,
+        });
     }
     if kind == VN_BITOR || kind == VN_XOR {
         let ex = vn_find_intern_op(ctx, kind, a_nid, b_nid);
@@ -4837,6 +5194,27 @@ fn vn_cube_add_arith_axioms(ctx: VnCtx&, nvars: i64) -> bool {
                     let _ = vn_fm_add_row(ctx, nvars, diff, false, false);
                     let _ = vn_fm_add_row(ctx, nvars, diff, true, false);
                 }
+            }
+        } else if info.op_kind == VN_DIV && info.slice_pi == -1 {
+            let pa = vn_to_poly(ctx, info.op_a);
+            let pb = vn_to_poly(ctx, info.op_b);
+            let ok_ia, alo, ahi = vn_poly_interval(ctx, pa);
+            let ok_ib, blo, bhi = vn_poly_interval(ctx, pb);
+            if ok_ia && ok_ib && i128_ge(alo, i128_zero()) && i128_ge(blo, i128_one()) {
+                let ok_ql, qlo = i128_div_trunc(alo, bhi);
+                let ok_qh, qhi = i128_div_trunc(ahi, blo);
+                let pq = vn_poly_var(ctx, vi as u32);
+                if ok_ql {
+                    ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], qlo);
+                    let dl = vn_poly_add(ctx, vn_poly_const(ctx, qlo), pq, true);
+                    if dl.ok { let _ = vn_fm_add_row(ctx, nvars, dl, false, false); }
+                }
+                if ok_qh {
+                    ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], qhi);
+                    let dh = vn_poly_add(ctx, pq, vn_poly_const(ctx, qhi), true);
+                    if dh.ok { let _ = vn_fm_add_row(ctx, nvars, dh, false, false); }
+                }
+                if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
             }
         } else if info.op_kind == VN_BITAND {
             let pa = vn_to_poly(ctx, info.op_a);
@@ -5919,7 +6297,7 @@ fn vn_verify_ensure_clause_ex(fn_id: u32, sp_id: u32, c: AstContract,
     }
 
     var ctx = VnCtx {
-        fn_id:   fn_id, sp_id: sp_id, root_fn_id: fn_id, active_enum_id: ret_en_id,
+        fn_id:   fn_id, sp_id: sp_id, root_fn_id: fn_id, root_sp_id: sp_id, active_enum_id: ret_en_id,
         in_spec: true, ok: true, ens_expr_nid: c.expr, bmc_unwind: bmc_unwind,
     };
     var has_slice = false;
@@ -6039,6 +6417,17 @@ fn vn_verify_ensure_clause_ex(fn_id: u32, sp_id: u32, c: AstContract,
         pi += 1;
     }
     let n_param_vars = ctx.vars.len;
+
+    // S-019: Fail closed if any mutated reference/slice/array param can alias another param without `requires distinct`.
+    let alias_mbase = ctx.mod_scratch.len;
+    ctx.in_spec = false;
+    vn_collect_mods(ctx, sp.body, alias_mbase);
+    ctx.in_spec = true;
+    if !vn_check_param_aliasing(fn_id, sp_id, ctx.mod_scratch[alias_mbase..ctx.mod_scratch.len], VN_SYN_SLICE_BASE, detail_out) {
+        ctx.mod_scratch.pop_n(ctx.mod_scratch.len - alias_mbase);
+        return 3;
+    }
+    ctx.mod_scratch.pop_n(ctx.mod_scratch.len - alias_mbase);
 
     // 1. Translate all `requires` clauses.
     var ci: u32 = 0;
@@ -6356,9 +6745,11 @@ fn vn_verify_ensure_clause_ex(fn_id: u32, sp_id: u32, c: AstContract,
                 while bi_m < ctx.binds.len {
                     if (ctx.binds[bi_m].vid & 0xF0000000) == VN_SYN_SLICE_BASE {
                         let spi_m = ctx.binds[bi_m].vid & 0x0FFFFFFF;
-                        let ver_m = ctx.next_arr_ver;
-                        ctx.next_arr_ver += 1;
-                        ctx.binds[bi_m].vn_id = vn_new(ctx, VnNode { kind: VN_ARR, a: spi_m, b: ver_m });
+                        if spi_m < sp.params_len {
+                            let ver_m = ctx.next_arr_ver;
+                            ctx.next_arr_ver += 1;
+                            ctx.binds[bi_m].vn_id = vn_new(ctx, VnNode { kind: VN_ARR, a: spi_m, b: ver_m });
+                        }
                     } else if ctx.binds[bi_m].vid < g_tc_vars.len &&
                               g_ast_types[g_tc_vars[ctx.binds[bi_m].vid as i64].type_id as i64].kind == TY_REF {
                         let fv_m = vn_mk_fresh_var_for_ast(ctx, ctx.binds[bi_m].vid);
@@ -6412,7 +6803,7 @@ fn vn_verify_nowrap_fn(fn_id: u32, sp_id: u32, detail_out: u8[>..]&) -> u8 {
         detail_out.append("nowrap function has no body");
         return 3;
     }
-    var ctx = VnCtx { fn_id: fn_id, sp_id: sp_id, root_fn_id: fn_id, in_spec: true, ok: true };
+    var ctx = VnCtx { fn_id: fn_id, sp_id: sp_id, root_fn_id: fn_id, root_sp_id: sp_id, in_spec: true, ok: true };
     var pi: u32 = 0;
     while pi < sp.params_len {
         let pv = g_tc_var_ids[(sp.params_off + pi) as i64];
@@ -6491,6 +6882,15 @@ fn vn_verify_nowrap_fn(fn_id: u32, sp_id: u32, detail_out: u8[>..]&) -> u8 {
         pi += 1;
     }
     let n_param_vars = ctx.vars.len;
+    let nw_mbase = ctx.mod_scratch.len;
+    ctx.in_spec = false;
+    vn_collect_mods(ctx, sp.body, nw_mbase);
+    ctx.in_spec = true;
+    if !vn_check_param_aliasing(fn_id, sp_id, ctx.mod_scratch[nw_mbase..ctx.mod_scratch.len], VN_SYN_SLICE_BASE, detail_out) {
+        ctx.mod_scratch.pop_n(ctx.mod_scratch.len - nw_mbase);
+        return 3;
+    }
+    ctx.mod_scratch.pop_n(ctx.mod_scratch.len - nw_mbase);
     var ci: u32 = 0;
     while ci < f.contracts_len {
         let rc = g_ast_contracts[(f.contracts_off + ci) as i64];

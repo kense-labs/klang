@@ -789,3 +789,70 @@
 (echo "MUTANT_CHECK_GENERIC_PRIMARY_ONLY (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 23 (V13 / S-019): Mutable Parameter Aliasing `distinct` Gate Soundness
+; ============================================================================
+; A function f(a, b) that mutates buffer/ref `b` (`mem_after = store(mem, addr_b, v)`)
+; and relies on non-interference with `a` (`select(mem_after, addr_a) == select(mem, addr_a)`)
+; is sound for ALL callers ONLY when `requires distinct(a, b)` enforces `addr_a != addr_b`.
+(push)
+(declare-const mem (Array Int Int))
+(declare-const addr_a Int)
+(declare-const addr_b Int)
+(declare-const v Int)
+; Precondition `requires distinct(a, b)` guarantees disjoint addresses:
+(assert (not (= addr_a addr_b)))
+; Negation: can mutating `addr_b` alter the value observed at `addr_a`?
+(assert (not (= (select (store mem addr_b v) addr_a) (select mem addr_a))))
+(echo "THEOREM_23_MUTABLE_ALIASING_DISTINCT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 16 (S-019): Skipping the `requires distinct(a, b)` gate lets a caller alias
+; `addr_a == addr_b`, so writing `b[0] = 99` corrupts `a[0]` (which was assumed `== 10`)!
+(push)
+(declare-const mem (Array Int Int))
+(declare-const addr_a Int)
+(declare-const addr_b Int)
+(assert (= (select mem addr_a) 10))
+; Mutant omits `(not (= addr_a addr_b))` -> alias `addr_a == addr_b` violates `a[0] == 10`:
+(assert (not (= (select (store mem addr_b 99) addr_a) 10)))
+(echo "MUTANT_CHECK_SKIP_ALIAS_DISTINCT_GATE (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 24 (V13 / S-020): Contractless `pure fn` Runtime Safety (`spec_ok`) Soundness
+; ============================================================================
+; Calling a contractless `pure fn g(x)` from a runtime function body must enforce BOTH
+; its functional specification `spec_g(x)` AND its runtime safety predicate `spec_ok_g(x)`
+; (overflow, div-by-zero, bounds). When `P(x) => spec_ok_g(x)` is proved alongside `Q`,
+; no in-precondition input can trigger a runtime overflow/trap inside `g`.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun spec_ok_g (Int) Bool)
+(declare-fun safe_runtime_g (Int) Bool)
+; `spec_ok_g` soundly captures all runtime safety obligations of `g`:
+(assert (forall ((x Int)) (=> (spec_ok_g x) (safe_runtime_g x))))
+; Verifier proved `P(x) => spec_ok_g(x)` for all inputs x:
+(assert (forall ((x Int)) (=> (P x) (spec_ok_g x))))
+; Negation: can any input x0 satisfying P(x0) fail runtime safety of g?
+(declare-const x0 Int)
+(assert (P x0))
+(assert (not (safe_runtime_g x0)))
+(echo "THEOREM_24_PURE_FN_SAFETY_OBLIGATION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 17 (S-020): Dropping `spec_ok_g` on `pure fn bad_div(x) = 10 / x` lets a caller
+; with `requires x >= 0` pass verification while crashing with div-by-zero at x = 0!
+(push)
+(define-fun P ((x Int)) Bool (>= x 0))
+(define-fun spec_ok_g ((x Int)) Bool (not (= x 0)))
+(declare-const x0 Int)
+(assert (P x0))
+(assert (not (spec_ok_g x0)))
+(echo "MUTANT_CHECK_PURE_FN_DROP_SAFETY_OK (expect sat):")
+(check-sat)
+(pop)

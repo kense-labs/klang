@@ -83,6 +83,10 @@ def run_z3() -> None:
         ("MUTANT_CHECK_CALL_SKIP_REF_HAVOC", "sat"),
         ("THEOREM_22_GENERIC_ALL_SPECS_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_GENERIC_PRIMARY_ONLY", "sat"),
+        ("THEOREM_23_MUTABLE_ALIASING_DISTINCT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SKIP_ALIAS_DISTINCT_GATE", "sat"),
+        ("THEOREM_24_PURE_FN_SAFETY_OBLIGATION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_PURE_FN_DROP_SAFETY_OK", "sat"),
     ]
     idx = 0
     for name, want in expected:

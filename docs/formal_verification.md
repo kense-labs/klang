@@ -220,7 +220,7 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, and claims-cache protocol are meta-verified by `verification/verify_all.py`:
 
-- **22 Z3 SMT2 soundness theorems** + **15 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **24 Z3 SMT2 soundness theorems** + **17 planted mutants** (`verification/bce_and_restrict.smt2`)
 - **TLA+ / TLC model checking** of the claims/FFI/cache protocol (`verification/ClaimsCacheProtocol.tla`, 6,806,129 states, `queue=0`, planted cache-key mutant caught)
 - Full ledger of every soundness invariant and resolved finding: [Soundness Record](SOUNDNESS_RECORD.md)
 

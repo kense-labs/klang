@@ -1425,7 +1425,7 @@ fn bce_root_ident_var(nid: u32) -> u32 {
         if n.kind == NK_IDENT {
             return if cur < g_tc_nsym.len { g_tc_nsym[cur as i64] } else { NO_ID };
         }
-        if n.kind == NK_SLICEEXPR || n.kind == NK_UNARY {
+        if n.kind == NK_SLICEEXPR || n.kind == NK_UNARY || n.kind == NK_DOT || n.kind == NK_INDEX {
             cur = n.a;
             depth += 1;
             continue;
@@ -1447,6 +1447,28 @@ fn bce_contract_param_index(nid: u32, fn_id: u32) -> i64 {
     return -1;
 }
 
+recursive fn bce_contract_has_distinct(nid: u32, na: const u8[:], nb: const u8[:]) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_BINARY && n.op == TK_ANDAND {
+        return bce_contract_has_distinct(n.a, na, nb) || bce_contract_has_distinct(n.b, na, nb);
+    }
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            let a0 = g_ast_node_ids[cd.args_off as i64];
+            let a1 = g_ast_node_ids[(cd.args_off + 1) as i64];
+            if g_ast_nodes[a0 as i64].kind == NK_IDENT && g_ast_nodes[a1 as i64].kind == NK_IDENT {
+                let s0 = ast_str(g_ast_nodes[a0 as i64].text);
+                let s1 = ast_str(g_ast_nodes[a1 as i64].text);
+                return (sh_bytes_eq(s0, na) && sh_bytes_eq(s1, nb)) || (sh_bytes_eq(s0, nb) && sh_bytes_eq(s1, na));
+            }
+        }
+    }
+    return false;
+}
+
 // Returns: 1 = proved distinct, -1 = definite alias (same root), 0 = unknown.
 fn bce_check_distinct_pair(fn_id: u32, p_a: u32, p_b: u32, an: const u32[:]) -> i8 {
     let ia = bce_contract_param_index(p_a, fn_id);
@@ -1461,6 +1483,34 @@ fn bce_check_distinct_pair(fn_id: u32, p_a: u32, p_b: u32, an: const u32[:]) -> 
     let ca = (fa & VF_ISPARAM) == 0 && !tc_is_ref_or_slice(g_tc_vars[ra as i64].type_id);
     let cb = (fb & VF_ISPARAM) == 0 && !tc_is_ref_or_slice(g_tc_vars[rb as i64].type_id);
     if ca && cb { return 1; }
+    if (ca && (fb & VF_ISPARAM) != 0) || (cb && (fa & VF_ISPARAM) != 0) { return 1; }
+    if (fa & VF_ISPARAM) != 0 && (fb & VF_ISPARAM) != 0 &&
+       g_bce_judging != NO_ID && g_bce_judging < g_tc_specs.len {
+        let csp = g_tc_specs[g_bce_judging as i64];
+        var cpa: i64 = -1;
+        var cpb: i64 = -1;
+        var pi:  u32 = 0;
+        while pi < csp.params_len {
+            let pv = g_tc_var_ids[(csp.params_off + pi) as i64];
+            if pv == ra { cpa = pi; }
+            if pv == rb { cpb = pi; }
+            pi += 1;
+        }
+        if cpa >= 0 && cpb >= 0 && cpa != cpb {
+            if bce_spec_distinct_pair(g_bce_judging, cpa as u32, cpb as u32) { return 1; }
+            let cf = g_ast_fns[csp.fn_id as i64];
+            if (cpa as u32) < cf.params_len && (cpb as u32) < cf.params_len {
+                let na = ast_str(g_ast_params[(cf.params_off + (cpa as u32)) as i64].name);
+                let nb = ast_str(g_ast_params[(cf.params_off + (cpb as u32)) as i64].name);
+                var ci: u32 = 0;
+                while ci < cf.contracts_len {
+                    let ct = g_ast_contracts[(cf.contracts_off + ci) as i64];
+                    if !ct.is_ensures && bce_contract_has_distinct(ct.expr, na, nb) { return 1; }
+                    ci += 1;
+                }
+            }
+        }
+    }
     return 0;
 }
 

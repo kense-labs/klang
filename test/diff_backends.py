@@ -1628,7 +1628,7 @@ fn main() {
             "    invariant ordered: 0 <= lo && lo <= hi && hi <= 10000,\n"
             "}\n"
             "fn bump_all(x: i64&, p: Pair&, w: Window&)\n"
-            "    requires x < 1000 && p.hi < 9000 && w.hi < 9000\n"
+            "    requires distinct(x, p) && distinct(x, w) && x < 1000 && p.hi < 9000 && w.hi < 9000\n"
             "    ensures inc_x: x == old(x) + 1\n"
             "    ensures inc_p: p.hi == old(p.hi) + 1\n"
             "    ensures inc_w: w.hi == old(w.hi) + 1\n"
@@ -2094,6 +2094,216 @@ fn main() {
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
         print("  [E2E PASS] V12 deep soundness & expressiveness closure (S-017 mutable call havoc + void/UFCS calls, S-018 all-specs generics + nowrap generics, module consts, enum fields in structs, fixed-size arrays) verified")
+
+        # 17. V13 Deep Soundness & Expressiveness Closure:
+        #     - V13.1 (S-019) Fail-closed mutable param aliasing gate + real call-site `distinct(a, b)`
+        #     - V13.2 (S-020) Contractless `pure fn` runtime safety (`spec_ok`) in `k verify`
+        #     - V13.3 (S-021) Optional `TY_REF` (`T&?`) fail-closed + compound `/=` & `%=`
+        #     - V13.4 Local fixed-size arrays (`[x, y]`, `[v; N]`) + `distinct` local-vs-param calls
+        env_v13 = os.environ.copy()
+        env_v13["PATH"] = "/opt/homebrew/bin:" + env_v13.get("PATH", "")
+        v13_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V13.1 Negative (S-019): Mutating slice/ref without `requires distinct(a, b)` MUST fail closed!
+        v13_alias_neg = tdp / "v13_alias_neg.k"
+        v13_alias_neg.write_text(
+            "fn rw_alias(a: const i64[:], b: i64[:]) -> i64\n"
+            "    requires a.len > 0 && b.len > 0 && a[0] == 10\n"
+            "    ensures ok: result == 10\n"
+            "{ b[0] = 99; return a[0]; }\n"
+            "fn ref_alias(a: i64&, b: i64&)\n"
+            "    requires a < 100 && b < 100\n"
+            "    ensures ok: a == old(a) + 1\n"
+            "{ a += 1; b += 1; }\n"
+            "fn main() {\n"
+            "    var xs: i64[2] = [10, 0];\n"
+            "    var v: i64 = 1;\n"
+            "    print(rw_alias(xs[..], xs[..]));\n"
+            "    ref_alias(v, v);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_alias_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["unknown"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+            assert "requires distinct" in r_v.stdout, (slv, r_v.stdout)
+
+        # V13.1 Positive + V13.4 Local fixed-size arrays + local-vs-param `distinct`
+        v13_distinct_pos = tdp / "v13_distinct_pos.k"
+        v13_distinct_pos.write_text(
+            "fn rw_distinct(a: const i64[:], b: i64[:]) -> i64\n"
+            "    requires distinct(a, b) && a.len > 0 && b.len > 0 && a[0] == 10\n"
+            "    ensures ok: result == 10\n"
+            "{ b[0] = 99; return a[0]; }\n"
+            "fn ref_distinct(a: i64&, b: i64&)\n"
+            "    requires distinct(a, b) && a < 100 && b < 100\n"
+            "    ensures ok: a == old(a) + 1 && b == old(b) + 1\n"
+            "{ a += 1; b += 1; }\n"
+            "fn forward_distinct(p: i64&, q: i64&)\n"
+            "    requires distinct(p, q) && p < 50 && q < 50\n"
+            "    ensures ok: p == old(p) + 1 && q == old(q) + 1\n"
+            "{ ref_distinct(p, q); }\n"
+            "fn local_arr_sum(x: i64, y: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100 && 0 <= y && y <= 100\n"
+            "    ensures ok: result == x + y\n"
+            "{\n"
+            "    var a: i64[2] = [x, y];\n"
+            "    a[0] += a[1];\n"
+            "    return a[0];\n"
+            "}\n"
+            "fn local_rep_arr(v: i64) -> i64\n"
+            "    requires 0 <= v && v <= 50\n"
+            "    ensures ok: result == 3 * v\n"
+            "{\n"
+            "    var b: i64[3] = [v; 3];\n"
+            "    return b[0] + b[1] + b[2];\n"
+            "}\n"
+            "fn local_distinct_call(xs: const i64[:]) -> i64\n"
+            "    requires xs.len > 0 && xs[0] == 10\n"
+            "    ensures ok: result == 10\n"
+            "{\n"
+            "    var tmp: i64[2] = [0, 0];\n"
+            "    return rw_distinct(xs, tmp[..]);\n"
+            "}\n"
+            "fn main() {\n"
+            "    var p: i64 = 1;\n"
+            "    var q: i64 = 2;\n"
+            "    forward_distinct(p, q);\n"
+            "    var xs: i64[2] = [10, 20];\n"
+            "    print(p, \" \", q, \" \", local_arr_sum(3, 4), \" \", local_rep_arr(5), \" \", local_distinct_call(xs[..]));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v13_run = run([str(exe), "run", str(v13_distinct_pos)])
+        assert r_v13_run.returncode == 0 and r_v13_run.stdout.decode().strip() == "2 3 7 15 10", (r_v13_run.stdout, r_v13_run.stderr)
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_distinct_pos)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6, (slv, j_v)
+
+        # V13.1 Negative (call-site `distinct` violation): `ref_distinct(x, x)` & `bump(p.hi, p)` MUST fail!
+        v13_self_alias = tdp / "v13_self_alias.k"
+        v13_self_alias.write_text(
+            "fn ref_distinct(a: i64&, b: i64&)\n"
+            "    requires distinct(a, b) && a < 100 && b < 100\n"
+            "    ensures ok: a == old(a) + 1 && b == old(b) + 1\n"
+            "{ a += 1; b += 1; }\n"
+            "fn bad_self_alias(x: i64&)\n"
+            "    requires x < 50\n"
+            "    ensures ok: x == old(x) + 1\n"
+            "{ ref_distinct(x, x); }\n"
+            "fn main() { var x: i64 = 1; bad_self_alias(x); }\n",
+            encoding="utf-8",
+        )
+        r_v13_sa_chk = run([str(exe), "check", str(v13_self_alias)])
+        assert r_v13_sa_chk.returncode != 0, f"S-019 BCE failed to reject ref_distinct(x, x): {r_v13_sa_chk.stdout} {r_v13_sa_chk.stderr}"
+        v13_field_alias = tdp / "v13_field_alias.k"
+        v13_field_alias.write_text(
+            "struct Pair { lo: i64 = 0, hi: i64 = 0 }\n"
+            "fn bump_pair(x: i64&, p: Pair&)\n"
+            "    requires distinct(x, p) && x < 100 && p.hi < 100\n"
+            "    ensures ok: x == old(x) + 1 && p.hi == old(p.hi) + 1\n"
+            "{ x += 1; p.hi += 1; }\n"
+            "fn main() { var p = Pair { lo: 1, hi: 2 }; bump_pair(p.hi, p); }\n",
+            encoding="utf-8",
+        )
+        r_v13_fa_chk = run([str(exe), "check", str(v13_field_alias)])
+        assert r_v13_fa_chk.returncode != 0, f"S-019 BCE failed to reject bump_pair(p.hi, p): {r_v13_fa_chk.stdout} {r_v13_fa_chk.stderr}"
+
+        # V13.2 (S-020): Contractless `pure fn` runtime safety (`spec_ok`) — catch div-by-zero & overflow!
+        v13_pure_neg = tdp / "v13_pure_neg.k"
+        v13_pure_neg.write_text(
+            "pure fn raw_div(x: i64) -> i64 { return 10 / x; }\n"
+            "pure fn raw_inc(x: i64) -> i64 { return x + 1; }\n"
+            "fn call_bad_div(x: i64) -> i64\n"
+            "    requires x >= 0\n"
+            "    ensures ok: result >= 0\n"
+            "{ return raw_div(x); }\n"
+            "fn call_bad_inc(x: i64) -> i64\n"
+            "    requires x >= 0\n"
+            "    ensures ok: result == x + 1\n"
+            "{ return raw_inc(x); }\n"
+            "fn main() { print(call_bad_div(2) + call_bad_inc(3)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "call_bad_", "--json", str(v13_pure_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        v13_pure_pos = tdp / "v13_pure_pos.k"
+        v13_pure_pos.write_text(
+            "pure fn raw_div(x: i64) -> i64 { return 10 / x; }\n"
+            "fn call_safe_div(x: i64) -> i64\n"
+            "    requires 1 <= x && x <= 10\n"
+            "    ensures ok: 1 <= result && result <= 10\n"
+            "{ return raw_div(x); }\n"
+            "fn main() { print(call_safe_div(2)); }\n",
+            encoding="utf-8",
+        )
+        r_v13_p_run = run([str(exe), "run", str(v13_pure_pos)])
+        assert r_v13_p_run.returncode == 0 and r_v13_p_run.stdout.decode().strip() == "5", (r_v13_p_run.stdout, r_v13_p_run.stderr)
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_pure_pos)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        # V13.3 (S-021): Compound `/=` & `%=` (positive + negative) + nullable `T&?` fail-closed
+        v13_divmod = tdp / "v13_divmod.k"
+        v13_divmod.write_text(
+            "fn half_ref(x: i64&)\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures ok: x == old(x) / 2\n"
+            "{ x /= 2; }\n"
+            "fn mod_slice(xs: i64[:])\n"
+            "    requires xs.len > 0 && xs[0] >= 0\n"
+            "    ensures ok: 0 <= xs[0] && xs[0] < 4\n"
+            "{ xs[0] %= 4; }\n"
+            "fn main() {\n"
+            "    var a: i64 = 9;\n"
+            "    half_ref(a);\n"
+            "    var bs: i64[2] = [11, 2];\n"
+            "    mod_slice(bs[..]);\n"
+            "    print(a, \" \", bs[0]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v13_dm_run = run([str(exe), "run", str(v13_divmod)])
+        assert r_v13_dm_run.returncode == 0 and r_v13_dm_run.stdout.decode().strip() == "4 3", (r_v13_dm_run.stdout, r_v13_dm_run.stderr)
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        v13_divmod_neg = tdp / "v13_divmod_neg.k"
+        v13_divmod_neg.write_text(
+            "fn bad_diveq(x: i64&, d: i64)\n"
+            "    requires 0 <= x && x <= 100 && 0 <= d && d <= 10\n"
+            "    ensures ok: x >= 0\n"
+            "{ x /= d; }\n"
+            "fn main() { var a: i64 = 10; bad_diveq(a, 2); }\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        v13_optref_neg = tdp / "v13_optref_neg.k"
+        v13_optref_neg.write_text(
+            "fn opt_ref(x: i64&?) -> i64\n"
+            "    ensures ok: result >= 0\n"
+            "{ if x != null { return 1; } return 0; }\n"
+            "fn main() { var a: i64 = 1; print(opt_ref(a)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_optref_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        print("  [E2E PASS] V13 deep soundness & expressiveness closure (S-019 mutable aliasing distinct gate + call-site distinct, S-020 pure fn spec_ok safety, S-021 optional ref fail-closed + /= %=, local fixed-size arrays) verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

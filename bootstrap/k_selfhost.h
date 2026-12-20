@@ -879,6 +879,7 @@ struct VnCtx_g {
     r_u32 fn_id_g;
     r_u32 sp_id_g;
     r_u32 root_fn_id_g;
+    r_u32 root_sp_id_g;
     r_u32 fn_dec_entry_g;
     r_u32 active_enum_id_g;
     r_b in_spec_g;
@@ -915,6 +916,9 @@ struct VnCtx_g {
     k_rref param_spis_g;
     k_rref call_old_vns_g;
     k_rref call_old_arrs_g;
+    k_rref call_arg_nids_g;
+    k_rref local_arr_vids_g;
+    k_rref local_arr_spis_g;
     k_rref ovf_checks_g;
     k_rref req_nodes_g;
     k_rref loop_vcs_g;
@@ -1047,6 +1051,10 @@ struct VsmtCtx_g {
     k_rref param_ov_g;
     k_rref call_old_ov_g;
     k_rref call_old_arrs_g;
+    k_rref call_arg_nids_g;
+    k_rref local_arr_vids_g;
+    k_rref local_arr_spis_g;
+    k_rref local_arr_etys_g;
     k_rref param_svals_g;
     k_rref svals_g;
     k_rref sval_foff_g;
