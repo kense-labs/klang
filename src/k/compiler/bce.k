@@ -5022,6 +5022,8 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             out.append(if is_pure { "true" } else { "false" });
             out.append(",\"may_abort\":");
             out.append(if is_ma { "true" } else { "false" });
+            out.append(",\"nowrap\":");
+            out.append(if (f.flags & FNF_NOWRAP) != 0 { "true" } else { "false" });
             out.append(",\"proven_count\":");
             sh_append_i64(out, fn_proven);
             out.append(",\"kept_count\":");

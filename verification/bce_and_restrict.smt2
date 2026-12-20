@@ -578,3 +578,54 @@
 (echo "THEOREM_18_LOOP_EARLY_RETURN_SOUNDNESS (expect unsat):")
 (check-sat)
 (pop)
+
+; ---- Theorem 19: V10 Sound Well-Founded Inductive Recursion (`recursive fn` + `decreases`) ----
+; Given entry measure non-negativity (P(x) => M(x) >= 0), base-case postcondition
+; (P(x) && !Rec(x) => Q(x, base(x))), recursive-call precondition & strict decrease
+; (P(x) && Rec(x) => P(arg(x)) && 0 <= M(arg(x)) < M(x)), and inductive step
+; (P(x) && Rec(x) && Q(arg(x), r) => Q(x, combine(x, r))), every input with M(x0) <= 2
+; terminates and satisfies Q(x0, f(x0)) without circularity.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun Q (Int Int) Bool)
+(declare-fun M (Int) Int)
+(declare-fun Rec (Int) Bool)
+(declare-fun arg (Int) Int)
+(declare-fun base (Int) Int)
+(declare-fun combine (Int Int) Int)
+(declare-fun f (Int) Int)
+(declare-const x0 Int)
+(assert (P x0))
+(assert (<= (M x0) 2))
+(assert (forall ((x Int)) (=> (P x) (>= (M x) 0))))
+(assert (forall ((x Int)) (=> (and (P x) (not (Rec x))) (and (= (f x) (base x)) (Q x (base x))))))
+(assert (forall ((x Int)) (=> (and (P x) (Rec x)) (and (P (arg x)) (>= (M (arg x)) 0) (< (M (arg x)) (M x))))))
+(assert (forall ((x Int) (r Int)) (=> (and (P x) (Rec x) (Q (arg x) r)) (Q x (combine x r)))))
+(assert (forall ((x Int)) (=> (and (P x) (Rec x)) (= (f x) (combine x (f (arg x)))))))
+; Negated soundness: can a verified recursive function with strict well-founded decreases violate Q?
+(assert (not (Q x0 (f x0))))
+(echo "THEOREM_19_INDUCTIVE_RECURSION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 12 (must be SAT): Dropping `decreases` Allows Circular Self-Proof ----
+; Without `M(arg(x)) < M(x)`, `f(x) = f(x)` (Rec(x)=true, arg(x)=x, combine(x, r)=r) satisfies
+; every remaining VC (`P(x) => P(x)` and `Q(x, r) => Q(x, r)`), yet violates `Q(x0, f(x0))`!
+(push)
+(define-fun P ((x Int)) Bool (>= x 0))
+(define-fun Q ((x Int) (r Int)) Bool (= r 42))
+(define-fun Rec ((x Int)) Bool true)
+(define-fun arg ((x Int)) Int x)
+(define-fun base ((x Int)) Int 0)
+(define-fun combine ((x Int) (r Int)) Int r)
+(declare-const x0 Int)
+(declare-const f_x0 Int)
+(assert (P x0))
+(assert (forall ((x Int)) (=> (and (P x) (not (Rec x))) (Q x (base x)))))
+(assert (forall ((x Int)) (=> (and (P x) (Rec x)) (P (arg x)))))
+(assert (forall ((x Int) (r Int)) (=> (and (P x) (Rec x) (Q (arg x) r)) (Q x (combine x r)))))
+(assert (= f_x0 (combine x0 f_x0)))
+(assert (not (Q x0 f_x0)))
+(echo "MUTANT_CHECK_RECURSION_DROP_DECREASES (expect sat):")
+(check-sat)
+(pop)

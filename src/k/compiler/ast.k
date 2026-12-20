@@ -165,6 +165,7 @@ const FNF_MAY_ABORT:   u32 = 524288; // Explicit opt-out from module default abo
 const FNF_TOTAL:       u32 = 1048576; // Terminating + abortfree + checkfree
 const FNF_INHERIT_TOT: u32 = 2097152; // Nested fn or default-mode fn inherited total
 const FNF_SPEC:        u32 = 4194304; // Mathematical specification oracle (erased from runtime codegen)
+const FNF_NOWRAP:      u32 = 8388608; // Integer arithmetic overflow-free (proved statically)
 
 // Secondary function flags (flags2)
 const FNF2_TASK_JOIN:      u32 = 1;

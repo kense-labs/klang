@@ -866,16 +866,6 @@ struct BceChain_g {
     uint8_t rootonlycross_g;
 };
 
-typedef struct AstContract_g AstContract_g;
-struct AstContract_g {
-    uint8_t is_ensures_g;
-    AstSpan_g name_g;
-    uint32_t expr_g;
-    int32_t fileidx_g;
-    uint32_t line_g;
-    uint32_t col_g;
-};
-
 typedef struct I128_g I128_g;
 struct I128_g {
     uint8_t neg_g;
@@ -888,6 +878,9 @@ typedef k_i32 *r_i32 K_ALIGN1;
 struct VnCtx_g {
     r_u32 fn_id_g;
     r_u32 sp_id_g;
+    r_u32 root_fn_id_g;
+    r_u32 fn_dec_entry_g;
+    r_u32 active_enum_id_g;
     r_b in_spec_g;
     r_b in_old_g;
     r_b ok_g;
@@ -988,6 +981,16 @@ struct VnTerm_g {
     uint64_t exps_hi_g;
 };
 
+typedef struct AstContract_g AstContract_g;
+struct AstContract_g {
+    uint8_t is_ensures_g;
+    AstSpan_g name_g;
+    uint32_t expr_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+};
+
 typedef struct VsmtOpts_g VsmtOpts_g;
 struct VsmtOpts_g {
     int64_t timeout_ms_g;
@@ -1030,6 +1033,9 @@ struct VsmtCtx_g {
     r_i64 cur_for_ial_g;
     r_i64 cur_sa_mark_g;
     r_b cur_has_break_g;
+    r_i64 fn_dec_eo_g;
+    r_i64 fn_dec_el_g;
+    r_u32 active_enum_id_g;
     k_rref fail_why_g;
     k_rref binds_g;
     k_rref snap_stack_g;

@@ -1353,6 +1353,181 @@ fn main() {
         assert r_p3.returncode != 0 and "may alias" in (r_p3.stdout + r_p3.stderr), r_p3.stderr
         print("  [E2E PASS] V9 100% formal verification closure (binary_search/break/continue, struct+invariant, match, ghost erasure, race-free par for, real C11 --emit-bmc) verified")
 
+        # 14. V10 Ultimate Closure: `par for` C pragma, `nowrap fn` + `default nowrap;`,
+        #     sound inductive `recursive fn` + `decreases`, fieldless `enum` state machines,
+        #     struct+slice+enum real C11 `--emit-bmc`, and `export fn` C ABI `requires` guard.
+        # V10.1 Real C parallel/SIMD pragma emission for proven race-free `par for`
+        v10_par_c = tdp / "v10_par.c"
+        r_par_c = subprocess.run([str(exe), "-o", str(v10_par_c), "--standalone", str(v9_pos)],
+                                 capture_output=True, text=True, env=env_v6)
+        par_c_txt = v10_par_c.read_text(encoding="utf-8") if v10_par_c.exists() else ""
+        assert r_par_c.returncode == 0 and "#pragma omp parallel for schedule(static)" in par_c_txt and "#pragma clang loop vectorize(enable)" in par_c_txt, (r_par_c.stderr, par_c_txt[:400])
+
+        # V10.2 `nowrap fn` & `default nowrap;` + freeze lock escape-hatch
+        v10_nw_pos = tdp / "v10_nowrap_pos.k"
+        v10_nw_pos.write_text(
+            "nowrap fn sq_plus1(x: i64) -> i64\n"
+            "    requires -1000 <= x && x <= 1000\n"
+            "{ return x * x + 1; }\n"
+            "fn main() { print(sq_plus1(7)); }\n",
+            encoding="utf-8",
+        )
+        r_nw_chk = subprocess.run([str(exe), "check", str(v10_nw_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_nw_chk.returncode == 0, f"V10 nowrap check failed: {r_nw_chk.stdout}\n{r_nw_chk.stderr}"
+        r_nw_run = subprocess.run([str(exe), "run", str(v10_nw_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_nw_run.returncode == 0 and r_nw_run.stdout.strip() == "50", r_nw_run
+        r_nw_cl = subprocess.run([str(exe), "claims", "--only", "sq_plus1", "--json", str(v10_nw_pos)],
+                                 capture_output=True, text=True, env=env_v6)
+        j_nw_cl = json.loads(r_nw_cl.stdout)
+        assert r_nw_cl.returncode == 0 and j_nw_cl["functions"][0]["nowrap"] is True and "nowrap proven overflow-free" in r_nw_cl.stdout, j_nw_cl
+        # Freeze lock catches removing `nowrap` qualifier
+        v10_nw_lock = tdp / "v10_nowrap.lock"
+        r_nw_frz = subprocess.run([str(exe), "verify", "--no-cache", "--freeze", str(v10_nw_lock), "--json", str(v10_nw_pos)],
+                                  capture_output=True, text=True, env=env_v6)
+        assert r_nw_frz.returncode == 0 and "nowrap," in v10_nw_lock.read_text(encoding="utf-8"), r_nw_frz.stdout
+        v10_nw_drop = tdp / "v10_nowrap_drop.k"
+        v10_nw_drop.write_text(
+            "fn sq_plus1(x: i64) -> i64\n"
+            "    requires -1000 <= x && x <= 1000\n"
+            "{ return x * x + 1; }\n"
+            "fn main() { print(sq_plus1(7)); }\n",
+            encoding="utf-8",
+        )
+        r_nw_esc = subprocess.run([str(exe), "verify", "--no-cache", "--check-freeze", str(v10_nw_lock), "--json", str(v10_nw_drop)],
+                                  capture_output=True, text=True, env=env_v6)
+        assert r_nw_esc.returncode == 1 and "ESCAPE_HATCH" in r_nw_esc.stdout, r_nw_esc.stdout
+        # Negative `nowrap fn`: unbounded `a + b` must fail closed in `k check`
+        v10_nw_neg = tdp / "v10_nowrap_neg.k"
+        v10_nw_neg.write_text(
+            "nowrap fn bad_add(a: i64, b: i64) -> i64 { return a + b; }\n"
+            "fn main() { print(bad_add(1, 2)); }\n",
+            encoding="utf-8",
+        )
+        r_nw_neg = subprocess.run([str(exe), "check", str(v10_nw_neg)], capture_output=True, text=True, env=env_v6)
+        assert r_nw_neg.returncode != 0 and "nowrap" in (r_nw_neg.stdout + r_nw_neg.stderr), (r_nw_neg.stdout, r_nw_neg.stderr)
+        # `default nowrap;` file-level directive
+        v10_dnw_neg = tdp / "v10_default_nowrap_neg.k"
+        v10_dnw_neg.write_text(
+            "default nowrap;\n"
+            "fn bad_mul(x: i64) -> i64 { return x * x; }\n"
+            "fn main() { print(bad_mul(3)); }\n",
+            encoding="utf-8",
+        )
+        r_dnw_neg = subprocess.run([str(exe), "check", str(v10_dnw_neg)], capture_output=True, text=True, env=env_v6)
+        assert r_dnw_neg.returncode != 0 and "nowrap" in (r_dnw_neg.stdout + r_dnw_neg.stderr), (r_dnw_neg.stdout, r_dnw_neg.stderr)
+
+        # V10.3 Sound Inductive `recursive fn` + V10.4 Fieldless `enum` state machine
+        v10_pos = tdp / "v10_pos_verify.k"
+        v10_pos.write_text(
+            "enum Conn { Idle, Open, Closed }\n"
+            "recursive fn tri_sum(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 1000\n"
+            "    ensures closed: 2 * result == n * (n + 1)\n"
+            "    decreases n\n"
+            "{\n"
+            "    if n == 0 { return 0; }\n"
+            "    return n + tri_sum(n - 1);\n"
+            "}\n"
+            "fn conn_step(s: Conn, close: bool) -> Conn\n"
+            "    ensures not_idle: result != Conn.Idle\n"
+            "{\n"
+            "    return match s {\n"
+            "        Idle => if close { Conn.Closed } else { Conn.Open },\n"
+            "        Open => if close { Conn.Closed } else { Conn.Open },\n"
+            "        Closed => Conn.Closed,\n"
+            "    };\n"
+            "}\n"
+            "fn main() {\n"
+            "    let s = conn_step(Conn.Idle, false);\n"
+            "    let tag = match s { Idle => 0, Open => 1, Closed => 2 };\n"
+            "    print(tri_sum(10), \" \", tag);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v10_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+        j_v10_bi = json.loads(r_v10_bi.stdout)
+        assert r_v10_bi.returncode == 0 and j_v10_bi["ok"] is True and j_v10_bi["summary"]["smt_verified"] == 2 and j_v10_bi["solver"] == "builtin", j_v10_bi
+        r_v10_run = subprocess.run([str(exe), "run", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v10_run.returncode == 0 and r_v10_run.stdout.strip() == "55 1", r_v10_run
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v10_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+            j_v10_z3 = json.loads(r_v10_z3.stdout)
+            assert r_v10_z3.returncode == 0 and j_v10_z3["ok"] is True and j_v10_z3["summary"]["smt_verified"] == 2, j_v10_z3
+
+        # V10.3 Negative 1: circular self-recursion WITHOUT `decreases` must FAIL CLOSED on BOTH builtin & z3!
+        v10_rec_nodec = tdp / "v10_rec_nodec.k"
+        v10_rec_nodec.write_text(
+            "recursive fn inf_no_dec(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures bogus: result == 42\n"
+            "{ return inf_no_dec(x); }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_rnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_rec_nodec)], capture_output=True, text=True, env=env_v6)
+        j_rnd_bi = json.loads(r_rnd_bi.stdout)
+        assert r_rnd_bi.returncode == 1 and j_rnd_bi["ok"] is False and j_rnd_bi["summary"]["smt_verified"] == 0, j_rnd_bi
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_rnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_rec_nodec)], capture_output=True, text=True, env=env_v6)
+            j_rnd_z3 = json.loads(r_rnd_z3.stdout)
+            assert r_rnd_z3.returncode == 1 and j_rnd_z3["ok"] is False and j_rnd_z3["summary"]["smt_verified"] == 0, j_rnd_z3
+
+        # V10.3 Negative 2 + V10.4 Negative: non-decreasing recursion & buggy enum transition -> Counterexample on BOTH!
+        v10_neg = tdp / "v10_neg_verify.k"
+        v10_neg.write_text(
+            "enum Conn { Idle, Open, Closed }\n"
+            "recursive fn bad_dec(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures ok: result >= 0\n"
+            "    decreases x\n"
+            "{\n"
+            "    if x == 0 { return 0; }\n"
+            "    return bad_dec(x);\n"
+            "}\n"
+            "fn bad_step(s: Conn) -> Conn\n"
+            "    ensures not_idle: result != Conn.Idle\n"
+            "{\n"
+            "    return match s { Idle => Conn.Open, Open => Conn.Idle, Closed => Conn.Closed };\n"
+            "}\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_v10_neg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_neg)], capture_output=True, text=True, env=env_v6)
+        j_v10_neg_bi = json.loads(r_v10_neg_bi.stdout)
+        assert r_v10_neg_bi.returncode == 1 and j_v10_neg_bi["ok"] is False and j_v10_neg_bi["summary"]["counterexamples"] == 2, j_v10_neg_bi
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v10_neg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_neg)], capture_output=True, text=True, env=env_v6)
+            j_v10_neg_z3 = json.loads(r_v10_neg_z3.stdout)
+            assert r_v10_neg_z3.returncode == 1 and j_v10_neg_z3["ok"] is False and j_v10_neg_z3["summary"]["counterexamples"] == 2, j_v10_neg_z3
+
+        # V10.5 Real C11 `--emit-bmc` now covers structs (`typedef struct`), slices (`K_BMC_UNWIND`), AND enums!
+        assert "typedef struct {" in bmc_txt and "K_BMC_UNWIND" in bmc_txt and "/* fn binary_search */" in bmc_txt and "/* fn shift_window */" in bmc_txt, bmc_txt
+        v10_bmc = tdp / "v10_bmc.c"
+        r_v10_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--emit-bmc", str(v10_bmc), "--unwind", "8", "--json", str(v10_pos)],
+                                   capture_output=True, text=True, env=env_v6)
+        v10_bmc_txt = v10_bmc.read_text(encoding="utf-8") if v10_bmc.exists() else ""
+        assert r_v10_bmc.returncode == 0 and "/* fn tri_sum */" in v10_bmc_txt and "/* fn conn_step */" in v10_bmc_txt, v10_bmc_txt
+        if c_cc:
+            r_cc_v10 = subprocess.run([c_cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(v10_bmc)],
+                                      capture_output=True, text=True)
+            assert r_cc_v10.returncode == 0, f"V10 BMC C11 failed syntax check:\n{r_cc_v10.stderr}\n{v10_bmc_txt}"
+
+        # V10.6 `export fn` C ABI boundary MUST preserve runtime `requires` guard even when all internal K callers satisfy it!
+        v10_exp = tdp / "v10_export_req.k"
+        v10_exp.write_text(
+            "export fn safe_div(a: i64, b: i64) -> i64\n"
+            "    requires pos_b: b > 0\n"
+            "{ return a / b; }\n"
+            "fn main() { print(safe_div(10, 2)); }\n",
+            encoding="utf-8",
+        )
+        v10_exp_c = tdp / "v10_export_req.c"
+        r_exp_c = subprocess.run([str(exe), "-o", str(v10_exp_c), "--standalone", str(v10_exp)],
+                                 capture_output=True, text=True, env=env_v6)
+        exp_c_txt = v10_exp_c.read_text(encoding="utf-8") if v10_exp_c.exists() else ""
+        assert r_exp_c.returncode == 0 and "requires" in exp_c_txt and "safe_div" in exp_c_txt, (r_exp_c.stderr, exp_c_txt[:600])
+        print("  [E2E PASS] V10 ultimate closure (par for C pragma, nowrap fn + default nowrap, sound inductive recursion + decreases, enum state machines, struct+slice+enum C11 --emit-bmc, export fn ABI requires guard) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

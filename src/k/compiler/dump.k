@@ -788,6 +788,7 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
     if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 {
         out.append("checkfree ");
     }
+    if (sf.flags & FNF_NOWRAP) != 0 { out.append("nowrap "); }
     if (sf.flags & FNF_SPEC) != 0 { out.append("spec "); }
     else if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_SIMD) != 0 { out.append("simd "); }

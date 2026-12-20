@@ -1060,6 +1060,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         g_bce_collect_claims = want_claims || want_verify;
         comp_bce_program();
         g_bce_collect_claims = false;
+        vsmt_check_nowrap_fns(want_claims || want_verify);
         if g_bce_cf_fails.len > 0 && !want_verify {
             vsmt_discharge_bce_ensures_with_native();
         }

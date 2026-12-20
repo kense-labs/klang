@@ -15412,6 +15412,9 @@ recursive fn cg_gen_stmt2(nid: u32) {
             cg_str_push_s("; "); cg_str_push_str(ctr); cg_str_push_s(" < "); cg_str_push_str(hiv);
             cg_str_push_s("; "); cg_str_push_str(step); cg_str_push_s(") {");
             let lp = cg_open_loop(fd.body, NO_ID, vdef, idxdef, CgDst {});
+            if (n.flags & NF_FLAG6) != 0 {
+                cg_b_s("#if defined(_OPENMP)\n#pragma omp parallel for schedule(static)\n#elif defined(__clang__)\n#pragma clang loop vectorize(enable) interleave(enable)\n#elif defined(__GNUC__)\n#pragma GCC ivdep\n#endif\n");
+            }
             cg_begin_loop_header(fd.body, cg_str_end(fh));
             if wide && vdef != NO_ID {
                 let vct = cg_ct0(g_tc_vars[vdef as i64].type_id);

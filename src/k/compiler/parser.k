@@ -2817,7 +2817,7 @@ recursive fn ps_parse_block_body(p: ParseState&, src: const u8[:], blk_id: u32) 
 recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64) -> bool, u32 {
     let _ = blk_base;
     if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) || ps_at_spec(p, src) ||
-       ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
+       ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         let fd = ps_parse_fn_decl(p, src, true, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
         if p.failed { return false, NO_ID; }
         g_tmp_nodes.push(fd);
@@ -4002,6 +4002,7 @@ recursive fn ps_parse_fn_decl(
     var is_checkfree = false;
     var is_abortfree = false;
     var is_total = false;
+    var is_nowrap = false;
     var is_may_abort = false;
     var ispure = false;
     var is_spec = false;
@@ -4010,11 +4011,13 @@ recursive fn ps_parse_fn_decl(
     if ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if ps_at_total(p, src) { is_total = true; ps_next(p, src); }
+    if ps_at_nowrap(p, src) { is_nowrap = true; ps_next(p, src); }
     if ps_at_may_abort(p, src) { is_may_abort = true; ps_next(p, src); }
     if !is_spec && ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
     if !is_checkfree && ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if !is_abortfree && ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if !is_total && ps_at_total(p, src) { is_total = true; ps_next(p, src); }
+    if !is_nowrap && ps_at_nowrap(p, src) { is_nowrap = true; ps_next(p, src); }
     if !is_may_abort && ps_at_may_abort(p, src) { is_may_abort = true; ps_next(p, src); }
     if !ispure && ps_at_pure(p, src) { ispure = true; ps_next(p, src); }
 
@@ -4063,6 +4066,7 @@ recursive fn ps_parse_fn_decl(
     if !is_checkfree && ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if !is_abortfree && ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if !is_total && ps_at_total(p, src) { is_total = true; ps_next(p, src); }
+    if !is_nowrap && ps_at_nowrap(p, src) { is_nowrap = true; ps_next(p, src); }
     if !is_may_abort && ps_at_may_abort(p, src) { is_may_abort = true; ps_next(p, src); }
     if !ispure && ps_at_pure(p, src) { ispure = true; ps_next(p, src); }
 
@@ -4070,8 +4074,8 @@ recursive fn ps_parse_fn_decl(
         ps_fail(p, src, "may_abort cannot be combined with checkfree, abortfree, or total");
         return NO_ID;
     }
-    if (is_checkfree || is_abortfree || is_total) && (fflags & FNF_EXTERN) != 0 {
-        ps_fail(p, src, "extern fn cannot be checkfree, abortfree, or total: it has no body to check");
+    if (is_checkfree || is_abortfree || is_total || is_nowrap) && (fflags & FNF_EXTERN) != 0 {
+        ps_fail(p, src, "extern fn cannot be checkfree, abortfree, total, or nowrap: it has no body to check");
         return NO_ID;
     }
     let outer_cf = nested && p.curfn != NO_ID && (g_ast_fns[p.curfn as i64].flags & FNF_CHECKFREE) != 0;
@@ -4080,7 +4084,9 @@ recursive fn ps_parse_fn_decl(
     let def_cf = !nested && !is_may_abort && (fflags & FNF_EXTERN) == 0 && (p.default_fn_flags & FNF_CHECKFREE) != 0;
     let def_af = !nested && !is_may_abort && (fflags & FNF_EXTERN) == 0 && (p.default_fn_flags & FNF_ABORTFREE) != 0;
     let def_tot = !nested && !is_may_abort && (fflags & FNF_EXTERN) == 0 && (p.default_fn_flags & FNF_TOTAL) != 0;
+    let def_nw = !nested && !is_may_abort && (fflags & FNF_EXTERN) == 0 && (p.default_fn_flags & FNF_NOWRAP) != 0;
     if is_may_abort { fflags = fflags | FNF_MAY_ABORT; }
+    if is_nowrap || def_nw { fflags = fflags | FNF_NOWRAP; }
     if !is_may_abort && (is_checkfree || is_abortfree || is_total || outer_cf || outer_af || outer_tot || def_cf || def_af || def_tot) { fflags = fflags | FNF_CHECKFREE; }
     if !is_may_abort && !is_checkfree && (is_abortfree || is_total || outer_cf || outer_af || outer_tot || def_cf || def_af || def_tot) { fflags = fflags | FNF_INHERIT_CF; }
     if !is_may_abort && (is_abortfree || is_total || outer_af || outer_tot || def_af || def_tot) { fflags = fflags | FNF_ABORTFREE; }
@@ -4607,6 +4613,8 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
             p.default_fn_flags = p.default_fn_flags | FNF_TOTAL | FNF_ABORTFREE | FNF_CHECKFREE;
         } else if ps_at_ident(p, src, "abortfree") {
             p.default_fn_flags = p.default_fn_flags | FNF_ABORTFREE | FNF_CHECKFREE;
+        } else if ps_at_ident(p, src, "nowrap") {
+            p.default_fn_flags = p.default_fn_flags | FNF_NOWRAP;
         } else {
             p.default_fn_flags = p.default_fn_flags | FNF_CHECKFREE;
         }
@@ -4626,7 +4634,7 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         return;
     }
     if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) || ps_at_spec(p, src) ||
-       ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
+       ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         let fd = ps_parse_fn_decl(p, src, false, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
         if !p.failed { g_ast_topdecls.push(fd); }
         return;
@@ -4660,7 +4668,7 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         }
         if nk == TK_FN || nk == TK_RECURSIVE || nk == TK_SIMD || nk == TK_EXPORT ||
            nk == TK_EXTERN || nk == TK_THREADFN || ps_at_async(p, src) || ps_at_pure(p, src) ||
-           ps_at_inline(p, src) || ps_at_spec(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
+           ps_at_inline(p, src) || ps_at_spec(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
             let fd = ps_parse_fn_decl(p, src, false, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
             if p.failed { return; }
             g_ast_nodes[fd as i64].line = line;
