@@ -1,6 +1,6 @@
 # K Production Cookbook
 
-Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**188 modules**, zero external C/C++ dependencies).
+Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**191 modules**, zero external C/C++ dependencies).
 
 Every `klang` example on this page is automatically compiled and executed against the K compiler (`python3 scripts/check_doc_examples.py docs/cookbook.md --run --exe build/k`).
 

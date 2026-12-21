@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (v0.9.1-dev)
+
+Incremental Enterprise GA hardening on `main` (staying strictly on the `v0.9.x` patch track):
+
+- **Native Formal Prover Optimization (`src/k/verify_native.k`)**:
+  - Added symbolic positive-divisor remainder bounds (`VN_MOD` interning + `a >= 0 && b >= 1 => 0 <= a % b < b && a % b <= a`, plus `a < b => a % b == a`) directly inside K's zero-dependency builtin theorem prover (`vn_cube_add_arith_axioms`), discharging symbolic modulo index contracts (`diag.fuzz::fuzz_pick_index`) natively without Z3.
+- **GA-1 Production DB & Middleware Drivers (`stdlib/net/pgwire.k`, `stdlib/net/resp.k`, `stdlib/net/redis.k`)**:
+  - Upgraded **`net.pgwire`** with `SSLRequest`/`parse_ssl_reply`, Extended Query Protocol (`Parse`/`Bind`/`Execute`/`Close`), `parse_auth_kind`, `parse_error_field`, SQL-NULL-aware `parse_data_row_field`, and full **RFC 5802 / RFC 7677 SCRAM-SHA-256** authentication (`scram_client_first`, `scram_parse_server_first`, `scram_client_final`, constant-time `scram_verify_server_final`, verified against the RFC 7677 §3 official vector).
+  - Upgraded **`net.resp`** with RESP3 (`%` Map, `~` Set, `>` Push), `encode_cmd`, `encode_hello3`, `encode_subscribe`/`encode_publish`, `count_complete_frames`, and `decode_pubsub_message`.
+  - Added **`net.redis`** (#189): zero-dependency pure-K TCP Redis client (`connect`, `is_connected`, `close`, `ping`, `auth`, `set`, `get`, `del`, `incr`, `pipeline_exec`) verified end-to-end over live loopback TCP.
+- **GA-2 TLS 1.3 + PKI Cross-Implementation Interop & OCSP (`stdlib/crypto/ocsp.k`, `test/tls_openssl_interop.py`)**:
+  - Added **`crypto.ocsp`** (#190): pure-K RFC 6960 DER OCSPRequest builder (SHA-256 `CertID`), `encode_basic_response`, strict DER `parse_response`, and formally verified validity-window invariants (`ocsp_within_validity`).
+  - Added **`test/tls_openssl_interop.py`**: live cross-implementation interop suite verifying pure-K RFC 8446 TLS 1.3 (`TLS_AES_128_GCM_SHA256` & `TLS_CHACHA20_POLY1305_SHA256`) against live `openssl s_server -tls1_3`, pure-K `crypto.x509` chain verification of OpenSSL ECDSA P-256 certs, and `openssl ocsp -reqin -text` decoding of pure-K DER OCSP requests.
+- **GA-3 Pure-K Mutation Fuzzer (`stdlib/diag/fuzz.k`)**:
+  - Added **`diag.fuzz`** (#191): deterministic SplitMix64 PRNG, `Corpus`, and 5-operator structure-aware byte mutator (`mutate_bytes`, `interesting_u8`) with verified budget/clamping/symbolic-modulo index invariants, fuzzing 6 stdlib wire/DER parsers (`pgwire`, `resp`, `ocsp`, `socks5`, `stomp`, `netstring`) in `test/stdlib/stdlib_wave21_ga_drivers_ocsp_fuzz.k`.
+- **Verified Stdlib Gate (`test/stdlib_verify_gate.py`, `test/stdlib_verify.lock`)**:
+  - Expanded from 65 → **68 formally verified core stdlib modules** (**303 `SMT-Verified` obligations** across 102 target groups) and **191 pure-K stdlib modules total**, all hitting **100.00% exact line coverage** (`S5:stdlib_k`).
+
 ## v0.9.0 (2026-12-21)
 
 Major milestone release delivering **V14–V24 zero-dependency native mathematical formal verification (`k verify`) 100% closure**, **Enterprise GA Milestone 10**, **47 new zero-dependency pure-K standard library modules** (141 → **188 pure-K modules total**; **65 formally verified core modules / 281 `SMT-Verified` obligations** locked in `test/stdlib_verify.lock`), **44 Z3 theorems + 35 mutants + 7 TLA+ invariants + 4 mutants** meta-verification, **3-stage byte-for-byte self-hosting fixed point**, literal **100.00% merged 4-OS line coverage** (`57,799 / 57,799` across `234` tracked files), and a full bilingual documentation & interactive website overhaul.

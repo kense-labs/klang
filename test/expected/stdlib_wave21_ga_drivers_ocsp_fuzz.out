@@ -1,0 +1,5 @@
+pgwire_extended_scram: ok
+resp3_pubsub: ok
+redis_loopback: ok
+ocsp_codec: ok
+fuzz_harness: ok

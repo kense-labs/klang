@@ -276,7 +276,7 @@ K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性�
 
 - **44 条 Z3 SMT2 声音性定理 + 35 个植入变异体**（`verification/bce_and_restrict.smt2`）
 - **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，7 条不变量、`queue=0`，捕获 4/4 变异体含 `CertBindsAllSpecs`、`VerifyCertDetectsTampering` 与 `CrossCheckDisagreementFailsClosed`）
-- **65 个核心标准库模块形式化验证门禁**（281 条核心契约覆盖 99 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码与 `diag.pprof`/`diag.histogram` 比例缩放证明）
+- **68 个核心标准库模块形式化验证门禁**（303 条核心契约覆盖 102 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码、`diag.pprof`/`diag.histogram` 比例缩放与 `diag.fuzz` 符号取模边界证明）
 - 完整声音性记录（`S-001`–`S-035`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
 ## 下一步阅读

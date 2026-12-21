@@ -86,6 +86,9 @@ import math.fixed;
 import math.kalman;
 import security.rbac;
 import diag.histogram;
+import net.redis;
+import crypto.ocsp;
+import diag.fuzz;
 
 fn main() {
     // 1. std
@@ -184,14 +187,19 @@ fn main() {
     let _ = hash::fnv1a_final(hf);
     // 25. http.headers (M5)
     let _ = http_headers::to_lower(65);
-    // 26. net.resp (Wave 14)
+    // 26. net.resp (Wave 14 + Wave 21 RESP3/PubSub/Pipeline)
     let _ = resp::resp_kind_valid(resp::RESP_SIMPLE);
+    let _ = resp::resp_valid_pipeline_count(4);
+    let _ = resp::resp_valid_pubsub_argc(3);
     let _ = resp::resp_frame_remaining(2, 5);
     let _ = resp::resp_valid_array_count(3, 10);
-    // 27. net.pgwire (Wave 14)
+    // 27. net.pgwire (Wave 14 + Wave 21 Extended Query / SCRAM-SHA-256)
     let _ = pgwire::pg_body_len(10);
     let _ = pgwire::pg_frame_total_len(6);
     let _ = pgwire::pg_tx_status_valid('I');
+    let _ = pgwire::pg_valid_scram_iters(4096);
+    let _ = pgwire::pg_valid_auth_kind(pgwire::PG_AUTH_SASL);
+    let _ = pgwire::pg_field_slice_ok(2, 4, 10);
     // 28. net.mqtt (Wave 14)
     let _ = mqtt::mqtt_varint_len(128);
     let _ = mqtt::mqtt_pack_fixed_hdr(mqtt::MQTT_PUBLISH, 2);
@@ -349,6 +357,18 @@ fn main() {
     let _ = histogram::hdr_valid_bucket(4);
     let _ = histogram::hdr_share_bps(25, 100);
     let _ = histogram::hdr_target_rank(100, 9500);
+    // 66. net.redis (Wave 21 — GA-1 Redis TCP client)
+    let _ = redis::redis_valid_port(6379);
+    let _ = redis::redis_valid_timeout(5000);
+    let _ = redis::redis_buf_avail(16, 4);
+    // 67. crypto.ocsp (Wave 21 — GA-2 RFC 6960 OCSP codec)
+    let _ = ocsp::ocsp_valid_resp_status(ocsp::RESP_SUCCESSFUL);
+    let _ = ocsp::ocsp_valid_cert_status(ocsp::CERT_GOOD);
+    let _ = ocsp::ocsp_within_validity(100, 50, 200, 10);
+    // 68. diag.fuzz (Wave 21 — GA-3 symbolic modulo fuzzer)
+    let _ = fuzz::fuzz_valid_budget(1000, 256);
+    let _ = fuzz::fuzz_pick_index(42, 10);
+    let _ = fuzz::fuzz_clamp_len(12, 64);
 }
 """
 
@@ -401,8 +421,8 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("hash::fnv1a_init", ["hash::fnv1a_init"]),
     ("hash::fnv1a_final", ["hash::fnv1a_final"]),
     ("http_headers::to_lower", ["http_headers::to_lower"]),
-    ("resp::resp_", ["resp::resp_kind_valid", "resp::resp_frame_remaining", "resp::resp_valid_array_count"]),
-    ("pgwire::pg_", ["pgwire::pg_body_len", "pgwire::pg_frame_total_len", "pgwire::pg_tx_status_valid"]),
+    ("resp::resp_", ["resp::resp_kind_valid", "resp::resp_valid_pipeline_count", "resp::resp_valid_pubsub_argc", "resp::resp_frame_remaining", "resp::resp_valid_array_count"]),
+    ("pgwire::pg_", ["pgwire::pg_body_len", "pgwire::pg_frame_total_len", "pgwire::pg_tx_status_valid", "pgwire::pg_valid_scram_iters", "pgwire::pg_valid_auth_kind", "pgwire::pg_field_slice_ok"]),
     ("mqtt::mqtt_", ["mqtt::mqtt_varint_len", "mqtt::mqtt_pack_fixed_hdr", "mqtt::mqtt_valid_qos"]),
     ("wal::wal_", ["wal::wal_record_wire_size", "wal::wal_next_lsn", "wal::wal_can_read_header"]),
     ("lsm::lsm_", ["lsm::lsm_valid_slot", "lsm::lsm_merge_upper_bound", "lsm::lsm_midpoint"]),
@@ -453,6 +473,9 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("rbac::rbac_complement_u8", ["rbac::rbac_complement_u8"]),
     ("rbac::rbac_revoke_mask_u8", ["rbac::rbac_revoke_mask_u8"]),
     ("histogram::hdr_", ["histogram::hdr_valid_bucket", "histogram::hdr_share_bps", "histogram::hdr_target_rank"]),
+    ("redis::redis_", ["redis::redis_valid_port", "redis::redis_valid_timeout", "redis::redis_buf_avail"]),
+    ("ocsp::ocsp_", ["ocsp::ocsp_valid_resp_status", "ocsp::ocsp_valid_cert_status", "ocsp::ocsp_within_validity"]),
+    ("fuzz::fuzz_", ["fuzz::fuzz_valid_budget", "fuzz::fuzz_pick_index", "fuzz::fuzz_clamp_len"]),
 ]
 
 

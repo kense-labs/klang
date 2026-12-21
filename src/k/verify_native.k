@@ -7006,12 +7006,12 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
         if q_vid == NO_ID { return NO_ID; }
         return if kind == VN_DIV { q_vid } else { r_vid };
     }
-    if kind == VN_DIV && !is_cb {
-        let ex_q = vn_find_intern_op(ctx, VN_DIV, a_nid, b_nid);
+    if (kind == VN_DIV || kind == VN_MOD) && !is_cb {
+        let ex_q = vn_find_intern_op(ctx, kind, a_nid, b_nid);
         if ex_q != NO_ID { return ex_q; }
         return vn_push_solver_var(ctx, VnVarInfo {
             lo:       i64_lo, hi: i64_hi,
-            slice_pi: -1, op_kind: VN_DIV, op_a: a_nid, op_b: b_nid,
+            slice_pi: -1, op_kind: kind, op_a: a_nid, op_b: b_nid,
         });
     }
     if kind == VN_BITAND || kind == VN_BITOR || kind == VN_XOR || kind == VN_SHL || kind == VN_SHR {
@@ -8274,6 +8274,39 @@ fn vn_cube_add_arith_axioms(ctx: VnCtx&, nvars: i64) -> bool {
                                 if dk2.ok { let _ = vn_fm_add_row(ctx, nvars, dk2, false, false); }
                             }
                         }
+                    }
+                }
+                if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
+            }
+        } else if info.op_kind == VN_MOD && info.slice_pi == -1 {
+            // Symbolic positive-divisor remainder bounds: `a >= 0 && b >= 1 => 0 <= a % b < b && a % b <= a`
+            let pa = vn_to_poly(ctx, info.op_a);
+            let pb = vn_to_poly(ctx, info.op_b);
+            var ok_ia = false; var alo = i128_zero(); var ahi = i128_zero();
+            ok_ia, alo, ahi = vn_poly_interval(ctx, pa);
+            var ok_ib = false; var blo = i128_zero(); var bhi = i128_zero();
+            ok_ib, blo, bhi = vn_poly_interval(ctx, pb);
+            if ok_ia { vn_fm_tighten_poly_bounds(ctx, nvars, pa, alo, ahi); }
+            if ok_ib { vn_fm_tighten_poly_bounds(ctx, nvars, pb, blo, bhi); }
+            if ok_ia && ok_ib && i128_ge(alo, i128_zero()) && i128_ge(blo, i128_one()) {
+                let pr = vn_poly_var(ctx, vi as u32);
+                ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_zero());
+                ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], ahi);
+                let ok_bm1, bm1 = i128_sub(bhi, i128_one());
+                if ok_bm1 { ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], bm1); }
+                let d_r0 = vn_poly_add(ctx, vn_poly_const(ctx, i128_zero()), pr, true);
+                if d_r0.ok { let _ = vn_fm_add_row(ctx, nvars, d_r0, false, false); }
+                let d_rb = vn_poly_add(ctx, pr, pb, true);
+                if d_rb.ok { let _ = vn_fm_add_row(ctx, nvars, d_rb, false, true); }
+                let d_ra = vn_poly_add(ctx, pr, pa, true);
+                if d_ra.ok { let _ = vn_fm_add_row(ctx, nvars, d_ra, false, false); }
+                let d_ba = vn_poly_add(ctx, pb, pa, true);
+                var ok_dba = false; var dbaL = i128_zero(); var dbaU = i128_zero();
+                ok_dba, dbaL, dbaU = vn_poly_interval(ctx, d_ba);
+                if ok_dba {
+                    vn_fm_tighten_poly_bounds(ctx, nvars, d_ba, dbaL, dbaU);
+                    if i128_ge(dbaL, i128_one()) && d_ra.ok {
+                        let _ = vn_fm_add_row(ctx, nvars, d_ra, true, false);
                     }
                 }
                 if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }

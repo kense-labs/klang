@@ -38,7 +38,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下内置 **188 个零外部依赖的纯 K 模块**（含 **65 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
+标准库在 `stdlib/` 下内置 **191 个零外部依赖的纯 K 模块**（含 **68 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -2672,7 +2672,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `crypto.ed25519` / `crypto.x25519` | `ed25519` / `x25519` | RFC 8032 Ed25519 签名验签与 RFC 7748 X25519 密钥交换 |
 | `crypto.rsa` | `rsa` | RFC 8017 RSA-2048/3072/4096 PKCS1v1.5 & PSS SHA-256 验签 |
 | `crypto.hkdf` / `crypto.argon2` / `crypto.scrypt` / `crypto.otp` | `hkdf` / `argon2` / `scrypt` / `otp` | RFC 5869 HKDF、Argon2id、scrypt 密码派生与 RFC 4226/6238 HOTP/TOTP |
-| `crypto.x509` / `crypto.crl` / `crypto.pkcs8` | `x509` / `crl` / `pkcs8` | X.509 v3 证书与 RFC 6125 主机名校验、X.509 v2 CRL 吊销验证、PKCS#8 私钥 / SPKI 公钥 / RFC 2986 CSR 签发与验签 |
+| `crypto.x509` / `crypto.crl` / `crypto.pkcs8` / `crypto.ocsp` | `x509` / `crl` / `pkcs8` / `ocsp` | X.509 v3 证书与 RFC 6125 主机名校验、X.509 v2 CRL 吊销验证、PKCS#8 私钥 / SPKI 公钥 / RFC 2986 CSR 与 RFC 6960 OCSP DER 编解码（含 OpenSSL 互操作验证） |
 | `jwt` / `encoding.jwk` | `jwt` / `jwk` | RFC 7519/7518 对称与非对称 JWT（HS/RS/PS/ES256/EdDSA）与 RFC 7517 JWK/JWKS `kid` 自动路由验签 |
 | `hash` | `hash` | CRC32/CRC32C、Adler-32、FNV-1a 与抗 HashDoS 的 SipHash-2-4 |
 
@@ -2693,8 +2693,8 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `collections` / `heap` / `fsm` | `collections` / `heap` / `fsm` | 泛型 `Deque<T>`、`Set<K>`、`BitSet`、`LruCache<K,V>`、二叉堆与确定性表驱动有限状态机（含历史记录与 BFS 可达性） |
 | `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` / `collections.sparse_set` / `collections.piece_table` / `collections.consistent_hash` / `collections.skip_list` / `collections.rope` / `collections.bitvec` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法、并查集、HyperLogLog、树状数组、Count-Min Sketch、区间集合、$O(1)$ 稀疏集合、文本编辑器 Piece Table、一致性哈希环、跳表、Rope 文本缓冲与位向量（`popcount`/`rank1`/`select1`） |
 | `math.checked` / `math.linalg` / `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `math.fft` / `math.geom2d` / `math.poly` / `stats` | `checked` / `linalg` / `bigint` / `decimal` / `rational` / `complex` / `fft` / `geom2d` / `poly` / `stats` | 经 `k verify` 证明的防溢出/饱和算术、稠密矩阵与 LU 求解、大整数、金融小数、有理数、复数、Radix-2 FFT/IFFT、含 V17 内置有界浮点证明的 2D 计算几何（`AABB2`/`lerp_f64`）、一元多项式代数与描述统计学 |
-| `net.resp` / `net.pgwire` / `net.mqtt` / `storage.wal` / `storage.lsm` / `sync.crdt` | `resp` / `pgwire` / `mqtt` / `wal` / `lsm` / `crdt` | Redis RESP2/RESP3、PostgreSQL v3 线协议、MQTT 3.1.1/5.0 编解码、CRC-32C 预写日志（撕裂尾恢复）、LSM-Tree（MemTable/墓碑合并/SSTable）与强最终一致 CRDT（GCounter/PNCounter/LWWRegister/ORSet） |
-| `security.oauth2` / `security.rbac` / `diag.pprof` / `diag.histogram` / `semver` | `oauth2` / `rbac` / `pprof` / `histogram` / `semver` | RFC 7636 OAuth 2.0 PKCE `S256`、64 位掩码 RBAC 权限引擎（V23 `~x` 证明）、折叠栈火焰图与 Speedscope JSON、HDR 延迟直方图（V23 比例缩放证明）以及 SemVer 2.0.0 版本解析 |
+| `net.resp` / `net.redis` / `net.pgwire` / `net.mqtt` / `storage.wal` / `storage.lsm` / `sync.crdt` | `resp` / `redis` / `pgwire` / `mqtt` / `wal` / `lsm` / `crdt` | Redis RESP2/RESP3（含 Pub/Sub 与流水线）、纯 K TCP Redis 客户端、PostgreSQL v3 扩展查询与 RFC 7677 SCRAM-SHA-256、MQTT 3.1.1/5.0、CRC-32C 预写日志、LSM-Tree 与 CRDT |
+| `security.oauth2` / `security.rbac` / `diag.pprof` / `diag.histogram` / `diag.fuzz` / `semver` | `oauth2` / `rbac` / `pprof` / `histogram` / `fuzz` / `semver` | RFC 7636 OAuth 2.0 PKCE `S256`、64 位掩码 RBAC 权限引擎、折叠栈火焰图、HDR 延迟直方图、纯 K 确定性变异模糊测试器（符号取模内置证明）与 SemVer 2.0.0 |
 | `net.socks5` / `net.stomp` / `net.cidr` / `http.etag` / `http.problem` | `socks5` / `stomp` / `cidr` / `etag` / `problem` | RFC 1928 SOCKS5、STOMP 1.2 消息帧、IPv4/IPv6 CIDR 前缀与子网判定、RFC 9110 ETag 生成/预条件求值与 RFC 9457 Problem Details JSON |
 | `storage.btree_page` / `storage.cuckoo` / `compress.rle` / `compress.huffman` / `encoding.netstring` | `btree_page` / `cuckoo` / `rle` / `huffman` / `netstring` | 4 KiB 槽式 B-Tree 页、4 槽 Cuckoo 过滤器、PackBits 字节 RLE、规范霍夫曼编解码（含 Kraft 检验）与 DJB Netstring 帧 |
 | `collections.treap` / `collections.lru_k` / `collections.dag` / `sync.raft_log` / `sync.gcra` / `math.interp` / `math.fixed` / `math.kalman` | 对应短名 | 顺序统计 Treap、抗扫描 LRU-K 缓存、DAG 拓扑排序与判环、Raft 复制日志、GCRA 速率限制器、V23 SOS `smoothstep` 插值、Q47.16 定点数与 V23 一维卡尔曼滤波 |

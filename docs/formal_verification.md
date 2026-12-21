@@ -276,7 +276,7 @@ K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rule
 
 - **44 Z3 SMT2 soundness theorems** + **35 planted mutants** (`verification/bce_and_restrict.smt2`)
 - **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert/cross-check protocol (`verification/ClaimsCacheProtocol.tla`, 7 invariants, `queue=0`, 4/4 planted mutants caught including `CertBindsAllSpecs`, `VerifyCertDetectsTampering`, and `CrossCheckDisagreementFailsClosed`)
-- **65 formally verified core standard library modules** (281 obligations across 99 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V23 smoothstep SOS in `math.interp`, Kalman contraction in `math.kalman`, `~x` bitmasks in `security.rbac`, and scaled-ratio bounds in `diag.pprof`/`diag.histogram`)
+- **68 formally verified core standard library modules** (303 obligations across 102 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V23 smoothstep SOS in `math.interp`, Kalman contraction in `math.kalman`, `~x` bitmasks in `security.rbac`, scaled-ratio bounds in `diag.pprof`/`diag.histogram`, and symbolic modulo bounds in `diag.fuzz`)
 - Full ledger of every soundness invariant and resolved finding (`S-001`–`S-035`): [Soundness Record](SOUNDNESS_RECORD.md)
 
 ## Next Steps
