@@ -896,6 +896,7 @@ struct VnCtx_g {
     r_i64 cur_sa_mark_g;
     r_b cur_has_break_g;
     r_b used_houdini_g;
+    r_b has_float_g;
     r_i64 bmc_unwind_g;
     r_u32 bmc_broke_g;
     k_rref fail_why_g;
@@ -910,9 +911,11 @@ struct VnCtx_g {
     k_rref param_ety_g;
     k_rref param_parent_g;
     k_rref param_boff_g;
+    k_rref param_caps_g;
     k_rref param_spis_g;
     k_rref call_old_vns_g;
     k_rref call_old_arrs_g;
+    k_rref call_old_lens_g;
     k_rref call_arg_nids_g;
     k_rref local_arr_vids_g;
     k_rref local_arr_spis_g;
@@ -959,6 +962,7 @@ struct VnVarInfo_g {
     I128_g lo_g;
     I128_g hi_g;
     uint8_t is_bool_g;
+    uint8_t is_float_g;
     uint8_t is_slice_l_g;
     uint8_t is_sel_g;
     int32_t slice_pi_g;
@@ -990,10 +994,13 @@ struct VnPolyRef_g {
 typedef struct VnTerm_g VnTerm_g;
 struct VnTerm_g {
     I128_g c_g;
-    uint64_t exps_lo_g;
-    uint64_t exps_hi_g;
+    uint64_t e0_g;
+    uint64_t e1_g;
+    uint64_t e2_g;
+    uint64_t e3_g;
 };
 
+typedef I128_g *r_I128_g K_ALIGN1;
 typedef struct AstContract_g AstContract_g;
 struct AstContract_g {
     uint8_t is_ensures_g;
@@ -1004,6 +1011,9 @@ struct AstContract_g {
     uint32_t col_g;
 };
 
+typedef struct { uint8_t e[8]; } a8_b;
+
+typedef a8_b *r_a8_b K_ALIGN1;
 typedef struct VsmtOpts_g VsmtOpts_g;
 struct VsmtOpts_g {
     int64_t timeout_ms_g;
@@ -1055,10 +1065,12 @@ struct VsmtCtx_g {
     k_rref param_ov_g;
     k_rref call_old_ov_g;
     k_rref call_old_arrs_g;
+    k_rref call_old_lens_g;
     k_rref call_arg_nids_g;
     k_rref local_arr_vids_g;
     k_rref local_arr_spis_g;
     k_rref local_arr_etys_g;
+    k_rref local_arr_caps_g;
     k_rref sub_spis_g;
     k_rref sub_parents_g;
     k_rref sub_boffs_g;
@@ -1741,6 +1753,10 @@ struct CliConfig_g {
     int64_t verify_sarif_l_g;
     int64_t verify_cert_o_g;
     int64_t verify_cert_l_g;
+    int64_t verify_chkcert_o_g;
+    int64_t verify_chkcert_l_g;
+    int64_t verify_smt2_o_g;
+    int64_t verify_smt2_l_g;
     int64_t verify_timeout_ms_g;
     int64_t verify_unwind_g;
     uint8_t verify_no_cache_g;
@@ -3104,7 +3120,19 @@ typedef struct VnLinRow_g VnLinRow_g;
 struct VnLinRow_g {
     I128_g c_g;
     int64_t off_g;
+    uint8_t strict_g;
+    uint8_t is_real_g;
 };
+
+typedef struct { I128_g e[64]; } a64_I128_g;
+
+typedef struct { uint32_t e[20]; } a20_u32;
+
+typedef struct { uint8_t e[20]; } a20_b;
+
+typedef struct { int64_t e[8]; } a8_i64;
+
+typedef struct { uint8_t e[6]; } a6_u8;
 
 typedef struct VsmtClauseRes_g VsmtClauseRes_g;
 struct VsmtClauseRes_g {
@@ -3128,8 +3156,6 @@ struct VsmtBind_g {
     int64_t off_g;
     int64_t len_g;
 };
-
-typedef struct { int64_t e[8]; } a8_i64;
 
 typedef struct VsmtQBind_g VsmtQBind_g;
 struct VsmtQBind_g {

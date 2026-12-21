@@ -22,7 +22,8 @@ CONSTANTS
     CacheKeyMode    \* "sound" (full key) or "mutant_drop_flags" (planted bug)
 
 Strictness == {"none", "checkfree", "abortfree"}
-Commands   == {"build", "claims", "fallback_report", "verify_cert"}
+Commands   == {"build", "claims", "fallback_report", "verify_cert", "check_cert"}
+CertStates == {"none", "valid", "stale", "tampered"}
 
 VARIABLES
     srcVer,         \* Current source revision (1..MaxVer)
@@ -38,11 +39,12 @@ VARIABLES
     lastServedVer,  \* Snapshot of served build metadata to check freshness
     lastServedStrict,
     lastServedFFI,
-    lastServedNR
+    lastServedNR,
+    certState       \* Offline proof-certificate state: "none" | "valid" | "stale" | "tampered"
 
 vars == <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI,
           cache, lastCmd, lastVerdict, lastFromCache,
-          lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
+          lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
 
 CacheKey(v, kept, st, ffi, nr) ==
     IF CacheKeyMode = "sound"
@@ -70,6 +72,7 @@ Init ==
     /\ lastServedStrict = "none"
     /\ lastServedFFI = FALSE
     /\ lastServedNR = FALSE
+    /\ certState = "none"
 
 \* Edit source, strictness, checks, or FFI (clears previous command verdict until next run)
 EditProgram ==
@@ -78,6 +81,9 @@ EditProgram ==
         /\ strictness' = st
         /\ hasKeptCheck' = kept
         /\ hasFFI' = ffi
+        /\ certState' = IF certState = "valid" /\ (v # srcVer \/ st # strictness \/ kept # hasKeptCheck \/ ffi # hasFFI)
+                        THEN "stale"
+                        ELSE certState
     /\ lastVerdict' = "none"
     /\ lastFromCache' = FALSE
     /\ UNCHANGED <<noRestrict, failOnFFI, cache, lastCmd,
@@ -90,7 +96,7 @@ ToggleFlags ==
     /\ lastVerdict' = "none"
     /\ lastFromCache' = FALSE
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, cache, lastCmd,
-                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
 
 \* Run `k build`: may hit cache ONLY if key matches; on miss, compile & verify
 RunBuild ==
@@ -122,7 +128,7 @@ RunBuild ==
                                                               ffi |-> hasFFI, nr |-> noRestrict]}
                ELSE /\ lastVerdict' = "fail"
                     /\ UNCHANGED <<cache, lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
-    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI>>
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, certState>>
 
 \* Run `k claims` or `--native-fallback-report`: never uses or mutates executable cache
 RunClaims ==
@@ -133,14 +139,14 @@ RunClaims ==
     /\ lastServedStrict' = strictness
     /\ lastServedFFI' = hasFFI
     /\ lastServedNR' = noRestrict
-    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache>>
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, certState>>
 
 RunFallbackReport ==
     /\ lastCmd' = "fallback_report"
     /\ lastFromCache' = FALSE
     /\ lastVerdict' = "ok"
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
-                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
 
 \* Run `k verify --proof-cert`: issues tamper-evident certificate ONLY when all specs pass
 RunVerifyCert ==
@@ -149,11 +155,33 @@ RunVerifyCert ==
     /\ lastVerdict' = IF CacheKeyMode = "mutant_cert_skip_check"
                       THEN "ok"
                       ELSE IF ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI) THEN "ok" ELSE "fail"
+    /\ certState' = IF (CacheKeyMode = "mutant_cert_skip_check" \/ ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI))
+                    THEN "valid"
+                    ELSE certState
     /\ lastServedVer' = srcVer
     /\ lastServedStrict' = strictness
     /\ lastServedFFI' = hasFFI
     /\ lastServedNR' = noRestrict
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache>>
+
+\* Adversary tampers with an on-disk proof certificate JSON file
+TamperCert ==
+    /\ certState \in {"valid", "stale"}
+    /\ certState' = "tampered"
+    /\ lastVerdict' = "none"
+    /\ lastFromCache' = FALSE
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
+                   lastCmd, lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
+
+\* Run `k verify --verify-cert <cert.json> <file.k>`: offline SHA-256 verification
+RunCheckCert ==
+    /\ lastCmd' = "check_cert"
+    /\ lastFromCache' = FALSE
+    /\ lastVerdict' = IF CacheKeyMode = "mutant_verify_cert_skip_hash"
+                      THEN "ok"
+                      ELSE IF certState = "valid" THEN "ok" ELSE "fail"
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
 
 Next ==
     \/ EditProgram
@@ -162,6 +190,8 @@ Next ==
     \/ RunClaims
     \/ RunFallbackReport
     \/ RunVerifyCert
+    \/ TamperCert
+    \/ RunCheckCert
 
 Spec == Init /\ [][Next]_vars
 
@@ -182,7 +212,7 @@ AbortFreeImpliesNoKept ==
         ~hasKeptCheck
 
 ReportingNeverHitsCache ==
-    (lastCmd \in {"claims", "fallback_report", "verify_cert"}) => ~lastFromCache
+    (lastCmd \in {"claims", "fallback_report", "verify_cert", "check_cert"}) => ~lastFromCache
 
 CertBindsAllSpecs ==
     (lastCmd = "verify_cert" /\ lastVerdict = "ok") =>
@@ -191,6 +221,11 @@ CertBindsAllSpecs ==
         /\ lastServedStrict = strictness
         /\ lastServedFFI = hasFFI
         /\ lastServedNR = noRestrict
+        /\ ~lastFromCache
+
+VerifyCertDetectsTampering ==
+    (lastCmd = "check_cert" /\ lastVerdict = "ok") =>
+        /\ certState = "valid"
         /\ ~lastFromCache
 
 ============================================================================

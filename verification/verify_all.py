@@ -95,6 +95,21 @@ def run_z3() -> None:
         ("MUTANT_CHECK_OVERLAPPING_SUBSLICE", "sat"),
         ("THEOREM_28_FINITE_FLOAT_AND_CERT_BINDING_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_FLOAT_DROP_DIVZERO", "sat"),
+        ("THEOREM_29_BUILTIN_REAL_FM_NO_INT_ROUNDING", "unsat"),
+        ("MUTANT_CHECK_REAL_INT_ROUNDING_UNSOUND", "sat"),
+        ("THEOREM_30_MCCORMICK_BILINEAR_ENVELOPE_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_MCCORMICK_FLIP_SIGN", "sat"),
+        ("THEOREM_31_GROWABLE_LIMITED_CONTAINER_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_LIMITED_DROP_CAP_CHECK", "sat"),
+        ("THEOREM_32_SOA_STRUCT_SLICE_INVARIANT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SOA_SKIP_WRITE_INVARIANT", "sat"),
+        ("THEOREM_33_WHILE_HOUDINI_ZERO_TCB_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_WHILE_HOUDINI_DROP_TERM", "sat"),
+        ("THEOREM_34_BITWISE_AND_VAR_SHIFT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_VAR_SHIFT_DROP_BOUND", "sat"),
+        ("THEOREM_35_OFFLINE_CERT_CRYPTO_BINDING_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_CERT_SKIP_SOURCE_HASH", "sat"),
+        ("THEOREM_36_EMIT_SMT2_AUDIT_EQUIVALENCE_SOUNDNESS", "unsat"),
     ]
     idx = 0
     for name, want in expected:
@@ -181,7 +196,8 @@ def main() -> None:
         "    NoSilentFFIBypass\n"
         "    AbortFreeImpliesNoKept\n"
         "    ReportingNeverHitsCache\n"
-        "    CertBindsAllSpecs\n",
+        "    CertBindsAllSpecs\n"
+        "    VerifyCertDetectsTampering\n",
         encoding="utf-8",
     )
     try:
@@ -201,13 +217,35 @@ def main() -> None:
         "    NoSilentFFIBypass\n"
         "    AbortFreeImpliesNoKept\n"
         "    ReportingNeverHitsCache\n"
-        "    CertBindsAllSpecs\n",
+        "    CertBindsAllSpecs\n"
+        "    VerifyCertDetectsTampering\n",
         encoding="utf-8",
     )
     try:
         run_tlc(tla_jar, mut_cfg2, expect_pass=False, label="mutant_issue_cert_without_spec_check")
     finally:
         mut_cfg2.unlink(missing_ok=True)
+
+    # Planted mutant 3: offline --verify-cert skips hash check -> must violate VerifyCertDetectsTampering!
+    mut_cfg3 = VERIF / "_mutant_check_cert_tmp.cfg"
+    mut_cfg3.write_text(
+        "SPECIFICATION Spec\n"
+        "CONSTANTS\n"
+        "    MaxVer = 1\n"
+        '    CacheKeyMode = "mutant_verify_cert_skip_hash"\n'
+        "INVARIANTS\n"
+        "    NoStaleCacheHit\n"
+        "    NoSilentFFIBypass\n"
+        "    AbortFreeImpliesNoKept\n"
+        "    ReportingNeverHitsCache\n"
+        "    CertBindsAllSpecs\n"
+        "    VerifyCertDetectsTampering\n",
+        encoding="utf-8",
+    )
+    try:
+        run_tlc(tla_jar, mut_cfg3, expect_pass=False, label="mutant_verify_cert_skip_hash")
+    finally:
+        mut_cfg3.unlink(missing_ok=True)
 
     print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
 

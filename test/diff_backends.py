@@ -2613,7 +2613,7 @@ fn main() {
 
         print("  [E2E PASS] V15 formal verification (nested structs + invariants, sub-slices xs[lo..hi] + distinct, Zero-TCB Houdini S-024) verified")
 
-    print("[20/20] V16 formal verification: finite-float (S-025), --sarif, --proof-cert, and --dir...")
+    print("[20/24] V16 formal verification: finite-float (S-025/S-026), --sarif, --proof-cert, and --dir...")
     import hashlib
     with tempfile.TemporaryDirectory(prefix="k_diff_v16_") as td:
         tdp = Path(td)
@@ -2621,7 +2621,7 @@ fn main() {
         env_v16["K_HOME"] = str(tdp / "khome")
         has_z3_v16 = shutil.which("z3") is not None
 
-        # V16.1 (S-025): Finite-float contracts (`Real` on --solver z3, fail-closed Unknown on --solver builtin)
+        # V16.1 / V17 (S-025/S-026): Finite-float contracts proved on BOTH --solver builtin AND --solver z3!
         v16_flt = tdp / "v16_float.k"
         v16_flt.write_text(
             "fn lerp(a: f64, b: f64, t: f64) -> f64\n"
@@ -2637,42 +2637,35 @@ fn main() {
         )
         r_f_run = run([str(exe), "run", "--no-bce", str(v16_flt)])
         assert r_f_run.returncode == 0 and r_f_run.stdout.decode().strip() == "6.0 5.0", (r_f_run.stdout, r_f_run.stderr)
-        # Builtin must fail closed (Unknown) on floats
-        r_f_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
-        j_f_bi = json.loads(r_f_bi.stdout)
-        assert r_f_bi.returncode == 1 and j_f_bi["ok"] is False and j_f_bi["summary"]["unknown"] >= 1, j_f_bi
-
-        if has_z3_v16:
-            r_f_z3 = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
-            j_f_z3 = json.loads(r_f_z3.stdout)
-            assert r_f_z3.returncode == 0 and j_f_z3["ok"] is True and j_f_z3["summary"]["smt_verified"] == 2, j_f_z3
-
+        v16_flt_unb = tdp / "v16_float_unbounded.k"
+        v16_flt_unb.write_text(
+            "fn bad_unbounded(x: f64) -> f64\n"
+            "    ensures eq: result == x\n"
+            "{ return x; }\n"
+            "fn main() { let _ = bad_unbounded(1.0); }\n",
+            encoding="utf-8",
+        )
+        v16_flt_div0 = tdp / "v16_float_div0.k"
+        v16_flt_div0.write_text(
+            "fn bad_div(a: f64, b: f64) -> f64\n"
+            "    requires 0.0 <= a && a <= 10.0 && -1.0 <= b && b <= 1.0\n"
+            "    ensures ok: result == a / b\n"
+            "{ return a / b; }\n"
+            "fn main() { let _ = bad_div(1.0, 1.0); }\n",
+            encoding="utf-8",
+        )
+        for slv in (("builtin", "z3") if has_z3_v16 else ("builtin",)):
+            r_f = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
+            j_f = json.loads(r_f.stdout)
+            assert r_f.returncode == 0 and j_f["ok"] is True and j_f["summary"]["smt_verified"] == 2, (slv, j_f)
             # Negative S-025a: unguarded float param (missing finite bounds -> NaN/Inf risk) must fail closed Unknown!
-            v16_flt_unb = tdp / "v16_float_unbounded.k"
-            v16_flt_unb.write_text(
-                "fn bad_unbounded(x: f64) -> f64\n"
-                "    ensures eq: result == x\n"
-                "{ return x; }\n"
-                "fn main() { let _ = bad_unbounded(1.0); }\n",
-                encoding="utf-8",
-            )
-            r_u = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt_unb)], capture_output=True, text=True, env=env_v16)
+            r_u = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt_unb)], capture_output=True, text=True, env=env_v16)
             j_u = json.loads(r_u.stdout)
-            assert r_u.returncode == 1 and j_u["ok"] is False and j_u["summary"]["unknown"] >= 1, j_u
-
+            assert r_u.returncode == 1 and j_u["ok"] is False and j_u["summary"]["unknown"] >= 1, (slv, j_u)
             # Negative S-025b: float division by zero must be caught as Counterexample!
-            v16_flt_div0 = tdp / "v16_float_div0.k"
-            v16_flt_div0.write_text(
-                "fn bad_div(a: f64, b: f64) -> f64\n"
-                "    requires 0.0 <= a && a <= 10.0 && -1.0 <= b && b <= 1.0\n"
-                "    ensures ok: result == a / b\n"
-                "{ return a / b; }\n"
-                "fn main() { let _ = bad_div(1.0, 1.0); }\n",
-                encoding="utf-8",
-            )
-            r_d0 = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt_div0)], capture_output=True, text=True, env=env_v16)
+            r_d0 = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt_div0)], capture_output=True, text=True, env=env_v16)
             j_d0 = json.loads(r_d0.stdout)
-            assert r_d0.returncode == 1 and j_d0["ok"] is False and j_d0["summary"]["counterexamples"] >= 1, j_d0
+            assert r_d0.returncode == 1 and j_d0["ok"] is False and j_d0["summary"]["counterexamples"] >= 1, (slv, j_d0)
 
         # V16.2 + V16.3: `--sarif` (SARIF 2.1.0) & `--proof-cert` (tamper-evident SHA-256 certificate)
         v16_ok = tdp / "v16_ok.k"
@@ -2737,7 +2730,230 @@ fn main() {
         r_dir_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
         assert r_dir_bad.returncode == 1, (r_dir_bad.stdout, r_dir_bad.stderr)
 
-        print("  [E2E PASS] V16 formal verification (S-025 finite-float, --sarif 2.1.0, --proof-cert SHA-256, --dir batch) verified")
+        print("  [E2E PASS] V16 formal verification (S-025/S-026 finite-float, --sarif 2.1.0, --proof-cert SHA-256, --dir batch) verified")
+
+    # 21. V17 Pure-K Zero-Dependency Builtin Finite-Float Prover (S-026)
+    print("[21/24] V17 formal verification: pure-K builtin finite-float, McCormick envelopes, and float struct invariants...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v17_") as td:
+        tdp = Path(td)
+        env_v17 = dict(os.environ)
+        env_v17["K_HOME"] = str(tdp / "khome")
+        v17_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        v17_ok = tdp / "v17_float_ok.k"
+        v17_ok.write_text(
+            "struct AABB2 {\n"
+            "    min_x: f64,\n"
+            "    max_x: f64,\n"
+            "    invariant ordered: -1000.0 <= min_x && min_x <= max_x && max_x <= 1000.0,\n"
+            "}\n"
+            "fn make_aabb(lo: f64, hi: f64) -> AABB2\n"
+            "    requires -1000.0 <= lo && lo <= hi && lo <= 1000.0 && -1000.0 <= hi && hi <= 1000.0\n"
+            "    ensures ok: result.min_x == lo && result.max_x == hi\n"
+            "{ return AABB2 { min_x: lo, max_x: hi }; }\n"
+            "fn lerp_clamped(a: f64, b: f64, t: f64) -> f64\n"
+            "    requires -1000.0 <= a && a <= 1000.0 && -1000.0 <= b && b <= 1000.0 && a <= b && 0.0 <= t && t <= 1.0\n"
+            "    ensures in_bounds: a <= result && result <= b\n"
+            "{ return a + (b - a) * t; }\n"
+            "fn half_sum(a: f64, b: f64) -> f64\n"
+            "    requires -500.0 <= a && a <= 500.0 && -500.0 <= b && b <= 500.0\n"
+            "    ensures exact: result == (a + b) / 2.0\n"
+            "{ return (a + b) / 2.0; }\n"
+            "fn aabb_width(b: AABB2) -> f64\n"
+            "    ensures nonneg: result >= 0.0 && result <= 2000.0\n"
+            "{ return b.max_x - b.min_x; }\n"
+            "fn aabb_expand(b: AABB2, pad_x: f64) -> AABB2\n"
+            "    requires 0.0 <= pad_x && pad_x <= 100.0 && b.min_x - pad_x >= -1000.0 && b.max_x + pad_x <= 1000.0\n"
+            "    ensures wider: result.max_x - result.min_x >= b.max_x - b.min_x\n"
+            "{ return AABB2 { min_x: b.min_x - pad_x, max_x: b.max_x + pad_x }; }\n"
+            "fn main() {\n"
+            "    let box0 = make_aabb(1.0, 5.0);\n"
+            "    let box1 = aabb_expand(box0, 2.0);\n"
+            "    print(lerp_clamped(2.0, 10.0, 0.25), \" \", half_sum(3.0, 7.0), \" \", aabb_width(box1));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v17_run = run([str(exe), "run", "--no-bce", str(v17_ok)])
+        assert r_v17_run.returncode == 0 and r_v17_run.stdout.decode().strip() == "4.0 5.0 8.0", (r_v17_run.stdout, r_v17_run.stderr)
+        for slv in v17_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v17_ok)], capture_output=True, text=True, env=env_v17)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 5, (slv, j_v)
+        print("  [E2E PASS] V17 pure-K zero-dependency builtin finite-float + float struct invariants verified")
+
+    # 22. V18 Growable/Bounded Containers, Fixed-Array Struct Fields & SoA Struct Slices (S-027)
+    print("[22/24] V18 formal verification: T[>..]/T[..N] containers, struct array fields, and SoA struct slices...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v18_") as td:
+        tdp = Path(td)
+        env_v18 = dict(os.environ)
+        env_v18["K_HOME"] = str(tdp / "khome")
+        v18_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        v18_ok = tdp / "v18_ok.k"
+        v18_ok.write_text(
+            "struct Ring8 { data: i64[8], head: i64 }\n"
+            "struct Point { x: i64, y: i64, invariant nonneg: x >= 0 && y >= 0, }\n"
+            "fn push_two(buf: i64[>..]&)\n"
+            "    requires buf.len <= 100\n"
+            "    ensures grew: buf.len == old(buf.len) + 2\n"
+            "{ buf.push(10); buf.push(20); }\n"
+            "fn limited_push_pop(buf: i64[..8]&)\n"
+            "    requires buf.len <= 6\n"
+            "    ensures same: buf.len == old(buf.len)\n"
+            "{ buf.push(1); buf.push(2); buf.pop_n(2); }\n"
+            "fn ring_set_get(r: Ring8&, idx: i64, v: i64) -> i64\n"
+            "    requires 0 <= idx && idx < 8 && -100 <= v && v <= 100\n"
+            "    ensures exact: result == v\n"
+            "{ r.data[idx] = v; return r.data[idx]; }\n"
+            "fn bump_point(pts: Point[:], idx: i64) -> i64\n"
+            "    requires 0 <= idx && idx < pts.len && pts[idx].x <= 1000\n"
+            "    ensures nonneg: result >= 1\n"
+            "{ pts[idx].x = pts[idx].x + 1; return pts[idx].x; }\n"
+            "fn main() {\n"
+            "    var g: i64[>..] = []; push_two(g);\n"
+            "    var b: i64[..8] = []; limited_push_pop(b);\n"
+            "    var r = Ring8 { data: [0, 0, 0, 0, 0, 0, 0, 0], head: 0 };\n"
+            "    let rv = ring_set_get(r, 3, 42);\n"
+            "    var pts: Point[2] = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }];\n"
+            "    let pv = bump_point(pts[..], 0);\n"
+            "    print(g.len, \" \", b.len, \" \", rv, \" \", pv);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v18_run = run([str(exe), "run", str(v18_ok)])
+        assert r_v18_run.returncode == 0 and r_v18_run.stdout.decode().strip() == "2 0 42 2", (r_v18_run.stdout, r_v18_run.stderr)
+        for slv in v18_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v18_ok)], capture_output=True, text=True, env=env_v18)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
+
+        # V18 negative: bounded capacity overflow + ring array OOB caught as Counterexample
+        v18_neg = tdp / "v18_neg.k"
+        v18_neg.write_text(
+            "struct Ring4 { data: i64[4], }\n"
+            "fn bad_cap(buf: i64[..4]&)\n"
+            "    requires buf.len <= 4\n"
+            "    ensures grew: buf.len == old(buf.len) + 1\n"
+            "{ buf.push(1); }\n"
+            "fn bad_ring_oob(r: Ring4, idx: i64) -> i64\n"
+            "    requires 0 <= idx && idx <= 4\n"
+            "    ensures ok: result == r.data[idx]\n"
+            "{ return r.data[idx]; }\n"
+            "fn main() { var b: i64[..4] = []; bad_cap(b); let r = Ring4 { data: [1, 2, 3, 4] }; let _ = bad_ring_oob(r, 0); }\n",
+            encoding="utf-8",
+        )
+        for slv in v18_solvers:
+            r_vn = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v18_neg)], capture_output=True, text=True, env=env_v18)
+            j_vn = json.loads(r_vn.stdout)
+            assert r_vn.returncode == 1 and j_vn["ok"] is False and j_vn["summary"]["counterexamples"] == 2, (slv, j_vn)
+        print("  [E2E PASS] V18 growable/bounded containers, fixed-array struct fields, and SoA struct slices verified")
+
+    # 23. V19 While-Loop Houdini, Variable Shifts, Bitwise Range Axioms & 64-Var Builtin Prover (S-028)
+    print("[23/24] V19 formal verification: while-Houdini, variable shifts/bitwise, struct eq, and 64-var capacity...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v19_") as td:
+        tdp = Path(td)
+        env_v19 = dict(os.environ)
+        env_v19["K_HOME"] = str(tdp / "khome")
+        v19_ok = tdp / "v19_ok.k"
+        v19_ok.write_text(
+            "struct Pair { a: i64, b: i64 }\n"
+            "fn while_houdini_transfer(a0: i64, b0: i64) -> i64\n"
+            "    requires 0 <= a0 && a0 <= 100 && 0 <= b0 && b0 <= 100\n"
+            "    ensures conserved: result == a0 + b0\n"
+            "{\n"
+            "    var a = a0; var b = b0;\n"
+            "    while a > 0 { a -= 1; b += 1; }\n"
+            "    return b;\n"
+            "}\n"
+            "fn var_shift_and_bits(x: i64, y: i64, k: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000 && 0 <= y && y <= 500 && 0 <= k && k < 8\n"
+            "    ensures bounded: 0 <= result && result <= 500\n"
+            "{ return (x & y) >> k; }\n"
+            "fn xor_self_zero(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures zero: result == 0\n"
+            "{ return x ^ x; }\n"
+            "fn struct_eq_refl(p: Pair) -> bool\n"
+            "    requires 0 <= p.a && p.a <= 100 && 0 <= p.b && p.b <= 100\n"
+            "    ensures same: result == true\n"
+            "{ let q = Pair { a: p.a, b: p.b }; return p == q; }\n"
+            "fn main() {\n"
+            "    let p = Pair { a: 3, b: 4 };\n"
+            "    print(while_houdini_transfer(7, 5), \" \", var_shift_and_bits(12, 10, 1), \" \", xor_self_zero(9), \" \", struct_eq_refl(p));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v19_run = run([str(exe), "run", str(v19_ok)])
+        assert r_v19_run.returncode == 0 and r_v19_run.stdout.decode().strip() == "12 4 0 true", (r_v19_run.stdout, r_v19_run.stderr)
+        r_v19_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v19_ok)], capture_output=True, text=True, env=env_v19)
+        j_v19_bi = json.loads(r_v19_bi.stdout)
+        assert r_v19_bi.returncode == 0 and j_v19_bi["ok"] is True and j_v19_bi["summary"]["smt_verified"] == 4, j_v19_bi
+
+        # V19 negative: non-terminating while loop & negative shift count caught fail-closed
+        v19_neg = tdp / "v19_neg.k"
+        v19_neg.write_text(
+            "fn nonterm_while(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10\n"
+            "    ensures ok: result >= 0\n"
+            "{ var x = n; while x >= 0 { x = x; } return x; }\n"
+            "fn bad_shift(x: i64, k: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100 && -1 <= k && k < 8\n"
+            "    ensures ok: result >= 0\n"
+            "{ return x >> k; }\n"
+            "fn main() { let _ = bad_shift(4, 1); if false { let _ = nonterm_while(1); } }\n",
+            encoding="utf-8",
+        )
+        r_v19_neg = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v19_neg)], capture_output=True, text=True, env=env_v19)
+        j_v19_neg = json.loads(r_v19_neg.stdout)
+        assert r_v19_neg.returncode == 1 and j_v19_neg["ok"] is False and j_v19_neg["summary"]["counterexamples"] == 2, j_v19_neg
+        print("  [E2E PASS] V19 while-Houdini, variable shifts/bitwise, composite struct eq, and negative fail-closed verified")
+
+    # 24. V20 Offline Cryptographic `--verify-cert` & Reproducible `--emit-smt2` Audit Export (S-029/S-030)
+    print("[24/24] V20 formal verification: offline --verify-cert and reproducible --emit-smt2 audit export...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v20_") as td:
+        tdp = Path(td)
+        env_v20 = dict(os.environ)
+        env_v20["K_HOME"] = str(tdp / "khome")
+        v20_src = tdp / "v20_audit.k"
+        v20_src.write_text(
+            "fn clamp_u(x: i64, hi: i64) -> i64\n"
+            "    requires 0 <= hi && hi <= 1000\n"
+            "    ensures ok: 0 <= result && result <= hi\n"
+            "{ if x < 0 { return 0; } if x > hi { return hi; } return x; }\n"
+            "fn main() { print(clamp_u(5, 10)); }\n",
+            encoding="utf-8",
+        )
+        cert_path = tdp / "v20.cert.json"
+        smt2_dir = tdp / "v20_smt2"
+        r_emit = subprocess.run(
+            [str(exe), "verify", "--solver", "builtin", "--no-cache", "--proof-cert", str(cert_path), "--emit-smt2", str(smt2_dir), "--json", str(v20_src)],
+            capture_output=True, text=True, env=env_v20,
+        )
+        j_emit = json.loads(r_emit.stdout)
+        smt2_files = sorted(smt2_dir.glob("*.smt2"))
+        assert r_emit.returncode == 0 and j_emit["ok"] is True and cert_path.exists() and len(smt2_files) >= 1 and j_emit["summary"]["smt2_emitted"] >= 1, (j_emit, smt2_files)
+        # Offline verification succeeds with zero solver invocation
+        r_chk_ok = subprocess.run([str(exe), "verify", "--verify-cert", str(cert_path), "--json", str(v20_src)], capture_output=True, text=True, env=env_v20)
+        j_chk_ok = json.loads(r_chk_ok.stdout)
+        assert r_chk_ok.returncode == 0 and j_chk_ok["ok"] is True and j_chk_ok["cert_verified"] is True, j_chk_ok
+        # Tampered certificate JSON MUST fail closed
+        bad_cert = tdp / "v20_bad.cert.json"
+        bad_cert.write_text(cert_path.read_text(encoding="utf-8").replace('"smt_verified":1', '"smt_verified":2'), encoding="utf-8")
+        r_chk_bad = subprocess.run([str(exe), "verify", "--verify-cert", str(bad_cert), "--json", str(v20_src)], capture_output=True, text=True, env=env_v20)
+        j_chk_bad = json.loads(r_chk_bad.stdout)
+        assert r_chk_bad.returncode == 1 and j_chk_bad["ok"] is False and j_chk_bad["cert_verified"] is False, j_chk_bad
+        # Tampered source file MUST fail closed
+        bad_src = tdp / "v20_tampered.k"
+        bad_src.write_text(v20_src.read_text(encoding="utf-8") + "\n// tampered\n", encoding="utf-8")
+        r_chk_src = subprocess.run([str(exe), "verify", "--verify-cert", str(cert_path), "--json", str(bad_src)], capture_output=True, text=True, env=env_v20)
+        j_chk_src = json.loads(r_chk_src.stdout)
+        assert r_chk_src.returncode == 1 and j_chk_src["ok"] is False and j_chk_src["cert_verified"] is False, j_chk_src
+        # External audit: if z3 is on PATH, every emitted .smt2 script must independently reproduce
+        # K_WITNESS -> sat, K_MUTANT -> sat, K_PROOF -> unsat!
+        z3_on_path = shutil.which("z3")
+        if z3_on_path:
+            for sf in smt2_files:
+                rz = subprocess.run([z3_on_path, str(sf)], capture_output=True, text=True)
+                assert "K_WITNESS\nsat\n" in rz.stdout and "K_MUTANT\nsat\n" in rz.stdout and "K_PROOF\nunsat\n" in rz.stdout, (sf, rz.stdout, rz.stderr)
+        print("  [E2E PASS] V20 offline --verify-cert (valid + tamper/source-drift detection) and --emit-smt2 audit export verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

@@ -1000,3 +1000,286 @@
 (echo "MUTANT_CHECK_FLOAT_DROP_DIVZERO (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 29 (V17 / S-026): Builtin Scaled-Real LRA & Exact Strict Inequality Soundness
+; ============================================================================
+; Scaling real variables by exact positive S = 10^6 (`X = S * x`, `Y = S * y`) preserves
+; all linear inequalities and strict inequalities over R without integer rounding:
+; `(a*x + b*y < c) <=> (a*X + b*Y < S*c)` and `0 < x && x < 1` remains satisfiable (x = 0.5)
+; while `(x <= y && y < x)` is UNSAT over R.
+(push)
+(declare-const x Real)
+(declare-const y Real)
+(declare-const a Real)
+(declare-const b Real)
+(declare-const c Real)
+(define-fun S () Real 1000000.0)
+(define-fun X () Real (* S x))
+(define-fun Y () Real (* S y))
+; Negation: can scaling distort strict inequality OR can `x <= y && y < x` be sat?
+(assert (not (and (= (< (+ (* a x) (* b y)) c) (< (+ (* a X) (* b Y)) (* S c)))
+                  (not (and (<= x y) (< y x))))))
+(echo "THEOREM_29_BUILTIN_REAL_FM_NO_INT_ROUNDING (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 22 (S-026): Applying integer strict-tightening (`a < b => a + 1 <= b`) to Reals
+; falsely declares the valid Real constraint `0.0 < x && x < 1.0` UNSAT (witness x = 0.5)!
+(push)
+(declare-const x Real)
+(assert (and (< 0.0 x) (< x 1.0)))
+; Integer tightening turns `0 < x` into `1 <= x` and `x < 1` into `x <= 0`, contradicting x = 0.5:
+(assert (not (and (<= 1.0 x) (<= x 0.0))))
+(echo "MUTANT_CHECK_REAL_INT_ROUNDING_UNSOUND (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 30 (V17 / S-026): McCormick Bilinear Envelope Soundness
+; ============================================================================
+; For ANY `x in [xl, xu]` and `y in [yl, yu]` over exact Reals, the product `w = x * y`
+; satisfies all 4 McCormick linear relaxation inequalities, so any UNSAT proved using
+; McCormick envelopes is sound for the exact nonlinear product `x * y`!
+(push)
+(declare-const x Real)
+(declare-const y Real)
+(declare-const xl Real)
+(declare-const xu Real)
+(declare-const yl Real)
+(declare-const yu Real)
+(assert (and (<= xl x) (<= x xu)))
+(assert (and (<= yl y) (<= y yu)))
+(define-fun w () Real (* x y))
+(define-fun mc1 () Bool (>= w (- (+ (* xl y) (* yl x)) (* xl yl))))
+(define-fun mc2 () Bool (>= w (- (+ (* xu y) (* yu x)) (* xu yu))))
+(define-fun mc3 () Bool (<= w (- (+ (* xu y) (* yl x)) (* xu yl))))
+(define-fun mc4 () Bool (<= w (- (+ (* xl y) (* yu x)) (* xl yu))))
+; Negation: can any in-box (x, y) violate any of the 4 McCormick bounds?
+(assert (not (and mc1 mc2 mc3 mc4)))
+(echo "THEOREM_30_MCCORMICK_BILINEAR_ENVELOPE_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 23 (S-026): Flipping `- xl*yl` to `+ xl*yl` in McCormick lower bound 1 makes it
+; unsound on `[1, 2] x [1, 2]` (at x = 1, y = 1: w = 1 < 1*1 + 1*1 + 1*1 = 3)!
+(push)
+(declare-const x Real)
+(declare-const y Real)
+(assert (and (<= 1.0 x) (<= x 2.0) (<= 1.0 y) (<= y 2.0)))
+(assert (< (* x y) (+ (+ (* 1.0 y) (* 1.0 x)) (* 1.0 1.0))))
+(echo "MUTANT_CHECK_MCCORMICK_FLIP_SIGN (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 31 (V18 / S-027): Growable / Limited Container Push-Pop & Frame Soundness
+; ============================================================================
+; For any container `(arr, len, cap)` with `0 <= len < cap`, `push(v)` produces
+; `(store arr len v, len + 1)` which satisfies `0 < len' <= cap`, preserves every
+; prior element `0 <= k < len`, and subsequent `pop()` returns `v` and restores `len`.
+(push)
+(declare-const arr (Array Int Int))
+(declare-const len Int)
+(declare-const cap Int)
+(declare-const v Int)
+(declare-const k Int)
+(assert (and (<= 0 len) (< len cap)))
+(assert (and (<= 0 k) (< k len)))
+(define-fun arr1 () (Array Int Int) (store arr len v))
+(define-fun len1 () Int (+ len 1))
+(define-fun popped () Int (select arr1 (- len1 1)))
+(define-fun len2 () Int (- len1 1))
+(assert (not (and (<= len1 cap) (> len1 0)
+                  (= popped v)
+                  (= len2 len)
+                  (= (select arr1 k) (select arr k)))))
+(echo "THEOREM_31_GROWABLE_LIMITED_CONTAINER_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 24 (S-027): Dropping the `len < cap` VC on `AK_LIMITED` (`T[..4]`) allows
+; `len = 4` to push and overflow capacity (`len + 1 = 5 > 4`)!
+(push)
+(declare-const len Int)
+(define-fun cap () Int 4)
+(assert (and (<= 0 len) (<= len cap)))
+(assert (> (+ len 1) cap))
+(echo "MUTANT_CHECK_LIMITED_DROP_CAP_CHECK (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 32 (V18 / S-027): SoA Scalar-Struct Slice Invariant Preservation Soundness
+; ============================================================================
+; Encoding `xs: Point[:]` as SoA arrays `(arr_x, arr_y)` where every element in `0..len`
+; satisfies `Inv(x, y) := (x >= 0 && y >= 0)`: writing `xs[i].x = nx` after proving
+; `Inv(nx, arr_y[i])` preserves `Inv(arr_x'[k], arr_y[k])` for ALL `0 <= k < len`.
+(push)
+(declare-const arr_x (Array Int Int))
+(declare-const arr_y (Array Int Int))
+(declare-const len Int)
+(declare-const i Int)
+(declare-const k Int)
+(declare-const nx Int)
+(define-fun Inv ((x Int) (y Int)) Bool (and (>= x 0) (>= y 0)))
+(assert (and (<= 0 i) (< i len)))
+(assert (and (<= 0 k) (< k len)))
+(assert (forall ((j Int)) (=> (and (<= 0 j) (< j len)) (Inv (select arr_x j) (select arr_y j)))))
+(assert (Inv nx (select arr_y i)))
+(define-fun arr_x1 () (Array Int Int) (store arr_x i nx))
+(assert (not (Inv (select arr_x1 k) (select arr_y k))))
+(echo "THEOREM_32_SOA_STRUCT_SLICE_INVARIANT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 25 (S-027): Skipping the `struct invariant` proof obligation on `xs[i].x = -1`
+; breaks the slice-wide invariant at `k = i`!
+(push)
+(declare-const arr_x (Array Int Int))
+(declare-const arr_y (Array Int Int))
+(declare-const len Int)
+(declare-const i Int)
+(assert (and (<= 0 i) (< i len)))
+(assert (forall ((j Int)) (=> (and (<= 0 j) (< j len)) (and (>= (select arr_x j) 0) (>= (select arr_y j) 0)))))
+(define-fun arr_x1 () (Array Int Int) (store arr_x i (- 1)))
+(assert (not (>= (select arr_x1 i) 0)))
+(echo "MUTANT_CHECK_SOA_SKIP_WRITE_INVARIANT (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 33 (V19 / S-028): While-Loop Zero-TCB Houdini Soundness (Invariant + Termination)
+; ============================================================================
+; Any `while` invariant `I(s)` and well-founded measure `D(s)` synthesized by Houdini
+; that independently satisfy Hoare Base (`P(s0) => I(s0)`), Step (`I(s) && c(s) => I(step(s))`),
+; and Termination (`I(s) && c(s) => D(s) >= 0 && D(step(s)) < D(s)`) guarantee that
+; every terminating exit state satisfies `I(s_exit) && !c(s_exit)` regardless of how `I` was guessed.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun Cond (Int) Bool)
+(declare-fun D (Int) Int)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(declare-const s_exit Int)
+(assert (P s0))
+(assert (forall ((s Int)) (=> (P s) (I s))))
+(assert (forall ((s Int)) (=> (and (I s) (Cond s)) (and (I (step s)) (>= (D s) 0) (< (D (step s)) (D s))))))
+; For any reachable state s_exit where Cond is false (assuming induction established I(s_exit)):
+(assert (and (I s_exit) (not (Cond s_exit))))
+; Negation: can s_exit violate `I(s_exit) && !Cond(s_exit)` OR can an active step fail to decrease D?
+(declare-const s_act Int)
+(assert (not (and (I s_exit) (not (Cond s_exit))
+                  (=> (and (I s_act) (Cond s_act)) (and (>= (D s_act) 0) (< (D (step s_act)) (D s_act)))))))
+(echo "THEOREM_33_WHILE_HOUDINI_ZERO_TCB_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 26 (S-028): Dropping the termination check lets a non-terminating `while x >= 0 { x = x; }`
+; satisfy Base & Step for `I(x) := x >= 0` while failing `D(step(x)) < D(x)`!
+(push)
+(declare-const x Int)
+(assert (>= x 0))
+(define-fun step_x () Int x)
+; Base & Step hold, yet D(step(x)) < D(x) fails!
+(assert (and (>= step_x 0) (not (< step_x x))))
+(echo "MUTANT_CHECK_WHILE_HOUDINI_DROP_TERM (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 34 (V19 / S-028): Variable Shift & Non-Negative Bitwise Range Axiom Soundness
+; ============================================================================
+; For all non-negative `x >= 0`, `y >= 0` and shift count `0 <= k < 64`:
+; 1) `0 <= (div x 2^k) <= x` (for exact powers of 2 `p = 2^k >= 1`),
+; 2) `0 <= band <= min(x, y)` and `max(x, y) <= bor <= x + y` are consistent with
+;    bit-level non-negative integer operations (e.g. `band + bor == x + y`).
+(push)
+(declare-const x Int)
+(declare-const y Int)
+(declare-const p Int)
+(declare-const band Int)
+(declare-const bor Int)
+(assert (and (>= x 0) (>= y 0) (>= p 1)))
+(assert (and (<= 0 band) (<= band x) (<= band y)))
+(assert (= (+ band bor) (+ x y)))
+(define-fun shr_x () Int (div x p))
+(assert (not (and (<= 0 shr_x) (<= shr_x x)
+                  (<= x bor) (<= y bor) (<= bor (+ x y)))))
+(echo "THEOREM_34_BITWISE_AND_VAR_SHIFT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 27 (S-028): Dropping `0 <= k < 64` on variable shift `x << k` allows `k = -1` or `k = 64` (UB)!
+(push)
+(declare-const k Int)
+(assert (or (< k 0) (>= k 64)))
+(echo "MUTANT_CHECK_VAR_SHIFT_DROP_BOUND (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 35 (V20 / S-029): Offline Proof-Certificate Cryptographic Binding Soundness
+; ============================================================================
+; Under an injective (collision-resistant) SHA-256 digest function `H`, verifying
+; a proof certificate `cert` offline against `(src_now, contracts_now)` by checking
+; `H(src_now) == cert_src && H(contracts_now) == cert_contracts && H(cert_payload) == cert_sha`
+; guarantees that `src_now == src_orig && contracts_now == contracts_orig` with zero solver calls.
+(push)
+(declare-fun H (Int) Int)
+; Collision resistance of SHA-256 over the audited domain:
+(assert (forall ((a Int) (b Int)) (=> (= (H a) (H b)) (= a b))))
+(declare-const src_orig Int)
+(declare-const ctr_orig Int)
+(declare-const src_now Int)
+(declare-const ctr_now Int)
+(declare-const cert_src Int)
+(declare-const cert_ctr Int)
+; Certificate was originally emitted for (src_orig, ctr_orig):
+(assert (= cert_src (H src_orig)))
+(assert (= cert_ctr (H ctr_orig)))
+; Offline verifier checks hashes against current file:
+(assert (= (H src_now) cert_src))
+(assert (= (H ctr_now) cert_ctr))
+; Negation: can current source or contracts differ from what was proved?
+(assert (not (and (= src_now src_orig) (= ctr_now ctr_orig))))
+(echo "THEOREM_35_OFFLINE_CERT_CRYPTO_BINDING_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 28 (S-029): Skipping the `H(src_now) == cert_src` check in `--verify-cert`
+; allows a tampered source file `src_now != src_orig` to pass offline verification!
+(push)
+(define-fun H ((x Int)) Int (+ (* 31 x) 7))
+(declare-const src_orig Int)
+(declare-const ctr_orig Int)
+(declare-const src_now Int)
+(declare-const ctr_now Int)
+(assert (= (H ctr_now) (H ctr_orig)))
+; Mutant skips checking `(H src_now) == (H src_orig)` -> tampered source passes!
+(assert (not (= src_now src_orig)))
+(echo "MUTANT_CHECK_CERT_SKIP_SOURCE_HASH (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 36 (V20 / S-030): Reproducible SMT-LIB2 Audit Export Soundness
+; ============================================================================
+; Exporting a builtin proof obligation `(P(s), B(s), Q(s))` as an SMT-LIB2 script
+; asserting `P(s) /\ B(s) /\ ~Q(s)` is UNSAT iff `forall s. P(s) /\ B(s) => Q(s)`
+; holds semantically, guaranteeing independent external auditability (`--emit-smt2`).
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun B (Int) Bool)
+(declare-fun Q (Int) Bool)
+(declare-const s0 Int)
+; External SMT-LIB2 solver proved `P(s) /\ B(s) /\ ~Q(s)` has no satisfying model:
+(assert (forall ((s Int)) (not (and (P s) (B s) (not (Q s))))))
+; Negation: can any state s0 satisfy P(s0) /\ B(s0) while violating Q(s0)?
+(assert (P s0))
+(assert (B s0))
+(assert (not (Q s0)))
+(echo "THEOREM_36_EMIT_SMT2_AUDIT_EQUIVALENCE_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)

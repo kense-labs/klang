@@ -624,6 +624,8 @@ struct CliConfig {
     verify_bmc_o:      i64         = 0, verify_bmc_l: i64 = 0,
     verify_sarif_o:    i64         = 0, verify_sarif_l: i64 = 0,
     verify_cert_o:     i64         = 0, verify_cert_l: i64 = 0,
+    verify_chkcert_o:  i64         = 0, verify_chkcert_l: i64 = 0,
+    verify_smt2_o:     i64         = 0, verify_smt2_l: i64 = 0,
     verify_timeout_ms: i64         = 5000,
     verify_unwind:     i64         = 16,
     verify_no_cache:   bool        = false, verify_replay: bool = false, verify_no_mutant: bool = false,
@@ -1159,6 +1161,14 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         g_sh_verify_cert.clear();
         if cfg.verify_cert_l > 0 {
             g_sh_verify_cert.append(cli_cfg_s(cfg_buf, cfg.verify_cert_o, cfg.verify_cert_l));
+        }
+        g_sh_verify_check_cert.clear();
+        if cfg.verify_chkcert_l > 0 {
+            g_sh_verify_check_cert.append(cli_cfg_s(cfg_buf, cfg.verify_chkcert_o, cfg.verify_chkcert_l));
+        }
+        g_sh_verify_emit_smt2.clear();
+        if cfg.verify_smt2_l > 0 {
+            g_sh_verify_emit_smt2.append(cli_cfg_s(cfg_buf, cfg.verify_smt2_o, cfg.verify_smt2_l));
         }
         g_sh_verify_exe.clear();
         if cfg.exe_l > 0 {
@@ -1727,6 +1737,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var verify_emit_bmc:   u8[>..] = [];
     var verify_sarif:      u8[>..] = [];
     var verify_cert:       u8[>..] = [];
+    var verify_chkcert:    u8[>..] = [];
+    var verify_smt2:       u8[>..] = [];
     var verify_dir:        u8[>..] = [];
     var verify_timeout_ms: i64     = 5000;
     var verify_unwind:     i64     = 16;
@@ -1832,6 +1844,12 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         }
         else if arg == "--proof-cert" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1; verify_cert.clear(); verify_cert.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--verify-cert" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_chkcert.clear(); verify_chkcert.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
+        else if arg == "--emit-smt2" && verb[..] == "verify" && i + 1 < a_off.len {
+            i += 1; verify_smt2.clear(); verify_smt2.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
         }
         else if arg == "--dir" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1; verify_dir.clear(); verify_dir.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
@@ -2264,6 +2282,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.verify_bmc_o = cfg_buf.len; cfg.verify_bmc_l = verify_emit_bmc.len; cfg_buf.append(verify_emit_bmc[..]);
     cfg.verify_sarif_o = cfg_buf.len; cfg.verify_sarif_l = verify_sarif.len; cfg_buf.append(verify_sarif[..]);
     cfg.verify_cert_o = cfg_buf.len; cfg.verify_cert_l = verify_cert.len; cfg_buf.append(verify_cert[..]);
+    cfg.verify_chkcert_o = cfg_buf.len; cfg.verify_chkcert_l = verify_chkcert.len; cfg_buf.append(verify_chkcert[..]);
+    cfg.verify_smt2_o = cfg_buf.len; cfg.verify_smt2_l = verify_smt2.len; cfg_buf.append(verify_smt2[..]);
 
     var tclooked = false;
     var havetc = false;
