@@ -1,6 +1,6 @@
 # K 语言生产实战手册（Cookbook）
 
-面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（195 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
+面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（200 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
 
 本页每一段 `klang` 代码块均通过编译器自动编译并执行校验（`python3 scripts/check_doc_examples.py docs/zh/cookbook.md --run --exe build/k`）。
 
@@ -420,3 +420,66 @@ task "ci" {
 ```
 
 如需内置 `.k` / `.kcl` 语法高亮、诊断补全与 `k lsp` / `k dap` 一体化桌面体验，推荐下载 **[KStudio](https://github.com/kense-labs/kstudio/releases/latest)**，其他编辑器配置见 [编辑器与 LSP 指南](editors.md)。
+
+---
+
+## 9. 零信任支付与云原生服务：密文脱敏、ABAC 策略、幂等键、审计链、SLO 与健康探针
+
+组合 6 个已通过 `k verify` 形式化验证的企业级纯 K 标准库模块（`security.secret`、`security.policy`、`http.idempotency`、`diag.audit`、`diag.slo`、`http.health`），零外部依赖构建金融/控制面服务防线：
+
+```k
+import std;
+import security.secret;
+import security.policy;
+import http.idempotency;
+import http.health;
+import diag.audit;
+import diag.slo;
+
+fn main() {
+    // 1. 零泄漏密文与有界脱敏（内置证明器静态证明暴露不超过 25%）
+    var api_key = secret::SecretBuf { .. };
+    assert(secret::init(api_key, "sk_live_enterprise_9988", 1));
+    var masked: u8[>..] = [];
+    secret::redact(api_key, masked, 4);
+    assert(masked[..] == "sk_l***[23B]");
+
+    // 2. 零信任 ABAC 策略引擎（k verify 证明 DENY 恒覆盖 ALLOW）
+    var pol = policy::Engine { .. };
+    assert(policy::add_rule(pol, policy::Rule {
+        effect: policy::EFFECT_ALLOW, tenant_id: 7, action_id: 1, max_risk: 60, require_mfa: true,
+    }));
+    assert(policy::add_rule(pol, policy::Rule {
+        effect: policy::EFFECT_DENY, tenant_id: -1, action_id: -1, max_risk: 50,
+    }));
+    let req = policy::RequestCtx { tenant_id: 7, action_id: 1, risk_score: 15, hour_utc: 14, mfa_ok: true };
+    assert(policy::is_allowed(pol, req));
+
+    // 3. 支付接口 Idempotency-Key 幂等防重放
+    var idem = idempotency::Store { .. };
+    var cstatus: i32 = 0;
+    var cbody: u8[>..] = [];
+    assert(idempotency::begin(idem, "order-42", "{\"cents\":5000}", 1700000000, 3600, cstatus, cbody) == idempotency::STATE_MISS);
+    assert(idempotency::complete(idem, "order-42", 201, "{\"tx\":\"ok\"}"));
+    assert(idempotency::begin(idem, "order-42", "{\"cents\":5000}", 1700000010, 3600, cstatus, cbody) == idempotency::STATE_COMPLETED);
+    assert(cstatus == 201 && cbody[..] == "{\"tx\":\"ok\"}");
+
+    // 4. 防篡改 SHA-256 哈希链审计日志 + SRE SLO 燃烧率 + K8s 健康探针
+    var alog = audit::AuditLog { .. };
+    assert(audit::append(alog, 1700000000, "svc-pay", "charge", "order-42") == 1);
+    assert(audit::verify_chain(alog));
+
+    var tracker = slo::init(9990); // 99.90% SLO
+    slo::record_good(tracker, 999);
+    slo::record_bad(tracker, 1);
+    assert(slo::evaluate_alert(tracker) == slo::ALERT_NONE);
+
+    var hreg = health::Registry { .. };
+    assert(health::set_check(hreg, "postgres", health::STATUS_UP, "ok"));
+    assert(health::set_check(hreg, "redis", health::STATUS_UP, "ok"));
+    assert(health::http_status(hreg, true) == 200);
+
+    secret::wipe(api_key);
+    print("enterprise_ga_recipe ok");
+}
+```

@@ -392,14 +392,16 @@ The milestones below are planned. The [language reference](reference.md) and
 
 ## Path to Enterprise GA (v1.0)
 
-As of `v0.9.0`, K is in **Pre-GA / RC**
+As of `v0.9.0` (and ongoing `v0.9.1-dev` hardening on `main`), K is in **Pre-GA / RC**
 readiness for controlled internal production workloads: 3-stage bit-identical
-pure-K self-hosting, **188** zero-dependency pure-K stdlib modules (**65**
-formally verified core modules / **281** locked obligations), V14–V24
-zero-dependency native formal verification (`k verify`), ASan+UBSan and WASI
-CI, 100.00% merged 4-OS coverage gates (`57,799 / 57,799`), 44 Z3 + 7 TLA+
-meta-proofs, LSP/DAP/KStudio support, and bilingual documentation with an
-inline K code editor sandbox.
+pure-K self-hosting, **200** zero-dependency pure-K stdlib modules (**77**
+formally verified core modules / **351** locked obligations), V14–V24
+zero-dependency native formal verification (`k verify`), live TCP PostgreSQL
+(`net.pg` + RFC 7677 SCRAM-SHA-256) & Redis (`net.redis`) clients, OpenSSL TLS 1.3 +
+X.509 + OCSP cross-implementation interop (`test/tls_openssl_interop.py`), pure-K
+mutation fuzzing (`diag.fuzz`), ASan+UBSan and WASI CI, 100.00% merged 4-OS coverage
+gates (`57,799 / 57,799`), 44 Z3 + 7 TLA+ meta-proofs, LSP/DAP/KStudio support, and
+bilingual documentation with an inline K code editor sandbox.
 
 To declare general **v1.0 Enterprise GA**, five remaining gates must be closed
 with reproducible evidence:
@@ -414,5 +416,5 @@ with reproducible evidence:
 
 ### Target cadence
 
-- **`v0.9.0-rc` (Internal & Kense-stack production readiness):** Ship M10 (`stdlib/sql.k`, `stdlib/crypto/pkcs8.k`, async TLS 1.3 `stdlib/http/server.k`), complete **GA-1** PostgreSQL + Redis pure-K wire drivers, and land the **GA-2** cross-implementation TLS interoperability test matrix.
+- **`v0.9.x` (Incremental Pre-GA Hardening):** Ship M10 (`stdlib/sql.k`, `stdlib/crypto/pkcs8.k`, async TLS 1.3 `stdlib/http/server.k`), pure-K PostgreSQL (`net.pg` + SCRAM-SHA-256), Redis (`net.redis`), AMQP/Kafka wire codecs, RFC 6960 OCSP + OpenSSL TLS 1.3 interop (`test/tls_openssl_interop.py`), pure-K fuzzer (`diag.fuzz`), and enterprise security/ops (`security.secret`, `security.policy`, `http.health`, `http.idempotency`, `diag.audit`, `diag.slo`) across small patch releases (`v0.9.1`, `v0.9.2`, …).
 - **`v1.0.0` (Enterprise GA):** Sign off all five gates (**GA-1** through **GA-5**) with published audit, soak, and compatibility evidence.

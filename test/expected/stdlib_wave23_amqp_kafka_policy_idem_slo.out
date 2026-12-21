@@ -1,0 +1,5 @@
+net_amqp: ok
+net_kafka: ok
+security_policy: ok
+http_idempotency: ok
+diag_slo_fuzz: ok

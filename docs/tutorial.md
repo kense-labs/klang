@@ -1926,7 +1926,7 @@ For a native desktop IDE with built-in `.k` and `.kcl` highlighting, completions
 * **[`samples/`](../samples/README.md)** — thirty-five complete programs in
   reading order, from language foundations and algorithms to HTTP APIs,
   CLI tools, async SQL/PKI workflows, and GPU games.
-* **[`docs/stdlib.md`](stdlib.md)** — the full **195-module pure-K standard
+* **[`docs/stdlib.md`](stdlib.md)** — the full **200-module pure-K standard
   library** reference (zero external dependencies: HTTP/1.1/H2/TLS 1.3/gRPC,
   modern cryptography & PKI, SQL/cache/resilience/leases/trace, encodings,
   collections, text/CLI/testing, plus optional `gfx`, `audio`, `physics`, `ui`).

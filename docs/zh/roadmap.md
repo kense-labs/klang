@@ -209,7 +209,7 @@ python3 docs/site/build.py --out build/site --check
 <a id="path-to-enterprise-ga-v10"></a>
 ## 通往企业级 GA（v1.0）路线图
 
-截至 `v0.9.0`，K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、V14–V24 零依赖原生数学形式化验证 100% 闭环、**188** 个零外部依赖纯 K 标准库模块（含 **65** 个经内置证明器锁定的已形式化验证核心模块、281 条契约）、ASan+UBSan 与 WASI CI、四端合并 **100.00%** 覆盖率门禁（`57,799 / 57,799`）、44 条 Z3 定理 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
+截至 `v0.9.0`（及 `main` 分支持续推进的 `v0.9.1-dev` 加固），K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、V14–V24 零依赖原生数学形式化验证 100% 闭环、**200** 个零外部依赖纯 K 标准库模块（含 **77** 个经内置证明器锁定的已形式化验证核心模块、351 条契约）、纯 K 真实 TCP PostgreSQL（含 RFC 7677 SCRAM-SHA-256 与扩展查询）与 Redis 客户端、OpenSSL TLS 1.3 + X.509 + OCSP 跨实现互操作验证（`test/tls_openssl_interop.py`）、纯 K 变异模糊测试器（`diag.fuzz`）、ASan+UBSan 与 WASI CI、四端合并 **100.00%** 覆盖率门禁、44 条 Z3 定理 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
 
 要正式对外达到通用 **v1.0 企业级 GA** 标准，需以可复现证据逐项收口以下 5 项硬门槛：
 
@@ -224,5 +224,5 @@ python3 docs/site/build.py --out build/site --check
 <a id="target-cadence"></a>
 ### 目标发布节奏
 
-- **`v0.9.0-rc`（内部与 Kense 技术栈生产就绪）：** 正式打包发布 M10（`stdlib/sql.k`、`stdlib/crypto/pkcs8.k`、异步 TLS 1.3 `stdlib/http/server.k`），补齐 **GA-1** PostgreSQL 与 Redis 纯 K 线协议驱动，并落地 **GA-2** 跨实现 TLS 互操作测试矩阵。
+- **`v0.9.x`（小步渐进 Pre-GA 加固）：** 按 `v0.9.1`、`v0.9.2` 等增量补丁节奏持续完善纯 K PostgreSQL/Redis/AMQP/Kafka 驱动、OpenSSL/BoringSSL/Go TLS 1.3 + OCSP 互操作矩阵、纯 K 模糊测试与企业安全/可观测基建，全部经 100% 覆盖率与形式化验证门禁验收。
 - **`v1.0.0`（企业级 GA）：** 全部 5 项门禁（**GA-1** 至 **GA-5**）验收签收，随版本公开安全审计、长稳压测与兼容性验证报告。

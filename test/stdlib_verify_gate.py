@@ -93,6 +93,11 @@ import net.pg;
 import security.secret;
 import http.health;
 import diag.audit;
+import net.amqp;
+import net.kafka;
+import security.policy;
+import http.idempotency;
+import diag.slo;
 
 fn main() {
     // 1. std
@@ -389,6 +394,27 @@ fn main() {
     let _ = audit::audit_next_seq(0);
     let _ = audit::audit_valid_index(0, 1);
     let _ = audit::audit_hash_offset(2);
+    // 73. net.amqp (Wave 23 — AMQP 0-9-1 wire codec)
+    let _ = amqp::amqp_valid_frame_type(amqp::FRAME_METHOD);
+    let _ = amqp::amqp_valid_channel(0, amqp::FRAME_HEARTBEAT);
+    let _ = amqp::amqp_frame_wire_len(16);
+    // 74. net.kafka (Wave 23 — Kafka wire framing)
+    let _ = kafka::kafka_valid_api_key(kafka::API_PRODUCE);
+    let _ = kafka::kafka_valid_corr_id(1);
+    let _ = kafka::kafka_frame_total_len(16);
+    // 75. security.policy (Wave 23 — Zero-Trust ABAC deny-overrides-allow)
+    let _ = policy::policy_valid_effect(policy::EFFECT_ALLOW);
+    let _ = policy::policy_valid_risk(50);
+    let _ = policy::policy_combine_effects(policy::EFFECT_ALLOW, policy::EFFECT_DENY);
+    // 76. http.idempotency (Wave 23 — HTTP Idempotency-Key store)
+    let _ = idempotency::idem_valid_state(idempotency::STATE_MISS);
+    let _ = idempotency::idem_key_len_ok(16);
+    let _ = idempotency::idem_is_expired(100, 200);
+    // 77. diag.slo (Wave 23 — SRE SLO error-budget & burn-rate)
+    let _ = slo::slo_valid_target_bps(9990);
+    let _ = slo::slo_error_budget_bps(9990);
+    let _ = slo::slo_error_rate_bps(5, 1000);
+    let _ = slo::slo_alert_level(250, 200, 1440);
 }
 """
 
@@ -500,6 +526,11 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("secret::secret_", ["secret::secret_valid_len", "secret::secret_redact_visible", "secret::secret_epoch_valid"]),
     ("health::health_", ["health::health_valid_status", "health::health_aggregate", "health::health_http_code"]),
     ("audit::audit_", ["audit::audit_next_seq", "audit::audit_valid_index", "audit::audit_hash_offset"]),
+    ("amqp::amqp_", ["amqp::amqp_valid_frame_type", "amqp::amqp_valid_channel", "amqp::amqp_frame_wire_len"]),
+    ("kafka::kafka_", ["kafka::kafka_valid_api_key", "kafka::kafka_valid_corr_id", "kafka::kafka_frame_total_len"]),
+    ("policy::policy_", ["policy::policy_valid_effect", "policy::policy_valid_risk", "policy::policy_combine_effects"]),
+    ("idempotency::idem_", ["idempotency::idem_valid_state", "idempotency::idem_key_len_ok", "idempotency::idem_is_expired"]),
+    ("slo::slo_", ["slo::slo_valid_target_bps", "slo::slo_error_budget_bps", "slo::slo_error_rate_bps", "slo::slo_alert_level"]),
 ]
 
 

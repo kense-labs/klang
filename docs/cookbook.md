@@ -1,6 +1,6 @@
 # K Production Cookbook
 
-Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**195 modules**, zero external C/C++ dependencies).
+Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**200 modules**, zero external C/C++ dependencies).
 
 Every `klang` example on this page is automatically compiled and executed against the K compiler (`python3 scripts/check_doc_examples.py docs/cookbook.md --run --exe build/k`).
 
@@ -421,3 +421,66 @@ task "ci" {
 ```
 
 For desktop development with built-in `.k` and `.kcl` highlighting, diagnostics, `k lsp`, and `k dap`, install **[KStudio](https://github.com/kense-labs/kstudio/releases/latest)** or see [Editors & LSP](editors.md).
+
+---
+
+## 9. Zero-Trust Payment Service: Secrets, ABAC Policy, Idempotency, Audit Log, SLO & Health Probes
+
+Combine six formally verified enterprise stdlib modules (`security.secret`, `security.policy`, `http.idempotency`, `diag.audit`, `diag.slo`, and `http.health`) into a zero-dependency payment/control-plane guard:
+
+```k
+import std;
+import security.secret;
+import security.policy;
+import http.idempotency;
+import http.health;
+import diag.audit;
+import diag.slo;
+
+fn main() {
+    // 1. Zero-leak secret & bounded log redaction (proved <= 25% visible)
+    var api_key = secret::SecretBuf { .. };
+    assert(secret::init(api_key, "sk_live_enterprise_9988", 1));
+    var masked: u8[>..] = [];
+    secret::redact(api_key, masked, 4);
+    assert(masked[..] == "sk_l***[23B]");
+
+    // 2. Zero-Trust ABAC policy (deny-overrides-allow proved in k verify)
+    var pol = policy::Engine { .. };
+    assert(policy::add_rule(pol, policy::Rule {
+        effect: policy::EFFECT_ALLOW, tenant_id: 7, action_id: 1, max_risk: 60, require_mfa: true,
+    }));
+    assert(policy::add_rule(pol, policy::Rule {
+        effect: policy::EFFECT_DENY, tenant_id: -1, action_id: -1, max_risk: 50,
+    }));
+    let req = policy::RequestCtx { tenant_id: 7, action_id: 1, risk_score: 15, hour_utc: 14, mfa_ok: true };
+    assert(policy::is_allowed(pol, req));
+
+    // 3. Payment Idempotency-Key store + replay protection
+    var idem = idempotency::Store { .. };
+    var cstatus: i32 = 0;
+    var cbody: u8[>..] = [];
+    assert(idempotency::begin(idem, "order-42", "{\"cents\":5000}", 1700000000, 3600, cstatus, cbody) == idempotency::STATE_MISS);
+    assert(idempotency::complete(idem, "order-42", 201, "{\"tx\":\"ok\"}"));
+    assert(idempotency::begin(idem, "order-42", "{\"cents\":5000}", 1700000010, 3600, cstatus, cbody) == idempotency::STATE_COMPLETED);
+    assert(cstatus == 201 && cbody[..] == "{\"tx\":\"ok\"}");
+
+    // 4. Tamper-evident SHA-256 audit log + SRE SLO tracker + K8s health probe
+    var alog = audit::AuditLog { .. };
+    assert(audit::append(alog, 1700000000, "svc-pay", "charge", "order-42") == 1);
+    assert(audit::verify_chain(alog));
+
+    var tracker = slo::init(9990); // 99.90% SLO
+    slo::record_good(tracker, 999);
+    slo::record_bad(tracker, 1);
+    assert(slo::evaluate_alert(tracker) == slo::ALERT_NONE);
+
+    var hreg = health::Registry { .. };
+    assert(health::set_check(hreg, "postgres", health::STATUS_UP, "ok"));
+    assert(health::set_check(hreg, "redis", health::STATUS_UP, "ok"));
+    assert(health::http_status(hreg, true) == 200);
+
+    secret::wipe(api_key);
+    print("enterprise_ga_recipe ok");
+}
+```
