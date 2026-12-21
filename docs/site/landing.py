@@ -58,8 +58,8 @@ def render_landing(root, zh):
          _t(zh, "全部通过编译器实跑校验的 HTTP/TLS 1.3、SQL 连接池、PKCS#8 PKI 与 CLI 配方。", "Compiler-verified recipes for HTTP/TLS 1.3, SQL pools, PKCS#8 PKI, tracing, and CLIs.")),
         (_t(zh, "惯用 K 最佳实践", "Effective K"), effective_href,
          _t(zh, "调用方缓冲区、UFCS 链式构建器、错误处理矩阵与 checkfree/abortfree 安全工程规范。", "Idiomatic K engineering guide for buffers, UFCS builders, error handling, and checkfree/abortfree.")),
-        (_t(zh, "168 标准库与 35 示例", "168 Stdlib & 35 Samples"), stdlib_href,
-         _t(zh, "零外部依赖纯 K 标准库全量索引，以及可直接 k run 的 35 个完整程序。", "All 168 zero-dependency pure-K stdlib modules plus 35 runnable sample programs.")),
+        (_t(zh, "188 标准库与 35 示例", "188 Stdlib & 35 Samples"), stdlib_href,
+         _t(zh, "零外部依赖纯 K 标准库全量索引，以及可直接 k run 的 35 个完整程序。", "All 188 zero-dependency pure-K stdlib modules plus 35 runnable sample programs.")),
     ]
     gateway_html = "".join(
         f'<a class="k-gateway-card" href="{href}">'
@@ -75,7 +75,7 @@ def render_landing(root, zh):
         <span class="k-title-prefix">{_t(zh, "内存安全的系统速度，编译至", "Zero-GC systems speed for")}</span>
         {_reel(zh)}
       </h1>
-      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify），编译期静态证明生命周期、无越界、无溢出与无竞态并行，自带 168 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency mathematical theorem prover (k verify), compile-time lifetime/bounds/overflow/race-free proofs, and 168 pure-K stdlib modules.")}</p>
+      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify），编译期静态证明生命周期、无越界、无溢出与无竞态并行，自带 188 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency mathematical theorem prover (k verify), compile-time lifetime/bounds/overflow/race-free proofs, and 188 pure-K stdlib modules.")}</p>
 
       <div class="k-cta-row">
         <a class="k-cover-btn k-cover-btn--primary" href="{start_href}">{_t(zh, "快速开始", "Get Started")} <span aria-hidden="true">→</span></a>
@@ -128,7 +128,7 @@ def render_landing(root, zh):
           </span>
           <h3><a href="{fv_href}">{_t(zh, "零依赖原生数学证明（k verify）", "Zero-dependency formal prover (k verify)")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "内置纯 K 数学定理证明器，执行三阶段自闭环检测（Vacuous / Weak-Spec / SMT-Verified），支持零依赖内置有界浮点、可增长/有界容器与 SoA 切片、for/while 零可信基 Houdini、--freeze 防削弱锁、--sarif / --proof-cert / --verify-cert / --emit-smt2 与 C11 --emit-bmc。", "Built-in pure-K theorem prover with 3-phase fail-closed verification (Vacuous / Weak-Spec / SMT-Verified), zero-dep builtin finite-float, dynamic containers & SoA slices, for/while Zero-TCB Houdini, --freeze locks, --sarif / --proof-cert / --verify-cert / --emit-smt2, and C11 --emit-bmc.")}</p>
+        <p>{_t(zh, "内置纯 K 数学定理证明器，执行三阶段自闭环检测（Vacuous / Weak-Spec / SMT-Verified），支持零依赖内置有界浮点与 SOS/卡尔曼证明、双变量量词与 defer/CPS、可增长/有界容器与 SoA 切片、for/while 零可信基 Houdini、--cross-check / --stats / --freeze / --sarif / --proof-cert / --verify-cert / --emit-smt2 与 C11 --emit-bmc。", "Built-in pure-K theorem prover with 3-phase fail-closed verification (Vacuous / Weak-Spec / SMT-Verified), zero-dep builtin finite-float + SOS/Kalman proofs, 2-var quantifiers & defer/CPS, dynamic containers & SoA slices, for/while Zero-TCB Houdini, --cross-check / --stats / --freeze / --sarif / --proof-cert / --verify-cert / --emit-smt2, and C11 --emit-bmc.")}</p>
       </article>
       <article class="k-pillar-card">
         <div class="k-pillar-head">
@@ -144,9 +144,9 @@ def render_landing(root, zh):
           <span class="k-pillar-icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8-8.2 4.6v9.2L12 21.2l8.2-4.6V7.4L12 2.8Z"/><path d="M12 12 3.8 7.4M12 12l8.2-4.6M12 12v9.2"/></svg>
           </span>
-          <h3><a href="{stdlib_href}">{_t(zh, "168 个零依赖纯 K 标准库", "168 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
+          <h3><a href="{stdlib_href}">{_t(zh, "188 个零依赖纯 K 标准库", "188 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、RESP/PGWire/MQTT、WAL/LSM 存储、CRDT、FFT/几何与 OAuth2 PKCE，含 40 个已形式化验证核心模块，全量通过四端 100.00% 覆盖率门禁与 36 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, RESP/PGWire/MQTT, WAL/LSM storage, CRDTs, FFT/geom2d, and OAuth2 PKCE — with 40 formally verified core modules, a 100% 4-OS coverage gate, and 36 Z3 + TLA+ meta-proofs.")}</p>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、SOCKS5/STOMP/CIDR/RESP/PGWire/MQTT、B-Tree 页/Cuckoo/WAL/LSM 存储、Raft/GCRA/CRDT、卡尔曼滤波/插值与 RBAC，含 65 个已形式化验证核心模块，全量通过四端 100.00% 覆盖率门禁与 44 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, SOCKS5/STOMP/CIDR/RESP/PGWire/MQTT, B-Tree page/Cuckoo/WAL/LSM storage, Raft/GCRA/CRDT, Kalman/interp, and RBAC — with 65 formally verified core modules, a 100% 4-OS coverage gate, and 44 Z3 + TLA+ meta-proofs.")}</p>
       </article>
     </div>
   </section>
@@ -363,7 +363,7 @@ def render_landing(root, zh):
       <div class="k-studio-pane" data-studio-pane="stdlib" hidden>
         <div class="k-pane-head">
           <div class="k-step-pills">
-            <span class="k-cordis-lock-pill">{_t(zh, "168 个零外部依赖纯 K 模块", "168 zero-dependency pure-K modules")}</span>
+            <span class="k-cordis-lock-pill">{_t(zh, "188 个零外部依赖纯 K 模块", "188 zero-dependency pure-K modules")}</span>
             <span class="k-cordis-gen-pill">{_t(zh, "100% 覆盖率门禁 + Z3 / TLA+", "100% coverage gate + Z3 / TLA+")}</span>
           </div>
           <div class="k-pane-actions">
@@ -424,10 +424,10 @@ def render_landing(root, zh):
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">100<span>%</span></strong>
-        <p>{_t(zh, "四端覆盖率门禁 · 36 Z3 + TLA+ 元证明", "4-OS coverage gate · 36 Z3 + TLA+ proofs")}</p>
+        <p>{_t(zh, "四端覆盖率门禁 · 44 Z3 + TLA+ 元证明", "4-OS coverage gate · 44 Z3 + TLA+ proofs")}</p>
       </div>
       <div class="k-metric-tile">
-        <strong class="k-metric-big">168</strong>
+        <strong class="k-metric-big">188</strong>
         <p>{_t(zh, "零外部依赖纯 K 标准库模块", "Zero-dep pure-K stdlib modules")}</p>
       </div>
     </div>
@@ -514,7 +514,7 @@ def render_landing_footer(root, zh, source_rel):
         <ul>
           <li><a href="{ref}">{_t(zh, "语言参考手册", "Language Reference")}</a></li>
           <li><a href="{spec}">{_t(zh, "形式化语言规范", "Language Specification")}</a></li>
-          <li><a href="{stdlib}">{_t(zh, "标准库（168 模块）", "Standard Library (168)")}</a></li>
+          <li><a href="{stdlib}">{_t(zh, "标准库（188 模块）", "Standard Library (188)")}</a></li>
           <li><a href="{samples}">{_t(zh, "35 个实战示例", "35 Code Samples")}</a></li>
         </ul>
       </div>

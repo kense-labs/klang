@@ -180,12 +180,14 @@ k verify app.k --json
 | `--only <prefix>` | `claims`、`verify` | 仅审计或验证限定名以 `<prefix>` 开头的函数。 |
 | `--json` | `claims`、`verify` | 输出结构化 JSON 证明证书、逐条义务定级与具体反例。 |
 | `--fail-on-assumed-ffi` | `claims` | 若可达调用图中包含任意 `extern` FFI 函数，直接返回退出码 1。 |
-| `--solver builtin\|z3` | `verify` | 选择内置零依赖纯 K 证明器（默认 `builtin`）或外部 Z3 求解器路径（有界浮点 `Real` 验证需使用 `z3`）。 |
+| `--solver builtin\|z3` | `verify` | 选择内置零依赖纯 K 证明器（默认 `builtin`）或外部 Z3 求解器路径。 |
+| `--cross-check` | `verify` | 对每条义务同时运行内置 `builtin` 证明器与外部 `z3` 进行差分审计，出现任意分歧即 fail-closed 返回退出码 1。 |
+| `--stats` | `verify` | 输出函数/验证义务统计摘要（`--json` 模式下同步写入 `summary.stats`）。 |
 | `--timeout <ms>` | `verify` | 单条验证义务的求解超时时间（毫秒，默认 5000）。 |
 | `--no-cache` | `verify` | 跳过 `K_HOME/verify-cache` 中的 SHA-256 证明缓存重新求解。 |
 | `--no-mutant-check` | `verify` | 跳过 `ensures` 植入变异体 `Weak-Spec` 检测（CI 中不建议关闭）。 |
 | `--freeze <lock>` / `--check-freeze <lock>` | `verify` | 生成或校验所有函数限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`may_abort`）、契约与 FFI 清单的 SHA-256 哈希锁；任何削弱都会触发 `ESCAPE_HATCH` 失败。 |
-| `--sarif <path>` | `verify` | 输出 SARIF 2.1.0 静态分析报告至 `<path>`，便于集成 IDE 与代码扫描平台。 |
+| `--sarif <path>` | `verify` | 输出富 SARIF 2.1.0 静态分析报告（含 5 条规则元数据、`clauseExpr`/`witness` 属性与 `codeFlows` 反例追踪路径）至 `<path>`。 |
 | `--proof-cert <path>` | `verify` | 仅当全部验证义务通过时签发防篡改 SHA-256 证明证书至 `<path>`（受 `CertBindsAllSpecs` 不变量保护）。 |
 | `--verify-cert <path>` | `verify` | 离线密码学验签 `--proof-cert` 证明证书与当前源码/契约（零求解器调用；篡改或源码漂移立即 fail-closed 拒收）。 |
 | `--emit-smt2 <dir>` | `verify` | 将逐条验证义务导出为可独立外部审计的 SMT-LIB2 脚本（`K_WITNESS`/`K_MUTANT`/`K_PROOF`）至 `<dir>`（同时支持 `--solver builtin` 与 `--solver z3`）。 |

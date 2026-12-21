@@ -178,7 +178,7 @@ fn main() {
 
 ---
 
-## 7. V14–V20 Advanced Proofs (`T&?`, Multi-Return, `as!`, Nested Structs, Sub-Slices, Builtin Finite Floats, Containers/SoA, `while`-Houdini, `--verify-cert` & `--emit-smt2`)
+## 7. V14–V24 Advanced Proofs (`T&?`, Multi-Return, `as!`, Nested Structs, Sub-Slices, Builtin Finite Floats, Containers/SoA, `defer`/CPS, 2-Var Quantifiers, V23 Math/SOS, & `--cross-check`)
 
 - **Flow-sensitive nullable references (`T&?`, `Struct&?`, `S-022`)**: Tracks an explicit boolean `is_non_null` predicate per optional reference across `if p`, `p ?? default`, and `!= null`. Dereferencing an unguarded `T&?` emits a failing non-null proof obligation instead of silently assuming non-null.
 - **Multi-return contracts (`result_0..result_7`) & exact wrapping cast `as!` (`S-023`)**: Multi-return functions (`-> i64, bool`) bind each slot (`result_0`, `result_1`, …) in `ensures` and propagate callee postconditions through `let q, ok = ...`. Wrapping casts `x as! T` use exact two's-complement / modulo semantics (matching runtime behavior), while checked casts `x as T` emit explicit range VCs.
@@ -190,6 +190,10 @@ fn main() {
 - **Growable/bounded containers, fixed-array struct fields & SoA struct slices (`S-027`)**: Supports `T[>..]` / `T[..N]` (`push`/`pop`/`pop_n`/`clear`/`len`/`cap`/`old(buf.len)` with capacity/underflow VCs and `for`-loop push Houdini), fixed-size scalar array fields inside structs (`Ring8 { data: i64[8] }`), and Structure-of-Arrays (SoA) scalar-struct slices (`Point[:]` read/write + `struct invariant` re-verification).
 - **64-variable builtin solver, variable shifts/bitwise & composite equality (`S-028`)**: Upgraded the pure-K polynomial engine from 32 to **64 symbolic variables**, added `0 <= k < 64` variable-shift VCs (`x << k`/`x >> k`) and non-negative bitwise range axioms (`x & y`, `x | y`, `x ^ x == 0`), plus composite scalar struct/enum `==`/`!=`.
 - **Offline cryptographic `--verify-cert` & reproducible `--emit-smt2` audit export (`S-029`, `S-030`)**: `--verify-cert <cert.json> <file.k>` validates `certificate_sha256`, `source_sha256`, and `contracts_sha256` completely offline with zero solver invocations (failing closed on any tamper or source drift); `--emit-smt2 <dir>` exports exact SMT-LIB2 audit scripts (`K_WITNESS`/`K_MUTANT`/`K_PROOF`) even when proving with `--solver builtin`.
+- **Control-flow & lvalue completeness (`S-031`)**: Supports LIFO `defer` unwinding (on normal exit, early `return`, `break`, and `continue`), continuation-stack CPS for arbitrary nested void & value early `return` (unlocking `rate::cb_on_success`/`cb_on_failure`), `guard` narrowing with mutable ref updates, value `NK_BLOCK`, and compound/bitwise/`++`/`--` on all lvalues (scalars, slices, fixed-array struct fields, SoA struct slices, and guarded `T&?`).
+- **2-variable nested quantifiers, exact binary-search absence, & swap frame (`S-032`)**: Proves 2-variable nested sortedness (`forall(i in 0..xs.len) forall(j in i+1..xs.len) xs[i] <= xs[j]`), full binary-search exact-absence (`result == -1 && forall(k in 0..xs.len) xs[k] != key`), `swap(xs, i, j)` array-frame preservation, and `spec fn` sub-slice/struct args natively on `--solver builtin` via piecewise quantifier boundary splitting and Omega-test min-fill-in FM elimination.
+- **Scaled-ratio division, native `min`/`max`/`abs`/`clamp`, float SOS / Kalman gain, & exact `~x` (`S-033`)**: Proves exact integer ratio bounds (`0 <= (part * 10000) / total <= 10000`), native `std::min`/`max`/`abs`/`clamp` (int & finite-float), cubic Hermite smoothstep SOS (`0 <= t^2*(3-2*t) <= 1`), Kalman gain & posterior variance contraction (`0 <= P/(P+R) <= 1`, `0 <= (1-K)*P <= P`), and exact bitwise complement `~x` + mask bounds on both `builtin` and `z3`.
+- **Differential `--cross-check`, rich SARIF 2.1.0 witness traces & `--stats` (`S-034`, `S-035`)**: `k verify --cross-check` audits every obligation against both `builtin` and `z3` (failing closed on any disagreement), `--stats` reports per-run obligation/function totals, and `--sarif` emits SARIF 2.1.0 rule descriptors plus `codeFlows` counterexample witness traces.
 
 ```klang
 struct Point { x: i64 = 0, y: i64 = 0, invariant nn: x >= 0 && y >= 0, }
@@ -235,8 +239,8 @@ Every `ensures` clause in `k verify` passes three mandatory fail-closed phases:
 # 1. Zero-dependency proof certificate (JSON)
 k verify --json app.k
 
-# 2. Cross-check with external Z3 SMT solver (optional)
-k verify --solver z3 --timeout 10000 app.k
+# 2. Cross-check builtin prover vs external Z3 (fail-closed on any disagreement) + stats
+k verify --cross-check --stats app.k
 
 # 3. Freeze contracts & qualifiers (detects weakened ensures, removed nowrap/abortfree, or new may_abort/FFI)
 k verify --freeze verify.lock app.k
@@ -270,10 +274,10 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, and SMT-LIB2 export are meta-verified by `verification/verify_all.py`:
 
-- **36 Z3 SMT2 soundness theorems** + **28 planted mutants** (`verification/bce_and_restrict.smt2`)
-- **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert protocol (`verification/ClaimsCacheProtocol.tla`, 6 invariants, `queue=0`, 3/3 planted mutants caught including `CertBindsAllSpecs` and `VerifyCertDetectsTampering`)
-- **40 formally verified core standard library modules** (158 obligations locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V17 builtin finite-float proofs in `math.geom2d`)
-- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-030`): [Soundness Record](SOUNDNESS_RECORD.md)
+- **44 Z3 SMT2 soundness theorems** + **35 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert/cross-check protocol (`verification/ClaimsCacheProtocol.tla`, 7 invariants, `queue=0`, 4/4 planted mutants caught including `CertBindsAllSpecs`, `VerifyCertDetectsTampering`, and `CrossCheckDisagreementFailsClosed`)
+- **65 formally verified core standard library modules** (281 obligations across 99 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V23 smoothstep SOS in `math.interp`, Kalman contraction in `math.kalman`, `~x` bitmasks in `security.rbac`, and scaled-ratio bounds in `diag.pprof`/`diag.histogram`)
+- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-035`): [Soundness Record](SOUNDNESS_RECORD.md)
 
 ## Next Steps
 

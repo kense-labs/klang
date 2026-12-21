@@ -262,12 +262,14 @@ k verify app.k --json
 | `--only <prefix>` | `claims`, `verify` | Restrict auditing/verification to functions whose qualified name starts with `<prefix>`. |
 | `--json` | `claims`, `verify` | Emit structured JSON certificates, per-obligation tiers, and counterexamples. |
 | `--fail-on-assumed-ffi` | `claims` | Exit 1 when any reachable `extern` FFI function appears in the assumption set. |
-| `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path; required for finite-float `Real` verification). |
+| `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path). |
+| `--cross-check` | `verify` | Run both `builtin` and `z3` on every obligation and fail closed (exit 1) on any disagreement. |
+| `--stats` | `verify` | Print function/obligation totals and solver summary (also included in `--json` output under `summary.stats`). |
 | `--timeout <ms>` | `verify` | Per-obligation solver timeout in milliseconds (default: 5000). |
 | `--no-cache` | `verify` | Bypass the SHA-256 verification proof cache under `K_HOME/verify-cache`. |
 | `--no-mutant-check` | `verify` | Skip the planted-mutant `Weak-Spec` gate on `ensures` clauses (not recommended for CI). |
 | `--freeze <lock>` / `--check-freeze <lock>` | `verify` | Record or enforce a cryptographic SHA-256 lock of all function qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`), contracts, and FFI assumptions; any weakening fails with `ESCAPE_HATCH`. |
-| `--sarif <path>` | `verify` | Write a SARIF 2.1.0 verification report to `<path>` for IDE/code-scanning integration. |
+| `--sarif <path>` | `verify` | Write a rich SARIF 2.1.0 verification report (with rule descriptors, `clauseExpr`/`witness` properties, and `codeFlows` witness traces) to `<path>`. |
 | `--proof-cert <path>` | `verify` | Write a tamper-evident SHA-256 proof certificate to `<path>` strictly when every obligation passes (`CertBindsAllSpecs`). |
 | `--verify-cert <path>` | `verify` | Offline cryptographic verification of a `--proof-cert` JSON certificate against the current source & contracts (zero solver calls; rejects tampering/drift). |
 | `--emit-smt2 <dir>` | `verify` | Export reproducible per-obligation SMT-LIB2 audit scripts (`K_WITNESS`/`K_MUTANT`/`K_PROOF`) to `<dir>` (works on both `--solver builtin` and `--solver z3`). |

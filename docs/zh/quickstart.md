@@ -97,6 +97,6 @@ K 把容器按照所有权与可变性清晰划分为多个轻量形态：
 
 - 阅读 [原生数学形式化验证指南（`k verify`）](formal_verification.md)（零依赖数学证明、契约与无竞态并行）
 - 查阅 [K 语言生产实战手册（Cookbook）](cookbook.md)（全部示例自动编译执行验证）
-- 浏览 [168 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
+- 浏览 [188 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
 - 查看 [35 个精选实战示例](samples.md)
 - 阅读 [零基础入门教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)

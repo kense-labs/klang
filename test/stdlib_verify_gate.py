@@ -81,6 +81,11 @@ import collections.lru_k;
 import collections.dag;
 import sync.raft_log;
 import sync.gcra;
+import math.interp;
+import math.fixed;
+import math.kalman;
+import security.rbac;
+import diag.histogram;
 
 fn main() {
     // 1. std
@@ -322,6 +327,28 @@ fn main() {
     let _ = gcra::gcra_burst_window(100, 3);
     let _ = gcra::gcra_next_tat(0, 1000, 100);
     let _ = gcra::gcra_retry_wait(1200, 1000);
+    // 61. math.interp (Wave 20 — V23 SOS smoothstep)
+    let _ = interp::interp_clamp01(0.5);
+    let _ = interp::interp_smoothstep(0.5);
+    let _ = interp::interp_lerp(0.0, 10.0, 0.25);
+    // 62. math.fixed (Wave 20 — V23 native clamp/abs)
+    let _ = fixed::fixed_from_int(3);
+    let _ = fixed::fixed_add(65536, 65536);
+    let _ = fixed::fixed_clamp(10, 0, 5);
+    let _ = fixed::fixed_abs(-5);
+    // 63. math.kalman (Wave 20 — V23 unit gain + contraction)
+    let _ = kalman::kalman_gain(1.0, 0.25);
+    let _ = kalman::kalman_post_var(1.0, 0.8);
+    let _ = kalman::kalman_pred_var(1.0, 0.01);
+    // 64. security.rbac (Wave 20 — V23 ~x + bitmask)
+    let _ = rbac::rbac_valid_perm(3);
+    let _ = rbac::rbac_mask_bounded(255, 15);
+    let _ = rbac::rbac_complement_u8(15);
+    let _ = rbac::rbac_revoke_mask_u8(15, 3);
+    // 65. diag.histogram (Wave 20 — V23 scaled-ratio HDR)
+    let _ = histogram::hdr_valid_bucket(4);
+    let _ = histogram::hdr_share_bps(25, 100);
+    let _ = histogram::hdr_target_rank(100, 9500);
 }
 """
 
@@ -418,6 +445,14 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("dag::dag_", ["dag::dag_valid_node", "dag::dag_valid_edge", "dag::dag_is_acyclic_order"]),
     ("raft_log::raft_", ["raft_log::raft_valid_term", "raft_log::raft_term_monotonic", "raft_log::raft_next_commit"]),
     ("gcra::gcra_", ["gcra::gcra_valid_params", "gcra::gcra_burst_window", "gcra::gcra_next_tat", "gcra::gcra_retry_wait"]),
+    ("interp::interp_", ["interp::interp_clamp01", "interp::interp_smoothstep", "interp::interp_lerp"]),
+    ("fixed::fixed_", ["fixed::fixed_from_int", "fixed::fixed_add", "fixed::fixed_clamp", "fixed::fixed_abs"]),
+    ("kalman::kalman_", ["kalman::kalman_gain", "kalman::kalman_post_var", "kalman::kalman_pred_var"]),
+    ("rbac::rbac_valid_perm", ["rbac::rbac_valid_perm"]),
+    ("rbac::rbac_mask_bounded", ["rbac::rbac_mask_bounded"]),
+    ("rbac::rbac_complement_u8", ["rbac::rbac_complement_u8"]),
+    ("rbac::rbac_revoke_mask_u8", ["rbac::rbac_revoke_mask_u8"]),
+    ("histogram::hdr_", ["histogram::hdr_valid_bucket", "histogram::hdr_share_bps", "histogram::hdr_target_rank"]),
 ]
 
 

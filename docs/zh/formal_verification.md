@@ -178,7 +178,7 @@ fn main() {
 
 ---
 
-## 7. V14–V20 高级验证能力（`T&?`、多返回值、`as!`、嵌套结构体、子切片、内置有界浮点、容器/SoA、`while`-Houdini、`--verify-cert` 与 `--emit-smt2`）
+## 7. V14–V24 高级验证能力（`T&?`、多返回值、`as!`、嵌套结构体、子切片、内置有界浮点、容器/SoA、`defer`/CPS、双变量量词、V23 数学/SOS 与 `--cross-check`）
 
 - **流敏感可空引用（`T&?`、`Struct&?`，`S-022`）**：为每个可空引用追踪显式布尔 `is_non_null` 谓词，并在 `if p`、`p ?? default`、`!= null` 分支中自动收窄；对未判空的 `T&?` 解引用直接生成非空验证条件，绝不静默假定非空。
 - **多返回值契约（`result_0..result_7`）与精确回绕转换 `as!`（`S-023`）**：多返回值函数（`-> i64, bool`）可在 `ensures` 中按槽位约束 `result_0`、`result_1` 等，并在调用点通过 `let q, ok = ...` 自动传播后置条件；`x as! T` 按精确二进制补码/取模语义编码（与运行时完全一致），而 `x as T` 显式生成范围不越界验证条件。
@@ -190,6 +190,10 @@ fn main() {
 - **可增长/有界容器、结构体定长数组字段与 SoA 结构体切片（`S-027`）**：支持 `T[>..]` / `T[..N]`（`push`/`pop`/`pop_n`/`clear`/`len`/`cap`/`old(buf.len)` 与容量/下溢 VC、`for` 循环 `push` Houdini）、结构体定长标量数组字段（`Ring8 { data: i64[8] }`）以及标量结构体切片 SoA 建模（`Point[:]` 读写与 `struct invariant` 自动重验证）。
 - **64 变量内置求解器、变量移位/位运算与复合相等性（`S-028`）**：纯 K 多项式引擎扩展至 **64 个符号变量**，支持 `0 <= k < 64` 变量移位 VC（`x << k`/`x >> k`）、非负位运算区间公理（`x & y`、`x | y`、`x ^ x == 0`）与复合标量结构体/枚举 `==`/`!=`。
 - **离线密码学验签 `--verify-cert` 与可复现 `--emit-smt2` 审计导出（`S-029`、`S-030`）**：`--verify-cert <cert.json> <file.k>` 无需调用任何求解器即可离线校验 `certificate_sha256`、`source_sha256` 与 `contracts_sha256`（对证书篡改或源码漂移 fail-closed 拒收）；`--emit-smt2 <dir>` 在 `--solver builtin` 下同样可导出逐条 `K_WITNESS`/`K_MUTANT`/`K_PROOF` SMT-LIB2 脚本供独立外部审计。
+- **控制流与全左值完备性（`S-031`）**：支持 `defer` LIFO 自动展开（覆盖正常退出、早退 `return`、`break` 与 `continue`）、任意嵌套 void/值早退 `return` 的续延栈 CPS 建模（解锁 `rate::cb_on_success`/`cb_on_failure`）、`guard` 收窄与引用修改合并、值语义块 `NK_BLOCK`，以及标量/切片/结构体定长数组/SoA 切片/已判空 `T&?` 全左值的复合赋值、位运算与 `++`/`--`。
+- **双变量嵌套量词、二分查找精确不存在证明与 `swap` 数组帧（`S-032`）**：内置零依赖证明器原生支持双变量嵌套有序性（`forall(i in 0..xs.len) forall(j in i+1..xs.len) xs[i] <= xs[j]`）、二分查找精确不存在后置条件（`result == -1 && forall(k in 0..xs.len) xs[k] != key`）、`swap(xs, i, j)` 数组帧不变性，以及 `spec fn` 子切片/标量结构体参数（基于分段边界劈分与 Omega-Test 最小填充 FM 消元）。
+- **比例缩放整数除法、原生 `min`/`max`/`abs`/`clamp`、单位区间浮点 SOS / 卡尔曼增益与精确 `~x`（`S-033`）**：双后端同时支持整数比例缩放（`0 <= (part * 10000) / total <= 10000`）、原生 `std::min`/`max`/`abs`/`clamp`（整数与有界浮点）、三次 Hermite `smoothstep` SOS（`0 <= t^2*(3-2*t) <= 1`）、卡尔曼增益与后验方差收缩（`0 <= P/(P+R) <= 1`、`0 <= (1-K)*P <= P`）以及精确位取反 `~x` 与掩码上界。
+- **差分交叉审计 `--cross-check`、富 SARIF 2.1.0 反例追踪与 `--stats`（`S-034`、`S-035`）**：`k verify --cross-check` 对每条义务同时运行 `builtin` 与 `z3` 并在出现任意分歧时 fail-closed 退出；`--stats` 输出验证统计摘要；`--sarif` 附带 5 条规则元数据与 `codeFlows` 反例追踪路径。
 
 ```klang
 struct Point { x: i64 = 0, y: i64 = 0, invariant nn: x >= 0 && y >= 0, }
@@ -235,8 +239,8 @@ fn main() {
 # 1. 零依赖运行纯 K 形式化验证并输出结构化 JSON 证书
 k verify --json app.k
 
-# 2. 使用外部 Z3 求解器进行交叉验证（可选）
-k verify --solver z3 --timeout 10000 app.k
+# 2. 内置证明器与外部 Z3 差分交叉审计（出现分歧立即 fail-closed）并输出统计
+k verify --cross-check --stats app.k
 
 # 3. 契约防削弱锁（拦截删弱 ensures、移除 nowrap/abortfree 或偷加 may_abort/FFI）
 k verify --freeze verify.lock app.k
@@ -270,10 +274,10 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、`for`/`while` 零可信基 Houdini、内置有界浮点与 McCormick 包络、可增长/有界容器与 SoA 切片、变量移位/位运算、离线验签证书以及 SMT-LIB2 审计导出均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **36 条 Z3 SMT2 声音性定理 + 28 个植入变异体**（`verification/bce_and_restrict.smt2`）
-- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，6 条不变量、`queue=0`，捕获 3/3 变异体含 `CertBindsAllSpecs` 与 `VerifyCertDetectsTampering`）
-- **40 个核心标准库模块形式化验证门禁**（158 条核心契约由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.geom2d` 的 V17 内置有界浮点证明）
-- 完整声音性记录（`S-001`–`S-030`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
+- **44 条 Z3 SMT2 声音性定理 + 35 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，7 条不变量、`queue=0`，捕获 4/4 变异体含 `CertBindsAllSpecs`、`VerifyCertDetectsTampering` 与 `CrossCheckDisagreementFailsClosed`）
+- **65 个核心标准库模块形式化验证门禁**（281 条核心契约覆盖 99 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码与 `diag.pprof`/`diag.histogram` 比例缩放证明）
+- 完整声音性记录（`S-001`–`S-035`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
 ## 下一步阅读
 
