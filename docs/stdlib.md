@@ -1147,6 +1147,9 @@ fn with_read_file<Body>(path: const u8[:]) -> bool         // lends a bounded re
 fn write_file(path: const u8[:], data: const u8[:]) -> bool
 fn write_file_atomic(path: const u8[:], data: const u8[:]) -> bool   // the old file or all of the new
 fn append_file(path: const u8[:], data: const u8[:]) -> bool
+fn os_writer::open(path: const u8[:]) -> u64
+fn os_writer::write(id: u64, data: const u8[:]) -> bool
+fn os_writer::close(id: u64) -> bool
 fn file_exists(path: const u8[:]) -> bool                  // a file, not a directory
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // replaces `to` atomically
@@ -1203,6 +1206,12 @@ reading. A negative limit or a read failure returns `-1` and leaves the
 builder as it was. A partial result may precede an error, which a later
 call reports. The caller controls buffering by choosing when to clear or
 reuse its builder.
+
+`os_writer::open(path)` opens a buffered binary stream on the current thread.
+It creates or truncates the file and returns zero on failure. Each open writer
+reserves 64 KiB of buffering storage. `os_writer::write` accepts a whole byte
+slice. `os_writer::close` flushes the buffer, retires the handle, and reports
+whether it closed successfully. Check both results when copying a file in chunks.
 
 <!-- fragment -->
 ```klang
@@ -1383,8 +1392,9 @@ diverge. For TCP and Unix domain sockets, import [`net`](#net).
 
 ## net
 
-Minimal POSIX TCP and Unix domain socket primitives (`namespace net;`), plus
-cancellable async TCP operations backed by ABI v1 foreign completion tasks:
+The `net` namespace provides TCP on POSIX and Windows, with cancellable async
+operations backed by ABI v1 foreign completion tasks. It also exposes Unix
+domain sockets on POSIX.
 
 ```klang
 fn net::connect_unix(path: const u8[:]) -> i64
@@ -1411,20 +1421,27 @@ async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) 
 async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
 ```
 
-Positive handles represent open sockets or listeners (`-1` on error).
+Opaque positive handles represent open sockets or listeners (`-1` on error).
 `net::accept_async` returns a positive connection handle, `0` on timeout, or
-`-1` on error; `net::read_async` returns bytes appended, `0` on EOF, `-2` on
-timeout, or `-1` on error; `net::write_async` interleaves `wait_writable_async`
-with non-blocking `write_some` chunks so concurrent tasks in one `task_scope`
-do not deadlock on full socket buffers. On POSIX, cancelling a pending
-`accept_async`, `connect_tcp_async`, `wait_readable_async`,
-`wait_writable_async`, `read_async`, or `write_async` wakes the worker
-immediately through a private self-pipe, closes any newly accepted or connected
-socket that was not yet delivered to K, and leaves caller-owned listeners and
-open sockets healthy for subsequent operations. Low-level linear handles
+`-1` on error. `net::read_async` returns bytes appended, `0` on EOF, `-2` on
+timeout, or `-1` on error. `net::write_async` reports bytes written, including
+partial progress on timeout, or `-2` if the deadline elapsed before any byte
+was written. Managed POSIX streams and Winsock TCP sockets use nonblocking
+I/O. The asynchronous read and write functions try the I/O first and
+suspend when the socket would block. The synchronous functions wait
+according to the socket's timeouts.
+
+Hosted POSIX and Windows programs share a readiness worker for asynchronous
+accepts and read and write waits. POSIX numeric-address connects also use
+this worker. Hostname resolution and Windows connects run in separate
+workers. Cancelling a pending
+operation removes its wait, closes any connection the operation still owns,
+and leaves caller-owned listeners and sockets available. Closing a socket
+ends pending readiness waits with an error and invalidates its handle even
+if the OS reuses the underlying descriptor. Low-level linear handles
 `net::AcceptTask`, `net::ConnectTask`, and `net::NetPollTask` (with `*_open` /
-`*_discard`) are available when explicit ownership is needed. On Windows and
-WASI, socket primitives currently return `-1`/`false`.
+`*_discard`) are available when explicit ownership is needed. Socket
+primitives report errors on WASI.
 
 ## channel
 

@@ -435,9 +435,15 @@ recursive fn comp_clone_node_inner(nid: u32) -> u32 {
         return ast_new_node(nn);
     }
     if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR ||
-       k == NK_WHILE || k == NK_ASSIGN {
+       k == NK_ASSIGN {
         nn.a = comp_clone_node(n.a);
         nn.b = comp_clone_node(n.b);
+        return ast_new_node(nn);
+    }
+    if k == NK_WHILE {
+        nn.a = comp_clone_node(n.a);
+        nn.b = comp_clone_node(n.b);
+        nn.c = comp_clone_node(n.c);
         return ast_new_node(nn);
     }
     if k == NK_DOT {

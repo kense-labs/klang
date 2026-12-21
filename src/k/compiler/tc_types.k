@@ -961,13 +961,14 @@ fn tc_fold_int(op: u8, l: TcVal, r: TcVal, out: TcVal&, at: u32) {
     let st = g_ast_types[out.type_id as i64].storage;
     let is_u = ast_int_is_unsigned(st);
     let bits = tc_int_bits(st);
-    let lu = l.ival as! u64;
-    let ru = r.ival as! u64;
+    let umask: u64 = if bits < 64 { ((1 as u64) << (bits as u64)) - 1 } else { ~0 as u64 };
+    let lu = if is_u && bits < 64 { (l.ival as! u64) & umask } else { l.ival as! u64 };
+    let ru = if is_u && bits < 64 { (r.ival as! u64) & umask } else { r.ival as! u64 };
     let l_uns = (l.flags & VALF_UNS) != 0;
     let r_uns = (r.flags & VALF_UNS) != 0;
 
     if op == TK_DIV || op == TK_MOD {
-        if r.ival == 0 {
+        if (is_u && ru == 0) || (!is_u && r.ival == 0) {
             if r.const_from != NO_ID {
                 out.ck = CK_NONE;
                 return;

@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Fail-closed formal verification runner for K compiler (Z3 SMT2 + TLA+ TLC + planted mutants)."""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERIF = ROOT / "verification"
+TLA_JAR_CANDIDATES = [
+    ROOT.parent / "kact" / "build" / "tla2tools.jar",
+    ROOT.parent / "kpm" / ".bmc" / "tla2tools.jar",
+]
+
+
+def find_tla_jar() -> Path:
+    for p in TLA_JAR_CANDIDATES:
+        if p.exists():
+            return p
+    raise SystemExit("ERROR: tla2tools.jar not found")
+
+
+def run_z3() -> None:
+    smt = VERIF / "bce_and_restrict.smt2"
+    r = subprocess.run(["/opt/homebrew/bin/z3", str(smt)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f"Z3 FAILED (rc={r.returncode}):\n{r.stdout}\n{r.stderr}")
+    lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    expected = [
+        ("THEOREM_1_INDEX_SOUNDNESS", "unsat"),
+        ("THEOREM_2_SLICE_SOUNDNESS", "unsat"),
+        ("THEOREM_3_SIGNED_DIV_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_DIV_ONLY_NONZERO", "sat"),
+        ("THEOREM_4_RESTRICT_DISJOINTNESS", "unsat"),
+        ("THEOREM_5_SHIFT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SHIFT_NEG", "sat"),
+        ("THEOREM_6_MOVE_FROM_EQ_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_MISSING_CONCRETE_ALIAS", "sat"),
+        ("THEOREM_7_REQUIRES_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_REQUIRES_NO_RUNTIME_GUARD", "sat"),
+        ("THEOREM_8_OCTAGON_MIDPOINT_SOUNDNESS", "unsat"),
+        ("THEOREM_9_SUM_CONGRUENCE_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SUM_NO_OVERFLOW_GUARD", "sat"),
+        ("THEOREM_10_DECREASES_TERMINATION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_DECREASES_NO_LOWER_BOUND", "sat"),
+    ]
+    idx = 0
+    for name, want in expected:
+        assert idx + 1 < len(lines), f"Missing Z3 output for {name}: {lines}"
+        assert name in lines[idx], f"Expected header {name}, got {lines[idx]}"
+        got = lines[idx + 1]
+        assert got == want, f"Z3 {name}: expected {want}, got {got}"
+        print(f"  [Z3 PASS] {name} -> {got}")
+        idx += 2
+
+
+def find_java() -> str:
+    env_java = os.environ.get("JAVA")
+    if env_java and Path(env_java).exists():
+        return env_java
+    for p in [
+        Path("/opt/homebrew/opt/openjdk@21/bin/java"),
+        Path("/opt/homebrew/opt/openjdk/bin/java"),
+        Path("/usr/local/opt/openjdk@21/bin/java"),
+    ]:
+        if p.exists():
+            return str(p)
+    return "java"
+
+
+def run_tlc(tla_jar: Path, cfg_path: Path, expect_pass: bool, label: str) -> None:
+    tla = VERIF / "ClaimsCacheProtocol.tla"
+    with tempfile.TemporaryDirectory(prefix="klang_tlc_") as td:
+        cmd = [
+            find_java(),
+            "-XX:+UseParallelGC",
+            "-cp",
+            str(tla_jar),
+            "tlc2.TLC",
+            "-deadlock",
+            "-workers",
+            "auto",
+            "-metadir",
+            td,
+            "-config",
+            str(cfg_path),
+            str(tla),
+        ]
+        r = subprocess.run(cmd, cwd=VERIF, capture_output=True, text=True)
+        out = r.stdout + "\n" + r.stderr
+        if expect_pass:
+            if r.returncode != 0 or "Model checking completed. No error has been found." not in out:
+                raise SystemExit(f"TLC {label} FAILED (rc={r.returncode}):\n{out}")
+            m = re.search(r"(\d+) states generated, (\d+) distinct states found, (\d+) states left on queue", out)
+            assert m, f"Could not parse TLC state counts:\n{out}"
+            gen, dist, left = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            assert gen > 0 and dist > 0 and left == 0, f"TLC fail-closed check failed: {gen}, {dist}, {left}"
+            print(f"  [TLC PASS] {label}: {gen} states generated, {dist} distinct, queue=0")
+        else:
+            if r.returncode == 0 or "Invariant" not in out:
+                raise SystemExit(f"TLC {label} MUTANT ESCAPED (expected invariant violation):\n{out}")
+            m = re.search(r"Invariant (\w+) is violated", out)
+            viol = m.group(1) if m else "unknown"
+            print(f"  [TLC MUTANT CAUGHT] {label}: violated {viol} as expected")
+
+
+def main() -> None:
+    print("== 1. Z3 SMT Formal Soundness Proofs (BCE + abortfree + restrict) ==")
+    run_z3()
+
+    print("== 2. TLA+ TLC Model Checking (Claims + FFI + Cache Soundness) ==")
+    tla_jar = find_tla_jar()
+    run_tlc(tla_jar, VERIF / "ClaimsCacheProtocol.cfg", expect_pass=True, label="sound_model")
+
+    # Planted mutant: drop strictness from cache key -> must violate NoStaleCacheHit!
+    mut_cfg = VERIF / "_mutant_tmp.cfg"
+    mut_cfg.write_text(
+        "SPECIFICATION Spec\n"
+        "CONSTANTS\n"
+        "    MaxVer = 1\n"
+        '    CacheKeyMode = "mutant_drop_flags"\n'
+        "INVARIANTS\n"
+        "    NoStaleCacheHit\n"
+        "    NoSilentFFIBypass\n"
+        "    AbortFreeImpliesNoKept\n"
+        "    ReportingNeverHitsCache\n",
+        encoding="utf-8",
+    )
+    try:
+        run_tlc(tla_jar, mut_cfg, expect_pass=False, label="mutant_drop_strictness_from_cache_key")
+    finally:
+        mut_cfg.unlink(missing_ok=True)
+
+    print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
+
+
+if __name__ == "__main__":
+    main()

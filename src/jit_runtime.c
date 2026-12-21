@@ -7,9 +7,10 @@
 
 static jmp_buf k_jit_jump;
 static int k_jit_status;
+static volatile int k_jit_in_entry;
 static const char *k_jit_resource_dir;
 static KlangJitBacktraceHook k_jit_bt_hook;
-static void k_jit_exit(int code);
+static _Noreturn void k_jit_exit(int code);
 static void k_jit_on_error(void);
 
 #define K_SEPARATE_RUNTIME 1
@@ -23,7 +24,13 @@ static void k_jit_on_error(void);
 #include "runtime/runtime_ext.h"
 #include "runtime/runtime_os.h"
 
-static void k_jit_exit(int code) {
+static _Noreturn void k_jit_exit(int code) {
+    /* Never longjmp onto main's frame from a worker thread or during teardown. */
+    if (k_current_thread_id >= 0 || !k_jit_in_entry) {
+        fflush(NULL);
+        _Exit(code);
+    }
+    k_jit_in_entry = 0;
     k_jit_status = code;
     longjmp(k_jit_jump, 1);
 }
@@ -180,11 +187,17 @@ int k_jit_run(int (*entry)(int, char **), void (*cleanup)(void),
     k_jit_resource_dir = resource_dir;
     k_thread_cap = INT64_MAX;
     k_jit_status = 0;
+    k_jit_in_entry = 1;
     if (!setjmp(k_jit_jump)) k_jit_status = entry(argc, argv);
+    k_jit_in_entry = 0;
     fflush(NULL);
-    /* Main's regions and fault handling, then the program's stack block.
-       Workers the program left running are the process's to end, as a
-       built program's are (spec 11.2). */
+    /* If detached workers are still running, exit the process directly so
+       tcc_delete() cannot unmap JIT code out from under active workers (spec §11.2). */
+    k_mutex_lock(&k_threads_mutex);
+    int has_live_workers = (k_threads != NULL);
+    k_mutex_unlock(&k_threads_mutex);
+    if (has_live_workers) _Exit(k_jit_status);
+    /* Main's regions and fault handling, then the program's stack block. */
     k_rt_release();
     cleanup();
     k_jit_resource_dir = NULL;

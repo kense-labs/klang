@@ -707,7 +707,7 @@ const SP_12: &[CodeSpotlight] = &[
         callouts: &[co(
             1,
             "原生 C ABI",
-            "K 直接编译成干净的 C 代码，调用 CUDA / ONNX / 系统库几乎零包装损耗。",
+            "K 生成 C 代码，并通过 C ABI 调用系统库。",
         )],
     },
 ];

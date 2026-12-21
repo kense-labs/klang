@@ -520,14 +520,19 @@ fn mc_resolve_local_fixups() -> bool {
         let disp = (tgt as i64) - fx.insn_idx;
         let idx = fx.insn_idx as i64;
         if fx.kind == FX_B {
+            if disp < -33554432 || disp >= 33554432 { return false; }
             g_mc_code[idx] = 0x14000000 | ((disp as u32) & 0x03FFFFFF);
         } else if fx.kind == FX_BL {
+            if disp < -33554432 || disp >= 33554432 { return false; }
             g_mc_code[idx] = 0x94000000 | ((disp as u32) & 0x03FFFFFF);
         } else if fx.kind == FX_BCON {
+            if disp < -262144 || disp >= 262144 { return false; }
             g_mc_code[idx] = 0x54000000 | (((disp as u32) & 0x7FFFF) << 5) | ((fx.aux as u32) & 15);
         } else if fx.kind == FX_CBZ {
+            if disp < -262144 || disp >= 262144 { return false; }
             g_mc_code[idx] = 0xB4000000 | (((disp as u32) & 0x7FFFF) << 5) | ((fx.aux as u32) & 31);
         } else if fx.kind == FX_CBNZ {
+            if disp < -262144 || disp >= 262144 { return false; }
             g_mc_code[idx] = 0xB5000000 | (((disp as u32) & 0x7FFFF) << 5) | ((fx.aux as u32) & 31);
         }
     }

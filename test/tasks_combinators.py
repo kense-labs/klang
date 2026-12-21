@@ -209,6 +209,129 @@ COMBINATORS_EXPECTED = [
 ]
 
 
+READY_TASK_EXPECTED = [
+    "expression 6 123", "owned 83 8376 2424", "wide true", "plain join true", "cancel 65",
+    "native erasure 0 17", "stored results 127 65537",
+]
+
+
+def ready_task_program():
+    return r"""import os;
+import std;
+
+var trace: i64 = 0;
+
+struct Triple {
+    a: i64,
+    b: i64,
+    c: i64,
+}
+
+fn record(value: i64) -> i64 {
+    trace = trace * 10 + value;
+    return value;
+}
+
+async fn ready_value(value: i64) -> i64 {
+    return record(value);
+}
+
+async fn ready_bytes<T>(width: i64, marker: u8, value: T) -> u8[>..], T, u8[>..] {
+    defer { let _ = record(4); }
+    let _ = record(2);
+    var bytes: u8[>..] = [];
+    bytes.resize(width, marker);
+    var trailer: u8[>..] = [];
+    trailer.append("end");
+    return bytes, value, trailer;
+}
+
+async fn ready_then_yield(width: i64, marker: u8) -> i64 {
+    let bytes, value, trailer = await ready_bytes(width, marker, 83);
+    await yield_now();
+    assert(bytes.len == width && trailer == "end");
+    for byte in bytes { assert(byte == marker); }
+    return bytes.len + value;
+}
+
+async fn mixed_expression() -> i64 {
+    return record(1) + await ready_value(2) + record(3);
+}
+
+async fn wide_result() -> bool {
+    let bytes, triple, trailer = await ready_bytes(3, 33, Triple { a: 23, b: 914, c: -39 });
+    return bytes == "!!!" && trailer == "end" && triple.a == 23 && triple.b == 914 && triple.c == -39;
+}
+
+async fn cancelled_parent() {
+    defer { let _ = record(5); }
+    let _ = record(6);
+    await yield_now();
+    let _ = await ready_value(9);
+}
+
+fn timer_task(ms: i64) -> task<i32> {
+    return native_task<i32>(timer_open(ms));
+}
+
+async fn regular_status() -> i32 {
+    return 17;
+}
+
+fn status_task(native: bool) -> task<i32> {
+    if native { return timer_task(2); }
+    return regular_status();
+}
+
+struct StoredResult {
+    length: i64,
+    bytes: u8[],
+}
+
+async fn stored_result(width: i64, fill: u8) -> StoredResult {
+    let _ = await timer_task(1);
+    var bytes: u8[>..] = [];
+    bytes.resize(width, fill);
+    let result = StoredResult { length: width, bytes: bytes[..] };
+    return copy(result);
+}
+
+fn main() {
+    trace = 0;
+    print("expression ", mixed_expression().join(), " ", trace);
+
+    trace = 0;
+    print("owned ", ready_then_yield(0, 17).join(), " ", ready_then_yield(8293, 253).join(), " ", trace);
+    print("wide ", wide_result().join());
+    let bytes, marker, trailer = ready_bytes(15, 70, 9).join();
+    print("plain join ", bytes == "FFFFFFFFFFFFFFF" && marker == 9 && trailer == "end");
+
+    trace = 0;
+    task_scope(ready_bytes(95, 17, 7), cancelled_parent()) { scope =>
+        scope.cancel(0);
+        while trace == 0 && scope.step() {}
+        scope.cancel(1);
+    }
+    print("cancel ", trace);
+
+    timer_task(1000).cancel();
+    task_scope(timer_task(1000)) { scope =>
+        assert(scope.step());
+        scope.cancel(0);
+    }
+    print("native erasure ", status_task(true).join(), " ", status_task(false).join());
+
+    let short = stored_result(127, 239).join();
+    let long = stored_result(65_537, 14).join();
+    assert(short.length == short.bytes.len && short.length == 127);
+    assert(long.length == long.bytes.len && long.length == 65_537);
+    for byte in short.bytes { assert(byte == 239); }
+    for byte in long.bytes { assert(byte == 14); }
+    print("stored results ", short.bytes.len, " ", long.bytes.len);
+}
+"""
+
+
 def net_combinators_program():
     return r"""import net;
 import os;
@@ -314,6 +437,7 @@ def check_tasks_combinators(exe, cc, base, jit=True):
                     raise RuntimeError(f"{name} --target wasm32-wasip1:\n{r.stdout}{r.stderr}")
 
         run_suite("tasks_comb", combinators_program(), COMBINATORS_EXPECTED, check_wasi=True)
+        run_suite("tasks_ready", ready_task_program(), READY_TASK_EXPECTED, check_wasi=True)
         run_suite("tasks_net_comb", net_combinators_program(), NET_COMBINATORS_EXPECTED)
 
 

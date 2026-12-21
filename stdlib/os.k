@@ -211,3 +211,167 @@ extern fn cancel_slot_get(slot: i64) -> bool = "k_os_cancel_slot_get";
 extern fn cancel_slot_free(slot: i64) = "k_os_cancel_slot_free";
 extern fn stdout_lock() = "k_os_stdout_lock";
 extern fn stdout_unlock() = "k_os_stdout_unlock";
+
+// Namespaced `os::` helpers and host facts / lstat / read_dir / sysctl queries.
+extern fn os::read_file(path: const u8[:], out: u8[>..]&) -> bool = "k_os_read_file";
+extern fn os::write_file(path: const u8[:], data: const u8[:]) -> bool = "k_os_write_file";
+extern fn os::delete_file(path: const u8[:]) -> bool = "k_os_remove_file";
+extern fn os::make_dir(path: const u8[:]) -> bool = "k_os_make_dir";
+extern fn os::is_dir(path: const u8[:]) -> bool = "k_os_is_dir";
+extern fn os::delete_dir(path: const u8[:]) -> bool = "k_os_remove_dir";
+extern fn os::list_dir(path: const u8[:], out: u8[>..]&) -> bool = "k_os_list_dir";
+
+struct os::DiskStats {
+    total_bytes: i64 = 0,
+    avail_bytes: i64 = 0,
+}
+
+struct os::FileStat {
+    kind:  i32 = 0,
+    mode:  i32 = 0,
+    size:  i64 = 0,
+    mtime: i64 = 0,
+}
+
+struct os::DirEntry {
+    name: u8[..256] = "",
+    kind: i32       = 0,
+}
+
+extern fn os::uname_release(out: u8[>..]&) -> bool = "k_os_uname_release";
+extern fn os::cpu_count() -> i64 = "k_os_cpu_count";
+extern fn os::cpu_brand(out: u8[>..]&) -> bool = "k_os_cpu_brand";
+extern fn os::mem_total_bytes() -> i64 = "k_os_mem_total_bytes";
+extern fn os::mem_available_bytes() -> i64 = "k_os_mem_available_bytes";
+extern fn os_detail::disk_stats_raw(path: const u8[:], total_out: i64&, avail_out: i64&) -> bool = "k_os_disk_stats";
+extern fn os::host_uuid(out: u8[>..]&) -> bool = "k_os_host_uuid";
+extern fn os_detail::lstat_raw(path: const u8[:], kind_out: i32&, mode_out: i32&, size_out: i64&, mtime_out: i64&) -> bool = "k_os_lstat";
+extern fn os_detail::read_dir_typed_raw(path: const u8[:], out: u8[>..]&) -> bool = "k_os_read_dir_typed";
+extern fn os_detail::sysctl_u64_raw(name: const u8[:], out_val: u64&) -> bool = "k_os_sysctl_u64";
+extern fn os::sysctl_str(name: const u8[:], out: u8[>..]&) -> bool = "k_os_sysctl_str";
+
+fn os::disk_stats(path: const u8[:]) -> os::DiskStats, bool {
+    var tot: i64 = 0;
+    var av: i64 = 0;
+    if !os_detail::disk_stats_raw(path, tot, av) {
+        return os::DiskStats { .. }, false;
+    }
+    return os::DiskStats { total_bytes: tot, avail_bytes: av }, true;
+}
+
+fn os::lstat(path: const u8[:]) -> os::FileStat, bool {
+    var k: i32 = 0;
+    var m: i32 = 0;
+    var sz: i64 = 0;
+    var mt: i64 = 0;
+    if !os_detail::lstat_raw(path, k, m, sz, mt) {
+        return os::FileStat { .. }, false;
+    }
+    return os::FileStat { kind: k, mode: m, size: sz, mtime: mt }, true;
+}
+
+fn os::read_dir(path: const u8[:], out: os::DirEntry[>..]&) -> bool {
+    var raw: u8[>..] = [];
+    if !os_detail::read_dir_typed_raw(path, raw) { return false; }
+    var pos: i64 = 0;
+    while pos < raw.len {
+        var end = pos;
+        while end < raw.len && raw[end] != '\n' { end += 1; }
+        if end > pos + 1 {
+            let kc = raw[pos];
+            let k: i32 = if kc == 'f' { 1 } else if kc == 'd' { 2 } else if kc == 'l' { 3 } else if kc == 'o' { 4 } else { 0 };
+            let nm = raw[pos + 1..end];
+            var entry = os::DirEntry { kind: k };
+            let take = if nm.len > 256 { 256 } else { nm.len };
+            entry.name.append(nm[..take]);
+            out.push(entry);
+        }
+        pos = end + 1;
+    }
+    return true;
+}
+
+fn os::sysctl_u64(name: const u8[:]) -> u64, bool {
+    var v: u64 = 0;
+    if !os_detail::sysctl_u64_raw(name, v) { return 0, false; }
+    return v, true;
+}
+
+fn os::create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool {
+    var base: u8[>..] = [];
+    if !temp_dir(base) || base.len == 0 { return false; }
+    let hex_chars = "0123456789abcdef";
+    for _ in 64 {
+        var rnd: u8[8] = [0; 8];
+        if !random_bytes(rnd[..]) { return false; }
+        var cand: u8[>..] = [];
+        cand.append(base[..]);
+        if base[base.len - 1] != '/' && base[base.len - 1] != '\\' { cand.push('/'); }
+        cand.append(prefix);
+        for b in rnd {
+            cand.push(hex_chars[(b >> 4) as i64]);
+            cand.push(hex_chars[(b & 15) as i64]);
+        }
+        if stat_kind(cand[..], false) == 0 && os::make_dir(cand[..]) {
+            out.append(cand[..]);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn os::remove_dir_all(path: const u8[:]) -> bool {
+    let kind = stat_kind(path, false);
+    if kind == 0 { return true; }
+    if kind != 2 { return os::delete_file(path); }
+    var buf: u8[>..] = [];
+    var starts: i64[>..] = [];
+    var lens: i64[>..] = [];
+    var expanded: u8[>..] = [];
+    starts.push(0); lens.push(path.len); expanded.push(0); buf.append(path);
+    var cur: u8[>..] = [];
+    var entries: u8[>..] = [];
+    var child: u8[>..] = [];
+    while starts.len > 0 {
+        let top = starts.len - 1;
+        let s = starts[top]; let n = lens[top];
+        if expanded[top] != 0 {
+            cur.clear(); cur.append(buf[s..s + n]);
+            starts.pop(); lens.pop(); expanded.pop(); buf.resize(s);
+            if !os::delete_dir(cur[..]) { return false; }
+            continue;
+        }
+        expanded[top] = 1;
+        cur.clear(); cur.append(buf[s..s + n]);
+        entries.clear();
+        if !os::list_dir(cur[..], entries) { return false; }
+        var pos: i64 = 0;
+        while pos < entries.len {
+            var end = pos;
+            while end < entries.len && entries[end] != '\n' { end += 1; }
+            if end > pos {
+                child.clear(); child.append(cur[..]); child.push('/'); child.append(entries[pos..end]);
+                let ckind = stat_kind(child[..], false);
+                if ckind == 2 {
+                    starts.push(buf.len); lens.push(child.len); expanded.push(0); buf.append(child[..]);
+                } else if ckind != 0 {
+                    if !os::delete_file(child[..]) { return false; }
+                }
+            }
+            pos = end + 1;
+        }
+    }
+    return true;
+}
+
+fn uname_release(out: u8[>..]&) -> bool { return os::uname_release(out); }
+fn cpu_count() -> i64 { return os::cpu_count(); }
+fn cpu_brand(out: u8[>..]&) -> bool { return os::cpu_brand(out); }
+fn mem_total_bytes() -> i64 { return os::mem_total_bytes(); }
+fn mem_available_bytes() -> i64 { return os::mem_available_bytes(); }
+fn disk_stats(path: const u8[:]) -> os::DiskStats, bool { return os::disk_stats(path); }
+fn host_uuid(out: u8[>..]&) -> bool { return os::host_uuid(out); }
+fn lstat(path: const u8[:]) -> os::FileStat, bool { return os::lstat(path); }
+fn read_dir(path: const u8[:], out: os::DirEntry[>..]&) -> bool { return os::read_dir(path, out); }
+fn sysctl_u64(name: const u8[:]) -> u64, bool { return os::sysctl_u64(name); }
+fn sysctl_str(name: const u8[:], out: u8[>..]&) -> bool { return os::sysctl_str(name, out); }

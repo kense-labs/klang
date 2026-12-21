@@ -556,19 +556,6 @@ fn sh_tc_ninja_path(out: u8[>..]&) {
     }
 }
 
-fn sh_tc_driver_kind(path: const u8[:], out: u8[>..]&) {
-    var argv: u8[>..] = [];
-    argv.append(path); argv.push(0);
-    argv.append("--version\0\0");
-    var pout: u8[>..] = [];
-    let _, flags = fs_run_proc_capture(argv[..], 30000, 65536, pout);
-    if (flags & 1) == 0 {
-        out.append("cc");
-        return;
-    }
-    sh_tc_driver_kind_from_banner(pout[..], out);
-}
-
 fn sh_tc_find_on_inherited_path(name: const u8[:], out: u8[>..]&) -> bool {
     var ipath: u8[>..] = [];
     fs_inherited_path(ipath);
@@ -593,10 +580,9 @@ fn sh_tc_cxx_beside(kind: const u8[:], cc: const u8[:], out: u8[>..]&) {
 // Packs a Toolchain struct into NUL-delimited fields:
 // name, style, cc, cxx, version, desc, id, how, banner.
 fn sh_tc_describe(name: const u8[:], style: const u8[:], cc: const u8[:],
-                  cxx: const u8[:], how: const u8[:], out_packed: u8[>..]&) {
+                  cxx: const u8[:], how: const u8[:], banner: const u8[:], out_packed: u8[>..]&) {
     var version: u8[>..] = [];
     var desc:    u8[>..] = [];
-    var banner:  u8[>..] = [];
     if sh_bytes_eq(name, "msvc") {
         var argv: u8[>..] = [];
         argv.append(cc); argv.push(0); argv.push(0);
@@ -616,16 +602,8 @@ fn sh_tc_describe(name: const u8[:], style: const u8[:], cc: const u8[:],
             desc.push(')');
         }
     } else {
-        var argv: u8[>..] = [];
-        argv.append(cc); argv.push(0);
-        argv.append("--version\0\0");
-        var pout: u8[>..] = [];
-        let code, flags = fs_run_proc_capture(argv[..], 30000, 65536, pout);
-        if (flags & 1) != 0 && code == 0 {
-            banner.append(pout[..]);
-        }
         var fl: u8[>..] = [];
-        sh_tc_first_line(banner[..], fl);
+        sh_tc_first_line(banner, fl);
         sh_tc_version_in(fl[..], version);
         desc.append(name);
         desc.push(' ');
@@ -648,34 +626,31 @@ fn sh_tc_describe(name: const u8[:], style: const u8[:], cc: const u8[:],
     out_packed.append(desc[..]); out_packed.push(0);
     out_packed.append(id[..]); out_packed.push(0);
     out_packed.append(how); out_packed.push(0);
-    out_packed.append(banner[..]); out_packed.push(0);
+    out_packed.append(banner); out_packed.push(0);
 }
 
 fn sh_tc_gcc_style(cc: const u8[:], how: const u8[:], kind_hint: const u8[:], out_packed: u8[>..]&) {
+    var argv: u8[>..] = [];
+    argv.append(cc); argv.push(0); argv.append("--version\0\0");
+    var probe: u8[>..] = [];
+    let code, flags = fs_run_proc_capture(argv[..], 30000, 65536, probe);
+    let captured = (flags & 1) != 0;
     var k: u8[>..] = [];
     if kind_hint.len > 0 { k.append(kind_hint); }
-    else { sh_tc_driver_kind(cc, k); }
+    else if captured { sh_tc_driver_kind_from_banner(probe[..], k); }
+    else { k.append("cc"); }
     var cxx: u8[>..] = [];
     sh_tc_cxx_beside(k[..], cc, cxx);
-    sh_tc_describe(k[..], "cc", cc, cxx[..], how, out_packed);
+    let banner = if captured && code == 0 { probe[..] } else { "" };
+    sh_tc_describe(k[..], "cc", cc, cxx[..], how, banner, out_packed);
 }
 
 fn sh_tc_msvc_style(name: const u8[:], cc: const u8[:], how: const u8[:], out_packed: u8[>..]&) {
-    sh_tc_describe(name, "msvc", cc, cc, how, out_packed);
+    sh_tc_describe(name, "msvc", cc, cc, how, "", out_packed);
 }
 
-// Finds the C toolchain. Returns:
-//   1 = found (`out_packed` has 9 NUL-delimited fields)
-//   0 = not found (`why_out` explains what was tried)
-//  -1 = config file error (`err_out` holds CompileError message)
-fn sh_tc_find_toolchain(req_in: const u8[:], refresh: bool, cache: bool,
-                        out_packed: u8[>..]&, why_out: u8[>..]&, err_out: u8[>..]&) -> i64 {
-    klang_sh_host_progress_step_begin("finding the C compiler", 0);
-    defer klang_sh_host_progress_step_end();
-
-    var request: u8[>..] = [];
+fn sh_tc_request(req_in: const u8[:], request: u8[>..]&, how: u8[>..]&, err_out: u8[>..]&) -> bool {
     request.append(req_in);
-    var how: u8[>..] = [];
     how.append("--cc");
     if request.len == 0 {
         var env_cc: u8[>..] = [];
@@ -693,7 +668,7 @@ fn sh_tc_find_toolchain(req_in: const u8[:], refresh: bool, cache: bool,
         let rc = sh_load_cc_config(cfg_path[..], cfg_val);
         if rc < 0 {
             err_out.append(cfg_val[..]);
-            return -1;
+            return false;
         }
         if rc > 0 {
             request.append(cfg_val[..]);
@@ -701,6 +676,57 @@ fn sh_tc_find_toolchain(req_in: const u8[:], refresh: bool, cache: bool,
             how.append("K_HOME/config");
         }
     }
+    true
+}
+
+fn sh_tc_unix_driver(name: const u8[:], path: u8[>..]&, kind_hint: u8[>..]&) -> bool {
+    let unix_names = "cc\0gcc\0clang\0";
+    var pos: i64 = 0;
+    while pos < unix_names.len {
+        let end = sh_find_byte(unix_names, pos, 0);
+        if end < 0 { break; }
+        let candidate = unix_names[pos..end];
+        pos = end + 1;
+        if name.len > 0 && !sh_bytes_eq(name, candidate) { continue; }
+        if fs_find_on_path(candidate, path) {
+            if !sh_bytes_eq(candidate, "cc") { kind_hint.append(candidate); }
+            return true;
+        }
+    }
+    false
+}
+
+// Resolve the system driver for an executable receipt without running it.
+fn sh_tc_receipt_driver(req_in: const u8[:], path: u8[>..]&) -> bool {
+    let macos = fs_is_macos();
+    if !macos && fs_host_os_id() != 1 { return false; }
+    let named_driver = if macos { "/usr/bin/clang" } else { "/usr/bin/gcc" };
+    var request: u8[>..] = [];
+    var how: u8[>..] = [];
+    var err: u8[>..] = [];
+    if !sh_tc_request(req_in, request, how, err) { return false; }
+    if sh_bytes_eq(request[..], "/usr/bin/cc") || sh_bytes_eq(request[..], named_driver) {
+        path.append(request[..]);
+    } else {
+        var kind_hint: u8[>..] = [];
+        if !sh_tc_unix_driver(request[..], path, kind_hint) { return false; }
+    }
+    (sh_bytes_eq(path[..], "/usr/bin/cc") || sh_bytes_eq(path[..], named_driver)) &&
+        stat_kind(path[..], true) == 1
+}
+
+// Finds the C toolchain. Returns:
+//   1 = found (`out_packed` has 9 NUL-delimited fields)
+//   0 = not found (`why_out` explains what was tried)
+//  -1 = config file error (`err_out` holds CompileError message)
+fn sh_tc_find_toolchain(req_in: const u8[:], refresh: bool, cache: bool,
+                        out_packed: u8[>..]&, why_out: u8[>..]&, err_out: u8[>..]&) -> i64 {
+    klang_sh_host_progress_step_begin("finding the C compiler", 0);
+    defer klang_sh_host_progress_step_end();
+
+    var request: u8[>..] = [];
+    var how: u8[>..] = [];
+    if !sh_tc_request(req_in, request, how, err_out) { return -1; }
 
     var lowered: u8[>..] = [];
     for i in 0..request.len { lowered.push(sh_to_lower(request[i])); }
@@ -822,19 +848,11 @@ fn sh_tc_find_toolchain(req_in: const u8[:], refresh: bool, cache: bool,
         return 0;
     }
 
-    let unix_names = "cc\0gcc\0clang\0";
-    var up: i64 = 0;
-    while up < unix_names.len {
-        let ue = sh_find_byte(unix_names, up, 0);
-        if ue < 0 { break; }
-        let n = unix_names[up..ue];
-        up = ue + 1;
-        if name.len > 0 && !sh_bytes_eq(name[..], n) { continue; }
-        var p: u8[>..] = [];
-        if fs_find_on_path(n, p) {
-            sh_tc_gcc_style(p[..], "on PATH", if sh_bytes_eq(n, "cc") { "" } else { n }, out_packed);
-            return 1;
-        }
+    var p: u8[>..] = [];
+    var kind_hint: u8[>..] = [];
+    if sh_tc_unix_driver(name[..], p, kind_hint) {
+        sh_tc_gcc_style(p[..], "on PATH", kind_hint[..], out_packed);
+        return 1;
     }
     if name.len > 0 && !sh_bytes_eq(name[..], "clang") && !sh_bytes_eq(name[..], "gcc") && !sh_bytes_eq(name[..], "cc") {
         why_out.append("unknown C compiler name ");

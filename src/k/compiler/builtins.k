@@ -70,7 +70,10 @@ const B_ALLOC_SLICE:            i8 = 38;
 const B_REALLOC_SLICE:          i8 = 39;
 const B_FREE_SLICE:             i8 = 40;
 const B_C_FN_PTR:               i8 = 41;
-const B_COUNT:                  i8 = 42;
+const B_PROVE:                  i8 = 42;
+const B_REQUIRE:                i8 = 43;
+const B_ENSURE:                 i8 = 44;
+const B_COUNT:                  i8 = 45;
 
 struct BuiltinMeta {
     minargs: u8  = 0,
@@ -122,6 +125,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
             if c0 == 'p' {
                 if sh_bytes_eq(name, "print") { return B_PRINT; }
                 if sh_bytes_eq(name, "pop_n") { return B_POP_N; }
+                if sh_bytes_eq(name, "prove") { return B_PROVE; }
             }
             if c0 == 'a' && sh_bytes_eq(name, "abort") { return B_ABORT; }
             if c0 == 'q' && sh_bytes_eq(name, "qpoll") { return B_QPOLL; }
@@ -159,6 +163,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
                 if sh_bytes_eq(name, "free_slice") { return B_FREE_SLICE; }
             }
             if c0 == 'e' && sh_bytes_eq(name, "embed_file") { return B_EMBED_FILE; }
+            if c0 == '_' && sh_bytes_eq(name, "__k_ensure") { return B_ENSURE; }
         },
         11 => {
             if c0 == 't' && sh_bytes_eq(name, "thread_wait") { return B_THREAD_WAIT; }
@@ -167,6 +172,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
                 if sh_bytes_eq(name, "alloc_index") { return B_ALLOC_INDEX; }
                 if sh_bytes_eq(name, "alloc_slice") { return B_ALLOC_SLICE; }
             }
+            if c0 == '_' && sh_bytes_eq(name, "__k_require") { return B_REQUIRE; }
         },
         12 => {
             if c0 == 't' && sh_bytes_eq(name, "thread_spawn") { return B_THREAD_SPAWN; }
@@ -193,6 +199,9 @@ fn comp_builtin_meta(k: i8) -> BuiltinMeta {
         B_STR => BuiltinMeta { minargs: 0, maxargs: 99 },
         B_FORMAT => BuiltinMeta { minargs: 1, maxargs: 99, recv: BR_GROWABLE, flags: BF_MEMBER | BF_WRITE },
         B_ASSERT => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_PROVE => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_REQUIRE => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_ENSURE => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_ABORT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_EXIT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_HARDWARE_THREADS => BuiltinMeta { minargs: 0, maxargs: 0, ret_ch: 'i' },

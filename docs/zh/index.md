@@ -24,7 +24,7 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 
 ## 架构图解与编译器内部实现
 
-* [Kense OS 架构与原理图解中心](diagrams.md)：全部 **18 张中文 Kense OS 架构图解**（数据栈、BCE、并发、基准、前后端、WASI、Cordis）。
+* [Kense OS 架构与原理图解中心](diagrams.md)：中文 K 架构图解（数据栈、BCE、并发、基准、前后端、WASI、Cordis）。
 * [K 语言架构设计](architecture.md)：限界上下文、资源所有权、Cordis 组件微内核与宿主目标装配。
 * [编译器实现笔记](implementation.md)：逐阶段解析前端加载、类型检查根分析、优化器、边界检查消除（BCE）、代码生成与运行时。
 * [发展路线图](roadmap.md) · [测试套件指南](testing.md) · [自举测试 `k_in_k`](k_in_k.md) · [文档站生成器说明](site.md)
@@ -37,13 +37,13 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 * 存储池专题：[Pool 工作负载](bench/pool_workloads.md) · [Slice Pool](bench/slice_pool.md) · [Slot Pool](bench/slot_pool.md)
 
 <a id="design-notes"></a>
-## 设计笔记（34 篇）
+## 设计笔记
 
 记录 K 语言核心特性的权衡依据与前沿研究提案：
 
 * 索引与边界证明：[索引类型与 `checkfree` 函数](design/index_types.md) · [编译器分析清单](design/analysis_inventory.md)
 * 存储、所有权与布局：[独立所有权动态数据](design/owning_dynamic_data.md) · [作用域退出清理](design/scope_exit_cleanup.md) · [嵌套容器就地增长](design/nested_growth.md) · [根结构体](design/root_structs.md) · [结果就地构造](design/result_construction.md) · [列式存储（SoA）](design/soa.md) · [字符串常量与只读保护](design/string_constants.md) · [无析构函数所有权](design/ownership.md) · [相对引用](design/relative_references.md) · [序列化](design/serialization.md)
 * 元编程与语言特性：[`const for`](design/const_for.md) · [命名空间](design/namespaces.md) · [调用点源码位置](design/call_location.md) · [标准库设计](design/stdlib_design.md) · [先驱工作对比](design/prior_art.md)
-* 并发、异步与运行时：[异步函数与装饰器](design/async_and_decorators.md) · [协程](design/coroutines.md) · [子线程与并行循环](design/child_threads.md) · [一等函数与 TypeScript 运行时](design/functions_and_typescript_runtime.md)
-* 系统集成、目标与 Cordis：[Cordis 微内核](design/cordis_microkernel.md) · [嵌入式语言块](design/embedded_languages.md) · [动态 `extern`](design/dynamic_externs.md) · [进程内 TinyCC 后端](design/jit_backend.md) · [WebAssembly 目标](design/wasm.md) · [构建与包设计](design/packages.md) · [语言服务器架构](design/language_server.md) · [源码级调试](design/debugging.md) · [面向 LLM 的可验证契约](design/llm_frontier.md)
+* 并发、异步与运行时：[异步函数与装饰器](design/async_and_decorators.md) · [协程](design/coroutines.md) · [子线程与并行循环](design/child_threads.md) · [一等函数](design/function_values.md)
+* 系统集成、目标与 Cordis：[Cordis 微内核](design/cordis_microkernel.md) · [Cordis 源码转换](design/source_transforms.md) · [动态 `extern`](design/dynamic_externs.md) · [进程内 TinyCC 后端](design/jit_backend.md) · [WebAssembly 目标](design/wasm.md) · [构建与包设计](design/packages.md) · [语言服务器架构](design/language_server.md) · [源码级调试](design/debugging.md) · [面向 LLM 的可验证契约](design/llm_frontier.md)
 * 多媒体标准库设计：[图形 `gfx`](design/gfx.md) · [音频 `audio`](design/audio.md) · [物理 `physics`](design/physics.md) · [界面 `ui`](design/ui.md)

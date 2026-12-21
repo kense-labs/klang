@@ -105,9 +105,9 @@
     <rect x="660" y="486" width="304" height="186" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
     <text x="812.0" y="540.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">可选服务提供方</text>
     <text x="812.0" y="562.0" fill="#645F56" font-size="14" text-anchor="middle">LSP / 构建诊断</text>
-    <text x="812.0" y="584.0" fill="#645F56" font-size="14" text-anchor="middle">Python / TypeScript 客体</text>
-    <text x="812.0" y="606.0" fill="#645F56" font-size="14" text-anchor="middle">TS 项目 · Node.js 路线图</text>
-    <text x="812.0" y="628.0" fill="#645F56" font-size="14" text-anchor="middle">TCP 流 · ONNX 网关</text>
+    <text x="812.0" y="584.0" fill="#645F56" font-size="14" text-anchor="middle">原生诊断 · 源码转换</text>
+    <text x="812.0" y="606.0" fill="#645F56" font-size="14" text-anchor="middle">有界 TCP 流 · 队列策略</text>
+    <text x="812.0" y="628.0" fill="#645F56" font-size="14" text-anchor="middle">依赖锁 · 代际生命周期</text>
     </g>
     <rect x="36" y="684" width="928" height="38" rx="8" fill="#394DF2" stroke="none" stroke-width="1.15"/>
     <text x="500.0" y="708" fill="#FDFCF9" font-size="14" text-anchor="middle">K 负责校验程序，Cordis 负责为宿主组合所选服务。</text>

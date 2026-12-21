@@ -41,6 +41,7 @@ import .natvis;
 import .lsp_features;
 import .build_flags;
 import .stacks_report;
+import .verify_smt;
 import .compiler.token;
 import .compiler.lexer;
 import .compiler.ast;
@@ -934,12 +935,22 @@ export fn klang_sh_codegen_fs(root_path: const u8[:], stdlib_dirs_nul: const u8[
     0
 }
 
+var g_sh_claims_only: u8[>..] = [];
+var g_sh_claims_out:  u8[>..] = [];
+var g_sh_claims_rc:   i64     = 0;
+var g_sh_mcfb_out:    u8[>..] = [];
+var g_sh_verify_solver:     u8[>..] = [];
+var g_sh_verify_timeout_ms: i64     = 5000;
+var g_sh_verify_out:        u8[>..] = [];
+var g_sh_verify_rc:         i64     = 0;
+
 // Unified pure-K compiler driver entrypoint used by default in live `k`.
 // flags bits:
 //   1=norfcheck, 2=library, 4=sharedlibrary, 8=noelide, 16=wasi(checked_data_stacks),
 //   32=debuglines, 64=no_bce, 128=stacks_report, 256=nocgen, 512=has_overlay,
 //   1024=want_specs, 2048=want_stats, 4096=want_bcelines, 8192=want_bcetest, 16384=want_header,
-//   32768=want_parsed_stats
+//   32768=want_parsed_stats, 65536=no_pack_cg, 131072=keep_srcs, 262144=native_be,
+//   524288=want_claims, 1048576=claims_json, 2097152=claims_fail_on_ffi, 4194304=no_restrict
 // Return codes:
 //   0 = success (HostOut holds fout u64 + 14 length-prefixed sections)
 //   1 = compile/checkfree/codegen error (HostOut holds 3 sections: [diags_packed][err_text][parsed_stats])
@@ -947,7 +958,8 @@ export fn klang_sh_codegen_fs(root_path: const u8[:], stdlib_dirs_nul: const u8[
 fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                       root_overlay: const u8[:], runtime_ext_text: const u8[:],
                       level:        i64, flags: i64, maxstacks: i64, pointer_bytes: i64,
-                      stk_reserve: u64, stk_gap: u64, stk_budget: u64, out: u8[>..]&) -> i64 {
+                      stk_reserve: u64, stk_gap: u64, stk_budget: u64, out: u8[>..]&,
+                      loaded_errors: i64 = -1) -> i64 {
     let library = (flags & 2) != 0;
     let debug = (flags & 32) != 0;
     let no_bce = (flags & 64) != 0;
@@ -963,14 +975,26 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     let no_pack_cg = (flags & 65536) != 0;
     let keep_srcs = (flags & 131072) != 0;
     let native_be = (flags & 262144) != 0;
+    let want_claims = (flags & 524288) != 0;
+    let claims_json = (flags & 1048576) != 0;
+    let claims_fail_on_ffi = (flags & 2097152) != 0;
+    let no_restrict = (flags & 4194304) != 0;
+    let want_mc_fb = (flags & 8388608) != 0;
+    let mc_fb_json = (flags & 16777216) != 0;
+    let want_verify = (flags & 33554432) != 0;
 
     var dpack:        u8[>..] = [];
     var err_txt:      u8[>..] = [];
     var parsed_stats: u8[>..] = [];
 
-    if keep_srcs { g_prog_keep_srcs = true; }
-    var nd = comp_load_program_fs_ov(root_path, stdlib_dirs_nul, root_overlay, has_overlay);
-    if keep_srcs { g_prog_keep_srcs = false; }
+    var nd = loaded_errors;
+    if nd < 0 {
+        if keep_srcs { g_prog_keep_srcs = true; }
+        nd = comp_load_program_fs_ov(root_path, stdlib_dirs_nul, root_overlay, has_overlay);
+        if keep_srcs { g_prog_keep_srcs = false; }
+    } else {
+        nd = comp_prepare_loaded_program();
+    }
     if nd == 0 {
         if want_parsed_stats {
             parsed_stats.append("parsed ok: ");
@@ -1025,12 +1049,25 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
 
     var bcelines_out: u8[>..] = [];
     var bcetest_out:  u8[>..] = [];
+    g_sh_claims_out.clear();
+    g_sh_claims_rc = 0;
+    g_sh_verify_out.clear();
+    g_sh_verify_rc = 0;
     if !no_bce {
+        g_bce_collect_claims = want_claims || want_verify;
         comp_bce_program();
+        g_bce_collect_claims = false;
+        if want_claims {
+            g_sh_claims_rc = comp_format_claims(g_sh_claims_out, g_sh_claims_only[..], claims_json, claims_fail_on_ffi);
+        }
+        if want_verify {
+            g_sh_verify_rc = comp_verify_smt(g_sh_verify_out, g_sh_claims_only[..],
+                                             g_sh_verify_solver[..], g_sh_verify_timeout_ms, claims_json);
+        }
         if want_stats {
             comp_format_bce_stats(stats_out);
         }
-        if g_bce_cf_fails.len > 0 {
+        if g_bce_cf_fails.len > 0 && !want_claims && !want_verify {
             comp_pack_structured_diags(dpack);
             var cfi: i64 = 0;
             while cfi < g_bce_cf_fails.len {
@@ -1066,14 +1103,20 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         var fi_cf: i64 = 0;
         while fi_cf < g_ast_fns.len {
             let f_cf = g_ast_fns[fi_cf];
-            if (f_cf.flags & FNF_CHECKFREE) != 0 && (f_cf.flags & FNF_NESTED) == 0 {
+            if ((f_cf.flags & FNF_CHECKFREE) != 0 || f_cf.contracts_len > 0) && (f_cf.flags & FNF_NESTED) == 0 {
                 let pfi = f_cf.fileidx as i64;
                 let is_std = pfi >= 0 && pfi < g_prog_files.len &&
                              g_prog_files[pfi].pkg >= 0 && g_prog_files[pfi].pkg < g_prog_pkgs.len &&
                              g_prog_pkgs[g_prog_files[pfi].pkg as i64].is_stdlib;
                 if !is_std {
                     g_ast_diags.push(AstDiag {
-                        msg:     ast_text_add("checkfree is not verified under --no-bce"),
+                        msg:     ast_text_add(if f_cf.contracts_len > 0 {
+                            "contracts (requires/ensures) are not statically verified under --no-bce"
+                        } else if (f_cf.flags & FNF_ABORTFREE) != 0 {
+                            "abortfree and checkfree are not verified under --no-bce"
+                        } else {
+                            "checkfree is not verified under --no-bce"
+                        }),
                         fileidx: -1,
                         is_warn: true,
                     });
@@ -1105,12 +1148,18 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     var srep:      u8[>..] = [];
     var used_pkgs: u8[>..] = [];
     var dbg_fns:   u8[>..] = [];
-    let run_cg = !nocgen || want_stacks;
-    if run_cg && native_be {
+    let run_cg = !nocgen || want_stacks || want_mc_fb;
+    g_sh_mcfb_out.clear();
+    if run_cg && (native_be || want_mc_fb) {
         g_mc_bin_out.clear();
         g_mc_err.clear();
+        g_mc_collect_fallbacks = want_mc_fb;
         let nok = comp_native_arm64_program(fs_path_stem(root_path), g_mc_bin_out, g_mc_err);
-        if !nok {
+        g_mc_collect_fallbacks = false;
+        if want_mc_fb {
+            comp_format_mc_fallbacks(g_sh_mcfb_out, mc_fb_json);
+        }
+        if !nok && !want_mc_fb {
             comp_pack_structured_diags(dpack);
             sh_cg_pack_section(out, dpack[..]);
             sh_cg_pack_section(out, g_mc_err[..]);
@@ -1135,6 +1184,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
             maxstacks:           maxstacks,
             pointer_bytes:       if pointer_bytes > 0 { pointer_bytes } else { 8 },
             split_code:          no_pack_cg,
+            norestrict:          no_restrict,
         };
         let ok = comp_codegen_program(opts, runtime_ext_text);
         if !ok {
@@ -1875,7 +1925,8 @@ fn sh_extract_docs_into(filename: const u8[:], src: const u8[:], out: u8[>..]&, 
             if (sf.flags & FNF_DEPRECATED) != 0 { sig.append("deprecated "); }
             if (sf.flags & FNF_EXPORT) != 0 { sig.append("export "); }
             if (sf.flags & FNF_EXTERN) != 0 { sig.append("extern "); }
-            if (sf.flags & FNF_CHECKFREE) != 0 { sig.append("checkfree "); }
+            if (sf.flags & FNF_ABORTFREE) != 0 && (sf.flags & FNF_INHERIT_AF) == 0 { sig.append("abortfree "); }
+            if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 { sig.append("checkfree "); }
             if (sf.flags & FNF_PURE) != 0 { sig.append("pure "); }
             if (sf.flags & FNF_SIMD) != 0 { sig.append("simd "); }
             if (sf.flags & FNF_INLINE) != 0 { sig.append("inline "); }
@@ -2386,5 +2437,6 @@ export fn klang_sh_dap_stop() {
 // Pure-K main entry point called by `src/k_main.c`.
 // Returns 0..255 as normal exit code, or 256 (`K_HOST_RC_RUN_JIT`) to hand off to TinyCC on OS main thread.
 export fn klang_sh_main(args_nul: const u8[:]) -> i64 {
+    defer { prog_shutdown(); }
     sh_cli_main(args_nul)
 }

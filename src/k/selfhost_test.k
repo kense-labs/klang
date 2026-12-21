@@ -67,6 +67,9 @@ fn test_cli_help_sizes_and_edit_distance() {
     assert(sh_edit_distance("updte", "update") == 1);
     assert(sh_edit_distance("doctr", "doctor") == 1);
     assert(sh_edit_distance("tset", "test") == 2);
+    assert(sh_adjacent_swap("tset", "test"));
+    assert(!sh_adjacent_swap("tset", "tree"));
+    assert(!sh_adjacent_swap("tset", "tests"));
     assert(sh_edit_distance("format", "format") == 0);
 
     let ok1, v1 = sh_parse_size("64K");

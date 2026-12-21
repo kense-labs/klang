@@ -1,6 +1,7 @@
 // Pure-K self-hosted compiler — lexical scopes, variable lookup, value
 // adaptation, generic type inference, and lifetime/provenance checks.
 
+import std;
 import strutil;
 import .token;
 import .ast;
@@ -51,22 +52,45 @@ fn tc_push_scope(kind: u8, node_id: u32) -> i64 {
     return idx;
 }
 
-fn tc_lvar_hash8(s: const u8[:]) -> i64 {
-    let n = s.len;
+// Grow only for large scopes. Zero-slice O(1) mix keeps small scopes fast while
+// spreading generated identifiers cleanly across larger tables.
+fn tc_lvar_bucket(name: const u8[:]) -> i64 {
+    let n = name.len;
     if n == 0 { return 0; }
-    var h: u32 = (n as u32) * 0x9E3779B1;
-    h = (h ^ s[0]) * 0x85EBCA77;
-    h = (h ^ s[n - 1]) * 0xC2B2AE3D;
-    if n > 2 { h = (h ^ s[n >> 1]) * 0x27D4EB2D; }
-    return ((h ^ (h >> 16)) & 255) as i64;
+    var h: u32 = (n as! u32) * 2654435761;
+    h = (h ^ name[0]) * 16777619;
+    h = (h ^ name[n - 1]) * 16777619;
+    h = (h ^ name[n >> 1]) * 16777619;
+    if n >= 2 { h = (h ^ name[n - 2]) * 16777619; }
+    if n >= 3 { h = (h ^ name[n - 3]) * 16777619; }
+    h ^= h >> 16;
+    return (h & ((g_tc_lvar_head.len - 1) as! u32)) as i64;
+}
+
+fn tc_lvar_var_bucket(vid: u32) -> i64 {
+    if vid >= g_tc_vars.len { return 0; }
+    return tc_lvar_bucket(ast_str(g_tc_vars[vid as i64].name));
+}
+
+fn tc_lvar_grow() {
+    let size = max(256, g_tc_lvar_head.len * 2);
+    g_tc_lvar_head.clear();
+    g_tc_lvar_head.resize(size, -1);
+    for i in g_tc_scope_vars.len {
+        let b = tc_lvar_var_bucket(g_tc_scope_vars[i]);
+        g_tc_lvar_prev[i] = g_tc_lvar_head[b];
+        g_tc_lvar_bkt[i] = b as u32;
+        g_tc_lvar_head[b] = i as i32;
+    }
 }
 
 fn tc_scope_vars_push(vid: u32) {
     let idx = g_tc_scope_vars.len as i32;
-    let bkt = if vid < g_tc_vars.len { tc_lvar_hash8(ast_str(g_tc_vars[vid as i64].name)) } else { 0 };
+    if g_tc_scope_vars.len >= g_tc_lvar_head.len { tc_lvar_grow(); }
+    let bkt = tc_lvar_var_bucket(vid);
     g_tc_scope_vars.push(vid);
     g_tc_lvar_prev.push(g_tc_lvar_head[bkt]);
-    g_tc_lvar_bkt.push(bkt as u8);
+    g_tc_lvar_bkt.push(bkt as u32);
     g_tc_lvar_head[bkt] = idx;
 }
 
@@ -217,7 +241,8 @@ fn tc_declare_var(name: AstSpan, tid: u32, fileidx: i32, line: u32, col: u32,
 fn tc_lookup_local_var(name: const u8[:]) -> u32 {
     if g_tc_frames.len == 0 { return NO_ID; }
     let top_spec = tc_cur_spec();
-    let bkt = tc_lvar_hash8(name);
+    if g_tc_scope_vars.len == 0 { return NO_ID; }
+    let bkt = tc_lvar_bucket(name);
     var cur = g_tc_lvar_head[bkt];
     var max_idx: i32 = -1;
     var fi = (g_tc_frames.len - 1) as i32;

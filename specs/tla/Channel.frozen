@@ -1,0 +1,13 @@
+# model-check-design freeze: spec=Channel.tla config=Channel.cfg at 2026-12-12T02:30Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 05a42c42b462d54ac82caf28cf1891623d3cd38b7e17769db928e772540b922c Bounded
+inv 89569d7c883123fedd1baab102d518737b43dad95429391afcbbb5e7b83efc2e FIFO
+inv 7f90a57179410ad11ce90eb742405e1498d45ada71c61ed82f29099b37e156d2 NoLateSend
+inv 5385d72a04aa425d4d8fb00df06981786a13d8316525445ce74abd201914cc1a Drainable
+const Capacity 2
+const Messages 4
+action Close
+action Done
+action Send
+action Take
+deadlock on

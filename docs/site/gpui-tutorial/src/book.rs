@@ -617,7 +617,7 @@ const CH12: &[BookBlock] = &[
     },
     BookBlock::Section {
         heading: "12.3 站在巨人肩膀上：与 C 语言零成本双向互调（FFI）",
-        paragraphs: &["全世界的操作系统底层、显卡驱动、AI 推理库（CUDA / ONNX）都暴露 C 接口，而 K 本身就编译成 C，互调几乎零胶水损耗："],
+        paragraphs: &["操作系统库和图形驱动可以通过 C ABI 接入。K 可以声明 C 函数，也可以将自身函数导出给 C。"],
         bullets: &[
             ("K 调用 C（extern fn）", "写 extern fn cube_root(x: f64) -> f64 = \"cbrt\"; 直接调用 C 库，切片 const u8[:] 也能直接以 { data, len } 传给 C。"),
             ("C / C++ 调用 K（export fn）", "标上 export fn 并生成 .h 头文件，宿主程序调一次 k_init() 启动数据栈，用完调 k_exit() 一键清空，甚至支持热重载。"),
@@ -671,8 +671,8 @@ const CH14: &[BookBlock] = &[
     BookBlock::Story {
         title: "14.1 异步协程与任务帧：给看到一半的小说夹张“书签”",
         paragraphs: &[
-            "写高并发网络或 AI 推理网关时，经常要等远程模型回复。普通函数的临时变量放在调用栈上，一退出就清空；但 async fn 走到 await 时只是暂时挂起，过 100 毫秒回复到了还要接着往下跑——暂停前算到一半的变量存在哪呢？",
-            "答案是存进 K 编译器专门生成的「任务帧（Task Frame）」里！语义检查器精确分析哪些变量在 await 前建好、await 后还要用，安全打包进任务帧，并照样执行引用「根」生命周期检查——而且异步机制与底层调度器完全解耦，裸机内核和云端高并发事件循环可自由插拔。",
+            "高并发网络服务要等待套接字数据。async fn 在 await 处挂起，数据就绪后恢复。挂起前仍需使用的局部变量存在哪里？",
+            "答案是存进 K 编译器专门生成的「任务帧（Task Frame）」里！语义检查器精确分析哪些变量在 await 前建好、await 后还要用，安全打包进任务帧，并照样执行引用「根」生命周期检查。任务取消时也会执行作用域清理。",
         ],
         bullets: &[],
     },
@@ -689,7 +689,7 @@ const CH14: &[BookBlock] = &[
         title: "14.3 Cordis 可选微内核：纯净单车 vs 按需插拔的电动套件",
         paragraphs: &[
             "K 有一个非常克制的架构原则：默认构建出来的 k（K_ENABLE_CORDIS=OFF）是 100% 纯粹的 K 语言核心，不含任何一字节 Cordis 代码或符号。",
-            "只有当你搭建复杂生产级 AI 推理网关、需要装配 Python（CPython）、TypeScript（QuickJS）、ONNX 模型推理甚至不停机热替换底层服务时，才按需开启 Cordis 扩展：",
+            "需要可替换的诊断或有界 TCP 服务时，可以启用 Cordis。宿主用锁文件验证所选提供者和输入。",
         ],
         bullets: &[
             ("单向薄 SPI 解耦", "仅通过极薄的扩展接口挂在 K 外部，绝不污染语言本身。"),

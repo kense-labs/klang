@@ -1557,7 +1557,7 @@ fn tc_call_may_write(spec_id: u32, arg_base: i64, nwritten: i64, k: TcKill) -> b
     if part == NO_ID || spec_id == NO_ID { return true; }
     let sp = g_tc_specs[spec_id as i64];
     let f = g_ast_fns[sp.fn_id as i64];
-    if (f.flags & FNF_NESTED) != 0 || (sp.flags & SPF_ISFUNVAL) != 0 { return true; }
+    if (f.flags & FNF_NESTED) != 0 || (f.flags2 & FNF2_TASK_ERASED) != 0 || (sp.flags & SPF_ISFUNVAL) != 0 { return true; }
     var fvi: u32 = 0;
     while fvi < sp.fnvals_len {
         let fb = g_tc_fnvals[(sp.fnvals_off + fvi) as i64];
@@ -3682,6 +3682,7 @@ fn tc_apply_callee_shrinks(at: u32, spec_id: u32, arg_base: i64, node_base: i64,
     if g_tc_kills.len > write_i { g_tc_kills.pop_n(g_tc_kills.len - write_i); }
 
     let sp = g_tc_specs[spec_id as i64];
+    let is_erased_task = (sp.flags & SPF_TASK_ERASED) != 0;
     var sh_head = sp.shrink_head;
     var lsh_head = sp.lshrink_head;
     if (sp.flags & SPF_INPROGRESS) != 0 {
@@ -3690,7 +3691,7 @@ fn tc_apply_callee_shrinks(at: u32, spec_id: u32, arg_base: i64, node_base: i64,
         sh_head = snap.shrink_head;
         lsh_head = snap.lshrink_head;
     }
-    if sh_head == NO_ID && lsh_head == NO_ID { return; }
+    if !is_erased_task && sh_head == NO_ID && lsh_head == NO_ID { return; }
     let caller = tc_cur_spec();
 
     let hit_base = g_sh_hits.len;
@@ -3840,6 +3841,39 @@ fn tc_apply_callee_shrinks(at: u32, spec_id: u32, arg_base: i64, node_base: i64,
             tc_push_callee_shrink_hits(hit_base, mr, e.bound_ty, true, e.balance, oid, false);
         }
         cur = e.next;
+    }
+    // Erased tasks (`task<...>` / dynamic `task_scope`) cannot borrow locals, so
+    // they can only resize mutable global containers; treat any mutable global
+    // resizable root as potentially shrunk.
+    if is_erased_task {
+        var gi_e: i64 = 0;
+        while gi_e < g_tc_glob_vids.len {
+            let gd = g_tc_glob_vids[gi_e];
+            if gd != NO_ID && gd < g_tc_vars.len {
+                let gvd = g_tc_vars[gd as i64];
+                if (gvd.flags & VF_ISVAR) != 0 && gvd.type_id != NO_ID && !tc_is_ref_or_slice(gvd.type_id) {
+                    let gcls = tc_class_of(gvd.type_id);
+                    if gcls == SC_RESIZABLE || gcls == SC_ROOT {
+                        tc_push_callee_shrink_hits(hit_base, tc_roots_single(gd, false), NO_ID, true, SB_UNBALANCED, NO_ID, false);
+                    }
+                }
+                var ci_e: u32 = 0;
+                while ci_e < gvd.comps_len {
+                    let cg = g_tc_var_ids[(gvd.comps_off + ci_e) as i64];
+                    if cg != NO_ID && cg < g_tc_vars.len {
+                        let cvd = g_tc_vars[cg as i64];
+                        if (cvd.flags & VF_ISVAR) != 0 && cvd.type_id != NO_ID && !tc_is_ref_or_slice(cvd.type_id) {
+                            let ccls = tc_class_of(cvd.type_id);
+                            if ccls == SC_RESIZABLE || ccls == SC_ROOT {
+                                tc_push_callee_shrink_hits(hit_base, tc_roots_single(cg, false), NO_ID, true, SB_UNBALANCED, NO_ID, false);
+                            }
+                        }
+                    }
+                    ci_e += 1;
+                }
+            }
+            gi_e += 1;
+        }
     }
 
     // Apply all collected hits with aliasing-aware balance judgment!
@@ -4087,6 +4121,20 @@ recursive fn tc_gr_holds(x: u32, arr: u32, arrtype: u32, set_where: bool = false
 
 fn tc_check_global_shrinks() {
     if g_tc_gshrinks.len == 0 { return; }
+    // Pre-collect globals that can hold plain references once (O(G) instead of O(S * G)).
+    var ref_globs: u32[>..] = [];
+    var rgi: i64 = 0;
+    while rgi < g_tc_glob_vids.len {
+        let gd = g_tc_glob_vids[rgi];
+        if gd != NO_ID && gd < g_tc_vars.len {
+            let gvd = g_tc_vars[gd as i64];
+            if gvd.type_id != NO_ID && tc_holds_plain_ref(gvd.type_id) {
+                ref_globs.push(gd);
+            }
+        }
+        rgi += 1;
+    }
+    if ref_globs.len == 0 { return; }
     var gsi: i64 = 0;
     while gsi < g_tc_gshrinks.len {
         let gs = g_tc_gshrinks[gsi];
@@ -4128,11 +4176,11 @@ fn tc_check_global_shrinks() {
                 tc_load_type(g_tc_vars[arr as i64].type_id)
             } else { NO_ID };
             var gi: i64 = 0;
-            while gi < g_tc_glob_vids.len && !reported_gs {
-                let gd = g_tc_glob_vids[gi];
-                if gd != arr && gd != NO_ID && gd < g_tc_vars.len {
+            while gi < ref_globs.len && !reported_gs {
+                let gd = ref_globs[gi];
+                if gd != arr {
                     let gvd = g_tc_vars[gd as i64];
-                    if gvd.type_id != NO_ID && tc_holds_plain_ref(gvd.type_id) {
+                    if true {
                         let obase = g_tc_tmp_types2.len;
                         let vbase = g_tc_tmp_vis.len;
                         tc_collect_ref_pointees(gvd.type_id, obase, vbase);
@@ -4727,6 +4775,31 @@ recursive fn tc_bu_visit_spec(sp_id: u32, wbase: i64, nbase: i64, pending: bool&
     g_sh_bu_walked.push(sp_id);
     if (sp.flags & SPF_INPROGRESS) != 0 && sp.prev_rec == NO_ID {
         pending = true;
+        return;
+    }
+    if (g_ast_fns[sp.fn_id as i64].flags2 & FNF2_TASK_ERASED) != 0 {
+        var gi_bu: i64 = 0;
+        while gi_bu < g_tc_glob_vids.len {
+            let gd = g_tc_glob_vids[gi_bu];
+            if gd != NO_ID && gd < g_tc_vars.len {
+                g_sh_bu_named.push(gd);
+                let gvd = g_tc_vars[gd as i64];
+                var ci_bu: u32 = 0;
+                while ci_bu < gvd.comps_len {
+                    let cg = g_tc_var_ids[(gvd.comps_off + ci_bu) as i64];
+                    if cg != NO_ID && cg < g_tc_vars.len { g_sh_bu_named.push(cg); }
+                    ci_bu += 1;
+                }
+            }
+            gi_bu += 1;
+        }
+        var tbi_bu: i64 = 0;
+        while tbi_bu < g_tc_task_boxes.len {
+            if g_tc_task_boxes[tbi_bu].erased_sp == sp_id {
+                tc_bu_visit_spec(g_tc_task_boxes[tbi_bu].child_sp, wbase, nbase, pending);
+            }
+            tbi_bu += 1;
+        }
         return;
     }
     tc_bu_walk_body_uses(sp.body, wbase, nbase, pending);

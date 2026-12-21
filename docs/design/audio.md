@@ -28,6 +28,12 @@ frame. Mono duplicates into stereo. Pan attenuates the opposite side. All voices
 sum into stereo f32 and the result clips to `[-1, 1]`. This is deliberately a
 sound-effects mixer, not a band-limited music resampler or an effects engine.
 
+The mixer accumulates up to 256 frames at a time. Both output channels share
+one accumulator while their contributions match. The first stereo voice or
+voice with unequal left and right gains copies the accumulated samples into
+a second channel. Subsequent voices accumulate into each channel in playback
+slot order. The mixer clips and interleaves the channels once per block.
+
 `seek` sets the source position under the stream lock; past the end it wraps a
 looping voice and holds any other at its last frame. `voice_position` reports
 what is heard rather than what is mixed: the source position less the frames

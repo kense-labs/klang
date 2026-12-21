@@ -86,8 +86,6 @@ K 将程序加载、包解析、语言语义、目标构建与编辑器覆盖缓
 
 [![Cordis 生命周期图：图解析、锁摘要校验、候选提供者校验激活与按请求世代固定。](../diagrams/svg/zh/cordis.svg)](../diagrams/svg/zh/cordis.svg)
 
-[![宿主扩展与客座语言图：通过锁定前端与适配层支持嵌入式语言块与独立运行时。](../diagrams/svg/zh/guest-languages.svg)](../diagrams/svg/zh/guest-languages.svg)
-
 [![托管服务提供者图：静态链接或动态加载满足版本化 ABI 契约的 I/O、诊断与设备后端。](../diagrams/svg/zh/hosted-providers.svg)](../diagrams/svg/zh/hosted-providers.svg)
 
-宿主从受验证锁文件加载版本化服务提供者；替换新版本前先完成 ABI 校验与预激活，确保正在进行的请求和异步外设回调安全完成。参见 [Cordis 微内核设计](design/cordis_microkernel.md) 与 [嵌入式语言设计](design/embedded_languages.md)。
+宿主从受验证锁文件加载版本化服务提供者；替换新版本前先完成 ABI 校验与预激活，确保正在进行的请求和异步外设回调安全完成。参见 [Cordis 微内核设计](design/cordis_microkernel.md)。

@@ -379,6 +379,10 @@ static int unit_worker(void *vp) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* Exercise the same non-interactive loader mode as the compiler CLI. */
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+#endif
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
     _CrtSetReportFile(_CRT_WARN, _CRTDBG_FILE_STDERR);

@@ -62,7 +62,7 @@ fn is_win() -> bool {
 }
 
 // Reads `path`, verifies its SHA-256 matches `expected_sha256`, and writes an
-// isolated private snapshot directory/file (reused for native libraries and ONNX runtime).
+// isolated private snapshot directory/file for native libraries.
 fn snapshot_verified_file(path: const u8[:], expected_sha256: const u8[:],
                           out_snap_dir: u8[>..]&, out_snap_file: u8[>..]&,
                           err_msg: u8[>..]&) -> i32 {

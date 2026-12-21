@@ -399,6 +399,11 @@ fn frame() -> bool {
     running
 }
 extern fn quit() = "k_gfx_quit";
+// Opt in to handling OS window close and application quit requests. They
+// pulse for one frame. Call quit() to accept. Device loss still ends frame().
+extern fn defer_close(on: bool) = "k_gfx_defer_close";
+extern fn close_requested() -> bool = "k_gfx_close_requested";
+extern fn inject_close(app: bool) -> bool = "k_gfx_inject_close";
 // Submits everything drawn so far and waits until the GPU has done it.
 extern fn flush_raw() = "k_gfx_flush";
 fn flush() {

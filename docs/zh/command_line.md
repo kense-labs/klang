@@ -133,7 +133,7 @@ C 编译器按以下顺序选用第一个指定的选项：
 | `-v` | 打印构建过程中执行的每条命令及其输出。 |
 | `--dry-run` | 用本地已有的输入预览构建命令。预览不拉取依赖，也不写入构建产物或缓存。 |
 
-构建过程中生成的所有中间产物都会存放在 `K_HOME` 下。程序的 C 代码、目标文件和日志位于 `build/prog/<name>-<hash>/` 中，每个根文件对应一个目录。`build/runtime/` 存放每个 C 工具链及 release/debug 配置对应的运行时目标文件。在 macOS 上，使用系统 Apple Clang 构建的 release 版本包含针对其默认部署目标以及 `MACOSX_DEPLOYMENT_TARGET=13.3` 的已优化运行时目标文件。在将打包的目标文件加入受管缓存之前，K 会校验驱动计划、预处理后的 C 代码以及目标文件摘要。其他工具链配置或校验未命中时，会在本地重新编译运行时。编译与链接失败时会显示对应命令、其输出内容以及日志路径。
+构建过程中生成的所有中间产物都会存放在 `K_HOME` 下。程序的 C 代码、目标文件和日志位于 `build/prog/<name>-<hash>/` 中，每个根文件对应一个目录。`build/runtime/` 存放各 C 工具链及 release/debug 配置对应的运行时目标文件。macOS 发行包包含系统 Apple Clang 为默认部署目标和 `MACOSX_DEPLOYMENT_TARGET=13.3` 构建的运行时对象。在提供系统 GCC 的 Linux 主机上，发行包会包含 `/usr/bin/cc` 和 `/usr/bin/gcc` 以 `-O2` 和 `-O3` 构建的运行时对象，其中包括匹配的 `--cpu=native` 和 `--lto` 配置。K 在将打包对象加入受管缓存前校验驱动计划、预处理后的 C 源码和对象摘要。GCC LTO 对象还要求 `cc1` 的 ELF build ID 匹配。工具链、参数或校验结果不匹配时，K 在本地编译运行时。编译与链接失败时会显示命令、输出和日志路径。
 
 <a id="webassembly-executables"></a>
 ### WebAssembly 可执行文件
@@ -147,6 +147,8 @@ wasmtime run hello.wasm
 ```
 
 `wasm32-wasi` 是该目标的别名。生成的命令模块包含 K 目标运行时，并在 WASI Preview 1 下运行。标准流和命令行参数由 WASI 宿主提供。当程序需要文件 I/O 时，可传入 `wasmtime run --dir . hello.wasm` 以授予对当前目录的访问权限。WASI 构建支持协作式任务与静态 C 包互操作：来自 `.build` 附属文件的 `c_sources`、`c_include`、`c_defines`、`c_flags` 和 `c_libs` 会使用所选的 WASI 工具链进行编译，产生的目标文件会参与最终链接。C 声明必须匹配目标平台的 32 位指针以及 K 的紧凑聚合体布局。原生与 WASI 的包目标文件及时间戳标记按目标平台和工具链分别存放，已锁定包的缓存条目也是如此。工作线程、动态 extern、CMake 包以及内置原生包目前暂不支持该目标。浏览器和组件模型（component-model）宿主属于路线图规划中的后续工作。
+WASI 数据栈占用线性内存，每条栈默认预留 8 MiB。`--stack-reserve` 可调整预留容量，`--stacks` 报告为该目标生成的数据栈数量。
+
 [WASM 设计](design/wasm.md#wasi-command-target) ·
 [Wasmtime CLI](https://docs.wasmtime.dev/cli.html)
 
@@ -202,7 +204,7 @@ k check hello.k
 <a id="6-what-k-prints"></a>
 ## 6. k 的输出内容
 
-运行模式仅打印程序自身输出的内容。检查成功时不打印任何内容，而构建成功时仅打印 `built` 那一行。错误和警告信息输出到 stderr，每条都附带其所指向的源码行；当编译器知道列位置时，还会在对应代码下方标出 `^~~~`：
+运行模式仅打印程序自身输出的内容。检查成功时不打印任何内容，构建成功时会报告 `built` 或 `up to date`。错误和警告信息输出到 stderr，每条都附带其所指向的源码行；当编译器知道列位置时，还会在对应代码下方标出 `^~~~`：
 
 ```
 x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
@@ -211,6 +213,7 @@ x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
 ```
 
 `--stats` 会在 stdout 上追加几行编译统计信息；若用于运行模式，由于 stdout 归程序本身所有，这些统计会改在 stderr 上输出。
+macOS 上，以及使用系统 GCC 和支持依赖报告的 GNU ld 的 Linux 上，无改动的可执行文件构建在验证缓存后，统计可显示语义检查、C 代码发射及原生编译和链接均为零次。Linux 仍会运行 C 预处理器，验证头文件解析结果及生效的编译器设置。
 
 在终端中，错误和警告信息会带有颜色。`--color never` 或非空的 `NO_COLOR` 会关闭颜色；`--color always` 或非 0 的 `CLICOLOR_FORCE` 则会在任意输出目标上强制开启颜色。
 
@@ -426,7 +429,7 @@ k update --base-url file:///path/to/mirror --dir ~/.klang/current
 |---|---|
 | `--check` | 检查目标目录的已安装版本。有可用更新时检查校验清单，安装目录保持不变。 |
 | `--version <tag>` | 指定目标版本标签（亦可通过 `KLANG_VERSION` 指定）。 |
-| `--profile <name>` | 发行版配置档：`default`、`core`（macOS arm64）或 `cloud`（Linux）（亦可通过 `KLANG_PROFILE` 指定）。 |
+| `--profile <name>` | 发行版配置档：`default` 或 `core`（macOS arm64）（亦可通过 `KLANG_PROFILE` 指定）。 |
 | `--prerelease` | 解析最新版本时包含预发布版（prerelease）。 |
 | `--dir <path>` | 目标安装目录（亦可通过 `KLANG_INSTALL_DIR` 指定）。 |
 | `--base-url <url>` | 自定义下载镜像根地址（支持 `https://`、`http://` 或 `file://`，亦可通过 `KLANG_BASE_URL` 指定）。 |

@@ -549,6 +549,109 @@ class TestPackageRelease(unittest.TestCase):
             sys.exit(0)
         """))
 
+    def test_linux_runtime_profiles(self):
+        mod = MODS["package_release"]
+        with tempfile.TemporaryDirectory(prefix="k-test-gcc-package-") as td:
+            out = Path(td)
+            drivers = ("/usr/bin/cc", "/usr/bin/gcc")
+            cc1 = "/usr/lib/gcc/host/cc1"
+            cc1_id = "a1" * 20
+            is_file = Path.is_file
+
+            def tool_exists(path):
+                return path.as_posix() in drivers or is_file(path)
+
+            def fake_run(cmd, **kwargs):
+                args = list(map(str, cmd))
+                if "--version" in args:
+                    self.assertEqual(kwargs["env"]["LC_ALL"], "C")
+                    return subprocess.CompletedProcess(cmd, 0, b"Copyright Free Software Foundation", b"")
+                if "--emit-runtime" in args:
+                    Path(args[-1]).write_text("int runtime_seed;\n")
+                else:
+                    self.assertIn("-pipe", args)
+                    flags = args[1:args.index("-pipe")]
+                    if args[0] == drivers[1] and flags == ["-O2", "-march=native"]:
+                        raise subprocess.CalledProcessError(1, cmd)
+                    if "-flto" in flags:
+                        self.assertEqual(kwargs["cwd"], "/")
+                        self.assertEqual(kwargs["input"], b"preprocessed source")
+                        source_digest = hashlib.sha256(kwargs["input"]).hexdigest()
+                        self.assertEqual(args[-7:-1], [
+                            f"-frandom-seed=klang-runtime-{source_digest}", "-x", "cpp-output", "-c", "-", "-o",
+                        ])
+                    Path(args[-1]).write_bytes(" ".join(flags).encode())
+                return subprocess.CompletedProcess(cmd, 0)
+
+            def fake_check_output(cmd, **kwargs):
+                self.assertEqual(kwargs["env"]["LC_ALL"], "C")
+                if "-print-prog-name=cc1" in cmd:
+                    return f"{cc1}\n".encode()
+                if cmd[0] == "/usr/bin/readelf":
+                    self.assertEqual(cmd, ["/usr/bin/readelf", "-n", cc1])
+                    return f"    Build ID: {cc1_id}\n".encode()
+                if "-###" in cmd:
+                    self.assertIn("-pipe", cmd)
+                    return " ".join(cmd).encode()
+                self.assertIn("-E", cmd)
+                return b"preprocessed source"
+
+            def package(release, probe):
+                with mock.patch.dict(os.environ, {}, clear=True), \
+                     mock.patch.object(Path, "is_file", autospec=True, side_effect=tool_exists), \
+                     mock.patch.object(subprocess, "run", side_effect=fake_run), \
+                     mock.patch.object(subprocess, "check_output", side_effect=probe), \
+                     contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    mod.package_linux_runtime(release)
+                return stdout.getvalue()
+
+            stdout = package(out, fake_check_output)
+            self.assertIn("skipping native runtime profile", stdout)
+            seeds = out / "native-runtime"
+            stamps = list(seeds.glob("*.stamp"))
+            self.assertEqual(len(stamps), 15)
+            self.assertEqual(len(list(seeds.glob("*.o"))), 8)
+            lto_count = 0
+            for stamp in stamps:
+                version, plan, *contents = stamp.read_text().splitlines()
+                if version == "k-native-runtime-gcc-lto-v1":
+                    producer, obj, source = contents
+                    self.assertEqual(producer, cc1_id)
+                    lto_count += 1
+                else:
+                    self.assertEqual(version, "k-native-runtime-v1")
+                    obj, source = contents
+                self.assertEqual(stamp.stem, f"profile-{plan}")
+                self.assertEqual(source, hashlib.sha256(b"preprocessed source").hexdigest())
+                self.assertEqual(obj, hashlib.sha256((seeds / f"object-{obj}.o").read_bytes()).hexdigest())
+            self.assertEqual(lto_count, 8)
+
+            def no_build_id(cmd, **kwargs):
+                if cmd[0] == "/usr/bin/readelf":
+                    return b""
+                return fake_check_output(cmd, **kwargs)
+
+            package(out / "no-build-id", no_build_id)
+            stamps = list((out / "no-build-id" / "native-runtime").glob("*.stamp"))
+            self.assertEqual(len(stamps), 7)
+            self.assertTrue(all(s.read_text().startswith("k-native-runtime-v1\n") for s in stamps))
+
+            with mock.patch.object(subprocess, "check_output", return_value=b"cc1\n"):
+                self.assertEqual(mod.gcc_cc1_build_id(drivers[0], {}), "")
+            with mock.patch.object(subprocess, "check_output", side_effect=[cc1.encode(), FileNotFoundError()]):
+                self.assertEqual(mod.gcc_cc1_build_id(drivers[0], {}), "")
+
+            with mock.patch.dict(os.environ, {"GCC_EXEC_PREFIX": "/non-default"}, clear=True), \
+                 contextlib.redirect_stdout(io.StringIO()) as stdout:
+                mod.package_linux_runtime(out / "override")
+            self.assertIn("overrides active", stdout.getvalue())
+
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                 mock.patch.object(Path, "is_file", return_value=False), \
+                 contextlib.redirect_stdout(io.StringIO()) as stdout:
+                mod.package_linux_runtime(out / "missing")
+            self.assertIn("system GCC unavailable", stdout.getvalue())
+
     def test_helpers_and_full_packaging(self):
         mod = MODS["package_release"]
         with tempfile.TemporaryDirectory(prefix="k-test-pkg-") as td:
@@ -628,15 +731,6 @@ class TestPackageRelease(unittest.TestCase):
                 f"demo\textdep\t{extra_lic}\n", encoding="utf-8"
             )
 
-            # Arg errors: --cloud on non-linux, --cc without --cloud
-            with mock.patch.object(sys, "platform", "darwin"):
-                code, _, err = run_main_cli(mod, ["package_release.py", "--out", str(out), "--cloud"])
-                self.assertEqual(code, 2)
-                self.assertIn("requires Linux", err)
-            code, _, err = run_main_cli(mod, ["package_release.py", "--out", str(out), "--cc", "clang"])
-            self.assertEqual(code, 2)
-            self.assertIn("--cc requires --cloud", err)
-
             # Missing k exe error
             code, _, _ = run_main_cli(mod, ["package_release.py", "--build", str(build), "--out", str(out)])
             self.assertIsInstance(code, str)
@@ -672,7 +766,10 @@ class TestPackageRelease(unittest.TestCase):
 
             def fake_check_output(cmd, *a, **kw):
                 if str(cmd[0]) == "/usr/bin/clang":
-                    return b"plan-or-preprocessed"
+                    if "-###" in cmd:
+                        deployment = kw["env"].get("MACOSX_DEPLOYMENT_TARGET", "default")
+                        return (deployment + " " + " ".join(cmd[1:cmd.index("-###")])).encode()
+                    return b"preprocessed"
                 return subprocess.check_output(cmd, *a, **kw)
 
             with mock.patch.object(sys, "platform", "darwin"), \
@@ -686,6 +783,10 @@ class TestPackageRelease(unittest.TestCase):
             self.assertTrue((out / "k-cordis" + mod.EXE_SUFFIX).is_file() if False else (out / ("k-cordis" + mod.EXE_SUFFIX)).is_file())
             self.assertTrue((out / "native-runtime" / "default.stamp").is_file())
             self.assertTrue((out / "native-runtime" / "13.3.stamp").is_file())
+            profiles = list((out / "native-runtime").glob("profile-*.stamp"))
+            self.assertGreaterEqual(len(profiles), 4)
+            for profile in profiles:
+                self.assertTrue(profile.with_suffix(".o").is_file())
             self.assertTrue((out / "pkg" / "demo" / "lib" / "libfoo.a").is_file())
             self.assertTrue((out / "licenses" / "demo" / "extdep" / "ext_license.txt").is_file())
 
@@ -704,37 +805,8 @@ class TestPackageRelease(unittest.TestCase):
                 self.assertIn("k help --man failed", code)
             self._make_fake_k(k_exe, man_ok=True)
 
-            # Test --cloud on mocked linux (missing cloud lib -> then success via __main__)
-            cloud_out = tpath / "dist_cloud"
             with mock.patch.object(sys, "platform", "linux"), \
-                 mock.patch.object(subprocess, "run", side_effect=lambda cmd, *a, **kw:
-                                   subprocess.CompletedProcess(cmd, 0, b"", b"")
-                                   if cmd[0] == "cmake" else real_run(cmd, *a, **kw)):
-                code, _, _ = run_main_cli(
-                    mod, ["package_release.py", "--build", str(build), "--out", str(cloud_out),
-                          "--cloud", "--cc", "clang"]
-                )
-                self.assertIsInstance(code, str)
-                self.assertIn("missing cloud library", code)
-
-            def fake_cloud_run(cmd, *a, **kw):
-                if cmd and cmd[0] == "cmake":
-                    p_idx = list(cmd).index("--prefix") + 1
-                    libdir = Path(cmd[p_idx]) / "lib"
-                    libdir.mkdir(parents=True, exist_ok=True)
-                    for libn in ("libk_cordis_application.so", "libk_cordis_tcp_read.so",
-                                 "libk_cordis_onnx.so", "libonnxruntime.so",
-                                 "libonnxruntime_providers_shared.so"):
-                        (libdir / libn).write_bytes(b"ELF")
-                    return subprocess.CompletedProcess(cmd, 0, b"", b"")
-                return real_run(cmd, *a, **kw)
-
-            with mock.patch.object(sys, "platform", "linux"), \
-                 mock.patch.object(subprocess, "run", side_effect=fake_cloud_run), \
-                 mock.patch.object(sys, "argv", [
-                     "package_release.py", "--build", str(build), "--out", str(cloud_out),
-                     "--cloud", "--cc", "clang",
-                 ]), \
+                 mock.patch.object(sys, "argv", ["package_release.py", "--build", str(build), "--out", str(out)]), \
                  contextlib.redirect_stdout(io.StringIO()):
                 runpy.run_path(str((SCRIPTS_DIR / "package_release.py").resolve()), run_name="__main__")
 
@@ -777,8 +849,7 @@ class TestCoverageReport(unittest.TestCase):
                 self.assertEqual(code, 0, err)
 
             with mock.patch.object(mod, "collect_cov_objects", return_value=[]), \
-                 mock.patch.object(mod, "merge_and_export_llvm", return_value={}), \
-                 mock.patch.object(mod, "collect_k_source_coverage", return_value={}):
+                 mock.patch.object(mod, "merge_and_export_llvm", return_value={}):
                 code, _, err = run_main_cli(mod, [*gate_args, "--build-dir", str(root)])
             self.assertEqual(code, 1)
             self.assertIn("has no owned executable lines", err)
@@ -803,7 +874,8 @@ class TestCoverageReport(unittest.TestCase):
 
             # classify_file all branches
             self.assertEqual(mod.classify_file("src/runtime/foo.h"), "S3:runtime")
-            self.assertIsNone(mod.classify_file("src/k/selfhost.k"))
+            self.assertEqual(mod.classify_file("src/k/selfhost.k"), "S1:compiler_core")
+            self.assertEqual(mod.classify_file("src/k/compiler/lsp_workspace.k"), "S2:tools_lsp_dap")
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/compiler_extension.h"), "S2:tools_lsp_dap")
@@ -839,7 +911,7 @@ class TestCoverageReport(unittest.TestCase):
                 bdir / "k",
                 bdir / "k_core_unit_test",
                 bdir / "extensions" / "cordis" / "libk_cordis_host.dylib",
-                bdir / "extensions" / "cordis" / "libk_cordis_test_skip.dylib",
+                bdir / "extensions" / "cordis" / "libk_cordis_test_fixture.dylib",
                 bdir / "k_home" / "build" / "runtime" / "r1" / "k_runtime.o",
                 bdir / "k_home" / "build" / "runtime" / "r1" / "k_runtime.obj",
             ]:
@@ -851,7 +923,7 @@ class TestCoverageReport(unittest.TestCase):
             names = [o.name for o in objs]
             self.assertIn("k", names)
             self.assertIn("libk_cordis_host.dylib", names)
-            self.assertNotIn("libk_cordis_test_skip.dylib", names)
+            self.assertIn("libk_cordis_test_fixture.dylib", names)
             self.assertIn("k_runtime.o", names)
             self.assertIn("k_runtime.obj", names)
             self.assertEqual(names.count("prog1"), 1)
@@ -901,39 +973,34 @@ class TestCoverageReport(unittest.TestCase):
                 end_of_record
             """)
 
+            generated = bdir / "generated" / "stage1" / "k_selfhost.c"
+            generated.parent.mkdir(parents=True)
+            generated.write_text(
+                '#line 10 "src/k/compiler/types.k"\nint a;\n'
+                '#line 10\nint b;\n'
+                '#line 1 "<k-generated>"\nint synthetic;\n'
+                '#line 4 "extensions/cordis/pkg/cordis_graph.k"\nint c;\nint d;\n'
+                f'#line 3 "{rp}stdlib/std.k"\nint e;\n'
+                '#line 3 "../../unowned.k"\nint f;\n'
+                '#line 7 "src/k/cli_main.k"\nint g;\n'
+                '#line 0\nint untracked;\n',
+                encoding="utf-8",
+            )
+            mapped_lcov = (
+                f"SF:{generated}\nDA:2,0\nDA:4,5\nDA:6,1\nDA:8,4\nDA:9,0\n"
+                "DA:11,2\nDA:13,1\nDA:15,0\nDA:17,1\nend_of_record\n"
+                f"SF:{generated.with_name('missing-stage1')}/build/prog/missing.c\n"
+                "DA:3,1\nend_of_record\n"
+            )
+
             def fake_llvm_cmd(cmd, **kw):
                 if "export" in cmd:
-                    if "-format=lcov" in cmd:
-                        obj_arg = cmd[3]
-                        if obj_arg.endswith("k"):
-                            return subprocess.CompletedProcess(cmd, 0, lcov_k, "")
-                        if obj_arg.endswith("k_core_unit_test"):
-                            return subprocess.CompletedProcess(cmd, 0, lcov_test, "")
-                        return subprocess.CompletedProcess(cmd, 1, "", "err")
-                    # JSON export for collect_k_source_coverage
-                    gen_c = bdir / "gen.c"
-                    gen_c.write_text(
-                        f'#line 1 "{rp}stdlib/std.k"\nint a = 1;\nint b = 2;\n'
-                        f'#line 5 "{rp}test/other.k"\nint c = 3;\n'
-                        f'#line 1 "/usr/include/x.h"\nint d = 4;\n',
-                        encoding="utf-8",
-                    )
-                    payload = {"data": [{"files": [
-                        {"filename": str(bdir / "k_runtime.c"), "segments": []},
-                        {"filename": str(bdir / "missing.c"), "segments": []},
-                        {"filename": str(gen_c), "segments": [
-                            [2, 1, 2, True, True, False],
-                            [3, 1, 0, True, False, False],
-                            [3, 5, 5, True, False, False],
-                            [4, 1, 0, False, False, True],
-                            [5, 1, 1, True, False, False],
-                            [7, 1, 1, True, False, False],
-                        ]},
-                        {"filename": str(gen_c), "segments": [
-                            [2, 1, 5, True, True, False],
-                        ]},
-                    ]}]}
-                    return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
+                    obj_arg = cmd[3]
+                    if obj_arg.endswith("k"):
+                        return subprocess.CompletedProcess(cmd, 0, lcov_k + mapped_lcov, "")
+                    if obj_arg.endswith("k_core_unit_test"):
+                        return subprocess.CompletedProcess(cmd, 0, lcov_test, "")
+                    return subprocess.CompletedProcess(cmd, 1, "", "err")
                 return subprocess.CompletedProcess(cmd, 0, "", "")
 
             lcov_file = bdir / "out.lcov"
@@ -946,22 +1013,13 @@ class TestCoverageReport(unittest.TestCase):
                 self.assertEqual(merged["src/parser.h"]["funcs"]["parse_b"], 3)
                 self.assertEqual(merged["src/parser.h"]["branches"][(10, "0", "1")], 2)
 
-                # collect_k_source_coverage: no profdata -> empty -> ok -> failed export
-                self.assertEqual(mod.collect_k_source_coverage(bdir), {})
-                (bdir / "merged.profdata").write_bytes(b"d")
-                k_cov = mod.collect_k_source_coverage(bdir)
-                self.assertEqual(k_cov["stdlib/std.k"][1], 5)
-                mod.write_lcov(merged, {"stdlib/std.k": {1: 5}, "ignored.txt": {1: 1}}, lcov_file)
-
-            # Empty k-bins & failed llvm-cov export
-            empty_b = tpath / "empty_b"
-            (empty_b / "k-bins").mkdir(parents=True)
-            (empty_b / "merged.profdata").write_bytes(b"d")
-            self.assertEqual(mod.collect_k_source_coverage(empty_b), {})
-            make_executable(empty_b / "k-bins" / "p", "#!/bin/sh\n")
-            with mock.patch.object(mod, "find_llvm_tool", return_value=["llvm-cov"]), \
-                 mock.patch.object(mod, "run_cmd", return_value=subprocess.CompletedProcess([], 1, "", "")):
-                self.assertEqual(mod.collect_k_source_coverage(empty_b), {})
+                self.assertEqual(merged["src/k/compiler/types.k"]["lines"], {10: 5})
+                self.assertEqual(merged["src/k/cli_main.k"]["lines"], {7: 0})
+                self.assertEqual(merged["extensions/cordis/pkg/cordis_graph.k"]["lines"], {4: 4, 5: 0})
+                self.assertEqual(merged["stdlib/std.k"]["lines"], {3: 2})
+                reloaded = mod.merge_lcov_files([lcov_file])
+                self.assertEqual(reloaded["extensions/cordis/pkg/cordis_graph.k"]["lines"], {4: 4, 5: 0})
+                self.assertEqual(reloaded["src/k/cli_main.k"]["lines"], {7: 0})
 
             # merge_lcov_files: missing file error + union of two files
             with self.assertRaises(RuntimeError):
@@ -977,8 +1035,11 @@ class TestCoverageReport(unittest.TestCase):
             self.assertEqual(u["src/parser.h"]["branches"][(1, "0", "0")], 2)
 
             # summarize_llvm with skipped files
-            subs, flist = mod.summarize_llvm({"ignored.c": {"lines": {1: 1}, "funcs": {}, "branches": {}}, **u},
-                                             {"ignored.k": {1: 1}, "stdlib/std.k": {1: 1, 2: 0}})
+            subs, flist = mod.summarize_llvm({
+                "ignored.c": {"lines": {1: 1}, "funcs": {}, "branches": {}},
+                "stdlib/std.k": merged["stdlib/std.k"],
+                **u,
+            })
             self.assertIn("S1:compiler_core", subs)
             self.assertIn("S5:stdlib_k", subs)
             self.assertEqual(len(flist), 2)
@@ -1532,29 +1593,6 @@ class TestReproduceCore(unittest.TestCase):
                 with tarfile.open(deps_dir / "k_box3d.tar.gz", "w:gz") as tf:
                     tf.add(tpath / "src_k_box3d" / "k_box3d-1.0", arcname="k_box3d-1.0")
 
-            # onnx_archive & onnx_sdk (bad digest + valid zip extraction)
-            nupkg = tpath / "onnx.nupkg"
-            with zipfile.ZipFile(nupkg, "w") as zf:
-                zf.writestr("LICENSE", "MIT")
-                zf.writestr("ThirdPartyNotices.txt", "TP")
-                zf.writestr("runtimes/linux-x64/native/libonnxruntime.so", b"SO1")
-                zf.writestr("runtimes/linux-x64/native/libonnxruntime_providers_shared.so", b"SO2")
-                zf.writestr("build/native/include/onnxruntime_c_api.h", "/*h*/")
-                zf.writestr("build/native/include/ignore.txt", "x")
-            with self.assertRaises(mod.ReproductionError):
-                mod.onnx_archive(nupkg, "x64")
-            onnx_hash = mod.file_digest(nupkg)
-            with mock.patch.object(mod, "ONNX_SHA256", onnx_hash):
-                oa = mod.onnx_archive(nupkg, "x64")
-                self.assertEqual(oa["arch"], "x64")
-            sdk_lane = tpath / "onnx_lane"
-            sdk_lane.mkdir()
-            extracted_sdk = mod.onnx_sdk(sdk_lane, oa, 1700000000)
-            self.assertTrue((extracted_sdk / "include" / "onnxruntime_c_api.h").is_file())
-            # Digest mismatch in onnx_sdk
-            with self.assertRaises(mod.ReproductionError):
-                mod.onnx_sdk(tpath / "onnx_bad", {**oa, "sha256": "0" * 64}, 1700000000)
-
             # native_sources (digest mismatch, multi-root error, valid)
             ns_lane = tpath / "ns_lane"
             ns_lane.mkdir()
@@ -1572,13 +1610,13 @@ class TestReproduceCore(unittest.TestCase):
             ns_ok = mod.native_sources(tpath / "ns_ok", arcs, 1700000000)
             self.assertTrue((ns_ok["k_box3d"] / "file.txt").is_file())
 
-            # discover (invalid version, invalid epoch, darwin bundled, linux cloud)
+            # discover (invalid version, invalid epoch, darwin bundled, linux core)
             fake_src = {
                 "commit": "abc", "dirty": False, "epoch": 1700000000, "sha256": "1" * 64,
                 "files": {"hello.txt": {"sha256": mod.file_digest(repo / "hello.txt"), "size": 6, "mode": 0o644, "tracked": True}},
             }
             fake_host = {"arch": "arm64", "sdk": {"path": str(sdk_dir)}, "tools": {"ld": {"path": "/usr/bin/ld"}}}
-            base_args = types.SimpleNamespace(out=tpath / "out", epoch=None, version="bad version!", profile="core", deps=deps_dir, onnx_package=nupkg)
+            base_args = types.SimpleNamespace(out=tpath / "out", epoch=None, version="bad version!", profile="core", deps=deps_dir)
             with mock.patch.object(mod, "source_inputs", return_value=fake_src), \
                  mock.patch.object(mod, "host_inputs", return_value=fake_host):
                 with self.assertRaises(mod.ReproductionError):
@@ -1593,13 +1631,12 @@ class TestReproduceCore(unittest.TestCase):
                      mock.patch.object(mod, "ROOT", repo):
                     disc_b = mod.discover(base_args, {}, "/Dev", "cmake", "ninja")
                     self.assertEqual(disc_b["build"]["options"]["K_BUILTIN_LIBS"], "all")
-                base_args.profile = "cloud"
+                base_args.profile = "core"
                 fake_host_lin = {"arch": "x86_64", "tools": {"ld": {"path": "/usr/bin/ld"}}}
                 with mock.patch.object(sys, "platform", "linux"), \
-                     mock.patch.object(mod, "host_inputs", return_value=fake_host_lin), \
-                     mock.patch.object(mod, "ONNX_SHA256", onnx_hash):
+                     mock.patch.object(mod, "host_inputs", return_value=fake_host_lin):
                     disc_c = mod.discover(base_args, {}, None, "cmake", "ninja")
-                    self.assertEqual(disc_c["build"]["options"]["K_ENABLE_CORDIS"], "ON")
+                    self.assertEqual(disc_c["archive"]["name"], "klang-v1.0.0-linux-x64-core")
 
             # snapshot (real git init/add + digest mismatch)
             snap_dir = tpath / "snap1"
@@ -1615,17 +1652,15 @@ class TestReproduceCore(unittest.TestCase):
             with self.assertRaises(mod.ReproductionError):
                 mod.run_step(tpath / "fail.log", sys.executable, "-c", "import sys; sys.exit(3)", cwd=tpath, env=os.environ)
 
-            # package_lane & smoke_lane across core (macOS), bundled (macOS), and cloud (Linux)
-            for profile in ("core", "bundled", "cloud"):
-                lane_parent = tpath / f"run_{profile}"
+            # package_lane & smoke_lane across core (macOS and Linux) and bundled (macOS)
+            for profile, is_mac in (("core", True), ("bundled", True), ("core", False)):
+                lane_parent = tpath / f"run_{profile}_{is_mac}"
                 lane_parent.mkdir()
                 lane = lane_parent / "a"
-                is_mac = profile != "cloud"
                 inputs = {
                     "profile": profile,
                     "source": {"files": fake_src["files"]},
                     "native_archives": arcs if profile == "bundled" else {},
-                    "onnx_archive": oa if profile == "cloud" else None,
                     "host": {
                         "arch": "arm64" if is_mac else "x86_64",
                         **({"sdk": {"path": str(sdk_dir)}} if is_mac else {}),
@@ -1650,7 +1685,7 @@ class TestReproduceCore(unittest.TestCase):
                             (staged / "samples").mkdir(parents=True, exist_ok=True)
                             (staged / "samples" / "01_tour.k").write_text("fn main(){}\n", encoding="utf-8")
                             (staged / "k").write_bytes(b"#!/bin/sh\n")
-                            if prof != "cloud":
+                            if is_mac:
                                 (staged / "native-runtime").mkdir(parents=True, exist_ok=True)
                                 (staged / "native-runtime" / f"{mod.MACOS_DEPLOYMENT_TARGET}.o").write_bytes(b"OBJ")
                             if fail_mode == "core_has_pkg":
@@ -1701,7 +1736,7 @@ class TestReproduceCore(unittest.TestCase):
                     self.assertIn("tour_prune", stats)
 
                 # Test error checks in package_lane & smoke_lane
-                if profile == "core":
+                if profile == "core" and is_mac:
                     with mock.patch.object(mod, "snapshot", side_effect=lambda s, *a: s.mkdir()), \
                          mock.patch.object(mod, "run_step", side_effect=make_fake_run_step("core", "core_has_pkg")):
                         with self.assertRaises(mod.ReproductionError):
@@ -1749,17 +1784,9 @@ class TestReproduceCore(unittest.TestCase):
                 code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o1")])
                 self.assertEqual(code, 2)
             with mock.patch.object(sys, "platform", "darwin"):
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "cloud"])
-                self.assertEqual(code, 2)
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "bundled", "--onnx-package", str(nupkg)])
-                self.assertEqual(code, 2)
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--onnx-package", str(nupkg)])
-                self.assertEqual(code, 2)
                 code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--jobs", "0"])
                 self.assertEqual(code, 2)
             with mock.patch.object(sys, "platform", "linux"), mock.patch.object(platform, "machine", return_value="x86_64"):
-                code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "cloud"])
-                self.assertEqual(code, 2)
                 code, _, _ = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "o2"), "--profile", "bundled"])
                 self.assertEqual(code, 2)
             with mock.patch.object(sys, "platform", "linux"), mock.patch.object(platform, "machine", return_value="riscv64"):
@@ -1805,7 +1832,7 @@ class TestReproduceCore(unittest.TestCase):
                  mock.patch.object(mod, "discover", return_value=fake_inputs), \
                  mock.patch.object(mod, "package_lane", side_effect=[(fake_stats_a, {"f": 1}), (fake_stats_b, {"f": 1})]), \
                  mock.patch.object(mod, "smoke_lane"):
-                code, _, err_s = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "diff_fail"), "--profile", "cloud", "--onnx-package", str(nupkg), "--serial"])
+                code, _, err_s = run_main_cli(mod, ["reproduce_core.py", "--out", str(tpath / "diff_fail"), "--serial"])
                 self.assertEqual(code, 1)
                 self.assertIn("independent releases differ", err_s)
 
@@ -1987,9 +2014,7 @@ class TestInstallSh(unittest.TestCase):
                 ("Darwin", "arm64", "core", {}, "klang-v0.2.0-macos-arm64-core.tar.gz"),
                 ("Darwin", "x86_64", "default", {"KLANG_ARCH": "x64"}, "klang-v0.2.0-macos-x64.tar.gz"),
                 ("Linux", "x86_64", "default", {}, "klang-v0.2.0-linux-x64.tar.gz"),
-                ("Linux", "x86_64", "cloud", {}, "klang-v0.2.0-linux-x64-cloud.tar.gz"),
-                ("Linux", "aarch64", "default", {}, "klang-v0.2.0-linux-arm64-cloud.tar.gz"),
-                ("Linux", "aarch64", "cloud", {}, "klang-v0.2.0-linux-arm64-cloud.tar.gz"),
+                ("Linux", "aarch64", "default", {}, "klang-v0.2.0-linux-arm64.tar.gz"),
             ]:
                 self._build_release_fixture(fix, asset)
                 inst = tpath / f"inst_{uname_s}_{uname_m}_{prof}"
@@ -2005,8 +2030,8 @@ class TestInstallSh(unittest.TestCase):
                 self.assertTrue((inst / "k").is_file())
 
             # Unsupported profile + invalid profile
-            r = self._run_install_sh(["-v", "v0.2.0", "-p", "cloud"], env={},
-                                     shims={"uname": self._uname_shim("Darwin", "arm64")})
+            r = self._run_install_sh(["-v", "v0.2.0", "-p", "core"], env={},
+                                     shims={"uname": self._uname_shim("Linux", "aarch64")})
             self.assertEqual(r.returncode, 1)
             r = self._run_install_sh(["-v", "v0.2.0", "-p", "bogus"], env={},
                                      shims={"uname": self._uname_shim("Darwin", "arm64")})

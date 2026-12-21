@@ -140,15 +140,26 @@ def shell_checks(binary, root, env):
 def main():
     compiler, example = (Path(value).resolve() for value in sys.argv[1:3])
     standalone = sys.argv[3].upper() in {"1", "ON", "TRUE"}
+    coverage_dir = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else None
     with tempfile.TemporaryDirectory(prefix="cordis-cli-") as directory:
         root = Path(directory).resolve()
         env = {**os.environ, "K_HOME": str(root / "home")}
-        binary = root / ("cordis-cli-demo.exe" if os.name == "nt" else "cordis-cli-demo")
+        binary_dir = coverage_dir if coverage_dir is not None else root
+        binary_dir.mkdir(parents=True, exist_ok=True)
+        suffix = ".exe" if os.name == "nt" else ""
+        binary = binary_dir / ("cordis-cli-demo" + suffix)
         jit = [compiler, "run", "--offline", example, "--"]
         exercise(jit, cwd=root, env=env)
-        invoke([compiler, "build", "--offline", "-O1", "-o", binary, example], cwd=root, env=env)
-        exercise([binary], cwd=root, env=env)
-        shell_checks(binary, root, env)
+        native_env = env.copy()
+        build = [compiler, "build", "--offline"]
+        if coverage_dir is not None:
+            native_env["K_HOME"] = str(coverage_dir.parent / "k_cordis_cli_home")
+            build.extend(["--coverage", "--cc", "clang"])
+        else:
+            build.append("-O1")
+        invoke([*build, "-o", binary, example], cwd=root, env=native_env)
+        exercise([binary], cwd=root, env=native_env)
+        shell_checks(binary, root, native_env)
 
         pkg = (example.parent / "../pkg").resolve().as_posix()
         schema = root / "schema.k"
@@ -176,6 +187,10 @@ fn main() {
 ''', encoding="utf-8",
         )
         invoke([compiler, "run", "--offline", schema], status=7, cwd=root, env=env)
+        if coverage_dir is not None:
+            schema_bin = coverage_dir / ("cordis-cli-schema" + suffix)
+            invoke([*build, "-o", schema_bin, schema], cwd=root, env=native_env)
+            invoke([schema_bin], status=7, cwd=root, env=native_env)
 
         if not standalone:
             discovered = root / "discovered.k"

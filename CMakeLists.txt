@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.27)
+if(POLICY CMP0184)
+    cmake_policy(SET CMP0184 NEW)
+endif()
 project(klang C)
 
 # One C runtime for the compiler, TinyCC, SDL and the gfx library, and the
@@ -258,19 +261,6 @@ if(K_BOOTSTRAP_EXE)
     set(k_bootstrap_cmd "${K_BOOTSTRAP_EXE}")
     set(k_bootstrap_dep "${K_BOOTSTRAP_EXE}")
 else()
-    add_library(k_stage0_selfhost STATIC bootstrap/k_selfhost.c)
-    set_target_properties(k_stage0_selfhost PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
-    target_compile_definitions(k_stage0_selfhost PRIVATE K_RUNTIME_PRESERVE_STDIO)
-    target_include_directories(k_stage0_selfhost PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap")
-    if(UNIX)
-        target_link_libraries(k_stage0_selfhost PUBLIC m)
-    endif()
-    if(MSVC)
-        target_compile_options(k_stage0_selfhost PRIVATE /W0)
-    else()
-        target_compile_options(k_stage0_selfhost PRIVATE -w)
-    endif()
-
     add_executable(k_stage0
         src/k_main.c
         src/k_host.c
@@ -355,6 +345,7 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/lsp_features.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/build_flags.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/stacks_report.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/verify_smt.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/token.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/lexer.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/ast.k"
@@ -406,31 +397,23 @@ set(K_SELFHOST_STDLIB_DEPS
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/stage1")
 set(k_selfhost_c "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.c")
 set(k_selfhost_h "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.h")
+set(k_selfhost_coverage_args)
+if(K_ENABLE_COVERAGE)
+    # Keep source locations while running the compiler with its normal runtime checks.
+    list(APPEND k_selfhost_coverage_args --debug -D K_DEBUG=0)
+endif()
 add_custom_command(
     OUTPUT "${k_selfhost_c}" "${k_selfhost_h}"
     # K records source names in generated C. Keep them independent of checkout paths.
     COMMAND "${k_bootstrap_cmd}" -o "${k_selfhost_c}" --standalone --header "${k_selfhost_h}"
-            --stdlib stdlib -O2 src/k/selfhost.k
+            --stdlib stdlib -O2 ${k_selfhost_coverage_args} src/k/selfhost.k
     DEPENDS ${k_bootstrap_dep} ${K_SELFHOST_SOURCES} ${K_SELFHOST_STDLIB_DEPS}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Stage-1 self-hosting: compiling src/k/*.k into k_selfhost"
     VERBATIM
 )
 add_custom_target(k_selfhost_gen DEPENDS "${k_selfhost_c}" "${k_selfhost_h}")
-add_library(k_selfhost STATIC "${k_selfhost_c}")
-add_dependencies(k_selfhost k_selfhost_gen)
-set_target_properties(k_selfhost PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
-# The host owns its streams, including stdin while the LSP reader is blocked.
-target_compile_definitions(k_selfhost PRIVATE K_RUNTIME_PRESERVE_STDIO)
-target_include_directories(k_selfhost PUBLIC "${CMAKE_BINARY_DIR}/generated/stage1")
-if(UNIX)
-    target_link_libraries(k_selfhost PUBLIC m)
-endif()
-if(MSVC)
-    target_compile_options(k_selfhost PRIVATE /W0)
-else()
-    target_compile_options(k_selfhost PRIVATE -w)
-endif()
+add_subdirectory(cmake/selfhost)
 target_link_libraries(k PRIVATE k_selfhost)
 add_dependencies(k k_selfhost_gen)
 
@@ -462,6 +445,15 @@ if(K_BUILD_LSP_TESTS)
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/compiler_core_cov_test.py" "$<TARGET_FILE:k>")
         add_test(NAME cli_commands_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_commands_test.py" "$<TARGET_FILE:k>")
+        add_test(NAME claims_and_restrict_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/claims_and_restrict.py" "$<TARGET_FILE:k>")
+        add_test(NAME diff_backends_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/diff_backends.py" "$<TARGET_FILE:k>")
+        find_program(K_Z3_EXE NAMES z3 PATHS /opt/homebrew/bin /usr/local/bin)
+        if(K_Z3_EXE)
+            add_test(NAME formal_verification_test
+                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/verification/verify_all.py")
+        endif()
         if(NOT WIN32)
             add_test(NAME scripts_test
                 COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 99.0)

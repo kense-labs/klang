@@ -191,11 +191,14 @@ C, objects and logs go in `build/prog/<name>-<hash>/`, one directory per
 root file. `build/runtime/` holds the runtime object for each C toolchain
 and release or debug configuration. On macOS, a release built with the
 system Apple Clang includes optimized runtime objects for its default
-deployment target and for `MACOSX_DEPLOYMENT_TARGET=13.3`. K verifies the
-driver plan, preprocessed C and object digest before adding a packaged
-object to the managed cache. Other toolchain configurations and failed
-matches compile the runtime locally. Compile and link failures show the
-command, its output and the log path.
+deployment target and for `MACOSX_DEPLOYMENT_TARGET=13.3`. A Linux release
+packaged with system GCC includes runtime objects for that host's GCC drivers
+(`/usr/bin/cc` and `/usr/bin/gcc`) at `-O2` and `-O3`, including matching
+`--cpu=native` and `--lto` profiles. K verifies the driver plan, preprocessed
+C and object digest before adding a packaged object to the managed cache.
+GCC LTO objects also require a matching ELF build ID for `cc1`.
+Other toolchain configurations and failed matches compile the runtime
+locally. Compile and link failures show the command, its output and the log path.
 
 ### WebAssembly executables
 
@@ -222,6 +225,11 @@ toolchain, including for locked-package cache entries. Worker threads,
 dynamic externs, CMake packages and builtin native packages are currently
 unavailable for this target. Browser and component-model hosts are roadmap
 work.
+
+WASI data stacks use linear memory, with an 8 MiB default reservation per
+stack. `--stack-reserve` changes that size, and `--stacks` reports the number
+of stacks generated for the target.
+
 [WASM design](design/wasm.md#wasi-command-target) ·
 [Wasmtime CLI](https://docs.wasmtime.dev/cli.html)
 
@@ -286,8 +294,8 @@ notes](implementation.md#7-the-runtime) explain how they are reserved.
 
 ## 6. What k prints
 
-A run prints only what the program prints. A check that succeeds prints
-nothing, and a build prints only the `built` line. Errors and warnings go to
+A run prints only what the program prints. A successful check is quiet, and
+a build reports `built` or `up to date`. Errors and warnings go to
 stderr, each with the line of source it is about and, where the compiler
 knows the column, a `^~~~` under the code it is about:
 
@@ -299,6 +307,10 @@ x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
 
 `--stats` adds a few lines about the compile, on stdout, or on stderr for a
 run, whose stdout is the program's.
+On macOS and on Linux with the system GCC and GNU ld dependency reporting,
+an unchanged executable build can report zero semantic checks, C emissions,
+and native compilation and linking steps. Linux still runs the C
+preprocessor to verify header resolution and the effective compiler settings.
 
 Errors and warnings are in color on a terminal. `--color never`, or a
 non-empty `NO_COLOR`, turns color off. `--color always`, or a
@@ -644,7 +656,7 @@ As a safety guard, it refuses to overwrite a CMake build tree containing
 |---|---|
 | `--check` | Compare the target directory's installed version with the requested release and check its checksum manifest when an update is available. Leave the installation untouched. |
 | `--version <tag>` | Target a specific release tag (or `KLANG_VERSION`). |
-| `--profile <name>` | Release archive profile: `default`, `core` (macOS arm64) or `cloud` (Linux) (or `KLANG_PROFILE`). |
+| `--profile <name>` | Release archive profile: `default` or `core` (macOS arm64) (or `KLANG_PROFILE`). |
 | `--prerelease` | Include prerelease tags when resolving the latest release. |
 | `--dir <path>` | Target installation directory (or `KLANG_INSTALL_DIR`). |
 | `--base-url <url>` | Custom download mirror (`https://`, `http://` or `file://`) (or `KLANG_BASE_URL`). |

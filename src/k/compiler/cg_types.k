@@ -525,6 +525,15 @@ fn cg_global_len_lv(vid: u32) -> CgStr {
 // Mangled Type Identities
 // ============================================================================
 
+fn cg_variant_mangle_parent(variant: AstType) -> u32 {
+    let parent = variant.sub;
+    if (g_ast_types[parent as i64].flags & TYF_VARMODE) == 0 { return parent; }
+    // The tag layout belongs to the enum. Its payload has the same C type
+    // whether reached through a fixed- or variable-mode enum.
+    let payload = cg_variant_type(parent, variant.variant_idx);
+    return g_ast_types[payload as i64].sub;
+}
+
 recursive fn cg_same_mangle(a: u32, b: u32) -> bool {
     if a == b { return true; }
     if a == NO_ID || b == NO_ID { return false; }
@@ -569,7 +578,8 @@ recursive fn cg_same_mangle(a: u32, b: u32) -> bool {
         return true;
     }
     if k == TY_VARIANT {
-        return ta.variant_idx == tb.variant_idx && cg_same_mangle(ta.sub, tb.sub);
+        return ta.variant_idx == tb.variant_idx &&
+               cg_same_mangle(cg_variant_mangle_parent(ta), cg_variant_mangle_parent(tb));
     }
     if k == TY_ARRAY {
         if ta.akind != tb.akind || !cg_same_mangle(ta.sub, tb.sub) { return false; }
@@ -677,7 +687,7 @@ recursive fn cg_raw_mangle(tid: u32) -> CgStr {
         return cg_nest_to_str(mark);
     }
     if k == TY_VARIANT {
-        let am = cg_mangle(t.sub);
+        let am = cg_mangle(cg_variant_mangle_parent(t));
         let en = g_ast_enums[g_ast_types[t.sub as i64].sub as i64];
         let v = g_ast_variants[(en.vars_off + t.variant_idx) as i64];
         let off = cg_str_begin();
@@ -2148,8 +2158,20 @@ fn cg_verify_fn(elem: u32) -> CgStr {
     cg_nest_s("static int64_t ");
     cg_nest_str(name);
     cg_nest_s("(const uint8_t *p, int64_t n, uint8_t *bm) {\n");
-    if cg_min_bytes(elem, false) <= 0 {
+    let min_bytes = cg_min_bytes(elem, false);
+    if min_bytes <= 0 {
         cg_nest_s("    (void)p; (void)bm;\n    return n == 0 ? 0 : -1;\n}\n\n");
+        cg_nest_flush(g_cg_code, bmark);
+        return name;
+    }
+    // A layout with no value checks has a fixed width. A complete run of
+    // elements is exactly a nonnegative multiple of that width.
+    if !cg_needs_verify_walk(elem) {
+        cg_nest_s("    (void)p; (void)bm;\n    return n >= 0 && n % ");
+        cg_nest_i64(min_bytes);
+        cg_nest_s(" == 0 ? n / ");
+        cg_nest_i64(min_bytes);
+        cg_nest_s(" : -1;\n}\n\n");
         cg_nest_flush(g_cg_code, bmark);
         return name;
     }

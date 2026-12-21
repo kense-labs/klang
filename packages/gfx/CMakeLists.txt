@@ -36,9 +36,14 @@ include(FetchContent)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
+if(WIN32)
+    set(gfx_sdl_patch PATCH_COMMAND
+        "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl_d3d12_download.cmake")
+endif()
 FetchContent_Declare(k_sdl
     URL https://codeload.github.com/libsdl-org/SDL/tar.gz/fa2c02bb6e21974a89ea9824bc53c9932abe5f9c
     URL_HASH SHA256=d246967187a4f37cc850608dbaf5cff9d1df4d731259903d25539755cdfcc657
+    ${gfx_sdl_patch}
     SOURCE_SUBDIR klang-source-only)
 FetchContent_Declare(k_nuklear
     URL https://codeload.github.com/Immediate-Mode-UI/Nuklear/tar.gz/9f7750296f176e506c2b24ff55bc24495e2db750

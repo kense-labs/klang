@@ -24,6 +24,7 @@ typedef struct {
 static char *shaderc_strdup(const char *s) {
     size_t n = strlen(s) + 1;
     char *d = (char *)malloc(n);
+    if (!d) abort();
     memcpy(d, s, n);
     return d;
 }
@@ -33,7 +34,9 @@ static char *shaderc_printf(const char *fmt, ...) {
     va_start(args, fmt);
     int n = vsnprintf(NULL, 0, fmt, args);
     va_end(args);
+    if (n < 0) n = 0;
     char *s = (char *)malloc((size_t)n + 1);
+    if (!s) abort();
     va_start(args, fmt);
     vsnprintf(s, (size_t)n + 1, fmt, args);
     va_end(args);
@@ -45,8 +48,14 @@ static char *shaderc_read(const char *path) {
     if (!f) return NULL;
     size_t cap = 4096, n = 0;
     char *buf = (char *)malloc(cap);
+    if (!buf) { fclose(f); abort(); }
     for (;;) {
-        if (n + 1 >= cap) buf = (char *)realloc(buf, cap *= 2);
+        if (n + 1 >= cap) {
+            cap *= 2;
+            char *nb = (char *)realloc(buf, cap);
+            if (!nb) { free(buf); fclose(f); abort(); }
+            buf = nb;
+        }
         size_t got = fread(buf + n, 1, cap - n - 1, f);
         if (!got) break;
         n += got;
@@ -59,8 +68,11 @@ static char *shaderc_read(const char *path) {
 static void shaderc_keep(shaderc_includes *inc, char *content, char *name) {
     if (inc->count == inc->cap) {
         inc->cap = inc->cap ? inc->cap * 2 : 8;
-        inc->loaded = (char **)realloc(inc->loaded, sizeof(char *) * (size_t)inc->cap);
-        inc->names = (char **)realloc(inc->names, sizeof(char *) * (size_t)inc->cap);
+        char **nl = (char **)realloc(inc->loaded, sizeof(char *) * (size_t)inc->cap);
+        char **nn = (char **)realloc(inc->names, sizeof(char *) * (size_t)inc->cap);
+        if (!nl || !nn) abort();
+        inc->loaded = nl;
+        inc->names = nn;
     }
     inc->loaded[inc->count] = content;
     inc->names[inc->count] = name;
@@ -228,6 +240,7 @@ static unsigned char *write_blob(int stage, const CSPV_Result *r, size_t *size) 
     h.hlsl_size = (uint32_t)hlsl_len;
     off += hlsl_len + 1;
     unsigned char *blob = (unsigned char *)calloc(1, off);
+    if (!blob) abort();
     memcpy(blob, &h, sizeof h);
     unsigned char *p = blob + sizeof h;
     for (int b = 0; b < nu; b++) {
@@ -258,7 +271,7 @@ static char *check_inputs(const char *path, const CSPV_Reflection *rf) {
     for (int i = 0; i < (int)asize(rf->inputs); i++) {
         const CSPV_ReflectionInput *in = &rf->inputs[i];
         int span = in->type == CSPV_TYPE_MAT4 ? 4 : 1;
-        if (in->location < 0 || in->location + span > 16)
+        if (in->location < 0 || in->location > 16 - span)
             return shaderc_printf("%s: vertex input '%s' needs a location from 0 to 15 "
                                   "(layout(location = N))", path, in->name);
         if (in->type == CSPV_TYPE_UNKNOWN)

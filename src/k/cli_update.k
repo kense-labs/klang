@@ -23,7 +23,6 @@ fn sh_select_update_asset(out: u8[>..]&, platform: const u8[:], profile: const u
     key.append(profile);
 
     var asset: u8[>..] = [];
-    var note:  u8[>..] = [];
     var err:   u8[>..] = [];
     var ok = true;
 
@@ -35,26 +34,20 @@ fn sh_select_update_asset(out: u8[>..]&, platform: const u8[:], profile: const u
         asset.append("klang-"); asset.append(version); asset.append("-macos-x64.tar.gz");
     } else if sh_bytes_eq(key[..], "linux-x64:default") {
         asset.append("klang-"); asset.append(version); asset.append("-linux-x64.tar.gz");
-    } else if sh_bytes_eq(key[..], "linux-x64:cloud") {
-        asset.append("klang-"); asset.append(version); asset.append("-linux-x64-cloud.tar.gz");
     } else if sh_bytes_eq(key[..], "linux-arm64:default") {
-        note.append("linux-arm64 publishes the cloud archive; selecting linux-arm64-cloud");
-        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64-cloud.tar.gz");
-    } else if sh_bytes_eq(key[..], "linux-arm64:cloud") {
-        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64-cloud.tar.gz");
+        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64.tar.gz");
     } else if sh_bytes_eq(key[..], "windows-x64:default") {
         asset.append("klang-"); asset.append(version); asset.append("-windows-x64.zip");
-    } else if sh_bytes_eq(profile, "default") || sh_bytes_eq(profile, "core") || sh_bytes_eq(profile, "cloud") {
+    } else if sh_bytes_eq(profile, "default") || sh_bytes_eq(profile, "core") {
         ok = false;
         err.append("profile '"); err.append(profile); err.append("' is not published for "); err.append(platform);
     } else {
         ok = false;
-        err.append("invalid profile '"); err.append(profile); err.append("' (expected default, core, or cloud)");
+        err.append("invalid profile '"); err.append(profile); err.append("' (expected default or core)");
     }
 
     out.append(asset[..]);
     out.push(0);
-    out.append(note[..]);
     out.push(0);
     out.append(err[..]);
     out.push(0);

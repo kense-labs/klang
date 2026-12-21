@@ -185,6 +185,25 @@ fn main() {
     assert(channel::len(bc) == 0);
     channel::release(bc);
 
+    // Alternate short and long chunks across ring wrap. A pending send owns
+    // the bytes it was given even if the caller overwrites its buffer.
+    let varied = channel::open_bytes(3, 1024);
+    var sizes: i64[7] = [0, 15, 16, 17, 3, 513, 2];
+    for size in sizes {
+        var bytes: u8[>..] = [];
+        bytes.resize(size, 90);
+        let pending = channel::send_async(varied, bytes[..]);
+        if size > 0 { bytes[0] = 7; }
+        assert(pending.join());
+        assert(channel::try_send(varied, "marker") == 1);
+        let received, got = channel::recv_async(varied).join();
+        assert(got && received.len == size);
+        for byte in received { assert(byte == 90); }
+        var marker: u8[>..] = [];
+        assert(channel::try_recv(varied, marker) == 1 && marker == "marker");
+    }
+    channel::release(varied);
+
     // 3. Backpressure FIFO streaming across capacity=2 ByteChannel.
     let stream_ch = channel::open_bytes(2, 64);
     var produced: i64 = 0;

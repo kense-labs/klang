@@ -527,6 +527,23 @@ fn lsp_q_code_lenses(params: json::Node?, out: u8[>..]&) -> bool {
             sh_append_json_quoted(out, lsp_str(f.uri));
             out.append("]}}");
         }
+        if cl.is_abortfree || cl.is_checkfree || cl.is_pure {
+            if !first { out.push(','); }
+            first = false;
+            var badge: u8[>..] = "claims: ";
+            var sep = false;
+            if cl.is_abortfree { badge.append("abortfree"); sep = true; }
+            else if cl.is_checkfree { badge.append("checkfree"); sep = true; }
+            if cl.is_pure {
+                if sep { badge.append(" · "); }
+                badge.append("pure");
+            }
+            out.append("{\"range\":");
+            lsp_j_range(out, f, cl.start, cl.start + cl.len);
+            out.append(",\"command\":{\"title\":");
+            sh_append_json_quoted(out, badge[..]);
+            out.append(",\"command\":\"\"}}");
+        }
         i += 1;
     }
     out.push(']');

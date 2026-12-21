@@ -129,6 +129,9 @@ typedef struct {
     X(int64_t, k_gfx_driver, (k_gfx_bytes out)) \
     X(uint8_t, k_gfx_frame, (void)) \
     X(void, k_gfx_quit, (void)) \
+    X(void, k_gfx_defer_close, (uint8_t on)) \
+    X(uint8_t, k_gfx_close_requested, (void)) \
+    X(uint8_t, k_gfx_inject_close, (uint8_t app)) \
     X(void, k_gfx_flush, (void)) \
     X(void, k_gfx_set_title, (k_gfx_bytes title)) \
     X(uint8_t, k_gfx_set_fullscreen, (uint8_t on)) \

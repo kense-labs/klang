@@ -1,0 +1,793 @@
+#!/usr/bin/env python3
+"""End-to-end differential, claims, `prove()`, `abortfree`, LSP Code Lens, and cache-invalidation test suite."""
+
+import json
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run(cmd, cwd=ROOT, env=None, input_bytes=None):
+    return subprocess.run(cmd, cwd=cwd, env=env, input=input_bytes, capture_output=True)
+
+
+def run_text(cmd, cwd=ROOT, env=None):
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def lsp_frame(obj) -> bytes:
+    body = json.dumps(obj).encode("utf-8")
+    return f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
+
+
+def parse_lsp_frames(raw: bytes):
+    msgs = []
+    pos = 0
+    while pos < len(raw):
+        hdr_end = raw.find(b"\r\n\r\n", pos)
+        if hdr_end < 0:
+            break
+        hdr = raw[pos:hdr_end].decode("ascii", errors="replace")
+        clen = 0
+        for ln in hdr.split("\r\n"):
+            if ln.lower().startswith("content-length:"):
+                clen = int(ln.split(":", 1)[1].strip())
+        start = hdr_end + 4
+        if clen <= 0 or start + clen > len(raw):
+            break
+        msgs.append(json.loads(raw[start : start + clen].decode("utf-8")))
+        pos = start + clen
+    return msgs
+
+
+def verify_multi_backend(exe: Path, src_path: Path, expected_out: str, check_native: bool = True):
+    """Run the same program across TinyCC JIT, C -O0, C -O2, C -O2 --no-restrict, and Native ARM64."""
+    with tempfile.TemporaryDirectory(prefix="klang_diff_") as td:
+        tdp = Path(td)
+
+        # 1. TinyCC JIT
+        r_jit = run_text([str(exe), "run", str(src_path)])
+        assert r_jit.returncode == 0, f"JIT failed on {src_path.name}:\n{r_jit.stderr}"
+        assert r_jit.stdout.strip() == expected_out, f"JIT mismatch: {r_jit.stdout!r} != {expected_out!r}"
+
+        # 2. C -O0
+        exe_o0 = tdp / "out_o0"
+        r = run_text([str(exe), "build", "-O0", str(src_path), "-o", str(exe_o0)])
+        assert r.returncode == 0, f"C -O0 build failed:\n{r.stderr}"
+        o0 = run_text([str(exe_o0)])
+        assert o0.returncode == 0 and o0.stdout.strip() == expected_out, f"C -O0 mismatch: {o0.stdout!r}"
+
+        # 3. C -O2 (with __restrict)
+        exe_o2 = tdp / "out_o2"
+        r = run_text([str(exe), "build", "-O2", str(src_path), "-o", str(exe_o2)])
+        assert r.returncode == 0, f"C -O2 build failed:\n{r.stderr}"
+        o2 = run_text([str(exe_o2)])
+        assert o2.returncode == 0 and o2.stdout.strip() == expected_out, f"C -O2 mismatch: {o2.stdout!r}"
+
+        # 4. C -O2 --no-restrict
+        exe_nr = tdp / "out_nr"
+        r = run_text([str(exe), "build", "-O2", "--no-restrict", str(src_path), "-o", str(exe_nr)])
+        assert r.returncode == 0, f"C -O2 --no-restrict build failed:\n{r.stderr}"
+        onr = run_text([str(exe_nr)])
+        assert onr.returncode == 0 and onr.stdout.strip() == expected_out, f"C -O2 --no-restrict mismatch: {onr.stdout!r}"
+
+        # 5. Native ARM64 Mach-O backend (on Apple Silicon)
+        if check_native and sys.platform == "darwin":
+            exe_nat = tdp / "out_native"
+            r = run_text([str(exe), "build", "--backend=native", str(src_path), "-o", str(exe_nat)])
+            assert r.returncode == 0, f"Native ARM64 build failed on {src_path.name}:\n{r.stderr}"
+            onat = run_text([str(exe_nat)])
+            assert onat.returncode == 0 and onat.stdout.strip() == expected_out, (
+                f"Native ARM64 mismatch: {onat.stdout!r} != {expected_out!r}"
+            )
+
+
+def main():
+    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build-fix" / "k"
+    assert exe.exists(), f"compiler not found: {exe}"
+
+    with tempfile.TemporaryDirectory(prefix="klang_e2e_") as td:
+        tdp = Path(td)
+
+        # ---- E2E 1: Twin reference vs optimized RLE codec with `abortfree` + `prove()` ----
+        rle_k = tdp / "rle_twin.k"
+        rle_k.write_text(
+            """// Twin reference vs optimized RLE round-trip verified with abortfree + prove()
+abortfree fn rle_encode(src: u8[>..]&, out: u8[>..]&) {
+    var i: i64 = 0;
+    while i < src.len {
+        if i < 0 { return; }
+        prove(i >= 0 && i < src.len);
+        let b = src[i];
+        var j = i + 1;
+        while j < src.len && j - i < 255 && src[j] == b {
+            j += 1;
+        }
+        out.push((j - i) as! u8);
+        out.push(b);
+        i = j;
+    }
+}
+
+abortfree fn rle_decode(enc: u8[>..]&, out: u8[>..]&) {
+    var i: i64 = 0;
+    while i + 1 < enc.len {
+        prove(i >= 0 && i + 1 < enc.len);
+        let cnt = enc[i] as i64;
+        let b = enc[i + 1];
+        for _ in 0..cnt {
+            out.push(b);
+        }
+        i += 2;
+    }
+}
+
+abortfree fn checksum(xs: u8[>..]&, div: i64) -> i64 {
+    if div <= 0 { return 0; }
+    prove(div > 0);
+    var acc: i64 = 0;
+    for i in 0..xs.len {
+        acc += xs[i];
+    }
+    acc / div
+}
+
+fn main() {
+    var raw: u8[>..] = [7, 7, 7, 9, 9, 42, 42, 42, 42, 1];
+    var enc: u8[>..] = [];
+    var dec: u8[>..] = [];
+    rle_encode(raw, enc);
+    rle_decode(enc, dec);
+    var eq: i64 = 0;
+    if dec.len == raw.len {
+        eq = 1;
+        for i in 0..raw.len {
+            if dec[i] != raw[i] { eq = 0; }
+        }
+    }
+    print(eq);
+    print(enc.len);
+    print(checksum(dec, 5));
+}
+""",
+            encoding="utf-8",
+        )
+        # Claims check: abortfree + 0 kept + 0 FFI + distinct roots
+        rc = run_text([str(exe), "claims", "--json", "--fail-on-assumed-ffi", str(rle_k)])
+        assert rc.returncode == 0, f"rle_twin claims failed:\n{rc.stdout}\n{rc.stderr}"
+        dc = json.loads(rc.stdout)
+        assert dc["ok"] is True
+        assert dc["summary"]["kept_checks"] == 0
+        assert dc["summary"]["assumed_ffi"] == 0
+        fns_by_name = {f["name"]: f for f in dc["functions"]}
+        assert fns_by_name["rle_encode"]["abortfree"] is True
+        assert fns_by_name["rle_decode"]["abortfree"] is True
+        assert fns_by_name["checksum"]["abortfree"] is True
+        assert fns_by_name["rle_encode"]["distinct_roots"] == [["src", "out"]]
+        # Verify prove() emits ZERO C code!
+        rle_c = tdp / "rle_twin.c"
+        assert run_text([str(exe), "-o", str(rle_c), str(rle_k)]).returncode == 0
+        assert "k_abort(K_E_ASSERT" not in rle_c.read_text(encoding="utf-8"), "prove() must emit zero runtime checks"
+        # Differential execution across ALL 5 backends (JIT, C-O0, C-O2, C-O2 no-restrict, Native ARM64)
+        verify_multi_backend(exe, rle_k, "1\n8\n41", check_native=True)
+        print("  [E2E PASS] Twin RLE codec (abortfree + prove + 5 backends identical)")
+
+        # ---- E2E 2: Negative soundness tests for `prove()` and `abortfree` ----
+        neg_cases = [
+            (
+                "unproved_prove",
+                "fn f(xs: const i64[:], i: i64) -> i64 { prove(i < xs.len); 0 }\n"
+                "fn main() { var a: i64[>..] = [1]; var k: i64 = 0; while k < 3 { k += 1; } print(f(a[..], k)); }\n",
+                "prove(...) failed",
+            ),
+            (
+                "abortfree_div0",
+                "abortfree fn bad_div(a: i64, b: i64) -> i64 { a / b }\n"
+                "fn main() { var xs: i64[>..] = [2]; print(bad_div(10, xs[0])); }\n",
+                "abortfree fn bad_div may abort",
+            ),
+            (
+                "abortfree_unproved_assert",
+                "abortfree fn bad_asrt(x: i64) -> i64 { assert(x > 0); x }\n"
+                "fn main() { var xs: i64[>..] = [2]; print(bad_asrt(xs[0])); }\n",
+                "unproved assert",
+            ),
+            (
+                "abortfree_abort_call",
+                'abortfree fn bad_ab() { abort("boom"); }\n'
+                "fn main() { bad_ab(); }\n",
+                "calls abort()",
+            ),
+            (
+                "abortfree_unproved_pop",
+                "abortfree fn bad_pop(xs: i64[>..<]&) -> i64 { xs.pop() }\n"
+                "fn main() { var a: i64[>..<] = []; if a.len == 0 { a.push(1); } print(bad_pop(a)); }\n",
+                "pop() requires proving len >= 1",
+            ),
+            (
+                "abortfree_signed_div_minus1",
+                "abortfree fn bad_div_neg1(a: i64) -> i64 { a / -1 }\n"
+                "fn main() { var xs: i64[>..] = [5]; print(bad_div_neg1(xs[0])); }\n",
+                "nonzero and overflow-free",
+            ),
+            (
+                "abortfree_limited_push",
+                "abortfree fn bad_lpush(xs: i64[..4]&) { xs.push(1); }\n"
+                "fn main() { var a: i64[..4] = []; bad_lpush(a); bad_lpush(a); bad_lpush(a); bad_lpush(a); print(a.len); }\n",
+                "push() on limited array requires proving len < cap",
+            ),
+            (
+                "abortfree_resize_neg",
+                "abortfree fn bad_resize(xs: i64[>..<]&, n: i64) { xs.resize(n, 0); }\n"
+                "fn main() { var a: i64[>..<] = []; var ns: i64[>..] = [1]; bad_resize(a, ns[0]); print(a.len); }\n",
+                "resize() requires proving n >= 0",
+            ),
+            (
+                "abortfree_transitive_callee_O0",
+                "fn helper_abort() { abort(\"nested\"); }\n"
+                "abortfree fn top_af() { helper_abort(); }\n"
+                "fn main() { top_af(); }\n",
+                "abortfree fn top_af may abort",
+            ),
+            (
+                "abortfree_shift_oob",
+                "abortfree fn bad_shl(x: u32, s: i64) -> u32 { x << s }\n"
+                "fn main() { var ss: i64[>..] = [4]; print(bad_shl(1, ss[0])); }\n",
+                "is in 0..bit_width",
+            ),
+            (
+                "abortfree_move_from_mismatch",
+                "abortfree fn bad_mv(dst: u8[:], src: const u8[:]) { dst.move_from(src); }\n"
+                "fn main() { var a: u8[>..] = [1, 2]; var b: u8[>..] = [3]; bad_mv(a[..], b[..]); }\n",
+                "move_from() requires proving dst.len == src.len",
+            ),
+            (
+                "abortfree_resize_nofill_grow",
+                "abortfree fn bad_rsz2(xs: i64[>..<]&, n: i64) { if n >= 0 { xs.resize(n); } }\n"
+                "fn main() { var a: i64[>..<] = [1]; var ns: i64[>..] = [3]; bad_rsz2(a, ns[0]); }\n",
+                "resize(a, n) without fill requires proving n <= a.len",
+            ),
+        ]
+        for name, code, expect_sub in neg_cases:
+            p = tdp / f"{name}.k"
+            p.write_text(code, encoding="utf-8")
+            extra = ["-O0"] if name.endswith("_O0") else []
+            r = run_text([str(exe), "check", *extra, str(p)])
+            assert r.returncode != 0, f"Negative test {name} unexpectedly succeeded!"
+            combined = r.stdout + r.stderr
+            assert expect_sub in combined, f"Negative test {name} missing {expect_sub!r}, got:\n{combined}"
+        # Positive check: guarded limited push + signed div with b <= -2 or a >= 0 && b < 0 MUST pass abortfree!
+        pos_af = tdp / "pos_af_guards.k"
+        pos_af.write_text(
+            "abortfree fn safe_ops(xs: i64[..4]&, dst: u8[:], src: const u8[:], a: i64, b: i64, s: i64) -> i64 {\n"
+            "    if xs.len < 4 { xs.push(7); }\n"
+            "    if dst.len == src.len { dst.move_from(src); }\n"
+            "    var r: i64 = 0;\n"
+            "    if b <= -2 { r += a / b; }\n"
+            "    if a >= 0 && b < 0 { r += a / b; }\n"
+            "    if s >= 0 && s < 64 { r += (1 << s); }\n"
+            "    r\n"
+            "}\n"
+            "fn main() {\n"
+            "    var buf: i64[..4] = [];\n"
+            "    var d: u8[>..] = [0, 0];\n"
+            "    var src: u8[>..] = [1, 2];\n"
+            "    print(safe_ops(buf, d[..], src[..], 10, -2, 3));\n"
+            "    print(buf.len);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_pos = run_text([str(exe), "check", "-O0", str(pos_af)])
+        assert r_pos.returncode == 0, f"Positive abortfree guard test failed:\n{r_pos.stderr}"
+        print(f"  [E2E PASS] All {len(neg_cases)} negative + positive guarded abortfree soundness tests verified")
+
+        # ---- E2E 3: Cache-invalidation soundness test (modifying strictness/code must NOT hit stale cache) ----
+        khome = tdp / "khome"
+        khome.mkdir()
+        env = dict(os.environ)
+        env["K_HOME"] = str(khome)
+        cache_k = tdp / "cache_sound.k"
+        cache_bin = tdp / "cache_bin"
+        cache_k.write_text(
+            "fn f(a: i64, b: i64) -> i64 { a / b }\n"
+            "fn main() { var xs: i64[>..] = [2]; print(f(10, xs[0])); }\n",
+            encoding="utf-8",
+        )
+        r1 = run_text([str(exe), "build", str(cache_k), "-o", str(cache_bin)], env=env)
+        assert r1.returncode == 0, f"initial cached build failed:\n{r1.stderr}"
+        # Now tighten `f` to `abortfree` without proving `b != 0` -> MUST miss cache and FAIL!
+        cache_k.write_text(
+            "abortfree fn f(a: i64, b: i64) -> i64 { a / b }\n"
+            "fn main() { var xs: i64[>..] = [2]; print(f(10, xs[0])); }\n",
+            encoding="utf-8",
+        )
+        r2 = run_text([str(exe), "build", str(cache_k), "-o", str(cache_bin)], env=env)
+        assert r2.returncode != 0, "STALE CACHE BUG: abortfree violation was masked by cached binary!"
+        assert "abortfree fn f may abort" in (r2.stdout + r2.stderr)
+        print("  [E2E PASS] Cache invalidation rejects tightened abortfree contract (no stale hit)")
+
+        # ---- E2E 4: LSP Code Lens surfaces `abortfree` / `checkfree` / `pure` claims ----
+        lsp_file = tdp / "lsp_claims.k"
+        lsp_src = (
+            "abortfree fn af_fn(x: i64) -> i64 { prove(x == x); x + 1 }\n"
+            "checkfree fn cf_fn(x: i64) -> i64 { x + 2 }\n"
+            "fn main() { print(af_fn(1) + cf_fn(2)); }\n"
+        )
+        lsp_file.write_text(lsp_src, encoding="utf-8")
+        uri = lsp_file.as_uri()
+        payload = b"".join(
+            [
+                lsp_frame(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {"processId": None, "rootUri": tdp.as_uri(), "capabilities": {}},
+                    }
+                ),
+                lsp_frame({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+                lsp_frame(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "textDocument/didOpen",
+                        "params": {
+                            "textDocument": {"uri": uri, "languageId": "k", "version": 1, "text": lsp_src}
+                        },
+                    }
+                ),
+                lsp_frame(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "textDocument/codeLens",
+                        "params": {"textDocument": {"uri": uri}},
+                    }
+                ),
+                lsp_frame(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "textDocument/hover",
+                        "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 14}},
+                    }
+                ),
+                lsp_frame(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "textDocument/hover",
+                        "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 37}},
+                    }
+                ),
+                lsp_frame({"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": None}),
+                lsp_frame({"jsonrpc": "2.0", "method": "exit", "params": None}),
+            ]
+        )
+        r_lsp = run([str(exe), "lsp"], input_bytes=payload)
+        assert r_lsp.returncode == 0, f"k lsp exited {r_lsp.returncode}: {r_lsp.stderr.decode()}"
+        msgs = parse_lsp_frames(r_lsp.stdout)
+        lens_resp = [m for m in msgs if m.get("id") == 2]
+        assert lens_resp, f"No codeLens response from k lsp: {msgs}"
+        titles = [item["command"]["title"] for item in lens_resp[0]["result"]]
+        assert any("claims: abortfree" in t for t in titles), f"Missing abortfree code lens: {titles}"
+        assert any("claims: checkfree" in t for t in titles), f"Missing checkfree code lens: {titles}"
+        hov_af = [m for m in msgs if m.get("id") == 4][0]["result"]["contents"]["value"]
+        assert "abortfree fn af_fn" in hov_af, f"Hover on abortfree fn wrong: {hov_af!r}"
+        hov_prove = [m for m in msgs if m.get("id") == 5][0]["result"]["contents"]["value"]
+        assert "prove(c)" in hov_prove, f"Hover on prove() wrong: {hov_prove!r}"
+        print(f"  [E2E PASS] LSP Code Lens & Hover verified: {titles}")
+
+        # 6. V2 Contracts (`requires` / named `ensures` / out-of-line propagation / `default abortfree;` / `may_abort`)
+        v2_src = """
+fn clamp(x: i64, hi: i64) -> i64
+    requires hi_nonneg: hi >= 0
+    ensures non_neg: result >= 0
+    ensures bounded: result <= hi
+{
+    if x < 0 { return 0; }
+    if x > hi { return hi; }
+    return x;
+}
+
+abortfree fn safe_lookup(xs: const i64[:], x: i64) -> i64
+    requires nonempty: xs.len > 0
+{
+    let idx = clamp(x, xs.len - 1);
+    return xs[idx];
+}
+
+fn main() {
+    let a: i64[4] = [10, 20, 30, 40];
+    print(safe_lookup(a, -5), " ", safe_lookup(a, 2), " ", safe_lookup(a, 99));
+}
+"""
+        v2_k = tdp / "v2_contracts.k"
+        v2_k.write_text(v2_src, encoding="utf-8")
+        want_v2 = "10 30 40"
+        # Test across all 5 backends: JIT, C -O0 (tests out-of-line ensures!), C -O2, C -O2 --no-restrict, Native ARM64
+        r_v2_jit = run_text([str(exe), "run", str(v2_k)])
+        assert r_v2_jit.returncode == 0 and r_v2_jit.stdout.strip() == want_v2, f"V2 JIT failed: {r_v2_jit.stdout} {r_v2_jit.stderr}"
+
+        for label, extra in [("C -O0", ["-O0"]), ("C -O2", ["-O2"]), ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]:
+            out_bin = tdp / f"v2_{label.replace(' ', '_').replace('-', '')}"
+            rb = run_text([str(exe), "build", *extra, str(v2_k), "-o", str(out_bin)])
+            assert rb.returncode == 0, f"V2 {label} build failed:\n{rb.stderr}"
+            rr = run_text([str(out_bin)])
+            assert rr.returncode == 0 and rr.stdout.strip() == want_v2, f"V2 {label} run mismatch: {rr.stdout!r}"
+
+        if platform.system() == "Darwin" and platform.machine() == "arm64":
+            out_nat = tdp / "v2_native"
+            rb = run_text([str(exe), "build", "--backend=native", str(v2_k), "-o", str(out_nat)])
+            assert rb.returncode == 0, f"V2 native build failed:\n{rb.stderr}"
+            rr = run_text([str(out_nat)])
+            assert rr.returncode == 0 and rr.stdout.strip() == want_v2, f"V2 native run mismatch: {rr.stdout!r}"
+
+        # Verify zero runtime assert checks emitted in C -O2 when all requires are proved!
+        v2_c = tdp / "v2_contracts.c"
+        rc_c = run_text([str(exe), "-O2", "-o", str(v2_c), str(v2_k)])
+        assert rc_c.returncode == 0, f"V2 emit C failed: {rc_c.stderr}"
+        c_txt = v2_c.read_text(encoding="utf-8")
+        assert "k_abort(K_E_ASSERT" not in c_txt, "Proved requires emitted unexpected runtime assert in C!"
+
+        # Verify k claims --json includes proven requires and ensures
+        r_cl = run_text([str(exe), "claims", "--json", str(v2_k)])
+        assert r_cl.returncode == 0, f"V2 k claims failed: {r_cl.stderr}"
+        cl_doc = json.loads(r_cl.stdout)
+        kinds = {chk["kind"] for fn_d in cl_doc["functions"] for chk in fn_d["proven_checks"]}
+        assert "requires" in kinds and "ensures" in kinds, f"Expected proven requires+ensures in claims, got {kinds}"
+
+        # Unproved requires in normal (non-abortfree) fn: compiles + traps at runtime when violated
+        v2_trap_k = tdp / "v2_req_trap.k"
+        v2_trap_k.write_text(
+            "fn need_pos(x: i64) -> i64 requires pos: x > 0 { return x; }\n"
+            "fn main() { var v: i64 = -3; print(need_pos(v)); }\n",
+            encoding="utf-8",
+        )
+        v2_trap_bin = tdp / "v2_req_trap"
+        rb = run_text([str(exe), "build", "-O0", str(v2_trap_k), "-o", str(v2_trap_bin)])
+        assert rb.returncode == 0, f"Unproved requires in plain fn should compile with runtime guard: {rb.stderr}"
+        rt = run_text([str(v2_trap_bin)])
+        assert rt.returncode != 0, "Unproved requires runtime guard did not trap on violated precondition!"
+
+        # Unproved requires in abortfree fn: MUST fail compile time
+        v2_af_req_k = tdp / "v2_af_req.k"
+        v2_af_req_k.write_text(
+            "abortfree fn need_pos(x: i64) -> i64 requires pos: x > 0 { return x; }\n"
+            "fn main() { var v: i64 = -3; print(need_pos(v)); }\n",
+            encoding="utf-8",
+        )
+        r_af = run_text([str(exe), "check", str(v2_af_req_k)])
+        assert r_af.returncode != 0 and "requires" in r_af.stderr and "pos" in r_af.stderr, (
+            f"abortfree unproved requires should fail with clause name: rc={r_af.returncode} stderr={r_af.stderr}"
+        )
+
+        # Failing named ensures: MUST fail compile time with clause name
+        v2_bad_ens_k = tdp / "v2_bad_ens.k"
+        v2_bad_ens_k.write_text(
+            "export fn bad_id(x: i64) -> i64 ensures always_pos: result > 0 { return x; }\n"
+            "fn main() { print(bad_id(1)); }\n",
+            encoding="utf-8",
+        )
+        r_ens = run_text([str(exe), "check", str(v2_bad_ens_k)])
+        assert r_ens.returncode != 0 and "ensures always_pos failed" in r_ens.stderr, (
+            f"Failing ensures should mention clause name: rc={r_ens.returncode} stderr={r_ens.stderr}"
+        )
+
+        # default abortfree; + may_abort fn module strictness profile
+        v2_def_bad_k = tdp / "v2_def_bad.k"
+        v2_def_bad_k.write_text(
+            "default abortfree;\n"
+            "fn div_raw(a: i64, b: i64) -> i64 { return a / b; }\n"
+            "may_abort fn main() { var b: i64 = 0; print(div_raw(10, b)); }\n",
+            encoding="utf-8",
+        )
+        r_db = run_text([str(exe), "check", str(v2_def_bad_k)])
+        assert r_db.returncode != 0, f"default abortfree; should reject unproved div in plain fn: {r_db.stderr}"
+
+        v2_def_ok_k = tdp / "v2_def_ok.k"
+        v2_def_ok_k.write_text(
+            "default abortfree;\n"
+            "fn safe_div(a: i64, b: i64) -> i64 requires pos_b: b > 0 { return a / b; }\n"
+            "may_abort export fn risky_div(a: i64, b: i64) -> i64 { return a / b; }\n"
+            "may_abort fn main() { print(safe_div(10, 2), \" \", risky_div(10, 2)); }\n",
+            encoding="utf-8",
+        )
+        r_do = run_text([str(exe), "run", str(v2_def_ok_k)])
+        assert r_do.returncode == 0 and r_do.stdout.strip() == "5 5", f"default abortfree + may_abort failed: {r_do.stdout} {r_do.stderr}"
+
+        # k format roundtrip on contracts + default abortfree + may_abort
+        r_fmt = subprocess.run([str(exe), "format", "-"], input=v2_src, text=True, capture_output=True)
+        assert r_fmt.returncode == 0 and "requires hi_nonneg:" in r_fmt.stdout and "ensures non_neg:" in r_fmt.stdout, (
+            f"k format failed on V2 contracts: rc={r_fmt.returncode} err={r_fmt.stderr}"
+        )
+        print("  [E2E PASS] V2 contracts (requires/ensures/out-of-line/default abortfree/may_abort/format) verified across all backends")
+
+        # 7. V4.1 Octagon / Sum-Diff + Houdini Inductive Invariants & V4.2 `struct invariant`
+        v4_src = """
+struct SliceWindow {
+    lo: i64,
+    hi: i64,
+    cap: i64,
+    invariant ordered: 0 <= lo && lo <= hi && hi <= cap,
+}
+
+export abortfree fn bin_search(xs: const i64[:], target: i64) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = xs.len;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let v = xs[mid];
+        if v == target { return mid; }
+        if v < target { lo = mid + 1; }
+        else { hi = mid; }
+    }
+    return -1;
+}
+
+abortfree fn sum_run(src: const i64[:], i: i64, run: i64) -> i64
+    requires valid_i: i >= 0 && i <= src.len
+    requires valid_run: run >= 0 && run <= src.len
+    requires in_range: i + run <= src.len
+{
+    var acc: i64 = 0;
+    for k in 0..run {
+        acc += src[i + k];
+    }
+    return acc;
+}
+
+abortfree fn heap_left(heap: const i64[:], i: i64) -> i64
+    requires valid_child: i >= 0 && 2 * i + 1 < heap.len
+{
+    return heap[2 * i + 1];
+}
+
+export abortfree fn window_sum(xs: const i64[:], w: SliceWindow) -> i64 {
+    if w.cap > xs.len { return 0; }
+    var acc: i64 = 0;
+    var i: i64 = w.lo;
+    while i < w.hi {
+        acc += xs[i];
+        i += 1;
+    }
+    return acc;
+}
+
+fn main() {
+    let a: i64[6] = [2, 5, 8, 12, 16, 23];
+    var i: i64 = 2;
+    var r: i64 = 3;
+    if i == 99 { i = 1; r = 2; }
+    var w = SliceWindow { lo: 1, hi: 4, cap: 6 };
+    if w.lo < w.hi {
+        w.lo = 2;
+    }
+    print(bin_search(a, 12), " ", bin_search(a, 7), " ", sum_run(a, i, r), " ", heap_left(a, i), " ", window_sum(a, w));
+}
+"""
+        v4_k = tdp / "v4_octagon_inv.k"
+        v4_k.write_text(v4_src, encoding="utf-8")
+        want_v4 = "3 -1 36 23 20"
+
+        r_v4_jit = run_text([str(exe), "run", str(v4_k)])
+        assert r_v4_jit.returncode == 0 and r_v4_jit.stdout.strip() == want_v4, f"V4 JIT failed: {r_v4_jit.stdout} {r_v4_jit.stderr}"
+
+        for label, extra in [("C -O0", ["-O0"]), ("C -O2", ["-O2"]), ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]:
+            out_bin = tdp / f"v4_{label.replace(' ', '_').replace('-', '')}"
+            rb = run_text([str(exe), "build", *extra, str(v4_k), "-o", str(out_bin)])
+            assert rb.returncode == 0, f"V4 {label} build failed:\n{rb.stderr}"
+            rr = run_text([str(out_bin)])
+            assert rr.returncode == 0 and rr.stdout.strip() == want_v4, f"V4 {label} run mismatch: {rr.stdout!r}"
+
+        if platform.system() == "Darwin" and platform.machine() == "arm64":
+            out_nat = tdp / "v4_native"
+            rb = run_text([str(exe), "build", "--backend=native", str(v4_k), "-o", str(out_nat)])
+            assert rb.returncode == 0, f"V4 native build failed:\n{rb.stderr}"
+            rr = run_text([str(out_nat)])
+            assert rr.returncode == 0 and rr.stdout.strip() == want_v4, f"V4 native run mismatch: {rr.stdout!r}"
+
+        r_v4_cl = run_text([str(exe), "claims", "--json", str(v4_k)])
+        assert r_v4_cl.returncode == 0, f"V4 claims failed: {r_v4_cl.stderr}"
+        v4_doc = json.loads(r_v4_cl.stdout)
+        assert v4_doc["summary"]["kept_checks"] == 0, f"V4 expected 0 kept checks: {v4_doc['summary']}"
+        v4_kinds = {chk["kind"] for fn_d in v4_doc["functions"] for chk in fn_d["proven_checks"]}
+        assert "invariant" in v4_kinds, f"Expected proven invariant in claims, got {v4_kinds}"
+
+        # V4.1 & V4.2 negative soundness tests
+        v4_neg_cases = [
+            ("v4_bad_hi_inc", "abortfree fn f(xs: const i64[:]) -> i64 { var lo: i64 = 0; var hi: i64 = xs.len; while lo < hi { let m = lo + (hi - lo) / 2; if xs[m] == 0 { return m; } hi = hi + 1; } return -1; }\nfn main() { let a: i64[2] = [1,2]; print(f(a)); }\n", ""),
+            ("v4_bad_lo_dec", "abortfree fn f(xs: const i64[:]) -> i64 { var lo: i64 = 0; var hi: i64 = xs.len; while lo < hi { let m = lo + (hi - lo) / 2; if xs[m] == 0 { return m; } lo = lo - 1; } return -1; }\nfn main() { let a: i64[2] = [1,2]; print(f(a)); }\n", ""),
+            ("v4_bad_overflow_sum", "export abortfree fn f(xs: const i64[:], i: i64, r: i64) -> i64 requires i >= 0 && r >= 0 && i + r < xs.len { return xs[i + r]; }\nfn main() {}\n", ""),
+            ("v4_bad_inv_ctor", "struct W { lo: i64, hi: i64, invariant ord: 0 <= lo && lo <= hi, }\nfn main() { let w = W { lo: 5, hi: 2 }; print(w.lo); }\n", "invariant ord failed"),
+            ("v4_bad_inv_mut", "struct W { lo: i64, hi: i64, invariant ord: 0 <= lo && lo <= hi, }\nfn main() { var w = W { lo: 1, hi: 2 }; w.lo = 5; print(w.lo); }\n", "invariant ord failed"),
+            ("v4_bad_inv_ref_mut", "struct W { lo: i64, hi: i64, invariant ord: 0 <= lo && lo <= hi, }\nfn mut_w(w: W&) { w.lo = 100; }\nfn main() { var w = W { lo: 1, hi: 2 }; mut_w(w); print(w.lo); }\n", "cannot mutate field through untracked reference"),
+            ("v4_bad_inv_default", "struct Pos { n: i64, invariant pos: n > 0, }\nfn main() { let p = default<Pos>(); print(p.n); }\n", "invariant pos failed"),
+        ]
+        for cname, csrc, expect_sub in v4_neg_cases:
+            cf = tdp / f"{cname}.k"
+            cf.write_text(csrc, encoding="utf-8")
+            rc = run_text([str(exe), "check", str(cf)])
+            assert rc.returncode != 0 and (not expect_sub or expect_sub in rc.stderr), (
+                f"{cname} should fail with {expect_sub!r}: rc={rc.returncode} stderr={rc.stderr}"
+            )
+
+        r_v4_fmt = subprocess.run([str(exe), "format", "-"], input=v4_src, text=True, capture_output=True)
+        assert r_v4_fmt.returncode == 0 and "invariant ordered:" in r_v4_fmt.stdout, (
+            f"k format failed on V4 struct invariant: rc={r_v4_fmt.returncode} err={r_v4_fmt.stderr}"
+        )
+        print("  [E2E PASS] V4.1 (Octagon/BceSum + Houdini bsearch) & V4.2 (struct invariant) verified across all backends + 7 negative tests")
+
+        # 8. V3 `total fn` + `decreases` termination + C `__attribute__((const/pure))`
+        v3_src = """
+pure total recursive fn fact(n: i64) -> i64
+    requires non_neg: n >= 0
+    decreases n
+{
+    if n <= 1 { return 1; }
+    return n * fact(n - 1);
+}
+
+pure total fn sum_slice(xs: const i64[:]) -> i64 {
+    var acc: i64 = 0;
+    var i: i64 = 0;
+    while i < xs.len {
+        acc += xs[i];
+        i += 1;
+    }
+    return acc;
+}
+
+total fn total_bsearch(xs: const i64[:], target: i64) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = xs.len;
+    while lo < hi decreases hi - lo {
+        let mid = lo + (hi - lo) / 2;
+        let v = xs[mid];
+        if v == target { return mid; }
+        if v < target { lo = mid + 1; }
+        else { hi = mid; }
+    }
+    return -1;
+}
+
+fn main() {
+    let a: i64[5] = [1, 3, 5, 7, 9];
+    print(fact(6), " ", sum_slice(a), " ", total_bsearch(a, 7));
+}
+"""
+        v3_k = tdp / "v3_total.k"
+        v3_k.write_text(v3_src, encoding="utf-8")
+        want_v3 = "720 25 3"
+
+        r_v3_jit = run_text([str(exe), "run", str(v3_k)])
+        assert r_v3_jit.returncode == 0 and r_v3_jit.stdout.strip() == want_v3, f"V3 JIT failed: {r_v3_jit.stdout} {r_v3_jit.stderr}"
+
+        for label, extra in [("C -O0", ["-O0"]), ("C -O2", ["-O2"]), ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]:
+            out_bin = tdp / f"v3_{label.replace(' ', '_').replace('-', '')}"
+            rb = run_text([str(exe), "build", *extra, str(v3_k), "-o", str(out_bin)])
+            assert rb.returncode == 0, f"V3 {label} build failed:\n{rb.stderr}"
+            rr = run_text([str(out_bin)])
+            assert rr.returncode == 0 and rr.stdout.strip() == want_v3, f"V3 {label} run mismatch: {rr.stdout!r}"
+
+        if platform.system() == "Darwin" and platform.machine() == "arm64":
+            out_nat = tdp / "v3_native"
+            rb = run_text([str(exe), "build", "--backend=native", str(v3_k), "-o", str(out_nat)])
+            assert rb.returncode == 0, f"V3 native build failed:\n{rb.stderr}"
+            rr = run_text([str(out_nat)])
+            assert rr.returncode == 0 and rr.stdout.strip() == want_v3, f"V3 native run mismatch: {rr.stdout!r}"
+
+        # Verify K_ATTR_CONST (for fact) and K_ATTR_PURE (for sum_slice) emitted in C -O0!
+        v3_c = tdp / "v3_total.c"
+        rc_v3c = run_text([str(exe), "-O0", "-o", str(v3_c), str(v3_k)])
+        assert rc_v3c.returncode == 0, f"V3 emit C failed: {rc_v3c.stderr}"
+        v3_ctxt = v3_c.read_text(encoding="utf-8")
+        assert "K_ATTR_CONST " in v3_ctxt, "Expected K_ATTR_CONST for pure total scalar fn fact!"
+        assert "K_ATTR_PURE " in v3_ctxt, "Expected K_ATTR_PURE for pure total const-slice fn sum_slice!"
+
+        # Verify k claims --json reports total=true and proven decreases checks
+        r_v3_cl = run_text([str(exe), "claims", "--json", str(v3_k)])
+        assert r_v3_cl.returncode == 0, f"V3 claims failed: {r_v3_cl.stderr}"
+        v3_doc = json.loads(r_v3_cl.stdout)
+        v3_fns = {f["name"]: f for f in v3_doc["functions"]}
+        assert v3_fns["fact"]["total"] is True and v3_fns["sum_slice"]["total"] is True and v3_fns["total_bsearch"]["total"] is True
+        v3_kinds = {chk["kind"] for fn_d in v3_doc["functions"] for chk in fn_d["proven_checks"]}
+        assert "decreases" in v3_kinds, f"Expected proven decreases in claims, got {v3_kinds}"
+
+        # V3 negative soundness tests (6 cases)
+        v3_neg_cases = [
+            ("v3_bad_loop", "total fn f() { loop { break; } }\nfn main() { f(); }\n", "unbounded loop"),
+            ("v3_bad_while_nodec", "total fn f(n: i64) -> i64 requires n >= 0 { var x: i64 = n; while x > 0 decreases x { x = x; } return x; }\nfn main() { print(f(3)); }\n", "not proved non-negative and strictly decreasing"),
+            ("v3_bad_rec_no_dec", "total recursive fn f(n: i64) -> i64 { if n <= 0 { return 0; } return f(n - 1); }\nfn main() { print(f(3)); }\n", "requires a decreases"),
+            ("v3_bad_rec_same", "total recursive fn f(n: i64) -> i64 requires n >= 0 decreases n { if n <= 0 { return 0; } return f(n); }\nfn main() { print(f(3)); }\n", "does not prove 0 <= next < cur"),
+            ("v3_bad_mutual", "total recursive fn a(n: i64) -> i64 { if n <= 0 { return 0; } return b(n - 1); }\ntotal recursive fn b(n: i64) -> i64 { if n <= 0 { return 0; } return a(n - 1); }\nfn main() { print(a(3)); }\n", "mutual recursion cycle"),
+            ("v3_bad_extern", "extern fn abs(x: i32) -> i32;\ntotal fn f(x: i32) -> i32 { return abs(x); }\nfn main() { print(f(1)); }\n", "cannot call extern fn"),
+        ]
+        for cname, csrc, expect_sub in v3_neg_cases:
+            cf = tdp / f"{cname}.k"
+            cf.write_text(csrc, encoding="utf-8")
+            rc = run_text([str(exe), "check", str(cf)])
+            assert rc.returncode != 0 and expect_sub in rc.stderr, (
+                f"{cname} should fail with {expect_sub!r}: rc={rc.returncode} stderr={rc.stderr}"
+            )
+
+        r_v3_fmt = subprocess.run([str(exe), "format", "-"], input=v3_src, text=True, capture_output=True)
+        assert r_v3_fmt.returncode == 0 and "decreases hi - lo" in r_v3_fmt.stdout and "decreases n" in r_v3_fmt.stdout, (
+            f"k format failed on V3 total/decreases: rc={r_v3_fmt.returncode} err={r_v3_fmt.stderr}"
+        )
+        print("  [E2E PASS] V3 total/decreases + K_ATTR_CONST/K_ATTR_PURE + 6 negative tests verified across all backends")
+
+        # 9. V5 `k verify` (Optional Platinum SMT-LIB2 / Z3 layer + counterexamples + tiered certificates)
+        v5_ok_src = """
+fn sq_nonneg(x: i64) -> i64
+    requires bound: -1000000 <= x && x <= 1000000
+    ensures non_neg: result >= 0
+{
+    return x * x;
+}
+
+fn diff_sq(a: i64, b: i64) -> i64
+    requires bound: -1000000 <= a && a <= 1000000 && -1000000 <= b && b <= 1000000
+    ensures identity: result == a * a - b * b
+{
+    return (a + b) * (a - b);
+}
+
+fn abs_safe(x: i64) -> i64
+    requires no_min: x > -9223372036854775807
+    ensures non_neg: result >= 0
+{
+    if x < 0 { return -x; }
+    return x;
+}
+
+fn main() {
+    print(sq_nonneg(5), " ", diff_sq(7, 3), " ", abs_safe(-9));
+}
+"""
+        v5_ok_k = tdp / "v5_ok.k"
+        v5_ok_k.write_text(v5_ok_src, encoding="utf-8")
+        r_v5_ok = run_text([str(exe), "verify", "--json", str(v5_ok_k)])
+        assert r_v5_ok.returncode == 0, f"V5 k verify --json failed: rc={r_v5_ok.returncode} out={r_v5_ok.stdout} err={r_v5_ok.stderr}"
+        v5_doc = json.loads(r_v5_ok.stdout)
+        assert v5_doc["ok"] is True and v5_doc["summary"]["smt_verified"] == 3 and v5_doc["summary"]["counterexamples"] == 0, (
+            f"Unexpected V5 verify summary: {v5_doc}"
+        )
+        v5_tiers = {ob["tier"] for fn_d in v5_doc["functions"] for ob in fn_d["obligations"]}
+        assert "SMT-Verified" in v5_tiers and "Compiler-Proved" in v5_tiers, f"Missing tiers: {v5_tiers}"
+
+        # V5 negative test 1: modular logic counterexample (`x * x > 0` fails at `x = 0` even though main calls with 5!)
+        v5_bad_pos = tdp / "v5_bad_pos.k"
+        v5_bad_pos.write_text(
+            "fn sq_pos(x: i64) -> i64 requires -1000 <= x && x <= 1000 ensures pos: result > 0 { return x * x; }\n"
+            "fn main() { print(sq_pos(5)); }\n",
+            encoding="utf-8",
+        )
+        r_v5_pos = run_text([str(exe), "verify", str(v5_bad_pos)])
+        assert r_v5_pos.returncode != 0 and "[Counterexample (z3)]" in r_v5_pos.stdout and "x = 0" in r_v5_pos.stdout, (
+            f"Expected V5 counterexample x = 0: rc={r_v5_pos.returncode} out={r_v5_pos.stdout} err={r_v5_pos.stderr}"
+        )
+
+        # V5 negative test 2: missing overflow precondition caught by SMT overflow check!
+        v5_bad_ovf = tdp / "v5_bad_ovf.k"
+        v5_bad_ovf.write_text(
+            "fn sq_ovf(x: i64) -> i64 ensures non_neg: result >= 0 { return x * x; }\n"
+            "fn main() { print(sq_ovf(5)); }\n",
+            encoding="utf-8",
+        )
+        r_v5_ovf = run_text([str(exe), "verify", "--json", str(v5_bad_ovf)])
+        v5_ovf_doc = json.loads(r_v5_ovf.stdout)
+        assert r_v5_ovf.returncode != 0 and v5_ovf_doc["ok"] is False and v5_ovf_doc["summary"]["counterexamples"] == 1, (
+            f"Expected V5 overflow counterexample: rc={r_v5_ovf.returncode} out={r_v5_ovf.stdout}"
+        )
+        print("  [E2E PASS] V5 k verify (SMT-LIB2/Z3 nonlinear proofs + overflow check + source counterexamples + tiered JSON) verified")
+
+    print("diff_backends.py: ALL E2E TESTS PASSED")
+
+
+if __name__ == "__main__":
+    main()

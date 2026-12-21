@@ -43,8 +43,8 @@ Status: All six steps of section 8 are implemented:
   countdown-loop rewrites (`test/debug_lines.py`).
 - Step 2–3: `k build --debug` writes `<exe>.debug.json` (and `k --debug
   --debug-map <path>` writes it for standalone C) describing types, packed
-  offsets, functions, scopes, locals, and globals (`src/codegen_debugmap.h`);
-  `k dap` (`src/dap.h`) serves DAP on stdin/stdout over `lldb-dap`, auto-building
+  offsets, functions, scopes, locals, and globals (`src/k/compiler/cg_emit.k`).
+  `k dap` (`src/k/dap_session.k`) serves DAP on stdin/stdout over `lldb-dap`, auto-building
   `.k` launch targets, translating frames/locals/globals and K values (scalars,
   UTF-8 strings, slices, fixed/limited/resizable/variable arrays, structs, ADTs,
   optionals/refs), stepping past `<k-generated>`, and pausing on K runtime check
@@ -52,7 +52,7 @@ Status: All six steps of section 8 are implemented:
   `"type": "klang"` launch configurations (`K: Debug` via `k dap`,
   `K: Run with JIT` when `noDebug: true`).
 - Step 4 (Watch & hover expressions): `k dap` includes a native K watch/hover
-  expression evaluator (`EvalKWatch` in `src/dap.h`) supporting K paths with
+  expression evaluator (`src/k/dap_eval.k`) supporting K paths with
   dynamic index expressions (`dyn[i]`, `dyn[dyn.len - 1]`), literals (decimal,
   hex, binary, float, string, char, `bool`, `null`, `.Variant`/`Enum.Variant`),
   `as` casts, unary operators (`-`, `+`, `!`, `~`, `*` preserving expandable
@@ -62,7 +62,7 @@ Status: All six steps of section 8 are implemented:
   fallback (`test/dap_protocol.py`).
 - Step 5 (Natvis): `k --debug --natvis <path>` generates a Visual Studio Natvis
   visualizer XML for K slices, fixed/limited arrays, structs, and fixed ADTs from
-  the same debug type table (`src/codegen_debugmap.h`), and MSVC `k build --debug`
+  the same debug type table (`src/k/compiler/cg_emit.k`), and MSVC `k build --debug`
   writes `<exe>.natvis` and embeds it into the PDB via `/NATVIS:` (`test/debug_lines.py`).
 - Step 6 (JIT backtraces): `cmake/libtcc.cmake` enables `CONFIG_TCC_BACKTRACE`
   for in-memory runs without `bt-exe.o`/`bt-log.o` or Windows SDK headers;
@@ -543,17 +543,15 @@ compare stops, stacks and values without any debugger installed.
 
 ## 6. Option C: `k dap` in front of lldb-dap
 
-A prototype on a fork implements this option (`pdoane/klang`, branch
-`dap-prototype`, commits `190a9e6a` and `4f2c161e`, November 2026). Its
-`#line` mapping supplies the source-debugging part of the prototype. This
-section describes that prototype as its code reads; it has not been built
-or run for this note.
+This option started on the `dap-prototype` branch in November 2026 and is
+now implemented by `k dap`. The compiler's `#line` mapping supplies the
+source lines used by the debugger.
 
 ### 6.1 Shape
 
 `k dap` speaks DAP on stdin and stdout, like `k lsp`, and starts
-`lldb-dap` as a child process that it speaks DAP to in turn (`src/dap.h`,
-about 1,400 lines). A launch whose program is a `.k` file runs
+`lldb-dap` as a child process over DAP (`src/k/dap_session.k` and `src/k/dap_io.k`).
+A launch whose program is a `.k` file runs
 `k build --debug -O0` on it and launches the executable under
 `lldb-dap`. LLDB places the breakpoints (through the `#line` information),
 runs, steps, stops and unwinds the program, and reads its memory. The
@@ -572,7 +570,7 @@ does.
 ### 6.2 The debug map
 
 `k build --debug` writes `<program>.debug.json` into the build
-directory (`src/codegen_debugmap.h`):
+directory (`src/k/compiler/cg_emit.k`):
 
 * For each type: its kind, and its size when it is fixed. The kinds are
   integer (with its signedness, or varint), float, bool, struct (its fields
@@ -621,10 +619,11 @@ into their uses, so that a `let` stays a variable a debugger can read.
   names in scope, fields, indexing, `.len`, arithmetic (with K's
   Euclidean `%`), comparisons, `&&` and `||`. It cannot call functions.
 
-`test/dap_protocol.py` drives the adapter from the suite, with fixtures
-under `test/dap/`, wherever `lldb-dap` is installed. It checks breakpoints,
-names and values, stepping past generated code, threads, `return … from`
-and failed checks.
+`test/dap_protocol.py` generates debug maps and runs `test/dap_mock.py` on
+Windows, Linux, and macOS. The mock exercises requests, memory decoding,
+watch expressions, and automatic builds of `.k` launch targets. When the
+runner has a working `lldb-dap`, the suite also exercises real breakpoints,
+stack frames, values, stepping, and runtime-check exceptions.
 
 ### 6.4 What it depends on
 
@@ -654,11 +653,8 @@ LLDB is the only debugger underneath. Microsoft's debugger is licensed only
 for use with Microsoft's editors (section 3.4), which rules it out behind
 `k dap` in other editors and makes it doubtful in VS Code too, so
 Visual Studio and `cppvsdbg` get none of the K view. On Windows the
-adapter is `lldb-dap` reading an MSVC build's PDB or a clang build's debug
-information; `lldb-dap.exe` ships with Visual Studio's LLVM component. The
-prototype's paths assume `/`, and its suite test runs only on macOS or
-where `lldb-dap` is on `PATH`, so it does not look to have been run on
-Windows yet.
+adapter uses `lldb-dap` to read an MSVC build's PDB or a Clang build's debug
+information. `k dap --probe` shows which installed adapter K can start.
 
 ### 6.5 What it cannot do
 

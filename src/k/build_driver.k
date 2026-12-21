@@ -1,4 +1,4 @@
-// Pure-K native build driver, runtime object cache, Apple executable cache,
+// Pure-K native build driver, runtime object and executable caches,
 // and native/CMake package builder (replaces src/build_cache.h, src/build.h, src/native.h).
 
 import os;
@@ -450,21 +450,57 @@ fn bd_runtime_entry_path(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, out: 
     fs_norm_path(raw[..], out);
 }
 
+// Match the producer of GCC's version-specific LTO bytecode.
+fn bd_gcc_cc1_build_id(cc: const u8[:], flags: const u8[:], out: u8[>..]&) -> bool {
+    var argv: u8[>..] = [];
+    sh_build_push_arg(argv, cc);
+    argv.append(flags);
+    argv.append("-print-prog-name=cc1\0");
+    var reply: u8[>..] = [];
+    let code, status = fs_run_proc_capture(argv[..], 5000, 4096, reply);
+    let start, end = sh_trim_bounds(reply[..]);
+    if code != 0 || status != 1 || start >= end || reply[start] != '/' { return false; }
+    argv.clear();
+    argv.append("/usr/bin/readelf\0-n\0");
+    sh_build_push_arg(argv, reply[start..end]);
+    reply.clear();
+    let notes_code, notes_status = fs_run_proc_capture(argv[..], 5000, 262144, reply);
+    let label = "Build ID: ";
+    let found = sh_find_sub(reply[..], 0, label);
+    if notes_code != 0 || notes_status != 1 || found < 0 { return false; }
+    let id_start = found + label.len;
+    let id_end = sh_find_byte(reply[..], id_start, '\n');
+    if id_end <= id_start { return false; }
+    for byte in reply[id_start..id_end] {
+        if !sh_is_digit(byte) && !(byte >= 'a' && byte <= 'f') { return false; }
+    }
+    out.append(reply[id_start..id_end]);
+    true
+}
+
 fn bd_seed_runtime_object(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts,
                           msgs_to_stderr: bool, dir: const u8[:],
                           src: const u8[:], tmp: const u8[:]) -> bool {
-    if !fs_is_macos() { return false; }
+    if dir.len == 0 || stat_kind(dir, true) == 0 || opts.debug || opts.wasi ||
+       opts.coverage || opts.instrument_runtime {
+        return false;
+    }
     let cc = bd_tc_cc(tc, tc_str);
-    let banner = bd_tc_banner(tc, tc_str);
-    if dir.len == 0 || opts.debug || opts.coverage || opts.instrument_runtime ||
-       (!sh_bytes_eq(cc, "/usr/bin/cc") && !sh_bytes_eq(cc, "/usr/bin/clang")) ||
-       !sh_starts_with(banner, "Apple clang version ") {
+    let apple = fs_is_macos();
+    if apple {
+        if opts.lto || (!sh_bytes_eq(cc, "/usr/bin/cc") && !sh_bytes_eq(cc, "/usr/bin/clang")) ||
+           !sh_starts_with(bd_tc_banner(tc, tc_str), "Apple clang version ") { return false; }
+    } else if fs_host_os_id() != 1 || !sh_bytes_eq(bd_tc_name(tc, tc_str), "gcc") ||
+              (!sh_bytes_eq(cc, "/usr/bin/cc") && !sh_bytes_eq(cc, "/usr/bin/gcc")) {
         return false;
     }
     var cf: u8[>..] = [];
     bd_cflags(tc, tc_str, opts, cf);
-    if !sh_bytes_eq(cf[..], "-O2\0") { return false; }
-    let bad_envs = "CCC_OVERRIDE_OPTIONS\0CLANG_CONFIG_FILE_SYSTEM_DIR\0CLANG_CONFIG_FILE_USER_DIR\0COMPILER_PATH\0TOOLCHAINS\0";
+    let bad_envs = if apple {
+        "CCC_OVERRIDE_OPTIONS\0CLANG_CONFIG_FILE_SYSTEM_DIR\0CLANG_CONFIG_FILE_USER_DIR\0COMPILER_PATH\0TOOLCHAINS\0"
+    } else {
+        "COMPILER_PATH\0GCC_EXEC_PREFIX\0GCC_COMPARE_DEBUG\0DEPENDENCIES_OUTPUT\0SUNPRO_DEPENDENCIES\0"
+    };
     var ep: i64 = 0;
     while ep < bad_envs.len {
         let ee = sh_find_byte(bad_envs, ep, 0);
@@ -474,26 +510,17 @@ fn bd_seed_runtime_object(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts,
         ep = ee + 1;
     }
     var target: u8[>..] = [];
-    let has_target = env("MACOSX_DEPLOYMENT_TARGET", target);
-    if has_target && !sh_bytes_eq(target[..], "13.3") { return false; }
-    var prefix: u8[>..] = [];
-    prefix.append(dir);
-    prefix.push('/');
-    prefix.append(if has_target { "13.3" } else { "default" });
-    var stamp_path: u8[>..] = [];
-    stamp_path.append(prefix[..]);
-    stamp_path.append(".stamp");
-    var obj_path: u8[>..] = [];
-    obj_path.append(prefix[..]);
-    obj_path.append(".o");
-    var stamp:  u8[>..] = [];
-    var object: u8[>..] = [];
-    if !read_file(stamp_path[..], stamp) || !read_file(obj_path[..], object) || object.len == 0 {
-        return false;
-    }
+    let has_target = apple && env("MACOSX_DEPLOYMENT_TARGET", target);
+    let legacy = apple && sh_bytes_eq(cf[..], "-O2\0") && (!has_target || sh_bytes_eq(target[..], "13.3"));
+    var driver: u8[>..] = [];
+    driver.append(cc); driver.push(0);
+    driver.append(cf[..]);
     var plan_argv: u8[>..] = [];
-    plan_argv.append(cc); plan_argv.push(0);
-    plan_argv.append("-O2\0-###\0-c\0-x\0c\0-\0-o\0-\0-fdebug-compilation-dir=/\0-fcoverage-compilation-dir=/\0");
+    plan_argv.append(driver[..]);
+    // GCC otherwise prints a random temporary assembly pathname in the plan.
+    if !apple { plan_argv.append("-pipe\0"); }
+    plan_argv.append("-###\0-c\0-x\0c\0-\0-o\0-\0");
+    if apple { plan_argv.append("-fdebug-compilation-dir=/\0-fcoverage-compilation-dir=/\0"); }
     if opts.verbose {
         var cmd: u8[>..] = [];
         fs_cmd_line_text(plan_argv[..], cmd);
@@ -504,16 +531,54 @@ fn bd_seed_runtime_object(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts,
     var plan_out: u8[>..] = [];
     let p_code, p_started = fs_run_proc_progress(plan_argv[..], false, plan_out);
     if !p_started || p_code != 0 { return false; }
-    var header: u8[>..] = "k-native-runtime-v1\n";
-    sh_sha256_hex(plan_out[..], header);
+    var plan_hash: u8[>..] = [];
+    sh_sha256_hex(plan_out[..], plan_hash);
+
+    var prefix: u8[>..] = [];
+    prefix.append(dir);
+    prefix.push('/');
+    if legacy {
+        prefix.append(if has_target { "13.3" } else { "default" });
+    } else {
+        prefix.append("profile-");
+        prefix.append(plan_hash[..]);
+    }
+    var stamp_path: u8[>..] = [];
+    stamp_path.append(prefix[..]);
+    stamp_path.append(".stamp");
+    var stamp: u8[>..] = [];
+    if !read_file(stamp_path[..], stamp) { return false; }
+    var header: u8[>..] = [];
+    header.append(if opts.lto { "k-native-runtime-gcc-lto-v1\n" } else { "k-native-runtime-v1\n" });
+    header.append(plan_hash[..]);
     header.push('\n');
+    if opts.lto {
+        if !sh_starts_with(stamp[..], header[..]) || !bd_gcc_cc1_build_id(cc, cf[..], header) { return false; }
+        header.push('\n');
+    }
+    if stamp.len != header.len + 130 || !sh_starts_with(stamp[..], header[..]) { return false; }
+
+    var obj_path: u8[>..] = [];
+    if apple {
+        obj_path.append(prefix[..]);
+    } else {
+        // Different GCC driver names can produce the same object.
+        let digest = stamp[header.len..(header.len + 64)];
+        for byte in digest {
+            if !sh_is_digit(byte) && !(byte >= 'a' && byte <= 'f') { return false; }
+        }
+        obj_path.append(dir); obj_path.append("/object-"); obj_path.append(digest);
+    }
+    obj_path.append(".o");
+    var object: u8[>..] = [];
+    if !read_file(obj_path[..], object) || object.len == 0 { return false; }
     sh_sha256_hex(object[..], header);
     header.push('\n');
-    if !sh_starts_with(stamp[..], header[..]) || stamp.len != header.len + 65 { return false; }
+    if !sh_starts_with(stamp[..], header[..]) { return false; }
 
     var pp_argv: u8[>..] = [];
-    pp_argv.append(cc); pp_argv.push(0);
-    pp_argv.append("-O2\0-E\0-P\0");
+    pp_argv.append(driver[..]);
+    pp_argv.append("-E\0-P\0");
     pp_argv.append(src); pp_argv.push(0);
     if opts.verbose {
         var cmd: u8[>..] = [];
@@ -525,12 +590,6 @@ fn bd_seed_runtime_object(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts,
     var pp_out: u8[>..] = [];
     let i_code, i_started = fs_run_proc_progress(pp_argv[..], false, pp_out);
     if !i_started || i_code != 0 { return false; }
-    header.clear();
-    header.append("k-native-runtime-v1\n");
-    sh_sha256_hex(plan_out[..], header);
-    header.push('\n');
-    sh_sha256_hex(object[..], header);
-    header.push('\n');
     sh_sha256_hex(pp_out[..], header);
     header.push('\n');
     if !sh_bytes_eq(stamp[..], header[..]) { return false; }
@@ -726,12 +785,199 @@ fn bd_pending_publish(exe: const u8[:], staged_path: const u8[:],
 
 // --- Apple ExecutableCache (build_cache.h) ---
 
-fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:],
+// A receipt records the real compiler from its banner. For the default Xcode
+// and Command Line Tools layouts, the current host SDK identifies that bin
+// directory. Other layouts use the normal driver probe.
+fn bd_ec_is_default_apple_bin(sdk: const u8[:], bin: const u8[:]) -> bool {
+    let root = fs_parent_of(sdk);
+    if sh_bytes_eq(root, "/Library/Developer/CommandLineTools/SDKs") {
+        return sh_bytes_eq(bin, "/Library/Developer/CommandLineTools/usr/bin");
+    }
+    let suffix = "/Platforms/MacOSX.platform/Developer/SDKs";
+    if !sh_ends_with(root, suffix) { return false; }
+    var expected: u8[>..] = [];
+    expected.append(root[0..(root.len - suffix.len)]);
+    expected.append("/Toolchains/XcodeDefault.xctoolchain/usr/bin");
+    sh_bytes_eq(bin, expected[..])
+}
+
+fn bd_ec_gcc_source_digest(contents: const u8[:], key: u8[>..]&) -> bool {
+    if contents.len == 0 || sh_contains(contents, "#pragma GCC pch_preprocess") { return false; }
+    sh_sha256_hex(contents, key);
+    true
+}
+
+// Validate header resolution, including files added earlier in the search path.
+fn bd_ec_gcc_preprocess(cc: const u8[:], cfile: const u8[:], flags: const u8[:],
+                        libs: const u8[:], key: u8[>..]&) -> bool {
+    var argv: u8[>..] = [];
+    sh_build_push_arg(argv, cc);
+    argv.append(flags);
+    argv.append(libs);
+    argv.append("-E\0-fpch-preprocess\0-o\0-\0");
+    sh_build_push_arg(argv, cfile);
+    var contents: u8[>..] = [];
+    let code, status = fs_run_proc_capture(argv[..], 30000, 32 * 1024 * 1024, contents);
+    code == 0 && status == 1 && bd_ec_gcc_source_digest(contents[..], key)
+}
+
+fn bd_ec_gcc_search_paths(plan: const u8[:], prefix: const u8[:], tools: bool,
+                          inputs: u8[>..]&) -> bool {
+    let p = sh_find_sub(plan, 0, prefix);
+    if p < 0 { return false; }
+    let end = sh_find_byte(plan, p + prefix.len, '\n');
+    if end < 0 { return false; }
+    var start = p + prefix.len;
+    while start < end {
+        var stop = sh_find_byte(plan[0..end], start, ':');
+        if stop < 0 { stop = end; }
+        let path = plan[start..stop];
+        if path.len == 0 || path[0] != '/' { return false; }
+        // Preserve '..' in paths the toolchain resolves through symlinks.
+        sh_build_push_arg(inputs, path);
+        if tools {
+            let names = "cc1\0as\0collect2\0ld\0ld.bfd\0real-ld\0specs\0liblto_plugin.so\0lto-wrapper\0lto1\0";
+            var n: i64 = 0;
+            while n < names.len {
+                let e = sh_find_byte(names, n, 0);
+                if e < 0 { break; }
+                var file: u8[>..] = [];
+                fs_join_path(path, names[n..e], file);
+                if stat_kind(file[..], true) == 1 { sh_build_push_arg(inputs, file[..]); }
+                n = e + 1;
+            }
+        }
+        start = stop + 1;
+    }
+    true
+}
+
+fn bd_ec_gnu_linker_paths(cc: const u8[:], flags: const u8[:], inputs: u8[>..]&) -> bool {
+    var argv: u8[>..] = [];
+    sh_build_push_arg(argv, cc);
+    argv.append(flags);
+    // collect2 prints the selected command with -v. GNU ld reports its
+    // search script without linking inputs, and accepts the report option
+    // only if it supports dependency reporting.
+    argv.append("-nostdlib\0-Xlinker\0-v\0-Xlinker\0--verbose\0");
+    argv.append("-Xlinker\0--dependency-file=/dev/null\0-o\0/dev/null\0");
+    var log: u8[>..] = [];
+    let code, status = fs_run_proc_capture(argv[..], 5000, 262144, log);
+    if code != 0 || status != 1 ||
+       (!sh_starts_with(log[..], "GNU ld ") && !sh_contains(log[..], "\nGNU ld ")) { return false; }
+    var system_target: u8[>..] = [];
+    if !realpath("/usr/bin/ld", system_target) { return false; }
+    var pos: i64 = 0;
+    var found_linker = false;
+    while pos < log.len {
+        let end = sh_find_byte(log[..], pos, '\n');
+        if end < 0 { break; }
+        let line = log[pos..end];
+        pos = end + 1;
+        if !sh_starts_with(line, "/") || sh_starts_with(line, "/*") { continue; }
+        let stop = sh_find_byte(line, 0, ' ');
+        if stop < 0 { continue; }
+        let actual = line[0..stop];
+        var target: u8[>..] = [];
+        if realpath(actual, target) && sh_bytes_eq(target[..], system_target[..]) {
+            sh_build_push_arg(inputs, actual);
+            found_linker = true;
+            break;
+        }
+    }
+    if !found_linker { return false; }
+    var start = sh_find_sub(log[..], 0, "SEARCH_DIR(\"");
+    if start < 0 { return false; }
+    while start >= 0 {
+        start += 12;
+        let end = sh_find_byte(log[..], start, '"');
+        if end < 0 { return false; }
+        if log[start] == '=' { start++; }
+        if start >= end || log[start] != '/' { return false; }
+        sh_build_push_arg(inputs, log[start..end]);
+        start = sh_find_sub(log[..], end + 1, "SEARCH_DIR(\"");
+    }
+    true
+}
+
+fn bd_ec_linux_key(cc: const u8[:], cfile: const u8[:], exe: const u8[:], flags: const u8[:],
+                   libs: const u8[:], building: bool, output: u8[>..]&, key: u8[>..]&) -> bool {
+    if stat_kind(cfile, true) != 1 ||
+       (!sh_bytes_eq(cc, "/usr/bin/cc") && !sh_bytes_eq(cc, "/usr/bin/gcc")) { return false; }
+    let bad_envs = "CPATH\0C_INCLUDE_PATH\0LIBRARY_PATH\0COMPILER_PATH\0GCC_EXEC_PREFIX\0GCC_COMPARE_DEBUG\0DEPENDENCIES_OUTPUT\0SUNPRO_DEPENDENCIES\0LD_LIBRARY_PATH\0LD_PRELOAD\0LD_AUDIT\0LD_RUN_PATH\0LDEMULATION\0GNUTARGET\0";
+    var pos: i64 = 0;
+    while pos < bad_envs.len {
+        let end = sh_find_byte(bad_envs, pos, 0);
+        if end < 0 { break; }
+        var value: u8[>..] = [];
+        if env(bad_envs[pos..end], value) { return false; }
+        pos = end + 1;
+    }
+    var assembler: u8[>..] = [];
+    var linker: u8[>..] = [];
+    if !fs_find_on_path("as", assembler) || !sh_bytes_eq(assembler[..], "/usr/bin/as") ||
+       !fs_find_on_path("ld", linker) || !sh_bytes_eq(linker[..], "/usr/bin/ld") { return false; }
+    fs_abs_path(exe, output);
+    let kind = stat_kind(output[..], false);
+    if kind != 1 && (kind != 0 || !building) { return false; }
+    var cur: u8[>..] = [];
+    fs_abs_path(".", cur);
+    key.append("linux-gcc-executable-v2\0");
+    sh_build_push_arg(key, cc);
+    sh_build_push_arg(key, output[..]);
+    sh_build_push_arg(key, cur[..]);
+    key.append(flags);
+    key.append(libs);
+    true
+}
+
+fn bd_ec_gcc_plan(cc: const u8[:], flags: const u8[:], libs: const u8[:], plan: u8[>..]&) -> bool {
+    // GCC otherwise puts a randomly named assembly temporary in this plan.
+    var argv: u8[>..] = [];
+    sh_build_push_arg(argv, cc);
+    argv.append(flags);
+    argv.append(libs);
+    argv.append("-pipe\0-###\0-c\0-x\0c\0-\0-o\0-\0");
+    let plan_code, plan_status = fs_run_proc_capture(argv[..], 5000, 262144, plan);
+    plan_code == 0 && plan_status == 1 && sh_contains(plan[..], "\nCOMPILER_PATH=") &&
+        sh_contains(plan[..], "\nLIBRARY_PATH=")
+}
+
+fn bd_ec_linux_open(tc: ShTc, tc_str: const u8[:], cfile: const u8[:], runtime: const u8[:],
+                    exe: const u8[:], flags: const u8[:], libs: const u8[:],
+                    key: u8[>..]&, inputs: u8[>..]&) -> bool {
+    let cc = bd_tc_cc(tc, tc_str);
+    var output: u8[>..] = [];
+    var plan: u8[>..] = [];
+    if !sh_bytes_eq(bd_tc_name(tc, tc_str), "gcc") ||
+       !bd_ec_linux_key(cc, cfile, exe, flags, libs, true, output, key) ||
+       !bd_ec_gcc_plan(cc, flags, libs, plan) { return false; }
+    sh_sha256_hex(plan[..], key);
+
+    sh_build_push_arg(inputs, output[..]);
+    var abs: u8[>..] = [];
+    fs_abs_path(cfile, abs);
+    sh_build_push_arg(inputs, abs[..]);
+    abs.clear();
+    fs_abs_path(runtime, abs);
+    sh_build_push_arg(inputs, abs[..]);
+    sh_build_push_arg(inputs, cc);
+    inputs.append("/usr/bin/as\0/usr/bin/ld\0/etc/ld.so.conf\0/etc/ld.so.cache\0");
+    bd_ec_gcc_search_paths(plan[..], "\nCOMPILER_PATH=", true, inputs) &&
+    bd_ec_gcc_search_paths(plan[..], "\nLIBRARY_PATH=", false, inputs) &&
+    bd_ec_gnu_linker_paths(cc, flags, inputs)
+}
+
+fn bd_ec_open(tc: ShTc, tc_str: const u8[:], cfile: const u8[:],
               runtime:  const u8[:], exe: const u8[:], flags_nul: const u8[:],
-              libs_nul: const u8[:], ext_cache_id: const u8[:],
+              libs_nul: const u8[:], ext_cache_id: const u8[:], cached_banner: bool,
               key_out:  u8[>..]&, sdk_out: u8[>..]&, tc_dir_out: u8[>..]&,
               inputs_nul_out: u8[>..]&) -> bool {
-    if !fs_is_macos() { return false; }
+    if !fs_is_macos() {
+        return fs_host_os_id() == 1 && !cached_banner && ext_cache_id.len == 0 &&
+               bd_ec_linux_open(tc, tc_str, cfile, runtime, exe, flags_nul, libs_nul,
+                                key_out, inputs_nul_out);
+    }
     let cc = bd_tc_cc(tc, tc_str);
     let banner = bd_tc_banner(tc, tc_str);
     if (!sh_bytes_eq(cc, "/usr/bin/cc") && !sh_bytes_eq(cc, "/usr/bin/clang")) ||
@@ -756,6 +1002,7 @@ fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:
     var sdk: u8[>..] = [];
     fs_mac_sdk(sdk);
     if sdk.len == 0 || bin.len == 0 || bin[0] != '/' { return false; }
+    if cached_banner && !bd_ec_is_default_apple_bin(sdk[..], bin) { return false; }
 
     var alias: u8[>..] = [];
     alias.append(fs_dir_of(sdk[..]));
@@ -788,7 +1035,7 @@ fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:
 
     var cwd_abs: u8[>..] = [];
     fs_abs_path(".", cwd_abs);
-    key_out.append("apple-executable-v2");
+    key_out.append("apple-executable-v4");
     key_out.push(0); key_out.append(cc);
     key_out.push(0); key_out.append(banner);
     key_out.push(0); key_out.append(sdk[..]);
@@ -825,6 +1072,7 @@ fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:
     sdk_out.append(sdk[..]);
     tc_dir_out.append(toolchain_dir);
 
+    if runtime.len == 0 { return true; }
     var cfile_abs: u8[>..] = []; fs_abs_path(cfile, cfile_abs);
     var rt_abs:    u8[>..] = []; fs_abs_path(runtime, rt_abs);
     inputs_nul_out.append(output[..]); inputs_nul_out.push(0);
@@ -832,6 +1080,8 @@ fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:
     inputs_nul_out.append(rt_abs[..]); inputs_nul_out.push(0);
     inputs_nul_out.append(cc); inputs_nul_out.push(0);
     inputs_nul_out.append(bin); inputs_nul_out.append("/clang\0");
+    if sh_bytes_eq(cc, "/usr/bin/cc") { inputs_nul_out.append(bin); inputs_nul_out.append("/cc\0"); }
+    inputs_nul_out.append("/usr/bin/xcrun\0");
     inputs_nul_out.append(bin); inputs_nul_out.append("/ld\0");
     inputs_nul_out.append(sdk[..]); inputs_nul_out.push(0);
     inputs_nul_out.append(sdk[..]); inputs_nul_out.append("/SDKSettings.json\0");
@@ -843,17 +1093,34 @@ fn bd_ec_open(tc: ShTc, tc_str: const u8[:], dir: const u8[:], cfile: const u8[:
     true
 }
 
-fn bd_ec_hit(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: const u8[:]) -> bool {
-    var path: u8[>..] = [];
-    path.append(dir); path.append("/exe.inputs");
-    var saved: u8[>..] = [];
-    if !read_file(path[..], saved) { return false; }
-    if saved.len <= key.len + 1 || !sh_starts_with(saved[..], key) || saved[key.len] != 0 {
-        return false;
+fn bd_ec_write(path: const u8[:], saved: u8[>..]&) {
+    var check: u8[>..] = [];
+    sh_sha256_hex(saved[..], check);
+    saved.append(check[..]);
+    let _ = fs_write_file_if_changed(path, saved[..]);
+}
+
+fn bd_ec_read_match(path: const u8[:], key: const u8[:], key_suffix_len: i64,
+                    source_id: const u8[:], refresh_source: bool, saved: u8[>..]&) -> i64 {
+    let key_end = key.len + key_suffix_len;
+    if !read_file(path, saved) || saved.len <= key_end + 66 ||
+       !sh_starts_with(saved[..], key) || saved[key_end] != 0 {
+        return -1;
     }
-    var pos = key.len + 1;
-    while pos < saved.len {
-        let p_end = sh_find_byte(saved[..], pos, 0);
+    let body_end = saved.len - 64;
+    let source_end = sh_find_byte(saved[0..body_end], key_end + 1, 0);
+    if source_end < 0 || source_end + 1 >= body_end { return -1; }
+    if !refresh_source && !sh_bytes_eq(source_id, saved[(key_end + 1)..source_end]) { return -1; }
+    var check: u8[>..] = [];
+    sh_sha256_hex(saved[0..body_end], check);
+    if sh_bytes_eq(check[..], saved[body_end..]) { source_end } else { -1 }
+}
+
+fn bd_ec_inputs_match(saved: const u8[:], source_end: i64, sdk: const u8[:], tc_dir: const u8[:]) -> bool {
+    let body_end = saved.len - 64;
+    var pos = source_end + 1;
+    while pos < body_end {
+        let p_end = sh_find_byte(saved[0..body_end], pos, 0);
         if p_end < 0 || p_end == pos { return false; }
         var p: u8[>..] = [];
         if saved[pos] == 'S' {
@@ -866,12 +1133,31 @@ fn bd_ec_hit(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: const
             p.append(saved[pos..p_end]);
         }
         pos = p_end + 1;
-        let i_end = sh_find_byte(saved[..], pos, 0);
+        let i_end = sh_find_byte(saved[0..body_end], pos, 0);
         if i_end < 0 || i_end == pos { return false; }
         var cur_id: u8[>..] = [];
         bd_path_identity(p[..], true, cur_id);
         if !sh_bytes_eq(cur_id[..], saved[pos..i_end]) { return false; }
         pos = i_end + 1;
+    }
+    true
+}
+
+fn bd_ec_refresh_hit(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: const u8[:],
+                     source_id: const u8[:]) -> bool {
+    var path: u8[>..] = [];
+    fs_join_path(dir, "exe.inputs", path);
+    var saved: u8[>..] = [];
+    let source_end = bd_ec_read_match(path[..], key, 0, source_id, true, saved);
+    if source_end < 0 || !bd_ec_inputs_match(saved[..], source_end, sdk, tc_dir) { return false; }
+    if source_id.len > 0 && !sh_bytes_eq(source_id, saved[(key.len + 1)..source_end]) {
+        // C was just emitted and matched the existing build record. Sources
+        // can change without changing generated C, for example in comments.
+        var revised: u8[>..] = [];
+        revised.append(saved[0..(key.len + 1)]);
+        revised.append(source_id); revised.push(0);
+        revised.append(saved[(source_end + 1)..(saved.len - 64)]);
+        bd_ec_write(path[..], revised);
     }
     true
 }
@@ -890,28 +1176,30 @@ fn bd_ec_remove_reports(dir: const u8[:]) {
 }
 
 fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: const u8[:],
-              base_inputs_nul: const u8[:], output_identity: const u8[:]) {
+              base_inputs_nul: const u8[:], output_identity: const u8[:], source_id: const u8[:],
+              staged_path: const u8[:], gcc_base: const u8[:]) {
     if output_identity.len == 0 { return; }
     var raw_files: u8[>..] = [];
     raw_files.append(base_inputs_nul);
 
-    // Read headers
-    var hpath: u8[>..] = [];
-    hpath.append(dir); hpath.append("/exe.headers");
-    var htext: u8[>..] = [];
-    if !read_file(hpath[..], htext) { return; }
-    var hp_out: u8[>..] = [];
-    if !sh_buildcache_parse_headers(htext[..], hp_out) { return; }
-    var hp: i64 = 0;
-    while hp < hp_out.len {
-        let he = sh_find_byte(hp_out[..], hp, 0);
-        if he < 0 { break; }
-        var abs: u8[>..] = [];
-        fs_abs_path(hp_out[hp..he], abs);
-        if stat_kind(abs[..], true) == 0 { return; }
-        raw_files.append(abs[..]);
-        raw_files.push(0);
-        hp = he + 1;
+    if gcc_base.len == 0 {
+        var hpath: u8[>..] = [];
+        hpath.append(dir); hpath.append("/exe.headers");
+        var htext: u8[>..] = [];
+        if !read_file(hpath[..], htext) { return; }
+        var hp_out: u8[>..] = [];
+        if !sh_buildcache_parse_headers(htext[..], hp_out) { return; }
+        var hp: i64 = 0;
+        while hp < hp_out.len {
+            let he = sh_find_byte(hp_out[..], hp, 0);
+            if he < 0 { break; }
+            var abs: u8[>..] = [];
+            fs_abs_path(hp_out[hp..he], abs);
+            if stat_kind(abs[..], true) == 0 { return; }
+            raw_files.append(abs[..]);
+            raw_files.push(0);
+            hp = he + 1;
+        }
     }
 
     // Read link inputs
@@ -920,7 +1208,10 @@ fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: cons
     var lrecs: u8[>..] = [];
     if !read_file(lpath[..], lrecs) { return; }
     var lp_out: u8[>..] = [];
-    if !sh_buildcache_parse_link_inputs(lrecs[..], lp_out) { return; }
+    let gcc_dir = fs_parent_of(gcc_base);
+    if gcc_base.len > 0 {
+        if !sh_buildcache_parse_gnu_link_inputs(lrecs[..], staged_path, lp_out) { return; }
+    } else if !sh_buildcache_parse_link_inputs(lrecs[..], lp_out) { return; }
     var app_path: u8[>..] = [];
     var app_raw:  u8[>..] = [];
     app_raw.append(dir); app_raw.append("/exe.app.o");
@@ -933,7 +1224,18 @@ fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: cons
         if le > lp {
             let tag = lp_out[lp];
             let p = lp_out[(lp + 1)..le];
-            if tag == 'I' {
+            if gcc_base.len > 0 {
+                if !fs_is_abs_path(p) { return; }
+                // Some GNU ld versions also list temporary LTO partition
+                // objects, which GCC can remove before it returns.
+                if sh_bytes_eq(fs_parent_of(p), gcc_dir) && sh_ends_with(p, ".o") {
+                    lp = le + 1;
+                    continue;
+                }
+                if stat_kind(p, true) != 1 { return; }
+                sh_build_push_arg(raw_files, p);
+                found = true;
+            } else if tag == 'I' {
                 var abs: u8[>..] = [];
                 fs_abs_path(p, abs);
                 if !sh_bytes_eq(abs[..], app_path[..]) {
@@ -969,6 +1271,8 @@ fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: cons
     var saved: u8[>..] = [];
     saved.append(key);
     saved.push(0);
+    saved.append(source_id);
+    saved.push(0);
     var fp: i64 = 0;
     while fp < files.len {
         let fe = sh_find_byte(files[..], fp, 0);
@@ -982,10 +1286,10 @@ fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: cons
             bd_path_identity(path, true, id);
         }
         if id.len == 0 { return; }
-        if sh_starts_with(path, sdk_slash[..]) {
+        if sdk.len > 0 && sh_starts_with(path, sdk_slash[..]) {
             saved.push('S');
             saved.append(path[sdk.len..path.len]);
-        } else if sh_starts_with(path, tc_slash[..]) {
+        } else if tc_dir.len > 0 && sh_starts_with(path, tc_slash[..]) {
             saved.push('T');
             saved.append(path[tc_dir.len..path.len]);
         } else {
@@ -997,7 +1301,112 @@ fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: cons
     }
     var inp_path: u8[>..] = [];
     inp_path.append(dir); inp_path.append("/exe.inputs");
-    let _ = fs_write_file_if_changed(inp_path[..], saved[..]);
+    bd_ec_write(inp_path[..], saved);
+}
+
+fn bd_executable_path(rootfile: const u8[:], opts: ShBuildOpts, exe_opt: const u8[:],
+                       output_sidecar: const u8[:], exe: u8[>..]&) {
+    if exe_opt.len > 0 {
+        exe.append(exe_opt);
+    } else {
+        let stem = if output_sidecar.len > 0 { output_sidecar } else { fs_path_stem(rootfile) };
+        let rdir = fs_dir_of(rootfile);
+        if opts.wasi {
+            exe.append(rdir); exe.append(stem);
+            if !sh_ends_with(stem, ".wasm") { exe.append(".wasm"); }
+        } else if opts.shared {
+            exe.append(rdir);
+            if fs_is_win() {
+                exe.append(stem); exe.append(".dll");
+            } else if fs_is_macos() {
+                exe.append("lib"); exe.append(stem); exe.append(".dylib");
+            } else {
+                exe.append("lib"); exe.append(stem); exe.append(".so");
+            }
+        } else {
+            exe.append(rdir); exe.append(stem);
+            if fs_is_win() && !sh_ends_with(exe[..], ".exe") { exe.append(".exe"); }
+        }
+    }
+    if fs_is_win() && !opts.wasi {
+        let fname = fs_filename_of(exe[..]);
+        if sh_find_byte(fname, 0, '.') < 0 {
+            exe.append(if opts.shared { ".dll" } else { ".exe" });
+        }
+    }
+}
+
+fn bd_ec_announce(exe: const u8[:], msgs_to_stderr: bool) {
+    var msg: u8[>..] = "up to date ";
+    msg.append(exe); msg.push('\n');
+    bd_write_msg(msgs_to_stderr, msg[..]);
+}
+
+fn bd_ec_early_hit(rootfile: const u8[:], builddir: const u8[:], cfile: const u8[:],
+                   tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, exe_opt: const u8[:],
+                   output_sidecar: const u8[:], source_id: const u8[:], msgs_to_stderr: bool,
+                   cached_banner: bool) -> bool {
+    var exe: u8[>..] = [];
+    bd_executable_path(rootfile, opts, exe_opt, output_sidecar, exe);
+    var key: u8[>..] = []; var sdk: u8[>..] = []; var tc_dir: u8[>..] = []; var inputs: u8[>..] = [];
+    var cf: u8[>..] = []; bd_cflags(tc, tc_str, opts, cf);
+    var sl: u8[>..] = []; bd_system_libs(tc, tc_str, opts, sl);
+    let gcc = fs_host_os_id() == 1;
+    let cc = bd_tc_cc(tc, tc_str);
+    if gcc {
+        var output: u8[>..] = [];
+        if !bd_ec_linux_key(cc, cfile, exe[..], cf[..], sl[..], false, output, key) { return false; }
+    } else if !bd_ec_open(tc, tc_str, cfile, "", exe[..], cf[..], sl[..], "", cached_banner, key, sdk, tc_dir, inputs) {
+        return false;
+    }
+    let digest_len: i64 = 64;
+    var path: u8[>..] = [];
+    fs_join_path(builddir, "exe.inputs", path);
+    var saved: u8[>..] = [];
+    let source_end = bd_ec_read_match(path[..], key[..], if gcc { 2 * digest_len } else { 0 },
+                                      source_id, false, saved);
+    if source_end < 0 { return false; }
+    if gcc {
+        // The exact compiler plan verifies the driver and target options.
+        // The preprocessing digest separately verifies the translation unit.
+        var plan: u8[>..] = [];
+        if !bd_ec_gcc_plan(cc, cf[..], sl[..], plan) { return false; }
+        let preproc_start = key.len + digest_len;
+        var plan_digest: u8[>..] = [];
+        sh_sha256_hex(plan[..], plan_digest);
+        if !sh_bytes_eq(plan_digest[..], saved[key.len..preproc_start]) { return false; }
+        var digest: u8[>..] = [];
+        if !bd_ec_gcc_preprocess(cc, cfile, cf[..], sl[..], digest) ||
+           !sh_bytes_eq(digest[..], saved[preproc_start..(preproc_start + digest_len)]) { return false; }
+    }
+    if !bd_ec_inputs_match(saved[..], source_end, sdk[..], tc_dir[..]) { return false; }
+    bd_ec_announce(exe[..], msgs_to_stderr);
+    true
+}
+
+fn bd_ec_cached_toolchain_hit(rootfile: const u8[:], builddir: const u8[:], receipt: const u8[:],
+                             cfile: const u8[:], request: const u8[:], opts: ShBuildOpts,
+                             exe_opt: const u8[:], output_sidecar: const u8[:],
+                             source_id: const u8[:], msgs_to_stderr: bool) -> bool {
+    var cc: u8[>..] = [];
+    if !sh_tc_receipt_driver(request, cc) { return false; }
+    var packed: u8[>..] = [];
+    if fs_is_macos() {
+        var saved: u8[>..] = [];
+        if !read_file(receipt, saved) { return false; }
+        var prefix: u8[>..] = "apple-executable-v4\0";
+        prefix.append(cc[..]); prefix.push(0);
+        if !sh_starts_with(saved[..], prefix[..]) { return false; }
+        let end = sh_find_byte(saved[..], prefix.len, 0);
+        if end < 0 { return false; }
+        sh_tc_describe("clang", "cc", cc[..], "", "", saved[prefix.len..end], packed);
+    } else {
+        sh_tc_describe("gcc", "cc", cc[..], "", "", "", packed);
+    }
+    var tc = ShTc {};
+    bd_tc_unpack(packed[..], tc);
+    return bd_ec_early_hit(rootfile, builddir, cfile, tc, packed[..], opts, exe_opt,
+                           output_sidecar, source_id, msgs_to_stderr, true);
 }
 
 // --- BuildExecutable (build.h:388-556) ---
@@ -1007,6 +1416,7 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
                        msgs_to_stderr: bool, nativersps_nul: const u8[:], output_sidecar: const u8[:],
                        seed_dir:       const u8[:], uses_system_headers: bool,
                        debugmap:       const u8[:], natvis: const u8[:], ext_cache_id: const u8[:],
+                       source_id:     const u8[:],
                        err: u8[>..]&) -> i64 {
     var runtime:  u8[>..] = [];
     var rt_lease: i64     = -1;
@@ -1038,34 +1448,7 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
     defer if rt_lease >= 0 { klang_sh_host_lock_release(rt_lease); }
 
     var exe: u8[>..] = [];
-    if exe_opt.len > 0 {
-        exe.append(exe_opt);
-    } else {
-        let stem = if output_sidecar.len > 0 { output_sidecar } else { fs_path_stem(rootfile) };
-        let rdir = fs_dir_of(rootfile);
-        if opts.wasi {
-            exe.append(rdir); exe.append(stem);
-            if !sh_ends_with(stem, ".wasm") { exe.append(".wasm"); }
-        } else if opts.shared {
-            exe.append(rdir);
-            if fs_is_win() {
-                exe.append(stem); exe.append(".dll");
-            } else if fs_is_macos() {
-                exe.append("lib"); exe.append(stem); exe.append(".dylib");
-            } else {
-                exe.append("lib"); exe.append(stem); exe.append(".so");
-            }
-        } else {
-            exe.append(rdir); exe.append(stem);
-            if fs_is_win() && !sh_ends_with(exe[..], ".exe") { exe.append(".exe"); }
-        }
-    }
-    if fs_is_win() && !opts.wasi {
-        let fname = fs_filename_of(exe[..]);
-        if sh_find_byte(fname, 0, '.') < 0 {
-            exe.append(if opts.shared { ".dll" } else { ".exe" });
-        }
-    }
+    bd_executable_path(rootfile, opts, exe_opt, output_sidecar, exe);
     if !opts.dryrun {
         let exep = fs_parent_of(exe[..]);
         if exep.len > 0 { let _ = fs_make_dirs(exep); }
@@ -1081,18 +1464,18 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
     var ec_sdk:    u8[>..] = [];
     var ec_tc_dir: u8[>..] = [];
     var ec_inputs: u8[>..] = [];
-    if fs_is_macos() && uses_system_headers && nativersps_nul.len == 0 && runtime.len > 0 &&
+    var ec_cflags: u8[>..] = [];
+    var ec_libs:   u8[>..] = [];
+    let ec_linux = fs_host_os_id() == 1 && source_id.len > 0;
+    if (fs_is_macos() || ec_linux) && uses_system_headers && nativersps_nul.len == 0 && runtime.len > 0 &&
        !opts.shared && !opts.debug && !opts.dryrun && !opts.coverage {
-        var cf: u8[>..] = []; bd_cflags(tc, tc_str, opts, cf);
-        var sl: u8[>..] = []; bd_system_libs(tc, tc_str, opts, sl);
-        ec_active = bd_ec_open(tc, tc_str, builddir, cfile, runtime[..], exe[..],
-                               cf[..], sl[..], ext_cache_id, ec_key, ec_sdk, ec_tc_dir, ec_inputs);
+        bd_cflags(tc, tc_str, opts, ec_cflags);
+        bd_system_libs(tc, tc_str, opts, ec_libs);
+        ec_active = bd_ec_open(tc, tc_str, cfile, runtime[..], exe[..],
+                               ec_cflags[..], ec_libs[..], ext_cache_id, false, ec_key, ec_sdk, ec_tc_dir, ec_inputs);
         if ec_active {
-            if bd_ec_hit(builddir, ec_key[..], ec_sdk[..], ec_tc_dir[..]) {
-                var msg: u8[>..] = "up to date ";
-                msg.append(exe[..]);
-                msg.push('\n');
-                bd_write_msg(msgs_to_stderr, msg[..]);
+            if !ec_linux && bd_ec_refresh_hit(builddir, ec_key[..], ec_sdk[..], ec_tc_dir[..], source_id) {
+                bd_ec_announce(exe[..], msgs_to_stderr);
                 return 0;
             }
             let rnames = "exe.inputs\0exe.headers\0exe.link-inputs\0exe.app.o\0";
@@ -1109,7 +1492,7 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
                 rp = re + 1;
             }
         }
-        if ec_active {
+        if ec_active && !ec_linux {
             extra_nul.append("-Xlinker\0-dependency_info\0-Xlinker\0");
             extra_nul.append(builddir); extra_nul.append("/exe.link-inputs\0");
             extra_nul.append("-MD\0-MF\0");
@@ -1162,6 +1545,23 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
     }
     var cc_log: u8[>..] = [];
     cc_log.append(builddir); cc_log.append("/cc.log");
+    var gcc_tmp: u8[>..] = [];
+    var gcc_base: u8[>..] = [];
+    defer if gcc_tmp.len > 0 { fs_remove_all(gcc_tmp[..]); }
+    if ec_active && ec_linux {
+        var dir: u8[>..] = [];
+        fs_abs_path(builddir, dir);
+        ec_active = fs_make_temp_dir_in(dir[..], ".k-gcc-", gcc_tmp);
+        if ec_active {
+            // Collect the exact preprocessed translation unit and object
+            // used in this link, with all GCC intermediates kept private.
+            fs_join_path(gcc_tmp[..], fs_path_stem(cfile), gcc_base);
+            extra_nul.append("-save-temps=obj\0-dumpbase\0\0-dumpdir\0");
+            extra_nul.append(gcc_tmp[..]); extra_nul.append("/\0");
+            extra_nul.append("-Xlinker\0--dependency-file=");
+            extra_nul.append(builddir); extra_nul.append("/exe.link-inputs\0");
+        }
+    }
     let linked = bd_link(tc, tc_str, opts, msgs_to_stderr, cfile, objects_nul[..], nativersps_nul,
                          destination[..], builddir, cc_log[..], extra_nul[..], natvis_path[..]);
     if !linked {
@@ -1187,7 +1587,22 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
         var pub_id: u8[>..] = [];
         if !bd_pending_publish(exe[..], staged_path[..], pub_id, err) { return -1; }
         if ec_active {
-            bd_ec_save(builddir, ec_key[..], ec_sdk[..], ec_tc_dir[..], ec_inputs[..], pub_id[..]);
+            var eligible = true;
+            if ec_linux {
+                // A build that emitted C diagnostics must repeat them.
+                var log: u8[>..] = [];
+                var preprocessed: u8[>..] = [];
+                var contents: u8[>..] = [];
+                preprocessed.append(gcc_base[..]);
+                preprocessed.append(".i");
+                eligible = read_file(cc_log[..], log) && log.len == 0 &&
+                           read_file(preprocessed[..], contents) &&
+                           bd_ec_gcc_source_digest(contents[..], ec_key);
+            }
+            if eligible {
+                bd_ec_save(builddir, ec_key[..], ec_sdk[..], ec_tc_dir[..], ec_inputs[..], pub_id[..], source_id,
+                           destination[..], gcc_base[..]);
+            }
             bd_ec_remove_reports(builddir);
         }
     }

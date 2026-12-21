@@ -20,6 +20,11 @@
 
 typedef struct {
     uint8_t *top;
+#ifdef __wasi__
+    /* Bounds maintained by the K runtime. */
+    uint8_t *base;
+    size_t usable;
+#endif
 } k_stack;
 
 #pragma pack(push, 1)

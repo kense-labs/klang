@@ -1045,20 +1045,29 @@ recursive fn tl_entry(nid: u32, after: u32) -> u32 {
                 }
             }
             let cnt = g_tl_tmp_nodes.len - base;
-            return tl_operands_entry(base, cnt, after, NO_ID);
+            let op_pt = tl_operands_entry(base, cnt, after, NO_ID);
+            if has_recv && (g_ast_nodes[n.a as i64].flags & NF_FLAG0) != 0 {
+                var nh_oc = tl_list_add(NO_ID, after);
+                nh_oc = tl_list_add(nh_oc, op_pt);
+                return tl_add_step(nh_oc, NO_ID, NO_ID);
+            }
+            return op_pt;
         }
         var pt = after;
         if (g_tc_nflags[nid as i64] & TCNF_HAS_CINFO) != 0 {
             let ci = g_tc_calls[g_tc_naux[nid as i64] as i64];
             if ci.fv_body != NO_ID {
-                pt = tl_entry(ci.fv_body, pt);
+                var fv_pt = tl_entry(ci.fv_body, pt);
                 var pwr = NO_ID;
                 var pk: u32 = 0;
                 while pk < ci.fv_params_len {
                     pwr = tl_read_var(pwr, g_tc_var_ids[(ci.fv_params_off + pk) as i64]);
                     pk += 1;
                 }
-                pt = tl_transfer(pt, NO_ID, pwr);
+                fv_pt = tl_transfer(fv_pt, NO_ID, pwr);
+                var nh_fv = tl_list_add(NO_ID, pt);
+                nh_fv = tl_list_add(nh_fv, fv_pt);
+                pt = tl_add_step(nh_fv, NO_ID, NO_ID);
             }
         }
         // Callee captured outer reads
@@ -1079,7 +1088,14 @@ recursive fn tl_entry(nid: u32, after: u32) -> u32 {
             pt = tl_entry(g_ast_node_ids[cd.args_off + aj], pt);
             aj -= 1;
         }
-        if has_recv { pt = tl_entry(g_ast_nodes[n.a as i64].a, pt); }
+        if has_recv {
+            if (g_ast_nodes[n.a as i64].flags & NF_FLAG0) != 0 {
+                var nh_opt = tl_list_add(NO_ID, after);
+                nh_opt = tl_list_add(nh_opt, pt);
+                pt = tl_add_step(nh_opt, NO_ID, NO_ID);
+            }
+            pt = tl_entry(g_ast_nodes[n.a as i64].a, pt);
+        }
         else if n.a != NO_ID && (g_ast_nodes[n.a as i64].kind != NK_IDENT || g_tc_nsym[n.a as i64] != NO_ID) {
             pt = tl_entry(n.a, pt);
         }
@@ -1253,7 +1269,7 @@ recursive fn tl_entry(nid: u32, after: u32) -> u32 {
         }
         return after;
     }
-    if k == NK_BINARY && (n.op == TK_ANDAND || n.op == TK_OROR) {
+    if k == NK_BINARY && (n.op == TK_ANDAND || n.op == TK_OROR || n.op == TK_QQUESTION) {
         let rhs = tl_entry(n.b, after);
         var nh = tl_list_add(NO_ID, after);
         nh = tl_list_add(nh, rhs);

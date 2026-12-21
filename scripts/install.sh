@@ -2,7 +2,7 @@
 # Cross-platform installer for the K programming language (klang).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | sh
-#   sh install.sh [--version <tag>] [--profile <default|core|cloud>] [--dir <path>] [--no-modify-path]
+#   sh install.sh [--version <tag>] [--profile <default|core>] [--dir <path>] [--no-modify-path]
 set -eu
 
 REPO="kense-labs/klang"
@@ -30,10 +30,8 @@ Options:
                             Defaults to the latest stable release, falling back to
                             the newest pre-release if no stable release exists yet.
   -p, --profile <name>      Select archive profile:
-                              default  macOS arm64/x64 & Linux x64 (bundled packages),
-                                       or Linux arm64 (cloud archive)
+                              default  macOS and Linux arm64/x64 (bundled packages)
                               core     macOS arm64 core compiler/runtime (reproducible)
-                              cloud    Linux x64/arm64 with Cordis inference gateway
   -d, --dir <path>          Installation directory (default: ~/.klang/current)
       --prerelease          Resolve the newest non-draft release (including pre-releases)
       --no-modify-path      Do not modify shell profile files
@@ -260,17 +258,12 @@ select_asset() {
         macos-arm64:core)    ASSET="klang-${VERSION}-macos-arm64-core.tar.gz" ;;
         macos-x64:default)   ASSET="klang-${VERSION}-macos-x64.tar.gz" ;;
         linux-x64:default)   ASSET="klang-${VERSION}-linux-x64.tar.gz" ;;
-        linux-x64:cloud)     ASSET="klang-${VERSION}-linux-x64-cloud.tar.gz" ;;
-        linux-arm64:default)
-            say "Note: linux-arm64 publishes the cloud archive; installing linux-arm64-cloud."
-            ASSET="klang-${VERSION}-linux-arm64-cloud.tar.gz"
-            ;;
-        linux-arm64:cloud)   ASSET="klang-${VERSION}-linux-arm64-cloud.tar.gz" ;;
-        macos-arm64:cloud|macos-x64:core|macos-x64:cloud|linux-x64:core|linux-arm64:core)
+        linux-arm64:default) ASSET="klang-${VERSION}-linux-arm64.tar.gz" ;;
+        macos-x64:core|linux-x64:core|linux-arm64:core)
             err "profile '$PROFILE' is not published for $PLATFORM"
             ;;
         *)
-            err "invalid profile '$PROFILE' (expected default, core, or cloud)"
+            err "invalid profile '$PROFILE' (expected default or core)"
             ;;
     esac
 }

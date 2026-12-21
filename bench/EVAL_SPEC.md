@@ -53,7 +53,7 @@ BCE 实测（`bench/results.md` "Bounds-check elimination, measured"）：`blur`
 | `cargo` | `/opt/homebrew/opt/rustup/bin/cargo` | `paired.py` 用 `rustc.with_name("cargo")` 取同 toolchain 的 cargo |
 | `clang` | `/usr/bin/clang` = Apple clang 21.0.0（clang-2100.4.1.1），target `arm64-apple-darwin27.2.0` | `tc.find_ccs()` 只发现 `clang`（`/usr/bin/gcc` 是 clang shim，不算真实 gcc） |
 | `cmake` / `ninja` | 4.5.1 / 已安装 | Release 构建用 |
-| Python | 系统 3.9.6：`paired.py`、`inference_gateway.py`、`paired_inputs.py` 因 `hashlib.file_digest` **不可用**；`/opt/homebrew/bin/python3.12` 3.12.16 可用（也是 `K_TEST_PYTHON`） | 一律用 `python3.12` |
+| Python | 系统 3.9.6：`paired.py`、`paired_inputs.py` 因 `hashlib.file_digest` **不可用**；`/opt/homebrew/bin/python3.12` 3.12.16 可用（也是 `K_TEST_PYTHON`） | 一律用 `python3.12` |
 | `hyperfine` | **缺失** | 可 `brew install hyperfine`；现有脚本自带交错计时，不依赖它 |
 | `mimalloc` / `jemalloc` | **缺失**（无 brew 包、无 dylib） | 分配器交叉实验暂不可做；见 §6 |
 | `xctrace` | `/usr/bin/xctrace`（Xcode） | 可做 Time Profile / Allocations；`perf`、`cargo-flamegraph`、`llvm-mca` 缺失 |

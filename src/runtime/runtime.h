@@ -57,6 +57,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+
+/* Optional storage owned by a native task for its type-erased adapter. */
+#define K_FOREIGN_TASK_BOX_COOKIE UINT64_C(0x4b5441534b424f58)
 #endif
 
 #if defined(__wasi__) && !defined(K_TARGET_WASI)
@@ -85,7 +88,7 @@ static int k_rt_fi(const char *tag) {
    TinyCC already permit these accesses on the supported targets. The
    aliases keep the underlying C types and their calling conventions. */
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-#define K_ALIGN1 __attribute__((aligned(1)))
+#define K_ALIGN1 __attribute__((aligned(1), may_alias))
 #else
 #define K_ALIGN1
 #endif
@@ -318,7 +321,6 @@ K_API K_NORETURN void k_runtime_exit(int64_t code);
 K_API K_NORETURN void k_stack_overflow(const void *at);
 #ifdef __wasi__
 static void k_stack_check(const void *at, uint64_t n);
-static void k_stack_check_array(const void *at, uint64_t count, uint64_t width, uint64_t prefix);
 #else
 #define k_stack_check(at, n) ((void)0)
 #endif
@@ -560,10 +562,7 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
             K_MEMCPY(d, &a, 4);
             K_MEMCPY(d + n - 4, &b, 4);
         } else if (n) {
-            uint8_t a = s[0], b = s[n >> 1], c = s[n - 1];
-            d[0] = a;
-            d[n >> 1] = b;
-            d[n - 1] = c;
+            memmove(d, s, n);
         }
         return;
     }
@@ -1014,7 +1013,27 @@ static uint64_t k_f2uchk(double d, int f32, const char *file, int line) {
 
 typedef struct {
     uint8_t *top;
+#ifdef __wasi__
+    uint8_t *base;
+    size_t usable;
+#endif
 } k_stack;
+
+#ifdef __wasi__
+/* Growth emitted with a stack descriptor can check that region directly.
+   The top can be a cached pointer ahead of the descriptor's published top. */
+static K_INLINE void k_stack_check_owned(const k_stack *stack, const void *at, uint64_t n) {
+    if (!n) return;
+    uintptr_t offset = (uintptr_t)at - (uintptr_t)stack->base;
+    if (offset > stack->usable || n > stack->usable - offset) k_stack_overflow(at);
+}
+
+static K_INLINE void k_stack_check_array_owned(const k_stack *stack, const void *at,
+                                               uint64_t count, uint64_t width, uint64_t prefix) {
+    if (width && count > (UINT64_MAX - prefix) / width) k_stack_overflow(at);
+    k_stack_check_owned(stack, at, prefix + count * width);
+}
+#endif
 
 /* The program defines what klang.h gives C compiled on its own (k_stack
    here, k_rhdr, k_rref and k_bld_append after the generated types), so
@@ -1034,6 +1053,9 @@ K_API uint8_t *k_reserve_region(k_stack *stack);
    scope exits. The slot is zeroed at task construction. */
 K_API void k_task_stack_open(k_stack **slot);
 K_API void k_task_stack_close(k_stack **slot);
+/* Copy a fully constructed result. The driver releases it with the same slot
+   cleanup used for task data stacks. */
+K_API uint8_t *k_task_copy_result(k_stack **slot, const uint8_t *source, int64_t bytes);
 /* Heap-resident task resources also unwind when a worker aborts. */
 typedef struct k_task_cleanup {
     struct k_task_cleanup *next, **link;
@@ -1091,6 +1113,11 @@ K_API int64_t k_hardware_threads(void);
 
 #if K_NEED_TASK_WAIT
 K_API void *k_task_event_open(void);
+K_API void *k_task_event_open_hosted(void);
+K_API void *k_task_event_reuse_hosted(void);
+#if defined(__APPLE__) && !defined(__TINYC__)
+#define K_TASK_DISPATCH_EVENT 1
+#endif
 K_API void k_task_event_close(void *event);
 K_API void k_task_event_signal(void *event, uint32_t flags);
 K_API uint32_t k_task_event_take(void *event, int block);
@@ -1284,17 +1311,6 @@ static K_NOINLINE int64_t k_uleb_write_slow(uint8_t *p, uint64_t v) {
     return (int64_t)(q - p);
 }
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
-static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
-    if (K_LIKELY(v < 0x4000)) {
-        uint64_t two = (v >= 0x80);
-        p[0] = (uint8_t)(v | (two << 7));
-        p[1] = (uint8_t)(v >> 7);
-        return 1 + (int64_t)two;
-    }
-    return k_uleb_write_slow(p, v);
-}
-#else
 static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     if (K_LIKELY(v < 128)) {
         p[0] = (uint8_t)v;
@@ -1307,7 +1323,6 @@ static inline int64_t k_uleb_write(uint8_t *p, uint64_t v) {
     }
     return k_uleb_write_slow(p, v);
 }
-#endif
 
 static inline int64_t k_zig_read_safe(const uint8_t *p, uint8_t b0) {
     uint64_t u;
@@ -1324,7 +1339,7 @@ static inline int64_t k_zig_read_safe(const uint8_t *p, uint8_t b0) {
     return (int64_t)((u >> 1) ^ (0u - (u & 1)));
 }
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(K_DEBUG)
+#if !defined(__SANITIZE_ADDRESS__) && !K_DEBUG
 static inline int64_t k_zig_read(const uint8_t *p) {
     uint64_t u;
     uint8_t b0 = p[0];
@@ -1376,6 +1391,18 @@ static int64_t k_uleb_check(const uint8_t *p, const uint8_t *end, uint64_t *out)
     }
     *out = v;
     return (int64_t)(q - p);
+}
+
+/* A complete image of at most 128 bytes has a one-byte canonical length
+   prefix. For longer images the caller validates the decoded payload size. */
+static inline int64_t k_uleb_check_image_prefix(const uint8_t *p, int64_t len, uint64_t *out) {
+    if (len <= 0) return 0;
+    if (len <= 128) {
+        if (p[0] != (uint8_t)(len - 1)) return 0;
+        *out = (uint64_t)(len - 1);
+        return 1;
+    }
+    return k_uleb_check(p, p + len, out);
 }
 
 /* The same for a signed (zigzag) varint: a value field or a self-relative

@@ -34,6 +34,18 @@ caches its stack top. `--stack-reserve` changes the initial reservation
 from 8 MiB per region. Allocation failure may reduce a region's capacity.
 When growth reaches that capacity, K reports a data-stack overflow.
 
+For a short `print` made of scalar values and byte string literals, the
+compiler can bound the rendered length before execution. It uses a small C
+local buffer, evaluates the arguments in order and writes the completed line
+once. Runtime-sized, custom formatted and suspending arguments use the
+data-stack rendering path.
+
+The WASI stack descriptor stores the base and usable size of its own region.
+Generated pushes and appends check the current top against that descriptor,
+including when a loop keeps the top in a local variable. Each descriptor
+retains the size granted at allocation, so reducing a later reservation
+leaves the bounds of earlier regions valid.
+
 Pure K code and cooperative tasks use the same source language and
 checker. WASI provides arguments, standard streams, clocks, and access to
 directories preopened by the runtime. Plain C sources declared by package

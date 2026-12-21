@@ -650,7 +650,7 @@ fn stage_03_office<V: 'static>(
             "协程 Async",
             "统筹做饭的超级大厨",
             "烧水等待网络时立刻转身切菜，仅记几 KB 进度便签，单机轻松挂起上万并发请求。",
-            "最适合：高并发网络与 AI 推理网关",
+            "适用场景：高并发网络与文件 I/O",
         ),
         (
             "K 零锁线程",
@@ -1719,7 +1719,7 @@ fn stage_14_ai_infra<V: 'static>(
             .gap(px(6.))
             .child(metric_row("挂起机制", "跨 await 存活的变量自动打包进显式任务帧", p))
             .child(metric_row("安全保障", "任务帧照样接受编译期引用「根」检查，绝不悬垂", p))
-            .child(metric_row("调度器解耦", "裸机内核 / 云端 AI 事件循环自由插拔", p))
+            .child(metric_row("任务清理", "正常完成和取消都释放任务资源", p))
             .into_any_element(),
         1 => div()
             .w_full()
@@ -1774,7 +1774,7 @@ fn stage_14_ai_infra<V: 'static>(
                         )),
                 )
                 .child(div().text_size(px(12.5)).text_color(p.text).child(if on {
-                    "通过极薄 SPI 挂载 CPython / QuickJS / ONNX，支持锁文件校验、平滑切流热替换与 WASI 插件隔离。"
+                    "用版本化 C ABI 装配诊断、有界 TCP 与队列策略。替换时，活跃的读取器保留原有代际。"
                 } else {
                     "默认二进制不含任何一字节 Cordis 代码或符号，保持 K 语言核心绝对纯粹轻量。"
                 }))

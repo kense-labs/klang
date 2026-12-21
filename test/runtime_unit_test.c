@@ -258,7 +258,651 @@ static void test_impl_tasks_threads(void) {
     chk(k_thread_wait(t2, &msg2, &len2, "t.k", 2) == 1, "wait t2");
 }
 
+typedef struct {
+    uint32_t flags;
+    unsigned polls, arms, cancels, finishes;
+    k_task_state terminal;
+} local_join_case;
+
+static k_task_poll local_join_poll(void *frame) {
+    local_join_case *state = (local_join_case *)frame;
+    return ++state->polls == 1 ? K_TASK_POLL_PENDING : K_TASK_POLL_READY;
+}
+
+static bool local_join_arm(void *frame, const k_task_waker *waker) {
+    local_join_case *state = (local_join_case *)frame;
+    if (waker->signal) {
+        ++state->arms;
+        waker->signal(waker->context, state->flags);
+    }
+    return true;
+}
+
+static void local_join_cancel(void *frame) {
+    ++((local_join_case *)frame)->cancels;
+}
+
+static void local_join_finish(void *frame, k_task_state terminal, bool started) {
+    local_join_case *state = (local_join_case *)frame;
+    chk(started, "the joined task has started");
+    state->terminal = terminal;
+    ++state->finishes;
+}
+
+static void test_local_join_wakes(void) {
+    const k_task_ops ops = { local_join_poll, local_join_cancel, k_task_drain_local,
+                             local_join_finish, local_join_arm };
+    local_join_case ready = { .flags = K_TASK_WAKE_READY };
+    chk(k_task_join_local(&ready, &ops) && ready.polls == 2 && ready.arms == 1 &&
+        ready.finishes == 1 && ready.terminal == K_TASK_SUCCEEDED,
+        "local join consumes a ready signal latched during arm");
+    local_join_case cancelled = { .flags = K_TASK_WAKE_READY | K_TASK_WAKE_CANCEL };
+    chk(!k_task_join_local(&cancelled, &ops) && cancelled.polls == 1 && cancelled.arms == 1 &&
+        cancelled.cancels == 1 && cancelled.finishes == 1 && cancelled.terminal == K_TASK_CANCELLED,
+        "local join drains a latched cancellation before polling again");
+}
+
 /* ---- 4. runtime_os.h: channels, async tasks, proc_spawn_ex, net, dlpack, tty, fifo ---- */
+static void test_chan_deferred_send(void) {
+    uint64_t id = k_os_chan_open(3, 64);
+    chk(id != 0, "open channel for deferred send");
+    uint64_t token = k_os_chan_send_open(id, sl_of("cancelled"));
+    chk(token != 0, "create cancellable send");
+    k_os_foreign_task *send = (k_os_foreign_task *)(uintptr_t)token;
+    uint8_t result = 9;
+    send->request_cancel(send->frame);
+    chk(send->poll(send->frame, &result) == K_TASK_POLL_ERROR && k_os_chan_len(id) == 0,
+        "cancellation before first poll leaves the buffer empty");
+    k_os_chan_send_discard(token);
+
+    token = k_os_chan_send_open(id, sl_of("stale"));
+    chk(token != 0, "create send before releasing its channel");
+    k_os_chan_release(id);
+    uint64_t fresh = k_os_chan_open(3, 64);
+    chk(fresh != 0 && fresh != id, "open replacement channel");
+    send = (k_os_foreign_task *)(uintptr_t)token;
+    chk(send->poll(send->frame, &result) == K_TASK_POLL_READY && result == 0 &&
+        k_os_chan_len(fresh) == 0, "deferred send observes release");
+    send->finish(send->frame, K_TASK_SUCCEEDED, true);
+    k_os_chan_release(fresh);
+}
+
+#if K_CACHE_TASK_EVENT
+typedef struct {
+    k_task_poll poll;
+    unsigned probes, armed;
+} hosted_arm_case;
+
+static bool count_hosted_arms(void *frame, const k_task_waker *waker) {
+    hosted_arm_case *state = (hosted_arm_case *)frame;
+    if (waker->signal) state->armed++;
+    else state->probes++;
+    return true;
+}
+
+static void test_task_event_reuse(void *(*open)(void)) {
+    char *args[] = { (char *)"task-event-reuse", NULL };
+    k_rt_start(1, args, 64u << 20, 65536, 512u << 20, 1, 0);
+    void *first = open();
+    chk(first != NULL, "open a hosted task event");
+    k_task_event_signal(first, K_TASK_WAKE_READY | K_TASK_WAKE_CANCEL);
+    k_task_event_close(first);
+    chk(k_task_idle_event == first, "a managed thread retains one idle event");
+
+    if (open == k_task_event_open_hosted) {
+        hosted_arm_case state = { .poll = K_TASK_POLL_PENDING };
+        k_task_ops ops = { .poll = err_task_poll, .drain = k_task_drain_local, .arm = count_hosted_arms };
+        k_task task = {0};
+        k_task_scope scope = {0};
+        chk(k_task_scope_init(&scope, 1) && k_task_init(&task, &state, &ops) &&
+            k_task_scope_submit(&scope, &task), "start hosted scope with a cached event");
+        k_task_scope_hosted(&scope);
+        chk(k_task_scope_step(&scope) == K_TASK_STEP_PENDING && task.parked &&
+            scope.event == first && state.probes == 0 && state.armed == 1,
+            "cached hosted event arms directly without a readiness probe");
+        state.poll = K_TASK_POLL_READY;
+        k_task_event_signal(first, K_TASK_WAKE_READY);
+        chk(k_task_scope_wait_step(&scope) == K_TASK_STEP_FINISHED &&
+            k_task_scope_release(&scope), "drive and release the rearmed scope");
+    } else {
+        chk(k_task_event_reuse_hosted() == NULL && k_task_idle_event == first,
+            "hosted reuse leaves a generic cached event available");
+    }
+
+    void *reused = open();
+    chk(reused == first && k_task_idle_event == NULL, "reopen the idle event");
+    chk(k_task_event_take(reused, 0) == 0, "reuse clears unread ready and cancellation flags");
+    void *nested = open();
+    chk(nested && nested != reused, "nested hosted waits have separate active events");
+    k_task_event_signal(nested, K_TASK_WAKE_READY);
+    chk(k_task_event_take(reused, 0) == 0 && k_task_event_take(nested, 0) == K_TASK_WAKE_READY,
+        "active events take only their own signals");
+    k_task_event_close(reused);
+    k_task_event_close(nested);
+    chk(k_task_idle_event == reused, "closing a second event keeps only the first idle event");
+    k_rt_stop();
+    chk(k_task_idle_event == NULL, "runtime shutdown releases the cached event");
+}
+#endif
+
+#if K_TASK_DISPATCH_EVENT
+enum { TASK_EVENT_RACE_ROUNDS = 256 };
+
+typedef struct {
+    k_task_event *event;
+    dispatch_semaphore_t start;
+    dispatch_semaphore_t done;
+} task_event_race;
+
+static void *post_hosted_event(void *opaque) {
+    task_event_race *race = (task_event_race *)opaque;
+    for (unsigned i = 0; i < TASK_EVENT_RACE_ROUNDS; ++i) {
+        dispatch_semaphore_wait(race->start, DISPATCH_TIME_FOREVER);
+        if (i % 4) k_os_sleep_ms(i % 4);
+        k_task_event_signal(race->event, 0);
+        k_task_event_signal(race->event, K_TASK_WAKE_READY);
+        k_task_event_signal(race->event, K_TASK_WAKE_CANCEL | UINT32_C(0x80000000));
+        dispatch_semaphore_signal(race->done);
+    }
+    return NULL;
+}
+
+static void test_hosted_event_deadline(void) {
+    task_event_race race = { k_task_event_open_hosted(), dispatch_semaphore_create(0),
+                            dispatch_semaphore_create(0) };
+    chk(race.event && race.event->semaphore && race.start && race.done, "open deadline race events");
+    pthread_t poster;
+    chk(pthread_create(&poster, NULL, post_hosted_event, &race) == 0, "start deadline race signaler");
+    for (unsigned i = 0; i < TASK_EVENT_RACE_ROUNDS; ++i) {
+        dispatch_semaphore_signal(race.start);
+        uint32_t observed = k_task_event_take_for(race.event, 1);
+        dispatch_semaphore_wait(race.done, DISPATCH_TIME_FOREVER);
+        uint32_t pending = k_task_event_take(race.event, 0);
+        chk((observed & pending) == 0, "take each raced signal once");
+        chk((observed | pending) == (K_TASK_WAKE_READY | K_TASK_WAKE_CANCEL | UINT32_C(0x80000000)),
+            "preserve flags across a timed wait");
+        chk(dispatch_semaphore_wait(race.event->semaphore, DISPATCH_TIME_NOW) != 0,
+            "a raced timeout leaves no semaphore post for the next wait");
+    }
+    chk(pthread_join(poster, NULL) == 0, "join deadline race signaler");
+    k_task_event_close(race.event);
+    dispatch_release(race.start);
+    dispatch_release(race.done);
+}
+#endif
+
+#if K_CHAN_CACHE_WAITERS
+static void test_chan_waiter_reuse(void) {
+    char *args[] = { (char *)"channel-reuse", NULL };
+    k_rt_start(1, args, 64u << 20, 65536, 512u << 20, 1, 0);
+    uint64_t id = k_os_chan_open(1, 64);
+    chk(id != 0, "open channel for waiter reuse");
+
+    uint64_t token = k_os_chan_send_open(id, sl_of("cancelled heap payload"));
+    chk(token != 0, "create send with owned bytes");
+    k_os_foreign_task *send = (k_os_foreign_task *)(uintptr_t)token;
+    send->request_cancel(send->frame);
+    k_os_chan_send_discard(token);
+
+    uint64_t read_token = k_os_chan_wait_open(id, 2);
+    chk(read_token == token && k_chan_idle_waiter == NULL, "readiness task reuses cancelled sender");
+    k_os_foreign_task *reader = (k_os_foreign_task *)(uintptr_t)read_token;
+    int32_t ready = -1;
+    uint32_t flags = 0;
+    k_os_task_waker waker = { &flags, rec_wake };
+    chk(reader->poll(reader->frame, &ready) == K_TASK_POLL_PENDING && reader->arm(reader->frame, &waker),
+        "reused record parks on empty queue");
+    uint64_t second_token = k_os_chan_wait_open(id, 2);
+    chk(second_token && second_token != read_token, "active waiters have separate records");
+    k_os_foreign_task *second = (k_os_foreign_task *)(uintptr_t)second_token;
+    uint32_t second_flags = 0;
+    k_os_task_waker second_waker = { &second_flags, rec_wake };
+    chk(second->poll(second->frame, &ready) == K_TASK_POLL_PENDING &&
+        second->arm(second->frame, &second_waker), "second reader parks behind first reader");
+    chk(k_os_chan_try_send(id, sl_of("wake")) == 1 && flags == K_OS_WAKE_READY &&
+        reader->poll(reader->frame, &ready) == K_TASK_POLL_READY && ready == 1,
+        "reused record wakes with its current callback");
+    reader->finish(reader->frame, K_TASK_SUCCEEDED, true);
+
+    uint64_t unstarted = k_os_chan_wait_open(id, 2);
+    chk(unstarted == read_token, "unstarted reader reuses previously notified record");
+    k_os_chan_wait_discard(unstarted);
+    chk(second_flags == 0, "discard does not forward a notification from the old reader");
+
+    TestBuf buf;
+    chk(k_os_chan_try_recv(id, tb_reset(&buf)) == 1, "drain wake payload");
+    uint64_t send_token = k_os_chan_send_open(id, sl_of("next"));
+    chk(send_token == token && k_foreign_task_erasure_storage(k_foreign_task_get(send_token)),
+        "readiness allocation also has space for an erased sender");
+    send = (k_os_foreign_task *)(uintptr_t)send_token;
+    uint8_t sent = 0;
+    chk(send->poll(send->frame, &sent) == K_TASK_POLL_READY && sent == 1,
+        "reused sender completes with fresh state");
+    send->finish(send->frame, K_TASK_SUCCEEDED, true);
+    chk(second_flags == K_OS_WAKE_READY && second->poll(second->frame, &ready) == K_TASK_POLL_READY &&
+        ready == 1, "second reader wakes when the reused sender publishes");
+    second->finish(second->frame, K_TASK_SUCCEEDED, true);
+    chk(k_os_chan_try_recv(id, tb_reset(&buf)) == 1 && buf.hdr.len == 4 &&
+        memcmp(buf.buf, "next", 4) == 0, "reused sender transfers only the new bytes");
+    k_os_chan_release(id);
+    chk(k_chan_idle_waiter != NULL, "managed thread retains an idle record");
+    k_rt_stop();
+    chk(k_chan_idle_waiter == NULL, "runtime shutdown frees the idle record");
+}
+#endif
+
+#if K_CHAN_DARWIN_LOCKS
+typedef struct {
+    k_chan_mutex lock;
+    int attempted;
+    int value;
+} chan_lock_case;
+
+static void *chan_lock_contender(void *context) {
+    chan_lock_case *state = (chan_lock_case *)context;
+    chk(!os_unfair_lock_trylock(&state->lock.uncontended), "contender reaches the old lock while it is held");
+    __atomic_add_fetch(&state->attempted, 1, __ATOMIC_RELEASE);
+    k_chan_mutex_lock_contended(&state->lock);
+    state->value++;
+    k_chan_mutex_unlock(&state->lock);
+    return NULL;
+}
+
+static void test_chan_lock_promotion(void) {
+    enum { contenders = 4 };
+    chan_lock_case state = { .lock = K_CHAN_MUTEX_INIT };
+    pthread_t threads[contenders];
+    k_chan_mutex_lock(&state.lock);
+    for (int i = 0; i < contenders; i++)
+        chk(pthread_create(&threads[i], NULL, chan_lock_contender, &state) == 0, "start channel lock contender");
+
+    int64_t deadline = k_os_clock_ns() + 2000000000LL;
+    while (__atomic_load_n(&state.attempted, __ATOMIC_ACQUIRE) < contenders && k_os_clock_ns() < deadline)
+        k_os_sleep_ms(1);
+    chk(__atomic_load_n(&state.attempted, __ATOMIC_ACQUIRE) == contenders, "all contenders started on the old lock");
+    state.value = 42;
+    k_chan_mutex_unlock(&state.lock);
+
+    for (int i = 0; i < contenders; i++)
+        chk(pthread_join(threads[i], NULL) == 0, "join channel lock contender");
+    k_chan_mutex_lock(&state.lock);
+    chk(state.lock.promoted && state.value == 42 + contenders, "promotion preserves the critical section");
+    k_chan_mutex_unlock(&state.lock);
+    chk(pthread_mutex_destroy(&state.lock.shared) == 0, "destroy promoted test lock");
+}
+#endif
+
+static void test_chan_bucket_collisions(void) {
+    enum { channels = 130 };
+    uint64_t ids[channels];
+    for (int i = 0; i < channels; i++) {
+        ids[i] = k_os_chan_open(3, 64);
+        chk(ids[i] != 0, "open channel in populated registry");
+    }
+    k_os_chan_release(ids[64]);
+    chk(k_os_chan_try_send(ids[64], sl_of("released")) == -1, "released bucket entry stays absent");
+
+    for (int round = 0; round < 4; round++) {
+        for (int i = 0; i < channels; i++) {
+            if (i == 64) continue;
+            uint8_t value[] = { (uint8_t)i, (uint8_t)round };
+            chk(k_os_chan_try_send(ids[i], (sl_u8){ value, sizeof value }) == 1 &&
+                k_os_chan_try_send(ids[i], sl_of("a payload larger than the inline buffer")) == 1,
+                "send small and large payloads to independent queues");
+        }
+        for (int i = channels - 1; i >= 0; i--) {
+            if (i == 64) continue;
+            TestBuf buf;
+            chk(k_os_chan_try_recv(ids[i], tb_reset(&buf)) == 1 && buf.hdr.len == 2 &&
+                buf.buf[0] == i && buf.buf[1] == round, "each ring preserves its own order and data");
+            sl_u8 large = sl_of("a payload larger than the inline buffer");
+            chk(k_os_chan_try_recv(ids[i], tb_reset(&buf)) == 1 && buf.hdr.len == large.len &&
+                memcmp(buf.buf, large.data, (size_t)large.len) == 0 && k_os_chan_len(ids[i]) == 0,
+                "large payload and ring wrap preserve the buffer");
+        }
+    }
+    for (int i = 0; i < channels; i++) k_os_chan_release(ids[i]);
+}
+
+#ifndef _WIN32
+typedef struct {
+    uint64_t id;
+    int held, released, received;
+} chan_release_case;
+
+static void *chan_release_reader(void *context) {
+    chan_release_case *state = (chan_release_case *)context;
+    k_os_chan *ch = k_os_chan_lookup_ref(state->id);
+    chk(ch != NULL, "reader holds its channel reference");
+    __sync_add_and_fetch(&state->held, 1);
+    while (!__sync_fetch_and_add(&state->released, 0)) k_os_sleep_ms(1);
+
+    k_os_chan_chunk item;
+    k_os_chan_notification wake = {0};
+    k_os_chan_bucket *bucket = k_os_chan_bucket_for(ch->id);
+    K_CHAN_LOCK(&bucket->mu);
+    int status = k_os_chan_take_locked(ch, &item, &wake);
+    K_CHAN_UNLOCK(&bucket->mu);
+    chk(!wake.waker.signal, "closed channel has no send waiters");
+    chk(status == 1 || status == -1, "in-flight reader sees buffered data or closure");
+    if (status == 1) {
+        chk(item.len == 4 && memcmp(k_os_chan_chunk_bytes(&item), "item", 4) == 0,
+            "in-flight reader gets the buffered item");
+        k_os_chan_chunk_clear(&item);
+        __sync_add_and_fetch(&state->received, 1);
+    }
+    k_os_chan_unref(ch);
+    return NULL;
+}
+
+static void test_chan_release(void) {
+    chan_release_case state = { .id = k_os_chan_open(3, 64) };
+    chk(state.id && k_os_chan_try_send(state.id, sl_of("item")) == 1, "buffer item before release");
+    enum { readers = 4 };
+    pthread_t threads[readers];
+    for (int i = 0; i < readers; i++)
+        chk(pthread_create(&threads[i], NULL, chan_release_reader, &state) == 0, "start channel reader");
+    int64_t deadline = k_os_clock_ns() + 2000000000LL;
+    while (__sync_fetch_and_add(&state.held, 0) < readers && k_os_clock_ns() < deadline)
+        k_os_sleep_ms(1);
+    chk(__sync_fetch_and_add(&state.held, 0) == readers, "all readers hold channel references");
+
+    k_os_chan_release(state.id);
+    chk(k_os_chan_lookup_ref(state.id) == NULL, "released channel disappears from the table");
+    __sync_add_and_fetch(&state.released, 1);
+    for (int i = 0; i < readers; i++) pthread_join(threads[i], NULL);
+    chk(state.received == 1, "one in-flight reader takes the item after release");
+}
+
+typedef struct {
+    uint64_t id, token;
+    int signaling, allow_return, finishing, finished;
+    bool completed;
+} chan_notify_case;
+
+static void chan_blocked_signal(void *context, uint32_t flags) {
+    chan_notify_case *state = (chan_notify_case *)context;
+    chk(flags == K_OS_WAKE_READY && k_os_chan_len(state->id) == 1,
+        "notification runs outside the channel lock");
+    __sync_lock_test_and_set(&state->signaling, 1);
+    while (!__sync_fetch_and_add(&state->allow_return, 0)) k_os_sleep_ms(1);
+}
+
+static void *chan_publish(void *context) {
+    chan_notify_case *state = (chan_notify_case *)context;
+    chk(k_os_chan_try_send(state->id, sl_of("wake")) == 1, "publish to waiting channel");
+    return NULL;
+}
+
+static void *chan_finish_wait(void *context) {
+    chan_notify_case *state = (chan_notify_case *)context;
+    __sync_lock_test_and_set(&state->finishing, 1);
+    if (state->completed) {
+        k_os_foreign_task *wait = (k_os_foreign_task *)(uintptr_t)state->token;
+        wait->finish(wait->frame, K_TASK_SUCCEEDED, true);
+    } else {
+        k_os_chan_wait_discard(state->token);
+    }
+    __sync_lock_test_and_set(&state->finished, 1);
+    return NULL;
+}
+
+static void wait_chan_test_flag(int *flag, const char *message) {
+    int64_t deadline = k_os_clock_ns() + 2000000000LL;
+    while (!__sync_fetch_and_add(flag, 0) && k_os_clock_ns() < deadline) k_os_sleep_ms(1);
+    chk(__sync_fetch_and_add(flag, 0) != 0, message);
+}
+
+static void test_chan_notification_lifetime(bool completed) {
+    chan_notify_case state = { .id = k_os_chan_open(1, 64), .completed = completed };
+    chk(state.id != 0, "open channel for concurrent notification");
+    state.token = k_os_chan_wait_open(state.id, 2);
+    k_os_foreign_task *wait = (k_os_foreign_task *)(uintptr_t)state.token;
+    int32_t result;
+    k_os_task_waker waker = { &state, chan_blocked_signal };
+    chk(wait && wait->poll(wait->frame, &result) == K_TASK_POLL_PENDING && wait->arm(wait->frame, &waker),
+        "arm a receiver on an empty queue");
+    pthread_t publisher, finisher;
+    chk(pthread_create(&publisher, NULL, chan_publish, &state) == 0, "start channel publisher");
+    wait_chan_test_flag(&state.signaling, "publisher enters the callback");
+    if (completed) {
+        chk(wait->poll(wait->frame, &result) == K_TASK_POLL_READY && result == 1 &&
+            ((k_os_chan_waiter *)wait->frame)->ch == NULL,
+            "the completed poll detaches while the notification is still running");
+    }
+    chk(pthread_create(&finisher, NULL, chan_finish_wait, &state) == 0, "start concurrent finish");
+    wait_chan_test_flag(&state.finishing, "finish starts during callback");
+    k_os_sleep_ms(20);
+    chk(!__sync_fetch_and_add(&state.finished, 0), "finish waits for the selected notification");
+    __sync_lock_test_and_set(&state.allow_return, 1);
+    pthread_join(finisher, NULL);
+    pthread_join(publisher, NULL);
+    k_os_chan_release(state.id);
+}
+#endif
+
+static void reactor_wake(void *ctx, uint32_t flags) {
+    if (!(flags & K_TASK_WAKE_READY)) return;
+#ifdef _WIN32
+    InterlockedIncrement((volatile LONG *)ctx);
+#else
+    __sync_fetch_and_add((unsigned *)ctx, 1);
+#endif
+}
+
+static unsigned reactor_wake_count(unsigned *count) {
+#ifdef _WIN32
+    return (unsigned)InterlockedCompareExchange((volatile LONG *)count, 0, 0);
+#else
+    return __sync_fetch_and_add(count, 0);
+#endif
+}
+
+static int32_t reactor_result(k_os_foreign_task *task) {
+    int64_t deadline = k_os_clock_ns() + 2000000000LL;
+    while (k_os_clock_ns() < deadline) {
+        int32_t result;
+        k_task_poll state = task->poll(task->frame, &result);
+        if (state == K_TASK_POLL_READY) return result;
+        chk(state == K_TASK_POLL_PENDING, "reactor wait state");
+        k_os_sleep_ms(1);
+    }
+    chk(0, "reactor deadline");
+    return -9;
+}
+
+#ifdef _WIN32
+typedef struct { int64_t listener, result; } win_accept_case;
+
+static DWORD WINAPI win_sync_accept(LPVOID opaque) {
+    win_accept_case *state = (win_accept_case *)opaque;
+    state->result = k_net_accept(state->listener, -1);
+    return 0;
+}
+#endif
+
+static void test_net_reactor(void) {
+    char *args[] = { (char *)"reactor", NULL };
+    k_rt_start(1, args, 64u << 20, 65536, 512u << 20, 1, 0);
+    enum { sockets = 16, waits = 128 };
+#ifdef _WIN32
+    int64_t peers[sockets];
+    int64_t setup_listener = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+    int32_t setup_port = k_net_local_port(setup_listener);
+    chk(setup_listener > 0 && setup_port > 0, "reactor fixture listener");
+    const char *start_failures[] = { "rt.os.ready_pipe", "rt.os.ready_worker" };
+    for (size_t i = 0; i < sizeof start_failures / sizeof start_failures[0]; i++) {
+        uint64_t token = k_net_poll_task_open(setup_listener, 1, 100);
+        k_rt_fi_tag = start_failures[i];
+        chk(token && reactor_result((k_os_foreign_task *)(uintptr_t)token) == -1 &&
+            !k_net_worker_started && k_net_change_socket == K_WS_BAD_SOCKET,
+            "failed reactor startup leaves no worker or change channel");
+        k_net_poll_task_discard(token);
+    }
+#else
+    int peers[sockets];
+#endif
+    int64_t handles[sockets];
+    k_os_foreign_task *tasks[waits];
+    unsigned wakes[waits] = {0};
+    for (int i = 0; i < sockets; i++) {
+#ifdef _WIN32
+        peers[i] = k_net_connect_tcp(sl_of("127.0.0.1"), setup_port, 1000);
+        handles[i] = k_net_accept(setup_listener, 1000);
+        chk(peers[i] > 0 && k_net_nonblocking_io(handles[i]), "nonblocking reactor TCP pair");
+#else
+        int pair[2];
+        chk(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "reactor socketpair");
+        handles[i] = k_net_stream_handle(pair[0]);
+        peers[i] = pair[1];
+        chk(handles[i] > 0, "managed reactor socket");
+#endif
+    }
+    for (int i = 0; i < waits; i++) {
+        tasks[i] = (k_os_foreign_task *)(uintptr_t)k_net_poll_task_open(handles[i % sockets], 1, -1);
+        int32_t result;
+        chk(tasks[i] && tasks[i]->poll(tasks[i]->frame, &result) == K_TASK_POLL_PENDING, "register idle socket");
+        k_os_task_waker waker = { &wakes[i], reactor_wake };
+        chk(tasks[i]->arm(tasks[i]->frame, &waker), "arm reactor wait");
+    }
+    k_mutex_lock(&k_net_mutex);
+    chk(k_net_worker_started && k_net_pending_count == waits && k_net_change_pipe[0] != K_NET_BAD_FD,
+        "128 active waits use the shared worker and change channel");
+    k_mutex_unlock(&k_net_mutex);
+    for (int i = 0; i < waits; i += 3) {
+        tasks[i]->request_cancel(tasks[i]->frame);
+        chk(tasks[i]->drain(tasks[i]->frame), "drain cancelled snapshot registration");
+        k_net_poll_task_discard((uint64_t)(uintptr_t)tasks[i]);
+    }
+    for (int i = 0; i < sockets; i++) {
+#ifdef _WIN32
+        chk(k_net_write(peers[i], sl_of("n")) == 1, "wake all live sockets");
+#else
+        chk(write(peers[i], "n", 1) == 1, "wake all live sockets");
+#endif
+    }
+    for (int i = 0; i < waits; i++) {
+        if (i % 3 == 0) {
+            chk(reactor_wake_count(&wakes[i]) == 0, "cancelled registration has no late notification");
+            continue;
+        }
+        chk(reactor_result(tasks[i]) == 1, "reactor ready");
+        int64_t deadline = k_os_clock_ns() + 2000000000LL;
+        while (!reactor_wake_count(&wakes[i]) && k_os_clock_ns() < deadline) k_os_sleep_ms(1);
+        tasks[i]->finish(tasks[i]->frame, K_TASK_SUCCEEDED, true);
+        chk(reactor_wake_count(&wakes[i]) == 1, "ready registration sends one notification");
+    }
+    TestBuf buf;
+    k_rref out = tb_reset(&buf);
+    chk(k_net_read_some(handles[0], out, 1) == 1, "consume old ready byte");
+#ifndef _WIN32
+    int oldfd = k_net_hold(handles[0]);
+    k_net_drop(handles[0]);
+#endif
+    k_os_foreign_task *closed = (k_os_foreign_task *)(uintptr_t)k_net_poll_task_open(handles[0], 1, -1);
+    int32_t result;
+    chk(closed && closed->poll(closed->frame, &result) == K_TASK_POLL_PENDING, "arm before socket close");
+    k_net_close(handles[0]);
+    chk(reactor_result(closed) == -1, "logical close ends an infinite wait");
+    closed->finish(closed->frame, K_TASK_SUCCEEDED, true);
+    for (int i = 1; i < sockets; i++) k_net_close(handles[i]);
+#ifdef _WIN32
+    for (int i = 0; i < sockets; i++) k_net_close(peers[i]);
+    int64_t replacement_peer = k_net_connect_tcp(sl_of("127.0.0.1"), setup_port, 1000);
+    int64_t fresh = k_net_accept(setup_listener, 1000);
+    chk(replacement_peer > 0 && fresh > 0 && (uint32_t)fresh == (uint32_t)handles[0],
+        "reuse the retired socket table slot");
+    k_net_close(setup_listener);
+#else
+    for (int i = 0; i < sockets; i++) close(peers[i]);
+
+    int next[2];
+    chk(socketpair(AF_UNIX, SOCK_STREAM, 0, next) == 0, "replacement socketpair");
+    if (next[1] == oldfd) { int tmp = next[0]; next[0] = next[1]; next[1] = tmp; }
+    if (next[0] != oldfd) {
+        chk(dup2(next[0], oldfd) == oldfd, "force numerical descriptor reuse");
+        close(next[0]);
+    }
+    int64_t fresh = k_net_stream_handle(oldfd);
+#endif
+    chk(fresh > 0 && fresh != handles[0], "retired handle has a stale generation");
+    k_net_close(handles[0]);
+    chk(k_net_read_some(handles[0], tb_reset(&buf), 1) == -1 &&
+        k_net_write_some(handles[0], sl_of("wrong")) == -1, "old handle cannot touch the new socket");
+    uint64_t timeout = k_net_poll_task_open(fresh, 1, 12);
+    chk(timeout && reactor_result((k_os_foreign_task *)(uintptr_t)timeout) == 0, "reactor timeout after reuse");
+    k_net_poll_task_discard(timeout);
+#ifdef _WIN32
+    chk(k_net_set_timeout(fresh, 15, -1) && k_net_set_timeout(fresh, -1, 100), "configure timeouts separately");
+    chk(k_net_read(fresh, tb_reset(&buf), 1) == -2, "managed sync read honors the configured deadline");
+    chk(k_net_write(replacement_peer, sl_of("b")) == 1 && k_net_read(fresh, tb_reset(&buf), 1) == 1 &&
+        buf.buf[0] == 'b', "replacement TCP socket survives the stale close");
+    chk(k_net_shutdown_write(replacement_peer) && k_net_read(fresh, tb_reset(&buf), 1) == 0,
+        "half-close preserves sync EOF");
+    k_net_close(fresh);
+    k_net_close(replacement_peer);
+#else
+    chk(write(next[1], "b", 1) == 1 && k_net_read_some(fresh, tb_reset(&buf), 1) == 1 &&
+        buf.buf[0] == 'b', "replacement socket survives the stale close");
+    k_net_close(fresh);
+    close(next[1]);
+#endif
+
+    int64_t listener = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+    int32_t port = k_net_local_port(listener);
+    chk(listener > 0 && port > 0, "reactor loopback listener");
+    uint64_t connecting = k_net_connect_tcp_task_open((sl_u8){ NULL, 0 }, port, 500);
+    k_os_foreign_task *c = (k_os_foreign_task *)(uintptr_t)connecting;
+    chk(c != NULL, "open numeric connect task");
+    int64_t client = -1;
+    k_task_poll state = K_TASK_POLL_PENDING;
+    int64_t deadline = k_os_clock_ns() + 2000000000LL;
+    while (state == K_TASK_POLL_PENDING && k_os_clock_ns() < deadline) {
+        state = c->poll(c->frame, &client);
+        if (state == K_TASK_POLL_PENDING) k_os_sleep_ms(1);
+    }
+    chk(state == K_TASK_POLL_READY && client > 0, "connect to the default numeric loopback");
+    c->finish(c->frame, K_TASK_SUCCEEDED, true);
+    int64_t accepted = k_net_accept(listener, 500);
+    chk(accepted > 0, "accept numeric connect");
+    k_net_close(accepted);
+    k_net_close(client);
+
+    uint64_t parked = k_net_poll_task_open(listener, 1, -1);
+    k_os_foreign_task *l = (k_os_foreign_task *)(uintptr_t)parked;
+    chk(listener > 0 && parked && l->poll(l->frame, &result) == K_TASK_POLL_PENDING, "wait on listener");
+    k_net_close(listener);
+    chk(reactor_result(l) == -1, "listener close wakes the shared reactor");
+    k_net_poll_task_discard(parked);
+#ifdef _WIN32
+    win_accept_case blocking = { .listener = k_net_listen_tcp(sl_of("127.0.0.1"), 0), .result = 0 };
+    chk(blocking.listener > 0, "open listener for synchronous close");
+    HANDLE waiter = CreateThread(NULL, 0, win_sync_accept, &blocking, 0, NULL);
+    chk(waiter != NULL, "start blocking accept");
+    bool held = false;
+    deadline = k_os_clock_ns() + 2000000000LL;
+    while (!held && k_os_clock_ns() < deadline) {
+        k_mutex_lock(&k_net_mutex);
+        held = k_net_socket_locked(blocking.listener)->users > 0;
+        k_mutex_unlock(&k_net_mutex);
+        if (!held) k_os_sleep_ms(1);
+    }
+    chk(held, "blocking accept holds a socket lease");
+    k_net_close(blocking.listener);
+    chk(WaitForSingleObject(waiter, 2000) == WAIT_OBJECT_0 && blocking.result == -1,
+        "closing a Windows listener also wakes a synchronous accept");
+    CloseHandle(waiter);
+#endif
+    k_rt_stop();
+#ifdef _WIN32
+    chk(!k_net_worker_started && k_net_pending_count == 0 && k_net_change_socket == K_WS_BAD_SOCKET,
+        "runtime releases the worker and its wake sockets");
+#else
+    chk(!k_net_worker_started && k_net_pending_count == 0 && k_net_change_fd < 0 &&
+        !k_net_sockets, "runtime releases the worker, its descriptors and idle sockets");
+#endif
+}
+
 #ifndef _WIN32
 static void *fifo_writer(void *arg) {
     const char *path = (const char *)arg;
@@ -524,6 +1168,47 @@ static void test_runtime_os(void) {
         k_os_proc_close(pid);
     }
 
+    /* Process startup redirects streams and preserves process groups and shell fallback. */
+    {
+        uint8_t shell_args[] = "/bin/sh\0-c\0IFS= read -r line; printf '%s/%s' \"$K_UNIT_INPUT\" \"$line\"; printf err >&2";
+        int64_t pid = k_os_proc_spawn_ex((sl_u8){ shell_args, sizeof shell_args }, sl_of(""),
+                                         sl_argv("K_UNIT_INPUT=value"), 1, sl_of("input\n"), 1, 1);
+        chk(pid > 0 && k_os_proc_wait(pid) == 0, "spawn with stdin and environment");
+        TestBuf buf;
+        chk(k_os_proc_read_out(pid, tb_reset(&buf), 32) == 11 &&
+            memcmp(buf.buf, "value/input", 11) == 0, "spawn stdout");
+        chk(k_os_proc_read_err(pid, tb_reset(&buf), 32) == 3 &&
+            memcmp(buf.buf, "err", 3) == 0, "spawn stderr");
+        k_os_proc_close(pid);
+
+        uint8_t sleep_args[] = "sh\0-c\0printf ready; exec sleep 5";
+        pid = k_os_proc_spawn_ex((sl_u8){ sleep_args, sizeof sleep_args }, sl_of(""),
+                                 sl_of(""), 1, sl_of(""), 1, 0);
+        chk(pid > 0, "spawn with inherited PATH");
+        chk((k_os_proc_poll(pid, 1000) & 1) != 0, "spawn child started in process group");
+        pid_t child = (*k_os_proc_ex_slot(pid))->pid;
+        chk(getpgid(child) == child, "spawn process group");
+        chk(k_os_proc_kill(pid, SIGTERM) && k_os_proc_wait(pid) == 128 + SIGTERM,
+            "spawn process group cancellation");
+        k_os_proc_close(pid);
+
+        char script[] = "/tmp/k_spawn_script_XXXXXX";
+        const char body[] = "exit 23\n";
+        int fd = mkstemp(script);
+        chk(fd >= 0, "spawn fallback fixture");
+        chk(write(fd, body, sizeof body - 1) == sizeof body - 1 &&
+            fchmod(fd, S_IRUSR | S_IXUSR) == 0 && close(fd) == 0, "write executable script");
+        pid = k_os_proc_spawn_ex(sl_argv(script), sl_of(""), sl_of(""), 1, sl_of(""), 1, 0);
+        int rc = k_os_proc_wait(pid);
+        k_os_proc_close(pid);
+        unlink(script);
+        chk(pid > 0 && rc == 23, "spawn falls back to shell for text executable");
+
+        pid = k_os_proc_spawn_ex(sl_argv(script), sl_of(""), sl_of(""), 1, sl_of(""), 1, 0);
+        chk(pid > 0 && k_os_proc_wait(pid) == 127, "spawn missing executable reports child status");
+        k_os_proc_close(pid);
+    }
+
     /* 4h. Net: UNIX domain socket loopback + async task error/cancel paths */
     {
         char sock_path[100];
@@ -633,6 +1318,15 @@ static void test_runtime_os(void) {
         tag = 77;
         rb = tb_reset(&tb);
         chk(k_cb_bridge_try_recv(br, &tag, rb) == 1 && tag == 0, "cb bridge short tag==0");
+        uint8_t payload[13];
+        for (size_t i = 0; i < sizeof payload; ++i) payload[i] = (uint8_t)(i * 17u);
+        for (int64_t len = 11; len <= (int64_t)sizeof payload; ++len) {
+            chk(k_cb_bridge_post(br, -127, payload, len) == 1, "cb bridge varied post");
+            rb = tb_reset(&tb);
+            chk(k_cb_bridge_try_recv(br, &tag, rb) == 1 && tag == -127 &&
+                tb.hdr.len == len && memcmp(tb.buf, payload, (size_t)len) == 0,
+                "cb bridge preserved tag and payload across inline boundary");
+        }
         k_cb_bridge_release(br);
     }
 
@@ -729,6 +1423,19 @@ static void test_runtime_os(void) {
         k_rt_fi_tag = "rt.os.reader_oom";
         chk(k_os_reader_open(sl_of(fpath)) == 0, "fi reader_oom");
 
+        k_rt_fi_tag = "rt.os.writer_oom";
+        chk(k_os_writer_open(sl_of(fpath)) == 0, "fi writer_oom");
+        rb = tb_reset(&tb);
+        chk(k_os_read_file(sl_of(fpath), rb) && rb.hdr->len == 14 &&
+            memcmp(rb.hdr->base, "fsync-fallback", 14) == 0, "failed writer allocation preserves existing data");
+#ifdef __linux__
+        uint64_t full = k_os_writer_open(sl_of("/dev/full"));
+        chk(full != 0, "open device that rejects writes");
+        int accepted = k_os_writer_write(full, sl_of("buffered"));
+        int closed = k_os_writer_close(full);
+        chk((!accepted || !closed) && !k_os_writer_close(full), "writer reports flush failure and retires its ID");
+#endif
+
         k_rt_fi_tag = "rt.os.child_oom";
         chk(k_os_spawn(sl_argv("/bin/true"), sl_of(""), sl_of(""), 0) == -1, "fi child_oom");
 
@@ -794,8 +1501,6 @@ static void test_runtime_os(void) {
         /* Channel open fault paths */
         k_rt_fi_tag = "rt.os.chan_ring_oom";
         chk(k_os_chan_open(4, 64) == 0, "fi chan_ring_oom");
-        k_rt_fi_tag = "rt.os.chan_mu_fail";
-        chk(k_os_chan_open(4, 64) == 0, "fi chan_mu_fail");
 
         /* proc_spawn_ex fault paths */
         k_rt_fi_tag = "rt.os.proc_env_oom";
@@ -817,13 +1522,13 @@ static void test_runtime_os(void) {
         chk(af3->poll(af3->frame, &ar) == K_TASK_POLL_READY && ar == -1, "fi accept_thr");
         af3->finish(af3->frame, K_TASK_SUCCEEDED, true);
 
-        uint64_t ct3 = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), 9, 10);
+        uint64_t ct3 = k_net_connect_tcp_task_open(sl_of("localhost"), 9, 10);
         k_os_foreign_task *cf3 = (k_os_foreign_task *)(uintptr_t)ct3;
         k_rt_fi_tag = "rt.os.connect_pipe";
         chk(cf3->poll(cf3->frame, &ar) == K_TASK_POLL_READY && ar == -1, "fi connect_pipe");
         cf3->finish(cf3->frame, K_TASK_SUCCEEDED, true);
 
-        uint64_t ct4 = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), 9, 10);
+        uint64_t ct4 = k_net_connect_tcp_task_open(sl_of("localhost"), 9, 10);
         k_os_foreign_task *cf4 = (k_os_foreign_task *)(uintptr_t)ct4;
         k_rt_fi_tag = "rt.os.connect_thr";
         chk(cf4->poll(cf4->frame, &ar) == K_TASK_POLL_READY && ar == -1, "fi connect_thr");
@@ -955,7 +1660,40 @@ static void test_runtime_extra_seams(void) {
     k_rt_start(1, av, 64u << 20, 64u << 10, 1u << 30, 2, 1);
     k_stack *ts = NULL;
     k_task_stack_open(&ts);
+    uint8_t *base = ts->top;
+    size_t bound = 2u << 20;
+    memset(base, 0xa5, bound);
+    k_stack *other = NULL;
+    k_task_stack_open(&other);
+    other->top[0] = 0x37;
+    chk(other->top != base, "simultaneous task stacks have independent storage");
+    k_task_stack_close(&ts);
+    chk(!ts && k_task_idle && k_task_idle->region.base == base,
+        "an idle stack kept only its reservation after rewinding");
+    chk(!k_find_region(base), "idle task stack removed from fault registry");
+    k_task_stack_open(&ts);
+    chk(ts->top == base && k_find_region(base), "open reuses and registers the idle task stack");
+    for (size_t offset = 0; offset < bound; offset += k_page_size)
+        chk(base[offset] == 0, "reused task stack released pages above its rewound top");
+    chk(other->top[0] == 0x37, "reusing a task stack preserves live storage");
+    k_stack *third = NULL;
+    k_task_stack_open(&third);
+    k_task_stack_close(&ts);
+    k_task_stack_close(&other);
+    chk(k_task_idle && k_task_idle->region.base == base,
+        "closing another stack leaves the idle reservation count at one");
+    uint8_t small_bytes[] = { 0, 91, 255 };
+    k_stack *result = NULL;
+    uint8_t *copied = k_task_copy_result(&result, small_bytes, sizeof small_bytes);
+    chk(result->top == copied + sizeof small_bytes && !k_find_region(copied),
+        "a small task result uses exact storage");
+    chk(k_trim_memory() && memcmp(copied, small_bytes, sizeof small_bytes) == 0,
+        "trimming preserves a live exact task result");
+    k_task_stack_close(&result);
+    chk(result == NULL, "exact result cleanup clears its slot");
+    (void)k_task_copy_result(&result, small_bytes, sizeof small_bytes);
     k_rt_stop();
+    chk(!k_task_idle && !k_task_regions, "runtime stop releases idle and active task stacks");
 
     /* runtime_threads.h: k_task_event_open mutex/cond init failures */
     k_rt_fi_tag = "rt.thr.ev_mu";
@@ -1235,10 +1973,10 @@ static void test_runtime_wave8(void) {
                 close(usock);
             }
             /* Connect worker refused port -> L4419-4421 */
-            uint64_t ctf = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), 1, 200);
+            uint64_t ctf = k_net_connect_tcp_task_open(sl_of("localhost"), 1, 200);
             k_os_foreign_task *cff = (k_os_foreign_task *)(uintptr_t)ctf;
             k_net_connect_task *csf = (k_net_connect_task *)cff->frame;
-            csf->cancel_pipe[0] = -1; csf->cancel_pipe[1] = -1;
+            k_net_cancel_pipe_close(csf->cancel_pipe);
             (void)k_net_connect_worker(csf);
             chk(csf->done == 1 && csf->result == -1, "connect_worker refused -> -1");
             cff->finish(cff->frame, K_TASK_SUCCEEDED, true);
@@ -1316,12 +2054,16 @@ static void test_runtime_wave8(void) {
             int64_t c0 = k_net_connect_tcp(sl_of("127.0.0.1"), l0_port, 0);
             int64_t s0 = k_net_accept(l0, 2000);
             chk(c0 > 0 && s0 > 0, "loopback pair blocking connect");
-            int sfd = (int)(s0 - 1);
-            int fl = fcntl(sfd, F_GETFL, 0);
-            fcntl(sfd, F_SETFL, fl | O_NONBLOCK);
+            int sfd = k_net_hold(s0);
+            chk(sfd >= 0 && (fcntl(sfd, F_GETFL, 0) & O_NONBLOCK), "stream socket is nonblocking");
+            k_net_drop(s0);
+            int64_t raw = (int64_t)sfd + 1;
+            chk(k_net_nonblocking_io(s0) && !k_net_nonblocking_io(raw), "only managed handles wait in sync read");
             TestBuf tb2;
             k_rref rb2 = tb_reset(&tb2);
-            chk(k_net_read(s0, rb2, 16) == -2, "k_net_read EAGAIN -> -2");
+            chk(k_net_read(raw, rb2, 16) == -2, "raw k_net_read EAGAIN -> -2");
+            chk(k_net_set_timeout(s0, 20, -1), "set receive timeout");
+            chk(k_net_read(s0, rb2, 16) == -2, "managed k_net_read timeout -> -2");
             rb2 = tb_reset(&tb2);
             chk(k_net_read_some(s0, rb2, 16) == -2, "read_some EAGAIN -> -2");
             k_net_close(s0);
@@ -1350,10 +2092,10 @@ static void test_runtime_wave8(void) {
             afu->finish(afu->frame, K_TASK_CANCELLED, true);
             k_net_close(cu);
 
-            uint64_t ctu = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), l0_port, 500);
+            uint64_t ctu = k_net_connect_tcp_task_open(sl_of("localhost"), l0_port, 500);
             k_os_foreign_task *cfu = (k_os_foreign_task *)(uintptr_t)ctu;
             k_net_connect_task *csu = (k_net_connect_task *)cfu->frame;
-            csu->cancel_pipe[0] = -1; csu->cancel_pipe[1] = -1;
+            k_net_cancel_pipe_close(csu->cancel_pipe);
             (void)k_net_connect_worker(csu);
             chk(csu->done == 1 && csu->result > 0, "connect_worker produced undelivered sock");
             chk(!cfu->arm(cfu->frame, &dw), "connect_arm returns false when done");
@@ -1389,12 +2131,11 @@ static void test_runtime_wave8(void) {
 
         /* async connect cancelled right after connect succeeds (hits L4428-4430) */
         {
-            uint64_t ct_c = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), l0_port, 500);
+            uint64_t ct_c = k_net_connect_tcp_task_open(sl_of("localhost"), l0_port, 500);
             k_os_foreign_task *cf_c = (k_os_foreign_task *)(uintptr_t)ct_c;
             k_net_connect_task *cst = (k_net_connect_task *)cf_c->frame;
             cst->cancelled = 1;
-            cst->cancel_pipe[0] = -1;
-            cst->cancel_pipe[1] = -1;
+            k_net_cancel_pipe_close(cst->cancel_pipe);
             (void)k_net_connect_worker(cst);
             chk(cst->done == 1 && cst->result == -1, "connect_worker cancelled closes res");
             cf_c->finish(cf_c->frame, K_TASK_CANCELLED, true);
@@ -1610,6 +2351,11 @@ static DWORD WINAPI win_close_handle_later(LPVOID arg) {
 }
 
 static HANDLE WINAPI win_fake_create_event_null(void) { return NULL; }
+static int WINAPI win_pending_connect(k_ws_socket sock, const void *addr, int size) {
+    (void)sock; (void)addr; (void)size;
+    return -1;
+}
+static int WINAPI win_would_block(void) { return K_WSA_EWOULDBLOCK; }
 static k_ws_close_event_fn g_real_close_event_fn = NULL;
 static k_win_net_connect_task *g_win_cancel_conn = NULL;
 static BOOL WINAPI win_cancelling_close_event(HANDLE ev) {
@@ -1993,9 +2739,8 @@ static void test_runtime_win32(void) {
         chk(c0 > 0 && s0 > 0, "win loopback pair");
         rb = tb_reset(&tb);
         chk(k_net_read_some(s0, rb, 16) == -2, "win read_some wouldblock");
-        g_ws.closesocket_fn(g_win_net[s0 - 1].sock);
-        chk(k_net_write_some(s0, sl_of("x")) == -1, "win write_some bad sock");
-        g_win_net[s0 - 1].kind = 0;
+        k_net_close(s0);
+        chk(k_net_write_some(s0, sl_of("x")) == -1, "win write_some closed socket");
         k_net_close(c0);
 
         /* Async accept: ev fail, timeout 0, cancel before poll, thr fail, direct cancelled & undelivered */
@@ -2082,11 +2827,17 @@ static void test_runtime_win32(void) {
         chk(ar == -1, "win connect refused task");
         cfr->finish(cfr->frame, K_TASK_SUCCEEDED, true);
 
-        uint64_t ctto = k_net_connect_tcp_task_open(sl_of("10.255.255.1"), 81, 5);
+        uint64_t ctto = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 5);
         k_os_foreign_task *cfto = (k_os_foreign_task *)(uintptr_t)ctto;
+        k_ws_connect_fn saved_connect = g_ws.connect_fn;
+        k_ws_getlasterror_fn saved_error = g_ws.getlasterror_fn;
+        g_ws.connect_fn = win_pending_connect;
+        g_ws.getlasterror_fn = win_would_block;
         while (cfto->poll(cfto->frame, &ar) == K_TASK_POLL_PENDING) k_os_sleep_ms(2);
         chk(ar == -1, "win connect timeout task");
         cfto->finish(cfto->frame, K_TASK_SUCCEEDED, true);
+        g_ws.connect_fn = saved_connect;
+        g_ws.getlasterror_fn = saved_error;
 
         uint64_t ctu = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 500);
         k_os_foreign_task *cfu = (k_os_foreign_task *)(uintptr_t)ctu;
@@ -2127,7 +2878,7 @@ static void test_runtime_win32(void) {
 
         /* Async poll: ev fail, cancel before poll, thr fail, timeout 0 */
         k_rt_fi_tag = "rt.os.poll_ev";
-        chk(k_net_poll_task_open(l0, 1, 10) == 0, "win poll_ev");
+        chk(k_win_net_poll_legacy_open(l0, 1, 10) == 0, "win poll_ev");
 
         int32_t pr = -99;
         uint64_t ptc = k_net_poll_task_open(l0, 1, 100);
@@ -2137,7 +2888,7 @@ static void test_runtime_win32(void) {
         chk(!pfc->arm(pfc->frame, &dw), "win poll arm after cancel");
         k_net_poll_task_discard(ptc);
 
-        uint64_t ptt = k_net_poll_task_open(l0, 1, 100);
+        uint64_t ptt = k_win_net_poll_legacy_open(l0, 1, 100);
         k_os_foreign_task *pft = (k_os_foreign_task *)(uintptr_t)ptt;
         k_rt_fi_tag = "rt.os.poll_thr";
         chk(pft->poll(pft->frame, &pr) == K_TASK_POLL_READY && pr == -1, "win poll_thr");
@@ -2180,13 +2931,34 @@ int main(int argc, char **argv) {
 #endif
     run_runtime_inline_tests();
     test_impl_tasks_threads();
+    test_local_join_wakes();
+    test_chan_deferred_send();
+#if K_CACHE_TASK_EVENT
+    test_task_event_reuse(k_task_event_open);
+    test_task_event_reuse(k_task_event_open_hosted);
+#endif
+#if K_TASK_DISPATCH_EVENT
+    test_hosted_event_deadline();
+#endif
+#if K_CHAN_CACHE_WAITERS
+    test_chan_waiter_reuse();
+#endif
+    test_chan_bucket_collisions();
+#if K_CHAN_DARWIN_LOCKS
+    test_chan_lock_promotion();
+#endif
 #ifndef _WIN32
     test_runtime_os();
     test_runtime_extra_seams();
     test_runtime_wave8();
     test_macos_bundle_res(argc > 0 ? argv[0] : "");
+    test_net_reactor();
+    test_chan_release();
+    test_chan_notification_lifetime(false);
+    test_chan_notification_lifetime(true);
 #else
     test_runtime_win32();
+    test_net_reactor();
 #endif
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");

@@ -10,6 +10,7 @@
 typedef struct {
     k_task task;
     k_task_scope *scope;
+    k_task_embedded *embedded;
     k_task *active;
     k_task *submit_on_poll;
     int value;
@@ -20,9 +21,19 @@ typedef struct {
     k_task_state terminal;
 } Frame;
 
+static void check_driver_active(Frame *f) {
+    if (f->embedded) {
+        CHECK(f->embedded->driving);
+        if (!k_task_terminal(f->active->state))
+            CHECK(k_task_embedded_poll(f->embedded) == K_TASK_POLL_PENDING);
+    } else {
+        CHECK(k_task_scope_step(f->scope) == K_TASK_STEP_BUSY);
+    }
+}
+
 static k_task_poll poll_frame(void *arg) {
     Frame *f = arg;
-    CHECK(k_task_scope_step(f->scope) == K_TASK_STEP_BUSY);
+    check_driver_active(f);
     if (++f->polls == 1) {
         f->resource = malloc(sizeof *f->resource);
         CHECK(f->resource);
@@ -40,7 +51,7 @@ static void cancel_frame(void *arg) {
     Frame *f = arg;
     CHECK(++f->cancels == 1);
     CHECK(f->active->state == K_TASK_DRAINING);
-    CHECK(k_task_scope_step(f->scope) == K_TASK_STEP_BUSY);
+    check_driver_active(f);
 }
 
 static bool drain_frame(void *arg) {
@@ -52,7 +63,7 @@ static bool drain_frame(void *arg) {
 static void finish_frame(void *arg, k_task_state terminal, bool started) {
     Frame *f = arg;
     CHECK(!f->foreign_loan);
-    CHECK(k_task_scope_step(f->scope) == K_TASK_STEP_BUSY);
+    check_driver_active(f);
     CHECK(++f->finishes == 1);
     CHECK(started == (f->polls != 0));
     f->terminal = terminal;
@@ -203,10 +214,39 @@ static void nested_cancellation_and_peer_progress(void) {
     CHECK(frame.polls == 1 && frame.foreign.polls == 1 && frame.finishes == 1 && !scope.count);
 }
 
+static void embedded_child_lifecycle(void) {
+    k_task_embedded child = { 0 };
+    Frame first = { .embedded = &child, .active = &child.task, .value = 53 };
+    CHECK(k_task_embedded_init(&child, &first, &ops));
+    CHECK(!k_task_embedded_init(&child, &first, &ops));
+    CHECK(k_task_embedded_poll(&child) == K_TASK_POLL_PENDING && first.polls == 1);
+    CHECK(!k_task_embedded_drain(&child));
+    CHECK(first.cancels == 1 && first.drains == 1 && first.finishes == 0 && first.foreign_loan);
+    complete_foreign_work(&first);
+    CHECK(k_task_embedded_drain(&child));
+    CHECK(first.polls == 1 && first.finishes == 1 && first.releases == 1);
+    CHECK(first.terminal == K_TASK_CANCELLED && first.finished_started);
+
+    Frame cancelled = { .embedded = &child, .active = &child.task };
+    CHECK(k_task_embedded_init(&child, &cancelled, &ops));
+    CHECK(k_task_embedded_drain(&child));
+    CHECK(cancelled.terminal == K_TASK_CANCELLED && cancelled.finishes == 1);
+    CHECK(!cancelled.finished_started && !cancelled.polls && !cancelled.cancels && !cancelled.drains);
+
+    Frame ready = { .embedded = &child, .active = &child.task, .value = 59 };
+    CHECK(k_task_embedded_init(&child, &ready, &ops));
+    CHECK(k_task_embedded_poll(&child) == K_TASK_POLL_PENDING);
+    complete_foreign_work(&ready);
+    CHECK(k_task_embedded_poll(&child) == K_TASK_POLL_READY);
+    CHECK(k_task_embedded_poll(&child) == K_TASK_POLL_READY);
+    CHECK(ready.result == 59 && ready.polls == 2 && ready.finishes == 1 && ready.releases == 1);
+}
+
 int main(void) {
     completion_and_failure();
     cancellation_and_shutdown();
     nested_cancellation_and_peer_progress();
+    embedded_child_lifecycle();
     puts("task scope lifecycle passed");
     return 0;
 }

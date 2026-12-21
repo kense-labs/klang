@@ -1709,10 +1709,10 @@ recursive fn opt_cp_node(nid: u32) -> u32 {
     } else if k == NK_UNARY || k == NK_ASCAST || k == NK_EARLYBLOCK || k == NK_LOOPEXPR ||
               k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC || k == NK_DOT {
         nn.a = opt_cp_node(n.a);
-    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
+    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
         nn.a = opt_cp_node(n.a);
         nn.b = opt_cp_node(n.b);
-    } else if k == NK_SLICEEXPR || k == NK_IFEXPR {
+    } else if k == NK_SLICEEXPR || k == NK_IFEXPR || k == NK_WHILE {
         nn.a = opt_cp_node(n.a);
         nn.b = opt_cp_node(n.b);
         nn.c = opt_cp_node(n.c);
@@ -2434,6 +2434,10 @@ recursive fn opt_node(nid: u32) -> u32 {
     if nid == NO_ID { return NO_ID; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if k == NK_FLTLIT && n.text.len > 0 && opt_is_f32(tc_get_node_ty(nid)) {
+        let v = tc_float_literal_value(n, true);
+        if v != g_ast_f64s[n.a as i64] { return opt_new_flt(nid, v); }
+    }
     if k == NK_INTLIT || k == NK_FLTLIT || k == NK_BOOLLIT || k == NK_STRLIT ||
        k == NK_NULLLIT || k == NK_SELFREF || k == NK_CONTINUE || k == NK_FNDECL {
         return nid;
@@ -2576,7 +2580,7 @@ recursive fn opt_node(nid: u32) -> u32 {
         if opt_has_cinfo(nid) {
             let ci = g_tc_calls[g_tc_naux[nid as i64] as i64];
             if ci.scope_ctrl != NO_ID {
-                if (ci.flags & CF_SCOPE_WAIT) != 0 && cd.args_len > 0 {
+                if (ci.flags & (CF_SCOPE_WAIT | CF_SCOPE_WAITFOR)) != 0 && cd.args_len > 0 {
                     g_ast_node_ids[cd.args_off as i64] = opt_node(g_ast_node_ids[cd.args_off as i64]);
                 }
                 return nid;
@@ -2737,7 +2741,7 @@ recursive fn opt_node(nid: u32) -> u32 {
             let d: f64 = if opt_is_f32(tc_get_node_ty(ch)) { fv as f32 } else { fv };
             if tt.kind == TY_INT {
                 if d >= -9223372036854775808.0 && d < 9223372036854775808.0 {
-                    let tv = d as i64;
+                    let tv = d as! i64;
                     if unchk { return opt_new_int(nid, tc_wrap_storage(tv, tt.storage)); }
                     let tv_f: f64 = tv;
                     if tv_f == d && tc_fits_int_storage(tv, false, tt.storage) {
@@ -5025,6 +5029,8 @@ fn opt_tail_recurse(sp_id: u32) {
     if g_opt_nc == 0 { return; }
     let sp = g_tc_specs[sp_id as i64];
     if sp.rets_len != 1 || sp.body == NO_ID { return; }
+    let fn_d = g_ast_fns[sp.fn_id as i64];
+    if sp.decreases != NO_ID || (fn_d.flags & (FNF_TOTAL | FNF_INHERIT_TOT)) != 0 || fn_d.contracts_len > 0 { return; }
     let rt = g_tc_type_ids[sp.rets_off as i64];
     let rtt = g_ast_types[rt as i64];
     if rtt.kind != TY_INT || rtt.storage == IS_VARINT { return; }
@@ -5765,10 +5771,10 @@ recursive fn opt_materialize_node(nid: u32) -> u32 {
     if k == NK_UNARY || k == NK_ASCAST || k == NK_EARLYBLOCK || k == NK_LOOPEXPR ||
        k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC || k == NK_DOT {
         if n.a != NO_ID { g_ast_nodes[nid as i64].a = opt_materialize_node(n.a); }
-    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
+    } else if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
         if n.a != NO_ID { g_ast_nodes[nid as i64].a = opt_materialize_node(n.a); }
         if n.b != NO_ID { g_ast_nodes[nid as i64].b = opt_materialize_node(n.b); }
-    } else if k == NK_SLICEEXPR || k == NK_IFEXPR {
+    } else if k == NK_SLICEEXPR || k == NK_IFEXPR || k == NK_WHILE {
         if n.a != NO_ID { g_ast_nodes[nid as i64].a = opt_materialize_node(n.a); }
         if n.b != NO_ID { g_ast_nodes[nid as i64].b = opt_materialize_node(n.b); }
         if n.c != NO_ID { g_ast_nodes[nid as i64].c = opt_materialize_node(n.c); }

@@ -366,35 +366,30 @@ def render_landing(root, zh):
             <span class="k-cordis-gen-pill" id="k-cordis-gen-badge">{_t(zh, "当前激活代际：gen #1 (稳定)", "Active generation: gen #1 (healthy)")}</span>
           </div>
           <div class="k-pane-actions">
-            <button type="button" class="k-mini-btn k-mini-btn--solid" id="k-cordis-swap">{_t(zh, "热切换推理提供方 v1 → v2", "Hot-Swap ONNX Provider v1 → v2")}</button>
+            <button type="button" class="k-mini-btn k-mini-btn--solid" id="k-cordis-swap">{_t(zh, "热切换 TCP 流提供方 v1 → v2", "Hot-swap TCP stream provider v1 → v2")}</button>
             <button type="button" class="k-mini-btn" id="k-cordis-fault">{_t(zh, "模拟坏版本自动回滚", "Simulate Bad Digest Rollback")}</button>
           </div>
         </div>
         <div class="k-cordis-grid">
           <div class="k-cordis-nodes" id="k-cordis-nodes">
-            <button type="button" class="k-cordis-node is-selected" data-node="onnx">
+            <button type="button" class="k-cordis-node is-selected" data-node="tcp">
               <span class="k-node-dot is-live"></span>
-              <div><strong>onnx-runtime-cpu</strong><small id="k-onnx-ver">provider · gen #1 · pinned</small></div>
-              <span class="k-node-tag">AI</span>
-            </button>
-            <button type="button" class="k-cordis-node" data-node="tcp">
-              <span class="k-node-dot is-live"></span>
-              <div><strong>bounded-tcp-gateway</strong><small>ingress · max 4,096 streams</small></div>
+              <div><strong>TCP stream</strong><small id="k-tcp-generation">provider · gen #1 · pinned</small></div>
               <span class="k-node-tag">NET</span>
             </button>
-            <button type="button" class="k-cordis-node" data-node="ts">
+            <button type="button" class="k-cordis-node" data-node="policy">
               <span class="k-node-dot is-live"></span>
-              <div><strong>k-cordis-ts (QuickJS)</strong><small>guest ESM · top-level await</small></div>
-              <span class="k-node-tag">ESM</span>
+              <div><strong>TCP queue policy</strong><small>bounded reader capacity</small></div>
+              <span class="k-node-tag">POLICY</span>
             </button>
-            <button type="button" class="k-cordis-node" data-node="wasi">
+            <button type="button" class="k-cordis-node" data-node="diagnostics">
               <span class="k-node-dot is-live"></span>
-              <div><strong>wasm32-wasip1-host</strong><small>sandbox · preopened caps</small></div>
-              <span class="k-node-tag">WASI</span>
+              <div><strong>LSP diagnostics</strong><small>versioned provider</small></div>
+              <span class="k-node-tag">LSP</span>
             </button>
           </div>
           <div class="k-cordis-inspector">
-            <div class="k-code-card-bar"><span id="k-cordis-title">Service Contract · onnx-runtime-cpu</span><span class="k-code-tag" id="k-cordis-abi">ABI v1 · Verified</span></div>
+            <div class="k-code-card-bar"><span id="k-cordis-title">Service Contract · TCP stream</span><span class="k-code-tag" id="k-cordis-abi">ABI v1 · Verified</span></div>
             <div class="k-cordis-detail" id="k-cordis-detail"></div>
             <div class="k-cordis-log" id="k-cordis-log"></div>
           </div>
@@ -568,13 +563,13 @@ def render_landing(root, zh):
 def render_spec_open(zh):
     title = _t(
         zh,
-        "展开完整子系统规范、从源码构建与命令行参考手册（15 个架构章节）",
-        "Expand Complete Subsystem Specification, Source Build & CLI Reference (15 Sections)",
+        "展开完整子系统规范、从源码构建与命令行参考手册",
+        "Expand Complete Subsystem Specification, Source Build & CLI Reference",
     )
     sub = _t(
         zh,
-        "包含前端、语义分析、C/LTO 后端、WASI、目标运行时、LSP、Cordis、客体语言与安装构建全量说明",
-        "Includes front end, semantic checker, C/LTO backend, WASI, runtime, LSP, Cordis, guest languages, and build instructions",
+        "包含前端、语义分析、C/LTO 后端、WASI、目标运行时、LSP、Cordis 与安装构建全量说明",
+        "Includes front end, semantic checker, C/LTO backend, WASI, runtime, LSP, Cordis, and build instructions",
     )
     return (
         '<section class="k-spec-section k-bounds" aria-label="Full technical specification">'

@@ -4144,24 +4144,24 @@ fn tc_map_class_root_to_args(spec_id: u32, alt: TcRootAlt, arg_base: i64, nwritt
                        (tc_is_class_root(ma.root) ||
                         (g_tc_vars[ma.root as i64].type_id != NO_ID &&
                          tc_type_eq(tc_plain_of(g_tc_vars[ma.root as i64].type_id), comp_rty))) {
-                        if g_tc_vars[ma.root as i64].comps_len == 0 {
-                            tc_alloc_root_components_for(ma.root, comp_rty);
-                        }
-                        let mvd = g_tc_vars[ma.root as i64];
-                        if (comp_fi as u32) < mvd.comps_len {
-                            let cv = g_tc_var_ids[(mvd.comps_off + (comp_fi as u32)) as i64];
-                            if g_tc_vars[cv as i64].comp_base == NO_ID ||
-                               tc_type_eq(g_tc_vars[cv as i64].comp_base, comp_rty) {
-                                let _ = tc_roots_add_alt(proj, TcRootAlt {
-                                    root:  cv,
-                                    from:  ma.from,
-                                    flags: (ma.flags & RAF_EXACT) | RAF_PROJECTED,
-                                });
-                                mi += 1;
-                                continue;
-                            }
-                        }
-                    }
+                           if g_tc_vars[ma.root as i64].comps_len == 0 {
+                               tc_alloc_root_components_for(ma.root, comp_rty);
+                           }
+                           let mvd = g_tc_vars[ma.root as i64];
+                           if (comp_fi as u32) < mvd.comps_len {
+                               let cv = g_tc_var_ids[(mvd.comps_off + (comp_fi as u32)) as i64];
+                               if g_tc_vars[cv as i64].comp_base == NO_ID ||
+                                  tc_type_eq(g_tc_vars[cv as i64].comp_base, comp_rty) {
+                                   let _ = tc_roots_add_alt(proj, TcRootAlt {
+                                       root:  cv,
+                                       from:  ma.from,
+                                       flags: (ma.flags & RAF_EXACT) | RAF_PROJECTED,
+                                   });
+                                   mi += 1;
+                                   continue;
+                               }
+                           }
+                       }
                     let _ = tc_roots_add_alt(proj, ma);
                     mi += 1;
                 }
@@ -5735,6 +5735,7 @@ recursive fn tc_defer_collect_callees(nid: u32, out_base: i64) {
         let sd = g_ast_slits[n.b as i64];
         var i: u32 = 0;
         while i < sd.inits_len { tc_defer_collect_callees(g_ast_inits[(sd.inits_off + i) as i64].val, out_base); i += 1; }
+        tc_defer_collect_callees(sd.spread, out_base);
         return;
     }
     if k == NK_CONSTFOR || k == NK_CONSTIF {
@@ -5820,6 +5821,7 @@ recursive fn tc_check_defers_walk(nid: u32, spec_id: u32, named_vid: u32, rfvia:
             }
         }
         if g_tc_tmp_vis.len > cbase { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - cbase); }
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
         return;
     }
     if k == NK_BLOCK {
@@ -5835,13 +5837,78 @@ recursive fn tc_check_defers_walk(nid: u32, spec_id: u32, named_vid: u32, rfvia:
         return;
     }
     if k == NK_MATCHEXPR {
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
         var i: u32 = 0;
         while i < n.c { tc_check_defers_walk(g_ast_arms[(n.b + i) as i64].body, spec_id, named_vid, rfvia); i += 1; }
         return;
     }
-    if k == NK_WHILE { tc_check_defers_walk(n.b, spec_id, named_vid, rfvia); return; }
-    if k == NK_FORLOOP { tc_check_defers_walk(g_ast_fors[n.b as i64].body, spec_id, named_vid, rfvia); return; }
-    if k == NK_LOOPEXPR || k == NK_EARLYBLOCK { tc_check_defers_walk(n.a, spec_id, named_vid, rfvia); return; }
+    if k == NK_WHILE {
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
+        tc_check_defers_walk(n.b, spec_id, named_vid, rfvia);
+        return;
+    }
+    if k == NK_FORLOOP {
+        let fl = g_ast_fors[n.b as i64];
+        tc_check_defers_walk(fl.iter, spec_id, named_vid, rfvia);
+        tc_check_defers_walk(fl.body, spec_id, named_vid, rfvia);
+        return;
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var i: u32 = 0;
+        while i < vd.inits_len { tc_check_defers_walk(g_ast_node_ids[(vd.inits_off + i) as i64], spec_id, named_vid, rfvia); i += 1; }
+        return;
+    }
+    if k == NK_CALL {
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
+        let cd = g_ast_calls[n.b as i64];
+        var i: u32 = 0;
+        while i < cd.args_len { tc_check_defers_walk(g_ast_node_ids[(cd.args_off + i) as i64], spec_id, named_vid, rfvia); i += 1; }
+        if nid < g_tc_nflags.len && (g_tc_nflags[nid as i64] & TCNF_HAS_CINFO) != 0 {
+            tc_check_defers_walk(g_tc_calls[g_tc_naux[nid as i64] as i64].fv_body, spec_id, named_vid, rfvia);
+        }
+        return;
+    }
+    if k == NK_RETURN {
+        var i: u32 = 0;
+        while i < n.b { tc_check_defers_walk(g_ast_node_ids[(n.a + i) as i64], spec_id, named_vid, rfvia); i += 1; }
+        return;
+    }
+    if k == NK_STRUCTLIT {
+        let sd = g_ast_slits[n.b as i64];
+        var i: u32 = 0;
+        while i < sd.inits_len { tc_check_defers_walk(g_ast_inits[(sd.inits_off + i) as i64].val, spec_id, named_vid, rfvia); i += 1; }
+        tc_check_defers_walk(sd.spread, spec_id, named_vid, rfvia);
+        return;
+    }
+    if k == NK_ARRAYLIT {
+        if (n.flags & NF_FLAG0) != 0 {
+            tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
+            tc_check_defers_walk(n.b, spec_id, named_vid, rfvia);
+        } else if (n.flags & NF_FLAG1) != 0 {
+            tc_check_defers_walk(n.c, spec_id, named_vid, rfvia);
+        } else {
+            var i: u32 = 0;
+            while i < n.b { tc_check_defers_walk(g_ast_node_ids[(n.a + i) as i64], spec_id, named_vid, rfvia); i += 1; }
+        }
+        return;
+    }
+    if k == NK_ASSIGN || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR {
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
+        tc_check_defers_walk(n.b, spec_id, named_vid, rfvia);
+        return;
+    }
+    if k == NK_SLICEEXPR {
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
+        tc_check_defers_walk(n.b, spec_id, named_vid, rfvia);
+        tc_check_defers_walk(n.c, spec_id, named_vid, rfvia);
+        return;
+    }
+    if k == NK_UNARY || k == NK_ASCAST || k == NK_DOT || k == NK_INCDEC ||
+       k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_INLINEBLOCK || k == NK_BREAK {
+        tc_check_defers_walk(n.a, spec_id, named_vid, rfvia);
+        return;
+    }
     if k == NK_CONSTFOR || k == NK_CONSTIF {
         let blk = g_tc_naux[nid as i64];
         if blk != NO_ID { tc_check_defers_walk(blk, spec_id, named_vid, rfvia); }
@@ -6645,6 +6712,11 @@ recursive fn tc_retype_flex(nid: u32, tid: u32) {
     let is_lf = nid < g_tc_nflags.len && (g_tc_nflags[nid as i64] & TCNF_LITFLOAT) != 0;
     let is_tf = nid < g_tc_nflags.len && (g_tc_nflags[nid as i64] & TCNF_TOFLOAT) != 0;
     tc_set_node_ty(nid, tid);
+    // §6.3: keep literal arithmetic at full precision up to its final
+    // conversion. A lone negated literal still needs direct f32 rounding.
+    if is_lf && (g_tc_nflags[nid as i64] & TCNF_FLOAT_CONST) != 0 && n.kind == NK_BINARY {
+        return;
+    }
     if n.kind == NK_BINARY && is_lf {
         tc_retype_flex(n.a, tid);
         tc_retype_flex(n.b, tid);
@@ -6736,13 +6808,16 @@ recursive fn tc_retype_breaks(nid: u32, target: u32, tid: u32) {
             tc_retype_breaks(g_ast_inits[(sd.inits_off + i) as i64].val, target, tid);
             i += 1;
         }
+        tc_retype_breaks(sd.spread, target, tid);
         return;
     }
     if k == NK_ARRAYLIT {
         if (n.flags & NF_FLAG0) != 0 {
             tc_retype_breaks(n.a, target, tid);
             tc_retype_breaks(n.b, target, tid);
-        } else if (n.flags & NF_FLAG1) == 0 {
+        } else if (n.flags & NF_FLAG1) != 0 {
+            tc_retype_breaks(n.c, target, tid);
+        } else {
             var i: u32 = 0;
             while i < n.b {
                 tc_retype_breaks(g_ast_node_ids[(n.a + i) as i64], target, tid);
@@ -6859,6 +6934,11 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
             tc_error_node(nid, "cannot reference a resizable value nested in a variable-size prefix or an ADT payload; reference the owning variable instead");
             return v;
         }
+        let auto_ref = g_ast_types[dst_id as i64].kind == TY_REF && (v.flags & VALF_ISNULL) == 0 &&
+                       v.type_id != NO_ID && g_ast_types[v.type_id as i64].kind != TY_REF;
+        let auto_temp_ref = auto_ref &&
+                            (v.flags & (VALF_LVALUE | VALF_POINTEE | VALF_STORAGE_BRANCHES | VALF_STRLIT)) == 0 &&
+                            v.prov.roots.len == 0 && !v.prov.roots.unknown;
         if nid != NO_ID && g_ast_nodes[nid as i64].kind == NK_ARRAYLIT &&
            g_ast_types[dst_id as i64].kind == TY_SLICE &&
            tc_class_of(g_ast_types[dst_id as i64].sub) != SC_FIXED && !append_literal {
@@ -6875,6 +6955,9 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
             let is_h_ad = !is_rs_ad && tc_holds_plain_ref(dst_id);
             if is_rs_ad || is_h_ad {
                 var chk_v = v;
+                if auto_temp_ref {
+                    tc_roots_set(chk_v.prov.roots, tc_temp_root(), true, NO_ID, false);
+                }
                 if v.type_id != NO_ID && g_ast_types[v.type_id as i64].kind == TY_REF &&
                    (g_ast_types[v.type_id as i64].flags & TYF_OPTIONAL) == 0 &&
                    g_ast_types[dst_id as i64].kind != TY_REF {
@@ -6944,6 +7027,9 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
             };
             let v_wr = (v.prov.flags & PRVF_WRITABLE) != 0;
             var links = TcRoots {};
+            if auto_temp_ref {
+                tc_roots_set(links, tc_temp_root(), true, NO_ID, false);
+            }
             var ri: i64 = 0;
             while ri < v.prov.roots.len {
                 let a = tc_roots_get(v.prov.roots, ri);
@@ -7108,6 +7194,9 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
             }
         } else if g_ast_types[dst_id as i64].kind == TY_REF && (v.flags & VALF_ISVARINT) != 0 {
             out.prov.flags = out.prov.flags & (~PRVF_WRITABLE);
+        } else if auto_temp_ref {
+            tc_roots_set(out.prov.roots, tc_temp_root(), true, NO_ID, false);
+            out.prov.flags = out.prov.flags & (~PRVF_WRITABLE);
         }
         if !g_tc_in_call_adapt && nid != NO_ID && g_ast_types[dst_id as i64].kind == TY_REF && tc_user_ref_of(nid) {
             g_tc_warn_buf.clear();
@@ -7116,9 +7205,8 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
             g_tc_warn_buf.append(" binds by reference here without it (§4.1)");
             tc_warn_node(nid, g_tc_warn_buf[..]);
         }
-        if !g_tc_no_node_mut && nid != NO_ID && g_ast_types[dst_id as i64].kind == TY_REF &&
-           (v.flags & VALF_LVALUE) != 0 && (v.flags & VALF_ISNULL) == 0 &&
-           v.type_id != NO_ID && g_ast_types[v.type_id as i64].kind != TY_REF {
+        if !g_tc_no_node_mut && nid != NO_ID && auto_ref &&
+           (v.flags & VALF_STORAGE_BRANCHES) == 0 {
             if nid >= g_tc_nflags.len { tc_ensure_node_tables(); }
             g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_AUTOREF;
         }
@@ -7199,7 +7287,7 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
                 if !keep_arr_src {
                     tc_set_node_ty(nid, dst_id);
                 }
-                if (v.flags & (VALF_EMPTYARR | VALF_ISNULL | VALF_LITELEMS)) != 0 || tc_is_untyped_empty_array(v.type_id) {
+                if !auto_ref && ((v.flags & (VALF_EMPTYARR | VALF_ISNULL | VALF_LITELEMS)) != 0 || tc_is_untyped_empty_array(v.type_id)) {
                     tc_retype_branches(nid, dst_id);
                 }
                 if dst_k == TY_TASK && from_l != NO_ID &&

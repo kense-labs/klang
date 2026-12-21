@@ -156,6 +156,21 @@ void run_runtime_inline_tests(void) {
     chk(k_ffi_bytes((uint64_t)(uintptr_t)hello, 5, b) == 1 && tb.hdr.len == 5 && memcmp(tb.buf, "hello", 5) == 0, "ffi_bytes");
     chk(k_ffi_bytes(0, 5, b) == 0, "ffi_bytes null");
 
+    for (int64_t n = 0; n <= 32; ++n) {
+        uint8_t *input = (uint8_t *)malloc((size_t)n + 1);
+        chk(input != NULL, "allocate builder input");
+        for (int64_t i = 1; i <= n; ++i) input[i] = (uint8_t)i;
+        b = ib_reset(&tb);
+        memset(tb.buf, 0xff, sizeof tb.buf);
+        uint8_t first = 0;
+        k_bld_append(b, &first, 1);
+        k_bld_append(b, n ? input + 1 : NULL, n);
+        chk(tb.hdr.len == n + 1 && tb.stk.top == tb.buf + n + 1 &&
+            tb.buf[0] == 0 && (n == 0 || memcmp(tb.buf + 1, input + 1, (size_t)n) == 0) &&
+            tb.buf[n + 1] == 0xff, "builder appends exactly the requested bytes");
+        free(input);
+    }
+
     chk(k_mul_add_separate(2.0, 3.0, 4.0) == 10.0, "mul_add_separate");
     chk(k_mul_addf_separate(2.0f, 3.0f, 4.0f) == 10.0f, "mul_addf_separate");
     chk(k_mul_add(2.0, 3.0, 4.0) == 10.0, "mul_add macro");

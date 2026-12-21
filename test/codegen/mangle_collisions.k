@@ -38,4 +38,23 @@ fn main() {
     let k1: K<B> = K<B>.V { t: B { n: 7 } };
     let k2: K_g_B = K_g_B.V { x: 8 };
     print(k1, " ", k2);
+
+    // Match bindings keep the payload type across tag encodings, while two
+    // generic instances still have different payload layouts.
+    var numbers: K<i64>.. = K<i64>.V { t: 4294967297 };
+    var arrays: K<u8[3]>.. = K<u8[3]>.V { t: [2, 3, 5] };
+    match numbers {
+        V &v => {
+            fn read() -> i64 { v.t }
+            assert(read() == 4294967297);
+        },
+        W => { assert(false); },
+    }
+    match arrays {
+        V &v => {
+            fn read() -> i64 { v.t[0] as i64 + v.t[2] }
+            assert(read() == 7);
+        },
+        W => { assert(false); },
+    }
 }

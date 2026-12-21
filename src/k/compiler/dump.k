@@ -769,6 +769,12 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
         out.append("extern ");
         if (sf.flags2 & FNF2_EXTERN_PTR) != 0 { out.append("ptr "); }
     }
+    if (sf.flags & FNF_MAY_ABORT) != 0 { out.append("may_abort "); }
+    if (sf.flags & FNF_TOTAL) != 0 && (sf.flags & FNF_INHERIT_TOT) == 0 {
+        out.append("total ");
+    } else if (sf.flags & FNF_ABORTFREE) != 0 && (sf.flags & FNF_INHERIT_AF) == 0 {
+        out.append("abortfree ");
+    }
     if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 {
         out.append("checkfree ");
     }
@@ -817,6 +823,21 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
         out.push(';');
         return;
     }
+    var ci: u32 = 0;
+    while ci < sf.contracts_len {
+        let ct = g_ast_contracts[(sf.contracts_off + ci) as i64];
+        out.append(if ct.is_ensures { " ensures " } else { " requires " });
+        if ct.name.len > 0 {
+            out.append(ast_str(ct.name));
+            out.append(": ");
+        }
+        dump_node(out, ct.expr, ind);
+        ci += 1;
+    }
+    if sf.decreases != NO_ID {
+        out.append(" decreases ");
+        dump_node(out, sf.decreases, ind);
+    }
     out.push(' ');
     dump_node(out, sf.body, ind);
 }
@@ -862,6 +883,19 @@ recursive fn dump_structdecl(out: u8[>..]&, st_id: u32, ind: i64) {
     dump_generics(out, st.generics_off, st.generics_len);
     out.append(" {");
     dump_fields(out, st.fields_off, st.fields_len, ind);
+    var ii: u32 = 0;
+    while ii < st.invs_len {
+        let iv = g_ast_contracts[(st.invs_off + ii) as i64];
+        dump_nl(out, ind + 1);
+        out.append("invariant ");
+        if iv.name.len > 0 {
+            out.append(ast_str(iv.name));
+            out.append(": ");
+        }
+        dump_node(out, iv.expr, ind + 1);
+        out.push(',');
+        ii += 1;
+    }
     dump_nl(out, ind);
     out.push('}');
 }
@@ -1086,6 +1120,10 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
     if k == NK_WHILE {
         out.append("while ");
         dump_operand(out, n.a, ind, false);
+        if n.c != NO_ID {
+            out.append(" decreases ");
+            dump_operand(out, n.c, ind, false);
+        }
         out.push(' ');
         dump_node(out, n.b, ind);
         return;

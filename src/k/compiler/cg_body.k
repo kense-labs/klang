@@ -735,7 +735,7 @@ recursive fn cg_gen_loc_now(nid: u32) -> CgLoc {
     return lv;
 }
 
-recursive fn cg_add_view(vid: u32) -> bool {
+recursive fn cg_add_view(vid: u32, restrict_ptr: bool = false) -> bool {
     cg_ensure_var_tables();
     if g_cg_view_ep[vid as i64] == g_cg_fn_ep { return false; }
     let t = g_tc_vars[vid as i64].type_id;
@@ -754,7 +754,7 @@ recursive fn cg_add_view(vid: u32) -> bool {
     if cg_is_resz(s) {
         nb = cg_t();
         cg_b_ind();
-        cg_b_s("uint8_t *");
+        cg_b_s(if restrict_ptr { "uint8_t *__restrict " } else { "uint8_t *" });
         cg_b_str(nb);
         cg_b_s(" = ");
         cg_b_str(v.elems);
@@ -5678,10 +5678,34 @@ recursive fn cg_emit_bytes_of(call_nid: u32, ab: i64, fileidx: i32, line: u32) -
     return sv;
 }
 
+// A singleton image contains exactly its element's bytes. Only borrow a
+// stable identifier until the fresh frame has copied it. Appends can alias.
+recursive fn cg_frame_payload(nid: u32, acnt: i64) -> CgStr, CgStr {
+    let n = g_ast_nodes[nid as i64];
+    if acnt != 1 || n.kind != NK_ARRAYLIT || n.b != 1 || (n.flags & (NF_FLAG0 | NF_FLAG1)) != 0 {
+        return cg_payload_of(nid);
+    }
+    let item = g_ast_node_ids[n.a as i64];
+    if g_ast_nodes[item as i64].kind != NK_CALL || g_tc_nbi[item as i64] != B_COPY {
+        return cg_payload_of(nid);
+    }
+    let id = cg_call_first_arg(item);
+    let elem = g_ast_types[tc_get_node_ty(nid) as i64].sub;
+    if id == NO_ID || g_ast_nodes[id as i64].kind != NK_IDENT || g_tc_nsym[id as i64] == NO_ID ||
+       elem == NO_ID || g_ast_types[elem as i64].kind != TY_STRUCT || cg_cls(elem) != SC_VARIABLE ||
+       cg_has_rel_ref_any(elem) || tc_get_node_ty(id) != elem {
+        return cg_payload_of(nid);
+    }
+    let lv = cg_gen_loc(id);
+    if lv.t != elem || lv.val { return cg_payload_of(nid); }
+    let sz = cg_snapshot(g_tc_prim_ints[IS_I64 as i64], cg_size_x(elem, lv.s));
+    return lv.s, sz;
+}
+
 recursive fn cg_emit_to_bytes(ab: i64, acnt: i64, d0: CgDst, fileidx: i32, line: u32,
                               out_rets: CgStr[>..<]&) {
     cg_emit_le_check(fileidx, line);
-    let src, sz = cg_payload_of(g_cg_b_u32[ab]);
+    let src, sz = cg_frame_payload(g_cg_b_u32[ab], acnt);
     let pfx = cg_t();
     let pn = cg_t();
     cg_b_ind();
@@ -5744,6 +5768,7 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     let elem = g_ast_types[tid as i64].sub;
     let sl = cg_gen_pure(g_cg_b_u32[ab]);
     let vf = cg_verify_fn(elem);
+    let fixed = cg_is_fix(elem);
     let pay = cg_t();
     let pn = cg_t();
     let ok = cg_t();
@@ -5770,12 +5795,14 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     cg_b_ind();
     cg_b_s("int64_t ");
     cg_b_str(kv);
-    cg_b_s(" = k_uleb_check(");
+    cg_b_s(if fixed { " = k_uleb_check(" } else { " = k_uleb_check_image_prefix(" });
     cg_b_str(sl);
     cg_b_s(".data, ");
     cg_b_str(sl);
-    cg_b_s(".data + ");
-    cg_b_str(sl);
+    if fixed {
+        cg_b_s(".data + ");
+        cg_b_str(sl);
+    }
     cg_b_s(".len, &");
     cg_b_str(uv);
     cg_b_s(");\n");
@@ -5806,7 +5833,7 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     g_cg_ind -= 1;
     cg_l1("}");
     var bm = cg_str_add("NULL");
-    if !cg_is_fix(elem) && cg_has_rel_ref_any(elem) {
+    if !fixed && cg_has_rel_ref_any(elem) {
         let base, bstk = cg_bytes_temp();
         bm = base;
         let bn = cg_t();
@@ -5889,6 +5916,66 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     out_rets.push(ok);
 }
 
+recursive fn cg_emit_bounded_print(call_nid: u32, args_base: i64, count: i64) -> bool {
+    // Bound native scratch even for a print inside a recursive function.
+    if count > 16 { return false; }
+    var literal_bytes: i64 = 0;
+    var scalars: i64 = 0;
+    for i in count {
+        let arg = g_cg_b_u32[args_base + i];
+        let tid = tc_get_node_ty(arg);
+        let arg_node = g_ast_nodes[arg as i64];
+        if !cg_simple_text(call_nid, arg, tid) { return false; }
+        if arg_node.kind == NK_STRLIT {
+            literal_bytes += ast_str(arg_node.text).len;
+            if literal_bytes > 256 { return false; }
+        } else {
+            let kind = g_ast_types[tid as i64].kind;
+            if kind != TY_INT && kind != TY_FLT && kind != TY_BOOL { return false; }
+            if g_cg_tf_active && cg_contains_task_await(arg) { return false; }
+            scalars += 1;
+        }
+    }
+
+    let buffer = cg_t();
+    let len = cg_t();
+    let tail = cg_cat_str_s_str(buffer, " + ", len);
+    cg_l1("{");
+    g_cg_ind += 1;
+    cg_b_ind();
+    cg_b_s("uint8_t "); cg_b_str(buffer); cg_b_c('[');
+    cg_b_i64(literal_bytes + 1);
+    if scalars > 0 { cg_b_s(" + "); cg_b_i64(scalars); cg_b_s(" * K_FMT_MAX"); }
+    cg_b_s("];\n");
+    cg_b_ind();
+    cg_b_s("int64_t "); cg_b_str(len); cg_b_s(" = 0;\n");
+    for i in count {
+        let arg = g_cg_b_u32[args_base + i];
+        let arg_node = g_ast_nodes[arg as i64];
+        if arg_node.kind == NK_STRLIT {
+            let text = ast_str(arg_node.text);
+            if text.len == 0 { continue; }
+            let bytes = cg_str_raw(text);
+            cg_b_ind();
+            cg_b_s("K_MEMCPY("); cg_b_str(tail); cg_b_s(", ");
+            cg_b_str(bytes); cg_b_s(", "); cg_b_i64(text.len); cg_b_s(");\n");
+            cg_b_ind();
+            cg_b_str(len); cg_b_s(" += "); cg_b_i64(text.len); cg_b_s(";\n");
+        } else {
+            let formatted = cg_fmt_call(arg, tail);
+            cg_b_ind();
+            cg_b_str(len); cg_b_s(" += "); cg_b_str(formatted); cg_b_s(";\n");
+        }
+    }
+    cg_b_ind();
+    cg_b_str(buffer); cg_b_c('['); cg_b_str(len); cg_b_s("++] = '\\n';\n");
+    cg_b_ind();
+    cg_b_s("k_out_bytes("); cg_b_str(buffer); cg_b_s(", "); cg_b_str(len); cg_b_s(");\n");
+    g_cg_ind -= 1;
+    cg_l1("}");
+    return true;
+}
+
 recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
     let n = g_ast_nodes[call_nid as i64];
     let ab = g_cg_b_u32.len;
@@ -5900,6 +5987,8 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
     let ln = n.line;
 
     if bi == B_PRINT {
+        // These targets commit a whole data stack even for a short line.
+        if g_cg_opts.checked_data_stacks && cg_emit_bounded_print(call_nid, ab, acnt) { return; }
         let can_susp = g_cg_tf_active && acnt == 1 && cg_contains_task_await(g_cg_b_u32[ab]);
         var val_loc = CgLoc {};
         if can_susp { val_loc = cg_rendered_loc(g_cg_b_u32[ab]); }
@@ -5937,7 +6026,13 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
         }
         return;
     }
-    if bi == B_ASSERT {
+    if bi == B_PROVE || bi == B_ENSURE {
+        return; // Compile-time only BCE check; zero runtime code.
+    }
+    if bi == B_REQUIRE && call_nid < g_bce_nobc.len && g_bce_nobc[call_nid as i64] != 0 {
+        return; // Statically proved precondition; zero runtime code.
+    }
+    if bi == B_ASSERT || bi == B_REQUIRE {
         let a0 = g_cg_b_u32[ab];
         if cg_branch_chain(a0) {
             let ok = cg_lbl();
@@ -7876,10 +7971,21 @@ recursive fn cg_emit_task_result_take(sp_id: u32, access: CgStr, d0: CgDst,
     }
 }
 
+fn cg_direct_await_stage(kind: u8, ci: TcCallInfo) -> u32 {
+    return if kind == TAW_CHILD { cg_task_direct_stage(ci.spec_id, ci) } else { NO_ID };
+}
+
 recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: i64, out_rets: CgStr[>..<]&) {
     let n = g_ast_nodes[call_nid as i64];
     let cd = g_ast_calls[n.b as i64];
     let ci = g_tc_calls[g_tc_naux[call_nid as i64] as i64];
+    let stage = cg_direct_await_stage(cd.task_await, ci);
+    if stage != NO_ID {
+        // The child returns in this poll. Normal call emission passes the
+        // caller's output stacks to the stage and handles result layout.
+        cg_emit_spec_call(call_nid, stage, d0, dst_base, dst_len, out_rets);
+        return;
+    }
     let site_i = cg_tf_find_site(call_nid);
     let state = cg_cat_sc(cg_cat_si("f->wait.s", site_i), ".");
     let resume = g_cg_tf_sites[site_i].resume;
@@ -7991,7 +8097,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
             cg_b_ind(); cg_b_str(state); cg_b_s("child.suspended = 0;\n");
         }
         if em.has_child {
-            cg_b_ind(); cg_b_str(state); cg_b_s("child.child = (k_task_child){0};\n");
+            cg_b_ind(); cg_b_str(state); cg_b_s("child.child = (k_task_embedded){0};\n");
         }
         if em.pending_input_cleanup {
             cg_b_ind(); cg_b_str(state); cg_b_s("child.forwarded = false;\n");
@@ -8025,7 +8131,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
             cg_b_s(";\n");
         }
         cg_b_ind();
-        cg_b_s("if (!k_task_child_init(&f->child, &");
+        cg_b_s("if (!k_task_embedded_init(&f->child, &");
         cg_b_str(state);
         cg_b_s("child, &");
         cg_b_str(em.ops);
@@ -8128,7 +8234,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
         cg_b_ind();
         cg_b_s("k_task_poll ");
         cg_b_str(step);
-        cg_b_s(" = k_task_child_poll(&f->child);\n");
+        cg_b_s(" = k_task_embedded_poll(&f->child);\n");
         cg_b_ind();
         cg_b_s("if (");
         cg_b_str(step);
@@ -10920,7 +11026,8 @@ recursive fn cg_emit_call_ex(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: i
         cg_emit_extern_call(call_nid, sp_id, out_rets);
         return;
     }
-    cg_emit_spec_call(call_nid, sp_id, d0, dst_base, dst_len, out_rets);
+    let stage = cg_task_direct_stage(sp_id, ci);
+    cg_emit_spec_call(call_nid, if stage != NO_ID { stage } else { sp_id }, d0, dst_base, dst_len, out_rets);
 }
 
 recursive fn cg_emit_call(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
@@ -11061,6 +11168,98 @@ fn cg_name_scope_end(mark: i64) {
     }
 }
 
+recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_IDENT { return g_tc_nsym[nid as i64] == target_vid; }
+    if k == NK_BLOCK {
+        var i: u32 = 0;
+        while i < n.b {
+            if cg_loop_mentions_var(g_ast_node_ids[(n.a + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return cg_loop_mentions_var(n.c, target_vid);
+    }
+    if k == NK_IFEXPR || k == NK_SLICEEXPR {
+        return cg_loop_mentions_var(n.a, target_vid) ||
+               cg_loop_mentions_var(n.b, target_vid) ||
+               cg_loop_mentions_var(n.c, target_vid);
+    }
+    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
+        return cg_loop_mentions_var(n.a, target_vid) || cg_loop_mentions_var(n.b, target_vid);
+    }
+    if k == NK_INLINEBLOCK { return cg_loop_mentions_var(n.c, target_vid); }
+    if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY ||
+       k == NK_DOT || k == NK_ASCAST || k == NK_INCDEC || k == NK_BREAK {
+        return cg_loop_mentions_var(n.a, target_vid);
+    }
+    if k == NK_FORLOOP {
+        let fd = g_ast_fors[n.b as i64];
+        return cg_loop_mentions_var(fd.iter, target_vid) || cg_loop_mentions_var(fd.body, target_vid);
+    }
+    if k == NK_MATCHEXPR {
+        if cg_loop_mentions_var(n.a, target_vid) { return true; }
+        var i: u32 = 0;
+        while i < n.c {
+            if cg_loop_mentions_var(g_ast_arms[(n.b + i) as i64].body, target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var i: u32 = 0;
+        while i < vd.inits_len {
+            if cg_loop_mentions_var(g_ast_node_ids[(vd.inits_off + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if k == NK_CALL {
+        if cg_loop_mentions_var(n.a, target_vid) { return true; }
+        let cd = g_ast_calls[n.b as i64];
+        var i: u32 = 0;
+        while i < cd.args_len {
+            if cg_loop_mentions_var(g_ast_node_ids[(cd.args_off + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    if k == NK_RETURN {
+        var i: u32 = 0;
+        while i < n.b {
+            if cg_loop_mentions_var(g_ast_node_ids[(n.a + i) as i64], target_vid) { return true; }
+            i += 1;
+        }
+        return false;
+    }
+    return false;
+}
+
+fn cg_view_can_restrict(loop_nid: u32, lh: BceLoopHoist, ri: u32) -> bool {
+    if g_cg_opts.norestrict { return false; }
+    let vid = g_bce_hoist_refs[(lh.href_off + ri) as i64];
+    if vid >= g_cg_refalias_ep.len { return false; }
+    if g_cg_refalias_ep[vid as i64] != g_cg_fn_ep { return false; }
+    let r = g_cg_refalias[vid as i64];
+    if r == NO_ID || g_cg_aliaspath[vid as i64] != NO_ID { return false; }
+    let rvd = g_tc_vars[r as i64];
+    if rvd.owner_spec != g_cg_curspec || rvd.global_idx >= 0 { return false; }
+    // Ensure no other hoisted ref in this loop aliases the same local root or has an unknown root.
+    var rj: u32 = 0;
+    while rj < lh.href_len {
+        if rj != ri {
+            let v2 = g_bce_hoist_refs[(lh.href_off + rj) as i64];
+            if v2 >= g_cg_refalias_ep.len || g_cg_refalias_ep[v2 as i64] != g_cg_fn_ep { return false; }
+            let r2 = g_cg_refalias[v2 as i64];
+            if r2 == NO_ID || r2 == r { return false; }
+        }
+        rj += 1;
+    }
+    return !cg_loop_mentions_var(loop_nid, r);
+}
+
 recursive fn cg_view_scope_enter(loop_nid: u32) -> CgViewScopeMark {
     let m = CgViewScopeMark { refs_mark: g_cg_vs_refs.len, fields_mark: g_cg_vs_fields.len };
     var i: i64 = 0;
@@ -11070,7 +11269,8 @@ recursive fn cg_view_scope_enter(loop_nid: u32) -> CgViewScopeMark {
             var ri: u32 = 0;
             while ri < lh.href_len {
                 let vid = g_bce_hoist_refs[(lh.href_off + ri) as i64];
-                if cg_add_view(vid) { g_cg_vs_refs.push(vid); }
+                let use_r = cg_view_can_restrict(loop_nid, lh, ri);
+                if cg_add_view(vid, use_r) { g_cg_vs_refs.push(vid); }
                 ri += 1;
             }
             var fi: u32 = 0;
@@ -12436,6 +12636,33 @@ fn cg_open_task_ret_dst(sp_id: u32, ri: u32) -> CgDst {
     return cg_fresh_lv(res, rt);
 }
 
+// A materialized variable-size value already has its final byte layout.
+fn cg_copy_task_result(nid: u32, ri: u32, result_type: u32) -> bool {
+    if cg_cls(result_type) != SC_VARIABLE || cg_has_fill(nid) { return false; }
+    let expr = g_ast_nodes[nid as i64];
+    let value = if expr.kind == NK_CALL && g_tc_nbi[nid as i64] == B_COPY {
+        cg_call_first_arg(nid)
+    } else {
+        nid
+    };
+    if g_ast_nodes[value as i64].kind != NK_IDENT || cg_has_fill(value) ||
+       !cg_teq(tc_get_node_ty(value), result_type) { return false; }
+    let loc = cg_gen_loc(value);
+    if !cg_teq(loc.t, result_type) { return false; }
+    let size = cg_size_x(result_type, loc.s);
+    cg_b_ind();
+    cg_b_s("f->");
+    cg_b_str(cg_task_result_field(ri));
+    cg_b_s(" = k_task_copy_result(&f->");
+    cg_b_str(cg_task_result_stk_field(ri));
+    cg_b_s(", ");
+    cg_b_str(loc.s);
+    cg_b_s(", ");
+    cg_b_str(size);
+    cg_b_s(");\n");
+    return true;
+}
+
 recursive fn cg_gen_normal_return(vals_off: u32, vals_len: u32, on_error: bool = false) {
     let sp_id = g_cg_curspec;
     let sp = g_tc_specs[sp_id as i64];
@@ -12467,11 +12694,13 @@ recursive fn cg_gen_normal_return(vals_off: u32, vals_len: u32, on_error: bool =
         } else {
             var i: u32 = 0;
             while i < vals_len {
-                let dst = cg_open_task_ret_dst(sp_id, i);
                 let vi = g_ast_node_ids[(vals_off + i) as i64];
                 let rt = g_tc_type_ids[(sp.rets_off + i) as i64];
-                if cg_is_bytes_t(rt) { cg_gen_construct(vi, dst.s, dst.t, dst.lenlv); }
-                else { cg_gen_any(vi, dst); }
+                if !cg_copy_task_result(vi, i, rt) {
+                    let dst = cg_open_task_ret_dst(sp_id, i);
+                    if cg_is_bytes_t(rt) { cg_gen_construct(vi, dst.s, dst.t, dst.lenlv); }
+                    else { cg_gen_any(vi, dst); }
+                }
                 i += 1;
             }
         }
@@ -13977,10 +14206,9 @@ recursive fn cg_gen_any(nid: u32, d: CgDst) {
                 } else if cg_empty_layout(vdecl.fields_off, vdecl.fields_len) {
                     bn = cg_fixed_local(vt, bn, cg_str_add("{0}"), false, binder);
                 } else if payload.len > 0 {
-                    let off = cg_str_begin();
-                    cg_str_push_s("*("); cg_str_push_str(cg_ct0(vt)); cg_str_push_s(" *)(");
-                    cg_str_push_str(payload); cg_str_push_c(')');
-                    bn = cg_fixed_local(vt, bn, cg_str_end(off), true, binder);
+                    bn = cg_fixed_local(vt, bn, CgStr {}, true, binder);
+                    cg_b_ind(); cg_b_s("K_MEMCPY(&"); cg_b_str(bn); cg_b_s(", ");
+                    cg_b_str(payload); cg_b_s(", sizeof("); cg_b_str(bn); cg_b_s("));\n");
                 } else {
                     bn = cg_fixed_local(vt, bn, cg_cat_str_s_str(sv, ".u.v_", cg_sanitize_ast(vdecl.name)), true, binder);
                 }

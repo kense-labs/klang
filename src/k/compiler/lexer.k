@@ -129,50 +129,100 @@ fn lex_push_err(
     });
 }
 
-// Fast pure-K float parser for decimal (exact IEEE-754 via std::parse_flt)
-// and C99 hex float spellings (without `_`).
-fn lex_parse_f64_digits(buf: u8[:], is_hex: bool) -> f64 {
-    if is_hex {
-        // Format: 0x<hex>[.<hex>]p[+-]<dec>
-        var i:   i64 = 2;
-        var val: f64 = 0.0;
-        while i < buf.len && buf[i] != '.' && buf[i] != 'p' && buf[i] != 'P' {
-            val = val * 16.0 + lex_hex_val(buf[i]);
-            i += 1;
-        }
-        if i < buf.len && buf[i] == '.' {
-            i += 1;
-            var scale: f64 = 1.0 / 16.0;
-            while i < buf.len && buf[i] != 'p' && buf[i] != 'P' {
-                val = val + lex_hex_val(buf[i]) * scale;
-                scale = scale / 16.0;
-                i += 1;
-            }
-        }
-        var exp: i64 = 0;
-        var eneg = false;
-        if i < buf.len && (buf[i] == 'p' || buf[i] == 'P') {
-            i += 1;
-            if i < buf.len && buf[i] == '-' { eneg = true; i += 1; }
-            else if i < buf.len && buf[i] == '+' { i += 1; }
-            while i < buf.len {
-                if exp < 100000 { exp = exp * 10 + (buf[i] - '0'); }
-                i += 1;
-            }
-        }
-        if eneg { exp = -exp; }
-        var p = exp;
-        while p > 0 {
-            val = val * 2.0;
-            p -= 1;
-        }
-        while p < 0 {
-            val = val * 0.5;
-            p += 1;
-        }
-        return val;
+// Keep the leading 61..64 bits and a sticky bit. Combine the radix point
+// and the p exponent before rounding, even for subnormal results.
+fn lex_hex_float(buf: const u8[:], narrow: bool) -> f64 {
+    var sig: u64 = 0;
+    var sticky = false;
+    var scale = 0;
+    var fraction = false;
+    var i = 2;
+    while i < buf.len {
+        let c = buf[i];
+        i++;
+        if c == 'p' || c == 'P' { break; }
+        if c == '_' { continue; }
+        if c == '.' { fraction = true; continue; }
+        if fraction { scale -= 4; }
+        let digit = lex_hex_val(c);
+        if sig >> 60 == 0 { sig = (sig << 4) | digit; }
+        else { scale += 4; sticky = sticky || digit != 0; }
     }
+    if sig == 0 { return 0.0; }
+    scale += lex_float_exponent(buf[i..]);
+    let bits = 64 - clz(sig);
+    let precision = if narrow { 24 } else { 53 };
+    let emin = if narrow { -149 } else { -1074 };
+    let emax = if narrow { 127 } else { 1023 };
+    if scale + bits <= emin - 1 { return 0.0; }
+    if scale + bits > emax + 1 { return 1.0 / 0.0; }
+    let drop = max(bits - precision, emin - scale);
+    if drop > 0 {
+        let half: u64 = 1 << (drop - 1);
+        let low = sig & (half - 1);
+        let guard_bit = (sig & half) != 0;
+        if drop == 64 { sig = 0; } else { sig >>= drop; }
+        if guard_bit && (sticky || low != 0 || (sig & 1) != 0) { sig++; }
+        scale += drop;
+    }
+    let value = float_text::ldexp(sig, scale as! i32);
+    if narrow { return value as f32; }
+    return value;
+}
 
+// A source span is at most 2^32 bytes. Even a point offset of four
+// bits per source byte cannot cancel an exponent beyond this limit.
+fn lex_float_exponent(s: const u8[:]) -> i64 {
+    var e = 0;
+    for c in s {
+        if c >= '0' && c <= '9' && e < 20000000000 { e = e * 10 + (c - '0'); }
+    }
+    return if s.len > 0 && s[0] == '-' { -e } else { e };
+}
+
+// A decimal may round to the exact midpoint of two f32 values in f64.
+// Only then do we need the original digits to decide the direction.
+fn lex_round_f32(s: const u8[:], v: f64) -> f64 {
+    let rounded: f32 = v as f32;
+    if s.len == 0 || !(v >= 0x1p-150 && v < 0x1p128) { return rounded; }
+    let bits = float_text::bits_of(v);
+    let e = ((bits >> 52) as i64) - 1023;
+    let step = max(e - 23, -149);
+    let shift = step - e + 51;
+    let unit: u64 = 1 << shift;
+    let mant = (bits & 0xfffffffffffff) | 0x10000000000000;
+    if (mant & (unit + unit - 1)) != unit { return rounded; }
+    if s.len > 1 && (s[1] == 'x' || s[1] == 'X') { return lex_hex_float(s, true); }
+    let midpoint = mant >> shift;
+    var digits: u32[>..] = [];
+    var scale = 0;
+    var fraction = false;
+    var taken = 0;
+    var sticky = false;
+    for i in s.len {
+        let c = s[i];
+        if c == 'e' || c == 'E' { scale += lex_float_exponent(s[i + 1..]); break; }
+        if c == '.' { fraction = true; continue; }
+        if c == '_' { continue; }
+        if fraction { scale--; }
+        if taken == 0 && c == '0' { continue; }
+        // Every binary32 midpoint has fewer than 160 significant decimal digits.
+        if taken < 160 {
+            float_text::big_mul_add(digits, 10, c - '0');
+            taken++;
+        } else {
+            sticky = sticky || c != '0';
+            scale++;
+        }
+    }
+    let cmp = float_text::compare_exact(digits[..], scale, midpoint, step - 1);
+    if cmp == 0 && !sticky { return rounded; }
+    let m = if cmp < 0 { midpoint - 1 } else { midpoint + 1 };
+    return float_text::ldexp(m, (step - 1) as! i32) as f32;
+}
+
+fn lex_parse_f64_digits(buf: u8[:], is_hex: bool) -> f64 {
+    if is_hex { return lex_hex_float(buf, false); }
     // Decimal float: exact IEEE-754 rounding via std::parse_flt
     let fv, _ = parse_flt(buf);
     return fv;

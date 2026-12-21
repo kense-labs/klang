@@ -50,7 +50,7 @@ supplies the library paths. Start the server with a manifest and libraries
 that the host trusts. Native code runs with the server's privileges.
 
 Build a provider against `extensions/cordis/src/diagnostics.h` in the source tree
-or `include/cordis/diagnostics.h` in a Cordis/cloud release. Export
+or `include/cordis/diagnostics.h` in a Cordis release. Export
 `k_cordis_diagnostics_v1` with the descriptor and callbacks from that
 header. `start` allocates instance state and returns zero on success.
 `stop` releases the state once even if startup fails. The compiler lends
@@ -188,7 +188,7 @@ through the call that releases the operation.
 Configure standalone with `cmake -S extensions/cordis -B build-cordis` (or
 from the root with `-DK_ENABLE_CORDIS=ON -DK_BUILD_TCP_READ_PROVIDER=ON`) and
 build the `k_cordis_tcp_read` target to obtain the shared library. Its entry
-point is `k_cordis_tcp_read_v1`. Cordis release packages (`--cordis` / `--cloud`)
+point is `k_cordis_tcp_read_v1`. Cordis release packages (`--cordis`)
 include the C contract in `include/cordis/tcp_read.h`. The optional module is
 built separately.
 
@@ -319,207 +319,11 @@ the limit is exceeded. The error code is `stream_capacity_denied` and its
 chain identifies both providers.
 
 The generic resolver can inspect graphs for other service contracts. The
-application host supports `tcp.stream`, `tcp.policy`, and `inference`
+application host supports `tcp.stream` and `tcp.policy`
 activation. Native providers run with the application's privileges. The core
 release ships the C declarations under `include/cordis/`. The application
 host and provider libraries are deployed separately.
 [Application integration test](../testing.md#running-the-suite)
-
-## Locked CPU inference
-
-The optional ONNX Runtime provider implements `inference` through the
-engine's C API. It accepts a self-contained ONNX graph with one fixed-shape,
-contiguous float32 input and output and uses the CPU execution provider. Each
-header-compatible runtime is supplied as a local library. The manifest lock
-records the provider artifact, model, and runtime library digests.
-[ONNX Runtime C API](https://onnxruntime.ai/docs/get-started/with-c.html)
-
-Place the SDK headers in the chosen root's `include/` directory. The
-integration test looks for the engine library under `lib/` or `bin/` in
-the same root. The reference test uses ONNX Runtime 1.24.4.
-[Microsoft ONNX Runtime package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
-
-```sh
-cmake -S . -B build -DK_ENABLE_CORDIS=ON -DK_BUILD_CORDIS_HOST=ON -DK_BUILD_CORDIS_TESTS=ON \
-    -DK_ONNXRUNTIME_ROOT=/path/to/onnxruntime
-cmake --build build
-ctest --test-dir build -R '^cordis_onnx_inference$' --output-on-failure
-k cordis resolve inference --manifest providers.json
-```
-
-The provider entry in `providers.json` names the platform's built
-`k_cordis_onnx` module and supplies these tracked inputs. The runtime
-library must expose `OrtGetApiBase`.
-
-```json
-{
-  "version": 2,
-  "providers": {
-    "cpu": {
-      "service": "inference",
-      "version": 1,
-      "library": "providers/libk_cordis_onnx.so",
-      "inputs": { "model": "models/classifier.onnx", "runtime": "engine/libonnxruntime.so" }
-    }
-  }
-}
-```
-
-Save the resolved document as a lock and pass it with the manifest to
-`cordis::open_inference`. A TCP graph can instead declare `inference` as
-a dependency of its selected `tcp.stream` provider. Activation verifies
-the file digests, loads the declared runtime by path, and initializes the
-session from the verified model bytes before publishing the graph.
-
-`cordis::inference_layout` gives the input and output shapes.
-`cordis::infer` copies the input into an owned request. Claim its task
-with `cordis::inference_task` and drive it with
-`native_task<cordis::InferenceResult>`. A zero status indicates that the
-owned request has a result. Copy it with `cordis::inference_output` and
-release the request with `cordis::close_inference`. Cancellation requests
-termination through the C API and drains the worker before releasing its
-session. A new request uses the current provider while older requests and
-tasks retain their original model generation.
-
-The model file limit is 64 MiB. Each published tensor supports up to eight
-axes and 1,048,576 elements. Each generation has one request slot, held
-until both the request and its task are released. A second request reports
-`inference_busy`.
-
-`cordis::inference_workspace` samples the active CPU allocation arena,
-including reserved bytes, bytes in use, and the session's peak bytes in use.
-It also reports live retired generations and sums the reserved bytes of
-those with telemetry. A retirement entry expires when its last request,
-task or dependent service releases the generation. The last activation
-sample sums the outgoing, staged and already-retired arenas immediately
-before successful publication. A rejected replacement preserves this
-sample and the active graph.
-
-The inference ABI makes arena telemetry optional. The measurement flags
-indicate which readings are available, including whether all arenas were
-measured at publication. CPU providers built with ONNX Runtime 1.23 or
-later use each session's allocator statistics. Process RSS also includes
-the host, runtime, model parsing buffers, thread stacks and memory outside
-the CPU arena. Measure RSS separately when establishing process budgets.
-[ONNX Runtime CPU allocator](https://onnxruntime.ai/docs/get-started/with-c.html)
-
-## Loopback inference gateway
-
-`extensions/cordis/examples/inference_gateway.k` serves one request per TCP connection.
-K owns request validation, the inference task scope, the provider transition
-and response framing. The optional application host owns the sockets and
-the bounded FIFO of accepted connections. It processes one active request
-and binds IPv4 loopback. The optional ONNX Runtime provider remains
-selectable through the locked `inference` service.
-
-Put the application host shared library under `lib/` beside the K
-source for `k run` or beside the executable for `k build`. Use the
-inference manifest above to create its startup lock.
-
-The Linux cloud archive includes `k-inference-gateway`, the application
-host, the CPU provider and its engine. In your application manifest, point
-the provider's `library` to the installed `lib/libk_cordis_onnx.so` and its
-`runtime` input to the installed `lib/libonnxruntime.so`. Point `model` to
-your model file, resolve the startup lock with the installed `k`, and run
-`k-inference-gateway` with the manifest, lock and numeric options below.
-[Cloud release build](../testing.md#rebuilding-the-linux-cloud-release)
-
-```sh
-k cordis resolve inference --manifest providers.json > initial.lock
-k run --offline gateway.k -- providers.json initial.lock 0 8 2000 16384 256 0
-```
-
-The numeric options set the port, pending connection limit, request
-deadline in milliseconds, tensor element limit, response frame element
-limit and number of dequeued connections before exit. Port zero selects
-an ephemeral port printed in the `ready` line. A connection count of zero
-runs until stopped. The tensor limit applies to both model tensors. The
-optional final arguments `MARKER PROVIDER LOCK` trigger one attempt to
-activate a replacement at a request boundary or while inference is parked.
-The already-running request keeps its original generation. A failed
-activation preserves the current generation.
-
-Append `--workspace` for JSON snapshots on standard output after startup,
-after a replacement attempt, and before shutdown. Each snapshot has the
-prefix `workspace` followed by its phase and one JSON object. The wire
-protocol is independent of these diagnostics.
-
-### Linux deployment memory budget
-
-Place the gateway in a dedicated Linux cgroup v2 before execution. Set
-`memory.max` to the deployment budget and `memory.swap.max` to zero.
-Append `--memory-budget-mib MIB` to make the gateway verify those limits
-before it loads the model or binds the listener. It accepts an effective
-limit at or below the requested bytes and checks readable ancestors of the
-process's actual cgroup. A missing or insufficient boundary fails startup.
-The deployment supervisor owns the limits and group membership for the
-life of the gateway.
-
-For a Docker deployment, use the same value for `--memory` and
-`--memory-swap`. Run the gateway and its loopback client in the same
-network namespace. The cgroup charge includes the runtime and both model
-generations during replacement. If reclaim fails under the hard limit,
-Linux can terminate the process. A replacement rejected by Cordis still
-preserves the current generation while the process is alive.
-[Linux cgroup v2 memory controller](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory) ·
-[Docker memory constraints](https://docs.docker.com/engine/containers/resource_constraints/#limit-a-containers-access-to-memory)
-
-### Supervised OOM rollback
-
-The Linux cloud release also ships `k-inference-supervisor`. Provision an
-empty worker cgroup with its own `memory.max`, `memory.swap.max=0`, and
-`memory.oom.group=1`. Run the supervisor outside that group and delegate
-process migration to it. The worker enters the group before executing the
-gateway. Keep enough memory for the supervisor in the enclosing cgroup.
-
-```sh
-k-inference-supervisor --worker-cgroup /sys/fs/cgroup/cordis/worker \
-  --memory-budget-mib 96 \
-  --reload promote candidate candidate.lock --rollback-file candidate.rolled-back \
-  -- providers.json stable.lock 8000 8 2000 16384 256 0
-```
-
-The supervisor requires a fixed nonzero port for recovery. Keep the stable
-manifest, lock and their inputs available and unchanged for its lifetime.
-On `SIGKILL` with a rise in the worker group's `oom_kill` counter, it retries
-once with the stable lock. If a rollout was enabled, it writes and syncs the
-rollback file before retrying. Later starts with that file present suppress
-the same rollout even if its reload marker is still present. Use a distinct
-rollback file for each rollout. Clients can reconnect to the same port after
-the replacement worker reports `ready`. A second OOM exhausts the retry.
-
-[Cgroup delegation](https://docs.kernel.org/admin-guide/cgroup-v2.html#delegation)
-
-Each request starts with the ASCII bytes `KIG1`, a little-endian 32-bit
-element count and that many IEEE 754 little-endian `f32` values. The
-client sends one request and keeps its write half open until it receives
-the terminal frame. The server sends frames with a one-byte tag and a
-little-endian 32-bit payload byte count. Tag 1 carries a tensor chunk,
-and terminal frames carry zero bytes.
-
-| Tag | Meaning |
-| --- | --- |
-| 1 | Tensor data |
-| 2 | Complete |
-| 3 | Invalid request |
-| 4 | Deadline expired |
-| 5 | Admission queue is full |
-| 6 | Inference failed |
-
-The model produces its whole tensor before framing starts. The deadline is
-monotonic and starts at socket acceptance. It applies while queued, during
-I/O and while waiting for inference. An expired or disconnected request
-cancels its outstanding inference and drains it before the active slot
-is reused. Provider startup and foreign cancellation drain can outlast
-the deadline. Deadline and overload notifications are best effort.
-Clients consume the tensor only after a tag 2 terminal frame. The
-element limit bounds application-owned tensor buffers. Model weights,
-backend workspace and operating-system socket buffers contribute to
-process and system memory independently.
-
-`ctest --test-dir build -R '^cordis_inference_gateway$' --output-on-failure`
-uses the ONNX SDK build above to exercise the wire protocol with both
-execution backends.
 
 ## User-selected components
 
@@ -557,7 +361,7 @@ resources. Typed closures implement callbacks, `async fn` implements startup
 and shutdown, and decorators can declare service and event metadata. Use
 explicit registration in the first prototype and verify that a decorated
 registration produces the same metadata and lifecycle.
-[First-class functions](functions_and_typescript_runtime.md#first-class-function-values),
+[First-class functions](function_values.md#first-class-function-values),
 [Async functions and decorators](async_and_decorators.md)
 
 ## Extension points
@@ -566,16 +370,13 @@ registration produces the same metadata and lifecycle.
 | --- | --- | --- |
 | `k check`, `k build`, and `k lsp` | Diagnostics and read-only analysis of a checked compilation snapshot | Linters, code actions, declaration-driven generation, and backends with versioned input contracts |
 | Native K runtime | Application services, event handlers, and configuration providers | I/O adapters, tracing exporters, and application-level middleware |
-| Optional TypeScript runtime profile | TypeScript transform, ECMAScript engine, module resolution and compatibility services | Node.js adapters and host integrations verified by versioned compatibility tests |
-| Optional Cordis build driver | Source transforms that turn extended source into ordinary K, guest artifacts and source maps | Editor overlays and offline rebuilds from the same lock |
-| Foreign-language host | Selected Python and TypeScript execution adapters | Additional languages with the same typed boundary through C ABI, isolated processes, or Wasm components |
+| Optional Cordis build driver | Source transforms that turn extended source into ordinary K, build assets and source maps | Editor overlays and offline rebuilds from the same lock |
 
 Built-in providers exposed at these extension points use the same interfaces
 as external components. The compiler owns the language grammar, type system,
 reference checking, and IR invariants. Generated K source goes through the
 normal checker. A build driver's source transform runs before the compiler
-reads those modules. Guest syntax, engines and Node.js compatibility stay in
-the project-selected components. The compiler holds a fixed set of components
+reads those modules. The compiler holds a fixed set of components
 for an entire compile or check. A long-lived LSP host can change the set
 between requests.
 Artifact-producing extensions declare their inputs. Cache entries include
@@ -592,10 +393,7 @@ K or C shared libraries using a versioned C ABI, with opaque handles,
 explicit ownership, and fixed-layout data at the boundary. The existing K
 shared-library build and `export fn` are the starting point for the adapter.
 The bootstrap loader can live in C or C++ without a JavaScript engine.
-TypeScript components can later use the same registry through a bridge once
-the optional TypeScript runtime is active. [K shared library builds](../command_line.md#3-building-an-executable),
-[TypeScript runtime architecture](functions_and_typescript_runtime.md#runtime-architecture)
-[Embedded language adapters](embedded_languages.md)
+[K shared library builds](../command_line.md#3-building-an-executable).
 
 For a replacement, prepare the new component and its affected dependents in
 a staging context. Load a new native binary under a distinct artifact path
@@ -614,7 +412,7 @@ Service scope controls lookup and lifecycle. In-process native code shares
 the host's privileges. A host that runs untrusted components needs a separate
 execution boundary and an explicit service protocol. Distribute the core
 registry with `k` and share it across hosts without requiring the optional
-TypeScript runtime or downloading a copy for each project.
+runtime dependencies for each project.
 
 ## Implementation and acceptance
 
@@ -627,9 +425,3 @@ TypeScript runtime or downloading a copy for each project.
    rollback, removal during an active async callback, and release of all
    registrations and handles. Verify that in-flight calls never enter
    unloaded code.
-3. Load a TypeScript component through the optional runtime and let it
-   consume a K-provided service. Replace it while an async call is pending.
-   Verify that the old call settles according to the service contract and
-   new calls use the new implementation. Expose the active component and
-   service graph in machine-readable diagnostics to make these states
-   inspectable by an agent harness.

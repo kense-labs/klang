@@ -713,6 +713,8 @@ void k_gfx_maximize(void) {
 }
 
 void k_gfx_quit(void) { gfx.quit = true; }
+void k_gfx_defer_close(uint8_t on) { gfx.defer_close = on != 0; }
+uint8_t k_gfx_close_requested(void) { return gfx.close_requested; }
 
 /* --- frames ------------------------------------------------------------------ */
 
@@ -999,6 +1001,7 @@ uint8_t k_gfx_frame(void) {
     for (int i = 0; i < K_GFX_MAX_GAMEPADS; i++)
         gfx.gamepads[i].pressed = gfx.gamepads[i].released = 0;
     gfx.nevents = 0;
+    gfx.close_requested = false;
     bool resized = false;
     if (on_demand) {
         /* SDL's own updates are off. The idle wait leaves SDL's poll sentinel
@@ -1011,7 +1014,8 @@ uint8_t k_gfx_frame(void) {
         switch (e.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                gfx.quit = true;
+                if (gfx.defer_close) gfx.close_requested = true;
+                else gfx.quit = true;
                 break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
@@ -1265,6 +1269,16 @@ uint8_t k_gfx_set_cursor_visible(uint8_t visible) {
     }
     gfx.cursor_visible = show;
     return 1;
+}
+
+uint8_t k_gfx_inject_close(uint8_t app) {
+    if (!gfx_need_open("inject_close")) return 0;
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = app ? SDL_EVENT_QUIT : SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    e.common.timestamp = SDL_GetTicksNS();
+    if (!app && gfx.window) e.window.windowID = SDL_GetWindowID(gfx.window);
+    return SDL_PushEvent(&e);
 }
 
 uint8_t k_gfx_inject_focus(uint8_t focused) {
