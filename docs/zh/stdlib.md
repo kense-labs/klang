@@ -66,7 +66,7 @@
 * `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
 <a id="module-map"></a>
-## 标准库领域速查表（188 个零外部依赖纯 K 模块）
+## 标准库领域速查表（209 个零外部依赖纯 K 模块）
 
 | 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
 |---|---|---|

@@ -3179,6 +3179,55 @@ fn main() {
             assert r_cc_bad.returncode == 1 and j_cc_bad["ok"] is False and j_cc_bad["summary"]["counterexamples"] == 1, j_cc_bad
         print("  [E2E PASS] V24 --cross-check, rich SARIF 2.1.0 witness traces, and --stats verified")
 
+    # 29. S-036 Symbolic Positive-Divisor Remainder Bounds (VN_MOD, builtin & z3)
+    print("[29/29] S-036 formal verification: symbolic positive-divisor remainder bounds (VN_MOD)...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_s036_") as td:
+        tdp = Path(td)
+        env_s36 = dict(os.environ)
+        env_s36["K_HOME"] = str(tdp / "khome")
+        s36_ok = tdp / "s36_ok.k"
+        s36_ok.write_text(
+            "fn mod_bounds(a: i64, b: i64) -> i64\n"
+            "    requires 0 <= a && a <= 1000000 && 1 <= b && b <= 1000\n"
+            "    ensures in_range: 0 <= result && result < b && result <= a\n"
+            "{ return a % b; }\n"
+            "fn mod_small(a: i64, b: i64) -> i64\n"
+            "    requires 0 <= a && a < b && b <= 1000\n"
+            "    ensures exact_id: result == a\n"
+            "{ return a % b; }\n"
+            "fn mod_neq(a: i64, b: i64) -> i64\n"
+            "    requires 0 <= a && a <= 1000 && 1 <= b && b <= 5\n"
+            "    ensures not_nine: result != 9\n"
+            "{ return a % b; }\n"
+            "fn main() { print(mod_bounds(17, 5), \" \", mod_small(3, 7), \" \", mod_neq(14, 5)); }\n",
+            encoding="utf-8",
+        )
+        r_s36_run = run([str(exe), "run", str(s36_ok)])
+        assert r_s36_run.returncode == 0 and r_s36_run.stdout.decode().strip() == "2 3 4", (r_s36_run.stdout, r_s36_run.stderr)
+        r_s36_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(s36_ok)],
+                                  capture_output=True, text=True, env=env_s36)
+        j_s36_bi = json.loads(r_s36_bi.stdout)
+        assert r_s36_bi.returncode == 0 and j_s36_bi["ok"] is True and j_s36_bi["summary"]["smt_verified"] == 3, j_s36_bi
+        s36_bad = tdp / "s36_bad.k"
+        s36_bad.write_text(
+            "fn mod_neg_unsound(a: i64, b: i64) -> i64\n"
+            "    requires -10 <= a && a <= 10 && 1 <= b && b <= 5\n"
+            "    ensures nonneg: result >= 0\n"
+            "{ return a % b; }\n"
+            "fn main() { print(mod_neg_unsound(3, 2)); }\n",
+            encoding="utf-8",
+        )
+        r_s36_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(s36_bad)],
+                                   capture_output=True, text=True, env=env_s36)
+        j_s36_bad = json.loads(r_s36_bad.stdout)
+        assert r_s36_bad.returncode == 1 and j_s36_bad["ok"] is False and j_s36_bad["summary"]["counterexamples"] == 1, j_s36_bad
+        if shutil.which("z3"):
+            r_s36_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s36_ok)],
+                                      capture_output=True, text=True, env=env_s36)
+            j_s36_cc = json.loads(r_s36_cc.stdout)
+            assert r_s36_cc.returncode == 0 and j_s36_cc["ok"] is True and j_s36_cc["summary"]["cross_checked"] == 3 and j_s36_cc["summary"]["cross_disagreements"] == 0, j_s36_cc
+        print("  [E2E PASS] S-036 symbolic positive-divisor remainder bounds (VN_MOD) verified on builtin & z3")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

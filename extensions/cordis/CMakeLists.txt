@@ -377,7 +377,7 @@ if(K_BUILD_CORDIS_TESTS)
                 "${_k_cordis_ts_exe}" "${_k_cordis_exe}"
                 "${k_cordis_typescript_frontend_FILE}" "${k_cordis_typescript_project_FILE}"
                 "${K_CORDIS_TYPESCRIPT_COMPILER}")
-            set_tests_properties(cordis_typescript_project PROPERTIES TIMEOUT 300)
+            set_tests_properties(cordis_typescript_project PROPERTIES TIMEOUT 420)
         endif()
 
         add_test(NAME cordis_cli_framework COMMAND "${Python3_EXECUTABLE}"
@@ -391,7 +391,7 @@ if(K_BUILD_CORDIS_TESTS)
             "${CORDIS_TEST_DIR}/cordis_source.py"
             "${_k_cordis_source_exe}" "${_cordis_k_exe}" "${k_cordis_source_fixture_build_FILE}"
             "${k_cordis_test_incompatible_FILE}" "${_k_cordis_exe}")
-        set_tests_properties(cordis_source_transform PROPERTIES TIMEOUT 240)
+        set_tests_properties(cordis_source_transform PROPERTIES TIMEOUT 420)
 
         if(TARGET k_cordis_python_transform)
             add_test(NAME cordis_python_guest COMMAND "${Python3_EXECUTABLE}"

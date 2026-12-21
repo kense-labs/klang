@@ -428,7 +428,7 @@ For desktop development with built-in `.k` and `.kcl` highlighting, diagnostics,
 
 Combine six formally verified enterprise stdlib modules (`security.secret`, `security.policy`, `http.idempotency`, `diag.audit`, `diag.slo`, and `http.health`) into a zero-dependency payment/control-plane guard:
 
-```k
+```klang
 import std;
 import security.secret;
 import security.policy;
@@ -491,7 +491,7 @@ fn main() {
 
 Emit a CycloneDX 1.5 SBOM with validated SHA-256 digests (`diag.sbom`), export OpenTelemetry OTLP/JSON distributed spans (`diag.span`), and compute MySQL 8 `caching_sha2_password` scrambles (`net.mysql`) with zero external dependencies:
 
-```k
+```klang
 import std;
 import diag.sbom;
 import diag.span;
@@ -534,7 +534,7 @@ fn main() {
 
 Sign and verify SLSA provenance envelopes with Ed25519 (`security.attest`), schedule bounded jittered retries proved overflow-free in `k verify` (`sync.backoff`), and persist keys in a CRC-32C WAL engine with torn-tail crash recovery and compaction (`storage.kv_store`):
 
-```k
+```klang
 import std;
 import crypto.ed25519;
 import security.attest;
@@ -583,7 +583,7 @@ fn main() {
 
 Sign and verify HMAC-SHA256 webhook headers with strict replay windows (`http.webhook`), manage bounded connection pool slots under formally proved conservation invariants (`net.pool_mgr`), and detect stalled background workers with a liveness watchdog (`diag.watchdog`):
 
-```k
+```klang
 import std;
 import http.webhook;
 import net.pool_mgr;

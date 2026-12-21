@@ -427,7 +427,7 @@ task "ci" {
 
 组合 6 个已通过 `k verify` 形式化验证的企业级纯 K 标准库模块（`security.secret`、`security.policy`、`http.idempotency`、`diag.audit`、`diag.slo`、`http.health`），零外部依赖构建金融/控制面服务防线：
 
-```k
+```klang
 import std;
 import security.secret;
 import security.policy;
@@ -490,7 +490,7 @@ fn main() {
 
 零外部依赖生成带 SHA-256 校验的 CycloneDX 1.5 SBOM（`diag.sbom`）、导出 OpenTelemetry OTLP/JSON 分布式 Span（`diag.span`）并完成 MySQL 8 `caching_sha2_password` 认证摘要与查询组帧（`net.mysql`）：
 
-```k
+```klang
 import std;
 import diag.sbom;
 import diag.span;
@@ -533,7 +533,7 @@ fn main() {
 
 零外部依赖签发并验证 SLSA Ed25519 制品证明信封（`security.attest`）、调度经 `k verify` 证明严格有界的退避抖动重试（`sync.backoff`），并在 CRC-32C 预写日志 KV 引擎中演练撕裂尾恢复与在线压缩（`storage.kv_store`）：
 
-```k
+```klang
 import std;
 import crypto.ed25519;
 import security.attest;
@@ -582,7 +582,7 @@ fn main() {
 
 零外部依赖签发并验签带时间戳防重放窗口的 HMAC-SHA256 Webhook（`http.webhook`）、按 `k verify` 证明守恒的容量上限管理连接池（`net.pool_mgr`），并用活性看门狗实时发现卡死的工作线程（`diag.watchdog`）：
 
-```k
+```klang
 import std;
 import http.webhook;
 import net.pool_mgr;
