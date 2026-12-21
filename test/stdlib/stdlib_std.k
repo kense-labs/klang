@@ -509,6 +509,23 @@ fn strings() {
     push_utf8(u, 233);
     push_utf8(u, 65);
     print(u.len, " ", u[0], " ", u[3], " ", u[5]);                             // 6 226 195 65
+    // Large-digit float rounding (768-digit sticky truncation in float_text::round_exact).
+    var long_f: u8[>..] = [];
+    long_f.append("0.000");
+    long_f.push('1');
+    for _ in 790 { long_f.push('0'); }
+    long_f.push('1');
+    let lf, lf_ok = parse_flt(long_f[..]);
+    assert(lf_ok && lf == 0.0001);
+    var long_zero: u8[>..] = [];
+    long_zero.append("1.");
+    for _ in 790 { long_zero.push('0'); }
+    let lz, lz_ok = parse_flt(long_zero[..]);
+    assert(lz_ok && lz == 1.0);
+    let v_sticky = float_text::round_exact(long_f[..], 0, long_f.len, -795, 0.0001);
+    assert(v_sticky == 0.0001);
+    let v_zero_tail = float_text::round_exact(long_zero[..], 0, long_zero.len, -790, 1.0);
+    assert(v_zero_tail == 1.0);
 }
 
 fn main() {

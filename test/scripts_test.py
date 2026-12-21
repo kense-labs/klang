@@ -878,10 +878,13 @@ class TestCoverageReport(unittest.TestCase):
             self.assertEqual(mod.classify_file("src/k/compiler/lsp_workspace.k"), "S2:tools_lsp_dap")
             self.assertIsNone(mod.classify_file("src/runtime_inline.h"))
             self.assertEqual(mod.classify_file("src/lsp.h"), "S2:tools_lsp_dap")
+            self.assertEqual(mod.classify_file("src/k_host.c"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/compiler_extension.h"), "S2:tools_lsp_dap")
             self.assertEqual(mod.classify_file("src/parser.h"), "S1:compiler_core")
             self.assertIsNone(mod.classify_file("extensions/cordis/compiler/cordis_lsp_test.cpp"))
+            self.assertIsNone(mod.classify_file("extensions/cordis/compiler/cordis_lsp_test.k"))
             self.assertEqual(mod.classify_file("extensions/cordis/src/graph.cpp"), "S4:cordis")
+            self.assertEqual(mod.classify_file("extensions/cordis/src/cordis_cli.k"), "S4:cordis")
             self.assertEqual(mod.classify_file("stdlib/std.k"), "S5:stdlib_k")
             self.assertIsNone(mod.classify_file("packages/gfx/src/ui_nuklear.c"))
             self.assertEqual(mod.classify_file("packages/gfx/src/gfx.c"), "S6:packages")
@@ -1261,9 +1264,13 @@ class TestToolchain(unittest.TestCase):
                 ok, _ = cc_msvc.compile_shared([c1], tpath / "a.dll", includes=[tpath])
                 self.assertTrue(ok)
 
-            # _first_line OSError, _version_of, _toolset_name, _is_real_gcc
+            # _first_line OSError + normal stdout/stderr/empty, _version_of, _toolset_name, _is_real_gcc
             with mock.patch.object(subprocess, "run", side_effect=OSError("missing")):
                 self.assertEqual(mod._first_line(["no_such"]), "")
+            self.assertEqual(mod._first_line([sys.executable, "-c", "print('  ok  ')"]), "ok")
+            self.assertEqual(mod._first_line([sys.executable, "-c", "import sys; sys.stderr.write('err\\n')"],
+                                             stderr_too=True), "err")
+            self.assertEqual(mod._first_line([sys.executable, "-c", ""]), "")
             self.assertEqual(mod._version_of("clang version 17.0.1"), "17.0.1")
             self.assertEqual(mod._version_of("gcc 13.2"), "13.2")
             self.assertEqual(mod._version_of(""), "unknown")
@@ -1386,10 +1393,14 @@ class TestToolchain(unittest.TestCase):
 
             # cpu_name, ram_bytes, os_name across macOS / Linux / Windows
             # macOS
-            with mock.patch.object(mod, "IS_WINDOWS", False), mock.patch.object(mod, "IS_MACOS", True):
-                self.assertTrue(bool(mod.cpu_name()))
+            with mock.patch.object(mod, "IS_WINDOWS", False), mock.patch.object(mod, "IS_MACOS", True), \
+                 mock.patch.object(mod, "_first_line", return_value="MockAppleSilicon"):
+                self.assertEqual(mod.cpu_name(), "MockAppleSilicon")
                 self.assertGreater(mod.ram_bytes(), 0)
                 self.assertIn("macOS", mod.os_name())
+            with mock.patch.object(mod, "IS_WINDOWS", False), mock.patch.object(mod, "IS_MACOS", True), \
+                 mock.patch.object(mod, "_first_line", return_value=""):
+                self.assertTrue(bool(mod.cpu_name()))
             # Linux
             fake_cpuinfo = tpath / "cpuinfo"
             fake_cpuinfo.write_text("processor : 0\nmodel name : MockCPU\n", encoding="utf-8")
@@ -2090,6 +2101,22 @@ class TestInstallSh(unittest.TestCase):
                     "sha256sum": sha_shim,
                 },
                 extra_dir=minbin,
+                include_sys_bin=False,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            # shasum fallback (no sha256sum, so shasum -a 256 runs on Linux too)
+            minbin_shasum = self._minimal_bin(tpath / "minbin_shasum", exclude={"curl", "python3", "sha256sum", "openssl"})
+            shasum_shim = f"#!{sys.executable}\nimport hashlib, sys\nprint(hashlib.sha256(open(sys.argv[-1],'rb').read()).hexdigest(), sys.argv[-1])\n"
+            r = self._run_install_sh(
+                ["-v", "v0.2.0", "-d", str(tpath / "inst_shasum"), "--no-modify-path"],
+                env={},
+                shims={
+                    "uname": self._uname_shim("Darwin", "arm64"),
+                    "wget": self._wget_shim(fix),
+                    "shasum": shasum_shim,
+                },
+                extra_dir=minbin_shasum,
                 include_sys_bin=False,
             )
             self.assertEqual(r.returncode, 0, r.stderr)

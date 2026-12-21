@@ -128,6 +128,7 @@ const NK_FNDECL:      u8 = 36;
 const NK_STRUCTDECL:  u8 = 37;
 const NK_ENUMDECL:    u8 = 38;
 const NK_ALIASDECL:   u8 = 39;
+const NK_QUANT:       u8 = 40;
 
 // Node flags (per-kind bit meanings)
 const NF_FLAG0: u16 = 1;  // IntLit.uns, BoolLit.val, StrLit.multiline, AsCast.unchecked, Dot.optchain,
@@ -138,6 +139,7 @@ const NF_FLAG2: u16 = 4;  // VarDecl.isconst, Call.await_marker
 const NF_FLAG3: u16 = 8;  // VarDecl.isglobal, Call.has_async_blk
 const NF_FLAG4: u16 = 16; // VarDecl.results
 const NF_FLAG5: u16 = 32; // VarDecl.using_anon
+const NF_FLAG6: u16 = 64; // ForLoop.is_par, VarDecl.is_ghost, Block.is_ghost
 
 // Function flags
 const FNF_HAS_RETS:   u32 = 1;
@@ -331,6 +333,13 @@ struct AstForData {
     idx_type: u32     = NO_ID,
     iter:     u32     = NO_ID,
     body:     u32     = NO_ID,
+    invs_off: u32     = 0,
+    invs_len: u32     = 0,
+}
+
+struct AstLoopInvRange {
+    invs_off: u32 = 0,
+    invs_len: u32 = 0,
 }
 
 struct AstStructLitData {

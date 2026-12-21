@@ -19,6 +19,7 @@ static void k_jit_on_error(void);
 #define K_HOSTED_JIT 1
 #define K_JIT_RESOURCE_DIR k_jit_resource_dir
 #include "runtime/runtime.h"
+static K_NORETURN void k_jit_exit(int code);
 #include "runtime/runtime_impl.h"
 #include "runtime/runtime_threads.h"
 #include "runtime/runtime_ext.h"

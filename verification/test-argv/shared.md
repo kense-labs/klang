@@ -1,0 +1,1 @@
+In compiler capture and progress paths, Windows omits exactly the final sentinel on double-NUL endings. Preserve preceding bytes, internal empties, explicitly encoded trailing empties, single-NUL endings and all non-Windows inputs. Match POSIX on valid argument vectors.

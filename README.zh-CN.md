@@ -9,31 +9,29 @@
 [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/badge-k-language-zh-dark.svg"><img src="docs/logo/badge-k-language-zh-light.svg" alt="K 语言 (.k)" height="28"></picture>](docs/zh/reference.md)
 
 [![CI](https://github.com/kense-labs/klang/actions/workflows/ci.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/ci.yml)
-[![Coverage (99% Gate)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml)
+[![Coverage (100% Gate)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml)
 [![Pages](https://github.com/kense-labs/klang/actions/workflows/pages.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/pages.yml)
 [![Release](https://img.shields.io/github/v/release/kense-labs/klang?label=release)](https://github.com/kense-labs/klang/releases/latest)
 
 [English](README.md) · 简体中文
 
-[架构](#核心架构) · [模块](#模块架构) · [安装](#安装发行版) ·
-[构建](#从源码构建) · [运行程序](#运行程序) ·
-[WebAssembly](#构建-webassembly-可执行程序) ·
+[快速开始](#快速开始) · [核心价值](#核心价值) ·
+[对比极致优化 Rust](#对比极致优化-rust-实测数据) ·
+[形式化验证与四端覆盖率](#形式化验证与四端覆盖率) ·
+[架构](#核心架构) · [安装](#安装发行版) ·
+[KStudio IDE](#ide-kstudio) · [构建](#从源码构建) · [WebAssembly](#构建-webassembly-可执行程序) ·
 [变更日志](CHANGELOG.md) · [路线图](docs/zh/roadmap.md)
 
-K 是一门内存安全的系统编程语言。编译器检查引用的生命周期，程序可以显式控制存储。
-可增长的值放在地址稳定的数据栈上，作用域退出时回收对应存储。K 使用 C 后端构建
-本机和 WASI WebAssembly 可执行程序。命令行工具为 `k`，源文件扩展名为 `.k`。
+K 是一门 **100% 纯 K 自举**的内存安全系统编程语言：编译器静态检查引用生命周期与所有权，可增长的值存放在地址稳定的数据栈上并在作用域退出时确定性回收，**无 GC 停顿**且可显式控制内存布局。K 支持生成原生可执行文件（C11 后端与实验性 Apple Silicon 纯 K AArch64 Mach-O 原生机器码后端）、WASI WebAssembly 模块与进程内 TinyCC JIT。命令行工具为 `k`，源文件扩展名为 `.k`。
 
 K 面向系统工具、主机服务和本机应用，提供显式的资源管理和可移植的构建路径。
 
 <a id="core-architecture"></a>
 ## 核心架构
 
-[![K 核心架构。编译器提供本机可执行文件、WASI 命令模块和 TinyCC 进程内执行三条路径。Cordis 根据项目锁选择可选服务。](docs/diagrams/svg/zh/core-architecture.svg)](docs/diagrams/svg/core-architecture.svg)
+[![K 核心架构。100% 纯 K 自举编译器驱动本机 C/AArch64 构建、WASI 命令模块和 TinyCC 进程内执行，可选解耦 Cordis 微内核按锁选择宿主服务。](docs/diagrams/svg/zh/core-architecture.svg)](docs/diagrams/svg/zh/core-architecture.svg)
 
-编译器本身已 **100% 使用 K 自举实现**（`src/k/`），通过纯 C11 引导种子（`bootstrap/k_selfhost.{c,h}`）实现三阶段逐字节不动点自举，负责定义语法、类型、生命周期和检查后的程序表示。本机 C 构建（`--backend=c`，默认）、WASI 与 TinyCC 共用检查器，
-再使用针对各目标生成的 C；在 Apple Silicon macOS 上，还提供实验性的纯 K 原生 AArch64 Mach-O 后端（`k build --backend=native`，阶段一），无需外部 C 编译器、链接器或 `codesign` 即可直接生成自签名的原生可执行文件。K 运行时提供数据栈、任务帧和 C ABI。本机构建还支持工作线程
-与类型化消息队列。整个仓库（包括默认纯核心 `K_ENABLE_CORDIS=OFF` 以及可选纯 K Cordis 扩展）均实现 **全仓零 C++ 依赖**，且默认核心构建不含任何 Cordis 代码或符号。
+编译器本身 **100% 使用 K 自举实现**（`src/k/`），通过纯 C11 引导种子（`bootstrap/k_selfhost.{c,h}`）实现三阶段逐字节不动点自举，负责定义语法、类型、生命周期和检查后的程序表示。本机 C 构建（`--backend=c`，默认）、WASI 与 TinyCC JIT 共用检查器与生成的 C；在 Apple Silicon macOS 上，实验性纯 K AArch64 Mach-O 后端（`k build --backend=native`，阶段一）可直接生成自签名原生可执行文件，无需外部 C 编译器、链接器或 `codesign`。K 运行时（`src/runtime/`）提供地址稳定数据栈、任务帧、共享 `kqueue`/`epoll` OS Reactor、工作线程与 C ABI 钩子。
 
 [Cordis](docs/zh/design/cordis_microkernel.md) 是位于 `extensions/cordis/` 的可选 **100% 纯 K** 微内核扩展，
 仅通过动态 C-ABI 扩展钩子（`src/k/lsp_io.k`，仅在 `-DK_ENABLE_CORDIS=ON` 时启用）与 K 核心单向解耦。各宿主通过版本化
@@ -57,9 +55,23 @@ WASI 宿主运行 WebAssembly 命令模块，并通过预开放目录等方式�
 [子系统边界](docs/zh/architecture.md#domain-boundaries-in-the-code)
 
 <a id="module-architecture"></a>
-## 模块架构
+<details>
+<summary>子系统与模块架构索引（点击展开 —— 全部 18 张高清 SVG 见 <code>docs/zh/diagrams.md</code>）</summary>
 
-点击任意架构图可打开可编辑的 SVG 源文件。
+| 子系统 | 实现位置 | 架构图 SVG | 文档 |
+| :--- | :--- | :--- | :--- |
+| **依赖上下文映射** | CLI、`k lsp`、WASI 宿主、可选 Cordis | [`context-map.svg`](docs/diagrams/svg/zh/context-map.svg) | [领域边界](docs/zh/architecture.md#domain-boundaries-in-the-code) |
+| **编译器前端** | `src/k/compiler/{program,lexer,parser,resolve}.k` | [`compiler-front-end.svg`](docs/diagrams/svg/zh/compiler-front-end.svg) | [前端实现](docs/zh/implementation.md#2-front-end) |
+| **语义分析与生命周期** | `src/k/compiler/tc_*.k`（泛型、生命周期、闭包、异步） | [`semantic-analysis.svg`](docs/diagrams/svg/zh/semantic-analysis.svg) | [类型检查器](docs/zh/implementation.md#3-the-typechecker) |
+| **优化器、BCE 与后端** | `src/k/compiler/{opt,bce,cg_*,native_*}.k` | [`c-backend.svg`](docs/diagrams/svg/zh/c-backend.svg) · [`optimization-bce-pipeline.svg`](docs/diagrams/svg/zh/optimization-bce-pipeline.svg) | [编译流水线](docs/zh/implementation.md#1-pipeline) · [BCE](docs/zh/implementation.md#5-bounds-check-elimination) |
+| **目标运行时与 OS Reactor** | `src/runtime/runtime_{impl,tasks,threads,os,ext}.h` | [`target-runtime.svg`](docs/diagrams/svg/zh/target-runtime.svg) · [`data-stacks-memory.svg`](docs/diagrams/svg/zh/data-stacks-memory.svg) | [运行时实现](docs/zh/implementation.md#7-the-runtime) |
+| **WebAssembly（WASI Preview 1）** | `k build --target wasm32-wasip1` | [`webassembly-target.svg`](docs/diagrams/svg/zh/webassembly-target.svg) | [WASM 设计](docs/zh/design/wasm.md#wasi-command-target) |
+| **C ABI 互操作** | `extern`、`extern ptr fn`、`export [raw] fn` | [`c-interop.svg`](docs/diagrams/svg/zh/c-interop.svg) | [C 句柄](docs/zh/reference.md#owning-c-handles) · [动态 extern](docs/zh/design/dynamic_externs.md) |
+| **CLI、构建、包管理与 DAP** | `src/k/{cli_main,build,packages,project_tasks,dap}.k` | [`toolchain.svg`](docs/diagrams/svg/zh/toolchain.svg) | [命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md) · [DAP 调试](docs/zh/design/debugging.md) |
+| **语言服务器（`k lsp`）** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/zh/language-server.svg) | [编辑器接入](docs/zh/editors.md) · [LSP 设计](docs/zh/design/language_server.md) |
+| **标准库与原生包** | `stdlib/**/*.k`（141 个纯 K 模块）· `packages/`（`gfx`/`audio`/`ui`/`physics`） | [`libraries.svg`](docs/diagrams/svg/zh/libraries.svg) | [标准库](docs/zh/stdlib.md) · [原生包](docs/zh/packages.md) |
+| **可选 Cordis 与客座语言** | `extensions/cordis/`（纯 K：`k-cordis`、TCP、ONNX、CPython/QuickJS/TS） | [`cordis.svg`](docs/diagrams/svg/zh/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/zh/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/zh/hosted-providers.svg) | [Cordis 设计](docs/zh/design/cordis_microkernel.md) · [嵌入式语言](docs/zh/design/embedded_languages.md) |
+| **对比极致 Rust 基准** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/zh/benchmark-architecture.svg) | [v0.7.0 报告](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
 <a id="compiler-front-end"></a>
 ### 编译器前端
@@ -213,7 +225,7 @@ macOS 需要 Xcode 或 Xcode Command Line Tools。使用 Visual Studio 生成器
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.4.1`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.8.5`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -233,7 +245,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.4.1 --profile core
+  sh -s -- --version v0.8.5 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor
@@ -244,8 +256,7 @@ k update
 <a id="install-with-mise"></a>
 ### 使用 mise 安装
 
-推荐使用 [mise](https://mise.jdx.dev) 原生 `github:` 后端安装，可完整保留 `k` 同级的
-`stdlib/`、`tcclib/`、`pkg/` 与 `native-runtime/` 目录，并自动追踪最新 GitHub Release：
+推荐使用 [mise](https://mise.jdx.dev) 原生 `github:` 后端安装，可完整保留 `k` 同级的 `stdlib/`、`tcclib/`、`pkg/` 与 `native-runtime/` 目录，并自动追踪最新 GitHub Release：
 
 ```sh
 mise use -g github:kense-labs/klang
@@ -268,76 +279,57 @@ k = "latest"
 <a id="manual-archive-install"></a>
 ### 手动下载安装
 
-如果有对应平台的预构建包，先对照发布中的 `SHA256SUMS` 校验，再将解压后包含 `k` 的目录
-加入 `PATH`。运行时文件需与可执行文件保持在同一安装布局中。
-在 Linux 上使用进程内执行需要系统 C 库开发头文件。macOS 需要 Xcode 或
-Command Line Tools 提供的 SDK。[GitHub Releases](https://github.com/kense-labs/klang/releases)
+对照发布的 `SHA256SUMS` 校验对应平台压缩包，解压后将包含 `k` 的目录加入 `PATH` 并保持同级运行时文件布局完整。Linux 进程内执行需要系统 C 库开发头文件，macOS 需要 Xcode 或 Command Line Tools SDK。[GitHub Releases](https://github.com/kense-labs/klang/releases)
 
 <a id="run-a-program"></a>
 ## 运行程序
 
-将以下程序保存为 `hello.k`（短小脚本也可省略 `fn main()` 直接编写顶级语句与 `await`）：
+如需开箱即用的 K（`.k`）与 KCL（`.kcl`）桌面开发体验，推荐下载 **[KStudio](https://github.com/kense-labs/kstudio)** —— 基于 Rust 与 GPUI 打造的原生高性能桌面 IDE（零遥测，MIT 开源协议）：
 
-```klang
-import std;
+- **下载安装（macOS Apple Silicon）**：前往 **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)** 下载经 Apple Developer ID 签名与公证的离线安装器（`KStudio-Installer-<version>-darwin-arm64.dmg`），安装后自动检测更新并校验 SHA-256 与签名原地升级。
+- **原生 K 与 KCL 支持**：内置 `.k` / `.kcl` 语法高亮、代码片段、`k.kcl` 实时诊断/补全/悬停文档/格式化/大纲；安装 `k`（位于 `PATH` 或配置 `klang.compilerPath`）后自动对接 `k lsp` 与 `k dap`，并提供 **K: Check Program**、**K: Run with JIT** 与 **K: Build Executable** 命令。
+- **高效工作台**：内置 IntelliJ IDEA 快捷键方案、基于 `libghostty-vt` 的 GPU 终端、兼容 Open VSX 扩展生态及 13 种离线显示语言（含简体中文）。
+- **其他编辑器**：也可使用 [VS Code 扩展](docs/zh/vscode.md)，或在任意支持 LSP/DAP 的编辑器中接入 `k lsp` / `k dap`（详见[编辑器指南](docs/zh/editors.md)）。
 
-fn main() {
-    let numbers: i64[4] = [1, 2, 3, 4];
-    print(numbers.map() { it * it });
-}
-```
+<a id="build-from-source"></a>
+## 从源码构建
 
-```sh
-build/k check hello.k
-build/k run hello.k
-build/k build -o build/hello hello.k
-./build/hello
-```
-
-两次运行都输出 `[1, 4, 9, 16]`。`k run` 通过 TinyCC 在当前进程执行生成的 C。
-`k build` 调用 C 工具链生成本机可执行文件，支持包含工作线程的程序。
-将编译器加入 `PATH` 后即可使用 `k`。[更多示例](docs/zh/samples.md)
-
-将 `k` 加入 `PATH` 后，也可以一键初始化、运行、测试、生成文档并检查格式：
+需要 CMake 3.27+、C11 编译器、Git，以及运行测试所需的 Python 3（包括可选纯 K Cordis 扩展在内，全仓均无需 C++ 编译器）。在仓库根目录执行：
 
 ```sh
-k new myapp && cd myapp
-k run
-k test
-k doc --format markdown
-k format --check .
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
 ```
+
+加入 `-DK_BUILTIN_LIBS=all` 可包含图形、音频、UI 和物理包。默认构建为纯粹的 K 核心（`K_ENABLE_CORDIS=OFF`）；如需可选 Cordis 扩展，可使用 `cmake -S extensions/cordis -B build-cordis` 独立构建，或在根目录加入 `-DK_ENABLE_CORDIS=ON`。使用 Visual Studio 生成器时，编译器路径为 `build/Release/k.exe`。[工具链配置](docs/zh/command_line.md) · [本机包依赖](docs/zh/packages.md)
 
 <a id="build-a-webassembly-executable"></a>
 ### 构建 WebAssembly 可执行程序
 
-安装 WASI SDK 和 Wasmtime，将 `WASI_SDK_PATH` 指向 SDK 目录。用同一份 `hello.k`
-构建 WASI Preview 1 命令模块。
+安装 WASI SDK 和 Wasmtime，将 `WASI_SDK_PATH` 指向 SDK 目录，即可将同一份 `hello.k` 编译为 WASI Preview 1 命令模块：
 
 ```sh
 export WASI_SDK_PATH=/path/to/wasi-sdk
-build/k build --target wasm32-wasip1 hello.k -o build/hello.wasm
-wasmtime run build/hello.wasm  # [1, 4, 9, 16]
+k build --target wasm32-wasip1 hello.k -o hello.wasm
+wasmtime run hello.wasm  # [1, 4, 9, 16]
 ```
 
-[WASM 构建选项](docs/zh/command_line.md#webassembly-executables)
+对于 `k.kcl` 项目，可执行 `k add kense-labs/k-io-buffer && k lock` 添加依赖、用 `k task <name>` 运行声明式任务，或用 `k vendor && k build --locked --offline` 离线构建。[WASM 构建选项](docs/zh/command_line.md#webassembly-executables) · [KCL 验证证据](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md)
 
 <a id="develop-k"></a>
 ## 参与开发
 
-- 学习语言可查阅[教程](docs/zh/tutorial.md)、[语言参考](docs/zh/reference.md)和[标准库](docs/zh/stdlib.md)。
-- 开发编译器可查阅[语言规范](docs/zh/k_spec.md)、[实现笔记](docs/zh/implementation.md)和[测试指南](docs/zh/testing.md)。
-- 接入编辑器可使用 [VS Code 扩展](docs/zh/vscode.md)或参考[语言服务器指南](docs/zh/editors.md)。
-- 技术方向见[架构说明](docs/zh/architecture.md)、[路线图](docs/zh/roadmap.md)和[设计笔记](docs/zh/index.md#design-notes)。
+- 学习语言：[零基础教程](docs/zh/tutorial.md) · [生产实战手册（Cookbook）](docs/zh/cookbook.md) · [惯用 K 最佳实践](docs/zh/effective_k.md) · [语言参考](docs/zh/reference.md) · [标准库（143 模块）](docs/zh/stdlib.md) · [实战示例（35 个）](docs/zh/samples.md)
+- 参与编译器开发：[语言规范](docs/zh/k_spec.md) · [实现笔记](docs/zh/implementation.md) · [测试与 100% 覆盖率门禁](docs/zh/testing.md#source-based-coverage-and-99-gate)
+- 编辑器工具：[KStudio IDE](https://github.com/kense-labs/kstudio) · [VS Code 扩展](docs/zh/vscode.md) · [语言服务器指南](docs/zh/editors.md)
+- 技术路线与架构：[架构说明](docs/zh/architecture.md) · [路线图](docs/zh/roadmap.md) · [设计笔记](docs/zh/index.md#design-notes) · [变更日志](CHANGELOG.md)
 
-安装 Clang 后可执行编译器基线回归测试，以及全仓 8 子系统 `>= 99%` 覆盖率门禁检查：
+安装 Clang 后可执行编译器基线回归测试与脚本覆盖率门禁检查：
 
 ```sh
 python3 test/run_tests.py --profile baseline --cc native --require-clang
-python3 test/scripts_test.py --enforce-min 99.0
+python3 test/scripts_test.py --enforce-min 100.0
 ```
-
-完整覆盖率构建与 4 平台合并流程见[测试指南 — 源码级覆盖率与 99% 门禁](docs/zh/testing.md#source-based-coverage-and-99-gate)，版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 <a id="license"></a>
 ## 许可证

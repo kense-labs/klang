@@ -1,0 +1,18 @@
+# model-check-design freeze: spec=ResultStack.tla config=ResultStack.cfg at 2026-12-12T03:53Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 4048c39be3dd51a7b8f4c42480a7e72d49c3624ad5bd427f01b6ee03e2d62525 Exclusive
+inv d9fdb8f02f86c6c604d2f31bdc4cced146f1288fee54204aa21f0fa838fe8f27 AfterCopy
+inv 48b46777ec0656c95404877406f782de664c6e0ca656ce6a65e954f9c8817065 Preserved
+inv cd32dfe65359132d0bb820b99885c16f4e2291da95f6f08eba950ee9f24c3c31 NoDoubleRelease
+inv 3789daf7c702000f53d5be2031dbb8f63f0c05c85f11212b36093246914f47a9 NoLeak
+const Calls 2
+action Abort
+action Copy
+action Done
+action Finish
+action Park
+action Recycle
+action Return
+action Start
+action Wake
+deadlock on

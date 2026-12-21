@@ -44,7 +44,7 @@ static uint8_t k_ffi_cstr(uint64_t p, k_rref out) {
     return 1;
 }
 static uint8_t k_ffi_bytes(uint64_t p, int64_t n, k_rref out) {
-    if (!p) return 0;
+    if (!p || n < 0) return 0;
     k_bld_append(out, (const void *)(uintptr_t)p, n);
     return 1;
 }
@@ -341,7 +341,130 @@ static uint64_t k_byte_swap64(uint64_t x) {
 }
 #endif
 
+/* Wide 64x64->128 multiply and carry/borrow u64 primitives for big-integer
+   and cryptography hot loops, plus constant-time comparison/selection and
+   non-elidable zeroization. */
+#if defined(__SIZEOF_INT128__) && !defined(__TINYC__)
+static inline uint64_t k_mul_wide_u64(uint64_t a, uint64_t b, uint64_t *hi) {
+    __uint128_t p = (__uint128_t)a * (__uint128_t)b;
+    *hi = (uint64_t)(p >> 64);
+    return (uint64_t)p;
+}
+static inline uint64_t k_add_carry_u64(uint64_t a, uint64_t b, uint64_t carry_in, uint64_t *carry_out) {
+    __uint128_t s = (__uint128_t)a + (__uint128_t)b + (__uint128_t)(carry_in ? 1u : 0u);
+    *carry_out = (uint64_t)(s >> 64);
+    return (uint64_t)s;
+}
+static inline uint64_t k_sub_borrow_u64(uint64_t a, uint64_t b, uint64_t borrow_in, uint64_t *borrow_out) {
+    __uint128_t d = (__uint128_t)a - (__uint128_t)b - (__uint128_t)(borrow_in ? 1u : 0u);
+    *borrow_out = (uint64_t)((d >> 127) & 1u);
+    return (uint64_t)d;
+}
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+static inline uint64_t k_mul_wide_u64(uint64_t a, uint64_t b, uint64_t *hi) {
+#if defined(_M_X64)
+    return _umul128(a, b, hi);
+#else
+    *hi = __umulh(a, b);
+    return a * b;
+#endif
+}
+static inline uint64_t k_add_carry_u64(uint64_t a, uint64_t b, uint64_t carry_in, uint64_t *carry_out) {
+    uint64_t c = carry_in ? 1u : 0u;
+    uint64_t s1 = a + b;
+    uint64_t c1 = s1 < a ? 1u : 0u;
+    uint64_t s2 = s1 + c;
+    uint64_t c2 = s2 < s1 ? 1u : 0u;
+    *carry_out = c1 + c2;
+    return s2;
+}
+static inline uint64_t k_sub_borrow_u64(uint64_t a, uint64_t b, uint64_t borrow_in, uint64_t *borrow_out) {
+    uint64_t br = borrow_in ? 1u : 0u;
+    uint64_t d1 = a - b;
+    uint64_t b1 = a < b ? 1u : 0u;
+    uint64_t d2 = d1 - br;
+    uint64_t b2 = d1 < br ? 1u : 0u;
+    *borrow_out = b1 + b2;
+    return d2;
+}
+#else
+static inline uint64_t k_mul_wide_u64(uint64_t a, uint64_t b, uint64_t *hi) {
+    uint64_t a0 = (uint32_t)a, a1 = a >> 32;
+    uint64_t b0 = (uint32_t)b, b1 = b >> 32;
+    uint64_t p00 = a0 * b0;
+    uint64_t p01 = a0 * b1;
+    uint64_t p10 = a1 * b0;
+    uint64_t p11 = a1 * b1;
+    uint64_t mid = (p00 >> 32) + (uint32_t)p01 + (uint32_t)p10;
+    *hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    return (mid << 32) | (uint32_t)p00;
+}
+static inline uint64_t k_add_carry_u64(uint64_t a, uint64_t b, uint64_t carry_in, uint64_t *carry_out) {
+    uint64_t c = carry_in ? 1u : 0u;
+    uint64_t s1 = a + b;
+    uint64_t c1 = s1 < a ? 1u : 0u;
+    uint64_t s2 = s1 + c;
+    uint64_t c2 = s2 < s1 ? 1u : 0u;
+    *carry_out = c1 + c2;
+    return s2;
+}
+static inline uint64_t k_sub_borrow_u64(uint64_t a, uint64_t b, uint64_t borrow_in, uint64_t *borrow_out) {
+    uint64_t br = borrow_in ? 1u : 0u;
+    uint64_t d1 = a - b;
+    uint64_t b1 = a < b ? 1u : 0u;
+    uint64_t d2 = d1 - br;
+    uint64_t b2 = d1 < br ? 1u : 0u;
+    *borrow_out = b1 + b2;
+    return d2;
+}
+#endif
+
+static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
+    if (a.len != b.len) return 0;
+    volatile uint8_t diff = 0;
+    for (int64_t i = 0; i < a.len; i++) {
+        diff = (uint8_t)(diff | (uint8_t)(a.data[i] ^ b.data[i]));
+    }
+    return diff == 0 ? 1 : 0;
+}
+
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
+#define K_CT_BARRIER_U64(m) __asm__ volatile("" : "+r"(m))
+#define K_CT_MEM_BARRIER(p) __asm__ volatile("" : : "r"(p) : "memory")
+#elif defined(_MSC_VER)
+#include <intrin.h>
+#define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
+#define K_CT_MEM_BARRIER(p) do { (void)(p); _ReadWriteBarrier(); } while (0)
+#else
+#define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
+#define K_CT_MEM_BARRIER(p) do { (void)(p); } while (0)
+#endif
+
+static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
+    uint64_t nz = (cond | (0ull - cond)) >> 63;
+    uint64_t mask = 0ull - nz;
+    K_CT_BARRIER_U64(mask);
+    return (a & mask) | (b & ~mask);
+}
+
+static inline void k_secure_zero(sl_u8 buf) {
+    if (buf.len > 0) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
+        memset(buf.data, 0, (size_t)buf.len);
+        K_CT_MEM_BARRIER(buf.data);
+#else
+        volatile uint8_t *p = (volatile uint8_t *)buf.data;
+        for (int64_t i = 0; i < buf.len; i++) p[i] = 0;
+        K_CT_MEM_BARRIER(p);
+#endif
+    }
+}
+
 #endif  /* K_RUNTIME_OBJECT */
+
+K_API uint8_t k_crypto_aes128_block_hw(sl_u8 rk, sl_u8 src, sl_u8 dst);
+K_API uint8_t k_crypto_aes128_ctr_hw(sl_u8 rk, sl_u8 nonce12, uint32_t ctr_init, sl_u8 src, sl_u8 dst);
+K_API uint8_t k_crypto_ghash_hw(sl_u8 x16, sl_u8 h16, sl_u8 data);
 
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);
 K_API uint64_t k_os_reader_open(sl_u8 path);
@@ -361,6 +484,9 @@ K_API uint8_t k_os_file_exists(sl_u8 path);
 K_API uint8_t k_os_remove_file(sl_u8 path);
 K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to);
 K_API uint8_t k_os_make_dir(sl_u8 path);
+K_API uint8_t k_os_make_dir_exclusive(sl_u8 path);
+K_API uint8_t k_os_copy_file(sl_u8 src, sl_u8 dst);
+K_API uint8_t k_os_sync_file(sl_u8 path);
 K_API uint8_t k_os_is_dir(sl_u8 path);
 K_API uint8_t k_os_remove_dir(sl_u8 path);
 K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out);
@@ -383,6 +509,21 @@ K_API uint8_t k_os_utimes(sl_u8 path, int64_t mtime_sec);
 K_API uint8_t k_os_is_tty(int32_t fd);
 K_API int32_t k_os_tty_cols(int32_t fd);
 K_API uint8_t k_os_enable_vt(int32_t fd);
+K_API uint8_t k_os_local_datetime(int32_t *year, uint8_t *month, uint8_t *day, uint8_t *hour, uint8_t *minute, uint8_t *second, uint8_t *weekday, int32_t *nano);
+K_API uint8_t k_term_uses_vt_input(void);
+K_API uint8_t k_term_is_tty_io(void);
+K_API uint8_t k_term_size(int32_t *width, int32_t *height);
+K_API uint8_t k_term_pixels(int32_t *width, int32_t *height);
+K_API uint8_t k_term_enable_raw(void);
+K_API uint8_t k_term_disable_raw(void);
+K_API void k_term_set_alt_screen(uint8_t active);
+K_API int64_t k_term_raw_generation(void);
+K_API void k_term_raw_size(int32_t *width, int32_t *height);
+K_API uint8_t k_term_write(sl_u8 bytes);
+K_API uint8_t k_term_write_cursor(sl_u8 bytes, int32_t x, int32_t y);
+K_API uint8_t k_term_cursor_position(int32_t *x, int32_t *y);
+K_API int32_t k_term_read_raw(sl_u8 out, int32_t timeout_ms);
+K_API int32_t k_term_read_win_record(int32_t *event_type, int32_t *a, int32_t *b, int32_t *c, int32_t *d, uint32_t *e, uint32_t *f, int32_t *win_left, int32_t *win_top, int32_t timeout_ms);
 K_API int32_t k_os_getuid(void);
 K_API int32_t k_os_getgid(void);
 K_API int32_t k_os_getpid(void);
@@ -404,6 +545,13 @@ K_API void k_os_install_cancel_handlers(void);
 K_API uint8_t k_os_is_cancelled(void);
 K_API void k_os_request_cancel(void);
 K_API void k_os_reset_cancel(void);
+K_API uint8_t k_os_reload_requested(void);
+K_API void k_os_clear_reload(void);
+K_API int32_t k_os_last_signal(void);
+K_API int32_t k_os_last_error(void);
+K_API int32_t k_net_last_error(void);
+K_API uint64_t k_os_cancel_wait_open(void);
+K_API void k_os_cancel_wait_discard(uint64_t token);
 K_API int64_t k_os_cancel_slot_alloc(void);
 K_API void k_os_cancel_slot_set(int64_t slot);
 K_API uint8_t k_os_cancel_slot_get(int64_t slot);
@@ -414,7 +562,16 @@ K_API int64_t k_net_connect_unix(sl_u8 path);
 K_API int64_t k_net_connect_pipe(sl_u8 path, int32_t timeout_ms);
 K_API int64_t k_net_connect_tcp(sl_u8 host, int32_t port, int32_t timeout_ms);
 K_API int64_t k_net_listen_tcp(sl_u8 host, int32_t port);
+K_API int64_t k_net_bind_udp(sl_u8 host, int32_t port);
+K_API int64_t k_net_recvfrom(int64_t handle, k_rref out, int64_t max, k_rref peer_host, int32_t *peer_port, int32_t timeout_ms);
+K_API int64_t k_net_recvfrom_some(int64_t handle, k_rref out, int64_t max, k_rref peer_host, int32_t *peer_port);
+K_API int64_t k_net_sendto(int64_t handle, sl_u8 data, sl_u8 host, int32_t port);
+K_API int64_t k_net_sendto_some(int64_t handle, sl_u8 data, sl_u8 host, int32_t port);
 K_API int32_t k_net_local_port(int64_t handle);
+K_API uint8_t k_net_local_addr(int64_t handle, k_rref host_out, int32_t *port_out);
+K_API uint8_t k_net_peer_addr(int64_t handle, k_rref host_out, int32_t *port_out);
+K_API uint8_t k_net_set_nodelay(int64_t handle, uint8_t on);
+K_API uint8_t k_net_set_reuseport(int64_t handle, uint8_t on);
 K_API int64_t k_net_accept(int64_t listener, int32_t timeout_ms);
 K_API int64_t k_net_read(int64_t handle, k_rref out, int64_t max);
 K_API int64_t k_net_read_some(int64_t handle, k_rref out, int64_t max);

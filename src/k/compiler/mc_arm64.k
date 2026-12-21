@@ -251,12 +251,12 @@ fn a64_add_off(rd: u32, rn: u32, off: i64) {
         a64_add_imm(rd, rn, off as u32, false);
         return;
     }
-    if off < 0 && (-off) <= 4095 {
+    if off < 0 && off >= -4095 {
         a64_sub_imm(rd, rn, (-off) as u32, false);
         return;
     }
-    let abs_o = if off < 0 { -off } else { off };
-    if abs_o <= 0xFFFFFF {
+    if off >= -0xFFFFFF && off <= 0xFFFFFF {
+        let abs_o = if off < 0 { -off } else { off };
         let hi = ((abs_o >> 12) & 0xFFF) as u32;
         let lo = (abs_o & 0xFFF) as u32;
         if off > 0 {
@@ -268,12 +268,15 @@ fn a64_add_off(rd: u32, rn: u32, off: i64) {
         }
         return;
     }
-    a64_mov_i64(R_X16, off);
+    let tmp = if rn == R_X16 || rd == R_X16 {
+        if rn == R_X17 || rd == R_X17 { R_X15 } else { R_X17 }
+    } else { R_X16 };
+    a64_mov_i64(tmp, off);
     if rn == R_SP || rd == R_SP {
-        // ADD (extended register): ADD Xd, SP, X16, UXTX
-        mc_emit(0x8B206000 | (R_X16 << 16) | ((rn & 31) << 5) | (rd & 31));
+        // ADD (extended register): ADD Xd, SP, tmp, UXTX
+        mc_emit(0x8B206000 | (tmp << 16) | ((rn & 31) << 5) | (rd & 31));
     } else {
-        a64_add_reg(rd, rn, R_X16);
+        a64_add_reg(rd, rn, tmp);
     }
 }
 
@@ -303,6 +306,10 @@ fn a64_udiv(rd: u32, rn: u32, rm: u32) {
 }
 fn a64_and_reg(rd: u32, rn: u32, rm: u32) {
     mc_emit(0x8A000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31));
+}
+// AND Xd, Xn, #((1 << k) - 1) for 1 <= k <= 63
+fn a64_and_imm_lowbits(rd: u32, rn: u32, k: u32) {
+    mc_emit(0x92400000 | (((k - 1) & 63) << 10) | ((rn & 31) << 5) | (rd & 31));
 }
 fn a64_orr_reg(rd: u32, rn: u32, rm: u32) {
     mc_emit(0xAA000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31));
@@ -363,11 +370,12 @@ fn a64_cmn_imm(rn: u32, imm12: u32) {
 fn a64_cmp_imm_signed(rn: u32, v: i64) {
     if v >= 0 && v <= 4095 {
         a64_cmp_imm(rn, v as u32);
-    } else if v < 0 && (-v) <= 4095 {
+    } else if v < 0 && v >= -4095 {
         a64_cmn_imm(rn, (-v) as u32);
     } else {
-        a64_mov_i64(R_X16, v);
-        a64_cmp_reg(rn, R_X16);
+        let tmp = if rn == R_X16 { R_X17 } else { R_X16 };
+        a64_mov_i64(tmp, v);
+        a64_cmp_reg(rn, tmp);
     }
 }
 fn a64_cset(rd: u32, cc: u32) {
@@ -407,8 +415,11 @@ fn a64_ld_mem(rt: u32, rn: u32, off: i64, size: i64, signed_ext: bool) {
     var base = rn;
     var disp = off;
     if disp < -256 || disp > 255 {
-        a64_add_off(R_X16, rn, disp);
-        base = R_X16;
+        let tmp = if rn == R_X16 || rt == R_X16 {
+            if rn == R_X17 || rt == R_X17 { R_X15 } else { R_X17 }
+        } else { R_X16 };
+        a64_add_off(tmp, rn, disp);
+        base = tmp;
         disp = 0;
     }
     let simm9 = (disp & 0x1FF) as u32;
@@ -423,8 +434,11 @@ fn a64_st_mem(rt: u32, rn: u32, off: i64, size: i64) {
     var base = rn;
     var disp = off;
     if disp < -256 || disp > 255 {
-        a64_add_off(R_X16, rn, disp);
-        base = R_X16;
+        let tmp = if rn == R_X16 || rt == R_X16 {
+            if rn == R_X17 || rt == R_X17 { R_X15 } else { R_X17 }
+        } else { R_X16 };
+        a64_add_off(tmp, rn, disp);
+        base = tmp;
         disp = 0;
     }
     let simm9 = (disp & 0x1FF) as u32;

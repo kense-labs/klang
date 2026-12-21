@@ -318,7 +318,7 @@ def check_builtin_docs_sync(repo):
     canonical = {}
     for tbl in (ref_members, ref_pools, ref_threads, ref_serial):
         canonical.update(tbl)
-    for name in ("print", "str", "format", "assert", "abort", "exit", "copy", "default",
+    for name in ("print", "str", "format", "assert", "prove", "old", "distinct", "abort", "exit", "copy", "default",
                  "embed_file", "embed_shader", "src_file", "src_line", "c_fn_ptr"):
         if name not in ref_sec25:
             raise RuntimeError(f"reference.md §25 missing {name}")
@@ -334,7 +334,8 @@ def check_builtin_docs_sync(repo):
 
     # Parameters whose runtime acceptance is polymorphic / CheckByteOut and must stay untyped.
     must_be_untyped = {
-        ("print", 0), ("str", 0), ("format", 0), ("format", 1), ("assert", 0),
+        ("print", 0), ("str", 0), ("format", 0), ("format", 1), ("assert", 0), ("prove", 0),
+        ("distinct", 0), ("distinct", 1),
         ("thread_spawn", 0), ("thread_spawn", 1), ("thread_spawn_contained", 0), ("thread_spawn_contained", 1),
         ("thread_wait", 1), ("to_bytes", 0), ("to_bytes", 1), ("bytes_of", 0), ("append", 1),
     } | {(n, 0) for n, fl in defs.values() if "BF_MEMBER" in fl and "BF_PROPERTY" not in fl and n != "move_from"}

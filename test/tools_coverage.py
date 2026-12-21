@@ -410,7 +410,7 @@ def check_tools_coverage(exe: Path):
         bce_fail = root / "bce_fail.k"
         write_lf(
             bce_fail,
-            "fn f(a: i64[:], i: i64) -> i64 { a[i] } // bce:elide\n"
+            "export fn f(a: i64[:], i: i64) -> i64 { a[i] } // bce:elide\n"
             "fn main() { let xs: i64[2] = [1, 2]; print(f(xs, 0)); }\n",
         )
         r = run_k(exe, ["check", "--bce-test", str(bce_fail)], env=env)

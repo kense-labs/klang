@@ -408,6 +408,13 @@ var g_bf_mht_epoch: u32           = 0;
 var g_bf_mht_dirty: bool          = false;
 var g_bf_mht_scans: i32           = 0;
 
+struct BceLoopBrk {
+    is_loop:    bool        = false,
+    has_brk:    bool        = false,
+    defer_base: i64         = 0,
+    snap:       BceFlowSnap = BceFlowSnap {},
+}
+
 var g_bfs_facts: BceFact[>..<] = [];
 var g_bfs_vgen:  BceGen[>..<]  = [];
 var g_bfs_pgen:  BceGen[>..<]  = [];
@@ -415,6 +422,15 @@ var g_bfs_fgen:  BceGen[>..<]  = [];
 var g_bfs_lins:  BceLin[>..<]  = [];
 var g_bfs_sums:  BceSum[>..<]  = [];
 var g_bfs_lest:  i32[>..<]     = [];
+
+var g_bf_brk_stack: BceLoopBrk[>..<] = [];
+var g_bf_brk_facts: BceFact[>..<]    = [];
+var g_bf_brk_vgen:  BceGen[>..<]     = [];
+var g_bf_brk_pgen:  BceGen[>..<]     = [];
+var g_bf_brk_fgen:  BceGen[>..<]     = [];
+var g_bf_brk_lins:  BceLin[>..<]     = [];
+var g_bf_brk_lest:  i32[>..<]        = [];
+var g_bf_defers:    u32[>..<]        = [];
 
 var g_bce_nextgen: i32 = 0;
 var g_bce_nexttmp: i32 = 0;
@@ -787,6 +803,14 @@ fn bce_reset_all() {
     g_bfs_lins.clear();
     g_bfs_sums.clear();
     g_bfs_lest.clear();
+    g_bf_brk_stack.clear();
+    g_bf_brk_facts.clear();
+    g_bf_brk_vgen.clear();
+    g_bf_brk_pgen.clear();
+    g_bf_brk_fgen.clear();
+    g_bf_brk_lins.clear();
+    g_bf_brk_lest.clear();
+    g_bf_defers.clear();
     g_bce_nextgen = 0;
     g_bce_nexttmp = 0;
     g_bce_tmpival_has.clear();
@@ -1724,6 +1748,121 @@ fn bce_flow_restore_pop(s: BceFlowSnap) {
     bce_flow_pop(s);
 }
 
+fn bce_brk_enter(is_loop: bool) {
+    let s = BceFlowSnap {
+        f_off:  g_bf_brk_facts.len,
+        f_len:  0,
+        vg_off: g_bf_brk_vgen.len,
+        vg_len: 0,
+        pg_off: g_bf_brk_pgen.len,
+        pg_len: 0,
+        fg_off: g_bf_brk_fgen.len,
+        fg_len: 0,
+        l_off:  g_bf_brk_lins.len,
+        l_len:  0,
+        le_off: g_bf_brk_lest.len,
+        le_len: 0,
+    };
+    g_bf_brk_stack.push(BceLoopBrk { is_loop: is_loop, has_brk: false, defer_base: g_bf_defers.len, snap: s });
+}
+
+fn bce_brk_pop_pool(s: BceFlowSnap) {
+    if g_bf_brk_facts.len > s.f_off { g_bf_brk_facts.pop_n(g_bf_brk_facts.len - s.f_off); }
+    if g_bf_brk_vgen.len > s.vg_off { g_bf_brk_vgen.pop_n(g_bf_brk_vgen.len - s.vg_off); }
+    if g_bf_brk_pgen.len > s.pg_off { g_bf_brk_pgen.pop_n(g_bf_brk_pgen.len - s.pg_off); }
+    if g_bf_brk_fgen.len > s.fg_off { g_bf_brk_fgen.pop_n(g_bf_brk_fgen.len - s.fg_off); }
+    if g_bf_brk_lins.len > s.l_off { g_bf_brk_lins.pop_n(g_bf_brk_lins.len - s.l_off); }
+    if g_bf_brk_lest.len > s.le_off { g_bf_brk_lest.pop_n(g_bf_brk_lest.len - s.le_off); }
+}
+
+fn bce_brk_save_top() {
+    let top_i = g_bf_brk_stack.len - 1;
+    var s = g_bf_brk_stack[top_i].snap;
+    bce_brk_pop_pool(s);
+    s.f_len = g_bf_facts.len;
+    s.vg_len = g_bf_vgen.len;
+    s.pg_len = g_bf_pgen.len;
+    s.fg_len = g_bf_fgen.len;
+    s.l_len = g_bf_lins.len;
+    s.le_len = g_bf_lest.len;
+    g_bf_brk_facts.append(g_bf_facts[..]);
+    g_bf_brk_vgen.append(g_bf_vgen[..]);
+    g_bf_brk_pgen.append(g_bf_pgen[..]);
+    g_bf_brk_fgen.append(g_bf_fgen[..]);
+    g_bf_brk_lins.append(g_bf_lins[..]);
+    g_bf_brk_lest.append(g_bf_lest[..]);
+    g_bf_brk_stack[top_i].snap = s;
+    g_bf_brk_stack[top_i].has_brk = true;
+}
+
+fn bce_brk_load_pool(s: BceFlowSnap) {
+    g_bf_facts.clear();
+    g_bf_vgen.clear();
+    g_bf_pgen.clear();
+    g_bf_fgen.clear();
+    g_bf_lins.clear();
+    g_bf_lest.clear();
+    g_bf_facts.append(g_bf_brk_facts[s.f_off..(s.f_off + s.f_len)]);
+    g_bf_vgen.append(g_bf_brk_vgen[s.vg_off..(s.vg_off + s.vg_len)]);
+    g_bf_pgen.append(g_bf_brk_pgen[s.pg_off..(s.pg_off + s.pg_len)]);
+    g_bf_fgen.append(g_bf_brk_fgen[s.fg_off..(s.fg_off + s.fg_len)]);
+    g_bf_lins.append(g_bf_brk_lins[s.l_off..(s.l_off + s.l_len)]);
+    g_bf_lest.append(g_bf_brk_lest[s.le_off..(s.le_off + s.le_len)]);
+    bce_pgen_reindex();
+    g_bf_fht_dirty = true;
+    g_bf_fht_scans = 0;
+    g_bf_mht_dirty = true;
+    g_bf_mht_scans = 0;
+    bce_bf_invalidate();
+}
+
+fn bce_brk_record() {
+    if g_bf_brk_stack.len == 0 { return; }
+    let top_i = g_bf_brk_stack.len - 1;
+    if !g_bf_brk_stack[top_i].is_loop { return; }
+    let dbase = g_bf_brk_stack[top_i].defer_base;
+    let has_defers = g_bf_defers.len > dbase;
+    let pre_d = if has_defers { bce_flow_push() } else { BceFlowSnap {} };
+    if has_defers {
+        var di = g_bf_defers.len - 1;
+        while di >= dbase {
+            bce_strip_kills(g_ast_nodes[g_bf_defers[di] as i64].a);
+            di -= 1;
+        }
+    }
+    if !g_bf_brk_stack[top_i].has_brk {
+        bce_brk_save_top();
+        if has_defers { bce_flow_restore_pop(pre_d); }
+        return;
+    }
+    let cur = bce_flow_push();
+    bce_brk_load_pool(g_bf_brk_stack[top_i].snap);
+    let acc = bce_flow_push();
+    bce_flow_load(cur);
+    bce_meet_with_cur(acc, false, BcePhi {});
+    bce_brk_save_top();
+    bce_flow_pop(acc);
+    bce_flow_restore_pop(cur);
+    if has_defers { bce_flow_restore_pop(pre_d); }
+}
+
+fn bce_brk_leave_nonloop() {
+    if g_bf_brk_stack.len > 0 { g_bf_brk_stack.pop(); }
+}
+
+fn bce_brk_leave(exitf: BceFlowSnap) {
+    let brk = g_bf_brk_stack[g_bf_brk_stack.len - 1];
+    g_bf_brk_stack.pop();
+    if brk.has_brk {
+        bce_brk_load_pool(brk.snap);
+        bce_brk_pop_pool(brk.snap);
+        bce_flow_pop(exitf);
+    } else {
+        bce_brk_pop_pool(brk.snap);
+        bce_flow_restore_pop(exitf);
+    }
+}
+
 fn bce_tmp_base() -> BceBase {
     let id = g_bce_nexttmp;
     g_bce_nexttmp += 1;
@@ -2589,7 +2728,8 @@ fn bce_query(l: BceBase, r: BceBase, c: i64) -> bool {
             }
         } else if r.kind == BK_TMP {
             if r.id >= 0 && r.id < g_bce_tmpival_has.len && g_bce_tmpival_has[r.id as i64] != 0 {
-                if bce_sat_sub(0, g_bce_tmpival_lo[r.id as i64]) <= c { return true; }
+                let lo_neg = bce_sat_sub(0, g_bce_tmpival_lo[r.id as i64]);
+                if lo_neg < BCE_INF && lo_neg <= c { return true; }
             }
         } else if r.kind == BK_FIELD {
             if c >= 0 && g_bce_mode == BM_JUDGE && r.id < g_bce_fieldinvs.len &&
@@ -2635,7 +2775,7 @@ fn bce_query(l: BceBase, r: BceBase, c: i64) -> bool {
     }
     // 1-hop direct fact match in O(1) (handles `i < a.len` without Bellman-Ford!)
     let fhit = bce_fht_find(l, r);
-    if fhit >= 0 && g_bf_facts[fhit].c <= c { return true; }
+    if fhit >= 0 && g_bf_facts[fhit].c < BCE_INF && g_bf_facts[fhit].c <= c { return true; }
     let d = bce_dist(l, r);
     return d != BCE_INF && d <= c;
 }
@@ -2651,9 +2791,9 @@ fn bce_bounds_of(t: BceTerm) -> BceIval {
         if up == BCE_INF { return BceIval {}; }
         bce_bf_ensure_d0_fwd();
         let dn = g_bf_d0_fwd[tb_idx as i64];
-        if dn == BCE_INF { return BceIval {}; }
+        if dn == BCE_INF || up > BCE_CCAP || dn > BCE_CCAP { return BceIval {}; }
         let hi = bce_sat_add(up, t.off);
-        let lo = bce_sat_add(bce_sat_sub(0, dn), t.off);
+        let lo = bce_sat_add(-dn, t.off);
         if hi == BCE_INF || lo == BCE_INF || hi > BCE_CCAP || lo < -BCE_CCAP { return BceIval {}; }
         if lo > hi { return BceIval {}; }
         return BceIval { ok: true, lo: lo, hi: hi };
@@ -2662,11 +2802,11 @@ fn bce_bounds_of(t: BceTerm) -> BceIval {
         let up = bce_axiom_to_zero(t.b);
         if up == BCE_INF { return BceIval {}; }
         let dn = bce_axiom_from_zero(t.b);
-        if dn == BCE_INF { return BceIval {}; }
+        if dn == BCE_INF || up > BCE_CCAP || dn > BCE_CCAP { return BceIval {}; }
         bce_bf_ensure_d0_fwd();
         if !g_bf_d0_has_neg {
             let hi = bce_sat_add(up, t.off);
-            let lo = bce_sat_add(bce_sat_sub(0, dn), t.off);
+            let lo = bce_sat_add(-dn, t.off);
             if hi == BCE_INF || lo == BCE_INF || hi > BCE_CCAP || lo < -BCE_CCAP { return BceIval {}; }
             if lo > hi { return BceIval {}; }
             return BceIval { ok: true, lo: lo, hi: hi };
@@ -4078,18 +4218,26 @@ fn bce_shift_core(vid: u32, c: i64) {
     bce_materialize(vid);
     g_bce_nextgen += 1;
     let vb = bce_var_base(vid);
-    var i: i64 = 0;
+    var i:  i64 = 0;
+    var wf: i64 = 0;
     var chg = false;
     while i < g_bf_facts.len {
-        let f = g_bf_facts[i];
+        var f = g_bf_facts[i];
         let l = bce_base_eq(f.l, vb);
         let r = bce_base_eq(f.r, vb);
         if l != r {
-            g_bf_facts[i].c = bce_sat_add(f.c, if l { c } else { -c });
+            f.c = bce_sat_add(f.c, if l { c } else { -c });
             chg = true;
+            if f.c >= BCE_INF {
+                i += 1;
+                continue;
+            }
         }
+        g_bf_facts[wf] = f;
+        wf += 1;
         i += 1;
     }
+    if wf < g_bf_facts.len { g_bf_facts.resize(wf); chg = true; }
     if chg { bce_bf_invalidate(); }
     var w: i64 = 0;
     var r: i64 = 0;
@@ -4930,6 +5078,14 @@ fn bce_release_scratch() {
     g_bfs_lins.clear();
     g_bfs_sums.clear();
     g_bfs_lest.clear();
+    g_bf_brk_stack.clear();
+    g_bf_brk_facts.clear();
+    g_bf_brk_vgen.clear();
+    g_bf_brk_pgen.clear();
+    g_bf_brk_fgen.clear();
+    g_bf_brk_lins.clear();
+    g_bf_brk_lest.clear();
+    g_bf_defers.clear();
     g_bf_nodes.clear();
     g_bf_edges.clear();
     g_bf_dist.clear();

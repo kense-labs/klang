@@ -79,8 +79,25 @@ static void shaderc_keep(shaderc_includes *inc, char *content, char *name) {
     inc->count++;
 }
 
+static int shaderc_include_path_safe(const char *path) {
+    if (!path || !*path) return 0;
+    if (path[0] == '/' || path[0] == '\\') return 0;
+    if (((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':')
+        return 0;
+    const char *p = path;
+    while (*p) {
+        const char *seg = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        size_t slen = (size_t)(p - seg);
+        if (slen == 2 && seg[0] == '.' && seg[1] == '.') return 0;
+        if (*p) p++;
+    }
+    return 1;
+}
+
 static const char *shaderc_include(const char *path, void *user) {
     shaderc_includes *inc = (shaderc_includes *)user;
+    if (!shaderc_include_path_safe(path)) return NULL;
     char *full = shaderc_printf("%s%s", inc->dir, path);
     char *content = shaderc_read(full);
     if (!content) {

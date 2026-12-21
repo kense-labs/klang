@@ -10,7 +10,7 @@
     <g>
     <rect x="36" y="113" width="296" height="72" rx="8" fill="#141413" stroke="#141413" stroke-width="1.15"/>
     <text x="184.0" y="143.0" fill="#FDFCF9" font-size="17" text-anchor="middle" font-weight="700">CLI</text>
-    <text x="184.0" y="165.0" fill="#FDFCF9" font-size="14.5" text-anchor="middle">k check / build / run</text>
+    <text x="184.0" y="165.0" fill="#FDFCF9" font-size="14.5" text-anchor="middle">k check/build/run/test/dap</text>
     </g>
     <g>
     <rect x="352" y="113" width="296" height="72" rx="8" fill="#141413" stroke="#141413" stroke-width="1.15"/>
@@ -39,8 +39,8 @@
     <g>
     <rect x="352" y="247" width="296" height="96" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="500.0" y="278.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">加载器与编译器</text>
-    <text x="500.0" y="300.0" fill="#645F56" font-size="14.5" text-anchor="middle">ParseProgram · 已检查 AST</text>
-    <text x="500.0" y="322.0" fill="#645F56" font-size="14.5" text-anchor="middle">共享分析 + C 代码生成</text>
+    <text x="500.0" y="300.0" fill="#645F56" font-size="14.5" text-anchor="middle">src/k/compiler/*.k · AST</text>
+    <text x="500.0" y="322.0" fill="#645F56" font-size="14.5" text-anchor="middle">纯 K 自举分析 + 代码生成</text>
     </g>
     <g>
     <rect x="668" y="247" width="296" height="96" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
@@ -70,7 +70,7 @@
     <g>
     <rect x="352" y="418" width="296" height="96" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="500.0" y="449.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">目标运行时</text>
-    <text x="500.0" y="471.0" fill="#645F56" font-size="14.5" text-anchor="middle">原生或 WASI 运行时</text>
+    <text x="500.0" y="471.0" fill="#645F56" font-size="14.5" text-anchor="middle">数据栈 · OS Reactor · WASI</text>
     <text x="500.0" y="493.0" fill="#645F56" font-size="14.5" text-anchor="middle">随程序输出 / 链接</text>
     </g>
     <g>

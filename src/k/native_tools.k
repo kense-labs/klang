@@ -237,10 +237,21 @@ fn sh_native_read_deps(text: const u8[:], out: u8[>..]&) -> bool {
     return true;
 }
 
+// Returns true when text[i] == ':' is a Windows drive-letter prefix (e.g. `D:\...` or `C:/...`).
+fn sh_make_dep_drive_colon(word: const u8[:], text: const u8[:], i: i64) -> bool {
+    if word.len != 1 || i + 1 >= text.len { return false; }
+    let a = word[0];
+    let alpha = (a >= 'A' && a <= 'Z') || (a >= 'a' && a <= 'z');
+    let next = text[i + 1];
+    return alpha && (next == '\\' || next == '/');
+}
+
 // Parses a GCC/Clang Makefile `.d` depfile into NUL-separated dependency paths.
+// Follows GNU Make / Clang / Ninja escaping rules so both POSIX paths and
+// Windows paths (`C:\Program\ Files\...\a.h`, `D:\a.o: D:\a.c \CRLF`) parse
+// without stripping path backslashes or splitting at drive-letter colons.
 fn sh_native_make_deps(text: const u8[:], out: u8[>..]&) -> bool {
     var target = true;
-    var escape = false;
     var word: u8[>..<] = [];
 
     fn flush_word(target: bool&, word: u8[>..<]&, out: u8[>..]&) {
@@ -257,17 +268,43 @@ fn sh_native_make_deps(text: const u8[:], out: u8[>..]&) -> bool {
     var i: i64 = 0;
     while i < text.len {
         let c = text[i];
-        if escape {
-            if c != '\n' && c != '\r' { word.push(c); }
-            escape = false;
-        } else if c == '\\' {
-            escape = true;
-        } else if c == '$' && i + 1 < text.len && text[i + 1] == '$' {
+        if c == '\\' {
+            var k: i64 = 0;
+            while i + k < text.len && text[i + k] == '\\' { k++; }
+            if i + k == text.len { return false; }
+            let next = text[i + k];
+            if k == 1 && (next == '\n' || next == '\r') {
+                // Line continuation: discard `\` + `\n` or `\r\n`.
+                i += 2;
+                if next == '\r' && i < text.len && text[i] == '\n' { i++; }
+                continue;
+            }
+            if next == ' ' || next == '#' || next == ':' {
+                // GNU Make depfile rule: `2m` backslashes before space/#/colon emit `m`
+                // literal backslashes and leave `next` unescaped; `2m+1` emit `m` literal
+                // backslashes and escape `next` into the token.
+                for j in k / 2 { word.push('\\'); }
+                if (k & 1) == 1 {
+                    word.push(next);
+                    i += k + 1;
+                } else {
+                    i += k;
+                }
+                continue;
+            }
+            // Otherwise every backslash is a literal path separator (Windows paths).
+            for j in k { word.push('\\'); }
+            i += k;
+            continue;
+        }
+        if c == '$' && i + 1 < text.len && text[i + 1] == '$' {
             word.push('$');
-            i++;
-        } else if sh_is_space(c) {
+            i += 2;
+            continue;
+        }
+        if sh_is_space(c) {
             flush_word(target, word, out);
-        } else if target && c == ':' {
+        } else if target && c == ':' && !sh_make_dep_drive_colon(word[..], text, i) {
             flush_word(target, word, out);
             target = false;
         } else {
@@ -275,7 +312,6 @@ fn sh_native_make_deps(text: const u8[:], out: u8[>..]&) -> bool {
         }
         i++;
     }
-    if escape { return false; }
     flush_word(target, word, out);
     return !target;
 }

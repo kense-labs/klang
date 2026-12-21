@@ -45,6 +45,16 @@ fn ps_tok(p: const ParseState&) -> Tok {
     return g_toks[p.pos];
 }
 
+fn ps_depth_enter(p: ParseState&, src: const u8[:]) -> bool {
+    if p.depth >= 12288 {
+        if p.tentative > 0 { p.failed = true; }
+        else { ps_fail(p, src, "nesting depth exceeds limit"); }
+        return false;
+    }
+    p.depth += 1;
+    true
+}
+
 fn ps_kind(p: const ParseState&) -> u8 {
     if p.shr_half { return TK_GT; }
     return g_toks[p.pos].kind;
@@ -485,8 +495,19 @@ fn ps_at_return_from(p: const ParseState&, src: const u8[:]) -> bool {
     return nx == TK_IDENT || nx == TK_COLONCOLON;
 }
 
+fn ps_at_ghost(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "ghost") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    return nx == TK_LET || nx == TK_VAR || nx == TK_LCURLY;
+}
+
+fn ps_at_par_for(p: const ParseState&, src: const u8[:]) -> bool {
+    return ps_at_ident(p, src, "par") && ps_peek_kind(p, 1) == TK_FOR;
+}
+
 fn ps_can_start_top_stmt(p: const ParseState&, src: const u8[:]) -> bool {
-    if ps_at_using(p, src) || ps_at_errdefer(p, src) || ps_at_async_block(p, src) { return true; }
+    if ps_at_using(p, src) || ps_at_errdefer(p, src) || ps_at_async_block(p, src) ||
+       ps_at_ghost(p, src) || ps_at_par_for(p, src) { return true; }
     let k = ps_kind(p);
     if k == TK_DEFER || k == TK_GUARD || k == TK_IF || k == TK_WHILE || k == TK_FOR ||
        k == TK_LOOP || k == TK_MATCH || k == TK_BLOCK || k == TK_RETURN || k == TK_BREAK ||

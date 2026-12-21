@@ -31,6 +31,8 @@ typedef struct { uint64_t e[28]; } a28_u64;
 
 typedef struct { uint64_t e[1392]; } a1392_u64;
 
+typedef struct { uint8_t e[16]; } a16_u8;
+
 typedef struct { uint8_t *data; int64_t len; } sl_u8;
 
 typedef struct { uint32_t e[64]; } a64_u32;
@@ -151,6 +153,7 @@ struct CgOptions_g {
     uint8_t debuglines_g;
     int64_t pointer_bytes_g;
     uint8_t split_code_g;
+    uint8_t norestrict_g;
 };
 
 typedef struct CgStr_g CgStr_g;
@@ -169,6 +172,8 @@ struct AstMark_g {
     int64_t types_g;
     int64_t nodes_g;
     int64_t fns_g;
+    int64_t contracts_g;
+    int64_t loop_invs_g;
     int64_t structs_g;
     int64_t enums_g;
     int64_t aliases_g;
@@ -566,6 +571,109 @@ struct TcCallInfo_g {
     uint32_t flags_g;
 };
 
+typedef struct TcSpecPlan_g TcSpecPlan_g;
+typedef TcSpecPlan_g *r_TcSpecPlan_g K_ALIGN1;
+typedef struct TcFnSpec_g TcFnSpec_g;
+struct TcFnSpec_g {
+    uint32_t fn_id_g;
+    uint32_t next_spec_g;
+    uint32_t lex_parent_g;
+    uint32_t body_g;
+    uint32_t decreases_g;
+    uint32_t argtypes_off_g;
+    uint32_t argtypes_len_g;
+    uint32_t bindings_off_g;
+    uint32_t bindings_len_g;
+    uint32_t fnvals_off_g;
+    uint32_t fnvals_len_g;
+    uint32_t params_off_g;
+    uint32_t params_len_g;
+    uint32_t rets_off_g;
+    uint32_t rets_len_g;
+    uint32_t classroots_off_g;
+    uint32_t classroots_len_g;
+    uint32_t cycle_link_g;
+    uint32_t cycle_next_g;
+    uint32_t cycle_members_g;
+    uint32_t joined_at_g;
+    uint32_t prev_rec_g;
+    uint32_t task_cleanup_g;
+    uint32_t exemplar_fn_g;
+    int32_t id_g;
+    int32_t rounds_g;
+    int32_t uses_g;
+    uint32_t flags_g;
+    uint64_t litmask_g;
+    uint32_t env_read_head_g;
+    uint32_t rebind_head_g;
+    uint32_t long_ret_target_g;
+    uint32_t rootargs_off_g;
+    uint32_t rootargs_len_g;
+    uint32_t views_off_g;
+    uint32_t views_len_g;
+    uint32_t retroots_off_g;
+    uint32_t retroots_len_g;
+    uint32_t store_start_g;
+    uint32_t store_end_g;
+    uint32_t cls_stores_off_g;
+    uint32_t cls_stores_len_g;
+    uint32_t shrink_head_g;
+    uint32_t lshrink_head_g;
+    uint32_t sorder_head_g;
+    uint32_t grow_head_g;
+    uint32_t eff_gen_g;
+    uint32_t relstore_head_g;
+    uint32_t outer_exit_head_g;
+    uint32_t task_in_roots_off_g;
+    uint32_t task_in_roots_len_g;
+    uint32_t narrow_off_g;
+    uint32_t narrow_len_g;
+};
+
+typedef struct AstFn_g AstFn_g;
+struct AstFn_g {
+    AstSpan_g name_g;
+    AstSpan_g ns_g;
+    AstSpan_g qname_g;
+    AstSpan_g doc_g;
+    AstSpan_g cname_g;
+    AstSpan_g dylib_g;
+    AstSpan_g dep_msg_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+    int32_t fileidx_g;
+    uint32_t flags_g;
+    uint32_t flags2_g;
+    uint8_t task_comb_g;
+    uint32_t generics_off_g;
+    uint32_t generics_len_g;
+    uint32_t params_off_g;
+    uint32_t params_len_g;
+    uint32_t rets_off_g;
+    uint32_t rets_len_g;
+    uint32_t async_rets_off_g;
+    uint32_t async_rets_len_g;
+    uint32_t decos_off_g;
+    uint32_t decos_len_g;
+    uint32_t contracts_off_g;
+    uint32_t contracts_len_g;
+    uint32_t decreases_g;
+    uint32_t body_g;
+    uint32_t closure_body_g;
+    uint32_t async_body_g;
+    uint32_t outer_fn_g;
+    uint32_t task_final_of_g;
+    uint32_t task_cleanup_g;
+    uint32_t deco_layer_g;
+    uint32_t deco_next_g;
+    uint32_t deco_original_g;
+    uint32_t deco_result_source_g;
+    uint32_t deco_public_g;
+    uint32_t deco_written_g;
+};
+
 typedef uint8_t *r_u8 K_ALIGN1;
 typedef struct TcKill_g TcKill_g;
 struct TcKill_g {
@@ -641,6 +749,8 @@ struct BceFlowSnap_g {
     int64_t fg_len_g;
     int64_t l_off_g;
     int64_t l_len_g;
+    int64_t s_off_g;
+    int64_t s_len_g;
     int64_t le_off_g;
     int64_t le_len_g;
 };
@@ -687,6 +797,14 @@ struct BceIval_g {
     uint8_t ok_g;
     int64_t lo_g;
     int64_t hi_g;
+};
+
+typedef struct BceSum_g BceSum_g;
+struct BceSum_g {
+    int32_t tmp_g;
+    BceBase_g a_g;
+    BceBase_g b_g;
+    uint8_t minus_g;
 };
 
 typedef struct BceLin_g BceLin_g;
@@ -832,7 +950,6 @@ struct CgNrvoDest_g {
     CgStr_g hdr_g;
 };
 
-typedef k_i32 *r_i32 K_ALIGN1;
 typedef struct CgSrcElems_g CgSrcElems_g;
 struct CgSrcElems_g {
     CgStr_g elems_g;
@@ -855,6 +972,15 @@ struct CgViewScopeMark_g {
     int64_t fields_mark_g;
 };
 
+typedef struct BceLoopHoist_g BceLoopHoist_g;
+struct BceLoopHoist_g {
+    uint32_t loop_nid_g;
+    uint32_t href_off_g;
+    uint32_t href_len_g;
+    uint32_t hfld_off_g;
+    uint32_t hfld_len_g;
+};
+
 typedef struct CgOpenedLoop_g CgOpenedLoop_g;
 struct CgOpenedLoop_g {
     int32_t si_g;
@@ -871,6 +997,15 @@ struct CgDivision_g {
 };
 
 typedef CgStr_g *r_CgStr_g K_ALIGN1;
+typedef struct CgScanProfile_g CgScanProfile_g;
+struct CgScanProfile_g {
+    uint32_t site_g;
+    CgStr_g samples_g;
+    CgStr_g three_g;
+    CgStr_g four_g;
+    uint8_t batch_g;
+};
+
 typedef int8_t *r_i8 K_ALIGN1;
 typedef struct CgTaskBox_g CgTaskBox_g;
 struct CgTaskBox_g {
@@ -1032,6 +1167,83 @@ struct json_Number_g4 {
     int64_t int_g;
     uint8_t is_int_g;
     int64_t end_g;
+};
+
+typedef struct KpMode_g KpMode_g;
+struct KpMode_g {
+    uint8_t offline_g;
+    uint8_t refresh_g;
+    uint8_t write_g;
+    uint8_t strict_g;
+    uint8_t test_g;
+    uint8_t vendor_g;
+    uint8_t tree_g;
+    uint8_t lsp_g;
+};
+
+typedef struct KpMeta_g KpMeta_g;
+typedef KpMeta_g *r_KpMeta_g K_ALIGN1;
+typedef struct KpCursor_g KpCursor_g;
+typedef KpCursor_g *r_KpCursor_g K_ALIGN1;
+typedef struct KpTaskTable_g KpTaskTable_g;
+struct KpTaskTable_g {
+    k_rref pool_g;
+    k_rref tasks_g;
+    k_rref deps_g;
+    k_rref args_g;
+    k_rref envs_g;
+    k_rref oses_g;
+    k_rref steps_g;
+};
+
+typedef struct KpSpan_g KpSpan_g;
+struct KpSpan_g {
+    int64_t off_g;
+    int64_t len_g;
+};
+
+typedef struct KpDep_g KpDep_g;
+typedef KpDep_g *r_KpDep_g K_ALIGN1;
+typedef struct KpNode_g KpNode_g;
+typedef KpNode_g *r_KpNode_g K_ALIGN1;
+typedef struct KpChoice_g KpChoice_g;
+typedef KpChoice_g *r_KpChoice_g K_ALIGN1;
+typedef struct { KpNode_g *data; int64_t len; } sl_KpNode_g;
+
+typedef struct { uint8_t len; uint8_t e[127]; } l127_u8;
+
+typedef struct { uint16_t len; uint8_t e[4095]; } l4095_u8;
+
+typedef struct { uint16_t len; uint8_t e[2047]; } l2047_u8;
+
+typedef struct { uint8_t len; uint8_t e[255]; } l255_u8;
+
+typedef struct { uint8_t len; uint8_t e[40]; } l40_u8;
+
+typedef struct { uint8_t len; uint8_t e[64]; } l64_u8;
+
+typedef struct { uint16_t len; uint8_t e[256]; } l256_u8;
+
+struct KpNode_g {
+    l127_u8 name_g;
+    l4095_u8 path_g;
+    l2047_u8 source_g;
+    l255_u8 version_g;
+    l40_u8 commit_g;
+    l64_u8 digest_g;
+    l256_u8 request_g;
+    uint8_t is_root_g;
+    uint8_t visible_g;
+};
+
+typedef struct KpEdge_g KpEdge_g;
+typedef struct { KpEdge_g *data; int64_t len; } sl_KpEdge_g;
+
+struct KpEdge_g {
+    int64_t parent_g;
+    int64_t child_g;
+    uint8_t dev_g;
+    l255_u8 rule_g;
 };
 
 typedef struct LspPlace_g LspPlace_g;
@@ -1209,6 +1421,8 @@ struct ShBuildOpts_g {
     uint8_t instrument_runtime_g;
 };
 
+typedef struct KpTask_g KpTask_g;
+typedef KpTask_g *r_KpTask_g K_ALIGN1;
 typedef struct ShSpan_g ShSpan_g;
 typedef struct { ShSpan_g *data; int64_t len; } sl_ShSpan_g;
 
@@ -1312,6 +1526,28 @@ struct CliConfig_g {
     int64_t progargs_l_g;
     int64_t ext_opts_o_g;
     int64_t ext_opts_l_g;
+    int64_t claims_only_o_g;
+    int64_t claims_only_l_g;
+    int64_t verify_solver_o_g;
+    int64_t verify_solver_l_g;
+    int64_t verify_freeze_o_g;
+    int64_t verify_freeze_l_g;
+    int64_t verify_chkfrz_o_g;
+    int64_t verify_chkfrz_l_g;
+    int64_t verify_repro_o_g;
+    int64_t verify_repro_l_g;
+    int64_t verify_bmc_o_g;
+    int64_t verify_bmc_l_g;
+    int64_t verify_sarif_o_g;
+    int64_t verify_sarif_l_g;
+    int64_t verify_cert_o_g;
+    int64_t verify_cert_l_g;
+    int64_t verify_timeout_ms_g;
+    int64_t verify_unwind_g;
+    uint8_t verify_no_cache_g;
+    uint8_t verify_replay_g;
+    uint8_t verify_no_mutant_g;
+    uint8_t verify_bmc_mode_g;
     uint8_t dump_g;
     uint8_t dumpdocs_g;
     uint8_t tokens_g;
@@ -1325,8 +1561,15 @@ struct CliConfig_g {
     uint8_t bcelines_g;
     uint8_t norfcheck_g;
     uint8_t noelide_g;
+    uint8_t norestrict_g;
     uint8_t stacks_g;
     uint8_t stats_g;
+    uint8_t claims_mode_g;
+    uint8_t claims_json_g;
+    uint8_t claims_fail_ffi_g;
+    uint8_t verify_mode_g;
+    uint8_t mc_fb_report_g;
+    uint8_t mc_fb_json_g;
     uint8_t jit_g;
     uint8_t standalone_g;
     uint8_t shared_g;
@@ -1344,6 +1587,8 @@ struct CliConfig_g {
     uint8_t msgs_to_stderr_g;
     int64_t optlevel_g;
     int64_t fetch_mode_g;
+    uint8_t locked_g;
+    uint8_t project_test_g;
     ShBuildOpts_g buildopts_g;
 };
 
@@ -1413,12 +1658,14 @@ struct ParseState_g {
     uint8_t has_top_stmt_g;
     uint8_t eoferror_g;
     int32_t tentative_g;
+    int32_t depth_g;
     uint32_t curfn_g;
     uint32_t top_main_g;
     uint32_t cur_top_block_g;
     uint32_t top_root_blk_g;
     uint32_t pendingdot_g;
     int64_t using_anon_seq_g;
+    uint32_t default_fn_flags_g;
     AstSpan_g filens_g;
     AstSpan_g curns_g;
     uint8_t failed_g;
@@ -1427,47 +1674,6 @@ struct ParseState_g {
     uint32_t err_col_g;
     uint32_t err_end_line_g;
     uint32_t err_end_col_g;
-};
-
-typedef struct AstFn_g AstFn_g;
-struct AstFn_g {
-    AstSpan_g name_g;
-    AstSpan_g ns_g;
-    AstSpan_g qname_g;
-    AstSpan_g doc_g;
-    AstSpan_g cname_g;
-    AstSpan_g dylib_g;
-    AstSpan_g dep_msg_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    uint32_t end_line_g;
-    uint32_t end_col_g;
-    int32_t fileidx_g;
-    uint32_t flags_g;
-    uint32_t flags2_g;
-    uint8_t task_comb_g;
-    uint32_t generics_off_g;
-    uint32_t generics_len_g;
-    uint32_t params_off_g;
-    uint32_t params_len_g;
-    uint32_t rets_off_g;
-    uint32_t rets_len_g;
-    uint32_t async_rets_off_g;
-    uint32_t async_rets_len_g;
-    uint32_t decos_off_g;
-    uint32_t decos_len_g;
-    uint32_t body_g;
-    uint32_t closure_body_g;
-    uint32_t async_body_g;
-    uint32_t outer_fn_g;
-    uint32_t task_final_of_g;
-    uint32_t task_cleanup_g;
-    uint32_t deco_layer_g;
-    uint32_t deco_next_g;
-    uint32_t deco_original_g;
-    uint32_t deco_result_source_g;
-    uint32_t deco_public_g;
-    uint32_t deco_written_g;
 };
 
 typedef struct LexSpan_g LexSpan_g;
@@ -1533,6 +1739,8 @@ struct AstStruct_g {
     uint32_t generics_len_g;
     uint32_t fields_off_g;
     uint32_t fields_len_g;
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
     uint32_t decos_off_g;
     uint32_t decos_len_g;
 };
@@ -1617,6 +1825,12 @@ struct TokRoleRec_g {
     uint16_t _pad_g;
 };
 
+typedef struct AstLoopInvRange_g AstLoopInvRange_g;
+struct AstLoopInvRange_g {
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
+};
+
 typedef struct AstParam_g AstParam_g;
 struct AstParam_g {
     AstSpan_g name_g;
@@ -1630,22 +1844,6 @@ struct AstParam_g {
 
 typedef struct { AstParam_g *data; int64_t len; } sl_AstParam_g;
 
-typedef struct AstCallData_g AstCallData_g;
-struct AstCallData_g {
-    uint32_t tyargs_off_g;
-    uint32_t tyargs_len_g;
-    uint32_t args_off_g;
-    uint32_t args_len_g;
-    uint32_t argnames_off_g;
-    uint32_t argnames_len_g;
-    uint32_t trailing_g;
-    uint32_t async_block_fn_g;
-    uint32_t task_stage_g;
-    uint8_t task_await_g;
-    uint8_t decorator_forward_g;
-    uint8_t decorator_await_g;
-};
-
 typedef struct AstForData_g AstForData_g;
 struct AstForData_g {
     AstSpan_g var_name_g;
@@ -1654,6 +1852,8 @@ struct AstForData_g {
     uint32_t idx_type_g;
     uint32_t iter_g;
     uint32_t body_g;
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
 };
 
 typedef struct AstStructLitData_g AstStructLitData_g;
@@ -1836,62 +2036,6 @@ struct TcFrame_g {
     uint32_t cycle_call_g;
     int32_t exits_idx_g;
     AstSpan_g expansiontrace_g;
-};
-
-typedef struct TcFnSpec_g TcFnSpec_g;
-struct TcFnSpec_g {
-    uint32_t fn_id_g;
-    uint32_t next_spec_g;
-    uint32_t lex_parent_g;
-    uint32_t body_g;
-    uint32_t argtypes_off_g;
-    uint32_t argtypes_len_g;
-    uint32_t bindings_off_g;
-    uint32_t bindings_len_g;
-    uint32_t fnvals_off_g;
-    uint32_t fnvals_len_g;
-    uint32_t params_off_g;
-    uint32_t params_len_g;
-    uint32_t rets_off_g;
-    uint32_t rets_len_g;
-    uint32_t classroots_off_g;
-    uint32_t classroots_len_g;
-    uint32_t cycle_link_g;
-    uint32_t cycle_next_g;
-    uint32_t cycle_members_g;
-    uint32_t joined_at_g;
-    uint32_t prev_rec_g;
-    uint32_t task_cleanup_g;
-    uint32_t exemplar_fn_g;
-    int32_t id_g;
-    int32_t rounds_g;
-    int32_t uses_g;
-    uint32_t flags_g;
-    uint64_t litmask_g;
-    uint32_t env_read_head_g;
-    uint32_t rebind_head_g;
-    uint32_t long_ret_target_g;
-    uint32_t rootargs_off_g;
-    uint32_t rootargs_len_g;
-    uint32_t views_off_g;
-    uint32_t views_len_g;
-    uint32_t retroots_off_g;
-    uint32_t retroots_len_g;
-    uint32_t store_start_g;
-    uint32_t store_end_g;
-    uint32_t cls_stores_off_g;
-    uint32_t cls_stores_len_g;
-    uint32_t shrink_head_g;
-    uint32_t lshrink_head_g;
-    uint32_t sorder_head_g;
-    uint32_t grow_head_g;
-    uint32_t eff_gen_g;
-    uint32_t relstore_head_g;
-    uint32_t outer_exit_head_g;
-    uint32_t task_in_roots_off_g;
-    uint32_t task_in_roots_len_g;
-    uint32_t narrow_off_g;
-    uint32_t narrow_len_g;
 };
 
 typedef struct TcRootArg_g TcRootArg_g;
@@ -2230,6 +2374,12 @@ struct TcGrowConflict_g {
     AstSpan_g msg_g;
 };
 
+typedef struct TcScopeDynTask_g TcScopeDynTask_g;
+struct TcScopeDynTask_g {
+    uint32_t scope_nid_g;
+    uint32_t spec_id_g;
+};
+
 typedef struct TcRebindNode_g TcRebindNode_g;
 struct TcRebindNode_g {
     uint32_t vid_g;
@@ -2321,6 +2471,12 @@ typedef struct TcTaskLoanRoot_g TcTaskLoanRoot_g;
 struct TcTaskLoanRoot_g {
     uint32_t vid_g;
     TcRoots_g roots_g;
+};
+
+struct TcSpecPlan_g {
+    int64_t roots_g;
+    int64_t narrow_g;
+    uint8_t check_body_g;
 };
 
 typedef struct TcLitCheck_g TcLitCheck_g;
@@ -2415,6 +2571,7 @@ struct TcRfOwner_g {
     uint32_t vid_g;
     int32_t scope_g;
     int32_t cleanup_g;
+    int32_t err_cleanup_g;
     uint8_t moved_g;
 };
 
@@ -2424,6 +2581,7 @@ struct TcRfTaskOwner_g {
     uint32_t slot_g;
     int32_t scope_g;
     int32_t cleanup_g;
+    int32_t err_cleanup_g;
     uint8_t moved_g;
 };
 
@@ -2540,6 +2698,15 @@ struct BceIntNode_g {
     int32_t next_g;
 };
 
+typedef struct BceKeptCheck_g BceKeptCheck_g;
+struct BceKeptCheck_g {
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    AstSpan_g why_g;
+    AstSpan_g msg_g;
+};
+
 typedef struct BcePlace_g BcePlace_g;
 struct BcePlace_g {
     uint32_t rootv_g;
@@ -2557,6 +2724,22 @@ struct BcePlace_g {
     uint32_t arr_cls_g;
     int32_t next_root_g;
     int32_t next_ult_g;
+};
+
+typedef struct BceLoopDec_g BceLoopDec_g;
+struct BceLoopDec_g {
+    uint32_t expr_g;
+    BceBase_g m0_g;
+    uint8_t ok_g;
+    uint8_t failed_g;
+    uint8_t auto_lt_g;
+    uint32_t auto_a_g;
+    uint32_t auto_b_g;
+    BceBase_g a0_g;
+    BceBase_g b0_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
 };
 
 typedef struct BceFieldInv_g BceFieldInv_g;
@@ -2577,6 +2760,8 @@ struct BceFact_g {
 typedef struct { BceFact_g *data; int64_t len; } sl_BceFact_g;
 
 typedef struct { BceLin_g *data; int64_t len; } sl_BceLin_g;
+
+typedef struct { BceSum_g *data; int64_t len; } sl_BceSum_g;
 
 typedef a1024_u32 *r_a1024_u32 K_ALIGN1;
 typedef a1024_BceBase_g *r_a1024_BceBase_g K_ALIGN1;
@@ -2610,21 +2795,24 @@ struct BceDerivedUndo_g {
     BceTerm_g term_g;
 };
 
+typedef struct BceClaimCheck_g BceClaimCheck_g;
+struct BceClaimCheck_g {
+    uint32_t spec_id_g;
+    uint32_t fn_id_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint8_t kind_g;
+    uint8_t proven_g;
+    AstSpan_g why_g;
+};
+
 typedef struct BceLineRec_g BceLineRec_g;
 struct BceLineRec_g {
     int32_t fileidx_g;
     uint32_t line_g;
     int32_t elided_g;
     int32_t kept_g;
-};
-
-typedef struct BceKeptCheck_g BceKeptCheck_g;
-struct BceKeptCheck_g {
-    int32_t fileidx_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    AstSpan_g why_g;
-    AstSpan_g msg_g;
 };
 
 typedef struct BceCand_g BceCand_g;
@@ -2645,6 +2833,14 @@ struct BceIfaceBase_g {
     int32_t param_g;
 };
 
+typedef struct BceLoopBrk_g BceLoopBrk_g;
+struct BceLoopBrk_g {
+    uint8_t is_loop_g;
+    uint8_t has_brk_g;
+    int64_t defer_base_g;
+    BceFlowSnap_g snap_g;
+};
+
 typedef struct BceHoistField_g BceHoistField_g;
 struct BceHoistField_g {
     uint32_t rootv_g;
@@ -2652,13 +2848,85 @@ struct BceHoistField_g {
     uint32_t path_len_g;
 };
 
-typedef struct BceLoopHoist_g BceLoopHoist_g;
-struct BceLoopHoist_g {
-    uint32_t loop_nid_g;
-    uint32_t href_off_g;
-    uint32_t href_len_g;
-    uint32_t hfld_off_g;
-    uint32_t hfld_len_g;
+typedef struct VnAstBind_g VnAstBind_g;
+struct VnAstBind_g {
+    uint32_t vid_g;
+    uint32_t vn_id_g;
+};
+
+typedef struct VnLoopVc_g VnLoopVc_g;
+struct VnLoopVc_g {
+    uint32_t assump_g;
+    uint32_t goal_g;
+    uint8_t kind_g;
+};
+
+typedef struct VnStructVal_g VnStructVal_g;
+struct VnStructVal_g {
+    uint32_t st_id_g;
+    uint32_t f_off_g;
+    uint32_t f_len_g;
+};
+
+typedef struct VnQBind_g VnQBind_g;
+struct VnQBind_g {
+    uint32_t vid_g;
+    AstSpan_g name_g;
+    int32_t qid_g;
+};
+
+typedef struct { int32_t e[8]; } a8_i32;
+
+typedef struct { uint32_t e[16]; } a16_u32;
+
+typedef struct { uint8_t e[16]; } a16_b;
+
+typedef struct VnLinRow_g VnLinRow_g;
+struct VnLinRow_g {
+    I128_g c_g;
+    int64_t off_g;
+};
+
+typedef struct VsmtClauseRes_g VsmtClauseRes_g;
+struct VsmtClauseRes_g {
+    int64_t name_o_g;
+    int64_t name_l_g;
+    int64_t expr_o_g;
+    int64_t expr_l_g;
+    int64_t detail_o_g;
+    int64_t detail_l_g;
+    int64_t repro_o_g;
+    int64_t repro_l_g;
+    uint32_t line_g;
+    uint8_t status_g;
+    uint8_t cached_g;
+    int8_t replay_st_g;
+};
+
+typedef struct VsmtBind_g VsmtBind_g;
+struct VsmtBind_g {
+    uint32_t vid_g;
+    int64_t off_g;
+    int64_t len_g;
+};
+
+typedef struct { int64_t e[8]; } a8_i64;
+
+typedef struct VsmtQBind_g VsmtQBind_g;
+struct VsmtQBind_g {
+    uint32_t vid_g;
+    AstSpan_g name_g;
+    int64_t qid_g;
+};
+
+typedef struct { int64_t e[16]; } a16_i64;
+
+typedef struct McFallbackRec_g McFallbackRec_g;
+struct McFallbackRec_g {
+    uint32_t spec_id_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    AstSpan_g reason_g;
 };
 
 typedef struct McImportSpan_g McImportSpan_g;
@@ -2684,11 +2952,11 @@ struct McReloc_g {
     int64_t addend_g;
 };
 
-typedef struct { int64_t e[8]; } a8_i64;
-
 typedef struct { uint8_t e[8]; } a8_u8;
 
 typedef struct { float e[1]; } a1_f32;
+
+typedef struct { double e[1]; } a1_f64;
 
 typedef struct McScope_g McScope_g;
 struct McScope_g {
@@ -2724,6 +2992,8 @@ struct CgTaskCode_g {
     uint8_t suspends_g;
     uint8_t has_child_g;
     uint8_t has_storage_g;
+    uint32_t direct_stage_g;
+    uint8_t reuse_result_g;
     uint8_t pending_input_cleanup_g;
     uint8_t valid_g;
 };
@@ -2779,12 +3049,6 @@ struct CgTfOpEntry_g {
     CgStr_g name_g;
 };
 
-typedef struct CgPoolBase_g CgPoolBase_g;
-struct CgPoolBase_g {
-    uint32_t pool_vid_g;
-    CgStr_g cname_g;
-};
-
 typedef struct CgScope_g CgScope_g;
 struct CgScope_g {
     uint8_t kind_g;
@@ -2809,6 +3073,12 @@ typedef struct CgFillEntry_g CgFillEntry_g;
 struct CgFillEntry_g {
     uint32_t nid_g;
     CgLoc_g loc_g;
+};
+
+typedef struct CgPoolBase_g CgPoolBase_g;
+struct CgPoolBase_g {
+    uint32_t pool_vid_g;
+    CgStr_g cname_g;
 };
 
 typedef struct CgFieldView_g CgFieldView_g;
@@ -2841,6 +3111,7 @@ struct CgTaskScopeRec_g {
     uint32_t line_g;
     uint32_t tasks_off_g;
     uint32_t tasks_len_g;
+    uint32_t dyn_sp_g;
     uint8_t active_g;
 };
 
@@ -3154,7 +3425,6 @@ struct json_Value_g4 {
     } u;
 };
 
-typedef json_Node_g4 *r_json_Node_g4 K_ALIGN1;
 struct json_Node_g4 {
     uint32_t next_g;
     uint32_t first_g;
@@ -3162,6 +3432,7 @@ struct json_Node_g4 {
     json_Value_g4 val_g;
 };
 
+typedef json_Node_g4 *r_json_Node_g4 K_ALIGN1;
 typedef struct json_Open_g4 json_Open_g4;
 struct json_Open_g4 {
     json_Node_g4 * node_g;
@@ -3175,6 +3446,87 @@ struct LspRootFile_g {
     int32_t root_id_g;
     uint32_t key_off_g;
     uint32_t key_len_g;
+};
+
+struct KpChoice_g {
+    int64_t index_g;
+    int64_t count_g;
+};
+
+typedef struct { uint16_t len; uint8_t e[1023]; } l1023_u8;
+
+struct KpMeta_g {
+    l64_u8 snapshot_g;
+    l127_u8 name_g;
+    l127_u8 version_g;
+    l127_u8 toolchain_g;
+    l1023_u8 entry_g;
+    l1023_u8 output_g;
+    l1023_u8 tests_g;
+    l1023_u8 verification_g;
+    int64_t regular_g;
+    int64_t development_g;
+    uint8_t workspace_g;
+};
+
+typedef struct KpMember_g KpMember_g;
+struct KpMember_g {
+    l1023_u8 path_g;
+};
+
+struct KpCursor_g {
+    int64_t pos_g;
+    int64_t line_g;
+};
+
+struct KpDep_g {
+    l127_u8 name_g;
+    l1023_u8 source_g;
+    l255_u8 rule_g;
+    l255_u8 pin_g;
+    uint8_t local_g;
+    uint8_t dev_g;
+    int64_t start_g;
+    int64_t end_g;
+};
+
+typedef struct { sl_u8 e[7]; } a7_sl_u8;
+
+typedef struct { sl_u8 e[4]; } a4_sl_u8;
+
+struct KpTask_g {
+    KpSpan_g name_g;
+    KpSpan_g desc_g;
+    KpSpan_g cwd_g;
+    KpSpan_g dotenv_g;
+    uint8_t quiet_g;
+    uint8_t is_private_g;
+    int64_t dep_start_g;
+    int64_t dep_count_g;
+    int64_t arg_start_g;
+    int64_t arg_count_g;
+    int64_t env_start_g;
+    int64_t env_count_g;
+    int64_t os_start_g;
+    int64_t os_count_g;
+    int64_t step_start_g;
+    int64_t step_count_g;
+};
+
+typedef struct KpTaskKV_g KpTaskKV_g;
+struct KpTaskKV_g {
+    KpSpan_g key_g;
+    KpSpan_g val_g;
+};
+
+typedef struct { sl_u8 e[5]; } a5_sl_u8;
+
+typedef struct KpTag_g KpTag_g;
+struct KpTag_g {
+    l255_u8 version_g;
+    l40_u8 commit_g;
+    uint8_t peeled_g;
+    uint8_t prefixed_g;
 };
 
 typedef struct LspBuildFile_g LspBuildFile_g;
@@ -3293,6 +3645,13 @@ struct LspCodeLens_g {
     LspStr_g qname_g;
     uint8_t is_main_g;
     uint8_t is_gen_g;
+    uint8_t is_checkfree_g;
+    uint8_t is_abortfree_g;
+    uint8_t is_total_g;
+    uint8_t is_nowrap_g;
+    uint8_t is_may_abort_g;
+    uint8_t is_pure_g;
+    uint32_t contracts_len_g;
     uint32_t lines_off_g;
     uint32_t lines_len_g;
 };
@@ -3417,6 +3776,10 @@ struct PlDefErr_g {
     PlSpan_g msg_g;
 };
 
+typedef struct { sl_u8 e[9]; } a9_sl_u8;
+
+typedef struct { sl_u8 e[8]; } a8_sl_u8;
+
 typedef struct DapFn_g DapFn_g;
 struct DapFn_g {
     DapSpan_g cname_g;
@@ -3498,6 +3861,8 @@ struct DapNamedChild_g {
     uint8_t inline_bytes_g;
 };
 
+typedef struct { uint8_t e[4096]; } a4096_u8;
+
 typedef struct DapVariant_g DapVariant_g;
 struct DapVariant_g {
     DapSpan_g name_g;
@@ -3552,8 +3917,6 @@ struct DapMemPage_g {
     int64_t off_g;
     int64_t len_g;
 };
-
-typedef struct { uint8_t e[16]; } a16_u8;
 
 struct DapWatchParser_g {
     int64_t frame_id_g;
@@ -3621,6 +3984,11 @@ struct FileReadTask_g {
 
 typedef struct FileWriteTask_g FileWriteTask_g;
 struct FileWriteTask_g {
+    uint64_t token_g;
+};
+
+typedef struct CancelWaitTask_g CancelWaitTask_g;
+struct CancelWaitTask_g {
     uint64_t token_g;
 };
 

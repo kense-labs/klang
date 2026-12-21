@@ -352,11 +352,15 @@ K_API K_NORETURN void k_stack_overflow(const void *at) {
     k_panic("data stack overflow");
 }
 
+K_API void k_stack_check_large(const void *at, uint64_t n) {
+    const k_region *r = k_find_region(at);
+    if (!r || n > r->usable - ((uintptr_t)at - (uintptr_t)r->base)) k_stack_overflow(at);
+}
+
 #ifdef __wasi__
 static void k_stack_check(const void *at, uint64_t n) {
     if (!n) return;
-    const k_region *r = k_find_region(at);
-    if (!r || n > r->usable - ((uintptr_t)at - (uintptr_t)r->base)) k_stack_overflow(at);
+    k_stack_check_large(at, n);
 }
 #endif
 
@@ -489,9 +493,10 @@ static LONG WINAPI k_fault_filter(EXCEPTION_POINTERS *ep) {
                 #else
                     uint8_t *cur = r->committed;
                     while (end > cur) {
-                        uint8_t *prev = (uint8_t *)InterlockedCompareExchangePointer(
-                            (PVOID volatile *)&r->committed, end, cur);
-                        if (prev == cur) break;
+                        uint8_t *prev = k_rt_fi("rt.impl.veh_cas_retry") ? cur
+                            : (uint8_t *)InterlockedCompareExchangePointer(
+                                (PVOID volatile *)&r->committed, end, cur);
+                        if (!k_rt_fi("rt.impl.veh_cas_retry_diff") && prev == cur) break;
                         cur = prev;
                     }
                 #endif
@@ -579,6 +584,7 @@ static void k_fault_uninstall(void) {
 
 #ifndef K_HOSTED_JIT
 /* Whether this is the first call of k_end; and where the later ones wait. */
+#ifndef K_HOSTED_JIT
 static int k_end_first(void) {
     static volatile LONG ended;
     return !InterlockedExchange(&ended, 1);
@@ -653,9 +659,16 @@ static void k_fault_handler(int sig, siginfo_t *info, void *ctx) {
         #endif
         _exit(1);
     }
-    /* Not ours: the access faults again under what handled it before, the
-       default action or a sanitizer's report. */
-    sigaction(sig, sig == SIGSEGV ? &k_prev_segv : &k_prev_bus, NULL);
+    /* Not ours: chain directly to a previous handler when installed so other
+       threads keep K guard-page protection; otherwise restore default action. */
+    struct sigaction *prev = (sig == SIGSEGV) ? &k_prev_segv : &k_prev_bus;
+    if ((prev->sa_flags & SA_SIGINFO) && prev->sa_sigaction) { prev->sa_sigaction(sig, info, ctx); return; }
+    if (!(prev->sa_flags & SA_SIGINFO) && prev->sa_handler &&
+        prev->sa_handler != SIG_DFL && prev->sa_handler != SIG_IGN) {
+        prev->sa_handler(sig);
+        return;
+    }
+    sigaction(sig, prev, NULL);
 }
 
 /* The unit memory is mapped and protected in. */
@@ -705,12 +718,12 @@ static void k_native_stack_init(void) {
             __sync_bool_compare_and_swap(&k_main_sigstack_used, 0, 1)) {
             ss.ss_sp = k_main_sigstack_buf;
             ss.ss_flags = 0;
-            if (!sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
+            if (!k_rt_fi("rt.impl.sigaltstack_main_fail") && !sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
             else __sync_lock_release(&k_main_sigstack_used);
         } else {
             ss.ss_sp = malloc(ss.ss_size);
             ss.ss_flags = 0;
-            if (ss.ss_sp && !sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
+            if (ss.ss_sp && !k_rt_fi("rt.impl.sigaltstack_heap_fail") && !sigaltstack(&ss, NULL)) k_sigstack = ss.ss_sp;
             else free(ss.ss_sp);
         }
     }
@@ -763,7 +776,7 @@ static uint8_t *k_os_reserve(size_t usable, size_t size) {
     if (p == MAP_FAILED) return NULL;
     if (k_rt_fi("rt.impl.mprotect_fail") || mprotect((uint8_t *)p + usable, size - usable, PROT_NONE)) {
         munmap(p, size);
-        k_panic("cannot protect data stack guard gap");
+        return NULL;
     }
     /* Most stacks hold a few bytes, which a transparent huge page at the
        start would commit 2 MB for. */
@@ -789,6 +802,7 @@ static void k_fault_uninstall(void) {
 #ifndef K_HOSTED_JIT
 /* Whether this is the first call of k_end; and where the later ones wait.
    TinyCC names the memory orders in its stdatomic.h alone. */
+#ifndef K_HOSTED_JIT
 #ifndef __ATOMIC_SEQ_CST
 #define __ATOMIC_SEQ_CST 5
 #endif
@@ -816,6 +830,7 @@ static K_NORETURN void k_end(int code) {
         fflush(NULL);
     #endif
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        if (k_current_thread_id < 0) exit(code);
         __llvm_profile_write_file();
     #endif
     #ifdef __TINYC__
@@ -871,7 +886,7 @@ K_API uint8_t *k_reserve_region(k_stack *stack) {
        run at full speed. A different 64-byte step per region within the
        smallest page breaks the match. */
     long colors = 4096 / 64;
-    size_t pad = (size_t)(i % colors) * 64;
+    size_t pad = ((size_t)(i % colors) * 64) % k_regions[i].usable;
     return k_regions[i].base + pad;
 }
 
@@ -1212,9 +1227,9 @@ static void k_sp_addchild(k_sppath *p, int64_t l, int64_t k, int64_t child, int 
             nn = k_sp_newnode(p);
             r = K_SPINNER(p, nn);
             r->n = in->n - half;
-            memcpy(r->key, in->key + half, (size_t)r->n * 8);
-            memcpy(r->max, in->max + half, (size_t)r->n * 8);
-            memcpy(r->child, in->child + half, (size_t)r->n * 8);
+            K_MEMCPY(r->key, in->key + half, (size_t)r->n * 8);
+            K_MEMCPY(r->max, in->max + half, (size_t)r->n * 8);
+            K_MEMCPY(r->child, in->child + half, (size_t)r->n * 8);
             in->n = half;
             if (k > half) {
                 o = r;
@@ -1253,8 +1268,8 @@ static void k_sp_insert(k_sppath *p, int64_t k, int64_t idx, int64_t cnt) {
         nn = k_sp_newnode(p);
         r = K_SPLEAF(p, nn);
         r->n = lf->n - half;
-        memcpy(r->idx, lf->idx + half, (size_t)r->n * 8);
-        memcpy(r->cnt, lf->cnt + half, (size_t)r->n * 8);
+        K_MEMCPY(r->idx, lf->idx + half, (size_t)r->n * 8);
+        K_MEMCPY(r->cnt, lf->cnt + half, (size_t)r->n * 8);
         lf->n = half;
         if (k > half) {
             o = r;
@@ -1663,7 +1678,7 @@ static K_INLINE __m128i k_bsm_test(const k_bsm *m, int k, __m128i x) {
    the bit for x's bits 4 to 6, which the entry has or not. */
 static K_SSSE3 K_INLINE __m128i k_bsm_tables(const k_bsm *m, __m128i x) {
     __m128i lo = _mm_shuffle_epi8(m->a, x);
-    __m128i hi = _mm_shuffle_epi8(m->b, _mm_xor_si128(x, _mm_set1_epi8((char)0x80)));
+    __m128i hi = _mm_shuffle_epi8(m->b, _mm_xor_si128(x, _mm_set1_epi8((char)(int8_t)-128)));
     __m128i bit = _mm_shuffle_epi8(m->c, _mm_and_si128(_mm_srli_epi16(x, 4), _mm_set1_epi8(7)));
     return _mm_cmpeq_epi8(_mm_and_si128(_mm_or_si128(lo, hi), bit), bit);
 }

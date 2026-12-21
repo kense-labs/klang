@@ -1,0 +1,21 @@
+M0
+[cursor.assertion.1] line 42 assertion gl.pos_g==0&&gl.text_g.base[gl.pos_g]==b: FAILURE
+[cursor.pointer_dereference.11] line 43 dereference failure: pointer outside object bounds in gl.text_g.base[gl.pos_g]: FAILURE
+M1
+[check.assertion.4] line 85 assertion y==expect&&x==y: FAILURE
+M2
+[Bsiblings_g_17.overflow.1] line 231 arithmetic overflow on signed + in t2 + t5: FAILURE
+[check.assertion.4] line 85 assertion y==expect&&x==y: FAILURE
+M3
+[Bsiblings_g_18.overflow.1] line 244 arithmetic overflow on signed + in t2 + t5: FAILURE
+[check.assertion.4] line 85 assertion y==expect&&x==y: FAILURE
+[walk_chain_g.assertion.2] line 25 assertion x==first: FAILURE
+M4
+[Bsiblings_g_18.overflow.1] line 244 arithmetic overflow on signed + in t2 + t5: FAILURE
+[check.assertion.4] line 85 assertion y==expect&&x==y: FAILURE
+[walk_chain_g.assertion.3] line 26 assertion x==next: FAILURE
+M5
+[check.assertion.4] line 85 assertion y==expect&&x==y: FAILURE
+M6
+[Bsiblings_g_17.overflow.1] line 231 arithmetic overflow on signed + in t2 + t5: FAILURE
+[check.assertion.4] line 85 assertion y==expect&&x==y: FAILURE

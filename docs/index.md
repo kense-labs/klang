@@ -10,30 +10,20 @@ specification. The other documents cover the library, tools, and compiler.
 | Document | What it is | Read it when |
 |---|---|---|
 | [README](../README.md) | Project overview and a quick start. | You want to build the compiler and run your first program. |
-| [Tutorial](tutorial.md) | The language by example, concentrating on what is different about K: where values live, the array family, references that survive growth, enums in two sizes, `return … from`, threads. | You are new to K. It takes about an afternoon to read. |
+| [Tutorial](tutorial.md) | The language by example, concentrating on what is different about K: data stacks, the array family, references that survive growth, enums in two sizes, `return … from`, `defer`/`errdefer`, structured `async`/`task_scope`, threads, and `k.kcl` projects. | You are new to K. It takes about an afternoon to read. |
+| [Production Cookbook](cookbook.md) | Copy-pasteable, compiler-verified recipes for HTTP/TLS 1.3 servers, async `task_scope` + OTLP tracing, resilience/caching/fenced leases, SQL pools, PKCS#8/CSR PKI, functional pipelines, and CLIs. | You want idiomatic, production-ready patterns using K's pure-K standard library. |
+| [Effective K](effective_k.md) | Idiomatic engineering guide covering caller-owned buffers, `slot_pool`, UFCS sticky-error builders, error-handling selection, `checkfree`/`abortfree`/`total`/`nowrap` proofs, structured concurrency, and security defaults. | You want to write clean, fast, idiomatic K code following best practices. |
+| [Native Formal Verification](formal_verification.md) | Complete guide to K's zero-dependency built-in prover (`k verify` & `k claims`): `checkfree`/`abortfree`/`total`/`nowrap`, `requires`/`ensures`/`invariant`/`decreases`, `struct invariant`, inductive `recursive fn`, fieldless `enum` state machines, `spec fn`/`forall`/`old`/`distinct`/`ghost`, race-free `par for`, `--freeze`, and C11 `--emit-bmc`. | You want compile-time mathematical proofs of safety, overflow freedom, termination, and correctness. |
 | [Language reference](reference.md) | Every feature, topic by topic, with a compiling example for each (including `using`, `errdefer`, `?.` / `??`, `.Variant`, `..base`, destructuring, named arguments, `async`/`await`, and mainless scripts). It covers the whole language in a form meant for reading, and points into the specification for every rule. | You know the basics and want all of it, or want to look something up. |
 | [Specification](k_spec.md) | The exact rules, in the language an implementor needs: size classes, construction, the lifetime and shrink rules, the compilation model, the representation. | You want to know why something did not compile, or are writing an implementation. |
 
 ## Library and tools
 
-* [Standard library](stdlib.md): the sixteen modules, `std`, `dictionary`,
-  `vec`, `math`, `os`, `ffi`, `binary`, `base64`, `csv`, `json`, `regex`,
-  `exception`, and `gfx`, `audio`, `physics` and `ui` for graphics, sound,
-  rigid bodies and widgets. All are written in readable K under
-  `stdlib/`.
-* [The command line](command_line.md): every command and option of
-  `k`: running, building and checking programs, what the compiler
-  prints, writing the C yourself, the formatter and the language server.
-* [Building programs and using packages](packages.md): libraries from git
-  repositories or directories, a program's own C, and how to make a
-  package.
-* [Samples](../samples/README.md): thirty-one complete programs in reading
-  order, from a tour of the language to a JSON parser, a threaded
-  Mandelbrot, a spinning cube and two small games.
-* [VS Code extension](../vscode/README.md): highlighting, checks on save,
-  and one-key runs.
-* [Other editors](editors.md): the language server in Neovim, Helix and
-  Emacs, and `k format`, the formatter, on save.
+* [Standard library](stdlib.md): **153 zero-dependency pure-K modules** under `stdlib/` (including 20 formally verified core modules proved by `k verify --solver builtin`, HTTP/1.1/H2/TLS 1.3/gRPC, modern cryptography & PKI, SQL/cache/resilience/leases/trace/context, functional combinators, encodings, collections, text/CLI/testing), plus four optional native packages (`gfx`, `audio`, `physics`, `ui`).
+* [The command line](command_line.md): every command and option of `k`: `new`, `run`, `build`, `check`, `claims`, `verify`, `test`, `task`, `add`/`lock`/`vendor`, `format`, `doctor`, `update`, `lsp`, and `dap`.
+* [Building programs and using packages](packages.md): libraries from git repositories or directories, a program's own C, and how to make a package.
+* [Samples](../samples/README.md): **35 complete programs** in reading order, from a language tour, algorithms, and JSON parser to HTTP/1.1 APIs, CLI pipelines, async SQL/PKI services, and GPU games.
+* [Editors, KStudio IDE & LSP](editors.md) · [VS Code extension](../vscode/README.md): **[KStudio](https://github.com/kense-labs/kstudio)** native desktop IDE, VS Code, Neovim, Helix, Emacs, and `k format`.
 
 ## Benchmarks
 
@@ -55,6 +45,7 @@ specification. The other documents cover the library, tools, and compiler.
   by pass: the typechecker's roots and provenance, the shrink rules, the
   optimizer, bounds-check elimination, code generation and the runtime.
 * [Testing](testing.md): the test suite, its fixtures and how to run it.
+* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-025`), and the 28 Z3 theorem + 21 mutant + TLA+ TLC verification suite.
 
 ### Design notes
 
@@ -141,15 +132,11 @@ Follow the [build instructions](../README.md#build-from-source) to compile
 `k` and the [quick start](../README.md#run-a-program) to run a program.
 The [GitHub repository](https://github.com/kense-labs/klang) hosts the project.
 
-## Standalone pages
+## Interactive memory guide
 
-These pages were made as finished HTML. They are kept in `docs/html` and
-published as they are.
-
-* [K, Byte by Byte](html/K,%20Byte%20by%20Byte.html): the
-  language on one long illustrated page, with its data drawn byte by byte.
-  It covers the array family, nested data kept inline, references the
-  compiler proves valid, and where the speed comes from.
+* [K, Byte by Byte](byte_by_byte.html): interactive byte-by-byte animations of
+  K's data stacks, array family, inline nested records, relative links,
+  variable-length enums, static root safety, and benchmark numbers.
 
 ---
 

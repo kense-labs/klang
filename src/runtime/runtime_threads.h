@@ -18,7 +18,7 @@ static int64_t k_os_threads(void) { return 1; }
    can make fewer than the machine has. */
 static int64_t k_os_threads(void) {
     DWORD_PTR proc, sys;
-    if (GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys) && proc) {
+    if (!k_rt_fi("rt.thr.affinity_fail") && GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys) && proc) {
         int64_t n = 0;
         for (; proc; proc &= proc - 1) n++;
         return n;
@@ -38,7 +38,7 @@ static int64_t k_os_threads(void) {
 static int64_t k_os_threads(void) {
     #ifdef __linux__
         unsigned long mask[1024 / (8 * sizeof(unsigned long))];
-        long len = syscall(SYS_sched_getaffinity, 0, sizeof mask, mask);
+        long len = k_rt_fi("rt.thr.sched_fallback") ? -1 : syscall(SYS_sched_getaffinity, 0, sizeof mask, mask);
         if (len > 0) {
             int64_t n = 0;
             for (long i = 0; i < len / (long)sizeof(unsigned long); i++)
@@ -281,8 +281,12 @@ K_API void k_task_event_signal(void *opaque, uint32_t flags) {
     }
 #endif
     k_mutex_lock(&event->mutex);
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&event->flags, event->flags | flags, __ATOMIC_RELEASE);
+#else
     event->flags |= flags;
-    k_cond_signal(&event->condition);
+#endif
+    if (event->waiters > 0) k_cond_signal(&event->condition);
     k_mutex_unlock(&event->mutex);
 }
 
@@ -292,9 +296,17 @@ K_API uint32_t k_task_event_take(void *opaque, int block) {
     if (event->semaphore) return k_task_event_take_hosted(event, block != 0, DISPATCH_TIME_FOREVER);
 #endif
     k_mutex_lock(&event->mutex);
-    while (block && !event->flags) k_cond_wait(&event->condition, &event->mutex);
+    if (block && !event->flags) {
+        event->waiters++;
+        while (!event->flags) k_cond_wait(&event->condition, &event->mutex);
+        event->waiters--;
+    }
     uint32_t flags = event->flags;
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&event->flags, 0, __ATOMIC_RELEASE);
+#else
     event->flags = 0;
+#endif
     k_mutex_unlock(&event->mutex);
     return flags;
 }
@@ -309,6 +321,7 @@ K_API uint32_t k_task_event_take_for(void *opaque, uint32_t millis) {
 #endif
     k_mutex_lock(&event->mutex);
     if (millis && !event->flags) {
+        event->waiters++;
 #ifdef _WIN32
         SleepConditionVariableSRW(&event->condition, &event->mutex,
                                   millis == INFINITE ? INFINITE - 1 : millis, 0);
@@ -335,9 +348,14 @@ K_API uint32_t k_task_event_take_for(void *opaque, uint32_t millis) {
         }
 #endif
 #endif
+        event->waiters--;
     }
     uint32_t flags = event->flags;
+#if !defined(_WIN32) && !defined(__TINYC__)
+    __atomic_store_n(&event->flags, 0, __ATOMIC_RELEASE);
+#else
     event->flags = 0;
+#endif
     k_mutex_unlock(&event->mutex);
     return flags;
 }
@@ -433,6 +451,7 @@ static void *k_thread_main(void *p)
     k_current_thread_id = t->id;
     int aborted = 0;
     k_contained contain;
+    memset(&contain, 0, sizeof contain);
     if (t->contained) aborted = k_run_contained(t, &contain);
     else t->run(t->entry, t->args);
     t->release();

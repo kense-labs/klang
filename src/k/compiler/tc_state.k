@@ -163,6 +163,7 @@ const VF_HAS_INDEX_TYPE:  u32 = 134217728;
 const VF_REBOUND:         u32 = 268435456;
 const VF_INSCOPE:         u32 = 536870912;
 const VF_POOLGLOBAL:      u32 = 1073741824;
+const VF_GHOST:           u32 = 2147483648;
 
 // Secondary variable flags (TcVar.flags2 — recursive cycle threading & pool class)
 const VF2_TRUE_POOLCLASS: u8 = 1;
@@ -943,6 +944,9 @@ const CF_CALLABLE_CONV:        u32 = 16384;
 const CF_SCOPE_STEP:           u32 = 32768;
 const CF_SCOPE_FINISHED:       u32 = 65536;
 const CF_SCOPE_WAITFOR:        u32 = 131072;
+const CF_SCOPE_SPAWN:          u32 = 262144;
+const CF_SCOPE_ACTIVE:         u32 = 524288;
+const CF_SCOPE_JOIN_ALL:       u32 = 1048576;
 
 struct TcBlob {
     off: u32 = 0,
@@ -1272,6 +1276,7 @@ var g_tc_exp_nodes:      i64                  = 0;
 var g_tc_cond_rebinds:   TcCondRebind[>..<]   = [];
 var g_tc_defer_mentions: TcDeferMention[>..<] = [];
 var g_tc_in_defer_depth: i32                  = 0;
+var g_tc_in_spec:        i32                  = 0;
 var g_tc_lit_adapts:     TcLitAdapt[>..<]     = [];
 var g_tc_lit_checks:     TcLitCheck[>..<]     = [];
 var g_tc_lit_flows:      TcLitFlow[>..<]      = [];
@@ -1341,9 +1346,15 @@ struct TcPendingTaskBox {
     dst_ty: u32 = NO_ID,
 }
 
+struct TcScopeDynTask {
+    scope_nid: u32 = NO_ID,
+    spec_id:   u32 = NO_ID,
+}
+
 var g_tc_task_boxes:      TcTaskBox[>..<]        = [];
 var g_tc_pending_tboxes:  TcPendingTaskBox[>..<] = [];
 var g_tc_erased_task_sp:  u32[>..<]              = [];
+var g_tc_scope_dyn_tasks: TcScopeDynTask[>..<]   = [];
 var g_tc_relstores:       TcRelStore[>..<]       = [];
 var g_tc_named_ret_uses:  TcNamedRetUse[>..<]    = [];
 var g_tc_dest_used:       u8[>..<]               = [];
@@ -1509,6 +1520,17 @@ fn tc_mark_tofloat(nid: u32, from_ty: u32, flt_ty: u32) {
     }
     g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_TOFLOAT;
     g_tc_tofloats.push(TcToFloat { nid: nid, from_ty: from_ty, flt_ty: flt_ty });
+}
+
+fn tc_record_scope_dyn_task(scope_nid: u32, spec_id: u32) {
+    if scope_nid == NO_ID || spec_id == NO_ID { return; }
+    var i: i64 = 0;
+    while i < g_tc_scope_dyn_tasks.len {
+        let e = g_tc_scope_dyn_tasks[i];
+        if e.scope_nid == scope_nid && e.spec_id == spec_id { return; }
+        i += 1;
+    }
+    g_tc_scope_dyn_tasks.push(TcScopeDynTask { scope_nid: scope_nid, spec_id: spec_id });
 }
 
 fn tc_mark_task_box(nid: u32, child_sp: u32, erased_sp: u32) {
@@ -1679,6 +1701,7 @@ fn tc_reset() {
     g_tc_cond_rebinds.clear();
     g_tc_defer_mentions.clear();
     g_tc_in_defer_depth = 0;
+    g_tc_in_spec = 0;
     g_tc_lit_adapts.clear();
     g_tc_lit_checks.clear();
     g_tc_lit_flows.clear();
@@ -1748,6 +1771,7 @@ fn tc_reset() {
     g_tc_task_boxes.clear();
     g_tc_pending_tboxes.clear();
     g_tc_erased_task_sp.clear();
+    g_tc_scope_dyn_tasks.clear();
     g_tc_has_task_resize_loans = false;
     g_tc_blob_bytes.clear();
     g_tc_blobs.clear();

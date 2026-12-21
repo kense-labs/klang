@@ -1,0 +1,1 @@
+Register cleanup exactly once per loaded Windows shared library with an embedded runtime. Explicit exit and unload do not remove the same handler twice. Reinitialization after explicit exit is covered. Other platforms, separate runtimes and ordinary executables keep their original behavior.

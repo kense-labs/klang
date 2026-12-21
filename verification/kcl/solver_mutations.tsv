@@ -1,0 +1,4 @@
+project_graph	133	kp_compare(tags[j].version, v) > 0	kp_compare(tags[j].version, v) < 0
+project_graph	135	tags[j].prefixed != starts_with(raw, "v")	false
+project_graph	287	choices[i].index + 1 < choices[i].count	false
+project_graph	390	|| kp_rule(d.pin)	|| false

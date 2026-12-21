@@ -152,7 +152,10 @@ export raw "k_cordis_tcp_read_finish_raw" fn tcp_read_finish_raw(frame: u64, sta
     let _ = state;
     let _ = started;
     let th = ffi::load_u64(frame + 72);
-    if th != 0 { ffi::thread_join_raw(th); }
+    if th != 0 {
+        net::cancelable_interrupt(ffi::load_u64(frame + 88), ffi::load_u64(frame + 64));
+        ffi::thread_join_raw(th);
+    }
     net::raw_close(ffi::load_u64(frame + 64));
     net::cancelable_free(ffi::load_u64(frame + 88));
     ffi::mutex_free(ffi::load_u64(frame + 80));
@@ -410,14 +413,18 @@ export raw "k_cordis_tcp_stream_finish_raw" fn tcp_stream_finish_raw(s: u64, sta
     ffi::mutex_lock(mu);
     ffi::store_i32(s + 100, RS_IDLE);
     ffi::store_u32(s + 124, ffi::load_u32(s + 124) | FL_STOP);
+    let th = ffi::load_u64(s + 144);
+    ffi::store_u64(s + 144, 0);
+    let io = ffi::load_u64(s + 168);
+    let sock = ffi::load_u64(s + 64);
     ffi::mutex_unlock(mu);
     ffi::cond_signal(cv);
-    let th = ffi::load_u64(s + 144);
     if th != 0 {
+        net::cancelable_interrupt(io, sock);
         ffi::thread_join_raw(th);
-        ffi::store_u64(s + 144, 0);
     }
     stream_close_socket(s);
+    ffi::mutex_lock(mu);
     if state == cordis_service::TASK_CANCELLED {
         ffi::store_i32(s + 112, TCP_STREAM_CANCELLED);
         ffi::store_i32(s + 116, 0);
@@ -431,7 +438,9 @@ export raw "k_cordis_tcp_stream_finish_raw" fn tcp_stream_finish_raw(s: u64, sta
     }
     let fl = ffi::load_u32(s + 124) & (~FL_PUMP_LIVE);
     ffi::store_u32(s + 124, fl);
-    if (fl & FL_READER_OPEN) == 0 {
+    let destroy = (fl & FL_READER_OPEN) == 0;
+    ffi::mutex_unlock(mu);
+    if destroy {
         stream_destroy(s);
     }
 }
@@ -487,13 +496,17 @@ export raw "k_cordis_tcp_stream_take_raw" fn tcp_stream_take_raw(state: u64, s: 
     if s == 0 || dst == 0 || capacity == 0 {
         return TcpStreamReadResult { status: TCP_STREAM_ERROR, error: net::raw_errno(0), count: 0 };
     }
+    let mu = ffi::load_u64(s + 128);
+    ffi::mutex_lock(mu);
     let queued = ffi::load_u32(s + 84);
     if queued == 0 {
-        return TcpStreamReadResult {
+        let res = TcpStreamReadResult {
             status: ffi::load_i32(s + 112),
             error:  ffi::load_i32(s + 116),
             count:  ffi::load_u32(s + 120),
         };
+        ffi::mutex_unlock(mu);
+        return res;
     }
     let cap = ffi::load_u32(s + 80);
     let head = ffi::load_u64(s + 88);
@@ -506,15 +519,16 @@ export raw "k_cordis_tcp_stream_take_raw" fn tcp_stream_take_raw(state: u64, s: 
     ffi::memcpy(dst, cbase + 8 + hoff, count);
     let next_off = hoff + count;
     if next_off == csize {
-        if queued == cap {
-            cordis_service::wake_waker_at(s + 176, cordis_service::TASK_WAKE_READY);
-        }
         ffi::store_u64(s + 88, (head + 1) % cap);
         ffi::store_u32(s + 96, 0);
         ffi::store_u32(s + 84, queued - 1);
+        if queued == cap {
+            cordis_service::wake_waker_at(s + 176, cordis_service::TASK_WAKE_READY);
+        }
     } else {
         ffi::store_u32(s + 96, next_off);
     }
+    ffi::mutex_unlock(mu);
     TcpStreamReadResult { status: TCP_STREAM_DATA, error: 0, count: count }
 }
 
@@ -535,11 +549,15 @@ export raw "k_cordis_tcp_stream_stats_raw" fn tcp_stream_stats_raw(state: u64, s
 export raw "k_cordis_tcp_stream_close_raw" fn tcp_stream_close_raw(state: u64, s: u64) {
     let _ = state;
     if s == 0 { return; }
+    let mu = ffi::load_u64(s + 128);
+    ffi::mutex_lock(mu);
     let fl = ffi::load_u32(s + 124);
     if (fl & FL_PUMP_LIVE) != 0 {
         ffi::store_u32(s + 124, fl & (~FL_READER_OPEN));
+        ffi::mutex_unlock(mu);
         stream_cancel_impl(s);
     } else {
+        ffi::mutex_unlock(mu);
         stream_destroy(s);
     }
 }

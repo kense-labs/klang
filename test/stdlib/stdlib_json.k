@@ -344,4 +344,22 @@ fn main() {
     var rd = json::reader(" 42 ");
     let n42 = json::read_int(rd);
     print(n42, " ", json::finish(rd), " ", json::peek(rd));
+
+    // Reader::skip_value lightweight number scanner (valid & malformed cases).
+    let skip_ok = ["0", "-0", "123", "1.25e-3", "1E+2"];
+    for s in skip_ok {
+        var sr = json::reader(s);
+        json::skip_value(sr);
+        assert(sr.error.len == 0 && json::finish(sr));
+    }
+    let skip_bad = ["-", "1.", "1e", "1e+"];
+    for s in skip_bad {
+        var sr = json::reader(s);
+        json::skip_value(sr);
+        assert(sr.error.len > 0);
+    }
+    // Trailing backslash in decode_string returns false cleanly without OOB.
+    var dec_buf: u8[>..] = [];
+    let _, dec_ok = json::decode_string("abc\\", 0, 4, dec_buf);
+    assert(!dec_ok);
 }

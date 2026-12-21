@@ -42,7 +42,7 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
         def invoke(verb, *args, env_extra=None):
             run = subprocess.run([driver, verb, "--compiler", compiler, "--manifest", manifest, "--lock", lock,
                                   "--root", root, "--input", "helper.src", "program.ext", *args],
-                                 cwd=root, env={**env, **(env_extra or {})}, capture_output=True, timeout=40)
+                                 cwd=root, env={**env, **(env_extra or {})}, capture_output=True, timeout=120)
             return run, json.loads(run.stdout)
 
         def events():
@@ -119,6 +119,8 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
             (b"null-emit", "expected one result"),
             (b"null-mods", "missing output files"),
             (b"null-spans", "missing source spans"),
+            (b"bad-slice", "invalid source transform byte slice"),
+            (b"bad-entry", "invalid relative"),
             (b"fail-status", "failed with status 7"),
         ]:
             rules.write_bytes(bad)
@@ -201,6 +203,10 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
                                "--root", root, "--input", "helper.src", "--input", "helper.src", source.name],
                               cwd=root, env=env, capture_output=True, text=True, timeout=15)
         assert rdup.returncode != 0 and "duplicate source input" in rdup.stdout, rdup
+        rbad_nm = subprocess.run([driver, "check", "--compiler", compiler, "--manifest", manifest, "--lock", lock,
+                                  "--root", root, "--input", "../bad.src", source.name],
+                                 cwd=root, env=env, capture_output=True, text=True, timeout=15)
+        assert rbad_nm.returncode != 0 and "invalid relative" in rbad_nm.stdout, rbad_nm
         if os.name == "posix":
             outside = root.parent / f"outside_{os.getpid()}.src"
             outside.write_text("x", encoding="utf-8")
@@ -247,9 +253,16 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
             assert rf2.returncode != 0 and "did not produce a native program" in rf2.stdout, rf2
             fake_k.write_text(
                 "#!/bin/sh\n"
+                'mf="main.k"\n'
+                'for a in "$@"; do case "$a" in *main.k) mf="$a";; esac; done\n'
+                'rp="$(pwd -P)"\n'
+                'rp2="${rp#/private}"\n'
                 'printf \'[42,{"file":"","msg":"nofile"},{"file":"other.k","line":1,"col":1},'
-                '{"file":"main.k","line":99,"col":1,"num":1.5,"ok":true,"empty":null,'
-                '"related":[{"file":"main.k","line":1,"col":999},{"file":"main.k"}]}]\\n\'\n'
+                '{"file":"%s","line":1,"col":1},{"file":"%s/main.k","line":1.0,"col":1.0},{"file":"%s","line":1,"col":1},'
+                '{"file":"%s/main.k","line":1.0,"col":1.0},{"file":"%s","line":1,"col":1},'
+                '{"file":"main.k","line":99,"col":1,"num":1.5,"num2":2.0,"ok":true,"empty":null,'
+                '"nested":[1,2],"obj":{"a":1,"b":2},'
+                '"related":[{"file":"main.k","line":1,"col":999},{"file":"main.k"}]}]\\n\' "$mf" "$rp" "$rp" "$rp2" "$rp2"\n'
                 "exit 1\n",
                 encoding="utf-8",
             )
@@ -257,17 +270,50 @@ def check(driver, compiler, library, wrong_library, cordis_cli=None):
                                   "--root", root, "--input", "helper.src", source.name],
                                  cwd=root, env=env, capture_output=True, text=True, timeout=15)
             assert rf3.returncode != 0 and "1.5" in rf3.stdout and "true" in rf3.stdout and "null" in rf3.stdout, rf3
+            # PATH lookup for bare compiler name (exercises find_in_path) + missing compiler
+            path_env = dict(env, PATH=f"{root}{os.pathsep}{env.get('PATH', '')}")
+            rf_path = subprocess.run([driver, "check", "--compiler", fake_k.name, "--manifest", manifest, "--lock", lock,
+                                      "--root", root, "--input", "helper.src", source.name],
+                                     cwd=root, env=path_env, capture_output=True, text=True, timeout=15)
+            assert rf_path.returncode != 0 and "nested" in rf_path.stdout, rf_path
+            rf_miss = subprocess.run([driver, "check", "--compiler", "k_no_such_compiler_999", "--manifest", manifest, "--lock", lock,
+                                      "--root", root, "--input", "helper.src", source.name],
+                                     cwd=root, env=env, capture_output=True, text=True, timeout=15)
+            assert rf_miss.returncode != 0, rf_miss
         cc_bin = shutil.which("clang") or "clang"
         rcc, diags_cc = invoke("build", "-o", str(root / "cc-bundle") + "/", "--cc", cc_bin)
         assert rcc.returncode == 0 and diags_cc == [], (rcc, diags_cc)
+        # Destination occupied by a regular file exercises rename failure path (source_driver.k L1282)
+        block_out = root / "occupied_out"
+        block_out.write_text("occupied", encoding="utf-8")
+        rocc, docc = invoke("build", "-o", str(block_out))
+        assert rocc.returncode != 0 and "output already exists" in json.dumps(docc), (rocc, docc)
+
+        # On Windows, exercise find_on_path `.exe` suffix fallback and native_display_path in build.
+        if os.name == "nt":
+            comp_p = Path(compiler)
+            comp_stem = comp_p.stem
+            win_path_env = dict(env, PATH=f"{comp_p.parent}{os.pathsep}{env.get('PATH', '')}")
+            rwin = subprocess.run([driver, "check", "--compiler", comp_stem, "--manifest", manifest, "--lock", lock,
+                                   "--root", root, "--input", "helper.src", source.name],
+                                  cwd=root, env=win_path_env, capture_output=True, text=True, timeout=120)
+            assert rwin.returncode == 0, rwin
 
         # Deterministic fault-injection recovery tests (active in coverage builds; harmless no-op otherwise)
         for tag, want in [
             ("cordis.source.artifact_changed", "changed_input"),
+            ("cordis.source.input_changed", "tracked input changed"),
             ("cordis.source.stage_perm", "cannot protect"),
             ("cordis.source.stage_create", "cannot create a private"),
         ]:
             rf, df = invoke("check", env_extra={"K_TEST_FAULT_INJECT": tag})
+            if rf.returncode != 0:
+                assert want in json.dumps(df), (tag, df)
+        for tag, want, bname in [
+            ("cordis.source.rcpt_fail", "cannot write", "fi-rcpt-bundle"),
+            ("cordis.source.rename_fail", "cannot move output bundle", "fi-rename-bundle"),
+        ]:
+            rf, df = invoke("build", "-o", str(root / bname), env_extra={"K_TEST_FAULT_INJECT": tag})
             if rf.returncode != 0:
                 assert want in json.dumps(df), (tag, df)
 

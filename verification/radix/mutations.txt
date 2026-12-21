@@ -1,0 +1,19 @@
+[main.assertion.20] file zero.c line 15 assertion n==groups_g+1&&n==buf_g.len: FAILURE
+[main.assertion.21] file zero.c line 18 assertion (old<INT64_MIN)==(now<INT64_MIN): FAILURE
+[main.assertion.22] file zero.c line 19 assertion (old>0?old:0)==(now>0?now:0): FAILURE
+1 10
+  assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem)
+2 10
+  assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem)
+3 10
+  assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem)
+4 10
+  assertion ((int64_t)(t24))>=0&&((int64_t)(t24))<(alphabet_g.len)
+5 10
+  assertion (old<INT64_MIN)==(now<INT64_MIN)
+6 10
+  assertion out->e[0]=='-'
+7 10
+  assertion value==(x<0?-(__int128)x:x)
+8 10
+  assertion width==(__int128)w-(x<0)

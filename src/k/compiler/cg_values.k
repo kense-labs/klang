@@ -1484,9 +1484,73 @@ fn cg_emit_array_count(stk: CgStr, at: u32, lenlv: CgStr, n: CgStr, check: bool 
     cg_b_s(";\n");
 }
 
+// Select the second byte only for a continuation. For a single-byte
+// value the indexed load repeats byte zero, even at the end of a page.
+// Only a second continuation permits reading byte two. For a terminating
+// third group, strip the continuation flags and account for the sign bit
+// by shifting the upper payloads by 6 and 13. Longer values use the decoder.
+fn cg_load_varint(address: CgStr) -> CgStr {
+    if !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
+        let ptr = cg_t();
+        let b = cg_t();
+        let high = cg_t();
+        let v = cg_t();
+        cg_b_ind(); cg_b_s("const uint8_t *"); cg_b_str(ptr); cg_b_s(" = "); cg_b_str(address); cg_b_s(";\n");
+        cg_b_ind(); cg_b_s("unsigned "); cg_b_str(b); cg_b_s(" = *"); cg_b_str(ptr); cg_b_s(";\n");
+        cg_b_ind(); cg_b_s("unsigned "); cg_b_str(high); cg_b_s(" = "); cg_b_str(ptr);
+        cg_b_c('['); cg_b_str(b); cg_b_s(" >> 7];\n");
+        cg_b_ind(); cg_b_s("int64_t "); cg_b_str(v); cg_b_s(" = K_LIKELY("); cg_b_str(high);
+        cg_b_s(" < 128) ? ((int64_t)(("); cg_b_str(b); cg_b_s(" & 127) >> 1 | (");
+        cg_b_str(high); cg_b_s(" * ("); cg_b_str(b); cg_b_s(" >> 7) << 6)) ^ -(int64_t)(");
+        cg_b_str(b); cg_b_s(" & 1)) : ("); cg_b_str(ptr); cg_b_s("[2] < 128 ? ((int64_t)((");
+        cg_b_str(b); cg_b_s(" & 127) >> 1 | (("); cg_b_str(high); cg_b_s(" & 127) << 6) | ((unsigned)");
+        cg_b_str(ptr); cg_b_s("[2] << 13)) ^ -(int64_t)("); cg_b_str(b);
+        cg_b_s(" & 1)) : k_zig_read("); cg_b_str(ptr); cg_b_s("));\n");
+        return v;
+    }
+    return cg_cat_s_str_s("k_zig_read(", address, ")");
+}
+
+// Store the high group first at offset zero or one. When the value fits
+// one byte the low group replaces it at zero, leaving the next byte alone.
+// The input expression is evaluated once, before either store.
 fn cg_emit_varint_store(stk: CgStr, x: CgStr) {
     cg_room(stk, cg_str_add("10"));
     let top = cg_top(stk);
+    if !g_cg_opts.noelide && !g_cg_opts.checked_data_stacks {
+        let v = cg_t();
+        let z = cg_t();
+        let n = cg_t();
+        let two = cg_t();
+        cg_b_ind(); cg_b_s("int64_t "); cg_b_str(v); cg_b_s(" = "); cg_b_str(x); cg_b_s(";\n");
+        cg_b_ind(); cg_b_s("uint64_t "); cg_b_str(z); cg_b_s(" = ((uint64_t)");
+        cg_b_str(v); cg_b_s(" << 1) ^ (uint64_t)("); cg_b_str(v); cg_b_s(" >> 63);\n");
+        cg_l3("int64_t ", n, ";");
+        cg_l3("if (K_LIKELY(", z, " < 16384)) {");
+        g_cg_ind += 1;
+        cg_b_ind(); cg_b_s("int "); cg_b_str(two); cg_b_s(" = "); cg_b_str(z); cg_b_s(" >= 128;\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")["); cg_b_str(two);
+        cg_b_s("] = (uint8_t)("); cg_b_str(z); cg_b_s(" >> 7);\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[0] = (uint8_t)(");
+        cg_b_str(z); cg_b_s(" | ("); cg_b_str(two); cg_b_s(" << 7));\n");
+        cg_b_ind(); cg_b_str(n); cg_b_s(" = 1 + "); cg_b_str(two); cg_b_s(";\n");
+        g_cg_ind -= 1;
+        // Three groups carry 21 bits. Both low groups require continuation.
+        cg_l3("} else if (", z, " < 2097152) {");
+        g_cg_ind += 1;
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[0] = (uint8_t)("); cg_b_str(z); cg_b_s(" | 128);\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[1] = (uint8_t)(("); cg_b_str(z); cg_b_s(" >> 7) | 128);\n");
+        cg_b_ind(); cg_b_c('('); cg_b_str(top); cg_b_s(")[2] = (uint8_t)("); cg_b_str(z); cg_b_s(" >> 14);\n");
+        cg_b_ind(); cg_b_str(n); cg_b_s(" = 3;\n");
+        g_cg_ind -= 1;
+        cg_l1("} else {");
+        g_cg_ind += 1;
+        cg_b_ind(); cg_b_str(n); cg_b_s(" = k_zig_write("); cg_b_str(top); cg_b_s(", "); cg_b_str(v); cg_b_s(");\n");
+        g_cg_ind -= 1;
+        cg_l1("}");
+        cg_bump(stk, n);
+        return;
+    }
     let o = cg_str_begin();
     cg_str_push_s("k_zig_write(");
     cg_str_push_str(top);
@@ -1519,18 +1583,18 @@ fn cg_emit_rel_range_check(rt: u32, off: CgStr, fileidx: i32, line: u32, inroot:
         return;
     }
     let half: i64 = (1 as i64) << ((bits - 1) as u64);
-    let guarded = inroot && g_cg_relrootmax <= half;
+    let guarded = inroot && g_cg_relrootmax < half;
     if guarded {
         cg_b_ind();
-        cg_b_s("#if K_STACK_RESERVE > (1ull << ");
+        cg_b_s("#if K_STACK_RESERVE >= (1ull << ");
         cg_b_i64(bits - 1);
         cg_b_s(")\n");
     }
     if bits <= 32 {
         cg_b_ind();
-        cg_b_s("if (K_UNLIKELY((uint64_t)((");
+        cg_b_s("if (K_UNLIKELY(((uint64_t)(");
         cg_b_str(off);
-        cg_b_s(") + (1LL << ");
+        cg_b_s(") + (1ULL << ");
         cg_b_i64(bits - 1);
         cg_b_s(")) >= (1ULL << ");
         cg_b_i64(bits);
@@ -1561,9 +1625,24 @@ fn cg_type_is_nonnull_ref(tid: u32) -> bool {
 
 recursive fn cg_non_null_ref_value(v: u32) -> bool {
     if v == NO_ID { return false; }
-    if cg_type_is_nonnull_ref(tc_get_node_ty(v)) { return true; }
+    let vt = tc_get_node_ty(v);
+    if vt != NO_ID && g_ast_types[vt as i64].kind == TY_REF {
+        if (g_ast_types[vt as i64].flags & TYF_OPTIONAL) == 0 { return true; }
+        let n_opt = g_ast_nodes[v as i64];
+        if n_opt.kind == NK_CALL && (n_opt.flags & NF_FLAG1) != 0 { return false; }
+    }
     let n = g_ast_nodes[v as i64];
+    if n.kind == NK_IDENT {
+        let vid = g_tc_nsym[v as i64];
+        if vid != NO_ID && vid < g_tc_vars.len && cg_type_is_nonnull_ref(g_tc_vars[vid as i64].type_id) {
+            return true;
+        }
+    }
     if n.kind == NK_CALL && bce_has_cinfo(v) {
+        if vt != NO_ID && g_ast_types[vt as i64].kind == TY_REF &&
+           (g_ast_types[vt as i64].flags & TYF_OPTIONAL) != 0 {
+            return false;
+        }
         let ci = g_tc_calls[g_tc_naux[v as i64] as i64];
         return ci.rettypes_len > 0 && cg_type_is_nonnull_ref(g_tc_type_ids[ci.rettypes_off as i64]);
     }
@@ -1579,32 +1658,40 @@ fn cg_rel_value(v: u32) -> CgRelFacts {
 }
 
 fn cg_rel_slot_apart(rt: u32, holder: u32, off: i64) -> bool {
+    let sub = g_ast_types[rt as i64].sub;
+    let st = g_ast_types[sub as i64];
+    if st.kind == TY_REF { return false; }
+    if st.kind == TY_INT && st.storage == IS_U8 { return false; }
+    if cg_is_fix(sub) && cg_fixed_size(sub) == 0 { return false; }
     return off > 0 && holder != NO_ID && g_ast_types[holder as i64].kind == TY_STRUCT &&
-           cg_is_fix(holder) && g_ast_types[g_ast_types[rt as i64].sub as i64].kind != TY_REF;
+           cg_is_fix(holder);
 }
 
 fn cg_rel_offset(rt: u32, org: CgStr, rv: CgStr, fileidx: i32, line: u32, f: CgRelFacts) -> CgStr {
+    let opt = (g_ast_types[rt as i64].flags & TYF_OPTIONAL) != 0;
+    if opt && rv.len == 4 && cg_str_eq_s(rv, "NULL") {
+        return cg_str_add("0");
+    }
     let addr = cg_cat_s_str_s("(uint8_t *)(", rv, ")");
     let off = cg_t();
-    let opt = (g_ast_types[rt as i64].flags & TYF_OPTIONAL) != 0;
     if opt && !f.nonnull {
         cg_b_ind();
         cg_b_s("int64_t ");
         cg_b_str(off);
         cg_b_s(" = ");
         cg_b_str(addr);
-        cg_b_s(" ? (int64_t)(");
+        cg_b_s(" ? (int64_t)(intptr_t)((uintptr_t)(");
         cg_b_str(addr);
-        cg_b_s(" - (");
+        cg_b_s(") - (uintptr_t)(");
         cg_b_str(org);
         cg_b_s(")) : 0;\n");
     } else {
         cg_b_ind();
         cg_b_s("int64_t ");
         cg_b_str(off);
-        cg_b_s(" = (int64_t)(");
+        cg_b_s(" = (int64_t)(intptr_t)((uintptr_t)(");
         cg_b_str(addr);
-        cg_b_s(" - (");
+        cg_b_s(") - (uintptr_t)(");
         cg_b_str(org);
         cg_b_s("));\n");
     }
@@ -2193,6 +2280,7 @@ fn cg_push_run_children(nid: u32, dst: u32[>..<]&) {
     if nid == NO_ID { return; }
     let n = g_ast_nodes[nid as i64];
     if n.kind == NK_FUNVAL || n.kind == NK_FNDECL { return; }
+    if (n.kind == NK_VARDECL || n.kind == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return; }
     if n.kind == NK_CALL {
         let cd = g_ast_calls[n.b as i64];
         var i: u32 = 0;
@@ -2286,41 +2374,6 @@ fn cg_straight_code(nid: u32) -> bool {
     }
     g_cg_walk_stk.pop_n(g_cg_walk_stk.len - base);
     return ok;
-}
-
-// Pre-existing optimization (`src/codegen_stmts.h`): a float compared with 0.0
-// inside a loop triggers `#pragma clang loop vectorize(disable)`.
-fn cg_float_zero_cmp(nid: u32) -> bool {
-    if nid == NO_ID { return false; }
-    let base = g_cg_walk_stk.len;
-    g_cg_walk_stk.push(nid);
-    var found = false;
-    while g_cg_walk_stk.len > base {
-        let cur = g_cg_walk_stk[g_cg_walk_stk.len - 1];
-        g_cg_walk_stk.pop();
-        if cur == NO_ID { continue; }
-        let n = g_ast_nodes[cur as i64];
-        if n.kind == NK_BINARY {
-            let rel = n.op == TK_LT || n.op == TK_LTEQ || n.op == TK_GT || n.op == TK_GTEQ;
-            let lt = tc_get_node_ty(n.a);
-            let flt = lt != NO_ID && g_ast_types[lt as i64].kind == TY_FLT;
-            if rel && flt {
-                if n.b != NO_ID && g_ast_nodes[n.b as i64].kind == NK_FLTLIT &&
-                   g_ast_f64s[g_ast_nodes[n.b as i64].a as i64] == 0.0 {
-                    found = true;
-                    break;
-                }
-                if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_FLTLIT &&
-                   g_ast_f64s[g_ast_nodes[n.a as i64].a as i64] == 0.0 {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        cg_push_node_children(cur, g_cg_walk_stk);
-    }
-    g_cg_walk_stk.pop_n(g_cg_walk_stk.len - base);
-    return found;
 }
 
 fn cg_calls_recursive(nid: u32) -> bool {

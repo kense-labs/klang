@@ -371,7 +371,12 @@ k_phys_hull k_phys_shape_hull(k_phys_shape s) {
     if (!phys_shape_is(id, b3_hullShape, "hull", "hull")) return none;
     /* The world's copy lives only as long as its shapes: the program gets a
        copy of its own. */
+#ifdef K_COVERAGE_BUILD
+    const char *fi_hull = getenv("K_FAULT_INJECT");
+    b3HullData *copy = (fi_hull && strcmp(fi_hull, "pkg.phys.clone_hull") == 0) ? NULL : b3CloneHull(b3Shape_GetHull(id));
+#else
     b3HullData *copy = b3CloneHull(b3Shape_GetHull(id));
+#endif
     if (!copy) {
         phys_fail("cannot copy the hull");
         return none;

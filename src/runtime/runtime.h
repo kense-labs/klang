@@ -71,12 +71,24 @@
 #endif
 #endif
 
+#define K_RT_FI_DEFINED 1
+#if defined(K_RUNTIME_FAULT_INJECT) || (defined(K_COVERAGE_BUILD) && !defined(K_EMBEDDED_JIT))
 #ifdef K_RUNTIME_FAULT_INJECT
 static const char *k_rt_fi_tag = NULL;
-static int k_rt_fi(const char *tag) {
-    if (!k_rt_fi_tag || strcmp(k_rt_fi_tag, tag) != 0) return 0;
-    k_rt_fi_tag = NULL;
-    return 1;
+#endif
+static inline int k_rt_fi(const char *tag) {
+#ifdef K_RUNTIME_FAULT_INJECT
+    if (k_rt_fi_tag && strcmp(k_rt_fi_tag, tag) == 0) {
+        k_rt_fi_tag = NULL;
+        return 1;
+    }
+#endif
+#ifdef K_COVERAGE_BUILD
+    const char *env = getenv("K_RT_FAULT_INJECT");
+    if (env && strcmp(env, tag) == 0) return 1;
+#endif
+    (void)tag;
+    return 0;
 }
 #else
 #define k_rt_fi(tag) 0
@@ -193,9 +205,9 @@ typedef double k_f64 K_ALIGN1;
 #endif
 /* Inlined at every call: the byte search's helpers (runtime_impl.h), and a
    function K wanted to inline but could not (FnSpec::cinline). */
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__) && defined(__OPTIMIZE__)
 #define K_INLINE __attribute__((always_inline)) inline
-#elif defined(_MSC_VER)
+#elif defined(_MSC_VER) && !defined(_DEBUG)
 #define K_INLINE __forceinline
 #else
 #define K_INLINE inline
@@ -226,9 +238,11 @@ typedef double k_f64 K_ALIGN1;
 static inline size_t k_region_size_load(size_t *value) {
 #if K_NEED_THREADS
 #ifdef _MSC_VER
-    if (sizeof(size_t) == 8)
-        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+#if defined(_WIN64)
+    return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value, 0, 0);
+#else
     return (size_t)_InterlockedCompareExchange((volatile long *)value, 0, 0);
+#endif
 #else
     return __atomic_load_n(value, __ATOMIC_RELAXED);
 #endif
@@ -239,11 +253,13 @@ static inline size_t k_region_size_load(size_t *value) {
 static inline int k_region_size_reduce(size_t *value, size_t observed, size_t reduced) {
 #if K_NEED_THREADS
 #ifdef _MSC_VER
-    if (sizeof(size_t) == 8)
-        return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
-                                                    (__int64)reduced, (__int64)observed) == observed;
+#if defined(_WIN64)
+    return (size_t)_InterlockedCompareExchange64((volatile __int64 *)value,
+                                                (__int64)reduced, (__int64)observed) == observed;
+#else
     return (size_t)_InterlockedCompareExchange((volatile long *)value,
                                               (long)reduced, (long)observed) == observed;
+#endif
 #else
     return __atomic_compare_exchange_n(value, &observed, reduced, 0,
                                       __ATOMIC_RELAXED, __ATOMIC_RELAXED);
@@ -319,6 +335,7 @@ K_API K_NORETURN void k_runtime_exit(int64_t code);
 /* Growth from the data stack whose top is `at` that no region could hold,
    reported as the fault handler reports an overrun into the guard gap. */
 K_API K_NORETURN void k_stack_overflow(const void *at);
+K_API void k_stack_check_large(const void *at, uint64_t n);
 #ifdef __wasi__
 static void k_stack_check(const void *at, uint64_t n);
 #else
@@ -428,25 +445,26 @@ static inline int k_simd_detect(void) {
     k_cpuid(0, r);
     if (r[0] < 7) return 0;
     k_cpuid(1, r);
-    /* OSXSAVE, AVX, POPCNT, FMA. */
-    if ((r[2] & (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12)) !=
-        (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12))
+    if (k_rt_fi("rt.simd.no_avx") ||
+        (r[2] & (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12)) !=
+        (1u << 27 | 1u << 28 | 1u << 23 | 1u << 12)) /* OSXSAVE, AVX, POPCNT, FMA. */
         return 0;
     __asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(xhi) : "c"(0));
     (void)xhi;
     if ((xcr0 & 0x6) != 0x6) return 0;                  /* XMM and YMM state. */
     k_cpuid(7, r);
     b7 = r[1];
-    if ((b7 & (1u << 5 | 1u << 3 | 1u << 8)) != (1u << 5 | 1u << 3 | 1u << 8))
+    if (k_rt_fi("rt.simd.no_avx2") ||
+        (b7 & (1u << 5 | 1u << 3 | 1u << 8)) != (1u << 5 | 1u << 3 | 1u << 8))
         return 0;                                       /* AVX2, BMI1, BMI2. */
     k_cpuid(0x80000000u, r);
     if (r[0] < 0x80000001u) return 0;
     k_cpuid(0x80000001u, r);
     if (!(r[2] & (1u << 5))) return 0;                  /* LZCNT. */
     if (K_SIMD < 2 || (xcr0 & 0xe0) != 0xe0) return 1; /* Opmask and ZMM state. */
-    /* AVX512F, DQ, CD, BW, VL. */
-    if ((b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
-        (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31))
+    if (k_rt_fi("rt.simd.no_avx512") ||
+        (b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
+        (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) /* AVX512F, DQ, CD, BW, VL. */
         return 1;
     return 2;
 }
@@ -493,35 +511,65 @@ static inline int k_simd_level(void) {
    macros compile to the stores alone or to the library call alone; the
    stores name d and s several times, which the compiler's operands allow
    (addresses of locals, fields, elements and data-stack tops). */
+#ifdef _WIN32
+/* Windows x64 CRT memcpy/memmove/memset/memcmp use AVX2 (ymm) / ERMS.
+   Resuming a page fault inside an AVX2 store via VEH on Windows Server 2025 /
+   Hyper-V can zero the upper 128 bits of ymm registers. Pre-touch each 4 KB
+   page with scalar byte accesses so every page is committed before SIMD runs. */
+static inline void k_win_touch_w(void *dst, size_t n) {
+    if (n <= 16) return;
+    volatile uint8_t *d = (volatile uint8_t *)dst;
+    for (size_t i = 0; i < n; i += 4096) d[i] = d[i];
+    d[n - 1] = d[n - 1];
+}
+static inline void k_win_touch_r(const void *src, size_t n) {
+    if (n <= 16) return;
+    const volatile uint8_t *s = (const volatile uint8_t *)src;
+    for (size_t i = 0; i < n; i += 4096) (void)s[i];
+    (void)s[n - 1];
+}
+static inline void k_win_memcpy(void *d, const void *s, size_t n) {
+    k_win_touch_r(s, n);
+    k_win_touch_w(d, n);
+    memcpy(d, s, n);
+}
+static inline void k_win_memset(void *d, int v, size_t n) {
+    k_win_touch_w(d, n);
+    memset(d, v, n);
+}
+#endif
 #ifdef __TINYC__
 #define K_KSZ(n, lo, hi) (__builtin_constant_p(n) && (n) >= (lo) && (n) <= (hi))
 #define K_AT(T, p, k) (*(T *)((uint8_t *)(p) + (k)))
 #define K_CP(T, d, s, k) (K_AT(T, d, k) = K_AT(const T, s, k))
+#ifdef _WIN32
+#define K_TCC_MEMCPY_LONG(d, s, n) k_win_memcpy((d), (s), (n))
+#define K_TCC_MEMSET_LONG(d, v, n) k_win_memset((d), (v), (n))
+#else
+#define K_TCC_MEMCPY_LONG(d, s, n) memcpy((d), (s), (n))
+#define K_TCC_MEMSET_LONG(d, v, n) memset((d), (v), (n))
+#endif
 #define K_MEMCPY(d, s, n) \
     (K_KSZ(n, 8, 8) ? (void)K_CP(uint64_t, d, s, 0) \
      : K_KSZ(n, 4, 4) ? (void)K_CP(uint32_t, d, s, 0) \
      : K_KSZ(n, 1, 1) ? (void)K_CP(uint8_t, d, s, 0) \
      : K_KSZ(n, 2, 2) ? (void)K_CP(uint16_t, d, s, 0) \
-     : K_KSZ(n, 3, 3) ? (void)(K_CP(uint16_t, d, s, 0), K_CP(uint8_t, d, s, 2)) \
-     : K_KSZ(n, 5, 7) ? (void)(K_CP(uint32_t, d, s, 0), K_CP(uint32_t, d, s, (n) - 4)) \
-     : K_KSZ(n, 9, 16) ? (void)(K_CP(uint64_t, d, s, 0), K_CP(uint64_t, d, s, (n) - 8)) \
-     : K_KSZ(n, 17, 32) ? (void)(K_CP(uint64_t, d, s, 0), K_CP(uint64_t, d, s, 8), \
-                                  K_CP(uint64_t, d, s, (n) - 16), K_CP(uint64_t, d, s, (n) - 8)) \
-     : (void)memcpy((d), (s), (n)))
+     : (void)K_TCC_MEMCPY_LONG((d), (s), (n)))
 #define K_MEMZERO(d, n) \
     (K_KSZ(n, 8, 8) ? (void)(K_AT(uint64_t, d, 0) = 0) \
      : K_KSZ(n, 4, 4) ? (void)(K_AT(uint32_t, d, 0) = 0) \
      : K_KSZ(n, 1, 1) ? (void)(K_AT(uint8_t, d, 0) = 0) \
      : K_KSZ(n, 2, 2) ? (void)(K_AT(uint16_t, d, 0) = 0) \
-     : K_KSZ(n, 3, 3) ? (void)(K_AT(uint16_t, d, 0) = 0, K_AT(uint8_t, d, 2) = 0) \
-     : K_KSZ(n, 5, 7) ? (void)(K_AT(uint32_t, d, 0) = 0, K_AT(uint32_t, d, (n) - 4) = 0) \
-     : K_KSZ(n, 9, 16) ? (void)(K_AT(uint64_t, d, 0) = 0, K_AT(uint64_t, d, (n) - 8) = 0) \
-     : K_KSZ(n, 17, 32) ? (void)(K_AT(uint64_t, d, 0) = 0, K_AT(uint64_t, d, 8) = 0, \
-                                  K_AT(uint64_t, d, (n) - 16) = 0, K_AT(uint64_t, d, (n) - 8) = 0) \
-     : (void)memset((d), 0, (n)))
+     : (void)K_TCC_MEMSET_LONG((d), 0, (n)))
+#define K_MEMSET(d, v, n) K_TCC_MEMSET_LONG((d), (v), (n))
+#elif defined(_WIN32)
+#define K_MEMCPY(d, s, n) k_win_memcpy((d), (s), (n))
+#define K_MEMZERO(d, n) k_win_memset((d), 0, (n))
+#define K_MEMSET(d, v, n) k_win_memset((d), (v), (n))
 #else
 #define K_MEMCPY(d, s, n) memcpy((d), (s), (n))
 #define K_MEMZERO(d, n) memset((d), 0, (n))
+#define K_MEMSET(d, v, n) memset((d), (v), (n))
 #endif
 
 /* Unaligned loads of 4 and 8 bytes. */
@@ -571,13 +619,18 @@ static void k_memcpy(void *dst, const void *src, size_t n) {
         K_MEMCPY(d + n - 16, s + n - 16, 16);
         return;
     }
-    memcpy(dst, src, n);
+    K_MEMCPY(dst, src, n);
 }
 
 #ifndef K_RUNTIME_OBJECT
 
 static void k_memmove(void *dst, const void *src, size_t n) {
-    if (n) memmove(dst, src, n);
+    if (!n) return;
+#ifdef _WIN32
+    k_win_touch_r(src, n);
+    k_win_touch_w(dst, n);
+#endif
+    memmove(dst, src, n);
 }
 
 /* Whether n bytes at a and b are equal: two overlapping loads per side up
@@ -587,7 +640,13 @@ static void k_memmove(void *dst, const void *src, size_t n) {
    longer compares are a function of their own, so that k_memeq stays small
    enough for the C compiler to inline where the length is known. */
 static K_NOINLINE int k_memeq_long(const uint8_t *p, const uint8_t *q, size_t n) {
-    if (n > 256) return memcmp(p, q, n) == 0;
+    if (n > 256) {
+#if defined(_WIN32) && !defined(__TINYC__)
+        k_win_touch_r(p, n);
+        k_win_touch_r(q, n);
+#endif
+        return memcmp(p, q, n) == 0;
+    }
     for (size_t i = 0; i + 16 < n; i += 16)
         if ((k_ld64(p + i) ^ k_ld64(q + i)) | (k_ld64(p + i + 8) ^ k_ld64(q + i + 8)))
             return 0;
@@ -1359,7 +1418,6 @@ static inline int64_t k_zig_read(const uint8_t *p) {
 static inline int64_t k_zig_read(const uint8_t *p) {
     return k_zig_read_safe(p, p[0]);
 }
-#endif
 
 static inline int64_t k_zig_write(uint8_t *p, int64_t v) {
     return k_uleb_write(p, ((uint64_t)v << 1) ^ (uint64_t)(v >> 63));

@@ -18,6 +18,24 @@
 #endif
 #ifdef _MSC_VER
 #include <crtdbg.h>
+# if defined(__MSVC_RUNTIME_CHECKS)
+#  include <rtcapi.h>
+#  include <stdarg.h>
+static int k_msvc_rtc_report(int errtype, const char *file, int line,
+                             const char *module, const char *fmt, ...) {
+    fprintf(stderr, "k: MSVC RTC failure type=%d at %s:%d (%s): ",
+            errtype, file ? file : "?", line, module ? module : "?");
+    if (fmt) {
+        va_list ap;
+        va_start(ap, fmt);
+        vfprintf(stderr, fmt, ap);
+        va_end(ap);
+    }
+    fputc('\n', stderr);
+    fflush(stderr);
+    return 1;
+}
+# endif
 #endif
 
 typedef struct {
@@ -48,6 +66,9 @@ int main(int argc, char **argv) {
     _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
     _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
     _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+# if defined(__MSVC_RUNTIME_CHECKS)
+    _RTC_SetErrorFunc(k_msvc_rtc_report);
+# endif
 #endif
     k_host_set_argv0(argc > 0 && argv[0] ? argv[0] : "k");
 
@@ -55,7 +76,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) total += strlen(argv[i]) + 1;
     char *packed = NULL;
     if (total > 0) {
-        packed = (char *)malloc(total);
+        packed = k_host_fi("host.main.oom") ? NULL : (char *)malloc(total);
         if (!packed) {
             fprintf(stderr, "k: out of memory\n");
             return 1;

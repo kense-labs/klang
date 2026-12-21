@@ -1,0 +1,1 @@
+Compare macOS, Linux and Windows over the same complete expanded roster and expected output digests. Per case each K median must be no slower than the fastest Rust median on that platform. Maximum divided by minimum Rust/K must be at most 1.10. Flag any paired interval containing 1 for remeasurement. No aggregate compensates for a failed case.

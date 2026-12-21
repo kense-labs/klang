@@ -154,10 +154,21 @@ fn fs_jit_add_dylib(path: const u8[:], err_out: u8[>..]&) -> bool {
 // Heap entry layout (48 bytes):
 //   0: stage (i64), 8: path_ptr (u64), 16: path_len (i64),
 //  24: src_ptr (u64), 32: src_len (i64), 40: blob_ptr (u64), 48: blob_len (i64) -> 56 bytes!
-var g_shc_mu:    u64 = 0;
-var g_shc_items: u64 = 0;
-var g_shc_count: i64 = 0;
-var g_shc_cap:   i64 = 0;
+var g_shc_mu_buf: u8[16] = [0; 16];
+var g_shc_items:  u64    = 0;
+var g_shc_count:  i64    = 0;
+var g_shc_cap:    i64    = 0;
+
+fn shc_mutex() -> u64 {
+    let slot = (ffi::slice_ptr(g_shc_mu_buf[..]) + 7) & (~(7 as u64));
+    var mu = ffi::atomic_load_i64(slot) as! u64;
+    if mu == 0 {
+        let cand = ffi::mutex_new();
+        if ffi::atomic_cas_i64(slot, 0, cand as! i64) { mu = cand; }
+        else { ffi::mutex_free(cand); mu = ffi::atomic_load_i64(slot) as! u64; }
+    }
+    mu
+}
 
 fn sh_bytes_eq_ptr(p: u64, n: i64, s: const u8[:]) -> bool {
     if n != s.len { return false; }
@@ -169,8 +180,8 @@ fn sh_bytes_eq_ptr(p: u64, n: i64, s: const u8[:]) -> bool {
 
 fn fs_compile_shader_cached(source: const u8[:], path: const u8[:], stage: i64, out: u8[>..]&) -> bool {
     out.clear();
-    if g_shc_mu == 0 { g_shc_mu = ffi::mutex_new(); }
-    ffi::mutex_lock(g_shc_mu);
+    let mu = shc_mutex();
+    ffi::mutex_lock(mu);
     for i in 0..g_shc_count {
         let base = g_shc_items + ((i * 56) as u64);
         if ffi::load_i64(base) == stage &&
@@ -179,11 +190,11 @@ fn fs_compile_shader_cached(source: const u8[:], path: const u8[:], stage: i64, 
             let bp = ffi::load_u64(base + 40);
             let bl = ffi::load_i64(base + 48);
             if bp != 0 && bl > 0 { let _ = ffi::bytes(bp, bl, out); }
-            ffi::mutex_unlock(g_shc_mu);
+            ffi::mutex_unlock(mu);
             return true;
         }
     }
-    ffi::mutex_unlock(g_shc_mu);
+    ffi::mutex_unlock(mu);
 
     let ok = hh_compile_shader_raw(source, path, stage);
     fs_read_host_reply(out);
@@ -196,7 +207,7 @@ fn fs_compile_shader_cached(source: const u8[:], path: const u8[:], stage: i64, 
     let bp = if out.len > 0 { ffi::alloc(out.len) } else { 0 };
     if bp != 0 { let _ = ffi::write_bytes(bp, out[..]); }
 
-    ffi::mutex_lock(g_shc_mu);
+    ffi::mutex_lock(mu);
     if g_shc_count >= g_shc_cap {
         let nc = if g_shc_cap > 0 { g_shc_cap * 2 } else { 16 };
         let np = ffi::realloc(g_shc_items, nc * 56);
@@ -217,7 +228,7 @@ fn fs_compile_shader_cached(source: const u8[:], path: const u8[:], stage: i64, 
         ffi::free(sp);
         ffi::free(bp);
     }
-    ffi::mutex_unlock(g_shc_mu);
+    ffi::mutex_unlock(mu);
     true
 }
 
@@ -886,7 +897,7 @@ fn fs_collect_k_files(target: const u8[:], tests_only: bool, out_nul: u8[>..]&, 
                 let name = entries[pos..end];
                 var child: u8[>..] = [];
                 fs_join_path(dirs[off..(off + len)], name, child);
-                let ck = stat_kind(child[..], true);
+                let ck = stat_kind(child[..], false);
                 if ck == 2 {
                     if !sh_is_skipped_project_dir(name) {
                         d_off.push(dirs.len);
@@ -1181,11 +1192,23 @@ fn fs_copy_tree(src_root: const u8[:], dst_root: const u8[:], err: u8[>..]&) -> 
     true
 }
 
+// POSIX ignores the final empty sentinel. Windows proc_spawn_ex reads
+// every field, so drop just that sentinel and retain earlier empty fields.
+fn fs_child_argv_len(argv: const u8[:]) -> i64 {
+    let n = argv.len;
+    if n >= 2 && argv[n - 1] == 0 && argv[n - 2] == 0 && fs_is_win() {
+        return n - 1;
+    }
+    n
+}
+
 // Runs a child process capturing combined stdout+stderr up to `max_bytes`, with
 // optional echo to stderr (`echo_stderr`) and timeout (`timeout_ms > 0`).
 // Returns `(exit_code, flags)`: bit 0 = started, bit 1 = timed_out, bit 2 = truncated.
-fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: i64, max_bytes: i64, out: u8[>..]&) -> i64, i64 {
-    let pid = proc_spawn_ex(argv_nul, "", "", true, "", true, true);
+fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: i64, max_bytes: i64, out: u8[>..]&, separate_errors: bool = false,
+                          isolate_stdin: bool = false) -> i64, i64 {
+    // A nonempty payload requests a private pipe with the writer closed.
+    let pid = proc_spawn_ex(argv_nul[..fs_child_argv_len(argv_nul)], "", "", true, if isolate_stdin { "\n" } else { "" }, true, true);
     if pid < 0 { return -1, 0; }
     let t0 = clock_ns();
     var out_open = true;
@@ -1231,7 +1254,12 @@ fn fs_run_proc_capture_ex(argv_nul: const u8[:], echo_stderr: bool, timeout_ms: 
         if err_open && ((mask & 2) != 0 || (mask & 4) != 0) {
             while err_open {
                 let before = out.len;
-                let n = if out.len < max_bytes {
+                let n = if separate_errors {
+                    sink.clear();
+                    let dn = proc_read_err(pid, sink, 65536);
+                    if dn > 0 { write_stderr(sink); }
+                    dn
+                } else if out.len < max_bytes {
                     proc_read_err(pid, out, max_bytes - out.len)
                 } else {
                     sink.clear();
@@ -1291,7 +1319,7 @@ fn fs_run_proc_progress(argv_nul: const u8[:], echo_stderr: bool, out: u8[>..]&)
             }
         }
     }
-    let pid = proc_spawn_ex(argv_nul, "", "", true, "", true, true);
+    let pid = proc_spawn_ex(argv_nul[..fs_child_argv_len(argv_nul)], "", "", true, "", true, true);
     if pid < 0 {
         out.append("cannot start ");
         if argv0.len > 0 { out.append(argv0); }

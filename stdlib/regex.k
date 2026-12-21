@@ -40,8 +40,11 @@ import dictionary;
 let MAX_STATES = 10000;     // per DFA
 let MAX_WORK = 50000000;    // per DFA: its states' threads times its columns
 let MAX_INSTS = 10000;      // per program
+let MAX_NODES = 16384;      // per AST
 let MAX_PREFIX = 8;         // leading byte positions the prefix test considers
 let MAX_REPEAT = 1000;      // the largest count a {n,m} may give
+let MAX_DEPTH: i32 = 128;   // maximum group nesting depth
+let MAX_BACKTRACK_WORDS = 1048576; // 8 MB cap on capture backtrack visited bitset
 
 // --- the syntax tree ---------------------------------------------------------
 
@@ -193,6 +196,7 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     var fold = false;           // (?i): letters match either case
     var dot_nl = false;         // (?s): `.` matches a newline too
     var groups = 1;
+    var depth: i32 = 0;
 
     // Ends the compile at an error: aborts with the message where `aborts`
     // says so, and otherwise appends it to `err` and returns a regex that
@@ -206,6 +210,7 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     fn fail(what: u8[:]) -> i32 { fail_at(what, pos) }
 
     fn add(n: Node) -> i32 {
+        if nodes.len >= MAX_NODES { stop(str("regex: the pattern is too large: ", pattern)); }
         nodes.push(n);
         return (nodes.len - 1) as i32;
     }
@@ -320,9 +325,21 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
         if more() && pattern[pos] == '?' {
             pos++;
             if more() && (pattern[pos] == '<' || pattern[pos] == 'P') {
-                // a named group: the name does not matter here
-                while more() && pattern[pos] != '>' { pos++; }
-                guard more() else { return fail("unclosed group name"); }
+                // Named group `(?<name>...)` or `(?P<name>...)`; reject lookbehind `(?<=`/`(?<!` and malformed names.
+                if pattern[pos] == 'P' {
+                    pos++;
+                    guard more() && pattern[pos] == '<' else { return fail("invalid group name"); }
+                }
+                pos++;
+                let nstart = pos;
+                while more() && pattern[pos] != '>' {
+                    let nc = pattern[pos];
+                    let ok_nc = (nc >= 'a' && nc <= 'z') || (nc >= 'A' && nc <= 'Z') ||
+                                (nc >= '0' && nc <= '9') || nc == '_';
+                    guard ok_nc else { return fail_at("invalid group name", pos); }
+                    pos++;
+                }
+                guard more() && pos > nstart else { return fail("unclosed group name"); }
                 pos++;
                 index = groups;
                 groups++;
@@ -369,9 +386,22 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
         return literal(c);
     }
 
+    recursive fn fold_cat(lo: i64, hi: i64) -> i32 {
+        if hi - lo == 1 { return scratch[lo]; }
+        let mid = lo + (hi - lo) / 2;
+        return add(Node.Cat { first: fold_cat(lo, mid), second: fold_cat(mid, hi) });
+    }
+
+    recursive fn fold_alt(lo: i64, hi: i64) -> i32 {
+        if hi - lo == 1 { return scratch[lo]; }
+        let mid = lo + (hi - lo) / 2;
+        return add(Node.Alt { first: fold_alt(lo, mid), second: fold_alt(mid, hi) });
+    }
+
     // An atom and the repetition operators after it.
     recursive fn parse_repeat() -> i32 {
         var sub = parse_atom();
+        var reps: i32 = 0;
         while more() {
             let c = pattern[pos];
             var min: i32 = 0;
@@ -398,6 +428,8 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
             } else {
                 break;
             }
+            reps += 1;
+            if reps > MAX_DEPTH { return fail("too many repetitions"); }
             var greedy = true;
             if more() && pattern[pos] == '?' { greedy = false; pos++; }
             sub = add(Node.Repeat { sub: sub, min: min, max: max, greedy: greedy });
@@ -406,13 +438,14 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     }
 
     recursive fn parse_cat() -> i32 {
-        var seq = -1;
+        let base = scratch.len;
         while more() && pattern[pos] != '|' && pattern[pos] != ')' {
-            let item = parse_repeat();
-            seq = if seq < 0 { item } else { add(Node.Cat { first: seq as i32, second: item }) };
+            scratch.push(parse_repeat());
         }
-        if seq < 0 { return add(Node.Empty); }
-        return seq as i32;
+        let end = scratch.len;
+        let res = if end == base { add(Node.Empty) } else { fold_cat(base, end) };
+        scratch.resize(base);
+        return res;
     }
 
     recursive fn parse_alt() -> i32 {
@@ -642,9 +675,9 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     var inner: bool[256] = [false; 256];
     var inner_share = 1.0;
     var inner_at = -1;
+    var before: bool[256] = [false; 256];
     for t in 1..items.len {
-        var before: bool[256] = [false; 256];
-        for k in t { alphabet(items[k], before); }
+        alphabet(items[t - 1], before);
         var start: bool[256] = [false; 256];
         var empty = true;
         for k in t..items.len {

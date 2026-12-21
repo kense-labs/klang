@@ -56,7 +56,13 @@ set(_cordis_k_env "${CMAKE_COMMAND}" -E env "K_HOME=${CMAKE_BINARY_DIR}/k_cordis
 if(TARGET k)
     list(APPEND _cordis_k_env "K_TCCLIB=${CMAKE_BINARY_DIR}/tcclib")
 endif()
-set(_cordis_cc_args "")
+if(K_ENABLE_COVERAGE)
+    list(APPEND _cordis_k_env "K_INSTRUMENT_RUNTIME_DIR=${KLANG_ROOT}/src/runtime")
+    if(WIN32)
+        list(APPEND _cordis_k_env "K_CC=clang")
+    endif()
+endif()
+set(_cordis_cc_args)
 if(NOT WIN32 AND CMAKE_C_COMPILER)
     set(_cordis_cc_args --cc "${CMAKE_C_COMPILER}")
 endif()
@@ -83,7 +89,7 @@ function(cordis_add_k_exe target_name out_name source_file)
     add_custom_command(
         OUTPUT "${_out}"
         COMMAND ${_cordis_k_env} "${_cordis_k_exe}" build --offline --stdlib "${_rel_stdlib}"
-                ${_cordis_cc_args} -o "${_out}" "${_rel_src}"
+                ${_cordis_cc_args} ${_cordis_cov_args} -o "${_out}" "${_rel_src}"
         WORKING_DIRECTORY "${_wd}"
         DEPENDS ${_cordis_k_dep} "${source_file}" ${ARGN}
         COMMENT "Building pure-K ${out_name}"
@@ -111,8 +117,8 @@ function(cordis_add_k_lib target_name base_name source_file)
     endif()
     add_custom_command(
         OUTPUT "${_out}"
-        COMMAND ${_cordis_k_env} "${_cordis_k_exe}" build --offline --shared --stdlib "${_rel_stdlib}"
-                ${_cordis_cc_args} -o "${_out}" "${_rel_src}"
+        COMMAND ${_cordis_k_env} "${_cordis_k_exe}" build --offline --stdlib "${_rel_stdlib}"
+                --shared ${_cordis_cc_args} ${_cordis_cov_args} -o "${_out}" "${_rel_src}"
         WORKING_DIRECTORY "${_wd}"
         DEPENDS ${_cordis_k_dep} "${source_file}" ${ARGN}
         COMMENT "Building pure-K ${base_name}"

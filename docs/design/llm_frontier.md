@@ -772,7 +772,7 @@ every *removed* check was removed is symmetric: by which fact, from which
 statement or call site, through which generation. With that, a report can
 say, per function:
 
-```
+```text
 blur (bench/klang/blur.k:19): abortfree, requires src.len == W * W && dst.len == W * W
   18 index checks removed: 18 by the requires clause and the bounds of y and x
   may abort: nothing

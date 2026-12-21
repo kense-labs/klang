@@ -317,6 +317,50 @@ fn hash_combine(seed: u64, h: u64) -> u64 {
     seed ^ (h + 11400714819323198485 + (seed << 6) + (seed >> 2))
 }
 
+// Keyed 64-bit byte-slice hash for HashDoS-resistant tables: mixes a secret
+// per-table seed into every lane and word before finalization.
+fn hash_seeded(s: u8[:], seed: u64) -> u64 {
+    let n = s.len;
+    var h = (seed ^ (n as! u64)) * 11400714819323198485;
+    if n > 24 {
+        var g = (rotl(seed, 31) ^ (n as! u64)) * 15485907386658061715;
+        var i = 0;
+        while i < n - 24 {
+            h = (h ^ hash_le64(s, i)) * 11400714819323198485;
+            h = rotl(h, 29);
+            g = (g ^ hash_le64(s, i + 8)) * 11400714819323198485;
+            g = rotl(g, 29);
+            i += 16;
+        }
+        h = h ^ rotl(g, 31);
+        while i < n - 8 {
+            h = (h ^ hash_le64(s, i)) * 11400714819323198485;
+            h = rotl(h, 29);
+            i += 8;
+        }
+        h = (h ^ hash_le64(s, n - 8)) * 11400714819323198485;
+        h = (h ^ (h >> 32)) * 15485907386658061715;
+        return h ^ (h >> 32);
+    }
+    var w: u64 = 0;
+    if n > 8 {
+        var i = 0;
+        while i < n - 8 {
+            h = (h ^ hash_le64(s, i)) * 11400714819323198485;
+            h = rotl(h, 29);
+            i += 8;
+        }
+        w = hash_le64(s, n - 8);
+    } else if n >= 4 {
+        w = hash_le32(s, 0) | hash_le32(s, n - 4) << 32;
+    } else if n > 0 {
+        w = s[0] | (s[n >> 1] as u64) << 8 | (s[n - 1] as u64) << 16;
+    }
+    h = (h ^ w) * 11400714819323198485;
+    h = (h ^ (h >> 32)) * 15485907386658061715;
+    return h ^ (h >> 32);
+}
+
 // ---- random numbers ---------------------------------------------------------
 // splitmix64: one word of state, which is also the seed.
 
@@ -467,25 +511,25 @@ fn count<T, F>(xs: T[:]) -> i64 {
 fn min<T>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if x < m { m = x; } }
+    for x in xs[1..] { if x < m { m = x; } }
     return m;
 }
 fn min<T, F>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if F(x, m) { m = x; } }
+    for x in xs[1..] { if F(x, m) { m = x; } }
     return m;
 }
 fn max<T>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if m < x { m = x; } }
+    for x in xs[1..] { if m < x { m = x; } }
     return m;
 }
 fn max<T, F>(xs: T[:]) -> T {
     assert(xs.len > 0);
     var m = xs[0];
-    for x in xs { if F(m, x) { m = x; } }
+    for x in xs[1..] { if F(m, x) { m = x; } }
     return m;
 }
 
@@ -494,8 +538,8 @@ fn min_by<T, F>(xs: T[:]) -> i64 {
     if xs.len == 0 { return -1; }
     var best = 0;
     var bk = F(xs[0]);
-    for x, i in xs {
-        let k = F(x);
+    for i in 1..xs.len {
+        let k = F(xs[i]);
         if k < bk { bk = k; best = i; }
     }
     return best;
@@ -504,8 +548,8 @@ fn max_by<T, F>(xs: T[:]) -> i64 {
     if xs.len == 0 { return -1; }
     var best = 0;
     var bk = F(xs[0]);
-    for x, i in xs {
-        let k = F(x);
+    for i in 1..xs.len {
+        let k = F(xs[i]);
         if bk < k { bk = k; best = i; }
     }
     return best;
@@ -516,12 +560,20 @@ fn last<T>(xs: T[:]) -> T& {
     xs[xs.len - 1]
 }
 
+// Overflow-free midpoint in `[lo, hi)` proved by `k verify --solver builtin`.
+fn midpoint_i64(lo: i64, hi: i64) -> i64
+    requires 0 <= lo && lo < hi
+    ensures in_half_open: lo <= result && result < hi && result == lo + (hi - lo) / 2
+{
+    return lo + (hi - lo) / 2;
+}
+
 // The first i with !F(xs[i]), where F holds on a prefix of xs.
 fn lower_bound<T, F>(xs: T[:]) -> i64 {
     var lo = 0;
     var hi = xs.len;
     while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+        let mid = midpoint_i64(lo, hi);
         if F(xs[mid]) { lo = mid + 1; } else { hi = mid; }
     }
     return lo;
@@ -536,7 +588,7 @@ fn binary_search<T, F>(xs: T[:], v: T) -> i64, bool {
     var lo = 0;
     var hi = xs.len;
     while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+        let mid = midpoint_i64(lo, hi);
         if F(xs[mid], v) { lo = mid + 1; } else { hi = mid; }
     }
     return lo, lo < xs.len && !F(v, xs[lo]);
@@ -818,17 +870,19 @@ fn reverse<T>(xs: T[:]) {
     }
 }
 
-// ASCII, in place.
-fn to_lower(s: u8[:]) {
-    for &c in s {
+// ASCII, in place (auto-vectorized via simd fn).
+simd fn to_lower(s: u8[:]) {
+    for i in s.len {
+        let c = s[i];
         let mask: u8 = if c >= 'A' && c <= 'Z' { 32 } else { 0 };
-        c |= mask;
+        s[i] = c | mask;
     }
 }
-fn to_upper(s: u8[:]) {
-    for &c in s {
+simd fn to_upper(s: u8[:]) {
+    for i in s.len {
+        let c = s[i];
         let mask: u8 = if c >= 'a' && c <= 'z' { 32 } else { 0 };
-        c ^= mask;
+        s[i] = c ^ mask;
     }
 }
 
@@ -1283,11 +1337,45 @@ fn make_heap<A, F>(xs: A&) {
 // ---- strings ---------------------------------------------------------------------
 // Plain rendering is the builtin `format`; these add control and parsing.
 
+// Emit a whole group into a fixed buffer, skipping only the leading
+// zeroes of the most significant group.
+inline fn int_text::write_groups<B>(out: B&, v: u64, groups: i64, bits: i64, mask: u64, span: i64) {
+    // Emit a full-width result in one append. For octal and base 32,
+    // the entire word takes at most 22 digits, so this also pays off
+    // when the output spans multiple blocks. A partial top digit starts
+    // at top * bits, which never exceeds 63.
+    let top = 63 / bits;
+    if groups == top || (bits >= 3 && groups >= span) {
+        var digits: u8[64] = [0; 64];
+        for i in top + 1 {
+            let d = ((v >> ((top - i) * bits)) & mask) as i64;
+            digits[i] = if bits < 4 { (48 + d) as u8 } else { "0123456789abcdefghijklmnopqrstuv"[d] };
+        }
+        if groups == top { out.append(digits[..top + 1]); }
+        else { out.append(digits[top - groups..top + 1]); }
+        return;
+    }
+    var part = groups / span;
+    var start = span - 1 - groups % span;
+    loop {
+        let chunk = v >> (part * span * bits);
+        var ascii: u8[16] = [0; 16];
+        for i in span {
+            let d = ((chunk >> ((span - 1 - i) * bits)) & mask) as i64;
+            ascii[i] = (if d < 10 { '0' + d } else { 'a' + d - 10 }) as u8;
+        }
+        out.append(ascii[start..span]);
+        if part == 0 { return; }
+        start = 0;
+        part--;
+    }
+}
+
 // Digits of v in the base (2..36), right-aligned in `width` with `pad`,
 // appended to `out`, any u8 array that grows (u8[>..], or a limited u8[..k]).
 // Base ten is the builtin text of the integer, the runtime's digit loop
-// writing straight into `out`; other bases divide by the `base` parameter,
-// a real division per digit. A base outside 2..36 is a contract violation.
+// writing straight into `out`. Powers of two use shifts, other bases use
+// division. A base outside 2..36 is a contract violation.
 fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
     if base < 2 || base > 36 { abort("format_uint: base out of range"); }
     if base == 10 {
@@ -1305,6 +1393,65 @@ fn format_uint<B>(out: B&, v: u64, base: i64, width: i64, padc: u8) {
             }
         }
         format(out, v);
+        return;
+    }
+    // A power-of-two radix takes one fixed-width group of bits per
+    // digit. Emit from the most significant group without reversing.
+    if (base & (base - 1)) == 0 {
+        let mask = (base - 1) as u64;
+        let bits = ctz(base as u64);
+        var groups = (63 - clz(v | 1)) / bits;
+        // Fold zero padding into the digit blocks while the highest
+        // requested digit still starts within the 64-bit word.
+        if padc == '0' && width > groups && width <= 1 + 63 / bits {
+            groups = width - 1;
+        }
+        var padn = width - (groups + 1);
+        while padn > 0 {
+            out.push(padc);
+            padn -= 1;
+        }
+        if groups < 2 {
+            let alphabet = "0123456789abcdefghijklmnopqrstuv";
+            if groups == 1 { out.push(alphabet[(v >> bits) as i64]); }
+            out.push(alphabet[(v & mask) as i64]);
+            return;
+        }
+        // Specialize the digit width so the shifts use constants.
+        // A fourth binary block would need four separate appends.
+        // Expand all eight bytes instead, then append the required suffix.
+        if bits == 1 && groups >= 48 {
+            var digits: u8[64] = [0; 64];
+            let table = "00000000000000010000001000000011000001000000010100000110000001110000100000001001000010100000101100001100000011010000111000001111000100000001000100010010000100110001010000010101000101100001011100011000000110010001101000011011000111000001110100011110000111110010000000100001001000100010001100100100001001010010011000100111001010000010100100101010001010110010110000101101001011100010111100110000001100010011001000110011001101000011010100110110001101110011100000111001001110100011101100111100001111010011111000111111010000000100000101000010010000110100010001000101010001100100011101001000010010010100101001001011010011000100110101001110010011110101000001010001010100100101001101010100010101010101011001010111010110000101100101011010010110110101110001011101010111100101111101100000011000010110001001100011011001000110010101100110011001110110100001101001011010100110101101101100011011010110111001101111011100000111000101110010011100110111010001110101011101100111011101111000011110010111101001111011011111000111110101111110011111111000000010000001100000101000001110000100100001011000011010000111100010001000100110001010100010111000110010001101100011101000111110010000100100011001001010010011100101001001010110010110100101111001100010011001100110101001101110011100100111011001111010011111101000001010000110100010101000111010010010100101101001101010011110101000101010011010101010101011101011001010110110101110101011111011000010110001101100101011001110110100101101011011011010110111101110001011100110111010101110111011110010111101101111101011111111000000110000011100001011000011110001001100010111000110110001111100100011001001110010101100101111001100110011011100111011001111110100001101000111010010110100111101010011010101110101101101011111011000110110011101101011011011110111001101110111011110110111111110000011100001111000101110001111100100111001011110011011100111111010001110100111101010111010111110110011101101111011101110111111110000111100011111001011110011111101001111010111110110111101111111100011111001111110101111101111111100111111011111111011111111";
+            for i in 8 {
+                let j = ((v >> (56 - 8 * i)) & 255) as i64 * 8;
+                for k in 4 {
+                    digits[8 * i + k] = table[j + k];
+                    digits[8 * i + 4 + k] = table[j + 4 + k];
+                }
+            }
+            if groups == 63 { out.append(digits[..]); }
+            else { out.append(digits[63 - groups..]); }
+        }
+        else if bits == 1 { int_text::write_groups(out, v, groups, 1, 1, 16); }
+        else if bits == 2 { int_text::write_groups(out, v, groups, 2, 3, 8); }
+        else if bits == 3 { int_text::write_groups(out, v, groups, 3, 7, 8); }
+        else if bits == 4 {
+            var hex: u8[16] = [0; 16];
+            // Each byte selects its two lowercase digits. Decode high
+            // bytes first so host byte order does not affect the output.
+            let pairs = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff";
+            for i in 8 {
+                let j = ((v >> (56 - i * 8)) & 255) as i64 * 2;
+                hex[2 * i] = pairs[j];
+                hex[2 * i + 1] = pairs[j + 1];
+            }
+            // Keep the two longest copies at constant lengths.
+            if groups == 15 { out.append(hex[..]); }
+            else if groups == 14 { out.append(hex[1..]); }
+            else { out.append(hex[15 - groups..]); }
+        }
+        else { int_text::write_groups(out, v, groups, 5, 31, 8); }
         return;
     }
     var digits: u8[..64] = [];
@@ -1800,6 +1947,7 @@ fn split(s: u8[:], sep: u8[:]) -> const u8[:][>..] {
         out.push(s);
         return out;
     }
+    let first = sep[0];
     var start = 0;
     loop {
         let i = byte_search::next(s, sep, start);
@@ -1827,6 +1975,7 @@ fn each_split<F>(s: u8[:], sep: u8[:]) {
         F(s);
         return;
     }
+    let first = sep[0];
     var start = 0;
     loop {
         let i = byte_search::next(s, sep, start);
@@ -1890,6 +2039,7 @@ fn format_replaced(out: u8[>..]&, s: u8[:], old: u8[:], with: u8[:]) {
         out.append(s);
         return;
     }
+    let first = old[0];
     var start = 0;
     loop {
         let i = byte_search::next(s, old, start);
@@ -1997,25 +2147,15 @@ const float_text::POW5: u64[28] = [1, 5, 25, 125, 625, 3125, 15625, 78125, 39062
                                    11920928955078125, 59604644775390625, 298023223876953125,
                                    1490116119384765625, 7450580596923828125];
 
-// The bits of a double.
+// The bits of a double (direct intrinsic).
 fn float_text::bits_of(x: f64) -> u64 {
-    let a: f64[1] = [x];
-    let b = bytes_of(a);
-    return b[0] | (b[1] as u64) << 8 | (b[2] as u64) << 16 | (b[3] as u64) << 24 |
-        (b[4] as u64) << 32 | (b[5] as u64) << 40 | (b[6] as u64) << 48 | (b[7] as u64) << 56;
+    return bits_detail::f64_to_bits(x);
 }
 
-// a * b in 128 bits: the high and the low half.
+// a * b in 128 bits: the high and the low half (hardware 64x64->128 multiply).
 fn float_text::mul_wide(a: u64, b: u64) -> u64, u64 {
-    let a0 = a & 0xFFFFFFFF;
-    let a1 = a >> 32;
-    let b0 = b & 0xFFFFFFFF;
-    let b1 = b >> 32;
-    let p00 = a0 * b0;
-    let p01 = a0 * b1;
-    let p10 = a1 * b0;
-    let mid = (p00 >> 32) + (p01 & 0xFFFFFFFF) + (p10 & 0xFFFFFFFF);
-    return a1 * b1 + (p01 >> 32) + (p10 >> 32) + (mid >> 32), (mid << 32) | (p00 & 0xFFFFFFFF);
+    let lo, hi = mul_wide_u64(a, b);
+    return hi, lo;
 }
 
 // 2^53: the integers up to it are exact in binary64.

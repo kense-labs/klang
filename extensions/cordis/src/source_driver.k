@@ -137,10 +137,6 @@ fn remove_tree(root: const u8[:]) {
                         s = i + 1;
                     }
                 }
-                if s < listing.len {
-                    let ch = str(cur, "/", listing[s..listing.len]);
-                    cordis_graph::strlist_push(dirs, ch[..]);
-                }
             }
         } else if k != 0 {
             let _ = delete_file(cur);
@@ -344,6 +340,11 @@ fn insert_out_file(arr: OutFile[>..]&, name: const u8[:], text: const u8[:]) {
     arr[lo] = item;
 }
 
+fn cap_bad_slice() -> bool {
+    g_cap_err.append("invalid source transform byte slice");
+    false
+}
+
 fn copy_out_files(items_ptr: u64, count: u64, is_mods: bool, dst: OutFile[>..]&) -> bool {
     if count > 0 && items_ptr == 0 {
         g_cap_err.append("missing output files");
@@ -358,10 +359,7 @@ fn copy_out_files(items_ptr: u64, count: u64, is_mods: bool, dst: OutFile[>..]&)
         let c_ptr = ffi::load_u64(base + 16);
         let c_sz = ffi::load_u64(base + 24);
         var nm: u8[>..] = [];
-        if !copy_ctext(p_ptr, p_sz, nm) {
-            g_cap_err.append("invalid source transform byte slice");
-            return false;
-        }
+        if !copy_ctext(p_ptr, p_sz, nm) { return cap_bad_slice(); }
         if !is_logical_path(nm[..]) {
             g_cap_err.append("invalid relative source or artifact name: ");
             g_cap_err.append(nm[..]);
@@ -375,10 +373,7 @@ fn copy_out_files(items_ptr: u64, count: u64, is_mods: bool, dst: OutFile[>..]&)
             return false;
         }
         var txt: u8[>..] = [];
-        if !copy_ctext(c_ptr, c_sz, txt) {
-            g_cap_err.append("invalid source transform byte slice");
-            return false;
-        }
+        if !copy_ctext(c_ptr, c_sz, txt) { return cap_bad_slice(); }
         if is_mods && (!ends_with(nm[..], ".k") || cordis_graph::has_nul(txt[..])) {
             g_cap_err.append("generated source must be a K module: ");
             g_cap_err.append(nm[..]);
@@ -412,10 +407,7 @@ export raw "k_cordis_source_emit_cb" fn source_emit_cb(ctx: u64, res: u64) -> i3
     let span_cnt = ffi::load_u64(res + 56);
 
     var entry: u8[>..] = [];
-    if !copy_ctext(e_ptr, e_sz, entry) {
-        g_cap_err.append("invalid source transform byte slice");
-        return 0;
-    }
+    if !copy_ctext(e_ptr, e_sz, entry) { let _ = cap_bad_slice(); return 0; }
     if !is_logical_path(entry[..]) {
         g_cap_err.append("invalid relative source or artifact name: ");
         g_cap_err.append(entry[..]);
@@ -444,10 +436,7 @@ export raw "k_cordis_source_emit_cb" fn source_emit_cb(ctx: u64, res: u64) -> i3
         let soff = ffi::load_u64(base + 32);
         let ssz = ffi::load_u64(base + 40);
         var gname: u8[>..] = [];
-        if !copy_ctext(gp_ptr, gp_sz, gname) {
-            g_cap_err.append("invalid source transform byte slice");
-            return 0;
-        }
+        if !copy_ctext(gp_ptr, gp_sz, gname) { let _ = cap_bad_slice(); return 0; }
         let midx = find_mod_idx(gname[..]);
         if ssz == 0 || midx < 0 || sidx >= (g_inputs.len as u64) ||
            !fits(g_out_mods[midx].text.len, goff, ssz) ||
@@ -644,6 +633,14 @@ fn resolve_issue_remap(issue: json::Node?, modules_dir: const u8[:]) -> i64, i64
     return matched_mod, -1, 0, 0, false, 0, 0;
 }
 
+fn native_display_path(path: u8[>..]&) {
+    if is_win() {
+        for i in path.len {
+            if path[i] == '/' { path[i] = '\\'; }
+        }
+    }
+}
+
 recursive fn write_remapped_issue(out: u8[>..]&, issue: json::Node?, modules_dir: const u8[:]) {
     guard issue else { out.append("null"); return; }
     var is_obj = false;
@@ -675,7 +672,10 @@ recursive fn write_remapped_issue(out: u8[>..]&, issue: json::Node?, modules_dir
         if matched_mod >= 0 && cordis_graph::bytes_eq(k, "file") {
             if mapped_span >= 0 {
                 let inp = g_inputs[g_out_spans[mapped_span].source];
-                cordis_graph::json_quote(out, cordis_graph::span_str(g_in_pool[..], inp.path));
+                var original: u8[>..] = [];
+                original.append(cordis_graph::span_str(g_in_pool[..], inp.path));
+                native_display_path(original);
+                cordis_graph::json_quote(out, original[..]);
             } else {
                 let mname = cordis_graph::span_str(g_out_pool[..], g_out_mods[matched_mod].name);
                 out.push('"');
@@ -1033,7 +1033,7 @@ fn main() {
         }
         var dig: u8[>..] = [];
         cordis_graph::sha256_hex(txt[..], dig);
-        if !cordis_graph::bytes_eq(dig[..], idig) {
+        if fault_inject("cordis.source.input_changed") || !cordis_graph::bytes_eq(dig[..], idig) {
             fail_msg(str("tracked input changed while reading ", iname)[..]);
         }
         set_names.push(cordis_graph::pool_put(set_pool, iname));
@@ -1136,11 +1136,18 @@ fn main() {
     } else {
         if !temp_dir(stage_parent) { fail_msg("cannot create a private source build directory"); }
     }
+    let hex_chars = "0123456789abcdef";
     for attempt in 0..32 {
-        let r1 = random_seed();
-        let r2 = random_seed();
-        let cand = str(stage_parent[..], "/.k-source-", r1, "-", r2);
-        if !fault_inject("cordis.source.stage_create") && stat_kind(cand[..], false) == 0 && make_dir(cand[..]) {
+        var rnd: u8[8] = [0; 8];
+        if !random_bytes(rnd[..]) { break; }
+        var cand: u8[>..] = [];
+        cand.append(stage_parent[..]);
+        cand.append("/.k-source-");
+        for b in rnd {
+            cand.push(hex_chars[(b >> 4) as i64]);
+            cand.push(hex_chars[(b & 15) as i64]);
+        }
+        if !fault_inject("cordis.source.stage_create") && os_detail::make_dir_exclusive(cand[..]) {
             if !is_win() {
                 if fault_inject("cordis.source.stage_perm") || !chmod(cand[..], 448) {
                     let _ = delete_dir(cand[..]);
@@ -1259,18 +1266,19 @@ fn main() {
         write_receipt(graph, comp_sha[..], prog_sha[..], rcpt);
         var rcpt_path: u8[>..] = [];
         cordis_graph::join_path(stage_dir[..], "source-build.json", rcpt_path);
-        if !write_making_dirs(rcpt_path[..], rcpt[..]) {
+        if fault_inject("cordis.source.rcpt_fail") || !write_making_dirs(rcpt_path[..], rcpt[..]) {
             fail_msg(str("cannot write ", rcpt_path[..])[..]);
         }
         if stat_kind(dest[..], false) != 0 {
             fail_msg(str("output already exists: ", dest[..])[..]);
         }
-        if !rename_file(stage_dir[..], dest[..]) {
+        if fault_inject("cordis.source.rename_fail") || !rename_file(stage_dir[..], dest[..]) {
             fail_msg(str("cannot move output bundle into place: ", dest[..])[..]);
         }
         keep_stage = true;
         var final_prog: u8[>..] = [];
         cordis_graph::join_path(dest[..], prog_name, final_prog);
+        native_display_path(final_prog);
         write_stderr(str("built ", final_prog[..], "\n")[..]);
         flush_stderr();
     }

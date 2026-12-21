@@ -1,0 +1,1 @@
+For 0 through 64000000 items, append at most 64 items per group, in order, preserving one RNG advance and the key per item. Save exactly the first typed reference. Wrap values at 97 with the same global index remainder. No access outside the final group or on empty input.

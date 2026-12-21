@@ -1,0 +1,22 @@
+# model-check-design freeze: spec=Mpmc.tla config=Mpmc.cfg at 2026-12-12T05:57Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv a7f31d101cf376e13e28e4e313b2b92ca069c3c1934eeea361da47191c161f88 Exclusive
+inv 306b44f1056b78b1fcdfbf4ebf030eccf50187bd1c59484e2de5b8cfde6f3d02 NoOverwrite
+inv e7b43a8dabd33432484550b08b08f097bb6400c41efe3de42247ab5fc2d86b3b FIFO
+inv f2c0fadd9c625f43f1e597765c77e2fd875a02225ed3eebaa19474cd08e7c4ea CloseSafe
+inv fc596ca303fd709e60b01110e867233e8cc9d548acdf5536e62f6e1671f8d4c8 Drain
+inv c3ff5250f926f8db2a3913420904a297311fe33f300a8482355fcdc89568aa69 RetrySafe
+inv 6d7e68848bd0ef3e07613f0ca02f7bede4c128222eb3eaa17e13c3998a553a79 Lifetime
+const C 2
+const Limit 5
+size R 2
+size W 2
+action Acquire
+action Close
+action Done
+action Exit
+action Publish
+action Release
+action Retire
+action Retry
+deadlock on

@@ -79,6 +79,13 @@ fn cg_is_varint_t(tid: u32) -> bool {
     return t.kind == TY_INT && t.storage == IS_VARINT;
 }
 
+// Internal references share one typedef. Keep the pointed-to byte
+// qualifier in both public callback signatures and indirect calls.
+fn cg_const_byte_ref(tid: u32) -> bool {
+    let t = g_ast_types[tid as i64];
+    return t.kind == TY_REF && (t.flags & TYF_CONST) != 0 && cg_is_u8(t.sub);
+}
+
 fn cg_is_u8(tid: u32) -> bool {
     if tid == NO_ID { return false; }
     let t = g_ast_types[tid as i64];
@@ -1107,29 +1114,32 @@ fn cg_array_room(stk: CgStr, count: CgStr, width: i64, prefix: i32 = 0) {
 }
 
 fn cg_bump(stk: CgStr, n: CgStr) {
+    let bytes = cg_t();
+    cg_b_ind();
+    cg_b_s("uint64_t ");
+    cg_b_str(bytes);
+    cg_b_s(" = (uint64_t)(");
+    cg_b_str(n);
+    cg_b_s(");\n");
     if g_cg_opts.checked_data_stacks {
-        let bytes = cg_t();
-        cg_b_ind();
-        cg_b_s("uint64_t ");
-        cg_b_str(bytes);
-        cg_b_s(" = (uint64_t)(");
-        cg_b_str(n);
-        cg_b_s(");\n");
         cg_room(stk, bytes);
-        let tw = cg_top_w(stk);
-        cg_b_ind();
-        cg_b_str(tw);
-        cg_b_s(" += ");
-        cg_b_str(bytes);
-        cg_b_s(";\n");
     } else {
-        let tw = cg_top_w(stk);
+        let top = cg_top(stk);
         cg_b_ind();
-        cg_b_str(tw);
-        cg_b_s(" += ");
-        cg_b_str(n);
-        cg_b_s(";\n");
+        cg_b_s("if (K_UNLIKELY(");
+        cg_b_str(bytes);
+        cg_b_s(" >= K_STACK_GAP)) k_stack_check_large(");
+        cg_b_str(top);
+        cg_b_s(", ");
+        cg_b_str(bytes);
+        cg_b_s(");\n");
     }
+    let tw = cg_top_w(stk);
+    cg_b_ind();
+    cg_b_str(tw);
+    cg_b_s(" += ");
+    cg_b_str(bytes);
+    cg_b_s(";\n");
 }
 
 fn cg_mark_flush(rid: i32) {
@@ -1533,8 +1543,10 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
                             cg_out_s(out, " = ");
                             cg_out_str(out, g_cg_toporder[k]);
                             cg_out_s(out, "->top;\n");
+                            let is_cons_reg = g_cg_loopcons[id as i64].len > 0 &&
+                                              !cg_str_eq_s(g_cg_loopcons[id as i64], CG_BLOCKREGION);
                             j = 0;
-                            while j < g_cg_lenslots.len {
+                            while !is_cons_reg && j < g_cg_lenslots.len {
                                 if g_cg_lenslots[j].stk == (k as i32) && g_cg_exp_lenok[j] != 0 {
                                     let lv = cg_t();
                                     if g_cg_exp_lenlocal[j].len == 0 {
@@ -2169,9 +2181,8 @@ fn cg_hoist_aggregate_decls(b: u8[>..]&, decls: u8[>..]&) {
         if line_start > chunk_start { g_cg_hoist_out.append(src[chunk_start..line_start]); }
         let nm = line[nm_b..nm_e];
         decls.append("    ");
-        decls.append(ty);
-        decls.push(' ');
-        decls.append(nm);
+        // The scan accepted exactly one space between the two identifiers.
+        decls.append(line[ts..nm_e]);
         decls.append(";\n");
         if ini_e > ini_b {
             let init = line[ini_b..ini_e];
@@ -2715,7 +2726,8 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         g_cg_cs_tmp_args.pop_n(g_cg_cs_tmp_args.len - gbase);
 
         let ntk = g_ast_types[nt as i64].kind;
-        if ntk != TY_VOID && ntk != TY_FN && ntk != TY_GENERIC && cg_needs_stack(nt) {
+        if k != NK_IDENT && k != NK_DOT && k != NK_INDEX && k != NK_SLICEEXPR &&
+           ntk != TY_VOID && ntk != TY_FN && ntk != TY_GENERIC && cg_needs_stack(nt) {
             g_cg_sinfo[sp as i64].needssp = true;
         }
     }
@@ -2777,6 +2789,7 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         return;
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let dc = bce_vardecl_def_count(nid);
         var di: u32 = 0;
         while di < dc {
@@ -2814,6 +2827,8 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
                 if cnt > CG_NATIVE_VALUE_LIMIT / (if esz > 1 { esz } else { 1 }) {
                     g_cg_sinfo[sp as i64].needssp = true;
                 }
+            } else if cg_needs_stack(sub) {
+                g_cg_sinfo[sp as i64].needssp = true;
             }
         }
         if (n.flags & NF_FLAG1) != 0 {
@@ -2991,6 +3006,8 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
                 }
             }
             if ci.fv_body != NO_ID { cg_cs_walk_node(sp, ci.fv_body, ty_ep); }
+            let di_node_ci = bce_call_defaultinit(nid);
+            if di_node_ci != NO_ID { cg_cs_walk_node(sp, di_node_ci, ty_ep); }
         } else {
             if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT {
                 cg_cs_walk_node(sp, g_ast_nodes[n.a as i64].a, ty_ep);
@@ -3019,7 +3036,17 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         cg_cs_walk_node(sp, n.c, ty_ep);
         return;
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
+    if k == NK_ASSIGN {
+        let lt = tc_get_node_ty(n.a);
+        let rt = tc_get_node_ty(n.b);
+        if (lt != NO_ID && cg_needs_stack(lt)) || (rt != NO_ID && cg_needs_stack(rt)) {
+            g_cg_sinfo[sp as i64].needssp = true;
+        }
+        cg_cs_walk_node(sp, n.a, ty_ep);
+        cg_cs_walk_node(sp, n.b, ty_ep);
+        return;
+    }
+    if k == NK_WHILE || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR {
         cg_cs_walk_node(sp, n.a, ty_ep);
         cg_cs_walk_node(sp, n.b, ty_ep);
         return;
@@ -3037,6 +3064,9 @@ recursive fn cg_cs_walk_node(sp: u32, nid: u32, ty_ep: u32) {
         let fd = g_ast_fors[n.b as i64];
         let vdef = g_tc_nsym[nid as i64];
         if vdef != NO_ID && g_tc_vars[vdef as i64].type_id != NO_ID {
+            if (n.flags & NF_FLAG0) == 0 && cg_needs_stack(g_tc_vars[vdef as i64].type_id) {
+                g_cg_sinfo[sp as i64].needssp = true;
+            }
             let gb = g_cg_cs_tmp_args.len;
             cg_named_arrays_in(g_tc_vars[vdef as i64].type_id, ty_ep, true, g_cg_cs_tmp_args);
             var gi = gb;
@@ -3079,7 +3109,7 @@ fn cg_collect_specs() {
     var si: i64 = 0;
     while si < g_tc_specs.len {
         let sp = g_tc_specs[si];
-        if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
+        if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID && (g_ast_fns[sp.fn_id as i64].flags & FNF_SPEC) == 0 {
             g_cg_cs_sp_lidx.push(g_cg_livespecs.len as i32);
             g_cg_livespecs.push(si as u32);
             g_cg_sinfo[si].live = true;
@@ -3436,6 +3466,7 @@ recursive fn cg_kr_walk(nid: u32, caller: u32) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if (k == NK_VARDECL || k == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return; }
     if k == NK_VARDECL {
         let vd = g_ast_vardecls[n.b as i64];
         let dc = bce_vardecl_def_count(nid);
@@ -3799,6 +3830,7 @@ recursive fn cg_sr_walk(nid: u32) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if (k == NK_VARDECL || k == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return; }
     if k == NK_VARDECL {
         let vd = g_ast_vardecls[n.b as i64];
         let dc = bce_vardecl_def_count(nid);

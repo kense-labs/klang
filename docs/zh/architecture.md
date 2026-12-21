@@ -1,7 +1,7 @@
 <a id="k-architecture"></a>
 # K 语言架构设计
 
-Cordis 微内核是贯穿 K 语言整体架构的组织原则：编译器内核负责语言语法与资源生命周期契约，共享的组件微内核则允许不同项目按目标环境按需装配服务。当前编译器已经具备 C 后端、受检引用、地址稳定数据栈、隔离工作线程以及原生 / TinyCC / WASI 多条执行路径，语言服务器本身也已托管首个 Cordis 诊断服务。参见 [编译器实现笔记](implementation.md) 与 [Cordis 诊断设计](design/cordis_microkernel.md#native-diagnostics-in-the-language-server)。
+K 是一门 **100% 纯 K 自举**的系统编程语言（`src/k/`，全仓零 C++）：编译器内核负责语言语法、类型与资源生命周期契约，驱动原生 C11、实验性 Apple Silicon AArch64 Mach-O、WASI WebAssembly 与进程内 TinyCC JIT 多条执行路径；[Cordis](design/cordis_microkernel.md) 是位于 `extensions/cordis/` 的可选 **100% 纯 K** 微内核扩展（默认核心构建 `K_ENABLE_CORDIS=OFF` 与之完全解耦），按需允许宿主项目基于锁文件装配版本化原生提供者。参见 [编译器实现笔记](implementation.md) 与 [Cordis 诊断设计](design/cordis_microkernel.md#native-diagnostics-in-the-language-server)。
 
 <a id="domain-boundaries-in-the-code"></a>
 ## 代码中的领域边界
@@ -15,7 +15,7 @@ Cordis 微内核是贯穿 K 语言整体架构的组织原则：编译器内核�
 | **语言语义（Language semantics）** | 命名解析、类型与生命周期 checking、泛型特化 | 各语义遍直接操作单个程序的 `Ast` 与导出节点。 |
 | **构建与执行（Build & execution）** | C 代码发射、工具链调度、链接输入、产物缓存 | 驱动层负责选择原生构建、WASI 或 TinyCC 路径并产出目标产物。 |
 | **编辑器工作区（Editor workspace）** | 未保存缓冲叠加、分析失效、取消与诊断发布 | 通过 `SourceProvider` 叠加磁盘文本，离线解析包并索引当前检查结果。 |
-| **组件生命周期（Component lifecycle）** | 原生提供者的显式选择、预激活、原子替换与销毁 | `cordis::Service` 验证提供者 ABI，并在单次请求完成前固定其世代。 |
+| **组件生命周期（Component lifecycle）** | 可选原生提供者的显式选择、预激活、原子替换与销毁 | 纯 K Cordis 宿主（`extensions/cordis/src/k/cordis_host.k`）验证提供者 ABI，并在单次请求完成前固定其世代。 |
 
 CLI 与编辑器共用同一套程序加载器，编辑器按分析粒度始终采用离线解析模式，缺包直接在 `import` 位置报错。
 

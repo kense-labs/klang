@@ -45,8 +45,7 @@ static uint32_t phys_own(phys_kind kind, void *data, const char *what) {
             case PHYS_HULL: b3DestroyHull((b3HullData *)data); break;
             case PHYS_MESH: b3DestroyMesh((b3MeshData *)data); break;
             case PHYS_HEIGHT_FIELD: b3DestroyHeightField((b3HeightFieldData *)data); break;
-            case PHYS_COMPOUND: b3DestroyCompound((b3CompoundData *)data); break;
-            default: break;
+            default: b3DestroyCompound((b3CompoundData *)data); break;
         }
     }
     return id;

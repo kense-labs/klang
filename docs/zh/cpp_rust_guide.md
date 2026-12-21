@@ -1,11 +1,9 @@
 <a id="k-for-c-and-rust-programmers-translating-common-patterns"></a>
 # 面向 C++ 与 Rust 程序员的 K 语言指南：常见模式转换
 
-2026 年 10 月 22 日 · @Ben
+一旦你不再问“我该在哪里分配它？”，而是开始问“哪个作用域拥有它，它住在哪个数组里？”，大多数 C++ 和 Rust 代码就能直接转换到 K。本指南选取系统编程中每天都会遇到的常见模式，对照展示 C++/Rust 与 K 的对应写法及其背后的内存模型差异。
 
-一旦你不再问“我该在哪里分配它？”，而是开始问“哪个作用域拥有它，它住在哪个数组里？”，大多数 C++ 和 Rust 代码就能直接转换到 K。本指南选取你每天都在写的常见模式，展示它们在 K 中的对应写法，并解释其背后的差异原因。
-
-本文内容整理自官方[教程](tutorial.md)、[语言参考](reference.md)、[标准库](stdlib.md)和设计笔记。文中的示例使用这些文档所示的语法；如果某段代码无法编译，请查阅语言参考。大多数示例假设文件顶部已有 `import std;`（用于 `trim`、`split`、`sort`、`filter`、`remove_at` 等函数），而 `dictionary` 示例还需要 `import dictionary;`。
+文中的示例与 [零基础入门教程](tutorial.md)、[语言参考](reference.md)、[标准库](stdlib.md) 保持一致；大多数示例默认顶部已有 `import std;`（用于 `trim`、`split`、`sort`、`filter`、`remove_at` 等函数），`dictionary` 示例还需 `import dictionary;`。
 
 <a id="the-one-shift-memory-is-a-few-stacks"></a>
 ## 核心转变：内存只是几个栈
@@ -58,14 +56,17 @@ K 没有 `malloc`，没有 `free`，没有 GC，没有引用计数，也没有�
 <a id="i-need-a-buffer-of-runtime-size"></a>
 ### “我需要一个运行时大小的缓冲区”
 
-```
+```cpp
 // C++
 auto buf = std::make_unique<uint8_t[]>(n);
+```
+
+```rust
 // Rust
 let mut buf = vec![0u8; n];
 ```
 
-```
+```klang
 // K：局部变量。它位于数据栈上，在右花括号处释放。
 var buf: u8[>..] = [];
 buf.resize(n, 0);
@@ -78,7 +79,7 @@ buf.resize(n, 0);
 
 C++ 程序员常通过传出参数（out-parameter）来避免拷贝；Rust 返回 `Vec` 并依赖 move 语义。K 按值返回，结果**直接在调用方的目标位置原地构建**，无论中间经过多少层调用。既没有临时对象，也没有 move。
 
-```
+```klang
 fn squares(n: i64) -> i64[>..] {
     var out: i64[>..] = [];
     for i in n { out.push(i * i); }
@@ -99,7 +100,7 @@ book.push(Order { id: 1001, customer: "alice",
 
 固定大小的值（标量、字段全为定长的结构体、`T[k]`、引用、切片）在 `=` 赋值时会像 C 一样静默拷贝。任何大小在编译期未知的值**绝不会隐式拷贝**：`let b = a;` 会把 `b` 按引用绑定到 `a`。你需要写出 `copy(a)` 来获得一次 O(n) 拷贝，因此每一次昂贵的拷贝都在源码中清晰可见。
 
-```
+```klang
 var a: i64[>..] = [1, 2, 3];
 let alias = a;        // 同一个数组
 var mine = copy(a);   // 独立的拷贝
@@ -129,7 +130,7 @@ K 中没有单一的 `vector`。整个数组家族的区别仅仅在于大小如
 <a id="vector-and-vec"></a>
 ### `vector<string>` 与 `Vec<String>`
 
-```
+```klang
 var words: u8[][>..] = [];
 for i in 5 { words.push(str("word", i)); }
 ```
@@ -138,7 +139,7 @@ for i in 5 { words.push(str("word", i)); }
 
 如果你需要下标索引或排序，可以用内联容量把每个元素做成固定大小：
 
-```
+```klang
 var names: u8[..16][>..] = [];   // 每个名字最多 16 字节，可索引、可排序
 ```
 
@@ -149,7 +150,7 @@ var names: u8[..16][>..] = [];   // 每个名字最多 16 字节，可索引、�
 
 K 没有专门的字符串类型：字符串就是 `u8` 数组。`print`、`format` 和 `str` 可以接受任意数量、任意类型的参数。
 
-```
+```klang
 var s: u8[>..] = [];
 s.append("hello");
 s.push(',');
@@ -165,7 +166,7 @@ print("answer=", 42, " ratio=", 0.75);   // 无需格式化占位符串
 
 切片没有额外开销且带有边界检查，因此库函数返回的是视图而不是新字符串。`split` 返回一个指向输入文本的切片数组；不拷贝任何文本。
 
-```
+```klang
 let body = trim(line);
 let eq   = find(body, "=");
 let key  = trim(body[..eq]);
@@ -188,19 +189,21 @@ K 没有继承、没有 trait、也没有虚表。它唯一的运行时多态机
 <a id="the-classic-shape-hierarchy"></a>
 ### 经典的图形继承体系
 
-```
+```cpp
 // C++
 struct Shape { virtual double area() const = 0; virtual ~Shape() = default; };
 struct Circle : Shape { double r; double area() const override { return 3.14159*r*r; } };
 struct Rect   : Shape { double w, h; double area() const override { return w*h; } };
 std::vector<std::unique_ptr<Shape>> shapes;
+```
 
+```rust
 // Rust
 trait Shape { fn area(&self) -> f64; }
 let shapes: Vec<Box<dyn Shape>> = ...;
 ```
 
-```
+```klang
 // K
 enum Shape { Circle { r: f64 }, Rect { w: f64, h: f64 }, Dot }
 
@@ -233,7 +236,7 @@ for s in shapes { print(s, " area ", area(s)); }
 
 把公共数据放进一个结构体，把变化的部分放进一个 enum 字段：
 
-```
+```klang
 enum Kind { Player { lives: i32 }, Enemy { aggro: f32 }, Pickup { value: i32 } }
 struct Entity { x: f32, y: f32, hp: i32, kind: Kind }
 
@@ -260,7 +263,7 @@ fn tick(e: Entity&) {
 
 这就是取代“指向不同大小堆对象的指针数组”的方案。需要索引和原地替换时用定长模式；需要紧凑的树、记录和只需遍历的日志时用变长模式。
 
-```
+```klang
 var packed: Shape..[>..] = [];
 packed.push(Shape.Circle { r: 1.0 });
 packed.push(Shape.Rect { w: 2.0, h: 3.0 });
@@ -292,7 +295,7 @@ K 的静态多态机制类似于没有 concept 的 C++ 模板：泛型函数体�
 <a id="generic-functions"></a>
 ### 泛型函数
 
-```
+```klang
 fn twice(x) { x + x }                         // 未标注类型的参数即为泛型
 fn span<T>(a: T, b: T) -> T { if a > b { a - b } else { b - a } }   // <T> 要求 a 和 b 类型一致
 fn zero<T>() -> T { default<T>() }           // 无法推导时显式传入类型参数
@@ -308,7 +311,7 @@ let half = zero<f64>() + 0.5;
 
 编写一个 `hash` 重载。`dictionary` 会通过重载决议找到它。
 
-```
+```klang
 struct key { a: i64, b: i64 }
 fn hash(k: key) -> u64 { hash_combine(hash(k.a), hash(k.b)) }
 
@@ -322,7 +325,7 @@ var seen = dictionary<key, bool> {};    // 集合就是 dictionary<K, bool>
 
 编写一个 `format` 重载。之后 `print`、`str` 和 `format` 都会在任何地方按这种方式渲染你的类型，包括它位于数组或其他结构体内部时。
 
-```
+```klang
 struct Person { name: u8[..16], age: i32 }
 fn format(out: u8[>..]&, p: Person) { format(out, p.name, " (", p.age, ")"); }
 
@@ -336,7 +339,7 @@ print(people);    // [ada (36), grace (45)]
 
 大小比较运算符（`<`、`>`、`<=`、`>=`）只存在于数字上。排序接收一个表示“a 排在 b 前面”的代码块：
 
-```
+```klang
 sort(people) { a, b => a.age < b.age };
 let oldest = max_by(people) { it.age };   // 最大元素的索引
 ```
@@ -346,7 +349,7 @@ let oldest = max_by(people) { it.age };   // 最大元素的索引
 
 K 没有运算符重载。取而代之的是，`+ - * / %` 以及一元 `-` 会自动逐成员应用于叶子全为整数或全为浮点数的任意结构体或定长数组，且 `*` 与 `/` 支持标量广播（broadcast）。标准库里的 `vec3<T>` 就是这样工作的。
 
-```
+```klang
 struct V3 { x: f32, y: f32, z: f32 }
 var c = V3 { 1, 2, 3 } + V3 { 0.5, 0.5, 0.5 };
 c *= 2;
@@ -374,7 +377,7 @@ K 中的函数值是编译期实体。你可以把函数或代码块传给另一
 
 尾随代码块（trailing-block）语法取代了 lambda。`it` 是隐式参数，也可以用 `a, b =>` 给参数命名。代码块可以直接读取并修改外层局部变量。
 
-```
+```klang
 // Rust: let evens: Vec<_> = xs.iter().filter(|x| *x % 2 == 0).collect();
 let evens   = xs.filter() { it % 2 == 0 };
 let squares = xs.map()    { it * it };
@@ -391,7 +394,7 @@ each_pair(xs) { a, b => gaps.push(b - a); };   // 修改外层局部变量
 
 将函数作为类型参数接收并调用它：
 
-```
+```klang
 fn each_pair<T, F>(xs: T[:]) {
     for i in 0..xs.len - 1 { F(xs[i], xs[i + 1]); }
 }
@@ -399,7 +402,7 @@ fn each_pair<T, F>(xs: T[:]) {
 
 代码块内部的 `return` 会直接从**你书写该代码块的外层函数**返回，而不是从高阶函数返回。因此自定义迭代器拥有与内置 `for` 完全相同的控制流能力：
 
-```
+```klang
 fn each_step<F>(lo: i64, hi: i64, step: i64) {
     var i = lo;
     while i < hi { F(i); i += step; }
@@ -418,7 +421,7 @@ fn first_multiple_of_7(lo: i64, hi: i64) -> i64 {
 
 嵌套 `fn` 可以把外层函数的局部变量作为自由变量来读写。示例中的递归下降解析器就是这样写的：输入、游标和输出池都是 `parse` 的局部变量，而文法规则是一个个嵌套函数。
 
-```
+```klang
 var budget = 0;
 fn spend(e: Employee&) { budget += e.salary; }
 for &e in staff { if e.dept == "eng" { spend(e); } }
@@ -433,7 +436,7 @@ for &e in staff { if e.dept == "eng" { spend(e); } }
 
 这是变化最大的一种模式。当 C++ 保存一个 `vector<std::function<void()>>` 处理器列表或 `map<string, Command*>` 时，这组行为几乎总是在编译期就已经确定。把*要执行哪种*行为存成数据，然后用 enum 派发。
 
-```
+```klang
 // C++: std::vector<std::function<void(World&)>> on_tick;
 enum Action { Spawn { kind: i32 }, Heal { amount: i32 }, Log }
 
@@ -460,13 +463,13 @@ C++ 在这里使用 `unique_ptr<Node>` 子节点，安全 Rust 无奈只能退�
 <a id="binary-search-tree"></a>
 ### 二叉搜索树
 
-```
+```rust
 // Rust，常见的 arena 变通方案
 struct Node { key: i32, left: Option<u32>, right: Option<u32> }
 let mut pool: Vec<Node> = Vec::new();
 ```
 
-```
+```klang
 // K
 struct Node { key: i32, count: i32 = 1, left: Node&<u32>?, right: Node&<u32>? }
 
@@ -507,7 +510,7 @@ fn insert(pool: Node[>..]&, key: i32) {
 
 `self` 可以把一个非可选链接初始化为指向正在构造的值本身，因此循环链表可以拥有哨兵节点而完全不需要任何空链接。节点保存在 `slot_pool` 中（见[非嵌套生命周期](#non-nested-lifetimes-shared_ptr-and-rc-become-pools)），它通过 `alloc_index_with` 在槽位内原地构造哨兵：
 
-```
+```klang
 import slot_pool;
 
 struct Node { val: i64, prev: Node&<u32 in pool.items>, next: Node&<u32 in pool.items> }
@@ -534,7 +537,7 @@ fn remove(n: Node&) {
 
 递归需要显式启用：将递归环的入口标记为 `recursive fn`，并把环中每个函数的完整签名都写出来。累加器按引用传入（原因见“拥有多个动态数组的结构体”）：
 
-```
+```klang
 recursive fn in_order(n: Node&, out: i32[>..]&) {
     let l = n.left;
     if l { in_order(l, out); }
@@ -549,7 +552,7 @@ recursive fn in_order(n: Node&, out: i32[>..]&) {
 
 把变长模式 enum 与窄位宽相对链接结合起来。每个节点只占用它所属变体那么大的空间：
 
-```
+```klang
 enum Expr { Num { v: f64 }, Add { l: Expr..&<u16>, r: Expr..&<u16> } }
 
 fn eval(e: Expr.Num&) -> f64 { e.v }
@@ -568,7 +571,7 @@ let sum = pool.push(Expr.Add { l: a, r: b });   // 整棵树只占 23 字节
 
 变长元素的数组（如 `Shape..[>..]`、`u8[][>..]`）不能直接索引。在旁边维护第二个由链接构成的数组，索引那个数组即可：
 
-```
+```klang
 var marks: Mark..[>..] = [];
 var mark_at: (Mark..&<u32 in marks>)[>..] = [];
 mark_at.push(marks.push(Mark.Circle { r: 1.5 }));
@@ -582,7 +585,7 @@ match mark_at[i] { /* ... */ }
 
 有些数据确实不是按栈顺序消亡的：缓存条目、正在编辑的图节点、按任意顺序关闭的打开文档、游戏中的实体。C++ 会使用 `new`/`delete` 或 `shared_ptr`；Rust 会使用 `Rc<RefCell<T>>` 或 slab crate。K 的标准库为你提供了 **`slot_pool`**：一个只增数组 `items` 配上一个空闲链表（freelist）。它是一个 root struct（见[拥有多个动态数组的结构体](#structs-that-own-several-vectors-a-root-struct)），因此每个池都是局部变量或全局变量。
 
-```
+```klang
 import slot_pool;
 
 struct Item { id: i32, weight: f32 }
@@ -611,7 +614,7 @@ pool.free_ref(r);                              // 把引用归还到对应槽位
 
 当每个对象拥有各自的可增长缓冲区（例如文档的文本、节点的子节点列表）时，使用 `slice_pool`。它从自己的 `items` 数组中分配连续片段，并自动合并相邻的已释放块。
 
-```
+```klang
 // C++: std::unordered_map<DocId, std::unique_ptr<Document>> open;
 import slot_pool;
 import slice_pool;
@@ -648,7 +651,7 @@ fn close(slot: i64) {
 
 C++ 的 `class Compiler { vector<Node> nodes; vector<Symbol> syms; string out; }` 或 Rust 的 `struct World { entities: Vec<E>, events: Vec<Ev>, ... }` 在 K 中对应 **`root struct`**。它的每个字段都有独立的存储空间，因此三个字段可以各自独立增长：
 
-```
+```klang
 root struct Compiler {
     nodes: Node[>..] = [],
     syms: Symbol[>..] = [],
@@ -683,7 +686,7 @@ fn compile(source: const u8[:]) -> i64 {
 
 当多张表已经作为独立变量存在，或者工作代码还需要访问它并不拥有的数据时，可以把每张表都声明为一个**驱动函数的局部变量**，然后只给工作代码传递一个由引用构成的普通结构体。由引用和切片构成的结构体是固定大小的，传递成本极低。
 
-```
+```klang
 struct Ctx {
     source: const u8[:],
     nodes: Node[>..]&,
@@ -713,7 +716,7 @@ fn compile(source: const u8[:]) -> i64 {
 2. **用作用域限制临时变量，使其在调用前结束**：在一个 `{ }` 块里拼好一行内容、打印出来，然后再递归。
 3. **在递归期间共享同一个可增可减栈**，在返回前截断回退到标记位置：
 
-```
+```klang
 recursive fn walk(c: Ctx&, n: i64, depth: i64) -> i64 {
     let mark = c.scratch.len;
     c.scratch.push(depth);            // 本次递归激活的条目
@@ -747,7 +750,7 @@ K 没有 `Result` 类型，没有 `?` 运算符，也没有栈展开（unwinding
 <a id="trailing-bool"></a>
 ### 末尾 `bool`
 
-```
+```klang
 fn divide(a: i64, b: i64) -> i64, bool {
     if b == 0 { return 0, false; }
     return a / b, true;
@@ -761,7 +764,7 @@ guard ok else { return; }
 <a id="optional-references"></a>
 ### 可选引用
 
-```
+```klang
 let big = xs.find() { it > 100 };   // 指向 xs 的 T?，没找到则为 null
 if big { print(big); }               // 已收窄：块内 big 是 T&
 guard big else { return 0; }         // 或者：当前块后续代码中均已收窄
@@ -772,7 +775,7 @@ guard big else { return 0; }         // 或者：当前块后续代码中均已�
 
 `return E from f` 会把 `E` 作为当前最内层活跃调用 `f` 的结果直接返回，跳过中间的所有栈帧。中间的函数对此毫无感知：签名里不需要写 `Result`，调用处也不需要写 `?`。
 
-```
+```klang
 fn load(text: u8[:]) -> User[>..], u8[] {          // 返回 users 和错误消息
     var users: User[>..] = [];
     var lineno = 0;
@@ -801,7 +804,7 @@ fn parse_record(line: u8[:], lineno: i64) -> User {   // 普通 User，没有 Re
 
 当你不想在每个抛出点都点名目标函数时，`exception` 模块对同一套机制做了封装：
 
-```
+```klang
 import exception;
 
 fn load() { exception::throw(str("cannot load item ", 42)); }
@@ -845,7 +848,7 @@ using (let tmp = acquire()) { ... }   // 仅在语句块作用域内有效
 
 K 中没有共享可变内存，因此也没有 `Mutex`、`Arc`、原子操作或内存序。工作线程是一个 `thread_fn`；编译器会把它以及它调用的所有内容编译成一个独立程序，拥有各自的数据栈以及**它所用到的每一个全局变量的独立副本**。值通过队列跨线程传递，每种类型对应一个队列。
 
-```
+```klang
 // Rust: let results = Arc<Mutex<Vec<R>>>; 启动工作线程加锁并 push。
 struct Job    { n: i32 }
 struct Result { n: i32, digits: i32 }
@@ -884,7 +887,7 @@ fn main() {
 
 在 C++ 和 Rust 中，保存带指针链接的结构体需要序列化器（serde、protobuf 或手写代码），因为进程外的地址毫无意义。在 K 中，使用自相对链接（`T&<u32>`）和内联嵌套值的数据是位置无关的，因此保存它就是直接写出它的字节。
 
-```
+```klang
 struct Node { word: u8[..24], count: i32, left: Node&<u32>?, right: Node&<u32>? }
 var index: Node[>..] = [];
 // ... 构建树 ...

@@ -145,6 +145,7 @@ fn tc_alloc_var_stub(name: AstSpan, tid: u32, fileidx: i32, line: u32, col: u32,
     var fl: u32 = VF_ASSIGNED | VF_MAYBEASSIGNED;
     if is_var { fl = fl | VF_ISVAR; }
     if is_param { fl = fl | VF_ISPARAM; }
+    if !is_param && g_tc_in_spec > 0 { fl = fl | VF_GHOST; }
     let vid = g_tc_vars.len as u32;
     g_tc_vars.push(TcVar {
         name:            name,
@@ -209,6 +210,7 @@ fn tc_reset_local_var(prev: u32, name: AstSpan, tid: u32, fileidx: i32, line: u3
         var fl = g_tc_vars[prev as i64].flags | VF_ASSIGNED | VF_MAYBEASSIGNED;
         if is_var { fl = fl | VF_ISVAR; }
         if is_param { fl = fl | VF_ISPARAM; }
+        if !is_param && g_tc_in_spec > 0 { fl = fl | VF_GHOST; }
         g_tc_vars[prev as i64].name = name;
         g_tc_vars[prev as i64].type_id = tid;
         g_tc_vars[prev as i64].fileidx = fileidx;

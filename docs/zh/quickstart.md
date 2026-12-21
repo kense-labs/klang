@@ -32,16 +32,23 @@ k --version
 
 | 命令 | 用途 |
 |---|---|
-| `k hello.k` / `k run hello.k` | 通过 C/TinyCC 路径快速编译并直接运行程序 |
-| `k build -O3 --lto --cpu=native app.k` | 开启最高级别优化、链接时优化与本机指令集构建发布产物 |
+| `k new myapp` | 初始化带 `k.kcl` 项目清单的新工程 |
+| `k hello.k` / `k run hello.k` | 通过进程内 TinyCC JIT 即时运行程序 |
+| `k build -O3 --lto --cpu=native app.k` | 开启最高级别优化、LTO 与本机指令集构建原生发布产物 |
 | `k build --target wasm32-wasip1 app.k` | 编译为 WASI Preview 1 WebAssembly (`.wasm`) 模块 |
-| `k check app.k` | 执行完整类型、生命周期与 `checkfree` 静态校验（不生成可执行文件） |
-| `k fmt app.k` | 按官方规范格式化 `.k` 源码 |
-| `k pkg list` | 查看与解析当前项目依赖与锁定图 |
+| `k check app.k` | 执行完整类型、生命周期、`checkfree`/`abortfree`/`total`/`nowrap` 与契约静态校验（不生成可执行文件） |
+| `k claims app.k --json` | 审计逐函数安全声明、越界消除证明与可达 FFI 假设清单 |
+| `k verify app.k` | 运行内置零外部依赖纯 K 数学形式化证明引擎（默认 `--solver builtin`，可选 `--solver z3`） |
+| `k test` / `k task <name>` | 运行项目测试或 `k.kcl` 声明式任务配方 |
+| `k format --check .` | 按官方规范格式化或检查 `.k` 源码排版 |
+| `k add <repo>` / `k lock` / `k vendor` | 管理 Git 依赖、锁定校验和并离线打包 |
+| `k doctor` / `k update` | 诊断本机工具链健康状态或一键自升级 |
+
+如需开箱即用的桌面 IDE（内置 `.k`/`.kcl` 语法高亮、补全诊断与 `k lsp`/`k dap`），推荐下载 **[KStudio](https://github.com/kense-labs/kstudio/releases/latest)**，其他编辑器见 [编辑器与 LSP 指南](editors.md)。
 
 ---
 
-## 3. K 语言最核心的 5 项设计差异
+## 3. K 语言最核心的 6 项设计差异
 
 ### 3.1 数据栈（Data Stacks），而非垃圾回收或手写释放
 
@@ -78,10 +85,18 @@ K 把容器按照所有权与可变性清晰划分为多个轻量形态：
 - `async fn` / `await`：编译为显式状态机任务帧，并在词法任务作用域结束时确保全部子任务取消与排空（原生与 WASI 均可用）；支持 `async fn main()`、独立 `async [-> T] { ... }` 任务块以及无 `main` 直接执行的顶级语句与顶级 `await`；
 - **原生工作线程**：每个线程拥有彼此隔离的私有数据栈，仅允许通过**类型化通道**转移所有权值，语言层彻底消除跨线程数据竞争。
 
+### 3.6 零依赖原生数学形式化证明与无竞态 `par for`
+
+- **逐级安全限定符**：在 `checkfree` 之上原生提供 `abortfree`（无中止）、`total`（必终止）与 `nowrap`（无整数溢出），并支持文件级 `default abortfree;` / `default nowrap;` 与显式 `may_abort` 豁免；
+- **内置纯 K 定理证明器（`k verify`）**：零外部软件依赖即可静态证明 `requires`/`ensures`、`struct invariant`、循环 `invariant`/`decreases`（含早退 `return`/`break`/`continue`）、良基归纳 `recursive fn`、无负载 `enum` 状态机、`spec fn`/`forall`/`old`/`distinct` 与零运行时开销的 `ghost` 证明块；
+- **静态证明无竞态 `par for`**：编译器静态验证单射仿射写入与切片无别名，直接生成 OpenMP / Clang / GCC 并行向量化指令。详见 [原生数学形式化验证指南](formal_verification.md)。
+
 ---
 
 ## 下一步阅读
 
-- 浏览全部 [18 张中文 Kense OS 架构图解](diagrams.md)
-- 查看 [31 个精选实战示例](samples.md)
-- 阅读 [完整教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)
+- 阅读 [原生数学形式化验证指南（`k verify`）](formal_verification.md)（零依赖数学证明、契约与无竞态并行）
+- 查阅 [K 语言生产实战手册（Cookbook）](cookbook.md)（全部示例自动编译执行验证）
+- 浏览 [143 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
+- 查看 [35 个精选实战示例](samples.md)
+- 阅读 [零基础入门教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)

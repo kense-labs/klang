@@ -24,11 +24,11 @@ K 不使用追踪式垃圾回收（GC），也不依赖通用堆分配器。诸�
 
 单线程 `async fn` 会被编译为状态机任务帧（`runtime_tasks.h`），并严格受限于词法任务作用域：父作用域退出前会确定性取消并排空所有子任务。需要多核并行时，K 启动彼此完全隔离的原生工作线程（`runtime_threads.h`），每个线程持有独立数据栈，通过类型化消息队列转移值所有权，从根源上杜绝共享可变状态与数据竞争。详见 [异步函数与装饰器设计](design/async_and_decorators.md)。
 
-### 性能与峰值内存概览
+### 对比极致优化 Rust 性能与体积概览（`v0.6.0`）
 
-[![K 语言性能与峰值内存概览图解：16 项大型工作负载几何平均下相对惯用 C++、专家 C++ 与安全 Rust 的速度与内存优势。](../diagrams/svg/zh/benchmark-architecture.svg)](../diagrams/svg/zh/benchmark-architecture.svg)
+[![K v0.6.0 对比极致优化 Rust 的配对基准加速比、峰值内存、产物大小与冷编译耗时图解。](../diagrams/svg/zh/benchmark-architecture.svg)](../diagrams/svg/zh/benchmark-architecture.svg)
 
-在 16 项大型工作负载的几何平均对比中，紧凑内联表示与 `checkfree` 无分支循环使 K 在速度上达到惯用 C++ 的 **3.51x / 3.54x**、专家优化 C++ 的 **1.24x / 1.26x**、最佳安全 Rust 的 **1.13x / 1.19x**，同时峰值内存下降 **1.25x–1.95x**。详见 [性能与内存基准总结](bench/summary.md)。
+在 20 规模配对实测中，K `v0.6.0` 对比开启全量极致编译选项的 Rust（`rustc 1.98.1`，`opt-level=3`，`lto="fat"`，`codegen-units=1`，`panic="abort"`，`-C target-cpu=native`）综合提速 **`1.225×`**（同算法 **`1.111×`**，惯用写法 **`1.851×`**；`--first k` **20/20** 更快，`--first rust` **19/20** 更快且 **0/20** 统计显著更慢），可执行文件中位体积缩小 **7.2×**（`55.0 KB` vs `398.7 KB`），冷构建提速 **2.5×**（`503 ms` vs `1,251 ms`），且全部 **20/20** 组峰值内存更低（最高省 **2.61×**）。详见 [`verification/perf-v060/README.md`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) 与 [三平台实测报告](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md)。
 
 ---
 

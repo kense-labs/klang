@@ -1,7 +1,43 @@
 <a id="k-in-other-editors"></a>
-# 在其他编辑器中使用 K
+# 编辑器、KStudio IDE 与 LSP 集成
 
-编译器本身就是自己的语言服务器：`k lsp` 通过 stdin 和 stdout 使用 Language Server Protocol（语言服务器协议），因此任何带有 LSP 客户端的编辑器都可以使用它。VS Code 提供了一个[扩展](vscode.md)会自动为你启动该服务。对于 Neovim、Helix 和 Emacs，只需如下配置即可。
+K 编译器内置语言服务器（`k lsp`）与调试适配器（`k dap`），可在桌面 IDE 与主流终端编辑器中开箱使用。
+
+<a id="kstudio-ide"></a>
+## KStudio IDE（推荐）
+
+**[KStudio](https://github.com/kense-labs/kstudio)** 是基于 Rust 与 GPUI 打造的原生 GPU 加速桌面 IDE，专为 **K 语言（`.k`）** 与 **KCL（`.kcl`）** 开发深度定制（零遥测，MIT 开源协议）。
+
+### 下载与签名校验更新
+
+- **macOS Apple Silicon**：前往 **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)** 下载经 Apple Developer ID 签名与公证的离线安装器（`KStudio-Installer-<version>-darwin-arm64.dmg`）。
+- **安全自动升级**：安装后自动检测新版本，并在原地升级前完成 SHA-256 摘要与代码签名双重校验。
+
+### 开箱即用的 K 与 KCL 开发能力
+
+| 能力模块 | 开箱即用体验 |
+|---|---|
+| **K 语言服务器（`k lsp`）** | 自动发现 `PATH` 中的 `k`（也可通过 `klang.compilerPath` 指定）：实时诊断、类型与引用根悬停提示、跳转定义、查找引用、安全重命名、内嵌类型提示、语义高亮、泛型实例化 CodeLens 与保存自动 `k format` |
+| **KCL（`k.kcl`）智能感知** | 内置 `.kcl` 语法高亮、清单模式实时诊断、字段补全、悬停文档、格式化与 `tasks { ... }` 大纲视图 |
+| **一键构建与运行** | 内置命令面板快捷操作：**K: Check Program**、**K: Run with JIT**、**K: Build Executable** 及 `k test` |
+| **源码级调试（`k dap`）** | 无缝对接 `k dap` 与 `k build --debug`（读取 `<exe>.debug.json` 布局映射），支持 `.k` 源码断点、单步执行、调用栈与变量检视 |
+| **高效桌面工作台** | 预装 IntelliJ IDEA 快捷键方案、基于 `libghostty-vt` 的 GPU 终端、兼容 Open VSX 扩展生态与 13 种离线界面语言（含简体中文） |
+
+### 推荐上手流程
+
+```bash
+k doctor                         # 1. 自检编译器、标准库、TinyCC JIT、C 工具链与 lldb-dap
+k new myapp && cd myapp          # 2. 创建包含入口与测试的 K 项目
+k test                           # 3. 在集成终端中确认测试全部通过
+k build --debug main.k           # 4. 生成调试产物与 main.debug.json 供 k dap 断点调试
+```
+
+在 KStudio 中打开 `myapp/` 目录后，`.k` 与 `k.kcl` 的诊断、补全、运行与调试能力会自动激活。
+
+<a id="other-editors"></a>
+## VS Code、Neovim、Helix 与 Emacs
+
+VS Code 提供了官方[扩展](vscode.md)会自动为你启动 `k lsp`。对于 Neovim、Helix 和 Emacs，只需如下配置即可。
 
 以下所有配置片段都假定编译器位于 `PATH` 中并直接启动 `k lsp`；如果不在 `PATH` 中，请将 `k` 替换为可执行文件的完整路径。语言服务器查找标准库的方式与 `k check` 相同（`K_STDLIB`，或可执行文件附近的 `stdlib/` 目录）。对于不在源码检出目录中的编译器，请在命令中加上 `--stdlib` 及对应目录：`k lsp --stdlib /path/to/klang/stdlib`。
 
@@ -101,7 +137,7 @@ cp /absolute/path/to/klang/tree-sitter/queries/tags.scm \
 
 使用 Eglot（自 Emacs 29 起内置），在 `init.el` 中配置：
 
-```elisp
+```commonlisp
 (define-derived-mode klang-mode prog-mode "K"
   (setq-local comment-start "// "))
 (add-to-list 'auto-mode-alist '("\\.k\\'" . klang-mode))
@@ -134,7 +170,7 @@ vim.api.nvim_create_autocmd('BufWritePre', {
 
 在 Emacs 中，可通过 `eglot-format-buffer` 进行格式化；若要在保存时自动格式化，可添加：
 
-```elisp
+```commonlisp
 (add-hook 'klang-mode-hook
           (lambda () (add-hook 'before-save-hook #'eglot-format-buffer nil t)))
 ```

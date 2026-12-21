@@ -1,0 +1,6 @@
+cors_fluent: ok
+multipart_fluent: ok
+cache_fluent: ok
+resilience_fluent: ok
+errors_fluent: ok
+stdlib_ga_m7_fluent: all ok

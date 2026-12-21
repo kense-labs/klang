@@ -14,13 +14,20 @@
 - [quat](#quat)
 - [math](#math)
 - [os](#os)
+- [term](#term)
+- [time](#time)
 - [net](#net)
+- [spsc](#spsc)
+- [mpmc](#mpmc)
 - [channel](#channel)
 - [tasks](#tasks)
 - [tensor](#tensor)
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
+- [hex](#hex)
+- [crypto](#crypto)
+- [tls](#tls)
 - [csv](#csv)
 - [json](#json)
 - [regex](#regex)
@@ -31,7 +38,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下包含二十四个模块：`std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math`、`os`、`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception`。按模块名导入各个模块，例如 `import std;`。编译器会在其源码树中定位标准库；可使用 `--stdlib <dir>` 或 `K_STDLIB` 选择其他位置。除以下通过 `extern fn`（规范 §7.10）调用的部分外，其余全部用 K 编写：
+标准库在 `stdlib/` 下内置 **153 个零外部依赖的纯 K 模块**（含 **20 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -57,6 +64,21 @@
 * 按*值*接收元素的函数（`push_n`、`insert_at`、`fill`、`heap_push`）不能接收包含自相对引用的值，因为这些值无法复制（规范 §3.9）。请原地构造它们。
 * 移动元素的函数（`swap_at`、`reverse`、`shuffle`、`sort`、`stable_sort`、`fill`、`copy_from`、`insert_at`、`remove_at`、`swap_remove`、`retain`、`dedup` 以及各堆函数）会移动元素自身（包括引用）：`reverse(refs)` 会重排引用数组，而它们所指的对象保持不变；指向不可复制值的引用数组（规范 §3.9）同样可以排序。这些函数按泛型代码的常规方式使用 `.=` 存储整个元素（规范 §3.8）。相对引用数组（自相对引用或 `in pool`）也以相同方式重排。`T` 局部变量或参数保存的是普通引用，每次将该引用存回元素时都会重新编码。对于自相对链接，这要求该链接指向所属元素的根对象内部（规范 §3.9），而在其自身数组内移动的链接满足这一条件。`swap(a, b)` 交换 `a` 和 `b` 所指的值。`remove_at`、`swap_remove` 和 `heap_pop` 返回被移除值的副本；若元素是引用，则返回其所指对象的副本。按值传递引用元素（`insert_at`、`heap_push`）时写作 `&x`，此时 `T` 为引用类型。`stable_sort` 可以对 `in pool` 链接数组排序，但其临时数组无法保存自相对链接的副本（规范 §3.9）。
 * `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
+
+<a id="module-map"></a>
+## 标准库领域速查表（143 个零外部依赖纯 K 模块）
+
+| 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
+|---|---|---|
+| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `errors`](#ext-core) |
+| **并发、容错与 SQL** | [`tasks`](#tasks)、[`channel`](#channel)、[`spsc`](#spsc)、[`mpmc`](#mpmc) | [`sync` / `sync.lease` / `context` / `trace` / `cache` / `resilience` / `rate` / `sql`](#ext-concurrency) |
+| **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.client` / `http.server` / `http.router` / `http.pool` / `http.h2` / `http.cors` / `http.cache` / `http.signature` / `net.grpc` / `net.ws` / `net.dns` / `net.ip` / `url` / `uuid` / `time.tz`](#ext-http-net) |
+| **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.sha256` / `sha3` / `blake3` / `aes256` / `xchacha20` / `ed25519` / `x25519` / `rsa` / `x509` / `crl` / `pkcs8` / `argon2` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
+| **数据格式、压缩与归档** | [`json`](#json)、[`csv`](#csv)、[`binary`](#binary)、[`regex`](#regex) | [`json.stream` / `json.patch` / `toml` / `yaml` / `xml` / `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` / `compress.gzip` / `lz4` / `archive.tar` / `zip`](#ext-encodings) |
+| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph）/ `heap` / `math.bigint` / `decimal` / `stats` / `semver` / `text.*`](#ext-ds-math-text) |
+| **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
+
+> 端到端组合示例见[生产实战手册（Cookbook）](cookbook.md)，缓冲区、UFCS 链式构建与错误处理惯用法见[惯用 K 最佳实践（Effective K）](effective_k.md)。
 
 <a id="std"></a>
 ## std
@@ -97,6 +119,20 @@ fn swap<T>(a: T&, b: T&)            // swap(x, y)
 `rem` 是截断除法的余数：`rem(-7, 3) == -1`，与 `-7 / 3 == -2` 配对。`div_euclid` 是与欧几里得取模 `%` 配对的商：`div_euclid(-7, 3) == -3` 且 `-7 % 3 == 2`。它对正除数向下取整，对负除数向上取整（`div_euclid(-7, -3) == 3`）。因此，坐标对应的图块和偏移量分别为 `div_euclid(x, width)` 和 `x % width`。
 
 这两个函数都返回操作数的整数类型，并在除数为零时中止。`rem(MIN, -1)` 为零，包括 `i64` 在内；`div_euclid` 遵循 `/` 的溢出规则（`i64.min, -1` 总是中止；更窄的有符号位宽在调试构建下中止、在发布构建下回绕）。无符号类型的 `rem` 和 `div_euclid` 等价于普通的 `%` 和 `/`。这两个函数均不接收浮点数；浮点数的 `%` 本身就是截断余数（`fmod`）。当商可表示时，恒等式 `b * (a / b) + rem(a, b) == a` 和 `b * div_euclid(a, b) + a % b == a` 在数学上成立，但计算其中间乘积时可能会发生溢出。
+
+<a id="wide-integer-and-constant-time-cryptographic-primitives"></a>
+### 宽整数与恒定时间密码学原语
+
+```klang
+fn mul_wide_u64(a: u64, b: u64) -> u64, u64                      // (lo, hi) 完整 64×64→128 位乘积
+fn add_carry_u64(a: u64, b: u64, carry_in: u64) -> u64, u64      // (sum, carry_out)
+fn sub_borrow_u64(a: u64, b: u64, borrow_in: u64) -> u64, u64    // (diff, borrow_out)
+fn ct_eq(a: const u8[:], b: const u8[:]) -> bool                 // 恒定时间字节比较
+fn ct_select_u64(cond: u64, a: u64, b: u64) -> u64               // 恒定时间选择（cond != 0 ? a : b）
+fn secure_zero(buf: u8[:])                                       // 防死存储消除的密钥缓冲区清零
+```
+
+`mul_wide_u64`、`add_carry_u64` 与 `sub_borrow_u64` 直接内联到编译器 128 位硬件指令（ARM64 下为 `mul`/`umulh`，x86-64 下为 `mul`/`adc`/`sbb`，TinyCC JIT 下提供可移植 32 位回退）。`ct_eq` 与 `ct_select_u64` 消除与密钥相关的条件分支，`secure_zero` 通过 `volatile` 写与编译器屏障防止死存储消除。
 
 <a id="hashing"></a>
 ### 哈希
@@ -697,8 +733,13 @@ fn file_exists(path: const u8[:]) -> bool                  // 为文件，而非
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // 原子地替换 `to`
 fn make_dir(path: const u8[:]) -> bool                     // 若之后存在目录则返回 true
+fn make_dir_all(path: const u8[:]) -> bool                 // 递归建目录（mkdir -p）
 fn is_dir(path: const u8[:]) -> bool
 fn delete_dir(path: const u8[:]) -> bool                   // 删除空目录
+fn remove_dir_all(path: const u8[:]) -> bool               // 迭代递归删除；绝不跟随符号链接
+fn create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool  // 在系统临时目录下独占创建随机目录
+fn copy_file(src: const u8[:], dst: const u8[:]) -> bool   // 流式复制并保留 POSIX 权限
+fn sync_file(path: const u8[:]) -> bool                    // 刷盘（fsync / F_FULLFSYNC / FlushFileBuffers）
 fn list_dir(path: const u8[:], out: u8[>..]&) -> bool      // 追加每个名称及 '\n'，已排序
 fn read_line(out: u8[>..]&) -> bool                  // 从 stdin 读取，剥离换行符；末尾返回 false
 fn read_stdin(out: u8[>..]&)                         // 读取直到输入结束的所有内容
@@ -730,7 +771,17 @@ fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> o
 fn file_write_task_discard(t: own FileWriteTask)
 fn random_seed() -> u64                              // 熵源，用于 rng
 fn random_bytes(out: u8[:]) -> bool                  // 密码学安全；false 表示操作系统未提供
+fn install_cancel_handlers()                         // SIGINT/SIGTERM 触发取消；SIGHUP 触发热重载（POSIX）
+fn is_cancelled() -> bool
+fn request_cancel()
+fn reset_cancel()
+fn reload_requested() -> bool                        // 收到 SIGHUP 后为 true
+fn clear_reload()
+fn last_signal() -> i32                              // 最近收到的信号编号（如 1=SIGHUP、15=SIGTERM）
+async fn wait_cancel_async() -> bool                 // 零轮询异步等待取消事件
 ```
+
+所有核心文件系统、目录与信号/取消接口在保留兼容根导出的同时，均提供 `os::` 命名空间别名（如 `os::read_file`、`os::make_dir_all`、`os::remove_dir_all`、`os::create_temp_dir`、`os::copy_file`、`os::sync_file`、`os::reload_requested`、`os::wait_cancel_async`）以避免命名遮蔽冲突。`os::wait_cancel_async()` 可直接与 `tasks::select2(net::accept_async(fd, -1), os::wait_cancel_async())` 组合，实现零轮询空闲休眠与毫秒级优雅停机。
 
 <a id="scoped-file-readers"></a>
 ### 作用域文件读取器
@@ -816,7 +867,65 @@ if !read_file(str(resource_dir(), "data/map.wad"), wad) {
 
 若无法确定该目录，返回字符串的形态会触发中止；接受构建器的重载则会返回 `false` 且不追加任何内容。原生发现机制支持 Windows、Linux 和 macOS。该目录用于存放随附资产，不保证可写。用户提供的路径、输出和存档可继续使用普通文件操作及其选定位置。
 
-`exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。TCP 与 Unix 域套接字原语请导入 [`net`](#net)。
+`exit(code)` 和 `abort(msg)` 是内置函数，以便检查器知道它们不会返回（diverge）。UTC 日历时间与 RFC 3339 / ASN.1 格式化请导入 [`time`](#time)；TCP、UDP 与 Unix 域套接字原语请导入 [`net`](#net)。
+
+<a id="term"></a>
+## term
+
+极薄的跨平台终端 TTY 控制原语模块（`namespace term;`），底层基于 `src/runtime/runtime_os.h` 的 POSIX `termios`/`poll`/`SIGWINCH`、Windows Console API 与 WASI 桩实现；VT/CSI/UTF-8 与 Win32 键盘鼠标解码状态机保留在纯 K 侧：
+
+```klang
+struct term::WinInputRecord {
+    event_type: i32,
+    a: i32, b: i32, c: i32, d: i32,
+    e: u32, f: u32,
+    win_left: i32, win_top: i32,
+}
+
+fn term::uses_vt_input() -> bool                         // POSIX 返回 true；Windows 与 WASI 返回 false
+fn term::is_tty_io() -> bool                             // stdin 与 stdout 均为交互终端时返回 true
+fn term::size() -> i32, i32, bool                        // 可见视口字符行列 (width, height, ok)
+fn term::pixels() -> i32, i32, bool                      // 视口像素尺寸 (width, height, ok)
+fn term::enable_raw() -> bool                            // 支持嵌套引用计数的原始模式进入
+fn term::disable_raw() -> bool                           // 支持嵌套引用计数的原始模式退出（未进入时返回 true）
+fn term::set_alt_screen(active: bool)                    // 标记备用屏状态供 POSIX 紧急恢复退出
+fn term::raw_generation() -> i64                         // 最外层进入/退出原始模式时递增的代数
+fn term::raw_size() -> i32, i32                          // 进入最外层原始模式时快照的视口尺寸，否则 (-1, -1)
+fn term::write(bytes: const u8[:]) -> bool               // 可靠完整输出（Win32 控制台按 UTF-8 标量边界切分写）
+fn term::write_cursor(bytes: const u8[:], x: i32, y: i32) -> bool  // 写入并在 Windows 同步光标位置
+fn term::cursor_position() -> i32, i32, bool             // Windows 相对可见窗口光标位置；POSIX/WASI 返回 false
+fn term::read_raw(out: u8[:], timeout_ms: i32) -> i32    // POSIX stdin+SIGWINCH poll：>0 字节、0 超时/resize、-1 EOF/错误
+fn term::read_win_record(rec: term::WinInputRecord&, timeout_ms: i32) -> i32  // Win32 单条原始 INPUT_RECORD：1/0/-1
+```
+
+* **嵌套原始模式与异常安全恢复**：最外层 `enable_raw` 在 POSIX 上配置 `termios` 原始模式、建立 `FD_CLOEXEC | O_NONBLOCK` 的 `SIGWINCH` 自管道，并注册 `atexit` 及 `SIGTERM`/`SIGHUP`/`SIGQUIT` 异步信号安全恢复处理器（不触碰 K 运行时用于栈守卫页的 `SIGSEGV`/`SIGBUS`）；若开启了 `set_alt_screen(true)`，紧急恢复还会自动发出 `\x1b[?1049l`。Windows 上保存并还原控制台输入/输出模式及 `CP_UTF8` 代码页。
+* **跨平台边界**：`read_raw` 在 Windows 与 WASI 上返回 `-1`；`read_win_record` 与 `cursor_position` 在 POSIX 与 WASI 上返回 `-1` / `(0, 0, false)`（POSIX 由纯 K 执行 VT DSR 查询）。WASI 上 `is_tty_io`/`size`/`pixels`/`enable_raw` 返回 `false`，`write` 直接写入 `STDOUT_FILENO`。
+
+<a id="time"></a>
+## time
+
+纯 K 实现的 UTC 日历时间转换、本地民用时间与时间戳格式化模块（`namespace time;`），UTC 运算无外部时区数据库依赖，完整支持 64 位年份范围（1970–2100+）：
+
+```klang
+struct time::UtcDateTime {
+    year: i32, month: u8, day: u8,
+    hour: u8, minute: u8, second: u8,
+    weekday: u8, nano: i32,             // weekday: 0 = 周日 .. 6 = 周六
+}
+
+fn time::now_unix() -> i64
+fn time::utc_datetime() -> time::UtcDateTime                    // 当前 UTC 日历时间（含纳秒）
+fn time::local_datetime() -> time::UtcDateTime, bool            // 当前本地日历时间（POSIX localtime_r / Win localtime_s；WASI 返回 false）
+fn time::local_date() -> i32, i32, i32, bool                    // 当前本地日期 (year, month, day, ok)；WASI 明确返回 ok = false
+fn time::is_leap_year(year: i32) -> bool
+fn time::days_in_month(year: i32, month: u8) -> u8
+fn time::unix_to_utc(sec: i64) -> time::UtcDateTime
+fn time::utc_to_unix(dt: time::UtcDateTime) -> i64
+fn time::format_rfc3339(sec: i64, out: u8[>..]&) -> bool       // YYYY-MM-DDTHH:MM:SSZ
+fn time::parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool  // 支持 Z、±HH:MM 与小数秒
+fn time::format_asn1_utc(sec: i64, out: u8[>..]&) -> bool      // YYMMDDHHMMSSZ（1950..2049）
+fn time::format_asn1_gen(sec: i64, out: u8[>..]&) -> bool      // YYYYMMDDHHMMSSZ
+```
 
 <a id="net"></a>
 ## net
@@ -827,15 +936,22 @@ if !read_file(str(resource_dir(), "data/map.wad"), wad) {
 fn net::connect_unix(path: const u8[:]) -> i64
 fn net::connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64
 fn net::listen_tcp(host: const u8[:], port: i32) -> i64
+fn net::bind_udp(host: const u8[:], port: i32) -> i64
 fn net::local_port(handle: i64) -> i32
+fn net::local_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
+fn net::peer_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
 fn net::accept(listener: i64, timeout_ms: i32) -> i64
 fn net::read(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::read_some(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::write(handle: i64, data: const u8[:]) -> i64
 fn net::write_some(handle: i64, data: const u8[:]) -> i64
 fn net::write_all(handle: i64, data: const u8[:]) -> bool
+fn net::recvfrom(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+fn net::sendto(fd: i64, data: const u8[:], host: const u8[:], port: i32) -> i64
 fn net::poll_read(handle: i64, timeout_ms: i32) -> i32
 fn net::set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool
+fn net::set_nodelay(fd: i64, on: bool) -> bool
+fn net::set_reuseport(fd: i64, on: bool) -> bool
 fn net::shutdown_write(handle: i64) -> bool
 fn net::close(handle: i64)
 fn net::outbound_ip(out: u8[>..]&) -> bool
@@ -846,6 +962,9 @@ async fn net::wait_readable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::wait_writable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64
 async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
+async fn net::write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool
+async fn net::recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64
 ```
 
 套接字和监听器用不透明的正整数句柄表示（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`。`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`。`net::write_async` 返回已写字节数，超时可返回部分进度，在写入任何字节前超时则返回 `-2`。由运行时管理的 POSIX 流式套接字和 Winsock TCP 套接字采用非阻塞 I/O。异步读写先尝试操作，在操作需要等待时挂起，同步读写按套接字的超时设置等待。
@@ -881,12 +1000,16 @@ fn channel::is_closed<T>(ch: channel::Channel<T>) -> bool
 fn channel::len<T>(ch: channel::Channel<T>) -> i64
 fn channel::capacity<T>(ch: channel::Channel<T>) -> i64
 fn channel::try_send<T>(ch: channel::Channel<T>, value: T) -> i32
+fn channel::send_blocking<T>(ch: channel::Channel<T>, value: T) -> bool
+fn channel::recv_blocking<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::send_async<T>(ch: channel::Channel<T>, value: T) -> task<bool>
 fn channel::try_recv<T>(ch: channel::Channel<T>) -> T, i32
 async fn channel::recv_async<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::try_recv_any<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 async fn channel::recv_any_async<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 ```
+
+独立 OS 线程传递定长值时可用 `send_blocking` 和 `recv_blocking`。最多尝试八次，遇到满或空会短暂自旋，仍未就绪时进入任务等待。发送失败返回 false。接收失败或关闭且排空后返回默认值和 false。所有调用结束后才能释放通道。需要取消的协作任务请使用异步接口。
 
 `ByteChannel` 传输原始字节分块并支持可选的单块上限（`max_chunk_bytes <= 0` 表示不限制）。`Channel<T>` 借助 K 内置的 `to_bytes`/`from_bytes` 序列化帧格式传输任意可序列化类型——包括基础标量、定长结构体、变长数组（`u8[]`）、可变大小结构体以及带负载枚举。定长类型 `T` 可直接使用 `try_recv` / `recv_async`；包括变长类型在内的任意类型均可使用返回 `channel::Recv<T>..` 的 `try_recv_any` / `recv_any_async`。
 
@@ -1136,8 +1259,10 @@ assert(version_ok && version == 3);
 RFC 4648 §4 所定义的 Base64：标准字母表（`A`-`Z`、`a`-`z`、`0`-`9`、`+`、`/`）和 `=` 填充。`import base64;` 将其置于 `base64` 命名空间中。
 
 ```klang
-fn encode(out: u8[>..]&, src: const u8[:])            // 每 3 字节追加 4 个字符，带填充
-fn decode(out: u8[>..]&, src: const u8[:]) -> bool    // 追加解码后的字节；若 src 无效则返回 false
+fn encode(out: u8[>..]&, src: const u8[:])                           // RFC 4648 §4 标准 Base64（带填充）
+fn decode(out: u8[>..]&, src: const u8[:]) -> bool                   // 标准 Base64 解码；无效返回 false
+fn encode_url(out: u8[>..]&, src: const u8[:], padded: bool = false) // RFC 4648 §5 URL 安全（'-'/'_'）
+fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool               // URL 安全 Base64 解码（支持有/无填充）
 ```
 
 `decode` 仅接受完整的四字符分组，最后一组可以以 `=` 或 `==` 结尾。它会拒绝换行符、空白字符、未填充的文本以及其他字母表（URL 安全字母表中的 `-` 和 `_` 均无效）。它不要求填充前剩余的比特位必须为零，因此 `Zh==` 的解码结果与 `Zg==` 相同；大多数解码器均允许如此。遇到无效输入时，它返回 `false` 并使 `out` 保持原样。
@@ -1149,7 +1274,85 @@ var bytes: u8[>..] = [];
 if !base64::decode(bytes, text) { abort("not base64"); }
 ```
 
-该编解码器通过计算而非查表来映射字母表，因此 C 编译器能够向量化两个循环。两者也都是 `simd fn`（规范 §7.12）：当 clang 为 x86-64 编译时，在支持的 CPU 上它们会以 AVX2 或 AVX-512 代码运行，速度比基线 SSE2 快数倍。
+该编解码器通过计算而非查表来映射字母表，因此 C 编译器能够向量化两个循环。四个函数均为 `simd fn`（规范 §7.12）：当 clang 为 x86-64 编译时，在支持的 CPU 上会以 AVX2 或 AVX-512 运行，速度比基线 SSE2 快数倍。`encode_url` 与 `decode_url` 实现 RFC 4648 §5，默认无填充，适用于 JWT 与 JWK。
+
+<a id="hex"></a>
+## hex
+
+SIMD 友好的十六进制编解码（`namespace hex;`）：
+
+```klang
+simd fn hex::encode(out: u8[>..]&, src: const u8[:])         // 小写十六进制
+simd fn hex::decode(out: u8[>..]&, src: const u8[:]) -> bool // 忽略大小写；失败时保持 `out` 不变
+```
+
+<a id="crypto"></a>
+## crypto
+
+零外部依赖的纯 K 密码学原语（`namespace crypto;`），由 `mul_wide_u64`、`add_carry_u64`、`sub_borrow_u64`、`ct_eq`、`ct_select_u64` 与 `secure_zero` 硬件加速：
+
+```klang
+// SHA-256 (FIPS 180-4)
+fn crypto::sha256_init() -> crypto::Sha256
+fn crypto::sha256_update(st: crypto::Sha256&, data: const u8[:])
+fn crypto::sha256_final(st: crypto::Sha256&) -> u8[32]
+fn crypto::sha256(data: const u8[:]) -> u8[32]
+fn crypto::sha256_hex(data: const u8[:], out: u8[>..]&)
+
+// HMAC-SHA256 (RFC 2104) 与 HKDF-SHA256 (RFC 5869 / RFC 8446 §7.1)
+fn crypto::hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32]
+fn crypto::hkdf_extract(salt: const u8[:], ikm: const u8[:]) -> u8[32]
+fn crypto::hkdf_expand(prk: const u8[:], info: const u8[:], length: i64, out: u8[>..]&) -> bool
+fn crypto::hkdf_expand_label(secret: const u8[:], label: const u8[:], context: const u8[:], length: i64) -> u8[32]
+
+// AEAD：ChaCha20-Poly1305 (RFC 8439) 与 AES-128-GCM (NIST SP 800-38D)
+fn crypto::chacha20_poly1305_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+
+// X25519 (RFC 7748) 与 ECDSA P-256 (FIPS 186-4 / RFC 6979)
+fn crypto::x25519(scalar: const u8[:], peer: const u8[:], out: u8[:]) -> bool
+fn crypto::x25519_public(scalar: const u8[:], out: u8[:]) -> bool
+fn crypto::p256_keygen_sec1(out121: u8[:]) -> bool
+fn crypto::p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool
+fn crypto::p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool
+fn crypto::p256_verify_der(pub65: const u8[:], message: const u8[:], sig_der: const u8[:]) -> bool
+fn crypto::p256_verify_raw(pub65: const u8[:], message: const u8[:], sig64: const u8[:]) -> bool
+```
+
+<a id="tls"></a>
+## tls
+
+零 OpenSSL 依赖的纯 K RFC 8446 TLS 1.3 与 X.509v3 P-256 模块（`namespace tls;`），支持 `TLS_CHACHA20_POLY1305_SHA256`（`0x1303`）与 `TLS_AES_128_GCM_SHA256`（`0x1301`）双套件、X25519 密钥交换、ECDSA P-256 签名以及可选双向认证（mTLS）：
+
+```klang
+const tls::CIPHER_AES_128_GCM_SHA256: u16 = 0x1301
+const tls::CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303
+
+fn tls::x509_create_cert_p256(subject_cn: const u8[:], subject_org: const u8[:],
+                              issuer_cn: const u8[:], issuer_org: const u8[:],
+                              subject_pub65: const u8[:], signer_sec1: const u8[:],
+                              is_ca: bool, not_before_unix: i64, not_after_unix: i64,
+                              der_out: u8[>..]&) -> bool
+fn tls::x509_parse_p256(...) -> bool
+fn tls::x509_verify_signed_by_ca(...) -> bool
+
+async fn tls::server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
+                                     ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cn: u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
+                                     prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool
+fn tls::client_handshake(...) -> bool
+
+async fn tls::send_async(fd: i64, ch: tls::Channel&, data: const u8[:], timeout_ms: i32 = 10000) -> bool
+async fn tls::receive_async(fd: i64, ch: tls::Channel&, out: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::shutdown_async(fd: i64, ch: tls::Channel&, timeout_ms: i32 = 2000)
+fn tls::send(fd: i64, ch: tls::Channel&, data: const u8[:]) -> bool
+fn tls::receive(fd: i64, ch: tls::Channel&, out: u8[>..]&) -> bool
+fn tls::shutdown(fd: i64, ch: tls::Channel&) -> bool
+```
 
 <a id="csv"></a>
 ## csv
@@ -2369,3 +2572,101 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 * 双向剪贴板操作，即粘贴系统剪贴板中的文本，并将输入框复制的内容写入系统剪贴板。
 
 `render` 和 `input_from_gfx` 均以屏幕像素为单位工作，因此在高像素密度显示器上，ui 占用的像素数量与其他显示器相同，看起来会偏小，直到程序设置了缩放比例为止。
+
+---
+
+<a id="enterprise-pure-k-modules"></a>
+## 企业级纯 K 标准库扩展全览（全部 143 个模块）
+
+除上文详述的核心 31 个基础与多媒体模块外，`stdlib/` 还内置了以下 **112 个 100% 纯 K 零依赖企业级模块**（按领域分类，完整实战用法见 [生产实战手册（Cookbook）](cookbook.md)）：
+
+<a id="ext-core"></a>
+### 1. 基础 I/O、函数式、系统与测试
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `functional` | `functional` | 零堆分配单态化切片组合子：`all`/`any`/`none`/`count`/`find_index`/`find_last_index`/`fold`/`each_indexed`/`zip_each`/`chunk_each`/`filter_into`/`map_into`/`partition_into` |
+| `io` | `io` | `BytesReader`、`LimitReader`、`BufWriter`、防 DoS `LineScanner`、`RingPipe`、`TeeReader`、`copy_file_chunked` |
+| `fmt` | `fmt` | 占位符模板格式化 `format`、`parse_i64_base`/`parse_u64_base`、精确 19 位 IEEE-754 `parse_f64`、`format_bytes_human` |
+| `fs` | `fs` | 符号链接安全递归遍历 `walk_dir`、`glob_walk`、`dir_size_bytes`、`copy_tree`、`find_up`、CSPRNG `temp_file` |
+| `path` | `path` | 跨平台词法 `clean`/`join`/`dir`/`base`/`stem`/`ext`/`relative`、防目录穿越 `safe_join`、`match_glob` |
+| `sys` | `sys` | 只读宿主探测：`uname_release`、`cpu_count`/`cpu_brand`、`mem_total_bytes`/`mem_available_bytes`、`disk_stats`、`host_uuid`、`apple_gpu_wired_limit_mb` |
+| `rand` | `rand` | `Xoshiro256**` + `SplitMix64` + OS CSPRNG 种子、无偏 `range_i64`、正态/指数/伯努利分布、`shuffle_i64`、`weighted_index`、`sample_k` |
+| `testing` | `testing` | 结构化测试套件 `Suite`（`expect`/`expect_eq_*`/`format_summary`）与微基准分位数统计 `BenchResult`（P50/P95/P99/吞吐） |
+| `cli` | `cli` | POSIX/GNU 命令行解析（`Spec`/`Args`/`Parsed`、`--flag=val`、短选项簇、自动 `format_help`） |
+| `log` | `log` | 结构化日志（logfmt 与 NDJSON、RFC 3339 UTC 时间戳、级别过滤、线程安全 stderr 输出） |
+| `metrics` | `metrics` | 线程安全 `Counter`、`Gauge`、`Histogram` 与 Prometheus 文本导出 |
+| `errors` | `errors` | 结构化错误链 `Error`（UFCS `set`/`wrap`/`has_code`/`http_code`/`grpc_code`/`retryable`/`write_chain`） |
+
+<a id="ext-concurrency"></a>
+### 2. 并发、上下文、容错、缓存、SQL 与分布式协调
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `sync` | `sync` | 原子类型 `AtomicI64`/`AtomicBool`、`Mutex`、OS `Condvar`、零延迟 `Once`/`WaitGroup`/`Semaphore`/写者公平 `RwLock`、可唤醒 `CancelToken` |
+| `sync.lease` | `lease` | Kleppmann 围栏令牌租约表 `LeaseTable`（严格单调 64 位 fencing token、防溢出饱和过期时间、陈旧持有者隔离） |
+| `context` | `context` | 级联取消树 `Context`（`background`/`with_cancel`/`with_deadline`/`with_timeout`/`with_value`）与 W3C `traceparent` |
+| `trace` | `trace` | W3C Trace Context Level 2 `tracestate`（32 项移至队首与淘汰）、OpenTelemetry `Span` 链式构造与 `SpanBatch` OTLP/JSON 导出 |
+| `cache` | `cache` | 有界条目与字节配额 `TtlCache`（UFCS `init`/`set`/`get`/`del`/`evict_expired`）与 Condvar `Singleflight` 防缓存击穿 |
+| `resilience` | `resilience` | 熔断器 `CircuitBreaker`（Closed/Open/HalfOpen）、防溢出抖动指数退避 `backoff_delay_ms` 与 `RetryBudget` |
+| `rate` | `rate` | 令牌桶限流器 `Limiter`（突发容量 + 纳秒单调时钟补充） |
+| `sql` | `sql` | 类型化参数 `Params`、防注入 `quote_ident`/`quote_literal`/`$1`/`?` `bind_query`、有界 LIFO `ConnPool` 与严格 LIFO 保存点 `TxState` |
+
+<a id="ext-http-net"></a>
+### 3. HTTP、网络、RPC 与时间
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `http.client` | `http` | 原生 TLS 1.2/1.3 与防 SSRF / 防重定向 SSRF 的有界 HTTP/HTTPS 客户端与可即时取消 SSE 流式客户端 |
+| `http.server` | `http_server` | 防请求走私 HTTP/1.1 编解码、UFCS 链式 `Response&`、`serve_listener`（`CancelToken` 优雅停机）与纯 K 异步 TLS 1.3 `tls13_read_frame`/`tls13_write_wire` |
+| `http.router` | `router` | 参数化 `:id` 与通配符 `*rest` HTTP 路由分发与 `405 Allow` 计算 |
+| `http.pool` | `http_pool` | 有界 HTTP/1.1 Keep-Alive TCP/TLS 连接池（按主机/全局上限、LIFO 复用、TTL 淘汰、非阻塞 peer-EOF 探活） |
+| `http.h2` | `http_h2` | 纯 K RFC 9113 HTTP/2 帧与流控状态机（含 Rapid-Reset 防护）及 RFC 7541 HPACK 静态/动态表与 Huffman 压缩 |
+| `http.cors` | `cors` | Fetch 规范 CORS 策略校验（拒绝 `*` + credentials）与预检求值器（UFCS + sticky error） |
+| `http.cache` | `http_cache` | RFC 9110 ETag 强弱比较与 `If-Match`/`If-None-Match`，RFC 9111 `CacheControl` 链式构造与共享/私有新鲜度模型 |
+| `http.signature` | `http_signature` | HMAC-SHA256 Webhook 签名/双密钥轮换与防重放时间窗 `Verifier`，RFC 9110 `WWW-Authenticate` `ChallengeBuilder` |
+| `http.cookie` | `cookie` | RFC 6265 Cookie 解析与 `Set-Cookie` 序列化（`HttpOnly`/`Secure`/`SameSite`） |
+| `http.headers` | `http_headers` | Basic/Bearer 鉴权、`Range`/`Content-Range` 与带 `q` 值 `Accept-Encoding` 协商 |
+| `http.mime` | `mime` | `Content-Type` 媒体类型解析与扩展名映射 |
+| `http.sse` | `sse` | Server-Sent Events 事件流解析与格式化 |
+| `net.grpc` | `grpc` | gRPC 5 字节长度前缀帧（支持 gzip 与 `max_msg_bytes` 上限）、17 种标准状态码、防溢出 `grpc-timeout` 与 `grpc-message` |
+| `net.ws` | `ws` | RFC 6455 WebSocket 握手与帧编解码 |
+| `net.dns` | `dns` | RFC 1035 DNS 报文编解码（A/AAAA/CNAME/TXT/SRV 与压缩指针防环保护） |
+| `net.ip` | `ip` | IPv4/IPv6 解析格式化、CIDR 前缀匹配与私网/环回/云元数据段分类 |
+| `net.mac` | `mac` | IEEE 802 MAC-48 / EUI-48 解析、格式化与多播/本地管理位分类 |
+| `url` | `url` | RFC 3986 URL 解析/格式化、相对路径解析、百分号编解码与 Query 查询串 |
+| `uuid` | `uuid` | RFC 9562 UUID v4 / v7（时间有序）/ v8 生成、多格式解析与字典序比较 |
+| `time.duration` | `duration` | 人类可读时长解析与格式化（如 `1h30m250ms`） |
+| `time.tz` | `tz` | RFC 8536 TZif v1/v2/v3 二进制时区解析、固定偏移、跨平台内置时区回退与 $O(\log n)$ 换算 |
+
+<a id="ext-crypto"></a>
+### 4. 现代密码学、PKI 与鉴权
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `crypto.sha256` | `sha256` | 硬件加速（ARM64 SHA2 / x86_64 SHA-NI + 纯 K 回退）流式 SHA-256 |
+| `crypto.sha3` | `sha3` | NIST FIPS 202 SHA3-256/512、SHAKE128/256 |
+| `crypto.blake2b` / `crypto.blake3` | `blake2b` / `blake3` | RFC 7693 BLAKE2b 与官方 BLAKE3（流式/MAC/KDF/XOF） |
+| `crypto.aes256` / `crypto.xchacha20` | `aes256` / `xchacha20` | AES-256-GCM 与 XChaCha20-Poly1305 AEAD |
+| `crypto.ed25519` / `crypto.x25519` | `ed25519` / `x25519` | RFC 8032 Ed25519 签名验签与 RFC 7748 X25519 密钥交换 |
+| `crypto.rsa` | `rsa` | RFC 8017 RSA-2048/3072/4096 PKCS1v1.5 & PSS SHA-256 验签 |
+| `crypto.hkdf` / `crypto.argon2` / `crypto.scrypt` / `crypto.otp` | `hkdf` / `argon2` / `scrypt` / `otp` | RFC 5869 HKDF、Argon2id、scrypt 密码派生与 RFC 4226/6238 HOTP/TOTP |
+| `crypto.x509` / `crypto.crl` / `crypto.pkcs8` | `x509` / `crl` / `pkcs8` | X.509 v3 证书与 RFC 6125 主机名校验、X.509 v2 CRL 吊销验证、PKCS#8 私钥 / SPKI 公钥 / RFC 2986 CSR 签发与验签 |
+| `jwt` / `encoding.jwk` | `jwt` / `jwk` | RFC 7519/7518 对称与非对称 JWT（HS/RS/PS/ES256/EdDSA）与 RFC 7517 JWK/JWKS `kid` 自动路由验签 |
+| `hash` | `hash` | CRC32/CRC32C、Adler-32、FNV-1a 与抗 HashDoS 的 SipHash-2-4 |
+
+<a id="ext-encodings"></a>
+### 5. 数据格式、编解码、压缩与归档
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `json.pointer` / `json.stream` / `json.patch` / `encoding.json_schema` | `json_pointer` / `json_stream` / `json_patch` / `json_schema` | RFC 6901 JSON Pointer、$O(1)$ 内存拉取式流式 JSON/NDJSON、RFC 7396 Merge Patch、原子 RFC 6902 JSON Patch 与 JSON Schema Draft-2020-12 子集校验 |
+| `toml` / `dotenv` / `encoding.yaml` / `encoding.xml` / `encoding.ini` | `toml` / `dotenv` / `yaml` / `xml` / `ini` | TOML v1.0、`.env`、YAML、XML 与 INI 配置文件解析与序列化 |
+| `encoding.cbor` / `encoding.msgpack` / `encoding.protobuf` / `encoding.asn1` / `encoding.pem` / `encoding.multipart` | `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` | 二进制协议（CBOR/MsgPack/Protobuf/DER ASN.1）、PEM 封装与 RFC 7578 `multipart/form-data` |
+| `encoding.base32` / `encoding.base58` / `encoding.bech32` / `encoding.leb128` / `encoding.punycode` / `encoding.html` / `encoding.qp` / `encoding.z85` / `encoding.ulid` | 对应同名 | 常用 ASCII/二进制/Web/标识符编解码全家桶 |
+| `compress.gzip` / `compress.lz4` / `compress.columnar` / `archive.tar` / `archive.zip` | `gzip` / `lz4` / `columnar` / `tar` / `zip` | RFC 1951/1952 Gzip（含解压炸弹上限校验）、LZ4 块压缩、经形式化证明 ZigZag 双射的列式 Delta-Varint & RLE 压缩、USTAR/PAX Tar 与防 Zip-Slip 的 ZIP 归档 |
+
+<a id="ext-ds-math-text"></a>
+### 6. 数据结构、数学、统计、状态机与文本处理
+| 模块 | 命名空间 | 核心能力 |
+|---|---|---|
+| `collections` / `heap` / `fsm` | `collections` / `heap` / `fsm` | 泛型 `Deque<T>`、`Set<K>`、`BitSet`、`LruCache<K,V>`、二叉堆与确定性表驱动有限状态机（含历史记录与 BFS 可达性） |
+| `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` / `collections.sparse_set` / `collections.piece_table` / `collections.consistent_hash` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法、并查集、HyperLogLog、树状数组、Count-Min Sketch、区间集合、$O(1)$ 稀疏集合、文本编辑器 Piece Table 与 Jump/虚拟节点一致性哈希环 |
+| `math.checked` / `math.linalg` / `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `stats` | `checked` / `linalg` / `bigint` / `decimal` / `rational` / `complex` / `stats` | 经 `k verify` 证明的防溢出/饱和算术、稠密矩阵与部分主元 LU 线性求解、任意精度大整数、高精度十进制金融小数、约分有理数、复数运算与描述统计学/分位数 |
+| `semver` | `semver` | SemVer 2.0.0 解析、比较与 `^`/`~`/范围约束匹配 |
+| `text.glob` / `text.scanner` / `text.template` / `text.diff` / `text.unicode` / `text.cron` / `text.markdown` / `text.shell` / `text.table` / `text.case` / `text.fuzzy` / `text.wrap` | 对应短名 | 路径通配符 Glob（`*`/`**`/`[...]`）、零分配行列流式词法扫描器、模板引擎、行级 Diff、UTF-8 Unicode、Cron、Markdown、Shell 引号、对齐表格、命名转换、模糊搜索与文本折行 |

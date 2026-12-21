@@ -7,6 +7,9 @@
 #include <string.h>
 #ifndef _WIN32
 #include <unistd.h>
+#else
+#define setenv(k, v, ov) _putenv_s((k), (v))
+#define unsetenv(k) _putenv_s((k), "")
 #endif
 
 static void chk(int ok, const char *what) {
@@ -70,6 +73,7 @@ void run_ui_package_tests(void) {
     k_ui_float2 tri_pts[3];
     k_ui_triangle_from_direction(r_ok, 1, 1, K_UI_UP, (k_ui_float2_slice){ tri_pts, 2 }); /* misuse: <3 points */
     k_ui_triangle_from_direction(r_bad, 1, 1, K_UI_UP, (k_ui_float2_slice){ tri_pts, 3 }); /* bad rect L1009 */
+    k_ui_triangle_from_direction(r_ok, 1, 1, 99, (k_ui_float2_slice){ tri_pts, 3 }); /* bad direction L1016 */
 
     /* ui_style.c: image style item roundtrip (ui_item_to_gs), unbaked font, push font overflow, bad cursor */
     k_ui_style st = k_ui_style_of(ctx);
@@ -150,7 +154,9 @@ void run_ui_package_tests(void) {
     chk(k_ui_combo_separator(ctx, ub("a|b"), 300, 0, 2, 20, v_ok) == 0, "ui combo bad sep >127");
     chk(k_ui_combo_separator(ctx, ub("a|b"), '|', 0, 99, 20, v_ok) == 0, "ui combo count > items");
     chk(k_ui_combo_separator(ctx, ub("a|b"), '|', 0, 2, 0, v_ok) == 0, "ui combo item_height 0");
+    chk(k_ui_combo_separator(ctx, ub("a|b"), '|', 0, 2, 20, v_bad) == 0, "ui combo bad size L861");
     chk(k_ui_combobox_separator(ctx, ub("a|b"), 300, &csel, 2, 20, v_ok) == 0, "ui combobox bad sep >127");
+    chk(k_ui_combobox_separator(ctx, ub("a|b"), '|', &csel, 2, 20, v_bad) == 0, "ui combobox bad size L875");
     chk(k_ui_combo_begin_label(ctx, ub("s"), v_bad) == 0, "ui combo_begin_label bad");
     chk(k_ui_combo_begin_color(ctx, col, v_bad) == 0, "ui combo_begin_color bad");
     chk(k_ui_combo_begin_symbol(ctx, K_UI_SYMBOL_X, v_bad) == 0, "ui combo_begin_symbol bad");
@@ -219,6 +225,14 @@ void run_ui_package_tests(void) {
     k_ui_draw_text(ctx, r_ok, ub("hi"), unbaked_font, col, col);
 
     k_ui_end(ctx);
+#ifdef K_COVERAGE_BUILD
+    {
+        k_ui_command ucmds[8];
+        setenv("K_FAULT_INJECT", "pkg.ui.unknown_cmd", 1);
+        (void)k_ui_commands(ctx, (k_ui_command_slice){ ucmds, 8 });
+        unsetenv("K_FAULT_INJECT");
+    }
+#endif
 
     /* Fresh spacious window so k_ui_chart_begin succeeds and exercises slot overflow + bad slot + plot edge cases */
     if (k_ui_begin(ctx, ub("chart_win"), (k_ui_rect){ 0, 0, 400, 400 }, K_UI_WINDOW_BORDER)) {
@@ -262,6 +276,21 @@ void run_ui_package_tests(void) {
     (void)k_ui_window_get_content_region(ctx); /* hits ui_laid_out L133! */
     k_ui_layout_row_dynamic(ctx, 20, 1); /* hits ui_in_panel window not open */
     k_ui_window_set_scroll(ctx, 0, 0);
+    k_ui_end(ctx);
+
+    /* ui_draw.c:42 (>65535 points misuse), ui_window.c:327 (nested row) & 133 (hidden window content_region) */
+    if (k_ui_begin(ctx, ub("cov_win"), (k_ui_rect){ 0, 0, 100, 100 }, 0)) {
+        k_ui_float2_slice huge_pts = { NULL, 65536 };
+        k_ui_stroke_polyline(ctx, huge_pts, 1.0f, (k_ui_color){ 255, 255, 255, 255 });
+        k_ui_layout_row_begin(ctx, K_UI_STATIC, 20.0f, 1);
+        k_ui_layout_row_dynamic(ctx, 20.0f, 1); /* nested row misuse -> ui_window.c:327 */
+        k_ui_layout_row_end(ctx);
+    }
+    k_ui_end(ctx);
+    k_ui_clear(ctx);
+    k_ui_window_show(ctx, ub("cov_win"), K_UI_HIDDEN);
+    (void)k_ui_begin(ctx, ub("cov_win"), (k_ui_rect){ 0, 0, 100, 100 }, 0);
+    (void)k_ui_window_get_content_region(ctx); /* hidden window misuse -> ui_window.c:133 */
     k_ui_end(ctx);
 
     k_ui_destroy_context(ctx);
@@ -530,6 +559,63 @@ void run_physics_package_tests(void) {
     }
     chk(k_phys_create_player(rec, 1).id == 0, "player too many worlds");
     for (int i = 0; i < nextra; ++i) k_phys_world_destroy(extra_w[i]);
+
+    /* physics_shape.c:23-24 (negative friction), physics_joint.c:17,19 (cross-world & self-joint) */
+    {
+        k_phys_shape_def bad_mat = k_phys_default_shape_def();
+        bad_mat.material.friction = -1.0f;
+        chk(k_phys_create_sphere_shape(dyn_b, bad_mat, (k_phys_sphere){ z3, 0.5f }).id == 0, "phys neg friction");
+
+        k_phys_distance_joint_def jd = k_phys_default_distance_joint_def();
+        jd.base.body_a = dyn_b;
+        jd.base.body_b = dyn_b;
+        chk(k_phys_create_distance_joint(w, jd).joint.id == 0, "phys self joint");
+
+        k_phys_body_def b2d = k_phys_default_body_def();
+        k_phys_body b_other = k_phys_create_body(w2, b2d);
+        jd.base.body_a = dyn_b;
+        jd.base.body_b = b_other;
+        chk(k_phys_create_distance_joint(w, jd).joint.id == 0, "phys cross-world joint");
+        k_phys_body_destroy(b_other);
+    }
+
+    /* Retired compound still referenced by live shape exercises phys_find_user return 0 (physics_core.c:241) */
+    {
+        k_phys_compound cmp_ret = k_phys_create_compound((k_phys_compound_sphere_slice){ &cs, 1 },
+            (k_phys_compound_capsule_slice){ NULL, 0 }, (k_phys_compound_hull_slice){ NULL, 0 },
+            (k_phys_compound_mesh_slice){ NULL, 0 });
+        k_phys_shape cs_sh = k_phys_create_compound_shape(floor_b, sdef, cmp_ret);
+        chk(cs_sh.id != 0, "compound shape created for retired lookup");
+        k_phys_compound_destroy(cmp_ret);
+        chk(k_phys_shape_compound(cs_sh).id == 0, "retired compound lookup returns 0");
+        k_phys_shape_destroy(cs_sh, 0);
+    }
+
+#ifdef K_COVERAGE_BUILD
+    /* physics_core.c:46-56, 183-185, 670; physics_geometry.c:44-51; physics_shape.c:376-378 */
+    {
+        setenv("K_FAULT_INJECT", "pkg.phys.assert_log", 1);
+        chk(k_phys_available() == 1, "phys assert_log cov");
+        setenv("K_FAULT_INJECT", "pkg.phys.replay_mismatch", 1);
+        chk(k_phys_recording_validate(rec, 1) == 0, "phys fi replay_mismatch");
+        unsetenv("K_FAULT_INJECT");
+        k_phys_shape hs = k_phys_create_hull_shape(dyn_b, sdef, h_ok);
+        if (hs.id) {
+            setenv("K_FAULT_INJECT", "pkg.phys.clone_hull", 1);
+            chk(k_phys_shape_hull(hs).id == 0, "phys fi clone_hull");
+            unsetenv("K_FAULT_INJECT");
+            k_phys_shape_destroy(hs, 0);
+        }
+        setenv("K_FAULT_INJECT", "pkg.phys.table_full", 1);
+        chk(k_phys_create_box_hull(one3, tid).id == 0, "phys fi hull table_full");
+        chk(k_phys_create_grid_mesh(2, 2, 1.0f, 1, 0).id == 0, "phys fi mesh table_full");
+        chk(k_phys_create_grid_height_field(2, 2, one3, 0).id == 0, "phys fi hf table_full");
+        chk(k_phys_create_compound((k_phys_compound_sphere_slice){ &cs, 1 },
+            (k_phys_compound_capsule_slice){ NULL, 0 }, (k_phys_compound_hull_slice){ NULL, 0 },
+            (k_phys_compound_mesh_slice){ NULL, 0 }).id == 0, "phys fi compound table_full");
+        unsetenv("K_FAULT_INJECT");
+    }
+#endif
 
     k_phys_recording_destroy(rec);
     k_phys_compound_destroy(cmp_ok);

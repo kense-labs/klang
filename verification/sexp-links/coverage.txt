@@ -1,0 +1,72 @@
+--cover is incompatible with --unwinding-assertions, so unwinding-assertions will be defaulted to false
+**** WARNING: Use --unwinding-assertions to obtain sound verification results
+CBMC version 6.11.0 (cbmc-6.11.0) 64-bit arm64 macos
+Type-checking h
+Generating GOTO Program
+Adding CPROVER library (arm64)
+Removal of function pointers and virtual functions
+Generic Property Instrumentation
+Rewriting existing assertions as assumptions
+Ignoring block 3 location 967 k_size_vvarint_u8 (missing source location)
+Ignoring block 7 location 977 k_size_vvarint_u8 (missing source location)
+Ignoring block 3 location 192 Awalk_g_12 (missing source location)
+Ignoring block 6 location 203 Awalk_g_12 (missing source location)
+Ignoring block 9 location 213 Awalk_g_12 (missing source location)
+Ignoring block 12 location 222 Awalk_g_12 (missing source location)
+Ignoring block 15 location 231 Awalk_g_12 (missing source location)
+Ignoring block 12 location 290 Awalk_g_13 (missing source location)
+Ignoring block 3 location 480 Bwalk_g_12 (missing source location)
+Ignoring block 6 location 491 Bwalk_g_12 (missing source location)
+Ignoring block 9 location 501 Bwalk_g_12 (missing source location)
+Ignoring block 12 location 510 Bwalk_g_12 (missing source location)
+Ignoring block 15 location 519 Bwalk_g_12 (missing source location)
+Ignoring block 6 location 706 check (missing source location)
+Ignoring block 9 location 714 check (missing source location)
+Ignoring block 10 location 717 check (missing source location)
+Ignoring block 33 location 781 check (missing source location)
+Ignoring block 34 location 784 check (missing source location)
+Ignoring block 39 location 799 check (missing source location)
+Ignoring block 42 location 806 check (missing source location)
+Ignoring block 43 location 809 check (missing source location)
+Starting Bounded Model Checking
+Passing problem to propositional reduction
+converting SSA
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+Running propositional reduction
+SAT checker: instance is SATISFIABLE
+
+** coverage results:
+[address.coverage.1] file h.c line 52 function address condition 'old - a == 2147483648ll && now - b == (signed long int)1': SATISFIED
+[address.coverage.2] file h.c line 52 function address condition 'old - a == (signed long int)1 && now - b == 2147483648ll': SATISFIED
+[check.coverage.1] file h.c line 86 function check condition '(signed int)tag == 0 && (signed int)n == 3 && !(has != 0)': SATISFIED
+[check.coverage.2] file h.c line 86 function check condition '(signed int)tag == 0 && (signed int)n == 14 && has != 0': SATISFIED
+[check.coverage.3] file h.c line 87 function check condition '(signed int)tag == 1 && v == (signed long int)0': SATISFIED
+[check.coverage.4] file h.c line 87 function check condition '(signed int)tag == 1 && v == (signed long int)64': SATISFIED
+[check.coverage.5] file h.c line 87 function check condition '(signed int)tag == 1 && v == (signed long int)8192': SATISFIED
+[check.coverage.6] file h.c line 87 function check condition '(signed int)tag == 1 && v == (signed long int)99999 && pass == (signed long int)3': SATISFIED
+[check.coverage.7] file h.c line 88 function check condition '(signed int)tag == 2 && kids != 0 && has != 0 && expect == 9223372036854775807ll': SATISFIED
+[check.coverage.8] file h.c line 88 function check condition '(signed int)tag == 2 && !(kids != 0) && !(has != 0)': SATISFIED
+[cursor.coverage.1] file h.c line 45 function cursor condition 'nested != 0 && (signed int)b == 40': SATISFIED
+[cursor.coverage.2] file h.c line 45 function cursor condition '!(nested != 0) && (signed int)b == 48': SATISFIED
+[cursor.coverage.3] file h.c line 45 function cursor condition 'nested != 0 && (signed int)b == 97': SATISFIED
+
+** 13 of 13 covered (100.0%)

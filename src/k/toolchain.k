@@ -589,9 +589,9 @@ fn sh_tc_describe(name: const u8[:], style: const u8[:], cc: const u8[:],
         var pout: u8[>..] = [];
         let _, flags = fs_run_proc_capture(argv[..], 30000, 65536, pout);
         if (flags & 1) != 0 {
-            var fl: u8[>..] = [];
-            sh_tc_first_line(pout[..], fl);
-            sh_tc_msvc_version_in(fl[..], version);
+            // Search full combined stdout+stderr because `cl.exe` writes usage to stdout
+            // and the compiler version banner to stderr, which can arrive in either order.
+            sh_tc_msvc_version_in(pout[..], version);
         }
         desc.append("MSVC ");
         desc.append(version[..]);

@@ -136,17 +136,23 @@ fn main() {
     // Count the words, then index them. Keys are slices into `text`, so
     // nothing is copied until a word reaches a node.
     var counts = dictionary<u8[:], i32> {};
+    var order: u8[:][>..] = [];
     var i = 0;
     while i < text.len {
         while i < text.len && !is_letter(text[i]) { i++; }
         let start = i;
         while i < text.len && is_letter(text[i]) { i++; }
         guard i > start && i - start <= 24 else { continue; }
-        counts.update(text[start..i], 0) { it += 1; };
+        let w = text[start..i];
+        if !counts.contains(w) { order.push(w); }
+        counts.update(w, 0) { it += 1; };
     }
 
     var index: Node[>..] = [];
-    counts.each() { k, v => insert(index, k, v); };
+    for k in order {
+        let v = counts.get(k);
+        if v { insert(index, k, v); }
+    }
     print("indexed ", index.len, " words from ", path);
 
     // Saving is a write of the element region. There is no serializer to

@@ -1,0 +1,17 @@
+# model-check-design freeze: spec=IoReactor.tla config=IoReactor.cfg at 2026-12-13T10:56Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv ba8eb106d4e3c58959d9f1cced85f94e975a019de737c2047c3c8177856f3ecb ArmedIffNonEmpty
+inv f8545f45bade0347ca6fc6a447ea0c5e2a06f815e103b1d1c7a370e7cd6e6d02 NoCallbackUAF
+inv 2fdd676401b7ccc8250e895279951eded8e4652cf2e5c4efba2761919dd8f38a NoResubmitRace
+inv 2fa46a5f166bc7388427d0451d727beb7d244b7955fd02e7cea576e0608e2bfb NoDuplicateWaiter
+inv b86a3e706a524749562079e09ac1c1895f7a3f17f07803934fe8c2860d5feb76 WaitingIffInList
+const Ops 2
+const BatchCap 1
+const MaxRounds 2
+action CancelNoWait
+action Done
+action DrainFree
+action ReactorDeliver
+action ReactorFire
+action Submit
+deadlock on

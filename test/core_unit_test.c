@@ -2,6 +2,7 @@
    and self-hosted K exports (`k_selfhost`), zero C++ dependencies. */
 
 #include "../src/k_host.h"
+#include "../src/jit_runtime.h"
 #include "../src/shaderc.h"
 #include "../src/gfx_blob.h"
 #include "k_selfhost.h"
@@ -19,6 +20,7 @@
 #define k_sleep_ms(ms) Sleep(ms)
 #else
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #define k_mkdir(p) mkdir((p), 0755)
 #define k_sleep_ms(ms) usleep((ms) * 1000)
@@ -32,10 +34,15 @@
 static const uint64_t *host_tbl(void) {
     return (const uint64_t *)(uintptr_t)k_host_api_table();
 }
+static void t_host_set_u64(uint64_t v) { ((void (*)(uint64_t))(uintptr_t)host_tbl()[1])(v); }
 static int64_t t_reply_len(void) { return ((int64_t (*)(void))(uintptr_t)host_tbl()[2])(); }
 static void t_reply_copy(uint8_t *p, int64_t n) { ((void (*)(uint8_t *, int64_t))(uintptr_t)host_tbl()[3])(p, n); }
 static int64_t t_err_len(void) { return ((int64_t (*)(void))(uintptr_t)host_tbl()[4])(); }
 static void t_err_copy(uint8_t *p, int64_t n) { ((void (*)(uint8_t *, int64_t))(uintptr_t)host_tbl()[5])(p, n); }
+static void t_fast_exit(int64_t c) { ((void (*)(int64_t))(uintptr_t)host_tbl()[12])(c); }
+static int64_t t_runtime_file(const char *p) {
+    return ((int64_t (*)(const uint8_t *, int64_t))(uintptr_t)host_tbl()[13])((const uint8_t *)p, (int64_t)strlen(p));
+}
 static void t_path_identity(const char *p, int64_t ctime) {
     ((void (*)(const uint8_t *, int64_t, int64_t))(uintptr_t)host_tbl()[15])((const uint8_t *)p, (int64_t)strlen(p), ctime);
 }
@@ -44,6 +51,30 @@ static int64_t t_lock_acquire(const char *p, int64_t mode) {
 }
 static void t_lock_release(int64_t h) { ((void (*)(int64_t))(uintptr_t)host_tbl()[17])(h); }
 static void t_jit_clear(void) { ((void (*)(void))(uintptr_t)host_tbl()[23])(); }
+static void t_jit_prepare(const char *csrc, const char *lp, const char *pn,
+                          const char *args, size_t alen, const char *dfns, size_t dlen, int64_t dbg) {
+    ((void (*)(const uint8_t *, int64_t, const uint8_t *, int64_t, const uint8_t *, int64_t,
+               const uint8_t *, int64_t, const uint8_t *, int64_t, int64_t))(uintptr_t)host_tbl()[26])(
+        (const uint8_t *)csrc, (int64_t)strlen(csrc),
+        (const uint8_t *)lp, (int64_t)strlen(lp),
+        (const uint8_t *)pn, (int64_t)strlen(pn),
+        (const uint8_t *)args, (int64_t)alen,
+        (const uint8_t *)dfns, (int64_t)dlen, dbg);
+}
+static int64_t t_dap_spawn(const char *p) {
+    return ((int64_t (*)(const uint8_t *, int64_t))(uintptr_t)host_tbl()[27])((const uint8_t *)p, (int64_t)strlen(p));
+}
+static int64_t t_dap_read_stdout(uint8_t *b, int64_t cap) {
+    return ((int64_t (*)(uint8_t *, int64_t))(uintptr_t)host_tbl()[28])(b, cap);
+}
+static int64_t t_dap_read_stderr(uint8_t *b, int64_t cap) {
+    return ((int64_t (*)(uint8_t *, int64_t))(uintptr_t)host_tbl()[29])(b, cap);
+}
+static int64_t t_dap_write_stdin(const uint8_t *b, int64_t len) {
+    return ((int64_t (*)(const uint8_t *, int64_t))(uintptr_t)host_tbl()[30])(b, len);
+}
+static void t_dap_terminate(void) { ((void (*)(void))(uintptr_t)host_tbl()[31])(); }
+static void t_dap_join_destroy(void) { ((void (*)(void))(uintptr_t)host_tbl()[32])(); }
 
 static sl_u8 csl(const char *s) {
     sl_u8 r = { (uint8_t *)(uintptr_t)s, (k_i64)strlen(s) };
@@ -275,6 +306,24 @@ static void test_sha256_and_shader(const char *tmp) {
                                            "bare.vert", K_GFX_STAGE_VERTEX);
     require_ok(!r.error && r.size > 0, "k_shaderc_compile bare");
     k_shaderc_free(&r);
+
+    /* Error originating in an #included file does not start with "shader:". */
+    char inc_hdr[1024], inc_main[1024];
+    snprintf(inc_hdr, sizeof inc_hdr, "%s/wb_bad_inc.glsl", tmp);
+    write_file_str(inc_hdr, "void broken_fn( { }\n", 20);
+    snprintf(inc_main, sizeof inc_main, "%s/wb_inc_main.vert", tmp);
+    k_shaderc_result r2 = k_shaderc_compile(
+        "#version 450\n#include \"wb_bad_inc.glsl\"\nvoid main() { gl_Position = vec4(0.0); }\n",
+        inc_main, K_GFX_STAGE_VERTEX);
+    require_ok(r2.error != NULL, "k_shaderc_compile included error");
+    k_shaderc_free(&r2);
+
+    /* Reject Windows drive-letter include paths on all platforms (shaderc_include_path_safe). */
+    k_shaderc_result r3 = k_shaderc_compile(
+        "#version 450\n#include \"C:drive_escape.glsl\"\nvoid main() { gl_Position = vec4(0.0); }\n",
+        inc_main, K_GFX_STAGE_VERTEX);
+    require_ok(r3.error != NULL, "k_shaderc_compile drive-letter include rejected");
+    k_shaderc_free(&r3);
 }
 
 static void test_host_primitives_and_update(const char *tmp) {
@@ -283,7 +332,7 @@ static void test_host_primitives_and_update(const char *tmp) {
     require_ok(klang_sh_buildcache_parse_headers(csl("k: a$$b.h\n")) != 0, "parse_headers $$");
     k_host_clear_out();
     require_ok(klang_sh_buildcache_parse_headers(csl("k: a$x.h\n")) == 0, "parse_headers bad $");
-    const char bad_kind[3] = { (char)0x99, 'x', '\0' };
+    const char bad_kind[3] = { (char)(int8_t)-103, 'x', '\0' };
     k_host_clear_out();
     require_ok(klang_sh_buildcache_parse_link_inputs(nsl(bad_kind, 3)) == 0, "parse_link_inputs bad kind");
 
@@ -298,7 +347,97 @@ static void test_host_primitives_and_update(const char *tmp) {
     snprintf(lp, sizeof lp, "%s/ok.lock", tmp);
     int64_t lk = t_lock_acquire(lp, 0);
     require_ok(lk >= 0, "lock acquire ok");
+    char lp2[1024];
+    snprintf(lp2, sizeof lp2, "%s/ok2.lock", tmp);
+    int64_t lk2 = t_lock_acquire(lp2, 0);
+    require_ok(lk2 >= 0, "lock2 acquire ok");
     t_lock_release(lk);
+    t_lock_release(lk2);
+    int64_t lk3 = t_lock_acquire(lp2, 0);
+    require_ok(lk3 >= 0, "lock3 acquire ok");
+    ((void (*)(int64_t))(uintptr_t)host_tbl()[18])(lk3); /* k_hh_lock_keep */
+
+#ifdef K_COVERAGE_BUILD
+    /* Exercise fallback exe_path and non-EAGAIN flock failure under K_COVERAGE_BUILD */
+#ifdef _WIN32
+    _putenv_s("K_HOST_FI", "host.exe_fallback");
+    ((void (*)(void))(uintptr_t)host_tbl()[14])();
+    _putenv_s("K_HOST_FI", "");
+#else
+    setenv("K_HOST_FI", "host.exe_fallback", 1);
+    ((void (*)(void))(uintptr_t)host_tbl()[14])();
+    setenv("K_HOST_FI", "host.lock_err", 1);
+    require_ok(t_lock_acquire(lp2, 0) < 0, "lock fault-injected error");
+    unsetenv("K_HOST_FI");
+#endif
+#endif
+
+    /* Host utility setters/getters and missing runtime file */
+    t_host_set_u64(0x12345678ULL);
+    require_ok(k_host_get_u64() == 0x12345678ULL, "host u64 roundtrip");
+    k_host_set_blessed_override("demo\0");
+    k_host_set_blessed_override(NULL);
+    require_ok(k_host_builtin_packages() != NULL, "builtin packages non-null");
+    k_host_set_stack_floor(0);
+    require_ok(t_runtime_file("no_such_runtime_file_999.h") == 0, "missing runtime file");
+
+    /* JIT prepare double-free of debug_fns + missing entry points error */
+    ((void (*)(void))(uintptr_t)host_tbl()[7])();
+    int64_t bp_len = t_reply_len();
+    char *bp_buf = (char *)malloc((size_t)(bp_len > 0 ? bp_len : 0) + 2);
+    require_ok(bp_buf != NULL, "oom");
+    if (bp_len > 0) t_reply_copy((uint8_t *)bp_buf, bp_len);
+    bp_buf[bp_len > 0 ? bp_len : 0] = '\0';
+    const char *tcc_dir = "";
+    if (bp_len > 0) {
+        size_t first_len = strlen(bp_buf);
+        if ((int64_t)(first_len + 1) < bp_len) tcc_dir = bp_buf + first_len + 1;
+    }
+    const char dfns[] = "foo\0k_foo\0";
+    const char jargs[] = "arg1\0";
+    t_jit_clear();
+    t_jit_prepare("int not_main(void) { return 0; }\n", tcc_dir, "t.k", jargs, sizeof(jargs) - 1,
+                  dfns, sizeof(dfns) - 1, 1);
+    t_jit_prepare("int not_main(void) { return 0; }\n", tcc_dir, "t.k", jargs, sizeof(jargs) - 1,
+                  dfns, sizeof(dfns) - 1, 1);
+    require_ok(k_host_execute_pending_jit() == 1, "jit missing entry points");
+    free(bp_buf);
+
+    /* DAP 3-pipe subprocess bridge: inactive guards + live echo roundtrip */
+    {
+        uint8_t dbuf[64];
+        require_ok(t_dap_read_stdout(dbuf, sizeof dbuf) == 0, "dap inactive stdout");
+        require_ok(t_dap_read_stderr(dbuf, sizeof dbuf) == 0, "dap inactive stderr");
+        require_ok(t_dap_write_stdin(dbuf, 1) == 0, "dap inactive stdin");
+        t_dap_terminate();
+        t_dap_join_destroy();
+#ifdef _WIN32
+        const char *sh_exe = "cmd.exe";
+        const char *sh_cmd = "echo hi_out&echo hi_err 1>&2&exit\r\n";
+#else
+        const char *sh_exe = "/bin/sh";
+        const char *sh_cmd = "echo hi_out; echo hi_err >&2; exit 0\n";
+#endif
+        require_ok(t_dap_spawn(sh_exe) == 1, "dap spawn shell");
+        require_ok(t_dap_write_stdin((const uint8_t *)sh_cmd, (int64_t)strlen(sh_cmd)) == 1, "dap write stdin");
+        int64_t got_out = t_dap_read_stdout(dbuf, sizeof dbuf);
+        int64_t got_err = t_dap_read_stderr(dbuf, sizeof dbuf);
+        require_ok(got_out > 0 && got_err > 0, "dap read stdout/stderr");
+        t_dap_terminate();
+        t_dap_join_destroy();
+    }
+
+#ifndef _WIN32
+    /* Fast exit in an isolated child process (flushes coverage under K_COVERAGE_BUILD) */
+    {
+        fflush(NULL);
+        pid_t pid = fork();
+        require_ok(pid >= 0, "fork fast_exit");
+        if (pid == 0) t_fast_exit(0);
+        int st = 0;
+        require_ok(waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0, "fast_exit status");
+    }
+#endif
 
     /* Path identity on missing path */
     snprintf(lp, sizeof lp, "%s/no_such_file_xyz", tmp);
@@ -364,6 +503,22 @@ static void test_host_primitives_and_update(const char *tmp) {
     require_ok(klang_sh_publish_update(csl(src1), csl(dst1)) != 0, "publish_update ok");
     k_host_clear_out();
     require_ok(klang_sh_publish_update(csl(missing), csl(dst1)) == 0, "publish_update missing fails");
+#ifndef _WIN32
+    /* Exercise k_jit_exit() fallback to _Exit() when invoked outside k_jit_run. */
+    void (*jit_exit_fn)(int) = NULL;
+    for (const KlangJitSymbol *p = k_jit_symbols(); p && p->name; ++p) {
+        if (strcmp(p->name, "exit") == 0) {
+            jit_exit_fn = (void (*)(int))(uintptr_t)p->address;
+            break;
+        }
+    }
+    require_ok(jit_exit_fn != NULL, "jit_symbols has exit");
+    pid_t jpid = fork();
+    if (jpid == 0) jit_exit_fn(42);
+    require_ok(jpid > 0, "fork for k_jit_exit");
+    int jst = 0;
+    require_ok(waitpid(jpid, &jst, 0) == jpid && WIFEXITED(jst) && WEXITSTATUS(jst) == 42, "k_jit_exit _Exit(42)");
+#endif
 }
 
 static int unit_worker(void *vp) {

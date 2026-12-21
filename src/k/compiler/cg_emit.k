@@ -317,6 +317,7 @@ recursive fn cg_scan_cancel_erased(nid: u32) {
         return;
     }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { cg_scan_cancel_erased(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         cg_scan_cancel_erased(n.c);
@@ -324,6 +325,7 @@ recursive fn cg_scan_cancel_erased(nid: u32) {
     }
     if k == NK_INLINEBLOCK { cg_scan_cancel_erased(n.c); return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { cg_scan_cancel_erased(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }
@@ -1071,6 +1073,7 @@ recursive fn cg_tf_collect_children(nid: u32) {
         return;
     }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { cg_tf_collect_children(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         cg_tf_collect_children(n.c);
@@ -1078,6 +1081,7 @@ recursive fn cg_tf_collect_children(nid: u32) {
     }
     if k == NK_INLINEBLOCK { cg_tf_collect_children(n.c); return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { cg_tf_collect_children(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }
@@ -1201,6 +1205,7 @@ recursive fn cg_tf_collect_flow(nid: u32) {
         return;
     }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { cg_tf_collect_flow(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         cg_tf_collect_flow(n.c);
@@ -1208,6 +1213,7 @@ recursive fn cg_tf_collect_flow(nid: u32) {
     }
     if k == NK_INLINEBLOCK { cg_tf_collect_flow(n.c); return; }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len { cg_tf_collect_flow(g_ast_node_ids[(vd.inits_off + i) as i64]); i += 1; }
@@ -1248,6 +1254,19 @@ recursive fn cg_tf_collect_flow(nid: u32) {
         cg_tf_collect_flow(sl.spread);
         return;
     }
+}
+
+// Direct awaits are serialized in a flow frame. All eligible sites share
+// one spare slot after the storage for locals, outside the wait union.
+fn cg_tf_needs_result_slot() -> bool {
+    for site in g_cg_tf_sites {
+        let id = site.call_nid;
+        let call = g_ast_calls[g_ast_nodes[id as i64].b as i64];
+        if call.task_await != TAW_CHILD { continue; }
+        let child = g_tc_calls[g_tc_naux[id as i64] as i64].spec_id;
+        if child != NO_ID && g_cg_taskcode[child as i64].reuse_result { return true; }
+    }
+    return false;
 }
 
 recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
@@ -1292,14 +1311,18 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
 
     let name = info.cname;
     let has_child = g_cg_tf_has_child;
-    let has_storage = g_cg_tf_storage.len > 0;
+    let spare = cg_tf_needs_result_slot();
+    let has_storage = g_cg_tf_storage.len > 0 || spare;
+    let reuse_result = owner.rets_len == 1 && owner.task_cleanup == NO_ID &&
+                       !cg_initial_has_erased_task(initial) && cg_has_task_result_stacks(owner_id);
     let pending_in = ssf.deco_next != NO_ID && owner.task_cleanup != NO_ID;
     let frame = cg_unique(cg_cat_sc(name, "_frame"));
     let ops = cg_unique(cg_cat_sc(name, "_ops"));
     let poll_body = cg_unique(cg_cat_sc(name, "_body"));
     g_cg_taskcode[owner_id as i64] = CgTaskCode {
-        frame:       frame, ops: ops, suspends: true, has_child: has_child,
-        has_storage: has_storage, pending_input_cleanup: pending_in, valid: true,
+        frame:        frame, ops: ops, suspends: true, has_child: has_child,
+        reuse_result: reuse_result,
+        has_storage:  has_storage, pending_input_cleanup: pending_in, valid: true,
     };
     g_cg_tf_frame = frame;
     g_cg_tf_poll_body = poll_body;
@@ -1330,7 +1353,7 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     }
     if has_storage {
         cg_out_s(g_cg_code, "    k_stack *stacks[");
-        cg_out_i64(g_cg_code, g_cg_tf_storage.len);
+        cg_out_i64(g_cg_code, g_cg_tf_storage.len + (if spare { 1 } else { 0 }));
         cg_out_s(g_cg_code, "];\n");
         var si: i64 = 0;
         while si < g_cg_tf_storage.len {
@@ -1514,6 +1537,12 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     cg_out_s(g_cg_code, "static void "); cg_out_str(g_cg_code, finish);
     cg_out_s(g_cg_code, "(void *context, k_task_state state, bool started) {\n    ");
     cg_out_str(g_cg_code, frame); cg_out_s(g_cg_code, " *f = context;\n");
+    if spare {
+        // The spare belongs to the parent on both success and failure.
+        cg_out_s(g_cg_code, "    k_task_stack_close(&f->stacks[");
+        cg_out_i64(g_cg_code, n_storage);
+        cg_out_s(g_cg_code, "]);\n");
+    }
     if pending_in {
         cg_out_s(g_cg_code, "    if (state != K_TASK_SUCCEEDED && started && f->suspended) (void)");
         cg_out_str(g_cg_code, poll_body); cg_out_s(g_cg_code, "(f, true);\n");
@@ -1561,7 +1590,7 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
         cg_out_s(g_cg_code, "    if (started && f->suspended) (void)");
         cg_out_str(g_cg_code, poll_body); cg_out_s(g_cg_code, "(f, true);\n");
     }
-    if has_storage {
+    if n_storage > 0 {
         cg_out_s(g_cg_code, "    for (size_t i = 0; i < ");
         cg_out_i64(g_cg_code, n_storage);
         cg_out_s(g_cg_code, "; ++i) k_task_stack_close(&f->stacks[i]);\n");
@@ -1618,6 +1647,7 @@ fn cg_emit_simple_poll_call(owner_id: u32, stage_id: u32, has_outputs: bool, ind
             let stk = cg_cat_ss("f->", cg_task_result_stk_field(ri));
             let res = cg_cat_ss("f->", cg_task_result_field(ri));
             cg_out_s(g_cg_code, indent);
+            cg_out_s(g_cg_code, "if (!"); cg_out_str(g_cg_code, stk); cg_out_s(g_cg_code, ") ");
             cg_out_s(g_cg_code, "k_task_stack_open(&"); cg_out_str(g_cg_code, stk); cg_out_s(g_cg_code, ");\n");
             if cg_is_resz(rt) {
                 if cg_is_frame_obj(rt) {
@@ -1742,6 +1772,8 @@ recursive fn cg_emit_task_join(sp_id: u32) {
     let ops = cg_unique(cg_cat_sc(name, "_ops"));
     g_cg_taskcode[sp_id as i64].frame = frame;
     g_cg_taskcode[sp_id as i64].ops = ops;
+    g_cg_taskcode[sp_id as i64].reuse_result = sp.rets_len == 1 && sp.task_cleanup == NO_ID &&
+                                              !has_erased_in && cg_has_task_result_stacks(sp_id);
     let ret = cg_sig_ret(sp_id);
     let loc_args = cg_loc_args(sf.fileidx, sf.line);
     let p0 = cg_local_name(g_tc_var_ids[sp.params_off as i64]);
@@ -1760,6 +1792,16 @@ recursive fn cg_emit_task_join(sp_id: u32) {
     cg_out_s(g_cg_code, " *f = ("); cg_out_str(g_cg_code, frame); cg_out_s(g_cg_code, " *)context;\n");
     cg_emit_simple_poll_call(sp_id, resume_sp, true, "    ", true);
     let may_ret = (g_tc_specs[resume_sp as i64].flags & SPF_NEVER_RETURNS) == 0;
+    let direct_spec = g_tc_specs[resume_sp as i64];
+    let direct_info = g_cg_sinfo[resume_sp as i64];
+    if may_ret && !g_cg_opts.noelide && g_cg_taskcode[sp_id as i64].reuse_result &&
+       direct_spec.rets_len == 1 && (direct_spec.flags & SPF_INCYCLE) == 0 &&
+       !direct_info.hasrf && direct_info.fv_len == 0 && !direct_info.located {
+        let rt = g_tc_type_ids[sp.rets_off as i64];
+        if rt == g_tc_type_ids[direct_spec.rets_off as i64] && cg_is_resz(rt) && !cg_is_frame_obj(rt) {
+            g_cg_taskcode[sp_id as i64].direct_stage = resume_sp;
+        }
+    }
     cg_out_s(g_cg_code, if may_ret { "    return K_TASK_POLL_READY;\n}\n" } else { "    return K_TASK_POLL_ERROR;\n}\n" });
 
     let finish = if has_cleanup { cg_unique(cg_cat_sc(name, "_finish")) } else { cg_str_add("NULL") };
@@ -2077,6 +2119,37 @@ fn cg_pin_debug_lines(src: const u8[:], out: u8[>..]&) {
     }
 }
 
+// Ordinary functions emit directly into the code stream. SIMD versions
+// share one assembled body, so only they need an intermediate buffer.
+fn cg_append_function_body(out: u8[>..]&) {
+    cg_out_s(out, cg_reset_debug_line());
+    out.append(g_cg_paramcopies[..]);
+    out.append(g_cg_e_buf2[..]);
+    var ti: i64 = 0;
+    while ti < g_cg_toporder.len {
+        if g_cg_plan_fnlocals[ti].len > 0 {
+            cg_out_s(out, "    uint8_t *");
+            cg_out_str(out, g_cg_plan_fnlocals[ti]);
+            cg_out_s(out, " = ");
+            cg_out_str(out, g_cg_toporder[ti]);
+            cg_out_s(out, "->top;\n");
+        }
+        ti += 1;
+    }
+    out.append(g_cg_plan_fnlens[..]);
+    var pbi: i64 = 0;
+    while pbi < g_cg_poolbases.len {
+        let pb = g_cg_poolbases[pbi];
+        cg_out_s(out, "    uint8_t *");
+        cg_out_str(out, pb.cname);
+        cg_out_s(out, " = ");
+        cg_out_str(out, g_cg_gnames[pb.pool_vid as i64]);
+        cg_out_s(out, ".base;\n");
+        pbi += 1;
+    }
+    out.append(g_cg_e_buf1[..]);
+}
+
 recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
@@ -2244,34 +2317,6 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
         g_cg_e_buf1.append(g_cg_e_buf3[..]);
     }
 
-    g_cg_e_buf3.clear();
-    cg_out_s(g_cg_e_buf3, cg_reset_debug_line());
-    g_cg_e_buf3.append(g_cg_paramcopies[..]);
-    g_cg_e_buf3.append(g_cg_e_buf2[..]);
-    var ti: i64 = 0;
-    while ti < g_cg_toporder.len {
-        if g_cg_plan_fnlocals[ti].len > 0 {
-            cg_out_s(g_cg_e_buf3, "    uint8_t *");
-            cg_out_str(g_cg_e_buf3, g_cg_plan_fnlocals[ti]);
-            cg_out_s(g_cg_e_buf3, " = ");
-            cg_out_str(g_cg_e_buf3, g_cg_toporder[ti]);
-            cg_out_s(g_cg_e_buf3, "->top;\n");
-        }
-        ti += 1;
-    }
-    g_cg_e_buf3.append(g_cg_plan_fnlens[..]);
-    var pbi: i64 = 0;
-    while pbi < g_cg_poolbases.len {
-        let pb = g_cg_poolbases[pbi];
-        cg_out_s(g_cg_e_buf3, "    uint8_t *");
-        cg_out_str(g_cg_e_buf3, pb.cname);
-        cg_out_s(g_cg_e_buf3, " = ");
-        cg_out_str(g_cg_e_buf3, g_cg_gnames[pb.pool_vid as i64]);
-        cg_out_s(g_cg_e_buf3, ".base;\n");
-        pbi += 1;
-    }
-    g_cg_e_buf3.append(g_cg_e_buf1[..]);
-
     let name = if g_cg_tf_active { g_cg_tf_poll_body }
                else if er { g_cg_ername[sp_id as i64] }
                else { info.cname };
@@ -2280,6 +2325,8 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
     g_cg_spectext_names.push(name);
     let begin_pos = g_cg_code.len;
     if (sf.flags & FNF_SIMD) != 0 {
+        g_cg_e_buf3.clear();
+        cg_append_function_body(g_cg_e_buf3);
         cg_emit_simd_versions(sp_id, name, params, g_cg_e_buf3[..]);
     } else {
         cg_out_str(g_cg_code, cg_line_directive(sf.fileidx, sf.line));
@@ -2292,7 +2339,7 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
         cg_out_c(g_cg_code, '(');
         cg_out_str(g_cg_code, params);
         cg_out_s(g_cg_code, ") {\n");
-        g_cg_code.append(g_cg_e_buf3[..]);
+        cg_append_function_body(g_cg_code);
         cg_out_s(g_cg_code, "}\n");
         cg_out_s(g_cg_code, cg_reset_debug_line());
         cg_out_c(g_cg_code, '\n');
@@ -3068,6 +3115,15 @@ fn cg_emit_program_init() {
     } else {
         cg_out_s(g_cg_code, "static void k_program_init(int argc, char **argv) {\n    if (k_program_initialized) return;\n");
     }
+    if g_cg_opts.sharedlibrary {
+        // FreeLibrary does not unregister vectored exception handlers.
+        // Register before k_rt_init installs one. Explicit k_exit clears the
+        // handle, and a later init reuses this module's single CRT callback.
+        cg_out_s(g_cg_code, "#if defined(_WIN32) && !defined(K_SEPARATE_RUNTIME)\n");
+        cg_out_s(g_cg_code, "    static int k_fault_cleanup_registered;\n    if (!k_fault_cleanup_registered) {\n");
+        cg_out_s(g_cg_code, "        if (atexit(k_fault_uninstall) != 0) k_panic(\"cannot register DLL fault cleanup\");\n");
+        cg_out_s(g_cg_code, "        k_fault_cleanup_registered = 1;\n    }\n#endif\n");
+    }
     cg_out_s(g_cg_code, "    k_rt_init(argc, argv, ");
     cg_out_i64(g_cg_code, total_stacks);
     cg_out_s(g_cg_code, ", ");
@@ -3170,10 +3226,15 @@ fn cg_emit_exports() {
             let pt = g_tc_type_ids[(sp.argtypes_off + i) as i64];
             let arg = cg_unique(cg_cat_si("k_export_arg", i));
             if i > 0 { cg_nest_s(", "); }
-            cg_nest_str(cg_ct(pt, true));
+            let readonly_byte = cg_const_byte_ref(pt);
+            if readonly_byte { cg_nest_s("const uint8_t *"); }
+            else { cg_nest_str(cg_ct(pt, true)); }
             cg_nest_c(' ');
             cg_nest_str(arg);
-            if cg_ptr_abi(pt) { g_cg_e_str.push(cg_cat_ss("&", arg)); }
+            if readonly_byte {
+                // K type checking enforces the const contract inside the function.
+                g_cg_e_str.push(cg_cat_ss("(uint8_t *)", arg));
+            } else if cg_ptr_abi(pt) { g_cg_e_str.push(cg_cat_ss("&", arg)); }
             else { cg_push_arg(g_cg_e_str, pt, cg_is_pool_param(sp_id, i), arg); }
             i += 1;
         }
@@ -4282,7 +4343,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         // export raw functions may be called from foreign/spawned OS threads; enable TLS outside JIT/WASI.
         cg_out_s(g_cg_predefs, "#if !defined(__TINYC__) && !defined(__wasi__)\n#define K_NEED_THREADS 1\n#endif\n");
     }
-    if g_tc_has_task_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_LOANS 1\n"); }
+    if g_tc_has_task_loans || g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_LOANS 1\n"); }
     if g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_RESIZE_LOANS 1\n"); }
     if g_tc_has_task_holder_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_HOLDER_LOANS 1\n"); }
     if g_cg_thv_cnt > 0 { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_HOLDER_GRAPHS 1\n"); }

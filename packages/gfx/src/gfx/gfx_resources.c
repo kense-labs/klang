@@ -373,7 +373,8 @@ k_gfx_texture k_gfx_create_texture(const k_gfx_texture_desc *desc) {
         return h;
     }
     SDL_GPUSampleCount sc = gfx_samples(d.samples);
-    if (sc != SDL_GPU_SAMPLECOUNT_1 && !SDL_GPUTextureSupportsSampleCount(gfx.dev, format, sc)) {
+    if (sc != SDL_GPU_SAMPLECOUNT_1 &&
+        (gfx_cov_fi("pkg.gfx.msaa_unsup") || !SDL_GPUTextureSupportsSampleCount(gfx.dev, format, sc))) {
         gfx_fail("this device does not support %dx MSAA for texture format %d", d.samples, d.format);
         return h;
     }

@@ -80,7 +80,12 @@ fn dap_io_parse_i64(s: const u8[:]) -> i64 {
     else if i < s.len && s[i] == '+' { i += 1; }
     var v: i64 = 0;
     while i < s.len && s[i] >= '0' && s[i] <= '9' {
-        v = v * 10 + (s[i] - '0');
+        let d = (s[i] - '0') as i64;
+        if v < 922337203685477580 || (v == 922337203685477580 && d <= 7) {
+            v = v * 10 + d;
+        } else {
+            v = 9223372036854775807;
+        }
         i += 1;
     }
     if neg { -v } else { v }
@@ -97,7 +102,7 @@ fn dap_io_is_content_length_ci(line: const u8[:]) -> bool {
     true
 }
 
-fn dap_io_pipe_refill(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64) -> bool {
+fn dap_io_pipe_refill(rbuf: u8[>..]&, rpos: i64&, tmp: u8[:]) -> bool {
     if rpos > 0 && rpos >= rbuf.len {
         rbuf.clear();
         rpos = 0;
@@ -111,13 +116,13 @@ fn dap_io_pipe_refill(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64) -> bool {
         rbuf.resize(rem);
         rpos = 0;
     }
-    let n = hh_dap_proc_read_stdout(tmp_ptr, 4096);
-    if n <= 0 { return false; }
-    let _ = ffi::bytes(tmp_ptr, n, rbuf);
+    let n = hh_dap_proc_read_stdout(tmp);
+    if n <= 0 || n > tmp.len { return false; }
+    rbuf.append(tmp[..n]);
     true
 }
 
-fn dap_io_pipe_read_line(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64, line: u8[>..]&) -> bool {
+fn dap_io_pipe_read_line(rbuf: u8[>..]&, rpos: i64&, tmp: u8[:], line: u8[>..]&) -> bool {
     line.clear();
     loop {
         var i = rpos;
@@ -131,12 +136,12 @@ fn dap_io_pipe_read_line(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64, line: u8[>..]
             }
             i += 1;
         }
-        if !dap_io_pipe_refill(rbuf, rpos, tmp_ptr) { return false; }
+        if !dap_io_pipe_refill(rbuf, rpos, tmp) { return false; }
     }
     false
 }
 
-fn dap_io_pipe_read_exact(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64, want: i64, out: u8[>..]&) -> bool {
+fn dap_io_pipe_read_exact(rbuf: u8[>..]&, rpos: i64&, tmp: u8[:], want: i64, out: u8[>..]&) -> bool {
     out.clear();
     while out.len < want {
         let avail = rbuf.len - rpos;
@@ -145,25 +150,25 @@ fn dap_io_pipe_read_exact(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64, want: i64, o
             if avail < take { take = avail; }
             out.append(rbuf[rpos..(rpos + take)]);
             rpos += take;
-        } else if !dap_io_pipe_refill(rbuf, rpos, tmp_ptr) {
+        } else if !dap_io_pipe_refill(rbuf, rpos, tmp) {
             return false;
         }
     }
     true
 }
 
-fn dap_io_pipe_read_msg(rbuf: u8[>..]&, rpos: i64&, tmp_ptr: u64, body: u8[>..]&) -> bool {
+fn dap_io_pipe_read_msg(rbuf: u8[>..]&, rpos: i64&, tmp: u8[:], body: u8[>..]&) -> bool {
     var length: i64     = -1;
     var line:   u8[>..] = [];
     loop {
-        if !dap_io_pipe_read_line(rbuf, rpos, tmp_ptr, line) { return false; }
+        if !dap_io_pipe_read_line(rbuf, rpos, tmp, line) { return false; }
         if line.len == 0 { break; }
         if dap_io_is_content_length_ci(line[..]) {
             length = dap_io_parse_i64(line[15..]);
         }
     }
     if length < 0 || length > 67108864 { return false; }
-    dap_io_pipe_read_exact(rbuf, rpos, tmp_ptr, length, body)
+    dap_io_pipe_read_exact(rbuf, rpos, tmp, length, body)
 }
 
 export raw "klang_dap_client_thread" fn dap_client_thread_entry(_arg: u64) {
@@ -178,8 +183,8 @@ export raw "klang_dap_stderr_thread" fn dap_stderr_thread_entry(_arg: u64) {
     let tmp = ffi::alloc(4096);
     if tmp == 0 { return; }
     loop {
-        let n = hh_dap_proc_read_stderr(tmp, 4096);
-        if n <= 0 { break; }
+        let n = hh_dap_proc_read_stderr(tmp[..]);
+        if n <= 0 || n > tmp.len { break; }
         ffi::mutex_lock(g_dap_err_mu);
         if g_dap_err_buf != 0 && g_dap_err_len < DAP_ERR_CAP {
             var take = n;
@@ -187,7 +192,7 @@ export raw "klang_dap_stderr_thread" fn dap_stderr_thread_entry(_arg: u64) {
             if take > 0 {
                 for i in 0..take {
                     ffi::store_u8(g_dap_err_buf + ((g_dap_err_len + i) as u64),
-                                  ffi::load_u8(tmp + (i as u64)));
+                                  tmp[i]);
                 }
                 g_dap_err_len += take;
             }
@@ -226,8 +231,13 @@ export raw "klang_dap_backend_thread" fn dap_backend_thread_entry(_arg: u64) {
             } else {
                 dap_io_push_item(2, raw[..]);
             }
+            ffi::mutex_unlock(g_dap_pend_mu);
+            // Unclaimed responses may belong to an asynchronous launch.
+            // The session thread checks the sequence before forwarding.
+            if p == 0 { dap_io_push_item(5, raw[..]); }
+        } else {
+            dap_io_push_item(2, raw[..]);
         }
-        ffi::free(tmp);
     }
     ffi::mutex_lock(g_dap_pend_mu);
     g_dap_backend_eof = 1;
@@ -381,4 +391,17 @@ fn dap_io_stop() {
     hh_dap_proc_join_destroy();
     g_dap_joined = true;
     g_dap_started = false;
+}
+
+fn dap_io_shutdown() {
+    if !g_dap_io_init { return; }
+    dap_io_stop();
+    if g_dap_err_buf != 0 { ffi::free(g_dap_err_buf); g_dap_err_buf = 0; g_dap_err_len = 0; }
+    if g_dap_q_cv != 0 { ffi::cond_free(g_dap_q_cv); g_dap_q_cv = 0; }
+    if g_dap_q_mu != 0 { ffi::mutex_free(g_dap_q_mu); g_dap_q_mu = 0; }
+    if g_dap_pend_cv != 0 { ffi::cond_free(g_dap_pend_cv); g_dap_pend_cv = 0; }
+    if g_dap_pend_mu != 0 { ffi::mutex_free(g_dap_pend_mu); g_dap_pend_mu = 0; }
+    if g_dap_write_mu != 0 { ffi::mutex_free(g_dap_write_mu); g_dap_write_mu = 0; }
+    if g_dap_err_mu != 0 { ffi::mutex_free(g_dap_err_mu); g_dap_err_mu = 0; }
+    g_dap_io_init = false;
 }

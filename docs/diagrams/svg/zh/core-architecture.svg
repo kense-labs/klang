@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="736" viewBox="0 0 1000 736" role="img" aria-labelledby="title description">
   <title id="title">K · 核心架构</title>
-  <desc id="description">K 编译器面向原生可执行文件、WASI Preview 1 命令模块及 TinyCC 生成 C 代码，各路径均采用对应目标的 K 运行时，Cordis 则依据项目锁文件选配可选服务。</desc>
+  <desc id="description">K 编译器面向55 KB 原生二进制、WASI Preview 1 命令模块及 TinyCC C11 与 AArch64 Mach-O · 代码生成，各路径均采用对应目标的 K 运行时，Cordis 则依据项目锁文件选配可选服务。</desc>
   <rect width="1000" height="736" rx="14" fill="#F8F6F0"/>
   <g font-family='"PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", Menlo, monospace'>
     <rect x="36" y="24" width="928" height="42" rx="8" fill="#141413" stroke="none" stroke-width="1.15"/>
     <text x="54" y="51" fill="#FDFCF9" font-size="20" text-anchor="start" font-weight="700">K · 核心架构</text>
-    <text x="36" y="92" fill="#645F56" font-size="15" text-anchor="start">语言语义、目标运行时与 Cordis 组合机制</text>
+    <text x="36" y="92" fill="#645F56" font-size="15" text-anchor="start">100% 纯 K 自举核心（零 C++）、多目标后端与可选 Cordis 扩展</text>
     <g>
     <rect x="36" y="115" width="296" height="72" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="184.0" y="145.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">程序输入</text>
@@ -15,11 +15,11 @@
     <g>
     <rect x="352" y="115" width="296" height="72" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="500.0" y="145.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">工具链入口</text>
-    <text x="500.0" y="167.0" fill="#645F56" font-size="14.5" text-anchor="middle">k CLI · 编辑器 / LSP</text>
+    <text x="500.0" y="167.0" fill="#645F56" font-size="14.5" text-anchor="middle">k CLI · LSP · DAP · k task</text>
     </g>
     <g>
     <rect x="668" y="115" width="296" height="72" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
-    <text x="816.0" y="145.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">项目选配</text>
+    <text x="816.0" y="145.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">可选 Cordis 锁</text>
     <text x="816.0" y="167.0" fill="#645F56" font-size="14.5" text-anchor="middle">清单 · 锁文件 · 输入摘要</text>
     </g>
     <path d="M184 187V222" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -30,8 +30,8 @@
     <polyline points="812,215 816,222 820,215" fill="none" stroke="#394DF2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="36" y="222" width="596" height="208" rx="8" fill="#FDFCF9" stroke="#141413" stroke-width="1.15"/>
     <rect x="660" y="222" width="304" height="208" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
-    <text x="54" y="253" fill="#141413" font-size="17" text-anchor="start" font-weight="700">K 编译器核心</text>
-    <text x="678" y="253" fill="#141413" font-size="17" text-anchor="start" font-weight="700">CORDIS 微内核</text>
+    <text x="54" y="253" fill="#141413" font-size="17" text-anchor="start" font-weight="700">K 自举编译器核心 (src/k/)</text>
+    <text x="678" y="253" fill="#141413" font-size="17" text-anchor="start" font-weight="700">CORDIS（可选扩展）</text>
     <g>
     <rect x="53" y="277" width="170" height="98" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="138.0" y="309.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">加载与解析</text>
@@ -46,22 +46,22 @@
     </g>
     <g>
     <rect x="445" y="277" width="170" height="98" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
-    <text x="530.0" y="309.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">生成 C 代码</text>
-    <text x="530.0" y="331.0" fill="#645F56" font-size="14" text-anchor="middle">优化 · BCE</text>
-    <text x="530.0" y="353.0" fill="#645F56" font-size="14" text-anchor="middle">布局 · 代码生成</text>
+    <text x="530.0" y="309.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">C11 与 AArch64 Mach-O · 代码生成</text>
+    <text x="530.0" y="331.0" fill="#645F56" font-size="14" text-anchor="middle">C11 与 AArch64 Mach-O</text>
+    <text x="530.0" y="353.0" fill="#645F56" font-size="14" text-anchor="middle">零开销静态检查</text>
     </g>
     <path d="M223 326H245" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <polyline points="238,330 245,326 238,322" fill="none" stroke="#141413" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M419 326H441" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <polyline points="434,330 441,326 434,322" fill="none" stroke="#141413" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="334" y="403" fill="#645F56" font-size="14" text-anchor="middle">共享 K 前端 · 面向目标的布局与静态检查</text>
+    <text x="334" y="403" fill="#645F56" font-size="14" text-anchor="middle">三阶段逐字节不动点自举 · 全仓零 C++</text>
     <g>
     <rect x="677" y="277" width="270" height="98" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
     <text x="812.0" y="309.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">解析 · 校验 · 激活</text>
     <text x="812.0" y="331.0" fill="#645F56" font-size="14" text-anchor="middle">ABI · 依赖 · 授权</text>
     <text x="812.0" y="353.0" fill="#645F56" font-size="14" text-anchor="middle">锁定提供方代际版本</text>
     </g>
-    <text x="812" y="403" fill="#645F56" font-size="14" text-anchor="middle">项目级服务契约</text>
+    <text x="812" y="403" fill="#645F56" font-size="14" text-anchor="middle">默认解耦 (-DK_ENABLE_CORDIS=ON)</text>
     <path d="M334 430V458M132 458H536" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M132 458V486" fill="none" stroke="#141413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <polyline points="128,479 132,486 136,479" fill="none" stroke="#141413" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -79,14 +79,14 @@
     <polyline points="808,479 812,486 816,479" fill="none" stroke="#394DF2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     <g>
     <rect x="36" y="486" width="192" height="82" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
-    <text x="132.0" y="510.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">原生 C 工具链</text>
-    <text x="132.0" y="532.0" fill="#645F56" font-size="13" text-anchor="middle">k build</text>
-    <text x="132.0" y="554.0" fill="#645F56" font-size="13" text-anchor="middle">原生可执行文件</text>
+    <text x="132.0" y="510.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">原生 AOT 构建</text>
+    <text x="132.0" y="532.0" fill="#645F56" font-size="13" text-anchor="middle">k build (--backend=c|native)</text>
+    <text x="132.0" y="554.0" fill="#645F56" font-size="13" text-anchor="middle">55 KB 原生二进制</text>
     </g>
     <g>
     <rect x="238" y="486" width="192" height="82" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
     <text x="334.0" y="510.0" fill="#141413" font-size="15" text-anchor="middle" font-weight="700">WASI SDK Clang</text>
-    <text x="334.0" y="532.0" fill="#645F56" font-size="13" text-anchor="middle">k build → .wasm</text>
+    <text x="334.0" y="532.0" fill="#645F56" font-size="13" text-anchor="middle">k build (--backend=c|native) → .wasm</text>
     <text x="334.0" y="554.0" fill="#645F56" font-size="13" text-anchor="middle">Preview 1 命令模块</text>
     </g>
     <g>
@@ -98,8 +98,8 @@
     <g>
     <rect x="36" y="592" width="596" height="80" rx="8" fill="#FDFCF9" stroke="#D4CDC0" stroke-width="1.15"/>
     <text x="334.0" y="615.0" fill="#141413" font-size="17" text-anchor="middle" font-weight="700">K 目标运行时</text>
-    <text x="334.0" y="637.0" fill="#645F56" font-size="14.5" text-anchor="middle">数据栈 · 任务帧 · C ABI</text>
-    <text x="334.0" y="659.0" fill="#645F56" font-size="14.5" text-anchor="middle">WASI 校验栈增长 · 原生目标支持工作线程</text>
+    <text x="334.0" y="637.0" fill="#645F56" font-size="14.5" text-anchor="middle">数据栈 · OS Reactor (kqueue/epoll) · 任务帧</text>
+    <text x="334.0" y="659.0" fill="#645F56" font-size="14.5" text-anchor="middle">零 C 标准库 (TLS 1.3/密码学/TTY) · 隔离工作线程</text>
     </g>
     <g>
     <rect x="660" y="486" width="304" height="186" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.15"/>
@@ -110,6 +110,6 @@
     <text x="812.0" y="628.0" fill="#645F56" font-size="14" text-anchor="middle">依赖锁 · 代际生命周期</text>
     </g>
     <rect x="36" y="684" width="928" height="38" rx="8" fill="#394DF2" stroke="none" stroke-width="1.15"/>
-    <text x="500.0" y="708" fill="#FDFCF9" font-size="14" text-anchor="middle">K 负责校验程序，Cordis 负责为宿主组合所选服务。</text>
+    <text x="500.0" y="708" fill="#FDFCF9" font-size="14" text-anchor="middle">默认构建为纯 K 核心 (K_ENABLE_CORDIS=OFF)；Cordis 作为可选扩展按锁组合服务。</text>
   </g>
 </svg>

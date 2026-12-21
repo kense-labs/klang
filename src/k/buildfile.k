@@ -46,7 +46,11 @@ fn sh_bf_err(src: const u8[:], pos: i64, msg: const u8[:], err: u8[>..]&) {
     err.append(msg); err.push(0);
 }
 
-recursive fn sh_bf_parse_val(src: const u8[:], pos: i64&, out: u8[>..]&, err: u8[>..]&) -> bool {
+recursive fn sh_bf_parse_val(src: const u8[:], pos: i64&, out: u8[>..]&, err: u8[>..]&, depth: i32 = 0) -> bool {
+    if depth > 64 {
+        sh_bf_err(src, pos, "list nesting depth exceeds limit", err);
+        return false;
+    }
     if pos >= g_toks.len || g_toks[pos].kind == TK_ERROR {
         sh_bf_err(src, pos, "expected a string, an integer, true, false or a [list]", err);
         return false;
@@ -77,7 +81,7 @@ recursive fn sh_bf_parse_val(src: const u8[:], pos: i64&, out: u8[>..]&, err: u8
         pos += 1;
         out.push('L');
         while pos < g_toks.len && g_toks[pos].kind != TK_RBRACKET {
-            if !sh_bf_parse_val(src, pos, out, err) { return false; }
+            if !sh_bf_parse_val(src, pos, out, err, depth + 1) { return false; }
             if pos < g_toks.len && g_toks[pos].kind == TK_COMMA {
                 pos += 1;
             } else if pos >= g_toks.len || g_toks[pos].kind != TK_RBRACKET {
@@ -459,6 +463,28 @@ fn sh_load_sidecar(sidecar_path: const u8[:], pkg_root: const u8[:], is_program:
     if is_program {
         if !sh_bf_get_str(packed[..], sidecar_path, "output", prog_output, err) {
             out.append(err[..]); return -1;
+        }
+        if prog_output.len > 0 {
+            if prog_output[0] == '/' || prog_output[0] == '\\' ||
+               (prog_output.len >= 2 && prog_output[1] == ':') {
+                out.append(sidecar_path);
+                out.append(": output must be a relative filename inside the project");
+                return -1;
+            }
+            var pi: i64 = 0;
+            while pi < prog_output.len {
+                if prog_output[pi] == '/' || prog_output[pi] == '\\' || prog_output[pi] == 0 {
+                    out.append(sidecar_path);
+                    out.append(": output must not contain path separators");
+                    return -1;
+                }
+                pi += 1;
+            }
+            if sh_bytes_eq(prog_output[..], ".") || sh_bytes_eq(prog_output[..], "..") {
+                out.append(sidecar_path);
+                out.append(": output must be a valid filename");
+                return -1;
+            }
         }
     }
     res.append(prog_output[..]); res.push(0);

@@ -294,27 +294,36 @@ static int64_t k_hh_runtime_file(uint64_t addr, int64_t n) {
     return 0;
 }
 
-static void k_hh_exe_path(void) {
-#ifdef _WIN32
-    char path[4096];
-    DWORD n = GetModuleFileNameA(NULL, path, (DWORD)sizeof path);
-    if (n > 0 && n < sizeof path) { k_reply_set(path, (size_t)n); return; }
-#elif defined(__linux__)
-    char path[4096];
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path);
-    if (n > 0 && (size_t)n < sizeof path) { k_reply_set(path, (size_t)n); return; }
-#elif defined(__APPLE__)
-    char path[4096];
-    uint32_t sz = (uint32_t)sizeof path;
-    if (_NSGetExecutablePath(path, &sz) == 0) {
-        char *resolved = realpath(path, NULL);
-        if (resolved) {
-            k_reply_set_cstr(resolved);
-            free(resolved);
-            return;
-        }
-    }
+#ifdef K_COVERAGE_BUILD
+int k_host_fi(const char *tag) {
+    const char *env = getenv("K_HOST_FI");
+    return env && strcmp(env, tag) == 0;
+}
 #endif
+
+static void k_hh_exe_path(void) {
+    if (!k_host_fi("host.exe_fallback")) {
+#ifdef _WIN32
+        char path[4096];
+        DWORD n = GetModuleFileNameA(NULL, path, (DWORD)sizeof path);
+        if (n > 0 && n < sizeof path) { k_reply_set(path, (size_t)n); return; }
+#elif defined(__linux__)
+        char path[4096];
+        ssize_t n = readlink("/proc/self/exe", path, sizeof path);
+        if (n > 0 && (size_t)n < sizeof path) { k_reply_set(path, (size_t)n); return; }
+#elif defined(__APPLE__)
+        char path[4096];
+        uint32_t sz = (uint32_t)sizeof path;
+        if (_NSGetExecutablePath(path, &sz) == 0) {
+            char *resolved = realpath(path, NULL);
+            if (resolved) {
+                k_reply_set_cstr(resolved);
+                free(resolved);
+                return;
+            }
+        }
+#endif
+    }
     k_reply_set_cstr(g_host_argv0);
 }
 
@@ -426,7 +435,12 @@ static int64_t k_hh_lock_acquire(uint64_t path_addr, int64_t path_n, int64_t mod
         int flags = (mode == 1) ? LOCK_SH : LOCK_EX;
         if (mode == 2) flags |= LOCK_NB;
         int rc;
-        do { rc = flock(fd, flags); } while (rc < 0 && errno == EINTR);
+        if (k_host_fi("host.lock_err")) {
+            rc = -1;
+            errno = EIO;
+        } else {
+            do { rc = flock(fd, flags); } while (rc < 0 && errno == EINTR);
+        }
         if (rc == 0) {
             handle = (intptr_t)fd;
         } else {
@@ -668,7 +682,9 @@ static KJitLaunch g_jit_launch = { 0 };
 static void k_jit_push_sym(const char *name, const void *addr) {
     if (g_jit_launch.sym_count >= g_jit_launch.sym_cap) {
         size_t nc = g_jit_launch.sym_cap ? g_jit_launch.sym_cap * 2 : 64;
-        g_jit_launch.syms = (KJitSym *)realloc(g_jit_launch.syms, nc * sizeof(KJitSym));
+        KJitSym *ns = (KJitSym *)realloc(g_jit_launch.syms, nc * sizeof(KJitSym));
+        if (!ns) abort();
+        g_jit_launch.syms = ns;
         g_jit_launch.sym_cap = nc;
     }
     g_jit_launch.syms[g_jit_launch.sym_count].name = k_dup_cstr(name);
@@ -730,7 +746,9 @@ static void k_hh_jit_prepare(uint64_t csrc_addr, int64_t cl, uint64_t lib_addr, 
         int64_t slen = (int64_t)(z - (ap + pos));
         if (g_jit_launch.progarg_count >= acap) {
             acap = acap ? acap * 2 : 8;
-            g_jit_launch.progargs = (char **)realloc(g_jit_launch.progargs, acap * sizeof(char *));
+            char **na = (char **)realloc(g_jit_launch.progargs, acap * sizeof(char *));
+            if (!na) abort();
+            g_jit_launch.progargs = na;
         }
         g_jit_launch.progargs[g_jit_launch.progarg_count++] = k_dup_slice(ap + pos, slen);
         pos += slen + 1;
@@ -757,7 +775,9 @@ static void k_hh_jit_prepare(uint64_t csrc_addr, int64_t cl, uint64_t lib_addr, 
         int64_t l2 = (int64_t)(z2 - (dp + p2));
         if (g_jit_launch.debug_fn_count >= dcap) {
             dcap = dcap ? dcap * 2 : 16;
-            g_jit_launch.debug_fns = (KJitFnPair *)realloc(g_jit_launch.debug_fns, dcap * sizeof(KJitFnPair));
+            KJitFnPair *nd = (KJitFnPair *)realloc(g_jit_launch.debug_fns, dcap * sizeof(KJitFnPair));
+            if (!nd) abort();
+            g_jit_launch.debug_fns = nd;
         }
         g_jit_launch.debug_fns[g_jit_launch.debug_fn_count].cname = k_dup_slice(dp + pos, l1);
         g_jit_launch.debug_fns[g_jit_launch.debug_fn_count].kname = k_dup_slice(dp + p2, l2);
@@ -781,11 +801,9 @@ typedef struct KJitBtCtx {
 static const char *k_jit_lookup_kname(const char *fn) {
     if (!fn || !*fn) return NULL;
     const char *stripped = fn[0] == '_' ? fn + 1 : fn;
-    for (size_t i = 0; i < g_jit_launch.debug_fn_count; i++)
-        if (strcmp(g_jit_launch.debug_fns[i].cname, fn) == 0) return g_jit_launch.debug_fns[i].kname;
-    if (stripped != fn) {
-        for (size_t i = 0; i < g_jit_launch.debug_fn_count; i++)
-            if (strcmp(g_jit_launch.debug_fns[i].cname, stripped) == 0) return g_jit_launch.debug_fns[i].kname;
+    for (size_t i = 0; i < g_jit_launch.debug_fn_count; i++) {
+        const char *cn = g_jit_launch.debug_fns[i].cname;
+        if (strcmp(cn, fn) == 0 || strcmp(cn, stripped) == 0) return g_jit_launch.debug_fns[i].kname;
     }
     return NULL;
 }
@@ -811,10 +829,9 @@ static int k_jit_bt_cb(void *opaque, void *pc, const char *file, int line,
         ctx->printed_header = 1;
     }
     const char *tag = ctx->shown == 0 ? "at" : "by";
-    if (file && *file && line > 0)
-        fprintf(stderr, "  %s %s (%s:%d)\n", tag, display, file, line);
-    else
-        fprintf(stderr, "  %s %s\n", tag, display);
+    fprintf(stderr, "  %s %s", tag, display);
+    if (file && *file && line > 0) fprintf(stderr, " (%s:%d)", file, line);
+    fputc('\n', stderr);
     fflush(stderr);
     ctx->shown++;
     if (strcmp(display, "main") == 0 || strcmp(raw, "main_g") == 0 || strcmp(stripped, "main_g") == 0)
@@ -833,19 +850,23 @@ static int k_jit_compile_worker(void *vp) {
     KJitCompileCtx *cc = (KJitCompileCtx *)vp;
     KBuf diags = { NULL, 0, 0 };
     TCCState *s = tcc_new();
-    if (!s) {
-        kbuf_append(&cc->err, "libtcc: out of memory", 21);
-        return 1;
-    }
+    if (!s) { kbuf_append(&cc->err, "libtcc: out of memory", 21); return 1; }
     tcc_set_error_func(s, &diags, k_jit_diag_cb);
     tcc_set_lib_path(s, g_jit_launch.libpath);
     tcc_set_options(s, "-nostdinc -nostdlib -Wl,-nostdlib");
     if (g_jit_launch.is_debug) tcc_set_options(s, "-bt64");
 
     size_t lplen = strlen(g_jit_launch.libpath);
-    char *inc1 = (char *)malloc(lplen + 32);
+    char *inc1 = k_host_fi("host.jit.inc_oom") ? NULL : (char *)malloc(lplen + 32);
     char *inc2 = (char *)malloc(lplen + 32);
     char *sup = (char *)malloc(lplen + 32);
+    if (!inc1 || !inc2 || !sup) {
+        free(inc1); free(inc2); free(sup);
+        tcc_delete(s);
+        free(diags.data);
+        kbuf_append(&cc->err, "libtcc: out of memory", 21);
+        return 1;
+    }
     snprintf(inc1, lplen + 32, "%s/klang/include", g_jit_launch.libpath);
     snprintf(inc2, lplen + 32, "%s/include", g_jit_launch.libpath);
 #ifdef _WIN32
@@ -939,6 +960,7 @@ int k_host_execute_pending_jit(void) {
 
     size_t argc = 1 + g_jit_launch.progarg_count;
     char **argv = (char **)malloc((argc + 1) * sizeof(char *));
+    if (!argv) abort();
     argv[0] = k_dup_cstr(g_jit_launch.progname);
     for (size_t i = 0; i < g_jit_launch.progarg_count; i++)
         argv[i + 1] = k_dup_cstr(g_jit_launch.progargs[i]);

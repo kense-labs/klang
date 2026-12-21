@@ -47,33 +47,38 @@ Cordis 测试会在替换提供方（provider）期间保持其存活，并测�
 `cordis_source_transform` 针对普通 K 编译器运行可选构建驱动（build driver）。它检查多模块转换、保留的二进制产物、UTF-8 诊断映射、过期锁、ABI 拒绝、无效输出路径、输入漂移以及向同一目录的并发发布。
 [可选构建驱动](design/source_transforms.md#optional-build-driver)
 
-`cordis_locked_build` 在启用 `--offline` 的 `k check` 与 `k build` 中使用同一份锁文件。它检查 ABI 拒绝、分析期间的变更，以及出错时保留旧输出。它会从生成的可执行文件中提取图结构，并在 macOS 可执行文件缓存可用时检查缓存复用与失效。
-`cordis_tcp_receive` 测试通过 `k run` 与 `k build` 运行回环（loopback）TCP 接收。任务在等待原生接收之前会让出执行权。该测试涵盖接收字节、EOF、TCP 重置，以及在启动前、提供方替换期间和作用域退出时的取消操作。该夹具在替换期间延迟完成，以验证在另一个 K 任务运行时，套接字和旧提供方仍保持存活。
-`cordis_application_stream` 使用 `k-cordis resolve` 生成启动锁和替换锁（`cordis_pure_core_interop` 则验证纯核心 `k` 通过显式 `import cordis from "<path>/extensions/cordis/pkg"` 与独立 `k-cordis` 协同工作）。一个 K 应用程序打开可选宿主，在两种后端中处理真实的 TCP 数据并检查其活动图。它检查队列策略是否在流提供方之前启动，并拒绝超出其限制的套接字请求。过期锁、ABI 不匹配以及提供方启动期间变更的输入会触发逆序回滚。替换后的提供方在旧套接字仍处于挂起状态时为新请求提供服务。队列已满时会停止读取，且已退役的流提供方及其策略会在泵（pump）和读取器释放后按逆序停止。
+核心集成测试夹具如下：
 
 `cordis_tcp_stream` 测试通过 `k run` 与 `k build` 驱动一个双槽流（two-slot stream）。它填满队列，验证在槽位释放前提交计数保持不变，并检查按 FIFO 顺序交付到更小切片中。它涵盖 EOF、缓冲字节后紧跟套接字错误、轮询前取消、接收期间释放读取器以及排空（drain）期间替换提供方。TCP 夹具检查当对端空闲时原生轮询计数保持固定，以及后续载荷会唤醒等待者。
 
-使用 `scripts/package_release.py` 暂存发布版本后，运行 `python scripts/archive_release.py dist/klang dist/klang.tar.gz`。如需 ZIP 发布包，请使用 `.zip` 后缀。发布工作流会将 `SOURCE_DATE_EPOCH` 设为源码提交时间。归档器使用该时间戳并按路径排序条目，因此相同的打包字节在相同的压缩工具链下可生成相同的归档文件。请分别对比干净构建的载荷，以验证编译器和链接产物。
+### 发布包归档与可复现校验
+
+使用 `scripts/package_release.py` 暂存发布版本后，执行 `python scripts/archive_release.py dist/klang dist/klang.tar.gz`（如需 ZIP 包请改用 `.zip` 后缀）。发布工作流会将 `SOURCE_DATE_EPOCH` 设为提交时间并按路径排序条目，确保相同字节在一致的压缩工具链下产出完全一致的归档。
 
 <a id="rebuilding-core-and-bundled-releases"></a>
 ### 重新构建核心版与捆绑版发布
 
-在 macOS 上，使用 Python 3.12 或更高版本、CMake、Ninja 以及选定的 Xcode 工具链运行核心发布验证器：
+在 macOS 上，使用 Python 3.12+、CMake、Ninja 以及选定的 Xcode 工具链运行核心发布验证器：
 
 ```sh
 python3 scripts/reproduce_core.py --out build/repro-core --version 0.0.0-repro
 ```
 
-该验证器将工作源码捕获到两个全新的源码和 Ninja 构建目录中。`inputs.json` 记录提交（commit）、工作区文件与 vendored 输入、编译器和链接器指纹、SDK 版本和设置摘要、配置选项、归档纪元（epoch）以及打包工具。本地工作区变更也会包含并在记录中标明。传入 `--lock build/repro-core/inputs.json` 可在后续使用新输出目录、相同版本和纪元选项的调用中强制要求完全一致的输入。
+该验证器会将工作源码捕获到两个全新的源码与 Ninja 构建目录中，并在 `inputs.json` 中记录提交哈希、工作区/vendored 输入、编译器与链接器指纹、SDK 版本、配置选项、归档纪元及打包工具。传入 `--lock build/repro-core/inputs.json` 可在后续调用中强制校验输入完全一致。
 
-使用 `--profile bundled` 可构建包含物理、图形（gfx）、音频和 UI 的版本。`--deps` 接受包含固定版本 `k_box3d.tar.gz`、`k_sdl.tar.gz` 和 `k_nuklear.tar.gz` 文件的目录，或包含相同归档的 CMake FetchContent 缓存。每条通道（lane）会对照包声明检查归档摘要，然后解压各自的源码树。
+如需同时构建包含 `physics`、`gfx`、`audio` 与 `ui` 的捆绑版，可传入 `--profile bundled` 与固定版本依赖目录（`--deps`，包含 `k_box3d.tar.gz`、`k_sdl.tar.gz` 和 `k_nuklear.tar.gz`）：
 
 ```sh
 python3 scripts/reproduce_core.py --profile bundled --deps build/_deps \
   --out build/repro-bundled --version 0.0.0-repro --jobs 6 --serial
 ```
 
-该验证器按路径、权限模式（mode）和 SHA-256 对比暂存载荷，然后对比两个归档的摘要。它会将配置好的源码树和构建树移开，解压其归档，并在空 `K_HOME` 环境下运行 `k check`、`k run` 和 `k build`。JIT 与原生运行结果均需匹配导览示例（tour）的预期输出。首次 macOS 原生构建必须复用随发布版选定系统 Clang 与 SDK 打包的运行时对象。带有损坏对象的隔离副本必须在本地重新构建并产生相同输出。另一项单独的离线检查会导入已打包的 Cordis 应用模块。`report.json` 按组件记录下载与安装字节数、冷构建与热构建耗时、修剪（pruning）前后的缓存字节数，以及失败时首个出现差异的输入或载荷条目。捆绑版冒烟测试在没有显示器或音频设备的情况下测试已链接的包与 JIT。每次构建都有各自的日志和载荷清单。使用 `--serial` 可在同一台宿主机上按顺序逐条计时运行各通道。
+验证器按以下阶段完成端到端可复现检验：
+
+1. **载荷与归档摘要比对**：逐一校验路径、权限模式与 SHA-256，并比对两条通道的最终归档摘要。
+2. **隔离解压冒烟**：移开源码与构建树，在空 `K_HOME` 下执行 `k check`、`k run` 与 `k build`，确认 JIT 与原生运行输出均匹配导览示例，且离线导入 Cordis 模块正常。
+3. **运行时对象缓存校验**：首次 macOS 原生构建必须复用随发布版打包的系统 Clang 运行时对象；损坏副本则必须在本地自动重建并产出一致结果。
+4. **详细度量报告**：`report.json` 按组件记录下载/安装字节数、冷/热构建耗时、修剪前后缓存大小及首个差异条目；传入 `--serial` 可在同机按顺序稳定计时。
 
 发布工作流在 macOS arm64 上运行此检查，并将经过验证的核心归档与各平台捆绑归档一并附带发布。
 
@@ -128,8 +133,8 @@ python3.12 bench/run_bench.py paired --exe dist/klang/k \
 | `expected/` | 共享的输出与运行时诊断预期结果。 |
 | `run_tests.py` | Python 测试运行器。 |
 | `toolchain_selection.py` | 运行器选择使用哪个编译器（`scripts/toolchain.py` 中的 `find_klang`）。给定的 `--exe` 路径会按原样转换为绝对路径后使用，即使 `build/` 中存在其他编译器。未指定 `--exe` 时，运行器依次选用 `build/Release/`、`build/RelWithDebInfo/`、`build/` 本身（针对单配置生成器）和 `build/Debug/` 中的第一个可用项，以确保常规运行使用优化版编译器，而断言版构建必须通过 `--exe` 显式指定。如果这些位置都没有编译器，或者 `--exe` 路径不存在，运行会直接终止，而不是回退使用其他编译器。这是一个由主运行器执行的单元测试。 |
-| `compiler_roots.cpp` | 根集并（join）定律、弱化反馈、与顺序无关的相等性以及刻意设计的比较投影；在两种原生配置下编译并运行。 |
-| `compiler_containers.cpp` | 在随机操作下将编译器的 `small_vector` 和 `flat_map` 与 `std::vector` 和 `std::unordered_map` 对比，覆盖内联/堆存储、扩容与擦除，以及 `flat_map` 对已擦除键的值单元的复用；在两种原生配置下编译并运行。 |
+| `core_unit_test.c` | 纯 C11 宿主与编译器辅助单元测试（路径规范化、诊断编码与自举不变量），通过 CTest 编译并运行。 |
+| `runtime_unit_test.c` | 纯 C11 运行时单元测试（数据栈、任务帧、工作线程、共享 `kqueue`/`epoll` OS Reactor 与终端 TTY 原语），通过 CTest 编译并运行。 |
 | `resource_paths.py` | Unicode 源码与 C 输出路径、JIT 入口源码资源根目录、带独立或内置运行时的原生可执行文件根目录、重定位，以及保持工作目录不变的文件访问。由主运行器调用。 |
 | `cli_paths.py` | 测试命令行与导入路径。对于生成的 C 或 `k build` 可执行文件，`-o` 可以指向尚不存在的目录。包源路径可以是 `"."` 或 `".."`，且 `--include` 路径可以以分隔符开头。未消解的导入必须报告所有搜索过的位置。其他用例包括将目录传给源文件参数或 `embed_file`，以及在旁边没有源码树的情况下运行编译器——此时编译器必须找到其配置好的标准库，并报告 `--gen-runtime-header` 找不到运行时源码。由主运行器调用。 |
 | `extern_types.py` | 一个被导入的 extern 接口和 C 适配器，包含未使用和部分使用的函数：切片、引用所指类型和返回类型在 O0/O2 下通过原生 C 和 TinyCC 均可用于头文件，未使用的 extern 无需实现。由主运行器调用。 |
@@ -232,7 +237,7 @@ TinyCC 运行在 sanitizer 下会被跳过，因为此时未插桩的程序运�
 | O0/O1/O2 下的 `optimize.k` | 检查 `--specs` 中具名的尾递归函数体：受支持的整数累加器递归和普通递归会变成循环，包括沿链表遍历并将从参数读出的节点继续传递的递归。取模、浮点重结合、非局部返回帧、嵌套循环内的返回以及向下传递局部变量的引用，均保留其自调用。混合运算符会保留不符合条件的调用。前置局部变量会阻止基例内联率先消耗这些用例。`gb_` 函数统计其首条语句的拷贝次数：当测试比较未赋值的参数时（包括用 UFCS 编写的自调用），受保护的基例内联会在每个自调用点拷贝一次函数体，但当测试读取全局变量或节点、执行算术运算或读取已赋值的参数时则不会拷贝。优化器创建的超过 `i64.max` 的 `u64`（此处为折叠操作与 `tre_and` 的起始累加器）会转储为该无符号值。 |
 | O1 下的 `optimize.k` 及其 C 代码 | 返回两个值的 `inline fn` `il_pair` 在 K 中保持为调用形式，但在 C 中声明为 `K_INLINE`，交由 C 编译器内联（规范 §7.13）。不带该关键字的 `il_big` 副本 `il_plain` 则不会如此声明。 |
 | `docs/reference.md` | 语言参考文档中的每一个 ```` ```klang ```` 代码块都能编译（按原文或包装进 `main`），标有 `// error` 的代码块编译失败，没有任何代码块产生警告，且在支持 JIT 运行的情况下，每个完整程序都会打印其后紧跟的代码块所展示的输出。`scripts/check_doc_examples.py` 像示例运行器那样在独立进程中完成该工作，并将代码块写到 `build/gen/<profile>/doc_examples/` 下；其文档字符串说明了文档用于标记仅作片段或只编译不运行的代码块的标记。手动对任意文档运行：`python scripts/check_doc_examples.py docs/reference.md --run -v`。 |
-| 命令行（`run_tests.py` 中的 `driver_verbs`） | 验证命令动词与其对应标志：`k run`（在支持 JIT 运行时）打印程序输出，`k check` 仅检查程序，且 `k run -o` 被拒绝；`k version` 与 `k --version` 打印编译器版本和运行时的 12 位十六进制数字；既非命令、选项也非文件的词会报未知命令并提示相近命令；`--color always` 和 `CLICOLOR_FORCE` 会为错误和指示符（caret）着色，而非终端输出或 `NO_COLOR` 则无颜色；`k check` 成功时不打印任何内容，加上 `--stats` 则打印其 `typechecked ok` 行；每种 shell 的补全脚本都列出了所有命令及其选项，bash 的脚本（在有 bash 时）能补全命令、选项和 `.k` 文件，zsh 的脚本能正常解析（在有 zsh 时）；`k help --man` 包含每个命令的帮助，groff（在有 groff 时）可无警告读取它；小于 64 KB 的 `--stack-reserve` 会被拒绝。关于帮助信息：`k --help` 列出命令但不列出隐藏标志；合起来看，run、build、check、fetch、format、toolchain、version、lsp 和 completion 的 `k <command> --help` 以及 `k help c` 和 `k help internals` 列出了 `src/main.cpp` 读取的除隐藏着色器选项外的每一个选项；`k help build` 列出 `--dry-run`；未知主题会被拒绝；不传文件或传给 `k build` 时无文件会打印用法说明。`k toolchain --json` 能在运行器找到 C 编译器的任何地方找到它，会转义 `K_HOME` 中的制表符，且不会把 `PATH` 上名为 `git` 的目录误认为 git；在完全没有 C 编译器时，`k toolchain` 会列出其查找过的每一个编译器；`k build --cc` 指向非程序文件时会说明无法启动它的原因。存在 C 编译器时，`k build` 会构建出可运行的可执行文件，而 `--dry-run` 会打印将要执行的命令而不实际构建。 |
+| 命令行（`run_tests.py` 中的 `driver_verbs`） | 验证命令动词与其对应标志：`k run`（在支持 JIT 运行时）打印程序输出，`k check` 仅检查程序，且 `k run -o` 被拒绝；`k version` 与 `k --version` 打印编译器版本和运行时的 12 位十六进制数字；既非命令、选项也非文件的词会报未知命令并提示相近命令；`--color always` 和 `CLICOLOR_FORCE` 会为错误和指示符（caret）着色，而非终端输出或 `NO_COLOR` 则无颜色；`k check` 成功时不打印任何内容，加上 `--stats` 则打印其 `typechecked ok` 行；每种 shell 的补全脚本都列出了所有命令及其选项，bash 的脚本（在有 bash 时）能补全命令、选项和 `.k` 文件，zsh 的脚本能正常解析（在有 zsh 时）；`k help --man` 包含每个命令的帮助，groff（在有 groff 时）可无警告读取它；小于 64 KB 的 `--stack-reserve` 会被拒绝。关于帮助信息：`k --help` 列出命令但不列出隐藏标志；合起来看，run、build、check、fetch、format、toolchain、version、lsp 和 completion 的 `k <command> --help` 以及 `k help c` 和 `k help internals` 列出了 `src/k/cli_main.k` 读取的除隐藏着色器选项外的每一个选项；`k help build` 列出 `--dry-run`；未知主题会被拒绝；不传文件或传给 `k build` 时无文件会打印用法说明。`k toolchain --json` 能在运行器找到 C 编译器的任何地方找到它，会转义 `K_HOME` 中的制表符，且不会把 `PATH` 上名为 `git` 的目录误认为 git；在完全没有 C 编译器时，`k toolchain` 会列出其查找过的每一个编译器；`k build --cc` 指向非程序文件时会说明无法启动它的原因。存在 C 编译器时，`k build` 会构建出可运行的可执行文件，而 `--dry-run` 会打印将要执行的命令而不实际构建。 |
 | `doc_comments.py` | `k --dump-docs` 打印程序声明、字段和变体的文档注释：即紧邻其正上方的一连串 `//` 行，去掉缩进。空行、块注释或任意 token 都会终止该连串注释，代码之后的注释不会开启文档注释，且后跟空行的横幅注释不属于任何声明。程序仍可通过检查和往返测试。 |
 | `format.py` | `k format`：每个标准（golden）用例经标准输入格式化后，会打印预期排版并成为不动点。这些用例涵盖由解析器 token 角色决定的空格（一元与二元运算符、泛型列表与比较运算、类型后缀、`as!`、`[>..<]`、区间）、当列表右括号另起一行时添加尾随逗号（但初始化器列表的 `..` 后、数组填充形式、括号或以 `return` 或裸 `break` 结尾的最后一个 match 分支之后不添加）、成列对齐的一组声明、缩进（制表符、续行保持相对所续行的偏移且不比其更靠左，从而使在运算符后折行的链式调用保持对齐在第一个操作数之下、括号对齐行随括号移动、折行头部或条件的函数体、`})`）、空行、`\r\n` 与字节序标记（BOM）、随行移动的尾随注释及保持对齐的一组对齐注释、随行移动的块注释与多行字符串，以及分号后保持表格排版的语句。命令行行为包括：原地重写文件、已格式化的文件保留其修改时间、`--check` 列出未格式化的文件（退出码 1）且不写入任何内容、目录遍历（`.k` 文件，排序，除非显式指定否则跳过点目录和构建树）、无法解析的文件保持原样而其余文件照常格式化（退出码 2，优先级高于 `--check` 的 1）、拒绝只读文件、无文件或 `-` 时的标准输入、错误参数、`--verify` 与帮助信息。文件的文档注释会按 `--dump-docs` 打印的内容保留下来。第二个任务 `format_sweep` 会对 `samples/`、`stdlib/`、`bench/` 和 `test/` 运行 `k format --verify`：每个文件都必须能够格式化、通过格式化器自身的校验（相同的 token 与注释、仅在右括号前添加逗号、解析后得到相同的转储与文档注释）且再次格式化后输出不变；唯一因无法解析而跳过的文件必须位于 `errors/` 或 `errors_tc/` 下，或者是那四个刻意损坏的夹具。 |
 | `lsp_protocol.py` | 通过协议驱动 `k lsp` 以检查编辑器查询、诊断信息、编辑、错误恢复、根节点变更以及跨多个程序的查询。见下文[语言服务器协议检查](#language-server-protocol-checks)。在首个客户端关闭前，对带有 `\r\n` 换行符的未保存文档请求 `textDocument/formatting` 会返回编辑列表，将其文本变为 `k format -` 的输出且仅触及发生变化的行；已格式化的文档返回空编辑，无法解析或未打开的文档返回 null。在包含孤立代理项（lone surrogate）后跟转义非 ASCII 字符的未保存文档中，其诊断信息应位于两者之后的 UTF-16 列号处。 |

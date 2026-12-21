@@ -90,6 +90,12 @@ async fn chan_consumer(ch: channel::ByteChannel, typed: channel::Channel<i64>,
            tok && tv == 77 && !tok2 && tv2 == 0 && v1_ok && v2_closed;
 }
 
+async fn close_bridges_soon(b1: ffi::CallbackBridge, b2: ffi::CallbackBridge) {
+    let _ = await delay_ms(10);
+    ffi::close_callback_bridge(b1);
+    ffi::close_callback_bridge(b2);
+}
+
 async fn test_net_and_channel() -> bool {
     // 1. Synchronous TCP loopback + outbound_ip + error paths
     var ip: u8[>..] = [];
@@ -209,12 +215,29 @@ async fn test_net_and_channel() -> bool {
     var br_out: u8[>..] = [];
     let t0, st0 = ffi::try_recv_callback(br, br_out);
     assert(t0 == 0 && st0 == 0);
-    ffi::close_callback_bridge(br);
+    // Parked recv_callback_async wakes cleanly on close (both overloads)
+    let br2 = ffi::open_callback_bridge(4);
+    var br2_out: u8[>..] = [];
+    var pk1_ok = true;
+    var pk2_ok = true;
+    task_scope(
+        ffi::recv_callback_async(br, br_out),
+        ffi::recv_callback_async(br2),
+        close_bridges_soon(br, br2),
+    ) { scope =>
+        let _, o1 = scope.join(0);
+        let _, _, o2 = scope.join(1);
+        scope.join(2);
+        pk1_ok = o1;
+        pk2_ok = o2;
+    }
+    assert(!pk1_ok && !pk2_ok);
     let t1, ok1 = await ffi::recv_callback_async(br, br_out);
     assert(t1 == 0 && !ok1);
     let t2, b_own, ok2 = await ffi::recv_callback_async(br);
     assert(t2 == 0 && b_own.len == 0 && !ok2);
     ffi::release_callback_bridge(br);
+    ffi::release_callback_bridge(br2);
 
     // 5. Async os helpers: delay_ms, write_file_async, write_file_atomic_async, read_file_async, spawn_async
     assert(await delay_ms(1) == 0);
@@ -468,7 +491,7 @@ fn test_tensor_std_json_gaps() {
     assert(!tensor::is_valid(bad_rank));
     tensor::release(bad_rank);
 
-    var sh2: i64[1] = [2];
+    var sh2:   i64[1] = [2];
     var f32_1: f32[1] = [1.0];
     var f64_1: f64[1] = [1.0];
     var i64_1: i64[1] = [1];
@@ -478,7 +501,7 @@ fn test_tensor_std_json_gaps() {
     let bf64 = tensor::from_f64(sh2, f64_1); assert(!tensor::is_valid(bf64)); tensor::release(bf64);
     let bi64 = tensor::from_i64(sh2, i64_1); assert(!tensor::is_valid(bi64)); tensor::release(bi64);
     let bi32 = tensor::from_i32(sh2, i32_1); assert(!tensor::is_valid(bi32)); tensor::release(bi32);
-    let bu8  = tensor::from_u8(sh2, u8_1);   assert(!tensor::is_valid(bu8));  tensor::release(bu8);
+    let bu8 = tensor::from_u8(sh2, u8_1);    assert(!tensor::is_valid(bu8));  tensor::release(bu8);
 
     var sh0: i64[0] = [];
     let sc = tensor::from_f32(sh0, f32_1);
@@ -492,7 +515,7 @@ fn test_tensor_std_json_gaps() {
 
     // Negative stride slice (both valid and underflow byte_offset)
     var vals4: f32[4] = [10.0, 20.0, 30.0, 40.0];
-    var sh4: i64[1] = [4];
+    var sh4:   i64[1] = [4];
     let t4 = tensor::from_f32(sh4, vals4);
     var vneg = tensor::view(t4);
     vneg.strides[0] = -1;
@@ -506,6 +529,42 @@ fn test_tensor_std_json_gaps() {
 }
 
 fn main() {
+    // Both returned images must outlive the decode scratch and the channel.
+    let queued = channel::open<VarMsg>(2);
+    assert(channel::try_send(queued, VarMsg { body: "first" }) == 1);
+    assert(channel::try_send(queued, VarMsg { body: "a longer second message" }) == 1);
+    channel::close(queued);
+    let first = channel::recv_any_async(queued).join();
+    let second = channel::recv_any_async(queued).join();
+    let end = channel::recv_any_async(queued).join();
+    channel::release(queued);
+    match first {
+        Value v => { assert(v.item.body == "first"); },
+        _ => { assert(false); },
+    }
+    match second {
+        Value v => { assert(v.item.body == "a longer second message"); },
+        _ => { assert(false); },
+    }
+    match end {
+        Closed => {},
+        _ => { assert(false); },
+    }
+
+    let draining = channel::open<i64>(2);
+    assert(channel::try_send(draining, 11) == 1);
+    assert(channel::try_send(draining, 22) == 1);
+    assert(channel::try_send(draining, 33) == 0);
+    channel::close(draining);
+    assert(channel::try_send(draining, 44) < 0);
+    for expected in [11, 22] {
+        let item, received = channel::recv_async(draining).join();
+        assert(received && item == expected);
+    }
+    let _, more = channel::recv_async(draining).join();
+    assert(!more);
+    channel::release(draining);
+
     test_os_extended();
     test_ffi_memory_and_sync();
     test_tensor_std_json_gaps();

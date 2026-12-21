@@ -8,23 +8,25 @@
 [<picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/badge-k-language-dark.svg"><img src="docs/logo/badge-k-language-light.svg" alt="K Language (.k)" height="28"></picture>](docs/reference.md)
 
 [![CI](https://github.com/kense-labs/klang/actions/workflows/ci.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/ci.yml)
-[![Coverage (99% Gate)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml)
+[![Coverage (100% Gate)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/coverage.yml)
 [![Pages](https://github.com/kense-labs/klang/actions/workflows/pages.yml/badge.svg)](https://github.com/kense-labs/klang/actions/workflows/pages.yml)
 [![Release](https://img.shields.io/github/v/release/kense-labs/klang?label=release)](https://github.com/kense-labs/klang/releases/latest)
 
 English · [简体中文](README.zh-CN.md)
 
-[Architecture](#core-architecture) · [Modules](#module-architecture) ·
-[Install](#install-a-release) · [Build](#build-from-source) ·
-[Run a program](#run-a-program) ·
-[WebAssembly](#build-a-webassembly-executable) ·
+[Quick Start](#quick-start) · [Why K](#why-k) ·
+[Benchmarks vs Rust](#benchmarks-vs-extreme-rust) ·
+[Formal Verification & Coverage](#formal-verification--4-os-coverage) ·
+[Architecture](#core-architecture) · [Install](#install-a-release) ·
+[KStudio IDE](#ide-kstudio) · [Build](#build-from-source) · [WebAssembly](#build-a-webassembly-executable) ·
 [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
 
-K is a memory-safe systems programming language with checked reference
-lifetimes and explicit control over storage. It stores growable values on
-address-stable data stacks and reclaims their storage at scope exit. K
-uses a C backend to build native and WASI WebAssembly executables. Its
-command-line tool is `k`, and source files use `.k`.
+K is a **100% self-hosted**, memory-safe systems programming language with
+checked reference lifetimes, address-stable data stacks, zero GC pauses, and
+explicit control over storage. K compiles to native executables (via C11 or an
+experimental pure-K Apple Silicon AArch64 Mach-O backend), WASI WebAssembly
+modules, and in-process TinyCC JIT. Its command-line tool is `k`, and source
+files use `.k`.
 
 K targets systems tools, hosted services, and native applications with explicit resource management and portable builds.
 
@@ -32,11 +34,7 @@ K targets systems tools, hosted services, and native applications with explicit 
 
 [![K core architecture. The compiler has three execution paths for native builds, WASI command modules, and in-process TinyCC. Cordis selects optional services from a project lock.](docs/diagrams/svg/core-architecture.svg)](docs/diagrams/svg/core-architecture.svg)
 
-The compiler—itself **100% self-hosted in K** (`src/k/`) and bootstrapped via a pure C11 seed (`bootstrap/k_selfhost.{c,h}`) with a 3-stage byte-for-byte fixed point—owns K's syntax, types, lifetimes, and checked program representation.
-Native C builds (`--backend=c`, default), WASI command builds, and TinyCC execution share the checker and
-use C generated for the selected target; on Apple Silicon macOS, an experimental pure-K AArch64 Mach-O backend (`k build --backend=native`, Phase 1) also compiles directly to signed native machine code with zero external C compiler, linker, or `codesign`. The K runtime supplies data-stack storage,
-task frames, and the C ABI. Native builds also support worker threads and typed queues.
-The entire repository—including both the default pure-core `k` build (`K_ENABLE_CORDIS=OFF`, zero Cordis code or symbols) and the optional pure-K Cordis extension—has **zero C++ dependencies**.
+The compiler—**100% self-hosted in K** (`src/k/`) and bootstrapped via a pure-C11 seed (`bootstrap/k_selfhost.{c,h}`) with a 3-stage byte-for-byte fixed point—owns K's syntax, types, lifetimes, and checked program representation. Native C builds (`--backend=c`, default), WASI command builds, and TinyCC JIT share the checker and generated C; on Apple Silicon macOS, an experimental pure-K AArch64 Mach-O backend (`k build --backend=native`, Phase 1) also compiles directly to signed native machine code with zero external C compiler, linker, or `codesign`. The K runtime (`src/runtime/`) supplies data-stack storage, task frames, the shared `kqueue`/`epoll` OS reactor, worker threads, and C ABI hooks.
 
 [Cordis](docs/design/cordis_microkernel.md) is an optional **100% pure-K** microkernel extension
 living in `extensions/cordis/`, strictly decoupled from the K core via a dynamic
@@ -51,7 +49,7 @@ bounded TCP streams, and queue policies.
 [Cordis CLI framework](docs/cordis_cli.md) ·
 [Module performance report (Chinese)](bench/MODULE_PERF.md)
 
-## Dependencies and context map
+[Architecture notes](docs/architecture.md) · [All 18 SVG diagrams](docs/diagrams.md) · [Cordis design](docs/design/cordis_microkernel.md) · [CHANGELOG](CHANGELOG.md)
 
 [![K dependency map. The CLI and editor share the loader and checker. A WASI host runs WebAssembly build artifacts. Optional hosts compose Cordis services.](docs/diagrams/svg/context-map.svg)](docs/diagrams/svg/context-map.svg)
 
@@ -245,10 +243,7 @@ Line Tools. With the Visual Studio generator, the compiler is
 
 ### Quick install (one-liner)
 
-Without `--version`, the installers dynamically resolve and install the
-**latest** published GitHub Release (currently `v0.4.1`), verify `SHA256SUMS`,
-preserve the compiler's runtime layout under `~/.klang/current`
-(`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
+Without `--version`, the installers resolve the **latest** GitHub Release (`v0.8.5`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
 **macOS / Linux:**
 
@@ -269,9 +264,9 @@ customize the install:
 ```sh
 # Install a specific release with the reproducible macOS arm64 core profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.4.1 --profile core
+  sh -s -- --version v0.8.5 --profile core
 
-# Once installed, check environment health or self-update directly with k:
+# Once installed, verify environment health or self-update directly with k:
 k doctor
 k update --check
 k update
@@ -279,10 +274,7 @@ k update
 
 ### Install with mise
 
-Use [mise](https://mise.jdx.dev)'s native `github:` backend so the full release
-archive (`k` together with its sibling `stdlib/`, `tcclib/`, `pkg/`, and
-`native-runtime/` directories) is extracted intact and always tracks the latest
-GitHub Release:
+Use [mise](https://mise.jdx.dev)'s native `github:` backend so `k` and its sibling `stdlib/`, `tcclib/`, `pkg/`, and `native-runtime/` directories are extracted intact:
 
 ```sh
 mise use -g github:kense-labs/klang
@@ -301,81 +293,57 @@ k = "latest"
 # "github:kense-labs/klang" = { version = "latest", asset_pattern = "klang-v{{version}}-macos-arm64-core.tar.gz" }
 ```
 
-> Avoid the legacy `ubi:` backend without `exe = "k"` and `extract_all = true`,
-> as `k` requires its sibling runtime directories beside the binary.
+> Avoid the legacy `ubi:` backend without `exe = "k"` and `extract_all = true`, as `k` requires its sibling runtime directories beside the binary.
 
 ### Manual archive install
 
-When a prebuilt archive is available for your platform, check its SHA-256
-checksum against the release's `SHA256SUMS`, extract it, and put the directory
-containing `k` on `PATH`. Keep the runtime files beside the executable. On
-Linux, in-process execution needs the development headers for the system C
-library. On macOS it needs the SDK from Xcode or the Command Line Tools.
-[GitHub releases](https://github.com/kense-labs/klang/releases)
+Verify the archive against the release's `SHA256SUMS`, extract it, and put the directory containing `k` on `PATH` with its sibling runtime files intact. On Linux, in-process execution needs system C library development headers; on macOS, it needs Xcode or Command Line Tools. [GitHub releases](https://github.com/kense-labs/klang/releases)
 
 ## Run a program
 
-Save this program as `hello.k` (small scripts can also run top-level statements directly without `fn main()`):
+For an out-of-the-box desktop IDE experience with K (`.k`) and KCL (`.kcl`), download **[KStudio](https://github.com/kense-labs/kstudio)** — a native GPU-accelerated IDE built with Rust & GPUI (zero telemetry, MIT-licensed):
 
-```klang
-import std;
+- **Download (macOS Apple Silicon)**: Grab the latest Developer ID–signed and Apple-notarized offline installer (`KStudio-Installer-<version>-darwin-arm64.dmg`) from **[KStudio GitHub Releases](https://github.com/kense-labs/kstudio/releases/latest)**; once installed, KStudio checks for updates automatically with SHA-256 and code-signature verification.
+- **First-class K & KCL tooling**: Built-in `.k` and `.kcl` syntax highlighting, snippets, `k.kcl` diagnostics/completions/formatting/outline, and automatic `k lsp` + `k dap` integration once `k` is on `PATH` (or set via `klang.compilerPath`), plus **K: Check Program**, **K: Run with JIT**, and **K: Build Executable**.
+- **Familiar workflow**: Ships with IntelliJ IDEA keybindings, an integrated GPU terminal (`libghostty-vt`), VS Code extension compatibility via Open VSX, and 13 offline display languages.
+- **Other editors**: You can also use the [VS Code extension](vscode/README.md) or connect any LSP/DAP editor to `k lsp` / `k dap` ([editor guide](docs/editors.md)).
 
-fn main() {
-    let numbers: i64[4] = [1, 2, 3, 4];
-    print(numbers.map() { it * it });
-}
-```
+## Build from source
 
-```sh
-build/k check hello.k
-build/k run hello.k
-build/k build -o build/hello hello.k
-./build/hello
-```
-
-Both runs print `[1, 4, 9, 16]`. `k run` executes generated C in-process
-through TinyCC. `k build` uses a C toolchain to produce a native executable
-and supports programs with worker threads. Use `k` in place of `build/k`
-after adding it to `PATH`. [More programs](samples/README.md)
-
-To scaffold, test, document, and format a project with `k` on `PATH`:
+Requires CMake 3.27+, a C11 compiler, Git, and Python 3 for tests (zero C++ compiler required, including for the optional pure-K Cordis extension). Run from the repository root:
 
 ```sh
-k new myapp && cd myapp
-k run
-k test
-k doc --format markdown
-k format --check .
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
 ```
+
+Add `-DK_BUILTIN_LIBS=all` to include the graphics, audio, UI, and physics packages. Default builds are pure K core (`K_ENABLE_CORDIS=OFF`); build Cordis standalone with `cmake -S extensions/cordis -B build-cordis` or attach it with `-DK_ENABLE_CORDIS=ON`. On Visual Studio generators, the binary is `build/Release/k.exe`. [Toolchain configuration](docs/command_line.md) · [Native package dependencies](docs/packages.md)
 
 ### Build a WebAssembly executable
 
-With WASI SDK and Wasmtime installed, set `WASI_SDK_PATH` to the SDK directory
-and build the same `hello.k` as a WASI Preview 1 command.
+With WASI SDK and Wasmtime installed, set `WASI_SDK_PATH` and compile `hello.k` as a WASI Preview 1 command module:
 
 ```sh
 export WASI_SDK_PATH=/path/to/wasi-sdk
-build/k build --target wasm32-wasip1 hello.k -o build/hello.wasm
-wasmtime run build/hello.wasm  # [1, 4, 9, 16]
+k build --target wasm32-wasip1 hello.k -o hello.wasm
+wasmtime run hello.wasm  # [1, 4, 9, 16]
 ```
 
-[WASM build options](docs/command_line.md#webassembly-executables)
+For `k.kcl` projects, run `k add kense-labs/k-io-buffer && k lock`, execute declarative recipes with `k task <name>`, or vendor offline builds with `k vendor && k build --locked --offline`. [WASM build options](docs/command_line.md#webassembly-executables) · [KCL verification evidence](https://github.com/kense-labs/klang/blob/main/verification/kcl/README.md)
 
 ## Develop K
 
-- Learn the language with the [tutorial](docs/tutorial.md), [language reference](docs/reference.md), and [standard library](docs/stdlib.md).
-- Work on the compiler with the [specification](docs/k_spec.md), [implementation notes](docs/implementation.md), and [testing guide](docs/testing.md).
-- Connect an editor with the [VS Code extension](vscode/README.md) or the [language server guide](docs/editors.md).
-- Follow the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [design notes](docs/index.md#design-notes).
+- Learn the language: [tutorial](docs/tutorial.md) · [production cookbook](docs/cookbook.md) · [effective K](docs/effective_k.md) · [language reference](docs/reference.md) · [standard library (143 modules)](docs/stdlib.md) · [samples (35)](samples/README.md)
+- Work on the compiler: [specification](docs/k_spec.md) · [implementation notes](docs/implementation.md) · [testing & 100% coverage gate](docs/testing.md#source-based-coverage-and-99-gate)
+- Editor tooling: [KStudio IDE](https://github.com/kense-labs/kstudio) · [VS Code extension](vscode/README.md) · [language server guide](docs/editors.md)
+- Direction & design: [architecture](docs/architecture.md) · [roadmap](docs/roadmap.md) · [design notes](docs/index.md#design-notes) · [CHANGELOG](CHANGELOG.md)
 
-Run the baseline compiler regression suite with Clang available, or verify script and unified 8-subsystem source coverage (`>= 99%` gate):
+Run the baseline compiler regression suite (with Clang available) and script coverage gate:
 
 ```sh
 python3 test/run_tests.py --profile baseline --cc native --require-clang
-python3 test/scripts_test.py --enforce-min 99.0
+python3 test/scripts_test.py --enforce-min 100.0
 ```
-
-See [testing guide — Source-based coverage](docs/testing.md#source-based-coverage-and-99-gate) and [CHANGELOG.md](CHANGELOG.md) for full release notes and coverage instructions.
 
 ## License
 

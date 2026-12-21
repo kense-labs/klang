@@ -1,0 +1,28 @@
+; M2. A is the arbitrary initial value, r the running sum, l the length.
+; k = n/2. Allow k, m, x and high part h to vary independently.
+(set-logic QF_BV)
+(declare-const a (_ BitVec 64))
+(declare-const r (_ BitVec 64))
+(declare-const l (_ BitVec 64))
+(declare-const k (_ BitVec 64))
+(declare-const m (_ BitVec 64))
+(declare-const x (_ BitVec 64))
+(declare-const h (_ BitVec 64))
+(define-fun z () (_ BitVec 64) (_ bv0 64))
+(define-fun one () (_ BitVec 64) (_ bv1 64))
+(define-fun f ((s (_ BitVec 64)) (len (_ BitVec 64)) (b (_ BitVec 64)) (c (_ BitVec 64))) (_ BitVec 64)
+  (bvadd a (bvmul s b) (bvmul len c)))
+(define-fun valid ((term (_ BitVec 64)) (pair (_ BitVec 64)) (b (_ BitVec 64)) (c (_ BitVec 64))) Bool
+  (and (= (f z z b c) a)
+       (= (f (bvadd r term) (bvadd l one) b c) (bvadd (f r l b c) (bvmul k pair)))))
+(define-fun check-all ((delta (_ BitVec 64))) Bool
+  (and (valid (bvadd h delta) (bvadd h h m) (bvadd k k) (bvmul k m))
+       (valid (bvadd x delta) x k z)
+       (valid (bvadd x h delta) (bvadd x h m) k (bvmul k m))))
+(push 1)
+(assert (not (check-all z)))
+(check-sat-using (then (using-params simplify :som true) smt))
+(pop 1)
+(assert (= k one))
+(assert (not (check-all one)))
+(check-sat-using (then (using-params simplify :som true) smt))

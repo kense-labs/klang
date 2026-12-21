@@ -22,7 +22,10 @@
 - [17. About the speed](#17-about-the-speed)
 - [18. Limitations](#18-limitations)
 - [19. Calling K from C](#19-calling-k-from-c)
-- [20. Where to go next](#20-where-to-go-next)
+- [20. Resource safety, optionals, and fluent chaining](#20-resource-safety-optionals-and-fluent-chaining)
+- [21. Structured concurrency (`async` / `await` and `task_scope`)](#21-structured-concurrency-async--await-and-task_scope)
+- [22. Real projects (`k.kcl`), testing, and KStudio IDE](#22-real-projects-kkcl-testing-and-kstudio-ide)
+- [23. Where to go next](#23-where-to-go-next)
 
 </details>
 
@@ -156,13 +159,13 @@ locals, and a `var` global given only a type starts out with these same
 defaults:
 
 ```klang
-struct Unit { kind: i32, hp: i32 = 100, x: f32, y: f32, name: u8[] }
+struct Unit { kind: i32, hp: i32 = 100, x: f32, y: f32, name: u8[..16] }
 
 let scout = Unit { kind: 2, x: 1.5, .. };   // hp 100, y 0, name ""
-let elite = Unit { hp: 200, ..scout };      // copies remaining fixed fields from scout
+let elite = Unit { hp: 200, ..scout };      // copies remaining fixed-size fields from scout
 let { kind, hp } = elite;                   // struct field destructuring
-var selected: Unit;                         // kind 0, hp 100, x 0, y 0, name ""
-var log: u8[][>..];                         // empty
+var selected: Unit = Unit { .. };           // kind 0, hp 100, x 0, y 0, name ""
+var log: u8[][>..] = [];                    // empty
 ```
 
 Calls also support named arguments (`limit(250, hi: 200)`), optional references
@@ -185,6 +188,7 @@ fn total(xs: i64[:]) -> i64 {
 trailing expression. So there is no ternary operator, and no need to declare
 a variable and then assign it in every branch:
 
+<!-- fragment -->
 ```klang
 let kind  = if hp > 50 { "healthy" } else { "hurt" };
 let level = match hp { 0 => "dead", 1..50 => "low", _ => "fine" };
@@ -197,6 +201,7 @@ current block, put a `return`, `break` or `continue` in that `else` block.
 `block` gives `break` a target without a loop, so a chain of checks can bail
 out with a value:
 
+<!-- fragment -->
 ```klang
 let verdict = block {
     guard p.alive else { break "gone"; }
@@ -210,6 +215,7 @@ way it ends: the end of the block, `break`, `continue`, `return`, or a
 `return … from` passing through. The cleanup stays next to what it cleans
 up, and runs on the ways out that the code after it does not mention:
 
+<!-- fragment -->
 ```klang
 guard gfx::open("demo", 640, 480, 0) else { return; }
 defer gfx::close();                 // every way out of this block from here on
@@ -226,6 +232,7 @@ or `using (let h = ...) { ... }` to pair a resource binding with automatic
 
 Loops are `for x in range_or_array`, `while`, and `loop`:
 
+<!-- fragment -->
 ```klang
 for i in 3 { }              // 0, 1, 2
 for i in 10..13 { }         // 10, 11, 12
@@ -529,6 +536,7 @@ usage: wc [-l] file
 
 `str(...)` formats into a fresh string built *directly at its destination*:
 
+<!-- fragment -->
 ```klang
 words.push(str("word", i));         // written straight into the new element
 ```
@@ -598,6 +606,7 @@ turns out to be. When one branch is a slice, as a string literal is, a
 branch that gives an inline string field gives a slice of that whole field,
 with nothing copied, and the `if` is a `const u8[:]`:
 
+<!-- fragment -->
 ```klang
 let who = if people.len > 3 { "a crowd" } else { people[1].name };
 print(who);                             // grace
@@ -611,6 +620,7 @@ print(who);                             // grace
 Rust's `&[T]`. It lets a function process a range of any array kind without
 copying its elements.
 
+<!-- fragment -->
 ```klang
 fn total(xs: i64[:]) -> i64 { var t = 0; for x in xs { t += x; } return t; }
 
@@ -625,6 +635,7 @@ parameter: a variable, a field, an element or a return value. The slice
 views the array itself, as `fixed[..]` would, and is `const` when the array
 is:
 
+<!-- fragment -->
 ```klang
 let view: const i64[:] = fixed;   // fixed itself, not a copy
 fixed[0] = 99;
@@ -666,6 +677,9 @@ dictionary keyed by `u8[:]` stores no strings, only addresses and lengths
 into text you already have:
 
 ```klang
+import std;
+import dictionary;
+
 let text = "the quick brown fox jumps over the lazy dog the fox";
 var counts = dictionary<const u8[:], i32> {};
 each_split(text, ' ') { counts.update(it, 0) { it += 1; }; };
@@ -705,6 +719,7 @@ with each `Item` owning another `String`. In K an order is its header
 followed by its items, laid end to end, and the whole order book is one array
 of such orders.
 
+<!-- fragment -->
 ```klang
 // "SKU:qty:cents;..." -> items, built straight into the field that gets them
 fn parse_items(field: u8[:]) -> Item[>..] {
@@ -796,6 +811,7 @@ plus room for the largest payload, here 1 + 16 = 17 bytes for every value,
 including `Dot`. In return, an array of fixed-mode values can be indexed, and
 you may overwrite an element with a different variant.
 
+<!-- fragment -->
 ```klang
 var shapes: Shape[>..] = [];
 shapes.push(Shape.Circle { r: 1.0 });
@@ -811,6 +827,7 @@ so the array is sequential (unless you keep an index beside it, see
 [section 10](#an-index-for-variable-size-elements)), and a value can never
 change variant. In return, you may take references *into* a payload:
 
+<!-- fragment -->
 ```klang
 var packed: Shape..[>..] = [];
 packed.push(Shape.Circle { r: 1.0 });
@@ -879,6 +896,7 @@ fn terrain(t: i64) -> u8[:] {
 The other form is **case functions**: one overload per variant, called with
 the enum. This is the virtual-call idiom, without the vtable:
 
+<!-- fragment -->
 ```klang
 fn area(s: Shape.Circle) -> f64 { 3.14159 * s.r * s.r }
 fn area(s: Shape.Rect) -> f64   { s.w * s.h }
@@ -1050,7 +1068,7 @@ fn main() {
 ```
 
 ```
-3: rect 2 by 3
+3: rect 2.0 by 3.0
 0: label "hello, klang"
 4: label "x"
 1: circle 1.5
@@ -1268,6 +1286,7 @@ produced them.
 Overloads resolve on argument types, and a slice parameter takes any array
 kind:
 
+<!-- fragment -->
 ```klang
 fn describe(x: i64) -> u8[>..]     { str("int ", x) }
 fn describe(x: f64) -> u8[>..]     { str("float ", x) }
@@ -1281,6 +1300,7 @@ parameters, every call is direct and inlinable, and they cannot escape:
 storing one, returning one or putting one in data is a compile error. A
 higher-order function can compile to a direct loop:
 
+<!-- fragment -->
 ```klang
 fn each_pair<T, F>(xs: T[:]) {
     for i in 0..xs.len - 1 { F(xs[i], xs[i + 1]); }
@@ -1295,6 +1315,7 @@ parameter, or `a, b =>` for named parameters. The standard library is written
 this way throughout, and `filter`/`map` build their results directly in the
 variable that receives them, with no intermediate array and no allocation:
 
+<!-- fragment -->
 ```klang
 let evens   = xs.filter() { it % 2 == 0 };
 let squares = xs.map()    { it * it };
@@ -1440,9 +1461,19 @@ selected by the type. The values that may cross must be **flat**: they hold
 no references and no slices, at any depth. Copying them is cheap, because a
 flat K value is contiguous, so copying it into the queue is a memcpy.
 
+<!-- check-only -->
 ```klang
+import std;
+
 struct Job    { n: i32 }
 struct Result { n: i32, digits: i32 }
+
+fn count_digits(v: i32) -> i32 {
+    var x = v;
+    var d: i32 = 1;
+    while x >= 10 { x /= 10; d += 1; }
+    return d;
+}
 
 thread_fn worker() {
     loop {
@@ -1498,6 +1529,7 @@ same thing wherever it is in memory. So saving it is a write of its bytes,
 and loading it is a read. There is no serializer, no schema, no pointer
 fixup and no allocation per node.
 
+<!-- fragment -->
 ```klang
 struct Node { word: u8[..24], count: i32, left: Node&<u32>?, right: Node&<u32>? }
 
@@ -1519,6 +1551,7 @@ become a value**. It checks the framing, every tag, every length, and that
 every link points to the start of an element in that same image. A corrupt or
 hostile file gives `false` and an empty array, never a wild reference.
 
+<!-- fragment -->
 ```klang
 image[image.len - 3] = 200;                  // tamper with a link
 var bad, bok = from_bytes<Node[>..]>(image);
@@ -1543,7 +1576,10 @@ ordinary references, and the lifetime system needs no new rule for it.
 An `extern fn` binds a K signature to a C symbol. The `math` and `os`
 modules use this foreign-function interface.
 
+<!-- check-only -->
 ```klang
+struct Stats { min: i32, max: i32 }
+
 extern fn cube_root(x: f64) -> f64 = "cbrt";
 extern fn hypot(x: f64, y: f64) -> f64;
 
@@ -1753,23 +1789,152 @@ called `k_init`. The signatures that may cross are the ones from
 
 ---
 
-## 20. Where to go next
+## 20. Modern K syntax sugars: `using`, `..base`, destructuring, `?.` / `??`, named args, `defer` / `errdefer`, and UFCS
 
+K pairs zero-overhead systems semantics with ergonomic syntax sugars so production code stays flat, expressive, and self-documenting:
+
+- **`using let x = open();` / `using (let y = open()) { ... }`**: deterministic LIFO disposal via `x.dispose()` at scope exit (sugar over `defer`).
+- **`defer` / `errdefer`**: `defer` runs on every exit; `errdefer` runs **only** when unwinding on an error path (`return ... from` or `exception::throw`).
+- **`..base` struct update & `let { field, other: alias } = val;` destructuring**: derive modified structs cleanly and unpack fields without boilerplate.
+- **`?.` optional chaining & `??` null coalescing**: navigate nullable references safely without nested `if` ladders.
+- **Named arguments + defaults**: call `dial("api.k", retries: 5)` in any order without positional guesswork.
+- **UFCS chaining (`-> Self&`) + trailing blocks (`{ it ... }`)**: compose pipelines (`nums.filter() { it % 2 == 0 }.map() { it * 10 }`) and fluent builders with zero wrapper overhead.
+
+```klang
+import std;
+import http.cache;
+
+struct Endpoint { host: const u8[:], port: i64 = 8080, tls: bool = false }
+struct Session  { id: i64 }
+struct Node     { val: i64, next: Node? = null }
+
+fn open_session(id: i64) -> Session { Session { id: id } }
+fn dispose(s: Session) { print("close#", s.id); }
+
+fn dial(host: const u8[:], port: i64 = 443, retries: i64 = 2) -> i64 {
+    port + retries
+}
+
+fn prepare(fail: bool, rolled_back: bool&) -> bool {
+    errdefer { rolled_back = true; }
+    guard !fail else { return false from prepare; }
+    return true;
+}
+
+fn main() {
+    // 1. Struct update (..base), field defaults, and destructuring
+    let dev  = Endpoint { host: "localhost" };
+    let prod = Endpoint { port: 443, tls: true, ..dev };
+    let { host, port, tls } = prod;
+    print(host, ":", port, " tls=", tls);
+
+    // 2. Named arguments + trailing-expression function body
+    print("dial=", dial("api.k", retries: 5));
+
+    // 3. Optional chaining (?.) and null coalescing (??)
+    let tail = Node { val: 42 };
+    let head = Node { val: 10, next: tail };
+    let p: Node? = head;
+    let empty: Node? = null;
+    print("opt=", p?.next?.val ?? -1, " fallback=", empty?.val ?? 99);
+
+    // 4. UFCS + trailing-block pipeline + end-relative slice
+    let nums: i64[5] = [1, 2, 3, 4, 5];
+    let doubled_evens = nums.filter() { it % 2 == 0 }.map() { it * 10 };
+    print("evens=", doubled_evens, " tail=", nums[^2..]);
+
+    // 5. Fluent UFCS builder + errdefer error-only rollback
+    var rolled = false;
+    assert(!prepare(true, rolled) && rolled);
+    var cc = http_cache::CacheControl { .. };
+    let _ = cc.set_public().set_max_age(60).set_immutable();
+    var hdr: u8[>..] = [];
+    cc.format_header(hdr);
+    print("cache=", hdr);
+
+    // 6. C#-style `using` scoped disposal (LIFO)
+    using let outer = open_session(1);
+    using (let inner = open_session(2)) {
+        print("active#", outer.id, ",", inner.id);
+    }
+}
+```
+
+```
+localhost:443 tls=true
+dial=448
+opt=42 fallback=99
+evens=[20, 40] tail=[4, 5]
+cache=public, max-age=60, immutable
+active#1,2
+close#2
+close#1
+```
+
+---
+
+## 21. Structured concurrency (`async` / `await` and `task_scope`)
+
+When a program needs concurrent I/O or cooperative multitasking without spawning OS threads, K provides stackless `async fn`, `await`, and lexically bounded `task_scope(...)`. Every task launched inside a `task_scope` completes (or is cancelled and drained) before the scope exits, so tasks can safely borrow enclosing stack data:
+
+```klang
+import std;
+
+async fn square_async(x: i64) -> i64 {
+    await yield_now();
+    return x * x;
+}
+
+fn main() {
+    var r0: i64 = 0;
+    var r1: i64 = 0;
+    task_scope(square_async(4), square_async(9)) { sc =>
+        r0 = sc.join(0);
+        r1 = sc.join(1);
+    }
+    assert(r0 == 16 && r1 == 81);
+}
+```
+
+For request-scoped deadlines, cascading cancellation, and W3C `traceparent` / OTLP spans across async boundaries, combine `task_scope` with `import context;` and `import trace;` (see the [Production Cookbook](cookbook.md#2-structured-concurrency-cascading-context--otlp-tracing)).
+
+---
+
+## 22. Real projects (`k.kcl`), testing, and KStudio IDE
+
+Beyond single `.k` files, K includes a built-in project manifest (`k.kcl`), dependency lockfile, task runner, formatter, test runner, language server (`k lsp`), and debugger (`k dap`):
+
+```sh
+k new myapp && cd myapp
+k run                  # fast in-process TinyCC JIT run
+k test                 # run project tests
+k format --check .     # verify canonical formatting in CI
+k build -O3 --lto      # optimized native binary
+k doctor               # verify toolchain environment
+```
+
+For a native desktop IDE with built-in `.k` and `.kcl` highlighting, completions, diagnostics, `k lsp`, and `k dap`, download **[KStudio](https://github.com/kense-labs/kstudio/releases/latest)** (or configure VS Code, Neovim, Helix, or Emacs in [Editors & LSP](editors.md)).
+
+---
+
+## 23. Where to go next
+
+* **[Production Cookbook](cookbook.md)** — verified, runnable recipes for HTTP/TLS servers, async `task_scope` + tracing, resilience/caching/fenced leases, SQL pools, PKCS#8/CSR PKI, functional pipelines, and CLIs.
 * **[`docs/reference.md`](reference.md)** — the whole language, topic by
   topic, with a compiling example for every rule: where to go after this
   tutorial, and where to look things up.
-* **[`samples/`](../samples/README.md)** — thirty-one complete programs in
-  reading order, each one commented for what it demonstrates. Start with
-  `01_tour` and `02_memory`, then jump to whatever looks like your problem.
-  `13_linked_list`, `14_bst` and `18_json` are the ones that show the data
-  structures in detail; `26_file_tree` uses both pool kinds together.
-* **[`docs/stdlib.md`](stdlib.md)** — the library reference. Fourteen modules:
-  `std`, `dictionary`, `vec`, `math`, `os`, `binary`, `base64`, `csv`,
-  `json`, `regex`, `audio`, `gfx`, `physics`, and `ui`, with K interfaces
-  under `stdlib/`.
+* **[`samples/`](../samples/README.md)** — thirty-five complete programs in
+  reading order, from language foundations and algorithms to HTTP APIs,
+  CLI tools, async SQL/PKI workflows, and GPU games.
+* **[`docs/stdlib.md`](stdlib.md)** — the full **153-module pure-K standard
+  library** reference (zero external dependencies: HTTP/1.1/H2/TLS 1.3/gRPC,
+  modern cryptography & PKI, SQL/cache/resilience/leases/trace, encodings,
+  collections, text/CLI/testing, plus optional `gfx`, `audio`, `physics`, `ui`).
 * **[`docs/k_spec.md`](k_spec.md)** — the detailed language rules,
   including why a program may fail to compile. Every "spec §" link in this
   tutorial points there.
+* **[`docs/editors.md`](editors.md)** — **[KStudio IDE](https://github.com/kense-labs/kstudio)**,
+  VS Code, Neovim, Helix, and Emacs setup.
 * **[`bench/`](../bench/summary.md)** — the numbers and the design notes
   behind them.
 * **[`docs/implementation.md`](implementation.md)** — how the compiler works,

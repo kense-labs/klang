@@ -1,0 +1,10 @@
+# model-check-design freeze: spec=DllFaultCleanup.tla config=DllFaultCleanup.cfg at 2026-12-12T11:52Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv d32154286a5b270d05c6b3dec14256d6c17a0b392c68ebbba5c638b1d36c1df6 Single
+inv ec3badbd618fe489e0b4a464f2540b22adf4d74c4ef43b81b9dec27470272425 Safe
+action Done
+action Exit
+action Reject
+action Start
+action Unload
+deadlock on

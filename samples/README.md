@@ -99,6 +99,15 @@ run as part of the test suite.
 | Sample | What it shows |
 |---|---|
 | [26_file_tree](26_file_tree.k) | A directory tree: the nodes are kept in a stdlib `slot_pool` and passed around as references. Each directory's entries are one run of 4-byte `in nodes.items` links in a stdlib `slice_pool`, and a run is grown in place or moved by `realloc_slice`. `rm -r` returns slots and runs to the pools, `mv` relinks, and the pools' counts show the reuse. |
+| [32_pool_worker_snapshots](32_pool_worker_snapshots.k) | Flat `slot_pool` and `slice_pool` snapshots (initialized items plus allocator metadata) copied into a `thread_spawn` worker, where the worker reconstructs independent root owners while the parent retains its own values and freelists. |
+
+## Production web, CLI, SQL & PKI
+
+| Sample | What it shows |
+|---|---|
+| [33_http_api_server](33_http_api_server.k) | End-to-end loopback HTTP/1.1 API server with fluent `http.server` Response builders, `http.router` `:id` params, `http.cors`, `http.cache` ETag (`304 Not Modified`) & `Cache-Control`, and `sync::CancelToken` graceful shutdown. |
+| [34_cli_json_tool](34_cli_json_tool.k) | Production CLI & data pipeline combining `cli` flag parsing, zero-allocation `functional` combinators, O(1)-memory `json.stream` tokenization, atomic RFC 6902 `json.patch`, structured `errors` chains, and `testing` suites. |
+| [35_async_sql_pki](35_async_sql_pki.k) | Enterprise service core combining structured `task_scope`, W3C `context`/`trace` OTLP export, `resilience` CircuitBreaker, `sync.lease` Kleppmann fenced leases, `sql` injection-safe binding + `ConnPool` + `TxState`, `crypto.pkcs8` RFC 2986 CSR, and `http.signature` dual-secret HMAC rotation. |
 
 ## The GPU
 

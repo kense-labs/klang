@@ -9,6 +9,13 @@
 #include <string.h>
 #ifndef _WIN32
 #include <unistd.h>
+#else
+#include <io.h>
+#include <process.h>
+#define setenv(k, v, ov) _putenv_s((k), (v))
+#define unsetenv(k) _putenv_s((k), "")
+#define unlink _unlink
+#define getpid _getpid
 #endif
 
 extern void run_ui_package_tests(void);
@@ -58,6 +65,11 @@ static void run_audio_package_tests(void) {
     chk(v2.id != 0, "audio play v2 loop");
     double p0 = k_audio_voice_position(v2);
     chk(p0 >= 0.0, "audio position before callback");
+#ifdef K_COVERAGE_BUILD
+    setenv("K_FAULT_INJECT", "pkg.audio.put_stream", 1);
+    SDL_Delay(40);
+    unsetenv("K_FAULT_INJECT");
+#endif
     /* Wait up to 500ms for dummy audio callback to mix */
     Uint64 deadline = SDL_GetTicks() + 500;
     while (k_audio_playing(v1) && SDL_GetTicks() < deadline) SDL_Delay(2);
@@ -196,12 +208,21 @@ static void run_gfx_package_tests(void) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
         chk(k_gfx_open(gbytes("k-win-only"), 128, 96, K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_ONLY) == 0,
             "WINDOW_ONLY rejects dummy video driver");
+#if defined(K_COVERAGE_BUILD) && defined(__linux__)
+        setenv("K_FAULT_INJECT", "pkg.gfx.winonly_wayland", 1);
+        chk(k_gfx_open(gbytes("k-win-only"), 128, 96, K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_ONLY) == 0,
+            "WINDOW_ONLY wayland fallback");
+        setenv("K_FAULT_INJECT", "pkg.gfx.winonly_x11", 1);
+        chk(k_gfx_open(gbytes("k-win-only"), 128, 96, K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_ONLY) == 0,
+            "WINDOW_ONLY x11 fallback");
+        unsetenv("K_FAULT_INJECT");
+#endif
         SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
     }
 
     /* Sections 2b..2e test Metal MSL shader compilation and windowed presentation on macOS.
-       On headless Linux CI (no display server / Vulkan-only lavapipe), exercise headless GPU
-       resources instead so the suite runs cleanly on both platforms. */
+       On headless Linux CI (no display server / Vulkan-only lavapipe) and Windows CI (D3D12 WARP),
+       exercise headless GPU resources and Windows FXC HLSL error path cleanly. */
     #ifndef __APPLE__
     if (k_gfx_open_headless(128, 128, 0) == 1) {
         uint8_t hdata[64];
@@ -216,6 +237,28 @@ static void run_gfx_package_tests(void) {
         k_gfx_texture ht = k_gfx_create_texture(&htd);
         chk(ht.id != 0, "headless texture created");
         k_gfx_release_texture(ht);
+#ifdef _WIN32
+        /* Invalid HLSL exercises FXC compile error cleanup (gfx_pipeline.c:51-56). */
+        {
+            const char *bad_hlsl = "invalid hlsl syntax @@@;";
+            uint32_t hlen = (uint32_t)strlen(bad_hlsl);
+            size_t hsz = sizeof(k_gfx_blob_header);
+            size_t tot = hsz + 1 + hlen + 1;
+            uint8_t *hb2 = (uint8_t *)calloc(1, tot);
+            k_gfx_blob_header hdr;
+            memset(&hdr, 0, sizeof hdr);
+            memcpy(hdr.magic, K_GFX_BLOB_MAGIC, 4);
+            hdr.version = K_GFX_BLOB_VERSION;
+            hdr.stage = 2; /* compute */
+            hdr.local_size[0] = 1; hdr.local_size[1] = 1; hdr.local_size[2] = 1;
+            hdr.spirv_offset = (uint32_t)hsz; hdr.msl_offset = (uint32_t)hsz;
+            hdr.hlsl_offset = (uint32_t)(hsz + 1); hdr.hlsl_size = hlen;
+            memcpy(hb2, &hdr, hsz);
+            memcpy(hb2 + hdr.hlsl_offset, bad_hlsl, hlen + 1);
+            chk(k_gfx_create_compute_pipeline((k_gfx_bytes){ hb2, (int64_t)tot }).id == 0, "win bad hlsl fails");
+            free(hb2);
+        }
+#endif
         k_gfx_close();
     }
     return;
@@ -225,6 +268,7 @@ static void run_gfx_package_tests(void) {
     chk(k_gfx_open(gbytes("k-gpu-test"), 128, 128,
                    K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_RESIZABLE | K_GFX_NO_VSYNC | K_GFX_WAIT_WHEN_IDLE) == 1,
         "gfx open hidden windowed GPU");
+    k_gfx_set_title(gbytes("k-gpu-test-title"));
     chk(k_gfx_pixel_density() > 0.0f, "windowed pixel_density");
     chk(k_gfx_display_scale() > 0.0f, "windowed display_scale");
     chk(k_gfx_set_cursor(K_GFX_CURSOR_TEXT) == 1, "set_cursor TEXT");
@@ -245,6 +289,7 @@ static void run_gfx_package_tests(void) {
     screen_pass.clear_color = 1;
     screen_pass.color_value = (k_gfx_float4){ 0.2f, 0.4f, 0.6f, 1.0f };
     chk(k_gfx_begin_pass(&screen_pass) == 1, "begin screen pass");
+    k_gfx_viewport(0, 0, 16, 16);
     /* Misuse: frame() and flush() inside render pass */
     chk(k_gfx_frame() == 0, "frame inside pass misuse");
     k_gfx_flush();
@@ -366,6 +411,17 @@ static void run_gfx_package_tests(void) {
     chk(vbuf.id && ibuf.id && cbuf.id, "buffers created");
     chk(k_gfx_update_buffer(vbuf, 60, (k_gfx_bytes){ bdata, 16 }) == 0, "update_buffer oob");
     chk(k_gfx_read_buffer(vbuf, 60, (k_gfx_bytes){ bdata, 16 }) == 0, "read_buffer oob");
+    /* >GFX_STAGING_SIZE upload exercises dedicated transfer buffer (gfx_resources.c:116-118) */
+    {
+        size_t big_sz = (4u << 20) + 64u;
+        uint8_t *big_mem = (uint8_t *)calloc(1, big_sz);
+        if (big_mem) {
+            k_gfx_buffer big_b = k_gfx_create_buffer(K_GFX_BUFFER_VERTEX, (int64_t)big_sz,
+                                                     (k_gfx_bytes){ big_mem, (int64_t)big_sz });
+            if (big_b.id) k_gfx_release_buffer(big_b);
+            free(big_mem);
+        }
+    }
 
     /* Texture validation: bad format, bad kind/depth, bad usage, depth mismatch, MSAA mismatch, compressed misuse */
     k_gfx_texture_desc td;
@@ -408,9 +464,18 @@ static void run_gfx_package_tests(void) {
     k_gfx_texture tex_ms4 = k_gfx_create_texture(&td);
     td.format = K_GFX_DEPTH32F; td.usage = K_GFX_DEPTH_TARGET; td.samples = 4;
     k_gfx_texture tex_depth_ms4 = k_gfx_create_texture(&td);
-    /* Unsupported format+usage hits gfx_fail L371 */
+    /* Unsupported format+usage hits gfx_fail L371; unsupported MSAA hits L377-379 */
     td.samples = 1; td.format = K_GFX_DEPTH24; td.usage = K_GFX_DEPTH_TARGET | K_GFX_COMPUTE_WRITE;
     (void)k_gfx_create_texture(&td);
+    td.format = K_GFX_RGBA32F; td.usage = K_GFX_COLOR_TARGET; td.samples = 8;
+    { k_gfx_texture t_ms_bad = k_gfx_create_texture(&td); if (t_ms_bad.id) k_gfx_release_texture(t_ms_bad); }
+    td.format = K_GFX_R8; td.usage = K_GFX_COLOR_TARGET; td.samples = 8;
+    { k_gfx_texture t_ms_bad2 = k_gfx_create_texture(&td); if (t_ms_bad2.id) k_gfx_release_texture(t_ms_bad2); }
+#ifdef K_COVERAGE_BUILD
+    setenv("K_FAULT_INJECT", "pkg.gfx.msaa_unsup", 1);
+    chk(k_gfx_create_texture(&td).id == 0, "gfx fi msaa_unsup");
+    unsetenv("K_FAULT_INJECT");
+#endif
     td.samples = 1; td.format = K_GFX_DEPTH32F; td.usage = K_GFX_DEPTH_TARGET;
     k_gfx_texture tex_depth = k_gfx_create_texture(&td);
     td.format = K_GFX_RGBA8; td.usage = K_GFX_STORAGE_READ;
@@ -507,7 +572,8 @@ static void run_gfx_package_tests(void) {
         "#include <metal_stdlib>\nusing namespace metal;\n"
         "struct In { float2 p [[attribute(0)]]; int i1 [[attribute(1)]]; int2 i2 [[attribute(2)]]; "
         "int3 i3 [[attribute(3)]]; int4 i4 [[attribute(4)]]; uint u1 [[attribute(5)]]; "
-        "uint2 u2 [[attribute(6)]]; uint3 u3 [[attribute(7)]]; uint4 u4 [[attribute(8)]]; };\n"
+        "uint2 u2 [[attribute(6)]]; uint3 u3 [[attribute(7)]]; uint4 u4 [[attribute(8)]]; "
+        "float f1 [[attribute(9)]]; float3 f3 [[attribute(10)]]; };\n"
         "struct Out { float4 pos [[position]]; };\n"
         "vertex Out main0(In in [[stage_in]]) { Out o; o.pos = float4(in.p, 0.0, 1.0); return o; }\n";
     static const char *msl_vs_simple =
@@ -527,13 +593,14 @@ static void run_gfx_package_tests(void) {
         "kernel void main0(device uint* out [[buffer(0)]], uint gid [[thread_position_in_grid]]) { out[gid] = gid; }\n";
     static const char *msl_bad = "not valid metal code @@@";
 
-    /* Out-of-order inputs (loc 2 before loc 1) hits insertion sort swap AND every INT/UINT case */
-    k_gfx_blob_input all_in[9] = {
+    /* Out-of-order inputs (loc 2 before loc 1) hits insertion sort swap AND every FLOAT/INT/UINT case */
+    k_gfx_blob_input all_in[11] = {
         { 0, K_GFX_INPUT_FLOAT2 }, { 2, K_GFX_INPUT_INT2 }, { 1, K_GFX_INPUT_INT },
         { 3, K_GFX_INPUT_INT3 },   { 4, K_GFX_INPUT_INT4 }, { 5, K_GFX_INPUT_UINT },
-        { 6, K_GFX_INPUT_UINT2 },  { 7, K_GFX_INPUT_UINT3 }, { 8, K_GFX_INPUT_UINT4 }
+        { 6, K_GFX_INPUT_UINT2 },  { 7, K_GFX_INPUT_UINT3 }, { 8, K_GFX_INPUT_UINT4 },
+        { 9, K_GFX_INPUT_FLOAT },  { 10, K_GFX_INPUT_FLOAT3 }
     };
-    OwnedBlob b_vs_all = make_msl_blob(K_GFX_STAGE_VERTEX, msl_vs, 9, all_in, 0, NULL, 0, 0, 0, 0, 0, 0, 0, 0);
+    OwnedBlob b_vs_all = make_msl_blob(K_GFX_STAGE_VERTEX, msl_vs, 11, all_in, 0, NULL, 0, 0, 0, 0, 0, 0, 0, 0);
     OwnedBlob b_vs = make_msl_blob(K_GFX_STAGE_VERTEX, msl_vs_simple, 0, NULL, 0, NULL, 0, 0, 0, 0, 0, 0, 0, 0);
     OwnedBlob b_fs = make_msl_blob(K_GFX_STAGE_FRAGMENT, msl_fs_simple, 0, NULL, 0, NULL, 0, 0, 0, 0, 0, 0, 0, 0);
     uint32_t ubo16[1] = { 16 };
@@ -711,6 +778,103 @@ static void run_gfx_package_tests(void) {
     k_gfx_dispatch(1, 1, 1);
     k_gfx_end_compute();
 
+    /* Wave C5: exercise assert handler, unknown input format, pipeline/compute/present/cursor/fullscreen/device_lost seams BEFORE QUIT */
+    {
+        SDL_AssertData ad;
+        memset(&ad, 0, sizeof ad);
+        ad.condition = "cov_assert";
+        ad.filename = __FILE__;
+        ad.linenum = __LINE__;
+        ad.function = __func__;
+        (void)SDL_ReportAssertion(&ad, __func__, __FILE__, __LINE__);
+
+        k_gfx_blob_input bad_in = { 0, 99 };
+        OwnedBlob b_vs_badin = make_msl_blob(K_GFX_STAGE_VERTEX, msl_vs, 1, &bad_in, 0, NULL, 0, 0, 0, 0, 0, 0, 0, 0);
+        k_gfx_pipeline_desc pd_badin;
+        memset(&pd_badin, 0, sizeof pd_badin);
+        pd_badin.instance_location = -1;
+        k_gfx_pipeline p_badin = k_gfx_create_pipeline(blob_bytes(b_vs_badin), blob_bytes(b_fs), &pd_badin);
+        if (p_badin.id) k_gfx_release_pipeline(p_badin);
+        free(b_vs_badin.data);
+    }
+#ifdef K_COVERAGE_BUILD
+    {
+        /* no_shader_fmt & compute_table & create_pipe (gfx_pipeline.c:120-121, 374-376, 467-469) */
+        setenv("K_FAULT_INJECT", "pkg.gfx.no_shader_fmt", 1);
+        chk(k_gfx_create_compute_pipeline(blob_bytes(b_cs)).id == 0, "gfx fi no_shader_fmt");
+        setenv("K_FAULT_INJECT", "pkg.gfx.compute_table", 1);
+        chk(k_gfx_create_compute_pipeline(blob_bytes(b_cs)).id == 0, "gfx fi compute_table");
+        unsetenv("K_FAULT_INJECT");
+
+        k_gfx_pipeline_desc pd_fi;
+        memset(&pd_fi, 0, sizeof pd_fi);
+        pd_fi.instance_location = -1;
+        k_gfx_pipeline p_fi = k_gfx_create_pipeline(blob_bytes(b_vs), blob_bytes(b_fs), &pd_fi);
+        if (p_fi.id) {
+            k_gfx_pass_desc fpass;
+            memset(&fpass, 0, sizeof fpass);
+            fpass.color[0] = k_gfx_screen();
+            if (k_gfx_begin_pass(&fpass)) {
+                setenv("K_FAULT_INJECT", "pkg.gfx.create_pipe", 1);
+                k_gfx_bind_pipeline(p_fi);
+                unsetenv("K_FAULT_INJECT");
+                k_gfx_end_pass();
+            }
+            k_gfx_release_pipeline(p_fi);
+        }
+
+        /* Windowed fullscreen_fail, mouse_rel_fail, cursor_vis_fail, win_size_zero, present_fail + expose retries */
+        setenv("K_FAULT_INJECT", "pkg.gfx.fullscreen_fail", 1);
+        chk(k_gfx_set_fullscreen(1) == 0, "gfx fi fullscreen_fail");
+        unsetenv("K_FAULT_INJECT");
+        memset(&ev, 0, sizeof ev);
+        ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+        wins = SDL_GetWindows(NULL);
+        if (wins && wins[0]) ev.window.windowID = SDL_GetWindowID(wins[0]);
+        SDL_free(wins);
+        SDL_PushEvent(&ev);
+        (void)k_gfx_frame();
+        setenv("K_FAULT_INJECT", "pkg.gfx.mouse_rel_fail", 1);
+        chk(k_gfx_set_mouse_relative(1) == 0, "gfx fi mouse_rel_fail");
+        setenv("K_FAULT_INJECT", "pkg.gfx.cursor_vis_fail", 1);
+        chk(k_gfx_set_cursor_visible(0) == 0, "gfx fi cursor_vis_fail");
+        setenv("K_FAULT_INJECT", "pkg.gfx.win_size_zero", 1);
+        memset(&ev, 0, sizeof ev);
+        ev.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+        wins = SDL_GetWindows(NULL);
+        if (wins && wins[0]) ev.window.windowID = SDL_GetWindowID(wins[0]);
+        SDL_free(wins);
+        SDL_PushEvent(&ev);
+        (void)k_gfx_frame();
+        setenv("K_FAULT_INJECT", "pkg.gfx.present_fail", 1);
+        k_gfx_pass_desc pp;
+        memset(&pp, 0, sizeof pp);
+        pp.color[0] = k_gfx_screen();
+        pp.clear_color = 1;
+        if (k_gfx_begin_pass(&pp)) k_gfx_end_pass();
+        (void)k_gfx_frame();
+        (void)k_gfx_frame();
+        /* upload_tex inside k_gfx_load_texture (gfx_resources.c:464-467 & 638-640) */
+        SDL_Surface *usurf = SDL_CreateSurface(4, 4, SDL_PIXELFORMAT_RGBA32);
+        if (usurf) {
+            SDL_SaveBMP(usurf, "/tmp/k_gfx_fi_upload.bmp");
+            SDL_DestroySurface(usurf);
+            setenv("K_FAULT_INJECT", "pkg.gfx.upload_tex", 1);
+            chk(k_gfx_load_texture(gbytes("/tmp/k_gfx_fi_upload.bmp"), 0).id == 0, "gfx fi load_tex upload fail");
+            unsetenv("K_FAULT_INJECT");
+            unlink("/tmp/k_gfx_fi_upload.bmp");
+        }
+        /* device_lost inside gfx_sdl_fail */
+        k_gfx_texture_desc huge_td;
+        memset(&huge_td, 0, sizeof huge_td);
+        huge_td.kind = K_GFX_TEXTURE_2D; huge_td.format = K_GFX_RGBA8; huge_td.usage = K_GFX_SAMPLED;
+        huge_td.width = 1 << 20; huge_td.height = 1 << 20; huge_td.depth = 1; huge_td.mips = 1; huge_td.samples = 1;
+        setenv("K_FAULT_INJECT", "pkg.gfx.device_lost", 1);
+        chk(k_gfx_create_texture(&huge_td).id == 0, "gfx fi device_lost");
+        unsetenv("K_FAULT_INJECT");
+    }
+#endif
+
     k_gfx_release_pipeline(p_all);
     for (int m = 0; m < 5; ++m) k_gfx_release_pipeline(p_blends[m]);
     k_gfx_release_pipeline(p_depth);
@@ -787,9 +951,25 @@ static void run_gfx_package_tests(void) {
     chk(k_gfx_open(gbytes("fi"), 64, 64, K_GFX_WINDOW_HIDDEN) == 0, "gfx fi open_win");
     setenv("K_FAULT_INJECT", "pkg.gfx.open_screen", 1);
     chk(k_gfx_open(gbytes("fi"), 64, 64, K_GFX_WINDOW_HIDDEN) == 0, "gfx fi open_screen");
+    setenv("K_FAULT_INJECT", "pkg.gfx.no_gpu_device", 1);
+    chk(k_gfx_open_headless(32, 32, 0) == 0, "gfx fi no_gpu_device");
     unsetenv("K_FAULT_INJECT");
-    /* Fresh headless open has empty handle tables (count == cap == 0), so table_full fires on first add */
-    chk(k_gfx_open_headless(32, 32, 0) == 1, "gfx reopen headless for table_full");
+    if (k_gfx_open(gbytes("clip"), 32, 32, K_GFX_WINDOW_HIDDEN | K_GFX_WINDOW_ONLY)) {
+        (void)k_gfx_set_clipboard(gbytes("hello"));
+        k_gfx_close();
+    }
+    /* Fresh headless open with screen_tex_table exercises gfx_device.c:240-242, 270, 295 */
+    setenv("K_FAULT_INJECT", "pkg.gfx.screen_tex_table", 1);
+    chk(k_gfx_open_headless(32, 32, 0) == 0, "gfx fi screen_tex_table on open");
+    unsetenv("K_FAULT_INJECT");
+    chk(k_gfx_open_headless(32, 32, 0) == 1, "gfx reopen headless for depth & table_full");
+    chk(k_gfx_save_png(k_gfx_screen(), gbytes(png_path)) == 1, "save_png headless screen opaque alpha");
+    unlink(png_path);
+    setenv("K_FAULT_INJECT", "pkg.gfx.device_lost", 1);
+    chk(k_gfx_save_png(k_gfx_screen(), gbytes("/nonexistent_dir_k_gfx/lost.png")) == 0, "gfx fi device_lost via save_png");
+    unsetenv("K_FAULT_INJECT");
+    setenv("K_FAULT_INJECT", "pkg.gfx.screen_tex_table", 1);
+    chk(k_gfx_screen_depth().id == 0, "gfx fi screen_tex_table on depth");
     setenv("K_FAULT_INJECT", "pkg.gfx.table_full", 1);
     chk(k_gfx_create_buffer(K_GFX_BUFFER_VERTEX, 16, (k_gfx_bytes){ NULL, 0 }).id == 0, "gfx fi table_full");
     unsetenv("K_FAULT_INJECT");

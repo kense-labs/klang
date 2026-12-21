@@ -10,6 +10,15 @@ project(klang C)
 # cleanly into a plain /MT program.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
+# Visual Studio 18 (MSVC 19.52) /RTC1 intermittently false-positives on
+# address-never-taken struct locals inside the huge 13k-line generated functions
+# of k_selfhost.c (which have zero C stack arrays and pass Linux Clang ASan+UBSan).
+# Strip /RTC1 from the global Debug flags and re-enable it explicitly on hand-written
+# C targets so k_stage0_selfhost and k_selfhost compile cleanly without false aborts.
+if(MSVC AND NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+endif()
+
 # Pure-C11 + pure-K compiler executable (`k`): zero C++ sources, zero C++ stdlib.
 add_executable(k
     src/k_main.c
@@ -244,6 +253,9 @@ endif()
 
 if(MSVC)
     target_compile_options(k PRIVATE /W4 /utf-8)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        target_compile_options(k PRIVATE $<$<CONFIG:Debug>:/RTC1>)
+    endif()
     target_compile_definitions(k PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     # -Wmissing-field-initializers (in -Wextra) fires on every aggregate
@@ -270,6 +282,9 @@ else()
     if(MSVC)
         target_sources(k_stage0 PRIVATE src/klang.manifest)
         target_compile_options(k_stage0 PRIVATE /W4 /utf-8)
+        if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+            target_compile_options(k_stage0 PRIVATE $<$<CONFIG:Debug>:/RTC1>)
+        endif()
         target_compile_definitions(k_stage0 PRIVATE _CRT_SECURE_NO_WARNINGS)
     elseif(WIN32)
         target_sources(k_stage0 PRIVATE src/klang.rc)
@@ -319,6 +334,10 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_help.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_completion.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_project.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_manifest.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_graph.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_cli.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_tasks.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_doc.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_doctor.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_test.k"
@@ -456,7 +475,7 @@ if(K_BUILD_LSP_TESTS)
         endif()
         if(NOT WIN32)
             add_test(NAME scripts_test
-                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 99.0)
+                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 100.0)
         endif()
     endif()
     add_executable(k_runtime_unit_test test/runtime_unit_test.c test/runtime_unit_inline.c test/runtime_unit_debug.c)
@@ -469,13 +488,16 @@ if(K_BUILD_LSP_TESTS)
     k_enable_coverage(k_runtime_unit_test)
     add_test(NAME runtime_unit_test COMMAND k_runtime_unit_test)
     set_tests_properties(runtime_unit_test PROPERTIES TIMEOUT 60)
-    if(NOT WIN32)
-        if(TARGET k_gfx_package AND TARGET k_physics)
-            add_executable(k_packages_unit_test test/packages_gfx_audio_test.c test/packages_ui_phys_test.c)
+    if(TARGET k_gfx_package AND TARGET k_physics)
+        add_executable(k_packages_unit_test test/packages_gfx_audio_test.c test/packages_ui_phys_test.c)
+        if(WIN32)
+            target_compile_definitions(k_packages_unit_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+            target_link_libraries(k_packages_unit_test PRIVATE k_gfx_package k_physics SDL3::SDL3-static Threads::Threads)
+        else()
             target_link_libraries(k_packages_unit_test PRIVATE k_gfx_package k_physics SDL3::SDL3-static Threads::Threads m)
-            k_enable_coverage(k_packages_unit_test)
-            add_test(NAME packages_unit_test COMMAND k_packages_unit_test)
         endif()
+        k_enable_coverage(k_packages_unit_test)
+        add_test(NAME packages_unit_test COMMAND k_packages_unit_test)
     endif()
 endif()
 

@@ -1,0 +1,1 @@
+For every hoisted line accepted by cg_hoist_aggregate_decls, the replacement slice has the same length and bytes as the type, one ASCII space and the name. All source indices are in bounds and precede the trailing semicolon or initializer. Use arbitrary valid signed 64-bit offsets and an arbitrary output byte position.

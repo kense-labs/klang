@@ -13,7 +13,21 @@ var g_dap_opt_exe:     u8[>..] = [];
 var g_dap_opt_lldb:    u8[>..] = [];
 var g_dap_opt_stdlib:  u8[>..] = [];
 var g_dap_opt_cc:      u8[>..] = [];
+var g_dap_tmp_dir:     u8[>..] = [];
 var g_dap_backend_seq: i64     = 1;
+
+fn sh_dap_cleanup_tmp() {
+    if g_dap_tmp_dir.len > 0 {
+        fs_remove_all(g_dap_tmp_dir[..]);
+        g_dap_tmp_dir.clear();
+    }
+}
+
+// Windows children inheriting the DAP input pipe can block behind the
+// client reader. Only probes and builds use this noninteractive path.
+fn dap_capture_tool(argv: const u8[:], timeout: i64, limit: i64, out: u8[>..]&) -> i64, i64 {
+    fs_run_proc_capture_ex(argv, false, timeout, limit, out, false, fs_is_win())
+}
 
 fn sh_dap_can_run_lldb_dap(p: const u8[:]) -> bool {
     if p.len == 0 || !file_exists(p) { return false; }
@@ -21,7 +35,7 @@ fn sh_dap_can_run_lldb_dap(p: const u8[:]) -> bool {
     argv.append(p); argv.push(0);
     argv.append("--help\0\0");
     var out: u8[>..] = [];
-    let code, flags = fs_run_proc_capture(argv[..], 10000, 8192, out);
+    let code, flags = dap_capture_tool(argv[..], 10000, 8192, out);
     (flags & 1) != 0 && code == 0
 }
 
@@ -53,6 +67,12 @@ fn sh_dap_find_lldb_dap(override_path: const u8[:], out: u8[>..]&) -> bool {
         if file_exists(p) { return try_exact(p, tried, toff, tlen, out); }
         var resolved: u8[>..] = [];
         if fs_find_on_path(p, resolved) {
+            // PATH lookup joins with '/'. Report and launch the native Windows path.
+            if fs_is_win() {
+                for i in resolved.len {
+                    if resolved[i] == '/' { resolved[i] = '\\'; }
+                }
+            }
             return try_exact(resolved[..], tried, toff, tlen, out);
         }
         false
@@ -148,15 +168,20 @@ fn sh_dap_backend_stderr(out: u8[>..]&) {
 
 fn sh_dap_prep_build_k(prog: const u8[:], abs_out: u8[>..]&, exe_out: u8[>..]&, cwd_out: u8[>..]&) {
     fs_abs_path(prog, abs_out);
-    var tbase: u8[>..] = [];
-    let _ = temp_dir(tbase);
-    var tmp_dir: u8[>..] = [];
-    fs_join_path(tbase[..], "klang-dap", tmp_dir);
-    let _ = fs_make_dirs(tmp_dir[..]);
+    if g_dap_tmp_dir.len == 0 {
+        if fs_make_temp_dir("klang-dap-", g_dap_tmp_dir) {
+            if !fs_is_win() { let _ = chmod(g_dap_tmp_dir[..], 448); }
+        } else {
+            var tbase: u8[>..] = [];
+            let _ = temp_dir(tbase);
+            fs_join_path(tbase[..], "klang-dap", g_dap_tmp_dir);
+            let _ = fs_make_dirs(g_dap_tmp_dir[..]);
+        }
+    }
     let stem = fs_path_stem(abs_out[..]);
     var h8: u8[>..] = [];
     fs_fnv1a_hex8(abs_out[..], h8);
-    exe_out.append(tmp_dir[..]);
+    exe_out.append(g_dap_tmp_dir[..]);
     exe_out.push('/');
     exe_out.append(stem);
     exe_out.push('-');
@@ -190,7 +215,7 @@ fn sh_dap_run_build_k(abs_prog: const u8[:], exe_path: const u8[:], extra_args_n
     }
     argv.append(abs_prog); argv.push(0);
     argv.push(0);
-    let code, flags = fs_run_proc_capture(argv[..], 0, 1048576, out_text);
+    let code, flags = dap_capture_tool(argv[..], 0, 1048576, out_text);
     code_out = code;
     (flags & 1) != 0 && code == 0
 }

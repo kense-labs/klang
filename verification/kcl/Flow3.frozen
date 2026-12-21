@@ -1,0 +1,17 @@
+# model-check-design freeze: spec=Flow.tla config=Flow3.cfg at 2026-12-12T07:20Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 008bd8448f02fd84dce89dcc3d05a03fc2631ae6f8727d94a8709fbb185785ab Exclusive
+inv 79d41fc2d59f3f152f71d7492e5c5be7893beb35ab7d091cf7ea5878ac647bb4 Complete
+inv a2e8da0a82998c67249492835f4dd575ef3cf6f0ae2e3a66b431246406fa3d6e Fresh
+inv 36808221b9d24d08e1d32ec63044be5783226d3c8ad66c79996c089ed879629e Offline
+inv db9ccac6c1840c83e040345dc88d3b85f30007710da549f97f66a2eb12d64c11 Strict
+const Writers 3
+const Attempts 2
+action Abort
+action Acquire
+action Change
+action Publish
+action Replay
+action Resolve
+action Stage
+deadlock on

@@ -1942,6 +1942,340 @@ recursive fn bce_walk_call(nid: u32) -> bool {
     return fell;
 }
 
+fn bce_par_has_vid(xs: const u32[:], v: u32) -> bool {
+    var i: i64 = 0;
+    while i < xs.len {
+        if xs[i] == v { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+recursive fn bce_par_same_expr(a: u32, b: u32) -> bool {
+    if a == b { return true; }
+    if a == NO_ID || b == NO_ID { return false; }
+    let na = g_ast_nodes[a as i64];
+    let nb = g_ast_nodes[b as i64];
+    if na.kind != nb.kind || na.op != nb.op { return false; }
+    if na.kind == NK_IDENT { return g_tc_nsym[a as i64] == g_tc_nsym[b as i64]; }
+    if na.kind == NK_INTLIT {
+        return (na.flags & NF_FLAG0) == (nb.flags & NF_FLAG0) && g_ast_i64s[na.a as i64] == g_ast_i64s[nb.a as i64];
+    }
+    if na.kind == NK_BINARY {
+        return bce_par_same_expr(na.a, nb.a) && bce_par_same_expr(na.b, nb.b);
+    }
+    if na.kind == NK_UNARY || na.kind == NK_ASCAST {
+        return bce_par_same_expr(na.a, nb.a);
+    }
+    return false;
+}
+
+recursive fn bce_par_affine(nid: u32, iv: u32, locals: const u32[:]) -> bool, i64, bool, i64 {
+    // Returns (ok, iv_coeff, is_const, const_val).
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false, 0, false, 0; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_INTLIT {
+        if (n.flags & NF_FLAG0) != 0 { return false, 0, false, 0; }
+        return true, 0, true, g_ast_i64s[n.a as i64];
+    }
+    if n.kind == NK_IDENT {
+        let vid = g_tc_nsym[nid as i64];
+        if vid == NO_ID { return false, 0, false, 0; }
+        if vid == iv { return true, 1, false, 0; }
+        if bce_par_has_vid(locals, vid) { return false, 0, false, 0; }
+        // Outer variable: loop-invariant (par for forbids mutating outer vars).
+        return true, 0, false, 0;
+    }
+    if n.kind == NK_ASCAST {
+        return bce_par_affine(n.a, iv, locals);
+    }
+    if n.kind == NK_UNARY && n.op == TK_MINUS {
+        let ok, c, isc, cv = bce_par_affine(n.a, iv, locals);
+        if !ok { return false, 0, false, 0; }
+        return true, -c, isc, -cv;
+    }
+    if n.kind == NK_BINARY {
+        let ok1, c1, isc1, cv1 = bce_par_affine(n.a, iv, locals);
+        let ok2, c2, isc2, cv2 = bce_par_affine(n.b, iv, locals);
+        if !ok1 || !ok2 { return false, 0, false, 0; }
+        if n.op == TK_PLUS { return true, c1 + c2, isc1 && isc2, cv1 + cv2; }
+        if n.op == TK_MINUS { return true, c1 - c2, isc1 && isc2, cv1 - cv2; }
+        if n.op == TK_MUL {
+            if c1 == 0 && isc1 { return true, cv1 * c2, isc2, cv1 * cv2; }
+            if c2 == 0 && isc2 { return true, c1 * cv2, isc1, cv1 * cv2; }
+            if c1 == 0 && c2 == 0 { return true, 0, false, 0; }
+            return false, 0, false, 0;
+        }
+        if n.op == TK_SHL && c2 == 0 && isc2 && cv2 >= 0 && cv2 < 60 {
+            let mul = (1 as i64) << cv2;
+            return true, c1 * mul, isc1, cv1 * mul;
+        }
+    }
+    return false, 0, false, 0;
+}
+
+fn bce_par_param_index(vid: u32) -> i32 {
+    if g_bce_judging == NO_ID || g_bce_judging >= g_tc_specs.len { return -1; }
+    let sp = g_tc_specs[g_bce_judging as i64];
+    var i: u32 = 0;
+    while i < sp.params_len {
+        if g_tc_var_ids[(sp.params_off + i) as i64] == vid { return i as i32; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn bce_par_vars_distinct(v1: u32, v2: u32) -> bool {
+    if v1 == NO_ID || v2 == NO_ID || v1 == v2 { return false; }
+    let t1 = g_tc_vars[v1 as i64].type_id;
+    let t2 = g_tc_vars[v2 as i64].type_id;
+    let k1 = if t1 != NO_ID { g_ast_types[t1 as i64].kind } else { TY_VOID };
+    let k2 = if t2 != NO_ID { g_ast_types[t2 as i64].kind } else { TY_VOID };
+    // Two distinct owned arrays, or a local owned array vs a function parameter slice/ref.
+    if k1 == TY_ARRAY && k2 == TY_ARRAY { return true; }
+    let p1 = bce_par_param_index(v1);
+    let p2 = bce_par_param_index(v2);
+    if k1 == TY_ARRAY && (g_tc_vars[v1 as i64].flags & VF_ISGLOBAL) == 0 && p2 >= 0 { return true; }
+    if k2 == TY_ARRAY && (g_tc_vars[v2 as i64].flags & VF_ISGLOBAL) == 0 && p1 >= 0 { return true; }
+    if p1 >= 0 && p2 >= 0 && g_bce_judging != NO_ID {
+        return bce_spec_distinct_pair(g_bce_judging, p1 as u32, p2 as u32);
+    }
+    return false;
+}
+
+recursive fn bce_par_scan(nid: u32, iv: u32, inner_loops: i32, locals: u32[>..<]&,
+                          w_vids: u32[>..<]&, w_idxs: u32[>..<]&,
+                          r_vids: u32[>..<]&, r_idxs: u32[>..<]&,
+                          err: u8[>..]&) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return true; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if (k == NK_VARDECL || k == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return true; }
+    if k == NK_RETURN {
+        err.append("par for body cannot return");
+        return false;
+    }
+    if k == NK_BREAK && inner_loops == 0 {
+        err.append("par for body cannot break out of parallel loop");
+        return false;
+    }
+    if k == NK_DEFER {
+        err.append("par for body cannot use defer");
+        return false;
+    }
+    if k == NK_BLOCK {
+        var i: u32 = 0;
+        while i < n.b {
+            if !bce_par_scan(g_ast_node_ids[(n.a + i) as i64], iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+            i += 1;
+        }
+        return bce_par_scan(n.c, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var ii: u32 = 0;
+        while ii < vd.inits_len {
+            if !bce_par_scan(g_ast_node_ids[(vd.inits_off + ii) as i64], iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+            ii += 1;
+        }
+        let dcnt = bce_vardecl_def_count(nid);
+        var di: u32 = 0;
+        while di < dcnt {
+            let dv = bce_vardecl_def_at(nid, di);
+            if dv != NO_ID { locals.push(dv); }
+            di += 1;
+        }
+        return true;
+    }
+    if k == NK_FORLOOP {
+        let fd = g_ast_fors[n.b as i64];
+        if !bce_par_scan(fd.iter, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+        let fv = g_tc_nsym[nid as i64];
+        if fv != NO_ID { locals.push(fv); }
+        if n.b < g_tc_for_idx.len && g_tc_for_idx[n.b as i64] != NO_ID { locals.push(g_tc_for_idx[n.b as i64]); }
+        return bce_par_scan(fd.body, iv, inner_loops + 1, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_WHILE {
+        if !bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+        return bce_par_scan(n.b, iv, inner_loops + 1, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_LOOPEXPR {
+        return bce_par_scan(n.a, iv, inner_loops + 1, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_IFEXPR {
+        if !bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+        if !bce_par_scan(n.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+        return bce_par_scan(n.c, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_MATCHEXPR {
+        if !bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+        var ai: u32 = 0;
+        while ai < n.c {
+            if !bce_par_scan(g_ast_arms[(n.b + ai) as i64].body, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+            ai += 1;
+        }
+        return true;
+    }
+    if k == NK_ASSIGN || k == NK_INCDEC {
+        let lhs = g_ast_nodes[n.a as i64];
+        if lhs.kind == NK_INDEX {
+            if lhs.a == NO_ID || g_ast_nodes[lhs.a as i64].kind != NK_IDENT {
+                err.append("par for indexed write must target a slice or array variable directly");
+                return false;
+            }
+            let wvid = g_tc_nsym[lhs.a as i64];
+            if wvid == NO_ID {
+                err.append("par for indexed write target unresolved");
+                return false;
+            }
+            let ok_aff, coeff, _, _ = bce_par_affine(lhs.b, iv, locals[..]);
+            if !ok_aff || coeff == 0 {
+                err.append("par for write index is not provably injective in the loop variable (a*i + c with a != 0)");
+                return false;
+            }
+            w_vids.push(wvid);
+            w_idxs.push(lhs.b);
+            if k == NK_INCDEC || n.op != TK_ASSIGN {
+                r_vids.push(wvid);
+                r_idxs.push(lhs.b);
+            }
+            if !bce_par_scan(lhs.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+            if k == NK_ASSIGN {
+                return bce_par_scan(n.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+            }
+            return true;
+        }
+        var root = n.a;
+        while root != NO_ID && g_ast_nodes[root as i64].kind == NK_DOT { root = g_ast_nodes[root as i64].a; }
+        let rvid = if root != NO_ID && g_ast_nodes[root as i64].kind == NK_IDENT { g_tc_nsym[root as i64] } else { NO_ID };
+        if rvid == NO_ID || !bce_par_has_vid(locals[..], rvid) {
+            err.append("par for body cannot mutate outer variable");
+            if rvid != NO_ID && rvid < g_tc_vars.len {
+                err.push(' ');
+                err.append(ast_str(g_tc_vars[rvid as i64].name));
+            }
+            return false;
+        }
+        if k == NK_ASSIGN {
+            return bce_par_scan(n.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+        }
+        return true;
+    }
+    if k == NK_INDEX {
+        if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT {
+            let rvid = g_tc_nsym[n.a as i64];
+            if rvid != NO_ID {
+                r_vids.push(rvid);
+                r_idxs.push(n.b);
+            }
+        } else {
+            if !bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+        }
+        return bce_par_scan(n.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_CALL {
+        let bi = bce_call_builtin(nid);
+        if bi != B_NONE {
+            if (comp_builtin_meta(bi).flags & BF_WRITE) != 0 || bi == B_ABORT {
+                err.append("par for body cannot perform mutating/resizing or aborting builtin calls");
+                return false;
+            }
+        } else {
+            let sp = g_tc_nsym[nid as i64];
+            let ok_fn = sp != NO_ID && sp < g_tc_specs.len &&
+                        g_tc_specs[sp as i64].fn_id != NO_ID &&
+                        (g_ast_fns[g_tc_specs[sp as i64].fn_id as i64].flags & FNF_PURE) != 0 &&
+                        (g_ast_fns[g_tc_specs[sp as i64].fn_id as i64].flags & FNF_ABORTFREE) != 0;
+            if !ok_fn {
+                err.append("par for body can only call pure abortfree functions");
+                return false;
+            }
+        }
+        let cd = g_ast_calls[n.b as i64];
+        var ai: u32 = 0;
+        while ai < cd.args_len {
+            if !bce_par_scan(g_ast_node_ids[(cd.args_off + ai) as i64], iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) { return false; }
+            ai += 1;
+        }
+        return true;
+    }
+    if k == NK_BINARY || k == NK_RANGEEXPR {
+        return bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) &&
+               bce_par_scan(n.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_UNARY || k == NK_ASCAST || k == NK_DOT {
+        return bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_SLICEEXPR {
+        return bce_par_scan(n.a, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) &&
+               bce_par_scan(n.b, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err) &&
+               bce_par_scan(n.c, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    if k == NK_INLINEBLOCK {
+        return bce_par_scan(n.c, iv, inner_loops, locals, w_vids, w_idxs, r_vids, r_idxs, err);
+    }
+    return true;
+}
+
+fn bce_check_par_for(nid: u32, ik: u8, iv: u32, af_failed: bool) {
+    let n = g_ast_nodes[nid as i64];
+    let fd = g_ast_fors[n.b as i64];
+    g_bce_tmp_why.clear();
+    if af_failed {
+        g_bce_tmp_why.append("par for body is not abortfree");
+        if g_bce_collect_claims { bce_record_claim_check(n.fileidx, n.line, n.col, BCK_PROVE, false, g_bce_tmp_why[..]); }
+        return;
+    }
+    if (ik != IK_RANGE && ik != IK_COUNT) || (n.flags & NF_FLAG0) != 0 || iv == NO_ID {
+        g_bce_tmp_why.append("par for requires a counting range loop (for i in lo..hi or for i in n)");
+        if g_bce_collect_claims { bce_record_claim_check(n.fileidx, n.line, n.col, BCK_PROVE, false, g_bce_tmp_why[..]); }
+        bce_fail_prove(n.fileidx, n.line, n.col, g_bce_tmp_why[..]);
+        return;
+    }
+    var locals: u32[>..<] = [];
+    var w_vids: u32[>..<] = [];
+    var w_idxs: u32[>..<] = [];
+    var r_vids: u32[>..<] = [];
+    var r_idxs: u32[>..<] = [];
+    let ok_scan = bce_par_scan(fd.body, iv, 0, locals, w_vids, w_idxs, r_vids, r_idxs, g_bce_tmp_why);
+    if !ok_scan {
+        if g_bce_collect_claims { bce_record_claim_check(n.fileidx, n.line, n.col, BCK_PROVE, false, g_bce_tmp_why[..]); }
+        bce_fail_prove(n.fileidx, n.line, n.col, g_bce_tmp_why[..]);
+        return;
+    }
+    var wi: i64 = 0;
+    while wi < w_vids.len {
+        var wj = wi + 1;
+        while wj < w_vids.len {
+            let dis = bce_par_vars_distinct(w_vids[wi], w_vids[wj]) ||
+                      (w_vids[wi] == w_vids[wj] && bce_par_same_expr(w_idxs[wi], w_idxs[wj]));
+            if !dis {
+                g_bce_tmp_why.append("par for writes may alias across iterations");
+                if g_bce_collect_claims { bce_record_claim_check(n.fileidx, n.line, n.col, BCK_PROVE, false, g_bce_tmp_why[..]); }
+                bce_fail_prove(n.fileidx, n.line, n.col, g_bce_tmp_why[..]);
+                return;
+            }
+            wj += 1;
+        }
+        var ri: i64 = 0;
+        while ri < r_vids.len {
+            let dis = bce_par_vars_distinct(w_vids[wi], r_vids[ri]) ||
+                      (w_vids[wi] == r_vids[ri] && bce_par_same_expr(w_idxs[wi], r_idxs[ri]));
+            if !dis {
+                g_bce_tmp_why.append("par for read and write may alias across iterations (require distinct buffers or identical index)");
+                if g_bce_collect_claims { bce_record_claim_check(n.fileidx, n.line, n.col, BCK_PROVE, false, g_bce_tmp_why[..]); }
+                bce_fail_prove(n.fileidx, n.line, n.col, g_bce_tmp_why[..]);
+                return;
+            }
+            ri += 1;
+        }
+        wi += 1;
+    }
+    if g_bce_collect_claims {
+        bce_record_claim_check(n.fileidx, n.line, n.col, BCK_PROVE, true, "par for proven race-free (injective writes & disjoint slices)");
+    }
+}
+
 recursive fn bce_walk_for(nid: u32) -> bool {
     let n = g_ast_nodes[nid as i64];
     let fd = g_ast_fors[n.b as i64];
@@ -2125,7 +2459,19 @@ recursive fn bce_walk_for(nid: u32) -> bool {
     if (ik == IK_RANGE || ik == IK_COUNT) && idxdef != NO_ID {
         bce_add_fact_b(bce_zero(), bce_var_base(idxdef), 0);
     }
+    let is_par = g_bce_mode == BM_JUDGE && (n.flags & NF_FLAG6) != 0;
+    let par_cf_before = g_bce_cf_fails.len;
+    if is_par {
+        var par_hi = n.line;
+        bce_span_walk_rec(fd.body, n.fileidx, par_hi);
+        let par_fn = if g_bce_judging != NO_ID && g_bce_judging < g_tc_specs.len { g_tc_specs[g_bce_judging as i64].fn_id } else { NO_ID };
+        g_bce_af_spans.push(BceSpan { fn_id: par_fn, fileidx: n.fileidx, lo: n.line, hi: par_hi });
+    }
     let _ = bce_walk(fd.body);
+    if is_par {
+        g_bce_af_spans.pop();
+        bce_check_par_for(nid, ik, iv, g_bce_cf_fails.len > par_cf_before);
+    }
     bce_flow_restore_pop(exitf);
     g_bce_loopdepth -= 1;
 
@@ -2301,6 +2647,21 @@ recursive fn bce_walk(nid: u32) -> bool {
         let gen = g_bce_nextgen;
         let _ = bce_walk(n.b);
         if g_bce_mode != BM_KILLS && g_bce_nextgen != gen { bce_mark_effectful(nid); }
+        if n.op == TK_LT && g_bce_mode == BM_JUDGE && !g_bce_probing &&
+           g_ast_nodes[n.b as i64].kind == NK_INTLIT && !bce_is_effectful(nid) {
+            // The length and index must be simple reads. Do not use a
+            // nonnegative fact from a speculative or effectful expression.
+            let sub = g_ast_nodes[n.a as i64];
+            if sub.kind == NK_BINARY && sub.op == TK_MINUS &&
+               sub.a < g_tc_nbi.len && g_tc_nbi[sub.a as i64] == B_LEN &&
+               g_ast_nodes[sub.a as i64].kind == NK_DOT &&
+               g_ast_nodes[g_ast_nodes[sub.a as i64].a as i64].kind == NK_IDENT &&
+               g_ast_nodes[sub.b as i64].kind == NK_IDENT &&
+               bce_node_ty(sub.b) == g_tc_prim_ints[IS_I64 as i64] &&
+               bce_node_ty(n.a) == g_tc_prim_ints[IS_I64 as i64] && bce_nonneg(sub.b) {
+                g_bce_nonneg[nid as i64] = 1;
+            }
+        }
         if n.op == TK_DIV || n.op == TK_MOD || n.op == TK_SHR { bce_judge_unsigned(nid); }
         if g_bce_mode == BM_JUDGE && g_bce_af_spans.len > 0 && (n.op == TK_DIV || n.op == TK_MOD) &&
            bce_machine_int(bce_node_ty(n.b)) && !bce_div_provably_safe(n.a, n.b, bce_op_type(nid)) {
@@ -2341,13 +2702,19 @@ recursive fn bce_walk(nid: u32) -> bool {
     if k == NK_SLICEEXPR {
         let kills = g_bce_mode == BM_KILLS;
         let _ = bce_walk(n.a);
-        let lent = if kills { BceTerm {} } else { bce_len_term_of(n.a) };
+        let lent0 = if kills { BceTerm {} } else { bce_len_term_of(n.a) };
         g_bce_slicelen = BceTerm {};
         let _ = bce_walk(n.b);
+        let lent1 = if !kills && lent0.ok && lent0.b.kind == BK_LEN && !bce_base_eq(lent0.b, bce_len_base(lent0.b.id)) {
+            BceTerm {}
+        } else { lent0 };
         var lot = if kills { BceTerm {} }
-                  else { bce_slice_bound(n.b, (n.flags & NF_FLAG0) != 0, lent, BceTerm { ok: true, b: bce_zero(), off: 0 }) };
+                  else { bce_slice_bound(n.b, (n.flags & NF_FLAG0) != 0, lent1, BceTerm { ok: true, b: bce_zero(), off: 0 }) };
         let gen = g_bce_nextgen;
         let _ = bce_walk(n.c);
+        let lent = if !kills && lent1.ok && lent1.b.kind == BK_LEN && !bce_base_eq(lent1.b, bce_len_base(lent1.b.id)) {
+            BceTerm {}
+        } else { lent1 };
         let hit = if kills { BceTerm {} }
                   else { bce_slice_bound(n.c, (n.flags & NF_FLAG1) != 0, lent, lent) };
         if g_bce_nextgen != gen { lot = BceTerm {}; }
@@ -2364,14 +2731,19 @@ recursive fn bce_walk(nid: u32) -> bool {
     if k == NK_CALL { return bce_walk_call(nid); }
 
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return true; }
         var fell = true;
         var defers = false;
+        let dbase = g_bf_defers.len;
         var i: u32 = 0;
         while i < n.b {
             let st = g_ast_node_ids[(n.a + i) as i64];
             fell = bce_walk(st);
             if !fell { break; }
-            if g_ast_nodes[st as i64].kind == NK_DEFER { defers = true; }
+            if g_ast_nodes[st as i64].kind == NK_DEFER {
+                defers = true;
+                if g_bce_mode != BM_KILLS { g_bf_defers.push(st); }
+            }
             i += 1;
         }
         if fell { fell = bce_walk(n.c); }
@@ -2501,9 +2873,15 @@ recursive fn bce_walk(nid: u32) -> bool {
 
     if k == NK_EARLYBLOCK {
         if g_bce_mode == BM_KILLS { let _ = bce_walk(n.a); return true; }
-        if !bce_has_jumps(n.a, true, false) { return bce_walk(n.a); }
+        bce_brk_enter(false);
+        if !bce_has_jumps(n.a, true, false) {
+            let r = bce_walk(n.a);
+            bce_brk_leave_nonloop();
+            return r;
+        }
         let entry = bce_flow_push();
         let _ = bce_walk(n.a);
+        bce_brk_leave_nonloop();
         bce_flow_restore_pop(entry);
         bce_strip_kills(n.a);
         return true;
@@ -2645,13 +3023,20 @@ recursive fn bce_walk(nid: u32) -> bool {
         bce_loop_view_refs(nid, n.a, NO_ID);
         bce_strip_kills(n.a);
         let exitf = bce_flow_push();
+        bce_brk_enter(true);
         let _ = bce_walk(n.a);
-        bce_flow_restore_pop(exitf);
+        bce_brk_leave(exitf);
         g_bce_loopdepth -= 1;
         return true;
     }
 
-    if k == NK_FORLOOP { return bce_walk_for(nid); }
+    if k == NK_FORLOOP {
+        if g_bce_mode == BM_KILLS { return bce_walk_for(nid); }
+        bce_brk_enter(false);
+        let r = bce_walk_for(nid);
+        bce_brk_leave_nonloop();
+        return r;
+    }
 
     if k == NK_INLINEBLOCK {
         if g_bce_mode == BM_KILLS { let _ = bce_walk(n.c); return true; }
@@ -2735,6 +3120,9 @@ recursive fn bce_walk(nid: u32) -> bool {
 
     if k == NK_BREAK {
         let _ = bce_walk(n.a);
+        if g_bce_mode != BM_KILLS {
+            bce_brk_record();
+        }
         return false;
     }
 
@@ -2759,6 +3147,7 @@ recursive fn bce_walk(nid: u32) -> bool {
     }
 
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return true; }
         let vd = g_ast_vardecls[n.b as i64];
         if bce_in_inline_arg(nid) {
             let ib = g_bce_inlined[g_bce_inlined.len - 1];
@@ -4101,6 +4490,7 @@ fn comp_bce_program() {
         let sp_id = g_bce_calleesfirst[i];
         let sp = g_tc_specs[sp_id as i64];
         if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID &&
+           (g_ast_fns[sp.fn_id as i64].flags & FNF_SPEC) == 0 &&
            (g_ast_fns[sp.fn_id as i64].flags2 & FNF2_TASK_FLOW) == 0 {
             bce_run_spec(sp_id);
         }

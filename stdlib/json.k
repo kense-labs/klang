@@ -12,29 +12,32 @@ import std;
 // escaped. Most strings have none of those, and go out in one piece.
 fn format_string(out: u8[>..]&, s: u8[:]) {
     out.push('"');
-    if plain(s) { out.append(s); } else { format_escaped(out, s); }
+    let esc = first_escape(s);
+    if esc < 0 { out.append(s); } else { format_escaped(out, s, esc); }
     out.push('"');
 }
 
 // An object key and its colon.
 fn format_key(out: u8[>..]&, key: u8[:]) {
     out.push('"');
-    if plain(key) { out.append(key); } else { format_escaped(out, key); }
+    let esc = first_escape(key);
+    if esc < 0 { out.append(key); } else { format_escaped(out, key, esc); }
     out.append("\":");
 }
 
-// Whether s holds nothing a JSON string escapes.
-fn plain(s: u8[:]) -> bool {
-    for c in s {
-        if c < 0x20 || c == '"' || c == '\\' { return false; }
+// Index of the first byte that needs escaping, or -1 if plain.
+fn first_escape(s: u8[:]) -> i64 {
+    for c, i in s {
+        if c < 0x20 || c == '"' || c == '\\' { return i; }
     }
-    return true;
+    return -1;
 }
 
-// s with its quotes, backslashes and control characters escaped.
-fn format_escaped(out: u8[>..]&, s: u8[:]) {
+// s with its quotes, backslashes and control characters escaped, starting from first_esc.
+fn format_escaped(out: u8[>..]&, s: u8[:], first_esc: i64) {
     var start = 0;
-    for c, i in s {
+    for i in first_esc..s.len {
+        let c = s[i];
         if c >= 0x20 && c != '"' && c != '\\' { continue; }
         out.append(s[start..i]);
         start = i + 1;
@@ -213,19 +216,8 @@ inline fn ryu_digits(x: f64, out: u8[:]) -> i64, i64 {
             vm = vm10;
             removed++;
         }
-        if vm_exact {
-            loop {
-                let vm10 = vm / 10;
-                if vm - 10 * vm10 != 0 { break; }
-                let vr10 = vr / 10;
-                vr_exact = vr_exact && last == 0;
-                last = vr - 10 * vr10;
-                vr = vr10;
-                vp /= 10;
-                vm = vm10;
-                removed++;
-            }
-        }
+        // Note: guard t >= 1 guarantees vm_exact can only hold when frac != 0 and
+        // t == 1, where vm = (2m - 1) * 5^k is always odd, so vm % 10 != 0.
         if vr_exact && last == 5 && vr % 2 == 0 { last = 4; }
         c = vr + (if (vr == vm && !vm_exact) || last >= 5 { 1 } else { 0 });
     }
@@ -329,7 +321,10 @@ fn decode_string(text: u8[:], at: i64, end: i64, out: u8[>..]&) -> const u8[:], 
     let first = out.len;
     var pos = at;
     while pos < end {
-        let c = text[pos];
+        let run = pos;
+        while pos < end && text[pos] != '\\' { pos++; }
+        if pos > run { out.append(text[run..pos]); }
+        if pos >= end { break; }
         pos++;
         if c != '\\' { out.push(c); continue; }
         guard pos < end else { return out[first..], false; }
@@ -588,6 +583,7 @@ fn parse(text: u8[:], doc: Node[>..]&, decoded: u8[>..]&) -> Node?, u8[>..] {
         last .= node;
         count++;
         if c == '{' || c == '[' {
+            guard outer.len < 65536 else { return parse_error("nesting too deep", pos); }
             outer.push(Open { node: parent, last: last, count: count, is_obj: is_obj });
             parent .= node;
             last .= null;
@@ -623,7 +619,7 @@ fn parse(text: u8[:], doc: Node[>..]&, decoded: u8[>..]&) -> Node?, u8[>..] {
         if more { member = is_obj; continue; }
         guard outer.len == 0 else { return parse_error(if is_obj { "unclosed object" } else { "unclosed array" }, pos); }
         guard pos == text.len else { return parse_error("trailing input", pos); }
-        return root, str("");
+        return root, [];
     }
 }
 
@@ -828,6 +824,31 @@ fn skip(r: Reader&) {
     r.pos = end + 1;
 }
 
+fn skip_number(r: Reader&) {
+    let t = r.text;
+    var p = r.pos;
+    if p < t.len && t[p] == '-' { p++; }
+    if p >= t.len || !ascii::is_digit(t[p]) { fail(r, "bad number"); return; }
+    if t[p] == '0' {
+        p++;
+        if p < t.len && ascii::is_digit(t[p]) { fail(r, "bad number"); return; }
+    } else {
+        while p < t.len && ascii::is_digit(t[p]) { p++; }
+    }
+    if p < t.len && t[p] == '.' {
+        p++;
+        if p >= t.len || !ascii::is_digit(t[p]) { fail(r, "bad number"); return; }
+        while p < t.len && ascii::is_digit(t[p]) { p++; }
+    }
+    if p < t.len && (t[p] == 'e' || t[p] == 'E') {
+        p++;
+        if p < t.len && (t[p] == '+' || t[p] == '-') { p++; }
+        if p >= t.len || !ascii::is_digit(t[p]) { fail(r, "bad number"); return; }
+        while p < t.len && ascii::is_digit(t[p]) { p++; }
+    }
+    r.pos = p;
+}
+
 // skip for any value: one loop over the values in it, with the containers
 // around the cursor on a stack.
 fn skip_value(r: Reader&) {
@@ -844,6 +865,7 @@ fn skip_value(r: Reader&) {
         }
         let c = peek(r);
         if c == '{' || c == '[' {
+            if open.len >= 65536 { fail(r, "nesting too deep"); return; }
             r.pos++;
             open.push(c == '{');
             if peek(r) != (if c == '{' { '}' } else { ']' }) {
@@ -863,7 +885,8 @@ fn skip_value(r: Reader&) {
         } else if c == 'n' {
             word(r, "null");
         } else if c == '-' || ascii::is_digit(c) {
-            read_number(r);
+            skip_number(r);
+            if r.error.len > 0 { return; }
         } else {
             fail(r, "expected a value");
             return;

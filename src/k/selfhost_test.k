@@ -72,6 +72,18 @@ fn test_cli_help_sizes_and_edit_distance() {
     assert(!sh_adjacent_swap("tset", "tests"));
     assert(sh_edit_distance("format", "format") == 0);
 
+    assert(sh_command_score("tset", "test") == 1);
+    assert(sh_command_score("tset", "tree") == 2);
+    assert(sh_command_score("etst", "test") == 1);
+    assert(sh_command_score("tets", "test") == 1);
+    assert(sh_command_score("abxy", "baxy") == 1);
+    assert(sh_command_score("abxy", "baxz") > 1);
+    assert(sh_command_score("", "") == 0);
+    assert(sh_command_score("a", "b") == 1);
+    assert(sh_command_score("test", "te") == 2);
+    assert(sh_command_score("t", "test") > 2);
+    assert(sh_command_score("testing", "test") > 2);
+
     let ok1, v1 = sh_parse_size("64K");
     assert(ok1 && v1 == 65536);
     let ok2, v2 = sh_parse_size("2G");
@@ -119,6 +131,17 @@ fn test_cli_project_and_doc() {
     var cleaned: u8[>..] = [];
     sh_clean_doc_comment("  // Line 1\r\n    // Line 2", cleaned);
     assert(sh_bytes_eq(cleaned[..], "// Line 1\n// Line 2"));
+}
+
+fn test_child_argv_sentinel() {
+    let trim = if fs_is_win() { 1 } else { 0 };
+    assert(fs_child_argv_len("") == 0);
+    assert(fs_child_argv_len("a") == 1);
+    assert(fs_child_argv_len("a\0") == 2);
+    assert(fs_child_argv_len("a\0\0") == 3 - trim);
+    assert(fs_child_argv_len("a\0\0\0") == 4 - trim);
+    assert(fs_child_argv_len("a\0\0b\0") == 5);
+    assert(fs_child_argv_len("a\0\0b\0\0") == 6 - trim);
 }
 
 fn test_cli_doctor_test_and_update() {
@@ -297,6 +320,25 @@ fn test_packages_and_native_tools() {
     var deps: u8[>..] = [];
     assert(sh_native_make_deps("a.o: src/a.c \\\n  inc/b.h\n", deps));
     assert(sh_bytes_eq(deps[..], "src/a.c\0inc/b.h\0"));
+
+    // Windows Clang `-MD -MF`: drive-letter colons, backslashes, escaped spaces, CRLF continuations.
+    var wdeps: u8[>..] = [];
+    assert(sh_native_make_deps(
+        "D:\\tmp\\header.o: D:\\tmp\\header.c \\\r\n  C:\\Program\\ Files\\ (x86)\\stdint.h \\\r\n  D:\\tmp\\include\\value.h\r\n",
+        wdeps));
+    assert(sh_bytes_eq(wdeps[..],
+        "D:\\tmp\\header.c\0C:\\Program Files (x86)\\stdint.h\0D:\\tmp\\include\\value.h\0"));
+
+    var fdeps: u8[>..] = [];
+    assert(sh_native_make_deps("C:/build/a.o: C:/src/a.c C:/inc/b.h\n", fdeps));
+    assert(sh_bytes_eq(fdeps[..], "C:/src/a.c\0C:/inc/b.h\0"));
+
+    var edeps: u8[>..] = [];
+    assert(sh_native_make_deps("a\\:b.o: dir\\\\ file.h dir\\\\\\ space.h\n", edeps));
+    assert(sh_bytes_eq(edeps[..], "dir\\\0file.h\0dir\\ space.h\0"));
+
+    var bad_deps: u8[>..] = [];
+    assert(!sh_native_make_deps("a.o: b.c\\", bad_deps));
 
     var hdrs: u8[>..] = [];
     assert(sh_buildcache_parse_headers("k: a.h b.h\n", hdrs));

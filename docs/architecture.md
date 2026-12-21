@@ -26,7 +26,7 @@ bounded contexts and context map of domain-driven design. [DDD Reference](https:
 | Language semantics | Name resolution, types, lifetimes, and checked specializations | The compiler passes operate on one program's `Ast`. The AST and its derived nodes live for that analysis or build. |
 | Build and execution | Generated C, toolchains, link inputs, caches, and process execution | The driver selects the build or JIT path. The native builder takes explicit options and materializes the artifacts for that path. |
 | Editor workspace | Open buffers, analysis invalidation, cancellation, and published diagnostics | An editor buffer overlays disk text through `SourceProvider`. Each analysis uses offline package resolution and derives its indexes from the program that was checked. |
-| Component lifecycle | Explicit selection, activation, replacement, and cleanup of a native provider | `cordis::Service` checks the provider ABI, starts a candidate before publication, and keeps the selected generation alive through each request. The service adapter owns the request data and ABI-specific checks. |
+| Component lifecycle | Explicit selection, activation, replacement, and cleanup of an optional native provider | The pure-K Cordis host (`extensions/cordis/src/k/cordis_host.k`) checks the provider ABI, starts a candidate before publication, and keeps the selected generation alive through each request. The service adapter owns the request data and ABI-specific checks. |
 
 The CLI and the workspace both call the program loader. The loader asks
 package resolution for roots and uses the parser to read source. It has no

@@ -1,0 +1,13 @@
+# model-check-design freeze: spec=DirectAwait.tla config=DirectAwait.cfg at 2026-12-12T04:47Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 8a66a6b147bcf93ac5ebdff17b0f5166d996d3a1a835b321fffd863429829332 Eligible
+inv 0efad7e6a4b7366cb9236f012939d2cc16428096916757c7f6b311ea6f6d96fb FlowPoll
+inv b7e2fb914231b1f87f9dae66a5ca6f3d912e7bc6bb2a8bcb2e95e057ab04bbe0 Separate
+inv 5c3a3e86e5cae53837e9ad6d942f10e0a91db93b922aa6fac0409c119b132e7a Once
+inv 913e387c4de482f3270d44dab2036ad8129bd02a9af414adea9f6b754b5472f0 Cancelled
+action Cancel
+action Choose
+action Done
+action Poll
+action Run
+deadlock on

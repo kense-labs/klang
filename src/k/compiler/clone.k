@@ -520,6 +520,19 @@ recursive fn comp_clone_node_inner(nid: u32) -> u32 {
         fd.idx_type = comp_clone_type(fd.idx_type);
         fd.iter = comp_clone_node(fd.iter);
         fd.body = comp_clone_node(fd.body);
+        if fd.invs_len > 0 {
+            let cbase = g_tmp_contracts.len;
+            var ci: u32 = 0;
+            while ci < fd.invs_len {
+                var ct = g_ast_contracts[(fd.invs_off + ci) as i64];
+                ct.expr = comp_clone_node(ct.expr);
+                g_tmp_contracts.push(ct);
+                ci += 1;
+            }
+            let ioff, ilen = ast_commit_contracts(cbase);
+            fd.invs_off = ioff;
+            fd.invs_len = ilen;
+        }
         let fid = g_ast_fors.len as u32;
         g_ast_fors.push(fd);
         nn.b = fid;

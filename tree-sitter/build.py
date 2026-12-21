@@ -58,6 +58,10 @@ MALFORMED = [
     "test/lsp/complete.k",
     "test/lsp/exemplar.k",
     "test/syntax/lexer_tokens.k",
+    "verification/graph-slice/fixed/diff.k",
+    "verification/graph-slice/init/lengths.k",
+    "verification/mask-sum/blocks/reference.k",
+    "verification/words-step/masked/keys.k",
 ]
 
 

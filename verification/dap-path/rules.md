@@ -1,0 +1,1 @@
+Only on Windows and only for DAP adapter names resolved through PATH, change slash to backslash without altering length or any other byte. Explicit paths and non-Windows output retain their original bytes.

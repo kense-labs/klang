@@ -1,0 +1,13 @@
+[main.assertion.1] line 28 equal: SUCCESS
+[main.assertion.2] line 29 swap: SUCCESS
+[main.assertion.3] line 30 rank: SUCCESS
+[main.assertion.4] line 31 reject: SUCCESS
+** 0 of 61 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+VERIFIED       main (covers 10/10 reached)
+s/if(suffix)/if(1)/
+[main.assertion.3] line 30 rank: FAILURE
+s/i+1<n/i+2<n/
+[main.assertion.2] line 29 swap: FAILURE
+s/n-m>2/n-m>1/
+[main.assertion.3] line 30 rank: FAILURE

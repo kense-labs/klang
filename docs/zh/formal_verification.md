@@ -1,0 +1,241 @@
+# 原生数学形式化验证（`k verify` 与安全契约）
+
+K 编译器内置了一套**零外部软件依赖的纯 K 数学形式化证明引擎**（默认 `--solver builtin`，亦支持可选 `--solver z3` 交叉验证）。开发者无需安装 Z3、Coq、Lean 或任何第三方求解器，即可在编译期完成功能正确性、整数无溢出、数组无越界、循环与递归必终止以及无数据竞争并行的数学证明。
+
+```sh
+k check app.k          # 类型检查 + 越界消除 + checkfree/abortfree/total/nowrap + ensures 证明
+k claims app.k --json  # 审计逐函数编译器安全声明与可达 FFI 假设
+k verify app.k         # 零依赖三阶段自闭环数学形式化证明
+```
+
+---
+
+## 1. 安全限定符与证明阶梯
+
+K 将静态安全保证划分为逐级递进的契约体系，所有限定符均支持函数级与模块文件级（`default ...;`）：
+
+| 限定符 / 指令 | 编译器静态证明内容 | 无法证明时的编译行为 |
+|---|---|---|
+| `checkfree fn` / `default checkfree;` | 函数体（及可达调用）内所有数组/切片下标与子切片范围均合法 | 残留任意一条运行时越界检查即报错 |
+| `abortfree fn` / `default abortfree;` | 蕴含 `checkfree`，并保证绝不触发 `abort()`、`exit()`、未证 `assert()`、空容器 `pop()`/`pop_n()` 或未证除零/取模 | 存在任意潜在中止路径即报错 |
+| `total fn` / `default total;` | 蕴含 `abortfree`，并证明良基必终止（支持 `for`、单调 `while`、显式 `decreases`；拒绝 `loop {}`、`extern` 与未证递归）；`pure total fn` 生成 C `__attribute__((const/pure))` | 存在潜在死循环或未证递归即报错 |
+| `nowrap fn` / `default nowrap;` | 在满足 `requires` 的全体输入域上，函数内所有整数运算均不会发生机器整数溢出/回绕（由纯 K 内置证明器自动证明） | 存在任意溢出反例或无法证明即报错 |
+| `may_abort fn` | 在 `default abortfree;` / `default total;` 模块中的显式边界豁免声明（记入 `k claims` 并受 `--freeze` 锁定） | — |
+| `requires` / `ensures` | 调用点静态校验 `requires`（已证则消除检查，`export fn` 的 C ABI 入口强制保留运行时护栏），退出路径严格证明 `ensures` | `abortfree` 中未证 `requires` 或 `ensures` 证伪/未知即报错 |
+| `struct invariant` | 在字面量构造、`default(...)` 与受追踪字段修改时静态校验不变量，读取结构体时自动作为前提注入证明器 | 任意构造或写入可能破坏不变量即报错 |
+| `par for` | 计数范围 + `abortfree` 循环体 + 禁止修改外层标量 + 单射仿射写下标 `a * i + c`（`a != 0`）+ 静态无别名切片；生成 `#pragma omp parallel for` / `#pragma clang loop vectorize(enable)` / `#pragma GCC ivdep` | 存在任意潜在跨迭代数据竞争即拒绝编译 |
+
+---
+
+## 2. 契约、无溢出证明与 `nowrap fn`
+
+在函数上声明 `requires` / `ensures`，或使用 `nowrap fn`（以及文件级 `default nowrap;`）静态排除一切整数溢出：
+
+```klang
+nowrap fn sq_plus1(x: i64) -> i64
+    requires bounded: -1000 <= x && x <= 1000
+    ensures positive: result >= 1
+{
+    return x * x + 1;
+}
+
+fn main() {
+    print(sq_plus1(7));
+}
+```
+
+- 在 `k check`、`k build` 与 `k run` 期间，超出线性 BCE 表达能力的非线性 `ensures` 与 `nowrap` 义务会自动交由内置纯 K 证明器（`src/k/verify_native.k`）完成验证，失败即闭环拦截。
+- **`export fn` C ABI 边界保护**：即使 K 程序内部所有调用点均已静态满足 `requires`，导出的 `export fn` 仍会在生成的 C 入口保留运行时 `requires` 护栏，防御来自外部 C 调用方的非法参数。
+
+---
+
+## 3. 循环归纳证明（`invariant`、`decreases`、早退）与零开销 `ghost`
+
+`k verify` 对 `while` / `for` 循环执行严格独立的霍尔逻辑五项验证条件（初始基例、归纳保持、良基终止、循环体安全与早退 `return`/`break`/`continue`、正常退出）。通过 `ghost let`、`ghost var` 与 `ghost { ... }` 编写的辅助证明状态仅参与编译期验证，**无法泄漏或修改运行时状态，且生成零字节运行时机器码**：
+
+```klang
+fn binary_search(xs: const i64[:], key: i64) -> i64
+    requires xs.len <= 1000
+    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)
+{
+    var lo: i64 = 0;
+    var hi: i64 = xs.len;
+    ghost var steps: i64 = 0;
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= xs.len && steps >= 0
+        decreases hi - lo
+    {
+        ghost { steps += 1; }
+        let mid = lo + (hi - lo) / 2;
+        if xs[mid] == key { return mid; }
+        if xs[mid] < key { lo = mid + 1; } else { hi = mid; }
+    }
+    return -1;
+}
+
+fn main() {
+    let arr: i64[5] = [2, 5, 9, 14, 21];
+    print(binary_search(arr[..], 14));
+}
+```
+
+直接运行 `k verify binary_search.k` 即可在零外部依赖下证通全部路径与无溢出性。
+
+---
+
+## 4. 良基直接递归与互递归归纳（`recursive fn` + `decreases`）
+
+直接递归与互递归函数（`f <-> g`）均采用**良基强归纳法**验证：
+
+1. 任何递归或互递归调用环路中的所有函数都必须显式声明 `decreases` 度量（通过调用图环检测 fail-closed 拦截，彻底杜绝 `f(x) = g(x) = f(x)` 发生循环自证）。
+2. 函数入口必须证明 `decreases(params) >= 0`。
+3. 在每个递归或互递归调用点，证明器先验证 `requires(args)` 与严格递减 `0 <= callee.decreases(args) < caller.decreases(params)`，**之后**才允许假设被调函数满足归纳假设 `ensures(args, call_result)`。
+
+```klang
+recursive fn tri_sum(n: i64) -> i64
+    requires 0 <= n && n <= 1000
+    ensures closed: 2 * result == n * (n + 1)
+    decreases n
+{
+    if n == 0 { return 0; }
+    return n + tri_sum(n - 1);
+}
+
+fn main() {
+    print(tri_sum(10));
+}
+```
+
+---
+
+## 5. `struct invariant`、可变引用参数、带负载 `enum`（ADT）与 `match`
+
+- **标量结构体与 `struct invariant`**：参数读取时自动注入不变量前提，字面量构造及可变引用结构体（`w: Window&`）退出时强制验证不变量，并支持模块化结构体返回调用。
+- **可变引用参数（`x: i64&`、`w: Window&`）**：精确区分入口前态 `old(x)` 与退出后态 `x`，逐字段校验整数溢出，并在 void 契约中植入变异体拦截永真水契约。
+- **无负载与带负载 `enum`（代数数据类型 ADT）**：支持单元变体、标量负载构造（`Opt.Some { val: x }`）、等值比较，以及在函数体、`requires` 与 `ensures` 中逐路径验证带负载绑定的 `match`（`Some s => s.val`）：
+
+```klang
+struct Window {
+    lo: i64 = 0,
+    hi: i64 = 0,
+    invariant ord: 0 <= lo && lo <= hi && hi <= 10000,
+}
+
+fn shift_window(w: Window, d: i64) -> Window
+    requires 0 <= d && d <= 1000 && w.hi + d <= 10000
+    ensures same_len: result.hi - result.lo == w.hi - w.lo
+{
+    return Window { lo: w.lo + d, hi: w.hi + d };
+}
+
+enum Conn { Idle, Open, Closed }
+
+fn conn_step(s: Conn, close: bool) -> Conn
+    ensures not_idle: result != Conn.Idle
+{
+    return match s {
+        Idle => if close { Conn.Closed } else { Conn.Open },
+        Open => if close { Conn.Closed } else { Conn.Open },
+        Closed => Conn.Closed,
+    };
+}
+
+fn main() {
+    let w = shift_window(Window { lo: 2, hi: 7 }, 10);
+    let s = conn_step(Conn.Idle, false);
+    let tag = match s { Idle => 0, Open => 1, Closed => 2 };
+    print(w.hi - w.lo, " ", tag);
+}
+```
+
+---
+
+## 6. 数学规约函数（`spec fn`）、量词、`old`、`distinct` 与 `par for`
+
+- **`spec fn`**：仅存在于证明期、编译期彻底擦除的纯数学参照预言机（Oracle）。
+- **`forall(i in lo..hi) P(i)` / `exists(i in lo..hi) P(i)`**：基于 McCarthy `select`/`store` 数组理论的有界量词，支持可变切片与 `old(xs[i])`。
+- **`requires distinct(a, b)`**：静态非别名约束，在调用点由 BCE 强制检查，同时解锁 C 后端 `__restrict` 优化并支撑 `par for` 读写分离证明。
+- **`prove(cond)`**：零运行时开销的编译期断言，直接由 BCE 证明。
+- **`par for`**：编译期静态证明无数据竞争的并行循环，自动在生成的 C 代码中输出 OpenMP / Clang / GCC 并行与向量化指令：
+
+```klang
+fn par_add1(dst: i64[:], src: const i64[:])
+    requires dst.len == src.len
+    requires distinct(dst, src)
+{
+    par for i in 0..dst.len {
+        dst[i] = src[i] + 1;
+    }
+}
+
+fn main() {
+    let src: i64[4] = [10, 20, 30, 40];
+    var dst: i64[4] = [0; 4];
+    par_add1(dst[..], src[..]);
+    print(dst[3]);
+}
+```
+
+---
+
+## 7. 三阶段自闭环证明门禁与 CI 工作流
+
+`k verify` 对每一条 `ensures` 契约都执行严格 fail-closed 的三阶段检测：
+
+| 阶段 | 校验目标 | 失败定级 |
+|---|---|---|
+| **阶段 1 — 见证检测（`K_WITNESS`）** | `requires` 前置条件是否可满足？ | `Vacuous`（阻断矛盾前提空洞推出任意结论） |
+| **阶段 2 — 植入变异体（`K_MUTANT`）** | 修改返回值后是否能使 `ensures` 失败？ | `Weak-Spec`（阻断 `result == result` 等永真水契约） |
+| **阶段 3 — 全域证明（`K_PROOF`）** | 全体合法输入下的无溢出、越界、循环/递归与后置条件是否恒成立？ | `SMT-Verified`、已验证 `Counterexample` 或 fail-closed `Unknown` |
+
+### 生产与 CI 常用命令
+
+```sh
+# 1. 零依赖运行纯 K 形式化验证并输出结构化 JSON 证书
+k verify --json app.k
+
+# 2. 使用外部 Z3 求解器进行交叉验证（可选）
+k verify --solver z3 --timeout 10000 app.k
+
+# 3. 契约防削弱锁（拦截删弱 ensures、移除 nowrap/abortfree 或偷加 may_abort/FFI）
+k verify --freeze verify.lock app.k
+k verify --check-freeze verify.lock app.k
+
+# 4. 自动生成并编译实跑具体反例复现文件
+k verify --emit-repro repro_dir --replay app.k
+
+# 5. 零外部依赖内置纯 K 有界模型检测（无手工 invariant 循环也可自动展开，严格定级为 `Bounded-Checked`）
+k verify --bmc --unwind 16 --json app.k
+
+# 6. 导出完整 C11 CBMC/ESBMC 校验桩（支持标量、结构体+不变量、切片与枚举）
+k verify --emit-bmc harness.c --unwind 16 app.k
+
+# 7. 导出 SARIF 2.1.0 报告与防篡改 SHA-256 证明证书（仅在全量通过时签发）
+k verify --sarif report.sarif.json --proof-cert app.cert.json app.k
+
+# 8. 递归批量验证目录下全部 .k 源文件（fail-closed）
+k verify --dir src/
+
+# 9. 使用 Z3 验证显式有界浮点契约（S-025，含除零检查与 NaN/Inf 排除）
+k verify --solver z3 float_math.k
+
+# 10. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
+k claims --json --fail-on-assumed-ffi app.k
+```
+
+---
+
+## 8. 编译器自身元验证与已验证核心标准库
+
+K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、零可信基 Houdini、有界浮点以及声明缓存/证书协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
+
+- **28 条 Z3 SMT2 声音性定理 + 21 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，穷举 8,909,121 状态、`queue=0` 并捕获缓存键削弱与未验签发证书 2 个变异体）
+- **20 个核心标准库模块形式化验证门禁**（63 条核心契约由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验）
+- 完整声音性记录（`S-001`–`S-025`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
+
+## 下一步阅读
+
+- 完整命令行参数：[命令行工具（`k claims` 与 `k verify`）](command_line.md#41-safety-claims-k-claims-and-formal-verification-k-verify)
+- 工程实践指南：[惯用 K 最佳实践（Effective K）](effective_k.md#4-bounds-check-elimination-and-checkfree-contracts)
+- 声音性证明台账：[Soundness Record](../SOUNDNESS_RECORD.md)

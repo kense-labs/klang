@@ -1,0 +1,339 @@
+29	Busy = {}	TRUE	Exclusive
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"held", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 0>>
+/\ leak = FALSE
+/\ pc = <<"held", "held">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+
+39	disk' = disk	disk' = 3	Complete
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"held", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Resolve line 34, col 5 to line 36, col 58 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"valid", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+4: <Change line 51, col 5 to line 52, col 63 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"valid", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+5: <Stage line 38, col 5 to line 40, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"staged", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 3
+
+48	disk' = disk	disk' = 3	Complete
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Change line 51, col 5 to line 52, col 63 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "held">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+4: <Abort line 47, col 5 to line 49, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 3
+
+42	snapshot = version	TRUE	Fresh
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "held">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Resolve line 34, col 5 to line 36, col 58 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "valid">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+4: <Change line 51, col 5 to line 52, col 63 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "valid">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+5: <Stage line 38, col 5 to line 40, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "staged">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+6: <Publish line 42, col 5 to line 45, col 55 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 0>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = TRUE
+/\ snapshot = 1
+/\ disk = 1
+
+55	~offline	TRUE	Offline
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Replay line 57, col 12 to line 59, col 68 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = TRUE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+
+56	disk # 0 /\ disk = version	TRUE	Strict
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Change line 51, col 5 to line 52, col 63 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Replay line 57, col 12 to line 59, col 68 of module Flow>
+/\ bad = TRUE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+
+56	head	TRUE	Strict
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"held", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Resolve line 34, col 5 to line 36, col 58 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"valid", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+4: <Stage line 38, col 5 to line 40, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"staged", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 0
+5: <Publish line 42, col 5 to line 45, col 55 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 1
+6: <Replay line 57, col 12 to line 59, col 68 of module Flow>
+/\ bad = TRUE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 1
+/\ disk = 1
+
+56	digest	TRUE	Strict
+1: <Initial predicate>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 1
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+2: <Change line 51, col 5 to line 52, col 63 of module Flow>
+/\ bad = FALSE
+/\ left = <<1, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+3: <Acquire line 29, col 5 to line 32, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"held", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 0
+/\ disk = 0
+4: <Resolve line 34, col 5 to line 36, col 58 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"valid", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 2
+/\ disk = 0
+5: <Stage line 38, col 5 to line 40, col 62 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"staged", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 2
+/\ disk = 0
+6: <Publish line 42, col 5 to line 45, col 55 of module Flow>
+/\ bad = FALSE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 2
+/\ disk = 2
+7: <Replay line 57, col 12 to line 59, col 68 of module Flow>
+/\ bad = TRUE
+/\ left = <<0, 1>>
+/\ leak = FALSE
+/\ pc = <<"idle", "idle">>
+/\ version = 2
+/\ stale = FALSE
+/\ snapshot = 2
+/\ disk = 2

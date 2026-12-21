@@ -12,6 +12,8 @@ import .strutil;
 //   bit 5 (32):  shared
 //   bit 6 (64):  instrument_runtime
 //   bit 7 (128): has_lld_link
+//   bit 8 (256): confirmed GCC banner
+//   bit 9 (512): confirmed Windows MSVC-ABI Clang target
 //
 // `host_os`: 0 = darwin, 1 = linux, 2 = windows
 
@@ -67,8 +69,21 @@ fn sh_build_cflags(
     } else {
         if opt_level >= 3 {
             sh_build_push_arg(out, "-O3");
+            // Match Clang/rustc non-trapping IEEE-754 semantics so GCC vectorizes
+            // float-compare loops without relaxing rounding, NaN, Inf, or -0.0.
+            if !wasi {
+                sh_build_push_arg(out, "-fno-trapping-math");
+            }
+            // Permit more runtime disjointness checks for multi-row loops.
+            if !wasi && (flags_mask & 256) != 0 {
+                sh_build_push_arg(out, "--param=vect-max-version-for-alias-checks=64");
+            }
         } else {
             sh_build_push_arg(out, "-O2");
+        }
+        // Match rustc/CMake dynamic UCRT on Windows MSVC-ABI Clang release builds.
+        if !wasi && (flags_mask & 512) != 0 {
+            sh_build_push_arg(out, "-fms-runtime-lib=dll");
         }
         if lto && !wasi {
             if sh_bytes_eq(name, "clang") && opt_level < 3 {
@@ -300,10 +315,20 @@ fn sh_build_link_argv(packed: const u8[:], out: u8[>..]&) {
         }
         let wasi_i: i64 = if wasi { 1 } else { 0 };
         sh_build_system_libs(style, wasi_i, host_os, out);
+        // Clang <= 20 GCC-driver on Windows passes -defaultlib:libcmt even with
+        // -fms-runtime-lib=dll; suppress static CRT defaults so link.exe resolves
+        // dynamic UCRT from the object files' /DEFAULTLIB:msvcrt directive.
+        if host_os == 2 && !wasi && !debug && !coverage && (flags_mask & 512) != 0 {
+            sh_build_push_arg(out, "-Wl,/NODEFAULTLIB:libcmt");
+            sh_build_push_arg(out, "-Wl,/NODEFAULTLIB:libucrt");
+            sh_build_push_arg(out, "-Wl,/NODEFAULTLIB:libvcruntime");
+        }
+        // Windows link.exe cannot consume Clang LTO bitcode.
+        let clang_lto = lto && !debug && sh_bytes_eq(packed[nm0..nm1], "clang");
+        if host_os == 2 && !wasi && has_lld && (coverage || inst_rt || clang_lto) {
+            sh_build_push_arg(out, "-fuse-ld=lld");
+        }
         if host_os == 2 && (coverage || inst_rt) && !wasi {
-            if has_lld {
-                sh_build_push_arg(out, "-fuse-ld=lld");
-            }
             sh_build_push_arg(out, "-Wl,/INCREMENTAL:NO");
         }
     }

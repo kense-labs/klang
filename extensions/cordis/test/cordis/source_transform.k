@@ -91,6 +91,7 @@ export raw "k_test_src_transform" fn src_transform(state: u64, req: u64, emit: u
     if ctext_eq(rules_ptr, rules_sz, "dup-mod") { mod1_name.clear(); mod1_name.append("MAIN.K"); }
     if ctext_eq(rules_ptr, rules_sz, "non-k") { mod1_name.clear(); mod1_name.append("helper.txt"); }
     if ctext_eq(rules_ptr, rules_sz, "no-entry") { entry_name.clear(); entry_name.append("missing.k"); }
+    if ctext_eq(rules_ptr, rules_sz, "bad-entry") { entry_name.clear(); entry_name.append("../bad.k"); }
 
     // 2 modules (64 bytes)
     let mods = ffi::alloc(64);
@@ -142,8 +143,13 @@ export raw "k_test_src_transform" fn src_transform(state: u64, req: u64, emit: u
     // Result struct (64 bytes)
     let res = ffi::alloc(64);
     defer ffi::free(res);
-    ffi::store_u64(res, ffi::slice_ptr(entry_name[..]));
-    ffi::store_u64(res + 8, entry_name.len as u64);
+    if ctext_eq(rules_ptr, rules_sz, "bad-slice") {
+        ffi::store_u64(res, 0);
+        ffi::store_u64(res + 8, 5);
+    } else {
+        ffi::store_u64(res, ffi::slice_ptr(entry_name[..]));
+        ffi::store_u64(res + 8, entry_name.len as u64);
+    }
     ffi::store_u64(res + 16, if ctext_eq(rules_ptr, rules_sz, "null-mods") { 0 } else { mods });
     ffi::store_u64(res + 24, arts);
     ffi::store_u64(res + 32, 2);

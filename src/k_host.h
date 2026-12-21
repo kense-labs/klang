@@ -34,6 +34,12 @@ void k_host_clear_out(void);
 uint64_t k_host_get_u64(void);
 uint64_t k_host_api_table(void);
 
+#ifdef K_COVERAGE_BUILD
+int k_host_fi(const char *tag);
+#else
+#define k_host_fi(tag) 0
+#endif
+
 #define K_HOST_RC_RUN_JIT 256
 
 #ifdef __cplusplus

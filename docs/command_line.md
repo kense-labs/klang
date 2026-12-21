@@ -29,19 +29,23 @@ to make one, is in [packages.md](packages.md).
 
 ## 1. Commands
 
-```
+```text
 k <command> file.k [options] [-- program args...]
 k file.k [options] [-- program args...]
 ```
 
 | Command | What it does |
 |---|---|
+| `k add / remove / lock / install / tree / audit / vendor / verify / publish` | Manage `k.kcl` project manifests, lockfiles, vendored dependencies, and registries (`k help lock`, [packages.md](packages.md)). |
+| `k task [name]` | List or run declarative justfile-style project tasks defined in `k.kcl`. |
 | `k init [dir]` | Initialize a K project (`main.k` or `--lib`, starter test, `.gitignore`) in `dir` or the current directory ([§9](#project-scaffolding-init-new)). |
 | `k new <dir>` | Create a new K project in `<dir>` (`--lib` for a library, `--name` for the module name) ([§9](#project-scaffolding-init-new)). |
 | `k run file.k` | Compile the program and run it in this process ([§2](#2-running-a-program)). `k file.k` is the same. |
 | `k build file.k` | Build an executable, or with `--shared` a shared library, using a C compiler on this machine ([§3](#3-building-an-executable)). |
 | `k build --target wasm32-wasip1 file.k` | Build a [WebAssembly command module](#webassembly-executables) using WASI SDK Clang. |
 | `k check file.k` | Parse and typecheck the program, and write and run nothing ([§4](#4-checking-a-program)). |
+| `k claims file.k` | Emit per-function compiler safety claims, BCE bounds proofs, and reachable FFI assumptions (`--only`, `--json`, `--fail-on-assumed-ffi`). |
+| `k verify file.k` | Run self-closing formal mathematical contract verification using K's **built-in pure-K prover** (`--solver builtin` by default, zero external dependencies; optional `--solver z3`), supporting modular interprocedural `requires`/`ensures` calls, sound inductive `recursive fn` + `decreases`, `nowrap fn`/`default nowrap;` overflow-free verification, nested inductive `while`/`for` `invariant`/`decreases` (including early `return`, `break`, and `continue`), scalar-field `struct` params/returns with automatic `struct invariant` injection, fieldless `enum` state machines, `match` expressions, runtime-erased `ghost` bindings/blocks, mutable slice `select`/`store` & `old(xs[k])`, bitwise/shift/div/mod, `assert(...)`, vacuity checks (`Vacuous`), planted-mutant able-to-fail checks (`Weak-Spec`), SHA-256 proof caching, `--freeze`/`--check-freeze` escape-hatch guards, `--emit-repro`/`--replay` counterexample replay, and real C11 `--emit-bmc`/`--bmc` CBMC harness export (scalars, structs, slices, and enums). |
 | `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` files and `fn test_*()` / `async fn test_*()` cases ([§9](#running-tests)). |
 | `k doc [file.k\|dir...]` | Extract and format K documentation comments as text, Markdown or JSON ([§9](#documentation-generation)). |
 | `k fetch file.k` | Fetch the packages the program declares ([§7](#7-packages)). |
@@ -249,6 +253,31 @@ editor or another tool the errors as data ([§6](#6-what-k-prints)), and
 with `--stacks` a check also reports the program's data stacks. `k check --dump`
 prints source after a successful typecheck.
 
+<a id="41-safety-claims-k-claims-and-formal-verification-k-verify"></a>
+### 4.1 Safety claims (`k claims`) and formal verification (`k verify`)
+
+```bash
+k claims app.k --json --fail-on-assumed-ffi
+k verify app.k --json
+```
+
+`k claims` audits every function's compiler-proved safety claims (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`, BCE bounds proofs, race-free `par for` proofs) together with all reachable `extern` FFI assumptions. Pass `--only <prefix>` to scope the report, `--json` for machine-readable output, and `--fail-on-assumed-ffi` to exit 1 if any reachable function relies on an unverified FFI call.
+
+`k verify` runs self-closing formal mathematical contract verification using K's **zero-dependency built-in pure-K prover** (`--solver builtin` by default; optional `--solver z3`). Every `ensures` clause passes three fail-closed gates (`Vacuous` witness check, `Weak-Spec` planted-mutant check, and full `SMT-Verified` / verified `Counterexample` proof). See [Native Formal Verification](formal_verification.md) for the full contract language.
+
+| Option | Command | What it does |
+|---|---|---|
+| `--only <prefix>` | `claims`, `verify` | Restrict auditing/verification to functions whose qualified name starts with `<prefix>`. |
+| `--json` | `claims`, `verify` | Emit structured JSON certificates, per-obligation tiers, and counterexamples. |
+| `--fail-on-assumed-ffi` | `claims` | Exit 1 when any reachable `extern` FFI function appears in the assumption set. |
+| `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path). |
+| `--timeout <ms>` | `verify` | Per-obligation solver timeout in milliseconds. |
+| `--no-cache` | `verify` | Bypass the SHA-256 verification proof cache. |
+| `--no-mutant` | `verify` | Skip the planted-mutant `Weak-Spec` gate (not recommended for CI). |
+| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | Record or enforce a cryptographic lock of all function qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`), contracts, and FFI assumptions; any weakening fails with `ESCAPE_HATCH`. |
+| `--emit-repro <dir>` / `--replay` | `verify` | Emit standalone K counterexample reproducer files and optionally compile/run them to confirm the contract failure dynamically. |
+| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | Export a self-contained C11 CBMC/ESBMC verification harness (supporting scalars, structs + invariants, slices, and enums) with unwind bound `<N>`. |
+
 ## 5. Options for run, build and check
 
 These options have the same meaning for `k run`, `k build`,
@@ -299,7 +328,7 @@ a build reports `built` or `up to date`. Errors and warnings go to
 stderr, each with the line of source it is about and, where the compiler
 knows the column, a `^~~~` under the code it is about:
 
-```
+```text
 x.k:5: warning: redundant `as i64`: an i32 converts to i64 implicitly here
     xs.push(((r as i64) << 32) | (c as i64));
                                   ^~~~~~~~

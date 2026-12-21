@@ -7,6 +7,10 @@ import .cli_help;
 import .cli_completion;
 import .cli_diag;
 import .cli_project;
+import .project_manifest;
+import .project_graph;
+import .project_cli;
+import .project_tasks;
 import .cli_doctor;
 import .cli_test;
 import .cli_update;
@@ -925,7 +929,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
             has_overlay = sh_build_test_overlay_file(file, test_overlay);
         }
         if !sh_program_load(file, sdirs_base_nul[..], fs_dir_of(exe), cfg.fetch_mode,
-                            test_overlay[..], has_overlay, fatal_err) {
+                            test_overlay[..], has_overlay, fatal_err, cfg.locked, cfg.project_test) {
             done = true;
             code = 1;
         } else {
@@ -1615,6 +1619,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                 if v[k] == '/' || v[k] == '\\' || v[k] == '.' { has_path_ch = true; break; }
             }
             if !has_path_ch && stat_kind(v, true) == 0 {
+                if kp_has_task(v) {
+                    return kp_task_command(exe, args_nul[..]);
+                }
                 var near: u8[>..] = [];
                 var best: i64     = 3;
                 var vp:   i64     = 0;
@@ -1697,6 +1704,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         flush_stdout();
         return 0;
     }
+    if kp_verb(verb, rest_nul) { return kp_command(exe, verb, rest_nul); }
+    if verb[..] == "task" { return kp_task_command(exe, rest_nul); }
     if verb[..] == "init" { return sh_run_init_or_new(false, rest_nul); }
     if verb[..] == "new" { return sh_run_init_or_new(true, rest_nul); }
     if verb[..] == "doc" { return klang_sh_run_doc(rest_nul, if use_color { 1 } else { 0 }); }
@@ -1959,6 +1968,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                         else { false };
         }
         else if arg == "--dry-run" { /* already handled */ }
+        else if arg == "--project-test" { project_test = true; }
+        else if arg == "--locked" { locked = true; }
         else if arg == "--update" { if !offline_requested { fetch_mode = 1; } }
         else if arg == "--offline" { offline_requested = true; fetch_mode = 2; }
         else if arg == "--dump-docs" { dumpdocs = true; }
@@ -2031,6 +2042,30 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         return cli_usage_error(verb[..], wants_json, "--lto, --cpu=native and --coverage are not supported for the WASI target");
     }
 
+    if locked && fetch_mode == 1 { return cli_usage_error(verb, wants_json, "cannot combine --locked and --update"); }
+    if file_count == 0 && (verb[..] == "run" || verb[..] == "build" || verb[..] == "check" || verb[..] == "fetch") {
+        var project = str("");
+        if kp_discover(".", project) {
+            var meta = KpMeta { .. }; var deps: KpDep[>..] = []; var members: KpMember[>..] = []; var err = str("");
+            if !kp_read(project, meta, deps, members, err) { return kp_error(err); }
+            let entry = if meta.entry.len > 0 { str(meta.entry) } else { str("main.k") };
+            let file = kp_join(project, entry);
+            files_nul.append(file); files_nul.push(0); file_count = 1;
+            if verb[..] == "build" && outname.len == 0 && meta.output.len > 0 {
+                let module = str(meta.name, ".k");
+                if !shared && entry[..] == module[..] && meta.output[..] == "build" {
+                    var src = str("");
+                    if read_file(file, src) && starts_with(src, "namespace ") {
+                        if !kp_publish(exe, project, meta, dryrun, err, true, locked) { return kp_error(err); }
+                        return 0;
+                    }
+                }
+                let dir = kp_join(project, meta.output);
+                if !dryrun && !fs_make_dirs(dir) { return kp_error("cannot create build output directory"); }
+                format(outname, dir, "/", fs_path_stem(entry));
+            }
+        }
+    }
     var buildopts = ShBuildOpts {};
     var build_exe: u8[>..] = [];
     if verb[..] == "run" {
@@ -2076,7 +2111,26 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         outname.clear();
     }
 
-    if file_count > 1 && !multitest {
+    if verb[..] == "verify" && verify_dir.len > 0 {
+        var dir_err: u8[>..] = [];
+        if !fs_collect_k_files(verify_dir[..], false, files_nul, dir_err) {
+            if dir_err.len > 0 { write_stderr(dir_err[..]); write_stderr("\n"); }
+            else { write_stderr("k verify --dir: failed to scan directory\n"); }
+            return 1;
+        }
+        var dp: i64 = 0;
+        while dp < files_nul.len {
+            let de = sh_find_byte(files_nul[..], dp, 0);
+            if de < 0 { break; }
+            file_count += 1;
+            dp = de + 1;
+        }
+        if file_count == 0 {
+            write_stderr("k verify --dir: no .k files found\n");
+            return 1;
+        }
+    }
+    if file_count > 1 && !multitest && !(verb[..] == "verify" && verify_dir.len > 0) {
         return cli_usage_error(verb[..], wants_json, "multiple input files given");
     }
     if shaderfile.len > 0 {
@@ -2196,6 +2250,19 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var tc_pack: u8[>..] = [];
     var tcwhy:   u8[>..] = [];
 
+    if verb[..] == "verify" && verify_dir.len > 0 {
+        var any_fail = false;
+        var vp: i64 = 0;
+        while vp < files_nul.len {
+            let ve = sh_find_byte(files_nul[..], vp, 0);
+            if ve < 0 { break; }
+            let vf = files_nul[vp..ve];
+            vp = ve + 1;
+            let rc = cli_run_one(vf, cfg, cfg_buf[..], tclooked, havetc, tc, tc_pack, tcwhy);
+            if rc != 0 { any_fail = true; }
+        }
+        return if any_fail { 1 } else { 0 };
+    }
     if !multitest {
         let f_end = sh_find_byte(files_nul[..], 0, 0);
         return cli_run_one(files_nul[0..f_end], cfg, cfg_buf[..], tclooked, havetc, tc, tc_pack, tcwhy);

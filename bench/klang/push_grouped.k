@@ -1,0 +1,37 @@
+// Keep typed references across growth. Keys below one million use 20 bits,
+// leaving room for the seven-bit value in the same word.
+
+import rng;
+
+let N = 4000000;                         // BENCH_N
+
+struct Item { bits: u32 }
+
+fn main() {
+    var items: Item[>..] = [];
+    var marks: Item&[>..] = [];
+    var r: u64 = 12345;
+    for i in N {
+        r = xs_next(r);
+        let key = xs_mod(r, 1000000) as u32;
+        let value = (i % 97) as u32;
+        let e: Item& = items.push(Item { bits: key | (value << 20) });
+        if i % 64 == 0 { marks.push(e); }    // A pointer, kept across all later growth.
+    }
+    var total = 0;
+    var mt = 0;
+    // Each saved reference starts a run of up to 64 items. Read both
+    // fields while the corresponding cache lines are still hot.
+    var start = 0;
+    for m in marks {
+        mt += (m.bits >> 20);
+        let end = if items.len - start < 64 { items.len } else { start + 64 };
+        let group = items[start..end];
+        for it in group { total += (it.bits & 0xfffff); }
+        start = end;
+    }
+    print(items.len);
+    print(marks.len);
+    print(total);
+    print(mt);
+}

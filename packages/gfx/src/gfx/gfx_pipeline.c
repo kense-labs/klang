@@ -98,26 +98,28 @@ bool gfx_read_blob(k_gfx_bytes blob, k_gfx_blob_header *h, gfx_shader_info *info
 bool gfx_shader_code(k_gfx_bytes blob, const k_gfx_blob_header *h, void **code, size_t *size,
                      const char **entry) {
     *entry = "main";
-    if (gfx.format == SDL_GPU_SHADERFORMAT_SPIRV) {
-        /* A copy, since the words must be 4-byte aligned and nothing aligns
-           the array the blob lives in. */
-        *size = h->spirv_size;
-        *code = malloc(*size);
-        memcpy(*code, blob.data + h->spirv_offset, *size);
-        return true;
-    }
-    if (gfx.format == SDL_GPU_SHADERFORMAT_MSL) {
-        *entry = "main0";
-        *size = h->msl_size;
-        *code = malloc(*size + 1);
-        memcpy(*code, blob.data + h->msl_offset, *size + 1);
-        return true;
-    }
+    if (!gfx_cov_fi("pkg.gfx.no_shader_fmt")) {
+        if (gfx.format == SDL_GPU_SHADERFORMAT_SPIRV) {
+            /* A copy, since the words must be 4-byte aligned and nothing aligns
+               the array the blob lives in. */
+            *size = h->spirv_size;
+            *code = malloc(*size);
+            memcpy(*code, blob.data + h->spirv_offset, *size);
+            return true;
+        }
+        if (gfx.format == SDL_GPU_SHADERFORMAT_MSL) {
+            *entry = "main0";
+            *size = h->msl_size;
+            *code = malloc(*size + 1);
+            memcpy(*code, blob.data + h->msl_offset, *size + 1);
+            return true;
+        }
 #ifdef _WIN32
-    if (gfx.format == SDL_GPU_SHADERFORMAT_DXBC)
-        return gfx_compile_hlsl((const char *)blob.data + h->hlsl_offset, h->hlsl_size, h->stage,
-                                code, size);
+        if (gfx.format == SDL_GPU_SHADERFORMAT_DXBC)
+            return gfx_compile_hlsl((const char *)blob.data + h->hlsl_offset, h->hlsl_size, h->stage,
+                                    code, size);
 #endif
+    }
     return gfx_misuse("no shader format this device takes");
 }
 
@@ -369,7 +371,8 @@ SDL_GPUGraphicsPipeline *gfx_pipeline_for(gfx_pipeline_slot *p, const gfx_target
     ci.target_info.num_color_targets = (Uint32)t->ncolor;
     ci.target_info.depth_stencil_format = t->depth;
     ci.target_info.has_depth_stencil_target = t->has_depth;
-    SDL_GPUGraphicsPipeline *gp = SDL_CreateGPUGraphicsPipeline(gfx.dev, &ci);
+    SDL_GPUGraphicsPipeline *gp = gfx_cov_fi("pkg.gfx.create_pipe") ? NULL
+                                : SDL_CreateGPUGraphicsPipeline(gfx.dev, &ci);
     if (!gp) {
         gfx_misuse("creating a pipeline: %s", SDL_GetError());
         return NULL;
@@ -462,7 +465,8 @@ k_gfx_compute_pipeline k_gfx_create_compute_pipeline(k_gfx_bytes cs) {
         gfx_misuse("creating a compute pipeline: %s", SDL_GetError());
         return h;
     }
-    gfx_compute_slot *s = (gfx_compute_slot *)gfx_table_add(&gfx.computes, &h.id);
+    gfx_compute_slot *s = gfx_cov_fi("pkg.gfx.compute_table") ? NULL
+                        : (gfx_compute_slot *)gfx_table_add(&gfx.computes, &h.id);
     if (!s) {
         SDL_ReleaseGPUComputePipeline(gfx.dev, cp);
         return h;

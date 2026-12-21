@@ -200,6 +200,11 @@ fn sh_build_cache_lock_path(out: u8[>..]&, err: u8[>..]&) -> bool {
     fs_abs_path(kh[..], home);
     if !fs_make_dirs(home[..]) {
         err.append("cannot create ");
+        if fs_is_win() {
+            for i in home.len {
+                if home[i] == '/' { home[i] = '\\'; }
+            }
+        }
         err.append(home[..]);
         return false;
     }
@@ -209,7 +214,23 @@ fn sh_build_cache_lock_path(out: u8[>..]&, err: u8[>..]&) -> bool {
     true
 }
 
-fn bd_flags_mask(opts: ShBuildOpts, has_lld_link: bool) -> i64 {
+fn bd_banner_is_win_msvc(banner: const u8[:]) -> bool {
+    var pos: i64 = 0;
+    while pos < banner.len {
+        var end = sh_find_byte(banner, pos, '\n');
+        if end < 0 { end = banner.len; }
+        var trim = end;
+        while trim > pos && (banner[trim - 1] == '\r' || banner[trim - 1] == ' ') { trim--; }
+        let line = banner[pos..trim];
+        if sh_starts_with(line, "Target: ") && sh_ends_with(line, "-windows-msvc") {
+            return true;
+        }
+        pos = end + 1;
+    }
+    false
+}
+
+fn bd_flags_mask(opts: ShBuildOpts, has_lld_link: bool, tc: ShTc, tc_str: const u8[:]) -> i64 {
     var m: i64 = 0;
     if opts.debug { m |= 1; }
     if opts.lto { m |= 2; }
@@ -219,12 +240,30 @@ fn bd_flags_mask(opts: ShBuildOpts, has_lld_link: bool) -> i64 {
     if opts.shared { m |= 32; }
     if opts.instrument_runtime { m |= 64; }
     if has_lld_link { m |= 128; }
+    // A driver named gcc can be Clang. Check the captured version banner too.
+    if bd_tc_name(tc, tc_str) == "gcc" && bd_tc_style(tc, tc_str) == "cc" {
+        let banner = bd_tc_banner(tc, tc_str);
+        if sh_contains(banner, "Free Software Foundation") {
+            var kind: u8[>..] = [];
+            sh_tc_driver_kind_from_banner(banner, kind);
+            if kind[..] == "gcc" { m |= 256; }
+        }
+    }
+    // Windows MSVC-ABI Clang defaults to static libcmt; match rustc/CMake dynamic UCRT.
+    if bd_tc_name(tc, tc_str) == "clang" && bd_tc_style(tc, tc_str) == "cc" {
+        let banner = bd_tc_banner(tc, tc_str);
+        if bd_banner_is_win_msvc(banner) {
+            var kind: u8[>..] = [];
+            sh_tc_driver_kind_from_banner(banner, kind);
+            if kind[..] == "clang" { m |= 512; }
+        }
+    }
     m
 }
 
 fn bd_cflags(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, out_nul: u8[>..]&) {
     sh_build_cflags(bd_tc_style(tc, tc_str), bd_tc_name(tc, tc_str),
-                    opts.opt_level, bd_flags_mask(opts, false), fs_is_apple_arm64(), out_nul);
+                    opts.opt_level, bd_flags_mask(opts, false, tc, tc_str), fs_is_apple_arm64(), out_nul);
 }
 
 fn bd_system_libs(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, out_nul: u8[>..]&) {
@@ -301,7 +340,7 @@ fn bd_compile_object(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, msgs_to_s
     packed.append(bd_tc_style(tc, tc_str)); packed.push(0);
     packed.append(bd_tc_name(tc, tc_str)); packed.push(0);
     sh_append_i64(packed, opts.opt_level); packed.push(0);
-    sh_append_i64(packed, bd_flags_mask(opts, false)); packed.push(0);
+    sh_append_i64(packed, bd_flags_mask(opts, false, tc, tc_str)); packed.push(0);
     sh_append_i64(packed, fs_is_apple_arm64()); packed.push(0);
     packed.append(src); packed.push(0);
     packed.append(obj); packed.push(0);
@@ -337,7 +376,8 @@ fn bd_link(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, msgs_to_stderr: boo
            exe: const u8[:], builddir: const u8[:], logfile: const u8[:],
            extra_nul: const u8[:], natvis_path: const u8[:]) -> bool {
     var has_lld = false;
-    if fs_is_win() && (opts.coverage || opts.instrument_runtime) &&
+    let clang_lto = opts.lto && !opts.debug && sh_bytes_eq(bd_tc_name(tc, tc_str), "clang");
+    if fs_is_win() && (opts.coverage || opts.instrument_runtime || clang_lto) &&
        !opts.wasi && !sh_bytes_eq(bd_tc_style(tc, tc_str), "msvc") {
         var lp: u8[>..] = [];
         has_lld = fs_find_on_path("lld-link", lp);
@@ -347,7 +387,7 @@ fn bd_link(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, msgs_to_stderr: boo
     packed.append(bd_tc_style(tc, tc_str)); packed.push(0);
     packed.append(bd_tc_name(tc, tc_str)); packed.push(0);
     sh_append_i64(packed, opts.opt_level); packed.push(0);
-    sh_append_i64(packed, bd_flags_mask(opts, has_lld)); packed.push(0);
+    sh_append_i64(packed, bd_flags_mask(opts, has_lld, tc, tc_str)); packed.push(0);
     sh_append_i64(packed, fs_host_os_id()); packed.push(0);
     sh_append_i64(packed, fs_is_apple_arm64()); packed.push(0);
     packed.append(src); packed.push(0);

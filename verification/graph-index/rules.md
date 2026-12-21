@@ -1,0 +1,1 @@
+With n edges (0 to 16000000) in n+1 slots, all partial row counts, prefix sums, replay cursors and final row bounds fit u32 in out. Compute lo+1 only for lo < hi. It is at most hi. Every remaining edge index is below n and the sequence of consumed indices is unchanged.

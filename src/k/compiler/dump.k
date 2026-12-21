@@ -628,6 +628,7 @@ recursive fn dump_call(out: u8[>..]&, nid: u32, ind: i64) {
 recursive fn dump_for(out: u8[>..]&, nid: u32, ind: i64) {
     let n = g_ast_nodes[nid as i64];
     let fd = g_ast_fors[n.b as i64];
+    if (n.flags & NF_FLAG6) != 0 { out.append("par "); }
     out.append("for ");
     if (n.flags & NF_FLAG0) != 0 { out.push('&'); }
     out.append(ast_str(fd.var_name));
@@ -651,6 +652,14 @@ recursive fn dump_for(out: u8[>..]&, nid: u32, ind: i64) {
     }
     out.append(" in ");
     dump_operand(out, fd.iter, ind, false);
+    var ii: u32 = 0;
+    while ii < fd.invs_len {
+        let ct = g_ast_contracts[(fd.invs_off + ii) as i64];
+        out.append(" invariant ");
+        if ct.name.len > 0 { out.append(ast_str(ct.name)); out.append(": "); }
+        dump_operand(out, ct.expr, ind, false);
+        ii += 1;
+    }
     out.push(' ');
     dump_node(out, fd.body, ind);
 }
@@ -701,6 +710,7 @@ recursive fn dump_constfor(out: u8[>..]&, nid: u32, ind: i64) {
 recursive fn dump_vardecl(out: u8[>..]&, nid: u32, ind: i64) {
     let n = g_ast_nodes[nid as i64];
     let vdd = g_ast_vardecls[n.b as i64];
+    if (n.flags & NF_FLAG6) != 0 { out.append("ghost "); }
     if n.op == RU_SLICES { out.append("reusable[] "); }
     else if n.op == RU_SLOTS { out.append("reusable "); }
     if (n.flags & NF_FLAG2) != 0 { out.append("const "); }
@@ -778,7 +788,9 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
     if (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0 {
         out.append("checkfree ");
     }
-    if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
+    if (sf.flags & FNF_NOWRAP) != 0 { out.append("nowrap "); }
+    if (sf.flags & FNF_SPEC) != 0 { out.append("spec "); }
+    else if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_SIMD) != 0 { out.append("simd "); }
     if (sf.flags & FNF_INLINE) != 0 { out.append("inline "); }
     if (sf.flags & FNF_REC) != 0 { out.append("recursive "); }
@@ -972,6 +984,7 @@ recursive fn dump_block_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_node(out, ubody, ind);
         return;
     }
+    if (g_ast_nodes[nid as i64].flags & NF_FLAG6) != 0 { out.append("ghost "); }
     out.push('{');
     dump_block_body(out, nid, ind);
 }
@@ -1095,6 +1108,17 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_operand(out, n.a, ind, false);
         out.append("..");
         dump_operand(out, n.b, ind, false);
+        return;
+    }
+    if k == NK_QUANT {
+        out.append(if (n.flags & NF_FLAG0) != 0 { "exists(" } else { "forall(" });
+        out.append(ast_str(n.text));
+        out.append(" in ");
+        dump_operand(out, n.a, ind, false);
+        out.append("..");
+        dump_operand(out, n.b, ind, false);
+        out.append(") ");
+        dump_operand(out, n.c, ind, false);
         return;
     }
     if k == NK_IFEXPR {

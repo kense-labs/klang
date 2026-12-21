@@ -16,6 +16,8 @@ fn sh_append_compile_options(out: u8[>..]&) {
                                 stdout otherwise); print stats on stderr.
           --diagnostics-file file
                                 Write JSON diagnostics to a separate file.
+          --locked              Require an exact k.lock for k.kcl.
+          --project-test        Include dev dependencies of the root project.
           --offline             Fetch nothing: a package that is not fetched is an
                                 error at its import, which k fetch resolves.
           -D NAME[=VALUE]       Define a C macro in the generated program (or -DNAME).
@@ -85,12 +87,20 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
                       ext_lsp_usage:    const u8[:],
                       ext_lsp_opts:     const u8[:],
                       ext_help_kv: const u8[:]) -> bool {
+    for cmd in ["add", "remove", "install", "lock", "tree", "audit", "vendor", "publish"] {
+        if cmd == topic {
+            out.append("k add [--dev] [--name module] (owner/repo | --path dir) [--version range | --ref ref]\nk remove module\nk lock | install | tree | vendor [--offline] [--locked]\nk update --deps    Refresh dependency pins\nk audit            Check offline integrity and constraints\nk verify           Run tests/e2e.k and check verification/model.k rows\nk publish [--dry-run]    Stage a local release in K_HOME/registry\n"); return true;
+        }
+    }
     if topic.len == 0 || sh_bytes_eq(topic, "help") {
         out.append("""
             usage: k <command> [args] [options]
                    k file.k [options] [-- program args...]
 
             Commands:
+              add, remove, lock, install, tree, audit, vendor, verify, publish
+                         Manage k.kcl projects (see k help lock).
+              task       Run or list declarative justfile-style tasks in k.kcl.
               init       Initialize a K project or library in an existing directory.
               new        Create a new K project or library directory.
               run        Compile a program and run it in this process, which k
@@ -139,6 +149,40 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
             k help c covers writing the C yourself (k -o out.c), and k help
             internals the options for looking into the compiler and testing it. k
             help --man prints all of the help as a man page.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "task") {
+        out.append("""
+            usage: k task [options] [name] [args...] [-- extra...]
+                   k <task-name> [args...] [-- extra...]
+
+            Runs declarative justfile-style recipes declared in the `tasks { ... }`
+            block of k.kcl. Walks upward from the current directory (with workspace
+            fallback) and executes recipes from the manifest directory.
+
+            Options:
+              -l, --list            List public tasks with arguments and descriptions.
+              -a, --all             With --list: also show private (`_`-prefixed) tasks.
+              --show name           Show a task's full definition (deps, args, env, run).
+              -n, --dry-run         Print resolved commands without executing them.
+              -q, --quiet           Do not echo commands before running them.
+              -f, --manifest path   Use a specific k.kcl file or directory.
+              -- args...            Pass remaining arguments into {{ARGS}}.
+
+            Template variables:
+              {{param}}             Named recipe parameter (positional or key=val).
+              {{K}}                 Current k compiler executable path.
+              {{DIR}}               Directory containing the defining k.kcl.
+              {{ROOT}}              Workspace root directory (or {{DIR}}).
+              {{OS}}, {{ARCH}}      Host OS (macos/linux/windows) and CPU architecture.
+              {{ARGS}}              Extra trailing arguments (shell-quoted).
+              {{env.VAR[|default]}} Environment variable lookup with optional fallback.
+
+            Step prefixes:
+              @cmd                  Silence echoing for this step.
+              -cmd                  Ignore non-zero exit status for this step.
             """);
         out.push('\n');
         return true;
@@ -679,6 +723,9 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     if sh_bytes_eq(arg, "--stdlib") || sh_bytes_eq(arg, "--cc") || sh_bytes_eq(arg, "--color") ||
        sh_bytes_eq(arg, "-o") || sh_bytes_eq(arg, "--cordis-manifest") || sh_bytes_eq(arg, "--backend") {
         return true;
+    }
+    if sh_bytes_eq(verb, "task") {
+        return sh_bytes_eq(arg, "--show") || sh_bytes_eq(arg, "--manifest") || sh_bytes_eq(arg, "-f");
     }
     if sh_bytes_eq(verb, "test") {
         return sh_bytes_eq(arg, "--filter") || sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--max-output");

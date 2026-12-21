@@ -141,6 +141,8 @@ fn main() {
     print("select all, copy: the clipboard holds '", gfx::clipboard(), "'");
     gfx::set_clipboard("!");
     tap("End");
+    tap("Left");
+    tap("Right");
     shortcut("V");
     frame(ctx);
     print("end, paste: '", name, "'");

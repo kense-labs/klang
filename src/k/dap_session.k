@@ -862,6 +862,7 @@ fn sh_run_dap(self_exe: const u8[:], args_nul: const u8[:]) -> i64 {
     g_dap_opt_stdlib.clear();
     g_dap_opt_cc.clear();
     g_dap_backend_seq = 1;
+    g_launch_backend = 0;
 
     var a_off: i64[>..] = [];
     var a_len: i64[>..] = [];
@@ -924,6 +925,7 @@ fn sh_run_dap(self_exe: const u8[:], args_nul: const u8[:]) -> i64 {
         }
     }
     dap_io_stop();
+    sh_dap_cleanup_tmp();
     klang_sh_host_fast_exit(0);
     0
 }

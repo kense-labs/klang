@@ -1,0 +1,57 @@
+; Induction over the common stream of emitted bytes. A bulk append is
+; a sequence of such steps. Storage outside the live prefix is arbitrary.
+(set-logic QF_AUFBV)
+(define-sort Index () (_ BitVec 64))
+(define-sort Byte () (_ BitVec 8))
+(define-sort Buf () (Array Index Byte))
+(declare-const old Buf)
+(declare-const fresh Buf)
+(declare-const i Index)
+(declare-const n Index)
+(declare-const b Byte)
+(define-fun empty () Index (_ bv0 64))
+; Clearing exposes no byte from the previous response.
+(push)
+(assert (bvult i empty))
+(check-sat)
+(pop)
+; An arbitrary byte in the newly extended prefix is equal.
+(assert (bvult n #x7fffffffffffffff))
+(assert (=> (bvult i n) (= (select old i) (select fresh i))))
+(define-fun next () Index (bvadd n (_ bv1 64)))
+(push)
+(assert (bvult i next))
+(assert (or (bvule next n)
+            (not (= (select (store old n b) i) (select (store fresh n b) i)))))
+(check-sat)
+(pop)
+; FNV starts from the same offset. Its step reads only the current prefix.
+(define-fun step ((h Index) (x Byte)) Index
+  (bvmul (bvxor h ((_ zero_extend 56) x)) (_ bv1099511628211 64)))
+(declare-const h Index)
+(declare-const g Index)
+(assert (= h g))
+(assert (bvult i n))
+(push)
+(assert (not (= (step h (select old i)) (step g (select fresh i)))))
+(check-sat)
+(pop)
+; The caller consumes returned values before the next clear. Any future
+; contents, including modifications at the same location, are unconstrained.
+(declare-const prior Index)
+(declare-const bytes Index)
+(declare-const request Index)
+(define-fun mix ((v Index)) Index
+  (bvxor prior (bvadd (bvmul v (_ bv31 64)) request)))
+(declare-const freshLen Index)
+(assert (= n freshLen))
+(push)
+(assert (or (not (= (mix h) (mix g)))
+            (not (= (bvadd bytes n) (bvadd bytes freshLen)))))
+(check-sat)
+(pop)
+; Witness of different stale bytes immediately beyond the live prefix.
+(assert (= i (_ bv0 64)))
+(assert (= n (_ bv1 64)))
+(assert (distinct (select old n) (select fresh n)))
+(check-sat)

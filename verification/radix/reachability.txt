@@ -1,0 +1,44 @@
+c2
+[main.assertion.24] file h.c line 23 cover: !v_g&&n==1: FAILURE
+[main.assertion.25] file h.c line 23 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.26] file h.c line 23 cover: n==2: FAILURE
+[main.assertion.27] file h.c line 23 cover: n==3: FAILURE
+[main.assertion.28] file h.c line 23 cover: x==INT64_MIN: FAILURE
+[main.assertion.29] file h.c line 23 cover: width==INT64_MIN: FAILURE
+[main.assertion.30] file h.c line 23 cover: width==INT64_MAX: FAILURE
+c4
+[main.assertion.24] file h.c line 23 cover: !v_g&&n==1: FAILURE
+[main.assertion.25] file h.c line 23 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.26] file h.c line 23 cover: n==2: FAILURE
+[main.assertion.27] file h.c line 23 cover: n==3: FAILURE
+[main.assertion.28] file h.c line 23 cover: x==INT64_MIN: FAILURE
+[main.assertion.29] file h.c line 23 cover: width==INT64_MIN: FAILURE
+[main.assertion.30] file h.c line 23 cover: width==INT64_MAX: FAILURE
+c8
+[main.assertion.24] file h.c line 23 cover: !v_g&&n==1: FAILURE
+[main.assertion.25] file h.c line 23 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.26] file h.c line 23 cover: n==2: FAILURE
+[main.assertion.27] file h.c line 23 cover: n==3: FAILURE
+[main.assertion.28] file h.c line 23 cover: x==INT64_MIN: FAILURE
+[main.assertion.29] file h.c line 23 cover: width==INT64_MIN: FAILURE
+[main.assertion.30] file h.c line 23 cover: width==INT64_MAX: FAILURE
+c16
+[main.assertion.24] file h.c line 23 cover: !v_g&&n==1: FAILURE
+[main.assertion.25] file h.c line 23 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.26] file h.c line 23 cover: n==2: FAILURE
+[main.assertion.27] file h.c line 23 cover: n==3: FAILURE
+[main.assertion.28] file h.c line 23 cover: x==INT64_MIN: FAILURE
+[main.assertion.29] file h.c line 23 cover: width==INT64_MIN: FAILURE
+[main.assertion.30] file h.c line 23 cover: width==INT64_MAX: FAILURE
+c32
+[main.assertion.24] file h.c line 23 cover: !v_g&&n==1: FAILURE
+[main.assertion.25] file h.c line 23 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.26] file h.c line 23 cover: n==2: FAILURE
+[main.assertion.27] file h.c line 23 cover: n==3: FAILURE
+[main.assertion.28] file h.c line 23 cover: x==INT64_MIN: FAILURE
+[main.assertion.29] file h.c line 23 cover: width==INT64_MIN: FAILURE
+[main.assertion.30] file h.c line 23 cover: width==INT64_MAX: FAILURE
+signedCOVER
+[main.assertion.2] line 24 cover: x==INT64_MIN&&w==INT64_MIN: FAILURE
+[main.assertion.3] line 24 cover: x==0: FAILURE
+[main.assertion.4] line 24 cover: x==INT64_MAX: FAILURE

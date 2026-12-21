@@ -315,6 +315,14 @@ fn test_app_and_tcp(tmp: const u8[:], incompat: const u8[:], tcp_read_path: cons
     last_err(em);
     req(contains(em[..], "incompatible_abi") || contains(em[..], "activation_failed"), em[..]);
 
+    // Policy provider failing start_dynamic_gen rolls back staged providers cleanly.
+    let m_pol = str(dir[..], "/pol_bad.json");
+    let l_pol = str(dir[..], "/pol_bad.lock");
+    let _ = write_file(m_pol[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"s\",\"tcp.policy\":\"p\"},\"providers\":{\"s\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"tcp.lib\",\"requires\":{\"tcp.policy\":{\"minVersion\":1,\"maxVersion\":1}}},\"p\":{\"service\":\"tcp.policy\",\"version\":1,\"library\":\"inc.lib\"}}}");
+    resolve_doc(m_pol[..], "tcp.stream", "", doc);
+    let _ = write_file(l_pol[..], doc[..]);
+    req(c_app_open(g_a.open, sl(m_pol[..]), sl(l_pol[..])).token == 0, "bad policy provider fails");
+
     let m_tcp = str(dir[..], "/tcp.json");
     let l_tcp = str(dir[..], "/tcp.lock");
     let _ = write_file(m_tcp[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"s\"},\"providers\":{\"s\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"tcp.lib\"}}}");

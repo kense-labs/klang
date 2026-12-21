@@ -1,0 +1,96 @@
+BASE=2
+[main.assertion.32] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.33] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.34] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.35] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.36] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.37] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 309 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.38] file h.c line 22 cover: !v_g&&n==1: FAILURE
+[main.assertion.39] file h.c line 22 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.40] file h.c line 22 cover: n==2&&natural==1: FAILURE
+[main.assertion.41] file h.c line 22 cover: n==3&&natural==1: FAILURE
+[main.assertion.42] file h.c line 23 cover: width_g==INT64_MIN: FAILURE
+[main.assertion.43] file h.c line 23 cover: width_g==INT64_MAX: FAILURE
+[main.assertion.44] file h.c line 24 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: FAILURE
+[main.assertion.45] file h.c line 25 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: FAILURE
+[main.assertion.46] file h.c line 26 cover: !v_g&&padc_g==32&&width_g==8&&n==1: FAILURE
+BASE=4
+[main.assertion.32] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.33] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.34] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.35] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.36] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.37] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 309 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.38] file h.c line 22 cover: !v_g&&n==1: FAILURE
+[main.assertion.39] file h.c line 22 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.40] file h.c line 22 cover: n==2&&natural==1: FAILURE
+[main.assertion.41] file h.c line 22 cover: n==3&&natural==1: FAILURE
+[main.assertion.42] file h.c line 23 cover: width_g==INT64_MIN: FAILURE
+[main.assertion.43] file h.c line 23 cover: width_g==INT64_MAX: FAILURE
+[main.assertion.44] file h.c line 24 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: FAILURE
+[main.assertion.45] file h.c line 25 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: FAILURE
+[main.assertion.46] file h.c line 26 cover: !v_g&&padc_g==32&&width_g==8&&n==1: FAILURE
+BASE=8
+[main.assertion.32] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.33] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.34] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.35] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.36] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.37] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 309 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.38] file h.c line 22 cover: !v_g&&n==1: FAILURE
+[main.assertion.39] file h.c line 22 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.40] file h.c line 22 cover: n==2&&natural==1: FAILURE
+[main.assertion.41] file h.c line 22 cover: n==3&&natural==1: FAILURE
+[main.assertion.42] file h.c line 23 cover: width_g==INT64_MIN: FAILURE
+[main.assertion.43] file h.c line 23 cover: width_g==INT64_MAX: FAILURE
+[main.assertion.44] file h.c line 24 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: FAILURE
+[main.assertion.45] file h.c line 25 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: FAILURE
+[main.assertion.46] file h.c line 26 cover: !v_g&&padc_g==32&&width_g==8&&n==1: FAILURE
+BASE=16
+[main.assertion.32] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.33] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.34] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.35] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.36] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.37] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 308 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.38] file h.c line 22 cover: !v_g&&n==1: FAILURE
+[main.assertion.39] file h.c line 22 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.40] file h.c line 22 cover: n==2&&natural==1: FAILURE
+[main.assertion.41] file h.c line 22 cover: n==3&&natural==1: FAILURE
+[main.assertion.42] file h.c line 23 cover: width_g==INT64_MIN: FAILURE
+[main.assertion.43] file h.c line 23 cover: width_g==INT64_MAX: FAILURE
+[main.assertion.44] file h.c line 24 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: FAILURE
+[main.assertion.45] file h.c line 25 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: FAILURE
+[main.assertion.46] file h.c line 26 cover: !v_g&&padc_g==32&&width_g==8&&n==1: FAILURE
+BASE=32
+[main.assertion.32] file h.c line 13 assertion n<buf_g.len: SUCCESS
+[main.assertion.33] file h.c line 14 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): SUCCESS
+[main.assertion.34] file h.c line 17 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: SUCCESS
+[main.assertion.35] file h.c line 18 assertion n==natural||(padc_g=='0'&&n==width_g): SUCCESS
+[main.assertion.36] file h.c line 20 assertion (old<INT64_MIN)==(now<INT64_MIN): SUCCESS
+[main.assertion.37] file h.c line 21 assertion (old>0?old:0)==(now>0?now:0)+(n-natural): SUCCESS
+** 0 of 309 failed (1 iterations)
+VERIFICATION SUCCESSFUL
+[main.assertion.38] file h.c line 22 cover: !v_g&&n==1: FAILURE
+[main.assertion.39] file h.c line 22 cover: v_g==UINT64_MAX: FAILURE
+[main.assertion.40] file h.c line 22 cover: n==2&&natural==1: FAILURE
+[main.assertion.41] file h.c line 22 cover: n==3&&natural==1: FAILURE
+[main.assertion.42] file h.c line 23 cover: width_g==INT64_MIN: FAILURE
+[main.assertion.43] file h.c line 23 cover: width_g==INT64_MAX: FAILURE
+[main.assertion.44] file h.c line 24 cover: !v_g&&padc_g==48&&width_g==1+63/bits_g&&n==width_g: FAILURE
+[main.assertion.45] file h.c line 25 cover: !v_g&&padc_g==48&&width_g==2+63/bits_g&&n==1: FAILURE
+[main.assertion.46] file h.c line 26 cover: !v_g&&padc_g==32&&width_g==8&&n==1: FAILURE
+0 16 1 16 32 10 ["[main.assertion.35] line 269 assertion n==natural||(padc_g=='0'&&n==width_g): FAILURE"]
+1 2 0 65 48 10 ['[main.undefined-shift.6] line 54 shift distance too large in (k_u64)v_g_2 >> (int64_t)((k_i64)((k_i64)part_g * (signed long int)16) * (signed long int)1): FAILURE']
+2 4 1 32 48 10 ['[main.undefined-shift.12] line 96 shift distance too large in (k_u64)v_g_3 >> (int64_t)((k_i64)((k_i64)part_g_2 * (signed long int)8) * (signed long int)2): FAILURE']
+3 8 512 2 48 10 ['[main.assertion.4] line 29 assertion ((int64_t)(t26))>=0&&((int64_t)(t26))<(alphabet_g.len): FAILURE']
+4 32 0 13 48 10 ['[main.assertion.34] line 268 assertion n==groups_g+1&&n==buf_g.len&&n>=natural: FAILURE']
+5 16 1 16 48 10 ['[main.assertion.33] line 265 assertion buf_g.e[buf_g.len-1-n]==(rem<10?48+rem:87+rem): FAILURE']

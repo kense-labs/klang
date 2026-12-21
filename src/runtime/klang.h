@@ -37,6 +37,13 @@ typedef struct { k_rhdr *hdr; k_stack *stk; } k_rref;
    the header's count grows. */
 static inline void k_bld_append(k_rref b, const void *p, int64_t n) {
     if (n <= 0) return;
+#ifdef _WIN32
+    if (n > 16) {
+        volatile uint8_t *d = (volatile uint8_t *)b.stk->top;
+        for (int64_t i = 0; i < n; i += 4096) d[i] = d[i];
+        d[n - 1] = d[n - 1];
+    }
+#endif
     memcpy(b.stk->top, p, (size_t)n);
     b.stk->top += n;
     b.hdr->len += n;

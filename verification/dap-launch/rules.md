@@ -1,0 +1,1 @@
+Keep at most one client launch pending. Allow initialized and configuration while waiting. Relay the matching backend verdict once with the original client sequence, including failure. Reject overlapping launch and ignore duplicates. On backend exit fail outstanding launch once. An immediate backend response still works.

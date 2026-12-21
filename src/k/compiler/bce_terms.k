@@ -751,12 +751,12 @@ recursive fn bce_ranged_op_term(bin_nid: u32) -> BceTerm {
     let m = bce_tmp_base();
     if bn.op == TK_MOD {
         bce_add_fact_b(bce_zero(), m, 0);
-        if bce_query(bce_zero(), rt.b, rt.off) {
+        if bce_cmp_admissible(rt) && bce_no_wrap(rt, g_ast_types[t as i64].storage) && bce_query(bce_zero(), rt.b, rt.off) {
             bce_add_fact_b(m, rt.b, bce_sat_sub(rt.off, 1));
         } else if rt.b.kind == BK_ZERO && rt.off < 0 {
             bce_add_fact_b(m, bce_zero(), bce_sat_sub(bce_sat_sub(0, rt.off), 1));
         }
-    } else if bce_cmp_admissible(rt) && bce_query(bce_zero(), rt.b, rt.off) {
+    } else if bce_cmp_admissible(rt) && bce_no_wrap(rt, g_ast_types[t as i64].storage) && bce_query(bce_zero(), rt.b, rt.off) {
         bce_add_fact_b(bce_zero(), m, 0);
         bce_add_fact_b(m, rt.b, rt.off);
     }
@@ -842,7 +842,7 @@ recursive fn bce_cast_term(ac_nid: u32) -> BceTerm {
         return BceTerm {};
     }
     let ct = bce_term_of(an.a);
-    if !ct.ok { return BceTerm {}; }
+    if !ct.ok || !bce_no_wrap(ct, g_ast_types[st as i64].storage) { return BceTerm {}; }
     let slo, shi = bce_int_range(g_ast_types[st as i64].storage);
     let tlo, thi = bce_int_range(g_ast_types[tt as i64].storage);
     if slo < tlo && !bce_query(bce_zero(), ct.b, bce_sat_sub(ct.off, tlo)) { return BceTerm {}; }
@@ -1584,6 +1584,17 @@ recursive fn bce_expr_text_into(out: u8[>..]&, nid_in: u32) {
         out.push(')');
         return;
     }
+    if k == NK_QUANT {
+        out.append(if (n.flags & NF_FLAG0) != 0 { "exists(" } else { "forall(" });
+        out.append(ast_str(n.text));
+        out.append(" in ");
+        bce_expr_text_into(out, n.a);
+        out.append("..");
+        bce_expr_text_into(out, n.b);
+        out.append(") ");
+        bce_expr_text_into(out, n.c);
+        return;
+    }
     dump_node(out, nid, 0);
 }
 
@@ -1940,21 +1951,22 @@ fn bce_judge_slice(se_nid: u32, lent: BceTerm, lot: BceTerm, hit: BceTerm) {
     }
     let se = g_ast_nodes[se_nid as i64];
     g_bce_sltotal += 1;
-    let lower = lot.ok && bce_query(bce_zero(), lot.b, lot.off);
-    let ordered = lot.ok && hit.ok && bce_query(lot.b, hit.b, bce_sat_sub(hit.off, lot.off));
-    let upper = hit.ok && lent.ok && bce_query(hit.b, lent.b, bce_sat_sub(lent.off, hit.off));
+    let exactlo = bce_cmp_admissible(lot);
+    let exacthi = bce_cmp_admissible(hit);
+    let currentlen = lent.b.kind != BK_LEN || bce_base_eq(lent.b, bce_len_base(lent.b.id));
+    let lower = lot.ok && exactlo && bce_query(bce_zero(), lot.b, lot.off);
+    let ordered = lot.ok && hit.ok && exactlo && exacthi && bce_query(lot.b, hit.b, bce_sat_sub(hit.off, lot.off));
+    let upper = hit.ok && lent.ok && exacthi && currentlen && bce_cmp_admissible(lent) &&
+                bce_query(hit.b, lent.b, bce_sat_sub(lent.off, hit.off));
     let ok = lower && ordered && upper;
     if ok {
         g_bce_slice_bc[se_nid as i64] = 0;
         g_bce_slelided += 1;
     } else {
-        let exactlo = bce_cmp_admissible(lot);
-        let exacthi = bce_cmp_admissible(hit);
-        let currentlen = lent.b.kind != BK_LEN || bce_base_eq(lent.b, bce_len_base(lent.b.id));
         var bc: u8 = 0;
-        if !(lower && exactlo) { bc = bc | SBC_LOWER; }
-        if !(ordered && exactlo && exacthi) { bc = bc | SBC_ORDER; }
-        if !(upper && exacthi && currentlen && bce_cmp_admissible(lent)) { bc = bc | SBC_UPPER; }
+        if !lower { bc = bc | SBC_LOWER; }
+        if !ordered { bc = bc | SBC_ORDER; }
+        if !upper { bc = bc | SBC_UPPER; }
         g_bce_slice_bc[se_nid as i64] = bc;
     }
     bce_record_line(se.fileidx, se.line, ok);
@@ -2287,6 +2299,17 @@ struct BceBoundedAcc {
 fn bce_strip_int_casts(nid_in: u32) -> u32 {
     var cur = nid_in;
     while cur != NO_ID && g_ast_nodes[cur as i64].kind == NK_ASCAST {
+        // Never strip wrapping/narrowing `as!` casts (NF_FLAG0) or casts whose destination cannot represent source.
+        if (g_ast_nodes[cur as i64].flags & NF_FLAG0) != 0 { break; }
+        let src_ty = bce_node_ty(g_ast_nodes[cur as i64].a);
+        let dst_ty = bce_node_ty(cur);
+        if src_ty == NO_ID || dst_ty == NO_ID ||
+           g_ast_types[src_ty as i64].kind != TY_INT || g_ast_types[dst_ty as i64].kind != TY_INT {
+            break;
+        }
+        let slo, shi = bce_int_range(g_ast_types[src_ty as i64].storage);
+        let dlo, dhi = bce_int_range(g_ast_types[dst_ty as i64].storage);
+        if slo < dlo || shi > dhi { break; }
         cur = g_ast_nodes[cur as i64].a;
     }
     return cur;
@@ -2720,12 +2743,14 @@ fn bce_match_bounded_acc_loop(w_nid: u32) -> BceBoundedAcc {
     let bb = bce_var_base(basev);
     if !bce_query(sb, bb, 0) || !bce_query(bb, sb, 0) { return BceBoundedAcc {}; }
     var step_ok = false;
+    var step_idx: u32 = bd.b;
     var k = gi + 1;
     while k < bd.b {
         let sn = g_ast_nodes[g_ast_node_ids[(bd.a + k) as i64] as i64];
         if sn.kind == NK_INCDEC && sn.op == TK_INC {
             if sn.a != NO_ID && g_ast_nodes[sn.a as i64].kind == NK_IDENT && g_tc_nsym[sn.a as i64] == stepv {
                 step_ok = true;
+                step_idx = k;
                 break;
             }
         } else if sn.kind == NK_ASSIGN && sn.op == TK_PLUSEQ {
@@ -2733,6 +2758,7 @@ fn bce_match_bounded_acc_loop(w_nid: u32) -> BceBoundedAcc {
                sn.b != NO_ID && g_ast_nodes[sn.b as i64].kind == NK_INTLIT &&
                (g_ast_nodes[sn.b as i64].flags & NF_FLAG0) == 0 && g_ast_i64s[g_ast_nodes[sn.b as i64].a as i64] == 1 {
                 step_ok = true;
+                step_idx = k;
                 break;
             }
         }
@@ -2744,11 +2770,12 @@ fn bce_match_bounded_acc_loop(w_nid: u32) -> BceBoundedAcc {
         if !bce_pure_no_side_effects(g_ast_node_ids[(bd.a + k) as i64]) { return BceBoundedAcc {}; }
         k += 1;
     }
-    var accv:   u32 = NO_ID;
-    var radix:  i64 = 0;
-    var addend: u32 = NO_ID;
+    var accv:    u32 = NO_ID;
+    var radix:   i64 = 0;
+    var addend:  u32 = NO_ID;
+    var acc_idx: u32 = bd.b;
     var ai = gi + 1;
-    while ai < bd.b {
+    while ai < step_idx {
         let st_id = g_ast_node_ids[(bd.a + ai) as i64];
         let as_n = g_ast_nodes[st_id as i64];
         if as_n.kind == NK_ASSIGN && as_n.op == TK_ASSIGN && as_n.a != NO_ID &&
@@ -2781,13 +2808,22 @@ fn bce_match_bounded_acc_loop(w_nid: u32) -> BceBoundedAcc {
                     }
                     side += 1;
                 }
-                if accv != NO_ID { break; }
+                if accv != NO_ID { acc_idx = ai; break; }
             }
-            if !bce_pure_no_side_effects(st_id) { return BceBoundedAcc {}; }
         }
+        if !bce_pure_no_side_effects(st_id) { return BceBoundedAcc {}; }
         ai += 1;
     }
-    if accv == NO_ID || !bce_plain_i64(accv) || accv == stepv || accv == basev { return BceBoundedAcc {}; }
+    if accv == NO_ID { return BceBoundedAcc {}; }
+    // Ensure no other statement after `gi` (besides `acc_idx` and `step_idx`) has side effects on buffer/vars.
+    var ck = gi + 1;
+    while ck < bd.b {
+        if ck != acc_idx && ck != step_idx {
+            if !bce_pure_no_side_effects(g_ast_node_ids[(bd.a + ck) as i64]) { return BceBoundedAcc {}; }
+        }
+        ck += 1;
+    }
+    if !bce_plain_i64(accv) || accv == stepv || accv == basev { return BceBoundedAcc {}; }
     if bce_count_var_writes(wn.a, accv) != 0 || bce_count_var_writes(wn.b, accv) != 1 { return BceBoundedAcc {}; }
     let ab = bce_var_base(accv);
     if !bce_query(bce_zero(), ab, 0) { return BceBoundedAcc {}; }

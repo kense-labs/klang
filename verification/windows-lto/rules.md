@@ -1,0 +1,1 @@
+Add one automatic -fuse-ld=lld only for native Windows Clang with effective LTO and discoverable lld-link. Preserve existing coverage and instrumented links without duplication, MSVC, WASI, debug and other targets.

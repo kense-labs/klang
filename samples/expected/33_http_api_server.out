@@ -1,0 +1,2 @@
+served conns=1 reqs=2 bad=0
+cache-control=public, max-age=60, s-maxage=300, stale-while-revalidate=30

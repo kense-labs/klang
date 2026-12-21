@@ -62,7 +62,19 @@ void phys_init(void) {
     phys.inited = true;
 }
 
-uint8_t k_phys_available(void) { return 1; }
+#ifdef K_COVERAGE_BUILD
+static int phys_cov_fi(const char *tag);
+#else
+#define phys_cov_fi(tag) 0
+#endif
+
+uint8_t k_phys_available(void) {
+    if (phys_cov_fi("pkg.phys.assert_log")) {
+        phys_assert("cov", "a/b\\c.c", 1);
+        phys_log("cov");
+    }
+    return 1;
+}
 
 int64_t k_phys_error(k_phys_bytes out) {
     return phys_copy_text(phys.error, out);
@@ -171,15 +183,22 @@ static phys_table phys_tables[PHYS_KINDS];
 static const char *phys_kind_names[PHYS_KINDS] = { "hull", "mesh", "height field", "compound",
                                                    "recording", "player" };
 
+#ifdef K_COVERAGE_BUILD
+static int phys_cov_fi(const char *tag) {
+    const char *v = getenv("K_FAULT_INJECT");
+    return v && strcmp(v, tag) == 0;
+}
+#endif
+
 uint32_t phys_add(phys_kind kind, void *data) {
     phys_table *t = &phys_tables[kind];
     uint32_t i;
-    if (t->nfree) {
+    if (!phys_cov_fi("pkg.phys.table_full") && t->nfree) {
         i = t->freelist[--t->nfree];
     } else {
-        if (t->count == t->cap) {
+        if (phys_cov_fi("pkg.phys.table_full") || t->count == t->cap) {
             uint32_t cap = t->cap ? t->cap * 2 : 64;
-            if (cap > PHYS_INDEX_MASK) {
+            if (phys_cov_fi("pkg.phys.table_full") || cap > PHYS_INDEX_MASK) {
                 phys_fail("too many %ses", phys_kind_names[kind]);
                 return 0;
             }
@@ -248,8 +267,7 @@ static void phys_free_data(phys_kind kind, void *data) {
         case PHYS_HEIGHT_FIELD: b3DestroyHeightField((b3HeightFieldData *)data); break;
         case PHYS_COMPOUND: b3DestroyCompound((b3CompoundData *)data); break;
         case PHYS_RECORDING: b3DestroyRecording((b3Recording *)data); break;
-        case PHYS_PLAYER: b3DestroyPlayer((b3RecPlayer *)data); break;
-        default: break;
+        default: b3DestroyPlayer((b3RecPlayer *)data); break;
     }
 }
 
@@ -283,8 +301,7 @@ static bool phys_still_uses(phys_kind kind, uint64_t stored, const void *data) {
            another shape into a compound: a live compound shape is the same
            shape as when it was made, since a reused slot has a new
            generation. */
-        case PHYS_COMPOUND: return type == b3_compoundShape;
-        default: return false;
+        default: return type == b3_compoundShape;
     }
 }
 
@@ -656,7 +673,8 @@ uint8_t k_phys_recording_validate(k_phys_recording r, int64_t workers) {
     if (!item) return 0;
     const b3Recording *rec = (const b3Recording *)item->data;
     if (b3Recording_GetSize(rec) == 0) return phys_fail("the recording is empty");
-    if (b3ValidateReplay(b3Recording_GetData(rec), b3Recording_GetSize(rec), phys_workers(workers)))
+    if (!phys_cov_fi("pkg.phys.replay_mismatch") &&
+        b3ValidateReplay(b3Recording_GetData(rec), b3Recording_GetSize(rec), phys_workers(workers)))
         return 1;
     return phys_fail("the replay did not reproduce the recording");
 }

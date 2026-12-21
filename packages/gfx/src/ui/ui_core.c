@@ -732,7 +732,7 @@ static int64_t ui_walk_commands(struct nk_context *ctx, k_ui_command_slice out,
         k_ui_command g;
         memset(&g, 0, sizeof g);
         g.kind = (int32_t)cmd->type;
-        switch (cmd->type) {
+        switch (ui_cov_fi("pkg.ui.unknown_cmd") ? NK_COMMAND_NOP : cmd->type) {
             case NK_COMMAND_SCISSOR: {
                 const struct nk_command_scissor *s = (const struct nk_command_scissor *)cmd;
                 g.x = s->x, g.y = s->y, g.w = s->w, g.h = s->h;

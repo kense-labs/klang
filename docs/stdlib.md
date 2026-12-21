@@ -6,22 +6,143 @@
 - [std](#std)
 - [exception](#exception)
 - [dictionary](#dictionary)
+- [collections](#collections)
+- [collections.bloom](#collectionsbloom)
+- [collections.trie](#collectionstrie)
+- [collections.ringbuf](#collectionsringbuf)
+- [collections.graph](#collectionsgraph)
+- [collections.union_find](#collectionsunion_find)
+- [collections.hll](#collectionshll)
+- [collections.fenwick](#collectionsfenwick)
+- [collections.cms](#collectionscms)
+- [collections.interval](#collectionsinterval)
+- [collections.btree](#collectionsbtree)
+- [functional](#functional)
+- [cache](#cache)
+- [context](#context)
+- [errors](#errors)
+- [resilience](#resilience)
+- [sql](#sql)
+- [sync.lease](#synclease)
+- [trace](#trace)
+- [io](#io)
+- [fmt](#fmt)
+- [fs](#fs)
+- [rand](#rand)
+- [testing](#testing)
+- [time.tz](#timetz)
+- [crypto.rsa](#cryptorsa)
+- [crypto.x509](#cryptox509)
+- [crypto.crl](#cryptocrl)
+- [crypto.pkcs8](#cryptopkcs8)
+- [encoding.jwk](#encodingjwk)
+- [encoding.multipart](#encodingmultipart)
+- [http.pool](#httppool)
+- [http.h2](#httph2)
+- [http.cors](#httpcors)
+- [http.signature](#httpsignature)
+- [http.cache](#httpcache)
+- [net.grpc](#netgrpc)
+- [json.stream](#jsonstream)
+- [json.patch](#jsonpatch)
+- [heap](#heap)
 - [slot_pool](#slot_pool)
 - [slice_pool](#slice_pool)
 - [vec](#vec)
 - [mat](#mat)
 - [quat](#quat)
 - [math](#math)
+- [math.bigint](#mathbigint)
+- [math.decimal](#mathdecimal)
+- [math.rational](#mathrational)
+- [math.complex](#mathcomplex)
+- [stats](#stats)
 - [os](#os)
+- [path](#path)
+- [cli](#cli)
+- [log](#log)
+- [metrics](#metrics)
+- [term](#term)
+- [time](#time)
+- [time.duration](#timeduration)
+- [rate](#rate)
 - [net](#net)
+- [net.ip](#netip)
+- [net.ws](#netws)
+- [net.dns](#netdns)
+- [net.mac](#netmac)
+- [url](#url)
+- [uuid](#uuid)
+- [sync](#sync)
+- [sys](#sys)
+- [spsc](#spsc)
+- [mpmc](#mpmc)
 - [channel](#channel)
 - [tasks](#tasks)
 - [tensor](#tensor)
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
+- [encoding.base32](#encodingbase32)
+- [encoding.pem](#encodingpem)
+- [encoding.cbor](#encodingcbor)
+- [encoding.xml](#encodingxml)
+- [encoding.protobuf](#encodingprotobuf)
+- [encoding.msgpack](#encodingmsgpack)
+- [encoding.yaml](#encodingyaml)
+- [encoding.asn1](#encodingasn1)
+- [encoding.ulid](#encodingulid)
+- [encoding.base58](#encodingbase58)
+- [encoding.leb128](#encodingleb128)
+- [encoding.bech32](#encodingbech32)
+- [encoding.punycode](#encodingpunycode)
+- [encoding.html](#encodinghtml)
+- [encoding.qp](#encodingqp)
+- [encoding.z85](#encodingz85)
+- [hex](#hex)
+- [hash](#hash)
+- [crypto](#crypto)
+- [crypto.otp](#cryptootp)
+- [crypto.blake2b](#cryptoblake2b)
+- [crypto.ed25519](#cryptoed25519)
+- [crypto.argon2](#cryptoargon2)
+- [crypto.x25519](#cryptox25519)
+- [crypto.hkdf](#cryptohkdf)
+- [crypto.scrypt](#cryptoscrypt)
+- [crypto.aes256](#cryptoaes256)
+- [crypto.xchacha20](#cryptoxchacha20)
+- [crypto.sha3](#cryptosha3)
+- [crypto.blake3](#cryptoblake3)
+- [jwt](#jwt)
+- [tls](#tls)
+- [http.client](#httpclient)
+- [http.server](#httpserver)
+- [http.mime](#httpmime)
+- [http.router](#httprouter)
+- [http.cookie](#httpcookie)
+- [http.sse](#httpsse)
+- [http.headers](#httpheaders)
+- [compress.gzip](#compressgzip)
+- [compress.lz4](#compresslz4)
+- [archive.tar](#archivetar)
+- [archive.zip](#archivezip)
 - [csv](#csv)
 - [json](#json)
+- [json.pointer](#jsonpointer)
+- [toml](#toml)
+- [dotenv](#dotenv)
+- [encoding.ini](#encodingini)
+- [text.template](#texttemplate)
+- [text.diff](#textdiff)
+- [text.unicode](#textunicode)
+- [text.cron](#textcron)
+- [text.markdown](#textmarkdown)
+- [text.shell](#textshell)
+- [text.table](#texttable)
+- [text.case](#textcase)
+- [text.fuzzy](#textfuzzy)
+- [text.wrap](#textwrap)
+- [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
 - [audio](#audio)
@@ -30,9 +151,9 @@
 
 </details>
 
-The standard library has twenty-four modules under `stdlib/`: `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`,
-`base64`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+The standard library ships **153 zero-dependency pure-K modules** under `stdlib/` (including **20 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
+
+Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.lease`, `sys`, `dictionary`, `collections`, `collections.{bloom,btree,cms,consistent_hash,fenwick,graph,hll,interval,piece_table,ringbuf,sparse_set,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,linalg,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{columnar,gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -110,7 +231,7 @@ The library uses these conventions:
   but its temporary array cannot hold copies of self-relative links (spec
   §3.9).
 * The `std`, `dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, and `os` names are global;
-  `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `csv`, `json`, `regex`, `audio`, `gfx`,
+  `term`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`,
   `physics`, `ui` and `exception` use their own namespaces, and so do the
   helpers `std` and `json` read and write float text with, in `float_text`,
   and `std`'s ASCII character classes, in `ascii`.
@@ -120,6 +241,24 @@ The library uses these conventions:
   the functions (spec §11.1).
   Slice allocator implementation types and helpers use `slice_pool_detail`;
   applications should use the public pool operations.
+
+<a id="module-map"></a>
+## Module Map by Domain (153 Pure-K Modules)
+
+| Domain | Modules |
+|---|---|
+| **Core & Functional** | [`std`](#std), [`io`](#io), [`fmt`](#fmt), [`fs`](#fs), [`fsm`](#fsm), [`errors`](#errors), [`exception`](#exception), [`functional`](#functional), [`rand`](#rand), [`testing`](#testing) |
+| **Collections & Pools** | [`dictionary`](#dictionary), [`collections`](#collections), [`collections.btree`](#collectionsbtree), [`collections.bloom`](#collectionsbloom), [`collections.trie`](#collectionstrie), [`collections.ringbuf`](#collectionsringbuf), [`collections.graph`](#collectionsgraph), [`collections.union_find`](#collectionsunion_find), [`collections.hll`](#collectionshll), [`collections.fenwick`](#collectionsfenwick), [`collections.cms`](#collectionscms), [`collections.interval`](#collectionsinterval), [`collections.sparse_set`](#collectionssparse_set), [`collections.piece_table`](#collectionspiece_table), [`collections.consistent_hash`](#collectionsconsistent_hash), [`heap`](#heap), [`slot_pool`](#slot_pool), [`slice_pool`](#slice_pool) |
+| **Concurrency & Async** | [`sync`](#sync), [`sync.lease`](#synclease), [`context`](#context), [`tasks`](#tasks), [`channel`](#channel), [`spsc`](#spsc), [`mpmc`](#mpmc) |
+| **Networking, HTTP & TLS** | [`net`](#net), [`net.ip`](#netip), [`net.dns`](#netdns), [`net.ws`](#netws), [`net.mac`](#netmac), [`net.grpc`](#netgrpc), [`tls`](#tls), [`http.client`](#httpclient), [`http.pool`](#httppool), [`http.server`](#httpserver), [`http.h2`](#httph2), [`http.cors`](#httpcors), [`http.signature`](#httpsignature), [`http.cache`](#httpcache), [`http.mime`](#httpmime), [`url`](#url) |
+| **Cryptography, PKI & Auth** | [`crypto`](#crypto), [`crypto.aes256`](#cryptoaes256), [`crypto.xchacha20`](#cryptoxchacha20), [`crypto.ed25519`](#cryptoed25519), [`crypto.x25519`](#cryptox25519), [`crypto.rsa`](#cryptorsa), [`crypto.x509`](#cryptox509), [`crypto.crl`](#cryptocrl), [`crypto.pkcs8`](#cryptopkcs8), [`crypto.sha3`](#cryptosha3), [`crypto.blake2b`](#cryptoblake2b), [`crypto.blake3`](#cryptoblake3), [`crypto.hkdf`](#cryptohkdf), [`crypto.argon2`](#cryptoargon2), [`crypto.scrypt`](#cryptoscrypt), [`crypto.otp`](#cryptootp), [`hash`](#hash), [`jwt`](#jwt), [`encoding.jwk`](#encodingjwk) |
+| **Data, Resilience & Ops** | [`sql`](#sql), [`cache`](#cache), [`resilience`](#resilience), [`rate`](#rate), [`trace`](#trace), [`log`](#log), [`metrics`](#metrics), [`uuid`](#uuid) |
+| **Encodings & Archives** | [`json`](#json), [`json.stream`](#jsonstream), [`json.patch`](#jsonpatch), [`encoding.json_schema`](#encodingjson_schema), [`csv`](#csv), [`binary`](#binary), [`hex`](#hex), [`base64`](#base64), [`compress.columnar`](#compresscolumnar), [`encoding.base32`](#encodingbase32), [`encoding.base58`](#encodingbase58), [`encoding.bech32`](#encodingbech32), [`encoding.pem`](#encodingpem), [`encoding.asn1`](#encodingasn1), [`encoding.cbor`](#encodingcbor), [`encoding.msgpack`](#encodingmsgpack), [`encoding.protobuf`](#encodingprotobuf), [`encoding.yaml`](#encodingyaml), [`encoding.xml`](#encodingxml), [`encoding.multipart`](#encodingmultipart), [`encoding.ulid`](#encodingulid), [`encoding.leb128`](#encodingleb128), [`encoding.punycode`](#encodingpunycode), [`encoding.html`](#encodinghtml), [`encoding.qp`](#encodingqp), [`encoding.z85`](#encodingz85) |
+| **Math, Geometry & Tensors** | [`math`](#math), [`math.checked`](#mathchecked), [`math.linalg`](#mathlinalg), [`math.bigint`](#mathbigint), [`math.decimal`](#mathdecimal), [`math.rational`](#mathrational), [`math.complex`](#mathcomplex), [`stats`](#stats), [`vec`](#vec), [`mat`](#mat), [`quat`](#quat), [`tensor`](#tensor) |
+| **OS, Time, CLI & Text** | [`os`](#os), [`sys`](#sys), [`path`](#path), [`cli`](#cli), [`term`](#term), [`time`](#time), [`time.duration`](#timeduration), [`time.tz`](#timetz), [`regex`](#regex), [`text.glob`](#textglob), [`text.scanner`](#textscanner), [`ffi`](#ffi) |
+| **Optional Native Packages** | [`gfx`](#gfx), [`audio`](#audio), [`physics`](#physics), [`ui`](#ui) |
+
+> See the [Production Cookbook](cookbook.md) for runnable end-to-end recipes combining these modules, and [Effective K](effective_k.md) for idiomatic buffer, UFCS, and error-handling conventions.
 
 ## std
 
@@ -188,12 +327,30 @@ the truncating remainder (`fmod`). The identities
 `b * div_euclid(a, b) + a % b == a` hold mathematically when the quotient
 is representable, but evaluating their intermediate products can overflow.
 
+### Wide integer & constant-time cryptographic primitives
+
+```klang
+fn mul_wide_u64(a: u64, b: u64) -> u64, u64                      // (lo, hi) full 64x64->128 product
+fn add_carry_u64(a: u64, b: u64, carry_in: u64) -> u64, u64      // (sum, carry_out)
+fn sub_borrow_u64(a: u64, b: u64, borrow_in: u64) -> u64, u64    // (diff, borrow_out)
+fn ct_eq(a: const u8[:], b: const u8[:]) -> bool                 // constant-time byte equality
+fn ct_select_u64(cond: u64, a: u64, b: u64) -> u64               // constant-time select (cond != 0 ? a : b)
+fn secure_zero(buf: u8[:])                                       // wipe key/secret buffer (non-elidable)
+```
+
+`mul_wide_u64`, `add_carry_u64`, and `sub_borrow_u64` inline directly to
+compiler 128-bit arithmetic (`mul`/`umulh` on ARM64, `mul`/`adc`/`sbb` on
+x86-64, with portable fallback in TinyCC JIT). `ct_eq` and `ct_select_u64`
+avoid secret-dependent branches, and `secure_zero` uses volatile stores plus a
+compiler barrier to prevent dead-store elimination.
+
 ### Hashing
 
 ```klang
 fn hash(x: i8) -> u64               // ... one overload per integer type
 fn hash(x: bool) -> u64             fn hash(x: f32) -> u64      fn hash(x: f64) -> u64
 fn hash(s: u8[:]) -> u64            // 8 bytes per multiply; any u8 array coerces
+fn hash_seeded(s: u8[:], seed: u64) -> u64 // keyed byte-slice hash (used by dictionary)
 fn hash_combine(seed: u64, h: u64) -> u64
 ```
 
@@ -609,9 +766,10 @@ fn reserve<K, V>(d: dictionary<K, V>&, n: i64)                  // room for n en
 fn each<K, V, F>(d: dictionary<K, V>&)                          // F(key, val&); order unspecified
 ```
 
-The table uses open addressing with linear probing, a power-of-two capacity
-and backward-shift deletion. Keys and values are fixed-size; a key type
-needs `hash` and `==`. Each slot keeps 31 bits of its key's hash as a tag,
+The table uses open addressing with linear probing, a per-table CSPRNG hash
+seed (HashDoS-resistant), a power-of-two capacity and backward-shift deletion.
+Keys and values are fixed-size; a key type needs `hash` and `==`. Each slot
+keeps 31 bits of its key's keyed hash as a tag,
 so a lookup compares keys only where the tags agree, and growth and removal
 do not hash keys again (in tables of up to 2^31 slots). `insert`, `update`
 and `get_or_insert` look a key up once, whether or not it is there. The
@@ -1154,8 +1312,13 @@ fn file_exists(path: const u8[:]) -> bool                  // a file, not a dire
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // replaces `to` atomically
 fn make_dir(path: const u8[:]) -> bool                     // true if one is there afterwards
+fn make_dir_all(path: const u8[:]) -> bool                 // recursive mkdir -p
 fn is_dir(path: const u8[:]) -> bool
 fn delete_dir(path: const u8[:]) -> bool                   // an empty one
+fn remove_dir_all(path: const u8[:]) -> bool               // iterative recursive delete; never follows symlinks
+fn create_temp_dir(prefix: const u8[:], out: u8[>..]&) -> bool  // exclusive random dir inside OS temp dir
+fn copy_file(src: const u8[:], dst: const u8[:]) -> bool   // streamed copy preserving POSIX permissions
+fn sync_file(path: const u8[:]) -> bool                    // fsync / F_FULLFSYNC / FlushFileBuffers
 fn list_dir(path: const u8[:], out: u8[>..]&) -> bool      // appends each name and '\n', sorted
 fn read_line(out: u8[>..]&) -> bool                  // stdin, newline stripped; false at end
 fn read_stdin(out: u8[>..]&)                         // everything until end of input
@@ -1187,7 +1350,24 @@ fn file_write_task_open(path: const u8[:], data: const u8[:], atomic: bool) -> o
 fn file_write_task_discard(t: own FileWriteTask)
 fn random_seed() -> u64                              // entropy, for rng
 fn random_bytes(out: u8[:]) -> bool                  // cryptographic; false: the OS gave none
+fn install_cancel_handlers()                         // SIGINT/SIGTERM cancel; SIGHUP reload (POSIX)
+fn is_cancelled() -> bool
+fn request_cancel()
+fn reset_cancel()
+fn reload_requested() -> bool                        // true after SIGHUP
+fn clear_reload()
+fn last_signal() -> i32                              // last signal number received (e.g. 1=SIGHUP, 15=SIGTERM)
+fn last_error() -> i32                               // last OS errno / GetLastError() captured by runtime I/O
+async fn wait_cancel_async() -> bool                 // zero-poll async wait until cancellation
 ```
+
+All core filesystem, directory, and signal/cancel functions are also exported
+under the `os::` namespace (e.g. `os::read_file`, `os::make_dir_all`,
+`os::remove_dir_all`, `os::create_temp_dir`, `os::copy_file`, `os::sync_file`,
+`os::reload_requested`, `os::wait_cancel_async`) alongside the root exports for
+conflict-free qualified calls. `os::wait_cancel_async()` composes directly with
+`tasks::select2(net::accept_async(fd, -1), os::wait_cancel_async())` for
+zero-polling idle servers with immediate graceful shutdown.
 
 ### Scoped file readers
 
@@ -1388,7 +1568,87 @@ it is not guaranteed to be writable. User-supplied paths, outputs and saves
 can continue to use ordinary file operations and their chosen locations.
 
 `exit(code)` and `abort(msg)` are builtins, so that the checker knows they
-diverge. For TCP and Unix domain sockets, import [`net`](#net).
+diverge. For UTC calendar time and RFC 3339 / ASN.1 formatting, import
+[`time`](#time). For cross-platform raw terminal TTY control, import [`term`](#term). For TCP, UDP, and Unix domain sockets, import [`net`](#net).
+
+## term
+
+Thin cross-platform terminal TTY control primitives (`namespace term;`), backed
+by POSIX `termios`/`poll`/`SIGWINCH`, the Windows Console API, and WASI stubs
+in `src/runtime/runtime_os.h`. Escape-sequence (VT/CSI/UTF-8) and Win32 record
+decoding stays in pure K:
+
+```klang
+struct term::WinInputRecord {
+    event_type: i32,
+    a: i32, b: i32, c: i32, d: i32,
+    e: u32, f: u32,
+    win_left: i32, win_top: i32,
+}
+
+fn term::uses_vt_input() -> bool                         // true on POSIX; false on Windows & WASI
+fn term::is_tty_io() -> bool                             // true when both stdin & stdout are TTYs
+fn term::size() -> i32, i32, bool                        // visible viewport (width, height, ok)
+fn term::pixels() -> i32, i32, bool                      // viewport pixels (width, height, ok)
+fn term::enable_raw() -> bool                            // ref-counted raw mode enter
+fn term::disable_raw() -> bool                           // ref-counted raw mode exit (true when idle)
+fn term::set_alt_screen(active: bool)                    // mark alt-screen for POSIX emergency restore
+fn term::raw_generation() -> i64                         // increments on outermost raw enter & exit
+fn term::raw_size() -> i32, i32                          // viewport captured at raw enter, or (-1, -1)
+fn term::write(bytes: const u8[:]) -> bool               // reliable full write (UTF-8 chunked on Win32 console)
+fn term::write_cursor(bytes: const u8[:], x: i32, y: i32) -> bool  // write + Win32 cursor position sync
+fn term::cursor_position() -> i32, i32, bool             // Win32 visible-window cursor; false on POSIX/WASI
+fn term::read_raw(out: u8[:], timeout_ms: i32) -> i32    // POSIX stdin+SIGWINCH poll: >0 bytes, 0 timeout/winch, -1 EOF/err
+fn term::read_win_record(rec: term::WinInputRecord&, timeout_ms: i32) -> i32  // Win32 INPUT_RECORD: 1/0/-1
+```
+
+* **Ref-counted raw mode & emergency restore**: `enable_raw` / `disable_raw`
+  nest cleanly. On POSIX, the outermost `enable_raw` configures `termios` raw
+  mode, opens a `FD_CLOEXEC | O_NONBLOCK` self-pipe for `SIGWINCH`, and installs
+  `atexit` plus async-signal-safe `SIGTERM` / `SIGHUP` / `SIGQUIT` restore
+  handlers without touching `SIGSEGV` or `SIGBUS` (reserved for K's stack guard
+  pages). When `set_alt_screen(true)` is active, emergency restore also emits
+  `\x1b[?1049l` before restoring `termios`. On Windows, `enable_raw` saves and
+  restores console input/output modes and switches the output code page to
+  `CP_UTF8`.
+* **Platform boundaries**: `read_raw` returns `-1` on Windows and WASI;
+  `read_win_record` and `cursor_position` return `-1` / `(0, 0, false)` on
+  POSIX and WASI (POSIX callers perform VT DSR queries in pure K). On WASI,
+  `is_tty_io`, `size`, `pixels`, and `enable_raw` return `false`, while `write`
+  writes directly to `STDOUT_FILENO`.
+
+## time
+
+Pure-K UTC civil calendar conversion, local civil date/time, and timestamp formatting (`namespace time;`),
+with no external timezone database dependency for UTC operations and full 64-bit year support (1970–2100+):
+
+```klang
+struct time::UtcDateTime {
+    year: i32, month: u8, day: u8,
+    hour: u8, minute: u8, second: u8,
+    weekday: u8, nano: i32,             // weekday: 0 = Sunday .. 6 = Saturday
+}
+
+fn time::now_unix() -> i64
+fn time::utc_datetime() -> time::UtcDateTime                    // current wall-clock UTC date-time
+fn time::local_datetime() -> time::UtcDateTime, bool            // local civil date-time (false on WASI)
+fn time::local_date() -> i32, i32, i32, bool                    // (year, month, day, ok); ok is false on WASI
+fn time::is_leap_year(year: i32) -> bool
+fn time::days_in_month(year: i32, month: u8) -> u8
+fn time::unix_to_utc(sec: i64) -> time::UtcDateTime
+fn time::utc_to_unix(dt: time::UtcDateTime) -> i64
+fn time::format_rfc3339(sec: i64, out: u8[>..]&) -> bool       // YYYY-MM-DDTHH:MM:SSZ
+fn time::parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool  // supports Z, ±HH:MM, fractional seconds
+fn time::format_asn1_utc(sec: i64, out: u8[>..]&) -> bool      // YYMMDDHHMMSSZ (1950..2049)
+fn time::format_asn1_gen(sec: i64, out: u8[>..]&) -> bool      // YYYYMMDDHHMMSSZ
+```
+
+```klang
+var ts: u8[>..] = [];
+time::format_rfc3339(2147483648, ts);      // "2038-01-19T03:14:08Z"
+var sec: i64 = 0;
+assert(time::parse_rfc3339("2026-04-05T20:34:56+08:00", sec));
+```
 
 ## net
 
@@ -1400,17 +1660,25 @@ domain sockets on POSIX.
 fn net::connect_unix(path: const u8[:]) -> i64
 fn net::connect_tcp(host: const u8[:], port: i32, timeout_ms: i32) -> i64
 fn net::listen_tcp(host: const u8[:], port: i32) -> i64
+fn net::bind_udp(host: const u8[:], port: i32) -> i64
 fn net::local_port(handle: i64) -> i32
+fn net::local_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
+fn net::peer_addr(fd: i64, host_out: u8[>..]&, port_out: i32&) -> bool
 fn net::accept(listener: i64, timeout_ms: i32) -> i64
 fn net::read(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::read_some(handle: i64, out: u8[>..]&, max: i64) -> i64
 fn net::write(handle: i64, data: const u8[:]) -> i64
 fn net::write_some(handle: i64, data: const u8[:]) -> i64
 fn net::write_all(handle: i64, data: const u8[:]) -> bool
+fn net::recvfrom(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+fn net::sendto(fd: i64, data: const u8[:], host: const u8[:], port: i32) -> i64
 fn net::poll_read(handle: i64, timeout_ms: i32) -> i32
 fn net::set_timeout(handle: i64, read_ms: i32, write_ms: i32) -> bool
+fn net::set_nodelay(fd: i64, on: bool) -> bool
+fn net::set_reuseport(fd: i64, on: bool) -> bool
 fn net::shutdown_write(handle: i64) -> bool
 fn net::close(handle: i64)
+fn net::last_error() -> i32                          // last socket errno / WSAGetLastError()
 fn net::outbound_ip(out: u8[>..]&) -> bool
 
 async fn net::accept_async(listener: i64, timeout_ms: i32) -> i64
@@ -1419,6 +1687,9 @@ async fn net::wait_readable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::wait_writable_async(handle: i64, timeout_ms: i32) -> i32
 async fn net::read_async(handle: i64, out: u8[>..]&, max: i64, timeout_ms: i32) -> i64
 async fn net::write_async(handle: i64, data: const u8[:], timeout_ms: i32) -> i64
+async fn net::write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool
+async fn net::recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64
+async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64
 ```
 
 Opaque positive handles represent open sockets or listeners (`-1` on error).
@@ -1473,12 +1744,16 @@ fn channel::is_closed<T>(ch: channel::Channel<T>) -> bool
 fn channel::len<T>(ch: channel::Channel<T>) -> i64
 fn channel::capacity<T>(ch: channel::Channel<T>) -> i64
 fn channel::try_send<T>(ch: channel::Channel<T>, value: T) -> i32
+fn channel::send_blocking<T>(ch: channel::Channel<T>, value: T) -> bool
+fn channel::recv_blocking<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::send_async<T>(ch: channel::Channel<T>, value: T) -> task<bool>
 fn channel::try_recv<T>(ch: channel::Channel<T>) -> T, i32
 async fn channel::recv_async<T>(ch: channel::Channel<T>) -> T, bool
 fn channel::try_recv_any<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 async fn channel::recv_any_async<T>(ch: channel::Channel<T>) -> channel::Recv<T>..
 ```
+
+Use `send_blocking` and `recv_blocking` on dedicated OS threads with fixed-size values. Each call tries the channel up to eight times with short pauses before joining a waiting task. A send returns false on failure. A receive returns the default value and false on failure or after close and drain. Keep the channel alive until all calls return. Use the async APIs in cooperative tasks that need cancellation.
 
 `ByteChannel` transfers raw byte chunks with an optional per-chunk byte limit
 (`max_chunk_bytes <= 0` disables the limit). `Channel<T>` transfers any
@@ -1538,6 +1813,24 @@ fixed-size results, `timeout_bytes` for resizable `u8[>..]` buffers, and
 `timeout_any` / `race_any` / `select2` / `select3` for fixed or variable-size
 non-resizable types (including `channel::Recv<T>..`, `u8[]`, and variable-size
 structs).
+
+`task_scope` also supports dynamic spawning without a fixed compile-time worker
+count:
+
+```klang
+task_scope() { scope =>
+    for conn in incoming {
+        scope.spawn(handle_conn(conn), 64);   // optional max concurrency backpressure
+    }
+    scope.join_all();                         // wait for all spawned tasks (early exit cancels & drains all)
+}
+```
+
+Use `scope.active() -> i64` to inspect the active task count. Read-only
+`const T&` parameters pointing to pure-value fixed-layout structs (scalars,
+fixed arrays `T[N]`, and inline limited arrays `T[..N]`, with no dynamic
+growable arrays or references) can be passed directly into `async fn` tasks and
+held across `await` without copying.
 
 ## tensor
 
@@ -1794,15 +2087,20 @@ Base64 as RFC 4648 §4 defines it: the standard alphabet (`A`-`Z`, `a`-`z`,
 `base64`.
 
 ```klang
-fn encode(out: u8[>..]&, src: const u8[:])            // appends 4 characters per 3 bytes, padded
-fn decode(out: u8[>..]&, src: const u8[:]) -> bool    // appends the bytes; false if src is invalid
+fn encode(out: u8[>..]&, src: const u8[:])                           // RFC 4648 §4 standard, padded
+fn decode(out: u8[>..]&, src: const u8[:]) -> bool                   // standard Base64; false on error
+fn decode_strict(out: u8[>..]&, src: const u8[:]) -> bool            // RFC 4648 §3.5 canonical zero pad bits
+fn encode_url(out: u8[>..]&, src: const u8[:], padded: bool = false) // RFC 4648 §5 URL-safe ('-'/'_')
+fn decode_url(out: u8[>..]&, src: const u8[:]) -> bool               // URL-safe Base64 (padded or unpadded)
+fn decode_url_strict(out: u8[>..]&, src: const u8[:]) -> bool        // URL-safe Base64 with canonical zero pad bits
 ```
 
 `decode` accepts only whole groups of four characters, the last of which
 may end in `=` or `==`. It rejects line breaks, white space, unpadded text
 and other alphabets (the `-` and `_` of the URL-safe alphabet are invalid).
 It does not require the bits left over before the padding to be zero, so
-`Zh==` decodes the same as `Zg==`; most decoders allow this. On invalid
+`Zh==` decodes the same as `Zg==`; use `decode_strict` / `decode_url_strict`
+when RFC 4648 §3.5 canonical zero trailing bits are required. On invalid
 input it returns `false` and leaves `out` as it was.
 
 ```klang
@@ -1813,9 +2111,100 @@ if !base64::decode(bytes, text) { abort("not base64"); }
 ```
 
 The codec computes the alphabet rather than looking it up, so the C
-compiler vectorizes both loops. Both are also `simd fn`s (spec §7.12): when
-clang builds for x86-64, they run as AVX2 or AVX-512 code on a CPU that
-supports it, several times faster than with the baseline SSE2.
+compiler vectorizes both loops. All four functions are `simd fn`s (spec §7.12):
+when clang builds for x86-64, they run as AVX2 or AVX-512 code on a CPU that
+supports it, several times faster than with the baseline SSE2. `encode_url` and
+`decode_url` implement RFC 4648 §5 (`-` and `_`), defaulting to unpadded output
+suitable for JWTs and JWKs.
+
+## hex
+
+SIMD-friendly hexadecimal encoding and decoding (`namespace hex;`):
+
+```klang
+simd fn hex::encode(out: u8[>..]&, src: const u8[:])         // lowercase hex
+simd fn hex::decode(out: u8[>..]&, src: const u8[:]) -> bool // case-insensitive; leaves `out` intact on error
+```
+
+## crypto
+
+Zero-dependency pure-K cryptographic primitives (`namespace crypto;`),
+accelerated with `mul_wide_u64`, `add_carry_u64`, `sub_borrow_u64`, `ct_eq`,
+`ct_select_u64`, and `secure_zero`:
+
+```klang
+// SHA-256 (FIPS 180-4)
+fn crypto::sha256_init() -> crypto::Sha256
+fn crypto::sha256_update(st: crypto::Sha256&, data: const u8[:])
+fn crypto::sha256_final(st: crypto::Sha256&) -> u8[32]
+fn crypto::sha256(data: const u8[:]) -> u8[32]
+fn crypto::sha256_hex(data: const u8[:], out: u8[>..]&)
+
+// HMAC-SHA256 (RFC 2104) & HKDF-SHA256 (RFC 5869 / RFC 8446 §7.1)
+fn crypto::hmac_sha256(key: const u8[:], data: const u8[:]) -> u8[32]
+fn crypto::hkdf_extract(salt: const u8[:], ikm: const u8[:]) -> u8[32]
+fn crypto::hkdf_expand(prk: const u8[:], info: const u8[:], length: i64, out: u8[>..]&) -> bool
+fn crypto::hkdf_expand_label(secret: const u8[:], label: const u8[:], context: const u8[:], length: i64) -> u8[32]
+
+// AEAD: ChaCha20-Poly1305 (RFC 8439) & AES-128-GCM (NIST SP 800-38D)
+fn crypto::chacha20_poly1305_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::chacha20_poly1305_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], plaintext: const u8[:], out: u8[>..]&) -> bool
+fn crypto::aes128_gcm_open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ciphertext_and_tag: const u8[:], out: u8[>..]&) -> bool
+
+// X25519 (RFC 7748) & ECDSA P-256 (FIPS 186-4 / RFC 6979)
+fn crypto::x25519(scalar: const u8[:], peer: const u8[:], out: u8[:]) -> bool
+fn crypto::x25519_public(scalar: const u8[:], out: u8[:]) -> bool
+fn crypto::p256_keygen_sec1(out121: u8[:]) -> bool
+fn crypto::p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool
+fn crypto::p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], out: u8[>..]&) -> bool
+fn crypto::p256_verify_der(pub65: const u8[:], message: const u8[:], sig_der: const u8[:]) -> bool
+fn crypto::p256_verify_raw(pub65: const u8[:], message: const u8[:], sig64: const u8[:]) -> bool
+```
+
+## tls
+
+Zero-dependency pure-K RFC 8446 TLS 1.3 and X.509v3 P-256 (`namespace tls;`),
+supporting both `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`) and
+`TLS_AES_128_GCM_SHA256` (`0x1301`), X25519 key exchange, ECDSA P-256
+signatures, and optional Mutual TLS (mTLS):
+
+```klang
+const tls::CIPHER_AES_128_GCM_SHA256: u16 = 0x1301
+const tls::CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303
+
+fn tls::x509_create_cert_p256(subject_cn: const u8[:], subject_org: const u8[:],
+                              issuer_cn: const u8[:], issuer_org: const u8[:],
+                              subject_pub65: const u8[:], signer_sec1: const u8[:],
+                              is_ca: bool, not_before_unix: i64, not_after_unix: i64,
+                              der_out: u8[>..]&) -> bool
+fn tls::x509_parse_p256(...) -> bool
+fn tls::x509_verify_signed_by_ca(...) -> bool
+
+async fn tls::server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
+                                     ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cn: u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: tls::Channel&,
+                                     client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
+                                     prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool
+fn tls::client_handshake(...) -> bool
+
+async fn tls::send_async(fd: i64, ch: tls::Channel&, data: const u8[:], timeout_ms: i32 = 10000) -> bool
+async fn tls::receive_async(fd: i64, ch: tls::Channel&, out: u8[>..]&, timeout_ms: i32 = 10000) -> bool
+async fn tls::shutdown_async(fd: i64, ch: tls::Channel&, timeout_ms: i32 = 2000)
+fn tls::send(fd: i64, ch: tls::Channel&, data: const u8[:]) -> bool
+fn tls::receive(fd: i64, ch: tls::Channel&, out: u8[>..]&) -> bool
+fn tls::shutdown(fd: i64, ch: tls::Channel&) -> bool
+```
+
+`tls::Channel.eof` distinguishes an authenticated `close_notify` (`receive`
+returns `false` with `ch.eof == true`) from a transport truncation or protocol
+error (`ch.eof == false`). `server_handshake_async` and `client_handshake_async`
+accept concatenated DER certificate chains and multi-CA trust bundles, enforce
+RFC 8446 §5.5 AES-128-GCM `2^24` send/receive record limits, validate leaf
+`KeyUsage.digitalSignature`, intermediate CA EKU, and compressed (33-byte) or
+uncompressed (65-byte) SEC1 P-256 public keys, and enforce a monotonic handshake
+deadline against Slowloris stalls.
 
 ## csv
 
@@ -1922,7 +2311,8 @@ fn as_bool(n: Node?) -> bool, bool
 fn as_string(n: Node?) -> const u8[:], bool
 ```
 
-`parse` pushes a node for every value onto `doc`, in text order. Each node
+`parse` pushes a node for every value onto `doc`, in text order (rejecting
+nesting deeper than 65536 levels). Each node
 holds a link to its next sibling, a link to its first child (for a
 container), its key (empty in an array) and its value. Keys and strings are
 slices of `text`. Those that contained escapes are instead slices of their
@@ -2075,7 +2465,8 @@ contain that byte, the search skips through the text with `find_pair` or
 `find_any` (above) and only looks where a match can be. Where the pattern
 gives a group a fixed place in the match, the group is taken from that
 place; otherwise it comes from a backtracker that runs over the match
-alone. `find`, `matches` and `count` use neither.
+alone, falling back to a linear-memory PikeVM when the match exceeds the
+backtracker bitmap budget so capture groups are never silently dropped. `find`, `matches` and `count` use neither.
 A DFA can need exponentially many states, and a pattern whose program or
 DFAs would grow too large (`[ab]*a[ab]{20}`, or counted repetitions in the
 thousands) is reported as an error rather than compiled. Make the `Regex`
@@ -3463,3 +3854,771 @@ frame of input to the context, in order:
 `render` and `input_from_gfx` both work in the screen's pixels, so on a
 high-density display the ui has as many pixels as elsewhere, and so looks
 smaller, until the program sets a scale.
+
+## sync
+
+Thread-safe concurrency primitives (`import sync;`, namespace `sync`):
+
+- `AtomicI64` (`atomic_i64_new`, `atomic_i64_load`, `atomic_i64_store`, `atomic_i64_fetch_add`, `atomic_i64_cas`, `atomic_i64_free`) and `AtomicBool` (`atomic_bool_*`).
+- `Mutex` (`mutex_new`, `mutex_lock`, `mutex_unlock`, `mutex_free`).
+- `CancelToken` (`cancel_token_new`, `cancel_token_clone`, `cancel_token_cancel`, `cancel_token_is_canceled`, `cancel_token_mark_done`, `cancel_token_wait_done`, `cancel_token_poll_fd`, `cancel_token_release`) — refcounted cross-thread cancellation with a pollable wake fd on POSIX for immediate I/O interruption.
+
+## sys
+
+Platform hardware probes (`import sys;`, namespace `sys`):
+
+- `sys::apple_gpu_wired_limit_mb() -> i64`: lazily probes macOS `IOKit` `IOAccelerator` and `iogpu.wired_limit_mb` without linking `IOKit`; returns `-1` on non-Apple platforms or when unavailable.
+- Host-fact and non-following filesystem helpers live in `os`: `os::uname_release`, `os::cpu_count`, `os::cpu_brand`, `os::mem_total_bytes`, `os::mem_available_bytes`, `os::disk_stats`, `os::host_uuid`, `os::lstat`, `os::read_dir`, `os::sysctl_u64`, `os::sysctl_str`; monotonic/wall nanosecond clocks live in `time::monotonic_ns` and `time::wall_ns`; streaming hardware-accelerated SHA-256 is also exposed via `import crypto.sha256;` (`sha256::init`, `update`, `final`, `digest`, `hex_digest`).
+
+## http.client
+
+Bounded sync and non-blocking cancellable HTTP/HTTPS client (`import http.client;`, namespace `http`), built over `net` (`resolve`, `connect_ip`, `poll_multi`, `close_abort`) and `tls::Conn` (native TLS 1.2/1.3 with system roots, `SSL_CERT_FILE`, SNI, hostname/IP SAN verification, and mTLS):
+
+- `request(req, resp, err)` / `request_checked<OnConnectIp>(req, resp, err) { ip => ... }`: custom method, headers, body, connect/total timeouts, hard `max_response_bytes` cap, `Range` / `Content-Range`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (`CONNECT` tunnel), and per-hop IP verification across redirects to prevent SSRF and DNS rebinding.
+- `stream_start(req, tok, peer_fd)`, `stream_read(s, dst, timeout_ms)`, `stream_status(s)`, `stream_close(s, abortive)`: non-blocking SSE/streaming reads interruptible within milliseconds via `sync::CancelToken` or `peer_fd` disconnect with abortive TCP RST (`SO_LINGER`).
+
+## http.server
+
+Pure-K RFC 9112 HTTP/1.1 wire codec and hardened connection server (`import http.server;`, namespace `http_server`):
+
+- `parse_request(raw, req, max_header_bytes, max_body_bytes) -> i32` (`1` complete, `0` incomplete, `-1` invalid): enforces `Host` on HTTP/1.1, rejects `Content-Length` + `Transfer-Encoding` smuggling and duplicate `Content-Length`, and decodes `Transfer-Encoding: chunked` with bounded limits.
+- `req_header`, `resp_add_header` (rejects CR/LF/NUL header injection), `resp_text`, `resp_json`, `format_response`, and `serve_conn<Handler>(fd, ...) { req, resp => ... }` with keep-alive and pipelining support.
+
+## compress.gzip
+
+Native RFC 1951/1952 Gzip & Deflate (`import compress.gzip;`, namespace `gzip`, zero `-lz` dependency):
+
+- `gzip::compress(src: const u8[:], level: i32, out: u8[>..]&) -> bool`
+- `gzip::decompress(src: const u8[:], max_output: i64, out: u8[>..]&) -> i64` — enforces the `max_output` decompression-bomb cap, validates CRC32/ISIZE, and rejects trailing unconsumed bytes.
+
+## path
+
+Cross-platform lexical path manipulation (`import path;`, namespace `path`, zero OS I/O):
+
+- `clean`, `join`, `join3`, `is_abs`, `has_drive`, `base`, `dir`, `ext`, `stem`, `with_ext`, `relative`.
+- `safe_join(root, rel, out) -> bool`: traversal-safe join rejecting NUL bytes, absolute escapes, Windows drive prefixes, and `..` escapes above `root`.
+- `match_glob(pat, text) -> bool`: non-backtracking linear/bounded glob matcher supporting `*`, `?`, and `[abc]` / `[a-z]` / `[!a-z]`.
+
+## url
+
+RFC 3986 URL parser, serializer, relative resolver, and percent/query codec (`import url;`, namespace `url`):
+
+- `Url` (`scheme`, `userinfo`, `host`, `port`, `has_port`, `path`, `query`, `fragment`), `parse`, `format`, `resolve` (RFC 3986 §5.2 + §5.2.4 dot-segment removal, IPv6 `[::1]` support).
+- `percent_encode`, `percent_encode_query`, `percent_decode`, `percent_decode_query`, `query_append`, `query_get`.
+
+## uuid
+
+RFC 9562 UUID generation, parsing, formatting, and chronological ordering (`import uuid;`, namespace `uuid`):
+
+- `v4()` (CSPRNG), `v7()` / `v7_at_ms(unix_ms)` (48-bit Unix-ms time-ordered sortable UUIDv7), `v8_sha256(ns, name)` (deterministic SHA-256), `nil()`, `max()`, `is_nil`, `version`, `variant`, `timestamp_ms`.
+- `format`, `format_upper`, `format_urn`, `parse` (canonical 36-char, uppercase, `{...}`, `urn:uuid:...`, compact 32-hex), `eq`, `cmp`.
+
+## hash
+
+Pure-K checksums and keyed hashing (`import hash;`, namespace `hash`):
+
+- `crc32` (IEEE 802.3), `crc32c` (Castagnoli), `adler32` (RFC 1950), `fnv1a_64` — each with streaming `*_init`/`*_update`/`*_final` and one-shot forms.
+- `siphash24(k0, k1, data) -> u64`: keyed Aumasson-Bernstein SipHash-2-4 DoS-resistant PRF.
+- Cryptographic additions in `crypto`: FIPS 180-4 `sha512` / `sha512_hex` / streaming `Sha512`, `hmac_sha512`, and RFC 2898 `pbkdf2_hmac_sha256`.
+
+## collections
+
+Generic pure-K data structures (`import collections;`, namespace `collections`):
+
+- `Deque<T>`: O(1) amortized circular ring buffer (`deque_push_back`, `deque_push_front`, `deque_pop_back`, `deque_pop_front`, `deque_front`, `deque_back`, `deque_get`, `deque_len`, `deque_is_empty`, `deque_clear`).
+- `Set<K>`: open-addressed hash set backed by CSPRNG-seeded `dictionary<K, u8>` (`set_insert`, `set_contains`, `set_remove`, `set_len`, `set_is_empty`, `set_clear`).
+- `BitSet`: compact packed `u64` bitset (`bitset_set`, `bitset_unset`, `bitset_test`, `bitset_toggle`, `bitset_count`, `bitset_union`, `bitset_intersect`, `bitset_next_set`, `bitset_clear`).
+- `LruCache<K, V>`: O(1) bounded LRU cache (`lru_init`, `lru_get`, `lru_put`, `lru_remove`, `lru_contains`, `lru_len`, `lru_capacity`, `lru_clear`).
+
+## log
+
+Structured logging in logfmt (`FMT_TEXT`) and NDJSON (`FMT_JSON`) (`import log;`, namespace `log`):
+
+- Levels (`DEBUG`, `INFO`, `WARN`, `ERROR`, `parse_level`, `level_name`, `enabled`), typed `Field` constructors (`str_field`, `i64_field`, `bool_field`, `f64_field`).
+- `format_record` (RFC 3339 timestamps + full JSON/logfmt escaping) and thread-safe stderr emission (`emit`, `debug`, `info`, `warn`, `error`).
+
+## cli
+
+POSIX/GNU-style CLI flag and positional argument parser (`import cli;`, namespace `cli`):
+
+- `Spec` (`add_bool`, `add_str`, `add_i64`), `Args` (`args_push`, `args_from_os`), `parse` supporting `--flag=val`, `--flag val`, `--no-flag`, `-abc` short clusters, `-p8080`, `--` stop sentinel, and `format_help`.
+
+## toml
+
+Pure-K TOML v1.0 configuration parser (`import toml;`, namespace `toml`):
+
+- `parse(src, doc) -> bool` supporting `[tables]`, dotted keys, escaped basic and literal strings, decimal/`0x`/`0o`/`0b`/underscore integers, floats, booleans, string/integer arrays, `#` comments, duplicate-key rejection, and line-numbered errors (`doc.error`, `doc.error_line`).
+- Typed lookups: `has`, `kind`, `get_str`, `get_i64`, `get_f64`, `get_bool`, `array_len`, `array_get_str`, `array_get_i64`.
+
+## semver
+
+Semantic Versioning 2.0.0 (`import semver;`, namespace `semver`):
+
+- `parse`, `format`, `cmp` (§11 precedence: numeric vs alphanumeric pre-release, ignores build metadata), and `matches(v, req)` (`=`, `>=`, `<=`, `>`, `<`, `^`, `~`, `*`, comma-separated AND clauses).
+
+## jwt
+
+RFC 7519 JSON Web Tokens (`import jwt;`, namespace `jwt`):
+
+- `sign_hs256`, `sign_hs512`, and constant-time `verify(token, secret, expected_alg, now_unix, out_payload, out_err)` enforcing explicit algorithm matching (rejecting `alg: "none"` and algorithm confusion) and `exp`/`nbf` time claims.
+
+## dotenv
+
+12-Factor `.env` parser (`import dotenv;`, namespace `dotenv`):
+
+- `parse(src, doc)` supporting `KEY=VALUE`, `export`, single/double-quoted escapes, inline `#` comments, `${VAR}` interpolation, and `get`/`has`/`count`/`key_at`/`val_at`.
+
+## encoding.ini
+
+INI configuration parser and writer (`import encoding.ini;`, namespace `ini`):
+
+- `parse(src, doc)`, `has`, `get`, `get_i64`, `get_bool`, `set`, and roundtrip `format(doc, out)` with `[section]` headers, `;`/`#` comments, and quoted values.
+
+## text.template
+
+XSS-safe Mustache-style template engine (`import text.template;`, namespace `template`):
+
+- `Context` (`set_str`, `set_bool`, `set_i64`) and `render(tmpl, ctx, out, err)` supporting HTML-escaped `{{key}}`, raw `{{{key}}}`, truthy `{{#flag}}...{{/flag}}`, inverted `{{^flag}}...{{/flag}}`, comments `{{! ... }}`, and nested tag-balance validation.
+
+## archive.tar
+
+POSIX USTAR tar reader and writer (`import archive.tar;`, namespace `tar`, pairs with `compress.gzip` for `.tar.gz`):
+
+- `add_file`, `add_dir`, `finish` (with USTAR prefix splitting for >100-byte paths and exact octal checksums), `parse`, `entry_count`, `entry_name`, `entry_data`.
+
+## net.ws
+
+RFC 6455 WebSocket wire codec (`import net.ws;`, namespace `ws`):
+
+- `encode_frame` (7/16/64-bit payload lengths, client XOR masking), `encode_close`, `decode_frame` (rejects RSV bits, fragmented/oversized control frames, non-minimal lengths, and payloads exceeding `max_payload`), and `accept_key` (RFC 6455 §1.3 `Sec-WebSocket-Accept`).
+
+## rate
+
+Production resilience primitives (`import rate;`, namespace `rate`):
+
+- `TokenBucket` (`bucket_init`, `bucket_allow`, `bucket_allow_n`, `bucket_wait_ns`, `bucket_tokens`).
+- Overflow-safe capped exponential backoff (`backoff_delay_ms`) and AWS Full Jitter (`backoff_jitter_ms`).
+- 3-state `CircuitBreaker` (`CB_CLOSED`/`CB_OPEN`/`CB_HALF_OPEN`: `cb_init`, `cb_allow`, `cb_on_success`, `cb_on_failure`, `cb_state`).
+
+## net.ip
+
+Pure-K IPv4/IPv6 addresses, CIDR prefixes, and SSRF safety predicates (`import net.ip;`, namespace `ip`):
+
+- Compact value types `IpAddr` and `Prefix` (`v4`, `v6`, `eq`, `is_v4_mapped`, `unmap`).
+- Strict `parse` / `parse_v4` / `parse_v6` (rejecting leading-zero octal IPv4 octets, supporting `::` and embedded IPv4 `::ffff:a.b.c.d`) and canonical RFC 5952 `format_ip`.
+- CIDR operations `parse_prefix`, `masked`, `contains`, `overlaps`, `format_prefix`.
+- SSRF-hardened predicates (unwrapping IPv4-mapped IPv6): `is_unspecified`, `is_loopback`, `is_private`, `is_link_local`, `is_multicast`, `is_cgnat`, `is_documentation`, `is_global_unicast`.
+
+## encoding.base32
+
+RFC 4648 Standard Base32 (§6) and Base32hex (§7) codec (`import encoding.base32;`, namespace `base32`):
+
+- `encode`, `encode_nopad`, `decode`, `encode_hex`, `decode_hex` with strict canonical padding and zero-trailing-bit verification.
+
+## encoding.pem
+
+RFC 7468 PEM textual armor codec (`import encoding.pem;`, namespace `pem`):
+
+- `encode` (64-char wrapped Base64 lines) and streaming `decode_next` / `decode` supporting multi-block CA bundles, pre-encapsulation prose skipping, CRLF/LF handling, and strict BEGIN/END label matching.
+
+## encoding.cbor
+
+RFC 8949 CBOR binary serialization (`import encoding.cbor;`, namespace `cbor`):
+
+- Streaming encoders (`encode_uint`, `encode_int`, `encode_bytes`, `encode_text`, `encode_array_hdr`, `encode_map_hdr`, `encode_tag`, `encode_bool`, `encode_null`, `encode_f64`) and bounded `Decoder` (`peek_major`, `decode_*`, `skip_value` with `MAX_DEPTH = 64` DoS protection).
+
+## crypto.otp
+
+RFC 4226 HOTP and RFC 6238 TOTP 2FA authentication (`import crypto.otp;`, namespace `otp`):
+
+- `hotp`, `totp`, `format_code`, constant-time `verify_totp` with configurable skew window (`ALGO_SHA1`, `ALGO_SHA256`, `ALGO_SHA512`), and `format_otpauth_uri`.
+
+## heap
+
+Binary heap algorithms and priority queue (`import heap;`, namespace `heap`):
+
+- Generic trailing-block primitives `heapify<T, Less>`, `push<T, Less>`, `pop<T, Less>`.
+- Deterministic FIFO priority-keyed `PriorityQueue<T>` (`pq_push`, `pq_pop`, `pq_peek_priority`, `pq_len`, `pq_is_empty`, `pq_clear`).
+
+## http.mime
+
+RFC 2045/7578 MIME types and `multipart/form-data` (`import http.mime;`, namespace `mime`):
+
+- `from_ext` extension-to-MIME lookup and `parse_media_type` parameter extraction.
+- `multipart_append_field`, `multipart_append_file`, `multipart_finish`, and streaming `multipart_next` (`MultipartPart`).
+
+## text.diff
+
+Levenshtein edit distance and LCS unified diff (`import text.diff;`, namespace `diff`):
+
+- O(min(m, n))-space `levenshtein(a, b)`, exact LCS `diff_lines(a, b, edits)`, and standard `format_unified(a, b, label_a, label_b, context, out)` with merged hunk headers.
+
+## http.router
+
+Method-aware HTTP path router (`import http.router;`, namespace `router`):
+
+- `Router` (`add`), `dispatch` with exact > `:param` > `*wildcard` precedence, query/trailing-slash normalization, `MATCH_OK` (200) / `MATCH_METHOD_NOT_ALLOWED` (405 + `Allow` list) / `MATCH_NOT_FOUND` (404), and `Params` (`param_count`, `param_get`).
+
+## http.cookie
+
+RFC 6265 HTTP Cookie parser and hardened formatter (`import http.cookie;`, namespace `cookie`):
+
+- `get_request_cookie` for `Cookie:` request headers and `format_set_cookie` (`SetCookie` with `Path`, `Domain`, `Max-Age`, `HttpOnly`, `Secure`, `SameSite`, rejecting CR/LF and unsafe delimiters).
+
+## metrics
+
+Prometheus / OpenMetrics observability primitives (`import metrics;`, namespace `metrics`):
+
+- `Counter` (`counter_inc`, `counter_add`, `counter_get`), `Gauge` (`gauge_set`, `gauge_add`, `gauge_sub`, `gauge_get`), `Histogram` (`histogram_init`, `histogram_observe`, `histogram_count`, `histogram_sum`), and text exposition v0.0.4 formatters (`format_counter`, `format_gauge`, `format_histogram`).
+
+## encoding.xml
+
+W3C XML 1.0 streaming pull tokenizer (`import encoding.xml;`, namespace `xml`):
+
+- `next_token` (`TOK_START_ELEM`, `TOK_END_ELEM`, `TOK_SELF_CLOSE`, `TOK_TEXT`, `TOK_CDATA`, `TOK_COMMENT`, `TOK_PI`, `TOK_EOF`, `TOK_ERR`), `next_attr`, entity `unescape` (`&lt;`..`&apos;`, `&#dec;`, `&#xhex;` -> UTF-8), `escape_text`, and `escape_attr`.
+
+## encoding.protobuf
+
+Protocol Buffers v3 binary wire codec (`import encoding.protobuf;`, namespace `protobuf`):
+
+- `write_varint`/`read_varint`, `zigzag_encode`/`zigzag_decode`, `write_tag`/`read_tag`, typed field encoders/decoders (`u64`, `sint64`, `bool`, `fixed32`/`64`, `f32`/`f64`, `bytes`), and unknown-field `skip_field`.
+
+## text.unicode
+
+Strict RFC 3629 UTF-8 codec and text helpers (`import text.unicode;`, namespace `unicode`):
+
+- `decode_rune`, `encode_rune`, `valid_utf8`, `rune_count`, boundary-safe `truncate_utf8`, and U+FFFD `sanitize_utf8` (rejecting overlong sequences, UTF-16 surrogates, and > `U+10FFFF`).
+
+## text.cron
+
+5-field POSIX/Vixie cron expression parser and UTC scheduler (`import text.cron;`, namespace `cron`):
+
+- `parse` (`*`, ranges, steps, lists, `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`), `matches(sched, unix_sec)`, and jump-ahead `next_after(sched, unix_sec, next_out)`.
+
+## crypto.blake2b
+
+RFC 7693 BLAKE2b cryptographic hash and keyed MAC (`import crypto.blake2b;`, namespace `blake2b`):
+
+- Streaming `State` (`init`, `update`, `final`) supporting 1..64-byte digests and 0..64-byte MAC keys, plus one-shot `hash`, `sum256`, and `sum512`.
+
+## crypto.ed25519
+
+RFC 8032 Ed25519 digital signatures (`import crypto.ed25519;`, namespace `ed25519`):
+
+- Constant-time `GF(2^255 - 19)` and mod-L scalar arithmetic: `public_key(seed32, pub32)`, deterministic `sign(seed32, msg, sig64)`, and non-malleable `verify(pub32, msg, sig64)`.
+
+## encoding.yaml
+
+YAML 1.2 safe configuration subset parser (`import encoding.yaml;`, namespace `yaml`):
+
+- Indentation-aware nested mappings (dotted keys), block sequences (`- item`), inline flow lists (`[a, b]`), quoted escapes, `#` comments, typed getters (`get_str`, `get_i64`, `get_bool`, `list_len`, `list_get`), and line-numbered errors.
+
+## encoding.msgpack
+
+MessagePack binary serialization codec (`import encoding.msgpack;`, namespace `msgpack`):
+
+- Full spec encoders & decoders (`nil`, `bool`, `uint`/`int`, `f32`/`f64`, `str`, `bin`, `array`, `map`) and bounded `skip_value` (`MAX_DEPTH = 64`).
+
+## json.pointer
+
+RFC 6901 JSON Pointer evaluator (`import json.pointer;`, namespace `json_pointer`):
+
+- `escape_token`, `unescape_token` (`~0`/`~1`), and `resolve(root, pointer)` over `stdlib/json.k` DOM nodes.
+
+## text.markdown
+
+XSS-safe CommonMark-subset Markdown-to-HTML renderer (`import text.markdown;`, namespace `markdown`):
+
+- `to_html(src, out)` supporting headings, fenced code blocks, blockquotes, ordered/unordered lists, horizontal rules, inline emphasis/code/links with HTML escaping and unsafe URL scheme blocking.
+
+## text.shell
+
+POSIX shell tokenizer and quoter (`import text.shell;`, namespace `shell`):
+
+- `split(cmd, words)` (single/double quotes, escapes), minimal safe `quote(arg, out)`, and roundtrip `join(words, out)`.
+
+## stats
+
+Descriptive statistics, quantiles, and streaming accumulators (`import stats;`, namespace `stats`):
+
+- `mean`, `variance`, `stddev`, `min_max`, `median`, `percentile` (P50/P95/P99), `covariance`, `pearson_corr`, `linear_regression`, and Welford/Chan O(1)-memory `RunningStats` (`rs_push`, `rs_variance`, `rs_stddev`, `rs_merge`).
+
+## net.dns
+
+RFC 1035 DNS wire packet codec (`import net.dns;`, namespace `dns`):
+
+- `encode_query` (`TYPE_A`, `TYPE_AAAA`, `TYPE_CNAME`, `TYPE_MX`, `TYPE_TXT`), `parse_header`, compression-pointer-safe `decode_name` (`MAX_JUMPS = 16` loop guard), and `parse_response` (ready for UDP and DoH).
+
+## crypto.argon2
+
+RFC 9106 Argon2id / Argon2i / Argon2d memory-hard password hashing and KDF (`import crypto.argon2;`, namespace `argon2`):
+
+- `derive`, `derive_ext` (optional secret key and associated data), PHC string formatter `encode_phc` (`$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>`), and constant-time `verify_phc`.
+
+## compress.lz4
+
+LZ4 block format compressor and zip-bomb-safe decompressor (`import compress.lz4;`, namespace `lz4`):
+
+- `compress_block(src, out)` and `decompress_block(src, max_output, out)` with strict `max_output` bounds, overlapping RLE match support, and rollback on corrupt streams.
+
+## encoding.asn1
+
+ITU-T X.690 strict ASN.1 DER TLV, integer, and OID codec (`import encoding.asn1;`, namespace `asn1`):
+
+- `read_tlv` / `write_tlv` (rejecting indefinite and non-minimal DER lengths), `write_null`, `write_bool` / `decode_bool`, minimal unsigned `write_u64` / `decode_u64`, and dotted `encode_oid` / `write_oid` / `decode_oid`.
+
+## encoding.ulid
+
+ULID 128-bit lexicographically sortable identifiers (`import encoding.ulid;`, namespace `ulid`):
+
+- `nil`, `generate`, `generate_at(unix_ms)`, `timestamp_ms`, Crockford Base32 `encode` / `decode` (case-insensitive with `I`/`L`->`1`, `O`->`0`, and 128-bit overflow rejection), `eq`, and `cmp`.
+
+## archive.zip
+
+PKZIP Store (method 0) archive writer and CRC-32-verified reader (`import archive.zip;`, namespace `zip`):
+
+- `Writer` (`writer_add_stored`, `writer_finish`) and `Archive` (`parse`, `entry_count`, `entry_name`, `entry_data`) with IEEE CRC-32 verification and anti-Zip-Slip path traversal rejection.
+
+## collections.bloom
+
+Space-efficient Bloom Filter using Kirsch-Mitzenmacher double hashing (`import collections.bloom;`, namespace `bloom`):
+
+- `init(f, num_bits, num_hashes)`, `add`, `might_contain`, `union_with`, `clear`, `bit_count`, and `fill_ratio`.
+
+## collections.trie
+
+Arena-backed byte-key Prefix Tree (`import collections.trie;`, namespace `trie`):
+
+- `init`, `insert`, `get`, `remove`, `count_with_prefix`, `has_prefix`, `longest_prefix`, and `size`.
+
+## text.table
+
+UTF-8-aware CLI table formatter (`import text.table;`, namespace `table`):
+
+- `add_column` (`ALIGN_LEFT` / `ALIGN_RIGHT`), `add_cell`, and `render` supporting `STYLE_ASCII`, `STYLE_UNICODE` box-drawing, and `STYLE_MARKDOWN`.
+
+## crypto.x25519
+
+RFC 7748 X25519 Elliptic Curve Diffie-Hellman (`import crypto.x25519;`, namespace `x25519`):
+
+- Constant-time Montgomery ladder over `GF(2^255 - 19)`: `public_key(priv32, pub32)`, `scalar_mult_raw`, and `scalar_mult(priv32, peer_pub32, shared32)` (rejecting all-zero low-order shared secrets in constant time).
+
+## crypto.hkdf
+
+RFC 5869 HMAC-based Extract-and-Expand KDF (`import crypto.hkdf;`, namespace `hkdf`):
+
+- `extract_sha256` / `expand_sha256` / `derive_sha256` and `extract_sha512` / `expand_sha512` / `derive_sha512`.
+
+## encoding.base58
+
+Bitcoin / IPFS / Solana Base58 and Base58Check codec (`import encoding.base58;`, namespace `base58`):
+
+- `encode` / `decode` (preserving leading zero bytes as `'1'`) and double-SHA-256 4-byte checksummed `encode_check` / `decode_check`.
+
+## encoding.leb128
+
+Unsigned/Signed LEB128 and ZigZag binary integer codec (`import encoding.leb128;`, namespace `leb128`):
+
+- `encode_u64` / `decode_u64`, `encode_i64` / `decode_i64`, `zigzag_encode` / `zigzag_decode`, and `encode_zigzag` / `decode_zigzag` with strict 10th-byte overflow rejection.
+
+## collections.ringbuf
+
+Fixed-capacity circular byte ring buffer (`import collections.ringbuf;`, namespace `ringbuf`):
+
+- `init`, `write`, `write_overwrite`, `peek`, `skip`, `read`, `len`, `free_space`, `capacity`, `is_empty`, `is_full`, and `clear`.
+
+## collections.graph
+
+Arena-backed directed weighted graph algorithms (`import collections.graph;`, namespace `graph`):
+
+- `init`, `add_node`, `add_edge`, `bfs_shortest_path`, `dijkstra` (backed by `heap.PriorityQueue`, rejecting negative weights), Kahn `topo_sort`, and `has_cycle`.
+
+## time.duration
+
+Go-style and ISO-8601 duration parser and formatter (`import time.duration;`, namespace `duration`):
+
+- `parse` (`1h30m45s`, `1.5s`, `250ms`, `500us`/`500µs`, `2d4h`, `-15m`, `P1DT2H3M4.05S`, overflow-safe `i64` nanoseconds), `format`, and `format_iso8601`.
+
+## text.case
+
+Acronym-aware identifier case converter (`import text.case;`, namespace `text_case`):
+
+- `to_snake`, `to_screaming_snake`, `to_kebab`, `to_camel`, `to_pascal`, and `to_title`.
+
+## crypto.scrypt
+
+RFC 7914 scrypt password-based memory-hard KDF (`import crypto.scrypt;`, namespace `scrypt`):
+
+- `derive(password, salt, n, r, p, dk_len, out)` (Salsa20/8 + BlockMix + ROMix + PBKDF2-HMAC-SHA256, verified against official RFC 7914 §12 vectors).
+
+## crypto.aes256
+
+FIPS 197 constant-time AES-256 block cipher and NIST SP 800-38D AES-256-GCM AEAD (`import crypto.aes256;`, namespace `aes256`):
+
+- `encrypt_block`, `gcm_seal(key32, nonce12, aad, pt, ct_out, tag16)`, and verify-before-decrypt `gcm_open(key32, nonce12, aad, ct, tag16, pt_out)`.
+
+## encoding.bech32
+
+BIP-173 Bech32 and BIP-350 Bech32m checksummed encoding (`import encoding.bech32;`, namespace `bech32`):
+
+- `convert_bits` (8<->5 bit group packing), `encode` (`SPEC_BECH32` / `SPEC_BECH32M`), and `decode` with strict case and polymod validation.
+
+## encoding.punycode
+
+RFC 3492 Punycode and IDNA `xn--` domain label codec (`import encoding.punycode;`, namespace `punycode`):
+
+- `encode`, `decode`, `to_ascii_label`, and `to_unicode_label` over strict UTF-8 (`text.unicode`).
+
+## math.bigint
+
+Arbitrary-precision signed integers (`import math.bigint;`, namespace `bigint`):
+
+- `from_u64` / `from_i64` / `from_dec` / `from_hex`, `to_dec` / `to_hex`, `cmp` / `eq`, `add`, `sub`, `mul`, `div_rem`, `pow_mod`, and `gcd`.
+
+## math.decimal
+
+Exact base-10 fixed-point financial `Decimal` (`import math.decimal;`, namespace `decimal`):
+
+- `from_i64`, `make`, `parse`, `format`, `normalize`, `rescale`, `cmp` / `eq`, overflow-checked `add` / `sub` / `mul`, and `div_round` with `ROUND_HALF_UP` and Banker's `ROUND_HALF_EVEN`.
+
+## collections.union_find
+
+Disjoint-Set Union with path halving and union by size (`import collections.union_find;`, namespace `union_find`):
+
+- `init`, `find`, `unite`, `connected`, `component_size`, `components`, and `len`.
+
+## http.sse
+
+W3C Server-Sent Events (EventSource) streaming parser and encoder (`import http.sse;`, namespace `sse`):
+
+- Incremental `Parser` (`feed`, `finish`, `event_count`, `event_type`, `event_data`, `event_id`, `event_retry`, `clear_events`) and CR/LF-injection-safe `format_event`.
+
+## crypto.xchacha20
+
+draft-irtf-cfrg-xchacha HChaCha20 and XChaCha20-Poly1305 192-bit-nonce AEAD (`import crypto.xchacha20;`, namespace `xchacha20`):
+
+- `hchacha20(key32, nonce16, out32)`, `seal(key32, nonce24, aad, pt, out)`, and constant-time verify-before-decrypt `open`.
+
+## crypto.sha3
+
+NIST FIPS 202 SHA3-256, SHA3-512, SHAKE128, and SHAKE256 (`import crypto.sha3;`, namespace `sha3`):
+
+- Streaming Keccak-f[1600] `State` (`init_sha3_256`, `init_sha3_512`, `init_shake128`, `init_shake256`, `update`, `squeeze`) and one-shot `sum256`, `sum512`, `shake128`, `shake256`.
+
+## encoding.html
+
+HTML5 entity escaping and unescaping (`import encoding.html;`, namespace `html`):
+
+- OWASP XSS-safe `escape` (`&`, `<`, `>`, `"`, `'`) and `unescape` (named entities, decimal `&#...;`, and hex `&#x...;` character references decoded to UTF-8).
+
+## http.headers
+
+RFC 9110 / RFC 7617 / RFC 6750 HTTP header codecs (`import http.headers;`, namespace `http_headers`):
+
+- `format_basic_auth` / `parse_basic_auth`, `parse_bearer_token`, `parse_range` / `format_content_range`, and q-value-aware `accepts_encoding`.
+
+## collections.hll
+
+HyperLogLog streaming cardinality estimator (`import collections.hll;`, namespace `hll`):
+
+- Fixed 1 KiB (1024-register) `HyperLogLog` with SipHash-2-4, Linear Counting small-range correction, `add`, `count`, `merge`, and `clear`.
+
+## collections.fenwick
+
+Binary Indexed Tree / Fenwick Tree (`import collections.fenwick;`, namespace `fenwick`):
+
+- O(log n) `init`, `add`, `prefix_sum`, `range_sum`, `get`, `set`, and order-statistic `lower_bound`.
+
+## text.fuzzy
+
+Subsequence fuzzy matcher and ranker (`import text.fuzzy;`, namespace `fuzzy`):
+
+- `match_positions` and `match_score` with consecutive-run, word-boundary, camelCase, and exact-case scoring.
+
+## math.rational
+
+Exact reduced rational arithmetic (`import math.rational;`, namespace `rational`):
+
+- Canonical GCD-reduced `Rat` (`make`, `from_i64`, `neg`, `abs`, `to_f64`, 128-bit overflow-free `cmp`/`eq`, overflow-checked `add`/`sub`/`mul`/`div`, `parse`, and `format`).
+
+## crypto.blake3
+
+Official BLAKE3 cryptographic hash, keyed MAC, KDF, and XOF (`import crypto.blake3;`, namespace `blake3`):
+
+- Streaming Merkle-tree `Hasher` (`init`, `init_keyed`, `init_derive_key`, `update`, `finalize` with arbitrary XOF lengths) and one-shot `sum256`, `keyed_hash`, and `derive_key`.
+
+## encoding.qp
+
+RFC 2045 §6.7 Quoted-Printable codec (`import encoding.qp;`, namespace `qp`):
+
+- `encode` (76-column soft line breaks `=\r\n`, trailing whitespace and high-byte escaping) and strict `decode`.
+
+## encoding.z85
+
+ZeroMQ RFC 32 Z85 binary-to-ASCII codec (`import encoding.z85;`, namespace `z85`):
+
+- 25%-overhead JSON/C/shell-safe `encode` and `decode` with 32-bit overflow rejection.
+
+## net.mac
+
+IEEE 802 MAC-48 / EUI-48 address codec and classifier (`import net.mac;`, namespace `mac`):
+
+- `parse` (colon, hyphen, and Cisco dotted formats), `format` / `format_upper`, `is_zero`, `is_broadcast`, `is_multicast`, `is_unicast`, `is_locally_administered`, `eq`, and `cmp`.
+
+## collections.cms
+
+Count-Min Sketch streaming frequency estimator (`import collections.cms;`, namespace `cms`):
+
+- 4-row double-hashed `Sketch` (`init`, `add`, `estimate`, `merge`, `clear`, `total_count`).
+
+## collections.interval
+
+Sorted, coalescing 1D half-open interval set (`import collections.interval;`, namespace `interval`):
+
+- `IntervalSet` supporting `add` (coalescing overlaps/adjacent spans), `remove` (splitting/trimming), O(log n) `contains` / `overlaps`, `total_length`, `count`, and `clear`.
+
+## math.complex
+
+IEEE-754 `f64` complex number arithmetic (`import math.complex;`, namespace `complex`):
+
+- `make`, `from_polar`, `add`, `sub`, `neg`, `conj`, `mul`, Smith's overflow-safe `div`, `abs`, `arg`, `cexp`, `clog`, principal `csqrt`, `cpow`, and `approx_eq`.
+
+## text.wrap
+
+UTF-8-aware text layout utilities (`import text.wrap;`, namespace `text_wrap`):
+
+- Paragraph-preserving `wrap`, `indent`, common-prefix `dedent`, and `truncate_ellipsis`.
+
+## io
+
+Seekable cursors, buffered writers, bounded readers, and composable byte pipes (`import io;`, namespace `io`):
+
+- `BytesReader`, `LimitReader`, `BufWriter`, bounded-token `LineScanner` (anti-DoS cap), `RingPipe` (`pipe_write`/`pipe_read`), `copy_file_chunked`, and `TeeReader`.
+
+## fmt
+
+Overflow-checked parsing and placeholder string formatting (`import fmt;`, namespace `fmt`):
+
+- `parse_i64_base` / `parse_u64_base` (bases 2..36 & base-0 auto-prefix), exact 19-digit IEEE-754 `parse_f64`, `parse_bool`, `pad_left`/`pad_right`/`center`, `format_int_grouped`, `format_float_fixed`, `format_bytes_human`, and `Args` + `format`.
+
+## fs
+
+Symlink-safe filesystem traversal and utilities (`import fs;`, namespace `fs`):
+
+- Iterative `walk_dir`, `glob_walk`, `dir_size_bytes`, `copy_tree`, `find_up`, and CSPRNG-unique `temp_file`.
+
+## rand
+
+Fast PRNG and statistical sampling (`import rand;`, namespace `rand`):
+
+- `Xoshiro256**` + `SplitMix64` + OS CSPRNG seeding, unbiased `next_u64_bound` / `range_i64`, `next_f64` / `uniform_f64` / `bernoulli` / `normal_f64` / `exp_f64`, Fisher-Yates `shuffle_i64`, `weighted_index`, and Floyd's O(k) `sample_k`.
+
+## testing
+
+Structured test suites and micro-benchmark statistics (`import testing;`, namespace `testing`):
+
+- `Suite` (`expect`, `expect_eq_i64`/`u64`/`f64`/`str`, `expect_contains`, `format_summary`) and `BenchResult` (`bench_compute` min/max/mean/P50/P95/P99/ops/MB/s, `bench_format`).
+
+## collections.btree
+
+Cache-friendly arena-backed ordered B-Tree map (`import collections.btree;`, namespace `btree`):
+
+- Order `T = 4` (`i64 -> i64`) supporting O(log n) `insert`, `get`, `contains`, `remove`, `min_key`/`max_key`, `lower_bound`/`upper_bound`, `range_query`, and `verify_invariants`.
+
+## functional
+
+Zero-cost monomorphized functional slice combinators (`import functional;`, namespace `functional`):
+
+- Zero-allocation trailing-closure combinators: `all`, `any`, `none`, `count`, `find_index`, `find_last_index`, `fold`, `each_indexed`, `zip_each`, `chunk_each`, `filter_into`, `map_into`, and `partition_into`.
+
+## time.tz
+
+Pure-K RFC 8536 TZif timezone database parser (`import time.tz;`, namespace `tz`):
+
+- `parse_tzif` (v1/v2/v3), fixed-offset `parse_fixed_offset` (`UTC+08:00`), cross-platform `lookup_builtin` fallback, traversal-safe `load_location`, and O(log n) `offset_at`/`abbr_at`/`to_local`/`from_local`.
+
+## json.stream
+
+Zero-copy O(1)-memory RFC 8259 pull JSON tokenizer (`import json.stream;`, namespace `json_stream`):
+
+- Bounded-depth `Reader` (`MAX_DEPTH = 64`), `next_token`, `token_slice`, `skip_value`, `unescape_string` (with UTF-16 surrogate pairs), and `ndjson_next`.
+
+## json.patch
+
+RFC 7396 Merge Patch & atomic RFC 6902 JSON Patch (`import json.patch;`, namespace `json_patch`):
+
+- `merge_patch` (with `max_depth` guard) and all-or-nothing `apply_patch` (`add`, `remove`, `replace`, `move`, `copy`, `test`, RFC 6901 `~0`/`~1` escaping, `max_ops` DoS cap).
+
+## context
+
+Structured request context & W3C Trace Context (`import context;`, namespace `context`):
+
+- Cascading ancestor cancellation (`background`, `with_cancel`, `with_deadline`, `with_timeout`, `cancel_ctx`, `is_done`, `remaining_ms`), inherited KV metadata (`with_value`/`get_value`), and W3C `traceparent` (`parse_traceparent`, `format_traceparent`, `new_root_trace`, `child_span`).
+
+## trace
+
+W3C Trace Context Level 2 `tracestate` & OTLP/JSON spans (`import trace;`, namespace `trace`):
+
+- `TraceState` (`parse_tracestate`, fluent move-to-front `set` with 32-entry eviction, `del`, `get`, `format_header`, sticky `failed`), OpenTelemetry `Span` fluent builder (`start_span`, `with_parent`, `attr_str`/`attr_i64`/`attr_bool`, `set_status`, `end_span`, `duration_ns`), and bounded `SpanBatch` (`batch_init`, `record`, `export_otlp_json`).
+
+## errors
+
+Structured enterprise error chains (`import errors;`, namespace `errors`):
+
+- Canonical HTTP/gRPC-aligned error codes (`OK`, `CANCELED`, `INVALID_ARG`, `DEADLINE`, `NOT_FOUND`, `UNAVAILABLE`, …) with fluent UFCS methods (`e.set(...).wrap(...)`, `has_code`, `http_code`, `grpc_code`, `retryable`, `write_chain`).
+
+## cache
+
+Bounded TTL/LRU cache and `Singleflight` request coalescing (`import cache;`, namespace `cache`):
+
+- `TtlCache` with fluent UFCS methods (`c.init(...).set(...)`, `get`, `del`, `evict_expired`, `count`, `bytes`, `clear`) enforcing both entry-count and byte quotas, plus OS Condvar-backed `Singleflight` (`sf_new`, `sf_enter`, `sf_complete`, `sf_last_ok`, `sf_free`).
+
+## resilience
+
+Enterprise fault-tolerance primitives (`import resilience;`, namespace `resilience`):
+
+- `CircuitBreaker` FSM (`Closed` → `Open` → `HalfOpen`, fluent `configure`/`record_failure_at`/`record_success`/`allow_at`/`state_at`), overflow-safe jittered `backoff_delay_ms`, and Envoy/Finagle-style `RetryBudget` (`configure`/`deposit`/`try_retry`/`tokens`).
+
+## sync.lease
+
+Kleppmann fenced lease table (`import sync.lease;`, namespace `lease`):
+
+- `LeaseTable` (`init`, `acquire`, `renew`, `release`, `verify`, `reclaim_expired`, `active_count`) with strictly monotonic 64-bit fencing tokens, saturating overflow-safe expirations, bounded capacity, and stale-holder isolation.
+
+## sql
+
+Typed SQL parameters, injection-safe binding, connection pool & savepoints (`import sql;`, namespace `sql`):
+
+- Fluent `Params` (`null_val`/`int_val`/`float_val`/`bool_val`/`text_val`/`blob_val`), `quote_ident`/`quote_literal` & `$1`/`?` `bind_query`, bounded LIFO `ConnPool` (`init`/`acquire`/`release`/`discard`/`reclaim_idle`/`close`), and strict LIFO `TxState` (`begin`/`savepoint`/`rollback_to`/`release_savepoint`/`commit`/`rollback`).
+
+## http.pool
+
+Bounded HTTP/1.1 Keep-Alive connection pool (`import http.pool;`, namespace `http_pool`):
+
+- `pool_init`, LIFO `pool_acquire` with TTL expiry and non-blocking peer-EOF liveness probing, `pool_release` enforcing `max_per_host` & `max_total`, `pool_evict_expired`, and `pool_close_all`.
+
+## http.h2
+
+Pure-K RFC 9113 HTTP/2 & RFC 7541 HPACK (`import http.h2;`, namespace `http_h2`):
+
+- Binary frame codec, connection/stream flow-control FSM (with Rapid-Reset `CVE-2023-44487` defense), and HPACK static + bounded dynamic table + Huffman header compression.
+
+## http.cors
+
+Fetch-specification HTTP CORS policy & preflight evaluator (`import http.cors;`, namespace `cors`):
+
+- Fluent `CorsPolicy` with sticky error latch (`p.reset().origin(...).method(...).header(...).is_valid()`, rejects `*` + credentials), exact-origin & preflight `check`, and CRLF-safe `write_headers`.
+
+## http.signature
+
+HMAC-SHA256 webhook signing & RFC 9110 `WWW-Authenticate` (`import http.signature;`, namespace `http_signature`):
+
+- `sign_header` (`t=<unix>,v1=<hex>`), dual-secret `verify_rotating`, overflow-safe anti-replay `within_skew`, fluent `Verifier` (`with_active`/`with_previous`/`with_max_skew`/`verify`), and sticky-error `ChallengeBuilder`.
+
+## http.cache
+
+RFC 9110 ETag preconditions & RFC 9111 `Cache-Control` (`import http.cache;`, namespace `http_cache`):
+
+- `parse_etag`/`format_etag`, `strong_match`/`weak_match`, `match_if_match`/`match_if_none_match`, `parse_cache_control`, fluent `CacheControl` (`set_public`/`set_private`/`set_no_store`/`set_no_cache`/`set_max_age`/`set_s_maxage`/`set_swr`/`set_must_revalidate`/`set_immutable`), `format_header`, and shared/private `freshness_lifetime`.
+
+## net.grpc
+
+Pure-K gRPC wire framing & metadata codecs (`import net.grpc;`, namespace `grpc`):
+
+- 5-byte length-prefixed framing with optional gzip & `max_msg_bytes` cap, all 17 canonical gRPC status codes, overflow-safe `grpc-timeout`, and `grpc-message` percent-encoding.
+
+## crypto.rsa
+
+Pure-K RFC 8017 RSA-2048/3072/4096 verification (`import crypto.rsa;`, namespace `rsa`):
+
+- CIOS Montgomery modular exponentiation, `RSASSA-PKCS1-v1_5` SHA-256 verification, and `RSASSA-PSS` SHA-256 verification for TLS 1.3 and OIDC.
+
+## crypto.x509
+
+Pure-K RFC 5280 X.509 v3 & RFC 6125 hostname verification (`import crypto.x509;`, namespace `x509`):
+
+- DER/PEM parsing (`parse_der`/`parse_pem`), SAN extraction, `UTCTime`/`GeneralizedTime` `is_valid_at`, strict RFC 6125 `match_hostname`, and multi-algorithm issuer `verify_signature` (RSA-SHA256, ECDSA-P256-SHA256, Ed25519).
+
+## crypto.crl
+
+Pure-K RFC 5280 X.509 v2 CRL verification (`import crypto.crl;`, namespace `crl`):
+
+- `parse_der`/`parse_pem`, multi-algorithm CA signature verification, `is_fresh`, entry reason codes, and fail-closed `check_cert`.
+
+## crypto.pkcs8
+
+Pure-K RFC 5958 PKCS#8, RFC 5280 SPKI & RFC 2986 CSR (`import crypto.pkcs8;`, namespace `pkcs8`):
+
+- DER/PEM `PrivateKeyInfo` and `SubjectPublicKeyInfo` codecs for Ed25519 and P-256, plus fluent `CsrBuilder` (`.cn().org().san_dns()`) -> `sign_ed25519_der`/`pem` and `parse_and_verify_csr_der`/`pem` (byte-identical interop with OpenSSL).
+
+## encoding.jwk
+
+Pure-K RFC 7517 JWK/JWKS & zero-trust OIDC JWT verification (`import encoding.jwk;`, namespace `jwk`):
+
+- Parses RSA, EC (`P-256`), and OKP (`Ed25519`) key sets bounded by `max_keys`, selects by `kid`, and verifies `RS256`/`PS256`/`ES256`/`EdDSA` while blocking cross-family `kty` ↔ `alg` key-confusion attacks.
+
+## encoding.multipart
+
+Pure-K RFC 7578 `multipart/form-data` codec (`import encoding.multipart;`, namespace `multipart`):
+
+- Fluent sticky-error `Writer` (`w.init(b).field(k, v).file(k, fnm, ct, data).finish().ok()`) and strict bounded form parser.
+
+## math.checked
+
+Formally verified overflow-checked and saturating 64-bit arithmetic (`import math.checked;`, namespace `checked`):
+
+- `add_i64`, `sub_i64`, `mul_i64`, `div_i64`, `add_u64`, `sub_u64`, `mul_u64`, `shl_u64`, `sat_add_i64`, `sat_sub_i64`, `sat_add_u64`, `sat_sub_u64` — 10 core contracts proved `SMT-Verified` by `k verify --solver builtin` (`test/stdlib_verify.lock`).
+
+## math.linalg
+
+Pure-K dense `f64` matrix & linear algebra (`import math.linalg;`, namespace `linalg`):
+
+- `Matrix` (`init`, `identity`, `get`, `set`, `add`, `transpose`, `matmul`), vector `dot`/`norm2`, determinant `det`, and partial-pivot Gaussian elimination solver `solve_lu` backed by verified `mat_index`.
+
+## collections.sparse_set
+
+O(1) dense/sparse integer entity set (`import collections.sparse_set;`, namespace `sparse_set`):
+
+- `SparseSet` with O(1) `insert`, swap-`remove`, `contains`, `clear`, and contiguous `dense_slice` iteration backed by verified `ss_valid_id`.
+
+## collections.piece_table
+
+Zero-copy text-editor piece table (`import collections.piece_table;`, namespace `piece_table`):
+
+- `PieceTable` supporting `init`, `insert`, `delete_range`, `materialize`, and `slice` without mutating the original read-only buffer, backed by verified `pt_valid_pos`.
+
+## collections.consistent_hash
+
+Consistent hashing for distributed sharding (`import collections.consistent_hash;`, namespace `consistent_hash`):
+
+- Google Jump Consistent Hash (`jump_hash`) and weighted virtual-node ring `HashRing` (`add_node`, `remove_node`, `lookup`, distinct replica `lookup_n`) backed by verified `ch_valid_buckets` & `ring_pick_index`.
+
+## text.glob
+
+Wildcard & path-aware glob matcher (`import text.glob;`, namespace `glob`):
+
+- `matches` and `match_path` supporting `*`, `**`, `?`, `[a-z]`/`[!0-9]` character classes, and `\` escapes, backed by verified `in_char_range`.
+
+## text.scanner
+
+Zero-allocation streaming cursor scanner (`import text.scanner;`, namespace `scanner`):
+
+- `Scanner` with `line`/`col` tracking, `peek`, `advance`, `skip_ws`, `eat_char`, `eat_prefix`, `take_ident`, `take_int`, and `take_until`, backed by verified `scan_remaining`.
+
+## compress.columnar
+
+Formally verified ZigZag + Delta-Varint & RLE columnar integer codecs (`import compress.columnar;`, namespace `columnar`):
+
+- `zigzag_encode`/`zigzag_decode` (full 64-bit parity/zero contracts) and `zigzag_encode_i32`/`zigzag_decode_i32`/`zigzag_roundtrip_i32` (full bijection proved by `k verify --solver builtin`), plus `delta_encode`/`delta_decode` and `rle_encode_i64`/`rle_decode_i64`.
+
+## encoding.json_schema
+
+JSON Schema Draft-2020-12 subset validator (`import encoding.json_schema;`, namespace `json_schema`):
+
+- `validate(schema_json, instance_json, err_out)` supporting `type`, `enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems`, `items`, `required`, and `properties`, backed by verified `len_in_bounds`.
+
+## fsm
+
+Deterministic table-driven finite state machine (`import fsm;`, namespace `fsm`):
+
+- `Machine` with `init`, duplicate-checked `add_transition`, `can_step`, `step`, `reset`, `history_slice`, and BFS `is_reachable`, backed by verified `fsm_valid_state`.
