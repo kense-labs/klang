@@ -61,6 +61,16 @@ import math.geom2d;
 import math.poly;
 import security.oauth2;
 import diag.pprof;
+import sql;
+import cache;
+import slot_pool;
+import collections.bloom;
+import http.cache;
+import net.socks5;
+import net.stomp;
+import net.cidr;
+import http.etag;
+import http.problem;
 
 fn main() {
     // 1. std
@@ -142,10 +152,12 @@ fn main() {
     let _ = fsm::fsm_valid_state(1, 4);
     // 21. sync.lease (M5)
     let _ = lease::sat_add_ms(10, 20);
-    // 22. rate (M5)
+    // 22. rate (M5 + V21 void early return)
     let _ = rate::backoff_delay_ms(3, 10, 100);
     var cb_r = rate::cb_init(3, 2, 1000);
     let _ = rate::cb_state(cb_r);
+    rate::cb_on_success(cb_r);
+    rate::cb_on_failure(cb_r, 5000);
     // 23. encoding.leb128 (M5)
     let _ = leb128::zigzag_encode(-3);
     let _ = leb128::zigzag_decode(5);
@@ -214,10 +226,51 @@ fn main() {
     let _ = oauth2::pkce_valid_verifier_len(43);
     let _ = oauth2::pkce_is_unreserved('A');
     let _ = oauth2::oauth_token_expired(1060, 1000, 60);
-    // 40. diag.pprof (Wave 16)
+    // 40. diag.pprof (Wave 16 + V23 scaled-ratio)
     let _ = pprof::pprof_valid_weight(1);
     let _ = pprof::pprof_add_total(10, 5);
     let _ = pprof::pprof_percent_x100(25, 100);
+    // 41. sql (M5)
+    let _ = sql::sql_valid_param_idx(0, 4);
+    let _ = sql::sql_is_ident_head('a');
+    let _ = sql::sql_can_push_savepoint(sql::TX_ACTIVE, 0);
+    // 42. cache (M5)
+    let _ = cache::cache_clamp_limit(10);
+    let _ = cache::cache_fits_budget(4, 8, 64);
+    let _ = cache::cache_need_evict(1, 4, 12, 8, 64);
+    // 43. slot_pool (M5)
+    let _ = slot_valid_index(0, 4);
+    let _ = slot_has_free(1);
+    // 44. collections.bloom (M5)
+    let _ = bloom::bloom_valid_params(64, 3);
+    let _ = bloom::bloom_word_count(65);
+    let _ = bloom::bloom_word_idx(129);
+    let _ = bloom::bloom_bit_offset(129);
+    // 45. http.cache (M5)
+    let _ = http_cache::to_lower('A');
+    let _ = http_cache::freshness_sec(false, false, false, false, 0, true, 60, true);
+    // 46. net.socks5 (Wave 17)
+    let _ = socks5::socks5_valid_cmd(socks5::CMD_CONNECT);
+    let _ = socks5::socks5_addr_wire_len(socks5::ATYP_IPV4, 0);
+    let _ = socks5::socks5_request_wire_len(socks5::ATYP_DOMAIN, 10);
+    // 47. net.stomp (Wave 17)
+    let _ = stomp::stomp_valid_cmd_id(stomp::STOMP_SEND);
+    let _ = stomp::stomp_frame_body_len(20, 10);
+    let _ = stomp::stomp_escape_worst_len(12);
+    // 48. net.cidr (Wave 17)
+    let _ = cidr::cidr_valid_v4_prefix(24);
+    let _ = cidr::cidr_valid_v6_prefix(64);
+    let _ = cidr::cidr_v4_host_bits(24);
+    let _ = cidr::cidr_is_subnet_prefix(24, 16);
+    // 49. http.etag (Wave 17)
+    let _ = etag::etag_strong_eq_flags(false, false, true);
+    let _ = etag::etag_weak_eq_flags(true);
+    let _ = etag::etag_wire_len(8, false);
+    let _ = etag::etag_is_valid_byte('!');
+    // 50. http.problem (Wave 17)
+    let _ = problem::problem_valid_status(404);
+    let _ = problem::problem_is_error_status(500);
+    let _ = problem::problem_clamp_status(422);
 }
 """
 
@@ -262,6 +315,7 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("rate::backoff_delay_ms", ["rate::backoff_delay_ms"]),
     ("rate::cb_init", ["rate::cb_init"]),
     ("rate::cb_state", ["rate::cb_state"]),
+    ("rate::cb_on_", ["rate::cb_on_success", "rate::cb_on_failure"]),
     ("leb128::zigzag_", ["leb128::zigzag_encode", "leb128::zigzag_decode"]),
     ("hash::crc32_init", ["hash::crc32_init"]),
     ("hash::crc32c_init", ["hash::crc32c_init"]),
@@ -289,6 +343,20 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("oauth2::pkce_is_unreserved", ["oauth2::pkce_is_unreserved"]),
     ("oauth2::oauth_token_expired", ["oauth2::oauth_token_expired"]),
     ("pprof::pprof_", ["pprof::pprof_valid_weight", "pprof::pprof_add_total", "pprof::pprof_percent_x100"]),
+    ("sql::sql_", ["sql::sql_valid_param_idx", "sql::sql_is_ident_head", "sql::sql_can_push_savepoint"]),
+    ("cache::cache_clamp_limit", ["cache::cache_clamp_limit"]),
+    ("cache::cache_fits_budget", ["cache::cache_fits_budget"]),
+    ("cache::cache_need_evict", ["cache::cache_need_evict"]),
+    ("slot_valid_index", ["slot_valid_index"]),
+    ("slot_has_free", ["slot_has_free"]),
+    ("bloom::bloom_", ["bloom::bloom_valid_params", "bloom::bloom_word_count", "bloom::bloom_word_idx", "bloom::bloom_bit_offset"]),
+    ("http_cache::to_lower", ["http_cache::to_lower"]),
+    ("http_cache::freshness_sec", ["http_cache::freshness_sec"]),
+    ("socks5::socks5_", ["socks5::socks5_valid_cmd", "socks5::socks5_addr_wire_len", "socks5::socks5_request_wire_len"]),
+    ("stomp::stomp_", ["stomp::stomp_valid_cmd_id", "stomp::stomp_frame_body_len", "stomp::stomp_escape_worst_len"]),
+    ("cidr::cidr_", ["cidr::cidr_valid_v4_prefix", "cidr::cidr_valid_v6_prefix", "cidr::cidr_v4_host_bits", "cidr::cidr_is_subnet_prefix"]),
+    ("etag::etag_", ["etag::etag_strong_eq_flags", "etag::etag_weak_eq_flags", "etag::etag_wire_len", "etag::etag_is_valid_byte"]),
+    ("problem::problem_", ["problem::problem_valid_status", "problem::problem_is_error_status", "problem::problem_clamp_status"]),
 ]
 
 

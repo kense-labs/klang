@@ -30,9 +30,15 @@ root struct TtlCache {
     entries:     CacheEntry[>..] = [],
 }
 
+fn cache_clamp_limit(n: i64) -> i64
+    ensures at_least_one: result >= 1 && (n < 1 || result == n)
+{
+    return if n < 1 { 1 } else { n };
+}
+
 fn cache_init(c: TtlCache&, max_entries: i64 = 256, max_bytes: i64 = 1048576) {
-    c.max_entries = if max_entries < 1 { 1 } else { max_entries };
-    c.max_bytes = if max_bytes < 1 { 1 } else { max_bytes };
+    c.max_entries = cache_clamp_limit(max_entries);
+    c.max_bytes = cache_clamp_limit(max_bytes);
     cache_clear(c);
 }
 
@@ -45,6 +51,20 @@ fn cache_clear(c: TtlCache&) {
     c.evictions = 0;
     c.pool.clear();
     c.entries.clear();
+}
+
+fn cache_fits_budget(key_len: i64, val_len: i64, max_bytes: i64) -> bool
+    requires 0 <= key_len && key_len <= 1000000000 && 0 <= val_len && val_len <= 1000000000 && 1 <= max_bytes && max_bytes <= 1000000000
+    ensures fits: result == (key_len > 0 && key_len + val_len <= max_bytes)
+{
+    return key_len > 0 && key_len + val_len <= max_bytes;
+}
+
+fn cache_need_evict(active: i64, max_entries: i64, bytes_used: i64, need: i64, max_bytes: i64) -> bool
+    requires 0 <= bytes_used && bytes_used <= 1000000000 && 0 <= need && need <= 1000000000
+    ensures exact: result == (active >= max_entries || bytes_used + need > max_bytes)
+{
+    return active >= max_entries || bytes_used + need > max_bytes;
 }
 
 fn cache_len(c: TtlCache&) -> i64 { return c.active; }
@@ -127,11 +147,11 @@ fn evict_one_lru(c: TtlCache&) {
 // Enforces `max_entries` and `max_bytes` strictly by evicting expired then LRU entries.
 fn cache_put(c: TtlCache&, key: const u8[:], val: const u8[:], ttl_ms: i64 = 0) -> bool {
     let need = key.len + val.len;
-    if key.len == 0 || need > c.max_bytes { return false; }
+    if !cache_fits_budget(key.len, val.len, c.max_bytes) { return false; }
     let _ = cache_evict_expired(c);
     let existing = find_key(c, key);
     if existing >= 0 { drop_entry(c, existing); }
-    while c.active >= c.max_entries || c.bytes_used + need > c.max_bytes {
+    while cache_need_evict(c.active, c.max_entries, c.bytes_used, need, c.max_bytes) {
         evict_one_lru(c);
     }
     if c.pool.len > c.max_bytes * 2 || c.entries.len > c.max_entries * 2 {

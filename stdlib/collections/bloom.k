@@ -16,10 +16,37 @@ root struct Filter {
     count:      i64      = 0,
 }
 
+fn bloom_valid_params(num_bits: i64, num_hashes: i64) -> bool
+    ensures exact: result == (num_bits > 0 && num_hashes >= 1 && num_hashes <= 32)
+{
+    return num_bits > 0 && num_hashes >= 1 && num_hashes <= 32;
+}
+
+fn bloom_word_count(num_bits: i64) -> i64
+    requires 1 <= num_bits && num_bits <= 1000000000
+    ensures sufficient: result >= 1 && result * 64 >= num_bits && (result - 1) * 64 < num_bits
+{
+    return (num_bits + 63) / 64;
+}
+
+fn bloom_word_idx(idx: i64) -> i64
+    requires 0 <= idx && idx <= 1000000000
+    ensures exact: 0 <= result && result == idx / 64
+{
+    return idx >> 6;
+}
+
+fn bloom_bit_offset(idx: i64) -> i64
+    requires 0 <= idx && idx <= 1000000000
+    ensures bounded: 0 <= result && result < 64
+{
+    return idx & 63;
+}
+
 // Initialize a Bloom filter with `num_bits > 0` bits and `1 <= num_hashes <= 32` hash probes.
 fn init(f: Filter&, num_bits: i64, num_hashes: i64) -> bool {
-    if num_bits <= 0 || num_hashes < 1 || num_hashes > 32 { return false; }
-    let words = (num_bits + 63) / 64;
+    if !bloom_valid_params(num_bits, num_hashes) { return false; }
+    let words = bloom_word_count(num_bits);
     f.bits.resize(0);
     f.bits.resize(words, 0);
     f.num_bits = num_bits;
@@ -36,8 +63,8 @@ fn add(f: Filter&, key: const u8[:]) {
     let m: u64 = f.num_bits as! u64;
     for i in f.num_hashes {
         let idx: i64 = ((h1 + (i as! u64) * h2) % m) as! i64;
-        let word = idx >> 6;
-        let bit: u64 = 1 << ((idx & 63) as! u64);
+        let word = bloom_word_idx(idx);
+        let bit: u64 = 1 << (bloom_bit_offset(idx) as! u64);
         f.bits[word] |= bit;
     }
     f.count += 1;
@@ -51,8 +78,8 @@ fn might_contain(f: const Filter&, key: const u8[:]) -> bool {
     let m: u64 = f.num_bits as! u64;
     for i in f.num_hashes {
         let idx: i64 = ((h1 + (i as! u64) * h2) % m) as! i64;
-        let word = idx >> 6;
-        let bit: u64 = 1 << ((idx & 63) as! u64);
+        let word = bloom_word_idx(idx);
+        let bit: u64 = 1 << (bloom_bit_offset(idx) as! u64);
         if (f.bits[word] & bit) == 0 { return false; }
     }
     return true;

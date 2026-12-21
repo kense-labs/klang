@@ -5,7 +5,10 @@ namespace http_cache;
 
 import std;
 
-fn to_lower(c: u8) -> u8 {
+fn to_lower(c: u8) -> u8
+    ensures ascii_lower: !(c >= 65 && c <= 90) || result == c + 32
+    ensures non_upper_id: (c >= 65 && c <= 90) || result == c
+{
     return if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c };
 }
 
@@ -278,13 +281,22 @@ fn format_header(cc: const CacheControl&, out: u8[>..]&) {
     if cc.immutable { push_dir(out, first, "immutable"); }
 }
 
+fn freshness_sec(no_store: bool, no_cache: bool, is_private: bool, has_s_maxage: bool, s_maxage: i64, has_max_age: bool, max_age: i64, shared_cache: bool) -> i64
+    requires max_age >= 0 && s_maxage >= 0
+    ensures nonneg: result >= 0
+    ensures no_store_zero: !(no_store || no_cache) || result == 0
+    ensures private_shared_zero: !(shared_cache && is_private) || result == 0
+{
+    if no_store || no_cache { return 0; }
+    if shared_cache {
+        if is_private { return 0; }
+        if has_s_maxage { return s_maxage; }
+    }
+    if has_max_age { return max_age; }
+    return 0;
+}
+
 // RFC 9111 §4.2.1 freshness lifetime in seconds. Returns 0 when response must not be cached.
 fn freshness_lifetime(cc: const CacheControl&, shared_cache: bool) -> i64 {
-    if cc.no_store || cc.no_cache { return 0; }
-    if shared_cache {
-        if cc.is_private { return 0; }
-        if cc.has_s_maxage { return cc.s_maxage; }
-    }
-    if cc.has_max_age { return cc.max_age; }
-    return 0;
+    return freshness_sec(cc.no_store, cc.no_cache, cc.is_private, cc.has_s_maxage, cc.s_maxage, cc.has_max_age, cc.max_age, shared_cache);
 }

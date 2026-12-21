@@ -102,8 +102,14 @@ fn count(p: Params&) -> i64 {
     return p.kinds.len;
 }
 
+fn sql_valid_param_idx(idx: i64, len: i64) -> bool
+    ensures valid: result == (0 <= idx && idx < len)
+{
+    return idx >= 0 && idx < len;
+}
+
 fn kind_at(p: Params&, idx: i64) -> i32 {
-    if idx < 0 || idx >= p.kinds.len { return -1; }
+    if !sql_valid_param_idx(idx, p.kinds.len) { return -1; }
     return p.kinds[idx];
 }
 
@@ -373,11 +379,23 @@ root struct TxState {
     sp_lens: i64[>..] = [],
 }
 
+fn sql_is_ident_head(c: u8) -> bool
+    ensures exact: result == ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_')
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+fn sql_can_push_savepoint(tx_state: i32, sp_depth: i64) -> bool
+    ensures exact: result == (tx_state == TX_ACTIVE && sp_depth < MAX_SAVEPOINT_DEPTH)
+{
+    return tx_state == TX_ACTIVE && sp_depth < MAX_SAVEPOINT_DEPTH;
+}
+
 fn is_valid_sp_name(name: const u8[:]) -> bool {
     if name.len == 0 || name.len > 64 { return false; }
     for i in name.len {
         let c = name[i];
-        let alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        let alpha = sql_is_ident_head(c);
         let digit = c >= '0' && c <= '9';
         if i == 0 && !alpha { return false; }
         if !alpha && !digit { return false; }
@@ -395,7 +413,7 @@ fn begin(tx: TxState&) -> bool {
 }
 
 fn savepoint(tx: TxState&, name: const u8[:]) -> bool {
-    if tx.state != TX_ACTIVE || tx.sp_offs.len >= MAX_SAVEPOINT_DEPTH || !is_valid_sp_name(name) {
+    if !sql_can_push_savepoint(tx.state, tx.sp_offs.len) || !is_valid_sp_name(name) {
         return false;
     }
     let off = tx.sp_buf.len;

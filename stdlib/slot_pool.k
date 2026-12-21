@@ -8,8 +8,20 @@ root struct slot_pool<T> {
     free_slots: i64[>..<] = [],
 }
 
+fn slot_valid_index(i: i64, len: i64) -> bool
+    ensures valid: result == (0 <= i && i < len)
+{
+    return i >= 0 && i < len;
+}
+
+fn slot_has_free(free_len: i64) -> bool
+    ensures exact: result == (free_len != 0)
+{
+    return free_len != 0;
+}
+
 fn alloc_index<T>(pool: slot_pool<T>&, value: T) -> i64 {
-    if pool.free_slots.len != 0 {
+    if slot_has_free(pool.free_slots.len) {
         let i = pool.free_slots.pop();
         pool.items[i] .= value;
         return i;
@@ -50,7 +62,7 @@ fn alloc_index_with<T, F>(pool: slot_pool<T>&) -> i64 {
 }
 
 fn free<T>(pool: slot_pool<T>&, i: i64) {
-    if i < 0 || i >= pool.items.len { abort("slot_pool.free: index is not a slot of this pool"); }
+    if !slot_valid_index(i, pool.items.len) { abort("slot_pool.free: index is not a slot of this pool"); }
     pool.free_slots.push(i);
 }
 

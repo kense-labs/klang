@@ -141,7 +141,12 @@ fn cb_allow(cb: CircuitBreaker&, now_ns: i64) -> bool {
     return false;
 }
 
-fn cb_on_success(cb: CircuitBreaker&) {
+fn cb_on_success(cb: CircuitBreaker&)
+    requires cb.state >= CB_CLOSED && cb.state <= CB_HALF_OPEN
+    requires cb.success_threshold >= 1 && cb.half_open_ok >= 0 && cb.half_open_ok < 1000000000
+    ensures reset_fails: cb.consecutive_fails == 0
+    ensures valid_state: cb.state == CB_CLOSED || cb.state == CB_OPEN || cb.state == CB_HALF_OPEN
+{
     cb.consecutive_fails = 0;
     if cb.state == CB_HALF_OPEN {
         cb.half_open_ok += 1;
@@ -152,7 +157,12 @@ fn cb_on_success(cb: CircuitBreaker&) {
     }
 }
 
-fn cb_on_failure(cb: CircuitBreaker&, now_ns: i64) {
+fn cb_on_failure(cb: CircuitBreaker&, now_ns: i64)
+    requires cb.state >= CB_CLOSED && cb.state <= CB_HALF_OPEN
+    requires cb.failure_threshold >= 1 && cb.consecutive_fails >= 0 && cb.consecutive_fails < 1000000000
+    ensures half_open_trips: old(cb.state) != CB_HALF_OPEN || (cb.state == CB_OPEN && cb.half_open_ok == 0 && cb.opened_at_ns == now_ns)
+    ensures valid_state: cb.state == CB_CLOSED || cb.state == CB_OPEN || cb.state == CB_HALF_OPEN
+{
     if cb.state == CB_HALF_OPEN {
         cb.state = CB_OPEN;
         cb.opened_at_ns = now_ns;

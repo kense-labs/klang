@@ -1347,6 +1347,24 @@ recursive fn vn_lookup_const_global_rec(vid: u32, name: AstSpan, depth: i32) -> 
             let iv = if (v.flags & VF_CONSTUNS) != 0 { i128_from_u64(v.const_val as u64) } else { i128_from_i64(v.const_val) };
             return true, is_b, iv;
         }
+        // Typed module-level `const X: T = ...;`: match strictly by VarId or (fileidx, name) so
+        // identically named constants across namespaces (e.g. socks5::CMD_CONNECT vs stomp::CMD_CONNECT) never collide!
+        var ti_v: i64 = 0;
+        while ti_v < g_ast_topdecls.len {
+            let dnid = g_ast_topdecls[ti_v];
+            let dn = g_ast_nodes[dnid as i64];
+            if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 && (dn.flags & NF_FLAG1) == 0 {
+                let vd = g_ast_vardecls[dn.b as i64];
+                if vd.names_len > 0 && vd.inits_len > 0 {
+                    let dvid = if dnid < g_tc_nsym.len { g_tc_nsym[dnid as i64] } else { NO_ID };
+                    if dvid == vid || (dn.fileidx == v.fileidx && (dn.line == v.line || ast_span_eq(g_ast_spans[vd.names_off as i64], name))) {
+                        return vn_eval_const_ast(g_ast_node_ids[vd.inits_off as i64], depth + 1);
+                    }
+                }
+            }
+            ti_v += 1;
+        }
+        return false, false, i128_zero();
     }
     if name.len > 0 {
         var gi: i64 = 0;
@@ -1360,8 +1378,7 @@ recursive fn vn_lookup_const_global_rec(vid: u32, name: AstSpan, depth: i32) -> 
             gi += 1;
         }
     }
-    // Fallback for typed module-level `const X: i64 = ...;` and `const FLAG: bool = true;`
-    // (typechecker sets `VF_CONSTLIT` only on untyped integer globals).
+    // Fallback for unresolved AST name references.
     var ti: i64 = 0;
     while ti < g_ast_topdecls.len {
         let dnid = g_ast_topdecls[ti];
@@ -1369,10 +1386,7 @@ recursive fn vn_lookup_const_global_rec(vid: u32, name: AstSpan, depth: i32) -> 
         if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 && (dn.flags & NF_FLAG1) == 0 {
             let vd = g_ast_vardecls[dn.b as i64];
             if vd.names_len > 0 && vd.inits_len > 0 {
-                let dvid = if dnid < g_tc_nsym.len { g_tc_nsym[dnid as i64] } else { NO_ID };
-                let matched = (vid != NO_ID && dvid == vid) ||
-                              (name.len > 0 && ast_span_eq(g_ast_spans[vd.names_off as i64], name));
-                if matched {
+                if name.len > 0 && ast_span_eq(g_ast_spans[vd.names_off as i64], name) {
                     return vn_eval_const_ast(g_ast_node_ids[vd.inits_off as i64], depth + 1);
                 }
             }

@@ -29,7 +29,7 @@ fn pprof_add_total(cur: i64, w: i64) -> i64
 
 fn pprof_percent_x100(part: i64, total: i64) -> i64
     requires 0 <= part && part <= total && 1 <= total && total <= 1000000000
-    ensures nonneg_bounded: 0 <= result && result <= part * 10000
+    ensures bounded_pct: 0 <= result && result <= 10000
 {
     return (part * 10000) / total;
 }
