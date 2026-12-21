@@ -64,7 +64,7 @@ fn transform(re: f64[:], im: f64[:], inverse: bool) -> bool {
         while base < n {
             var wr: f64 = 1.0;
             var wi: f64 = 0.0;
-            var k: i64 = 0;
+            var k:  i64 = 0;
             while k < half {
                 let u = base + k;
                 let v = fft_butterfly_partner(u, half);

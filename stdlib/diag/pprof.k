@@ -7,11 +7,11 @@ namespace pprof;
 import std;
 
 root struct Profile {
-    pool:         u8[>..]  = [],
-    stack_offs:   i64[>..] = [],
-    stack_lens:   i64[>..] = [],
-    weights:      i64[>..] = [],
-    total_w:      i64      = 0,
+    pool:       u8[>..]  = [],
+    stack_offs: i64[>..] = [],
+    stack_lens: i64[>..] = [],
+    weights:    i64[>..] = [],
+    total_w:    i64      = 0,
 }
 
 fn pprof_valid_weight(w: i64) -> bool

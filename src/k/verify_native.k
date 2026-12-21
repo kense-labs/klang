@@ -259,39 +259,39 @@ fn vn_storage_bounds(storage: i8) -> bool, I128, I128 {
 // Arena Expression IR (`VnNode`) & AST -> IR Translator
 // ============================================================================
 
-const VN_INT:    u8 = 0;
-const VN_BOOL:   u8 = 1;
-const VN_VAR:    u8 = 2;  // a = var_id
-const VN_ADD:    u8 = 3;
-const VN_SUB:    u8 = 4;
-const VN_MUL:    u8 = 5;
-const VN_DIV:    u8 = 6;
-const VN_MOD:    u8 = 7;
-const VN_NEG:    u8 = 8;
-const VN_EQ:     u8 = 9;
-const VN_NEQ:    u8 = 10;
-const VN_LT:     u8 = 11;
-const VN_LTEQ:   u8 = 12;
-const VN_GT:     u8 = 13;
-const VN_GTEQ:   u8 = 14;
-const VN_NOT:    u8 = 15;
-const VN_AND:    u8 = 16;
-const VN_OR:     u8 = 17;
-const VN_ITE:    u8 = 18; // a = cond, b = then, c = else
-const VN_SELECT: u8 = 19; // a = arr_nid, b = idx_nid, aux = elem_storage
-const VN_FORALL: u8 = 20; // a = lo, b = hi, c = body, aux = qvar_id
-const VN_EXISTS: u8 = 21; // a = lo, b = hi, c = body, aux = qvar_id
-const VN_QVAR:   u8 = 22; // a = qvar_id
-const VN_ARR:    u8 = 23; // a = slice_pi, b = arr_ver (0 = entry/old array)
-const VN_STORE:  u8 = 24; // a = base_arr_nid, b = idx_nid, c = val_nid, aux = elem_storage
-const VN_SHL:    u8 = 25;
-const VN_SHR:    u8 = 26;
-const VN_BITAND: u8 = 27;
-const VN_BITOR:  u8 = 28;
-const VN_XOR:      u8  = 29;
-const VN_STRUCT:   u8  = 30; // a = index in ctx.svals
-const VN_REAL_MUL: u8  = 31; // scaled real multiply: (a * b) / VN_FLT_SCALE
-const VN_REAL_DIV: u8  = 32; // scaled real divide:   (a * VN_FLT_SCALE) / b
+const VN_INT:       u8  = 0;
+const VN_BOOL:      u8  = 1;
+const VN_VAR:       u8  = 2; // a = var_id
+const VN_ADD:       u8  = 3;
+const VN_SUB:       u8  = 4;
+const VN_MUL:       u8  = 5;
+const VN_DIV:       u8  = 6;
+const VN_MOD:       u8  = 7;
+const VN_NEG:       u8  = 8;
+const VN_EQ:        u8  = 9;
+const VN_NEQ:       u8  = 10;
+const VN_LT:        u8  = 11;
+const VN_LTEQ:      u8  = 12;
+const VN_GT:        u8  = 13;
+const VN_GTEQ:      u8  = 14;
+const VN_NOT:       u8  = 15;
+const VN_AND:       u8  = 16;
+const VN_OR:        u8  = 17;
+const VN_ITE:       u8  = 18; // a = cond, b = then, c = else
+const VN_SELECT:    u8  = 19; // a = arr_nid, b = idx_nid, aux = elem_storage
+const VN_FORALL:    u8  = 20; // a = lo, b = hi, c = body, aux = qvar_id
+const VN_EXISTS:    u8  = 21; // a = lo, b = hi, c = body, aux = qvar_id
+const VN_QVAR:      u8  = 22; // a = qvar_id
+const VN_ARR:       u8  = 23; // a = slice_pi, b = arr_ver (0 = entry/old array)
+const VN_STORE:     u8  = 24; // a = base_arr_nid, b = idx_nid, c = val_nid, aux = elem_storage
+const VN_SHL:       u8  = 25;
+const VN_SHR:       u8  = 26;
+const VN_BITAND:    u8  = 27;
+const VN_BITOR:     u8  = 28;
+const VN_XOR:       u8  = 29;
+const VN_STRUCT:    u8  = 30; // a = index in ctx.svals
+const VN_REAL_MUL:  u8  = 31; // scaled real multiply: (a * b) / VN_FLT_SCALE
+const VN_REAL_DIV:  u8  = 32; // scaled real divide:   (a * VN_FLT_SCALE) / b
 const VN_FLT_SCALE: i64 = 1000000;
 
 fn vn_flt_max_box() -> I128 { return i128_from_i64(1000000000000000); }
@@ -318,7 +318,7 @@ fn vn_parse_flt_scaled(txt: const u8[:]) -> bool, I128 {
     var has_digits = false;
     var after_dot = false;
     var frac_digits: i64 = 0;
-    var exp_pos: i64 = -1;
+    var exp_pos:     i64 = -1;
     let ten = i128_from_i64(10);
     while i < end {
         let c = txt[i];
@@ -505,8 +505,8 @@ fn vn_struct_flt_fields_bounded(fn_id: u32, pname: const u8[:], st_id: u32) -> b
     var f_is_flt: bool[8] = [false; 8];
     var f_lo:     bool[8] = [false; 8];
     var f_hi:     bool[8] = [false; 8];
-    var pos: i64 = 0;
-    var fi:  u32 = 0;
+    var pos:      i64     = 0;
+    var fi:       u32     = 0;
     while fi < st.fields_len && pos < 8 {
         let fl = g_ast_fields[(st.fields_off + fi) as i64];
         if !fl.is_pad {
@@ -7184,7 +7184,7 @@ fn vn_fm_tighten_poly_bounds(ctx: const VnCtx&, nvars: i64, p: VnPolyRef, lo: I1
     var pc: I128[64] = [i128_zero(); 64];
     var p_c0 = i128_zero();
     var nz_p: i32 = 0;
-    var i: i64 = 0;
+    var i:    i64 = 0;
     while i < p.len {
         let t = ctx.pterms[p.off + i];
         if vn_exp_is_zero(t) {

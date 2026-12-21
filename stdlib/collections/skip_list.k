@@ -9,12 +9,12 @@ import std;
 const SKIP_MAX_LEVEL: i64 = 12;
 
 root struct SkipList {
-    keys:    i64[>..] = [],
-    vals:    i64[>..] = [],
-    nexts:   i64[>..] = [], // flat [node * SKIP_MAX_LEVEL + lvl], -1 = nil
-    level:   i64      = 1,
-    size:    i64      = 0,
-    rng_st:  u64      = 0x9e3779b97f4a7c15,
+    keys:   i64[>..] = [],
+    vals:   i64[>..] = [],
+    nexts:  i64[>..] = [], // flat [node * SKIP_MAX_LEVEL + lvl], -1 = nil
+    level:  i64      = 1,
+    size:   i64      = 0,
+    rng_st: u64      = 0x9e3779b97f4a7c15,
 }
 
 fn sl_valid_level(lvl: i64) -> bool
@@ -77,7 +77,7 @@ fn len(sl: const SkipList&) -> i64 {
 // Insert or update `(key, val)`. Returns true if a new key was inserted.
 fn insert(sl: SkipList&, key: i64, val: i64) -> bool {
     var update: i64[12] = [0; 12];
-    var cur: i64 = 0;
+    var cur:    i64     = 0;
     var lvl = sl.level - 1;
     while lvl >= 0 {
         while true {
@@ -132,7 +132,7 @@ fn get(sl: const SkipList&, key: i64) -> i64, bool {
 // Remove `key`. Returns true if removed.
 fn remove(sl: SkipList&, key: i64) -> bool {
     var update: i64[12] = [0; 12];
-    var cur: i64 = 0;
+    var cur:    i64     = 0;
     var lvl = sl.level - 1;
     while lvl >= 0 {
         while true {

@@ -6,15 +6,15 @@ namespace pgwire;
 
 import std;
 
-const PG_PROTO_V3:   u32 = 196608; // (3 << 16) | 0
-const PG_MSG_AUTH:   u8  = 'R';
-const PG_MSG_QUERY:  u8  = 'Q';
-const PG_MSG_SYNC:   u8  = 'S';
-const PG_MSG_TERM:   u8  = 'X';
-const PG_MSG_ROW:    u8  = 'D';
-const PG_MSG_CMD:    u8  = 'C';
-const PG_MSG_READY:  u8  = 'Z';
-const PG_MSG_ERROR:  u8  = 'E';
+const PG_PROTO_V3:  u32 = 196608; // (3 << 16) | 0
+const PG_MSG_AUTH:  u8  = 'R';
+const PG_MSG_QUERY: u8  = 'Q';
+const PG_MSG_SYNC:  u8  = 'S';
+const PG_MSG_TERM:  u8  = 'X';
+const PG_MSG_ROW:   u8  = 'D';
+const PG_MSG_CMD:   u8  = 'C';
+const PG_MSG_READY: u8  = 'Z';
+const PG_MSG_ERROR: u8  = 'E';
 
 struct PgMsg {
     tag:      u8   = 0,

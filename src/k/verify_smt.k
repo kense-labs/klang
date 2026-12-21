@@ -6219,7 +6219,7 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
                         smt.append(" (k_result_f_");
                         sh_append_i64(smt, fpos);
                         let rfk = g_ast_types[fl.type_id as i64].kind;
-                smt.append(if rfk == TY_BOOL { " Bool)" } else if rfk == TY_FLT { " Real)" } else { " Int)" });
+                        smt.append(if rfk == TY_BOOL { " Bool)" } else if rfk == TY_FLT { " Real)" } else { " Int)" });
                         fpos += 1;
                     }
                     fi += 1;
@@ -7981,7 +7981,7 @@ fn vsmt_verify_cert_offline(out: u8[>..]&, cert_path: const u8[:], freeze_bundle
     var spec_hash: u8[>..] = [];
     sh_sha256_hex(freeze_bundle, spec_hash);
 
-    var cbuf: u8[>..] = [];
+    var cbuf:   u8[>..] = [];
     var reason: u8[>..] = [];
     var ok_cert = false;
     var cert_sig_got: u8[>..] = [];
@@ -8172,11 +8172,11 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         return vsmt_verify_cert_offline(out, g_sh_verify_check_cert[..], cert_fb[..], opts.json_mode);
     }
 
-    var cnt_smt2_emitted: i64 = 0;
-    var body_out:  u8[>..] = [];
-    var sarif_res: u8[>..] = [];
-    var sarif_cnt: i64     = 0;
-    var idx:       i64     = 0;
+    var cnt_smt2_emitted: i64     = 0;
+    var body_out:         u8[>..] = [];
+    var sarif_res:        u8[>..] = [];
+    var sarif_cnt:        i64     = 0;
+    var idx:              i64     = 0;
     while idx < sel_fns.len {
         let fid = sel_fns[idx];
         let f = g_ast_fns[fid as i64];
