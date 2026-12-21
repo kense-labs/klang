@@ -78,7 +78,7 @@
 | **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal}` / `stats` / `semver` / `text.{glob,scanner,...}`](#ext-ds-math-text) |
 | **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
 
-> **已形式化验证核心标准库（20 模块 / 63 条 `SMT-Verified` 契约）**：`binary`、`math`、`hash`、`rate`、`encoding.leb128`、`collections.ringbuf`、`collections.fenwick`、`collections.interval`、`sync.lease`、`http.headers`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema` 与 `fsm` 均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
+> **已形式化验证核心标准库（20 模块 / 63 条 `SMT-Verified` 契约）**：`std`、`binary`、`collections.ringbuf`、`collections.fenwick`、`collections.union_find`、`collections.interval`、`heap`、`math.rational`、`time`、`resilience`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema` 与 `fsm` 均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
 
 > 端到端组合示例见[生产实战手册（Cookbook）](cookbook.md)，缓冲区、UFCS 链式构建与错误处理惯用法见[惯用 K 最佳实践（Effective K）](effective_k.md)。
 

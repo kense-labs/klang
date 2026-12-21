@@ -191,7 +191,7 @@ Never sprinkle unsafe unchecked indexing—K does not need an `unsafe` escape ha
 - **`abortfree fn`** / `default abortfree;`: implies `checkfree` and additionally eliminates panics, `abort()`, unproved `pop()`, and unproved division/modulo by zero (use `may_abort fn` for explicit boundary opt-outs).
 - **`total fn`** / **`nowrap fn`** / `default nowrap;`: statically prove well-founded termination (`decreases`) and integer overflow freedom across all inputs in `requires`.
 - **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**: discharge functional correctness, nested struct & sub-slice invariants, flow-sensitive `T&?` null-safety, multi-return `result_0..result_7` contracts, Zero-TCB Houdini loop synthesis, and race-free parallel loops directly via K's zero-dependency built-in prover (`k verify`), with CI gates via `--check-freeze`, `--sarif`, `--proof-cert`, and `--dir`.
-- **Prefer verified stdlib helpers on safety-critical boundaries**: use `math.checked` (`add_i64`/`sat_add_i64`), `compress.columnar`, `collections.ringbuf`, `sync.lease`, and the other 20 formally verified core stdlib modules (`test/stdlib_verify.lock`) instead of ad-hoc hand-rolled arithmetic.
+- **Prefer verified stdlib helpers on safety-critical boundaries**: use `math.checked` (`add_i64`/`sat_add_i64`), `compress.columnar`, `collections.ringbuf`, `resilience`, and the other 20 formally verified core stdlib modules (`test/stdlib_verify.lock`) instead of ad-hoc hand-rolled arithmetic.
 
 ```klang
 import std;
