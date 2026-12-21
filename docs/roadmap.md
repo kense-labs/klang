@@ -394,13 +394,14 @@ The milestones below are planned. The [language reference](reference.md) and
 
 As of `v0.9.0` (and ongoing `v0.9.1-dev` hardening on `main`), K is in **Pre-GA / RC**
 readiness for controlled internal production workloads: 3-stage bit-identical
-pure-K self-hosting, **206** zero-dependency pure-K stdlib modules (**83**
-formally verified core modules / **373** locked obligations), V14–V24
+pure-K self-hosting, **209** zero-dependency pure-K stdlib modules (**86**
+formally verified core modules / **395** locked obligations), V14–V24
 zero-dependency native formal verification (`k verify`), live TCP PostgreSQL
 (`net.pg` + RFC 7677 SCRAM-SHA-256), MySQL 8 (`net.mysql`) & Redis (`net.redis`)
-wire/client stacks, OpenSSL TLS 1.3 + X.509 + OCSP CI interop
+clients + bounded pool manager (`net.pool_mgr`), OpenSSL TLS 1.3 + X.509 + OCSP CI interop
 (`test/tls_openssl_interop.py`), SLSA Ed25519 attestation (`security.attest`),
-CycloneDX SBOM (`diag.sbom`), OTLP tracing (`diag.span`), crash-safe WAL KV
+CycloneDX SBOM (`diag.sbom`), OTLP tracing (`diag.span`), anti-replay webhooks
+(`http.webhook`), liveness watchdog (`diag.watchdog`), crash-safe WAL KV
 (`storage.kv_store`), pure-K mutation fuzzing (`diag.fuzz`), ASan+UBSan and WASI CI,
 100.00% merged 4-OS coverage gates (`57,799 / 57,799`), 45 Z3 + 7 TLA+
 meta-proofs, LSP/DAP/KStudio support, and bilingual documentation with an

@@ -276,16 +276,16 @@ K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性�
 
 - **45 条 Z3 SMT2 声音性定理 + 36 个植入变异体**（`verification/bce_and_restrict.smt2`）
 - **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，7 条不变量、`queue=0`，捕获 4/4 变异体含 `CertBindsAllSpecs`、`VerifyCertDetectsTampering` 与 `CrossCheckDisagreementFailsClosed`）
-- **83 个核心标准库模块形式化验证门禁**（373 条核心契约覆盖 117 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码、`security.secret` 脱敏上限、`security.policy` Deny 覆盖 Allow、`security.attest` SLSA Ed25519、`sync.backoff` 符号取模抖动、`storage.kv_store` WAL 键值引擎、`http.health` 半格聚合、`http.idempotency` 幂等过期、`diag.pprof`/`diag.histogram`/`diag.slo` 比例缩放、`diag.fuzz` 符号取模、`diag.audit` 审计链、`diag.sbom` CycloneDX SBOM 与 `diag.span` OTLP 链路追踪证明）
+- **86 个核心标准库模块形式化验证门禁**（395 条核心契约覆盖 120 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码、`security.secret` 脱敏上限、`security.policy` Deny 覆盖 Allow、`security.attest` SLSA Ed25519、`sync.backoff` 符号取模抖动、`storage.kv_store` WAL 键值引擎、`net.pool_mgr` 连接池守恒、`http.webhook` 防重放签名、`diag.watchdog` 活性看门狗、`http.health` 半格聚合、`http.idempotency` 幂等过期、`diag.pprof`/`diag.histogram`/`diag.slo` 比例缩放、`diag.fuzz` 符号取模、`diag.audit` 审计链、`diag.sbom` CycloneDX SBOM 与 `diag.span` OTLP 链路追踪证明）
 - 完整声音性记录（`S-001`–`S-036`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
-| 领域 | 已形式化验证核心标准库模块（共 83 个） | 核心已证数学不变量 |
+| 领域 | 已形式化验证核心标准库模块（共 86 个） | 核心已证数学不变量 |
 | :--- | :--- | :--- |
 | **基础、数学与控制** | `std`、`binary`、`time`、`math.{checked,rational,linalg,fft,geom2d,poly,interp,fixed,kalman}`、`fsm` | 无溢出中点与饱和算术、格里高利闰年、V17 有界浮点 `AABB2`、V23 `smoothstep` SOS 与卡尔曼增益/方差收缩 |
 | **数据结构与存储引擎** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag}`、`heap`、`slot_pool`、`cache`、`storage.{wal,lsm,btree_page,cuckoo,kv_store}`、`compress.{columnar,rle,huffman}` | 环形缓冲分段、树状数组与堆索引、B-Tree 页槽位边界、WAL 线长与 LSN 单调性、ZigZag 双射与霍夫曼 Kraft 检验 |
-| **网络、数据库与 HTTP** | `net.{resp,redis,pgwire,pg,mysql,mqtt,amqp,kafka,socks5,stomp,cidr}`、`http.{headers,cache,etag,problem,health,idempotency}`、`sql`、`encoding.{leb128,json_schema,netstring}`、`hash`、`text.{glob,scanner,aho_corasick}` | 精确线长组帧、SCRAM-SHA-256 迭代下界、健康探针最坏半格聚合、HTTP 200/503 映射、幂等 TTL 过期与 CIDR 掩码 |
+| **网络、数据库与 HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`、`http.{headers,cache,etag,problem,health,idempotency,webhook}`、`sql`、`encoding.{leb128,json_schema,netstring}`、`hash`、`text.{glob,scanner,aho_corasick}` | 精确线长组帧、SCRAM-SHA-256 与 MySQL 边界、连接池守恒、防重放窗口、健康探针半格聚合、HTTP 200/503 与 CIDR 掩码 |
 | **并发、共识与容错** | `sync.{lease,crdt,raft_log,gcra,backoff}`、`rate`、`resilience` | Raft 任期/提交单调、GCRA 突发窗口/TAT、V21 熔断器状态跃迁、`S-036` 符号取模 `[base_ms, max_ms]` 退避抖动 |
-| **安全、PKI、SRE 与供应链** | `crypto.ocsp`、`security.{oauth2,rbac,secret,policy,attest}`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span}` | OCSP 有效期窗口、V23 `~x` RBAC 掩码、`<= 25%` 密文脱敏、ABAC Deny 覆盖 Allow、SLSA Ed25519、审计链/SBOM/OTLP/SLO |
+| **安全、PKI、SRE 与供应链** | `crypto.ocsp`、`security.{oauth2,rbac,secret,policy,attest}`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}` | OCSP 有效期窗口、V23 `~x` RBAC 掩码、`<= 25%` 密文脱敏、ABAC Deny 覆盖 Allow、SLSA Ed25519、审计链/SBOM/OTLP/SLO/看门狗 |
 
 ## 下一步阅读
 

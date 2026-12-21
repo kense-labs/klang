@@ -209,7 +209,7 @@ python3 docs/site/build.py --out build/site --check
 <a id="path-to-enterprise-ga-v10"></a>
 ## 通往企业级 GA（v1.0）路线图
 
-截至 `v0.9.0`（及 `main` 分支持续推进的 `v0.9.1-dev` 加固），K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、V14–V24 零依赖原生数学形式化验证 100% 闭环、**206** 个零外部依赖纯 K 标准库模块（含 **83** 个经内置证明器锁定的已形式化验证核心模块、373 条契约）、纯 K 真实 TCP PostgreSQL（含 RFC 7677 SCRAM-SHA-256 与扩展查询）、MySQL 8 与 Redis 驱动、纳入 CI 的 OpenSSL TLS 1.3 + X.509 + OCSP 跨实现互操作验证（`test/tls_openssl_interop.py`）、SLSA Ed25519 签名证明、CycloneDX SBOM、OTLP 链路追踪、崩溃安全 WAL 键值引擎与纯 K 变异模糊测试器（`diag.fuzz`）、ASan+UBSan 与 WASI CI、四端合并 **100.00%** 覆盖率门禁、45 条 Z3 定理 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
+截至 `v0.9.0`（及 `main` 分支持续推进的 `v0.9.1-dev` 加固），K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、V14–V24 零依赖原生数学形式化验证 100% 闭环、**209** 个零外部依赖纯 K 标准库模块（含 **86** 个经内置证明器锁定的已形式化验证核心模块、395 条契约）、纯 K 真实 TCP PostgreSQL（含 RFC 7677 SCRAM-SHA-256 与扩展查询）、MySQL 8 与 Redis 客户端及连接池状态机、纳入 CI 的 OpenSSL TLS 1.3 + X.509 + OCSP 跨实现互操作验证（`test/tls_openssl_interop.py`）、SLSA Ed25519 签名证明、防重放 Webhook、活性看门狗、CycloneDX SBOM、OTLP 链路追踪、崩溃安全 WAL 键值引擎与纯 K 变异模糊测试器（`diag.fuzz`）、ASan+UBSan 与 WASI CI、四端合并 **100.00%** 覆盖率门禁、45 条 Z3 定理 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
 
 要正式对外达到通用 **v1.0 企业级 GA** 标准，需以可复现证据逐项收口以下 5 项硬门槛：
 

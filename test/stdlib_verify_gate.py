@@ -104,6 +104,9 @@ import diag.span;
 import security.attest;
 import sync.backoff;
 import storage.kv_store;
+import net.pool_mgr;
+import http.webhook;
+import diag.watchdog;
 
 fn main() {
     // 1. std
@@ -421,10 +424,12 @@ fn main() {
     let _ = slo::slo_error_budget_bps(9990);
     let _ = slo::slo_error_rate_bps(5, 1000);
     let _ = slo::slo_alert_level(250, 200, 1440);
-    // 78. net.mysql (Wave 24 — MySQL v10 packet codec)
+    // 78. net.mysql (Wave 24 + Wave 26 live TCP client)
     let _ = mysql::mysql_valid_payload_len(64);
     let _ = mysql::mysql_packet_wire_len(64);
     let _ = mysql::mysql_valid_cmd(mysql::CMD_QUERY);
+    let _ = mysql::mysql_valid_port(3306);
+    let _ = mysql::mysql_valid_timeout(5000);
     // 79. diag.sbom (Wave 24 — CycloneDX 1.5 SBOM generator)
     let _ = sbom::sbom_valid_spec_minor(5);
     let _ = sbom::sbom_is_hex_digit('a');
@@ -445,6 +450,18 @@ fn main() {
     let _ = kv_store::kv_valid_op(kv_store::OP_PUT);
     let _ = kv_store::kv_valid_key_len(16);
     let _ = kv_store::kv_put_payload_len(16, 32);
+    // 84. net.pool_mgr (Wave 26 — generic bounded connection pool conservation)
+    let _ = pool_mgr::pool_valid_bounds(16, 8);
+    let _ = pool_mgr::pool_conservation(4, 4, 16);
+    let _ = pool_mgr::pool_util_bps(4, 16);
+    // 85. http.webhook (Wave 26 — HMAC-SHA256 anti-replay webhook verifier)
+    let _ = webhook::webhook_valid_skew(300);
+    let _ = webhook::webhook_timestamp_fresh(1000, 950, 300);
+    let _ = webhook::webhook_sig_hex_len(64);
+    // 86. diag.watchdog (Wave 26 — worker liveness watchdog)
+    let _ = watchdog::wd_valid_timeout(5000);
+    let _ = watchdog::wd_is_expired(2000, 1000, 500);
+    let _ = watchdog::wd_remaining_ms(1200, 1000, 500);
 }
 """
 
@@ -561,12 +578,15 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("policy::policy_", ["policy::policy_valid_effect", "policy::policy_valid_risk", "policy::policy_combine_effects"]),
     ("idempotency::idem_", ["idempotency::idem_valid_state", "idempotency::idem_key_len_ok", "idempotency::idem_is_expired"]),
     ("slo::slo_", ["slo::slo_valid_target_bps", "slo::slo_error_budget_bps", "slo::slo_error_rate_bps", "slo::slo_alert_level"]),
-    ("mysql::mysql_", ["mysql::mysql_valid_payload_len", "mysql::mysql_packet_wire_len", "mysql::mysql_valid_cmd"]),
+    ("mysql::mysql_", ["mysql::mysql_valid_payload_len", "mysql::mysql_packet_wire_len", "mysql::mysql_valid_cmd", "mysql::mysql_valid_port", "mysql::mysql_valid_timeout"]),
     ("sbom::sbom_", ["sbom::sbom_valid_spec_minor", "sbom::sbom_is_hex_digit", "sbom::sbom_valid_sha256_len"]),
     ("span::span_", ["span::span_valid_status", "span::span_valid_ids", "span::span_duration_ns"]),
     ("attest::attest_", ["attest::attest_valid_built_sec", "attest::attest_valid_sha256_len", "attest::attest_valid_sig_hex_len"]),
     ("backoff::backoff_", ["backoff::backoff_valid_policy", "backoff::backoff_double_capped", "backoff::backoff_pick_jitter"]),
     ("kv_store::kv_", ["kv_store::kv_valid_op", "kv_store::kv_valid_key_len", "kv_store::kv_put_payload_len"]),
+    ("pool_mgr::pool_", ["pool_mgr::pool_valid_bounds", "pool_mgr::pool_conservation", "pool_mgr::pool_util_bps"]),
+    ("webhook::webhook_", ["webhook::webhook_valid_skew", "webhook::webhook_timestamp_fresh", "webhook::webhook_sig_hex_len"]),
+    ("watchdog::wd_", ["watchdog::wd_valid_timeout", "watchdog::wd_is_expired", "watchdog::wd_remaining_ms"]),
 ]
 
 

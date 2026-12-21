@@ -311,5 +311,5 @@ auth_match=true auth_miss=false
 ## 下一步阅读
 
 - [生产实战手册（Cookbook）](cookbook.md) — HTTP/TLS 1.3、异步追踪、熔断限流、SQL 连接池、PKCS#8/CSR 与 CLI 完整配方。
-- [标准库指南](stdlib.md) — 全部 206 个零外部依赖纯 K 标准库模块索引。
+- [标准库指南](stdlib.md) — 全部 209 个零外部依赖纯 K 标准库模块索引。
 - [语言参考手册](reference.md) — 完整语法、生命周期规则与 C ABI 规范。

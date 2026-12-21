@@ -1,6 +1,6 @@
 # K Production Cookbook
 
-Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**206 modules**, zero external C/C++ dependencies).
+Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**209 modules**, zero external C/C++ dependencies).
 
 Every `klang` example on this page is automatically compiled and executed against the K compiler (`python3 scripts/check_doc_examples.py docs/cookbook.md --run --exe build/k`).
 
@@ -574,5 +574,42 @@ fn main() {
     var val: u8[>..] = [];
     assert(kv_store::get(rec, "cfg:mode", val) && val[..] == "strict");
     print("attest_backoff_kv_recipe ok");
+}
+```
+
+---
+
+## 12. Anti-Replay Webhooks, Bounded Connection Pool & Worker Liveness Watchdog
+
+Sign and verify HMAC-SHA256 webhook headers with strict replay windows (`http.webhook`), manage bounded connection pool slots under formally proved conservation invariants (`net.pool_mgr`), and detect stalled background workers with a liveness watchdog (`diag.watchdog`):
+
+```k
+import std;
+import http.webhook;
+import net.pool_mgr;
+import diag.watchdog;
+
+fn main() {
+    // 1. HMAC-SHA256 webhook signing + constant-time anti-replay verification
+    var sig_hdr: u8[>..] = [];
+    let body = "{\"event\":\"payout.settled\",\"amount\":2500}";
+    assert(webhook::sign_header("whsec_live_key", 1700000100, body, sig_hdr));
+    assert(webhook::verify_header("whsec_live_key", sig_hdr[..], body, 1700000200, 300));
+    assert(!webhook::verify_header("whsec_live_key", sig_hdr[..], body, 1700000900, 300)); // replay expired
+
+    // 2. Bounded connection pool conservation (`active + idle <= max_conns` proved)
+    var pool = pool_mgr::init(16, 8);
+    assert(pool_mgr::try_acquire(pool) == 2); // open new conn
+    assert(pool_mgr::release(pool, true));    // park in idle
+    assert(pool_mgr::try_acquire(pool) == 1); // reuse idle conn
+    assert(pool_mgr::utilization_bps(pool) == 625);
+
+    // 3. Worker liveness watchdog detecting stalled background loops
+    var wd = watchdog::Watchdog { .. };
+    assert(watchdog::register(wd, "pg-writer", 5000, 10000));
+    assert(watchdog::register(wd, "webhook-worker", 2000, 10000));
+    assert(watchdog::heartbeat(wd, "pg-writer", 13000));
+    assert(watchdog::expired_count(wd, 13000) == 1); // webhook-worker stalled (> 12000)
+    print("webhook_pool_watchdog_recipe ok");
 }
 ```

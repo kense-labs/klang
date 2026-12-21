@@ -7,6 +7,7 @@ namespace mysql;
 
 import std;
 import crypto;
+import net;
 
 const CMD_QUIT:  u8 = 0x01;
 const CMD_PING:  u8 = 0x0e;
@@ -38,6 +39,29 @@ root struct ErrPacket {
     code:     u16     = 0,
     sqlstate: u8[>..] = [],
     message:  u8[>..] = [],
+}
+
+root struct Client {
+    fd:              i64     = -1,
+    rx:              u8[>..] = [],
+    rx_pos:          i64     = 0,
+    read_timeout_ms: i32     = 5000,
+    server_ver:      u8[>..] = [],
+    last_err_code:   u16     = 0,
+    last_err_state:  u8[>..] = [],
+    last_err_msg:    u8[>..] = [],
+}
+
+fn mysql_valid_port(port: i32) -> bool
+    ensures valid: result == (1 <= port && port <= 65535)
+{
+    return 1 <= port && port <= 65535;
+}
+
+fn mysql_valid_timeout(ms: i32) -> bool
+    ensures valid: result == (1 <= ms && ms <= 600000)
+{
+    return 1 <= ms && ms <= 600000;
 }
 
 fn mysql_valid_payload_len(n: i64) -> bool
@@ -167,4 +191,137 @@ fn caching_sha2_scramble(password: const u8[:], nonce: const u8[:], out32: u8[>.
     out32.clear();
     for i in 32 { out32.push(h1[i] ^ h3[i]); }
     return true;
+}
+
+// Encode a MySQL HandshakeResponse41 packet (CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_PLUGIN_AUTH).
+fn encode_handshake_resp41(user: const u8[:], auth_resp: const u8[:], db: const u8[:], plugin: const u8[:], out: u8[>..]&) -> bool {
+    if user.len == 0 || auth_resp.len > 255 { return false; }
+    var pl: u8[>..] = [];
+    // capability flags (4B LE): 0x00088200 (+ 0x00000008 if db present)
+    let cap_b0: u8 = if db.len > 0 { 0x08 } else { 0x00 };
+    pl.push(cap_b0); pl.push(0x82); pl.push(0x08); pl.push(0x00);
+    // max_packet_size = 16 MiB (4B LE) + charset utf8mb4 (0x2d) + 23 reserved zeroes
+    pl.push(0x00); pl.push(0x00); pl.push(0x00); pl.push(0x01);
+    pl.push(0x2d);
+    for _ in 23 { pl.push(0); }
+    pl.append(user); pl.push(0);
+    pl.push(auth_resp.len as! u8);
+    if auth_resp.len > 0 { pl.append(auth_resp); }
+    if db.len > 0 { pl.append(db); pl.push(0); }
+    if plugin.len > 0 { pl.append(plugin); pl.push(0); }
+    return encode_packet(1, pl[..], out);
+}
+
+fn is_connected(c: const Client&) -> bool {
+    return c.fd > 0;
+}
+
+fn close(c: Client&) {
+    if c.fd > 0 {
+        var quit: u8[>..] = [];
+        let _ = encode_cmd(CMD_QUIT, "", quit);
+        let _ = net::write_all(c.fd, quit[..]);
+        net::close(c.fd);
+        c.fd = -1;
+    }
+    c.rx.clear();
+    c.rx_pos = 0;
+}
+
+fn read_packet(c: Client&, payload_out: u8[>..]&) -> bool {
+    payload_out.clear();
+    if c.fd <= 0 { return false; }
+    var got = false;
+    for _ in 64 {
+        if c.rx.len - c.rx_pos >= 4 {
+            let p = decode_packet(c.rx[..], c.rx_pos);
+            if p.ok {
+                if p.payload_len > 0 {
+                    payload_out.append(c.rx[p.payload_off..p.payload_off + p.payload_len]);
+                }
+                c.rx_pos = p.next_pos;
+                if c.rx_pos == c.rx.len {
+                    c.rx.clear();
+                    c.rx_pos = 0;
+                }
+                got = true;
+                break;
+            }
+        }
+        let n = net::read(c.fd, c.rx, 4096);
+        if n <= 0 { break; }
+    }
+    return got;
+}
+
+// Connect to a MySQL 8 server over TCP using InitialHandshakeV10 + caching_sha2_password.
+fn connect(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
+           db: const u8[:], timeout_ms: i32 = 5000) -> bool {
+    if !mysql_valid_port(port) || !mysql_valid_timeout(timeout_ms) || user.len == 0 { return false; }
+    close(c);
+    c.server_ver.clear();
+    c.last_err_code = 0;
+    c.last_err_state.clear();
+    c.last_err_msg.clear();
+    let fd = net::connect_tcp(host, port, timeout_ms);
+    if fd <= 0 { return false; }
+    let _ = net::set_timeout(fd, timeout_ms, timeout_ms);
+    c.fd = fd;
+    c.read_timeout_ms = timeout_ms;
+
+    var pkt: u8[>..] = [];
+    if !read_packet(c, pkt) { close(c); return false; }
+    var hs = HandshakeV10 { .. };
+    if !parse_handshake_v10(pkt[..], hs) { close(c); return false; }
+    c.server_ver.append(hs.server_ver[..]);
+
+    var auth_resp: u8[>..] = [];
+    if password.len > 0 && hs.scramble.len > 0 {
+        if !caching_sha2_scramble(password, hs.scramble[..], auth_resp) { close(c); return false; }
+    }
+    var wire: u8[>..] = [];
+    if !encode_handshake_resp41(user, auth_resp[..], db, hs.plugin_name[..], wire) { close(c); return false; }
+    if !net::write_all(c.fd, wire[..]) { close(c); return false; }
+
+    if !read_packet(c, pkt) { close(c); return false; }
+    if pkt.len > 0 && pkt[0] == PKT_OK { return true; }
+    if pkt.len > 0 && pkt[0] == PKT_ERR {
+        var ep = ErrPacket { .. };
+        if parse_err_packet(pkt[..], ep) {
+            c.last_err_code = ep.code;
+            c.last_err_state.clear(); c.last_err_state.append(ep.sqlstate[..]);
+            c.last_err_msg.clear(); c.last_err_msg.append(ep.message[..]);
+        }
+    }
+    close(c);
+    return false;
+}
+
+fn ping(c: Client&) -> bool {
+    if c.fd <= 0 { return false; }
+    var wire: u8[>..] = [];
+    let _ = encode_cmd(CMD_PING, "", wire);
+    if !net::write_all(c.fd, wire[..]) { return false; }
+    var pkt: u8[>..] = [];
+    if !read_packet(c, pkt) { return false; }
+    return pkt.len > 0 && pkt[0] == PKT_OK;
+}
+
+// Execute a COM_QUERY statement and return the raw first reply packet (OK/ERR/Resultset header).
+fn query(c: Client&, sql: const u8[:], reply_out: u8[>..]&) -> bool {
+    reply_out.clear();
+    if c.fd <= 0 || sql.len == 0 { return false; }
+    var wire: u8[>..] = [];
+    if !encode_cmd(CMD_QUERY, sql, wire) || !net::write_all(c.fd, wire[..]) { return false; }
+    if !read_packet(c, reply_out) { return false; }
+    if reply_out.len > 0 && reply_out[0] == PKT_ERR {
+        var ep = ErrPacket { .. };
+        if parse_err_packet(reply_out[..], ep) {
+            c.last_err_code = ep.code;
+            c.last_err_state.clear(); c.last_err_state.append(ep.sqlstate[..]);
+            c.last_err_msg.clear(); c.last_err_msg.append(ep.message[..]);
+        }
+        return false;
+    }
+    return reply_out.len > 0;
 }

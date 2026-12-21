@@ -1,6 +1,6 @@
 # K 语言生产实战手册（Cookbook）
 
-面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（206 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
+面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（209 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
 
 本页每一段 `klang` 代码块均通过编译器自动编译并执行校验（`python3 scripts/check_doc_examples.py docs/zh/cookbook.md --run --exe build/k`）。
 
@@ -573,5 +573,42 @@ fn main() {
     var val: u8[>..] = [];
     assert(kv_store::get(rec, "cfg:mode", val) && val[..] == "strict");
     print("attest_backoff_kv_recipe ok");
+}
+```
+
+---
+
+## 12. 防重放 Webhook 签名、有界连接池状态机与工作线程活性看门狗
+
+零外部依赖签发并验签带时间戳防重放窗口的 HMAC-SHA256 Webhook（`http.webhook`）、按 `k verify` 证明守恒的容量上限管理连接池（`net.pool_mgr`），并用活性看门狗实时发现卡死的工作线程（`diag.watchdog`）：
+
+```k
+import std;
+import http.webhook;
+import net.pool_mgr;
+import diag.watchdog;
+
+fn main() {
+    // 1. HMAC-SHA256 Webhook 签名 + 恒定时间防重放验签
+    var sig_hdr: u8[>..] = [];
+    let body = "{\"event\":\"payout.settled\",\"amount\":2500}";
+    assert(webhook::sign_header("whsec_live_key", 1700000100, body, sig_hdr));
+    assert(webhook::verify_header("whsec_live_key", sig_hdr[..], body, 1700000200, 300));
+    assert(!webhook::verify_header("whsec_live_key", sig_hdr[..], body, 1700000900, 300)); // 超出窗口拒绝重放
+
+    // 2. 有界连接池守恒管理（内置证明器验证 active + idle <= max_conns 无溢出）
+    var pool = pool_mgr::init(16, 8);
+    assert(pool_mgr::try_acquire(pool) == 2); // 分配新连接
+    assert(pool_mgr::release(pool, true));    // 归还至空闲池
+    assert(pool_mgr::try_acquire(pool) == 1); // 复用空闲连接
+    assert(pool_mgr::utilization_bps(pool) == 625);
+
+    // 3. 工作线程活性看门狗检测卡死任务
+    var wd = watchdog::Watchdog { .. };
+    assert(watchdog::register(wd, "pg-writer", 5000, 10000));
+    assert(watchdog::register(wd, "webhook-worker", 2000, 10000));
+    assert(watchdog::heartbeat(wd, "pg-writer", 13000));
+    assert(watchdog::expired_count(wd, 13000) == 1); // webhook-worker 超时卡死 (> 12000)
+    print("webhook_pool_watchdog_recipe ok");
 }
 ```

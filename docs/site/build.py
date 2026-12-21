@@ -160,7 +160,7 @@ def label_pair(en_url, page_titles):
         "docs/SOUNDNESS_RECORD.html": ("Soundness Record", "声音性证明台账"),
         "docs/reference.html": ("Language Reference", "语言参考手册"),
         "docs/k_spec.html": ("Language Specification", "形式化语言规范"),
-        "docs/stdlib.html": ("Standard Library (206)", "标准库指南（206 模块）"),
+        "docs/stdlib.html": ("Standard Library (209)", "标准库指南（209 模块）"),
         "docs/K for C++ and Rust Programmers Translating Common Patterns.html": ("C++ & Rust Migration", "C++ 与 Rust 迁移指南"),
         "docs/byte_by_byte.html": ("K, Byte by Byte", "图解内存字节布局"),
         "docs/command_line.html": ("Command Line (k)", "命令行工具 (k)"),
