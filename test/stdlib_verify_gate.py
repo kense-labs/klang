@@ -71,6 +71,16 @@ import net.stomp;
 import net.cidr;
 import http.etag;
 import http.problem;
+import storage.btree_page;
+import storage.cuckoo;
+import compress.rle;
+import compress.huffman;
+import encoding.netstring;
+import collections.treap;
+import collections.lru_k;
+import collections.dag;
+import sync.raft_log;
+import sync.gcra;
 
 fn main() {
     // 1. std
@@ -271,6 +281,47 @@ fn main() {
     let _ = problem::problem_valid_status(404);
     let _ = problem::problem_is_error_status(500);
     let _ = problem::problem_clamp_status(422);
+    // 51. storage.btree_page (Wave 18)
+    let _ = btree_page::bt_slot_dir_end(4);
+    let _ = btree_page::bt_free_bytes(32, 4096);
+    let _ = btree_page::bt_can_fit(100, 32);
+    // 52. storage.cuckoo (Wave 18)
+    let _ = cuckoo::cuckoo_nonzero_fp(0);
+    let _ = cuckoo::cuckoo_valid_bucket(1, 8);
+    let _ = cuckoo::cuckoo_slot_offset(2, 3);
+    // 53. compress.rle (Wave 18)
+    let _ = rle::rle_max_run(200);
+    let _ = rle::rle_is_repeat_ctrl(128);
+    let _ = rle::rle_run_len_from_ctrl(130);
+    // 54. compress.huffman (Wave 18)
+    let _ = huffman::huff_valid_bitlen(8);
+    let _ = huffman::huff_kraft_weight(4);
+    let _ = huffman::huff_bytes_for_bits(12);
+    // 55. encoding.netstring (Wave 18)
+    let _ = netstring::ns_wire_len(1, 5);
+    let _ = netstring::ns_payload_end(2, 5);
+    let _ = netstring::ns_has_complete_frame(8, 2, 5);
+    // 56. collections.treap (Wave 19)
+    let _ = treap::treap_valid_node(0, 5);
+    let _ = treap::treap_subtree_size(2, 3);
+    let _ = treap::treap_heap_ok(10, 5);
+    // 57. collections.lru_k (Wave 19)
+    let _ = lru_k::lruk_valid_k(2);
+    let _ = lru_k::lruk_valid_cap(16);
+    let _ = lru_k::lruk_backward_dist(10, 4);
+    // 58. collections.dag (Wave 19)
+    let _ = dag::dag_valid_node(0, 4);
+    let _ = dag::dag_valid_edge(0, 1, 4);
+    let _ = dag::dag_is_acyclic_order(4, 4);
+    // 59. sync.raft_log (Wave 19)
+    let _ = raft_log::raft_valid_term(1);
+    let _ = raft_log::raft_term_monotonic(1, 2);
+    let _ = raft_log::raft_next_commit(1, 5, 3);
+    // 60. sync.gcra (Wave 19)
+    let _ = gcra::gcra_valid_params(100, 3);
+    let _ = gcra::gcra_burst_window(100, 3);
+    let _ = gcra::gcra_next_tat(0, 1000, 100);
+    let _ = gcra::gcra_retry_wait(1200, 1000);
 }
 """
 
@@ -357,6 +408,16 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("cidr::cidr_", ["cidr::cidr_valid_v4_prefix", "cidr::cidr_valid_v6_prefix", "cidr::cidr_v4_host_bits", "cidr::cidr_is_subnet_prefix"]),
     ("etag::etag_", ["etag::etag_strong_eq_flags", "etag::etag_weak_eq_flags", "etag::etag_wire_len", "etag::etag_is_valid_byte"]),
     ("problem::problem_", ["problem::problem_valid_status", "problem::problem_is_error_status", "problem::problem_clamp_status"]),
+    ("btree_page::bt_", ["btree_page::bt_slot_dir_end", "btree_page::bt_free_bytes", "btree_page::bt_can_fit"]),
+    ("cuckoo::cuckoo_", ["cuckoo::cuckoo_nonzero_fp", "cuckoo::cuckoo_valid_bucket", "cuckoo::cuckoo_slot_offset"]),
+    ("rle::rle_", ["rle::rle_max_run", "rle::rle_is_repeat_ctrl", "rle::rle_run_len_from_ctrl"]),
+    ("huffman::huff_", ["huffman::huff_valid_bitlen", "huffman::huff_kraft_weight", "huffman::huff_bytes_for_bits"]),
+    ("netstring::ns_", ["netstring::ns_wire_len", "netstring::ns_payload_end", "netstring::ns_has_complete_frame"]),
+    ("treap::treap_", ["treap::treap_valid_node", "treap::treap_subtree_size", "treap::treap_heap_ok"]),
+    ("lru_k::lruk_", ["lru_k::lruk_valid_k", "lru_k::lruk_valid_cap", "lru_k::lruk_backward_dist"]),
+    ("dag::dag_", ["dag::dag_valid_node", "dag::dag_valid_edge", "dag::dag_is_acyclic_order"]),
+    ("raft_log::raft_", ["raft_log::raft_valid_term", "raft_log::raft_term_monotonic", "raft_log::raft_next_commit"]),
+    ("gcra::gcra_", ["gcra::gcra_valid_params", "gcra::gcra_burst_window", "gcra::gcra_next_tat", "gcra::gcra_retry_wait"]),
 ]
 
 
