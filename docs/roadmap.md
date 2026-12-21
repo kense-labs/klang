@@ -392,7 +392,7 @@ The milestones below are planned. The [language reference](reference.md) and
 
 ## Path to Enterprise GA (v1.0)
 
-As of `v0.9.0` (and ongoing `v0.9.1-dev` hardening on `main`), K is in **Pre-GA / RC**
+As of `v0.9.1`, K is in **Pre-GA / RC**
 readiness for controlled internal production workloads: 3-stage bit-identical
 pure-K self-hosting, **209** zero-dependency pure-K stdlib modules (**86**
 formally verified core modules / **395** locked obligations), V14–V24
@@ -403,7 +403,7 @@ clients + bounded pool manager (`net.pool_mgr`), OpenSSL TLS 1.3 + X.509 + OCSP 
 CycloneDX SBOM (`diag.sbom`), OTLP tracing (`diag.span`), anti-replay webhooks
 (`http.webhook`), liveness watchdog (`diag.watchdog`), crash-safe WAL KV
 (`storage.kv_store`), pure-K mutation fuzzing (`diag.fuzz`), ASan+UBSan and WASI CI,
-100.00% merged 4-OS coverage gates (`57,799 / 57,799`), 45 Z3 + 7 TLA+
+100.00% merged 4-OS coverage gates (`59,807 / 59,807`), 45 Z3 + 7 TLA+
 meta-proofs, LSP/DAP/KStudio support, and bilingual documentation with an
 inline K code editor sandbox.
 
