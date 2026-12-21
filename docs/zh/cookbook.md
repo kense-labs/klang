@@ -1,6 +1,6 @@
 # K 语言生产实战手册（Cookbook）
 
-面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（203 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
+面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（206 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
 
 本页每一段 `klang` 代码块均通过编译器自动编译并执行校验（`python3 scripts/check_doc_examples.py docs/zh/cookbook.md --run --exe build/k`）。
 
@@ -524,5 +524,54 @@ fn main() {
     let decoded = mysql::decode_packet(pkt[..], 0);
     assert(decoded.ok && decoded.payload_len == 9);
     print("sbom_otlp_mysql_recipe ok");
+}
+```
+
+---
+
+## 11. SLSA Ed25519 签名证明、有界指数退避与崩溃安全 WAL 键值引擎
+
+零外部依赖签发并验证 SLSA Ed25519 制品证明信封（`security.attest`）、调度经 `k verify` 证明严格有界的退避抖动重试（`sync.backoff`），并在 CRC-32C 预写日志 KV 引擎中演练撕裂尾恢复与在线压缩（`storage.kv_store`）：
+
+```k
+import std;
+import crypto.ed25519;
+import security.attest;
+import sync.backoff;
+import storage.kv_store;
+
+fn main() {
+    // 1. SLSA Ed25519 签名发布证明
+    var seed: u8[32] = [0; 32];
+    for i in 32 { seed[i] = (i + 7) as! u8; }
+    var pub: u8[32] = [0; 32];
+    assert(ed25519::public_key(seed[..], pub[..]));
+    let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    var env = attest::Envelope { .. };
+    assert(attest::sign_artifact(seed[..], "k-darwin-arm64", "0.9.1", sha, "github-actions", 1700000000, env));
+    assert(attest::verify_artifact(pub[..], env));
+
+    // 2. 有界指数退避与符号取模证明的 [base, max] 抖动延迟
+    var bo = backoff::init(50, 400, 4, 99);
+    for _ in 4 {
+        let delay = backoff::next_delay_ms(bo);
+        assert(50 <= delay && delay <= 400);
+    }
+    assert(backoff::exhausted(bo));
+
+    // 3. 崩溃安全 WAL 键值存储 + 撕裂尾恢复 + 在线压缩
+    var db = kv_store::KvStore { .. };
+    assert(kv_store::put(db, "cfg:mode", "strict"));
+    assert(kv_store::put(db, "cfg:tmp", "drop"));
+    assert(kv_store::del(db, "cfg:tmp"));
+    var crashed: u8[>..] = [];
+    crashed.append(db.wal_buf[..]);
+    crashed.append("\xde\xad\xbe"); // 模拟掉电产生的撕裂尾字节
+    var rec = kv_store::KvStore { .. };
+    assert(kv_store::recover_from_wal(rec, crashed[..]) == 3);
+    assert(kv_store::compact_wal(rec) == 1);
+    var val: u8[>..] = [];
+    assert(kv_store::get(rec, "cfg:mode", val) && val[..] == "strict");
+    print("attest_backoff_kv_recipe ok");
 }
 ```

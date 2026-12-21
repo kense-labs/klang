@@ -1,6 +1,6 @@
 # K Production Cookbook
 
-Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**203 modules**, zero external C/C++ dependencies).
+Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**206 modules**, zero external C/C++ dependencies).
 
 Every `klang` example on this page is automatically compiled and executed against the K compiler (`python3 scripts/check_doc_examples.py docs/cookbook.md --run --exe build/k`).
 
@@ -525,5 +525,54 @@ fn main() {
     let decoded = mysql::decode_packet(pkt[..], 0);
     assert(decoded.ok && decoded.payload_len == 9);
     print("sbom_otlp_mysql_recipe ok");
+}
+```
+
+---
+
+## 11. SLSA Ed25519 Signed Attestation, Bounded Retry Backoff & Crash-Safe WAL KV Store
+
+Sign and verify SLSA provenance envelopes with Ed25519 (`security.attest`), schedule bounded jittered retries proved overflow-free in `k verify` (`sync.backoff`), and persist keys in a CRC-32C WAL engine with torn-tail crash recovery and compaction (`storage.kv_store`):
+
+```k
+import std;
+import crypto.ed25519;
+import security.attest;
+import sync.backoff;
+import storage.kv_store;
+
+fn main() {
+    // 1. SLSA Ed25519 signed release attestation
+    var seed: u8[32] = [0; 32];
+    for i in 32 { seed[i] = (i + 7) as! u8; }
+    var pub: u8[32] = [0; 32];
+    assert(ed25519::public_key(seed[..], pub[..]));
+    let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    var env = attest::Envelope { .. };
+    assert(attest::sign_artifact(seed[..], "k-darwin-arm64", "0.9.1", sha, "github-actions", 1700000000, env));
+    assert(attest::verify_artifact(pub[..], env));
+
+    // 2. Bounded exponential backoff with formally verified [base, max] jitter
+    var bo = backoff::init(50, 400, 4, 99);
+    for _ in 4 {
+        let delay = backoff::next_delay_ms(bo);
+        assert(50 <= delay && delay <= 400);
+    }
+    assert(backoff::exhausted(bo));
+
+    // 3. Crash-safe WAL-backed KV store + torn-tail recovery + compaction
+    var db = kv_store::KvStore { .. };
+    assert(kv_store::put(db, "cfg:mode", "strict"));
+    assert(kv_store::put(db, "cfg:tmp", "drop"));
+    assert(kv_store::del(db, "cfg:tmp"));
+    var crashed: u8[>..] = [];
+    crashed.append(db.wal_buf[..]);
+    crashed.append("\xde\xad\xbe"); // simulated torn power-loss tail
+    var rec = kv_store::KvStore { .. };
+    assert(kv_store::recover_from_wal(rec, crashed[..]) == 3);
+    assert(kv_store::compact_wal(rec) == 1);
+    var val: u8[>..] = [];
+    assert(kv_store::get(rec, "cfg:mode", val) && val[..] == "strict");
+    print("attest_backoff_kv_recipe ok");
 }
 ```

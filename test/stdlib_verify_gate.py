@@ -101,6 +101,9 @@ import diag.slo;
 import net.mysql;
 import diag.sbom;
 import diag.span;
+import security.attest;
+import sync.backoff;
+import storage.kv_store;
 
 fn main() {
     // 1. std
@@ -430,6 +433,18 @@ fn main() {
     let _ = span::span_valid_status(span::STATUS_OK);
     let _ = span::span_valid_ids(32, 16, 0);
     let _ = span::span_duration_ns(10, 50);
+    // 81. security.attest (Wave 25 — SLSA Ed25519 artifact attestation)
+    let _ = attest::attest_valid_built_sec(1700000000);
+    let _ = attest::attest_valid_sha256_len(64);
+    let _ = attest::attest_valid_sig_hex_len(128);
+    // 82. sync.backoff (Wave 25 — bounded exponential backoff + symbolic VN_MOD jitter)
+    let _ = backoff::backoff_valid_policy(100, 30000, 8);
+    let _ = backoff::backoff_double_capped(100, 30000);
+    let _ = backoff::backoff_pick_jitter(100, 400, 12345);
+    // 83. storage.kv_store (Wave 25 — crash-safe WAL KV engine)
+    let _ = kv_store::kv_valid_op(kv_store::OP_PUT);
+    let _ = kv_store::kv_valid_key_len(16);
+    let _ = kv_store::kv_put_payload_len(16, 32);
 }
 """
 
@@ -549,6 +564,9 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("mysql::mysql_", ["mysql::mysql_valid_payload_len", "mysql::mysql_packet_wire_len", "mysql::mysql_valid_cmd"]),
     ("sbom::sbom_", ["sbom::sbom_valid_spec_minor", "sbom::sbom_is_hex_digit", "sbom::sbom_valid_sha256_len"]),
     ("span::span_", ["span::span_valid_status", "span::span_valid_ids", "span::span_duration_ns"]),
+    ("attest::attest_", ["attest::attest_valid_built_sec", "attest::attest_valid_sha256_len", "attest::attest_valid_sig_hex_len"]),
+    ("backoff::backoff_", ["backoff::backoff_valid_policy", "backoff::backoff_double_capped", "backoff::backoff_pick_jitter"]),
+    ("kv_store::kv_", ["kv_store::kv_valid_op", "kv_store::kv_valid_key_len", "kv_store::kv_put_payload_len"]),
 ]
 
 
