@@ -5243,6 +5243,8 @@ static void k_net_prep_sock(int fd) {
 #ifdef SO_NOSIGPIPE
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#elif defined(SIGPIPE)
+    signal(SIGPIPE, SIG_IGN);
 #endif
 }
 

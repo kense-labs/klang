@@ -1642,7 +1642,7 @@ static void test_macos_bundle_res(const char *self_exe) {
 
 static DWORD WINAPI win_close_handle_later(LPVOID arg) {
     HANDLE h = (HANDLE)arg;
-    Sleep(20);
+    Sleep(120);
     CloseHandle(h);
     return 0;
 }
