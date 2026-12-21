@@ -98,10 +98,12 @@ and the reference describe what was built; these say why.
 * [First-class async functions and decorators](design/async_and_decorators.md):
   `async fn`, `await`, typed tasks and cancellation, and user-defined
   decorators with metadata and static wrappers; a design proposal.
-* [First-class functions](design/function_values.md): checked closures and function values.
-* [Cordis source transforms](design/source_transforms.md): verified source providers and generated K modules.
+* [First-class functions and a TypeScript runtime](design/functions_and_typescript_runtime.md):
+  storable and returnable closures, and milestones for Node.js compatibility.
 * [Cordis microkernel](design/cordis_microkernel.md): scoped services and
-  versioned diagnostics, source transforms, and bounded TCP services.
+  dynamic components for the compiler, native runtime, and TypeScript runtime.
+* [Embedded language blocks](design/embedded_languages.md): typed guest code
+  through user-selected language adapters.
 * [Coroutines](design/coroutines.md): stackless coroutines whose frame is
   an ordinary fixed-size value, driven by `resume` and scheduled by
   libraries; what Rust, C++, Kotlin, Go and Zig learned; a proposal.

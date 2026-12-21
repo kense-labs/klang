@@ -218,8 +218,41 @@ fn write_all(handle: i64, data: const u8[:]) -> bool {
     return true;
 }
 
+// Cancellable async write of the entire slice to fd within timeout_ms.
 async fn write_all_async(fd: i64, data: const u8[:], timeout_ms: i32) -> bool {
     if fd <= 0 { return false; }
     if data.len == 0 { return true; }
     return await write_async(fd, data, timeout_ms) == data.len;
+}
+
+// Cancellable async UDP datagram receive. Returns >= 0 bytes, -2 timeout, -1 error.
+async fn recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..]&, peer_port: i32&, timeout_ms: i32) -> i64 {
+    if fd <= 0 || max < 0 { return -1; }
+    let n0 = recvfrom_some(fd, out, max, peer_host, peer_port);
+    if n0 != -2 { return n0; }
+    if timeout_ms == 0 { return -2; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    loop {
+        let ready = await wait_io_step(fd, false, deadline, timeout_ms);
+        if ready == 0 { return -2; }
+        if ready < 0 { return -1; }
+        let n = recvfrom_some(fd, out, max, peer_host, peer_port);
+        if n != -2 { return n; }
+    }
+}
+
+// Cancellable async UDP datagram send. Returns >= 0 bytes sent, -2 timeout, -1 error.
+async fn sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64 {
+    if fd <= 0 || port < 0 || port > 65535 { return -1; }
+    let w0 = sendto_some(fd, data, host, port);
+    if w0 != -2 { return w0; }
+    if timeout_ms == 0 { return -2; }
+    let deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    loop {
+        let ready = await wait_io_step(fd, true, deadline, timeout_ms);
+        if ready == 0 { return -2; }
+        if ready < 0 { return -1; }
+        let w = sendto_some(fd, data, host, port);
+        if w != -2 { return w; }
+    }
 }

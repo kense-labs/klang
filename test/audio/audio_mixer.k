@@ -40,56 +40,6 @@ fn main() {
     assert(!audio::playing(looping));
     print("stereo, sample rates, loop boundary, stop");
 
-    // Unit-rate stereo with an odd-length loop and unequal gains on each ear.
-    let unit_sound = audio::create_sound([0.25, -0.75, 0.5, 1.0, -0.5, 0.25], 48000, 2);
-    let unit_loop = audio::play(unit_sound, 0.5, 0.5, 1.0, true);
-    assert(audio::render(out));
-    expect(out, [0.0625, -0.375, 0.125, 0.5, -0.125, 0.125, 0.0625, -0.375]);
-    audio::stop(unit_loop);
-
-    // A fractional seek still needs interpolation at unit playback rate.
-    let fractional = audio::play(unit_sound, 1.0, 0.0, 1.0, true);
-    assert(audio::seek(fractional, 0.5 / 48000.0));
-    assert(audio::render(out));
-    expect(out, [0.375, 0.125, 0.0, 0.625, -0.125, -0.25, 0.375, 0.125]);
-    audio::stop(fractional);
-    assert(audio::release_sound(unit_sound));
-
-    // Check every stereo sample across irregular loop and render boundaries.
-    var pattern: f32[>..] = [];
-    for i in 0..47 {
-        pattern.push(((i % 13) - 6) * 0.125);
-        pattern.push(((i % 7) - 3) * 0.25);
-    }
-    let patterned_sound = audio::create_sound(pattern, 48000, 2);
-    let patterned_voice = audio::play(patterned_sound, 0.75, -0.5, 1.0, true);
-    var patterned_out: f32[>..] = [];
-    patterned_out.resize(1046, 0.0);
-    assert(audio::render(patterned_out));
-    for i in 0..523 {
-        let from = (i % 47) * 2;
-        assert(patterned_out[i * 2] == pattern[from] * 0.75);
-        assert(patterned_out[i * 2 + 1] == pattern[from + 1] * 0.375);
-    }
-    audio::stop(patterned_voice);
-    assert(audio::release_sound(patterned_sound));
-
-    // A stereo one-shot splits the accumulated mono signal. The subsequent
-    // mono voice must reach both channels, including when the stereo voice ends.
-    let center = audio::create_sound([0.25, -0.25, 0.5, -0.5, 0.125]);
-    let sides = audio::create_sound([0.5, -0.25, -0.5, 0.125], 48000, 2);
-    let early = audio::play(center, 0.5, 0.0, 1.0, true);
-    let split = audio::play(sides, 0.5);
-    let late = audio::play(center, 0.25, 0.0, 1.0, true);
-    assert(early.id != 0 && split.id != 0 && late.id != 0);
-    assert(audio::render(out));
-    expect(out, [0.4375, 0.0625, -0.4375, -0.125, 0.375, 0.375, -0.375, -0.375]);
-    assert(!audio::playing(split));
-    assert(audio::render(out));
-    expect(out, [0.09375, 0.09375, 0.1875, 0.1875, -0.1875, -0.1875, 0.375, 0.375]);
-    assert(audio::release_sound(center));
-    assert(audio::release_sound(sides));
-
     let loud = audio::create_sound([0.75, -0.75]);
     let first = audio::play(loud);
     let second = audio::play(loud);

@@ -6,7 +6,6 @@ const vscode = require('vscode');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { publisher, name } = require('../package.json');
 const { compilerPath } = require('../src/config');
 
 async function until(predicate, description) {
@@ -40,7 +39,7 @@ async function run() {
     const doc = await vscode.workspace.openTextDocument(main);
     assert.equal(doc.languageId, 'klang');
     await vscode.window.showTextDocument(doc);
-    const extension = vscode.extensions.getExtension(`${publisher}.${name}`);
+    const extension = vscode.extensions.getExtension('aardappel.klang-language');
     assert.ok(extension);
     await extension.activate();
     await vscode.commands.executeCommand('klang.check');

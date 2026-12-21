@@ -527,16 +527,33 @@ fn lsp_q_code_lenses(params: json::Node?, out: u8[>..]&) -> bool {
             sh_append_json_quoted(out, lsp_str(f.uri));
             out.append("]}}");
         }
-        if cl.is_abortfree || cl.is_checkfree || cl.is_pure {
+        if cl.is_total || cl.is_abortfree || cl.is_checkfree || cl.is_nowrap || cl.is_may_abort || cl.is_pure || cl.contracts_len > 0 {
             if !first { out.push(','); }
             first = false;
             var badge: u8[>..] = "claims: ";
             var sep = false;
-            if cl.is_abortfree { badge.append("abortfree"); sep = true; }
+            if cl.is_total { badge.append("total"); sep = true; }
+            else if cl.is_abortfree { badge.append("abortfree"); sep = true; }
             else if cl.is_checkfree { badge.append("checkfree"); sep = true; }
+            if cl.is_nowrap {
+                if sep { badge.append(" · "); }
+                badge.append("nowrap");
+                sep = true;
+            }
             if cl.is_pure {
                 if sep { badge.append(" · "); }
                 badge.append("pure");
+                sep = true;
+            }
+            if cl.is_may_abort {
+                if sep { badge.append(" · "); }
+                badge.append("may_abort");
+                sep = true;
+            }
+            if cl.contracts_len > 0 {
+                if sep { badge.append(" · "); }
+                sh_append_i64(badge, cl.contracts_len);
+                badge.append(if cl.contracts_len == 1 { " contract" } else { " contracts" });
             }
             out.append("{\"range\":");
             lsp_j_range(out, f, cl.start, cl.start + cl.len);

@@ -13,9 +13,6 @@ import .dap_host;
 import .dap_decode;
 import .dap_eval;
 
-var g_dap_launch_backend_seq: i64 = 0;
-var g_dap_launch_client_seq:  i64 = 0;
-
 fn dap_send_client_response(req_seq: i64, cmd: const u8[:], success: bool,
                             body_raw: const u8[:], has_body: bool, err_msg: const u8[:]) {
     var out: u8[>..] = [];
@@ -294,14 +291,27 @@ fn dap_forward_raw_response(req_seq: i64, cmd: const u8[:], resp_raw: const u8[:
                                   json::member(resp, "body"), dap_j_member_str(resp, "message"));
 }
 
+// Only the session thread accesses this mapping. LLDB can defer the
+// launch response until configurationDone, so keep dispatching events.
+var g_launch_backend: i64 = 0;
+var g_launch_client:  i64 = 0;
+
 fn dap_finish_launch(raw: const u8[:]) {
-    if g_dap_launch_backend_seq == 0 { return; }
+    if g_launch_backend == 0 { return; }
+    let client = g_launch_client;
+    if raw.len == 0 {
+        g_launch_backend = 0;
+        dap_send_client_response(client, "launch", false, "", false, "lldb-dap failed during launch");
+        return;
+    }
+    var text: u8[>..] = [];
+    text.append(raw);
     var doc: json::Node[>..] = [];
     var dec: u8[>..]         = [];
-    let resp, err = json::parse(raw, doc, dec);
-    if err.len > 0 || dap_j_member_i64(resp, "request_seq", 0) != g_dap_launch_backend_seq { return; }
-    g_dap_launch_backend_seq = 0;
-    dap_send_client_response_node(g_dap_launch_client_seq, "launch", dap_j_member_bool(resp, "success", false),
+    let resp, err = json::parse(text[..], doc, dec);
+    if err.len > 0 || dap_j_member_i64(resp, "request_seq", 0) != g_launch_backend { return; }
+    g_launch_backend = 0;
+    dap_send_client_response_node(client, "launch", dap_j_member_bool(resp, "success", false),
                                   json::member(resp, "body"), dap_j_member_str(resp, "message"));
 }
 
@@ -364,8 +374,8 @@ fn dap_handle_client_request(raw: const u8[:]) -> i64 {
     }
 
     if cmd == "launch" {
-        if g_dap_launch_backend_seq != 0 {
-            dap_send_client_response(req_seq, cmd, false, "", false, "another launch is still pending");
+        if g_launch_backend != 0 {
+            dap_send_client_response(req_seq, cmd, false, "", false, "launch already pending");
             return 1;
         }
         let prog = dap_j_member_str(args, "program");
@@ -438,16 +448,12 @@ fn dap_handle_client_request(raw: const u8[:]) -> i64 {
             if dap_j_is_obj(args) { dap_j_write_node(fwd, args); }
             else { fwd.append("{}"); }
         }
-        // Some backends send initialized and wait for configurationDone before
-        // replying to launch. Keep routing client requests during that handshake.
         var wire: u8[>..] = [];
-        let backend_seq = sh_dap_backend_wire(cmd, fwd[..], true, wire);
-        if !dap_io_backend_write(wire[..]) {
-            dap_send_client_response(req_seq, cmd, false, "", false, "lldb-dap failed during launch");
-            return 1;
+        g_launch_client = req_seq;
+        g_launch_backend = sh_dap_request_wire(cmd, fwd[..], true, wire);
+        if !dap_io_backend_started() || !dap_io_write_request(wire[..]) {
+            dap_finish_launch("");
         }
-        g_dap_launch_backend_seq = backend_seq;
-        g_dap_launch_client_seq = req_seq;
         return 1;
     }
 
@@ -917,9 +923,8 @@ fn sh_run_dap(self_exe: const u8[:], args_nul: const u8[:]) -> i64 {
             dap_handle_backend_event(raw[..]);
         } else if kind == 3 {
             running = false;
-        } else if kind == 4 && g_dap_launch_backend_seq != 0 {
-            g_dap_launch_backend_seq = 0;
-            dap_send_client_response(g_dap_launch_client_seq, "launch", false, "", false, "lldb-dap failed during launch");
+        } else if kind == 4 {
+            dap_finish_launch("");
         } else if kind == 5 {
             dap_finish_launch(raw[..]);
         }

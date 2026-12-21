@@ -28,216 +28,155 @@ experimental pure-K Apple Silicon AArch64 Mach-O backend), WASI WebAssembly
 modules, and in-process TinyCC JIT. Its command-line tool is `k`, and source
 files use `.k`.
 
-K targets systems tools, hosted services, and native applications with explicit resource management and portable builds.
+The long-term goal is to make K a first choice for operating system
+components, cloud services, and AI infrastructure—from zero-OpenSSL TLS 1.3
+control planes to cloud inference gateways and freestanding targets.
+
+## Quick Start
+
+<a id="run-a-program"></a>
+Install the latest `SHA256SUMS`-verified release (`v0.8.5` on macOS, Linux, or Windows):
+
+```sh
+# macOS / Linux (Windows PowerShell: irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex)
+curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | sh
+```
+
+Save this as `hello.k` (small scripts can also run top-level statements and `await` directly without `fn main()`):
+
+```klang
+import std;
+
+fn main() {
+    let numbers: i64[4] = [1, 2, 3, 4];
+    print(numbers.map() { it * it });
+}
+```
+
+Check, run in-process via TinyCC JIT, or compile a native executable:
+
+```sh
+k check hello.k
+k verify hello.k              # zero-dependency built-in mathematical contract prover
+k run hello.k                 # [1, 4, 9, 16] (in-process TinyCC JIT)
+k build -o hello hello.k
+./hello                       # [1, 4, 9, 16] (native binary)
+```
+
+Scaffold, test, document, and format a project (`k.kcl` declares dependencies and `k task` recipes):
+
+```sh
+k new myapp && cd myapp
+k run && k test && k format --check .
+```
+
+See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manual archives), [More programs](samples/README.md), and [K project manifests](docs/design/kcl-dependencies.md).
+
+## At a Glance (`v0.8.4` Verified Metrics)
+
+| Metric | K (`v0.8.4`, `-O3 --lto --cpu=native`) | Extreme Rust (`rustc 1.98.1`, `lto=fat`, `cgu=1`, `panic=abort`, `cpu=native`) | Advantage |
+| :--- | ---: | ---: | :--- |
+| **Paired Runtime (10 workloads / 20 sizes, Apple M6)** | **20/20** (`--first k`) · **19/20** (`--first rust`, **0 slower**) | Baseline (`1.000×`) | **`1.240×`** overall (`1.125×` matched, **`1.867×`** idiomatic, **`1.408×`** `sexp-owned`) |
+| **3-Platform Runtime (macOS / Linux / Windows)** | 16 workloads · 48 platform cells | Original / Optimal Safe Rust | **48/48** faster vs original (`1.03×–4.53×`); **41/48** faster, **0/48** slower vs optimal |
+| **Peak Memory (RSS, 20 paired cases)** | Lower on **20/20** (`124.6 MB` on `sexp-owned`) | `324.8 MB` on `sexp-owned` | Up to **`2.61×` less RAM** |
+| **Executable Size (median, 20 cases)** | **`55.0 KB`** (`54.6–55.4 KB`) | `398.7 KB` (`397.4–418.1 KB`) | **`7.2×–7.6×` smaller** |
+| **Cold Release Build (`-O3 --lto`, median)** | **`503 ms`** (`474–538 ms`) | `1,251 ms` (`1,227–1,291 ms`) | **`2.4×–2.6×` faster** |
+| **Toolchain Install Footprint** | **`8.61 MB`** | `1,818.4 MB` | **`211×` smaller** |
+| **Formal Verification** | **18 TLA+ specs** + **91 Z3 SMT2** (352 checks) + **CBMC 6.11** | — | **0 errors**, **0 deadlocks**, **100% cover**, **81/81 planted mutants killed** (`41/41` CBMC) |
+| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`50,439/50,439`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **100% CI gate** · **`72/72` (`100%`)** spec citations · **`0.010%`** exemptions |
+
+## Why K
+
+- **100% Pure-K Self-Hosted Core (Zero C++)**: The entire compiler, CLI, LSP (`k lsp`), DAP (`k dap`), package/task runner (`k.kcl`, `k task`), and optional Cordis microkernel (`extensions/cordis/`) are written in K and verified by a **3-stage byte-for-byte fixed point** (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2), backed by only **5 pure-C11 host files (1,648 LOC)** and zero C++ across the repository.
+- **Predictable Memory Safety Without GC Pauses**: Growable values live on address-stable virtual-memory data stacks with guard-gap non-leap checks (`k_stack_check_large`) and rewind deterministically at scope exit. Compile-time lifetime checking (incl. LIFO `defer` shrink & exclusive `errdefer` ownership), bounds-check elimination (BCE), non-null `TY_REF` sentinel returns, and `defer` / `errdefer` / `using` deliver C-level storage control with zero implicit heap escapes.
+- **Faster Than Extreme Rust — Verified Head-to-Head & Across 3 OSes**: Beats maximum-optimization Rust (`opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native`) across paired workloads (**`1.240×`** overall under `--first k`, **`1.227×`** under `--first rust`; **`1.125×`** matched, **`1.867×`** idiomatic, **`1.408×`** `sexp-owned`), with **7.2× smaller** binaries, **2.5× faster** cold builds, and lower peak RSS on **20/20** cases.
+- **Zero-Dependency Native Mathematical Formal Verification (`k verify` & `k claims`)**: Ships a built-in pure-K theorem prover (`--solver builtin`, optional `--solver z3`) directly inside `k` — no external solver install required. Supports progressive safety qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `default abortfree;`, `default nowrap;`, `may_abort`), `requires`/`ensures`/`struct invariant`, inductive `while`/`for` `invariant`/`decreases` (with early `return`/`break`/`continue`), sound well-founded `recursive fn` + `decreases`, fieldless `enum` state machines & `match`, erased `spec fn`/`forall`/`exists`/`old`/`distinct`/`ghost`, statically proven race-free `par for` (emitting OpenMP/Clang/GCC pragmas), 3-phase `Vacuous`/`Weak-Spec`/`SMT-Verified` fail-closed proofs, `--freeze` escape-hatch lock, `--emit-repro`/`--replay`, and real C11 `--emit-bmc` CBMC harness export. See [Native Formal Verification](docs/formal_verification.md) and [Soundness Record](docs/SOUNDNESS_RECORD.md).
+- **Formally Verified & Literal 100.00% 4-OS Coverage Gate**: Concurrency primitives (`Condvar`-backed `Once`/`WaitGroup`/`Semaphore`/writer-fair `RwLock` via `SyncPrimitives` & `ContextAndPool`), cascading `Context` cancellation trees & bounded `http.pool`, reactor FD-reuse ABA freedom (`IoReactorFdReuse`), Cordis stream wakeups/lifecycle (`CordisTcpStream`), foreign-task quiesce-before-free (`ForeignTaskQuiesce`), compiler passes (`??` ownership, mixed-width folding, C-ABI alignment, BCE wrap-free & `BCE_INF` soundness), data-stack guard checks, UB-free relative-offset encoding, 64×64→128 wide arithmetic, UTC calendar bijection, constant-time 4-way HW AES-CTR/GHASH/U256/low-S, FIPS 186-5 P-256 keygen, RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/critical extensions, fail-closed TLS 1.3 validation & $2^{24}$ limits, Wave 11–12 parser/B-Tree/PRNG/TZif/streaming-JSON/W3C `traceparent` bounds, and dynamic `task_scope` memory safety are formally checked with **TLA+**, **Z3**, and **CBMC** (**81/81** planted mutants killed, **100%** CBMC cover), alongside **TSan / ASan+UBSan+LSan** and a literal **`100.00%`** merged 4-OS line-coverage gate across all tracked `S1..S8` subsystems (**0 missed lines**, **100%** `72/72` spec citations).
+- **Batteries-Included Zero-Dependency Pure-K Stdlib (143 Modules) & OS Reactor**: Ships a single-thread shared OS event-loop reactor (`kqueue`/`epoll`) with lock-free $O(1)$ directed Wakers, wakeable `sync::CancelToken`, zero-latency OS `Condvar`-backed `sync::{Condvar,Once,WaitGroup,Semaphore,RwLock}`, and structured `context` (cascading cancellation, deadlines, W3C `traceparent`); core ergonomics (`io`, `fmt` with exact IEEE-754 `parse_f64`, `fs`, `testing`, `rand`, cross-platform `time.tz`); native TLS 1.2/1.3 & SSRF-hardened streaming HTTP/HTTPS client (`http.client`), bounded Keep-Alive connection pool (`http.pool`), and smuggling-hardened `http.server` (`http.router`, `http.cookie`, `http.headers`, `http.mime`, `http.sse`); pure-K RFC 8446 TLS 1.3 + mTLS and constant-time cryptography (`aes256`, `xchacha20`, `ed25519`, `x25519`, `blake3`, `blake2b`, `sha3`, `sha256` HW-accelerated, `argon2`, `scrypt`, `hkdf`, `otp`, `jwt`); native compression & archives (`compress.gzip`, `compress.lz4`, `archive.tar`, `archive.zip`); rich encodings (`json`/`json.pointer`/`json.stream`, `toml`, `yaml`, `xml`, `ini`, `dotenv`, `cbor`, `msgpack`, `protobuf`, `asn1`, `pem`, `base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`); networking (`net.ip`, `net.dns`, `net.ws`, `net.mac`); data structures & math (`collections`, `collections.btree`, `heap`, `bloom`, `trie`, `ringbuf`, `graph`, `union_find`, `hll`, `fenwick`, `cms`, `interval`, `bigint`, `decimal`, `rational`, `complex`, `stats`); and ops/text/system tooling (`cli`, `log`, `metrics`, `rate`, `semver`, `path`, `url`, `uuid`, `time.duration`, `text.{diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`, `os`, `sys`, `term`).
+
+## Benchmarks vs Extreme Rust
+
+Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7 measured interleaved pairs per size, Apple M6, `rustc 1.98.1`, `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native` vs `k build -O3 --lto --cpu=native`, both `--first k` and `--first rust` orders):
+
+| Workload | Series | Size | K median | Extreme Rust median | Rust / K (`--first k`, 95% CI) | Rust / K (`--first rust`) | Peak RSS (K vs Rust) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `sum` | matched score | 16,000,000 | 24.51 ms | 31.17 ms | **`1.272×`** `[1.265, 1.280]` | **`1.279×`** | 62.8 vs 62.8 MB |
+| `calc` | matched score | 400,000 | 85.15 ms | 88.14 ms | **`1.034×`** `[1.031, 1.038]` | **`1.040×`** | 1.75 vs 1.78 MB |
+| `graph-csr` | matched score | 500,000 | 51.38 ms | 56.10 ms | **`1.094×`** `[1.078, 1.109]` | **`1.089×`** | 55.2 vs 55.3 MB |
+| `logscan` | matched score | 2,000,000 | 9.41 ms | 10.64 ms | **`1.129×`** `[1.117, 1.139]` | **`1.140×`** | 17.8 vs 17.8 MB |
+| `blur-rows` | matched holdout | 2,048 | 12.01 ms | 12.47 ms | **`1.026×`** `[0.989, 1.053]` | **`1.056×`** | **9.75 vs 17.39 MB** |
+| `lru-open` | matched holdout | 8,000,000 | 106.33 ms | 109.21 ms | **`1.034×`** `[1.022, 1.047]` | **`1.018×`** | **33.0 vs 35.2 MB** |
+| `file-copy` | matched holdout | 8 MiB | 1.97 ms | 2.04 ms | **`1.014×`** `[0.891, 1.141]` | `0.991×`* | 9.78 vs 9.80 MB |
+| `respond-dto` | idiomatic score | 400,000 | 102.80 ms | 216.64 ms | **`2.105×`** `[2.097, 2.111]` | **`2.108×`** | **1.75 vs 2.00 MB** |
+| `word-count` | idiomatic score | 4,000,000 | 116.37 ms | 198.22 ms | **`1.701×`** `[1.694, 1.708]` | **`1.637×`** | **105.8 vs 145.9 MB** |
+| `sexp-owned` | idiomatic holdout | 100,000 | 310.31 ms | 418.91 ms | **`1.347×`** `[1.335, 1.361]` | **`1.387×`** | **124.6 vs 324.8 MB** |
+| **Overall (20 sizes)** | **all workloads** | — | **20/20** (`--first k`) · **19/20** (`--first rust`) | Baseline | **`1.225×`** `[1.215, 1.236]` | **`1.224×`** `[1.214, 1.233]` | **Lower on 20/20** |
+
+> \* `v0.7.0` updates the paired aggregate to **`1.240×`** `[1.223, 1.258]` (`--first k`) / **`1.227×`** `[1.211, 1.243]` (`--first rust`), with **matched score `1.125×` / `1.124×`**, **idiomatic score `1.867×` / `1.882×`**, and **idiomatic holdout (`sexp-owned`) `1.408×` / `1.395×`** (`0/20` statistically slower). Per-workload table rows above reflect the `v0.6.0` manifest baseline (`file-copy 8 MiB` `0.991×` `[0.916, 1.074]` is an I/O tie). Reproduction & methodology: [`verification/perf-v070/README.md`](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) · [`verification/perf-v060/README.md`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · 3-OS cross-platform report (macOS ARM64, Linux ARM64 GCC 15.2, Windows x64 Clang 22, 7,620 raw samples): [`verification/platforms/pure-k-e2e/README.md`](https://github.com/kense-labs/klang/blob/main/verification/platforms/pure-k-e2e/README.md).
+
+## Formal Verification & 4-OS Coverage
+
+### Formal Verification Proof Ledger
+
+| Verification Layer | Engine & Artifacts | Scope & Verified Result |
+| :--- | :--- | :--- |
+| **Native Prover & Compiler Meta-Proofs** | **Z3 SMT2 + TLA+ TLC** (`verification/verify_all.py`, `bce_and_restrict.smt2`, `ClaimsCacheProtocol.tla`) | **19 Z3 soundness theorems + 12 planted mutants** (BCE, `restrict`, `par for`, loop Hoare & early-return, sound inductive recursion, self-closing gates) + **TLA+ TLC** (6,806,129 states, `queue=0`, cache-key mutant caught); see [`docs/SOUNDNESS_RECORD.md`](docs/SOUNDNESS_RECORD.md) |
+| **Concurrency & Runtime State Machines** | **TLA+ / TLC & Exhaustive BFS** (`specs/tla/*.tla`, 18 specs) | **0 errors, 0 deadlocks** across all 18 specs (`Blocking`, `ByteInterval`, `Channel`, `ContextAndPool` + `4/4` mutants, `CordisTcpStream` + `2/2` mutants, `DenseBatch`, `DenseLru`, `DirectAwait`, `DllFaultCleanup`, `ForeignTaskQuiesce` + `3/3` mutants, `IoReactor` + `5/5` mutants, `IoReactorFdReuse` + `2/2` mutants, `Mpmc`, `ResultStack`, `Spsc`, `SpscCached`, `SyncPrimitives` + `4/4` mutants, `WideRing`; **`20/20` TLA+ planted mutants killed**) |
+| **Compiler Passes, Arithmetic, TLS & Stdlib** | **Z3 SMT2** (`verification/**/*.smt2`, 91 files / 352 checks) | **0 errors**: `m1_proofs.smt2` (`8/8` `unsat`, `8/8` mutants: writer-fair `RwLock`, `Semaphore` conservation, `context` deadline/ceiling, `http.pool` caps, 19-digit `parse_f64` BV64, W3C `traceparent`), `wave11_proofs.smt2` (`8/8`, `8/8` mutants), `v082_proofs.smt2` (`6/6`), `v081_proofs.smt2` (`6/6`), `v080_proofs.smt2` (`7/7`), `v071_proofs.smt2` (`6/6`), `v070_proofs.smt2` (`6/6`), plus `v060_proofs.smt2`, `mul_wide.smt2`, `utc_bijection.smt2` (`19/19` Z3 mutants) |
+| **Bounded Model Checking + Mutants** | **CBMC 6.11** (`verify_v082.c`, `verify_v081.c`, `verify_v080.c`, `verify_v071.c`, `verify_v070.c`, `verify_v060.c`, `verify_v051.c`, `verify.c`) | **0 assertion failures** (`verify_v082.c` 10 properties, `22/22` = `100%` cover, `10/10` mutants; `verify_v081.c` `133/133`, `24/24` = `100%` cover, `10/10` mutants; `verify_v080.c` `146/146`, `4/4` mutants; `verify_v071.c` `31/31`, `4/4` mutants; `verify_v070.c` `94/94`, `4/4` mutants; plus `v060`/`v051`/`v050`); **`41/41` CBMC planted mutants killed** |
+| **Sanitizers & Exhaustive Scheduling** | **TSan + ASan + UBSan + LSan** (`verify_scope_exhaustive.c`, `-Werror=align-mismatch`) | **1,554/1,554** exhaustive dynamic `task_scope` schedules (`1/1` mutant, 0 leaks, 0 UAF, exact concurrency cap); **0 data races, 0 alignment UB** on shared `kqueue`/`epoll` reactor + TLS 1.3 (**`81/81` total planted mutants killed**) |
+
+Evidence: [`verification/ga-m1`](https://github.com/kense-labs/klang/blob/main/verification/ga-m1/README.md) · [`verification/stdlib-wave11`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-wave11/README.md) · [`verification/perf-v082`](https://github.com/kense-labs/klang/blob/main/verification/perf-v082/README.md) · [`verification/perf-v081`](https://github.com/kense-labs/klang/blob/main/verification/perf-v081/README.md) · [`verification/perf-v080`](https://github.com/kense-labs/klang/blob/main/verification/perf-v080/README.md) · [`verification/perf-v071`](https://github.com/kense-labs/klang/blob/main/verification/perf-v071/README.md) · [`verification/perf-v070`](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) · [`verification/perf-v060`](https://github.com/kense-labs/klang/blob/main/verification/perf-v060/README.md) · [`verification/hardening-v051`](https://github.com/kense-labs/klang/blob/main/verification/hardening-v051/README.md) · [`verification/stdlib-runtime-v050`](https://github.com/kense-labs/klang/blob/main/verification/stdlib-runtime-v050/README.md)
+
+### Unified 4-OS Source Coverage Gate (Linux + macOS + Windows + WASI)
+
+Exact merged metrics from `v0.8.4` (`9029d02`, `Coverage (100% Gate)` workflow — enforced at **100.0%** per subsystem):
+
+| Subsystem | Scope | Covered / Total Lines | Line Coverage | Notes |
+| :--- | :--- | ---: | ---: | :--- |
+| **`S1:compiler_core`** | Pure-C11 compiler host & JIT glue | 376 / 376 | **`100.00%`** | **0** missed lines |
+| **`S2:tools_lsp_dap`** | Host I/O hooks & CLI/LSP/DAP bridge | 803 / 803 | **`100.00%`** | **0** missed lines |
+| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, gzip/TLS/SHA256 | 14,326 / 14,326 | **`100.00%`** | **0** missed lines across all 6 headers |
+| **`S4:cordis`** | Optional pure-K microkernel extension | 3,520 / 3,520 | **`100.00%`** | **0** missed lines across all 12 modules |
+| **`S5:stdlib_k`** | Pure-K stdlib (124 modules: `context`, `http.pool`, `sync`, `io`, `fmt`, `fs`, `testing`, `rand`, `time.tz`, `json.stream`, `collections.btree`, `crypto.*`, `http.*`, …) | 20,057 / 20,057 | **`100.00%`** | **121/121** tracked files at **`100.00%`** |
+| **`S6:packages`** | Native `gfx`, `audio`, `ui`, `physics` packages | 11,357 / 11,357 | **`100.00%`** | **0** missed lines |
+| **Merged LLVM (`S1..S6`)** | **4-OS Union (170 tracked files)** | **50,439 / 50,439** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.010%`** (`4/39,072`, `< 0.500%` cap) |
+| **`S7:vscode_js`** | VS Code extension (`node --test`) | — | **`100.00%`** | 5/5 JS files · 47/47 tests (`--test-coverage-lines=100`) |
+| **`S8:scripts`** | Release, coverage, doc & install scripts | 2,412 / 2,412 | **`100.00%`** | 8/8 scripts at **`100.00%`** (`--enforce-min 100.0`) |
+| **Spec Citation Audit** | `docs/k_spec.md` normative sections | **72 / 72** | **`100.00%`** | **0** broken citations |
+
+> **Scope transparency**: `S1..S8` instruments the C11 host/JIT glue, runtime headers, pure-K stdlib, native packages, optional Cordis microkernel, VS Code extension, and tooling scripts (`scripts/coverage_report.py`). The pure-K self-hosted compiler sources under `src/k/` (~155k LOC) are not included in the `S1..S6` LLVM line-coverage denominator and are instead verified by the 3-stage byte-for-byte self-hosting fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2), Z3/CBMC pass proofs, and the full compiler/E2E test suite.
 
 ## Core architecture
 
-[![K core architecture. The compiler has three execution paths for native builds, WASI command modules, and in-process TinyCC. Cordis selects optional services from a project lock.](docs/diagrams/svg/core-architecture.svg)](docs/diagrams/svg/core-architecture.svg)
+[![K core architecture. The 100% pure-K self-hosted compiler drives native C/AArch64 builds, WASI command modules, and in-process TinyCC JIT, with an optional decoupled Cordis microkernel.](docs/diagrams/svg/core-architecture.svg)](docs/diagrams/svg/core-architecture.svg)
 
 The compiler—**100% self-hosted in K** (`src/k/`) and bootstrapped via a pure-C11 seed (`bootstrap/k_selfhost.{c,h}`) with a 3-stage byte-for-byte fixed point—owns K's syntax, types, lifetimes, and checked program representation. Native C builds (`--backend=c`, default), WASI command builds, and TinyCC JIT share the checker and generated C; on Apple Silicon macOS, an experimental pure-K AArch64 Mach-O backend (`k build --backend=native`, Phase 1) also compiles directly to signed native machine code with zero external C compiler, linker, or `codesign`. The K runtime (`src/runtime/`) supplies data-stack storage, task frames, the shared `kqueue`/`epoll` OS reactor, worker threads, and C ABI hooks.
 
-[Cordis](docs/design/cordis_microkernel.md) is an optional **100% pure-K** microkernel extension
-living in `extensions/cordis/`, strictly decoupled from the K core via a dynamic
-C-ABI extension hook (`src/k/lsp_io.k`, enabled only with `-DK_ENABLE_CORDIS=ON`). Each host selects services
-through versioned C-ABI interfaces, and a checked lock ties a selected graph to provider
-versions and tracked inputs. Cordis can be built completely standalone
-(`cmake -S extensions/cordis`, producing the pure-K `k-cordis` CLI and native hosts) or
-integrated into `k` (`-DK_ENABLE_CORDIS=ON`). Optional hosts support native diagnostics,
-bounded TCP streams, and queue policies.
-[Architecture notes](docs/architecture.md) ·
-[Cordis design](docs/design/cordis_microkernel.md) ·
-[Cordis CLI framework](docs/cordis_cli.md) ·
-[Module performance report (Chinese)](bench/MODULE_PERF.md)
+Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis code or symbols, zero C++). [Cordis](docs/design/cordis_microkernel.md) is an optional **100% pure-K** microkernel extension in `extensions/cordis/`, decoupled via a dynamic C-ABI hook (`src/k/lsp_io.k`, enabled only with `-DK_ENABLE_CORDIS=ON`) or built standalone (`cmake -S extensions/cordis`).
 
 [Architecture notes](docs/architecture.md) · [All 18 SVG diagrams](docs/diagrams.md) · [Cordis design](docs/design/cordis_microkernel.md) · [CHANGELOG](CHANGELOG.md)
 
-[![K dependency map. The CLI and editor share the loader and checker. A WASI host runs WebAssembly build artifacts. Optional hosts compose Cordis services.](docs/diagrams/svg/context-map.svg)](docs/diagrams/svg/context-map.svg)
+<a id="module-architecture"></a>
+<details>
+<summary>Subsystem &amp; module architecture map (click to expand — 18 full SVGs in <code>docs/diagrams.md</code>)</summary>
 
-Solid arrows show calls or compiler artifacts. Dashed indigo arrows show Cordis
-selection and service interfaces. Dotted gray arrows show runtime support shared
-with the generated program. The editor overlays unsaved documents and resolves
-packages offline. The optional source driver feeds generated K through the normal
-compiler entry point.
-A WASI host runs WebAssembly command modules and grants access to resources
-such as preopened directories.
-[Subsystem boundaries](docs/architecture.md#domain-boundaries-in-the-code)
+| Subsystem | Implementation | Diagram | Docs |
+| :--- | :--- | :--- | :--- |
+| **Context & boundaries** | CLI, `k lsp`, WASI host, optional Cordis | [`context-map.svg`](docs/diagrams/svg/context-map.svg) | [Architecture](docs/architecture.md#domain-boundaries-in-the-code) |
+| **Compiler front end** | `src/k/compiler/{program,lexer,parser,resolve}.k` | [`compiler-front-end.svg`](docs/diagrams/svg/compiler-front-end.svg) | [Front end](docs/implementation.md#2-front-end) |
+| **Semantic analysis** | `src/k/compiler/tc_*.k` (generics, lifetimes, closures, async) | [`semantic-analysis.svg`](docs/diagrams/svg/semantic-analysis.svg) | [Typechecker](docs/implementation.md#3-the-typechecker) |
+| **Optimizer, BCE & backends** | `src/k/compiler/{opt,bce,cg_*,native_*}.k` | [`c-backend.svg`](docs/diagrams/svg/c-backend.svg) · [`optimization-bce-pipeline.svg`](docs/diagrams/svg/optimization-bce-pipeline.svg) | [Pipeline](docs/implementation.md#1-pipeline) · [BCE](docs/implementation.md#5-bounds-check-elimination) |
+| **Target runtime & OS reactor** | `src/runtime/runtime_{impl,tasks,threads,os,ext}.h` | [`target-runtime.svg`](docs/diagrams/svg/target-runtime.svg) · [`data-stacks-memory.svg`](docs/diagrams/svg/data-stacks-memory.svg) | [Runtime](docs/implementation.md#7-the-runtime) |
+| **WebAssembly (WASI Preview 1)** | `k build --target wasm32-wasip1` | [`webassembly-target.svg`](docs/diagrams/svg/webassembly-target.svg) | [WASM design](docs/design/wasm.md#wasi-command-target) |
+| **C interoperability** | `extern`, `extern ptr fn`, `export [raw] fn` | [`c-interop.svg`](docs/diagrams/svg/c-interop.svg) | [C handles](docs/reference.md#owning-c-handles) · [Dynamic externs](docs/design/dynamic_externs.md) |
+| **CLI, builds, packages & DAP** | `src/k/{cli_main,build,packages,project_tasks,dap}.k` | [`toolchain.svg`](docs/diagrams/svg/toolchain.svg) | [CLI](docs/command_line.md) · [Packages](docs/packages.md) · [DAP](docs/design/debugging.md) |
+| **Language server (`k lsp`)** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/language-server.svg) | [Editors](docs/editors.md) · [LSP design](docs/design/language_server.md) |
+| **Stdlib & native packages** | `stdlib/**/*.k` (141 pure-K modules) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
+| **Optional Cordis & guests** | `extensions/cordis/` (pure K: `k-cordis`, TCP, ONNX, CPython/QuickJS/TS) | [`cordis.svg`](docs/diagrams/svg/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/hosted-providers.svg) | [Cordis design](docs/design/cordis_microkernel.md) · [Embedded languages](docs/design/embedded_languages.md) |
+| **Benchmarks vs Extreme Rust** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.7.0 report](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
-## Module architecture
-
-Select any diagram to open its editable SVG source.
-
-### Compiler front end
-
-[![Compiler front end. Program loading, lexing, parsing, and name resolution produce a source-located AST.](docs/diagrams/compiler-front-end.png)](docs/diagrams/svg/compiler-front-end.svg)
-
-`src/k/compiler/program.k` loads imports and determines global initialization order. The lexer
-and parser (`src/k/compiler/lexer.k`, `parser.k`) retain source spans. `src/k/compiler/resolve.k`
-resolves type names within the program's namespaces. The CLI and language server share the same
-pure-K front end.
-[Front-end implementation](docs/implementation.md#2-front-end)
-
-### Semantic analysis
-
-[![Semantic analysis. Types and generics, storage and ownership, and checked language forms produce specialized bodies and diagnostics.](docs/diagrams/semantic-analysis.png)](docs/diagrams/svg/semantic-analysis.svg)
-
-The checker specializes generic functions, validates reference roots and
-ownership transfers, and checks closure captures, typed decorators, and values
-that survive suspension. Checked function bodies carry the facts that subsequent
-passes use. [Type checker](docs/implementation.md#3-the-typechecker) ·
-[Async functions and decorators](docs/design/async_and_decorators.md)
-
-### Optimization and C backend
-
-[![The backend. Optimize checked bodies, prove bounds, emit C, and select native C, WASI SDK, or TinyCC.](docs/diagrams/c-backend.png)](docs/diagrams/svg/c-backend.svg)
-
-Optimization operates on checked specializations. Bounds-check elimination uses
-control-flow and aliasing facts. The emitter produces C layouts, calls, and
-task state machines, retaining runtime checks where the proof is insufficient.
-[Compiler pipeline](docs/implementation.md#1-pipeline) ·
-[Bounds-check elimination](docs/implementation.md#5-bounds-check-elimination)
-
-### WebAssembly target
-
-[![WebAssembly target. K checks the program with a 32-bit layout, generates C with checked stack growth, and calls WASI SDK Clang and its linker. The resulting .wasm exports _start and runs in a WASI Preview 1 host.](docs/diagrams/webassembly-target.png)](docs/diagrams/svg/webassembly-target.svg)
-
-`k build --target wasm32-wasip1` builds a `.wasm` command module with the K
-runtime linked in. Its fixed data-stack regions remain address-stable in linear
-memory. The compiler and runtime check available space before stack writes.
-The target supports cooperative `async` tasks, standard streams, arguments,
-clocks, and file access through preopened directories. Plain C sources declared
-by package `.build` files compile with the same WASI toolchain and link into the
-module; package caches are separated by target and toolchain. Worker threads,
-dynamic `extern` libraries, CMake and builtin native packages, browser integration,
-and component-model hosts remain roadmap work.
-[WebAssembly design](docs/design/wasm.md#wasi-command-target) ·
-[WASI integration tests](docs/testing.md#wasi-command-target)
-
-### Target runtime
-
-[![Target runtime. Data stacks hold growable values, task frames manage suspension and cleanup, and native workers communicate through typed queues.](docs/diagrams/target-runtime.png)](docs/diagrams/svg/target-runtime.svg)
-
-Growable local values use address-stable data stacks that can rewind at scope exit.
-Task frames preserve the state needed by `await` and run cleanup on cancellation.
-Native builds support isolated workers exchanging messages through typed queues.
-[Runtime implementation](docs/implementation.md#7-the-runtime) ·
-[Lexical task scopes](docs/design/async_and_decorators.md#lexical-task-scopes)
-
-### C interoperability
-
-[![C interoperability. K extern and export declarations define C signatures, resource ownership, and library binding.](docs/diagrams/c-interop.png)](docs/diagrams/svg/c-interop.svg)
-
-`extern` and `export fn` connect K to the native C ABI. Borrowed and owned handles
-make resource transfer explicit. Native libraries can take part in the link or be
-loaded through a dynamic `extern` declaration.
-[Owning C handles](docs/reference.md#owning-c-handles) ·
-[Dynamic externs](docs/design/dynamic_externs.md)
-
-### CLI, builds, and packages
-
-[![Toolchain. The CLI dispatches commands, resolves package inputs, and selects native or WASI builds.](docs/diagrams/toolchain.png)](docs/diagrams/svg/toolchain.svg)
-
-`k` scaffolds (`init`/`new`), checks, runs, tests (`test`), builds, debugs
-(`dap`), documents (`doc`), formats (`format`), diagnoses (`doctor`), and
-self-updates (`update`) K programs, provides shell completions (`completion`)
-and man pages (`help --man`), and manages packages and caches (`fetch`,
-`cache stats|prune|clean`).
-Package resolution supplies local or cached Git roots and native
-build metadata. `--target` selects native or WASI builds. Managed artifacts
-are keyed by build inputs, target and toolchain, and can be pruned or cleaned.
-When built with `-DK_ENABLE_CORDIS=ON`, `k` also adds the `k cordis` subcommand
-and locked provider flags; standalone Cordis builds provide `k-cordis`.
-[Command line](docs/command_line.md) · [Packages](docs/packages.md) ·
-[Debugging (DAP)](docs/design/debugging.md)
-
-### Language server
-
-[![Language server. Document overlays enter offline compiler analysis, which feeds indexes, navigation, completion, and Cordis diagnostics.](docs/diagrams/language-server.png)](docs/diagrams/svg/language-server.svg)
-
-`k lsp` serves JSON-RPC over stdio. Its workspace overlays open buffers on disk,
-reuses the compiler's analysis, and publishes diagnostics for the relevant revision.
-When built with `-DK_ENABLE_CORDIS=ON`, an explicitly selected Cordis provider can
-supplement diagnostics.
-[Editor integration](docs/editors.md) · [Language server design](docs/design/language_server.md)
-
-### Cordis microkernel (optional extension)
-
-[![Cordis lifecycle. Resolve the selected graph, verify its lock, activate a compatible provider, and retain its generation for the request.](docs/diagrams/cordis.png)](docs/diagrams/svg/cordis.svg)
-
-Located in `extensions/cordis/`, the optional Cordis extension resolves one
-selected provider per service and checks dependency versions and capabilities.
-Hosts verify digests, check the service ABI, and start a candidate before
-activation. A request pins its generation through completion. A failed
-replacement preserves the active generation.
-[Graph resolution](docs/design/cordis_microkernel.md#resolving-a-provider-graph) ·
-[Service lifecycle](docs/design/cordis_microkernel.md#shared-native-service-lifecycle)
-
-### Hosted providers
-
-[![Hosted providers. The application host activates bounded TCP streams and queue policies from a verified lock.](docs/diagrams/svg/hosted-providers.svg)](docs/diagrams/svg/hosted-providers.svg)
-
-The application host activates TCP stream and queue-policy providers from a
-verified graph. Queue capacity supplies backpressure. During replacement, active
-readers and their tasks retain the generation they started with until they drain
-and release it.
-[Bounded TCP streams](docs/design/cordis_microkernel.md#bounded-tcp-streams)
-
-### Libraries and native packages
-
-[![Libraries and packages. K modules expose the standard library and optional graphics, audio, UI, and physics APIs backed by native libraries.](docs/diagrams/libraries.png)](docs/diagrams/svg/libraries.svg)
-
-`stdlib/` contains core utilities, collections, I/O and native interface helpers.
-`packages/` supplies optional graphics, audio, UI, and physics APIs with native
-build inputs described by `.build` files.
-[Standard library](docs/stdlib.md) · [Native package dependencies](docs/packages.md)
-
-## Project status
-
-The latest stable release is **[`v0.4.1`](https://github.com/kense-labs/klang/releases/tag/v0.4.1)**
-([changelog](CHANGELOG.md)), shipping `SHA256SUMS`-verified prebuilt toolchains
-for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`).
-
-As of `v0.4.0`, the entire K compiler, CLI toolchain, LSP (`k lsp`), DAP (`k dap`), and optional
-Cordis microkernel (`extensions/cordis/`) are **100% self-hosted in K with zero C++ across the entire repository**,
-verified by a 3-stage byte-for-byte fixed point (`bootstrap/k_selfhost.{c,h}` == Stage-1 == Stage-2),
-with a 54.5% smaller pure-C11 host shim (`src/k_host.c`: `1,044` lines), pure-K Systems FFI
-(`extern ptr fn`, `export raw`, `c_fn_ptr`), and a Phase 1 pure-K native AArch64 Mach-O backend
-(`k build --backend=native` on Apple Silicon macOS — zero C/clang/ld/codesign, **2.1× faster** warm builds).
-
-K supports generics, tagged enums and pattern matching (including `.Variant`
-shorthand), struct update syntax (`..base`), destructuring bindings, optional
-chaining (`?.`) and null coalescing (`??`), named call arguments, concrete
-closures and specialized higher-order functions, checked dynamic callables,
-typed decorators, `defer` / `errdefer` / `using` deterministic cleanup,
-mainless top-level scripts with `async fn main()` / top-level `await` /
-`async { ... }` blocks, structured task scopes, cancellable async file/TCP I/O
-and typed channels, C callback gates and cross-thread async bridges, DLPack
-v0.8/v1.0 tensor C ABI interop, and source-level DAP debugging (`k dap`).
-Bounded TCP is the reference workload for the Cordis application host. WASI command
-programs run in Wasmtime.
-
-Default builds (`K_ENABLE_CORDIS=OFF`) contain the K core. CI exercises Linux, macOS, Windows and WASI and defines a source line coverage gate for each subsystem.
-[Development roadmap](docs/roadmap.md#milestones) ·
-[Testing & 99% coverage gate](docs/testing.md#source-based-coverage-and-99-gate)
-
-## Build from source
-
-Use CMake 3.27 or newer, a C11 compiler, Git, and Python 3 for the tests (zero C++
-compiler required, including for the optional pure-K Cordis extension).
-Run the build from the repository root.
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
-```
-
-Add `-DK_BUILTIN_LIBS=all` at configure time to include the graphics,
-audio, UI, and physics packages. Default builds are pure K core
-(`K_ENABLE_CORDIS=OFF`); build the optional Cordis extension standalone with
-`cmake -S extensions/cordis -B build-cordis`, or attach it to `k` with
-`-DK_ENABLE_CORDIS=ON`. On macOS, install Xcode or the Xcode Command
-Line Tools. With the Visual Studio generator, the compiler is
-`build/Release/k.exe`. [Toolchain configuration](docs/command_line.md) ·
-[Native package dependencies](docs/packages.md)
+</details>
 
 ## Install a release
 
@@ -257,12 +196,10 @@ curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/insta
 irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex
 ```
 
-Pass `--version <tag>`, `--profile <default|core>`, `--dir <path>`, or
-`--no-modify-path` (`-Version`, `-InstallDir`, `-NoModifyPath` on PowerShell) to
-customize the install:
+Pass `--version <tag>`, `--profile <default|core|cloud>`, `--dir <path>`, or `--no-modify-path` (`-Version`, `-InstallDir`, `-NoModifyPath` on PowerShell) to customize the install:
 
 ```sh
-# Install a specific release with the reproducible macOS arm64 core profile
+# Install a specific release with the macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
   sh -s -- --version v0.8.5 --profile core
 
@@ -280,8 +217,7 @@ Use [mise](https://mise.jdx.dev)'s native `github:` backend so `k` and its sibli
 mise use -g github:kense-labs/klang
 ```
 
-Or define a short `k` alias in `mise.toml` (and optionally pin a `core`
-asset pattern):
+Or define a short `k` alias in `mise.toml`:
 
 ```toml
 [tool_alias]
@@ -299,7 +235,9 @@ k = "latest"
 
 Verify the archive against the release's `SHA256SUMS`, extract it, and put the directory containing `k` on `PATH` with its sibling runtime files intact. On Linux, in-process execution needs system C library development headers; on macOS, it needs Xcode or Command Line Tools. [GitHub releases](https://github.com/kense-labs/klang/releases)
 
-## Run a program
+Choose the Linux `cloud` archive for the prebuilt optional Cordis inference gateway and ONNX Runtime CPU provider (`k-cordis` / `k cordis`). [Gateway setup](docs/design/cordis_microkernel.md#loopback-inference-gateway)
+
+## IDE: KStudio
 
 For an out-of-the-box desktop IDE experience with K (`.k`) and KCL (`.kcl`), download **[KStudio](https://github.com/kense-labs/kstudio)** — a native GPU-accelerated IDE built with Rust & GPUI (zero telemetry, MIT-licensed):
 

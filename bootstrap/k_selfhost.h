@@ -162,7 +162,6 @@ struct CgStr_g {
     uint32_t len_g;
 };
 
-typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct { k_u32 *data; int64_t len; } sl_u32;
 
 typedef struct ParseState_g ParseState_g;
@@ -513,6 +512,22 @@ struct TcFnValBind_g {
     uint32_t set_len_g;
 };
 
+typedef struct AstCallData_g AstCallData_g;
+struct AstCallData_g {
+    uint32_t tyargs_off_g;
+    uint32_t tyargs_len_g;
+    uint32_t args_off_g;
+    uint32_t args_len_g;
+    uint32_t argnames_off_g;
+    uint32_t argnames_len_g;
+    uint32_t trailing_g;
+    uint32_t async_block_fn_g;
+    uint32_t task_stage_g;
+    uint8_t task_await_g;
+    uint8_t decorator_forward_g;
+    uint8_t decorator_await_g;
+};
+
 typedef struct TcCallPlan_g TcCallPlan_g;
 typedef TcCallPlan_g *r_TcCallPlan_g K_ALIGN1;
 typedef struct TcCallInfo_g TcCallInfo_g;
@@ -694,18 +709,18 @@ struct BuiltinMeta_g {
 };
 
 struct TcCallPlan_g {
-    uint32_t fn_id_g;
+    uint32_t best_fn_g;
+    int64_t spec_arg_base_g;
+    int64_t spec_arg_cnt_g;
+    int64_t spec_nw_g;
+    int64_t bbase_g;
     int64_t arg_base_g;
     int64_t node_base_g;
-    int64_t binding_base_g;
-    int64_t spec_base_g;
-    int64_t spec_count_g;
-    int64_t written_g;
-    uint64_t default_mask_g;
-    int64_t candidates_g;
-    uint8_t conditional_g;
-    uint8_t generic_float_g;
-    uint8_t function_value_g;
+    uint64_t call_def_mask_g;
+    int64_t call_cand_cnt_g;
+    uint8_t optchain_call_g;
+    uint8_t fnval_cands_only_g;
+    uint8_t gen_flex_f64_g;
 };
 
 typedef struct TcCastDepEdge_g TcCastDepEdge_g;
@@ -849,6 +864,218 @@ struct BceChain_g {
     uint32_t root_g;
     uint8_t anycross_g;
     uint8_t rootonlycross_g;
+};
+
+typedef struct VnCtx_g VnCtx_g;
+typedef k_i32 *r_i32 K_ALIGN1;
+struct VnCtx_g {
+    r_u32 fn_id_g;
+    r_u32 sp_id_g;
+    r_u32 root_fn_id_g;
+    r_u32 root_sp_id_g;
+    r_u32 fn_dec_entry_g;
+    r_u32 active_enum_id_g;
+    r_b in_spec_g;
+    r_b in_old_g;
+    r_b ok_g;
+    r_i32 inline_depth_g;
+    r_i32 loop_depth_g;
+    r_i32 next_qid_g;
+    r_u32 next_arr_ver_g;
+    r_u32 path_cond_g;
+    r_u32 req_all_vn_g;
+    r_u32 result_vn_g;
+    r_u32 ens_expr_nid_g;
+    r_i32 struct_inv_sval_g;
+    r_u32 cur_inv_off_g;
+    r_u32 cur_inv_len_g;
+    r_u32 cur_dec_nid_g;
+    r_u32 cur_dec_before_g;
+    r_u32 cur_for_vid_g;
+    r_u32 cur_for_iarb_g;
+    r_i64 cur_sa_mark_g;
+    r_b cur_has_break_g;
+    r_b used_houdini_g;
+    r_i64 bmc_unwind_g;
+    r_u32 bmc_broke_g;
+    k_rref fail_why_g;
+    k_rref nodes_g;
+    k_rref vars_g;
+    k_rref svals_g;
+    k_rref sval_fields_g;
+    k_rref param_vns_g;
+    k_rref param_slens_g;
+    k_rref param_arr0_g;
+    k_rref param_est_g;
+    k_rref param_ety_g;
+    k_rref param_parent_g;
+    k_rref param_boff_g;
+    k_rref param_spis_g;
+    k_rref call_old_vns_g;
+    k_rref call_old_arrs_g;
+    k_rref call_arg_nids_g;
+    k_rref local_arr_vids_g;
+    k_rref local_arr_spis_g;
+    k_rref ovf_checks_g;
+    k_rref req_nodes_g;
+    k_rref loop_vcs_g;
+    k_rref exit_assumps_g;
+    k_rref scope_assumps_g;
+    k_rref mod_scratch_g;
+    k_rref eq_sub_vid_g;
+    k_rref eq_sub_nid_g;
+    k_rref binds_g;
+    k_rref snap_stack_g;
+    k_rref qbinds_g;
+    k_rref arm_binds_g;
+    k_rref pterms_g;
+    k_rref p_tmp_g;
+    k_rref cube_lits_g;
+    k_rref cube_quants_g;
+    k_rref cube_qneg_g;
+    k_rref lo_cur_g;
+    k_rref hi_cur_g;
+    k_rref lin_rows_g;
+    k_rref lin_coeffs_g;
+    k_rref model_vals_g;
+    r_b model_valid_g;
+    r_i32 cubes_used_g;
+    k_rref slice_len_m_g;
+    k_rref slice_e0_m_g;
+    k_rref slice_e1_m_g;
+    k_rref qval_stack_g;
+    k_rref qid_stack_g;
+};
+
+typedef struct I128_g I128_g;
+struct I128_g {
+    uint8_t neg_g;
+    uint64_t hi_g;
+    uint64_t lo_g;
+};
+
+typedef struct VnVarInfo_g VnVarInfo_g;
+struct VnVarInfo_g {
+    I128_g lo_g;
+    I128_g hi_g;
+    uint8_t is_bool_g;
+    uint8_t is_slice_l_g;
+    uint8_t is_sel_g;
+    int32_t slice_pi_g;
+    uint32_t sel_arr_g;
+    uint32_t sel_idx_g;
+    int32_t param_pi_g;
+    uint8_t op_kind_g;
+    uint32_t op_a_g;
+    uint32_t op_b_g;
+};
+
+typedef struct VnNode_g VnNode_g;
+struct VnNode_g {
+    uint8_t kind_g;
+    uint32_t a_g;
+    uint32_t b_g;
+    uint32_t c_g;
+    int32_t aux_g;
+    I128_g val_g;
+};
+
+typedef struct VnPolyRef_g VnPolyRef_g;
+struct VnPolyRef_g {
+    uint8_t ok_g;
+    int64_t off_g;
+    int64_t len_g;
+};
+
+typedef struct VnTerm_g VnTerm_g;
+struct VnTerm_g {
+    I128_g c_g;
+    uint64_t exps_lo_g;
+    uint64_t exps_hi_g;
+};
+
+typedef struct AstContract_g AstContract_g;
+struct AstContract_g {
+    uint8_t is_ensures_g;
+    AstSpan_g name_g;
+    uint32_t expr_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+};
+
+typedef struct VsmtOpts_g VsmtOpts_g;
+struct VsmtOpts_g {
+    int64_t timeout_ms_g;
+    uint8_t json_mode_g;
+    uint8_t no_cache_g;
+    uint8_t replay_g;
+    uint8_t no_mutant_g;
+    uint8_t bmc_mode_g;
+    int64_t bmc_unwind_g;
+};
+
+typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
+typedef struct VsmtCtx_g VsmtCtx_g;
+struct VsmtCtx_g {
+    r_u32 fn_id_g;
+    r_u32 sp_id_g;
+    r_u32 root_fn_id_g;
+    r_u32 root_sp_id_g;
+    r_b in_spec_g;
+    r_b in_old_g;
+    r_b has_ovf_g;
+    r_b has_loop_vc_g;
+    r_b ok_g;
+    r_i32 loop_depth_g;
+    r_i64 next_qid_g;
+    r_i64 next_lv_g;
+    r_i64 path_o_g;
+    r_i64 path_l_g;
+    r_i64 res_o_g;
+    r_i64 res_l_g;
+    r_u32 ens_expr_nid_g;
+    r_i32 struct_inv_sval_g;
+    r_u32 cur_inv_off_g;
+    r_u32 cur_inv_len_g;
+    r_u32 cur_dec_nid_g;
+    r_i64 cur_dec_bo_g;
+    r_i64 cur_dec_bl_g;
+    r_u32 cur_for_vid_g;
+    r_i64 cur_for_iao_g;
+    r_i64 cur_for_ial_g;
+    r_i64 cur_sa_mark_g;
+    r_b cur_has_break_g;
+    r_i64 fn_dec_eo_g;
+    r_i64 fn_dec_el_g;
+    r_u32 active_enum_id_g;
+    k_rref fail_why_g;
+    k_rref binds_g;
+    k_rref snap_stack_g;
+    k_rref param_ov_g;
+    k_rref call_old_ov_g;
+    k_rref call_old_arrs_g;
+    k_rref call_arg_nids_g;
+    k_rref local_arr_vids_g;
+    k_rref local_arr_spis_g;
+    k_rref local_arr_etys_g;
+    k_rref sub_spis_g;
+    k_rref sub_parents_g;
+    k_rref sub_boffs_g;
+    k_rref sub_slens_g;
+    k_rref param_svals_g;
+    k_rref svals_g;
+    k_rref sval_foff_g;
+    k_rref sval_flen_g;
+    k_rref scope_assumps_g;
+    k_rref qbinds_g;
+    k_rref arm_binds_g;
+    k_rref mod_scratch_g;
+    k_rref tmp_buf_g;
+    k_rref ovf_buf_g;
+    k_rref decls_buf_g;
+    k_rref exit_buf_g;
+    k_rref loop_vc_buf_g;
 };
 
 typedef a32_u8 *r_a32_u8 K_ALIGN1;
@@ -1007,13 +1234,6 @@ struct CgScanProfile_g {
 };
 
 typedef int8_t *r_i8 K_ALIGN1;
-typedef struct CgTaskBox_g CgTaskBox_g;
-struct CgTaskBox_g {
-    uint32_t child_sp_g;
-    uint32_t erased_sp_g;
-    CgStr_g cname_g;
-};
-
 typedef struct CgRenderFnReq_g CgRenderFnReq_g;
 struct CgRenderFnReq_g {
     uint32_t t_g;
@@ -1384,27 +1604,6 @@ struct PlDeclPkg_g {
     int64_t line_g;
 };
 
-struct ShTc_g {
-    int64_t name_o_g;
-    int64_t name_l_g;
-    int64_t style_o_g;
-    int64_t style_l_g;
-    int64_t cc_o_g;
-    int64_t cc_l_g;
-    int64_t cxx_o_g;
-    int64_t cxx_l_g;
-    int64_t ver_o_g;
-    int64_t ver_l_g;
-    int64_t desc_o_g;
-    int64_t desc_l_g;
-    int64_t id_o_g;
-    int64_t id_l_g;
-    int64_t how_o_g;
-    int64_t how_l_g;
-    int64_t banner_o_g;
-    int64_t banner_l_g;
-};
-
 typedef struct ShBuildOpts_g ShBuildOpts_g;
 struct ShBuildOpts_g {
     uint8_t debug_g;
@@ -1592,6 +1791,27 @@ struct CliConfig_g {
     ShBuildOpts_g buildopts_g;
 };
 
+struct ShTc_g {
+    int64_t name_o_g;
+    int64_t name_l_g;
+    int64_t style_o_g;
+    int64_t style_l_g;
+    int64_t cc_o_g;
+    int64_t cc_l_g;
+    int64_t cxx_o_g;
+    int64_t cxx_l_g;
+    int64_t ver_o_g;
+    int64_t ver_l_g;
+    int64_t desc_o_g;
+    int64_t desc_l_g;
+    int64_t id_o_g;
+    int64_t id_l_g;
+    int64_t how_o_g;
+    int64_t how_l_g;
+    int64_t banner_o_g;
+    int64_t banner_l_g;
+};
+
 typedef struct ProgPackage_g ProgPackage_g;
 struct ProgPackage_g {
     AstSpan_g name_g;
@@ -1621,6 +1841,19 @@ struct ProgQueueItem_g {
     uint32_t imp_end_col_g;
 };
 
+typedef struct AstDiag_g AstDiag_g;
+struct AstDiag_g {
+    AstSpan_g msg_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+    uint8_t is_warn_g;
+    uint32_t rel_off_g;
+    uint32_t rel_len_g;
+};
+
 typedef struct ProgFile_g ProgFile_g;
 struct ProgFile_g {
     AstSpan_g path_g;
@@ -1641,8 +1874,6 @@ struct AstImport_g {
     uint32_t end_col_g;
     uint8_t relative_g;
 };
-
-typedef struct { uint8_t e[24]; } a24_u8;
 
 struct ParseState_g {
     int64_t pos_g;
@@ -1701,8 +1932,9 @@ struct LexErr_g {
     uint32_t tok_len_g;
 };
 
-typedef struct { double e[1]; } a1_f64;
+typedef struct { uint8_t e[24]; } a24_u8;
 
+typedef k_u64 *r_u64 K_ALIGN1;
 typedef struct AstNsAlias_g AstNsAlias_g;
 struct AstNsAlias_g {
     AstSpan_g name_g;
@@ -1795,19 +2027,6 @@ struct AstVarDeclData_g {
     uint32_t inits_len_g;
     uint32_t type_id_g;
     AstSpan_g doc_g;
-};
-
-typedef struct AstDiag_g AstDiag_g;
-struct AstDiag_g {
-    AstSpan_g msg_g;
-    int32_t fileidx_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    uint32_t end_line_g;
-    uint32_t end_col_g;
-    uint8_t is_warn_g;
-    uint32_t rel_off_g;
-    uint32_t rel_len_g;
 };
 
 typedef struct AstGenericParam_g AstGenericParam_g;
@@ -2985,6 +3204,13 @@ struct CgSpecInfo_g {
     uint8_t live_g;
 };
 
+typedef struct CgTaskBox_g CgTaskBox_g;
+struct CgTaskBox_g {
+    uint32_t child_sp_g;
+    uint32_t erased_sp_g;
+    CgStr_g cname_g;
+};
+
 typedef struct CgTaskCode_g CgTaskCode_g;
 struct CgTaskCode_g {
     CgStr_g frame_g;
@@ -3170,15 +3396,6 @@ struct CgTfLitScope_g {
     int64_t vals_mark_g;
 };
 
-typedef struct CgSuEntry_g CgSuEntry_g;
-struct CgSuEntry_g {
-    uint32_t ep_g;
-    int32_t n_g;
-    uint32_t id_nid_g;
-    int32_t useloop_g;
-    int32_t declloop_g;
-};
-
 typedef struct CgLocRef_g CgLocRef_g;
 struct CgLocRef_g {
     int32_t fileidx_g;
@@ -3199,6 +3416,17 @@ struct CgDispEntry_g {
     uint32_t specs_len_g;
     CgStr_g cname_g;
 };
+
+typedef struct CgSuEntry_g CgSuEntry_g;
+struct CgSuEntry_g {
+    uint32_t ep_g;
+    int32_t n_g;
+    uint32_t id_nid_g;
+    int32_t useloop_g;
+    int32_t declloop_g;
+};
+
+typedef struct { CgStr_g e[4]; } a4_CgStr_g;
 
 typedef struct CgDbgFn_g CgDbgFn_g;
 struct CgDbgFn_g {

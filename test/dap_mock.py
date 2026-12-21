@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic mock-backend DAP protocol test suite for k dap.
+"""Deterministic mock-backend DAP protocol test suite for src/dap.h.
 
 Exercises `k dap` with a synthetic mock `lldb-dap` backend (`--lldb-dap`) and a
 crafted `.debug.json` + synthetic guest memory map so every K value decoder,
@@ -94,7 +94,6 @@ if MODE == "crash_init":
     sys.stderr.flush()
     sys.exit(2)
 
-launch_seq = None
 while True:
     msg = recv()
     if msg is None:
@@ -116,24 +115,16 @@ while True:
 
     if cmd == "initialize":
         ok({"supportsMemoryReferences": True, "supportsReadMemoryRequest": True})
-        if MODE != "deferred_launch":
-            send({"type": "event", "event": "initialized"})
+        send({"type": "event", "event": "initialized"})
     elif cmd == "launch":
-        if MODE == "deferred_launch":
-            launch_seq = rseq
-            send({"type": "event", "event": "initialized"})
-        else:
-            ok()
-            send({"type": "event", "event": "stopped", "body": {"reason": "breakpoint", "threadId": 1}})
+        ok()
+        send({"type": "event", "event": "stopped", "body": {"reason": "breakpoint", "threadId": 1}})
     elif cmd == "setBreakpoints":
         ok({"breakpoints": [{"verified": True, "line": bp.get("line", 1)} for bp in args.get("breakpoints", [])]})
     elif cmd == "setFunctionBreakpoints":
         ok({"breakpoints": [{"verified": True} for _ in args.get("breakpoints", [])]})
     elif cmd == "configurationDone":
         ok()
-        if launch_seq is not None:
-            send({"type": "response", "request_seq": launch_seq, "success": True, "command": "launch"})
-            launch_seq = None
     elif cmd == "threads":
         ok({"threads": [{"id": 1, "name": "main"}]})
     elif cmd == "stackTrace":
@@ -302,7 +293,7 @@ class DapClient:
         seq = self.send(command, arguments)
         while True:
             msg = self._read_one()
-            assert msg is not None, f"EOF waiting for {command} (status {self.proc.poll()}): {self.proc.stderr.read()!r}"
+            assert msg is not None, f"EOF waiting for {command}"
             if msg.get("type") == "response" and msg.get("request_seq") == seq:
                 return msg
             if msg.get("type") == "event":
@@ -672,23 +663,9 @@ def run_mock_dap_suite(exe: Path):
         root = Path(td)
         mock_py = root / "mock_lldb_dap.py"
         mock_py.write_text(MOCK_BACKEND_SCRIPT, encoding="utf-8")
-        mock_env = dict(os.environ)
         if os.name == "nt":
-            scripts = str(Path(__file__).resolve().parents[1] / "scripts")
-            if scripts not in sys.path:
-                sys.path.insert(0, scripts)
-            import toolchain as tc
-
-            clang = tc.find_clang_c()
-            if clang is None:
-                raise RuntimeError("clang is required to build the Windows DAP mock launcher")
-            mock_bin = root / "mock_lldb_dap.exe"
-            source = Path(__file__).with_name("dap_mock_launcher.c")
-            build = subprocess.run([clang.cc, str(source), "-o", str(mock_bin)],
-                                   capture_output=True, text=True)
-            if build.returncode != 0:
-                raise RuntimeError(f"could not build the Windows DAP mock launcher\n{build.stderr}")
-            mock_env.update(K_MOCK_DAP_PYTHON=sys.executable, K_MOCK_DAP_SCRIPT=str(mock_py))
+            mock_bin = root / "mock_lldb_dap.cmd"
+            mock_bin.write_text(f'@"{sys.executable}" "{mock_py}" %*\r\n', encoding="utf-8")
         else:
             mock_bin = root / "mock_lldb_dap"
             mock_bin.write_text(f"#!/bin/sh\nexec \"{sys.executable}\" \"{mock_py}\" \"$@\"\n", encoding="utf-8")
@@ -716,14 +693,14 @@ def run_mock_dap_suite(exe: Path):
         r = subprocess.run([str(exe), "dap", "--probe", "--lldb-dap", mock_bin.name],
                            env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", "")),
                            capture_output=True, text=True)
-        assert r.returncode == 0 and Path(r.stdout.strip()).samefile(mock_bin), r
+        assert r.returncode == 0 and str(mock_bin) in r.stdout, r
 
         # 2. Initialize failure: backend exits during init
         c_crash = DapClient([str(exe), "dap", "--lldb-dap", str(mock_bin)],
-                            env=dict(mock_env, K_MOCK_DAP_MODE="crash_init"))
+                            env=dict(os.environ, K_MOCK_DAP_MODE="crash_init"))
         try:
             resp = c_crash.request("initialize", {"adapterID": "klang"})
-            assert not resp["success"] and "exited during initialize" in resp.get("message", ""), resp
+            assert not resp["success"] and "exited during initialize" in resp.get("message", "")
         finally:
             c_crash.close()
 
@@ -734,7 +711,7 @@ def run_mock_dap_suite(exe: Path):
         fake_exe = root / "fake_app"
         fake_exe.write_text("dummy", encoding="utf-8")
 
-        env = dict(mock_env, K_MOCK_DAP_MEM=str(mem_path), K_MOCK_DAP_MODE="normal")
+        env = dict(os.environ, K_MOCK_DAP_MEM=str(mem_path), K_MOCK_DAP_MODE="normal")
         stdlib_dir = str(Path(__file__).resolve().parent.parent / "stdlib")
         c = DapClient([str(exe), "dap", "--lldb-dap", str(mock_bin), "--stdlib", stdlib_dir, "--cc", "clang"], env=env)
         try:
@@ -982,27 +959,12 @@ def run_mock_dap_suite(exe: Path):
         c_auto = DapClient([str(exe), "dap", "--lldb-dap", str(mock_bin)], env=env)
         try:
             assert c_auto.request("initialize", {"adapterID": "klang"})["success"]
-            launch = c_auto.request("launch", {"program": str(k_auto)})
-            assert launch["success"], launch
+            assert c_auto.request("launch", {"program": str(k_auto)})["success"]
             c_auto.wait_event("initialized")
             assert c_auto.request("configurationDone")["success"]
             assert c_auto.request("disconnect")["success"]
         finally:
             c_auto.close()
-
-        # Some adapters acknowledge launch only after configurationDone.
-        from dap_protocol import DapClient as ProtocolClient
-
-        c_deferred = ProtocolClient([str(exe), "dap", "--lldb-dap", str(mock_bin)],
-                                    env=dict(mock_env, K_MOCK_DAP_MODE="deferred_launch"))
-        try:
-            assert c_deferred.request("initialize", {"adapterID": "klang"})["success"]
-            launch_seq = c_deferred.send("launch", {"program": str(fake_exe)})
-            c_deferred.wait_event("initialized", launch_seq)
-            assert c_deferred.request("configurationDone")["success"]
-            assert c_deferred.wait_response(launch_seq, "launch")["success"]
-        finally:
-            c_deferred.close()
 
         # 6. Fault-injected FindLldbDap not-found path (active in K_COVERAGE_BUILD)
         c_nofind = DapClient([str(exe), "dap"], env=dict(os.environ, K_TEST_FAULT_INJECT="dap.no_lldb_dap"))

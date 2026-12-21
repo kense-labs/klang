@@ -444,6 +444,26 @@ recursive fn comp_clone_node_inner(nid: u32) -> u32 {
         nn.a = comp_clone_node(n.a);
         nn.b = comp_clone_node(n.b);
         nn.c = comp_clone_node(n.c);
+        if n.ebind > 0 && n.ebind - 1 < g_ast_loop_invs.len {
+            let lr = g_ast_loop_invs[n.ebind - 1];
+            let cbase = g_tmp_contracts.len;
+            var ci: u32 = 0;
+            while ci < lr.invs_len {
+                var ct = g_ast_contracts[(lr.invs_off + ci) as i64];
+                ct.expr = comp_clone_node(ct.expr);
+                g_tmp_contracts.push(ct);
+                ci += 1;
+            }
+            let ioff, ilen = ast_commit_contracts(cbase);
+            g_ast_loop_invs.push(AstLoopInvRange { invs_off: ioff, invs_len: ilen });
+            nn.ebind = g_ast_loop_invs.len as i32;
+        }
+        return ast_new_node(nn);
+    }
+    if k == NK_QUANT {
+        nn.a = comp_clone_node(n.a);
+        nn.b = comp_clone_node(n.b);
+        nn.c = comp_clone_node(n.c);
         return ast_new_node(nn);
     }
     if k == NK_DOT {

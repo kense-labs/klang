@@ -10,28 +10,29 @@ import .ast;
 var g_err_buf: u8[>..<] = [];
 
 struct ParseState {
-    pos:            i64     = 0,
-    shr_half:       bool    = false,
-    fileidx:        i32     = 0,
-    record_roles:   bool    = false,
-    no_struct_lit:  bool    = false,
-    constcond:      bool    = false,
-    stmt_level:     bool    = false,
-    stmt_ended:     bool    = false,
-    forbindtype:    bool    = false,
-    declseen:       bool    = false,
-    has_top_stmt:   bool    = false,
-    eoferror:       bool    = false,
-    tentative:      i32     = 0,
-    curfn:          u32     = NO_ID,
-    top_main:       u32     = NO_ID,
-    cur_top_block:  u32     = NO_ID,
-    top_root_blk:   u32     = NO_ID,
-    pendingdot:     u32     = NO_ID,
+    pos:              i64     = 0,
+    shr_half:         bool    = false,
+    fileidx:          i32     = 0,
+    record_roles:     bool    = false,
+    no_struct_lit:    bool    = false,
+    constcond:        bool    = false,
+    stmt_level:       bool    = false,
+    stmt_ended:       bool    = false,
+    forbindtype:      bool    = false,
+    declseen:         bool    = false,
+    has_top_stmt:     bool    = false,
+    eoferror:         bool    = false,
+    tentative:        i32     = 0,
+    depth:            i32     = 0,
+    curfn:            u32     = NO_ID,
+    top_main:         u32     = NO_ID,
+    cur_top_block:    u32     = NO_ID,
+    top_root_blk:     u32     = NO_ID,
+    pendingdot:       u32     = NO_ID,
     using_anon_seq:   i64     = 0,
     default_fn_flags: u32     = 0,
     filens:           AstSpan = AstSpan {},
-    curns:          AstSpan = AstSpan {},
+    curns:            AstSpan = AstSpan {},
     // Zero-exception error state
     failed:       bool    = false,
     err_msg:      AstSpan = AstSpan {},
@@ -430,11 +431,24 @@ fn ps_at_may_abort(p: const ParseState&, src: const u8[:]) -> bool {
            nx == TK_SIMD || nx == TK_EXTERN || nx == TK_EXPORT || nx == TK_IDENT;
 }
 
+fn ps_at_spec(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "spec") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    return nx == TK_FN || nx == TK_RECURSIVE || nx == TK_IDENT;
+}
+
+fn ps_at_nowrap(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "nowrap") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    return nx == TK_FN || nx == TK_RECURSIVE || nx == TK_THREADFN ||
+           nx == TK_SIMD || nx == TK_EXTERN || nx == TK_EXPORT || nx == TK_IDENT;
+}
+
 fn ps_at_default_directive(p: const ParseState&, src: const u8[:]) -> bool {
     if !ps_at_ident(p, src, "default") { return false; }
     if ps_peek_kind(p, 1) != TK_IDENT { return false; }
     let w = ps_raw_at(p.pos + 1, src);
-    return sh_bytes_eq(w, "abortfree") || sh_bytes_eq(w, "checkfree") || sh_bytes_eq(w, "total");
+    return sh_bytes_eq(w, "abortfree") || sh_bytes_eq(w, "checkfree") || sh_bytes_eq(w, "total") || sh_bytes_eq(w, "nowrap");
 }
 
 fn ps_at_deprecated(p: const ParseState&, src: const u8[:]) -> bool {
@@ -449,7 +463,7 @@ fn ps_at_deprecated(p: const ParseState&, src: const u8[:]) -> bool {
     }
     if k == TK_IDENT {
         let w = ps_raw_at(idx, src);
-        return sh_bytes_eq(w, "inline") || sh_bytes_eq(w, "checkfree") || sh_bytes_eq(w, "abortfree") || sh_bytes_eq(w, "total") || sh_bytes_eq(w, "may_abort") || sh_bytes_eq(w, "pure");
+        return sh_bytes_eq(w, "inline") || sh_bytes_eq(w, "checkfree") || sh_bytes_eq(w, "abortfree") || sh_bytes_eq(w, "total") || sh_bytes_eq(w, "may_abort") || sh_bytes_eq(w, "pure") || sh_bytes_eq(w, "nowrap");
     }
     return false;
 }
@@ -539,7 +553,7 @@ fn ps_starts_next(p: const ParseState&, src: const u8[:], decl: bool) -> bool {
         return !decl;
     }
     if (decl && (ps_at_decorator(p, src) || ps_at_default_directive(p, src))) || ps_at_async(p, src) || ps_at_pure(p, src) ||
-       ps_at_inline(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
+       ps_at_inline(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         return true;
     }
     if !decl && (ps_at_using(p, src) || ps_at_errdefer(p, src)) { return true; }

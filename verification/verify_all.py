@@ -3,6 +3,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,20 +13,35 @@ ROOT = Path(__file__).resolve().parent.parent
 VERIF = ROOT / "verification"
 TLA_JAR_CANDIDATES = [
     ROOT.parent / "kact" / "build" / "tla2tools.jar",
+    ROOT.parent.parent / "kact" / "build" / "tla2tools.jar",
     ROOT.parent / "kpm" / ".bmc" / "tla2tools.jar",
+    ROOT.parent.parent / "kpm" / ".bmc" / "tla2tools.jar",
 ]
 
 
-def find_tla_jar() -> Path:
+def find_tla_jar():
+    env_jar = os.environ.get("TLA2TOOLS_JAR")
+    if env_jar and Path(env_jar).exists():
+        return Path(env_jar)
     for p in TLA_JAR_CANDIDATES:
         if p.exists():
             return p
-    raise SystemExit("ERROR: tla2tools.jar not found")
+    return None
+
+
+def find_z3() -> str:
+    z = os.environ.get("Z3") or shutil.which("z3")
+    if z:
+        return z
+    for p in ("/opt/homebrew/bin/z3", "/usr/local/bin/z3", "/usr/bin/z3"):
+        if Path(p).exists():
+            return p
+    raise SystemExit("ERROR: z3 not found")
 
 
 def run_z3() -> None:
     smt = VERIF / "bce_and_restrict.smt2"
-    r = subprocess.run(["/opt/homebrew/bin/z3", str(smt)], capture_output=True, text=True)
+    r = subprocess.run([find_z3(), str(smt)], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f"Z3 FAILED (rc={r.returncode}):\n{r.stdout}\n{r.stderr}")
     lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
@@ -46,6 +62,39 @@ def run_z3() -> None:
         ("MUTANT_CHECK_SUM_NO_OVERFLOW_GUARD", "sat"),
         ("THEOREM_10_DECREASES_TERMINATION_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_DECREASES_NO_LOWER_BOUND", "sat"),
+        ("THEOREM_11_SELF_CLOSING_NO_VACUOUS_OR_WEAK", "unsat"),
+        ("MUTANT_CHECK_NO_WITNESS_GATE", "sat"),
+        ("THEOREM_12_QUANT_SLICE_SOUNDNESS", "unsat"),
+        ("THEOREM_13_LOOP_HOARE_INDUCTION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_LOOP_DROP_BASE_CASE", "sat"),
+        ("THEOREM_14_MODULAR_CALL_CONTRACT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_CALL_DROP_REQUIRES", "sat"),
+        ("THEOREM_15_MCCARTHY_STORE_LOOP_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_LOOP_SKIP_SLICE_HAVOC", "sat"),
+        ("THEOREM_16_BITWISE_EUCLIDEAN_DIVMOD_SOUNDNESS", "unsat"),
+        ("THEOREM_17_PAR_FOR_DISJOINT_WRITES_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_PAR_FOR_ZERO_STRIDE", "sat"),
+        ("THEOREM_18_LOOP_EARLY_RETURN_SOUNDNESS", "unsat"),
+        ("THEOREM_19_INDUCTIVE_RECURSION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_RECURSION_DROP_DECREASES", "sat"),
+        ("THEOREM_20_MUTUAL_RECURSION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_MUTUAL_REC_DROP_DECREASES", "sat"),
+        ("THEOREM_21_MUTABLE_CALL_HAVOC_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_CALL_SKIP_REF_HAVOC", "sat"),
+        ("THEOREM_22_GENERIC_ALL_SPECS_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_GENERIC_PRIMARY_ONLY", "sat"),
+        ("THEOREM_23_MUTABLE_ALIASING_DISTINCT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SKIP_ALIAS_DISTINCT_GATE", "sat"),
+        ("THEOREM_24_PURE_FN_SAFETY_OBLIGATION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_PURE_FN_DROP_SAFETY_OK", "sat"),
+        ("THEOREM_25_NULLABLE_REF_NULL_SAFETY_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_NULLABLE_DROP_DEREF_GUARD", "sat"),
+        ("THEOREM_26_MULTIRET_AND_WRAP_CAST_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_WRAP_CAST_IDENTITY", "sat"),
+        ("THEOREM_27_SUBSLICE_DISJOINT_AND_HOUDINI_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_OVERLAPPING_SUBSLICE", "sat"),
+        ("THEOREM_28_FINITE_FLOAT_AND_CERT_BINDING_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_FLOAT_DROP_DIVZERO", "sat"),
     ]
     idx = 0
     for name, want in expected:
@@ -113,6 +162,11 @@ def main() -> None:
 
     print("== 2. TLA+ TLC Model Checking (Claims + FFI + Cache Soundness) ==")
     tla_jar = find_tla_jar()
+    if tla_jar is None:
+        if os.environ.get("REQUIRE_TLC") == "1":
+            raise SystemExit("ERROR: tla2tools.jar not found")
+        print("  [TLC SKIP] tla2tools.jar not installed (Z3 proofs passed)")
+        return
     run_tlc(tla_jar, VERIF / "ClaimsCacheProtocol.cfg", expect_pass=True, label="sound_model")
 
     # Planted mutant: drop strictness from cache key -> must violate NoStaleCacheHit!
@@ -126,13 +180,34 @@ def main() -> None:
         "    NoStaleCacheHit\n"
         "    NoSilentFFIBypass\n"
         "    AbortFreeImpliesNoKept\n"
-        "    ReportingNeverHitsCache\n",
+        "    ReportingNeverHitsCache\n"
+        "    CertBindsAllSpecs\n",
         encoding="utf-8",
     )
     try:
         run_tlc(tla_jar, mut_cfg, expect_pass=False, label="mutant_drop_strictness_from_cache_key")
     finally:
         mut_cfg.unlink(missing_ok=True)
+
+    # Planted mutant 2: issue proof certificate without checking specs -> must violate CertBindsAllSpecs!
+    mut_cfg2 = VERIF / "_mutant_cert_tmp.cfg"
+    mut_cfg2.write_text(
+        "SPECIFICATION Spec\n"
+        "CONSTANTS\n"
+        "    MaxVer = 1\n"
+        '    CacheKeyMode = "mutant_cert_skip_check"\n'
+        "INVARIANTS\n"
+        "    NoStaleCacheHit\n"
+        "    NoSilentFFIBypass\n"
+        "    AbortFreeImpliesNoKept\n"
+        "    ReportingNeverHitsCache\n"
+        "    CertBindsAllSpecs\n",
+        encoding="utf-8",
+    )
+    try:
+        run_tlc(tla_jar, mut_cfg2, expect_pass=False, label="mutant_issue_cert_without_spec_check")
+    finally:
+        mut_cfg2.unlink(missing_ok=True)
 
     print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
 

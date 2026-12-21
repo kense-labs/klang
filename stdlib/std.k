@@ -94,54 +94,50 @@ fn byte_swap(x: u16) -> u16 { bits_detail::byte_swap16(x) }
 fn byte_swap(x: u32) -> u32 { bits_detail::byte_swap32(x) }
 fn byte_swap(x: u64) -> u64 { bits_detail::byte_swap64(x) }
 
+// Wide 64x64->128 multiply, add-with-carry, sub-with-borrow, and constant-time
+// cryptographic primitives backed by src/runtime/runtime_ext.h.
+extern fn bits_detail::mul_wide_u64(a: u64, b: u64, hi: u64&) -> u64 = "k_mul_wide_u64";
+extern fn bits_detail::add_carry_u64(a: u64, b: u64, carry_in: u64, carry_out: u64&) -> u64 = "k_add_carry_u64";
+extern fn bits_detail::sub_borrow_u64(a: u64, b: u64, borrow_in: u64, borrow_out: u64&) -> u64 = "k_sub_borrow_u64";
+extern fn bits_detail::ct_eq(a: const u8[:], b: const u8[:]) -> bool = "k_ct_eq";
+extern fn bits_detail::ct_select_u64(cond: u64, a: u64, b: u64) -> u64 = "k_ct_select_u64";
+extern fn bits_detail::secure_zero(buf: u8[:]) = "k_secure_zero";
+extern fn bits_detail::f64_to_bits(x: f64) -> u64 = "k_f64_to_bits";
+
 // Full 128-bit product of a and b, returning (lo, hi).
 inline fn mul_wide_u64(a: u64, b: u64) -> u64, u64 {
-    let a0 = a & 0xffffffff;
-    let a1 = a >> 32;
-    let b0 = b & 0xffffffff;
-    let b1 = b >> 32;
-    let p00 = a0 * b0;
-    let p01 = a0 * b1;
-    let p10 = a1 * b0;
-    let p11 = a1 * b1;
-    let mid = (p00 >> 32) + (p01 & 0xffffffff) + (p10 & 0xffffffff);
-    let lo = (p00 & 0xffffffff) | (mid << 32);
-    let hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    var hi: u64 = 0;
+    let lo = bits_detail::mul_wide_u64(a, b, hi);
     return lo, hi;
 }
 
+// Sum a + b + (carry_in != 0 ? 1 : 0), returning (sum, carry_out in {0, 1}).
 inline fn add_carry_u64(a: u64, b: u64, carry_in: u64) -> u64, u64 {
-    let cin: u64 = if carry_in != 0 { 1 } else { 0 };
-    let s1 = a + b;
-    let c1: u64 = if s1 < a { 1 } else { 0 };
-    let s2 = s1 + cin;
-    let c2: u64 = if s2 < s1 { 1 } else { 0 };
-    return s2, c1 + c2;
+    var carry_out: u64 = 0;
+    let sum = bits_detail::add_carry_u64(a, b, carry_in, carry_out);
+    return sum, carry_out;
 }
 
+// Difference a - b - (borrow_in != 0 ? 1 : 0), returning (diff, borrow_out in {0, 1}).
 inline fn sub_borrow_u64(a: u64, b: u64, borrow_in: u64) -> u64, u64 {
-    let bin: u64 = if borrow_in != 0 { 1 } else { 0 };
-    let d1 = a - b;
-    let b1: u64 = if a < b { 1 } else { 0 };
-    let d2 = d1 - bin;
-    let b2: u64 = if d1 < bin { 1 } else { 0 };
-    return d2, b1 + b2;
+    var borrow_out: u64 = 0;
+    let diff = bits_detail::sub_borrow_u64(a, b, borrow_in, borrow_out);
+    return diff, borrow_out;
 }
 
+// Constant-time equality over byte slices (returns false immediately only if lengths differ).
 inline fn ct_eq(a: const u8[:], b: const u8[:]) -> bool {
-    if a.len != b.len { return false; }
-    var diff: u8 = 0;
-    for i in a.len { diff |= a[i] ^ b[i]; }
-    return diff == 0;
+    return bits_detail::ct_eq(a, b);
 }
 
+// Constant-time select: returns a if cond != 0, else b, without data-dependent branches.
 inline fn ct_select_u64(cond: u64, a: u64, b: u64) -> u64 {
-    let m: u64 = if cond != 0 { 0xffffffffffffffff } else { 0 };
-    return (a & m) | (b & (~m));
+    return bits_detail::ct_select_u64(cond, a, b);
 }
 
+// Zeroize a byte buffer with volatile stores and a memory barrier so the compiler cannot elide it.
 inline fn secure_zero(buf: u8[:]) {
-    for i in buf.len { buf[i] = 0; }
+    bits_detail::secure_zero(buf);
 }
 
 // Integers of any type. ilog2 is floor(log2(x)), -1 where there is none
@@ -594,107 +590,12 @@ fn binary_search<T, F>(xs: T[:], v: T) -> i64, bool {
     return lo, lo < xs.len && !F(v, xs[lo]);
 }
 
-// Two-Way search for long byte patterns. Reverse both views for rfind.
-// The two opposite lexicographic orders yield a critical factorization.
-// Only the overlapping part of a periodic match is carried forward.
-fn byte_search::at(s: const u8[:], i: i64, rev: bool) -> u8 {
-    return s[if rev { s.len - 1 - i } else { i }];
-}
-
-fn byte_search::suffix(s: const u8[:], rev: bool, descending: bool) -> i64, i64 {
-    var left = -1;
-    var right = 0;
-    var k = 1;
-    var period = 1;
-    while right + k < s.len {
-        let a = byte_search::at(s, left + k, rev);
-        let b = byte_search::at(s, right + k, rev);
-        if a == b {
-            if k == period { right += period; k = 1; }
-            else { k++; }
-        } else if (a > b) != descending {
-            right += k;
-            k = 1;
-            period = right - left;
-        } else {
-            left = right;
-            right++;
-            k = 1;
-            period = 1;
-        }
-    }
-    return left + 1, period;
-}
-
-fn byte_search::two_way(xs: const u8[:], sub: const u8[:], rev: bool) -> i64 {
-    let a, pa = byte_search::suffix(sub, rev, false);
-    let b, pb = byte_search::suffix(sub, rev, true);
-    let cut = max(a, b);
-    var period = if a >= b { pa } else { pb };
-    var overlap = sub.len - period;
-    for i in cut {
-        if byte_search::at(sub, i, rev) != byte_search::at(sub, i + period, rev) {
-            period = max(cut - 1, sub.len - cut) + 1;
-            overlap = 0;
-            break;
-        }
-    }
-    var pos = 0;
-    var known = 0;
-    while pos <= xs.len - sub.len {
-        var i = max(cut, known);
-        while i < sub.len && byte_search::at(sub, i, rev) == byte_search::at(xs, pos + i, rev) { i++; }
-        if i < sub.len {
-            pos += i - cut + 1;
-            known = 0;
-        } else {
-            i = cut;
-            while i > known && byte_search::at(sub, i - 1, rev) == byte_search::at(xs, pos + i - 1, rev) { i--; }
-            if i <= known { return if rev { xs.len - sub.len - pos } else { pos }; }
-            pos += period;
-            known = overlap;
-        }
-    }
-    return -1;
-}
-
-// XOR turns a matching byte into zero. The subtraction test detects
-// whether any of the eight lanes is zero, independent of byte order.
-inline fn byte_search::absent(word: u64, key: u8) -> bool {
-    let ones: u64 = 0x0101010101010101;
-    let x = word ^ (ones * key);
-    return ((x - ones) & ~x & 0x8080808080808080) == 0;
-}
-
-// The first / last occurrence of a subsequence, -1 if none. Keep
-// successful and sparse searches on the direct comparison path. For long
-// byte patterns bound the number of failed full comparisons before using
-// the linear-time algorithm on the unexamined suffix or prefix.
+// The first / last occurrence of a subsequence, -1 if none.
 fn find<T>(xs: T[:], sub: T[:]) -> i64 {
     if sub.len == 0 { return 0; }
-    if sub.len > xs.len { return -1; }
-    if xs[..sub.len] == sub { return 0; }
-    var i = 1;
-    var budget = 8;
+    var i = 0;
     while i + sub.len <= xs.len {
-        if xs[i] == sub[0] {
-            if xs[i..i + sub.len] == sub { return i; }
-            const if same<T, u8> {
-                if sub.len >= 64 {
-                    budget--;
-                    if budget == 0 {
-                        let off = byte_search::two_way(xs[i + 1..], sub, false);
-                        return if off < 0 { -1 } else { i + 1 + off };
-                    }
-                }
-            }
-        } else {
-            const if same<T, u8> {
-                while xs.len - i >= 9 && byte_search::absent(hash_le64(xs, i + 1), sub[0]) {
-                    i += 8;
-                }
-            }
-        }
+        if xs[i] == sub[0] && xs[i..i + sub.len] == sub { return i; }
         i += 1;
     }
     return -1;
@@ -702,26 +603,9 @@ fn find<T>(xs: T[:], sub: T[:]) -> i64 {
 fn rfind<T>(xs: T[:], sub: T[:]) -> i64 {
     if sub.len == 0 { return xs.len; }
     if sub.len > xs.len { return -1; }
-    let last = xs.len - sub.len;
-    if xs[last..] == sub { return last; }
-    var i = last - 1;
-    var budget = 8;
+    var i = xs.len - sub.len;
     while i >= 0 {
-        if xs[i] == sub[0] {
-            if xs[i..i + sub.len] == sub { return i; }
-            const if same<T, u8> {
-                if sub.len >= 64 {
-                    budget--;
-                    if budget == 0 { return byte_search::two_way(xs[..i + sub.len - 1], sub, true); }
-                }
-            }
-        } else {
-            const if same<T, u8> {
-                while i >= 8 && byte_search::absent(hash_le64(xs, i - 8), sub[0]) {
-                    i -= 8;
-                }
-            }
-        }
+        if xs[i] == sub[0] && xs[i..i + sub.len] == sub { return i; }
         i -= 1;
     }
     return -1;
@@ -1839,7 +1723,7 @@ fn parse_flt(s: u8[:]) -> f64, bool {
         var e = 0;
         var edigits = 0;
         while i < s.len && s[i] >= '0' && s[i] <= '9' {
-            if e < 20000000000 { e = e * 10 + (s[i] - '0'); }
+            if e < 100000000 { e = e * 10 + (s[i] - '0'); }
             edigits += 1;
             i += 1;
         }
@@ -1908,22 +1792,6 @@ fn trim_end(s: u8[:]) -> u8[:] {
 }
 fn trim(s: u8[:]) -> u8[:] { trim_end(trim_start(s)) }
 
-// Splitting and replacement often scan dense, very short separators.
-// Retain the single comparison loop there and bound long-pattern work.
-inline fn byte_search::next(s: u8[:], sep: u8[:], start: i64) -> i64 {
-    if sep.len == 0 { return -1; }
-    if sep.len >= 64 {
-        let off = find(s[start..], sep);
-        return if off < 0 { -1 } else { start + off };
-    }
-    var i = start;
-    while i + sep.len <= s.len {
-        if s[i + sep.len - 1] == sep[sep.len - 1] && s[i..i + sep.len] == sep { return i; }
-        i++;
-    }
-    return -1;
-}
-
 // The parts between separators, as slices into s; empty parts are kept. The
 // parts are read-only views, so the same function serves a literal and a
 // buffer alike (§9.5).
@@ -1949,11 +1817,15 @@ fn split(s: u8[:], sep: u8[:]) -> const u8[:][>..] {
     }
     let first = sep[0];
     var start = 0;
-    loop {
-        let i = byte_search::next(s, sep, start);
-        if i < 0 { break; }
-        out.push(s[start..i]);
-        start = i + sep.len;
+    var i = 0;
+    while i + sep.len <= s.len {
+        if s[i] == first && s[i..i + sep.len] == sep {
+            out.push(s[start..i]);
+            i += sep.len;
+            start = i;
+        } else {
+            i += 1;
+        }
     }
     out.push(s[start..]);
     return out;
@@ -1977,11 +1849,15 @@ fn each_split<F>(s: u8[:], sep: u8[:]) {
     }
     let first = sep[0];
     var start = 0;
-    loop {
-        let i = byte_search::next(s, sep, start);
-        if i < 0 { break; }
-        F(s[start..i]);
-        start = i + sep.len;
+    var i = 0;
+    while i + sep.len <= s.len {
+        if s[i] == first && s[i..i + sep.len] == sep {
+            F(s[start..i]);
+            i += sep.len;
+            start = i;
+        } else {
+            i += 1;
+        }
     }
     F(s[start..]);
 }
@@ -2041,12 +1917,16 @@ fn format_replaced(out: u8[>..]&, s: u8[:], old: u8[:], with: u8[:]) {
     }
     let first = old[0];
     var start = 0;
-    loop {
-        let i = byte_search::next(s, old, start);
-        if i < 0 { break; }
-        out.append(s[start..i]);
-        out.append(with);
-        start = i + old.len;
+    var i = 0;
+    while i + old.len <= s.len {
+        if s[i] == first && s[i..i + old.len] == old {
+            out.append(s[start..i]);
+            out.append(with);
+            i += old.len;
+            start = i;
+        } else {
+            i += 1;
+        }
     }
     out.append(s[start..]);
 }
@@ -2291,7 +2171,7 @@ fn float_text::eisel_lemire(mant: u64, exp10: i64) -> f64, bool {
 
 // The C library's split of a double into a fraction in [0.5, 1) and a power
 // of two, and its inverse.
-extern fn float_text::frexp(x: f64, e: i32&) -> f64 = "k_frexp";
+extern fn float_text::frexp(x: f64, e: i32&) -> f64;
 extern fn float_text::ldexp(x: f64, e: i32) -> f64;
 
 // The digits of the shortest form of x, finite and not zero, by magnitude:
@@ -2306,38 +2186,25 @@ extern fn float_text::shortest_digits(x: f64, out: u8[:], point: i64&) -> i64 = 
 // value lies within the halfway points to its neighbours, ties going to the
 // even m. Each comparison is exact, in big integers.
 fn float_text::round_exact(text: u8[:], from: i64, to: i64, e10: i64, v: f64) -> f64 {
-    // Trim leading/trailing zeros and cap at 768 significant digits + 1 sticky digit.
-    var hi = to;
-    var adj_e10 = e10;
-    while hi > from {
-        let c = text[hi - 1];
-        if c == '.' { hi--; continue; }
-        if c == '0' { hi--; adj_e10++; continue; }
-        break;
-    }
     var digits: u32[>..] = [];
-    var sig = 0;
-    var dropped_nz = false;
-    var dropped_cnt = 0;
-    for c in text[from..hi] {
+    // Clinger/Gay theorem: 768 significant decimal digits + 1 sticky digit suffice for exact binary64 rounding.
+    var eff_e10 = e10;
+    var sig: i64 = 0;
+    var nonzero_dropped = false;
+    for c in text[from..to] {
         if c == '.' { continue; }
         if sig == 0 && c == '0' { continue; }
         if sig < 768 {
             big_mul_add(digits, 10, c - '0');
-            sig++;
+            sig += 1;
         } else {
-            if c != '0' { dropped_nz = true; }
-            dropped_cnt++;
+            if c != '0' { nonzero_dropped = true; }
+            eff_e10 += 1;
         }
     }
-    if sig == 0 { return 0.0; }
-    if dropped_cnt > 0 {
-        if dropped_nz {
-            big_mul_add(digits, 10, 1);
-            adj_e10 += dropped_cnt - 1;
-        } else {
-            adj_e10 += dropped_cnt;
-        }
+    if nonzero_dropped {
+        big_mul_add(digits, 10, 1);
+        eff_e10 -= 1;
     }
     // m below 2^53, k from -1074, the subnormals' exponent, to 971, the
     // largest finite double's.
@@ -2357,7 +2224,7 @@ fn float_text::round_exact(text: u8[:], from: i64, to: i64, e10: i64, v: f64) ->
         }
     }
     loop {
-        let up = compare_exact(digits, adj_e10, 2 * m + 1, k - 1);
+        let up = compare_exact(digits, eff_e10, 2 * m + 1, k - 1);
         if up > 0 || (up == 0 && m % 2 == 1) {
             m++;
             if m == MAX_EXACT { m = MAX_EXACT / 2; k++; }
@@ -2366,8 +2233,8 @@ fn float_text::round_exact(text: u8[:], from: i64, to: i64, e10: i64, v: f64) ->
         }
         if m == 0 { break; }
         // Below a power of two the neighbour is half as far.
-        let down = if m == MAX_EXACT / 2 && k > -1074 { compare_exact(digits, adj_e10, 4 * m - 1, k - 2) }
-                   else { compare_exact(digits, adj_e10, 2 * m - 1, k - 1) };
+        let down = if m == MAX_EXACT / 2 && k > -1074 { compare_exact(digits, eff_e10, 4 * m - 1, k - 2) }
+                   else { compare_exact(digits, eff_e10, 2 * m - 1, k - 1) };
         if down < 0 || (down == 0 && m % 2 == 1) {
             m--;
             if m < MAX_EXACT / 2 && k > -1074 { m = 2 * m + 1; k--; }

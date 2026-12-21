@@ -1548,16 +1548,15 @@ recursive fn tc_check_ident(nid: u32) -> TcVal {
         return fv;
     }
     let nm = ast_str(n.text);
-    let unqual = sh_find_byte(nm, 0, ':') < 0;
     // Lexical lookup order (§7.5): local var / block fnval > local nested fn > global var > fnval param > top-level fn
-    let lvid = if unqual { tc_lookup_local_var(nm) } else { NO_ID };
+    let lvid = if sh_find_sub(nm, 0, "::") < 0 { tc_lookup_local_var(nm) } else { NO_ID };
     if lvid == NO_ID {
         tc_check_default_scope_name(nid, nm, false);
         if tc_stopped() { return tc_val_void(); }
     }
-    let lfid_early = if lvid == NO_ID && unqual { tc_lookup_local_fn_first(nm) } else { NO_ID };
+    let lfid_early = if lvid == NO_ID && sh_find_sub(nm, 0, "::") < 0 { tc_lookup_local_fn_first(nm) } else { NO_ID };
     // A type parameter or funval parameter hides same-named globals (§11.1)
-    if lvid == NO_ID && lfid_early == NO_ID && unqual {
+    if lvid == NO_ID && lfid_early == NO_ID && sh_find_sub(nm, 0, "::") < 0 {
         let tp_ty, fvi_early = tc_lookup_type_param_innermost(nm);
         if tp_ty != NO_ID {
             g_tc_msg.clear();
@@ -1586,7 +1585,7 @@ recursive fn tc_check_ident(nid: u32) -> TcVal {
               else if lfid_early != NO_ID { NO_ID }
               else { tc_lookup_var(nm, ast_str(n.ns)) };
     // Inner block-param FunVal binding shadows outer variables (§7.6)
-    if unqual {
+    if sh_find_sub(nm, 0, "::") < 0 {
         var bi = g_tc_blk_fnvals.len - 1;
         while bi >= 0 {
             if ast_span_eq_str(g_tc_blk_fnvals[bi].name, nm) {
@@ -1967,7 +1966,6 @@ recursive fn tc_check_unary(nid: u32, expected: u32) -> TcVal {
                 if out.const_from == NO_ID { out.const_from = cv.const_from; }
                 if nid >= g_tc_nflags.len { tc_ensure_node_tables(); }
                 g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_LITFLOAT;
-                if tc_literal_number(n.a) { g_tc_nflags[nid as i64] |= TCNF_FLOAT_CONST; }
             }
             tc_set_node_ty(nid, out.type_id);
             tc_judge_unary_cast(nid, op, n.a, out);
@@ -2085,8 +2083,9 @@ recursive fn tc_check_binary(nid: u32, expected: u32) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let op = n.op;
 
-    if op == TK_ANDAND || op == TK_OROR { return tc_check_logical(nid, n); }
-    if op == TK_QQUESTION { return tc_check_coalesce(nid, n, expected); }
+    if op == TK_ANDAND || op == TK_OROR || op == TK_QQUESTION {
+        return tc_check_conditional_binary(nid, expected, n);
+    }
 
     let is_eq = op == TK_EQ || op == TK_NEQ || op == TK_DOTEQ || op == TK_DOTNEQ;
 
@@ -2098,203 +2097,195 @@ recursive fn tc_check_binary(nid: u32, expected: u32) -> TcVal {
         tc_error_node(nid, "cannot infer enum type when comparing two implicit variants");
         return tc_val_bool();
     }
-    var lv_raw = TcVal {};
-    var rv_raw = TcVal {};
-    if a_imp && !b_imp {
-        let lm = g_tc_later.len;
-        tc_later_push(n.a);
-        tc_path_set_pos(0);
-        rv_raw = tc_check_expr(n.b, NO_ID);
-        tc_later_pop_to(lm);
-        if tc_stopped() { return tc_val_void(); }
-        let hm = g_tc_held.len;
-        let held_b = if op == TK_DOTEQ || op == TK_DOTNEQ { rv_raw } else { tc_decay_ref(rv_raw) };
-        tc_held_push(n.b, held_b, 0, NO_ID, NO_ID);
-        tc_path_set_pos(1);
-        lv_raw = tc_check_expr(n.a, rv_raw.type_id);
-        tc_held_pop_to(hm);
-        if tc_stopped() { return tc_val_void(); }
-    } else {
-        let lm = g_tc_later.len;
-        tc_later_push(n.b);
-        tc_path_set_pos(0);
-        lv_raw = tc_check_expr(n.a, NO_ID);
-        tc_later_pop_to(lm);
-        if tc_stopped() { return tc_val_void(); }
-        let hm = g_tc_held.len;
-        let held_a = if op == TK_DOTEQ || op == TK_DOTNEQ { lv_raw } else { tc_decay_ref(lv_raw) };
-        tc_held_push(n.a, held_a, 0, NO_ID, NO_ID);
-        tc_path_set_pos(1);
-        rv_raw = tc_check_expr(n.b, if b_imp { lv_raw.type_id } else { NO_ID });
-        tc_held_pop_to(hm);
-        if tc_stopped() { return tc_val_void(); }
-    }
-
-    return tc_check_binary_types(nid, n, expected, lv_raw, rv_raw, is_eq);
+    // Infer a leading implicit variant from the right operand. Keep one
+    // evaluation path and restore source order for result checking.
+    let first = if a_imp { n.b } else { n.a };
+    let second = if a_imp { n.a } else { n.b };
+    let lm = g_tc_later.len;
+    tc_later_push(second);
+    tc_path_set_pos(0);
+    let lhs = tc_check_expr(first, NO_ID);
+    tc_later_pop_to(lm);
+    if tc_stopped() { return tc_val_void(); }
+    let hm = g_tc_held.len;
+    tc_hold_binary_operand(first, op, lhs);
+    tc_path_set_pos(1);
+    let rhs = tc_check_expr(second, if a_imp || b_imp { lhs.type_id } else { NO_ID });
+    tc_held_pop_to(hm);
+    if tc_stopped() { return tc_val_void(); }
+    return tc_finish_binary(nid, expected, n, lhs, rhs, is_eq, a_imp);
 }
 
-recursive fn tc_check_logical(nid: u32, n: AstNode) -> TcVal {
+fn tc_hold_binary_operand(node: u32, op: u8, v: TcVal) {
+    let held = if op == TK_DOTEQ || op == TK_DOTNEQ { v } else { tc_decay_ref(v) };
+    tc_held_push(node, held, 0, NO_ID, NO_ID);
+}
+
+// Keep branch-flow and result temporaries out of the recursive operand path.
+recursive fn tc_check_conditional_binary(nid: u32, expected: u32, n: AstNode) -> TcVal {
     let op = n.op;
-    let lv_raw_l = tc_check_expr(n.a, NO_ID);
-    let lv = if tc_is_narrowed_opt(n.a) { lv_raw_l } else { tc_decay_ref(lv_raw_l) };
-    if lv.type_id != lv_raw_l.type_id { tc_set_node_ty(n.a, lv.type_id); }
-    if tc_stopped() { return tc_val_bool(); }
-    let fl_lm = g_tc_flow_locs.len;
-    let fl_gm = g_tc_flow_glbs.len;
-    let fl_km = g_tc_flow_kills.len;
-    let entry = tc_flow_save();
-    let nbase = g_tc_narrows.len;
-    tc_collect_cond_narrows(n.a, op == TK_ANDAND);
-    tc_apply_narrows(nbase);
-    let rv_raw_l = tc_check_expr(n.b, NO_ID);
-    let rv = if tc_is_narrowed_opt(n.b) { rv_raw_l } else { tc_decay_ref(rv_raw_l) };
-    if rv.type_id != rv_raw_l.type_id { tc_set_node_ty(n.b, rv.type_id); }
-    var ni_rb = nbase;
-    while ni_rb < g_tc_narrows.len {
-        let rvid = g_tc_narrows[ni_rb].vid;
-        if g_tc_narrows[ni_rb].new_ty != NO_ID && rvid != NO_ID && rvid < g_tc_vars.len &&
-           g_tc_vars[rvid as i64].narrowed == NO_ID {
-            g_tc_cond_rebinds.push(TcCondRebind { nid: nid, vid: rvid });
+    if op == TK_ANDAND || op == TK_OROR {
+        let lv_raw_l = tc_check_expr(n.a, NO_ID);
+        let lv = if tc_is_narrowed_opt(n.a) { lv_raw_l } else { tc_decay_ref(lv_raw_l) };
+        if lv.type_id != lv_raw_l.type_id { tc_set_node_ty(n.a, lv.type_id); }
+        if tc_stopped() { return tc_val_bool(); }
+        let fl_lm = g_tc_flow_locs.len;
+        let fl_gm = g_tc_flow_glbs.len;
+        let fl_km = g_tc_flow_kills.len;
+        let entry = tc_flow_save();
+        let nbase = g_tc_narrows.len;
+        tc_collect_cond_narrows(n.a, op == TK_ANDAND);
+        tc_apply_narrows(nbase);
+        let rv_raw_l = tc_check_expr(n.b, NO_ID);
+        let rv = if tc_is_narrowed_opt(n.b) { rv_raw_l } else { tc_decay_ref(rv_raw_l) };
+        if rv.type_id != rv_raw_l.type_id { tc_set_node_ty(n.b, rv.type_id); }
+        var ni_rb = nbase;
+        while ni_rb < g_tc_narrows.len {
+            let rvid = g_tc_narrows[ni_rb].vid;
+            if g_tc_narrows[ni_rb].new_ty != NO_ID && rvid != NO_ID && rvid < g_tc_vars.len &&
+               g_tc_vars[rvid as i64].narrowed == NO_ID {
+                g_tc_cond_rebinds.push(TcCondRebind { nid: nid, vid: rvid });
+            }
+            ni_rb += 1;
         }
-        ni_rb += 1;
-    }
-    tc_pop_narrows(nbase);
-    let b_flow = tc_flow_save();
-    tc_flow_restore(entry);
-    let nbase2 = g_tc_narrows.len;
-    tc_collect_cond_narrows(n.a, op != TK_ANDAND);
-    tc_apply_narrows(nbase2);
-    tc_pop_narrows(nbase2);
-    let a_short = tc_flow_save();
-    tc_flow_restore(tc_flow_join(a_short, b_flow));
-    tc_flow_pop(fl_lm, fl_gm, fl_km);
-    if tc_stopped() { return tc_val_bool(); }
-    let lk = g_ast_types[lv.type_id as i64].kind;
-    let rk = g_ast_types[rv.type_id as i64].kind;
-    let lok = lk == TY_BOOL || tc_is_narrowed_opt(n.a) ||
-              (lk == TY_REF && (g_ast_types[lv.type_id as i64].flags & TYF_OPTIONAL) != 0);
-    let rok = rk == TY_BOOL || tc_is_narrowed_opt(n.b) ||
-              (rk == TY_REF && (g_ast_types[rv.type_id as i64].flags & TYF_OPTIONAL) != 0);
-    if !lok || !rok {
-        tc_error_node(nid, "logical operator requires bool or optional operands");
+        tc_pop_narrows(nbase);
+        let b_flow = tc_flow_save();
+        tc_flow_restore(entry);
+        let nbase2 = g_tc_narrows.len;
+        tc_collect_cond_narrows(n.a, op != TK_ANDAND);
+        tc_apply_narrows(nbase2);
+        tc_pop_narrows(nbase2);
+        let a_short = tc_flow_save();
+        tc_flow_restore(tc_flow_join(a_short, b_flow));
+        tc_flow_pop(fl_lm, fl_gm, fl_km);
+        if tc_stopped() { return tc_val_bool(); }
+        let lk = g_ast_types[lv.type_id as i64].kind;
+        let rk = g_ast_types[rv.type_id as i64].kind;
+        let lok = lk == TY_BOOL || tc_is_narrowed_opt(n.a) ||
+                  (lk == TY_REF && (g_ast_types[lv.type_id as i64].flags & TYF_OPTIONAL) != 0);
+        let rok = rk == TY_BOOL || tc_is_narrowed_opt(n.b) ||
+                  (rk == TY_REF && (g_ast_types[rv.type_id as i64].flags & TYF_OPTIONAL) != 0);
+        if !lok || !rok {
+            tc_error_node(nid, "logical operator requires bool or optional operands");
+            return tc_val_bool();
+        }
+        tc_set_node_ty(nid, g_tc_prim_bool);
         return tc_val_bool();
     }
-    tc_set_node_ty(nid, g_tc_prim_bool);
-    return tc_val_bool();
-}
 
-recursive fn tc_check_coalesce(nid: u32, n: AstNode, expected: u32) -> TcVal {
-    let lv = tc_check_expr(n.a, NO_ID);
-    if tc_stopped() { return tc_val_void(); }
-    let lv_isnull = (lv.flags & VALF_ISNULL) != 0;
-    let lt = g_ast_types[lv.type_id as i64];
-    let l_narr_opt = tc_is_narrowed_opt(n.a);
-    if !lv_isnull && !l_narr_opt && (lt.kind != TY_REF || (lt.flags & TYF_OPTIONAL) == 0) {
-        tc_error_node(nid, "left operand of ?? must be an optional");
-        return lv;
-    }
-    var sub = if lv_isnull { NO_ID } else if lt.kind == TY_REF { lt.sub } else { lv.type_id };
-    var lcq = !lv_isnull && lt.kind == TY_REF && (lt.flags & TYF_CONST) != 0;
-    let rexp = if expected != NO_ID { expected } else { sub };
-    tc_dest_push(TcDest {});
-    var rv = tc_check_expr(n.b, rexp);
-    tc_dest_pop();
-    if tc_stopped() { return tc_val_void(); }
-    let rv_isnull = (rv.flags & VALF_ISNULL) != 0;
-    if lv_isnull {
-        if rv_isnull {
-            tc_error_node(nid, "cannot infer type of null ?? null");
-            return tc_val_void();
+    if op == TK_QQUESTION {
+        let lv = tc_check_expr(n.a, NO_ID);
+        if tc_stopped() { return tc_val_void(); }
+        let lv_isnull = (lv.flags & VALF_ISNULL) != 0;
+        let lt = g_ast_types[lv.type_id as i64];
+        let l_narr_opt = tc_is_narrowed_opt(n.a);
+        if !lv_isnull && !l_narr_opt && (lt.kind != TY_REF || (lt.flags & TYF_OPTIONAL) == 0) {
+            tc_error_node(nid, "left operand of ?? must be an optional");
+            return lv;
         }
-        let rvt0 = g_ast_types[rv.type_id as i64];
-        sub = if rvt0.kind == TY_REF { rvt0.sub } else { tc_load_type(rv.type_id) };
-        lcq = rvt0.kind == TY_REF && (rvt0.flags & TYF_CONST) != 0;
-        tc_set_node_ty(n.a, tc_ref_to(sub, n.fileidx, n.line, n.col, true, false));
-    }
-    if tc_class_of(sub) != SC_FIXED && (rv.flags & VALF_LVALUE) != 0 &&
-       g_ast_types[rv.type_id as i64].kind != TY_REF && tc_top_const_eq(rv.type_id, sub) {
-        let r_const = (rv.prov.flags & PRVF_WRITABLE) == 0 ||
-                      (rv.flags & VALF_CONST_CONTENTS) != 0 ||
-                      (g_ast_types[rv.type_id as i64].flags & TYF_CONST) != 0;
-        let rref = tc_ref_to(sub, n.fileidx, n.line, n.col, false, r_const);
-        g_tc_nflags[n.b as i64] = g_tc_nflags[n.b as i64] | TCNF_AUTOREF;
-        tc_set_node_ty(n.b, rref);
-        rv.type_id = rref;
-    }
-    let rv_t = g_ast_types[rv.type_id as i64];
-    let rv_is_opt = rv_t.kind == TY_REF && (rv_t.flags & TYF_OPTIONAL) != 0;
-    if rv_isnull || rv_is_opt {
-        if !rv_isnull && !tc_top_const_eq(rv_t.sub, sub) {
+        var sub = if lv_isnull { NO_ID } else if lt.kind == TY_REF { lt.sub } else { lv.type_id };
+        var lcq = !lv_isnull && lt.kind == TY_REF && (lt.flags & TYF_CONST) != 0;
+        let rexp = if expected != NO_ID { expected } else { sub };
+        tc_dest_push(TcDest {});
+        var rv = tc_check_expr(n.b, rexp);
+        tc_dest_pop();
+        if tc_stopped() { return tc_val_void(); }
+        let rv_isnull = (rv.flags & VALF_ISNULL) != 0;
+        if lv_isnull {
+            if rv_isnull {
+                tc_error_node(nid, "cannot infer type of null ?? null");
+                return tc_val_void();
+            }
+            let rvt0 = g_ast_types[rv.type_id as i64];
+            sub = if rvt0.kind == TY_REF { rvt0.sub } else { tc_load_type(rv.type_id) };
+            lcq = rvt0.kind == TY_REF && (rvt0.flags & TYF_CONST) != 0;
+            tc_set_node_ty(n.a, tc_ref_to(sub, n.fileidx, n.line, n.col, true, false));
+        }
+        if tc_class_of(sub) != SC_FIXED && (rv.flags & VALF_LVALUE) != 0 &&
+           g_ast_types[rv.type_id as i64].kind != TY_REF && tc_top_const_eq(rv.type_id, sub) {
+            let r_const = (rv.prov.flags & PRVF_WRITABLE) == 0 ||
+                          (rv.flags & VALF_CONST_CONTENTS) != 0 ||
+                          (g_ast_types[rv.type_id as i64].flags & TYF_CONST) != 0;
+            let rref = tc_ref_to(sub, n.fileidx, n.line, n.col, false, r_const);
+            g_tc_nflags[n.b as i64] = g_tc_nflags[n.b as i64] | TCNF_AUTOREF;
+            tc_set_node_ty(n.b, rref);
+            rv.type_id = rref;
+        }
+        let rv_t = g_ast_types[rv.type_id as i64];
+        let rv_is_opt = rv_t.kind == TY_REF && (rv_t.flags & TYF_OPTIONAL) != 0;
+        if rv_isnull || rv_is_opt {
+            if !rv_isnull && !tc_top_const_eq(rv_t.sub, sub) {
+                g_tc_msg.clear();
+                g_tc_msg.append("right operand of ?? has incompatible type ");
+                tc_append_type_str(g_tc_msg, rv.type_id);
+                g_tc_msg.append(" (expected ");
+                tc_append_type_str(g_tc_msg, sub);
+                g_tc_msg.append("?)");
+                tc_error_node(n.b, g_tc_msg[..]);
+                return tc_val_void();
+            }
+            if rv_isnull {
+                tc_set_node_ty(n.b, tc_ref_to(sub, n.fileidx, n.line, n.col, true, false));
+            }
+            let res_const = lcq || (!rv_isnull && (rv_t.flags & TYF_CONST) != 0);
+            let res_ty = tc_ref_to(sub, n.fileidx, n.line, n.col, true, res_const);
+            g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] & (~TCNF_COALESCE_DEREF);
+            tc_set_node_ty(nid, res_ty);
+            var out_q = tc_val_of(res_ty);
+            out_q.prov = lv.prov;
+            if !rv_isnull { let _ = tc_roots_add(out_q.prov.roots, rv.prov.roots); }
+            if res_const { out_q.prov.flags = out_q.prov.flags & (~PRVF_WRITABLE); }
+            return out_q;
+        }
+        if rv_t.kind == TY_REF && tc_top_const_eq(rv_t.sub, sub) {
+            let res_const = lcq || (rv_t.flags & TYF_CONST) != 0;
+            let res_ty = tc_ref_to(sub, n.fileidx, n.line, n.col, false, res_const);
+            g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] & (~TCNF_COALESCE_DEREF);
+            tc_set_node_ty(nid, res_ty);
+            var out_q = tc_val_of(res_ty);
+            out_q.prov = lv.prov;
+            let _ = tc_roots_add(out_q.prov.roots, rv.prov.roots);
+            if res_const { out_q.prov.flags = out_q.prov.flags & (~PRVF_WRITABLE); }
+            return out_q;
+        }
+        if tc_class_of(tc_load_type(sub)) != SC_FIXED {
             g_tc_msg.clear();
-            g_tc_msg.append("right operand of ?? has incompatible type ");
-            tc_append_type_str(g_tc_msg, rv.type_id);
-            g_tc_msg.append(" (expected ");
+            g_tc_msg.append("right operand of ?? for non-fixed optional ");
             tc_append_type_str(g_tc_msg, sub);
-            g_tc_msg.append("?)");
+            g_tc_msg.append("? must be a reference or optional of ");
+            tc_append_type_str(g_tc_msg, sub);
             tc_error_node(n.b, g_tc_msg[..]);
             return tc_val_void();
         }
-        if rv_isnull {
-            tc_set_node_ty(n.b, tc_ref_to(sub, n.fileidx, n.line, n.col, true, false));
+        let slot_t = tc_load_type(sub);
+        rv = tc_decay_ref(rv);
+        tc_dest_push(TcDest {});
+        rv = tc_adapt_val(n.b, rv, slot_t, false, true);
+        tc_dest_pop();
+        if tc_stopped() { return tc_val_void(); }
+        g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_COALESCE_DEREF;
+        tc_set_node_ty(n.b, rv.type_id);
+        tc_set_node_ty(nid, slot_t);
+        var out_q = tc_val_of(slot_t);
+        if g_ast_types[slot_t as i64].kind == TY_SLICE {
+            out_q.prov = rv.prov;
+            let _ = tc_roots_add(out_q.prov.roots, lv.prov.roots);
+        } else if tc_holds_plain_ref(slot_t) {
+            out_q.flags = out_q.flags | VALF_HOLDER_SET;
+            out_q.holder_roots = tc_contents_of(rv);
+            let _ = tc_roots_add(out_q.holder_roots, lv.prov.roots);
         }
-        let res_const = lcq || (!rv_isnull && (rv_t.flags & TYF_CONST) != 0);
-        let res_ty = tc_ref_to(sub, n.fileidx, n.line, n.col, true, res_const);
-        g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] & (~TCNF_COALESCE_DEREF);
-        tc_set_node_ty(nid, res_ty);
-        var out_q = tc_val_of(res_ty);
-        out_q.prov = lv.prov;
-        if !rv_isnull { let _ = tc_roots_add(out_q.prov.roots, rv.prov.roots); }
-        if res_const { out_q.prov.flags = out_q.prov.flags & (~PRVF_WRITABLE); }
         return out_q;
     }
-    if rv_t.kind == TY_REF && tc_top_const_eq(rv_t.sub, sub) {
-        let res_const = lcq || (rv_t.flags & TYF_CONST) != 0;
-        let res_ty = tc_ref_to(sub, n.fileidx, n.line, n.col, false, res_const);
-        g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] & (~TCNF_COALESCE_DEREF);
-        tc_set_node_ty(nid, res_ty);
-        var out_q = tc_val_of(res_ty);
-        out_q.prov = lv.prov;
-        let _ = tc_roots_add(out_q.prov.roots, rv.prov.roots);
-        if res_const { out_q.prov.flags = out_q.prov.flags & (~PRVF_WRITABLE); }
-        return out_q;
-    }
-    if tc_class_of(tc_load_type(sub)) != SC_FIXED {
-        g_tc_msg.clear();
-        g_tc_msg.append("right operand of ?? for non-fixed optional ");
-        tc_append_type_str(g_tc_msg, sub);
-        g_tc_msg.append("? must be a reference or optional of ");
-        tc_append_type_str(g_tc_msg, sub);
-        tc_error_node(n.b, g_tc_msg[..]);
-        return tc_val_void();
-    }
-    let slot_t = tc_load_type(sub);
-    rv = tc_decay_ref(rv);
-    tc_dest_push(TcDest {});
-    rv = tc_adapt_val(n.b, rv, slot_t, false, true);
-    tc_dest_pop();
-    if tc_stopped() { return tc_val_void(); }
-    g_tc_nflags[nid as i64] = g_tc_nflags[nid as i64] | TCNF_COALESCE_DEREF;
-    tc_set_node_ty(n.b, rv.type_id);
-    tc_set_node_ty(nid, slot_t);
-    var out_q = tc_val_of(slot_t);
-    if g_ast_types[slot_t as i64].kind == TY_SLICE {
-        out_q.prov = rv.prov;
-        let _ = tc_roots_add(out_q.prov.roots, lv.prov.roots);
-    } else if tc_holds_plain_ref(slot_t) {
-        out_q.flags = out_q.flags | VALF_HOLDER_SET;
-        out_q.holder_roots = tc_contents_of(rv);
-        let _ = tc_roots_add(out_q.holder_roots, lv.prov.roots);
-    }
-    return out_q;
+    return tc_val_void();
 }
 
-// Evaluate operands before allocating the scratch for type adaptation. The
-// operand checker can recursively enter another expression or function.
-recursive fn tc_check_binary_types(nid: u32, n: AstNode, expected: u32,
-                                    lv_raw: const TcVal&, rv_raw: const TcVal&, is_eq: bool) -> TcVal {
+recursive fn tc_finish_binary(nid: u32, expected: u32, n: AstNode, first: TcVal, second: TcVal,
+                              is_eq: bool, reversed: bool) -> TcVal {
+    let lv_raw = if reversed { second } else { first };
+    let rv_raw = if reversed { first } else { second };
     let op = n.op;
     let is_cmp = is_eq || op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ;
-
     // Optional / null comparison
     if is_eq && ((lv_raw.flags & VALF_ISNULL) != 0 || (rv_raw.flags & VALF_ISNULL) != 0) {
         if op == TK_EQ || op == TK_NEQ {
@@ -2578,10 +2569,6 @@ recursive fn tc_check_binary_types(nid: u32, n: AstNode, expected: u32,
         let r_lf = (rv.flags & VALF_LITFLOAT) != 0 || rv.ck == CK_FLT || rt.kind == TY_INT;
         if l_lf && r_lf {
             out.flags = out.flags | VALF_LITFLOAT;
-            if (op == TK_PLUS || op == TK_MINUS || op == TK_MUL || op == TK_DIV) &&
-               tc_literal_number(n.a) && tc_literal_number(n.b) {
-                g_tc_nflags[nid as i64] |= TCNF_FLOAT_CONST;
-            }
             if lv.const_from != NO_ID && rv.const_from != NO_ID { tc_rely_on_named(rv, nid); }
             out.const_from = if lv.const_from != NO_ID { lv.const_from } else { rv.const_from };
             if nid >= g_tc_nflags.len { tc_ensure_node_tables(); }
@@ -8355,6 +8342,302 @@ fn tc_same_cycle_record(spec_id: u32, snap_id: u32) -> bool {
     return true;
 }
 
+recursive fn tc_spec_signature(spec_id: u32, sp: TcFnSpec, f: AstFn, fr_idx: i64) -> bool {
+    let old_poff = sp.params_off;
+    let old_plen = sp.params_len;
+    let poff = if old_plen == f.params_len && old_plen > 0 { old_poff } else { g_tc_var_ids.len as u32 };
+    let reuse_params = old_plen == f.params_len && old_plen > 0;
+    var pi: u32 = 0;
+    while pi < f.params_len {
+        let pm = g_ast_params[(f.params_off + pi) as i64];
+        let pty = g_tc_type_ids[(sp.argtypes_off + pi) as i64];
+        let vid = if reuse_params {
+            let rv_p = tc_reset_local_var(g_tc_var_ids[(old_poff + pi) as i64], pm.name, pty, f.fileidx, pm.line, pm.col, pm.is_var, RU_NONE, true);
+            tc_bind_var_in_scope(rv_p);
+            rv_p
+        } else {
+            tc_declare_var(pm.name, pty, f.fileidx, pm.line, pm.col, pm.is_var, RU_NONE, true)
+        };
+        if pm.borrows {
+            let bpt = g_ast_types[pty as i64];
+            if bpt.kind != TY_STRUCT || (bpt.flags & TYF_OWNS) != 0 || !tc_is_flat(pty) || tc_class_of(pty) != SC_FIXED {
+                tc_error_at(f.fileidx, pm.line, pm.col, "borrow requires a fixed-size C-compatible handle record");
+                break;
+            }
+            g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_BORROWS;
+            g_tc_has_ownership = true;
+        }
+        if tc_has_ownership(pty) { g_tc_has_ownership = true; }
+        if pi < 64 && (sp.litmask & ((1 as u64) << pi)) != 0 {
+            g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_UNSIZED;
+        }
+        if !reuse_params { g_tc_var_ids.push(vid); }
+        pi += 1;
+    }
+    if !tc_stopped() {
+        g_tc_specs[spec_id as i64].params_off = poff;
+        g_tc_specs[spec_id as i64].params_len = f.params_len;
+        pi = 0;
+        while pi < f.params_len {
+            let pty = g_tc_type_ids[(sp.argtypes_off + pi) as i64];
+            let pty_unw = if g_ast_types[pty as i64].kind == TY_REF { g_ast_types[pty as i64].sub } else { pty };
+            if pty_unw != NO_ID && tc_class_of(pty_unw) == SC_ROOT {
+                tc_alloc_root_components(g_tc_var_ids[(poff + pi) as i64]);
+            }
+            pi += 1;
+        }
+        tc_setup_spec_class_roots(spec_id);
+        let dec_clone = g_tc_specs[spec_id as i64].decreases;
+        if dec_clone != NO_ID {
+            let dv_raw = tc_check_expr(dec_clone, NO_ID);
+            if !tc_stopped() {
+                let dv = tc_decay_ref(dv_raw);
+                if g_ast_types[dv.type_id as i64].kind != TY_INT {
+                    tc_error_node(dec_clone, "decreases measure must have integer type");
+                }
+            }
+        }
+    }
+
+    // Final async stage shares its task join's return contract (src/typecheck_calls.h:4610-4617).
+    if f.task_final_of != NO_ID && (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 && fr_idx > 0 {
+        let owner_sp = g_tc_frames[fr_idx - 1].spec_id;
+        if owner_sp != NO_ID && g_tc_specs[owner_sp as i64].fn_id == f.task_final_of &&
+           (g_tc_specs[owner_sp as i64].flags & SPF_RETSKNOWN) != 0 {
+            g_tc_specs[spec_id as i64].rets_off = g_tc_specs[owner_sp as i64].rets_off;
+            g_tc_specs[spec_id as i64].rets_len = g_tc_specs[owner_sp as i64].rets_len;
+            g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
+        }
+    }
+
+    // Check declared return types if present (commit contiguously via g_tc_tmp_types!)
+    let has_explicit_rets = (f.flags & FNF_HAS_RETS) != 0 && f.rets_len > 0;
+    if has_explicit_rets && (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
+        let rbase = g_tc_tmp_types.len;
+        var ri: u32 = 0;
+        while ri < f.rets_len {
+            let raw_rt = g_ast_type_ids[(f.rets_off + ri) as i64];
+            let sub_rt = tc_subst(raw_rt);
+            if tc_stopped() { break; }
+            if tc_is_rel_ref(raw_rt) {
+                g_tc_msg.clear();
+                g_tc_msg.append("function ");
+                g_tc_msg.append(ast_str(f.name));
+                g_tc_msg.append(" cannot return ");
+                tc_append_type_str(g_tc_msg, sub_rt);
+                g_tc_msg.append(": a result is a value, never a relative reference (§3.9)");
+                tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+                break;
+            }
+            let rty = tc_value_type(sub_rt);
+            tc_validate_type(rty, f.fileidx, f.line, f.col, VT_RET);
+            if tc_stopped() { break; }
+            g_tc_tmp_types.push(rty);
+            ri += 1;
+        }
+        if tc_stopped() {
+            if g_tc_tmp_types.len > rbase { g_tc_tmp_types.pop_n(g_tc_tmp_types.len - rbase); }
+        } else {
+            let roff, rlen = tc_commit_type_ids(rbase);
+            g_tc_specs[spec_id as i64].rets_off = roff;
+            g_tc_specs[spec_id as i64].rets_len = rlen;
+            g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
+        }
+    }
+    if !tc_stopped() && (f.flags2 & FNF2_TASK_JOIN) != 0 && f.deco_result_source != NO_ID &&
+       (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
+        let orig_j = g_ast_fns[f.deco_result_source as i64];
+        if orig_j.params_len >= 1 {
+            let obase = g_tc_arg_vals.len;
+            let onbase = g_tc_arg_nodes.len;
+            let obbase = g_tc_extra_bnds.len;
+            var obi: u32 = 0;
+            while obi < sp.bindings_len {
+                g_tc_extra_bnds.push(g_tc_binds[(sp.bindings_off + obi) as i64]);
+                obi += 1;
+            }
+            let s_on_d = g_tc_extra_on;
+            let s_bs_d = g_tc_extra_base;
+            g_tc_extra_base = obbase;
+            g_tc_extra_on = true;
+            let opty = tc_subst(g_ast_params[orig_j.params_off as i64].type_id);
+            g_tc_extra_base = s_bs_d;
+            g_tc_extra_on = s_on_d;
+            g_tc_arg_vals.push(tc_val_of(opty));
+            g_tc_arg_nodes.push(NO_ID);
+            let osp = tc_get_or_create_spec(f.deco_result_source, obase, 1, 1, obbase, NO_ID);
+            if g_tc_extra_bnds.len > obbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - obbase); }
+            g_tc_arg_vals.pop_n(g_tc_arg_vals.len - obase);
+            g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - onbase);
+            if !tc_stopped() && osp != NO_ID {
+                g_tc_specs[spec_id as i64].rets_off = g_tc_specs[osp as i64].rets_off;
+                g_tc_specs[spec_id as i64].rets_len = g_tc_specs[osp as i64].rets_len;
+                g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
+            }
+        }
+    }
+    if !tc_stopped() && f.deco_original != NO_ID && (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
+        let probe_n = ast_new_node(AstNode { kind: NK_CALL, fileidx: f.fileidx, line: f.line, col: f.col, a: NO_ID, b: 0 });
+        tc_ensure_node_tables();
+        let _ = tc_check_decorator_continuation(probe_n, spec_id, f.deco_original);
+        if !tc_stopped() {
+            let psp = g_tc_nsym[probe_n as i64];
+            if psp != NO_ID {
+                g_tc_specs[spec_id as i64].rets_off = g_tc_specs[psp as i64].rets_off;
+                g_tc_specs[spec_id as i64].rets_len = g_tc_specs[psp as i64].rets_len;
+                g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
+            }
+        }
+    }
+
+    return has_explicit_rets;
+}
+
+recursive fn tc_check_spec_tail(spec_id: u32, f: AstFn, body: u32, has_explicit_rets: bool, tail_v: TcVal) {
+    if !tc_stopped() && g_tc_reachable {
+        let bn = g_ast_nodes[body as i64];
+        if has_explicit_rets {
+            if f.rets_len == 1 {
+                if bn.c != NO_ID {
+                    if g_ast_types[tail_v.type_id as i64].kind == TY_VOID {
+                        g_tc_msg.clear();
+                        g_tc_msg.append("function ");
+                        g_tc_msg.append(ast_str(f.name));
+                        g_tc_msg.append(" must return value(s)");
+                        tc_error_node(bn.c, g_tc_msg[..]);
+                    } else if tail_v.type_id == g_tc_prim_fn {
+                        tc_error_node(bn.c, "function values cannot be returned (§7.6)");
+                    } else {
+                        let atv = tc_adapt_ret(bn.c, tail_v, spec_id, 0);
+                        if !tc_stopped() { tc_check_return_safety(bn.c, atv, atv.type_id, spec_id, 0); }
+                    }
+                } else {
+                    g_tc_msg.clear();
+                    g_tc_msg.append("function ");
+                    g_tc_msg.append(ast_str(f.name));
+                    g_tc_msg.append(" can fall off the end without returning value(s)");
+                    tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+                }
+            } else if f.rets_len > 1 && bn.c == NO_ID {
+                g_tc_msg.clear();
+                g_tc_msg.append("function ");
+                g_tc_msg.append(ast_str(f.name));
+                g_tc_msg.append(" can fall off the end without returning value(s)");
+                tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+            }
+        } else if bn.c != NO_ID && tail_v.type_id == g_tc_prim_fn {
+            tc_error_node(bn.c, "function values cannot be returned (§7.6)");
+        } else if bn.c != NO_ID && g_ast_types[tail_v.type_id as i64].kind != TY_VOID {
+            if (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
+                if g_ast_nodes[bn.c as i64].kind == NK_CALL && g_tc_last_call_rets_len > 1 {
+                    g_tc_specs[spec_id as i64].rets_off = g_tc_last_call_rets_off;
+                    g_tc_specs[spec_id as i64].rets_len = g_tc_last_call_rets_len;
+                    g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
+                } else {
+                    let roff = g_tc_type_ids.len as u32;
+                    let rty = tc_inferred_ret_type(tail_v, bn.c, spec_id);
+                    if !tc_stopped() {
+                        g_tc_type_ids.push(rty);
+                        g_tc_specs[spec_id as i64].rets_off = roff;
+                        g_tc_specs[spec_id as i64].rets_len = 1;
+                        g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
+                        tc_check_return_safety(bn.c, tail_v, rty, spec_id, 0);
+                    }
+                }
+            } else if g_tc_specs[spec_id as i64].rets_len == 1 {
+                let atv = tc_adapt_ret(bn.c, tail_v, spec_id, 0);
+                if !tc_stopped() { tc_check_return_safety(bn.c, atv, atv.type_id, spec_id, 0); }
+            }
+        } else if (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) != 0 &&
+                  g_tc_specs[spec_id as i64].rets_len > 0 && bn.c == NO_ID {
+            g_tc_msg.clear();
+            g_tc_msg.append("function ");
+            g_tc_msg.append(ast_str(f.name));
+            g_tc_msg.append(" can fall off the end without returning value(s)");
+            tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
+        }
+    }
+}
+
+recursive fn tc_expr_is_spec_only(nid: u32) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_QUANT { return true; }
+    if k == NK_CALL {
+        if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT {
+            let cn = ast_str(g_ast_nodes[n.a as i64].text);
+            if sh_bytes_eq(cn, "old") || sh_bytes_eq(cn, "distinct") { return true; }
+            var fi: i64 = 0;
+            while fi < g_ast_fns.len {
+                if (g_ast_fns[fi].flags & FNF_SPEC) != 0 &&
+                   (ast_span_eq_str(g_ast_fns[fi].name, cn) || ast_span_eq_str(g_ast_fns[fi].qname, cn)) {
+                    return true;
+                }
+                fi += 1;
+            }
+        }
+        if tc_expr_is_spec_only(n.a) { return true; }
+        let cd = g_ast_calls[n.b as i64];
+        var ai: u32 = 0;
+        while ai < cd.args_len {
+            if tc_expr_is_spec_only(g_ast_node_ids[(cd.args_off + ai) as i64]) { return true; }
+            ai += 1;
+        }
+        return false;
+    }
+    if k == NK_UNARY || k == NK_ASCAST || k == NK_DOT { return tc_expr_is_spec_only(n.a); }
+    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR {
+        return tc_expr_is_spec_only(n.a) || tc_expr_is_spec_only(n.b);
+    }
+    if k == NK_IFEXPR || k == NK_SLICEEXPR {
+        return tc_expr_is_spec_only(n.a) || tc_expr_is_spec_only(n.b) || tc_expr_is_spec_only(n.c);
+    }
+    return false;
+}
+
+recursive fn tc_check_spec_contracts(spec_id: u32, fn_id: u32) {
+    let f = g_ast_fns[fn_id as i64];
+    let sp = g_tc_specs[spec_id as i64];
+    var ci: u32 = 0;
+    while ci < f.contracts_len && !tc_stopped() {
+        let c = g_ast_contracts[(f.contracts_off + ci) as i64];
+        if tc_expr_is_spec_only(c.expr) {
+            g_tc_in_spec += 1;
+            var pushed_res = false;
+            if c.is_ensures && sp.rets_len == 1 {
+                let _ = tc_push_scope(SK_PLAIN, c.expr);
+                let rt = g_tc_type_ids[sp.rets_off as i64];
+                let rvid = tc_reset_local_var(NO_ID, ast_text_add("result"), rt, c.fileidx, c.line, c.col, false, RU_NONE, false);
+                tc_bind_var_in_scope(rvid);
+                pushed_res = true;
+            } else if c.is_ensures && sp.rets_len >= 2 && sp.rets_len <= 8 {
+                let _ = tc_push_scope(SK_PLAIN, c.expr);
+                var rri: u32 = 0;
+                while rri < sp.rets_len {
+                    var rnb: u8[>..] = "result_";
+                    rnb.push('0' + (rri as u8));
+                    let rt = g_tc_type_ids[(sp.rets_off + rri) as i64];
+                    let rvid = tc_reset_local_var(NO_ID, ast_text_add(rnb[..]), rt, c.fileidx, c.line, c.col, false, RU_NONE, false);
+                    tc_bind_var_in_scope(rvid);
+                    rri += 1;
+                }
+                pushed_res = true;
+            }
+            let cv = tc_decay_ref(tc_check_expr(c.expr, g_tc_prim_bool));
+            if !tc_stopped() && g_ast_types[cv.type_id as i64].kind != TY_BOOL {
+                g_tc_msg.clear();
+                g_tc_msg.append("contract condition must be bool, got ");
+                tc_append_type_str(g_tc_msg, cv.type_id);
+                tc_error_node(c.expr, g_tc_msg[..]);
+            }
+            if pushed_res { tc_pop_scope(); }
+            g_tc_in_spec -= 1;
+        }
+        ci += 1;
+    }
+}
+
 fn tc_mk_contract_call(c: AstContract, is_ens: bool) -> u32 {
     let cal_id = ast_new_node(AstNode {
         kind:    NK_IDENT,
@@ -8395,7 +8678,7 @@ fn tc_mk_result_wrap(fn_id: u32, expr: u32, is_ret: bool, ret_node: AstNode) -> 
             names_len: 1,
             inits_off: ioff,
             inits_len: 1,
-            type_id:   NO_ID,
+            type_id:   if f.rets_len == 1 { g_ast_type_ids[f.rets_off as i64] } else { NO_ID },
         });
         g_tmp_nodes.push(ast_new_node(AstNode {
             kind:    NK_VARDECL,
@@ -8408,7 +8691,7 @@ fn tc_mk_result_wrap(fn_id: u32, expr: u32, is_ret: bool, ret_node: AstNode) -> 
     var ci: u32 = 0;
     while ci < f.contracts_len {
         let c = g_ast_contracts[(f.contracts_off + ci) as i64];
-        if c.is_ensures {
+        if c.is_ensures && !tc_expr_is_spec_only(c.expr) {
             g_tmp_nodes.push(tc_mk_contract_call(c, true));
         }
         ci += 1;
@@ -8458,6 +8741,79 @@ fn tc_mk_result_wrap(fn_id: u32, expr: u32, is_ret: bool, ret_node: AstNode) -> 
     });
 }
 
+fn tc_mk_multi_result_wrap(fn_id: u32, ret_node: AstNode) -> u32 {
+    let f = g_ast_fns[fn_id as i64];
+    let sbase = g_tmp_nodes.len;
+    let nret = ret_node.b;
+    var ri: u32 = 0;
+    while ri < nret && ri < 8 {
+        var rnb: u8[>..] = "result_";
+        rnb.push('0' + (ri as u8));
+        let noff = g_ast_spans.len as u32;
+        g_ast_spans.push(ast_text_add(rnb[..]));
+        let ioff = g_ast_node_ids.len as u32;
+        g_ast_node_ids.push(g_ast_node_ids[(ret_node.a + ri) as i64]);
+        let vd_idx = g_ast_vardecls.len as u32;
+        g_ast_vardecls.push(AstVarDeclData {
+            names_off: noff,
+            names_len: 1,
+            inits_off: ioff,
+            inits_len: 1,
+            type_id:   if ri < f.rets_len { g_ast_type_ids[(f.rets_off + ri) as i64] } else { NO_ID },
+        });
+        g_tmp_nodes.push(ast_new_node(AstNode {
+            kind:    NK_VARDECL,
+            fileidx: ret_node.fileidx,
+            line:    ret_node.line,
+            col:     ret_node.col,
+            b:       vd_idx,
+        }));
+        ri += 1;
+    }
+    var ci: u32 = 0;
+    while ci < f.contracts_len {
+        let c = g_ast_contracts[(f.contracts_off + ci) as i64];
+        if c.is_ensures && !tc_expr_is_spec_only(c.expr) {
+            g_tmp_nodes.push(tc_mk_contract_call(c, true));
+        }
+        ci += 1;
+    }
+    let voff = g_ast_node_ids.len as u32;
+    ri = 0;
+    while ri < nret && ri < 8 {
+        var rnb: u8[>..] = "result_";
+        rnb.push('0' + (ri as u8));
+        g_ast_node_ids.push(ast_new_node(AstNode {
+            kind:    NK_IDENT,
+            fileidx: ret_node.fileidx,
+            line:    ret_node.line,
+            col:     ret_node.col,
+            text:    ast_text_add(rnb[..]),
+        }));
+        ri += 1;
+    }
+    g_tmp_nodes.push(ast_new_node(AstNode {
+        kind:    NK_RETURN,
+        fileidx: ret_node.fileidx,
+        line:    ret_node.line,
+        col:     ret_node.col,
+        a:       voff,
+        b:       nret,
+        text:    ret_node.text,
+        ns:      ret_node.ns,
+    }));
+    let soff, slen = ast_commit_nodes(sbase);
+    return ast_new_node(AstNode {
+        kind:    NK_BLOCK,
+        fileidx: ret_node.fileidx,
+        line:    ret_node.line,
+        col:     ret_node.col,
+        a:       soff,
+        b:       slen,
+        c:       NO_ID,
+    });
+}
+
 recursive fn tc_rewrite_ensures_returns(nid: u32, fn_id: u32, single_ret: bool) -> u32 {
     if nid == NO_ID { return NO_ID; }
     let n = g_ast_nodes[nid as i64];
@@ -8477,6 +8833,9 @@ recursive fn tc_rewrite_ensures_returns(nid: u32, fn_id: u32, single_ret: bool) 
             let idx = (n.a + i) as i64;
             g_ast_node_ids[idx] = tc_rewrite_ensures_returns(g_ast_node_ids[idx], fn_id, single_ret);
             i += 1;
+        }
+        if n.b >= 2 && n.b <= 8 && n.b == g_ast_fns[fn_id as i64].rets_len {
+            return tc_mk_multi_result_wrap(fn_id, g_ast_nodes[nid as i64]);
         }
         return tc_mk_result_wrap(fn_id, NO_ID, true, g_ast_nodes[nid as i64]);
     }
@@ -8556,8 +8915,11 @@ fn tc_lower_fn_contracts(fn_id: u32, body: u32) -> u32 {
     var has_ens = false;
     var ci: u32 = 0;
     while ci < f.contracts_len {
-        if g_ast_contracts[(f.contracts_off + ci) as i64].is_ensures { has_ens = true; }
-        else { has_req = true; }
+        let ct = g_ast_contracts[(f.contracts_off + ci) as i64];
+        if !tc_expr_is_spec_only(ct.expr) {
+            if ct.is_ensures { has_ens = true; }
+            else { has_req = true; }
+        }
         ci += 1;
     }
     if has_ens {
@@ -8581,7 +8943,7 @@ fn tc_lower_fn_contracts(fn_id: u32, body: u32) -> u32 {
             var ri: u32 = 0;
             while ri < f.contracts_len {
                 let c = g_ast_contracts[(f.contracts_off + ri) as i64];
-                if !c.is_ensures {
+                if !c.is_ensures && !tc_expr_is_spec_only(c.expr) {
                     g_tmp_nodes.push(tc_mk_contract_call(c, false));
                 }
                 ri += 1;
@@ -8596,7 +8958,7 @@ fn tc_lower_fn_contracts(fn_id: u32, body: u32) -> u32 {
             var ei: u32 = 0;
             while ei < f.contracts_len {
                 let c = g_ast_contracts[(f.contracts_off + ei) as i64];
-                if c.is_ensures {
+                if c.is_ensures && !tc_expr_is_spec_only(c.expr) {
                     g_tmp_nodes.push(tc_mk_contract_call(c, true));
                 }
                 ei += 1;
@@ -8744,151 +9106,7 @@ recursive fn tc_check_spec_body_once(spec_id: u32, call_arg_base: i64, call_arg_
     g_tc_rebuilding = false;
     g_tc_pathslive = false;
     if (f.flags & FNF_PURE) != 0 { g_tc_has_pure = true; }
-    let old_poff = sp.params_off;
-    let old_plen = sp.params_len;
-    let poff = if old_plen == f.params_len && old_plen > 0 { old_poff } else { g_tc_var_ids.len as u32 };
-    let reuse_params = old_plen == f.params_len && old_plen > 0;
-    var pi: u32 = 0;
-    while pi < f.params_len {
-        let pm = g_ast_params[(f.params_off + pi) as i64];
-        let pty = g_tc_type_ids[(sp.argtypes_off + pi) as i64];
-        let vid = if reuse_params {
-            let rv_p = tc_reset_local_var(g_tc_var_ids[(old_poff + pi) as i64], pm.name, pty, f.fileidx, pm.line, pm.col, pm.is_var, RU_NONE, true);
-            tc_bind_var_in_scope(rv_p);
-            rv_p
-        } else {
-            tc_declare_var(pm.name, pty, f.fileidx, pm.line, pm.col, pm.is_var, RU_NONE, true)
-        };
-        if pm.borrows {
-            let bpt = g_ast_types[pty as i64];
-            if bpt.kind != TY_STRUCT || (bpt.flags & TYF_OWNS) != 0 || !tc_is_flat(pty) || tc_class_of(pty) != SC_FIXED {
-                tc_error_at(f.fileidx, pm.line, pm.col, "borrow requires a fixed-size C-compatible handle record");
-                break;
-            }
-            g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_BORROWS;
-            g_tc_has_ownership = true;
-        }
-        if tc_has_ownership(pty) { g_tc_has_ownership = true; }
-        if pi < 64 && (sp.litmask & ((1 as u64) << pi)) != 0 {
-            g_tc_vars[vid as i64].flags = g_tc_vars[vid as i64].flags | VF_UNSIZED;
-        }
-        if !reuse_params { g_tc_var_ids.push(vid); }
-        pi += 1;
-    }
-    if !tc_stopped() {
-        g_tc_specs[spec_id as i64].params_off = poff;
-        g_tc_specs[spec_id as i64].params_len = f.params_len;
-        pi = 0;
-        while pi < f.params_len {
-            let pty = g_tc_type_ids[(sp.argtypes_off + pi) as i64];
-            let pty_unw = if g_ast_types[pty as i64].kind == TY_REF { g_ast_types[pty as i64].sub } else { pty };
-            if pty_unw != NO_ID && tc_class_of(pty_unw) == SC_ROOT {
-                tc_alloc_root_components(g_tc_var_ids[(poff + pi) as i64]);
-            }
-            pi += 1;
-        }
-        tc_setup_spec_class_roots(spec_id);
-        if dec_clone != NO_ID {
-            let dv_raw = tc_check_expr(dec_clone, NO_ID);
-            if !tc_stopped() {
-                let dv = tc_decay_ref(dv_raw);
-                if g_ast_types[dv.type_id as i64].kind != TY_INT {
-                    tc_error_node(dec_clone, "decreases measure must have integer type");
-                }
-            }
-        }
-    }
-
-    // Final async stage shares its task join's return contract (src/typecheck_calls.h:4610-4617).
-    if f.task_final_of != NO_ID && (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 && fr_idx > 0 {
-        let owner_sp = g_tc_frames[fr_idx - 1].spec_id;
-        if owner_sp != NO_ID && g_tc_specs[owner_sp as i64].fn_id == f.task_final_of &&
-           (g_tc_specs[owner_sp as i64].flags & SPF_RETSKNOWN) != 0 {
-            g_tc_specs[spec_id as i64].rets_off = g_tc_specs[owner_sp as i64].rets_off;
-            g_tc_specs[spec_id as i64].rets_len = g_tc_specs[owner_sp as i64].rets_len;
-            g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
-        }
-    }
-
-    // Check declared return types if present (commit contiguously via g_tc_tmp_types!)
-    let has_explicit_rets = (f.flags & FNF_HAS_RETS) != 0 && f.rets_len > 0;
-    if has_explicit_rets && (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
-        let rbase = g_tc_tmp_types.len;
-        var ri: u32 = 0;
-        while ri < f.rets_len {
-            let raw_rt = g_ast_type_ids[(f.rets_off + ri) as i64];
-            let sub_rt = tc_subst(raw_rt);
-            if tc_stopped() { break; }
-            if tc_is_rel_ref(raw_rt) {
-                g_tc_msg.clear();
-                g_tc_msg.append("function ");
-                g_tc_msg.append(ast_str(f.name));
-                g_tc_msg.append(" cannot return ");
-                tc_append_type_str(g_tc_msg, sub_rt);
-                g_tc_msg.append(": a result is a value, never a relative reference (§3.9)");
-                tc_error_at(f.fileidx, f.line, f.col, g_tc_msg[..]);
-                break;
-            }
-            let rty = tc_value_type(sub_rt);
-            tc_validate_type(rty, f.fileidx, f.line, f.col, VT_RET);
-            if tc_stopped() { break; }
-            g_tc_tmp_types.push(rty);
-            ri += 1;
-        }
-        if tc_stopped() {
-            if g_tc_tmp_types.len > rbase { g_tc_tmp_types.pop_n(g_tc_tmp_types.len - rbase); }
-        } else {
-            let roff, rlen = tc_commit_type_ids(rbase);
-            g_tc_specs[spec_id as i64].rets_off = roff;
-            g_tc_specs[spec_id as i64].rets_len = rlen;
-            g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
-        }
-    }
-    if !tc_stopped() && (f.flags2 & FNF2_TASK_JOIN) != 0 && f.deco_result_source != NO_ID &&
-       (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
-        let orig_j = g_ast_fns[f.deco_result_source as i64];
-        if orig_j.params_len >= 1 {
-            let obase = g_tc_arg_vals.len;
-            let onbase = g_tc_arg_nodes.len;
-            let obbase = g_tc_extra_bnds.len;
-            var obi: u32 = 0;
-            while obi < sp.bindings_len {
-                g_tc_extra_bnds.push(g_tc_binds[(sp.bindings_off + obi) as i64]);
-                obi += 1;
-            }
-            let s_on_d = g_tc_extra_on;
-            let s_bs_d = g_tc_extra_base;
-            g_tc_extra_base = obbase;
-            g_tc_extra_on = true;
-            let opty = tc_subst(g_ast_params[orig_j.params_off as i64].type_id);
-            g_tc_extra_base = s_bs_d;
-            g_tc_extra_on = s_on_d;
-            g_tc_arg_vals.push(tc_val_of(opty));
-            g_tc_arg_nodes.push(NO_ID);
-            let osp = tc_get_or_create_spec(f.deco_result_source, obase, 1, 1, obbase, NO_ID);
-            if g_tc_extra_bnds.len > obbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - obbase); }
-            g_tc_arg_vals.pop_n(g_tc_arg_vals.len - obase);
-            g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - onbase);
-            if !tc_stopped() && osp != NO_ID {
-                g_tc_specs[spec_id as i64].rets_off = g_tc_specs[osp as i64].rets_off;
-                g_tc_specs[spec_id as i64].rets_len = g_tc_specs[osp as i64].rets_len;
-                g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
-            }
-        }
-    }
-    if !tc_stopped() && f.deco_original != NO_ID && (g_tc_specs[spec_id as i64].flags & SPF_RETSKNOWN) == 0 {
-        let probe_n = ast_new_node(AstNode { kind: NK_CALL, fileidx: f.fileidx, line: f.line, col: f.col, a: NO_ID, b: 0 });
-        tc_ensure_node_tables();
-        let _ = tc_check_decorator_continuation(probe_n, spec_id, f.deco_original);
-        if !tc_stopped() {
-            let psp = g_tc_nsym[probe_n as i64];
-            if psp != NO_ID {
-                g_tc_specs[spec_id as i64].rets_off = g_tc_specs[psp as i64].rets_off;
-                g_tc_specs[spec_id as i64].rets_len = g_tc_specs[psp as i64].rets_len;
-                g_tc_specs[spec_id as i64].flags = g_tc_specs[spec_id as i64].flags | SPF_RETSKNOWN;
-            }
-        }
-    }
+    let has_explicit_rets = tc_spec_signature(spec_id, sp, f, fr_idx);
 
     // Synthetic task join functions (`native_task`, `task_join`, `task_select`) have empty bodies
     let skip_body = (f.flags2 & FNF2_TASK_FOREIGN) != 0 || f.task_comb != 0;
@@ -10242,7 +10460,7 @@ fn tc_erased_task_join_spec(task_ty: u32, at: u32) -> u32 {
         params_off:   pv_off,
         params_len:   1,
         body:         eblk,
-        flags:        SPF_RETSKNOWN | SPF_TASK_ERASED,
+        flags:        SPF_RETSKNOWN,
     });
     g_tc_fn_specs[fn_id as i64] = sp_id;
     g_tc_erased_task_sp.push(sp_id);
@@ -12200,25 +12418,28 @@ fn tc_judge_call_casts_dispatch(nid: u32, cbase: i64, disp_pos: i64, en_tid: u32
     }
 }
 
+// Only this small record needs to survive recursive specialization.
+// A missing winner means preparation already returned the call result.
 struct TcCallPlan {
-    fn_id:        u32 = NO_ID,
-    arg_base:     i64 = 0,
-    node_base:    i64 = 0,
-    binding_base: i64 = 0,
-    spec_base:    i64 = 0,
-    spec_count:   i64 = 0,
-    written:      i64 = 0,
-    default_mask: u64 = 0,
-    candidates:   i64 = 0,
-    conditional:  bool = false,
-    generic_float: bool = false,
-    function_value: bool = false,
+    best_fn:          u32  = NO_ID,
+    spec_arg_base:    i64  = 0,
+    spec_arg_cnt:     i64  = 0,
+    spec_nw:          i64  = 0,
+    bbase:            i64  = 0,
+    arg_base:         i64  = 0,
+    node_base:        i64  = 0,
+    call_def_mask:    u64  = 0,
+    call_cand_cnt:    i64  = 0,
+    optchain_call:    bool = false,
+    fnval_cands_only: bool = false,
+    gen_flex_f64:     bool = false,
 }
 
 recursive fn tc_check_call(nid: u32, expected: u32) -> TcVal {
     let call_entry_reach = g_tc_reachable;
     let n = g_ast_nodes[nid as i64];
     let cd = g_ast_calls[n.b as i64];
+    let callee = g_ast_nodes[n.a as i64];
     if cd.trailing != NO_ID && g_ast_nodes[cd.trailing as i64].kind == NK_FUNVAL {
         let tfv = g_ast_funvals[g_ast_nodes[cd.trailing as i64].b as i64];
         var tpi: u32 = 0;
@@ -12264,27 +12485,18 @@ recursive fn tc_check_call(nid: u32, expected: u32) -> TcVal {
     }
 
     var plan = TcCallPlan {};
-    let early = tc_prepare_call(nid, expected, call_entry_reach, plan);
-    if plan.fn_id == NO_ID { return early; }
-
-    // Release overload selection's scratch frame before checking the callee.
-    let spec_id = if !tc_stopped() {
-        tc_get_or_create_spec(plan.fn_id, plan.spec_base, plan.spec_count, plan.written,
-                              plan.binding_base, nid)
-    } else {
-        NO_ID
-    };
-    if g_tc_extra_bnds.len > plan.binding_base {
-        g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - plan.binding_base);
+    let direct = tc_prepare_call(nid, expected, n, cd, callee, call_entry_reach, plan);
+    if plan.best_fn == NO_ID { return direct; }
+    var spec_id = NO_ID;
+    if !tc_stopped() {
+        spec_id = tc_get_or_create_spec(plan.best_fn, plan.spec_arg_base, plan.spec_arg_cnt,
+                                        plan.spec_nw, plan.bbase, nid);
     }
-    return tc_finish_call(nid, spec_id, plan);
+    return tc_finish_call(nid, n, plan, spec_id);
 }
 
-recursive fn tc_prepare_call(nid: u32, expected: u32, call_entry_reach: bool,
-                             plan: TcCallPlan&) -> TcVal {
-    let n = g_ast_nodes[nid as i64];
-    let cd = g_ast_calls[n.b as i64];
-    let callee = g_ast_nodes[n.a as i64];
+recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallData, callee: AstNode,
+                             call_entry_reach: bool, plan: TcCallPlan&) -> TcVal {
     if cd.task_await == TAW_YIELD {
         var yres = tc_val_void();
         var i: u32 = 0;
@@ -12442,10 +12654,6 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, call_entry_reach: bool,
     if callee.kind == NK_DOT {
         if callee.b != NO_ID {
             tc_error_node(n.a, "const for field accessor is not callable");
-            return tc_val_void();
-        }
-        if callee.a == NO_ID {
-            tc_error_node(n.a, "a member call needs a receiver");
             return tc_val_void();
         }
         has_recv = true;
@@ -14493,15 +14701,6 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, call_entry_reach: bool,
                                         if !tc_stopped() { g_tc_arg_vals[full_base + ai_d] = nv_d; }
                                     }
                                     if !tc_stopped() {
-                                        let av_dt = g_tc_arg_vals[full_base + ai_d];
-                                        if g_ast_types[pty_d as i64].kind == TY_REF && (av_dt.flags & VALF_ISNULL) == 0 &&
-                                           av_dt.type_id != NO_ID && g_ast_types[av_dt.type_id as i64].kind != TY_REF &&
-                                           (av_dt.flags & (VALF_LVALUE | VALF_POINTEE | VALF_STORAGE_BRANCHES | VALF_STRLIT)) == 0 &&
-                                           av_dt.prov.roots.len == 0 && !av_dt.prov.roots.unknown {
-                                            tc_roots_set(g_tc_arg_vals[full_base + ai_d].prov.roots, tc_temp_root(), true, NO_ID, false);
-                                            g_tc_arg_vals[full_base + ai_d].prov.flags =
-                                                g_tc_arg_vals[full_base + ai_d].prov.flags & (~PRVF_WRITABLE);
-                                        }
                                         let saved_ca_d = g_tc_in_call_adapt;
                                         g_tc_in_call_adapt = true;
                                         let _ = tc_adapt_val(an_d, g_tc_arg_vals[full_base + ai_d], pty_d);
@@ -15133,14 +15332,6 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, call_entry_reach: bool,
                         g_tc_vars[av_w.slot_root as i64].flags = svd_w.flags | VF_SLOTREF;
                     }
                 }
-                if ptw_t.kind == TY_REF && (av_w.flags & VALF_ISNULL) == 0 &&
-                   av_w.type_id != NO_ID && g_ast_types[av_w.type_id as i64].kind != TY_REF &&
-                   (av_w.flags & (VALF_LVALUE | VALF_POINTEE | VALF_STORAGE_BRANCHES | VALF_STRLIT)) == 0 &&
-                   av_w.prov.roots.len == 0 && !av_w.prov.roots.unknown {
-                    tc_roots_set(g_tc_arg_vals[spec_arg_base + vi_w].prov.roots, tc_temp_root(), true, NO_ID, false);
-                    g_tc_arg_vals[spec_arg_base + vi_w].prov.flags =
-                        g_tc_arg_vals[spec_arg_base + vi_w].prov.flags & (~PRVF_WRITABLE);
-                }
                 if !tc_is_ref_or_slice(pty_w) && tc_class_of(pty_w) != SC_FIXED &&
                    an_w != NO_ID && an_w < g_tc_nflags.len {
                     g_tc_nflags[an_w as i64] = g_tc_nflags[an_w as i64] | TCNF_NFTEMP;
@@ -15153,34 +15344,35 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, call_entry_reach: bool,
     }
 
     plan = TcCallPlan {
-        fn_id: best_fn,
-        arg_base: arg_base,
-        node_base: node_base,
-        binding_base: bbase,
-        spec_base: spec_arg_base,
-        spec_count: spec_arg_cnt,
-        written: spec_nw,
-        default_mask: call_def_mask,
-        candidates: call_cand_cnt,
-        conditional: optchain_call,
-        generic_float: gen_flex_f64,
-        function_value: fnval_cands_only,
+        best_fn:          best_fn,
+        spec_arg_base:    spec_arg_base,
+        spec_arg_cnt:     spec_arg_cnt,
+        spec_nw:          spec_nw,
+        bbase:            bbase,
+        arg_base:         arg_base,
+        node_base:        node_base,
+        call_def_mask:    call_def_mask,
+        call_cand_cnt:    call_cand_cnt,
+        optchain_call:    optchain_call,
+        fnval_cands_only: fnval_cands_only,
+        gen_flex_f64:     gen_flex_f64,
     };
     return tc_val_void();
 }
 
-fn tc_finish_call(nid: u32, spec_id: u32, plan: TcCallPlan) -> TcVal {
-    let n = g_ast_nodes[nid as i64];
-    let best_fn = plan.fn_id;
+recursive fn tc_finish_call(nid: u32, n: AstNode, plan: TcCallPlan, spec_id: u32) -> TcVal {
+    let best_fn = plan.best_fn;
+    let spec_arg_base = plan.spec_arg_base;
+    let spec_nw = plan.spec_nw;
+    let bbase = plan.bbase;
     let arg_base = plan.arg_base;
     let node_base = plan.node_base;
-    let spec_arg_base = plan.spec_base;
-    let spec_nw = plan.written;
-    let call_def_mask = plan.default_mask;
-    let call_cand_cnt = plan.candidates;
-    let optchain_call = plan.conditional;
-    let gen_flex_f64 = plan.generic_float;
-    let fnval_cands_only = plan.function_value;
+    let call_def_mask = plan.call_def_mask;
+    let call_cand_cnt = plan.call_cand_cnt;
+    let optchain_call = plan.optchain_call;
+    let fnval_cands_only = plan.fnval_cands_only;
+    let gen_flex_f64 = plan.gen_flex_f64;
+    if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
 
     // Adapt argument nodes to concrete parameter types
     if !tc_stopped() && spec_id != NO_ID {
@@ -18432,6 +18624,31 @@ recursive fn tc_check_while(nid: u32) {
         tc_collect_cond_narrows(n.a, true);
         tc_apply_narrows(nbase_t);
         tc_pop_narrows(nbase_t);
+        let w_ioff, w_ilen = ast_while_invs(nid);
+        if w_ilen > 0 {
+            g_tc_in_spec += 1;
+            var wii: u32 = 0;
+            while wii < w_ilen {
+                let wct = g_ast_contracts[(w_ioff + wii) as i64];
+                let iv_raw = tc_check_expr(wct.expr, NO_ID);
+                if tc_stopped() {
+                    g_tc_in_spec -= 1;
+                    tc_pop_scope();
+                    let _ = g_tc_loop_passes.pop();
+                    return;
+                }
+                let iv = tc_decay_ref(iv_raw);
+                if g_ast_types[iv.type_id as i64].kind != TY_BOOL {
+                    g_tc_in_spec -= 1;
+                    tc_pop_scope();
+                    let _ = g_tc_loop_passes.pop();
+                    tc_error_node(wct.expr, "while invariant must have bool type");
+                    return;
+                }
+                wii += 1;
+            }
+            g_tc_in_spec -= 1;
+        }
         if n.c != NO_ID {
             let dv_raw = tc_check_expr(n.c, NO_ID);
             if tc_stopped() { tc_pop_scope(); let _ = g_tc_loop_passes.pop(); return; }
@@ -19634,14 +19851,25 @@ recursive fn tc_check_expr(nid: u32, expected: u32) -> TcVal {
 }
 
 recursive fn tc_check_expr_inner(nid: u32, expected: u32) -> TcVal {
-    // Keep the non-block dispatcher's scratch out of nested block checks.
-    if g_ast_nodes[nid as i64].kind == NK_BLOCK {
-        return tc_check_block(nid, expected, true);
+    let k = g_ast_nodes[nid as i64].kind;
+    if k == NK_IFEXPR { return tc_check_if(nid, expected); }
+    if k != NK_BINARY && k != NK_CALL { return tc_check_other_expr(nid, expected); }
+    let saved_ir_e = g_tc_in_return;
+    let saved_ap_e = g_tc_arg_path;
+    let saved_df_e = g_tc_defer_icopy;
+    g_tc_in_return = false;
+    g_tc_arg_path = NO_ID;
+    g_tc_defer_icopy = false;
+    defer {
+        g_tc_in_return = saved_ir_e;
+        g_tc_arg_path = saved_ap_e;
+        g_tc_defer_icopy = saved_df_e;
     }
-    return tc_check_expr_nonblock(nid, expected);
+    if k == NK_BINARY { return tc_check_binary(nid, expected); }
+    return tc_check_call(nid, expected);
 }
 
-recursive fn tc_check_expr_nonblock(nid: u32, expected: u32) -> TcVal {
+recursive fn tc_check_other_expr(nid: u32, expected: u32) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_INTLIT {
@@ -19656,10 +19884,6 @@ recursive fn tc_check_expr_nonblock(nid: u32, expected: u32) -> TcVal {
         return v;
     }
     if k == NK_FLTLIT {
-        if n.c != NO_ID {
-            tc_set_node_ty(nid, n.c);
-            return tc_val_of(n.c);
-        }
         let v = tc_val_flt(g_ast_f64s[n.a as i64], g_tc_prim_f64, true);
         tc_set_node_ty(nid, v.type_id);
         return v;
@@ -19695,7 +19919,6 @@ recursive fn tc_check_expr_nonblock(nid: u32, expected: u32) -> TcVal {
         return tc_val_of(rty);
     }
     if k == NK_IDENT { return tc_check_ident(nid); }
-    if k == NK_IFEXPR { return tc_check_if(nid, expected); }
     if k == NK_MATCHEXPR { return tc_check_match(nid, expected); }
     if k == NK_LOOPEXPR { return tc_check_loop(nid, expected); }
     if k == NK_EARLYBLOCK { return tc_check_earlyblock(nid, expected); }
@@ -19893,7 +20116,7 @@ recursive fn tc_expansion_const(nid: u32, what: const u8[:] = "const for source"
     if n.kind == NK_UNARY && n.op == TK_MINUS && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_FLTLIT {
         let fidx = g_ast_f64s.len as u32;
         g_ast_f64s.push(-g_ast_f64s[g_ast_nodes[n.a as i64].a as i64]);
-        let fl = ast_new_node(AstNode { kind: NK_FLTLIT, fileidx: n.fileidx, line: n.line, col: n.col, a: fidx, text: g_ast_nodes[n.a as i64].text });
+        let fl = ast_new_node(AstNode { kind: NK_FLTLIT, fileidx: n.fileidx, line: n.line, col: n.col, a: fidx });
         tc_ensure_node_tables();
         return fl;
     }
@@ -19913,22 +20136,8 @@ recursive fn tc_expansion_const(nid: u32, what: const u8[:] = "const for source"
                         vi += 1;
                     }
                     g_tc_tmp_vis.push(gnode);
-                    let res = tc_expansion_const(g_ast_node_ids[vd.inits_off as i64], what);
+                    let res = tc_expansion_const(g_ast_node_ids[vd.inits_off as i64]);
                     g_tc_tmp_vis.pop();
-                    // Expansion returns a fresh literal. Preserve an explicit float
-                    // annotation and round once at the declaration boundary.
-                    if res != NO_ID && vd.type_id != NO_ID && tc_is_flt_t(vd.type_id) {
-                        let lit = g_ast_nodes[res as i64];
-                        if lit.kind == NK_FLTLIT || lit.kind == NK_INTLIT {
-                            let val = tc_cond_number(lit, g_ast_types[vd.type_id as i64].storage == FS_F32);
-                            g_ast_nodes[res as i64].kind = NK_FLTLIT;
-                            g_ast_nodes[res as i64].a = g_ast_f64s.len as u32;
-                            g_ast_nodes[res as i64].c = vd.type_id;
-                            g_ast_nodes[res as i64].text = AstSpan {};
-                            g_ast_nodes[res as i64].flags = 0;
-                            g_ast_f64s.push(val);
-                        }
-                    }
                     return res;
                 }
             }
@@ -20009,30 +20218,6 @@ recursive fn tc_eval_const_query(nid: u32) -> bool {
     return tc_type_eq(t0, t1);
 }
 
-fn tc_literal_number(id: u32) -> bool {
-    let kind = g_ast_nodes[id as i64].kind;
-    return kind == NK_FLTLIT || kind == NK_INTLIT || (g_tc_nflags[id as i64] & TCNF_FLOAT_CONST) != 0;
-}
-
-fn tc_float_literal_value(n: AstNode, narrow: bool) -> f64 {
-    let v = g_ast_f64s[n.a as i64];
-    if !narrow { return v; }
-    if v < 0.0 { return -lex_round_f32(ast_str(n.text), -v); }
-    return lex_round_f32(ast_str(n.text), v);
-}
-
-fn tc_cond_number(n: AstNode, narrow: bool) -> f64 {
-    if n.kind == NK_FLTLIT { return tc_float_literal_value(n, narrow); }
-    let v = g_ast_i64s[n.a as i64];
-    if (n.flags & NF_FLAG0) != 0 {
-        let u = v as! u64;
-        if narrow { return u as f32; }
-        return u;
-    }
-    if narrow { return v as f32; }
-    return v;
-}
-
 recursive fn tc_eval_const_cond(nid: u32) -> bool {
     if nid == NO_ID || tc_stopped() { return false; }
     let n = g_ast_nodes[nid as i64];
@@ -20042,13 +20227,13 @@ recursive fn tc_eval_const_cond(nid: u32) -> bool {
     if n.kind == NK_BINARY {
         if n.op == TK_ANDAND {
             let l = tc_eval_const_cond(n.a);
-            if !l || tc_stopped() { return false; }
-            return tc_eval_const_cond(n.b);
+            let r = tc_eval_const_cond(n.b);
+            return l && r;
         }
         if n.op == TK_OROR {
             let l = tc_eval_const_cond(n.a);
-            if l || tc_stopped() { return l; }
-            return tc_eval_const_cond(n.b);
+            let r = tc_eval_const_cond(n.b);
+            return l || r;
         }
         if n.op == TK_EQ || n.op == TK_NEQ || n.op == TK_LT || n.op == TK_GT || n.op == TK_LTEQ || n.op == TK_GTEQ {
             var lv = TcVal {};
@@ -20059,32 +20244,15 @@ recursive fn tc_eval_const_cond(nid: u32) -> bool {
             g_tc_const_what = ast_text_add("const if condition");
             g_tc_const_use_at = n.a;
             g_tc_const_use_named = NO_ID;
-            let lint, llit = tc_const_int_value(n.a, lv);
+            let lint, _ = tc_const_int_value(n.a, lv);
             g_tc_const_use_at = n.b;
             g_tc_const_use_named = NO_ID;
-            let rint, rlit = tc_const_int_value(n.b, rv);
+            let rint, _ = tc_const_int_value(n.b, rv);
             g_tc_const_what = saved_cw_cc;
             g_tc_const_use_at = saved_ca_cc;
             g_tc_const_use_named = saved_cn_cc;
             if tc_stopped() { return false; }
             if lint && rint {
-                // Use the same literal-fit checks and common type as constant arithmetic.
-                if !llit { lv.ck = CK_NONE; }
-                if !rlit { rv.ck = CK_NONE; }
-                let common = tc_unify_numeric(nid, n.op, lv, rv, lv.type_id, rv.type_id);
-                if tc_stopped() { return false; }
-                let storage = g_ast_types[common as i64].storage;
-                if ast_int_is_unsigned(storage) {
-                    // A complemented literal such as ~0 takes the common width.
-                    let a = tc_wrap_storage(lv.ival, storage) as! u64;
-                    let b = tc_wrap_storage(rv.ival, storage) as! u64;
-                    if n.op == TK_EQ { return a == b; }
-                    if n.op == TK_NEQ { return a != b; }
-                    if n.op == TK_LT { return a < b; }
-                    if n.op == TK_LTEQ { return a <= b; }
-                    if n.op == TK_GT { return a > b; }
-                    return a >= b;
-                }
                 if n.op == TK_EQ { return lv.ival == rv.ival; }
                 if n.op == TK_NEQ { return lv.ival != rv.ival; }
                 if n.op == TK_LT { return lv.ival < rv.ival; }
@@ -20120,13 +20288,8 @@ recursive fn tc_eval_const_cond(nid: u32) -> bool {
             if (lcn.kind == NK_FLTLIT || lcn.kind == NK_INTLIT) &&
                (rcn.kind == NK_FLTLIT || rcn.kind == NK_INTLIT) &&
                (lcn.kind == NK_FLTLIT || rcn.kind == NK_FLTLIT) {
-                let lt = if lcn.kind == NK_FLTLIT { lcn.c } else { NO_ID };
-                let rt = if rcn.kind == NK_FLTLIT { rcn.c } else { NO_ID };
-                let narrow = (lt != NO_ID || rt != NO_ID) &&
-                    (lt == NO_ID || g_ast_types[lt as i64].storage == FS_F32) &&
-                    (rt == NO_ID || g_ast_types[rt as i64].storage == FS_F32);
-                let lf = tc_cond_number(lcn, narrow);
-                let rf = tc_cond_number(rcn, narrow);
+                let lf = if lcn.kind == NK_FLTLIT { g_ast_f64s[lcn.a as i64] } else { lv.ival as f64 };
+                let rf = if rcn.kind == NK_FLTLIT { g_ast_f64s[rcn.a as i64] } else { rv.ival as f64 };
                 if n.op == TK_EQ { return lf == rf; }
                 if n.op == TK_NEQ { return lf != rf; }
                 if n.op == TK_LT { return lf < rf; }
@@ -20405,10 +20568,6 @@ recursive fn tc_collect_cf_entries(cf_nid: u32, ebase: i64) {
     if src == ES_FIELDS {
         let t = tc_plain_of(tc_subst(g_ast_type_ids[cf.types_off as i64]));
         if tc_stopped() { return; }
-        if t >= g_ast_types.len {
-            tc_error_node(cf_nid, "fields requires a concrete struct or variant type");
-            return;
-        }
         let b0 = g_ast_cf_bindings[cf.bindings_off as i64];
         let b1 = g_ast_cf_bindings[(cf.bindings_off + 1) as i64];
         let ot = g_ast_types[t as i64];
@@ -20420,18 +20579,9 @@ recursive fn tc_collect_cf_entries(cf_nid: u32, ebase: i64) {
             let _ = tc_get_struct_inst(t);
             foff = st.fields_off;
             flen = st.fields_len;
-        } else if ot.kind == TY_VARIANT && ot.sub < g_ast_types.len {
+        } else if ot.kind == TY_VARIANT {
             let adt = g_ast_types[ot.sub as i64];
-            var vi: i64 = -1;
-            if adt.kind == TY_ENUM && adt.sub < g_ast_enums.len {
-                let en = g_ast_enums[adt.sub as i64];
-                if ot.variant_idx < en.vars_len { vi = (en.vars_off as i64) + ot.variant_idx; }
-            }
-            if vi < 0 || vi >= g_ast_variants.len {
-                tc_error_node(cf_nid, "fields requires a concrete struct or variant type");
-                return;
-            }
-            let vd = g_ast_variants[vi];
+            let vd = g_ast_variants[(g_ast_enums[adt.sub as i64].vars_off + ot.variant_idx) as i64];
             foff = vd.fields_off;
             flen = vd.fields_len;
         } else {

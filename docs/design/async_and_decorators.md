@@ -157,9 +157,7 @@ written by reuse after a task resumes.
 A task-owned stack releases its region after the applicable defers. The
 runtime includes parked stacks when trimming unused pages. The C backend
 allows up to 4 KiB each for a task's initial state, copied K values at each
-site, and a fixed-size result stored in its frame. Variable-size results
-use separate storage until their caller takes them. A materialized return
-value with a matching layout can use an allocation sized to its bytes.
+site, and its result.
 
 ### Borrowed task inputs
 
@@ -359,7 +357,7 @@ conversion and single-owner `.join()`, `await`, `task_scope(...)`, or
 `task_join(t0, ...)`, `task_select<E>(t0, ...)`, and `stdlib/tasks.k`.
 Each task has one owner and one consumer. A lexical task scope can own several
 tasks and join or cancel the tasks it owns before leaving the scope.
-The [first-class functions proposal](function_values.md#first-class-function-values)
+The [first-class functions proposal](functions_and_typescript_runtime.md#first-class-function-values)
 extends these ownership rules to tasks created by closures.
 
 The frame holds fixed-size values live across suspension. Saved references,
@@ -401,11 +399,6 @@ ends the borrow. Keep recoverable errors in the result value so K callers
 can branch on them. The driver's error state handles failures to drive the
 operation.
 
-When a native operation becomes a `task<T>`, the adapter lets the provider
-write into the erased task's result slot. A channel send reserves adapter
-storage in its native allocation and releases it through `finish`. A
-descriptor with the base layout uses an independently allocated adapter.
-
 The optional Cordis TCP provider delivers a byte, EOF, or a socket error
 through this boundary. Its native task pins the component that created it
 until `finish` returns. [Cancellable TCP receive](cordis_microkernel.md#cancellable-tcp-receive)
@@ -432,14 +425,14 @@ until the scope is empty.
 
 ### Hosted readiness
 
-The hosted driver acquires a wait event when it first registers a
+The hosted driver allocates a wait event when it first registers a
 readiness-aware task. A provider can return the optional
 `k_foreign_task_ready` extension of the existing foreign task descriptor.
 After an incomplete poll or drain, its `arm` callback checks readiness and
 copies the supplied waker under the same synchronization used to publish
 completion. If the operation already made progress, the callback returns
 false and the task stays runnable. A null signal in the supplied waker probes
-readiness before the driver acquires an event.
+readiness before the driver allocates an event.
 
 `k_task_wake` can run on a provider worker thread. The event latches
 the signal until the scope consumes it, including when a signal arrives
@@ -449,31 +442,16 @@ allows parked tasks in the scope to recheck readiness. An awaiting parent
 forwards its waker to its child. Cooperative tasks and providers with the
 original descriptor continue to run through the nonblocking polling path.
 
-A synchronous `join()` drives a scope with a single root task. On Darwin,
-the hosted driver takes any latched flags or waits for a parked root's
-signal in one event operation. It applies readiness and cancellation
-before polling.
-
 A native host may acquire a waker on the driving thread and give it to
 another owner to request shutdown via `k_task_request_shutdown`. The
 driving thread applies that request between callbacks and keeps waiting
 for any pending drain. Providers quiesce their signal senders before
 returning from `finish`. The host releases the event after the scope is
-empty and external owners have stopped signaling. On Darwin, a managed runtime
-thread can retain one idle event with its flags cleared for the next hosted scope.
-The thread releases that event with its runtime regions. The raw C driver also
+empty and external owners have stopped signaling. The raw C driver also
 supports caller-supplied event operations or manual stepping.
 
-Native Darwin builds use a Dispatch semaphore for the hosted driver's
-single-waiter event. The event keeps pending flags and the parked bit in
-one atomic word. A signal posts to the semaphore only when it is the first
-notification for a parked driver. If the post races a timeout, the driver
-consumes the post before reusing the event. [Dispatch semaphore documentation](https://developer.apple.com/documentation/dispatch/dispatch-semaphore)
-
 The C, K interop, and Cordis fixtures use this driver. A compiled parent
-stores each child frame and task record directly in its own frame and
-advances the child once per poll. The child uses the parent's waker.
-Parent cancellation
+stores its child frame and advances it once per poll. Parent cancellation
 requests child cancellation, and parent drain waits until the child is
 terminal. The native lifecycle test holds a foreign loan during child drain
 and advances another task in the parent's scope. The compiler generates a

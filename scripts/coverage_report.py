@@ -4,7 +4,7 @@
 Collects and summarizes source-based coverage across all K repository subsystems:
   S1/S2: src/ (core compiler, LSP, DAP, driver, formatter, packages, cache)
   S3:    src/runtime/ (JIT + native release/debug k_runtime.o + standalone tests)
-  S4:    extensions/cordis/ (standalone and integrated)
+  S4:    extensions/cordis/ (standalone, integrated, CPython, QuickJS/TS, ONNX)
   S5:    stdlib/*.k (mapped via `k build --coverage` #line + llvm-cov)
   S6:    packages/{gfx,physics}/ (owned .k + C wrappers; excludes SDL/Box3D/Nuklear)
   S7:    vscode/src/*.js (all 5 owned files forced into denominator)
@@ -28,7 +28,6 @@ LLVM_SUBSYSTEMS = (
     "S1:compiler_core", "S2:tools_lsp_dap", "S3:runtime", "S4:cordis",
     "S5:stdlib_k", "S6:packages",
 )
-K_LINE_DIRECTIVE = re.compile(r'^#line\s+(\d+)(?:\s+"([^"]+)")?')
 
 
 def find_llvm_tool(name: str) -> list[str]:
@@ -90,10 +89,10 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
     base_names = [
         "k", "k_lsp_test", "k_core_unit_test", "k_runtime_unit_test", "k_packages_unit_test",
         "extensions/cordis/k-cordis", "extensions/cordis/k-cordis-source",
-        "extensions/cordis/k_cordis_lsp_test",
+        "extensions/cordis/k-cordis-ts", "extensions/cordis/k_cordis_lsp_test",
+        "extensions/cordis/k_cordis_host_test",
         "extensions/cordis/k_cordis_static_test", "extensions/cordis/k_cordis_native_test",
-        "extensions/cordis/k_cordis_unit_test", "extensions/cordis/k_cordis_host_test",
-        "extensions/cordis/k_cordis_graph_test",
+        "extensions/cordis/k_cordis_unit_test", "extensions/cordis/k-inference-supervisor",
     ]
     candidates = [build_dir / f"{name}{ext}" for name in base_names for ext in ("", ".exe")]
     for p in candidates:
@@ -103,6 +102,8 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
     if ext_dir.is_dir():
         for pat in ("libk_cordis_*.so", "libk_cordis_*.dylib", "k_cordis_*.dll"):
             for p in sorted(ext_dir.glob(pat)):
+                if any(k in p.name for k in ("_test_", "_value_", "_fixture", "_app_", "_quickjs")):
+                    continue
                 objs.append(p)
     for rt_root in (
         build_dir / "k_home" / "build" / "runtime",
@@ -133,12 +134,8 @@ def collect_cov_objects(build_dir: Path) -> list[Path]:
 def classify_file(rel: str) -> str | None:
     if rel.startswith("src/runtime/"):
         return "S3:runtime"
-    if rel.startswith("src/k/") and rel.endswith(".k"):
-        if Path(rel).name.startswith("lsp_"):
-            return "S2:tools_lsp_dap"
-        if rel == "src/k/selfhost.k" or rel.startswith("src/k/compiler/"):
-            return "S1:compiler_core"
-        return "S2:tools_lsp_dap"
+    if rel.startswith("src/k/"):
+        return None
     if rel.startswith("src/"):
         if rel in {"src/runtime_inline.h", "src/gfx_blob.h", "src/fault_inject.h"}:
             return None
@@ -154,10 +151,8 @@ def classify_file(rel: str) -> str | None:
             return "S2:tools_lsp_dap"
         return "S1:compiler_core"
     if rel.startswith("extensions/cordis/src/") or rel.startswith("extensions/cordis/compiler/"):
-        if Path(rel).stem == "cordis_lsp_test":
+        if rel.endswith(("cordis_lsp_test.cpp", "cordis_lsp_test.k")):
             return None
-        return "S4:cordis"
-    if rel.startswith("extensions/cordis/pkg/") and rel.endswith(".k"):
         return "S4:cordis"
     if rel.startswith("stdlib/") and rel.endswith(".k"):
         return "S5:stdlib_k"
@@ -167,32 +162,6 @@ def classify_file(rel: str) -> str | None:
             return None
         return "S6:packages"
     return None
-
-
-def generated_k_lines(c_path: Path, repo_prefix: str) -> dict[int, tuple[str, int]]:
-    """Map generated C locations back to executable positions in owned K sources."""
-    if not c_path.is_file():
-        return {}
-    mapping: dict[int, tuple[str, int]] = {}
-    rel: str | None = None
-    k_line = 0
-    with c_path.open(encoding="utf-8") as source:
-        for c_line, text in enumerate(source, 1):
-            marker = K_LINE_DIRECTIVE.match(text)
-            if marker:
-                k_line = int(marker[1])
-                if marker[2] is not None:
-                    original = marker[2].replace("\\\\", "/").replace("\\", "/")
-                    path = Path(original)
-                    candidate = _strip_repo_prefix(original, repo_prefix)
-                    if candidate is None and not path.is_absolute() and ".." not in path.parts:
-                        candidate = path.as_posix()
-                    rel = candidate if candidate and candidate.endswith(".k") and classify_file(candidate) else None
-            elif rel is not None:
-                if k_line > 0:
-                    mapping[c_line] = (rel, k_line)
-                k_line += 1
-    return mapping
 
 
 def merge_and_export_llvm(build_dir: Path, objects: list[Path], lcov_out: Path | None = None) -> dict:
@@ -243,90 +212,9 @@ def merge_and_export_llvm(build_dir: Path, objects: list[Path], lcov_out: Path |
         res = run_cmd(cmd, capture=True, check=False)
         return obj, (res.stdout if res.returncode == 0 else "")
 
-    with ThreadPoolExecutor(max_workers=min(8, max(1, len(ordered)))) as pool:
-        exported = list(pool.map(export_one, ordered))
-
-    k_line_maps: dict[str, dict[int, tuple[str, int]]] = {}
-    for obj, stdout in exported:
-        if not stdout:
-            continue
-        harness = object_tier(obj) > 0
-        # Parse one SF..end_of_record block at a time so we know which functions
-        # actually compiled/executed in a test harness.
-        cur_rel: str | None = None
-        cur_k_map: dict[int, tuple[str, int]] = {}
-        blk_lines: list[tuple[int, int]] = []
-        blk_fn_starts: list[tuple[int, str]] = []
-        blk_fnda: dict[str, int] = {}
-        blk_brda: list[tuple[tuple[int, str, str], int]] = []
-
-        def flush_block():
-            if cur_rel is None:
-                return
-            already_owned = cur_rel in merged
-            rec = merged.setdefault(cur_rel, {"lines": {}, "funcs": {}, "branches": {}})
-            # For a test harness touching a file already owned by a product binary,
-            # compute line ranges of functions that executed (>0) in this harness
-            # so deferred uncompiled functions don't inject fake comment/#ifdef DA:*,0 lines.
-            executed_ranges: list[tuple[int, int]] = []
-            if harness and already_owned and blk_fn_starts:
-                starts = sorted(blk_fn_starts)
-                for idx_f, (sln, fname) in enumerate(starts):
-                    if blk_fnda.get(fname, 0) > 0:
-                        eln = starts[idx_f + 1][0] - 1 if idx_f + 1 < len(starts) else 10**9
-                        executed_ranges.append((sln, eln))
-
-            def in_exec_fn(ln: int) -> bool:
-                for s, e in executed_ranges:
-                    if s <= ln <= e:
-                        return True
-                return False
-
-            for name, hits in blk_fnda.items():
-                if harness and already_owned and hits == 0:
-                    continue
-                if name not in rec["funcs"] or hits > rec["funcs"][name]:
-                    rec["funcs"][name] = hits
-            for ln, hits in blk_lines:
-                if harness and already_owned and hits == 0 and not in_exec_fn(ln):
-                    continue
-                d = rec["lines"]
-                if ln not in d or hits > d[ln]:
-                    d[ln] = hits
-            for key, hits in blk_brda:
-                if harness and already_owned and hits == 0 and not in_exec_fn(key[0]):
-                    continue
-                b = rec["branches"]
-                if key not in b or hits > b[key]:
-                    b[key] = hits
-
-        for line in stdout.splitlines():
-            if line.startswith("SF:"):
-                flush_block()
-                cur_rel = None
-                cur_k_map = {}
-                blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
-                filename = line[3:].replace("\\", "/")
-                rel = _strip_repo_prefix(filename, repo_prefix)
-                if rel is not None and classify_file(rel):
-                    cur_rel = rel
-                elif filename.endswith(".c") and ("/build/prog/" in filename or filename.endswith("/stage1/k_selfhost.c")):
-                    if filename not in k_line_maps:
-                        k_line_maps[filename] = generated_k_lines(Path(filename), repo_prefix)
-                    cur_k_map = k_line_maps[filename]
-            elif line == "end_of_record":
-                flush_block()
-                cur_rel = None
-                cur_k_map = {}
-                blk_lines.clear(); blk_fn_starts.clear(); blk_fnda.clear(); blk_brda.clear()
-            elif cur_k_map and line.startswith("DA:"):
-                ln, hits, *_ = line[3:].split(",")
-                location = cur_k_map.get(int(ln))
-                if location:
-                    k_rel, k_line = location
-                    lines = merged.setdefault(k_rel, {"lines": {}, "funcs": {}, "branches": {}})["lines"]
-                    lines[k_line] = max(lines.get(k_line, 0), int(hits))
-            elif cur_rel is None:
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(ordered)))) as pool:
+        for obj, stdout in pool.map(export_one, ordered):
+            if not stdout:
                 continue
             harness = object_tier(obj) > 0
             # Parse one SF..end_of_record block at a time so we know which functions
@@ -413,15 +301,31 @@ def merge_and_export_llvm(build_dir: Path, objects: list[Path], lcov_out: Path |
             flush_block()
 
     if lcov_out is not None:
-        write_lcov(merged, lcov_out)
+        write_lcov(merged, None, lcov_out)
 
     return merged
 
 
-def write_lcov(merged: dict[str, dict], lcov_out: Path) -> None:
-    """Write merged LCOV data with the original source locations."""
+def write_lcov(merged: dict[str, dict], k_counts: dict[str, dict[int, int]] | None, lcov_out: Path) -> None:
+    """Write merged LCOV data (including `.k` source counts when provided)."""
+    combined: dict[str, dict] = {
+        rel: {
+            "lines": dict(rec["lines"]),
+            "funcs": dict(rec["funcs"]),
+            "branches": dict(rec["branches"]),
+        }
+        for rel, rec in merged.items()
+    }
+    if k_counts:
+        for rel, line_map in k_counts.items():
+            if not classify_file(rel) or not line_map:
+                continue
+            rec = combined.setdefault(rel, {"lines": {}, "funcs": {}, "branches": {}})
+            for ln, hits in line_map.items():
+                if ln not in rec["lines"] or hits > rec["lines"][ln]:
+                    rec["lines"][ln] = hits
     out_lines: list[str] = []
-    for rel, rec in sorted(merged.items()):
+    for rel, rec in sorted(combined.items()):
         out_lines.append(f"SF:{rel}")
         for name, hits in sorted(rec["funcs"].items()):
             out_lines.append(f"FNDA:{hits},{name}")
@@ -538,7 +442,103 @@ def run_vscode_coverage(compiler: Path) -> dict | None:
     }
 
 
-def summarize_llvm(merged_lcov: dict) -> tuple[dict[str, dict], list[dict]]:
+def collect_k_source_coverage(build_dir: Path) -> dict[str, dict[int, int]]:
+    """Map Clang C-level line counts from `k build --coverage` binaries back to
+    original `.k` files via `#line <n> "<file.k>"` directives in generated C."""
+    profdata = build_dir / "merged.profdata"
+    if not profdata.is_file():
+        return {}
+    bins: list[Path] = []
+    k_bins = build_dir / "k-bins"
+    if k_bins.is_dir():
+        bins.extend(p for p in sorted(k_bins.iterdir()) if _is_cov_bin(p))
+    ext_dir = build_dir / "extensions" / "cordis"
+    if ext_dir.is_dir():
+        for o in collect_cov_objects(build_dir):
+            if ext_dir in o.parents:
+                bins.append(o)
+    if not bins:
+        return {}
+    llvm_cov = find_llvm_tool("llvm-cov")
+    repo_prefix = str(REPO.resolve()).replace("\\", "/") + "/"
+    line_re = re.compile(r'^#line\s+(\d+)\s+"([^"]+)"')
+    k_counts: dict[str, dict[int, int]] = {}
+    c_line_maps: dict[str, dict[int, tuple[str, int]]] = {}
+
+    def get_c_to_k_map(c_path: str) -> dict[int, tuple[str, int]]:
+        if c_path in c_line_maps:
+            return c_line_maps[c_path]
+        mapping: dict[int, tuple[str, int]] = {}
+        p = Path(c_path)
+        if p.is_file():
+            cur_file: str | None = None
+            cur_k_line = 0
+            for idx, raw in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                m = line_re.match(raw)
+                if m:
+                    ln = int(m.group(1))
+                    raw_fn = m.group(2)
+                    rel = _strip_repo_prefix(raw_fn, repo_prefix)
+                    if rel is None:
+                        norm = raw_fn.replace("\\\\", "/").replace("\\", "/")
+                        rel = norm if norm.endswith(".k") and classify_file(norm) else None
+                    if rel is not None and rel.endswith(".k"):
+                        cur_file = rel
+                        cur_k_line = ln
+                    else:
+                        cur_file = None
+                elif cur_file is not None:
+                    mapping[idx] = (cur_file, cur_k_line)
+        c_line_maps[c_path] = mapping
+        return mapping
+
+    def export_json(obj: Path) -> str:
+        res = run_cmd([*llvm_cov, "export", "-skip-expansions", "-skip-functions",
+                       str(obj), f"-instr-profile={profdata}"],
+                      capture=True, check=False)
+        return res.stdout if res.returncode == 0 else ""
+
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(bins)))) as pool:
+        for stdout in pool.map(export_json, bins):
+            if not stdout.strip():
+                continue
+            data = json.loads(stdout)
+            for d in data.get("data", []):
+                for f in d.get("files", []):
+                    c_path = f["filename"]
+                    if not c_path.endswith(".c") or Path(c_path).name == "k_runtime.c":
+                        continue
+                    cmap = get_c_to_k_map(c_path)
+                    if not cmap:
+                        continue
+                    segs = f.get("segments", [])
+                    # First record every executable C line's execution status accurately:
+                    # a `.k` line is covered iff at least one non-gap segment on it ran (>0),
+                    # and uncovered if all executable segments mapped to it have count == 0.
+                    for i, seg in enumerate(segs):
+                        line, _col, count, has_count, _is_entry = seg[:5]
+                        is_gap = seg[5] if len(seg) > 5 else False
+                        if not has_count or is_gap:
+                            continue
+                        next_line = segs[i + 1][0] if i + 1 < len(segs) else line
+                        end_excl = next_line if next_line > line else line + 1
+                        for c_ln in range(line, end_excl):
+                            hit = cmap.get(c_ln)
+                            if hit is None:
+                                continue
+                            k_rel, k_ln = hit
+                            sub = classify_file(k_rel)
+                            if sub not in {"S4:cordis", "S5:stdlib_k", "S6:packages"}:
+                                continue
+                            file_map = k_counts.setdefault(k_rel, {})
+                            if k_ln not in file_map:
+                                file_map[k_ln] = count
+                            elif count > file_map[k_ln]:
+                                file_map[k_ln] = count
+    return k_counts
+
+
+def summarize_llvm(merged_lcov: dict, k_counts: dict[str, dict[int, int]] | None = None) -> tuple[dict[str, dict], list[dict]]:
     subsystems: dict[str, dict] = {}
     files_list: list[dict] = []
     merged_files: dict[str, dict] = {}
@@ -565,6 +565,23 @@ def summarize_llvm(merged_lcov: dict) -> tuple[dict[str, dict], list[dict]]:
             "branches": {"count": btot, "covered": bcov, "percent": pct(bcov, btot)},
             "missed_line_nums": missed_list,
         }
+
+    if k_counts:
+        for rel, line_map in sorted(k_counts.items()):
+            sub = classify_file(rel)
+            if not sub or not line_map:
+                continue
+            tot = len(line_map)
+            cov = sum(1 for c in line_map.values() if c > 0)
+            missed_list = sorted(ln for ln, c in line_map.items() if c == 0)
+            merged_files[rel] = {
+                "file": rel,
+                "subsystem": sub,
+                "lines": {"count": tot, "covered": cov, "percent": pct(cov, tot)},
+                "functions": {"count": 0, "covered": 0, "percent": 100.0},
+                "branches": {"count": 0, "covered": 0, "percent": 100.0},
+                "missed_line_nums": missed_list,
+            }
 
     for rel, info in sorted(merged_files.items()):
         sub = info["subsystem"]
@@ -621,20 +638,22 @@ def main() -> int:
         except RuntimeError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
+        k_counts: dict[str, dict[int, int]] = {}
         header_label = f"{len(args.merge_lcov)} merged LCOV inputs"
         build_dir = args.build_dir.resolve() if args.build_dir else None
     else:
         build_dir = args.build_dir.resolve()
         objects = collect_cov_objects(build_dir)
         exported = merge_and_export_llvm(build_dir, objects, None)
+        k_counts = collect_k_source_coverage(build_dir)
         header_label = f"{len(objects)} instrumented objects"
 
-    subsystems, files_list = summarize_llvm(exported)
+    subsystems, files_list = summarize_llvm(exported, k_counts)
     if not any(a["lines_tot"] for a in subsystems.values()):
         print("ERROR: coverage report has no owned executable lines", file=sys.stderr)
         return 1
     if args.lcov_out is not None:
-        write_lcov(exported, args.lcov_out)
+        write_lcov(exported, k_counts, args.lcov_out)
 
     print(f"=== Unified Coverage Report ({header_label}) ===")
     print(f"{'Subsystem':20s} {'Files':>5s}  {'Lines':>17s}  {'Line %':>7s}  {'Func %':>7s}  {'Branch %':>8s}")

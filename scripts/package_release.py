@@ -11,7 +11,7 @@ directory:
   stdlib/              the standard library (pure language core)
   include/klang/       native task driver for host components
   tcclib/              TinyCC's headers and support archive, for in-process runs
-  native-runtime/      verified system compiler runtime objects on macOS and Linux
+  native-runtime/      verified Apple Clang runtime objects on macOS
   pkg/<package>/       each builtin package's K sources, sidecar, docs and
                        license, without its vendored dependencies (third_party/);
                        lib/ holding the static libraries a `k build` of a
@@ -25,12 +25,15 @@ directory:
                        libraries are built from
   README.md, LICENSE, LICENSE-APACHE, NOTICE
 
-With --cordis, the optional Cordis
+With --cordis (or --cloud, which implies --cordis), the optional Cordis
 extension files are also included:
   k-cordis[.exe]       standalone Cordis graph resolver CLI (when built)
   include/cordis/      headers for native Cordis providers
   extensions/cordis/pkg/cordis.k
                        Cordis K bindings (auto-discovered when K_ENABLE_CORDIS=ON)
+  examples/            source for the optional inference gateway
+  k-inference-gateway  prebuilt inference gateway in the Linux cloud profile
+  k-inference-supervisor  Linux worker supervision and OOM rollback
   lib/                 the Cordis host, providers and engine in that profile
 
 Configure with -DK_BUILTIN_LIBS=all (or a subset) and build the configuration
@@ -44,7 +47,6 @@ compiled in, the release will omit the pkg/ directory.
 import argparse
 from hashlib import sha256
 import os
-import platform
 import re
 import shutil
 import subprocess
@@ -66,10 +68,10 @@ def fail(msg):
 
 
 def tracked(subdir):
-    """Tracked paths under `subdir` that are present in the working tree."""
+    """The files git tracks under `subdir` of this tree, relative to it."""
     out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", subdir],
                          check=True, capture_output=True).stdout
-    return [Path(p) for p in out.decode("utf-8").split("\0") if p and (REPO_ROOT / p).exists()]
+    return [Path(p) for p in out.decode("utf-8").split("\0") if p]
 
 
 def copy_file(src, dst):
@@ -177,7 +179,7 @@ def collect_licenses(third_party, out):
 
 def package_cordis(build, config, out):
     cordis_src = REPO_ROOT / "extensions" / "cordis" / "src"
-    for header in ("application.h", "diagnostics.h",
+    for header in ("application.h", "gateway_net.h", "inference.h", "diagnostics.h",
                    "tcp_read.h", "tcp_policy.h", "tcp_stream.h"):
         copy_file(cordis_src / header, out / "include/cordis" / header)
     pkg_src = REPO_ROOT / "extensions/cordis/pkg"
@@ -186,6 +188,7 @@ def package_cordis(build, config, out):
         copy_file(pkg_src / name, pkg_dst / name)
     shutil.copytree(pkg_src / "cli", pkg_dst / "cli")
     copy_file(REPO_ROOT / "extensions/cordis/examples/cli_demo.k", out / "extensions/cordis/examples/cli_demo.k")
+    copy_file(REPO_ROOT / "extensions/cordis/examples/inference_gateway.k", out / "examples/inference_gateway.k")
     cli_name = "k-cordis" + EXE_SUFFIX
     cli = next((p for p in (build / "extensions/cordis" / config / cli_name,
                             build / "extensions/cordis" / cli_name,
@@ -197,6 +200,24 @@ def package_cordis(build, config, out):
         ext = build / "extensions/cordis" / ext_name
         if ext.exists():
             copy_file(ext, out / "lib" / ext_name)
+
+
+def package_cloud(build, config, out, cc):
+    subprocess.run(["cmake", "--install", str(build), "--config", config, "--prefix", str(out),
+                    "--component", "cloud"], check=True)
+    for name in ("libk_cordis_application.so", "libk_cordis_tcp_read.so", "libk_cordis_onnx.so",
+                 "libonnxruntime.so", "libonnxruntime_providers_shared.so"):
+        if not (out / "lib" / name).is_file():
+            fail(f"missing cloud library {name}; configure the Cordis host, TCP provider and ONNX SDK")
+    with tempfile.TemporaryDirectory(prefix="k-cloud-build-") as home:
+        env = {**os.environ, "K_HOME": home}
+        for name in ("K_STDLIB", "K_TCCLIB"):
+            env.pop(name, None)
+        command = [str(out / "k"), "build", "--offline"]
+        if cc:
+            command += ["--cc", cc]
+        subprocess.run([*command, "-o", "k-inference-gateway", "examples/inference_gateway.k"],
+                       cwd=out, env=env, check=True)
 
 
 def package_macos_runtime(out):
@@ -212,114 +233,23 @@ def package_macos_runtime(out):
         source = Path(temp) / "k_runtime.c"
         preprocessed = Path(temp) / "k_runtime.i"
         subprocess.run([out / "k", "--emit-runtime", source], check=True)
-        deployment_targets = ["default", "13.3"]
-        host_version = platform.mac_ver()[0]
-        if host_version and host_version not in deployment_targets:
-            deployment_targets.append(host_version)
-        native = "-mcpu=native" if platform.machine() == "arm64" else "-march=native"
-        for profile in deployment_targets:
+        for profile in ("default", "13.3"):
             env = dict(os.environ)
             if profile == "default":
                 env.pop("MACOSX_DEPLOYMENT_TARGET", None)
             else:
                 env["MACOSX_DEPLOYMENT_TARGET"] = profile
-            for flags in (("-O2",), ("-O3",), ("-O3", native)):
-                plan = subprocess.check_output([cc, *flags, "-###", "-c", "-x", "c", "-", "-o", "-",
-                                                "-fdebug-compilation-dir=/", "-fcoverage-compilation-dir=/"],
-                                               env=env, stderr=subprocess.STDOUT)
-                plan_digest = sha256(plan).hexdigest()
-                name = profile if flags == ("-O2",) and profile in ("default", "13.3") else f"profile-{plan_digest}"
-                object_file = seed / (name + ".o")
-                processed = subprocess.check_output([cc, *flags, "-E", "-P", source], env=env)
-                preprocessed.write_bytes(processed)
-                subprocess.run([cc, *flags, "-x", "cpp-output", "-c", preprocessed, "-o", object_file],
-                               env=env, check=True)
-                object_digest = sha256(object_file.read_bytes()).hexdigest()
-                source_digest = sha256(processed).hexdigest()
-                (seed / (name + ".stamp")).write_text(
-                    f"k-native-runtime-v1\n{plan_digest}\n{object_digest}\n{source_digest}\n", encoding="ascii")
-
-
-def gcc_cc1_build_id(cc, env):
-    try:
-        cc1 = os.fsdecode(subprocess.check_output(
-            [cc, "-print-prog-name=cc1"], env=env, stderr=subprocess.DEVNULL,
-        ).strip())
-        if not os.path.isabs(cc1):
-            return ""
-        notes = subprocess.check_output(
-            ["/usr/bin/readelf", "-n", cc1], env=env, stderr=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return ""
-    match = re.search(rb"Build ID: ([0-9a-f]+)\n", notes)
-    return match[1].decode("ascii") if match else ""
-
-
-def package_linux_runtime(out):
-    """Seed runtime builds that use the release host's system GCC drivers."""
-    env = dict(os.environ, LC_ALL="C")
-    overrides = ("COMPILER_PATH", "GCC_EXEC_PREFIX", "GCC_COMPARE_DEBUG", "DEPENDENCIES_OUTPUT", "SUNPRO_DEPENDENCIES")
-    if any(name in env for name in overrides):
-        print("GCC overrides active, skipping native runtime objects")
-        return
-    drivers = []
-    for cc in ("/usr/bin/cc", "/usr/bin/gcc"):
-        if not Path(cc).is_file():
-            continue
-        version = subprocess.run([cc, "--version"], env=env, capture_output=True)
-        if version.returncode == 0 and b"Free Software Foundation" in version.stdout:
-            drivers.append(cc)
-    if not drivers:
-        print("system GCC unavailable, skipping native runtime objects")
-        return
-
-    seed = out / "native-runtime"
-    profiles = [
-        (optimization, *lto, *cpu)
-        for optimization in ("-O2", "-O3")
-        for lto in ((), ("-flto",))
-        for cpu in ((), ("-march=native",))
-    ]
-    with tempfile.TemporaryDirectory(prefix="k-native-runtime-") as temp:
-        source = Path(temp) / "k_runtime.c"
-        object_file = Path(temp) / "k_runtime.o"
-        subprocess.run([out / "k", "--emit-runtime", source], check=True)
-        for cc in drivers:
-            cc1_id = gcc_cc1_build_id(cc, env)
-            for flags in profiles:
-                lto = "-flto" in flags
-                if lto and not cc1_id:
-                    continue
-                try:
-                    plan = subprocess.check_output([cc, *flags, "-pipe", "-###", "-c", "-x", "c", "-", "-o", "-"],
-                                                   env=env, stderr=subprocess.STDOUT)
-                    processed = subprocess.check_output([cc, *flags, "-E", "-P", source], env=env)
-                    source_digest = sha256(processed).hexdigest()
-                    if lto:
-                        # GCC records its working directory in the LTO sections.
-                        # Feed the exact verified translation unit through stdin.
-                        subprocess.run(
-                            [cc, *flags, "-pipe", f"-frandom-seed=klang-runtime-{source_digest}",
-                             "-x", "cpp-output", "-c", "-", "-o", object_file],
-                            cwd="/", input=processed, env=env, check=True,
-                        )
-                    else:
-                        subprocess.run([cc, *flags, "-pipe", "-c", source, "-o", object_file], env=env, check=True)
-                except subprocess.CalledProcessError:
-                    print(f"skipping native runtime profile for {cc} {' '.join(flags)}")
-                    continue
-                plan_digest = sha256(plan).hexdigest()
-                object_digest = sha256(object_file.read_bytes()).hexdigest()
-                packaged_object = seed / f"object-{object_digest}.o"
-                if not packaged_object.is_file():
-                    copy_file(object_file, packaged_object)
-                if lto:
-                    header = f"k-native-runtime-gcc-lto-v1\n{plan_digest}\n{cc1_id}\n"
-                else:
-                    header = f"k-native-runtime-v1\n{plan_digest}\n"
-                (seed / f"profile-{plan_digest}.stamp").write_text(
-                    f"{header}{object_digest}\n{source_digest}\n", encoding="ascii")
+            object_file = seed / (profile + ".o")
+            plan = subprocess.check_output([cc, "-O2", "-###", "-c", "-x", "c", "-", "-o", "-",
+                                            "-fdebug-compilation-dir=/", "-fcoverage-compilation-dir=/"],
+                                           env=env, stderr=subprocess.STDOUT)
+            processed = subprocess.check_output([cc, "-O2", "-E", "-P", source], env=env)
+            preprocessed.write_bytes(processed)
+            subprocess.run([cc, "-O2", "-x", "cpp-output", "-c", preprocessed, "-o", object_file],
+                           env=env, check=True)
+            digests = (sha256(value).hexdigest() for value in (plan, object_file.read_bytes(), processed))
+            (seed / (profile + ".stamp")).write_text("k-native-runtime-v1\n" + "\n".join(digests) + "\n",
+                                                    encoding="ascii")
 
 
 def main():
@@ -328,7 +258,14 @@ def main():
     ap.add_argument("--config", default="Release", help="the configuration that was built")
     ap.add_argument("--out", required=True, help="the release directory to write (replaced)")
     ap.add_argument("--cordis", action="store_true", help="include the optional Cordis extension files")
+    ap.add_argument("--cloud", action="store_true", help="include the Linux Cordis inference gateway")
+    ap.add_argument("--cc", help="native C compiler for the cloud gateway")
     args = ap.parse_args()
+    if args.cloud and sys.platform != "linux":
+        ap.error("the cloud profile requires Linux")
+    if args.cc and not args.cloud:
+        ap.error("--cc requires --cloud")
+
     build = Path(args.build).resolve()
     out = Path(args.out).resolve()
     exe_name = "k" + EXE_SUFFIX
@@ -342,15 +279,13 @@ def main():
     copy_file(exe, out / exe_name)
     if sys.platform == "darwin":
         package_macos_runtime(out)
-    if args.cordis:
+    if args.cordis or args.cloud:
         package_cordis(build, args.config, out)
     copy_file(REPO_ROOT / "src/runtime/runtime_tasks.h", out / "include/klang/runtime_tasks.h")
     tcclib = build / "tcclib"
     if not (tcclib / "include" / "stddef.h").exists():
         fail(f"{tcclib} is incomplete: build the compiler first")
     shutil.copytree(tcclib, out / "tcclib")
-    if sys.platform == "linux":
-        package_linux_runtime(out)
 
     packages = builtin_packages(build)
     for name, srcdir in packages:
@@ -386,6 +321,8 @@ def main():
         fail(f"k help --man failed:\n{man.stderr.decode(errors='replace')}")
     (out / "man").mkdir()
     (out / "man" / "k.1").write_bytes(man.stdout)
+    if args.cloud:
+        package_cloud(build, args.config, out, args.cc)
     print(f"wrote {out}")
 
 

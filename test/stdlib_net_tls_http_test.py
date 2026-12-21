@@ -26,7 +26,7 @@ import time
 import unittest
 
 KCL_ROOT = Path(__file__).resolve().parents[1]
-K_BIN = Path(os.environ.get("K_BIN", str(KCL_ROOT / "build-new/k")))
+K_BIN = Path(os.environ.get("K_BIN", str(KCL_ROOT / "build-rel/k")))
 
 
 def gen_cert(work: Path, name: str, san: str = "IP:127.0.0.1,DNS:localhost",

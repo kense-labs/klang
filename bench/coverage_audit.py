@@ -34,11 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent
 HEADING = re.compile(r"^(#{2,3})\s+(\d+(?:\.\d+)*)\.?\s+(.*)$")
 # A citation anywhere in a line: `§5.2`, with optional trailing punctuation.
 CITATION = re.compile(r"§\s*(\d+(?:\.\d+)*)")
-# Citations explicitly scoped to an external/design doc (`RFC 8439 §2.8.2`, `foo.md §4.6`,
-# `implementation notes §6.10`) are not k_spec.md section references.
-FOREIGN_DOC = re.compile(
-    r"(?:RFC\s+\d+|[\w./-]+\.md|implementation[\s_]+notes)\s+(?:§\s*\d+(?:\.\d+)*\s*,\s*)*$",
-    re.IGNORECASE,
+# Citations explicitly qualified as referring to another document (RFC, design doc,
+# implementation notes, or another markdown file) are not k_spec.md sections.
+EXTERNAL_DOC_PREFIX = re.compile(
+    r"(?:[\w./-]+\.md|RFC\s+\d+|implementation\s+notes)\s*(?:,\s*§\s*\d+(?:\.\d+)*\s*)*$"
 )
 
 
@@ -64,11 +63,12 @@ def citations(tests_dir):
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for line in text.splitlines():
-            for m in CITATION.finditer(line):
-                if FOREIGN_DOC.search(line[:m.start()]):
-                    continue
-                found.setdefault(m.group(1), []).append(path)
+        for m in CITATION.finditer(text):
+            line_start = text.rfind("\n", 0, m.start()) + 1
+            prefix = text[line_start:m.start()].rstrip()
+            if EXTERNAL_DOC_PREFIX.search(prefix):
+                continue
+            found.setdefault(m.group(1), []).append(path)
     return found
 
 

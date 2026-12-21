@@ -74,12 +74,11 @@ fn lsp_place_of_field(field_id: u32) -> LspPlace {
     return lsp_lb_place_of_line(fidx, fld.line, fld.col, fld.name.len);
 }
 
-fn lsp_variant_details(hdr: u8[>..]&, doc: u8[>..]&, en_id: u32, var_idx: u32) -> LspPlace {
-    let vi = lsp_fmt_variant_header(hdr, en_id, var_idx);
-    if vi < 0 { return LspPlace {}; }
+fn lsp_place_of_variant(en_id: u32, var_idx: u32) -> LspPlace {
+    if en_id >= g_ast_enums.len { return LspPlace {}; }
     let en = g_ast_enums[en_id as i64];
-    let v = g_ast_variants[vi];
-    lsp_append_doc_text(doc, v.doc);
+    if var_idx >= en.vars_len { return LspPlace {}; }
+    let v = g_ast_variants[(en.vars_off + var_idx) as i64];
     return lsp_lb_place_of_line(en.fileidx, v.line, v.col, v.name.len);
 }
 
@@ -227,7 +226,10 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
     } else if k == LO_VARIANT {
         o.sem_type = LST_ENUMMEMBER;
         o.sem_mods = LSM_DECLARATION;
-        def = lsp_variant_details(hdr, doc, ro.decl_id, ro.sub_id);
+        def = lsp_place_of_variant(ro.decl_id, ro.sub_id);
+        lsp_fmt_variant_header(hdr, ro.decl_id, ro.sub_id);
+        let en = g_ast_enums[ro.decl_id as i64];
+        lsp_append_doc_text(doc, g_ast_variants[(en.vars_off + ro.sub_id) as i64].doc);
     } else if k == LO_PARAM {
         o.sem_type = LST_PARAMETER;
         o.sem_mods = LSM_DECLARATION | ro_mod;
@@ -445,7 +447,10 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
             o.sem_type = LST_ENUMMEMBER;
             let et = g_ast_types[t.sub as i64];
             if et.kind == TY_ENUM && et.sub < g_ast_enums.len && t.variant_idx < g_ast_enums[et.sub as i64].vars_len {
-                def = lsp_variant_details(hdr, doc, et.sub, t.variant_idx);
+                def = lsp_place_of_variant(et.sub, t.variant_idx);
+                lsp_fmt_variant_header(hdr, et.sub, t.variant_idx);
+                let en = g_ast_enums[et.sub as i64];
+                lsp_append_doc_text(doc, g_ast_variants[(en.vars_off + t.variant_idx) as i64].doc);
             } else {
                 hdr.append(written[..]);
             }
@@ -469,7 +474,9 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
         if pat_en != NO_ID {
             let pvi = g_lb_pat_vi[ro.nid as i64];
             o.sem_type = LST_ENUMMEMBER;
-            def = lsp_variant_details(hdr, doc, pat_en, pvi);
+            def = lsp_place_of_variant(pat_en, pvi);
+            lsp_fmt_variant_header(hdr, pat_en, pvi);
+            lsp_append_doc_text(doc, g_ast_variants[(g_ast_enums[pat_en as i64].vars_off + pvi) as i64].doc);
         } else {
             let ci_nid, ci_ex = lsp_resolved_ident(ro.nid);
             if ci_nid != NO_ID {
@@ -608,7 +615,9 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
                 let en_id = g_tc_nsym[cd as i64];
                 let vi = g_tc_naux[cd as i64];
                 o.sem_type = LST_ENUMMEMBER;
-                def = lsp_variant_details(hdr, doc, en_id, vi);
+                def = lsp_place_of_variant(en_id, vi);
+                lsp_fmt_variant_header(hdr, en_id, vi);
+                lsp_append_doc_text(doc, g_ast_variants[(g_ast_enums[en_id as i64].vars_off + vi) as i64].doc);
                 lsp_append_exemplar_note(doc, cd_ex);
                 handled = true;
             } else if g_tc_nbi[cd as i64] >= 0 &&
@@ -1168,8 +1177,11 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
         let is_main = ast_span_eq_str(sf.qname, "main") || (sf.flags & FNF_ASYNC_MAIN) != 0;
         let is_af = (sf.flags & FNF_ABORTFREE) != 0 && (sf.flags & FNF_INHERIT_AF) == 0;
         let is_cf = (sf.flags & FNF_CHECKFREE) != 0 && (sf.flags & FNF_INHERIT_CF) == 0;
+        let is_tot = (sf.flags & FNF_TOTAL) != 0 && (sf.flags & FNF_INHERIT_TOT) == 0;
+        let is_nw = (sf.flags & FNF_NOWRAP) != 0;
+        let is_ma = (sf.flags & FNF_MAY_ABORT) != 0;
         let is_pure = (sf.flags & FNF_PURE) != 0;
-        if is_gen || is_main || is_af || is_cf || is_pure {
+        if is_gen || is_main || is_af || is_cf || is_tot || is_nw || is_ma || is_pure || sf.contracts_len > 0 {
             let loff = g_ls_cl_lines.len as u32;
             if is_gen {
                 var lines: LspStr[>..] = [];
@@ -1179,16 +1191,20 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
             }
             let llen = (g_ls_cl_lines.len as u32) - loff;
             g_ls_clenses.push(LspCodeLens {
-                start:        p.start,
-                len:          p.len,
-                qname:        lsp_str_add(ast_str(sf.qname)),
-                is_main:      is_main,
-                is_gen:       is_gen,
-                is_checkfree: is_cf,
-                is_abortfree: is_af,
-                is_pure:      is_pure,
-                lines_off:    loff,
-                lines_len:    llen,
+                start:         p.start,
+                len:           p.len,
+                qname:         lsp_str_add(ast_str(sf.qname)),
+                is_main:       is_main,
+                is_gen:        is_gen,
+                is_checkfree:  is_cf,
+                is_abortfree:  is_af,
+                is_total:      is_tot,
+                is_nowrap:     is_nw,
+                is_may_abort:  is_ma,
+                is_pure:       is_pure,
+                contracts_len: sf.contracts_len,
+                lines_off:     loff,
+                lines_len:     llen,
             });
         }
         di += 1;

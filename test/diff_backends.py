@@ -4,6 +4,7 @@
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -751,10 +752,11 @@ fn main() {
 """
         v5_ok_k = tdp / "v5_ok.k"
         v5_ok_k.write_text(v5_ok_src, encoding="utf-8")
+        # Default `k verify` uses the zero-dependency pure-K built-in prover (`builtin`)!
         r_v5_ok = run_text([str(exe), "verify", "--json", str(v5_ok_k)])
         assert r_v5_ok.returncode == 0, f"V5 k verify --json failed: rc={r_v5_ok.returncode} out={r_v5_ok.stdout} err={r_v5_ok.stderr}"
         v5_doc = json.loads(r_v5_ok.stdout)
-        assert v5_doc["ok"] is True and v5_doc["summary"]["smt_verified"] == 3 and v5_doc["summary"]["counterexamples"] == 0, (
+        assert v5_doc["ok"] is True and v5_doc["solver"] == "builtin" and v5_doc["summary"]["smt_verified"] == 3 and v5_doc["summary"]["counterexamples"] == 0, (
             f"Unexpected V5 verify summary: {v5_doc}"
         )
         v5_tiers = {ob["tier"] for fn_d in v5_doc["functions"] for ob in fn_d["obligations"]}
@@ -768,11 +770,11 @@ fn main() {
             encoding="utf-8",
         )
         r_v5_pos = run_text([str(exe), "verify", str(v5_bad_pos)])
-        assert r_v5_pos.returncode != 0 and "[Counterexample (z3)]" in r_v5_pos.stdout and "x = 0" in r_v5_pos.stdout, (
+        assert r_v5_pos.returncode != 0 and "[Counterexample (builtin)]" in r_v5_pos.stdout and "x = 0" in r_v5_pos.stdout, (
             f"Expected V5 counterexample x = 0: rc={r_v5_pos.returncode} out={r_v5_pos.stdout} err={r_v5_pos.stderr}"
         )
 
-        # V5 negative test 2: missing overflow precondition caught by SMT overflow check!
+        # V5 negative test 2: missing overflow precondition caught by native prover overflow check!
         v5_bad_ovf = tdp / "v5_bad_ovf.k"
         v5_bad_ovf.write_text(
             "fn sq_ovf(x: i64) -> i64 ensures non_neg: result >= 0 { return x * x; }\n"
@@ -784,7 +786,1958 @@ fn main() {
         assert r_v5_ovf.returncode != 0 and v5_ovf_doc["ok"] is False and v5_ovf_doc["summary"]["counterexamples"] == 1, (
             f"Expected V5 overflow counterexample: rc={r_v5_ovf.returncode} out={r_v5_ovf.stdout}"
         )
-        print("  [E2E PASS] V5 k verify (SMT-LIB2/Z3 nonlinear proofs + overflow check + source counterexamples + tiered JSON) verified")
+        # Optional external `--solver z3` backend smoke check if z3 is installed on this host
+        has_z3 = bool(
+            shutil.which("z3")
+            or Path("/opt/homebrew/bin/z3").exists()
+            or Path("/usr/local/bin/z3").exists()
+            or Path("/usr/bin/z3").exists()
+        )
+        if has_z3:
+            r_z3 = run_text([str(exe), "verify", "--solver", "z3", "--json", str(v5_ok_k)])
+            j_z3 = json.loads(r_z3.stdout)
+            assert r_z3.returncode == 0 and j_z3["ok"] is True and j_z3["solver"] == "z3" and j_z3["summary"]["smt_verified"] == 3, j_z3
+        print("  [E2E PASS] V5 k verify (zero-dependency pure-K builtin prover + optional z3 + overflow check + counterexamples) verified")
+
+        # 10. V6 Self-Closing Native Formal Verification (Rattle specs + dmoka fail-closed loops)
+        env_v6 = dict(os.environ)
+        env_v6["K_HOME"] = str(tdp / "v6_khome")
+
+        # 10a. Vacuous `requires` MUST fail closed as `Vacuous` (never `SMT-Verified`)
+        v6_vac = tdp / "v6_vac.k"
+        v6_vac.write_text(
+            "fn impossible(x: i64) -> i64\n"
+            "    requires x > 10 && x < 5\n"
+            "    ensures absurd: result == 999\n"
+            "{ return x; }\n"
+            "fn main() { let _ = impossible(0); }\n",
+            encoding="utf-8",
+        )
+        r_vac = subprocess.run([str(exe), "verify", "--json", str(v6_vac)], capture_output=True, text=True, env=env_v6)
+        j_vac = json.loads(r_vac.stdout)
+        assert r_vac.returncode == 1 and j_vac["ok"] is False and j_vac["summary"]["vacuous"] == 1, f"Vacuous gate failed: {j_vac}"
+
+        # 10b. Tautological `ensures` MUST fail closed via planted mutant as `Weak-Spec`
+        v6_weak = tdp / "v6_weak.k"
+        v6_weak.write_text(
+            "fn taut(x: i64) -> i64\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures trivial: result == result\n"
+            "{ return x; }\n"
+            "fn main() { let _ = taut(1); }\n",
+            encoding="utf-8",
+        )
+        r_weak = subprocess.run([str(exe), "verify", "--json", str(v6_weak)], capture_output=True, text=True, env=env_v6)
+        j_weak = json.loads(r_weak.stdout)
+        assert r_weak.returncode == 1 and j_weak["ok"] is False and j_weak["summary"]["weak_spec"] == 1, f"Weak-Spec gate failed: {j_weak}"
+
+        # 10c. `spec fn` Twin proof + `old(x)` + SHA-256 proof cache + `--no-cache` + runtime erasure
+        v6_twin = tdp / "v6_twin.k"
+        v6_twin.write_text(
+            "spec fn math_diff_sq(a: i64, b: i64) -> i64 { return a * a - b * b; }\n"
+            "abortfree fn fast_diff_sq(a: i64, b: i64) -> i64\n"
+            "    requires -1000 <= a && a <= 1000\n"
+            "    requires -1000 <= b && b <= 1000\n"
+            "    ensures twin: result == math_diff_sq(a, b)\n"
+            "{ return (a - b) * (a + b); }\n"
+            "fn bump(var x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures grew: result == old(x) + 1\n"
+            "{ x += 1; return x; }\n"
+            "fn main() { print(fast_diff_sq(5, 3), \" \", bump(4)); }\n",
+            encoding="utf-8",
+        )
+        r_t1 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        j_t1 = json.loads(r_t1.stdout)
+        assert r_t1.returncode == 0 and j_t1["ok"] is True and j_t1["summary"]["smt_verified"] == 2 and j_t1["summary"]["cached_hits"] == 0, j_t1
+        r_t2 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_t2.returncode == 0 and json.loads(r_t2.stdout)["summary"]["cached_hits"] == 2, r_t2.stdout
+        r_t3 = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_t3.returncode == 0 and json.loads(r_t3.stdout)["summary"]["cached_hits"] == 0, r_t3.stdout
+        r_trun = subprocess.run([str(exe), "run", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_trun.returncode == 0 and r_trun.stdout.strip() == "16 5", f"spec fn runtime run failed: {r_trun}"
+
+        # Runtime call to `spec fn` MUST be rejected at compile time
+        v6_bad_spec = tdp / "v6_bad_spec.k"
+        v6_bad_spec.write_text("spec fn oracle(x: i64) -> i64 { return x + 1; }\nfn main() { let _ = oracle(1); }\n", encoding="utf-8")
+        r_bs = subprocess.run([str(exe), "check", str(v6_bad_spec)], capture_output=True, text=True, env=env_v6)
+        assert r_bs.returncode != 0 and "spec fn" in r_bs.stderr, f"Expected spec fn isolation error: {r_bs}"
+
+        # 10d. Contract Freeze & Escape-Hatch Guard (`--freeze` / `--check-freeze`)
+        v6_lock = tdp / "v6_twin.proof.lock"
+        r_frz = subprocess.run([str(exe), "verify", "--freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_frz.returncode == 0 and v6_lock.exists(), f"Freeze failed: {r_frz.stdout} {r_frz.stderr}"
+        r_chk_ok = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        assert r_chk_ok.returncode == 0 and json.loads(r_chk_ok.stdout)["summary"]["freeze_ok"] is True, r_chk_ok.stdout
+        v6_twin_weak = tdp / "v6_twin_weak.k"
+        v6_twin_weak.write_text(v6_twin.read_text(encoding="utf-8").replace("abortfree fn fast_diff_sq", "fn fast_diff_sq"), encoding="utf-8")
+        r_chk_eh = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin_weak)], capture_output=True, text=True, env=env_v6)
+        j_eh = json.loads(r_chk_eh.stdout)
+        assert r_chk_eh.returncode == 1 and j_eh["ok"] is False and "ESCAPE_HATCH" in j_eh["escape_hatches"], j_eh
+
+        # 10e. Counterexample -> Executable K Repro & Runtime Replay (`--emit-repro` + `--replay`)
+        repro_dir = tdp / "v6_repros"
+        r_rep = subprocess.run([str(exe), "verify", "--emit-repro", str(repro_dir), "--replay", "--json", str(v5_bad_pos)], capture_output=True, text=True, env=env_v6)
+        j_rep = json.loads(r_rep.stdout)
+        rep_obs = [ob for ob in j_rep["functions"][0]["obligations"] if ob["tier"] == "Counterexample"]
+        assert r_rep.returncode == 1 and len(rep_obs) == 1 and rep_obs[0].get("replay_confirmed") is True and Path(rep_obs[0]["repro"]).exists(), j_rep
+
+        # 10f. `forall` & `exists` over Slice Array Theory
+        v6_quant = tdp / "v6_quant.k"
+        v6_quant.write_text(
+            "fn first_nonneg(xs: const i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    requires forall(i in 0..xs.len) xs[i] >= 0\n"
+            "    ensures non_neg: result >= 0\n"
+            "    ensures has_elem: exists(i in 0..xs.len) xs[i] == result\n"
+            "{ return xs[0]; }\n"
+            "fn main() { let a: i64[3] = [1, 2, 3]; print(first_nonneg(a[..])); }\n",
+            encoding="utf-8",
+        )
+        r_q = subprocess.run([str(exe), "verify", "--json", str(v6_quant)], capture_output=True, text=True, env=env_v6)
+        j_q = json.loads(r_q.stdout)
+        assert r_q.returncode == 0 and j_q["ok"] is True and j_q["summary"]["smt_verified"] == 2, j_q
+
+        # 10g. `requires distinct(a, b)` disjoint pass + alias rejection
+        v6_dist_ok = tdp / "v6_dist_ok.k"
+        v6_dist_ok.write_text(
+            "fn add_first(a: const i64[:], b: const i64[:]) -> i64\n"
+            "    requires distinct(a, b)\n"
+            "    requires a.len > 0 && b.len > 0\n"
+            "{ return a[0] + b[0]; }\n"
+            "fn main() { let x: i64[2] = [1, 2]; let y: i64[2] = [3, 4]; print(add_first(x[..], y[..])); }\n",
+            encoding="utf-8",
+        )
+        r_dok = subprocess.run([str(exe), "run", str(v6_dist_ok)], capture_output=True, text=True, env=env_v6)
+        assert r_dok.returncode == 0 and r_dok.stdout.strip() == "4", r_dok
+        v6_dist_bad = tdp / "v6_dist_bad.k"
+        v6_dist_bad.write_text(
+            "fn add_first(a: const i64[:], b: const i64[:]) -> i64\n"
+            "    requires distinct(a, b)\n"
+            "    requires a.len > 0 && b.len > 0\n"
+            "{ return a[0] + b[0]; }\n"
+            "fn main() { let x: i64[2] = [1, 2]; print(add_first(x[..], x[..])); }\n",
+            encoding="utf-8",
+        )
+        r_dbad = subprocess.run([str(exe), "check", str(v6_dist_bad)], capture_output=True, text=True, env=env_v6)
+        assert r_dbad.returncode != 0 and "aliases" in r_dbad.stderr, f"Expected alias error for distinct(a, b): {r_dbad}"
+        print("  [E2E PASS] V6 self-closing proofs (Vacuous/Weak-Spec/spec fn/old/cache/freeze/replay/forall+exists/distinct) verified")
+
+        # 11. V7 Inductive Loop Verification (`while`/`for` + `invariant` + `decreases` + `forall`, builtin & z3)
+        v7_pos = tdp / "v7_loop_pos.k"
+        v7_pos.write_text(
+            "fn mul_by_add(a: i64, n: i64) -> i64\n"
+            "    requires 0 <= a && a <= 1000 && 0 <= n && n <= 1000\n"
+            "    ensures mul_ok: result == a * n\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    var acc: i64 = 0;\n"
+            "    while i < n\n"
+            "        invariant 0 <= i && i <= n\n"
+            "        invariant acc == a * i\n"
+            "        decreases n - i\n"
+            "    {\n"
+            "        acc += a;\n"
+            "        i += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn sum_2x(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10000\n"
+            "    ensures gauss: result == n * (n + 1)\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    var acc: i64 = 0;\n"
+            "    while i < n\n"
+            "        invariant 0 <= i && i <= n\n"
+            "        invariant acc == i * (i + 1)\n"
+            "        decreases n - i\n"
+            "    {\n"
+            "        i++;\n"
+            "        acc += 2 * i;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn find_max_nonneg(xs: const i64[:]) -> i64\n"
+            "    requires xs.len > 0 && xs.len <= 1000\n"
+            "    requires forall(k in 0..xs.len) (0 <= xs[k] && xs[k] <= 1000000)\n"
+            "    ensures nonneg: result >= 0\n"
+            "    ensures upper: forall(k in 0..xs.len) (result >= xs[k])\n"
+            "{\n"
+            "    var best: i64 = xs[0];\n"
+            "    for i in 1..xs.len\n"
+            "        invariant 0 <= best && best <= 1000000\n"
+            "        invariant forall(k in 0..i) (best >= xs[k])\n"
+            "    {\n"
+            "        if xs[i] > best { best = xs[i]; }\n"
+            "    }\n"
+            "    return best;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let a: i64[4] = [3, 9, 2, 7];\n"
+            "    print(mul_by_add(7, 6), sum_2x(10), find_max_nonneg(a[..]));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # Positive: zero-dependency pure-K built-in prover
+        r_v7_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+        j_v7_bi = json.loads(r_v7_bi.stdout)
+        assert r_v7_bi.returncode == 0 and j_v7_bi["ok"] is True and j_v7_bi["summary"]["smt_verified"] == 4 and j_v7_bi["solver"] == "builtin", j_v7_bi
+        # Dump roundtrip check preserves `invariant` syntax
+        r_v7_dump = subprocess.run([str(exe), "--dump", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v7_dump.returncode == 0 and "invariant " in r_v7_dump.stdout, r_v7_dump
+        # Optional Z3 solver parity check (when z3 is installed)
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v7_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+            j_v7_z3 = json.loads(r_v7_z3.stdout)
+            assert r_v7_z3.returncode == 0 and j_v7_z3["ok"] is True and j_v7_z3["summary"]["smt_verified"] == 4, j_v7_z3
+
+        # Negative: broken base case, broken inductive step, broken termination, missing invariant, weak spec
+        v7_neg = tdp / "v7_loop_neg.k"
+        v7_neg.write_text(
+            "fn bad_base(a: i64, n: i64) -> i64\n"
+            "    requires 0 <= a && a <= 100 && n <= 100\n"
+            "    ensures mul_ok: result == a * n\n"
+            "{\n"
+            "    var i: i64 = 0; var acc: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n invariant acc == a * i decreases n - i {\n"
+            "        acc += a; i += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn bad_step(a: i64, n: i64) -> i64\n"
+            "    requires 0 <= a && a <= 100 && 0 <= n && n <= 100\n"
+            "    ensures mul_ok: result == a * n\n"
+            "{\n"
+            "    var i: i64 = 0; var acc: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n invariant acc == a * i decreases n - i {\n"
+            "        acc += a + 1; i += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn bad_term(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures ok: result == n\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n decreases i { i += 1; }\n"
+            "    return i;\n"
+            "}\n"
+            "fn weak_loop_spec(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures taut: result == result\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    while i < n invariant 0 <= i && i <= n decreases n - i { i += 1; }\n"
+            "    return i;\n"
+            "}\n"
+            "fn main() { print(bad_base(2, 3), bad_step(2, 3), bad_term(3), weak_loop_spec(3)); }\n",
+            encoding="utf-8",
+        )
+        r_v7_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_neg)], capture_output=True, text=True, env=env_v6)
+        j_v7_neg = json.loads(r_v7_neg.stdout)
+        assert r_v7_neg.returncode == 1 and j_v7_neg["ok"] is False, j_v7_neg
+        assert j_v7_neg["summary"]["counterexamples"] == 3 and j_v7_neg["summary"]["weak_spec"] == 1, j_v7_neg
+        print("  [E2E PASS] V7 inductive loop verification (while/for + invariant + decreases + forall, builtin & z3 + negative fail-closed) verified")
+
+        # 12. V8 Complete Self-Closing Native Formal Verification (modular calls, nested loops,
+        #     mutable slice select/store + old(xs[k]) + void ensures, bitwise/shift/div/mod,
+        #     assert obligations, seamless k run native fallback, may_abort freeze, --emit-bmc)
+        v8_pos = tdp / "v8_complete_pos.k"
+        v8_pos.write_text(
+            "fn double_pos(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures dbl: result == 2 * x\n"
+            "{ return x + x; }\n"
+            "fn quad_via_call(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 500\n"
+            "    ensures quad: result == 4 * x\n"
+            "{\n"
+            "    let d = double_pos(x);\n"
+            "    assert(d >= 0 && d <= 1000);\n"
+            "    return double_pos(d);\n"
+            "}\n"
+            "fn bit_roundtrip(x: i64) -> i64\n"
+            "    requires -10000 <= x && x <= 10000\n"
+            "    ensures exact: result == x\n"
+            "{\n"
+            "    let hi = x >> 2;\n"
+            "    let lo = x & 3;\n"
+            "    return (hi << 2) + lo;\n"
+            "}\n"
+            "fn divmod_ok(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 10000\n"
+            "    ensures recon: result == x\n"
+            "{\n"
+            "    let q = x / 4;\n"
+            "    let r = x % 4;\n"
+            "    assert(0 <= r && r < 4);\n"
+            "    return q * 4 + r;\n"
+            "}\n"
+            "fn nested_rect_area(r: i64, c: i64) -> i64\n"
+            "    requires 0 <= r && r <= 100 && 0 <= c && c <= 100\n"
+            "    ensures area: result == r * c\n"
+            "{\n"
+            "    var acc: i64 = 0;\n"
+            "    for i in 0..r\n"
+            "        invariant 0 <= i && i <= r\n"
+            "        invariant acc == i * c\n"
+            "    {\n"
+            "        var row: i64 = 0;\n"
+            "        for j in 0..c\n"
+            "            invariant 0 <= j && j <= c\n"
+            "            invariant row == j\n"
+            "        {\n"
+            "            row += 1;\n"
+            "        }\n"
+            "        acc += row;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn fill_slice(xs: i64[:], v: i64)\n"
+            "    requires xs.len > 0 && xs.len <= 1000\n"
+            "    requires -1000 <= v && v <= 1000\n"
+            "    ensures filled: forall(k in 0..xs.len) xs[k] == v\n"
+            "{\n"
+            "    for i in 0..xs.len\n"
+            "        invariant forall(k in 0..i) xs[k] == v\n"
+            "    {\n"
+            "        xs[i] = v;\n"
+            "    }\n"
+            "}\n"
+            "fn inc_first(xs: i64[:])\n"
+            "    requires xs.len > 0 && xs.len <= 1000\n"
+            "    requires -1000 <= xs[0] && xs[0] <= 1000\n"
+            "    ensures bumped: xs[0] == old(xs[0]) + 1\n"
+            "{\n"
+            "    xs[0] += 1;\n"
+            "}\n"
+            "fn main() {\n"
+            "    var a: i64[3] = [1, 2, 3];\n"
+            "    fill_slice(a[..], 7);\n"
+            "    inc_first(a[..]);\n"
+            "    print(quad_via_call(5), \" \", bit_roundtrip(-13), \" \", divmod_ok(37), \" \", nested_rect_area(3, 4), \" \", a[0], \" \", a[2]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # Positive: pure-K zero-dependency builtin prover + seamless `k run` native fallback!
+        r_v8_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+        j_v8_bi = json.loads(r_v8_bi.stdout)
+        assert r_v8_bi.returncode == 0 and j_v8_bi["ok"] is True and j_v8_bi["summary"]["smt_verified"] == 7 and j_v8_bi["solver"] == "builtin", j_v8_bi
+        r_v8_run = subprocess.run([str(exe), "run", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v8_run.returncode == 0 and r_v8_run.stdout.strip() == "20 -13 37 12 8 7", f"V8 k run failed: {r_v8_run}"
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v8_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+            j_v8_z3 = json.loads(r_v8_z3.stdout)
+            assert r_v8_z3.returncode == 0 and j_v8_z3["ok"] is True and j_v8_z3["summary"]["smt_verified"] == 7, j_v8_z3
+
+        # Negative: bad modular call requires, bad assert, bad slice fill, bad shift bounds, weak void spec
+        v8_neg = tdp / "v8_complete_neg.k"
+        v8_neg.write_text(
+            "fn needs_pos(x: i64) -> i64 requires x > 0 && x <= 1000 ensures gt0: result > 0 { return x; }\n"
+            "fn bad_caller(x: i64) -> i64 requires -10 <= x && x <= 100 ensures ok: result > 0 { return needs_pos(x); }\n"
+            "fn bad_assert(x: i64) -> i64 requires -10 <= x && x <= 10 ensures ok: result == x { assert(x >= 0); return x; }\n"
+            "fn bad_fill(xs: i64[:], v: i64)\n"
+            "    requires xs.len > 0 && xs.len <= 100 && -100 <= v && v <= 100\n"
+            "    ensures filled: forall(k in 0..xs.len) xs[k] == v\n"
+            "{ for i in 0..xs.len invariant forall(k in 0..i) xs[k] == v { xs[i] = v + 1; } }\n"
+            "fn bad_shift(x: i64, s: i64) -> i64 requires 0 <= x && x <= 10 && 0 <= s && s <= 64 ensures ok: result >= 0 { return x >> s; }\n"
+            "fn weak_void(xs: i64[:], v: i64) requires xs.len > 0 && xs.len <= 100 ensures taut: forall(k in 0..xs.len) xs[k] == xs[k] { xs[0] = v; }\n"
+            "fn main() { var a: i64[2] = [1, 2]; bad_fill(a[..], 3); weak_void(a[..], 3); print(bad_caller(1), bad_assert(1), bad_shift(1, 1)); }\n",
+            encoding="utf-8",
+        )
+        r_v8_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_neg)], capture_output=True, text=True, env=env_v6)
+        j_v8_neg = json.loads(r_v8_neg.stdout)
+        assert r_v8_neg.returncode == 1 and j_v8_neg["ok"] is False, j_v8_neg
+        assert j_v8_neg["summary"]["counterexamples"] == 4 and j_v8_neg["summary"]["weak_spec"] == 1, j_v8_neg
+
+        # Freeze lock catches adding `may_abort` + `--emit-bmc` generates valid CBMC C11 harness
+        v8_bmc = tdp / "v8_bmc.c"
+        v8_lock = tdp / "v8_pos.proof.lock"
+        r_v8_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--freeze", str(v8_lock), "--emit-bmc", str(v8_bmc), "--unwind", "8", "--json", str(v8_pos)],
+                                  capture_output=True, text=True, env=env_v6)
+        j_v8_bmc = json.loads(r_v8_bmc.stdout)
+        assert r_v8_bmc.returncode == 0 and v8_bmc.exists() and "__CPROVER_assume" in v8_bmc.read_text(encoding="utf-8"), j_v8_bmc
+        assert j_v8_bmc["summary"]["bmc_harnesses"] >= 5 and j_v8_bmc["summary"]["bmc_unwind"] == 8, j_v8_bmc
+        v8_ma_weak = tdp / "v8_ma_weak.k"
+        v8_ma_weak.write_text(v8_pos.read_text(encoding="utf-8").replace("fn double_pos", "may_abort fn double_pos"), encoding="utf-8")
+        r_v8_eh = subprocess.run([str(exe), "verify", "--no-cache", "--check-freeze", str(v8_lock), "--json", str(v8_ma_weak)],
+                                 capture_output=True, text=True, env=env_v6)
+        j_v8_eh = json.loads(r_v8_eh.stdout)
+        assert r_v8_eh.returncode == 1 and "ESCAPE_HATCH" in j_v8_eh["escape_hatches"], j_v8_eh
+        print("  [E2E PASS] V8 complete native formal verification (modular calls/nested loops/mutable slices/bitwise+divmod/assert/k run fallback/may_abort freeze/--emit-bmc) verified")
+
+        # 13. V9 100% Formal Verification Self-Closure:
+        #     - Loop early `return` (real `binary_search`!), `break`, `continue`
+        #     - `struct` params/fields/literals/returns + automatic `struct invariant` injection
+        #     - `match` expressions (literal + range + wildcard arms)
+        #     - Runtime-erased `ghost let`/`ghost var`/`ghost { ... }` (verified + compile-time isolation)
+        #     - Proven race-free `par for` (disjoint/injective accepted; aliasing/zero-stride/outer-write rejected)
+        #     - Real C11 `--emit-bmc` harness (no `|| 1` stub, passes `clang -std=c11 -Wall -Wextra -Werror -fsyntax-only`)
+        v9_pos = tdp / "v9_complete_pos.k"
+        v9_pos.write_text(
+            "struct Window {\n"
+            "    lo: i64 = 0,\n"
+            "    hi: i64 = 0,\n"
+            "    invariant ord: 0 <= lo && lo <= hi && hi <= 10000,\n"
+            "}\n"
+            "fn window_len(w: Window) -> i64\n"
+            "    ensures nonneg: result >= 0 && result <= 10000\n"
+            "{ return w.hi - w.lo; }\n"
+            "fn shift_window(w: Window, d: i64) -> Window\n"
+            "    requires 0 <= d && w.hi + d <= 10000\n"
+            "    ensures kept_len: result.hi - result.lo == w.hi - w.lo\n"
+            "{\n"
+            "    return Window { lo: w.lo + d, hi: w.hi + d };\n"
+            "}\n"
+            "fn classify(x: i64) -> i64\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures bounded: 0 <= result && result <= 3\n"
+            "{\n"
+            "    return match x {\n"
+            "        0 => 0,\n"
+            "        1..5 => 1,\n"
+            "        10 => 2,\n"
+            "        _ => 3,\n"
+            "    };\n"
+            "}\n"
+            "fn binary_search(xs: const i64[:], key: i64) -> i64\n"
+            "    requires bounded: xs.len <= 1000000\n"
+            "    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n"
+            "{\n"
+            "    var lo: i64 = 0;\n"
+            "    var hi: i64 = xs.len;\n"
+            "    while lo < hi\n"
+            "        invariant bounds: 0 <= lo && lo <= hi && hi <= xs.len\n"
+            "        decreases hi - lo\n"
+            "    {\n"
+            "        let mid = lo + (hi - lo) / 2;\n"
+            "        if xs[mid] == key {\n"
+            "            return mid;\n"
+            "        }\n"
+            "        if xs[mid] < key {\n"
+            "            lo = mid + 1;\n"
+            "        } else {\n"
+            "            hi = mid;\n"
+            "        }\n"
+            "    }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn find_or_break(n: i64, stop: i64) -> i64\n"
+            "    requires 0 <= n && n <= 1000 && 0 <= stop && stop <= 1000\n"
+            "    ensures in_rng: 0 <= result && result <= n\n"
+            "{\n"
+            "    var i: i64 = 0;\n"
+            "    while i < n\n"
+            "        invariant 0 <= i && i <= n\n"
+            "        decreases n - i\n"
+            "    {\n"
+            "        if i == stop { break; }\n"
+            "        i += 1;\n"
+            "    }\n"
+            "    return i;\n"
+            "}\n"
+            "fn count_non_skip(n: i64, skip: i64) -> i64\n"
+            "    requires 0 <= n && n <= 1000\n"
+            "    ensures bounded: 0 <= result && result <= n\n"
+            "{\n"
+            "    var acc: i64 = 0;\n"
+            "    ghost var steps: i64 = 0;\n"
+            "    for i in 0..n\n"
+            "        invariant 0 <= i && i <= n && 0 <= acc && acc <= i && steps == i\n"
+            "    {\n"
+            "        ghost { steps += 1; }\n"
+            "        if i == skip { continue; }\n"
+            "        acc += 1;\n"
+            "    }\n"
+            "    return acc;\n"
+            "}\n"
+            "fn par_add1(dst: i64[:], src: const i64[:])\n"
+            "    requires dst.len == src.len\n"
+            "{\n"
+            "    par for i in 0..dst.len {\n"
+            "        dst[i] = src[i] + 1;\n"
+            "    }\n"
+            "}\n"
+            "fn main() {\n"
+            "    let arr: i64[5] = [2, 5, 9, 14, 21];\n"
+            "    let idx = binary_search(arr[..], 14);\n"
+            "    let w = shift_window(Window { lo: 2, hi: 7 }, 10);\n"
+            "    var out: i64[5] = [0; 5];\n"
+            "    par_add1(out[..], arr[..]);\n"
+            "    print(idx, \" \", window_len(w), \" \", classify(3), \" \", find_or_break(10, 4), \" \", count_non_skip(5, 2), \" \", out[4]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v9_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        j_v9_bi = json.loads(r_v9_bi.stdout)
+        assert r_v9_bi.returncode == 0 and j_v9_bi["ok"] is True and j_v9_bi["summary"]["smt_verified"] == 6 and j_v9_bi["solver"] == "builtin", j_v9_bi
+        r_v9_run = subprocess.run([str(exe), "run", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v9_run.returncode == 0 and r_v9_run.stdout.strip() == "3 5 1 4 4 22", f"V9 k run failed: {r_v9_run}"
+        r_v9_cl = subprocess.run([str(exe), "claims", "--only", "par_add1", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v9_cl.returncode == 0 and "par for proven race-free" in r_v9_cl.stdout, r_v9_cl.stdout
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v9_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+            j_v9_z3 = json.loads(r_v9_z3.stdout)
+            assert r_v9_z3.returncode == 0 and j_v9_z3["ok"] is True and j_v9_z3["summary"]["smt_verified"] == 6, j_v9_z3
+
+        # V9.6 Real C11 `--emit-bmc` harness (NO `|| 1` stub!) + compile-check with clang/cc -std=c11!
+        v9_bmc = tdp / "v9_bmc.c"
+        r_v9_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--emit-bmc", str(v9_bmc), "--unwind", "8", "--json", str(v9_pos)],
+                                  capture_output=True, text=True, env=env_v6)
+        j_v9_bmc = json.loads(r_v9_bmc.stdout)
+        bmc_txt = v9_bmc.read_text(encoding="utf-8") if v9_bmc.exists() else ""
+        assert r_v9_bmc.returncode == 0 and "k_bmc_fn_" in bmc_txt and "|| 1" not in bmc_txt and "__CPROVER_assert(" in bmc_txt, (j_v9_bmc, bmc_txt)
+        c_cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
+        if c_cc:
+            r_cc_bmc = subprocess.run([c_cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(v9_bmc)],
+                                      capture_output=True, text=True)
+            assert r_cc_bmc.returncode == 0, f"Generated BMC C11 harness failed syntax check:\n{r_cc_bmc.stderr}\n{bmc_txt}"
+
+        # V9 Negative tests: buggy binary_search early return, bad struct invariant literal, ghost runtime leak, racy par for
+        v9_neg = tdp / "v9_neg_verify.k"
+        v9_neg.write_text(
+            "struct Window { lo: i64 = 0, hi: i64 = 0, invariant ord: 0 <= lo && lo <= hi && hi <= 10000, }\n"
+            "fn bad_bsearch(xs: const i64[:], key: i64) -> i64\n"
+            "    requires xs.len <= 1000\n"
+            "    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n"
+            "{\n"
+            "    var lo: i64 = 0;\n"
+            "    var hi: i64 = xs.len;\n"
+            "    while lo < hi invariant 0 <= lo && lo <= hi && hi <= xs.len decreases hi - lo {\n"
+            "        let mid = lo + (hi - lo) / 2;\n"
+            "        if xs[mid] != key { return mid; }\n"
+            "        lo = mid + 1;\n"
+            "    }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn bad_window(a: i64, b: i64) -> Window\n"
+            "    requires 0 <= a && a <= 100 && 0 <= b && b <= 100\n"
+            "    ensures ok: result.hi >= result.lo\n"
+            "{ return Window { lo: a, hi: b }; }\n"
+            "fn main() { let arr: i64[2] = [1, 2]; let _ = bad_bsearch(arr[..], 1); let _ = bad_window(1, 2); }\n",
+            encoding="utf-8",
+        )
+        r_v9_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_neg)], capture_output=True, text=True, env=env_v6)
+        j_v9_neg = json.loads(r_v9_neg.stdout)
+        assert r_v9_neg.returncode == 1 and j_v9_neg["ok"] is False and j_v9_neg["summary"]["counterexamples"] == 2, j_v9_neg
+
+        # Ghost compile-time isolation: runtime code cannot read ghost var; ghost code cannot mutate runtime var
+        v9_g1 = tdp / "v9_ghost_leak.k"
+        v9_g1.write_text("fn main() { ghost let g: i64 = 1; print(g); }\n", encoding="utf-8")
+        r_g1 = subprocess.run([str(exe), "check", str(v9_g1)], capture_output=True, text=True)
+        assert r_g1.returncode != 0 and "ghost variable" in (r_g1.stdout + r_g1.stderr), r_g1.stderr
+        v9_g2 = tdp / "v9_ghost_mut.k"
+        v9_g2.write_text("fn main() { var x: i64 = 0; ghost { x = 1; } print(x); }\n", encoding="utf-8")
+        r_g2 = subprocess.run([str(exe), "check", str(v9_g2)], capture_output=True, text=True)
+        assert r_g2.returncode != 0 and "ghost code cannot mutate" in (r_g2.stdout + r_g2.stderr), r_g2.stderr
+
+        # Racy `par for` rejections: outer scalar mutation, zero-stride write, aliasing slice read/write
+        v9_p1 = tdp / "v9_par_outer.k"
+        v9_p1.write_text("fn main() { var s: i64 = 0; par for i in 0..8 { s += i; } print(s); }\n", encoding="utf-8")
+        r_p1 = subprocess.run([str(exe), "check", str(v9_p1)], capture_output=True, text=True)
+        assert r_p1.returncode != 0 and "cannot mutate outer variable" in (r_p1.stdout + r_p1.stderr), r_p1.stderr
+        v9_p2 = tdp / "v9_par_stride0.k"
+        v9_p2.write_text("fn main() { var a: i64[8] = [0; 8]; par for i in 0..8 { a[0] = i; } print(a[0]); }\n", encoding="utf-8")
+        r_p2 = subprocess.run([str(exe), "check", str(v9_p2)], capture_output=True, text=True)
+        assert r_p2.returncode != 0 and "not provably injective" in (r_p2.stdout + r_p2.stderr), r_p2.stderr
+        v9_p3 = tdp / "v9_par_alias.k"
+        v9_p3.write_text(
+            "fn bad_alias(dst: i64[:], src: const i64[:]) requires dst.len == src.len {\n"
+            "    par for i in 0..dst.len { dst[i] = src[i] + 1; }\n"
+            "}\n"
+            "fn main() { var a: i64[4] = [1, 2, 3, 4]; bad_alias(a[..], a[..]); print(a[0]); }\n",
+            encoding="utf-8",
+        )
+        r_p3 = subprocess.run([str(exe), "check", str(v9_p3)], capture_output=True, text=True)
+        assert r_p3.returncode != 0 and "may alias" in (r_p3.stdout + r_p3.stderr), r_p3.stderr
+        print("  [E2E PASS] V9 100% formal verification closure (binary_search/break/continue, struct+invariant, match, ghost erasure, race-free par for, real C11 --emit-bmc) verified")
+
+        # 14. V10 Ultimate Closure: `par for` C pragma, `nowrap fn` + `default nowrap;`,
+        #     sound inductive `recursive fn` + `decreases`, fieldless `enum` state machines,
+        #     struct+slice+enum real C11 `--emit-bmc`, and `export fn` C ABI `requires` guard.
+        # V10.1 Real C parallel/SIMD pragma emission for proven race-free `par for`
+        v10_par_c = tdp / "v10_par.c"
+        r_par_c = subprocess.run([str(exe), "-o", str(v10_par_c), "--standalone", str(v9_pos)],
+                                 capture_output=True, text=True, env=env_v6)
+        par_c_txt = v10_par_c.read_text(encoding="utf-8") if v10_par_c.exists() else ""
+        assert r_par_c.returncode == 0 and "#pragma omp parallel for schedule(static)" in par_c_txt and "#pragma clang loop vectorize(enable)" in par_c_txt, (r_par_c.stderr, par_c_txt[:400])
+
+        # V10.2 `nowrap fn` & `default nowrap;` + freeze lock escape-hatch
+        v10_nw_pos = tdp / "v10_nowrap_pos.k"
+        v10_nw_pos.write_text(
+            "nowrap fn sq_plus1(x: i64) -> i64\n"
+            "    requires -1000 <= x && x <= 1000\n"
+            "{ return x * x + 1; }\n"
+            "fn main() { print(sq_plus1(7)); }\n",
+            encoding="utf-8",
+        )
+        r_nw_chk = subprocess.run([str(exe), "check", str(v10_nw_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_nw_chk.returncode == 0, f"V10 nowrap check failed: {r_nw_chk.stdout}\n{r_nw_chk.stderr}"
+        r_nw_run = subprocess.run([str(exe), "run", str(v10_nw_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_nw_run.returncode == 0 and r_nw_run.stdout.strip() == "50", r_nw_run
+        r_nw_cl = subprocess.run([str(exe), "claims", "--only", "sq_plus1", "--json", str(v10_nw_pos)],
+                                 capture_output=True, text=True, env=env_v6)
+        j_nw_cl = json.loads(r_nw_cl.stdout)
+        assert r_nw_cl.returncode == 0 and j_nw_cl["functions"][0]["nowrap"] is True and "nowrap proven overflow-free" in r_nw_cl.stdout, j_nw_cl
+        # Freeze lock catches removing `nowrap` qualifier
+        v10_nw_lock = tdp / "v10_nowrap.lock"
+        r_nw_frz = subprocess.run([str(exe), "verify", "--no-cache", "--freeze", str(v10_nw_lock), "--json", str(v10_nw_pos)],
+                                  capture_output=True, text=True, env=env_v6)
+        assert r_nw_frz.returncode == 0 and "nowrap," in v10_nw_lock.read_text(encoding="utf-8"), r_nw_frz.stdout
+        v10_nw_drop = tdp / "v10_nowrap_drop.k"
+        v10_nw_drop.write_text(
+            "fn sq_plus1(x: i64) -> i64\n"
+            "    requires -1000 <= x && x <= 1000\n"
+            "{ return x * x + 1; }\n"
+            "fn main() { print(sq_plus1(7)); }\n",
+            encoding="utf-8",
+        )
+        r_nw_esc = subprocess.run([str(exe), "verify", "--no-cache", "--check-freeze", str(v10_nw_lock), "--json", str(v10_nw_drop)],
+                                  capture_output=True, text=True, env=env_v6)
+        assert r_nw_esc.returncode == 1 and "ESCAPE_HATCH" in r_nw_esc.stdout, r_nw_esc.stdout
+        # Negative `nowrap fn`: unbounded `a + b` must fail closed in `k check`
+        v10_nw_neg = tdp / "v10_nowrap_neg.k"
+        v10_nw_neg.write_text(
+            "nowrap fn bad_add(a: i64, b: i64) -> i64 { return a + b; }\n"
+            "fn main() { print(bad_add(1, 2)); }\n",
+            encoding="utf-8",
+        )
+        r_nw_neg = subprocess.run([str(exe), "check", str(v10_nw_neg)], capture_output=True, text=True, env=env_v6)
+        assert r_nw_neg.returncode != 0 and "nowrap" in (r_nw_neg.stdout + r_nw_neg.stderr), (r_nw_neg.stdout, r_nw_neg.stderr)
+        # `default nowrap;` file-level directive
+        v10_dnw_neg = tdp / "v10_default_nowrap_neg.k"
+        v10_dnw_neg.write_text(
+            "default nowrap;\n"
+            "fn bad_mul(x: i64) -> i64 { return x * x; }\n"
+            "fn main() { print(bad_mul(3)); }\n",
+            encoding="utf-8",
+        )
+        r_dnw_neg = subprocess.run([str(exe), "check", str(v10_dnw_neg)], capture_output=True, text=True, env=env_v6)
+        assert r_dnw_neg.returncode != 0 and "nowrap" in (r_dnw_neg.stdout + r_dnw_neg.stderr), (r_dnw_neg.stdout, r_dnw_neg.stderr)
+
+        # V10.3 Sound Inductive `recursive fn` + V10.4 Fieldless `enum` state machine
+        v10_pos = tdp / "v10_pos_verify.k"
+        v10_pos.write_text(
+            "enum Conn { Idle, Open, Closed }\n"
+            "recursive fn tri_sum(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 1000\n"
+            "    ensures closed: 2 * result == n * (n + 1)\n"
+            "    decreases n\n"
+            "{\n"
+            "    if n == 0 { return 0; }\n"
+            "    return n + tri_sum(n - 1);\n"
+            "}\n"
+            "fn conn_step(s: Conn, close: bool) -> Conn\n"
+            "    ensures not_idle: result != Conn.Idle\n"
+            "{\n"
+            "    return match s {\n"
+            "        Idle => if close { Conn.Closed } else { Conn.Open },\n"
+            "        Open => if close { Conn.Closed } else { Conn.Open },\n"
+            "        Closed => Conn.Closed,\n"
+            "    };\n"
+            "}\n"
+            "fn main() {\n"
+            "    let s = conn_step(Conn.Idle, false);\n"
+            "    let tag = match s { Idle => 0, Open => 1, Closed => 2 };\n"
+            "    print(tri_sum(10), \" \", tag);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v10_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+        j_v10_bi = json.loads(r_v10_bi.stdout)
+        assert r_v10_bi.returncode == 0 and j_v10_bi["ok"] is True and j_v10_bi["summary"]["smt_verified"] == 2 and j_v10_bi["solver"] == "builtin", j_v10_bi
+        r_v10_run = subprocess.run([str(exe), "run", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+        assert r_v10_run.returncode == 0 and r_v10_run.stdout.strip() == "55 1", r_v10_run
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v10_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+            j_v10_z3 = json.loads(r_v10_z3.stdout)
+            assert r_v10_z3.returncode == 0 and j_v10_z3["ok"] is True and j_v10_z3["summary"]["smt_verified"] == 2, j_v10_z3
+
+        # V10.3 Negative 1: circular self-recursion WITHOUT `decreases` must FAIL CLOSED on BOTH builtin & z3!
+        v10_rec_nodec = tdp / "v10_rec_nodec.k"
+        v10_rec_nodec.write_text(
+            "recursive fn inf_no_dec(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures bogus: result == 42\n"
+            "{ return inf_no_dec(x); }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_rnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_rec_nodec)], capture_output=True, text=True, env=env_v6)
+        j_rnd_bi = json.loads(r_rnd_bi.stdout)
+        assert r_rnd_bi.returncode == 1 and j_rnd_bi["ok"] is False and j_rnd_bi["summary"]["smt_verified"] == 0, j_rnd_bi
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_rnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_rec_nodec)], capture_output=True, text=True, env=env_v6)
+            j_rnd_z3 = json.loads(r_rnd_z3.stdout)
+            assert r_rnd_z3.returncode == 1 and j_rnd_z3["ok"] is False and j_rnd_z3["summary"]["smt_verified"] == 0, j_rnd_z3
+
+        # V10.3 Negative 2 + V10.4 Negative: non-decreasing recursion & buggy enum transition -> Counterexample on BOTH!
+        v10_neg = tdp / "v10_neg_verify.k"
+        v10_neg.write_text(
+            "enum Conn { Idle, Open, Closed }\n"
+            "recursive fn bad_dec(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures ok: result >= 0\n"
+            "    decreases x\n"
+            "{\n"
+            "    if x == 0 { return 0; }\n"
+            "    return bad_dec(x);\n"
+            "}\n"
+            "fn bad_step(s: Conn) -> Conn\n"
+            "    ensures not_idle: result != Conn.Idle\n"
+            "{\n"
+            "    return match s { Idle => Conn.Open, Open => Conn.Idle, Closed => Conn.Closed };\n"
+            "}\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_v10_neg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_neg)], capture_output=True, text=True, env=env_v6)
+        j_v10_neg_bi = json.loads(r_v10_neg_bi.stdout)
+        assert r_v10_neg_bi.returncode == 1 and j_v10_neg_bi["ok"] is False and j_v10_neg_bi["summary"]["counterexamples"] == 2, j_v10_neg_bi
+        if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
+            r_v10_neg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_neg)], capture_output=True, text=True, env=env_v6)
+            j_v10_neg_z3 = json.loads(r_v10_neg_z3.stdout)
+            assert r_v10_neg_z3.returncode == 1 and j_v10_neg_z3["ok"] is False and j_v10_neg_z3["summary"]["counterexamples"] == 2, j_v10_neg_z3
+
+        # V10.5 Real C11 `--emit-bmc` now covers structs (`typedef struct`), slices (`K_BMC_UNWIND`), AND enums!
+        assert "typedef struct {" in bmc_txt and "K_BMC_UNWIND" in bmc_txt and "/* fn binary_search */" in bmc_txt and "/* fn shift_window */" in bmc_txt, bmc_txt
+        v10_bmc = tdp / "v10_bmc.c"
+        r_v10_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--emit-bmc", str(v10_bmc), "--unwind", "8", "--json", str(v10_pos)],
+                                   capture_output=True, text=True, env=env_v6)
+        v10_bmc_txt = v10_bmc.read_text(encoding="utf-8") if v10_bmc.exists() else ""
+        assert r_v10_bmc.returncode == 0 and "/* fn tri_sum */" in v10_bmc_txt and "/* fn conn_step */" in v10_bmc_txt, v10_bmc_txt
+        if c_cc:
+            r_cc_v10 = subprocess.run([c_cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(v10_bmc)],
+                                      capture_output=True, text=True)
+            assert r_cc_v10.returncode == 0, f"V10 BMC C11 failed syntax check:\n{r_cc_v10.stderr}\n{v10_bmc_txt}"
+
+        # V10.6 `export fn` C ABI boundary MUST preserve runtime `requires` guard even when all internal K callers satisfy it!
+        v10_exp = tdp / "v10_export_req.k"
+        v10_exp.write_text(
+            "export fn safe_div(a: i64, b: i64) -> i64\n"
+            "    requires pos_b: b > 0\n"
+            "{ return a / b; }\n"
+            "fn main() { print(safe_div(10, 2)); }\n",
+            encoding="utf-8",
+        )
+        v10_exp_c = tdp / "v10_export_req.c"
+        r_exp_c = subprocess.run([str(exe), "-o", str(v10_exp_c), "--standalone", str(v10_exp)],
+                                 capture_output=True, text=True, env=env_v6)
+        exp_c_txt = v10_exp_c.read_text(encoding="utf-8") if v10_exp_c.exists() else ""
+        assert r_exp_c.returncode == 0 and "requires" in exp_c_txt and "safe_div" in exp_c_txt, (r_exp_c.stderr, exp_c_txt[:600])
+        print("  [E2E PASS] V10 ultimate closure (par for C pragma, nowrap fn + default nowrap, sound inductive recursion + decreases, enum state machines, struct+slice+enum C11 --emit-bmc, export fn ABI requires guard) verified")
+
+        # 15. V11 100% Native Formal Verification Self-Closure:
+        #     (a) S-016 Sound Mutual Recursion (`is_even` <-> `is_odd` with `decreases`, reject cycles without `decreases`)
+        #     (b) Mutable Reference Params (`x: i64&`, `w: Window&`) + `old(x)` + Post-State Struct Invariant Check
+        #     (c) Payload `enum` (ADT) construction, match payload binders, equality & contracts
+        #     (d) Modular Interprocedural Calls with Scalar `struct` & Payload `enum` Returns
+        #     (e) Zero-Dependency Built-in Pure-K Bounded Model Checker (`k verify --bmc --unwind 8`) on invariant-free loops
+        #     (f) LSP Code Lens badges (`total`, `nowrap`, `contracts`)
+        has_z3 = bool(shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists())
+        env_v11 = env_v6.copy()
+        if Path("/opt/homebrew/bin").exists():
+            env_v11["PATH"] = "/opt/homebrew/bin:" + env_v11.get("PATH", "")
+
+        # V11.1 Mutual Recursion Positive
+        v11_mut_pos = tdp / "v11_mut_pos.k"
+        v11_mut_pos.write_text(
+            "recursive fn is_even(n: i64) -> bool\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures ok: result == (n % 2 == 0)\n"
+            "    decreases n\n"
+            "{\n"
+            "    if n == 0 { return true; }\n"
+            "    return is_odd(n - 1);\n"
+            "}\n"
+            "recursive fn is_odd(n: i64) -> bool\n"
+            "    requires 0 <= n && n <= 100\n"
+            "    ensures ok: result == (n % 2 == 1)\n"
+            "    decreases n\n"
+            "{\n"
+            "    if n == 0 { return false; }\n"
+            "    return is_even(n - 1);\n"
+            "}\n"
+            "fn main() { print(is_even(10), \" \", is_odd(10)); }\n",
+            encoding="utf-8",
+        )
+        r_mpos_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+        j_mpos_bi = json.loads(r_mpos_bi.stdout)
+        assert r_mpos_bi.returncode == 0 and j_mpos_bi["ok"] is True and j_mpos_bi["summary"]["smt_verified"] == 2, j_mpos_bi
+        r_mpos_run = subprocess.run([str(exe), "run", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+        assert r_mpos_run.returncode == 0 and r_mpos_run.stdout.strip() == "true false", r_mpos_run
+        if has_z3:
+            r_mpos_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+            j_mpos_z3 = json.loads(r_mpos_z3.stdout)
+            assert r_mpos_z3.returncode == 0 and j_mpos_z3["ok"] is True and j_mpos_z3["summary"]["smt_verified"] == 2, j_mpos_z3
+
+        # V11.1 Negative 1 (S-016): Circular mutual recursion WITHOUT `decreases` MUST FAIL CLOSED!
+        v11_mut_nodec = tdp / "v11_mut_nodec.k"
+        v11_mut_nodec.write_text(
+            "recursive fn mut_a(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures bogus: result == 42\n"
+            "{ return mut_b(x); }\n"
+            "recursive fn mut_b(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures bogus: result == 42\n"
+            "{ return mut_a(x); }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_mnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_nodec)], capture_output=True, text=True, env=env_v11)
+        j_mnd_bi = json.loads(r_mnd_bi.stdout)
+        assert r_mnd_bi.returncode == 1 and j_mnd_bi["ok"] is False and j_mnd_bi["summary"]["smt_verified"] == 0, j_mnd_bi
+        if has_z3:
+            r_mnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_nodec)], capture_output=True, text=True, env=env_v11)
+            j_mnd_z3 = json.loads(r_mnd_z3.stdout)
+            assert r_mnd_z3.returncode == 1 and j_mnd_z3["ok"] is False and j_mnd_z3["summary"]["smt_verified"] == 0, j_mnd_z3
+
+        # V11.1 Negative 2: Mutual recursion with non-decreasing `decreases n` -> Counterexample!
+        v11_mut_baddec = tdp / "v11_mut_baddec.k"
+        v11_mut_baddec.write_text(
+            "recursive fn bad_a(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10\n"
+            "    ensures ok: result >= 0\n"
+            "    decreases n\n"
+            "{ if n == 0 { return 0; } return bad_b(n); }\n"
+            "recursive fn bad_b(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 10\n"
+            "    ensures ok: result >= 0\n"
+            "    decreases n\n"
+            "{ if n == 0 { return 0; } return bad_a(n - 1); }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_mbd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_baddec)], capture_output=True, text=True, env=env_v11)
+        j_mbd_bi = json.loads(r_mbd_bi.stdout)
+        assert r_mbd_bi.returncode == 1 and j_mbd_bi["ok"] is False and j_mbd_bi["summary"]["counterexamples"] >= 1, j_mbd_bi
+        if has_z3:
+            r_mbd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_baddec)], capture_output=True, text=True, env=env_v11)
+            j_mbd_z3 = json.loads(r_mbd_z3.stdout)
+            assert r_mbd_z3.returncode == 1 and j_mbd_z3["ok"] is False and j_mbd_z3["summary"]["counterexamples"] >= 1, j_mbd_z3
+
+        # V11.2 Mutable Reference Params + `old(x)` + Post-State Struct Invariant Check
+        v11_ref_pos = tdp / "v11_ref_pos.k"
+        v11_ref_pos.write_text(
+            "struct Pair { lo: i64, hi: i64 }\n"
+            "struct Window {\n"
+            "    lo: i64 = 0,\n"
+            "    hi: i64 = 0,\n"
+            "    invariant ordered: 0 <= lo && lo <= hi && hi <= 10000,\n"
+            "}\n"
+            "fn bump_all(x: i64&, p: Pair&, w: Window&)\n"
+            "    requires distinct(x, p) && distinct(x, w) && x < 1000 && p.hi < 9000 && w.hi < 9000\n"
+            "    ensures inc_x: x == old(x) + 1\n"
+            "    ensures inc_p: p.hi == old(p.hi) + 1\n"
+            "    ensures inc_w: w.hi == old(w.hi) + 1\n"
+            "{\n"
+            "    x += 1;\n"
+            "    p.hi += 1;\n"
+            "    let lo0 = w.lo;\n"
+            "    let hi0 = w.hi;\n"
+            "    assert(0 <= lo0 && lo0 <= hi0 && hi0 < 9000);\n"
+            "    w = Window { lo: lo0, hi: hi0 + 1 };\n"
+            "}\n"
+            "fn main() {\n"
+            "    var x: i64 = 10;\n"
+            "    var p = Pair { lo: 1, hi: 3 };\n"
+            "    var w = Window { lo: 2, hi: 5 };\n"
+            "    bump_all(x, p, w);\n"
+            "    print(x, \" \", p.hi, \" \", w.hi);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_ref_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+        j_ref_bi = json.loads(r_ref_bi.stdout)
+        assert r_ref_bi.returncode == 0 and j_ref_bi["ok"] is True and j_ref_bi["summary"]["smt_verified"] == 3, j_ref_bi
+        r_ref_run = subprocess.run([str(exe), "run", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+        assert r_ref_run.returncode == 0 and r_ref_run.stdout.strip() == "11 4 6", r_ref_run
+        if has_z3:
+            r_ref_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+            j_ref_z3 = json.loads(r_ref_z3.stdout)
+            assert r_ref_z3.returncode == 0 and j_ref_z3["ok"] is True and j_ref_z3["summary"]["smt_verified"] == 3, j_ref_z3
+
+        # V11.2 Negative: Counterexample, Weak-Spec tautology on `i64&`, AND post-state struct invariant violation on `Window&`!
+        v11_ref_neg = tdp / "v11_ref_neg.k"
+        v11_ref_neg.write_text(
+            "struct Window {\n"
+            "    lo: i64,\n"
+            "    hi: i64,\n"
+            "    invariant ordered: lo <= hi,\n"
+            "}\n"
+            "fn bad_bump(x: i64&)\n"
+            "    requires x < 1000\n"
+            "    ensures inc: x == old(x) + 1\n"
+            "{ x += 2; }\n"
+            "fn weak_bump(x: i64&)\n"
+            "    requires x < 1000\n"
+            "    ensures taut: x == x\n"
+            "{ x += 1; }\n"
+            "fn break_inv(w: Window&)\n"
+            "    requires w.lo > -1000 && w.hi < 1000\n"
+            "    ensures changed: w.hi == w.lo - 1\n"
+            "{ w.hi = w.lo - 1; }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_rneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_neg)], capture_output=True, text=True, env=env_v11)
+        j_rneg_bi = json.loads(r_rneg_bi.stdout)
+        assert r_rneg_bi.returncode == 1 and j_rneg_bi["summary"]["counterexamples"] == 2 and j_rneg_bi["summary"]["weak_spec"] == 1, j_rneg_bi
+        if has_z3:
+            r_rneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_neg)], capture_output=True, text=True, env=env_v11)
+            j_rneg_z3 = json.loads(r_rneg_z3.stdout)
+            assert r_rneg_z3.returncode == 1 and j_rneg_z3["summary"]["counterexamples"] == 2 and j_rneg_z3["summary"]["weak_spec"] == 1, j_rneg_z3
+
+        # V11.3 Payload `enum` (ADT) + V11.4 Modular Struct & ADT Interprocedural Calls
+        v11_adt_pos = tdp / "v11_adt_pos.k"
+        v11_adt_pos.write_text(
+            "enum Opt { None, Some { val: i64 } }\n"
+            "struct Window {\n"
+            "    lo: i64 = 0,\n"
+            "    hi: i64 = 0,\n"
+            "    invariant ordered: 0 <= lo && lo <= hi && hi <= 10000,\n"
+            "}\n"
+            "fn mk_nonneg(x: i64) -> Opt\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures ok: match result { None => x < 0, Some s => s.val == x && s.val >= 0 }\n"
+            "{\n"
+            "    if x < 0 { return Opt.None; }\n"
+            "    return Opt.Some { val: x };\n"
+            "}\n"
+            "fn unwrap_or_zero(o: Opt) -> i64\n"
+            "    requires match o { None => true, Some s => s.val >= 0 && s.val <= 1000 }\n"
+            "    ensures nonneg: result >= 0\n"
+            "{\n"
+            "    return match o { None => 0, Some s => s.val };\n"
+            "}\n"
+            "fn clamp_via_opt(x: i64) -> i64\n"
+            "    requires -100 <= x && x <= 100\n"
+            "    ensures nonneg: result >= 0\n"
+            "{\n"
+            "    let o = mk_nonneg(x);\n"
+            "    return unwrap_or_zero(o);\n"
+            "}\n"
+            "fn shift_w(w: Window, d: i64) -> Window\n"
+            "    requires 0 <= d && d <= 100 && w.hi <= 9000\n"
+            "    ensures same_span: result.hi - result.lo == w.hi - w.lo\n"
+            "    ensures moved_hi: result.hi == w.hi + d\n"
+            "{\n"
+            "    return Window { lo: w.lo + d, hi: w.hi + d };\n"
+            "}\n"
+            "fn double_shift(w: Window) -> Window\n"
+            "    requires w.hi <= 8000\n"
+            "    ensures same_span: result.hi - result.lo == w.hi - w.lo\n"
+            "{\n"
+            "    let w1 = shift_w(w, 5);\n"
+            "    return shift_w(w1, 5);\n"
+            "}\n"
+            "fn main() {\n"
+            "    let w = double_shift(Window { lo: 1, hi: 4 });\n"
+            "    print(clamp_via_opt(-3), \" \", clamp_via_opt(7), \" \", w.hi - w.lo);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_adt_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+        j_adt_bi = json.loads(r_adt_bi.stdout)
+        assert r_adt_bi.returncode == 0 and j_adt_bi["ok"] is True and j_adt_bi["summary"]["smt_verified"] == 6, j_adt_bi
+        r_adt_run = subprocess.run([str(exe), "run", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+        assert r_adt_run.returncode == 0 and r_adt_run.stdout.strip() == "0 7 3", r_adt_run
+        if has_z3:
+            r_adt_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+            j_adt_z3 = json.loads(r_adt_z3.stdout)
+            assert r_adt_z3.returncode == 0 and j_adt_z3["ok"] is True and j_adt_z3["summary"]["smt_verified"] == 6, j_adt_z3
+
+        # V11.3 Negative: buggy payload enum function -> Counterexample on BOTH!
+        v11_adt_neg = tdp / "v11_adt_neg.k"
+        v11_adt_neg.write_text(
+            "enum Opt { None, Some { val: i64 } }\n"
+            "fn bad_mk(x: i64) -> Opt\n"
+            "    requires -10 <= x && x <= 10\n"
+            "    ensures ok: match result { None => true, Some s => s.val >= 0 }\n"
+            "{ return Opt.Some { val: x }; }\n"
+            "fn main() { print(0); }\n",
+            encoding="utf-8",
+        )
+        r_aneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_neg)], capture_output=True, text=True, env=env_v11)
+        j_aneg_bi = json.loads(r_aneg_bi.stdout)
+        assert r_aneg_bi.returncode == 1 and j_aneg_bi["summary"]["counterexamples"] == 1, j_aneg_bi
+        if has_z3:
+            r_aneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_neg)], capture_output=True, text=True, env=env_v11)
+            j_aneg_z3 = json.loads(r_aneg_z3.stdout)
+            assert r_aneg_z3.returncode == 1 and j_aneg_z3["summary"]["counterexamples"] == 1, j_aneg_z3
+
+        # V11.5 Zero-Dependency Built-in Pure-K Bounded Model Checker (`--bmc --unwind 8`) on invariant-free loops!
+        v11_bmc_pos = tdp / "v11_bmc_pos.k"
+        v11_bmc_pos.write_text(
+            "fn sum_no_inv(n: i64) -> i64\n"
+            "    requires 0 <= n && n <= 6\n"
+            "    ensures closed: 2 * result == n * (n + 1)\n"
+            "{\n"
+            "    var s: i64 = 0;\n"
+            "    for i in 1..(n + 1) {\n"
+            "        s += i;\n"
+            "    }\n"
+            "    return s;\n"
+            "}\n"
+            "fn main() { print(sum_no_inv(5)); }\n",
+            encoding="utf-8",
+        )
+        # Unbounded `k verify` MUST refuse loop without invariant (Unknown)
+        r_bmc_unb = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_bmc_pos)], capture_output=True, text=True, env=env_v11)
+        j_bmc_unb = json.loads(r_bmc_unb.stdout)
+        assert r_bmc_unb.returncode == 1 and j_bmc_unb["ok"] is False and j_bmc_unb["summary"]["unknown"] == 1, j_bmc_unb
+        # Built-in pure-K `--bmc --unwind 8` MUST pass with strictly separated `Bounded-Checked` tier!
+        r_bmc_ok = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_pos)], capture_output=True, text=True, env=env_v11)
+        j_bmc_ok = json.loads(r_bmc_ok.stdout)
+        assert (
+            r_bmc_ok.returncode == 0
+            and j_bmc_ok["ok"] is True
+            and j_bmc_ok["summary"]["bounded_checked"] == 1
+            and j_bmc_ok["summary"]["smt_verified"] == 0
+            and j_bmc_ok["summary"]["bmc_tier"] == "Bounded-Checked"
+            and j_bmc_ok["summary"]["bmc_engine"] == "builtin-bmc"
+        ), j_bmc_ok
+        # Negative BMC: buggy invariant-free loop MUST report Counterexample!
+        v11_bmc_neg = tdp / "v11_bmc_neg.k"
+        v11_bmc_neg.write_text(
+            "fn bad_sum_no_inv(n: i64) -> i64\n"
+            "    requires 1 <= n && n <= 6\n"
+            "    ensures closed: 2 * result == n * (n + 1)\n"
+            "{\n"
+            "    var s: i64 = 0;\n"
+            "    for i in 1..(n + 1) {\n"
+            "        s += i + 1;\n"
+            "    }\n"
+            "    return s;\n"
+            "}\n"
+            "fn main() { print(bad_sum_no_inv(3)); }\n",
+            encoding="utf-8",
+        )
+        r_bmc_neg = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_neg)], capture_output=True, text=True, env=env_v11)
+        j_bmc_neg = json.loads(r_bmc_neg.stdout)
+        assert r_bmc_neg.returncode == 1 and j_bmc_neg["ok"] is False and j_bmc_neg["summary"]["counterexamples"] == 1, j_bmc_neg
+
+        # V11.6 LSP Code Lens (`total`, `nowrap`, `contracts`)
+        v11_lsp_src = (
+            "total nowrap fn safe_inc(x: i64) -> i64\n"
+            "    requires x < 1000\n"
+            "    ensures ok: result == x + 1\n"
+            "{ return x + 1; }\n"
+            "fn main() { print(safe_inc(1)); }\n"
+        )
+        v11_uri = (tdp / "v11_lsp.k").as_uri()
+        v11_payload = b"".join([
+            lsp_frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+            lsp_frame({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": v11_uri, "languageId": "k", "version": 1, "text": v11_lsp_src}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeLens", "params": {"textDocument": {"uri": v11_uri}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": None}),
+            lsp_frame({"jsonrpc": "2.0", "method": "exit", "params": None}),
+        ])
+        r_v11_lsp = run([str(exe), "lsp"], input_bytes=v11_payload)
+        assert r_v11_lsp.returncode == 0, r_v11_lsp.stderr.decode()
+        v11_msgs = parse_lsp_frames(r_v11_lsp.stdout)
+        v11_lens = [m for m in v11_msgs if m.get("id") == 2]
+        v11_titles = [item["command"]["title"] for item in v11_lens[0]["result"]]
+        assert any("claims: total · nowrap · 2 contracts" in t for t in v11_titles), f"Missing V11 total/nowrap codeLens: {v11_titles}"
+        print("  [E2E PASS] V11 100% self-closure (S-016 mutual recursion, TY_REF+old()+post-invariant, payload enum ADT, modular struct/ADT calls, zero-dep builtin --bmc, LSP total/nowrap codeLens) verified")
+
+        # 16. V12 Deep Soundness & Expressiveness Closure:
+        #     - V12.1 (S-017) Mutable TY_REF & mutable slice modular call havoc + void calls + UFCS struct methods
+        #     - V12.2 (S-018) All-specializations verification for generic `fn f<T>` & `nowrap fn f<T>`
+        #     - V12.3 Module-level `const` constants (`i64`, `bool`)
+        #     - V12.4 Fieldless `enum` fields inside `struct`s (including `struct invariant`)
+        #     - V12.5 Fixed-size array parameters (`const i64[4]`, `i64[4]&`)
+        env_v12 = os.environ.copy()
+        env_v12["PATH"] = "/opt/homebrew/bin:" + env_v12.get("PATH", "")
+        v12_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V12.1 Positive: void ref calls, mutable slice calls, UFCS struct method calls
+        v12_mut_pos = tdp / "v12_mut_pos.k"
+        v12_mut_pos.write_text(
+            "struct Counter { val: i64 = 0 }\n"
+            "fn inc_ref(x: i64&)\n"
+            "    requires x < 1000\n"
+            "    ensures inc_ok: x == old(x) + 1\n"
+            "{ x += 1; }\n"
+            "fn inc_twice(x: i64&)\n"
+            "    requires x < 500\n"
+            "    ensures twice_ok: x == old(x) + 2\n"
+            "{ inc_ref(x); inc_ref(x); }\n"
+            "fn zero_first(xs: i64[:])\n"
+            "    requires xs.len > 0\n"
+            "    ensures z0: xs[0] == 0\n"
+            "{ xs[0] = 0; }\n"
+            "fn zero_and_read(xs: i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    ensures zr: result == 0 && xs[0] == 0\n"
+            "{ zero_first(xs); return xs[0]; }\n"
+            "fn inc_counter(c: Counter&)\n"
+            "    requires c.val < 1000\n"
+            "    ensures ok: c.val == old(c.val) + 1\n"
+            "{ c.val += 1; }\n"
+            "fn bump_counter(c: Counter&)\n"
+            "    requires c.val < 500\n"
+            "    ensures ok: c.val == old(c.val) + 2\n"
+            "{ c.inc_counter(); c.inc_counter(); }\n"
+            "fn main() {\n"
+            "    var a: i64 = 10;\n"
+            "    inc_twice(a);\n"
+            "    var buf: i64[2] = [7, 8];\n"
+            "    let z = zero_and_read(buf[..]);\n"
+            "    var c = Counter { val: 5 };\n"
+            "    bump_counter(c);\n"
+            "    print(a, \" \", z, \" \", c.val);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_mut_run = run([str(exe), "run", str(v12_mut_pos)])
+        assert r_v12_mut_run.returncode == 0 and r_v12_mut_run.stdout.decode().strip() == "12 0 7", (r_v12_mut_run.stdout, r_v12_mut_run.stderr)
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_mut_pos)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6 and j_v["summary"]["counterexamples"] == 0, (slv, j_v)
+
+        # V12.1 Negative (S-017 soundness regression): caller MUST NOT assume x == old(x) or xs[0] == old(xs[0]) across mutating call!
+        v12_mut_neg = tdp / "v12_mut_neg.k"
+        v12_mut_neg.write_text(
+            "fn corrupt_ref(x: i64&) -> i64\n"
+            "    requires x < 1000\n"
+            "    ensures ok: result == 0\n"
+            "{ x += 1; return 0; }\n"
+            "fn bogus_preserve_ref(x: i64&) -> i64\n"
+            "    requires x < 500\n"
+            "    ensures bogus: x == old(x)\n"
+            "{ return corrupt_ref(x); }\n"
+            "fn corrupt_slice(xs: i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    ensures ok: result == 0\n"
+            "{ xs[0] = 99; return 0; }\n"
+            "fn bogus_preserve_slice(xs: i64[:]) -> i64\n"
+            "    requires xs.len > 0\n"
+            "    ensures bogus: xs[0] == old(xs[0])\n"
+            "{ return corrupt_slice(xs); }\n"
+            "fn main() {\n"
+            "    var a: i64 = 1;\n"
+            "    var b: i64[2] = [1, 2];\n"
+            "    print(bogus_preserve_ref(a) + bogus_preserve_slice(b[..]));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "bogus_", "--json", str(v12_mut_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        # V12.2 (S-018) Generic All-Specializations Verification (positive + negative + nowrap negative)
+        v12_gen_pos = tdp / "v12_gen_pos.k"
+        v12_gen_pos.write_text(
+            "fn clamp_hi<T>(x: T, hi: T) -> T\n"
+            "    requires x >= 0 && hi >= 0\n"
+            "    ensures ok: result <= hi\n"
+            "{\n"
+            "    if x > hi { return hi; }\n"
+            "    return x;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let a = clamp_hi(1000, 500);\n"
+            "    let b = clamp_hi(200 as u8, 100 as u8);\n"
+            "    print(a, \" \", b);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_gen_run = run([str(exe), "run", str(v12_gen_pos)])
+        assert r_v12_gen_run.returncode == 0 and r_v12_gen_run.stdout.decode().strip() == "500 100", (r_v12_gen_run.stdout, r_v12_gen_run.stderr)
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_pos)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        v12_gen_neg = tdp / "v12_gen_neg.k"
+        v12_gen_neg.write_text(
+            "fn add_ten<T>(x: T) -> T\n"
+            "    requires 0 <= x && x <= 250\n"
+            "    ensures ok: result == x + 10\n"
+            "{ return x + 10; }\n"
+            "fn main() {\n"
+            "    let a = add_ten(10);\n"
+            "    let b = add_ten(200 as u8);\n"
+            "    print(a, \" \", b);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        v12_gen_nw_neg = tdp / "v12_gen_nw_neg.k"
+        v12_gen_nw_neg.write_text(
+            "nowrap fn nw_add_ten<T>(x: T) -> T\n"
+            "    requires 0 <= x && x <= 250\n"
+            "{ return x + 10; }\n"
+            "fn main() {\n"
+            "    let a = nw_add_ten(10);\n"
+            "    let b = nw_add_ten(200 as u8);\n"
+            "    print(a, \" \", b);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_nw_neg = run([str(exe), "check", str(v12_gen_nw_neg)])
+        assert r_v12_nw_neg.returncode != 0, f"S-018 regression: nowrap generic u8 overflow passed check: {r_v12_nw_neg.stdout} {r_v12_nw_neg.stderr}"
+
+        # V12.3 Module-level `const` constants (`i64`, `bool`)
+        v12_const = tdp / "v12_const.k"
+        v12_const.write_text(
+            "const MAX_LIMIT: i64 = 500;\n"
+            "const SCALE_ON: bool = true;\n"
+            "fn scaled_cap(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= MAX_LIMIT\n"
+            "    ensures ok: 0 <= result && result <= 2 * MAX_LIMIT\n"
+            "{\n"
+            "    if SCALE_ON { return x + x; }\n"
+            "    return x;\n"
+            "}\n"
+            "fn main() { print(scaled_cap(100)); }\n",
+            encoding="utf-8",
+        )
+        r_v12_c_run = run([str(exe), "run", str(v12_const)])
+        assert r_v12_c_run.returncode == 0 and r_v12_c_run.stdout.decode().strip() == "200", (r_v12_c_run.stdout, r_v12_c_run.stderr)
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_const)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        # V12.4 Fieldless `enum` fields inside `struct`s (positive + negative)
+        v12_st_enum = tdp / "v12_st_enum.k"
+        v12_st_enum.write_text(
+            "enum Phase { Init, Active, Done }\n"
+            "struct Session {\n"
+            "    phase: Phase = Phase.Init,\n"
+            "    retries: i64 = 0,\n"
+            "    invariant ok: 0 <= retries && retries <= 10,\n"
+            "}\n"
+            "fn advance_session(s: Session) -> Session\n"
+            "    requires s.retries < 10\n"
+            "    ensures moved: result.retries == s.retries + 1 && result.phase != Phase.Init\n"
+            "{\n"
+            "    return Session { phase: Phase.Active, retries: s.retries + 1 };\n"
+            "}\n"
+            "fn main() {\n"
+            "    let s = advance_session(Session { phase: Phase.Init, retries: 0 });\n"
+            "    print(s.retries);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_se_run = run([str(exe), "run", str(v12_st_enum)])
+        assert r_v12_se_run.returncode == 0 and r_v12_se_run.stdout.decode().strip() == "1", (r_v12_se_run.stdout, r_v12_se_run.stderr)
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        v12_st_enum_neg = tdp / "v12_st_enum_neg.k"
+        v12_st_enum_neg.write_text(
+            "enum Phase { Init, Active, Done }\n"
+            "struct Session { phase: Phase = Phase.Init, retries: i64 = 0 }\n"
+            "fn bad_advance(s: Session) -> Session\n"
+            "    requires s.retries < 10\n"
+            "    ensures wrong: result.phase == Phase.Done\n"
+            "{ return Session { phase: Phase.Active, retries: s.retries }; }\n"
+            "fn main() { let s = bad_advance(Session {}); print(s.retries); }\n",
+            encoding="utf-8",
+        )
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V12.5 Fixed-size array parameters (`const i64[4]`, `i64[4]&`) (positive + negative)
+        v12_fixed = tdp / "v12_fixed.k"
+        v12_fixed.write_text(
+            "fn sum4(a: const i64[4]) -> i64\n"
+            "    requires forall(i in 0..a.len) (0 <= a[i] && a[i] <= 100)\n"
+            "    ensures ok: 0 <= result && result <= 400\n"
+            "{ return a[0] + a[1] + a[2] + a[3]; }\n"
+            "fn bump0(a: i64[4]&)\n"
+            "    requires a[0] < 1000\n"
+            "    ensures ok: a[0] == old(a[0]) + 1\n"
+            "{ a[0] = a[0] + 1; }\n"
+            "fn main() {\n"
+            "    var xs: i64[4] = [1, 2, 3, 4];\n"
+            "    let s = sum4(xs);\n"
+            "    bump0(xs);\n"
+            "    print(s, \" \", xs[0]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v12_fx_run = run([str(exe), "run", str(v12_fixed)])
+        assert r_v12_fx_run.returncode == 0 and r_v12_fx_run.stdout.decode().strip() == "10 2", (r_v12_fx_run.stdout, r_v12_fx_run.stderr)
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        v12_fixed_neg = tdp / "v12_fixed_neg.k"
+        v12_fixed_neg.write_text(
+            "fn oob4(a: const i64[4], idx: i64) -> i64\n"
+            "    requires 0 <= idx && idx <= 4\n"
+            "    ensures ok: result == a[idx]\n"
+            "{ return a[idx]; }\n"
+            "fn main() { let xs: i64[4] = [1, 2, 3, 4]; print(oob4(xs, 0)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v12_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed_neg)], capture_output=True, text=True, env=env_v12)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        print("  [E2E PASS] V12 deep soundness & expressiveness closure (S-017 mutable call havoc + void/UFCS calls, S-018 all-specs generics + nowrap generics, module consts, enum fields in structs, fixed-size arrays) verified")
+
+        # 17. V13 Deep Soundness & Expressiveness Closure:
+        #     - V13.1 (S-019) Fail-closed mutable param aliasing gate + real call-site `distinct(a, b)`
+        #     - V13.2 (S-020) Contractless `pure fn` runtime safety (`spec_ok`) in `k verify`
+        #     - V13.3 (S-021) Optional `TY_REF` (`T&?`) fail-closed + compound `/=` & `%=`
+        #     - V13.4 Local fixed-size arrays (`[x, y]`, `[v; N]`) + `distinct` local-vs-param calls
+        env_v13 = os.environ.copy()
+        env_v13["PATH"] = "/opt/homebrew/bin:" + env_v13.get("PATH", "")
+        v13_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V13.1 Negative (S-019): Mutating slice/ref without `requires distinct(a, b)` MUST fail closed!
+        v13_alias_neg = tdp / "v13_alias_neg.k"
+        v13_alias_neg.write_text(
+            "fn rw_alias(a: const i64[:], b: i64[:]) -> i64\n"
+            "    requires a.len > 0 && b.len > 0 && a[0] == 10\n"
+            "    ensures ok: result == 10\n"
+            "{ b[0] = 99; return a[0]; }\n"
+            "fn ref_alias(a: i64&, b: i64&)\n"
+            "    requires a < 100 && b < 100\n"
+            "    ensures ok: a == old(a) + 1\n"
+            "{ a += 1; b += 1; }\n"
+            "fn main() {\n"
+            "    var xs: i64[2] = [10, 0];\n"
+            "    var v: i64 = 1;\n"
+            "    print(rw_alias(xs[..], xs[..]));\n"
+            "    ref_alias(v, v);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_alias_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["unknown"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+            assert "requires distinct" in r_v.stdout, (slv, r_v.stdout)
+
+        # V13.1 Positive + V13.4 Local fixed-size arrays + local-vs-param `distinct`
+        v13_distinct_pos = tdp / "v13_distinct_pos.k"
+        v13_distinct_pos.write_text(
+            "fn rw_distinct(a: const i64[:], b: i64[:]) -> i64\n"
+            "    requires distinct(a, b) && a.len > 0 && b.len > 0 && a[0] == 10\n"
+            "    ensures ok: result == 10\n"
+            "{ b[0] = 99; return a[0]; }\n"
+            "fn ref_distinct(a: i64&, b: i64&)\n"
+            "    requires distinct(a, b) && a < 100 && b < 100\n"
+            "    ensures ok: a == old(a) + 1 && b == old(b) + 1\n"
+            "{ a += 1; b += 1; }\n"
+            "fn forward_distinct(p: i64&, q: i64&)\n"
+            "    requires distinct(p, q) && p < 50 && q < 50\n"
+            "    ensures ok: p == old(p) + 1 && q == old(q) + 1\n"
+            "{ ref_distinct(p, q); }\n"
+            "fn local_arr_sum(x: i64, y: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100 && 0 <= y && y <= 100\n"
+            "    ensures ok: result == x + y\n"
+            "{\n"
+            "    var a: i64[2] = [x, y];\n"
+            "    a[0] += a[1];\n"
+            "    return a[0];\n"
+            "}\n"
+            "fn local_rep_arr(v: i64) -> i64\n"
+            "    requires 0 <= v && v <= 50\n"
+            "    ensures ok: result == 3 * v\n"
+            "{\n"
+            "    var b: i64[3] = [v; 3];\n"
+            "    return b[0] + b[1] + b[2];\n"
+            "}\n"
+            "fn local_distinct_call(xs: const i64[:]) -> i64\n"
+            "    requires xs.len > 0 && xs[0] == 10\n"
+            "    ensures ok: result == 10\n"
+            "{\n"
+            "    var tmp: i64[2] = [0, 0];\n"
+            "    return rw_distinct(xs, tmp[..]);\n"
+            "}\n"
+            "fn main() {\n"
+            "    var p: i64 = 1;\n"
+            "    var q: i64 = 2;\n"
+            "    forward_distinct(p, q);\n"
+            "    var xs: i64[2] = [10, 20];\n"
+            "    print(p, \" \", q, \" \", local_arr_sum(3, 4), \" \", local_rep_arr(5), \" \", local_distinct_call(xs[..]));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v13_run = run([str(exe), "run", str(v13_distinct_pos)])
+        assert r_v13_run.returncode == 0 and r_v13_run.stdout.decode().strip() == "2 3 7 15 10", (r_v13_run.stdout, r_v13_run.stderr)
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_distinct_pos)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6, (slv, j_v)
+
+        # V13.1 Negative (call-site `distinct` violation): `ref_distinct(x, x)` & `bump(p.hi, p)` MUST fail!
+        v13_self_alias = tdp / "v13_self_alias.k"
+        v13_self_alias.write_text(
+            "fn ref_distinct(a: i64&, b: i64&)\n"
+            "    requires distinct(a, b) && a < 100 && b < 100\n"
+            "    ensures ok: a == old(a) + 1 && b == old(b) + 1\n"
+            "{ a += 1; b += 1; }\n"
+            "fn bad_self_alias(x: i64&)\n"
+            "    requires x < 50\n"
+            "    ensures ok: x == old(x) + 1\n"
+            "{ ref_distinct(x, x); }\n"
+            "fn main() { var x: i64 = 1; bad_self_alias(x); }\n",
+            encoding="utf-8",
+        )
+        r_v13_sa_chk = run([str(exe), "check", str(v13_self_alias)])
+        assert r_v13_sa_chk.returncode != 0, f"S-019 BCE failed to reject ref_distinct(x, x): {r_v13_sa_chk.stdout} {r_v13_sa_chk.stderr}"
+        v13_field_alias = tdp / "v13_field_alias.k"
+        v13_field_alias.write_text(
+            "struct Pair { lo: i64 = 0, hi: i64 = 0 }\n"
+            "fn bump_pair(x: i64&, p: Pair&)\n"
+            "    requires distinct(x, p) && x < 100 && p.hi < 100\n"
+            "    ensures ok: x == old(x) + 1 && p.hi == old(p.hi) + 1\n"
+            "{ x += 1; p.hi += 1; }\n"
+            "fn main() { var p = Pair { lo: 1, hi: 2 }; bump_pair(p.hi, p); }\n",
+            encoding="utf-8",
+        )
+        r_v13_fa_chk = run([str(exe), "check", str(v13_field_alias)])
+        assert r_v13_fa_chk.returncode != 0, f"S-019 BCE failed to reject bump_pair(p.hi, p): {r_v13_fa_chk.stdout} {r_v13_fa_chk.stderr}"
+
+        # V13.2 (S-020): Contractless `pure fn` runtime safety (`spec_ok`) — catch div-by-zero & overflow!
+        v13_pure_neg = tdp / "v13_pure_neg.k"
+        v13_pure_neg.write_text(
+            "pure fn raw_div(x: i64) -> i64 { return 10 / x; }\n"
+            "pure fn raw_inc(x: i64) -> i64 { return x + 1; }\n"
+            "fn call_bad_div(x: i64) -> i64\n"
+            "    requires x >= 0\n"
+            "    ensures ok: result >= 0\n"
+            "{ return raw_div(x); }\n"
+            "fn call_bad_inc(x: i64) -> i64\n"
+            "    requires x >= 0\n"
+            "    ensures ok: result == x + 1\n"
+            "{ return raw_inc(x); }\n"
+            "fn main() { print(call_bad_div(2) + call_bad_inc(3)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "call_bad_", "--json", str(v13_pure_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        v13_pure_pos = tdp / "v13_pure_pos.k"
+        v13_pure_pos.write_text(
+            "pure fn raw_div(x: i64) -> i64 { return 10 / x; }\n"
+            "fn call_safe_div(x: i64) -> i64\n"
+            "    requires 1 <= x && x <= 10\n"
+            "    ensures ok: 1 <= result && result <= 10\n"
+            "{ return raw_div(x); }\n"
+            "fn main() { print(call_safe_div(2)); }\n",
+            encoding="utf-8",
+        )
+        r_v13_p_run = run([str(exe), "run", str(v13_pure_pos)])
+        assert r_v13_p_run.returncode == 0 and r_v13_p_run.stdout.decode().strip() == "5", (r_v13_p_run.stdout, r_v13_p_run.stderr)
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_pure_pos)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        # V13.3 (S-021): Compound `/=` & `%=` (positive + negative) + nullable `T&?` fail-closed
+        v13_divmod = tdp / "v13_divmod.k"
+        v13_divmod.write_text(
+            "fn half_ref(x: i64&)\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures ok: x == old(x) / 2\n"
+            "{ x /= 2; }\n"
+            "fn mod_slice(xs: i64[:])\n"
+            "    requires xs.len > 0 && xs[0] >= 0\n"
+            "    ensures ok: 0 <= xs[0] && xs[0] < 4\n"
+            "{ xs[0] %= 4; }\n"
+            "fn main() {\n"
+            "    var a: i64 = 9;\n"
+            "    half_ref(a);\n"
+            "    var bs: i64[2] = [11, 2];\n"
+            "    mod_slice(bs[..]);\n"
+            "    print(a, \" \", bs[0]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v13_dm_run = run([str(exe), "run", str(v13_divmod)])
+        assert r_v13_dm_run.returncode == 0 and r_v13_dm_run.stdout.decode().strip() == "4 3", (r_v13_dm_run.stdout, r_v13_dm_run.stderr)
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        v13_divmod_neg = tdp / "v13_divmod_neg.k"
+        v13_divmod_neg.write_text(
+            "fn bad_diveq(x: i64&, d: i64)\n"
+            "    requires 0 <= x && x <= 100 && 0 <= d && d <= 10\n"
+            "    ensures ok: x >= 0\n"
+            "{ x /= d; }\n"
+            "fn main() { var a: i64 = 10; bad_diveq(a, 2); }\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        v13_optref_neg = tdp / "v13_optref_neg.k"
+        v13_optref_neg.write_text(
+            "fn opt_ref_unsup(x: u8[>..]&?) -> i64\n"
+            "    ensures ok: result >= 0\n"
+            "{ if x != null { return 1; } return 0; }\n"
+            "fn main() { var a: u8[>..] = []; print(opt_ref_unsup(a)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v13_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_optref_neg)], capture_output=True, text=True, env=env_v13)
+            j_v = json.loads(r_v.stdout)
+            assert j_v["summary"]["smt_verified"] == 0, (slv, j_v)
+
+        print("  [E2E PASS] V13 deep soundness & expressiveness closure (S-019 mutable aliasing distinct gate + call-site distinct, S-020 pure fn spec_ok safety, S-021 optional ref fail-closed + /= %=, local fixed-size arrays) verified")
+
+    # ------------------------------------------------------------------
+    # 18. V14 Formal Verification: Nullable `T&?` (S-022), Multi-Return
+    #     Contracts `result_0`..`result_7` (S-023), & Wrapping `as!` Cast
+    # ------------------------------------------------------------------
+    print("[18/18] V14 formal verification: T&? null safety, multi-return contracts, and wrapping as!...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v14_") as td:
+        tdp = Path(td)
+        env_v14 = os.environ.copy()
+        v14_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V14.1 (S-022): Nullable `T&?` flow-sensitive null-safety (`!= null`, truthy `if p`, `??`)
+        v14_opt = tdp / "v14_opt.k"
+        v14_opt.write_text(
+            "struct Pair { a: i64, b: i64 }\n"
+            "fn read_opt(p: const i64&?, d: i64) -> i64\n"
+            "    requires d >= 0 && (p == null || (p >= 0 && p <= 1000))\n"
+            "    ensures nonneg: result >= 0\n"
+            "    ensures exact: (p != null && result == p) || (p == null && result == d)\n"
+            "{ return p ?? d; }\n"
+            "fn inc_opt(p: const i64&?) -> i64\n"
+            "    requires p == null || (p >= 0 && p <= 100)\n"
+            "    ensures ok: result >= -1\n"
+            "{\n"
+            "    if p != null { return p + 1; }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn pair_sum_opt(p: const Pair&?) -> i64\n"
+            "    requires p == null || (p.a >= 0 && p.a <= 100 && p.b >= 0 && p.b <= 100)\n"
+            "    ensures ok: result >= 0\n"
+            "{\n"
+            "    if p { return p.a + p.b; }\n"
+            "    return 0;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let x: i64 = 41;\n"
+            "    let pr = Pair { a: 3, b: 4 };\n"
+            "    print(read_opt(x, 7), \" \", read_opt(null, 7), \" \", inc_opt(x), \" \", pair_sum_opt(pr));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v14_opt_run = run([str(exe), "run", str(v14_opt)])
+        assert r_v14_opt_run.returncode == 0 and r_v14_opt_run.stdout.decode().strip() == "41 7 42 7", (r_v14_opt_run.stdout, r_v14_opt_run.stderr)
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
+
+        # V14.1 negative: buggy contract on `T&?` caught with counterexample
+        v14_opt_neg = tdp / "v14_opt_neg.k"
+        v14_opt_neg.write_text(
+            "fn bad_opt(p: const i64&?) -> i64\n"
+            "    ensures wrong: result > 0\n"
+            "{ return p ?? 0; }\n"
+            "fn main() { print(bad_opt(null)); }\n",
+            encoding="utf-8",
+        )
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt_neg)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V14.2 (S-023): Multi-return contracts (`result_0`, `result_1`) + modular caller destructuring
+        v14_mret = tdp / "v14_mret.k"
+        v14_mret.write_text(
+            "fn checked_div(a: i64, b: i64) -> i64, bool\n"
+            "    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000\n"
+            "    ensures ok_div: (!result_1 && b == 0 && result_0 == 0) || (result_1 && b > 0 && result_0 == a / b && result_0 >= 0)\n"
+            "{\n"
+            "    if b == 0 { return 0, false; }\n"
+            "    return a / b, true;\n"
+            "}\n"
+            "fn div_or_zero(a: i64, b: i64) -> i64\n"
+            "    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000\n"
+            "    ensures nonneg: result >= 0\n"
+            "{\n"
+            "    let q, ok = checked_div(a, b);\n"
+            "    if ok { return q; }\n"
+            "    return 0;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let q1, ok1 = checked_div(42, 6);\n"
+            "    let q2, ok2 = checked_div(42, 0);\n"
+            "    print(q1, \" \", ok1, \" \", q2, \" \", ok2, \" \", div_or_zero(15, 3));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v14_mr_run = run([str(exe), "run", str(v14_mret)])
+        assert r_v14_mr_run.returncode == 0 and r_v14_mr_run.stdout.decode().strip() == "7 true 0 false 5", (r_v14_mr_run.stdout, r_v14_mr_run.stderr)
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        # V14.2 negative: wrong multi-return contract caught
+        v14_mret_neg = tdp / "v14_mret_neg.k"
+        v14_mret_neg.write_text(
+            "fn bad_mret(a: i64, b: i64) -> i64, bool\n"
+            "    requires 0 <= a && a <= 100 && 0 <= b && b <= 100\n"
+            "    ensures always_ok: result_1\n"
+            "{\n"
+            "    if b == 0 { return 0, false; }\n"
+            "    return a / b, true;\n"
+            "}\n"
+            "fn main() { let q, ok = bad_mret(10, 2); print(q, ok); }\n",
+            encoding="utf-8",
+        )
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret_neg)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V14.3: Wrapping / bit-reinterpret cast `as!` (`binary::range_ok` exact bit-twiddling proof + u8 wrap)
+        v14_wrap = tdp / "v14_wrap.k"
+        v14_wrap.write_text(
+            "fn range_ok(off: i64, need: i64, total: i64) -> bool\n"
+            "    requires total >= 0\n"
+            "    ensures exact: result == (off >= 0 && need >= 0 && off <= total && need <= total - off)\n"
+            "{\n"
+            "    let uoff = off as! u64;\n"
+            "    let utot = total as! u64;\n"
+            "    if uoff > utot { return false; }\n"
+            "    return (need as! u64) <= utot - uoff;\n"
+            "}\n"
+            "fn low_byte(x: u64) -> u8\n"
+            "    requires x <= 1000\n"
+            "    ensures exact: result == x % 256\n"
+            "{ return x as! u8; }\n"
+            "fn main() {\n"
+            "    print(range_ok(2, 3, 5), \" \", range_ok(-1, 0, 5), \" \", range_ok(4, 2, 5), \" \", low_byte(257) as i64);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v14_w_run = run([str(exe), "run", str(v14_wrap)])
+        assert r_v14_w_run.returncode == 0 and r_v14_w_run.stdout.decode().strip() == "true false false 1", (r_v14_w_run.stdout, r_v14_w_run.stderr)
+        for slv in v14_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_wrap)], capture_output=True, text=True, env=env_v14)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+
+        print("  [E2E PASS] V14 formal verification (S-022 T&? null safety, S-023 multi-return contracts + destructuring, as! wrapping casts) verified")
+
+    # ------------------------------------------------------------------
+    # 19. V15 Formal Verification: Nested Scalar Structs, Sub-Slices
+    #     `xs[lo..hi]` + Disjoint `distinct`, & Zero-TCB Houdini (S-024)
+    # ------------------------------------------------------------------
+    print("[19/19] V15 formal verification: nested structs, sub-slices xs[lo..hi], and Zero-TCB Houdini...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v15_") as td:
+        tdp = Path(td)
+        env_v15 = os.environ.copy()
+        v15_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+
+        # V15.1: Nested scalar structs + nested struct invariants + chained field mutation
+        v15_nested = tdp / "v15_nested.k"
+        v15_nested.write_text(
+            "struct Point {\n"
+            "    x: i64,\n"
+            "    y: i64,\n"
+            "    invariant nonneg: 0 <= x && x <= 1000 && 0 <= y && y <= 1000,\n"
+            "}\n"
+            "struct Rect {\n"
+            "    origin: Point,\n"
+            "    w: i64,\n"
+            "    h: i64,\n"
+            "    invariant dim: 1 <= w && w <= 1000 && 1 <= h && h <= 1000,\n"
+            "}\n"
+            "struct Vec2 { x: i64, y: i64 }\n"
+            "struct Body { pos: Vec2, mass: i64 }\n"
+            "fn rect_right(r: Rect) -> i64\n"
+            "    ensures ok: result >= 1 && result == r.origin.x + r.w\n"
+            "{ return r.origin.x + r.w; }\n"
+            "fn shift_rect(r: Rect&, dx: i64)\n"
+            "    requires 0 <= dx && dx <= 500 && r.origin.x + dx <= 1000\n"
+            "    ensures moved: r.origin.x == old(r.origin.x) + dx\n"
+            "{ r = Rect { origin: Point { x: r.origin.x + dx, y: r.origin.y }, w: r.w, h: r.h }; }\n"
+            "fn move_body(b: Body&, dx: i64)\n"
+            "    requires 0 <= b.pos.x && b.pos.x <= 1000 && 0 <= dx && dx <= 500\n"
+            "    ensures moved: b.pos.x == old(b.pos.x) + dx\n"
+            "{ b.pos.x += dx; }\n"
+            "fn make_rect(x: i64, y: i64, w: i64, h: i64) -> Rect\n"
+            "    requires 0 <= x && x <= 1000 && 0 <= y && y <= 1000 && 1 <= w && w <= 1000 && 1 <= h && h <= 1000\n"
+            "    ensures ok: result.origin.x == x && result.w == w\n"
+            "{ return Rect { origin: Point { x: x, y: y }, w: w, h: h }; }\n"
+            "fn main() {\n"
+            "    var r = make_rect(10, 20, 30, 40);\n"
+            "    shift_rect(r, 5);\n"
+            "    var b = Body { pos: Vec2 { x: 2, y: 3 }, mass: 10 };\n"
+            "    move_body(b, 7);\n"
+            "    print(r.origin.x, \" \", rect_right(r), \" \", b.pos.x);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v15_n_run = run([str(exe), "run", str(v15_nested)])
+        assert r_v15_n_run.returncode == 0 and r_v15_n_run.stdout.decode().strip() == "15 45 9", (r_v15_n_run.stdout, r_v15_n_run.stderr)
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
+
+        # V15.1 negative: violating inner nested struct invariant on construction fails closed
+        v15_nested_neg = tdp / "v15_nested_neg.k"
+        v15_nested_neg.write_text(
+            "struct Point { x: i64, invariant nonneg: x >= 0, }\n"
+            "struct Box { p: Point, }\n"
+            "fn bad_shift(b: Box) -> Box\n"
+            "    ensures ok: result.p.x == b.p.x - 1\n"
+            "{ return Box { p: Point { x: b.p.x - 1 } }; }\n"
+            "fn main() { let b = Box { p: Point { x: 1 } }; let b2 = bad_shift(b); print(b2.p.x); }\n",
+            encoding="utf-8",
+        )
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested_neg)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
+
+        # V15.2: Sub-slices `xs[lo..hi]` + offset-shifted indexing + disjoint sub-slice `distinct`
+        v15_sub = tdp / "v15_sub.k"
+        v15_sub.write_text(
+            "fn read_mid(xs: const i64[:], lo: i64, hi: i64) -> i64\n"
+            "    requires 0 <= lo && lo < hi && hi <= xs.len\n"
+            "    ensures same: result == xs[lo]\n"
+            "{\n"
+            "    let sub = xs[lo..hi];\n"
+            "    return sub[0];\n"
+            "}\n"
+            "fn write_two(a: i64[:], b: i64[:])\n"
+            "    requires distinct(a, b) && a.len > 0 && b.len > 0\n"
+            "    ensures ok: a[0] == 11 && b[0] == 22\n"
+            "{\n"
+            "    a[0] = 11;\n"
+            "    b[0] = 22;\n"
+            "}\n"
+            "fn split_write(xs: i64[:], mid: i64)\n"
+            "    requires 1 <= mid && mid < xs.len\n"
+            "    ensures ok: xs[0] == 11 && xs[mid] == 22\n"
+            "{\n"
+            "    write_two(xs[0..mid], xs[mid..xs.len]);\n"
+            "}\n"
+            "fn main() {\n"
+            "    var arr: i64[4] = [1, 2, 3, 4];\n"
+            "    let m = read_mid(arr[..], 1, 3);\n"
+            "    split_write(arr[..], 2);\n"
+            "    print(m, \" \", arr[0], \" \", arr[2]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v15_s_run = run([str(exe), "run", str(v15_sub)])
+        assert r_v15_s_run.returncode == 0 and r_v15_s_run.stdout.decode().strip() == "2 11 22", (r_v15_s_run.stdout, r_v15_s_run.stderr)
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
+
+        # V15.2 negative: overlapping sub-slices rejected by `distinct`
+        v15_sub_neg = tdp / "v15_sub_neg.k"
+        v15_sub_neg.write_text(
+            "fn write_two(a: i64[:], b: i64[:])\n"
+            "    requires distinct(a, b) && a.len > 0 && b.len > 0\n"
+            "    ensures ok: a[0] == 1 && b[0] == 2\n"
+            "{ a[0] = 1; b[0] = 2; }\n"
+            "fn bad_split(xs: i64[:], mid: i64)\n"
+            "    requires 1 <= mid && mid + 1 < xs.len\n"
+            "    ensures ok: xs[0] == 1\n"
+            "{ write_two(xs[0..mid + 1], xs[mid..xs.len]); }\n"
+            "fn main() { var a: i64[4] = [0; 4]; bad_split(a[..], 1); }\n",
+            encoding="utf-8",
+        )
+        for slv in v15_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub_neg)], capture_output=True, text=True, env=env_v15)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] >= 1, (slv, j_v)
+
+        # V15.3 (S-024): Zero-TCB Template Houdini automatic loop invariant synthesis (ZERO manual `invariant`!)
+        v15_houdini = tdp / "v15_houdini.k"
+        v15_houdini.write_text(
+            "fn count_pos(xs: const i64[:]) -> i64\n"
+            "    requires xs.len <= 1000\n"
+            "    ensures bounded: 0 <= result && result <= xs.len\n"
+            "{\n"
+            "    var cnt: i64 = 0;\n"
+            "    for i in 0..xs.len {\n"
+            "        if xs[i] > 0 { cnt += 1; }\n"
+            "    }\n"
+            "    return cnt;\n"
+            "}\n"
+            "fn auto_fill(xs: i64[:], v: i64)\n"
+            "    requires xs.len <= 1000\n"
+            "    ensures filled: forall(k in 0..xs.len) xs[k] == v\n"
+            "{\n"
+            "    for i in 0..xs.len {\n"
+            "        xs[i] = v;\n"
+            "    }\n"
+            "}\n"
+            "fn main() {\n"
+            "    var a: i64[3] = [-1, 5, 7];\n"
+            "    let c = count_pos(a[..]);\n"
+            "    auto_fill(a[..], 9);\n"
+            "    print(c, \" \", a[0], \" \", a[2]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v15_h_run = run([str(exe), "run", str(v15_houdini)])
+        assert r_v15_h_run.returncode == 0 and r_v15_h_run.stdout.decode().strip() == "2 9 9", (r_v15_h_run.stdout, r_v15_h_run.stderr)
+        r_v15_h = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v15_houdini)], capture_output=True, text=True, env=env_v15)
+        j_v15_h = json.loads(r_v15_h.stdout)
+        assert r_v15_h.returncode == 0 and j_v15_h["ok"] is True and j_v15_h["summary"]["smt_verified"] == 2, j_v15_h
+
+        print("  [E2E PASS] V15 formal verification (nested structs + invariants, sub-slices xs[lo..hi] + distinct, Zero-TCB Houdini S-024) verified")
+
+    print("[20/20] V16 formal verification: finite-float (S-025), --sarif, --proof-cert, and --dir...")
+    import hashlib
+    with tempfile.TemporaryDirectory(prefix="k_diff_v16_") as td:
+        tdp = Path(td)
+        env_v16 = dict(os.environ)
+        env_v16["K_HOME"] = str(tdp / "khome")
+        has_z3_v16 = shutil.which("z3") is not None
+
+        # V16.1 (S-025): Finite-float contracts (`Real` on --solver z3, fail-closed Unknown on --solver builtin)
+        v16_flt = tdp / "v16_float.k"
+        v16_flt.write_text(
+            "fn lerp(a: f64, b: f64, t: f64) -> f64\n"
+            "    requires -1000.0 <= a && a <= 1000.0 && -1000.0 <= b && b <= 1000.0 && 0.0 <= t && t <= 1.0 && a <= b\n"
+            "    ensures in_range: a <= result && result <= b\n"
+            "{ return a + (b - a) * t; }\n"
+            "fn safe_div_f64(a: f64, b: f64) -> f64\n"
+            "    requires -1000.0 <= a && a <= 1000.0 && 1.0 <= b && b <= 1000.0\n"
+            "    ensures bounded: -1000.0 <= result && result <= 1000.0\n"
+            "{ return a / b; }\n"
+            "fn main() { print(lerp(2.0, 10.0, 0.5), \" \", safe_div_f64(10.0, 2.0)); }\n",
+            encoding="utf-8",
+        )
+        r_f_run = run([str(exe), "run", "--no-bce", str(v16_flt)])
+        assert r_f_run.returncode == 0 and r_f_run.stdout.decode().strip() == "6.0 5.0", (r_f_run.stdout, r_f_run.stderr)
+        # Builtin must fail closed (Unknown) on floats
+        r_f_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
+        j_f_bi = json.loads(r_f_bi.stdout)
+        assert r_f_bi.returncode == 1 and j_f_bi["ok"] is False and j_f_bi["summary"]["unknown"] >= 1, j_f_bi
+
+        if has_z3_v16:
+            r_f_z3 = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
+            j_f_z3 = json.loads(r_f_z3.stdout)
+            assert r_f_z3.returncode == 0 and j_f_z3["ok"] is True and j_f_z3["summary"]["smt_verified"] == 2, j_f_z3
+
+            # Negative S-025a: unguarded float param (missing finite bounds -> NaN/Inf risk) must fail closed Unknown!
+            v16_flt_unb = tdp / "v16_float_unbounded.k"
+            v16_flt_unb.write_text(
+                "fn bad_unbounded(x: f64) -> f64\n"
+                "    ensures eq: result == x\n"
+                "{ return x; }\n"
+                "fn main() { let _ = bad_unbounded(1.0); }\n",
+                encoding="utf-8",
+            )
+            r_u = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt_unb)], capture_output=True, text=True, env=env_v16)
+            j_u = json.loads(r_u.stdout)
+            assert r_u.returncode == 1 and j_u["ok"] is False and j_u["summary"]["unknown"] >= 1, j_u
+
+            # Negative S-025b: float division by zero must be caught as Counterexample!
+            v16_flt_div0 = tdp / "v16_float_div0.k"
+            v16_flt_div0.write_text(
+                "fn bad_div(a: f64, b: f64) -> f64\n"
+                "    requires 0.0 <= a && a <= 10.0 && -1.0 <= b && b <= 1.0\n"
+                "    ensures ok: result == a / b\n"
+                "{ return a / b; }\n"
+                "fn main() { let _ = bad_div(1.0, 1.0); }\n",
+                encoding="utf-8",
+            )
+            r_d0 = subprocess.run([str(exe), "verify", "--solver", "z3", "--no-cache", "--json", str(v16_flt_div0)], capture_output=True, text=True, env=env_v16)
+            j_d0 = json.loads(r_d0.stdout)
+            assert r_d0.returncode == 1 and j_d0["ok"] is False and j_d0["summary"]["counterexamples"] >= 1, j_d0
+
+        # V16.2 + V16.3: `--sarif` (SARIF 2.1.0) & `--proof-cert` (tamper-evident SHA-256 certificate)
+        v16_ok = tdp / "v16_ok.k"
+        v16_ok.write_text(
+            "fn clamp_pos(x: i64, hi: i64) -> i64\n"
+            "    requires 0 <= hi && hi <= 1000\n"
+            "    ensures ok: 0 <= result && result <= hi\n"
+            "{ if x < 0 { return 0; } if x > hi { return hi; } return x; }\n"
+            "fn main() { print(clamp_pos(5, 10)); }\n",
+            encoding="utf-8",
+        )
+        sarif_ok = tdp / "ok.sarif.json"
+        cert_ok = tdp / "ok.cert.json"
+        r_sc = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_ok), "--proof-cert", str(cert_ok), str(v16_ok)], capture_output=True, text=True, env=env_v16)
+        j_sc = json.loads(r_sc.stdout)
+        assert r_sc.returncode == 0 and j_sc["ok"] is True and j_sc["summary"]["sarif_written"] == str(sarif_ok) and j_sc["summary"]["proof_cert_written"] == str(cert_ok), j_sc
+        sarif_doc = json.loads(sarif_ok.read_text(encoding="utf-8"))
+        assert sarif_doc["version"] == "2.1.0" and sarif_doc["runs"][0]["results"] == [], sarif_doc
+        cert_raw = cert_ok.read_text(encoding="utf-8")
+        cert_doc = json.loads(cert_raw)
+        assert cert_doc["schema"] == "klang-proof-cert-v1" and len(cert_doc["certificate_sha256"]) == 64, cert_doc
+        # Verify exact cryptographic binding of `payload` bytes -> `certificate_sha256`
+        p_start = cert_raw.index('"payload":') + len('"payload":')
+        p_end = cert_raw.rindex(',"certificate_sha256":')
+        payload_bytes = cert_raw[p_start:p_end].encode("utf-8")
+        assert hashlib.sha256(payload_bytes).hexdigest() == cert_doc["certificate_sha256"], cert_doc
+        assert hashlib.sha256(payload_bytes + b" ").hexdigest() != cert_doc["certificate_sha256"]
+
+        # Failing file: SARIF reports error finding, AND proof certificate MUST NOT be issued!
+        v16_bad = tdp / "v16_bad.k"
+        v16_bad.write_text(
+            "fn bad_inc(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 100\n"
+            "    ensures wrong: result > x + 1\n"
+            "{ return x + 1; }\n"
+            "fn main() { let _ = bad_inc(1); }\n",
+            encoding="utf-8",
+        )
+        sarif_bad = tdp / "bad.sarif.json"
+        cert_bad = tdp / "bad.cert.json"
+        r_sb = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_bad), "--proof-cert", str(cert_bad), str(v16_bad)], capture_output=True, text=True, env=env_v16)
+        assert r_sb.returncode == 1 and not cert_bad.exists(), (r_sb.stdout, cert_bad.exists())
+        sarif_bdoc = json.loads(sarif_bad.read_text(encoding="utf-8"))
+        assert sarif_bdoc["version"] == "2.1.0" and len(sarif_bdoc["runs"][0]["results"]) >= 1, sarif_bdoc
+        assert sarif_bdoc["runs"][0]["results"][0]["ruleId"] == "K-VERIFY/counterexample", sarif_bdoc
+
+        # V16.4: `--dir` batch directory verification (fail-closed)
+        bdir = tdp / "batch_ok"
+        bdir.mkdir()
+        (bdir / "a.k").write_text(v16_ok.read_text(encoding="utf-8"), encoding="utf-8")
+        (bdir / "b.k").write_text(
+            "fn double_pos(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 1000\n"
+            "    ensures ok: result == x + x && result >= 0\n"
+            "{ return x + x; }\n"
+            "fn main() { let _ = double_pos(3); }\n",
+            encoding="utf-8",
+        )
+        r_dir_ok = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
+        assert r_dir_ok.returncode == 0, (r_dir_ok.stdout, r_dir_ok.stderr)
+        (bdir / "c_bad.k").write_text(v16_bad.read_text(encoding="utf-8"), encoding="utf-8")
+        r_dir_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
+        assert r_dir_bad.returncode == 1, (r_dir_bad.stdout, r_dir_bad.stderr)
+
+        print("  [E2E PASS] V16 formal verification (S-025 finite-float, --sarif 2.1.0, --proof-cert SHA-256, --dir batch) verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

@@ -1305,9 +1305,6 @@ fn with_read_file<Body>(path: const u8[:]) -> bool         // lends a bounded re
 fn write_file(path: const u8[:], data: const u8[:]) -> bool
 fn write_file_atomic(path: const u8[:], data: const u8[:]) -> bool   // the old file or all of the new
 fn append_file(path: const u8[:], data: const u8[:]) -> bool
-fn os_writer::open(path: const u8[:]) -> u64
-fn os_writer::write(id: u64, data: const u8[:]) -> bool
-fn os_writer::close(id: u64) -> bool
 fn file_exists(path: const u8[:]) -> bool                  // a file, not a directory
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // replaces `to` atomically
@@ -1386,12 +1383,6 @@ reading. A negative limit or a read failure returns `-1` and leaves the
 builder as it was. A partial result may precede an error, which a later
 call reports. The caller controls buffering by choosing when to clear or
 reuse its builder.
-
-`os_writer::open(path)` opens a buffered binary stream on the current thread.
-It creates or truncates the file and returns zero on failure. Each open writer
-reserves 64 KiB of buffering storage. `os_writer::write` accepts a whole byte
-slice. `os_writer::close` flushes the buffer, retires the handle, and reports
-whether it closed successfully. Check both results when copying a file in chunks.
 
 <!-- fragment -->
 ```klang
@@ -1652,9 +1643,8 @@ assert(time::parse_rfc3339("2026-04-05T20:34:56+08:00", sec));
 
 ## net
 
-The `net` namespace provides TCP on POSIX and Windows, with cancellable async
-operations backed by ABI v1 foreign completion tasks. It also exposes Unix
-domain sockets on POSIX.
+TCP, UDP (`SOCK_DGRAM`), and Unix domain socket primitives (`namespace net;`),
+plus cancellable async TCP/UDP operations backed by ABI v1 foreign completion tasks:
 
 ```klang
 fn net::connect_unix(path: const u8[:]) -> i64
@@ -1692,27 +1682,51 @@ async fn net::recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..
 async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64
 ```
 
-Opaque positive handles represent open sockets or listeners (`-1` on error).
-`net::accept_async` returns a positive connection handle, `0` on timeout, or
-`-1` on error. `net::read_async` returns bytes appended, `0` on EOF, `-2` on
-timeout, or `-1` on error. `net::write_async` reports bytes written, including
-partial progress on timeout, or `-2` if the deadline elapsed before any byte
-was written. Managed POSIX streams and Winsock TCP sockets use nonblocking
-I/O. The asynchronous read and write functions try the I/O first and
-suspend when the socket would block. The synchronous functions wait
-according to the socket's timeouts.
+TCP connections returned by `accept` / `accept_async` / `connect_tcp` /
+`connect_tcp_async` enable `TCP_NODELAY` by default to prevent 40 ms Linux
+Delayed ACK stalls on consecutive small writes (e.g. TLS records); call
+`net::set_nodelay(fd, false)` to disable it explicitly. `net::recvfrom` and
+`net::recvfrom_async` return datagram bytes appended (`>= 0`, including `0` for
+empty datagrams), `-2` on timeout, or `-1` on error. Positive handles represent
+open sockets or listeners (`-1` on error). `net::accept_async` returns a
+positive connection handle, `0` on timeout, or `-1` on error; `net::read_async`
+returns bytes appended, `0` on EOF, `-2` on timeout, or `-1` on error;
+`net::write_async` interleaves `wait_writable_async` with non-blocking
+`write_some` chunks so concurrent tasks in one `task_scope` do not deadlock on
+full socket buffers. On POSIX, cancelling a pending async socket operation wakes
+the worker immediately through a private self-pipe, closes any newly accepted or
+connected socket not yet delivered to K, and leaves caller-owned sockets healthy.
+Low-level linear handles `net::AcceptTask`, `net::ConnectTask`, and
+`net::NetPollTask` (with `*_open` / `*_discard`) are available when explicit
+ownership is needed. On WASI, socket primitives currently return `-1`/`false`.
 
-Hosted POSIX and Windows programs share a readiness worker for asynchronous
-accepts and read and write waits. POSIX numeric-address connects also use
-this worker. Hostname resolution and Windows connects run in separate
-workers. Cancelling a pending
-operation removes its wait, closes any connection the operation still owns,
-and leaves caller-owned listeners and sockets available. Closing a socket
-ends pending readiness waits with an error and invalidates its handle even
-if the OS reuses the underlying descriptor. Low-level linear handles
-`net::AcceptTask`, `net::ConnectTask`, and `net::NetPollTask` (with `*_open` /
-`*_discard`) are available when explicit ownership is needed. Socket
-primitives report errors on WASI.
+## spsc
+
+```klang
+struct spsc::Ring { address: u64, capacity: i64 }
+
+fn spsc::open(capacity: i64) -> spsc::Ring
+fn spsc::try_send(q: spsc::Ring, value: i64) -> i32
+fn spsc::try_recv(q: spsc::Ring) -> i64, i32
+fn spsc::close(q: spsc::Ring)
+fn spsc::release(q: spsc::Ring)
+```
+
+A cache-line-padded, wait-free single-producer / single-consumer bounded `i64` ring for native OS threads (`namespace spsc;`). Requires real atomic operations (Clang, GCC, or MSVC); TinyCC's fallback is unsuitable. Capacities outside `1..268435423` or failed allocation return a zero `address`. `try_send` returns `1` on success, `0` when full, and `-1` when closed or invalid; `try_recv` returns `(value, 1)` on success, `(0, 0)` when empty, and `(0, -1)` when closed and drained (only read `value` when status is `1`). Only the producer may call `try_send` and `close`; only the consumer may call `try_recv`. Release the handle exactly once after both threads stop. For multi-producer/multi-consumer rings use `mpmc`; for cancellable async tasks use `channel`.
+
+## mpmc
+
+```klang
+fn mpmc::open(capacity: i64) -> mpmc::Ring
+fn mpmc::try_send(q: mpmc::Ring, value: i64) -> i32
+fn mpmc::try_recv(q: mpmc::Ring) -> i64, i32
+fn mpmc::close(q: mpmc::Ring)
+fn mpmc::release(q: mpmc::Ring)
+```
+
+A bounded i64 FIFO for native OS threads with multiple producers and consumers. Use Clang, GCC or MSVC with real sequentially consistent atomics. The TinyCC fallback is unsuitable. A capacity outside 1..268435454 or failed allocation yields a zero address. Sending and receiving return status 1 on success, 0 to retry (including contention), and −1 for an invalid zero handle or closed endpoint. A closed queue remains readable until drained. Only use the returned value for status 1.
+
+Any thread may close. Close is idempotent and may spin until the current owner publishes. Capacities below 32 share one state word. Starting at 32, producers and consumers use separate guards and can access different slots concurrently. Allocation overhead including alignment is 136 or 384 bytes respectively. At a full or empty boundary the larger queue can pause for up to 128 clock probes after releasing its guard. On same-side contention a call can spin for up to 1024 clock probes, stopping when 12 microseconds have elapsed. Polling consumes CPU and there is no fairness guarantee. Copies borrow the same raw allocation. Never edit the handle, release exactly once after joining all threads and never access a released copy. For cancellable tasks use channel instead.
 
 ## channel
 

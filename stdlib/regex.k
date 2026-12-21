@@ -189,9 +189,9 @@ fn nothing() -> Regex {
 }
 
 fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
-    var nodes: Node[>..]        = [];
-    var alt_stack: i32[>..<]    = [];
-    var sets:  (bool[256])[>..] = [];
+    var nodes:   Node[>..]        = [];
+    var sets:    (bool[256])[>..] = [];
+    var scratch: i32[>..<]        = [];
     var pos = 0;
     var fold = false;           // (?i): letters match either case
     var dot_nl = false;         // (?s): `.` matches a newline too
@@ -311,14 +311,13 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
         return literal(escape_byte());
     }
 
-    var depth = 0;
     // A group, its `(` behind us: capturing, non-capturing `(?:...)`, with
     // flags `(?i:...)`, or a bare flag setting `(?i)`, which holds to the end
     // of the group around it.
     recursive fn group() -> i32 {
-        guard depth < 256 else { return fail("pattern nesting is too deep"); }
-        depth++;
-        defer depth--;
+        guard depth < MAX_DEPTH else { return fail("nesting too deep"); }
+        depth += 1;
+        defer { depth -= 1; }
         let outer_fold = fold;
         let outer_dot = dot_nl;
         var index = -1;
@@ -449,20 +448,16 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
     }
 
     recursive fn parse_alt() -> i32 {
-        let base = alt_stack.len;
-        alt_stack.push(parse_cat());
+        let base = scratch.len;
+        scratch.push(parse_cat());
         while more() && pattern[pos] == '|' {
             pos++;
-            alt_stack.push(parse_cat());
+            scratch.push(parse_cat());
         }
-        var cur = alt_stack[alt_stack.len - 1];
-        var bi = alt_stack.len - 2;
-        while bi >= base {
-            cur = add(Node.Alt { first: alt_stack[bi], second: cur });
-            bi--;
-        }
-        alt_stack.pop_n(alt_stack.len - base);
-        return cur;
+        let end = scratch.len;
+        let res = fold_alt(base, end);
+        scratch.resize(base);
+        return res;
     }
 
     fn push(prog: Inst[>..]&, i: Inst) -> i32 {
@@ -517,14 +512,9 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
                 if r.max >= 0 {
                     // x{2,4} is xx(x(x)?)?
                     for k in r.max - r.min {
-                        let body = emit(prog, r.sub, t, reverse);
-                        t = push(prog, choice(r.greedy, body, next));
+                        t = push(prog, choice(r.greedy, emit(prog, r.sub, t, reverse), next));
                     }
-                    for k in r.min {
-                        let next_t = emit(prog, r.sub, t, reverse);
-                        if next_t == t { break; }
-                        t = next_t;
-                    }
+                    for k in r.min { t = emit(prog, r.sub, t, reverse); }
                     return t;
                 }
                 // x{n,} is x{n-1} and then x looping back to itself; x* is a
@@ -537,11 +527,7 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
                     return head;
                 }
                 t = body;
-                for k in r.min - 1 {
-                    let next_t = emit(prog, r.sub, t, reverse);
-                    if next_t == t { break; }
-                    t = next_t;
-                }
+                for k in r.min - 1 { t = emit(prog, r.sub, t, reverse); }
                 return t;
             },
         }
@@ -555,17 +541,15 @@ fn build(pattern: u8[:], err: u8[>..]&, aborts: bool) -> Regex {
             Cat c => {
                 let a = fixed_len(c.first);
                 let b = fixed_len(c.second);
-                if a < 0 || b < 0 || a > MAX_INSTS - b { -1 } else { a + b }
+                if a < 0 || b < 0 { -1 } else { a + b }
             },
             Alt a => {
                 let x = fixed_len(a.first);
                 if x == fixed_len(a.second) { x } else { -1 }
             },
             Repeat r => {
-                if r.min != r.max { return -1; }
-                if r.min == 0 { return 0; }
                 let x = fixed_len(r.sub);
-                if x < 0 || (x > 0 && r.min > MAX_INSTS / x) { -1 } else { x * r.min }
+                if r.min == r.max && x >= 0 { x * r.min } else { -1 }
             },
             Group g => fixed_len(g.sub),
         }
@@ -1141,120 +1125,110 @@ fn group(c: Captures, k: i64) -> const u8[:] {
 // to restore when the search backs out of the thread that set it.
 enum Frame { Explore { pc: i32, at: i64 }, Restore { slot: i32, old: i64 } }
 
-// The capture slots of the leftmost-first match [start, end), using a bounded-
-// memory PikeVM (`O(prog.len * groups)` memory) when the backtracker's bitset
-// would exceed MAX_BT_BITS.
-let MAX_BT_BITS: i64 = 1024 * 1024;
-
-fn pike_add(re: Regex&, at: i64, start_pc: i32, base_slots: const i64[:],
-            tmp_slots: i64[:], seen: i32[:], step: i32,
-            dst_pc: i32[>..<]&, dst_slots: i64[>..]& , best: i64[:]) -> bool {
-    let prog = re.prog;
-    let nslots = base_slots.len;
-    for s in 0..nslots { tmp_slots[s] = base_slots[s]; }
-    var stack: Frame[>..<] = [];
-    stack.push(Frame.Explore { pc: start_pc, at: at });
-    while stack.len > 0 {
-        match stack.pop() {
-            Restore r => { tmp_slots[r.slot] = r.old; },
+// The capture slots of the leftmost-first match [start, end), by
+// backtracking over the program from `start` in priority order: the first
+// thread to reach the match instruction is the one the match took. Each
+// (instruction, position) pair is explored once at most, which `visited`,
+// the caller's scratch, records.
+// Linear-memory PikeVM capture extractor: O(|prog| * |slots|) memory regardless
+// of match length, preserving exact leftmost-first capture semantics when the
+// bounded backtrack visited bitset would exceed MAX_BACKTRACK_WORDS.
+fn pike_add(prog: const Inst[:], pc0: i32, at: i64, src_caps: const i64[:],
+            seen: i32[:], gen: i32, pcs: i32[>..]&, caps: i64[>..]&,
+            best_caps: i64[:], hit_match: bool&, tmp_caps: i64[:], work: Frame[>..<]&) {
+    let nslots = src_caps.len;
+    for k in nslots { tmp_caps[k] = src_caps[k]; }
+    work.clear();
+    work.push(Frame.Explore { pc: pc0, at: 0 });
+    while work.len > 0 {
+        match work.pop() {
+            Restore r => { tmp_caps[r.slot] = r.old; },
             Explore x => {
                 var pc = x.pc;
                 loop {
-                    if seen[pc] == step { break; }
-                    seen[pc] = step;
+                    if seen[pc] == gen { break; }
+                    seen[pc] = gen;
                     match prog[pc] {
-                        Byte b => {
-                            let idx = dst_pc.len;
-                            dst_pc.push(pc);
-                            let need = (idx + 1) * nslots;
-                            if dst_slots.len < need { dst_slots.resize(need, -1); }
-                            for s in 0..nslots { dst_slots[idx * nslots + s] = tmp_slots[s]; }
+                        Byte _ => {
+                            pcs.push(pc);
+                            caps.append(tmp_caps);
                             break;
                         },
                         Split sp => {
-                            stack.push(Frame.Explore { pc: sp.second, at: at });
+                            work.push(Frame.Explore { pc: sp.second, at: 0 });
                             pc = sp.first;
                         },
                         Save sv => {
-                            stack.push(Frame.Restore { slot: sv.slot, old: tmp_slots[sv.slot] });
-                            tmp_slots[sv.slot] = at;
+                            work.push(Frame.Restore { slot: sv.slot, old: tmp_caps[sv.slot] });
+                            tmp_caps[sv.slot] = at;
                             pc = sv.next;
                         },
                         Match => {
-                            for s in 0..nslots { best[s] = tmp_slots[s]; }
-                            return true;
+                            hit_match = true;
+                            for k in nslots { best_caps[k] = tmp_caps[k]; }
+                            work.clear();
+                            return;
                         },
                     }
                 }
             },
         }
     }
-    return false;
 }
 
-fn pike(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:]) {
+fn pike_captures(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:]) {
     let prog = re.prog;
     let sets = re.sets;
     let nslots = slots.len;
     fill(slots, -1);
-    var init: i64[>..] = [];
-    init.resize(nslots, -1);
-    var tmp_slots: i64[>..] = [];
-    tmp_slots.resize(nslots, -1);
     var seen: i32[>..] = [];
-    seen.resize(prog.len, -1);
-    var cur_pc: i32[>..<] = [];
-    var nxt_pc: i32[>..<] = [];
-    var cur_slots: i64[>..] = [];
-    var nxt_slots: i64[>..] = [];
-
-    var step: i32 = 0;
-    let _ = pike_add(re, start, re.entry, init[..], tmp_slots[..], seen[..], step, cur_pc, cur_slots, slots);
+    seen.resize(prog.len, 0);
+    var gen:      i32      = 1;
+    var cur_pcs:  i32[>..] = [];
+    var cur_caps: i64[>..] = [];
+    var nxt_pcs:  i32[>..] = [];
+    var nxt_caps: i64[>..] = [];
+    var tmp_caps: i64[>..] = [];
+    tmp_caps.resize(nslots, -1);
+    var work: Frame[>..<] = [];
+    var hit_match = false;
+    pike_add(prog, re.entry, start, slots, seen, gen, cur_pcs, cur_caps, slots, hit_match, tmp_caps, work);
     var i = start;
-    while i < end && cur_pc.len > 0 {
+    while i < end && cur_pcs.len > 0 {
         let ch = text[i];
-        step += 1;
-        nxt_pc.clear();
-        for t in 0..cur_pc.len {
-            match prog[cur_pc[t]] {
+        gen += 1;
+        nxt_pcs.clear();
+        nxt_caps.clear();
+        var ti: i64 = 0;
+        while ti < cur_pcs.len {
+            match prog[cur_pcs[ti]] {
                 Byte b => {
                     if sets[b.set][ch] {
-                        let base = t * nslots;
-                        if pike_add(re, i + 1, b.next, cur_slots[base..base + nslots],
-                                    tmp_slots[..], seen[..], step, nxt_pc, nxt_slots, slots) {
-                            break;
-                        }
+                        var hm = false;
+                        pike_add(prog, b.next, i + 1, cur_caps[ti * nslots..(ti + 1) * nslots],
+                                 seen, gen, nxt_pcs, nxt_caps, slots, hm, tmp_caps, work);
+                        if hm { break; }
                     }
                 },
-                Split _ => {},
-                Save _ => {},
-                Match => {},
+                _ => {},
             }
+            ti += 1;
         }
-        cur_pc.clear();
-        for t in 0..nxt_pc.len { cur_pc.push(nxt_pc[t]); }
-        let copy_n = nxt_pc.len * nslots;
-        if cur_slots.len < copy_n { cur_slots.resize(copy_n, -1); }
-        for k in 0..copy_n { cur_slots[k] = nxt_slots[k]; }
+        cur_pcs.clear(); cur_pcs.append(nxt_pcs[..]);
+        cur_caps.clear(); cur_caps.append(nxt_caps[..]);
         i += 1;
     }
 }
 
-// The capture slots of the leftmost-first match [start, end), by
-// backtracking over the program from `start` in priority order: the first
-// thread to reach the match instruction is the one the match took. Each
-// (instruction, position) pair is explored once at most, recorded in the
-// caller's bitset `visited`; matches exceeding MAX_BT_BITS fall back to `pike`.
 fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visited: u64[>..]&) {
     let prog = re.prog;
     let sets = re.sets;
     let width = end - start + 1;
-    if prog.len > 0 && width > MAX_BT_BITS / prog.len {
-        pike(re, text, start, end, slots);
+    let words = (prog.len * width + 63) / 64;
+    if words > MAX_BACKTRACK_WORDS {
+        pike_captures(re, text, start, end, slots);
         return;
     }
-    let need = prog.len * width;
-    let words = (need + 63) / 64;
     if visited.len < words { visited.resize(words, 0); }
     fill(visited[..words], 0);
     var stack: Frame[>..<] = [];
@@ -1268,10 +1242,10 @@ fn backtrack(re: Regex&, text: u8[:], start: i64, end: i64, slots: i64[:], visit
                 var i = x.at;
                 loop {
                     let k = pc * width + (i - start);
-                    let wi = k >> 6;
-                    let bit: u64 = (1 as u64) << ((k & 63) as u64);
-                    if (visited[wi] & bit) != 0 { break; }
-                    visited[wi] = visited[wi] | bit;
+                    let w = k >> 6;
+                    let mask: u64 = 1 << ((k & 63) as u64);
+                    if (visited[w] & mask) != 0 { break; }
+                    visited[w] |= mask;
                     match prog[pc] {
                         Byte b => {
                             guard i < end && sets[b.set][text[i]] else { break; }

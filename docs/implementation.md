@@ -666,29 +666,25 @@ bindings it set when the function it runs throws, which can happen for an
 exemplar's argument types and for a root's struct instantiation.
 
 **Depth.** Since a body is checked inside the call that first reaches it,
-the native stack holds a `tc_check_spec_body_once` activation for every call on the
+the native stack holds a `CheckSpecBody` activation for every call on the
 compile-time call path, and between two of them the frames of the statements
 and expressions around the call. Recursion deepens it only up to a point (a
 back edge reuses the specialization in progress, and a recursion whose types
 never repeat stops at `MAXNESTEDSPECS`, §3.11 below), but a chain of
 distinct functions can be as long as a program makes it, especially in a
-generated program. `tc_check_spec_body_once` uses the driver’s stack guard
-in `src/k_host.c`. The guard reserves 4 MiB of headroom on the compiler
-thread’s 64 MiB stack, with a 128 MiB reserve in some debug builds. Below that
+generated program. `CheckSpecBody` first compares the stack pointer with
+`stackfloor` (`utils.h`), which the driver sets `STACKHEADROOM` (4 MB)
+before the end of the compile thread's 64 MB stack (§1 above). Below that
 point, it reports "compile-time call path too deep for the compiler's
 stack" with the number of nested calls. The headroom leaves room for
 whatever a body nests below the check, and for unwinding the error. How
-many calls fit depends on the frames the host C compiler made, including
+many calls fit depends on the frames the C++ compiler made, including
 local variables from branches that the call path never takes: in a Debug
 build those can still occupy stack slots for the whole activation.
-`tc_prepare_call` returns from overload selection before the callee body is
-checked. The caller retains a plan with the selected function and arguments,
-and `tc_finish_call` adapts the arguments and applies the callee's recorded
-effects after specialization. Binary checking evaluates ordinary operands
-before allocating scratch for type adaptation. Short-circuit logic and
-coalescing have their own checkers. A lightweight dispatcher handles block
-expressions. As blocks nest, the general checker's temporary values stay off
-the stack. CI checks and runs a chain of 2,000
+`Binary::Check` therefore checks ordinary operands in a small frame;
+reference identity, short-circuit flow and result checking live in
+separate helpers, so their temporaries do not accumulate along a chain of
+calls in arithmetic operands. CI checks and runs a chain of 2,000
 functions shaped `let a: i64[1] = [x]; next(a[0], n - 1) + 1`, and requires
 a chain of 6,000, each calling the next from 32 blocks deep, to report the
 depth error. Each activation also retains its cloned body, variables and
@@ -5116,10 +5112,8 @@ Layout details needed for byte/C compatibility (`FixedSize`, `LayoutFields`,
   Runtime limited arrays store `u32 capacity`, then `u32 length`, then all
   capacity slots; assigning one preserves the receiver's capacity.
 * ADT tags are zero-based declaration indices, one byte for up to 256
-  variants and two bytes beyond that. A variant reference into an ADT
-  addresses the payload after the tag. The payload has no tag of its own.
-  Fixed- and variable-mode ADTs share the C type of each variant payload
-  for a given generic instantiation.
+  variants, otherwise two bytes. A standalone variant payload has no tag;
+  a variant reference into an ADT addresses the payload after the tag.
 * `pad n` contributes exactly `n` bytes. In a fixed layout, bare `pad`
   aligns the next real field to its scalar storage width (8 for plain
   references and slices; 1 for composite fields). It adds nothing in a

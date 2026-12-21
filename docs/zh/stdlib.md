@@ -726,9 +726,6 @@ fn with_read_file<Body>(path: const u8[:]) -> bool         // 向 Body 借出有
 fn write_file(path: const u8[:], data: const u8[:]) -> bool
 fn write_file_atomic(path: const u8[:], data: const u8[:]) -> bool   // 要么保留旧文件，要么写入全部新内容
 fn append_file(path: const u8[:], data: const u8[:]) -> bool
-fn os_writer::open(path: const u8[:]) -> u64
-fn os_writer::write(id: u64, data: const u8[:]) -> bool
-fn os_writer::close(id: u64) -> bool
 fn file_exists(path: const u8[:]) -> bool                  // 为文件，而非目录
 fn delete_file(path: const u8[:]) -> bool
 fn rename_file(from: const u8[:], to: const u8[:]) -> bool // 原子地替换 `to`
@@ -789,8 +786,6 @@ async fn wait_cancel_async() -> bool                 // 零轮询异步等待取
 `with_read_file(path) { read => … }` 在块的作用域期间打开一个二进制流。若打开失败则返回 `false`，此时块体不会执行。若打开成功，该作用域拥有该流，并在正常退出、外层函数返回，或可恢复的 `exception::throw` 离开该作用域时关闭流。块接收一个操作 `read(out: u8[>..]&, max: i64 = 65536) -> i64`，这是一个编译期函数值，可在作用域存活期间调用或转发。
 
 正数返回值表示追加的字节数。每次调用最多追加 `min(max, 65536)` 个字节，并将流前进相应的已读量。当限制量为正时，零表示到达文件尾（EOF）。限制量为零时直接返回零而不进行读取。限制量为负或读取失败时返回 `-1`，并使构建器保持原样。在发生错误前可能会先返回部分读取结果，而错误将由后续调用报告。调用方通过选择何时清空或复用其构建器来控制缓冲。
-
-`os_writer::open(path)` 在当前线程打开有缓冲的二进制流，创建或截断文件，失败时返回零。每个打开的写入流预留 64 KiB 缓冲。`os_writer::write` 接收一个完整的字节切片。`os_writer::close` 刷新缓冲区、注销句柄并返回关闭结果。分块复制文件时，应检查每次写入和最后关闭的返回值。
 
 <!-- fragment -->
 ```klang
@@ -930,7 +925,7 @@ fn time::format_asn1_gen(sec: i64, out: u8[>..]&) -> bool      // YYYYMMDDHHMMSS
 <a id="net"></a>
 ## net
 
-`net` 命名空间在 POSIX 和 Windows 上提供 TCP，支持基于 ABI v1 外部完成任务的可取消异步操作。POSIX 还支持 Unix 域套接字。
+TCP、UDP（`SOCK_DGRAM`）与 Unix 域套接字原语（`namespace net;`），以及基于 ABI v1 外部完成任务实现的可取消异步 TCP/UDP 操作：
 
 ```klang
 fn net::connect_unix(path: const u8[:]) -> i64
@@ -967,9 +962,37 @@ async fn net::recvfrom_async(fd: i64, out: u8[>..]&, max: i64, peer_host: u8[>..
 async fn net::sendto_async(fd: i64, data: const u8[:], host: const u8[:], port: i32, timeout_ms: i32 = -1) -> i64
 ```
 
-套接字和监听器用不透明的正整数句柄表示（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`。`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`。`net::write_async` 返回已写字节数，超时可返回部分进度，在写入任何字节前超时则返回 `-2`。由运行时管理的 POSIX 流式套接字和 Winsock TCP 套接字采用非阻塞 I/O。异步读写先尝试操作，在操作需要等待时挂起，同步读写按套接字的超时设置等待。
+由 `accept`、`accept_async`、`connect_tcp` 与 `connect_tcp_async` 返回的 TCP 连接默认启用 `TCP_NODELAY`，以避免连续小包写（如 TLS 记录）在 Linux 上触发 40 ms Delayed ACK 抖动；如需显式关闭可调用 `net::set_nodelay(fd, false)`。`net::recvfrom` 与 `net::recvfrom_async` 返回追加的字节数（`>= 0`，含空数据报 `0`），超时返回 `-2`，出错返回 `-1`。正整数句柄表示已打开的套接字或监听器（出错返回 `-1`）。`net::accept_async` 成功返回正整数连接句柄，超时返回 `0`，出错返回 `-1`；`net::read_async` 返回追加字节数，EOF 返回 `0`，超时返回 `-2`，出错返回 `-1`；`net::write_async` 将 `wait_writable_async` 与非阻塞 `write_some` 分块交替推进，确保同一 `task_scope` 中的并发收发任务不会因套接字缓冲区写满而死锁。在 POSIX 上，取消挂起中的异步套接字操作会通过私有 self-pipe 立即唤醒工作线程，自动关闭尚未交付给 K 的新建连接句柄，并保持调用方持有的套接字完好可用。在 WASI 上，套接字原语当前返回 `-1`/`false`。
 
-在宿主 POSIX 和 Windows 程序中，异步接入连接和读写等待共用一个就绪线程。POSIX 数字地址连接也使用这一线程。主机名解析和 Windows 连接使用独立线程。取消挂起的操作会撤销等待，关闭仍由该操作持有的新连接，调用方持有的监听器和套接字可继续使用。关闭套接字会让挂起的就绪等待返回错误。即使系统重新分配了同一个描述符，关闭后的句柄也无法访问新套接字。需要显式管理句柄所有权时，可直接使用 `net::AcceptTask`、`net::ConnectTask` 与 `net::NetPollTask`（配合 `*_open` / `*_discard`）。WASI 的套接字原语返回错误。
+<a id="spsc"></a>
+## spsc
+
+```klang
+struct spsc::Ring { address: u64, capacity: i64 }
+
+fn spsc::open(capacity: i64) -> spsc::Ring
+fn spsc::try_send(q: spsc::Ring, value: i64) -> i32
+fn spsc::try_recv(q: spsc::Ring) -> i64, i32
+fn spsc::close(q: spsc::Ring)
+fn spsc::release(q: spsc::Ring)
+```
+
+面向原生 OS 线程的缓存行隔离（128 字节间距）、无等待单生产者/单消费者有界 `i64` 环形队列（`namespace spsc;`）。要求 Clang、GCC 或 MSVC 提供真正的原子操作，TinyCC 回退实现不适用。容量超出 `1..268435423` 或分配失败时返回零地址。`try_send` 返回 `1` 表示成功、`0` 表示队列已满、`-1` 表示已关闭或句柄无效；`try_recv` 返回 `(value, 1)` 表示成功、`(0, 0)` 表示空、`(0, -1)` 表示关闭并排空（仅在状态为 `1` 时读取 `value`）。仅生产者可调用 `try_send` 与 `close`，仅消费者可调用 `try_recv`。等待双方线程停止后仅调用一次 `release`。多生产者/多消费者请使用 `mpmc`，可取消异步任务请使用 `channel`。
+
+<a id="mpmc"></a>
+## mpmc
+
+```klang
+fn mpmc::open(capacity: i64) -> mpmc::Ring
+fn mpmc::try_send(q: mpmc::Ring, value: i64) -> i32
+fn mpmc::try_recv(q: mpmc::Ring) -> i64, i32
+fn mpmc::close(q: mpmc::Ring)
+fn mpmc::release(q: mpmc::Ring)
+```
+
+面向原生 OS 线程的多生产者、多消费者 i64 有界先进先出队列。要求 Clang、GCC 或 MSVC 提供真正的顺序一致原子操作。TinyCC 的回退实现不适用。容量超出 1 至 268435454 或分配失败时地址为零。发送和接收状态为 1 表示成功，0 表示需要重试（包括竞争），−1 表示零地址或该端已关闭。关闭后仍可读到排空为止。只有状态为 1 时接收值有效。
+
+任意线程均可关闭，可重复关闭，关闭可能自旋等待当前持有者发布。容量小于 32 时共享一个状态字。容量从 32 起使用独立的生产端和消费端互斥标记，允许读写双方同时访问不同槽位。两种布局除槽位外分别分配 136 和 384 字节，含对齐空间。较大队列遇到满或空时，在释放本端标记后最多探测时钟 128 次。同类线程竞争时一次调用最多探测时钟 1024 次，测得已过 12 微秒就提前结束。轮询会占用 CPU，不保证公平性。句柄副本共享原始地址，不可修改。等待全部线程退出后仅释放一次，释放后所有副本失效。可取消任务请用 channel。
 
 <a id="channel"></a>
 ## channel

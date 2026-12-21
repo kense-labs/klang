@@ -935,22 +935,33 @@ export fn klang_sh_codegen_fs(root_path: const u8[:], stdlib_dirs_nul: const u8[
     0
 }
 
-var g_sh_claims_only: u8[>..] = [];
-var g_sh_claims_out:  u8[>..] = [];
-var g_sh_claims_rc:   i64     = 0;
-var g_sh_mcfb_out:    u8[>..] = [];
-var g_sh_verify_solver:     u8[>..] = [];
-var g_sh_verify_timeout_ms: i64     = 5000;
-var g_sh_verify_out:        u8[>..] = [];
-var g_sh_verify_rc:         i64     = 0;
+var g_sh_claims_only:         u8[>..] = [];
+var g_sh_claims_out:          u8[>..] = [];
+var g_sh_claims_rc:           i64     = 0;
+var g_sh_mcfb_out:            u8[>..] = [];
+var g_sh_verify_solver:       u8[>..] = [];
+var g_sh_verify_timeout_ms:   i64     = 5000;
+var g_sh_verify_freeze:       u8[>..] = [];
+var g_sh_verify_check_freeze: u8[>..] = [];
+var g_sh_verify_emit_repro:   u8[>..] = [];
+var g_sh_verify_emit_bmc:     u8[>..] = [];
+var g_sh_verify_sarif:        u8[>..] = [];
+var g_sh_verify_cert:         u8[>..] = [];
+var g_sh_verify_exe:          u8[>..] = [];
+var g_sh_verify_no_cache:     bool    = false;
+var g_sh_verify_replay:       bool    = false;
+var g_sh_verify_no_mutant:    bool    = false;
+var g_sh_verify_bmc:          bool    = false;
+var g_sh_verify_unwind:       i64     = 16;
+var g_sh_verify_out:          u8[>..] = [];
+var g_sh_verify_rc:           i64     = 0;
 
 // Unified pure-K compiler driver entrypoint used by default in live `k`.
 // flags bits:
 //   1=norfcheck, 2=library, 4=sharedlibrary, 8=noelide, 16=wasi(checked_data_stacks),
 //   32=debuglines, 64=no_bce, 128=stacks_report, 256=nocgen, 512=has_overlay,
 //   1024=want_specs, 2048=want_stats, 4096=want_bcelines, 8192=want_bcetest, 16384=want_header,
-//   32768=want_parsed_stats, 65536=no_pack_cg, 131072=keep_srcs, 262144=native_be,
-//   524288=want_claims, 1048576=claims_json, 2097152=claims_fail_on_ffi, 4194304=no_restrict
+//   32768=want_parsed_stats
 // Return codes:
 //   0 = success (HostOut holds fout u64 + 14 length-prefixed sections)
 //   1 = compile/checkfree/codegen error (HostOut holds 3 sections: [diags_packed][err_text][parsed_stats])
@@ -958,8 +969,7 @@ var g_sh_verify_rc:         i64     = 0;
 fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                       root_overlay: const u8[:], runtime_ext_text: const u8[:],
                       level:        i64, flags: i64, maxstacks: i64, pointer_bytes: i64,
-                      stk_reserve: u64, stk_gap: u64, stk_budget: u64, out: u8[>..]&,
-                      loaded_errors: i64 = -1) -> i64 {
+                      stk_reserve: u64, stk_gap: u64, stk_budget: u64, out: u8[>..]&) -> i64 {
     let library = (flags & 2) != 0;
     let debug = (flags & 32) != 0;
     let no_bce = (flags & 64) != 0;
@@ -987,14 +997,9 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     var err_txt:      u8[>..] = [];
     var parsed_stats: u8[>..] = [];
 
-    var nd = loaded_errors;
-    if nd < 0 {
-        if keep_srcs { g_prog_keep_srcs = true; }
-        nd = comp_load_program_fs_ov(root_path, stdlib_dirs_nul, root_overlay, has_overlay);
-        if keep_srcs { g_prog_keep_srcs = false; }
-    } else {
-        nd = comp_prepare_loaded_program();
-    }
+    if keep_srcs { g_prog_keep_srcs = true; }
+    var nd = comp_load_program_fs_ov(root_path, stdlib_dirs_nul, root_overlay, has_overlay);
+    if keep_srcs { g_prog_keep_srcs = false; }
     if nd == 0 {
         if want_parsed_stats {
             parsed_stats.append("parsed ok: ");
@@ -1057,12 +1062,33 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         g_bce_collect_claims = want_claims || want_verify;
         comp_bce_program();
         g_bce_collect_claims = false;
+        vsmt_check_nowrap_fns(want_claims || want_verify);
+        if g_bce_cf_fails.len > 0 {
+            vsmt_discharge_bce_ensures_with_native(!want_verify);
+        }
         if want_claims {
             g_sh_claims_rc = comp_format_claims(g_sh_claims_out, g_sh_claims_only[..], claims_json, claims_fail_on_ffi);
         }
         if want_verify {
+            let vopts = VsmtOpts {
+                timeout_ms: g_sh_verify_timeout_ms,
+                json_mode:  claims_json,
+                no_cache:   g_sh_verify_no_cache,
+                replay:     g_sh_verify_replay,
+                no_mutant:  g_sh_verify_no_mutant,
+                bmc_mode:   g_sh_verify_bmc,
+                bmc_unwind: g_sh_verify_unwind,
+            };
             g_sh_verify_rc = comp_verify_smt(g_sh_verify_out, g_sh_claims_only[..],
-                                             g_sh_verify_solver[..], g_sh_verify_timeout_ms, claims_json);
+                                             g_sh_verify_solver[..],
+                                             g_sh_verify_freeze[..],
+                                             g_sh_verify_check_freeze[..],
+                                             g_sh_verify_emit_repro[..],
+                                             g_sh_verify_emit_bmc[..],
+                                             g_sh_verify_sarif[..],
+                                             g_sh_verify_cert[..],
+                                             g_sh_verify_exe[..],
+                                             vopts);
         }
         if want_stats {
             comp_format_bce_stats(stats_out);
@@ -1110,7 +1136,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                              g_prog_pkgs[g_prog_files[pfi].pkg as i64].is_stdlib;
                 if !is_std {
                     g_ast_diags.push(AstDiag {
-                        msg:     ast_text_add(if f_cf.contracts_len > 0 {
+                        msg: ast_text_add(if f_cf.contracts_len > 0 {
                             "contracts (requires/ensures) are not statically verified under --no-bce"
                         } else if (f_cf.flags & FNF_ABORTFREE) != 0 {
                             "abortfree and checkfree are not verified under --no-bce"
@@ -2437,6 +2463,7 @@ export fn klang_sh_dap_stop() {
 // Pure-K main entry point called by `src/k_main.c`.
 // Returns 0..255 as normal exit code, or 256 (`K_HOST_RC_RUN_JIT`) to hand off to TinyCC on OS main thread.
 export fn klang_sh_main(args_nul: const u8[:]) -> i64 {
-    defer { prog_shutdown(); }
+    defer prog_shutdown();
+    defer dap_io_shutdown();
     sh_cli_main(args_nul)
 }

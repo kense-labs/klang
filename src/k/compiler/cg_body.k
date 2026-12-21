@@ -5838,7 +5838,6 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     let elem = g_ast_types[tid as i64].sub;
     let sl = cg_gen_pure(g_cg_b_u32[ab]);
     let vf = cg_verify_fn(elem);
-    let fixed = cg_is_fix(elem);
     let pay = cg_t();
     let pn = cg_t();
     let ok = cg_t();
@@ -5865,14 +5864,12 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     cg_b_ind();
     cg_b_s("int64_t ");
     cg_b_str(kv);
-    cg_b_s(if fixed { " = k_uleb_check(" } else { " = k_uleb_check_image_prefix(" });
+    cg_b_s(" = k_uleb_check(");
     cg_b_str(sl);
     cg_b_s(".data, ");
     cg_b_str(sl);
-    if fixed {
-        cg_b_s(".data + ");
-        cg_b_str(sl);
-    }
+    cg_b_s(".data + ");
+    cg_b_str(sl);
     cg_b_s(".len, &");
     cg_b_str(uv);
     cg_b_s(");\n");
@@ -5903,7 +5900,7 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     g_cg_ind -= 1;
     cg_l1("}");
     var bm = cg_str_add("NULL");
-    if !fixed && cg_has_rel_ref_any(elem) {
+    if !cg_is_fix(elem) && cg_has_rel_ref_any(elem) {
         let base, bstk = cg_bytes_temp();
         bm = base;
         let bn = cg_t();
@@ -5986,66 +5983,6 @@ recursive fn cg_emit_from_bytes(call_nid: u32, ab: i64, d0: CgDst,
     out_rets.push(ok);
 }
 
-recursive fn cg_emit_bounded_print(call_nid: u32, args_base: i64, count: i64) -> bool {
-    // Bound native scratch even for a print inside a recursive function.
-    if count > 16 { return false; }
-    var literal_bytes: i64 = 0;
-    var scalars: i64 = 0;
-    for i in count {
-        let arg = g_cg_b_u32[args_base + i];
-        let tid = tc_get_node_ty(arg);
-        let arg_node = g_ast_nodes[arg as i64];
-        if !cg_simple_text(call_nid, arg, tid) { return false; }
-        if arg_node.kind == NK_STRLIT {
-            literal_bytes += ast_str(arg_node.text).len;
-            if literal_bytes > 256 { return false; }
-        } else {
-            let kind = g_ast_types[tid as i64].kind;
-            if kind != TY_INT && kind != TY_FLT && kind != TY_BOOL { return false; }
-            if g_cg_tf_active && cg_contains_task_await(arg) { return false; }
-            scalars += 1;
-        }
-    }
-
-    let buffer = cg_t();
-    let len = cg_t();
-    let tail = cg_cat_str_s_str(buffer, " + ", len);
-    cg_l1("{");
-    g_cg_ind += 1;
-    cg_b_ind();
-    cg_b_s("uint8_t "); cg_b_str(buffer); cg_b_c('[');
-    cg_b_i64(literal_bytes + 1);
-    if scalars > 0 { cg_b_s(" + "); cg_b_i64(scalars); cg_b_s(" * K_FMT_MAX"); }
-    cg_b_s("];\n");
-    cg_b_ind();
-    cg_b_s("int64_t "); cg_b_str(len); cg_b_s(" = 0;\n");
-    for i in count {
-        let arg = g_cg_b_u32[args_base + i];
-        let arg_node = g_ast_nodes[arg as i64];
-        if arg_node.kind == NK_STRLIT {
-            let text = ast_str(arg_node.text);
-            if text.len == 0 { continue; }
-            let bytes = cg_str_raw(text);
-            cg_b_ind();
-            cg_b_s("K_MEMCPY("); cg_b_str(tail); cg_b_s(", ");
-            cg_b_str(bytes); cg_b_s(", "); cg_b_i64(text.len); cg_b_s(");\n");
-            cg_b_ind();
-            cg_b_str(len); cg_b_s(" += "); cg_b_i64(text.len); cg_b_s(";\n");
-        } else {
-            let formatted = cg_fmt_call(arg, tail);
-            cg_b_ind();
-            cg_b_str(len); cg_b_s(" += "); cg_b_str(formatted); cg_b_s(";\n");
-        }
-    }
-    cg_b_ind();
-    cg_b_str(buffer); cg_b_c('['); cg_b_str(len); cg_b_s("++] = '\\n';\n");
-    cg_b_ind();
-    cg_b_s("k_out_bytes("); cg_b_str(buffer); cg_b_s(", "); cg_b_str(len); cg_b_s(");\n");
-    g_cg_ind -= 1;
-    cg_l1("}");
-    return true;
-}
-
 recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
     let n = g_ast_nodes[call_nid as i64];
     let ab = g_cg_b_u32.len;
@@ -6057,8 +5994,6 @@ recursive fn cg_emit_builtin(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
     let ln = n.line;
 
     if bi == B_PRINT {
-        // These targets commit a whole data stack even for a short line.
-        if g_cg_opts.checked_data_stacks && cg_emit_bounded_print(call_nid, ab, acnt) { return; }
         let can_susp = g_cg_tf_active && acnt == 1 && cg_contains_task_await(g_cg_b_u32[ab]);
         var val_loc = CgLoc {};
         if can_susp { val_loc = cg_rendered_loc(g_cg_b_u32[ab]); }
@@ -8070,21 +8005,10 @@ recursive fn cg_emit_task_result_take(sp_id: u32, access: CgStr, d0: CgDst,
     }
 }
 
-fn cg_direct_await_stage(kind: u8, ci: TcCallInfo) -> u32 {
-    return if kind == TAW_CHILD { cg_task_direct_stage(ci.spec_id, ci) } else { NO_ID };
-}
-
 recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: i64, out_rets: CgStr[>..<]&) {
     let n = g_ast_nodes[call_nid as i64];
     let cd = g_ast_calls[n.b as i64];
     let ci = g_tc_calls[g_tc_naux[call_nid as i64] as i64];
-    let stage = cg_direct_await_stage(cd.task_await, ci);
-    if stage != NO_ID {
-        // The child returns in this poll. Normal call emission passes the
-        // caller's output stacks to the stage and handles result layout.
-        cg_emit_spec_call(call_nid, stage, d0, dst_base, dst_len, out_rets);
-        return;
-    }
     let site_i = cg_tf_find_site(call_nid);
     let state = cg_cat_sc(cg_cat_si("f->wait.s", site_i), ".");
     let resume = g_cg_tf_sites[site_i].resume;
@@ -8226,7 +8150,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
             cg_b_ind(); cg_b_str(state); cg_b_s("child.suspended = 0;\n");
         }
         if em.has_child {
-            cg_b_ind(); cg_b_str(state); cg_b_s("child.child = (k_task_embedded){0};\n");
+            cg_b_ind(); cg_b_str(state); cg_b_s("child.child = (k_task_child){0};\n");
         }
         if em.pending_input_cleanup {
             cg_b_ind(); cg_b_str(state); cg_b_s("child.forwarded = false;\n");
@@ -8260,7 +8184,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
             cg_b_s(";\n");
         }
         cg_b_ind();
-        cg_b_s("if (!k_task_embedded_init(&f->child, &");
+        cg_b_s("if (!k_task_child_init(&f->child, &");
         cg_b_str(state);
         cg_b_s("child, &");
         cg_b_str(em.ops);
@@ -8367,7 +8291,7 @@ recursive fn cg_emit_task_flow_await(call_nid: u32, d0: CgDst, dst_base: i64, ds
         cg_b_ind();
         cg_b_s("k_task_poll ");
         cg_b_str(step);
-        cg_b_s(" = k_task_embedded_poll(&f->child);\n");
+        cg_b_s(" = k_task_child_poll(&f->child);\n");
         cg_b_ind();
         cg_b_s("if (");
         cg_b_str(step);
@@ -11359,8 +11283,7 @@ recursive fn cg_emit_call_ex(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: i
         cg_emit_extern_call(call_nid, sp_id, out_rets);
         return;
     }
-    let stage = cg_task_direct_stage(sp_id, ci);
-    cg_emit_spec_call(call_nid, if stage != NO_ID { stage } else { sp_id }, d0, dst_base, dst_len, out_rets);
+    cg_emit_spec_call(call_nid, sp_id, d0, dst_base, dst_len, out_rets);
 }
 
 recursive fn cg_emit_call(call_nid: u32, d0: CgDst, out_rets: CgStr[>..<]&) {
@@ -11508,6 +11431,7 @@ recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
     let k = n.kind;
     if k == NK_IDENT { return g_tc_nsym[nid as i64] == target_vid; }
     if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return false; }
         var i: u32 = 0;
         while i < n.b {
             if cg_loop_mentions_var(g_ast_node_ids[(n.a + i) as i64], target_vid) { return true; }
@@ -11542,6 +11466,7 @@ recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
         return false;
     }
     if k == NK_VARDECL {
+        if (n.flags & NF_FLAG6) != 0 { return false; }
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len {
@@ -13352,33 +13277,6 @@ fn cg_open_task_ret_dst(sp_id: u32, ri: u32) -> CgDst {
     return cg_fresh_lv(res, rt);
 }
 
-// A materialized variable-size value already has its final byte layout.
-fn cg_copy_task_result(nid: u32, ri: u32, result_type: u32) -> bool {
-    if cg_cls(result_type) != SC_VARIABLE || cg_has_fill(nid) { return false; }
-    let expr = g_ast_nodes[nid as i64];
-    let value = if expr.kind == NK_CALL && g_tc_nbi[nid as i64] == B_COPY {
-        cg_call_first_arg(nid)
-    } else {
-        nid
-    };
-    if g_ast_nodes[value as i64].kind != NK_IDENT || cg_has_fill(value) ||
-       !cg_teq(tc_get_node_ty(value), result_type) { return false; }
-    let loc = cg_gen_loc(value);
-    if !cg_teq(loc.t, result_type) { return false; }
-    let size = cg_size_x(result_type, loc.s);
-    cg_b_ind();
-    cg_b_s("f->");
-    cg_b_str(cg_task_result_field(ri));
-    cg_b_s(" = k_task_copy_result(&f->");
-    cg_b_str(cg_task_result_stk_field(ri));
-    cg_b_s(", ");
-    cg_b_str(loc.s);
-    cg_b_s(", ");
-    cg_b_str(size);
-    cg_b_s(");\n");
-    return true;
-}
-
 recursive fn cg_gen_normal_return(vals_off: u32, vals_len: u32, on_error: bool = false) {
     let sp_id = g_cg_curspec;
     let sp = g_tc_specs[sp_id as i64];
@@ -13410,13 +13308,11 @@ recursive fn cg_gen_normal_return(vals_off: u32, vals_len: u32, on_error: bool =
         } else {
             var i: u32 = 0;
             while i < vals_len {
+                let dst = cg_open_task_ret_dst(sp_id, i);
                 let vi = g_ast_node_ids[(vals_off + i) as i64];
                 let rt = g_tc_type_ids[(sp.rets_off + i) as i64];
-                if !cg_copy_task_result(vi, i, rt) {
-                    let dst = cg_open_task_ret_dst(sp_id, i);
-                    if cg_is_bytes_t(rt) { cg_gen_construct(vi, dst.s, dst.t, dst.lenlv); }
-                    else { cg_gen_any(vi, dst); }
-                }
+                if cg_is_bytes_t(rt) { cg_gen_construct(vi, dst.s, dst.t, dst.lenlv); }
+                else { cg_gen_any(vi, dst); }
                 i += 1;
             }
         }
@@ -14962,9 +14858,10 @@ recursive fn cg_gen_any(nid: u32, d: CgDst) {
                 } else if cg_empty_layout(vdecl.fields_off, vdecl.fields_len) {
                     bn = cg_fixed_local(vt, bn, cg_str_add("{0}"), false, binder);
                 } else if payload.len > 0 {
-                    bn = cg_fixed_local(vt, bn, CgStr {}, true, binder);
-                    cg_b_ind(); cg_b_s("K_MEMCPY(&"); cg_b_str(bn); cg_b_s(", ");
-                    cg_b_str(payload); cg_b_s(", sizeof("); cg_b_str(bn); cg_b_s("));\n");
+                    let off = cg_str_begin();
+                    cg_str_push_s("*("); cg_str_push_str(cg_ct0(vt)); cg_str_push_s(" *)(");
+                    cg_str_push_str(payload); cg_str_push_c(')');
+                    bn = cg_fixed_local(vt, bn, cg_str_end(off), true, binder);
                 } else {
                     bn = cg_fixed_local(vt, bn, cg_cat_str_s_str(sv, ".u.v_", cg_sanitize_ast(vdecl.name)), true, binder);
                 }

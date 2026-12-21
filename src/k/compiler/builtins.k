@@ -73,7 +73,9 @@ const B_C_FN_PTR:               i8 = 41;
 const B_PROVE:                  i8 = 42;
 const B_REQUIRE:                i8 = 43;
 const B_ENSURE:                 i8 = 44;
-const B_COUNT:                  i8 = 45;
+const B_OLD:                    i8 = 45;
+const B_DISTINCT:               i8 = 46;
+const B_COUNT:                  i8 = 47;
 
 struct BuiltinMeta {
     minargs: u8  = 0,
@@ -204,6 +206,8 @@ fn comp_builtin_meta(k: i8) -> BuiltinMeta {
         B_PROVE => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_REQUIRE => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_ENSURE => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_OLD => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_DISTINCT => BuiltinMeta { minargs: 2, maxargs: 2 },
         B_ABORT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_EXIT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_HARDWARE_THREADS => BuiltinMeta { minargs: 0, maxargs: 0, ret_ch: 'i' },

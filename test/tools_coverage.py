@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
 import stat
 import subprocess
@@ -54,8 +53,7 @@ def check_tools_coverage(exe: Path):
         # 1. Builtin link flags (`--gfx-link`, `--physics-link`, invalid)
         r_tc0 = run_k(exe, ["toolchain", "--json"], env=env)
         assert r_tc0.returncode == 0, r_tc0
-        toolchain = json.loads(r_tc0.stdout)
-        builtins = set(toolchain.get("builtin", []))
+        builtins = set(json.loads(r_tc0.stdout).get("builtin", []))
         r = run_k(exe, ["--gfx-link", "cc"], env=env)
         if "gfx" in builtins:
             assert r.returncode == 0 and r.stdout.strip().endswith(".rsp"), r
@@ -322,16 +320,15 @@ def check_tools_coverage(exe: Path):
             import pty
             import select
             slow_cc = root / "slow-cc"
-            compiler = shlex.quote(toolchain["cc"]["path"])
             make_exec(
                 slow_cc,
                 '#!/bin/sh\n'
-                f'if [ "$1" = "--version" ]; then exec {compiler} "$@"; fi\n'
+                'if [ "$1" = "--version" ]; then echo "clang version 19.0.0"; exit 0; fi\n'
                 'printf "\\033[32mcompiling very long progress status line '
                 + "x" * 110
                 + '\\033[0m\\033X\\tdetail\\r\\n"\n'
                 'sleep 0.4\n'
-                f'exec {compiler} "$@"\n',
+                'exec /usr/bin/clang "$@"\n',
             )
             master_fd, slave_fd = pty.openpty()
             env_pty = env.copy()

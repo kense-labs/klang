@@ -2036,35 +2036,57 @@
     });
     renderBceMode("on");
 
-    // --- Applet 4: Cordis Microkernel Service Graph ---
-    var nodeBtns = shell.querySelectorAll("[data-node]");
-    var cordisTitle = document.getElementById("k-cordis-title");
-    var cordisAbi = document.getElementById("k-cordis-abi");
-    var cordisDetail = document.getElementById("k-cordis-detail");
-    var cordisLog = document.getElementById("k-cordis-log");
-    var cordisGenBadge = document.getElementById("k-cordis-gen-badge");
-    var tcpGeneration = document.getElementById("k-tcp-generation");
-    var swapBtn = document.getElementById("k-cordis-swap");
-    var faultBtn = document.getElementById("k-cordis-fault");
+    // --- Applet 4: Pure-K Standard Library Explorer ---
+    var modBtns = shell.querySelectorAll("[data-stdlib-mod]");
+    var stdTitle = document.getElementById("k-stdlib-title");
+    var stdProof = document.getElementById("k-stdlib-proof");
+    var stdDetail = document.getElementById("k-stdlib-detail");
+    var stdCode = document.getElementById("k-stdlib-code");
+    var curMod = "http";
 
-    var curGen = 1;
-    var curNode = "tcp";
-
-    var NODE_SPECS = {
-      tcp: {
-        abi: "k_cordis_tcp_stream_v1",
-        zh: "从锁定的依赖图激活有界 TCP 流。已有读取器和任务保留其原代际，直到排空释放。",
-        en: "The host activates a bounded TCP stream from a verified lock. Readers and tasks retain their original generation until they drain."
+    var STDLIB_SPECS = {
+      http: {
+        file: "stdlib/http/server.k + stdlib/crypto/tls.k",
+        proof: "100.00% cov · TLA+ & Z3",
+        zh: "纯 K RFC 8446 TLS 1.3 + HTTP/1.1 & H2 服务端：UFCS 链式响应构建、粘性错误锁存、请求走私防护与 CancelToken 优雅停机，零 OpenSSL 依赖。",
+        en: "Pure-K RFC 8446 TLS 1.3 + HTTP/1.1 & H2 server: fluent UFCS responses with sticky error safety, smuggling hardening, and CancelToken graceful shutdown — zero OpenSSL.",
+        code:
+          'res.set_status(200)\n' +
+          '   .header("Cache-Control", "public, max-age=60")\n' +
+          '   .json("{\\"ok\\":true}");\n' +
+          'http_server::serve_listener(fd, cfg, cancel_tok) { req, res => ... };'
       },
-      policy: {
-        abi: "k_cordis_tcp_policy_v1",
-        zh: "队列策略限制新读取器的槽位数。队列满时，流暂停读取。",
-        en: "The optional policy limits a new reader's queue capacity. The stream stops reading while its queue is full."
+      sql: {
+        file: "stdlib/sql.k",
+        proof: "100.00% cov · TLA+ (3/3 mutants)",
+        zh: "类型化 SQL 参数构建器、防注入 quote_ident / bind_query（$1..$N 与 ?）、有界 LIFO 连接池 ConnPool 与严格 LIFO 保存点事务状态机 TxState。",
+        en: "Typed SQL Params builder, injection-safe quote_ident / bind_query ($1..$N and ?), bounded LIFO ConnPool, and strict LIFO savepoint TxState.",
+        code:
+          'var p = sql::Params { .. };\n' +
+          'p.text_val("alice\' OR \'1\'=\'1").int_val(10);\n' +
+          'sql::bind_query("SELECT id FROM users WHERE name=$1 LIMIT $2", p, out);'
       },
-      diagnostics: {
-        abi: "k_cordis_diagnostics_v1",
-        zh: "语言服务器使用版本化的原生诊断提供者，并在请求期间保留提供者代际。",
-        en: "The language server uses a versioned native diagnostics provider and retains its generation for each request."
+      async: {
+        file: "stdlib/context.k + stdlib/sync.k + stdlib/trace.k",
+        proof: "100.00% cov · TLA+ & TSan",
+        zh: "词法 task_scope 结构化并发、级联 Context 截止时间与取消、毫秒级唤醒阻塞 I/O 的 CancelToken，以及 W3C traceparent / OTLP Span 批导出。",
+        en: "Lexical task_scope structured concurrency, cascading Context deadlines/cancellation, socket-wakeable CancelToken, and W3C traceparent / OTLP spans.",
+        code:
+          'task_scope(fetch_user(id), fetch_orders(id)) { sc =>\n' +
+          '    user = sc.join(0); orders = sc.join(1);\n' +
+          '}\n' +
+          'context::cancel_ctx(req_ctx); sync::cancel_token_cancel(tok);'
+      },
+      pki: {
+        file: "stdlib/crypto/pkcs8.k + stdlib/crypto/x509.k",
+        proof: "100.00% cov · OpenSSL byte-identical",
+        zh: "纯 K 恒定时间 Ed25519 / P-256 / RSA / AES-256-GCM、RFC 5958 PKCS#8 与 RFC 2986 CSR 链式签发验签、X.509 v3 证书链与 JWKS OIDC 校验。",
+        en: "Constant-time Ed25519 / P-256 / RSA / AES-256-GCM, RFC 5958 PKCS#8 & RFC 2986 CSR builder/verifier, X.509 v3 chain validation, and JWKS OIDC.",
+        code:
+          'var b = pkcs8::CsrBuilder { .. };\n' +
+          'b.cn("api.example.com").org("K").san_dns("api.example.com")\n' +
+          ' .build_ed25519_pem(seed, csr_pem);\n' +
+          'pkcs8::parse_and_verify_csr_pem(csr_pem, parsed);'
       }
     };
 
@@ -2073,16 +2095,11 @@
       modBtns.forEach(function (b) {
         b.classList.toggle("is-selected", b.getAttribute("data-stdlib-mod") === id);
       });
-      var spec = NODE_SPECS[id] || NODE_SPECS.tcp;
-      if (cordisTitle) cordisTitle.textContent = "Service Contract · " + id;
-      if (cordisAbi) cordisAbi.textContent = spec.abi;
-      if (cordisDetail) cordisDetail.textContent = isZh() ? spec.zh : spec.en;
-      if (cordisLog) {
-        cordisLog.innerHTML = customLog || (
-          "[cordis] lock verified · sha256:9f4c…82a1 · active gen #" + curGen + "\n" +
-          "[host]   in-flight requests pinned to gen #" + curGen + " · 0 dropped streams"
-        );
-      }
+      var spec = STDLIB_SPECS[id] || STDLIB_SPECS.http;
+      if (stdTitle) stdTitle.textContent = spec.file;
+      if (stdProof) stdProof.textContent = spec.proof;
+      if (stdDetail) stdDetail.textContent = isZh() ? spec.zh : spec.en;
+      if (stdCode) stdCode.innerHTML = highlightKHtml(spec.code);
     }
 
     modBtns.forEach(function (b) {
@@ -2090,21 +2107,104 @@
     });
     renderStdlibMod("http");
 
-    if (swapBtn) {
-      swapBtn.addEventListener("click", function () {
-        var prev = curGen;
-        curGen = (curGen % 5) + 1;
-        if (tcpGeneration) tcpGeneration.textContent = "provider · gen #" + curGen + " · pinned";
-        if (cordisGenBadge) {
-          cordisGenBadge.textContent = isZh()
-            ? ("当前激活代际：gen #" + curGen + " (零停机切换完成)")
-            : ("Active generation: gen #" + curGen + " (atomic cutover)");
-        }
-        renderCordisNode(
-          "tcp",
-          "[cordis] verifying candidate TCP stream provider gen#" + curGen + " ABI & SHA-256... OK\n" +
-          "[cordis] readers #408..#419 drained on gen #" + prev + " · new traffic routed to gen #" + curGen
-        );
+    // --- Applet 5: k verify Native Formal Prover ---
+    var vfBtns = shell.querySelectorAll("[data-vf-case]");
+    var vfFile = document.getElementById("k-vf-file");
+    var vfBadge = document.getElementById("k-vf-badge");
+    var vfCode = document.getElementById("k-vf-code");
+    var vfCmd = document.getElementById("k-vf-cmd");
+    var vfStatus = document.getElementById("k-vf-status-tag");
+    var vfOut = document.getElementById("k-vf-output");
+    var vfNote = document.getElementById("k-vf-note");
+    var curVfCase = "bsearch";
+
+    var VF_CASES = {
+      bsearch: {
+        file: "binary_search.k",
+        cmd: "$ k verify --json binary_search.k",
+        badgeZh: "SMT-Verified · 0 外部依赖",
+        badgeEn: "SMT-Verified · 0 External Deps",
+        code:
+          'fn binary_search(xs: const i64[:], key: i64) -> i64\n' +
+          '    requires xs.len <= 1000\n' +
+          '    ensures found_ok: result < 0 || (0 <= result && result < xs.len && xs[result] == key)\n' +
+          '{\n' +
+          '    var lo: i64 = 0; var hi: i64 = xs.len;\n' +
+          '    ghost var steps: i64 = 0;\n' +
+          '    while lo < hi\n' +
+          '        invariant 0 <= lo && lo <= hi && hi <= xs.len && steps >= 0\n' +
+          '        decreases hi - lo\n' +
+          '    {\n' +
+          '        ghost { steps += 1; }\n' +
+          '        let mid = lo + (hi - lo) / 2;\n' +
+          '        if xs[mid] == key { return mid; }\n' +
+          '        if xs[mid] < key { lo = mid + 1; } else { hi = mid; }\n' +
+          '    }\n' +
+          '    return -1;\n' +
+          '}',
+        out:
+          '<span class="diag-ok">✓ [SMT-Verified]</span> binary_search :: ensures found_ok (builtin pure-K prover)\n' +
+          '  • Phase 1 K_WITNESS:  sat (non-vacuous preconditions)\n' +
+          '  • Phase 2 K_MUTANT:   caught (spec rejects mutated return)\n' +
+          '  • Phase 3 K_PROOF:    Base + Preservation + Decreases + Early-Return + No-Overflow\n' +
+          '  • ghost `steps`:      0 bytes emitted in machine code',
+        noteZh: "<strong>循环归纳 + 早退证明：</strong>无需安装 Z3，编译器内置纯 K 证明器直接完成二分查找的早退 return、无溢出 mid 计算与 ghost 擦除证明。",
+        noteEn: "<strong>Inductive Loop + Early Return:</strong> Proved end-to-end by K's built-in pure-K prover with zero external installs — covering early return, overflow-free mid, and erased ghost state."
+      },
+      recursion: {
+        file: "tri_sum.k",
+        cmd: "$ k verify --json tri_sum.k",
+        badgeZh: "良基强归纳 · SMT-Verified",
+        badgeEn: "Well-Founded Induction · Verified",
+        code:
+          'recursive fn tri_sum(n: i64) -> i64\n' +
+          '    requires 0 <= n && n <= 1000\n' +
+          '    ensures closed: 2 * result == n * (n + 1)\n' +
+          '    decreases n\n' +
+          '{\n' +
+          '    if n == 0 { return 0; }\n' +
+          '    return n + tri_sum(n - 1);\n' +
+          '}',
+        out:
+          '<span class="diag-ok">✓ [Compiler-Proved]</span> decreases n >= 0 &amp; strictly decreases (n - 1 &lt; n)\n' +
+          '<span class="diag-ok">✓ [SMT-Verified]</span>    tri_sum :: ensures closed (2 * result == n * (n + 1))\n' +
+          '  • polynomial elimination: 2 * (n + call_res) - n*(n+1) == 0\n' +
+          '  • circular recursion without `decreases` is fail-closed rejected',
+        noteZh: "<strong>声音性保障（Z3 Theorem 19）：</strong>自递归调用必须先证明 <code>0 &lt;= decreases(args) &lt; decreases(params)</code> 才引入归纳假设，彻底杜绝无终止循环自证。",
+        noteEn: "<strong>Soundness (Z3 Theorem 19):</strong> Self-recursion must prove <code>0 &lt;= decreases(args) &lt; decreases(params)</code> before assuming the inductive hypothesis, blocking circular self-proofs."
+      },
+      nowrap_par: {
+        file: "nowrap_par.k",
+        cmd: "$ k check nowrap_par.k && k claims --json nowrap_par.k",
+        badgeZh: "无溢出 + 无竞态并行",
+        badgeEn: "Overflow-Free + Race-Free",
+        code:
+          'nowrap fn sq_plus1(x: i64) -> i64\n' +
+          '    requires -1000 <= x && x <= 1000\n' +
+          '    ensures positive: result >= 1\n' +
+          '{ return x * x + 1; }\n\n' +
+          'fn par_add1(dst: i64[:], src: const i64[:])\n' +
+          '    requires dst.len == src.len\n' +
+          '    requires distinct(dst, src)\n' +
+          '{\n' +
+          '    par for i in 0..dst.len { dst[i] = src[i] + 1; }\n' +
+          '}',
+        out:
+          '<span class="diag-ok">✓ [nowrap]</span>  sq_plus1 proven overflow-free (0..1,000,001 in i64)\n' +
+          '<span class="diag-ok">✓ [par for]</span> par_add1 proven race-free (injective affine write + distinct slices)\n' +
+          '  • C codegen: #pragma omp parallel for schedule(static)\n' +
+          '  • C codegen: #pragma clang loop vectorize(enable) interleave(enable)',
+        noteZh: "<strong>把证明花在优化上：</strong><code>nowrap</code> 静态排除溢出，<code>par for</code> 静态证明单射无别名后直接输出 OpenMP / Clang SIMD 并行指令。",
+        noteEn: "<strong>Proofs Spent on Speed:</strong> <code>nowrap</code> proves overflow freedom statically; <code>par for</code> proves disjoint writes and emits OpenMP / Clang SIMD pragmas automatically."
+      }
+    };
+
+    function renderVerifyCase(kind) {
+      curVfCase = kind;
+      var zh = isZh();
+      var spec = VF_CASES[kind] || VF_CASES.bsearch;
+      vfBtns.forEach(function (b) {
+        b.setAttribute("aria-pressed", b.getAttribute("data-vf-case") === kind ? "true" : "false");
       });
       if (vfFile) vfFile.textContent = spec.file;
       if (vfCmd) vfCmd.textContent = spec.cmd;
@@ -2118,21 +2218,11 @@
       if (vfNote) vfNote.innerHTML = zh ? spec.noteZh : spec.noteEn;
     }
 
-    if (faultBtn) {
-      faultBtn.addEventListener("click", function () {
-        if (cordisGenBadge) {
-          cordisGenBadge.textContent = isZh()
-            ? ("异常已拦截：保留稳定代际 gen #" + curGen)
-            : ("Fault blocked: preserved healthy gen #" + curGen);
-        }
-        renderCordisNode(
-          "tcp",
-          "[cordis] candidate gen #" + (curGen + 1) + " failed SHA-256 / health probe!\n" +
-          "[cordis] ROLLBACK: kept active gen #" + curGen + " online · 0 readers interrupted"
-        );
-      });
-    }
-    renderCordisNode("tcp");
+    vfBtns.forEach(function (b) {
+      b.addEventListener("click", function () { renderVerifyCase(b.getAttribute("data-vf-case")); });
+    });
+    renderVerifyCase("bsearch");
+
     window.__kRefreshStudioLocale = function () {
       renderStackStep(curStep);
       renderVerifyCase(curVfCase);

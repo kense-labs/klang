@@ -2559,10 +2559,6 @@ recursive fn opt_node(nid: u32) -> u32 {
 recursive fn opt_nonblock(nid: u32) -> u32 {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
-    if k == NK_FLTLIT && n.text.len > 0 && opt_is_f32(tc_get_node_ty(nid)) {
-        let v = tc_float_literal_value(n, true);
-        if v != g_ast_f64s[n.a as i64] { return opt_new_flt(nid, v); }
-    }
     if k == NK_INTLIT || k == NK_FLTLIT || k == NK_BOOLLIT || k == NK_STRLIT ||
        k == NK_NULLLIT || k == NK_SELFREF || k == NK_CONTINUE || k == NK_FNDECL {
         return nid;
@@ -2718,8 +2714,18 @@ recursive fn opt_nonblock(nid: u32) -> u32 {
             let cid = g_tc_naux[nid as i64] as i64;
             let ci = g_tc_calls[cid];
             if ci.scope_ctrl != NO_ID {
-                if (ci.flags & (CF_SCOPE_WAIT | CF_SCOPE_WAITFOR)) != 0 && cd.args_len > 0 {
-                    g_ast_node_ids[cd.args_off as i64] = opt_node(g_ast_node_ids[cd.args_off as i64]);
+                var ai: u32 = 0;
+                while ai < cd.args_len {
+                    let idx = (cd.args_off + ai) as i64;
+                    g_ast_node_ids[idx] = opt_in(nid, g_ast_node_ids[idx]);
+                    ai += 1;
+                }
+                if ci.fv_body != NO_ID {
+                    if g_ast_nodes[ci.fv_body as i64].kind == NK_BLOCK {
+                        opt_block(ci.fv_body);
+                    } else {
+                        g_tc_calls[cid].fv_body = opt_node(ci.fv_body);
+                    }
                 }
                 return nid;
             }

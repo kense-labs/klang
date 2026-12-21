@@ -111,7 +111,6 @@ const TCNF_HAS_DEFAULTINIT:    u32 = 16777216;
 const TCNF_FLEXINT:            u32 = 33554432;
 const TCNF_LITFLOAT:           u32 = 67108864;
 const TCNF_FIELDREF:           u32 = 134217728;
-const TCNF_FLOAT_CONST:        u32 = 536870912;
 const TCNF_FNREF:              u32 = 268435456;
 
 struct TcTaskBox {
@@ -592,7 +591,6 @@ const SPF_OUTOFLINE:      u32 = 1024;
 const SPF_CINLINE:        u32 = 2048;
 const SPF_NEVER_RETURNS:  u32 = 4096;
 const SPF_LONG_RETURN:    u32 = 8192;
-const SPF_TASK_ERASED:    u32 = 16384;
 
 struct TcOuterFn {
     fn_id:        u32  = NO_ID,
@@ -1314,9 +1312,9 @@ var g_tc_loop_ht_ep:     u32[32768]           = [0; 32768];
 var g_tc_loop_ht_cur_ep: u32[32]              = [0; 32];
 var g_tc_loop_ht_epoch:  u32                  = 0;
 // Intrusive O(1) hash chain parallel to g_tc_scope_vars for tc_lookup_local_var
-var g_tc_lvar_head: i32[>..<] = [];
+var g_tc_lvar_head: i32[256]  = [-1; 256];
 var g_tc_lvar_prev: i32[>..<] = [];
-var g_tc_lvar_bkt:  u32[>..<] = [];
+var g_tc_lvar_bkt:  u8[>..<]  = [];
 // Cached global static value candidates for tc_root_candidates (invalidated on g_tc_glob_ver / glob count)
 var g_tc_glob_ver:       u32                  = 0;
 var g_tc_rcand_built_n:  i64                  = -1;
@@ -1744,8 +1742,8 @@ fn tc_reset() {
         g_tc_loop_ht_cur_ep[bsi] = 0;
         bsi += 1;
     }
-    g_tc_lvar_head.clear();
-    g_tc_lvar_head.resize(256, -1);
+    var lvi: i64 = 0;
+    while lvi < 256 { g_tc_lvar_head[lvi] = -1; lvi += 1; }
     g_tc_lvar_prev.clear();
     g_tc_lvar_bkt.clear();
     g_tc_glob_ver += 1;
@@ -3456,7 +3454,6 @@ fn tc_release_scratch() {
     g_tc_flow_locs.clear();
     g_tc_flow_glbs.clear();
     g_tc_flow_kills.clear();
-    g_tc_lvar_head.clear();
     g_tc_lvar_prev.clear();
     g_tc_lvar_bkt.clear();
     g_tc_rcand_keys.clear();

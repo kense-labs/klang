@@ -326,7 +326,6 @@ fn decode_string(text: u8[:], at: i64, end: i64, out: u8[>..]&) -> const u8[:], 
         if pos > run { out.append(text[run..pos]); }
         if pos >= end { break; }
         pos++;
-        if c != '\\' { out.push(c); continue; }
         guard pos < end else { return out[first..], false; }
         let e = text[pos];
         pos++;
@@ -472,7 +471,7 @@ fn scan_exponent(text: u8[:], at: i64) -> i64, i64 {
     let start = pos;
     var e = 0;
     while pos < text.len && ascii::is_digit(text[pos]) {
-        if e < 20000000000 { e = e * 10 + (text[pos] - '0'); }
+        if e < 100000000 { e = e * 10 + (text[pos] - '0'); }
         pos++;
     }
     if pos == start { return 0, at; }
@@ -761,13 +760,10 @@ fn read_string(r: Reader&, scratch: u8[>..]&) -> const u8[:] {
     if end < 0 { fail(r, "bad string"); return ""; }
     r.pos = end + 1;
     if !escaped { return r.text[start..end]; }
-    let mark = scratch.len;
     let s, ok = decode_string(r.text, start, end, scratch);
     if !ok {
-        scratch.resize(mark);
         r.pos = start - 1;
         fail(r, "bad escape");
-        return "";
     }
     return s;
 }

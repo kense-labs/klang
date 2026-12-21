@@ -168,30 +168,36 @@ element type `from_bytes` accepts.
 
 ## 6. Generating the verifier per type
 
-`cg_verify_fn` in `src/k/compiler/cg_types.k` generates a verifier per element
-type. The verifier takes a pointer `p`, payload byte count `n` and optional
-bitmap `bm`. It returns the element count or −1. For layouts that require
-content validation, `cg_emit_verify_walk_nest` emits checks for nested struct
-fields and variant payloads, including relative-reference fields.
+The verifier is generated per element type, like the existing size and equality
+functions (`k_size_T`, `EmitEqWalk`). Its signature is `k_verify_T(const
+uint8_t *p, int64_t n, uint8_t *bm) -> int64_t`; it returns the element count or
+−1. `EmitVerifyWalk` in `codegen_types.h` generates it using a case for each
+type kind and the layout rules (`Layout`, C.2). The generated code recurses into
+struct fields and variant payloads, checking each relative-reference field. The
+implementation adds about 250 lines to codegen.
 
-* **Fixed elements.** When the layout needs no checks on stored values, the
-  verifier checks whether the payload length is a multiple of the element
-  width and uses the quotient as the count. This takes constant time for a
-  nonzero width. Otherwise, a single walk checks tag ranges, limited-array
-  lengths, and links using `0 <= f + o < n && (f + o) % sizeof(T) == 0`.
-  Both paths use `bm = NULL` and require no scratch memory.
-* **Variable elements.** The first walk frames the payload. When the layout
-  can contain links, it also marks each element start in `bm`, a bitmap of
-  one bit per payload byte. The second walk looks up each link in the bitmap.
-  The `(n + 7) / 8` bytes of scratch are released at the end of the statement.
+* **Fixed elements.** Element starts are implicit, so a single walk does all
+  the checks: it range-checks tags, bounds limited-array lengths, and
+  validates a link with `0 <= f + o < n && (f + o) % sizeof(T) == 0`. No
+  scratch memory is needed, and `bm` is passed as null.
+* **Variable elements.** These need two walks of the same shape. The first
+  walk frames the payload and sets a bit per element start in `bm`, a bitmap
+  of one bit per payload byte on a scratch data stack. The second walk goes
+  over the payload again and looks up each link in the bitmap. The scratch is
+  `(n + 7) / 8` bytes on a statement-scoped stack, so it is released at the
+  end of the statement.
 * **Bounds.** Every read is bounded before it happens, and the varint decoders
   are the bounded `k_uleb_check` / `k_zig_check` (runtime.h) rather than the
   ordinary ones, which loop until a terminator the image may not contain.
-* **Cost.** When content checks are required, verification takes one or two
-  linear passes over the payload. Fixed elements require no allocation.
-  Variable elements with links use one bitmap. The copy after verification
-  still scales with the payload length. `samples/25_serialize.k` reports the
-  measured time for its index on stderr.
+* **Element types with no relative references** skip the link pass. **Types
+  that need no checks** (fixed, with no tag to range-check, no limited-array
+  length to bound and no link) are skipped over as opaque bytes rather than
+  walked field by field.
+* Cost: verification takes one or two linear passes over the payload, with
+  no allocation for fixed elements and one bitmap for variable ones. It is
+  O(n) and branch-light, the same order as the copy that follows it, which
+  matches the FlatBuffers experience. `samples/25_serialize.k` reports
+  the measured time for its own index on stderr.
 
 Limited arrays are a special case. Slots past the stored length were never
 written (§5.3), so the walk checks the links in the live slots only, and then

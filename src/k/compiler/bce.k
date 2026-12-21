@@ -1417,11 +1417,163 @@ recursive fn bce_apply_ensures_expr(expr_nid: u32, fn_id: u32, rb: BceBase,
     return true;
 }
 
+fn bce_root_ident_var(nid: u32) -> u32 {
+    var cur = nid;
+    var depth: i32 = 0;
+    while cur != NO_ID && cur < g_ast_nodes.len && depth < 16 {
+        let n = g_ast_nodes[cur as i64];
+        if n.kind == NK_IDENT {
+            return if cur < g_tc_nsym.len { g_tc_nsym[cur as i64] } else { NO_ID };
+        }
+        if n.kind == NK_SLICEEXPR || n.kind == NK_UNARY || n.kind == NK_DOT || n.kind == NK_INDEX {
+            cur = n.a;
+            depth += 1;
+            continue;
+        }
+        break;
+    }
+    return NO_ID;
+}
+
+fn bce_contract_param_index(nid: u32, fn_id: u32) -> i64 {
+    if nid == NO_ID || nid >= g_ast_nodes.len || g_ast_nodes[nid as i64].kind != NK_IDENT { return -1; }
+    let nm = ast_str(g_ast_nodes[nid as i64].text);
+    let f = g_ast_fns[fn_id as i64];
+    var pi: u32 = 0;
+    while pi < f.params_len {
+        if ast_span_eq_str(g_ast_params[(f.params_off + pi) as i64].name, nm) { return pi as i64; }
+        pi += 1;
+    }
+    return -1;
+}
+
+recursive fn bce_contract_has_distinct(nid: u32, na: const u8[:], nb: const u8[:]) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_BINARY && n.op == TK_ANDAND {
+        return bce_contract_has_distinct(n.a, na, nb) || bce_contract_has_distinct(n.b, na, nb);
+    }
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            let a0 = g_ast_node_ids[cd.args_off as i64];
+            let a1 = g_ast_node_ids[(cd.args_off + 1) as i64];
+            if g_ast_nodes[a0 as i64].kind == NK_IDENT && g_ast_nodes[a1 as i64].kind == NK_IDENT {
+                let s0 = ast_str(g_ast_nodes[a0 as i64].text);
+                let s1 = ast_str(g_ast_nodes[a1 as i64].text);
+                return (sh_bytes_eq(s0, na) && sh_bytes_eq(s1, nb)) || (sh_bytes_eq(s0, nb) && sh_bytes_eq(s1, na));
+            }
+        }
+    }
+    return false;
+}
+
+// Returns: 1 = proved distinct, -1 = definite alias (same root), 0 = unknown.
+fn bce_check_distinct_pair(fn_id: u32, p_a: u32, p_b: u32, an: const u32[:]) -> i8 {
+    let ia = bce_contract_param_index(p_a, fn_id);
+    let ib = bce_contract_param_index(p_b, fn_id);
+    if ia < 0 || ib < 0 || ia >= an.len || ib >= an.len { return 0; }
+    let ra = bce_root_ident_var(an[ia]);
+    let rb = bce_root_ident_var(an[ib]);
+    if ra == NO_ID || rb == NO_ID { return 0; }
+    if ra == rb { return -1; }
+    let fa = g_tc_vars[ra as i64].flags;
+    let fb = g_tc_vars[rb as i64].flags;
+    let ca = (fa & VF_ISPARAM) == 0 && !tc_is_ref_or_slice(g_tc_vars[ra as i64].type_id);
+    let cb = (fb & VF_ISPARAM) == 0 && !tc_is_ref_or_slice(g_tc_vars[rb as i64].type_id);
+    if ca && cb { return 1; }
+    if (ca && (fb & VF_ISPARAM) != 0) || (cb && (fa & VF_ISPARAM) != 0) { return 1; }
+    if (fa & VF_ISPARAM) != 0 && (fb & VF_ISPARAM) != 0 &&
+       g_bce_judging != NO_ID && g_bce_judging < g_tc_specs.len {
+        let csp = g_tc_specs[g_bce_judging as i64];
+        var cpa: i64 = -1;
+        var cpb: i64 = -1;
+        var pi:  u32 = 0;
+        while pi < csp.params_len {
+            let pv = g_tc_var_ids[(csp.params_off + pi) as i64];
+            if pv == ra { cpa = pi; }
+            if pv == rb { cpb = pi; }
+            pi += 1;
+        }
+        if cpa >= 0 && cpb >= 0 && cpa != cpb {
+            if bce_spec_distinct_pair(g_bce_judging, cpa as u32, cpb as u32) { return 1; }
+            let cf = g_ast_fns[csp.fn_id as i64];
+            if (cpa as u32) < cf.params_len && (cpb as u32) < cf.params_len {
+                let na = ast_str(g_ast_params[(cf.params_off + (cpa as u32)) as i64].name);
+                let nb = ast_str(g_ast_params[(cf.params_off + (cpb as u32)) as i64].name);
+                var ci: u32 = 0;
+                while ci < cf.contracts_len {
+                    let ct = g_ast_contracts[(cf.contracts_off + ci) as i64];
+                    if !ct.is_ensures && bce_contract_has_distinct(ct.expr, na, nb) { return 1; }
+                    ci += 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+recursive fn bce_check_distinct_contract(expr_nid: u32, fn_id: u32, an: const u32[:],
+                                         call_nid: u32, cname: const u8[:]) {
+    if expr_nid == NO_ID || expr_nid >= g_ast_nodes.len { return; }
+    let n = g_ast_nodes[expr_nid as i64];
+    if n.kind == NK_BINARY && n.op == TK_ANDAND {
+        bce_check_distinct_contract(n.a, fn_id, an, call_nid, cname);
+        bce_check_distinct_contract(n.b, fn_id, an, call_nid, cname);
+        return;
+    }
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            let res = bce_check_distinct_pair(fn_id, g_ast_node_ids[cd.args_off as i64],
+                                              g_ast_node_ids[(cd.args_off + 1) as i64], an);
+            let cn = g_ast_nodes[call_nid as i64];
+            if res == 1 {
+                if g_bce_collect_claims {
+                    g_bce_tmp_why.clear();
+                    g_bce_tmp_why.append("disjoint roots prove ");
+                    bce_expr_text_into(g_bce_tmp_why, expr_nid);
+                    bce_record_claim_check(cn.fileidx, cn.line, cn.col, BCK_REQUIRE, true, g_bce_tmp_why[..]);
+                }
+            } else if res == -1 {
+                g_bce_tmp_why.clear();
+                g_bce_tmp_why.append("call aliases arguments required to be ");
+                if cname.len > 0 { g_bce_tmp_why.append(cname); g_bce_tmp_why.append(": "); }
+                bce_expr_text_into(g_bce_tmp_why, expr_nid);
+                if g_bce_collect_claims {
+                    bce_record_claim_check(cn.fileidx, cn.line, cn.col, BCK_REQUIRE, false, g_bce_tmp_why[..]);
+                }
+                bce_fail_prove(cn.fileidx, cn.line, cn.col, g_bce_tmp_why[..]);
+            } else if g_bce_af_spans.len > 0 {
+                g_bce_tmp_why.clear();
+                g_bce_tmp_why.append("cannot prove non-aliasing for requires ");
+                if cname.len > 0 { g_bce_tmp_why.append(cname); g_bce_tmp_why.append(": "); }
+                bce_expr_text_into(g_bce_tmp_why, expr_nid);
+                if g_bce_collect_claims {
+                    bce_record_claim_check(cn.fileidx, cn.line, cn.col, BCK_REQUIRE, false, g_bce_tmp_why[..]);
+                }
+                bce_abort_in_abortfree(cn.fileidx, cn.line, cn.col, g_bce_tmp_why[..]);
+            }
+        }
+    }
+}
+
 recursive fn bce_check_requires_expr(expr_nid: u32, fn_id: u32,
                                      an: const u32[:], ints: const BceTerm[:],
                                      slens: const BceTerm[:]) -> bool {
     if expr_nid == NO_ID || expr_nid >= g_ast_nodes.len { return false; }
     let n = g_ast_nodes[expr_nid as i64];
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            return bce_check_distinct_pair(fn_id, g_ast_node_ids[cd.args_off as i64],
+                                           g_ast_node_ids[(cd.args_off + 1) as i64], an) == 1;
+        }
+        return false;
+    }
     if n.kind != NK_BINARY { return false; }
     let op = n.op;
     if op == TK_ANDAND {
@@ -1850,7 +2002,11 @@ recursive fn bce_walk_call(nid: u32) -> bool {
         if (ci.flags & CF_TASK_SCOPE) != 0 { bce_kill_by_call(); }
     } else {
         let an_base = g_bce_call_an.len;
-        if site || collect_ens {
+        let need_an = site || collect_ens ||
+                      (g_bce_mode == BM_JUDGE && sp != NO_ID && sp < g_tc_specs.len &&
+                       g_tc_specs[sp as i64].fn_id != NO_ID &&
+                       g_ast_fns[g_tc_specs[sp as i64].fn_id as i64].contracts_len > 0);
+        if need_an {
             bce_call_push_argnodes(nid, g_bce_call_an);
         }
         if site {
@@ -1891,6 +2047,19 @@ recursive fn bce_walk_call(nid: u32) -> bool {
                         bce_record_claim_check(n.fileidx, n.line, n.col, BCK_DECREASES, false, g_bce_tmp_why[..]);
                     }
                     bce_fail_total(n.fileidx, n.line, n.col, cfn_id, g_bce_tmp_why[..]);
+                }
+            }
+            if cfn_id != NO_ID && g_ast_fns[cfn_id as i64].contracts_len > 0 {
+                let cf_d = g_ast_fns[cfn_id as i64];
+                var dci: u32 = 0;
+                while dci < cf_d.contracts_len {
+                    let dc = g_ast_contracts[(cf_d.contracts_off + dci) as i64];
+                    if !dc.is_ensures {
+                        bce_check_distinct_contract(dc.expr, cfn_id,
+                                                    g_bce_call_an[an_base..g_bce_call_an.len],
+                                                    nid, ast_str(dc.name));
+                    }
+                    dci += 1;
                 }
             }
             if sp == g_bce_judging && cfn_id != NO_ID && g_ast_fns[cfn_id as i64].contracts_len > 0 {
@@ -2746,7 +2915,8 @@ recursive fn bce_walk(nid: u32) -> bool {
             }
             i += 1;
         }
-        if fell { fell = bce_walk(n.c); }
+        if fell { let _ = bce_walk(n.c); }
+        if g_bf_defers.len > dbase { g_bf_defers.pop_n(g_bf_defers.len - dbase); }
         if fell && defers {
             i = 0;
             while i < n.b {
@@ -2905,6 +3075,7 @@ recursive fn bce_walk(nid: u32) -> bool {
         let exitf = bce_flow_push();
         let killfree = !bce_has_kill_effects(n.a);
         if killfree { bce_cond_facts(n.a, true); }
+        bce_brk_enter(false);
         var in_tot = false;
         var tot_fn = NO_ID;
         if g_bce_mode == BM_JUDGE { in_tot, tot_fn = bce_in_total(n.fileidx, n.line); }
@@ -2986,6 +3157,7 @@ recursive fn bce_walk(nid: u32) -> bool {
         } else {
             let _ = bce_walk(n.b);
         }
+        bce_brk_leave_nonloop();
         if condbreaks {
             bce_flow_load(top);
             bce_flow_pop(top);
@@ -4073,7 +4245,7 @@ fn bce_verified_specs() {
     g_bce_af_owner.resize(n, NO_ID);
     if g_bce_af_spans.len > 0 {
         var af_q: u32[>..] = [];
-        var ai: i64 = 0;
+        var ai:   i64      = 0;
         while ai < n {
             let sp = g_tc_specs[ai];
             if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
@@ -4128,7 +4300,7 @@ fn bce_verified_specs() {
     g_bce_tot_owner.resize(n, NO_ID);
     if g_bce_tot_spans.len > 0 {
         var tot_q: u32[>..] = [];
-        var ti2: i64 = 0;
+        var ti2:   i64      = 0;
         while ti2 < n {
             let sp = g_tc_specs[ti2];
             if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
@@ -4177,9 +4349,9 @@ fn bce_verified_specs() {
             }
         }
         // Check self-recursion without decreases and mutual recursion cycles
-        var cyc_vis: u8[>..] = [];
-        var cyc_q: u32[>..] = [];
-        var ci2: i64 = 0;
+        var cyc_vis: u8[>..]  = [];
+        var cyc_q:   u32[>..] = [];
+        var ci2:     i64      = 0;
         while ci2 < n {
             if g_bce_tot_owner[ci2] != NO_ID && ci2 < g_bce_cg_head.len {
                 let sp = g_tc_specs[ci2];
@@ -4300,28 +4472,23 @@ fn bce_compute_effects() {
     var i: i64 = 0;
     while i < n {
         let sp = g_tc_specs[i];
-        if (sp.flags & SPF_LIVE) != 0 {
-            let sf = g_ast_fns[sp.fn_id as i64];
-            if (sf.flags2 & (FNF2_TASK_ERASED | FNF2_TASK_FOREIGN)) != 0 || sf.task_comb != 0 {
-                g_bce_effects[i] = BceEffects { opaque: true, intopaque: true };
-            } else if sp.body == NO_ID {
-                let p_off = g_bce_eff_params.len as u32;
-                var j: u32 = 0;
-                while j < sp.argtypes_len {
-                    let at = g_tc_type_ids[(sp.argtypes_off + j) as i64];
-                    if at != NO_ID && g_ast_types[at as i64].kind == TY_REF {
-                        g_bce_eff_params.push(j as i32);
-                    }
-                    j += 1;
+        if (sp.flags & SPF_LIVE) != 0 && sp.body == NO_ID {
+            let p_off = g_bce_eff_params.len as u32;
+            var j: u32 = 0;
+            while j < sp.argtypes_len {
+                let at = g_tc_type_ids[(sp.argtypes_off + j) as i64];
+                if at != NO_ID && g_ast_types[at as i64].kind == TY_REF {
+                    g_bce_eff_params.push(j as i32);
                 }
-                let plen = (g_bce_eff_params.len as u32) - p_off;
-                g_bce_effects[i] = BceEffects {
-                    p_off:  p_off,
-                    p_len:  plen,
-                    ip_off: p_off,
-                    ip_len: plen,
-                };
+                j += 1;
             }
+            let plen = (g_bce_eff_params.len as u32) - p_off;
+            g_bce_effects[i] = BceEffects {
+                p_off:  p_off,
+                p_len:  plen,
+                ip_off: p_off,
+                ip_len: plen,
+            };
         }
         i += 1;
     }
@@ -4332,10 +4499,7 @@ fn bce_compute_effects() {
         var ci: i64 = 0;
         while ci < g_bce_calleesfirst.len {
             let sp_id = g_bce_calleesfirst[ci];
-            let sp_c = g_tc_specs[sp_id as i64];
-            let sf_c = g_ast_fns[sp_c.fn_id as i64];
-            if sp_c.body != NO_ID &&
-               (sf_c.flags2 & (FNF2_TASK_ERASED | FNF2_TASK_FOREIGN)) == 0 && sf_c.task_comb == 0 {
+            if g_tc_specs[sp_id as i64].body != NO_ID {
                 bce_summarize_spec_into_cur(sp_id);
                 if bce_eff_merge_and_check(sp_id) { changed = true; }
             }
@@ -4641,8 +4805,8 @@ fn bce_collect_reachable_ffi(seeds: const u32[:], out_fns: u32[>..]&) {
     if seeds.len == 0 || g_tc_specs.len == 0 { return; }
     var vis: u8[>..] = [];
     vis.resize(g_tc_specs.len, 0);
-    var q: u32[>..] = [];
-    var si: i64 = 0;
+    var q:  u32[>..] = [];
+    var si: i64      = 0;
     while si < seeds.len {
         let s = seeds[si];
         if s != NO_ID && s < g_tc_specs.len && vis[s as i64] == 0 {
@@ -4695,7 +4859,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
     }
     // Attribute each recorded claim check to its written source function (handles inlining).
     var chk_owner: u32[>..] = [];
-    var ci: i64 = 0;
+    var ci:        i64      = 0;
     while ci < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ci];
         let w = bce_innermost_span(g_bce_fn_spans[..], c.fileidx, c.line);
@@ -4706,7 +4870,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
 
     // Collect program-wide live externs (FFI trust boundary).
     var all_seeds: u32[>..] = [];
-    var spi0: i64 = 0;
+    var spi0:      i64      = 0;
     while spi0 < g_tc_specs.len {
         if (g_tc_specs[spi0].flags & SPF_LIVE) != 0 { all_seeds.push(spi0 as u32); }
         spi0 += 1;
@@ -4716,11 +4880,11 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
 
     // Select functions to display.
     var sel_fns: u32[>..] = [];
-    var fi: i64 = 0;
+    var fi:      i64      = 0;
     while fi < g_ast_fns.len {
         let f = g_ast_fns[fi];
         let fid = fi as u32;
-        if f.body == NO_ID || (f.flags & FNF_EXTERN) != 0 || (f.flags & FNF_SYNTH_MAIN) != 0 {
+        if f.body == NO_ID || (f.flags & (FNF_EXTERN | FNF_SPEC)) != 0 || (f.flags & FNF_SYNTH_MAIN) != 0 {
             fi += 1;
             continue;
         }
@@ -4747,10 +4911,10 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
     }
 
     // Deduplicate identical source-level checks (e.g. when a function is inlined at multiple call sites).
-    var uniq_idx:  i64[>..] = [];
-    var total_proven: i64 = 0;
-    var total_kept:   i64 = 0;
-    var ccnt: i64 = 0;
+    var uniq_idx:     i64[>..] = [];
+    var total_proven: i64      = 0;
+    var total_kept:   i64      = 0;
+    var ccnt:         i64      = 0;
     while ccnt < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ccnt];
         let ow = chk_owner[ccnt];
@@ -4774,6 +4938,13 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         ccnt += 1;
     }
 
+    var may_abort_cnt: i64 = 0;
+    var mai:           i64 = 0;
+    while mai < sel_fns.len {
+        if (g_ast_fns[sel_fns[mai] as i64].flags & FNF_MAY_ABORT) != 0 { may_abort_cnt += 1; }
+        mai += 1;
+    }
+
     let ok_verdict = g_bce_cf_fails.len == 0 && !g_bce_budget_hit && (!fail_on_ffi || prog_ffi.len == 0);
 
     if json_mode {
@@ -4791,6 +4962,8 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         sh_append_i64(out, g_bce_cf_fails.len);
         out.append(",\"assumed_ffi\":");
         sh_append_i64(out, prog_ffi.len);
+        out.append(",\"may_abort_functions\":");
+        sh_append_i64(out, may_abort_cnt);
         out.append("},\"assumed_ffi\":[");
         var pfi: i64 = 0;
         while pfi < prog_ffi.len {
@@ -4816,7 +4989,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
 
     var fn_seeds: u32[>..] = [];
     var fn_ffi:   u32[>..] = [];
-    var idx: i64 = 0;
+    var idx:      i64      = 0;
     while idx < sel_fns.len {
         let fid = sel_fns[idx];
         let f = g_ast_fns[fid as i64];
@@ -4824,6 +4997,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         let is_af = (f.flags & FNF_ABORTFREE) != 0;
         let is_tot = (f.flags & FNF_TOTAL) != 0;
         let is_pure = (f.flags & FNF_PURE) != 0;
+        let is_ma = (f.flags & FNF_MAY_ABORT) != 0;
         let path = if f.fileidx >= 0 && f.fileidx < g_prog_files.len { ast_str(g_prog_files[f.fileidx as i64].path) } else { "<input>" };
 
         // Gather all specializations of this function (live + inlined).
@@ -4850,7 +5024,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         // Count deduplicated proven/kept checks owned by this function.
         var fn_proven: i64 = 0;
         var fn_kept:   i64 = 0;
-        var k: i64 = 0;
+        var k:         i64 = 0;
         while k < uniq_idx.len {
             let ui = uniq_idx[k];
             if chk_owner[ui] == fid {
@@ -4896,6 +5070,10 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             out.append(if is_tot { "true" } else { "false" });
             out.append(",\"pure\":");
             out.append(if is_pure { "true" } else { "false" });
+            out.append(",\"may_abort\":");
+            out.append(if is_ma { "true" } else { "false" });
+            out.append(",\"nowrap\":");
+            out.append(if (f.flags & FNF_NOWRAP) != 0 { "true" } else { "false" });
             out.append(",\"proven_count\":");
             sh_append_i64(out, fn_proven);
             out.append(",\"kept_count\":");
@@ -4982,7 +5160,8 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
                 out.append(if fn_kept == 0 { " checkfree [ok]" } else { " checkfree [FAILED]" });
             }
             if is_pure { out.append(" pure"); }
-            if !is_cf && !is_af && !is_pure { out.append(" checked"); }
+            if is_ma { out.append(" may_abort"); }
+            if !is_cf && !is_af && !is_pure && !is_ma { out.append(" checked"); }
             out.push('\n');
 
             out.append("  bounds checks: ");

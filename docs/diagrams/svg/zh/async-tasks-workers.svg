@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="560" viewBox="0 0 920 560" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="500" viewBox="0 0 920 500" role="img" aria-labelledby="title description">
   <title id="title">K · 结构化异步与隔离工作线程</title>
-  <desc id="description">词法任务作用域管理协作式异步任务，原生工作线程通过类型化队列通信，POSIX 套接字共享一个就绪线程。</desc>
-  <rect width="920" height="560" rx="14" fill="#F8F6F0"/>
+  <desc id="description">词法任务作用域管理协作式 async fn，原生工作线程通过类型化队列通信且无共享可变状态。</desc>
+  <rect width="920" height="500" rx="14" fill="#F8F6F0"/>
   <g font-family='"PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", Menlo, monospace'>
     <rect x="36" y="24" width="848" height="42" rx="8" fill="#141413"/>
     <text x="54" y="51" fill="#FDFCF9" font-size="19" text-anchor="start" font-weight="700">结构化异步与隔离工作线程 · CONCURRENCY</text>
@@ -33,7 +33,7 @@
     <text x="337" y="311" fill="#394DF2" font-size="11" text-anchor="middle">取消信号级联传播</text>
 
     <rect x="54" y="336" width="372" height="64" rx="6" fill="#141413"/>
-    <text x="240" y="361" fill="#FDFCF9" font-size="13" text-anchor="middle" font-weight="700">任务调度器 (runtime_tasks.h)</text>
+    <text x="240" y="361" fill="#FDFCF9" font-size="13" text-anchor="middle" font-weight="700">调度器 / 反应器 (runtime_tasks.h)</text>
     <text x="240" y="382" fill="#B5B0A6" font-size="11.5" text-anchor="middle">轮询 (poll) · 唤醒 · 按逆序排空子任务</text>
 
     <!-- Center Bridge: Typed Queue -->
@@ -71,13 +71,8 @@
     <text x="680" y="361" fill="#645F56" font-size="11.5" text-anchor="middle">按值所有权转移 · 支持背压与关闭通知</text>
     <text x="680" y="381" fill="#394DF2" font-size="11" text-anchor="middle">跨线程仅移动所有权，杜绝别名竞态</text>
 
-    <path d="M240 400V434" fill="none" stroke="#394DF2" stroke-width="1.5" stroke-dasharray="4 3"/>
-    <rect x="36" y="434" width="848" height="50" rx="8" fill="#FDFCF9" stroke="#394DF2" stroke-width="1.25"/>
-    <text x="54" y="455" fill="#141413" font-size="13" font-weight="700">POSIX 套接字就绪等待</text>
-    <text x="54" y="472" fill="#645F56" font-size="11.5">接入、数字地址连接和流式读写共用一个线程，收到就绪事件后唤醒对应任务。</text>
-
     <!-- Footer invariant bar -->
-    <rect x="36" y="500" width="848" height="38" rx="8" fill="#394DF2"/>
-    <text x="460" y="524" fill="#FDFCF9" font-size="13.5" text-anchor="middle" font-weight="700">跨线程零共享可变内存；任何异步子任务都不会逃逸出其词法作用域。</text>
+    <rect x="36" y="438" width="848" height="38" rx="8" fill="#394DF2"/>
+    <text x="460" y="462" fill="#FDFCF9" font-size="13.5" text-anchor="middle" font-weight="700">跨线程零共享可变内存；任何异步子任务都不会逃逸出其词法作用域。</text>
   </g>
 </svg>

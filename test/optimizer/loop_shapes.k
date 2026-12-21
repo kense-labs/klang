@@ -329,7 +329,7 @@ fn ref_sum_reads(xs: f64[:]) -> f64 {
 }
 
 // A term with a && whose right operand can run whatever the left gives, which
-// both copies of the body take in the unconditional form (implementation_notes.md §6.11).
+// both copies of the body take in the unconditional form (implementation notes §6.11).
 fn shape_sum_spec(xs: f64[:], lo: f64, hi: f64) -> f64 {
     var s = 0.0;
     for x in xs { s += if x > lo && x < hi { x } else { 0.5 }; }
@@ -626,7 +626,7 @@ fn ref_chain_call(s: u8[:]) -> i64 {
 fn keep_chain_value(a: i64, b: i64) -> bool { return a < b && b < 2 * a; }
 
 // So does a condition in a loop that can be straight-line code whose right
-// operand can be evaluated whatever the left gives (implementation_notes.md §6.11).
+// operand can be evaluated whatever the left gives (implementation notes §6.11).
 fn keep_chain_spec(p: u8[64]&, q: u8[64]&, a: u8, b: u8) -> i64 {
     var n = 0;
     for j in 64 {

@@ -142,28 +142,30 @@ const NF_FLAG5: u16 = 32; // VarDecl.using_anon
 const NF_FLAG6: u16 = 64; // ForLoop.is_par, VarDecl.is_ghost, Block.is_ghost
 
 // Function flags
-const FNF_HAS_RETS:   u32 = 1;
-const FNF_REC:        u32 = 2;
-const FNF_PURE:       u32 = 4;
-const FNF_INLINE:     u32 = 8;
-const FNF_SIMD:       u32 = 16;
-const FNF_DEPRECATED: u32 = 32;
-const FNF_CHECKFREE:  u32 = 64;
-const FNF_THREAD:     u32 = 128;
-const FNF_EXTERN:     u32 = 256;
-const FNF_EXPORT:     u32 = 512;
-const FNF_NESTED:     u32 = 1024;
-const FNF_ASYNC:      u32 = 2048;
-const FNF_ASYNC_MAIN: u32 = 4096;
-const FNF_SYNTH_MAIN: u32 = 8192;
-const FNF_BROKEN:     u32 = 16384;
-const FNF_BROKEN_SIG: u32 = 32768;
-const FNF_INHERIT_CF: u32 = 65536; // Nested fn inherited checkfree from outer
-const FNF_ABORTFREE:  u32 = 131072;
-const FNF_INHERIT_AF: u32 = 262144; // Nested fn or default-mode fn inherited abortfree
-const FNF_MAY_ABORT:  u32 = 524288; // Explicit opt-out from module default abortfree/checkfree
-const FNF_TOTAL:      u32 = 1048576; // Terminating + abortfree + checkfree
+const FNF_HAS_RETS:    u32 = 1;
+const FNF_REC:         u32 = 2;
+const FNF_PURE:        u32 = 4;
+const FNF_INLINE:      u32 = 8;
+const FNF_SIMD:        u32 = 16;
+const FNF_DEPRECATED:  u32 = 32;
+const FNF_CHECKFREE:   u32 = 64;
+const FNF_THREAD:      u32 = 128;
+const FNF_EXTERN:      u32 = 256;
+const FNF_EXPORT:      u32 = 512;
+const FNF_NESTED:      u32 = 1024;
+const FNF_ASYNC:       u32 = 2048;
+const FNF_ASYNC_MAIN:  u32 = 4096;
+const FNF_SYNTH_MAIN:  u32 = 8192;
+const FNF_BROKEN:      u32 = 16384;
+const FNF_BROKEN_SIG:  u32 = 32768;
+const FNF_INHERIT_CF:  u32 = 65536; // Nested fn inherited checkfree from outer
+const FNF_ABORTFREE:   u32 = 131072;
+const FNF_INHERIT_AF:  u32 = 262144; // Nested fn or default-mode fn inherited abortfree
+const FNF_MAY_ABORT:   u32 = 524288; // Explicit opt-out from module default abortfree/checkfree
+const FNF_TOTAL:       u32 = 1048576; // Terminating + abortfree + checkfree
 const FNF_INHERIT_TOT: u32 = 2097152; // Nested fn or default-mode fn inherited total
+const FNF_SPEC:        u32 = 4194304; // Mathematical specification oracle (erased from runtime codegen)
+const FNF_NOWRAP:      u32 = 8388608; // Integer arithmetic overflow-free (proved statically)
 
 // Secondary function flags (flags2)
 const FNF2_TASK_JOIN:      u32 = 1;
@@ -566,16 +568,17 @@ var g_ast_slits:    AstStructLitData[>..<] = [];
 var g_ast_cfs:      AstConstForData[>..<]  = [];
 var g_ast_funvals:  AstFunValData[>..<]    = [];
 
-var g_ast_gparams:  AstGenericParam[>..<]  = [];
-var g_ast_params:   AstParam[>..<]         = [];
-var g_ast_fields:   AstField[>..<]         = [];
-var g_ast_inits:    AstFieldInit[>..<]     = [];
-var g_ast_patitems: AstPatItem[>..<]       = [];
-var g_ast_arms:     AstMatchArm[>..<]      = [];
-var g_ast_decos:    AstDecoApp[>..<]       = [];
+var g_ast_gparams:   AstGenericParam[>..<]  = [];
+var g_ast_params:    AstParam[>..<]         = [];
+var g_ast_fields:    AstField[>..<]         = [];
+var g_ast_inits:     AstFieldInit[>..<]     = [];
+var g_ast_patitems:  AstPatItem[>..<]       = [];
+var g_ast_arms:      AstMatchArm[>..<]      = [];
+var g_ast_decos:     AstDecoApp[>..<]       = [];
 var g_ast_cibr:      AstConstIfBranch[>..<] = [];
 var g_ast_variants:  AstVariant[>..<]       = [];
 var g_ast_contracts: AstContract[>..<]      = [];
+var g_ast_loop_invs: AstLoopInvRange[>..<]  = [];
 
 var g_ast_fns:           AstFn[>..<]          = [];
 var g_ast_structs:       AstStruct[>..<]      = [];
@@ -593,17 +596,17 @@ var g_ast_has_main:      bool                 = false;
 var g_ast_has_ownership: bool                 = false;
 
 // Global scratch stacks for §7.8 zero-stack-allocation recursion.
-var g_tmp_nodes:    u32[>..<]              = [];
-var g_tmp_types:    u32[>..<]              = [];
-var g_tmp_spans:    AstSpan[>..<]          = [];
-var g_tmp_spans2:   AstSpan[>..<]          = [];
-var g_tmp_gparams:  AstGenericParam[>..<]  = [];
-var g_tmp_params:   AstParam[>..<]         = [];
-var g_tmp_fields:   AstField[>..<]         = [];
-var g_tmp_inits:    AstFieldInit[>..<]     = [];
-var g_tmp_patitems: AstPatItem[>..<]       = [];
-var g_tmp_arms:     AstMatchArm[>..<]      = [];
-var g_tmp_decos:    AstDecoApp[>..<]       = [];
+var g_tmp_nodes:     u32[>..<]              = [];
+var g_tmp_types:     u32[>..<]              = [];
+var g_tmp_spans:     AstSpan[>..<]          = [];
+var g_tmp_spans2:    AstSpan[>..<]          = [];
+var g_tmp_gparams:   AstGenericParam[>..<]  = [];
+var g_tmp_params:    AstParam[>..<]         = [];
+var g_tmp_fields:    AstField[>..<]         = [];
+var g_tmp_inits:     AstFieldInit[>..<]     = [];
+var g_tmp_patitems:  AstPatItem[>..<]       = [];
+var g_tmp_arms:      AstMatchArm[>..<]      = [];
+var g_tmp_decos:     AstDecoApp[>..<]       = [];
 var g_tmp_cibr:      AstConstIfBranch[>..<] = [];
 var g_tmp_variants:  AstVariant[>..<]       = [];
 var g_tmp_contracts: AstContract[>..<]      = [];
@@ -613,6 +616,7 @@ struct AstMark {
     nodes:     i64  = 0,
     fns:       i64  = 0,
     contracts: i64  = 0,
+    loop_invs: i64  = 0,
     structs:   i64  = 0,
     enums:     i64  = 0,
     aliases:   i64  = 0,
@@ -651,6 +655,7 @@ fn ast_reset() {
     g_ast_cibr.clear();
     g_ast_variants.clear();
     g_ast_contracts.clear();
+    g_ast_loop_invs.clear();
     g_ast_fns.clear();
     g_ast_structs.clear();
     g_ast_enums.clear();
@@ -688,6 +693,7 @@ fn ast_mark() -> AstMark {
         nodes:     g_ast_nodes.len,
         fns:       g_ast_fns.len,
         contracts: g_ast_contracts.len,
+        loop_invs: g_ast_loop_invs.len,
         structs:   g_ast_structs.len,
         enums:     g_ast_enums.len,
         aliases:   g_ast_aliases.len,
@@ -705,6 +711,7 @@ fn ast_drop_since(m: AstMark) {
     if g_ast_nodes.len > m.nodes { g_ast_nodes.pop_n(g_ast_nodes.len - m.nodes); }
     if g_ast_fns.len > m.fns { g_ast_fns.pop_n(g_ast_fns.len - m.fns); }
     if g_ast_contracts.len > m.contracts { g_ast_contracts.pop_n(g_ast_contracts.len - m.contracts); }
+    if g_ast_loop_invs.len > m.loop_invs { g_ast_loop_invs.pop_n(g_ast_loop_invs.len - m.loop_invs); }
     if g_ast_structs.len > m.structs { g_ast_structs.pop_n(g_ast_structs.len - m.structs); }
     if g_ast_enums.len > m.enums { g_ast_enums.pop_n(g_ast_enums.len - m.enums); }
     if g_ast_aliases.len > m.aliases { g_ast_aliases.pop_n(g_ast_aliases.len - m.aliases); }
@@ -728,6 +735,14 @@ fn ast_commit_contracts(base: i64) -> u32, u32 {
     }
     ast_pop_tmp_contracts(base);
     return off, (g_ast_contracts.len as u32) - off;
+}
+
+fn ast_while_invs(nid: u32) -> u32, u32 {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return 0, 0; }
+    let eb = g_ast_nodes[nid as i64].ebind;
+    if eb <= 0 || eb - 1 >= g_ast_loop_invs.len { return 0, 0; }
+    let r = g_ast_loop_invs[eb - 1];
+    return r.invs_off, r.invs_len;
 }
 
 fn ast_str(sp: AstSpan) -> const u8[:] {

@@ -44,7 +44,6 @@
 #else
 #include <fcntl.h>
 #include <pthread.h>
-#include <signal.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -94,12 +93,8 @@ typedef struct KBuf {
 
 static void kbuf_reserve(KBuf *b, size_t need) {
     if (need <= b->cap) return;
-    if (need > SIZE_MAX / 2) abort();
     size_t ncap = b->cap ? b->cap * 2 : 256;
-    while (ncap < need) {
-        if (ncap > SIZE_MAX / 2) { ncap = need; break; }
-        ncap *= 2;
-    }
+    while (ncap < need) ncap *= 2;
     char *p = (char *)realloc(b->data, ncap);
     if (!p) abort();
     b->data = p;
@@ -177,22 +172,20 @@ void k_host_get_out(const char **data_out, size_t *len_out) {
 void k_host_clear_out(void) { kbuf_clear(&t_host_out); }
 uint64_t k_host_get_u64(void) { return t_host_u64; }
 
-/* host_hooks.k passes addresses as u64 through extern ptr fn. Match those
-   signatures at the call boundary and convert to pointers inside each hook. */
-static void k_hh_host_set(uint64_t addr, int64_t n) {
+static void k_hh_host_set(const uint8_t *p, int64_t n) {
     kbuf_clear(&t_host_out);
-    if (n > 0 && addr) kbuf_append(&t_host_out, (const void *)(uintptr_t)addr, (size_t)n);
+    if (n > 0 && p) kbuf_append(&t_host_out, p, (size_t)n);
 }
 static void k_hh_host_set_u64(uint64_t val) { t_host_u64 = val; }
 static int64_t k_hh_reply_len(void) { return (int64_t)t_host_reply.len; }
-static void k_hh_reply_copy(uint64_t addr, int64_t n) {
-    if (t_host_reply.len > 0 && addr && n >= 0 && (size_t)n >= t_host_reply.len)
-        memcpy((void *)(uintptr_t)addr, t_host_reply.data, t_host_reply.len);
+static void k_hh_reply_copy(uint8_t *p, int64_t n) {
+    if (t_host_reply.len > 0 && p && (size_t)n >= t_host_reply.len)
+        memcpy(p, t_host_reply.data, t_host_reply.len);
 }
 static int64_t k_hh_err_len(void) { return (int64_t)t_host_err.len; }
-static void k_hh_err_copy(uint64_t addr, int64_t n) {
-    if (t_host_err.len > 0 && addr && n >= 0 && (size_t)n >= t_host_err.len)
-        memcpy((void *)(uintptr_t)addr, t_host_err.data, t_host_err.len);
+static void k_hh_err_copy(uint8_t *p, int64_t n) {
+    if (t_host_err.len > 0 && p && (size_t)n >= t_host_err.len)
+        memcpy(p, t_host_err.data, t_host_err.len);
 }
 
 /* --- Build metadata, blessed/builtin tables, stdio, exit -------------------- */
@@ -214,10 +207,11 @@ void k_host_set_binary_stdio(void) {
 void k_host_fast_exit(int code) {
     fflush(stdout);
     fflush(stderr);
-#if defined(K_COVERAGE_BUILD) && defined(__clang__)
-    /* LSP and DAP bypass exit handlers while their stdin reader can block. */
-    extern int __llvm_profile_write_file(void);
-    __llvm_profile_write_file();
+#ifdef K_COVERAGE_BUILD
+    #ifdef __clang__
+        extern int __llvm_profile_write_file(void);
+        __llvm_profile_write_file();
+    #endif
 #endif
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), (UINT)code);
@@ -279,8 +273,7 @@ static void k_hh_fast_exit(int64_t code) { k_host_fast_exit((int)code); }
 
 /* --- Embedded runtime sources, exe path, inode path identity ---------------- */
 
-static int64_t k_hh_runtime_file(uint64_t addr, int64_t n) {
-    const void *p = (const void *)(uintptr_t)addr;
+static int64_t k_hh_runtime_file(const uint8_t *p, int64_t n) {
     k_reply_clear();
     for (size_t i = 0; k_runtime_files_c[i].name; i++) {
         const char *rn = k_runtime_files_c[i].name;
@@ -327,9 +320,9 @@ static void k_hh_exe_path(void) {
     k_reply_set_cstr(g_host_argv0);
 }
 
-static void k_hh_path_identity(uint64_t path_addr, int64_t path_n, int64_t include_ctime) {
+static void k_hh_path_identity(const uint8_t *path_p, int64_t path_n, int64_t include_ctime) {
     k_reply_clear();
-    char *p = k_dup_slice((const uint8_t *)(uintptr_t)path_addr, path_n);
+    char *p = k_dup_slice(path_p, path_n);
 #ifdef _WIN32
     HANDLE h = CreateFileA(p, FILE_READ_ATTRIBUTES,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -400,9 +393,9 @@ static k_mutex_t g_lk_mu = K_HOST_MUTEX_INIT;
 static int64_t g_lk_next = 1;
 static KLockSlot *g_lk_head = NULL;
 
-static int64_t k_hh_lock_acquire(uint64_t path_addr, int64_t path_n, int64_t mode) {
+static int64_t k_hh_lock_acquire(const uint8_t *path_p, int64_t path_n, int64_t mode) {
     kbuf_clear(&t_host_err);
-    char *p = k_dup_slice((const uint8_t *)(uintptr_t)path_addr, path_n);
+    char *p = k_dup_slice(path_p, path_n);
     intptr_t handle = -1;
 #ifdef _WIN32
     HANDLE h = CreateFileA(p, GENERIC_READ | GENERIC_WRITE,
@@ -460,23 +453,14 @@ static int64_t k_hh_lock_acquire(uint64_t path_addr, int64_t path_n, int64_t mod
 #endif
     free(p);
     KLockSlot *slot = (KLockSlot *)malloc(sizeof *slot);
-    if (!slot) {
-#ifdef _WIN32
-        CloseHandle((HANDLE)handle);
-#else
-        close((int)handle);
-#endif
-        k_err_set_cstr("out of memory acquiring lock");
-        return -1;
-    }
+    if (!slot) abort();
     k_mutex_lock(&g_lk_mu);
-    int64_t id = g_lk_next++;
-    slot->id = id;
+    slot->id = g_lk_next++;
     slot->handle = handle;
     slot->next = g_lk_head;
     g_lk_head = slot;
     k_mutex_unlock(&g_lk_mu);
-    return id;
+    return slot->id;
 }
 
 static void k_lock_release_impl(int64_t handle_id, int close_os) {
@@ -507,10 +491,10 @@ static void k_lock_release_impl(int64_t handle_id, int close_os) {
 static void k_hh_lock_release(int64_t handle) { k_lock_release_impl(handle, 1); }
 static void k_hh_lock_keep(int64_t handle) { k_lock_release_impl(handle, 0); }
 
-static int64_t k_hh_exchange_dirs(uint64_t a_addr, int64_t al, uint64_t b_addr, int64_t bl) {
+static int64_t k_hh_exchange_dirs(const uint8_t *ap, int64_t al, const uint8_t *bp, int64_t bl) {
     kbuf_clear(&t_host_err);
-    char *sa = k_dup_slice((const uint8_t *)(uintptr_t)a_addr, al);
-    char *sb = k_dup_slice((const uint8_t *)(uintptr_t)b_addr, bl);
+    char *sa = k_dup_slice(ap, al);
+    char *sb = k_dup_slice(bp, bl);
     int rc = 0;
 #if defined(__linux__) && defined(SYS_renameat2)
     long r = syscall(SYS_renameat2, AT_FDCWD, sa, AT_FDCWD, sb, RENAME_EXCHANGE);
@@ -530,10 +514,10 @@ static int64_t k_hh_exchange_dirs(uint64_t a_addr, int64_t al, uint64_t b_addr, 
     return (int64_t)rc;
 }
 
-static int64_t k_hh_rename(uint64_t a_addr, int64_t al, uint64_t b_addr, int64_t bl) {
+static int64_t k_hh_rename(const uint8_t *ap, int64_t al, const uint8_t *bp, int64_t bl) {
     kbuf_clear(&t_host_err);
-    char *sa = k_dup_slice((const uint8_t *)(uintptr_t)a_addr, al);
-    char *sb = k_dup_slice((const uint8_t *)(uintptr_t)b_addr, bl);
+    char *sa = k_dup_slice(ap, al);
+    char *sb = k_dup_slice(bp, bl);
 #ifdef _WIN32
     int ok = 0;
     DWORD last_err = 0;
@@ -562,9 +546,7 @@ static int64_t k_hh_rename(uint64_t a_addr, int64_t al, uint64_t b_addr, int64_t
 
 /* --- Compiler stack runner (64MB/128MB thread) & stack-floor guard ---------- */
 
-/* GCC and MSVC Debug builds use more native stack per typechecking call. */
-#if !defined(NDEBUG) && (defined(_MSC_VER) || defined(K_COVERAGE_BUILD) || \
-                        (defined(__GNUC__) && !defined(__clang__)))
+#if !defined(NDEBUG) && (defined(_MSC_VER) || defined(K_COVERAGE_BUILD))
 #define K_HOST_COMPILER_STACK ((size_t)128 << 20)
 #else
 #define K_HOST_COMPILER_STACK ((size_t)64 << 20)
@@ -633,10 +615,10 @@ int k_host_run_on_compiler_stack(int (*fn)(void *), void *arg) {
 
 /* --- Thin uncached wrapper around 3rd-party cute_spirv (cache is in K) ------ */
 
-static int64_t k_hh_compile_shader_raw(uint64_t source_addr, int64_t sl,
-                                       uint64_t path_addr, int64_t pl, int64_t stage) {
-    char *src_s = k_dup_slice((const uint8_t *)(uintptr_t)source_addr, sl);
-    char *path_s = k_dup_slice((const uint8_t *)(uintptr_t)path_addr, pl);
+static int64_t k_hh_compile_shader_raw(const uint8_t *sp, int64_t sl,
+                                       const uint8_t *pp, int64_t pl, int64_t stage) {
+    char *src_s = k_dup_slice(sp, sl);
+    char *path_s = k_dup_slice(pp, pl);
     k_shaderc_result r = k_shaderc_compile(src_s, path_s, (int)stage);
     free(src_s);
     free(path_s);
@@ -717,20 +699,18 @@ static void k_hh_jit_add_builtin(int64_t idx) {
         k_jit_push_sym(e->name, e->addr);
 }
 
-static void k_hh_jit_add_sym(uint64_t name_addr, int64_t nl, uint64_t addr) {
-    char *nm = k_dup_slice((const uint8_t *)(uintptr_t)name_addr, nl);
+static void k_hh_jit_add_sym(const uint8_t *np, int64_t nl, uint64_t addr) {
+    char *nm = k_dup_slice(np, nl);
     k_jit_push_sym(nm, (const void *)(uintptr_t)addr);
     free(nm);
 }
 
-static void k_hh_jit_prepare(uint64_t csrc_addr, int64_t cl, uint64_t lib_addr, int64_t ll,
-                             uint64_t program_addr, int64_t pl, uint64_t args_addr, int64_t al,
-                             uint64_t debug_addr, int64_t dl, int64_t is_debug) {
-    const uint8_t *ap = (const uint8_t *)(uintptr_t)args_addr;
-    const uint8_t *dp = (const uint8_t *)(uintptr_t)debug_addr;
-    free(g_jit_launch.csrc); g_jit_launch.csrc = k_dup_slice((const uint8_t *)(uintptr_t)csrc_addr, cl);
-    free(g_jit_launch.libpath); g_jit_launch.libpath = k_dup_slice((const uint8_t *)(uintptr_t)lib_addr, ll);
-    free(g_jit_launch.progname); g_jit_launch.progname = k_dup_slice((const uint8_t *)(uintptr_t)program_addr, pl);
+static void k_hh_jit_prepare(const uint8_t *cp, int64_t cl, const uint8_t *lp, int64_t ll,
+                             const uint8_t *pp, int64_t pl, const uint8_t *ap, int64_t al,
+                             const uint8_t *dp, int64_t dl, int64_t is_debug) {
+    free(g_jit_launch.csrc); g_jit_launch.csrc = k_dup_slice(cp, cl);
+    free(g_jit_launch.libpath); g_jit_launch.libpath = k_dup_slice(lp, ll);
+    free(g_jit_launch.progname); g_jit_launch.progname = k_dup_slice(pp, pl);
     g_jit_launch.is_debug = is_debug != 0;
 
     for (size_t i = 0; i < g_jit_launch.progarg_count; i++) free(g_jit_launch.progargs[i]);
@@ -994,12 +974,9 @@ static int g_dap_proc_live = 0;
 static void k_hh_dap_proc_terminate(void);
 static void k_hh_dap_proc_join_destroy(void);
 
-static int64_t k_hh_dap_proc_spawn(uint64_t path_addr, int64_t pl) {
-    if (g_dap_proc_live) {
-        k_hh_dap_proc_terminate();
-        k_hh_dap_proc_join_destroy();
-    }
-    char *exe = k_dup_slice((const uint8_t *)(uintptr_t)path_addr, pl);
+static int64_t k_hh_dap_proc_spawn(const uint8_t *pp, int64_t pl) {
+    if (g_dap_proc_live) { k_hh_dap_proc_terminate(); k_hh_dap_proc_join_destroy(); }
+    char *exe = k_dup_slice(pp, pl);
     const char *argv[2] = { exe, NULL };
     int opts = subprocess_option_inherit_environment |
                subprocess_option_search_user_path |
@@ -1018,46 +995,25 @@ static int64_t k_hh_dap_proc_spawn(uint64_t path_addr, int64_t pl) {
         return 0;
     }
     free(exe);
-    setvbuf(g_dap_proc.stdin_file, NULL, _IONBF, 0);
     g_dap_proc_live = 1;
     return 1;
 }
 
-static int64_t k_hh_dap_proc_read_stdout(uint64_t addr, int64_t cap) {
-    if (!g_dap_proc_live || !addr || cap <= 0) return 0;
-    unsigned want = cap > (int64_t)UINT_MAX ? UINT_MAX : (unsigned)cap;
-    return (int64_t)subprocess_read_stdout(&g_dap_proc, (char *)(uintptr_t)addr, want);
+static int64_t k_hh_dap_proc_read_stdout(uint8_t *buf, int64_t cap) {
+    if (!g_dap_proc_live || !buf || cap <= 0) return 0;
+    return (int64_t)subprocess_read_stdout(&g_dap_proc, (char *)buf, (unsigned)cap);
 }
 
-static int64_t k_hh_dap_proc_read_stderr(uint64_t addr, int64_t cap) {
-    if (!g_dap_proc_live || !addr || cap <= 0) return 0;
-    unsigned want = cap > (int64_t)UINT_MAX ? UINT_MAX : (unsigned)cap;
-    return (int64_t)subprocess_read_stderr(&g_dap_proc, (char *)(uintptr_t)addr, want);
+static int64_t k_hh_dap_proc_read_stderr(uint8_t *buf, int64_t cap) {
+    if (!g_dap_proc_live || !buf || cap <= 0) return 0;
+    return (int64_t)subprocess_read_stderr(&g_dap_proc, (char *)buf, (unsigned)cap);
 }
 
-static int64_t k_hh_dap_proc_write_stdin(uint64_t addr, int64_t len) {
-    if (!g_dap_proc_live || !g_dap_proc.stdin_file || len < 0 || (len > 0 && !addr)) return 0;
-    const void *buf = (const void *)(uintptr_t)addr;
+static int64_t k_hh_dap_proc_write_stdin(const uint8_t *buf, int64_t len) {
+    if (!g_dap_proc_live || !g_dap_proc.stdin_file || len < 0 || (len > 0 && !buf)) return 0;
     size_t n = (size_t)len;
-#ifndef _WIN32
-    /* A debugger can close its pipe between the EOF check and the write.
-       Handle EPIPE on this thread without changing signal handling in children. */
-    sigset_t blocked, previous, pending;
-    sigemptyset(&blocked);
-    sigaddset(&blocked, SIGPIPE);
-    if (pthread_sigmask(SIG_BLOCK, &blocked, &previous) != 0) return 0;
-    int was_pending = sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
-#endif
-    int wrote = (n == 0 || fwrite(buf, 1, n, g_dap_proc.stdin_file) == n) &&
-                fflush(g_dap_proc.stdin_file) == 0;
-#ifndef _WIN32
-    if (!wrote && !was_pending && sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
-        int signum;
-        sigwait(&blocked, &signum);
-    }
-    pthread_sigmask(SIG_SETMASK, &previous, NULL);
-#endif
-    return wrote;
+    return ((n == 0 || fwrite(buf, 1, n, g_dap_proc.stdin_file) == n) &&
+            fflush(g_dap_proc.stdin_file) == 0) ? 1 : 0;
 }
 
 static void k_hh_dap_proc_terminate(void) {

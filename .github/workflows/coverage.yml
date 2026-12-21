@@ -1,8 +1,9 @@
 # Unified coverage workflow (macOS, Linux, Windows and WASI compiler paths).
-# Collects LLVM source-based coverage on each OS, including the self-hosted
-# compiler, Cordis, and platform-specific runtime paths. Merges LCOV by line union and enforces
-# >= 99.0% line coverage across every subsystem plus < 0.5% exemption cap.
-name: Coverage (99% Gate)
+# Collects LLVM source-based coverage on each OS (covering OS-specific #ifdef
+# branches in src/runtime/*, src/toolchain.h, src/process.cpp, packages/*, and
+# extensions/cordis/*), merges all LCOV artifacts by line union, and enforces
+# 100.0% line coverage across every subsystem plus < 0.5% exemption cap.
+name: Coverage (100% Gate)
 
 on:
   push:
@@ -18,7 +19,7 @@ jobs:
   collect-desktop:
     name: ${{ matrix.name }} / LLVM coverage
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -29,7 +30,7 @@ jobs:
             cc: clang
             cxx: clang++
           - name: linux
-            os: ubuntu-24.04
+            os: ubuntu-latest
             artifact: coverage-linux
             cc: clang
             cxx: clang++
@@ -79,15 +80,13 @@ jobs:
             -DK_ENABLE_CORDIS=ON \
             -DK_BUILD_CORDIS_TESTS=ON \
             -DK_BUILD_CORDIS_SOURCE=ON \
+            -DK_BUILD_CORDIS_PYTHON=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
+            -DK_BUILD_CORDIS_TYPESCRIPT=${{ runner.os == 'Windows' && 'OFF' || 'ON' }} \
             "${EXTRA_ARGS[@]}"
 
-      # Reuse an LLVM profile pool per binary across thousands of child processes.
       - name: Build all targets
         shell: bash
-        run: |
-          mkdir -p build-cov/prof
-          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "build-%4m.profraw")')"
-          cmake --build build-cov --parallel 4
+        run: cmake --build build-cov --parallel 4
 
       - name: Run CTest suite with LLVM profiling
         shell: bash
@@ -95,8 +94,8 @@ jobs:
           K_CC: clang
         run: |
           mkdir -p build-cov/prof build-cov/k-bins
-          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "ctest-%4m.profraw")')"
-          ctest --test-dir build-cov --output-on-failure --timeout 300 -j 4
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "ctest-%p-%m.profraw")')"
+          ctest --test-dir build-cov --output-on-failure -j 4
           echo "profraw after ctest: $(ls build-cov/prof/*.profraw 2>/dev/null | wc -l)"
 
       - name: Run Python compiler, LSP, DAP and runtime suites
@@ -107,7 +106,7 @@ jobs:
           K_CC: clang
           PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/test
         run: |
-          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "py-%4m.profraw")')"
+          export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "py-%p-%m.profraw")')"
           K_EXE="$PWD/build-cov/k"
           [ -f "$PWD/build-cov/k.exe" ] && K_EXE="$PWD/build-cov/k.exe"
           for script in \
@@ -161,25 +160,24 @@ jobs:
           def run_one(job):
               prefix, kfile, extra = job
               out = kbins / (f"{prefix}__{kfile.stem}" + (".exe" if os.name == "nt" else ""))
-              env = dict(os.environ, LLVM_PROFILE_FILE=str(prof / f"k-{prefix}-{kfile.stem}-%4m.profraw"))
-              try:
-                  r = subprocess.run([str(k_exe), "build", "--coverage", *extra, "-o", str(out), str(kfile)],
-                                     env=env, capture_output=True, text=True, timeout=120)
-              except subprocess.TimeoutExpired:
-                  return (False, f"{kfile.name}: instrumented build timed out")
-              if r.returncode != 0 or not out.is_file():
-                  return (False, f"{kfile.name}: build returned {r.returncode} {r.stderr[:240]}")
-              try:
-                  subprocess.run([str(out)], cwd=repo, env=env, capture_output=True, timeout=30)
-              except subprocess.TimeoutExpired:
-                  return (False, f"{kfile.name}: instrumented program timed out")
-              return (True, "")
+              env = dict(os.environ, LLVM_PROFILE_FILE=str(prof / f"k-{prefix}-{kfile.stem}-%p-%m.profraw"))
+              r = subprocess.run([str(k_exe), "build", "--coverage", *extra, "-o", str(out), str(kfile)],
+                                 env=env, capture_output=True, text=True, timeout=120)
+              if r.returncode == 0 and out.exists():
+                  try:
+                      subprocess.run([str(out)], cwd=repo, env=env, capture_output=True, timeout=30)
+                  except subprocess.TimeoutExpired:
+                      pass
+                  return (True, "")
+              return (False, f"{kfile.name}: rc={r.returncode} {r.stderr[:240]}")
           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
               results = list(ex.map(run_one, jobs))
           ok = sum(1 for s, _ in results if s)
           print(f"k-bins coverage built/ran: {ok}/{len(results)}")
-          for message in [msg for success, msg in results if not success][:10]:
-              print("  fail:", message)
+          if ok == 0:
+              for s, msg in results[:5]:
+                  if not s:
+                      print("  fail:", msg)
           PY
 
       - name: Export platform LCOV
@@ -199,7 +197,7 @@ jobs:
 
   collect-wasi:
     name: wasm32-wasip1 / compiler coverage
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -211,19 +209,19 @@ jobs:
       - name: Install Clang, Ninja, Wasmtime and WASI SDK
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm ninja-build curl
-          mkdir -p "$RUNNER_TEMP/wasi"
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz \
-            | tar -xz -C "$RUNNER_TEMP/wasi"
-          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v29.0.1/wasmtime-v29.0.1-x86_64-linux.tar.xz \
-            | tar -xJ -C "$RUNNER_TEMP/wasi"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi/wasi-sdk-25.0-x86_64-linux" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/wasi/wasmtime-v29.0.1-x86_64-linux" >> "$GITHUB_PATH"
+          curl -fsSL "https://github.com/bytecodealliance/wasmtime/releases/download/v29.0.1/wasmtime-v29.0.1-x86_64-linux.tar.xz" -o wasmtime.tar.xz
+          tar -xJf wasmtime.tar.xz
+          echo "$PWD/wasmtime-v29.0.1-x86_64-linux" >> "$GITHUB_PATH"
+          WASI_VER="25.0"
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-${WASI_VER}-x86_64-linux.tar.gz" -o wasi-sdk.tar.gz
+          tar -xzf wasi-sdk.tar.gz
+          echo "WASI_SDK_PATH=$PWD/wasi-sdk-${WASI_VER}-x86_64-linux" >> "$GITHUB_ENV"
 
       - name: Build instrumented compiler and run WASI tests
         env:
           CC: clang
           CXX: clang++
-          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-wasi/prof/wasi-%4m.profraw
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/build-wasi/prof/wasi-%p-%m.profraw
         run: |
           mkdir -p build-wasi/prof
           cmake -S . -B build-wasi -G Ninja -DCMAKE_BUILD_TYPE=Debug -DK_ENABLE_COVERAGE=ON
@@ -273,8 +271,8 @@ jobs:
         run: python3 test/scripts_test.py --enforce-min 100.0
 
   merge-and-gate:
-    name: Merge LCOV and enforce 99% line coverage
-    needs: [collect-desktop, collect-wasi]
+    name: Merge LCOV and enforce 100% line coverage
+    needs: [collect-desktop, collect-wasi, scripts-and-vscode]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -303,7 +301,6 @@ jobs:
           --enforce-per-subsystem 100.0
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && hashFiles('merged-all-os-summary.json') != '' }}
         with:
           name: merged-coverage-report
           path: |

@@ -367,32 +367,36 @@ def render_landing(root, zh):
             <span class="k-cordis-gen-pill">{_t(zh, "100% 覆盖率门禁 + Z3 / TLA+", "100% coverage gate + Z3 / TLA+")}</span>
           </div>
           <div class="k-pane-actions">
-            <button type="button" class="k-mini-btn k-mini-btn--solid" id="k-cordis-swap">{_t(zh, "热切换 TCP 流提供方 v1 → v2", "Hot-swap TCP stream provider v1 → v2")}</button>
-            <button type="button" class="k-mini-btn" id="k-cordis-fault">{_t(zh, "模拟坏版本自动回滚", "Simulate Bad Digest Rollback")}</button>
+            <a class="k-mini-btn k-mini-btn--solid" href="{stdlib_href}">{_t(zh, "标准库索引 →", "Stdlib Index →")}</a>
           </div>
         </div>
         <div class="k-cordis-grid">
-          <div class="k-cordis-nodes" id="k-cordis-nodes">
-            <button type="button" class="k-cordis-node is-selected" data-node="tcp">
+          <div class="k-cordis-nodes" id="k-stdlib-nodes">
+            <button type="button" class="k-cordis-node is-selected" data-stdlib-mod="http">
               <span class="k-node-dot is-live"></span>
-              <div><strong>TCP stream</strong><small id="k-tcp-generation">provider · gen #1 · pinned</small></div>
+              <div><strong>http.server + tls</strong><small>RFC 8446 TLS 1.3 · HTTP/1.1 &amp; H2</small></div>
               <span class="k-node-tag">NET</span>
             </button>
-            <button type="button" class="k-cordis-node" data-node="policy">
+            <button type="button" class="k-cordis-node" data-stdlib-mod="sql">
               <span class="k-node-dot is-live"></span>
-              <div><strong>TCP queue policy</strong><small>bounded reader capacity</small></div>
-              <span class="k-node-tag">POLICY</span>
+              <div><strong>sql + ConnPool</strong><small>bind_query · LIFO pool &amp; savepoints</small></div>
+              <span class="k-node-tag">DATA</span>
             </button>
-            <button type="button" class="k-cordis-node" data-node="diagnostics">
+            <button type="button" class="k-cordis-node" data-stdlib-mod="async">
               <span class="k-node-dot is-live"></span>
-              <div><strong>LSP diagnostics</strong><small>versioned provider</small></div>
-              <span class="k-node-tag">LSP</span>
+              <div><strong>task_scope + context</strong><small>structured async · CancelToken · OTLP</small></div>
+              <span class="k-node-tag">ASYNC</span>
+            </button>
+            <button type="button" class="k-cordis-node" data-stdlib-mod="pki">
+              <span class="k-node-dot is-live"></span>
+              <div><strong>crypto.pkcs8 + x509</strong><small>Ed25519 · P-256 · CSR · JWT/JWKS</small></div>
+              <span class="k-node-tag">PKI</span>
             </button>
           </div>
           <div class="k-cordis-inspector">
-            <div class="k-code-card-bar"><span id="k-cordis-title">Service Contract · TCP stream</span><span class="k-code-tag" id="k-cordis-abi">ABI v1 · Verified</span></div>
-            <div class="k-cordis-detail" id="k-cordis-detail"></div>
-            <div class="k-cordis-log" id="k-cordis-log"></div>
+            <div class="k-code-card-bar"><span id="k-stdlib-title">stdlib/http/server.k</span><span class="k-code-tag" id="k-stdlib-proof">100.00% cov · TLA+ &amp; Z3</span></div>
+            <div class="k-cordis-detail" id="k-stdlib-detail"></div>
+            <pre class="k-cordis-log" id="k-stdlib-code"></pre>
           </div>
         </div>
       </div>
@@ -448,32 +452,7 @@ def render_landing(root, zh):
 
 
 def render_spec_open(zh):
-    title = _t(
-        zh,
-        "展开完整子系统规范、从源码构建与命令行参考手册",
-        "Expand Complete Subsystem Specification, Source Build & CLI Reference",
-    )
-    sub = _t(
-        zh,
-        "包含前端、语义分析、C/LTO 后端、WASI、目标运行时、LSP、Cordis 与安装构建全量说明",
-        "Includes front end, semantic checker, C/LTO backend, WASI, runtime, LSP, Cordis, and build instructions",
-    )
-    return (
-        '<section class="k-spec-section k-bounds" aria-label="Full technical specification">'
-        '<details class="k-full-spec" id="k-full-spec" data-k-dock="spec">'
-        '<summary class="k-full-spec-summary">'
-        '<div class="k-full-spec-copy">'
-        '<span class="k-serial">05 / COMPLETE TECHNICAL SPECIFICATION &amp; MANUAL</span>'
-        f'<strong>{html.escape(title)}</strong>'
-        f'<span>{html.escape(sub)}</span>'
-        '</div>'
-        '<span class="k-full-spec-btn">'
-        f'<span data-en="Expand" data-zh="展开全文">{_t(zh, "展开全文", "Expand")}</span>'
-        '<svg class="k-full-spec-chevron" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>'
-        '</span>'
-        '</summary>'
-        '<div class="k-full-spec-body">'
-    )
+    return '<section class="k-spec-section k-bounds" hidden aria-hidden="true">'
 
 
 def render_spec_close():

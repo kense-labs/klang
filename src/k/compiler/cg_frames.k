@@ -449,12 +449,68 @@ fn cg_param_may_point(tid: u32) -> bool {
     return k == TY_REF || k == TY_SLICE || cg_is_resz(tid) || cg_is_bytes_t(tid) || cg_ptr_abi(tid);
 }
 
+recursive fn cg_contract_has_distinct(nid: u32, na: const u8[:], nb: const u8[:]) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_BINARY && n.op == TK_ANDAND {
+        return cg_contract_has_distinct(n.a, na, nb) || cg_contract_has_distinct(n.b, na, nb);
+    }
+    if n.kind == NK_CALL && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT &&
+       ast_span_eq_str(g_ast_nodes[n.a as i64].text, "distinct") {
+        let cd = g_ast_calls[n.b as i64];
+        if cd.args_len == 2 {
+            let a0 = g_ast_node_ids[cd.args_off as i64];
+            let a1 = g_ast_node_ids[(cd.args_off + 1) as i64];
+            if g_ast_nodes[a0 as i64].kind == NK_IDENT && g_ast_nodes[a1 as i64].kind == NK_IDENT {
+                let s0 = ast_str(g_ast_nodes[a0 as i64].text);
+                let s1 = ast_str(g_ast_nodes[a1 as i64].text);
+                if (sh_bytes_eq(s0, na) && sh_bytes_eq(s1, nb)) ||
+                   (sh_bytes_eq(s0, nb) && sh_bytes_eq(s1, na)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+fn cg_contract_distinct_pair(sf: AstFn, pi: u32, pj: u32) -> bool {
+    if sf.contracts_len == 0 || pi >= sf.params_len || pj >= sf.params_len { return false; }
+    let na = ast_str(g_ast_params[(sf.params_off + pi) as i64].name);
+    let nb = ast_str(g_ast_params[(sf.params_off + pj) as i64].name);
+    var ci: u32 = 0;
+    while ci < sf.contracts_len {
+        let c = g_ast_contracts[(sf.contracts_off + ci) as i64];
+        if !c.is_ensures && cg_contract_has_distinct(c.expr, na, nb) { return true; }
+        ci += 1;
+    }
+    return false;
+}
+
 fn cg_param_distinct_exact(sp: u32, pi: u32) -> bool {
     if g_cg_opts.norestrict { return false; }
     let spec = g_tc_specs[sp as i64];
     let sf = g_ast_fns[spec.fn_id as i64];
     let si = g_cg_sinfo[sp as i64];
-    if (sf.flags & FNF_EXPORT) != 0 || si.glb_len > 0 || si.fv_len > 0 { return false; }
+    if si.glb_len > 0 || si.fv_len > 0 { return false; }
+    // Check explicit `requires distinct(a, b)` contract first (valid even on exported functions).
+    if sf.contracts_len > 0 && pi < sf.params_len {
+        var all_cd = true;
+        var has_other = false;
+        var pj0: u32 = 0;
+        while pj0 < spec.params_len {
+            if pj0 != pi && pj0 < spec.argtypes_len {
+                let ptj0 = g_tc_type_ids[(spec.argtypes_off + pj0) as i64];
+                if cg_param_may_point(ptj0) {
+                    has_other = true;
+                    if !cg_contract_distinct_pair(sf, pi, pj0) { all_cd = false; break; }
+                }
+            }
+            pj0 += 1;
+        }
+        if has_other && all_cd { return true; }
+    }
+    if (sf.flags & FNF_EXPORT) != 0 { return false; }
     if pi >= spec.rootargs_len || pi >= spec.argtypes_len { return false; }
     let rai = g_tc_root_args[(spec.rootargs_off + pi) as i64];
     if rai.cls <= 0 || (rai.flags & RGF_EXACT) == 0 || (rai.flags & RGF_CONCRETE) == 0 || (rai.flags & RGF_UNKNOWN) != 0 { return false; }
@@ -1087,9 +1143,7 @@ fn cg_room(stk: CgStr, n: CgStr) {
     if !g_cg_opts.checked_data_stacks { return; }
     let t = cg_top(stk);
     cg_b_ind();
-    cg_b_s("k_stack_check_owned(");
-    cg_b_str(stk);
-    cg_b_s(", ");
+    cg_b_s("k_stack_check(");
     cg_b_str(t);
     cg_b_s(", (uint64_t)(");
     cg_b_str(n);
@@ -1100,9 +1154,7 @@ fn cg_array_room(stk: CgStr, count: CgStr, width: i64, prefix: i32 = 0) {
     if !g_cg_opts.checked_data_stacks { return; }
     let t = cg_top(stk);
     cg_b_ind();
-    cg_b_s("k_stack_check_array_owned(");
-    cg_b_str(stk);
-    cg_b_s(", ");
+    cg_b_s("k_stack_check_array(");
     cg_b_str(t);
     cg_b_s(", (uint64_t)(");
     cg_b_str(count);
@@ -5220,7 +5272,7 @@ recursive fn cg_su_walk(nid: u32, lp: i32, hidden: bool) {
                 var i: u32 = 0;
                 while i < cd.args_len { cg_su_walk(g_ast_node_ids[(cd.args_off + i) as i64], lp, hidden); i += 1; }
             }
-            if ci.fv_body != NO_ID { g_cg_su_loops += 1; cg_su_walk(ci.fv_body, g_cg_su_loops, hidden); }
+            if ci.fv_body != NO_ID { cg_su_walk(ci.fv_body, lp, hidden); }
         } else {
             if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT { cg_su_walk(g_ast_nodes[n.a as i64].a, lp, hidden); }
             else { cg_su_walk(n.a, lp, hidden); }
@@ -5516,8 +5568,7 @@ fn cg_param_unwritten(sp: u32, i: u32) -> bool {
             let v = g_tc_var_ids[(spec.params_off + p) as i64];
             let vd = g_tc_vars[v as i64];
             let ok = spec.body != NO_ID && (sf.flags & FNF_EXTERN) == 0 &&
-                     (vd.flags & (VF_ISVAR | VF_CAPTURED)) == 0 && g_cg_captured[v as i64] == 0 &&
-                     vd.ref_write == NO_ID &&
+                     (vd.flags & (VF_ISVAR | VF_CAPTURED)) == 0 && vd.ref_write == NO_ID &&
                      vd.ru_mode == RU_NONE && cg_ptr_abi(g_tc_type_ids[(spec.argtypes_off + p) as i64]) &&
                      !cg_is_pool_param(sp, p) && !cg_consumed_param(sp, v);
             g_cg_unw_bits.push(if ok { 1 } else { 0 });
@@ -5539,8 +5590,7 @@ fn cg_movable_arg(sp: u32, nid: u32, pt: u32) -> bool {
     let v = g_tc_nsym[nid as i64];
     if v == NO_ID || v >= g_tc_vars.len { return false; }
     let vd = g_tc_vars[v as i64];
-    if (vd.flags & (VF_ISGLOBAL | VF_CAPTURED)) != 0 || g_cg_captured[v as i64] != 0 ||
-       vd.owner_spec != g_cg_curspec ||
+    if (vd.flags & (VF_ISGLOBAL | VF_CAPTURED)) != 0 || vd.owner_spec != g_cg_curspec ||
        vd.ref_write != NO_ID || vd.ru_mode != RU_NONE || vd.type_id == NO_ID ||
        !cg_teq(vd.type_id, pt) || g_cg_splitroot[v as i64] != 0 || g_cg_refalias_ep[v as i64] == g_cg_fn_ep {
         return false;
@@ -5589,7 +5639,6 @@ fn cg_stable_arg(nid: u32, pt: u32) -> bool {
     if v == NO_ID || v >= g_tc_vars.len { return false; }
     let vd = g_tc_vars[v as i64];
     if (vd.flags & (VF_ISGLOBAL | VF_CAPTURED | VF_ISTEMP | VF_RESULT_TEMP)) != 0 ||
-       g_cg_captured[v as i64] != 0 ||
        vd.owner_spec != g_cg_curspec || vd.ref_write != NO_ID || vd.ru_mode != RU_NONE ||
        vd.type_id == NO_ID || !cg_teq(vd.type_id, pt) {
         return false;

@@ -7,10 +7,9 @@
 
 static jmp_buf k_jit_jump;
 static int k_jit_status;
-static volatile int k_jit_in_entry;
+static volatile int k_jit_active;
 static const char *k_jit_resource_dir;
 static KlangJitBacktraceHook k_jit_bt_hook;
-static _Noreturn void k_jit_exit(int code);
 static void k_jit_on_error(void);
 
 #define K_SEPARATE_RUNTIME 1
@@ -25,15 +24,27 @@ static K_NORETURN void k_jit_exit(int code);
 #include "runtime/runtime_ext.h"
 #include "runtime/runtime_os.h"
 
-static _Noreturn void k_jit_exit(int code) {
-    /* Never longjmp onto main's frame from a worker thread or during teardown. */
-    if (k_current_thread_id >= 0 || !k_jit_in_entry) {
-        fflush(NULL);
-        _Exit(code);
+#ifdef _WIN32
+static DWORD k_jit_main_tid;
+#else
+static pthread_t k_jit_main_tid;
+#endif
+
+static K_NORETURN void k_jit_exit(int code) {
+    /* Only unwind to setjmp on the JIT entry thread; worker threads must not
+       longjmp onto the main thread's stack frame. */
+#ifdef _WIN32
+    if (k_jit_active && GetCurrentThreadId() == k_jit_main_tid) {
+#else
+    if (k_jit_active && pthread_equal(pthread_self(), k_jit_main_tid)) {
+#endif
+        k_jit_status = code;
+        longjmp(k_jit_jump, 1);
     }
-    k_jit_in_entry = 0;
-    k_jit_status = code;
-    longjmp(k_jit_jump, 1);
+    #if defined(K_COVERAGE_BUILD) && defined(__clang__)
+        __llvm_profile_write_file();
+    #endif
+    _Exit(code);
 }
 
 static void k_jit_on_error(void) {
@@ -188,17 +199,18 @@ int k_jit_run(int (*entry)(int, char **), void (*cleanup)(void),
     k_jit_resource_dir = resource_dir;
     k_thread_cap = INT64_MAX;
     k_jit_status = 0;
-    k_jit_in_entry = 1;
+#ifdef _WIN32
+    k_jit_main_tid = GetCurrentThreadId();
+#else
+    k_jit_main_tid = pthread_self();
+#endif
+    k_jit_active = 1;
     if (!setjmp(k_jit_jump)) k_jit_status = entry(argc, argv);
-    k_jit_in_entry = 0;
+    k_jit_active = 0;
     fflush(NULL);
-    /* If detached workers are still running, exit the process directly so
-       tcc_delete() cannot unmap JIT code out from under active workers (spec §11.2). */
-    k_mutex_lock(&k_threads_mutex);
-    int has_live_workers = (k_threads != NULL);
-    k_mutex_unlock(&k_threads_mutex);
-    if (has_live_workers) _Exit(k_jit_status);
-    /* Main's regions and fault handling, then the program's stack block. */
+    /* Main's regions and fault handling, then the program's stack block.
+       Workers the program left running are the process's to end, as a
+       built program's are (spec 11.2). */
     k_rt_release();
     cleanup();
     k_jit_resource_dir = NULL;

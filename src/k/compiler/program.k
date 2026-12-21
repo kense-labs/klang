@@ -10,7 +10,6 @@
 
 import os;
 import strutil;
-import sha256;
 import .token;
 import .ast;
 import .parser;
@@ -423,14 +422,13 @@ fn comp_rank_and_sort_globals() {
 
 // Reads one source file into a function-scoped buffer (reclaimed immediately on
 // return) and parses it into the shared flat Arena AST.
-fn prog_read_and_parse(path: const u8[:], fidx: i32, fingerprint: bool, hash: ShSha256State&) -> bool {
+fn prog_read_and_parse(path: const u8[:], fidx: i32) -> bool {
     if g_prog_ov_p_off.len > 0 {
         let ovi = prog_overlay_find(path);
         if ovi >= 0 {
             let to = g_prog_ov_t_off[ovi] as i64;
             let tl = g_prog_ov_t_len[ovi] as i64;
             let src_ov = prog_strip_bom(g_prog_ov_buf[to..(to + tl)]);
-            if fingerprint { prog_hash_file(hash, path, src_ov); }
             if g_prog_keep_srcs {
                 while g_prog_file_srcs.len <= fidx { g_prog_file_srcs.push(AstSpan {}); }
                 g_prog_file_srcs[fidx as i64] = ast_text_add(src_ov);
@@ -442,22 +440,12 @@ fn prog_read_and_parse(path: const u8[:], fidx: i32, fingerprint: bool, hash: Sh
     var fbuf: u8[>..] = [];
     if !read_file(path, fbuf) { return false; }
     let src = prog_strip_bom(fbuf[..]);
-    if fingerprint { prog_hash_file(hash, path, src); }
     if g_prog_keep_srcs {
         while g_prog_file_srcs.len <= fidx { g_prog_file_srcs.push(AstSpan {}); }
         g_prog_file_srcs[fidx as i64] = ast_text_add(src);
     }
     let _ = comp_parse_file(src, fidx, false);
     return true;
-}
-
-fn prog_hash_file(hash: ShSha256State&, path: const u8[:], source: const u8[:]) {
-    var lens: u8[>..] = [];
-    sh_append_i64(lens, path.len); lens.push(0);
-    sh_append_i64(lens, source.len); lens.push(0);
-    sh_sha256_add(hash, lens[..]);
-    sh_sha256_add(hash, path);
-    sh_sha256_add(hash, source);
 }
 
 // Loads a root `.k` file and all transitive local + stdlib imports from disk.
@@ -469,16 +457,8 @@ fn comp_load_program_fs(root_path: const u8[:], stdlib_dirs_nul: const u8[:]) ->
 
 fn comp_load_program_fs_ov(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                            root_overlay: const u8[:], has_overlay: bool) -> i64 {
-    var unused: u8[>..] = [];
-    return comp_load_program_fs_core(root_path, stdlib_dirs_nul, root_overlay, has_overlay, false, unused);
-}
-
-fn comp_load_program_fs_core(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
-                             root_overlay: const u8[:], has_overlay: bool, fingerprint: bool,
-                             digest: u8[>..]&) -> i64 {
     comp_begin_program();
     prog_reset();
-    var hash = ShSha256State {};
 
     let root_dir = prog_dir_of(root_path);
     let root_stem = prog_stem_of(root_path);
@@ -588,7 +568,6 @@ fn comp_load_program_fs_core(root_path: const u8[:], stdlib_dirs_nul: const u8[:
         var parsed_ok = false;
         if has_overlay && fidx == 0 {
             let src_ov = prog_strip_bom(root_overlay);
-            if fingerprint { prog_hash_file(hash, ast_str(item.path), src_ov); }
             if g_prog_keep_srcs {
                 while g_prog_file_srcs.len <= fidx { g_prog_file_srcs.push(AstSpan {}); }
                 g_prog_file_srcs[fidx as i64] = ast_text_add(src_ov);
@@ -596,7 +575,7 @@ fn comp_load_program_fs_core(root_path: const u8[:], stdlib_dirs_nul: const u8[:
             let _ = comp_parse_file(src_ov, fidx, false);
             parsed_ok = true;
         } else {
-            parsed_ok = prog_read_and_parse(ast_str(item.path), fidx, fingerprint, hash);
+            parsed_ok = prog_read_and_parse(ast_str(item.path), fidx);
         }
         if !parsed_ok {
             g_prog_tmp.clear();
@@ -777,10 +756,6 @@ fn comp_load_program_fs_core(root_path: const u8[:], stdlib_dirs_nul: const u8[:
             }
             if !found { continue; }
             let resolved_sp = ast_text_add(g_prog_tmp[..]);
-            if fingerprint {
-                sh_sha256_add(hash, "edge");
-                prog_hash_file(hash, ast_str(item.path), ast_str(resolved_sp));
-            }
             while g_prog_imp_paths.len < ii { g_prog_imp_paths.push(AstSpan {}); }
             g_prog_imp_paths[ii - 1] = resolved_sp;
             edge_from.push(fidx);
@@ -819,15 +794,6 @@ fn comp_load_program_fs_core(root_path: const u8[:], stdlib_dirs_nul: const u8[:
         fi += 1;
     }
 
-    if fingerprint {
-        sh_sha256_finish(hash, digest);
-        return ast_error_count();
-    }
-    return comp_prepare_loaded_program();
-}
-
-// Source-cache callers can validate the parsed graph before any semantic work.
-fn comp_prepare_loaded_program() -> i64 {
     comp_validate_ns_aliases();
     comp_rank_and_sort_globals();
     if !g_prog_keep_srcs && ast_error_count() == 0 {

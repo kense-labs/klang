@@ -113,19 +113,11 @@ typedef pthread_cond_t k_cond;
 
 #if K_NEED_TASK_WAIT
 
-#if K_TASK_DISPATCH_EVENT
-#include <dispatch/dispatch.h>
-#define K_TASK_EVENT_PARKED (UINT64_C(1) << 32)
-#endif
-
-typedef struct k_task_event {
+typedef struct {
     k_mutex mutex;
     k_cond condition;
     uint32_t flags;
-#if K_TASK_DISPATCH_EVENT
-    dispatch_semaphore_t semaphore;
-    uint64_t state;
-#endif
+    uint32_t waiters;
 } k_task_event;
 
 #ifdef __linux__
@@ -142,27 +134,11 @@ static int k_task_event_cond_init(k_cond *condition) {
 #define k_task_event_cond_init(c) k_cond_init(c)
 #endif
 
-#if K_CACHE_TASK_EVENT
-static k_task_event *k_task_event_reuse(bool hosted) {
-    k_task_event *event = k_task_idle_event;
-    if (!event || (event->semaphore != NULL) != hosted) return NULL;
-    k_task_idle_event = NULL;
-    return event;
-}
-#endif
-
 K_API void *k_task_event_open(void) {
-#if K_CACHE_TASK_EVENT
-    k_task_event *idle = k_task_event_reuse(false);
-    if (idle) return idle;
-#endif
     k_task_event *event = (k_task_event *)malloc(sizeof(*event));
     if (!event) return NULL;
     event->flags = 0;
-#if K_TASK_DISPATCH_EVENT
-    event->semaphore = NULL;
-    event->state = 0;
-#endif
+    event->waiters = 0;
 #ifdef _WIN32
     k_mutex_init(&event->mutex);
     k_cond_init(&event->condition);
@@ -180,62 +156,8 @@ K_API void *k_task_event_open(void) {
     return event;
 }
 
-K_API void *k_task_event_reuse_hosted(void) {
-#if K_CACHE_TASK_EVENT
-    return k_task_event_reuse(true);
-#else
-    return NULL;
-#endif
-}
-
-/* A hosted scope has one driving thread. Only that thread takes flags and
-   waits. Other threads may signal it concurrently. */
-K_API void *k_task_event_open_hosted(void) {
-#if K_TASK_DISPATCH_EVENT
-    void *idle = k_task_event_reuse_hosted();
-    if (idle) return idle;
-    if (k_rt_fi("rt.thr.ev_mu") || k_rt_fi("rt.thr.ev_cv")) return NULL;
-    k_task_event *event = (k_task_event *)malloc(sizeof(*event));
-    if (!event) return NULL;
-    event->semaphore = dispatch_semaphore_create(0);
-    if (!event->semaphore) {
-        free(event);
-        return k_task_event_open();
-    }
-    event->flags = 0;
-    event->state = 0;
-    return event;
-#else
-    return k_task_event_open();
-#endif
-}
-
-#if K_TASK_DISPATCH_EVENT
-static uint32_t k_task_event_take_hosted(k_task_event *event, bool wait, dispatch_time_t deadline) {
-    if ((uint32_t)__atomic_load_n(&event->state, __ATOMIC_ACQUIRE))
-        return (uint32_t)__atomic_exchange_n(&event->state, 0, __ATOMIC_ACQ_REL);
-    if (!wait) return 0;
-
-    uint64_t prior = __atomic_fetch_or(&event->state, K_TASK_EVENT_PARKED, __ATOMIC_ACQ_REL);
-    if ((uint32_t)prior) return (uint32_t)__atomic_exchange_n(&event->state, 0, __ATOMIC_ACQ_REL);
-
-    bool timeout = dispatch_semaphore_wait(event->semaphore, deadline) != 0;
-    uint32_t flags = (uint32_t)__atomic_exchange_n(&event->state, 0, __ATOMIC_ACQ_REL);
-    /* A signal that raced a timeout owns the post. Consume it before this
-       event can be used for a new wait or returned to the cache. */
-    if (timeout && flags) dispatch_semaphore_wait(event->semaphore, DISPATCH_TIME_FOREVER);
-    return flags;
-}
-#endif
-
-static void k_task_event_destroy(k_task_event *event) {
-#if K_TASK_DISPATCH_EVENT
-    if (event->semaphore) {
-        dispatch_release(event->semaphore);
-        free(event);
-        return;
-    }
-#endif
+K_API void k_task_event_close(void *opaque) {
+    k_task_event *event = (k_task_event *)opaque;
 #ifndef _WIN32
     pthread_cond_destroy(&event->condition);
     pthread_mutex_destroy(&event->mutex);
@@ -243,43 +165,8 @@ static void k_task_event_destroy(k_task_event *event) {
     free(event);
 }
 
-#if K_CACHE_TASK_EVENT
-static void k_task_event_clear_cache(void) {
-    if (k_task_idle_event) {
-        k_task_event_destroy(k_task_idle_event);
-        k_task_idle_event = NULL;
-    }
-}
-#endif
-
-K_API void k_task_event_close(void *opaque) {
-    k_task_event *event = (k_task_event *)opaque;
-#if K_CACHE_TASK_EVENT
-    /* Closing requires every user of the event to have returned. Keep one
-       reset event on threads whose runtime will release it when they stop. */
-    if (k_regions && !k_task_idle_event) {
-        event->flags = 0;
-#if K_TASK_DISPATCH_EVENT
-        event->state = 0;
-#endif
-        k_task_idle_event = event;
-        return;
-    }
-#endif
-    k_task_event_destroy(event);
-}
-
 K_API void k_task_event_signal(void *opaque, uint32_t flags) {
     k_task_event *event = (k_task_event *)opaque;
-#if K_TASK_DISPATCH_EVENT
-    if (event->semaphore) {
-        if (!flags) return;
-        /* Only the first signal after parking owns the semaphore post. */
-        uint64_t prior = __atomic_fetch_or(&event->state, flags, __ATOMIC_RELEASE);
-        if (prior == K_TASK_EVENT_PARKED) dispatch_semaphore_signal(event->semaphore);
-        return;
-    }
-#endif
     k_mutex_lock(&event->mutex);
 #if !defined(_WIN32) && !defined(__TINYC__)
     __atomic_store_n(&event->flags, event->flags | flags, __ATOMIC_RELEASE);
@@ -292,8 +179,8 @@ K_API void k_task_event_signal(void *opaque, uint32_t flags) {
 
 K_API uint32_t k_task_event_take(void *opaque, int block) {
     k_task_event *event = (k_task_event *)opaque;
-#if K_TASK_DISPATCH_EVENT
-    if (event->semaphore) return k_task_event_take_hosted(event, block != 0, DISPATCH_TIME_FOREVER);
+#if !defined(_WIN32) && !defined(__TINYC__)
+    if (!block && __atomic_load_n(&event->flags, __ATOMIC_ACQUIRE) == 0) return 0;
 #endif
     k_mutex_lock(&event->mutex);
     if (block && !event->flags) {
@@ -313,18 +200,11 @@ K_API uint32_t k_task_event_take(void *opaque, int block) {
 
 K_API uint32_t k_task_event_take_for(void *opaque, uint32_t millis) {
     k_task_event *event = (k_task_event *)opaque;
-#if K_TASK_DISPATCH_EVENT
-    if (event->semaphore) {
-        dispatch_time_t deadline = millis ? dispatch_time(DISPATCH_TIME_NOW, (int64_t)millis * 1000000) : 0;
-        return k_task_event_take_hosted(event, millis != 0, deadline);
-    }
-#endif
     k_mutex_lock(&event->mutex);
     if (millis && !event->flags) {
         event->waiters++;
 #ifdef _WIN32
-        SleepConditionVariableSRW(&event->condition, &event->mutex,
-                                  millis == INFINITE ? INFINITE - 1 : millis, 0);
+        SleepConditionVariableSRW(&event->condition, &event->mutex, millis, 0);
 #else
         struct timespec timeout = { 0, 0 };
 #ifdef __APPLE__
@@ -408,7 +288,7 @@ static void k_aborted_add(int64_t id, uint8_t *msg, int64_t len) {
         int64_t n = k_abortbytes ? k_abortbytes : 16;
         while (n <= id / 8) n *= 2;
         uint8_t *bits = (uint8_t *)realloc(k_abortbits, (size_t)n);
-        if (!bits) { k_mutex_unlock(&k_threads_mutex); k_panic("out of memory recording an aborted thread"); }
+        if (!bits) k_panic("out of memory recording an aborted thread");
         memset(bits + k_abortbytes, 0, (size_t)(n - k_abortbytes));
         k_abortbits = bits;
         k_abortbytes = n;
@@ -418,7 +298,7 @@ static void k_aborted_add(int64_t id, uint8_t *msg, int64_t len) {
     if (k_naborted == k_abortedcap) {
         int64_t cap = k_abortedcap ? k_abortedcap * 2 : 16;
         k_abort_rec *p = (k_abort_rec *)realloc(k_aborted, (size_t)cap * sizeof(k_abort_rec));
-        if (!p) { k_mutex_unlock(&k_threads_mutex); k_panic("out of memory recording an aborted thread"); }
+        if (!p) k_panic("out of memory recording an aborted thread");
         k_aborted = p;
         k_abortedcap = cap;
     }
@@ -504,7 +384,7 @@ K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     }
     if (argsize) memcpy(t->args, args, (size_t)argsize);
     k_mutex_lock(&k_threads_mutex);
-    if (k_numthreads == INT64_MAX) { k_mutex_unlock(&k_threads_mutex); k_panic("thread id space exhausted"); }
+    if (k_numthreads == INT64_MAX) k_panic("thread id space exhausted");
     int64_t id = k_numthreads++;
     t->id = id;
     t->next = k_threads;
@@ -516,7 +396,7 @@ K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
         failed = handle == NULL;
         /* Closing the handle does not stop the worker. Completion is tracked
            above, so callers never need to retain or join a native handle. */
-        if (handle && !CloseHandle(handle)) { k_mutex_unlock(&k_threads_mutex); k_panic("cannot close thread handle"); }
+        if (handle && !CloseHandle(handle)) k_panic("cannot close thread handle");
     #else
         pthread_t handle;
         pthread_attr_t attr;
@@ -645,13 +525,11 @@ K_API void k_qinit(k_queue *q) {
    to check the limit and link the node. */
 K_API uint8_t k_qput(k_queue *q, const void *data, int64_t size) {
     struct k_qstate *s = *q;
-    if (size < 0 || (uint64_t)size > SIZE_MAX - sizeof(k_qnode))
-        k_panic("queue message size out of range");
     k_qnode *n = (k_qnode *)malloc(sizeof(k_qnode) + (size_t)size);
     if (!n) k_panic("out of memory in qput");
     n->next = NULL;
     n->size = size;
-    if (size > 0) memcpy(n + 1, data, (size_t)size);
+    memcpy(n + 1, data, (size_t)size);
     k_mutex_lock(&s->mutex);
     if (s->count >= s->limit) {
         k_mutex_unlock(&s->mutex);

@@ -45,14 +45,18 @@ fn sh_append_debug_option(out: u8[>..]&) {
     out.push('\n');
 }
 
-// A transposition ties two substitutions in Levenshtein distance.
-// Prefer it when suggesting commands, independently of registration order.
-fn sh_adjacent_swap(a: const u8[:], b: const u8[:]) -> bool {
-    if a.len != b.len { return false; }
-    var i = 0;
-    while i < a.len && a[i] == b[i] { i++; }
-    return i + 1 < a.len && a[i] == b[i + 1] && a[i + 1] == b[i] &&
-           a[i + 2..] == b[i + 2..];
+// Suggestions accept at most two edits. A single adjacent swap is one
+// typing mistake, even though its Levenshtein distance is two.
+fn sh_command_score(a: const u8[:], b: const u8[:]) -> i64 {
+    if a.len - b.len > 2 || b.len - a.len > 2 { return 3; }
+    if a.len == b.len {
+        var i = 0;
+        while i < a.len && a[i] == b[i] { i++; }
+        if i == a.len { return 0; }
+        if i + 1 < a.len && a[i] == b[i + 1] && a[i + 1] == b[i] &&
+           a[i + 2..] == b[i + 2..] { return 1; }
+    }
+    return sh_edit_distance(a, b);
 }
 
 // Levenshtein edit distance between two ASCII command words.
@@ -109,7 +113,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               test       Discover and run K tests (*_test.k, test_*.k, fn test_*).
               check      Parse and typecheck a program, and run nothing.
               claims     Print per-function compiler claims, bounds proofs, and FFI assumptions.
-              verify     Discharge contracts via BCE + external SMT solver (z3) with counterexamples.
+              verify     Discharge contracts via pure-K built-in theorem prover (or optional --solver z3).
               doc        Show or export documentation for K files and symbols.
               fetch      Fetch the packages a program declares.
               cache      Report, prune, or clean K_HOME build artifacts.
@@ -289,16 +293,31 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
     if sh_bytes_eq(topic, "verify") {
         out.append("""
             usage: k verify file.k [options]
+                   k verify                 (inside a k.kcl project: runs tests/e2e.k)
 
-            Runs modular BCE proofs plus an optional SMT-LIB2 solver backend (default: z3)
-            to discharge nonlinear contracts with machine-integer overflow checks and
-            source-level counterexamples, reporting tiered certificates:
-              Compiler-Proved | SMT-Verified | Counterexample | Unknown | Assumed (FFI)
+            Runs modular BCE proofs plus K's built-in pure-K mathematical theorem prover
+            (default: builtin, zero external dependencies; optional external SMT via --solver z3)
+            with vacuity (witness) checks, planted-mutant able-to-fail checks, spec fn twin
+            oracles, quantifiers (forall/exists), SHA-256 proof caching, contract freeze /
+            escape-hatch guards, and executable counterexample replay:
+              Compiler-Proved | SMT-Verified | Counterexample | Vacuous | Weak-Spec | Unknown | Assumed (FFI)
 
             Options:
               --only prefix         Verify only functions whose qualified name starts with prefix.
-              --solver path         SMT solver executable name or path (default: z3).
+              --solver path         Prover backend: builtin (default, pure K) or external solver (e.g. z3).
               --timeout ms          Per-obligation solver timeout in milliseconds (default: 5000).
+              --no-cache            Bypass the SHA-256 proof cache under K_HOME/verify-cache.
+              --freeze path         Write a SHA-256 contract lockfile after verification passes.
+              --check-freeze path   Fail closed (ESCAPE_HATCH) if contracts/flags/FFI weakened.
+              --emit-repro dir      Write runnable .k counterexample repro files into dir.
+              --replay              Execute emitted counterexample repro(s) via k run --no-bce.
+              --emit-bmc path       Emit a standalone CBMC/ESBMC C11 verification harness to path.
+              --bmc                 Run bounded model checking via cbmc (requires cbmc on PATH).
+              --unwind N            Loop unwind bound for --bmc / --emit-bmc (default: 16).
+              --sarif path          Write a SARIF 2.1.0 verification report to path.
+              --proof-cert path     Write a tamper-evident SHA-256 proof certificate on success.
+              --dir dir             Recursively verify every .k file under dir (fail-closed).
+              --no-mutant-check     Skip planted-mutant able-to-fail check on ensures clauses.
               --json                Emit the tiered verification certificate as JSON on stdout.
             """);
         out.push('\n');
@@ -495,7 +514,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
             Options:
               --check               Check whether an update is available without installing.
               --version tag         Install a specific release tag (or KLANG_VERSION).
-              --profile name        Release archive profile: default or core.
+              --profile name        Release archive profile: default, core, or cloud.
               --prerelease          Include pre-releases when resolving the newest tag.
               --dir path            Target installation directory (or KLANG_INSTALL_DIR).
               --base-url url        Override release download base URL (https, http, or file://).
@@ -753,7 +772,12 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     }
     if sh_bytes_eq(verb, "verify") {
         return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--solver") ||
-               sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--diagnostics") ||
+               sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--freeze") ||
+               sh_bytes_eq(arg, "--check-freeze") || sh_bytes_eq(arg, "--emit-repro") ||
+               sh_bytes_eq(arg, "--emit-bmc") || sh_bytes_eq(arg, "--unwind") ||
+               sh_bytes_eq(arg, "--sarif") || sh_bytes_eq(arg, "--proof-cert") ||
+               sh_bytes_eq(arg, "--dir") ||
+               sh_bytes_eq(arg, "--diagnostics") ||
                sh_bytes_eq(arg, "--diagnostics-file") || sh_bytes_eq(arg, "-D");
     }
     if verb.len > 0 && !sh_bytes_eq(verb, "run") && !sh_bytes_eq(verb, "check") &&

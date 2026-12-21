@@ -365,10 +365,10 @@ var g_bce_hoist_refs:   u32[>..<]           = []; // VarIds
 var g_bce_hoist_fields: BceHoistField[>..<] = [];
 var g_bce_hoist_fpaths: i32[>..<]           = [];
 
-var g_bce_idxelided: i32                = 0;
-var g_bce_idxtotal:  i32                = 0;
-var g_bce_slelided:  i32                = 0;
-var g_bce_sltotal:   i32                = 0;
+var g_bce_idxelided: i32 = 0;
+var g_bce_idxtotal:  i32 = 0;
+var g_bce_slelided:  i32 = 0;
+var g_bce_sltotal:   i32 = 0;
 const BCE_MAX_QUERIES: i64 = 4000000;
 
 var g_bce_lineout:        BceLineRec[>..<]    = [];
@@ -657,24 +657,24 @@ var g_bce_sites:       BceSiteRec[>..<]   = [];
 var g_bce_site_cells:  i64[>..<]          = [];
 
 // Checkfree spans & verified call chains
-var g_bce_cf_spans:   BceSpan[>..<] = [];
-var g_bce_af_spans:   BceSpan[>..<] = [];
-var g_bce_af_owner:   u32[>..<]     = []; // indexed by FnSpecId -> originating abortfree AstFn id (NO_ID if none)
-var g_bce_tot_spans:  BceSpan[>..<] = [];
-var g_bce_tot_owner:  u32[>..<]     = []; // indexed by FnSpecId -> originating total AstFn id (NO_ID if none)
-var g_bce_loop_decs:  BceLoopDec[>..<] = [];
-var g_bce_fn_dec_sp:  u32           = NO_ID;
-var g_bce_fn_dec_expr: u32          = NO_ID;
-var g_bce_fn_dec_m0:  BceBase       = BceBase {};
-var g_bce_fn_dec_has: bool          = false;
-var g_bce_self_req_nids: u32[>..<]  = [];
-var g_bce_no_derived: bool          = false;
-var g_bce_fn_spans:   BceSpan[>..<] = [];
-var g_bce_ver_off:    u32[>..<]     = []; // indexed by FnSpecId (0 if unverified? use has!)
-var g_bce_ver_len:    u32[>..<]     = [];
-var g_bce_ver_has:    u8[>..<]      = [];
-var g_bce_ver_chains: u32[>..<]     = [];
-var g_bce_inlined:    u32[>..<]     = []; // Stack of InlineBlock NodeIds
+var g_bce_cf_spans:      BceSpan[>..<]    = [];
+var g_bce_af_spans:      BceSpan[>..<]    = [];
+var g_bce_af_owner:      u32[>..<]        = []; // indexed by FnSpecId -> originating abortfree AstFn id (NO_ID if none)
+var g_bce_tot_spans:     BceSpan[>..<]    = [];
+var g_bce_tot_owner:     u32[>..<]        = []; // indexed by FnSpecId -> originating total AstFn id (NO_ID if none)
+var g_bce_loop_decs:     BceLoopDec[>..<] = [];
+var g_bce_fn_dec_sp:     u32              = NO_ID;
+var g_bce_fn_dec_expr:   u32              = NO_ID;
+var g_bce_fn_dec_m0:     BceBase          = BceBase {};
+var g_bce_fn_dec_has:    bool             = false;
+var g_bce_self_req_nids: u32[>..<]        = [];
+var g_bce_no_derived:    bool             = false;
+var g_bce_fn_spans:      BceSpan[>..<]    = [];
+var g_bce_ver_off:       u32[>..<]        = []; // indexed by FnSpecId (0 if unverified? use has!)
+var g_bce_ver_len:       u32[>..<]        = [];
+var g_bce_ver_has:       u8[>..<]         = [];
+var g_bce_ver_chains:    u32[>..<]        = [];
+var g_bce_inlined:       u32[>..<]        = []; // Stack of InlineBlock NodeIds
 
 // ============================================================================
 // Table Sizing Helpers
@@ -996,10 +996,9 @@ fn bce_sat_sub(a: i64, b: i64) -> i64 {
     return bce_sat_add(a, -b);
 }
 
-// Subtract positive `c` from an integer type's concrete max `hi` (where
-// i64.max shares the numeric value of BCE_INF, not +infinity).
-fn bce_max_minus(hi: i64, c: i64) -> i64 {
-    if hi == BCE_INF && c > 0 { return BCE_INF - c; }
+fn bce_max_before_add(hi: i64, c: i64) -> i64 {
+    // Upper bound `hi - c` without treating finite INT64_MAX (`BCE_INF`) as symbolic infinity.
+    if hi == BCE_INF { return BCE_INF - c; }
     return bce_sat_sub(hi, c);
 }
 
@@ -4064,7 +4063,7 @@ fn bce_record_shift(vid: u32, c: i64) {
     let old_ge0 = g_bce_cands[ci].ge0;
     let old_len = g_bce_cands[ci].le_len;
     if c > 0 {
-        let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_minus(hi, c));
+        let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, c));
         g_bce_cands[ci].wrapfree = g_bce_cands[ci].wrapfree && nowrap;
         g_bce_cands[ci].ge0 = g_bce_cands[ci].ge0 && nowrap;
         let loff = g_bce_cands[ci].le_off;
@@ -4212,7 +4211,7 @@ fn bce_state_lelen(vid: u32) {
 fn bce_shift_core(vid: u32, c: i64) {
     if !bce_small_off(c) { bce_bump_var(vid, false); return; }
     let lo, hi = bce_int_range(g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
-    let ok = if c > 0 { bce_query(bce_var_base(vid), bce_zero(), bce_max_minus(hi, c)) }
+    let ok = if c > 0 { bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, c)) }
              else { bce_query(bce_zero(), bce_var_base(vid), bce_sat_sub(c, lo)) };
     if !ok { bce_bump_var(vid, true); return; }
     bce_materialize(vid);
@@ -4277,7 +4276,7 @@ fn bce_step_write(vid: u32) {
     if g_bce_mode == BM_RECORD { bce_record_shift(vid, 1); }
     if g_bce_mode == BM_KILLS { bce_bump_var(vid, true); return; }
     let _, hi = bce_int_range(g_ast_types[g_tc_vars[vid as i64].type_id as i64].storage);
-    let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_minus(hi, 1));
+    let nowrap = bce_query(bce_var_base(vid), bce_zero(), bce_max_before_add(hi, 1));
     let old = bce_var_base(vid);
     bce_bump_var(vid, false);
     if !nowrap { return; }

@@ -345,7 +345,7 @@ fn sh_native_msvc_deps(logfile: const u8[:], out: u8[>..]&) -> bool {
     return true;
 }
 
-// Parses a compiler `-MF` header depfile (`k:` prefix) into NUL-separated paths.
+// Parses Apple clang `-MF` header depfile (`k:` prefix) into NUL-separated paths.
 fn sh_buildcache_parse_headers(text: const u8[:], out: u8[>..]&) -> bool {
     if text.len < 2 || text[0] != 'k' || text[1] != ':' { return false; }
     var path: u8[>..<] = [];
@@ -372,30 +372,6 @@ fn sh_buildcache_parse_headers(text: const u8[:], out: u8[>..]&) -> bool {
         i++;
     }
     return path.len == 0;
-}
-
-// GNU ld writes one unescaped pathname per continued line, followed by
-// empty make rules. A pathname can itself contain spaces.
-fn sh_buildcache_parse_gnu_link_inputs(text: const u8[:], target: const u8[:], out: u8[>..]&) -> bool {
-    let first = target.len + 4;
-    if text.len <= first || !sh_starts_with(text, target) ||
-       !sh_bytes_eq(text[target.len..first], ": \\\n") { return false; }
-    var start = first;
-    while start < text.len {
-        let end = sh_find_byte(text, start, '\n');
-        if end < 0 || end - start <= 2 || !sh_starts_with(text[start..end], "  ") { return false; }
-        let continued = sh_ends_with(text[start..end], " \\");
-        let last = if continued { end - 2 } else { end };
-        if last <= start + 2 { return false; }
-        out.push('I');
-        out.append(text[(start + 2)..last]);
-        out.push(0);
-        if !continued {
-            return end + 1 < text.len && text[end + 1] == '\n';
-        }
-        start = end + 1;
-    }
-    false
 }
 
 // Parses Apple `ld -dependency_info` binary records into NUL-separated tagged paths:

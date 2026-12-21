@@ -7,7 +7,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
+
+#ifndef K_RT_FI_DEFINED
+#define K_RT_FI_DEFINED 1
+#define k_rt_fi(tag) 0
+#endif
 
 #ifndef K_TASK_ABI_TYPES_DEFINED
 #define K_TASK_ABI_TYPES_DEFINED
@@ -120,7 +124,8 @@ static inline bool k_foreign_task_arm(const k_foreign_task *op, const k_task_wak
 }
 
 /* Type-erased K task descriptor backing explicit `task<...>` values.
-   The token always points to a vtable header. The vtable owns cleanup. */
+   Each concrete boxing site allocates `{ k_erased_task_hdr hdr; <frame> inner; }`
+   and releases it once in `finish`. */
 typedef struct k_erased_task_vtable {
     k_task_poll (*poll)(void *box, void *dst_frame, int64_t sp, const void *at);
     void (*request_cancel)(void *box);
@@ -132,67 +137,6 @@ typedef struct k_erased_task_vtable {
 typedef struct k_erased_task_hdr {
     const k_erased_task_vtable *vt;
 } k_erased_task_hdr;
-
-typedef struct {
-    k_erased_task_hdr hdr;
-    const k_foreign_task *op;
-} k_erased_foreign_task;
-
-/* A provider may reserve aligned, untyped storage of sizeof(k_erased_foreign_task)
-   bytes. Its finish callback then owns both the descriptor and this storage.
-   The base descriptor and readiness prefix keep their original layouts. */
-typedef struct {
-    k_foreign_task_ready ready;
-    uint64_t cookie;
-    void *storage;
-} k_foreign_task_erasure;
-
-static inline void *k_foreign_task_erasure_storage(const k_foreign_task *op) {
-#ifdef K_FOREIGN_TASK_BOX_COOKIE
-    if (op->struct_size >= offsetof(k_foreign_task_erasure, storage) + sizeof(void *)) {
-        const unsigned char *bytes = (const unsigned char *)op;
-        uint64_t cookie;
-        memcpy(&cookie, bytes + offsetof(k_foreign_task_erasure, cookie), sizeof cookie);
-        if (cookie == K_FOREIGN_TASK_BOX_COOKIE) {
-            void *storage;
-            memcpy(&storage, bytes + offsetof(k_foreign_task_erasure, storage), sizeof storage);
-            return storage;
-        }
-    }
-#else
-    (void)op;
-#endif
-    return NULL;
-}
-
-static inline void k_erased_foreign_cancel(void *box) {
-    const k_foreign_task *op = ((k_erased_foreign_task *)box)->op;
-    if (op->request_cancel) op->request_cancel(op->frame);
-}
-
-static inline bool k_erased_foreign_drain(void *box, int64_t sp, const void *at) {
-    (void)sp; (void)at;
-    const k_foreign_task *op = ((k_erased_foreign_task *)box)->op;
-    return op->drain(op->frame);
-}
-
-static inline void k_erased_foreign_finish(void *box, k_task_state state, bool started,
-                                           int64_t sp, const void *at) {
-    (void)sp; (void)at;
-    const k_foreign_task *op = ((k_erased_foreign_task *)box)->op;
-    op->finish(op->frame, state, started);
-}
-
-static inline void k_erased_foreign_free(void *box, k_task_state state, bool started,
-                                         int64_t sp, const void *at) {
-    k_erased_foreign_finish(box, state, started, sp, at);
-    free(box);
-}
-
-static inline bool k_erased_foreign_arm(void *box, const k_task_waker *waker) {
-    const k_foreign_task *op = ((k_erased_foreign_task *)box)->op;
-    return k_foreign_task_arm(op, waker);
-}
 
 static inline void k_erased_task_cancel(uint64_t token, int64_t sp, const void *at) {
     k_erased_task_hdr *h = (k_erased_task_hdr *)(uintptr_t)token;
@@ -520,12 +464,7 @@ static inline bool k_task_scope_use_waiter(k_task_scope *scope, const k_task_wai
 static inline void k_task_scope_hosted(k_task_scope *scope) {
 #if K_NEED_TASK_WAIT
     static const k_task_wait_ops host = {
-#if K_TASK_DISPATCH_EVENT
-        k_task_event_open_hosted,
-#else
-        k_task_event_open,
-#endif
-        k_task_event_close, k_task_event_signal, k_task_event_take, k_task_event_take_for
+        k_task_event_open, k_task_event_close, k_task_event_signal, k_task_event_take, k_task_event_take_for
     };
     k_task_scope_use_waiter(scope, &host);
 #else
@@ -775,14 +714,6 @@ static inline k_task_state k_task_advance(k_task *task) {
     return K_TASK_PENDING;
 }
 
-static inline bool k_task_advance_and_finish(k_task *task) {
-    bool started = task->state != K_TASK_CREATED || !task->cancel_requested;
-    task->state = k_task_advance(task);
-    bool terminal = k_task_terminal(task->state);
-    if (terminal && task->ops->finish) task->ops->finish(task->frame, task->state, started);
-    return terminal;
-}
-
 static inline void k_task_scope_signals(k_task_scope *scope, uint32_t flags) {
     k_task_scope_drain_wakes(scope);
     if (flags & K_TASK_WAKE_CANCEL) k_task_scope_shutdown(scope);
@@ -807,19 +738,15 @@ static inline k_task_step k_task_scope_run_ready(k_task_scope *scope) {
     k_task_drive drive = { task, k_task_current_drive };
     k_task_current_drive = &drive;
 #endif
-    bool terminal = k_task_advance_and_finish(task);
+    bool started = task->state != K_TASK_CREATED || !task->cancel_requested;
+    k_task_state st = k_task_advance(task);
+    task->state = st;
+    bool terminal = k_task_terminal(st);
     if (!terminal && scope->wait && task->ops->arm &&
         (!task->cancel_requested || st == K_TASK_DRAINING)) {
         k_task_waker probe = { NULL, NULL };
-        /* A cached event can arm a pending task directly. A scope that
-           needs an allocation first checks whether the task can park. */
-        if (scope->event ||
-#if K_TASK_DISPATCH_EVENT
-            (scope->wait->open == k_task_event_open_hosted &&
-             (scope->event = k_task_event_reuse_hosted()) != NULL) ||
-#endif
-            task->ops->arm(task->frame, &probe)) {
-            k_task_waker waker = k_task_scope_waker(scope);
+        if (scope->event || task->ops->arm(task->frame, &probe)) {
+            k_task_waker waker = k_task_for_waker(scope, task);
             if (waker.signal) task->parked = task->ops->arm(task->frame, &waker);
         }
     }
@@ -882,14 +809,6 @@ typedef struct {
     k_task_scope scope;
 } k_task_child;
 
-static inline k_task_poll k_task_poll_state(k_task_state state) {
-    switch (state) {
-        case K_TASK_SUCCEEDED: return K_TASK_POLL_READY;
-        case K_TASK_FAILED: case K_TASK_CANCELLED: case K_TASK_EMPTY: return K_TASK_POLL_ERROR;
-        default: return K_TASK_POLL_PENDING;
-    }
-}
-
 static inline bool k_task_child_init(k_task_child *child, void *frame, const k_task_ops *ops) {
     return k_task_scope_init(&child->scope, 1) && k_task_init(&child->task, frame, ops) &&
            k_task_scope_submit(&child->scope, &child->task);
@@ -897,7 +816,11 @@ static inline bool k_task_child_init(k_task_child *child, void *frame, const k_t
 
 static inline k_task_poll k_task_child_poll(k_task_child *child) {
     if (!k_task_terminal(child->task.state)) k_task_scope_step(&child->scope);
-    return k_task_poll_state(child->task.state);
+    switch (child->task.state) {
+        case K_TASK_SUCCEEDED: return K_TASK_POLL_READY;
+        case K_TASK_FAILED: case K_TASK_CANCELLED: case K_TASK_EMPTY: return K_TASK_POLL_ERROR;
+        default: return K_TASK_POLL_PENDING;
+    }
 }
 
 static inline void k_task_child_cancel(k_task_child *child) {
@@ -912,49 +835,6 @@ static inline bool k_task_child_drain(k_task_child *child) {
 static inline bool k_task_child_arm(k_task_child *child, const k_task_waker *waker) {
     k_task *task = &child->task;
     return task->scope && task->ops->arm && task->ops->arm(task->frame, waker);
-}
-
-/* Generated await, join and select children are polled by their parent.
-   They have stable task identities and use the parent's waker. */
-typedef struct {
-    k_task task;
-    bool driving;
-} k_task_embedded;
-
-static inline bool k_task_embedded_init(k_task_embedded *child, void *frame, const k_task_ops *ops) {
-    return !child->driving && k_task_init(&child->task, frame, ops);
-}
-
-static inline k_task_poll k_task_embedded_poll(k_task_embedded *child) {
-    k_task *task = &child->task;
-    if (!child->driving && task->state != K_TASK_EMPTY && !k_task_terminal(task->state)) {
-        child->driving = true;
-#if K_NEED_TASK_RESIZE_LOANS
-        k_task_drive drive = { task, k_task_current_drive };
-        k_task_current_drive = &drive;
-#endif
-        k_task_advance_and_finish(task);
-#if K_NEED_TASK_RESIZE_LOANS
-        k_task_current_drive = drive.parent;
-#endif
-        child->driving = false;
-    }
-    return k_task_poll_state(task->state);
-}
-
-static inline void k_task_embedded_cancel(k_task_embedded *child) {
-    k_task_cancel(&child->task);
-}
-
-static inline bool k_task_embedded_drain(k_task_embedded *child) {
-    k_task_embedded_cancel(child);
-    return k_task_embedded_poll(child) != K_TASK_POLL_PENDING;
-}
-
-static inline bool k_task_embedded_arm(k_task_embedded *child, const k_task_waker *waker) {
-    k_task *task = &child->task;
-    return task->state != K_TASK_EMPTY && !k_task_terminal(task->state) &&
-           task->ops->arm && task->ops->arm(task->frame, waker);
 }
 
 static inline bool k_task_drain_local(void *frame) {
@@ -1047,20 +927,7 @@ static inline bool k_task_join_local(void *frame, const k_task_ops *ops) {
     k_task_child root = {0};
     if (!k_task_child_init(&root, frame, ops)) return false;
     k_task_scope_hosted(&root.scope);
-#if K_TASK_DISPATCH_EVENT
-    while (root.scope.count) {
-        if (root.scope.event) {
-            /* A parked root has no peer to drive. Take any latched flags or
-               wait for the next ones in a single call. */
-            uint32_t flags = root.scope.wait->take(root.scope.event, root.task.parked);
-            k_task_scope_signals(&root.scope, flags);
-            if (root.task.parked) continue;
-        }
-        k_task_scope_run_ready(&root.scope);
-    }
-#else
     while (root.scope.count) k_task_scope_wait_step(&root.scope);
-#endif
     k_task_scope_release(&root.scope);
     return root.task.state == K_TASK_SUCCEEDED;
 }

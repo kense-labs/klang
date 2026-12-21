@@ -1258,56 +1258,6 @@ fn bce_fail_prove(fileidx: i32, line: u32, col: u32, why: const u8[:]) {
     });
 }
 
-fn bce_fail_ensure(fileidx: i32, line: u32, col: u32, cname: const u8[:], why: const u8[:]) {
-    var i: i64 = 0;
-    while i < g_bce_cf_fails.len {
-        let f = g_bce_cf_fails[i];
-        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
-        i += 1;
-    }
-    g_bce_tmp_str2.clear();
-    g_bce_tmp_str2.append("ensures ");
-    if cname.len > 0 {
-        g_bce_tmp_str2.append(cname);
-        g_bce_tmp_str2.append(" ");
-    }
-    g_bce_tmp_str2.append("failed: ");
-    g_bce_tmp_str2.append(why);
-    g_bce_cf_fails.push(BceKeptCheck {
-        fileidx: fileidx,
-        line:    line,
-        col:     col,
-        why:     ast_text_add(why),
-        msg:     ast_text_add(g_bce_tmp_str2[..]),
-    });
-}
-
-fn bce_fail_invariant(fileidx: i32, line: u32, col: u32, st_name: const u8[:], inv_name: const u8[:], why: const u8[:]) {
-    var i: i64 = 0;
-    while i < g_bce_cf_fails.len {
-        let f = g_bce_cf_fails[i];
-        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
-        i += 1;
-    }
-    g_bce_tmp_str2.clear();
-    g_bce_tmp_str2.append("struct ");
-    g_bce_tmp_str2.append(st_name);
-    g_bce_tmp_str2.append(" invariant ");
-    if inv_name.len > 0 {
-        g_bce_tmp_str2.append(inv_name);
-        g_bce_tmp_str2.append(" ");
-    }
-    g_bce_tmp_str2.append("failed: ");
-    g_bce_tmp_str2.append(why);
-    g_bce_cf_fails.push(BceKeptCheck {
-        fileidx: fileidx,
-        line:    line,
-        col:     col,
-        why:     ast_text_add(why),
-        msg:     ast_text_add(g_bce_tmp_str2[..]),
-    });
-}
-
 fn bce_in_total(fileidx: i32, line: u32) -> bool, u32 {
     if g_bce_tot_spans.len == 0 { return false, NO_ID; }
     let own = bce_innermost_span(g_bce_tot_spans[..], fileidx, line);
@@ -1345,6 +1295,56 @@ fn bce_fail_total(fileidx: i32, line: u32, col: u32, tot_fn: u32, why: const u8[
         g_bce_tmp_str2.append(ast_str(g_ast_fns[tot_fn as i64].qname));
     }
     g_bce_tmp_str2.append(" termination check failed: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
+fn bce_fail_invariant(fileidx: i32, line: u32, col: u32, st_name: const u8[:], inv_name: const u8[:], why: const u8[:]) {
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("struct ");
+    g_bce_tmp_str2.append(st_name);
+    g_bce_tmp_str2.append(" invariant ");
+    if inv_name.len > 0 {
+        g_bce_tmp_str2.append(inv_name);
+        g_bce_tmp_str2.append(" ");
+    }
+    g_bce_tmp_str2.append("failed: ");
+    g_bce_tmp_str2.append(why);
+    g_bce_cf_fails.push(BceKeptCheck {
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        why:     ast_text_add(why),
+        msg:     ast_text_add(g_bce_tmp_str2[..]),
+    });
+}
+
+fn bce_fail_ensure(fileidx: i32, line: u32, col: u32, cname: const u8[:], why: const u8[:]) {
+    var i: i64 = 0;
+    while i < g_bce_cf_fails.len {
+        let f = g_bce_cf_fails[i];
+        if f.fileidx == fileidx && f.line == line && ast_span_eq_str(f.why, why) { return; }
+        i += 1;
+    }
+    g_bce_tmp_str2.clear();
+    g_bce_tmp_str2.append("ensures ");
+    if cname.len > 0 {
+        g_bce_tmp_str2.append(cname);
+        g_bce_tmp_str2.append(" ");
+    }
+    g_bce_tmp_str2.append("failed: ");
     g_bce_tmp_str2.append(why);
     g_bce_cf_fails.push(BceKeptCheck {
         fileidx: fileidx,

@@ -22,11 +22,8 @@ typedef struct { uint8_t *data; int64_t len; } sl_u8;
    the header's count grows. */
 static void k_bld_append(k_rref b, const void *p, int64_t n) {
     if (n <= 0) return;
-#ifdef __wasi__
-    k_stack_check_owned(b.stk, b.stk->top, (uint64_t)n);
-#endif
-    if (n <= 16) k_memcpy(b.stk->top, p, (size_t)n);
-    else memcpy(b.stk->top, p, (size_t)n);
+    k_stack_check(b.stk->top, (uint64_t)n);
+    K_MEMCPY(b.stk->top, p, (size_t)n);
     b.stk->top += n;
     b.hdr->len += n;
 }
@@ -470,9 +467,6 @@ K_API uint8_t k_os_read_file(sl_u8 path, k_rref out);
 K_API uint64_t k_os_reader_open(sl_u8 path);
 K_API int64_t k_os_reader_read(uint64_t id, k_rref out, int64_t max);
 K_API void k_os_reader_close(uint64_t id);
-K_API uint64_t k_os_writer_open(sl_u8 path);
-K_API uint8_t k_os_writer_write(uint64_t id, sl_u8 data);
-K_API uint8_t k_os_writer_close(uint64_t id);
 K_API int64_t k_os_spawn(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
                          int64_t timeout_ms);
 K_API int32_t k_os_wait(uint64_t id);
@@ -575,7 +569,6 @@ K_API uint8_t k_net_set_reuseport(int64_t handle, uint8_t on);
 K_API int64_t k_net_accept(int64_t listener, int32_t timeout_ms);
 K_API int64_t k_net_read(int64_t handle, k_rref out, int64_t max);
 K_API int64_t k_net_read_some(int64_t handle, k_rref out, int64_t max);
-K_API uint8_t k_net_nonblocking_io(int64_t handle);
 K_API int64_t k_net_write(int64_t handle, sl_u8 data);
 K_API int64_t k_net_write_some(int64_t handle, sl_u8 data);
 K_API int32_t k_net_poll_read(int64_t handle, int32_t timeout_ms);
@@ -640,15 +633,7 @@ K_API uint8_t k_trim_memory(void);
    17. Their count, and in *point the power of ten they are a fraction of:
    they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
    Behind std's float_text::shortest_digits, for json's format_number. */
-extern double frexp(double, int *);
-static inline double k_frexp(double x, k_i32 *e) {
-    int exp = 0;
-    double r = frexp(x, &exp);
-    int32_t out = (int32_t)exp;
-    memcpy(e, &out, sizeof out);
-    return r;
-}
-K_API int64_t k_f64_digits(double x, sl_u8 dig, k_i64 *point);
+K_API int64_t k_f64_digits(double x, sl_u8 dig, int64_t *point);
 /* std's slice_pool (stdlib/slice_pool_internal.k) keeps its freelist in
    a checked copy of the runtime's span tree (runtime_os.h): `nodes` is a
    node[>..] of K_SPAN_NODE-byte nodes, and `tree` its header, a field
@@ -780,11 +765,11 @@ K_API int64_t k_os_cpu_count(void);
 K_API uint8_t k_os_cpu_brand(k_rref out);
 K_API int64_t k_os_mem_total_bytes(void);
 K_API int64_t k_os_mem_available_bytes(void);
-K_API uint8_t k_os_disk_stats(sl_u8 path, k_i64 *total_out, k_i64 *avail_out);
+K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out);
 K_API uint8_t k_os_host_uuid(k_rref out);
-K_API uint8_t k_os_lstat(sl_u8 path, k_i32 *kind_out, k_i32 *mode_out, k_i64 *size_out, k_i64 *mtime_out);
+K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out);
 K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out);
-K_API uint8_t k_os_sysctl_u64(sl_u8 name, k_u64 *out_val);
+K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *out_val);
 K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out);
 K_API int64_t k_sys_apple_gpu_wired_limit_mb(void);
 /* DNS-first IP resolution, numeric-IP connect, multi-fd cancel poll, abortive close (stdlib/net.k). */

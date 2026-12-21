@@ -13,22 +13,22 @@ import time;
 import compress.gzip;
 
 root struct Request {
-    method:              u8[..16]   = "GET",
-    url:                 u8[..2048] = "",
-    headers:             u8[>..]    = [],
-    body:                u8[>..]    = [],
-    gzip_body:           bool       = false,
-    allow_private:       bool       = false,
-    follow_redirects:    bool       = false,
-    max_redirects:       i32        = 5,
-    use_env_proxy:       bool       = false,
-    connect_timeout_ms:  i32        = 5000,
-    timeout_ms:          i32        = 15000,
-    max_response_bytes:  i64        = 1048576,
-    ca_file:             u8[..512]  = "",
-    cert_file:           u8[..512]  = "",
-    key_file:            u8[..512]  = "",
-    verify_tls:          bool       = true,
+    method:             u8[..16]   = "GET",
+    url:                u8[..2048] = "",
+    headers:            u8[>..]    = [],
+    body:               u8[>..]    = [],
+    gzip_body:          bool       = false,
+    allow_private:      bool       = false,
+    follow_redirects:   bool       = false,
+    max_redirects:      i32        = 5,
+    use_env_proxy:      bool       = false,
+    connect_timeout_ms: i32        = 5000,
+    timeout_ms:         i32        = 15000,
+    max_response_bytes: i64        = 1048576,
+    ca_file:            u8[..512]  = "",
+    cert_file:          u8[..512]  = "",
+    key_file:           u8[..512]  = "",
+    verify_tls:         bool       = true,
 }
 
 root struct Response {
@@ -198,10 +198,10 @@ fn parse_url(raw: const u8[:], out: ParsedUrl&) -> bool {
 
 fn parse_ipv4(ip: const u8[:], out: u8[4]&) -> bool {
     var parts: i64 = 0;
-    var pos: i64 = 0;
+    var pos:   i64 = 0;
     while parts < 4 {
         if pos >= ip.len { return false; }
-        var val: i64 = 0;
+        var val:    i64 = 0;
         var digits: i64 = 0;
         while pos < ip.len && ip[pos] >= '0' && ip[pos] <= '9' {
             val = val * 10 + (ip[pos] - '0');
@@ -333,7 +333,7 @@ fn transport_write_all(sock: i64, is_tls: bool, tc: tls::Conn, data: const u8[:]
     var off: i64 = 0;
     while off < data.len {
         if sync::cancel_token_is_canceled(cancel) { return -1; }
-        var n: i64 = 0;
+        var n:       i64 = 0;
         var need_ev: i32 = 2; // POLLOUT
         if is_tls {
             n = tls::write_some(tc, data[off..]);
@@ -367,7 +367,7 @@ fn transport_read_chunk(sock: i64, is_tls: bool, tc: tls::Conn, out: u8[>..]&, m
             if n >= 0 { return n; }
             if n == -1 { return -2; }
         }
-        var n: i64 = 0;
+        var n:       i64 = 0;
         var need_ev: i32 = 1; // POLLIN
         if is_tls {
             n = tls::read_some(tc, out, max);
@@ -592,11 +592,11 @@ fn open_checked_socket<OnConnectIp>(host: const u8[:], port: i32, connect_ms: i3
 // and send HTTP/1.1 request + read response headers into `hdr_out` and leftover bytes into `leftover`.
 // Returns 1 ok, -1 canceled/peer closed, 0 error.
 fn connect_and_exchange_headers<OnConnectIp>(
-    req: const Request&, method: const u8[:], target: const ParsedUrl&,
-    payload: const u8[:], strip_auth: bool, deadline_ns: i64,
-    cancel: sync::CancelToken, cancel_fd: i64, peer_fd: i64,
+    req:      const Request&, method: const u8[:], target: const ParsedUrl&,
+    payload:  const u8[:], strip_auth: bool, deadline_ns: i64,
+    cancel:   sync::CancelToken, cancel_fd: i64, peer_fd: i64,
     sock_out: i64&, tls_out: tls::Conn&, is_tls_out: bool&,
-    hdr_out: ParsedHeaders&, raw_hdrs_out: u8[>..]&, leftover: u8[>..]&, err: u8[>..]&
+    hdr_out:  ParsedHeaders&, raw_hdrs_out: u8[>..]&, leftover: u8[>..]&, err: u8[>..]&,
 ) -> i32 {
     sock_out = -1;
     tls_out = tls::Conn { .. };
@@ -632,7 +632,7 @@ fn connect_and_exchange_headers<OnConnectIp>(
                 return 0;
             }
             var cbuf: u8[>..] = [];
-            var hend: i64 = -1;
+            var hend: i64     = -1;
             while hend < 0 {
                 let wms = remaining_ms(deadline_ns, 5000);
                 if deadline_ns > 0 && wms <= 0 { net::close_abort(sock); err.append("proxy CONNECT timeout"); return 0; }
@@ -788,7 +788,7 @@ fn connect_and_exchange_headers<OnConnectIp>(
 }
 
 fn read_chunked_bounded(sock: i64, is_tls: bool, tc: tls::Conn,
-                        buf: u8[>..]&, max_bytes: i64, deadline_ns: i64,
+                        buf:    u8[>..]&, max_bytes: i64, deadline_ns: i64,
                         cancel: sync::CancelToken, cancel_fd: i64, peer_fd: i64,
                         body_out: u8[>..]&, err: u8[>..]&) -> bool {
     var pos: i64 = 0;
@@ -896,7 +896,7 @@ fn request_checked<OnConnectIp>(req: const Request&, resp: Response&, err: u8[>.
     var cur_url: u8[>..] = [];
     cur_url.append(req.url[..]);
     var cur_method: u8[..16] = req.method;
-    var payload: u8[>..] = [];
+    var payload:    u8[>..]  = [];
     if req.body.len > 0 {
         if req.gzip_body {
             if !gzip::compress(req.body[..], 6, payload) {
@@ -909,7 +909,7 @@ fn request_checked<OnConnectIp>(req: const Request&, resp: Response&, err: u8[>.
     }
 
     var orig_host: u8[..256] = "";
-    var orig_port: i32 = 0;
+    var orig_port: i32       = 0;
     var orig_https = false;
     var hops: i32 = 0;
     let max_hops: i32 = if req.follow_redirects { (if req.max_redirects > 0 { req.max_redirects } else { 5 }) } else { 0 };
@@ -1045,7 +1045,7 @@ fn stream_start_checked<OnConnectIp>(req: const Request&, cancel: sync::CancelTo
     var cur_url: u8[>..] = [];
     cur_url.append(req.url[..]);
     var cur_method: u8[..16] = req.method;
-    var payload: u8[>..] = [];
+    var payload:    u8[>..]  = [];
     if req.body.len > 0 {
         if req.gzip_body {
             if !gzip::compress(req.body[..], 6, payload) {
@@ -1060,7 +1060,7 @@ fn stream_start_checked<OnConnectIp>(req: const Request&, cancel: sync::CancelTo
     }
 
     var orig_host: u8[..256] = "";
-    var orig_port: i32 = 0;
+    var orig_port: i32       = 0;
     var orig_https = false;
     var hops: i32 = 0;
     let max_hops: i32 = if req.follow_redirects { (if req.max_redirects > 0 { req.max_redirects } else { 5 }) } else { 0 };

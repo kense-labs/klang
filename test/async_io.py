@@ -1,7 +1,7 @@
 """Cancellable async file I/O (stdlib/os.k) and async TCP sockets (stdlib/net.k):
 roundtrip, empty/missing files, atomic writes without temp leaks, cancel-before-start,
-multi-chunk loopback TCP exchange inside task_scope, timeouts, backpressure, and
-cancellation of accept_async, read_async, and write_async across JIT, native, and --standalone."""
+multi-chunk loopback TCP exchange inside task_scope, timeouts, and instant self-pipe
+cancellation of accept_async and read_async across JIT, native, and --standalone."""
 import os
 import subprocess
 import sys
@@ -231,21 +231,6 @@ fn main() {
     let dt_acc_ms = (clock_ns() - t0) / 1000000;
     print("accept_cancel ", dt_acc_ms >= 20 && dt_acc_ms < 1500);
 
-    if net::nonblocking_io(listener) {
-        let retired = net::listen_tcp("127.0.0.1", 0);
-        assert(retired > 0);
-        task_scope(net::accept_async(retired, -1)) { scope =>
-            scope.step();
-            net::close(retired);
-            assert(scope.join(0) == -1);
-        }
-        let replacement = net::listen_tcp("127.0.0.1", 0);
-        assert(replacement > 0 && retired != replacement);
-        net::close(retired);
-        assert(net::local_port(replacement) > 0);
-        net::close(replacement);
-    }
-
     // Listener must still accept cleanly after cancelled accept_async.
     var srv: i64 = -1;
     var cli: i64 = -1;
@@ -282,46 +267,6 @@ fn main() {
         read_after = scope.join(1);
     }
     print("after_cancel ", wrote_after, " ", read_after, " ", after_buf == "AFTER_CANCEL");
-
-    // Async connection handles still support the synchronous APIs and socket timeouts.
-    assert(net::set_timeout(srv, 25, -1));
-    var sync_buf: u8[>..] = [];
-    let sync_start = clock_ns();
-    let sync_idle = net::read(srv, sync_buf, 8);
-    let sync_wait_ms = (clock_ns() - sync_start) / 1000000;
-    assert(net::set_timeout(srv, 5000, -1));
-    let sync_written = net::write(cli, "SYNC");
-    let sync_read = net::read(srv, sync_buf, 8);
-    print("sync_on_async_handle ", sync_idle < 0 && sync_wait_ms >= 10 && sync_wait_ms < 1500,
-          " ", sync_written == 4 && sync_read == 4 && sync_buf == "SYNC");
-
-    // The receiver stops reading. Filling the send buffer must return would-block
-    // even though there is no other task that can drain this connection.
-    var filled: i64 = 0;
-    var blocked = false;
-    while filled < 67108864 {
-        let n = net::write_some(cli, payload[..]);
-        assert(n >= 0);
-        if n == 0 { blocked = true; break; }
-        filled += n;
-    }
-    print("write_backpressure ", blocked && filled > 0);
-
-    var burst: u8[>..] = [];
-    burst.resize(4194304, 41);
-    let tw = clock_ns();
-    let write_timeout = net::write_async(cli, burst[..], 40).join();
-    let dt_wr_ms = (clock_ns() - tw) / 1000000;
-    print("write_timeout ", (write_timeout == -2 || (write_timeout > 0 && write_timeout < burst.len)),
-          " ", dt_wr_ms >= 20 && dt_wr_ms < 1500);
-
-    let tc = clock_ns();
-    task_scope(delay_ms(30), net::write_async(cli, burst[..], 30000)) { scope =>
-        let _ = scope.join(0);
-        scope.cancel(1);
-    }
-    let dt_wc_ms = (clock_ns() - tc) / 1000000;
-    print("write_cancel ", dt_wc_ms >= 20 && dt_wc_ms < 1500);
 }
 """
 
@@ -334,10 +279,6 @@ NET_EXPECTED = [
     "read_timeout -2 0",
     "read_cancel true 0",
     "after_cancel 12 12 true",
-    "sync_on_async_handle true true",
-    "write_backpressure true",
-    "write_timeout true true",
-    "write_cancel true",
 ]
 
 

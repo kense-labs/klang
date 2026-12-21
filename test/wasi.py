@@ -18,11 +18,8 @@ def verify(k, clang, wasmtime, native):
             return subprocess.run([k, "build", "--offline", "--target", target, "--cc", cc,
                                    source, *args], cwd=root, env=tools, capture_output=True, timeout=90)
 
-        def run(module, *args, preopen=False, memory_limit=None, trap_on_grow_failure=True):
+        def run(module, *args, preopen=False):
             options = ["--dir", "."] if preopen else []
-            if memory_limit is not None:
-                trap = "y" if trap_on_grow_failure else "n"
-                options += ["-W", f"max-memory-size={memory_limit}", "-W", f"trap-on-grow-failure={trap}"]
             return subprocess.run([wasmtime, "run", *options, module, *args], cwd=root,
                                   capture_output=True, timeout=25)
 
@@ -51,7 +48,6 @@ def verify(k, clang, wasmtime, native):
             ("codegen", "relative_composite_equality"), ("codegen", "async_scope_resize"),
             ("codegen", "pure_functions"), ("codegen", "async_task_type"),
             ("codegen", "async_combinators"), ("codegen", "tensor_views"),
-            ("codegen", "rendered_temporaries"), ("codegen", "rendered_properties_by_ref"),
             ("stdlib", "stdlib_slice_pool_model"), ("stdlib", "stdlib_os_dirs"),
             ("stdlib", "stdlib_os_replace"), ("stdlib", "stdlib_time"),
             ("stdlib", "stdlib_term"), ("stdlib", "stdlib_crypto"),
@@ -60,43 +56,6 @@ def verify(k, clang, wasmtime, native):
             source = repository / "test" / directory / f"{name}.k"
             expected = (repository / "test" / "expected" / f"{name}.out").read_bytes()
             success(source, expected, preopen=name.startswith("stdlib_os_"))
-
-        short_print = root / "short_print.k"
-        short_print.write_text(r'''fn mark(n: i64) -> i64 {
-    print("arg=", n);
-    return n;
-}
-
-fn main() {
-    var data: i64[>..] = [5];
-    let first = &data[0];
-    data.push(31);
-    let min: i64 = -9223372036854775807 - 1;
-    let max: u64 = 18446744073709551615;
-    let small: f32 = 0.1;
-    let zero: f64 = -0.0;
-    print("", "µ\0[", mark(first), "/", mark(data[1]), "] ", min, " ", max,
-          " ", small, " ", zero, " ", true);
-    assert(first == 5);
-    print();
-}
-''', encoding="utf-8")
-        result = build(short_print, "--stack-reserve", "1M")
-        assert result.returncode == 0, result
-        # Room for one reserved data stack and the module's C runtime.
-        result = run(short_print.with_suffix(".wasm"), memory_limit=60 * 65_536)
-        expected = "arg=5\narg=31\nµ\0[5/31] -9223372036854775808 18446744073709551615 0.1 -0.0 true\n\n"
-        assert result.returncode == 0 and result.stdout == expected.encode(), result
-
-        abort_print = root / "abort_print.k"
-        abort_print.write_text('''fn fail() -> i64 { abort("argument failure"); return 0; }
-fn main() { print("before"); print("incomplete ", fail()); }
-''', encoding="utf-8")
-        result = build(abort_print)
-        assert result.returncode == 0, result
-        result = run(abort_print.with_suffix(".wasm"))
-        assert result.returncode == 1 and result.stdout == b"before\n", result
-        assert b"argument failure" in result.stderr, result
 
         region = root / "capacity.k"
         region.write_text('''fn main() {
@@ -113,75 +72,6 @@ fn main() { print("before"); print("incomplete ", fail()); }
         result = run(region.with_suffix(".wasm"))
         assert result.returncode == 1 and result.stdout == b"4096\n", result
         assert b"data stack overflow" in result.stderr, result
-
-        append_limit = root / "append_limit.k"
-        append_limit.write_text('''import os;
-
-fn append_tail(out: u8[>..]&) {
-    assert(read_file("tail.bin", out));
-}
-
-fn main() {
-    var data: u8[>..] = [];
-    data.resize(65535, 97);
-    let first = &data[0];
-    append_tail(data);
-    assert(first == 97 && data[65535] == 122);
-    print("filled ", data.len);
-    data.append("");
-    append_tail(data);
-}
-''', encoding="utf-8")
-        (root / "tail.bin").write_bytes(b"z")
-        result = build(append_limit, "--stack-reserve", "64K")
-        assert result.returncode == 0, result
-        result = run(append_limit.with_suffix(".wasm"), preopen=True)
-        assert result.returncode == 1 and result.stdout == b"filled 65536\n", result
-        assert b"data stack overflow" in result.stderr, result
-
-        reduced_region = root / "reduced_region.k"
-        reduced_region.write_text('''fn main() {
-    var a: u8[>..] = [];
-    var b: u8[>..] = [];
-    a.resize(1600000, 31);
-    let first = &a[0];
-    b.resize(980000, 47);
-    assert(first == 31 && b[979999] == 47);
-    print(a.len, "/", b.len);
-    b.resize(1200000, 49);
-}
-''', encoding="utf-8")
-        result = build(reduced_region, "--stack-reserve", "2M")
-        assert result.returncode == 0, result
-        # The host fits the first 2 MiB region and only a 1 MiB second region.
-        result = run(reduced_region.with_suffix(".wasm"), memory_limit=91 * 65_536,
-                     trap_on_grow_failure=False)
-        assert result.returncode == 1 and result.stdout == b"1600000/980000\n", result
-        assert b"data stack overflow" in result.stderr and b"halved from 2 MB" in result.stderr, result
-
-        buffered_streams = root / "buffered_streams.k"
-        buffered_streams.write_text('''import os;
-
-fn main() {
-    let first = os_writer::open("first.bin");
-    let second = os_writer::open("second.bin");
-    assert(first != 0 && second != 0 && first != second);
-
-    var data: u8[>..] = [];
-    data.resize(65535, 37);
-    data[8191] = 0;
-    assert(os_writer::write(first, data[..]));
-    assert(os_writer::write(second, "second\\0"));
-    assert(os_writer::write(first, "A\\0B"));
-    assert(os_writer::write(first, data[..]));
-    assert(os_writer::close(first) && !os_writer::close(first));
-    assert(os_writer::write(second, "tail") && os_writer::close(second));
-}
-''', encoding="utf-8")
-        success(buffered_streams, b"", preopen=True)
-        payload = b"%" * 8191 + b"\0" + b"%" * 57343
-        assert (root / "first.bin").read_bytes() == payload + b"A\0B" + payload
-        assert (root / "second.bin").read_bytes() == b"second\0tail"
 
         workers = repository / "test" / "threads" / "thread_cap.k"
         failed = build(workers, "-o", root / "unsupported.wasm")

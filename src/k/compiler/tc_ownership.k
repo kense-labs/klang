@@ -768,9 +768,6 @@ recursive fn rf_visit_call(nid: u32, move_result: bool) {
     let bbase = g_rf_borrows.len;
     let callee_n = g_ast_nodes[n.a as i64];
     let has_recv = callee_n.kind == NK_DOT && callee_n.a != NO_ID;
-    let is_opt_call = has_recv && (callee_n.flags & NF_FLAG0) != 0;
-    var has_opt_skip = false;
-    var opt_skip = TcRfFlow { live: false };
     let use_val_args = has_cinfo && ci.val_args_len > 0 && !is_ts && !is_cb;
     let total_args: u32 = if use_val_args { ci.val_args_len } else { cd.args_len + (if has_recv { 1 } else { 0 }) };
 
@@ -807,10 +804,6 @@ recursive fn rf_visit_call(nid: u32, move_result: bool) {
                     tc_error_node(an, g_tc_msg[..]);
                     break;
                 }
-                if is_opt_call && ai == 0 && g_rf_flow.live && !tc_stopped() {
-                    opt_skip = rf_clone_flow(g_rf_flow);
-                    has_opt_skip = true;
-                }
                 ai += 1;
                 continue;
             }
@@ -826,10 +819,6 @@ recursive fn rf_visit_call(nid: u32, move_result: bool) {
             moves = true;
         }
         rf_visit(an, moves);
-        if is_opt_call && ai == 0 && g_rf_flow.live && !tc_stopped() {
-            opt_skip = rf_clone_flow(g_rf_flow);
-            has_opt_skip = true;
-        }
         if moves { g_rf_pending += 1; }
         if is_ts && ctrl_vid != NO_ID && ai < ci.scope_res_len {
             if g_tc_scope_res_runs[(ci.scope_res_off + ai) as i64].len > 0 {
@@ -841,7 +830,6 @@ recursive fn rf_visit_call(nid: u32, move_result: bool) {
     g_rf_pending = old_pending;
     if !g_rf_flow.live || tc_stopped() {
         if g_rf_borrows.len > bbase { g_rf_borrows.pop_n(g_rf_borrows.len - bbase); }
-        if has_opt_skip && !tc_stopped() { g_rf_flow = rf_join(opt_skip, g_rf_flow, nid); }
         return;
     }
 
@@ -1011,9 +999,6 @@ recursive fn rf_visit_call(nid: u32, move_result: bool) {
     if has_spec && (g_tc_specs[sp_id as i64].flags & SPF_NEVER_RETURNS) != 0 {
         g_rf_flow.live = false;
     }
-    if has_opt_skip && !tc_stopped() {
-        g_rf_flow = rf_join(opt_skip, g_rf_flow, nid);
-    }
 }
 
 recursive fn rf_visit_loop(nid: u32, body: u32, cond: u32, may_skip: bool, move_result: bool) {
@@ -1106,9 +1091,6 @@ recursive fn rf_visit_children(nid: u32) {
         while i < sd.inits_len && g_rf_flow.live && !tc_stopped() {
             rf_visit(g_ast_inits[(sd.inits_off + i) as i64].val, false);
             i += 1;
-        }
-        if sd.spread != NO_ID && g_rf_flow.live && !tc_stopped() {
-            rf_visit(sd.spread, false);
         }
         return;
     }
@@ -1268,10 +1250,10 @@ recursive fn rf_visit(nid: u32, move: bool) {
     if k == NK_BREAK { rf_visit_jump(nid, false, n.a); return; }
     if k == NK_CONTINUE { rf_visit_jump(nid, true, NO_ID); return; }
     if k == NK_BINARY && (n.op == TK_ANDAND || n.op == TK_OROR || n.op == TK_QQUESTION) {
-        rf_visit(n.a, move);
+        rf_visit(n.a, false);
         if !g_rf_flow.live || tc_stopped() { return; }
         let skip = rf_clone_flow(g_rf_flow);
-        rf_visit(n.b, move);
+        rf_visit(n.b, false);
         g_rf_flow = rf_join(skip, g_rf_flow, nid);
         return;
     }

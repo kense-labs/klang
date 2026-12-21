@@ -55,8 +55,9 @@ static int k_main_worker(void *vp) {
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
-    /* Return loader and file errors to the CLI, including in unattended builds. */
-    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    /* Suppress Windows modal "Bad Image" / "Unsupported application" dialogs on
+       corrupt DLLs or executables under headless automation. */
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 #endif
 #ifdef _MSC_VER
     /* Asserts and aborts go to stderr and exit, never a dialog, so failing

@@ -172,16 +172,15 @@ fn try_recv<T>(ch: Channel<T>) -> T, i32 {
 // Async typed receive for fixed-size types T:
 // returns (value, true) or (default<T>(), false) once closed and drained.
 async fn recv_async<T>(ch: Channel<T>) -> T, bool {
+    var closing = false;
     loop {
-        // The synchronous attempt owns the serialization scratch. A parked
-        // receiver retains only the channel handle and the readiness task.
-        let value, r = try_recv<T>(ch);
-        if r > 0 { return value, true; }
-        if r < 0 { return default<T>(), false; }
-        let w = await native_task<i32>(chan_wait_open(ch.id, 2));
-        if w < 0 {
-            let last, status = try_recv<T>(ch);
-            return last, status > 0;
+        // Keep the decode buffer local to try_recv. Only the handle and
+        // close state survive suspension. Poll again after a close wakeup
+        // to drain messages queued before the channel was closed.
+        {
+            let value, status = try_recv<T>(ch);
+            if status > 0 { return value, true; }
+            if status < 0 || closing { return default<T>(), false; }
         }
         let ready = await native_task<i32>(chan_wait_open(ch.id, 2));
         closing = ready < 0;
@@ -204,22 +203,23 @@ fn try_recv_any<T>(ch: Channel<T>) -> Recv<T>.. {
 
 // Async receive supporting both fixed-size and variable-size types T.
 async fn recv_any_async<T>(ch: Channel<T>) -> Recv<T>.. {
+    var closing = false;
     loop {
-        // Decoding scratch belongs to one poll and ends before the wait.
+        // Decode directly into the return value. The input is dead before
+        // suspension, so a waiting receiver needs no persistent byte array.
         {
-            let item = try_recv_any<T>(ch);
-            match item {
-                Empty => {},
-                _ => { return copy(item); },
+            var raw: u8[>..] = [];
+            let status = chan_try_recv_raw(ch.id, raw);
+            if status > 0 {
+                let back, ok = from_bytes<T[>..]>(raw);
+                if ok && back.len == 1 {
+                    for elem in back {
+                        return Recv<T>.Value { item: copy(elem) };
+                    }
+                }
+                return Recv<T>.Closed;
             }
-        }
-        let ready = await native_task<i32>(chan_wait_open(ch.id, 2));
-        if ready < 0 {
-            let item = try_recv_any<T>(ch);
-            match item {
-                Empty => { return Recv<T>.Closed; },
-                _ => { return copy(item); },
-            }
+            if status < 0 || closing { return Recv<T>.Closed; }
         }
         let ready = await native_task<i32>(chan_wait_open(ch.id, 2));
         closing = ready < 0;

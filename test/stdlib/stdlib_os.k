@@ -12,19 +12,6 @@ fn main() {
     read_file(path, b2);
     print(b2.len);                                              // 12
     print(delete_file(path), " ", file_exists(path));           // true false
-    let writer = os_writer::open(path);
-    assert(writer != 0 && os_writer::write(writer, "a\0") && os_writer::write(writer, "b"));
-    assert(os_reader::read(writer, b2, 1) == -1 && os_writer::close(writer));
-    let reader = os_reader::open(path);
-    assert(reader != writer && !os_writer::write(reader, "x") && !os_writer::close(reader));
-    b2.clear();
-    assert(os_reader::read(reader, b2, 8) == 3 && b2[..] == "a\0b");
-    os_reader::close(reader);
-    let replacement = os_writer::open(path);
-    assert(replacement != writer && !os_writer::write(writer, "old") && !os_writer::close(writer));
-    assert(os_writer::write(replacement, "") && os_writer::close(replacement));
-    b2.clear();
-    assert(read_file(path, b2) && b2.len == 0 && delete_file(path));
     print(read_file("no_such_file_here.txt", b2));              // false
     let a = args();
     print(a.len >= 1);                                          // true

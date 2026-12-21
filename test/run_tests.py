@@ -1165,7 +1165,7 @@ class Runner:
         # A && or || condition is a chain of branches (CodeGen::GenBranch):
         # neither the 0/1 flag the right operand sets inside an `if`, which
         # a value keeps, nor the two flags combined with & or | of a loop that
-        # can be straight-line code (implementation_notes.md §6.11), nor an inlined bool call's result
+        # can be straight-line code (implementation notes §6.11), nor an inlined bool call's result
         # held for the branch (or the call left a call).
         def forms(body):
             got = set()
@@ -1804,16 +1804,12 @@ def main():
             text = cfile.read_text(encoding="utf-8")
             polls = re.findall(r"^static k_task_poll \w+\(\w+ \*f, bool cancelling\) \{\n(.*?)^\}",
                                text, re.M | re.S)
-            pending = r"(\w+) = k_task_embedded_poll\(&f->child\);\s*if \(\1 != K_TASK_POLL_READY\) return \1;"
-            waiting = [poll for poll in polls if "k_task_embedded_init(&f->child," in poll and
-                       re.search(pending, poll)]
+            pending = r"(\w+) = k_task_child_poll\(&f->child\);\s*if \(\1 != K_TASK_POLL_READY\) return \1;"
+            waiting = [poll for poll in polls if re.search(pending, poll)]
             typed = [poll for poll in waiting if re.search(
                 pending + r"[^}]*f->wait\.s\d+\.child\.result", poll)]
-            immediate = [poll for poll in polls if re.search(r"\b\w+_stage0_\w*\(", poll) and
-                         "k_task_embedded_init" not in poll and "K_TASK_POLL_PENDING" not in poll]
-            if (len(waiting) != 2 or len(typed) != 2 or len(immediate) != 1 or
-                    text.count("return k_task_embedded_drain(&f->child);") != 2):
-                r.fail(f"async child poll {level}", "expected a direct call for the ready child and poll/drain for both suspending children")
+            if len(waiting) != 3 or len(typed) != 2 or text.count("return k_task_child_drain(&f->child);") != 3:
+                r.fail(f"async child poll {level}", "expected pending propagation, typed results and child drain")
                 return
         r.ok("async child poll shape")
     r.show_task(async_child_poll_shape)
@@ -2862,7 +2858,7 @@ def main():
             r.ok("dap protocol: --debug .debug.json layout map" +
                  (", k dap live session (K frames/locals/globals/ADTs/eval/step/exception)" if ran_dap else ""))
         except (AssertionError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            r.fail("dap protocol", str(e) or traceback.format_exc())
+            r.fail("dap protocol", str(e))
     r.show_task(dap_protocol)
 
     def copy_elision():

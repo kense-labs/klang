@@ -20,16 +20,22 @@ struct UtcDateTime {
     nano:    i32 = 0,
 }
 
-fn is_leap_year(year: i32) -> bool {
+fn is_leap_year(year: i32) -> bool
+    ensures gregorian: result == (((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0))
+{
     let y: i64 = year;
     return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
 }
 
-fn days_in_month(year: i32, month: u8) -> u8 {
+fn days_in_month(year: i32, month: u8) -> u8
+    ensures valid_range: result == 0 || (28 <= result && result <= 31)
+    ensures zero_iff_invalid: (result == 0) == (month < 1 || month > 12)
+{
+    if month < 1 { return 0; }
+    if month > 12 { return 0; }
     if month == 2 { return if is_leap_year(year) { 29 } else { 28 }; }
     if month == 4 || month == 6 || month == 9 || month == 11 { return 30; }
-    if month >= 1 && month <= 12 { return 31; }
-    return 0;
+    return 31;
 }
 
 // Current wall-clock Unix timestamp in whole seconds.
@@ -44,19 +50,59 @@ fn monotonic_ns() -> i64 { return clock_ns(); }
 // Wall-clock Unix timestamp in nanoseconds.
 fn wall_ns() -> i64 { return time_ns(); }
 
+// Current wall-clock UTC date-time with nanosecond precision.
+fn utc_datetime() -> UtcDateTime {
+    let ns = time_ns();
+    let sec = div_euclid(ns, 1000000000);
+    var dt = unix_to_utc(sec);
+    dt.nano = (ns - sec * 1000000000) as! i32;
+    return dt;
+}
+
+extern fn local_datetime_raw(year: i32&, month: u8&, day: u8&, hour: u8&, minute: u8&,
+                             second: u8&, weekday: u8&, nano: i32&) -> bool = "k_os_local_datetime";
+
+// Current local civil date-time (POSIX localtime_r, Windows localtime_s; false on WASI).
+fn local_datetime() -> UtcDateTime, bool {
+    var year:    i32 = 0;
+    var month:   u8  = 0;
+    var day:     u8  = 0;
+    var hour:    u8  = 0;
+    var minute:  u8  = 0;
+    var second:  u8  = 0;
+    var weekday: u8  = 0;
+    var nano:    i32 = 0;
+    let ok = local_datetime_raw(year, month, day, hour, minute, second, weekday, nano);
+    return UtcDateTime {
+        year:    year,
+        month:   month,
+        day:     day,
+        hour:    hour,
+        minute:  minute,
+        second:  second,
+        weekday: weekday,
+        nano:    nano,
+    }, ok;
+}
+
+// Current local civil date as (year, month, day, ok); ok is false on WASI.
+fn local_date() -> i32, i32, i32, bool {
+    let dt, ok = local_datetime();
+    return dt.year, dt.month, dt.day, ok;
+}
+
 // Convert Unix timestamp (seconds since 1970-01-01T00:00:00Z) to UTC civil fields
-// using Howard Hinnant's exact O(1) civil-from-days algorithm. The year must fit i32.
+// using Howard Hinnant's exact O(1) civil-from-days algorithm.
 fn unix_to_utc(sec: i64) -> UtcDateTime {
     let days = div_euclid(sec, 86400);
-    let sod = sec % 86400; // Euclidean, also defined at i64.min
+    let sod = sec % 86400; // 0..86399 (Euclidean modulo, overflow-free at INT64_MIN)
     let hour = (sod / 3600) as! u8;
     let rem_h = sod - (hour as i64) * 3600;
     let minute = (rem_h / 60) as! u8;
     let second = (rem_h - (minute as i64) * 60) as! u8;
 
     // 1970-01-01 was Thursday (4).
-    let wday_raw = (days + 4) % 7;
-    let weekday = (if wday_raw < 0 { wday_raw + 7 } else { wday_raw }) as! u8;
+    let weekday = ((days + 4) % 7) as! u8;
 
     let z = days + 719468;
     let era = div_euclid(z, 146097);
@@ -69,7 +115,6 @@ fn unix_to_utc(sec: i64) -> UtcDateTime {
     let m = mp + (if mp < 10 { 3 } else { -9 }); // [1, 12]
     if m <= 2 { y += 1; }
 
-    assert(y >= -2147483648 && y <= 2147483647);
     return UtcDateTime {
         year:    y as! i32,
         month:   m as! u8,
@@ -96,35 +141,42 @@ fn utc_to_unix(dt: UtcDateTime) -> i64 {
     return days * 86400 + (dt.hour as i64) * 3600 + (dt.minute as i64) * 60 + dt.second;
 }
 
-fn push_2d(out: u8[>..]&, v: i64) {
-    out.push(('0' + (v / 10) % 10) as! u8);
-    out.push(('0' + v % 10) as! u8);
+const UNIX_MIN_0000: i64 = -62167219200; // 0000-01-01T00:00:00Z
+const UNIX_MAX_9999: i64 = 253402300799; // 9999-12-31T23:59:59Z
+const UNIX_MIN_1950: i64 = -631152000;   // 1950-01-01T00:00:00Z
+const UNIX_MAX_2049: i64 = 2524607999;   // 2049-12-31T23:59:59Z
+
+fn put_2d(buf: u8[:], off: i64, v: i64) {
+    buf[off] = ('0' + (v / 10) % 10) as! u8;
+    buf[off + 1] = ('0' + v % 10) as! u8;
 }
 
-fn push_4d(out: u8[>..]&, v: i64) {
-    out.push(('0' + (v / 1000) % 10) as! u8);
-    out.push(('0' + (v / 100) % 10) as! u8);
-    out.push(('0' + (v / 10) % 10) as! u8);
-    out.push(('0' + v % 10) as! u8);
+fn put_4d(buf: u8[:], off: i64, v: i64) {
+    buf[off] = ('0' + (v / 1000) % 10) as! u8;
+    buf[off + 1] = ('0' + (v / 100) % 10) as! u8;
+    buf[off + 2] = ('0' + (v / 10) % 10) as! u8;
+    buf[off + 3] = ('0' + v % 10) as! u8;
 }
 
 // Append RFC 3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`) to out.
 // Returns false (without modifying out) if year is outside 0000..9999.
 fn format_rfc3339(sec: i64, out: u8[>..]&) -> bool {
-    if sec < -62167219200 || sec >= 253402300800 { return false; }
+    if sec < UNIX_MIN_0000 || sec > UNIX_MAX_9999 { return false; }
     let dt = unix_to_utc(sec);
-    push_4d(out, dt.year);
-    out.push('-');
-    push_2d(out, dt.month);
-    out.push('-');
-    push_2d(out, dt.day);
-    out.push('T');
-    push_2d(out, dt.hour);
-    out.push(':');
-    push_2d(out, dt.minute);
-    out.push(':');
-    push_2d(out, dt.second);
-    out.push('Z');
+    var buf: u8[20] = [0; 20];
+    put_4d(buf[..], 0, dt.year);
+    buf[4] = '-';
+    put_2d(buf[..], 5, dt.month);
+    buf[7] = '-';
+    put_2d(buf[..], 8, dt.day);
+    buf[10] = 'T';
+    put_2d(buf[..], 11, dt.hour);
+    buf[13] = ':';
+    put_2d(buf[..], 14, dt.minute);
+    buf[16] = ':';
+    put_2d(buf[..], 17, dt.second);
+    buf[19] = 'Z';
+    out.append(buf[..]);
     return true;
 }
 
@@ -144,10 +196,10 @@ fn parse_digits(s: const u8[:], pos: i64, count: i64, val: i64&) -> bool {
 // Validates calendar bounds including leap years; rejects malformed inputs cleanly.
 fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
     if s.len < 20 { return false; }
-    var year: i64 = 0;
-    var month: i64 = 0;
-    var day: i64 = 0;
-    var hour: i64 = 0;
+    var year:   i64 = 0;
+    var month:  i64 = 0;
+    var day:    i64 = 0;
+    var hour:   i64 = 0;
     var minute: i64 = 0;
     var second: i64 = 0;
     if !parse_digits(s, 0, 4, year) { return false; }
@@ -165,7 +217,7 @@ fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
     if month < 1 || month > 12 { return false; }
     let dim = days_in_month(year as! i32, month as! u8) as i64;
     if day < 1 || day > dim { return false; }
-    if hour > 23 || minute > 59 || second > 59 { return false; }
+    if hour > 23 || minute > 59 || second > 60 { return false; }
 
     var pos: i64 = 19;
     // Optional fractional seconds `.digits` (at least one digit after `.`).
@@ -194,6 +246,11 @@ fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
         return false;
     }
 
+    if second == 60 {
+        if (hour * 3600 + minute * 60 - tz_off) % 86400 != 86340 { return false; }
+        second = 59;
+    }
+
     let dt = UtcDateTime {
         year:   year as! i32,
         month:  month as! u8,
@@ -208,28 +265,32 @@ fn parse_rfc3339(s: const u8[:], sec_out: i64&) -> bool {
 
 // Append ASN.1 UTCTime (`YYMMDDHHMMSSZ`, RFC 5280 valid for years 1950..2049) to out.
 fn format_asn1_utc(sec: i64, out: u8[>..]&) -> bool {
-    if sec < -631152000 || sec >= 2524608000 { return false; }
+    if sec < UNIX_MIN_1950 || sec > UNIX_MAX_2049 { return false; }
     let dt = unix_to_utc(sec);
-    push_2d(out, dt.year % 100);
-    push_2d(out, dt.month);
-    push_2d(out, dt.day);
-    push_2d(out, dt.hour);
-    push_2d(out, dt.minute);
-    push_2d(out, dt.second);
-    out.push('Z');
+    var buf: u8[13] = [0; 13];
+    put_2d(buf[..], 0, dt.year % 100);
+    put_2d(buf[..], 2, dt.month);
+    put_2d(buf[..], 4, dt.day);
+    put_2d(buf[..], 6, dt.hour);
+    put_2d(buf[..], 8, dt.minute);
+    put_2d(buf[..], 10, dt.second);
+    buf[12] = 'Z';
+    out.append(buf[..]);
     return true;
 }
 
 // Append ASN.1 GeneralizedTime (`YYYYMMDDHHMMSSZ`, valid for years 0000..9999) to out.
 fn format_asn1_gen(sec: i64, out: u8[>..]&) -> bool {
-    if sec < -62167219200 || sec >= 253402300800 { return false; }
+    if sec < UNIX_MIN_0000 || sec > UNIX_MAX_9999 { return false; }
     let dt = unix_to_utc(sec);
-    push_4d(out, dt.year);
-    push_2d(out, dt.month);
-    push_2d(out, dt.day);
-    push_2d(out, dt.hour);
-    push_2d(out, dt.minute);
-    push_2d(out, dt.second);
-    out.push('Z');
+    var buf: u8[15] = [0; 15];
+    put_4d(buf[..], 0, dt.year);
+    put_2d(buf[..], 4, dt.month);
+    put_2d(buf[..], 6, dt.day);
+    put_2d(buf[..], 8, dt.hour);
+    put_2d(buf[..], 10, dt.minute);
+    put_2d(buf[..], 12, dt.second);
+    buf[14] = 'Z';
+    out.append(buf[..]);
     return true;
 }

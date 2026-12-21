@@ -236,11 +236,11 @@ fn main() {
                 raise RuntimeError(f"built --debug exe: exit {r.returncode}, out={r.stdout!r}\n{r.stderr}")
 
             lldb = shutil.which("lldb")
-            if lldb and run([lldb, "--no-lldbinit", "--version"], root, timeout=90).returncode != 0:
+            if lldb and run([lldb, "--version"], root, timeout=90).returncode != 0:
                 lldb = None
             if lldb:
                 r = run([
-                    lldb, "-b", "--no-lldbinit",
+                    lldb, "-b",
                     "-o", "b helper.k:5",
                     "-o", "b dbg_main.k:9",
                     "-o", "run",

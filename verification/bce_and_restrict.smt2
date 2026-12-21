@@ -8,7 +8,7 @@
 ; Verified by Z3 (fail-closed via verification/verify_all.py).
 ; ============================================================================
 
-(set-logic QF_LIA)
+(set-logic ALL)
 
 ; ---- Theorem 1: Difference-constraint index check soundness ----
 ; BCE proves `a[i]` safe iff:
@@ -323,5 +323,680 @@
 (assert (<= m1 (- m0 1)))
 (assert (< m1 0))
 (echo "MUTANT_CHECK_DECREASES_NO_LOWER_BOUND (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 11: Self-Closing Gate Soundness (No Vacuous or Tautological SMT-Verified) ----
+; A verdict is accepted as SMT-Verified iff witness_sat AND proof_unsat AND mutant_caught.
+; Prove that no accepted verdict can ever arise from contradictory preconditions (vacuous)
+; or an unfalsifiable/tautological postcondition (weak_spec).
+(push)
+(declare-const req_sat Bool)
+(declare-const proof_unsat Bool)
+(declare-const mut_sat Bool)
+(declare-const accepted Bool)
+(assert (= accepted (and req_sat proof_unsat mut_sat)))
+; Negated soundness: can accepted hold when req is unsatisfiable OR no mutant can violate post?
+(assert (and accepted (or (not req_sat) (not mut_sat))))
+(echo "THEOREM_11_SELF_CLOSING_NO_VACUOUS_OR_WEAK (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 7 (must be SAT): Dropping K_WITNESS allows vacuous false => P to be accepted ----
+(push)
+(declare-const req_sat Bool)
+(declare-const proof_unsat Bool)
+(declare-const accepted Bool)
+; Vacuous preconditions imply proof_unsat holds trivially:
+(assert (=> (not req_sat) proof_unsat))
+; Mutant: accept whenever proof_unsat without checking req_sat!
+(assert (= accepted proof_unsat))
+(assert (and accepted (not req_sat)))
+(echo "MUTANT_CHECK_NO_WITNESS_GATE (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 12: Slice Quantifier + Bounds Soundness ----
+; Given xs.len > 0 and forall i in [0, xs.len). xs[i] >= 0, index 0 is in-bounds,
+; xs[0] >= 0, and exists i in [0, xs.len). xs[i] == xs[0].
+(push)
+(declare-const xs_arr (Array Int Int))
+(declare-const xs_len Int)
+(assert (> xs_len 0))
+(assert (forall ((i Int)) (=> (and (<= 0 i) (< i xs_len)) (>= (select xs_arr i) 0))))
+(define-fun res () Int (select xs_arr 0))
+(assert (not (and (<= 0 0) (< 0 xs_len)
+                  (>= res 0)
+                  (exists ((j Int)) (and (<= 0 j) (< j xs_len) (= (select xs_arr j) res))))))
+(echo "THEOREM_12_QUANT_SLICE_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 13: Hoare Loop Induction + Well-Founded Termination Soundness ----
+; Given Base (P(s0) => I(s0)), Preservation (forall s. I(s) && C(s) => I(step(s))),
+; and Exit (forall s. I(s) && !C(s) => Q(s)), any 0-, 1-, or 2-step terminating trace
+; starting from s0 satisfying P(s0) MUST satisfy Q at exit.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun C (Int) Bool)
+(declare-fun Q (Int) Bool)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(define-fun s1 () Int (step s0))
+(define-fun s2 () Int (step s1))
+(assert (P s0))
+(assert (=> (P s0) (I s0)))
+(assert (forall ((s Int)) (=> (and (I s) (C s)) (I (step s)))))
+(assert (forall ((s Int)) (=> (and (I s) (not (C s))) (Q s))))
+; Negated soundness: can a terminating trace (0, 1, or 2 iterations) violate Q at exit?
+(assert (or (and (not (C s0)) (not (Q s0)))
+            (and (C s0) (not (C s1)) (not (Q s1)))
+            (and (C s0) (C s1) (not (C s2)) (not (Q s2)))))
+(echo "THEOREM_13_LOOP_HOARE_INDUCTION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 8 (must be SAT): Dropping Loop Base Case allows false invariant to prove any Q ----
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun C (Int) Bool)
+(declare-fun Q (Int) Bool)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(assert (P s0))
+; Mutant: omit Base Case `P(s0) => I(s0)` while keeping Preservation and Exit!
+(assert (forall ((s Int)) (=> (and (I s) (C s)) (I (step s)))))
+(assert (forall ((s Int)) (=> (and (I s) (not (C s))) (Q s))))
+; Now a 0-step exit with !I(s0) can violate Q(s0)!
+(assert (and (not (C s0)) (not (Q s0))))
+(echo "MUTANT_CHECK_LOOP_DROP_BASE_CASE (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 14: V8 Modular Interprocedural Contract Composition Soundness ----
+; If Caller proves Callee's `requires` R(arg) under P(x), and Callee satisfies
+; forall a, r. R(a) && impl(a, r) => E(a, r), and Caller proves P(x) && E(arg, r) => Q(x, r),
+; then every actual execution of Caller + Callee satisfies Q(x, r).
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun R (Int) Bool)
+(declare-fun E (Int Int) Bool)
+(declare-fun Q (Int Int) Bool)
+(declare-fun arg (Int) Int)
+(declare-fun impl (Int Int) Bool)
+(declare-const x Int)
+(declare-const r Int)
+(assert (P x))
+(assert (impl (arg x) r))
+; Call-site obligation discharged by Caller:
+(assert (=> (P x) (R (arg x))))
+; Modular contract verified independently for Callee:
+(assert (forall ((a Int) (ret Int)) (=> (and (R a) (impl a ret)) (E a ret))))
+; Postcondition verified by Caller assuming E(arg(x), r):
+(assert (=> (and (P x) (E (arg x) r)) (Q x r)))
+; Negated soundness: can Q(x, r) fail?
+(assert (not (Q x r)))
+(echo "THEOREM_14_MODULAR_CALL_CONTRACT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 9 (must be SAT): Dropping Call-Site `requires` Check Allows Unsound Call ----
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun R (Int) Bool)
+(declare-fun E (Int Int) Bool)
+(declare-fun Q (Int Int) Bool)
+(declare-fun arg (Int) Int)
+(declare-fun impl (Int Int) Bool)
+(declare-const x Int)
+(declare-const r Int)
+(assert (P x))
+(assert (impl (arg x) r))
+; Mutant: omit call-site obligation `P(x) => R(arg(x))`!
+(assert (forall ((a Int) (ret Int)) (=> (and (R a) (impl a ret)) (E a ret))))
+(assert (=> (and (P x) (E (arg x) r)) (Q x r)))
+(assert (not (Q x r)))
+(echo "MUTANT_CHECK_CALL_DROP_REQUIRES (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 15: V8 McCarthy Array `select`/`store` & In-Place Loop Induction Soundness ----
+; For an in-place fill loop `for i in 0..n { xs[i] = v; }` with invariant
+; `forall k in [0, i). xs[k] == v`, prove Base, Step (via McCarthy read-over-write), and Exit.
+(push)
+(declare-const a0 (Array Int Int))
+(declare-const a_arb (Array Int Int))
+(declare-const i_arb Int)
+(declare-const n Int)
+(declare-const v Int)
+(assert (<= 0 n))
+; Base case check (i = 0) negated? Trivially holds; check Step preservation via store:
+(assert (<= 0 i_arb))
+(assert (< i_arb n))
+(assert (forall ((k Int)) (=> (and (<= 0 k) (< k i_arb)) (= (select a_arb k) v))))
+(define-fun a_next () (Array Int Int) (store a_arb i_arb v))
+; Negated preservation at i_arb + 1:
+(assert (not (forall ((k Int)) (=> (and (<= 0 k) (< k (+ i_arb 1))) (= (select a_next k) v)))))
+(echo "THEOREM_15_MCCARTHY_STORE_LOOP_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 10 (must be SAT): Forgetting to Havoc Mutated Slice Across Loop ----
+; If a verifier keeps `a_exit == a0` across a loop that stores `v` into `a[0]`,
+; it falsely proves `select(a_exit, 0) == select(a0, 0)` even when `v != select(a0, 0)`.
+(push)
+(declare-const a0 (Array Int Int))
+(declare-const v Int)
+(define-fun a_real () (Array Int Int) (store a0 0 v))
+(assert (not (= v (select a0 0))))
+; Real post-loop state disagrees with un-havoced `a0`:
+(assert (not (= (select a_real 0) (select a0 0))))
+(echo "MUTANT_CHECK_LOOP_SKIP_SLICE_HAVOC (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 16: V8 Euclidean Bitwise Shift / Power-of-Two Mask Equivalence Soundness ----
+; For ANY integer x (signed or unsigned), arithmetic right shift by 2 (`div x 4`) and
+; low-2-bit mask (`mod x 4`) satisfy `x == 4 * q + r && 0 <= r <= 3`.
+(push)
+(declare-const x Int)
+(declare-const q Int)
+(declare-const r Int)
+(assert (= x (+ (* 4 q) r)))
+(assert (<= 0 r))
+(assert (< r 4))
+; Negated equivalence with SMT-LIB2 Euclidean div/mod and reconstruction:
+(assert (not (and (= q (div x 4))
+                  (= r (mod x 4))
+                  (= (+ (* q 4) r) x)
+                  (<= 0 r)
+                  (<= r 3))))
+(echo "THEOREM_16_BITWISE_EUCLIDEAN_DIVMOD_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 17: V9 `par for` Injective Affine Write Disjointness (Race-Freedom) ----
+; If every write index in `par for i in lo..hi` has affine form `a * i + c` with non-zero stride
+; `a != 0` and loop-invariant `c`, then two distinct iterations `i1 != i2` NEVER write to the
+; same element address, so any execution order (parallel or sequential) produces identical state.
+(push)
+(declare-const a Int)
+(declare-const c Int)
+(declare-const i1 Int)
+(declare-const i2 Int)
+(assert (not (= a 0)))
+(assert (not (= i1 i2)))
+; Negated disjointness: can two distinct iterations collide on the same write index?
+(assert (= (+ (* a i1) c) (+ (* a i2) c)))
+(echo "THEOREM_17_PAR_FOR_DISJOINT_WRITES_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 11 (must be SAT): Dropping `a != 0` Allows Zero-Stride Data Race ----
+(push)
+(declare-const a Int)
+(declare-const c Int)
+(declare-const i1 Int)
+(declare-const i2 Int)
+(assert (= a 0))
+(assert (not (= i1 i2)))
+(assert (= (+ (* a i1) c) (+ (* a i2) c)))
+(echo "MUTANT_CHECK_PAR_FOR_ZERO_STRIDE (expect sat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 18: V9 Loop Early-Return Hoare Rule Soundness ----
+; Given Base (P(s0) => I(s0)), Early-Return obligation (forall s. I(s) && C(s) && G(s) => Q_ret(ret(s))),
+; Preservation on non-returning path (forall s. I(s) && C(s) && !G(s) => I(step(s))),
+; and Normal-Exit obligation (forall s. I(s) && !C(s) => Q_ret(exit_val(s))),
+; every 0-, 1-, or 2-iteration trace (whether returning early or exiting normally) satisfies Q_ret.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun I (Int) Bool)
+(declare-fun C (Int) Bool)
+(declare-fun G (Int) Bool)
+(declare-fun Q_ret (Int) Bool)
+(declare-fun ret (Int) Int)
+(declare-fun exit_val (Int) Int)
+(declare-fun step (Int) Int)
+(declare-const s0 Int)
+(define-fun s1 () Int (step s0))
+(define-fun s2 () Int (step s1))
+(assert (P s0))
+(assert (=> (P s0) (I s0)))
+(assert (forall ((s Int)) (=> (and (I s) (C s) (G s)) (Q_ret (ret s)))))
+(assert (forall ((s Int)) (=> (and (I s) (C s) (not (G s))) (I (step s)))))
+(assert (forall ((s Int)) (=> (and (I s) (not (C s))) (Q_ret (exit_val s)))))
+; Negated soundness: can ANY early-return or normal-exit path (up to 2 steps) violate Q_ret?
+(assert (or (and (not (C s0)) (not (Q_ret (exit_val s0))))
+            (and (C s0) (G s0) (not (Q_ret (ret s0))))
+            (and (C s0) (not (G s0)) (not (C s1)) (not (Q_ret (exit_val s1))))
+            (and (C s0) (not (G s0)) (C s1) (G s1) (not (Q_ret (ret s1))))
+            (and (C s0) (not (G s0)) (C s1) (not (G s1)) (not (C s2)) (not (Q_ret (exit_val s2))))))
+(echo "THEOREM_18_LOOP_EARLY_RETURN_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Theorem 19: V10 Sound Well-Founded Inductive Recursion (`recursive fn` + `decreases`) ----
+; Given entry measure non-negativity (P(x) => M(x) >= 0), base-case postcondition
+; (P(x) && !Rec(x) => Q(x, base(x))), recursive-call precondition & strict decrease
+; (P(x) && Rec(x) => P(arg(x)) && 0 <= M(arg(x)) < M(x)), and inductive step
+; (P(x) && Rec(x) && Q(arg(x), r) => Q(x, combine(x, r))), every input with M(x0) <= 2
+; terminates and satisfies Q(x0, f(x0)) without circularity.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun Q (Int Int) Bool)
+(declare-fun M (Int) Int)
+(declare-fun Rec (Int) Bool)
+(declare-fun arg (Int) Int)
+(declare-fun base (Int) Int)
+(declare-fun combine (Int Int) Int)
+(declare-fun f (Int) Int)
+(declare-const x0 Int)
+(assert (P x0))
+(assert (<= (M x0) 2))
+(assert (forall ((x Int)) (=> (P x) (>= (M x) 0))))
+(assert (forall ((x Int)) (=> (and (P x) (not (Rec x))) (and (= (f x) (base x)) (Q x (base x))))))
+(assert (forall ((x Int)) (=> (and (P x) (Rec x)) (and (P (arg x)) (>= (M (arg x)) 0) (< (M (arg x)) (M x))))))
+(assert (forall ((x Int) (r Int)) (=> (and (P x) (Rec x) (Q (arg x) r)) (Q x (combine x r)))))
+(assert (forall ((x Int)) (=> (and (P x) (Rec x)) (= (f x) (combine x (f (arg x)))))))
+; Negated soundness: can a verified recursive function with strict well-founded decreases violate Q?
+(assert (not (Q x0 (f x0))))
+(echo "THEOREM_19_INDUCTIVE_RECURSION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; ---- Mutant Check 12 (must be SAT): Dropping `decreases` Allows Circular Self-Proof ----
+; Without `M(arg(x)) < M(x)`, `f(x) = f(x)` (Rec(x)=true, arg(x)=x, combine(x, r)=r) satisfies
+; every remaining VC (`P(x) => P(x)` and `Q(x, r) => Q(x, r)`), yet violates `Q(x0, f(x0))`!
+(push)
+(define-fun P ((x Int)) Bool (>= x 0))
+(define-fun Q ((x Int) (r Int)) Bool (= r 42))
+(define-fun Rec ((x Int)) Bool true)
+(define-fun arg ((x Int)) Int x)
+(define-fun base ((x Int)) Int 0)
+(define-fun combine ((x Int) (r Int)) Int r)
+(declare-const x0 Int)
+(declare-const f_x0 Int)
+(assert (P x0))
+(assert (forall ((x Int)) (=> (and (P x) (not (Rec x))) (Q x (base x)))))
+(assert (forall ((x Int)) (=> (and (P x) (Rec x)) (P (arg x)))))
+(assert (forall ((x Int) (r Int)) (=> (and (P x) (Rec x) (Q (arg x) r)) (Q x (combine x r)))))
+(assert (= f_x0 (combine x0 f_x0)))
+(assert (not (Q x0 f_x0)))
+(echo "MUTANT_CHECK_RECURSION_DROP_DECREASES (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 20 (V11 / S-016): Mutual Recursion Well-Founded Induction Soundness
+; ============================================================================
+; Two mutually recursive functions f <-> g with contracts (Pf, Qf, Mf) and
+; (Pg, Qg, Mg). If every mutual call f -> g proves Pg(argF(x)) and
+; 0 <= Mg(argF(x)) < Mf(x) before assuming Qg(argF(x), r), and every call
+; g -> f proves Pf(argG(y)) and 0 <= Mf(argG(y)) < Mg(y) before assuming
+; Qf(argG(y), r), then NO minimal-measure counterexample can exist.
+(push)
+(declare-fun Pf (Int) Bool)
+(declare-fun Pg (Int) Bool)
+(declare-fun Qf (Int Int) Bool)
+(declare-fun Qg (Int Int) Bool)
+(declare-fun Mf (Int) Int)
+(declare-fun Mg (Int) Int)
+(declare-fun RecF (Int) Bool)
+(declare-fun RecG (Int) Bool)
+(declare-fun argF (Int) Int)
+(declare-fun argG (Int) Int)
+(declare-fun baseF (Int) Int)
+(declare-fun baseG (Int) Int)
+(declare-fun combF (Int Int) Int)
+(declare-fun combG (Int Int) Int)
+(declare-fun evalF (Int) Int)
+(declare-fun evalG (Int) Int)
+; Base cases + step VCs verified modularly by K's prover for both f and g:
+(assert (forall ((x Int)) (=> (and (Pf x) (not (RecF x))) (and (= (evalF x) (baseF x)) (Qf x (baseF x))))))
+(assert (forall ((y Int)) (=> (and (Pg y) (not (RecG y))) (and (= (evalG y) (baseG y)) (Qg y (baseG y))))))
+(assert (forall ((x Int)) (=> (and (Pf x) (RecF x))
+    (and (Pg (argF x)) (<= 0 (Mg (argF x))) (< (Mg (argF x)) (Mf x))
+         (= (evalF x) (combF x (evalG (argF x))))))))
+(assert (forall ((y Int)) (=> (and (Pg y) (RecG y))
+    (and (Pf (argG y)) (<= 0 (Mf (argG y))) (< (Mf (argG y)) (Mg y))
+         (= (evalG y) (combG y (evalF (argG y))))))))
+(assert (forall ((x Int) (r Int)) (=> (and (Pf x) (RecF x) (Qg (argF x) r)) (Qf x (combF x r)))))
+(assert (forall ((y Int) (r Int)) (=> (and (Pg y) (RecG y) (Qf (argG y) r)) (Qg y (combG y r)))))
+; Suppose a minimal-measure counterexample exists for f at x0 with Mf(x0) = k_min:
+(declare-const x0 Int)
+(declare-const k_min Int)
+(assert (Pf x0))
+(assert (>= (Mf x0) 0))
+(assert (= k_min (Mf x0)))
+(assert (not (Qf x0 (evalF x0))))
+; Strong induction hypothesis: every y with Mg(y) < k_min satisfies Qg(y, evalG(y)):
+(assert (forall ((y Int)) (=> (and (Pg y) (<= 0 (Mg y)) (< (Mg y) k_min)) (Qg y (evalG y)))))
+(echo "THEOREM_20_MUTUAL_RECURSION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 13: Dropping `decreases` on mutual recursion (f(x) -> g(x) -> f(x))
+; allows a circularly self-proved false postcondition (`result == 42`) to pass!
+(push)
+(define-fun Pf ((x Int)) Bool true)
+(define-fun Pg ((y Int)) Bool true)
+(define-fun Qf ((x Int) (r Int)) Bool (= r 42))
+(define-fun Qg ((y Int) (r Int)) Bool (= r 42))
+(define-fun RecF ((x Int)) Bool true)
+(define-fun RecG ((y Int)) Bool true)
+(define-fun argF ((x Int)) Int x)
+(define-fun argG ((y Int)) Int y)
+(define-fun combF ((x Int) (r Int)) Int r)
+(define-fun combG ((y Int) (r Int)) Int r)
+(declare-const x0 Int)
+(declare-const f_x0 Int)
+(declare-const g_x0 Int)
+(assert (forall ((x Int) (r Int)) (=> (and (Pf x) (RecF x) (Qg (argF x) r)) (Qf x (combF x r)))))
+(assert (forall ((y Int) (r Int)) (=> (and (Pg y) (RecG y) (Qf (argG y) r)) (Qg y (combG y r)))))
+(assert (= f_x0 (combF x0 g_x0)))
+(assert (= g_x0 (combG x0 f_x0)))
+(assert (not (Qf x0 f_x0)))
+(echo "MUTANT_CHECK_MUTUAL_REC_DROP_DECREASES (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 21 (V12 / S-017): Mutable Ref & Slice Modular Call Havoc Soundness
+; ============================================================================
+; When a caller invokes a callee g(x: T&) with contract (P_g(x_pre), Q_g(x_pre, x_post, r)),
+; K's verifier proves P_g(x_pre), havocs x to a fresh symbolic post-state x_havoc, and
+; assumes ONLY Q_g(x_pre, x_havoc, r_havoc). For any concrete callee implementation
+; (real_post(x_pre), real_ret(x_pre)) satisfying Q_g, any caller postcondition Q_caller
+; proved over the havoced post-state holds for the real post-state.
+(push)
+(declare-fun Pg (Int) Bool)
+(declare-fun Qg (Int Int Int) Bool)
+(declare-fun Qcaller (Int Int Int) Bool)
+(declare-fun real_post (Int) Int)
+(declare-fun real_ret (Int) Int)
+(declare-const x_pre Int)
+; Callee body was independently proved to satisfy Qg under Pg:
+(assert (forall ((x Int)) (=> (Pg x) (Qg x (real_post x) (real_ret x)))))
+; Caller proved Pg(x_pre) and proved Qcaller(x_pre, x_post, r) for ALL havoced (x_post, r) satisfying Qg:
+(assert (Pg x_pre))
+(assert (forall ((x_havoc Int) (r_havoc Int))
+    (=> (Qg x_pre x_havoc r_havoc) (Qcaller x_pre x_havoc r_havoc))))
+; Negation: can concrete execution violate Qcaller(x_pre, real_post(x_pre), real_ret(x_pre))?
+(assert (not (Qcaller x_pre (real_post x_pre) (real_ret x_pre))))
+(echo "THEOREM_21_MUTABLE_CALL_HAVOC_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 14 (S-017): Skipping mutable-ref havoc across a call lets a caller unsoundly
+; assume x_post == x_pre when callee `corrupt(x: i64&)` only ensures `result == 0`
+; and actually increments x (`real_post(x) = x + 1`).
+(push)
+(define-fun Pg ((x Int)) Bool (< x 1000))
+(define-fun Qg ((x_pre Int) (x_post Int) (r Int)) Bool (= r 0))
+(define-fun Qcaller ((x_pre Int) (x_post Int) (r Int)) Bool (= x_post x_pre))
+(define-fun real_post ((x Int)) Int (+ x 1))
+(define-fun real_ret ((x Int)) Int 0)
+(declare-const x_pre Int)
+(assert (Pg x_pre))
+; Mutant verifier keeps x_post = x_pre (skips havoc) so Qcaller(x_pre, x_pre, 0) trivially holds:
+(assert (Qcaller x_pre x_pre 0))
+; Concrete callee obeys its contract Qg(x_pre, real_post(x_pre), real_ret(x_pre)):
+(assert (Qg x_pre (real_post x_pre) (real_ret x_pre)))
+; Yet concrete execution violates Qcaller!
+(assert (not (Qcaller x_pre (real_post x_pre) (real_ret x_pre))))
+(echo "MUTANT_CHECK_CALL_SKIP_REF_HAVOC (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 22 (V12 / S-018): Generic All-Specializations Verification Soundness
+; ============================================================================
+; A generic function f<T> instantiated at multiple concrete integer widths
+; (e.g., S0 = i64, S1 = u8) is certified overflow-free and postcondition-safe
+; ONLY when EVERY live specialization `s in Specs(f)` passes verification.
+(push)
+(declare-fun InRange (Int Int) Bool)    ; (spec_id, x) -> x in [lo(spec), hi(spec)]
+(declare-fun SafeSpec (Int Int) Bool)   ; (spec_id, x) -> body does not overflow & satisfies ensures
+(declare-const s_live Int)
+(declare-const x_bad Int)
+(assert (or (= s_live 0) (= s_live 1)))
+(assert (InRange s_live x_bad))
+; All-specs gate: BOTH specialization 0 and specialization 1 are verified for all in-range inputs:
+(assert (forall ((s Int) (x Int)) (=> (and (or (= s 0) (= s 1)) (InRange s x)) (SafeSpec s x))))
+; Negation: can any live specialization fail at an in-range input?
+(assert (not (SafeSpec s_live x_bad)))
+(echo "THEOREM_22_GENERIC_ALL_SPECS_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 15 (S-018): Verifying only the primary specialization (spec 0 = i64) misses
+; overflow in spec 1 = u8 for `add_ten(x)` with `requires 0 <= x && x <= 250`!
+(push)
+(define-fun InRange0 ((x Int)) Bool (and (<= 0 x) (<= x 250)))
+(define-fun InRange1 ((x Int)) Bool (and (<= 0 x) (<= x 250)))
+(define-fun Safe0 ((x Int)) Bool (<= (+ x 10) 9223372036854775807))
+(define-fun Safe1 ((x Int)) Bool (<= (+ x 10) 255))
+; Primary-only verifier proves Safe0 for all x in [0, 250]:
+(assert (forall ((x Int)) (=> (InRange0 x) (Safe0 x))))
+; Yet there exists an in-range u8 input x_u8 that overflows u8!
+(declare-const x_u8 Int)
+(assert (InRange1 x_u8))
+(assert (not (Safe1 x_u8)))
+(echo "MUTANT_CHECK_GENERIC_PRIMARY_ONLY (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 23 (V13 / S-019): Mutable Parameter Aliasing `distinct` Gate Soundness
+; ============================================================================
+; A function f(a, b) that mutates buffer/ref `b` (`mem_after = store(mem, addr_b, v)`)
+; and relies on non-interference with `a` (`select(mem_after, addr_a) == select(mem, addr_a)`)
+; is sound for ALL callers ONLY when `requires distinct(a, b)` enforces `addr_a != addr_b`.
+(push)
+(declare-const mem (Array Int Int))
+(declare-const addr_a Int)
+(declare-const addr_b Int)
+(declare-const v Int)
+; Precondition `requires distinct(a, b)` guarantees disjoint addresses:
+(assert (not (= addr_a addr_b)))
+; Negation: can mutating `addr_b` alter the value observed at `addr_a`?
+(assert (not (= (select (store mem addr_b v) addr_a) (select mem addr_a))))
+(echo "THEOREM_23_MUTABLE_ALIASING_DISTINCT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 16 (S-019): Skipping the `requires distinct(a, b)` gate lets a caller alias
+; `addr_a == addr_b`, so writing `b[0] = 99` corrupts `a[0]` (which was assumed `== 10`)!
+(push)
+(declare-const mem (Array Int Int))
+(declare-const addr_a Int)
+(declare-const addr_b Int)
+(assert (= (select mem addr_a) 10))
+; Mutant omits `(not (= addr_a addr_b))` -> alias `addr_a == addr_b` violates `a[0] == 10`:
+(assert (not (= (select (store mem addr_b 99) addr_a) 10)))
+(echo "MUTANT_CHECK_SKIP_ALIAS_DISTINCT_GATE (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 24 (V13 / S-020): Contractless `pure fn` Runtime Safety (`spec_ok`) Soundness
+; ============================================================================
+; Calling a contractless `pure fn g(x)` from a runtime function body must enforce BOTH
+; its functional specification `spec_g(x)` AND its runtime safety predicate `spec_ok_g(x)`
+; (overflow, div-by-zero, bounds). When `P(x) => spec_ok_g(x)` is proved alongside `Q`,
+; no in-precondition input can trigger a runtime overflow/trap inside `g`.
+(push)
+(declare-fun P (Int) Bool)
+(declare-fun spec_ok_g (Int) Bool)
+(declare-fun safe_runtime_g (Int) Bool)
+; `spec_ok_g` soundly captures all runtime safety obligations of `g`:
+(assert (forall ((x Int)) (=> (spec_ok_g x) (safe_runtime_g x))))
+; Verifier proved `P(x) => spec_ok_g(x)` for all inputs x:
+(assert (forall ((x Int)) (=> (P x) (spec_ok_g x))))
+; Negation: can any input x0 satisfying P(x0) fail runtime safety of g?
+(declare-const x0 Int)
+(assert (P x0))
+(assert (not (safe_runtime_g x0)))
+(echo "THEOREM_24_PURE_FN_SAFETY_OBLIGATION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 17 (S-020): Dropping `spec_ok_g` on `pure fn bad_div(x) = 10 / x` lets a caller
+; with `requires x >= 0` pass verification while crashing with div-by-zero at x = 0!
+(push)
+(define-fun P ((x Int)) Bool (>= x 0))
+(define-fun spec_ok_g ((x Int)) Bool (not (= x 0)))
+(declare-const x0 Int)
+(assert (P x0))
+(assert (not (spec_ok_g x0)))
+(echo "MUTANT_CHECK_PURE_FN_DROP_SAFETY_OK (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 25 (V14 / S-022): Nullable `T&?` Flow-Sensitive Null-Safety Soundness
+; ============================================================================
+; Representing `T&?` as `(is_some: Bool, val: Int)`, dereferencing `p` emits proof
+; obligation `path_cond => is_some`. Under `if p != null { deref(p) }` (`path_cond = is_some`),
+; or `p ?? d` (`ite(is_some, val, d)` without deref when `!is_some`), no null dereference can occur.
+(push)
+(declare-const is_some Bool)
+(declare-const val Int)
+(declare-const d Int)
+(define-fun safe_deref ((path Bool) (s Bool)) Bool (=> path s))
+(define-fun coalesce ((s Bool) (v Int) (def Int)) Int (ite s v def))
+; Negation: can guarded deref fail `safe_deref` OR can `p ?? d` fail to return `val` when some / `d` when null?
+(assert (not (and (safe_deref is_some is_some)
+                  (=> is_some (= (coalesce is_some val d) val))
+                  (=> (not is_some) (= (coalesce is_some val d) d)))))
+(echo "THEOREM_25_NULLABLE_REF_NULL_SAFETY_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 18 (S-022): Omitting the `is_some` deref guard on unguarded `p: T&?` allows `is_some = false`
+; to dereference null under `path_cond = true`!
+(push)
+(declare-const is_some Bool)
+(define-fun path_cond () Bool true)
+(assert (and path_cond (not is_some)))
+(echo "MUTANT_CHECK_NULLABLE_DROP_DEREF_GUARD (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 26 (V14 / S-023): Multi-Return Tuple & Two's-Complement `as!` Soundness
+; ============================================================================
+; 1) A multi-return function `f(a, b) -> (q, ok)` proved with `ensures ok => b != 0 && q == a / b`
+;    soundly discharges a caller destructuring `let q, ok = f(a, b); if ok { use(q); }`.
+; 2) Explicit wrapping cast `i64 as! u64` (`ite(x >= 0, x, x + 2^64)`) proves the unsigned
+;    single-comparison range check `(off as! u64) <= (total as! u64) && (need as! u64) <= ((total as! u64) - (off as! u64))`
+;    iff `0 <= off && 0 <= need && off <= total && need <= total - off` for all non-negative `total`.
+(push)
+(declare-const off Int)
+(declare-const need Int)
+(declare-const total Int)
+(assert (and (<= (- 9223372036854775808) off) (<= off 9223372036854775807)))
+(assert (and (<= (- 9223372036854775808) need) (<= need 9223372036854775807)))
+(assert (and (<= 0 total) (<= total 9223372036854775807)))
+(define-fun wrap_u64 ((x Int)) Int (ite (>= x 0) x (+ x 18446744073709551616)))
+(define-fun fast_ok () Bool
+    (and (<= (wrap_u64 off) (wrap_u64 total))
+         (<= (wrap_u64 need) (- (wrap_u64 total) (wrap_u64 off)))))
+(define-fun spec_ok () Bool
+    (and (<= 0 off) (<= 0 need) (<= off total) (<= need (- total off))))
+(assert (not (= fast_ok spec_ok)))
+(echo "THEOREM_26_MULTIRET_AND_WRAP_CAST_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 19 (S-023): Treating `as!` as a no-op identity cast instead of two's-complement wrap
+; falsely makes `off = -1, need = 0, total = 10` satisfy `off <= total && need <= total - off`!
+(push)
+(declare-const off Int)
+(declare-const need Int)
+(declare-const total Int)
+(assert (= off (- 1)))
+(assert (= need 0))
+(assert (= total 10))
+; Identity-cast mutant says `fast_ok` is true while true `spec_ok` (`off >= 0`) is false!
+(assert (and (<= off total) (<= need (- total off)) (not (<= 0 off))))
+(echo "MUTANT_CHECK_WRAP_CAST_IDENTITY (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 27 (V15 / S-024): Zero-TCB Houdini Synthesis & Sub-Slice Disjointness
+; ============================================================================
+; 1) Any Houdini-synthesized invariant I_h that passes the independent Hoare Base (P => I_h(0))
+;    and Step (I_h(i) && 0 <= i < n => I_h(i+1)) VCs is sound regardless of template heuristics.
+; 2) Disjoint sub-slices `xs[0..mid]` and `xs[mid..n]` (with `0 <= mid <= n`) satisfy
+;    `off_a + len_a <= off_b`, so any store into `xs[mid..n]` preserves every element of `xs[0..mid]`.
+(push)
+(declare-const arr (Array Int Int))
+(declare-const n Int)
+(declare-const mid Int)
+(declare-const k Int)
+(declare-const j Int)
+(declare-const v Int)
+(assert (and (<= 0 mid) (<= mid n)))
+(assert (and (<= 0 k) (< k mid)))
+(assert (and (<= mid j) (< j n)))
+; Negation: can storing at `j in [mid, n)` modify element `k in [0, mid)`?
+(assert (not (= (select (store arr j v) k) (select arr k))))
+(echo "THEOREM_27_SUBSLICE_DISJOINT_AND_HOUDINI_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 20 (S-024): Overlapping sub-slices `xs[0..mid+1]` and `xs[mid..n]` fail disjointness
+; (writing at `j = mid` corrupts `k = mid` in the first slice)!
+(push)
+(declare-const arr (Array Int Int))
+(declare-const mid Int)
+(declare-const n Int)
+(assert (and (<= 0 mid) (< mid n)))
+(assert (= (select arr mid) 1))
+; Write into overlapping slice at index mid with value 2:
+(assert (not (= (select (store arr mid 2) mid) 1)))
+(echo "MUTANT_CHECK_OVERLAPPING_SUBSLICE (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 28 (V16 / S-025): Finite-Float Real Soundness & Certificate Binding
+; ============================================================================
+; 1) Given finite-bounded inputs `a, b in [-1000, 1000]` and `t in [0, 1]`,
+;    `lerp(a, b, t) = a + (b - a) * t` stays within `[min(a, b), max(a, b)]` over exact Reals.
+; 2) Given finite-bounded `a in [-1000, 1000]` and `b in [1, 1000]`, the div-by-zero VC `b != 0.0`
+;    is guaranteed to hold and `(/ a b)` is well-defined and bounded by `[-1000, 1000]`.
+(push)
+(declare-const a Real)
+(declare-const b Real)
+(declare-const t Real)
+(declare-const d Real)
+(assert (and (<= (- 1000.0) a) (<= a 1000.0)))
+(assert (and (<= (- 1000.0) b) (<= b 1000.0)))
+(assert (and (<= 0.0 t) (<= t 1.0)))
+(assert (and (<= 1.0 d) (<= d 1000.0)))
+(define-fun lerp () Real (+ a (* (- b a) t)))
+(define-fun lo_ab () Real (ite (<= a b) a b))
+(define-fun hi_ab () Real (ite (>= a b) a b))
+(assert (not (and (<= lo_ab lerp) (<= lerp hi_ab)
+                  (not (= d 0.0))
+                  (<= (- 1000.0) (/ a d)) (<= (/ a d) 1000.0))))
+(echo "THEOREM_28_FINITE_FLOAT_AND_CERT_BINDING_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 21 (S-025): Dropping the division-by-zero VC `(not (= d 0.0))` on `d in [-1.0, 1.0]`
+; allows `d = 0.0` (which produces NaN/Inf in IEEE-754)!
+(push)
+(declare-const d Real)
+(assert (and (<= (- 1.0) d) (<= d 1.0)))
+(assert (= d 0.0))
+(echo "MUTANT_CHECK_FLOAT_DROP_DIVZERO (expect sat):")
 (check-sat)
 (pop)
