@@ -954,6 +954,8 @@ var g_sh_verify_no_cache:     bool    = false;
 var g_sh_verify_replay:       bool    = false;
 var g_sh_verify_no_mutant:    bool    = false;
 var g_sh_verify_bmc:          bool    = false;
+var g_sh_verify_cross_check:  bool    = false;
+var g_sh_verify_stats:        bool    = false;
 var g_sh_verify_unwind:       i64     = 16;
 var g_sh_verify_out:          u8[>..] = [];
 var g_sh_verify_rc:           i64     = 0;
@@ -1073,13 +1075,15 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         }
         if want_verify {
             let vopts = VsmtOpts {
-                timeout_ms: g_sh_verify_timeout_ms,
-                json_mode:  claims_json,
-                no_cache:   g_sh_verify_no_cache,
-                replay:     g_sh_verify_replay,
-                no_mutant:  g_sh_verify_no_mutant,
-                bmc_mode:   g_sh_verify_bmc,
-                bmc_unwind: g_sh_verify_unwind,
+                timeout_ms:  g_sh_verify_timeout_ms,
+                json_mode:   claims_json,
+                no_cache:    g_sh_verify_no_cache,
+                replay:      g_sh_verify_replay,
+                no_mutant:   g_sh_verify_no_mutant,
+                bmc_mode:    g_sh_verify_bmc,
+                bmc_unwind:  g_sh_verify_unwind,
+                cross_check: g_sh_verify_cross_check,
+                show_stats:  g_sh_verify_stats,
             };
             g_sh_verify_rc = comp_verify_smt(g_sh_verify_out, g_sh_claims_only[..],
                                              g_sh_verify_solver[..],

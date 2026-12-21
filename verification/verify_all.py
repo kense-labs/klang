@@ -110,6 +110,21 @@ def run_z3() -> None:
         ("THEOREM_35_OFFLINE_CERT_CRYPTO_BINDING_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_CERT_SKIP_SOURCE_HASH", "sat"),
         ("THEOREM_36_EMIT_SMT2_AUDIT_EQUIVALENCE_SOUNDNESS", "unsat"),
+        ("THEOREM_37_DEFER_LIFO_AND_VOID_EARLY_RET_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_DEFER_FIFO_ORDER", "sat"),
+        ("THEOREM_38_SNAP_RESTORE_BEFORE_POP_AND_OPT_MUT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SNAP_POP_BEFORE_RESTORE", "sat"),
+        ("THEOREM_39_NESTED_QUANT_BINARY_SEARCH_ABSENCE_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_BSEARCH_DROP_SORTED_PRE", "sat"),
+        ("THEOREM_40_SWAP_FRAME_AND_SUBSLICE_SPEC_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SWAP_CLOBBER_NO_TMP", "sat"),
+        ("THEOREM_41_INT_DIV_SCALED_RATIO_AND_BITNOT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SCALED_RATIO_DROP_P_LE_T", "sat"),
+        ("THEOREM_42_KALMAN_GAIN_AND_SMOOTHSTEP_SOS_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_KALMAN_DROP_R_POS", "sat"),
+        ("THEOREM_43_CROSS_CHECK_DISAGREEMENT_FAILS_CLOSED", "unsat"),
+        ("MUTANT_CHECK_CROSS_CHECK_OR_INSTEAD_OF_AND", "sat"),
+        ("THEOREM_44_SARIF_WITNESS_AND_FIXED_POINT_SOUNDNESS", "unsat"),
     ]
     idx = 0
     for name, want in expected:
@@ -239,13 +254,36 @@ def main() -> None:
         "    AbortFreeImpliesNoKept\n"
         "    ReportingNeverHitsCache\n"
         "    CertBindsAllSpecs\n"
-        "    VerifyCertDetectsTampering\n",
+        "    VerifyCertDetectsTampering\n"
+        "    CrossCheckDisagreementFailsClosed\n",
         encoding="utf-8",
     )
     try:
         run_tlc(tla_jar, mut_cfg3, expect_pass=False, label="mutant_verify_cert_skip_hash")
     finally:
         mut_cfg3.unlink(missing_ok=True)
+
+    # Planted mutant 4: --cross-check accepts disagreement (OR instead of AND) -> violates CrossCheckDisagreementFailsClosed!
+    mut_cfg4 = VERIF / "_mutant_cross_check_tmp.cfg"
+    mut_cfg4.write_text(
+        "SPECIFICATION Spec\n"
+        "CONSTANTS\n"
+        "    MaxVer = 1\n"
+        '    CacheKeyMode = "mutant_cross_check_accept_disagree"\n'
+        "INVARIANTS\n"
+        "    NoStaleCacheHit\n"
+        "    NoSilentFFIBypass\n"
+        "    AbortFreeImpliesNoKept\n"
+        "    ReportingNeverHitsCache\n"
+        "    CertBindsAllSpecs\n"
+        "    VerifyCertDetectsTampering\n"
+        "    CrossCheckDisagreementFailsClosed\n",
+        encoding="utf-8",
+    )
+    try:
+        run_tlc(tla_jar, mut_cfg4, expect_pass=False, label="mutant_cross_check_accept_disagree")
+    finally:
+        mut_cfg4.unlink(missing_ok=True)
 
     print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
 

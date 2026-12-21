@@ -320,6 +320,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --emit-smt2 dir       Export reproducible SMT-LIB2 audit files for every ensures into dir.
               --dir dir             Recursively verify every .k file under dir (fail-closed).
               --no-mutant-check     Skip planted-mutant able-to-fail check on ensures clauses.
+              --cross-check         Differentially run both builtin and z3 provers (fail closed on any disagreement).
+              --stats               Print verification statistics (functions, obligations, solver breakdown).
               --json                Emit the tiered verification certificate as JSON on stdout.
             """);
         out.push('\n');

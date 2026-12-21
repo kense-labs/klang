@@ -2907,7 +2907,7 @@ fn main() {
         print("  [E2E PASS] V19 while-Houdini, variable shifts/bitwise, composite struct eq, and negative fail-closed verified")
 
     # 24. V20 Offline Cryptographic `--verify-cert` & Reproducible `--emit-smt2` Audit Export (S-029/S-030)
-    print("[24/24] V20 formal verification: offline --verify-cert and reproducible --emit-smt2 audit export...")
+    print("[24/28] V20 formal verification: offline --verify-cert and reproducible --emit-smt2 audit export...")
     with tempfile.TemporaryDirectory(prefix="k_diff_v20_") as td:
         tdp = Path(td)
         env_v20 = dict(os.environ)
@@ -2954,6 +2954,230 @@ fn main() {
                 rz = subprocess.run([z3_on_path, str(sf)], capture_output=True, text=True)
                 assert "K_WITNESS\nsat\n" in rz.stdout and "K_MUTANT\nsat\n" in rz.stdout and "K_PROOF\nunsat\n" in rz.stdout, (sf, rz.stdout, rz.stderr)
         print("  [E2E PASS] V20 offline --verify-cert (valid + tamper/source-drift detection) and --emit-smt2 audit export verified")
+
+    # 25. V21 Control-Flow & Mutation Completeness (`defer` LIFO, void early return, `guard`, value blocks, `++`/`--` on arrays/SoA/opt refs)
+    print("[25/28] V21 formal verification: defer LIFO, void early return, guard, value blocks, and incdec/compound targets...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v21_") as td:
+        tdp = Path(td)
+        env_v21 = dict(os.environ)
+        env_v21["K_HOME"] = str(tdp / "khome")
+        v21_ok = tdp / "v21_ok.k"
+        v21_ok.write_text(
+            "struct Counter { val: i64 = 0, arr: i64[4] = [0; 4] }\n"
+            "struct Pair { a: i64 = 0, b: i64 = 0 }\n"
+            "fn void_early_ret(c: Counter&, flag: bool, flag2: bool)\n"
+            "    requires 0 <= c.val && c.val <= 1000\n"
+            "    ensures ok: c.val >= 0 && c.val <= 1010\n"
+            "{\n"
+            "    if flag {\n"
+            "        if flag2 { c.val = 5; return; }\n"
+            "        c.val += 1;\n"
+            "    }\n"
+            "    c.val += 2;\n"
+            "}\n"
+            "fn defer_lifo(c: Counter&, early: bool) -> i64\n"
+            "    requires 0 <= c.val && c.val <= 100\n"
+            "    ensures e_path: !early || (c.val == old(c.val) * 2 + 1 && result == old(c.val))\n"
+            "    ensures n_path: early || (c.val == (old(c.val) + 10) * 2 + 1 && result == old(c.val) + 10)\n"
+            "{\n"
+            "    defer { c.val += 1; }\n"
+            "    defer { c.val *= 2; }\n"
+            "    if early { return c.val; }\n"
+            "    c.val += 10;\n"
+            "    return c.val;\n"
+            "}\n"
+            "fn guard_and_block(c: Counter&, x: i64) -> i64\n"
+            "    requires 0 <= c.val && c.val <= 100 && -100 <= x && x <= 100\n"
+            "    ensures ok: result >= -1\n"
+            "{\n"
+            "    guard x > 0 else { c.val = 0; return -1; }\n"
+            "    c.val++;\n"
+            "    let v = { var t = x; if t < 0 { t = -t; } t + 1 };\n"
+            "    return v;\n"
+            "}\n"
+            "fn incdec_all(c: Counter&, ps: Pair[:], p: i64&?, idx: i64)\n"
+            "    requires 0 <= idx && idx < 4 && ps.len == 4\n"
+            "    requires 0 <= c.arr[idx] && c.arr[idx] <= 100 && 0 <= ps[idx].a && ps[idx].a <= 100\n"
+            "    requires p == null || (0 <= p && p <= 100)\n"
+            "    ensures fa_ok: c.arr[idx] == old(c.arr[idx]) + 2\n"
+            "    ensures soa_ok: ps[idx].a == old(ps[idx].a) + 1\n"
+            "    ensures opt_ok: p == null || p == old(p) + 1\n"
+            "{\n"
+            "    c.arr[idx]++;\n"
+            "    c.arr[idx] += 1;\n"
+            "    ps[idx].a++;\n"
+            "    if p != null { p++; }\n"
+            "}\n"
+            "fn main() {\n"
+            "    var c = Counter { val: 5 };\n"
+            "    let r = defer_lifo(c, true);\n"
+            "    var ps: Pair[4] = [Pair {}; 4];\n"
+            "    var pv: i64 = 10;\n"
+            "    incdec_all(c, ps[..], pv, 1);\n"
+            "    print(r, \" \", c.val, \" \", c.arr[1], \" \", ps[1].a, \" \", pv);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v21_run = run([str(exe), "run", str(v21_ok)])
+        assert r_v21_run.returncode == 0 and r_v21_run.stdout.decode().strip() == "5 11 2 1 11", (r_v21_run.stdout, r_v21_run.stderr)
+        r_v21_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v21_ok)], capture_output=True, text=True, env=env_v21)
+        j_v21_bi = json.loads(r_v21_bi.stdout)
+        assert r_v21_bi.returncode == 0 and j_v21_bi["ok"] is True and j_v21_bi["summary"]["smt_verified"] == 7, j_v21_bi
+        v21_neg = tdp / "v21_neg.k"
+        v21_neg.write_text(
+            "struct C { v: i64 = 0 }\n"
+            "fn bad_defer(c: C&) requires c.v == 5 ensures bad: c.v == 12 { defer { c.v += 1; } defer { c.v *= 2; } }\n"
+            "fn main() { var c = C { v: 5 }; bad_defer(c); }\n",
+            encoding="utf-8",
+        )
+        r_v21_neg = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v21_neg)], capture_output=True, text=True, env=env_v21)
+        j_v21_neg = json.loads(r_v21_neg.stdout)
+        assert r_v21_neg.returncode == 1 and j_v21_neg["ok"] is False, j_v21_neg
+        print("  [E2E PASS] V21 defer LIFO, void early return, guard, value blocks, and incdec targets verified")
+
+    # 26. V22 Relational Quantifiers, Binary-Search Exact Absence, Swap Frame, and Sub-Slice/Struct Spec Fn (S-032)
+    print("[26/28] V22 formal verification: 2-var nested quantifiers, exact binary-search absence, swap frame, and spec fn...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v22_") as td:
+        tdp = Path(td)
+        env_v22 = dict(os.environ)
+        env_v22["K_HOME"] = str(tdp / "khome")
+        v22_ok = tdp / "v22_ok.k"
+        v22_ok.write_text(
+            "struct Box2 { lo: i64 = 0, hi: i64 = 0 }\n"
+            "spec fn box_span(b: Box2) -> i64 { return b.hi - b.lo; }\n"
+            "spec fn head_pos(s: const i64[:]) -> bool { return s.len > 0 && s[0] > 0; }\n"
+            "fn spec_subslice_struct(xs: const i64[:], b: Box2) -> i64\n"
+            "    requires xs.len >= 4 && xs[1] > 0 && 0 <= b.lo && b.lo <= b.hi && b.hi <= 100\n"
+            "    ensures ok: head_pos(xs[1..3]) && result == box_span(b) && result >= 0\n"
+            "{ return b.hi - b.lo; }\n"
+            "fn swap_frame(xs: i64[:], i: i64, j: i64)\n"
+            "    requires 0 <= i && i < xs.len && 0 <= j && j < xs.len\n"
+            "    ensures swapped: xs[i] == old(xs[j]) && xs[j] == old(xs[i])\n"
+            "    ensures frame: forall(k in 0..xs.len) (k == i || k == j || xs[k] == old(xs[k]))\n"
+            "{ let tmp = xs[i]; xs[i] = xs[j]; xs[j] = tmp; }\n"
+            "fn bsearch_exact(xs: const i64[:], key: i64) -> i64\n"
+            "    requires 0 <= xs.len && xs.len <= 1000000\n"
+            "    requires forall(i in 0..xs.len) forall(j in i + 1..xs.len) xs[i] <= xs[j]\n"
+            "    ensures bounds: result >= -1 && result < xs.len\n"
+            "    ensures exact: (result >= 0 && xs[result] == key) || (result == -1 && forall(k in 0..xs.len) xs[k] != key)\n"
+            "{\n"
+            "    var lo: i64 = 0;\n"
+            "    var hi: i64 = xs.len;\n"
+            "    while lo < hi\n"
+            "        invariant 0 <= lo && lo <= hi && hi <= xs.len\n"
+            "        invariant forall(k in 0..lo) xs[k] < key\n"
+            "        invariant forall(k in hi..xs.len) xs[k] > key\n"
+            "        decreases hi - lo\n"
+            "    {\n"
+            "        let mid = lo + (hi - lo) / 2;\n"
+            "        if xs[mid] == key { return mid; }\n"
+            "        if xs[mid] < key { lo = mid + 1; } else { hi = mid; }\n"
+            "    }\n"
+            "    return -1;\n"
+            "}\n"
+            "fn main() {\n"
+            "    var xs: i64[4] = [1, 3, 5, 7];\n"
+            "    let f1 = bsearch_exact(xs[..], 5);\n"
+            "    let f2 = bsearch_exact(xs[..], 4);\n"
+            "    let sp = spec_subslice_struct(xs[..], Box2 { lo: 2, hi: 9 });\n"
+            "    swap_frame(xs[..], 0, 3);\n"
+            "    print(f1, \" \", f2, \" \", sp, \" \", xs[0], \" \", xs[3]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v22_run = run([str(exe), "run", str(v22_ok)])
+        assert r_v22_run.returncode == 0 and r_v22_run.stdout.decode().strip() == "2 -1 7 7 1", (r_v22_run.stdout, r_v22_run.stderr)
+        r_v22_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v22_ok)], capture_output=True, text=True, env=env_v22)
+        j_v22_bi = json.loads(r_v22_bi.stdout)
+        assert r_v22_bi.returncode == 0 and j_v22_bi["ok"] is True and j_v22_bi["summary"]["smt_verified"] == 5, j_v22_bi
+        print("  [E2E PASS] V22 2-var nested sortedness, binary-search exact absence, swap frame, and spec fn verified")
+
+    # 27. V23 Nonlinear Arith, Kalman Gain, Smoothstep SOS, Native min/max/abs/clamp, and Bitwise ~x (S-033)
+    print("[27/28] V23 formal verification: scaled-ratio div, Kalman gain, smoothstep SOS, min/max/abs/clamp, and ~x...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v23_") as td:
+        tdp = Path(td)
+        env_v23 = dict(os.environ)
+        env_v23["K_HOME"] = str(tdp / "khome")
+        v23_ok = tdp / "v23_ok.k"
+        v23_ok.write_text(
+            "import std;\n"
+            "fn pct_x100(part: i64, total: i64) -> i64\n"
+            "    requires 0 <= part && part <= total && total >= 1 && total <= 1000000000\n"
+            "    ensures pct_ok: 0 <= result && result <= 10000\n"
+            "{ return (part * 10000) / total; }\n"
+            "fn math_ops(a: i64, b: i64, x: i64) -> i64\n"
+            "    requires -1000 <= a && a <= 1000 && -1000 <= b && b <= 1000 && -1000 <= x && x <= 1000\n"
+            "    ensures bounded: 0 <= result && result <= 1000\n"
+            "{ return abs(clamp(x, min(a, b), max(a, b))); }\n"
+            "fn kalman_step(p: f64, r: f64) -> f64, f64\n"
+            "    requires 0.0 <= p && p <= 1000.0 && 0.01 <= r && r <= 1000.0\n"
+            "    ensures contract: 0.0 <= result_0 && result_0 <= 1.0 && 0.0 <= result_1 && result_1 <= p\n"
+            "{ let k = p / (p + r); return k, (1.0 - k) * p; }\n"
+            "fn smoothstep_u(t: f64) -> f64\n"
+            "    requires 0.0 <= t && t <= 1.0\n"
+            "    ensures unit: 0.0 <= result && result <= 1.0\n"
+            "{ return (t * t) * (3.0 - 2.0 * t); }\n"
+            "fn bitnot_mask(x: i64, m: i64) -> i64, i64\n"
+            "    requires -1000 <= x && x <= 1000 && 0 <= m && m <= 255\n"
+            "    ensures exact: result_0 == -x - 1 && 0 <= result_1 && result_1 <= m\n"
+            "{ return ~x, x & m; }\n"
+            "fn main() {\n"
+            "    let _, pn = kalman_step(1.0, 1.0);\n"
+            "    let bn, bm = bitnot_mask(5, 3);\n"
+            "    print(pct_x100(3, 4), \" \", math_ops(-10, 20, -5), \" \", bn, \" \", bm, \" \", pn >= 0.0 && smoothstep_u(0.5) >= 0.0);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_v23_run = run([str(exe), "run", str(v23_ok)])
+        assert r_v23_run.returncode == 0 and r_v23_run.stdout.decode().strip() == "7500 5 -6 1 true", (r_v23_run.stdout, r_v23_run.stderr)
+        r_v23_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v23_ok)], capture_output=True, text=True, env=env_v23)
+        j_v23_bi = json.loads(r_v23_bi.stdout)
+        assert r_v23_bi.returncode == 0 and j_v23_bi["ok"] is True and j_v23_bi["summary"]["smt_verified"] == 5, j_v23_bi
+        print("  [E2E PASS] V23 scaled-ratio div, Kalman gain, smoothstep SOS, min/max/abs/clamp, and ~x verified")
+
+    # 28. V24 Differential `--cross-check`, Rich SARIF 2.1.0 Witness Traces, and `--stats` (S-034/S-035)
+    print("[28/28] V24 formal verification: --cross-check, rich SARIF 2.1.0 witness traces, and --stats...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_v24_") as td:
+        tdp = Path(td)
+        env_v24 = dict(os.environ)
+        env_v24["K_HOME"] = str(tdp / "khome")
+        v24_ok = tdp / "v24_ok.k"
+        v24_ok.write_text(
+            "fn add_nonneg(a: i64, b: i64) -> i64\n"
+            "    requires 0 <= a && a <= 100 && 0 <= b && b <= 100\n"
+            "    ensures ok: result >= a && result >= b\n"
+            "{ return a + b; }\n"
+            "fn main() { print(add_nonneg(3, 4)); }\n",
+            encoding="utf-8",
+        )
+        v24_bad = tdp / "v24_bad.k"
+        v24_bad.write_text(
+            "fn wrong_sub(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 10\n"
+            "    ensures ok: result >= 0\n"
+            "{ return x - 1; }\n"
+            "fn main() { print(wrong_sub(1)); }\n",
+            encoding="utf-8",
+        )
+        sarif_p = tdp / "v24.sarif"
+        r_v24_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--sarif", str(sarif_p), "--stats", "--json", str(v24_bad)],
+                                   capture_output=True, text=True, env=env_v24)
+        j_v24_bad = json.loads(r_v24_bad.stdout)
+        assert r_v24_bad.returncode == 1 and j_v24_bad["ok"] is False and j_v24_bad["summary"]["stats"]["total_obligations"] == 2, j_v24_bad
+        s_doc = json.loads(sarif_p.read_text(encoding="utf-8"))
+        assert len(s_doc["runs"][0]["tool"]["driver"]["rules"]) == 5 and len(s_doc["runs"][0]["results"]) == 1, s_doc
+        assert "clauseExpr" in s_doc["runs"][0]["results"][0]["properties"], s_doc
+        z3_on_path = shutil.which("z3")
+        if z3_on_path:
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--stats", "--no-cache", "--json", str(v24_ok)],
+                                  capture_output=True, text=True, env=env_v24)
+            j_cc = json.loads(r_cc.stdout)
+            assert r_cc.returncode == 0 and j_cc["ok"] is True and j_cc["summary"]["cross_checked"] == 1 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
+            r_cc_bad = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(v24_bad)],
+                                      capture_output=True, text=True, env=env_v24)
+            j_cc_bad = json.loads(r_cc_bad.stdout)
+            assert r_cc_bad.returncode == 1 and j_cc_bad["ok"] is False and j_cc_bad["summary"]["counterexamples"] == 1, j_cc_bad
+        print("  [E2E PASS] V24 --cross-check, rich SARIF 2.1.0 witness traces, and --stats verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

@@ -630,6 +630,7 @@ struct CliConfig {
     verify_unwind:     i64         = 16,
     verify_no_cache:   bool        = false, verify_replay: bool = false, verify_no_mutant: bool = false,
     verify_bmc_mode:   bool        = false,
+    verify_cross_chk:  bool        = false,
     dump:              bool        = false, dumpdocs: bool = false, tokens: bool = false, parseonly: bool = false,
     specs:             bool        = false, nocgen: bool = false, roundtrip: bool = false, multitest: bool = false,
     nobce:             bool        = false, bcetest: bool = false, bcelines: bool = false, norfcheck: bool = false,
@@ -1179,6 +1180,8 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         g_sh_verify_replay = cfg.verify_replay;
         g_sh_verify_no_mutant = cfg.verify_no_mutant;
         g_sh_verify_bmc = cfg.verify_bmc_mode;
+        g_sh_verify_cross_check = cfg.verify_cross_chk;
+        g_sh_verify_stats = cfg.stats;
         g_sh_verify_unwind = cfg.verify_unwind;
 
         var comp_out: u8[>..] = [];
@@ -1746,6 +1749,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var verify_replay = false;
     var verify_no_mutant = false;
     var verify_bmc_mode = false;
+    var verify_cross_chk = false;
     var mc_fb_report = false; var mc_fb_json = false;
     var forcejit = false; var standalone = false; var shared = false;
     var native_backend = false;
@@ -1855,6 +1859,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
             i += 1; verify_dir.clear(); verify_dir.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
         }
         else if arg == "--bmc" && verb[..] == "verify" { verify_bmc_mode = true; }
+        else if arg == "--cross-check" && verb[..] == "verify" { verify_cross_chk = true; }
         else if arg == "--unwind" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1;
             let raw = args_nul[a_off[i]..(a_off[i] + a_len[i])];
@@ -2245,6 +2250,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         verify_unwind:     verify_unwind,
         verify_no_cache:   verify_no_cache, verify_replay: verify_replay, verify_no_mutant: verify_no_mutant,
         verify_bmc_mode:   verify_bmc_mode,
+        verify_cross_chk:  verify_cross_chk,
         dump:              dump, dumpdocs: dumpdocs, tokens: tokens, parseonly: parseonly, specs: specs,
         nocgen:            nocgen, roundtrip: roundtrip, multitest: multitest,
         nobce:             nobce, bcetest: bcetest, bcelines: bcelines, norfcheck: norfcheck,

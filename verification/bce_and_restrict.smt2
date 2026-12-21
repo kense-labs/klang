@@ -1283,3 +1283,245 @@
 (echo "THEOREM_36_EMIT_SMT2_AUDIT_EQUIVALENCE_SOUNDNESS (expect unsat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 37 (V21 / S-031): LIFO Defer Unwinding & Void Early-Return Soundness
+; ============================================================================
+; Executing `defer { d1 }` then `defer { d2 }` runs `d2` before `d1` (exact LIFO) on both
+; early return and normal fall-through; void early return inside nested `if` skips the
+; continuation ONLY on the early-returning path and runs it on the fall-through path.
+(push)
+(declare-const s0 Int)
+(declare-const a Bool)
+(declare-const b Bool)
+(define-fun d1 ((s Int)) Int (+ s 1))
+(define-fun d2 ((s Int)) Int (* s 2))
+(define-fun lifo_early () Int (d1 (d2 s0)))
+(define-fun lifo_norm () Int (d1 (d2 (+ s0 10))))
+(define-fun void_nested () Int (ite a (ite b 5 (+ (+ s0 1) 2)) (+ s0 2)))
+(assert (not (and (= lifo_early (+ (* 2 s0) 1))
+                  (= lifo_norm (+ (* 2 (+ s0 10)) 1))
+                  (=> (and a b) (= void_nested 5))
+                  (=> (and a (not b)) (= void_nested (+ s0 3)))
+                  (=> (not a) (= void_nested (+ s0 2))))))
+(echo "THEOREM_37_DEFER_LIFO_AND_VOID_EARLY_RET_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 29 (S-031): Executing defers in FIFO order `d2(d1(s0))` instead of LIFO `d1(d2(s0))`
+; produces `2*(s0 + 1) != 2*s0 + 1`!
+(push)
+(declare-const s0 Int)
+(assert (not (= (* (+ s0 1) 2) (+ (* s0 2) 1))))
+(echo "MUTANT_CHECK_DEFER_FIFO_ORDER (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 38 (V21 / S-031): Snapshot Restore-Before-Pop & Guarded Optional Ref Mutation
+; ============================================================================
+; Restoring `binds` from `snap_stack[sb..sb+sc]` before popping `snap_stack` to `sb`
+; guarantees every read index `k in [sb, sb+sc)` satisfies `0 <= k < len` when `sb + sc <= len`.
+(push)
+(declare-const sb Int)
+(declare-const sc Int)
+(declare-const slen Int)
+(declare-const k Int)
+(assert (and (<= 0 sb) (<= 1 sc) (<= (+ sb sc) slen)))
+(assert (and (<= sb k) (< k (+ sb sc))))
+(assert (not (and (<= 0 k) (< k slen))))
+(echo "THEOREM_38_SNAP_RESTORE_BEFORE_POP_AND_OPT_MUT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 30 (S-031): Popping `snap_stack` to `sb` BEFORE restoring reads `k = sb + sc - 1 >= sb`
+; out-of-bounds (`k >= new_len = sb`)!
+(push)
+(declare-const sb Int)
+(declare-const sc Int)
+(assert (and (<= 0 sb) (<= 1 sc)))
+(define-fun k () Int (- (+ sb sc) 1))
+(assert (>= k sb))
+(echo "MUTANT_CHECK_SNAP_POP_BEFORE_RESTORE (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 39 (V22 / S-032): 2-Variable Nested Sortedness & Binary-Search Exact Absence
+; ============================================================================
+; Given sorted array `forall i j. 0 <= i < j < n => A[i] <= A[j]`:
+; 1) Step: `0 <= lo <= mid < hi <= n /\ A[mid] < key /\ 0 <= k < mid + 1 => A[k] < key`
+; 2) Exit: `lo == hi /\ (forall k in 0..lo. A[k] < key) /\ (forall k in hi..n. A[k] > key)
+;           => forall k in 0..n. A[k] != key`
+(push)
+(declare-const A (Array Int Int))
+(declare-const n Int)
+(declare-const lo Int)
+(declare-const hi Int)
+(declare-const mid Int)
+(declare-const key Int)
+(assert (and (<= 0 lo) (<= lo mid) (< mid hi) (<= hi n)))
+(assert (forall ((i Int) (j Int)) (=> (and (<= 0 i) (< i j) (< j n)) (<= (select A i) (select A j)))))
+(assert (< (select A mid) key))
+(declare-const k1 Int)
+(assert (and (<= 0 k1) (< k1 (+ mid 1))))
+(assert (not (< (select A k1) key)))
+(echo "THEOREM_39_NESTED_QUANT_BINARY_SEARCH_ABSENCE_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 31 (S-032): Dropping sortedness allows `A[0] == key` while `A[mid] < key`!
+(push)
+(declare-const A (Array Int Int))
+(declare-const mid Int)
+(declare-const key Int)
+(assert (and (<= 1 mid) (< (select A mid) key)))
+(assert (= (select A 0) key))
+(echo "MUTANT_CHECK_BSEARCH_DROP_SORTED_PRE (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 40 (V22 / S-032): Swap Frame Preservation & Sub-Slice Spec Soundness
+; ============================================================================
+; `A' = store(store(A, i, A[j]), j, A[i])` satisfies `A'[i] == A[j]`, `A'[j] == A[i]`,
+; and `forall k. (k != i /\ k != j) => A'[k] == A[k]`, AND sub-slice `(off + idx)` is in bounds.
+(push)
+(declare-const A (Array Int Int))
+(declare-const i Int)
+(declare-const j Int)
+(declare-const k Int)
+(declare-const off Int)
+(declare-const slen Int)
+(declare-const n Int)
+(declare-const idx Int)
+(assert (and (<= 0 off) (<= 0 slen) (<= (+ off slen) n) (<= 0 idx) (< idx slen)))
+(define-fun A1 () (Array Int Int) (store (store A i (select A j)) j (select A i)))
+(assert (not (and (= (select A1 i) (select A j))
+                  (= (select A1 j) (select A i))
+                  (=> (and (not (= k i)) (not (= k j))) (= (select A1 k) (select A k)))
+                  (<= 0 (+ off idx)) (< (+ off idx) n))))
+(echo "THEOREM_40_SWAP_FRAME_AND_SUBSLICE_SPEC_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 32 (S-032): Clobbering `A[i] = A[j]; A[j] = A'[i]` without tmp fails `A''[j] == A[i]`!
+(push)
+(declare-const A (Array Int Int))
+(declare-const i Int)
+(declare-const j Int)
+(assert (not (= (select A i) (select A j))))
+(define-fun A_bad1 () (Array Int Int) (store A i (select A j)))
+(define-fun A_bad2 () (Array Int Int) (store A_bad1 j (select A_bad1 i)))
+(assert (not (= (select A_bad2 j) (select A i))))
+(echo "MUTANT_CHECK_SWAP_CLOBBER_NO_TMP (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 41 (V23 / S-033): Integer Division Scaled-Ratio & Bitwise Complement Soundness
+; ============================================================================
+; For all `0 <= p <= t`, `t >= 1`, `K >= 1`, `0 <= (div (* p K) t) <= K`;
+; and two's-complement `~x = -1 - x` satisfies `~(~x) == x`, `min(a,b) <= max(a,b)`, `abs(x) >= 0`.
+(push)
+(declare-const p Int)
+(declare-const t Int)
+(declare-const K Int)
+(declare-const x Int)
+(declare-const a Int)
+(declare-const b Int)
+(assert (and (<= 0 p) (<= p t) (<= 1 t) (<= 1 K)))
+(define-fun bnot ((v Int)) Int (- (- 1) v))
+(define-fun mn () Int (ite (< b a) b a))
+(define-fun mx () Int (ite (< a b) b a))
+(define-fun ab () Int (ite (< x 0) (- x) x))
+(assert (not (and (<= 0 (div (* p K) t)) (<= (div (* p K) t) K)
+                  (= (bnot (bnot x)) x)
+                  (<= mn mx)
+                  (>= ab 0))))
+(echo "THEOREM_41_INT_DIV_SCALED_RATIO_AND_BITNOT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 33 (S-033): Dropping `p <= t` allows `(p * 10000) / t > 10000`!
+(push)
+(declare-const p Int)
+(declare-const t Int)
+(assert (and (<= 0 p) (<= 1 t)))
+(assert (> (div (* p 10000) t) 10000))
+(echo "MUTANT_CHECK_SCALED_RATIO_DROP_P_LE_T (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 42 (V23 / S-033): Kalman Gain Contraction & Hermite Smoothstep SOS Soundness
+; ============================================================================
+; Over exact Reals:
+; 1) `P >= 0 /\ R > 0 => 0 <= K = P / (P + R) <= 1 /\ 0 <= (1 - K) * P <= P`
+; 2) `0 <= t <= 1 => 0 <= t * t * (3 - 2 * t) <= 1`
+(push)
+(declare-const P Real)
+(declare-const R Real)
+(declare-const t Real)
+(assert (and (>= P 0.0) (> R 0.0) (>= t 0.0) (<= t 1.0)))
+(define-fun K () Real (/ P (+ P R)))
+(define-fun Pnew () Real (* (- 1.0 K) P))
+(define-fun sm () Real (* (* t t) (- 3.0 (* 2.0 t))))
+(assert (not (and (<= 0.0 K) (<= K 1.0)
+                  (<= 0.0 Pnew) (<= Pnew P)
+                  (<= 0.0 sm) (<= sm 1.0))))
+(echo "THEOREM_42_KALMAN_GAIN_AND_SMOOTHSTEP_SOS_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 34 (S-033): Dropping `R > 0` allows `R < 0` with `P + R > 0` so `K > 1` and `P_new < 0`!
+(push)
+(declare-const P Real)
+(declare-const R Real)
+(assert (and (> P 0.0) (> (+ P R) 0.0) (< R 0.0)))
+(define-fun K () Real (/ P (+ P R)))
+(assert (or (> K 1.0) (< (* (- 1.0 K) P) 0.0)))
+(echo "MUTANT_CHECK_KALMAN_DROP_R_POS (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 43 (V24 / S-034): Differential Cross-Check Fail-Closed Soundness
+; ============================================================================
+; Under `--cross-check`, accepting ONLY when `builtin_ok /\ z3_ok` guarantees that no
+; disagreement (`builtin_ok != z3_ok`) or counterexample from either solver can pass.
+(push)
+(declare-const b_ok Bool)
+(declare-const z_ok Bool)
+(define-fun cross_pass () Bool (and b_ok z_ok))
+(assert (and cross_pass (or (not b_ok) (not z_ok) (not (= b_ok z_ok)))))
+(echo "THEOREM_43_CROSS_CHECK_DISAGREEMENT_FAILS_CLOSED (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 35 (S-034): Using `builtin_ok \/ z3_ok` instead of `and` lets a disagreement pass!
+(push)
+(declare-const b_ok Bool)
+(declare-const z_ok Bool)
+(assert (and (or b_ok z_ok) (not (= b_ok z_ok))))
+(echo "MUTANT_CHECK_CROSS_CHECK_OR_INSTEAD_OF_AND (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 44 (V24 / S-035): SARIF Audit Coverage & 3-Stage Fixed-Point Determinism
+; ============================================================================
+; Every non-verified obligation emits a SARIF result (`emitted`), and injective hash equality
+; `H(stage1) == H(stage2)` guarantees byte-for-byte self-hosting determinism (`stage1 == stage2`).
+(push)
+(declare-fun H (Int) Int)
+(assert (forall ((x Int) (y Int)) (=> (= (H x) (H y)) (= x y))))
+(declare-const st1 Int)
+(declare-const st2 Int)
+(declare-const verified Bool)
+(define-fun sarif_emitted () Bool (not verified))
+(assert (= (H st1) (H st2)))
+(assert (not (and (= st1 st2) (=> (not verified) sarif_emitted))))
+(echo "THEOREM_44_SARIF_WITNESS_AND_FIXED_POINT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)

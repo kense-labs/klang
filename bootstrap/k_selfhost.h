@@ -894,6 +894,9 @@ struct VnCtx_g {
     r_u32 cur_for_vid_g;
     r_u32 cur_for_iarb_g;
     r_i64 cur_sa_mark_g;
+    r_i64 cur_loop_d_g;
+    r_i64 defer_base_g;
+    r_i64 cont_base_g;
     r_b cur_has_break_g;
     r_b used_houdini_g;
     r_b has_float_g;
@@ -929,6 +932,11 @@ struct VnCtx_g {
     k_rref eq_sub_nid_g;
     k_rref binds_g;
     k_rref snap_stack_g;
+    k_rref defer_stack_g;
+    k_rref defer_stash_g;
+    k_rref cont_blk_g;
+    k_rref cont_idx_g;
+    k_rref cont_saved_d_g;
     k_rref qbinds_g;
     k_rref arm_binds_g;
     k_rref pterms_g;
@@ -1023,6 +1031,8 @@ struct VsmtOpts_g {
     uint8_t no_mutant_g;
     uint8_t bmc_mode_g;
     int64_t bmc_unwind_g;
+    uint8_t cross_check_g;
+    uint8_t show_stats_g;
 };
 
 typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
@@ -1055,6 +1065,9 @@ struct VsmtCtx_g {
     r_i64 cur_for_iao_g;
     r_i64 cur_for_ial_g;
     r_i64 cur_sa_mark_g;
+    r_i64 cur_loop_d_g;
+    r_i64 defer_base_g;
+    r_i64 cont_base_g;
     r_b cur_has_break_g;
     r_i64 fn_dec_eo_g;
     r_i64 fn_dec_el_g;
@@ -1062,6 +1075,11 @@ struct VsmtCtx_g {
     k_rref fail_why_g;
     k_rref binds_g;
     k_rref snap_stack_g;
+    k_rref defer_stack_g;
+    k_rref defer_stash_g;
+    k_rref cont_blk_g;
+    k_rref cont_idx_g;
+    k_rref cont_saved_d_g;
     k_rref param_ov_g;
     k_rref call_old_ov_g;
     k_rref call_old_arrs_g;
@@ -1763,6 +1781,7 @@ struct CliConfig_g {
     uint8_t verify_replay_g;
     uint8_t verify_no_mutant_g;
     uint8_t verify_bmc_mode_g;
+    uint8_t verify_cross_chk_g;
     uint8_t dump_g;
     uint8_t dumpdocs_g;
     uint8_t tokens_g;
@@ -3110,9 +3129,9 @@ struct VnQBind_g {
     int32_t qid_g;
 };
 
-typedef struct { int32_t e[8]; } a8_i32;
-
 typedef struct { uint32_t e[16]; } a16_u32;
+
+typedef struct { int32_t e[8]; } a8_i32;
 
 typedef struct { uint8_t e[16]; } a16_b;
 
@@ -3125,6 +3144,8 @@ struct VnLinRow_g {
 };
 
 typedef struct { I128_g e[64]; } a64_I128_g;
+
+typedef struct { uint8_t e[64]; } a64_b;
 
 typedef struct { uint32_t e[20]; } a20_u32;
 
@@ -4030,9 +4051,9 @@ struct PlDefErr_g {
     PlSpan_g msg_g;
 };
 
-typedef struct { sl_u8 e[9]; } a9_sl_u8;
-
 typedef struct { sl_u8 e[8]; } a8_sl_u8;
+
+typedef struct { sl_u8 e[9]; } a9_sl_u8;
 
 typedef struct DapFn_g DapFn_g;
 struct DapFn_g {

@@ -183,6 +183,20 @@ RunCheckCert ==
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
                    lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
 
+\* Run `k verify --cross-check`: differentially run builtin + z3 (fail closed on any disagreement)
+RunCrossCheck ==
+    \E bOk \in BOOLEAN, zOk \in BOOLEAN :
+        /\ lastCmd' = "cross_check"
+        /\ lastFromCache' = FALSE
+        /\ lastVerdict' = IF CacheKeyMode = "mutant_cross_check_accept_disagree"
+                          THEN IF (bOk \/ zOk) THEN "ok" ELSE "fail"
+                          ELSE IF (bOk /\ zOk /\ ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI)) THEN "ok" ELSE "fail"
+        /\ lastServedVer' = srcVer
+        /\ lastServedStrict' = strictness
+        /\ lastServedFFI' = hasFFI
+        /\ lastServedNR' = noRestrict
+        /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, certState>>
+
 Next ==
     \/ EditProgram
     \/ ToggleFlags
@@ -192,6 +206,7 @@ Next ==
     \/ RunVerifyCert
     \/ TamperCert
     \/ RunCheckCert
+    \/ RunCrossCheck
 
 Spec == Init /\ [][Next]_vars
 
@@ -212,7 +227,7 @@ AbortFreeImpliesNoKept ==
         ~hasKeptCheck
 
 ReportingNeverHitsCache ==
-    (lastCmd \in {"claims", "fallback_report", "verify_cert", "check_cert"}) => ~lastFromCache
+    (lastCmd \in {"claims", "fallback_report", "verify_cert", "check_cert", "cross_check"}) => ~lastFromCache
 
 CertBindsAllSpecs ==
     (lastCmd = "verify_cert" /\ lastVerdict = "ok") =>
@@ -226,6 +241,11 @@ CertBindsAllSpecs ==
 VerifyCertDetectsTampering ==
     (lastCmd = "check_cert" /\ lastVerdict = "ok") =>
         /\ certState = "valid"
+        /\ ~lastFromCache
+
+CrossCheckDisagreementFailsClosed ==
+    (lastCmd = "cross_check" /\ lastVerdict = "ok") =>
+        /\ ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI)
         /\ ~lastFromCache
 
 ============================================================================
