@@ -1525,3 +1525,36 @@
 (echo "THEOREM_44_SARIF_WITNESS_AND_FIXED_POINT_SOUNDNESS (expect unsat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 45 (v0.9.1 / S-036): Symbolic Positive-Divisor Remainder (`VN_MOD`) Soundness
+; ============================================================================
+; For any non-negative dividend a >= 0 and positive divisor b >= 1, truncating/Euclidean
+; remainder `r = a mod b` strictly satisfies `0 <= r < b`, `r <= a`, and `a < b => r == a`.
+(push)
+(declare-const a Int)
+(declare-const b Int)
+(assert (>= a 0))
+(assert (>= b 1))
+(define-fun r () Int (mod a b))
+(assert (not (and (>= r 0) (< r b) (<= r a) (=> (< a b) (= r a)))))
+(echo "THEOREM_45_SYMBOLIC_MOD_BOUNDS_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 36 (S-036): Dropping `a >= 0` makes truncating remainder `a % b` negative (e.g. -1 % 5 = -1),
+; violating the `0 <= r` index lower-bound invariant!
+(push)
+(declare-const a Int)
+(declare-const b Int)
+(declare-const q Int)
+(declare-const r Int)
+(assert (>= b 1))
+; Truncating division semantics: a = b * q + r, with r same sign as a (|r| < b)
+(assert (= a (+ (* b q) r)))
+(assert (ite (>= a 0) (and (>= r 0) (< r b)) (and (<= r 0) (> r (- b)))))
+; Mutant drops `(>= a 0)` -> can r < 0 occur?
+(assert (< r 0))
+(echo "MUTANT_CHECK_SYMBOLIC_MOD_DROP_A_NONNEG (expect sat):")
+(check-sat)
+(pop)

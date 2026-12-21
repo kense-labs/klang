@@ -274,10 +274,10 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、`for`/`while` 零可信基 Houdini、内置有界浮点与 McCormick 包络、可增长/有界容器与 SoA 切片、变量移位/位运算、离线验签证书以及 SMT-LIB2 审计导出均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **44 条 Z3 SMT2 声音性定理 + 35 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **45 条 Z3 SMT2 声音性定理 + 36 个植入变异体**（`verification/bce_and_restrict.smt2`）
 - **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，7 条不变量、`queue=0`，捕获 4/4 变异体含 `CertBindsAllSpecs`、`VerifyCertDetectsTampering` 与 `CrossCheckDisagreementFailsClosed`）
-- **77 个核心标准库模块形式化验证门禁**（351 条核心契约覆盖 111 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码、`security.secret` 脱敏上限、`security.policy` Deny 覆盖 Allow、`http.health` 半格聚合、`http.idempotency` 幂等过期、`diag.pprof`/`diag.histogram`/`diag.slo` 比例缩放、`diag.fuzz` 符号取模与 `diag.audit` 哈希链审计日志证明）
-- 完整声音性记录（`S-001`–`S-035`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
+- **80 个核心标准库模块形式化验证门禁**（361 条核心契约覆盖 114 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.interp` 的 V23 SOS `smoothstep`、`math.kalman` 卡尔曼收缩、`security.rbac` `~x` 掩码、`security.secret` 脱敏上限、`security.policy` Deny 覆盖 Allow、`http.health` 半格聚合、`http.idempotency` 幂等过期、`diag.pprof`/`diag.histogram`/`diag.slo` 比例缩放、`diag.fuzz` 符号取模、`diag.audit` 审计链、`diag.sbom` CycloneDX SBOM 与 `diag.span` OTLP 链路追踪证明）
+- 完整声音性记录（`S-001`–`S-036`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
 ## 下一步阅读
 

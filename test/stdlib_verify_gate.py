@@ -98,6 +98,9 @@ import net.kafka;
 import security.policy;
 import http.idempotency;
 import diag.slo;
+import net.mysql;
+import diag.sbom;
+import diag.span;
 
 fn main() {
     // 1. std
@@ -415,6 +418,18 @@ fn main() {
     let _ = slo::slo_error_budget_bps(9990);
     let _ = slo::slo_error_rate_bps(5, 1000);
     let _ = slo::slo_alert_level(250, 200, 1440);
+    // 78. net.mysql (Wave 24 — MySQL v10 packet codec)
+    let _ = mysql::mysql_valid_payload_len(64);
+    let _ = mysql::mysql_packet_wire_len(64);
+    let _ = mysql::mysql_valid_cmd(mysql::CMD_QUERY);
+    // 79. diag.sbom (Wave 24 — CycloneDX 1.5 SBOM generator)
+    let _ = sbom::sbom_valid_spec_minor(5);
+    let _ = sbom::sbom_is_hex_digit('a');
+    let _ = sbom::sbom_valid_sha256_len(64);
+    // 80. diag.span (Wave 24 — OTLP/JSON distributed tracing)
+    let _ = span::span_valid_status(span::STATUS_OK);
+    let _ = span::span_valid_ids(32, 16, 0);
+    let _ = span::span_duration_ns(10, 50);
 }
 """
 
@@ -531,6 +546,9 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("policy::policy_", ["policy::policy_valid_effect", "policy::policy_valid_risk", "policy::policy_combine_effects"]),
     ("idempotency::idem_", ["idempotency::idem_valid_state", "idempotency::idem_key_len_ok", "idempotency::idem_is_expired"]),
     ("slo::slo_", ["slo::slo_valid_target_bps", "slo::slo_error_budget_bps", "slo::slo_error_rate_bps", "slo::slo_alert_level"]),
+    ("mysql::mysql_", ["mysql::mysql_valid_payload_len", "mysql::mysql_packet_wire_len", "mysql::mysql_valid_cmd"]),
+    ("sbom::sbom_", ["sbom::sbom_valid_spec_minor", "sbom::sbom_is_hex_digit", "sbom::sbom_valid_sha256_len"]),
+    ("span::span_", ["span::span_valid_status", "span::span_valid_ids", "span::span_duration_ns"]),
 ]
 
 

@@ -90,6 +90,10 @@ jobs:
       - name: Test
         run: python test/run_tests.py --exe build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }} --profile baseline --cc native --require-clang
 
+      - name: Test OpenSSL TLS 1.3 + X.509 + OCSP interop
+        if: runner.os != 'Windows'
+        run: python3 test/tls_openssl_interop.py build/k
+
       - name: Test language server
         run: ctest --test-dir build -C Debug --output-on-failure
 

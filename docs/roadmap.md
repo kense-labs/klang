@@ -394,14 +394,16 @@ The milestones below are planned. The [language reference](reference.md) and
 
 As of `v0.9.0` (and ongoing `v0.9.1-dev` hardening on `main`), K is in **Pre-GA / RC**
 readiness for controlled internal production workloads: 3-stage bit-identical
-pure-K self-hosting, **200** zero-dependency pure-K stdlib modules (**77**
-formally verified core modules / **351** locked obligations), V14–V24
+pure-K self-hosting, **203** zero-dependency pure-K stdlib modules (**80**
+formally verified core modules / **361** locked obligations), V14–V24
 zero-dependency native formal verification (`k verify`), live TCP PostgreSQL
-(`net.pg` + RFC 7677 SCRAM-SHA-256) & Redis (`net.redis`) clients, OpenSSL TLS 1.3 +
-X.509 + OCSP cross-implementation interop (`test/tls_openssl_interop.py`), pure-K
-mutation fuzzing (`diag.fuzz`), ASan+UBSan and WASI CI, 100.00% merged 4-OS coverage
-gates (`57,799 / 57,799`), 44 Z3 + 7 TLA+ meta-proofs, LSP/DAP/KStudio support, and
-bilingual documentation with an inline K code editor sandbox.
+(`net.pg` + RFC 7677 SCRAM-SHA-256), MySQL 8 (`net.mysql`) & Redis (`net.redis`)
+wire/client stacks, OpenSSL TLS 1.3 + X.509 + OCSP CI interop
+(`test/tls_openssl_interop.py`), CycloneDX SBOM (`diag.sbom`), OTLP tracing
+(`diag.span`), pure-K mutation fuzzing (`diag.fuzz`), ASan+UBSan and WASI CI,
+100.00% merged 4-OS coverage gates (`57,799 / 57,799`), 45 Z3 + 7 TLA+
+meta-proofs, LSP/DAP/KStudio support, and bilingual documentation with an
+inline K code editor sandbox.
 
 To declare general **v1.0 Enterprise GA**, five remaining gates must be closed
 with reproducible evidence:

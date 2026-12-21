@@ -306,5 +306,5 @@ auth_match=true auth_miss=false
 ## Next steps
 
 - [Production Cookbook](cookbook.md) — full HTTP/TLS 1.3, tracing, resilience, SQL pool, PKCS#8/CSR, and CLI recipes.
-- [Standard Library Guide](stdlib.md) — all 200 zero-dependency pure-K modules.
+- [Standard Library Guide](stdlib.md) — all 203 zero-dependency pure-K modules.
 - [Language Reference](reference.md) — complete grammar, lifetime rules, and C ABI.

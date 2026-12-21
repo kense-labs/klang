@@ -1,6 +1,6 @@
 # K 语言生产实战手册（Cookbook）
 
-面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（200 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
+面向真实工程场景的可直接复制运行方案集：基于 **100% 纯 K 标准库（203 个模块，零外部 C/C++ 依赖）** 构建高并发服务、CLI 工具与安全基础设施。
 
 本页每一段 `klang` 代码块均通过编译器自动编译并执行校验（`python3 scripts/check_doc_examples.py docs/zh/cookbook.md --run --exe build/k`）。
 
@@ -481,5 +481,48 @@ fn main() {
 
     secret::wipe(api_key);
     print("enterprise_ga_recipe ok");
+}
+```
+
+---
+
+## 10. 供应链 CycloneDX SBOM、OpenTelemetry OTLP 链路追踪与 MySQL 8 线协议
+
+零外部依赖生成带 SHA-256 校验的 CycloneDX 1.5 SBOM（`diag.sbom`）、导出 OpenTelemetry OTLP/JSON 分布式 Span（`diag.span`）并完成 MySQL 8 `caching_sha2_password` 认证摘要与查询组帧（`net.mysql`）：
+
+```k
+import std;
+import diag.sbom;
+import diag.span;
+import net.mysql;
+
+fn main() {
+    // 1. CycloneDX 1.5 SBOM（内置证明器验证 64 位十六进制 SHA-256 摘要）
+    var bom = sbom::Bom { .. };
+    assert(sbom::init(bom, "billing-api", "0.9.1"));
+    let digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    assert(sbom::add_component(bom, "k-io-buffer", "1.0.0", "pkg:github/kense-labs/k-io-buffer@1.0.0", digest));
+    var sbom_json: u8[>..] = [];
+    sbom::to_cyclonedx_json(bom, sbom_json);
+    assert(sbom::component_count(bom) == 1 && sbom_json.len > 120);
+
+    // 2. OpenTelemetry OTLP/JSON 分布式链路追踪导出
+    var traces = span::SpanLog { .. };
+    assert(span::init(traces, "billing-api"));
+    let tid = "4bf92f3577b34da6a3ce929d0e0e4736";
+    assert(span::record_span(traces, tid, "00f067aa0ba902b7", "", "HTTP POST /charge", 1000, 9500, span::STATUS_OK));
+    assert(span::record_span(traces, tid, "b7ad6b7169203331", "00f067aa0ba902b7", "mysql.query", 2000, 6500, span::STATUS_OK));
+    var otlp: u8[>..] = [];
+    span::export_otlp_json(traces, otlp);
+    assert(span::span_count(traces) == 2 && otlp.len > 200);
+
+    // 3. MySQL 8 `caching_sha2_password` 摘要与 COM_QUERY 组帧
+    var scramble: u8[>..] = [];
+    assert(mysql::caching_sha2_scramble("db-pass", "12345678abcdefghijkl", scramble) && scramble.len == 32);
+    var pkt: u8[>..] = [];
+    assert(mysql::encode_cmd(mysql::CMD_QUERY, "SELECT 1", pkt));
+    let decoded = mysql::decode_packet(pkt[..], 0);
+    assert(decoded.ok && decoded.payload_len == 9);
+    print("sbom_otlp_mysql_recipe ok");
 }
 ```

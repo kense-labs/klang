@@ -125,6 +125,8 @@ def run_z3() -> None:
         ("THEOREM_43_CROSS_CHECK_DISAGREEMENT_FAILS_CLOSED", "unsat"),
         ("MUTANT_CHECK_CROSS_CHECK_OR_INSTEAD_OF_AND", "sat"),
         ("THEOREM_44_SARIF_WITNESS_AND_FIXED_POINT_SOUNDNESS", "unsat"),
+        ("THEOREM_45_SYMBOLIC_MOD_BOUNDS_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_SYMBOLIC_MOD_DROP_A_NONNEG", "sat"),
     ]
     idx = 0
     for name, want in expected:

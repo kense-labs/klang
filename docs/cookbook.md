@@ -1,6 +1,6 @@
 # K Production Cookbook
 
-Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**200 modules**, zero external C/C++ dependencies).
+Practical, copy-pasteable recipes for building production services, CLIs, and security-critical systems in **100% pure K** using the standard library (**203 modules**, zero external C/C++ dependencies).
 
 Every `klang` example on this page is automatically compiled and executed against the K compiler (`python3 scripts/check_doc_examples.py docs/cookbook.md --run --exe build/k`).
 
@@ -482,5 +482,48 @@ fn main() {
 
     secret::wipe(api_key);
     print("enterprise_ga_recipe ok");
+}
+```
+
+---
+
+## 10. Supply-Chain CycloneDX SBOM, OpenTelemetry OTLP Tracing & MySQL 8 Wire Framing
+
+Emit a CycloneDX 1.5 SBOM with validated SHA-256 digests (`diag.sbom`), export OpenTelemetry OTLP/JSON distributed spans (`diag.span`), and compute MySQL 8 `caching_sha2_password` scrambles (`net.mysql`) with zero external dependencies:
+
+```k
+import std;
+import diag.sbom;
+import diag.span;
+import net.mysql;
+
+fn main() {
+    // 1. CycloneDX 1.5 SBOM with verified 64-hex SHA-256 digests
+    var bom = sbom::Bom { .. };
+    assert(sbom::init(bom, "billing-api", "0.9.1"));
+    let digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    assert(sbom::add_component(bom, "k-io-buffer", "1.0.0", "pkg:github/kense-labs/k-io-buffer@1.0.0", digest));
+    var sbom_json: u8[>..] = [];
+    sbom::to_cyclonedx_json(bom, sbom_json);
+    assert(sbom::component_count(bom) == 1 && sbom_json.len > 120);
+
+    // 2. OpenTelemetry OTLP/JSON distributed tracing spans
+    var traces = span::SpanLog { .. };
+    assert(span::init(traces, "billing-api"));
+    let tid = "4bf92f3577b34da6a3ce929d0e0e4736";
+    assert(span::record_span(traces, tid, "00f067aa0ba902b7", "", "HTTP POST /charge", 1000, 9500, span::STATUS_OK));
+    assert(span::record_span(traces, tid, "b7ad6b7169203331", "00f067aa0ba902b7", "mysql.query", 2000, 6500, span::STATUS_OK));
+    var otlp: u8[>..] = [];
+    span::export_otlp_json(traces, otlp);
+    assert(span::span_count(traces) == 2 && otlp.len > 200);
+
+    // 3. MySQL 8 `caching_sha2_password` scramble + COM_QUERY wire framing
+    var scramble: u8[>..] = [];
+    assert(mysql::caching_sha2_scramble("db-pass", "12345678abcdefghijkl", scramble) && scramble.len == 32);
+    var pkt: u8[>..] = [];
+    assert(mysql::encode_cmd(mysql::CMD_QUERY, "SELECT 1", pkt));
+    let decoded = mysql::decode_packet(pkt[..], 0);
+    assert(decoded.ok && decoded.payload_len == 9);
+    print("sbom_otlp_mysql_recipe ok");
 }
 ```

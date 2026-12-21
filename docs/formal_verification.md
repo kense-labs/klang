@@ -274,10 +274,10 @@ k claims --json --fail-on-assumed-ffi app.k
 
 K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, and SMT-LIB2 export are meta-verified by `verification/verify_all.py`:
 
-- **44 Z3 SMT2 soundness theorems** + **35 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **45 Z3 SMT2 soundness theorems** + **36 planted mutants** (`verification/bce_and_restrict.smt2`)
 - **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert/cross-check protocol (`verification/ClaimsCacheProtocol.tla`, 7 invariants, `queue=0`, 4/4 planted mutants caught including `CertBindsAllSpecs`, `VerifyCertDetectsTampering`, and `CrossCheckDisagreementFailsClosed`)
-- **77 formally verified core standard library modules** (351 obligations across 111 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V23 smoothstep SOS in `math.interp`, Kalman contraction in `math.kalman`, `~x` bitmasks in `security.rbac`, bounded secret redaction in `security.secret`, deny-overrides-allow ABAC in `security.policy`, semilattice probes in `http.health`, idempotency expiry in `http.idempotency`, scaled-ratio bounds in `diag.pprof`/`diag.histogram`/`diag.slo`, symbolic modulo bounds in `diag.fuzz`, and hash-chained audit logs in `diag.audit`)
-- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-035`): [Soundness Record](SOUNDNESS_RECORD.md)
+- **80 formally verified core standard library modules** (361 obligations across 114 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V23 smoothstep SOS in `math.interp`, Kalman contraction in `math.kalman`, `~x` bitmasks in `security.rbac`, bounded secret redaction in `security.secret`, deny-overrides-allow ABAC in `security.policy`, semilattice probes in `http.health`, idempotency expiry in `http.idempotency`, scaled-ratio bounds in `diag.pprof`/`diag.histogram`/`diag.slo`, symbolic modulo bounds in `diag.fuzz`, hash-chained audit logs in `diag.audit`, CycloneDX SBOM in `diag.sbom`, and OTLP spans in `diag.span`)
+- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-036`): [Soundness Record](SOUNDNESS_RECORD.md)
 
 ## Next Steps
 
