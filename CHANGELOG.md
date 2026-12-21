@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### V14–V16 Native Formal Verification Self-Closure, Verified Core Stdlib Gate & Waves 12–13 Pure-K Stdlib (153 Modules Total)
+
+- **V14–V16 Native Formal Prover (`src/k/verify_smt.k`, `src/k/verify_native.k`, `src/k/cli_main.k`, `src/k/cli_help.k`)**:
+  - **V14 (`S-022`, `S-023`)**: Flow-sensitive nullable reference `T&?` / `Struct&?` null-safety (`??`, truthy `if p`, safe dereference VC), multi-return contracts (`result_0`..`result_7` + `let a, b = f(...)`), and exact wrapping cast `as!` semantics across both builtin and Z3 backends.
+  - **V15 (`S-024`)**: Nested scalar structs with inner/outer `struct invariant` and chained field mutation (`r.origin.x += dx`), sub-slices `xs[lo..hi]` with bounds & disjointness (`distinct(xs[0..mid], xs[mid..xs.len])`), and Zero-TCB Template Houdini automatic loop invariant synthesis (candidates always re-verified via Hoare base + preservation).
+  - **V16 (`S-025`)**: Finite-float `Real` contracts under `--solver z3` with mandatory finite bounds (`S-025`) and division-by-zero VCs (fail-closed `Unknown` on `--solver builtin`), plus `--sarif <path>` (SARIF 2.1.0), `--proof-cert <path>` (tamper-evident SHA-256 certificate emitted strictly on pass), and `--dir <dir>` fail-closed recursive directory verification.
+  - **Meta-Verification (`verification/verify_all.py`)**: Expanded to **28 Z3 SMT2 soundness theorems + 21 planted mutants** (`verification/bce_and_restrict.smt2`) and **TLA+ / TLC** (`verification/ClaimsCacheProtocol.tla`, `8,909,121` states, `queue=0`, `2/2` planted mutants caught including `CertBindsAllSpecs`).
+- **20 Formally Verified Core Stdlib Modules CI Gate (`test/stdlib_verify_gate.py`, `test/stdlib_verify.lock`)**:
+  - Added pure-K formal contracts to 10 existing core stdlib modules (`binary`, `math`, `hash`, `rate`, `encoding.leb128`, `collections.ringbuf`, `collections.fenwick`, `collections.interval`, `sync.lease`, `http.headers`) plus 10 new Wave 12–13 modules, locked at **20 modules / 63 `SMT-Verified` obligations** on K's zero-dependency builtin prover and enforced via CTest (`stdlib_verify_gate_test`).
+- **Waves 12–13 — 10 New Zero-Dependency Pure-K Stdlib Modules (143 → 153 Modules Total)**:
+  - Added `math.checked`, `math.linalg`, `collections.sparse_set`, `collections.piece_table`, `collections.consistent_hash`, `text.glob`, `text.scanner`, `compress.columnar` (with formally verified ZigZag bijection), `encoding.json_schema`, and `fsm` — all passing **100.00% 4-OS LLVM line coverage** (`S5:stdlib_k`) and 3-stage byte-for-byte self-hosting.
+- **Tree-sitter Grammar (`tree-sitter/`)**:
+  - Added grammar and highlight support for `requires`, `ensures`, `decreases`, `struct invariant`, and `abortfree`/`nowrap`/`may_abort` modifiers (45/45 corpus tests + 3,923/3,923 `.k` files parsed cleanly).
+
 ### Enterprise GA Milestone 10 (Wave 21 — Pure-K Compiler Rvalue `const T&` Auto-Ref Fix, Async TLS 1.3 HTTP Server, SQL Core/Pool & PKCS#8/CSR PKI)
 
 - **Pure-K Compiler Fix & 3-Stage Fixed Point**:

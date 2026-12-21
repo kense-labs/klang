@@ -11,7 +11,7 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 | [快速上手与核心要点](quickstart.md) | 10 分钟速览：安装、常用命令、KStudio IDE 与 K 相比 C++/Rust/Go 的 5 大核心差异。 | 已有其他语言经验，希望快速建立整体心智模型。 |
 | [生产实战手册（Cookbook）](cookbook.md) | 全部通过编译执行验证的纯 K 生产配方：HTTP/TLS 1.3 服务、异步 `task_scope` 与 OTLP 追踪、熔断/缓存/围栏租约、SQL 连接池、PKCS#8/CSR PKI、函数式管道与 CLI。 | 用纯 K 标准库落地真实后端、CLI 与安全系统。 |
 | [惯用 K 最佳实践（Effective K）](effective_k.md) | 系统总结调用方缓冲区、`slot_pool`、UFCS 粘性错误链式构建器、错误处理选型矩阵、`checkfree`/`abortfree`/`total`/`nowrap` 安全证明、结构化并发与默认安全防护规范。 | 希望按业界最佳实践编写地道、高性能、内存安全的 K 代码。 |
-| [原生数学形式化验证（`k verify`）](formal_verification.md) | 零外部依赖纯 K 数学定理证明器完整指南：覆盖 `checkfree`/`abortfree`/`total`/`nowrap`、`requires`/`ensures`/`invariant`/`decreases`、`struct invariant`、良基归纳 `recursive fn`、无负载 `enum` 状态机、`spec fn`/`forall`/`old`/`distinct`/`ghost`、无竞态 `par for`、`--freeze` 防削弱锁与 C11 `--emit-bmc`。 | 希望在编译期零依赖完成无溢出、必终止、无竞态与功能正确性数学证明。 |
+| [原生数学形式化验证（`k verify`）](formal_verification.md) | 零外部依赖纯 K 数学定理证明器完整指南：覆盖 `checkfree`/`abortfree`/`total`/`nowrap`、`requires`/`ensures`/`invariant`/`decreases`、嵌套 `struct invariant`、良基归纳 `recursive fn`、零可信基 Houdini、可空 `T&?`、多返回值与 `as!`、子切片、带负载 `enum` ADT、有界浮点 `Real`（`--solver z3`）、`spec fn`/`forall`/`old`/`distinct`/`ghost`、无竞态 `par for`、`--freeze`、`--sarif`、`--proof-cert`、`--dir` 与 C11 `--emit-bmc`。 | 希望在编译期零依赖完成无溢出、必终止、无竞态与功能正确性数学证明。 |
 | [语言参考手册（Reference）](reference.md) | 逐主题全面覆盖语法、类型、存储与 FFI 规则（含 `using`、`errdefer`、`?.`/`??`、`.Variant`、`..base`、解构、具名实参、`async`/`await` 及无 `main` 脚本），每节均附可编译例程与规范索引。 | 掌握基础后系统查阅特性与写法。 |
 | [形式化语言规范（Specification）](k_spec.md) | 编译器实现级精准规则：尺寸分类、构造/收缩规则、底层表示与编译模型。 | 排查复杂编译报错或实现编译器时精确查阅。 |
 

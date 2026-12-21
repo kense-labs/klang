@@ -898,6 +898,17 @@ CI uses four jobs to cover these configurations without testing every
 combination of platform, sanitizer, optimization level, and runtime mode.
 Benchmarks run separately from CI.
 
+## Formal verification & verified stdlib CI gates
+
+In addition to compiler and runtime tests, CI enforces four formal verification suites:
+
+| Suite | Command | What it verifies |
+|---|---|---|
+| **Verifier E2E (`diff_backends.py`)** | `python3 test/diff_backends.py --k <k>` | 20 sections covering V1–V16 contracts (`requires`/`ensures`, `nowrap`, loops + early returns + Zero-TCB Houdini, inductive `recursive fn`, nested `struct invariant`, payload `enum`, `T&?`, multi-return, `as!`, sub-slices, finite-float `Real`, `--freeze`, `--sarif`, `--proof-cert`, `--dir`, `--emit-bmc`) across both `--solver builtin` and optional `--solver z3`. |
+| **Claims & `__restrict` audit** | `python3 test/claims_and_restrict.py --k <k>` | Audits `k claims --json`, `--fail-on-assumed-ffi`, and C `__restrict` emission on `requires distinct(...)`. |
+| **Verified Core Stdlib Gate** | `python3 test/stdlib_verify_gate.py --k <k>` (`stdlib_verify_gate_test` CTest) | Verifies all **20 formally verified core stdlib modules** (63 `SMT-Verified` obligations locked in `test/stdlib_verify.lock`) on K's zero-dependency builtin solver. |
+| **Compiler Meta-Proofs** | `python3 verification/verify_all.py` | Runs **28 Z3 SMT2 soundness theorems + 21 planted mutants** (`verification/bce_and_restrict.smt2`) and **TLA+ / TLC** (`verification/ClaimsCacheProtocol.tla`, 8,909,121 states, `queue=0`, 2 planted mutants caught including `CertBindsAllSpecs`). |
+
 ## Source-based coverage and 99% gate
 
 The repository enforces real, uninflated `>= 99.0%` line coverage across all

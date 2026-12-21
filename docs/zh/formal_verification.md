@@ -178,7 +178,45 @@ fn main() {
 
 ---
 
-## 7. 三阶段自闭环证明门禁与 CI 工作流
+## 7. V14–V16 高级验证能力（`T&?`、多返回值、`as!`、嵌套结构体、子切片、Houdini 与有界浮点）
+
+- **流敏感可空引用（`T&?`、`Struct&?`，`S-022`）**：为每个可空引用追踪显式布尔 `is_non_null` 谓词，并在 `if p`、`p ?? default`、`!= null` 分支中自动收窄；对未判空的 `T&?` 解引用直接生成非空验证条件，绝不静默假定非空。
+- **多返回值契约（`result_0..result_7`）与精确回绕转换 `as!`（`S-023`）**：多返回值函数（`-> i64, bool`）可在 `ensures` 中按槽位约束 `result_0`、`result_1` 等，并在调用点通过 `let q, ok = ...` 自动传播后置条件；`x as! T` 按精确二进制补码/取模语义编码（与运行时完全一致），而 `x as T` 显式生成范围不越界验证条件。
+- **嵌套标量结构体、子切片 `xs[lo..hi]` 与零可信基 Template Houdini（`S-024`）**：
+  - 嵌套标量结构体在构造、入参读取与链式字段修改（`r.origin.x += dx`）时自动联合校验内/外层 `struct invariant`。
+  - 子切片 `xs[lo..hi]` 自动生成 `0 <= lo <= hi <= xs.len` 边界条件，保持元素映射 `sub[k] == xs[lo + k]`，并支持诸如 `distinct(xs[0..mid], xs[mid..xs.len])` 的切片不相交证明。
+  - 省略或仅写部分手工 `invariant` 的循环会自动启用**零可信基 Template Houdini**：所有综合候选不变量均须独立通过霍尔基例 + 保持性双重证明后才可生效，绝不扩大可信计算基（TCB）。
+- **有界浮点 `Real` 契约（`--solver z3`，`S-025`）**：在 `--solver z3` 下要求显式有界有限输入范围（`-B <= x && x <= B`）并校验浮点除零；在 `--solver builtin` 下浮点义务严格 fail-closed 返回 `Unknown`，绝不放宽声音性。
+
+```klang
+struct Point { x: i64 = 0, y: i64 = 0, invariant nn: x >= 0 && y >= 0, }
+struct Rect  { origin: Point = Point {}, w: i64 = 1, invariant pos: w > 0, }
+
+fn checked_div(a: i64, b: i64) -> i64, bool
+    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000
+    ensures ok_div: (!result_1 && b == 0 && result_0 == 0) || (result_1 && b > 0 && result_0 == a / b && result_0 >= 0)
+{
+    if b == 0 { return 0, false; }
+    return a / b, true;
+}
+
+fn read_opt(p: const i64&?, fallback: i64) -> i64
+    requires fallback >= 0 && (p == null || (p >= 0 && p <= 1000))
+    ensures exact: (p != null && result == p) || (p == null && result == fallback)
+{
+    return p ?? fallback;
+}
+
+fn main() {
+    let q, ok = checked_div(42, 6);
+    let r = Rect { origin: Point { x: 1, y: 2 }, w: 5 };
+    print(q, " ", ok, " ", read_opt(r.w, 0));
+}
+```
+
+---
+
+## 8. 三阶段自闭环证明门禁与 CI 工作流
 
 `k verify` 对每一条 `ensures` 契约都执行严格 fail-closed 的三阶段检测：
 
@@ -225,7 +263,7 @@ k claims --json --fail-on-assumed-ffi app.k
 
 ---
 
-## 8. 编译器自身元验证与已验证核心标准库
+## 9. 编译器自身元验证与已验证核心标准库
 
 K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、零可信基 Houdini、有界浮点以及声明缓存/证书协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 

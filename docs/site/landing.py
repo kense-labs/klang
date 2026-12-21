@@ -128,7 +128,7 @@ def render_landing(root, zh):
           </span>
           <h3><a href="{fv_href}">{_t(zh, "零依赖原生数学证明（k verify）", "Zero-dependency formal prover (k verify)")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "内置纯 K 数学定理证明器，执行三阶段自闭环检测（Vacuous / Weak-Spec / SMT-Verified），支持循环与良基递归归纳、struct invariant、无负载 enum 状态机、--freeze 防削弱锁与 C11 --emit-bmc。", "Built-in pure-K theorem prover with 3-phase fail-closed verification (Vacuous / Weak-Spec / SMT-Verified), inductive loops & recursion, struct invariants, enum state machines, --freeze locks, and C11 --emit-bmc.")}</p>
+        <p>{_t(zh, "内置纯 K 数学定理证明器，执行三阶段自闭环检测（Vacuous / Weak-Spec / SMT-Verified），支持循环/递归归纳与零可信基 Houdini、嵌套 struct invariant、T&? 空安全、多返回值与子切片、--freeze 防削弱锁、--sarif / --proof-cert / --dir 与 C11 --emit-bmc。", "Built-in pure-K theorem prover with 3-phase fail-closed verification (Vacuous / Weak-Spec / SMT-Verified), inductive loops/recursion & Zero-TCB Houdini, nested struct invariants, T&? null safety, multi-return & sub-slices, --freeze locks, --sarif / --proof-cert / --dir, and C11 --emit-bmc.")}</p>
       </article>
       <article class="k-pillar-card">
         <div class="k-pillar-head">
@@ -146,7 +146,7 @@ def render_landing(root, zh):
           </span>
           <h3><a href="{stdlib_href}">{_t(zh, "153 个零依赖纯 K 标准库", "153 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化 async/task_scope 与 W3C 追踪，全量通过四端 100.00% 覆盖率门禁与 24 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async/task_scope, and tracing — backed by a 100% 4-OS coverage gate and 28 Z3 + TLA+ meta-proofs.")}</p>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2、RFC 8446 TLS 1.3、现代密码学与 PKI、SQL 连接池、结构化 async/task_scope 与 W3C 追踪，含 20 个已形式化验证核心模块，全量通过四端 100.00% 覆盖率门禁与 28 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2, RFC 8446 TLS 1.3, modern crypto & PKI, SQL pools, structured async/task_scope, and tracing — with 20 formally verified core modules, a 100% 4-OS coverage gate, and 28 Z3 + TLA+ meta-proofs.")}</p>
       </article>
     </div>
   </section>

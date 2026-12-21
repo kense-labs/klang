@@ -17,6 +17,10 @@
 - [collections.cms](#collectionscms)
 - [collections.interval](#collectionsinterval)
 - [collections.btree](#collectionsbtree)
+- [collections.sparse_set](#collectionssparse_set)
+- [collections.piece_table](#collectionspiece_table)
+- [collections.consistent_hash](#collectionsconsistent_hash)
+- [fsm](#fsm)
 - [functional](#functional)
 - [cache](#cache)
 - [context](#context)
@@ -52,6 +56,8 @@
 - [mat](#mat)
 - [quat](#quat)
 - [math](#math)
+- [math.checked](#mathchecked)
+- [math.linalg](#mathlinalg)
 - [math.bigint](#mathbigint)
 - [math.decimal](#mathdecimal)
 - [math.rational](#mathrational)
@@ -99,6 +105,7 @@
 - [encoding.html](#encodinghtml)
 - [encoding.qp](#encodingqp)
 - [encoding.z85](#encodingz85)
+- [encoding.json_schema](#encodingjson_schema)
 - [hex](#hex)
 - [hash](#hash)
 - [crypto](#crypto)
@@ -124,6 +131,7 @@
 - [http.headers](#httpheaders)
 - [compress.gzip](#compressgzip)
 - [compress.lz4](#compresslz4)
+- [compress.columnar](#compresscolumnar)
 - [archive.tar](#archivetar)
 - [archive.zip](#archivezip)
 - [csv](#csv)
@@ -142,6 +150,8 @@
 - [text.case](#textcase)
 - [text.fuzzy](#textfuzzy)
 - [text.wrap](#textwrap)
+- [text.glob](#textglob)
+- [text.scanner](#textscanner)
 - [semver](#semver)
 - [regex](#regex)
 - [gfx](#gfx)
@@ -152,6 +162,8 @@
 </details>
 
 The standard library ships **153 zero-dependency pure-K modules** under `stdlib/` (including **20 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
+
+> **Formally Verified Core Stdlib (20 modules / 63 `SMT-Verified` obligations):** `binary`, `math`, `hash`, `rate`, `encoding.leb128`, `collections.ringbuf`, `collections.fenwick`, `collections.interval`, `sync.lease`, `http.headers`, `math.checked`, `math.linalg`, `collections.sparse_set`, `collections.piece_table`, `collections.consistent_hash`, `text.glob`, `text.scanner`, `compress.columnar`, `encoding.json_schema`, and `fsm` are continuously checked via `test/stdlib_verify_gate.py` (`k verify --solver builtin --check-freeze`).
 
 Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.lease`, `sys`, `dictionary`, `collections`, `collections.{bloom,btree,cms,consistent_hash,fenwick,graph,hll,interval,piece_table,ringbuf,sparse_set,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,linalg,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{columnar,gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
 Import each module by name,

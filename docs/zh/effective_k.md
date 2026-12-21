@@ -193,7 +193,8 @@ api.orders: failed to fetch order: db.query: replica timeout [DEADLINE]
 - **`checkfree fn`** / `default checkfree;`：证明函数内全部索引访问均安全，若残留哪怕一条运行时越界检查就会直接拒绝编译。
 - **`abortfree fn`** / `default abortfree;`：在 `checkfree` 之上进一步排除 `abort()`、未证 `assert()`、空容器 `pop()` 与未证除零（显式边界函数可标注 `may_abort fn`）。
 - **`total fn`** / **`nowrap fn`** / `default nowrap;`：静态证明良基必终止（`decreases`）与全输入域无整数溢出。
-- **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**：直接通过零外部依赖纯 K 证明器（`k verify`）完成功能正确性、循环/递归归纳与无数据竞争并行证明。
+- **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**：直接通过零外部依赖纯 K 证明器（`k verify`）完成功能正确性、嵌套结构体与子切片不变量、流敏感 `T&?` 空安全、多返回值 `result_0..result_7`、零可信基 Houdini 循环不变量综合及无数据竞争并行证明，并在 CI 中配合 `--check-freeze`、`--sarif`、`--proof-cert` 与 `--dir` 固化防回归门禁。
+- **在关键边界优先复用已形式化验证标准库**：直接选用 `math.checked`（`add_i64`/`sat_add_i64`）、`compress.columnar`、`collections.ringbuf`、`sync.lease` 等 20 个已通过 `k verify --solver builtin` 锁定的核心标准库模块（`test/stdlib_verify.lock`），避免重复手写易错边界算术。
 
 ```klang
 import std;

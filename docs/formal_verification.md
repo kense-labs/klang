@@ -178,7 +178,45 @@ fn main() {
 
 ---
 
-## 7. Self-Closing 3-Phase Proof Gate & CI Workflows
+## 7. V14–V16 Advanced Proofs (`T&?`, Multi-Return, `as!`, Nested Structs, Sub-Slices, Houdini & Finite Floats)
+
+- **Flow-sensitive nullable references (`T&?`, `Struct&?`, `S-022`)**: Tracks an explicit boolean `is_non_null` predicate per optional reference across `if p`, `p ?? default`, and `!= null`. Dereferencing an unguarded `T&?` emits a failing non-null proof obligation instead of silently assuming non-null.
+- **Multi-return contracts (`result_0..result_7`) & exact wrapping cast `as!` (`S-023`)**: Multi-return functions (`-> i64, bool`) bind each slot (`result_0`, `result_1`, …) in `ensures` and propagate callee postconditions through `let q, ok = ...`. Wrapping casts `x as! T` use exact two's-complement / modulo semantics (matching runtime behavior), while checked casts `x as T` emit explicit range VCs.
+- **Nested scalar structs, sub-slices `xs[lo..hi]` & Zero-TCB Template Houdini (`S-024`)**:
+  - Nested scalar structs automatically enforce both inner and outer `struct invariant` clauses across construction, parameter reads, and chained mutations (`r.origin.x += dx`).
+  - Sub-slices `xs[lo..hi]` check `0 <= lo <= hi <= xs.len`, preserve slice content correspondence (`sub[k] == xs[lo + k]`), and support disjointness proofs such as `distinct(xs[0..mid], xs[mid..xs.len])`.
+  - Loops with omitted or partial manual `invariant` clauses automatically run **Zero-TCB Template Houdini** — every synthesized candidate is independently re-verified via Hoare Base + Preservation before being trusted (so the synthesizer adds zero trusted computing base).
+- **Finite-float `Real` contracts (`--solver z3`, `S-025`)**: Under `--solver z3`, floating-point contracts require explicit finite input bounds (`-B <= x && x <= B`), emit division-by-zero VCs, and check exact `Real` arithmetic; under `--solver builtin`, floating-point obligations fail closed as `Unknown` rather than over-approximating.
+
+```klang
+struct Point { x: i64 = 0, y: i64 = 0, invariant nn: x >= 0 && y >= 0, }
+struct Rect  { origin: Point = Point {}, w: i64 = 1, invariant pos: w > 0, }
+
+fn checked_div(a: i64, b: i64) -> i64, bool
+    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000
+    ensures ok_div: (!result_1 && b == 0 && result_0 == 0) || (result_1 && b > 0 && result_0 == a / b && result_0 >= 0)
+{
+    if b == 0 { return 0, false; }
+    return a / b, true;
+}
+
+fn read_opt(p: const i64&?, fallback: i64) -> i64
+    requires fallback >= 0 && (p == null || (p >= 0 && p <= 1000))
+    ensures exact: (p != null && result == p) || (p == null && result == fallback)
+{
+    return p ?? fallback;
+}
+
+fn main() {
+    let q, ok = checked_div(42, 6);
+    let r = Rect { origin: Point { x: 1, y: 2 }, w: 5 };
+    print(q, " ", ok, " ", read_opt(r.w, 0));
+}
+```
+
+---
+
+## 8. Self-Closing 3-Phase Proof Gate & CI Workflows
 
 Every `ensures` clause in `k verify` passes three mandatory fail-closed phases:
 
@@ -225,7 +263,7 @@ k claims --json --fail-on-assumed-ffi app.k
 
 ---
 
-## 8. Compiler Meta-Verification & Verified Standard Library
+## 9. Compiler Meta-Verification & Verified Standard Library
 
 K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, Zero-TCB Houdini, finite-float bounds, and claims-cache/certificate protocol are meta-verified by `verification/verify_all.py`:
 

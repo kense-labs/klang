@@ -42,7 +42,7 @@ k file.k [options] [-- program args...]
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
 | `k check file.k` | 对程序进行语法解析和类型检查，不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
 | `k claims file.k` | 输出每个函数的编译器安全声明、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
-| `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行完整自闭环契约证明：支持跨函数模块化 `requires`/`ensures` 组合、基于良基 `decreases` 的 `recursive fn` 归纳证明、`nowrap fn`/`default nowrap;` 静态无溢出证明、嵌套 `while`/`for` `invariant`/`decreases` 归纳证明（含循环内早退 `return`/`break`/`continue`）、结构体参数/返回值与 `struct invariant` 自动注入、无负载 `enum` 状态机与 `match` 分支证明、零运行时开销 `ghost` 证明块、可变切片 `select`/`store` 与 `old(xs[k])`、位运算/移位/整除取模、`assert(...)`、空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、SHA-256 证明缓存、`--freeze`/`--check-freeze` 防削弱锁、`--emit-repro`/`--replay` 反例复现以及完整 C11 函数体 `--emit-bmc`/`--bmc` CBMC 校验桩导出（支持标量、结构体、切片与枚举）。 |
+| `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行完整自闭环契约证明：支持跨函数模块化 `requires`/`ensures` 组合、基于良基 `decreases` 的 `recursive fn` 归纳证明、`nowrap fn`/`default nowrap;` 静态无溢出证明、嵌套 `while`/`for` `invariant`/`decreases` 归纳证明（含早退 `return`/`break`/`continue` 与零可信基 Template Houdini 自动不变量综合）、嵌套标量结构体与 `struct invariant` 自动注入、流敏感可空引用 `T&?` 空安全、多返回值 `result_0..result_7` 契约、精确截断转换 `as!`、子切片（`xs[lo..hi]`）、带负载 `enum` ADT 与 `match`、有界浮点 `Real` 契约（`--solver z3`）、零运行时开销 `ghost` 证明块、可变切片 `select`/`store` 与 `old(xs[k])`、位运算/移位/整除取模、`assert(...)`、空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、SHA-256 证明缓存、`--freeze`/`--check-freeze` 防削弱锁、`--sarif`、`--proof-cert`、`--dir` 递归批量验证、`--emit-repro`/`--replay` 反例复现以及 C11 `--emit-bmc`/`--bmc` CBMC 校验桩导出。 |
 | `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k` 及 `fn test_*()` / `async fn test_*()` 测试（[§9](#running-tests)）。 |
 | `k doc [file.k\|dir...]` | 提取并以纯文本、Markdown 或 JSON 输出 K 源码的文档注释与签名（[§9](#documentation-generation)）。 |
 | `k fetch file.k` | 拉取程序所声明的包（[§7](#7-packages)）。 |
@@ -180,13 +180,16 @@ k verify app.k --json
 | `--only <prefix>` | `claims`、`verify` | 仅审计或验证限定名以 `<prefix>` 开头的函数。 |
 | `--json` | `claims`、`verify` | 输出结构化 JSON 证明证书、逐条义务定级与具体反例。 |
 | `--fail-on-assumed-ffi` | `claims` | 若可达调用图中包含任意 `extern` FFI 函数，直接返回退出码 1。 |
-| `--solver builtin\|z3` | `verify` | 选择内置零依赖纯 K 证明器（默认 `builtin`）或外部 Z3 求解器路径。 |
-| `--timeout <ms>` | `verify` | 单条验证义务的求解超时时间（毫秒）。 |
-| `--no-cache` | `verify` | 跳过 SHA-256 证明缓存重新求解。 |
-| `--no-mutant` | `verify` | 跳过植入变异体 `Weak-Spec` 检测（CI 中不建议关闭）。 |
-| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | 生成或校验所有函数限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`may_abort`）、契约与 FFI 清单的哈希锁；任何削弱都会触发 `ESCAPE_HATCH` 失败。 |
-| `--emit-repro <dir>` / `--replay` | `verify` | 导出可独立编译运行的 K 反例复现文件，并可自动编译回放以确认违约行为。 |
-| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | 导出自包含 C11 CBMC/ESBMC 校验桩（支持标量、结构体与不变量、切片与枚举），`--unwind` 指定有界展开深度 `<N>`。 |
+| `--solver builtin\|z3` | `verify` | 选择内置零依赖纯 K 证明器（默认 `builtin`）或外部 Z3 求解器路径（有界浮点 `Real` 验证需使用 `z3`）。 |
+| `--timeout <ms>` | `verify` | 单条验证义务的求解超时时间（毫秒，默认 5000）。 |
+| `--no-cache` | `verify` | 跳过 `K_HOME/verify-cache` 中的 SHA-256 证明缓存重新求解。 |
+| `--no-mutant-check` | `verify` | 跳过 `ensures` 植入变异体 `Weak-Spec` 检测（CI 中不建议关闭）。 |
+| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | 生成或校验所有函数限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`may_abort`）、契约与 FFI 清单的 SHA-256 哈希锁；任何削弱都会触发 `ESCAPE_HATCH` 失败。 |
+| `--sarif <path>` | `verify` | 输出 SARIF 2.1.0 静态分析报告至 `<path>`，便于集成 IDE 与代码扫描平台。 |
+| `--proof-cert <path>` | `verify` | 仅当全部验证义务通过时签发防篡改 SHA-256 证明证书至 `<path>`（受 `CertBindsAllSpecs` 不变量保护）。 |
+| `--dir <dir>` | `verify` | 递归扫描并验证 `<dir>` 下全部 `.k` 源文件（fail-closed：任意文件失败或无 `.k` 文件均返回非零）。 |
+| `--emit-repro <dir>` / `--replay` | `verify` | 导出可独立编译运行的 K 反例复现文件，并可通过 `k run --no-bce` 自动编译回放以确认违约行为。 |
+| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | 导出自包含 C11 CBMC/ESBMC 校验桩（支持标量、结构体与不变量、切片与枚举），`--unwind` 指定有界展开深度 `<N>`（默认 16）。 |
 
 <a id="5-options-for-run-build-and-check"></a>
 ## 5. run、build 与 check 的选项

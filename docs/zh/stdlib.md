@@ -66,17 +66,19 @@
 * `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
 <a id="module-map"></a>
-## 标准库领域速查表（143 个零外部依赖纯 K 模块）
+## 标准库领域速查表（153 个零外部依赖纯 K 模块）
 
 | 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
 |---|---|---|
-| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `errors`](#ext-core) |
+| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `fsm` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `errors`](#ext-core) |
 | **并发、容错与 SQL** | [`tasks`](#tasks)、[`channel`](#channel)、[`spsc`](#spsc)、[`mpmc`](#mpmc) | [`sync` / `sync.lease` / `context` / `trace` / `cache` / `resilience` / `rate` / `sql`](#ext-concurrency) |
 | **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.client` / `http.server` / `http.router` / `http.pool` / `http.h2` / `http.cors` / `http.cache` / `http.signature` / `net.grpc` / `net.ws` / `net.dns` / `net.ip` / `url` / `uuid` / `time.tz`](#ext-http-net) |
 | **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.sha256` / `sha3` / `blake3` / `aes256` / `xchacha20` / `ed25519` / `x25519` / `rsa` / `x509` / `crl` / `pkcs8` / `argon2` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
-| **数据格式、压缩与归档** | [`json`](#json)、[`csv`](#csv)、[`binary`](#binary)、[`regex`](#regex) | [`json.stream` / `json.patch` / `toml` / `yaml` / `xml` / `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` / `compress.gzip` / `lz4` / `archive.tar` / `zip`](#ext-encodings) |
-| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph）/ `heap` / `math.bigint` / `decimal` / `stats` / `semver` / `text.*`](#ext-ds-math-text) |
+| **数据格式、压缩与归档** | [`json`](#json)、[`csv`](#csv)、[`binary`](#binary)、[`regex`](#regex) | [`json.stream` / `json.patch` / `encoding.json_schema` / `toml` / `yaml` / `xml` / `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` / `compress.gzip` / `lz4` / `columnar` / `archive.tar` / `zip`](#ext-encodings) |
+| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal}` / `stats` / `semver` / `text.{glob,scanner,...}`](#ext-ds-math-text) |
 | **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
+
+> **已形式化验证核心标准库（20 模块 / 63 条 `SMT-Verified` 契约）**：`binary`、`math`、`hash`、`rate`、`encoding.leb128`、`collections.ringbuf`、`collections.fenwick`、`collections.interval`、`sync.lease`、`http.headers`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema` 与 `fsm` 均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
 
 > 端到端组合示例见[生产实战手册（Cookbook）](cookbook.md)，缓冲区、UFCS 链式构建与错误处理惯用法见[惯用 K 最佳实践（Effective K）](effective_k.md)。
 
@@ -2599,9 +2601,9 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 ---
 
 <a id="enterprise-pure-k-modules"></a>
-## 企业级纯 K 标准库扩展全览（全部 143 个模块）
+## 企业级纯 K 标准库扩展全览（全部 153 个模块）
 
-除上文详述的核心 31 个基础与多媒体模块外，`stdlib/` 还内置了以下 **112 个 100% 纯 K 零依赖企业级模块**（按领域分类，完整实战用法见 [生产实战手册（Cookbook）](cookbook.md)）：
+除上文详述的核心 31 个基础与多媒体模块外，`stdlib/` 还内置了以下 **122 个 100% 纯 K 零依赖企业级模块**（按领域分类，完整实战用法见 [生产实战手册（Cookbook）](cookbook.md)）：
 
 <a id="ext-core"></a>
 ### 1. 基础 I/O、函数式、系统与测试

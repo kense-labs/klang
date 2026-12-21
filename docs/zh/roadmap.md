@@ -209,7 +209,7 @@ python3 docs/site/build.py --out build/site --check
 <a id="path-to-enterprise-ga-v10"></a>
 ## 通往企业级 GA（v1.0）路线图
 
-截至 `v0.8.5`（及 `main` 分支上的 Enterprise GA M10），K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、**143** 个零外部依赖纯 K 标准库模块、ASan+UBSan 与 WASI CI、100% 覆盖率门禁、Z3 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
+截至 `v0.8.5`（及 `main` 分支上的 Enterprise GA M10 与 V14–V16 形式化验证闭环），K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、**153** 个零外部依赖纯 K 标准库模块（含 **20** 个经内置证明器锁定的已形式化验证核心模块）、ASan+UBSan 与 WASI CI、100% 覆盖率门禁、28 条 Z3 定理 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
 
 要正式对外达到通用 **v1.0 企业级 GA** 标准，需以可复现证据逐项收口以下 5 项硬门槛：
 

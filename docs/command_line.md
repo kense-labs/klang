@@ -45,7 +45,7 @@ k file.k [options] [-- program args...]
 | `k build --target wasm32-wasip1 file.k` | Build a [WebAssembly command module](#webassembly-executables) using WASI SDK Clang. |
 | `k check file.k` | Parse and typecheck the program, and write and run nothing ([§4](#4-checking-a-program)). |
 | `k claims file.k` | Emit per-function compiler safety claims, BCE bounds proofs, and reachable FFI assumptions (`--only`, `--json`, `--fail-on-assumed-ffi`). |
-| `k verify file.k` | Run self-closing formal mathematical contract verification using K's **built-in pure-K prover** (`--solver builtin` by default, zero external dependencies; optional `--solver z3`), supporting modular interprocedural `requires`/`ensures` calls, sound inductive `recursive fn` + `decreases`, `nowrap fn`/`default nowrap;` overflow-free verification, nested inductive `while`/`for` `invariant`/`decreases` (including early `return`, `break`, and `continue`), scalar-field `struct` params/returns with automatic `struct invariant` injection, fieldless `enum` state machines, `match` expressions, runtime-erased `ghost` bindings/blocks, mutable slice `select`/`store` & `old(xs[k])`, bitwise/shift/div/mod, `assert(...)`, vacuity checks (`Vacuous`), planted-mutant able-to-fail checks (`Weak-Spec`), SHA-256 proof caching, `--freeze`/`--check-freeze` escape-hatch guards, `--emit-repro`/`--replay` counterexample replay, and real C11 `--emit-bmc`/`--bmc` CBMC harness export (scalars, structs, slices, and enums). |
+| `k verify file.k` | Run self-closing formal mathematical contract verification using K's **built-in pure-K prover** (`--solver builtin` by default, zero external dependencies; optional `--solver z3`), supporting modular interprocedural `requires`/`ensures` calls, sound inductive `recursive fn` + `decreases`, `nowrap fn`/`default nowrap;` overflow-free verification, nested inductive `while`/`for` `invariant`/`decreases` (with early `return`/`break`/`continue` and Zero-TCB Template Houdini invariant synthesis), nested scalar `struct` params/returns with automatic `struct invariant` injection, flow-sensitive nullable `T&?` null-safety, multi-return `result_0..result_7` contracts, exact wrapping `as!`, sub-slices (`xs[lo..hi]`), payload `enum` ADTs & `match`, finite-float `Real` contracts (`--solver z3`), runtime-erased `ghost` bindings/blocks, mutable slice `select`/`store` & `old(xs[k])`, bitwise/shift/div/mod, `assert(...)`, vacuity checks (`Vacuous`), planted-mutant able-to-fail checks (`Weak-Spec`), SHA-256 proof caching, `--freeze`/`--check-freeze`, `--sarif`, `--proof-cert`, `--dir` recursive verification, `--emit-repro`/`--replay`, and C11 `--emit-bmc`/`--bmc` CBMC harness export. |
 | `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` files and `fn test_*()` / `async fn test_*()` cases ([§9](#running-tests)). |
 | `k doc [file.k\|dir...]` | Extract and format K documentation comments as text, Markdown or JSON ([§9](#documentation-generation)). |
 | `k fetch file.k` | Fetch the packages the program declares ([§7](#7-packages)). |
@@ -262,13 +262,16 @@ k verify app.k --json
 | `--only <prefix>` | `claims`, `verify` | Restrict auditing/verification to functions whose qualified name starts with `<prefix>`. |
 | `--json` | `claims`, `verify` | Emit structured JSON certificates, per-obligation tiers, and counterexamples. |
 | `--fail-on-assumed-ffi` | `claims` | Exit 1 when any reachable `extern` FFI function appears in the assumption set. |
-| `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path). |
-| `--timeout <ms>` | `verify` | Per-obligation solver timeout in milliseconds. |
-| `--no-cache` | `verify` | Bypass the SHA-256 verification proof cache. |
-| `--no-mutant` | `verify` | Skip the planted-mutant `Weak-Spec` gate (not recommended for CI). |
-| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | Record or enforce a cryptographic lock of all function qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`), contracts, and FFI assumptions; any weakening fails with `ESCAPE_HATCH`. |
-| `--emit-repro <dir>` / `--replay` | `verify` | Emit standalone K counterexample reproducer files and optionally compile/run them to confirm the contract failure dynamically. |
-| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | Export a self-contained C11 CBMC/ESBMC verification harness (supporting scalars, structs + invariants, slices, and enums) with unwind bound `<N>`. |
+| `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path; required for finite-float `Real` verification). |
+| `--timeout <ms>` | `verify` | Per-obligation solver timeout in milliseconds (default: 5000). |
+| `--no-cache` | `verify` | Bypass the SHA-256 verification proof cache under `K_HOME/verify-cache`. |
+| `--no-mutant-check` | `verify` | Skip the planted-mutant `Weak-Spec` gate on `ensures` clauses (not recommended for CI). |
+| `--freeze <lock>` / `--check-freeze <lock>` | `verify` | Record or enforce a cryptographic SHA-256 lock of all function qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`), contracts, and FFI assumptions; any weakening fails with `ESCAPE_HATCH`. |
+| `--sarif <path>` | `verify` | Write a SARIF 2.1.0 verification report to `<path>` for IDE/code-scanning integration. |
+| `--proof-cert <path>` | `verify` | Write a tamper-evident SHA-256 proof certificate to `<path>` strictly when every obligation passes (`CertBindsAllSpecs`). |
+| `--dir <dir>` | `verify` | Recursively discover and verify every `.k` file under `<dir>` (fail-closed if any file fails or directory has no `.k` files). |
+| `--emit-repro <dir>` / `--replay` | `verify` | Emit standalone K counterexample reproducer files and optionally compile/run them via `k run --no-bce` to confirm the contract failure dynamically. |
+| `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | Export a self-contained C11 CBMC/ESBMC verification harness (supporting scalars, structs + invariants, slices, and enums) with unwind bound `<N>` (default: 16). |
 
 ## 5. Options for run, build and check
 

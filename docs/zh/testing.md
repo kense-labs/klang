@@ -406,6 +406,18 @@ TinyCC 运行在 sanitizer 下会被跳过，因为此时未插桩的程序运�
 
 CI 使用四个作业来覆盖这些配置，而不必测试平台、sanitizer、优化级别和运行时模式的每一种组合。基准测试独立于 CI 运行。
 
+<a id="formal-verification-and-verified-stdlib-ci-gates"></a>
+## 形式化验证与已验证标准库 CI 门禁
+
+除编译器与运行时回归测试外，CI 持续执行四套形式化验证门禁：
+
+| 套件 | 执行命令 | 验证内容 |
+|---|---|---|
+| **证明引擎端到端套件（`diff_backends.py`）** | `python3 test/diff_backends.py --k <k>` | 共 20 个测试章节，覆盖 V1–V16 全量契约特性（`requires`/`ensures`、`nowrap`、循环归纳与零可信基 Houdini、良基递归、嵌套 `struct invariant`、带负载 `enum`、可空 `T&?`、多返回值、`as!`、子切片、有界浮点、`--freeze`、`--sarif`、`--proof-cert`、`--dir`、`--emit-bmc`），同时校验 `--solver builtin` 与可选 `--solver z3`。 |
+| **安全声明与 `__restrict` 审计** | `python3 test/claims_and_restrict.py --k <k>` | 校验 `k claims --json`、`--fail-on-assumed-ffi` 以及 `requires distinct(...)` 生成的 C `__restrict` 修饰。 |
+| **已验证核心标准库门禁** | `python3 test/stdlib_verify_gate.py --k <k>`（CTest `stdlib_verify_gate_test`） | 在零外部依赖纯 K 内置证明器上持续验证 **20 个已形式化验证核心标准库模块**（共 63 条 `SMT-Verified` 契约，锁定于 `test/stdlib_verify.lock`）。 |
+| **编译器自身元验证** | `python3 verification/verify_all.py` | 运行 **28 条 Z3 SMT2 声音性定理 + 21 个植入变异体**（`verification/bce_and_restrict.smt2`）与 **TLA+ / TLC**（`verification/ClaimsCacheProtocol.tla`，8,909,121 状态、`queue=0`、捕获 2 个植入变异体含 `CertBindsAllSpecs`）。 |
+
 <a id="source-based-coverage-and-99-gate"></a>
 ## 源码级覆盖率与 99% 门禁
 
