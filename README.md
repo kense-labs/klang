@@ -35,7 +35,7 @@ control planes to cloud inference gateways and freestanding targets.
 ## Quick Start
 
 <a id="run-a-program"></a>
-Install the latest `SHA256SUMS`-verified release (`v0.8.5` on macOS, Linux, or Windows):
+Install the latest `SHA256SUMS`-verified release (`v0.9.0` on macOS, Linux, or Windows):
 
 ```sh
 # macOS / Linux (Windows PowerShell: irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex)
@@ -72,9 +72,9 @@ k run && k test && k format --check .
 
 See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manual archives), [More programs](samples/README.md), and [K project manifests](docs/design/kcl-dependencies.md).
 
-## At a Glance (`v0.8.4` Verified Metrics)
+## At a Glance (`v0.9.0` Verified Metrics)
 
-| Metric | K (`v0.8.4`, `-O3 --lto --cpu=native`) | Extreme Rust (`rustc 1.98.1`, `lto=fat`, `cgu=1`, `panic=abort`, `cpu=native`) | Advantage |
+| Metric | K (`v0.9.0`, `-O3 --lto --cpu=native`) | Extreme Rust (`rustc 1.98.1`, `lto=fat`, `cgu=1`, `panic=abort`, `cpu=native`) | Advantage |
 | :--- | ---: | ---: | :--- |
 | **Paired Runtime (10 workloads / 20 sizes, Apple M6)** | **20/20** (`--first k`) · **19/20** (`--first rust`, **0 slower**) | Baseline (`1.000×`) | **`1.240×`** overall (`1.125×` matched, **`1.867×`** idiomatic, **`1.408×`** `sexp-owned`) |
 | **3-Platform Runtime (macOS / Linux / Windows)** | 16 workloads · 48 platform cells | Original / Optimal Safe Rust | **48/48** faster vs original (`1.03×–4.53×`); **41/48** faster, **0/48** slower vs optimal |
@@ -83,7 +83,7 @@ See [Install options](#install-a-release) (`mise`, `--profile core|cloud`, manua
 | **Cold Release Build (`-O3 --lto`, median)** | **`503 ms`** (`474–538 ms`) | `1,251 ms` (`1,227–1,291 ms`) | **`2.4×–2.6×` faster** |
 | **Toolchain Install Footprint** | **`8.61 MB`** | `1,818.4 MB` | **`211×` smaller** |
 | **Formal Verification** | **18 TLA+ specs** + **91 Z3 SMT2** (352 checks) + **CBMC 6.11** | — | **0 errors**, **0 deadlocks**, **100% cover**, **81/81 planted mutants killed** (`41/41` CBMC) |
-| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`50,439/50,439`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **100% CI gate** · **`72/72` (`100%`)** spec citations · **`0.010%`** exemptions |
+| **4-OS Merged Source Coverage (`S1..S8`)** | **`100.00%`** LLVM (`57,799/57,799`) · **`100.00%`** `S7` · **`100.00%`** `S8` | — | **100% CI gate** · **`72/72` (`100%`)** spec citations · **`0.010%`** exemptions |
 
 ## Why K
 
@@ -120,7 +120,7 @@ Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7 measur
 
 | Verification Layer | Engine & Artifacts | Scope & Verified Result |
 | :--- | :--- | :--- |
-| **Native Prover, Meta-Proofs & Verified Stdlib** | **Z3 SMT2 + TLA+ TLC + Builtin Prover** (`verification/verify_all.py`, `bce_and_restrict.smt2`, `ClaimsCacheProtocol.tla`, `test/stdlib_verify_gate.py`) | **36 Z3 soundness theorems + 28 planted mutants** (BCE, `restrict`, `par for`, loop Hoare & early-return, inductive recursion, `T&?`, multi-return/`as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline `--verify-cert` & `--emit-smt2`) + **TLA+ TLC** (`queue=0`, 6 invariants, 3/3 planted mutants caught incl. `CertBindsAllSpecs` & `VerifyCertDetectsTampering`) + **40 formally verified core stdlib modules** (158 obligations locked in `test/stdlib_verify.lock`); see [`docs/SOUNDNESS_RECORD.md`](docs/SOUNDNESS_RECORD.md) |
+| **Native Prover, Meta-Proofs & Verified Stdlib** | **Z3 SMT2 + TLA+ TLC + Builtin Prover** (`verification/verify_all.py`, `bce_and_restrict.smt2`, `ClaimsCacheProtocol.tla`, `test/stdlib_verify_gate.py`) | **44 Z3 soundness theorems + 35 planted mutants** (BCE, `restrict`, `par for`, loop Hoare & early-return, `defer`/CPS/`guard`, 2-var nested quantifiers & binary-search absence, scaled-ratio div, smoothstep SOS / Kalman gain, `~x`, inductive recursion, `T&?`, multi-return/`as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline `--verify-cert`, `--emit-smt2`, & `--cross-check`) + **TLA+ TLC** (`queue=0`, 7 invariants, 4/4 planted mutants caught incl. `CertBindsAllSpecs`, `VerifyCertDetectsTampering`, & `CrossCheckDisagreementFailsClosed`) + **65 formally verified core stdlib modules** (281 obligations across 99 target groups locked in `test/stdlib_verify.lock`); see [`docs/SOUNDNESS_RECORD.md`](docs/SOUNDNESS_RECORD.md) |
 | **Concurrency & Runtime State Machines** | **TLA+ / TLC & Exhaustive BFS** (`specs/tla/*.tla`, 18 specs) | **0 errors, 0 deadlocks** across all 18 specs (`Blocking`, `ByteInterval`, `Channel`, `ContextAndPool` + `4/4` mutants, `CordisTcpStream` + `2/2` mutants, `DenseBatch`, `DenseLru`, `DirectAwait`, `DllFaultCleanup`, `ForeignTaskQuiesce` + `3/3` mutants, `IoReactor` + `5/5` mutants, `IoReactorFdReuse` + `2/2` mutants, `Mpmc`, `ResultStack`, `Spsc`, `SpscCached`, `SyncPrimitives` + `4/4` mutants, `WideRing`; **`20/20` TLA+ planted mutants killed**) |
 | **Compiler Passes, Arithmetic, TLS & Stdlib** | **Z3 SMT2** (`verification/**/*.smt2`, 91 files / 352 checks) | **0 errors**: `m1_proofs.smt2` (`8/8` `unsat`, `8/8` mutants: writer-fair `RwLock`, `Semaphore` conservation, `context` deadline/ceiling, `http.pool` caps, 19-digit `parse_f64` BV64, W3C `traceparent`), `wave11_proofs.smt2` (`8/8`, `8/8` mutants), `v082_proofs.smt2` (`6/6`), `v081_proofs.smt2` (`6/6`), `v080_proofs.smt2` (`7/7`), `v071_proofs.smt2` (`6/6`), `v070_proofs.smt2` (`6/6`), plus `v060_proofs.smt2`, `mul_wide.smt2`, `utc_bijection.smt2` (`19/19` Z3 mutants) |
 | **Bounded Model Checking + Mutants** | **CBMC 6.11** (`verify_v082.c`, `verify_v081.c`, `verify_v080.c`, `verify_v071.c`, `verify_v070.c`, `verify_v060.c`, `verify_v051.c`, `verify.c`) | **0 assertion failures** (`verify_v082.c` 10 properties, `22/22` = `100%` cover, `10/10` mutants; `verify_v081.c` `133/133`, `24/24` = `100%` cover, `10/10` mutants; `verify_v080.c` `146/146`, `4/4` mutants; `verify_v071.c` `31/31`, `4/4` mutants; `verify_v070.c` `94/94`, `4/4` mutants; plus `v060`/`v051`/`v050`); **`41/41` CBMC planted mutants killed** |
@@ -130,17 +130,17 @@ Evidence: [`verification/ga-m1`](https://github.com/kense-labs/klang/blob/main/v
 
 ### Unified 4-OS Source Coverage Gate (Linux + macOS + Windows + WASI)
 
-Exact merged metrics from `v0.8.4` (`9029d02`, `Coverage (100% Gate)` workflow — enforced at **100.0%** per subsystem):
+Exact merged metrics from `v0.9.0` (`7befd14`, `Coverage (100% Gate)` workflow — enforced at **100.0%** per subsystem):
 
 | Subsystem | Scope | Covered / Total Lines | Line Coverage | Notes |
 | :--- | :--- | ---: | ---: | :--- |
 | **`S1:compiler_core`** | Pure-C11 compiler host & JIT glue | 376 / 376 | **`100.00%`** | **0** missed lines |
 | **`S2:tools_lsp_dap`** | Host I/O hooks & CLI/LSP/DAP bridge | 803 / 803 | **`100.00%`** | **0** missed lines |
-| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, gzip/TLS/SHA256 | 14,326 / 14,326 | **`100.00%`** | **0** missed lines across all 6 headers |
+| **`S3:runtime`** | Stacks, tasks, threads, OS reactor, gzip/TLS/SHA256 | 14,327 / 14,327 | **`100.00%`** | **0** missed lines across all 6 headers |
 | **`S4:cordis`** | Optional pure-K microkernel extension | 3,520 / 3,520 | **`100.00%`** | **0** missed lines across all 12 modules |
-| **`S5:stdlib_k`** | Pure-K stdlib (124 modules: `context`, `http.pool`, `sync`, `io`, `fmt`, `fs`, `testing`, `rand`, `time.tz`, `json.stream`, `collections.btree`, `crypto.*`, `http.*`, …) | 20,057 / 20,057 | **`100.00%`** | **121/121** tracked files at **`100.00%`** |
+| **`S5:stdlib_k`** | Pure-K stdlib (188 modules, 65 formally verified: `sql`, `http.*`, `net.*`, `storage.*`, `sync.*`, `collections.*`, `math.*`, `crypto.*`, `security.*`, `diag.*`, …) | 27,416 / 27,416 | **`100.00%`** | **185/185** tracked files at **`100.00%`** |
 | **`S6:packages`** | Native `gfx`, `audio`, `ui`, `physics` packages | 11,357 / 11,357 | **`100.00%`** | **0** missed lines |
-| **Merged LLVM (`S1..S6`)** | **4-OS Union (170 tracked files)** | **50,439 / 50,439** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.010%`** (`4/39,072`, `< 0.500%` cap) |
+| **Merged LLVM (`S1..S6`)** | **4-OS Union (234 tracked files)** | **57,799 / 57,799** | **`100.00%`** | **0 missed lines** · Exemption ratio **`0.010%`** (`4/39,072`, `< 0.500%` cap) |
 | **`S7:vscode_js`** | VS Code extension (`node --test`) | — | **`100.00%`** | 5/5 JS files · 47/47 tests (`--test-coverage-lines=100`) |
 | **`S8:scripts`** | Release, coverage, doc & install scripts | 2,412 / 2,412 | **`100.00%`** | 8/8 scripts at **`100.00%`** (`--enforce-min 100.0`) |
 | **Spec Citation Audit** | `docs/k_spec.md` normative sections | **72 / 72** | **`100.00%`** | **0** broken citations |
@@ -182,7 +182,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 
 ### Quick install (one-liner)
 
-Without `--version`, the installers resolve the **latest** GitHub Release (`v0.8.5`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
+Without `--version`, the installers resolve the **latest** GitHub Release (`v0.9.0`), verify `SHA256SUMS`, install the complete runtime layout into `~/.klang/current` (`$HOME\.klang\current` on Windows), and add `k` to `PATH`.
 
 **macOS / Linux:**
 
@@ -201,7 +201,7 @@ Pass `--version <tag>`, `--profile <default|core|cloud>`, `--dir <path>`, or `--
 ```sh
 # Install a specific release with the macOS arm64 core or Linux cloud profile
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.8.5 --profile core
+  sh -s -- --version v0.9.0 --profile core
 
 # Once installed, verify environment health or self-update directly with k:
 k doctor

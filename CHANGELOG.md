@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 (2026-12-21)
+
+Major milestone release delivering **V14–V24 zero-dependency native mathematical formal verification (`k verify`) 100% closure**, **Enterprise GA Milestone 10**, **47 new zero-dependency pure-K standard library modules** (141 → **188 pure-K modules total**; **65 formally verified core modules / 281 `SMT-Verified` obligations** locked in `test/stdlib_verify.lock`), **44 Z3 theorems + 35 mutants + 7 TLA+ invariants + 4 mutants** meta-verification, **3-stage byte-for-byte self-hosting fixed point**, literal **100.00% merged 4-OS line coverage** (`57,799 / 57,799` across `234` tracked files), and a full bilingual documentation & interactive website overhaul.
 
 ### V21–V24 Zero-Dependency Formal Verification Closure, 65 Verified Stdlib Modules & Waves 17–20 Pure-K Stdlib (188 Modules Total)
 

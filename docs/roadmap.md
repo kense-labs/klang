@@ -392,11 +392,14 @@ The milestones below are planned. The [language reference](reference.md) and
 
 ## Path to Enterprise GA (v1.0)
 
-As of `v0.8.5` (+ Enterprise GA M10 on `main`), K is in **Pre-GA / RC**
+As of `v0.9.0`, K is in **Pre-GA / RC**
 readiness for controlled internal production workloads: 3-stage bit-identical
-pure-K self-hosting, **188** zero-dependency pure-K stdlib modules, ASan+UBSan
-and WASI CI, 100% coverage gates, Z3 + TLC formal verification, LSP/DAP/KStudio
-support, and bilingual documentation with an inline K code editor sandbox.
+pure-K self-hosting, **188** zero-dependency pure-K stdlib modules (**65**
+formally verified core modules / **281** locked obligations), V14–V24
+zero-dependency native formal verification (`k verify`), ASan+UBSan and WASI
+CI, 100.00% merged 4-OS coverage gates (`57,799 / 57,799`), 44 Z3 + 7 TLA+
+meta-proofs, LSP/DAP/KStudio support, and bilingual documentation with an
+inline K code editor sandbox.
 
 To declare general **v1.0 Enterprise GA**, five remaining gates must be closed
 with reproducible evidence:
