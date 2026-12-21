@@ -38,7 +38,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下内置 **153 个零外部依赖的纯 K 模块**（含 **20 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
+标准库在 `stdlib/` 下内置 **168 个零外部依赖的纯 K 模块**（含 **40 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -66,19 +66,19 @@
 * `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
 <a id="module-map"></a>
-## 标准库领域速查表（153 个零外部依赖纯 K 模块）
+## 标准库领域速查表（168 个零外部依赖纯 K 模块）
 
 | 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
 |---|---|---|
-| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `fsm` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `errors`](#ext-core) |
-| **并发、容错与 SQL** | [`tasks`](#tasks)、[`channel`](#channel)、[`spsc`](#spsc)、[`mpmc`](#mpmc) | [`sync` / `sync.lease` / `context` / `trace` / `cache` / `resilience` / `rate` / `sql`](#ext-concurrency) |
-| **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.client` / `http.server` / `http.router` / `http.pool` / `http.h2` / `http.cors` / `http.cache` / `http.signature` / `net.grpc` / `net.ws` / `net.dns` / `net.ip` / `url` / `uuid` / `time.tz`](#ext-http-net) |
-| **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.sha256` / `sha3` / `blake3` / `aes256` / `xchacha20` / `ed25519` / `x25519` / `rsa` / `x509` / `crl` / `pkcs8` / `argon2` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
+| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `fsm` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `diag.pprof` / `errors`](#ext-core) |
+| **并发、容错、CRDT 与存储** | [`tasks`](#tasks)、[`channel`](#channel)、[`spsc`](#spsc)、[`mpmc`](#mpmc) | [`sync` / `sync.lease` / `sync.crdt` / `storage.wal` / `storage.lsm` / `context` / `trace` / `cache` / `resilience` / `rate` / `sql`](#ext-concurrency) |
+| **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.client` / `http.server` / `http.router` / `http.pool` / `http.h2` / `http.cors` / `http.cache` / `http.signature` / `net.{grpc,ws,dns,ip,resp,pgwire,mqtt}` / `url` / `uuid` / `time.tz`](#ext-http-net) |
+| **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.sha256` / `sha3` / `blake3` / `aes256` / `xchacha20` / `ed25519` / `x25519` / `rsa` / `x509` / `crl` / `pkcs8` / `argon2` / `security.oauth2` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
 | **数据格式、压缩与归档** | [`json`](#json)、[`csv`](#csv)、[`binary`](#binary)、[`regex`](#regex) | [`json.stream` / `json.patch` / `encoding.json_schema` / `toml` / `yaml` / `xml` / `cbor` / `msgpack` / `protobuf` / `asn1` / `pem` / `multipart` / `compress.gzip` / `lz4` / `columnar` / `archive.tar` / `zip`](#ext-encodings) |
-| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal}` / `stats` / `semver` / `text.{glob,scanner,...}`](#ext-ds-math-text) |
+| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash/SkipList/Rope/BitVec）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal,fft,geom2d,poly}` / `stats` / `semver` / `text.{glob,scanner,aho_corasick,...}`](#ext-ds-math-text) |
 | **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
 
-> **已形式化验证核心标准库（20 模块 / 63 条 `SMT-Verified` 契约）**：`std`、`binary`、`collections.ringbuf`、`collections.fenwick`、`collections.union_find`、`collections.interval`、`heap`、`math.rational`、`time`、`resilience`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema` 与 `fsm` 均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
+> **已形式化验证核心标准库（40 模块 / 158 条 `SMT-Verified` 契约）**：`std`、`binary`、`collections.ringbuf`、`collections.fenwick`、`collections.union_find`、`collections.interval`、`heap`、`math.rational`、`time`、`resilience`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema`、`fsm`、`sync.lease`、`rate`、`encoding.leb128`、`hash`、`http.headers`、`net.resp`、`net.pgwire`、`net.mqtt`、`storage.wal`、`storage.lsm`、`collections.skip_list`、`collections.rope`、`collections.bitvec`、`text.aho_corasick`、`sync.crdt`、`math.fft`、`math.geom2d`（含 V17 内置有界浮点证明）、`math.poly`、`security.oauth2` 与 `diag.pprof` 均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
 
 > 端到端组合示例见[生产实战手册（Cookbook）](cookbook.md)，缓冲区、UFCS 链式构建与错误处理惯用法见[惯用 K 最佳实践（Effective K）](effective_k.md)。
 
@@ -2601,7 +2601,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 ---
 
 <a id="enterprise-pure-k-modules"></a>
-## 企业级纯 K 标准库扩展全览（全部 153 个模块）
+## 企业级纯 K 标准库扩展全览（全部 168 个模块）
 
 除上文详述的核心 31 个基础与多媒体模块外，`stdlib/` 还内置了以下 **122 个 100% 纯 K 零依赖企业级模块**（按领域分类，完整实战用法见 [生产实战手册（Cookbook）](cookbook.md)）：
 
@@ -2691,7 +2691,8 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | 模块 | 命名空间 | 核心能力 |
 |---|---|---|
 | `collections` / `heap` / `fsm` | `collections` / `heap` / `fsm` | 泛型 `Deque<T>`、`Set<K>`、`BitSet`、`LruCache<K,V>`、二叉堆与确定性表驱动有限状态机（含历史记录与 BFS 可达性） |
-| `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` / `collections.sparse_set` / `collections.piece_table` / `collections.consistent_hash` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法、并查集、HyperLogLog、树状数组、Count-Min Sketch、区间集合、$O(1)$ 稀疏集合、文本编辑器 Piece Table 与 Jump/虚拟节点一致性哈希环 |
-| `math.checked` / `math.linalg` / `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `stats` | `checked` / `linalg` / `bigint` / `decimal` / `rational` / `complex` / `stats` | 经 `k verify` 证明的防溢出/饱和算术、稠密矩阵与部分主元 LU 线性求解、任意精度大整数、高精度十进制金融小数、约分有理数、复数运算与描述统计学/分位数 |
-| `semver` | `semver` | SemVer 2.0.0 解析、比较与 `^`/`~`/范围约束匹配 |
-| `text.glob` / `text.scanner` / `text.template` / `text.diff` / `text.unicode` / `text.cron` / `text.markdown` / `text.shell` / `text.table` / `text.case` / `text.fuzzy` / `text.wrap` | 对应短名 | 路径通配符 Glob（`*`/`**`/`[...]`）、零分配行列流式词法扫描器、模板引擎、行级 Diff、UTF-8 Unicode、Cron、Markdown、Shell 引号、对齐表格、命名转换、模糊搜索与文本折行 |
+| `collections.btree` / `collections.bloom` / `collections.trie` / `collections.ringbuf` / `collections.graph` / `collections.union_find` / `collections.hll` / `collections.fenwick` / `collections.cms` / `collections.interval` / `collections.sparse_set` / `collections.piece_table` / `collections.consistent_hash` / `collections.skip_list` / `collections.rope` / `collections.bitvec` | 对应短名 | 有序 B-Tree、布隆过滤器、前缀树、环形缓冲、图算法、并查集、HyperLogLog、树状数组、Count-Min Sketch、区间集合、$O(1)$ 稀疏集合、文本编辑器 Piece Table、一致性哈希环、跳表、Rope 文本缓冲与位向量（`popcount`/`rank1`/`select1`） |
+| `math.checked` / `math.linalg` / `math.bigint` / `math.decimal` / `math.rational` / `math.complex` / `math.fft` / `math.geom2d` / `math.poly` / `stats` | `checked` / `linalg` / `bigint` / `decimal` / `rational` / `complex` / `fft` / `geom2d` / `poly` / `stats` | 经 `k verify` 证明的防溢出/饱和算术、稠密矩阵与 LU 求解、大整数、金融小数、有理数、复数、Radix-2 FFT/IFFT、含 V17 内置有界浮点证明的 2D 计算几何（`AABB2`/`lerp_f64`）、一元多项式代数与描述统计学 |
+| `net.resp` / `net.pgwire` / `net.mqtt` / `storage.wal` / `storage.lsm` / `sync.crdt` | `resp` / `pgwire` / `mqtt` / `wal` / `lsm` / `crdt` | Redis RESP2/RESP3、PostgreSQL v3 线协议、MQTT 3.1.1/5.0 编解码、CRC-32C 预写日志（撕裂尾恢复）、LSM-Tree（MemTable/墓碑合并/SSTable）与强最终一致 CRDT（GCounter/PNCounter/LWWRegister/ORSet） |
+| `security.oauth2` / `diag.pprof` / `semver` | `oauth2` / `pprof` / `semver` | RFC 7636 OAuth 2.0 PKCE `S256`（通过 Appendix B 官方向量）、折叠栈火焰图与 Speedscope JSON 导出器以及 SemVer 2.0.0 版本解析 |
+| `text.glob` / `text.scanner` / `text.aho_corasick` / `text.template` / `text.diff` / `text.unicode` / `text.cron` / `text.markdown` / `text.shell` / `text.table` / `text.case` / `text.fuzzy` / `text.wrap` | 对应短名 | 路径通配符 Glob、零分配行列词法扫描器、Aho-Corasick 线性多模式自动机、模板引擎、行级 Diff、UTF-8 Unicode、Cron、Markdown、Shell 引号、对齐表格、命名转换、模糊搜索与文本折行 |

@@ -51,6 +51,16 @@ import net.pgwire;
 import net.mqtt;
 import storage.wal;
 import storage.lsm;
+import collections.skip_list;
+import collections.rope;
+import collections.bitvec;
+import text.aho_corasick;
+import sync.crdt;
+import math.fft;
+import math.geom2d;
+import math.poly;
+import security.oauth2;
+import diag.pprof;
 
 fn main() {
     // 1. std
@@ -167,6 +177,47 @@ fn main() {
     let _ = lsm::lsm_valid_slot(0, 3);
     let _ = lsm::lsm_merge_upper_bound(3, 4);
     let _ = lsm::lsm_midpoint(0, 10);
+    // 31. collections.skip_list (Wave 15)
+    let _ = skip_list::sl_valid_level(0);
+    let _ = skip_list::sl_clamp_level(5);
+    let _ = skip_list::sl_next_count(3, true);
+    // 32. collections.rope (Wave 15)
+    let _ = rope::rope_valid_index(0, 5);
+    let _ = rope::rope_clamp_pos(3, 5);
+    let _ = rope::rope_combined_len(3, 4);
+    // 33. collections.bitvec (Wave 15)
+    let _ = bitvec::bv_word_index(130);
+    let _ = bitvec::bv_bit_offset(130);
+    let _ = bitvec::bv_words_needed(130);
+    // 34. text.aho_corasick (Wave 15)
+    let _ = aho_corasick::ac_valid_state(0, 5);
+    let _ = aho_corasick::ac_match_start(4, 2);
+    let _ = aho_corasick::ac_next_state_id(3);
+    // 35. sync.crdt (Wave 15)
+    let _ = crdt::crdt_g_merge_slot(3, 7);
+    let _ = crdt::crdt_pn_diff(10, 4);
+    let _ = crdt::crdt_lww_beats(5, 2, 5, 1);
+    // 36. math.fft (Wave 16)
+    let _ = fft::fft_is_pow2(8);
+    let _ = fft::fft_half_len(8);
+    let _ = fft::fft_butterfly_partner(1, 4);
+    // 37. math.geom2d (Wave 16 — V17 builtin finite-float!)
+    let gb = geom2d::aabb_make(0.0, 0.0, 10.0, 5.0);
+    let _ = geom2d::aabb_width(gb);
+    let _ = geom2d::aabb_height(gb);
+    let _ = geom2d::lerp_f64(2.0, 10.0, 0.25);
+    // 38. math.poly (Wave 16)
+    let _ = poly::poly_add_len(2, 5);
+    let _ = poly::poly_mul_len(2, 3);
+    let _ = poly::poly_deriv_len(4);
+    // 39. security.oauth2 (Wave 16)
+    let _ = oauth2::pkce_valid_verifier_len(43);
+    let _ = oauth2::pkce_is_unreserved('A');
+    let _ = oauth2::oauth_token_expired(1060, 1000, 60);
+    // 40. diag.pprof (Wave 16)
+    let _ = pprof::pprof_valid_weight(1);
+    let _ = pprof::pprof_add_total(10, 5);
+    let _ = pprof::pprof_percent_x100(25, 100);
 }
 """
 
@@ -223,6 +274,21 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("mqtt::mqtt_", ["mqtt::mqtt_varint_len", "mqtt::mqtt_pack_fixed_hdr", "mqtt::mqtt_valid_qos"]),
     ("wal::wal_", ["wal::wal_record_wire_size", "wal::wal_next_lsn", "wal::wal_can_read_header"]),
     ("lsm::lsm_", ["lsm::lsm_valid_slot", "lsm::lsm_merge_upper_bound", "lsm::lsm_midpoint"]),
+    ("skip_list::sl_", ["skip_list::sl_valid_level", "skip_list::sl_clamp_level", "skip_list::sl_next_count"]),
+    ("rope::rope_", ["rope::rope_valid_index", "rope::rope_clamp_pos", "rope::rope_combined_len"]),
+    ("bitvec::bv_", ["bitvec::bv_word_index", "bitvec::bv_bit_offset", "bitvec::bv_words_needed"]),
+    ("aho_corasick::ac_", ["aho_corasick::ac_valid_state", "aho_corasick::ac_match_start", "aho_corasick::ac_next_state_id"]),
+    ("crdt::crdt_", ["crdt::crdt_g_merge_slot", "crdt::crdt_pn_diff", "crdt::crdt_lww_beats"]),
+    ("fft::fft_", ["fft::fft_is_pow2", "fft::fft_half_len", "fft::fft_butterfly_partner"]),
+    ("geom2d::aabb_make", ["geom2d::aabb_make"]),
+    ("geom2d::aabb_width", ["geom2d::aabb_width"]),
+    ("geom2d::aabb_height", ["geom2d::aabb_height"]),
+    ("geom2d::lerp_f64", ["geom2d::lerp_f64"]),
+    ("poly::poly_", ["poly::poly_add_len", "poly::poly_mul_len", "poly::poly_deriv_len"]),
+    ("oauth2::pkce_valid", ["oauth2::pkce_valid_verifier_len"]),
+    ("oauth2::pkce_is_unreserved", ["oauth2::pkce_is_unreserved"]),
+    ("oauth2::oauth_token_expired", ["oauth2::oauth_token_expired"]),
+    ("pprof::pprof_", ["pprof::pprof_valid_weight", "pprof::pprof_add_total", "pprof::pprof_percent_x100"]),
 ]
 
 

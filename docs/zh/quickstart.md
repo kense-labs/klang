@@ -88,7 +88,7 @@ K 把容器按照所有权与可变性清晰划分为多个轻量形态：
 ### 3.6 零依赖原生数学形式化证明与无竞态 `par for`
 
 - **逐级安全限定符**：在 `checkfree` 之上原生提供 `abortfree`（无中止）、`total`（必终止）与 `nowrap`（无整数溢出），并支持文件级 `default abortfree;` / `default nowrap;` 与显式 `may_abort` 豁免；
-- **内置纯 K 定理证明器（`k verify`）**：零外部软件依赖即可静态证明 `requires`/`ensures`、嵌套 `struct invariant`、循环 `invariant`/`decreases`（含早退 `return`/`break`/`continue` 与零可信基 Houdini）、良基归纳 `recursive fn`、可空 `T&?` 空安全、多返回值与 `as!`、子切片、带负载 `enum`、`spec fn`/`forall`/`old`/`distinct` 与零运行时开销的 `ghost` 证明块，并支持 `--freeze`、`--sarif`、`--proof-cert` 与 `--dir`；
+- **内置纯 K 定理证明器（`k verify`）**：零外部软件依赖即可静态证明 `requires`/`ensures`、嵌套 `struct invariant`、循环 `invariant`/`decreases`（含早退 `return`/`break`/`continue` 与零可信基 Houdini）、良基归纳 `recursive fn`、可空 `T&?` 空安全、多返回值与 `as!`、子切片、带负载 `enum`、`spec fn`/`forall`/`old`/`distinct` 与零运行时开销的 `ghost` 证明块，并支持 `--freeze`、`--sarif`、`--proof-cert`、`--verify-cert`、`--emit-smt2` 与 `--dir`；
 - **静态证明无竞态 `par for`**：编译器静态验证单射仿射写入与切片无别名，直接生成 OpenMP / Clang / GCC 并行向量化指令。详见 [原生数学形式化验证指南](formal_verification.md)。
 
 ---
@@ -97,6 +97,6 @@ K 把容器按照所有权与可变性清晰划分为多个轻量形态：
 
 - 阅读 [原生数学形式化验证指南（`k verify`）](formal_verification.md)（零依赖数学证明、契约与无竞态并行）
 - 查阅 [K 语言生产实战手册（Cookbook）](cookbook.md)（全部示例自动编译执行验证）
-- 浏览 [153 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
+- 浏览 [168 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
 - 查看 [35 个精选实战示例](samples.md)
 - 阅读 [零基础入门教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)

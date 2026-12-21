@@ -178,15 +178,18 @@ fn main() {
 
 ---
 
-## 7. V14–V16 Advanced Proofs (`T&?`, Multi-Return, `as!`, Nested Structs, Sub-Slices, Houdini & Finite Floats)
+## 7. V14–V20 Advanced Proofs (`T&?`, Multi-Return, `as!`, Nested Structs, Sub-Slices, Builtin Finite Floats, Containers/SoA, `while`-Houdini, `--verify-cert` & `--emit-smt2`)
 
 - **Flow-sensitive nullable references (`T&?`, `Struct&?`, `S-022`)**: Tracks an explicit boolean `is_non_null` predicate per optional reference across `if p`, `p ?? default`, and `!= null`. Dereferencing an unguarded `T&?` emits a failing non-null proof obligation instead of silently assuming non-null.
 - **Multi-return contracts (`result_0..result_7`) & exact wrapping cast `as!` (`S-023`)**: Multi-return functions (`-> i64, bool`) bind each slot (`result_0`, `result_1`, …) in `ensures` and propagate callee postconditions through `let q, ok = ...`. Wrapping casts `x as! T` use exact two's-complement / modulo semantics (matching runtime behavior), while checked casts `x as T` emit explicit range VCs.
-- **Nested scalar structs, sub-slices `xs[lo..hi]` & Zero-TCB Template Houdini (`S-024`)**:
+- **Nested scalar structs, sub-slices `xs[lo..hi]` & Zero-TCB Template Houdini (`S-024`, `S-028`)**:
   - Nested scalar structs automatically enforce both inner and outer `struct invariant` clauses across construction, parameter reads, and chained mutations (`r.origin.x += dx`).
   - Sub-slices `xs[lo..hi]` check `0 <= lo <= hi <= xs.len`, preserve slice content correspondence (`sub[k] == xs[lo + k]`), and support disjointness proofs such as `distinct(xs[0..mid], xs[mid..xs.len])`.
-  - Loops with omitted or partial manual `invariant` clauses automatically run **Zero-TCB Template Houdini** — every synthesized candidate is independently re-verified via Hoare Base + Preservation before being trusted (so the synthesizer adds zero trusted computing base).
-- **Finite-float `Real` contracts (`--solver z3`, `S-025`)**: Under `--solver z3`, floating-point contracts require explicit finite input bounds (`-B <= x && x <= B`), emit division-by-zero VCs, and check exact `Real` arithmetic; under `--solver builtin`, floating-point obligations fail closed as `Unknown` rather than over-approximating.
+  - Both `for` and `while` loops with omitted or partial manual `invariant` clauses automatically run **Zero-TCB Template Houdini** (including automatic well-founded termination synthesis for `while` loops) — every synthesized candidate is independently re-verified via Hoare Base + Preservation + Termination before being trusted (zero TCB growth).
+- **Zero-dependency builtin finite-float `Real` contracts (`S-025`, `S-026`)**: Works natively on `--solver builtin` with zero external solver install (and cross-checks identically on `--solver z3`) via exact scaled-Real Fourier-Motzkin + FM-tightened McCormick bilinear envelopes + convex-combination hull + transitive float `struct invariant` verification (`AABB2`, `lerp_f64`). Unguarded floats without explicit finite bounds fail closed as `Unknown`, and floating-point division by zero is caught as a `Counterexample`.
+- **Growable/bounded containers, fixed-array struct fields & SoA struct slices (`S-027`)**: Supports `T[>..]` / `T[..N]` (`push`/`pop`/`pop_n`/`clear`/`len`/`cap`/`old(buf.len)` with capacity/underflow VCs and `for`-loop push Houdini), fixed-size scalar array fields inside structs (`Ring8 { data: i64[8] }`), and Structure-of-Arrays (SoA) scalar-struct slices (`Point[:]` read/write + `struct invariant` re-verification).
+- **64-variable builtin solver, variable shifts/bitwise & composite equality (`S-028`)**: Upgraded the pure-K polynomial engine from 32 to **64 symbolic variables**, added `0 <= k < 64` variable-shift VCs (`x << k`/`x >> k`) and non-negative bitwise range axioms (`x & y`, `x | y`, `x ^ x == 0`), plus composite scalar struct/enum `==`/`!=`.
+- **Offline cryptographic `--verify-cert` & reproducible `--emit-smt2` audit export (`S-029`, `S-030`)**: `--verify-cert <cert.json> <file.k>` validates `certificate_sha256`, `source_sha256`, and `contracts_sha256` completely offline with zero solver invocations (failing closed on any tamper or source drift); `--emit-smt2 <dir>` exports exact SMT-LIB2 audit scripts (`K_WITNESS`/`K_MUTANT`/`K_PROOF`) even when proving with `--solver builtin`.
 
 ```klang
 struct Point { x: i64 = 0, y: i64 = 0, invariant nn: x >= 0 && y >= 0, }
@@ -248,14 +251,14 @@ k verify --bmc --unwind 16 --json app.k
 # 6. Export real C11 CBMC/ESBMC harness (scalars, structs + invariants, slices, enums)
 k verify --emit-bmc harness.c --unwind 16 app.k
 
-# 7. Emit SARIF 2.1.0 report & tamper-evident SHA-256 proof certificate (issued only on pass)
-k verify --sarif report.sarif.json --proof-cert app.cert.json app.k
+# 7. Emit SARIF 2.1.0 report, SHA-256 proof certificate & reproducible SMT-LIB2 audit scripts (zero Z3 needed!)
+k verify --sarif report.sarif.json --proof-cert app.cert.json --emit-smt2 audit_smt2/ app.k
 
-# 8. Batch-verify every .k file under a directory (fail-closed)
+# 8. Cryptographically verify a proof certificate offline (zero solver invocation; rejects tampering/source drift)
+k verify --verify-cert app.cert.json app.k
+
+# 9. Batch-verify every .k file under a directory (fail-closed)
 k verify --dir src/
-
-# 9. Verify finite-float (Real) contracts with explicit finite bounds via Z3
-k verify --solver z3 float_math.k
 
 # 10. Audit compiler safety claims & fail on any unexpected FFI assumption
 k claims --json --fail-on-assumed-ffi app.k
@@ -265,12 +268,12 @@ k claims --json --fail-on-assumed-ffi app.k
 
 ## 9. Compiler Meta-Verification & Verified Standard Library
 
-K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, Zero-TCB Houdini, finite-float bounds, and claims-cache/certificate protocol are meta-verified by `verification/verify_all.py`:
+K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, and SMT-LIB2 export are meta-verified by `verification/verify_all.py`:
 
-- **28 Z3 SMT2 soundness theorems** + **21 planted mutants** (`verification/bce_and_restrict.smt2`)
-- **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert protocol (`verification/ClaimsCacheProtocol.tla`, 8,909,121 states, `queue=0`, 2 planted mutants caught including `CertBindsAllSpecs`)
-- **20 formally verified core standard library modules** (63 obligations locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver)
-- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-025`): [Soundness Record](SOUNDNESS_RECORD.md)
+- **36 Z3 SMT2 soundness theorems** + **28 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert protocol (`verification/ClaimsCacheProtocol.tla`, 6 invariants, `queue=0`, 3/3 planted mutants caught including `CertBindsAllSpecs` and `VerifyCertDetectsTampering`)
+- **40 formally verified core standard library modules** (158 obligations locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V17 builtin finite-float proofs in `math.geom2d`)
+- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-030`): [Soundness Record](SOUNDNESS_RECORD.md)
 
 ## Next Steps
 

@@ -904,10 +904,10 @@ In addition to compiler and runtime tests, CI enforces four formal verification 
 
 | Suite | Command | What it verifies |
 |---|---|---|
-| **Verifier E2E (`diff_backends.py`)** | `python3 test/diff_backends.py --k <k>` | 20 sections covering V1–V16 contracts (`requires`/`ensures`, `nowrap`, loops + early returns + Zero-TCB Houdini, inductive `recursive fn`, nested `struct invariant`, payload `enum`, `T&?`, multi-return, `as!`, sub-slices, finite-float `Real`, `--freeze`, `--sarif`, `--proof-cert`, `--dir`, `--emit-bmc`) across both `--solver builtin` and optional `--solver z3`. |
-| **Claims & `__restrict` audit** | `python3 test/claims_and_restrict.py --k <k>` | Audits `k claims --json`, `--fail-on-assumed-ffi`, and C `__restrict` emission on `requires distinct(...)`. |
-| **Verified Core Stdlib Gate** | `python3 test/stdlib_verify_gate.py --k <k>` (`stdlib_verify_gate_test` CTest) | Verifies all **20 formally verified core stdlib modules** (63 `SMT-Verified` obligations locked in `test/stdlib_verify.lock`) on K's zero-dependency builtin solver. |
-| **Compiler Meta-Proofs** | `python3 verification/verify_all.py` | Runs **28 Z3 SMT2 soundness theorems + 21 planted mutants** (`verification/bce_and_restrict.smt2`) and **TLA+ / TLC** (`verification/ClaimsCacheProtocol.tla`, 8,909,121 states, `queue=0`, 2 planted mutants caught including `CertBindsAllSpecs`). |
+| **Verifier E2E (`diff_backends.py`)** | `python3 test/diff_backends.py <k>` | 24 sections covering V1–V20 contracts (`requires`/`ensures`, `nowrap`, loops + early returns + `for`/`while` Zero-TCB Houdini, inductive `recursive fn`, nested `struct invariant`, payload `enum`, `T&?`, multi-return, `as!`, sub-slices, builtin finite-float `Real`, dynamic containers & SoA slices, variable shifts/bitwise, `--freeze`, `--sarif`, `--proof-cert`, `--verify-cert`, `--emit-smt2`, `--dir`, `--emit-bmc`) across both `--solver builtin` and optional `--solver z3`. |
+| **Claims & `__restrict` audit** | `python3 test/claims_and_restrict.py <k>` | Audits `k claims --json`, `--fail-on-assumed-ffi`, and C `__restrict` emission on `requires distinct(...)`. |
+| **Verified Core Stdlib Gate** | `python3 test/stdlib_verify_gate.py <k>` (`stdlib_verify_gate_test` CTest) | Verifies all **40 formally verified core stdlib modules** (158 `SMT-Verified` obligations locked in `test/stdlib_verify.lock`) on K's zero-dependency builtin solver. |
+| **Compiler Meta-Proofs** | `python3 verification/verify_all.py` | Runs **36 Z3 SMT2 soundness theorems + 28 planted mutants** (`verification/bce_and_restrict.smt2`) and **TLA+ / TLC** (`verification/ClaimsCacheProtocol.tla`, 6 invariants, `queue=0`, 3/3 planted mutants caught including `CertBindsAllSpecs` and `VerifyCertDetectsTampering`). |
 
 ## Source-based coverage and 99% gate
 

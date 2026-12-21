@@ -394,7 +394,7 @@ The milestones below are planned. The [language reference](reference.md) and
 
 As of `v0.8.5` (+ Enterprise GA M10 on `main`), K is in **Pre-GA / RC**
 readiness for controlled internal production workloads: 3-stage bit-identical
-pure-K self-hosting, **153** zero-dependency pure-K stdlib modules, ASan+UBSan
+pure-K self-hosting, **168** zero-dependency pure-K stdlib modules, ASan+UBSan
 and WASI CI, 100% coverage gates, Z3 + TLC formal verification, LSP/DAP/KStudio
 support, and bilingual documentation with an inline K code editor sandbox.
 

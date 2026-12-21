@@ -190,8 +190,8 @@ Never sprinkle unsafe unchecked indexing—K does not need an `unsafe` escape ha
 - **`checkfree fn`** / `default checkfree;`: proves every array/slice access is in bounds and fails compilation if a single runtime bounds check remains.
 - **`abortfree fn`** / `default abortfree;`: implies `checkfree` and additionally eliminates panics, `abort()`, unproved `pop()`, and unproved division/modulo by zero (use `may_abort fn` for explicit boundary opt-outs).
 - **`total fn`** / **`nowrap fn`** / `default nowrap;`: statically prove well-founded termination (`decreases`) and integer overflow freedom across all inputs in `requires`.
-- **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**: discharge functional correctness, nested struct & sub-slice invariants, flow-sensitive `T&?` null-safety, multi-return `result_0..result_7` contracts, Zero-TCB Houdini loop synthesis, and race-free parallel loops directly via K's zero-dependency built-in prover (`k verify`), with CI gates via `--check-freeze`, `--sarif`, `--proof-cert`, and `--dir`.
-- **Prefer verified stdlib helpers on safety-critical boundaries**: use `math.checked` (`add_i64`/`sat_add_i64`), `compress.columnar`, `collections.ringbuf`, `resilience`, and the other 20 formally verified core stdlib modules (`test/stdlib_verify.lock`) instead of ad-hoc hand-rolled arithmetic.
+- **`requires` / `ensures` / `invariant` / `struct invariant` / `ghost` / `par for`**: discharge functional correctness, nested struct & sub-slice invariants, flow-sensitive `T&?` null-safety, multi-return `result_0..result_7` contracts, Zero-TCB Houdini loop synthesis, and race-free parallel loops directly via K's zero-dependency built-in prover (`k verify`), with CI gates via `--check-freeze`, `--sarif`, `--proof-cert`, `--verify-cert`, `--emit-smt2`, and `--dir`.
+- **Prefer verified stdlib helpers on safety-critical boundaries**: use `math.checked` (`add_i64`/`sat_add_i64`), `math.geom2d` (`AABB2`/`lerp_f64`), `compress.columnar`, `collections.ringbuf`, `storage.wal`, `resilience`, and the other 40 formally verified core stdlib modules (`test/stdlib_verify.lock`, 158 obligations) instead of ad-hoc hand-rolled arithmetic.
 
 ```klang
 import std;
@@ -306,5 +306,5 @@ auth_match=true auth_miss=false
 ## Next steps
 
 - [Production Cookbook](cookbook.md) — full HTTP/TLS 1.3, tracing, resilience, SQL pool, PKCS#8/CSR, and CLI recipes.
-- [Standard Library Guide](stdlib.md) — all 153 zero-dependency pure-K modules.
+- [Standard Library Guide](stdlib.md) — all 168 zero-dependency pure-K modules.
 - [Language Reference](reference.md) — complete grammar, lifetime rules, and C ABI.

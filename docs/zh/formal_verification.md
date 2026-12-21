@@ -178,15 +178,18 @@ fn main() {
 
 ---
 
-## 7. V14–V16 高级验证能力（`T&?`、多返回值、`as!`、嵌套结构体、子切片、Houdini 与有界浮点）
+## 7. V14–V20 高级验证能力（`T&?`、多返回值、`as!`、嵌套结构体、子切片、内置有界浮点、容器/SoA、`while`-Houdini、`--verify-cert` 与 `--emit-smt2`）
 
 - **流敏感可空引用（`T&?`、`Struct&?`，`S-022`）**：为每个可空引用追踪显式布尔 `is_non_null` 谓词，并在 `if p`、`p ?? default`、`!= null` 分支中自动收窄；对未判空的 `T&?` 解引用直接生成非空验证条件，绝不静默假定非空。
 - **多返回值契约（`result_0..result_7`）与精确回绕转换 `as!`（`S-023`）**：多返回值函数（`-> i64, bool`）可在 `ensures` 中按槽位约束 `result_0`、`result_1` 等，并在调用点通过 `let q, ok = ...` 自动传播后置条件；`x as! T` 按精确二进制补码/取模语义编码（与运行时完全一致），而 `x as T` 显式生成范围不越界验证条件。
-- **嵌套标量结构体、子切片 `xs[lo..hi]` 与零可信基 Template Houdini（`S-024`）**：
+- **嵌套标量结构体、子切片 `xs[lo..hi]` 与零可信基 Template Houdini（`S-024`、`S-028`）**：
   - 嵌套标量结构体在构造、入参读取与链式字段修改（`r.origin.x += dx`）时自动联合校验内/外层 `struct invariant`。
   - 子切片 `xs[lo..hi]` 自动生成 `0 <= lo <= hi <= xs.len` 边界条件，保持元素映射 `sub[k] == xs[lo + k]`，并支持诸如 `distinct(xs[0..mid], xs[mid..xs.len])` 的切片不相交证明。
-  - 省略或仅写部分手工 `invariant` 的循环会自动启用**零可信基 Template Houdini**：所有综合候选不变量均须独立通过霍尔基例 + 保持性双重证明后才可生效，绝不扩大可信计算基（TCB）。
-- **有界浮点 `Real` 契约（`--solver z3`，`S-025`）**：在 `--solver z3` 下要求显式有界有限输入范围（`-B <= x && x <= B`）并校验浮点除零；在 `--solver builtin` 下浮点义务严格 fail-closed 返回 `Unknown`，绝不放宽声音性。
+  - 省略或仅写部分手工 `invariant` 的 `for` 与 `while` 循环会自动启用**零可信基 Template Houdini**（含 `while` 自动良基终止性度量综合）：所有综合候选不变量均须独立通过霍尔基例 + 保持性 + 终止性证明后才可生效，绝不扩大可信计算基（TCB）。
+- **零外部依赖内置有界浮点 `Real` 契约（`S-025`、`S-026`）**：默认 `--solver builtin` 即可零依赖原生证明（与 `--solver z3` 完全一致），基于精确缩放实数 Fourier-Motzkin + FM 行紧化 McCormick 双线性包络 + 凸组合包络 + 传递式浮点 `struct invariant`（如 `AABB2`、`lerp_f64`）。未显式给出有限上下界的浮点参数严格 fail-closed 返回 `Unknown`，浮点除零直接捕获为 `Counterexample`。
+- **可增长/有界容器、结构体定长数组字段与 SoA 结构体切片（`S-027`）**：支持 `T[>..]` / `T[..N]`（`push`/`pop`/`pop_n`/`clear`/`len`/`cap`/`old(buf.len)` 与容量/下溢 VC、`for` 循环 `push` Houdini）、结构体定长标量数组字段（`Ring8 { data: i64[8] }`）以及标量结构体切片 SoA 建模（`Point[:]` 读写与 `struct invariant` 自动重验证）。
+- **64 变量内置求解器、变量移位/位运算与复合相等性（`S-028`）**：纯 K 多项式引擎扩展至 **64 个符号变量**，支持 `0 <= k < 64` 变量移位 VC（`x << k`/`x >> k`）、非负位运算区间公理（`x & y`、`x | y`、`x ^ x == 0`）与复合标量结构体/枚举 `==`/`!=`。
+- **离线密码学验签 `--verify-cert` 与可复现 `--emit-smt2` 审计导出（`S-029`、`S-030`）**：`--verify-cert <cert.json> <file.k>` 无需调用任何求解器即可离线校验 `certificate_sha256`、`source_sha256` 与 `contracts_sha256`（对证书篡改或源码漂移 fail-closed 拒收）；`--emit-smt2 <dir>` 在 `--solver builtin` 下同样可导出逐条 `K_WITNESS`/`K_MUTANT`/`K_PROOF` SMT-LIB2 脚本供独立外部审计。
 
 ```klang
 struct Point { x: i64 = 0, y: i64 = 0, invariant nn: x >= 0 && y >= 0, }
@@ -248,14 +251,14 @@ k verify --bmc --unwind 16 --json app.k
 # 6. 导出完整 C11 CBMC/ESBMC 校验桩（支持标量、结构体+不变量、切片与枚举）
 k verify --emit-bmc harness.c --unwind 16 app.k
 
-# 7. 导出 SARIF 2.1.0 报告与防篡改 SHA-256 证明证书（仅在全量通过时签发）
-k verify --sarif report.sarif.json --proof-cert app.cert.json app.k
+# 7. 导出 SARIF 2.1.0 报告、防篡改 SHA-256 证明证书与可复现 SMT-LIB2 审计脚本（全程零 Z3 依赖）
+k verify --sarif report.sarif.json --proof-cert app.cert.json --emit-smt2 audit_smt2/ app.k
 
-# 8. 递归批量验证目录下全部 .k 源文件（fail-closed）
+# 8. 离线密码学验签证明证书（零求解器调用，自动拦截篡改与源码漂移）
+k verify --verify-cert app.cert.json app.k
+
+# 9. 递归批量验证目录下全部 .k 源文件（fail-closed）
 k verify --dir src/
-
-# 9. 使用 Z3 验证显式有界浮点契约（S-025，含除零检查与 NaN/Inf 排除）
-k verify --solver z3 float_math.k
 
 # 10. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
 k claims --json --fail-on-assumed-ffi app.k
@@ -265,12 +268,12 @@ k claims --json --fail-on-assumed-ffi app.k
 
 ## 9. 编译器自身元验证与已验证核心标准库
 
-K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、零可信基 Houdini、有界浮点以及声明缓存/证书协议均通过 `verification/verify_all.py` 接受自动化形式化元验证：
+K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、`for`/`while` 零可信基 Houdini、内置有界浮点与 McCormick 包络、可增长/有界容器与 SoA 切片、变量移位/位运算、离线验签证书以及 SMT-LIB2 审计导出均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **28 条 Z3 SMT2 声音性定理 + 21 个植入变异体**（`verification/bce_and_restrict.smt2`）
-- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，穷举 8,909,121 状态、`queue=0` 并捕获缓存键削弱与未验签发证书 2 个变异体）
-- **20 个核心标准库模块形式化验证门禁**（63 条核心契约由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验）
-- 完整声音性记录（`S-001`–`S-025`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
+- **36 条 Z3 SMT2 声音性定理 + 28 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，6 条不变量、`queue=0`，捕获 3/3 变异体含 `CertBindsAllSpecs` 与 `VerifyCertDetectsTampering`）
+- **40 个核心标准库模块形式化验证门禁**（158 条核心契约由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `math.geom2d` 的 V17 内置有界浮点证明）
+- 完整声音性记录（`S-001`–`S-030`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
 ## 下一步阅读
 

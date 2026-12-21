@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### V17–V20 Zero-Dependency Formal Verification 100% Closure, 40 Verified Stdlib Modules & Waves 14–16 Pure-K Stdlib (168 Modules Total)
+
+- **V17–V20 Native Formal Prover (`src/k/verify_native.k`, `src/k/verify_smt.k`, `src/k/cli_main.k`, `src/k/cli_help.k`, `src/k/selfhost.k`)**:
+  - **V17 (`S-026`)**: Pure-K zero-dependency builtin finite-float (`f64`/`f32`) prover with exact scaled Real Fourier-Motzkin + FM-tightened McCormick bilinear envelopes + convex-combination hull + transitive float `struct invariant` verification (`AABB2`) — 100% parity with `--solver z3` without installing Z3.
+  - **V18 (`S-027`)**: Growable `T[>..]` & bounded `T[..N]` container verification (`push`/`pop`/`pop_n`/`clear`/`len`/`cap`/`old(buf.len)`, capacity/underflow VCs, annotation-free `for`-loop push Houdini), fixed-size scalar array fields inside structs (`Ring8 { data: i64[8] }`), and SoA scalar-struct slices (`Point[:]` read/write + `struct invariant` preservation) across both builtin and Z3 backends.
+  - **V19 (`S-028`)**: `while`-loop Zero-TCB Template Houdini invariant & termination synthesis (`vn_tr_while_loop_houdini`), 64-variable polynomial solver (`VN_MAX_VARS` 32→64), variable shifts (`x << k`/`x >> k`) & non-negative bitwise range axioms (`x & y`, `x | y`, `x ^ y`, `x ^ x == 0`), and composite scalar struct/enum `==`/`!=`.
+  - **V20 (`S-029`, `S-030`)**: Cryptographic offline proof-certificate verification (`k verify --verify-cert <cert.json> <file.k>`, zero solver invocations, fail-closed tamper & source-drift rejection) and reproducible SMT-LIB2 audit export (`k verify --emit-smt2 <dir>` working on both `--solver builtin` and `--solver z3`), plus 24-section dual-mode `test/diff_backends.py` and 3-stage byte-for-byte self-hosting fixed point (`bootstrap/k_selfhost.{c,h}`).
+  - **Meta-Verification (`verification/verify_all.py`)**: Expanded to **36 Z3 SMT2 soundness theorems + 28 planted mutants** (`verification/bce_and_restrict.smt2`) and **TLA+ / TLC** (`verification/ClaimsCacheProtocol.tla`, 6 invariants including `VerifyCertDetectsTampering`, `3/3` planted mutants caught).
+- **40 Formally Verified Core Stdlib Modules CI Gate (`test/stdlib_verify_gate.py`, `test/stdlib_verify.lock`)**:
+  - Expanded verified core stdlib from 20 → **40 modules / 158 `SMT-Verified` obligations** across 66 target groups on K's zero-dependency builtin prover (adding `sync.lease`, `rate`, `encoding.leb128`, `hash`, `http.headers` + all 15 Wave 14–16 modules including V17 builtin finite-float proofs in `math.geom2d`).
+- **Waves 14–16 — 15 New Zero-Dependency Pure-K Stdlib Modules (153 → 168 Modules Total)**:
+  - **Wave 14 (Wire Protocols & Storage)**: `net.resp` (RESP2/RESP3), `net.pgwire` (PostgreSQL v3 framing), `net.mqtt` (MQTT 3.1.1/5.0 codec), `storage.wal` (CRC-32C framed WAL with torn-tail recovery), `storage.lsm` (sorted MemTable, tombstone compaction merge, binary SSTable).
+  - **Wave 15 (Systems DS & Distributed CRDT)**: `collections.skip_list`, `collections.rope`, `collections.bitvec` (popcount/rank1/select1), `text.aho_corasick` (BFS multi-pattern automaton), `sync.crdt` (GCounter, PNCounter, LWWRegister, ORSet).
+  - **Wave 16 (Scientific, Geometry, Security & Diagnostics)**: `math.fft` (Radix-2 Cooley-Tukey FFT/IFFT), `math.geom2d` (V17 builtin finite-float `AABB2` + `lerp_f64` + 2D geometry), `math.poly` (Horner/add/mul/deriv), `security.oauth2` (RFC 7636 PKCE `S256` verified against Appendix B), `diag.pprof` (Gregg folded flamegraph + Speedscope JSON) — all passing **100.00% exact line coverage** (`S5:stdlib_k`).
+
 ### V14–V16 Native Formal Verification Self-Closure, Verified Core Stdlib Gate & Waves 12–13 Pure-K Stdlib (153 Modules Total)
 
 - **V14–V16 Native Formal Prover (`src/k/verify_smt.k`, `src/k/verify_native.k`, `src/k/cli_main.k`, `src/k/cli_help.k`)**:

@@ -161,11 +161,11 @@
 
 </details>
 
-The standard library ships **153 zero-dependency pure-K modules** under `stdlib/` (including **20 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
+The standard library ships **168 zero-dependency pure-K modules** under `stdlib/` (including **40 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
 
-> **Formally Verified Core Stdlib (20 modules / 63 `SMT-Verified` obligations):** `std`, `binary`, `collections.ringbuf`, `collections.fenwick`, `collections.union_find`, `collections.interval`, `heap`, `math.rational`, `time`, `resilience`, `math.checked`, `math.linalg`, `collections.sparse_set`, `collections.piece_table`, `collections.consistent_hash`, `text.glob`, `text.scanner`, `compress.columnar`, `encoding.json_schema`, and `fsm` are continuously checked via `test/stdlib_verify_gate.py` (`k verify --solver builtin --check-freeze`).
+> **Formally Verified Core Stdlib (40 modules / 158 `SMT-Verified` obligations):** `std`, `binary`, `collections.ringbuf`, `collections.fenwick`, `collections.union_find`, `collections.interval`, `heap`, `math.rational`, `time`, `resilience`, `math.checked`, `math.linalg`, `collections.sparse_set`, `collections.piece_table`, `collections.consistent_hash`, `text.glob`, `text.scanner`, `compress.columnar`, `encoding.json_schema`, `fsm`, `sync.lease`, `rate`, `encoding.leb128`, `hash`, `http.headers`, `net.resp`, `net.pgwire`, `net.mqtt`, `storage.wal`, `storage.lsm`, `collections.skip_list`, `collections.rope`, `collections.bitvec`, `text.aho_corasick`, `sync.crdt`, `math.fft`, `math.geom2d` (V17 builtin finite-float!), `math.poly`, `security.oauth2`, and `diag.pprof` are continuously checked via `test/stdlib_verify_gate.py` (`k verify --solver builtin --check-freeze`).
 
-Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.lease`, `sys`, `dictionary`, `collections`, `collections.{bloom,btree,cms,consistent_hash,fenwick,graph,hll,interval,piece_table,ringbuf,sparse_set,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,linalg,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{columnar,gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
+Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.{lease,crdt}`, `storage.{wal,lsm}`, `sys`, `dictionary`, `collections`, `collections.{bitvec,bloom,btree,cms,consistent_hash,fenwick,graph,hll,interval,piece_table,ringbuf,rope,skip_list,sparse_set,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,fft,geom2d,linalg,poly,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `diag.pprof`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{dns,grpc,ip,mac,mqtt,pgwire,resp,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `security.oauth2`, `jwt`, `tls`, `http.{cache,client,cookie,cors,h2,headers,mime,pool,router,server,signature,sse}`, `compress.{columnar,gzip,lz4}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{aho_corasick,case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -255,7 +255,7 @@ The library uses these conventions:
   applications should use the public pool operations.
 
 <a id="module-map"></a>
-## Module Map by Domain (153 Pure-K Modules)
+## Module Map by Domain (168 Pure-K Modules)
 
 | Domain | Modules |
 |---|---|
@@ -4648,3 +4648,21 @@ JSON Schema Draft-2020-12 subset validator (`import encoding.json_schema;`, name
 Deterministic table-driven finite state machine (`import fsm;`, namespace `fsm`):
 
 - `Machine` with `init`, duplicate-checked `add_transition`, `can_step`, `step`, `reset`, `history_slice`, and BFS `is_reachable`, backed by verified `fsm_valid_state`.
+
+## Waves 14–16 Wire Protocols, Storage, CRDT, Systems DS, Scientific Math, OAuth2 & Profiler
+
+- **`net.resp`** (`resp`): Redis RESP2/RESP3 wire encoder & streaming frame parser (`encode_simple`/`error`/`int`/`bulk`/`bool`/`array_hdr`, `decode_frame`), verified framing invariants.
+- **`net.pgwire`** (`pgwire`): PostgreSQL v3.0 wire protocol framing (`encode_startup`/`query`/`sync`/`terminate`/`tagged`, `decode_msg`, `parse_ready_status`, `parse_data_row_cols`), verified body/frame lengths & transaction status.
+- **`net.mqtt`** (`mqtt`): MQTT 3.1.1/5.0 fixed header + variable-byte remaining-length codec (`encode_connect`/`publish`/`pingreq`/`disconnect`, `decode_packet`, `parse_publish`), verified QoS & varint bounds.
+- **`storage.wal`** (`wal`): Crash-safe CRC-32C framed Write-Ahead Log (`append_record`, `scan_next`, `recover_prefix` torn-tail & tamper recovery), verified wire size & monotonic LSNs.
+- **`storage.lsm`** (`lsm`): Pure-K LSM-tree core (`MemTable` `put`/`del`/`get`, two-way tombstone compaction `merge`, binary `encode_sstable` / `sstable_get`), verified slot & midpoint invariants.
+- **`collections.skip_list`** (`skip_list`): Arena-backed probabilistic skip list (`insert`/`get`/`remove`/`range_count`), verified level & count invariants.
+- **`collections.rope`** (`rope`): Arena-backed Rope text buffer (`append_bytes`/`byte_at`/`insert_at`/`delete_range`/`to_bytes`), verified index & position clamping.
+- **`collections.bitvec`** (`bitvec`): Dense dynamic bit-vector (`set`/`clear`/`toggle`/`get`/`popcount`/`rank1`/`select1`/`and_with`/`or_with`), verified word/bit addressing.
+- **`text.aho_corasick`** (`aho_corasick`): Linear-time multi-pattern automaton (`add_pattern`, BFS `build`, `count_matches`, `find_first`), verified state & match-start invariants.
+- **`sync.crdt`** (`crdt`): State-based CRDTs (`GCounter`, `PNCounter`, `LWWRegister`, `ORSet`) with verified join-semilattice & deterministic tie-break invariants.
+- **`math.fft`** (`fft`): In-place iterative Radix-2 Cooley-Tukey FFT/IFFT (`forward`, `inverse`, `magnitude_sq`), verified radix-2 stride & butterfly indexing.
+- **`math.geom2d`** (`geom2d`): 2D computational geometry (`Vec2`, `AABB2` with V17 zero-dependency builtin finite-float `struct invariant`, `aabb_make`/`width`/`height`/`contains`/`intersects`, `lerp_f64`, `dot2`/`cross2`/`point_in_triangle`/`polygon_area2`).
+- **`math.poly`** (`poly`): Dense univariate polynomial algebra (`degree`, Horner `eval`, `add`, `mul`, `deriv`), verified output-length invariants.
+- **`security.oauth2`** (`oauth2`): RFC 7636 OAuth 2.0 PKCE `S256` (`validate_verifier`, `pkce_s256_challenge`, constant-time `pkce_verify_s256`, `build_auth_url`, `oauth_token_expired`), verified against RFC 7636 Appendix B.
+- **`diag.pprof`** (`pprof`): Stack-sample profiler aggregator (`add_sample`, Gregg `export_folded` flamegraph, `export_speedscope_json`), verified weight & percentage invariants.

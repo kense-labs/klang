@@ -187,6 +187,8 @@ k verify app.k --json
 | `--freeze <lock>` / `--check-freeze <lock>` | `verify` | 生成或校验所有函数限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`may_abort`）、契约与 FFI 清单的 SHA-256 哈希锁；任何削弱都会触发 `ESCAPE_HATCH` 失败。 |
 | `--sarif <path>` | `verify` | 输出 SARIF 2.1.0 静态分析报告至 `<path>`，便于集成 IDE 与代码扫描平台。 |
 | `--proof-cert <path>` | `verify` | 仅当全部验证义务通过时签发防篡改 SHA-256 证明证书至 `<path>`（受 `CertBindsAllSpecs` 不变量保护）。 |
+| `--verify-cert <path>` | `verify` | 离线密码学验签 `--proof-cert` 证明证书与当前源码/契约（零求解器调用；篡改或源码漂移立即 fail-closed 拒收）。 |
+| `--emit-smt2 <dir>` | `verify` | 将逐条验证义务导出为可独立外部审计的 SMT-LIB2 脚本（`K_WITNESS`/`K_MUTANT`/`K_PROOF`）至 `<dir>`（同时支持 `--solver builtin` 与 `--solver z3`）。 |
 | `--dir <dir>` | `verify` | 递归扫描并验证 `<dir>` 下全部 `.k` 源文件（fail-closed：任意文件失败或无 `.k` 文件均返回非零）。 |
 | `--emit-repro <dir>` / `--replay` | `verify` | 导出可独立编译运行的 K 反例复现文件，并可通过 `k run --no-bce` 自动编译回放以确认违约行为。 |
 | `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | 导出自包含 C11 CBMC/ESBMC 校验桩（支持标量、结构体与不变量、切片与枚举），`--unwind` 指定有界展开深度 `<N>`（默认 16）。 |

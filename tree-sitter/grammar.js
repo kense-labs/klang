@@ -1002,9 +1002,15 @@ module.exports = grammar({
 
     block_expression: $ => seq('block', field('body', $.block)),
 
+    loop_contract_clause: $ => choice(
+      $.invariant_declaration,
+      seq('decreases', field('measure', $._value_expression)),
+    ),
+
     while_expression: $ => seq(
       'while',
       field('condition', $._expression),
+      repeat($.loop_contract_clause),
       field('body', $.block),
     ),
 
@@ -1022,6 +1028,7 @@ module.exports = grammar({
       )),
       'in',
       field('iterable', choice($._expression, $.range_expression)),
+      repeat($.loop_contract_clause),
       field('body', $.block),
     ),
 

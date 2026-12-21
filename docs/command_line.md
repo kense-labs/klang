@@ -269,6 +269,8 @@ k verify app.k --json
 | `--freeze <lock>` / `--check-freeze <lock>` | `verify` | Record or enforce a cryptographic SHA-256 lock of all function qualifiers (`checkfree`, `abortfree`, `total`, `nowrap`, `may_abort`), contracts, and FFI assumptions; any weakening fails with `ESCAPE_HATCH`. |
 | `--sarif <path>` | `verify` | Write a SARIF 2.1.0 verification report to `<path>` for IDE/code-scanning integration. |
 | `--proof-cert <path>` | `verify` | Write a tamper-evident SHA-256 proof certificate to `<path>` strictly when every obligation passes (`CertBindsAllSpecs`). |
+| `--verify-cert <path>` | `verify` | Offline cryptographic verification of a `--proof-cert` JSON certificate against the current source & contracts (zero solver calls; rejects tampering/drift). |
+| `--emit-smt2 <dir>` | `verify` | Export reproducible per-obligation SMT-LIB2 audit scripts (`K_WITNESS`/`K_MUTANT`/`K_PROOF`) to `<dir>` (works on both `--solver builtin` and `--solver z3`). |
 | `--dir <dir>` | `verify` | Recursively discover and verify every `.k` file under `<dir>` (fail-closed if any file fails or directory has no `.k` files). |
 | `--emit-repro <dir>` / `--replay` | `verify` | Emit standalone K counterexample reproducer files and optionally compile/run them via `k run --no-bce` to confirm the contract failure dynamically. |
 | `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | Export a self-contained C11 CBMC/ESBMC verification harness (supporting scalars, structs + invariants, slices, and enums) with unwind bound `<N>` (default: 16). |
