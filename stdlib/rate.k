@@ -70,17 +70,22 @@ fn bucket_wait_ns(b: TokenBucket&, n: f64, now_ns: i64) -> i64 {
 // ============================================================================
 
 // Computes `min(max_ms, base_ms * 2^attempt)` without integer overflow.
-fn backoff_delay_ms(attempt: i64, base_ms: i64, max_ms: i64) -> i64 {
+fn backoff_delay_ms(attempt: i64, base_ms: i64, max_ms: i64) -> i64
+    ensures bounded: result >= 0 && (max_ms <= 0 || result <= max_ms)
+{
     if base_ms <= 0 || max_ms <= 0 { return 0; }
-    if attempt <= 0 { return min(base_ms, max_ms); }
-    var d = base_ms;
+    if attempt <= 0 { return if base_ms < max_ms { base_ms } else { max_ms }; }
+    var d = if base_ms < max_ms { base_ms } else { max_ms };
     var i: i64 = 0;
-    while i < attempt && d < max_ms {
+    while i < attempt && d < max_ms
+        invariant 0 <= i && i <= attempt && 1 <= d && d <= max_ms
+        decreases attempt - i
+    {
         if d > max_ms / 2 { return max_ms; }
         d *= 2;
         i += 1;
     }
-    return min(d, max_ms);
+    return d;
 }
 
 // AWS Full Jitter: uniform random delay in `[0, backoff_delay_ms(attempt, base_ms, max_ms)]`.
@@ -108,7 +113,10 @@ struct CircuitBreaker {
     opened_at_ns:      i64 = 0,
 }
 
-fn cb_init(failure_threshold: i64, success_threshold: i64, open_duration_ns: i64) -> CircuitBreaker {
+fn cb_init(failure_threshold: i64, success_threshold: i64, open_duration_ns: i64) -> CircuitBreaker
+    requires failure_threshold > 0 && success_threshold > 0 && open_duration_ns > 0
+    ensures closed: result.state == CB_CLOSED && result.failure_threshold == failure_threshold && result.success_threshold == success_threshold
+{
     assert(failure_threshold > 0 && success_threshold > 0 && open_duration_ns > 0);
     return CircuitBreaker {
         state:             CB_CLOSED,
@@ -118,7 +126,9 @@ fn cb_init(failure_threshold: i64, success_threshold: i64, open_duration_ns: i64
     };
 }
 
-fn cb_state(cb: CircuitBreaker&) -> i32 { return cb.state; }
+fn cb_state(cb: CircuitBreaker&) -> i32
+    ensures exact: result == cb.state
+{ return cb.state; }
 
 // Returns true if a call may proceed at `now_ns` (transitions OPEN -> HALF_OPEN after cooldown).
 fn cb_allow(cb: CircuitBreaker&, now_ns: i64) -> bool {

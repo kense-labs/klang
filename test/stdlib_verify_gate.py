@@ -41,6 +41,16 @@ import text.scanner;
 import compress.columnar;
 import encoding.json_schema;
 import fsm;
+import sync.lease;
+import rate;
+import encoding.leb128;
+import hash;
+import http.headers;
+import net.resp;
+import net.pgwire;
+import net.mqtt;
+import storage.wal;
+import storage.lsm;
 
 fn main() {
     // 1. std
@@ -120,6 +130,43 @@ fn main() {
     let _ = json_schema::len_in_bounds(5, 1, 10);
     // 20. fsm (Wave 13)
     let _ = fsm::fsm_valid_state(1, 4);
+    // 21. sync.lease (M5)
+    let _ = lease::sat_add_ms(10, 20);
+    // 22. rate (M5)
+    let _ = rate::backoff_delay_ms(3, 10, 100);
+    var cb_r = rate::cb_init(3, 2, 1000);
+    let _ = rate::cb_state(cb_r);
+    // 23. encoding.leb128 (M5)
+    let _ = leb128::zigzag_encode(-3);
+    let _ = leb128::zigzag_decode(5);
+    // 24. hash (M5)
+    let _ = hash::crc32_init();
+    let _ = hash::crc32c_init();
+    let _ = hash::adler32_init();
+    let hf = hash::fnv1a_init();
+    let _ = hash::fnv1a_final(hf);
+    // 25. http.headers (M5)
+    let _ = http_headers::to_lower(65);
+    // 26. net.resp (Wave 14)
+    let _ = resp::resp_kind_valid(resp::RESP_SIMPLE);
+    let _ = resp::resp_frame_remaining(2, 5);
+    let _ = resp::resp_valid_array_count(3, 10);
+    // 27. net.pgwire (Wave 14)
+    let _ = pgwire::pg_body_len(10);
+    let _ = pgwire::pg_frame_total_len(6);
+    let _ = pgwire::pg_tx_status_valid('I');
+    // 28. net.mqtt (Wave 14)
+    let _ = mqtt::mqtt_varint_len(128);
+    let _ = mqtt::mqtt_pack_fixed_hdr(mqtt::MQTT_PUBLISH, 2);
+    let _ = mqtt::mqtt_valid_qos(1);
+    // 29. storage.wal (Wave 14)
+    let _ = wal::wal_record_wire_size(10);
+    let _ = wal::wal_next_lsn(5);
+    let _ = wal::wal_can_read_header(0, 20);
+    // 30. storage.lsm (Wave 14)
+    let _ = lsm::lsm_valid_slot(0, 3);
+    let _ = lsm::lsm_merge_upper_bound(3, 4);
+    let _ = lsm::lsm_midpoint(0, 10);
 }
 """
 
@@ -160,6 +207,22 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("columnar::zigzag", ["columnar::zigzag_encode", "columnar::zigzag_decode", "columnar::zigzag_encode_i32", "columnar::zigzag_decode_i32", "columnar::zigzag_roundtrip_i32"]),
     ("json_schema::len_in_bounds", ["json_schema::len_in_bounds"]),
     ("fsm::fsm_valid_state", ["fsm::fsm_valid_state"]),
+    ("lease::sat_add_ms", ["lease::sat_add_ms"]),
+    ("rate::backoff_delay_ms", ["rate::backoff_delay_ms"]),
+    ("rate::cb_init", ["rate::cb_init"]),
+    ("rate::cb_state", ["rate::cb_state"]),
+    ("leb128::zigzag_", ["leb128::zigzag_encode", "leb128::zigzag_decode"]),
+    ("hash::crc32_init", ["hash::crc32_init"]),
+    ("hash::crc32c_init", ["hash::crc32c_init"]),
+    ("hash::adler32_init", ["hash::adler32_init"]),
+    ("hash::fnv1a_init", ["hash::fnv1a_init"]),
+    ("hash::fnv1a_final", ["hash::fnv1a_final"]),
+    ("http_headers::to_lower", ["http_headers::to_lower"]),
+    ("resp::resp_", ["resp::resp_kind_valid", "resp::resp_frame_remaining", "resp::resp_valid_array_count"]),
+    ("pgwire::pg_", ["pgwire::pg_body_len", "pgwire::pg_frame_total_len", "pgwire::pg_tx_status_valid"]),
+    ("mqtt::mqtt_", ["mqtt::mqtt_varint_len", "mqtt::mqtt_pack_fixed_hdr", "mqtt::mqtt_valid_qos"]),
+    ("wal::wal_", ["wal::wal_record_wire_size", "wal::wal_next_lsn", "wal::wal_can_read_header"]),
+    ("lsm::lsm_", ["lsm::lsm_valid_slot", "lsm::lsm_merge_upper_bound", "lsm::lsm_midpoint"]),
 ]
 
 

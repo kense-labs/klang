@@ -6,15 +6,20 @@ namespace leb128;
 import std;
 
 // ZigZag-encode a signed 64-bit integer so small-magnitude negative values encode compactly.
-fn zigzag_encode(v: i64) -> u64 {
-    let u = v as! u64;
-    let sign = (v >> 63) as! u64;
-    return (u << 1) ^ sign;
+fn zigzag_encode(v: i64) -> u64
+    ensures parity_zero: (v == 0) == (result == 0) && (v >= 0) == (result % 2 == 0)
+{
+    if v >= 0 { return (v as! u64) * 2; }
+    return ((-(v + 1)) as! u64) * 2 + 1;
 }
 
 // Invert `zigzag_encode`.
-fn zigzag_decode(u: u64) -> i64 {
-    return ((u >> 1) ^ (0 - (u & 1))) as! i64;
+fn zigzag_decode(u: u64) -> i64
+    ensures sign_zero: (u == 0) == (result == 0) && (u % 2 == 0) == (result >= 0)
+{
+    let half = (u / 2) as! i64;
+    if u % 2 == 0 { return half; }
+    return -half - 1;
 }
 
 // Encode `v` as canonical unsigned LEB128 (1..10 bytes) appended to `out`.

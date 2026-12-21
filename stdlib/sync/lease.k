@@ -8,7 +8,10 @@ import std;
 
 const I64_MAX_VAL: i64 = 0x7fffffffffffffff;
 
-fn sat_add_ms(now_ms: i64, ttl_ms: i64) -> i64 {
+fn sat_add_ms(now_ms: i64, ttl_ms: i64) -> i64
+    requires now_ms >= 0 && ttl_ms >= 0
+    ensures non_decreasing: result >= now_ms && result >= ttl_ms
+{
     if ttl_ms > I64_MAX_VAL - now_ms { return I64_MAX_VAL; }
     return now_ms + ttl_ms;
 }

@@ -24,7 +24,9 @@ struct Crc32 {
     state: u32 = 0xffffffff,
 }
 
-fn crc32_init() -> Crc32 { return Crc32 { .. }; }
+fn crc32_init() -> Crc32
+    ensures init_val: result.state == 0xffffffff
+{ return Crc32 { .. }; }
 
 fn crc32_update(st: Crc32&, data: const u8[:]) {
     var c = st.state;
@@ -59,7 +61,9 @@ struct Crc32c {
     state: u32 = 0xffffffff,
 }
 
-fn crc32c_init() -> Crc32c { return Crc32c { .. }; }
+fn crc32c_init() -> Crc32c
+    ensures init_val: result.state == 0xffffffff
+{ return Crc32c { .. }; }
 
 fn crc32c_update(st: Crc32c&, data: const u8[:]) {
     var c = st.state;
@@ -88,7 +92,9 @@ struct Adler32 {
     s2: u32 = 0,
 }
 
-fn adler32_init() -> Adler32 { return Adler32 { .. }; }
+fn adler32_init() -> Adler32
+    ensures init_val: result.s1 == 1 && result.s2 == 0
+{ return Adler32 { .. }; }
 
 fn adler32_update(st: Adler32&, data: const u8[:]) {
     var a = st.s1;
@@ -125,7 +131,9 @@ struct Fnv1a64 {
     state: u64 = 0xcbf29ce484222325,
 }
 
-fn fnv1a_init() -> Fnv1a64 { return Fnv1a64 { .. }; }
+fn fnv1a_init() -> Fnv1a64
+    ensures init_val: result.state == 0xcbf29ce484222325
+{ return Fnv1a64 { .. }; }
 
 fn fnv1a_update(st: Fnv1a64&, data: const u8[:]) {
     var h = st.state;
@@ -136,7 +144,9 @@ fn fnv1a_update(st: Fnv1a64&, data: const u8[:]) {
     st.state = h;
 }
 
-fn fnv1a_final(st: Fnv1a64) -> u64 { return st.state; }
+fn fnv1a_final(st: Fnv1a64) -> u64
+    ensures exact: result == st.state
+{ return st.state; }
 
 fn fnv1a_64(data: const u8[:]) -> u64 {
     var st = fnv1a_init();

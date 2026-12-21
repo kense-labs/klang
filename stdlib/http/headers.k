@@ -6,7 +6,9 @@ namespace http_headers;
 import std;
 import base64;
 
-fn to_lower(c: u8) -> u8 {
+fn to_lower(c: u8) -> u8
+    ensures ascii_lower: (c >= 'A' && c <= 'Z' && result == c + 32) || ((c < 'A' || c > 'Z') && result == c)
+{
     return if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c };
 }
 
