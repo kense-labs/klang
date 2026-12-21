@@ -89,6 +89,10 @@ import diag.histogram;
 import net.redis;
 import crypto.ocsp;
 import diag.fuzz;
+import net.pg;
+import security.secret;
+import http.health;
+import diag.audit;
 
 fn main() {
     // 1. std
@@ -369,6 +373,22 @@ fn main() {
     let _ = fuzz::fuzz_valid_budget(1000, 256);
     let _ = fuzz::fuzz_pick_index(42, 10);
     let _ = fuzz::fuzz_clamp_len(12, 64);
+    // 69. net.pg (Wave 22 — GA-1 PostgreSQL TCP client)
+    let _ = pg::pg_valid_port(5432);
+    let _ = pg::pg_valid_timeout(5000);
+    let _ = pg::pg_buf_avail(32, 8);
+    // 70. security.secret (Wave 22 — GA-4 zero-leak secret & key rotation)
+    let _ = secret::secret_valid_len(32);
+    let _ = secret::secret_redact_visible(20, 4);
+    let _ = secret::secret_epoch_valid(2, 1, 10);
+    // 71. http.health (Wave 22 — GA-4 K8s health/readiness semilattice)
+    let _ = health::health_valid_status(health::STATUS_UP);
+    let _ = health::health_aggregate(health::STATUS_UP, health::STATUS_DEGRADED);
+    let _ = health::health_http_code(health::STATUS_UP, false);
+    // 72. diag.audit (Wave 22 — GA-4 tamper-evident hash-chained audit log)
+    let _ = audit::audit_next_seq(0);
+    let _ = audit::audit_valid_index(0, 1);
+    let _ = audit::audit_hash_offset(2);
 }
 """
 
@@ -476,6 +496,10 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("redis::redis_", ["redis::redis_valid_port", "redis::redis_valid_timeout", "redis::redis_buf_avail"]),
     ("ocsp::ocsp_", ["ocsp::ocsp_valid_resp_status", "ocsp::ocsp_valid_cert_status", "ocsp::ocsp_within_validity"]),
     ("fuzz::fuzz_", ["fuzz::fuzz_valid_budget", "fuzz::fuzz_pick_index", "fuzz::fuzz_clamp_len"]),
+    ("pg::pg_", ["pg::pg_valid_port", "pg::pg_valid_timeout", "pg::pg_buf_avail"]),
+    ("secret::secret_", ["secret::secret_valid_len", "secret::secret_redact_visible", "secret::secret_epoch_valid"]),
+    ("health::health_", ["health::health_valid_status", "health::health_aggregate", "health::health_http_code"]),
+    ("audit::audit_", ["audit::audit_next_seq", "audit::audit_valid_index", "audit::audit_hash_offset"]),
 ]
 
 
