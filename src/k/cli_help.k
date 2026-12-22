@@ -304,6 +304,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
 
             Options:
               --only prefix         Verify only functions whose qualified name starts with prefix.
+              --only @file          Batch builtin --json verification, one prefix per line.
+                                    --check-freeze DIR reads mod_0.lock, mod_1.lock, ...
               --solver path         Prover backend: builtin (default, pure K) or external solver (e.g. z3).
               --timeout ms          Per-obligation solver timeout in milliseconds (default: 5000).
               --no-cache            Bypass the SHA-256 proof cache under K_HOME/verify-cache.

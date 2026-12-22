@@ -9735,13 +9735,6 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         }
     }
     let use_builtin = !opts.cross_check && (solver_req.len == 0 || sh_bytes_eq(solver_req, "builtin"));
-    var solver_path: u8[>..] = [];
-    let z3_req = if opts.cross_check && (solver_req.len == 0 || sh_bytes_eq(solver_req, "builtin")) { "z3" } else { solver_req };
-    let has_solver = if use_builtin { true } else { vsmt_find_solver(z3_req, solver_path) };
-    let solver_label = if opts.cross_check { "cross-check:builtin+z3" } else if use_builtin { "builtin" } else { solver_req };
-    var cnt_cross_checked:  i64 = 0;
-    var cnt_cross_disagree: i64 = 0;
-
     // Bind the builtin cache to the transitive source and module graph.
     // A callee contract or global constant can change without changing the caller.
     var program_key: u8[>..] = [];
@@ -9796,6 +9789,89 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
     }
     var prog_ffi: u32[>..] = [];
     bce_collect_reachable_ffi(all_seeds[..], prog_ffi);
+
+    if only_prefix.len == 0 || only_prefix[0] != '@' {
+        return vsmt_verify_scope(out, only_prefix, solver_req, freeze_path, check_freeze_path,
+                                 emit_repro_dir, emit_bmc_path, sarif_path, cert_path, exe_path,
+                                 opts, first_check[..], next_check[..], has_spec[..], prog_ffi[..], program_key[..]);
+    }
+
+    // Batch only read-only reports. No scope can overwrite another scope's artifacts.
+    if !opts.json_mode || !use_builtin || opts.bmc_mode || opts.replay || opts.no_mutant ||
+       freeze_path.len > 0 || emit_repro_dir.len > 0 || emit_bmc_path.len > 0 ||
+       sarif_path.len > 0 || cert_path.len > 0 || g_sh_verify_emit_smt2.len > 0 {
+        return vsmt_batch_error(out, "batch verification requires --json and builtin without artifact outputs", opts.json_mode);
+    }
+    var manifest: u8[>..] = [];
+    if !read_file(only_prefix[1..], manifest) || manifest.len == 0 {
+        return vsmt_batch_error(out, "empty or unreadable verification manifest", true);
+    }
+    var reports: u8[>..] = [];
+    var start: i64 = 0;
+    var count: i64 = 0;
+    var passed = true;
+    while start < manifest.len {
+        var end = start;
+        while end < manifest.len && manifest[end] != '\n' { end += 1; }
+        let lo, hi = sh_trim_bounds(manifest[start..end]);
+        let prefix = manifest[start + lo..start + hi];
+        if prefix.len == 0 || prefix[0] == '@' || sh_find_sub(prefix, 0, "\0") >= 0 {
+            return vsmt_batch_error(out, "invalid verification prefix in manifest", true);
+        }
+        var lock: u8[>..] = [];
+        if check_freeze_path.len > 0 {
+            var leaf: u8[>..] = "mod_";
+            sh_append_i64(leaf, count);
+            leaf.append(".lock");
+            fs_join_path(check_freeze_path, leaf[..], lock);
+        }
+        var report: u8[>..] = [];
+        let rc = vsmt_verify_scope(report, prefix, solver_req, "", lock[..], "", "", "", "", exe_path,
+                                   opts, first_check[..], next_check[..], has_spec[..], prog_ffi[..], program_key[..]);
+        if rc != 0 { passed = false; }
+        if count > 0 { reports.push(','); }
+        reports.append("{\"prefix\":");
+        bce_json_append(reports, prefix);
+        reports.append(",\"result\":");
+        reports.append(report[..]);
+        reports.push('}');
+        count += 1;
+        start = end + 1;
+    }
+    out.append("{\"ok\":");
+    out.append(if passed { "true" } else { "false" });
+    out.append(",\"scopes\":[");
+    out.append(reports[..]);
+    out.append("]}\n");
+    return if passed { 0 } else { 1 };
+}
+
+fn vsmt_batch_error(out: u8[>..]&, message: const u8[:], json_mode: bool) -> i64 {
+    if json_mode {
+        out.append("{\"ok\":false,\"error\":");
+        bce_json_append(out, message);
+        out.append("}\n");
+    } else {
+        out.append(message);
+        out.push('\n');
+    }
+    return 1;
+}
+
+fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8[:],
+                   freeze_path:    const u8[:], check_freeze_path: const u8[:],
+                   emit_repro_dir: const u8[:], emit_bmc_path: const u8[:],
+                   sarif_path:     const u8[:], cert_path: const u8[:],
+                   exe_path:       const u8[:],
+                   opts: VsmtOpts, first_check: const i64[:], next_check: const i64[:],
+                   has_spec: const bool[:], prog_ffi: const u32[:], program_key: const u8[:]) -> i64 {
+    let use_builtin = !opts.cross_check && (solver_req.len == 0 || sh_bytes_eq(solver_req, "builtin"));
+    var solver_path: u8[>..] = [];
+    let z3_req = if opts.cross_check && (solver_req.len == 0 || sh_bytes_eq(solver_req, "builtin")) { "z3" } else { solver_req };
+    let has_solver = if use_builtin { true } else { vsmt_find_solver(z3_req, solver_path) };
+    let solver_label = if opts.cross_check { "cross-check:builtin+z3" } else if use_builtin { "builtin" } else { solver_req };
+    var cnt_cross_checked:  i64 = 0;
+    var cnt_cross_disagree: i64 = 0;
 
     // Select user functions (skipping extern, synth_main, and erased `spec fn` from execution;
     // keep erased `spec fn` / `opaque spec fn` in `freeze_fns` so `--freeze` locks them too).

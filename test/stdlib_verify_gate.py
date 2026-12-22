@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed formal verification gate for K's verified core standard library.
 
-Runs `k verify --solver builtin --no-cache --json --only <prefix> --check-freeze <lock>`
+Runs `k verify --solver builtin --no-cache --json --only @manifest --check-freeze <dir>`
 against a harness exercising every formally verified core stdlib contract across:
   std, binary, collections.ringbuf, collections.fenwick, collections.union_find,
   collections.interval, heap, math.rational, time, resilience (+ Wave 12/13 modules).
@@ -650,12 +650,18 @@ TARGETS: list[tuple[str, list[str]]] = [
 
 def main() -> None:
     args = sys.argv[1:]
+    serial = "--serial" in args
+    if serial:
+        args.remove("--serial")
+    compare = "--compare" in args
+    if compare:
+        args.remove("--compare")
     update_lock = False
     if "--update-lock" in args:
         update_lock = True
         args.remove("--update-lock")
-    if len(args) != 1:
-        raise SystemExit(f"usage: {sys.argv[0]} [--update-lock] <path/to/k>")
+    if len(args) != 1 or (compare and (serial or update_lock)):
+        raise SystemExit(f"usage: {sys.argv[0]} [--serial | --compare | --update-lock] <path/to/k>")
     exe = Path(args[0]).resolve()
 
     existing_locks: dict[str, str] = {}
@@ -674,32 +680,46 @@ def main() -> None:
         env = dict(os.environ)
         env["K_HOME"] = str(tdp / "khome")
 
-        for idx, (prefix, expected_fns) in enumerate(TARGETS):
-            mod_lock = tdp / f"mod_{idx}.lock"
-            if not update_lock:
+        base = [str(exe), "verify", "--stdlib", str(ROOT / "stdlib"),
+                "--solver", "builtin", "--no-cache", "--json"]
+        manifest = tdp / "prefixes.txt"
+        prefixes = [prefix for prefix, _ in TARGETS]
+        manifest.write_text("".join(prefix + "\n" for prefix in prefixes), encoding="utf-8")
+        if not update_lock:
+            for idx, prefix in enumerate(prefixes):
                 if prefix not in existing_locks:
                     raise SystemExit(f"Missing lock entry for prefix {prefix!r} in {LOCK}")
-                mod_lock.write_bytes(existing_locks[prefix].replace("\r\n", "\n").encode("utf-8"))
+                (tdp / f"mod_{idx}.lock").write_bytes(
+                    existing_locks[prefix].replace("\r\n", "\n").encode("utf-8"))
 
-            cmd = [
-                str(exe),
-                "verify",
-                "--stdlib",
-                str(ROOT / "stdlib"),
-                "--solver",
-                "builtin",
-                "--no-cache",
-                "--json",
-                "--only",
-                prefix,
-                "--freeze" if update_lock else "--check-freeze",
-                str(mod_lock),
-                str(harness_path),
-            ]
-            r = subprocess.run(cmd, capture_output=True, text=True, env=env)
-            if not r.stdout.strip():
-                raise SystemExit(f"stdlib_verify_gate FAILED on {prefix} (rc={r.returncode}):\nstderr:\n{r.stderr}")
-            doc = json.loads(r.stdout)
+        def invoke(selector, lock):
+            cmd = [*base, "--only", selector, "--freeze" if update_lock else "--check-freeze",
+                   str(lock), str(harness_path)]
+            result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            if not result.stdout.strip():
+                raise SystemExit(f"stdlib_verify_gate FAILED on {selector}: {result.stderr}")
+            return result, json.loads(result.stdout)
+
+        scopes = None
+        if not serial and not update_lock:
+            r, batch = invoke("@" + str(manifest), tdp)
+            scopes = batch.get("scopes", [])
+            if [scope["prefix"] for scope in scopes] != prefixes:
+                raise SystemExit(f"Wrong verification scopes: {batch.get('error', 'missing or reordered')}")
+            if r.returncode != 0 or batch.get("ok") is not True:
+                failed = [scope["prefix"] for scope in scopes if not scope["result"].get("ok")]
+                raise SystemExit(f"stdlib batch FAILED: {failed}, rc={r.returncode}, {r.stderr}")
+
+        for idx, (prefix, expected_fns) in enumerate(TARGETS):
+            mod_lock = tdp / f"mod_{idx}.lock"
+            if scopes is None:
+                r, doc = invoke(prefix, mod_lock)
+            else:
+                doc = scopes[idx]["result"]
+                if compare:
+                    single, reference = invoke(prefix, mod_lock)
+                    if single.returncode != 0 or doc != reference:
+                        raise SystemExit(f"Batch and serial verification disagree for {prefix}")
             summary = doc.get("summary", {})
             if r.returncode != 0 or not doc.get("ok"):
                 raise SystemExit(

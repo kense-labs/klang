@@ -1,0 +1,6 @@
+{"trial": 1, "mode": "serial", "wall_ms": 14447.59, "cpu_ms": 12981.22}
+{"trial": 1, "mode": "batch", "wall_ms": 217.36, "cpu_ms": 201.65}
+{"trial": 2, "mode": "batch", "wall_ms": 198.2, "cpu_ms": 182.37}
+{"trial": 2, "mode": "serial", "wall_ms": 14179.19, "cpu_ms": 12750.25}
+{"trial": 3, "mode": "serial", "wall_ms": 14587.56, "cpu_ms": 13020.2}
+{"trial": 3, "mode": "batch", "wall_ms": 236.36, "cpu_ms": 195.9}

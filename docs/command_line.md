@@ -284,6 +284,26 @@ Run `k verify app.k --solver builtin --only billing::charge --stats` to check a 
 
 A cache hit reuses a successful proof. The builtin key includes the loaded source contents, resolved import paths and edges, specialized body and signature, clause index and mutant mode. A change anywhere in that input graph invalidates cached proofs for that entry point. Entries are published atomically and checked for truncation or corruption on read. Keep `K_HOME` private and trusted. The checksum detects accidental damage and offers no authentication. For independent acceptance runs use `--no-cache --check-freeze <lock>`. Normal builds retain their existing checks and do not run this extra verification pass.
 
+### Checking multiple prefixes in one process
+
+Put one qualified function prefix per line in `groups.txt`. Blank lines and nested
+manifests are invalid. Run the builtin solver with JSON output.
+
+```sh
+k verify harness.k --only @groups.txt --solver builtin --json --no-cache --check-freeze locks
+```
+
+The verifier shares parsing, type checking and program analysis. It checks each
+prefix independently against `locks/mod_0.lock`, `locks/mod_1.lock` and so on
+in file order. Omit `--check-freeze locks` to run without frozen baselines.
+The JSON object contains `ok` and an ordered `scopes` array of `prefix` and
+`result` pairs. A failed scope or a prefix matching no obligations fails the
+command. Generate artifacts and update locks with single-prefix commands.
+The standard library gate uses this mode with proof caching disabled. Use
+`python3 test/stdlib_verify_gate.py --serial build/k` to reproduce the
+one-process-per-prefix run. Use `--compare` to check both modes against
+the same harness and compare every JSON report.
+
 ## 5. Options for run, build and check
 
 These options have the same meaning for `k run`, `k build`,

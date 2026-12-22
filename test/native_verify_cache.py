@@ -69,4 +69,46 @@ fn main() { assert(inc(plain(3)) == 4); }
         assert result["summary"][metric] > 0 and result["summary"]["cached_hits"] == 0, result
     source.write_text(original)
     assert verify()["summary"]["cached_hits"] == 2
+
+    manifest = root / "groups.txt"
+    selector = "@" + str(manifest)
+
+    def batch(text, *args, ok=True):
+        manifest.write_bytes(text.encode())
+        cmd = [compiler, "verify", source, "--solver", "builtin", "--stats", "--json",
+               "--only", selector, *args]
+        result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=30)
+        assert result.returncode == (0 if ok else 1), (result.stdout, result.stderr)
+        report = json.loads(result.stdout)
+        assert report["ok"] is ok, report
+        return report
+
+    # Compare whole independent reports, including solver tiers and FFI.
+    source.write_text(original.replace("fn plain", """fn copy(x:i64) -> i64
+    ensures unchanged: result == x
+{ return x; }
+fn plain""").replace("inc(plain(3))", "inc(copy(plain(3)))"))
+    groups = ("inc", "copy")
+    args = ["--no-cache", "--check-freeze", root]
+    expected = []
+    for i, prefix in enumerate(groups):
+        lock = root / f"mod_{i}.lock"
+        verify("--no-cache", "--freeze", lock, prefix=prefix)
+        result = verify("--no-cache", "--check-freeze", lock, prefix=prefix)
+        expected.append(dict(prefix=prefix, result=result))
+    assert batch("inc\r\ncopy", *args)["scopes"] == expected
+    assert batch("inc\ncopy\n", "--check-freeze", root)["scopes"][0]["result"]["summary"]["cached_hits"] == 0
+    warm = batch("inc\ncopy\n", "--check-freeze", root)
+    assert [s["result"]["summary"]["cached_hits"] for s in warm["scopes"]] == [2, 1]
+    mixed = batch("inc\nmissing\ncopy", "--no-cache", ok=False)
+    assert [s["result"]["ok"] for s in mixed["scopes"]] == [True, False, True]
+    for invalid in ("", "inc\n\ncopy", "inc\n@nested", "inc\x00copy"):
+        assert "error" in batch(invalid, ok=False)
+    assert "error" in batch("inc", "--freeze", root / "blocked.lock", ok=False)
+    assert not (root / "blocked.lock").exists()
+    batch("copy\ninc", *args, ok=False)
+    (root / "mod_1.lock").unlink()
+    failed = batch("inc\ncopy", *args, ok=False)
+    assert [s["result"]["summary"]["freeze_ok"] for s in failed["scopes"]] == [True, False]
+print("PASS batch scope parity, isolation, missing locks and malformed input")
 print("PASS scoped verification, native cache reuse, bypass, corruption and imported spec invalidation")
