@@ -2788,6 +2788,10 @@ recursive fn cg_fixed_array_lit_at(al_nid: u32, base: CgStr, inroot: bool) {
     var i: u32 = 0;
     while i < n.b {
         let e = g_ast_node_ids[(n.a + i) as i64];
+        if g_cg_opts.debuglines {
+            let item = g_ast_nodes[e as i64];
+            cg_emit_line(item.fileidx, item.line);
+        }
         let path = cg_cat_sc(cg_cat_str_s_i(base, ".e[", i), "]");
         if rel {
             cg_emit_rel_store_at(cg_cat_ss("(uint8_t *)&", path), elem, cg_gen_x(e),
@@ -2797,6 +2801,7 @@ recursive fn cg_fixed_array_lit_at(al_nid: u32, base: CgStr, inroot: bool) {
         }
         i += 1;
     }
+    if g_cg_opts.debuglines { cg_emit_line(n.fileidx, n.line); }
 }
 
 recursive fn cg_struct_lit_fieldset(sl_nid: u32, b: CgStr, holder_ty: u32,

@@ -2855,7 +2855,14 @@ fn cg_emit_global_init() {
     cg_hoist_aggregate_decls(g_cg_e_buf1, g_cg_e_buf2);
     cg_out_s(g_cg_code, "static void k_init_globals(void) {\n");
     g_cg_code.append(g_cg_e_buf2[..]);
-    g_cg_code.append(g_cg_e_buf1[..]);
+    // As for function bodies, pin every generated statement until the
+    // next source location. A single initializer can expand to thousands.
+    if g_cg_opts.debuglines {
+        cg_pin_debug_lines(g_cg_e_buf1[..], g_cg_e_buf3);
+        g_cg_code.append(g_cg_e_buf3[..]);
+    } else {
+        g_cg_code.append(g_cg_e_buf1[..]);
+    }
     cg_out_s(g_cg_code, "}\n");
     cg_out_s(g_cg_code, cg_reset_debug_line());
     cg_out_c(g_cg_code, '\n');

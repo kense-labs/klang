@@ -93,6 +93,40 @@ def check_debug_lines(exe, cc, base, jit=True):
         if "factor_g = 3;" not in code_sec:
             raise RuntimeError("--debug dropped constant local `factor`")
 
+        # Global fixed arrays emit several C operations per K initializer.
+        # Check effective C line numbers, including number-only #line resets.
+        table = root / "table.k"
+        source = """struct Entry { value: i64 = 0 }
+let rows: Entry[3] = [
+    Entry { value: 101 },
+    Entry { value: 102 },
+    Entry { value: 103 },
+];
+fn main() { print(rows[1].value); }
+"""
+        tc.write_text(table, source)
+        table_c = root / "table.c"
+        r = run([exe, "--debug", "-o", table_c, table], root)
+        if r.returncode:
+            raise RuntimeError(r.stdout + r.stderr)
+        filename, number = "", 0
+        mapped = {}
+        for line in table_c.read_text(encoding="utf-8").splitlines():
+            directive = re.fullmatch(r'#line (\d+)(?: "([^"]+)")?', line)
+            if directive:
+                filename = directive[2] or filename
+                number = int(directive[1])
+                continue
+            if filename.endswith("table.k") and line.strip() and line.strip() != "}":
+                if number > len(source.splitlines()):
+                    raise RuntimeError(f"global initializer exceeds table.k at {number}: {line}")
+                match = re.search(r'\.e\[([012])\] = ', line)
+                if match:
+                    mapped[int(match[1])] = number
+            number += 1
+        if mapped != {0: 3, 1: 4, 2: 5}:
+            raise RuntimeError(f"wrong array element line numbers: {mapped}")
+
         # 3. Explicit --debug -O2 still allows inlining when requested.
         dbg_o2 = root / "dbg_o2.c"
         r = run([exe, "--debug", "-O2", "--stats", "-o", dbg_o2, main], root)
