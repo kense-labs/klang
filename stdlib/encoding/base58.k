@@ -8,14 +8,41 @@ import crypto;
 
 const ALPHABET: const u8[58] = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
-fn decode_digit(c: u8) -> i32 {
-    if c >= '1' && c <= '9' { return (c - '1') as! i32; }
-    if c >= 'A' && c <= 'H' { return (9 + (c - 'A')) as! i32; }
-    if c >= 'J' && c <= 'N' { return (17 + (c - 'J')) as! i32; }
-    if c >= 'P' && c <= 'Z' { return (22 + (c - 'P')) as! i32; }
-    if c >= 'a' && c <= 'k' { return (33 + (c - 'a')) as! i32; }
-    if c >= 'm' && c <= 'z' { return (44 + (c - 'm')) as! i32; }
+fn decode_upper_1(c: u8) -> i32
+    ensures ok: result == -1 || (9 <= result && result < 22)
+{
+    if c >= 'A' && c <= 'H' { return 9 + (c as i32 - 'A'); }
+    if c >= 'J' && c <= 'N' { return 17 + (c as i32 - 'J'); }
     return -1;
+}
+
+fn decode_upper(c: u8) -> i32
+    ensures ok: result == -1 || (9 <= result && result < 33)
+{
+    if c >= 'P' && c <= 'Z' { return 22 + (c as i32 - 'P'); }
+    return decode_upper_1(c);
+}
+
+fn decode_lower(c: u8) -> i32
+    ensures ok: result == -1 || (33 <= result && result < 58)
+{
+    if c >= 'a' && c <= 'k' { return 33 + (c as i32 - 'a'); }
+    if c >= 'm' && c <= 'z' { return 44 + (c as i32 - 'm'); }
+    return -1;
+}
+
+fn decode_alpha(c: u8) -> i32
+    ensures ok: result == -1 || (9 <= result && result < 58)
+{
+    if c <= 'Z' { return decode_upper(c); }
+    return decode_lower(c);
+}
+
+fn decode_digit(c: u8) -> i32
+    ensures valid_range: result == -1 || (0 <= result && result < 58)
+{
+    if c >= '1' && c <= '9' { return c as i32 - '1'; }
+    return decode_alpha(c);
 }
 
 // Encode `src` bytes into Base58 appended to `out` (preserving leading zero bytes as '1').

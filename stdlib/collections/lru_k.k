@@ -24,6 +24,17 @@ root struct LruKCache {
     active:  i64        = 0,
 }
 
+// Mathematical Map<int, int> cache refinement & Seq<int> K-history refinement (zero runtime overhead).
+proof fn lruk_cache_map_refinement(cache: Map<int, int>, k: int, v: int)
+    ensures hit_after_put: map_contains(map_put(cache, k, v), k) && map_get(map_put(cache, k, v), k) == v
+    ensures miss_after_evict: !map_contains(map_remove(map_put(cache, k, v), k), k)
+{}
+
+proof fn lruk_hist_seq_refinement(hist: Seq<int>, ts: int)
+    ensures hist_grows: seq_len(seq_push(hist, ts)) == seq_len(hist) + 1 &&
+                        seq_get(seq_push(hist, ts), seq_len(hist)) == ts
+{}
+
 fn lruk_valid_k(k: i64) -> bool
     ensures valid: result == (1 <= k && k <= LRUK_MAX_K)
 {

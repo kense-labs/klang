@@ -715,7 +715,7 @@ recursive fn res_unknown_in(tid: u32, goff: u32, glen: u32) {
         res_unknown_in(t.sub, goff, glen);
         return;
     }
-    if k == TY_STRUCT || k == TY_ENUM || k == TY_UNRESOLVED {
+    if k == TY_STRUCT || k == TY_ENUM || k == TY_UNRESOLVED || k == TY_SPEC_SEQ || k == TY_SPEC_MAP {
         var i: u32 = 0;
         while i < t.args_len {
             res_unknown_in(g_ast_type_ids[(t.args_off + i) as i64], goff, glen);
@@ -854,6 +854,13 @@ fn comp_resolve_types() -> i64 {
                 g_res_msg.append(ast_str(t.name));
                 res_error_at(i as u32, t.detail_id, g_res_msg[..], t.name.len);
                 res_make_unknown(i as u32, t.detail_id, ast_str(t.name));
+            } else if sh_bytes_eq(ast_str(t.name), "Seq") && (t.args_len == 0 || t.args_len == 1) {
+                g_ast_types[i].kind = TY_SPEC_SEQ;
+                if t.args_len == 1 {
+                    g_ast_types[i].sub = g_ast_type_ids[t.args_off as i64];
+                }
+            } else if sh_bytes_eq(ast_str(t.name), "Map") && (t.args_len == 0 || t.args_len == 2) {
+                g_ast_types[i].kind = TY_SPEC_MAP;
             } else {
                 g_ast_types[i].kind = TY_GENERIC;
             }

@@ -267,3 +267,47 @@ fn check_m1(a: i64) -> i64
       (expression_statement
         (return_expression
           (identifier))))))
+
+========================
+Prove by compute and bit_vector tactics
+========================
+
+proof fn tactic_demo(x: u32)
+    ensures ok: (x & 31) <= 31
+{
+    prove(2 + 2 == 4) by(compute);
+    prove((x & 31) <= 31) by(bit_vector);
+}
+
+---
+
+(source_file
+  (function_declaration
+    (function_modifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (contract_clause
+      (identifier)
+      (binary_expression
+        (parenthesized_expression
+          (binary_expression
+            (identifier)
+            (int_literal)))
+        (int_literal)))
+    (block
+      (prove_by_statement
+        (binary_expression
+          (binary_expression
+            (int_literal)
+            (int_literal))
+          (int_literal)))
+      (prove_by_statement
+        (binary_expression
+          (parenthesized_expression
+            (binary_expression
+              (identifier)
+              (int_literal)))
+          (int_literal))))))

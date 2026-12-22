@@ -190,7 +190,8 @@ recursive fn comp_clone_type(tid: u32) -> u32 {
     }
     var nt = t;
     nt.detail_id = NO_ID;
-    if k == TY_GENERIC || k == TY_UNRESOLVED || k == TY_STRUCT || k == TY_ENUM {
+    if k == TY_GENERIC || k == TY_UNRESOLVED || k == TY_STRUCT || k == TY_ENUM ||
+       k == TY_SPEC_SEQ || k == TY_SPEC_MAP {
         if t.args_len > 0 {
             let tbase = g_tmp_types.len;
             var i: u32 = 0;
@@ -201,6 +202,7 @@ recursive fn comp_clone_type(tid: u32) -> u32 {
             let aoff, alen = ast_commit_types(tbase);
             nt.args_off = aoff;
             nt.args_len = alen;
+            if k == TY_SPEC_SEQ && alen > 0 { nt.sub = g_ast_type_ids[aoff as i64]; }
         }
         return ast_new_type(nt);
     }

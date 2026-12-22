@@ -956,6 +956,9 @@ struct VnCtx_g {
     k_rref model_vals_g;
     r_b model_valid_g;
     r_i32 cubes_used_g;
+    r_i64 total_cubes_g;
+    r_i64 fm_rows_pk_g;
+    r_i64 quant_insts_g;
     k_rref slice_len_m_g;
     k_rref slice_e0_m_g;
     k_rref slice_e1_m_g;
@@ -1014,6 +1017,8 @@ struct VnTerm_g {
 };
 
 typedef I128_g *r_I128_g K_ALIGN1;
+typedef struct { k_u64 *data; int64_t len; } sl_u64;
+
 typedef struct AstContract_g AstContract_g;
 struct AstContract_g {
     uint8_t is_ensures_g;
@@ -1038,6 +1043,7 @@ struct VsmtOpts_g {
     int64_t bmc_unwind_g;
     uint8_t cross_check_g;
     uint8_t show_stats_g;
+    uint8_t show_profile_g;
 };
 
 typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
@@ -1799,6 +1805,7 @@ struct CliConfig_g {
     uint8_t verify_no_mutant_g;
     uint8_t verify_bmc_mode_g;
     uint8_t verify_cross_chk_g;
+    uint8_t verify_profile_g;
     uint8_t dump_g;
     uint8_t dumpdocs_g;
     uint8_t tokens_g;
@@ -3158,6 +3165,10 @@ struct VnUfApp_g {
     uint32_t res_vn_g;
 };
 
+typedef struct { I128_g e[8]; } a8_I128_g;
+
+typedef struct { uint8_t e[8]; } a8_u8;
+
 typedef struct { int32_t e[8]; } a8_i32;
 
 typedef struct { uint8_t e[16]; } a16_b;
@@ -3180,7 +3191,26 @@ typedef struct { uint8_t e[20]; } a20_b;
 
 typedef struct { int64_t e[8]; } a8_i64;
 
+typedef struct { uint64_t e[1]; } a1_u64;
+
+typedef struct { uint64_t e[2]; } a2_u64;
+
+typedef struct { uint64_t e[6]; } a6_u64;
+
 typedef struct { uint8_t e[6]; } a6_u8;
+
+typedef struct VsmtProfEntry_g VsmtProfEntry_g;
+struct VsmtProfEntry_g {
+    uint32_t fn_id_g;
+    uint32_t line_g;
+    uint8_t tier_g;
+    uint8_t cached_g;
+    int64_t elapsed_us_g;
+    int64_t cubes_g;
+    int64_t vars_g;
+    int64_t fm_rows_g;
+    int64_t quants_g;
+};
 
 typedef struct VsmtClauseRes_g VsmtClauseRes_g;
 struct VsmtClauseRes_g {
@@ -3244,8 +3274,6 @@ struct McReloc_g {
     uint32_t sym_idx_g;
     int64_t addend_g;
 };
-
-typedef struct { uint8_t e[8]; } a8_u8;
 
 typedef struct { float e[1]; } a1_f32;
 
@@ -3953,6 +3981,10 @@ struct LspCodeLens_g {
     uint8_t is_nowrap_g;
     uint8_t is_may_abort_g;
     uint8_t is_pure_g;
+    uint8_t is_spec_g;
+    uint8_t is_proof_g;
+    uint8_t is_opaque_g;
+    uint8_t is_broadcast_g;
     uint32_t contracts_len_g;
     uint32_t lines_off_g;
     uint32_t lines_len_g;

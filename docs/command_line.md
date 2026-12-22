@@ -264,6 +264,7 @@ k verify app.k --json
 | `--fail-on-assumed-ffi` | `claims` | Exit 1 when any reachable `extern` FFI function appears in the assumption set. |
 | `--solver builtin\|z3` | `verify` | Select the built-in zero-dependency pure-K prover (`builtin`, default) or an external Z3 binary (`z3` or path). |
 | `--cross-check` | `verify` | Run both `builtin` and `z3` on every obligation and fail closed (exit 1) on any disagreement. |
+| `--profile` | `verify` | Report per-obligation verification time (`elapsed_us`), DNF cubes, variables, Fourier-Motzkin rows, quantifier instantiations, hotspot ranking, and `>= 50ms` slow-proof warnings (text table + `--json` `summary.profile`). |
 | `--stats` | `verify` | Print function/obligation totals and solver summary (also included in `--json` output under `summary.stats`). |
 | `--timeout <ms>` | `verify` | Per-obligation solver timeout in milliseconds (default: 5000). |
 | `--no-cache` | `verify` | Bypass the SHA-256 verification proof cache under `K_HOME/verify-cache`. |

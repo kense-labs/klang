@@ -1385,6 +1385,8 @@ var g_tc_prim_f64:  u32     = NO_ID;
 var g_tc_prim_bool: u32     = NO_ID;
 var g_tc_prim_void: u32     = NO_ID;
 var g_tc_prim_fn:   u32     = NO_ID;
+var g_tc_prim_seq:  u32     = NO_ID;
+var g_tc_prim_map:  u32     = NO_ID;
 var g_tc_empty_arr: u32     = NO_ID;
 
 // Flat pools
@@ -1582,6 +1584,8 @@ fn tc_init_prims() {
     g_tc_prim_bool = ast_new_type(AstType { kind: TY_BOOL });
     g_tc_prim_void = ast_new_type(AstType { kind: TY_VOID });
     g_tc_prim_fn = ast_new_type(AstType { kind: TY_FN });
+    g_tc_prim_seq = ast_new_type(AstType { kind: TY_SPEC_SEQ });
+    g_tc_prim_map = ast_new_type(AstType { kind: TY_SPEC_MAP });
     g_tc_empty_arr = ast_new_type(AstType { kind: TY_ARRAY, akind: AK_FIXED, sub: g_tc_prim_void });
     tc_ensure_type_tables();
     g_tc_ty_size[g_ast_types[g_tc_empty_arr as i64].detail_id as i64] = 0;

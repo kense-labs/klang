@@ -527,14 +527,19 @@ fn lsp_q_code_lenses(params: json::Node?, out: u8[>..]&) -> bool {
             sh_append_json_quoted(out, lsp_str(f.uri));
             out.append("]}}");
         }
-        if cl.is_total || cl.is_abortfree || cl.is_checkfree || cl.is_nowrap || cl.is_may_abort || cl.is_pure || cl.contracts_len > 0 {
+        if cl.is_total || cl.is_abortfree || cl.is_checkfree || cl.is_nowrap || cl.is_may_abort ||
+           cl.is_pure || cl.is_spec || cl.is_proof || cl.is_opaque || cl.is_broadcast || cl.contracts_len > 0 {
             if !first { out.push(','); }
             first = false;
             var badge: u8[>..] = "claims: ";
             var sep = false;
-            if cl.is_total { badge.append("total"); sep = true; }
-            else if cl.is_abortfree { badge.append("abortfree"); sep = true; }
-            else if cl.is_checkfree { badge.append("checkfree"); sep = true; }
+            if cl.is_broadcast { badge.append("broadcast proof"); sep = true; }
+            else if cl.is_proof { badge.append("proof"); sep = true; }
+            else if cl.is_opaque { badge.append("opaque spec"); sep = true; }
+            else if cl.is_spec { badge.append("spec"); sep = true; }
+            if cl.is_total { if sep { badge.append(" · "); } badge.append("total"); sep = true; }
+            else if cl.is_abortfree { if sep { badge.append(" · "); } badge.append("abortfree"); sep = true; }
+            else if cl.is_checkfree { if sep { badge.append(" · "); } badge.append("checkfree"); sep = true; }
             if cl.is_nowrap {
                 if sep { badge.append(" · "); }
                 badge.append("nowrap");

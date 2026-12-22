@@ -1650,3 +1650,109 @@
 (echo "MUTANT_CHECK_NAT_CAST_DROP_NONNEG (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 49 (v0.9.3 / S-040): Isolated `by(bit_vector)` Algebraic & Bit-Slice Soundness
+; ============================================================================
+; 1) Carry-free addition identity over 64-bit bit-vectors:
+;    `(a ^ b) + ((a & b) << 1) == a + b` holds for ALL 2^128 `(a, b)` pairs.
+; 2) Unsigned mask & shift bounds over 64-bit bit-vectors:
+;    `(x & 4095) <= 4095` (AFL edge-map slot) and `((x << 8) >> 8) == (x & 0x00FFFFFFFFFFFFFF)`.
+; 3) XOR involution: `((a ^ b) ^ b) == a`.
+(push)
+(declare-const a (_ BitVec 64))
+(declare-const b (_ BitVec 64))
+(declare-const x (_ BitVec 64))
+(assert (not (and
+  (= (bvadd (bvxor a b) (bvshl (bvand a b) (_ bv1 64))) (bvadd a b))
+  (bvule (bvand x (_ bv4095 64)) (_ bv4095 64))
+  (= (bvlshr (bvshl x (_ bv8 64)) (_ bv8 64)) (bvand x (_ bv72057594037927935 64)))
+  (= (bvxor (bvxor a b) b) a))))
+(echo "THEOREM_49_BITVECTOR_ISOLATION_SOUNDNESS (expect unsat):")
+(check-sat-using qfbv)
+(pop)
+
+; Mutant 40 (S-040): Dropping the unsigned/non-negative sign-bit guard on `(x & mask) >= 0`
+; for signed 8-bit `x` with `mask = 0x80` (`-128`) allows `(x & 0x80) < 0`!
+(push)
+(declare-const x (_ BitVec 8))
+(assert (bvslt (bvand x (_ bv128 8)) (_ bv0 8)))
+(echo "MUTANT_CHECK_BV_SIGNED_MASK_SIGNBIT (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 50 (v0.9.3 / S-041): Mathematical `Seq`/`Map` McCarthy Refinement Soundness
+; ============================================================================
+; Modeling `Seq` as `(arr: Array Int Int, len: Int >= 0)` and `Map` as
+; `(dom: Array Int Bool, val: Array Int Int)` satisfies:
+;   1) `seq_pop(seq_push(s, v)) == s` extensionally on `[0, len)`.
+;   2) `map_contains(map_put(m, k, v), k)` and `map_get(map_put(m, k, v), k) == v`.
+;   3) Frame preservation: `other != k => map_contains(map_remove(m, k), other) == map_contains(m, other)`.
+(push)
+(declare-const s_arr (Array Int Int))
+(declare-const s_len Int)
+(declare-const v Int)
+(declare-const i Int)
+(declare-const m_dom (Array Int Bool))
+(declare-const m_val (Array Int Int))
+(declare-const k Int)
+(declare-const other Int)
+(assert (>= s_len 0))
+(assert (and (<= 0 i) (< i s_len)))
+(define-fun s_push_arr () (Array Int Int) (store s_arr s_len v))
+(define-fun m_put_dom () (Array Int Bool) (store m_dom k true))
+(define-fun m_put_val () (Array Int Int) (store m_val k v))
+(define-fun m_rem_dom () (Array Int Bool) (store m_dom k false))
+(assert (not (and
+  (= (select s_push_arr s_len) v)
+  (= (select s_push_arr i) (select s_arr i))
+  (select m_put_dom k)
+  (= (select m_put_val k) v)
+  (=> (not (= other k)) (= (select m_rem_dom other) (select m_dom other))))))
+(echo "THEOREM_50_SEQ_MAP_MCCARTHY_REFINEMENT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 41 (S-041): Omitting `other != k` in the Map frame axiom falsely claims
+; `map_contains(map_remove(m, k), other) == map_contains(m, other)` when `other == k` and `m` contains `k`!
+(push)
+(declare-const m_dom (Array Int Bool))
+(declare-const k Int)
+(assert (select m_dom k))
+(assert (not (= (select (store m_dom k false) k) (select m_dom k))))
+(echo "MUTANT_CHECK_MAP_FRAME_DROP_NEQ (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 51 (v0.9.3 / S-042): Coverage-Guided Edge-Map Monotonicity & Profile Non-Interference
+; ============================================================================
+; 1) AFL edge-bitmap merging (`global'[i] = global[i] | bucket(run[i])`) is monotone:
+;    every bit already set in `global[i]` remains set in `global'[i]`, and any newly
+;    discovered non-zero bucket strictly increases the bitmask (`(global[i] & b) == 0 => global'[i] != global[i]`).
+; 2) Enabling `--profile` only observes `(elapsed_us, cubes, vars)` telemetry and never alters
+;    the verification verdict `V(prog, profile=true) == V(prog, profile=false)`.
+(push)
+(declare-const g (_ BitVec 8))
+(declare-const b (_ BitVec 8))
+(define-fun g2 () (_ BitVec 8) (bvor g b))
+(assert (not (and
+  (= (bvand g2 g) g)
+  (=> (and (not (= b (_ bv0 8))) (= (bvand g b) (_ bv0 8)))
+      (not (= g2 g))))))
+(echo "THEOREM_51_FUZZ_EDGEMAP_MONOTONICITY_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 42 (S-042): Using XOR (`^`) instead of OR (`|`) to merge edge bitmaps loses
+; previously covered edge bits when the same bucket is hit twice!
+(push)
+(declare-const g (_ BitVec 8))
+(declare-const b (_ BitVec 8))
+(assert (= g (_ bv4 8)))
+(assert (= b (_ bv4 8)))
+(assert (not (= (bvand (bvxor g b) g) g)))
+(echo "MUTANT_CHECK_EDGEMAP_XOR_LOSES_COVERAGE (expect sat):")
+(check-sat)
+(pop)

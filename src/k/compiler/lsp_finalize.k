@@ -1181,7 +1181,12 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
         let is_nw = (sf.flags & FNF_NOWRAP) != 0;
         let is_ma = (sf.flags & FNF_MAY_ABORT) != 0;
         let is_pure = (sf.flags & FNF_PURE) != 0;
-        if is_gen || is_main || is_af || is_cf || is_tot || is_nw || is_ma || is_pure || sf.contracts_len > 0 {
+        let is_proof = (sf.flags2 & FNF2_PROOF) != 0;
+        let is_spec = (sf.flags & FNF_SPEC) != 0 && !is_proof;
+        let is_opaque = (sf.flags2 & FNF2_OPAQUE) != 0;
+        let is_broadcast = (sf.flags2 & FNF2_BROADCAST) != 0;
+        if is_gen || is_main || is_af || is_cf || is_tot || is_nw || is_ma || is_pure ||
+           is_spec || is_proof || is_opaque || is_broadcast || sf.contracts_len > 0 {
             let loff = g_ls_cl_lines.len as u32;
             if is_gen {
                 var lines: LspStr[>..] = [];
@@ -1202,6 +1207,10 @@ fn lsp_finalize_file_clenses(fidx: i32) -> u32, u32 {
                 is_nowrap:     is_nw,
                 is_may_abort:  is_ma,
                 is_pure:       is_pure,
+                is_spec:       is_spec,
+                is_proof:      is_proof,
+                is_opaque:     is_opaque,
+                is_broadcast:  is_broadcast,
                 contracts_len: sf.contracts_len,
                 lines_off:     loff,
                 lines_len:     llen,

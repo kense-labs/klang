@@ -322,6 +322,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --no-mutant-check     Skip planted-mutant able-to-fail check on ensures clauses.
               --cross-check         Differentially run both builtin and z3 provers (fail closed on any disagreement).
               --stats               Print verification statistics (functions, obligations, solver breakdown).
+              --profile             Print per-obligation proof timing, solver hotspots, and slow-assertion diagnostics.
               --json                Emit the tiered verification certificate as JSON on stdout.
             """);
         out.push('\n');

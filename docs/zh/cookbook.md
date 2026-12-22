@@ -658,3 +658,63 @@ fn main() {
     print("modular_proofs_recipe ok");
 }
 ```
+
+---
+
+## 14. 位向量隔离证明（`by(bit_vector)`）、`by(compute)`、`Seq`/`Map` 视图精化与覆盖率引导 Fuzz
+
+将零外部依赖的 `prove(...) by(compute);` 与 `prove(...) by(bit_vector);` 策略、纯规约数学集合 `Seq<T>` / `Map<K, V>` 与 `spec fn view` 精化证明，以及 `diag.fuzz` 的 AFL 风格边位图覆盖率引导 Fuzz 结合使用（所有证明规约在编译期完全擦除，零运行时开销）：
+
+```klang
+import std;
+import diag.fuzz;
+
+struct SlotModel {
+    used: i64 = 0,
+    cap:  i64 = 16,
+}
+
+spec fn view(m: SlotModel) -> int {
+    return m.cap - m.used;
+}
+
+spec fn step_alloc(m: SlotModel) -> SlotModel {
+    return SlotModel { used: m.used + 1, cap: m.cap };
+}
+
+recursive spec fn fact_spec(n: int) -> int {
+    if n <= 1 { return 1; }
+    return n * fact_spec(n - 1);
+}
+
+proof fn refinement_and_tactics(s: Seq<int>, m: Map<int, int>, sm: SlotModel, k: int, v: int)
+    requires 0 <= sm.used && sm.used < sm.cap && sm.cap <= 1024
+    ensures compute_ok: fact_spec(5) == 120
+    ensures seq_ok: seq_len(seq_push(s, v)) == seq_len(s) + 1 && seq_pop(seq_push(s, v)) == s
+    ensures map_ok: map_contains(map_put(m, k, v), k) && map_get(map_put(m, k, v), k) == v
+    ensures view_ok: step_alloc(sm).view() == sm.view() - 1
+{
+    prove(fact_spec(5) == 120) by(compute);
+}
+
+fn edge_bucket_idx(prev_loc: u32, cur_loc: u32) -> i64
+    ensures in_bounds: 0 <= result && result < 4096
+{
+    let slot = ((prev_loc >> 1) ^ cur_loc) & 4095;
+    ghost {
+        prove((((prev_loc >> 1) ^ cur_loc) & 4095) <= 4095) by(bit_vector);
+    }
+    return slot;
+}
+
+fn main() {
+    var em = fuzz::EdgeMap {};
+    fuzz::edge_map_clear(em);
+    let slot = edge_bucket_idx(12, 34);
+    assert(slot == fuzz::fuzz_edge_slot(12, 34));
+    em.prev_loc = 12;
+    fuzz::edge_record(em, 34);
+    assert(fuzz::edge_covered_count(em) == 1);
+    print("bv_seq_map_fuzz_recipe ok");
+}
+```

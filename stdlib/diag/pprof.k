@@ -105,6 +105,83 @@ fn export_folded(p: const Profile&, out: u8[>..]&) {
 }
 
 // Export a minimal Speedscope JSON sampled-profile envelope (`version: 0.0.1`).
+struct ContentionRec {
+    name_off:     i64 = 0,
+    name_len:     i64 = 0,
+    wait_us:      i64 = 0,
+    acquisitions: i64 = 0,
+}
+
+root struct ContentionDump {
+    pool:          u8[>..]            = [],
+    recs:          ContentionRec[>..] = [],
+    total_wait_us: i64                = 0,
+}
+
+fn pprof_avg_wait_us(total_wait: i64, acq: i64) -> i64
+    requires 0 <= total_wait && total_wait <= 1000000000000 && 1 <= acq && acq <= 1000000000
+    ensures bounded: 0 <= result && result <= total_wait
+{
+    return total_wait / acq;
+}
+
+fn contention_init(d: ContentionDump&) {
+    d.pool.clear();
+    d.recs.clear();
+    d.total_wait_us = 0;
+}
+
+fn contention_record(d: ContentionDump&, label: const u8[:], wait_us: i64) -> bool {
+    if label.len == 0 || wait_us < 0 { return false; }
+    for i in d.recs.len {
+        let r = d.recs[i];
+        if d.pool[r.name_off..r.name_off + r.name_len] == label {
+            d.recs[i].wait_us += wait_us;
+            d.recs[i].acquisitions += 1;
+            d.total_wait_us += wait_us;
+            return true;
+        }
+    }
+    let off = d.pool.len;
+    d.pool.append(label);
+    d.recs.push(ContentionRec { name_off: off, name_len: label.len, wait_us: wait_us, acquisitions: 1 });
+    d.total_wait_us += wait_us;
+    return true;
+}
+
+fn contention_export_json(d: const ContentionDump&, out: u8[>..]&) {
+    out.append("{\"totalWaitUs\":");
+    append_u64_dec(d.total_wait_us, out);
+    out.append(",\"locks\":[");
+    for i in d.recs.len {
+        if i > 0 { out.push(','); }
+        let r = d.recs[i];
+        out.append("{\"name\":\"");
+        out.append(d.pool[r.name_off..r.name_off + r.name_len]);
+        out.append("\",\"waitUs\":");
+        append_u64_dec(r.wait_us, out);
+        out.append(",\"acquisitions\":");
+        append_u64_dec(r.acquisitions, out);
+        out.append(",\"avgWaitUs\":");
+        append_u64_dec(pprof_avg_wait_us(r.wait_us, r.acquisitions), out);
+        out.push('}');
+    }
+    out.append("]}");
+}
+
+// Format a symbolized crash/profile stack frame (`"#<idx> <fn> (<file>:<line>)\n"`).
+fn format_symbolized_frame(idx: i64, fn_name: const u8[:], file: const u8[:], line: i64, out: u8[>..]&) {
+    out.push('#');
+    append_u64_dec(if idx >= 0 { idx } else { 0 }, out);
+    out.push(' ');
+    out.append(fn_name);
+    out.append(" (");
+    out.append(file);
+    out.push(':');
+    append_u64_dec(if line >= 0 { line } else { 0 }, out);
+    out.append(")\n");
+}
+
 fn export_speedscope_json(p: const Profile&, name: const u8[:], out: u8[>..]&) {
     out.append("{\"$schema\":\"https://www.speedscope.app/file-format-schema.json\",\"version\":\"0.0.1\",\"name\":\"");
     out.append(name);

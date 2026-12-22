@@ -1055,6 +1055,30 @@ def test_reproducible_local_pkg_paths(td: Path) -> None:
     require(lanes[0][1] == lanes[1][1], "sibling build local pkg C output differed across checkout paths")
 
 
+def test_k_verify_profile(td: Path) -> None:
+    """`k verify --profile` emits per-obligation telemetry in text and JSON modes."""
+    h = run_k(["verify", "--help"])
+    require(h.returncode == 0 and "--profile" in h.stdout, h.stdout + h.stderr)
+    src = td / "prof_demo.k"
+    src.write_text(
+        "fn inc(x: i64) -> i64\n"
+        "    requires 0 <= x && x < 100\n"
+        "    ensures gt: result > x\n"
+        "{ return x + 1; }\n"
+        "fn main() {}\n",
+        encoding="utf-8",
+    )
+    rj = run_k(["verify", "--solver", "builtin", "--no-cache", "--profile", "--json", str(src)])
+    require(rj.returncode == 0, rj.stdout + rj.stderr)
+    doc = json.loads(rj.stdout)
+    prof = doc.get("summary", {}).get("profile", {})
+    require(doc.get("ok") is True and "total_us" in prof and "slow_threshold_us" in prof, repr(doc))
+    obs = prof.get("obligations", [])
+    require(len(obs) == 1 and obs[0]["function"] == "inc" and obs[0]["elapsed_us"] >= 0, repr(obs))
+    rt = run_k(["verify", "--solver", "builtin", "--no-cache", "--profile", str(src)])
+    require(rt.returncode == 0 and "profile:" in rt.stdout and "inc:" in rt.stdout, rt.stdout + rt.stderr)
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="k-cli-e2e-") as raw_td:
         td = Path(raw_td)
@@ -1069,6 +1093,7 @@ def main() -> int:
         test_k_cache_clean(td)
         test_k_native_backend(td)
         test_reproducible_local_pkg_paths(td)
+        test_k_verify_profile(td)
     print("cli_commands_test ok")
     return 0
 

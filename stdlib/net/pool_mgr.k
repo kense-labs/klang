@@ -15,6 +15,48 @@ struct PoolState {
     closed:    i64 = 0,
 }
 
+// Abstract live-connection count View & conservation refinement proofs (zero runtime overhead).
+spec fn view(p: PoolState) -> int {
+    return p.active + p.idle;
+}
+
+spec fn pool_step_reuse(p: PoolState) -> PoolState {
+    return PoolState { max_conns: p.max_conns, max_idle: p.max_idle, active: p.active + 1, idle: p.idle - 1, created: p.created, closed: p.closed };
+}
+
+spec fn pool_step_new(p: PoolState) -> PoolState {
+    return PoolState { max_conns: p.max_conns, max_idle: p.max_idle, active: p.active + 1, idle: 0, created: p.created + 1, closed: p.closed };
+}
+
+spec fn pool_step_release_idle(p: PoolState) -> PoolState {
+    return PoolState { max_conns: p.max_conns, max_idle: p.max_idle, active: p.active - 1, idle: p.idle + 1, created: p.created, closed: p.closed };
+}
+
+spec fn pool_step_evict(p: PoolState, drop: i64) -> PoolState {
+    return PoolState { max_conns: p.max_conns, max_idle: p.max_idle, active: p.active, idle: p.idle - drop, created: p.created, closed: p.closed + drop };
+}
+
+proof fn pool_view_acquire_reuse_refines(p: PoolState)
+    requires 0 <= p.active && p.idle >= 1 && p.active + p.idle <= p.max_conns && p.max_conns <= 100000
+    ensures total_conserved: pool_step_reuse(p).view() == p.view()
+{}
+
+proof fn pool_view_acquire_new_refines(p: PoolState)
+    requires 0 <= p.active && p.idle == 0 && p.active < p.max_conns && p.max_conns <= 100000
+    ensures total_inc: pool_step_new(p).view() == p.view() + 1 &&
+                       pool_step_new(p).view() <= p.max_conns
+{}
+
+proof fn pool_view_release_idle_refines(p: PoolState)
+    requires p.active >= 1 && 0 <= p.idle && p.idle < p.max_idle && p.max_idle <= p.max_conns && p.active + p.idle <= p.max_conns && p.max_conns <= 100000
+    ensures total_conserved: pool_step_release_idle(p).view() == p.view()
+{}
+
+proof fn pool_view_evict_refines(p: PoolState, drop: i64)
+    requires 0 <= p.active && 0 <= drop && drop <= p.idle && p.active + p.idle <= p.max_conns && p.max_conns <= 100000
+    ensures total_dec: pool_step_evict(p, drop).view() == p.view() - drop
+{}
+
 fn pool_valid_bounds(max_conns: i64, max_idle: i64) -> bool
     ensures valid: result == (1 <= max_conns && max_conns <= 100000 && 0 <= max_idle && max_idle <= max_conns)
 {

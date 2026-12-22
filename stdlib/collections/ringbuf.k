@@ -33,6 +33,33 @@ fn clear(r: RingBuf&) {
     r.count = 0;
 }
 
+// Pure mathematical state view & Seq<int> refinement lemmas (zero runtime overhead).
+struct RingState {
+    head:  i64 = 0,
+    count: i64 = 0,
+    cap:   i64 = 1,
+}
+
+spec fn view(s: RingState) -> int {
+    return s.count;
+}
+
+proof fn ringbuf_seq_refinement(s: Seq<int>, v: int)
+    ensures push_len: seq_len(seq_push(s, v)) == seq_len(s) + 1
+    ensures push_last: seq_get(seq_push(s, v), seq_len(s)) == v
+    ensures pop_roundtrip: seq_pop(seq_push(s, v)) == s
+{}
+
+spec fn ring_step_write(r: RingState, n: i64) -> RingState {
+    return RingState { head: r.head, count: r.count + n, cap: r.cap };
+}
+
+proof fn ringbuf_view_write_refines(r: RingState, n: i64)
+    requires 0 <= r.head && r.head < r.cap && 0 <= r.count && r.count <= r.cap && r.cap <= 1000000 &&
+             0 <= n && n <= r.cap - r.count
+    ensures view_inc: ring_step_write(r, n).view() == r.view() + n
+{}
+
 // Overflow-free circular index advance in `[0, cap)` proved by `k verify --solver builtin`.
 fn ring_wrap_add(head: i64, delta: i64, cap: i64) -> i64
     requires 0 <= head && head < cap && 0 <= delta && delta <= cap

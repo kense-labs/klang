@@ -2872,6 +2872,32 @@ recursive fn ps_try_finish_prove_by(p: ParseState&, src: const u8[:], e: u32) ->
         return false;
     }
     ps_next(p, src); // 'by'
+    if ps_kind(p) == TK_LPAREN {
+        ps_next(p, src); // '('
+        var pflags: u16 = 0;
+        if ps_at_ident(p, src, "compute") {
+            pflags = NF_FLAG0;
+            ps_next(p, src);
+        } else if ps_at_ident(p, src, "bit_vector") {
+            pflags = NF_FLAG1;
+            ps_next(p, src);
+        } else {
+            ps_fail(p, src, "expected 'compute' or 'bit_vector' inside prove(...) by(...)");
+            return true;
+        }
+        ps_expect(p, src, TK_RPAREN, "prove(...) by(...) tactic");
+        if p.failed { return true; }
+        let _ = ps_is_next(p, src, TK_SEMI);
+        g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+            kind:  NK_PROVE_BY,
+            flags: pflags,
+            line:  cn.line,
+            col:   cn.col,
+            a:     g_ast_node_ids[cd.args_off as i64],
+            b:     NO_ID,
+        })));
+        return true;
+    }
     let by_blk = ps_parse_block_expr(p, src, "prove ... by block");
     if p.failed { return true; }
     let _ = ps_is_next(p, src, TK_SEMI);
@@ -2982,7 +3008,8 @@ recursive fn ps_parse_expr_stmt(p: ParseState&, src: const u8[:], tailok: bool) 
     if p.failed { return false, NO_ID; }
     let line, col = ps_cur_line_col(p);
     if !p.stmt_ended {
-        if g_ast_nodes[e as i64].kind == NK_CALL && ps_at_ident(p, src, "by") && ps_peek_kind(p, 1) == TK_LCURLY {
+        if g_ast_nodes[e as i64].kind == NK_CALL && ps_at_ident(p, src, "by") &&
+           (ps_peek_kind(p, 1) == TK_LCURLY || ps_peek_kind(p, 1) == TK_LPAREN) {
             if ps_try_finish_prove_by(p, src, e) {
                 return !p.failed, NO_ID;
             }

@@ -659,3 +659,63 @@ fn main() {
     print("modular_proofs_recipe ok");
 }
 ```
+
+---
+
+## 14. Bit-Vector Isolation (`by(bit_vector)`), `by(compute)`, `Seq`/`Map` View Refinement & Coverage-Guided Fuzzing
+
+Combine zero-dependency `prove(...) by(compute);` and `prove(...) by(bit_vector);` tactics with specification-only `Seq<T>` / `Map<K, V>` refinement proofs (`spec fn view`) and AFL-style coverage-guided edge-bitmap fuzzing (`diag.fuzz`) — zero runtime overhead for all proof constructs:
+
+```klang
+import std;
+import diag.fuzz;
+
+struct SlotModel {
+    used: i64 = 0,
+    cap:  i64 = 16,
+}
+
+spec fn view(m: SlotModel) -> int {
+    return m.cap - m.used;
+}
+
+spec fn step_alloc(m: SlotModel) -> SlotModel {
+    return SlotModel { used: m.used + 1, cap: m.cap };
+}
+
+recursive spec fn fact_spec(n: int) -> int {
+    if n <= 1 { return 1; }
+    return n * fact_spec(n - 1);
+}
+
+proof fn refinement_and_tactics(s: Seq<int>, m: Map<int, int>, sm: SlotModel, k: int, v: int)
+    requires 0 <= sm.used && sm.used < sm.cap && sm.cap <= 1024
+    ensures compute_ok: fact_spec(5) == 120
+    ensures seq_ok: seq_len(seq_push(s, v)) == seq_len(s) + 1 && seq_pop(seq_push(s, v)) == s
+    ensures map_ok: map_contains(map_put(m, k, v), k) && map_get(map_put(m, k, v), k) == v
+    ensures view_ok: step_alloc(sm).view() == sm.view() - 1
+{
+    prove(fact_spec(5) == 120) by(compute);
+}
+
+fn edge_bucket_idx(prev_loc: u32, cur_loc: u32) -> i64
+    ensures in_bounds: 0 <= result && result < 4096
+{
+    let slot = ((prev_loc >> 1) ^ cur_loc) & 4095;
+    ghost {
+        prove((((prev_loc >> 1) ^ cur_loc) & 4095) <= 4095) by(bit_vector);
+    }
+    return slot;
+}
+
+fn main() {
+    var em = fuzz::EdgeMap {};
+    fuzz::edge_map_clear(em);
+    let slot = edge_bucket_idx(12, 34);
+    assert(slot == fuzz::fuzz_edge_slot(12, 34));
+    em.prev_loc = 12;
+    fuzz::edge_record(em, 34);
+    assert(fuzz::edge_covered_count(em) == 1);
+    print("bv_seq_map_fuzz_recipe ok");
+}
+```

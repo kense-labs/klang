@@ -106,6 +106,26 @@ recursive fn dump_type_ex(out: u8[>..]&, tid: u32, strip_const: bool) {
         out.append("void");
         return;
     }
+    if t.kind == TY_SPEC_SEQ {
+        out.append("Seq");
+        if t.args_len > 0 {
+            out.push('<');
+            dump_type(out, g_ast_type_ids[t.args_off as i64]);
+            out.push('>');
+        }
+        return;
+    }
+    if t.kind == TY_SPEC_MAP {
+        out.append("Map");
+        if t.args_len >= 2 {
+            out.push('<');
+            dump_type(out, g_ast_type_ids[t.args_off as i64]);
+            out.append(", ");
+            dump_type(out, g_ast_type_ids[(t.args_off + 1) as i64]);
+            out.push('>');
+        }
+        return;
+    }
     if t.kind == TY_TASK {
         out.append("task<");
         var i: u32 = 0;
@@ -1127,8 +1147,14 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
     if k == NK_PROVE_BY {
         out.append("prove(");
         dump_operand(out, n.a, ind, false);
-        out.append(") by ");
-        dump_node(out, n.b, ind);
+        if (n.flags & NF_FLAG0) != 0 {
+            out.append(") by(compute)");
+        } else if (n.flags & NF_FLAG1) != 0 {
+            out.append(") by(bit_vector)");
+        } else {
+            out.append(") by ");
+            dump_node(out, n.b, ind);
+        }
         return;
     }
     if k == NK_REVEAL {

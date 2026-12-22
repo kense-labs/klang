@@ -21,6 +21,31 @@ struct Decoder {
     pos:  i64         = 0,
 }
 
+// Formally verified RFC 8949 initial-byte major type & additional-info extractors (`by(bit_vector)`).
+fn cbor_head_major(b: u8) -> u8
+    ensures bounded: result <= 7
+{
+    ghost {
+        prove((b >> 5) <= 7) by(bit_vector);
+    }
+    return b >> 5;
+}
+
+fn cbor_head_info(b: u8) -> u8
+    ensures bounded: result <= 31
+{
+    ghost {
+        prove((b & 31) <= 31) by(bit_vector);
+    }
+    return b & 31;
+}
+
+fn cbor_valid_depth(depth: i32) -> bool
+    ensures valid: result == (0 <= depth && depth <= 64)
+{
+    return 0 <= depth && depth <= 64;
+}
+
 fn decoder_new(data: const u8[:]) -> Decoder {
     return Decoder { data: data, pos: 0 };
 }

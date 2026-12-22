@@ -514,6 +514,11 @@ fn lsp_fmt_fn_header(out: u8[>..]&, fn_id: u32) {
     } else if (sf.flags & FNF_MAY_ABORT) != 0 && (sf.flags & FNF_NESTED) == 0 {
         out.append("may_abort ");
     }
+    if (sf.flags & FNF_NOWRAP) != 0 { out.append("nowrap "); }
+    if (sf.flags2 & FNF2_BROADCAST) != 0 { out.append("broadcast "); }
+    if (sf.flags2 & FNF2_OPAQUE) != 0 { out.append("opaque "); }
+    if (sf.flags2 & FNF2_PROOF) != 0 { out.append("proof "); }
+    else if (sf.flags & FNF_SPEC) != 0 { out.append("spec "); }
     if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_INLINE) != 0 { out.append("inline "); }
     if (sf.flags & FNF_SIMD) != 0 { out.append("simd "); }

@@ -119,3 +119,51 @@ test('the real language server publishes diagnostics as the text changes and ans
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
 });
+
+test('the language server surfaces proof/spec/opaque/broadcast hover and codeLens badges', async t => {
+    if (!available) { t.skip('Build K or set K_TEST_COMPILER to run language server tests.'); return; }
+    if (!await probe(compiler, root)) { t.skip(`${compiler} serves no language server (k lsp --probe).`); return; }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'klang vscode verify lsp '));
+    const client = new Client(compiler, dir);
+    try {
+        const main = path.join(dir, 'verify_lsp.k');
+        const text = [
+            'opaque spec fn hidden_inc(x: int) -> int { return x + 1; }',
+            'broadcast proof fn lemma_inc(x: int)',
+            '    requires x >= 0',
+            '    ensures ge1: hidden_inc(x) >= 1',
+            '{ reveal(hidden_inc); }',
+            'spec fn push_model(s: Seq<int>, v: int) -> Seq<int> { return seq_push(s, v); }',
+            'proof fn seq_lem(s: Seq<int>, v: int)',
+            '    ensures pushed: seq_len(push_model(s, v)) == seq_len(s) + 1',
+            '{}',
+            'fn main() {}',
+            '',
+        ].join('\n');
+        fs.writeFileSync(main, text);
+        const uri = uriOf(main);
+        await client.request('initialize', { processId: process.pid, rootUri: uriOf(dir), capabilities: {}, initializationOptions: { entryFiles: [main], stdlib: '' } });
+        client.send('initialized', {}, false);
+        client.send('textDocument/didOpen', { textDocument: { uri, languageId: 'klang', version: 1, text } }, false);
+        assert.deepEqual(await client.diagnostics(uri, () => true), []);
+        const lenses = await client.request('textDocument/codeLens', { textDocument: { uri } });
+        const titles = lenses.map(l => l.command && l.command.title).filter(Boolean);
+        assert.ok(titles.some(s => s.includes('opaque spec')), titles.join(' | '));
+        assert.ok(titles.some(s => s.includes('broadcast proof')), titles.join(' | '));
+        assert.ok(titles.some(s => s.includes('claims: proof')), titles.join(' | '));
+        const hoverOpaque = await client.request('textDocument/hover', { textDocument: { uri }, position: { line: 0, character: 16 } });
+        assert.ok(hoverOpaque.contents.value.includes('opaque spec pure fn hidden_inc'), hoverOpaque.contents.value);
+        const hoverSeq = await client.request('textDocument/hover', { textDocument: { uri }, position: { line: 5, character: 63 } });
+        assert.ok(hoverSeq && hoverSeq.contents.value.includes('seq_push'), JSON.stringify(hoverSeq));
+        await client.request('shutdown', null);
+        client.send('exit', undefined, false);
+        const code = await new Promise(resolve => client.p.on('exit', resolve));
+        assert.equal(code, 0, client.stderr);
+    } finally {
+        if (client.p.exitCode === null) {
+            client.p.kill();
+            await new Promise(resolve => client.p.on('exit', resolve));
+        }
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+});

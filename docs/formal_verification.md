@@ -264,7 +264,10 @@ k verify --verify-cert app.cert.json app.k
 # 9. Batch-verify every .k file under a directory (fail-closed)
 k verify --dir src/
 
-# 10. Audit compiler safety claims & fail on any unexpected FFI assumption
+# 10. Profile per-obligation proof hotspots & slow proofs (>= 50ms)
+k verify --profile --json app.k
+
+# 11. Audit compiler safety claims & fail on any unexpected FFI assumption
 k claims --json --fail-on-assumed-ffi app.k
 ```
 
@@ -320,22 +323,63 @@ fn main() {
 
 ---
 
+## 9.1 Proof Tactics, `Seq`/`Map` Specifications, `spec fn view` & Verification Profiler (`v0.9.3`)
+
+Stage 2 (`v0.9.3`) extends K's zero-dependency builtin prover and toolchain with Verus-grade isolated tactics, high-level mathematical collections, refinement views, and proof-engineering diagnostics (100% `--cross-check:builtin+z3` parity, zero runtime overhead):
+
+- **`prove(P) by(compute);`** (`S-040`): Deterministic bounded closed-term evaluator (4,096 steps / 64 recursion depth, zero SMT overhead) for recursive `spec fn` computations, constant tables, and concrete arithmetic identities — respecting `opaque`/`reveal` boundaries and failing closed on symbolic terms.
+- **`prove(P) by(bit_vector);`** (`S-041`): Isolated pure-K bit-vector prover (`vn_prove_bit_vector`: exact 1-bit-slice truth-table up to 6 vars/64-bit, exhaustive 8/16-bit verification, 128-trial falsifier, and sound BV algebraic rules) with an isolated `(set-logic QF_BV)` sub-query under `--solver z3` — proving XOR/shift/mask/De Morgan identities without polluting the main LIA context.
+- **Specification-only `Seq<T>` & `Map<K, V>`** (`S-042`): Pure mathematical sequences and total/domain-tracked maps (`seq_empty`, `seq_len`, `seq_get`, `seq_push`, `seq_set`, `seq_pop`, `map_empty`, `map_contains`, `map_get`, `map_put`, `map_remove`) valid only in `spec fn`, `proof fn`, `ghost`, and contracts (compile-time rejected in runtime code) with McCarthy read-over-write & extensional equality.
+- **UFCS `spec fn view(...)` refinement**: Write `state.view()` and `step(state).view()` directly in `requires`/`ensures` to connect concrete runtime data structures (`collections.ringbuf`, `storage.kv_store`, `storage.btree_page`, `collections.lru_k`, `net.pool_mgr`) to abstract mathematical models.
+- **`k verify --profile` & `k lsp` verification badges**: Per-obligation `elapsed_us`, DNF `cubes`, `vars`, `fm_rows`, `quant_insts`, descending hotspot ranking, and `>= 50ms` slow-proof warnings (text + `--json` `summary.profile`), paired with `k lsp` hover signatures and `claims:` CodeLens badges for `proof fn`, `opaque spec fn`, `broadcast proof fn`, `spec fn`, and `Seq`/`Map` builtins.
+
+```klang
+struct SlotModel {
+    used: i64 = 0,
+    cap:  i64 = 16,
+}
+
+spec fn view(m: SlotModel) -> int { return m.cap - m.used; }
+spec fn step_alloc(m: SlotModel) -> SlotModel { return SlotModel { used: m.used + 1, cap: m.cap }; }
+
+recursive spec fn fact_spec(n: int) -> int {
+    if n <= 1 { return 1; }
+    return n * fact_spec(n - 1);
+}
+
+proof fn tactics_and_collections(s: Seq<int>, m: Map<int, int>, sm: SlotModel, k: int, v: int, x: u32)
+    requires 0 <= sm.used && sm.used < sm.cap && sm.cap <= 1024
+    ensures c_ok: fact_spec(5) == 120
+    ensures bv_ok: (x & 31) <= 31
+    ensures seq_ok: seq_pop(seq_push(s, v)) == s
+    ensures map_ok: map_contains(map_put(m, k, v), k) && map_get(map_put(m, k, v), k) == v
+    ensures view_ok: step_alloc(sm).view() == sm.view() - 1
+{
+    prove(fact_spec(5) == 120) by(compute);
+    prove((x & 31) <= 31) by(bit_vector);
+}
+
+fn main() { print(120); }
+```
+
+---
+
 ## 10. Compiler Meta-Verification & Verified Standard Library
 
-K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, SMT-LIB2 export, and `v0.9.2` modular verification (`proof fn`, `prove ... by`, `opaque`/`reveal`, `int`/`nat`) are meta-verified by `verification/verify_all.py`:
+K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, SMT-LIB2 export, `v0.9.2` modular verification (`proof fn`, `prove ... by`, `opaque`/`reveal`, `int`/`nat`), and `v0.9.3` isolated tactics / `Seq` & `Map` / coverage-guided edge-map monotonicity are meta-verified by `verification/verify_all.py`:
 
-- **48 Z3 SMT2 soundness theorems** + **39 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **51 Z3 SMT2 soundness theorems** + **42 planted mutants** (`verification/bce_and_restrict.smt2`)
 - **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert/cross-check protocol (`verification/ClaimsCacheProtocol.tla`, 7 invariants, `queue=0`, 4/4 planted mutants caught including `CertBindsAllSpecs`, `VerifyCertDetectsTampering`, and `CrossCheckDisagreementFailsClosed`)
-- **92 formally verified core standard library modules** (**432 obligations** across 128 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including `v0.9.2` modular `proof fn` / `prove ... by` / `opaque` / `broadcast` / `int` / `nat` proofs in `collections.{treap,cms,hll,trie}`, `storage.btree_page`, `compress.{huffman,lz4}`, `sync.raft_log`, `math.poly`, `encoding.base32`, and `base64`)
-- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-039`): [Soundness Record](SOUNDNESS_RECORD.md)
+- **96 formally verified core standard library modules** (**468 obligations** across 134 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including `v0.9.3` `by(bit_vector)` proofs in `diag.fuzz`, `encoding.cbor`, `encoding.bech32`, `Seq`/`Map` & `spec fn view` refinement proofs in `collections.{ringbuf,lru_k}`, `storage.{kv_store,btree_page}`, `net.pool_mgr`, plus verified `encoding.base58` and `archive.tar`)
+- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-042`): [Soundness Record](SOUNDNESS_RECORD.md)
 
-| Domain | Verified Core Stdlib Modules (92 Total) | Key Proved Invariants |
+| Domain | Verified Core Stdlib Modules (96 Total) | Key Proved Invariants |
 | :--- | :--- | :--- |
 | **Core, Math & Control** | `std`, `binary`, `time`, `math.{checked,rational,linalg,fft,geom2d,poly,interp,fixed,kalman}`, `fsm` | Overflow-free midpoints & checked/saturated ops, Gregorian leap-year, V17 finite-float `AABB2`, V23 smoothstep SOS & Kalman contraction, `poly` inductive degree lemmas |
-| **Data Structures & Storage** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag,cms,hll,trie}`, `heap`, `slot_pool`, `cache`, `storage.{wal,lsm,btree_page,cuckoo,kv_store}`, `compress.{columnar,rle,huffman,lz4}` | Ring wrap & split chunks, Fenwick/heap/CMS/HLL/Trie bounds, B-Tree page & Treap `opaque`/`prove ... by` proofs, WAL wire/LSN monotonicity, ZigZag/Huffman/LZ4 bounds |
-| **Networking, DB & HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`, `http.{headers,cache,etag,problem,health,idempotency,webhook}`, `sql`, `base64`, `encoding.{leb128,json_schema,netstring,base32}`, `hash`, `text.{glob,scanner,aho_corasick}` | Exact wire-length framing, SCRAM-SHA-256 & MySQL bounds, pool conservation, anti-replay skew windows, semilattice health joins, RFC 4648 Base32/Base64 `broadcast` proofs |
+| **Data Structures & Storage** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag,cms,hll,trie}`, `heap`, `slot_pool`, `cache`, `storage.{wal,lsm,btree_page,cuckoo,kv_store}`, `compress.{columnar,rle,huffman,lz4}`, `archive.tar` | `Seq`/`Map` & `.view()` refinement (`ringbuf`, `kv_store`, `btree_page`, `lru_k`), Fenwick/heap/CMS/HLL/Trie bounds, Treap `opaque`/`prove ... by` proofs, WAL/ZigZag/Huffman/LZ4 & 512-byte TAR block alignment |
+| **Networking, DB & HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`, `http.{headers,cache,etag,problem,health,idempotency,webhook}`, `sql`, `base64`, `encoding.{leb128,json_schema,netstring,base32,base58,cbor,bech32}`, `hash`, `text.{glob,scanner,aho_corasick}` | Exact wire-length framing, SCRAM-SHA-256 & MySQL bounds, `pool_mgr` `.view()` conservation, anti-replay skew windows, Base32/Base64/Base58 bounds, CBOR & Bech32 `by(bit_vector)` header proofs |
 | **Concurrency, Consensus & Resilience** | `sync.{lease,crdt,raft_log,gcra,backoff}`, `rate`, `resilience` | Monotonic Raft terms/commits (`proof fn` transitivity), GCRA burst/TAT bounds, V21 circuit-breaker transitions, `S-036` symbolic-modulo `[base_ms, max_ms]` jitter |
-| **Security, PKI, SRE & Supply Chain** | `crypto.ocsp`, `security.{oauth2,rbac,secret,policy,attest}`, `diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}` | OCSP validity windows, V23 `~x` RBAC masks, `<= 25%` secret redaction, deny-overrides-allow ABAC, SLSA Ed25519, audit/SBOM/OTLP/SLO/watchdog bounds |
+| **Security, PKI, SRE & Supply Chain** | `crypto.ocsp`, `security.{oauth2,rbac,secret,policy,attest}`, `diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}` | OCSP validity windows, V23 `~x` RBAC masks, `<= 25%` secret redaction, ABAC deny-overrides-allow, SLSA Ed25519, `fuzz` AFL edge-bitmap `by(bit_vector)` & `pprof` contention bounds |
 
 ## Next Steps
 

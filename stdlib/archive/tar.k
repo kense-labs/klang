@@ -24,6 +24,15 @@ root struct Archive {
     name_buf: u8[>..]    = [],
 }
 
+// Formally verified POSIX USTAR 512-byte block alignment helper.
+fn tar_padded_size(size: i64) -> i64
+    requires 0 <= size && size <= 1073741824
+    ensures aligned: result >= size && result < size + 512 && result % 512 == 0
+{
+    let rem = size % 512;
+    return if rem == 0 { size } else { size + (512 - rem) };
+}
+
 fn write_octal(dst: u8[:], val: i64, digits: i64) {
     var v: u64 = if val > 0 { val as! u64 } else { 0 };
     var i = digits - 1;

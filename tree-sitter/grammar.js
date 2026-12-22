@@ -589,7 +589,10 @@ module.exports = grammar({
       field('condition', $._value_expression),
       ')',
       'by',
-      field('body', $.block),
+      choice(
+        field('body', $.block),
+        seq('(', field('tactic', choice('compute', 'bit_vector')), ')', ';'),
+      ),
     ),
 
     expression_statement: $ => seq(choice($._value_expression, $._jump_expression), ';'),

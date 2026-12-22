@@ -39,7 +39,7 @@ recursive fn tc_mentions_unknown(tid: u32) -> bool {
         }
         return false;
     }
-    if t.kind == TY_ENUM {
+    if t.kind == TY_ENUM || t.kind == TY_SPEC_SEQ || t.kind == TY_SPEC_MAP {
         var i: u32 = 0;
         while i < t.args_len {
             if tc_mentions_unknown(g_ast_type_ids[(t.args_off + i) as i64]) { return true; }
@@ -459,6 +459,26 @@ recursive fn tc_append_type_str(out: u8[>..<]&, tid: u32) {
     }
     if t.kind == TY_BOOL { out.append("bool"); return; }
     if t.kind == TY_VOID { out.append("void"); return; }
+    if t.kind == TY_SPEC_SEQ {
+        out.append("Seq");
+        if t.args_len > 0 {
+            out.push('<');
+            tc_append_type_sub(out, g_ast_type_ids[t.args_off as i64], cq);
+            out.push('>');
+        }
+        return;
+    }
+    if t.kind == TY_SPEC_MAP {
+        out.append("Map");
+        if t.args_len >= 2 {
+            out.push('<');
+            tc_append_type_sub(out, g_ast_type_ids[t.args_off as i64], cq);
+            out.append(", ");
+            tc_append_type_sub(out, g_ast_type_ids[(t.args_off + 1) as i64], cq);
+            out.push('>');
+        }
+        return;
+    }
     if t.kind == TY_SLICE {
         tc_append_type_sub(out, t.sub, cq);
         out.append("[:]");
@@ -1627,6 +1647,14 @@ recursive fn tc_type_eq(a_id: u32, b_id: u32) -> bool {
     }
     if k == TY_FLT { return a.storage == b.storage; }
     if k == TY_BOOL || k == TY_VOID || k == TY_FN { return true; }
+    if k == TY_SPEC_SEQ {
+        if a.args_len == 0 || b.args_len == 0 { return true; }
+        return tc_type_eq(a.sub, b.sub);
+    }
+    if k == TY_SPEC_MAP {
+        if a.args_len == 0 || b.args_len == 0 { return true; }
+        return tc_type_args_eq(a.args_off, a.args_len, b.args_off, b.args_len);
+    }
     if k == TY_STRUCT {
         if a.sub != b.sub { return false; }
         return tc_type_args_eq(a.args_off, a.args_len, b.args_off, b.args_len);
@@ -2201,12 +2229,13 @@ recursive fn tc_subst_raw(tid: u32) -> u32 {
         nt.detail_id = NO_ID;
         return tc_new_type(nt);
     }
-    if k == TY_TASK {
+    if k == TY_TASK || k == TY_SPEC_SEQ || k == TY_SPEC_MAP {
         let achg, aoff, alen = tc_subst_args(t.args_off, t.args_len);
         if !achg { return tid; }
         var nt = t;
         nt.args_off = aoff;
         nt.args_len = alen;
+        if k == TY_SPEC_SEQ && alen > 0 { nt.sub = g_ast_type_ids[aoff as i64]; }
         nt.detail_id = NO_ID;
         return tc_new_type(nt);
     }
@@ -2407,7 +2436,8 @@ recursive fn tc_holds_plain_ref(tid: u32) -> bool {
     if tid == NO_ID || tc_stopped() { return false; }
     let ti = tid as i64;
     let tk0 = g_ast_types[ti].kind;
-    if tk0 == TY_INT || tk0 == TY_FLT || tk0 == TY_BOOL || tk0 == TY_VOID || tk0 == TY_FN { return false; }
+    if tk0 == TY_INT || tk0 == TY_FLT || tk0 == TY_BOOL || tk0 == TY_VOID || tk0 == TY_FN ||
+       tk0 == TY_SPEC_SEQ || tk0 == TY_SPEC_MAP { return false; }
     if ti < g_tc_hpr_cache.len {
         let cv = g_tc_hpr_cache[ti];
         if cv != 0 { return cv == 2; }
@@ -2531,7 +2561,7 @@ recursive fn tc_class_of(tid: u32) -> u8 {
     if k == TY_REF {
         return if t.storage == IS_VARINT { SC_VARIABLE } else { SC_FIXED };
     }
-    if k == TY_FLT || k == TY_BOOL || k == TY_SLICE { return SC_FIXED; }
+    if k == TY_FLT || k == TY_BOOL || k == TY_SLICE || k == TY_SPEC_SEQ || k == TY_SPEC_MAP { return SC_FIXED; }
     if k == TY_STRUCT {
         let si = tc_get_struct_inst(tid);
         if si == NO_ID || tc_stopped() { return SC_FIXED; }
@@ -3373,6 +3403,19 @@ recursive fn tc_validate_type(tid: u32, fileidx: i32, line: u32, col: u32, pos: 
         return;
     }
     if k == TY_FLT || k == TY_BOOL { return; }
+    if k == TY_SPEC_SEQ || k == TY_SPEC_MAP {
+        if g_tc_in_spec == 0 {
+            tc_error_at(fileidx, line, col, "mathematical type 'Seq'/'Map' is only allowed in spec, proof, ghost, requires, or ensures contexts");
+            return;
+        }
+        var ai: u32 = 0;
+        while ai < t.args_len {
+            tc_validate_type(g_ast_type_ids[(t.args_off + ai) as i64], fileidx, line, col, VT_ELEM);
+            if tc_stopped() { return; }
+            ai += 1;
+        }
+        return;
+    }
     if k == TY_VOID {
         tc_error_at(fileidx, line, col, "expression has no value here");
         return;
@@ -3644,7 +3687,7 @@ recursive fn tc_stable_visit(tid: u32, seen_base: i64) -> bool {
     g_tc_tmp_seen.push(tid);
     let t = g_ast_types[tid as i64];
     let k = t.kind;
-    if k == TY_INT || k == TY_FLT || k == TY_BOOL || k == TY_VOID { return true; }
+    if k == TY_INT || k == TY_FLT || k == TY_BOOL || k == TY_VOID || k == TY_SPEC_SEQ || k == TY_SPEC_MAP { return true; }
     if k == TY_SLICE { return tc_stable_visit(t.sub, seen_base); }
     if k == TY_REF {
         if t.name.len > 0 {
@@ -3821,7 +3864,8 @@ recursive fn tc_has_default(tid: u32, why: u8[>..<]&) -> bool {
         }
         return true;
     }
-    if t.kind == TY_FLT || t.kind == TY_BOOL || t.kind == TY_SLICE { return true; }
+    if t.kind == TY_FLT || t.kind == TY_BOOL || t.kind == TY_SLICE ||
+       t.kind == TY_SPEC_SEQ || t.kind == TY_SPEC_MAP { return true; }
     if t.kind == TY_REF {
         if (t.flags & TYF_OPTIONAL) != 0 { return true; }
         why.clear();

@@ -2373,6 +2373,11 @@ recursive fn tc_finish_binary(nid: u32, expected: u32, n: AstNode, first: TcVal,
         tc_set_node_ty(nid, g_tc_prim_bool);
         return tc_val_bool();
     }
+    if is_eq && ((lt.kind == TY_SPEC_SEQ && rt.kind == TY_SPEC_SEQ) ||
+                 (lt.kind == TY_SPEC_MAP && rt.kind == TY_SPEC_MAP)) {
+        tc_set_node_ty(nid, g_tc_prim_bool);
+        return tc_val_bool();
+    }
     if is_eq && lt.kind == TY_CALLABLE && rt.kind == TY_CALLABLE && tc_top_const_eq(lv.type_id, rv.type_id) {
         tc_set_node_ty(nid, g_tc_prim_bool);
         return tc_val_bool();
@@ -5563,7 +5568,8 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
     g_tc_last_call_rets_len = 0;
     g_tc_last_call_vals.clear();
 
-    if cd.tyargs_len > 0 && bi != B_DEFAULT && bi != B_FROM_BYTES && bi != B_QGET && bi != B_QPOLL && bi != B_QLIMIT {
+    if cd.tyargs_len > 0 && bi != B_DEFAULT && bi != B_FROM_BYTES && bi != B_QGET &&
+       bi != B_QPOLL && bi != B_QLIMIT && bi != B_SEQ_EMPTY && bi != B_MAP_EMPTY {
         g_tc_msg.clear();
         g_tc_msg.append(ast_str(g_ast_nodes[n.a as i64].text));
         g_tc_msg.append(" takes no type arguments");
@@ -6424,6 +6430,9 @@ recursive fn tc_check_builtin_call(nid: u32, bi: i8, has_recv: bool, recv_val: T
         }
         tc_set_node_ty(nid, g_tc_prim_bool);
         return tc_val_bool();
+    }
+    if bi >= B_SEQ_EMPTY && bi <= B_MAP_REMOVE {
+        return tc_check_spec_coll_builtin(nid, bi, arg_base);
     }
     // Free builtins
     if bi == B_ASSERT || bi == B_PROVE || bi == B_REQUIRE || bi == B_ENSURE {
@@ -8574,9 +8583,11 @@ recursive fn tc_expr_is_spec_only(nid: u32) -> bool {
         return tc_expr_is_spec_only(n.a);
     }
     if k == NK_CALL {
-        if n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_IDENT {
+        if n.a != NO_ID && (g_ast_nodes[n.a as i64].kind == NK_IDENT || g_ast_nodes[n.a as i64].kind == NK_DOT) {
             let cn = ast_str(g_ast_nodes[n.a as i64].text);
             if sh_bytes_eq(cn, "old") || sh_bytes_eq(cn, "distinct") { return true; }
+            let cbi = comp_lookup_builtin(cn);
+            if cbi >= B_SEQ_EMPTY && cbi <= B_MAP_REMOVE { return true; }
             var fi: i64 = 0;
             while fi < g_ast_fns.len {
                 if (g_ast_fns[fi].flags & FNF_SPEC) != 0 &&
@@ -19840,16 +19851,149 @@ recursive fn tc_check_stmt(nid: u32) -> TcVal {
 }
 
 // Thin expression dispatcher (keeps Debug -O0 stack frames tiny).
+fn tc_check_spec_coll_builtin(nid: u32, bi: i8, arg_base: i64) -> TcVal {
+    if g_tc_in_spec == 0 {
+        g_tc_msg.clear();
+        g_tc_msg.append(ast_str(g_ast_nodes[g_ast_nodes[nid as i64].a as i64].text));
+        g_tc_msg.append("() is only allowed in spec, proof, ghost, requires, or ensures contexts");
+        tc_error_node(nid, g_tc_msg[..]);
+        return tc_val_void();
+    }
+    let n = g_ast_nodes[nid as i64];
+    let cd = g_ast_calls[n.b as i64];
+    if bi == B_SEQ_EMPTY {
+        if cd.tyargs_len == 0 {
+            tc_set_node_ty(nid, g_tc_prim_seq);
+            return tc_val_of(g_tc_prim_seq);
+        }
+        if cd.tyargs_len != 1 {
+            tc_error_node(nid, "seq_empty takes 0 or 1 type argument");
+            return tc_val_void();
+        }
+        let et = tc_subst(g_ast_type_ids[cd.tyargs_off as i64]);
+        tc_validate_type(et, n.fileidx, n.line, n.col, VT_ELEM);
+        if tc_stopped() { return tc_val_void(); }
+        let base = g_tmp_types.len;
+        g_tmp_types.push(et);
+        let aoff, alen = ast_commit_types(base);
+        let sty = tc_new_type(AstType { kind: TY_SPEC_SEQ, sub: et, args_off: aoff, args_len: alen });
+        tc_set_node_ty(nid, sty);
+        return tc_val_of(sty);
+    }
+    if bi == B_MAP_EMPTY {
+        if cd.tyargs_len == 0 {
+            tc_set_node_ty(nid, g_tc_prim_map);
+            return tc_val_of(g_tc_prim_map);
+        }
+        if cd.tyargs_len != 2 {
+            tc_error_node(nid, "map_empty takes 0 or 2 type arguments");
+            return tc_val_void();
+        }
+        let kt = tc_subst(g_ast_type_ids[cd.tyargs_off as i64]);
+        let vt = tc_subst(g_ast_type_ids[(cd.tyargs_off + 1) as i64]);
+        tc_validate_type(kt, n.fileidx, n.line, n.col, VT_ELEM);
+        tc_validate_type(vt, n.fileidx, n.line, n.col, VT_ELEM);
+        if tc_stopped() { return tc_val_void(); }
+        let base = g_tmp_types.len;
+        g_tmp_types.push(kt);
+        g_tmp_types.push(vt);
+        let aoff, alen = ast_commit_types(base);
+        let mty = tc_new_type(AstType { kind: TY_SPEC_MAP, args_off: aoff, args_len: alen });
+        tc_set_node_ty(nid, mty);
+        return tc_val_of(mty);
+    }
+    let a0 = tc_decay_ref(g_tc_arg_vals[arg_base]);
+    let t0 = a0.type_id;
+    let k0 = if t0 != NO_ID { g_ast_types[t0 as i64].kind } else { TY_VOID };
+    if bi >= B_SEQ_LEN && bi <= B_SEQ_POP {
+        if k0 != TY_SPEC_SEQ {
+            tc_error_node(nid, "seq_* builtin requires a Seq first argument");
+            return tc_val_void();
+        }
+        let st = g_ast_types[t0 as i64];
+        let elem_ty = if st.args_len == 1 && st.sub != NO_ID { st.sub } else { g_tc_prim_ints[IS_MATH_INT as i64] };
+        if bi == B_SEQ_LEN {
+            let rty = g_tc_prim_ints[IS_MATH_NAT as i64];
+            tc_set_node_ty(nid, rty);
+            return tc_val_of(rty);
+        }
+        if bi == B_SEQ_POP {
+            tc_set_node_ty(nid, t0);
+            return tc_val_of(t0);
+        }
+        let a1 = tc_decay_ref(g_tc_arg_vals[arg_base + 1]);
+        let k1 = if a1.type_id != NO_ID { g_ast_types[a1.type_id as i64].kind } else { TY_VOID };
+        if bi == B_SEQ_GET {
+            if k1 != TY_INT {
+                tc_error_node(nid, "seq_get index must be an integer");
+                return tc_val_void();
+            }
+            tc_set_node_ty(nid, elem_ty);
+            return tc_val_of(elem_ty);
+        }
+        if bi == B_SEQ_PUSH {
+            if k1 != TY_INT && k1 != TY_BOOL {
+                tc_error_node(nid, "seq_push value must be an integer or bool");
+                return tc_val_void();
+            }
+            tc_set_node_ty(nid, t0);
+            return tc_val_of(t0);
+        }
+        let a2 = tc_decay_ref(g_tc_arg_vals[arg_base + 2]);
+        let k2 = if a2.type_id != NO_ID { g_ast_types[a2.type_id as i64].kind } else { TY_VOID };
+        if k1 != TY_INT || (k2 != TY_INT && k2 != TY_BOOL) {
+            tc_error_node(nid, "seq_set requires an integer index and integer/bool value");
+            return tc_val_void();
+        }
+        tc_set_node_ty(nid, t0);
+        return tc_val_of(t0);
+    }
+    if k0 != TY_SPEC_MAP {
+        tc_error_node(nid, "map_* builtin requires a Map first argument");
+        return tc_val_void();
+    }
+    let mt = g_ast_types[t0 as i64];
+    let val_ty = if mt.args_len >= 2 { g_ast_type_ids[(mt.args_off + 1) as i64] } else { g_tc_prim_ints[IS_MATH_INT as i64] };
+    let a1 = tc_decay_ref(g_tc_arg_vals[arg_base + 1]);
+    let k1 = if a1.type_id != NO_ID { g_ast_types[a1.type_id as i64].kind } else { TY_VOID };
+    if k1 != TY_INT {
+        tc_error_node(nid, "map_* key must be an integer");
+        return tc_val_void();
+    }
+    if bi == B_MAP_CONTAINS {
+        tc_set_node_ty(nid, g_tc_prim_bool);
+        return tc_val_bool();
+    }
+    if bi == B_MAP_GET {
+        tc_set_node_ty(nid, val_ty);
+        return tc_val_of(val_ty);
+    }
+    if bi == B_MAP_PUT {
+        let a2 = tc_decay_ref(g_tc_arg_vals[arg_base + 2]);
+        let k2 = if a2.type_id != NO_ID { g_ast_types[a2.type_id as i64].kind } else { TY_VOID };
+        if k2 != TY_INT && k2 != TY_BOOL {
+            tc_error_node(nid, "map_put value must be an integer or bool");
+            return tc_val_void();
+        }
+        tc_set_node_ty(nid, t0);
+        return tc_val_of(t0);
+    }
+    tc_set_node_ty(nid, t0);
+    return tc_val_of(t0);
+}
+
 // Out-of-line helper keeps `tc_check_expr`'s Debug (-O0) stack frame small for deep blocks.
 recursive fn tc_check_verify_stmt(nid: u32) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_PROVE_BY {
         g_tc_in_spec += 1;
-        let _ = tc_check_block(n.b, NO_ID, false);
+        if n.b != NO_ID {
+            let _ = tc_check_block(n.b, NO_ID, false);
+        }
         let cv = tc_decay_ref(tc_check_expr(n.a, g_tc_prim_bool));
         if !tc_stopped() && g_ast_types[cv.type_id as i64].kind != TY_BOOL {
-            tc_error_node(n.a, "prove(...) by { ... } condition must be bool");
+            tc_error_node(n.a, "prove(...) by ... condition must be bool");
         }
         g_tc_in_spec -= 1;
         tc_set_node_ty(nid, g_tc_prim_void);

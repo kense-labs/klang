@@ -7,8 +7,22 @@ namespace fuzz;
 
 import std;
 
+const EDGE_MAP_SIZE: i64 = 4096;
+
 struct FuzzRng {
     state: u64 = 0x9e3779b97f4a7c15,
+}
+
+// AFL-style 4 KiB edge-coverage bitmap (`prev_loc >> 1 ^ cur_loc`) for coverage-guided fuzzing.
+struct EdgeMap {
+    hits:     u8[4096] = [0; 4096],
+    prev_loc: u64      = 0,
+}
+
+struct FuzzStats {
+    execs:        i64 = 0,
+    corpus_adds:  i64 = 0,
+    unique_edges: i64 = 0,
 }
 
 root struct Corpus {
@@ -107,4 +121,105 @@ fn mutate_bytes(seed: const u8[:], r: FuzzRng&, max_len: i64, out: u8[>..]&) {
             out.resize(new_len);
         }
     }
+}
+
+// Map `(prev_loc, cur_loc)` into `[0, EDGE_MAP_SIZE)` using AFL edge hashing,
+// formally proved in-bounds via isolated `by(bit_vector)`.
+fn fuzz_edge_slot(prev_loc: u64, cur_loc: u64) -> i64
+    ensures in_range: 0 <= result && result < EDGE_MAP_SIZE
+{
+    let h: u64 = ((prev_loc >> 1) ^ cur_loc) & 4095;
+    ghost {
+        prove((h & 4095) <= 4095) by(bit_vector);
+    }
+    return (h & 4095) as! i64;
+}
+
+// AFL power-of-2 hit-count bucketing (`0 -> 0`, positive -> non-zero bitmask).
+fn fuzz_hit_bucket(cnt: u8) -> u8
+    ensures bucket_ok: (cnt == 0 && result == 0) || (cnt > 0 && result >= 1)
+{
+    if cnt == 0 { return 0; }
+    if cnt == 1 { return 1; }
+    if cnt == 2 { return 2; }
+    if cnt == 3 { return 4; }
+    if cnt <= 7 { return 8; }
+    if cnt <= 15 { return 16; }
+    if cnt <= 31 { return 32; }
+    if cnt <= 127 { return 64; }
+    return 128;
+}
+
+fn edge_map_clear(m: EdgeMap&) {
+    for i in EDGE_MAP_SIZE { m.hits[i] = 0; }
+    m.prev_loc = 0;
+}
+
+fn edge_record(m: EdgeMap&, cur_loc: u64) {
+    let slot = fuzz_edge_slot(m.prev_loc, cur_loc);
+    if m.hits[slot] < 255 { m.hits[slot] += 1; }
+    m.prev_loc = cur_loc;
+}
+
+// Merge bucketed edge hits from `run_map` into `global_map`.
+// Returns the number of newly covered edge-bucket bits discovered in this run.
+fn edge_merge_new(global_map: EdgeMap&, run_map: const EdgeMap&) -> i64 {
+    var newly: i64 = 0;
+    for i in EDGE_MAP_SIZE {
+        let h = run_map.hits[i];
+        if h > 0 {
+            let b = fuzz_hit_bucket(h);
+            if (global_map.hits[i] & b) == 0 {
+                global_map.hits[i] = global_map.hits[i] | b;
+                newly += 1;
+            }
+        }
+    }
+    return newly;
+}
+
+fn edge_covered_count(m: const EdgeMap&) -> i64 {
+    var cnt: i64 = 0;
+    for i in EDGE_MAP_SIZE {
+        if m.hits[i] != 0 { cnt += 1; }
+    }
+    return cnt;
+}
+
+// AFL-style crossover splice between two corpus seeds followed by deterministic mutation.
+fn corpus_splice(c: const Corpus&, r: FuzzRng&, max_len: i64, out: u8[>..]&) {
+    if c.offs.len < 2 {
+        mutate_bytes(corpus_pick(c, r), r, max_len, out);
+        return;
+    }
+    let a = corpus_pick(c, r);
+    let b = corpus_pick(c, r);
+    var combined: u8[>..] = [];
+    if a.len > 0 {
+        let cut_a = fuzz_pick_index(rng_nonneg_i64(r), a.len) + 1;
+        let take_a = fuzz_clamp_len(cut_a, max_len);
+        if take_a > 0 { combined.append(a[0..take_a]); }
+    }
+    if b.len > 0 && combined.len < max_len {
+        let cut_b = fuzz_pick_index(rng_nonneg_i64(r), b.len);
+        let rem = max_len - combined.len;
+        let avail_b = b.len - cut_b;
+        let take_b = if avail_b < rem { avail_b } else { rem };
+        if take_b > 0 { combined.append(b[cut_b..cut_b + take_b]); }
+    }
+    mutate_bytes(combined[..], r, max_len, out);
+}
+
+// Observe one fuzzer execution's edge map: promotes `input` into `c` iff new edge coverage was hit.
+fn guided_observe(c: Corpus&, global_map: EdgeMap&, run_map: const EdgeMap&,
+                  input: const u8[:], stats: FuzzStats&) -> bool {
+    stats.execs += 1;
+    let newly = edge_merge_new(global_map, run_map);
+    if newly > 0 {
+        corpus_add(c, input);
+        stats.corpus_adds += 1;
+        stats.unique_edges = edge_covered_count(global_map);
+        return true;
+    }
+    return false;
 }

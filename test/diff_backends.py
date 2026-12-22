@@ -3229,7 +3229,7 @@ fn main() {
         print("  [E2E PASS] S-036 symbolic positive-divisor remainder bounds (VN_MOD) verified on builtin & z3")
 
     # 30. S-037 Modular Lemmas (`proof fn` & inductive `recursive proof fn` + zero runtime overhead)
-    print("[30/32] S-037 formal verification: proof fn lemmas, induction, weak-spec & runtime rejection...")
+    print("[30/35] S-037 formal verification: proof fn lemmas, induction, weak-spec & runtime rejection...")
     with tempfile.TemporaryDirectory(prefix="k_diff_s037_") as td:
         tdp = Path(td)
         env_s37 = dict(os.environ)
@@ -3302,7 +3302,7 @@ fn main() {
         print("  [E2E PASS] S-037 proof fn lemmas, induction, Weak-Spec & runtime rejection verified")
 
     # 31. S-038 Isolated `prove(P) by { ... }` + `opaque spec fn` + `reveal(f)` + `broadcast proof fn`/`broadcast use`
-    print("[31/32] S-038 formal verification: prove(...) by isolation, opaque/reveal & broadcast use...")
+    print("[31/35] S-038 formal verification: prove(...) by isolation, opaque/reveal & broadcast use...")
     with tempfile.TemporaryDirectory(prefix="k_diff_s038_") as td:
         tdp = Path(td)
         env_s38 = dict(os.environ)
@@ -3375,7 +3375,7 @@ fn main() {
         print("  [E2E PASS] S-038 prove(...) by isolation, opaque/reveal & broadcast use verified")
 
     # 32. S-039 Unbounded Mathematical `int`/`nat` + `--freeze`/`--check-freeze` Spec-Modifier Locking
-    print("[32/32] S-039 formal verification: unbounded int/nat, checked nat cast, runtime rejection & freeze lock...")
+    print("[32/35] S-039 formal verification: unbounded int/nat, checked nat cast, runtime rejection & freeze lock...")
     with tempfile.TemporaryDirectory(prefix="k_diff_s039_") as td:
         tdp = Path(td)
         env_s39 = dict(os.environ)
@@ -3437,6 +3437,170 @@ fn main() {
         r_f3 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
         assert r_f3.returncode != 0, "freeze check must catch removal of opaque modifier"
         print("  [E2E PASS] S-039 unbounded int/nat, checked nat cast, runtime rejection & freeze lock verified")
+
+    # 33. S-040/S-041 `prove(P) by(compute);` & `prove(P) by(bit_vector);`
+    print("[33/35] S-040/S-041 formal verification: prove(...) by(compute) and by(bit_vector)...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_s040_") as td:
+        tdp = Path(td)
+        env_s40 = dict(os.environ)
+        env_s40["K_HOME"] = str(tdp / "khome")
+        s40_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        s40_ok = tdp / "s40_ok.k"
+        s40_ok.write_text(
+            "recursive spec fn fact(n: int) -> int {\n"
+            "    if n <= 1 { return 1; }\n"
+            "    return n * fact(n - 1);\n"
+            "}\n"
+            "proof fn fact_5_compute()\n"
+            "    ensures ok: fact(5) == 120\n"
+            "{\n"
+            "    prove(fact(5) == 120) by(compute);\n"
+            "}\n"
+            "proof fn bv_identities(x: u32, y: u32)\n"
+            "    ensures mask_bound: (x & 31) <= 31\n"
+            "    ensures shift_bound: (x >> 24) <= 255\n"
+            "{\n"
+            "    prove(((x ^ y) ^ y) == x) by(bit_vector);\n"
+            "    prove((~(x & y)) == ((~x) | (~y))) by(bit_vector);\n"
+            "    prove((x & 31) <= 31) by(bit_vector);\n"
+            "    prove((x >> 24) <= 255) by(bit_vector);\n"
+            "}\n"
+            "fn main() { print(120); }\n",
+            encoding="utf-8",
+        )
+        for slv in s40_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_ok)], capture_output=True, text=True, env=env_s40)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
+        if has_z3:
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s40_ok)], capture_output=True, text=True, env=env_s40)
+            j_cc = json.loads(r_cc.stdout)
+            assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 3 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
+
+        # Negative 1: false by(compute) fails closed on both solvers
+        s40_bad_c = tdp / "s40_bad_c.k"
+        s40_bad_c.write_text(
+            "recursive spec fn fact(n: int) -> int { if n <= 1 { return 1; } return n * fact(n - 1); }\n"
+            "proof fn bad_c() ensures bad: fact(5) == 121 { prove(fact(5) == 121) by(compute); }\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s40_solvers:
+            r_bc = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_bad_c)], capture_output=True, text=True, env=env_s40)
+            j_bc = json.loads(r_bc.stdout)
+            assert r_bc.returncode == 1 and j_bc["ok"] is False, (slv, j_bc)
+
+        # Negative 2: false by(bit_vector) fails closed with counterexample on both solvers
+        s40_bad_bv = tdp / "s40_bad_bv.k"
+        s40_bad_bv.write_text(
+            "proof fn bad_bv(x: u8) ensures bad: (x & 31) <= 15 { prove((x & 31) <= 15) by(bit_vector); }\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s40_solvers:
+            r_bb = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_bad_bv)], capture_output=True, text=True, env=env_s40)
+            j_bb = json.loads(r_bb.stdout)
+            assert r_bb.returncode == 1 and j_bb["summary"]["counterexamples"] >= 1, (slv, j_bb)
+        print("  [E2E PASS] S-040/S-041 prove(...) by(compute) and by(bit_vector) verified")
+
+    # 34. S-042 Specification Collections `Seq<T>` / `Map<K, V>` & `spec fn view` UFCS Refinement
+    print("[34/35] S-042 formal verification: Seq<T>, Map<K, V> & spec fn view UFCS refinement...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_s042_") as td:
+        tdp = Path(td)
+        env_s42 = dict(os.environ)
+        env_s42["K_HOME"] = str(tdp / "khome")
+        s42_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        s42_ok = tdp / "s42_ok.k"
+        s42_ok.write_text(
+            "struct Counter { n: i64 = 0 }\n"
+            "spec fn view(c: Counter) -> int { return c.n; }\n"
+            "spec fn step_inc(c: Counter) -> Counter { return Counter { n: c.n + 1 }; }\n"
+            "proof fn seq_map_view_ok(s: Seq<int>, m: Map<int, int>, c: Counter, k: int, v: int, other: int)\n"
+            "    requires 0 <= c.n && c.n < 1000\n"
+            "    ensures seq_ok: seq_len(seq_push(s, v)) == seq_len(s) + 1 && seq_get(seq_push(s, v), seq_len(s)) == v && seq_pop(seq_push(s, v)) == s\n"
+            "    ensures map_ok: map_contains(map_put(m, k, v), k) && map_get(map_put(m, k, v), k) == v && !map_contains(map_remove(map_put(m, k, v), k), k)\n"
+            "    ensures frame_ok: other == k || map_contains(map_put(m, k, v), other) == map_contains(m, other)\n"
+            "    ensures view_ok: step_inc(c).view() == c.view() + 1\n"
+            "{}\n"
+            "fn main() { print(42); }\n",
+            encoding="utf-8",
+        )
+        for slv in s42_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s42_ok)], capture_output=True, text=True, env=env_s42)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
+        if has_z3:
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s42_ok)], capture_output=True, text=True, env=env_s42)
+            j_cc = json.loads(r_cc.stdout)
+            assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 4 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
+
+        # Negative 1: false Seq/Map claim fails closed on both solvers
+        s42_bad = tdp / "s42_bad.k"
+        s42_bad.write_text(
+            "proof fn bad_map(m: Map<int, int>, k: int) ensures bad: map_contains(map_remove(m, k), k) {}\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s42_solvers:
+            r_b = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s42_bad)], capture_output=True, text=True, env=env_s42)
+            j_b = json.loads(r_b.stdout)
+            assert r_b.returncode == 1 and j_b["summary"]["counterexamples"] == 1, (slv, j_b)
+
+        # Negative 2: runtime use of Seq<int> or Map<int, int> rejected at compile time
+        for sty in ("Seq<int>", "Map<int, int>"):
+            s42_rt = tdp / f"s42_rt_{sty[:3]}.k"
+            s42_rt.write_text(f"fn bad_rt(x: {sty}) -> i64 {{ return 0; }}\nfn main() {{}}\n", encoding="utf-8")
+            r_rt = subprocess.run([str(exe), "check", str(s42_rt)], capture_output=True, text=True, env=env_s42)
+            assert r_rt.returncode != 0, (sty, r_rt.returncode, r_rt.stderr)
+        print("  [E2E PASS] S-042 Seq<T>, Map<K, V> & spec fn view UFCS refinement verified")
+
+    # 35. M2.3/M2.4 `k verify --profile`, LSP proof/spec hover & CodeLens, and fuzz corpus gate
+    print("[35/35] M2.3/M2.4 verification profiler, LSP proof/spec hover/CodeLens & fuzz corpus gate...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_m23_") as td:
+        tdp = Path(td)
+        env_m23 = dict(os.environ)
+        env_m23["K_HOME"] = str(tdp / "khome")
+        prof_src = tdp / "prof.k"
+        prof_src.write_text(
+            "opaque spec fn hid(x: int) -> int { return x + 1; }\n"
+            "broadcast proof fn lem_hid(x: int)\n"
+            "    requires x >= 0\n"
+            "    ensures pos: hid(x) >= 1\n"
+            "{ reveal(hid); }\n"
+            "fn main() { print(1); }\n",
+            encoding="utf-8",
+        )
+        r_pj = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--profile", "--json", str(prof_src)], capture_output=True, text=True, env=env_m23)
+        j_pj = json.loads(r_pj.stdout)
+        assert r_pj.returncode == 0 and j_pj["ok"] is True, j_pj
+        prof_obj = j_pj["summary"]["profile"]
+        assert len(prof_obj["obligations"]) == 1 and prof_obj["obligations"][0]["elapsed_us"] >= 0, j_pj
+        r_pt = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--profile", str(prof_src)], capture_output=True, text=True, env=env_m23)
+        assert r_pt.returncode == 0 and "profile:" in r_pt.stdout, (r_pt.stdout, r_pt.stderr)
+
+        # LSP hover + CodeLens check for opaque spec fn & broadcast proof fn
+        uri = prof_src.resolve().as_uri()
+        msgs = b"".join([
+            lsp_frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"processId": os.getpid(), "rootUri": tdp.resolve().as_uri(), "capabilities": {}, "initializationOptions": {"entryFiles": [str(prof_src)], "stdlib": ""}}}),
+            lsp_frame({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+            lsp_frame({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "klang", "version": 1, "text": prof_src.read_text(encoding="utf-8")}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeLens", "params": {"textDocument": {"uri": uri}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 16}}}),
+            lsp_frame({"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": None}),
+            lsp_frame({"jsonrpc": "2.0", "method": "exit"}),
+        ])
+        r_lsp = subprocess.run([str(exe), "lsp"], input=msgs, capture_output=True, timeout=30)
+        assert r_lsp.returncode == 0, r_lsp.stderr
+        replies = {m["id"]: m for m in parse_lsp_frames(r_lsp.stdout) if "id" in m}
+        lens_titles = [c["command"]["title"] for c in (replies[2].get("result") or []) if "command" in c]
+        assert any("opaque spec" in t for t in lens_titles) and any("broadcast proof" in t for t in lens_titles), lens_titles
+        hover_val = replies[3]["result"]["contents"]["value"]
+        assert "opaque spec pure fn hid" in hover_val, hover_val
+
+        # Run fuzz corpus regression gate
+        r_fg = subprocess.run([sys.executable, str(ROOT / "test" / "fuzz_corpus_gate.py"), str(exe)], capture_output=True, text=True)
+        assert r_fg.returncode == 0 and "fuzz_corpus_gate: OK" in r_fg.stdout, (r_fg.stdout, r_fg.stderr)
+        print("  [E2E PASS] M2.3/M2.4 profiler, LSP verification badges & fuzz corpus gate verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

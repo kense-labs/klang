@@ -212,6 +212,8 @@ jobs:
         run: |
           build/k run bench/klang/fuzzgen.k -- build/fuzz 1 20
           for f in build/fuzz/*.k; do build/k check "$f" || exit 1; done
+      - name: Coverage-guided fuzz corpus regression gate
+        run: python test/fuzz_corpus_gate.py build/k
       - name: Coverage scan agrees with the Python reference
         run: |
           build/k run bench/klang/covscan.k -- --tests test > build/covscan.out

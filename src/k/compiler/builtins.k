@@ -75,7 +75,18 @@ const B_REQUIRE:                i8 = 43;
 const B_ENSURE:                 i8 = 44;
 const B_OLD:                    i8 = 45;
 const B_DISTINCT:               i8 = 46;
-const B_COUNT:                  i8 = 47;
+const B_SEQ_EMPTY:              i8 = 47;
+const B_SEQ_LEN:                i8 = 48;
+const B_SEQ_GET:                i8 = 49;
+const B_SEQ_PUSH:               i8 = 50;
+const B_SEQ_SET:                i8 = 51;
+const B_SEQ_POP:                i8 = 52;
+const B_MAP_EMPTY:              i8 = 53;
+const B_MAP_CONTAINS:           i8 = 54;
+const B_MAP_GET:                i8 = 55;
+const B_MAP_PUT:                i8 = 56;
+const B_MAP_REMOVE:             i8 = 57;
+const B_COUNT:                  i8 = 58;
 
 struct BuiltinMeta {
     minargs: u8  = 0,
@@ -145,6 +156,16 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
         },
         7 => {
             if c0 == 'd' && sh_bytes_eq(name, "default") { return B_DEFAULT; }
+            if c0 == 's' {
+                if sh_bytes_eq(name, "seq_len") { return B_SEQ_LEN; }
+                if sh_bytes_eq(name, "seq_get") { return B_SEQ_GET; }
+                if sh_bytes_eq(name, "seq_set") { return B_SEQ_SET; }
+                if sh_bytes_eq(name, "seq_pop") { return B_SEQ_POP; }
+            }
+            if c0 == 'm' {
+                if sh_bytes_eq(name, "map_get") { return B_MAP_GET; }
+                if sh_bytes_eq(name, "map_put") { return B_MAP_PUT; }
+            }
         },
         8 => {
             if c0 == 't' && sh_bytes_eq(name, "to_bytes") { return B_TO_BYTES; }
@@ -152,13 +173,18 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
             if c0 == 's' {
                 if sh_bytes_eq(name, "src_file") { return B_FILE; }
                 if sh_bytes_eq(name, "src_line") { return B_LINE; }
+                if sh_bytes_eq(name, "seq_push") { return B_SEQ_PUSH; }
             }
             if c0 == 'i' && sh_bytes_eq(name, "index_of") { return B_INDEX_OF; }
             if c0 == 'c' && sh_bytes_eq(name, "c_fn_ptr") { return B_C_FN_PTR; }
             if c0 == 'd' && sh_bytes_eq(name, "distinct") { return B_DISTINCT; }
         },
         9 => {
-            if c0 == 'm' && sh_bytes_eq(name, "move_from") { return B_MOVE_FROM; }
+            if c0 == 'm' {
+                if sh_bytes_eq(name, "move_from") { return B_MOVE_FROM; }
+                if sh_bytes_eq(name, "map_empty") { return B_MAP_EMPTY; }
+            }
+            if c0 == 's' && sh_bytes_eq(name, "seq_empty") { return B_SEQ_EMPTY; }
             if c0 == 'a' && sh_bytes_eq(name, "alloc_ref") { return B_ALLOC_REF; }
         },
         10 => {
@@ -167,6 +193,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
                 if sh_bytes_eq(name, "free_slice") { return B_FREE_SLICE; }
             }
             if c0 == 'e' && sh_bytes_eq(name, "embed_file") { return B_EMBED_FILE; }
+            if c0 == 'm' && sh_bytes_eq(name, "map_remove") { return B_MAP_REMOVE; }
             if c0 == '_' && sh_bytes_eq(name, "__k_ensure") { return B_ENSURE; }
         },
         11 => {
@@ -182,6 +209,7 @@ fn comp_lookup_builtin(name: const u8[:]) -> i8 {
             if c0 == 't' && sh_bytes_eq(name, "thread_spawn") { return B_THREAD_SPAWN; }
             if c0 == 'e' && sh_bytes_eq(name, "embed_shader") { return B_EMBED_SHADER; }
             if c0 == 'c' && sh_bytes_eq(name, "check_length") { return B_CHECK_LENGTH; }
+            if c0 == 'm' && sh_bytes_eq(name, "map_contains") { return B_MAP_CONTAINS; }
         },
         13 => {
             if c0 == 'r' && sh_bytes_eq(name, "realloc_slice") { return B_REALLOC_SLICE; }
@@ -208,6 +236,17 @@ fn comp_builtin_meta(k: i8) -> BuiltinMeta {
         B_ENSURE => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_OLD => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_DISTINCT => BuiltinMeta { minargs: 2, maxargs: 2 },
+        B_SEQ_EMPTY => BuiltinMeta { minargs: 0, maxargs: 0, flags: BF_TYARGS },
+        B_SEQ_LEN => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_SEQ_GET => BuiltinMeta { minargs: 2, maxargs: 2 },
+        B_SEQ_PUSH => BuiltinMeta { minargs: 2, maxargs: 2 },
+        B_SEQ_SET => BuiltinMeta { minargs: 3, maxargs: 3 },
+        B_SEQ_POP => BuiltinMeta { minargs: 1, maxargs: 1 },
+        B_MAP_EMPTY => BuiltinMeta { minargs: 0, maxargs: 0, flags: BF_TYARGS },
+        B_MAP_CONTAINS => BuiltinMeta { minargs: 2, maxargs: 2 },
+        B_MAP_GET => BuiltinMeta { minargs: 2, maxargs: 2 },
+        B_MAP_PUT => BuiltinMeta { minargs: 3, maxargs: 3 },
+        B_MAP_REMOVE => BuiltinMeta { minargs: 2, maxargs: 2 },
         B_ABORT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_EXIT => BuiltinMeta { minargs: 1, maxargs: 1 },
         B_HARDWARE_THREADS => BuiltinMeta { minargs: 0, maxargs: 0, ret_ch: 'i' },

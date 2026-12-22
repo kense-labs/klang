@@ -23,6 +23,30 @@ root struct KvStore {
     live_cnt: i64       = 0,
 }
 
+// Mathematical Map<int, int> refinement specification for KvStore (zero runtime overhead).
+spec fn kv_model_put(m: Map<int, int>, k: int, v: int) -> Map<int, int> {
+    return map_put(m, k, v);
+}
+
+spec fn kv_model_del(m: Map<int, int>, k: int) -> Map<int, int> {
+    return map_remove(m, k);
+}
+
+proof fn kv_put_get_refinement(m: Map<int, int>, k: int, v: int, other: int)
+    ensures put_contains: map_contains(kv_model_put(m, k, v), k)
+    ensures put_get: map_get(kv_model_put(m, k, v), k) == v
+    ensures put_frame: other == k || map_contains(kv_model_put(m, k, v), other) == map_contains(m, other)
+{}
+
+proof fn kv_del_refinement(m: Map<int, int>, k: int, other: int)
+    ensures del_absent: !map_contains(kv_model_del(m, k), k)
+    ensures del_frame: other == k || map_contains(kv_model_del(m, k), other) == map_contains(m, other)
+{}
+
+proof fn kv_empty_refinement(k: int)
+    ensures empty_absent: !map_contains(map_empty<int, int>(), k)
+{}
+
 fn kv_valid_op(op: u8) -> bool
     ensures valid: result == (op == OP_PUT || op == OP_DEL)
 {

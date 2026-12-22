@@ -133,6 +133,12 @@ def run_z3() -> None:
         ("MUTANT_CHECK_PROVE_BY_LEAK_LOCAL", "sat"),
         ("THEOREM_48_OPAQUE_UF_AND_MATH_NAT_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_NAT_CAST_DROP_NONNEG", "sat"),
+        ("THEOREM_49_BITVECTOR_ISOLATION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_BV_SIGNED_MASK_SIGNBIT", "sat"),
+        ("THEOREM_50_SEQ_MAP_MCCARTHY_REFINEMENT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_MAP_FRAME_DROP_NEQ", "sat"),
+        ("THEOREM_51_FUZZ_EDGEMAP_MONOTONICITY_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_EDGEMAP_XOR_LOSES_COVERAGE", "sat"),
     ]
     idx = 0
     for name, want in expected:

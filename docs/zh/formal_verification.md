@@ -264,7 +264,10 @@ k verify --verify-cert app.cert.json app.k
 # 9. 递归批量验证目录下全部 .k 源文件（fail-closed）
 k verify --dir src/
 
-# 10. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
+# 10. 分析逐条验证义务耗时热点与 >= 50ms 慢证明告警
+k verify --profile --json app.k
+
+# 11. 审计全程序安全声明，出现任何未预期 FFI 假设即返回非零退出码
 k claims --json --fail-on-assumed-ffi app.k
 ```
 
@@ -320,22 +323,63 @@ fn main() {
 
 ---
 
+## 9.1 隔离证明策略、`Seq`/`Map` 规约集合、`spec fn view` 精化与性能画像（`v0.9.3`）
+
+阶段 2（`v0.9.3`）进一步为零外部依赖内置证明器与工具链引入 Verus 级隔离证明策略、高层数学集合类型、状态视图精化与证明热点画像（`--cross-check:builtin+z3` 100% 一致，零运行时开销）：
+
+- **`prove(P) by(compute);`**（`S-040`）：确定性有界封闭项求值器（上限 4,096 步 / 64 层递归，零 SMT 开销），直接归约递归 `spec fn`、常量查找表与具体算术恒等式，严格尊重 `opaque`/`reveal` 边界，遇到符号变量 fail-closed 拒收。
+- **`prove(P) by(bit_vector);`**（`S-041`）：独立纯 K 位向量证明器（`vn_prove_bit_vector`：最高 6 变量/64 位精确逐位真值表 + 8/16 位穷举 + 128 次边界/PRNG 反例证伪 + 声音 BV 代数规则）与 Z3 独立 `(set-logic QF_BV)` 子查询，无需污染主 LIA 上下文即可证明 XOR/移位/掩码/De Morgan 恒等式。
+- **纯规约数学集合 `Seq<T>` 与 `Map<K, V>`**（`S-042`）：提供 11 个规约内置函数（`seq_empty`/`seq_len`/`seq_get`/`seq_push`/`seq_set`/`seq_pop`、`map_empty`/`map_contains`/`map_get`/`map_put`/`map_remove`），仅允许在 `spec fn`/`proof fn`/`ghost`/契约中使用（运行时使用编译期拒绝），原生支持 McCarthy 读写公理与外延相等性。
+- **UFCS `spec fn view(...)` 视图精化**：可在 `requires`/`ensures` 中直接书写 `state.view()` 与 `step(state).view()`，将具体数据结构（`collections.ringbuf`、`storage.kv_store`、`storage.btree_page`、`collections.lru_k`、`net.pool_mgr`）精化至数学模型。
+- **`k verify --profile` 与 `k lsp` 证明徽章**：按验证义务输出 `elapsed_us`、DNF `cubes`、`vars`、`fm_rows`、`quant_insts`、热点降序排行及 `>= 50ms` 慢证明告警（文本与 `--json` `summary.profile`），并在 `k lsp` 中提供 `proof fn`/`opaque spec fn`/`broadcast proof fn`/`spec fn` 与 `Seq`/`Map` 内置函数的悬浮签名和 `claims:` CodeLens 徽章。
+
+```klang
+struct SlotModel {
+    used: i64 = 0,
+    cap:  i64 = 16,
+}
+
+spec fn view(m: SlotModel) -> int { return m.cap - m.used; }
+spec fn step_alloc(m: SlotModel) -> SlotModel { return SlotModel { used: m.used + 1, cap: m.cap }; }
+
+recursive spec fn fact_spec(n: int) -> int {
+    if n <= 1 { return 1; }
+    return n * fact_spec(n - 1);
+}
+
+proof fn tactics_and_collections(s: Seq<int>, m: Map<int, int>, sm: SlotModel, k: int, v: int, x: u32)
+    requires 0 <= sm.used && sm.used < sm.cap && sm.cap <= 1024
+    ensures c_ok: fact_spec(5) == 120
+    ensures bv_ok: (x & 31) <= 31
+    ensures seq_ok: seq_pop(seq_push(s, v)) == s
+    ensures map_ok: map_contains(map_put(m, k, v), k) && map_get(map_put(m, k, v), k) == v
+    ensures view_ok: step_alloc(sm).view() == sm.view() - 1
+{
+    prove(fact_spec(5) == 120) by(compute);
+    prove((x & 31) <= 31) by(bit_vector);
+}
+
+fn main() { print(120); }
+```
+
+---
+
 ## 10. 编译器自身元验证与已验证核心标准库
 
-K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、`for`/`while` 零可信基 Houdini、内置有界浮点与 McCormick 包络、可增长/有界容器与 SoA 切片、变量移位/位运算、离线验签证书、SMT-LIB2 审计导出以及 `v0.9.2` 模块化证明（`proof fn`、`prove ... by`、`opaque`/`reveal`、`int`/`nat`）均通过 `verification/verify_all.py` 接受自动化形式化元验证：
+K 编译器自身的证明引擎、BCE 域、`restrict`/`par for` 不相交性、循环霍尔规则、良基归纳递归、可空引用 `T&?`、多返回值与 `as!`、子切片、`for`/`while` 零可信基 Houdini、内置有界浮点与 McCormick 包络、可增长/有界容器与 SoA 切片、变量移位/位运算、离线验签证书、SMT-LIB2 审计导出、`v0.9.2` 模块化证明（`proof fn`、`prove ... by`、`opaque`/`reveal`、`int`/`nat`）以及 `v0.9.3` 隔离策略/`Seq` & `Map`/覆盖率引导边位图单调性均通过 `verification/verify_all.py` 接受自动化形式化元验证：
 
-- **48 条 Z3 SMT2 声音性定理 + 39 个植入变异体**（`verification/bce_and_restrict.smt2`）
+- **51 条 Z3 SMT2 声音性定理 + 42 个植入变异体**（`verification/bce_and_restrict.smt2`）
 - **TLA+ / TLC 状态机模型检测**（`verification/ClaimsCacheProtocol.tla`，7 条不变量、`queue=0`，捕获 4/4 变异体含 `CertBindsAllSpecs`、`VerifyCertDetectsTampering` 与 `CrossCheckDisagreementFailsClosed`）
-- **92 个核心标准库模块形式化验证门禁**（**432 条核心契约**覆盖 128 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `v0.9.2` 模块化 `proof fn`/`prove ... by`/`opaque`/`broadcast`/`int`/`nat` 证明覆盖 `collections.{treap,cms,hll,trie}`、`storage.btree_page`、`compress.{huffman,lz4}`、`sync.raft_log`、`math.poly`、`encoding.base32` 与 `base64`）
-- 完整声音性记录（`S-001`–`S-039`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
+- **96 个核心标准库模块形式化验证门禁**（**468 条核心契约**覆盖 134 个目标组，由 `test/stdlib_verify.lock` 锁定，CI 每次运行 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动校验，含 `v0.9.3` `by(bit_vector)` 证明覆盖 `diag.fuzz`、`encoding.cbor`、`encoding.bech32`，`Seq`/`Map` 与 `spec fn view` 精化证明覆盖 `collections.{ringbuf,lru_k}`、`storage.{kv_store,btree_page}`、`net.pool_mgr`，以及新增已验证模块 `encoding.base58` 与 `archive.tar`）
+- 完整声音性记录（`S-001`–`S-042`）见：[声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md)
 
-| 领域 | 已形式化验证核心标准库模块（共 92 个） | 核心已证数学不变量 |
+| 领域 | 已形式化验证核心标准库模块（共 96 个） | 核心已证数学不变量 |
 | :--- | :--- | :--- |
 | **基础、数学与控制** | `std`、`binary`、`time`、`math.{checked,rational,linalg,fft,geom2d,poly,interp,fixed,kalman}`、`fsm` | 无溢出中点与饱和算术、格里高利闰年、V17 有界浮点 `AABB2`、V23 `smoothstep` SOS 与卡尔曼收缩、`poly` 归纳次数引理 |
-| **数据结构与存储引擎** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag,cms,hll,trie}`、`heap`、`slot_pool`、`cache`、`storage.{wal,lsm,btree_page,cuckoo,kv_store}`、`compress.{columnar,rle,huffman,lz4}` | 环形缓冲分段、树状数组/堆/CMS/HLL/Trie 边界、B-Tree 页与 Treap `opaque`/`prove ... by` 证明、WAL/ZigZag/Huffman/LZ4 边界 |
-| **网络、数据库与 HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`、`http.{headers,cache,etag,problem,health,idempotency,webhook}`、`sql`、`base64`、`encoding.{leb128,json_schema,netstring,base32}`、`hash`、`text.{glob,scanner,aho_corasick}` | 精确线长组帧、SCRAM-SHA-256 与 MySQL 边界、连接池守恒、防重放窗口、健康探针半格聚合、RFC 4648 Base32/Base64 `broadcast` 证明 |
+| **数据结构与存储引擎** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag,cms,hll,trie}`、`heap`、`slot_pool`、`cache`、`storage.{wal,lsm,btree_page,cuckoo,kv_store}`、`compress.{columnar,rle,huffman,lz4}`、`archive.tar` | `Seq`/`Map` 与 `.view()` 精化（`ringbuf`、`kv_store`、`btree_page`、`lru_k`）、树状数组/堆/CMS/HLL/Trie 边界、Treap `opaque`/`prove ... by` 证明、WAL/ZigZag/Huffman/LZ4 与 TAR 512 字节块对齐 |
+| **网络、数据库与 HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`、`http.{headers,cache,etag,problem,health,idempotency,webhook}`、`sql`、`base64`、`encoding.{leb128,json_schema,netstring,base32,base58,cbor,bech32}`、`hash`、`text.{glob,scanner,aho_corasick}` | 精确线长组帧、SCRAM-SHA-256 与 MySQL 边界、`pool_mgr` `.view()` 连接池守恒、防重放窗口、Base32/Base64/Base58 范围、CBOR 与 Bech32 `by(bit_vector)` 头部证明 |
 | **并发、共识与容错** | `sync.{lease,crdt,raft_log,gcra,backoff}`、`rate`、`resilience` | Raft 任期/提交单调（`proof fn` 传递性引理）、GCRA 突发窗口/TAT、V21 熔断器状态跃迁、`S-036` 符号取模 `[base_ms, max_ms]` 退避抖动 |
-| **安全、PKI、SRE 与供应链** | `crypto.ocsp`、`security.{oauth2,rbac,secret,policy,attest}`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}` | OCSP 有效期窗口、V23 `~x` RBAC 掩码、`<= 25%` 密文脱敏、ABAC Deny 覆盖 Allow、SLSA Ed25519、审计链/SBOM/OTLP/SLO/看门狗 |
+| **安全、PKI、SRE 与供应链** | `crypto.ocsp`、`security.{oauth2,rbac,secret,policy,attest}`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}` | OCSP 有效期窗口、V23 `~x` RBAC 掩码、`<= 25%` 密文脱敏、ABAC Deny 覆盖 Allow、SLSA Ed25519、`fuzz` AFL 边位图 `by(bit_vector)` 与 `pprof` 锁竞争边界 |
 
 ## 下一步阅读
 

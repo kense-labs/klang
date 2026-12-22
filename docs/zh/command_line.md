@@ -182,6 +182,7 @@ k verify app.k --json
 | `--fail-on-assumed-ffi` | `claims` | 若可达调用图中包含任意 `extern` FFI 函数，直接返回退出码 1。 |
 | `--solver builtin\|z3` | `verify` | 选择内置零依赖纯 K 证明器（默认 `builtin`）或外部 Z3 求解器路径。 |
 | `--cross-check` | `verify` | 对每条义务同时运行内置 `builtin` 证明器与外部 `z3` 进行差分审计，出现任意分歧即 fail-closed 返回退出码 1。 |
+| `--profile` | `verify` | 输出逐条验证义务耗时（`elapsed_us`）、DNF cube 数、变量数、Fourier-Motzkin 行数、量词实例化次数、热点降序排行与 `>= 50ms` 慢证明告警（支持文本表与 `--json` `summary.profile`）。 |
 | `--stats` | `verify` | 输出函数/验证义务统计摘要（`--json` 模式下同步写入 `summary.stats`）。 |
 | `--timeout <ms>` | `verify` | 单条验证义务的求解超时时间（毫秒，默认 5000）。 |
 | `--no-cache` | `verify` | 跳过 `K_HOME/verify-cache` 中的 SHA-256 证明缓存重新求解。 |

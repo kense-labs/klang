@@ -45,6 +45,8 @@ const TY_GENERIC:    u8 = 11;
 const TY_FN:         u8 = 12;
 const TY_TASK:       u8 = 13;
 const TY_CALLABLE:   u8 = 14;
+const TY_SPEC_SEQ:   u8 = 15; // Mathematical sequence `Seq` / `Seq<T>` (spec/proof/ghost only)
+const TY_SPEC_MAP:   u8 = 16; // Mathematical map `Map` / `Map<K, V>` (spec/proof/ghost only)
 
 // Array kinds
 const AK_FIXED:      u8 = 0;
@@ -131,7 +133,7 @@ const NK_STRUCTDECL:    u8 = 37;
 const NK_ENUMDECL:      u8 = 38;
 const NK_ALIASDECL:     u8 = 39;
 const NK_QUANT:         u8 = 40;
-const NK_PROVE_BY:      u8 = 41; // `prove(cond) by { ... }` isolated local proof block
+const NK_PROVE_BY:      u8 = 41; // `prove(cond) by { ... }` (flags=0), `by(compute)` (NF_FLAG0), `by(bit_vector)` (NF_FLAG1)
 const NK_REVEAL:        u8 = 42; // `reveal(fn_path);` local opaque spec fn reveal
 const NK_BROADCAST_USE: u8 = 43; // `broadcast use lemma_path;` ambient lemma activation
 

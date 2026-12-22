@@ -30,6 +30,34 @@ fn bt_free_bytes(slot_end: i64, data_top: i64) -> i64
     return data_top - slot_end;
 }
 
+// Mathematical abstract free-space View & Seq<int> slot directory refinement (zero runtime overhead).
+struct PageMeta {
+    num_slots:  i64 = 0,
+    live_slots: i64 = 0,
+    data_top:   i64 = BT_PAGE_SIZE,
+}
+
+spec fn view(m: PageMeta) -> int {
+    return m.data_top - (BT_HDR_SIZE + m.num_slots * 4);
+}
+
+spec fn page_step_insert(m: PageMeta, rec_len: i64) -> PageMeta {
+    return PageMeta { num_slots: m.num_slots + 1, live_slots: m.live_slots + 1, data_top: m.data_top - rec_len };
+}
+
+proof fn btree_insert_view_refinement(m: PageMeta, rec_len: i64)
+    requires 0 <= m.num_slots && m.num_slots <= 1000 &&
+             BT_HDR_SIZE + m.num_slots * 4 <= m.data_top && m.data_top <= BT_PAGE_SIZE &&
+             1 <= rec_len && rec_len + 4 <= m.view()
+    ensures free_dec: page_step_insert(m, rec_len).view() == m.view() - rec_len - 4 &&
+                      page_step_insert(m, rec_len).view() >= 0
+{}
+
+proof fn btree_slot_seq_refinement(slots: Seq<int>, rec_off: int)
+    ensures appended: seq_len(seq_push(slots, rec_off)) == seq_len(slots) + 1 &&
+                      seq_get(seq_push(slots, rec_off), seq_len(slots)) == rec_off
+{}
+
 opaque spec fn bt_page_used(num_slots: nat, payload_bytes: nat) -> int {
     return 16 + num_slots * 4 + payload_bytes;
 }

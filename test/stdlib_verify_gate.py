@@ -113,6 +113,10 @@ import collections.trie;
 import compress.lz4;
 import encoding.base32;
 import base64;
+import encoding.base58;
+import encoding.cbor;
+import encoding.bech32;
+import archive.tar;
 
 fn main() {
     // 1. std
@@ -273,10 +277,11 @@ fn main() {
     let _ = oauth2::pkce_valid_verifier_len(43);
     let _ = oauth2::pkce_is_unreserved('A');
     let _ = oauth2::oauth_token_expired(1060, 1000, 60);
-    // 40. diag.pprof (Wave 16 + V23 scaled-ratio)
+    // 40. diag.pprof (Wave 16 + V23 scaled-ratio + v0.9.3 M2.4 contention)
     let _ = pprof::pprof_valid_weight(1);
     let _ = pprof::pprof_add_total(10, 5);
     let _ = pprof::pprof_percent_x100(25, 100);
+    let _ = pprof::pprof_avg_wait_us(100, 4);
     // 41. sql (M5)
     let _ = sql::sql_valid_param_idx(0, 4);
     let _ = sql::sql_is_ident_head('a');
@@ -389,10 +394,12 @@ fn main() {
     let _ = ocsp::ocsp_valid_resp_status(ocsp::RESP_SUCCESSFUL);
     let _ = ocsp::ocsp_valid_cert_status(ocsp::CERT_GOOD);
     let _ = ocsp::ocsp_within_validity(100, 50, 200, 10);
-    // 68. diag.fuzz (Wave 21 — GA-3 symbolic modulo fuzzer)
+    // 68. diag.fuzz (Wave 21 — GA-3 symbolic modulo + v0.9.3 M2.4 edge-map BV)
     let _ = fuzz::fuzz_valid_budget(1000, 256);
     let _ = fuzz::fuzz_pick_index(42, 10);
     let _ = fuzz::fuzz_clamp_len(12, 64);
+    let _ = fuzz::fuzz_edge_slot(12, 34);
+    let _ = fuzz::fuzz_hit_bucket(5);
     // 69. net.pg (Wave 22 — GA-1 PostgreSQL TCP client)
     let _ = pg::pg_valid_port(5432);
     let _ = pg::pg_valid_timeout(5000);
@@ -487,6 +494,18 @@ fn main() {
     // 92. base64 (v0.9.2 M1 — RFC 4648 Base64 encoded/decoded length + opaque/broadcast proof)
     let _ = base64::b64_encoded_len(10);
     let _ = base64::b64_decoded_len(8, 1);
+    // 93. encoding.base58 (v0.9.3 M2.5 — Bitcoin Base58 decode_digit bounds)
+    let _ = base58::decode_digit('1');
+    // 94. encoding.cbor (v0.9.3 M2.5 — RFC 8949 CBOR header BV + depth bounds)
+    let _ = cbor::cbor_head_major(0x18);
+    let _ = cbor::cbor_head_info(0x18);
+    let _ = cbor::cbor_valid_depth(4);
+    // 95. encoding.bech32 (v0.9.3 M2.5 — BIP-173/350 HRP BV + bit-width bounds)
+    let _ = bech32::bech32_valid_bits(5);
+    let _ = bech32::bech32_hrp_high('b');
+    let _ = bech32::bech32_hrp_low('b');
+    // 96. archive.tar (v0.9.3 M2.5 — POSIX ustar 512-byte block alignment)
+    let _ = tar::tar_padded_size(100);
 }
 """
 
@@ -497,6 +516,7 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("binary::read_u8", ["binary::read_u8"]),
     ("binary::read_i8", ["binary::read_i8"]),
     ("ringbuf::ring_", ["ringbuf::ring_wrap_add", "ringbuf::ring_split_chunks"]),
+    ("ringbuf::ringbuf_", ["ringbuf::ringbuf_seq_refinement", "ringbuf::ringbuf_view_write_refines"]),
     ("fenwick::fenwick_", ["fenwick::fenwick_valid_idx", "fenwick::fenwick_clamp_count"]),
     ("union_find::uf_", ["union_find::uf_valid_elem", "union_find::uf_merged_comps"]),
     ("interval::interval_", ["interval::interval_valid", "interval::interval_contains", "interval::interval_disjoint"]),
@@ -558,7 +578,7 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("oauth2::pkce_valid", ["oauth2::pkce_valid_verifier_len"]),
     ("oauth2::pkce_is_unreserved", ["oauth2::pkce_is_unreserved"]),
     ("oauth2::oauth_token_expired", ["oauth2::oauth_token_expired"]),
-    ("pprof::pprof_", ["pprof::pprof_valid_weight", "pprof::pprof_add_total", "pprof::pprof_percent_x100"]),
+    ("pprof::pprof_", ["pprof::pprof_valid_weight", "pprof::pprof_add_total", "pprof::pprof_percent_x100", "pprof::pprof_avg_wait_us"]),
     ("sql::sql_", ["sql::sql_valid_param_idx", "sql::sql_is_ident_head", "sql::sql_can_push_savepoint"]),
     ("cache::cache_clamp_limit", ["cache::cache_clamp_limit"]),
     ("cache::cache_fits_budget", ["cache::cache_fits_budget"]),
@@ -574,12 +594,13 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("etag::etag_", ["etag::etag_strong_eq_flags", "etag::etag_weak_eq_flags", "etag::etag_wire_len", "etag::etag_is_valid_byte"]),
     ("problem::problem_", ["problem::problem_valid_status", "problem::problem_is_error_status", "problem::problem_clamp_status"]),
     ("btree_page::bt_", ["btree_page::bt_slot_dir_end", "btree_page::bt_free_bytes", "btree_page::bt_can_fit", "btree_page::bt_insert_preserves_space"]),
+    ("btree_page::btree_", ["btree_page::btree_insert_view_refinement", "btree_page::btree_slot_seq_refinement"]),
     ("cuckoo::cuckoo_", ["cuckoo::cuckoo_nonzero_fp", "cuckoo::cuckoo_valid_bucket", "cuckoo::cuckoo_slot_offset"]),
     ("rle::rle_", ["rle::rle_max_run", "rle::rle_is_repeat_ctrl", "rle::rle_run_len_from_ctrl"]),
     ("huffman::huff_", ["huffman::huff_valid_bitlen", "huffman::huff_kraft_weight", "huffman::huff_bytes_for_bits", "huffman::huff_min_bytes_covers"]),
     ("netstring::ns_", ["netstring::ns_wire_len", "netstring::ns_payload_end", "netstring::ns_has_complete_frame"]),
     ("treap::treap_", ["treap::treap_valid_node", "treap::treap_subtree_size", "treap::treap_heap_ok", "treap::treap_size_pos", "treap::treap_heap_transitive"]),
-    ("lru_k::lruk_", ["lru_k::lruk_valid_k", "lru_k::lruk_valid_cap", "lru_k::lruk_backward_dist"]),
+    ("lru_k::lruk_", ["lru_k::lruk_valid_k", "lru_k::lruk_valid_cap", "lru_k::lruk_backward_dist", "lru_k::lruk_cache_map_refinement", "lru_k::lruk_hist_seq_refinement"]),
     ("dag::dag_", ["dag::dag_valid_node", "dag::dag_valid_edge", "dag::dag_is_acyclic_order"]),
     ("raft_log::raft_", ["raft_log::raft_valid_term", "raft_log::raft_term_monotonic", "raft_log::raft_next_commit", "raft_log::raft_term_trans_lemma", "raft_log::raft_commit_monotone_lemma"]),
     ("gcra::gcra_", ["gcra::gcra_valid_params", "gcra::gcra_burst_window", "gcra::gcra_next_tat", "gcra::gcra_retry_wait"]),
@@ -593,7 +614,7 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("histogram::hdr_", ["histogram::hdr_valid_bucket", "histogram::hdr_share_bps", "histogram::hdr_target_rank"]),
     ("redis::redis_", ["redis::redis_valid_port", "redis::redis_valid_timeout", "redis::redis_buf_avail"]),
     ("ocsp::ocsp_", ["ocsp::ocsp_valid_resp_status", "ocsp::ocsp_valid_cert_status", "ocsp::ocsp_within_validity"]),
-    ("fuzz::fuzz_", ["fuzz::fuzz_valid_budget", "fuzz::fuzz_pick_index", "fuzz::fuzz_clamp_len"]),
+    ("fuzz::fuzz_", ["fuzz::fuzz_valid_budget", "fuzz::fuzz_pick_index", "fuzz::fuzz_clamp_len", "fuzz::fuzz_edge_slot", "fuzz::fuzz_hit_bucket"]),
     ("pg::pg_", ["pg::pg_valid_port", "pg::pg_valid_timeout", "pg::pg_buf_avail"]),
     ("secret::secret_", ["secret::secret_valid_len", "secret::secret_redact_visible", "secret::secret_epoch_valid"]),
     ("health::health_", ["health::health_valid_status", "health::health_aggregate", "health::health_http_code"]),
@@ -608,8 +629,8 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("span::span_", ["span::span_valid_status", "span::span_valid_ids", "span::span_duration_ns"]),
     ("attest::attest_", ["attest::attest_valid_built_sec", "attest::attest_valid_sha256_len", "attest::attest_valid_sig_hex_len"]),
     ("backoff::backoff_", ["backoff::backoff_valid_policy", "backoff::backoff_double_capped", "backoff::backoff_pick_jitter"]),
-    ("kv_store::kv_", ["kv_store::kv_valid_op", "kv_store::kv_valid_key_len", "kv_store::kv_put_payload_len"]),
-    ("pool_mgr::pool_", ["pool_mgr::pool_valid_bounds", "pool_mgr::pool_conservation", "pool_mgr::pool_util_bps"]),
+    ("kv_store::kv_", ["kv_store::kv_valid_op", "kv_store::kv_valid_key_len", "kv_store::kv_put_payload_len", "kv_store::kv_put_get_refinement", "kv_store::kv_del_refinement", "kv_store::kv_empty_refinement"]),
+    ("pool_mgr::pool_", ["pool_mgr::pool_valid_bounds", "pool_mgr::pool_conservation", "pool_mgr::pool_util_bps", "pool_mgr::pool_view_acquire_reuse_refines", "pool_mgr::pool_view_acquire_new_refines", "pool_mgr::pool_view_release_idle_refines", "pool_mgr::pool_view_evict_refines"]),
     ("webhook::webhook_", ["webhook::webhook_valid_skew", "webhook::webhook_timestamp_fresh", "webhook::webhook_sig_hex_len"]),
     ("watchdog::wd_", ["watchdog::wd_valid_timeout", "watchdog::wd_is_expired", "watchdog::wd_remaining_ms"]),
     ("cms::cms_", ["cms::cms_valid_width", "cms::cms_slot_index", "cms::cms_estimate_monotone"]),
@@ -620,6 +641,10 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("base32::hex_val", ["base32::hex_val"]),
     ("base32::b32_", ["base32::b32_chunk_chars", "base32::b32_bits_cover"]),
     ("base64::b64_", ["base64::b64_encoded_len", "base64::b64_decoded_len", "base64::b64_groups_covers", "base64::b64_encoded_monotone"]),
+    ("base58::decode_", ["base58::decode_upper_1", "base58::decode_upper", "base58::decode_lower", "base58::decode_alpha", "base58::decode_digit"]),
+    ("cbor::cbor_", ["cbor::cbor_head_major", "cbor::cbor_head_info", "cbor::cbor_valid_depth"]),
+    ("bech32::bech32_", ["bech32::bech32_valid_bits", "bech32::bech32_hrp_high", "bech32::bech32_hrp_low"]),
+    ("tar::tar_padded_size", ["tar::tar_padded_size"]),
 ]
 
 

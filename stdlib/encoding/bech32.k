@@ -9,6 +9,31 @@ const SPEC_BECH32:  u32          = 1;
 const SPEC_BECH32M: u32          = 0x2bc830a3;
 const CHARSET:      const u8[32] = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
+// Formally verified BIP-173/350 bit-group and HRP nibble extractors (`by(bit_vector)`).
+fn bech32_valid_bits(b: i32) -> bool
+    ensures ok: result == (1 <= b && b <= 8)
+{
+    return 1 <= b && b <= 8;
+}
+
+fn bech32_hrp_high(c: u8) -> u8
+    ensures hi_bound: result <= 7
+{
+    ghost {
+        prove((c >> 5) <= 7) by(bit_vector);
+    }
+    return c >> 5;
+}
+
+fn bech32_hrp_low(c: u8) -> u8
+    ensures lo_bound: result <= 31
+{
+    ghost {
+        prove((c & 31) <= 31) by(bit_vector);
+    }
+    return c & 31;
+}
+
 fn polymod_step(chk: u32, v: u32) -> u32 {
     let b = chk >> 25;
     var c = ((chk & 0x1ffffff) << 5) ^ v;
