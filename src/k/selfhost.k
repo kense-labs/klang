@@ -1003,7 +1003,11 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     var parsed_stats: u8[>..] = [];
 
     if keep_srcs { g_prog_keep_srcs = true; }
+    g_prog_input_hashes.clear();
+    g_prog_hash_inputs = want_verify && !g_sh_verify_no_cache && !g_sh_verify_cross_check &&
+                         (g_sh_verify_solver.len == 0 || sh_bytes_eq(g_sh_verify_solver[..], "builtin"));
     var nd = comp_load_program_fs_ov(root_path, stdlib_dirs_nul, root_overlay, has_overlay);
+    g_prog_hash_inputs = false;
     if keep_srcs { g_prog_keep_srcs = false; }
     if nd == 0 {
         if want_parsed_stats {

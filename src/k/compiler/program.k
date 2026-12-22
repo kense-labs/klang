@@ -10,6 +10,7 @@
 
 import os;
 import strutil;
+import sha256;
 import .token;
 import .ast;
 import .parser;
@@ -420,6 +421,20 @@ fn comp_rank_and_sort_globals() {
     }
 }
 
+// Hash exactly the bytes parsed, including overlays, only for cached verification.
+// Reopening paths later could associate proofs with a different source snapshot.
+var g_prog_hash_inputs: bool = false;
+var g_prog_input_hashes: u8[>..<] = [];
+
+fn prog_parse_input(src: const u8[:], fidx: i32) {
+    if g_prog_hash_inputs {
+        var digest: u8[>..] = [];
+        sh_sha256_hex(src, digest);
+        g_prog_input_hashes.append(digest[..]);
+    }
+    let _ = comp_parse_file(src, fidx, false);
+}
+
 // Reads one source file into a function-scoped buffer (reclaimed immediately on
 // return) and parses it into the shared flat Arena AST.
 fn prog_read_and_parse(path: const u8[:], fidx: i32) -> bool {
@@ -433,7 +448,7 @@ fn prog_read_and_parse(path: const u8[:], fidx: i32) -> bool {
                 while g_prog_file_srcs.len <= fidx { g_prog_file_srcs.push(AstSpan {}); }
                 g_prog_file_srcs[fidx as i64] = ast_text_add(src_ov);
             }
-            let _ = comp_parse_file(src_ov, fidx, false);
+            prog_parse_input(src_ov, fidx);
             return true;
         }
     }
@@ -444,7 +459,7 @@ fn prog_read_and_parse(path: const u8[:], fidx: i32) -> bool {
         while g_prog_file_srcs.len <= fidx { g_prog_file_srcs.push(AstSpan {}); }
         g_prog_file_srcs[fidx as i64] = ast_text_add(src);
     }
-    let _ = comp_parse_file(src, fidx, false);
+    prog_parse_input(src, fidx);
     return true;
 }
 
@@ -572,7 +587,7 @@ fn comp_load_program_fs_ov(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                 while g_prog_file_srcs.len <= fidx { g_prog_file_srcs.push(AstSpan {}); }
                 g_prog_file_srcs[fidx as i64] = ast_text_add(src_ov);
             }
-            let _ = comp_parse_file(src_ov, fidx, false);
+            prog_parse_input(src_ov, fidx);
             parsed_ok = true;
         } else {
             parsed_ok = prog_read_and_parse(ast_str(item.path), fidx);

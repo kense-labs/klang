@@ -9742,21 +9742,55 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
     var cnt_cross_checked:  i64 = 0;
     var cnt_cross_disagree: i64 = 0;
 
-    // Attribute BCE claim checks to source functions.
-    var chk_owner: u32[>..] = [];
-    var ci:        i64      = 0;
-    while ci < g_bce_claim_checks.len {
+    // Bind the builtin cache to the transitive source and module graph.
+    // A callee contract or global constant can change without changing the caller.
+    var program_key: u8[>..] = [];
+    if use_builtin && !opts.no_cache && g_prog_files.len > 0 && g_prog_input_hashes.len == 64 * g_prog_files.len {
+        var inputs: u8[>..] = [];
+        inputs.append(g_prog_input_hashes[..]);
+        for fi in g_prog_files.len {
+            let file = g_prog_files[fi];
+            inputs.append(ast_str(file.path));
+            inputs.push(0);
+            for edge in file.imp_len {
+                sh_append_i64(inputs, g_prog_edges[(file.imp_off + edge) as i64]);
+                inputs.push(',');
+            }
+            inputs.push(0);
+        }
+        sh_sha256_hex(inputs[..], program_key);
+    }
+
+    // Link checks in source order per owner. Reverse insertion preserves the
+    // first occurrence when duplicate checks are emitted by specializations.
+    var first_check: i64[>..] = [];
+    var next_check: i64[>..] = [];
+    var has_spec: bool[>..] = [];
+    while first_check.len < g_ast_fns.len {
+        first_check.push(-1);
+        has_spec.push(false);
+    }
+    while next_check.len < g_bce_claim_checks.len { next_check.push(-1); }
+    var ci = g_bce_claim_checks.len;
+    while ci > 0 {
+        ci -= 1;
         let c = g_bce_claim_checks[ci];
         let w = bce_innermost_span(g_bce_fn_spans[..], c.fileidx, c.line);
-        if w >= 0 { chk_owner.push(g_bce_fn_spans[w].fn_id); }
-        else { chk_owner.push(c.fn_id); }
-        ci += 1;
+        let owner = (if w >= 0 { g_bce_fn_spans[w].fn_id } else { c.fn_id }) as i64;
+        if owner >= 0 && owner < first_check.len {
+            next_check[ci] = first_check[owner];
+            first_check[owner] = ci;
+        }
     }
 
     // Program-wide reachable FFI (Assumed tier).
     var all_seeds: u32[>..] = [];
     var spi0:      i64      = 0;
     while spi0 < g_tc_specs.len {
+        let owner = g_tc_specs[spi0].fn_id as i64;
+        if owner >= 0 && owner < has_spec.len && (g_tc_specs[spi0].flags & SPF_STALE) == 0 {
+            has_spec[owner] = true;
+        }
         if (g_tc_specs[spi0].flags & SPF_LIVE) != 0 { all_seeds.push(spi0 as u32); }
         spi0 += 1;
     }
@@ -9788,40 +9822,11 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             fi += 1;
             continue;
         }
-        var has_act = (f.flags & (FNF_CHECKFREE | FNF_NOWRAP)) != 0 || f.contracts_len > 0;
-        var si: i64 = 0;
-        while !has_act && si < g_tc_specs.len {
-            if g_tc_specs[si].fn_id == fid && (g_tc_specs[si].flags & SPF_STALE) == 0 { has_act = true; }
-            si += 1;
-        }
-        if has_act {
+        if (f.flags & (FNF_CHECKFREE | FNF_NOWRAP)) != 0 || f.contracts_len > 0 || has_spec[fi] {
             sel_fns.push(fid);
             freeze_fns.push(fid);
         }
         fi += 1;
-    }
-
-    // Deduplicate BCE claim checks.
-    var uniq_idx: i64[>..] = [];
-    var ccnt:     i64      = 0;
-    while ccnt < g_bce_claim_checks.len {
-        let c = g_bce_claim_checks[ccnt];
-        let ow = chk_owner[ccnt];
-        var dup = false;
-        var uj: i64 = 0;
-        while uj < uniq_idx.len {
-            let ui = uniq_idx[uj];
-            let prev = g_bce_claim_checks[ui];
-            if chk_owner[ui] == ow && prev.fileidx == c.fileidx && prev.line == c.line &&
-               prev.col == c.col && prev.kind == c.kind && prev.proven == c.proven &&
-               ast_span_eq_str(prev.why, ast_str(c.why)) {
-                dup = true;
-                break;
-            }
-            uj += 1;
-        }
-        if !dup { uniq_idx.push(ccnt); }
-        ccnt += 1;
     }
 
     var cnt_comp_proved:  i64                = 0;
@@ -9857,10 +9862,34 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         let fid = sel_fns[idx];
         let f = g_ast_fns[fid as i64];
         let path = if f.fileidx >= 0 && f.fileidx < g_prog_files.len { ast_str(g_prog_files[f.fileidx as i64].path) } else { "<input>" };
+        // Deduplicate within this selected function only.
+        var uniq_idx: i64[>..] = [];
+        var ccnt = first_check[fid as i64];
+        while ccnt >= 0 {
+            let c = g_bce_claim_checks[ccnt];
+            var dup = false;
+            var uj: i64 = 0;
+            while uj < uniq_idx.len {
+                let ui = uniq_idx[uj];
+                let prev = g_bce_claim_checks[ui];
+                if prev.fileidx == c.fileidx && prev.line == c.line &&
+                   prev.col == c.col && prev.kind == c.kind && prev.proven == c.proven &&
+                   ast_span_eq_str(prev.why, ast_str(c.why)) {
+                    dup = true;
+                    break;
+                }
+                uj += 1;
+            }
+            if !dup { uniq_idx.push(ccnt); }
+            ccnt = next_check[ccnt];
+        }
+
         var fn_specs: u32[>..] = [];
         vsmt_collect_fn_specs(fid, fn_specs);
         let primary_sp = if fn_specs.len > 0 { fn_specs[0] } else { NO_ID };
 
+        // Hash a specialization's typed body once, even with many postconditions.
+        var spec_keys: u8[>..] = [];
         var smt_pool:    u8[>..]            = [];
         var smt_results: VsmtClauseRes[>..] = [];
         var smt_lines:   u32[>..]           = [];
@@ -9873,7 +9902,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                 var ui: i64 = 0;
                 while ui < uniq_idx.len {
                     let chk = g_bce_claim_checks[uniq_idx[ui]];
-                    if chk_owner[uniq_idx[ui]] == fid && chk.kind == BCK_ENSURE && chk.line == ct.line {
+                    if chk.kind == BCK_ENSURE && chk.line == ct.line {
                         if chk.proven { bce_proved_here = true; }
                         else { bce_failed_here = true; }
                     }
@@ -9960,31 +9989,47 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
                                 sp_det.append(")");
                             }
                         } else if use_builtin {
-                            var bkey: u8[>..] = "builtin-v4\0";
-                            if opts.no_mutant { bkey.append("nm\0"); }
-                            vsmt_build_fn_record(fid, bkey);
-                            bkey.push(0);
-                            vsmt_append_spec_sig(cur_sp, bkey);
-                            bce_expr_text_into(bkey, ct.expr);
-                            bkey.push(0);
-                            dump_node(bkey, g_tc_specs[cur_sp as i64].body, 0);
                             var cfile: u8[>..] = [];
-                            let can_c = !opts.no_cache && vsmt_cache_path("builtin", 0, bkey[..], cfile);
+                            var can_c = false;
+                            if program_key.len > 0 {
+                                if spec_keys.len == sp_i * 64 {
+                                    var rec: u8[>..] = [];
+                                    vsmt_build_fn_record(fid, rec);
+                                    rec.push(0);
+                                    vsmt_append_spec_sig(cur_sp, rec);
+                                    dump_node(rec, g_tc_specs[cur_sp as i64].body, 0);
+                                    sh_sha256_hex(rec[..], spec_keys);
+                                }
+                                var bkey: u8[>..] = "builtin-v5\0";
+                                if opts.no_mutant { bkey.append("nm\0"); }
+                                bkey.append(program_key[..]);
+                                bkey.append(spec_keys[sp_i * 64..(sp_i + 1) * 64]);
+                                sh_append_i64(bkey, ec);
+                                can_c = vsmt_cache_path("builtin", 0, bkey[..], cfile);
+                            }
                             if can_c && file_exists(cfile[..]) {
                                 var cbuf: u8[>..] = [];
-                                if fs_read_source(cfile[..], cbuf) && sh_starts_with(cbuf[..], "OK\n") {
-                                    sp_det.append(cbuf[3..cbuf.len]);
-                                    sp_det.append(" (cached)");
-                                    sp_cch = true;
-                                    sp_st = VSMT_SMT_VERIFIED;
+                                if fs_read_source(cfile[..], cbuf) && cbuf.len > 65 && cbuf[64] == '\n' {
+                                    var digest: u8[>..] = [];
+                                    sh_sha256_hex(cbuf[65..], digest);
+                                    if sh_bytes_eq(digest[..], cbuf[..64]) {
+                                        sp_det.append(cbuf[65..]);
+                                        sp_det.append(" (cached)");
+                                        sp_cch = true;
+                                        sp_st = VSMT_SMT_VERIFIED;
+                                    }
                                 }
                             }
                             if !sp_cch {
                                 sp_st = vn_verify_ensure_clause(fid, cur_sp, ct, opts.no_mutant, sp_det, sp_cex);
                                 if sp_st == VSMT_SMT_VERIFIED && can_c {
-                                    var cdata: u8[>..] = "OK\n";
+                                    var cdata: u8[>..] = [];
+                                    sh_sha256_hex(sp_det[..], cdata);
+                                    cdata.push('\n');
                                     cdata.append(sp_det[..]);
-                                    let _ = fs_write_making_dirs(cfile[..], cdata[..]);
+                                    if fs_make_dirs(fs_dir_of(cfile[..])) {
+                                        let _ = write_file_atomic(cfile[..], cdata[..]);
+                                    }
                                 }
                             }
                             if g_vsmt_active_emit_smt2.len > 0 {
@@ -10144,7 +10189,6 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             while ui < uniq_idx.len {
                 let cidx = uniq_idx[ui];
                 let chk = g_bce_claim_checks[cidx];
-                if chk_owner[cidx] != fid { ui += 1; continue; }
                 var handled_smt = false;
                 if chk.kind == BCK_ENSURE {
                     var sl: i64 = 0;
@@ -10226,7 +10270,6 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             while ui < uniq_idx.len {
                 let cidx = uniq_idx[ui];
                 let chk = g_bce_claim_checks[cidx];
-                if chk_owner[cidx] != fid { ui += 1; continue; }
                 var handled_smt = false;
                 if chk.kind == BCK_ENSURE {
                     var sl: i64 = 0;
@@ -10364,7 +10407,11 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         if bmc_tmp.len > 0 { fs_remove_all(bmc_tmp[..]); }
     }
 
-    let ok_all = cnt_cex == 0 && cnt_vacuous == 0 && cnt_weak == 0 &&
+    // A misspelled prefix or a removed contract must not certify an empty scope.
+    let total_obligations = cnt_comp_proved + cnt_smt_verified + cnt_bmc_checked + cnt_cex +
+                            cnt_vacuous + cnt_weak + cnt_unknown + cnt_failed;
+    let empty_scope = only_prefix.len > 0 && total_obligations == 0 && !(opts.bmc_mode && bmc_status == 1);
+    let ok_all = !empty_scope && cnt_cex == 0 && cnt_vacuous == 0 && cnt_weak == 0 &&
                  cnt_unknown == 0 && cnt_failed == 0 && undis_cf == 0 &&
                  !g_bce_budget_hit && freeze_ok && (!opts.bmc_mode || bmc_status == 1);
 
@@ -10449,6 +10496,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
     if opts.json_mode {
         out.append("{\"ok\":");
         out.append(if final_ok { "true" } else { "false" });
+        if empty_scope { out.append(",\"error\":\"no proof obligations for --only prefix\""); }
         out.append(",\"solver\":");
         bce_json_append(out, solver_label);
         out.append(",\"summary\":{\"compiler_proved\":");
@@ -10481,7 +10529,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             out.append(",\"stats\":{\"functions\":");
             sh_append_i64(out, sel_fns.len);
             out.append(",\"total_obligations\":");
-            sh_append_i64(out, cnt_comp_proved + cnt_smt_verified + cnt_bmc_checked + cnt_cex + cnt_vacuous + cnt_weak + cnt_unknown + cnt_failed);
+            sh_append_i64(out, total_obligations);
             out.append(",\"solver\":");
             bce_json_append(out, solver_label);
             out.push('}');
@@ -10590,6 +10638,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         out.append(body_out[..]);
         out.append("]}\n");
     } else {
+        if empty_scope { out.append("error: no proof obligations for --only prefix\n"); }
         out.append(body_out[..]);
         if prog_ffi.len > 0 {
             out.append("assumed_ffi:\n");
@@ -10631,7 +10680,7 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
             out.append("stats: functions=");
             sh_append_i64(out, sel_fns.len);
             out.append(" obligations=");
-            sh_append_i64(out, cnt_comp_proved + cnt_smt_verified + cnt_bmc_checked + cnt_cex + cnt_vacuous + cnt_weak + cnt_unknown + cnt_failed);
+            sh_append_i64(out, total_obligations);
             out.append(" solver=");
             out.append(solver_label);
             out.push('\n');

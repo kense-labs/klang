@@ -278,6 +278,12 @@ k verify app.k --json
 | `--emit-repro <dir>` / `--replay` | `verify` | Emit standalone K counterexample reproducer files and optionally compile/run them via `k run --no-bce` to confirm the contract failure dynamically. |
 | `--emit-bmc <file.c>` / `--bmc` / `--unwind <N>` | `verify` | Export a self-contained C11 CBMC/ESBMC verification harness (supporting scalars, structs + invariants, slices, and enums) with unwind bound `<N>` (default: 16). |
 
+### Independent native verification
+
+Run `k verify app.k --solver builtin --only billing::charge --stats` to check a prefix. The compiler still resolves and checks the imported program. For faster feedback, use a small entry file that imports the production module and exercises the intended specializations. Confirm the qualified names and obligations in `--json`. An explicit nonempty prefix with zero obligations fails unless the requested BMC run succeeded.
+
+A cache hit reuses a successful proof. The builtin key includes the loaded source contents, resolved import paths and edges, specialized body and signature, clause index and mutant mode. A change anywhere in that input graph invalidates cached proofs for that entry point. Entries are published atomically and checked for truncation or corruption on read. Keep `K_HOME` private and trusted. The checksum detects accidental damage and offers no authentication. For independent acceptance runs use `--no-cache --check-freeze <lock>`. Normal builds retain their existing checks and do not run this extra verification pass.
+
 ## 5. Options for run, build and check
 
 These options have the same meaning for `k run`, `k build`,
