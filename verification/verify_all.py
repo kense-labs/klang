@@ -127,6 +127,12 @@ def run_z3() -> None:
         ("THEOREM_44_SARIF_WITNESS_AND_FIXED_POINT_SOUNDNESS", "unsat"),
         ("THEOREM_45_SYMBOLIC_MOD_BOUNDS_SOUNDNESS", "unsat"),
         ("MUTANT_CHECK_SYMBOLIC_MOD_DROP_A_NONNEG", "sat"),
+        ("THEOREM_46_PROOF_FN_MODULAR_LEMMA_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_PROOF_FN_DROP_REQUIRES", "sat"),
+        ("THEOREM_47_PROVE_BY_ISOLATION_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_PROVE_BY_LEAK_LOCAL", "sat"),
+        ("THEOREM_48_OPAQUE_UF_AND_MATH_NAT_SOUNDNESS", "unsat"),
+        ("MUTANT_CHECK_NAT_CAST_DROP_NONNEG", "sat"),
     ]
     idx = 0
     for name, want in expected:

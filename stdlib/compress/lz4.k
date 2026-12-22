@@ -12,6 +12,24 @@ const MAX_DIST:  i64 = 65535;
 const MFLIMIT:   i64 = 12;
 const LAST_LITS: i64 = 5;
 
+fn lz4_nibble(n: i64) -> u8
+    requires 0 <= n && n <= 100000000
+    ensures bounded: result <= 15 && ((n >= 15 && result == 15) || (n < 15 && result == n))
+{
+    return if n >= 15 { 15 } else { n as! u8 };
+}
+
+fn lz4_valid_offset(off: i64, produced: i64) -> bool
+    requires 0 <= produced && produced <= 100000000
+    ensures valid: result == (1 <= off && off <= produced)
+{
+    return 1 <= off && off <= produced;
+}
+
+proof fn lz4_min_match_ge4(m_extra: nat)
+    ensures ge4: m_extra + 4 >= 4
+{}
+
 fn read_u32_le(s: const u8[:], pos: i64) -> u32 {
     let b0: u32 = s[pos];
     let b1: u32 = s[pos + 1];
@@ -67,9 +85,9 @@ fn compress_block(src: const u8[:], out: u8[>..]&) {
                 mlen += 1;
             }
             let lit_len = ip - anchor;
-            let lit_nib: u8 = if lit_len >= 15 { 15 } else { lit_len as! u8 };
+            let lit_nib: u8 = lz4_nibble(lit_len);
             let m_extra = mlen - MIN_MATCH;
-            let m_nib: u8 = if m_extra >= 15 { 15 } else { m_extra as! u8 };
+            let m_nib: u8 = lz4_nibble(m_extra);
             out.push((lit_nib << 4) | m_nib);
             if lit_len >= 15 { append_ext_len(lit_len - 15, out); }
             if lit_len > 0 { out.append(src[anchor..ip]); }
@@ -139,7 +157,7 @@ fn decompress_block(src: const u8[:], max_output: i64, out: u8[>..]&) -> i64 {
         let offset = lo | (hi << 8);
         ip += 2;
         let produced = out.len - start_len;
-        if offset == 0 || offset > produced {
+        if !lz4_valid_offset(offset, produced) {
             out.resize(start_len);
             return -1;
         }

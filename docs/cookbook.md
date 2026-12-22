@@ -613,3 +613,49 @@ fn main() {
     print("webhook_pool_watchdog_recipe ok");
 }
 ```
+
+---
+
+## 13. Modular Formal Proofs (`proof fn`, `prove ... by`, `opaque` / `reveal`, `broadcast` & `int` / `nat`)
+
+Structure zero-dependency formal proofs with reusable inductive `proof fn` lemmas, isolated `prove(P) by { ... }` blocks, `opaque spec fn` + `reveal(f)`, scoped `broadcast use`, and unbounded mathematical `int` / `nat` types — all erased with zero runtime cost:
+
+```klang
+import std;
+
+opaque spec fn scaled_quota(units: nat) -> int {
+    return units * 8 + 16;
+}
+
+broadcast proof fn lemma_quota_pos(units: nat)
+    ensures pos: scaled_quota(units) >= 16
+{
+    reveal(scaled_quota);
+}
+
+recursive proof fn lemma_nat_sum_ge(a: nat, b: nat)
+    decreases b
+    ensures ge_a: a + b >= a
+{
+    if b > 0 { lemma_nat_sum_ge(a, b - 1); }
+}
+
+fn reserve_quota(base: i64, extra: i64) -> i64
+    requires 0 <= base && base <= 1000 && 0 <= extra && extra <= 1000
+    ensures ok: result >= base && scaled_quota(result as nat) >= 16
+{
+    ghost {
+        lemma_nat_sum_ge(base as nat, extra as nat);
+        prove(scaled_quota(base as nat) == (base as int) * 8 + 16) by {
+            reveal(scaled_quota);
+        }
+        broadcast use lemma_quota_pos;
+    }
+    return base + extra;
+}
+
+fn main() {
+    assert(reserve_quota(12, 30) == 42);
+    print("modular_proofs_recipe ok");
+}
+```

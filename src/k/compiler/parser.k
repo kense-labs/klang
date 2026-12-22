@@ -41,11 +41,11 @@ recursive fn ps_contains_await(nid: u32) -> bool {
     if k == NK_IFEXPR {
         return ps_contains_await(n.a) || ps_contains_await(n.b) || ps_contains_await(n.c);
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
+    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_PROVE_BY {
         return ps_contains_await(n.a) || ps_contains_await(n.b);
     }
     if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_EARLYBLOCK ||
-       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC {
+       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC || k == NK_REVEAL || k == NK_BROADCAST_USE {
         return ps_contains_await(n.a);
     }
     if k == NK_SLICEEXPR || k == NK_QUANT {
@@ -171,13 +171,13 @@ recursive fn ps_validate_async_node(p: ParseState&, src: const u8[:], nid: u32) 
         ps_validate_async_node(p, src, n.c);
         return;
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
+    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_PROVE_BY {
         ps_validate_async_node(p, src, n.a);
         ps_validate_async_node(p, src, n.b);
         return;
     }
     if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_EARLYBLOCK ||
-       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC {
+       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC || k == NK_REVEAL || k == NK_BROADCAST_USE {
         ps_validate_async_node(p, src, n.a);
         return;
     }
@@ -333,6 +333,16 @@ recursive fn ps_parse_type_primary(p: ParseState&, src: const u8[:]) -> u32 {
     }
 
     if k == TK_IDENT || k == TK_COLONCOLON {
+        if k == TK_IDENT && ps_peek_kind(p, 1) != TK_COLONCOLON {
+            if ps_at_ident(p, src, "int") {
+                ps_next(p, src);
+                return ast_new_type(AstType { kind: TY_INT, storage: IS_MATH_INT, line: line, col: col });
+            }
+            if ps_at_ident(p, src, "nat") {
+                ps_next(p, src);
+                return ast_new_type(AstType { kind: TY_INT, storage: IS_MATH_NAT, line: line, col: col });
+            }
+        }
         if ps_at_ident(p, src, "task") && ps_peek_kind(p, 1) == TK_LT {
             ps_next(p, src); // 'task'
             ps_role(p, TR_ANGLE_OPEN);
@@ -2817,6 +2827,7 @@ recursive fn ps_parse_block_body(p: ParseState&, src: const u8[:], blk_id: u32) 
 recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64) -> bool, u32 {
     let _ = blk_base;
     if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) || ps_at_spec(p, src) ||
+       ps_at_proof(p, src) || ps_at_opaque(p, src) || ps_at_broadcast_fn(p, src) ||
        ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         let fd = ps_parse_fn_decl(p, src, true, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
         if p.failed { return false, NO_ID; }
@@ -2848,6 +2859,46 @@ recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64)
         ps_expect(p, src, TK_SEMI, "ghost variable declaration");
         if p.failed { return false, NO_ID; }
         g_tmp_nodes.push(gvd);
+        return true, NO_ID;
+    }
+    if ps_at_reveal_stmt(p, src) {
+        let rl, rc = ps_cur_line_col(p);
+        ps_next(p, src); // 'reveal'
+        ps_next(p, src); // '('
+        while true {
+            let fn_e = ps_parse_expr(p, src);
+            if p.failed { return false, NO_ID; }
+            g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+                kind: NK_REVEAL,
+                line: rl,
+                col:  rc,
+                a:    fn_e,
+            })));
+            if !ps_is_next(p, src, TK_COMMA) { break; }
+        }
+        ps_expect(p, src, TK_RPAREN, "reveal(...)");
+        if p.failed { return false, NO_ID; }
+        ps_expect(p, src, TK_SEMI, "reveal statement");
+        if p.failed { return false, NO_ID; }
+        return true, NO_ID;
+    }
+    if ps_at_broadcast_use(p, src) {
+        let bl, bc = ps_cur_line_col(p);
+        ps_next(p, src); // 'broadcast'
+        ps_next(p, src); // 'use'
+        while true {
+            let lm_e = ps_parse_expr(p, src);
+            if p.failed { return false, NO_ID; }
+            g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+                kind: NK_BROADCAST_USE,
+                line: bl,
+                col:  bc,
+                a:    lm_e,
+            })));
+            if !ps_is_next(p, src, TK_COMMA) { break; }
+        }
+        ps_expect(p, src, TK_SEMI, "broadcast use statement");
+        if p.failed { return false, NO_ID; }
         return true, NO_ID;
     }
     let k = ps_kind(p);
@@ -2902,6 +2953,25 @@ recursive fn ps_parse_expr_stmt(p: ParseState&, src: const u8[:], tailok: bool) 
     if p.failed { return false, NO_ID; }
     let line, col = ps_cur_line_col(p);
     if !p.stmt_ended {
+        if g_ast_nodes[e as i64].kind == NK_CALL && ps_at_ident(p, src, "by") && ps_peek_kind(p, 1) == TK_LCURLY {
+            let cn = g_ast_nodes[e as i64];
+            let cal = g_ast_nodes[cn.a as i64];
+            let cd = g_ast_calls[cn.b as i64];
+            if cal.kind == NK_IDENT && (cal.ns.len == 0 || ast_span_eq(cal.ns, p.curns)) && ast_span_eq_str(cal.text, "prove") && cd.args_len == 1 {
+                ps_next(p, src); // 'by'
+                let by_blk = ps_parse_block_expr(p, src, "prove ... by block");
+                if p.failed { return false, NO_ID; }
+                let _ = ps_is_next(p, src, TK_SEMI);
+                g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+                    kind: NK_PROVE_BY,
+                    line: cn.line,
+                    col:  cn.col,
+                    a:    g_ast_node_ids[cd.args_off as i64],
+                    b:    by_blk,
+                })));
+                return true, NO_ID;
+            }
+        }
         let k = ps_kind(p);
         if tok_is_assign_op(k) {
             ps_next(p, src);
@@ -4006,14 +4076,23 @@ recursive fn ps_parse_fn_decl(
     var is_may_abort = false;
     var ispure = false;
     var is_spec = false;
+    var is_proof = false;
+    var is_opaque = false;
+    var is_broadcast = false;
+    if ps_at_opaque(p, src) { is_opaque = true; ps_next(p, src); }
+    if ps_at_broadcast_fn(p, src) { is_broadcast = true; ps_next(p, src); }
     if ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
+    if ps_at_proof(p, src) { is_proof = true; ps_next(p, src); }
     if ps_at_pure(p, src) { ispure = true; ps_next(p, src); }
     if ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if ps_at_total(p, src) { is_total = true; ps_next(p, src); }
     if ps_at_nowrap(p, src) { is_nowrap = true; ps_next(p, src); }
     if ps_at_may_abort(p, src) { is_may_abort = true; ps_next(p, src); }
+    if !is_opaque && ps_at_opaque(p, src) { is_opaque = true; ps_next(p, src); }
+    if !is_broadcast && ps_at_broadcast_fn(p, src) { is_broadcast = true; ps_next(p, src); }
     if !is_spec && ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
+    if !is_proof && ps_at_proof(p, src) { is_proof = true; ps_next(p, src); }
     if !is_checkfree && ps_at_checkfree(p, src) { is_checkfree = true; ps_next(p, src); }
     if !is_abortfree && ps_at_abortfree(p, src) { is_abortfree = true; ps_next(p, src); }
     if !is_total && ps_at_total(p, src) { is_total = true; ps_next(p, src); }
@@ -4094,9 +4173,24 @@ recursive fn ps_parse_fn_decl(
     if !is_may_abort && (is_total || outer_tot || def_tot) { fflags = fflags | FNF_TOTAL; }
     if !is_may_abort && !is_total && (outer_tot || def_tot) { fflags = fflags | FNF_INHERIT_TOT; }
     if !is_spec && ps_at_spec(p, src) { is_spec = true; ps_next(p, src); }
-    if is_spec {
+    if !is_proof && ps_at_proof(p, src) { is_proof = true; ps_next(p, src); }
+    if is_opaque && !is_spec {
+        ps_fail(p, src, "opaque requires spec fn");
+        return NO_ID;
+    }
+    if is_broadcast && !is_proof {
+        if !(ps_kind(p) == TK_RECURSIVE && ps_peek_kind(p, 1) == TK_IDENT && sh_bytes_eq(ps_raw_at(p.pos + 1, src), "proof")) {
+            ps_fail(p, src, "broadcast requires proof fn");
+            return NO_ID;
+        }
+    }
+    if is_spec && is_proof {
+        ps_fail(p, src, "function cannot be both spec fn and proof fn");
+        return NO_ID;
+    }
+    if is_spec || is_proof {
         if (fflags & (FNF_EXTERN | FNF_EXPORT)) != 0 {
-            ps_fail(p, src, "spec fn cannot be extern or export");
+            ps_fail(p, src, if is_proof { "proof fn cannot be extern or export" } else { "spec fn cannot be extern or export" });
             return NO_ID;
         }
         fflags = fflags | FNF_SPEC | FNF_PURE;
@@ -4121,6 +4215,17 @@ recursive fn ps_parse_fn_decl(
     if ps_is_next(p, src, TK_RECURSIVE) {
         fflags = fflags | FNF_REC;
         if (fflags & FNF_INLINE) != 0 { ps_fail(p, src, "recursive fn cannot be inline"); return NO_ID; }
+        if !is_proof && ps_at_proof(p, src) {
+            is_proof = true;
+            ps_next(p, src);
+            fflags = fflags | FNF_SPEC | FNF_PURE;
+            ispure = true;
+        } else if !is_spec && ps_at_spec(p, src) {
+            is_spec = true;
+            ps_next(p, src);
+            fflags = fflags | FNF_SPEC | FNF_PURE;
+            ispure = true;
+        }
     }
     let is_async = ps_at_async(p, src);
     if is_async {
@@ -4380,6 +4485,9 @@ recursive fn ps_parse_fn_decl(
     var ff2 = g_ast_fns[fn_id as i64].flags2;
     if is_raw_export { ff2 = ff2 | FNF2_EXPORT_RAW; }
     if is_ptr_extern { ff2 = ff2 | FNF2_EXTERN_PTR; }
+    if is_proof { ff2 = ff2 | FNF2_PROOF; }
+    if is_opaque { ff2 = ff2 | FNF2_OPAQUE; }
+    if is_broadcast { ff2 = ff2 | FNF2_BROADCAST; }
     if (fflags & FNF_EXTERN) != 0 {
         if ast_span_eq_str(cname, "k_trim_memory") { ff2 = ff2 | FNF2_READS_ALL_TOPS; }
         if ast_span_eq_str(cname, "k_slice_pool_place") ||
@@ -4634,6 +4742,7 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         return;
     }
     if ps_at_async(p, src) || ps_at_pure(p, src) || ps_at_inline(p, src) || ps_at_spec(p, src) ||
+       ps_at_proof(p, src) || ps_at_opaque(p, src) || ps_at_broadcast_fn(p, src) ||
        ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
         let fd = ps_parse_fn_decl(p, src, false, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
         if !p.failed { g_ast_topdecls.push(fd); }
@@ -4668,7 +4777,7 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         }
         if nk == TK_FN || nk == TK_RECURSIVE || nk == TK_SIMD || nk == TK_EXPORT ||
            nk == TK_EXTERN || nk == TK_THREADFN || ps_at_async(p, src) || ps_at_pure(p, src) ||
-           ps_at_inline(p, src) || ps_at_spec(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
+           ps_at_inline(p, src) || ps_at_spec(p, src) || ps_at_proof(p, src) || ps_at_opaque(p, src) || ps_at_broadcast_fn(p, src) || ps_at_checkfree(p, src) || ps_at_abortfree(p, src) || ps_at_total(p, src) || ps_at_nowrap(p, src) || ps_at_may_abort(p, src) || ps_at_deprecated(p, src) {
             let fd = ps_parse_fn_decl(p, src, false, false, 0, 0, AstSpan {}, AstSpan {}, AstSpan {});
             if p.failed { return; }
             g_ast_nodes[fd as i64].line = line;

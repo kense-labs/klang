@@ -2220,6 +2220,7 @@ recursive fn bce_par_scan(nid: u32, iv: u32, inner_loops: i32, locals: u32[>..<]
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if (k == NK_VARDECL || k == NK_BLOCK) && (n.flags & NF_FLAG6) != 0 { return true; }
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return true; }
     if k == NK_RETURN {
         err.append("par for body cannot return");
         return false;
@@ -2899,6 +2900,7 @@ recursive fn bce_walk(nid: u32) -> bool {
 
     if k == NK_CALL { return bce_walk_call(nid); }
 
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return true; }
     if k == NK_BLOCK {
         if (n.flags & NF_FLAG6) != 0 { return true; }
         var fell = true;

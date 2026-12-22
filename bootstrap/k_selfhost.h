@@ -93,7 +93,7 @@ typedef struct { uint64_t e[128]; } a128_u64;
 
 typedef struct { int32_t e[256]; } a256_i32;
 
-typedef struct { uint32_t e[9]; } a9_u32;
+typedef struct { uint32_t e[11]; } a11_u32;
 
 typedef struct { uint32_t e[512]; } a512_u32;
 
@@ -877,6 +877,8 @@ struct VnCtx_g {
     r_u32 active_enum_id_g;
     r_b in_spec_g;
     r_b in_old_g;
+    r_b in_broadcast_g;
+    r_i32 in_poly_eq_g;
     r_b ok_g;
     r_i32 inline_depth_g;
     r_i32 loop_depth_g;
@@ -927,6 +929,9 @@ struct VnCtx_g {
     k_rref loop_vcs_g;
     k_rref exit_assumps_g;
     k_rref scope_assumps_g;
+    k_rref revealed_fns_g;
+    k_rref broadcast_fns_g;
+    k_rref uf_apps_g;
     k_rref mod_scratch_g;
     k_rref eq_sub_vid_g;
     k_rref eq_sub_nid_g;
@@ -1044,6 +1049,7 @@ struct VsmtCtx_g {
     r_u32 root_sp_id_g;
     r_b in_spec_g;
     r_b in_old_g;
+    r_b in_broadcast_g;
     r_b has_ovf_g;
     r_b has_loop_vc_g;
     r_b ok_g;
@@ -1098,6 +1104,17 @@ struct VsmtCtx_g {
     k_rref sval_foff_g;
     k_rref sval_flen_g;
     k_rref scope_assumps_g;
+    k_rref revealed_fns_g;
+    k_rref broadcast_fns_g;
+    k_rref uf_app_fids_g;
+    k_rref uf_app_args_g;
+    k_rref uf_arg_cnt_g;
+    k_rref uf_arg_o0_g;
+    k_rref uf_arg_l0_g;
+    k_rref uf_arg_o1_g;
+    k_rref uf_arg_l1_g;
+    k_rref uf_arg_o2_g;
+    k_rref uf_arg_l2_g;
     k_rref qbinds_g;
     k_rref arm_binds_g;
     k_rref mod_scratch_g;
@@ -3130,6 +3147,16 @@ struct VnQBind_g {
 };
 
 typedef struct { uint32_t e[16]; } a16_u32;
+
+typedef struct VnUfApp_g VnUfApp_g;
+struct VnUfApp_g {
+    uint32_t fid_g;
+    uint8_t argc_g;
+    uint32_t a0_g;
+    uint32_t a1_g;
+    uint32_t a2_g;
+    uint32_t res_vn_g;
+};
 
 typedef struct { int32_t e[8]; } a8_i32;
 

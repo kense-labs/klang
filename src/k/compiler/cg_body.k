@@ -11366,6 +11366,7 @@ recursive fn cg_ns_collect(nid: u32) {
     if nid == NO_ID { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return; }
     if k == NK_VARDECL {
         if (n.flags & NF_FLAG6) != 0 { return; }
         let cnt = bce_vardecl_def_count(nid);
@@ -11429,6 +11430,7 @@ recursive fn cg_loop_mentions_var(nid: u32, target_vid: u32) -> bool {
     if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return false; }
     if k == NK_IDENT { return g_tc_nsym[nid as i64] == target_vid; }
     if k == NK_BLOCK {
         if (n.flags & NF_FLAG6) != 0 { return false; }
@@ -11928,6 +11930,7 @@ recursive fn cg_hd_walk(nid: u32, ep: u32) {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     if k == NK_FNDECL || k == NK_FUNVAL { return; }
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return; }
     if k == NK_VARDECL {
         if (n.flags & NF_FLAG6) != 0 { return; }
         let cnt = bce_vardecl_def_count(nid);
@@ -14588,6 +14591,7 @@ recursive fn cg_gen_any(nid: u32, d: CgDst) {
     let k = n.kind;
     let et = tc_get_node_ty(nid);
 
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return; }
     if k == NK_BLOCK {
         if (n.flags & NF_FLAG6) != 0 { return; }
         let first = cg_gen_inline_args(nid);
@@ -15042,6 +15046,7 @@ recursive fn cg_gen_stmt2(nid: u32) {
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
 
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return; }
     if k == NK_VARDECL {
         if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];

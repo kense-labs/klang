@@ -455,9 +455,13 @@ recursive fn eb_walk_node(nid: u32) {
         eb_walk_node(n.a);
         return;
     }
-    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
+    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN || k == NK_PROVE_BY {
         eb_walk_node(n.a);
         eb_walk_node(n.b);
+        return;
+    }
+    if k == NK_REVEAL || k == NK_BROADCAST_USE {
+        eb_walk_node(n.a);
         return;
     }
     if k == NK_SLICEEXPR || k == NK_IFEXPR || k == NK_QUANT {

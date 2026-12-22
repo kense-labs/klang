@@ -23,6 +23,24 @@ root struct Trie {
     edges: Edge[>..] = [],
 }
 
+fn trie_valid_node(idx: i64, n: i64) -> bool
+    ensures valid: result == (0 <= idx && idx < n)
+{
+    return 0 <= idx && idx < n;
+}
+
+fn trie_next_count(cur: i64, delta: i64) -> i64
+    requires 0 <= cur && cur <= 100000000 && (delta == 1 || (delta == -1 && cur > 0))
+    ensures nonneg: result >= 0 && result == cur + delta
+{
+    return cur + delta;
+}
+
+proof fn trie_depth_nonneg(klen: nat, depth: nat)
+    requires depth <= klen
+    ensures rem: klen - depth >= 0
+{}
+
 // Initialize or reset `t` to an empty prefix tree.
 fn init(t: Trie&) {
     t.nodes.resize(0);
@@ -66,7 +84,7 @@ fn insert(t: Trie&, key: const u8[:], value: i64) -> bool {
     if !t.nodes[cur].terminal {
         t.nodes[cur].terminal = true;
         for i in path.len {
-            t.nodes[path[i]].subtree_count += 1;
+            t.nodes[path[i]].subtree_count = trie_next_count(t.nodes[path[i]].subtree_count, 1);
         }
         return true;
     }
@@ -75,7 +93,7 @@ fn insert(t: Trie&, key: const u8[:], value: i64) -> bool {
 
 // Exact lookup of `key`. Writes value to `out_val` and returns true if present.
 fn get(t: const Trie&, key: const u8[:], out_val: i64&) -> bool {
-    if t.nodes.len == 0 { return false; }
+    if !trie_valid_node(0, t.nodes.len) { return false; }
     var cur: i32 = 0;
     for i in key.len {
         cur = find_child(t, cur, key[i]);
@@ -101,7 +119,7 @@ fn remove(t: Trie&, key: const u8[:]) -> bool {
     t.nodes[cur].terminal = false;
     t.nodes[cur].value = 0;
     for i in path.len {
-        t.nodes[path[i]].subtree_count -= 1;
+        t.nodes[path[i]].subtree_count = trie_next_count(t.nodes[path[i]].subtree_count, -1);
     }
     return true;
 }

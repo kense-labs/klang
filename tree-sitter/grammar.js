@@ -39,6 +39,7 @@ const PRIMITIVE_TYPES = [
   'i8', 'i16', 'i32', 'i64',
   'u8', 'u16', 'u32', 'u64',
   'f32', 'f64',
+  'int', 'nat',
 ];
 
 const UNSIGNED_TYPES = ['u8', 'u16', 'u32', 'u64'];
@@ -121,7 +122,6 @@ module.exports = grammar({
     // `{ a, b => … }` against `{ a, b = f(); }`, and `{ a => … }` against a
     // block whose value is `a`.
     [$._expression_name, $.function_value_parameter],
-    [$._qualified_name, $.function_value_parameter],
     // `Name.Variant { … }` against a field access, and `f<T>(x)`,
     // `x.f<T>(y)`, `Name<T> { … }` or `Name<T>.Variant` against a
     // comparison: what follows decides.
@@ -148,6 +148,10 @@ module.exports = grammar({
     [$.implicit_variant, $.implicit_variant_literal],
     // `await f<T>(x)` against `(await f) < y`.
     [$._await_target, $._await_call],
+    // Contextual verification keywords as identifiers (`total += 1;`, `prove(x);`, etc.).
+    [$.ghost_block, $._contextual_ident],
+    [$.prove_by_statement, $._contextual_ident],
+    [$._qualified_name, $._contextual_ident],
   ],
 
   rules: {
@@ -357,8 +361,13 @@ module.exports = grammar({
     // symbol moved after the signature (still accepted, deprecated).
     function_modifier: $ => choice(
       'pure',
+      'spec',
+      'proof',
+      'opaque',
+      'broadcast',
       'checkfree',
       'abortfree',
+      'total',
       'nowrap',
       'may_abort',
       'simd',
@@ -551,12 +560,36 @@ module.exports = grammar({
       $.const_if_statement,
       $.guard_statement,
       $.defer_statement,
+      $.ghost_block,
+      $.broadcast_use_statement,
+      $.prove_by_statement,
       $.assignment_statement,
       $.increment_statement,
       $.expression_statement,
       $._block_ended_expression,
       prec(1, alias($._trailing_call, $.call_expression)),
       $.empty_statement,
+    ),
+
+    ghost_block: $ => seq(
+      'ghost',
+      field('body', $.block),
+    ),
+
+    broadcast_use_statement: $ => seq(
+      'broadcast',
+      'use',
+      field('target', $._qualified_name),
+      ';',
+    ),
+
+    prove_by_statement: $ => seq(
+      'prove',
+      '(',
+      field('condition', $._value_expression),
+      ')',
+      'by',
+      field('body', $.block),
     ),
 
     expression_statement: $ => seq(choice($._value_expression, $._jump_expression), ';'),
@@ -760,8 +793,19 @@ module.exports = grammar({
       $.async_block,
     ),
 
-    _expression_name: $ => choice(
+    _contextual_ident: $ => choice(
       $.identifier,
+      alias('total', $.identifier),
+      alias('spec', $.identifier),
+      alias('proof', $.identifier),
+      alias('opaque', $.identifier),
+      alias('broadcast', $.identifier),
+      alias('ghost', $.identifier),
+      alias('prove', $.identifier),
+    ),
+
+    _expression_name: $ => choice(
+      $._contextual_ident,
       alias('await', $.identifier),
       alias('async', $.identifier),
       alias('using', $.identifier),
@@ -836,7 +880,7 @@ module.exports = grammar({
 
     function_value_parameter: $ => seq(
       optional('var'),
-      field('name', $.identifier),
+      field('name', $._contextual_ident),
       optional(seq(':', field('type', $._type))),
     ),
 
@@ -918,7 +962,7 @@ module.exports = grammar({
       $.const_if_initializer,
     ),
 
-    field_initializer: $ => seq(field('name', $.identifier), ':', field('value', $._expression)),
+    field_initializer: $ => seq(field('name', $._contextual_ident), ':', field('value', $._expression)),
 
     const_for_initializer: $ => seq($._const_for_head, field('body', $.initializer_list)),
 

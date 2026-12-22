@@ -13,16 +13,18 @@ import .token;
 const NO_ID: u32 = 0xFFFFFFFF;
 
 // Storage kinds (matching src/ast.h IntStorage / FltStorage)
-const IS_NONE:   i8 = -1;
-const IS_I8:     i8 = 0;
-const IS_I16:    i8 = 1;
-const IS_I32:    i8 = 2;
-const IS_I64:    i8 = 3;
-const IS_U8:     i8 = 4;
-const IS_U16:    i8 = 5;
-const IS_U32:    i8 = 6;
-const IS_U64:    i8 = 7;
-const IS_VARINT: i8 = 8;
+const IS_NONE:     i8 = -1;
+const IS_I8:       i8 = 0;
+const IS_I16:      i8 = 1;
+const IS_I32:      i8 = 2;
+const IS_I64:      i8 = 3;
+const IS_U8:       i8 = 4;
+const IS_U16:      i8 = 5;
+const IS_U32:      i8 = 6;
+const IS_U64:      i8 = 7;
+const IS_VARINT:   i8 = 8;
+const IS_MATH_INT: i8 = 9;  // Unbounded mathematical integer `int` (spec/proof/ghost only)
+const IS_MATH_NAT: i8 = 10; // Unbounded mathematical natural `nat` (>= 0, spec/proof/ghost only)
 
 const FS_F32: i8 = 0;
 const FS_F64: i8 = 1;
@@ -88,47 +90,50 @@ const RU_SLOTS:  u8 = 1;
 const RU_SLICES: u8 = 2;
 
 // Node kinds (matching src/ast.h NodeKind)
-const NK_INTLIT:      u8 = 0;
-const NK_FLTLIT:      u8 = 1;
-const NK_BOOLLIT:     u8 = 2;
-const NK_STRLIT:      u8 = 3;
-const NK_IDENT:       u8 = 4;
-const NK_ARRAYLIT:    u8 = 5;
-const NK_STRUCTLIT:   u8 = 6;
-const NK_UNARY:       u8 = 7;
-const NK_BINARY:      u8 = 8;
-const NK_DOT:         u8 = 9;
-const NK_CALL:        u8 = 10;
-const NK_INDEX:       u8 = 11;
-const NK_SLICEEXPR:   u8 = 12;
-const NK_ASCAST:      u8 = 13;
-const NK_NULLLIT:     u8 = 14;
-const NK_SELFREF:     u8 = 15;
-const NK_RANGEEXPR:   u8 = 16;
-const NK_BLOCK:       u8 = 17;
-const NK_IFEXPR:      u8 = 18;
-const NK_MATCHEXPR:   u8 = 19;
-const NK_EARLYBLOCK:  u8 = 20;
-const NK_WHILE:       u8 = 21;
-const NK_LOOPEXPR:    u8 = 22;
-const NK_FORLOOP:     u8 = 23;
-const NK_CONSTFOR:    u8 = 24;
-const NK_CONSTIF:     u8 = 25;
-const NK_CONSTQUERY:  u8 = 26;
-const NK_RETURN:      u8 = 27;
-const NK_BREAK:       u8 = 28;
-const NK_CONTINUE:    u8 = 29;
-const NK_DEFER:       u8 = 30;
-const NK_FUNVAL:      u8 = 31;
-const NK_VARDECL:     u8 = 32;
-const NK_ASSIGN:      u8 = 33;
-const NK_INCDEC:      u8 = 34;
-const NK_INLINEBLOCK: u8 = 35;
-const NK_FNDECL:      u8 = 36;
-const NK_STRUCTDECL:  u8 = 37;
-const NK_ENUMDECL:    u8 = 38;
-const NK_ALIASDECL:   u8 = 39;
-const NK_QUANT:       u8 = 40;
+const NK_INTLIT:        u8 = 0;
+const NK_FLTLIT:        u8 = 1;
+const NK_BOOLLIT:       u8 = 2;
+const NK_STRLIT:        u8 = 3;
+const NK_IDENT:         u8 = 4;
+const NK_ARRAYLIT:      u8 = 5;
+const NK_STRUCTLIT:     u8 = 6;
+const NK_UNARY:         u8 = 7;
+const NK_BINARY:        u8 = 8;
+const NK_DOT:           u8 = 9;
+const NK_CALL:          u8 = 10;
+const NK_INDEX:         u8 = 11;
+const NK_SLICEEXPR:     u8 = 12;
+const NK_ASCAST:        u8 = 13;
+const NK_NULLLIT:       u8 = 14;
+const NK_SELFREF:       u8 = 15;
+const NK_RANGEEXPR:     u8 = 16;
+const NK_BLOCK:         u8 = 17;
+const NK_IFEXPR:        u8 = 18;
+const NK_MATCHEXPR:     u8 = 19;
+const NK_EARLYBLOCK:    u8 = 20;
+const NK_WHILE:         u8 = 21;
+const NK_LOOPEXPR:      u8 = 22;
+const NK_FORLOOP:       u8 = 23;
+const NK_CONSTFOR:      u8 = 24;
+const NK_CONSTIF:       u8 = 25;
+const NK_CONSTQUERY:    u8 = 26;
+const NK_RETURN:        u8 = 27;
+const NK_BREAK:         u8 = 28;
+const NK_CONTINUE:      u8 = 29;
+const NK_DEFER:         u8 = 30;
+const NK_FUNVAL:        u8 = 31;
+const NK_VARDECL:       u8 = 32;
+const NK_ASSIGN:        u8 = 33;
+const NK_INCDEC:        u8 = 34;
+const NK_INLINEBLOCK:   u8 = 35;
+const NK_FNDECL:        u8 = 36;
+const NK_STRUCTDECL:    u8 = 37;
+const NK_ENUMDECL:      u8 = 38;
+const NK_ALIASDECL:     u8 = 39;
+const NK_QUANT:         u8 = 40;
+const NK_PROVE_BY:      u8 = 41; // `prove(cond) by { ... }` isolated local proof block
+const NK_REVEAL:        u8 = 42; // `reveal(fn_path);` local opaque spec fn reveal
+const NK_BROADCAST_USE: u8 = 43; // `broadcast use lemma_path;` ambient lemma activation
 
 // Node flags (per-kind bit meanings)
 const NF_FLAG0: u16 = 1;  // IntLit.uns, BoolLit.val, StrLit.multiline, AsCast.unchecked, Dot.optchain,
@@ -177,6 +182,9 @@ const FNF2_READS_ALL_TOPS: u32 = 32;
 const FNF2_TAKES_LOC:      u32 = 64;
 const FNF2_EXTERN_PTR:     u32 = 128;
 const FNF2_EXPORT_RAW:     u32 = 256;
+const FNF2_PROOF:          u32 = 512;  // `proof fn` verified lemma (erased from runtime codegen)
+const FNF2_OPAQUE:         u32 = 1024; // `opaque spec fn` (body hidden until `reveal(f)`)
+const FNF2_BROADCAST:      u32 = 2048; // `broadcast proof fn` (ambiently instantiable via `broadcast use`)
 
 // TaskAwait kinds (AstCallData.task_await)
 const TAW_NONE:  u8 = 0;
@@ -827,8 +835,14 @@ fn ast_int_storage_name(st: i8) -> const u8[:] {
         IS_U32 => "u32",
         IS_U64 => "u64",
         IS_VARINT => "varint",
+        IS_MATH_INT => "int",
+        IS_MATH_NAT => "nat",
         _ => "?",
     }
+}
+
+fn ast_int_is_math(st: i8) -> bool {
+    return st == IS_MATH_INT || st == IS_MATH_NAT;
 }
 
 fn ast_int_is_unsigned(st: i8) -> bool {

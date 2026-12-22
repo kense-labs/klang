@@ -174,3 +174,96 @@ async {
           (identifier)
           (argument_list
             (identifier)))))))
+
+========================
+Modular verification proof fn, opaque spec fn, broadcast use and prove by
+========================
+
+opaque spec fn dbl(x: int) -> int { return x + x; }
+
+broadcast proof fn dbl_nonneg(x: nat)
+    ensures ok: dbl(x) >= 0
+{
+    prove(dbl(x) == x + x) by {
+        reveal(dbl);
+    }
+}
+
+fn check_m1(a: i64) -> i64
+    requires a >= 0
+{
+    ghost {
+        broadcast use dbl_nonneg;
+    }
+    return a;
+}
+
+---
+
+(source_file
+  (function_declaration
+    (function_modifier)
+    (function_modifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (block
+      (expression_statement
+        (return_expression
+          (binary_expression
+            (identifier)
+            (identifier))))))
+  (function_declaration
+    (function_modifier)
+    (function_modifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (contract_clause
+      (identifier)
+      (binary_expression
+        (call_expression
+          (identifier)
+          (argument_list
+            (identifier)))
+        (int_literal)))
+    (block
+      (prove_by_statement
+        (binary_expression
+          (call_expression
+            (identifier)
+            (argument_list
+              (identifier)))
+          (binary_expression
+            (identifier)
+            (identifier)))
+        (block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (argument_list
+                (identifier))))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (contract_clause
+      (binary_expression
+        (identifier)
+        (int_literal)))
+    (block
+      (ghost_block
+        (block
+          (broadcast_use_statement
+            (identifier))))
+      (expression_statement
+        (return_expression
+          (identifier))))))

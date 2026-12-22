@@ -1558,3 +1558,95 @@
 (echo "MUTANT_CHECK_SYMBOLIC_MOD_DROP_A_NONNEG (expect sat):")
 (check-sat)
 (pop)
+
+; ============================================================================
+; Theorem 46 (v0.9.2 / S-037): `proof fn` Modular Lemma Call & Induction Soundness
+; ============================================================================
+; If a `proof fn` lemma proves `forall x. Req(x) => Ens(x)` (including via well-founded
+; recursion `decreases D(x)` with `D(x) >= 0` and `D(x') < D(x)`), then any caller
+; proving `Req(arg)` at the call site soundly derives `Ens(arg)` with zero runtime effect.
+(push)
+(declare-fun Req (Int) Bool)
+(declare-fun Ens (Int) Bool)
+(declare-const arg Int)
+(assert (forall ((x Int)) (=> (Req x) (Ens x))))
+(assert (Req arg))
+(assert (not (Ens arg)))
+(echo "THEOREM_46_PROOF_FN_MODULAR_LEMMA_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 37 (S-037): Dropping the call-site `Req(arg)` proof obligation before assuming
+; `Ens(arg)` lets a caller derive `Ens(-1)` from `proof fn lem(x) requires x >= 0 ensures x >= 0`!
+(push)
+(declare-const arg Int)
+(define-fun Req ((x Int)) Bool (>= x 0))
+(define-fun Ens ((x Int)) Bool (>= x 0))
+; Mutant omits `(assert (Req arg))` -> can `arg` violate `Ens(arg)`?
+(assert (not (Ens arg)))
+(echo "MUTANT_CHECK_PROOF_FN_DROP_REQUIRES (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 47 (v0.9.2 / S-038): `prove(P) by { ... }` Isolated Proof Block Soundness
+; ============================================================================
+; Let `Outer` be outer facts, `Local` be facts established inside `by { ... }` (e.g. local
+; `reveal`s or helper lemmas), and `P` be the stated goal. If `(Outer && Local) => P`
+; holds and `Local` is discarded upon exit, then `Outer => P` holds ONLY when `Local` is
+; itself valid under `Outer` (here `Outer => Local`), and ONLY `P` (not arbitrary `Q`
+; depending on `Local`) is exposed to the outer scope!
+(push)
+(declare-const Outer Bool)
+(declare-const Local Bool)
+(declare-const P Bool)
+; Local facts (valid reveals/lemmas) are implied by Outer, and (Outer && Local) => P:
+(assert (=> Outer Local))
+(assert (=> (and Outer Local) P))
+; Negation: can Outer hold while P fails?
+(assert (and Outer (not P)))
+(echo "THEOREM_47_PROVE_BY_ISOLATION_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 38 (S-038): Leaking a local `reveal` fact `L` outside `prove(P) by { reveal(f); }`
+; lets an outer obligation prove `L` even when `Outer && P` does NOT entail `L`!
+(push)
+(declare-const Outer Bool)
+(declare-const P Bool)
+(declare-const L Bool)
+; Suppose Outer && P holds (only P was exported), can unrevealed fact L still be false?
+(assert (and Outer P (not L)))
+(echo "MUTANT_CHECK_PROVE_BY_LEAK_LOCAL (expect sat):")
+(check-sat)
+(pop)
+
+; ============================================================================
+; Theorem 48 (v0.9.2 / S-039): `opaque`/`reveal` UF Congruence & `int`/`nat` Soundness
+; ============================================================================
+; 1) An unrevealed `opaque spec fn f` modeled as uninterpreted `f_uf` satisfies congruence:
+;    `x == y => f_uf(x) == f_uf(y)`, and once revealed (`f_uf(x) == f_def(x)`), equals its body.
+; 2) Unbounded `int` widening (`i64 -> int`) never overflows, and checked `int -> nat` with
+;    guard `x >= 0` guarantees the resulting `nat` value satisfies `nat_val >= 0`.
+(push)
+(declare-fun f_uf (Int) Int)
+(define-fun f_def ((x Int)) Int (+ x x))
+(declare-const x Int)
+(declare-const y Int)
+(assert (= x y))
+(assert (= (f_uf x) (f_def x)))
+(assert (>= x 0))
+(define-fun nat_val () Int x)
+(assert (not (and (= (f_uf x) (f_uf y)) (= (f_uf y) (+ y y)) (>= nat_val 0))))
+(echo "THEOREM_48_OPAQUE_UF_AND_MATH_NAT_SOUNDNESS (expect unsat):")
+(check-sat)
+(pop)
+
+; Mutant 39 (S-039): Dropping the `0 <= x` obligation on `x as nat` allows negative `x = -1`
+; to inhabit `nat`, violating `nat >= 0`!
+(push)
+(declare-const x Int)
+(assert (< x 0))
+(echo "MUTANT_CHECK_NAT_CAST_DROP_NONNEG (expect sat):")
+(check-sat)
+(pop)

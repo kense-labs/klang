@@ -16,9 +16,30 @@ root struct Sketch {
     total:  i64      = 0,
 }
 
+fn cms_valid_width(width: i64) -> bool
+    ensures valid: result == (width > 0)
+{
+    return width > 0;
+}
+
+fn cms_slot_index(row: i64, col: i64, width: i64) -> i64
+    requires 0 <= row && row < DEPTH && 0 <= col && col < width && width <= 1000000
+    ensures in_bounds: 0 <= result && result < DEPTH * width
+{
+    if row == 0 { return col; }
+    if row == 1 { return width + col; }
+    if row == 2 { return width * 2 + col; }
+    return width * 3 + col;
+}
+
+proof fn cms_estimate_monotone(a: nat, b: nat, d: nat)
+    requires a <= b
+    ensures mono: a + d <= b + d
+{}
+
 // Initialize a Count-Min Sketch with `DEPTH = 4` rows and `width > 0` counters per row.
 fn init(s: Sketch&, width: i64) -> bool {
-    if width <= 0 { return false; }
+    if !cms_valid_width(width) { return false; }
     s.counts.resize(0);
     s.counts.resize(DEPTH * width, 0);
     s.width = width;
@@ -34,7 +55,7 @@ fn add(s: Sketch&, key: const u8[:], delta: i64) {
     let w: u64 = s.width as! u64;
     for row in DEPTH {
         let col: i64 = ((h1 + (row as! u64) * h2) % w) as! i64;
-        s.counts[row * s.width + col] += delta;
+        s.counts[cms_slot_index(row, col, s.width)] += delta;
     }
     s.total += delta;
 }
@@ -48,7 +69,7 @@ fn estimate(s: const Sketch&, key: const u8[:]) -> i64 {
     var best: i64 = 0x7fffffffffffffff;
     for row in DEPTH {
         let col: i64 = ((h1 + (row as! u64) * h2) % w) as! i64;
-        let v = s.counts[row * s.width + col];
+        let v = s.counts[cms_slot_index(row, col, s.width)];
         if v < best { best = v; }
     }
     return best;

@@ -13,6 +13,38 @@ import std;
 // What `value` gives for a byte outside the alphabet.
 let INVALID: u8 = 255;
 
+opaque spec fn b64_groups(n: nat) -> int {
+    return (n + 2) / 3;
+}
+
+broadcast proof fn b64_groups_covers(n: nat)
+    ensures covers: b64_groups(n) * 3 >= n
+{
+    reveal(b64_groups);
+}
+
+proof fn b64_encoded_monotone(a: nat, b: nat)
+    requires a <= b
+    ensures mono: (a + 2) / 3 * 4 <= (b + 2) / 3 * 4
+{}
+
+fn b64_encoded_len(n: i64) -> i64
+    requires 0 <= n && n <= 100000000
+    ensures mult4: result >= 0 && result % 4 == 0 && result >= n && b64_groups(n as nat) * 3 >= n
+{
+    ghost {
+        broadcast use b64_groups_covers;
+    }
+    return (n + 2) / 3 * 4;
+}
+
+fn b64_decoded_len(body_len: i64, padding: i64) -> i64
+    requires 0 <= body_len && body_len <= 100000000 && body_len % 4 == 0 && 0 <= padding && padding <= 2
+    ensures bounded: 0 <= result && result <= body_len + 3
+{
+    return body_len / 4 * 3 + (if padding > 0 { 3 - padding } else { 0 });
+}
+
 // The character of a 6-bit value (RFC 4648, table 1): an offset added to
 // it, chosen by range. Unsigned arithmetic wraps, so the last three, which
 // are negative, are written modulo 256.
@@ -41,7 +73,7 @@ fn value(c: u8) -> u8 {
 // the last group padded with '='.
 simd fn encode(out: u8[>..]&, src: const u8[:]) {
     let start = out.len;
-    out.resize(start + (src.len + 2) / 3 * 4, 0);
+    out.resize(start + b64_encoded_len(src.len), 0);
     let dst = out[start..];
     var s = src;
     var d = dst;
@@ -75,7 +107,7 @@ simd fn decode(out: u8[>..]&, src: const u8[:]) -> bool {
     }
     let body = src[..src.len - (if padding > 0 { 4 } else { 0 })];
     let start = out.len;
-    out.resize(start + body.len / 4 * 3 + (if padding > 0 { 3 - padding } else { 0 }), 0);
+    out.resize(start + b64_decoded_len(body.len, padding), 0);
     let dst = out[start..];
     var s = body;
     var o = dst;

@@ -7,19 +7,39 @@ import std;
 let STD_ALPHA: const u8[:] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 let HEX_ALPHA: const u8[:] = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
 
-fn std_val(c: u8) -> i64 {
-    if c >= 'A' && c <= 'Z' { return (c - 'A') as i64; }
-    if c >= 'a' && c <= 'z' { return (c - 'a') as i64; }
+fn std_val(c: u8) -> i64
+    ensures range: result == -1 || (0 <= result && result <= 31)
+{
+    if c >= 'A' && c <= 'Z' { return c - 'A'; }
+    if c >= 'a' && c <= 'z' { return c - 'a'; }
     if c >= '2' && c <= '7' { return (c - '2') as i64 + 26; }
     return -1;
 }
 
-fn hex_val(c: u8) -> i64 {
-    if c >= '0' && c <= '9' { return (c - '0') as i64; }
+fn hex_val(c: u8) -> i64
+    ensures range: result == -1 || (0 <= result && result <= 31)
+{
+    if c >= '0' && c <= '9' { return c - '0'; }
     if c >= 'A' && c <= 'V' { return (c - 'A') as i64 + 10; }
     if c >= 'a' && c <= 'v' { return (c - 'a') as i64 + 10; }
     return -1;
 }
+
+fn b32_chunk_chars(rem: i64) -> i64
+    requires 1 <= rem && rem <= 100000000
+    ensures valid: 2 <= result && result <= 8 && result != 3 && result != 6
+{
+    return if rem >= 5 { 8 }
+        else if rem == 4 { 7 }
+        else if rem == 3 { 5 }
+        else if rem == 2 { 4 }
+        else { 2 };
+}
+
+proof fn b32_bits_cover(nbytes: nat)
+    requires 1 <= nbytes && nbytes <= 5
+    ensures enough: nbytes * 8 <= 40
+{}
 
 fn encode_with(src: const u8[:], alpha: const u8[:], with_pad: bool, out: u8[>..]&) {
     var i: i64 = 0;
@@ -32,11 +52,7 @@ fn encode_with(src: const u8[:], alpha: const u8[:], with_pad: bool, out: u8[>..
         let b4 = if rem > 4 { src[i + 4] as u64 } else { 0 };
         let acc = (b0 << 32) | (b1 << 24) | (b2 << 16) | (b3 << 8) | b4;
 
-        let nchars: i64 = if rem >= 5 { 8 }
-            else if rem == 4 { 7 }
-            else if rem == 3 { 5 }
-            else if rem == 2 { 4 }
-            else { 2 };
+        let nchars: i64 = b32_chunk_chars(rem);
 
         for k in nchars {
             let sh = ((7 - k) * 5) as! u64;

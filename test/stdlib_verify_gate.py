@@ -107,6 +107,12 @@ import storage.kv_store;
 import net.pool_mgr;
 import http.webhook;
 import diag.watchdog;
+import collections.cms;
+import collections.hll;
+import collections.trie;
+import compress.lz4;
+import encoding.base32;
+import base64;
 
 fn main() {
     // 1. std
@@ -462,6 +468,25 @@ fn main() {
     let _ = watchdog::wd_valid_timeout(5000);
     let _ = watchdog::wd_is_expired(2000, 1000, 500);
     let _ = watchdog::wd_remaining_ms(1200, 1000, 500);
+    // 87. collections.cms (v0.9.2 M1 — Count-Min Sketch bounds + proof fn)
+    let _ = cms::cms_valid_width(64);
+    let _ = cms::cms_slot_index(1, 5, 64);
+    // 88. collections.hll (v0.9.2 M1 — HyperLogLog register merge + zero count + proof fn)
+    let _ = hll::hll_merge_reg(3, 7);
+    let _ = hll::hll_zero_inc(10, 0);
+    // 89. collections.trie (v0.9.2 M1 — Trie node bounds + subtree count + proof fn)
+    let _ = trie::trie_valid_node(0, 4);
+    let _ = trie::trie_next_count(3, 1);
+    // 90. compress.lz4 (v0.9.2 M1 — LZ4 nibble & offset bounds + proof fn)
+    let _ = lz4::lz4_nibble(12);
+    let _ = lz4::lz4_valid_offset(4, 16);
+    // 91. encoding.base32 (v0.9.2 M1 — RFC 4648 Base32 decode range & chunk chars + proof fn)
+    let _ = base32::std_val('A');
+    let _ = base32::hex_val('0');
+    let _ = base32::b32_chunk_chars(5);
+    // 92. base64 (v0.9.2 M1 — RFC 4648 Base64 encoded/decoded length + opaque/broadcast proof)
+    let _ = base64::b64_encoded_len(10);
+    let _ = base64::b64_decoded_len(8, 1);
 }
 """
 
@@ -529,7 +554,7 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("geom2d::aabb_width", ["geom2d::aabb_width"]),
     ("geom2d::aabb_height", ["geom2d::aabb_height"]),
     ("geom2d::lerp_f64", ["geom2d::lerp_f64"]),
-    ("poly::poly_", ["poly::poly_add_len", "poly::poly_mul_len", "poly::poly_deriv_len"]),
+    ("poly::poly_", ["poly::poly_add_len", "poly::poly_mul_len", "poly::poly_deriv_len", "poly::poly_degree_subadd", "poly::poly_mul_comm_len"]),
     ("oauth2::pkce_valid", ["oauth2::pkce_valid_verifier_len"]),
     ("oauth2::pkce_is_unreserved", ["oauth2::pkce_is_unreserved"]),
     ("oauth2::oauth_token_expired", ["oauth2::oauth_token_expired"]),
@@ -548,15 +573,15 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("cidr::cidr_", ["cidr::cidr_valid_v4_prefix", "cidr::cidr_valid_v6_prefix", "cidr::cidr_v4_host_bits", "cidr::cidr_is_subnet_prefix"]),
     ("etag::etag_", ["etag::etag_strong_eq_flags", "etag::etag_weak_eq_flags", "etag::etag_wire_len", "etag::etag_is_valid_byte"]),
     ("problem::problem_", ["problem::problem_valid_status", "problem::problem_is_error_status", "problem::problem_clamp_status"]),
-    ("btree_page::bt_", ["btree_page::bt_slot_dir_end", "btree_page::bt_free_bytes", "btree_page::bt_can_fit"]),
+    ("btree_page::bt_", ["btree_page::bt_slot_dir_end", "btree_page::bt_free_bytes", "btree_page::bt_can_fit", "btree_page::bt_insert_preserves_space"]),
     ("cuckoo::cuckoo_", ["cuckoo::cuckoo_nonzero_fp", "cuckoo::cuckoo_valid_bucket", "cuckoo::cuckoo_slot_offset"]),
     ("rle::rle_", ["rle::rle_max_run", "rle::rle_is_repeat_ctrl", "rle::rle_run_len_from_ctrl"]),
-    ("huffman::huff_", ["huffman::huff_valid_bitlen", "huffman::huff_kraft_weight", "huffman::huff_bytes_for_bits"]),
+    ("huffman::huff_", ["huffman::huff_valid_bitlen", "huffman::huff_kraft_weight", "huffman::huff_bytes_for_bits", "huffman::huff_min_bytes_covers"]),
     ("netstring::ns_", ["netstring::ns_wire_len", "netstring::ns_payload_end", "netstring::ns_has_complete_frame"]),
-    ("treap::treap_", ["treap::treap_valid_node", "treap::treap_subtree_size", "treap::treap_heap_ok"]),
+    ("treap::treap_", ["treap::treap_valid_node", "treap::treap_subtree_size", "treap::treap_heap_ok", "treap::treap_size_pos", "treap::treap_heap_transitive"]),
     ("lru_k::lruk_", ["lru_k::lruk_valid_k", "lru_k::lruk_valid_cap", "lru_k::lruk_backward_dist"]),
     ("dag::dag_", ["dag::dag_valid_node", "dag::dag_valid_edge", "dag::dag_is_acyclic_order"]),
-    ("raft_log::raft_", ["raft_log::raft_valid_term", "raft_log::raft_term_monotonic", "raft_log::raft_next_commit"]),
+    ("raft_log::raft_", ["raft_log::raft_valid_term", "raft_log::raft_term_monotonic", "raft_log::raft_next_commit", "raft_log::raft_term_trans_lemma", "raft_log::raft_commit_monotone_lemma"]),
     ("gcra::gcra_", ["gcra::gcra_valid_params", "gcra::gcra_burst_window", "gcra::gcra_next_tat", "gcra::gcra_retry_wait"]),
     ("interp::interp_", ["interp::interp_clamp01", "interp::interp_smoothstep", "interp::interp_lerp"]),
     ("fixed::fixed_", ["fixed::fixed_from_int", "fixed::fixed_add", "fixed::fixed_clamp", "fixed::fixed_abs"]),
@@ -587,6 +612,14 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("pool_mgr::pool_", ["pool_mgr::pool_valid_bounds", "pool_mgr::pool_conservation", "pool_mgr::pool_util_bps"]),
     ("webhook::webhook_", ["webhook::webhook_valid_skew", "webhook::webhook_timestamp_fresh", "webhook::webhook_sig_hex_len"]),
     ("watchdog::wd_", ["watchdog::wd_valid_timeout", "watchdog::wd_is_expired", "watchdog::wd_remaining_ms"]),
+    ("cms::cms_", ["cms::cms_valid_width", "cms::cms_slot_index", "cms::cms_estimate_monotone"]),
+    ("hll::hll_", ["hll::hll_merge_reg", "hll::hll_zero_inc", "hll::hll_merge_monotone"]),
+    ("trie::trie_", ["trie::trie_valid_node", "trie::trie_next_count", "trie::trie_depth_nonneg"]),
+    ("lz4::lz4_", ["lz4::lz4_nibble", "lz4::lz4_valid_offset", "lz4::lz4_min_match_ge4"]),
+    ("base32::std_val", ["base32::std_val"]),
+    ("base32::hex_val", ["base32::hex_val"]),
+    ("base32::b32_", ["base32::b32_chunk_chars", "base32::b32_bits_cover"]),
+    ("base64::b64_", ["base64::b64_encoded_len", "base64::b64_decoded_len", "base64::b64_groups_covers", "base64::b64_encoded_monotone"]),
 ]
 
 

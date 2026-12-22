@@ -13,11 +13,28 @@ fn poly_add_len(a_len: i64, b_len: i64) -> i64
     return if a_len >= b_len { a_len } else { b_len };
 }
 
+recursive proof fn poly_degree_subadd(a: nat, b: nat)
+    decreases b
+    ensures sum_ge: a + b >= a
+{
+    if b > 0 {
+        poly_degree_subadd(a, b - 1);
+    }
+}
+
+proof fn poly_mul_comm_len(a: nat, b: nat)
+    requires a > 0 && b > 0
+    ensures comm: a + b - 1 == b + a - 1 && a + b - 1 >= a
+{}
+
 fn poly_mul_len(a_len: i64, b_len: i64) -> i64
     requires 0 <= a_len && a_len <= 1000000 && 0 <= b_len && b_len <= 1000000
     ensures exact: ((a_len == 0 || b_len == 0) && result == 0) || (a_len > 0 && b_len > 0 && result == a_len + b_len - 1)
 {
     if a_len == 0 || b_len == 0 { return 0; }
+    ghost {
+        poly_degree_subadd(a_len as nat, b_len as nat);
+    }
     return a_len + b_len - 1;
 }
 

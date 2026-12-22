@@ -606,6 +606,9 @@ recursive fn tc_append_type_str(out: u8[>..<]&, tid: u32) {
 fn tc_implicit_int(from: i8, to: i8) -> bool {
     if from == IS_VARINT || to == IS_VARINT { return false; }
     if from == to { return true; }
+    if to == IS_MATH_INT { return true; }
+    if to == IS_MATH_NAT { return ast_int_is_unsigned(from) || from == IS_MATH_NAT; }
+    if ast_int_is_math(from) { return false; }
     if tc_int_bits(from) >= tc_int_bits(to) { return false; }
     if ast_int_is_unsigned(to) { return ast_int_is_unsigned(from); }
     return true;
@@ -861,6 +864,9 @@ fn tc_unify_numeric(at: u32, op: u8, lv: TcVal, rv: TcVal, lt: u32, rt: u32) -> 
         }
         if tc_implicit_int(ls, rs) { return rt; }
         if tc_implicit_int(rs, ls) { return lt; }
+        if ast_int_is_math(ls) || ast_int_is_math(rs) {
+            return g_tc_prim_ints[IS_MATH_INT as i64];
+        }
         let lu = ast_int_is_unsigned(ls);
         let ru = ast_int_is_unsigned(rs);
         if lu != ru {
@@ -3360,6 +3366,9 @@ recursive fn tc_validate_type(tid: u32, fileidx: i32, line: u32, col: u32, pos: 
         let compound = pos == VT_FIELD || pos == VT_ELEM || pos == VT_POINTEE;
         if t.storage == IS_VARINT && !compound {
             tc_error_at(fileidx, line, col, "varint is a storage type: only fields and array elements");
+        }
+        if ast_int_is_math(t.storage) && g_tc_in_spec == 0 {
+            tc_error_at(fileidx, line, col, "mathematical type 'int'/'nat' is only allowed in spec, proof, ghost, requires, or ensures contexts");
         }
         return;
     }

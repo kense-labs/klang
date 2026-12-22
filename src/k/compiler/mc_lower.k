@@ -3622,6 +3622,7 @@ recursive fn mc_lower_stmt(nid: u32) {
         return;
     }
 
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE { return; }
     if k == NK_BLOCK {
         if (n.flags & NF_FLAG6) != 0 { return; }
         mc_lower_block(nid, false, NO_ID, 0);

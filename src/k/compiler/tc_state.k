@@ -1379,13 +1379,13 @@ var g_tc_opaque_member:   u32                    = NO_ID;
 var g_tc_exemplar_base:   u32                    = NO_ID;
 
 // Pre-interned primitive types
-var g_tc_prim_ints: u32[9] = [NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID];
-var g_tc_prim_f32:  u32    = NO_ID;
-var g_tc_prim_f64:  u32    = NO_ID;
-var g_tc_prim_bool: u32    = NO_ID;
-var g_tc_prim_void: u32    = NO_ID;
-var g_tc_prim_fn:   u32    = NO_ID;
-var g_tc_empty_arr: u32    = NO_ID;
+var g_tc_prim_ints: u32[11] = [NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID, NO_ID];
+var g_tc_prim_f32:  u32     = NO_ID;
+var g_tc_prim_f64:  u32     = NO_ID;
+var g_tc_prim_bool: u32     = NO_ID;
+var g_tc_prim_void: u32     = NO_ID;
+var g_tc_prim_fn:   u32     = NO_ID;
+var g_tc_empty_arr: u32     = NO_ID;
 
 // Flat pools
 var g_tc_root_pool:    TcRootAlt[>..<]     = [];
@@ -1573,7 +1573,7 @@ fn tc_commit_type_ids(base: i64) -> u32, u32 {
 
 fn tc_init_prims() {
     var s: i8 = IS_I8;
-    while s <= IS_VARINT {
+    while s <= IS_MATH_NAT {
         g_tc_prim_ints[s as i64] = ast_new_type(AstType { kind: TY_INT, storage: s });
         s += 1;
     }
@@ -2000,6 +2000,8 @@ recursive fn tc_diag_type_into(out: u8[>..]&, tid: u32) {
         else if t.storage == IS_I32 { out.append("i32"); }
         else if t.storage == IS_U64 { out.append("u64"); }
         else if t.storage == IS_VARINT { out.append("varint"); }
+        else if t.storage == IS_MATH_INT { out.append("int"); }
+        else if t.storage == IS_MATH_NAT { out.append("nat"); }
         else { out.append("i64"); }
         if (t.flags & TYF_HAS_IX) != 0 {
             out.append(if (t.flags & TYF_IX_UPTO) != 0 { " upto " } else { " in " });
@@ -2771,11 +2773,15 @@ fn tc_int_bits(st: i8) -> i64 {
         IS_I64 => 64,
         IS_U64 => 64,
         IS_VARINT => 64,
+        IS_MATH_NAT => 127,
+        IS_MATH_INT => 128,
         _ => 64,
     }
 }
 
 fn tc_fits_int_storage(val: i64, uns: bool, st: i8) -> bool {
+    if st == IS_MATH_INT { return true; }
+    if st == IS_MATH_NAT { return uns || val >= 0; }
     if st == IS_VARINT { return !uns; }
     if uns { return st == IS_U64; }
     match st {

@@ -27,10 +27,23 @@ fn huff_kraft_weight(bits: i64) -> i64
     return 1 << (HUFF_MAX_BITS - bits);
 }
 
+opaque spec fn huff_min_bytes(num_bits: nat) -> int {
+    return (num_bits + 7) / 8;
+}
+
+broadcast proof fn huff_min_bytes_covers(num_bits: nat)
+    ensures covers: huff_min_bytes(num_bits) * 8 >= num_bits
+{
+    reveal(huff_min_bytes);
+}
+
 fn huff_bytes_for_bits(num_bits: i64) -> i64
     requires 0 <= num_bits && num_bits <= 100000000
-    ensures sufficient: result >= 0 && result * 8 >= num_bits && (num_bits == 0 || (result - 1) * 8 < num_bits)
+    ensures sufficient: result >= 0 && result * 8 >= num_bits && (num_bits == 0 || (result - 1) * 8 < num_bits) && huff_min_bytes(num_bits as nat) * 8 >= num_bits
 {
+    ghost {
+        broadcast use huff_min_bytes_covers;
+    }
     return (num_bits + 7) / 8;
 }
 

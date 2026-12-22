@@ -25,10 +25,25 @@ fn raft_term_monotonic(old_term: i64, new_term: i64) -> bool
     return new_term >= old_term;
 }
 
+proof fn raft_term_trans_lemma(t0: nat, t1: nat, t2: nat)
+    requires t0 <= t1 && t1 <= t2
+    ensures trans: t0 <= t2
+{}
+
+proof fn raft_commit_monotone_lemma(c0: nat, l1: nat, l2: nat, last: nat)
+    requires c0 <= last && l1 <= l2
+    ensures mono: (if l1 < last { l1 } else { last }) <= (if l2 < last { l2 } else { last })
+{}
+
 fn raft_next_commit(commit_idx: i64, leader_commit: i64, last_idx: i64) -> i64
     requires 0 <= commit_idx && commit_idx <= last_idx && 0 <= leader_commit && leader_commit <= 1000000000 && last_idx <= 1000000000
     ensures monotonic_bounded: commit_idx <= result && result <= last_idx
 {
+    ghost {
+        if commit_idx <= leader_commit {
+            raft_commit_monotone_lemma(commit_idx as nat, commit_idx as nat, leader_commit as nat, last_idx as nat);
+        }
+    }
     let target = if leader_commit < last_idx { leader_commit } else { last_idx };
     return if target > commit_idx { target } else { commit_idx };
 }

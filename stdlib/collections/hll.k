@@ -18,6 +18,24 @@ struct HyperLogLog {
     regs: u8[1024] = [0; 1024],
 }
 
+fn hll_merge_reg(a: u8, b: u8) -> u8
+    ensures max_ok: result >= a && result >= b && (result == a || result == b)
+{
+    return if a >= b { a } else { b };
+}
+
+fn hll_zero_inc(zeros: i64, reg: u8) -> i64
+    requires 0 <= zeros && zeros < M
+    ensures bounded: zeros <= result && result <= zeros + 1 && result <= M
+{
+    return if reg == 0 { zeros + 1 } else { zeros };
+}
+
+proof fn hll_merge_monotone(a: nat, b: nat, c: nat)
+    requires a <= b
+    ensures mono: (if a >= c { a } else { c }) <= (if b >= c { b } else { c })
+{}
+
 // Observe one element `item` in the stream.
 fn add(h: HyperLogLog&, item: const u8[:]) {
     let hv = hash::siphash24(SIP_K0, SIP_K1, item);
@@ -25,7 +43,7 @@ fn add(h: HyperLogLog&, item: const u8[:]) {
     // Count leading zeros in the lower 54 bits (sentinel bit at position 9 guarantees <= 54).
     let rem = (hv << 10) | 0x200;
     let rho: u8 = (clz(rem) + 1) as! u8;
-    if rho > h.regs[idx] { h.regs[idx] = rho; }
+    h.regs[idx] = hll_merge_reg(h.regs[idx], rho);
 }
 
 // Estimate the number of distinct elements observed so far.
@@ -34,7 +52,7 @@ fn count(h: const HyperLogLog&) -> i64 {
     var zeros:   i64 = 0;
     for i in M {
         let r = h.regs[i];
-        if r == 0 { zeros += 1; }
+        zeros = hll_zero_inc(zeros, r);
         let neg_r: f64 = -(r as f64);
         inv_sum += exp2(neg_r);
     }
@@ -49,7 +67,7 @@ fn count(h: const HyperLogLog&) -> i64 {
 // Merge `src` into `dst` (element-wise register maximum).
 fn merge(dst: HyperLogLog&, src: const HyperLogLog&) {
     for i in M {
-        if src.regs[i] > dst.regs[i] { dst.regs[i] = src.regs[i]; }
+        dst.regs[i] = hll_merge_reg(dst.regs[i], src.regs[i]);
     }
 }
 

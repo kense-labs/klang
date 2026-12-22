@@ -612,3 +612,49 @@ fn main() {
     print("webhook_pool_watchdog_recipe ok");
 }
 ```
+
+---
+
+## 13. 模块化形式化证明（`proof fn`、`prove ... by`、`opaque`/`reveal`、`broadcast` 与 `int`/`nat`）
+
+借助零运行时开销的可复用归纳引理 `proof fn`、上下文隔离的 `prove(P) by { ... }`、`opaque spec fn` + `reveal(f)`、作用域内按需触发的 `broadcast use` 以及无界数学整数 `int` / `nat`，在零外部依赖内置证明器上构建清晰可维护的模块化证明：
+
+```klang
+import std;
+
+opaque spec fn scaled_quota(units: nat) -> int {
+    return units * 8 + 16;
+}
+
+broadcast proof fn lemma_quota_pos(units: nat)
+    ensures pos: scaled_quota(units) >= 16
+{
+    reveal(scaled_quota);
+}
+
+recursive proof fn lemma_nat_sum_ge(a: nat, b: nat)
+    decreases b
+    ensures ge_a: a + b >= a
+{
+    if b > 0 { lemma_nat_sum_ge(a, b - 1); }
+}
+
+fn reserve_quota(base: i64, extra: i64) -> i64
+    requires 0 <= base && base <= 1000 && 0 <= extra && extra <= 1000
+    ensures ok: result >= base && scaled_quota(result as nat) >= 16
+{
+    ghost {
+        lemma_nat_sum_ge(base as nat, extra as nat);
+        prove(scaled_quota(base as nat) == (base as int) * 8 + 16) by {
+            reveal(scaled_quota);
+        }
+        broadcast use lemma_quota_pos;
+    }
+    return base + extra;
+}
+
+fn main() {
+    assert(reserve_quota(12, 30) == 42);
+    print("modular_proofs_recipe ok");
+}
+```

@@ -23,10 +23,31 @@ fn treap_valid_node(idx: i64, n: i64) -> bool
     return 0 <= idx && idx < n;
 }
 
+opaque spec fn treap_size_spec(l: nat, r: nat) -> int {
+    return l + r + 1;
+}
+
+broadcast proof fn treap_size_pos(l: nat, r: nat)
+    ensures pos: treap_size_spec(l, r) >= 1
+{
+    reveal(treap_size_spec);
+}
+
+proof fn treap_heap_transitive(a: int, b: int, c: int)
+    requires a >= b && b >= c
+    ensures trans: a >= c
+{}
+
 fn treap_subtree_size(left_sz: i64, right_sz: i64) -> i64
     requires 0 <= left_sz && left_sz <= 100000000 && 0 <= right_sz && right_sz <= 100000000
-    ensures exact: result == left_sz + right_sz + 1 && result >= 1
+    ensures exact: result == left_sz + right_sz + 1 && result >= 1 && treap_size_spec(left_sz as nat, right_sz as nat) >= 1
 {
+    ghost {
+        broadcast use treap_size_pos;
+        prove(treap_size_spec(left_sz as nat, right_sz as nat) == (left_sz as int) + right_sz + 1) by {
+            reveal(treap_size_spec);
+        }
+    }
     return left_sz + right_sz + 1;
 }
 

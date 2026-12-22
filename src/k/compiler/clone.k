@@ -466,6 +466,15 @@ recursive fn comp_clone_node_inner(nid: u32) -> u32 {
         nn.c = comp_clone_node(n.c);
         return ast_new_node(nn);
     }
+    if k == NK_PROVE_BY {
+        nn.a = comp_clone_node(n.a);
+        nn.b = comp_clone_node(n.b);
+        return ast_new_node(nn);
+    }
+    if k == NK_REVEAL || k == NK_BROADCAST_USE {
+        nn.a = comp_clone_node(n.a);
+        return ast_new_node(nn);
+    }
     if k == NK_DOT {
         nn.a = comp_clone_node(n.a);
         if n.b != NO_ID { nn.b = comp_clone_type(n.b); }

@@ -437,6 +437,40 @@ fn ps_at_spec(p: const ParseState&, src: const u8[:]) -> bool {
     return nx == TK_FN || nx == TK_RECURSIVE || nx == TK_IDENT;
 }
 
+fn ps_at_proof(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "proof") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    return nx == TK_FN || nx == TK_RECURSIVE || nx == TK_IDENT;
+}
+
+fn ps_at_opaque(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "opaque") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    if nx != TK_IDENT { return false; }
+    let w = ps_raw_at(p.pos + 1, src);
+    return sh_bytes_eq(w, "spec");
+}
+
+fn ps_at_broadcast_fn(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "broadcast") { return false; }
+    let nx = ps_peek_kind(p, 1);
+    if nx != TK_IDENT && nx != TK_RECURSIVE { return false; }
+    if nx == TK_RECURSIVE {
+        return ps_peek_kind(p, 2) == TK_IDENT && sh_bytes_eq(ps_raw_at(p.pos + 2, src), "proof");
+    }
+    let w = ps_raw_at(p.pos + 1, src);
+    return sh_bytes_eq(w, "proof");
+}
+
+fn ps_at_broadcast_use(p: const ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "broadcast") { return false; }
+    return ps_peek_kind(p, 1) == TK_IDENT && sh_bytes_eq(ps_raw_at(p.pos + 1, src), "use");
+}
+
+fn ps_at_reveal_stmt(p: const ParseState&, src: const u8[:]) -> bool {
+    return ps_at_ident(p, src, "reveal") && ps_peek_kind(p, 1) == TK_LPAREN;
+}
+
 fn ps_at_nowrap(p: const ParseState&, src: const u8[:]) -> bool {
     if !ps_at_ident(p, src, "nowrap") { return false; }
     let nx = ps_peek_kind(p, 1);

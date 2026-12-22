@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.9.2 (2026-12-22)
+
+**Stage 1 (M1) Modular Formal Verification Foundation** release — introducing Verus-inspired modular proof engineering natively inside K's zero-dependency pure-K prover (`--solver builtin`, with 100% `--cross-check:builtin+z3` parity and zero runtime codegen), **3 new Z3 soundness theorems + 3 planted mutants** (`S-037`–`S-039`, total **48 Z3 theorems + 39 mutants + 7 TLA+ invariants + 4 mutants**), **92 formally verified core standard library modules / 432 `SMT-Verified` obligations** locked in `test/stdlib_verify.lock`, updated **tree-sitter grammar & Helix/Neovim highlights** (`4,078/4,078` repo `.k` files parsed cleanly), **32-section dual-backend `test/diff_backends.py`**, and **3-stage byte-for-byte self-hosting fixed point** (`bootstrap/k_selfhost.{c,h}`):
+
+- **M1.1 Reusable & Inductive Lemmas (`proof fn` / `recursive proof fn`, `S-037`)**:
+  - Added `proof fn` and `recursive proof fn` (with `decreases` well-founded termination, modular call contract composition, syntactic tautology `Weak-Spec` rejection, compile-time rejection in runtime code, `--freeze` lock tracking, and complete zero-runtime erasure in BCE, C11, and ARM64 Mach-O backends).
+- **M1.2 Isolated Local Proof Blocks (`prove(P) by { ... }`, `S-038`)**:
+  - Added `prove(P) by { ... }` with full snapshot/restore of local bindings, assumptions, `reveal`s, `broadcast use` registrations, and UF applications upon block exit — exposing ONLY the proved proposition `P` to the outer scope (including full support inside `namespace` modules).
+- **M1.3 Proof Context Control (`opaque spec fn`, `reveal(f)`, `broadcast proof fn` / `broadcast use`, `S-038`)**:
+  - Added `opaque spec fn` (modeled as uninterpreted functions with congruence `x == y => f(x) == f(y)` until locally unfolded via `reveal(f);`), on-demand `broadcast proof fn` / `broadcast use` lemma triggering, and `--freeze` / `--proof-cert` locking of erased `spec fn` / `opaque spec fn` modifiers.
+- **M1.4 Unbounded Mathematical Integer Types (`int` & `nat`, `S-039`)**:
+  - Added contextual specification-only types `int` ($\mathbb{Z}$) and `nat` ($\mathbb{N} \ge 0$) valid in `spec fn`, `proof fn`, `ghost`, and `requires`/`ensures` (compile-time rejected in runtime code; zero `i64` overflow checks; lossless `as int` widening; mandatory `0 <= x` proof obligation on signed `as nat` casts; plus recursion-guarded `vn_expr_poly_eq` fixing nested div/mod interning cycles).
+- **Verified Stdlib, Tooling & Bilingual Docs**:
+  - Upgraded 5 existing verified stdlib modules (`collections.treap`, `storage.btree_page`, `compress.huffman`, `sync.raft_log`, `math.poly`) with M1 modular proofs and added formal contracts + M1 proofs to 6 more stdlib modules (`collections.cms`, `collections.hll`, `collections.trie`, `compress.lz4`, `encoding.base32`, `base64`) -> **92 verified core stdlib modules / 432 `SMT-Verified` obligations** across 128 target groups, all at literal **100.00% exact line coverage**.
+  - Updated `tree-sitter/grammar.js`, `tree-sitter/queries/highlights.scm`, and corpus tests (`46/46` corpus + `4,078/4,078` repo `.k` files clean), added `test/diff_backends.py` Sections 30–32, updated bilingual `docs/formal_verification.md`, `docs/zh/formal_verification.md`, `docs/SOUNDNESS_RECORD.md`, and added compiler-verified Cookbook Recipe #13.
+
 ## v0.9.1 (2026-12-22)
 
 Incremental Enterprise GA hardening patch release delivering **21 new zero-dependency pure-K standard library modules** (188 → **209 pure-K modules total**; **86 formally verified core modules / 395 `SMT-Verified` obligations** locked in `test/stdlib_verify.lock`), **symbolic positive-divisor remainder bounds (`S-036`)** in K's builtin theorem prover (`45 Z3 theorems + 36 planted mutants + 7 TLA+ invariants + 4 mutants` meta-verification + 29-section dual-backend `test/diff_backends.py`), **live OpenSSL TLS 1.3 + X.509 + OCSP cross-implementation CI interop**, **Linux socket `SIGPIPE` protection**, **3-stage byte-for-byte self-hosting fixed point** (`bootstrap/k_selfhost.{c,h}`), literal **100.00% merged 4-OS line coverage** (`59,807 / 59,807` across `255` tracked files), and compiler-verified bilingual Enterprise GA Cookbook Recipes #9–#12:

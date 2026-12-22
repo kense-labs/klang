@@ -80,6 +80,11 @@
 
 (function_modifier) @keyword.modifier
 (extern_member "pure" @keyword.modifier)
+(ghost_block "ghost" @keyword)
+(broadcast_use_statement "broadcast" @keyword.modifier)
+(broadcast_use_statement "use" @keyword)
+(prove_by_statement "prove" @keyword)
+(prove_by_statement "by" @keyword)
 "async" @keyword.modifier
 "root" @keyword.modifier
 (extern_block "extern" @keyword.modifier)

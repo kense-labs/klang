@@ -3228,6 +3228,216 @@ fn main() {
             assert r_s36_cc.returncode == 0 and j_s36_cc["ok"] is True and j_s36_cc["summary"]["cross_checked"] == 3 and j_s36_cc["summary"]["cross_disagreements"] == 0, j_s36_cc
         print("  [E2E PASS] S-036 symbolic positive-divisor remainder bounds (VN_MOD) verified on builtin & z3")
 
+    # 30. S-037 Modular Lemmas (`proof fn` & inductive `recursive proof fn` + zero runtime overhead)
+    print("[30/32] S-037 formal verification: proof fn lemmas, induction, weak-spec & runtime rejection...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_s037_") as td:
+        tdp = Path(td)
+        env_s37 = dict(os.environ)
+        env_s37["K_HOME"] = str(tdp / "khome")
+        s37_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        s37_ok = tdp / "s37_ok.k"
+        s37_ok.write_text(
+            "proof fn lemma_sq_nonneg(x: int)\n"
+            "    ensures sq_ge0: x * x >= 0\n"
+            "{\n"
+            "    if x >= 0 { assert(x * x >= 0); } else { assert(x * x >= 0); }\n"
+            "}\n"
+            "recursive proof fn lemma_nat_add_ge(a: nat, b: nat)\n"
+            "    decreases b\n"
+            "    ensures sum_ge: a + b >= a\n"
+            "{\n"
+            "    if b > 0 { lemma_nat_add_ge(a, b - 1); }\n"
+            "}\n"
+            "fn add_with_lemmas(a: i64, b: i64) -> i64\n"
+            "    requires a >= 0 && b >= 0 && a <= 1000 && b <= 1000\n"
+            "    ensures ok: result >= a && result >= b\n"
+            "{\n"
+            "    ghost {\n"
+            "        lemma_sq_nonneg(a);\n"
+            "        lemma_nat_add_ge(a as nat, b as nat);\n"
+            "    }\n"
+            "    return a + b;\n"
+            "}\n"
+            "fn main() { print(add_with_lemmas(15, 27)); }\n",
+            encoding="utf-8",
+        )
+        r_s37_run = run([str(exe), "run", str(s37_ok)])
+        assert r_s37_run.returncode == 0 and r_s37_run.stdout.decode().strip() == "42", (r_s37_run.stdout, r_s37_run.stderr)
+        for slv in s37_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_ok)], capture_output=True, text=True, env=env_s37)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
+        if has_z3:
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s37_ok)], capture_output=True, text=True, env=env_s37)
+            j_cc = json.loads(r_cc.stdout)
+            assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 3 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
+
+        # Negative 1: tautological `proof fn` fails closed as Weak-Spec
+        s37_weak = tdp / "s37_weak.k"
+        s37_weak.write_text("proof fn taut(x: int) ensures t: x == x {}\nfn main() {}\n", encoding="utf-8")
+        for slv in s37_solvers:
+            r_w = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_weak)], capture_output=True, text=True, env=env_s37)
+            j_w = json.loads(r_w.stdout)
+            assert r_w.returncode == 1 and j_w["summary"]["weak_spec"] == 1, (slv, j_w)
+
+        # Negative 2: calling `proof fn` from runtime code fails compilation
+        s37_rt = tdp / "s37_rt.k"
+        s37_rt.write_text("proof fn lem(x: int) ensures ok: x * x >= 0 {}\nfn main() { lem(3); }\n", encoding="utf-8")
+        r_rt = subprocess.run([str(exe), "check", str(s37_rt)], capture_output=True, text=True, env=env_s37)
+        assert r_rt.returncode != 0 and "proof fn" in (r_rt.stdout + r_rt.stderr), (r_rt.returncode, r_rt.stderr)
+
+        # Negative 3: missing `decreases` on `recursive proof fn` fails closed
+        s37_nodec = tdp / "s37_nodec.k"
+        s37_nodec.write_text(
+            "recursive proof fn cycle_lem(n: nat)\n"
+            "    ensures absurd: n < 0\n"
+            "{ cycle_lem(n); }\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s37_solvers:
+            r_nd = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_nodec)], capture_output=True, text=True, env=env_s37)
+            j_nd = json.loads(r_nd.stdout)
+            assert r_nd.returncode == 1 and j_nd["ok"] is False, (slv, j_nd)
+        print("  [E2E PASS] S-037 proof fn lemmas, induction, Weak-Spec & runtime rejection verified")
+
+    # 31. S-038 Isolated `prove(P) by { ... }` + `opaque spec fn` + `reveal(f)` + `broadcast proof fn`/`broadcast use`
+    print("[31/32] S-038 formal verification: prove(...) by isolation, opaque/reveal & broadcast use...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_s038_") as td:
+        tdp = Path(td)
+        env_s38 = dict(os.environ)
+        env_s38["K_HOME"] = str(tdp / "khome")
+        s38_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        s38_ok = tdp / "s38_ok.k"
+        s38_ok.write_text(
+            "opaque spec fn hidden_dbl(x: int) -> int { return x + x; }\n"
+            "broadcast proof fn lemma_hidden_dbl_nonneg(x: int)\n"
+            "    requires x >= 0\n"
+            "    ensures dbl_ge0: hidden_dbl(x) >= 0\n"
+            "{ reveal(hidden_dbl); }\n"
+            "fn scoped_and_broadcast(a: i64, b: i64) -> i64\n"
+            "    requires a >= 0 && b >= 0 && a <= 1000 && b <= 1000\n"
+            "    ensures ok: result >= a && hidden_dbl(result) >= 0\n"
+            "{\n"
+            "    ghost {\n"
+            "        prove(hidden_dbl(a) == (a as int) + (a as int)) by {\n"
+            "            reveal(hidden_dbl);\n"
+            "        }\n"
+            "        broadcast use lemma_hidden_dbl_nonneg;\n"
+            "    }\n"
+            "    return a + b;\n"
+            "}\n"
+            "fn main() { print(scoped_and_broadcast(20, 22)); }\n",
+            encoding="utf-8",
+        )
+        r_s38_run = run([str(exe), "run", str(s38_ok)])
+        assert r_s38_run.returncode == 0 and r_s38_run.stdout.decode().strip() == "42", (r_s38_run.stdout, r_s38_run.stderr)
+        for slv in s38_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_ok)], capture_output=True, text=True, env=env_s38)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
+        if has_z3:
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s38_ok)], capture_output=True, text=True, env=env_s38)
+            j_cc = json.loads(r_cc.stdout)
+            assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 2 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
+
+        # Negative 1: unrevealed `opaque spec fn` cannot expose its body
+        s38_hidden = tdp / "s38_hidden.k"
+        s38_hidden.write_text(
+            "opaque spec fn secret(x: int) -> int { return x + x; }\n"
+            "proof fn peek(x: int) ensures bad: secret(x) == x + x {}\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s38_solvers:
+            r_h = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_hidden)], capture_output=True, text=True, env=env_s38)
+            j_h = json.loads(r_h.stdout)
+            assert r_h.returncode == 1 and j_h["summary"]["counterexamples"] == 1, (slv, j_h)
+
+        # Negative 2: `reveal` inside `prove(P) by { reveal(f); }` does NOT leak outside
+        s38_leak = tdp / "s38_leak.k"
+        s38_leak.write_text(
+            "opaque spec fn secret(x: int) -> int { return x + x; }\n"
+            "proof fn try_leak(x: int, y: int)\n"
+            "    ensures leaked: secret(y) == y + y\n"
+            "{\n"
+            "    prove(secret(x) == x + x) by {\n"
+            "        reveal(secret);\n"
+            "    }\n"
+            "}\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s38_solvers:
+            r_l = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_leak)], capture_output=True, text=True, env=env_s38)
+            j_l = json.loads(r_l.stdout)
+            assert r_l.returncode == 1 and j_l["summary"]["counterexamples"] == 1, (slv, j_l)
+        print("  [E2E PASS] S-038 prove(...) by isolation, opaque/reveal & broadcast use verified")
+
+    # 32. S-039 Unbounded Mathematical `int`/`nat` + `--freeze`/`--check-freeze` Spec-Modifier Locking
+    print("[32/32] S-039 formal verification: unbounded int/nat, checked nat cast, runtime rejection & freeze lock...")
+    with tempfile.TemporaryDirectory(prefix="k_diff_s039_") as td:
+        tdp = Path(td)
+        env_s39 = dict(os.environ)
+        env_s39["K_HOME"] = str(tdp / "khome")
+        s39_solvers = ("builtin", "z3") if has_z3 else ("builtin",)
+        s39_ok = tdp / "s39_ok.k"
+        s39_ok.write_text(
+            "spec fn big_sum(a: int, b: int) -> int { return a + b; }\n"
+            "proof fn no_overflow_math(a: i64, b: i64)\n"
+            "    requires a >= 0 && b >= 0\n"
+            "    ensures sum_ge: big_sum(a, b) >= (a as int) && ((a as int) + (b as int)) >= 0\n"
+            "{}\n"
+            "fn main() { print(42); }\n",
+            encoding="utf-8",
+        )
+        for slv in s39_solvers:
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s39_ok)], capture_output=True, text=True, env=env_s39)
+            j_v = json.loads(r_v.stdout)
+            assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
+
+        # Negative 1: unchecked negative `int as nat` cast fails closed on both solvers
+        s39_bad_nat = tdp / "s39_bad_nat.k"
+        s39_bad_nat.write_text(
+            "proof fn bad_nat(x: int) ensures ok: (x as nat) >= 0 {}\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        for slv in s39_solvers:
+            r_bn = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s39_bad_nat)], capture_output=True, text=True, env=env_s39)
+            j_bn = json.loads(r_bn.stdout)
+            assert r_bn.returncode == 1 and j_bn["summary"]["counterexamples"] == 1, (slv, j_bn)
+
+        # Negative 2: runtime use of `int` or `nat` rejected at compile time
+        for mty in ("int", "nat"):
+            s39_rt = tdp / f"s39_rt_{mty}.k"
+            s39_rt.write_text(f"fn bad_rt(x: {mty}) -> i64 {{ return 0; }}\nfn main() {{}}\n", encoding="utf-8")
+            r_rt = subprocess.run([str(exe), "check", str(s39_rt)], capture_output=True, text=True, env=env_s39)
+            assert r_rt.returncode != 0, (mty, r_rt.returncode, r_rt.stderr)
+
+        # Freeze lock detects modifier tampering (`opaque` removed or `proof` changed)
+        s39_lock = tdp / "s39.lock"
+        s39_frz = tdp / "s39_frz.k"
+        s39_frz.write_text(
+            "opaque spec fn f(x: int) -> int { return x + 1; }\n"
+            "proof fn lem(x: int) ensures ok: f(x) == x + 1 { reveal(f); }\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        r_f1 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
+        assert r_f1.returncode == 0, (r_f1.stdout, r_f1.stderr)
+        r_f2 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
+        assert r_f2.returncode == 0, (r_f2.stdout, r_f2.stderr)
+        s39_frz.write_text(
+            "spec fn f(x: int) -> int { return x + 1; }\n"
+            "proof fn lem(x: int) ensures ok: f(x) == x + 1 {}\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        r_f3 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
+        assert r_f3.returncode != 0, "freeze check must catch removal of opaque modifier"
+        print("  [E2E PASS] S-039 unbounded int/nat, checked nat cast, runtime rejection & freeze lock verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

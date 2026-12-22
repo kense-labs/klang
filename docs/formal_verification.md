@@ -270,21 +270,71 @@ k claims --json --fail-on-assumed-ffi app.k
 
 ---
 
-## 9. Compiler Meta-Verification & Verified Standard Library
+## 9. Modular Proofs: `proof fn`, `prove ... by`, `opaque` / `reveal`, `broadcast` & `int` / `nat` (`v0.9.2`)
 
-K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, and SMT-LIB2 export are meta-verified by `verification/verify_all.py`:
+Large proofs scale by isolating proof context rather than dumping every definition into one global SMT query. K (`v0.9.2+`) supports modular, Verus-inspired proof structuring natively on the zero-dependency `--solver builtin` engine (with 100% `--cross-check:builtin+z3` parity and zero runtime codegen):
 
-- **45 Z3 SMT2 soundness theorems** + **36 planted mutants** (`verification/bce_and_restrict.smt2`)
+- **`proof fn` & `recursive proof fn`**: Reusable zero-runtime lemmas verified via their own `requires` / `ensures` / `decreases` contracts, callable only inside `ghost { ... }`, `proof fn`, or `prove(...) by { ... }`, and rejected at compile time in runtime code (`S-037`).
+- **`prove(P) by { ... }`**: Isolated local proof block. Local helper calls, `broadcast use`, and `reveal(f)` inside `by { ... }` are discarded on exit — only the proved assertion `P` is exposed to the surrounding scope (`S-038`).
+- **`opaque spec fn` + `reveal(f)`**: Marks a specification function abstract by default (uninterpreted congruence `x == y => f(x) == f(y)` only); `reveal(f);` unfolds its definition strictly within the current scope or `by { ... }` block.
+- **`broadcast proof fn` + `broadcast use lemma;`**: Registers a verified lemma for scoped, on-demand instantiation whenever matching opaque-spec terms appear.
+- **Unbounded mathematical `int` & `nat`**: Specification-only arbitrary-precision mathematical integers (`int` = $\mathbb{Z}$, `nat` = $\mathbb{N} \ge 0$) valid in `spec fn`, `proof fn`, `ghost`, and `requires`/`ensures` (compile-time rejected in runtime code; zero `i64` overflow checks; checked `0 <= x` VC on signed `as nat` casts, `S-039`).
+
+```klang
+opaque spec fn double_spec(x: int) -> int {
+    return x + x;
+}
+
+broadcast proof fn lemma_double_nonneg(x: int)
+    requires x >= 0
+    ensures nonneg: double_spec(x) >= 0
+{
+    reveal(double_spec);
+}
+
+recursive proof fn lemma_nat_add_ge(a: nat, b: nat)
+    decreases b
+    ensures ge_left: a + b >= a
+{
+    if b > 0 { lemma_nat_add_ge(a, b - 1); }
+}
+
+fn add_bounded(a: i64, b: i64) -> i64
+    requires a >= 0 && b >= 0 && a <= 1000 && b <= 1000
+    ensures ok: result >= a && double_spec(result) >= 0
+{
+    ghost {
+        lemma_nat_add_ge(a as nat, b as nat);
+        prove(double_spec(a) == (a as int) + a) by {
+            reveal(double_spec);
+        }
+        broadcast use lemma_double_nonneg;
+    }
+    return a + b;
+}
+
+fn main() {
+    print(add_bounded(15, 27));
+}
+```
+
+---
+
+## 10. Compiler Meta-Verification & Verified Standard Library
+
+K's own verifier, BCE domain, `restrict`/`par for` disjointness, loop Hoare rules, inductive recursion, nullable `T&?`, multi-return / `as!`, sub-slices, `for`/`while` Zero-TCB Houdini, builtin finite-float & McCormick envelopes, growable/bounded containers & SoA slices, variable shifts/bitwise, offline certificate verification, SMT-LIB2 export, and `v0.9.2` modular verification (`proof fn`, `prove ... by`, `opaque`/`reveal`, `int`/`nat`) are meta-verified by `verification/verify_all.py`:
+
+- **48 Z3 SMT2 soundness theorems** + **39 planted mutants** (`verification/bce_and_restrict.smt2`)
 - **TLA+ / TLC model checking** of the claims/FFI/cache/proof-cert/verify-cert/cross-check protocol (`verification/ClaimsCacheProtocol.tla`, 7 invariants, `queue=0`, 4/4 planted mutants caught including `CertBindsAllSpecs`, `VerifyCertDetectsTampering`, and `CrossCheckDisagreementFailsClosed`)
-- **86 formally verified core standard library modules** (395 obligations across 120 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including V23 smoothstep SOS in `math.interp`, Kalman contraction in `math.kalman`, `~x` bitmasks in `security.rbac`, bounded secret redaction in `security.secret`, deny-overrides-allow ABAC in `security.policy`, SLSA Ed25519 attestation in `security.attest`, symbolic-modulo jitter in `sync.backoff`, WAL KV invariants in `storage.kv_store`, pool conservation in `net.pool_mgr`, anti-replay webhooks in `http.webhook`, liveness watchdog in `diag.watchdog`, semilattice probes in `http.health`, idempotency expiry in `http.idempotency`, scaled-ratio bounds in `diag.pprof`/`diag.histogram`/`diag.slo`, symbolic modulo bounds in `diag.fuzz`, hash-chained audit logs in `diag.audit`, CycloneDX SBOM in `diag.sbom`, and OTLP spans in `diag.span`)
-- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-036`): [Soundness Record](SOUNDNESS_RECORD.md)
+- **92 formally verified core standard library modules** (**432 obligations** across 128 target groups locked by `test/stdlib_verify.lock` and verified on every CI build via `test/stdlib_verify_gate.py` using K's zero-dependency builtin solver, including `v0.9.2` modular `proof fn` / `prove ... by` / `opaque` / `broadcast` / `int` / `nat` proofs in `collections.{treap,cms,hll,trie}`, `storage.btree_page`, `compress.{huffman,lz4}`, `sync.raft_log`, `math.poly`, `encoding.base32`, and `base64`)
+- Full ledger of every soundness invariant and resolved finding (`S-001`–`S-039`): [Soundness Record](SOUNDNESS_RECORD.md)
 
-| Domain | Verified Core Stdlib Modules (86 Total) | Key Proved Invariants |
+| Domain | Verified Core Stdlib Modules (92 Total) | Key Proved Invariants |
 | :--- | :--- | :--- |
-| **Core, Math & Control** | `std`, `binary`, `time`, `math.{checked,rational,linalg,fft,geom2d,poly,interp,fixed,kalman}`, `fsm` | Overflow-free midpoints & checked/saturated ops, Gregorian leap-year, V17 finite-float `AABB2`, V23 smoothstep SOS & Kalman gain/variance contraction |
-| **Data Structures & Storage** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag}`, `heap`, `slot_pool`, `cache`, `storage.{wal,lsm,btree_page,cuckoo,kv_store}`, `compress.{columnar,rle,huffman}` | Ring wrap & split chunks, Fenwick/heap indexing, B-Tree page slot bounds, WAL wire/LSN monotonicity, ZigZag bijections, Huffman Kraft bounds |
-| **Networking, DB & HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`, `http.{headers,cache,etag,problem,health,idempotency,webhook}`, `sql`, `encoding.{leb128,json_schema,netstring}`, `hash`, `text.{glob,scanner,aho_corasick}` | Exact wire-length framing, SCRAM-SHA-256 & MySQL bounds, pool conservation, anti-replay skew windows, semilattice health joins, HTTP 200/503, CIDR masks |
-| **Concurrency, Consensus & Resilience** | `sync.{lease,crdt,raft_log,gcra,backoff}`, `rate`, `resilience` | Monotonic Raft terms/commits, GCRA burst/TAT bounds, V21 circuit-breaker transitions, `S-036` symbolic-modulo `[base_ms, max_ms]` jitter |
+| **Core, Math & Control** | `std`, `binary`, `time`, `math.{checked,rational,linalg,fft,geom2d,poly,interp,fixed,kalman}`, `fsm` | Overflow-free midpoints & checked/saturated ops, Gregorian leap-year, V17 finite-float `AABB2`, V23 smoothstep SOS & Kalman contraction, `poly` inductive degree lemmas |
+| **Data Structures & Storage** | `collections.{ringbuf,fenwick,union_find,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,bloom,treap,lru_k,dag,cms,hll,trie}`, `heap`, `slot_pool`, `cache`, `storage.{wal,lsm,btree_page,cuckoo,kv_store}`, `compress.{columnar,rle,huffman,lz4}` | Ring wrap & split chunks, Fenwick/heap/CMS/HLL/Trie bounds, B-Tree page & Treap `opaque`/`prove ... by` proofs, WAL wire/LSN monotonicity, ZigZag/Huffman/LZ4 bounds |
+| **Networking, DB & HTTP** | `net.{resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp,cidr}`, `http.{headers,cache,etag,problem,health,idempotency,webhook}`, `sql`, `base64`, `encoding.{leb128,json_schema,netstring,base32}`, `hash`, `text.{glob,scanner,aho_corasick}` | Exact wire-length framing, SCRAM-SHA-256 & MySQL bounds, pool conservation, anti-replay skew windows, semilattice health joins, RFC 4648 Base32/Base64 `broadcast` proofs |
+| **Concurrency, Consensus & Resilience** | `sync.{lease,crdt,raft_log,gcra,backoff}`, `rate`, `resilience` | Monotonic Raft terms/commits (`proof fn` transitivity), GCRA burst/TAT bounds, V21 circuit-breaker transitions, `S-036` symbolic-modulo `[base_ms, max_ms]` jitter |
 | **Security, PKI, SRE & Supply Chain** | `crypto.ocsp`, `security.{oauth2,rbac,secret,policy,attest}`, `diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}` | OCSP validity windows, V23 `~x` RBAC masks, `<= 25%` secret redaction, deny-overrides-allow ABAC, SLSA Ed25519, audit/SBOM/OTLP/SLO/watchdog bounds |
 
 ## Next Steps

@@ -30,10 +30,27 @@ fn bt_free_bytes(slot_end: i64, data_top: i64) -> i64
     return data_top - slot_end;
 }
 
+opaque spec fn bt_page_used(num_slots: nat, payload_bytes: nat) -> int {
+    return 16 + num_slots * 4 + payload_bytes;
+}
+
+proof fn bt_insert_preserves_space(slot_end: int, data_top: int, rec_len: int)
+    requires 0 <= slot_end && slot_end <= data_top && 1 <= rec_len && rec_len + 4 <= data_top - slot_end
+    ensures fits: slot_end + 4 <= data_top - rec_len
+{}
+
 fn bt_can_fit(free_bytes: i64, rec_len: i64) -> bool
     requires 0 <= free_bytes && free_bytes <= 65536 && 1 <= rec_len && rec_len <= 65536
     ensures exact: result == (rec_len + 4 <= free_bytes)
 {
+    ghost {
+        if rec_len + 4 <= free_bytes {
+            bt_insert_preserves_space(0, free_bytes, rec_len);
+        }
+        prove(bt_page_used(0, rec_len as nat) == 16 + (rec_len as int)) by {
+            reveal(bt_page_used);
+        }
+    }
     return rec_len + 4 <= free_bytes;
 }
 

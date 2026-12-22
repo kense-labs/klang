@@ -81,6 +81,11 @@
 
 (function_modifier) @keyword.storage.modifier
 (extern_member "pure" @keyword.storage.modifier)
+(ghost_block "ghost" @keyword)
+(broadcast_use_statement "broadcast" @keyword.storage.modifier)
+(broadcast_use_statement "use" @keyword)
+(prove_by_statement "prove" @keyword)
+(prove_by_statement "by" @keyword)
 "async" @keyword.storage.modifier
 "root" @keyword.storage.modifier
 (extern_block "extern" @keyword.storage.modifier)

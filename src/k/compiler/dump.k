@@ -789,7 +789,10 @@ recursive fn dump_fndecl(out: u8[>..]&, fn_id: u32, ind: i64) {
         out.append("checkfree ");
     }
     if (sf.flags & FNF_NOWRAP) != 0 { out.append("nowrap "); }
-    if (sf.flags & FNF_SPEC) != 0 { out.append("spec "); }
+    if (sf.flags2 & FNF2_BROADCAST) != 0 { out.append("broadcast "); }
+    if (sf.flags2 & FNF2_OPAQUE) != 0 { out.append("opaque "); }
+    if (sf.flags2 & FNF2_PROOF) != 0 { out.append("proof "); }
+    else if (sf.flags & FNF_SPEC) != 0 { out.append("spec "); }
     else if (sf.flags & FNF_PURE) != 0 { out.append("pure "); }
     if (sf.flags & FNF_SIMD) != 0 { out.append("simd "); }
     if (sf.flags & FNF_INLINE) != 0 { out.append("inline "); }
@@ -1119,6 +1122,24 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_operand(out, n.b, ind, false);
         out.append(") ");
         dump_operand(out, n.c, ind, false);
+        return;
+    }
+    if k == NK_PROVE_BY {
+        out.append("prove(");
+        dump_operand(out, n.a, ind, false);
+        out.append(") by ");
+        dump_node(out, n.b, ind);
+        return;
+    }
+    if k == NK_REVEAL {
+        out.append("reveal(");
+        dump_operand(out, n.a, ind, false);
+        out.push(')');
+        return;
+    }
+    if k == NK_BROADCAST_USE {
+        out.append("broadcast use ");
+        dump_operand(out, n.a, ind, false);
         return;
     }
     if k == NK_IFEXPR {
