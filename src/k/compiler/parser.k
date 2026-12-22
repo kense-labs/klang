@@ -2822,6 +2822,69 @@ recursive fn ps_parse_block_body(p: ParseState&, src: const u8[:], blk_id: u32) 
     p.stmt_ended = s_se;
 }
 
+// Out-of-line helpers keep `ps_parse_statement`'s Debug (-O0) stack frame small for deep blocks.
+recursive fn ps_parse_reveal_stmt(p: ParseState&, src: const u8[:]) -> bool {
+    let rl, rc = ps_cur_line_col(p);
+    ps_next(p, src); // 'reveal'
+    ps_next(p, src); // '('
+    while true {
+        let fn_e = ps_parse_expr(p, src);
+        if p.failed { return false; }
+        g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+            kind: NK_REVEAL,
+            line: rl,
+            col:  rc,
+            a:    fn_e,
+        })));
+        if !ps_is_next(p, src, TK_COMMA) { break; }
+    }
+    ps_expect(p, src, TK_RPAREN, "reveal(...)");
+    if p.failed { return false; }
+    ps_expect(p, src, TK_SEMI, "reveal statement");
+    return !p.failed;
+}
+
+recursive fn ps_parse_broadcast_use_stmt(p: ParseState&, src: const u8[:]) -> bool {
+    let bl, bc = ps_cur_line_col(p);
+    ps_next(p, src); // 'broadcast'
+    ps_next(p, src); // 'use'
+    while true {
+        let lm_e = ps_parse_expr(p, src);
+        if p.failed { return false; }
+        g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+            kind: NK_BROADCAST_USE,
+            line: bl,
+            col:  bc,
+            a:    lm_e,
+        })));
+        if !ps_is_next(p, src, TK_COMMA) { break; }
+    }
+    ps_expect(p, src, TK_SEMI, "broadcast use statement");
+    return !p.failed;
+}
+
+recursive fn ps_try_finish_prove_by(p: ParseState&, src: const u8[:], e: u32) -> bool {
+    let cn = g_ast_nodes[e as i64];
+    let cal = g_ast_nodes[cn.a as i64];
+    let cd = g_ast_calls[cn.b as i64];
+    if cal.kind != NK_IDENT || !(cal.ns.len == 0 || ast_span_eq(cal.ns, p.curns)) ||
+       !ast_span_eq_str(cal.text, "prove") || cd.args_len != 1 {
+        return false;
+    }
+    ps_next(p, src); // 'by'
+    let by_blk = ps_parse_block_expr(p, src, "prove ... by block");
+    if p.failed { return true; }
+    let _ = ps_is_next(p, src, TK_SEMI);
+    g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
+        kind: NK_PROVE_BY,
+        line: cn.line,
+        col:  cn.col,
+        a:    g_ast_node_ids[cd.args_off as i64],
+        b:    by_blk,
+    })));
+    return true;
+}
+
 // Parses one statement, pushing stmt NodeId(s) onto g_tmp_nodes.
 // Returns (continue_block, tail_node_id).
 recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64) -> bool, u32 {
@@ -2862,44 +2925,10 @@ recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64)
         return true, NO_ID;
     }
     if ps_at_reveal_stmt(p, src) {
-        let rl, rc = ps_cur_line_col(p);
-        ps_next(p, src); // 'reveal'
-        ps_next(p, src); // '('
-        while true {
-            let fn_e = ps_parse_expr(p, src);
-            if p.failed { return false, NO_ID; }
-            g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
-                kind: NK_REVEAL,
-                line: rl,
-                col:  rc,
-                a:    fn_e,
-            })));
-            if !ps_is_next(p, src, TK_COMMA) { break; }
-        }
-        ps_expect(p, src, TK_RPAREN, "reveal(...)");
-        if p.failed { return false, NO_ID; }
-        ps_expect(p, src, TK_SEMI, "reveal statement");
-        if p.failed { return false, NO_ID; }
-        return true, NO_ID;
+        return ps_parse_reveal_stmt(p, src), NO_ID;
     }
     if ps_at_broadcast_use(p, src) {
-        let bl, bc = ps_cur_line_col(p);
-        ps_next(p, src); // 'broadcast'
-        ps_next(p, src); // 'use'
-        while true {
-            let lm_e = ps_parse_expr(p, src);
-            if p.failed { return false, NO_ID; }
-            g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
-                kind: NK_BROADCAST_USE,
-                line: bl,
-                col:  bc,
-                a:    lm_e,
-            })));
-            if !ps_is_next(p, src, TK_COMMA) { break; }
-        }
-        ps_expect(p, src, TK_SEMI, "broadcast use statement");
-        if p.failed { return false, NO_ID; }
-        return true, NO_ID;
+        return ps_parse_broadcast_use_stmt(p, src), NO_ID;
     }
     let k = ps_kind(p);
     if k == TK_LET || k == TK_VAR || k == TK_CONST || k == TK_REUSABLE {
@@ -2954,22 +2983,8 @@ recursive fn ps_parse_expr_stmt(p: ParseState&, src: const u8[:], tailok: bool) 
     let line, col = ps_cur_line_col(p);
     if !p.stmt_ended {
         if g_ast_nodes[e as i64].kind == NK_CALL && ps_at_ident(p, src, "by") && ps_peek_kind(p, 1) == TK_LCURLY {
-            let cn = g_ast_nodes[e as i64];
-            let cal = g_ast_nodes[cn.a as i64];
-            let cd = g_ast_calls[cn.b as i64];
-            if cal.kind == NK_IDENT && (cal.ns.len == 0 || ast_span_eq(cal.ns, p.curns)) && ast_span_eq_str(cal.text, "prove") && cd.args_len == 1 {
-                ps_next(p, src); // 'by'
-                let by_blk = ps_parse_block_expr(p, src, "prove ... by block");
-                if p.failed { return false, NO_ID; }
-                let _ = ps_is_next(p, src, TK_SEMI);
-                g_tmp_nodes.push(ps_finish(p, ast_new_node(AstNode {
-                    kind: NK_PROVE_BY,
-                    line: cn.line,
-                    col:  cn.col,
-                    a:    g_ast_node_ids[cd.args_off as i64],
-                    b:    by_blk,
-                })));
-                return true, NO_ID;
+            if ps_try_finish_prove_by(p, src, e) {
+                return !p.failed, NO_ID;
             }
         }
         let k = ps_kind(p);

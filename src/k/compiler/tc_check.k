@@ -19840,6 +19840,53 @@ recursive fn tc_check_stmt(nid: u32) -> TcVal {
 }
 
 // Thin expression dispatcher (keeps Debug -O0 stack frames tiny).
+// Out-of-line helper keeps `tc_check_expr`'s Debug (-O0) stack frame small for deep blocks.
+recursive fn tc_check_verify_stmt(nid: u32) -> TcVal {
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_PROVE_BY {
+        g_tc_in_spec += 1;
+        let _ = tc_check_block(n.b, NO_ID, false);
+        let cv = tc_decay_ref(tc_check_expr(n.a, g_tc_prim_bool));
+        if !tc_stopped() && g_ast_types[cv.type_id as i64].kind != TY_BOOL {
+            tc_error_node(n.a, "prove(...) by { ... } condition must be bool");
+        }
+        g_tc_in_spec -= 1;
+        tc_set_node_ty(nid, g_tc_prim_void);
+        return tc_val_void();
+    }
+    if k == NK_REVEAL {
+        if g_tc_in_spec == 0 {
+            tc_error_node(nid, "reveal(...) is only allowed inside ghost, proof fn, or prove ... by blocks");
+            return tc_val_void();
+        }
+        let rv = tc_check_expr(n.a, NO_ID);
+        if !tc_stopped() {
+            let rfid = rv.fnv_fn;
+            if rfid == NO_ID || rfid >= g_ast_fns.len ||
+               (g_ast_fns[rfid as i64].flags & FNF_SPEC) == 0 ||
+               (g_ast_fns[rfid as i64].flags2 & FNF2_PROOF) != 0 {
+                tc_error_node(n.a, "reveal(...) target must be a spec fn");
+            } else {
+                g_tc_naux[nid as i64] = rfid;
+            }
+        }
+        tc_set_node_ty(nid, g_tc_prim_void);
+        return tc_val_void();
+    }
+    let bv = tc_check_expr(n.a, NO_ID);
+    if !tc_stopped() {
+        let bfid = bv.fnv_fn;
+        if bfid == NO_ID || bfid >= g_ast_fns.len || (g_ast_fns[bfid as i64].flags2 & FNF2_BROADCAST) == 0 {
+            tc_error_node(n.a, "broadcast use target must be a broadcast proof fn");
+        } else {
+            g_tc_naux[nid as i64] = bfid;
+        }
+    }
+    tc_set_node_ty(nid, g_tc_prim_void);
+    return tc_val_void();
+}
+
 recursive fn tc_check_expr(nid: u32, expected: u32) -> TcVal {
     if nid == NO_ID || tc_stopped() { return tc_val_void(); }
     let np_fi = if g_tc_frames.len > 0 { (g_tc_frames.len - 1) as i32 } else { -1 };
@@ -19988,48 +20035,8 @@ recursive fn tc_check_other_expr(nid: u32, expected: u32) -> TcVal {
         tc_set_node_ty(nid, g_tc_prim_bool);
         return tc_val_bool();
     }
-    if k == NK_PROVE_BY {
-        g_tc_in_spec += 1;
-        let _ = tc_check_block(n.b, NO_ID, false);
-        let cv = tc_decay_ref(tc_check_expr(n.a, g_tc_prim_bool));
-        if !tc_stopped() && g_ast_types[cv.type_id as i64].kind != TY_BOOL {
-            tc_error_node(n.a, "prove(...) by { ... } condition must be bool");
-        }
-        g_tc_in_spec -= 1;
-        tc_set_node_ty(nid, g_tc_prim_void);
-        return tc_val_void();
-    }
-    if k == NK_REVEAL {
-        if g_tc_in_spec == 0 {
-            tc_error_node(nid, "reveal(...) is only allowed inside ghost, proof fn, or prove ... by blocks");
-            return tc_val_void();
-        }
-        let rv = tc_check_expr(n.a, NO_ID);
-        if !tc_stopped() {
-            let rfid = rv.fnv_fn;
-            if rfid == NO_ID || rfid >= g_ast_fns.len ||
-               (g_ast_fns[rfid as i64].flags & FNF_SPEC) == 0 ||
-               (g_ast_fns[rfid as i64].flags2 & FNF2_PROOF) != 0 {
-                tc_error_node(n.a, "reveal(...) target must be a spec fn");
-            } else {
-                g_tc_naux[nid as i64] = rfid;
-            }
-        }
-        tc_set_node_ty(nid, g_tc_prim_void);
-        return tc_val_void();
-    }
-    if k == NK_BROADCAST_USE {
-        let bv = tc_check_expr(n.a, NO_ID);
-        if !tc_stopped() {
-            let bfid = bv.fnv_fn;
-            if bfid == NO_ID || bfid >= g_ast_fns.len || (g_ast_fns[bfid as i64].flags2 & FNF2_BROADCAST) == 0 {
-                tc_error_node(n.a, "broadcast use target must be a broadcast proof fn");
-            } else {
-                g_tc_naux[nid as i64] = bfid;
-            }
-        }
-        tc_set_node_ty(nid, g_tc_prim_void);
-        return tc_val_void();
+    if k == NK_PROVE_BY || k == NK_REVEAL || k == NK_BROADCAST_USE {
+        return tc_check_verify_stmt(nid);
     }
     if k == NK_FUNVAL {
         let fv_e = g_ast_funvals[n.b as i64];

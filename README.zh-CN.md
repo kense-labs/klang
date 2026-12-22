@@ -30,7 +30,7 @@ K 的长期目标是成为操作系统组件、云基础设施与 AI 基础设�
 <a id="run-a-program"></a>
 ## 快速开始
 
-一键安装经 `SHA256SUMS` 校验的最新正式发行版（`v0.9.1`，支持 macOS / Linux / Windows）：
+一键安装经 `SHA256SUMS` 校验的最新正式发行版（`v0.9.2`，支持 macOS / Linux / Windows）：
 
 ```sh
 # macOS / Linux（Windows PowerShell：irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex）
@@ -67,9 +67,9 @@ k run && k test && k format --check .
 
 更多安装方式见[安装发行版](#安装发行版)（`mise`、`--profile core|cloud`、手动压缩包），更多程序见[示例集合](docs/zh/samples.md)与 [K 项目清单](docs/design/kcl-dependencies.md)。
 
-## 核心指标总览（`v0.9.1` 实测验证）
+## 核心指标总览（`v0.9.2` 实测验证）
 
-| 核心维度 | K（`v0.9.1`，`-O3 --lto --cpu=native`） | 极致优化 Rust（`rustc 1.98.1`，`lto=fat`，`cgu=1`，`panic=abort`，`cpu=native`） | 核心优势 |
+| 核心维度 | K（`v0.9.2`，`-O3 --lto --cpu=native`） | 极致优化 Rust（`rustc 1.98.1`，`lto=fat`，`cgu=1`，`panic=abort`，`cpu=native`） | 核心优势 |
 | :--- | ---: | ---: | :--- |
 | **配对基准性能（Apple M6 · 10 负载 / 20 规模）** | **20/20**（`--first k`）· **19/20**（`--first rust`，**0 慢于**） | 基线（`1.000×`） | 综合 **`1.240×`**（同算法 **`1.125×`**，惯用写法 **`1.867×`**，`sexp-owned` **`1.408×`**） |
 | **三平台跨 OS 性能（macOS / Linux / Windows）** | 16 项基准 · 48 个平台单元 | 原始 / 同算法最优安全 Rust | 对比原始 Rust **48/48 全胜**（`1.03×–4.53×`）；对比最优安全 Rust **41/48 更快、0/48 更慢** |
@@ -78,7 +78,7 @@ k run && k test && k format --check .
 | **冷构建耗时（`-O3 --lto` 中位数）** | **`503 ms`**（`474–538 ms`） | `1,251 ms`（`1,227–1,291 ms`） | 提速 **`2.4×–2.6×`** |
 | **工具链安装体积** | **`8.61 MB`** | `1,818.4 MB` | 缩小 **`211×`** |
 | **形式化验证** | **18 份 TLA+ 规约** + **91 份 Z3 SMT2**（352 项检查）+ **CBMC 6.11** | — | **0 错误、0 死锁、100% cover、81/81 植入变异体全击杀**（CBMC `41/41`） |
-| **四端合并源码覆盖率（`S1..S8`）** | LLVM **`100.00%`**（`59,807/59,807`）· `S7` **`100.00%`** · `S8` **`100.00%`** | — | **100% CI 门禁** · **`72/72`（`100%`）** 规范引用 · 豁免率仅 **`0.010%`** |
+| **四端合并源码覆盖率（`S1..S8`）** | LLVM **`100.00%`**（`59,842/59,842`）· `S7` **`100.00%`** · `S8` **`100.00%`** | — | **100% CI 门禁** · **`72/72`（`100%`）** 规范引用 · 豁免率仅 **`0.010%`** |
 
 <a id="why-k"></a>
 ## 核心价值
@@ -128,7 +128,7 @@ k run && k test && k format --check .
 
 ### 四端合并源码级覆盖率门禁（Linux + macOS + Windows + WASI）
 
-以下为 `v0.9.1`（`74f29cb`，`Coverage (100% Gate)` 工作流，全子系统 **100.0%** 强制门禁）实测精确数据：
+以下为 `v0.9.2`（`a7bbf69`，`Coverage (100% Gate)` 工作流，全子系统 **100.0%** 强制门禁）实测精确数据：
 
 | 子系统 | 覆盖范围 | 已覆盖 / 总行数 | 行覆盖率 | 关键指标 |
 | :--- | :--- | ---: | ---: | :--- |
@@ -136,9 +136,9 @@ k run && k test && k format --check .
 | **`S2:tools_lsp_dap`** | 宿主 I/O 钩子与 CLI/LSP/DAP 桥接 | 803 / 803 | **`100.00%`** | **0** 遗漏行 |
 | **`S3:runtime`** | 数据栈、任务、线程、OS Reactor、gzip/TLS/SHA256 | 14,328 / 14,328 | **`100.00%`** | 全部 6 个头文件 **0** 遗漏行 |
 | **`S4:cordis`** | 可选纯 K Cordis 微内核扩展 | 3,520 / 3,520 | **`100.00%`** | 全部 12 个模块 **0** 遗漏行 |
-| **`S5:stdlib_k`** | 纯 K 标准库（209 个模块，含 86 个已形式化验证核心模块：`sql`、`http.*`、`net.*`、`storage.*`、`sync.*`、`collections.*`、`math.*`、`crypto.*`、`security.*`、`diag.*` 等） | 29,423 / 29,423 | **`100.00%`** | **206/206** 受检文件全部达 **`100.00%`** |
+| **`S5:stdlib_k`** | 纯 K 标准库（209 个模块，含 92 个已形式化验证核心模块：`sql`、`http.*`、`net.*`、`storage.*`、`sync.*`、`collections.*`、`math.*`、`crypto.*`、`security.*`、`diag.*` 等） | 29,458 / 29,458 | **`100.00%`** | **206/206** 受检文件全部达 **`100.00%`** |
 | **`S6:packages`** | 原生 `gfx`、`audio`、`ui`、`physics` 包 | 11,357 / 11,357 | **`100.00%`** | **0** 遗漏行 |
-| **合并 LLVM（`S1..S6`）** | **四平台并集（255 个核心文件）** | **59,807 / 59,807** | **`100.00%`** | **0 遗漏行** · 豁免率仅 **`0.010%`**（`4/39,074`，上限 `< 0.500%`） |
+| **合并 LLVM（`S1..S6`）** | **四平台并集（255 个核心文件）** | **59,842 / 59,842** | **`100.00%`** | **0 遗漏行** · 豁免率仅 **`0.010%`**（`4/39,109`，上限 `< 0.500%`） |
 | **`S7:vscode_js`** | VS Code 扩展（`node --test`） | — | **`100.00%`** | 5/5 JS 文件 · 47/47 测试（`--test-coverage-lines=100`） |
 | **`S8:scripts`** | 发布、覆盖率、文档校验与安装脚本 | 2,412 / 2,412 | **`100.00%`** | 8/8 脚本全部达 **`100.00%`**（`--enforce-min 100.0`） |
 | **语言规范引用审计** | `docs/k_spec.md` 规范章节 | **72 / 72** | **`100.00%`** | **0** 失效引用 |
@@ -183,7 +183,7 @@ k run && k test && k format --check .
 <a id="quick-install-one-liner"></a>
 ### 一键安装
 
-未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.9.1`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
+未指定 `--version` 时，安装脚本会自动查询并安装 GitHub Releases 上**最新**正式版本（当前为 `v0.9.2`），自动校验 `SHA256SUMS`，将完整运行时布局安装至 `~/.klang/current`（Windows 为 `$HOME\.klang\current`），并自动将 `k` 加入 `PATH`。
 
 **macOS / Linux：**
 
@@ -202,7 +202,7 @@ irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 
 ```sh
 # 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
-  sh -s -- --version v0.9.1 --profile core
+  sh -s -- --version v0.9.2 --profile core
 
 # 安装完成后，可直接通过 k 进行环境诊断与自升级：
 k doctor
