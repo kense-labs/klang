@@ -123,12 +123,26 @@ def main():
         d_ok = json.loads(r_ok.stdout)
         assert d_ok["fallback_specs"] == 0 and d_ok["native_ready"] >= 1
 
-        fb_k = tdp / "fb_test.k"
-        fb_k.write_text(
+        # 6b. >8 parameters are now natively supported (0 fallbacks!)
+        many_k = tdp / "many_native.k"
+        many_k.write_text(
             "fn many(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64) -> i64 {\n"
             "    a + b + c + d + e + f + g + h + i\n"
             "}\n"
             "fn main() { print(many(1, 2, 3, 4, 5, 6, 7, 8, 9)); }\n",
+            encoding="utf-8",
+        )
+        r_many = run([str(exe), "check", "-O0", "--native-fallback-report=json", str(many_k)])
+        assert r_many.returncode == 0, f"expected >8 params native-ready exit 0: {r_many.stdout} {r_many.stderr}"
+        d_many = json.loads(r_many.stdout)
+        assert d_many["fallback_specs"] == 0, d_many
+
+        # 6c. Aggregate extern arg still triggers native-fallback-report
+        fb_k = tdp / "fb_test.k"
+        fb_k.write_text(
+            "struct Pair { a: i64 = 0, b: i64 = 0 }\n"
+            'extern fn c_pair(p: Pair) -> i64 = "c_pair";\n'
+            "fn main() { print(c_pair(Pair { a: 1, b: 2 })); }\n",
             encoding="utf-8",
         )
         r_fb = run([str(exe), "check", "-O0", "--native-fallback-report=json", str(fb_k)])

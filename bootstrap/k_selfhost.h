@@ -162,6 +162,7 @@ struct CgStr_g {
     uint32_t len_g;
 };
 
+typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct { k_u32 *data; int64_t len; } sl_u32;
 
 typedef struct ParseState_g ParseState_g;
@@ -1046,7 +1047,10 @@ struct VsmtOpts_g {
     uint8_t show_profile_g;
 };
 
-typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
+typedef struct { k_i64 *data; int64_t len; } sl_i64;
+
+typedef struct { uint8_t *data; int64_t len; } sl_b;
+
 typedef struct VsmtCtx_g VsmtCtx_g;
 struct VsmtCtx_g {
     r_u32 fn_id_g;
@@ -1332,8 +1336,6 @@ struct FmtItem_g {
     int64_t match_idx_g;
     uint8_t comma_g;
 };
-
-typedef struct { k_i64 *data; int64_t len; } sl_i64;
 
 typedef FmtItem_g *r_FmtItem_g K_ALIGN1;
 typedef struct LspStr_g LspStr_g;
@@ -1837,6 +1839,7 @@ struct CliConfig_g {
     uint8_t native_cpu_g;
     uint8_t coverage_g;
     uint8_t native_backend_g;
+    uint8_t native_target_g;
     uint8_t debug_g;
     uint8_t verbose_g;
     uint8_t dryrun_g;
@@ -3252,18 +3255,34 @@ struct McFallbackRec_g {
     AstSpan_g reason_g;
 };
 
-typedef struct McImportSpan_g McImportSpan_g;
-struct McImportSpan_g {
-    uint32_t off_g;
-    uint32_t len_g;
-};
-
 typedef struct McFixup_g McFixup_g;
 struct McFixup_g {
     uint32_t insn_idx_g;
     uint32_t label_id_g;
     uint8_t kind_g;
     uint8_t aux_g;
+};
+
+typedef struct McImportSpan_g McImportSpan_g;
+struct McImportSpan_g {
+    uint32_t off_g;
+    uint32_t len_g;
+};
+
+typedef struct X64Fixup_g X64Fixup_g;
+struct X64Fixup_g {
+    uint32_t disp_off_g;
+    uint32_t next_off_g;
+    uint32_t label_id_g;
+};
+
+typedef struct X64Reloc_g X64Reloc_g;
+struct X64Reloc_g {
+    uint32_t disp_off_g;
+    uint32_t next_off_g;
+    uint8_t kind_g;
+    uint32_t sym_idx_g;
+    int64_t addend_g;
 };
 
 typedef struct McReloc_g McReloc_g;
@@ -3274,6 +3293,10 @@ struct McReloc_g {
     uint32_t sym_idx_g;
     int64_t addend_g;
 };
+
+typedef struct { uint32_t e[4]; } a4_u32;
+
+typedef struct { uint32_t e[6]; } a6_u32;
 
 typedef struct { float e[1]; } a1_f32;
 
@@ -3288,6 +3311,7 @@ struct McScope_g {
     int64_t defer_base_g;
     int64_t val_slot_g;
     uint32_t val_ty_g;
+    uint8_t is_tail_ib_g;
 };
 
 typedef struct CgSpecInfo_g CgSpecInfo_g;

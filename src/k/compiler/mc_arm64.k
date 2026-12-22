@@ -125,6 +125,14 @@ fn mc_new_label() -> u32 {
 }
 
 fn mc_bind_label(id: u32) {
+    // Peephole: elide a redundant unconditional `B id` immediately preceding label `id`.
+    if g_mc_fixups.len > 0 && g_mc_code.len > 0 {
+        let last = g_mc_fixups[g_mc_fixups.len - 1];
+        if last.kind == FX_B && last.label_id == id && last.insn_idx == (g_mc_code.len - 1) as u32 {
+            g_mc_fixups.pop_n(1);
+            g_mc_code.pop_n(1);
+        }
+    }
     g_mc_labels[id as i64] = g_mc_code.len as i32;
 }
 

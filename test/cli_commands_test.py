@@ -958,8 +958,11 @@ def test_k_native_backend(td: Path) -> None:
     require(r_bad.returncode == 1 and "--backend takes native or c" in r_bad.stderr,
             r_bad.stdout + r_bad.stderr)
 
-    if sys.platform != "darwin" or platform.machine().lower() not in ("arm64", "aarch64"):
-        return
+    arch = platform.machine().lower()
+    is_mac_arm64 = sys.platform == "darwin" and arch in ("arm64", "aarch64")
+    is_lin_x64 = sys.platform.startswith("linux") and arch in ("x86_64", "amd64")
+    is_win_x64 = sys.platform == "win32" and arch in ("x86_64", "amd64")
+    host_native_ok = is_mac_arm64 or is_lin_x64 or is_win_x64
 
     src = td / "native_e2e.k"
     src.write_text(
@@ -969,6 +972,9 @@ def test_k_native_backend(td: Path) -> None:
         'var g_counter: i64 = 100;\n'
         'recursive fn fib(n: i64) -> i64 { if n <= 1 { return n; } fib(n - 1) + fib(n - 2) }\n'
         'fn divmod(a: i64, b: i64) -> i64, i64 { return a / b, a % b; }\n'
+        'fn sum9(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64) -> i64 {\n'
+        '    a + b + c + d + e + f + g + h + i\n'
+        '}\n'
         'fn add_x(v: Vec2&, dx: i64) { v.x += dx; }\n'
         'fn shape_score(s: Shape) -> i64 {\n'
         '    match s {\n'
@@ -977,44 +983,70 @@ def test_k_native_backend(td: Path) -> None:
         '        Dot => 1,\n'
         '    }\n'
         '}\n'
+        'recursive fn tail_sum(n: i64, acc: i64) -> i64 {\n'
+        '    if n <= 0 { return acc; }\n'
+        '    return tail_sum(n - 1, acc + n);\n'
+        '}\n'
         'fn main() {\n'
         '    print("fib=", fib(10), " neg=", -42, " bool=", true, "/", false);\n'
-        '    print("pi=", 3.5);\n'
+        '    print("pi=", 3.5, " nine=", sum9(1, 2, 3, 4, 5, 6, 7, 8, 9), " tco=", tail_sum(200000, 0));\n'
         '    g_counter += 23;\n'
         '    var p = Vec2 { y: 5 };\n'
         '    add_x(p, 7);\n'
+        '    let { x, y } = p;\n'
+        '    let p2 = Vec2 { x: 17, y: 5 };\n'
         '    let q, r = divmod(47, 5);\n'
-        '    print("g=", g_counter, " p=", p.x, ",", p.y, " dm=", q, ",", r);\n'
+        '    print("g=", g_counter, " p=", x, ",", y, " seq=", p == p2, " dm=", q, ",", r);\n'
         '    var nums: i64[>..] = [];\n'
         '    for i in 1..6 { nums.push(i * 10); }\n'
+        '    var cloned: i64[>..] = copy(nums);\n'
+        '    cloned[0] = 999;\n'
         '    let sub = nums[1..4];\n'
         '    var sum: i64 = 0;\n'
         '    for v in sub { sum += v; }\n'
+        '    var lim: i64[..6] = [];\n'
+        '    lim.push(1); lim.push(2); lim.append(sub);\n'
+        '    let lp = lim.pop();\n'
         '    var msg: u8[>..] = "K-in-K ";\n'
         '    msg.append("native!");\n'
-        '    print("sum=", sum, " pop=", nums.pop(), " len=", nums.len, " eq=", msg[..] == "K-in-K native!");\n'
+        '    print("sum=", sum, " pop=", nums.pop(), " c0=", nums[0], " len=", nums.len, " lim=", lim.len, ",", lp, " eq=", msg[..] == "K-in-K native!");\n'
         '    print("sh=", shape_score(Shape.Circle { r: 4 }), ",", shape_score(Shape.Rect { w: 6, h: 7 }), ",", shape_score(Shape.Dot), " abs=", c_abs(-42));\n'
-        '    { defer { print("d1"); } defer { print("d2"); } print("in"); }\n'
+        '    { defer { print("d1"); } defer { print("d2"); } errdefer { print("never"); } print("in"); }\n'
         '    assert(fib(10) == 55);\n'
         '}\n',
         encoding="utf-8",
     )
     expected = (
         "fib=55 neg=-42 bool=true/false\n"
-        "pi=3.5\n"
-        "g=123 p=17,5 dm=9,2\n"
-        "sum=90 pop=50 len=4 eq=true\n"
+        "pi=3.5 nine=45 tco=20000100000\n"
+        "g=123 p=17,5 seq=true dm=9,2\n"
+        "sum=90 pop=50 c0=10 len=4 lim=4,40 eq=true\n"
         "sh=48,42,1 abs=42\n"
         "in\nd2\nd1\n"
     )
-    # Build with empty PATH to prove ZERO external tools (clang/ld/codesign) are invoked!
+    # Cross-compile all 3 native targets with empty PATH (zero external tools!)
+    for tgt, fname, magic in (
+        ("arm64-apple-darwin", "cross_mac", b"\xcf\xfa\xed\xfe"),
+        ("x86_64-unknown-linux-gnu", "cross_lin", b"\x7fELF"),
+        ("x86_64-pc-windows-msvc", "cross_win.exe", b"MZ"),
+    ):
+        out_x = td / fname
+        rx = run_k(["build", "--backend=native", f"--target={tgt}", str(src), "-o", str(out_x)],
+                   env={"PATH": ""})
+        require(rx.returncode == 0 and out_x.is_file(), rx.stdout + rx.stderr)
+        require(out_x.read_bytes()[:len(magic)] == magic, f"bad magic for {tgt}")
+
+    if not host_native_ok:
+        return
+
+    # Build & execute natively on host with empty PATH (zero external tools!)
     for opt in ("-O0", "-O2"):
-        out_bin = td / f"native_e2e_{opt[1:]}"
+        out_bin = td / (f"native_e2e_{opt[1:]}.exe" if is_win_x64 else f"native_e2e_{opt[1:]}")
         rb = run_k(["build", "--backend=native", opt, str(src), "-o", str(out_bin)],
                    env={"PATH": ""})
         require(rb.returncode == 0 and out_bin.is_file(), rb.stdout + rb.stderr)
         rr = subprocess.run([str(out_bin)], capture_output=True, text=True, timeout=15)
-        require(rr.returncode == 0 and rr.stdout == expected,
+        require(rr.returncode == 0 and rr.stdout.replace("\r\n", "\n") == expected,
                 f"opt={opt} rc={rr.returncode} out={rr.stdout!r} err={rr.stderr!r}")
 
 

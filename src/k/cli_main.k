@@ -27,6 +27,7 @@ import .compiler.ast;
 import .compiler.program;
 import .compiler.bce;
 import .compiler.cg_state;
+import .compiler.mc_isa;
 import .compiler.lsp_analysis;
 import .compiler.lsp_server;
 
@@ -642,6 +643,7 @@ struct CliConfig {
     jit:               bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
     wasi:              bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
     native_backend:    bool        = false,
+    native_target:     u8          = 0,
     debug:             bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
     use_color:         bool        = false, msgs_to_stderr: bool = false,
     optlevel:          i64         = 2, fetch_mode: i64 = 0, locked: bool = false, project_test: bool = false,
@@ -1124,7 +1126,8 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         if cfg.stats && !ran_frontend { sh_flags |= 32768; }
         sh_flags |= 65536; // Read g_cg_predefs/head/result directly without copying into comp_out
         if ext_has_insp { sh_flags |= 131072; }
-        if cfg.native_backend { sh_flags |= 262144; }
+        if cfg.native_backend { sh_flags |= 262144; g_mc_target = cfg.native_target; }
+        else if cfg.mc_fb_report { g_mc_target = cfg.native_target; }
         if cfg.claims_mode { sh_flags |= 524288; }
         if cfg.claims_json { sh_flags |= 1048576; }
         if cfg.claims_fail_ffi { sh_flags |= 2097152; }
@@ -1302,15 +1305,20 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                     var nat_out: u8[>..] = [];
                     if build_exe.len > 0 { nat_out.append(build_exe); }
                     else if raw_out.len > 0 { nat_out.append(raw_out); }
-                    else { nat_out.append(fs_path_stem(file)); }
+                    else {
+                        nat_out.append(fs_path_stem(file));
+                        if cfg.native_target == MC_TGT_WINDOWS_X64 { nat_out.append(".exe"); }
+                    }
                     if !fs_write_making_dirs(nat_out[..], g_mc_bin_out[..]) {
                         fatal_err.append("cannot write native executable: "); fatal_err.append(nat_out[..]);
                         code = 1;
                     } else {
-                        let _ = chmod(nat_out[..], 493); // 0o755
+                        if cfg.native_target != MC_TGT_WINDOWS_X64 { let _ = chmod(nat_out[..], 493); } // 0o755
                         var bm: u8[>..] = "built "; bm.append(nat_out[..]);
                         if cfg.stats || cfg.verbose {
-                            bm.append(" (native arm64 Mach-O, ");
+                            if cfg.native_target == MC_TGT_LINUX_X64 { bm.append(" (native x86_64 ELF64, "); }
+                            else if cfg.native_target == MC_TGT_WINDOWS_X64 { bm.append(" (native x86_64 PE32+, "); }
+                            else { bm.append(" (native arm64 Mach-O, "); }
                             sh_append_i64(bm, g_mc_bin_out.len);
                             bm.append(" bytes)");
                         }
@@ -1989,6 +1997,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         else if arg == "--target" && i + 1 < a_off.len {
             i += 1; target.clear(); target.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
         }
+        else if sh_starts_with(arg, "--target=") {
+            target.clear(); target.append(arg[9..]);
+        }
         else if arg == "--debug" { debug = true; cdefines_nul.append("K_DEBUG=1\0"); }
         else if arg == "--coverage" { coverage = true; }
         else if arg == "-v" { verbose = true; }
@@ -2064,9 +2075,13 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     if (debug || coverage) && !optset { optlevel = 0; }
     if verbose || dryrun { klang_sh_host_progress_plain(); }
     let wasi = target[..] == "wasm32-wasip1" || target[..] == "wasm32-wasi";
+    let nat_tgt_mac = target[..] == "arm64-apple-darwin" || target[..] == "aarch64-apple-darwin" || target[..] == "arm64-macos";
+    let nat_tgt_lin = target[..] == "x86_64-unknown-linux-gnu" || target[..] == "x86_64-linux" || target[..] == "amd64-linux";
+    let nat_tgt_win = target[..] == "x86_64-pc-windows-msvc" || target[..] == "x86_64-windows" || target[..] == "amd64-windows";
+    let nat_tgt_explicit = nat_tgt_mac || nat_tgt_lin || nat_tgt_win;
     if target.len > 0 &&
-       ((verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) || (!wasi && target[..] != "native")) {
-        return cli_usage_error(verb[..], wants_json, "k build (or k -o) supports --target native and --target wasm32-wasip1");
+       ((verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) || (!wasi && target[..] != "native" && !(native_backend && nat_tgt_explicit))) {
+        return cli_usage_error(verb[..], wants_json, "k build (or k -o) supports --target native, wasm32-wasip1, or (with --backend=native) arm64-apple-darwin / x86_64-unknown-linux-gnu / x86_64-pc-windows-msvc");
     }
     if wasi && (shared || forcejit || norfcheck) {
         return cli_usage_error(verb[..], wants_json, "the WASI target requires an executable with safe reference checks");
@@ -2221,18 +2236,33 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         return 1;
     }
 
-    if native_backend {
+    var native_target: u8 = MC_TGT_MACOS_ARM64;
+    {
         var hos: u8[>..] = [];
         var har: u8[>..] = [];
-        let is_mac_arm64 = host_os(hos) && host_arch(har) &&
-                           sh_bytes_eq(hos[..], "darwin") && sh_bytes_eq(har[..], "arm64");
-        if !is_mac_arm64 {
-            return cli_usage_error(verb[..], wants_json,
-                                   "--backend=native currently targets arm64-apple-darwin");
+        let ok_h = host_os(hos) && host_arch(har);
+        let is_arm64 = ok_h && (sh_bytes_eq(har[..], "arm64") || sh_bytes_eq(har[..], "aarch64"));
+        let is_x64 = ok_h && (sh_bytes_eq(har[..], "x86_64") || sh_bytes_eq(har[..], "amd64"));
+        var host_supported = false;
+        if ok_h && sh_bytes_eq(hos[..], "darwin") && is_arm64 {
+            native_target = MC_TGT_MACOS_ARM64; host_supported = true;
+        } else if ok_h && sh_bytes_eq(hos[..], "linux") && is_x64 {
+            native_target = MC_TGT_LINUX_X64; host_supported = true;
+        } else if ok_h && sh_bytes_eq(hos[..], "windows") && is_x64 {
+            native_target = MC_TGT_WINDOWS_X64; host_supported = true;
         }
-        if wasi || shared || headername.len > 0 {
-            return cli_usage_error(verb[..], wants_json,
-                                   "--backend=native cannot be combined with --target=wasi, --shared, or --header yet");
+        if nat_tgt_mac { native_target = MC_TGT_MACOS_ARM64; host_supported = true; }
+        else if nat_tgt_lin { native_target = MC_TGT_LINUX_X64; host_supported = true; }
+        else if nat_tgt_win { native_target = MC_TGT_WINDOWS_X64; host_supported = true; }
+        if native_backend {
+            if !host_supported {
+                return cli_usage_error(verb[..], wants_json,
+                                       "--backend=native supports arm64-apple-darwin, x86_64-unknown-linux-gnu, and x86_64-pc-windows-msvc");
+            }
+            if wasi || shared || headername.len > 0 {
+                return cli_usage_error(verb[..], wants_json,
+                                       "--backend=native cannot be combined with --target=wasi, --shared, or --header yet");
+            }
         }
     }
     let jit = verb[..] != "build" && !native_backend && (forcejit || outname.len == 0);
@@ -2266,6 +2296,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         jit:               jit, standalone: standalone, shared: shared, library: library,
         wasi:              wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
         native_backend:    native_backend,
+        native_target:     native_target,
         debug:             debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
         use_color:         use_color, msgs_to_stderr: jit || wants_json,
         optlevel:          optlevel, fetch_mode: fetch_mode, locked: locked, project_test: project_test, buildopts: buildopts,

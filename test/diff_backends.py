@@ -56,35 +56,40 @@ def verify_multi_backend(exe: Path, src_path: Path, expected_out: str, check_nat
         assert r_jit.returncode == 0, f"JIT failed on {src_path.name}:\n{r_jit.stderr}"
         assert r_jit.stdout.strip() == expected_out, f"JIT mismatch: {r_jit.stdout!r} != {expected_out!r}"
 
+        _ext = ".exe" if sys.platform == "win32" else ""
         # 2. C -O0
-        exe_o0 = tdp / "out_o0"
+        exe_o0 = tdp / ("out_o0" + _ext)
         r = run_text([str(exe), "build", "-O0", str(src_path), "-o", str(exe_o0)])
         assert r.returncode == 0, f"C -O0 build failed:\n{r.stderr}"
         o0 = run_text([str(exe_o0)])
         assert o0.returncode == 0 and o0.stdout.strip() == expected_out, f"C -O0 mismatch: {o0.stdout!r}"
 
         # 3. C -O2 (with __restrict)
-        exe_o2 = tdp / "out_o2"
+        exe_o2 = tdp / ("out_o2" + _ext)
         r = run_text([str(exe), "build", "-O2", str(src_path), "-o", str(exe_o2)])
         assert r.returncode == 0, f"C -O2 build failed:\n{r.stderr}"
         o2 = run_text([str(exe_o2)])
         assert o2.returncode == 0 and o2.stdout.strip() == expected_out, f"C -O2 mismatch: {o2.stdout!r}"
 
         # 4. C -O2 --no-restrict
-        exe_nr = tdp / "out_nr"
+        exe_nr = tdp / ("out_nr" + _ext)
         r = run_text([str(exe), "build", "-O2", "--no-restrict", str(src_path), "-o", str(exe_nr)])
         assert r.returncode == 0, f"C -O2 --no-restrict build failed:\n{r.stderr}"
         onr = run_text([str(exe_nr)])
         assert onr.returncode == 0 and onr.stdout.strip() == expected_out, f"C -O2 --no-restrict mismatch: {onr.stdout!r}"
 
-        # 5. Native ARM64 Mach-O backend (on Apple Silicon)
-        if check_native and sys.platform == "darwin":
-            exe_nat = tdp / "out_native"
+        # 5. Native machine-code backend (macOS ARM64, Linux x86_64, Windows x86_64)
+        _arch = platform.machine().lower()
+        _nat_ok = ((sys.platform == "darwin" and _arch in ("arm64", "aarch64")) or
+                   (sys.platform.startswith("linux") and _arch in ("x86_64", "amd64")) or
+                   (sys.platform == "win32" and _arch in ("x86_64", "amd64")))
+        if check_native and _nat_ok:
+            exe_nat = tdp / ("out_native.exe" if sys.platform == "win32" else "out_native")
             r = run_text([str(exe), "build", "--backend=native", str(src_path), "-o", str(exe_nat)])
-            assert r.returncode == 0, f"Native ARM64 build failed on {src_path.name}:\n{r.stderr}"
+            assert r.returncode == 0, f"Native build failed on {src_path.name}:\n{r.stderr}"
             onat = run_text([str(exe_nat)])
             assert onat.returncode == 0 and onat.stdout.strip() == expected_out, (
-                f"Native ARM64 mismatch: {onat.stdout!r} != {expected_out!r}"
+                f"Native mismatch: {onat.stdout!r} != {expected_out!r}"
             )
 
 
@@ -421,8 +426,9 @@ fn main() {
             rr = run_text([str(out_bin)])
             assert rr.returncode == 0 and rr.stdout.strip() == want_v2, f"V2 {label} run mismatch: {rr.stdout!r}"
 
-        if platform.system() == "Darwin" and platform.machine() == "arm64":
-            out_nat = tdp / "v2_native"
+        if ((platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64")) or
+            (platform.system() in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"))):
+            out_nat = tdp / ("v2_native.exe" if sys.platform == "win32" else "v2_native")
             rb = run_text([str(exe), "build", "--backend=native", str(v2_k), "-o", str(out_nat)])
             assert rb.returncode == 0, f"V2 native build failed:\n{rb.stderr}"
             rr = run_text([str(out_nat)])
@@ -585,8 +591,9 @@ fn main() {
             rr = run_text([str(out_bin)])
             assert rr.returncode == 0 and rr.stdout.strip() == want_v4, f"V4 {label} run mismatch: {rr.stdout!r}"
 
-        if platform.system() == "Darwin" and platform.machine() == "arm64":
-            out_nat = tdp / "v4_native"
+        if ((platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64")) or
+            (platform.system() in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"))):
+            out_nat = tdp / ("v4_native.exe" if sys.platform == "win32" else "v4_native")
             rb = run_text([str(exe), "build", "--backend=native", str(v4_k), "-o", str(out_nat)])
             assert rb.returncode == 0, f"V4 native build failed:\n{rb.stderr}"
             rr = run_text([str(out_nat)])
@@ -675,8 +682,9 @@ fn main() {
             rr = run_text([str(out_bin)])
             assert rr.returncode == 0 and rr.stdout.strip() == want_v3, f"V3 {label} run mismatch: {rr.stdout!r}"
 
-        if platform.system() == "Darwin" and platform.machine() == "arm64":
-            out_nat = tdp / "v3_native"
+        if ((platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64")) or
+            (platform.system() in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"))):
+            out_nat = tdp / ("v3_native.exe" if sys.platform == "win32" else "v3_native")
             rb = run_text([str(exe), "build", "--backend=native", str(v3_k), "-o", str(out_nat)])
             assert rb.returncode == 0, f"V3 native build failed:\n{rb.stderr}"
             rr = run_text([str(out_nat)])

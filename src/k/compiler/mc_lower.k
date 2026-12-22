@@ -1,7 +1,9 @@
-// Pure-K native AArch64 AST-to-machine-code backend (Milestone 5 Phase 1).
+// Pure-K cross-platform native AST-to-machine-code backend.
 // Compiles typechecked, optimized, BCE-verified K AST directly into standalone
-// Apple Silicon ARM64 Mach-O executables via mc_arm64.k + mc_macho.k:
-// ZERO C emission, ZERO clang/gcc/cl, ZERO ld, ZERO codesign, ZERO C runtime headers.
+// executables with ZERO C emission, ZERO clang/gcc/cl/ld/codesign calls:
+//   - arm64-apple-darwin       (mc_arm64.k + mc_macho.k)
+//   - x86_64-unknown-linux-gnu (mc_x64.k   + mc_elf.k)
+//   - x86_64-pc-windows-msvc   (mc_x64.k   + mc_pe.k)
 
 import strutil;
 import .token;
@@ -14,7 +16,11 @@ import .bce_domain;
 import .bce_terms;
 import .bce;
 import .mc_arm64;
+import .mc_x64;
+import .mc_isa;
 import .mc_macho;
+import .mc_elf;
+import .mc_pe;
 
 const MC_SC_PLAIN: u8 = 0;
 const MC_SC_FN:    u8 = 1;
@@ -23,13 +29,14 @@ const MC_SC_BLOCK: u8 = 3;
 const MC_SC_IB:    u8 = 4;
 
 struct McScope {
-    kind:       u8  = MC_SC_PLAIN,
-    brk_lbl:    u32 = NO_ID,
-    cnt_lbl:    u32 = NO_ID,
-    ib_fn:      u32 = NO_ID,
-    defer_base: i64 = 0,
-    val_slot:   i64 = 0,
-    val_ty:     u32 = NO_ID,
+    kind:       u8   = MC_SC_PLAIN,
+    brk_lbl:    u32  = NO_ID,
+    cnt_lbl:    u32  = NO_ID,
+    ib_fn:      u32  = NO_ID,
+    defer_base: i64  = 0,
+    val_slot:   i64  = 0,
+    val_ty:     u32  = NO_ID,
+    is_tail_ib: bool = false,
 }
 
 // Public output buffers consumed by cli_main.k when `--backend=native` is active.
@@ -44,29 +51,50 @@ var g_mc_spec_lbl:     u32[>..<]     = []; // label per SpecId (NO_ID = not live
 var g_mc_live_specs:   u32[>..<]     = [];
 var g_mc_scopes:       McScope[>..<] = [];
 var g_mc_defers:       u32[>..<]     = [];
+var g_mc_defer_is_err: u8[>..<]      = [];
 var g_mc_call_args:    u32[>..<]     = [];
+var g_mc_arg_slots:    i64[>..<]     = [];
+var g_mc_arg_is_addr:  u8[>..<]      = [];
 var g_mc_cur_spec:     u32           = NO_ID;
 var g_mc_cur_epilogue: u32           = NO_ID;
+var g_mc_cur_tail_lbl: u32           = NO_ID; // post-prologue body label for self-tail-call opt
 var g_mc_cur_ret_slot: i64           = 0;  // fp-relative slot saving caller's x8 indirect return pointer
 var g_mc_frame_bytes:  i64           = 0;  // positive size of locals+temps below x29 (includes saved callee-saved pairs)
-// Per-function register allocation state (callee-saved x19..x28)
+// Per-function register allocation state (callee-saved x19..x28 on ARM64; RBX/R12..R15 on x86_64)
 var g_mc_reg_cands:    u32[>..<] = [];
+var g_mc_cand_ib_id:   i32[>..<] = [];     // 0=fn-wide, >0=sibling NK_INLINEBLOCK id (disjoint lifetimes!)
 var g_mc_var_badreg:   u8[>..<]  = [];     // 1 = address-taken / ineligible for reg alloc
-var g_mc_save_pairs:   i64       = 0;      // number of callee-saved pairs (x19..x28) saved in prologue
+var g_mc_save_pairs:   i64       = 0;      // number of callee-saved pairs (ARM64) or regs (x86_64)
 var g_mc_temp_reg_cur: u32       = 29;     // next free callee-saved temp reg (x19..x28)
-var g_mc_temp_reg_lim: u32       = 29;     // exclusive upper bound of saved callee-saved regs (19 + 2*save_pairs)
+var g_mc_temp_reg_lim: u32       = 29;     // exclusive upper bound of saved callee-saved regs
 var g_mc_fn_has_calls: bool      = false;
+var g_mc_need_cs_temps: i64      = 0;      // exact max callee-saved temp depth needed by current fn
+var g_mc_scratch_depth: i64      = 0;      // active caller-saved scratch regs [R_X5, R_X3, R_X2]
+var g_mc_cur_ib_id:    i32       = 0;
+var g_mc_next_ib_id:   i32       = 1;
+var g_mc_ib_depth:     i32       = 0;
+var g_mc_ib_has_defer: bool      = false;
+var g_mc_bin_depth:    i64       = 0;
+var g_mc_in_tail_pos:  bool      = false;
 
-// Imported libSystem.B.dylib symbol indices
-var g_mc_imp_write:    u32 = 0;
-var g_mc_imp_exit:     u32 = 0;
-var g_mc_imp_malloc:   u32 = 0;
-var g_mc_imp_realloc:  u32 = 0;
-var g_mc_imp_free:     u32 = 0;
-var g_mc_imp_memcpy:   u32 = 0;
-var g_mc_imp_memmove:  u32 = 0;
-var g_mc_imp_memset:   u32 = 0;
-var g_mc_imp_snprintf: u32 = 0;
+fn mc_scratch_reg(depth: i64) -> u32 {
+    if depth == 0 { return R_X5; }
+    if depth == 1 { return R_X3; }
+    R_X2
+}
+
+// Imported OS/C runtime symbol indices
+var g_mc_imp_write:        u32 = 0;
+var g_mc_imp_exit:         u32 = 0;
+var g_mc_imp_malloc:       u32 = 0;
+var g_mc_imp_realloc:      u32 = 0;
+var g_mc_imp_free:         u32 = 0;
+var g_mc_imp_memcpy:       u32 = 0;
+var g_mc_imp_memmove:      u32 = 0;
+var g_mc_imp_memset:       u32 = 0;
+var g_mc_imp_snprintf:     u32 = 0;
+var g_mc_imp_getstdhandle: u32 = 0;
+var g_mc_imp_writefile:    u32 = 0;
 
 // In-binary pure-K AArch64 runtime helper labels
 var g_mc_rt_write_all:    u32 = NO_ID;
@@ -256,11 +284,26 @@ recursive fn mc_type_size(tid: u32) -> i64 {
     let t = g_ast_types[tid as i64];
     if t.kind == TY_VOID { return 0; }
     if t.kind == TY_BOOL { return 1; }
-    if t.kind == TY_INT { return mc_int_bytes(t.storage); }
+    if t.kind == TY_INT {
+        if t.storage == IS_VARINT {
+            mc_fail(-1, 0, "varint storage not yet implemented in native backend");
+            return 8;
+        }
+        return mc_int_bytes(t.storage);
+    }
     if t.kind == TY_FLT { return if t.storage == FS_F32 { 4 } else { 8 }; }
     if t.kind == TY_REF { return 8; }
-    if t.kind == TY_SLICE { return 16; }
+    if t.kind == TY_SLICE {
+        if t.sub != NO_ID && g_ast_types[t.sub as i64].kind == TY_ARRAY && g_ast_types[t.sub as i64].akind == AK_VAR {
+            mc_fail(-1, 0, "variable-size element slice not yet implemented in native backend");
+        }
+        return 16;
+    }
     if t.kind == TY_ARRAY {
+        if t.sub != NO_ID && g_ast_types[t.sub as i64].kind == TY_ARRAY && g_ast_types[t.sub as i64].akind == AK_VAR {
+            mc_fail(-1, 0, "nested variable-size array not yet implemented in native backend");
+            return 24;
+        }
         if t.akind == AK_FIXED {
             return mc_arr_count(tid) * mc_type_size(t.sub);
         }
@@ -274,6 +317,10 @@ recursive fn mc_type_size(tid: u32) -> i64 {
         if si == NO_ID { return 8; }
         let inst = g_tc_sinsts[si as i64];
         let st = g_ast_structs[inst.st_id as i64];
+        if st.is_root {
+            mc_fail(st.fileidx, st.line, "root struct not yet implemented in native backend");
+            return 8;
+        }
         var off:    i64 = 0;
         var max_al: i64 = 1;
         var i:      u32 = 0;
@@ -283,6 +330,10 @@ recursive fn mc_type_size(tid: u32) -> i64 {
                 if f.pad_size > 0 { off += f.pad_size; }
             } else {
                 let ft = g_tc_type_ids[(inst.ftypes_off + i) as i64];
+                if ft != NO_ID && g_ast_types[ft as i64].kind == TY_ARRAY && g_ast_types[ft as i64].akind == AK_VAR {
+                    mc_fail(st.fileidx, st.line, "variable-size struct field not yet implemented in native backend");
+                    return 8;
+                }
                 let fa = mc_type_align(ft);
                 if fa > max_al { max_al = fa; }
                 off = mc_align_up(off, fa);
@@ -414,159 +465,452 @@ fn mc_int_shift_mask_bits(tid: u32) -> u32 {
 }
 
 fn mc_emit_divmod(is_mod: bool, is_signed: bool, rd: u32, ra: u32, rb: u32) {
-    let ok_d = mc_new_label();
-    a64_cbnz_lbl(rb, ok_d);
-    a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_div0);
-    a64_mov_i64(R_X1, 16);
-    a64_bl_lbl(g_mc_rt_abort);
-    mc_bind_label(ok_d);
-    if is_signed && !is_mod {
-        // Trap INT64_MIN / -1 to match C backend k_div_i64.
-        let ok_ovf = mc_new_label();
-        a64_cmn_imm(rb, 1); // rb + 1 == 0 <=> rb == -1
-        a64_bcond_lbl(CC_NE, ok_ovf);
-        a64_mov_u64(R_X16, 0x8000000000000000);
-        a64_cmp_reg(ra, R_X16);
-        a64_bcond_lbl(CC_NE, ok_ovf);
-        a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_divo);
-        a64_mov_i64(R_X1, 17);
-        a64_bl_lbl(g_mc_rt_abort);
-        mc_bind_label(ok_ovf);
-    }
-    if is_signed { a64_sdiv(R_X16, ra, rb); } else { a64_udiv(R_X16, ra, rb); }
-    if !is_mod {
-        a64_mov(rd, R_X16);
-        return;
-    }
-    a64_msub(R_X17, R_X16, rb, ra);
-    if is_signed {
-        // Euclidean non-negative modulo: if r < 0 { r += |b| }
-        let mod_done = mc_new_label();
-        let mod_negb = mc_new_label();
-        a64_cmp_imm(R_X17, 0);
-        a64_bcond_lbl(CC_GE, mod_done);
-        a64_cmp_imm(rb, 0);
-        a64_bcond_lbl(CC_LT, mod_negb);
-        a64_add_reg(R_X17, R_X17, rb);
-        a64_b_lbl(mod_done);
-        mc_bind_label(mod_negb);
-        a64_sub_reg(R_X17, R_X17, rb);
-        mc_bind_label(mod_done);
-    }
-    a64_mov(rd, R_X17);
+    mi_divmod(is_mod, is_signed, rd, ra, rb, g_mc_ro_err_div0, g_mc_ro_err_divo, g_mc_rt_abort);
 }
 
 fn mc_emit_var_shift(op: u8, is_signed: bool, op_ty: u32, rd: u32, la: u32, rb: u32) {
-    let mb = mc_int_shift_mask_bits(op_ty);
-    var sh_reg = rb;
-    if mb < 6 {
-        a64_and_imm_lowbits(R_X16, rb, mb);
-        sh_reg = R_X16;
-    }
-    if op == TK_SHL { a64_lslv(rd, la, sh_reg); }
-    else if is_signed { a64_asrv(rd, la, sh_reg); }
-    else { a64_lsrv(rd, la, sh_reg); }
+    mi_var_shift(op, is_signed, mc_int_shift_mask_bits(op_ty), rd, la, rb);
 }
 
 fn mc_narrow_int(reg: u32, sto: i8) {
-    if sto == IS_I8 { a64_sxtb(reg, reg); }
-    else if sto == IS_I16 { a64_sxth(reg, reg); }
-    else if sto == IS_I32 { a64_sxtw(reg, reg); }
-    else if sto == IS_U8 { a64_uxtb(reg, reg); }
-    else if sto == IS_U16 { a64_uxth(reg, reg); }
-    else if sto == IS_U32 { a64_uxtw(reg, reg); }
+    if sto == IS_I8 { mi_sxtb(reg, reg); }
+    else if sto == IS_I16 { mi_sxth(reg, reg); }
+    else if sto == IS_I32 { mi_sxtw(reg, reg); }
+    else if sto == IS_U8 { mi_uxtb(reg, reg); }
+    else if sto == IS_U16 { mi_uxth(reg, reg); }
+    else if sto == IS_U32 { mi_uxtw(reg, reg); }
 }
 
 fn mc_load_scalar_at(rt: u32, base: u32, off: i64, tid: u32) {
+    if tid == NO_ID || tid >= g_ast_types.len {
+        mc_fail(-1, 0, "internal: missing scalar type in native load");
+        return;
+    }
     let t = g_ast_types[tid as i64];
     if t.kind == TY_INT {
-        a64_ld_mem(rt, base, off, mc_int_bytes(t.storage), mc_int_signed(t.storage));
+        if t.storage == IS_VARINT {
+            mc_fail(-1, 0, "varint load not yet implemented in native backend");
+            return;
+        }
+        mi_ld_mem(rt, base, off, mc_int_bytes(t.storage), mc_int_signed(t.storage));
     } else if t.kind == TY_FLT {
-        a64_ld_mem(rt, base, off, if t.storage == FS_F32 { 4 } else { 8 }, false);
+        mi_ld_mem(rt, base, off, if t.storage == FS_F32 { 4 } else { 8 }, false);
     } else if t.kind == TY_BOOL {
-        a64_ld_mem(rt, base, off, 1, false);
+        mi_ld_mem(rt, base, off, 1, false);
     } else {
-        a64_ld_mem(rt, base, off, 8, false);
+        mi_ld_mem(rt, base, off, 8, false);
     }
 }
 
 fn mc_store_scalar_at(rt: u32, base: u32, off: i64, tid: u32) {
+    if tid == NO_ID || tid >= g_ast_types.len {
+        mc_fail(-1, 0, "internal: missing scalar type in native store");
+        return;
+    }
     let t = g_ast_types[tid as i64];
     if t.kind == TY_INT {
-        a64_st_mem(rt, base, off, mc_int_bytes(t.storage));
+        if t.storage == IS_VARINT {
+            mc_fail(-1, 0, "varint store not yet implemented in native backend");
+            return;
+        }
+        mi_st_mem(rt, base, off, mc_int_bytes(t.storage));
     } else if t.kind == TY_FLT {
-        a64_st_mem(rt, base, off, if t.storage == FS_F32 { 4 } else { 8 });
+        mi_st_mem(rt, base, off, if t.storage == FS_F32 { 4 } else { 8 });
     } else if t.kind == TY_BOOL {
-        a64_st_mem(rt, base, off, 1);
+        mi_st_mem(rt, base, off, 1);
     } else {
-        a64_st_mem(rt, base, off, 8);
+        mi_st_mem(rt, base, off, 8);
     }
 }
 
-// Copy `nbytes` from [src_reg] to [dst_reg]; may clobber X0..X3, X16, X17.
+// Copy `nbytes` from [src_reg] to [dst_reg]; may clobber V0..V3, R_X9..R_X11.
 fn mc_emit_memcpy(dst_reg: u32, src_reg: u32, nbytes: i64) {
     if nbytes <= 0 { return; }
-    if nbytes <= 32 {
-        if dst_reg != R_X9 { a64_mov(R_X9, dst_reg); }
-        if src_reg != R_X10 { a64_mov(R_X10, src_reg); }
+    if nbytes <= 64 {
+        if dst_reg == R_X10 && src_reg == R_X9 {
+            mi_mov(R_X11, R_X9); mi_mov(R_X9, R_X10); mi_mov(R_X10, R_X11);
+        } else if src_reg == R_X9 {
+            mi_mov(R_X10, src_reg); if dst_reg != R_X9 { mi_mov(R_X9, dst_reg); }
+        } else {
+            if dst_reg != R_X9 { mi_mov(R_X9, dst_reg); }
+            if src_reg != R_X10 { mi_mov(R_X10, src_reg); }
+        }
         var off: i64 = 0;
         while off + 8 <= nbytes {
-            a64_ld_mem(R_X11, R_X10, off, 8, false);
-            a64_st_mem(R_X11, R_X9, off, 8);
+            mi_ld_mem(R_X11, R_X10, off, 8, false);
+            mi_st_mem(R_X11, R_X9, off, 8);
             off += 8;
         }
         while off + 4 <= nbytes {
-            a64_ld_mem(R_X11, R_X10, off, 4, false);
-            a64_st_mem(R_X11, R_X9, off, 4);
+            mi_ld_mem(R_X11, R_X10, off, 4, false);
+            mi_st_mem(R_X11, R_X9, off, 4);
             off += 4;
         }
         while off < nbytes {
-            a64_ld_mem(R_X11, R_X10, off, 1, false);
-            a64_st_mem(R_X11, R_X9, off, 1);
+            mi_ld_mem(R_X11, R_X10, off, 1, false);
+            mi_st_mem(R_X11, R_X9, off, 1);
             off += 1;
         }
         return;
     }
     if dst_reg != R_X0 {
-        if src_reg == R_X0 { a64_mov(R_X10, R_X0); a64_mov(R_X0, dst_reg); a64_mov(R_X1, R_X10); }
-        else { a64_mov(R_X0, dst_reg); if src_reg != R_X1 { a64_mov(R_X1, src_reg); } }
+        if src_reg == R_X0 { mi_mov(R_X10, R_X0); mi_mov(R_X0, dst_reg); mi_mov(R_X1, R_X10); }
+        else { mi_mov(R_X0, dst_reg); if src_reg != R_X1 { mi_mov(R_X1, src_reg); } }
     } else if src_reg != R_X1 {
-        a64_mov(R_X1, src_reg);
+        mi_mov(R_X1, src_reg);
     }
-    a64_mov_i64(R_X2, nbytes);
-    a64_bl_import(g_mc_imp_memcpy);
+    mi_mov_i64(R_X2, nbytes);
+    mi_call_c_i3(g_mc_imp_memcpy, 3);
 }
 
-// Zero-fill `nbytes` at [dst_reg]; may clobber X0..X2, X9, X16.
+// Zero-fill `nbytes` at [dst_reg]; may clobber V0..V2, R_X9.
 fn mc_emit_zero(dst_reg: u32, nbytes: i64) {
     if nbytes <= 0 { return; }
-    if nbytes <= 32 {
-        if dst_reg != R_X9 { a64_mov(R_X9, dst_reg); }
+    if nbytes <= 64 {
+        if dst_reg != R_X9 { mi_mov(R_X9, dst_reg); }
         var off: i64 = 0;
-        while off + 8 <= nbytes { a64_st_mem(R_XZR, R_X9, off, 8); off += 8; }
-        while off + 4 <= nbytes { a64_st_mem(R_XZR, R_X9, off, 4); off += 4; }
-        while off < nbytes { a64_st_mem(R_XZR, R_X9, off, 1); off += 1; }
+        while off + 8 <= nbytes { mi_st_mem(R_XZR, R_X9, off, 8); off += 8; }
+        while off + 4 <= nbytes { mi_st_mem(R_XZR, R_X9, off, 4); off += 4; }
+        while off < nbytes { mi_st_mem(R_XZR, R_X9, off, 1); off += 1; }
         return;
     }
-    if dst_reg != R_X0 { a64_mov(R_X0, dst_reg); }
-    a64_mov_i64(R_X1, 0);
-    a64_mov_i64(R_X2, nbytes);
-    a64_bl_import(g_mc_imp_memset);
+    if dst_reg != R_X0 { mi_mov(R_X0, dst_reg); }
+    mi_mov_i64(R_X1, 0);
+    mi_mov_i64(R_X2, nbytes);
+    mi_call_c_i3(g_mc_imp_memset, 3);
 }
 
-// ---- Pure-K In-Binary AArch64 Runtime Helpers ------------------------------
+// ---- Pure-K In-Binary Runtime Helpers (ARM64 + x86_64 Linux/Windows) -------
+
+fn mc_emit_runtime_helpers_x64() {
+    if mi_is_win() {
+        g_mc_imp_getstdhandle = x64_intern_import("GetStdHandle", X64_DLL_KERNEL32);
+        g_mc_imp_writefile = x64_intern_import("WriteFile", X64_DLL_KERNEL32);
+        g_mc_imp_exit = x64_intern_import("ExitProcess", X64_DLL_KERNEL32);
+        g_mc_imp_malloc = x64_intern_import("malloc", X64_DLL_LIBC);
+        g_mc_imp_realloc = x64_intern_import("realloc", X64_DLL_LIBC);
+        g_mc_imp_free = x64_intern_import("free", X64_DLL_LIBC);
+        g_mc_imp_memcpy = x64_intern_import("memcpy", X64_DLL_LIBC);
+        g_mc_imp_memmove = x64_intern_import("memmove", X64_DLL_LIBC);
+        g_mc_imp_memset = x64_intern_import("memset", X64_DLL_LIBC);
+        g_mc_imp_snprintf = x64_intern_import("_snprintf", X64_DLL_LIBC);
+    } else {
+        g_mc_imp_write = x64_intern_import("write", X64_DLL_LIBC);
+        g_mc_imp_exit = x64_intern_import("exit", X64_DLL_LIBC);
+        g_mc_imp_malloc = x64_intern_import("malloc", X64_DLL_LIBC);
+        g_mc_imp_realloc = x64_intern_import("realloc", X64_DLL_LIBC);
+        g_mc_imp_free = x64_intern_import("free", X64_DLL_LIBC);
+        g_mc_imp_memcpy = x64_intern_import("memcpy", X64_DLL_LIBC);
+        g_mc_imp_memmove = x64_intern_import("memmove", X64_DLL_LIBC);
+        g_mc_imp_memset = x64_intern_import("memset", X64_DLL_LIBC);
+        g_mc_imp_snprintf = x64_intern_import("snprintf", X64_DLL_LIBC);
+    }
+
+    // 1. __k_rt_write_all(V0=fd[RAX], V1=ptr[RDI], V2=len[RSI])
+    x64_bind_label(g_mc_rt_write_all);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 48);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_st_mem(X64_R12, X64_RBP, -16, 8);
+    x64_st_mem(X64_R13, X64_RBP, -24, 8);
+    x64_mov_rr(X64_RBX, X64_RAX); // fd
+    x64_mov_rr(X64_R12, X64_RDI); // ptr
+    x64_mov_rr(X64_R13, X64_RSI); // rem
+    let wa_loop = x64_new_label();
+    let wa_done = x64_new_label();
+    if mi_is_win() {
+        let got_std = x64_new_label();
+        x64_mov_i64(X64_RCX, -11); // STD_OUTPUT_HANDLE
+        x64_cmp_imm(X64_RBX, 2);
+        x64_jcc_lbl(XCC_NE, got_std);
+        x64_mov_i64(X64_RCX, -12); // STD_ERROR_HANDLE
+        x64_bind_label(got_std);
+        x64_sub_imm(X64_RSP, 32);
+        x64_call_import(g_mc_imp_getstdhandle);
+        x64_add_imm(X64_RSP, 32);
+        x64_mov_rr(X64_RBX, X64_RAX);
+        x64_bind_label(wa_loop);
+        x64_cmp_imm(X64_R13, 0);
+        x64_jcc_lbl(XCC_LE, wa_done);
+        x64_sub_imm(X64_RSP, 48); // 32B shadow + 8B 5th arg + 8B align
+        x64_mov_rr(X64_RCX, X64_RBX);
+        x64_mov_rr(X64_RDX, X64_R12);
+        x64_mov_rr(X64_R8, X64_R13);
+        x64_lea_disp(X64_R9, X64_RBP, -32);
+        x64_st_zero(X64_RSP, 32, 8); // lpOverlapped = NULL
+        x64_call_import(g_mc_imp_writefile);
+        x64_add_imm(X64_RSP, 48);
+        x64_uxtw(X64_RAX, X64_RAX);
+        x64_test_rr(X64_RAX, X64_RAX);
+        x64_jcc_lbl(XCC_E, wa_done);
+        x64_ld_mem(X64_RAX, X64_RBP, -32, 4, false);
+        x64_test_rr(X64_RAX, X64_RAX);
+        x64_jcc_lbl(XCC_E, wa_done);
+        x64_add_rr(X64_R12, X64_RAX);
+        x64_sub_rr(X64_R13, X64_RAX);
+        x64_jmp_lbl(wa_loop);
+    } else {
+        x64_bind_label(wa_loop);
+        x64_cmp_imm(X64_R13, 0);
+        x64_jcc_lbl(XCC_LE, wa_done);
+        x64_mov_rr(X64_RDI, X64_RBX);
+        x64_mov_rr(X64_RSI, X64_R12);
+        x64_mov_rr(X64_RDX, X64_R13);
+        x64_call_import(g_mc_imp_write);
+        x64_cmp_imm(X64_RAX, 0);
+        x64_jcc_lbl(XCC_LE, wa_done);
+        x64_add_rr(X64_R12, X64_RAX);
+        x64_sub_rr(X64_R13, X64_RAX);
+        x64_jmp_lbl(wa_loop);
+    }
+    x64_bind_label(wa_done);
+    x64_ld_mem(X64_R13, X64_RBP, -24, 8, false);
+    x64_ld_mem(X64_R12, X64_RBP, -16, 8, false);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
+
+    // 2. __k_rt_print_str(V0=ptr[RAX], V1=len[RDI])
+    x64_bind_label(g_mc_rt_print_str);
+    x64_mov_rr(X64_RSI, X64_RDI);
+    x64_mov_rr(X64_RDI, X64_RAX);
+    x64_mov_i64(X64_RAX, 1);
+    x64_jmp_lbl(g_mc_rt_write_all);
+
+    // 3. __k_rt_print_nl()
+    x64_bind_label(g_mc_rt_print_nl);
+    x64_mov_i64(X64_RAX, 1);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_nl);
+    x64_mov_i64(X64_RSI, 1);
+    x64_jmp_lbl(g_mc_rt_write_all);
+
+    // 4. __k_rt_print_u64(V0=val[RAX])
+    x64_bind_label(g_mc_rt_print_u64);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 32);
+    x64_mov_rr(X64_RSI, X64_RBP); // end
+    x64_mov_rr(X64_RDI, X64_RBP); // cur
+    x64_mov_i64(X64_R8, 10);
+    let pu_loop = x64_new_label();
+    x64_bind_label(pu_loop);
+    x64_xor_r32_r32(X64_RDX, X64_RDX);
+    x64_div(X64_R8);              // RAX = q, RDX = r
+    x64_add_imm(X64_RDX, 48);
+    x64_sub_imm(X64_RDI, 1);
+    x64_st_mem(X64_RDX, X64_RDI, 0, 1);
+    x64_test_rr(X64_RAX, X64_RAX);
+    x64_jcc_lbl(XCC_NE, pu_loop);
+    x64_sub_rr(X64_RSI, X64_RDI); // len = end - cur
+    x64_mov_i64(X64_RAX, 1);      // fd = 1
+    x64_call_lbl(g_mc_rt_write_all);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
+
+    // 5. __k_rt_print_i64(V0=val[RAX])
+    x64_bind_label(g_mc_rt_print_i64);
+    x64_cmp_imm(X64_RAX, 0);
+    x64_jcc_lbl(XCC_GE, g_mc_rt_print_u64);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 32);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_neg(X64_RAX);
+    x64_mov_rr(X64_RBX, X64_RAX);
+    x64_mov_i64(X64_R9, 45); // '-'
+    x64_st_mem(X64_R9, X64_RBP, -16, 1);
+    x64_mov_i64(X64_RAX, 1);
+    x64_lea_disp(X64_RDI, X64_RBP, -16);
+    x64_mov_i64(X64_RSI, 1);
+    x64_call_lbl(g_mc_rt_write_all);
+    x64_mov_rr(X64_RAX, X64_RBX);
+    x64_call_lbl(g_mc_rt_print_u64);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
+
+    // 6. __k_rt_print_bool(V0=val[RAX])
+    x64_bind_label(g_mc_rt_print_bool);
+    let pb_false = x64_new_label();
+    x64_test_rr(X64_RAX, X64_RAX);
+    x64_jcc_lbl(XCC_E, pb_false);
+    x64_mov_i64(X64_RAX, 1);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_true);
+    x64_mov_i64(X64_RSI, 4);
+    x64_jmp_lbl(g_mc_rt_write_all);
+    x64_bind_label(pb_false);
+    x64_mov_i64(X64_RAX, 1);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_false);
+    x64_mov_i64(X64_RSI, 5);
+    x64_jmp_lbl(g_mc_rt_write_all);
+
+    // 7. __k_rt_print_f64(V0=f64_bits[RAX])
+    x64_bind_label(g_mc_rt_print_f64);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 80);
+    if mi_is_win() {
+        x64_movq_xmm_gp(3, X64_RAX);
+        x64_mov_rr(X64_R9, X64_RAX);
+        x64_lea_disp(X64_RCX, X64_RBP, -64);
+        x64_mov_i64(X64_RDX, 64);
+        x64_lea_rel(X64_R8, REL_RODATA, g_mc_ro_f64_fmt);
+        x64_sub_imm(X64_RSP, 32);
+        x64_call_import(g_mc_imp_snprintf);
+        x64_add_imm(X64_RSP, 32);
+    } else {
+        x64_movq_xmm_gp(0, X64_RAX);
+        x64_lea_disp(X64_RDI, X64_RBP, -64);
+        x64_mov_i64(X64_RSI, 64);
+        x64_lea_rel(X64_RDX, REL_RODATA, g_mc_ro_f64_fmt);
+        x64_mov_i64(X64_RAX, 1); // AL = 1 XMM vararg
+        x64_call_import(g_mc_imp_snprintf);
+    }
+    x64_sxtw(X64_RAX, X64_RAX);
+    let pf_done = x64_new_label();
+    x64_cmp_imm(X64_RAX, 0);
+    x64_jcc_lbl(XCC_LE, pf_done);
+    // Append ".0" if formatted string contains only optional '-' and digits (matches k_fmt_f64!)
+    x64_lea_disp(X64_RDI, X64_RBP, -64);
+    x64_mov_rr(X64_R9, X64_RDI);
+    x64_mov_rr(X64_R10, X64_RAX);
+    let pf_scan = x64_new_label();
+    let pf_write = x64_new_label();
+    x64_bind_label(pf_scan);
+    x64_test_rr(X64_R10, X64_R10);
+    x64_jcc_lbl(XCC_E, pf_write);
+    x64_ld_mem(X64_R11, X64_R9, 0, 1, false);
+    x64_cmp_imm(X64_R11, 46); // '.'
+    x64_jcc_lbl(XCC_E, pf_write);
+    x64_cmp_imm(X64_R11, 101); // 'e'
+    x64_jcc_lbl(XCC_E, pf_write);
+    x64_cmp_imm(X64_R11, 69); // 'E'
+    x64_jcc_lbl(XCC_E, pf_write);
+    x64_cmp_imm(X64_R11, 110); // 'n' (nan/inf)
+    x64_jcc_lbl(XCC_E, pf_write);
+    x64_cmp_imm(X64_R11, 105); // 'i' (inf)
+    x64_jcc_lbl(XCC_E, pf_write);
+    x64_add_imm(X64_R9, 1);
+    x64_sub_imm(X64_R10, 1);
+    x64_test_rr(X64_R10, X64_R10);
+    x64_jcc_lbl(XCC_NE, pf_scan);
+    // All chars were digits/'-' -> append ".0"
+    x64_mov_i64(X64_R11, 46); x64_st_mem(X64_R11, X64_R9, 0, 1);
+    x64_mov_i64(X64_R11, 48); x64_st_mem(X64_R11, X64_R9, 1, 1);
+    x64_add_imm(X64_RAX, 2);
+    x64_bind_label(pf_write);
+    x64_mov_rr(X64_RSI, X64_RAX);
+    x64_mov_i64(X64_RAX, 1);
+    x64_lea_disp(X64_RDI, X64_RBP, -64);
+    x64_call_lbl(g_mc_rt_write_all);
+    x64_bind_label(pf_done);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
+
+    // 8. __k_rt_abort(V0=msg_ptr[RAX], V1=msg_len[RDI])
+    x64_bind_label(g_mc_rt_abort);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 32);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_st_mem(X64_R12, X64_RBP, -16, 8);
+    x64_mov_rr(X64_RBX, X64_RAX);
+    x64_mov_rr(X64_R12, X64_RDI);
+    x64_mov_i64(X64_RAX, 2);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_err_pfx);
+    x64_mov_i64(X64_RSI, 21);
+    x64_call_lbl(g_mc_rt_write_all);
+    x64_mov_i64(X64_RAX, 2);
+    x64_mov_rr(X64_RDI, X64_RBX);
+    x64_mov_rr(X64_RSI, X64_R12);
+    x64_call_lbl(g_mc_rt_write_all);
+    x64_mov_i64(X64_RAX, 2);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_nl);
+    x64_mov_i64(X64_RSI, 1);
+    x64_call_lbl(g_mc_rt_write_all);
+    x64_mov_i64(X64_RAX, 1);
+    mi_call_c_i3(g_mc_imp_exit, 1);
+    x64_ret();
+
+    // 9. __k_rt_vec_ensure(V0=hdr_ptr[RAX], V1=elem_sz[RDI], V2=need_cap[RSI])
+    x64_bind_label(g_mc_rt_vec_ensure);
+    x64_ld_mem(X64_R9, X64_RAX, 16, 8, false);
+    let ve_ok = x64_new_label();
+    x64_cmp_rr(X64_RSI, X64_R9);
+    x64_jcc_lbl(XCC_LE, ve_ok);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 32);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_st_mem(X64_R12, X64_RBP, -16, 8);
+    x64_st_mem(X64_R13, X64_RBP, -24, 8);
+    x64_mov_rr(X64_RBX, X64_RAX); // hdr
+    x64_mov_rr(X64_R12, X64_RDI); // elem_sz
+    x64_lea_sib(X64_R13, X64_R9, X64_R9, 0); // cap * 2
+    let ve_c1 = x64_new_label();
+    x64_cmp_imm(X64_R13, 8);
+    x64_jcc_lbl(XCC_GE, ve_c1);
+    x64_mov_i64(X64_R13, 8);
+    x64_bind_label(ve_c1);
+    let ve_c2 = x64_new_label();
+    x64_cmp_rr(X64_R13, X64_RSI);
+    x64_jcc_lbl(XCC_GE, ve_c2);
+    x64_mov_rr(X64_R13, X64_RSI);
+    x64_bind_label(ve_c2);
+    x64_ld_mem(X64_RAX, X64_RBX, 0, 8, false); // old ptr
+    x64_mov_rr(X64_RDI, X64_R13);
+    x64_imul_rr(X64_RDI, X64_R12);             // total bytes
+    mi_call_c_i3(g_mc_imp_realloc, 2);
+    let ve_nn = x64_new_label();
+    x64_test_rr(X64_RAX, X64_RAX);
+    x64_jcc_lbl(XCC_NE, ve_nn);
+    x64_lea_rel(X64_RAX, REL_RODATA, g_mc_ro_err_oom);
+    x64_mov_i64(X64_RDI, 13);
+    x64_call_lbl(g_mc_rt_abort);
+    x64_bind_label(ve_nn);
+    x64_st_mem(X64_RAX, X64_RBX, 0, 8);
+    x64_st_mem(X64_R13, X64_RBX, 16, 8);
+    x64_ld_mem(X64_R13, X64_RBP, -24, 8, false);
+    x64_ld_mem(X64_R12, X64_RBP, -16, 8, false);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_bind_label(ve_ok);
+    x64_ret();
+
+    // 10. __k_rt_slice_eq(V0=p1[RAX], V1=n1[RDI], V2=p2[RSI], V3=n2[RDX], V4=elem_sz[RCX]) -> V0
+    x64_bind_label(g_mc_rt_slice_eq);
+    let se_no = x64_new_label();
+    let se_yes = x64_new_label();
+    let se_loop = x64_new_label();
+    x64_cmp_rr(X64_RDI, X64_RDX);
+    x64_jcc_lbl(XCC_NE, se_no);
+    x64_imul_rr(X64_RDI, X64_RCX); // total bytes
+    x64_test_rr(X64_RDI, X64_RDI);
+    x64_jcc_lbl(XCC_E, se_yes);
+    x64_bind_label(se_loop);
+    x64_ld_mem(X64_R9, X64_RAX, 0, 1, false);
+    x64_ld_mem(X64_R10, X64_RSI, 0, 1, false);
+    x64_cmp_rr(X64_R9, X64_R10);
+    x64_jcc_lbl(XCC_NE, se_no);
+    x64_add_imm(X64_RAX, 1);
+    x64_add_imm(X64_RSI, 1);
+    x64_sub_imm(X64_RDI, 1);
+    x64_jcc_lbl(XCC_NE, se_loop);
+    x64_bind_label(se_yes);
+    x64_mov_i64(X64_RAX, 1);
+    x64_ret();
+    x64_bind_label(se_no);
+    x64_xor_r32_r32(X64_RAX, X64_RAX);
+    x64_ret();
+}
 
 fn mc_emit_runtime_helpers() {
-    g_mc_imp_write = mc_intern_import("_write");
-    g_mc_imp_exit = mc_intern_import("_exit");
-    g_mc_imp_malloc = mc_intern_import("_malloc");
-    g_mc_imp_realloc = mc_intern_import("_realloc");
-    g_mc_imp_free = mc_intern_import("_free");
-    g_mc_imp_memcpy = mc_intern_import("_memcpy");
-    g_mc_imp_memmove = mc_intern_import("_memmove");
-    g_mc_imp_memset = mc_intern_import("_memset");
-    g_mc_imp_snprintf = mc_intern_import("_snprintf");
-
     g_mc_ro_nl = mc_rodata_add("\n");
     g_mc_ro_true = mc_rodata_add("true");
     g_mc_ro_false = mc_rodata_add("false");
@@ -578,17 +922,32 @@ fn mc_emit_runtime_helpers() {
     g_mc_ro_err_asrt = mc_rodata_add("assertion failed");
     g_mc_ro_err_oom = mc_rodata_add("out of memory");
 
-    g_mc_rt_write_all = mc_new_label();
-    g_mc_rt_print_str = mc_new_label();
-    g_mc_rt_print_nl = mc_new_label();
-    g_mc_rt_print_u64 = mc_new_label();
-    g_mc_rt_print_i64 = mc_new_label();
-    g_mc_rt_print_bool = mc_new_label();
-    g_mc_rt_print_f64 = mc_new_label();
-    g_mc_rt_abort = mc_new_label();
-    g_mc_rt_vec_ensure = mc_new_label();
-    g_mc_rt_slice_eq = mc_new_label();
-    g_mc_rt_init_globals = mc_new_label();
+    g_mc_rt_write_all = mi_new_label();
+    g_mc_rt_print_str = mi_new_label();
+    g_mc_rt_print_nl = mi_new_label();
+    g_mc_rt_print_u64 = mi_new_label();
+    g_mc_rt_print_i64 = mi_new_label();
+    g_mc_rt_print_bool = mi_new_label();
+    g_mc_rt_print_f64 = mi_new_label();
+    g_mc_rt_abort = mi_new_label();
+    g_mc_rt_vec_ensure = mi_new_label();
+    g_mc_rt_slice_eq = mi_new_label();
+    g_mc_rt_init_globals = mi_new_label();
+
+    if mi_is_x64() {
+        mc_emit_runtime_helpers_x64();
+        return;
+    }
+
+    g_mc_imp_write = mc_intern_import("_write");
+    g_mc_imp_exit = mc_intern_import("_exit");
+    g_mc_imp_malloc = mc_intern_import("_malloc");
+    g_mc_imp_realloc = mc_intern_import("_realloc");
+    g_mc_imp_free = mc_intern_import("_free");
+    g_mc_imp_memcpy = mc_intern_import("_memcpy");
+    g_mc_imp_memmove = mc_intern_import("_memmove");
+    g_mc_imp_memset = mc_intern_import("_memset");
+    g_mc_imp_snprintf = mc_intern_import("_snprintf");
 
     // 1. __k_rt_write_all(x0=fd, x1=ptr, x2=len)
     mc_bind_label(g_mc_rt_write_all);
@@ -713,6 +1072,26 @@ fn mc_emit_runtime_helpers() {
     let pf_done = mc_new_label();
     a64_cmp_imm(R_X0, 0);
     a64_bcond_lbl(CC_LE, pf_done);
+    // Append ".0" if formatted string contains only digits/'-' (matches k_fmt_f64!)
+    a64_add_imm(R_X9, R_SP, 16, false);
+    a64_mov(R_X10, R_X0);
+    let pf_scan = mc_new_label();
+    let pf_write = mc_new_label();
+    mc_bind_label(pf_scan);
+    a64_cbz_lbl(R_X10, pf_write);
+    a64_ld_mem(R_X11, R_X9, 0, 1, false);
+    a64_cmp_imm(R_X11, 46); a64_bcond_lbl(CC_EQ, pf_write);
+    a64_cmp_imm(R_X11, 101); a64_bcond_lbl(CC_EQ, pf_write);
+    a64_cmp_imm(R_X11, 69); a64_bcond_lbl(CC_EQ, pf_write);
+    a64_cmp_imm(R_X11, 110); a64_bcond_lbl(CC_EQ, pf_write);
+    a64_cmp_imm(R_X11, 105); a64_bcond_lbl(CC_EQ, pf_write);
+    a64_add_imm(R_X9, R_X9, 1, false);
+    a64_sub_imm(R_X10, R_X10, 1, false);
+    a64_cbnz_lbl(R_X10, pf_scan);
+    a64_mov_i64(R_X11, 46); a64_st_mem(R_X11, R_X9, 0, 1);
+    a64_mov_i64(R_X11, 48); a64_st_mem(R_X11, R_X9, 1, 1);
+    a64_add_imm(R_X0, R_X0, 2, false);
+    mc_bind_label(pf_write);
     a64_mov(R_X2, R_X0);
     a64_mov_i64(R_X0, 1);
     a64_add_imm(R_X1, R_SP, 16, false);
@@ -824,7 +1203,7 @@ recursive fn mc_mark_spec_live(sp_id: u32) {
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
     if (sf.flags & (FNF_EXTERN | FNF_SPEC)) != 0 { return; }
-    g_mc_spec_lbl[sp_id as i64] = mc_new_label();
+    g_mc_spec_lbl[sp_id as i64] = mi_new_label();
     g_mc_live_specs.push(sp_id);
     if sp.body != NO_ID { mc_scan_calls_in(sp.body); }
 }
@@ -833,11 +1212,15 @@ recursive fn mc_scan_calls_in(nid: u32) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
-    if k == NK_BLOCK || k == NK_EARLYBLOCK {
-        if k == NK_BLOCK && (n.flags & NF_FLAG6) != 0 { return; }
+    if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return; }
         var i: u32 = 0;
         while i < n.b { mc_scan_calls_in(g_ast_node_ids[(n.a + i) as i64]); i += 1; }
         mc_scan_calls_in(n.c);
+        return;
+    }
+    if k == NK_EARLYBLOCK {
+        mc_scan_calls_in(n.a);
         return;
     }
     if k == NK_IFEXPR {
@@ -941,14 +1324,14 @@ fn mc_emit_var_addr(rd: u32, vid: u32) {
         return;
     }
     if kind == 3 {
-        a64_adrp_add(rd, REL_BSS, g_mc_var_off[idx]);
+        mi_lea_rel(rd, REL_BSS, g_mc_var_off[idx]);
         return;
     }
     let off = mc_ensure_local_slot(vid);
     if g_mc_var_kind[idx] == 2 {
-        a64_ld_mem(rd, R_X29, off, 8, false);
+        mi_ld_mem(rd, R_X29, off, 8, false);
     } else {
-        a64_add_off(rd, R_X29, off);
+        mi_add_off(rd, R_X29, off);
     }
 }
 
@@ -978,6 +1361,11 @@ fn mc_add_reg_cand(vid: u32) {
         i += 1;
     }
     g_mc_reg_cands.push(vid);
+    g_mc_cand_ib_id.push(g_mc_cur_ib_id);
+}
+
+fn mc_note_cs_temp(need: i64) {
+    if need > g_mc_need_cs_temps { g_mc_need_cs_temps = need; }
 }
 
 // Conservative AST scan collecting register candidates and marking any address-taken
@@ -1020,14 +1408,21 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
     }
     if k == NK_BINARY {
         let lt_raw = tc_get_node_ty(n.a);
-        let is_seq_eq = (n.op == TK_EQ || n.op == TK_NEQ) && lt_raw != NO_ID &&
-                        (g_ast_types[lt_raw as i64].kind == TY_SLICE || g_ast_types[lt_raw as i64].kind == TY_ARRAY ||
-                         (g_ast_types[lt_raw as i64].kind == TY_REF &&
-                          (g_ast_types[g_ast_types[lt_raw as i64].sub as i64].kind == TY_SLICE ||
-                           g_ast_types[g_ast_types[lt_raw as i64].sub as i64].kind == TY_ARRAY)));
-        let c1 = mc_scan_reg_safety(n.a, is_seq_eq);
-        let c2 = mc_scan_reg_safety(n.b, is_seq_eq);
-        return c1 || c2 || is_seq_eq;
+        let lt_eff = if lt_raw != NO_ID && g_ast_types[lt_raw as i64].kind == TY_REF {
+            g_ast_types[lt_raw as i64].sub
+        } else { lt_raw };
+        let is_agg_eq = (n.op == TK_EQ || n.op == TK_NEQ) && lt_eff != NO_ID &&
+                        (g_ast_types[lt_eff as i64].kind == TY_SLICE || g_ast_types[lt_eff as i64].kind == TY_ARRAY ||
+                         g_ast_types[lt_eff as i64].kind == TY_STRUCT);
+        let need_t = !is_agg_eq && !mc_expr_is_pure_nocall(n.b);
+        if need_t {
+            g_mc_bin_depth += 1;
+            mc_note_cs_temp(g_mc_bin_depth);
+        }
+        let c1 = mc_scan_reg_safety(n.a, is_agg_eq);
+        let c2 = mc_scan_reg_safety(n.b, is_agg_eq);
+        if need_t { g_mc_bin_depth -= 1; }
+        return c1 || c2 || is_agg_eq;
     }
     if k == NK_ASSIGN {
         let pointee = (g_tc_nflags[nid as i64] & TCNF_ASSIGN_POINTEE) != 0;
@@ -1044,6 +1439,15 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
     if k == NK_VARDECL {
         if (n.flags & NF_FLAG6) != 0 { return false; }
         let vd = g_ast_vardecls[n.b as i64];
+        if vd.destruct_len > 0 {
+            let voff = g_tc_naux[nid as i64];
+            var i: u32 = 0;
+            while i < vd.destruct_len {
+                mc_mark_badreg(g_tc_var_ids[(voff + i) as i64]);
+                i += 1;
+            }
+            return mc_scan_reg_safety(g_ast_node_ids[vd.inits_off as i64], true);
+        }
         if vd.names_len > 1 && vd.inits_len == 1 {
             let voff = g_tc_naux[nid as i64];
             var i: u32 = 0;
@@ -1067,8 +1471,8 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         }
         return hc;
     }
-    if k == NK_BLOCK || k == NK_EARLYBLOCK {
-        if k == NK_BLOCK && (n.flags & NF_FLAG6) != 0 { return false; }
+    if k == NK_BLOCK {
+        if (n.flags & NF_FLAG6) != 0 { return false; }
         var hc = false;
         var i: u32 = 0;
         while i < n.b {
@@ -1078,6 +1482,9 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         if mc_scan_reg_safety(n.c, false) { hc = true; }
         return hc;
     }
+    if k == NK_EARLYBLOCK {
+        return mc_scan_reg_safety(n.a, false);
+    }
     if k == NK_IFEXPR {
         let c1 = mc_scan_reg_safety(n.a, false);
         let c2 = mc_scan_reg_safety(n.b, false);
@@ -1085,6 +1492,13 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         return c1 || c2 || c3;
     }
     if k == NK_WHILE {
+        if !mi_is_x64() && n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_BINARY {
+            let cn = g_ast_nodes[n.a as i64];
+            if cn.op == TK_LT || cn.op == TK_LTEQ || cn.op == TK_GT || cn.op == TK_GTEQ || cn.op == TK_EQ || cn.op == TK_NEQ {
+                let cok, cval = mc_try_const_i64(cn.b, tc_get_node_ty(cn.a));
+                if cok && (cval < 0 || cval > 4095) { mc_note_cs_temp(1); }
+            }
+        }
         let c1 = mc_scan_reg_safety(n.a, false);
         let c2 = mc_scan_reg_safety(n.b, false);
         return c1 || c2;
@@ -1097,6 +1511,7 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         if ik == IK_RANGE || ik == IK_COUNT {
             mc_add_reg_cand(vdef);
             mc_add_reg_cand(idxdef);
+            mc_note_cs_temp(1);
             let is_rng = g_ast_nodes[fd.iter as i64].kind == NK_RANGEEXPR;
             var hc = false;
             if is_rng {
@@ -1115,9 +1530,37 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
         return c1 || c2;
     }
     if k == NK_INLINEBLOCK {
-        return mc_scan_reg_safety(n.c, false);
+        let prev_ib = g_mc_cur_ib_id;
+        let prev_def = g_mc_ib_has_defer;
+        let cstart = g_mc_reg_cands.len;
+        var assigned_ib: i32 = 0;
+        if g_mc_ib_depth == 0 {
+            assigned_ib = g_mc_next_ib_id;
+            g_mc_next_ib_id += 1;
+            g_mc_cur_ib_id = assigned_ib;
+            g_mc_ib_has_defer = false;
+        } else {
+            g_mc_cur_ib_id = 0;
+        }
+        g_mc_ib_depth += 1;
+        let hc = mc_scan_reg_safety(n.c, false);
+        g_mc_ib_depth -= 1;
+        if assigned_ib != 0 && g_mc_ib_has_defer {
+            var ci = cstart;
+            while ci < g_mc_cand_ib_id.len {
+                if g_mc_cand_ib_id[ci] == assigned_ib { g_mc_cand_ib_id[ci] = 0; }
+                ci += 1;
+            }
+        }
+        g_mc_cur_ib_id = prev_ib;
+        g_mc_ib_has_defer = prev_def || g_mc_ib_has_defer;
+        return hc;
     }
-    if k == NK_LOOPEXPR || k == NK_DEFER || k == NK_BREAK {
+    if k == NK_DEFER {
+        g_mc_ib_has_defer = true;
+        return mc_scan_reg_safety(n.a, false);
+    }
+    if k == NK_LOOPEXPR || k == NK_BREAK {
         return mc_scan_reg_safety(n.a, false);
     }
     if k == NK_RETURN {
@@ -1276,36 +1719,39 @@ fn mc_pow2_shift(v: i64) -> i32 {
 fn mc_load_view_from_addr(base_reg: u32, ty: u32) {
     if g_mc_failed || ty == NO_ID { return; }
     let t = g_ast_types[ty as i64];
-    if base_reg != R_X9 { a64_mov(R_X9, base_reg); }
+    if base_reg != R_X9 { mi_mov(R_X9, base_reg); }
     if t.kind == TY_SLICE {
-        a64_ld_mem(R_X0, R_X9, 0, 8, false);
-        a64_ld_mem(R_X1, R_X9, 8, 8, true);
+        mi_ld_mem(R_X0, R_X9, 0, 8, false);
+        mi_ld_mem(R_X1, R_X9, 8, 8, true);
         return;
     }
     if t.kind == TY_ARRAY {
         if t.akind == AK_FIXED {
-            a64_mov(R_X0, R_X9);
-            a64_mov_i64(R_X1, mc_arr_count(ty));
+            mi_mov(R_X0, R_X9);
+            mi_mov_i64(R_X1, mc_arr_count(ty));
             return;
         }
         if t.akind == AK_LIMITED {
             let len_off = mc_align_up(mc_arr_count(ty) * mc_type_size(t.sub), 8);
-            a64_mov(R_X0, R_X9);
-            a64_ld_mem(R_X1, R_X9, len_off, 8, true);
+            mi_mov(R_X0, R_X9);
+            mi_ld_mem(R_X1, R_X9, len_off, 8, true);
             return;
         }
         // AK_GROW / AK_GROWSHRINK / AK_VAR: { ptr, len, cap }
-        a64_ld_mem(R_X0, R_X9, 0, 8, false);
-        a64_ld_mem(R_X1, R_X9, 8, 8, true);
+        mi_ld_mem(R_X0, R_X9, 0, 8, false);
+        mi_ld_mem(R_X1, R_X9, 8, 8, true);
         return;
     }
 }
 
 // Emit defers from top of g_mc_defers down to `target_base` (LIFO).
-recursive fn mc_emit_defers_down_to(target_base: i64) {
+recursive fn mc_emit_defers_down_to(target_base: i64, is_err_exit: bool = false) {
     var i = g_mc_defers.len - 1;
     while i >= target_base {
-        mc_lower_stmt(g_mc_defers[i]);
+        let is_err = i < g_mc_defer_is_err.len && g_mc_defer_is_err[i] != 0;
+        if !is_err || is_err_exit {
+            mc_lower_stmt(g_mc_defers[i]);
+        }
         i -= 1;
     }
 }
@@ -1315,6 +1761,10 @@ recursive fn mc_emit_defers_down_to(target_base: i64) {
 // Compute address of lvalue `nid` into X0. Returns the pointee TypeId (dereferencing TY_REF if `auto_deref`).
 recursive fn mc_eval_addr(nid: u32, auto_deref: bool) -> u32 {
     if g_mc_failed { return NO_ID; }
+    if nid == NO_ID || nid >= g_ast_nodes.len {
+        mc_fail(-1, 0, "internal: missing AST node in native address evaluation");
+        return NO_ID;
+    }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     var ty = tc_get_node_ty(nid);
@@ -1324,7 +1774,7 @@ recursive fn mc_eval_addr(nid: u32, auto_deref: bool) -> u32 {
         let vty = g_tc_vars[vid as i64].type_id;
         mc_emit_var_addr(R_X0, vid);
         if auto_deref && vty != NO_ID && g_ast_types[vty as i64].kind == TY_REF {
-            a64_ld_mem(R_X0, R_X0, 0, 8, false);
+            mi_ld_mem(R_X0, R_X0, 0, 8, false);
             return g_ast_types[vty as i64].sub;
         }
         return vty;
@@ -1334,9 +1784,9 @@ recursive fn mc_eval_addr(nid: u32, auto_deref: bool) -> u32 {
         if g_mc_failed { return NO_ID; }
         let fi = g_tc_naux[nid as i64] as i32;
         let foff, fty = mc_field_offset(base_ty, fi);
-        if foff != 0 { a64_add_off(R_X0, R_X0, foff); }
+        if foff != 0 { mi_add_off(R_X0, R_X0, foff); }
         if auto_deref && fty != NO_ID && g_ast_types[fty as i64].kind == TY_REF {
-            a64_ld_mem(R_X0, R_X0, 0, 8, false);
+            mi_ld_mem(R_X0, R_X0, 0, 8, false);
             return g_ast_types[fty as i64].sub;
         }
         return fty;
@@ -1354,66 +1804,66 @@ recursive fn mc_eval_addr(nid: u32, auto_deref: bool) -> u32 {
         mc_load_view_from_addr(R_X0, base_ty);
         // Fast register-resident index path: keep ptr in X9, len in X10 with ZERO stack spills!
         if ireg >= 0 || ic_ok {
-            a64_mov(R_X9, R_X0);
-            if !nobc { a64_mov(R_X10, R_X1); }
+            mi_mov(R_X9, R_X0);
+            if !nobc { mi_mov(R_X10, R_X1); }
             var idx_r: u32 = R_X0;
             if ireg >= 0 {
                 idx_r = ireg as u32;
             } else {
-                a64_mov_i64(R_X0, ic_val);
+                mi_mov_i64(R_X0, ic_val);
             }
             if !nobc {
-                let ok_lbl = mc_new_label();
-                a64_cmp_reg(idx_r, R_X10);
-                a64_bcond_lbl(CC_LO, ok_lbl);
-                a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_oob);
-                a64_mov_i64(R_X1, 19);
-                a64_bl_lbl(g_mc_rt_abort);
-                mc_bind_label(ok_lbl);
+                let ok_lbl = mi_new_label();
+                mi_cmp_reg(idx_r, R_X10);
+                mi_bcond_lbl(CC_LO, ok_lbl);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(ok_lbl);
             }
             let sh = mc_pow2_shift(esz);
             if ic_ok && ic_val >= 0 {
-                a64_add_off(R_X0, R_X9, ic_val * esz);
+                mi_add_off(R_X0, R_X9, ic_val * esz);
             } else if sh >= 0 {
-                a64_add_reg_lsl(R_X0, R_X9, idx_r, sh as u32);
+                mi_add_reg_lsl(R_X0, R_X9, idx_r, sh as u32);
             } else {
-                a64_mov_i64(R_X2, esz);
-                a64_madd(R_X0, idx_r, R_X2, R_X9);
+                mi_mov_i64(R_X2, esz);
+                mi_madd(R_X0, idx_r, R_X2, R_X9);
             }
             if auto_deref && elem_ty != NO_ID && g_ast_types[elem_ty as i64].kind == TY_REF {
-                a64_ld_mem(R_X0, R_X0, 0, 8, false);
+                mi_ld_mem(R_X0, R_X0, 0, 8, false);
                 return g_ast_types[elem_ty as i64].sub;
             }
             return elem_ty;
         }
         let p_slot = mc_alloc_slot(8, 8);
         let l_slot = if !nobc { mc_alloc_slot(8, 8) } else { 0 };
-        a64_st_mem(R_X0, R_X29, p_slot, 8);
-        if !nobc { a64_st_mem(R_X1, R_X29, l_slot, 8); }
+        mi_st_mem(R_X0, R_X29, p_slot, 8);
+        if !nobc { mi_st_mem(R_X1, R_X29, l_slot, 8); }
 
         mc_eval_scalar(n.b, idx_ty);
         if !nobc {
             // Bounds check: (u64)idx >= (u64)len -> abort
-            a64_ld_mem(R_X1, R_X29, l_slot, 8, true);
-            let ok_lbl = mc_new_label();
-            a64_cmp_reg(R_X0, R_X1);
-            a64_bcond_lbl(CC_LO, ok_lbl);
-            a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_oob);
-            a64_mov_i64(R_X1, 19);
-            a64_bl_lbl(g_mc_rt_abort);
-            mc_bind_label(ok_lbl);
+            mi_ld_mem(R_X1, R_X29, l_slot, 8, true);
+            let ok_lbl = mi_new_label();
+            mi_cmp_reg(R_X0, R_X1);
+            mi_bcond_lbl(CC_LO, ok_lbl);
+            mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+            mi_mov_i64(R_X1, 19);
+            mi_bl_lbl(g_mc_rt_abort);
+            mi_bind_label(ok_lbl);
         }
 
-        a64_ld_mem(R_X1, R_X29, p_slot, 8, false);
+        mi_ld_mem(R_X1, R_X29, p_slot, 8, false);
         let sh = mc_pow2_shift(esz);
         if sh >= 0 {
-            a64_add_reg_lsl(R_X0, R_X1, R_X0, sh as u32);
+            mi_add_reg_lsl(R_X0, R_X1, R_X0, sh as u32);
         } else {
-            a64_mov_i64(R_X2, esz);
-            a64_madd(R_X0, R_X0, R_X2, R_X1);
+            mi_mov_i64(R_X2, esz);
+            mi_madd(R_X0, R_X0, R_X2, R_X1);
         }
         if auto_deref && elem_ty != NO_ID && g_ast_types[elem_ty as i64].kind == TY_REF {
-            a64_ld_mem(R_X0, R_X0, 0, 8, false);
+            mi_ld_mem(R_X0, R_X0, 0, 8, false);
             return g_ast_types[elem_ty as i64].sub;
         }
         return elem_ty;
@@ -1437,9 +1887,9 @@ recursive fn mc_eval_addr(nid: u32, auto_deref: bool) -> u32 {
     let sz = mc_type_size(ty);
     let slot = mc_alloc_slot(sz, mc_type_align(ty));
     mc_eval_into(nid, ty, slot);
-    a64_add_off(R_X0, R_X29, slot);
+    mi_add_off(R_X0, R_X29, slot);
     if auto_deref && ty != NO_ID && g_ast_types[ty as i64].kind == TY_REF {
-        a64_ld_mem(R_X0, R_X0, 0, 8, false);
+        mi_ld_mem(R_X0, R_X0, 0, 8, false);
         return g_ast_types[ty as i64].sub;
     }
     ty
@@ -1456,29 +1906,105 @@ recursive fn mc_eval_scalar_to(nid: u32, want_ty: u32, dst_reg: u32) {
     // Fast path for direct register-allocated local/param
     let rvar = mc_try_reg_var(nid, et);
     if rvar >= 0 {
-        if (rvar as u32) != dst_reg { a64_mov(dst_reg, rvar as u32); }
+        if (rvar as u32) != dst_reg { mi_mov(dst_reg, rvar as u32); }
         return;
     }
     // Fast path for integer/bool literal
     if k == NK_INTLIT && !(et != NO_ID && g_ast_types[et as i64].kind == TY_FLT) {
-        a64_mov_i64(dst_reg, g_ast_i64s[n.a as i64]);
+        mi_mov_i64(dst_reg, g_ast_i64s[n.a as i64]);
         return;
     }
     if k == NK_BOOLLIT {
-        a64_mov_i64(dst_reg, if (n.flags & NF_FLAG0) != 0 { 1 } else { 0 });
+        mi_mov_i64(dst_reg, if (n.flags & NF_FLAG0) != 0 { 1 } else { 0 });
         return;
     }
     if k == NK_NULLLIT {
-        a64_movz(dst_reg, 0, 0);
+        mi_mov_zero(dst_reg);
         return;
     }
+    // Direct-destination fast path for pure integer unary/binary ops (eliminates redundant MOV dst, R_X0!)
+    if k == NK_UNARY && !mc_is_flt(et) && (n.op == TK_MINUS || n.op == TK_BITNOT) {
+        let ar = mc_try_reg_var(n.a, et);
+        if ar >= 0 {
+            if n.op == TK_MINUS { mi_neg(dst_reg, ar as u32); }
+            else { mi_mvn(dst_reg, ar as u32); }
+            if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
+                mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
+            }
+            return;
+        }
+    }
+    if k == NK_BINARY && !mc_is_flt(et) &&
+       (n.op == TK_PLUS || n.op == TK_MINUS || n.op == TK_MUL || n.op == TK_BITAND ||
+        n.op == TK_BITOR || n.op == TK_XOR || n.op == TK_SHL || n.op == TK_SHR) {
+        let op = n.op;
+        let is_signed = et != NO_ID && g_ast_types[et as i64].kind == TY_INT &&
+                        mc_int_signed(g_ast_types[et as i64].storage);
+        let lreg = mc_try_reg_var(n.a, et);
+        let rhs_want = if op == TK_SHL || op == TK_SHR { tc_get_node_ty(n.b) } else { et };
+        let rreg = mc_try_reg_var(n.b, rhs_want);
+        let rc_ok, rc_val = mc_try_const_i64(n.b, rhs_want);
+        if lreg >= 0 && rc_ok {
+            let la = lreg as u32;
+            let imm_lim: i64 = if mi_is_x64() { 2147483647 } else { 4095 };
+            var ok_d = false;
+            if op == TK_PLUS && rc_val >= -imm_lim && rc_val <= imm_lim {
+                if rc_val >= 0 { mi_add_imm(dst_reg, la, rc_val); } else { mi_sub_imm(dst_reg, la, -rc_val); }
+                ok_d = true;
+            } else if op == TK_MINUS && rc_val >= -imm_lim && rc_val <= imm_lim {
+                if rc_val >= 0 { mi_sub_imm(dst_reg, la, rc_val); } else { mi_add_imm(dst_reg, la, -rc_val); }
+                ok_d = true;
+            } else if mi_is_x64() && op == TK_BITAND && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                mi_and_imm(dst_reg, la, rc_val); ok_d = true;
+            } else if mi_is_x64() && op == TK_BITOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                mi_or_imm(dst_reg, la, rc_val); ok_d = true;
+            } else if mi_is_x64() && op == TK_XOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                mi_xor_imm(dst_reg, la, rc_val); ok_d = true;
+            } else if op == TK_MUL {
+                let psh = mc_pow2_shift(rc_val);
+                if psh >= 0 { mi_lsl_imm(dst_reg, la, psh as u32); ok_d = true; }
+                else if rc_val == 3 { mi_add_reg_lsl(dst_reg, la, la, 1); ok_d = true; }
+                else if rc_val == 5 { mi_add_reg_lsl(dst_reg, la, la, 2); ok_d = true; }
+                else if rc_val == 9 { mi_add_reg_lsl(dst_reg, la, la, 3); ok_d = true; }
+            } else if op == TK_SHL {
+                let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(et)) - 1)) as u32;
+                mi_lsl_imm(dst_reg, la, sh); ok_d = true;
+            } else if op == TK_SHR {
+                let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(et)) - 1)) as u32;
+                if is_signed { mi_asr_imm(dst_reg, la, sh); } else { mi_lsr_imm(dst_reg, la, sh); }
+                ok_d = true;
+            }
+            if ok_d {
+                if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
+                    mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
+                }
+                return;
+            }
+        } else if lreg >= 0 && rreg >= 0 && op != TK_SHL && op != TK_SHR {
+            let la = lreg as u32;
+            let rb = rreg as u32;
+            if op == TK_PLUS { mi_add_reg(dst_reg, la, rb); }
+            else if op == TK_MINUS { mi_sub_reg(dst_reg, la, rb); }
+            else if op == TK_MUL { mi_mul(dst_reg, la, rb); }
+            else if op == TK_BITAND { mi_and_reg(dst_reg, la, rb); }
+            else if op == TK_BITOR { mi_orr_reg(dst_reg, la, rb); }
+            else if op == TK_XOR { mi_eor_reg(dst_reg, la, rb); }
+            if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
+                mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
+            }
+            return;
+        }
+    }
     mc_eval_scalar(nid, want_ty);
-    if dst_reg != R_X0 { a64_mov(dst_reg, R_X0); }
+    if dst_reg != R_X0 { mi_mov(dst_reg, R_X0); }
 }
 
 // Helper: evaluate scalar expression `nid` into X0 (raw 64-bit value or IEEE-754 float bits).
 recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
     if g_mc_failed { return; }
+    // Never leak tail-call position into compound sub-expressions (e.g. `fib(n-1) + fib(n-2)`).
+    let saved_tail = g_mc_in_tail_pos;
+    g_mc_in_tail_pos = false;
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
     let nt = tc_get_node_ty(nid);
@@ -1492,46 +2018,39 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
     }
 
     if k == NK_INTLIT {
-        a64_mov_i64(R_X0, g_ast_i64s[n.a as i64]);
+        mi_mov_i64(R_X0, g_ast_i64s[n.a as i64]);
         if et != NO_ID && g_ast_types[et as i64].kind == TY_FLT {
-            // Int literal in float context
-            a64_scvtf_d_x(0, R_X0);
-            if mc_is_f32(et) {
-                a64_fcvt_s_from_d(0, 0);
-                a64_fmov_w_from_s(R_X0, 0);
-            } else {
-                a64_fmov_x_from_d(R_X0, 0);
-            }
+            mi_int_to_flt(R_X0, true, mc_is_f32(et));
         }
         return;
     }
     if k == NK_FLTLIT {
         let v = g_ast_f64s[n.a as i64];
         if mc_is_f32(et) {
-            a64_mov_u64(R_X0, mc_f32_bits(v as f32));
+            mi_mov_u64(R_X0, mc_f32_bits(v as f32));
         } else {
-            a64_mov_u64(R_X0, mc_f64_bits(v));
+            mi_mov_u64(R_X0, mc_f64_bits(v));
         }
         return;
     }
     if k == NK_BOOLLIT {
-        a64_mov_i64(R_X0, if (n.flags & NF_FLAG0) != 0 { 1 } else { 0 });
+        mi_mov_i64(R_X0, if (n.flags & NF_FLAG0) != 0 { 1 } else { 0 });
         return;
     }
     if k == NK_NULLLIT {
-        a64_mov_i64(R_X0, 0);
+        mi_mov_i64(R_X0, 0);
         return;
     }
     if k == NK_IDENT {
         let vid = g_tc_nsym[nid as i64];
         let vty = g_tc_vars[vid as i64].type_id;
         if vid < g_mc_var_kind.len && g_mc_var_kind[vid as i64] == 4 {
-            a64_mov(R_X0, g_mc_var_off[vid as i64] as u32);
+            mi_mov(R_X0, g_mc_var_off[vid as i64] as u32);
         } else {
             mc_emit_var_addr(R_X0, vid);
             let want_ref = et != NO_ID && g_ast_types[et as i64].kind == TY_REF;
             if vty != NO_ID && g_ast_types[vty as i64].kind == TY_REF {
-                a64_ld_mem(R_X0, R_X0, 0, 8, false);
+                mi_ld_mem(R_X0, R_X0, 0, 8, false);
                 if !want_ref {
                     mc_load_scalar_at(R_X0, R_X0, 0, g_ast_types[vty as i64].sub);
                 }
@@ -1541,30 +2060,67 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
         }
         if (g_tc_nflags[nid as i64] & TCNF_TOFLOAT) != 0 && mc_is_flt(et) {
             let signed = vty != NO_ID && g_ast_types[vty as i64].kind == TY_INT && mc_int_signed(g_ast_types[vty as i64].storage);
-            if mc_is_f32(et) {
-                if signed { a64_scvtf_s_x(0, R_X0); } else { a64_ucvtf_s_x(0, R_X0); }
-                a64_fmov_w_from_s(R_X0, 0);
-            } else {
-                if signed { a64_scvtf_d_x(0, R_X0); } else { a64_ucvtf_d_x(0, R_X0); }
-                a64_fmov_x_from_d(R_X0, 0);
-            }
+            mi_int_to_flt(R_X0, signed, mc_is_f32(et));
         }
         return;
     }
     if k == NK_DOT {
+        // Optional-chaining member access: `opt?.field` / `opt?.len` / `opt?.cap` -> T&? (0 if null)
+        if (n.flags & NF_FLAG0) != 0 {
+            let opt_ty = tc_get_node_ty(n.a);
+            mc_eval_scalar(n.a, opt_ty);
+            let done_l = mi_new_label();
+            mi_cbz_lbl(R_X0, done_l);
+            let base_ty = if opt_ty != NO_ID && g_ast_types[opt_ty as i64].kind == TY_REF {
+                g_ast_types[opt_ty as i64].sub
+            } else { opt_ty };
+            let mem = g_tc_nbi[nid as i64];
+            if mem == B_LEN || mem == B_CAP {
+                if mem == B_CAP && base_ty != NO_ID && g_ast_types[base_ty as i64].kind == TY_ARRAY {
+                    if mc_is_growable(base_ty) { mi_ld_mem(R_X0, R_X0, 16, 8, true); }
+                    else { mi_mov_i64(R_X0, mc_arr_count(base_ty)); }
+                } else {
+                    mc_load_view_from_addr(R_X0, base_ty);
+                    mi_mov(R_X0, R_X1);
+                }
+                let tslot = mc_alloc_slot(8, 8);
+                mi_st_mem(R_X0, R_X29, tslot, 8);
+                mi_add_off(R_X0, R_X29, tslot);
+            } else {
+                let fi = g_tc_naux[nid as i64] as i32;
+                let foff, fty = mc_field_offset(base_ty, fi);
+                if foff != 0 { mi_add_off(R_X0, R_X0, foff); }
+                if fty != NO_ID && g_ast_types[fty as i64].kind == TY_REF {
+                    mi_ld_mem(R_X0, R_X0, 0, 8, false);
+                } else if (g_tc_nflags[nid as i64] & TCNF_OPTCHAIN_TEMP) != 0 && fty != NO_ID {
+                    let tslot = mc_alloc_slot(mc_type_size(fty), mc_type_align(fty));
+                    if mc_is_scalar(fty) {
+                        mc_load_scalar_at(R_X1, R_X0, 0, fty);
+                        mc_store_scalar_at(R_X1, R_X29, tslot, fty);
+                    } else {
+                        mi_mov(R_X1, R_X0);
+                        mi_add_off(R_X0, R_X29, tslot);
+                        mc_emit_memcpy(R_X0, R_X1, mc_type_size(fty));
+                    }
+                    mi_add_off(R_X0, R_X29, tslot);
+                }
+            }
+            mi_bind_label(done_l);
+            return;
+        }
         let mem = g_tc_nbi[nid as i64];
         if mem == B_LEN || mem == B_CAP {
             let base_ty = mc_eval_addr(n.a, true);
             if mem == B_CAP && g_ast_types[base_ty as i64].kind == TY_ARRAY {
                 if mc_is_growable(base_ty) {
-                    a64_ld_mem(R_X0, R_X0, 16, 8, true);
+                    mi_ld_mem(R_X0, R_X0, 16, 8, true);
                 } else {
-                    a64_mov_i64(R_X0, mc_arr_count(base_ty));
+                    mi_mov_i64(R_X0, mc_arr_count(base_ty));
                 }
                 return;
             }
             mc_load_view_from_addr(R_X0, base_ty);
-            a64_mov(R_X0, R_X1);
+            mi_mov(R_X0, R_X1);
             return;
         }
         let want_ref = et != NO_ID && g_ast_types[et as i64].kind == TY_REF;
@@ -1586,22 +2142,18 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
         mc_eval_scalar(n.a, et);
         if n.op == TK_MINUS {
             if mc_is_flt(et) {
-                if mc_is_f32(et) {
-                    a64_fmov_s_from_w(0, R_X0); a64_fneg_s(0, 0); a64_fmov_w_from_s(R_X0, 0);
-                } else {
-                    a64_fmov_d_from_x(0, R_X0); a64_fneg_d(0, 0); a64_fmov_x_from_d(R_X0, 0);
-                }
+                mi_flt_neg(R_X0, mc_is_f32(et));
             } else {
-                a64_neg(R_X0, R_X0);
+                mi_neg(R_X0, R_X0);
                 if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
                     mc_narrow_int(R_X0, g_ast_types[et as i64].storage);
                 }
             }
         } else if n.op == TK_NOT {
-            a64_cmp_imm(R_X0, 0);
-            a64_cset(R_X0, CC_EQ);
+            mi_cmp_imm(R_X0, 0);
+            mi_cset(R_X0, CC_EQ);
         } else if n.op == TK_BITNOT {
-            a64_mvn(R_X0, R_X0);
+            mi_mvn(R_X0, R_X0);
             if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
                 mc_narrow_int(R_X0, g_ast_types[et as i64].storage);
             }
@@ -1612,33 +2164,33 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
         let op = n.op;
         // Short-circuit && / ||
         if op == TK_ANDAND || op == TK_OROR {
-            let done_lbl = mc_new_label();
+            let done_lbl = mi_new_label();
             mc_eval_scalar(n.a, g_tc_prim_bool);
-            a64_cmp_imm(R_X0, 0);
-            a64_cset(R_X0, CC_NE);
-            if op == TK_ANDAND { a64_cbz_lbl(R_X0, done_lbl); }
-            else { a64_cbnz_lbl(R_X0, done_lbl); }
+            mi_cmp_imm(R_X0, 0);
+            mi_cset(R_X0, CC_NE);
+            if op == TK_ANDAND { mi_cbz_lbl(R_X0, done_lbl); }
+            else { mi_cbnz_lbl(R_X0, done_lbl); }
             mc_eval_scalar(n.b, g_tc_prim_bool);
-            a64_cmp_imm(R_X0, 0);
-            a64_cset(R_X0, CC_NE);
-            mc_bind_label(done_lbl);
+            mi_cmp_imm(R_X0, 0);
+            mi_cset(R_X0, CC_NE);
+            mi_bind_label(done_lbl);
             return;
         }
         // Optional coalesce ??
         if op == TK_QQUESTION {
-            let done_lbl = mc_new_label();
+            let done_lbl = mi_new_label();
             let lt = tc_get_node_ty(n.a);
             mc_eval_scalar(n.a, lt);
             let coal_deref = (g_tc_nflags[nid as i64] & TCNF_COALESCE_DEREF) != 0;
-            let null_lbl = mc_new_label();
-            a64_cbz_lbl(R_X0, null_lbl);
+            let null_lbl = mi_new_label();
+            mi_cbz_lbl(R_X0, null_lbl);
             if coal_deref && lt != NO_ID && g_ast_types[lt as i64].kind == TY_REF {
                 mc_load_scalar_at(R_X0, R_X0, 0, g_ast_types[lt as i64].sub);
             }
-            a64_b_lbl(done_lbl);
-            mc_bind_label(null_lbl);
+            mi_b_lbl(done_lbl);
+            mi_bind_label(null_lbl);
             mc_eval_scalar(n.b, et);
-            mc_bind_label(done_lbl);
+            mi_bind_label(done_lbl);
             return;
         }
 
@@ -1649,31 +2201,157 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
             g_ast_types[lt_raw as i64].sub
         } else { lt_raw };
 
-        // Slice / array byte equality
+        // Struct field-by-field equality (== / !=)
+        if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID && g_ast_types[lt as i64].kind == TY_STRUCT {
+            let si = mc_find_sinst(lt);
+            if si == NO_ID {
+                mc_fail(n.fileidx, n.line, "unresolved struct type in equality");
+                return;
+            }
+            let inst = g_tc_sinsts[si as i64];
+            let st = g_ast_structs[inst.st_id as i64];
+            let _ = mc_eval_addr(n.a, true);
+            let sa = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, sa, 8);
+            let _ = mc_eval_addr(n.b, true);
+            let sb = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, sb, 8);
+            let ne_lbl = mi_new_label();
+            let done_lbl = mi_new_label();
+            var fi: u32 = 0;
+            while fi < st.fields_len {
+                let f = g_ast_fields[(st.fields_off + fi) as i64];
+                if !f.is_pad {
+                    let foff, ft = mc_field_offset(lt, fi as i32);
+                    let ftk = if ft != NO_ID { g_ast_types[ft as i64].kind } else { 0 };
+                    if ftk == TY_INT || ftk == TY_BOOL || ftk == TY_REF {
+                        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+                        mc_load_scalar_at(R_X0, R_X9, foff, ft);
+                        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+                        mc_load_scalar_at(R_X1, R_X9, foff, ft);
+                        mi_cmp_reg(R_X0, R_X1);
+                        mi_bcond_lbl(CC_NE, ne_lbl);
+                    } else if ftk == TY_FLT {
+                        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+                        mc_load_scalar_at(R_X0, R_X9, foff, ft);
+                        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+                        mc_load_scalar_at(R_X1, R_X9, foff, ft);
+                        mi_flt_cmp_set(TK_EQ, mc_is_f32(ft), R_X0, R_X0, R_X1);
+                        mi_cbz_lbl(R_X0, ne_lbl);
+                    } else if ftk == TY_SLICE || ftk == TY_ARRAY {
+                        let esub = g_ast_types[ft as i64].sub;
+                        let esubk = if esub != NO_ID { g_ast_types[esub as i64].kind } else { 0 };
+                        if esubk != TY_INT && esubk != TY_BOOL && esubk != TY_REF && esubk != TY_ENUM {
+                            mc_fail(n.fileidx, n.line, "struct equality with non-primitive array field not yet implemented in native backend");
+                            return;
+                        }
+                        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+                        if foff != 0 { mi_add_off(R_X9, R_X9, foff); }
+                        mc_load_view_from_addr(R_X9, ft);
+                        let p1 = mc_alloc_slot(8, 8);
+                        let n1 = mc_alloc_slot(8, 8);
+                        mi_st_mem(R_X0, R_X29, p1, 8);
+                        mi_st_mem(R_X1, R_X29, n1, 8);
+                        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+                        if foff != 0 { mi_add_off(R_X9, R_X9, foff); }
+                        mc_load_view_from_addr(R_X9, ft);
+                        mi_mov(R_X2, R_X0);
+                        mi_mov(R_X3, R_X1);
+                        mi_ld_mem(R_X0, R_X29, p1, 8, false);
+                        mi_ld_mem(R_X1, R_X29, n1, 8, true);
+                        mi_mov_i64(R_X4, mc_type_size(esub));
+                        mi_bl_lbl(g_mc_rt_slice_eq);
+                        mi_cbz_lbl(R_X0, ne_lbl);
+                    } else {
+                        mc_fail(n.fileidx, n.line, "nested composite struct equality not yet implemented in native backend");
+                        return;
+                    }
+                }
+                fi += 1;
+            }
+            mi_mov_i64(R_X0, if op == TK_EQ { 1 } else { 0 });
+            mi_b_lbl(done_lbl);
+            mi_bind_label(ne_lbl);
+            mi_mov_i64(R_X0, if op == TK_EQ { 0 } else { 1 });
+            mi_bind_label(done_lbl);
+            return;
+        }
+        if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID && g_ast_types[lt as i64].kind == TY_ENUM {
+            mc_fail(n.fileidx, n.line, "enum value equality not yet implemented in native backend");
+            return;
+        }
+
+        // Slice / array equality (integers, bools, refs, fieldless enums, and IEEE-754 floats)
         if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID &&
            (g_ast_types[lt as i64].kind == TY_SLICE || g_ast_types[lt as i64].kind == TY_ARRAY) {
             let sub_ty = g_ast_types[lt as i64].sub;
-            if sub_ty == NO_ID || (g_ast_types[sub_ty as i64].kind != TY_INT && g_ast_types[sub_ty as i64].kind != TY_BOOL) {
-                mc_fail(n.fileidx, n.line, "slice equality on non-integer elements not yet implemented in native backend");
+            let sub_k = if sub_ty != NO_ID { g_ast_types[sub_ty as i64].kind } else { 0 };
+            let is_flt_sub = sub_k == TY_FLT;
+            let is_byte_ok = sub_k == TY_INT || sub_k == TY_BOOL || sub_k == TY_REF || sub_k == TY_ENUM;
+            if sub_ty == NO_ID || (!is_byte_ok && !is_flt_sub) {
+                mc_fail(n.fileidx, n.line, "slice equality on composite elements not yet implemented in native backend");
                 return;
             }
             let lty = mc_eval_addr(n.a, true);
             mc_load_view_from_addr(R_X0, lty);
             let s_p1 = mc_alloc_slot(8, 8);
             let s_n1 = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, s_p1, 8);
-            a64_st_mem(R_X1, R_X29, s_n1, 8);
+            mi_st_mem(R_X0, R_X29, s_p1, 8);
+            mi_st_mem(R_X1, R_X29, s_n1, 8);
             let rty = mc_eval_addr(n.b, true);
             mc_load_view_from_addr(R_X0, rty);
-            a64_mov(R_X2, R_X0);
-            a64_mov(R_X3, R_X1);
-            a64_ld_mem(R_X0, R_X29, s_p1, 8, false);
-            a64_ld_mem(R_X1, R_X29, s_n1, 8, true);
-            a64_mov_i64(R_X4, mc_type_size(g_ast_types[lty as i64].sub));
-            a64_bl_lbl(g_mc_rt_slice_eq);
+            if is_flt_sub {
+                let s_p2 = mc_alloc_slot(8, 8);
+                let s_n2 = mc_alloc_slot(8, 8);
+                let s_idx = mc_alloc_slot(8, 8);
+                mi_st_mem(R_X0, R_X29, s_p2, 8);
+                mi_st_mem(R_X1, R_X29, s_n2, 8);
+                let f_no = mi_new_label();
+                let f_yes = mi_new_label();
+                let f_loop = mi_new_label();
+                let f_done = mi_new_label();
+                mi_ld_mem(R_X0, R_X29, s_n1, 8, true);
+                mi_cmp_reg(R_X0, R_X1);
+                mi_bcond_lbl(CC_NE, f_no);
+                mi_st_mem(R_XZR, R_X29, s_idx, 8);
+                let esz = mc_type_size(sub_ty);
+                let f32m = mc_is_f32(sub_ty);
+                mi_bind_label(f_loop);
+                mi_ld_mem(R_X2, R_X29, s_idx, 8, true);
+                mi_ld_mem(R_X3, R_X29, s_n1, 8, true);
+                mi_cmp_reg(R_X2, R_X3);
+                mi_bcond_lbl(CC_GE, f_yes);
+                mi_mov_i64(R_X4, esz);
+                mi_mul(R_X4, R_X2, R_X4);
+                mi_ld_mem(R_X9, R_X29, s_p1, 8, false);
+                mi_add_reg(R_X9, R_X9, R_X4);
+                mc_load_scalar_at(R_X0, R_X9, 0, sub_ty);
+                mi_ld_mem(R_X9, R_X29, s_p2, 8, false);
+                mi_add_reg(R_X9, R_X9, R_X4);
+                mc_load_scalar_at(R_X1, R_X9, 0, sub_ty);
+                mi_flt_cmp_set(TK_EQ, f32m, R_X0, R_X0, R_X1);
+                mi_cbz_lbl(R_X0, f_no);
+                mi_ld_mem(R_X2, R_X29, s_idx, 8, true);
+                mi_add_imm(R_X2, R_X2, 1);
+                mi_st_mem(R_X2, R_X29, s_idx, 8);
+                mi_b_lbl(f_loop);
+                mi_bind_label(f_yes);
+                mi_mov_i64(R_X0, 1);
+                mi_b_lbl(f_done);
+                mi_bind_label(f_no);
+                mi_mov_zero(R_X0);
+                mi_bind_label(f_done);
+            } else {
+                mi_mov(R_X2, R_X0);
+                mi_mov(R_X3, R_X1);
+                mi_ld_mem(R_X0, R_X29, s_p1, 8, false);
+                mi_ld_mem(R_X1, R_X29, s_n1, 8, true);
+                mi_mov_i64(R_X4, mc_type_size(g_ast_types[lty as i64].sub));
+                mi_bl_lbl(g_mc_rt_slice_eq);
+            }
             if op == TK_NEQ {
-                a64_cmp_imm(R_X0, 0);
-                a64_cset(R_X0, CC_EQ);
+                mi_cmp_imm(R_X0, 0);
+                mi_cset(R_X0, CC_EQ);
             }
             return;
         }
@@ -1699,46 +2377,56 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 mc_eval_scalar(n.a, op_ty);
             }
             var handled = false;
-            if op == TK_PLUS && rc_val >= -4095 && rc_val <= 4095 {
-                if rc_val >= 0 { a64_add_imm(R_X0, la, rc_val as u32, false); }
-                else { a64_sub_imm(R_X0, la, (-rc_val) as u32, false); }
+            let imm_lim: i64 = if mi_is_x64() { 2147483647 } else { 4095 };
+            if op == TK_PLUS && rc_val >= -imm_lim && rc_val <= imm_lim {
+                if rc_val >= 0 { mi_add_imm(R_X0, la, rc_val); }
+                else { mi_sub_imm(R_X0, la, -rc_val); }
                 handled = true;
-            } else if op == TK_MINUS && rc_val >= -4095 && rc_val <= 4095 {
-                if rc_val >= 0 { a64_sub_imm(R_X0, la, rc_val as u32, false); }
-                else { a64_add_imm(R_X0, la, (-rc_val) as u32, false); }
+            } else if op == TK_MINUS && rc_val >= -imm_lim && rc_val <= imm_lim {
+                if rc_val >= 0 { mi_sub_imm(R_X0, la, rc_val); }
+                else { mi_add_imm(R_X0, la, -rc_val); }
+                handled = true;
+            } else if mi_is_x64() && op == TK_BITAND && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                mi_and_imm(R_X0, la, rc_val);
+                handled = true;
+            } else if mi_is_x64() && op == TK_BITOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                mi_or_imm(R_X0, la, rc_val);
+                handled = true;
+            } else if mi_is_x64() && op == TK_XOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                mi_xor_imm(R_X0, la, rc_val);
                 handled = true;
             } else if op == TK_MUL {
                 let psh = mc_pow2_shift(rc_val);
                 if psh >= 0 {
-                    a64_lsl_imm(R_X0, la, psh as u32);
+                    mi_lsl_imm(R_X0, la, psh as u32);
                     handled = true;
                 } else if rc_val == 3 {
-                    a64_add_reg_lsl(R_X0, la, la, 1);
+                    mi_add_reg_lsl(R_X0, la, la, 1);
                     handled = true;
                 } else if rc_val == 5 {
-                    a64_add_reg_lsl(R_X0, la, la, 2);
+                    mi_add_reg_lsl(R_X0, la, la, 2);
                     handled = true;
                 } else if rc_val == 9 {
-                    a64_add_reg_lsl(R_X0, la, la, 3);
+                    mi_add_reg_lsl(R_X0, la, la, 3);
                     handled = true;
                 }
             } else if op == TK_SHL {
                 let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(op_ty)) - 1)) as u32;
-                a64_lsl_imm(R_X0, la, sh);
+                mi_lsl_imm(R_X0, la, sh);
                 handled = true;
             } else if op == TK_SHR {
                 let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(op_ty)) - 1)) as u32;
-                if is_signed { a64_asr_imm(R_X0, la, sh); }
-                else { a64_lsr_imm(R_X0, la, sh); }
+                if is_signed { mi_asr_imm(R_X0, la, sh); }
+                else { mi_lsr_imm(R_X0, la, sh); }
                 handled = true;
             } else if op == TK_EQ || op == TK_NEQ || op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ {
-                a64_cmp_imm_signed(la, rc_val);
-                if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
-                else if op == TK_NEQ { a64_cset(R_X0, CC_NE); }
-                else if op == TK_LT { a64_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
-                else if op == TK_LTEQ { a64_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
-                else if op == TK_GT { a64_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
-                else if op == TK_GTEQ { a64_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
+                mi_cmp_imm(la, rc_val);
+                if op == TK_EQ { mi_cset(R_X0, CC_EQ); }
+                else if op == TK_NEQ { mi_cset(R_X0, CC_NE); }
+                else if op == TK_LT { mi_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
+                else if op == TK_LTEQ { mi_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
+                else if op == TK_GT { mi_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
+                else if op == TK_GTEQ { mi_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
                 return;
             }
             if handled {
@@ -1747,29 +2435,29 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 }
                 return;
             }
-            if la != R_X0 { a64_mov(R_X0, la); }
-            a64_mov_i64(R_X1, rc_val);
+            if la != R_X0 { mi_mov(R_X0, la); }
+            mi_mov_i64(R_X1, rc_val);
         } else if rreg >= 0 {
             // Fast path 2: register-resident RHS (zero spill!)
             var la: u32 = R_X0;
             if lreg >= 0 { la = lreg as u32; } else { mc_eval_scalar(n.a, op_ty); }
             let rb = rreg as u32;
             if !is_flt && op != TK_DIV && op != TK_MOD {
-                if op == TK_PLUS { a64_add_reg(R_X0, la, rb); }
-                else if op == TK_MINUS { a64_sub_reg(R_X0, la, rb); }
-                else if op == TK_MUL { a64_mul(R_X0, la, rb); }
-                else if op == TK_BITAND { a64_and_reg(R_X0, la, rb); }
-                else if op == TK_BITOR { a64_orr_reg(R_X0, la, rb); }
-                else if op == TK_XOR { a64_eor_reg(R_X0, la, rb); }
+                if op == TK_PLUS { mi_add_reg(R_X0, la, rb); }
+                else if op == TK_MINUS { mi_sub_reg(R_X0, la, rb); }
+                else if op == TK_MUL { mi_mul(R_X0, la, rb); }
+                else if op == TK_BITAND { mi_and_reg(R_X0, la, rb); }
+                else if op == TK_BITOR { mi_orr_reg(R_X0, la, rb); }
+                else if op == TK_XOR { mi_eor_reg(R_X0, la, rb); }
                 else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, la, rb); }
                 else {
-                    a64_cmp_reg(la, rb);
-                    if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
-                    else if op == TK_NEQ { a64_cset(R_X0, CC_NE); }
-                    else if op == TK_LT { a64_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
-                    else if op == TK_LTEQ { a64_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
-                    else if op == TK_GT { a64_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
-                    else if op == TK_GTEQ { a64_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
+                    mi_cmp_reg(la, rb);
+                    if op == TK_EQ { mi_cset(R_X0, CC_EQ); }
+                    else if op == TK_NEQ { mi_cset(R_X0, CC_NE); }
+                    else if op == TK_LT { mi_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
+                    else if op == TK_LTEQ { mi_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
+                    else if op == TK_GT { mi_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
+                    else if op == TK_GTEQ { mi_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
                     return;
                 }
                 if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
@@ -1777,13 +2465,42 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 }
                 return;
             }
-            if la != R_X0 { a64_mov(R_X0, la); }
-            a64_mov(R_X1, rb);
+            if la != R_X0 { mi_mov(R_X0, la); }
+            mi_mov(R_X1, rb);
         } else if lreg >= 0 && mc_expr_is_pure_nocall(n.b) {
             // Fast path 3: register-resident LHS + pure RHS (zero spill!)
             mc_eval_scalar(n.b, rhs_want);
-            a64_mov(R_X1, R_X0);
-            a64_mov(R_X0, lreg as u32);
+            mi_mov(R_X1, R_X0);
+            mi_mov(R_X0, lreg as u32);
+        } else if !is_flt && op != TK_DIV && op != TK_MOD &&
+                  mc_expr_is_pure_nocall(n.b) && g_mc_scratch_depth < 3 {
+            // Fast path 3b: hold LHS in a caller-saved scratch reg [R_X5, R_X3, R_X2] across pure nocall RHS!
+            let sreg = mc_scratch_reg(g_mc_scratch_depth);
+            g_mc_scratch_depth += 1;
+            mc_eval_scalar_to(n.a, op_ty, sreg);
+            mc_eval_scalar(n.b, rhs_want);
+            g_mc_scratch_depth -= 1;
+            if op == TK_PLUS { mi_add_reg(R_X0, sreg, R_X0); }
+            else if op == TK_MINUS { mi_sub_reg(R_X0, sreg, R_X0); }
+            else if op == TK_MUL { mi_mul(R_X0, sreg, R_X0); }
+            else if op == TK_BITAND { mi_and_reg(R_X0, sreg, R_X0); }
+            else if op == TK_BITOR { mi_orr_reg(R_X0, sreg, R_X0); }
+            else if op == TK_XOR { mi_eor_reg(R_X0, sreg, R_X0); }
+            else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, sreg, R_X0); }
+            else {
+                mi_cmp_reg(sreg, R_X0);
+                if op == TK_EQ { mi_cset(R_X0, CC_EQ); }
+                else if op == TK_NEQ { mi_cset(R_X0, CC_NE); }
+                else if op == TK_LT { mi_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
+                else if op == TK_LTEQ { mi_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
+                else if op == TK_GT { mi_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
+                else if op == TK_GTEQ { mi_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
+                return;
+            }
+            if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
+                mc_narrow_int(R_X0, g_ast_types[et as i64].storage);
+            }
+            return;
         } else if g_mc_temp_reg_cur < g_mc_temp_reg_lim {
             // Fast path 4: hold LHS in a callee-saved temp reg across arbitrary RHS / recursive calls!
             let treg = g_mc_temp_reg_cur;
@@ -1792,21 +2509,21 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
             mc_eval_scalar(n.b, rhs_want);
             g_mc_temp_reg_cur -= 1;
             if !is_flt && op != TK_DIV && op != TK_MOD {
-                if op == TK_PLUS { a64_add_reg(R_X0, treg, R_X0); }
-                else if op == TK_MINUS { a64_sub_reg(R_X0, treg, R_X0); }
-                else if op == TK_MUL { a64_mul(R_X0, treg, R_X0); }
-                else if op == TK_BITAND { a64_and_reg(R_X0, treg, R_X0); }
-                else if op == TK_BITOR { a64_orr_reg(R_X0, treg, R_X0); }
-                else if op == TK_XOR { a64_eor_reg(R_X0, treg, R_X0); }
+                if op == TK_PLUS { mi_add_reg(R_X0, treg, R_X0); }
+                else if op == TK_MINUS { mi_sub_reg(R_X0, treg, R_X0); }
+                else if op == TK_MUL { mi_mul(R_X0, treg, R_X0); }
+                else if op == TK_BITAND { mi_and_reg(R_X0, treg, R_X0); }
+                else if op == TK_BITOR { mi_orr_reg(R_X0, treg, R_X0); }
+                else if op == TK_XOR { mi_eor_reg(R_X0, treg, R_X0); }
                 else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, treg, R_X0); }
                 else {
-                    a64_cmp_reg(treg, R_X0);
-                    if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
-                    else if op == TK_NEQ { a64_cset(R_X0, CC_NE); }
-                    else if op == TK_LT { a64_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
-                    else if op == TK_LTEQ { a64_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
-                    else if op == TK_GT { a64_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
-                    else if op == TK_GTEQ { a64_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
+                    mi_cmp_reg(treg, R_X0);
+                    if op == TK_EQ { mi_cset(R_X0, CC_EQ); }
+                    else if op == TK_NEQ { mi_cset(R_X0, CC_NE); }
+                    else if op == TK_LT { mi_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
+                    else if op == TK_LTEQ { mi_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
+                    else if op == TK_GT { mi_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
+                    else if op == TK_GTEQ { mi_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
                     return;
                 }
                 if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
@@ -1814,61 +2531,44 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 }
                 return;
             }
-            a64_mov(R_X1, R_X0);
-            a64_mov(R_X0, treg);
+            mi_mov(R_X1, R_X0);
+            mi_mov(R_X0, treg);
         } else {
             mc_eval_scalar(n.a, op_ty);
             let lhs_slot = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, lhs_slot, 8);
+            mi_st_mem(R_X0, R_X29, lhs_slot, 8);
             mc_eval_scalar(n.b, rhs_want);
-            a64_mov(R_X1, R_X0);
-            a64_ld_mem(R_X0, R_X29, lhs_slot, 8, false);
+            mi_mov(R_X1, R_X0);
+            mi_ld_mem(R_X0, R_X29, lhs_slot, 8, false);
         }
 
         if is_flt {
             let f32m = mc_is_f32(op_ty);
-            if f32m {
-                a64_fmov_s_from_w(0, R_X0);
-                a64_fmov_s_from_w(1, R_X1);
+            if op == TK_PLUS || op == TK_MINUS || op == TK_MUL || op == TK_DIV {
+                mi_flt_arith(op, f32m, R_X0, R_X0, R_X1);
             } else {
-                a64_fmov_d_from_x(0, R_X0);
-                a64_fmov_d_from_x(1, R_X1);
+                mi_flt_cmp_set(op, f32m, R_X0, R_X0, R_X1);
             }
-            if op == TK_PLUS { if f32m { a64_fadd_s(0, 0, 1); } else { a64_fadd_d(0, 0, 1); } }
-            else if op == TK_MINUS { if f32m { a64_fsub_s(0, 0, 1); } else { a64_fsub_d(0, 0, 1); } }
-            else if op == TK_MUL { if f32m { a64_fmul_s(0, 0, 1); } else { a64_fmul_d(0, 0, 1); } }
-            else if op == TK_DIV { if f32m { a64_fdiv_s(0, 0, 1); } else { a64_fdiv_d(0, 0, 1); } }
-            else {
-                if f32m { a64_fcmp_s(0, 1); } else { a64_fcmp_d(0, 1); }
-                if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
-                else if op == TK_NEQ { a64_cset(R_X0, CC_NE); }
-                else if op == TK_LT { a64_cset(R_X0, CC_MI); }
-                else if op == TK_LTEQ { a64_cset(R_X0, CC_LS); }
-                else if op == TK_GT { a64_cset(R_X0, CC_GT); }
-                else if op == TK_GTEQ { a64_cset(R_X0, CC_GE); }
-                return;
-            }
-            if f32m { a64_fmov_w_from_s(R_X0, 0); } else { a64_fmov_x_from_d(R_X0, 0); }
             return;
         }
 
-        if op == TK_PLUS { a64_add_reg(R_X0, R_X0, R_X1); }
-        else if op == TK_MINUS { a64_sub_reg(R_X0, R_X0, R_X1); }
-        else if op == TK_MUL { a64_mul(R_X0, R_X0, R_X1); }
+        if op == TK_PLUS { mi_add_reg(R_X0, R_X0, R_X1); }
+        else if op == TK_MINUS { mi_sub_reg(R_X0, R_X0, R_X1); }
+        else if op == TK_MUL { mi_mul(R_X0, R_X0, R_X1); }
         else if op == TK_DIV || op == TK_MOD {
             mc_emit_divmod(op == TK_MOD, is_signed, R_X0, R_X0, R_X1);
-        } else if op == TK_BITAND { a64_and_reg(R_X0, R_X0, R_X1); }
-        else if op == TK_BITOR { a64_orr_reg(R_X0, R_X0, R_X1); }
-        else if op == TK_XOR { a64_eor_reg(R_X0, R_X0, R_X1); }
+        } else if op == TK_BITAND { mi_and_reg(R_X0, R_X0, R_X1); }
+        else if op == TK_BITOR { mi_orr_reg(R_X0, R_X0, R_X1); }
+        else if op == TK_XOR { mi_eor_reg(R_X0, R_X0, R_X1); }
         else if op == TK_SHL || op == TK_SHR { mc_emit_var_shift(op, is_signed, op_ty, R_X0, R_X0, R_X1); }
         else {
-            a64_cmp_reg(R_X0, R_X1);
-            if op == TK_EQ { a64_cset(R_X0, CC_EQ); }
-            else if op == TK_NEQ { a64_cset(R_X0, CC_NE); }
-            else if op == TK_LT { a64_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
-            else if op == TK_LTEQ { a64_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
-            else if op == TK_GT { a64_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
-            else if op == TK_GTEQ { a64_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
+            mi_cmp_reg(R_X0, R_X1);
+            if op == TK_EQ { mi_cset(R_X0, CC_EQ); }
+            else if op == TK_NEQ { mi_cset(R_X0, CC_NE); }
+            else if op == TK_LT { mi_cset(R_X0, if is_signed { CC_LT } else { CC_LO }); }
+            else if op == TK_LTEQ { mi_cset(R_X0, if is_signed { CC_LE } else { CC_LS }); }
+            else if op == TK_GT { mi_cset(R_X0, if is_signed { CC_GT } else { CC_HI }); }
+            else if op == TK_GTEQ { mi_cset(R_X0, if is_signed { CC_GE } else { CC_HS }); }
             return;
         }
         if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
@@ -1883,38 +2583,19 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
         mc_eval_scalar(n.a, st);
         if ttt.kind == TY_INT {
             if stt.kind == TY_FLT {
-                let s_f32 = stt.storage == FS_F32;
-                let dst_s = mc_int_signed(ttt.storage);
-                if s_f32 {
-                    a64_fmov_s_from_w(0, R_X0);
-                    if dst_s { a64_fcvtzs_x_s(R_X0, 0); } else { a64_fcvtzu_x_s(R_X0, 0); }
-                } else {
-                    a64_fmov_d_from_x(0, R_X0);
-                    if dst_s { a64_fcvtzs_x_d(R_X0, 0); } else { a64_fcvtzu_x_d(R_X0, 0); }
-                }
+                mi_flt_to_int(R_X0, stt.storage == FS_F32, mc_int_signed(ttt.storage));
             }
             mc_narrow_int(R_X0, ttt.storage);
         } else if ttt.kind == TY_FLT {
             let d_f32 = ttt.storage == FS_F32;
             if stt.kind == TY_INT {
-                let src_s = mc_int_signed(stt.storage);
-                if d_f32 {
-                    if src_s { a64_scvtf_s_x(0, R_X0); } else { a64_ucvtf_s_x(0, R_X0); }
-                    a64_fmov_w_from_s(R_X0, 0);
-                } else {
-                    if src_s { a64_scvtf_d_x(0, R_X0); } else { a64_ucvtf_d_x(0, R_X0); }
-                    a64_fmov_x_from_d(R_X0, 0);
-                }
+                mi_int_to_flt(R_X0, mc_int_signed(stt.storage), d_f32);
             } else if stt.kind == TY_FLT && stt.storage != ttt.storage {
-                if d_f32 {
-                    a64_fmov_d_from_x(0, R_X0); a64_fcvt_s_from_d(0, 0); a64_fmov_w_from_s(R_X0, 0);
-                } else {
-                    a64_fmov_s_from_w(0, R_X0); a64_fcvt_d_from_s(0, 0); a64_fmov_x_from_d(R_X0, 0);
-                }
+                mi_flt_cvt(R_X0, d_f32);
             }
         } else if ttt.kind == TY_BOOL {
-            a64_cmp_imm(R_X0, 0);
-            a64_cset(R_X0, CC_NE);
+            mi_cmp_imm(R_X0, 0);
+            mi_cset(R_X0, CC_NE);
         }
         return;
     }
@@ -1925,7 +2606,9 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
     if k == NK_BLOCK || k == NK_IFEXPR || k == NK_EARLYBLOCK || k == NK_INLINEBLOCK {
         if !mc_is_void(et) && mc_is_scalar(et) {
             // val_slot == 0 keeps scalar results directly in X0 with zero stack spill
+            g_mc_in_tail_pos = saved_tail;
             mc_eval_into(nid, et, 0);
+            g_mc_in_tail_pos = false;
             return;
         }
         let slot = mc_alloc_slot(8, 8);
@@ -2003,43 +2686,43 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
         let ro = mc_rodata_add(s);
         let tt = g_ast_types[ty as i64];
         if tt.kind == TY_SLICE {
-            a64_adrp_add(R_X0, REL_RODATA, ro);
-            a64_mov_i64(R_X1, s.len);
-            a64_st_mem(R_X0, R_X29, dst_slot, 8);
-            a64_st_mem(R_X1, R_X29, dst_slot + 8, 8);
+            mi_lea_rel(R_X0, REL_RODATA, ro);
+            mi_mov_i64(R_X1, s.len);
+            mi_st_mem(R_X0, R_X29, dst_slot, 8);
+            mi_st_mem(R_X1, R_X29, dst_slot + 8, 8);
             return;
         }
         if mc_is_growable(ty) {
-            a64_add_off(R_X0, R_X29, dst_slot);
+            mi_add_off(R_X0, R_X29, dst_slot);
             mc_emit_zero(R_X0, 24);
             if s.len > 0 {
-                a64_add_off(R_X0, R_X29, dst_slot);
-                a64_mov_i64(R_X1, 1);
-                a64_mov_i64(R_X2, s.len);
-                a64_bl_lbl(g_mc_rt_vec_ensure);
-                a64_ld_mem(R_X0, R_X29, dst_slot, 8, false);
-                a64_adrp_add(R_X1, REL_RODATA, ro);
-                a64_mov_i64(R_X2, s.len);
-                a64_bl_import(g_mc_imp_memcpy);
-                a64_mov_i64(R_X9, s.len);
-                a64_st_mem(R_X9, R_X29, dst_slot + 8, 8);
+                mi_add_off(R_X0, R_X29, dst_slot);
+                mi_mov_i64(R_X1, 1);
+                mi_mov_i64(R_X2, s.len);
+                mi_bl_lbl(g_mc_rt_vec_ensure);
+                mi_ld_mem(R_X0, R_X29, dst_slot, 8, false);
+                mi_lea_rel(R_X1, REL_RODATA, ro);
+                mi_mov_i64(R_X2, s.len);
+                mi_call_c_i3(g_mc_imp_memcpy, 3);
+                mi_mov_i64(R_X9, s.len);
+                mi_st_mem(R_X9, R_X29, dst_slot + 8, 8);
             }
             return;
         }
         if tt.kind == TY_ARRAY {
             let sz = mc_type_size(ty);
-            a64_add_off(R_X0, R_X29, dst_slot);
+            mi_add_off(R_X0, R_X29, dst_slot);
             mc_emit_zero(R_X0, sz);
             if s.len > 0 {
-                a64_add_off(R_X0, R_X29, dst_slot);
-                a64_adrp_add(R_X1, REL_RODATA, ro);
-                a64_mov_i64(R_X2, s.len);
-                a64_bl_import(g_mc_imp_memcpy);
+                mi_add_off(R_X0, R_X29, dst_slot);
+                mi_lea_rel(R_X1, REL_RODATA, ro);
+                mi_mov_i64(R_X2, s.len);
+                mi_call_c_i3(g_mc_imp_memcpy, 3);
             }
             if tt.akind == AK_LIMITED {
                 let lo = mc_align_up(mc_arr_count(ty), 8);
-                a64_mov_i64(R_X9, s.len);
-                a64_st_mem(R_X9, R_X29, dst_slot + lo, 8);
+                mi_mov_i64(R_X9, s.len);
+                mi_st_mem(R_X9, R_X29, dst_slot + lo, 8);
             }
             return;
         }
@@ -2054,52 +2737,78 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
         mc_load_view_from_addr(R_X0, base_ty);
         let p_slot = mc_alloc_slot(8, 8);
         let l_slot = mc_alloc_slot(8, 8);
-        a64_st_mem(R_X0, R_X29, p_slot, 8);
-        a64_st_mem(R_X1, R_X29, l_slot, 8);
+        mi_st_mem(R_X0, R_X29, p_slot, 8);
+        mi_st_mem(R_X1, R_X29, l_slot, 8);
 
         let lo_slot = mc_alloc_slot(8, 8);
         if n.b != NO_ID {
             mc_eval_scalar(n.b, tc_get_node_ty(n.b));
             if (n.flags & NF_FLAG0) != 0 {
-                a64_ld_mem(R_X1, R_X29, l_slot, 8, true);
-                a64_sub_reg(R_X0, R_X1, R_X0);
+                mi_ld_mem(R_X1, R_X29, l_slot, 8, true);
+                mi_sub_reg(R_X0, R_X1, R_X0);
             }
         } else {
-            a64_mov_i64(R_X0, 0);
+            mi_mov_i64(R_X0, 0);
         }
-        a64_st_mem(R_X0, R_X29, lo_slot, 8);
+        mi_st_mem(R_X0, R_X29, lo_slot, 8);
 
         if n.c != NO_ID {
             mc_eval_scalar(n.c, tc_get_node_ty(n.c));
             if (n.flags & NF_FLAG1) != 0 {
-                a64_ld_mem(R_X1, R_X29, l_slot, 8, true);
-                a64_sub_reg(R_X0, R_X1, R_X0);
+                mi_ld_mem(R_X1, R_X29, l_slot, 8, true);
+                mi_sub_reg(R_X0, R_X1, R_X0);
             }
         } else {
-            a64_ld_mem(R_X0, R_X29, l_slot, 8, true);
+            mi_ld_mem(R_X0, R_X29, l_slot, 8, true);
         }
         // X0 = hi, X1 = lo, X2 = len; check 0 <= lo <= hi <= len
-        a64_ld_mem(R_X1, R_X29, lo_slot, 8, true);
-        a64_ld_mem(R_X2, R_X29, l_slot, 8, true);
-        let bad_sl = mc_new_label();
-        let ok_sl = mc_new_label();
-        a64_cmp_imm(R_X1, 0); a64_bcond_lbl(CC_LT, bad_sl);
-        a64_cmp_reg(R_X0, R_X1); a64_bcond_lbl(CC_LT, bad_sl);
-        a64_cmp_reg(R_X0, R_X2); a64_bcond_lbl(CC_GT, bad_sl);
-        a64_b_lbl(ok_sl);
-        mc_bind_label(bad_sl);
-        a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_oob);
-        a64_mov_i64(R_X1, 19);
-        a64_bl_lbl(g_mc_rt_abort);
-        mc_bind_label(ok_sl);
+        mi_ld_mem(R_X1, R_X29, lo_slot, 8, true);
+        mi_ld_mem(R_X2, R_X29, l_slot, 8, true);
+        let bad_sl = mi_new_label();
+        let ok_sl = mi_new_label();
+        mi_cmp_imm(R_X1, 0); mi_bcond_lbl(CC_LT, bad_sl);
+        mi_cmp_reg(R_X0, R_X1); mi_bcond_lbl(CC_LT, bad_sl);
+        mi_cmp_reg(R_X0, R_X2); mi_bcond_lbl(CC_GT, bad_sl);
+        mi_b_lbl(ok_sl);
+        mi_bind_label(bad_sl);
+        mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+        mi_mov_i64(R_X1, 19);
+        mi_bl_lbl(g_mc_rt_abort);
+        mi_bind_label(ok_sl);
 
-        a64_sub_reg(R_X3, R_X0, R_X1); // new_len = hi - lo
-        a64_mov_i64(R_X4, esz);
-        a64_mul(R_X4, R_X1, R_X4);
-        a64_ld_mem(R_X5, R_X29, p_slot, 8, false);
-        a64_add_reg(R_X5, R_X5, R_X4);
-        a64_st_mem(R_X5, R_X29, dst_slot, 8);
-        a64_st_mem(R_X3, R_X29, dst_slot + 8, 8);
+        mi_sub_reg(R_X3, R_X0, R_X1); // new_len = hi - lo
+        mi_mov_i64(R_X4, esz);
+        mi_mul(R_X4, R_X1, R_X4);
+        mi_ld_mem(R_X5, R_X29, p_slot, 8, false);
+        mi_add_reg(R_X5, R_X5, R_X4);
+        if g_ast_types[ty as i64].kind == TY_ARRAY && g_ast_types[ty as i64].akind == AK_LIMITED {
+            let cap = mc_arr_count(ty);
+            let len_off = mc_align_up(cap * esz, 8);
+            let sp_s = mc_alloc_slot(8, 8);
+            let sn_s = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X5, R_X29, sp_s, 8);
+            mi_st_mem(R_X3, R_X29, sn_s, 8);
+            let ok_lim = mi_new_label();
+            mi_cmp_imm(R_X3, cap);
+            mi_bcond_lbl(CC_LE, ok_lim);
+            mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+            mi_mov_i64(R_X1, 19);
+            mi_bl_lbl(g_mc_rt_abort);
+            mi_bind_label(ok_lim);
+            mi_ld_mem(R_X2, R_X29, sn_s, 8, true);
+            mi_st_mem(R_X2, R_X29, dst_slot + len_off, 8);
+            let skip_lim = mi_new_label();
+            mi_cbz_lbl(R_X2, skip_lim);
+            mi_mov_i64(R_X3, esz);
+            mi_mul(R_X2, R_X2, R_X3);
+            mi_add_off(R_X0, R_X29, dst_slot);
+            mi_ld_mem(R_X1, R_X29, sp_s, 8, false);
+            mi_call_c_i3(g_mc_imp_memmove, 3);
+            mi_bind_label(skip_lim);
+            return;
+        }
+        mi_st_mem(R_X5, R_X29, dst_slot, 8);
+        mi_st_mem(R_X3, R_X29, dst_slot + 8, 8);
         return;
     }
 
@@ -2107,7 +2816,7 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
     if k == NK_STRUCTLIT {
         let sl = g_ast_slits[n.b as i64];
         let sz = mc_type_size(ty);
-        a64_add_off(R_X0, R_X29, dst_slot);
+        mi_add_off(R_X0, R_X29, dst_slot);
         mc_emit_zero(R_X0, sz);
 
         let tt = g_ast_types[ty as i64];
@@ -2120,8 +2829,8 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
                 g_tc_naux[nid as i64]
             };
             let base_off: i64 = if tt.kind == TY_ENUM {
-                a64_mov_i64(R_X9, vi);
-                a64_st_mem(R_X9, R_X29, dst_slot, 4);
+                mi_mov_i64(R_X9, vi);
+                mi_st_mem(R_X9, R_X29, dst_slot, 4);
                 8
             } else { 0 };
             let ei = mc_find_einst(ty);
@@ -2184,11 +2893,11 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
     // Enum unit variant constant (e.g. Color::Red)
     if k == NK_DOT && (g_tc_nflags[nid as i64] & TCNF_VARIANT_CONST) != 0 {
         let sz = mc_type_size(ty);
-        a64_add_off(R_X0, R_X29, dst_slot);
+        mi_add_off(R_X0, R_X29, dst_slot);
         mc_emit_zero(R_X0, sz);
         let vi = g_tc_naux[nid as i64];
-        a64_mov_i64(R_X9, vi);
-        a64_st_mem(R_X9, R_X29, dst_slot, 4);
+        mi_mov_i64(R_X9, vi);
+        mi_st_mem(R_X9, R_X29, dst_slot, 4);
         return;
     }
 
@@ -2198,49 +2907,98 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
         let elem_ty = tt.sub;
         let esz = mc_type_size(elem_ty);
         if mc_is_growable(ty) {
+            mi_add_off(R_X0, R_X29, dst_slot);
+            mc_emit_zero(R_X0, 24);
             if (n.flags & NF_FLAG1) != 0 {
-                mc_fail(n.fileidx, n.line, "runtime-capacity array literal not yet implemented in native backend");
+                // Runtime-capacity growable array literal `[; cap_expr]` -> reserve cap, len=0
+                mc_eval_scalar(n.c, tc_get_node_ty(n.c));
+                let cap_ok = mi_new_label();
+                let cap_done = mi_new_label();
+                mi_cmp_imm(R_X0, 0);
+                mi_bcond_lbl(CC_GE, cap_ok);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(cap_ok);
+                mi_cbz_lbl(R_X0, cap_done);
+                mi_mov(R_X2, R_X0);
+                mi_add_off(R_X0, R_X29, dst_slot);
+                mi_mov_i64(R_X1, esz);
+                mi_bl_lbl(g_mc_rt_vec_ensure);
+                mi_bind_label(cap_done);
                 return;
             }
-            a64_add_off(R_X0, R_X29, dst_slot);
-            mc_emit_zero(R_X0, 24);
             let cnt = if (n.flags & NF_FLAG0) != 0 {
                 let ok_c, cv = tc_const_int(n.b);
                 if ok_c { cv } else { 0 }
             } else { n.b as i64 };
-            if cnt > 0 {
-                a64_add_off(R_X0, R_X29, dst_slot);
-                a64_mov_i64(R_X1, esz);
-                a64_mov_i64(R_X2, cnt);
-                a64_bl_lbl(g_mc_rt_vec_ensure);
-                a64_mov_i64(R_X9, cnt);
-                a64_st_mem(R_X9, R_X29, dst_slot + 8, 8);
+            if (n.flags & NF_FLAG0) != 0 {
+                // Repeat literal `[val; N]` — always evaluate `val` once (even if N == 0!)
                 let tmp = mc_alloc_slot(esz, mc_type_align(elem_ty));
-                if (n.flags & NF_FLAG0) != 0 {
-                    mc_eval_into(n.a, elem_ty, tmp);
-                    var ci: i64 = 0;
-                    while ci < cnt {
-                        a64_ld_mem(R_X0, R_X29, dst_slot, 8, false);
-                        if ci * esz != 0 { a64_add_off(R_X0, R_X0, ci * esz); }
-                        a64_add_off(R_X1, R_X29, tmp);
+                mc_eval_into(n.a, elem_ty, tmp);
+                if cnt > 0 {
+                    mi_add_off(R_X0, R_X29, dst_slot);
+                    mi_mov_i64(R_X1, esz);
+                    mi_mov_i64(R_X2, cnt);
+                    mi_bl_lbl(g_mc_rt_vec_ensure);
+                    mi_mov_i64(R_X9, cnt);
+                    mi_st_mem(R_X9, R_X29, dst_slot + 8, 8);
+                    if cnt <= 8 {
+                        var ci: i64 = 0;
+                        while ci < cnt {
+                            mi_ld_mem(R_X0, R_X29, dst_slot, 8, false);
+                            if ci * esz != 0 { mi_add_off(R_X0, R_X0, ci * esz); }
+                            mi_add_off(R_X1, R_X29, tmp);
+                            mc_emit_memcpy(R_X0, R_X1, esz);
+                            ci += 1;
+                        }
+                    } else {
+                        let fi_slot = mc_alloc_slot(8, 8);
+                        mi_st_mem(R_XZR, R_X29, fi_slot, 8);
+                        let fl_top = mi_new_label();
+                        let fl_end = mi_new_label();
+                        mi_bind_label(fl_top);
+                        mi_ld_mem(R_X9, R_X29, fi_slot, 8, true);
+                        mi_cmp_imm(R_X9, cnt);
+                        mi_bcond_lbl(CC_GE, fl_end);
+                        mi_mov_i64(R_X10, esz);
+                        mi_mul(R_X10, R_X9, R_X10);
+                        mi_ld_mem(R_X0, R_X29, dst_slot, 8, false);
+                        mi_add_reg(R_X0, R_X0, R_X10);
+                        mi_add_off(R_X1, R_X29, tmp);
                         mc_emit_memcpy(R_X0, R_X1, esz);
-                        ci += 1;
+                        mi_ld_mem(R_X9, R_X29, fi_slot, 8, true);
+                        mi_add_imm(R_X9, R_X9, 1);
+                        mi_st_mem(R_X9, R_X29, fi_slot, 8);
+                        mi_b_lbl(fl_top);
+                        mi_bind_label(fl_end);
                     }
-                } else {
-                    var ci: u32 = 0;
-                    while ci < n.b {
-                        mc_eval_into(g_ast_node_ids[(n.a + ci) as i64], elem_ty, tmp);
-                        a64_ld_mem(R_X0, R_X29, dst_slot, 8, false);
-                        if ci * esz != 0 { a64_add_off(R_X0, R_X0, ci * esz); }
-                        a64_add_off(R_X1, R_X29, tmp);
-                        mc_emit_memcpy(R_X0, R_X1, esz);
-                        ci += 1;
-                    }
+                }
+            } else if cnt > 0 && n.a != NO_ID {
+                mi_add_off(R_X0, R_X29, dst_slot);
+                mi_mov_i64(R_X1, esz);
+                mi_mov_i64(R_X2, cnt);
+                mi_bl_lbl(g_mc_rt_vec_ensure);
+                mi_mov_i64(R_X9, cnt);
+                mi_st_mem(R_X9, R_X29, dst_slot + 8, 8);
+                let tmp = mc_alloc_slot(esz, mc_type_align(elem_ty));
+                var ci: u32 = 0;
+                while ci < n.b {
+                    mc_eval_into(g_ast_node_ids[(n.a + ci) as i64], elem_ty, tmp);
+                    mi_ld_mem(R_X0, R_X29, dst_slot, 8, false);
+                    if ci * esz != 0 { mi_add_off(R_X0, R_X0, ci * esz); }
+                    mi_add_off(R_X1, R_X29, tmp);
+                    mc_emit_memcpy(R_X0, R_X1, esz);
+                    ci += 1;
                 }
             }
             return;
         }
         // Fixed or limited array (or slice literal backed by temp array)
+        if (n.flags & NF_FLAG1) != 0 {
+            mc_fail(n.fileidx, n.line, "runtime-sized non-growable array literal not yet implemented in native backend");
+            return;
+        }
         let cnt = if (n.flags & NF_FLAG0) != 0 {
             let ok_c, cv = tc_const_int(n.b);
             if ok_c { cv } else { mc_arr_count(ty) }
@@ -2249,21 +3007,47 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
         if tt.kind == TY_SLICE {
             target_slot = mc_alloc_slot(cnt * esz, mc_type_align(elem_ty));
         } else {
-            a64_add_off(R_X0, R_X29, dst_slot);
+            mi_add_off(R_X0, R_X29, dst_slot);
             mc_emit_zero(R_X0, mc_type_size(ty));
         }
         if (n.flags & NF_FLAG0) != 0 {
-            if cnt > 0 {
+            if cnt == 0 {
+                // Still evaluate fill expression once for side effects (fixed_array_bulk_fill.k)
+                let tmp0 = mc_alloc_slot(esz, mc_type_align(elem_ty));
+                mc_eval_into(n.a, elem_ty, tmp0);
+            } else if cnt <= 8 {
                 mc_eval_into(n.a, elem_ty, target_slot);
                 var ci: i64 = 1;
                 while ci < cnt {
-                    a64_add_off(R_X0, R_X29, target_slot + ci * esz);
-                    a64_add_off(R_X1, R_X29, target_slot);
+                    mi_add_off(R_X0, R_X29, target_slot + ci * esz);
+                    mi_add_off(R_X1, R_X29, target_slot);
                     mc_emit_memcpy(R_X0, R_X1, esz);
                     ci += 1;
                 }
+            } else {
+                mc_eval_into(n.a, elem_ty, target_slot);
+                let fi_slot = mc_alloc_slot(8, 8);
+                mi_mov_i64(R_X9, 1);
+                mi_st_mem(R_X9, R_X29, fi_slot, 8);
+                let fl_top = mi_new_label();
+                let fl_end = mi_new_label();
+                mi_bind_label(fl_top);
+                mi_ld_mem(R_X9, R_X29, fi_slot, 8, true);
+                mi_cmp_imm(R_X9, cnt);
+                mi_bcond_lbl(CC_GE, fl_end);
+                mi_mov_i64(R_X10, esz);
+                mi_mul(R_X10, R_X9, R_X10);
+                mi_add_off(R_X0, R_X29, target_slot);
+                mi_add_reg(R_X0, R_X0, R_X10);
+                mi_add_off(R_X1, R_X29, target_slot);
+                mc_emit_memcpy(R_X0, R_X1, esz);
+                mi_ld_mem(R_X9, R_X29, fi_slot, 8, true);
+                mi_add_imm(R_X9, R_X9, 1);
+                mi_st_mem(R_X9, R_X29, fi_slot, 8);
+                mi_b_lbl(fl_top);
+                mi_bind_label(fl_end);
             }
-        } else {
+        } else if n.a != NO_ID {
             var ci: u32 = 0;
             while ci < n.b {
                 mc_eval_into(g_ast_node_ids[(n.a + ci) as i64], elem_ty, target_slot + ci * esz);
@@ -2271,14 +3055,14 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
             }
         }
         if tt.kind == TY_SLICE {
-            a64_add_off(R_X0, R_X29, target_slot);
-            a64_mov_i64(R_X1, cnt);
-            a64_st_mem(R_X0, R_X29, dst_slot, 8);
-            a64_st_mem(R_X1, R_X29, dst_slot + 8, 8);
+            mi_add_off(R_X0, R_X29, target_slot);
+            mi_mov_i64(R_X1, cnt);
+            mi_st_mem(R_X0, R_X29, dst_slot, 8);
+            mi_st_mem(R_X1, R_X29, dst_slot + 8, 8);
         } else if tt.akind == AK_LIMITED {
             let lo = mc_align_up(mc_arr_count(ty) * esz, 8);
-            a64_mov_i64(R_X9, cnt);
-            a64_st_mem(R_X9, R_X29, dst_slot + lo, 8);
+            mi_mov_i64(R_X9, cnt);
+            mi_st_mem(R_X9, R_X29, dst_slot + lo, 8);
         }
         return;
     }
@@ -2291,18 +3075,18 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
         let st = tc_get_node_ty(n.a);
         if g_ast_types[ty as i64].kind == TY_ENUM && st != NO_ID && g_ast_types[st as i64].kind == TY_VARIANT {
             let vi = g_ast_types[st as i64].variant_idx;
-            a64_add_off(R_X0, R_X29, dst_slot);
+            mi_add_off(R_X0, R_X29, dst_slot);
             mc_emit_zero(R_X0, mc_type_size(ty));
-            a64_mov_i64(R_X9, vi);
-            a64_st_mem(R_X9, R_X29, dst_slot, 4);
+            mi_mov_i64(R_X9, vi);
+            mi_st_mem(R_X9, R_X29, dst_slot, 4);
             mc_eval_into(n.a, st, dst_slot + 8);
             return;
         }
         if g_ast_types[ty as i64].kind == TY_SLICE && st != NO_ID && g_ast_types[st as i64].kind == TY_ARRAY {
             let src_ty = mc_eval_addr(n.a, true);
             mc_load_view_from_addr(R_X0, src_ty);
-            a64_st_mem(R_X0, R_X29, dst_slot, 8);
-            a64_st_mem(R_X1, R_X29, dst_slot + 8, 8);
+            mi_st_mem(R_X0, R_X29, dst_slot, 8);
+            mi_st_mem(R_X1, R_X29, dst_slot + 8, 8);
             return;
         }
         mc_eval_into(n.a, ty, dst_slot);
@@ -2317,13 +3101,44 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
     if g_mc_failed { return; }
     if g_ast_types[ty as i64].kind == TY_SLICE && g_ast_types[src_ty as i64].kind == TY_ARRAY {
         mc_load_view_from_addr(R_X0, src_ty);
-        a64_st_mem(R_X0, R_X29, dst_slot, 8);
-        a64_st_mem(R_X1, R_X29, dst_slot + 8, 8);
+        mi_st_mem(R_X0, R_X29, dst_slot, 8);
+        mi_st_mem(R_X1, R_X29, dst_slot + 8, 8);
+        return;
+    }
+    // Slice or different array assigned into a limited array `T[..N]`
+    if g_ast_types[ty as i64].kind == TY_ARRAY && g_ast_types[ty as i64].akind == AK_LIMITED &&
+       (g_ast_types[src_ty as i64].kind == TY_SLICE ||
+        (g_ast_types[src_ty as i64].kind == TY_ARRAY && src_ty != ty)) {
+        let cap = mc_arr_count(ty);
+        let esz = mc_type_size(g_ast_types[ty as i64].sub);
+        let len_off = mc_align_up(cap * esz, 8);
+        mc_load_view_from_addr(R_X0, src_ty);
+        let sp_s = mc_alloc_slot(8, 8);
+        let sn_s = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, sp_s, 8);
+        mi_st_mem(R_X1, R_X29, sn_s, 8);
+        let ok_l = mi_new_label();
+        mi_cmp_imm(R_X1, cap);
+        mi_bcond_lbl(CC_LE, ok_l);
+        mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+        mi_mov_i64(R_X1, 19);
+        mi_bl_lbl(g_mc_rt_abort);
+        mi_bind_label(ok_l);
+        mi_ld_mem(R_X2, R_X29, sn_s, 8, true);
+        mi_st_mem(R_X2, R_X29, dst_slot + len_off, 8);
+        let skip_l = mi_new_label();
+        mi_cbz_lbl(R_X2, skip_l);
+        mi_mov_i64(R_X3, esz);
+        mi_mul(R_X2, R_X2, R_X3);
+        mi_add_off(R_X0, R_X29, dst_slot);
+        mi_ld_mem(R_X1, R_X29, sp_s, 8, false);
+        mi_call_c_i3(g_mc_imp_memmove, 3);
+        mi_bind_label(skip_l);
         return;
     }
     let sz = mc_type_size(ty);
-    a64_mov(R_X1, R_X0);
-    a64_add_off(R_X0, R_X29, dst_slot);
+    mi_mov(R_X1, R_X0);
+    mi_add_off(R_X0, R_X29, dst_slot);
     mc_emit_memcpy(R_X0, R_X1, sz);
 }
 
@@ -2337,30 +3152,28 @@ recursive fn mc_emit_print_arg(arg_nid: u32) {
     let t = g_ast_types[eff_ty as i64];
     if t.kind == TY_INT {
         mc_eval_scalar(arg_nid, eff_ty);
-        if mc_int_signed(t.storage) { a64_bl_lbl(g_mc_rt_print_i64); }
-        else { a64_bl_lbl(g_mc_rt_print_u64); }
+        if mc_int_signed(t.storage) { mi_bl_lbl(g_mc_rt_print_i64); }
+        else { mi_bl_lbl(g_mc_rt_print_u64); }
         return;
     }
     if t.kind == TY_BOOL {
         mc_eval_scalar(arg_nid, eff_ty);
-        a64_bl_lbl(g_mc_rt_print_bool);
+        mi_bl_lbl(g_mc_rt_print_bool);
         return;
     }
     if t.kind == TY_FLT {
         mc_eval_scalar(arg_nid, eff_ty);
         if t.storage == FS_F32 {
-            a64_fmov_s_from_w(0, R_X0);
-            a64_fcvt_d_from_s(0, 0);
-            a64_fmov_x_from_d(R_X0, 0);
+            mi_flt_cvt(R_X0, false);
         }
-        a64_bl_lbl(g_mc_rt_print_f64);
+        mi_bl_lbl(g_mc_rt_print_f64);
         return;
     }
     if (t.kind == TY_SLICE || t.kind == TY_ARRAY) &&
        g_ast_types[t.sub as i64].kind == TY_INT && g_ast_types[t.sub as i64].storage == IS_U8 {
         let base_ty = mc_eval_addr(arg_nid, true);
         mc_load_view_from_addr(R_X0, base_ty);
-        a64_bl_lbl(g_mc_rt_print_str);
+        mi_bl_lbl(g_mc_rt_print_str);
         return;
     }
     let an = g_ast_nodes[arg_nid as i64];
@@ -2370,6 +3183,10 @@ recursive fn mc_emit_print_arg(arg_nid: u32) {
 recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
     if g_mc_failed { return; }
     let n = g_ast_nodes[call_nid as i64];
+    if n.kind != NK_CALL || n.b == NO_ID || n.b >= g_ast_calls.len {
+        mc_fail(n.fileidx, n.line, "internal: invalid call node in native backend");
+        return;
+    }
     let cd = g_ast_calls[n.b as i64];
     let bi = g_tc_nbi[call_nid as i64];
 
@@ -2380,12 +3197,81 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         let acnt = g_mc_call_args.len - abase;
 
         if bi == B_PRINT {
+            if acnt <= 1 {
+                if acnt == 1 { mc_emit_print_arg(g_mc_call_args[abase]); }
+                mi_bl_lbl(g_mc_rt_print_nl);
+                g_mc_call_args.pop_n(acnt);
+                return;
+            }
+            // Evaluate all arguments left-to-right BEFORE writing stdout (matches C backend eval order!)
+            let pbase = g_mc_arg_slots.len;
             var ai: i64 = 0;
             while ai < acnt {
-                mc_emit_print_arg(g_mc_call_args[abase + ai]);
+                g_mc_arg_slots.push(0);
+                g_mc_arg_is_addr.push(0); // kind tag: 1=i64, 2=u64, 3=bool, 4=f64, 5=str_slice(16B)
                 ai += 1;
             }
-            a64_bl_lbl(g_mc_rt_print_nl);
+            ai = 0;
+            while ai < acnt {
+                let anid = g_mc_call_args[abase + ai];
+                let ty = tc_get_node_ty(anid);
+                if ty != NO_ID {
+                    let t0 = g_ast_types[ty as i64];
+                    let eff_ty = if t0.kind == TY_REF { t0.sub } else { ty };
+                    let t = g_ast_types[eff_ty as i64];
+                    if t.kind == TY_INT {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = if mc_int_signed(t.storage) { 1 } else { 2 };
+                    } else if t.kind == TY_BOOL {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 3;
+                    } else if t.kind == TY_FLT {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        if t.storage == FS_F32 { mi_flt_cvt(R_X0, false); }
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 4;
+                    } else if (t.kind == TY_SLICE || t.kind == TY_ARRAY) &&
+                              g_ast_types[t.sub as i64].kind == TY_INT && g_ast_types[t.sub as i64].storage == IS_U8 {
+                        let sl = mc_alloc_slot(16, 8);
+                        let base_ty = mc_eval_addr(anid, true);
+                        mc_load_view_from_addr(R_X0, base_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        mi_st_mem(R_X1, R_X29, sl + 8, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 5;
+                    } else {
+                        let an = g_ast_nodes[anid as i64];
+                        mc_fail(an.fileidx, an.line, "unsupported argument type for print() in native backend");
+                    }
+                }
+                ai += 1;
+            }
+            ai = 0;
+            while ai < acnt {
+                let tag = g_mc_arg_is_addr[pbase + ai];
+                let sl = g_mc_arg_slots[pbase + ai];
+                if tag == 1 { mi_ld_mem(R_X0, R_X29, sl, 8, false); mi_bl_lbl(g_mc_rt_print_i64); }
+                else if tag == 2 { mi_ld_mem(R_X0, R_X29, sl, 8, false); mi_bl_lbl(g_mc_rt_print_u64); }
+                else if tag == 3 { mi_ld_mem(R_X0, R_X29, sl, 8, false); mi_bl_lbl(g_mc_rt_print_bool); }
+                else if tag == 4 { mi_ld_mem(R_X0, R_X29, sl, 8, false); mi_bl_lbl(g_mc_rt_print_f64); }
+                else if tag == 5 {
+                    mi_ld_mem(R_X0, R_X29, sl, 8, false);
+                    mi_ld_mem(R_X1, R_X29, sl + 8, 8, true);
+                    mi_bl_lbl(g_mc_rt_print_str);
+                }
+                ai += 1;
+            }
+            g_mc_arg_slots.pop_n(acnt);
+            g_mc_arg_is_addr.pop_n(acnt);
+            mi_bl_lbl(g_mc_rt_print_nl);
             g_mc_call_args.pop_n(acnt);
             return;
         }
@@ -2400,12 +3286,12 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         if bi == B_ASSERT || bi == B_REQUIRE {
             let cond_nid = g_mc_call_args[abase];
             mc_eval_scalar(cond_nid, tc_get_node_ty(cond_nid));
-            let ok_l = mc_new_label();
-            a64_cbnz_lbl(R_X0, ok_l);
-            a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_asrt);
-            a64_mov_i64(R_X1, 16);
-            a64_bl_lbl(g_mc_rt_abort);
-            mc_bind_label(ok_l);
+            let ok_l = mi_new_label();
+            mi_cbnz_lbl(R_X0, ok_l);
+            mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_asrt);
+            mi_mov_i64(R_X1, 16);
+            mi_bl_lbl(g_mc_rt_abort);
+            mi_bind_label(ok_l);
             g_mc_call_args.pop_n(acnt);
             return;
         }
@@ -2413,14 +3299,14 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             let msg_nid = g_mc_call_args[abase];
             let mty = mc_eval_addr(msg_nid, true);
             mc_load_view_from_addr(R_X0, mty);
-            a64_bl_lbl(g_mc_rt_abort);
+            mi_bl_lbl(g_mc_rt_abort);
             g_mc_call_args.pop_n(acnt);
             return;
         }
         if bi == B_EXIT {
             let c_nid = g_mc_call_args[abase];
             mc_eval_scalar(c_nid, tc_get_node_ty(c_nid));
-            a64_bl_import(g_mc_imp_exit);
+            mi_call_c_i3(g_mc_imp_exit, 1);
             g_mc_call_args.pop_n(acnt);
             return;
         }
@@ -2429,36 +3315,80 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                 ast_str(g_prog_files[n.fileidx as i64].path)
             } else { "" };
             let ro = mc_rodata_add(p);
-            a64_adrp_add(R_X0, REL_RODATA, ro);
-            a64_mov_i64(R_X1, p.len);
+            mi_lea_rel(R_X0, REL_RODATA, ro);
+            mi_mov_i64(R_X1, p.len);
             if ret_ty != NO_ID {
-                a64_st_mem(R_X0, R_X29, ret_slot, 8);
-                a64_st_mem(R_X1, R_X29, ret_slot + 8, 8);
+                mi_st_mem(R_X0, R_X29, ret_slot, 8);
+                mi_st_mem(R_X1, R_X29, ret_slot + 8, 8);
             }
             g_mc_call_args.pop_n(acnt);
             return;
         }
         if bi == B_LINE {
-            a64_mov_i64(R_X0, n.line);
-            if ret_ty != NO_ID { a64_st_mem(R_X0, R_X29, ret_slot, 8); }
+            mi_mov_i64(R_X0, n.line);
+            if ret_ty != NO_ID { mi_st_mem(R_X0, R_X29, ret_slot, 8); }
             g_mc_call_args.pop_n(acnt);
             return;
         }
         if bi == B_COPY {
             let src_nid = g_mc_call_args[abase];
-            if ret_ty != NO_ID { mc_eval_into(src_nid, ret_ty, ret_slot); }
-            else { mc_eval_scalar(src_nid, tc_get_node_ty(call_nid)); }
+            if ret_ty != NO_ID && mc_is_growable(ret_ty) {
+                // Deep copy growable array into a fresh heap allocation (never alias backing buffer!)
+                let elem_ty = g_ast_types[ret_ty as i64].sub;
+                let esz = mc_type_size(elem_ty);
+                let src_ty = mc_eval_addr(src_nid, true);
+                mc_load_view_from_addr(R_X0, src_ty);
+                let sp_s = mc_alloc_slot(8, 8);
+                let sn_s = mc_alloc_slot(8, 8);
+                mi_st_mem(R_X0, R_X29, sp_s, 8);
+                mi_st_mem(R_X1, R_X29, sn_s, 8);
+                mi_add_off(R_X0, R_X29, ret_slot);
+                mc_emit_zero(R_X0, 24);
+                mi_ld_mem(R_X2, R_X29, sn_s, 8, true);
+                let skip_c = mi_new_label();
+                mi_cbz_lbl(R_X2, skip_c);
+                mi_add_off(R_X0, R_X29, ret_slot);
+                mi_mov_i64(R_X1, esz);
+                mi_bl_lbl(g_mc_rt_vec_ensure);
+                mi_ld_mem(R_X2, R_X29, sn_s, 8, true);
+                mi_st_mem(R_X2, R_X29, ret_slot + 8, 8);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X2, R_X2, R_X3);
+                mi_ld_mem(R_X0, R_X29, ret_slot, 8, false);
+                mi_ld_mem(R_X1, R_X29, sp_s, 8, false);
+                mi_call_c_i3(g_mc_imp_memcpy, 3);
+                mi_bind_label(skip_c);
+            } else if ret_ty != NO_ID {
+                mc_eval_into(src_nid, ret_ty, ret_slot);
+            } else {
+                mc_eval_scalar(src_nid, tc_get_node_ty(call_nid));
+            }
             g_mc_call_args.pop_n(acnt);
             return;
         }
         if bi == B_DEFAULT {
             let dty = tc_get_node_ty(call_nid);
             if mc_is_scalar(dty) {
-                a64_mov_i64(R_X0, 0);
+                mi_mov_i64(R_X0, 0);
                 if ret_ty != NO_ID { mc_store_scalar_at(R_X0, R_X29, ret_slot, dty); }
             } else if ret_ty != NO_ID {
-                a64_add_off(R_X0, R_X29, ret_slot);
+                mi_add_off(R_X0, R_X29, ret_slot);
                 mc_emit_zero(R_X0, mc_type_size(dty));
+                if dty != NO_ID && g_ast_types[dty as i64].kind == TY_STRUCT {
+                    let si = mc_find_sinst(dty);
+                    if si != NO_ID {
+                        let st = g_ast_structs[g_tc_sinsts[si as i64].st_id as i64];
+                        var fi: u32 = 0;
+                        while fi < st.fields_len {
+                            let f = g_ast_fields[(st.fields_off + fi) as i64];
+                            if !f.is_pad && f.default_val != NO_ID {
+                                let foff, ft = mc_field_offset(dty, fi as i32);
+                                mc_eval_into(f.default_val, ft, ret_slot + foff);
+                            }
+                            fi += 1;
+                        }
+                    }
+                }
             }
             g_mc_call_args.pop_n(acnt);
             return;
@@ -2467,48 +3397,74 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
             if bi == B_CAP && g_ast_types[recv_ty as i64].kind == TY_ARRAY {
                 if mc_is_growable(recv_ty) {
-                    a64_ld_mem(R_X0, R_X0, 16, 8, true);
+                    mi_ld_mem(R_X0, R_X0, 16, 8, true);
                 } else {
-                    a64_mov_i64(R_X0, mc_arr_count(recv_ty));
+                    mi_mov_i64(R_X0, mc_arr_count(recv_ty));
                 }
             } else {
                 mc_load_view_from_addr(R_X0, recv_ty);
-                a64_mov(R_X0, R_X1);
+                mi_mov(R_X0, R_X1);
             }
-            if ret_ty != NO_ID { a64_st_mem(R_X0, R_X29, ret_slot, 8); }
+            if ret_ty != NO_ID { mi_st_mem(R_X0, R_X29, ret_slot, 8); }
             g_mc_call_args.pop_n(acnt);
             return;
         }
         if bi == B_PUSH {
             let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
             let hdr_slot = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, hdr_slot, 8);
+            mi_st_mem(R_X0, R_X29, hdr_slot, 8);
             let elem_ty = g_ast_types[recv_ty as i64].sub;
             let esz = mc_type_size(elem_ty);
             let val_slot = mc_alloc_slot(esz, mc_type_align(elem_ty));
             mc_eval_into(g_mc_call_args[abase + 1], elem_ty, val_slot);
             if mc_is_growable(recv_ty) {
-                a64_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
-                a64_ld_mem(R_X2, R_X0, 8, 8, true); // len
-                a64_add_imm(R_X2, R_X2, 1, false);  // len + 1
-                a64_mov_i64(R_X1, esz);
-                a64_bl_lbl(g_mc_rt_vec_ensure);
-                a64_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
-                a64_ld_mem(R_X0, R_X9, 0, 8, false); // ptr
-                a64_ld_mem(R_X1, R_X9, 8, 8, true);  // old len
-                a64_add_imm(R_X2, R_X1, 1, false);
-                a64_st_mem(R_X2, R_X9, 8, 8);
-                a64_mov_i64(R_X3, esz);
-                a64_mul(R_X1, R_X1, R_X3);
-                a64_add_reg(R_X0, R_X0, R_X1); // &ptr[old_len]
+                mi_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X2, R_X0, 8, 8, true); // len
+                mi_add_imm(R_X2, R_X2, 1);         // len + 1
+                mi_mov_i64(R_X1, esz);
+                mi_bl_lbl(g_mc_rt_vec_ensure);
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X0, R_X9, 0, 8, false); // ptr
+                mi_ld_mem(R_X1, R_X9, 8, 8, true);  // old len
+                mi_add_imm(R_X2, R_X1, 1);
+                mi_st_mem(R_X2, R_X9, 8, 8);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X1, R_X1, R_X3);
+                mi_add_reg(R_X0, R_X0, R_X1); // &ptr[old_len]
                 let res_ptr_slot = mc_alloc_slot(8, 8);
-                a64_st_mem(R_X0, R_X29, res_ptr_slot, 8);
-                a64_add_off(R_X1, R_X29, val_slot);
+                mi_st_mem(R_X0, R_X29, res_ptr_slot, 8);
+                mi_add_off(R_X1, R_X29, val_slot);
                 mc_emit_memcpy(R_X0, R_X1, esz);
-                a64_ld_mem(R_X0, R_X29, res_ptr_slot, 8, false);
-                if ret_ty != NO_ID { a64_st_mem(R_X0, R_X29, ret_slot, 8); }
+                mi_ld_mem(R_X0, R_X29, res_ptr_slot, 8, false);
+                if ret_ty != NO_ID { mi_st_mem(R_X0, R_X29, ret_slot, 8); }
+            } else if g_ast_types[recv_ty as i64].kind == TY_ARRAY && g_ast_types[recv_ty as i64].akind == AK_LIMITED {
+                let cap = mc_arr_count(recv_ty);
+                let len_off = mc_align_up(cap * esz, 8);
+                let nobc = call_nid < g_bce_nobc.len && g_bce_nobc[call_nid as i64] != 0;
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X1, R_X9, len_off, 8, true); // old len
+                if !nobc {
+                    let ok_p = mi_new_label();
+                    mi_cmp_imm(R_X1, cap);
+                    mi_bcond_lbl(CC_LT, ok_p);
+                    mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                    mi_mov_i64(R_X1, 19);
+                    mi_bl_lbl(g_mc_rt_abort);
+                    mi_bind_label(ok_p);
+                }
+                mi_add_imm(R_X2, R_X1, 1);
+                mi_st_mem(R_X2, R_X9, len_off, 8);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X1, R_X1, R_X3);
+                mi_add_reg(R_X0, R_X9, R_X1);
+                let res_ptr_slot = mc_alloc_slot(8, 8);
+                mi_st_mem(R_X0, R_X29, res_ptr_slot, 8);
+                mi_add_off(R_X1, R_X29, val_slot);
+                mc_emit_memcpy(R_X0, R_X1, esz);
+                mi_ld_mem(R_X0, R_X29, res_ptr_slot, 8, false);
+                if ret_ty != NO_ID { mi_st_mem(R_X0, R_X29, ret_slot, 8); }
             } else {
-                mc_fail(n.fileidx, n.line, "push() on limited array not yet implemented in native backend");
+                mc_fail(n.fileidx, n.line, "push() target not supported in native backend");
             }
             g_mc_call_args.pop_n(acnt);
             return;
@@ -2516,60 +3472,84 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         if bi == B_APPEND {
             let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
             let hdr_slot = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, hdr_slot, 8);
+            mi_st_mem(R_X0, R_X29, hdr_slot, 8);
             let src_ty = mc_eval_addr(g_mc_call_args[abase + 1], true);
             mc_load_view_from_addr(R_X0, src_ty);
             let sp_slot = mc_alloc_slot(8, 8);
             let sn_slot = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, sp_slot, 8);
-            a64_st_mem(R_X1, R_X29, sn_slot, 8);
+            mi_st_mem(R_X0, R_X29, sp_slot, 8);
+            mi_st_mem(R_X1, R_X29, sn_slot, 8);
             let elem_ty = g_ast_types[recv_ty as i64].sub;
             let esz = mc_type_size(elem_ty);
             if mc_is_growable(recv_ty) {
-                let skip_l = mc_new_label();
-                a64_cbz_lbl(R_X1, skip_l);
+                let skip_l = mi_new_label();
+                mi_cbz_lbl(R_X1, skip_l);
                 let old_ptr_slot = mc_alloc_slot(8, 8);
                 let old_end_slot = mc_alloc_slot(8, 8);
-                a64_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
-                a64_ld_mem(R_X10, R_X9, 0, 8, false);
-                a64_ld_mem(R_X11, R_X9, 8, 8, true);
-                a64_mov_i64(R_X3, esz);
-                a64_mul(R_X11, R_X11, R_X3);
-                a64_add_reg(R_X11, R_X10, R_X11);
-                a64_st_mem(R_X10, R_X29, old_ptr_slot, 8);
-                a64_st_mem(R_X11, R_X29, old_end_slot, 8);
-                a64_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
-                a64_ld_mem(R_X2, R_X0, 8, 8, true);
-                a64_add_reg(R_X2, R_X2, R_X1); // len + sn
-                a64_mov_i64(R_X1, esz);
-                a64_bl_lbl(g_mc_rt_vec_ensure);
-                a64_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
-                a64_ld_mem(R_X0, R_X9, 0, 8, false);
-                a64_ld_mem(R_X1, R_X29, sp_slot, 8, false);
-                a64_ld_mem(R_X13, R_X29, old_ptr_slot, 8, false);
-                a64_ld_mem(R_X14, R_X29, old_end_slot, 8, false);
-                let no_rebase = mc_new_label();
-                a64_cmp_reg(R_X1, R_X13);
-                a64_bcond_lbl(CC_LO, no_rebase);
-                a64_cmp_reg(R_X1, R_X14);
-                a64_bcond_lbl(CC_HS, no_rebase);
-                a64_sub_reg(R_X1, R_X1, R_X13);
-                a64_add_reg(R_X1, R_X0, R_X1);
-                a64_st_mem(R_X1, R_X29, sp_slot, 8);
-                mc_bind_label(no_rebase);
-                a64_ld_mem(R_X10, R_X9, 8, 8, true);
-                a64_ld_mem(R_X11, R_X29, sn_slot, 8, true);
-                a64_add_reg(R_X12, R_X10, R_X11);
-                a64_st_mem(R_X12, R_X9, 8, 8);
-                a64_mov_i64(R_X3, esz);
-                a64_mul(R_X10, R_X10, R_X3);
-                a64_add_reg(R_X0, R_X0, R_X10);
-                a64_ld_mem(R_X1, R_X29, sp_slot, 8, false);
-                a64_mul(R_X2, R_X11, R_X3);
-                a64_bl_import(g_mc_imp_memcpy);
-                mc_bind_label(skip_l);
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X10, R_X9, 0, 8, false);
+                mi_ld_mem(R_X11, R_X9, 8, 8, true);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X11, R_X11, R_X3);
+                mi_add_reg(R_X11, R_X10, R_X11);
+                mi_st_mem(R_X10, R_X29, old_ptr_slot, 8);
+                mi_st_mem(R_X11, R_X29, old_end_slot, 8);
+                mi_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X2, R_X0, 8, 8, true);
+                mi_add_reg(R_X2, R_X2, R_X1); // len + sn
+                mi_mov_i64(R_X1, esz);
+                mi_bl_lbl(g_mc_rt_vec_ensure);
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X0, R_X9, 0, 8, false);
+                mi_ld_mem(R_X1, R_X29, sp_slot, 8, false);
+                mi_ld_mem(R_X2, R_X29, old_ptr_slot, 8, false);
+                mi_ld_mem(R_X3, R_X29, old_end_slot, 8, false);
+                let no_rebase = mi_new_label();
+                mi_cmp_reg(R_X1, R_X2);
+                mi_bcond_lbl(CC_LO, no_rebase);
+                mi_cmp_reg(R_X1, R_X3);
+                mi_bcond_lbl(CC_HS, no_rebase);
+                mi_sub_reg(R_X1, R_X1, R_X2);
+                mi_add_reg(R_X1, R_X0, R_X1);
+                mi_st_mem(R_X1, R_X29, sp_slot, 8);
+                mi_bind_label(no_rebase);
+                mi_ld_mem(R_X10, R_X9, 8, 8, true);
+                mi_ld_mem(R_X11, R_X29, sn_slot, 8, true);
+                mi_add_reg(R_X2, R_X10, R_X11);
+                mi_st_mem(R_X2, R_X9, 8, 8);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X10, R_X10, R_X3);
+                mi_add_reg(R_X0, R_X0, R_X10);
+                mi_ld_mem(R_X1, R_X29, sp_slot, 8, false);
+                mi_mul(R_X2, R_X11, R_X3);
+                mi_call_c_i3(g_mc_imp_memcpy, 3);
+                mi_bind_label(skip_l);
+            } else if g_ast_types[recv_ty as i64].kind == TY_ARRAY && g_ast_types[recv_ty as i64].akind == AK_LIMITED {
+                let cap = mc_arr_count(recv_ty);
+                let len_off = mc_align_up(cap * esz, 8);
+                let skip_l = mi_new_label();
+                mi_cbz_lbl(R_X1, skip_l);
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X10, R_X9, len_off, 8, true); // old len
+                mi_add_reg(R_X2, R_X10, R_X1);            // new len
+                let ok_a = mi_new_label();
+                mi_cmp_imm(R_X2, cap);
+                mi_bcond_lbl(CC_LE, ok_a);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(ok_a);
+                mi_st_mem(R_X2, R_X9, len_off, 8);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X10, R_X10, R_X3);
+                mi_add_reg(R_X0, R_X9, R_X10);
+                mi_ld_mem(R_X1, R_X29, sp_slot, 8, false);
+                mi_ld_mem(R_X2, R_X29, sn_slot, 8, true);
+                mi_mul(R_X2, R_X2, R_X3);
+                mi_call_c_i3(g_mc_imp_memmove, 3);
+                mi_bind_label(skip_l);
             } else {
-                mc_fail(n.fileidx, n.line, "append() on limited array not yet implemented in native backend");
+                mc_fail(n.fileidx, n.line, "append() target not supported in native backend");
             }
             g_mc_call_args.pop_n(acnt);
             return;
@@ -2577,9 +3557,12 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         if bi == B_CLEAR {
             let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
             if mc_is_growable(recv_ty) {
-                a64_st_mem(R_XZR, R_X0, 8, 8);
+                mi_st_mem(R_XZR, R_X0, 8, 8);
+            } else if g_ast_types[recv_ty as i64].kind == TY_ARRAY && g_ast_types[recv_ty as i64].akind == AK_LIMITED {
+                let len_off = mc_align_up(mc_arr_count(recv_ty) * mc_type_size(g_ast_types[recv_ty as i64].sub), 8);
+                mi_st_mem(R_XZR, R_X0, len_off, 8);
             } else {
-                mc_fail(n.fileidx, n.line, "clear() on limited array not yet implemented in native backend");
+                mc_fail(n.fileidx, n.line, "clear() target not supported in native backend");
             }
             g_mc_call_args.pop_n(acnt);
             return;
@@ -2589,29 +3572,51 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             let elem_ty = g_ast_types[recv_ty as i64].sub;
             let esz = mc_type_size(elem_ty);
             if mc_is_growable(recv_ty) {
-                a64_ld_mem(R_X1, R_X0, 8, 8, true);
-                let ok_p = mc_new_label();
-                a64_cmp_imm(R_X1, 0);
-                a64_bcond_lbl(CC_GT, ok_p);
-                a64_adrp_add(R_X0, REL_RODATA, g_mc_ro_err_oob);
-                a64_mov_i64(R_X1, 19);
-                a64_bl_lbl(g_mc_rt_abort);
-                mc_bind_label(ok_p);
-                a64_sub_imm(R_X1, R_X1, 1, false);
-                a64_st_mem(R_X1, R_X0, 8, 8);
-                a64_ld_mem(R_X2, R_X0, 0, 8, false);
-                a64_mov_i64(R_X3, esz);
-                a64_mul(R_X1, R_X1, R_X3);
-                a64_add_reg(R_X1, R_X2, R_X1);
+                mi_ld_mem(R_X1, R_X0, 8, 8, true);
+                let ok_p = mi_new_label();
+                mi_cmp_imm(R_X1, 0);
+                mi_bcond_lbl(CC_GT, ok_p);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(ok_p);
+                mi_sub_imm(R_X1, R_X1, 1);
+                mi_st_mem(R_X1, R_X0, 8, 8);
+                mi_ld_mem(R_X2, R_X0, 0, 8, false);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X1, R_X1, R_X3);
+                mi_add_reg(R_X1, R_X2, R_X1);
                 if mc_is_scalar(elem_ty) {
                     mc_load_scalar_at(R_X0, R_X1, 0, elem_ty);
                     if ret_ty != NO_ID { mc_store_scalar_at(R_X0, R_X29, ret_slot, elem_ty); }
                 } else if ret_ty != NO_ID {
-                    a64_add_off(R_X0, R_X29, ret_slot);
+                    mi_add_off(R_X0, R_X29, ret_slot);
+                    mc_emit_memcpy(R_X0, R_X1, esz);
+                }
+            } else if g_ast_types[recv_ty as i64].kind == TY_ARRAY && g_ast_types[recv_ty as i64].akind == AK_LIMITED {
+                let len_off = mc_align_up(mc_arr_count(recv_ty) * esz, 8);
+                mi_ld_mem(R_X1, R_X0, len_off, 8, true);
+                let ok_p = mi_new_label();
+                mi_cmp_imm(R_X1, 0);
+                mi_bcond_lbl(CC_GT, ok_p);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(ok_p);
+                mi_sub_imm(R_X1, R_X1, 1);
+                mi_st_mem(R_X1, R_X0, len_off, 8);
+                mi_mov_i64(R_X3, esz);
+                mi_mul(R_X1, R_X1, R_X3);
+                mi_add_reg(R_X1, R_X0, R_X1);
+                if mc_is_scalar(elem_ty) {
+                    mc_load_scalar_at(R_X0, R_X1, 0, elem_ty);
+                    if ret_ty != NO_ID { mc_store_scalar_at(R_X0, R_X29, ret_slot, elem_ty); }
+                } else if ret_ty != NO_ID {
+                    mi_add_off(R_X0, R_X29, ret_slot);
                     mc_emit_memcpy(R_X0, R_X1, esz);
                 }
             } else {
-                mc_fail(n.fileidx, n.line, "pop() on limited array not yet implemented in native backend");
+                mc_fail(n.fileidx, n.line, "pop() target not supported in native backend");
             }
             g_mc_call_args.pop_n(acnt);
             return;
@@ -2635,16 +3640,31 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
     bce_call_push_argnodes(call_nid, g_mc_call_args);
     let acnt = g_mc_call_args.len - abase;
 
-    let nparams = if is_ext { sf.params_len } else { sp.params_len };
-    if nparams > 8 {
-        g_mc_call_args.pop_n(acnt);
-        mc_fail(n.fileidx, n.line, "functions with >8 parameters not yet supported in native backend");
-        return;
+    // Optional-chaining method call: `opt?.method(args...)`
+    let is_opt_call = n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT &&
+                      (g_ast_nodes[n.a as i64].flags & NF_FLAG0) != 0 && acnt >= 1;
+    var opt_done_lbl: u32 = NO_ID;
+    var opt_recv_slot: i64 = 0;
+    if is_opt_call {
+        let recv_nid = g_mc_call_args[abase];
+        mc_eval_scalar(recv_nid, tc_get_node_ty(recv_nid));
+        opt_done_lbl = mi_new_label();
+        let opt_nonnull = mi_new_label();
+        mi_cbnz_lbl(R_X0, opt_nonnull);
+        mi_mov_zero(R_X0);
+        if ret_ty != NO_ID && mc_is_scalar(ret_ty) { mc_store_scalar_at(R_X0, R_X29, ret_slot, ret_ty); }
+        mi_b_lbl(opt_done_lbl);
+        mi_bind_label(opt_nonnull);
+        opt_recv_slot = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, opt_recv_slot, 8);
     }
+
+    let nparams = if is_ext { sf.params_len } else { sp.params_len };
+    let max_reg = mi_max_reg_args();
 
     // Fast direct-register call path for internal scalar-arg calls (zero arg stack spills!)
     let needs_sret = sp.rets_len > 1 || (sp.rets_len == 1 && !mc_is_scalar(g_tc_type_ids[sp.rets_off as i64]));
-    if !is_ext && !needs_sret {
+    if !is_ext && !is_opt_call && !needs_sret && nparams <= max_reg {
         var all_direct = nparams <= 1;
         if nparams == 1 {
             let pty0 = if sp.argtypes_len > 0 { g_tc_type_ids[sp.argtypes_off as i64] } else { g_ast_params[sf.params_off as i64].type_id };
@@ -2670,7 +3690,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                 let pty = if qi < sp.argtypes_len { g_tc_type_ids[(sp.argtypes_off + qi) as i64] } else { g_ast_params[(sf.params_off + qi) as i64].type_id };
                 let an = if qi < acnt { g_mc_call_args[abase + qi] } else { g_ast_params[(sf.params_off + qi) as i64].default_val };
                 if an != NO_ID { mc_eval_scalar_to(an, pty, qi); }
-                else { a64_movz(qi, 0, 0); }
+                else { mi_mov_zero(qi); }
                 qi += 1;
             }
             g_mc_call_args.pop_n(acnt);
@@ -2679,7 +3699,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                 mc_fail(n.fileidx, n.line, "internal: callee specialization missing native label");
                 return;
             }
-            a64_bl_lbl(lbl);
+            mi_bl_lbl(lbl);
             if sp.rets_len == 1 && ret_ty != NO_ID {
                 mc_store_scalar_at(R_X0, R_X29, ret_slot, g_tc_type_ids[sp.rets_off as i64]);
             }
@@ -2687,10 +3707,15 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         }
     }
 
-    // Evaluate all arguments into temporary frame slots first (safe across nested calls!)
-    var arg_slots:   i64[8] = [0; 8];
-    var arg_is_addr: u8[8]  = [0; 8];
-    var pi:          u32    = 0;
+    // Evaluate all arguments into temporary frame slots first (safe across nested calls & >8 params!)
+    let sbase = g_mc_arg_slots.len;
+    var pi: u32 = 0;
+    while pi < nparams {
+        g_mc_arg_slots.push(0);
+        g_mc_arg_is_addr.push(0);
+        pi += 1;
+    }
+    pi = 0;
     while pi < nparams {
         let pty = if pi < sp.argtypes_len {
             g_tc_type_ids[(sp.argtypes_off + pi) as i64]
@@ -2699,95 +3724,243 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         };
         let a_nid = if pi < acnt { g_mc_call_args[abase + pi] }
                     else { g_ast_params[(sf.params_off + pi) as i64].default_val };
+        if is_opt_call && pi == 0 {
+            g_mc_arg_slots[sbase] = opt_recv_slot;
+            g_mc_arg_is_addr[sbase] = 0;
+            pi += 1;
+            continue;
+        }
         if mc_is_scalar(pty) {
             let sl = mc_alloc_slot(8, 8);
-            arg_slots[pi as i64] = sl;
+            g_mc_arg_slots[sbase + pi] = sl;
+            g_mc_arg_is_addr[sbase + pi] = 0;
             if a_nid != NO_ID { mc_eval_scalar(a_nid, pty); }
-            else { a64_mov_i64(R_X0, 0); }
-            a64_st_mem(R_X0, R_X29, sl, 8);
+            else { mi_mov_i64(R_X0, 0); }
+            mi_st_mem(R_X0, R_X29, sl, 8);
         } else {
             let sz = mc_type_size(pty);
             let sl = mc_alloc_slot(sz, mc_type_align(pty));
-            arg_slots[pi as i64] = sl;
-            arg_is_addr[pi as i64] = 1;
+            g_mc_arg_slots[sbase + pi] = sl;
+            g_mc_arg_is_addr[sbase + pi] = 1;
             if a_nid != NO_ID { mc_eval_into(a_nid, pty, sl); }
-            else { a64_add_off(R_X0, R_X29, sl); mc_emit_zero(R_X0, sz); }
+            else { mi_add_off(R_X0, R_X29, sl); mc_emit_zero(R_X0, sz); }
         }
         pi += 1;
     }
     g_mc_call_args.pop_n(acnt);
 
-    // Load argument registers X0..X7 (and D0..D7 / S0..S7 for extern C ABI)
+    // Extern C ABI call marshaling (macOS ARM64, Linux SysV AMD64, Windows Win64)
     if is_ext {
-        var gp_i: u32 = 0;
-        var fp_i: u32 = 0;
-        pi = 0;
-        while pi < nparams {
-            if arg_is_addr[pi as i64] != 0 {
-                mc_fail(n.fileidx, n.line, "extern call with aggregate argument not yet implemented in native backend");
-                return;
-            }
-            let pty = if pi < sp.argtypes_len {
-                g_tc_type_ids[(sp.argtypes_off + pi) as i64]
-            } else {
-                g_ast_params[(sf.params_off + pi) as i64].type_id
-            };
-            if mc_is_flt(pty) {
-                if fp_i >= 8 {
-                    mc_fail(n.fileidx, n.line, "extern call with >8 float arguments not yet implemented in native backend");
-                    return;
-                }
-                a64_ld_mem(R_X16, R_X29, arg_slots[pi as i64], 8, false);
-                if mc_is_f32(pty) { a64_fmov_s_from_w(fp_i, R_X16); }
-                else { a64_fmov_d_from_x(fp_i, R_X16); }
-                fp_i += 1;
-            } else {
-                if gp_i >= 8 {
-                    mc_fail(n.fileidx, n.line, "extern call with >8 integer arguments not yet implemented in native backend");
-                    return;
-                }
-                a64_ld_mem(gp_i, R_X29, arg_slots[pi as i64], 8, false);
-                gp_i += 1;
-            }
-            pi += 1;
-        }
         if sp.rets_len > 1 || (sp.rets_len == 1 && !mc_is_scalar(g_tc_type_ids[sp.rets_off as i64]) && !mc_is_void(g_tc_type_ids[sp.rets_off as i64])) {
+            g_mc_arg_slots.pop_n(nparams as i64);
+            g_mc_arg_is_addr.pop_n(nparams as i64);
             mc_fail(n.fileidx, n.line, "extern call with aggregate/multi return not yet implemented in native backend");
             return;
         }
-        // Build Mach-O C symbol name ("_" + cname/name)
-        var imp: u32 = 0;
-        {
-            var sym: u8[>..] = "_";
-            if sf.cname.len > 0 { sym.append(ast_str(sf.cname)); }
-            else { sym.append(ast_str(sf.name)); }
-            imp = mc_intern_import(sym[..]);
+        pi = 0;
+        while pi < nparams {
+            if g_mc_arg_is_addr[sbase + pi] != 0 {
+                g_mc_arg_slots.pop_n(nparams as i64);
+                g_mc_arg_is_addr.pop_n(nparams as i64);
+                mc_fail(n.fileidx, n.line, "extern call with aggregate argument not yet implemented in native backend");
+                return;
+            }
+            pi += 1;
         }
-        a64_bl_import(imp);
+        if !mi_is_x64() {
+            var gp_i: u32 = 0;
+            var fp_i: u32 = 0;
+            pi = 0;
+            while pi < nparams {
+                let pty = if pi < sp.argtypes_len { g_tc_type_ids[(sp.argtypes_off + pi) as i64] }
+                          else { g_ast_params[(sf.params_off + pi) as i64].type_id };
+                if mc_is_flt(pty) {
+                    if fp_i >= 8 {
+                        g_mc_arg_slots.pop_n(nparams as i64);
+                        g_mc_arg_is_addr.pop_n(nparams as i64);
+                        mc_fail(n.fileidx, n.line, "extern call with >8 float arguments not yet implemented in native backend");
+                        return;
+                    }
+                    a64_ld_mem(R_X16, R_X29, g_mc_arg_slots[sbase + pi], 8, false);
+                    if mc_is_f32(pty) { a64_fmov_s_from_w(fp_i, R_X16); } else { a64_fmov_d_from_x(fp_i, R_X16); }
+                    fp_i += 1;
+                } else {
+                    if gp_i >= 8 {
+                        g_mc_arg_slots.pop_n(nparams as i64);
+                        g_mc_arg_is_addr.pop_n(nparams as i64);
+                        mc_fail(n.fileidx, n.line, "extern call with >8 integer arguments not yet implemented in native backend");
+                        return;
+                    }
+                    a64_ld_mem(gp_i, R_X29, g_mc_arg_slots[sbase + pi], 8, false);
+                    gp_i += 1;
+                }
+                pi += 1;
+            }
+            g_mc_arg_slots.pop_n(nparams as i64);
+            g_mc_arg_is_addr.pop_n(nparams as i64);
+            var imp: u32 = 0;
+            {
+                var sym: u8[>..] = "_";
+                if sf.cname.len > 0 { sym.append(ast_str(sf.cname)); } else { sym.append(ast_str(sf.name)); }
+                imp = mc_intern_import(sym[..]);
+            }
+            a64_bl_import(imp);
+            if sp.rets_len > 0 {
+                let r0 = g_tc_type_ids[sp.rets_off as i64];
+                if mc_is_flt(r0) {
+                    if mc_is_f32(r0) { a64_fmov_w_from_s(R_X0, 0); } else { a64_fmov_x_from_d(R_X0, 0); }
+                }
+                if ret_ty != NO_ID { mc_store_scalar_at(R_X0, R_X29, ret_slot, r0); }
+            }
+            return;
+        }
+        // x86_64 extern symbol lookup (Linux libc/libm or Windows msvcrt/ucrtbase for C99 math)
+        let raw_nm = if sf.cname.len > 0 { ast_str(sf.cname) } else { ast_str(sf.name) };
+        if mi_is_win() && raw_nm == "fabsf" && nparams == 1 {
+            // Windows ucrtbase.dll does not export fabsf (MSVC <math.h> inlines it); clear IEEE-754 sign bit directly.
+            x64_ld_mem(X64_RAX, X64_RBP, g_mc_arg_slots[sbase], 4, false);
+            x64_and_imm(X64_RAX, 0x7FFFFFFF);
+            g_mc_arg_slots.pop_n(nparams as i64);
+            g_mc_arg_is_addr.pop_n(nparams as i64);
+            if sp.rets_len > 0 && ret_ty != NO_ID {
+                let r0 = g_tc_type_ids[sp.rets_off as i64];
+                mc_store_scalar_at(R_X0, R_X29, ret_slot, r0);
+            }
+            return;
+        }
+        var dll_tag: u8 = X64_DLL_LIBC;
+        if raw_nm == "sin" || raw_nm == "cos" || raw_nm == "tan" || raw_nm == "asin" || raw_nm == "acos" ||
+           raw_nm == "atan" || raw_nm == "atan2" || raw_nm == "sqrt" || raw_nm == "pow" || raw_nm == "exp" ||
+           raw_nm == "exp2" || raw_nm == "expm1" || raw_nm == "log" || raw_nm == "log2" || raw_nm == "log10" ||
+           raw_nm == "log1p" || raw_nm == "logb" || raw_nm == "ilogb" || raw_nm == "scalbn" || raw_nm == "ldexp" ||
+           raw_nm == "frexp" || raw_nm == "modf" || raw_nm == "floor" || raw_nm == "ceil" || raw_nm == "trunc" ||
+           raw_nm == "round" || raw_nm == "rint" || raw_nm == "nearbyint" || raw_nm == "fabs" || raw_nm == "fmod" ||
+           raw_nm == "remainder" || raw_nm == "remquo" || raw_nm == "fma" || raw_nm == "hypot" || raw_nm == "cbrt" ||
+           raw_nm == "fmin" || raw_nm == "fmax" || raw_nm == "fdim" || raw_nm == "nextafter" || raw_nm == "copysign" ||
+           raw_nm == "sinh" || raw_nm == "cosh" || raw_nm == "tanh" || raw_nm == "asinh" || raw_nm == "acosh" ||
+           raw_nm == "atanh" || raw_nm == "erf" || raw_nm == "erfc" || raw_nm == "tgamma" || raw_nm == "lgamma" ||
+           raw_nm == "sinf" || raw_nm == "cosf" || raw_nm == "tanf" || raw_nm == "asinf" || raw_nm == "acosf" ||
+           raw_nm == "atanf" || raw_nm == "atan2f" || raw_nm == "sqrtf" || raw_nm == "powf" || raw_nm == "expf" ||
+           raw_nm == "exp2f" || raw_nm == "expm1f" || raw_nm == "logf" || raw_nm == "log2f" || raw_nm == "log10f" ||
+           raw_nm == "log1pf" || raw_nm == "logbf" || raw_nm == "ilogbf" || raw_nm == "scalbnf" || raw_nm == "ldexpf" ||
+           raw_nm == "frexpf" || raw_nm == "modff" || raw_nm == "floorf" || raw_nm == "ceilf" || raw_nm == "truncf" ||
+           raw_nm == "roundf" || raw_nm == "rintf" || raw_nm == "nearbyintf" || raw_nm == "fabsf" || raw_nm == "fmodf" ||
+           raw_nm == "remainderf" || raw_nm == "remquof" || raw_nm == "fmaf" || raw_nm == "hypotf" || raw_nm == "cbrtf" ||
+           raw_nm == "fminf" || raw_nm == "fmaxf" || raw_nm == "fdimf" || raw_nm == "nextafterf" || raw_nm == "copysignf" ||
+           raw_nm == "sinhf" || raw_nm == "coshf" || raw_nm == "tanhf" || raw_nm == "asinhf" || raw_nm == "acoshf" ||
+           raw_nm == "atanhf" || raw_nm == "erff" || raw_nm == "erfcf" || raw_nm == "tgammaf" || raw_nm == "lgammaf" {
+            dll_tag = X64_DLL_LIBM;
+        }
+        let imp_nm = if mi_is_win() && raw_nm == "hypotf" { "_hypotf" } else { raw_nm };
+        let imp = x64_intern_import(imp_nm, dll_tag);
+        if mi_is_win() {
+            // Win64 ABI: positional slots 0..3 (RCX/XMM0, RDX/XMM1, R8/XMM2, R9/XMM3), >=4 at [RSP+32+...]
+            let extra_args: i64 = if nparams > 4 { nparams - 4 } else { 0 };
+            let call_stk = mc_align_up(32 + extra_args * 8, 16);
+            x64_sub_imm(X64_RSP, call_stk);
+            let w_gp: u32[4] = [X64_RCX, X64_RDX, X64_R8, X64_R9];
+            pi = 0;
+            while pi < nparams {
+                let pty = if pi < sp.argtypes_len { g_tc_type_ids[(sp.argtypes_off + pi) as i64] }
+                          else { g_ast_params[(sf.params_off + pi) as i64].type_id };
+                if pi < 4 {
+                    x64_ld_mem(X64_R11, X64_RBP, g_mc_arg_slots[sbase + pi], 8, false);
+                    if mc_is_flt(pty) {
+                        if mc_is_f32(pty) { x64_movd_xmm_gp(pi, X64_R11); } else { x64_movq_xmm_gp(pi, X64_R11); }
+                        x64_mov_rr(w_gp[pi as i64], X64_R11);
+                    } else {
+                        x64_mov_rr(w_gp[pi as i64], X64_R11);
+                    }
+                } else {
+                    x64_ld_mem(X64_R11, X64_RBP, g_mc_arg_slots[sbase + pi], 8, false);
+                    x64_st_mem(X64_R11, X64_RSP, 32 + ((pi - 4) as i64) * 8, 8);
+                }
+                pi += 1;
+            }
+            g_mc_arg_slots.pop_n(nparams as i64);
+            g_mc_arg_is_addr.pop_n(nparams as i64);
+            x64_call_import(imp);
+            x64_add_imm(X64_RSP, call_stk);
+        } else {
+            // Linux SysV AMD64 ABI: GP in RDI, RSI, RDX, RCX, R8, R9; FP in XMM0..XMM7; AL = fp_i
+            let s_gp: u32[6] = [X64_RDI, X64_RSI, X64_RDX, X64_RCX, X64_R8, X64_R9];
+            var gp_i: u32 = 0;
+            var fp_i: u32 = 0;
+            pi = 0;
+            while pi < nparams {
+                let pty = if pi < sp.argtypes_len { g_tc_type_ids[(sp.argtypes_off + pi) as i64] }
+                          else { g_ast_params[(sf.params_off + pi) as i64].type_id };
+                if mc_is_flt(pty) {
+                    if fp_i >= 8 {
+                        g_mc_arg_slots.pop_n(nparams as i64);
+                        g_mc_arg_is_addr.pop_n(nparams as i64);
+                        mc_fail(n.fileidx, n.line, "extern call with >8 float arguments not yet implemented in native backend");
+                        return;
+                    }
+                    x64_ld_mem(X64_R11, X64_RBP, g_mc_arg_slots[sbase + pi], 8, false);
+                    if mc_is_f32(pty) { x64_movd_xmm_gp(fp_i, X64_R11); } else { x64_movq_xmm_gp(fp_i, X64_R11); }
+                    fp_i += 1;
+                } else {
+                    if gp_i >= 6 {
+                        g_mc_arg_slots.pop_n(nparams as i64);
+                        g_mc_arg_is_addr.pop_n(nparams as i64);
+                        mc_fail(n.fileidx, n.line, "extern call with >6 integer arguments not yet implemented in native backend");
+                        return;
+                    }
+                    x64_ld_mem(s_gp[gp_i as i64], X64_RBP, g_mc_arg_slots[sbase + pi], 8, false);
+                    gp_i += 1;
+                }
+                pi += 1;
+            }
+            g_mc_arg_slots.pop_n(nparams as i64);
+            g_mc_arg_is_addr.pop_n(nparams as i64);
+            x64_mov_i64(X64_RAX, fp_i);
+            x64_call_import(imp);
+        }
         if sp.rets_len > 0 {
             let r0 = g_tc_type_ids[sp.rets_off as i64];
             if mc_is_flt(r0) {
-                if mc_is_f32(r0) { a64_fmov_w_from_s(R_X0, 0); }
-                else { a64_fmov_x_from_d(R_X0, 0); }
+                if mc_is_f32(r0) { x64_movd_gp_xmm(X64_RAX, 0); } else { x64_movq_gp_xmm(X64_RAX, 0); }
             }
             if ret_ty != NO_ID { mc_store_scalar_at(R_X0, R_X29, ret_slot, r0); }
         }
         return;
     }
 
-    // Internal K function call: x0..x7 = scalar value or address of aggregate; x8 = indirect ret ptr if needed
+    // Internal K function call:
+    //   - params 0..max_reg-1 in V0..V{max_reg-1} (scalar value or aggregate address)
+    //   - params >= max_reg on caller stack [SP + (pi - max_reg)*8] (16-byte aligned)
+    //   - sret pointer in R_X8 (X8 on ARM64, R9 on x86_64) if needs_sret
+    let n_stk_args: i64 = if sp.params_len > max_reg { sp.params_len - max_reg } else { 0 };
+    let stk_bytes:  i64 = if n_stk_args > 0 { mc_align_up(n_stk_args * 8, 16) } else { 0 };
+    if stk_bytes > 0 {
+        mi_sub_imm(R_SP, R_SP, stk_bytes);
+        pi = max_reg;
+        while pi < sp.params_len {
+            if g_mc_arg_is_addr[sbase + pi] != 0 {
+                mi_add_off(R_X0, R_X29, g_mc_arg_slots[sbase + pi]);
+            } else {
+                mi_ld_mem(R_X0, R_X29, g_mc_arg_slots[sbase + pi], 8, false);
+            }
+            mi_st_mem(R_X0, R_SP, ((pi - max_reg) as i64) * 8, 8);
+            pi += 1;
+        }
+    }
+    let reg_cnt = if sp.params_len < max_reg { sp.params_len } else { max_reg };
     pi = 0;
-    while pi < sp.params_len {
-        if arg_is_addr[pi as i64] != 0 {
-            a64_add_off(pi, R_X29, arg_slots[pi as i64]);
+    while pi < reg_cnt {
+        if g_mc_arg_is_addr[sbase + pi] != 0 {
+            mi_add_off(pi, R_X29, g_mc_arg_slots[sbase + pi]);
         } else {
-            a64_ld_mem(pi, R_X29, arg_slots[pi as i64], 8, false);
+            mi_ld_mem(pi, R_X29, g_mc_arg_slots[sbase + pi], 8, false);
         }
         pi += 1;
     }
+    g_mc_arg_slots.pop_n(nparams as i64);
+    g_mc_arg_is_addr.pop_n(nparams as i64);
     if needs_sret {
         if ret_ty != NO_ID {
-            a64_add_off(R_X8, R_X29, ret_slot);
+            mi_add_off(R_X8, R_X29, ret_slot);
         } else {
             var tot: i64 = 0;
             var ri:  u32 = 0;
@@ -2797,7 +3970,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                 ri += 1;
             }
             let tmp_r = mc_alloc_slot(tot, 8);
-            a64_add_off(R_X8, R_X29, tmp_r);
+            mi_add_off(R_X8, R_X29, tmp_r);
         }
     }
     let lbl = g_mc_spec_lbl[sp_id as i64];
@@ -2805,7 +3978,21 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         mc_fail(n.fileidx, n.line, "internal: callee specialization missing native label");
         return;
     }
-    a64_bl_lbl(lbl);
+    mi_bl_lbl(lbl);
+    if stk_bytes > 0 { mi_add_imm(R_SP, R_SP, stk_bytes); }
+    if is_opt_call {
+        if sp.rets_len == 1 && (g_tc_nflags[call_nid as i64] & TCNF_OPTCHAIN_TEMP) != 0 {
+            let rty0 = g_tc_type_ids[sp.rets_off as i64];
+            let oc_slot = mc_alloc_slot(mc_type_size(rty0), mc_type_align(rty0));
+            if mc_is_scalar(rty0) { mc_store_scalar_at(R_X0, R_X29, oc_slot, rty0); }
+            mi_add_off(R_X0, R_X29, oc_slot);
+            if ret_ty != NO_ID && mc_is_scalar(ret_ty) { mc_store_scalar_at(R_X0, R_X29, ret_slot, ret_ty); }
+        } else if !needs_sret && sp.rets_len == 1 && ret_ty != NO_ID {
+            mc_store_scalar_at(R_X0, R_X29, ret_slot, g_tc_type_ids[sp.rets_off as i64]);
+        }
+        mi_bind_label(opt_done_lbl);
+        return;
+    }
     if !needs_sret && sp.rets_len == 1 && ret_ty != NO_ID {
         mc_store_scalar_at(R_X0, R_X29, ret_slot, g_tc_type_ids[sp.rets_off as i64]);
     }
@@ -2816,38 +4003,55 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
 recursive fn mc_lower_block(blk_nid: u32, want_val: bool, val_ty: u32, val_slot: i64) {
     let bn = g_ast_nodes[blk_nid as i64];
     let dbase = g_mc_defers.len;
+    let tail_ok = g_mc_in_tail_pos && want_val && val_slot == 0 && dbase == 0;
     g_mc_scopes.push(McScope { kind: MC_SC_PLAIN, defer_base: dbase });
     if bn.kind != NK_BLOCK {
-        if want_val && !mc_is_void(val_ty) { mc_eval_into(blk_nid, val_ty, val_slot); }
-        else { mc_lower_stmt(blk_nid); }
+        if want_val && !mc_is_void(val_ty) {
+            if !(tail_ok && mc_try_emit_self_tco(blk_nid)) {
+                mc_eval_into(blk_nid, val_ty, val_slot);
+            }
+        } else {
+            mc_lower_stmt(blk_nid);
+        }
     } else {
+        let prev_tail = g_mc_in_tail_pos;
         var i: u32 = 0;
         while i < bn.b {
+            g_mc_in_tail_pos = tail_ok && bn.c == NO_ID && i + 1 == bn.b;
             mc_lower_stmt(g_ast_node_ids[(bn.a + i) as i64]);
             i += 1;
         }
+        g_mc_in_tail_pos = tail_ok && g_mc_defers.len == 0;
         if bn.c != NO_ID {
-            if want_val && !mc_is_void(val_ty) { mc_eval_into(bn.c, val_ty, val_slot); }
-            else { mc_lower_stmt(bn.c); }
+            if want_val && !mc_is_void(val_ty) {
+                if !(g_mc_in_tail_pos && mc_try_emit_self_tco(bn.c)) {
+                    mc_eval_into(bn.c, val_ty, val_slot);
+                }
+            } else {
+                mc_lower_stmt(bn.c);
+            }
         }
+        g_mc_in_tail_pos = prev_tail;
     }
     if g_mc_defers.len > dbase {
         if want_val && val_slot == 0 && !mc_is_void(val_ty) {
             let rs = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, rs, 8);
-            mc_emit_defers_down_to(dbase);
-            a64_ld_mem(R_X0, R_X29, rs, 8, false);
+            mi_st_mem(R_X0, R_X29, rs, 8);
+            mc_emit_defers_down_to(dbase, false);
+            mi_ld_mem(R_X0, R_X29, rs, 8, false);
         } else {
-            mc_emit_defers_down_to(dbase);
+            mc_emit_defers_down_to(dbase, false);
         }
-        g_mc_defers.pop_n(g_mc_defers.len - dbase);
+        let dcnt = g_mc_defers.len - dbase;
+        g_mc_defers.pop_n(dcnt);
+        g_mc_defer_is_err.pop_n(dcnt);
     }
     g_mc_scopes.pop_n(1);
 }
 
 recursive fn mc_lower_early_block(nid: u32, want_val: bool, val_ty: u32, val_slot: i64) {
     let n = g_ast_nodes[nid as i64];
-    let end_lbl = mc_new_label();
+    let end_lbl = mi_new_label();
     let dbase = g_mc_defers.len;
     g_mc_scopes.push(McScope {
         kind:       MC_SC_BLOCK,
@@ -2856,35 +4060,32 @@ recursive fn mc_lower_early_block(nid: u32, want_val: bool, val_ty: u32, val_slo
         val_slot:   val_slot,
         val_ty:     if want_val { val_ty } else { NO_ID },
     });
-    var i: u32 = 0;
-    while i < n.b {
-        mc_lower_stmt(g_ast_node_ids[(n.a + i) as i64]);
-        i += 1;
-    }
-    if n.c != NO_ID {
-        if want_val && !mc_is_void(val_ty) { mc_eval_into(n.c, val_ty, val_slot); }
-        else { mc_lower_stmt(n.c); }
-    }
+    mc_lower_block(n.a, want_val, val_ty, val_slot);
     if g_mc_defers.len > dbase {
         if want_val && val_slot == 0 && !mc_is_void(val_ty) {
             let rs = mc_alloc_slot(8, 8);
-            a64_st_mem(R_X0, R_X29, rs, 8);
-            mc_emit_defers_down_to(dbase);
-            a64_ld_mem(R_X0, R_X29, rs, 8, false);
+            mi_st_mem(R_X0, R_X29, rs, 8);
+            mc_emit_defers_down_to(dbase, false);
+            mi_ld_mem(R_X0, R_X29, rs, 8, false);
         } else {
-            mc_emit_defers_down_to(dbase);
+            mc_emit_defers_down_to(dbase, false);
         }
-        g_mc_defers.pop_n(g_mc_defers.len - dbase);
+        let dcnt = g_mc_defers.len - dbase;
+        g_mc_defers.pop_n(dcnt);
+        g_mc_defer_is_err.pop_n(dcnt);
     }
-    mc_bind_label(end_lbl);
+    mi_bind_label(end_lbl);
     g_mc_scopes.pop_n(1);
 }
 
 recursive fn mc_lower_inline_block(nid: u32, want_val: bool, val_ty: u32, val_slot: i64) {
     let n = g_ast_nodes[nid as i64];
-    let end_lbl = mc_new_label();
+    let end_lbl = mi_new_label();
     let dbase = g_mc_defers.len;
     let ib_fn = if n.b != NO_ID && n.b < g_tc_specs.len { g_tc_specs[n.b as i64].fn_id } else { NO_ID };
+    let tail_ib = g_mc_in_tail_pos && want_val && val_slot == 0 && dbase == 0;
+    let prev_tail = g_mc_in_tail_pos;
+    g_mc_in_tail_pos = tail_ib;
     g_mc_scopes.push(McScope {
         kind:       MC_SC_IB,
         brk_lbl:    end_lbl,
@@ -2892,10 +4093,119 @@ recursive fn mc_lower_inline_block(nid: u32, want_val: bool, val_ty: u32, val_sl
         defer_base: dbase,
         val_slot:   val_slot,
         val_ty:     if want_val { val_ty } else { NO_ID },
+        is_tail_ib: tail_ib,
     });
     mc_lower_block(n.c, want_val, val_ty, val_slot);
-    mc_bind_label(end_lbl);
+    mi_bind_label(end_lbl);
     g_mc_scopes.pop_n(1);
+    g_mc_in_tail_pos = prev_tail;
+}
+
+// Helper: emit self-tail-call jump to `g_mc_cur_tail_lbl` if `ret_expr` directly calls `g_mc_cur_spec`.
+recursive fn mc_try_emit_self_tco(ret_expr: u32) -> bool {
+    if g_mc_defers.len != 0 || g_mc_cur_tail_lbl == NO_ID || g_mc_cur_spec == NO_ID { return false; }
+    if ret_expr == NO_ID || g_ast_nodes[ret_expr as i64].kind != NK_CALL || g_tc_nbi[ret_expr as i64] != B_NONE {
+        return false;
+    }
+    let sp = g_tc_specs[g_mc_cur_spec as i64];
+    let has_ci = bce_has_cinfo(ret_expr);
+    let csp_id = if has_ci { g_tc_calls[g_tc_naux[ret_expr as i64] as i64].spec_id } else { g_tc_nsym[ret_expr as i64] };
+    if csp_id != g_mc_cur_spec || sp.params_len > mi_max_reg_args() { return false; }
+    var tpi: u32 = 0;
+    while tpi < sp.params_len {
+        let pvid = g_tc_var_ids[(sp.params_off + tpi) as i64];
+        if !mc_is_scalar(g_tc_vars[pvid as i64].type_id) { return false; }
+        tpi += 1;
+    }
+    let abase = g_mc_call_args.len;
+    bce_call_push_argnodes(ret_expr, g_mc_call_args);
+    let acnt = g_mc_call_args.len - abase;
+    let sf = g_ast_fns[sp.fn_id as i64];
+    // Fast zero-spill path: all args are direct reg vars or consts (e.g. tail_sum(n_1, acc_1))!
+    var all_fast = true;
+    tpi = 0;
+    while tpi < sp.params_len {
+        let pvid = g_tc_var_ids[(sp.params_off + tpi) as i64];
+        let pty = g_tc_vars[pvid as i64].type_id;
+        let an = if tpi < acnt { g_mc_call_args[abase + tpi] }
+                 else { g_ast_params[(sf.params_off + tpi) as i64].default_val };
+        if an != NO_ID {
+            let rv = mc_try_reg_var(an, pty);
+            let cok, _ = mc_try_const_i64(an, pty);
+            if rv < 0 && !cok { all_fast = false; break; }
+        }
+        tpi += 1;
+    }
+    if all_fast {
+        tpi = 0;
+        while tpi < sp.params_len {
+            let pvid = g_tc_var_ids[(sp.params_off + tpi) as i64];
+            let pty = g_tc_vars[pvid as i64].type_id;
+            let an = if tpi < acnt { g_mc_call_args[abase + tpi] }
+                     else { g_ast_params[(sf.params_off + tpi) as i64].default_val };
+            if an != NO_ID { mc_eval_scalar_to(an, pty, tpi); }
+            else { mi_mov_zero(tpi); }
+            tpi += 1;
+        }
+        g_mc_call_args.pop_n(acnt);
+        tpi = 0;
+        while tpi < sp.params_len {
+            let pvid = g_tc_var_ids[(sp.params_off + tpi) as i64];
+            let pty = g_tc_vars[pvid as i64].type_id;
+            if g_mc_var_kind[pvid as i64] == 4 {
+                let preg = g_mc_var_off[pvid as i64] as u32;
+                mi_mov(preg, tpi);
+                if pty != NO_ID && g_ast_types[pty as i64].kind == TY_INT {
+                    mc_narrow_int(preg, g_ast_types[pty as i64].storage);
+                }
+            } else {
+                let slot = mc_ensure_local_slot(pvid);
+                mi_st_mem(tpi, R_X29, slot, 8);
+            }
+            tpi += 1;
+        }
+        mi_b_lbl(g_mc_cur_tail_lbl);
+        return true;
+    }
+    let sbase = g_mc_arg_slots.len;
+    tpi = 0;
+    while tpi < sp.params_len { g_mc_arg_slots.push(0); tpi += 1; }
+    let prev_tail = g_mc_in_tail_pos;
+    g_mc_in_tail_pos = false;
+    tpi = 0;
+    while tpi < sp.params_len {
+        let pvid = g_tc_var_ids[(sp.params_off + tpi) as i64];
+        let pty = g_tc_vars[pvid as i64].type_id;
+        let an = if tpi < acnt { g_mc_call_args[abase + tpi] }
+                 else { g_ast_params[(sf.params_off + tpi) as i64].default_val };
+        let sl = mc_alloc_slot(8, 8);
+        g_mc_arg_slots[sbase + tpi] = sl;
+        if an != NO_ID { mc_eval_scalar(an, pty); } else { mi_mov_zero(R_X0); }
+        mi_st_mem(R_X0, R_X29, sl, 8);
+        tpi += 1;
+    }
+    g_mc_in_tail_pos = prev_tail;
+    g_mc_call_args.pop_n(acnt);
+    tpi = 0;
+    while tpi < sp.params_len {
+        let pvid = g_tc_var_ids[(sp.params_off + tpi) as i64];
+        let pty = g_tc_vars[pvid as i64].type_id;
+        if g_mc_var_kind[pvid as i64] == 4 {
+            let preg = g_mc_var_off[pvid as i64] as u32;
+            mi_ld_mem(preg, R_X29, g_mc_arg_slots[sbase + tpi], 8, false);
+            if pty != NO_ID && g_ast_types[pty as i64].kind == TY_INT {
+                mc_narrow_int(preg, g_ast_types[pty as i64].storage);
+            }
+        } else {
+            let slot = mc_ensure_local_slot(pvid);
+            mi_ld_mem(R_X0, R_X29, g_mc_arg_slots[sbase + tpi], 8, false);
+            mi_st_mem(R_X0, R_X29, slot, 8);
+        }
+        tpi += 1;
+    }
+    g_mc_arg_slots.pop_n(sp.params_len as i64);
+    mi_b_lbl(g_mc_cur_tail_lbl);
+    true
 }
 
 // Fused compare-and-branch lowering (eliminates cset+cbz materialization!)
@@ -2915,10 +4225,10 @@ recursive fn mc_emit_branch(cond_nid: u32, target_lbl: u32, jump_if_true: bool) 
                 mc_emit_branch(n.b, target_lbl, false);
                 return;
             }
-            let fall = mc_new_label();
+            let fall = mi_new_label();
             mc_emit_branch(n.a, fall, false);
             mc_emit_branch(n.b, target_lbl, true);
-            mc_bind_label(fall);
+            mi_bind_label(fall);
             return;
         }
         if op == TK_OROR {
@@ -2927,10 +4237,10 @@ recursive fn mc_emit_branch(cond_nid: u32, target_lbl: u32, jump_if_true: bool) 
                 mc_emit_branch(n.b, target_lbl, true);
                 return;
             }
-            let fall = mc_new_label();
+            let fall = mi_new_label();
             mc_emit_branch(n.a, fall, true);
             mc_emit_branch(n.b, target_lbl, false);
-            mc_bind_label(fall);
+            mi_bind_label(fall);
             return;
         }
         if op == TK_EQ || op == TK_NEQ || op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ {
@@ -2940,9 +4250,10 @@ recursive fn mc_emit_branch(cond_nid: u32, target_lbl: u32, jump_if_true: bool) 
                         (g_ast_nodes[n.b as i64].kind != NK_NULLLIT && g_ast_nodes[n.a as i64].kind != NK_NULLLIT) {
                 g_ast_types[lt_raw as i64].sub
             } else { lt_raw };
-            let is_seq = lt != NO_ID && (g_ast_types[lt as i64].kind == TY_SLICE || g_ast_types[lt as i64].kind == TY_ARRAY);
+            let is_agg = lt != NO_ID && (g_ast_types[lt as i64].kind == TY_SLICE || g_ast_types[lt as i64].kind == TY_ARRAY ||
+                                         g_ast_types[lt as i64].kind == TY_STRUCT || g_ast_types[lt as i64].kind == TY_ENUM);
             let op_ty = if lt != NO_ID && !mc_is_void(lt) { lt } else { rt_raw };
-            if !is_seq && !mc_is_flt(op_ty) {
+            if !is_agg && !mc_is_flt(op_ty) {
                 let is_signed = op_ty != NO_ID && g_ast_types[op_ty as i64].kind == TY_INT &&
                                 mc_int_signed(g_ast_types[op_ty as i64].storage);
                 let lreg = mc_try_reg_var(n.a, op_ty);
@@ -2959,25 +4270,35 @@ recursive fn mc_emit_branch(cond_nid: u32, target_lbl: u32, jump_if_true: bool) 
                     var la: u32 = R_X0;
                     if lreg >= 0 { la = lreg as u32; } else { mc_eval_scalar(n.a, op_ty); }
                     if rc_val == 0 && (op == TK_EQ || op == TK_NEQ) {
-                        if (op == TK_EQ) == jump_if_true { a64_cbz_lbl(la, target_lbl); }
-                        else { a64_cbnz_lbl(la, target_lbl); }
+                        if (op == TK_EQ) == jump_if_true { mi_cbz_lbl(la, target_lbl); }
+                        else { mi_cbnz_lbl(la, target_lbl); }
                         return;
                     }
-                    a64_cmp_imm_signed(la, rc_val);
-                    a64_bcond_lbl(cc, target_lbl);
+                    mi_cmp_imm(la, rc_val);
+                    mi_bcond_lbl(cc, target_lbl);
                     return;
                 }
                 if rreg >= 0 {
                     var la: u32 = R_X0;
                     if lreg >= 0 { la = lreg as u32; } else { mc_eval_scalar(n.a, op_ty); }
-                    a64_cmp_reg(la, rreg as u32);
-                    a64_bcond_lbl(cc, target_lbl);
+                    mi_cmp_reg(la, rreg as u32);
+                    mi_bcond_lbl(cc, target_lbl);
                     return;
                 }
                 if lreg >= 0 && mc_expr_is_pure_nocall(n.b) {
                     mc_eval_scalar(n.b, op_ty);
-                    a64_cmp_reg(lreg as u32, R_X0);
-                    a64_bcond_lbl(cc, target_lbl);
+                    mi_cmp_reg(lreg as u32, R_X0);
+                    mi_bcond_lbl(cc, target_lbl);
+                    return;
+                }
+                if mc_expr_is_pure_nocall(n.b) && g_mc_scratch_depth < 3 {
+                    let sreg = mc_scratch_reg(g_mc_scratch_depth);
+                    g_mc_scratch_depth += 1;
+                    mc_eval_scalar_to(n.a, op_ty, sreg);
+                    mc_eval_scalar(n.b, op_ty);
+                    g_mc_scratch_depth -= 1;
+                    mi_cmp_reg(sreg, R_X0);
+                    mi_bcond_lbl(cc, target_lbl);
                     return;
                 }
                 if g_mc_temp_reg_cur < g_mc_temp_reg_lim {
@@ -2986,61 +4307,68 @@ recursive fn mc_emit_branch(cond_nid: u32, target_lbl: u32, jump_if_true: bool) 
                     mc_eval_scalar_to(n.a, op_ty, treg);
                     mc_eval_scalar(n.b, op_ty);
                     g_mc_temp_reg_cur -= 1;
-                    a64_cmp_reg(treg, R_X0);
-                    a64_bcond_lbl(cc, target_lbl);
+                    mi_cmp_reg(treg, R_X0);
+                    mi_bcond_lbl(cc, target_lbl);
                     return;
                 }
                 mc_eval_scalar(n.a, op_ty);
                 let lsl = mc_alloc_slot(8, 8);
-                a64_st_mem(R_X0, R_X29, lsl, 8);
+                mi_st_mem(R_X0, R_X29, lsl, 8);
                 mc_eval_scalar(n.b, op_ty);
-                a64_ld_mem(R_X1, R_X29, lsl, 8, false);
-                a64_cmp_reg(R_X1, R_X0);
-                a64_bcond_lbl(cc, target_lbl);
+                mi_ld_mem(R_X1, R_X29, lsl, 8, false);
+                mi_cmp_reg(R_X1, R_X0);
+                mi_bcond_lbl(cc, target_lbl);
                 return;
             }
         }
     }
     let cr = mc_try_reg_var(cond_nid, tc_get_node_ty(cond_nid));
     if cr >= 0 {
-        if jump_if_true { a64_cbnz_lbl(cr as u32, target_lbl); }
-        else { a64_cbz_lbl(cr as u32, target_lbl); }
+        if jump_if_true { mi_cbnz_lbl(cr as u32, target_lbl); }
+        else { mi_cbz_lbl(cr as u32, target_lbl); }
         return;
     }
     mc_eval_scalar(cond_nid, tc_get_node_ty(cond_nid));
-    if jump_if_true { a64_cbnz_lbl(R_X0, target_lbl); }
-    else { a64_cbz_lbl(R_X0, target_lbl); }
+    if jump_if_true { mi_cbnz_lbl(R_X0, target_lbl); }
+    else { mi_cbz_lbl(R_X0, target_lbl); }
 }
 
 recursive fn mc_lower_if(nid: u32, want_val: bool, val_ty: u32, val_slot: i64) {
     let n = g_ast_nodes[nid as i64];
     let flat = (n.flags & NF_FLAG0) != 0;
-    let else_lbl = mc_new_label();
-    let end_lbl = mc_new_label();
+    let else_lbl = mi_new_label();
+    let end_lbl = mi_new_label();
+    let saved_tail = g_mc_in_tail_pos;
+    g_mc_in_tail_pos = false;
     if flat {
         // guard cond else { diverge }; rest...
         mc_emit_branch(n.a, end_lbl, true);
         if n.c != NO_ID { mc_lower_block(n.c, false, NO_ID, 0); }
-        mc_bind_label(end_lbl);
+        mi_bind_label(end_lbl);
+        g_mc_in_tail_pos = saved_tail && want_val && val_slot == 0;
         if n.b != NO_ID { mc_lower_block(n.b, want_val, val_ty, val_slot); }
+        g_mc_in_tail_pos = saved_tail;
         return;
     }
     mc_emit_branch(n.a, else_lbl, false);
+    g_mc_in_tail_pos = saved_tail && want_val && val_slot == 0;
     mc_lower_block(n.b, want_val, val_ty, val_slot);
     if n.c != NO_ID {
-        a64_b_lbl(end_lbl);
-        mc_bind_label(else_lbl);
+        mi_b_lbl(end_lbl);
+        mi_bind_label(else_lbl);
+        g_mc_in_tail_pos = saved_tail && want_val && val_slot == 0;
         mc_lower_block(n.c, want_val, val_ty, val_slot);
-        mc_bind_label(end_lbl);
+        mi_bind_label(end_lbl);
     } else {
-        mc_bind_label(else_lbl);
+        mi_bind_label(else_lbl);
     }
+    g_mc_in_tail_pos = saved_tail;
 }
 
 recursive fn mc_lower_loop_expr(nid: u32, want_val: bool, val_ty: u32, val_slot: i64) {
     let n = g_ast_nodes[nid as i64];
-    let top_lbl = mc_new_label();
-    let end_lbl = mc_new_label();
+    let top_lbl = mi_new_label();
+    let end_lbl = mi_new_label();
     let dbase = g_mc_defers.len;
     g_mc_scopes.push(McScope {
         kind:       MC_SC_LOOP,
@@ -3050,10 +4378,10 @@ recursive fn mc_lower_loop_expr(nid: u32, want_val: bool, val_ty: u32, val_slot:
         val_slot:   val_slot,
         val_ty:     if want_val { val_ty } else { NO_ID },
     });
-    mc_bind_label(top_lbl);
+    mi_bind_label(top_lbl);
     mc_lower_block(n.a, false, NO_ID, 0);
-    a64_b_lbl(top_lbl);
-    mc_bind_label(end_lbl);
+    mi_b_lbl(top_lbl);
+    mi_bind_label(end_lbl);
     g_mc_scopes.pop_n(1);
 }
 
@@ -3063,102 +4391,102 @@ recursive fn mc_lower_match(nid: u32, want_val: bool, val_ty: u32, val_slot: i64
     let is_ref = st_raw != NO_ID && g_ast_types[st_raw as i64].kind == TY_REF;
     let st = if is_ref { g_ast_types[st_raw as i64].sub } else { st_raw };
     let is_enum = st != NO_ID && g_ast_types[st as i64].kind == TY_ENUM;
-    let end_lbl = mc_new_label();
+    let end_lbl = mi_new_label();
 
     if !is_enum {
         mc_eval_scalar(n.a, st);
         let scr_slot = mc_alloc_slot(8, 8);
-        a64_st_mem(R_X0, R_X29, scr_slot, 8);
+        mi_st_mem(R_X0, R_X29, scr_slot, 8);
         let is_signed = st != NO_ID && g_ast_types[st as i64].kind == TY_INT &&
                         mc_int_signed(g_ast_types[st as i64].storage);
         var ai: u32 = 0;
         while ai < n.c {
             let arm_idx = n.b + ai;
             let arm = g_ast_arms[arm_idx as i64];
-            let next_arm = mc_new_label();
+            let next_arm = mi_new_label();
             if !arm.is_wildcard {
-                let body_lbl = mc_new_label();
+                let body_lbl = mi_new_label();
                 let roff = g_tc_arm_rng_off[arm_idx as i64];
                 let rlen = g_tc_arm_rng_len[arm_idx as i64];
                 var ri: u32 = 0;
                 while ri < rlen {
                     let mr = g_tc_arm_ranges[(roff + ri) as i64];
-                    a64_ld_mem(R_X0, R_X29, scr_slot, 8, false);
+                    mi_ld_mem(R_X0, R_X29, scr_slot, 8, false);
                     if mr.lo == mr.hi {
-                        a64_mov_i64(R_X1, mr.lo);
-                        a64_cmp_reg(R_X0, R_X1);
-                        a64_bcond_lbl(CC_EQ, body_lbl);
+                        mi_mov_i64(R_X1, mr.lo);
+                        mi_cmp_reg(R_X0, R_X1);
+                        mi_bcond_lbl(CC_EQ, body_lbl);
                     } else {
-                        let miss_r = mc_new_label();
-                        a64_mov_i64(R_X1, mr.lo);
-                        a64_cmp_reg(R_X0, R_X1);
-                        a64_bcond_lbl(if is_signed { CC_LT } else { CC_LO }, miss_r);
-                        a64_mov_i64(R_X1, mr.hi);
-                        a64_cmp_reg(R_X0, R_X1);
-                        a64_bcond_lbl(if is_signed { CC_LE } else { CC_LS }, body_lbl);
-                        mc_bind_label(miss_r);
+                        let miss_r = mi_new_label();
+                        mi_mov_i64(R_X1, mr.lo);
+                        mi_cmp_reg(R_X0, R_X1);
+                        mi_bcond_lbl(if is_signed { CC_LT } else { CC_LO }, miss_r);
+                        mi_mov_i64(R_X1, mr.hi);
+                        mi_cmp_reg(R_X0, R_X1);
+                        mi_bcond_lbl(if is_signed { CC_LE } else { CC_LS }, body_lbl);
+                        mi_bind_label(miss_r);
                     }
                     ri += 1;
                 }
-                a64_b_lbl(next_arm);
-                mc_bind_label(body_lbl);
+                mi_b_lbl(next_arm);
+                mi_bind_label(body_lbl);
             }
             mc_lower_block(arm.body, want_val, val_ty, val_slot);
-            a64_b_lbl(end_lbl);
-            mc_bind_label(next_arm);
+            mi_b_lbl(end_lbl);
+            mi_bind_label(next_arm);
             ai += 1;
         }
-        mc_bind_label(end_lbl);
+        mi_bind_label(end_lbl);
         return;
     }
 
     // Enum match (tag at +0 u32, payload at +8)
     let _ = mc_eval_addr(n.a, true);
     let enum_ptr_slot = mc_alloc_slot(8, 8);
-    a64_st_mem(R_X0, R_X29, enum_ptr_slot, 8);
+    mi_st_mem(R_X0, R_X29, enum_ptr_slot, 8);
     let tag_slot = mc_alloc_slot(8, 8);
-    a64_ld_mem(R_X1, R_X0, 0, 4, false);
-    a64_st_mem(R_X1, R_X29, tag_slot, 8);
+    mi_ld_mem(R_X1, R_X0, 0, 4, false);
+    mi_st_mem(R_X1, R_X29, tag_slot, 8);
 
     var ai: u32 = 0;
     while ai < n.c {
         let arm_idx = n.b + ai;
         let arm = g_ast_arms[arm_idx as i64];
-        let next_arm = mc_new_label();
+        let next_arm = mi_new_label();
         if !arm.is_wildcard {
-            let body_lbl = mc_new_label();
+            let body_lbl = mi_new_label();
             var j: u32 = 0;
             while j < arm.items_len {
                 let pi = g_ast_patitems[(arm.items_off + j) as i64];
                 let vi = g_tc_naux[pi.lo as i64] as i64;
-                a64_ld_mem(R_X0, R_X29, tag_slot, 8, false);
-                a64_mov_i64(R_X1, vi);
-                a64_cmp_reg(R_X0, R_X1);
-                a64_bcond_lbl(CC_EQ, body_lbl);
+                mi_ld_mem(R_X0, R_X29, tag_slot, 8, false);
+                mi_mov_i64(R_X1, vi);
+                mi_cmp_reg(R_X0, R_X1);
+                mi_bcond_lbl(CC_EQ, body_lbl);
                 j += 1;
             }
-            a64_b_lbl(next_arm);
-            mc_bind_label(body_lbl);
+            mi_b_lbl(next_arm);
+            mi_bind_label(body_lbl);
         }
         let binder = if arm_idx < g_tc_arm_binder.len { g_tc_arm_binder[arm_idx as i64] } else { NO_ID };
         if binder != NO_ID {
             let bty = g_tc_vars[binder as i64].type_id;
             let bslot = mc_ensure_local_slot(binder);
-            a64_ld_mem(R_X1, R_X29, enum_ptr_slot, 8, false);
-            a64_add_off(R_X1, R_X1, 8); // payload pointer
+            mi_ld_mem(R_X1, R_X29, enum_ptr_slot, 8, false);
+            mi_add_off(R_X1, R_X1, 8); // payload pointer
             if g_ast_types[bty as i64].kind == TY_REF {
-                a64_st_mem(R_X1, R_X29, bslot, 8);
+                mi_st_mem(R_X1, R_X29, bslot, 8);
             } else {
-                a64_add_off(R_X0, R_X29, bslot);
+                mi_add_off(R_X0, R_X29, bslot);
                 mc_emit_memcpy(R_X0, R_X1, mc_type_size(bty));
             }
         }
         mc_lower_block(arm.body, want_val, val_ty, val_slot);
-        a64_b_lbl(end_lbl);
-        mc_bind_label(next_arm);
+        mi_b_lbl(end_lbl);
+        mi_bind_label(next_arm);
         ai += 1;
     }
-    mc_bind_label(end_lbl);
+    mi_bind_label(end_lbl);
 }
 
 recursive fn mc_lower_stmt(nid: u32) {
@@ -3168,17 +4496,56 @@ recursive fn mc_lower_stmt(nid: u32) {
 
     if k == NK_FNDECL || k == NK_STRUCTDECL || k == NK_ENUMDECL || k == NK_ALIASDECL { return; }
     if k == NK_DEFER {
-        if (n.flags & NF_FLAG0) != 0 {
-            mc_fail(n.fileidx, n.line, "errdefer not yet implemented in native backend");
-            return;
-        }
         g_mc_defers.push(n.a);
+        g_mc_defer_is_err.push(if (n.flags & NF_FLAG0) != 0 { 1 } else { 0 });
         return;
     }
 
     if k == NK_VARDECL {
         if (n.flags & NF_FLAG6) != 0 { return; }
         let vd = g_ast_vardecls[n.b as i64];
+        // Struct destructuring binding: let { x, y } = expr;
+        if vd.destruct_len > 0 {
+            let voff = g_tc_naux[nid as i64];
+            let byref = (n.flags & NF_FLAG0) != 0;
+            let init0 = g_ast_node_ids[vd.inits_off as i64];
+            let st_ty = mc_eval_addr(init0, true);
+            if g_mc_failed || st_ty == NO_ID || g_ast_types[st_ty as i64].kind != TY_STRUCT { return; }
+            let base_slot = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, base_slot, 8);
+            let st_d = g_ast_structs[g_ast_types[st_ty as i64].sub as i64];
+            var i: u32 = 0;
+            while i < vd.destruct_len {
+                let dvid = g_tc_var_ids[(voff + i) as i64];
+                let dty = g_tc_vars[dvid as i64].type_id;
+                let fname_sp = g_ast_spans[(vd.destruct_off + i) as i64];
+                var fi: i32 = -1;
+                var fj: u32 = 0;
+                while fj < st_d.fields_len {
+                    let f = g_ast_fields[(st_d.fields_off + fj) as i64];
+                    if !f.is_pad && ast_span_eq(f.name, fname_sp) { fi = fj as i32; break; }
+                    fj += 1;
+                }
+                if fi >= 0 {
+                    let foff, ft = mc_field_offset(st_ty, fi);
+                    let dslot = mc_ensure_local_slot(dvid);
+                    mi_ld_mem(R_X1, R_X29, base_slot, 8, false);
+                    if foff != 0 { mi_add_off(R_X1, R_X1, foff); }
+                    if g_ast_types[dty as i64].kind == TY_REF && (byref || g_ast_types[ft as i64].kind != TY_REF) {
+                        if g_ast_types[ft as i64].kind == TY_REF { mi_ld_mem(R_X1, R_X1, 0, 8, false); }
+                        mi_st_mem(R_X1, R_X29, dslot, 8);
+                    } else if mc_is_scalar(dty) {
+                        mc_load_scalar_at(R_X0, R_X1, 0, ft);
+                        mc_store_scalar_at(R_X0, R_X29, dslot, dty);
+                    } else {
+                        mi_add_off(R_X0, R_X29, dslot);
+                        mc_emit_memcpy(R_X0, R_X1, mc_type_size(dty));
+                    }
+                }
+                i += 1;
+            }
+            return;
+        }
         // Multi-return binding: let a, b = foo();
         if vd.names_len > 1 && vd.inits_len == 1 {
             let c_nid = g_ast_node_ids[vd.inits_off as i64];
@@ -3201,8 +4568,8 @@ recursive fn mc_lower_stmt(nid: u32) {
                 off = mc_align_up(off, mc_type_align(dty));
                 let dslot = mc_ensure_local_slot(dvid);
                 let sz = mc_type_size(dty);
-                a64_add_off(R_X0, R_X29, dslot);
-                a64_add_off(R_X1, R_X29, tup_slot + off);
+                mi_add_off(R_X0, R_X29, dslot);
+                mi_add_off(R_X1, R_X29, tup_slot + off);
                 mc_emit_memcpy(R_X0, R_X1, sz);
                 off += sz;
                 i += 1;
@@ -3223,14 +4590,14 @@ recursive fn mc_lower_stmt(nid: u32) {
                         mc_narrow_int(dreg, g_ast_types[dty as i64].storage);
                     }
                 } else {
-                    a64_movz(dreg, 0, 0);
+                    mi_mov_zero(dreg);
                 }
             } else {
                 let dslot = mc_ensure_local_slot(dvid);
                 if init != NO_ID {
                     mc_eval_into(init, dty, dslot);
                 } else {
-                    a64_add_off(R_X0, R_X29, dslot);
+                    mi_add_off(R_X0, R_X29, dslot);
                     mc_emit_zero(R_X0, mc_type_size(dty));
                 }
             }
@@ -3256,14 +4623,7 @@ recursive fn mc_lower_stmt(nid: u32) {
                 let rhs_want = if n.op == TK_SHLEQ || n.op == TK_SHREQ { tc_get_node_ty(n.b) } else { l_ty };
                 if mc_is_flt(l_ty) {
                     mc_eval_scalar(n.b, l_ty);
-                    let f32m = mc_is_f32(l_ty);
-                    if f32m { a64_fmov_s_from_w(0, lreg); a64_fmov_s_from_w(1, R_X0); }
-                    else { a64_fmov_d_from_x(0, lreg); a64_fmov_d_from_x(1, R_X0); }
-                    if n.op == TK_PLUSEQ { if f32m { a64_fadd_s(0, 0, 1); } else { a64_fadd_d(0, 0, 1); } }
-                    else if n.op == TK_MINUSEQ { if f32m { a64_fsub_s(0, 0, 1); } else { a64_fsub_d(0, 0, 1); } }
-                    else if n.op == TK_MULEQ { if f32m { a64_fmul_s(0, 0, 1); } else { a64_fmul_d(0, 0, 1); } }
-                    else if n.op == TK_DIVEQ { if f32m { a64_fdiv_s(0, 0, 1); } else { a64_fdiv_d(0, 0, 1); } }
-                    if f32m { a64_fmov_w_from_s(lreg, 0); } else { a64_fmov_x_from_d(lreg, 0); }
+                    mi_flt_arith(n.op, mc_is_f32(l_ty), lreg, lreg, R_X0);
                     return;
                 }
                 let is_signed = is_int && mc_int_signed(g_ast_types[l_ty as i64].storage);
@@ -3271,29 +4631,29 @@ recursive fn mc_lower_stmt(nid: u32) {
                 let rreg = mc_try_reg_var(n.b, rhs_want);
                 if rc_ok {
                     if n.op == TK_PLUSEQ && rc_val >= -4095 && rc_val <= 4095 {
-                        if rc_val >= 0 { a64_add_imm(lreg, lreg, rc_val as u32, false); }
-                        else { a64_sub_imm(lreg, lreg, (-rc_val) as u32, false); }
+                        if rc_val >= 0 { mi_add_imm(lreg, lreg, rc_val as u32); }
+                        else { mi_sub_imm(lreg, lreg, (-rc_val) as u32); }
                         if is_int { mc_narrow_int(lreg, g_ast_types[l_ty as i64].storage); }
                         return;
                     }
                     if n.op == TK_MINUSEQ && rc_val >= -4095 && rc_val <= 4095 {
-                        if rc_val >= 0 { a64_sub_imm(lreg, lreg, rc_val as u32, false); }
-                        else { a64_add_imm(lreg, lreg, (-rc_val) as u32, false); }
+                        if rc_val >= 0 { mi_sub_imm(lreg, lreg, rc_val as u32); }
+                        else { mi_add_imm(lreg, lreg, (-rc_val) as u32); }
                         if is_int { mc_narrow_int(lreg, g_ast_types[l_ty as i64].storage); }
                         return;
                     }
                     let sh_mask = ((1 as i64) << mc_int_shift_mask_bits(l_ty)) - 1;
                     if n.op == TK_SHLEQ && rc_val >= 0 {
                         let sh = (rc_val & sh_mask) as u32;
-                        if sh > 0 { a64_lsl_imm(lreg, lreg, sh); }
+                        if sh > 0 { mi_lsl_imm(lreg, lreg, sh); }
                         if is_int { mc_narrow_int(lreg, g_ast_types[l_ty as i64].storage); }
                         return;
                     }
                     if n.op == TK_SHREQ && rc_val >= 0 {
                         let sh = (rc_val & sh_mask) as u32;
                         if sh > 0 {
-                            if is_signed { a64_asr_imm(lreg, lreg, sh); }
-                            else { a64_lsr_imm(lreg, lreg, sh); }
+                            if is_signed { mi_asr_imm(lreg, lreg, sh); }
+                            else { mi_lsr_imm(lreg, lreg, sh); }
                         }
                         if is_int { mc_narrow_int(lreg, g_ast_types[l_ty as i64].storage); }
                         return;
@@ -3301,14 +4661,14 @@ recursive fn mc_lower_stmt(nid: u32) {
                 }
                 var rhs_r: u32 = R_X0;
                 if rreg >= 0 { rhs_r = rreg as u32; } else { mc_eval_scalar(n.b, rhs_want); }
-                if n.op == TK_PLUSEQ { a64_add_reg(lreg, lreg, rhs_r); }
-                else if n.op == TK_MINUSEQ { a64_sub_reg(lreg, lreg, rhs_r); }
-                else if n.op == TK_MULEQ { a64_mul(lreg, lreg, rhs_r); }
+                if n.op == TK_PLUSEQ { mi_add_reg(lreg, lreg, rhs_r); }
+                else if n.op == TK_MINUSEQ { mi_sub_reg(lreg, lreg, rhs_r); }
+                else if n.op == TK_MULEQ { mi_mul(lreg, lreg, rhs_r); }
                 else if n.op == TK_DIVEQ || n.op == TK_MODEQ {
                     mc_emit_divmod(n.op == TK_MODEQ, is_signed, lreg, lreg, rhs_r);
-                } else if n.op == TK_ANDEQ { a64_and_reg(lreg, lreg, rhs_r); }
-                else if n.op == TK_OREQ { a64_orr_reg(lreg, lreg, rhs_r); }
-                else if n.op == TK_XOREQ { a64_eor_reg(lreg, lreg, rhs_r); }
+                } else if n.op == TK_ANDEQ { mi_and_reg(lreg, lreg, rhs_r); }
+                else if n.op == TK_OREQ { mi_orr_reg(lreg, lreg, rhs_r); }
+                else if n.op == TK_XOREQ { mi_eor_reg(lreg, lreg, rhs_r); }
                 else if n.op == TK_SHLEQ { mc_emit_var_shift(TK_SHL, is_signed, l_ty, lreg, lreg, rhs_r); }
                 else if n.op == TK_SHREQ { mc_emit_var_shift(TK_SHR, is_signed, l_ty, lreg, lreg, rhs_r); }
                 if is_int { mc_narrow_int(lreg, g_ast_types[l_ty as i64].storage); }
@@ -3317,51 +4677,44 @@ recursive fn mc_lower_stmt(nid: u32) {
         }
         let l_ty = mc_eval_addr(n.a, pointee || n.op != TK_DOTASSIGN);
         let addr_slot = mc_alloc_slot(8, 8);
-        a64_st_mem(R_X0, R_X29, addr_slot, 8);
+        mi_st_mem(R_X0, R_X29, addr_slot, 8);
         if n.op == TK_ASSIGN || n.op == TK_DOTASSIGN {
             let sz = mc_type_size(l_ty);
             if mc_is_scalar(l_ty) {
                 mc_eval_scalar(n.b, l_ty);
-                a64_ld_mem(R_X1, R_X29, addr_slot, 8, false);
+                mi_ld_mem(R_X1, R_X29, addr_slot, 8, false);
                 mc_store_scalar_at(R_X0, R_X1, 0, l_ty);
             } else {
                 let tmp = mc_alloc_slot(sz, mc_type_align(l_ty));
                 mc_eval_into(n.b, l_ty, tmp);
-                a64_ld_mem(R_X0, R_X29, addr_slot, 8, false);
-                a64_add_off(R_X1, R_X29, tmp);
+                mi_ld_mem(R_X0, R_X29, addr_slot, 8, false);
+                mi_add_off(R_X1, R_X29, tmp);
                 mc_emit_memcpy(R_X0, R_X1, sz);
             }
             return;
         }
         // Compound assignment (+=, -=, *=, /=, %=, &=, |=, ^=, <<=, >>=)
         mc_eval_scalar(n.b, if n.op == TK_SHLEQ || n.op == TK_SHREQ { tc_get_node_ty(n.b) } else { l_ty });
-        a64_mov(R_X1, R_X0);
-        a64_ld_mem(R_X2, R_X29, addr_slot, 8, false);
+        mi_mov(R_X1, R_X0);
+        mi_ld_mem(R_X2, R_X29, addr_slot, 8, false);
         mc_load_scalar_at(R_X0, R_X2, 0, l_ty);
         if mc_is_flt(l_ty) {
-            let f32m = mc_is_f32(l_ty);
-            if f32m { a64_fmov_s_from_w(0, R_X0); a64_fmov_s_from_w(1, R_X1); }
-            else { a64_fmov_d_from_x(0, R_X0); a64_fmov_d_from_x(1, R_X1); }
-            if n.op == TK_PLUSEQ { if f32m { a64_fadd_s(0, 0, 1); } else { a64_fadd_d(0, 0, 1); } }
-            else if n.op == TK_MINUSEQ { if f32m { a64_fsub_s(0, 0, 1); } else { a64_fsub_d(0, 0, 1); } }
-            else if n.op == TK_MULEQ { if f32m { a64_fmul_s(0, 0, 1); } else { a64_fmul_d(0, 0, 1); } }
-            else if n.op == TK_DIVEQ { if f32m { a64_fdiv_s(0, 0, 1); } else { a64_fdiv_d(0, 0, 1); } }
-            if f32m { a64_fmov_w_from_s(R_X0, 0); } else { a64_fmov_x_from_d(R_X0, 0); }
+            mi_flt_arith(n.op, mc_is_f32(l_ty), R_X0, R_X0, R_X1);
         } else {
             let is_signed = g_ast_types[l_ty as i64].kind == TY_INT && mc_int_signed(g_ast_types[l_ty as i64].storage);
-            if n.op == TK_PLUSEQ { a64_add_reg(R_X0, R_X0, R_X1); }
-            else if n.op == TK_MINUSEQ { a64_sub_reg(R_X0, R_X0, R_X1); }
-            else if n.op == TK_MULEQ { a64_mul(R_X0, R_X0, R_X1); }
+            if n.op == TK_PLUSEQ { mi_add_reg(R_X0, R_X0, R_X1); }
+            else if n.op == TK_MINUSEQ { mi_sub_reg(R_X0, R_X0, R_X1); }
+            else if n.op == TK_MULEQ { mi_mul(R_X0, R_X0, R_X1); }
             else if n.op == TK_DIVEQ || n.op == TK_MODEQ {
                 mc_emit_divmod(n.op == TK_MODEQ, is_signed, R_X0, R_X0, R_X1);
-            } else if n.op == TK_ANDEQ { a64_and_reg(R_X0, R_X0, R_X1); }
-            else if n.op == TK_OREQ { a64_orr_reg(R_X0, R_X0, R_X1); }
-            else if n.op == TK_XOREQ { a64_eor_reg(R_X0, R_X0, R_X1); }
+            } else if n.op == TK_ANDEQ { mi_and_reg(R_X0, R_X0, R_X1); }
+            else if n.op == TK_OREQ { mi_orr_reg(R_X0, R_X0, R_X1); }
+            else if n.op == TK_XOREQ { mi_eor_reg(R_X0, R_X0, R_X1); }
             else if n.op == TK_SHLEQ { mc_emit_var_shift(TK_SHL, is_signed, l_ty, R_X0, R_X0, R_X1); }
             else if n.op == TK_SHREQ { mc_emit_var_shift(TK_SHR, is_signed, l_ty, R_X0, R_X0, R_X1); }
             mc_narrow_int(R_X0, g_ast_types[l_ty as i64].storage);
         }
-        a64_ld_mem(R_X2, R_X29, addr_slot, 8, false);
+        mi_ld_mem(R_X2, R_X29, addr_slot, 8, false);
         mc_store_scalar_at(R_X0, R_X2, 0, l_ty);
         return;
     }
@@ -3372,8 +4725,8 @@ recursive fn mc_lower_stmt(nid: u32) {
             if lvid != NO_ID && lvid < g_mc_var_kind.len && g_mc_var_kind[lvid as i64] == 4 {
                 let lreg = g_mc_var_off[lvid as i64] as u32;
                 let l_ty = g_tc_vars[lvid as i64].type_id;
-                if n.op == TK_INC { a64_add_imm(lreg, lreg, 1, false); }
-                else { a64_sub_imm(lreg, lreg, 1, false); }
+                if n.op == TK_INC { mi_add_imm(lreg, lreg, 1); }
+                else { mi_sub_imm(lreg, lreg, 1); }
                 if l_ty != NO_ID && g_ast_types[l_ty as i64].kind == TY_INT {
                     mc_narrow_int(lreg, g_ast_types[l_ty as i64].storage);
                 }
@@ -3381,25 +4734,63 @@ recursive fn mc_lower_stmt(nid: u32) {
             }
         }
         let l_ty = mc_eval_addr(n.a, true);
-        a64_mov(R_X2, R_X0);
+        mi_mov(R_X2, R_X0);
         mc_load_scalar_at(R_X0, R_X2, 0, l_ty);
-        if n.op == TK_INC { a64_add_imm(R_X0, R_X0, 1, false); }
-        else { a64_sub_imm(R_X0, R_X0, 1, false); }
+        if n.op == TK_INC { mi_add_imm(R_X0, R_X0, 1); }
+        else { mi_sub_imm(R_X0, R_X0, 1); }
         mc_narrow_int(R_X0, g_ast_types[l_ty as i64].storage);
         mc_store_scalar_at(R_X0, R_X2, 0, l_ty);
         return;
     }
 
     if k == NK_WHILE {
-        let top_lbl = mc_new_label();
-        let end_lbl = mc_new_label();
+        // Loop inversion (cond at latch: 1 branch/iter instead of 2) + ARM64 large-constant bound hoisting!
+        let body_lbl = mi_new_label();
+        let cond_lbl = mi_new_label();
+        let end_lbl = mi_new_label();
+        var hoisted_reg: u32 = 0;
+        var has_hoist = false;
+        var hoist_lreg: u32 = 0;
+        var hoist_cc:   u32 = 0;
+        if !mi_is_x64() && g_mc_temp_reg_cur < g_mc_temp_reg_lim &&
+           n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_BINARY {
+            let cn = g_ast_nodes[n.a as i64];
+            if cn.op == TK_LT || cn.op == TK_LTEQ || cn.op == TK_GT || cn.op == TK_GTEQ || cn.op == TK_EQ || cn.op == TK_NEQ {
+                let op_ty = tc_get_node_ty(cn.a);
+                if op_ty != NO_ID && !mc_is_flt(op_ty) && g_ast_types[op_ty as i64].kind == TY_INT {
+                    let lr = mc_try_reg_var(cn.a, op_ty);
+                    let cok, cval = mc_try_const_i64(cn.b, op_ty);
+                    if lr >= 0 && cok && (cval < 0 || cval > 4095) {
+                        let is_s = mc_int_signed(g_ast_types[op_ty as i64].storage);
+                        hoist_cc = if cn.op == TK_EQ { CC_EQ }
+                                   else if cn.op == TK_NEQ { CC_NE }
+                                   else if cn.op == TK_LT { if is_s { CC_LT } else { CC_LO } }
+                                   else if cn.op == TK_LTEQ { if is_s { CC_LE } else { CC_LS } }
+                                   else if cn.op == TK_GT { if is_s { CC_GT } else { CC_HI } }
+                                   else { if is_s { CC_GE } else { CC_HS } };
+                        hoist_lreg = lr as u32;
+                        hoisted_reg = g_mc_temp_reg_cur;
+                        g_mc_temp_reg_cur += 1;
+                        has_hoist = true;
+                        mi_mov_i64(hoisted_reg, cval);
+                    }
+                }
+            }
+        }
         let dbase = g_mc_defers.len;
-        g_mc_scopes.push(McScope { kind: MC_SC_LOOP, brk_lbl: end_lbl, cnt_lbl: top_lbl, defer_base: dbase });
-        mc_bind_label(top_lbl);
-        mc_emit_branch(n.a, end_lbl, false);
+        g_mc_scopes.push(McScope { kind: MC_SC_LOOP, brk_lbl: end_lbl, cnt_lbl: cond_lbl, defer_base: dbase });
+        mi_b_lbl(cond_lbl);
+        mi_bind_label(body_lbl);
         mc_lower_block(n.b, false, NO_ID, 0);
-        a64_b_lbl(top_lbl);
-        mc_bind_label(end_lbl);
+        mi_bind_label(cond_lbl);
+        if has_hoist {
+            mi_cmp_reg(hoist_lreg, hoisted_reg);
+            mi_bcond_lbl(hoist_cc, body_lbl);
+            g_mc_temp_reg_cur -= 1;
+        } else {
+            mc_emit_branch(n.a, body_lbl, true);
+        }
+        mi_bind_label(end_lbl);
         g_mc_scopes.pop_n(1);
         return;
     }
@@ -3409,9 +4800,9 @@ recursive fn mc_lower_stmt(nid: u32) {
         let vdef = g_tc_nsym[nid as i64];
         let idxdef = if n.b < g_tc_for_idx.len { g_tc_for_idx[n.b as i64] } else { NO_ID };
         let ik = g_tc_naux[nid as i64] as u8;
-        let top_lbl = mc_new_label();
-        let step_lbl = mc_new_label();
-        let end_lbl = mc_new_label();
+        let top_lbl = mi_new_label();
+        let step_lbl = mi_new_label();
+        let end_lbl = mi_new_label();
 
         if ik == IK_RANGE || ik == IK_COUNT {
             let is_rng = g_ast_nodes[fd.iter as i64].kind == NK_RANGEEXPR;
@@ -3436,46 +4827,51 @@ recursive fn mc_lower_stmt(nid: u32) {
             }
             if is_rng {
                 if ctr_in_reg { mc_eval_scalar_to(g_ast_nodes[fd.iter as i64].a, ct, ctr_reg); }
-                else { mc_eval_scalar(g_ast_nodes[fd.iter as i64].a, ct); a64_st_mem(R_X0, R_X29, ctr_slot, 8); }
+                else { mc_eval_scalar(g_ast_nodes[fd.iter as i64].a, ct); mi_st_mem(R_X0, R_X29, ctr_slot, 8); }
                 if end_in_reg { mc_eval_scalar_to(g_ast_nodes[fd.iter as i64].b, ct, end_reg); }
-                else { mc_eval_scalar(g_ast_nodes[fd.iter as i64].b, ct); a64_st_mem(R_X0, R_X29, end_slot, 8); }
+                else { mc_eval_scalar(g_ast_nodes[fd.iter as i64].b, ct); mi_st_mem(R_X0, R_X29, end_slot, 8); }
             } else {
-                if ctr_in_reg { a64_movz(ctr_reg, 0, 0); }
-                else { a64_st_mem(R_XZR, R_X29, ctr_slot, 8); }
+                if ctr_in_reg { mi_mov_zero(ctr_reg); }
+                else { mi_st_mem(R_XZR, R_X29, ctr_slot, 8); }
                 if end_in_reg { mc_eval_scalar_to(fd.iter, ct, end_reg); }
-                else { mc_eval_scalar(fd.iter, ct); a64_st_mem(R_X0, R_X29, end_slot, 8); }
+                else { mc_eval_scalar(fd.iter, ct); mi_st_mem(R_X0, R_X29, end_slot, 8); }
             }
             if idxdef != NO_ID {
-                if ix_in_reg { a64_movz(ix_reg, 0, 0); }
-                else { a64_st_mem(R_XZR, R_X29, ix_slot, 8); }
+                if ix_in_reg { mi_mov_zero(ix_reg); }
+                else { mi_st_mem(R_XZR, R_X29, ix_slot, 8); }
             }
             let dbase = g_mc_defers.len;
             g_mc_scopes.push(McScope { kind: MC_SC_LOOP, brk_lbl: end_lbl, cnt_lbl: step_lbl, defer_base: dbase });
-            mc_bind_label(top_lbl);
-            let cmp_l = if ctr_in_reg { ctr_reg } else { a64_ld_mem(R_X0, R_X29, ctr_slot, 8, false); R_X0 };
-            let cmp_r = if end_in_reg { end_reg } else { a64_ld_mem(R_X1, R_X29, end_slot, 8, false); R_X1 };
-            a64_cmp_reg(cmp_l, cmp_r);
-            a64_bcond_lbl(if is_signed { CC_GE } else { CC_HS }, end_lbl);
+            // Rotated for-loop: single entry guard + single back-edge conditional branch per iteration!
+            let cmp_l0 = if ctr_in_reg { ctr_reg } else { mi_ld_mem(R_X0, R_X29, ctr_slot, 8, false); R_X0 };
+            let cmp_r0 = if end_in_reg { end_reg } else { mi_ld_mem(R_X1, R_X29, end_slot, 8, false); R_X1 };
+            mi_cmp_reg(cmp_l0, cmp_r0);
+            mi_bcond_lbl(if is_signed { CC_GE } else { CC_HS }, end_lbl);
+            mi_bind_label(top_lbl);
             mc_lower_block(fd.body, false, NO_ID, 0);
-            mc_bind_label(step_lbl);
+            mi_bind_label(step_lbl);
+            var cmp_l1: u32 = ctr_reg;
             if ctr_in_reg {
-                a64_add_imm(ctr_reg, ctr_reg, 1, false);
+                mi_add_imm(ctr_reg, ctr_reg, 1);
             } else {
-                a64_ld_mem(R_X0, R_X29, ctr_slot, 8, false);
-                a64_add_imm(R_X0, R_X0, 1, false);
-                a64_st_mem(R_X0, R_X29, ctr_slot, 8);
+                mi_ld_mem(R_X0, R_X29, ctr_slot, 8, false);
+                mi_add_imm(R_X0, R_X0, 1);
+                mi_st_mem(R_X0, R_X29, ctr_slot, 8);
+                cmp_l1 = R_X0;
             }
             if idxdef != NO_ID {
                 if ix_in_reg {
-                    a64_add_imm(ix_reg, ix_reg, 1, false);
+                    mi_add_imm(ix_reg, ix_reg, 1);
                 } else {
-                    a64_ld_mem(R_X0, R_X29, ix_slot, 8, true);
-                    a64_add_imm(R_X0, R_X0, 1, false);
-                    a64_st_mem(R_X0, R_X29, ix_slot, 8);
+                    mi_ld_mem(R_X2, R_X29, ix_slot, 8, true);
+                    mi_add_imm(R_X2, R_X2, 1);
+                    mi_st_mem(R_X2, R_X29, ix_slot, 8);
                 }
             }
-            a64_b_lbl(top_lbl);
-            mc_bind_label(end_lbl);
+            let cmp_r1 = if end_in_reg { end_reg } else { mi_ld_mem(R_X1, R_X29, end_slot, 8, false); R_X1 };
+            mi_cmp_reg(cmp_l1, cmp_r1);
+            mi_bcond_lbl(if is_signed { CC_LT } else { CC_LO }, top_lbl);
+            mi_bind_label(end_lbl);
             g_mc_scopes.pop_n(1);
             if end_in_reg { g_mc_temp_reg_cur -= 1; }
             return;
@@ -3491,75 +4887,86 @@ recursive fn mc_lower_stmt(nid: u32) {
         let i_in_reg = idxdef != NO_ID && idxdef < g_mc_var_kind.len && g_mc_var_kind[idxdef as i64] == 4;
         let i_reg: u32 = if i_in_reg { g_mc_var_off[idxdef as i64] as u32 } else { 0 };
         let i_slot = if i_in_reg { 0 } else if idxdef != NO_ID { mc_ensure_local_slot(idxdef) } else { mc_alloc_slot(8, 8) };
-        a64_st_mem(R_X0, R_X29, p_slot, 8);
-        a64_st_mem(R_X1, R_X29, l_slot, 8);
-        if i_in_reg { a64_movz(i_reg, 0, 0); } else { a64_st_mem(R_XZR, R_X29, i_slot, 8); }
+        mi_st_mem(R_X0, R_X29, p_slot, 8);
+        mi_st_mem(R_X1, R_X29, l_slot, 8);
+        if i_in_reg { mi_mov_zero(i_reg); } else { mi_st_mem(R_XZR, R_X29, i_slot, 8); }
         let v_slot = if vdef != NO_ID { mc_ensure_local_slot(vdef) } else { 0 };
         let v_is_ref = vdef != NO_ID && g_ast_types[g_tc_vars[vdef as i64].type_id as i64].kind == TY_REF;
 
         let dbase = g_mc_defers.len;
         g_mc_scopes.push(McScope { kind: MC_SC_LOOP, brk_lbl: end_lbl, cnt_lbl: step_lbl, defer_base: dbase });
-        mc_bind_label(top_lbl);
-        let iv_r = if i_in_reg { i_reg } else { a64_ld_mem(R_X0, R_X29, i_slot, 8, true); R_X0 };
-        a64_ld_mem(R_X1, R_X29, l_slot, 8, true);
-        a64_cmp_reg(iv_r, R_X1);
-        a64_bcond_lbl(CC_GE, end_lbl);
+        mi_bind_label(top_lbl);
+        let iv_r = if i_in_reg { i_reg } else { mi_ld_mem(R_X0, R_X29, i_slot, 8, true); R_X0 };
+        mi_ld_mem(R_X1, R_X29, l_slot, 8, true);
+        mi_cmp_reg(iv_r, R_X1);
+        mi_bcond_lbl(CC_GE, end_lbl);
         if vdef != NO_ID {
             let sh = mc_pow2_shift(esz);
-            a64_ld_mem(R_X1, R_X29, p_slot, 8, false);
+            mi_ld_mem(R_X1, R_X29, p_slot, 8, false);
             if sh >= 0 {
-                a64_add_reg_lsl(R_X1, R_X1, iv_r, sh as u32);
+                mi_add_reg_lsl(R_X1, R_X1, iv_r, sh as u32);
             } else {
-                a64_mov_i64(R_X2, esz);
-                a64_madd(R_X1, iv_r, R_X2, R_X1);
+                mi_mov_i64(R_X2, esz);
+                mi_madd(R_X1, iv_r, R_X2, R_X1);
             }
             if v_is_ref {
-                a64_st_mem(R_X1, R_X29, v_slot, 8);
+                mi_st_mem(R_X1, R_X29, v_slot, 8);
             } else {
-                a64_add_off(R_X0, R_X29, v_slot);
+                mi_add_off(R_X0, R_X29, v_slot);
                 mc_emit_memcpy(R_X0, R_X1, esz);
             }
         }
         mc_lower_block(fd.body, false, NO_ID, 0);
-        mc_bind_label(step_lbl);
+        mi_bind_label(step_lbl);
         if i_in_reg {
-            a64_add_imm(i_reg, i_reg, 1, false);
+            mi_add_imm(i_reg, i_reg, 1);
         } else {
-            a64_ld_mem(R_X0, R_X29, i_slot, 8, true);
-            a64_add_imm(R_X0, R_X0, 1, false);
-            a64_st_mem(R_X0, R_X29, i_slot, 8);
+            mi_ld_mem(R_X0, R_X29, i_slot, 8, true);
+            mi_add_imm(R_X0, R_X0, 1);
+            mi_st_mem(R_X0, R_X29, i_slot, 8);
         }
-        a64_b_lbl(top_lbl);
-        mc_bind_label(end_lbl);
+        mi_b_lbl(top_lbl);
+        mi_bind_label(end_lbl);
         g_mc_scopes.pop_n(1);
         return;
     }
 
     if k == NK_RETURN {
         let target_fn = g_tc_naux[nid as i64];
+        let is_from = n.text.len > 0;
         var si = g_mc_scopes.len - 1;
         while si >= 0 {
             if g_mc_scopes[si].kind == MC_SC_IB && g_mc_scopes[si].ib_fn == target_fn {
                 let keep_x0 = n.b > 0 && g_mc_scopes[si].val_ty != NO_ID && g_mc_scopes[si].val_slot == 0;
+                if n.b > 0 && g_mc_scopes[si].is_tail_ib && g_mc_defers.len == 0 {
+                    if mc_try_emit_self_tco(g_ast_node_ids[n.a as i64]) { return; }
+                }
                 if n.b > 0 && g_mc_scopes[si].val_ty != NO_ID {
+                    let prev_t = g_mc_in_tail_pos;
+                    g_mc_in_tail_pos = g_mc_scopes[si].is_tail_ib && g_mc_defers.len == 0;
                     mc_eval_into(g_ast_node_ids[n.a as i64], g_mc_scopes[si].val_ty, g_mc_scopes[si].val_slot);
+                    g_mc_in_tail_pos = prev_t;
                 }
                 if g_mc_defers.len > g_mc_scopes[si].defer_base {
                     if keep_x0 {
                         let rs = mc_alloc_slot(8, 8);
-                        a64_st_mem(R_X0, R_X29, rs, 8);
-                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base);
-                        a64_ld_mem(R_X0, R_X29, rs, 8, false);
+                        mi_st_mem(R_X0, R_X29, rs, 8);
+                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base, is_from);
+                        mi_ld_mem(R_X0, R_X29, rs, 8, false);
                     } else {
-                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base);
+                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base, is_from);
                     }
                 }
-                a64_b_lbl(g_mc_scopes[si].brk_lbl);
+                mi_b_lbl(g_mc_scopes[si].brk_lbl);
                 return;
             }
             si -= 1;
         }
         let sp = g_tc_specs[g_mc_cur_spec as i64];
+        if is_from && target_fn != NO_ID && target_fn != sp.fn_id {
+            mc_fail(n.fileidx, n.line, "non-local 'return ... from' across non-inlined call not yet implemented in native backend");
+            return;
+        }
         let needs_sret = sp.rets_len > 1 || (sp.rets_len == 1 && !mc_is_scalar(g_tc_type_ids[sp.rets_off as i64]));
         if n.b > 0 {
             if needs_sret {
@@ -3571,28 +4978,33 @@ recursive fn mc_lower_stmt(nid: u32) {
                     let sz = mc_type_size(rti);
                     let tmp = mc_alloc_slot(sz, mc_type_align(rti));
                     mc_eval_into(g_ast_node_ids[(n.a + ri) as i64], rti, tmp);
-                    a64_ld_mem(R_X0, R_X29, g_mc_cur_ret_slot, 8, false);
-                    if off != 0 { a64_add_off(R_X0, R_X0, off); }
-                    a64_add_off(R_X1, R_X29, tmp);
+                    mi_ld_mem(R_X0, R_X29, g_mc_cur_ret_slot, 8, false);
+                    if off != 0 { mi_add_off(R_X0, R_X0, off); }
+                    mi_add_off(R_X1, R_X29, tmp);
                     mc_emit_memcpy(R_X0, R_X1, sz);
                     off += sz;
                     ri += 1;
                 }
             } else if sp.rets_len == 1 {
                 let r0 = g_tc_type_ids[sp.rets_off as i64];
-                mc_eval_scalar(g_ast_node_ids[n.a as i64], r0);
+                let ret_expr = g_ast_node_ids[n.a as i64];
+                if mc_try_emit_self_tco(ret_expr) { return; }
+                let prev_t = g_mc_in_tail_pos;
+                g_mc_in_tail_pos = g_mc_defers.len == 0;
+                mc_eval_scalar(ret_expr, r0);
+                g_mc_in_tail_pos = prev_t;
                 if g_mc_defers.len > 0 {
                     let ret_save = mc_alloc_slot(8, 8);
-                    a64_st_mem(R_X0, R_X29, ret_save, 8);
-                    mc_emit_defers_down_to(0);
-                    a64_ld_mem(R_X0, R_X29, ret_save, 8, false);
+                    mi_st_mem(R_X0, R_X29, ret_save, 8);
+                    mc_emit_defers_down_to(0, is_from);
+                    mi_ld_mem(R_X0, R_X29, ret_save, 8, false);
                 }
-                a64_b_lbl(g_mc_cur_epilogue);
+                mi_b_lbl(g_mc_cur_epilogue);
                 return;
             }
         }
-        mc_emit_defers_down_to(0);
-        a64_b_lbl(g_mc_cur_epilogue);
+        mc_emit_defers_down_to(0, is_from);
+        mi_b_lbl(g_mc_cur_epilogue);
         return;
     }
 
@@ -3607,14 +5019,14 @@ recursive fn mc_lower_stmt(nid: u32) {
                 if g_mc_defers.len > g_mc_scopes[si].defer_base {
                     if keep_x0 {
                         let rs = mc_alloc_slot(8, 8);
-                        a64_st_mem(R_X0, R_X29, rs, 8);
+                        mi_st_mem(R_X0, R_X29, rs, 8);
                         mc_emit_defers_down_to(g_mc_scopes[si].defer_base);
-                        a64_ld_mem(R_X0, R_X29, rs, 8, false);
+                        mi_ld_mem(R_X0, R_X29, rs, 8, false);
                     } else {
                         mc_emit_defers_down_to(g_mc_scopes[si].defer_base);
                     }
                 }
-                a64_b_lbl(if k == NK_BREAK { g_mc_scopes[si].brk_lbl } else { g_mc_scopes[si].cnt_lbl });
+                mi_b_lbl(if k == NK_BREAK { g_mc_scopes[si].brk_lbl } else { g_mc_scopes[si].cnt_lbl });
                 return;
             }
             si -= 1;
@@ -3648,33 +5060,51 @@ recursive fn mc_lower_stmt(nid: u32) {
 
 // ---- Function & Program Lowering -------------------------------------------
 
-fn mc_patch_prologue_frame(movz_pc: u32, frame_bytes: i64, save_pairs: i64 = 0) {
-    let saved_bytes = save_pairs * 16;
+fn mc_patch_prologue_frame(patch_off: u32, frame_bytes: i64, save_cnt: i64 = 0) {
+    if mi_is_x64() {
+        let saved_bytes = save_cnt * 8;
+        let extra = mc_align_up(frame_bytes, 16) - saved_bytes;
+        x64_patch_sub_rsp_or_nop(patch_off, extra as i32);
+        return;
+    }
+    let saved_bytes = save_cnt * 16;
     let extra = if frame_bytes > saved_bytes { mc_align_up(frame_bytes - saved_bytes, 16) } else { 0 };
     if extra == 0 {
-        g_mc_code[movz_pc as i64] = 0xD503201F;
-        g_mc_code[(movz_pc + 1) as i64] = 0xD503201F;
-        g_mc_code[(movz_pc + 2) as i64] = 0xD503201F;
+        g_mc_code[patch_off as i64] = 0xD503201F;
+        g_mc_code[(patch_off + 1) as i64] = 0xD503201F;
+        g_mc_code[(patch_off + 2) as i64] = 0xD503201F;
         return;
     }
     if extra <= 4095 {
-        g_mc_code[movz_pc as i64] = 0xD10003FF | (((extra as u32) & 0xFFF) << 10); // SUB sp, sp, #extra
-        g_mc_code[(movz_pc + 1) as i64] = 0xD503201F;
-        g_mc_code[(movz_pc + 2) as i64] = 0xD503201F;
+        g_mc_code[patch_off as i64] = 0xD10003FF | (((extra as u32) & 0xFFF) << 10); // SUB sp, sp, #extra
+        g_mc_code[(patch_off + 1) as i64] = 0xD503201F;
+        g_mc_code[(patch_off + 2) as i64] = 0xD503201F;
         return;
     }
     let aligned = extra as u32;
     let lo = aligned & 0xFFFF;
     let hi = (aligned >> 16) & 0xFFFF;
-    g_mc_code[movz_pc as i64] = 0xD2800000 | (lo << 5) | R_X16;
-    g_mc_code[(movz_pc + 1) as i64] = 0xF2A00000 | (hi << 5) | R_X16;
+    g_mc_code[patch_off as i64] = 0xD2800000 | (lo << 5) | R_X16;
+    g_mc_code[(patch_off + 1) as i64] = 0xF2A00000 | (hi << 5) | R_X16;
 }
 
-fn mc_emit_prologue(save_pairs: i64 = 0) -> u32 {
+// On ARM64: save_cnt = number of register pairs (X19..X28).
+// On x86_64: save_cnt = number of callee-saved regs (0..5: RBX, R12, R13, R14, R15) saved via PUSH/POP.
+fn mc_emit_prologue(save_cnt: i64 = 0) -> u32 {
+    if mi_is_x64() {
+        x64_push(X64_RBP);
+        x64_mov_rr(X64_RBP, X64_RSP);
+        var k: i64 = 0;
+        while k < save_cnt {
+            x64_push(mi_xr((19 + k) as u32));
+            k += 1;
+        }
+        return x64_sub_rsp_imm32_patchable();
+    }
     a64_stp_pre(R_X29, R_X30, R_SP, -16);
     a64_mov_sp(R_X29, R_SP);
     var p: i64 = 0;
-    while p < save_pairs {
+    while p < save_cnt {
         let r1 = (19 + p * 2) as u32;
         let r2 = (20 + p * 2) as u32;
         a64_stp_pre(r1, r2, R_SP, -16);
@@ -3687,9 +5117,25 @@ fn mc_emit_prologue(save_pairs: i64 = 0) -> u32 {
     movz_pc
 }
 
-fn mc_emit_epilogue(ep_lbl: u32, save_pairs: i64 = 0) {
-    mc_bind_label(ep_lbl);
-    let saved_bytes = save_pairs * 16;
+fn mc_emit_epilogue(ep_lbl: u32, save_cnt: i64 = 0) {
+    mi_bind_label(ep_lbl);
+    if mi_is_x64() {
+        let saved_bytes = save_cnt * 8;
+        let extra = mc_align_up(g_mc_frame_bytes, 16) - saved_bytes;
+        if extra > 0 {
+            if save_cnt == 0 { x64_mov_rr(X64_RSP, X64_RBP); }
+            else { x64_lea_disp(X64_RSP, X64_RBP, -saved_bytes); }
+        }
+        var k = save_cnt;
+        while k > 0 {
+            k -= 1;
+            x64_pop(mi_xr((19 + k) as u32));
+        }
+        x64_pop(X64_RBP);
+        x64_ret();
+        return;
+    }
+    let saved_bytes = save_cnt * 16;
     if g_mc_frame_bytes > saved_bytes {
         if saved_bytes == 0 {
             a64_mov_sp(R_SP, R_X29);
@@ -3697,7 +5143,7 @@ fn mc_emit_epilogue(ep_lbl: u32, save_pairs: i64 = 0) {
             a64_sub_imm(R_SP, R_X29, saved_bytes as u32, false);
         }
     }
-    var p = save_pairs;
+    var p = save_cnt;
     while p > 0 {
         p -= 1;
         let r1 = (19 + p * 2) as u32;
@@ -3711,74 +5157,125 @@ fn mc_emit_epilogue(ep_lbl: u32, save_pairs: i64 = 0) {
 fn mc_lower_spec(sp_id: u32) {
     let sp = g_tc_specs[sp_id as i64];
     let lbl = g_mc_spec_lbl[sp_id as i64];
-    mc_bind_label(lbl);
+    mi_bind_label(lbl);
 
     g_mc_cur_spec = sp_id;
-    g_mc_cur_epilogue = mc_new_label();
+    g_mc_cur_epilogue = mi_new_label();
     g_mc_scopes.clear();
     g_mc_defers.clear();
+    g_mc_defer_is_err.clear();
 
-    // Plan callee-saved scalar register allocation (x19..x28) before emitting prologue
+    // Plan callee-saved scalar register allocation (X19..X28 on ARM64; RBX/R12..R15 on x86_64)
+    // with exact needed temp count and disjoint sibling NK_INLINEBLOCK register slot reuse!
     g_mc_reg_cands.clear();
+    g_mc_cand_ib_id.clear();
+    g_mc_need_cs_temps = 0;
+    g_mc_scratch_depth = 0;
+    g_mc_cur_ib_id = 0;
+    g_mc_next_ib_id = 1;
+    g_mc_ib_depth = 0;
+    g_mc_ib_has_defer = false;
+    g_mc_bin_depth = 0;
+    g_mc_in_tail_pos = false;
     var pi: u32 = 0;
     while pi < sp.params_len {
         mc_add_reg_cand(g_tc_var_ids[(sp.params_off + pi) as i64]);
         pi += 1;
     }
     g_mc_fn_has_calls = mc_scan_reg_safety(sp.body, false);
-    // Assign up to 8 locals/params (leaving 2 callee-saved temp regs when function has calls/loops)
-    let max_var_regs: i64 = if g_mc_fn_has_calls { 8 } else { 9 };
-    var n_var_regs: i64 = 0;
-    var ci:         i64 = 0;
-    while ci < g_mc_reg_cands.len && n_var_regs < max_var_regs {
+    let max_cs = mi_max_cs_regs();
+    var want_temps = g_mc_need_cs_temps;
+    let max_t: i64 = if mi_is_x64() { 1 } else { 2 };
+    if want_temps > max_t { want_temps = max_t; }
+    let max_var_regs: i64 = max_cs - want_temps;
+    // Pass A: assign function-wide (ib_id == 0) register candidates
+    var n_base_regs: i64 = 0;
+    var ci:          i64 = 0;
+    while ci < g_mc_reg_cands.len && n_base_regs < max_var_regs {
         let vid = g_mc_reg_cands[ci];
-        if g_mc_var_badreg[vid as i64] == 0 {
+        if g_mc_cand_ib_id[ci] == 0 && g_mc_var_badreg[vid as i64] == 0 {
             g_mc_var_kind[vid as i64] = 4;
-            g_mc_var_off[vid as i64] = 19 + n_var_regs;
-            n_var_regs += 1;
+            g_mc_var_off[vid as i64] = 19 + n_base_regs;
+            n_base_regs += 1;
         }
         ci += 1;
     }
-    let want_temps: i64 = if g_mc_fn_has_calls { 2 } else { 1 };
+    // Pass B: assign disjoint sibling NK_INLINEBLOCK candidates reusing slots starting at n_base_regs!
+    var max_ib_used: i64 = 0;
+    var bid:         i32 = 1;
+    while bid < g_mc_next_ib_id {
+        var ib_used: i64 = 0;
+        ci = 0;
+        while ci < g_mc_reg_cands.len && (n_base_regs + ib_used) < max_var_regs {
+            let vid = g_mc_reg_cands[ci];
+            if g_mc_cand_ib_id[ci] == bid && g_mc_var_badreg[vid as i64] == 0 {
+                g_mc_var_kind[vid as i64] = 4;
+                g_mc_var_off[vid as i64] = 19 + n_base_regs + ib_used;
+                ib_used += 1;
+            }
+            ci += 1;
+        }
+        if ib_used > max_ib_used { max_ib_used = ib_used; }
+        bid += 1;
+    }
+    let n_var_regs = n_base_regs + max_ib_used;
     var total_regs = n_var_regs + want_temps;
-    if total_regs > 10 { total_regs = 10; }
-    let save_pairs = (total_regs + 1) / 2;
-    g_mc_save_pairs = save_pairs;
+    if total_regs > max_cs { total_regs = max_cs; }
+    let save_cnt = if mi_is_x64() { total_regs } else { (total_regs + 1) / 2 };
+    g_mc_save_pairs = save_cnt;
     g_mc_temp_reg_cur = (19 + n_var_regs) as u32;
-    g_mc_temp_reg_lim = (19 + save_pairs * 2) as u32;
-    g_mc_frame_bytes = save_pairs * 16;
+    g_mc_temp_reg_lim = (19 + (if mi_is_x64() { total_regs } else { save_cnt * 2 })) as u32;
+    g_mc_frame_bytes = if mi_is_x64() { save_cnt * 8 } else { save_cnt * 16 };
+    g_mc_cur_tail_lbl = mi_new_label();
 
-    let movz_pc = mc_emit_prologue(save_pairs);
+    let patch_off = mc_emit_prologue(save_cnt);
 
     let needs_sret = sp.rets_len > 1 || (sp.rets_len == 1 && !mc_is_scalar(g_tc_type_ids[sp.rets_off as i64]));
     if needs_sret {
         g_mc_cur_ret_slot = mc_alloc_slot(8, 8);
-        a64_st_mem(R_X8, R_X29, g_mc_cur_ret_slot, 8);
+        mi_st_mem(R_X8, R_X29, g_mc_cur_ret_slot, 8);
     }
 
-    var saved_ptrs: i64[8] = [0; 8];
+    let max_reg = mi_max_reg_args();
+    var saved_ptrs: i64[>..] = [];
+    for _ in 0..(sp.params_len as i64) { saved_ptrs.push(0); }
+    // Pass 1: save register-passed parameters & materialize stack-passed scalar parameters
     pi = 0;
     while pi < sp.params_len {
         let pvid = g_tc_var_ids[(sp.params_off + pi) as i64];
         let pty = g_tc_vars[pvid as i64].type_id;
+        let is_reg_arg = pi < max_reg;
+        let stk_off: i64 = 16 + ((pi - max_reg) as i64) * 8;
         if mc_is_scalar(pty) {
             if g_mc_var_kind[pvid as i64] == 4 {
                 let preg = g_mc_var_off[pvid as i64] as u32;
-                a64_mov(preg, pi);
+                if is_reg_arg { mi_mov(preg, pi); }
+                else { mi_ld_mem(preg, R_X29, stk_off, 8, false); }
                 if pty != NO_ID && g_ast_types[pty as i64].kind == TY_INT {
                     mc_narrow_int(preg, g_ast_types[pty as i64].storage);
                 }
             } else {
                 let slot = mc_ensure_local_slot(pvid);
-                a64_st_mem(pi, R_X29, slot, 8);
+                if is_reg_arg {
+                    mi_st_mem(pi, R_X29, slot, 8);
+                } else {
+                    mi_ld_mem(R_X9, R_X29, stk_off, 8, false);
+                    mi_st_mem(R_X9, R_X29, slot, 8);
+                }
             }
         } else {
             let ps = mc_alloc_slot(8, 8);
             saved_ptrs[pi as i64] = ps;
-            a64_st_mem(pi, R_X29, ps, 8);
+            if is_reg_arg {
+                mi_st_mem(pi, R_X29, ps, 8);
+            } else {
+                mi_ld_mem(R_X9, R_X29, stk_off, 8, false);
+                mi_st_mem(R_X9, R_X29, ps, 8);
+            }
         }
         pi += 1;
     }
+    // Pass 2: copy aggregate parameters from caller pointers into local frame slots
     pi = 0;
     while pi < sp.params_len {
         let pvid = g_tc_var_ids[(sp.params_off + pi) as i64];
@@ -3786,13 +5283,14 @@ fn mc_lower_spec(sp_id: u32) {
         if !mc_is_scalar(pty) {
             let sz = mc_type_size(pty);
             let slot = mc_ensure_local_slot(pvid);
-            a64_add_off(R_X0, R_X29, slot);
-            a64_ld_mem(R_X1, R_X29, saved_ptrs[pi as i64], 8, false);
+            mi_add_off(R_X0, R_X29, slot);
+            mi_ld_mem(R_X1, R_X29, saved_ptrs[pi as i64], 8, false);
             mc_emit_memcpy(R_X0, R_X1, sz);
         }
         pi += 1;
     }
 
+    mi_bind_label(g_mc_cur_tail_lbl);
     if sp.body != NO_ID {
         let bn = g_ast_nodes[sp.body as i64];
         if bn.kind == NK_BLOCK {
@@ -3804,41 +5302,46 @@ fn mc_lower_spec(sp_id: u32) {
             if bn.c != NO_ID {
                 if sp.rets_len == 1 && !needs_sret {
                     let r0 = g_tc_type_ids[sp.rets_off as i64];
-                    mc_eval_scalar(bn.c, r0);
-                    if g_mc_defers.len > 0 {
-                        let rs = mc_alloc_slot(8, 8);
-                        a64_st_mem(R_X0, R_X29, rs, 8);
-                        mc_emit_defers_down_to(0);
-                        a64_ld_mem(R_X0, R_X29, rs, 8, false);
+                    if !mc_try_emit_self_tco(bn.c) {
+                        g_mc_in_tail_pos = g_mc_defers.len == 0;
+                        mc_eval_scalar(bn.c, r0);
+                        g_mc_in_tail_pos = false;
+                        if g_mc_defers.len > 0 {
+                            let rs = mc_alloc_slot(8, 8);
+                            mi_st_mem(R_X0, R_X29, rs, 8);
+                            mc_emit_defers_down_to(0, false);
+                            mi_ld_mem(R_X0, R_X29, rs, 8, false);
+                        }
                     }
                 } else if needs_sret && sp.rets_len == 1 {
                     let r0 = g_tc_type_ids[sp.rets_off as i64];
                     let sz = mc_type_size(r0);
                     let tmp = mc_alloc_slot(sz, mc_type_align(r0));
                     mc_eval_into(bn.c, r0, tmp);
-                    a64_ld_mem(R_X0, R_X29, g_mc_cur_ret_slot, 8, false);
-                    a64_add_off(R_X1, R_X29, tmp);
+                    mi_ld_mem(R_X0, R_X29, g_mc_cur_ret_slot, 8, false);
+                    mi_add_off(R_X1, R_X29, tmp);
                     mc_emit_memcpy(R_X0, R_X1, sz);
-                    mc_emit_defers_down_to(0);
+                    mc_emit_defers_down_to(0, false);
                 } else {
                     mc_lower_stmt(bn.c);
-                    mc_emit_defers_down_to(0);
+                    mc_emit_defers_down_to(0, false);
                 }
             } else {
-                mc_emit_defers_down_to(0);
+                mc_emit_defers_down_to(0, false);
             }
         } else {
             mc_lower_stmt(sp.body);
-            mc_emit_defers_down_to(0);
+            mc_emit_defers_down_to(0, false);
         }
     }
-    mc_emit_epilogue(g_mc_cur_epilogue, save_pairs);
-    mc_patch_prologue_frame(movz_pc, g_mc_frame_bytes, save_pairs);
+    mc_emit_epilogue(g_mc_cur_epilogue, save_cnt);
+    mc_patch_prologue_frame(patch_off, g_mc_frame_bytes, save_cnt);
 }
 
 // Entry point called by selfhost.k when `--backend=native` is selected.
-fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[>..]&) -> bool {
-    mc_reset();
+fn comp_native_program(target: u8, ident: const u8[:], bin_out: u8[>..]&, err_out: u8[>..]&) -> bool {
+    g_mc_target = target;
+    mi_reset();
     g_mc_failed = false;
     g_mc_err.clear();
     g_mc_fallbacks.clear();
@@ -3846,11 +5349,17 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
     g_mc_var_kind.clear();
     g_mc_var_badreg.clear();
     g_mc_reg_cands.clear();
+    g_mc_cand_ib_id.clear();
+    g_mc_cur_tail_lbl = NO_ID;
+    g_mc_scratch_depth = 0;
     g_mc_spec_lbl.clear();
     g_mc_live_specs.clear();
     g_mc_scopes.clear();
     g_mc_defers.clear();
+    g_mc_defer_is_err.clear();
     g_mc_call_args.clear();
+    g_mc_arg_slots.clear();
+    g_mc_arg_is_addr.clear();
 
     for _ in 0..g_tc_vars.len {
         g_mc_var_off.push(0);
@@ -3880,7 +5389,7 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
         return false;
     }
 
-    // Allocate __DATA,__bss storage for all global variables
+    // Allocate .bss storage for all global variables
     for gi in 0..g_tc_glob_vids.len {
         let gvid = g_tc_glob_vids[gi];
         if gvid != NO_ID && gvid < g_tc_vars.len {
@@ -3902,11 +5411,11 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
     }
 
     // Emit __k_rt_init_globals
-    mc_bind_label(g_mc_rt_init_globals);
+    mi_bind_label(g_mc_rt_init_globals);
     g_mc_cur_spec = NO_ID;
-    g_mc_cur_epilogue = mc_new_label();
+    g_mc_cur_epilogue = mi_new_label();
     g_mc_frame_bytes = 0;
-    let init_movz = mc_emit_prologue();
+    let init_patch = mc_emit_prologue(0);
     for gi in 0..g_tc_global_vds.len {
         let g_nid = g_tc_global_vds[gi];
         let vd = g_ast_vardecls[g_ast_nodes[g_nid as i64].b as i64];
@@ -3920,15 +5429,15 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
                 let sz = mc_type_size(gty);
                 let tmp = mc_alloc_slot(sz, mc_type_align(gty));
                 mc_eval_into(init, gty, tmp);
-                a64_adrp_add(R_X0, REL_BSS, g_mc_var_off[gvid as i64]);
-                a64_add_off(R_X1, R_X29, tmp);
+                mi_lea_rel(R_X0, REL_BSS, g_mc_var_off[gvid as i64]);
+                mi_add_off(R_X1, R_X29, tmp);
                 mc_emit_memcpy(R_X0, R_X1, sz);
             }
             i += 1;
         }
     }
-    mc_emit_epilogue(g_mc_cur_epilogue);
-    mc_patch_prologue_frame(init_movz, g_mc_frame_bytes);
+    mc_emit_epilogue(g_mc_cur_epilogue, 0);
+    mc_patch_prologue_frame(init_patch, g_mc_frame_bytes, 0);
 
     // Emit every live specialization (in fallback-report mode, audit all specs instead of bailing on first error).
     var any_failed = g_mc_failed;
@@ -3944,26 +5453,64 @@ fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[
         return false;
     }
 
-    // Emit process entry point (LC_MAIN)
-    g_mc_entry_insn = mc_pc();
-    a64_stp_pre(R_X29, R_X30, R_SP, -16);
-    a64_mov_sp(R_X29, R_SP);
-    a64_bl_lbl(g_mc_rt_init_globals);
-    a64_bl_lbl(g_mc_spec_lbl[main_sp as i64]);
     let msp = g_tc_specs[main_sp as i64];
-    if msp.rets_len == 0 {
-        a64_mov_i64(R_X0, 0);
+    if target == MC_TGT_MACOS_ARM64 {
+        // Process entry point (LC_MAIN)
+        g_mc_entry_insn = mc_pc();
+        a64_stp_pre(R_X29, R_X30, R_SP, -16);
+        a64_mov_sp(R_X29, R_SP);
+        a64_bl_lbl(g_mc_rt_init_globals);
+        a64_bl_lbl(g_mc_spec_lbl[main_sp as i64]);
+        if msp.rets_len == 0 { a64_mov_i64(R_X0, 0); }
+        a64_bl_import(g_mc_imp_exit);
+        a64_ldp_post(R_X29, R_X30, R_SP, 16);
+        a64_ret();
+        if !mc_emit_macho_arm64(ident, bin_out) {
+            mc_fail(-1, 0, "internal: unresolved branch label during Mach-O assembly");
+            err_out.append(g_mc_err[..]);
+            return false;
+        }
+        return true;
     }
-    a64_bl_import(g_mc_imp_exit);
-    a64_ldp_post(R_X29, R_X30, R_SP, 16);
-    a64_ret();
 
-    if !mc_emit_macho_arm64(ident, bin_out) {
-        mc_fail(-1, 0, "internal: unresolved branch label during Mach-O assembly");
+    if target == MC_TGT_LINUX_X64 {
+        // Linux ELF64 _start entry (kernel enters with RSP 16-byte aligned)
+        g_x64_entry_off = x64_pc();
+        x64_xor_r32_r32(X64_RBP, X64_RBP);
+        x64_and_imm(X64_RSP, -16);
+        x64_call_lbl(g_mc_rt_init_globals);
+        x64_call_lbl(g_mc_spec_lbl[main_sp as i64]);
+        if msp.rets_len == 0 { x64_xor_r32_r32(X64_RAX, X64_RAX); }
+        x64_mov_rr(X64_RDI, X64_RAX);
+        x64_call_import(g_mc_imp_exit);
+        x64_ret();
+        if !mc_emit_elf_x64(bin_out) {
+            mc_fail(-1, 0, "internal: unresolved branch label during ELF64 assembly");
+            err_out.append(g_mc_err[..]);
+            return false;
+        }
+        return true;
+    }
+
+    // Windows PE32+ entry (loader calls entry so RSP % 16 == 8; sub 40 aligns + 32B shadow space)
+    g_x64_entry_off = x64_pc();
+    x64_sub_imm(X64_RSP, 40);
+    x64_call_lbl(g_mc_rt_init_globals);
+    x64_call_lbl(g_mc_spec_lbl[main_sp as i64]);
+    if msp.rets_len == 0 { x64_xor_r32_r32(X64_RAX, X64_RAX); }
+    x64_mov_rr(X64_RCX, X64_RAX);
+    x64_call_import(g_mc_imp_exit);
+    x64_ret();
+    if !mc_emit_pe_x64(bin_out) {
+        mc_fail(-1, 0, "internal: unresolved branch label during PE32+ assembly");
         err_out.append(g_mc_err[..]);
         return false;
     }
     true
+}
+
+fn comp_native_arm64_program(ident: const u8[:], bin_out: u8[>..]&, err_out: u8[>..]&) -> bool {
+    comp_native_program(MC_TGT_MACOS_ARM64, ident, bin_out, err_out)
 }
 
 fn comp_format_mc_fallbacks(out: u8[>..]&, json_mode: bool) {

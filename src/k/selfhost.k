@@ -68,7 +68,11 @@ import .compiler.cg_values;
 import .compiler.cg_body;
 import .compiler.cg_emit;
 import .compiler.mc_arm64;
+import .compiler.mc_x64;
+import .compiler.mc_isa;
 import .compiler.mc_macho;
+import .compiler.mc_elf;
+import .compiler.mc_pe;
 import .compiler.mc_lower;
 import .compiler.lsp_builtins;
 import .compiler.lsp_analysis;
@@ -1192,7 +1196,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
         g_mc_bin_out.clear();
         g_mc_err.clear();
         g_mc_collect_fallbacks = want_mc_fb;
-        let nok = comp_native_arm64_program(fs_path_stem(root_path), g_mc_bin_out, g_mc_err);
+        let nok = comp_native_program(g_mc_target, fs_path_stem(root_path), g_mc_bin_out, g_mc_err);
         g_mc_collect_fallbacks = false;
         if want_mc_fb {
             comp_format_mc_fallbacks(g_sh_mcfb_out, mc_fb_json);
