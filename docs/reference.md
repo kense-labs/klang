@@ -4920,8 +4920,8 @@ standard library, written in K under `stdlib/` and documented in
 | `embed_file(path)`, `embed_shader(…)` | a file's bytes, or a compiled shader, read at compile time | [21](#embed_file) |
 | `src_file()`, `src_line()` | the call's file name and line; a default reports the call that omitted it | [21](#src_file-and-src_line) |
 | `c_fn_ptr(export_fn) -> u64` | raw C function pointer address of an `export` or `export raw` function | [24](#24-calling-c-and-being-called-from-c) |
-| `seq_empty<T>()`, `seq_len(s)`, `seq_get(s, i)`, `seq_push(s, v)`, `seq_set(s, i, v)`, `seq_pop(s)` | specification-only mathematical sequence (`Seq<T>`) operations (zero runtime codegen; `spec fn`/`proof fn`/`ghost`/contracts only) | [Formal Verification](formal_verification.md) |
-| `map_empty<K, V>()`, `map_contains(m, k)`, `map_get(m, k)`, `map_put(m, k, v)`, `map_remove(m, k)` | specification-only mathematical map (`Map<K, V>`) operations (zero runtime codegen; `spec fn`/`proof fn`/`ghost`/contracts only) | [Formal Verification](formal_verification.md) |
+| `seq_empty() -> Seq`, `seq_empty<T>() -> Seq<T>`, `seq_len(s: Seq) -> nat`, `seq_get(s: Seq, i: int) -> int`, `seq_push(s: Seq, v: int) -> Seq`, `seq_set(s: Seq, i: int, v: int) -> Seq`, `seq_pop(s: Seq) -> Seq` | specification-only mathematical sequence (`Seq<T>`) operations (zero runtime codegen; `spec fn`/`proof fn`/`ghost`/contracts only) | [Formal Verification](formal_verification.md) |
+| `map_empty() -> Map`, `map_empty<K, V>() -> Map<K, V>`, `map_contains(m: Map, k: int) -> bool`, `map_get(m: Map, k: int) -> int`, `map_put(m: Map, k: int, v: int) -> Map`, `map_remove(m: Map, k: int) -> Map` | specification-only mathematical map (`Map<K, V>`) operations (zero runtime codegen; `spec fn`/`proof fn`/`ghost`/contracts only) | [Formal Verification](formal_verification.md) |
 
 The array members, `.len`, `.cap`, `.push`, `.append`, `.pop`, `.pop_n`,
 `.resize`, `.clear`, `.index_of`, `.range_index`, `.check_length`, `.move_from` are in

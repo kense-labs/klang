@@ -3549,8 +3549,8 @@ Hello, world! 42
 | `embed_file(path)`, `embed_shader(…)` | 在编译期读取的文件字节或已编译的着色器 | [21](#embed_file) |
 | `src_file()`, `src_line()` | 调用处的文件名与行号；作为默认参数时，报告省略该参数的调用处 | [21](#src_file-and-src_line) |
 | `c_fn_ptr(export_fn) -> u64` | 获取 `export` 或 `export raw` 函数的原始 C 函数指针地址 | [24](#24-calling-c-and-being-called-from-c) |
-| `seq_empty<T>()`、`seq_len(s)`、`seq_get(s, i)`、`seq_push(s, v)`、`seq_set(s, i, v)`、`seq_pop(s)` | 纯规约数学序列（`Seq<T>`）内置操作（零运行时代码生成，仅用于 `spec fn`/`proof fn`/`ghost`/契约） | [原生数学形式化验证](formal_verification.md) |
-| `map_empty<K, V>()`、`map_contains(m, k)`、`map_get(m, k)`、`map_put(m, k, v)`、`map_remove(m, k)` | 纯规约数学映射（`Map<K, V>`）内置操作（零运行时代码生成，仅用于 `spec fn`/`proof fn`/`ghost`/契约） | [原生数学形式化验证](formal_verification.md) |
+| `seq_empty() -> Seq`, `seq_empty<T>() -> Seq<T>`, `seq_len(s: Seq) -> nat`, `seq_get(s: Seq, i: int) -> int`, `seq_push(s: Seq, v: int) -> Seq`, `seq_set(s: Seq, i: int, v: int) -> Seq`, `seq_pop(s: Seq) -> Seq` | 纯规约数学序列（`Seq<T>`）内置操作（零运行时代码生成，仅用于 `spec fn`/`proof fn`/`ghost`/契约） | [原生数学形式化验证](formal_verification.md) |
+| `map_empty() -> Map`, `map_empty<K, V>() -> Map<K, V>`, `map_contains(m: Map, k: int) -> bool`, `map_get(m: Map, k: int) -> int`, `map_put(m: Map, k: int, v: int) -> Map`, `map_remove(m: Map, k: int) -> Map` | 纯规约数学映射（`Map<K, V>`）内置操作（零运行时代码生成，仅用于 `spec fn`/`proof fn`/`ghost`/契约） | [原生数学形式化验证](formal_verification.md) |
 
 数组成员 `.len`、`.cap`、`.push`、`.append`、`.pop`、`.pop_n`、
 `.resize`、`.clear`、`.index_of`、`.range_index`、`.check_length` 和 `.move_from` 见

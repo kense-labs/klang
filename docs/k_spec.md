@@ -4950,6 +4950,8 @@ The language's own functions:
 | `src_file() -> const u8[:]` | the base name of the file that contains the call, a view of static data. In a default, the call that left the argument out (`docs/design/call_location.md`) |
 | `src_line() -> i64` | the 1-based line of that same call |
 | `c_fn_ptr(export_fn) -> u64` | raw C function pointer address of an `export` or `export raw` function (§7.11) |
+| `seq_empty() -> Seq`, `seq_empty<T>() -> Seq<T>`, `seq_len(s: Seq) -> nat`, `seq_get(s: Seq, i: int) -> int`, `seq_push(s: Seq, v: int) -> Seq`, `seq_set(s: Seq, i: int, v: int) -> Seq`, `seq_pop(s: Seq) -> Seq` | specification-only mathematical sequence (`Seq<T>`) operations (erased at compile time; zero runtime codegen) |
+| `map_empty() -> Map`, `map_empty<K, V>() -> Map<K, V>`, `map_contains(m: Map, k: int) -> bool`, `map_get(m: Map, k: int) -> int`, `map_put(m: Map, k: int, v: int) -> Map`, `map_remove(m: Map, k: int) -> Map` | specification-only mathematical map (`Map<K, V>`) operations (erased at compile time; zero runtime codegen) |
 
 And the array members, ordinary functions of their receiver per UFCS
 (`a.push(v)` is `push(a, v)`):

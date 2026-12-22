@@ -1602,6 +1602,8 @@ K 是一个封闭世界（closed-world）、全程序编译器。函数按调用
 | `src_file() -> const u8[:]` | 包含该调用的文件的基本文件名（base name），作为静态数据视图。若位于默认参数中，则取省略该实参的调用所在文件（`docs/design/call_location.md`） |
 | `src_line() -> i64` | 上述同一调用所在的行号（从 1 开始） |
 | `c_fn_ptr(export_fn) -> u64` | 获取 `export` 或 `export raw` 函数的原始 C 函数指针地址（§7.11） |
+| `seq_empty() -> Seq`, `seq_empty<T>() -> Seq<T>`, `seq_len(s: Seq) -> nat`, `seq_get(s: Seq, i: int) -> int`, `seq_push(s: Seq, v: int) -> Seq`, `seq_set(s: Seq, i: int, v: int) -> Seq`, `seq_pop(s: Seq) -> Seq` | 纯规约数学序列（`Seq<T>`）操作（编译期完全擦除，零运行时代码生成） |
+| `map_empty() -> Map`, `map_empty<K, V>() -> Map<K, V>`, `map_contains(m: Map, k: int) -> bool`, `map_get(m: Map, k: int) -> int`, `map_put(m: Map, k: int, v: int) -> Map`, `map_remove(m: Map, k: int) -> Map` | 纯规约数学映射（`Map<K, V>`）操作（编译期完全擦除，零运行时代码生成） |
 
 以及按 UFCS（统一函数调用语法）以接收者作为首参的普通函数形式提供的数组成员操作（`a.push(v)` 即 `push(a, v)`）：
 
