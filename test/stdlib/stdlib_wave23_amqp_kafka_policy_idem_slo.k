@@ -136,8 +136,8 @@ fn test_idempotency() {
     assert(idempotency::idem_valid_state(idempotency::STATE_COMPLETED));
     assert(!idempotency::idem_valid_state(9));
     var st = idempotency::Store { .. };
-    var cstatus: i32 = 0;
-    var cbody: u8[>..] = [];
+    var cstatus: i32     = 0;
+    var cbody:   u8[>..] = [];
 
     assert(idempotency::begin(st, "", "body", 100, 60, cstatus, cbody) == idempotency::STATE_CONFLICT);
     assert(!idempotency::complete(st, "missing", 200, "ok"));
@@ -156,9 +156,14 @@ fn test_idempotency() {
     assert(idempotency::begin(st, "pay-1", "{\"amt\":100}", 1100, 300, cstatus, cbody) == idempotency::STATE_COMPLETED);
     assert(cstatus == 201 && cbody[..] == "{\"id\":\"tx_1\"}");
 
-    // After TTL expiry (now=1400 >= 1300) -> recycles slot cleanly!
+    // After TTL expiry (now=1400 >= 1300) -> recycles slot cleanly & reuses resp_pool in place!
     assert(idempotency::begin(st, "pay-1", "{\"amt\":200}", 1400, 300, cstatus, cbody) == idempotency::STATE_MISS);
     assert(idempotency::entry_count(st) == 1);
+    let rpool_before = st.resp_pool.len;
+    assert(idempotency::complete(st, "pay-1", 200, "{\"id\":\"tx_2\"}"));
+    assert(st.resp_pool.len == rpool_before);
+    assert(idempotency::begin(st, "pay-1", "{\"amt\":200}", 1450, 300, cstatus, cbody) == idempotency::STATE_COMPLETED);
+    assert(cstatus == 200 && cbody[..] == "{\"id\":\"tx_2\"}");
     print("http_idempotency: ok");
 }
 

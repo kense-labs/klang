@@ -119,12 +119,13 @@ fn test_kv_store() {
     assert(recovered.wal_buf.len < pre_wal_len);
     assert(recovered.val_pool.len < pre_vpool_len);
     assert(recovered.key_offs.len == 1);
-    // Repeated same-size overwrite stays O(1) in val_pool
+    // Repeated same-size overwrite stays O(1) in val_pool; larger overwrite expands and compacts
     let steady_vpool = recovered.val_pool.len;
     for _ in 100 {
         assert(kv_store::put(recovered, "user:1", "alice-v3"));
     }
     assert(recovered.val_pool.len == steady_vpool);
+    assert(kv_store::put(recovered, "user:1", "alice-v4-longer-value"));
     assert(kv_store::put(recovered, "user:1", "alice-v2"));
     assert(kv_store::compact_wal(recovered) == 1);
     var after_compact = kv_store::KvStore { .. };

@@ -62,14 +62,22 @@ fn find_check(r: const Registry&, name: const u8[:]) -> i64 {
 fn set_check(r: Registry&, name: const u8[:], status: i64, detail: const u8[:] = "") -> bool {
     if name.len == 0 || !health_valid_status(status) { return false; }
     let idx = find_check(r, name);
-    let doff = r.detail_pool.len;
-    if detail.len > 0 { r.detail_pool.append(detail); }
     if idx >= 0 {
         r.statuses[idx] = status;
+        if detail.len <= r.detail_lens[idx] {
+            let doff = r.detail_offs[idx];
+            for j in detail.len { r.detail_pool[doff + j] = detail[j]; }
+            r.detail_lens[idx] = detail.len;
+            return true;
+        }
+        let doff = r.detail_pool.len;
+        if detail.len > 0 { r.detail_pool.append(detail); }
         r.detail_offs[idx] = doff;
         r.detail_lens[idx] = detail.len;
         return true;
     }
+    let doff = r.detail_pool.len;
+    if detail.len > 0 { r.detail_pool.append(detail); }
     let noff = r.name_pool.len;
     r.name_pool.append(name);
     r.name_offs.push(noff);

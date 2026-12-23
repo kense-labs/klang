@@ -124,7 +124,7 @@ thread_fn mock_pg_server(lst: i64) {
         push_auth_msg(
             pgwire::PG_AUTH_SASL_CONT as! u32,
             "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096",
-            tx
+            tx,
         );
         let _ = net::write_all(s1, tx[..]);
 
@@ -177,7 +177,7 @@ fn test_pg_loopback_client() {
     var empty_p: const u8[:][0] = [];
     assert(!pg::exec_prepared(cli, "s1", "SELECT 1", empty_p[..], rows));
     assert(!pg::close_stmt(cli, "s1"));
-    var dtag: u8 = 0;
+    var dtag:   u8      = 0;
     var dframe: u8[>..] = [];
     assert(!pg::read_msg(cli, dtag, dframe));
 
@@ -304,7 +304,11 @@ fn test_http_health() {
     assert(health::http_status(reg, false) == 200);
     assert(health::http_status(reg, true) == 503);
 
-    // Update existing check to DOWN -> both probes 503
+    // Update existing check to DOWN -> both probes 503 (longer, then in-place shorter/equal)
+    assert(health::set_check(reg, "db", health::STATUS_DOWN, "timeout"));
+    let pool_after_grow = reg.detail_pool.len;
+    assert(health::set_check(reg, "db", health::STATUS_DOWN, "down"));
+    assert(reg.detail_pool.len == pool_after_grow);
     assert(health::set_check(reg, "db", health::STATUS_DOWN, "timeout"));
     assert(health::check_count(reg) == 2);
     assert(health::overall_status(reg) == health::STATUS_DOWN);

@@ -76,14 +76,12 @@ fn begin(s: Store&, key: const u8[:], req_body: const u8[:], now_sec: i64, ttl_s
             if rl > 0 { cached_body_out.append(s.resp_pool[ro..ro + rl]); }
             return STATE_COMPLETED;
         }
-        // Expired slot: recycle in place
+        // Expired slot: recycle in place (preserving resp_offs/resp_lens for in-place reuse)
         let hoff = idx * 32;
         for i in 32 { s.req_hashes[hoff + i] = fp[i]; }
         s.states[idx] = STATE_IN_FLIGHT;
         s.expires_at[idx] = now_sec + ttl_sec;
         s.statuses[idx] = 0;
-        s.resp_offs[idx] = 0;
-        s.resp_lens[idx] = 0;
         return STATE_MISS;
     }
     let koff = s.key_pool.len;
@@ -102,10 +100,16 @@ fn begin(s: Store&, key: const u8[:], req_body: const u8[:], now_sec: i64, ttl_s
 fn complete(s: Store&, key: const u8[:], http_status: i32, resp_body: const u8[:]) -> bool {
     let idx = find_key(s, key);
     if idx < 0 || s.states[idx] != STATE_IN_FLIGHT { return false; }
-    let ro = s.resp_pool.len;
-    if resp_body.len > 0 { s.resp_pool.append(resp_body); }
-    s.resp_offs[idx] = ro;
-    s.resp_lens[idx] = resp_body.len;
+    if resp_body.len <= s.resp_lens[idx] {
+        let ro = s.resp_offs[idx];
+        for j in resp_body.len { s.resp_pool[ro + j] = resp_body[j]; }
+        s.resp_lens[idx] = resp_body.len;
+    } else {
+        let ro = s.resp_pool.len;
+        s.resp_pool.append(resp_body);
+        s.resp_offs[idx] = ro;
+        s.resp_lens[idx] = resp_body.len;
+    }
     s.statuses[idx] = http_status;
     s.states[idx] = STATE_COMPLETED;
     return true;

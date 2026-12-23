@@ -354,11 +354,8 @@ root struct MemFs {
 fn memfs_find(fs: MemFs&, path: const u8[:]) -> i64 {
     for i in fs.path_offs.len {
         let off = fs.path_offs[i];
-        let ln = fs.path_lens[i];
-        if off >= 0 && ln >= 0 && off + ln <= fs.paths.len {
-            if fs.paths[off..off + ln] == path {
-                return i;
-            }
+        if fs.paths[off..off + fs.path_lens[i]] == path {
+            return i;
         }
     }
     return -1;
@@ -394,9 +391,7 @@ fn memfs_read_text(fs: MemFs&, path: const u8[:], out: u8[>..]&) -> bool {
     let idx = memfs_find(fs, path);
     if idx < 0 { return false; }
     let off = fs.blob_offs[idx];
-    let ln = fs.blob_lens[idx];
-    if off < 0 || ln < 0 || off + ln > fs.blobs.len { return false; }
-    out.append(fs.blobs[off..off + ln]);
+    out.append(fs.blobs[off..off + fs.blob_lens[idx]]);
     return true;
 }
 

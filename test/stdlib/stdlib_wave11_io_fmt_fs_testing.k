@@ -316,6 +316,51 @@ fn test_testing() {
     let zeros: i64[2] = [-5, 0];
     let br0, ok0 = testing::bench_compute(zeros[..], 0);
     assert(ok0 && br0.ops_per_sec == 0.0);
+
+    // Deterministic M4 testing primitives: Tape, FakeClock, MemFs, CaptureConsole
+    let t0 = testing::tape_from_seed(0);
+    assert(t0.state != 0);
+    let _ = unsetenv("K_TEST_SEED");
+    assert(testing::tape_seed_from_env(17) == 17);
+    let _ = setenv("K_TEST_SEED", "42x");
+    assert(testing::tape_seed_from_env(17) == 42);
+    let _ = setenv("K_TEST_SEED", "abc");
+    assert(testing::tape_seed_from_env(17) == 17);
+    let _ = unsetenv("K_TEST_SEED");
+    var t = testing::tape_default(99);
+    assert(testing::tape_step_u64(0) != 0);
+    let u = testing::tape_pick_u64(t, 100);
+    assert(u < 100);
+    let rv = testing::tape_pick_i64(t, -10, 10);
+    assert(rv >= -10 && rv <= 10);
+    let _ = testing::tape_pick_bool(t);
+    var rnd_bytes: u8[>..] = [];
+    testing::tape_fill_bytes(t, rnd_bytes, 0);
+    testing::tape_fill_bytes(t, rnd_bytes, 8);
+    assert(rnd_bytes.len == 8);
+
+    var clk = testing::FakeClock { now_ns: 100 };
+    assert(testing::fake_clock_advance(clk, 0) == 100);
+    assert(testing::fake_clock_advance(clk, 50) == 150);
+    testing::fake_clock_sleep_ms(clk, 0);
+    testing::fake_clock_sleep_ms(clk, 2);
+    assert(testing::fake_clock_now_ns(clk) == 2000150);
+
+    var mfs = testing::MemFs { .. };
+    assert(!testing::memfs_exists(mfs, "/a"));
+    var mbuf: u8[>..] = [];
+    assert(!testing::memfs_read_text(mfs, "/a", mbuf));
+    assert(testing::memfs_write_text(mfs, "/a", "hello"));
+    assert(testing::memfs_exists(mfs, "/a"));
+    assert(testing::memfs_write_text(mfs, "/a", "hi"));
+    assert(testing::memfs_write_text(mfs, "/a", "hello world!"));
+    assert(testing::memfs_read_text(mfs, "/a", mbuf) && mbuf[..] == "hello world!");
+
+    var cc = testing::CaptureConsole { .. };
+    testing::capture_console_write(cc, "out");
+    testing::capture_console_write_err(cc, "err");
+    assert(cc.stdout_buf[..] == "out" && cc.stderr_buf[..] == "err");
+
     print("testing: ok");
 }
 
