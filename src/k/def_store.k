@@ -629,7 +629,7 @@ fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: 
     // Queue of callees whose bodies must also be hashed (spec fns, by(compute), mutual recursion)
     var body_queue: u32[>..] = [];
     var body_seen:  u32[>..] = [];
-    var ci: i64 = 0;
+    var ci:         i64      = 0;
     while ci < callees.len {
         let cfid = callees[ci];
         if cfid != fid && cfid < g_ast_fns.len {
@@ -907,7 +907,7 @@ fn ds_diff_against_snapshot(prev_snapshot: const u8[:],
 
     // 1. Detect changed structs
     var changed_structs: u32[>..] = [];
-    var si: i64 = 0;
+    var si:              i64      = 0;
     while si < g_ast_structs.len {
         let st = g_ast_structs[si];
         if !st.broken && st.qname.len > 0 {

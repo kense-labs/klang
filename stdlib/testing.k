@@ -285,7 +285,7 @@ pure fn tape_range_i64(raw: u64, lo: i64, hi: i64) -> i64
     ensures in_bounds: result >= lo && result <= hi
 {
     let span: u64 = ((hi - lo) + 1) as u64;
-    let off: u64 = raw % span;
+    let off:  u64 = raw % span;
     return lo + (off as i64);
 }
 
@@ -343,18 +343,18 @@ fn fake_clock_sleep_ms(c: FakeClock&, ms: i64) {
 }
 
 root struct MemFs {
-    paths:      u8[>..]  = [],
-    path_offs:  i64[>..] = [],
-    path_lens:  i64[>..] = [],
-    blobs:      u8[>..]  = [],
-    blob_offs:  i64[>..] = [],
-    blob_lens:  i64[>..] = [],
+    paths:     u8[>..]  = [],
+    path_offs: i64[>..] = [],
+    path_lens: i64[>..] = [],
+    blobs:     u8[>..]  = [],
+    blob_offs: i64[>..] = [],
+    blob_lens: i64[>..] = [],
 }
 
 fn memfs_find(fs: MemFs&, path: const u8[:]) -> i64 {
     for i in fs.path_offs.len {
         let off = fs.path_offs[i];
-        let ln  = fs.path_lens[i];
+        let ln = fs.path_lens[i];
         if off >= 0 && ln >= 0 && off + ln <= fs.paths.len {
             if fs.paths[off..off + ln] == path {
                 return i;
@@ -365,21 +365,28 @@ fn memfs_find(fs: MemFs&, path: const u8[:]) -> i64 {
 }
 
 fn memfs_write_text(fs: MemFs&, path: const u8[:], content: const u8[:]) -> bool {
-    let boff = fs.blobs.len;
-    fs.blobs.append(content);
-    let blen = content.len;
     let idx = memfs_find(fs, path);
     if idx >= 0 {
+        if content.len <= fs.blob_lens[idx] {
+            let bo = fs.blob_offs[idx];
+            for j in content.len { fs.blobs[bo + j] = content[j]; }
+            fs.blob_lens[idx] = content.len;
+            return true;
+        }
+        let boff = fs.blobs.len;
+        fs.blobs.append(content);
         fs.blob_offs[idx] = boff;
-        fs.blob_lens[idx] = blen;
+        fs.blob_lens[idx] = content.len;
         return true;
     }
+    let boff = fs.blobs.len;
+    fs.blobs.append(content);
     let poff = fs.paths.len;
     fs.paths.append(path);
     fs.path_offs.push(poff);
     fs.path_lens.push(path.len);
     fs.blob_offs.push(boff);
-    fs.blob_lens.push(blen);
+    fs.blob_lens.push(content.len);
     return true;
 }
 
@@ -387,7 +394,7 @@ fn memfs_read_text(fs: MemFs&, path: const u8[:], out: u8[>..]&) -> bool {
     let idx = memfs_find(fs, path);
     if idx < 0 { return false; }
     let off = fs.blob_offs[idx];
-    let ln  = fs.blob_lens[idx];
+    let ln = fs.blob_lens[idx];
     if off < 0 || ln < 0 || off + ln > fs.blobs.len { return false; }
     out.append(fs.blobs[off..off + ln]);
     return true;

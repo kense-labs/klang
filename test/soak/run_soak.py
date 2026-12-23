@@ -41,8 +41,13 @@ def main() -> int:
         env = dict(os.environ)
         env["K_SOAK_DURATION_SEC"] = str(args.duration_sec)
         t0 = time.monotonic()
-        res = subprocess.run([str(exe)], env=env, check=True, text=True, capture_output=True)
+        res = subprocess.run([str(exe)], env=env, text=True, capture_output=True)
         elapsed = time.monotonic() - t0
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"soak_service exited with code {res.returncode} after {elapsed:.2f}s\n"
+                f"stdout: {res.stdout}\nstderr: {res.stderr}"
+            )
         out = res.stdout.strip()
         if not out.startswith("SOAK_OK"):
             raise RuntimeError(f"unexpected soak output: {out}\nstderr: {res.stderr}")

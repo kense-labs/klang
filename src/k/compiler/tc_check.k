@@ -20003,7 +20003,7 @@ recursive fn tc_lower_fails_catch_or_coalesce(nid: u32, scr_nid: u32, handler_ni
     if cal_en.fails_is_void {
         ok_body = ast_new_node(AstNode {
             kind: NK_BLOCK, fileidx: n.fileidx, line: n.line, col: n.col,
-            a: 0, b: 0, c: NO_ID,
+            a:    0, b: 0, c: NO_ID,
         });
     } else {
         ok_binder = ast_text_add("__k_ok");
@@ -20013,7 +20013,7 @@ recursive fn tc_lower_fails_catch_or_coalesce(nid: u32, scr_nid: u32, handler_ni
         });
         ok_body = ast_new_node(AstNode {
             kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
-            a: ok_id, text: ast_text_add("val"),
+            a:    ok_id, text: ast_text_add("val"),
         });
     }
 
@@ -20029,7 +20029,7 @@ recursive fn tc_lower_fails_catch_or_coalesce(nid: u32, scr_nid: u32, handler_ni
         });
         let er_field = ast_new_node(AstNode {
             kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
-            a: er_id, text: ast_text_add("err"),
+            a:    er_id, text: ast_text_add("err"),
         });
         let sp_base = g_tmp_spans.len;
         g_tmp_spans.push(binder);
@@ -20044,14 +20044,14 @@ recursive fn tc_lower_fails_catch_or_coalesce(nid: u32, scr_nid: u32, handler_ni
         });
         let vd_node = ast_new_node(AstNode {
             kind: NK_VARDECL, fileidx: n.fileidx, line: n.line, col: n.col,
-            b: vd_idx,
+            b:    vd_idx,
         });
         let sbase = g_tmp_nodes.len;
         g_tmp_nodes.push(vd_node);
         let soff, slen = ast_commit_nodes(sbase);
         er_body = ast_new_node(AstNode {
             kind: NK_BLOCK, fileidx: n.fileidx, line: n.line, col: n.col,
-            a: soff, b: slen, c: handler_nid,
+            a:    soff, b: slen, c: handler_nid,
         });
     }
 
@@ -20197,7 +20197,7 @@ recursive fn tc_check_try_prop(nid: u32, expected: u32) -> TcVal {
 
     // Verify subset inclusion: every callee error type must be in caller's fails set
     var map_idx: i32[64] = [0; 64];
-    var ei: u32 = 0;
+    var ei:      u32     = 0;
     while ei < cal_en.fails_len && ei < 64 {
         let cet = tc_subst(g_ast_type_ids[(cal_en.fails_off + ei) as i64]);
         let found = tc_fails_find_err_idx(caller_res_en, cet);
@@ -20261,7 +20261,7 @@ recursive fn tc_check_try_prop(nid: u32, expected: u32) -> TcVal {
         let waoff, walen = ast_commit_arms(wabase);
         er_body = ast_new_node(AstNode {
             kind: NK_MATCHEXPR, fileidx: n.fileidx, line: n.line, col: n.col,
-            a: er_val, b: waoff, c: walen,
+            a:    er_val, b: waoff, c: walen,
         });
     }
 

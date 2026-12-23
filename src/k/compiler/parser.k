@@ -4532,62 +4532,62 @@ recursive fn ps_parse_fn_decl(
     while !p.failed &&
           ((ps_at_ident(p, src, "needs") && ps_peek_kind(p, 1) == TK_LCURLY) ||
            (ps_at_ident(p, src, "fails") && ps_peek_kind(p, 1) == TK_LCURLY)) {
-        if ps_at_ident(p, src, "needs") {
-            if has_needs {
-                ps_fail(p, src, "function can only have one needs { ... } clause");
-                break;
-            }
-            has_needs = true;
-            ps_next(p, src); // 'needs'
-            ps_expect(p, src, TK_LCURLY, "needs capability set");
-            while !p.failed && ps_kind(p) != TK_RCURLY {
-                let cn = ps_expect_ident(p, src, "capability name");
-                if p.failed { break; }
-                // Allow qualified capability name like `std::Fs` or `os::Fs`
-                var eff_nm = cn;
-                while ps_is_next(p, src, TK_COLONCOLON) {
-                    eff_nm = ps_expect_ident(p, src, "capability name");
-                    if p.failed { break; }
-                }
-                if p.failed { break; }
-                let bit = ast_cap_bit_of_name(ast_str(eff_nm));
-                if bit == 0 {
-                    g_err_buf.clear();
-                    g_err_buf.append("unknown capability in needs { ... }: ");
-                    g_err_buf.append(ast_str(eff_nm));
-                    ps_fail(p, src, g_err_buf[..]);
-                    break;
-                }
-                caps_mask = caps_mask | bit;
-                if !ps_is_next(p, src, TK_COMMA) { break; }
-            }
-            if !p.failed { ps_expect(p, src, TK_RCURLY, "needs capability set"); }
-        } else {
-            if seen_fails {
-                ps_fail(p, src, "function can only have one fails { ... } clause");
-                break;
-            }
-            seen_fails = true;
-            if (fflags & FNF_EXTERN) != 0 {
-                ps_fail(p, src, "extern fn cannot declare fails { ... }");
-            } else if rlen_pre > 1 {
-                ps_fail(p, src, "fails { ... } currently supports single-value or void return functions");
-            } else {
-                ps_next(p, src); // 'fails'
-                ps_expect(p, src, TK_LCURLY, "fails error set");
-                while !p.failed && ps_kind(p) != TK_RCURLY {
-                    let et = ps_parse_type(p, src);
-                    if p.failed { break; }
-                    g_tmp_types.push(et);
-                    if !ps_is_next(p, src, TK_COMMA) { break; }
-                }
-                if !p.failed { ps_expect(p, src, TK_RCURLY, "fails error set"); }
-                if !p.failed && g_tmp_types.len == fbase {
-                    ps_fail(p, src, "fails { ... } must declare at least one error type");
-                }
-            }
-        }
-    }
+              if ps_at_ident(p, src, "needs") {
+                  if has_needs {
+                      ps_fail(p, src, "function can only have one needs { ... } clause");
+                      break;
+                  }
+                  has_needs = true;
+                  ps_next(p, src); // 'needs'
+                  ps_expect(p, src, TK_LCURLY, "needs capability set");
+                  while !p.failed && ps_kind(p) != TK_RCURLY {
+                      let cn = ps_expect_ident(p, src, "capability name");
+                      if p.failed { break; }
+                      // Allow qualified capability name like `std::Fs` or `os::Fs`
+                      var eff_nm = cn;
+                      while ps_is_next(p, src, TK_COLONCOLON) {
+                          eff_nm = ps_expect_ident(p, src, "capability name");
+                          if p.failed { break; }
+                      }
+                      if p.failed { break; }
+                      let bit = ast_cap_bit_of_name(ast_str(eff_nm));
+                      if bit == 0 {
+                          g_err_buf.clear();
+                          g_err_buf.append("unknown capability in needs { ... }: ");
+                          g_err_buf.append(ast_str(eff_nm));
+                          ps_fail(p, src, g_err_buf[..]);
+                          break;
+                      }
+                      caps_mask = caps_mask | bit;
+                      if !ps_is_next(p, src, TK_COMMA) { break; }
+                  }
+                  if !p.failed { ps_expect(p, src, TK_RCURLY, "needs capability set"); }
+              } else {
+                  if seen_fails {
+                      ps_fail(p, src, "function can only have one fails { ... } clause");
+                      break;
+                  }
+                  seen_fails = true;
+                  if (fflags & FNF_EXTERN) != 0 {
+                      ps_fail(p, src, "extern fn cannot declare fails { ... }");
+                  } else if rlen_pre > 1 {
+                      ps_fail(p, src, "fails { ... } currently supports single-value or void return functions");
+                  } else {
+                      ps_next(p, src); // 'fails'
+                      ps_expect(p, src, TK_LCURLY, "fails error set");
+                      while !p.failed && ps_kind(p) != TK_RCURLY {
+                          let et = ps_parse_type(p, src);
+                          if p.failed { break; }
+                          g_tmp_types.push(et);
+                          if !ps_is_next(p, src, TK_COMMA) { break; }
+                      }
+                      if !p.failed { ps_expect(p, src, TK_RCURLY, "fails error set"); }
+                      if !p.failed && g_tmp_types.len == fbase {
+                          ps_fail(p, src, "fails { ... } must declare at least one error type");
+                      }
+                  }
+              }
+          }
     if !has_needs && !ispure && !nested && (fflags & FNF_EXTERN) == 0 && p.default_has_needs {
         has_needs = true;
         caps_mask = p.default_caps_mask;

@@ -431,7 +431,7 @@ recursive fn fl_subst_self_expr(nid: u32, target_name: AstSpan, as_self_field: b
             let sr = ast_new_node(AstNode { kind: NK_SELFREF, fileidx: n.fileidx, line: n.line, col: n.col });
             return ast_new_node(AstNode {
                 kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
-                a: sr, text: target_name,
+                a:    sr, text: target_name,
             });
         }
         return ast_new_node(AstNode {

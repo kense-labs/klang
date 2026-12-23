@@ -216,6 +216,7 @@ struct AstType_g {
     uint32_t sub_g;
     uint32_t size_expr_g;
     uint32_t detail_id_g;
+    uint32_t alias_id_g;
     uint32_t variant_idx_g;
     int32_t ebind_g;
     AstSpan_g name_g;
@@ -692,6 +693,12 @@ struct AstFn_g {
     uint32_t deco_result_source_g;
     uint32_t deco_public_g;
     uint32_t deco_written_g;
+    uint32_t fails_off_g;
+    uint32_t fails_len_g;
+    uint32_t fails_res_enum_g;
+    uint32_t fails_err_enum_g;
+    uint32_t fails_ok_ty_g;
+    uint32_t caps_mask_g;
 };
 
 typedef uint8_t *r_u8 K_ALIGN1;
@@ -1822,6 +1829,12 @@ struct CliConfig_g {
     int64_t verify_chkcert_l_g;
     int64_t verify_smt2_o_g;
     int64_t verify_smt2_l_g;
+    int64_t query_sub_o_g;
+    int64_t query_sub_l_g;
+    int64_t query_tgt_o_g;
+    int64_t query_tgt_l_g;
+    int64_t query_store_o_g;
+    int64_t query_store_l_g;
     int64_t verify_timeout_ms_g;
     int64_t verify_unwind_g;
     uint8_t verify_no_cache_g;
@@ -1850,6 +1863,7 @@ struct CliConfig_g {
     uint8_t claims_json_g;
     uint8_t claims_fail_ffi_g;
     uint8_t verify_mode_g;
+    uint8_t query_mode_g;
     uint8_t mc_fb_report_g;
     uint8_t mc_fb_json_g;
     uint8_t jit_g;
@@ -1981,6 +1995,8 @@ struct ParseState_g {
     uint32_t pendingdot_g;
     int64_t using_anon_seq_g;
     uint32_t default_fn_flags_g;
+    uint8_t default_has_needs_g;
+    uint32_t default_caps_mask_g;
     AstSpan_g filens_g;
     AstSpan_g curns_g;
     uint8_t failed_g;
@@ -2079,6 +2095,12 @@ struct AstEnum_g {
     uint32_t vars_len_g;
     uint32_t decos_off_g;
     uint32_t decos_len_g;
+    uint8_t is_fails_res_g;
+    uint8_t fails_is_void_g;
+    uint32_t fails_err_enum_g;
+    uint32_t fails_ok_ty_g;
+    uint32_t fails_off_g;
+    uint32_t fails_len_g;
 };
 
 typedef struct AstAlias_g AstAlias_g;
@@ -2093,6 +2115,7 @@ struct AstAlias_g {
     uint32_t end_col_g;
     int32_t fileidx_g;
     uint32_t type_id_g;
+    uint32_t where_expr_g;
 };
 
 typedef struct AstNameEntry_g AstNameEntry_g;

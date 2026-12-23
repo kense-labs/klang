@@ -41,7 +41,8 @@ k file.k [options] [-- program args...]
 | `k build file.k` | 使用本机上的 C 编译器构建可执行文件，或配合 `--shared` 构建共享库（[§3](#3-building-an-executable)）。 |
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
 | `k check file.k` | 对程序进行语法解析和类型检查，不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
-| `k claims file.k` | 输出每个函数的编译器安全声明、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
+| `k claims file.k` | 输出每个函数的编译器安全声明、静态能力需求（`capabilities`）、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
+| `k query <subcmd> [target] file.k` | 查询定义寻址哈希与调用图元数据（`list`/`def`/`callers`/`callees`/`impact`/`caps`/`store-sync`/`store-diff`，支持 `--json`、`--store <dir>`）。 |
 | `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行完整自闭环契约证明：支持跨函数模块化 `requires`/`ensures` 组合、基于良基 `decreases` 的 `recursive fn` 归纳证明、`nowrap fn`/`default nowrap;` 静态无溢出证明、嵌套 `while`/`for` `invariant`/`decreases` 归纳证明（含早退 `return`/`break`/`continue` 与零可信基 Template Houdini 自动不变量综合）、嵌套标量结构体与 `struct invariant` 自动注入、流敏感可空引用 `T&?` 空安全、多返回值 `result_0..result_7` 契约、精确截断转换 `as!`、子切片（`xs[lo..hi]`）、带负载 `enum` ADT 与 `match`、有界浮点 `Real` 契约（`--solver z3`）、零运行时开销 `ghost` 证明块、可变切片 `select`/`store` 与 `old(xs[k])`、位运算/移位/整除取模、`assert(...)`、空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、SHA-256 证明缓存、`--freeze`/`--check-freeze` 防削弱锁、`--sarif`、`--proof-cert`、`--dir` 递归批量验证、`--emit-repro`/`--replay` 反例复现以及 C11 `--emit-bmc`/`--bmc` CBMC 校验桩导出。 |
 | `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k` 及 `fn test_*()` / `async fn test_*()` 测试（[§9](#running-tests)）。 |
 | `k doc [file.k\|dir...]` | 提取并以纯文本、Markdown 或 JSON 输出 K 源码的文档注释与签名（[§9](#documentation-generation)）。 |
@@ -377,7 +378,7 @@ k test --list --json         # 以 JSON 列出所有已发现的测试
 k test --build --fail-fast   # 使用本机 C 工具链编译并快速失败
 ```
 
-`k test` 递归扫描指定文件或目录（自动跳过点目录、`build/`、`build-*`、`third_party/` 和 `node_modules/`）。在测试文件中会自动发现所有无参 `fn test_*()` 与 `async fn test_*()`（含命名空间内的函数），并通过内存入口覆盖层在独立子进程中逐个执行——不在源码树中写入任何临时文件。定义了 `fn main()` 的文件则作为单个用例运行。默认使用 TinyCC JIT 执行；传入 `--build` 改为使用本机 C 工具链编译运行。支持 `--filter <substr>`、`--list`、`--fail-fast`、`--json`、`-v`、`-O0`..`-O3`、`--debug`、`--offline`、`--stdlib` 与 `--cc`。
+`k test` 递归扫描指定文件或目录（自动跳过点目录、`build/`、`build-*`、`third_party/` 和 `node_modules/`）。在测试文件中会自动发现所有无参 `fn test_*()` 与 `async fn test_*()`（含命名空间内的函数），并通过内存入口覆盖层在独立子进程中逐个执行——不在源码树中写入任何临时文件。定义了 `fn main()` 的文件则作为单个用例运行。默认使用 TinyCC JIT 执行；传入 `--build` 改为使用本机 C 工具链编译运行。支持 `--filter <substr>`、`--affected`（仅运行 `.k/store` 受影响测试）、`--store <dir>`、`--seed <u64>`（为 `testing::Tape` 注入 `K_TEST_SEED`）、`--list`、`--fail-fast`、`--json`、`-v`、`-O0`..`-O3`、`--debug`、`--offline`、`--stdlib` 与 `--cc`。
 
 单条用例默认限时 120 秒，包含编译时间。`--timeout <秒>` 可调整限时，`--timeout 0` 关闭限时。`--max-output <字节数>` 设置每条用例的日志捕获上限，默认为 1 MiB。JSON 报告会标出超时和日志截断，`--require-tests` 会在未选中任何用例时返回失败。
 

@@ -326,6 +326,15 @@ def main() -> None:
         finally:
             sc_mut.unlink(missing_ok=True)
 
+    print("== 4. Z3 SMT Soundness Proofs (Blood-Inspired M1-M4: Store/Fails/Caps/Refinement) ==")
+    blood_z3 = ROOT / "test" / "formal" / "blood_optimization_soundness.py"
+    rb = subprocess.run([sys.executable, str(blood_z3)], capture_output=True, text=True)
+    if rb.returncode != 0:
+        raise SystemExit(f"Blood M1-M4 Z3 FAILED (rc={rb.returncode}):\n{rb.stdout}\n{rb.stderr}")
+    for ln in rb.stdout.splitlines():
+        if ln.strip():
+            print(f"  {ln}")
+
     print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
 
 

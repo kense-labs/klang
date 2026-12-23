@@ -167,7 +167,7 @@ fn cq_run_query(subcmd: const u8[:], target: const u8[:], store_path: const u8[:
         var uc = false;
         ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
         var user_cal: u32[>..] = [];
-        var ci: i64 = 0;
+        var ci:       i64      = 0;
         while ci < cal.len {
             if cal[ci] != fid && ds_is_user_fn(cal[ci]) { user_cal.push(cal[ci]); }
             ci += 1;
@@ -221,7 +221,7 @@ fn cq_run_query(subcmd: const u8[:], target: const u8[:], store_path: const u8[:
         let explicit = (f.flags2 & FNF2_HAS_NEEDS) != 0;
         let decl_mask = if explicit { f.caps_mask } else { 0 };
         var inf_mask: u32 = 0;
-        var spi: i64 = 0;
+        var spi:      i64 = 0;
         while spi < g_tc_specs.len {
             if g_tc_specs[spi].fn_id == fid && spi < g_tc_spec_caps.len {
                 inf_mask = inf_mask | g_tc_spec_caps[spi];
@@ -314,7 +314,7 @@ fn cq_run_query(subcmd: const u8[:], target: const u8[:], store_path: const u8[:
         var affected: u32[>..] = [];
         ds_compute_reverse_impact(seeds[..], affected);
         var tests: u32[>..] = [];
-        var ai: i64 = 0;
+        var ai:    i64      = 0;
         while ai < affected.len {
             if cq_is_test_fn(affected[ai]) { tests.push(affected[ai]); }
             ai += 1;
@@ -372,7 +372,7 @@ fn cq_run_query(subcmd: const u8[:], target: const u8[:], store_path: const u8[:
         }
         let wrote = if do_write { ds_write_index_file(idx_path[..]) } else { true };
         var tests: u32[>..] = [];
-        var ai: i64 = 0;
+        var ai:    i64      = 0;
         while ai < affected.len {
             if cq_is_test_fn(affected[ai]) { tests.push(affected[ai]); }
             ai += 1;

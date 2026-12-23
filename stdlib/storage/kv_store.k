@@ -88,15 +88,23 @@ fn find_key(s: const KvStore&, key: const u8[:]) -> i64 {
 
 fn apply_mem_put(s: KvStore&, key: const u8[:], val: const u8[:]) {
     let idx = find_key(s, key);
-    let voff = s.val_pool.len;
-    if val.len > 0 { s.val_pool.append(val); }
     if idx >= 0 {
         if !s.alive[idx] { s.live_cnt += 1; }
         s.alive[idx] = true;
+        if val.len <= s.val_lens[idx] {
+            let vo = s.val_offs[idx];
+            for j in val.len { s.val_pool[vo + j] = val[j]; }
+            s.val_lens[idx] = val.len;
+            return;
+        }
+        let voff = s.val_pool.len;
+        if val.len > 0 { s.val_pool.append(val); }
         s.val_offs[idx] = voff;
         s.val_lens[idx] = val.len;
         return;
     }
+    let voff = s.val_pool.len;
+    if val.len > 0 { s.val_pool.append(val); }
     let koff = s.key_pool.len;
     s.key_pool.append(key);
     s.key_offs.push(koff);
@@ -200,20 +208,55 @@ fn recover_from_wal(s: KvStore&, raw_wal: const u8[:]) -> i64 {
     return applied;
 }
 
-// Rewrite WAL containing only currently live entries (reclaiming tombstones and overwrites).
+// Rewrite WAL and compact in-memory key/value pools containing only currently live entries.
 fn compact_wal(s: KvStore&) -> i64 {
     s.wal_buf.clear();
-    var lsn: i64     = 1;
-    var rec: u8[>..] = [];
+    var new_kpool: u8[>..]   = [];
+    var new_koffs: i64[>..]  = [];
+    var new_klens: i64[>..]  = [];
+    var new_vpool: u8[>..]   = [];
+    var new_voffs: i64[>..]  = [];
+    var new_vlens: i64[>..]  = [];
+    var new_alive: bool[>..] = [];
+    var lsn:       i64       = 1;
+    var rec:       u8[>..]   = [];
     for i in s.key_offs.len {
         if s.alive[i] {
             let ko = s.key_offs[i];
+            let kl = s.key_lens[i];
             let vo = s.val_offs[i];
-            encode_put_rec(s.key_pool[ko..ko + s.key_lens[i]], s.val_pool[vo..vo + s.val_lens[i]], rec);
+            let vl = s.val_lens[i];
+            let key = s.key_pool[ko..ko + kl];
+            let val = s.val_pool[vo..vo + vl];
+            encode_put_rec(key, val, rec);
             let _ = wal::append_record(s.wal_buf, lsn, rec[..]);
+            let nko = new_kpool.len;
+            new_kpool.append(key);
+            new_koffs.push(nko);
+            new_klens.push(kl);
+            let nvo = new_vpool.len;
+            if vl > 0 { new_vpool.append(val); }
+            new_voffs.push(nvo);
+            new_vlens.push(vl);
+            new_alive.push(true);
             lsn += 1;
         }
     }
+    s.key_pool.clear();
+    s.key_pool.append(new_kpool[..]);
+    s.key_offs.clear();
+    s.key_offs.append(new_koffs[..]);
+    s.key_lens.clear();
+    s.key_lens.append(new_klens[..]);
+    s.val_pool.clear();
+    s.val_pool.append(new_vpool[..]);
+    s.val_offs.clear();
+    s.val_offs.append(new_voffs[..]);
+    s.val_lens.clear();
+    s.val_lens.append(new_vlens[..]);
+    s.alive.clear();
+    s.alive.append(new_alive[..]);
+    s.live_cnt = lsn - 1;
     s.next_lsn = lsn;
     return lsn - 1;
 }

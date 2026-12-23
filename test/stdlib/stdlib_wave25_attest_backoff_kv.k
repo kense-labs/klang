@@ -112,10 +112,21 @@ fn test_kv_store() {
     assert(kv_store::get(recovered, "user:1", out) && out[..] == "alice-v2");
     assert(!kv_store::get(recovered, "user:2", out));
 
-    // Compact WAL -> shrinks to only 1 live record and recovers identically
+    // Compact WAL -> shrinks both WAL and in-memory key/value pools to only 1 live record
     let pre_wal_len = recovered.wal_buf.len;
+    let pre_vpool_len = recovered.val_pool.len;
     assert(kv_store::compact_wal(recovered) == 1);
     assert(recovered.wal_buf.len < pre_wal_len);
+    assert(recovered.val_pool.len < pre_vpool_len);
+    assert(recovered.key_offs.len == 1);
+    // Repeated same-size overwrite stays O(1) in val_pool
+    let steady_vpool = recovered.val_pool.len;
+    for _ in 100 {
+        assert(kv_store::put(recovered, "user:1", "alice-v3"));
+    }
+    assert(recovered.val_pool.len == steady_vpool);
+    assert(kv_store::put(recovered, "user:1", "alice-v2"));
+    assert(kv_store::compact_wal(recovered) == 1);
     var after_compact = kv_store::KvStore { .. };
     assert(kv_store::recover_from_wal(after_compact, recovered.wal_buf[..]) == 1);
     assert(kv_store::get(after_compact, "user:1", out) && out[..] == "alice-v2");

@@ -5105,7 +5105,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
                 fi2 += 1;
             }
             var fn_caps: u32 = if (f.flags2 & FNF2_HAS_NEEDS) != 0 { f.caps_mask } else { 0 };
-            var cs_i: i64 = 0;
+            var cs_i:    i64 = 0;
             while cs_i < fn_seeds.len {
                 let s_id = fn_seeds[cs_i] as i64;
                 if s_id < g_tc_spec_caps.len { fn_caps = fn_caps | g_tc_spec_caps[s_id]; }

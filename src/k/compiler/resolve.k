@@ -941,7 +941,7 @@ fn comp_resolve_types() -> i64 {
         }
         var target_id = i as u32;
         var ref_aid: u32 = NO_ID;
-        var depth: i64 = 0;
+        var depth:   i64 = 0;
         while g_ast_types[target_id as i64].kind == TY_UNRESOLVED && depth <= g_ast_aliases.len {
             let cur = g_ast_types[target_id as i64];
             let sk, aid, _ = res_lookup_type(ast_str(cur.name), ast_str(cur.ns));

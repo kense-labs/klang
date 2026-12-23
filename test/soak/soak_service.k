@@ -28,7 +28,8 @@ fn parse_i64_env(name: const u8[:], fallback: i64) -> i64 {
 fn main() {
     let duration_sec = parse_i64_env("K_SOAK_DURATION_SEC", 0);
     let timed_mode = duration_sec > 0;
-    let deadline_ns = if timed_mode { time::monotonic_ns() + duration_sec * 1000000000 } else { 0 };
+    let start_ns = time::monotonic_ns();
+    let deadline_ns = if timed_mode { start_ns + duration_sec * 1000000000 } else { 0 };
 
     var pool = sql::ConnPool { .. };
     let _ = sql::init(pool, 8, 4, 5000);
@@ -39,6 +40,8 @@ fn main() {
 
     var bg = context::Context { .. };
     context::background(bg);
+    var req_ctx = context::Context { .. };
+    var got: u8[>..] = [];
 
     var ok_ops:    i64 = 0;
     var fault_ops: i64 = 0;
@@ -46,10 +49,9 @@ fn main() {
 
     while if timed_mode { time::monotonic_ns() < deadline_ns } else { iter < 200 } {
         iter += 1;
-        let now_ms = iter * 10;
+        let now_ms = if timed_mode { (time::monotonic_ns() - start_ns) / 1000000 } else { iter * 10 };
 
         // 1. Acquire / release / fault-discard pool cycle with context cancellation injection every 7th iter
-        var req_ctx = context::Context { .. };
         context::with_timeout(bg, 1000, req_ctx);
         let inject_cancel = (iter % 7) == 0;
         if inject_cancel { context::cancel_ctx(req_ctx); }
@@ -66,19 +68,21 @@ fn main() {
         }
         context::free_ctx(req_ctx);
 
-        // 2. Bounded WAL KV put/get/delete cycle + CRC check
+        // 2. Bounded WAL KV put/get/delete cycle + CRC check + bounded pool compaction invariant
         assert(kv_store::put(kv, "k1", "val1"));
-        var got: u8[>..] = [];
+        got.clear();
         assert(kv_store::get(kv, "k1", got) && got[..] == "val1");
         if (iter % 64) == 0 {
             assert(kv_store::del(kv, "k1"));
             let _ = kv_store::compact_wal(kv);
+            assert(kv.val_pool.len == 0 && kv.key_pool.len == 0 && kv.wal_buf.len == 0);
         }
 
-        // 3. Watchdog heartbeat & SLO burn-rate invariant check
+        // 3. Watchdog heartbeat & bounded-window SLO burn-rate invariant check
         assert(watchdog::heartbeat(wd, "soak-worker", now_ms));
         assert(watchdog::expired_count(wd, now_ms + 100) == 0);
-        let err_bps = slo::slo_error_rate_bps(0, if ok_ops > 0 { ok_ops } else { 1 });
+        let slo_win = ok_ops % 1000000000;
+        let err_bps = slo::slo_error_rate_bps(0, if slo_win > 0 { slo_win } else { 1 });
         assert(err_bps == 0);
     }
 
