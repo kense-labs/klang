@@ -311,3 +311,80 @@ proof fn tactic_demo(x: u32)
               (identifier)
               (int_literal)))
           (int_literal))))))
+
+========================
+Checked error sets, static capabilities, provide, and refinement aliases
+========================
+
+default needs { Console };
+
+type Port = u16 where self >= 1 && self <= 65535;
+
+fn load(x: i64) -> i64 fails { E1, E2 } needs { Console } {
+    if x == 0 { fail E1.A; }
+    let a = step(x)?;
+    provide { Console = 1 } {
+        let r = a catch |e| 0;
+        r
+    }
+}
+
+---
+
+(source_file
+  (default_directive
+    (identifier))
+  (type_alias_declaration
+    (identifier)
+    (primitive_type)
+    (binary_expression
+      (binary_expression
+        (self)
+        (int_literal))
+      (binary_expression
+        (self)
+        (int_literal))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (fails_clause
+      (named_type
+        (identifier))
+      (named_type
+        (identifier)))
+    (needs_clause
+      (identifier))
+    (block
+      (if_expression
+        (binary_expression
+          (identifier)
+          (int_literal))
+        (block
+          (expression_statement
+            (fail_expression
+              (field_expression
+                (identifier)
+                (identifier))))))
+      (variable_declaration
+        (identifier)
+        (try_expression
+          (call_expression
+            (identifier)
+            (argument_list
+              (identifier)))))
+      (provide_expression
+        (provide_binding
+          (identifier)
+          (int_literal))
+        (block
+          (variable_declaration
+            (identifier)
+            (catch_expression
+              (identifier)
+              (identifier)
+              (int_literal)))
+          (identifier))))))

@@ -86,6 +86,15 @@
 (broadcast_use_statement "use" @keyword)
 (prove_by_statement "prove" @keyword)
 (prove_by_statement "by" @keyword)
+(default_directive "default" @keyword)
+(default_directive "needs" @keyword.storage.modifier)
+(default_directive "nowrap" @keyword.storage.modifier)
+(fails_clause "fails" @keyword.storage.modifier)
+(needs_clause "needs" @keyword.storage.modifier)
+(provide_expression "provide" @keyword)
+(fail_expression "fail" @keyword.control.return)
+(catch_expression "catch" @keyword.control.conditional)
+(type_alias_declaration "where" @keyword)
 "async" @keyword.storage.modifier
 "root" @keyword.storage.modifier
 (extern_block "extern" @keyword.storage.modifier)

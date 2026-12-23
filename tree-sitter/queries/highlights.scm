@@ -85,6 +85,15 @@
 (broadcast_use_statement "use" @keyword)
 (prove_by_statement "prove" @keyword)
 (prove_by_statement "by" @keyword)
+(default_directive "default" @keyword)
+(default_directive "needs" @keyword.modifier)
+(default_directive "nowrap" @keyword.modifier)
+(fails_clause "fails" @keyword.modifier)
+(needs_clause "needs" @keyword.modifier)
+(provide_expression "provide" @keyword)
+(fail_expression "fail" @keyword.return)
+(catch_expression "catch" @keyword.conditional)
+(type_alias_declaration "where" @keyword)
 "async" @keyword.modifier
 "root" @keyword.modifier
 (extern_block "extern" @keyword.modifier)

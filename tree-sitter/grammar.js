@@ -148,9 +148,11 @@ module.exports = grammar({
     [$.implicit_variant, $.implicit_variant_literal],
     // `await f<T>(x)` against `(await f) < y`.
     [$._await_target, $._await_call],
-    // Contextual verification keywords as identifiers (`total += 1;`, `prove(x);`, etc.).
+    // Contextual verification & M2-M4 keywords as identifiers (`total += 1;`, `fail = 0;`, etc.).
     [$.ghost_block, $._contextual_ident],
     [$.prove_by_statement, $._contextual_ident],
+    [$.provide_expression, $._contextual_ident],
+    [$.fail_expression, $._contextual_ident],
     [$._qualified_name, $._contextual_ident],
   ],
 
@@ -161,6 +163,7 @@ module.exports = grammar({
       $.namespace_declaration,
       $.namespace_alias,
       $.import_declaration,
+      $.default_directive,
       $.struct_declaration,
       $.enum_declaration,
       $.type_alias_declaration,
@@ -184,6 +187,16 @@ module.exports = grammar({
     ),
 
     namespace_declaration: $ => seq('namespace', field('name', $.identifier), ';'),
+
+    // `default nowrap;` or `default needs { Fs, Console };`.
+    default_directive: $ => seq(
+      'default',
+      choice(
+        'nowrap',
+        seq('needs', '{', commaSep($.identifier), '}'),
+      ),
+      ';',
+    ),
 
     // `namespace g = image;`: `g::x` reads as `image::x` in this file.
     namespace_alias: $ => seq('namespace', field('name', $.identifier), '=', field('target', $.identifier), ';'),
@@ -261,6 +274,7 @@ module.exports = grammar({
       field('name', $._qualified_name),
       '=',
       field('type', $._type),
+      optional(seq('where', field('predicate', $._value_expression))),
       ';',
     ),
 
@@ -319,10 +333,15 @@ module.exports = grammar({
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('result', sep1($._type, ',')))),
+      repeat(choice($.fails_clause, $.needs_clause)),
       repeat($.contract_clause),
       // An extern's C symbol goes where its body would.
       choice(field('body', $.block), seq(optional($._symbol), ';')),
     ),
+
+    fails_clause: $ => seq('fails', '{', commaSep($._type), '}'),
+
+    needs_clause: $ => seq('needs', '{', commaSep($.identifier), '}'),
 
     contract_clause: $ => choice(
       seq(
@@ -721,11 +740,27 @@ module.exports = grammar({
       $.match_expression,
       $.block_expression,
       $.using_expression,
+      $.provide_expression,
       $.async_block,
       $.block,
       $.while_expression,
       $.loop_expression,
       $.for_expression,
+    ),
+
+    // `provide { Cap = expr, ... } { body }`
+    provide_expression: $ => seq(
+      'provide',
+      '{',
+      commaSep($.provide_binding),
+      '}',
+      field('body', $.block),
+    ),
+
+    provide_binding: $ => seq(
+      field('capability', $.identifier),
+      '=',
+      field('value', $._expression),
     ),
 
     // `using (let/var x = expr) { ... }`, `using (expr) { ... }`, or `using let/var x = expr { ... }`.
@@ -754,17 +789,28 @@ module.exports = grammar({
 
     _jump_expression: $ => choice(
       $.return_expression,
+      $.fail_expression,
       $.break_expression,
       $.continue_expression,
     ),
 
+    fail_expression: $ => prec.right(seq('fail', field('value', $._expression))),
+
     // What an operand may be: no control construct without parentheses.
     _value_expression: $ => choice(
       $.binary_expression,
+      $.catch_expression,
       $.unary_expression,
       $.await_expression,
       $._postfix_expression,
     ),
+
+    catch_expression: $ => prec.right(PREC.COALESCE, seq(
+      field('value', $._value_expression),
+      'catch',
+      optional(seq('|', field('binding', $.identifier), '|')),
+      field('handler', $._expression),
+    )),
 
     _postfix_expression: $ => choice(
       $._primary_expression,
@@ -773,8 +819,14 @@ module.exports = grammar({
       $.index_expression,
       $.slice_expression,
       $.field_expression,
+      $.try_expression,
       $.cast_expression,
     ),
+
+    try_expression: $ => prec(PREC.POSTFIX, seq(
+      field('value', $._postfix_expression),
+      '?',
+    )),
 
     _primary_expression: $ => choice(
       $._expression_name,
@@ -805,6 +857,13 @@ module.exports = grammar({
       alias('broadcast', $.identifier),
       alias('ghost', $.identifier),
       alias('prove', $.identifier),
+      alias('default', $.identifier),
+      alias('fails', $.identifier),
+      alias('fail', $.identifier),
+      alias('catch', $.identifier),
+      alias('needs', $.identifier),
+      alias('provide', $.identifier),
+      alias('where', $.identifier),
     ),
 
     _expression_name: $ => choice(
