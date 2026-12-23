@@ -21,7 +21,6 @@
 - [mpmc](#mpmc)
 - [channel](#channel)
 - [tasks](#tasks)
-- [tensor](#tensor)
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
@@ -38,7 +37,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下内置 **209 个零外部依赖的纯 K 模块**（含 **86 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
+标准库在 `stdlib/` 下内置 **208 个零外部依赖的纯 K 模块**（含 **96 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -63,10 +62,10 @@
 * 适用 UFCS：`xs.sort()`、`d.insert(k, v)`、`r.rand_int(6)`。
 * 按*值*接收元素的函数（`push_n`、`insert_at`、`fill`、`heap_push`）不能接收包含自相对引用的值，因为这些值无法复制（规范 §3.9）。请原地构造它们。
 * 移动元素的函数（`swap_at`、`reverse`、`shuffle`、`sort`、`stable_sort`、`fill`、`copy_from`、`insert_at`、`remove_at`、`swap_remove`、`retain`、`dedup` 以及各堆函数）会移动元素自身（包括引用）：`reverse(refs)` 会重排引用数组，而它们所指的对象保持不变；指向不可复制值的引用数组（规范 §3.9）同样可以排序。这些函数按泛型代码的常规方式使用 `.=` 存储整个元素（规范 §3.8）。相对引用数组（自相对引用或 `in pool`）也以相同方式重排。`T` 局部变量或参数保存的是普通引用，每次将该引用存回元素时都会重新编码。对于自相对链接，这要求该链接指向所属元素的根对象内部（规范 §3.9），而在其自身数组内移动的链接满足这一条件。`swap(a, b)` 交换 `a` 和 `b` 所指的值。`remove_at`、`swap_remove` 和 `heap_pop` 返回被移除值的副本；若元素是引用，则返回其所指对象的副本。按值传递引用元素（`insert_at`、`heap_push`）时写作 `&x`，此时 `T` 为引用类型。`stable_sort` 可以对 `in pool` 链接数组排序，但其临时数组无法保存自相对链接的副本（规范 §3.9）。
-* `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`tensor`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
+* `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
 <a id="module-map"></a>
-## 标准库领域速查表（209 个零外部依赖纯 K 模块）
+## 标准库领域速查表（208 个零外部依赖纯 K 模块）
 
 | 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
 |---|---|---|
@@ -75,7 +74,7 @@
 | **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.{client,server,router,pool,h2,cors,cache,etag,problem,signature}` / `net.{grpc,ws,dns,ip,cidr,resp,pgwire,mqtt,socks5,stomp}` / `url` / `uuid` / `time.tz`](#ext-http-net) |
 | **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.{sha256,sha3,blake3,aes256,xchacha20,ed25519,x25519,rsa,x509,crl,pkcs8,argon2}` / `security.{oauth2,rbac}` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
 | **数据格式、压缩与归档** | [`json`](#json)、[`csv`](#csv)、[`binary`](#binary)、[`regex`](#regex) | [`json.{stream,patch}` / `encoding.{json_schema,netstring,cbor,msgpack,protobuf,asn1,pem,multipart}` / `toml` / `yaml` / `xml` / `compress.{gzip,lz4,columnar,rle,huffman}` / `archive.{tar,zip}`](#ext-encodings) |
-| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat)、[`tensor`](#tensor) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash/SkipList/Rope/BitVec/Treap/LRU-K/DAG）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal,fft,geom2d,poly,interp,fixed,kalman}` / `stats` / `semver` / `text.{glob,scanner,aho_corasick,...}`](#ext-ds-math-text) |
+| **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash/SkipList/Rope/BitVec/Treap/LRU-K/DAG）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal,fft,geom2d,poly,interp,fixed,kalman}` / `stats` / `semver` / `text.{glob,scanner,aho_corasick,...}`](#ext-ds-math-text) |
 | **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
 
 > **已形式化验证核心标准库（65 模块 / 281 条 `SMT-Verified` 契约，覆盖 99 个目标组）**：`std`、`binary`、`collections.ringbuf`、`collections.fenwick`、`collections.union_find`、`collections.interval`、`heap`、`math.rational`、`time`、`resilience`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema`、`fsm`、`sync.lease`、`rate`（含 V21 `cb_on_success`/`cb_on_failure`）、`encoding.leb128`、`hash`、`http.headers`、`net.resp`、`net.pgwire`、`net.mqtt`、`storage.wal`、`storage.lsm`、`collections.skip_list`、`collections.rope`、`collections.bitvec`、`text.aho_corasick`、`sync.crdt`、`math.fft`、`math.geom2d`、`math.poly`、`security.oauth2`、`diag.pprof`（含 V23 `[0, 10000]` 比例缩放界）、`sql`、`cache`、`slot_pool`、`collections.bloom`、`http.cache`、`net.socks5`、`net.stomp`、`net.cidr`、`http.etag`、`http.problem`、`storage.btree_page`、`storage.cuckoo`、`compress.rle`、`compress.huffman`、`encoding.netstring`、`collections.treap`、`collections.lru_k`、`collections.dag`、`sync.raft_log`、`sync.gcra`、`math.interp`（V23 SOS `smoothstep`）、`math.fixed`、`math.kalman`（V23 卡尔曼增益与方差收缩）、`security.rbac`（V23 `~x` 权限掩码）与 `diag.histogram`（V23 HDR 比例缩放）均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
@@ -1070,67 +1069,6 @@ fn tasks::select3<A, B, C>(a: task<A>, b: task<B>, c: task<C>) -> task<tasks::Se
 ```
 
 每个组合原语均返回非阻塞任务并完整参与托管就绪（`arm`/waker），可直接 `await` 于任意 `async fn` 中或嵌套在 `task_scope` / `task_join` / `task_select` 内，不会阻塞驱动线程上的兄弟任务。超时或竞态结束时，落选分支会在返回前立即取消并完成排空。无借用输入的具体 `async fn` 调用会自动隐式装箱匹配 `task<...>` 形参。定长结果可使用 `timeout` / `race`，可变长字节缓冲区可使用 `timeout_bytes`，定长或变长非可变长类型（包括 `channel::Recv<T>..`、`u8[]` 与可变大小结构体）可使用 `timeout_any` / `race_any` / `select2` / `select3`。
-
-<a id="tensor"></a>
-## tensor
-
-张量元数据、最高 8 维（`MAX_RANK = 8`）步幅视图、受检 CPU 访问以及零拷贝 DLPack v0.8（`DLManagedTensor`）与 v1.0（`DLManagedTensorVersioned`）所有权交换（`namespace tensor;`）：
-
-```klang
-struct tensor::DType { code: u8, bits: u8, lanes: u16 }
-struct tensor::Device { kind: i32, id: i32 }
-struct tensor::TensorView {
-    dtype: DType, device: Device, ndim: i32,
-    shape: i64[8], strides: i64[8],
-    byte_offset: u64, data_ptr: u64, flags: u64,
-}
-struct tensor::ManagedTensor { token: u64 }
-
-// DType 与 Device 构造器
-fn tensor::dtype(code: u8, bits: u8, lanes: u16 = 1) -> tensor::DType
-fn tensor::dtype_f32() -> tensor::DType        // 亦含 dtype_f64、dtype_f16、dtype_bf16、
-                                               // dtype_i8..u64、dtype_bool、dtype_fp8_e4m3fn、dtype_fp8_e5m2
-fn tensor::itemsize(dt: tensor::DType) -> i64
-fn tensor::device(kind: i32, id: i32 = 0) -> tensor::Device
-fn tensor::cpu() -> tensor::Device             // 亦含 cuda、cuda_host、metal、vulkan、rocm、webgpu
-
-// 纯零拷贝视图变换
-fn tensor::numel(v: tensor::TensorView) -> i64
-fn tensor::nbytes(v: tensor::TensorView) -> i64
-fn tensor::is_contiguous(v: tensor::TensorView) -> bool
-fn tensor::is_read_only(v: tensor::TensorView) -> bool
-fn tensor::offset_bytes(v: tensor::TensorView, indices: const i64[:]) -> u64, bool
-fn tensor::transpose(v: tensor::TensorView, axis0: i32, axis1: i32) -> tensor::TensorView, bool
-fn tensor::permute(v: tensor::TensorView, order: const i32[:]) -> tensor::TensorView, bool
-fn tensor::slice_axis(v: tensor::TensorView, axis: i32, start: i64, end: i64, step: i64 = 1) -> tensor::TensorView, bool
-fn tensor::squeeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
-fn tensor::unsqueeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
-fn tensor::reshape(v: tensor::TensorView, new_shape: const i64[:]) -> tensor::TensorView, bool
-fn tensor::broadcast_shape(a: tensor::TensorView, b: tensor::TensorView) -> i64[8], i32, bool
-
-// 线性拥有型 ManagedTensor 生命周期、受检 CPU 读写与 DLPack 零拷贝交换
-fn tensor::alloc_cpu(dt: tensor::DType, shape: const i64[:]) -> own tensor::ManagedTensor
-fn tensor::from_f32(shape: const i64[:], values: const f32[:]) -> own tensor::ManagedTensor  // 亦含 from_f64、from_i64、from_i32、from_u8
-fn tensor::release(t: own tensor::ManagedTensor)
-fn tensor::is_valid(borrow t: tensor::ManagedTensor) -> bool
-fn tensor::view(borrow t: tensor::ManagedTensor) -> tensor::TensorView
-fn tensor::read_bytes(borrow t: tensor::ManagedTensor, offset: u64, dst: u8[:]) -> bool
-fn tensor::write_bytes(borrow t: tensor::ManagedTensor, offset: u64, src: const u8[:]) -> bool
-fn tensor::get_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:]) -> f32, bool  // 亦含 get_f64、get_i64、get_i32、get_u8
-fn tensor::set_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:], val: f32) -> bool  // 亦含 set_f64、set_i64、set_i32、set_u8
-fn tensor::copy_to_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, out: f32[>..]&) -> bool
-
-fn tensor::from_dlpack_v0(ptr: u64) -> own tensor::ManagedTensor
-fn tensor::from_dlpack_v1(ptr: u64) -> own tensor::ManagedTensor
-fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor) -> u64
-fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor, v: tensor::TensorView) -> u64
-fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, read_only: bool = false) -> u64
-fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, v: tensor::TensorView, read_only: bool = false) -> u64
-fn tensor::delete_dlpack_v0(ptr: u64)
-fn tensor::delete_dlpack_v1(ptr: u64)
-```
-
-`ManagedTensor` 是线性 `own` 资源句柄：每次分配或导入的 DLPack 胶囊都必须通过 `release`、`defer tensor::release(t)`、`into_dlpack_v0` 或 `into_dlpack_v1` 精确消费一次。CPU 分配自动采用 64 字节对齐并进行边界校验；非 CPU 设备张量（如 `metal`、`cuda`、`vulkan`、`webgpu`）保留其不透明设备指针、设备编号、视图变换与链式外部 `deleter`，同时安全拒绝宿主字节读写。DLPack v1.0 的 `FLAG_READ_ONLY` 在 CPU 写入时强制生效，并在再次导出时保持只读属性。
 
 <a id="ffi"></a>
 ## ffi

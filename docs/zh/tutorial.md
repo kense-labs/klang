@@ -1491,7 +1491,7 @@ async=16,81
 | **直接上手生产级后端 / CLI / 安全实战配方**（全部自动编译验证） | [K 语言生产实战手册（Cookbook）](cookbook.md) |
 | **掌握地道 K 工程写法与性能/安全惯用法** | [惯用 K 最佳实践（Effective K）](effective_k.md) |
 | **看完整可运行程序**（语言基础、算法、HTTP/CLI/SQL/PKI 实战、小游戏共 35 个示例） | [35 个精选实战示例](samples.md) |
-| **查全部 209 个零外部依赖纯 K 标准库模块**（含 86 个已形式化验证核心模块，覆盖 HTTP/TLS 1.3/健康探针/幂等/Webhook/gRPC/SOCKS5/STOMP/CIDR/RESP/Redis/PGWire/PostgreSQL/MySQL/连接池/MQTT/AMQP/Kafka/OCSP/WAL KV/B-Tree/LSM/Raft/GCRA/CRDT/退避/OAuth2/RBAC/密文/ABAC/SLSA/Fuzz/审计链/SLO/SBOM/OTLP/看门狗/SQL/密码学/PKI 等） | [K 标准库指南](stdlib.md#module-map) |
+| **查全部 208 个零外部依赖纯 K 标准库模块**（含 96 个已形式化验证核心模块，覆盖 HTTP/TLS 1.3/健康探针/幂等/Webhook/gRPC/SOCKS5/STOMP/CIDR/RESP/Redis/PGWire/PostgreSQL/MySQL/连接池/MQTT/AMQP/Kafka/OCSP/WAL KV/B-Tree/LSM/Raft/GCRA/CRDT/退避/OAuth2/RBAC/密文/ABAC/SLSA/Fuzz/审计链/SLO/SBOM/OTLP/看门狗/SQL/密码学/PKI 等） | [K 标准库指南](stdlib.md#module-map) |
 | **遇到某个语法想查完整规则与细节** | [K 语言参考手册](reference.md) |
 | **看图理解内存字节是怎么排布的、速度从哪来** | [图解内存字节布局（K, Byte by Byte）](byte_by_byte.html) · [18 张 K 语言架构图解](diagrams.md) |
 | **从 C++ 或 Rust 转过来，想看常见写法对照表** | [C++ 与 Rust 开发者迁移指南](cpp_rust_guide.md) |

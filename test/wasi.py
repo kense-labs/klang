@@ -47,7 +47,7 @@ def verify(k, clang, wasmtime, native):
             ("codegen", "packed_call_abi"), ("codegen", "owned_callables"),
             ("codegen", "relative_composite_equality"), ("codegen", "async_scope_resize"),
             ("codegen", "pure_functions"), ("codegen", "async_task_type"),
-            ("codegen", "async_combinators"), ("codegen", "tensor_views"),
+            ("codegen", "async_combinators"),
             ("stdlib", "stdlib_slice_pool_model"), ("stdlib", "stdlib_os_dirs"),
             ("stdlib", "stdlib_os_replace"), ("stdlib", "stdlib_time"),
             ("stdlib", "stdlib_term"), ("stdlib", "stdlib_crypto"),

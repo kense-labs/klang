@@ -98,43 +98,6 @@ a new request while the old socket is still pending. A full queue stops
 reads, and the retired stream provider and its policy stop in reverse order
 after the pump and reader are released.
 
-With the optional ONNX Runtime SDK enabled, `cordis_onnx_inference`
-exercises the real CPU provider in TinyCC and native builds. Frozen ONNX
-graphs with distinct weights check exact outputs, input copying, request
-limits, cancellation and failed and successful model replacement. The
-workspace checks follow both overlapping arenas and the resource held by
-a task whose request handle has already closed. A
-second fixture feeds a loopback TCP payload into the inference service
-selected as a dependency. [Build recipe](design/cordis_microkernel.md#locked-cpu-inference)
-`cordis_inference_gateway` drives both K backends with real TCP clients.
-It verifies split input, multiple output frames with exact numeric values,
-oversized requests, admission limits and deadlines. A gated test provider
-parks during replacement and cancellation, allowing the test to check
-that both completed and cancelled requests release retired generations
-after their final callback. The fixture also exercises the original
-inference ABI prefix, which omits allocator telemetry.
-[Wire protocol](design/cordis_microkernel.md#loopback-inference-gateway)
-
-Measure the gateway with Python 3.11 or newer using the staged release
-and the optional native libraries. On macOS, for example, run:
-
-```sh
-python bench/inference_gateway.py --install dist/klang \
-  --host build/libk_cordis_application.dylib \
-  --provider build/libk_cordis_onnx.so \
-  --runtime /path/to/onnxruntime/lib/libonnxruntime.dylib \
-  --out build/inference_gateway.json
-```
-
-The benchmark uses a fresh `K_HOME`, verifies each prediction, and
-alternates TinyCC and native runs. The default model widths are 2, 512
-and 32768, configurable with `--widths`. One additional workload warms
-the smallest model and replaces it with the largest. The report stores
-both model digests and sizes, raw latencies, startup to readiness,
-sequential loopback throughput, p95/p99, and process peak RSS. It also
-records allocator snapshots and the elapsed time of the request that
-triggers replacement.
-
 The `cordis_tcp_stream` test drives a two-slot stream through `k run`
 and `k build`. It fills the queue, verifies that the submission count stays
 constant until a slot is freed, and checks FIFO delivery into smaller slices.
@@ -198,64 +161,22 @@ Use `--serial` to time the lanes one at a time on the same host.
 The release workflow runs this check on macOS arm64 and includes the
 verified core archive beside the bundled platform archives.
 
-### Rebuilding the Linux cloud release
+### Rebuilding the Linux core release
 
 On Linux with glibc, use Python 3.12 or later, CMake, Ninja, Clang and
-binutils. Supply a local `Microsoft.ML.OnnxRuntime` 1.24.4 `.nupkg`. The
-verifier checks its pinned SHA-256 and extracts the matching arm64 or x64
-SDK independently for each build. The host, engine, providers, prebuilt
-gateway and ONNX Runtime license and notices ship in the cloud archive.
-[ONNX Runtime package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
+binutils to reproduce the core compiler and runtime archive for arm64 or x64:
 
 ```sh
-python3 scripts/reproduce_core.py --profile cloud \
-  --onnx-package /path/to/onnxruntime.1.24.4.nupkg \
-  --out build/repro-cloud --version 0.0.0-repro --jobs 6 --serial
+python3 scripts/reproduce_core.py --profile core \
+  --out build/repro-core --version 0.0.0-repro --jobs 6 --serial
 ```
 
-Both extracted archives must produce the same expected prediction using
-the shipped native gateway and TinyCC. The loopback test also covers invalid
-requests, admission limits and deadlines. The input record includes the
-Linux distribution, glibc and toolchain versions. Rebuild on the same
-pinned build image when comparing release digests.
-The release workflow runs the cloud check on Linux arm64 and x64 and
-retains the verified archives along with their manifests and logs.
-[Gateway protocol](design/cordis_microkernel.md#loopback-inference-gateway)
-
-### Testing the gateway memory limit
-
-Use a disposable Linux container with Python 3 and compatible system
-libraries for the target archive. Run with `--network none --memory=96m
---memory-swap=96m` on a Docker host with cgroup v2. Mount the repository
-and the extracted cloud release read-only. These two invocations check
-the startup gate, successful inference and replacement under the budget,
-and a replacement whose intermediate tensor triggers the kernel OOM
-killer. Use the Python interpreter as the container entrypoint for the
-second invocation so the observer can read the cgroup's `oom_kill` counter
-after the gateway exits.
-
-```sh
-python3 extensions/cordis/test/cordis_gateway.py --installed /install --memory-budget-mib 96
-python3 extensions/cordis/test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
-```
-
-[Gateway deployment memory budget](design/cordis_microkernel.md#linux-deployment-memory-budget)
-
-For supervised recovery, provision a separate empty worker cgroup as
-described in the deployment guide. The test driver and supervisor run
-outside the worker group. Set its limit to 96 MiB, disable swap, enable
-`memory.oom.group`, and delegate process migration. Run the following in
-a throwaway environment with the extracted cloud release and Python 3.
-
-```sh
-python3 extensions/cordis/test/cordis_gateway_supervisor.py --install /install \
-  --worker-cgroup /sys/fs/cgroup/cordis/worker
-```
-
-The fixture checks stable predictions on the same port after a real OOM,
-durable suppression across supervisor restarts, ordinary `SIGKILL`, and
-the retry bound when the stable model itself exhausts memory.
-[Supervised OOM rollback](design/cordis_microkernel.md#supervised-oom-rollback)
+Both extracted archives must match byte-for-byte and pass the isolated JIT and
+native smoke checks with an empty `K_HOME`. The input record includes the Linux
+distribution, glibc and toolchain versions. Rebuild on the same pinned build
+image when comparing release digests. The release workflow runs this check on
+Linux arm64 and x64 and retains the verified archives along with their
+manifests and logs.
 
 Run `python test/run_tests.py --profile baseline --cc native --require-clang`
 after a normal compiler build. CI runs this on Windows, macOS and Linux.

@@ -1,8 +1,7 @@
-// v0.8.1 M2 regression & adversarial test: regex, os, tensor, json, crypto/tls.
+// v0.8.1 M2 regression & adversarial test: regex, os, json, crypto/tls.
 import std;
 import regex;
 import os;
-import tensor;
 import json;
 import crypto;
 import tls;
@@ -70,64 +69,6 @@ fn test_os_temp_dir_validation() {
     assert(os::create_temp_dir("k_m2_ok_", out));
     assert(stat_kind(out[..], false) == 2);
     assert(os::remove_dir_all(out[..]));
-}
-
-fn test_tensor_overflow_and_fastpath() {
-    // 1. Checked reshape rejects 64-bit product overflow.
-    var s: i64[2] = [4, 4];
-    let mt0 = tensor::alloc_cpu(tensor::dtype_f32(), s[..]);
-    defer tensor::release(mt0);
-    let v = tensor::view(mt0);
-    var bad_shape: i64[2] = [0x4000000000000001, 4];
-    let _, ok_rs = tensor::reshape(v, bad_shape[..]);
-    assert(!ok_rs);
-
-    // 2. offset_bytes handles INT64_MIN stride without signed negation UB.
-    var neg_v = v;
-    neg_v.strides[0] = -9223372036854775807 - 1;
-    var idx: i64[2] = [1, 0];
-    let _, ok_off = tensor::offset_bytes(neg_v, idx[..]);
-    assert(!ok_off);
-
-    // 3. slice_axis with huge step does not overflow when count <= 1, and fails closed when count > 1 overflows stride.
-    let sv, ok_sl = tensor::slice_axis(v, 0, 0, 4, 9223372036854775807);
-    assert(ok_sl && sv.shape[0] == 1);
-    var big_st = v;
-    big_st.strides[0] = 0x4000000000000000;
-    let _, ok_sl_ov = tensor::slice_axis(big_st, 0, 0, 4, 2);
-    assert(!ok_sl_ov);
-
-    // 4. Contiguous bulk fast path vs strided path in copy_to_f32 + FLAG_READ_ONLY preservation.
-    var shp: i64[2]   = [64, 128];
-    var src: f32[>..] = [];
-    var k:   i64      = 0;
-    while k < 8192 {
-        src.push(k * 0.25);
-        k += 1;
-    }
-    let mt = tensor::from_f32(shp[..], src[..]);
-    defer tensor::release(mt);
-    var dst: f32[>..] = [];
-    assert(tensor::copy_to_f32(mt, tensor::view(mt), dst));
-    assert(dst.len == 8192);
-    assert(dst[0] == 0.0 && dst[1234] == 1234.0 * 0.25 && dst[8191] == 8191.0 * 0.25);
-
-    // Strided copy parity (step=2 on axis 1).
-    let strided_v, ok_sv = tensor::slice_axis(tensor::view(mt), 1, 0, 128, 2);
-    assert(ok_sv && !tensor::is_contiguous(strided_v));
-    var dst2: f32[>..] = [];
-    assert(tensor::copy_to_f32(mt, strided_v, dst2));
-    assert(dst2.len == 4096 && dst2[0] == 0.0 && dst2[1] == 0.5);
-
-    var tv = tensor::view(mt);
-    tv.flags = tensor::FLAG_READ_ONLY;
-    let ro_mt = tensor::alloc_cpu(tensor::dtype_f32(), shp[..]);
-    let cap = tensor::into_dlpack_v1(ro_mt, tv);
-    assert(cap != 0);
-    let adopted = tensor::from_dlpack_v1(cap);
-    defer tensor::release(adopted);
-    assert(tensor::is_valid(adopted));
-    assert(tensor::is_read_only(tensor::view(adopted)));
 }
 
 fn test_json_hardening() {
@@ -248,7 +189,6 @@ fn test_tls_streaming_and_cached_rk() {
 fn main() {
     test_regex_hardening();
     test_os_temp_dir_validation();
-    test_tensor_overflow_and_fastpath();
     test_json_hardening();
     test_tls_streaming_and_cached_rk();
     print("M2_V081_OK");

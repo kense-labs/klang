@@ -85,7 +85,6 @@
 - [mpmc](#mpmc)
 - [channel](#channel)
 - [tasks](#tasks)
-- [tensor](#tensor)
 - [ffi](#ffi)
 - [binary](#binary)
 - [base64](#base64)
@@ -161,11 +160,11 @@
 
 </details>
 
-The standard library ships **209 zero-dependency pure-K modules** under `stdlib/` (including **86 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
+The standard library ships **208 zero-dependency pure-K modules** under `stdlib/` (including **96 formally verified core modules** locked by `test/stdlib_verify.lock` and proved on K's zero-dependency builtin solver, plus four optional native packages: `gfx`, `audio`, `physics`, `ui`). For end-to-end runnable recipes combining these modules, see the [Production Cookbook](cookbook.md).
 
 > **Formally Verified Core Stdlib (86 modules / 395 `SMT-Verified` obligations across 120 target groups):** `std`, `binary`, `collections.ringbuf`, `collections.fenwick`, `collections.union_find`, `collections.interval`, `heap`, `math.rational`, `time`, `resilience`, `math.checked`, `math.linalg`, `collections.sparse_set`, `collections.piece_table`, `collections.consistent_hash`, `text.glob`, `text.scanner`, `compress.columnar`, `encoding.json_schema`, `fsm`, `sync.lease`, `sync.backoff`, `rate` (incl. V21 `cb_on_success`/`cb_on_failure`), `encoding.leb128`, `hash`, `http.headers`, `http.health`, `http.idempotency`, `http.webhook`, `net.resp`, `net.pgwire`, `net.pg`, `net.mysql`, `net.pool_mgr`, `net.redis`, `net.mqtt`, `net.amqp`, `net.kafka`, `storage.wal`, `storage.lsm`, `storage.kv_store`, `collections.skip_list`, `collections.rope`, `collections.bitvec`, `text.aho_corasick`, `sync.crdt`, `math.fft`, `math.geom2d`, `math.poly`, `crypto.ocsp`, `security.oauth2`, `security.rbac` (V23 `~x` bitmasks), `security.secret` (bounded redaction & key epochs), `security.policy` (deny-overrides-allow ABAC), `security.attest` (SLSA Ed25519 attestation), `diag.pprof` (incl. V23 `[0, 10000]` scaled-ratio bound), `sql`, `cache`, `slot_pool`, `collections.bloom`, `http.cache`, `net.socks5`, `net.stomp`, `net.cidr`, `http.etag`, `http.problem`, `storage.btree_page`, `storage.cuckoo`, `compress.rle`, `compress.huffman`, `encoding.netstring`, `collections.treap`, `collections.lru_k`, `collections.dag`, `sync.raft_log`, `sync.gcra`, `math.interp` (V23 smoothstep SOS), `math.fixed`, `math.kalman` (V23 gain & variance contraction), `diag.histogram` (V23 HDR scaled-ratio), `diag.fuzz` (symbolic modulo index bounds), `diag.audit` (hash-chained audit ledger), `diag.slo` (SRE error-budget & burn-rate), `diag.sbom` (CycloneDX 1.5 SBOM), `diag.span` (OTLP/JSON tracing), and `diag.watchdog` (worker liveness watchdog) are continuously checked via `test/stdlib_verify_gate.py` (`k verify --solver builtin --check-freeze`).
 
-Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.{backoff,crdt,gcra,lease,raft_log}`, `storage.{btree_page,cuckoo,kv_store,lsm,wal}`, `sys`, `dictionary`, `collections`, `collections.{bitvec,bloom,btree,cms,consistent_hash,dag,fenwick,graph,hll,interval,lru_k,piece_table,ringbuf,rope,skip_list,sparse_set,treap,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,fft,fixed,geom2d,interp,kalman,linalg,poly,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `diag.{audit,fuzz,histogram,pprof,sbom,slo,span,watchdog}`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{amqp,cidr,dns,grpc,ip,kafka,mac,mqtt,mysql,pg,pgwire,pool_mgr,redis,resp,socks5,stomp,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,netstring,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,ocsp,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `security.{attest,oauth2,policy,rbac,secret}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,etag,h2,headers,health,idempotency,mime,pool,problem,router,server,signature,sse,webhook}`, `compress.{columnar,gzip,huffman,lz4,rle}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{aho_corasick,case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
+Core & enterprise module index under `stdlib/`: `std`, `functional`, `io`, `fmt`, `fs`, `fsm`, `rand`, `testing`, `errors`, `context`, `trace`, `cache`, `resilience`, `sql`, `sync`, `sync.{backoff,crdt,gcra,lease,raft_log}`, `storage.{btree_page,cuckoo,kv_store,lsm,wal}`, `sys`, `dictionary`, `collections`, `collections.{bitvec,bloom,btree,cms,consistent_hash,dag,fenwick,graph,hll,interval,lru_k,piece_table,ringbuf,rope,skip_list,sparse_set,treap,trie,union_find}`, `heap`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `math.{bigint,checked,complex,decimal,fft,fixed,geom2d,interp,kalman,linalg,poly,rational}`, `stats`, `os`, `path`, `cli`, `log`, `metrics`, `diag.{audit,fuzz,histogram,pprof,sbom,slo,span,watchdog}`, `term`, `time`, `time.{duration,tz}`, `rate`, `net`, `net.{amqp,cidr,dns,grpc,ip,kafka,mac,mqtt,mysql,pg,pgwire,pool_mgr,redis,resp,socks5,stomp,ws}`, `url`, `uuid`, `spsc`, `mpmc`, `channel`, `tasks`, `ffi`, `binary`, `base64`, `encoding.{asn1,base32,base58,bech32,cbor,html,ini,json_schema,jwk,leb128,msgpack,multipart,netstring,pem,protobuf,punycode,qp,ulid,xml,yaml,z85}`, `hex`, `hash`, `crypto`, `crypto.{aes256,argon2,blake2b,blake3,crl,ed25519,hkdf,ocsp,otp,pkcs8,rsa,scrypt,sha256,sha3,x25519,x509,xchacha20}`, `security.{attest,oauth2,policy,rbac,secret}`, `jwt`, `tls`, `http.{cache,client,cookie,cors,etag,h2,headers,health,idempotency,mime,pool,problem,router,server,signature,sse,webhook}`, `compress.{columnar,gzip,huffman,lz4,rle}`, `archive.{tar,zip}`, `csv`, `json`, `json.{patch,pointer,stream}`, `toml`, `dotenv`, `text.{aho_corasick,case,cron,diff,fuzzy,glob,markdown,scanner,shell,table,template,unicode,wrap}`, `semver`, `regex`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `K_STDLIB` to select another location.
@@ -243,7 +242,7 @@ The library uses these conventions:
   but its temporary array cannot hold copies of self-relative links (spec
   §3.9).
 * The `std`, `dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, and `os` names are global;
-  `term`, `time`, `net`, `channel`, `tasks`, `tensor`, `ffi`, `binary`, `base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`,
+  `term`, `time`, `net`, `channel`, `tasks`, `ffi`, `binary`, `base64`, `hex`, `crypto`, `tls`, `csv`, `json`, `regex`, `audio`, `gfx`,
   `physics`, `ui` and `exception` use their own namespaces, and so do the
   helpers `std` and `json` read and write float text with, in `float_text`,
   and `std`'s ASCII character classes, in `ascii`.
@@ -255,7 +254,7 @@ The library uses these conventions:
   applications should use the public pool operations.
 
 <a id="module-map"></a>
-## Module Map by Domain (209 Pure-K Modules)
+## Module Map by Domain (208 Pure-K Modules)
 
 | Domain | Modules |
 |---|---|
@@ -266,7 +265,7 @@ The library uses these conventions:
 | **Cryptography, PKI & Auth** | [`crypto`](#crypto), [`crypto.aes256`](#cryptoaes256), [`crypto.xchacha20`](#cryptoxchacha20), [`crypto.ed25519`](#cryptoed25519), [`crypto.x25519`](#cryptox25519), [`crypto.rsa`](#cryptorsa), [`crypto.x509`](#cryptox509), [`crypto.crl`](#cryptocrl), [`crypto.pkcs8`](#cryptopkcs8), [`crypto.sha3`](#cryptosha3), [`crypto.blake2b`](#cryptoblake2b), [`crypto.blake3`](#cryptoblake3), [`crypto.hkdf`](#cryptohkdf), [`crypto.argon2`](#cryptoargon2), [`crypto.scrypt`](#cryptoscrypt), [`crypto.otp`](#cryptootp), [`hash`](#hash), [`jwt`](#jwt), [`encoding.jwk`](#encodingjwk) |
 | **Data, Resilience & Ops** | [`sql`](#sql), [`cache`](#cache), [`resilience`](#resilience), [`rate`](#rate), [`trace`](#trace), [`log`](#log), [`metrics`](#metrics), [`uuid`](#uuid) |
 | **Encodings & Archives** | [`json`](#json), [`json.stream`](#jsonstream), [`json.patch`](#jsonpatch), [`encoding.json_schema`](#encodingjson_schema), [`csv`](#csv), [`binary`](#binary), [`hex`](#hex), [`base64`](#base64), [`compress.columnar`](#compresscolumnar), [`encoding.base32`](#encodingbase32), [`encoding.base58`](#encodingbase58), [`encoding.bech32`](#encodingbech32), [`encoding.pem`](#encodingpem), [`encoding.asn1`](#encodingasn1), [`encoding.cbor`](#encodingcbor), [`encoding.msgpack`](#encodingmsgpack), [`encoding.protobuf`](#encodingprotobuf), [`encoding.yaml`](#encodingyaml), [`encoding.xml`](#encodingxml), [`encoding.multipart`](#encodingmultipart), [`encoding.ulid`](#encodingulid), [`encoding.leb128`](#encodingleb128), [`encoding.punycode`](#encodingpunycode), [`encoding.html`](#encodinghtml), [`encoding.qp`](#encodingqp), [`encoding.z85`](#encodingz85) |
-| **Math, Geometry & Tensors** | [`math`](#math), [`math.checked`](#mathchecked), [`math.linalg`](#mathlinalg), [`math.bigint`](#mathbigint), [`math.decimal`](#mathdecimal), [`math.rational`](#mathrational), [`math.complex`](#mathcomplex), [`stats`](#stats), [`vec`](#vec), [`mat`](#mat), [`quat`](#quat), [`tensor`](#tensor) |
+| **Math & Geometry** | [`math`](#math), [`math.checked`](#mathchecked), [`math.linalg`](#mathlinalg), [`math.bigint`](#mathbigint), [`math.decimal`](#mathdecimal), [`math.rational`](#mathrational), [`math.complex`](#mathcomplex), [`stats`](#stats), [`vec`](#vec), [`mat`](#mat), [`quat`](#quat) |
 | **OS, Time, CLI & Text** | [`os`](#os), [`sys`](#sys), [`path`](#path), [`cli`](#cli), [`term`](#term), [`time`](#time), [`time.duration`](#timeduration), [`time.tz`](#timetz), [`regex`](#regex), [`text.glob`](#textglob), [`text.scanner`](#textscanner), [`ffi`](#ffi) |
 | **Optional Native Packages** | [`gfx`](#gfx), [`audio`](#audio), [`physics`](#physics), [`ui`](#ui) |
 
@@ -1857,74 +1856,6 @@ Use `scope.active() -> i64` to inspect the active task count. Read-only
 fixed arrays `T[N]`, and inline limited arrays `T[..N]`, with no dynamic
 growable arrays or references) can be passed directly into `async fn` tasks and
 held across `await` without copying.
-
-## tensor
-
-Tensor metadata, strided views up to rank 8 (`MAX_RANK = 8`), checked CPU
-access, and zero-copy DLPack v0.8 (`DLManagedTensor`) and v1.0
-(`DLManagedTensorVersioned`) ownership (`namespace tensor;`):
-
-```klang
-struct tensor::DType { code: u8, bits: u8, lanes: u16 }
-struct tensor::Device { kind: i32, id: i32 }
-struct tensor::TensorView {
-    dtype: DType, device: Device, ndim: i32,
-    shape: i64[8], strides: i64[8],
-    byte_offset: u64, data_ptr: u64, flags: u64,
-}
-struct tensor::ManagedTensor { token: u64 }
-
-// DType and Device constructors
-fn tensor::dtype(code: u8, bits: u8, lanes: u16 = 1) -> tensor::DType
-fn tensor::dtype_f32() -> tensor::DType        // also dtype_f64, dtype_f16, dtype_bf16,
-                                               // dtype_i8..u64, dtype_bool, dtype_fp8_e4m3fn, dtype_fp8_e5m2
-fn tensor::itemsize(dt: tensor::DType) -> i64
-fn tensor::device(kind: i32, id: i32 = 0) -> tensor::Device
-fn tensor::cpu() -> tensor::Device             // also cuda, cuda_host, metal, vulkan, rocm, webgpu
-
-// Pure zero-copy view algebra
-fn tensor::numel(v: tensor::TensorView) -> i64
-fn tensor::nbytes(v: tensor::TensorView) -> i64
-fn tensor::is_contiguous(v: tensor::TensorView) -> bool
-fn tensor::is_read_only(v: tensor::TensorView) -> bool
-fn tensor::offset_bytes(v: tensor::TensorView, indices: const i64[:]) -> u64, bool
-fn tensor::transpose(v: tensor::TensorView, axis0: i32, axis1: i32) -> tensor::TensorView, bool
-fn tensor::permute(v: tensor::TensorView, order: const i32[:]) -> tensor::TensorView, bool
-fn tensor::slice_axis(v: tensor::TensorView, axis: i32, start: i64, end: i64, step: i64 = 1) -> tensor::TensorView, bool
-fn tensor::squeeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
-fn tensor::unsqueeze(v: tensor::TensorView, axis: i32) -> tensor::TensorView, bool
-fn tensor::reshape(v: tensor::TensorView, new_shape: const i64[:]) -> tensor::TensorView, bool
-fn tensor::broadcast_shape(a: tensor::TensorView, b: tensor::TensorView) -> i64[8], i32, bool
-
-// Owned linear ManagedTensor lifecycle, checked CPU reads/writes, and DLPack exchange
-fn tensor::alloc_cpu(dt: tensor::DType, shape: const i64[:]) -> own tensor::ManagedTensor
-fn tensor::from_f32(shape: const i64[:], values: const f32[:]) -> own tensor::ManagedTensor  // also from_f64, from_i64, from_i32, from_u8
-fn tensor::release(t: own tensor::ManagedTensor)
-fn tensor::is_valid(borrow t: tensor::ManagedTensor) -> bool
-fn tensor::view(borrow t: tensor::ManagedTensor) -> tensor::TensorView
-fn tensor::read_bytes(borrow t: tensor::ManagedTensor, offset: u64, dst: u8[:]) -> bool
-fn tensor::write_bytes(borrow t: tensor::ManagedTensor, offset: u64, src: const u8[:]) -> bool
-fn tensor::get_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:]) -> f32, bool  // also get_f64, get_i64, get_i32, get_u8
-fn tensor::set_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, indices: const i64[:], val: f32) -> bool  // also set_f64, set_i64, set_i32, set_u8
-fn tensor::copy_to_f32(borrow t: tensor::ManagedTensor, v: tensor::TensorView, out: f32[>..]&) -> bool
-
-fn tensor::from_dlpack_v0(ptr: u64) -> own tensor::ManagedTensor
-fn tensor::from_dlpack_v1(ptr: u64) -> own tensor::ManagedTensor
-fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor) -> u64
-fn tensor::into_dlpack_v0(t: own tensor::ManagedTensor, v: tensor::TensorView) -> u64
-fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, read_only: bool = false) -> u64
-fn tensor::into_dlpack_v1(t: own tensor::ManagedTensor, v: tensor::TensorView, read_only: bool = false) -> u64
-fn tensor::delete_dlpack_v0(ptr: u64)
-fn tensor::delete_dlpack_v1(ptr: u64)
-```
-
-`ManagedTensor` is a linear `own` handle: every allocation or imported DLPack
-capsule must be consumed exactly once by `release`, `defer tensor::release(t)`,
-`into_dlpack_v0`, or `into_dlpack_v1`. CPU allocations are 64-byte aligned and
-bounds-checked; non-CPU device tensors (such as `metal`, `cuda`, `vulkan`, or
-`webgpu`) preserve their opaque device pointer, device id, view transforms, and
-chained foreign `deleter` while refusing host byte reads and writes. DLPack v1.0
-`FLAG_READ_ONLY` is enforced on CPU writes and preserved across re-export.
 
 ## ffi
 

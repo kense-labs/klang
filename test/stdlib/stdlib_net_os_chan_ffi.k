@@ -1,10 +1,9 @@
-// Comprehensive stdlib coverage test for net, os, channel, ffi, tensor, json, and std.
+// Comprehensive stdlib coverage test for net, os, channel, ffi, json, and std.
 import std;
 import os;
 import net;
 import channel;
 import ffi;
-import tensor;
 import json;
 
 struct VarMsg {
@@ -409,7 +408,7 @@ fn test_os_extended() {
     proc_close(spid);
 }
 
-fn test_tensor_std_json_gaps() {
+fn test_std_json_gaps() {
     // std.k gaps: format_flt_exact carrying past leading 9s, each_split with empty sep, format_replaced with empty old
     var fbuf: u8[>..] = [];
     format_flt_exact(fbuf, 9.99, 1);
@@ -428,48 +427,6 @@ fn test_tensor_std_json_gaps() {
     var jbuf: u8[>..] = [];
     json::format_number(jbuf, 18014398509481992.0);
     assert(jbuf.len > 0);
-
-    // tensor.k gaps: rank > 8, from_* length mismatch, reshape mismatch, 0-D scalar copy_to_f32, negative stride slice
-    var big_shape: i64[9] = [1, 1, 1, 1, 1, 1, 1, 1, 1];
-    let bad_rank = tensor::alloc_cpu(tensor::dtype_f32(), big_shape);
-    assert(!tensor::is_valid(bad_rank));
-    tensor::release(bad_rank);
-
-    var sh2:   i64[1] = [2];
-    var f32_1: f32[1] = [1.0];
-    var f64_1: f64[1] = [1.0];
-    var i64_1: i64[1] = [1];
-    var i32_1: i32[1] = [1];
-    var u8_1:  u8[1]  = [1];
-    let bf32 = tensor::from_f32(sh2, f32_1); assert(!tensor::is_valid(bf32)); tensor::release(bf32);
-    let bf64 = tensor::from_f64(sh2, f64_1); assert(!tensor::is_valid(bf64)); tensor::release(bf64);
-    let bi64 = tensor::from_i64(sh2, i64_1); assert(!tensor::is_valid(bi64)); tensor::release(bi64);
-    let bi32 = tensor::from_i32(sh2, i32_1); assert(!tensor::is_valid(bi32)); tensor::release(bi32);
-    let bu8 = tensor::from_u8(sh2, u8_1);    assert(!tensor::is_valid(bu8));  tensor::release(bu8);
-
-    var sh0: i64[0] = [];
-    let sc = tensor::from_f32(sh0, f32_1);
-    assert(tensor::is_valid(sc));
-    var out_sc: f32[>..] = [];
-    assert(tensor::copy_to_f32(sc, tensor::view(sc), out_sc) && out_sc.len == 1 && out_sc[0] == 1.0);
-    var bad_rsh: i64[1] = [5];
-    let _, rsh_ok = tensor::reshape(tensor::view(sc), bad_rsh);
-    assert(!rsh_ok);
-    tensor::release(sc);
-
-    // Negative stride slice (both valid and underflow byte_offset)
-    var vals4: f32[4] = [10.0, 20.0, 30.0, 40.0];
-    var sh4:   i64[1] = [4];
-    let t4 = tensor::from_f32(sh4, vals4);
-    var vneg = tensor::view(t4);
-    vneg.strides[0] = -1;
-    vneg.byte_offset = 12;
-    let _, neg_ok = tensor::slice_axis(vneg, 0, 1, 3, 1);
-    assert(neg_ok);
-    vneg.byte_offset = 0;
-    let _, neg_bad = tensor::slice_axis(vneg, 0, 1, 3, 1);
-    assert(!neg_bad);
-    tensor::release(t4);
 }
 
 fn main() {
@@ -510,7 +467,7 @@ fn main() {
     channel::release(draining);
 
     test_os_extended();
-    test_tensor_std_json_gaps();
+    test_std_json_gaps();
     let ok = test_net_and_channel().join();
     assert(ok);
     print("stdlib_net_os_chan_ffi ok");

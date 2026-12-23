@@ -2811,16 +2811,6 @@ def main():
             r.fail("async combinators", str(e))
     r.show_task(tasks_combinators)
 
-    def tensor_dlpack():
-        from tensor_dlpack import check_tensor_dlpack
-        try:
-            check_tensor_dlpack(exe, cc, gendir, jit=jit)
-            r.ok("tensor & DLPack: stdlib/tensor.k views, DLPack v0.8/v1.0 C ABI, "
-                 "async device completion ownership on cancel, Python ctypes, and WASI")
-        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            r.fail("tensor & DLPack", str(e))
-    r.show_task(tensor_dlpack)
-
     def c_callbacks():
         from c_callbacks import check_c_callbacks
         try:

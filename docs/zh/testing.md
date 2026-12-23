@@ -55,26 +55,11 @@ Cordis 测试会在替换提供方（provider）期间保持其存活，并验�
 - **`cordis_typescript_guest`**（需启用 `K_BUILD_CORDIS_TYPESCRIPT=ON`）：使用锁定输入对真实 TypeScript 代码块执行检查与构建，涵盖 `enum` 降级、精确 BigInt 与类型化数组转换、UTF-8 错误列号、重映射堆栈行号及空搜索路径运行（[TypeScript 适配器](design/embedded_languages.md#optional-typescript-adapter)）。
 - **`cordis_typescript_project`**：使用独立锁定的前端与执行服务测试静态/动态 ESM 导入、顶层 `await`、Promise 拒绝、映射后的依赖错误以及空搜索路径下的项目根目录模块加载（[TypeScript 项目运行器](design/functions_and_typescript_runtime.md#optional-project-runner)）。
 
-网络流、锁文件与推理网关夹具：
+网络流与锁文件夹具：
 
 - **`cordis_locked_build`**：在启用 `--offline` 的 `k check` 与 `k build` 中共用同一锁文件，验证 ABI 拒绝、分析期变更拦截、出错时保留旧输出、图结构提取以及 macOS 可执行文件缓存复用与失效。
 - **`cordis_tcp_receive`**：通过 `k run` 与 `k build` 运行回环 TCP 接收，验证任务让出、字节接收、EOF、TCP 重置，以及在启动前、提供方替换期间和作用域退出时的取消与旧提供方存活。
 - **`cordis_application_stream` 与 `cordis_pure_core_interop`**：使用 `k-cordis resolve` 生成启动锁与替换锁（并验证纯核心 `k` 通过显式 `import cordis from "<path>/extensions/cordis/pkg"` 与独立 `k-cordis` 协同）；检查队列策略先于流提供方启动、超限拒绝、过期锁/ABI 不匹配逆序回滚、替换期双代际并发服务，以及队列满停止读取与逆序停机。
-- **`cordis_onnx_inference`**（需启用可选 ONNX Runtime SDK）：在 TinyCC 与原生构建中测试真实 CPU 推理提供方，覆盖冻结图精确输出、输入拷贝、请求上限、取消、成功/失败模型替换、重叠 arena 工作区追踪及回环 TCP 推理（[构建配方](design/cordis_microkernel.md#locked-cpu-inference)）。
-- **`cordis_inference_gateway`**：使用真实 TCP 客户端驱动两种后端，验证拆分输入、多输出帧、超大请求、准入限制与截止时间；通过门控提供方检查替换/取消后退役代际释放，以及无遥测前缀的原始推理 ABI（[线协议](design/cordis_microkernel.md#loopback-inference-gateway)）。
-
-使用暂存的发布版和可选原生库，可通过 Python 3.11+ 测量网关性能（例如在 macOS 上运行）：
-
-```sh
-python bench/inference_gateway.py --install dist/klang \
-  --host build/libk_cordis_application.dylib \
-  --provider build/libk_cordis_onnx.so \
-  --runtime /path/to/onnxruntime/lib/libonnxruntime.dylib \
-  --out build/inference_gateway.json
-```
-
-该基准在全新 `K_HOME` 下交替执行 TinyCC 与原生运行并验证每次预测结果。默认模型宽度为 2、512 和 32768（可通过 `--widths` 配置），另含“小模型预热 → 大模型替换”工作负载。报告记录模型摘要/大小、原始延迟、冷启动就绪耗时、顺序回环吞吐量、p95/p99、峰值 RSS、分配器快照以及触发替换的请求耗时。
-
 - **`cordis_tcp_stream`**：通过 `k run` 与 `k build` 驱动双槽流（two-slot stream），验证队列满时提交计数锁定、按 FIFO 向小切片交付、EOF 后紧跟套接字错误、轮询前取消、接收期释放读取器、排空期替换提供方，以及空闲时原生轮询计数固定与新载荷唤醒等待者。
 
 ### 发布包归档与可复现校验
@@ -108,40 +93,17 @@ python3 scripts/reproduce_core.py --profile bundled --deps build/_deps \
 
 发布工作流在 macOS arm64 上运行此检查，并将经过验证的核心归档与各平台捆绑归档一并附带发布。
 
-<a id="rebuilding-the-linux-cloud-release"></a>
-### 重新构建 Linux 云端发布版
+<a id="rebuilding-the-linux-core-release"></a>
+### 重新构建 Linux 核心发布版
 
-在带 glibc 的 Linux 上，使用 Python 3.12 或更高版本、CMake、Ninja、Clang 和 binutils。提供一个本地的 `Microsoft.ML.OnnxRuntime` 1.24.4 `.nupkg`。验证器会检查其固定的 SHA-256，并为每次构建独立解压匹配的 arm64 或 x64 SDK。云端归档中包含宿主、引擎、提供方、预构建网关以及 ONNX Runtime 许可证与声明。[ONNX Runtime 包](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.24.4)
-
-```sh
-python3 scripts/reproduce_core.py --profile cloud \
-  --onnx-package /path/to/onnxruntime.1.24.4.nupkg \
-  --out build/repro-cloud --version 0.0.0-repro --jobs 6 --serial
-```
-
-两个解压后的归档都必须使用随附的原生网关和 TinyCC 产生相同的预期预测结果。回环测试还涵盖无效请求、准入限制和截止时间。输入记录包括 Linux 发行版、glibc 和工具链版本。对比发布版摘要时，请在相同的固定构建镜像上重新构建。
-发布工作流在 Linux arm64 和 x64 上运行云端检查，并保留经过验证的归档及其清单和日志。[网关协议](design/cordis_microkernel.md#loopback-inference-gateway)
-
-<a id="testing-the-gateway-memory-limit"></a>
-### 测试网关内存限制
-
-使用一个配备 Python 3 及目标归档兼容系统库的一次性 Linux 容器。在启用 cgroup v2 的 Docker 宿主机上使用 `--network none --memory=96m --memory-swap=96m` 运行。以只读方式挂载代码仓库和解压后的云端发布版。这两次调用会检查启动门控、预算内的成功推理与替换，以及其中间张量触发内核 OOM killer 的替换场景。第二次调用请使用 Python 解释器作为容器入口点（entrypoint），以便观察者在网关退出后读取 cgroup 的 `oom_kill` 计数器。
+在带 glibc 的 Linux 上，使用 Python 3.12 或更高版本、CMake、Ninja、Clang 和 binutils 复现 arm64 或 x64 核心编译器与运行时归档：
 
 ```sh
-python3 extensions/cordis/test/cordis_gateway.py --installed /install --memory-budget-mib 96
-python3 extensions/cordis/test/cordis_gateway_memory.py --install /install --memory-budget-mib 96
+python3 scripts/reproduce_core.py --profile core \
+  --out build/repro-core --version 0.0.0-repro --jobs 6 --serial
 ```
 
-[网关部署内存预算](design/cordis_microkernel.md#linux-deployment-memory-budget)
-
-对于受监管的恢复（supervised recovery），请按部署指南中的说明准备一个独立的空 worker cgroup。测试驱动器与监管器（supervisor）运行在该 worker 组之外。将其上限设为 96 MiB，禁用交换分区（swap），启用 `memory.oom.group`，并委派进程迁移权限。在包含解压后的云端发布版和 Python 3 的一次性环境中运行以下命令：
-
-```sh
-python3 extensions/cordis/test/cordis_gateway_supervisor.py --install /install \
-  --worker-cgroup /sys/fs/cgroup/cordis/worker
-```
-
-该夹具检查真实发生 OOM 后在同一端口上的稳定预测、跨监管器重启的持久抑制、普通的 `SIGKILL`，以及当稳定模型自身耗尽内存时的重试上限。[受监管 OOM 回滚](design/cordis_microkernel.md#supervised-oom-rollback)
+两个解压后的归档必须逐字节一致，并在空 `K_HOME` 下通过隔离的 JIT 与原生冒烟测试。输入记录包含 Linux 发行版、glibc 和工具链版本；对比发布摘要时请在相同锁定镜像上重建。发布工作流在 Linux arm64 和 x64 上运行此检查并保留验证后的核心归档、清单与日志。
 
 在常规编译器构建后运行 `python test/run_tests.py --profile baseline --cc native --require-clang`。CI 会在 Windows、macOS 和 Linux 上运行此命令。
 

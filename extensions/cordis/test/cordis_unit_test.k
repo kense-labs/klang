@@ -1,6 +1,5 @@
-// Pure-K comprehensive unit test suite for Cordis gateway_net, application host,
-// inference host, memory budget, graph validation, TCP providers, and guest runtimes
-// (replaces extensions/cordis/test/cordis_unit_test.cpp).
+// Pure-K comprehensive unit test suite for Cordis application host,
+// graph validation, TCP providers, and guest runtimes.
 
 import std;
 import os;
@@ -11,58 +10,18 @@ import cordis_host_pkg from "../pkg";
 struct Handle { token: u64 = 0 }
 struct Slice { data: u64 = 0, len: i64 = 0 }
 
-struct TensorInfo {
-    rank:       u32    = 0,
-    elements:   u32    = 0,
-    dimensions: i64[8] = [0, 0, 0, 0, 0, 0, 0, 0],
-}
-
-struct InferenceLayout {
-    input:  TensorInfo = TensorInfo {},
-    output: TensorInfo = TensorInfo {},
-}
-
-struct InferenceArena {
-    reserved_bytes:    u64 = 0,
-    in_use_bytes:      u64 = 0,
-    peak_in_use_bytes: u64 = 0,
-}
-
-struct InferenceWorkspace {
-    active:                         InferenceArena = InferenceArena {},
-    retired_reserved_bytes:         u64            = 0,
-    last_activation_reserved_bytes: u64            = 0,
-    active_measured:                u32            = 0,
-    retired_count:                  u32            = 0,
-    retired_measured:               u32            = 0,
-    last_activation_measured:       u32            = 0,
-}
-
 // ---- Indirect C-ABI callers into libk_cordis_application --------------------
-
-extern ptr fn c_gw_listen(fp: u64, port: u32, cap: u32, budget: u32) -> Handle;
-extern ptr fn c_gw_u32(fp: u64, h: Handle) -> u32;
-extern ptr fn c_gw_accept(fp: u64, h: Handle) -> Handle;
-extern ptr fn c_gw_i32(fp: u64, h: Handle) -> i32;
-extern ptr fn c_gw_io(fp: u64, h: Handle, buf: Slice) -> i32;
-extern ptr fn c_gw_finish(fp: u64, h: Handle, st: u8);
-extern ptr fn c_gw_close(fp: u64, h: Handle);
 
 extern ptr fn c_app_open(fp: u64, m: Slice, l: Slice) -> Handle;
 extern ptr fn c_app_select(fp: u64, app: Handle, p: Slice, l: Slice) -> i32;
 extern ptr fn c_app_close(fp: u64, h: Handle);
 extern ptr fn c_app_ready(fp: u64, h: Handle) -> i32;
-extern ptr fn c_app_budget(fp: u64, bytes: u64) -> i32;
 extern ptr fn c_app_err(fp: u64, out: Slice) -> i64;
 extern ptr fn c_app_text(fp: u64, h: Handle, out: Slice) -> i64;
 extern ptr fn c_app_adopt(fp: u64, app: Handle, sock: Handle, cap: u32) -> Handle;
 extern ptr fn c_app_handle1(fp: u64, h: Handle) -> Handle;
 extern ptr fn c_app_take(fp: u64, r: Handle, out: Slice) -> cordis_tcp::TcpStreamReadResult;
 extern ptr fn c_app_stats(fp: u64, r: Handle) -> cordis_tcp::TcpStreamStats;
-extern ptr fn c_app_layout(fp: u64, app: Handle) -> InferenceLayout;
-extern ptr fn c_app_ws(fp: u64, app: Handle) -> InferenceWorkspace;
-extern ptr fn c_app_infer(fp: u64, app: Handle, inp: Slice) -> Handle;
-extern ptr fn c_app_inf_out(fp: u64, req: Handle, out: Slice) -> u32;
 
 extern ptr fn c_tcp_receive(fp: u64, st: u64, sock: u64) -> u64;
 extern ptr fn c_guest_new(fp: u64) -> Handle;
@@ -90,23 +49,10 @@ extern ptr fn c_ts_emit_mod(fp: u64, sink: u64, out_ptr: u64) -> i32;
 extern ptr fn c_ts_run(fp: u64, st: u64, req_ptr: u64) -> i32;
 
 struct AppSyms {
-    gw_listen:       u64 = 0,
-    gw_port:         u64 = 0,
-    gw_accept:       u64 = 0,
-    gw_peak:         u64 = 0,
-    gw_close_l:      u64 = 0,
-    gw_conn:         u64 = 0,
-    gw_peer:         u64 = 0,
-    gw_read:         u64 = 0,
-    gw_write:        u64 = 0,
-    gw_finish:       u64 = 0,
-    gw_close_c:      u64 = 0,
     open:            u64 = 0,
-    open_inf:        u64 = 0,
     select:          u64 = 0,
     close:           u64 = 0,
     ready:           u64 = 0,
-    budget:          u64 = 0,
     error:           u64 = 0,
     graph:           u64 = 0,
     provider:        u64 = 0,
@@ -119,15 +65,6 @@ struct AppSyms {
     stats:           u64 = 0,
     close_reader:    u64 = 0,
     discard_task:    u64 = 0,
-    layout:          u64 = 0,
-    workspace:       u64 = 0,
-    infer:           u64 = 0,
-    inf_ready:       u64 = 0,
-    inf_task:        u64 = 0,
-    inf_task_ready:  u64 = 0,
-    discard_inf:     u64 = 0,
-    inf_out:         u64 = 0,
-    close_inf:       u64 = 0,
 }
 
 var g_a = AppSyms {};
@@ -247,153 +184,12 @@ fn remove_tree(root: const u8[:]) {
     }
 }
 
-export raw "k_ut_partial_sender" fn partial_sender(cfd: u64) {
-    sleep_ms(25);
-    let b = ffi::alloc(2);
-    ffi::store_u8(b, 'A');
-    ffi::store_u8(b + 1, 'B');
-    var err: i32 = 0;
-    let _ = net::raw_send(cfd, b, 2, err);
-    ffi::free(b);
-    sleep_ms(20);
-    net::raw_close(cfd);
-}
-
-export raw "k_ut_close_listener" fn close_listener_later(lst_tok: u64) {
-    sleep_ms(40);
-    c_gw_close(g_a.gw_close_l, Handle { token: lst_tok });
-}
-
 export raw "k_ut_close_sock" fn close_sock_later(sfd: u64) {
     sleep_ms(20);
     net::raw_close(sfd);
 }
 
-fn test_gateway_net() {
-    req(c_gw_listen(g_a.gw_listen, 70000, 1, 1000).token == 0, "port > 65535");
-    req(c_gw_listen(g_a.gw_listen, 0, 0, 1000).token == 0, "capacity == 0");
-    req(c_gw_listen(g_a.gw_listen, 0, 2000, 1000).token == 0, "capacity > 1024");
-    req(c_gw_listen(g_a.gw_listen, 0, 1, 0).token == 0, "budget == 0");
-    req(c_gw_u32(g_a.gw_port, Handle {}) == 0, "null port");
-    req(c_gw_accept(g_a.gw_accept, Handle {}).token == 0, "null accept");
-    req(c_gw_u32(g_a.gw_peak, Handle {}) == 0, "null peak");
-    req(c_gw_i32(g_a.gw_conn, Handle {}) == 0, "null connected");
-    req(c_gw_i32(g_a.gw_peer, Handle {}) == cordis_gateway_net::GW_CLOSED, "null peer_status");
-    req(c_gw_io(g_a.gw_read, Handle {}, Slice {}) == cordis_gateway_net::GW_CLOSED, "null read");
-    req(c_gw_io(g_a.gw_write, Handle {}, Slice {}) == cordis_gateway_net::GW_CLOSED, "null write");
-    c_gw_finish(g_a.gw_finish, Handle {}, cordis_gateway_net::GW_DONE as! u8);
-    c_gw_close(g_a.gw_close_c, Handle {});
-    c_gw_close(g_a.gw_close_l, Handle {});
-
-    // 1. Normal loopback request/response + peer_status + finish + peak_pending
-    let lst = c_gw_listen(g_a.gw_listen, 0, 2, 2000);
-    req(lst.token != 0, "listen ok");
-    let port = c_gw_u32(g_a.gw_port, lst);
-    req(port > 0, "ephemeral port > 0");
-
-    let cfd = net::raw_connect_loopback(port as i32);
-    req(net::raw_valid(cfd), "connect loopback");
-    let conn = c_gw_accept(g_a.gw_accept, lst);
-    req(c_gw_i32(g_a.gw_conn, conn) == 1, "accepted connected");
-    req(c_gw_u32(g_a.gw_peak, lst) >= 1, "peak_pending >= 1");
-    req(c_gw_i32(g_a.gw_peer, conn) == cordis_gateway_net::GW_OK, "idle peer OK");
-
-    let ping = "PING";
-    var err: i32 = 0;
-    req(net::raw_send(cfd, ffi::slice_ptr(ping), 4, err) == 4, "client send");
-    sleep_ms(20);
-    req(c_gw_i32(g_a.gw_peer, conn) == cordis_gateway_net::GW_BAD_REQUEST, "unread peer byte");
-
-    let buf = ffi::alloc(16);
-    req(c_gw_io(g_a.gw_read, conn, Slice { data: buf, len: -1 }) == cordis_gateway_net::GW_CLOSED, "negative read len");
-    req(c_gw_io(g_a.gw_read, conn, Slice { data: buf, len: 4 }) == cordis_gateway_net::GW_OK, "read 4 ok");
-    var got_ping: u8[>..] = [];
-    let _ = ffi::bytes(buf, 4, got_ping);
-    req(cordis_graph::bytes_eq(got_ping[..], "PING"), "read payload matches");
-
-    let pong = "PONG";
-    req(c_gw_io(g_a.gw_write, conn, sl(pong)) == cordis_gateway_net::GW_OK, "write 4 ok");
-    c_gw_finish(g_a.gw_finish, conn, 0);
-    c_gw_finish(g_a.gw_finish, conn, 99);
-    c_gw_finish(g_a.gw_finish, conn, cordis_gateway_net::GW_DONE as! u8);
-    req(recv_exact(cfd, buf, 9) == 9, "client recv");
-    var got_pong: u8[>..] = [];
-    let _ = ffi::bytes(buf, 4, got_pong);
-    req(cordis_graph::bytes_eq(got_pong[..], "PONG") && ffi::load_u8(buf + 4) == (cordis_gateway_net::GW_DONE as! u8),
-        "reply + DONE frame");
-
-    net::raw_close(cfd);
-    sleep_ms(20);
-    req(c_gw_i32(g_a.gw_peer, conn) == cordis_gateway_net::GW_CLOSED, "peer closed");
-    req(c_gw_io(g_a.gw_read, conn, Slice { data: buf, len: 4 }) == cordis_gateway_net::GW_CLOSED, "read on closed");
-    c_gw_close(g_a.gw_close_c, conn);
-
-    // 2. Partial read then EOF -> GW_BAD_REQUEST
-    let cfd2 = net::raw_connect_loopback(port as i32);
-    let conn2 = c_gw_accept(g_a.gw_accept, lst);
-    req(c_gw_i32(g_a.gw_conn, conn2) == 1, "conn2 accepted");
-    let sth = ffi::thread_spawn_raw(c_fn_ptr(partial_sender), cfd2);
-    req(c_gw_io(g_a.gw_read, conn2, Slice { data: buf, len: 4 }) == cordis_gateway_net::GW_BAD_REQUEST,
-        "partial read EOF -> BAD_REQUEST");
-    ffi::thread_join_raw(sth);
-    c_gw_close(g_a.gw_close_c, conn2);
-    c_gw_close(g_a.gw_close_l, lst);
-
-    // 3. Capacity saturation (GW_BUSY) & pending queue expiry (GW_DEADLINE)
-    let small_l = c_gw_listen(g_a.gw_listen, 0, 1, 500);
-    req(small_l.token != 0, "small listener");
-    let sport = c_gw_u32(g_a.gw_port, small_l);
-    let held = net::raw_connect_loopback(sport as i32);
-    sleep_ms(50);
-    let rejected = net::raw_connect_loopback(sport as i32);
-    req(recv_exact(rejected, buf, 5) == 5 && ffi::load_u8(buf) == (cordis_gateway_net::GW_BUSY as! u8),
-        "capacity=1 sends GW_BUSY");
-    net::raw_close(rejected);
-
-    req(recv_exact(held, buf, 5) == 5 && ffi::load_u8(buf) == (cordis_gateway_net::GW_DEADLINE as! u8),
-        "pending expiry sends GW_DEADLINE");
-    net::raw_close(held);
-
-    // 4. Accepted connection deadline expiry & bind-in-use
-    req(c_gw_listen(g_a.gw_listen, sport, 1, 100).token == 0, "bind on already-used port fails");
-    let slow = net::raw_connect_loopback(sport as i32);
-    let sconn = c_gw_accept(g_a.gw_accept, small_l);
-    req(c_gw_i32(g_a.gw_conn, sconn) == 1, "sconn accepted");
-    sleep_ms(600);
-    req(c_gw_i32(g_a.gw_peer, sconn) == cordis_gateway_net::GW_DEADLINE, "expired peer_status");
-    req(c_gw_io(g_a.gw_read, sconn, Slice { data: buf, len: 4 }) == cordis_gateway_net::GW_DEADLINE, "expired read");
-    c_gw_finish(g_a.gw_finish, sconn, cordis_gateway_net::GW_DONE as! u8);
-    req(recv_exact(slow, buf, 5) == 5 && ffi::load_u8(buf) == (cordis_gateway_net::GW_DEADLINE as! u8),
-        "expired finish DONE sends DEADLINE frame");
-    net::raw_close(slow);
-    c_gw_close(g_a.gw_close_c, sconn);
-
-    // 4b. Write to RST peer -> GW_CLOSED
-    let wlist = c_gw_listen(g_a.gw_listen, 0, 2, 1000);
-    let rcli = net::raw_connect_loopback(c_gw_u32(g_a.gw_port, wlist) as i32);
-    let rconn = c_gw_accept(g_a.gw_accept, wlist);
-    let _ = net::raw_set_abortive(rcli);
-    net::raw_close(rcli);
-    sleep_ms(20);
-    var rst_res = cordis_gateway_net::GW_OK;
-    for k in 0..4 {
-        if rst_res != cordis_gateway_net::GW_OK { break; }
-        rst_res = c_gw_io(g_a.gw_write, rconn, Slice { data: buf, len: 4 });
-    }
-    req(rst_res == cordis_gateway_net::GW_CLOSED, "write on RST socket returns CLOSED");
-    c_gw_close(g_a.gw_close_c, rconn);
-    c_gw_close(g_a.gw_close_l, wlist);
-
-    // 5. Closing listener unblocks waiting accept returning token 0
-    let cth = ffi::thread_spawn_raw(c_fn_ptr(close_listener_later), small_l.token);
-    let closed_c = c_gw_accept(g_a.gw_accept, small_l);
-    ffi::thread_join_raw(cth);
-    req(closed_c.token == 0, "accept on closed listener returns 0");
-
-    ffi::free(buf);
-}
-
-fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const u8[:]) {
+fn test_application_host(tmp: const u8[:], diag_a: const u8[:], tcp_read_path: const u8[:]) {
     var em: u8[>..] = [];
     req(c_app_open(g_a.open, Slice {}, Slice {}).token == 0, "empty manifest");
     last_err(em);
@@ -413,274 +209,89 @@ fn test_application_host(tmp: const u8[:], mock_inf: const u8[:], diag_a: const 
     req(c_app_handle1(g_a.pump, Handle {}).token == 0, "pump null");
     req(c_app_take(g_a.take, Handle {}, Slice {}).status == cordis_tcp::TCP_STREAM_ERROR, "take null");
     req(c_app_stats(g_a.stats, Handle {}).submitted == 0, "stats null");
-    req(c_app_layout(g_a.layout, Handle {}).input.elements == 0, "layout null");
-    req(c_app_ws(g_a.workspace, Handle {}).active_measured == 0, "workspace null");
-    req(c_app_infer(g_a.infer, Handle {}, Slice {}).token == 0, "infer null app");
-    req(c_app_handle1(g_a.inf_task, Handle {}).token == 0, "infer task null");
     req(c_app_ready(g_a.task_ready, Handle {}) == 0, "task ready null");
-    req(c_app_inf_out(g_a.inf_out, Handle {}, Slice {}) == 0, "infer output null");
     c_app_close(g_a.discard_task, Handle {});
-    c_app_close(g_a.discard_inf, Handle {});
 
-    // Memory budget
-    req(c_app_budget(g_a.budget, 0) == 0, "budget 0 fails");
-    last_err(em);
-    req(contains(em[..], "invalid_argument"), "budget 0 err");
-    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.budget_swap");
-    req(c_app_budget(g_a.budget, 1048576) == 0, "budget swap allowed fails");
-    last_err(em);
-    req(contains(em[..], "memory_budget_swap_allowed"), "budget swap err");
-    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.budget_ok");
-    req(c_app_budget(g_a.budget, 1048576) == 1, "budget ok succeeds");
-    let _ = unsetenv("K_TEST_FAULT_INJECT");
-    if !cordis_memory_budget::is_linux() {
-        req(c_app_budget(g_a.budget, 1048576) == 0, "non-Linux cgroup unavailable");
-        last_err(em);
-        req(contains(em[..], "memory_budget_unavailable"), "budget unavailable err");
-    } else {
-        let _ = c_app_budget(g_a.budget, 1);
-        let cg_root = str(tmp, "/cg mount");
-        let cg_leaf = str(cg_root[..], "/sub");
-        let _ = make_dir(cg_root[..]);
-        let _ = make_dir(cg_leaf[..]);
-        let _ = write_file(str(cg_root[..], "/memory.max")[..], "max\n");
-        let _ = write_file(str(cg_leaf[..], "/memory.max")[..], "1048576\n");
-        let _ = write_file(str(cg_leaf[..], "/memory.swap.max")[..], "0\n");
-        let _ = write_file(str(cg_leaf[..], "/cgroup.procs")[..], str(getpid(), "\n")[..]);
-        let cg_file = str(tmp, "/cg_self");
-        let mi_file = str(tmp, "/cg_mountinfo");
-        let _ = write_file(cg_file[..], "1:name=systemd:/x\n0::/sub\n");
-        var esc: u8[>..] = [];
-        for i in 0..cg_root.len {
-            if cg_root[i] == ' ' { esc.append("\\040"); } else { esc.push(cg_root[i]); }
-        }
-        let mi = str("10 1 0:1 / /proc rw - proc proc rw\n11 1 0:2 rel /bad rw - cgroup2 cgroup2 rw\n12 1 0:3 / ",
-                     esc[..], " rw - cgroup2 cgroup2 rw\n");
-        let _ = write_file(mi_file[..], mi[..]);
-        var mb = cordis_memory_budget::MemoryBoundary {};
-        cordis_memory_budget::read_memory_boundary(cg_file[..], mi_file[..], false, mb);
-        req(mb.group_visible && mb.has_max && mb.memory_max == 1048576 && mb.swap_disabled, "synthetic cgroup v2 bounds");
-        cordis_memory_budget::read_memory_boundary(cg_file[..], mi_file[..], true, mb);
-        req(!mb.group_visible, "strict cgroup2 magic rejects tmpfs");
-        let _ = write_file(str(cg_leaf[..], "/cgroup.procs")[..], "99999999\n");
-        cordis_memory_budget::read_memory_boundary(cg_file[..], mi_file[..], false, mb);
-        req(!mb.group_visible, "reject non-member cgroup.procs");
-        let _ = write_file(cg_file[..], "0::/../escape\n");
-        cordis_memory_budget::read_memory_boundary(cg_file[..], mi_file[..], false, mb);
-        req(!mb.group_visible, "reject traversal in cgroup");
-    }
+    if tcp_read_path.len == 0 { return; }
 
-    // Stage inference providers & dummy files
-    let dir = str(tmp, "/inf_app");
+    let dir = str(tmp, "/tcp_host_app");
     let _ = make_dir(dir[..]);
-    let prov1 = str(dir[..], "/inf_v1.lib");
-    let prov2 = str(dir[..], "/inf_v2.lib");
-    copy_file_bin(mock_inf, prov1[..]);
-    copy_file_bin(mock_inf, prov2[..]);
-    let rt_file = str(dir[..], "/mock_rt.bin");
-    let model_ok = str(dir[..], "/model.onnx");
-    let model_empty = str(dir[..], "/empty.onnx");
-    let model_fail = str(dir[..], "/fail.onnx");
-    req(write_file(rt_file[..], "FAKE_RT_BYTES"), "write rt");
-    req(write_file(model_ok[..], "GOOD_MODEL"), "write model_ok");
-    req(write_file(model_empty[..], ""), "write model_empty");
-    req(write_file(model_fail[..], "FAIL_MODEL"), "write model_fail");
-
-    // 1. Missing inputs
-    let m_noinp = str(dir[..], "/m_noinp.json");
-    let l_noinp = str(dir[..], "/m_noinp.lock");
-    req(write_file(m_noinp[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\"}}}"), "w");
-    var doc: u8[>..] = [];
-    resolve_doc(m_noinp[..], "inference", "", doc);
-    req(write_file(l_noinp[..], doc[..]), "w");
-    req(c_app_open(g_a.open_inf, sl(m_noinp[..]), sl(l_noinp[..])).token == 0, "missing inputs fails");
-    last_err(em);
-    req(contains(em[..], "inference_inputs"), em[..]);
-
-    // 2. Empty model
-    let m_empty = str(dir[..], "/m_empty.json");
-    let l_empty = str(dir[..], "/m_empty.lock");
-    req(write_file(m_empty[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\",\"inputs\":{\"model\":\"empty.onnx\",\"runtime\":\"mock_rt.bin\"}}}}"), "w");
-    resolve_doc(m_empty[..], "inference", "", doc);
-    req(write_file(l_empty[..], doc[..]), "w");
-    req(c_app_open(g_a.open_inf, sl(m_empty[..]), sl(l_empty[..])).token == 0, "empty model fails");
-    last_err(em);
-    req(contains(em[..], "inference_model_size"), em[..]);
-
-    // 3. init_model fails
-    let m_fail = str(dir[..], "/m_fail.json");
-    let l_fail = str(dir[..], "/m_fail.lock");
-    req(write_file(m_fail[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\",\"inputs\":{\"model\":\"fail.onnx\",\"runtime\":\"mock_rt.bin\"}}}}"), "w");
-    resolve_doc(m_fail[..], "inference", "", doc);
-    req(write_file(l_fail[..], doc[..]), "w");
-    req(c_app_open(g_a.open_inf, sl(m_fail[..]), sl(l_fail[..])).token == 0, "failing init_model fails");
-    last_err(em);
-    req(contains(em[..], "inference_model_failed"), em[..]);
-
-    // 3b. start() failure -> activation_failed
-    let prov_fs = str(dir[..], "/inf_fs.lib");
-    copy_file_bin(mock_inf, prov_fs[..]);
-    let m_fs = str(dir[..], "/m_fs.json");
-    let l_fs = str(dir[..], "/m_fs.lock");
-    req(write_file(m_fs[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_fs.lib\",\"inputs\":{\"model\":\"model.onnx\",\"runtime\":\"mock_rt.bin\"}}}}"), "w");
-    resolve_doc(m_fs[..], "inference", "", doc);
-    req(write_file(l_fs[..], doc[..]), "w");
-    let _ = setenv("K_MOCK_INF_FAIL_START", "1");
-    let app_fs = c_app_open(g_a.open_inf, sl(m_fs[..]), sl(l_fs[..]));
-    let _ = unsetenv("K_MOCK_INF_FAIL_START");
-    last_err(em);
-    req(app_fs.token == 0 && contains(em[..], "activation_failed"), em[..]);
-
-    // 3c. Mutated model right before load_model -> changed_input
-    let model_mut = str(dir[..], "/mut.onnx");
-    req(write_file(model_mut[..], "GOOD_MODEL"), "w");
-    let prov_mut = str(dir[..], "/inf_mut.lib");
-    copy_file_bin(mock_inf, prov_mut[..]);
-    let m_mut = str(dir[..], "/m_mut.json");
-    let l_mut = str(dir[..], "/m_mut.lock");
-    req(write_file(m_mut[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_mut.lib\",\"inputs\":{\"model\":\"mut.onnx\",\"runtime\":\"mock_rt.bin\"}}}}"), "w");
-    resolve_doc(m_mut[..], "inference", "", doc);
-    req(write_file(l_mut[..], doc[..]), "w");
-    let _ = setenv("K_MOCK_INF_MUTATE_MODEL", model_mut[..]);
-    let app_mut = c_app_open(g_a.open_inf, sl(m_mut[..]), sl(l_mut[..]));
-    let _ = unsetenv("K_MOCK_INF_MUTATE_MODEL");
-    last_err(em);
-    req(app_mut.token == 0 && contains(em[..], "changed_input"), em[..]);
-
-    // 4. Unsupported dep service
+    let prov1 = str(dir[..], "/stream_v1.lib");
+    let prov2 = str(dir[..], "/stream_v2.lib");
     let diag_copy = str(dir[..], "/diag.lib");
+    copy_file_bin(tcp_read_path, prov1[..]);
+    copy_file_bin(tcp_read_path, prov2[..]);
     copy_file_bin(diag_a, diag_copy[..]);
+
+    var doc: u8[>..] = [];
+
+    // 1. Unsupported dep service
     let m_unsup = str(dir[..], "/m_unsup.json");
     let l_unsup = str(dir[..], "/m_unsup.lock");
-    req(write_file(m_unsup[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"d1\":{\"service\":\"diagnostics\",\"version\":1,\"library\":\"diag.lib\"},\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\",\"requires\":{\"diagnostics\":{\"minVersion\":1,\"maxVersion\":1}},\"inputs\":{\"model\":\"model.onnx\",\"runtime\":\"mock_rt.bin\"}}}}"), "w");
-    resolve_doc(m_unsup[..], "inference", "", doc);
+    req(write_file(m_unsup[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"v1\"},\"providers\":{\"d1\":{\"service\":\"diagnostics\",\"version\":1,\"library\":\"diag.lib\"},\"v1\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"stream_v1.lib\",\"requires\":{\"diagnostics\":{\"minVersion\":1,\"maxVersion\":1}}}}}"), "w");
+    resolve_doc(m_unsup[..], "tcp.stream", "", doc);
     req(write_file(l_unsup[..], doc[..]), "w");
-    req(c_app_open(g_a.open_inf, sl(m_unsup[..]), sl(l_unsup[..])).token == 0, "unsupported dep fails");
+    req(c_app_open(g_a.open, sl(m_unsup[..]), sl(l_unsup[..])).token == 0, "unsupported dep fails");
     last_err(em);
     req(contains(em[..], "unsupported_service"), em[..]);
 
-    // 4b. Service depending on inference exercises INFERENCE_SERVICE dependency wiring (application.k:526)
-    let diag2_copy = str(dir[..], "/diag2.lib");
-    copy_file_bin(diag_a, diag2_copy[..]);
-    let m_infdep = str(dir[..], "/m_infdep.json");
-    let l_infdep = str(dir[..], "/m_infdep.lock");
-    req(write_file(m_infdep[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"s1\",\"tcp.policy\":\"p1\",\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\",\"inputs\":{\"model\":\"model.onnx\",\"runtime\":\"mock_rt.bin\"}},\"p1\":{\"service\":\"tcp.policy\",\"version\":1,\"library\":\"diag.lib\",\"requires\":{\"inference\":{\"minVersion\":1,\"maxVersion\":1}}},\"s1\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"diag2.lib\",\"requires\":{\"tcp.policy\":{\"minVersion\":1,\"maxVersion\":1}}}}}"), "w");
-    resolve_doc(m_infdep[..], "tcp.stream", "", doc);
-    req(write_file(l_infdep[..], doc[..]), "w");
-    req(c_app_open(g_a.open, sl(m_infdep[..]), sl(l_infdep[..])).token == 0, "inf dep rolled back cleanly");
-
-    // 5. Full working inference + hot swap v1 -> v2 + retired workspace accounting
+    // 2. Full working stream + hot swap v1 -> v2 + same graph select
     let m_ok = str(dir[..], "/m_ok.json");
     let l_v1 = str(dir[..], "/v1.lock");
     let l_v2 = str(dir[..], "/v2.lock");
-    req(write_file(m_ok[..], "{\"version\":2,\"selections\":{\"inference\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"inference\",\"version\":1,\"library\":\"inf_v1.lib\",\"inputs\":{\"model\":\"model.onnx\",\"runtime\":\"mock_rt.bin\"}},\"v2\":{\"service\":\"inference\",\"version\":2,\"library\":\"inf_v2.lib\",\"inputs\":{\"model\":\"model.onnx\",\"runtime\":\"mock_rt.bin\"}}}}"), "w");
-    resolve_doc(m_ok[..], "inference", "v1", doc);
+    req(write_file(m_ok[..], "{\"version\":2,\"selections\":{\"tcp.stream\":\"v1\"},\"providers\":{\"v1\":{\"service\":\"tcp.stream\",\"version\":1,\"library\":\"stream_v1.lib\"},\"v2\":{\"service\":\"tcp.stream\",\"version\":2,\"library\":\"stream_v2.lib\"}}}"), "w");
+    resolve_doc(m_ok[..], "tcp.stream", "v1", doc);
     req(write_file(l_v1[..], doc[..]), "w");
-    resolve_doc(m_ok[..], "inference", "v2", doc);
+    resolve_doc(m_ok[..], "tcp.stream", "v2", doc);
     req(write_file(l_v2[..], doc[..]), "w");
 
-    let app = c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..]));
+    let app = c_app_open(g_a.open, sl(m_ok[..]), sl(l_v1[..]));
     last_err(em);
-    req(c_app_ready(g_a.ready, app) == 1, str("open inference ok: ", em[..])[..]);
+    req(c_app_ready(g_a.ready, app) == 1, str("open tcp stream ok: ", em[..])[..]);
     req(c_app_select(g_a.select, app, sl("v1"), sl(l_v1[..])) == 0, "same graph select -> 0");
-
-    let lay = c_app_layout(g_a.layout, app);
-    req(lay.input.elements == 1 && lay.output.elements == 1, "layout 1x1");
-    let ws1 = c_app_ws(g_a.workspace, app);
-    req(ws1.active_measured == 1 && ws1.active.reserved_bytes == 4096, "workspace active measured");
-
-    req(c_app_infer(g_a.infer, app, Slice {}).token == 0, "empty input");
-    let fbuf = ffi::alloc(8);
-    ffi::store_f32(fbuf, 1.0);
-    ffi::store_f32(fbuf + 4, 2.0);
-    req(c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 2 }).token == 0, "wrong len");
-    let sentinels: f32[4] = [-1.0, -2.0, -3.0, -4.0];
-    for si in 0..4 {
-        ffi::store_f32(fbuf, sentinels[si]);
-        req(c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 1 }).token == 0, "sentinel error");
-    }
-    ffi::store_f32(fbuf, -5.0);
-    let req_nt = c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 1 });
-    req(c_app_ready(g_a.inf_ready, req_nt) == 1, "req_nt ready");
-    req(c_app_handle1(g_a.inf_task, req_nt).token == 0, "null task fails");
-    c_app_close(g_a.close_inf, req_nt);
-
-    // Pin v1 generation across hot-swap to v2!
-    ffi::store_f32(fbuf, 21.0);
-    let req1 = c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 1 });
-    req(c_app_ready(g_a.inf_ready, req1) == 1, "req1 ready");
-    let task1 = c_app_handle1(g_a.inf_task, req1);
-    req(c_app_ready(g_a.inf_task_ready, task1) == 1, "task1 ready");
-
     req(c_app_select(g_a.select, app, sl("v2"), sl(l_v2[..])) == 1, "hot swap v2 ok");
-    let ws2 = c_app_ws(g_a.workspace, app);
-    req(ws2.retired_count == 1 && ws2.retired_measured == 1 && ws2.retired_reserved_bytes == 4096 &&
-        ws2.last_activation_measured == 1 && ws2.last_activation_reserved_bytes == 8192,
-        "retired workspace accounting");
-
-    c_app_close(g_a.discard_inf, task1);
-    ffi::store_f32(fbuf, 0.0);
-    req(c_app_inf_out(g_a.inf_out, req1, Slice { data: fbuf, len: 1 }) == 1 && ffi::load_f32(fbuf) == 42.0,
-        "output == 42");
-    c_app_close(g_a.close_inf, req1);
-
-    // Hot-swap back to v1 and then v2 after v1's pinned request closed so expired weak-gen cleanup runs.
-    req(c_app_select(g_a.select, app, sl("v1"), sl(l_v1[..])) == 1, "reselect v1 ok");
-    req(c_app_select(g_a.select, app, sl("v2"), sl(l_v2[..])) == 1, "reselect v2 ok");
 
     // Fault-injection recovery on valid v1 manifest+lock before mutating prov1.
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.art_oom");
-    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "art_oom fails");
+    req(c_app_open(g_a.open, sl(m_ok[..]), sl(l_v1[..])).token == 0, "art_oom fails");
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.incompat_abi");
-    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "incompat_abi fails");
+    req(c_app_open(g_a.open, sl(m_ok[..]), sl(l_v1[..])).token == 0, "incompat_abi fails");
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.gen_oom");
-    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "gen_oom fails");
+    req(c_app_open(g_a.open, sl(m_ok[..]), sl(l_v1[..])).token == 0, "gen_oom fails");
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.verify_fail");
-    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "verify_fail fails");
-    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.rt_fail");
-    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v1[..])).token == 0, "rt_fail fails");
+    req(c_app_open(g_a.open, sl(m_ok[..]), sl(l_v1[..])).token == 0, "verify_fail fails");
     let _ = unsetenv("K_TEST_FAULT_INJECT");
 
     // Reusing artifact path with different bytes -> changed_input
     req(write_file(prov1[..], "MODIFIED_BYTES"), "w");
     let l_v1_mod = str(dir[..], "/v1_mod.lock");
-    resolve_doc(m_ok[..], "inference", "v1", doc);
+    resolve_doc(m_ok[..], "tcp.stream", "v1", doc);
     req(write_file(l_v1_mod[..], doc[..]), "w");
     req(c_app_select(g_a.select, app, sl("v1"), sl(l_v1_mod[..])) == -1, "reused artifact path fails");
     last_err(em);
     req(contains(em[..], "changed_input"), em[..]);
 
     // Invalid arguments & unreadable/bad manifest coverage
-    req(c_app_open(g_a.open_inf, sl(""), sl(l_v2[..])).token == 0, "empty manifest path fails");
-    req(c_app_open(g_a.open_inf, sl(str(dir[..], "/missing.json")[..]), sl(l_v2[..])).token == 0, "missing manifest fails");
+    req(c_app_open(g_a.open, sl(""), sl(l_v2[..])).token == 0, "empty manifest path fails");
+    req(c_app_open(g_a.open, sl(str(dir[..], "/missing.json")[..]), sl(l_v2[..])).token == 0, "missing manifest fails");
     let bad_m = str(dir[..], "/bad_syntax.json");
     req(write_file(bad_m[..], "{not json"), "write bad_m");
-    req(c_app_open(g_a.open_inf, sl(bad_m[..]), sl(l_v2[..])).token == 0, "bad manifest fails");
+    req(c_app_open(g_a.open, sl(bad_m[..]), sl(l_v2[..])).token == 0, "bad manifest fails");
 
-    // Fault-injection OOM recovery across all exported app entry points
+    // Fault-injection OOM recovery across exported app entry points
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.oom");
-    req(c_app_open(g_a.open_inf, sl(m_ok[..]), sl(l_v2[..])).token == 0, "app oom fails");
-    req(c_app_budget(g_a.budget, 1048576) == 0, "budget oom fails");
+    req(c_app_open(g_a.open, sl(m_ok[..]), sl(l_v2[..])).token == 0, "app oom fails");
     req(c_app_select(g_a.select, app, sl("v2"), sl(l_v2[..])) == -1, "select oom fails");
     req(c_app_adopt(g_a.adopt, app, Handle {}, 1).token == 0, "adopt oom fails");
     req(c_app_handle1(g_a.pump, Handle {}).token == 0, "pump oom fails");
-    req(c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 1 }).token == 0, "infer oom fails");
-    req(c_app_handle1(g_a.inf_task, Handle {}).token == 0, "inf_task oom fails");
     let _ = unsetenv("K_TEST_FAULT_INJECT");
     last_err(em);
     req(contains(em[..], "host_error"), em[..]);
 
-    ffi::store_f32(fbuf, 3.0);
-    let req_oom = c_app_infer(g_a.infer, app, Slice { data: fbuf, len: 1 });
-    req(c_app_ready(g_a.inf_ready, req_oom) == 1, "req_oom ready");
-    let _ = setenv("K_TEST_FAULT_INJECT", "cordis.foreign_task.alloc_fail");
-    req(c_app_handle1(g_a.inf_task, req_oom).token == 0, "foreign_task OOM returns 0");
     let _ = setenv("K_TEST_FAULT_INJECT", "cordis.app.err_oom");
-    req(c_app_open(g_a.open_inf, sl(""), sl(l_v2[..])).token == 0, "err_oom fallback");
+    req(c_app_open(g_a.open, sl(""), sl(l_v2[..])).token == 0, "err_oom fallback");
     let _ = unsetenv("K_TEST_FAULT_INJECT");
-    c_app_close(g_a.close_inf, req_oom);
 
-    ffi::free(fbuf);
     c_app_close(g_a.close, app);
 }
 
@@ -819,12 +430,6 @@ fn test_app_and_tcp(tmp: const u8[:], incompat: const u8[:], tcp_read_path: cons
     req(c_app_text(g_a.graph, app, Slice { data: gbuf, len: glen }) == glen, "app graph copy");
     ffi::free(gbuf);
     req(c_app_text(g_a.provider, app, Slice {}) == 1, "app provider len == 1");
-    let f1 = ffi::alloc(4);
-    ffi::store_f32(f1, 1.0);
-    req(c_app_infer(g_a.infer, app, Slice { data: f1, len: 1 }).token == 0, "infer on tcp app fails");
-    ffi::free(f1);
-    last_err(em);
-    req(contains(em[..], "inference_unavailable"), em[..]);
 
     let s0, c0 = make_pair();
     req(c_app_adopt(g_a.adopt, app, Handle { token: s0 }, 0).token == 0, "cap 0 fails");
@@ -1200,23 +805,10 @@ fn test_ts_project_and_frontend(ts_proj: const u8[:], ts_fe: const u8[:]) {
 fn load_app_syms(app_lib_path: const u8[:]) -> u64 {
     let h = ffi::dlopen(app_lib_path);
     req(h != 0, str("cannot dlopen application library: ", app_lib_path)[..]);
-    g_a.gw_listen = ffi::dlsym(h, "k_gateway_listen_v1");
-    g_a.gw_port = ffi::dlsym(h, "k_gateway_port_v1");
-    g_a.gw_accept = ffi::dlsym(h, "k_gateway_accept_v1");
-    g_a.gw_peak = ffi::dlsym(h, "k_gateway_peak_pending_v1");
-    g_a.gw_close_l = ffi::dlsym(h, "k_gateway_close_listener_v1");
-    g_a.gw_conn = ffi::dlsym(h, "k_gateway_connected_v1");
-    g_a.gw_peer = ffi::dlsym(h, "k_gateway_peer_status_v1");
-    g_a.gw_read = ffi::dlsym(h, "k_gateway_read_v1");
-    g_a.gw_write = ffi::dlsym(h, "k_gateway_write_v1");
-    g_a.gw_finish = ffi::dlsym(h, "k_gateway_finish_v1");
-    g_a.gw_close_c = ffi::dlsym(h, "k_gateway_close_connection_v1");
     g_a.open = ffi::dlsym(h, "k_cordis_app_open_v1");
-    g_a.open_inf = ffi::dlsym(h, "k_cordis_app_open_inference_v1");
     g_a.select = ffi::dlsym(h, "k_cordis_app_select_v1");
     g_a.close = ffi::dlsym(h, "k_cordis_app_close_v1");
     g_a.ready = ffi::dlsym(h, "k_cordis_app_ready_v1");
-    g_a.budget = ffi::dlsym(h, "k_cordis_app_require_memory_budget_v1");
     g_a.error = ffi::dlsym(h, "k_cordis_app_error_v1");
     g_a.graph = ffi::dlsym(h, "k_cordis_app_graph_v1");
     g_a.provider = ffi::dlsym(h, "k_cordis_app_provider_v1");
@@ -1229,22 +821,13 @@ fn load_app_syms(app_lib_path: const u8[:]) -> u64 {
     g_a.stats = ffi::dlsym(h, "k_cordis_app_stats_v1");
     g_a.close_reader = ffi::dlsym(h, "k_cordis_app_close_reader_v1");
     g_a.discard_task = ffi::dlsym(h, "k_cordis_app_discard_task_v1");
-    g_a.layout = ffi::dlsym(h, "k_cordis_app_inference_layout_v1");
-    g_a.workspace = ffi::dlsym(h, "k_cordis_app_inference_workspace_v1");
-    g_a.infer = ffi::dlsym(h, "k_cordis_app_infer_v1");
-    g_a.inf_ready = ffi::dlsym(h, "k_cordis_app_inference_ready_v1");
-    g_a.inf_task = ffi::dlsym(h, "k_cordis_app_inference_task_v1");
-    g_a.inf_task_ready = ffi::dlsym(h, "k_cordis_app_inference_task_ready_v1");
-    g_a.discard_inf = ffi::dlsym(h, "k_cordis_app_discard_inference_task_v1");
-    g_a.inf_out = ffi::dlsym(h, "k_cordis_app_inference_output_v1");
-    g_a.close_inf = ffi::dlsym(h, "k_cordis_app_close_inference_v1");
     h
 }
 
 fn main() {
     let av = args();
-    req(av.len >= 4 && av.len <= 11,
-        "usage: k_cordis_unit_test <app_lib> <mock_inf> <diag_a> [diag_failed] [diag_incompat] [tcp_read] [py_rt] [ts_rt] [ts_proj] [ts_fe]");
+    req(av.len >= 3 && av.len <= 10,
+        "usage: k_cordis_unit_test <app_lib> <diag_a> [diag_failed] [diag_incompat] [tcp_read] [py_rt] [ts_rt] [ts_proj] [ts_fe]");
     let app_h = load_app_syms(av[1]);
 
     var tdir: u8[>..] = [];
@@ -1252,20 +835,20 @@ fn main() {
     let tmp = str(tdir[..], "/k_cordis_unit_", clock_ns(), "_", getpid());
     req(make_dir(tmp[..]), "create temp dir");
 
-    test_gateway_net();
     var lmu_buf: u8[16] = [0; 16];
     let lmu_slot = (ffi::slice_ptr(lmu_buf[..]) + 7) & (~(7 as u64));
     let lmu1 = cordis_service::lazy_mutex(lmu_buf[..]);
     let lmu2 = cordis_service::lazy_mutex_init(lmu_slot);
     req(lmu1 != 0 && lmu1 == lmu2 && cordis_service::lazy_mutex(lmu_buf[..]) == lmu1, "lazy_mutex cas_lost");
     ffi::mutex_free(lmu1);
-    test_application_host(tmp[..], av[2], av[3]);
-    test_graph_validation(tmp[..], av[3]);
-    if av.len >= 7 { test_app_and_tcp(tmp[..], av[5], av[6]); }
-    let py_rt = if av.len >= 8 { av[7] } else { "" };
-    let ts_rt = if av.len >= 9 { av[8] } else { "" };
-    let ts_proj = if av.len >= 10 { av[9] } else { "" };
-    let ts_fe = if av.len >= 11 { av[10] } else { "" };
+    let tcp_read = if av.len >= 6 { av[5] } else { "" };
+    test_application_host(tmp[..], av[2], tcp_read);
+    test_graph_validation(tmp[..], av[2]);
+    if av.len >= 6 { test_app_and_tcp(tmp[..], av[4], av[5]); }
+    let py_rt = if av.len >= 7 { av[6] } else { "" };
+    let ts_rt = if av.len >= 8 { av[7] } else { "" };
+    let ts_proj = if av.len >= 9 { av[8] } else { "" };
+    let ts_fe = if av.len >= 10 { av[9] } else { "" };
     test_guest_runtimes(py_rt, ts_rt);
     test_ts_project_and_frontend(ts_proj, ts_fe);
 

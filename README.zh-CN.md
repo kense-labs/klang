@@ -24,7 +24,7 @@
 
 K 是一门 **100% 纯 K 自举**的内存安全系统编程语言：编译器静态检查引用生命周期与所有权，可增长的值存放在地址稳定的数据栈上并在作用域退出时确定性回收，**无 GC 停顿**且可显式控制内存布局。K 支持生成原生可执行文件（C11 后端与实验性 Apple Silicon 纯 K AArch64 Mach-O 原生机器码后端）、WASI WebAssembly 模块与进程内 TinyCC JIT。命令行工具为 `k`，源文件扩展名为 `.k`。
 
-K 的长期目标是成为操作系统组件、云基础设施与 AI 基础设施的首选语言——涵盖零 OpenSSL 的纯 K TLS 1.3 云原生控制面、云端推理网关与裸机目标。
+K 的长期目标是成为操作系统组件、云服务与高可靠系统基础设施的首选语言——涵盖零 OpenSSL 的纯 K TLS 1.3 控制面、网络与存储服务以及裸机目标。
 
 <a id="quick-start"></a>
 <a id="run-a-program"></a>
@@ -65,7 +65,7 @@ k new myapp && cd myapp
 k run && k test && k format --check .
 ```
 
-更多安装方式见[安装发行版](#安装发行版)（`mise`、`--profile core|cloud`、手动压缩包），更多程序见[示例集合](docs/zh/samples.md)与 [K 项目清单](docs/design/kcl-dependencies.md)。
+更多安装方式见[安装发行版](#安装发行版)（`mise`、`--profile core`、手动压缩包），更多程序见[示例集合](docs/zh/samples.md)与 [K 项目清单](docs/design/kcl-dependencies.md)。
 
 ## 核心指标总览（`v0.9.3` 实测验证）
 
@@ -88,7 +88,7 @@ k run && k test && k format --check .
 - **全面超越极致优化 Rust（同机配对 + 三端矩阵双重实证）**：同机配对实测全面领先开启全量极致编译选项的 Rust（`rustc 1.98.1`，`opt-level=3`，`lto="fat"`，`codegen-units=1`，`panic="abort"`，`-C target-cpu=native`），`--first k` **20/20 更快**（综合 **`1.240×`**，同算法 **`1.125×`**，惯用写法 **`1.867×`**，`sexp-owned` **`1.408×`**），`--first rust` 稳定 **`1.227×`**（**19/20 更快、0/20 统计显著更慢**），同时二进制缩小 **7.2×**、冷编译提速 **2.5×**、全部 20 组峰值内存更低。
 - **零外部依赖原生数学形式化验证（`k verify` 与 `k claims`）**：编译器内置纯 K 数学定理证明器（默认 `--solver builtin`，可选 `--solver z3`，以及 fail-closed 差分审计 `--cross-check` 与 `--stats`），无需安装任何外部求解器。支持逐级安全限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`default abortfree;`、`default nowrap;`、`may_abort`）、`requires`/`ensures`/`struct invariant`（含嵌套标量结构体与浮点结构体不变量）、循环 `invariant`/`decreases`（含早退 `return`/`break`/`continue`、LIFO `defer`、`guard`、值语义块与 `for`/`while` 零可信基 Template Houdini）、良基归纳 `recursive fn` + `decreases`、双变量嵌套量词与二分查找精确不存在证明 + `swap` 数组帧、纯 K 零依赖有界浮点（`f64`/`f32` + McCormick 双线性包络 + `smoothstep` SOS + 卡尔曼增益与方差收缩）、比例缩放整数除法与原生 `min`/`max`/`abs`/`clamp` + 精确 `~x` 位取反、可增长 `T[>..]` / 有界 `T[..N]` 容器契约、结构体定长数组字段与 SoA 结构体切片（`Point[:]`）、变量移位与非负位运算区间公理（64 变量 Omega-Test FM 求解器）、流敏感可空引用 `T&?` 空安全、多返回值契约（`result_0..result_7`）、精确截断转换 `as!`、子切片（`xs[lo..hi]`）、带负载 `enum` ADT 与 `match`、复合结构体/枚举 `==`/`!=`、编译期擦除 `spec fn`/`forall`/`exists`/`old`/`distinct`/`ghost`、静态证明无竞态的 `par for`（自动生成 OpenMP/Clang/GCC 并行向量化指令）、三阶段 `Vacuous`/`Weak-Spec`/`SMT-Verified` 自闭环证明、`--freeze` 防削弱锁、`--emit-repro`/`--replay`、富 `--sarif` 2.1.0（含 `codeFlows` 反例追踪）、`--proof-cert` + 离线密码学验签 `--verify-cert`、可复现 `--emit-smt2` 审计导出、`--dir` 批量验证与完整 C11 `--emit-bmc` 校验桩导出。详见 [原生数学形式化验证指南](docs/zh/formal_verification.md) 与 [声音性证明台账](docs/SOUNDNESS_RECORD.md)。
 - **全链路形式化验证 + 四端 `100.00%` 覆盖率门禁**：并发原语（基于 OS `Condvar` 的 `Once`/`WaitGroup`/`Semaphore`/写者公平 `RwLock` 对应 `SyncPrimitives` 与 `ContextAndPool`）、级联 `Context` 取消树与有界 `http.pool`、Reactor FD 复用无 ABA 死锁（`IoReactorFdReuse`）、Cordis 流控唤醒与双所有权释放（`CordisTcpStream`）、外部任务释放前静默等待（`ForeignTaskQuiesce`）、编译器优化（`??` 所有权汇合、混宽整数折叠、C-ABI 对齐暂存、BCE 无回绕与 `BCE_INF` 哨兵保护）、数据栈守卫间隙检查、无 UB 相对偏移编码、64×64→128 位宽算术、UTC 日历双射、恒定时间 4-way 硬件 AES-CTR/GHASH/U256/low-S、FIPS 186-5 P-256 密钥生成、RFC 5280/6125 X.509v3 `KeyUsage`/`EKU`/关键扩展校验、TLS 1.3 加密套件与收发 $2^{24}$ 上限失败封闭校验、Wave 11–20 解析器/B-Tree/PRNG/TZif/流式 JSON/W3C `traceparent` 边界以及动态 `task_scope` 内存安全均经 **TLA+**、**Z3** 与 **CBMC** 形式化证明（**81/81** 植入变异体全击杀、CBMC **100%** cover），叠加 **TSan / ASan+UBSan+LSan** 与 **100.00%** 四端合并行覆盖率门禁（全部受控 `S1..S8` 子系统 **0 遗漏行**，`72/72` 规范 100% 覆盖）。
-- **开箱即用的零外部依赖纯 K 标准库（209 个模块，含 86 个已形式化验证核心模块）与共享 OS Reactor**：内置单线程共享 OS 事件循环 Reactor（`kqueue`/`epoll`）、无锁 $O(1)$ 定向 Waker、可唤醒 `sync::CancelToken`、零延迟 OS `Condvar` 同步原语（`sync::{Condvar,Once,WaitGroup,Semaphore,RwLock}`）、`sync.{lease,crdt,raft_log,gcra,backoff}` 与结构化 `context`（级联取消、截止时间、W3C `traceparent`）；核心基础库（`io`、含精确 IEEE-754 `parse_f64` 的 `fmt`、`fs`、`fsm`、`testing`、`rand`、跨平台 `time.tz`）；原生 TLS 1.2/1.3 与防 SSRF 流式 HTTP/HTTPS 客户端（`http.client`）、有界 Keep-Alive 连接池（`http.pool`）及防走私 `http.server`（`http.{router,cookie,headers,health,idempotency,webhook,mime,sse,cache,etag,problem,signature,cors,h2}`）；纯 K RFC 8446 TLS 1.3 + mTLS、RFC 6960 OCSP（`crypto.ocsp`）、RFC 7636 OAuth2 PKCE（`security.oauth2`）、64 位掩码 RBAC（`security.rbac`）、零泄漏密文与密钥轮换（`security.secret`）、零信任 ABAC（`security.policy`）、SLSA Ed25519 证明（`security.attest`）与恒定时间现代密码学（`aes256`、`xchacha20`、`ed25519`、`x25519`、`blake3`、`blake2b`、`sha3`、硬件加速 `sha256`、`argon2`、`scrypt`、`hkdf`、`otp`、`jwt`）；原生压缩与归档（`compress.{gzip,lz4,columnar,rle,huffman}`、`archive.{tar,zip}`）；丰富编解码（`json`/`json.{pointer,stream,patch}`/`encoding.{json_schema,netstring}`、`toml`、`yaml`、`xml`、`ini`、`dotenv`、`cbor`、`msgpack`、`protobuf`、`asn1`、`pem`、`base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`）；网络协议与存储引擎（`net.{ip,cidr,dns,ws,mac,resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp}`、`storage.{wal,lsm,btree_page,cuckoo,kv_store}`）；数据结构与科学计算（`collections`、`collections.{btree,bloom,trie,ringbuf,graph,union_find,hll,fenwick,cms,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,treap,lru_k,dag}`、`heap`、`math.{checked,linalg,bigint,decimal,rational,complex,fft,geom2d,poly,interp,fixed,kalman}`、`stats`）；以及运维与文本诊断能力（`cli`、`log`、`metrics`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}`、`rate`、`semver`、`path`、`url`、`uuid`、`time.duration`、`text.{glob,scanner,aho_corasick,diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`、`os`、`sys`、`term`）——其中 **86 个核心模块**（395 条核心契约，120 个目标组）在 CI 中由纯 K 内置证明器持续门禁校验（`test/stdlib_verify_gate.py`）。
+- **开箱即用的零外部依赖纯 K 标准库（208 个模块，含 96 个已形式化验证核心模块）与共享 OS Reactor**：内置单线程共享 OS 事件循环 Reactor（`kqueue`/`epoll`）、无锁 $O(1)$ 定向 Waker、可唤醒 `sync::CancelToken`、零延迟 OS `Condvar` 同步原语（`sync::{Condvar,Once,WaitGroup,Semaphore,RwLock}`）、`sync.{lease,crdt,raft_log,gcra,backoff}` 与结构化 `context`（级联取消、截止时间、W3C `traceparent`）；核心基础库（`io`、含精确 IEEE-754 `parse_f64` 的 `fmt`、`fs`、`fsm`、`testing`、`rand`、跨平台 `time.tz`）；原生 TLS 1.2/1.3 与防 SSRF 流式 HTTP/HTTPS 客户端（`http.client`）、有界 Keep-Alive 连接池（`http.pool`）及防走私 `http.server`（`http.{router,cookie,headers,health,idempotency,webhook,mime,sse,cache,etag,problem,signature,cors,h2}`）；纯 K RFC 8446 TLS 1.3 + mTLS、RFC 6960 OCSP（`crypto.ocsp`）、RFC 7636 OAuth2 PKCE（`security.oauth2`）、64 位掩码 RBAC（`security.rbac`）、零泄漏密文与密钥轮换（`security.secret`）、零信任 ABAC（`security.policy`）、SLSA Ed25519 证明（`security.attest`）与恒定时间现代密码学（`aes256`、`xchacha20`、`ed25519`、`x25519`、`blake3`、`blake2b`、`sha3`、硬件加速 `sha256`、`argon2`、`scrypt`、`hkdf`、`otp`、`jwt`）；原生压缩与归档（`compress.{gzip,lz4,columnar,rle,huffman}`、`archive.{tar,zip}`）；丰富编解码（`json`/`json.{pointer,stream,patch}`/`encoding.{json_schema,netstring}`、`toml`、`yaml`、`xml`、`ini`、`dotenv`、`cbor`、`msgpack`、`protobuf`、`asn1`、`pem`、`base32`/`base58`/`bech32`/`z85`/`qp`/`leb128`/`punycode`/`ulid`/`html`）；网络协议与存储引擎（`net.{ip,cidr,dns,ws,mac,resp,redis,pgwire,pg,mysql,pool_mgr,mqtt,amqp,kafka,socks5,stomp}`、`storage.{wal,lsm,btree_page,cuckoo,kv_store}`）；数据结构与科学计算（`collections`、`collections.{btree,bloom,trie,ringbuf,graph,union_find,hll,fenwick,cms,interval,sparse_set,piece_table,consistent_hash,skip_list,rope,bitvec,treap,lru_k,dag}`、`heap`、`math.{checked,linalg,bigint,decimal,rational,complex,fft,geom2d,poly,interp,fixed,kalman}`、`stats`）；以及运维与文本诊断能力（`cli`、`log`、`metrics`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}`、`rate`、`semver`、`path`、`url`、`uuid`、`time.duration`、`text.{glob,scanner,aho_corasick,diff,fuzzy,markdown,template,cron,table,wrap,unicode,case,shell}`、`os`、`sys`、`term`）——其中 **96 个核心模块**（468 条核心契约，134 个目标组）在 CI 中由纯 K 内置证明器持续门禁校验（`test/stdlib_verify_gate.py`）。
 
 <a id="benchmarks-vs-extreme-rust"></a>
 ## 对比极致优化 Rust 实测数据
@@ -136,7 +136,7 @@ k run && k test && k format --check .
 | **`S2:tools_lsp_dap`** | 宿主 I/O 钩子与 CLI/LSP/DAP 桥接 | 803 / 803 | **`100.00%`** | **0** 遗漏行 |
 | **`S3:runtime`** | 数据栈、任务、线程、OS Reactor、gzip/TLS/SHA256 | 14,328 / 14,328 | **`100.00%`** | 全部 6 个头文件 **0** 遗漏行 |
 | **`S4:cordis`** | 可选纯 K Cordis 微内核扩展 | 3,520 / 3,520 | **`100.00%`** | 全部 12 个模块 **0** 遗漏行 |
-| **`S5:stdlib_k`** | 纯 K 标准库（209 个模块，含 96 个已形式化验证核心模块：`sql`、`http.*`、`net.*`、`storage.*`、`sync.*`、`collections.*`、`math.*`、`crypto.*`、`security.*`、`diag.*` 等） | 29,598 / 29,598 | **`100.00%`** | **206/206** 受检文件全部达 **`100.00%`** |
+| **`S5:stdlib_k`** | 纯 K 标准库（208 个模块，含 96 个已形式化验证核心模块：`sql`、`http.*`、`net.*`、`storage.*`、`sync.*`、`collections.*`、`math.*`、`crypto.*`、`security.*`、`diag.*` 等） | 29,598 / 29,598 | **`100.00%`** | **206/206** 受检文件全部达 **`100.00%`** |
 | **`S6:packages`** | 原生 `gfx`、`audio`、`ui`、`physics` 包 | 11,357 / 11,357 | **`100.00%`** | **0** 遗漏行 |
 | **合并 LLVM（`S1..S6`）** | **四平台并集（255 个核心文件）** | **59,982 / 59,982** | **`100.00%`** | **0 遗漏行** · 豁免率仅 **`0.010%`**（`4/39,109`，上限 `< 0.500%`） |
 | **`S7:vscode_js`** | VS Code 扩展（`node --test`） | — | **`100.00%`** | 5/5 JS 文件 · 48/48 测试（`--test-coverage-lines=100`） |
@@ -171,8 +171,8 @@ k run && k test && k format --check .
 | **C ABI 互操作** | `extern`、`extern ptr fn`、`export [raw] fn` | [`c-interop.svg`](docs/diagrams/svg/zh/c-interop.svg) | [C 句柄](docs/zh/reference.md#owning-c-handles) · [动态 extern](docs/zh/design/dynamic_externs.md) |
 | **CLI、构建、包管理与 DAP** | `src/k/{cli_main,build,packages,project_tasks,dap}.k` | [`toolchain.svg`](docs/diagrams/svg/zh/toolchain.svg) | [命令行](docs/zh/command_line.md) · [包管理](docs/zh/packages.md) · [DAP 调试](docs/zh/design/debugging.md) |
 | **语言服务器（`k lsp`）** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/zh/language-server.svg) | [编辑器接入](docs/zh/editors.md) · [LSP 设计](docs/zh/design/language_server.md) |
-| **标准库与原生包** | `stdlib/**/*.k`（209 个纯 K 模块，含 86 个已验证核心模块）· `packages/`（`gfx`/`audio`/`ui`/`physics`） | [`libraries.svg`](docs/diagrams/svg/zh/libraries.svg) | [标准库](docs/zh/stdlib.md) · [原生包](docs/zh/packages.md) |
-| **可选 Cordis 与客座语言** | `extensions/cordis/`（纯 K：`k-cordis`、TCP、ONNX、CPython/QuickJS/TS） | [`cordis.svg`](docs/diagrams/svg/zh/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/zh/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/zh/hosted-providers.svg) | [Cordis 设计](docs/zh/design/cordis_microkernel.md) · [嵌入式语言](docs/zh/design/embedded_languages.md) |
+| **标准库与原生包** | `stdlib/**/*.k`（208 个纯 K 模块，含 96 个已验证核心模块）· `packages/`（`gfx`/`audio`/`ui`/`physics`） | [`libraries.svg`](docs/diagrams/svg/zh/libraries.svg) | [标准库](docs/zh/stdlib.md) · [原生包](docs/zh/packages.md) |
+| **可选 Cordis 与客座语言** | `extensions/cordis/`（纯 K：`k-cordis`、TCP、CPython/QuickJS/TS） | [`cordis.svg`](docs/diagrams/svg/zh/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/zh/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/zh/hosted-providers.svg) | [Cordis 设计](docs/zh/design/cordis_microkernel.md) · [嵌入式语言](docs/zh/design/embedded_languages.md) |
 | **对比极致 Rust 基准** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/zh/benchmark-architecture.svg) | [v0.7.0 报告](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
 </details>
@@ -197,10 +197,10 @@ curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/insta
 irm https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.ps1 | iex
 ```
 
-可通过 `--version <tag>`、`--profile <default|core|cloud>`、`--dir <path>` 或 `--no-modify-path`（PowerShell 为 `-Version`、`-InstallDir`、`-NoModifyPath`）自定义安装：
+可通过 `--version <tag>`、`--profile <default|core>`、`--dir <path>` 或 `--no-modify-path`（PowerShell 为 `-Version`、`-InstallDir`、`-NoModifyPath`）自定义安装：
 
 ```sh
-# 指定版本或选择配置档（如 macOS arm64 的 core 或 Linux 的 cloud）
+# 指定版本或选择可复现 core 配置档（支持 macOS arm64 与 Linux x64/arm64）
 curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | \
   sh -s -- --version v0.9.3 --profile core
 
@@ -238,7 +238,7 @@ k = "latest"
 
 对照发布的 `SHA256SUMS` 校验对应平台压缩包，解压后将包含 `k` 的目录加入 `PATH` 并保持同级运行时文件布局完整。Linux 进程内执行需要系统 C 库开发头文件，macOS 需要 Xcode 或 Command Line Tools SDK。[GitHub Releases](https://github.com/kense-labs/klang/releases)
 
-Linux `cloud` 压缩包包含预构建的可选 Cordis 推理网关和 ONNX Runtime CPU 提供者（`k-cordis` / `k cordis`）。[网关配置](docs/zh/design/cordis_microkernel.md#loopback-inference-gateway)
+macOS arm64 与 Linux x64/arm64 均提供可复现的 `core` 核心压缩包（仅含编译器、标准库与运行时，不含桌面原生包）。
 
 <a id="ide-kstudio"></a>
 ## IDE：KStudio
@@ -278,7 +278,7 @@ wasmtime run hello.wasm  # [1, 4, 9, 16]
 <a id="develop-k"></a>
 ## 参与开发
 
-- 学习语言：[零基础教程](docs/zh/tutorial.md) · [生产实战手册（Cookbook）](docs/zh/cookbook.md) · [惯用 K 最佳实践](docs/zh/effective_k.md) · [语言参考](docs/zh/reference.md) · [标准库（209 模块）](docs/zh/stdlib.md) · [实战示例（35 个）](docs/zh/samples.md)
+- 学习语言：[零基础教程](docs/zh/tutorial.md) · [生产实战手册（Cookbook）](docs/zh/cookbook.md) · [惯用 K 最佳实践](docs/zh/effective_k.md) · [语言参考](docs/zh/reference.md) · [标准库（208 模块）](docs/zh/stdlib.md) · [实战示例（35 个）](docs/zh/samples.md)
 - 参与编译器开发：[语言规范](docs/zh/k_spec.md) · [实现笔记](docs/zh/implementation.md) · [测试与 100% 覆盖率门禁](docs/zh/testing.md#source-based-coverage-and-99-gate)
 - 编辑器工具：[KStudio IDE](https://github.com/kense-labs/kstudio) · [VS Code 扩展](docs/zh/vscode.md) · [语言服务器指南](docs/zh/editors.md)
 - 技术路线与架构：[架构说明](docs/zh/architecture.md) · [路线图](docs/zh/roadmap.md) · [设计笔记](docs/zh/index.md#design-notes) · [变更日志](CHANGELOG.md)

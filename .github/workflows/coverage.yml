@@ -150,9 +150,6 @@ jobs:
               jobs.append(("codegen", f, []))
           for f in sorted((repo / "test/threads").glob("*.k")):
               jobs.append(("threads", f, []))
-          tv = repo / "test/codegen/tensor_views.k"
-          if tv.is_file():
-              jobs.append(("codegen", tv, []))
           for sub in ("audio", "gfx", "physics", "ui"):
               for f in sorted((repo / "test" / sub).glob("*.k")):
                   if "_err_" not in f.name:

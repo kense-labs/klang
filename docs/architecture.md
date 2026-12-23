@@ -34,10 +34,9 @@ reports a diagnostic at the import. All compiler passes are implemented in pure 
 Every workload needs answers to the same questions. Who owns a resource, who
 can use it, how long must it remain valid, and what happens at the limit? A
 kernel driver asks these questions about a mapped page or device buffer. A
-cloud request asks them about a socket, a deadline, and a queue slot. An AI
-inference request asks them about a tensor and device work that may outlive
-the request. K must express those answers across ordinary calls, closures,
-`await`, foreign calls, and component replacement.
+cloud service asks them about a socket, a deadline, a queue slot, and foreign
+work that may outlive a cancelled request. K must express those answers across
+ordinary calls, closures, `await`, foreign calls, and component replacement.
 
 Keep the checks that the compiler can prove in K's type and reference
 system. Give the host authority over conditions that depend on the running
@@ -97,15 +96,15 @@ after the request has been cancelled.
 | Target | First useful program | Runtime composition |
 | --- | --- | --- |
 | Freestanding | Boot a RISC-V QEMU image, write to its serial console, and handle a timer interrupt | Static components, fixed startup storage, optional page-backed storage, explicit layout and memory-order rules. |
-| Hosted native | Serve an inference workload with bounded I/O and interchangeable CPU and GPU providers | Event loop, typed file and device handles, cancellation, backpressure, sandboxed extensions, and observability. |
+| Hosted native | Serve bounded network and storage workloads with locked provider replacement | Event loop, typed file and socket handles, cancellation, backpressure, sandboxed extensions, and observability. |
 | Hosted TypeScript | Run an existing TypeScript CLI against its locked dependencies | An optional Cordis profile selects the TypeScript transform, JavaScript engine, Node.js compatibility services and host capabilities. |
 | WASI Preview 1 | Compile and run a K command as a `.wasm` module | 32-bit layout, fixed address-stable data stacks, cooperative tasks, and host-granted WASI resources. [WebAssembly target](design/wasm.md#wasi-command-target) |
 
 The core toolchain installs once. A project declares the providers it needs
-and each target links or loads that selection. JavaScript engines, Python,
-and GPU drivers have their own distribution and compatibility budgets.
-Report core installation size, selected components, dependency storage, and
-cache usage independently so projects can see what a choice costs.
+and each target links or loads that selection. Optional guest runtimes such as
+JavaScript engines and Python have their own distribution and compatibility
+budgets. Report core installation size, selected components, dependency storage,
+and cache usage independently so projects can see what a choice costs.
 
 ## Foreign code
 
@@ -126,19 +125,18 @@ reuse the transform and engine services of the optional runtime profile.
 [Embedded languages](design/embedded_languages.md) ·
 [TypeScript runtime](design/functions_and_typescript_runtime.md#runtime-architecture)
 
-An inference request illustrates this contract. It owns a bounded queue slot
-and a device buffer. A disconnect cancels the request and stops new work.
-The device operation retains the buffer and its provider generation until
-completion. Only then can the runtime recycle the buffer or release the
-retired provider.
+A bounded TCP stream request illustrates this contract. It owns a queue slot
+and a connected socket. A disconnect cancels the request and stops new work.
+The native I/O operation retains the socket and its provider generation until
+completion. Only then can the runtime recycle the slot or release the retired
+provider.
 
 ## Engineering priorities
 
 The hosted application adapter activates a TCP provider and its optional
 queue policy from a lock. It publishes them together and keeps their
-previous generations alive until in-flight requests finish. Use this path
-for the first inference service. Extend managed storage to locked native
-outputs and verify their lifetime during pruning. Use a freestanding boot
-fixture to exercise target layout and static composition alongside the
-hosted work.
+previous generations alive until in-flight requests finish. Extend managed
+storage to locked native outputs and verify their lifetime during pruning. Use
+a freestanding boot fixture to exercise target layout and static composition
+alongside the hosted work.
 [Development roadmap](roadmap.md)

@@ -375,15 +375,6 @@ fn gen_weak_expired(ctrl: u64) -> bool {
     ctrl == 0 || ffi::atomic_load_i64(ctrl) == 0
 }
 
-fn gen_weak_lock(ctrl: u64) -> u64 {
-    if ctrl == 0 { return 0; }
-    loop {
-        let s = ffi::atomic_load_i64(ctrl);
-        if s <= 0 { return 0; }
-        if ffi::atomic_cas_i64(ctrl, s, s + 1) { return ctrl; }
-    }
-}
-
 fn gen_api(ctrl: u64) -> u64 {
     if ctrl == 0 { return 0; }
     let gen = ffi::load_u64(ctrl + 16);
@@ -412,12 +403,6 @@ fn gen_snap_file(ctrl: u64, out: u8[>..]&) {
     let p = ffi::load_u64(gen + 56);
     let n = ffi::load_i64(gen + 64);
     if p != 0 && n > 0 { let _ = ffi::bytes(p, n, out); }
-}
-
-fn gen_snap_file_ptr(ctrl: u64) -> u64 {
-    if ctrl == 0 { return 0; }
-    let gen = ffi::load_u64(ctrl + 16);
-    if gen == 0 { 0 } else { ffi::load_u64(gen + 56) }
 }
 
 fn gen_release(ctrl: u64) {
@@ -464,24 +449,6 @@ fn gen_release(ctrl: u64) {
         }
         gen_weak_release(cur);
     }
-}
-
-fn verified_file_gen(path: const u8[:], expected_sha256: const u8[:],
-                     out_ctrl: u64&, err_msg: u8[>..]&) -> i32 {
-    out_ctrl = 0;
-    var sdir:  u8[>..] = [];
-    var sfile: u8[>..] = [];
-    let rc = snapshot_verified_file(path, expected_sha256, sdir, sfile, err_msg);
-    if rc != ERR_OK { return rc; }
-    var empty_deps: u64[>..] = [];
-    let c = gen_new("", 0, 0, 0, sdir[..], sfile[..], empty_deps[..]);
-    if c == 0 {
-        cleanup_snapshot(sdir[..], sfile[..]);
-        err_msg.append("out of memory");
-        return ERR_ACTIVATION;
-    }
-    out_ctrl = c;
-    ERR_OK
 }
 
 fn start_static_provider(entry_fp: u64, service_name: const u8[:], provider_id: const u8[:],
