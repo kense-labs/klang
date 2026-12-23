@@ -3919,6 +3919,66 @@ stop calling. It changes nothing about what the program computes.
 * `deprecated` is a keyword only in that position, so it stays usable as a
   name. It applies to nested functions and to `extern fn` the same way.
 
+### 7.16 Checked error sets: `fails`, `fail`, `?`, `catch`, `??`
+
+```klang
+enum ParseErr { BadSyntax }
+enum IoErr { NotFound { code: i64 } }
+
+fn parse_id(s: const u8[:]) -> i64 fails { ParseErr } {
+    if s.len == 0 { fail ParseErr.BadSyntax; }
+    return s.len;
+}
+
+fn load_id(s: const u8[:]) -> i64 fails { ParseErr, IoErr } {
+    let n = parse_id(s)?; // subset-to-superset error widening
+    if n > 100 { fail IoErr.NotFound { code: n }; }
+    return n;
+}
+```
+
+* A function declaring `fails { E1, E2, ... }` returns either its success value
+  or one of the listed error types. Calling a `fails` function without handling
+  or propagating its error via `?`, `catch`, or `??` is a compile-time error
+  (`unhandled_failure`).
+* `fail expr;` unwinds enclosing `defer` blocks in LIFO order and returns the
+  error variant. Postfix `?` propagates errors from a callee whose error set is
+  a subset of the caller's `fails` set (and also propagates `null` on `T?`
+  optionals). `expr catch |e| handler` and `expr ?? fallback` discharge errors
+  locally.
+
+### 7.17 Static typed capabilities: `needs`, `default needs`, `provide`
+
+```klang
+default needs { Console };
+
+fn read_cfg() -> i64 needs { Fs } { ... }
+fn compute(x: i64) -> i64 needs {} { return x * 2; } // equivalent to `pure fn`
+```
+
+* `needs { Cap1, ... }` declares the static capability set required by a
+  function from `{ Fs, Net, Clock, Rand, Env, Proc, Console, Threads, Ffi,
+  Async }`. `pure fn` is equivalent to `needs {}`.
+* Unannotated functions transitively infer their required capabilities over the
+  call graph. Calling a function requiring a capability not permitted by the
+  caller's `needs` set (and not lexically supplied by `provide { Cap = expr }
+  { body }`) is a compile-time error (`cap_missing`).
+* `k claims --json` emits per-function `"capabilities"` manifests, and
+  `k query caps` inspects capability obligations across the call graph.
+
+### 7.18 Refinement type aliases: `type T = Base where expr;`
+
+```klang
+type Port = u16 where self >= 1 && self <= 65535;
+struct Endpoint { port: Port = 8080 }
+```
+
+* A refinement alias attaches a boolean predicate over `self` to a base type
+  with zero runtime representation overhead.
+* Parameters of type `T` receive automatic `requires` clauses, returns of type
+  `T` receive automatic `ensures` clauses, and struct fields of type `T` receive
+  automatic struct `invariant`s checked statically by `k verify`.
+
 ## 8. ADTs in use
 
 ### 8.1 `match`

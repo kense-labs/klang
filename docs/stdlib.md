@@ -4372,9 +4372,10 @@ Fast PRNG and statistical sampling (`import rand;`, namespace `rand`):
 
 ## testing
 
-Structured test suites and micro-benchmark statistics (`import testing;`, namespace `testing`):
+Structured test suites, micro-benchmark statistics, and deterministic hermetic testing primitives (`import testing;`, namespace `testing`):
 
 - `Suite` (`expect`, `expect_eq_i64`/`u64`/`f64`/`str`, `expect_contains`, `format_summary`) and `BenchResult` (`bench_compute` min/max/mean/P50/P95/P99/ops/MB/s, `bench_format`).
+- Deterministic property & hermetic testing primitives: `Tape` (`tape_from_seed`, `tape_default`, `tape_pick_u64`/`i64`/`bool`, `tape_fill_bytes`, seeded by `k test --seed <u64>` / `K_TEST_SEED`), `FakeClock` (`fake_clock_advance`, `fake_clock_sleep_ms`, `fake_clock_now_ns`), `MemFs` (`memfs_write_text`/`read_text`/`exists`), and `CaptureConsole`.
 
 ## collections.btree
 

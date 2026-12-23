@@ -2554,7 +2554,7 @@ fn input_from_gfx(c: Context)                    // 在 gfx::frame() 之后、�
 | `path` | `path` | 跨平台词法 `clean`/`join`/`dir`/`base`/`stem`/`ext`/`relative`、防目录穿越 `safe_join`、`match_glob` |
 | `sys` | `sys` | 只读宿主探测：`uname_release`、`cpu_count`/`cpu_brand`、`mem_total_bytes`/`mem_available_bytes`、`disk_stats`、`host_uuid`、`apple_gpu_wired_limit_mb` |
 | `rand` | `rand` | `Xoshiro256**` + `SplitMix64` + OS CSPRNG 种子、无偏 `range_i64`、正态/指数/伯努利分布、`shuffle_i64`、`weighted_index`、`sample_k` |
-| `testing` | `testing` | 结构化测试套件 `Suite`（`expect`/`expect_eq_*`/`format_summary`）与微基准分位数统计 `BenchResult`（P50/P95/P99/吞吐） |
+| `testing` | `testing` | 结构化测试套件 `Suite`、微基准分位数 `BenchResult` 与确定性测试原语 `Tape`（配合 `k test --seed`）、`FakeClock`、`MemFs`、`CaptureConsole` |
 | `cli` | `cli` | POSIX/GNU 命令行解析（`Spec`/`Args`/`Parsed`、`--flag=val`、短选项簇、自动 `format_help`） |
 | `log` | `log` | 结构化日志（logfmt 与 NDJSON、RFC 3339 UTC 时间戳、级别过滤、线程安全 stderr 输出） |
 | `metrics` | `metrics` | 线程安全 `Counter`、`Gauge`、`Histogram` 与 Prometheus 文本导出 |

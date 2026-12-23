@@ -1300,6 +1300,45 @@ deprecated "use copy_from" fn copy_into<T>(dst: T[:], src: T[:]) {
 * 该字符串是一个普通的字符串字面量。`deprecated` 位于其他限定符（`checkfree`、`export`、`extern`、`simd`、`inline`、`recursive`）之前，若有字符串则紧跟在 `deprecated` 之后。
 * `deprecated` 仅在该位置作为关键字，因此它仍然可以作为普通名称使用。它以同样的方式适用于嵌套函数和 `extern fn`。
 
+<a id="716-checked-error-sets"></a>
+### 7.16 受检类型化错误集合：`fails`、`fail`、`?`、`catch`、`??`
+
+```klang
+enum ParseErr { BadSyntax }
+enum IoErr { NotFound { code: i64 } }
+
+fn parse_id(s: const u8[:]) -> i64 fails { ParseErr } {
+    if s.len == 0 { fail ParseErr.BadSyntax; }
+    return s.len;
+}
+
+fn load_id(s: const u8[:]) -> i64 fails { ParseErr, IoErr } {
+    let n = parse_id(s)?; // 子集到超集错误自动拓宽
+    if n > 100 { fail IoErr.NotFound { code: n }; }
+    return n;
+}
+```
+
+* 声明 `fails { E1, E2, ... }` 的函数要么返回成功值，要么返回所列错误类型之一。调用可失败函数时未通过 `?`、`catch` 或 `??` 处理错误会触发编译期报错（`unhandled_failure`）。
+* `fail expr;` 按 LIFO 顺序执行已注册的 `defer` 并返回错误分支；后缀 `?` 支持从子集错误集合自动拓宽至调用方超集（同时兼容 `T?` 可选值传播）；`expr catch |e| handler` 与 `expr ?? fallback` 在局部消除错误。
+
+<a id="717-static-capabilities"></a>
+### 7.17 静态类型化能力：`needs`、`default needs`、`provide`
+
+* `needs { Cap1, ... }` 在函数签名上静态声明所需能力集合（可选范围：`Fs`、`Net`、`Clock`、`Rand`、`Env`、`Proc`、`Console`、`Threads`、`Ffi`、`Async`）；`pure fn` 等价于 `needs {}`。
+* 模块顶层可声明 `default needs { ... };`。未显式标注的函数会在调用图上自动执行不动点传递推断；若调用了超出允许能力且未被词法块 `provide { Cap = expr } { body }` 提供的操作，编译器静态拒绝（`cap_missing`）。
+* `k claims --json` 输出每个函数的 `"capabilities"` 清单，`k query caps` 可查询调用图能力义务。
+
+<a id="718-refinement-type-aliases"></a>
+### 7.18 精化类型别名：`type T = Base where expr;`
+
+```klang
+type Port = u16 where self >= 1 && self <= 65535;
+struct Endpoint { port: Port = 8080 }
+```
+
+* 精化类型别名零运行时开销地为基类型附加基于 `self` 的布尔谓词：用于参数时自动注入 `requires`，用于返回值时自动注入 `ensures`，用于结构体字段时自动注入结构体 `invariant`，并由 `k verify` 原生 SMT 证明器静态验证。
+
 <a id="8-adts-in-use"></a>
 ## 8. ADT 的使用
 
