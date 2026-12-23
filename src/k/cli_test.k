@@ -2,6 +2,7 @@
 // from src/cli_test.h.
 
 import .fsutil;
+import .sha256;
 import .project_graph;
 import .project_manifest;
 import std;
@@ -189,7 +190,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         if sh_bytes_eq(a, "--") { break; }
         if sh_bytes_eq(a, "--json") { as_json = true; }
         if sh_bytes_eq(a, "--filter") || sh_bytes_eq(a, "--timeout") ||
-           sh_bytes_eq(a, "--max-output") || sh_bytes_eq(a, "--stdlib") || sh_bytes_eq(a, "--cc") {
+           sh_bytes_eq(a, "--max-output") || sh_bytes_eq(a, "--stdlib") || sh_bytes_eq(a, "--cc") ||
+           sh_bytes_eq(a, "--store") {
             let n1 = sh_find_byte(args_nul, p0, 0);
             if n1 >= 0 { p0 = n1 + 1; } else { break; }
         }
@@ -203,10 +205,12 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var offline = false;
     var verbose = false;
     var require_tests = false;
+    var affected_only = false;
     var literal = false;
     var timeout_seconds: i64     = 120;
     var capture_limit:   i64     = 1048576;
     var filter:          u8[>..] = [];
+    var store_dir:       u8[>..] = [];
     var stdlibdir:       u8[>..] = [];
     var ccrequest:       u8[>..] = [];
     var optflag:         u8[>..] = [];
@@ -237,6 +241,11 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             offline = true;
         } else if sh_bytes_eq(a, "--require-tests") {
             require_tests = true;
+        } else if sh_bytes_eq(a, "--affected") {
+            affected_only = true;
+        } else if sh_bytes_eq(a, "--store") && pos < args_nul.len {
+            let n2 = sh_find_byte(args_nul, pos, 0);
+            if n2 >= 0 { store_dir.clear(); store_dir.append(args_nul[pos..n2]); pos = n2 + 1; }
         } else if sh_bytes_eq(a, "--timeout") || sh_bytes_eq(a, "--max-output") {
             let is_to = sh_bytes_eq(a, "--timeout");
             let max_v: i64 = if is_to { 86400 } else { 67108864 };
@@ -341,6 +350,31 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         }
         var disc: u8[>..] = [];
         let cnt = sh_discover_tests_into(src[..], disc);
+        var aff_lines: u8[>..] = [];
+        var aff_all = true;
+        if affected_only && cnt > 0 {
+            var base_store: u8[>..] = [];
+            if store_dir.len > 0 { base_store.append(store_dir[..]); }
+            else { base_store.append(".k/store/v1"); }
+            var fhex: u8[>..] = [];
+            sh_sha256_hex(fpath, fhex);
+            var fstore: u8[>..] = [];
+            fs_join_path(base_store[..], fhex[0..16], fstore);
+            var qcmd: u8[>..] = [];
+            qcmd.append(exe); qcmd.push(0);
+            qcmd.append("query"); qcmd.push(0);
+            qcmd.append("store-diff"); qcmd.push(0);
+            qcmd.append("--store"); qcmd.push(0);
+            qcmd.append(fstore[..]); qcmd.push(0);
+            if offline { qcmd.append("--offline"); qcmd.push(0); }
+            if stdlibdir.len > 0 { qcmd.append("--stdlib"); qcmd.push(0); qcmd.append(stdlibdir[..]); qcmd.push(0); }
+            qcmd.append(fpath); qcmd.push(0);
+            qcmd.push(0);
+            let qrc, qfl = fs_run_proc_capture(qcmd[..], 30000, 1048576, aff_lines);
+            if (qfl & 1) != 0 && qrc == 0 && !sh_starts_with(aff_lines[..], "*ALL*\n") {
+                aff_all = false;
+            }
+        }
         if cnt <= 0 {
             if filter.len > 0 && !sh_contains(fpath, filter[..]) {
                 filtered_out += 1;
@@ -365,7 +399,17 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                 lbl.append(fpath);
                 lbl.append("::");
                 lbl.append(fnm);
-                if filter.len > 0 && !sh_contains(lbl[..], filter[..]) {
+                var is_aff = aff_all;
+                if !aff_all {
+                    var lp: i64 = 0;
+                    while lp < aff_lines.len {
+                        var le = sh_find_byte(aff_lines[..], lp, '\n');
+                        if le < 0 { le = aff_lines.len; }
+                        if sh_bytes_eq(aff_lines[lp..le], fnm) { is_aff = true; break; }
+                        lp = le + 1;
+                    }
+                }
+                if !is_aff || (filter.len > 0 && !sh_contains(lbl[..], filter[..])) {
                     filtered_out += 1;
                 } else {
                     sel_buf.append(fpath); sel_buf.push(0);
@@ -556,6 +600,35 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
 
     if had_fn { let _ = setenv("K_TEST_CASE_FN", saved_fn[..]); } else { let _ = unsetenv("K_TEST_CASE_FN"); }
     if had_async { let _ = setenv("K_TEST_CASE_ASYNC", saved_async[..]); } else { let _ = unsetenv("K_TEST_CASE_ASYNC"); }
+
+    if affected_only && failed == 0 && !list_only {
+        var base_store: u8[>..] = [];
+        if store_dir.len > 0 { base_store.append(store_dir[..]); }
+        else { base_store.append(".k/store/v1"); }
+        var sfp: i64 = 0;
+        while sfp < files.len {
+            let nul = sh_find_byte(files[..], sfp, 0);
+            if nul < 0 { break; }
+            let fpath = files[sfp..nul];
+            sfp = nul + 1;
+            var fhex: u8[>..] = [];
+            sh_sha256_hex(fpath, fhex);
+            var fstore: u8[>..] = [];
+            fs_join_path(base_store[..], fhex[0..16], fstore);
+            var scmd: u8[>..] = [];
+            scmd.append(exe); scmd.push(0);
+            scmd.append("query"); scmd.push(0);
+            scmd.append("store-sync"); scmd.push(0);
+            scmd.append("--store"); scmd.push(0);
+            scmd.append(fstore[..]); scmd.push(0);
+            if offline { scmd.append("--offline"); scmd.push(0); }
+            if stdlibdir.len > 0 { scmd.append("--stdlib"); scmd.push(0); scmd.append(stdlibdir[..]); scmd.push(0); }
+            scmd.append(fpath); scmd.push(0);
+            scmd.push(0);
+            var sink: u8[>..] = [];
+            let _, _ = fs_run_proc_capture(scmd[..], 30000, 65536, sink);
+        }
+    }
 
     let total_ms = (clock_ns() - suite_t0) / 1000000;
     var packed: u8[>..] = [];

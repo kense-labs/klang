@@ -41,6 +41,8 @@ import .natvis;
 import .lsp_features;
 import .build_flags;
 import .stacks_report;
+import .def_store;
+import .cli_query;
 import .verify_smt;
 import .compiler.token;
 import .compiler.lexer;
@@ -964,6 +966,11 @@ var g_sh_verify_profile:      bool    = false;
 var g_sh_verify_unwind:       i64     = 16;
 var g_sh_verify_out:          u8[>..] = [];
 var g_sh_verify_rc:           i64     = 0;
+var g_sh_query_subcmd:        u8[>..] = [];
+var g_sh_query_target:        u8[>..] = [];
+var g_sh_query_store:         u8[>..] = [];
+var g_sh_query_out:           u8[>..] = [];
+var g_sh_query_rc:            i64     = 0;
 
 // Unified pure-K compiler driver entrypoint used by default in live `k`.
 // flags bits:
@@ -1001,6 +1008,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     let want_mc_fb = (flags & 8388608) != 0;
     let mc_fb_json = (flags & 16777216) != 0;
     let want_verify = (flags & 33554432) != 0;
+    let want_query = (flags & 67108864) != 0;
 
     var dpack:        u8[>..] = [];
     var err_txt:      u8[>..] = [];
@@ -1071,7 +1079,13 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     g_sh_claims_rc = 0;
     g_sh_verify_out.clear();
     g_sh_verify_rc = 0;
-    if !no_bce {
+    g_sh_query_out.clear();
+    g_sh_query_rc = 0;
+    if want_query {
+        g_sh_query_rc = cq_run_query(g_sh_query_subcmd[..], g_sh_query_target[..],
+                                     g_sh_query_store[..], claims_json, g_sh_query_out);
+    }
+    if !no_bce && !want_query {
         g_bce_collect_claims = want_claims || want_verify;
         comp_bce_program();
         g_bce_collect_claims = false;

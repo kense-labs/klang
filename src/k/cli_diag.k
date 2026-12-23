@@ -1,5 +1,55 @@
 // Self-hosted `--diagnostics json` renderer, migrated from src/main.cpp.
 
+// Infers a stable machine-readable diagnostic code (inspired by Blood's stable JSON error codes)
+// without altering the existing diagnostic wire protocol or breaking v1.0 JSON consumers.
+fn sh_infer_diag_code(msg: const u8[:]) -> const u8[:] {
+    if sh_contains(msg, "already moved") || sh_contains(msg, "after move") || sh_contains(msg, "been moved") ||
+       sh_contains(msg, "consumed") && sh_contains(msg, "use") {
+        return "use_after_move";
+    }
+    if sh_contains(msg, "not consumed") || sh_contains(msg, "unconsumed") || sh_contains(msg, "must be consumed") ||
+       sh_contains(msg, "linear") && sh_contains(msg, "handle") {
+        return "linear_not_consumed";
+    }
+    if sh_contains(msg, "escapes") || sh_contains(msg, "outlives") || sh_contains(msg, "dangling") ||
+       sh_contains(msg, "shrink") || sh_contains(msg, "live borrow") {
+        return "borrow_violation";
+    }
+    if sh_contains(msg, "pure fn") {
+        return "purity_violation";
+    }
+    if sh_contains(msg, "needs ") || sh_contains(msg, "capability") {
+        return "cap_missing";
+    }
+    if sh_contains(msg, "unhandled error") || sh_contains(msg, "fails {") || sh_contains(msg, "fail ") {
+        return "unhandled_failure";
+    }
+    if sh_contains(msg, "refinement") || sh_contains(msg, "where ") {
+        return "refinement_violation";
+    }
+    if sh_contains(msg, "undefined") || sh_contains(msg, "unknown identifier") || sh_contains(msg, "not found") {
+        return "undefined_symbol";
+    }
+    if sh_contains(msg, "type mismatch") || sh_contains(msg, "cannot convert") || sh_contains(msg, "expected type") ||
+       sh_contains(msg, "incompatible type") {
+        return "type_mismatch";
+    }
+    if sh_contains(msg, "checkfree") || sh_contains(msg, "abortfree") || sh_contains(msg, "bounds") {
+        return "safety_check";
+    }
+    if sh_contains(msg, "deprecated") {
+        return "deprecated";
+    }
+    if sh_contains(msg, "import") {
+        return "import_error";
+    }
+    if sh_contains(msg, "expected ") || sh_contains(msg, "unexpected ") || sh_contains(msg, "unterminated") ||
+       sh_contains(msg, "carriage return") || sh_contains(msg, "NUL character") {
+        return "syntax_error";
+    }
+    return "compile_diagnostic";
+}
+
 fn sh_append_diag_where(out: u8[>..]&, has_loc: bool, file: const u8[:], line: i64, col: i64, endline: i64, endcol: i64) {
     if !has_loc { return; }
     out.append(", \"file\": ");
@@ -49,6 +99,8 @@ fn sh_render_diagnostics_json(out: u8[>..]&, packed: const u8[:]) {
         if i > 0 { out.append(",\n  {"); } else { out.append("\n  {"); }
         out.append("\"severity\": \"");
         out.append(if warning { "warning" } else { "error" });
+        out.append("\", \"code\": \"");
+        out.append(sh_infer_diag_code(packed[ma..mb]));
         out.append("\", \"message\": ");
         sh_append_json_quoted(out, packed[ma..mb]);
         if sb > sa {

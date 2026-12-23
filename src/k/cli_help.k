@@ -114,6 +114,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               check      Parse and typecheck a program, and run nothing.
               claims     Print per-function compiler claims, bounds proofs, and FFI assumptions.
               verify     Discharge contracts via pure-K built-in theorem prover (or optional --solver z3).
+              query      Query definition-addressed call graph, hashes, and test impact (.k/store).
               doc        Show or export documentation for K files and symbols.
               fetch      Fetch the packages a program declares.
               cache      Report, prune, or clean K_HOME build artifacts.
@@ -272,6 +273,21 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
         out.push('\n');
         sh_append_compile_options(out);
         out.append(ext_compile_opts);
+        return true;
+    }
+    if sh_bytes_eq(topic, "query") {
+        out.append("""
+            usage: k query <subcmd> [target] <file.k> [--json] [--store <dir>]
+
+            Subcommands:
+              list        List all indexed definitions with canonical sig_hash & body_hash
+              def         Show full definition metadata, hashes, direct callers & callees
+              callers     List direct callers of a function
+              callees     List direct callees of a function
+              impact      Compute reverse-impact closure (affected defs & test_* functions)
+              store-sync  Update .k/store/v1 snapshot and report changed/affected items
+              store-diff  Diff against .k/store/v1 snapshot without writing
+            """);
         return true;
     }
     if sh_bytes_eq(topic, "claims") {

@@ -13,6 +13,7 @@ import os;
 import .strutil;
 import .fsutil;
 import .sha256;
+import .def_store;
 import .verify_native;
 import .compiler.token;
 import .compiler.ast;
@@ -10067,20 +10068,13 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                         } else if use_builtin {
                             var cfile: u8[>..] = [];
                             var can_c = false;
-                            if program_key.len > 0 {
-                                if spec_keys.len == sp_i * 64 {
-                                    var rec: u8[>..] = [];
-                                    vsmt_build_fn_record(fid, rec);
-                                    rec.push(0);
-                                    vsmt_append_spec_sig(cur_sp, rec);
-                                    dump_node(rec, g_tc_specs[cur_sp as i64].body, 0);
-                                    sh_sha256_hex(rec[..], spec_keys);
-                                }
-                                var bkey: u8[>..] = "builtin-v5\0";
-                                if opts.no_mutant { bkey.append("nm\0"); }
-                                bkey.append(program_key[..]);
-                                bkey.append(spec_keys[sp_i * 64..(sp_i + 1) * 64]);
-                                sh_append_i64(bkey, ec);
+                            if !opts.no_cache {
+                                // Modular definition-addressed `builtin-v6` proof cache:
+                                // isolates proofs from comments, unrelated functions, and non-spec
+                                // callee body edits while remaining fail-closed on any contract,
+                                // revealed spec, const global, struct invariant, or broadcast change.
+                                var bkey: u8[>..] = [];
+                                ds_build_modular_proof_key(fid, cur_sp, ec, opts.no_mutant, bkey);
                                 can_c = vsmt_cache_path("builtin", 0, bkey[..], cfile);
                             }
                             if can_c && file_exists(cfile[..]) {

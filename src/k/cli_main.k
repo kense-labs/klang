@@ -34,10 +34,10 @@ import .compiler.lsp_server;
 const SH_CLI_RC_RUN_JIT: i64 = 256;
 
 const SH_CLI_VERBS_NUL: const u8[:] =
-    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0sbom\0symbolize\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
+    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0query\0publish\0sbom\0symbolize\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
 
 const SH_CLI_VERBS_NL: const u8[:] =
-    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\nsbom\nsymbolize\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
+    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\nquery\npublish\nsbom\nsymbolize\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
 
 struct CliDiagRel {
     msg_o:   i64 = 0, msg_l: i64 = 0,
@@ -721,6 +721,9 @@ struct CliConfig {
     verify_cert_o:     i64         = 0, verify_cert_l: i64 = 0,
     verify_chkcert_o:  i64         = 0, verify_chkcert_l: i64 = 0,
     verify_smt2_o:     i64         = 0, verify_smt2_l: i64 = 0,
+    query_sub_o:       i64         = 0, query_sub_l: i64 = 0,
+    query_tgt_o:       i64         = 0, query_tgt_l: i64 = 0,
+    query_store_o:     i64         = 0, query_store_l: i64 = 0,
     verify_timeout_ms: i64         = 5000,
     verify_unwind:     i64         = 16,
     verify_no_cache:   bool        = false, verify_replay: bool = false, verify_no_mutant: bool = false,
@@ -733,6 +736,7 @@ struct CliConfig {
     noelide:           bool        = false, norestrict: bool = false, stacks: bool = false, stats: bool = false,
     claims_mode:       bool        = false, claims_json: bool = false, claims_fail_ffi: bool = false,
     verify_mode:       bool        = false,
+    query_mode:        bool        = false,
     mc_fb_report:      bool        = false, mc_fb_json: bool = false,
     jit:               bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
     wasi:              bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
@@ -1229,6 +1233,13 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         if cfg.mc_fb_report { sh_flags |= 8388608; }
         if cfg.mc_fb_json { sh_flags |= 16777216; }
         if cfg.verify_mode { sh_flags |= 33554432; }
+        if cfg.query_mode { sh_flags |= 67108864; }
+        g_sh_query_subcmd.clear();
+        if cfg.query_sub_l > 0 { g_sh_query_subcmd.append(cli_cfg_s(cfg_buf, cfg.query_sub_o, cfg.query_sub_l)); }
+        g_sh_query_target.clear();
+        if cfg.query_tgt_l > 0 { g_sh_query_target.append(cli_cfg_s(cfg_buf, cfg.query_tgt_o, cfg.query_tgt_l)); }
+        g_sh_query_store.clear();
+        if cfg.query_store_l > 0 { g_sh_query_store.append(cli_cfg_s(cfg_buf, cfg.query_store_o, cfg.query_store_l)); }
         g_sh_claims_only.clear();
         if cfg.claims_only_l > 0 {
             g_sh_claims_only.append(cli_cfg_s(cfg_buf, cfg.claims_only_o, cfg.claims_only_l));
@@ -1356,6 +1367,11 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                         write_stdout(g_sh_verify_out[..]);
                         flush_stdout();
                         code = g_sh_verify_rc;
+                        done = true;
+                    } else if cfg.query_mode {
+                        write_stdout(g_sh_query_out[..]);
+                        flush_stdout();
+                        code = g_sh_query_rc;
                         done = true;
                     } else if cfg.mc_fb_report {
                         write_stdout(g_sh_mcfb_out[..]);
@@ -1848,6 +1864,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var verify_chkcert:    u8[>..] = [];
     var verify_smt2:       u8[>..] = [];
     var verify_dir:        u8[>..] = [];
+    var query_sub:         u8[>..] = [];
+    var query_tgt:         u8[>..] = [];
+    var query_store:       u8[>..] = [];
     var verify_timeout_ms: i64     = 5000;
     var verify_unwind:     i64     = 16;
     var verify_no_cache = false;
@@ -1932,7 +1951,10 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         else if arg == "--only" && i + 1 < a_off.len {
             i += 1; claims_only.clear(); claims_only.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
         }
-        else if arg == "--json" && (verb[..] == "claims" || verb[..] == "verify") { claims_json = true; }
+        else if arg == "--json" && (verb[..] == "claims" || verb[..] == "verify" || verb[..] == "query") { claims_json = true; }
+        else if arg == "--store" && verb[..] == "query" && i + 1 < a_off.len {
+            i += 1; query_store.clear(); query_store.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
+        }
         else if arg == "--fail-on-assumed-ffi" && verb[..] == "claims" { claims_fail_ffi = true; }
         else if arg == "--solver" && verb[..] == "verify" && i + 1 < a_off.len {
             i += 1; verify_solver.clear(); verify_solver.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]);
@@ -2147,8 +2169,16 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
             }
         }
         else {
-            files_nul.append(arg); files_nul.push(0);
-            file_count += 1;
+            if verb[..] == "query" && query_sub.len == 0 {
+                query_sub.append(arg);
+            } else if verb[..] == "query" && query_tgt.len == 0 &&
+                      (query_sub[..] == "def" || query_sub[..] == "callers" ||
+                       query_sub[..] == "callees" || query_sub[..] == "impact") {
+                query_tgt.append(arg);
+            } else {
+                files_nul.append(arg); files_nul.push(0);
+                file_count += 1;
+            }
         }
         i += 1;
     }
@@ -2239,6 +2269,13 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         }
         if !optset { optlevel = 0; }
         nocgen = true;
+    } else if verb[..] == "query" {
+        if query_sub.len == 0 {
+            return cli_usage_error(verb[..], wants_json, "usage: k query <list|def|callers|callees|impact|store-sync|store-diff> [target] <file.k> [--json]");
+        }
+        if !optset { optlevel = 0; }
+        nocgen = true;
+        nobce = true;
     } else if verb[..] == "fetch" {
         parseonly = true;
     } else if verb[..] == "build" {
@@ -2387,6 +2424,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         noelide:           noelide, norestrict: norestrict, stacks: stacks, stats: stats,
         claims_mode:       verb[..] == "claims", claims_json: claims_json, claims_fail_ffi: claims_fail_ffi,
         verify_mode:       verb[..] == "verify",
+        query_mode:        verb[..] == "query",
         mc_fb_report:      mc_fb_report, mc_fb_json: mc_fb_json,
         jit:               jit, standalone: standalone, shared: shared, library: library,
         wasi:              wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
@@ -2421,6 +2459,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.verify_cert_o = cfg_buf.len; cfg.verify_cert_l = verify_cert.len; cfg_buf.append(verify_cert[..]);
     cfg.verify_chkcert_o = cfg_buf.len; cfg.verify_chkcert_l = verify_chkcert.len; cfg_buf.append(verify_chkcert[..]);
     cfg.verify_smt2_o = cfg_buf.len; cfg.verify_smt2_l = verify_smt2.len; cfg_buf.append(verify_smt2[..]);
+    cfg.query_sub_o = cfg_buf.len; cfg.query_sub_l = query_sub.len; cfg_buf.append(query_sub[..]);
+    cfg.query_tgt_o = cfg_buf.len; cfg.query_tgt_l = query_tgt.len; cfg_buf.append(query_tgt[..]);
+    cfg.query_store_o = cfg_buf.len; cfg.query_store_l = query_store.len; cfg_buf.append(query_store[..]);
 
     var tclooked = false;
     var havetc = false;
