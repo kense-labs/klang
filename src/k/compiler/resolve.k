@@ -460,7 +460,7 @@ recursive fn eb_walk_node(nid: u32) {
         eb_walk_node(n.b);
         return;
     }
-    if k == NK_REVEAL || k == NK_BROADCAST_USE || k == NK_TRY_PROP || k == NK_FAIL {
+    if k == NK_REVEAL || k == NK_BROADCAST_USE || k == NK_TRY_PROP || k == NK_FAIL || k == NK_PROVIDE {
         eb_walk_node(n.a);
         return;
     }
@@ -940,11 +940,13 @@ fn comp_resolve_types() -> i64 {
             res_error_at(i as u32, orig.detail_id, g_res_msg[..], 0);
         }
         var target_id = i as u32;
+        var ref_aid: u32 = NO_ID;
         var depth: i64 = 0;
         while g_ast_types[target_id as i64].kind == TY_UNRESOLVED && depth <= g_ast_aliases.len {
             let cur = g_ast_types[target_id as i64];
             let sk, aid, _ = res_lookup_type(ast_str(cur.name), ast_str(cur.ns));
             if sk != SYM_ALIAS { break; }
+            if ref_aid == NO_ID && g_ast_aliases[aid as i64].where_expr != NO_ID { ref_aid = aid; }
             target_id = g_ast_aliases[aid as i64].type_id;
             depth += 1;
         }
@@ -967,6 +969,7 @@ fn comp_resolve_types() -> i64 {
             nt.flags = target.flags | TYF_VARMODE | (orig.flags & (TYF_CONST | TYF_OWNS));
             nt.flags2 = target.flags2 | TYF2_ALIAS_USE;
             nt.detail_id = i as u32;
+            if ref_aid != NO_ID { nt.alias_id = ref_aid; }
             g_ast_types[i] = nt;
         } else {
             var nt = target;
@@ -975,6 +978,7 @@ fn comp_resolve_types() -> i64 {
             nt.fileidx = orig.fileidx;
             nt.flags = target.flags | (orig.flags & (TYF_CONST | TYF_OWNS));
             nt.flags2 = target.flags2 | TYF2_ALIAS_USE;
+            if ref_aid != NO_ID { nt.alias_id = ref_aid; }
             g_ast_types[i] = nt;
         }
         i += 1;

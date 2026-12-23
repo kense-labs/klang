@@ -107,6 +107,7 @@ fn ds_append_fn_sig_payload(fid: u32, out: u8[>..]&) {
     out.append(ast_str(f.qname)); out.push(0);
     sh_append_i64(out, f.flags); out.push(':');
     sh_append_i64(out, f.flags2); out.push(':');
+    sh_append_i64(out, f.caps_mask); out.push(':');
     sh_append_i64(out, f.task_comb); out.push(0);
 
     var gi: u32 = 0;

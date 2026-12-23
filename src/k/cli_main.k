@@ -2173,7 +2173,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                 query_sub.append(arg);
             } else if verb[..] == "query" && query_tgt.len == 0 &&
                       (query_sub[..] == "def" || query_sub[..] == "callers" ||
-                       query_sub[..] == "callees" || query_sub[..] == "impact") {
+                       query_sub[..] == "callees" || query_sub[..] == "impact" ||
+                       query_sub[..] == "caps") {
                 query_tgt.append(arg);
             } else {
                 files_nul.append(arg); files_nul.push(0);

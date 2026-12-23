@@ -97,7 +97,8 @@ fn plain""").replace("inc(plain(3))", "inc(copy(plain(3)))"))
         result = verify("--no-cache", "--check-freeze", lock, prefix=prefix)
         expected.append(dict(prefix=prefix, result=result))
     assert batch("inc\r\ncopy", *args)["scopes"] == expected
-    assert batch("inc\ncopy\n", "--check-freeze", root)["scopes"][0]["result"]["summary"]["cached_hits"] == 0
+    first_batch = batch("inc\ncopy\n", "--check-freeze", root)
+    assert [s["result"]["summary"]["cached_hits"] for s in first_batch["scopes"]] == [2, 0]
     warm = batch("inc\ncopy\n", "--check-freeze", root)
     assert [s["result"]["summary"]["cached_hits"] for s in warm["scopes"]] == [2, 1]
     mixed = batch("inc\nmissing\ncopy", "--no-cache", ok=False)

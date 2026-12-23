@@ -46,7 +46,8 @@ k file.k [options] [-- program args...]
 | `k check file.k` | Parse and typecheck the program, and write and run nothing ([§4](#4-checking-a-program)). |
 | `k claims file.k` | Emit per-function compiler safety claims, BCE bounds proofs, and reachable FFI assumptions (`--only`, `--json`, `--fail-on-assumed-ffi`). |
 | `k verify file.k` | Run self-closing formal mathematical contract verification using K's **built-in pure-K prover** (`--solver builtin` by default, zero external dependencies; optional `--solver z3`), supporting modular interprocedural `requires`/`ensures` calls, sound inductive `recursive fn` + `decreases`, `nowrap fn`/`default nowrap;` overflow-free verification, nested inductive `while`/`for` `invariant`/`decreases` (with early `return`/`break`/`continue` and Zero-TCB Template Houdini invariant synthesis), nested scalar `struct` params/returns with automatic `struct invariant` injection, flow-sensitive nullable `T&?` null-safety, multi-return `result_0..result_7` contracts, exact wrapping `as!`, sub-slices (`xs[lo..hi]`), payload `enum` ADTs & `match`, finite-float `Real` contracts (`--solver z3`), runtime-erased `ghost` bindings/blocks, mutable slice `select`/`store` & `old(xs[k])`, bitwise/shift/div/mod, `assert(...)`, vacuity checks (`Vacuous`), planted-mutant able-to-fail checks (`Weak-Spec`), SHA-256 proof caching, `--freeze`/`--check-freeze`, `--sarif`, `--proof-cert`, `--dir` recursive verification, `--emit-repro`/`--replay`, and C11 `--emit-bmc`/`--bmc` CBMC harness export. |
-| `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` files and `fn test_*()` / `async fn test_*()` cases ([§9](#running-tests)). |
+| `k query <subcmd> [target] file.k` | Query the definition-addressed call graph, canonical `sig_hash`/`body_hash`, static capability sets (`caps`), and reverse test impact (`list`, `def`, `callers`, `callees`, `caps`, `impact`, `store-sync`, `store-diff`, `--json`). |
+| `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` files and `fn test_*()` / `async fn test_*()` cases (`--affected`, `--seed <u64>`, [§9](#running-tests)). |
 | `k doc [file.k\|dir...]` | Extract and format K documentation comments as text, Markdown or JSON ([§9](#documentation-generation)). |
 | `k fetch file.k` | Fetch the packages the program declares ([§7](#7-packages)). |
 | `k cache stats` | Report the disk use of shared caches and project build intermediates ([§7](#cache-usage-and-pruning)). |
@@ -578,6 +579,8 @@ k test                       # discover and run *_test.k / test_*.k under .
 k test --filter async        # run only tests whose label contains "async"
 k test --list --json         # list discovered tests as JSON
 k test --build --fail-fast   # compile each test with the native C toolchain
+k test --affected            # run only test_* cases transitively affected by definition edits (.k/store)
+k test --seed 12345          # inject K_TEST_SEED for deterministic stdlib/testing.k Tape runs
 ```
 
 `k test` recursively scans files or directories (skipping dot-directories,

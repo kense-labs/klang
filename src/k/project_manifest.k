@@ -182,7 +182,7 @@ fn kp_parse(s: const u8[:], m: KpMeta&, deps: KpDep[>..]&, members: KpMember[>..
                 if section == "package" {
                     if key == "name" && kp_package_name(value) { m.name = value; }
                     else if key == "version" && value.len <= 127 && kp_valid(value) { m.version = value; }
-                    else if key != "license" && key != "description" && key != "edition" { return false; }
+                    else if key != "license" && key != "description" && key != "edition" && key != "capabilities" { return false; }
                 } else if section == "build" && key == "entry" { m.entry = value; }
                 else if section == "build" && key == "output" { m.output = value; }
                 else if section == "test" && key == "directory" { m.tests = value; }

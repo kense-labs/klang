@@ -139,6 +139,7 @@ const NK_BROADCAST_USE: u8 = 43; // `broadcast use lemma_path;` ambient lemma ac
 const NK_TRY_PROP:      u8 = 44; // `expr?` checked error / optional propagation
 const NK_FAIL:          u8 = 45; // `fail expr;` typed error return inside `fails { ... }`
 const NK_CATCH:         u8 = 46; // `expr catch [|e|] body` inline error handler
+const NK_PROVIDE:       u8 = 47; // `provide { Cap = expr, ... } { body }` static capability scope
 
 // Node flags (per-kind bit meanings)
 const NF_FLAG0: u16 = 1;  // IntLit.uns, BoolLit.val, StrLit.multiline, AsCast.unchecked, Dot.optchain,
@@ -190,6 +191,64 @@ const FNF2_EXPORT_RAW:     u32 = 256;
 const FNF2_PROOF:          u32 = 512;  // `proof fn` verified lemma (erased from runtime codegen)
 const FNF2_OPAQUE:         u32 = 1024; // `opaque spec fn` (body hidden until `reveal(f)`)
 const FNF2_BROADCAST:      u32 = 2048; // `broadcast proof fn` (ambiently instantiable via `broadcast use`)
+const FNF2_HAS_NEEDS:      u32 = 4096; // Function declares explicit static capability set (`needs { ... }`)
+
+// Static capability lattice bits (AstFn.caps_mask, NK_PROVIDE.flags)
+const CAP_FS:      u32 = 1;
+const CAP_NET:     u32 = 2;
+const CAP_CLOCK:   u32 = 4;
+const CAP_RAND:    u32 = 8;
+const CAP_ENV:     u32 = 16;
+const CAP_PROC:    u32 = 32;
+const CAP_CONSOLE: u32 = 64;
+const CAP_THREADS: u32 = 128;
+const CAP_FFI:     u32 = 256;
+const CAP_ASYNC:   u32 = 512;
+const CAP_ALL:     u32 = 1023;
+
+fn ast_cap_bit_of_name(name: const u8[:]) -> u32 {
+    if sh_bytes_eq(name, "Fs") { return CAP_FS; }
+    if sh_bytes_eq(name, "Net") { return CAP_NET; }
+    if sh_bytes_eq(name, "Clock") { return CAP_CLOCK; }
+    if sh_bytes_eq(name, "Rand") { return CAP_RAND; }
+    if sh_bytes_eq(name, "Env") { return CAP_ENV; }
+    if sh_bytes_eq(name, "Proc") { return CAP_PROC; }
+    if sh_bytes_eq(name, "Console") { return CAP_CONSOLE; }
+    if sh_bytes_eq(name, "Threads") { return CAP_THREADS; }
+    if sh_bytes_eq(name, "Ffi") { return CAP_FFI; }
+    if sh_bytes_eq(name, "Async") { return CAP_ASYNC; }
+    return 0;
+}
+
+fn ast_append_caps_csv(out: u8[>..]&, mask: u32) {
+    var first = true;
+    if (mask & CAP_FS) != 0 { if !first { out.append(", "); } out.append("Fs"); first = false; }
+    if (mask & CAP_NET) != 0 { if !first { out.append(", "); } out.append("Net"); first = false; }
+    if (mask & CAP_CLOCK) != 0 { if !first { out.append(", "); } out.append("Clock"); first = false; }
+    if (mask & CAP_RAND) != 0 { if !first { out.append(", "); } out.append("Rand"); first = false; }
+    if (mask & CAP_ENV) != 0 { if !first { out.append(", "); } out.append("Env"); first = false; }
+    if (mask & CAP_PROC) != 0 { if !first { out.append(", "); } out.append("Proc"); first = false; }
+    if (mask & CAP_CONSOLE) != 0 { if !first { out.append(", "); } out.append("Console"); first = false; }
+    if (mask & CAP_THREADS) != 0 { if !first { out.append(", "); } out.append("Threads"); first = false; }
+    if (mask & CAP_FFI) != 0 { if !first { out.append(", "); } out.append("Ffi"); first = false; }
+    if (mask & CAP_ASYNC) != 0 { if !first { out.append(", "); } out.append("Async"); first = false; }
+}
+
+fn ast_append_caps_json(out: u8[>..]&, mask: u32) {
+    out.push('[');
+    var first = true;
+    if (mask & CAP_FS) != 0 { if !first { out.push(','); } out.append("\"Fs\""); first = false; }
+    if (mask & CAP_NET) != 0 { if !first { out.push(','); } out.append("\"Net\""); first = false; }
+    if (mask & CAP_CLOCK) != 0 { if !first { out.push(','); } out.append("\"Clock\""); first = false; }
+    if (mask & CAP_RAND) != 0 { if !first { out.push(','); } out.append("\"Rand\""); first = false; }
+    if (mask & CAP_ENV) != 0 { if !first { out.push(','); } out.append("\"Env\""); first = false; }
+    if (mask & CAP_PROC) != 0 { if !first { out.push(','); } out.append("\"Proc\""); first = false; }
+    if (mask & CAP_CONSOLE) != 0 { if !first { out.push(','); } out.append("\"Console\""); first = false; }
+    if (mask & CAP_THREADS) != 0 { if !first { out.push(','); } out.append("\"Threads\""); first = false; }
+    if (mask & CAP_FFI) != 0 { if !first { out.push(','); } out.append("\"Ffi\""); first = false; }
+    if (mask & CAP_ASYNC) != 0 { if !first { out.push(','); } out.append("\"Async\""); first = false; }
+    out.push(']');
+}
 
 // TaskAwait kinds (AstCallData.task_await)
 const TAW_NONE:  u8 = 0;
@@ -213,6 +272,7 @@ struct AstType {
     sub:         u32     = NO_ID, // sub TypeId, or struct_id/enum_id for resolved TY_STRUCT/TY_ENUM
     size_expr:   u32     = NO_ID, // NodeId for A_FIXED / A_LIMITED / callable capacity
     detail_id:   u32     = NO_ID, // Identity of underlying type detail (shared across ConstOf/aliases)
+    alias_id:    u32     = NO_ID, // Originating refined AstAlias id (if `type T = Base where P`)
     variant_idx: u32     = NO_ID, // Resolved variant index in enum for TY_VARIANT
     ebind:       i32     = 0,     // Expansion binding id (BindExpansionNames)
     name:        AstSpan = AstSpan {},
@@ -444,6 +504,7 @@ struct AstFn {
     fails_res_enum:     u32     = NO_ID, // Synthesized __k_res_<fn> EnumId
     fails_err_enum:     u32     = NO_ID, // Synthesized __k_err_<fn> EnumId (when fails_len >= 2)
     fails_ok_ty:        u32     = NO_ID, // Original Ok return TypeId (NO_ID for void)
+    caps_mask:          u32     = 0,     // Declared static capability bitmask (`needs { ... }`)
 }
 
 struct AstStruct {
@@ -522,8 +583,9 @@ struct AstAlias {
     col:      u32     = 0,
     end_line: u32     = 0,
     end_col:  u32     = 0,
-    fileidx:  i32     = 0,
-    type_id:  u32     = NO_ID,
+    fileidx:    i32     = 0,
+    type_id:    u32     = NO_ID,
+    where_expr: u32     = NO_ID, // Optional refinement predicate `where <expr>` (uses `self`)
 }
 
 struct AstImport {

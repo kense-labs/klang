@@ -285,6 +285,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               callers     List direct callers of a function
               callees     List direct callees of a function
               impact      Compute reverse-impact closure (affected defs & test_* functions)
+              caps        Inspect static capability requirements (needs { ... }) per function
               store-sync  Update .k/store/v1 snapshot and report changed/affected items
               store-diff  Diff against .k/store/v1 snapshot without writing
             """);
@@ -478,6 +479,9 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
 
             Options:
               --filter pattern      Only run tests whose name contains pattern.
+              --affected            Only run tests impacted by changes since the .k/store snapshot.
+              --store dir           Directory for the definition-addressed store (default .k/store).
+              --seed u64            Set deterministic K_TEST_SEED for testing::Tape tests.
               --list                List discovered tests without running them.
               --require-tests       Fail if no test matches the selection.
               --build               Build each test with the native C compiler instead of TinyCC.
@@ -783,7 +787,12 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
         return sh_bytes_eq(arg, "--show") || sh_bytes_eq(arg, "--manifest") || sh_bytes_eq(arg, "-f");
     }
     if sh_bytes_eq(verb, "test") {
-        return sh_bytes_eq(arg, "--filter") || sh_bytes_eq(arg, "--timeout") || sh_bytes_eq(arg, "--max-output");
+        return sh_bytes_eq(arg, "--filter") || sh_bytes_eq(arg, "--timeout") ||
+               sh_bytes_eq(arg, "--max-output") || sh_bytes_eq(arg, "--store") ||
+               sh_bytes_eq(arg, "--seed");
+    }
+    if sh_bytes_eq(verb, "query") {
+        return sh_bytes_eq(arg, "--store");
     }
     if sh_bytes_eq(verb, "doc") {
         return sh_bytes_eq(arg, "--symbol") || sh_bytes_eq(arg, "--format");

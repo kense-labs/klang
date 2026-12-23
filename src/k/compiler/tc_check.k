@@ -9138,6 +9138,7 @@ recursive fn tc_check_spec_body_once(spec_id: u32, call_arg_base: i64, call_arg_
     g_tc_rebuilding = false;
     g_tc_pathslive = false;
     if (f.flags & FNF_PURE) != 0 { g_tc_has_pure = true; }
+    if (f.flags2 & FNF2_HAS_NEEDS) != 0 { g_tc_has_caps = true; }
     let has_explicit_rets = tc_spec_signature(spec_id, sp, f, fr_idx);
 
     // Synthetic task join functions (`native_task`, `task_join`, `task_select`) have empty bodies
@@ -20575,6 +20576,11 @@ recursive fn tc_check_other_expr(nid: u32, expected: u32) -> TcVal {
     if k == NK_FAIL { return tc_check_fail_node(nid); }
     if k == NK_TRY_PROP { return tc_check_try_prop(nid, expected); }
     if k == NK_CATCH { return tc_check_catch_node(nid, expected); }
+    if k == NK_PROVIDE {
+        let pv = tc_check_block(n.a, expected, true);
+        if !tc_stopped() { tc_set_node_ty(nid, pv.type_id); }
+        return pv;
+    }
     if k == NK_MATCHEXPR { return tc_check_match(nid, expected); }
     if k == NK_LOOPEXPR { return tc_check_loop(nid, expected); }
     if k == NK_EARLYBLOCK { return tc_check_earlyblock(nid, expected); }
@@ -23395,7 +23401,12 @@ fn comp_typecheck_program(library: bool = false, nomain: bool = false) -> i64 {
     tc_check_defers();
     let _ = tc_root_finish(cp_df);
 
-    // 4. Post-specialization ownership flow, task liveness, and pure function passes
+    // 4. Post-specialization capability, ownership flow, task liveness, and pure function passes
+    if ast_error_count() == 0 && !g_tc_cancelled {
+        let cp_cap = tc_root_mark();
+        tc_check_capabilities_program();
+        let _ = tc_root_finish(cp_cap);
+    }
     if ast_error_count() == 0 {
         let cp_tb = tc_root_mark();
         tc_resolve_pending_task_boxes();

@@ -498,10 +498,20 @@ if(K_BUILD_LSP_TESTS)
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/native_verify_cache.py" "$<TARGET_FILE:k>")
         add_test(NAME stdlib_verify_gate_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/stdlib_verify_gate.py" "$<TARGET_FILE:k>")
+        add_test(NAME blood_m1_store_query_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/blood_m1_store_query_test.py" "$<TARGET_FILE:k>")
+        add_test(NAME blood_m2_fails_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/blood_m2_fails_test.py" "$<TARGET_FILE:k>")
+        add_test(NAME blood_m3_caps_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/blood_m3_caps_test.py" "$<TARGET_FILE:k>")
+        add_test(NAME blood_m4_refinement_testing_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/blood_m4_refinement_testing_test.py" "$<TARGET_FILE:k>")
         find_program(K_Z3_EXE NAMES z3 PATHS /opt/homebrew/bin /usr/local/bin)
         if(K_Z3_EXE)
             add_test(NAME formal_verification_test
                 COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/verification/verify_all.py")
+            add_test(NAME blood_soundness_z3_test
+                COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/formal/blood_optimization_soundness.py")
         endif()
         add_test(NAME term_pty_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/term_pty_test.py" "$<TARGET_FILE:k>")

@@ -1074,6 +1074,8 @@ var g_tc_has_task_holder_loans: bool               = false;
 var g_tc_has_task_resize_loans: bool               = false;
 var g_tc_has_ownership:         bool               = false;
 var g_tc_has_pure:              bool               = false;
+var g_tc_has_caps:              bool               = false;
+var g_tc_spec_caps:             u32[>..<]          = [];
 var g_tc_has_threads:           bool               = false;
 var g_tc_global_vds:            u32[>..<]          = [];
 var g_tc_thread_globals:        u32[>..<]          = [];
@@ -1608,6 +1610,8 @@ fn tc_reset() {
     g_tc_has_task_holder_loans = false;
     g_tc_has_ownership = false;
     g_tc_has_pure = false;
+    g_tc_has_caps = false;
+    g_tc_spec_caps.clear();
     g_tc_has_threads = false;
     g_tc_global_vds.clear();
     g_tc_thread_globals.clear();

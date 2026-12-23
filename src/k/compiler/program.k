@@ -820,6 +820,7 @@ fn comp_load_program_fs_ov(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
     }
     if !g_prog_keep_srcs && ast_error_count() == 0 {
         let _ = comp_resolve_types();
+        if ast_error_count() == 0 { comp_lower_refinements(); }
     }
     return ast_error_count();
 }

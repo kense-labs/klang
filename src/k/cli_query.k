@@ -204,6 +204,48 @@ fn cq_run_query(subcmd: const u8[:], target: const u8[:], store_path: const u8[:
         return 0;
     }
 
+    if sh_bytes_eq(subcmd, "caps") {
+        let fid = cq_find_fn(target);
+        if fid == NO_ID {
+            if as_json {
+                out.append("{\"error\":\"definition_not_found\",\"target\":");
+                sh_append_json_quoted(out, target);
+                out.append("}\n");
+            } else {
+                out.append("k query caps: definition not found: ");
+                out.append(target); out.push('\n');
+            }
+            return 1;
+        }
+        let f = g_ast_fns[fid as i64];
+        let explicit = (f.flags2 & FNF2_HAS_NEEDS) != 0;
+        let decl_mask = if explicit { f.caps_mask } else { 0 };
+        var inf_mask: u32 = 0;
+        var spi: i64 = 0;
+        while spi < g_tc_specs.len {
+            if g_tc_specs[spi].fn_id == fid && spi < g_tc_spec_caps.len {
+                inf_mask = inf_mask | g_tc_spec_caps[spi];
+            }
+            spi += 1;
+        }
+        if as_json {
+            out.push('{');
+            sh_json_member_str(out, false, "qname", ast_str(f.qname));
+            sh_json_member_bool(out, true, "explicit_needs", explicit);
+            sh_json_key(out, true, "declared_caps");
+            ast_append_caps_json(out, decl_mask);
+            sh_json_key(out, true, "inferred_caps");
+            ast_append_caps_json(out, inf_mask);
+            out.append("}\n");
+        } else {
+            out.append("fn "); out.append(ast_str(f.qname));
+            out.append(" declared={"); ast_append_caps_csv(out, decl_mask);
+            out.append("} inferred={"); ast_append_caps_csv(out, inf_mask);
+            out.append("}\n");
+        }
+        return 0;
+    }
+
     if sh_bytes_eq(subcmd, "callers") || sh_bytes_eq(subcmd, "callees") {
         let fid = cq_find_fn(target);
         if fid == NO_ID {

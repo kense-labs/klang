@@ -5,6 +5,7 @@ namespace testing;
 
 import std;
 import fmt;
+import os;
 
 root struct Suite {
     name:     u8[>..] = [],
@@ -210,4 +211,201 @@ fn bench_format(name: const u8[:], b: BenchResult, out: u8[>..]&) {
         out.append(" MB/s=");
         fmt::format_float_fixed(b.mb_per_sec, 2, out);
     }
+}
+
+// ============================================================================
+// Deterministic Testing Primitives (Blood-inspired M4):
+//   - Tape: seeded xorshift64* PRNG driven by `k test --seed <u64>` (K_TEST_SEED)
+//   - FakeClock: deterministic monotonic nanosecond clock
+//   - MemFs: in-memory key-value filesystem for Hermetic tests
+//   - CaptureConsole: in-memory stdout/stderr capture buffer
+// ============================================================================
+
+struct Tape {
+    state: u64 = 0x9e3779b97f4a7c15,
+    calls: u64 = 0,
+}
+
+pure fn tape_from_seed(seed: u64) -> Tape
+    ensures non_zero_state: result.state != 0
+{
+    let s: u64 = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
+    return Tape { state: s, calls: 0 };
+}
+
+fn tape_seed_from_env(fallback: u64 = 1) -> u64 {
+    var raw: u8[>..] = [];
+    if !env("K_TEST_SEED", raw) || raw.len == 0 {
+        return fallback;
+    }
+    var acc: u64 = 0;
+    var saw_digit = false;
+    for i in raw.len {
+        let c = raw[i];
+        if c >= '0' && c <= '9' {
+            acc = acc * 10 + (c - '0');
+            saw_digit = true;
+        } else {
+            break;
+        }
+    }
+    if !saw_digit { return fallback; }
+    return acc;
+}
+
+fn tape_default(fallback: u64 = 1) -> Tape {
+    return tape_from_seed(tape_seed_from_env(fallback));
+}
+
+pure fn tape_step_u64(state: u64) -> u64 {
+    var x: u64 = if state == 0 { 0x9e3779b97f4a7c15 } else { state };
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    return x;
+}
+
+fn tape_next_u64(t: Tape&) -> u64 {
+    let x = tape_step_u64(t.state);
+    t.state = x;
+    t.calls += 1;
+    return x * 0x2545F4914F6CDD1D;
+}
+
+pure fn tape_bound_u64(raw: u64, upper_exclusive: u64) -> u64
+    requires pos: upper_exclusive > 0
+    ensures in_range: result < upper_exclusive
+{
+    return raw % upper_exclusive;
+}
+
+pure fn tape_range_i64(raw: u64, lo: i64, hi: i64) -> i64
+    requires ordered: lo <= hi
+    requires safe_span: lo >= -4611686018427387903 && hi <= 4611686018427387903
+    ensures in_bounds: result >= lo && result <= hi
+{
+    let span: u64 = ((hi - lo) + 1) as u64;
+    let off: u64 = raw % span;
+    return lo + (off as i64);
+}
+
+fn tape_pick_u64(t: Tape&, upper_exclusive: u64) -> u64
+    requires pos: upper_exclusive > 0
+{
+    return tape_bound_u64(tape_next_u64(t), upper_exclusive);
+}
+
+fn tape_pick_i64(t: Tape&, lo: i64, hi: i64) -> i64
+    requires ordered: lo <= hi
+    requires safe_span: lo >= -4611686018427387903 && hi <= 4611686018427387903
+{
+    return tape_range_i64(tape_next_u64(t), lo, hi);
+}
+
+fn tape_pick_bool(t: Tape&) -> bool {
+    return (tape_next_u64(t) & 1) != 0;
+}
+
+fn tape_fill_bytes(t: Tape&, out: u8[>..]&, count: i64) {
+    if count <= 0 { return; }
+    for i in count {
+        out.push((tape_next_u64(t) & 255) as u8);
+    }
+}
+
+struct FakeClock {
+    now_ns: i64 = 0,
+}
+
+pure fn fake_clock_add_ns(cur_ns: i64, delta_ns: i64) -> i64
+    requires non_neg: cur_ns >= 0 && delta_ns >= 0
+    requires no_overflow: delta_ns <= 9223372036854775807 - cur_ns
+    ensures monotonic: result >= cur_ns && result == cur_ns + delta_ns
+{
+    return cur_ns + delta_ns;
+}
+
+fn fake_clock_advance(c: FakeClock&, delta_ns: i64) -> i64 {
+    if delta_ns > 0 && c.now_ns >= 0 && delta_ns <= 9223372036854775807 - c.now_ns {
+        c.now_ns = fake_clock_add_ns(c.now_ns, delta_ns);
+    }
+    return c.now_ns;
+}
+
+fn fake_clock_now_ns(c: FakeClock&) -> i64 {
+    return c.now_ns;
+}
+
+fn fake_clock_sleep_ms(c: FakeClock&, ms: i64) {
+    if ms > 0 && ms <= 9223372036854 {
+        let _ = fake_clock_advance(c, ms * 1000000);
+    }
+}
+
+root struct MemFs {
+    paths:      u8[>..]  = [],
+    path_offs:  i64[>..] = [],
+    path_lens:  i64[>..] = [],
+    blobs:      u8[>..]  = [],
+    blob_offs:  i64[>..] = [],
+    blob_lens:  i64[>..] = [],
+}
+
+fn memfs_find(fs: MemFs&, path: const u8[:]) -> i64 {
+    for i in fs.path_offs.len {
+        let off = fs.path_offs[i];
+        let ln  = fs.path_lens[i];
+        if off >= 0 && ln >= 0 && off + ln <= fs.paths.len {
+            if fs.paths[off..off + ln] == path {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+fn memfs_write_text(fs: MemFs&, path: const u8[:], content: const u8[:]) -> bool {
+    let boff = fs.blobs.len;
+    fs.blobs.append(content);
+    let blen = content.len;
+    let idx = memfs_find(fs, path);
+    if idx >= 0 {
+        fs.blob_offs[idx] = boff;
+        fs.blob_lens[idx] = blen;
+        return true;
+    }
+    let poff = fs.paths.len;
+    fs.paths.append(path);
+    fs.path_offs.push(poff);
+    fs.path_lens.push(path.len);
+    fs.blob_offs.push(boff);
+    fs.blob_lens.push(blen);
+    return true;
+}
+
+fn memfs_read_text(fs: MemFs&, path: const u8[:], out: u8[>..]&) -> bool {
+    let idx = memfs_find(fs, path);
+    if idx < 0 { return false; }
+    let off = fs.blob_offs[idx];
+    let ln  = fs.blob_lens[idx];
+    if off < 0 || ln < 0 || off + ln > fs.blobs.len { return false; }
+    out.append(fs.blobs[off..off + ln]);
+    return true;
+}
+
+fn memfs_exists(fs: MemFs&, path: const u8[:]) -> bool {
+    return memfs_find(fs, path) >= 0;
+}
+
+root struct CaptureConsole {
+    stdout_buf: u8[>..] = [],
+    stderr_buf: u8[>..] = [],
+}
+
+fn capture_console_write(cc: CaptureConsole&, msg: const u8[:]) {
+    cc.stdout_buf.append(msg);
+}
+
+fn capture_console_write_err(cc: CaptureConsole&, msg: const u8[:]) {
+    cc.stderr_buf.append(msg);
 }

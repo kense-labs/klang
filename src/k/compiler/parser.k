@@ -754,6 +754,58 @@ recursive fn ps_parse_expr(p: ParseState&, src: const u8[:]) -> u32 {
         if p.stmt_level { p.stmt_ended = true; }
         return e;
     }
+    if ps_at_ident(p, src, "provide") && ps_peek_kind(p, 1) == TK_LCURLY {
+        ps_next(p, src); // 'provide'
+        ps_next(p, src); // '{'
+        var grant_mask: u32 = 0;
+        let sbase = g_tmp_nodes.len;
+        while !p.failed && ps_kind(p) != TK_RCURLY {
+            let cl, cc = ps_cur_line_col(p);
+            let cname = ps_expect_ident(p, src, "provide capability");
+            if p.failed { break; }
+            let cbit = ast_cap_bit_of_name(ast_str(cname));
+            if cbit == 0 {
+                g_err_buf.clear();
+                g_err_buf.append("unknown capability in provide: ");
+                g_err_buf.append(ast_str(cname));
+                ps_fail(p, src, g_err_buf[..]);
+                break;
+            }
+            grant_mask = grant_mask | cbit;
+            if ps_is_next(p, src, TK_ASSIGN) {
+                let expr = ps_parse_expr(p, src);
+                if p.failed { break; }
+                let sp_base = g_tmp_spans.len;
+                g_tmp_spans.push(cname);
+                let noff, nlen = ast_commit_spans(sp_base);
+                let ibase = g_tmp_nodes.len;
+                g_tmp_nodes.push(expr);
+                let ioff, ilen = ast_commit_nodes(ibase);
+                let vd_idx = g_ast_vardecls.len as u32;
+                g_ast_vardecls.push(AstVarDeclData {
+                    names_off: noff, names_len: nlen,
+                    inits_off: ioff, inits_len: ilen,
+                });
+                g_tmp_nodes.push(ast_new_node(AstNode {
+                    kind: NK_VARDECL, line: cl, col: cc, b: vd_idx,
+                }));
+            }
+            if !ps_is_next(p, src, TK_COMMA) { break; }
+        }
+        if !p.failed { ps_expect(p, src, TK_RCURLY, "provide capability block"); }
+        if p.failed { ast_pop_tmp_nodes(sbase); return NO_ID; }
+        let body = ps_parse_block_expr(p, src, "provide body");
+        if p.failed { ast_pop_tmp_nodes(sbase); return NO_ID; }
+        let soff, slen = ast_commit_nodes(sbase);
+        let wrap_blk = ps_finish(p, ast_new_node(AstNode {
+            kind: NK_BLOCK, line: line, col: col, a: soff, b: slen, c: body,
+        }));
+        let e = ps_finish(p, ast_new_node(AstNode {
+            kind: NK_PROVIDE, flags: grant_mask as u16, line: line, col: col, a: wrap_blk,
+        }));
+        if p.stmt_level { p.stmt_ended = true; }
+        return e;
+    }
     if k == TK_LCURLY {
         let e = ps_parse_block_expr(p, src, "block");
         if p.stmt_level { p.stmt_ended = true; }
@@ -4474,25 +4526,75 @@ recursive fn ps_parse_fn_decl(
     else { ast_pop_tmp_types(rbase); }
 
     let fbase = g_tmp_types.len;
-    if !p.failed && ps_at_ident(p, src, "fails") && ps_peek_kind(p, 1) == TK_LCURLY {
-        if (fflags & FNF_EXTERN) != 0 {
-            ps_fail(p, src, "extern fn cannot declare fails { ... }");
-        } else if rlen_pre > 1 {
-            ps_fail(p, src, "fails { ... } currently supports single-value or void return functions");
-        } else {
-            ps_next(p, src); // 'fails'
-            ps_expect(p, src, TK_LCURLY, "fails error set");
+    var has_needs = false;
+    var caps_mask: u32 = 0;
+    var seen_fails = false;
+    while !p.failed &&
+          ((ps_at_ident(p, src, "needs") && ps_peek_kind(p, 1) == TK_LCURLY) ||
+           (ps_at_ident(p, src, "fails") && ps_peek_kind(p, 1) == TK_LCURLY)) {
+        if ps_at_ident(p, src, "needs") {
+            if has_needs {
+                ps_fail(p, src, "function can only have one needs { ... } clause");
+                break;
+            }
+            has_needs = true;
+            ps_next(p, src); // 'needs'
+            ps_expect(p, src, TK_LCURLY, "needs capability set");
             while !p.failed && ps_kind(p) != TK_RCURLY {
-                let et = ps_parse_type(p, src);
+                let cn = ps_expect_ident(p, src, "capability name");
                 if p.failed { break; }
-                g_tmp_types.push(et);
+                // Allow qualified capability name like `std::Fs` or `os::Fs`
+                var eff_nm = cn;
+                while ps_is_next(p, src, TK_COLONCOLON) {
+                    eff_nm = ps_expect_ident(p, src, "capability name");
+                    if p.failed { break; }
+                }
+                if p.failed { break; }
+                let bit = ast_cap_bit_of_name(ast_str(eff_nm));
+                if bit == 0 {
+                    g_err_buf.clear();
+                    g_err_buf.append("unknown capability in needs { ... }: ");
+                    g_err_buf.append(ast_str(eff_nm));
+                    ps_fail(p, src, g_err_buf[..]);
+                    break;
+                }
+                caps_mask = caps_mask | bit;
                 if !ps_is_next(p, src, TK_COMMA) { break; }
             }
-            if !p.failed { ps_expect(p, src, TK_RCURLY, "fails error set"); }
-            if !p.failed && g_tmp_types.len == fbase {
-                ps_fail(p, src, "fails { ... } must declare at least one error type");
+            if !p.failed { ps_expect(p, src, TK_RCURLY, "needs capability set"); }
+        } else {
+            if seen_fails {
+                ps_fail(p, src, "function can only have one fails { ... } clause");
+                break;
+            }
+            seen_fails = true;
+            if (fflags & FNF_EXTERN) != 0 {
+                ps_fail(p, src, "extern fn cannot declare fails { ... }");
+            } else if rlen_pre > 1 {
+                ps_fail(p, src, "fails { ... } currently supports single-value or void return functions");
+            } else {
+                ps_next(p, src); // 'fails'
+                ps_expect(p, src, TK_LCURLY, "fails error set");
+                while !p.failed && ps_kind(p) != TK_RCURLY {
+                    let et = ps_parse_type(p, src);
+                    if p.failed { break; }
+                    g_tmp_types.push(et);
+                    if !ps_is_next(p, src, TK_COMMA) { break; }
+                }
+                if !p.failed { ps_expect(p, src, TK_RCURLY, "fails error set"); }
+                if !p.failed && g_tmp_types.len == fbase {
+                    ps_fail(p, src, "fails { ... } must declare at least one error type");
+                }
             }
         }
+    }
+    if !has_needs && !ispure && !nested && (fflags & FNF_EXTERN) == 0 && p.default_has_needs {
+        has_needs = true;
+        caps_mask = p.default_caps_mask;
+    }
+    if ispure && !has_needs {
+        has_needs = true;
+        caps_mask = 0;
     }
 
     let cbase = g_tmp_contracts.len;
@@ -4613,6 +4715,7 @@ recursive fn ps_parse_fn_decl(
     if is_proof { ff2 = ff2 | FNF2_PROOF; }
     if is_opaque { ff2 = ff2 | FNF2_OPAQUE; }
     if is_broadcast { ff2 = ff2 | FNF2_BROADCAST; }
+    if has_needs { ff2 = ff2 | FNF2_HAS_NEEDS; }
     if (fflags & FNF_EXTERN) != 0 {
         if ast_span_eq_str(cname, "k_trim_memory") { ff2 = ff2 | FNF2_READS_ALL_TOPS; }
         if ast_span_eq_str(cname, "k_slice_pool_place") ||
@@ -4632,6 +4735,7 @@ recursive fn ps_parse_fn_decl(
     g_ast_fns[fn_id as i64].rets_len = rlen;
     g_ast_fns[fn_id as i64].fails_off = foff;
     g_ast_fns[fn_id as i64].fails_len = flen;
+    g_ast_fns[fn_id as i64].caps_mask = caps_mask;
     g_ast_fns[fn_id as i64].contracts_off = coff;
     g_ast_fns[fn_id as i64].contracts_len = clen;
     g_ast_fns[fn_id as i64].decreases = dec_expr;
@@ -4844,6 +4948,32 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
 
     if ps_at_default_directive(p, src) {
         ps_next(p, src);
+        if ps_at_ident(p, src, "needs") {
+            ps_next(p, src);
+            ps_expect(p, src, TK_LCURLY, "default needs capability set");
+            var dmask: u32 = 0;
+            while !p.failed && ps_kind(p) != TK_RCURLY {
+                let cn = ps_expect_ident(p, src, "capability name");
+                if p.failed { break; }
+                let bit = ast_cap_bit_of_name(ast_str(cn));
+                if bit == 0 {
+                    g_err_buf.clear();
+                    g_err_buf.append("unknown capability in default needs: ");
+                    g_err_buf.append(ast_str(cn));
+                    ps_fail(p, src, g_err_buf[..]);
+                    break;
+                }
+                dmask = dmask | bit;
+                if !ps_is_next(p, src, TK_COMMA) { break; }
+            }
+            if !p.failed { ps_expect(p, src, TK_RCURLY, "default needs capability set"); }
+            if !p.failed {
+                p.default_has_needs = true;
+                p.default_caps_mask = dmask;
+                ps_expect(p, src, TK_SEMI, "default needs directive");
+            }
+            return;
+        }
         if ps_at_ident(p, src, "total") {
             p.default_fn_flags = p.default_fn_flags | FNF_TOTAL | FNF_ABORTFREE | FNF_CHECKFREE;
         } else if ps_at_ident(p, src, "abortfree") {
@@ -4934,21 +5064,31 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         if p.failed { return; }
         let ty = ps_parse_type(p, src);
         if p.failed { return; }
+        var where_e = NO_ID;
+        if ps_at_ident(p, src, "where") {
+            ps_next(p, src);
+            let saved_nsl = p.no_struct_lit;
+            p.no_struct_lit = true;
+            where_e = ps_parse_expr(p, src);
+            p.no_struct_lit = saved_nsl;
+            if p.failed { return; }
+        }
         ps_expect(p, src, TK_SEMI, "type alias");
         if p.failed { return; }
         let el, ec = ps_prev_end(p);
         let al_id = g_ast_aliases.len as u32;
         g_ast_aliases.push(AstAlias {
-            name:     name,
-            ns:       a_ns,
-            qname:    qn,
-            doc:      doc,
-            line:     line,
-            col:      col,
-            end_line: el,
-            end_col:  ec,
-            fileidx:  p.fileidx,
-            type_id:  ty,
+            name:       name,
+            ns:         a_ns,
+            qname:      qn,
+            doc:        doc,
+            line:       line,
+            col:        col,
+            end_line:   el,
+            end_col:    ec,
+            fileidx:    p.fileidx,
+            type_id:    ty,
+            where_expr: where_e,
         });
         g_ast_typenames.push(AstNameEntry { ns: a_ns, name: name });
         g_ast_topdecls.push(ps_finish(p, ast_new_node(AstNode { kind: NK_ALIASDECL, line: line, col: col, a: al_id })));

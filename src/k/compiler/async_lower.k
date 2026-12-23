@@ -84,7 +84,7 @@ recursive fn al_walk_children(nid: u32, mode: u8) {
     }
     if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_EARLYBLOCK ||
        k == NK_LOOPEXPR || k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC ||
-       k == NK_TRY_PROP || k == NK_FAIL {
+       k == NK_TRY_PROP || k == NK_FAIL || k == NK_PROVIDE {
         al_walk(n.a, mode);
         return;
     }

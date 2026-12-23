@@ -191,7 +191,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         if sh_bytes_eq(a, "--json") { as_json = true; }
         if sh_bytes_eq(a, "--filter") || sh_bytes_eq(a, "--timeout") ||
            sh_bytes_eq(a, "--max-output") || sh_bytes_eq(a, "--stdlib") || sh_bytes_eq(a, "--cc") ||
-           sh_bytes_eq(a, "--store") {
+           sh_bytes_eq(a, "--store") || sh_bytes_eq(a, "--seed") {
             let n1 = sh_find_byte(args_nul, p0, 0);
             if n1 >= 0 { p0 = n1 + 1; } else { break; }
         }
@@ -211,6 +211,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var capture_limit:   i64     = 1048576;
     var filter:          u8[>..] = [];
     var store_dir:       u8[>..] = [];
+    var seed_str:        u8[>..] = [];
     var stdlibdir:       u8[>..] = [];
     var ccrequest:       u8[>..] = [];
     var optflag:         u8[>..] = [];
@@ -246,6 +247,9 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         } else if sh_bytes_eq(a, "--store") && pos < args_nul.len {
             let n2 = sh_find_byte(args_nul, pos, 0);
             if n2 >= 0 { store_dir.clear(); store_dir.append(args_nul[pos..n2]); pos = n2 + 1; }
+        } else if sh_bytes_eq(a, "--seed") && pos < args_nul.len {
+            let n2 = sh_find_byte(args_nul, pos, 0);
+            if n2 >= 0 { seed_str.clear(); seed_str.append(args_nul[pos..n2]); pos = n2 + 1; }
         } else if sh_bytes_eq(a, "--timeout") || sh_bytes_eq(a, "--max-output") {
             let is_to = sh_bytes_eq(a, "--timeout");
             let max_v: i64 = if is_to { 86400 } else { 67108864 };
@@ -465,6 +469,9 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     let had_fn = env("K_TEST_CASE_FN", saved_fn);
     var saved_async: u8[>..] = [];
     let had_async = env("K_TEST_CASE_ASYNC", saved_async);
+    var saved_seed: u8[>..] = [];
+    let had_seed = env("K_TEST_SEED", saved_seed);
+    if seed_str.len > 0 { let _ = setenv("K_TEST_SEED", seed_str[..]); }
 
     var passed:   i64     = 0;
     var failed:   i64     = 0;
@@ -600,6 +607,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
 
     if had_fn { let _ = setenv("K_TEST_CASE_FN", saved_fn[..]); } else { let _ = unsetenv("K_TEST_CASE_FN"); }
     if had_async { let _ = setenv("K_TEST_CASE_ASYNC", saved_async[..]); } else { let _ = unsetenv("K_TEST_CASE_ASYNC"); }
+    if had_seed { let _ = setenv("K_TEST_SEED", saved_seed[..]); } else if seed_str.len > 0 { let _ = unsetenv("K_TEST_SEED"); }
 
     if affected_only && failed == 0 && !list_only {
         var base_store: u8[>..] = [];

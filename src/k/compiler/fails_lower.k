@@ -19,6 +19,7 @@
 import strutil;
 import .token;
 import .ast;
+import .clone;
 
 // ============================================================================
 // Formally Verified Helpers (`k verify --solver builtin --stats`)
@@ -206,7 +207,7 @@ recursive fn fl_rewrite_returns(nid: u32, res_en: u32, res_ty: u32, is_void: boo
         return;
     }
     if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_UNARY || k == NK_ASCAST ||
-       k == NK_DOT || k == NK_BREAK || k == NK_TRY_PROP || k == NK_INLINEBLOCK {
+       k == NK_DOT || k == NK_BREAK || k == NK_TRY_PROP || k == NK_INLINEBLOCK || k == NK_PROVIDE {
         fl_rewrite_returns(n.a, res_en, res_ty, is_void);
     }
 }
@@ -414,4 +415,183 @@ fn comp_lower_fails_all() -> bool {
         fi += 1;
     }
     return true;
+}
+
+// ============================================================================
+// Blood-Inspired Refinement Type Aliases (`type Port = u16 where ...`)
+// Lowered directly onto `AstContract` (`requires`/`ensures`) & `AstStruct.invs`
+// so `k verify --solver builtin` discharges them with zero runtime cost.
+// ============================================================================
+
+recursive fn fl_subst_self_expr(nid: u32, target_name: AstSpan, as_self_field: bool) -> u32 {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return NO_ID; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_SELFREF {
+        if as_self_field {
+            let sr = ast_new_node(AstNode { kind: NK_SELFREF, fileidx: n.fileidx, line: n.line, col: n.col });
+            return ast_new_node(AstNode {
+                kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
+                a: sr, text: target_name,
+            });
+        }
+        return ast_new_node(AstNode {
+            kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col,
+            text: target_name,
+        });
+    }
+    var nn = n;
+    let k = n.kind;
+    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR {
+        nn.a = fl_subst_self_expr(n.a, target_name, as_self_field);
+        nn.b = fl_subst_self_expr(n.b, target_name, as_self_field);
+        return ast_new_node(nn);
+    }
+    if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST {
+        nn.a = fl_subst_self_expr(n.a, target_name, as_self_field);
+        return ast_new_node(nn);
+    }
+    if k == NK_IFEXPR || k == NK_SLICEEXPR {
+        nn.a = fl_subst_self_expr(n.a, target_name, as_self_field);
+        nn.b = fl_subst_self_expr(n.b, target_name, as_self_field);
+        nn.c = fl_subst_self_expr(n.c, target_name, as_self_field);
+        return ast_new_node(nn);
+    }
+    if k == NK_CALL {
+        nn.a = fl_subst_self_expr(n.a, target_name, as_self_field);
+        let cd = g_ast_calls[n.b as i64];
+        let abase = g_tmp_nodes.len;
+        var ai: u32 = 0;
+        while ai < cd.args_len {
+            g_tmp_nodes.push(fl_subst_self_expr(g_ast_node_ids[(cd.args_off + ai) as i64], target_name, as_self_field));
+            ai += 1;
+        }
+        let aoff, alen = ast_commit_nodes(abase);
+        var ncd = cd;
+        ncd.args_off = aoff;
+        ncd.args_len = alen;
+        let cidx = g_ast_calls.len as u32;
+        g_ast_calls.push(ncd);
+        nn.b = cidx;
+        return ast_new_node(nn);
+    }
+    return comp_clone_node(nid);
+}
+
+fn comp_lower_refinements() {
+    if g_ast_aliases.len == 0 { return; }
+    var any_ref = false;
+    var ai: i64 = 0;
+    while ai < g_ast_aliases.len {
+        if g_ast_aliases[ai].where_expr != NO_ID { any_ref = true; break; }
+        ai += 1;
+    }
+    if !any_ref { return; }
+
+    // 1. Auto-inject `requires` (refined params) and `ensures` (refined return) onto functions
+    var fi: i64 = 0;
+    while fi < g_ast_fns.len {
+        let f = g_ast_fns[fi];
+        if f.body == NO_ID || (f.flags & (FNF_EXTERN | FNF_BROKEN | FNF_BROKEN_SIG | FNF_SYNTH_MAIN)) != 0 {
+            fi += 1;
+            continue;
+        }
+        var has_added = false;
+        let cbase = g_tmp_contracts.len;
+        var ci: u32 = 0;
+        while ci < f.contracts_len {
+            g_tmp_contracts.push(g_ast_contracts[(f.contracts_off + ci) as i64]);
+            ci += 1;
+        }
+        var pi: u32 = 0;
+        while pi < f.params_len {
+            let p = g_ast_params[(f.params_off + pi) as i64];
+            if p.type_id != NO_ID && p.type_id < g_ast_types.len {
+                let aid = g_ast_types[p.type_id as i64].alias_id;
+                if aid != NO_ID && aid < g_ast_aliases.len && g_ast_aliases[aid as i64].where_expr != NO_ID {
+                    let al = g_ast_aliases[aid as i64];
+                    let pred = fl_subst_self_expr(al.where_expr, p.name, false);
+                    g_tmp_contracts.push(AstContract {
+                        is_ensures: false,
+                        name:       al.name,
+                        expr:       pred,
+                        fileidx:    f.fileidx,
+                        line:       p.line,
+                        col:        p.col,
+                    });
+                    has_added = true;
+                }
+            }
+            pi += 1;
+        }
+        if f.rets_len == 1 {
+            let rt = g_ast_type_ids[f.rets_off as i64];
+            if rt != NO_ID && rt < g_ast_types.len {
+                let aid = g_ast_types[rt as i64].alias_id;
+                if aid != NO_ID && aid < g_ast_aliases.len && g_ast_aliases[aid as i64].where_expr != NO_ID {
+                    let al = g_ast_aliases[aid as i64];
+                    let pred = fl_subst_self_expr(al.where_expr, ast_text_add("result"), false);
+                    g_tmp_contracts.push(AstContract {
+                        is_ensures: true,
+                        name:       al.name,
+                        expr:       pred,
+                        fileidx:    f.fileidx,
+                        line:       f.line,
+                        col:        f.col,
+                    });
+                    has_added = true;
+                }
+            }
+        }
+        if has_added {
+            let coff, clen = ast_commit_contracts(cbase);
+            g_ast_fns[fi].contracts_off = coff;
+            g_ast_fns[fi].contracts_len = clen;
+        } else {
+            ast_pop_tmp_contracts(cbase);
+        }
+        fi += 1;
+    }
+
+    // 2. Auto-inject `invariant` onto structs with refined fields
+    var si: i64 = 0;
+    while si < g_ast_structs.len {
+        let st = g_ast_structs[si];
+        if st.broken || st.fields_len == 0 { si += 1; continue; }
+        var has_added = false;
+        let ibase = g_tmp_contracts.len;
+        var ii: u32 = 0;
+        while ii < st.invs_len {
+            g_tmp_contracts.push(g_ast_contracts[(st.invs_off + ii) as i64]);
+            ii += 1;
+        }
+        var fli: u32 = 0;
+        while fli < st.fields_len {
+            let fld = g_ast_fields[(st.fields_off + fli) as i64];
+            if fld.type_id != NO_ID && fld.type_id < g_ast_types.len {
+                let aid = g_ast_types[fld.type_id as i64].alias_id;
+                if aid != NO_ID && aid < g_ast_aliases.len && g_ast_aliases[aid as i64].where_expr != NO_ID {
+                    let al = g_ast_aliases[aid as i64];
+                    let pred = fl_subst_self_expr(al.where_expr, fld.name, false);
+                    g_tmp_contracts.push(AstContract {
+                        is_ensures: false,
+                        name:       al.name,
+                        expr:       pred,
+                        fileidx:    st.fileidx,
+                        line:       fld.line,
+                        col:        fld.col,
+                    });
+                    has_added = true;
+                }
+            }
+            fli += 1;
+        }
+        if has_added {
+            let ioff, ilen = ast_commit_contracts(ibase);
+            g_ast_structs[si].invs_off = ioff;
+            g_ast_structs[si].invs_len = ilen;
+        } else {
+            ast_pop_tmp_contracts(ibase);
+        }
+        si += 1;
+    }
 }

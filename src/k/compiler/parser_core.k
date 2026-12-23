@@ -30,8 +30,10 @@ struct ParseState {
     top_root_blk:     u32     = NO_ID,
     pendingdot:       u32     = NO_ID,
     using_anon_seq:   i64     = 0,
-    default_fn_flags: u32     = 0,
-    filens:           AstSpan = AstSpan {},
+    default_fn_flags:  u32     = 0,
+    default_has_needs: bool    = false,
+    default_caps_mask: u32     = 0,
+    filens:            AstSpan = AstSpan {},
     curns:            AstSpan = AstSpan {},
     // Zero-exception error state
     failed:       bool    = false,
@@ -482,7 +484,8 @@ fn ps_at_default_directive(p: const ParseState&, src: const u8[:]) -> bool {
     if !ps_at_ident(p, src, "default") { return false; }
     if ps_peek_kind(p, 1) != TK_IDENT { return false; }
     let w = ps_raw_at(p.pos + 1, src);
-    return sh_bytes_eq(w, "abortfree") || sh_bytes_eq(w, "checkfree") || sh_bytes_eq(w, "total") || sh_bytes_eq(w, "nowrap");
+    return sh_bytes_eq(w, "abortfree") || sh_bytes_eq(w, "checkfree") || sh_bytes_eq(w, "total") ||
+           sh_bytes_eq(w, "nowrap") || sh_bytes_eq(w, "needs");
 }
 
 fn ps_at_deprecated(p: const ParseState&, src: const u8[:]) -> bool {

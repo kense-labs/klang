@@ -1781,6 +1781,447 @@ recursive fn pure_visit(nid: u32) {
     }
 }
 
+// ============================================================================
+// Blood-Inspired Static Typed Capabilities (`needs { ... }`, `provide { ... }`)
+// ============================================================================
+
+pure fn cap_subset(req: u32, avail: u32) -> bool {
+    return (req & (~avail)) == 0;
+}
+
+pure fn cap_missing(req: u32, avail: u32) -> u32
+    ensures disjoint: (result & avail) == 0
+{
+    let m: u32 = req & (~avail);
+    ghost {
+        prove(((req & (~avail)) & avail) == 0) by(bit_vector);
+    }
+    return m;
+}
+
+pure fn cap_union(a: u32, b: u32) -> u32
+    ensures monotone: ((result & a) == a) && ((result & b) == b)
+{
+    let u: u32 = a | b;
+    ghost {
+        prove(((a | b) & a) == a) by(bit_vector);
+        prove(((a | b) & b) == b) by(bit_vector);
+    }
+    return u;
+}
+
+pure fn cap_mask_valid(mask: u32) -> bool
+    ensures result == (mask <= CAP_ALL)
+{
+    return mask <= CAP_ALL;
+}
+
+fn cap_of_builtin(bi: i8) -> u32 {
+    if bi == B_PRINT { return CAP_CONSOLE; }
+    if bi == B_EXIT { return CAP_PROC; }
+    if bi == B_HARDWARE_THREADS || bi == B_THREAD_SPAWN || bi == B_THREAD_SPAWN_CONTAINED ||
+       bi == B_THREAD_WAIT || bi == B_QPUT || bi == B_QGET || bi == B_QPOLL || bi == B_QLIMIT {
+        return CAP_THREADS;
+    }
+    return 0;
+}
+
+fn cap_of_extern(f: AstFn) -> u32 {
+    if (f.flags2 & FNF2_HAS_NEEDS) != 0 { return f.caps_mask; }
+    if (f.flags & FNF_PURE) != 0 { return 0; }
+    let cn = ast_str(f.cname);
+    if sh_starts_with(cn, "k_net_") || sh_starts_with(cn, "k_tls_") { return CAP_NET; }
+    if sh_starts_with(cn, "k_os_time") || sh_starts_with(cn, "k_os_clock") ||
+       sh_starts_with(cn, "k_os_sleep") || sh_starts_with(cn, "k_os_timer") {
+        return CAP_CLOCK;
+    }
+    if sh_starts_with(cn, "k_os_random") || sh_starts_with(cn, "k_os_csprng") ||
+       sh_starts_with(cn, "k_crypto_rand") {
+        return CAP_RAND;
+    }
+    if sh_starts_with(cn, "k_os_getenv") || sh_starts_with(cn, "k_os_setenv") ||
+       sh_starts_with(cn, "k_os_unsetenv") || sh_starts_with(cn, "k_os_arg") ||
+       sh_starts_with(cn, "k_os_resource_dir") || sh_starts_with(cn, "k_os_uname") ||
+       sh_starts_with(cn, "k_os_sysctl") {
+        return CAP_ENV;
+    }
+    if sh_starts_with(cn, "k_os_spawn") || sh_starts_with(cn, "k_os_wait") ||
+       sh_starts_with(cn, "k_os_child_") || sh_starts_with(cn, "k_os_proc_") {
+        return CAP_PROC;
+    }
+    if sh_starts_with(cn, "k_os_write_stdout") || sh_starts_with(cn, "k_os_write_stderr") ||
+       sh_starts_with(cn, "k_os_flush_") || sh_starts_with(cn, "k_os_read_line") ||
+       sh_starts_with(cn, "k_os_read_stdin") || sh_starts_with(cn, "k_os_is_tty") ||
+       sh_starts_with(cn, "k_os_tty_") || sh_starts_with(cn, "k_os_enable_vt") {
+        return CAP_CONSOLE;
+    }
+    if sh_starts_with(cn, "k_os_") { return CAP_FS; }
+    return CAP_FFI;
+}
+
+// Collects required capability bitmask for `nid` using current `g_tc_spec_caps`,
+// subtracting capabilities lexically granted by enclosing `NK_PROVIDE` blocks.
+recursive fn cap_infer_node(nid: u32, granted: u32) -> u32 {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return 0; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_FNDECL || k == NK_STRUCTDECL || k == NK_ENUMDECL || k == NK_ALIASDECL || k == NK_FUNVAL {
+        return 0;
+    }
+    if k == NK_PROVIDE {
+        return cap_infer_node(n.a, granted | n.flags);
+    }
+    var mask: u32 = 0;
+    if k == NK_CALL {
+        let cd = g_ast_calls[n.b as i64];
+        let has_cinfo = (g_tc_nflags[nid as i64] & TCNF_HAS_CINFO) != 0 &&
+                        g_tc_naux[nid as i64] < (g_tc_calls.len as u32);
+        let ci = if has_cinfo { g_tc_calls[g_tc_naux[nid as i64] as i64] } else { TcCallInfo {} };
+        if (ci.flags & (CF_TASK_SCOPE | CF_NATIVE_TASK | CF_OWN_TASK | CF_TASK_CANCEL | CF_TASK_COMB | CF_TASK_AWAIT | CF_SCOPE_OP)) != 0 ||
+           cd.task_await != TAW_NONE {
+            mask = mask | CAP_ASYNC;
+        }
+        let bi = g_tc_nbi[nid as i64];
+        if bi >= 0 {
+            mask = mask | cap_of_builtin(bi);
+        } else if has_cinfo && ci.spec_id != NO_ID && ci.spec_id < g_tc_specs.len {
+            let csf = g_ast_fns[g_tc_specs[ci.spec_id as i64].fn_id as i64];
+            if (csf.flags & FNF_EXTERN) != 0 {
+                mask = mask | cap_of_extern(csf);
+            } else if (csf.flags2 & FNF2_HAS_NEEDS) != 0 {
+                mask = mask | csf.caps_mask;
+            } else if ci.spec_id < g_tc_spec_caps.len {
+                mask = mask | g_tc_spec_caps[ci.spec_id as i64];
+            }
+        }
+        if has_cinfo && ci.dispatch_len > 0 {
+            var di: u32 = 0;
+            while di < ci.dispatch_len {
+                let dsp = g_tc_spec_ids[(ci.dispatch_off + di) as i64];
+                if dsp != NO_ID && dsp < g_tc_spec_caps.len {
+                    mask = mask | g_tc_spec_caps[dsp as i64];
+                }
+                di += 1;
+            }
+        }
+        mask = mask | cap_infer_node(n.a, granted);
+        var ai: u32 = 0;
+        while ai < cd.args_len {
+            mask = mask | cap_infer_node(g_ast_node_ids[(cd.args_off + ai) as i64], granted);
+            ai += 1;
+        }
+        if has_cinfo && ci.fv_body != NO_ID {
+            mask = mask | cap_infer_node(ci.fv_body, granted);
+        }
+        return mask & (~granted);
+    }
+    if k == NK_BLOCK {
+        var i: u32 = 0;
+        while i < n.b {
+            mask = mask | cap_infer_node(g_ast_node_ids[(n.a + i) as i64], granted);
+            i += 1;
+        }
+        mask = mask | cap_infer_node(n.c, granted);
+        return mask & (~granted);
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var i: u32 = 0;
+        while i < vd.inits_len {
+            mask = mask | cap_infer_node(g_ast_node_ids[(vd.inits_off + i) as i64], granted);
+            i += 1;
+        }
+        return mask & (~granted);
+    }
+    if k == NK_IFEXPR || k == NK_SLICEEXPR {
+        mask = cap_infer_node(n.a, granted) | cap_infer_node(n.b, granted) | cap_infer_node(n.c, granted);
+        return mask & (~granted);
+    }
+    if k == NK_MATCHEXPR {
+        mask = cap_infer_node(n.a, granted);
+        var i: u32 = 0;
+        while i < n.c {
+            mask = mask | cap_infer_node(g_ast_arms[(n.b + i) as i64].body, granted);
+            i += 1;
+        }
+        return mask & (~granted);
+    }
+    if k == NK_WHILE || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
+        return (cap_infer_node(n.a, granted) | cap_infer_node(n.b, granted)) & (~granted);
+    }
+    if k == NK_FORLOOP {
+        let fd = g_ast_fors[n.b as i64];
+        return (cap_infer_node(fd.iter, granted) | cap_infer_node(fd.body, granted)) & (~granted);
+    }
+    if k == NK_RETURN {
+        var i: u32 = 0;
+        while i < n.b {
+            mask = mask | cap_infer_node(g_ast_node_ids[(n.a + i) as i64], granted);
+            i += 1;
+        }
+        return mask & (~granted);
+    }
+    if k == NK_ARRAYLIT {
+        if (n.flags & NF_FLAG1) != 0 { mask = cap_infer_node(n.c, granted); }
+        else if (n.flags & NF_FLAG0) != 0 { mask = cap_infer_node(n.a, granted) | cap_infer_node(n.b, granted); }
+        else {
+            var i: u32 = 0;
+            while i < n.b {
+                mask = mask | cap_infer_node(g_ast_node_ids[(n.a + i) as i64], granted);
+                i += 1;
+            }
+        }
+        return mask & (~granted);
+    }
+    if k == NK_STRUCTLIT {
+        let sd = g_ast_slits[n.b as i64];
+        if sd.spread != NO_ID { mask = mask | cap_infer_node(sd.spread, granted); }
+        var i: u32 = 0;
+        while i < sd.inits_len {
+            mask = mask | cap_infer_node(g_ast_inits[(sd.inits_off + i) as i64].val, granted);
+            i += 1;
+        }
+        return mask & (~granted);
+    }
+    if k == NK_CONSTFOR || k == NK_CONSTIF {
+        let blk = g_tc_naux[nid as i64];
+        if blk != NO_ID { return cap_infer_node(blk, granted); }
+        return 0;
+    }
+    if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY ||
+       k == NK_ASCAST || k == NK_DOT || k == NK_BREAK || k == NK_INCDEC {
+        return cap_infer_node(n.a, granted);
+    }
+    return 0;
+}
+
+fn cap_report_missing(nid: u32, caller_qname: AstSpan, callee_name: const u8[:], req: u32, avail: u32) {
+    let miss = cap_missing(req, avail);
+    var mbuf: u8[>..] = [];
+    var abuf: u8[>..] = [];
+    ast_append_caps_csv(mbuf, miss);
+    ast_append_caps_csv(abuf, avail);
+    g_tc_msg.clear();
+    g_tc_msg.append("function ");
+    g_tc_msg.append(ast_str(caller_qname));
+    g_tc_msg.append(" needs capability { ");
+    g_tc_msg.append(mbuf[..]);
+    g_tc_msg.append(" } to call ");
+    g_tc_msg.append(callee_name);
+    g_tc_msg.append(" (declared needs { ");
+    g_tc_msg.append(abuf[..]);
+    g_tc_msg.append(" })");
+    tc_error_node(nid, g_tc_msg[..]);
+}
+
+recursive fn cap_check_node(nid: u32, caller_qname: AstSpan, avail: u32) {
+    if nid == NO_ID || nid >= g_ast_nodes.len || tc_stopped() { return; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_FNDECL || k == NK_STRUCTDECL || k == NK_ENUMDECL || k == NK_ALIASDECL || k == NK_FUNVAL {
+        return;
+    }
+    if k == NK_PROVIDE {
+        cap_check_node(n.a, caller_qname, cap_union(avail, n.flags));
+        return;
+    }
+    if k == NK_CALL {
+        let cd = g_ast_calls[n.b as i64];
+        let has_cinfo = (g_tc_nflags[nid as i64] & TCNF_HAS_CINFO) != 0 &&
+                        g_tc_naux[nid as i64] < (g_tc_calls.len as u32);
+        let ci = if has_cinfo { g_tc_calls[g_tc_naux[nid as i64] as i64] } else { TcCallInfo {} };
+        if (ci.flags & (CF_TASK_SCOPE | CF_NATIVE_TASK | CF_OWN_TASK | CF_TASK_CANCEL | CF_TASK_COMB | CF_TASK_AWAIT | CF_SCOPE_OP)) != 0 ||
+           cd.task_await != TAW_NONE {
+            if !cap_subset(CAP_ASYNC, avail) {
+                cap_report_missing(nid, caller_qname, "async task operation", CAP_ASYNC, avail);
+                return;
+            }
+        }
+        let bi = g_tc_nbi[nid as i64];
+        if bi >= 0 {
+            let breq = cap_of_builtin(bi);
+            if !cap_subset(breq, avail) {
+                cap_report_missing(nid, caller_qname, ast_str(g_ast_nodes[n.a as i64].text), breq, avail);
+                return;
+            }
+        } else if has_cinfo && ci.spec_id != NO_ID && ci.spec_id < g_tc_specs.len {
+            let csf = g_ast_fns[g_tc_specs[ci.spec_id as i64].fn_id as i64];
+            var creq: u32 = 0;
+            if (csf.flags & FNF_EXTERN) != 0 {
+                creq = cap_of_extern(csf);
+            } else if (csf.flags2 & FNF2_HAS_NEEDS) != 0 {
+                creq = csf.caps_mask;
+            } else if ci.spec_id < g_tc_spec_caps.len {
+                creq = g_tc_spec_caps[ci.spec_id as i64];
+            }
+            if !cap_subset(creq, avail) {
+                cap_report_missing(nid, caller_qname, ast_str(csf.qname), creq, avail);
+                return;
+            }
+        }
+        cap_check_node(n.a, caller_qname, avail);
+        var ai: u32 = 0;
+        while ai < cd.args_len && !tc_stopped() {
+            cap_check_node(g_ast_node_ids[(cd.args_off + ai) as i64], caller_qname, avail);
+            ai += 1;
+        }
+        if has_cinfo && ci.fv_body != NO_ID { cap_check_node(ci.fv_body, caller_qname, avail); }
+        return;
+    }
+    if k == NK_BLOCK {
+        var i: u32 = 0;
+        while i < n.b && !tc_stopped() {
+            cap_check_node(g_ast_node_ids[(n.a + i) as i64], caller_qname, avail);
+            i += 1;
+        }
+        cap_check_node(n.c, caller_qname, avail);
+        return;
+    }
+    if k == NK_VARDECL {
+        let vd = g_ast_vardecls[n.b as i64];
+        var i: u32 = 0;
+        while i < vd.inits_len && !tc_stopped() {
+            cap_check_node(g_ast_node_ids[(vd.inits_off + i) as i64], caller_qname, avail);
+            i += 1;
+        }
+        return;
+    }
+    if k == NK_IFEXPR || k == NK_SLICEEXPR {
+        cap_check_node(n.a, caller_qname, avail);
+        cap_check_node(n.b, caller_qname, avail);
+        cap_check_node(n.c, caller_qname, avail);
+        return;
+    }
+    if k == NK_MATCHEXPR {
+        cap_check_node(n.a, caller_qname, avail);
+        var i: u32 = 0;
+        while i < n.c && !tc_stopped() {
+            cap_check_node(g_ast_arms[(n.b + i) as i64].body, caller_qname, avail);
+            i += 1;
+        }
+        return;
+    }
+    if k == NK_WHILE || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
+        cap_check_node(n.a, caller_qname, avail);
+        cap_check_node(n.b, caller_qname, avail);
+        return;
+    }
+    if k == NK_FORLOOP {
+        let fd = g_ast_fors[n.b as i64];
+        cap_check_node(fd.iter, caller_qname, avail);
+        cap_check_node(fd.body, caller_qname, avail);
+        return;
+    }
+    if k == NK_RETURN {
+        var i: u32 = 0;
+        while i < n.b && !tc_stopped() {
+            cap_check_node(g_ast_node_ids[(n.a + i) as i64], caller_qname, avail);
+            i += 1;
+        }
+        return;
+    }
+    if k == NK_ARRAYLIT {
+        if (n.flags & NF_FLAG1) != 0 { cap_check_node(n.c, caller_qname, avail); }
+        else if (n.flags & NF_FLAG0) != 0 { cap_check_node(n.a, caller_qname, avail); cap_check_node(n.b, caller_qname, avail); }
+        else {
+            var i: u32 = 0;
+            while i < n.b && !tc_stopped() {
+                cap_check_node(g_ast_node_ids[(n.a + i) as i64], caller_qname, avail);
+                i += 1;
+            }
+        }
+        return;
+    }
+    if k == NK_STRUCTLIT {
+        let sd = g_ast_slits[n.b as i64];
+        if sd.spread != NO_ID { cap_check_node(sd.spread, caller_qname, avail); }
+        var i: u32 = 0;
+        while i < sd.inits_len && !tc_stopped() {
+            cap_check_node(g_ast_inits[(sd.inits_off + i) as i64].val, caller_qname, avail);
+            i += 1;
+        }
+        return;
+    }
+    if k == NK_CONSTFOR || k == NK_CONSTIF {
+        let blk = g_tc_naux[nid as i64];
+        if blk != NO_ID { cap_check_node(blk, caller_qname, avail); }
+        return;
+    }
+    if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY ||
+       k == NK_ASCAST || k == NK_DOT || k == NK_BREAK || k == NK_INCDEC {
+        cap_check_node(n.a, caller_qname, avail);
+    }
+}
+
+fn tc_unwrap_provide_nodes() {
+    var ni: i64 = 0;
+    while ni < g_ast_nodes.len {
+        if g_ast_nodes[ni].kind == NK_PROVIDE {
+            let inner = g_ast_nodes[ni].a;
+            if inner != NO_ID && inner < g_ast_nodes.len {
+                g_ast_nodes[ni] = g_ast_nodes[inner as i64];
+                if ni < g_tc_nty.len && inner < g_tc_nty.len {
+                    g_tc_nty[ni] = g_tc_nty[inner as i64];
+                }
+            }
+        }
+        ni += 1;
+    }
+}
+
+fn tc_check_capabilities_program() {
+    if tc_stopped() { return; }
+    // 1. Compute transitive inferred capability masks for every specialization (fixed point)
+    g_tc_spec_caps.clear();
+    while g_tc_spec_caps.len < g_tc_specs.len { g_tc_spec_caps.push(0); }
+    var si: i64 = 0;
+    while si < g_tc_specs.len {
+        let sf = g_ast_fns[g_tc_specs[si].fn_id as i64];
+        if (sf.flags & FNF_EXTERN) != 0 {
+            g_tc_spec_caps[si] = cap_of_extern(sf);
+        } else if (sf.flags2 & FNF2_HAS_NEEDS) != 0 {
+            g_tc_spec_caps[si] = sf.caps_mask;
+        }
+        si += 1;
+    }
+    var changed = true;
+    var rounds: i64 = 0;
+    while changed && rounds < 16 {
+        changed = false;
+        rounds += 1;
+        si = 0;
+        while si < g_tc_specs.len {
+            let sp = g_tc_specs[si];
+            let sf = g_ast_fns[sp.fn_id as i64];
+            if (sp.flags & SPF_FAILED) == 0 && (sf.flags & (FNF_EXTERN | FNF_BROKEN | FNF_BROKEN_SIG)) == 0 &&
+               sp.body != NO_ID {
+                let req = cap_infer_node(sp.body, 0);
+                let next = g_tc_spec_caps[si] | req;
+                if next != g_tc_spec_caps[si] {
+                    g_tc_spec_caps[si] = next;
+                    changed = true;
+                }
+            }
+            si += 1;
+        }
+    }
+    // 2. Enforce declared `needs { ... }` subsets (skip FNF_PURE so pure_visit emits exact v1.0 messages)
+    if g_tc_has_caps {
+        si = 0;
+        while si < g_tc_specs.len && !tc_stopped() {
+            let sp = g_tc_specs[si];
+            let sf = g_ast_fns[sp.fn_id as i64];
+            if (sp.flags & SPF_FAILED) == 0 && (sf.flags & (FNF_BROKEN | FNF_BROKEN_SIG | FNF_EXTERN | FNF_PURE)) == 0 &&
+               (sf.flags2 & FNF2_HAS_NEEDS) != 0 && sp.body != NO_ID {
+                cap_check_node(sp.body, sf.qname, sf.caps_mask);
+            }
+            si += 1;
+        }
+    }
+    // 3. Erase NK_PROVIDE wrappers into plain NK_BLOCKs so all downstream passes stay zero-cost
+    tc_unwrap_provide_nodes();
+}
+
 fn tc_check_pure_program() {
     if tc_stopped() || !g_tc_has_pure { return; }
     var si: i64 = 0;

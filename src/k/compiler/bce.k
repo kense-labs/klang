@@ -5104,7 +5104,16 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
                 bce_json_append(out, ast_str(g_ast_fns[fn_ffi[fi2] as i64].qname));
                 fi2 += 1;
             }
-            out.append("],\"proven_checks\":[");
+            var fn_caps: u32 = if (f.flags2 & FNF2_HAS_NEEDS) != 0 { f.caps_mask } else { 0 };
+            var cs_i: i64 = 0;
+            while cs_i < fn_seeds.len {
+                let s_id = fn_seeds[cs_i] as i64;
+                if s_id < g_tc_spec_caps.len { fn_caps = fn_caps | g_tc_spec_caps[s_id]; }
+                cs_i += 1;
+            }
+            out.append("],\"capabilities\":");
+            ast_append_caps_json(out, fn_caps);
+            out.append(",\"proven_checks\":[");
             var first_p = true;
             k = 0;
             while k < uniq_idx.len {

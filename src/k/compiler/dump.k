@@ -1189,6 +1189,13 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_node(out, n.b, ind);
         return;
     }
+    if k == NK_PROVIDE {
+        out.append("provide { ");
+        ast_append_caps_csv(out, n.flags);
+        out.append(" } ");
+        dump_node(out, n.a, ind);
+        return;
+    }
     if k == NK_IFEXPR {
         out.append("if ");
         dump_operand(out, n.a, ind, false);
