@@ -99,19 +99,19 @@ fn mc_emit_elf_x64(out: u8[>..]&) -> bool {
     // Build .shstrtab (makes `readelf -S` and `objdump -d` work cleanly)
     var shstr: u8[>..] = [];
     shstr.push(0);
-    let sh_n_interp  = elf_strtab_add(shstr, ".interp");
-    let sh_n_hash    = elf_strtab_add(shstr, ".hash");
-    let sh_n_dynsym  = elf_strtab_add(shstr, ".dynsym");
-    let sh_n_dynstr  = elf_strtab_add(shstr, ".dynstr");
-    let sh_n_rela    = elf_strtab_add(shstr, ".rela.dyn");
-    let sh_n_text    = elf_strtab_add(shstr, ".text");
-    let sh_n_plt     = elf_strtab_add(shstr, ".plt");
-    let sh_n_rodata  = elf_strtab_add(shstr, ".rodata");
+    let sh_n_interp = elf_strtab_add(shstr, ".interp");
+    let sh_n_hash = elf_strtab_add(shstr, ".hash");
+    let sh_n_dynsym = elf_strtab_add(shstr, ".dynsym");
+    let sh_n_dynstr = elf_strtab_add(shstr, ".dynstr");
+    let sh_n_rela = elf_strtab_add(shstr, ".rela.dyn");
+    let sh_n_text = elf_strtab_add(shstr, ".text");
+    let sh_n_plt = elf_strtab_add(shstr, ".plt");
+    let sh_n_rodata = elf_strtab_add(shstr, ".rodata");
     let sh_n_dynamic = elf_strtab_add(shstr, ".dynamic");
-    let sh_n_got     = elf_strtab_add(shstr, ".got");
-    let sh_n_data    = elf_strtab_add(shstr, ".data");
-    let sh_n_bss     = elf_strtab_add(shstr, ".bss");
-    let sh_n_shstr   = elf_strtab_add(shstr, ".shstrtab");
+    let sh_n_got = elf_strtab_add(shstr, ".got");
+    let sh_n_data = elf_strtab_add(shstr, ".data");
+    let sh_n_bss = elf_strtab_add(shstr, ".bss");
+    let sh_n_shstr = elf_strtab_add(shstr, ".shstrtab");
 
     let interp_str: const u8[:] = "/lib64/ld-linux-x86-64.so.2";
     let interp_sz = (interp_str.len + 1) as u64; // 28 bytes
@@ -122,32 +122,32 @@ fn mc_emit_elf_x64(out: u8[>..]&) -> bool {
     let phsz:  u64 = phnum * 56; // 336
 
     let interp_off = phoff + phsz; // 400
-    let hash_off   = elf_align_u64(interp_off + interp_sz, 8);
-    let hash_sz    = ((2 + 1 + (n_imports + 1)) * 4) as u64; // nbucket=1, nchain=n_imports+1
+    let hash_off = elf_align_u64(interp_off + interp_sz, 8);
+    let hash_sz = ((2 + 1 + (n_imports + 1)) * 4) as u64; // nbucket=1, nchain=n_imports+1
 
     let dynsym_off = elf_align_u64(hash_off + hash_sz, 8);
-    let dynsym_sz  = ((n_imports + 1) * 24) as u64;
+    let dynsym_sz = ((n_imports + 1) * 24) as u64;
 
     let dynstr_off = dynsym_off + dynsym_sz;
-    let dynstr_sz  = dynstr.len as u64;
+    let dynstr_sz = dynstr.len as u64;
 
-    let rela_off   = elf_align_u64(dynstr_off + dynstr_sz, 8);
-    let rela_sz    = (n_imports * 24) as u64;
+    let rela_off = elf_align_u64(dynstr_off + dynstr_sz, 8);
+    let rela_sz = (n_imports * 24) as u64;
 
-    let text_off   = elf_align_u64(rela_off + rela_sz, 16);
-    let text_sz    = g_x64_code.len as u64;
+    let text_off = elf_align_u64(rela_off + rela_sz, 16);
+    let text_sz = g_x64_code.len as u64;
 
-    let plt_off    = elf_align_u64(text_off + text_sz, 16);
-    let plt_sz     = (n_imports * 6) as u64; // 6-byte `FF 25 <rip_rel32>` per import
+    let plt_off = elf_align_u64(text_off + text_sz, 16);
+    let plt_sz = (n_imports * 6) as u64; // 6-byte `FF 25 <rip_rel32>` per import
 
     let rodata_off = elf_align_u64(plt_off + plt_sz, 16);
-    let rodata_sz  = g_mc_rodata.len as u64;
+    let rodata_sz = g_mc_rodata.len as u64;
 
-    let rx_filesz  = rodata_off + rodata_sz;
+    let rx_filesz = rodata_off + rodata_sz;
 
     // ---- Segment 2 (R+W): .dynamic + .got + .data + .bss ----
-    let rw_off     = elf_align_u64(rx_filesz, ELF_PAGE);
-    let rw_vaddr   = rw_off; // Exact page congruence for ET_DYN PIE
+    let rw_off = elf_align_u64(rx_filesz, ELF_PAGE);
+    let rw_vaddr = rw_off; // Exact page congruence for ET_DYN PIE
 
     // Count .dynamic entries:
     //   NEEDED(libc) + [NEEDED(libm)] + HASH + STRTAB + SYMTAB + STRSZ + SYMENT +
@@ -156,25 +156,25 @@ fn mc_emit_elf_x64(out: u8[>..]&) -> bool {
     if need_libm { n_dyn += 1; }
     if n_imports > 0 { n_dyn += 3; }
     let dynamic_off = rw_off;
-    let dynamic_sz  = n_dyn * 16;
+    let dynamic_sz = n_dyn * 16;
 
-    let got_off     = elf_align_u64(dynamic_off + dynamic_sz, 8);
-    let got_sz      = (n_imports * 8) as u64;
+    let got_off = elf_align_u64(dynamic_off + dynamic_sz, 8);
+    let got_sz = (n_imports * 8) as u64;
 
-    let data_off    = elf_align_u64(got_off + got_sz, 16);
-    let data_sz     = g_mc_data.len as u64;
+    let data_off = elf_align_u64(got_off + got_sz, 16);
+    let data_sz = g_mc_data.len as u64;
 
-    let bss_vaddr   = elf_align_u64(data_off + data_sz, 16);
-    let bss_sz      = g_mc_bss_size as u64;
+    let bss_vaddr = elf_align_u64(data_off + data_sz, 16);
+    let bss_sz = g_mc_bss_size as u64;
 
-    let rw_filesz   = (data_off + data_sz) - rw_off;
-    let rw_memsz    = (bss_vaddr + bss_sz) - rw_vaddr;
+    let rw_filesz = (data_off + data_sz) - rw_off;
+    let rw_memsz = (bss_vaddr + bss_sz) - rw_vaddr;
 
     // Non-alloc section metadata at end of file (.shstrtab + section headers)
-    let shstr_off   = data_off + data_sz;
-    let shstr_sz    = shstr.len as u64;
-    let shoff       = elf_align_u64(shstr_off + shstr_sz, 8);
-    let shnum: u16  = 14; // NULL + 12 sections + .shstrtab
+    let shstr_off = data_off + data_sz;
+    let shstr_sz = shstr.len as u64;
+    let shoff = elf_align_u64(shstr_off + shstr_sz, 8);
+    let shnum:    u16 = 14; // NULL + 12 sections + .shstrtab
     let shstrndx: u16 = 13;
 
     // ---- Patch all x86_64 RIP-relative relocations now that virtual addresses are final ----
@@ -269,8 +269,8 @@ fn mc_emit_elf_x64(out: u8[>..]&) -> bool {
     elf_pad_to(out, plt_off as i64);
     for i in 0..n_imports {
         let stub_next = plt_off + ((i as u64) * 6) + 6;
-        let slot_vm   = got_off + ((i as u64) * 8);
-        let disp      = ((slot_vm as i64) - (stub_next as i64)) as i32;
+        let slot_vm = got_off + ((i as u64) * 8);
+        let disp = ((slot_vm as i64) - (stub_next as i64)) as i32;
         out.push(0xFF);
         out.push(0x25);
         elf_u32(out, disp as u32);

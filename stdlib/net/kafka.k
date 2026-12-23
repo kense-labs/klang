@@ -6,6 +6,8 @@ namespace kafka;
 
 import std;
 import hash;
+import net;
+import context;
 
 const API_PRODUCE:      i16 = 0;
 const API_FETCH:        i16 = 1;
@@ -19,6 +21,33 @@ struct ResponseFrame {
     body_len:       i64  = 0,
     next_pos:       i64  = 0,
     ok:             bool = false,
+}
+
+root struct Client {
+    fd:              i64     = -1,
+    rx:              u8[>..] = [],
+    rx_pos:          i64     = 0,
+    read_timeout_ms: i32     = 5000,
+    next_corr_id:    i32     = 1,
+}
+
+fn kafka_valid_port(port: i32) -> bool
+    ensures valid: result == (1 <= port && port <= 65535)
+{
+    return 1 <= port && port <= 65535;
+}
+
+fn kafka_valid_timeout(ms: i32) -> bool
+    ensures valid: result == (1 <= ms && ms <= 600000)
+{
+    return 1 <= ms && ms <= 600000;
+}
+
+fn kafka_next_corr_id(cur: i32) -> i32
+    requires 0 <= cur && cur < 2147483647
+    ensures monotonic: result == cur + 1 && result >= 1
+{
+    return cur + 1;
 }
 
 fn kafka_valid_api_key(k: i16) -> bool
@@ -121,4 +150,128 @@ fn batch_crc32c(batch_tail: const u8[:]) -> u32 {
 
 fn verify_batch_crc32c(expected_crc: u32, batch_tail: const u8[:]) -> bool {
     return hash::crc32c(batch_tail) == expected_crc;
+}
+
+fn push_be64(v: i64, out: u8[>..]&) {
+    let u = v as! u64;
+    push_be32(((u >> 32) & 0xffffffff) as! u32, out);
+    push_be32((u & 0xffffffff) as! u32, out);
+}
+
+// Encode a Produce v0 request (single topic/partition with raw MessageSet payload).
+fn encode_produce_v0_req(corr_id: i32, client_id: const u8[:], topic: const u8[:], partition: i32,
+                         acks: i16, timeout_ms: i32, record_bytes: const u8[:], out: u8[>..]&) -> bool {
+    if topic.len == 0 || topic.len > 32767 || partition < 0 || timeout_ms < 0 { return false; }
+    var pl: u8[>..] = [];
+    push_be16(acks, pl);
+    push_be32(timeout_ms as! u32, pl);
+    push_be32(1, pl); // 1 topic
+    push_kafka_str(topic, pl);
+    push_be32(1, pl); // 1 partition
+    push_be32(partition as! u32, pl);
+    push_be32(record_bytes.len as! u32, pl);
+    if record_bytes.len > 0 { pl.append(record_bytes); }
+    return encode_request(API_PRODUCE, 0, corr_id, client_id, pl[..], out);
+}
+
+// Encode a Fetch v0 request (single topic/partition starting at `fetch_offset`).
+fn encode_fetch_v0_req(corr_id: i32, client_id: const u8[:], topic: const u8[:], partition: i32,
+                       fetch_offset: i64, max_bytes: i32, max_wait_ms: i32, out: u8[>..]&) -> bool {
+    if topic.len == 0 || topic.len > 32767 || partition < 0 || fetch_offset < 0 || max_bytes <= 0 || max_wait_ms < 0 {
+        return false;
+    }
+    var pl: u8[>..] = [];
+    push_be32(0xffffffff, pl); // replica_id = -1 (normal consumer)
+    push_be32(max_wait_ms as! u32, pl);
+    push_be32(1, pl);          // min_bytes = 1
+    push_be32(1, pl);          // 1 topic
+    push_kafka_str(topic, pl);
+    push_be32(1, pl);          // 1 partition
+    push_be32(partition as! u32, pl);
+    push_be64(fetch_offset, pl);
+    push_be32(max_bytes as! u32, pl);
+    return encode_request(API_FETCH, 0, corr_id, client_id, pl[..], out);
+}
+
+fn is_connected(c: const Client&) -> bool { return c.fd > 0; }
+
+fn close(c: Client&) {
+    if c.fd > 0 {
+        net::close(c.fd);
+        c.fd = -1;
+    }
+    c.rx.clear();
+    c.rx_pos = 0;
+}
+
+fn connect(c: Client&, host: const u8[:], port: i32, timeout_ms: i32 = 5000) -> bool {
+    if !kafka_valid_port(port) || !kafka_valid_timeout(timeout_ms) { return false; }
+    close(c);
+    let fd = net::connect_tcp(host, port, timeout_ms);
+    if fd <= 0 { return false; }
+    let _ = net::set_timeout(fd, timeout_ms, timeout_ms);
+    c.fd = fd;
+    c.read_timeout_ms = timeout_ms;
+    c.next_corr_id = 1;
+    return true;
+}
+
+// Send an encoded Kafka request and read one ResponseFrame under `context::Context` deadline/cancel.
+fn request_ctx(c: Client&, ctx: context::Context&, req_wire: const u8[:],
+               resp_out: ResponseFrame&, body_out: u8[>..]&) -> bool {
+    body_out.clear();
+    resp_out = ResponseFrame { .. };
+    if c.fd <= 0 || req_wire.len < 8 || context::is_done(ctx) { return false; }
+    let rem, has_dl = context::remaining_ms(ctx);
+    var eff = c.read_timeout_ms;
+    if has_dl {
+        if rem <= 0 { return false; }
+        let base64: i64 = c.read_timeout_ms;
+        eff = (if rem < base64 { rem } else { base64 }) as! i32;
+    }
+    let _ = net::set_timeout(c.fd, eff, eff);
+    if !net::write_all(c.fd, req_wire) { close(c); return false; }
+    var got = false;
+    for _ in 64 {
+        if c.rx.len - c.rx_pos >= 8 {
+            let rf = decode_response(c.rx[..], c.rx_pos);
+            if rf.ok {
+                if rf.body_len > 0 { body_out.append(c.rx[rf.body_off..rf.body_off + rf.body_len]); }
+                c.rx_pos = rf.next_pos;
+                if c.rx_pos == c.rx.len { c.rx.clear(); c.rx_pos = 0; }
+                resp_out = rf;
+                got = true;
+                break;
+            }
+        }
+        if net::read(c.fd, c.rx, 4096) <= 0 { break; }
+    }
+    if !got { close(c); return false; }
+    let _ = net::set_timeout(c.fd, c.read_timeout_ms, c.read_timeout_ms);
+    return true;
+}
+
+fn alloc_corr_id(c: Client&) -> i32 {
+    if c.next_corr_id < 0 || c.next_corr_id >= 2147483647 { c.next_corr_id = 1; }
+    let cid = c.next_corr_id;
+    c.next_corr_id = kafka_next_corr_id(cid);
+    return cid;
+}
+
+fn api_versions_ctx(c: Client&, ctx: context::Context&, client_id: const u8[:], body_out: u8[>..]&) -> bool {
+    if context::is_done(ctx) { return false; }
+    let cid = alloc_corr_id(c);
+    var wire: u8[>..] = [];
+    if !encode_api_versions_req(cid, client_id, wire) { return false; }
+    var rf = ResponseFrame { .. };
+    return request_ctx(c, ctx, wire[..], rf, body_out) && rf.correlation_id == cid;
+}
+
+fn metadata_ctx(c: Client&, ctx: context::Context&, client_id: const u8[:], topic: const u8[:], body_out: u8[>..]&) -> bool {
+    if context::is_done(ctx) { return false; }
+    let cid = alloc_corr_id(c);
+    var wire: u8[>..] = [];
+    if !encode_metadata_req(cid, client_id, topic, wire) { return false; }
+    var rf = ResponseFrame { .. };
+    return request_ctx(c, ctx, wire[..], rf, body_out) && rf.correlation_id == cid;
 }

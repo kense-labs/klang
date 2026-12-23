@@ -69,8 +69,8 @@ def host_platform_asset(version: str, profile: str = "default") -> tuple[str, st
     if sys.platform.startswith("linux"):
         arch = "arm64" if mach in ("arm64", "aarch64") else "x64"
         plat = f"linux-{arch}"
-        if arch == "arm64" or profile == "cloud":
-            return plat, f"klang-{version}-{plat}-cloud.tar.gz"
+        if arch == "arm64" or profile == "core":
+            return plat, f"klang-{version}-{plat}-core.tar.gz"
         return plat, f"klang-{version}-{plat}.tar.gz"
     return "windows-x64", f"klang-{version}-windows-x64.zip"
 
@@ -842,9 +842,12 @@ def test_k_update_e2e(td: Path) -> None:
         require(r_https.returncode == 1 and "failed to query releases" in r_https.stderr, r_https.stderr)
 
         # Unavailable profile for host platform, invalid profile, invalid KLANG_ARCH, unknown option
-        bad_plat_prof = "cloud" if (sys.platform == "darwin" or IS_WIN) else "core"
-        r_unpub = run_k(["update", "--version", new_ver, "--profile", bad_plat_prof])
-        require(r_unpub.returncode == 1 and "is not published for" in r_unpub.stderr, r_unpub.stderr)
+        if sys.platform == "darwin":
+            r_unpub = run_k(["update", "--version", new_ver, "--profile", "core"], env={"KLANG_ARCH": "x64"})
+            require(r_unpub.returncode == 1 and "is not published for" in r_unpub.stderr, r_unpub.stderr)
+        elif IS_WIN:
+            r_unpub = run_k(["update", "--version", new_ver, "--profile", "core"])
+            require(r_unpub.returncode == 1 and "is not published for" in r_unpub.stderr, r_unpub.stderr)
         require(run_k(["update", "--version", new_ver, "--profile", "bogus"]).returncode == 1, "bad profile")
         require(run_k(["update", "--version", new_ver], env={"KLANG_ARCH": "mips"}).returncode == 1, "bad arch")
         require(run_k(["update", "--bogus"]).returncode == 1, "unknown option")
@@ -1111,6 +1114,183 @@ def test_k_verify_profile(td: Path) -> None:
     require(rt.returncode == 0 and "profile:" in rt.stdout and "inc:" in rt.stdout, rt.stdout + rt.stderr)
 
 
+def test_ga_cli_symbolize_sbom_and_signed_supply_chain(td: Path) -> None:
+    """GA-3 & GA-5a CLI contracts: `k symbolize`, `k sbom`, signed `k publish`, and `k update --verify-sig`."""
+    # 1. k symbolize help, error paths, and live address resolution
+    for cmd in ("symbolize", "sbom"):
+        rh = run_k(["help", cmd])
+        require(rh.returncode == 0 and len(rh.stdout) > 20, rh.stdout + rh.stderr)
+    require(run_k(["symbolize"]).returncode == 1, "symbolize missing args")
+    require(run_k(["symbolize", "a", "b", "c"]).returncode == 1, "symbolize too many args")
+    require(run_k(["symbolize", str(td / "no_bin"), str(td / "no_bt")]).returncode == 1, "symbolize missing bin")
+    require(run_k(["symbolize", str(K_EXE), str(td / "no_bt")]).returncode == 1, "symbolize missing trace")
+    bt = td / "sample_bt.txt"
+    bt.write_text("#0 0x100003f00\n#1 0X100003f10\nplain line\n", encoding="utf-8")
+    rs = run_k(["symbolize", str(K_EXE), str(bt)])
+    require(rs.returncode == 0 and "plain line" in rs.stdout, rs.stdout + rs.stderr)
+
+    # 1b. Exercise all symbolizer backend branches (atos / llvm-symbolizer / addr2line / none / failing tool)
+    if not IS_WIN:
+        for tool_name in ("atos", "llvm-symbolizer", "addr2line"):
+            tdir = td / f"sym_{tool_name}"
+            tdir.mkdir()
+            tp = tdir / tool_name
+            tp.write_text(f"#!/bin/sh\necho 'mock_{tool_name}_sym'\n", encoding="utf-8")
+            tp.chmod(0o755)
+            r_sym = run_k(["symbolize", str(K_EXE), str(bt)], env={"PATH": str(tdir)})
+            require(r_sym.returncode == 0 and f"mock_{tool_name}_sym" in r_sym.stdout,
+                    r_sym.stdout + r_sym.stderr)
+        # Failing symbolizer falls back to raw address
+        fail_dir = td / "sym_fail"
+        fail_dir.mkdir()
+        fp = fail_dir / "atos"
+        fp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        fp.chmod(0o755)
+        r_fail = run_k(["symbolize", str(K_EXE), str(bt)], env={"PATH": str(fail_dir)})
+        require(r_fail.returncode == 0 and "0x100003f00" in r_fail.stdout, r_fail.stdout + r_fail.stderr)
+        # Empty PATH (no symbolizer found) preserves addresses cleanly
+        r_none = run_k(["symbolize", str(K_EXE), str(bt)], env={"PATH": str(td / "empty_path")})
+        require(r_none.returncode == 0 and "0x100003f00" in r_none.stdout, r_none.stdout + r_none.stderr)
+
+    # 1c. Real K_BACKTRACE=1 crash dump -> k symbolize E2E
+    crash_k = td / "crash_bt.k"
+    crash_k.write_text("import std;\nfn explode_ga3() { assert(false); }\nfn main() { explode_ga3(); }\n", encoding="utf-8")
+    crash_exe = td / ("crash_bt.exe" if IS_WIN else "crash_bt")
+    require(run_k(["build", "--debug", "-o", str(crash_exe), str(crash_k)]).returncode == 0, "build crash_bt")
+    rc = subprocess.run([str(crash_exe)], env=dict(os.environ, K_BACKTRACE="1"),
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    require(rc.returncode != 0 and "stack backtrace" in rc.stderr, rc.stdout + rc.stderr)
+    real_bt = td / "real_bt.txt"
+    real_bt.write_text(rc.stderr, encoding="utf-8")
+    r_real_sym = run_k(["symbolize", str(crash_exe), str(real_bt)])
+    require(r_real_sym.returncode == 0 and "stack backtrace" in r_real_sym.stdout,
+            r_real_sym.stdout + r_real_sym.stderr)
+
+    # 2. k sbom (with 2 local deps -> covers component loop, comma separator, digest hashes & error path)
+    #    & signed k publish (--registry + --sign-key + K_REGISTRY_DIR + --dry-run)
+    dep_a = td / "dep_a"
+    dep_a.mkdir()
+    (dep_a / "k.kcl").write_text('package {\n    name = "dep_a"\n    version = "0.1.0"\n}\n', encoding="utf-8")
+    (dep_a / "dep_a.k").write_text("namespace dep_a;\nfn one() -> i64 { return 1; }\n", encoding="utf-8")
+    dep_b = td / "dep_b"
+    dep_b.mkdir()
+    (dep_b / "k.kcl").write_text('package {\n    name = "dep_b"\n    version = "0.2.0"\n}\n', encoding="utf-8")
+    (dep_b / "dep_b.k").write_text("namespace dep_b;\nfn two() -> i64 { return 2; }\n", encoding="utf-8")
+
+    proj = td / "ga_proj"
+    proj.mkdir()
+    (proj / "k.kcl").write_text(
+        'package {\n    name = "ga_proj"\n    version = "1.0.0"\n}\n'
+        'dependencies {\n'
+        f'    dep_a = {{ path = "{dep_a.as_posix()}" }}\n'
+        f'    dep_b = {{ path = "{dep_b.as_posix()}" }}\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    (proj / "ga_proj.k").write_text("namespace ga_proj;\nfn answer() -> i64 { return 42; }\n", encoding="utf-8")
+    require(run_k(["lock"], cwd=proj).returncode == 0, "ga_proj lock")
+
+    r_sbom_std = run_k(["sbom"], cwd=proj)
+    require(r_sbom_std.returncode == 0, r_sbom_std.stdout + r_sbom_std.stderr)
+    sbom_doc = json.loads(r_sbom_std.stdout)
+    require(sbom_doc["bomFormat"] == "CycloneDX" and sbom_doc["specVersion"] == "1.5"
+            and sbom_doc["metadata"]["component"]["name"] == "ga_proj"
+            and len(sbom_doc["components"]) == 2, str(sbom_doc))
+
+    sbom_file = td / "out.cdx.json"
+    r_sbom_f = run_k(["sbom", "-o", str(sbom_file)], cwd=proj)
+    require(r_sbom_f.returncode == 0 and sbom_file.is_file(), r_sbom_f.stdout + r_sbom_f.stderr)
+    require(run_k(["sbom", "-o", str(td / "no_such_dir" / "out.json")], cwd=proj).returncode == 1,
+            "sbom unwritable output must fail")
+
+    seed_hex = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+    seed_file = td / "release.seed"
+    seed_file.write_text(seed_hex + "\n", encoding="utf-8")
+    bad_seed = td / "bad.seed"
+    bad_seed.write_text("not-hex\n", encoding="utf-8")
+    priv_reg = td / "priv_registry"
+
+    require(run_k(["publish", "--dry-run", "--registry", str(priv_reg), "--sign-key", str(bad_seed)],
+                  cwd=proj).returncode == 1, "bad sign-key must fail")
+    require(run_k(["publish", "--dry-run", "--registry", str(priv_reg), "--sign-key", str(td / "no.seed")],
+                  cwd=proj).returncode == 1, "missing sign-key must fail")
+    r_pub_dry = run_k(["publish", "--dry-run", "--sign-key", str(seed_file)],
+                      cwd=proj, env={"K_REGISTRY_DIR": str(priv_reg)})
+    require(r_pub_dry.returncode == 0 and "Ed25519-Pub " in r_pub_dry.stdout,
+            r_pub_dry.stdout + r_pub_dry.stderr)
+    r_pub = run_k(["publish", "--registry", str(priv_reg), "--sign-key", str(seed_file)], cwd=proj)
+    require(r_pub.returncode == 0 and "Ed25519-Pub " in r_pub.stdout and "Sig " in r_pub.stdout,
+            r_pub.stdout + r_pub.stderr)
+    sig_meta = (priv_reg / "ga_proj" / "1.0.0.sig").read_text(encoding="utf-8")
+    require("pub=" in sig_meta and "sig=" in sig_meta and "sha256=" in sig_meta, sig_meta)
+
+    # 3. k update --verify-sig E2E (valid Ed25519 sig passes, tampered/missing sig fails closed)
+    # Use a tiny pure-K helper to sign SHA256SUMS with our seed and derive pubkey hex
+    signer_k = td / "sign_sums.k"
+    signer_k.write_text(
+        'import std;\nimport os;\nimport hex;\nimport crypto.ed25519;\n'
+        'fn main() {\n'
+        '    let argv = args();\n'
+        '    var seed: u8[>..] = [];\n'
+        '    assert(hex::decode(seed, argv[1]) && seed.len == 32);\n'
+        '    var msg: u8[>..] = [];\n'
+        '    assert(read_file(argv[2], msg));\n'
+        '    var pub_raw: u8[32] = [0; 32];\n'
+        '    var sig_raw: u8[64] = [0; 64];\n'
+        '    assert(ed25519::public_key(seed[..], pub_raw[..]));\n'
+        '    assert(ed25519::sign(seed[..], msg[..], sig_raw[..]));\n'
+        '    var pub_hex: u8[>..] = []; hex::encode(pub_hex, pub_raw[..]);\n'
+        '    var sig_hex: u8[>..] = []; hex::encode(sig_hex, sig_raw[..]);\n'
+        '    assert(write_file(argv[3], sig_hex[..]));\n'
+        '    print(pub_hex[..]);\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    signer_exe = td / ("sign_sums.exe" if IS_WIN else "sign_sums")
+    require(run_k(["build", "-o", str(signer_exe), str(signer_k)]).returncode == 0, "build signer")
+
+    sig_ver = "v9.9.9-sigtest"
+    _, asset_name = host_platform_asset(sig_ver)
+    dl_signed = td / "dl_signed"
+    build_mock_release_archive(dl_signed, asset_name, sig_ver)
+    sums_path = dl_signed / "SHA256SUMS"
+    sig_path = dl_signed / "SHA256SUMS.sig"
+
+    ps = subprocess.run([str(signer_exe), seed_hex, str(sums_path), str(sig_path)],
+                        check=True, capture_output=True, text=True)
+    pub_hex = ps.stdout.strip()
+    require(len(pub_hex) == 64, repr(pub_hex))
+    pub_file = td / "release.pub"
+    pub_file.write_text(pub_hex + "\n", encoding="utf-8")
+
+    # 3a. Valid signature with --verify-sig <pubfile> succeeds
+    inst_ok = td / "inst_signed_ok"
+    r_ok = run_k(["update", "--version", sig_ver, "--base-url", dl_signed.resolve().as_uri(),
+                  "--dir", str(inst_ok), "--verify-sig", str(pub_file)])
+    require(r_ok.returncode == 0 and "Verified Ed25519 signature of SHA256SUMS" in r_ok.stdout,
+            r_ok.stdout + r_ok.stderr)
+
+    # 3b. Tampered SHA256SUMS.sig fails closed!
+    sig_path.write_text("00" * 64 + "\n", encoding="utf-8")
+    r_bad_sig = run_k(["update", "--version", sig_ver, "--base-url", dl_signed.resolve().as_uri(),
+                       "--dir", str(td / "inst_signed_bad"), "--verify-sig", pub_hex])
+    require(r_bad_sig.returncode == 1 and "Ed25519 signature verification failed" in r_bad_sig.stderr,
+            r_bad_sig.stdout + r_bad_sig.stderr)
+
+    # 3c. Missing SHA256SUMS.sig fails closed!
+    sig_path.unlink()
+    r_miss_sig = run_k(["update", "--version", sig_ver, "--base-url", dl_signed.resolve().as_uri(),
+                        "--dir", str(td / "inst_signed_miss"), "--verify-sig", pub_hex])
+    require(r_miss_sig.returncode == 1 and "missing or unreadable SHA256SUMS.sig" in r_miss_sig.stderr,
+            r_miss_sig.stdout + r_miss_sig.stderr)
+
+    # 3d. Invalid pubkey format fails closed!
+    r_bad_pk = run_k(["update", "--version", sig_ver, "--base-url", dl_signed.resolve().as_uri(),
+                      "--dir", str(td / "inst_signed_pk"), "--verify-sig", "zz"])
+    require(r_bad_pk.returncode == 1 and "invalid Ed25519 --verify-sig" in r_bad_pk.stderr,
+            r_bad_pk.stdout + r_bad_pk.stderr)
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="k-cli-e2e-") as raw_td:
         td = Path(raw_td)
@@ -1126,6 +1306,7 @@ def main() -> int:
         test_k_native_backend(td)
         test_reproducible_local_pkg_paths(td)
         test_k_verify_profile(td)
+        test_ga_cli_symbolize_sbom_and_signed_supply_chain(td)
     print("cli_commands_test ok")
     return 0
 

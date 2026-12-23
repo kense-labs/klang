@@ -1,0 +1,15 @@
+{
+  "platform": "Windows-AMD64",
+  "duration_target_sec": 60,
+  "elapsed_sec": 60.266,
+  "iterations": 64306744,
+  "ok_ops": 55120067,
+  "fault_ops": 9186677,
+  "runtime_mem_snapshot": {
+    "regions": 26,
+    "taskRegions": 0,
+    "pooledTaskRegions": 0,
+    "reservedBytes": 55861837824
+  },
+  "status": "PASS"
+}

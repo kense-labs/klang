@@ -8,6 +8,9 @@ namespace mysql;
 import std;
 import crypto;
 import net;
+import tls;
+import context;
+import sql;
 
 const CMD_QUIT:  u8 = 0x01;
 const CMD_PING:  u8 = 0x0e;
@@ -42,14 +45,16 @@ root struct ErrPacket {
 }
 
 root struct Client {
-    fd:              i64     = -1,
-    rx:              u8[>..] = [],
-    rx_pos:          i64     = 0,
-    read_timeout_ms: i32     = 5000,
-    server_ver:      u8[>..] = [],
-    last_err_code:   u16     = 0,
-    last_err_state:  u8[>..] = [],
-    last_err_msg:    u8[>..] = [],
+    fd:              i64          = -1,
+    use_tls:         bool         = false,
+    tls_ch:          tls::Channel = tls::Channel { .. },
+    rx:              u8[>..]      = [],
+    rx_pos:          i64          = 0,
+    read_timeout_ms: i32          = 5000,
+    server_ver:      u8[>..]      = [],
+    last_err_code:   u16          = 0,
+    last_err_state:  u8[>..]      = [],
+    last_err_msg:    u8[>..]      = [],
 }
 
 fn mysql_valid_port(port: i32) -> bool
@@ -82,6 +87,15 @@ fn mysql_valid_cmd(cmd: u8) -> bool
     ensures valid: result == (cmd == CMD_QUIT || cmd == CMD_QUERY || cmd == CMD_PING)
 {
     return cmd == CMD_QUIT || cmd == CMD_QUERY || cmd == CMD_PING;
+}
+
+fn mysql_effective_timeout_ms(base_ms: i32, has_deadline: bool, rem_ms: i32) -> i32
+    requires 1 <= base_ms && base_ms <= 600000 && 0 <= rem_ms && rem_ms <= 600000
+    ensures bounded: 0 <= result && result <= base_ms && (has_deadline || result == base_ms) && (!has_deadline || result <= rem_ms)
+{
+    if !has_deadline { return base_ms; }
+    if rem_ms < base_ms { return rem_ms; }
+    return base_ms;
 }
 
 fn read_le16(buf: const u8[:], pos: i64) -> u16 {
@@ -193,14 +207,24 @@ fn caching_sha2_scramble(password: const u8[:], nonce: const u8[:], out32: u8[>.
     return true;
 }
 
-// Encode a MySQL HandshakeResponse41 packet (CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_PLUGIN_AUTH).
-fn encode_handshake_resp41(user: const u8[:], auth_resp: const u8[:], db: const u8[:], plugin: const u8[:], out: u8[>..]&) -> bool {
+// Encode a MySQL SSLRequest packet (seq_id=1, CLIENT_SSL 0x00000800 set).
+fn encode_ssl_request(has_db: bool, out: u8[>..]&) -> bool {
+    var pl: u8[>..] = [];
+    let cap_b0: u8 = if has_db { 0x08 } else { 0x00 };
+    pl.push(cap_b0); pl.push(0x8a); pl.push(0x08); pl.push(0x00);
+    pl.push(0x00); pl.push(0x00); pl.push(0x00); pl.push(0x01);
+    pl.push(0x2d);
+    for _ in 23 { pl.push(0); }
+    return encode_packet(1, pl[..], out);
+}
+
+fn encode_handshake_resp41_ex(seq_id: u8, use_ssl: bool, user: const u8[:], auth_resp: const u8[:],
+                              db: const u8[:], plugin: const u8[:], out: u8[>..]&) -> bool {
     if user.len == 0 || auth_resp.len > 255 { return false; }
     var pl: u8[>..] = [];
-    // capability flags (4B LE): 0x00088200 (+ 0x00000008 if db present)
     let cap_b0: u8 = if db.len > 0 { 0x08 } else { 0x00 };
-    pl.push(cap_b0); pl.push(0x82); pl.push(0x08); pl.push(0x00);
-    // max_packet_size = 16 MiB (4B LE) + charset utf8mb4 (0x2d) + 23 reserved zeroes
+    let cap_b1: u8 = if use_ssl { 0x8a } else { 0x82 };
+    pl.push(cap_b0); pl.push(cap_b1); pl.push(0x08); pl.push(0x00);
     pl.push(0x00); pl.push(0x00); pl.push(0x00); pl.push(0x01);
     pl.push(0x2d);
     for _ in 23 { pl.push(0); }
@@ -209,7 +233,24 @@ fn encode_handshake_resp41(user: const u8[:], auth_resp: const u8[:], db: const 
     if auth_resp.len > 0 { pl.append(auth_resp); }
     if db.len > 0 { pl.append(db); pl.push(0); }
     if plugin.len > 0 { pl.append(plugin); pl.push(0); }
-    return encode_packet(1, pl[..], out);
+    return encode_packet(seq_id, pl[..], out);
+}
+
+// Encode a MySQL HandshakeResponse41 packet (CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_PLUGIN_AUTH).
+fn encode_handshake_resp41(user: const u8[:], auth_resp: const u8[:], db: const u8[:], plugin: const u8[:], out: u8[>..]&) -> bool {
+    return encode_handshake_resp41_ex(1, false, user, auth_resp, db, plugin, out);
+}
+
+fn tx_write(c: Client&, data: const u8[:]) -> bool {
+    if c.fd <= 0 { return false; }
+    if c.use_tls { return tls::send(c.fd, c.tls_ch, data); }
+    return net::write_all(c.fd, data);
+}
+
+fn rx_fill(c: Client&) -> bool {
+    if c.fd <= 0 { return false; }
+    if c.use_tls { return tls::receive(c.fd, c.tls_ch, c.rx); }
+    return net::read(c.fd, c.rx, 4096) > 0;
 }
 
 fn is_connected(c: const Client&) -> bool {
@@ -220,7 +261,11 @@ fn close(c: Client&) {
     if c.fd > 0 {
         var quit: u8[>..] = [];
         let _ = encode_cmd(CMD_QUIT, "", quit);
-        let _ = net::write_all(c.fd, quit[..]);
+        let _ = tx_write(c, quit[..]);
+        if c.use_tls {
+            let _ = tls::shutdown(c.fd, c.tls_ch);
+            c.use_tls = false;
+        }
         net::close(c.fd);
         c.fd = -1;
     }
@@ -248,16 +293,15 @@ fn read_packet(c: Client&, payload_out: u8[>..]&) -> bool {
                 break;
             }
         }
-        let n = net::read(c.fd, c.rx, 4096);
-        if n <= 0 { break; }
+        if !rx_fill(c) { break; }
     }
     return got;
 }
 
-// Connect to a MySQL 8 server over TCP using InitialHandshakeV10 + caching_sha2_password.
-fn connect(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
-           db: const u8[:], timeout_ms: i32 = 5000) -> bool {
+fn connect_inner(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
+                 db: const u8[:], ca_cert_der: const u8[:], use_tls: bool, timeout_ms: i32) -> bool {
     if !mysql_valid_port(port) || !mysql_valid_timeout(timeout_ms) || user.len == 0 { return false; }
+    if use_tls && ca_cert_der.len == 0 { return false; }
     close(c);
     c.server_ver.clear();
     c.last_err_code = 0;
@@ -275,15 +319,43 @@ fn connect(c: Client&, host: const u8[:], port: i32, user: const u8[:], password
     if !parse_handshake_v10(pkt[..], hs) { close(c); return false; }
     c.server_ver.append(hs.server_ver[..]);
 
+    var resp_seq: u8 = 1;
+    if use_tls {
+        var ssl_req: u8[>..] = [];
+        let _ = encode_ssl_request(db.len > 0, ssl_req);
+        if !net::write_all(c.fd, ssl_req[..]) { close(c); return false; }
+        if !tls::client_handshake(c.fd, host, ca_cert_der, c.tls_ch) { close(c); return false; }
+        c.use_tls = true;
+        resp_seq = 2;
+    }
+
     var auth_resp: u8[>..] = [];
     if password.len > 0 && hs.scramble.len > 0 {
         if !caching_sha2_scramble(password, hs.scramble[..], auth_resp) { close(c); return false; }
     }
     var wire: u8[>..] = [];
-    if !encode_handshake_resp41(user, auth_resp[..], db, hs.plugin_name[..], wire) { close(c); return false; }
-    if !net::write_all(c.fd, wire[..]) { close(c); return false; }
+    if !encode_handshake_resp41_ex(resp_seq, use_tls, user, auth_resp[..], db, hs.plugin_name[..], wire) { close(c); return false; }
+    if !tx_write(c, wire[..]) { close(c); return false; }
 
     if !read_packet(c, pkt) { close(c); return false; }
+    // MySQL 8.x caching_sha2_password AuthMoreData (0x01):
+    //   0x01 0x03 = fast auth succeeded -> followed immediately by OK_Packet (0x00)
+    //   0x01 0x04 = full auth required -> over TLS, send NUL-terminated password then read OK_Packet
+    if pkt.len >= 2 && pkt[0] == 0x01 {
+        if pkt[1] == 0x03 {
+            if !read_packet(c, pkt) { close(c); return false; }
+        } else if pkt[1] == 0x04 && use_tls {
+            var pw_pl: u8[>..] = [];
+            pw_pl.append(password);
+            pw_pl.push(0);
+            var pw_wire: u8[>..] = [];
+            let pw_ok = encode_packet(resp_seq + 2, pw_pl[..], pw_wire) && tx_write(c, pw_wire[..]);
+            secure_zero(pw_pl[..]);
+            secure_zero(pw_wire[..]);
+            if !pw_ok { close(c); return false; }
+            if !read_packet(c, pkt) { close(c); return false; }
+        }
+    }
     if pkt.len > 0 && pkt[0] == PKT_OK { return true; }
     if pkt.len > 0 && pkt[0] == PKT_ERR {
         var ep = ErrPacket { .. };
@@ -297,11 +369,23 @@ fn connect(c: Client&, host: const u8[:], port: i32, user: const u8[:], password
     return false;
 }
 
+// Connect to a MySQL 8 server over TCP using InitialHandshakeV10 + caching_sha2_password.
+fn connect(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
+           db: const u8[:], timeout_ms: i32 = 5000) -> bool {
+    return connect_inner(c, host, port, user, password, db, "", false, timeout_ms);
+}
+
+// Connect to a MySQL 8 server upgrading via SSLRequest to pure-K TLS 1.3.
+fn connect_tls(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
+               db: const u8[:], ca_cert_der: const u8[:], timeout_ms: i32 = 5000) -> bool {
+    return connect_inner(c, host, port, user, password, db, ca_cert_der, true, timeout_ms);
+}
+
 fn ping(c: Client&) -> bool {
     if c.fd <= 0 { return false; }
     var wire: u8[>..] = [];
     let _ = encode_cmd(CMD_PING, "", wire);
-    if !net::write_all(c.fd, wire[..]) { return false; }
+    if !tx_write(c, wire[..]) { return false; }
     var pkt: u8[>..] = [];
     if !read_packet(c, pkt) { return false; }
     return pkt.len > 0 && pkt[0] == PKT_OK;
@@ -312,7 +396,7 @@ fn query(c: Client&, sql: const u8[:], reply_out: u8[>..]&) -> bool {
     reply_out.clear();
     if c.fd <= 0 || sql.len == 0 { return false; }
     var wire: u8[>..] = [];
-    if !encode_cmd(CMD_QUERY, sql, wire) || !net::write_all(c.fd, wire[..]) { return false; }
+    if !encode_cmd(CMD_QUERY, sql, wire) || !tx_write(c, wire[..]) { return false; }
     if !read_packet(c, reply_out) { return false; }
     if reply_out.len > 0 && reply_out[0] == PKT_ERR {
         var ep = ErrPacket { .. };
@@ -324,4 +408,31 @@ fn query(c: Client&, sql: const u8[:], reply_out: u8[>..]&) -> bool {
         return false;
     }
     return reply_out.len > 0;
+}
+
+// Execute a COM_QUERY with `context::Context` cancellation/deadline and typed `sql::Params`.
+fn query_ctx(c: Client&, ctx: context::Context&, sql_text: const u8[:], params: sql::Params&, reply_out: u8[>..]&) -> bool {
+    reply_out.clear();
+    if c.fd <= 0 || context::is_done(ctx) { return false; }
+    let rem, has_dl = context::remaining_ms(ctx);
+    let clamped: i32 = (if rem < 0 { 0 } else if rem > 600000 { 600000 } else { rem }) as! i32;
+    let base = if mysql_valid_timeout(c.read_timeout_ms) { c.read_timeout_ms } else { 5000 };
+    let eff = mysql_effective_timeout_ms(base, has_dl, clamped);
+    if eff <= 0 { return false; }
+    let _ = net::set_timeout(c.fd, eff, eff);
+    c.last_err_code = 0;
+    var bound: u8[>..] = [];
+    var ok = false;
+    if sql::count(params) > 0 {
+        if !sql::bind_query(sql_text, params, bound) { return false; }
+        ok = query(c, bound[..], reply_out);
+    } else {
+        ok = query(c, sql_text, reply_out);
+    }
+    if !ok && (context::is_done(ctx) || c.last_err_code == 0) {
+        close(c);
+        return false;
+    }
+    if c.fd > 0 { let _ = net::set_timeout(c.fd, c.read_timeout_ms, c.read_timeout_ms); }
+    return ok;
 }

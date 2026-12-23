@@ -167,8 +167,8 @@ jobs:
           path: build/repro-core/a/*-macos-arm64-core.tar.gz
           if-no-files-found: error
 
-  verify_cloud:
-    name: Reproduce Linux ${{ matrix.arch }} cloud
+  verify_linux_core:
+    name: Reproduce Linux ${{ matrix.arch }} core
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
@@ -189,46 +189,40 @@ jobs:
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang ninja-build
 
-      - name: Download the pinned ONNX Runtime package
-        run: |
-          mkdir -p build
-          curl --fail --silent --show-error --location --retry 4 \
-            https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg \
-            -o build/onnxruntime.nupkg
-
-      - name: Build and compare independent cloud releases
+      - name: Build and compare independent core releases
         shell: bash
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="snapshot-${GITHUB_SHA::7}"; fi
-          python scripts/reproduce_core.py --profile cloud --onnx-package build/onnxruntime.nupkg \
-            --out build/repro-cloud --version "$version" --jobs 2 --serial
+          python scripts/reproduce_core.py --profile core \
+            --out build/repro-core --version "$version" --jobs 2 --serial
 
       - name: Save reproduction evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cloud-reproducibility-linux-${{ matrix.arch }}
+          name: core-reproducibility-linux-${{ matrix.arch }}
           path: |
-            build/repro-cloud/*.json
-            build/repro-cloud/*/*.json
-            build/repro-cloud/*/*.log
+            build/repro-core/*.json
+            build/repro-core/*/*.json
+            build/repro-core/*/*.log
           if-no-files-found: warn
 
-      - name: Save verified cloud archive
+      - name: Save verified core archive
         uses: actions/upload-artifact@v4
         with:
-          name: klang-linux-${{ matrix.arch }}-cloud
-          path: build/repro-cloud/a/*-linux-${{ matrix.arch }}-cloud.tar.gz
+          name: klang-linux-${{ matrix.arch }}-core
+          path: build/repro-core/a/*-linux-${{ matrix.arch }}-core.tar.gz
           if-no-files-found: error
 
 
   release:
     name: Publish
     if: github.ref_type == 'tag'
-    needs: [build, verify_core, verify_cloud]
+    needs: [build, verify_core, verify_linux_core]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -236,9 +230,45 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Checksums
+      - name: Checksums & CycloneDX 1.5 SBOM
         working-directory: dist
-        run: sha256sum *.zip *.tar.gz > SHA256SUMS
+        env:
+          REL_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum *.zip *.tar.gz > SHA256SUMS
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          tag = os.environ["REL_TAG"]
+          comps = []
+          for p in sorted(pathlib.Path(".").glob("*")):
+              if p.name.endswith((".zip", ".tar.gz")):
+                  h = hashlib.sha256(p.read_bytes()).hexdigest()
+                  comps.append({
+                      "type": "application",
+                      "name": p.name,
+                      "version": tag,
+                      "hashes": [{"alg": "SHA-256", "content": h}],
+                  })
+          sbom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "version": 1,
+              "metadata": {"component": {"type": "application", "name": "klang", "version": tag}},
+              "components": comps,
+          }
+          pathlib.Path(f"klang-{tag}-sbom.cdx.json").write_text(json.dumps(sbom, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Install Cosign (Sigstore OIDC keyless signing)
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign SHA256SUMS and SBOM (Cosign OIDC)
+        working-directory: dist
+        env:
+          REL_TAG: ${{ github.ref_name }}
+        run: |
+          cosign sign-blob --yes --bundle SHA256SUMS.bundle SHA256SUMS
+          cosign sign-blob --yes --bundle "klang-${REL_TAG}-sbom.cdx.json.bundle" "klang-${REL_TAG}-sbom.cdx.json"
 
       # The action uploads a release's files before it publishes it, which a
       # repository with immutable releases requires, except for a
@@ -256,12 +286,13 @@ jobs:
             dist/*.zip
             dist/*.tar.gz
             dist/SHA256SUMS
+            dist/SHA256SUMS.bundle
+            dist/klang-*-sbom.cdx.json
+            dist/klang-*-sbom.cdx.json.bundle
           body: |
             Prebuilt compilers with the blessed packages (gfx, audio, ui, physics) compiled in. Unpack anywhere and put the directory on PATH; see "Install a release" in README.md for what each platform needs besides, and for checking a download against SHA256SUMS.
 
-            The macOS arm64 core archive contains the compiler and runtime with no native packages compiled in. Release verification builds it twice and tests both extracted archives.
-
-            The Linux arm64 and x64 cloud archives include the prebuilt Cordis inference gateway, the CPU provider and ONNX Runtime. The installation guide describes model and lock configuration.
+            The macOS arm64 and Linux x64/arm64 core archives contain the compiler and runtime with no native packages compiled in. Release verification builds each twice and tests both extracted archives.
 
       - name: Publish the pre-release
         if: contains(github.ref_name, '-')

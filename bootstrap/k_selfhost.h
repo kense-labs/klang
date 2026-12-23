@@ -49,6 +49,10 @@ struct ShSha256State_g {
     uint64_t length_g;
 };
 
+typedef struct { uint8_t e[10]; } a10_u8;
+
+typedef struct { uint64_t e[80]; } a80_u64;
+
 typedef struct DapSpan_g DapSpan_g;
 struct DapSpan_g {
     int64_t off_g;
@@ -1685,6 +1689,24 @@ struct ShSpan_g {
     int64_t end_g;
 };
 
+typedef struct crypto_Sha512_g6 crypto_Sha512_g6;
+typedef crypto_Sha512_g6 *r_crypto_Sha512_g6 K_ALIGN1;
+typedef struct ed25519_Point_g7 ed25519_Point_g7;
+typedef struct ed25519_Fe_g7 ed25519_Fe_g7;
+typedef struct { uint64_t e[4]; } a4_u64;
+
+struct ed25519_Fe_g7 {
+    a4_u64 v_g;
+};
+
+struct ed25519_Point_g7 {
+    ed25519_Fe_g7 x_g;
+    ed25519_Fe_g7 y_g;
+    ed25519_Fe_g7 z_g;
+    ed25519_Fe_g7 t_g;
+};
+
+typedef ed25519_Point_g7 *r_ed25519_Point_g7 K_ALIGN1;
 typedef struct DapVarHandle_g DapVarHandle_g;
 struct DapVarHandle_g {
     int64_t kind_g;
@@ -4134,9 +4156,23 @@ struct PlDefErr_g {
     PlSpan_g msg_g;
 };
 
-typedef struct { sl_u8 e[8]; } a8_sl_u8;
-
 typedef struct { sl_u8 e[9]; } a9_sl_u8;
+
+typedef struct { sl_u8 e[10]; } a10_sl_u8;
+
+typedef struct { uint64_t e[8]; } a8_u64;
+
+typedef struct { uint8_t e[128]; } a128_u8;
+
+struct crypto_Sha512_g6 {
+    a8_u64 h_g;
+    a128_u8 buf_g;
+    int64_t buf_len_g;
+    uint64_t total_lo_g;
+    uint64_t total_hi_g;
+};
+
+typedef struct { uint64_t e[9]; } a9_u64;
 
 typedef struct DapFn_g DapFn_g;
 struct DapFn_g {

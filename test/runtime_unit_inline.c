@@ -56,6 +56,9 @@ static void inline_worker(uint8_t *arg) {
 void run_runtime_inline_tests(void) {
     chk(k_is_le() == 1, "little endian");
     chk(k_bytemask(0) == 0 && k_bytemask(3) == 0xFFFFFFULL && k_bytemask(8) == UINT64_MAX, "bytemask");
+    chk(k_ct_eq(sl_of("abcd"), sl_of("abcd")) == 1, "k_ct_eq equal");
+    chk(k_ct_eq(sl_of("abcd"), sl_of("abce")) == 0, "k_ct_eq diff");
+    chk(k_ct_eq(sl_of("abc"), sl_of("abcd")) == 0, "k_ct_eq len mismatch");
 
     uint8_t buf[300], dst[300];
     for (int i = 0; i < 300; ++i) buf[i] = (uint8_t)i;

@@ -1,0 +1,15 @@
+{
+  "platform": "Darwin-arm64",
+  "duration_target_sec": 60,
+  "elapsed_sec": 60.222,
+  "iterations": 24926949,
+  "ok_ops": 21365957,
+  "fault_ops": 3560992,
+  "runtime_mem_snapshot": {
+    "regions": 26,
+    "taskRegions": 0,
+    "pooledTaskRegions": 0,
+    "reservedBytes": 55861837824
+  },
+  "status": "PASS"
+}

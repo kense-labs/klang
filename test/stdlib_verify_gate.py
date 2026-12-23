@@ -61,6 +61,7 @@ import math.geom2d;
 import math.poly;
 import security.oauth2;
 import diag.pprof;
+import tls;
 import sql;
 import cache;
 import slot_pool;
@@ -277,15 +278,20 @@ fn main() {
     let _ = oauth2::pkce_valid_verifier_len(43);
     let _ = oauth2::pkce_is_unreserved('A');
     let _ = oauth2::oauth_token_expired(1060, 1000, 60);
-    // 40. diag.pprof (Wave 16 + V23 scaled-ratio + v0.9.3 M2.4 contention)
+    // 40. diag.pprof (Wave 16 + V23 scaled-ratio + v0.9.3 M2.4 contention + GA-3 sampler)
     let _ = pprof::pprof_valid_weight(1);
     let _ = pprof::pprof_add_total(10, 5);
     let _ = pprof::pprof_percent_x100(25, 100);
     let _ = pprof::pprof_avg_wait_us(100, 4);
-    // 41. sql (M5)
+    let _ = pprof::pprof_valid_hz(99);
+    // 40b. tls (GA-2a TrustStore & RevocationPolicy)
+    let _ = tls::tls_valid_revocation_policy(tls::REVOCATION_CRL);
+    let _ = tls::tls_trust_store_has_roots(1);
+    // 41. sql (M5 + GA-1)
     let _ = sql::sql_valid_param_idx(0, 4);
     let _ = sql::sql_is_ident_head('a');
     let _ = sql::sql_can_push_savepoint(sql::TX_ACTIVE, 0);
+    let _ = sql::sql_pool_has_capacity(1, 0, 4);
     // 42. cache (M5)
     let _ = cache::cache_clamp_limit(10);
     let _ = cache::cache_fits_budget(4, 8, 64);
@@ -386,10 +392,11 @@ fn main() {
     let _ = histogram::hdr_valid_bucket(4);
     let _ = histogram::hdr_share_bps(25, 100);
     let _ = histogram::hdr_target_rank(100, 9500);
-    // 66. net.redis (Wave 21 — GA-1 Redis TCP client)
+    // 66. net.redis (Wave 21 + GA-1)
     let _ = redis::redis_valid_port(6379);
     let _ = redis::redis_valid_timeout(5000);
     let _ = redis::redis_buf_avail(16, 4);
+    let _ = redis::redis_effective_timeout_ms(5000, true, 1000);
     // 67. crypto.ocsp (Wave 21 — GA-2 RFC 6960 OCSP codec)
     let _ = ocsp::ocsp_valid_resp_status(ocsp::RESP_SUCCESSFUL);
     let _ = ocsp::ocsp_valid_cert_status(ocsp::CERT_GOOD);
@@ -400,10 +407,12 @@ fn main() {
     let _ = fuzz::fuzz_clamp_len(12, 64);
     let _ = fuzz::fuzz_edge_slot(12, 34);
     let _ = fuzz::fuzz_hit_bucket(5);
-    // 69. net.pg (Wave 22 — GA-1 PostgreSQL TCP client)
+    // 69. net.pg (Wave 22 + GA-1 TLS & Context)
     let _ = pg::pg_valid_port(5432);
     let _ = pg::pg_valid_timeout(5000);
     let _ = pg::pg_buf_avail(32, 8);
+    let _ = pg::pg_ssl_upgrade_ok('S');
+    let _ = pg::pg_effective_timeout_ms(5000, true, 1000);
     // 70. security.secret (Wave 22 — GA-4 zero-leak secret & key rotation)
     let _ = secret::secret_valid_len(32);
     let _ = secret::secret_redact_visible(20, 4);
@@ -420,10 +429,13 @@ fn main() {
     let _ = amqp::amqp_valid_frame_type(amqp::FRAME_METHOD);
     let _ = amqp::amqp_valid_channel(0, amqp::FRAME_HEARTBEAT);
     let _ = amqp::amqp_frame_wire_len(16);
-    // 74. net.kafka (Wave 23 — Kafka wire framing)
+    // 74. net.kafka (Wave 23 + GA-1 live client)
     let _ = kafka::kafka_valid_api_key(kafka::API_PRODUCE);
     let _ = kafka::kafka_valid_corr_id(1);
     let _ = kafka::kafka_frame_total_len(16);
+    let _ = kafka::kafka_valid_port(9092);
+    let _ = kafka::kafka_valid_timeout(5000);
+    let _ = kafka::kafka_next_corr_id(1);
     // 75. security.policy (Wave 23 — Zero-Trust ABAC deny-overrides-allow)
     let _ = policy::policy_valid_effect(policy::EFFECT_ALLOW);
     let _ = policy::policy_valid_risk(50);
@@ -437,12 +449,13 @@ fn main() {
     let _ = slo::slo_error_budget_bps(9990);
     let _ = slo::slo_error_rate_bps(5, 1000);
     let _ = slo::slo_alert_level(250, 200, 1440);
-    // 78. net.mysql (Wave 24 + Wave 26 live TCP client)
+    // 78. net.mysql (Wave 24 + Wave 26 + GA-1 TLS/Context)
     let _ = mysql::mysql_valid_payload_len(64);
     let _ = mysql::mysql_packet_wire_len(64);
     let _ = mysql::mysql_valid_cmd(mysql::CMD_QUERY);
     let _ = mysql::mysql_valid_port(3306);
     let _ = mysql::mysql_valid_timeout(5000);
+    let _ = mysql::mysql_effective_timeout_ms(5000, true, 1000);
     // 79. diag.sbom (Wave 24 — CycloneDX 1.5 SBOM generator)
     let _ = sbom::sbom_valid_spec_minor(5);
     let _ = sbom::sbom_is_hex_digit('a');
@@ -578,8 +591,9 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("oauth2::pkce_valid", ["oauth2::pkce_valid_verifier_len"]),
     ("oauth2::pkce_is_unreserved", ["oauth2::pkce_is_unreserved"]),
     ("oauth2::oauth_token_expired", ["oauth2::oauth_token_expired"]),
-    ("pprof::pprof_", ["pprof::pprof_valid_weight", "pprof::pprof_add_total", "pprof::pprof_percent_x100", "pprof::pprof_avg_wait_us"]),
-    ("sql::sql_", ["sql::sql_valid_param_idx", "sql::sql_is_ident_head", "sql::sql_can_push_savepoint"]),
+    ("pprof::pprof_", ["pprof::pprof_valid_weight", "pprof::pprof_add_total", "pprof::pprof_percent_x100", "pprof::pprof_avg_wait_us", "pprof::pprof_valid_hz"]),
+    ("tls::tls_", ["tls::tls_valid_revocation_policy", "tls::tls_trust_store_has_roots"]),
+    ("sql::sql_", ["sql::sql_valid_param_idx", "sql::sql_is_ident_head", "sql::sql_can_push_savepoint", "sql::sql_pool_has_capacity"]),
     ("cache::cache_clamp_limit", ["cache::cache_clamp_limit"]),
     ("cache::cache_fits_budget", ["cache::cache_fits_budget"]),
     ("cache::cache_need_evict", ["cache::cache_need_evict"]),
@@ -612,19 +626,19 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("rbac::rbac_complement_u8", ["rbac::rbac_complement_u8"]),
     ("rbac::rbac_revoke_mask_u8", ["rbac::rbac_revoke_mask_u8"]),
     ("histogram::hdr_", ["histogram::hdr_valid_bucket", "histogram::hdr_share_bps", "histogram::hdr_target_rank"]),
-    ("redis::redis_", ["redis::redis_valid_port", "redis::redis_valid_timeout", "redis::redis_buf_avail"]),
+    ("redis::redis_", ["redis::redis_valid_port", "redis::redis_valid_timeout", "redis::redis_buf_avail", "redis::redis_effective_timeout_ms"]),
     ("ocsp::ocsp_", ["ocsp::ocsp_valid_resp_status", "ocsp::ocsp_valid_cert_status", "ocsp::ocsp_within_validity"]),
     ("fuzz::fuzz_", ["fuzz::fuzz_valid_budget", "fuzz::fuzz_pick_index", "fuzz::fuzz_clamp_len", "fuzz::fuzz_edge_slot", "fuzz::fuzz_hit_bucket"]),
-    ("pg::pg_", ["pg::pg_valid_port", "pg::pg_valid_timeout", "pg::pg_buf_avail"]),
+    ("pg::pg_", ["pg::pg_valid_port", "pg::pg_valid_timeout", "pg::pg_buf_avail", "pg::pg_ssl_upgrade_ok", "pg::pg_effective_timeout_ms"]),
     ("secret::secret_", ["secret::secret_valid_len", "secret::secret_redact_visible", "secret::secret_epoch_valid"]),
     ("health::health_", ["health::health_valid_status", "health::health_aggregate", "health::health_http_code"]),
     ("audit::audit_", ["audit::audit_next_seq", "audit::audit_valid_index", "audit::audit_hash_offset"]),
     ("amqp::amqp_", ["amqp::amqp_valid_frame_type", "amqp::amqp_valid_channel", "amqp::amqp_frame_wire_len"]),
-    ("kafka::kafka_", ["kafka::kafka_valid_api_key", "kafka::kafka_valid_corr_id", "kafka::kafka_frame_total_len"]),
+    ("kafka::kafka_", ["kafka::kafka_valid_api_key", "kafka::kafka_valid_corr_id", "kafka::kafka_frame_total_len", "kafka::kafka_valid_port", "kafka::kafka_valid_timeout", "kafka::kafka_next_corr_id"]),
     ("policy::policy_", ["policy::policy_valid_effect", "policy::policy_valid_risk", "policy::policy_combine_effects"]),
     ("idempotency::idem_", ["idempotency::idem_valid_state", "idempotency::idem_key_len_ok", "idempotency::idem_is_expired"]),
     ("slo::slo_", ["slo::slo_valid_target_bps", "slo::slo_error_budget_bps", "slo::slo_error_rate_bps", "slo::slo_alert_level"]),
-    ("mysql::mysql_", ["mysql::mysql_valid_payload_len", "mysql::mysql_packet_wire_len", "mysql::mysql_valid_cmd", "mysql::mysql_valid_port", "mysql::mysql_valid_timeout"]),
+    ("mysql::mysql_", ["mysql::mysql_valid_payload_len", "mysql::mysql_packet_wire_len", "mysql::mysql_valid_cmd", "mysql::mysql_valid_port", "mysql::mysql_valid_timeout", "mysql::mysql_effective_timeout_ms"]),
     ("sbom::sbom_", ["sbom::sbom_valid_spec_minor", "sbom::sbom_is_hex_digit", "sbom::sbom_valid_sha256_len"]),
     ("span::span_", ["span::span_valid_status", "span::span_valid_ids", "span::span_duration_ns"]),
     ("attest::attest_", ["attest::attest_valid_built_sec", "attest::attest_valid_sha256_len", "attest::attest_valid_sig_hex_len"]),

@@ -1,36 +1,36 @@
 <a id="k-development-roadmap"></a>
 # K 语言开发路线图
 
-K 旨在成为操作系统组件、云服务与 AI 基础设施的首选语言。首个生产级工作负载是云端推理网关。可启动的裸机（freestanding）目标在无操作系统硬件约束下验证同一套核心语义。随着其 Node.js 兼容性要求逐步满足，可选的 Cordis 运行时配置将通过运行现有 TypeScript 项目来进一步扩大适用范围。
+K 旨在成为操作系统组件、云服务与高可靠系统基础设施的首选语言。托管参考路径聚焦有界网络/存储服务与锁定提供者热替换；可启动的裸机（freestanding）目标在无操作系统硬件约束下验证同一套核心语义；随着 Node.js 兼容性要求逐步满足，可选的 Cordis 运行时配置将通过运行现有 TypeScript 项目来进一步扩大适用范围。面向特定领域的 AI/GPU 计算推理后端与张量框架不属于 K 语言内核与标准库职责，应由外部生态包通过 K 的 C FFI 与包管理体系接入。
 [架构设计](architecture.md)
 
 <a id="design-principles"></a>
 ## 设计原则
 
-1. **通过 Cordis 微内核进行组合。** 将语言语义与安全检查保留在编译器核心中。为用户提供项目配置机制，用于选择版本化的编译器扩展、宿主服务、客座语言运行时及设备后端，并随构建产物发布已解析的选择结果。支持裸机部署的静态组合与托管部署的动态组合。
-2. **显式声明资源契约。** 内存、文件、套接字与设备缓冲区均具有明确的所有者、生命周期以及容量或访问策略。编译器检查所有权与有效借用。宿主负责核算动态配额，并通过类型化句柄授予访问权限。外部调用必须明确声明其对资源执行的是复制、借用还是保留。
-3. **向编译器提供足够的信息以校验行为。** 在闭包、挂起、C 调用以及设备操作之间保持引用与数据栈规则。区分正常完成、取消与可恢复错误。要求操作在使用完资源后才允许回收，即使在调用方已被取消之后也是如此。
-4. **面向显式目标进行构建。** 裸机程序可使用启动时提供的固定内存区域。托管服务可使用虚拟内存与事件循环。可选组件承载 JavaScript 引擎与设备后端。每个目标的可用设施与原生依赖均在其构建配置中清晰可见。
+1. **通过 Cordis 微内核进行组合。** 将语言语义与安全检查保留在编译器核心中。为用户提供项目配置机制，用于选择版本化的编译器扩展、宿主服务与客座语言运行时，并随构建产物发布已解析的选择结果。支持裸机部署的静态组合与托管部署的动态组合。
+2. **显式声明资源契约。** 内存、文件、套接字与外部句柄均具有明确的所有者、生命周期以及容量或访问策略。编译器检查所有权与有效借用。宿主负责核算动态配额，并通过类型化句柄授予访问权限。外部调用必须明确声明其对资源执行的是复制、借用还是保留。
+3. **向编译器提供足够的信息以校验行为。** 在闭包、挂起与 C 调用之间保持引用与数据栈规则。区分正常完成、取消与可恢复错误。要求操作在使用完资源后才允许回收，即使在调用方已被取消之后也是如此。
+4. **面向显式目标进行构建。** 裸机程序可使用启动时提供的固定内存区域。托管服务可使用虚拟内存与事件循环。可选组件承载客座语言运行时。每个目标的可用设施与原生依赖均在其构建配置中清晰可见。
 5. **在执行边界上实施信任隔离。** 托管组件获取显式授予的能力权限。原生库与宿主共享特权。不受信任的扩展则跨越进程或 Wasm 边界执行。
-6. **通过稳定边界复用现有生态。** 利用 C 头文件与 ABI 检查实现原生集成，利用现有推理引擎承载首个 AI 工作负载，并利用符合规范的 JavaScript 引擎支持 TypeScript。通过真实工作负载与显式兼容性测试验证每一个边界。
+6. **通过稳定边界复用现有生态。** 利用 C 头文件与 ABI 检查实现原生集成，利用外部生态包承载特定领域的运行时或加速器，并利用符合规范的 JavaScript 引擎支持 TypeScript。通过真实工作负载与显式兼容性测试验证每一个边界。
 
 <a id="execution-priorities"></a>
 ## 执行优先级
 
-1. **保持资源存活直至其最后一次使用。** 借用必须在其所使用的每一次挂起操作期间保持有效。套接字、外部缓冲区以及提供者世代在所有使用它们的操作完成之前必须一直存活，即便调用方已经取消也是如此。这决定了任务帧、宿主 I/O、外部运行时与设备后端的构建顺序。
+1. **保持资源存活直至其最后一次使用。** 借用必须在其所使用的每一次挂起操作期间保持有效。套接字、外部缓冲区以及提供者世代在所有使用它们的操作完成之前必须一直存活，即便调用方已经取消也是如此。这决定了任务帧、宿主 I/O 与外部运行时的构建顺序。
 2. **使组合过程显式且可复现。** 通过 Cordis 选择提供者，并将所选版本、配置及受追踪输入绑定到构建产物中。在静态链接与动态加载的提供者上验证同一套契约。运行中的 K 应用程序需要具备可观测的激活与拆解路径，才能作为各类适配器的集成接入点。
 3. **限定使用 K 的资源成本。** 核验全新安装所需的字节数与工具集。跨项目复用不可变输入，并让用户能够控制磁盘占用。分别测量构建过程与运行时工作负载，以便将变化准确归因于编译器、后端或具体服务。
 
-以 CPU 推理网关作为这些契约的首个托管参考工作负载。其请求队列、模型调用、取消机制与提供者替换过程正好检验了 TypeScript 运行时和智能体框架（agent harness）所需的相同边界。同时使用一个小型裸机镜像并行验证目标布局与静态组合。
+以托管网络与存储服务作为这些契约的参考工作负载：有界队列、取消机制与锁定提供者替换检验了 TypeScript 运行时与外部生态包所依赖的同一套边界。同时使用一个小型裸机镜像并行验证目标布局与静态组合。
 
 <a id="current-implementation"></a>
 ### 当前实现状态
 
 | 领域 | 已验证切片 | 下一边界 |
 | --- | --- | --- |
-| 发布与度量 | 桌面 CI 矩阵覆盖 Linux、macOS 与 Windows 上的原生与 TinyCC 验证，并新增 Linux WASI（`wasm32-wasip1` + Wasmtime）执行与 M0 可复现核心发布验证（`scripts/reproduce_core.py --profile core`，支持 macOS 与 Linux）。重复构建校验两次干净构建产出字节一致的归档摘要、空 `K_HOME` 隔离安装冒烟测试，并记录输入摘要、体积与耗时。 | 扩展自动化捆绑发布可复现性覆盖，并持续采集对照 Rust 参考实现的运行时样本。 |
-| Cordis | LSP 与原生宿主共享激活、回滚及提供者退役生命周期；Cordis 已解耦至 `extensions/cordis/` 并在 CI 中独立与集成双轨验证。K 应用程序验证了携带队列策略依赖的 TCP 提供者在启动与替换时的锁机制：旧连接在替换版本服务新请求的同时保持两个世代均存活。`k check` 与 `k build` 会校验并记录编译期诊断图。 | 接入 GPU 计算推理提供者，并扩展可执行文件缓存覆盖率。 |
-| 具体函数与 C 资源 | 具体闭包可在受检捕获下存储与返回。借用型（`fn&`）与有界自有型（`fn[N]`）运行时可调用对象可在运行时切换不同捕获布局、检查只读引用捕获、支持 `own` 线性 C 句柄作为参数或单一返回值进行资源转移，并可跨 `await` 挂起与任务参数传递（自动传递式固定借用所有者）。受检 `pure fn` / `pure extern fn` 静态强制纯度效果（仅允许局部可变状态与只读不可变全局量，拒绝可变引用参数、可变全局量、I/O 与不纯调用）。同步 K `fn` 与 `extern fn` 均支持不逃逸的 `borrow` 句柄转发。`klang.h` 与 `stdlib/ffi.k` 提供带显式线程亲和性与重入策略的 C → K 回调门禁（`CallbackGate`、`k_cb_host_api`）及有界跨线程异步回调桥（`CallbackBridge`）。C ABI 夹具（`pkg_header_abi`）已在 64 位原生目标与 32 位 `wasm32-wasip1` 目标上覆盖线性句柄释放计数以及导入 C 头文件的编译期 `sizeof`/`offsetof` 布局一致性校验（并在 CI 中通过 Wasmtime 实跑）。`stdlib/tensor.k` 已实现张量元素类型、形状、步幅、设备与线性 `own ManagedTensor` 所有权建模，支持零拷贝 DLPack v0.8（`DLManagedTensor`）与 v1.0（`DLManagedTensorVersioned`）交换（已在 C 对端、Python `ctypes`、JIT、原生、`--standalone` 与 `wasm32-wasip1` 上端到端验证），并验证了请求取消时保持张量缓冲区存活直至异步设备完成事件结束。特化尾随块保留其现有调用路径。 | 基于 DLPack 与设备完成事件契约接入首个 GPU 计算后端（Metal / CUDA / WebGPU）。 |
+| 发布与度量 | 桌面 CI 矩阵覆盖 Linux、macOS 与 Windows 上的原生与 TinyCC 验证，并新增 Linux WASI（`wasm32-wasip1` + Wasmtime）执行与 M0 可复现核心发布验证（`scripts/reproduce_core.py --profile core`，支持 macOS 与 Linux）。重复构建校验两次干净构建产出字节一致的归档摘要、空 `K_HOME` 隔离安装冒烟测试，并记录输入摘要、体积与耗时。 | 扩展跨平台捆绑发布可复现性覆盖，并持续采集对照 Rust 参考实现的运行时样本。 |
+| Cordis | LSP 与原生宿主共享激活、回滚及提供者退役生命周期；Cordis 已解耦至 `extensions/cordis/` 并在 CI 中独立与集成双轨验证。K 应用程序验证了携带队列策略依赖的 TCP 提供者在启动与替换时的锁机制：旧连接在替换版本服务新请求的同时保持两个世代均存活。`k check` 与 `k build` 会校验并记录编译期诊断图。 | 扩展可执行文件缓存覆盖率并持续加固独立 Cordis 组合能力。 |
+| 具体函数与 C 资源 | 具体闭包可在受检捕获下存储与返回。借用型（`fn&`）与有界自有型（`fn[N]`）运行时可调用对象可在运行时切换不同捕获布局、检查只读引用捕获、支持 `own` 线性 C 句柄作为参数或单一返回值进行资源转移，并可跨 `await` 挂起与任务参数传递（自动传递式固定借用所有者）。受检 `pure fn` / `pure extern fn` 静态强制纯度效果（仅允许局部可变状态与只读不可变全局量，拒绝可变引用参数、可变全局量、I/O 与不纯调用）。同步 K `fn` 与 `extern fn` 均支持不逃逸的 `borrow` 句柄转发。`klang.h` 与 `stdlib/ffi.k` 提供带显式线程亲和性与重入策略的 C → K 回调门禁（`CallbackGate`、`k_cb_host_api`）及有界跨线程异步回调桥（`CallbackBridge`）。C ABI 夹具（`pkg_header_abi`）已在 64 位原生目标与 32 位 `wasm32-wasip1` 目标上覆盖线性句柄释放计数以及导入 C 头文件的编译期 `sizeof`/`offsetof` 布局一致性校验（并在 CI 中通过 Wasmtime 实跑）。特化尾随块保留其现有调用路径。 | 冻结 `v1.0` C FFI ABI 并扩展跨平台头文件导入覆盖率。 |
 | 异步 | K 异步任务已支持泛型 `async fn`、多返回值 `async fn`、显式命名类型擦除任务类型（`task<T>`、`task<T, U>`、`task<>`、`own_task` 与显式 `.cancel()`，支持运行时多态任务选择）、非阻塞可嵌套异步组合原语（`task_join`、`task_select<E>` 与 `stdlib/tasks.k`：`join2`/`join3`、`timeout`/`timeout_any`/`timeout_void`/`timeout_bytes`、`race`/`race_any`、`select2`/`select3`）、`own` 线性句柄返回值（跨 `.join()`、`await`、`task_scope`、装饰器与取消路径静态检查无泄漏）以及可变大小与可变长返回值（`T[>..]`、带可变长尾部的结构体、变长数组与变长模式 ADT，通过任务结果数据栈存储并在取消或未 join 退出作用域时自动释放）。K 任务支持跨表达式、分支和循环挂起/等待，C 与 TCP 夹具验证了启动前输入清理及套接字关闭前原生排空；`stdlib/os.k` 已基于 ABI v1 外部完成句柄提供可取消异步定时器（`delay_ms`）、子进程（`spawn_async`）与文件 I/O（`read_file_async`、`write_file_async`、`write_file_atomic_async`），`stdlib/net.k` 已在 POSIX（`poll`/取消管道）与 Windows（Winsock2 `WSAEventSelect`/取消事件）均提供可取消异步 TCP 套接字（`accept_async`、`connect_tcp_async`、`wait_readable_async`、`wait_writable_async`、`read_async`、`write_async`），`stdlib/channel.k` 提供有界异步背压 FIFO 通道（`ByteChannel` 与泛型 `Channel<T>`，支持即时取消、级联唤醒与跨 OS 线程安全），覆盖 JIT、原生与 standalone 构建。 | 待 WASI Preview 2 套接字运行时稳定后扩展异步套接字支持。 |
 | 包与磁盘 | 独立项目之间共享运行时目标文件（runtime object）与锁定的原生包输出。缓存同时统计这两类条目，并在保留活跃链接与 JIT 库的前提下应用单一清理预算。离线构建可从保留的输入中重建被清理的输出。 | 测量各发布配置下核心包与可选提供者的体积大小。 |
 
@@ -58,12 +58,12 @@ K 旨在成为操作系统组件、云服务与 AI 基础设施的首选语言�
 | **P2.1 锁定 Cordis 图** | P0.2 | 为 `k check` 与 `k build` 解析一份选择结果，并在本次调用期间固定该快照。随构建记录提供者版本、配置与受追踪输入，并在产物缓存中使用相同标识。通过 CLI 以结构化数据形式暴露服务图与失败信息。 | 变更任一提供者输入将使其依赖产物失效。未变更的服务图可依据锁定输入完成离线构建。缺失或不兼容的提供者在激活前即报告其依赖路径。 |
 | **P2.2 有界托管服务** | P0.2 与 P1.3；P2.1 为发布门控 | 实现一个有界流服务与可取消 I/O。按参考工作负载需求逐步扩展至文件、定时器、套接字与子进程。将资源与提供者所有权延续至操作完成。 | 慢消费者触及所配队列上限时会延迟生产者。当工作处于挂起状态时取消消费者并替换提供者，所有句柄均在完成后恰好释放一次。 |
 | **P2.3 有界安装与缓存** | P0.1 与 P2.1 | 将核心与可选提供者分别打包。跨项目复用按内容与构建输入标识的不可变依赖和构建产物。添加缓存核算与清理功能。 | 核心在无可选引擎的情况下仍可运行。多个项目复用相同输入。清理操作满足配置的磁盘预算、保留正在使用的产物，并留下足以重建被逐出条目的信息。 |
-| **P3 参考发布** | 下述各工作负载专属里程碑 | 优先在托管路径上发布 CPU 网关，随后发布 GPU 提供者。将 TypeScript 路径先对接一个锁定的外部 CLI，再对接智能体框架。对照可启动目标推进裸机路径开发。 | 在全新安装环境下运行参考程序，并记录该配置的兼容性、资源上限及回归测试指标。 |
+| **P3 参考发布** | 下述各工作负载专属里程碑 | 推进托管网络/存储服务与跨平台原生后端里程碑；将 TypeScript 路径对接锁定外部 CLI；对照可启动目标推进裸机路径开发。 | 在全新安装环境下运行参考程序，并记录该配置的兼容性、资源上限及回归测试指标。 |
 
 <a id="next-mergeable-changes"></a>
 ### 下一批可合入变更
 
-锁定的 TCP 应用宿主现已通过 ONNX Runtime 提供者承载一个有界 CPU 推理网关。接下来需要将所有权边界扩展至 C 头文件导入与外部完成事件。对于客座语言，需要启动带有版本化契约以及输出普通 K 代码的夹具的 Cordis 源码转换驱动。将发布、基准测试与裸机验证保留在各自独立的轨道中。
+持续将所有权边界扩展至 C 头文件导入、跨平台纯 K 原生机器码后端（`--backend=native`）与外部完成事件；客座语言继续作为核心编译器之外的可选 Cordis 源码转换驱动维护；将发布、基准测试与裸机验证保留在各自独立的轨道中。
 [锁定检查与构建](design/cordis_microkernel.md#locked-checks-and-builds) ·
 [托管就绪度](design/async_and_decorators.md#hosted-readiness) ·
 [缓存占用与清理](command_line.md#cache-usage-and-pruning)
@@ -73,9 +73,8 @@ K 旨在成为操作系统组件、云服务与 AI 基础设施的首选语言�
 | **已针对语句与绑定点实现** | **P1.3e. 检查跨挂起点的控制流** | 结构化轮询在 `if`、`while`、`loop` 以及整型 `for` 循环体内恢复执行。提前返回与取消沿用活跃路径上注册的 defer。 | 当分支跳过 await 或循环重复执行 await 时，两个后端在完成顺序与栈展开顺序上完全一致。取消操作会先排空活跃子任务，再执行该路径上的 defer。 |
 | **已针对受检布局实现** | **P1.3f. 扩展挂起覆盖范围** | 类型化站点支持暂存值、局部借用以及可恢复的序列遍历。对整个数组的只读引用可在挂起后观测到追加操作。直接调用与词法任务作用域可通过可写输入调整独立局部数组的大小。转发的自相对链接会保留后备所有者的租约。复制的结构体与数组可从多个独立所有者处借用。直接与间接持有者视图保护可达的有限数组槽位，涵盖环路、复制输入及取消清理。外层调用中更早暂存的实参从已保存的值借用。共享租约覆盖独立的根组件，而传统 `reusable` 池在挂起期间保留元素与空闲列表。 | 在两个后端上检查求值顺序、边界、序列修改与取消语义。作用域写入者排除重叠借用。借用持有者在可增长数组追加与取消期间保持有效。有限数组写入可修改独立槽位，且必须拒绝在弹出持有者的借用仍存活时复用其槽位。初始存活分析样本将 C 帧从 2,620 字节缩减至 32 字节。 |
 | **已针对固定提交原生构建实现** | **P2.3c. 管理锁定的原生包输出** | 使用 Git 修订版本与原生构建输入标识共享产物。在统一预算下统计运行时与原生条目。保留 Git 检出与 CMake 依赖源码。 | 两个项目复用同一份原生输出。清理操作保留活跃链接与 JIT 库。纯 C 与 CMake 构建可离线重建被清理的输出。 |
-| **已在 macOS arm64 以及 Linux arm64 与 x64 本地验证** | **P0.1b. 复现捆绑发布** | 核验原生依赖并记录各配置的工具链。Linux 云配置交付包含锁定 CPU 提供者的预构建推理网关。 | 每种配置的两次独立构建在载荷与归档摘要上完全一致。来自各隔离归档的程序可在 `K_HOME` 为空且无依赖拉取的条件下运行。按配置报告字节数与耗时。 |
+| **已在 macOS arm64 以及 Linux arm64 与 x64 本地验证** | **P0.1b. 复现核心与捆绑发布** | 核验原生依赖并记录各配置的工具链。macOS arm64 与 Linux arm64/x64 核心配置交付可复现的最小编译器与运行时归档。 | 每种配置的两次独立构建在载荷与归档摘要上完全一致。来自各隔离归档的程序可在 `K_HOME` 为空且无依赖拉取的条件下运行。按配置报告字节数与耗时。 |
 | **已在 macOS arm64 验证基线** | **K 与 Rust 性能基线** | 配对运行器锁定工作负载输入与预期结果。对表达式解析进行性能剖析，并在冷构建中分离编译器耗时与 C 工具链耗时，然后在 Linux 上复现。 | 两种启动顺序下均产出等效输出并通过检查。报告记录耗时、峰值 RSS、构建成本、磁盘占用与不确定度，并单列 TinyCC 测试序列。 |
-| **首个托管参考工作负载** | **P3. CPU 推理网关** | 回环网关在截止时间与有界准入控制下提供分帧结果。基准测试测量模型体积与分配器重叠。Linux 启动可能需要 cgroup v2 内存边界。监控器在发布失败时回滚，并在确认工作进程 OOM 后重试一次。 | 参考客户端从隔离托管发布环境中观测到预期输出。负载下准入与内存均保持有界，且在提供者切换期间取消客户端会在排空后释放资源。保存启动耗时、吞吐量、p95/p99 延迟与峰值 RSS。 |
 | **同步形式已针对受检签名实现** | **P1.4. 添加运行时选定的可调用对象** | `fn&` 借用命名环境，并在别名写入与泛型转发期间检查只读捕获。`fn[N]` 拥有内联环境，并追踪已知固定存储中的只读捕获。泛型 `map`、`filter`、`fold` 及组合夹具对这两种形式进行验证。 | 不同捕获布局可在同一签名下工作。负向测试覆盖逃逸借用、签名不匹配、不稳定捕获替换及存储不足。对比特化路径与运行时选定路径。 |
 | **命名查找与作用域枚举已实现** | **P1.5. 添加类型化装饰器** | 类型化 `@` 元数据可按声明读取，或在显式命名空间或字段所有者中枚举。同步包装器使用受检调用，异步包装器则配合受检任务阶段使用单次 `await next()`。 | 显式注册与自动发现的 Cordis 注册结果一致。作用域枚举具有确定性并保留重载标识。多层叠加的包装器保持参数、返回值与清理顺序。 |
 | **已实现一个锁定的原生转换** | **P2.4. 可选 Cordis 源码驱动** | 在核心编译器之外转换显式提供的源码。扩展宿主以组合客座适配器，并将同一份生成的源码树送入编辑器分析。 | 夹具产出多个 K 模块与一个二进制产物。离线检查与构建结果一致，诊断信息映射回原始文件，且锁定或编译失败时保留现有产物包。 |
@@ -86,7 +85,7 @@ K 旨在成为操作系统组件、云服务与 AI 基础设施的首选语言�
 <a id="first-implementation-steps"></a>
 #### 首批实施步骤
 
-1. 验证在进程耗尽其 [Linux 部署内存预算](design/cordis_microkernel.md#linux-deployment-memory-budget) 后的受监管工作进程恢复与提供者回滚机制。
+1. 以可复现的安全审计、跨实现互操作与三平台 7×24 长稳压测证据收口企业级 GA 门禁（**GA-1** 至 **GA-5**）。
 2. 记录核心发布与可选原生提供者的冷构建成本、热构建成本、受管字节数以及保留输入字节数。
 
 对于每项变更，运行指定的夹具及其适用的负向测试，然后再运行基线测试。随变更一并记录命令、平台、跳过路径以及产出的证据。如果某个夹具推翻了所有权、ABI 或存储假设，则重新审视依赖顺序。
@@ -97,7 +96,7 @@ K 旨在成为操作系统组件、云服务与 AI 基础设施的首选语言�
 保持这些依赖验证探测（probe）足够精简，以便在实现核心契约的同时并行运行。
 
 - **C 头文件与多目标支持。** 以现有 C 库及头文件作为输入构建绑定原型，覆盖标量类型、固定布局记录、指针与函数声明。对照目标 C 编译器比对大小、对齐、偏移量与调用约定。在头文件位置诊断不受支持的声明，并在 K 边界处显式附加所有权与回调规则。在开发宿主与另一目标平台上验证 ABI。
-- **云与 AI。** 通过 C 调用一个 CPU 推理后端，使用锁定的模型与输入。记录输出误差容限、延迟与峰值内存。待流服务与替换测试通过后，在网关中接入同一调用。待 CPU 网关通过过载与取消测试后，再添加 DLPack 与一个 GPU 提供者，并针对设备缓冲区复用同一套完成契约。
+- **纯 K 原生机器码后端。** 持续扩展 `--backend=native`（macOS ARM64 Mach-O、Linux x86_64 ELF64 PIE、Windows x86_64 PE32+），缩减剩余 fallback 范围并与 C11 后端保持精确语义一致。
 - **TypeScript 与嵌入式语言。** 在可选的 Cordis 运行时配置中运行带有顶层 `await` 与源码映射的多模块夹具。分别运行包含类型化标量或字节结果的 `using "python" { ... }` 代码块与 `using "typescript" { ... }` 代码块。使用 Cordis 选择并锁定适配器。验证类型化转换、源码位置与取消机制，并对不受信任代码采用独立进程或 Wasm 边界。待托管服务组合可用后，先对照 Node.js 对比一个真实锁定的 CLI，再扩展至现有的智能体框架。
 - **裸机（Freestanding）。** 使用固定启动存储链接一个 RISC-V QEMU 镜像，启动它并断言输出一行串口日志。检查是否存在对宿主 libc 的依赖。独立于托管 I/O 运行该冒烟测试，并用其在实现中断与驱动之前验证目标布局。
 - **WebAssembly。** WASI Preview 1 命令目标可构建并运行具有 32 位布局与地址稳定数据栈的受检 K 程序。纯 C 包源码使用所选 WASI 工具链进行编译与链接，并采用按目标与工具链隔离的包缓存。下一步将验证可选的浏览器与组件模型宿主；工作线程、动态 extern 以及 CMake 和内置原生包目前仍不受支持。在超出入门示例的工作负载上测量固定栈容量与栈增长检查的开销。
@@ -116,9 +115,9 @@ python3 test/run_tests.py --exe build/k --profile baseline --cc native --require
 python3 docs/site/build.py --out build/site --check
 ```
 
-使用发布配方依据锁定输入复现 macOS 与 Linux 云配置。每项新语言特性都应当为每条新生命周期规则补充一个通过夹具与一个失败夹具。通过常规入口覆盖解析器往返测试、源码诊断以及原生/JIT 一致性。对于可能影响内存所有权或 ABI 布局的变更，请运行 Linux sanitizer 配置。
-[macOS 发布配方](testing.md#rebuilding-core-and-bundled-releases) ·
-[Linux 云发布配方](testing.md#rebuilding-the-linux-cloud-release)
+使用发布配方依据锁定输入复现 macOS 与 Linux 核心/捆绑配置。每项新语言特性都应当为每条新生命周期规则补充一个通过夹具与一个失败夹具。通过常规入口覆盖解析器往返测试、源码诊断以及原生/JIT 一致性。对于可能影响内存所有权或 ABI 布局的变更，请运行 Linux sanitizer 配置。
+[核心与捆绑发布配方](testing.md#rebuilding-core-and-bundled-releases) ·
+[Linux 核心发布配方](testing.md#rebuilding-the-linux-core-release)
 
 <a id="performance-and-disk-budgets"></a>
 ### 性能与磁盘预算
@@ -145,7 +144,7 @@ python3 docs/site/build.py --out build/site --check
 | 0 | 可从锁定输入重建并度量一个版本化发布产物 | 现有编译器、工具链与发布脚本 |
 | 1 | 返回的闭包能够完成或取消任务，并恰好关闭自有 C 句柄一次 | 受检捕获布局、资源生命周期与任务帧 |
 | 2 | 托管 K 服务运行有界 I/O，并在调用在途期间替换锁定的 Cordis 提供者 | 共享生命周期已在 LSP 与第二宿主中运行；生产 I/O 沿用里程碑 1 的资源规则 |
-| 3 | 已部署的推理网关在实时请求期间热切换 CPU 或 GPU 提供者 | Cordis 生命周期以及有界、可取消的流 |
+| 3 | 跨平台纯 K 原生机器码后端（`--backend=native`）与托管云/网络服务在有界内存与可观测性下稳定运行 | 纯 K AArch64/x86_64 后端、Cordis 生命周期与有界异步 I/O |
 | 4 | 无需安装 Node.js，即可从锁定依赖树直接运行现有 TypeScript CLI | 早期嵌入式引擎原型与里程碑 2 的托管服务 |
 | 5 | 裸机镜像启动、处理中断并运行驱动 | 里程碑 0 的 QEMU 冒烟测试以及显式的目标布局与存储 |
 
@@ -174,12 +173,12 @@ python3 docs/site/build.py --out build/site --check
 - 构建具有显式资源所有权的可取消文件、套接字、定时器与子进程操作。将有界流与背压作为库契约纳入。向编辑器与智能体框架集成暴露活跃服务图、权限及结构化失败信息。
 - 退出条件：运行中的语言服务器可替换诊断组件，运行中的服务可热切换提供者。激活失败时保持前一个提供者处于活跃状态。已在途的调用完成或取消并在旧库卸载前释放其句柄。[Cordis 微内核](design/cordis_microkernel.md)
 
-<a id="3-cloud-and-ai-reference-workload"></a>
-### 3 云与 AI 参考工作负载
+<a id="3-hosted-cloud-services-and-native-codegen"></a>
+### 3 托管云服务与原生代码生成
 
-- 部署一个流式推理网关，通过 C 对接现有模型后端。暴露截止时间、租户配额与有界请求队列。使用 Cordis 选择模型提供者，并在请求处于在途状态时完成热切换。
-- 对张量的元素类型、形状、步长（stride）、设备与所有权进行建模。使用 DLPack 与 Python 框架交换张量。保持缓冲区存活直至其设备完成事件触发，包括请求被取消的场景。先增加 CPU 与一个 GPU 后端，再扩展其他后端覆盖。
-- 发布 OCI 镜像并采集 OpenTelemetry 链路追踪、指标与日志。退出条件：负载测试证明过载下队列与内存均有界，反复取消可正确释放资源，且 CPU 与 GPU 结果符合定义的数值误差容限。对照锁定参考环境记录启动时间、尾延迟、吞吐量、峰值内存与产物大小。
+- 持续完善跨平台纯 K 原生机器码后端（`--backend=native`：macOS ARM64 Mach-O、Linux x86_64 ELF64 PIE、Windows x86_64 PE32+），确保与 C11 后端语义完全一致。
+- 在托管网络与存储服务上验证截止时间、有界队列、取消排空、OpenTelemetry 可观测性以及在途请求期间的 Cordis 提供者热替换。
+- 面向特定领域的 AI/GPU 计算推理引擎与张量框架交由外部生态包通过 K 的 C FFI 与包管理机制承载，不再纳入 K 语言核心或标准库。
 
 <a id="4-optional-cordis-typescript-and-guest-language-profiles"></a>
 ### 4 可选 Cordis TypeScript 与客座语言配置
@@ -209,20 +208,23 @@ python3 docs/site/build.py --out build/site --check
 <a id="path-to-enterprise-ga-v10"></a>
 ## 通往企业级 GA（v1.0）路线图
 
-截至 `v0.9.1`，K 语言已具备面向内部可控业务（如 Kense 技术栈）的 **准生产 / Pre-GA（RC）** 能力：完成纯 K 三阶段字节级一致自举、V14–V24 零依赖原生数学形式化验证 100% 闭环、**209** 个零外部依赖纯 K 标准库模块（含 **86** 个经内置证明器锁定的已形式化验证核心模块、395 条契约）、纯 K 真实 TCP PostgreSQL（含 RFC 7677 SCRAM-SHA-256 与扩展查询）、MySQL 8 与 Redis 客户端及连接池状态机、纳入 CI 的 OpenSSL TLS 1.3 + X.509 + OCSP 跨实现互操作验证（`test/tls_openssl_interop.py`）、SLSA Ed25519 签名证明、防重放 Webhook、活性看门狗、CycloneDX SBOM、OTLP 链路追踪、崩溃安全 WAL 键值引擎与纯 K 变异模糊测试器（`diag.fuzz`）、ASan+UBSan 与 WASI CI、四端合并 **100.00%** 覆盖率门禁（`59,807 / 59,807`）、45 条 Z3 定理 + 真实 TLC 形式化验证、LSP/DAP/KStudio 支持以及双语官网与在线 K 编辑器沙盒。
+截至 **`v1.0.0-rc.1`**，所有仓内可完成的企业级 GA 工程门禁（**Phase 0、GA-1、GA-2a、GA-3、GA-4、GA-5a、GA-5c**）已全部交付并验证通过：纯 K 三阶段逐字节一致自举（`FIXED_POINT_IDENTICAL`）、**208** 个零外部依赖纯 K 标准库模块（内置证明器锁定 **484** 条核心义务 / 135 个目标组，0 反例/0 空真/0 弱规约/0 未知）、真实 Docker 四引擎联调（PostgreSQL 16 TLS 1.3 `prime256v1` + SCRAM-SHA-256、MySQL 8.4 TLS 1.3 冷缓存 `caching_sha2_password` 完整认证、Redis 7、Apache Kafka 3.8.0 KRaft `ApiVersions` + `Metadata`）、OpenSSL 3.x + Go `crypto/tls` 双向及 mTLS 矩阵、恒定时间汇编与 Welch's t-test 审计（`k_ct_eq` 与 X25519）、运行时 `ITIMER_PROF` 剖析器与 `k symbolize`、`k sbom` CycloneDX 1.5 + Cosign OIDC + `k update --verify-sig` Ed25519 + 离线断网签装演练、ASan+UBSan 全绿、51 条 Z3 定理 + 真实 TLC 状态空间穷举（`ClaimsCacheProtocol` 与 `SupplyChainInstall` 变异体全部捕获），以及 `S3/S5/S7/S8` 增量 **100.00%** 源码行覆盖率。
 
-要正式对外达到通用 **v1.0 企业级 GA** 标准，需以可复现证据逐项收口以下 5 项硬门槛：
+正式签发 **v1.0.0 企业级 GA** 由以下 5 项门禁跟踪工程交付与外部签收状态（详见 [LTS.md](LTS.md)、[security_audit_brief.md](../security_audit_brief.md) 与 `verification/ga-v1.0/README.md`）：
 
-| 门禁 | 领域 | 必备交付物 | 退出验收标准 |
+| 门禁 | 领域 | 当前状态 | 交付成果与退出标准 |
 | --- | --- | --- | --- |
-| **GA-1** | 数据库与中间件生产线协议驱动 | 纯 K PostgreSQL v3（SCRAM-SHA-256、TLS 升级、预处理语句、事务）、MySQL、Redis（RESP3 / 管道 / PubSub）与 Kafka 客户端，统一接入 `stdlib/sql.k` 与 `stdlib/context.k`。 | 对接真实服务端容器在 Linux/macOS 通过端到端与故障切换测试，满足有界内存、超时取消资源回收与 100% 行覆盖率。 |
-| **GA-2** | 密码学与 TLS 安全审计及互操作矩阵 | 纯 K 密码学原语恒定时间（constant-time）防侧信道验证、独立第三方安全审计、对接 OpenSSL / BoringSSL / Go `crypto/tls` 的全量 TLS 1.3 / X.509 / CRL / OCSP 互操作矩阵，以及跨平台系统根证书库完整接入。 | 审计无高危/严重遗留缺陷；跨实现 TLS/PKI 握手、mTLS 与吊销校验矩阵纳入 CI 持续全绿。 |
-| **GA-3** | 生产级性能剖析、排障与模糊测试 | 持续 CPU/内存采样剖析器（支持 `pprof` / 火焰图导出）、在线异步任务与锁竞争转储、崩溃/Core Dump 符号化堆栈工具，以及覆盖编译器前端、解析器与网络/密码解码器的持续覆盖率引导模糊测试（fuzzing）。 | 持续模糊测试无未修复崩溃/泄漏；Linux 与 macOS 上验证线上服务剖析采样与符号化堆栈还原闭环。 |
-| **GA-4** | `v1.0` 语法/标准库 API/ABI 冻结与 LTS 策略 | 冻结 K 1.0 语言语法、核心标准库 API、`k.kcl` 清单格式与 C FFI ABI；发布 SemVer 1.0 兼容性承诺、弃用窗口规范及 LTS 安全补丁维护周期。 | 自动化兼容性套件保证小版本零破坏性变更；正式发布 `v1.0.0` 规范文档与 LTS 生命周期表。 |
-| **GA-5** | 供应链安全与多平台长稳压测 | 企业私有包仓/镜像源支持、发布包与依赖签名校验、自动化 SBOM 生成，以及 Linux / macOS / Windows 全平台 7×24 生产级长稳压测与故障注入演练。 | 可复现签名发布产物与 SBOM 通过离线隔离安装校验；7×24 压测确认 RSS 有界、零泄漏且故障恢复符合 SLA。 |
+| **GA-1** | 数据库与中间件生产线协议驱动 | **已完成并实测四引擎** | 纯 K `net.pg`（SCRAM-SHA-256、纯 K TLS 1.3 + NIST P-256 ECDHE、`context::Context`、`sql::Params`/`TxState`）、`net.mysql`（TLS 1.3 + MySQL 8.4 `caching_sha2_password` 快速/完整认证 + `query_ctx`）、`net.redis`（TLS + `exec_ctx` + Pub/Sub）、`net.kafka`（`Client` + `ApiVersions`/`Metadata`/Produce/Fetch + `context`）与 `sql::ConnPool`（`acquire_ctx`/`release_or_discard`），已真实对接 `postgres:16`、`mysql:8.4`、`redis:7` 与 `apache/kafka:3.8.0` 容器验证（`test/ga1_live_containers.py`、CI `ga1_db_interop`）。 |
+| **GA-2** | 密码学与 TLS 安全审计及互操作矩阵 | **GA-2a 完成 / GA-2b 外部审计待签收** | 已交付跨平台系统根证书加载原语（`k_os_load_system_roots` + `tls::TrustStore`，macOS Keychain / Linux PEM / Windows `crypt32.dll`）、NIST P-256 ECDH（`crypto::p256_ecdh`）、fail-closed CRL/OCSP `RevocationPolicy`、OpenSSL 3.x + Go `crypto/tls`（含 mTLS）互操作矩阵（`test/tls_matrix_interop.py`）、恒定时间汇编与 Welch's t-test 审计（`test/ct_sidechannel_test.py`）及安全审计交接文档。`v1.0.0` 签发前待完成独立第三方安全审计（**GA-2b**）。 |
+| **GA-3** | 生产级性能剖析、排障与模糊测试 | **已完成并通过 ASan/UBSan** | 已交付低开销 `ITIMER_PROF` CPU 采样器、数据区/任务区内存 JSON 快照、崩溃堆栈（`K_BACKTRACE=1`）、`k symbolize` DWARF 符号化子命令（`atos`/`llvm-symbolizer`/`addr2line`）及夜间 ASan+UBSan 持续模糊测试工作流（`.github/workflows/fuzz.yml` + `test/fuzz_corpus_gate.py`）。 |
+| **GA-4** | `v1.0` 语法/标准库 API/ABI 冻结与 LTS 策略 | **已完成** | 已交付 Tier-1 稳定标准库 API 锁（`test/compat_v1/stdlib_api_v1.lock`，31 个核心模块）、自动化兼容性门禁（`test/compat_v1_gate.py`，覆盖 208 模块、C ABI、`k verify --json` 与 CycloneDX 1.5 SBOM）及正式 [LTS.md](LTS.md) 政策（C11 后端为 GA 默认，`--backend=native` 标注为预览后端）。 |
+| **GA-5** | 供应链安全、离线演练与多平台长稳压测 | **GA-5a/5c 完成 / GA-5b 7×24 压测待归档** | 已交付发布 CycloneDX 1.5 SBOM + Sigstore Cosign OIDC 签名（`.github/workflows/release.yml`）、`k update --verify-sig` Ed25519 验签、`k publish --sign-key --registry`、`k sbom`、真实 TLC 验证通过的 `specs/tla/SupplyChainInstall.tla`、断网离线签装演练（**GA-5c**）与长稳压测工具（`test/soak/run_soak.py`）。`v1.0.0` 签发前待归档三平台 168 小时压测报告至 `verification/ga-v1.0/`（**GA-5b**）。 |
 
 <a id="target-cadence"></a>
-### 目标发布节奏
+### 版本演进路线图（`v1.0.0` GA LTS → `v1.2 LTS`）
 
-- **`v0.9.x`（小步渐进 Pre-GA 加固）：** 按 `v0.9.1`、`v0.9.2` 等增量补丁节奏持续完善纯 K PostgreSQL/Redis/AMQP/Kafka 驱动、OpenSSL/BoringSSL/Go TLS 1.3 + OCSP 互操作矩阵、纯 K 模糊测试与企业安全/可观测基建，全部经 100% 覆盖率与形式化验证门禁验收。
-- **`v1.0.0`（企业级 GA）：** 全部 5 项门禁（**GA-1** 至 **GA-5**）验收签收，随版本公开安全审计、长稳压测与兼容性验证报告。
+| 版本里程碑 | 核心目标 | 规划范围与退出标准 |
+| --- | --- | --- |
+| **`v1.0.0-rc.1 → v1.0.0`（企业级 GA LTS — 当前阶段）** | 冻结、外部审计、7×24 压测与四端 CI 签收 | 严格冻结破坏性语法与 Tier-1 API/ABI 变更；合入并跑通四端 GitHub Actions（`ci.yml`、`coverage.yml` 100.00%、`ga1_db_interop`、`fuzz.yml`）；将 **GA-2b** 第三方安全审计报告与 **GA-5b** Linux/macOS/Windows 168 小时压测报告归档至 `verification/ga-v1.0/`；正式签发带 Cosign 签名的 `v1.0.0` LTS 版本（提供 24 个月安全与关键缺陷支持）。 |
+| **`v1.1`（便携单文件分发与生产生态深化）** | 100% 向后兼容 `v1.0` 的增量能力 | 1. **原生单文件资产嵌入（`k build --embed <dir>` + `stdlib/embed.k`）**：借鉴 ZipOS 思路并复用纯 K `stdlib/archive/zip.k`，在 macOS 使用合法 Mach-O `__DATA,__k_assets` 段、Linux/Windows 使用 ELF/PE 段或尾部索引，完整兼容 Apple `codesign`/公证与 Windows Authenticode 签名。<br>2. **可选 APE 跨平台单文件目标（`k build --target ape`）**：仿照 `--target wasm32-wasip1` 模式集成 `cosmocc`（`COSMOCC_PATH`）与极薄 `#ifdef __COSMOPOLITAN__` 运行时适配层，支持一键产出跨 Linux/macOS/Windows/BSD 的 x86_64+ARM64 Fat 单文件可执行体，且不增加 K 核心运行时体积。<br>3. **中间件与 PKI 深化**：补齐 BoringSSL CI 节点、真实 OCSP Stapling 响应端联调、PostgreSQL `COPY` 流式协议与 Redis Cluster/Sentinel 路由。 |
+| **`v1.2 LTS`（纯 K 原生机器码后端转正与跨平台打包）** | 24 个月 LTS，推动 `--backend=native` 达到生产稳定 | 1. 将纯 K 机器码后端（`--backend=native`：`mc_x64`/`mc_arm64` + `mc_elf`/`mc_macho`/`mc_pe`）从预览晋升为稳定，补齐与 C11 后端的全量语义差分门禁。<br>2. **纯 K 多载荷 Fat 打包器（`mc_ape.k` / macOS Universal Mach-O）**：在不重写跨 OS libc 的前提下，将多平台原生载荷与内嵌 ZIP 资产封装为单文件，摆脱外部 C 工具链依赖。<br>3. 待宿主运行时稳定后，补齐 WASI Preview 2 异步套接字与组件模型支持。 |

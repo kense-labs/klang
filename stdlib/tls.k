@@ -18,6 +18,33 @@ import net;
 import os;
 import time;
 import hex;
+import encoding.pem;
+import crypto.x509;
+import crypto.crl;
+import crypto.ocsp;
+
+const REVOCATION_NONE:         i32 = 0;
+const REVOCATION_CRL:          i32 = 1;
+const REVOCATION_OCSP_STAPLED: i32 = 2;
+
+extern fn raw_load_system_roots(out: u8[>..]&) -> bool = "k_os_load_system_roots";
+
+root struct TrustStore {
+    der_bundle: u8[>..] = [],
+    cert_count: i64     = 0,
+}
+
+fn tls_valid_revocation_policy(policy: i32) -> bool
+    ensures valid: result == (policy == REVOCATION_NONE || policy == REVOCATION_CRL || policy == REVOCATION_OCSP_STAPLED)
+{
+    return policy == REVOCATION_NONE || policy == REVOCATION_CRL || policy == REVOCATION_OCSP_STAPLED;
+}
+
+fn tls_trust_store_has_roots(cert_count: i64) -> bool
+    ensures valid: result == (cert_count > 0)
+{
+    return cert_count > 0;
+}
 
 const CIPHER_AES_128_GCM_SHA256:       u16 = 0x1301;
 const CIPHER_CHACHA20_POLY1305_SHA256: u16 = 0x1303;
@@ -907,20 +934,19 @@ fn x509_verify_tls_cert_list(cert_list: const u8[:], ca_der: const u8[:], host: 
     }
     if count == 0 || off != cert_list.len { return false; }
 
-    // Parse one or more concatenated DER trust anchors in `ca_der` (max 16).
-    var ca_starts: i64[16] = [0; 16];
-    var ca_ends:   i64[16] = [0; 16];
-    var ca_count:  i64     = 0;
+    // Parse one or more concatenated DER trust anchors in `ca_der` (supports full OS root stores up to 512 roots).
+    var ca_starts: i64[>..] = [];
+    var ca_ends:   i64[>..] = [];
     var ca_sp = DerSpan { pos: 0, first: 0, end: ca_der.len };
     while ca_sp.pos < ca_sp.end {
-        if ca_count >= 16 { return false; }
+        if ca_starts.len >= 512 { return false; }
         let cstart = ca_sp.pos;
         var cseq = DerSpan { .. };
         if !der_tlv(ca_der, ca_sp, 48, cseq) { return false; }
-        ca_starts[ca_count] = cstart;
-        ca_ends[ca_count] = ca_sp.pos;
-        ca_count += 1;
+        ca_starts.push(cstart);
+        ca_ends.push(ca_sp.pos);
     }
+    let ca_count = ca_starts.len;
     if ca_count == 0 { return false; }
 
     // Parse leaf certificate first.
@@ -1694,8 +1720,9 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
 }
 
 fn build_client_hello(host: const u8[:], random: const u8[:], pub_x25519: const u8[:],
-                      prefer_cipher: u16, out: u8[>..]&) -> bool {
+                      prefer_cipher: u16, out: u8[>..]&, pub_p256: const u8[:] = "") -> bool {
     if random.len != 32 || pub_x25519.len != 32 || host.len > 253 { return false; }
+    if pub_p256.len != 0 && pub_p256.len != 65 { return false; }
     var ext:     u8[>..] = [];
     var tmp_ip4: u8[4]   = [0; 4];
     var tmp_ip6: u8[16]  = [0; 16];
@@ -1708,9 +1735,23 @@ fn build_client_hello(host: const u8[:], random: const u8[:], pub_x25519: const 
         put16(ext, host.len);
         ext.append(host);
     }
-    let offers: u8[33] = [0, 43, 0, 3, 2, 3, 4, 0, 10, 0, 4, 0, 2, 0, 29, 0, 13, 0, 4, 0, 2, 4, 3, 0, 51, 0, 38, 0, 36, 0, 29, 0, 32];
-    ext.append(offers[..]);
-    ext.append(pub_x25519);
+    // supported_versions (0x002b): TLS 1.3 (0x0304)
+    put16(ext, 0x002b); put16(ext, 3); ext.push(2); put16(ext, 0x0304);
+    // supported_groups (0x000a): x25519 (0x001d) + optional secp256r1 (0x0017)
+    if pub_p256.len == 65 {
+        put16(ext, 0x000a); put16(ext, 6); put16(ext, 4); put16(ext, 0x001d); put16(ext, 0x0017);
+    } else {
+        put16(ext, 0x000a); put16(ext, 4); put16(ext, 2); put16(ext, 0x001d);
+    }
+    // signature_algorithms (0x000d): ecdsa_secp256r1_sha256 (0x0403)
+    put16(ext, 0x000d); put16(ext, 4); put16(ext, 2); put16(ext, 0x0403);
+    // key_share (0x0033): x25519 (36B entry) + optional secp256r1 (69B entry)
+    let ks_entries_len: i64 = if pub_p256.len == 65 { 36 + 69 } else { 36 };
+    put16(ext, 0x0033); put16(ext, ks_entries_len + 2); put16(ext, ks_entries_len);
+    put16(ext, 0x001d); put16(ext, 32); ext.append(pub_x25519);
+    if pub_p256.len == 65 {
+        put16(ext, 0x0017); put16(ext, 65); ext.append(pub_p256);
+    }
 
     var suites: u8[>..] = [];
     if prefer_cipher == CIPHER_AES_128_GCM_SHA256 {
@@ -1740,8 +1781,10 @@ fn build_client_hello(host: const u8[:], random: const u8[:], pub_x25519: const 
     return true;
 }
 
-fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> bool {
-    if sh.len < 44 || sh[0] != 2 || peer_x25519.len != 32 { return false; }
+fn parse_server_hello_ex(sh: const u8[:], peer_key_out: u8[>..]&, group_out: u16&, cipher_out: u16&) -> bool {
+    peer_key_out.clear();
+    group_out = 0;
+    if sh.len < 44 || sh[0] != 2 { return false; }
     if 4 + big(sh, 1, 3) != sh.len { return false; }
     // RFC 8446 §4.1.3: legacy_version must be 0x0303 (TLS 1.2).
     if sh[4] != 3 || sh[5] != 3 { return false; }
@@ -1753,7 +1796,6 @@ fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> 
     if sh[6..38] == hrr_magic[..] { return false; }
     var off: i64 = 38;
     let sid_len = sh[off] as i64;
-    // ClientHello always sends empty legacy_session_id; echo must match.
     if sid_len != 0 { return false; }
     off += 1;
     if off + 5 > sh.len { return false; }
@@ -1779,9 +1821,17 @@ fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> 
             if has_v || el != 2 || big(sh, off, 2) != 0x0304 { return false; }
             has_v = true;
         } else if et == 0x0033 {
-            if has_ks || el != 36 || big(sh, off, 2) != 0x001d || big(sh, off + 2, 2) != 32 { return false; }
-            for i in 32 { peer_x25519[i] = sh[off + 4 + i]; }
-            has_ks = true;
+            if has_ks || el < 4 { return false; }
+            let grp = big(sh, off, 2);
+            let klen = big(sh, off + 2, 2);
+            if 4 + klen != el { return false; }
+            if (grp == 0x001d && klen == 32) || (grp == 0x0017 && klen == 65) {
+                group_out = grp as! u16;
+                peer_key_out.append(sh[off + 4..off + 4 + klen]);
+                has_ks = true;
+            } else {
+                return false;
+            }
         } else {
             return false;
         }
@@ -1790,19 +1840,33 @@ fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> 
     return has_v && has_ks;
 }
 
-// Pure-K RFC 8446 TLS 1.3 Async Client Handshake (supports 0x1301 + 0x1303 and optional mTLS).
+fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> bool {
+    if peer_x25519.len != 32 { return false; }
+    var pk:  u8[>..] = [];
+    var grp: u16     = 0;
+    if !parse_server_hello_ex(sh, pk, grp, cipher_out) || grp != 0x001d || pk.len != 32 { return false; }
+    for i in 32 { peer_x25519[i] = pk[i]; }
+    return true;
+}
+
+// Pure-K RFC 8446 TLS 1.3 Async Client Handshake (0x1301 + 0x1303, X25519 + secp256r1 ECDHE, optional mTLS).
 async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: Channel&,
                                 client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
                                 prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool {
     reset(ch);
     // Fail closed: require trust anchor CA and non-empty target hostname.
     if fd < 0 || ca_cert_der.len == 0 || host.len == 0 { return false; }
-    var ent: u8[64] = [0; 64];
+    var ent: u8[96] = [0; 96];
     if !random_bytes(ent[..]) { return false; }
-    var cli_pub: u8[32]  = [0; 32];
-    var hello:   u8[>..] = [];
-    if !crypto::x25519_public(ent[32..], cli_pub[..]) ||
-       !build_client_hello(host, ent[..32], cli_pub[..], prefer_cipher, hello) {
+    var cli_pub:  u8[32] = [0; 32];
+    var cli_p256: u8[65] = [0; 65];
+    // Ensure valid P-256 scalar in [1, n-1] by clearing MSB nibble of ent[64..96].
+    ent[64] &= 0x0f;
+    if ent[95] == 0 { ent[95] = 1; }
+    var hello: u8[>..] = [];
+    if !crypto::x25519_public(ent[32..64], cli_pub[..]) ||
+       !crypto::p256_public_from_secret(ent[64..96], cli_p256[..]) ||
+       !build_client_hello(host, ent[..32], cli_pub[..], prefer_cipher, hello, cli_p256[..]) {
         secure_zero(ent[..]);
         return false;
     }
@@ -1834,12 +1898,17 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
         }
     }
     if sh_total == 0 || sh_buf.len != sh_total { secure_zero(ent[..]); return false; }
-    var srv_pub: u8[32] = [0; 32];
-    var cipher:  u16    = 0;
-    if !parse_server_hello(sh_buf[..], srv_pub[..], cipher) { secure_zero(ent[..]); return false; }
+    var srv_key: u8[>..] = [];
+    var srv_grp: u16     = 0;
+    var cipher:  u16     = 0;
+    if !parse_server_hello_ex(sh_buf[..], srv_key, srv_grp, cipher) { secure_zero(ent[..]); return false; }
     if prefer_cipher != 0 && cipher != prefer_cipher { secure_zero(ent[..]); return false; }
     var shared: u8[32] = [0; 32];
-    let xok = crypto::x25519(ent[32..], srv_pub[..], shared[..]);
+    let xok = if srv_grp == 0x001d {
+        crypto::x25519(ent[32..64], srv_key[..], shared[..])
+    } else {
+        crypto::p256_ecdh(ent[64..96], srv_key[..], shared[..])
+    };
     secure_zero(ent[..]);
     if !xok { return false; }
 
@@ -2043,6 +2112,81 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
         }
     }
     return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], s_hs[..], c_hs[..]);
+}
+
+// Add one DER-encoded X.509 trust anchor to `store` after structural validation.
+fn trust_store_add_der(store: TrustStore&, cert_der: const u8[:]) -> bool {
+    var sp = DerSpan { pos: 0, first: 0, end: cert_der.len };
+    var seq = DerSpan { .. };
+    if cert_der.len < 64 || !der_tlv(cert_der, sp, 48, seq) || sp.pos != cert_der.len {
+        return false;
+    }
+    store.der_bundle.append(cert_der);
+    store.cert_count += 1;
+    return true;
+}
+
+// Parse all `CERTIFICATE` PEM blocks in `pem_bundle` and append their DER bytes to `store`.
+fn trust_store_add_pem(store: TrustStore&, pem_bundle: const u8[:]) -> i64 {
+    var pos:   i64     = 0;
+    var added: i64     = 0;
+    var lbl:   u8[>..] = [];
+    var der:   u8[>..] = [];
+    while pos < pem_bundle.len {
+        lbl.clear();
+        der.clear();
+        if !pem::decode_next(pem_bundle, pos, lbl, der) { break; }
+        if lbl[..] == "CERTIFICATE" && trust_store_add_der(store, der[..]) {
+            added += 1;
+        }
+    }
+    return added;
+}
+
+// Load OS root CA certificates (`SSL_CERT_FILE`, Linux `/etc/ssl/...`, macOS Security.framework,
+// Windows `ROOT` store) into `store`. All parsing & verification stays 100% pure-K.
+fn load_system_roots(store: TrustStore&) -> bool {
+    store.der_bundle.clear();
+    store.cert_count = 0;
+    var raw: u8[>..] = [];
+    if !raw_load_system_roots(raw) || raw.len == 0 { return false; }
+    // Auto-detect PEM vs concatenated DER bundle.
+    if raw[0] == 0x30 {
+        var sp = DerSpan { pos: 0, first: 0, end: raw.len };
+        while sp.pos < sp.end {
+            let start = sp.pos;
+            var seq = DerSpan { .. };
+            if !der_tlv(raw[..], sp, 48, seq) { break; }
+            let _ = trust_store_add_der(store, raw[start..sp.pos]);
+        }
+    } else {
+        let _ = trust_store_add_pem(store, raw[..]);
+    }
+    return tls_trust_store_has_roots(store.cert_count);
+}
+
+// Verify certificate revocation status under `RevocationPolicy` using pure-K `crypto.crl` / `crypto.ocsp`.
+// Fail-closed: returns false if policy is invalid, proof is missing/malformed, or certificate is revoked.
+fn verify_cert_revocation(leaf_der: const u8[:], ca_der: const u8[:], policy: i32,
+                          crl_der: const u8[:], ocsp_der: const u8[:], now_unix: i64) -> bool {
+    if !tls_valid_revocation_policy(policy) { return false; }
+    if policy == REVOCATION_NONE { return true; }
+    var leaf = x509::Certificate { .. };
+    var ca = x509::Certificate { .. };
+    if !x509::parse_der(leaf_der, leaf) || !x509::parse_der(ca_der, ca) { return false; }
+    if policy == REVOCATION_CRL {
+        if crl_der.len == 0 { return false; }
+        var list = crl::RevocationList { .. };
+        if !crl::parse_der(crl_der, list) { return false; }
+        return crl::check_cert(list, leaf, ca, now_unix) == crl::STATUS_GOOD;
+    }
+    // REVOCATION_OCSP_STAPLED
+    if ocsp_der.len == 0 { return false; }
+    var res = ocsp::OcspResult { .. };
+    if !ocsp::parse_response(ocsp_der, res) { return false; }
+    return res.resp_status == ocsp::RESP_SUCCESSFUL &&
+           res.cert_status == ocsp::CERT_GOOD &&
+           res.serial[..] == leaf.serial[..];
 }
 
 // Synchronous convenience wrapper around `client_handshake_async`.

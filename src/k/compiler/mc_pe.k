@@ -113,34 +113,34 @@ fn mc_emit_pe_x64(out: u8[>..]&) -> bool {
 
     // ---- Section 1: .text (code + 6-byte `FF 25 <rip_rel32>` IAT jump stubs) ----
     let headers_raw_sz: u64 = PE_FILE_ALIGN; // 512 bytes (128 DOS + 24 COFF + 240 Opt + 120 SectHdrs)
-    let text_rva: u64       = PE_SECT_ALIGN; // 0x1000
-    let text_raw_ptr: u64   = headers_raw_sz;
-    let code_sz: u64        = g_x64_code.len as u64;
-    let stubs_off_in_text   = pe_align_u64(code_sz, 16);
-    let stubs_sz: u64       = (n_imports * 6) as u64;
-    let text_vsize: u64     = if stubs_off_in_text + stubs_sz > 0 { stubs_off_in_text + stubs_sz } else { 1 };
-    let text_raw_sz: u64    = pe_align_u64(text_vsize, PE_FILE_ALIGN);
+    let text_rva:       u64 = PE_SECT_ALIGN; // 0x1000
+    let text_raw_ptr:   u64 = headers_raw_sz;
+    let code_sz:        u64 = g_x64_code.len as u64;
+    let stubs_off_in_text = pe_align_u64(code_sz, 16);
+    let stubs_sz:    u64 = (n_imports * 6) as u64;
+    let text_vsize:  u64 = if stubs_off_in_text + stubs_sz > 0 { stubs_off_in_text + stubs_sz } else { 1 };
+    let text_raw_sz: u64 = pe_align_u64(text_vsize, PE_FILE_ALIGN);
 
     // ---- Section 2: .rdata (rodata + IAT + Import Directory + ILT + DLL names + Hint/Names) ----
-    let rdata_rva: u64      = pe_align_u64(text_rva + text_vsize, PE_SECT_ALIGN);
-    let rdata_raw_ptr: u64  = text_raw_ptr + text_raw_sz;
+    let rdata_rva:     u64 = pe_align_u64(text_rva + text_vsize, PE_SECT_ALIGN);
+    let rdata_raw_ptr: u64 = text_raw_ptr + text_raw_sz;
 
     var rdata: u8[>..] = [];
     rdata.append(g_mc_rodata[..]);
     while (rdata.len % 8) != 0 { rdata.push(0); }
 
     let iat_off_in_rdata = rdata.len as u64;
-    let iat_rva          = rdata_rva + iat_off_in_rdata;
+    let iat_rva = rdata_rva + iat_off_in_rdata;
     for _ in 0..(iat_total_sz as i64) { rdata.push(0); } // IAT placeholder
 
     let idata_off_in_rdata = rdata.len as u64;
-    let idata_rva          = rdata_rva + idata_off_in_rdata;
-    let idata_sz: u64      = if n_dlls > 0 { ((n_dlls + 1) * 20) as u64 } else { 0 };
+    let idata_rva = rdata_rva + idata_off_in_rdata;
+    let idata_sz: u64 = if n_dlls > 0 { ((n_dlls + 1) * 20) as u64 } else { 0 };
     for _ in 0..(idata_sz as i64) { rdata.push(0); } // Import descriptors placeholder
 
     while (rdata.len % 8) != 0 { rdata.push(0); }
     let ilt_off_in_rdata = rdata.len as u64;
-    let ilt_rva          = rdata_rva + ilt_off_in_rdata;
+    let ilt_rva = rdata_rva + ilt_off_in_rdata;
     for _ in 0..(iat_total_sz as i64) { rdata.push(0); } // ILT placeholder
 
     // Emit DLL names
@@ -179,42 +179,42 @@ fn mc_emit_pe_x64(out: u8[>..]&) -> bool {
     var d_off = idata_off_in_rdata as i64;
     if k32_syms.len > 0 {
         let oft = (ilt_rva + (k32_iat_off as u64)) as u32;
-        let ft  = (iat_rva + (k32_iat_off as u64)) as u32;
-        let nm  = k32_name_rva as u32;
-        for b in 0..4 { rdata[d_off + b]      = ((oft >> ((b * 8) as u32)) & 0xFF) as u8; }
-        for b in 0..4 { rdata[d_off + 12 + b] = ((nm  >> ((b * 8) as u32)) & 0xFF) as u8; }
-        for b in 0..4 { rdata[d_off + 16 + b] = ((ft  >> ((b * 8) as u32)) & 0xFF) as u8; }
+        let ft = (iat_rva + (k32_iat_off as u64)) as u32;
+        let nm = k32_name_rva as u32;
+        for b in 0..4 { rdata[d_off + b] = ((oft >> ((b * 8) as u32)) & 0xFF) as u8; }
+        for b in 0..4 { rdata[d_off + 12 + b] = ((nm >> ((b * 8) as u32)) & 0xFF) as u8; }
+        for b in 0..4 { rdata[d_off + 16 + b] = ((ft >> ((b * 8) as u32)) & 0xFF) as u8; }
         d_off += 20;
     }
     if crt_syms.len > 0 {
         let oft = (ilt_rva + (crt_iat_off as u64)) as u32;
-        let ft  = (iat_rva + (crt_iat_off as u64)) as u32;
-        let nm  = crt_name_rva as u32;
-        for b in 0..4 { rdata[d_off + b]      = ((oft >> ((b * 8) as u32)) & 0xFF) as u8; }
-        for b in 0..4 { rdata[d_off + 12 + b] = ((nm  >> ((b * 8) as u32)) & 0xFF) as u8; }
-        for b in 0..4 { rdata[d_off + 16 + b] = ((ft  >> ((b * 8) as u32)) & 0xFF) as u8; }
+        let ft = (iat_rva + (crt_iat_off as u64)) as u32;
+        let nm = crt_name_rva as u32;
+        for b in 0..4 { rdata[d_off + b] = ((oft >> ((b * 8) as u32)) & 0xFF) as u8; }
+        for b in 0..4 { rdata[d_off + 12 + b] = ((nm >> ((b * 8) as u32)) & 0xFF) as u8; }
+        for b in 0..4 { rdata[d_off + 16 + b] = ((ft >> ((b * 8) as u32)) & 0xFF) as u8; }
         d_off += 20;
     }
     if ucrt_syms.len > 0 {
         let oft = (ilt_rva + (ucrt_iat_off as u64)) as u32;
-        let ft  = (iat_rva + (ucrt_iat_off as u64)) as u32;
-        let nm  = ucrt_name_rva as u32;
-        for b in 0..4 { rdata[d_off + b]      = ((oft >> ((b * 8) as u32)) & 0xFF) as u8; }
-        for b in 0..4 { rdata[d_off + 12 + b] = ((nm  >> ((b * 8) as u32)) & 0xFF) as u8; }
-        for b in 0..4 { rdata[d_off + 16 + b] = ((ft  >> ((b * 8) as u32)) & 0xFF) as u8; }
+        let ft = (iat_rva + (ucrt_iat_off as u64)) as u32;
+        let nm = ucrt_name_rva as u32;
+        for b in 0..4 { rdata[d_off + b] = ((oft >> ((b * 8) as u32)) & 0xFF) as u8; }
+        for b in 0..4 { rdata[d_off + 12 + b] = ((nm >> ((b * 8) as u32)) & 0xFF) as u8; }
+        for b in 0..4 { rdata[d_off + 16 + b] = ((ft >> ((b * 8) as u32)) & 0xFF) as u8; }
     }
 
-    let rdata_vsize: u64  = if rdata.len > 0 { rdata.len as u64 } else { 1 };
+    let rdata_vsize:  u64 = if rdata.len > 0 { rdata.len as u64 } else { 1 };
     let rdata_raw_sz: u64 = pe_align_u64(rdata_vsize, PE_FILE_ALIGN);
 
     // ---- Section 3: .data (.data + zero-filled .bss) ----
-    let data_rva: u64     = pe_align_u64(rdata_rva + rdata_vsize, PE_SECT_ALIGN);
+    let data_rva:     u64 = pe_align_u64(rdata_rva + rdata_vsize, PE_SECT_ALIGN);
     let data_raw_ptr: u64 = rdata_raw_ptr + rdata_raw_sz;
-    let data_bytes: u64   = g_mc_data.len as u64;
-    let bss_off_in_data   = pe_align_u64(data_bytes, 16);
-    let bss_bytes: u64    = g_mc_bss_size as u64;
-    let data_vsize: u64   = if bss_off_in_data + bss_bytes > 0 { bss_off_in_data + bss_bytes } else { 16 };
-    let data_raw_sz: u64  = pe_align_u64(if data_bytes > 0 { data_bytes } else { 1 }, PE_FILE_ALIGN);
+    let data_bytes:   u64 = g_mc_data.len as u64;
+    let bss_off_in_data = pe_align_u64(data_bytes, 16);
+    let bss_bytes:   u64 = g_mc_bss_size as u64;
+    let data_vsize:  u64 = if bss_off_in_data + bss_bytes > 0 { bss_off_in_data + bss_bytes } else { 16 };
+    let data_raw_sz: u64 = pe_align_u64(if data_bytes > 0 { data_bytes } else { 1 }, PE_FILE_ALIGN);
 
     let size_of_image: u64 = pe_align_u64(data_rva + data_vsize, PE_SECT_ALIGN);
 
@@ -290,9 +290,9 @@ fn mc_emit_pe_x64(out: u8[>..]&) -> bool {
     for _ in 13..16 { pe_u32(out, 0); pe_u32(out, 0); }                   // 13..15
 
     // ---- 4. Section Headers (3 * 40 = 120 bytes; total headers = 512 bytes) ----
-    pe_write_sect_hdr(out, ".text",  text_vsize as u32,  text_rva as u32,  text_raw_sz as u32,  text_raw_ptr as u32,  0x60000020);
+    pe_write_sect_hdr(out, ".text", text_vsize as u32, text_rva as u32, text_raw_sz as u32, text_raw_ptr as u32, 0x60000020);
     pe_write_sect_hdr(out, ".rdata", rdata_vsize as u32, rdata_rva as u32, rdata_raw_sz as u32, rdata_raw_ptr as u32, 0x40000040);
-    pe_write_sect_hdr(out, ".data",  data_vsize as u32,  data_rva as u32,  data_raw_sz as u32,  data_raw_ptr as u32,  0xC0000040);
+    pe_write_sect_hdr(out, ".data", data_vsize as u32, data_rva as u32, data_raw_sz as u32, data_raw_ptr as u32, 0xC0000040);
 
     // ---- 5. .text Section ----
     pe_pad_to(out, text_raw_ptr as i64);
@@ -300,8 +300,8 @@ fn mc_emit_pe_x64(out: u8[>..]&) -> bool {
     pe_pad_to(out, (text_raw_ptr + stubs_off_in_text) as i64);
     for i in 0..n_imports {
         let stub_next = stubs_rva + ((i as u64) * 6) + 6;
-        let slot_rva  = iat_rva + (sym_iat_off[i] as u64);
-        let disp      = ((slot_rva as i64) - (stub_next as i64)) as i32;
+        let slot_rva = iat_rva + (sym_iat_off[i] as u64);
+        let disp = ((slot_rva as i64) - (stub_next as i64)) as i32;
         out.push(0xFF);
         out.push(0x25);
         pe_u32(out, disp as u32);

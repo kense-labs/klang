@@ -6,6 +6,38 @@ namespace pprof;
 
 import std;
 
+extern fn raw_prof_start(hz: i32) -> bool = "k_prof_start";
+extern fn raw_prof_stop(out: u8[>..]&) -> bool = "k_prof_stop";
+extern fn raw_rt_mem_snapshot(out: u8[>..]&) -> bool = "k_rt_mem_snapshot";
+extern fn raw_rt_backtrace(out: u8[>..]&) -> bool = "k_rt_backtrace";
+
+fn pprof_valid_hz(hz: i32) -> bool
+    ensures valid: result == (1 <= hz && hz <= 1000)
+{
+    return 1 <= hz && hz <= 1000;
+}
+
+// Start low-overhead runtime CPU sampling (ITIMER_PROF on POSIX; opt-in, zero default overhead).
+fn start_cpu_profile(hz: i32 = 99) -> bool {
+    if !pprof_valid_hz(hz) { return false; }
+    return raw_prof_start(hz);
+}
+
+// Stop CPU sampling and append raw folded PC stacks (`"0x...;0x... 1\n"`) for `k symbolize`.
+fn stop_cpu_profile(folded_out: u8[>..]&) -> bool {
+    return raw_prof_stop(folded_out);
+}
+
+// Export live runtime data-stack region & task memory snapshot as JSON.
+fn dump_runtime_stats(json_out: u8[>..]&) -> bool {
+    return raw_rt_mem_snapshot(json_out);
+}
+
+// Capture current call stack PCs (`"0x...\n"`) for crash or diagnostic symbolization.
+fn capture_backtrace(out: u8[>..]&) -> bool {
+    return raw_rt_backtrace(out);
+}
+
 root struct Profile {
     pool:       u8[>..]  = [],
     stack_offs: i64[>..] = [],

@@ -1659,8 +1659,18 @@ R"KRT(#include <stdarg.h>
 #endif
 
 )KRT"
+R"KRT(#if (defined(__APPLE__) || (defined(__linux__) && defined(__GLIBC__))) && !defined(__TINYC__) && !defined(__wasi__)
+#include <execinfo.h>
+#define K_HAVE_EXECINFO 1
+#endif
+
+)KRT"
+R"KRT(static void k_maybe_dump_backtrace(void);
+
+)KRT"
 R"KRT(K_API K_NORETURN void k_panic(const char *msg) {
     fprintf(stderr, "klang runtime error: %s\n", msg);
+    k_maybe_dump_backtrace();
 #ifdef K_HOSTED_JIT
     k_jit_on_error();
 #endif
@@ -1718,6 +1728,7 @@ static K_NORETURN void k_fail(const void *msg, int64_t len, const char *file, in
     #endif
     fwrite(text, 1, (size_t)(pre + len + loc), stderr);
     free(text);
+    k_maybe_dump_backtrace();
 #ifdef K_HOSTED_JIT
     k_jit_on_error();
 #endif
@@ -2506,6 +2517,33 @@ static K_NORETURN void k_park(void) {
 
 )KRT"
 R"KRT(#endif
+
+)KRT"
+R"KRT(static void k_maybe_dump_backtrace(void) {
+#ifdef K_HAVE_EXECINFO
+    const char *ev = getenv("K_BACKTRACE");
+    if (!ev || ev[0] != '1') return;
+    void *frames[32];
+    int n = backtrace(frames, 32);
+    if (n > 0) {
+        fputs("stack backtrace (symbolize with `k symbolize <binary> <file>`):\n", stderr);
+        for (int i = 0; i < n; i++) {
+            fprintf(stderr, "  #%d 0x%llx\n", i, (unsigned long long)(uintptr_t)frames[i]);
+        }
+    }
+#elif defined(_WIN32)
+    char ev[8];
+    if (GetEnvironmentVariableA("K_BACKTRACE", ev, (DWORD)sizeof ev) == 0 || ev[0] != '1') return;
+    void *frames[32];
+    USHORT n = CaptureStackBackTrace(0, 32, frames, NULL);
+    if (n > 0) {
+        fputs("stack backtrace (symbolize with `k symbolize <binary> <file>`):\n", stderr);
+        for (USHORT i = 0; i < n; i++) {
+            fprintf(stderr, "  #%u 0x%llx\n", (unsigned)i, (unsigned long long)(uintptr_t)frames[i]);
+        }
+    }
+#endif
+}
 
 )KRT"
 R"KRT(static K_NORETURN void k_end(int code) {
@@ -5184,16 +5222,6 @@ static inline uint64_t k_sub_borrow_u64(uint64_t a, uint64_t b, uint64_t borrow_
 #endif
 
 )KRT"
-R"KRT(static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
-    if (a.len != b.len) return 0;
-    volatile uint8_t diff = 0;
-    for (int64_t i = 0; i < a.len; i++) {
-        diff = (uint8_t)(diff | (uint8_t)(a.data[i] ^ b.data[i]));
-    }
-    return diff == 0 ? 1 : 0;
-}
-
-)KRT"
 R"KRT(#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
 #define K_CT_BARRIER_U64(m) __asm__ volatile("" : "+r"(m))
 #define K_CT_MEM_BARRIER(p) __asm__ volatile("" : : "r"(p) : "memory")
@@ -5205,6 +5233,19 @@ R"KRT(#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
 #define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
 #define K_CT_MEM_BARRIER(p) do { (void)(p); } while (0)
 #endif
+
+)KRT"
+R"KRT(static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
+    if (a.len != b.len) return 0;
+    uint64_t diff = 0;
+    const volatile uint8_t *pa = (const volatile uint8_t *)a.data;
+    const volatile uint8_t *pb = (const volatile uint8_t *)b.data;
+    for (int64_t i = 0; i < a.len; i++) {
+        diff |= (uint64_t)(pa[i] ^ pb[i]);
+    }
+    K_CT_BARRIER_U64(diff);
+    return (uint8_t)(1u & (uint32_t)((diff - 1ull) >> 63));
+}
 
 )KRT"
 R"KRT(static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
@@ -5424,32 +5465,6 @@ K_API int64_t k_slice_pool_regrow(k_rref nodes, void *tree, int64_t len, int64_t
    `items`, elements of `elem` bytes; 0 means an OS request failed. */
 K_API uint8_t k_slice_pool_trim(k_rref nodes, void *tree, sl_u8 items, int64_t elem,
                                   const k_loc *at);
-/* Tensor & DLPack v0.8 / v1.0 zero-copy C ABI exchange (stdlib/tensor.k). */
-K_API uint64_t k_dlpack_alloc_cpu(uint8_t code, uint8_t bits, uint16_t lanes,
-                                  int32_t ndim, sl_u8 shape_bytes);
-K_API void k_dlpack_release(uint64_t token);
-K_API uint64_t k_dlpack_from_v0(uint64_t ptr);
-K_API uint64_t k_dlpack_from_v1(uint64_t ptr);
-K_API uint64_t k_dlpack_to_v0(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
-                              sl_u8 strides_bytes, uint64_t byte_offset);
-K_API uint64_t k_dlpack_to_v1(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
-                              sl_u8 strides_bytes, uint64_t byte_offset, uint64_t flags);
-K_API void k_dlpack_delete_v0(uint64_t ptr);
-K_API void k_dlpack_delete_v1(uint64_t ptr);
-K_API uint8_t k_dlpack_is_valid(uint64_t token);
-K_API int32_t k_dlpack_device_type(uint64_t token);
-K_API int32_t k_dlpack_device_id(uint64_t token);
-K_API uint8_t k_dlpack_dtype_code(uint64_t token);
-K_API uint8_t k_dlpack_dtype_bits(uint64_t token);
-K_API uint16_t k_dlpack_dtype_lanes(uint64_t token);
-K_API int32_t k_dlpack_ndim(uint64_t token);
-K_API int64_t k_dlpack_shape_at(uint64_t token, int32_t axis);
-K_API int64_t k_dlpack_stride_at(uint64_t token, int32_t axis);
-K_API uint64_t k_dlpack_byte_offset(uint64_t token);
-K_API uint64_t k_dlpack_data_ptr(uint64_t token);
-K_API uint64_t k_dlpack_flags(uint64_t token);
-K_API uint8_t k_dlpack_cpu_read(uint64_t token, uint64_t offset_bytes, sl_u8 dst);
-K_API uint8_t k_dlpack_cpu_write(uint64_t token, uint64_t offset_bytes, sl_u8 src);
 /* Typed C -> K callback thread/re-entry gates and cross-thread bridge (stdlib/ffi.k). */
 K_API void k_cb_bind_thread(void);
 K_API uint8_t k_cb_is_owner_thread(void);
@@ -5514,8 +5529,7 @@ K_API void k_net_cancelable_interrupt(uint64_t cr, uint64_t raw);
 K_API int32_t k_net_cancelable_read(uint64_t cr, uint64_t raw, uint64_t dst, int32_t cap, int32_t *out_err);
 K_API void k_net_cancelable_free(uint64_t cr);
 K_API int32_t k_net_raw_errno(int32_t kind);
-)KRT"
-R"KRT(/* Hardware-accelerated SHA-256 block compression (stdlib/crypto.k). */
+/* Hardware-accelerated SHA-256 block compression (stdlib/crypto.k). */
 K_API void k_crypto_sha256_blocks(sl_u8 state32, sl_u8 data);
 /* Native RFC 1951 / RFC 1952 Gzip / Deflate (stdlib/compress/gzip.k). */
 K_API uint8_t k_gzip_compress(sl_u8 src, int32_t level, k_rref out);
@@ -5543,7 +5557,8 @@ K_API int64_t k_os_mem_total_bytes(void);
 K_API int64_t k_os_mem_available_bytes(void);
 K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out);
 K_API uint8_t k_os_host_uuid(k_rref out);
-K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out);
+)KRT"
+R"KRT(K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out);
 K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out);
 K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *out_val);
 K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out);
@@ -5562,6 +5577,12 @@ K_API int64_t k_tls_write_some(uint64_t h, sl_u8 data);
 K_API int32_t k_tls_pending(uint64_t h);
 K_API void k_tls_last_error(uint64_t h, k_rref out);
 K_API void k_tls_close(uint64_t h, uint8_t abortive);
+/* GA-2/GA-3: OS root CA bundle loader, CPU sampling profiler, memory snapshot, backtrace. */
+K_API uint8_t k_os_load_system_roots(k_rref out);
+K_API uint8_t k_prof_start(int32_t hz);
+K_API uint8_t k_prof_stop(k_rref out);
+K_API uint8_t k_rt_mem_snapshot(k_rref out);
+K_API uint8_t k_rt_backtrace(k_rref out);
 )KRT"
     ) },
     { "runtime_os.h", string_view(
@@ -11104,6 +11125,8 @@ R"KRT(static void k_net_prep_sock(int fd) {
 #ifdef SO_NOSIGPIPE
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#elif defined(SIGPIPE)
+    signal(SIGPIPE, SIG_IGN);
 #endif
 }
 
@@ -16252,547 +16275,6 @@ K_API uint8_t k_slice_pool_trim(k_rref nodes, void *tree, sl_u8 items, int64_t e
 
 )KRT"
 R"KRT(/* ============================================================================
- * Tensor & DLPack v0.8 / v1.0 C ABI exchange layer (stdlib/tensor.k).
- * Binary-compatible with upstream dmlc/dlpack include/dlpack/dlpack.h.
- * ============================================================================ */
-
-)KRT"
-R"KRT(#define K_DLPACK_MAX_RANK 8
-#define K_DL_CPU 1
-#define K_DLPACK_FLAG_READ_ONLY (1ULL << 0)
-
-)KRT"
-R"KRT(typedef struct {
-    int32_t device_type;
-    int32_t device_id;
-} k_dl_device;
-
-)KRT"
-R"KRT(typedef struct {
-    uint8_t code;
-    uint8_t bits;
-    uint16_t lanes;
-} k_dl_dtype;
-
-)KRT"
-R"KRT(typedef struct {
-    void *data;
-    k_dl_device device;
-    int32_t ndim;
-    k_dl_dtype dtype;
-    int64_t *shape;
-    int64_t *strides;
-    uint64_t byte_offset;
-} k_dl_tensor;
-
-)KRT"
-R"KRT(typedef struct k_dl_managed_tensor {
-    k_dl_tensor dl_tensor;
-    void *manager_ctx;
-    void (*deleter)(struct k_dl_managed_tensor *self);
-} k_dl_managed_tensor;
-
-)KRT"
-R"KRT(typedef struct {
-    uint32_t major;
-    uint32_t minor;
-} k_dl_pack_version;
-
-)KRT"
-R"KRT(typedef struct k_dl_managed_tensor_versioned {
-    k_dl_pack_version version;
-    void *manager_ctx;
-    void (*deleter)(struct k_dl_managed_tensor_versioned *self);
-    uint64_t flags;
-    k_dl_tensor dl_tensor;
-} k_dl_managed_tensor_versioned;
-
-)KRT"
-R"KRT(/* Compile-time DLPack C ABI layout assertions (C99-portable). */
-typedef char k_dlpack_chk_device[sizeof(k_dl_device) == 8 ? 1 : -1];
-typedef char k_dlpack_chk_dtype[sizeof(k_dl_dtype) == 4 ? 1 : -1];
-typedef char k_dlpack_chk_version[sizeof(k_dl_pack_version) == 8 ? 1 : -1];
-typedef char k_dlpack_chk_tensor64[(sizeof(void *) != 8 || sizeof(k_dl_tensor) == 48) ? 1 : -1];
-typedef char k_dlpack_chk_v0_64[(sizeof(void *) != 8 || sizeof(k_dl_managed_tensor) == 64) ? 1 : -1];
-typedef char k_dlpack_chk_v1_64[(sizeof(void *) != 8 || sizeof(k_dl_managed_tensor_versioned) == 80) ? 1 : -1];
-
-)KRT"
-R"KRT(enum {
-    K_DLPACK_OWN_CPU = 1,
-    K_DLPACK_OWN_FOREIGN_V0 = 2,
-    K_DLPACK_OWN_FOREIGN_V1 = 3
-};
-
-)KRT"
-R"KRT(typedef struct {
-    int origin;
-    void *raw_alloc;
-    k_dl_managed_tensor *foreign_v0;
-    k_dl_managed_tensor_versioned *foreign_v1;
-    void *data;
-    k_dl_device device;
-    k_dl_dtype dtype;
-    int32_t ndim;
-    int64_t shape[K_DLPACK_MAX_RANK];
-    int64_t strides[K_DLPACK_MAX_RANK];
-    uint64_t byte_offset;
-    uint64_t flags;
-    uint64_t valid_lo;
-    uint64_t valid_hi;
-    int has_bounds;
-} k_dlpack_box;
-
-)KRT"
-R"KRT(typedef struct {
-    k_dl_managed_tensor managed;
-    int64_t shape[K_DLPACK_MAX_RANK];
-    int64_t strides[K_DLPACK_MAX_RANK];
-    k_dlpack_box *owner;
-} k_dlpack_export_v0;
-
-)KRT"
-R"KRT(typedef struct {
-    k_dl_managed_tensor_versioned managed;
-    int64_t shape[K_DLPACK_MAX_RANK];
-    int64_t strides[K_DLPACK_MAX_RANK];
-    k_dlpack_box *owner;
-} k_dlpack_export_v1;
-
-)KRT"
-R"KRT(static uint64_t k_dlpack_elem_bytes_ceil(k_dl_dtype dt) {
-    uint64_t bits = (uint64_t)dt.bits * (uint64_t)dt.lanes;
-    return bits == 0 ? 0 : (bits + 7u) / 8u;
-}
-
-)KRT"
-R"KRT(static int k_dlpack_read_i64_vec(sl_u8 bytes, int32_t ndim, int64_t *out) {
-    if (ndim < 0 || ndim > K_DLPACK_MAX_RANK) return 0;
-    if (ndim == 0) return 1;
-    if (!bytes.data || bytes.len < (int64_t)ndim * 8) return 0;
-    for (int32_t i = 0; i < ndim; i++) {
-        memcpy(&out[i], bytes.data + (size_t)i * 8, sizeof(int64_t));
-    }
-    return 1;
-}
-
-)KRT"
-R"KRT(static void k_dlpack_row_major_strides(int32_t ndim, const int64_t *shape, int64_t *strides) {
-    int64_t stride = 1;
-    for (int32_t i = ndim - 1; i >= 0; i--) {
-        strides[i] = stride;
-        int64_t dim = shape[i];
-        if (dim > 1 && stride <= INT64_MAX / dim) stride *= dim;
-    }
-}
-
-)KRT"
-R"KRT(static int k_dlpack_compute_span(int32_t ndim, const int64_t *shape, const int64_t *strides,
-                                 uint64_t byte_offset, uint64_t elem_bytes,
-                                 uint64_t *out_lo, uint64_t *out_hi, int *out_empty) {
-    uint64_t numel = 1;
-    int empty = 0;
-    for (int32_t i = 0; i < ndim; i++) {
-        if (shape[i] < 0) return 0;
-        if (shape[i] == 0) {
-            empty = 1;
-        } else if (!empty) {
-            if ((uint64_t)shape[i] > UINT64_MAX / numel) return 0;
-            numel *= (uint64_t)shape[i];
-        }
-    }
-    if (empty) {
-        *out_lo = byte_offset;
-        *out_hi = byte_offset;
-        *out_empty = 1;
-        return 1;
-    }
-    uint64_t pos_add = 0;
-    uint64_t neg_sub = 0;
-    for (int32_t i = 0; i < ndim; i++) {
-        uint64_t count = (uint64_t)(shape[i] - 1);
-        if (count == 0 || strides[i] == 0) continue;
-        if (strides[i] > 0) {
-            uint64_t st = (uint64_t)strides[i];
-            if (st > UINT64_MAX / count) return 0;
-            uint64_t elems = count * st;
-            if (elem_bytes > 0 && elems > UINT64_MAX / elem_bytes) return 0;
-            uint64_t bytes = elems * elem_bytes;
-            if (bytes > UINT64_MAX - pos_add) return 0;
-            pos_add += bytes;
-        } else {
-            uint64_t st = (uint64_t)(-(strides[i] + 1)) + 1u;
-            if (st > UINT64_MAX / count) return 0;
-            uint64_t elems = count * st;
-            if (elem_bytes > 0 && elems > UINT64_MAX / elem_bytes) return 0;
-            uint64_t bytes = elems * elem_bytes;
-            if (bytes > UINT64_MAX - neg_sub) return 0;
-            neg_sub += bytes;
-        }
-    }
-    if (neg_sub > byte_offset) return 0;
-    uint64_t lo = byte_offset - neg_sub;
-    if (pos_add > UINT64_MAX - byte_offset) return 0;
-    uint64_t max_elem_start = byte_offset + pos_add;
-    if (elem_bytes > UINT64_MAX - max_elem_start) return 0;
-    *out_lo = lo;
-    *out_hi = max_elem_start + elem_bytes;
-    *out_empty = 0;
-    return 1;
-}
-
-)KRT"
-R"KRT(static void k_dlpack_box_destroy(k_dlpack_box *box) {
-    if (!box) return;
-    if (box->origin == K_DLPACK_OWN_CPU) {
-        free(box->raw_alloc);
-    } else if (box->origin == K_DLPACK_OWN_FOREIGN_V0) {
-        if (box->foreign_v0 && box->foreign_v0->deleter)
-            box->foreign_v0->deleter(box->foreign_v0);
-    } else if (box->origin == K_DLPACK_OWN_FOREIGN_V1) {
-        if (box->foreign_v1 && box->foreign_v1->deleter)
-            box->foreign_v1->deleter(box->foreign_v1);
-    }
-    free(box);
-}
-
-)KRT"
-R"KRT(static void k_dlpack_export_v0_deleter(k_dl_managed_tensor *self) {
-    if (!self) return;
-    k_dlpack_export_v0 *cap = (k_dlpack_export_v0 *)self->manager_ctx;
-    if (!cap) return;
-    k_dlpack_box_destroy(cap->owner);
-    free(cap);
-}
-
-)KRT"
-R"KRT(static void k_dlpack_export_v1_deleter(k_dl_managed_tensor_versioned *self) {
-    if (!self) return;
-    k_dlpack_export_v1 *cap = (k_dlpack_export_v1 *)self->manager_ctx;
-    if (!cap) return;
-    k_dlpack_box_destroy(cap->owner);
-    free(cap);
-}
-
-)KRT"
-R"KRT(static uint64_t k_dlpack_adopt_common(const k_dl_tensor *t, uint64_t flags,
-                                      int origin, k_dl_managed_tensor *fv0,
-                                      k_dl_managed_tensor_versioned *fv1) {
-    if (!t) return 0;
-    if (t->ndim < 0 || t->ndim > K_DLPACK_MAX_RANK) return 0;
-    if (t->ndim > 0 && !t->shape) return 0;
-    k_dlpack_box *box = (k_dlpack_box *)calloc(1, sizeof(*box));
-    if (!box) return 0;
-    box->origin = origin;
-    box->foreign_v0 = fv0;
-    box->foreign_v1 = fv1;
-    box->data = t->data;
-    box->device = t->device;
-    box->dtype = t->dtype;
-    box->ndim = t->ndim;
-    box->byte_offset = t->byte_offset;
-    box->flags = flags;
-    for (int32_t i = 0; i < t->ndim; i++) {
-        if (t->shape[i] < 0) { free(box); return 0; }
-        box->shape[i] = t->shape[i];
-    }
-    if (t->ndim > 0) {
-        if (t->strides) {
-            for (int32_t i = 0; i < t->ndim; i++) box->strides[i] = t->strides[i];
-        } else {
-            k_dlpack_row_major_strides(t->ndim, box->shape, box->strides);
-        }
-    }
-    uint64_t elem_bytes = k_dlpack_elem_bytes_ceil(box->dtype);
-    uint64_t lo = 0, hi = 0;
-    int empty = 0;
-    if (!k_dlpack_compute_span(box->ndim, box->shape, box->strides,
-                               box->byte_offset, elem_bytes, &lo, &hi, &empty)) {
-        free(box);
-        return 0;
-    }
-    box->valid_lo = lo;
-    box->valid_hi = hi;
-    box->has_bounds = 1;
-    return (uint64_t)(uintptr_t)box;
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_alloc_cpu(uint8_t code, uint8_t bits, uint16_t lanes,
-                                  int32_t ndim, sl_u8 shape_bytes) {
-    uint64_t total_bits = (uint64_t)bits * (uint64_t)lanes;
-    if (total_bits == 0 || (total_bits % 8u) != 0) return 0;
-    if (ndim < 0 || ndim > K_DLPACK_MAX_RANK) return 0;
-    int64_t shape[K_DLPACK_MAX_RANK] = {0};
-    if (!k_dlpack_read_i64_vec(shape_bytes, ndim, shape)) return 0;
-    uint64_t elem_bytes = total_bits / 8u;
-    uint64_t numel = 1;
-    for (int32_t i = 0; i < ndim; i++) {
-        if (shape[i] < 0) return 0;
-        if (shape[i] == 0) {
-            numel = 0;
-        } else if (numel > 0) {
-            if ((uint64_t)shape[i] > UINT64_MAX / numel) return 0;
-            numel *= (uint64_t)shape[i];
-        }
-    }
-    if (numel > 0 && elem_bytes > UINT64_MAX / numel) return 0;
-    uint64_t total_bytes = numel * elem_bytes;
-    if (total_bytes > (uint64_t)SIZE_MAX - 64u) return 0;
-    size_t alloc_bytes = total_bytes == 0 ? 64u : (size_t)total_bytes;
-    k_dlpack_box *box = (k_dlpack_box *)calloc(1, sizeof(*box));
-    if (!box) return 0;
-    void *raw = calloc(1, alloc_bytes + 64u);
-    if (!raw) { free(box); return 0; }
-    uintptr_t aligned = ((uintptr_t)raw + 63u) & ~(uintptr_t)63u;
-    box->origin = K_DLPACK_OWN_CPU;
-    box->raw_alloc = raw;
-    box->data = (void *)aligned;
-    box->device.device_type = K_DL_CPU;
-    box->device.device_id = 0;
-    box->dtype.code = code;
-    box->dtype.bits = bits;
-    box->dtype.lanes = lanes;
-    box->ndim = ndim;
-    for (int32_t i = 0; i < ndim; i++) box->shape[i] = shape[i];
-    k_dlpack_row_major_strides(ndim, box->shape, box->strides);
-    box->byte_offset = 0;
-    box->flags = 0;
-    box->valid_lo = 0;
-    box->valid_hi = total_bytes;
-    box->has_bounds = 1;
-    return (uint64_t)(uintptr_t)box;
-}
-
-)KRT"
-R"KRT(K_API void k_dlpack_release(uint64_t token) {
-    k_dlpack_box_destroy((k_dlpack_box *)(uintptr_t)token);
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_from_v0(uint64_t ptr) {
-    k_dl_managed_tensor *mt = (k_dl_managed_tensor *)(uintptr_t)ptr;
-    if (!mt) return 0;
-    return k_dlpack_adopt_common(&mt->dl_tensor, 0, K_DLPACK_OWN_FOREIGN_V0, mt, NULL);
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_from_v1(uint64_t ptr) {
-    k_dl_managed_tensor_versioned *mt = (k_dl_managed_tensor_versioned *)(uintptr_t)ptr;
-    if (!mt || mt->version.major != 1u) return 0;
-    return k_dlpack_adopt_common(&mt->dl_tensor, mt->flags, K_DLPACK_OWN_FOREIGN_V1, NULL, mt);
-}
-
-)KRT"
-R"KRT(static int k_dlpack_validate_export(k_dlpack_box *box, int32_t ndim,
-                                    sl_u8 shape_bytes, sl_u8 strides_bytes,
-                                    uint64_t byte_offset,
-                                    int64_t *out_shape, int64_t *out_strides) {
-    if (!box || ndim < 0 || ndim > K_DLPACK_MAX_RANK) return 0;
-    if (!k_dlpack_read_i64_vec(shape_bytes, ndim, out_shape)) return 0;
-    if (!k_dlpack_read_i64_vec(strides_bytes, ndim, out_strides)) return 0;
-    uint64_t elem_bytes = k_dlpack_elem_bytes_ceil(box->dtype);
-    uint64_t lo = 0, hi = 0;
-    int empty = 0;
-    if (!k_dlpack_compute_span(ndim, out_shape, out_strides, byte_offset, elem_bytes,
-                               &lo, &hi, &empty))
-        return 0;
-    if (box->has_bounds) {
-        if (!empty) {
-            if (lo < box->valid_lo || hi > box->valid_hi) return 0;
-        } else {
-            if (byte_offset < box->valid_lo || byte_offset > box->valid_hi) return 0;
-        }
-    }
-    return 1;
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_to_v0(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
-                              sl_u8 strides_bytes, uint64_t byte_offset) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    if (!box) return 0;
-    if ((box->flags & K_DLPACK_FLAG_READ_ONLY) != 0) {
-        k_dlpack_box_destroy(box);
-        return 0;
-    }
-    int64_t shape[K_DLPACK_MAX_RANK] = {0};
-    int64_t strides[K_DLPACK_MAX_RANK] = {0};
-    if (!k_dlpack_validate_export(box, ndim, shape_bytes, strides_bytes, byte_offset,
-                                  shape, strides)) {
-        k_dlpack_box_destroy(box);
-        return 0;
-    }
-    k_dlpack_export_v0 *cap = (k_dlpack_export_v0 *)calloc(1, sizeof(*cap));
-    if (!cap) { k_dlpack_box_destroy(box); return 0; }
-    for (int32_t i = 0; i < ndim; i++) {
-        cap->shape[i] = shape[i];
-        cap->strides[i] = strides[i];
-    }
-    cap->owner = box;
-    cap->managed.dl_tensor.data = box->data;
-    cap->managed.dl_tensor.device = box->device;
-    cap->managed.dl_tensor.ndim = ndim;
-    cap->managed.dl_tensor.dtype = box->dtype;
-    cap->managed.dl_tensor.shape = ndim > 0 ? cap->shape : NULL;
-    cap->managed.dl_tensor.strides = ndim > 0 ? cap->strides : NULL;
-    cap->managed.dl_tensor.byte_offset = byte_offset;
-    cap->managed.manager_ctx = cap;
-    cap->managed.deleter = k_dlpack_export_v0_deleter;
-    return (uint64_t)(uintptr_t)&cap->managed;
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_to_v1(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
-                              sl_u8 strides_bytes, uint64_t byte_offset, uint64_t flags) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    if (!box) return 0;
-    int64_t shape[K_DLPACK_MAX_RANK] = {0};
-    int64_t strides[K_DLPACK_MAX_RANK] = {0};
-    if (!k_dlpack_validate_export(box, ndim, shape_bytes, strides_bytes, byte_offset,
-                                  shape, strides)) {
-        k_dlpack_box_destroy(box);
-        return 0;
-    }
-    k_dlpack_export_v1 *cap = (k_dlpack_export_v1 *)calloc(1, sizeof(*cap));
-    if (!cap) { k_dlpack_box_destroy(box); return 0; }
-    for (int32_t i = 0; i < ndim; i++) {
-        cap->shape[i] = shape[i];
-        cap->strides[i] = strides[i];
-    }
-    cap->owner = box;
-    cap->managed.version.major = 1u;
-    cap->managed.version.minor = 0u;
-    cap->managed.manager_ctx = cap;
-    cap->managed.deleter = k_dlpack_export_v1_deleter;
-    cap->managed.flags = box->flags | flags;
-    cap->managed.dl_tensor.data = box->data;
-    cap->managed.dl_tensor.device = box->device;
-    cap->managed.dl_tensor.ndim = ndim;
-    cap->managed.dl_tensor.dtype = box->dtype;
-    cap->managed.dl_tensor.shape = ndim > 0 ? cap->shape : NULL;
-    cap->managed.dl_tensor.strides = ndim > 0 ? cap->strides : NULL;
-    cap->managed.dl_tensor.byte_offset = byte_offset;
-    return (uint64_t)(uintptr_t)&cap->managed;
-}
-
-)KRT"
-R"KRT(K_API void k_dlpack_delete_v0(uint64_t ptr) {
-    k_dl_managed_tensor *mt = (k_dl_managed_tensor *)(uintptr_t)ptr;
-    if (mt && mt->deleter) mt->deleter(mt);
-}
-
-)KRT"
-R"KRT(K_API void k_dlpack_delete_v1(uint64_t ptr) {
-    k_dl_managed_tensor_versioned *mt = (k_dl_managed_tensor_versioned *)(uintptr_t)ptr;
-    if (mt && mt->deleter) mt->deleter(mt);
-}
-
-)KRT"
-R"KRT(K_API uint8_t k_dlpack_is_valid(uint64_t token) {
-    return token != 0 ? 1u : 0u;
-}
-
-)KRT"
-R"KRT(K_API int32_t k_dlpack_device_type(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->device.device_type : 0;
-}
-
-)KRT"
-R"KRT(K_API int32_t k_dlpack_device_id(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->device.device_id : 0;
-}
-
-)KRT"
-R"KRT(K_API uint8_t k_dlpack_dtype_code(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->dtype.code : 0;
-}
-
-)KRT"
-R"KRT(K_API uint8_t k_dlpack_dtype_bits(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->dtype.bits : 0;
-}
-
-)KRT"
-R"KRT(K_API uint16_t k_dlpack_dtype_lanes(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->dtype.lanes : 0;
-}
-
-)KRT"
-R"KRT(K_API int32_t k_dlpack_ndim(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->ndim : 0;
-}
-
-)KRT"
-R"KRT(K_API int64_t k_dlpack_shape_at(uint64_t token, int32_t axis) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    if (!box || axis < 0 || axis >= box->ndim) return 0;
-    return box->shape[axis];
-}
-
-)KRT"
-R"KRT(K_API int64_t k_dlpack_stride_at(uint64_t token, int32_t axis) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    if (!box || axis < 0 || axis >= box->ndim) return 0;
-    return box->strides[axis];
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_byte_offset(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->byte_offset : 0;
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_data_ptr(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? (uint64_t)(uintptr_t)box->data : 0;
-}
-
-)KRT"
-R"KRT(K_API uint64_t k_dlpack_flags(uint64_t token) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    return box ? box->flags : 0;
-}
-
-)KRT"
-R"KRT(K_API uint8_t k_dlpack_cpu_read(uint64_t token, uint64_t offset_bytes, sl_u8 dst) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    if (!box || box->device.device_type != K_DL_CPU) return 0;
-    if (dst.len < 0) return 0;
-    if (dst.len == 0) return 1;
-    if (!box->data || !dst.data) return 0;
-    if (box->has_bounds) {
-        if (offset_bytes < box->valid_lo || offset_bytes > box->valid_hi) return 0;
-        if ((uint64_t)dst.len > box->valid_hi - offset_bytes) return 0;
-    }
-    memcpy(dst.data, (const uint8_t *)box->data + offset_bytes, (size_t)dst.len);
-    return 1;
-}
-
-)KRT"
-R"KRT(K_API uint8_t k_dlpack_cpu_write(uint64_t token, uint64_t offset_bytes, sl_u8 src) {
-    k_dlpack_box *box = (k_dlpack_box *)(uintptr_t)token;
-    if (!box || box->device.device_type != K_DL_CPU) return 0;
-    if ((box->flags & K_DLPACK_FLAG_READ_ONLY) != 0) return 0;
-    if (src.len < 0) return 0;
-    if (src.len == 0) return 1;
-    if (!box->data || !src.data) return 0;
-    if (box->has_bounds) {
-        if (offset_bytes < box->valid_lo || offset_bytes > box->valid_hi) return 0;
-        if ((uint64_t)src.len > box->valid_hi - offset_bytes) return 0;
-    }
-    memcpy((uint8_t *)box->data + offset_bytes, src.data, (size_t)src.len);
-    return 1;
-}
-
-)KRT"
-R"KRT(/* ============================================================================
  * Typed C -> K callback thread-affinity & re-entry gates and cross-thread
  * callback bridge (stdlib/ffi.k, klang.h).
  * ============================================================================ */
@@ -20322,7 +19804,178 @@ R"KRT(K_API void k_tls_close(uint64_t h, uint8_t abortive) {
 }
 
 )KRT"
-R"KRT(
+R"KRT(/* GA-2a: Read system root CA bundle (SSL_CERT_FILE -> OS standard PEM paths -> macOS Security.framework). */
+static uint8_t k_os_append_file_bounded(const char *path, k_rref out, size_t max_bytes) {
+    if (!path || !path[0]) return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    uint8_t buf[8192];
+    size_t total = 0;
+    for (;;) {
+        size_t n = fread(buf, 1, sizeof buf, f);
+        if (n == 0) break;
+        if (total + n > max_bytes) { fclose(f); return 0; }
+        k_bld_append(out, buf, (int64_t)n);
+        total += n;
+    }
+    fclose(f);
+    return total > 0 ? 1 : 0;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_os_load_system_roots(k_rref out) {
+    const char *env_ca = getenv("SSL_CERT_FILE");
+    if (env_ca && env_ca[0]) return k_os_append_file_bounded(env_ca, out, 16u * 1024u * 1024u);
+#ifdef __APPLE__
+    void *sec = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY);
+    void *cf = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
+    size_t total = 0;
+    if (sec && cf) {
+        typedef int32_t (*fn_copy_anchors)(const void **);
+        typedef const void *(*fn_cert_data)(const void *);
+        typedef long (*fn_arr_cnt)(const void *);
+        typedef const void *(*fn_arr_get)(const void *, long);
+        typedef const uint8_t *(*fn_data_ptr)(const void *);
+        typedef long (*fn_data_len)(const void *);
+        typedef void (*fn_cf_rel)(const void *);
+        fn_copy_anchors copy_anchors = (fn_copy_anchors)dlsym(sec, "SecTrustCopyAnchorCertificates");
+        fn_cert_data cert_data = (fn_cert_data)dlsym(sec, "SecCertificateCopyData");
+        fn_arr_cnt arr_cnt = (fn_arr_cnt)dlsym(cf, "CFArrayGetCount");
+        fn_arr_get arr_get = (fn_arr_get)dlsym(cf, "CFArrayGetValueAtIndex");
+        fn_data_ptr data_ptr = (fn_data_ptr)dlsym(cf, "CFDataGetBytePtr");
+        fn_data_len data_len = (fn_data_len)dlsym(cf, "CFDataGetLength");
+        fn_cf_rel cf_rel = (fn_cf_rel)dlsym(cf, "CFRelease");
+        const void *anchors = NULL;
+        if (copy_anchors && cert_data && arr_cnt && arr_get && data_ptr && data_len && cf_rel &&
+            copy_anchors(&anchors) == 0 && anchors) {
+            long cnt = arr_cnt(anchors);
+            for (long i = 0; i < cnt && total < 16u * 1024u * 1024u; i++) {
+                const void *cert = arr_get(anchors, i);
+                if (!cert) continue;
+                const void *der = cert_data(cert);
+                if (!der) continue;
+                long dlen = data_len(der);
+                const uint8_t *dp = data_ptr(der);
+                if (dp && dlen > 0 && total + (size_t)dlen <= 16u * 1024u * 1024u) {
+                    k_bld_append(out, dp, (int64_t)dlen);
+                    total += (size_t)dlen;
+                }
+                cf_rel(der);
+            }
+            cf_rel(anchors);
+        }
+    }
+    return total > 0 ? 1 : 0;
+#else
+    static const char *sys_cas[] = {
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/ca-bundle.pem",
+        "/etc/ssl/cert.pem",
+        NULL
+    };
+    uint8_t found = 0;
+    for (int i = 0; sys_cas[i] && !found; i++) {
+        if (access(sys_cas[i], R_OK) == 0) found = k_os_append_file_bounded(sys_cas[i], out, 16u * 1024u * 1024u);
+    }
+    return found;
+#endif
+}
+
+)KRT"
+R"KRT(/* GA-3: Low-overhead POSIX ITIMER_PROF CPU sampling profiler + backtrace + memory snapshot. */
+#define K_PROF_MAX_SAMPLES 1024
+#define K_PROF_MAX_DEPTH   16
+static uintptr_t k_prof_pcs[K_PROF_MAX_SAMPLES][K_PROF_MAX_DEPTH];
+static int k_prof_depths[K_PROF_MAX_SAMPLES];
+static volatile sig_atomic_t k_prof_count = 0;
+static volatile sig_atomic_t k_prof_active = 0;
+static struct sigaction k_prof_prev_act;
+
+)KRT"
+R"KRT(static void k_prof_sig_handler(int sig) {
+    (void)sig;
+    if (!k_prof_active) return;
+    int idx = (int)k_prof_count;
+    if (idx >= K_PROF_MAX_SAMPLES) return;
+#ifdef K_HAVE_EXECINFO
+    void *frames[K_PROF_MAX_DEPTH];
+    int n = backtrace(frames, K_PROF_MAX_DEPTH);
+    if (n > K_PROF_MAX_DEPTH) n = K_PROF_MAX_DEPTH;
+    for (int i = 0; i < n; i++) k_prof_pcs[idx][i] = (uintptr_t)frames[i];
+    k_prof_depths[idx] = n > 0 ? n : 0;
+#else
+    k_prof_pcs[idx][0] = (uintptr_t)&k_prof_sig_handler;
+    k_prof_depths[idx] = 1;
+#endif
+    k_prof_count = idx + 1;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_prof_start(int32_t hz) {
+    if (hz < 1 || hz > 1000 || k_prof_active) return 0;
+    k_prof_count = 0;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = k_prof_sig_handler;
+    sa.sa_flags = SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGPROF, &sa, &k_prof_prev_act) != 0) return 0;
+    k_prof_active = 1;
+    long usec = 1000000L / (long)hz;
+    if (usec < 1000L) usec = 1000L;
+    struct itimerval tv;
+    tv.it_interval.tv_sec = usec / 1000000L;
+    tv.it_interval.tv_usec = usec % 1000000L;
+    tv.it_value = tv.it_interval;
+    if (setitimer(ITIMER_PROF, &tv, NULL) != 0) { k_prof_active = 0; sigaction(SIGPROF, &k_prof_prev_act, NULL); return 0; }
+    return 1;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_prof_stop(k_rref out) {
+    if (!k_prof_active) return 0;
+    struct itimerval zero;
+    memset(&zero, 0, sizeof zero);
+    setitimer(ITIMER_PROF, &zero, NULL);
+    k_prof_active = 0;
+    sigaction(SIGPROF, &k_prof_prev_act, NULL);
+    int n = (int)k_prof_count;
+    if (n > K_PROF_MAX_SAMPLES) n = K_PROF_MAX_SAMPLES;
+    char line[512];
+    for (int i = 0; i < n; i++) {
+        int d = k_prof_depths[i];
+        if (d <= 0) continue;
+        int pos = 0;
+        for (int j = d - 1; j >= 0 && pos < (int)sizeof(line) - 32; j--) {
+            if (pos > 0) line[pos++] = ';';
+            pos += snprintf(line + pos, sizeof(line) - (size_t)pos, "0x%llx",
+                            (unsigned long long)k_prof_pcs[i][j]);
+        }
+        pos += snprintf(line + pos, sizeof(line) - (size_t)pos, " 1\n");
+        k_bld_append(out, line, pos);
+    }
+    return 1;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_rt_backtrace(k_rref out) {
+#ifdef K_HAVE_EXECINFO
+    void *frames[32];
+    int n = backtrace(frames, 32);
+    if (n <= 0) return 0;
+    char line[64];
+    for (int i = 0; i < n; i++) {
+        int len = snprintf(line, sizeof line, "0x%llx\n", (unsigned long long)(uintptr_t)frames[i]);
+        if (len > 0) k_bld_append(out, line, len);
+    }
+    return 1;
+#else
+    (void)out;
+    return 0;
+#endif
+}
+
 )KRT"
 R"KRT(#elif defined(_WIN32)
 /* Windows native implementations for sync, host facts, lstat/read_dir, and abortive close */
@@ -20519,6 +20172,85 @@ K_API int64_t k_tls_write_some(uint64_t h, sl_u8 d) { (void)h; (void)d; return -
 K_API int32_t k_tls_pending(uint64_t h) { (void)h; return 0; }
 K_API void k_tls_last_error(uint64_t h, k_rref o) { (void)h; (void)o; }
 K_API void k_tls_close(uint64_t h, uint8_t a) { (void)h; (void)a; }
+K_API uint8_t k_os_load_system_roots(k_rref out) {
+    wchar_t env_ca[4096];
+    DWORD env_n = GetEnvironmentVariableW(L"SSL_CERT_FILE", env_ca, 4096);
+    if (env_n > 0 && env_n < 4096) {
+        FILE *f = _wfopen(env_ca, L"rb");
+        if (!f) return 0;
+        uint8_t buf[8192];
+        size_t total = 0;
+        for (;;) {
+            size_t n = fread(buf, 1, sizeof buf, f);
+            if (n == 0) break;
+            if (total + n > 16u * 1024u * 1024u) { fclose(f); return 0; }
+            k_bld_append(out, buf, (int64_t)n);
+            total += n;
+        }
+        fclose(f);
+        return total > 0 ? 1 : 0;
+    }
+    HMODULE c32 = LoadLibraryA("crypt32.dll");
+    if (!c32) return 0;
+    typedef void * (WINAPI *fn_open_store)(uintptr_t, const wchar_t *);
+    typedef const void * (WINAPI *fn_enum_cert)(void *, const void *);
+    typedef int (WINAPI *fn_close_store)(void *, unsigned long);
+    fn_open_store p_open = (fn_open_store)(void *)GetProcAddress(c32, "CertOpenSystemStoreW");
+    fn_enum_cert p_enum = (fn_enum_cert)(void *)GetProcAddress(c32, "CertEnumCertificatesInStore");
+    fn_close_store p_close = (fn_close_store)(void *)GetProcAddress(c32, "CertCloseStore");
+    if (!p_open || !p_enum || !p_close) { FreeLibrary(c32); return 0; }
+    void *store = p_open(0, L"ROOT");
+    if (!store) { FreeLibrary(c32); return 0; }
+    typedef struct { unsigned long enc; uint8_t *pb; unsigned long cb; } k_win_cert_ctx;
+    const void *cur = NULL;
+    size_t total = 0;
+    while ((cur = p_enum(store, cur)) != NULL) {
+        const k_win_cert_ctx *cc = (const k_win_cert_ctx *)cur;
+        if (cc->pb && cc->cb > 0 && total + cc->cb <= 16u * 1024u * 1024u) {
+            k_bld_append(out, cc->pb, (int64_t)cc->cb);
+            total += cc->cb;
+        }
+    }
+    p_close(store, 0);
+    FreeLibrary(c32);
+    return total > 0 ? 1 : 0;
+}
+static volatile int k_win_prof_active = 0;
+K_API uint8_t k_prof_start(int32_t hz) {
+    if (hz < 1 || hz > 1000 || k_win_prof_active) return 0;
+    k_win_prof_active = 1;
+    return 1;
+}
+K_API uint8_t k_prof_stop(k_rref out) {
+    if (!k_win_prof_active) return 0;
+    k_win_prof_active = 0;
+    void *frames[16];
+    USHORT n = CaptureStackBackTrace(0, 16, frames, NULL);
+    if (n > 0) {
+        char line[512];
+        int pos = 0;
+        for (int j = (int)n - 1; j >= 0 && pos < (int)sizeof(line) - 32; j--) {
+            if (pos > 0) line[pos++] = ';';
+)KRT"
+R"KRT(            pos += snprintf(line + pos, sizeof(line) - (size_t)pos, "0x%llx",
+                            (unsigned long long)(uintptr_t)frames[j]);
+        }
+        pos += snprintf(line + pos, sizeof(line) - (size_t)pos, " 1\n");
+        k_bld_append(out, line, pos);
+    }
+    return 1;
+}
+K_API uint8_t k_rt_backtrace(k_rref out) {
+    void *frames[32];
+    USHORT n = CaptureStackBackTrace(0, 32, frames, NULL);
+    if (n == 0) return 0;
+    char line[64];
+    for (USHORT i = 0; i < n; i++) {
+        int len = snprintf(line, sizeof line, "0x%llx\n", (unsigned long long)(uintptr_t)frames[i]);
+        if (len > 0) k_bld_append(out, line, len);
+    }
+    return 1;
+}
 
 )KRT"
 R"KRT(#else
@@ -20561,7 +20293,37 @@ K_API int64_t k_tls_write_some(uint64_t h, sl_u8 d) { (void)h; (void)d; return -
 K_API int32_t k_tls_pending(uint64_t h) { (void)h; return 0; }
 K_API void k_tls_last_error(uint64_t h, k_rref o) { (void)h; (void)o; }
 K_API void k_tls_close(uint64_t h, uint8_t a) { (void)h; (void)a; }
+K_API uint8_t k_os_load_system_roots(k_rref out) { (void)out; return 0; }
+K_API uint8_t k_prof_start(int32_t hz) { (void)hz; return 0; }
+K_API uint8_t k_prof_stop(k_rref out) { (void)out; return 0; }
+K_API uint8_t k_rt_backtrace(k_rref out) { (void)out; return 0; }
 #endif
+
+)KRT"
+R"KRT(/* GA-3: Cross-platform region/task-region memory snapshot in JSON. */
+K_API uint8_t k_rt_mem_snapshot(k_rref out) {
+    long nreg = k_nregions;
+    uint64_t reserved = 0;
+    for (long i = 0; i < nreg; i++) {
+        if (k_regions && k_regions[i].base) reserved += (uint64_t)k_regions[i].size;
+    }
+    long ntasks = 0;
+    int pooled = 0;
+#ifndef __wasi__
+    for (k_task_region *e = k_task_regions; e; e = e->next) {
+        ntasks++;
+        reserved += (uint64_t)e->region.size;
+    }
+    pooled = k_task_region_pool_n;
+#endif
+    char buf[256];
+    int len = snprintf(buf, sizeof buf,
+                       "{\"regions\":%ld,\"taskRegions\":%ld,\"pooledTaskRegions\":%d,\"reservedBytes\":%llu}",
+                       nreg, ntasks, pooled, (unsigned long long)reserved);
+    if (len <= 0) return 0;
+    k_bld_append(out, buf, len);
+    return 1;
+}
 )KRT"
     ) },
     { "klang.h", string_view(

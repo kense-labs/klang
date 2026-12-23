@@ -1,0 +1,56 @@
+name: Continuous Fuzzing (GA-3)
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: 'Fuzz iterations per target'
+        required: false
+        default: '50000'
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Linux / ASan+UBSan Continuous Fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Ninja and Clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang
+      - name: Build k (ASan + UBSan)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build --target k --parallel 2
+      - name: Run deterministic fuzz corpus regression gate
+        env:
+          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: python test/fuzz_corpus_gate.py build/k
+      - name: Run extended multi-codec & GA driver fuzz campaign under ASan + UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          FUZZ_ITERS: ${{ github.event.inputs.iterations || '50000' }}
+        run: |
+          for target in \
+            test/stdlib/stdlib_wave21_ga_drivers_ocsp_fuzz.k \
+            test/stdlib/stdlib_wave27_ga1_tls_ctx_drivers.k \
+            test/stdlib/stdlib_wave28_ga2_ga3_roots_prof.k \
+            test/soak/soak_service.k; do
+            name=$(basename "$target" .k)
+            build/k --standalone -o "/tmp/${name}.c" "$target"
+            clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+              "/tmp/${name}.c" -lpthread -lm -o "/tmp/${name}"
+            "/tmp/${name}"
+          done
+          python test/ct_sidechannel_test.py build/k

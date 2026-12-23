@@ -23,14 +23,14 @@ fn mi_max_cs_regs() -> i64 { if mi_is_x64() { 5 } else { 10 } }
 // Map shared virtual register IDs (R_X0..R_X29, R_SP) to x86_64 physical registers.
 // Callee-saved 19..23 map to RBX, R12, R13, R14, R15 (callee-saved on BOTH SysV & Win64!).
 fn mi_xr(vr: u32) -> u32 {
-    if vr == R_X0  { return X64_RAX; }
-    if vr == R_X1  { return X64_RDI; }
-    if vr == R_X2  { return X64_RSI; }
-    if vr == R_X3  { return X64_RDX; }
-    if vr == R_X4  { return X64_RCX; }
-    if vr == R_X5  { return X64_R8;  }
-    if vr == R_X8  { return X64_R9;  }
-    if vr == R_X9  { return X64_R9;  }
+    if vr == R_X0 { return X64_RAX; }
+    if vr == R_X1 { return X64_RDI; }
+    if vr == R_X2 { return X64_RSI; }
+    if vr == R_X3 { return X64_RDX; }
+    if vr == R_X4 { return X64_RCX; }
+    if vr == R_X5 { return X64_R8;   }
+    if vr == R_X8 { return X64_R9;   }
+    if vr == R_X9 { return X64_R9;   }
     if vr == R_X10 { return X64_R10; }
     if vr == R_X11 { return X64_R11; }
     if vr == R_X19 { return X64_RBX; }
@@ -39,7 +39,7 @@ fn mi_xr(vr: u32) -> u32 {
     if vr == R_X22 { return X64_R14; }
     if vr == R_X23 { return X64_R15; }
     if vr == R_X29 { return X64_RBP; }
-    if vr == R_SP  { return X64_RSP; }
+    if vr == R_SP { return X64_RSP; }
     X64_RAX
 }
 

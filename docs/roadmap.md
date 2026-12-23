@@ -1,43 +1,46 @@
 # K development roadmap
 
 K aims to become a first choice for operating system components, cloud
-services, and AI infrastructure. The first production workload is a cloud
-inference gateway. A bootable freestanding target tests the same core under
-bare-metal constraints. An optional Cordis runtime profile expands adoption
-by running existing TypeScript projects as their Node.js compatibility
-requirements are met.
+services, and high-assurance systems infrastructure. The hosted reference path
+exercises bounded network/storage services and locked provider replacement. A
+bootable freestanding target tests the same core under bare-metal constraints.
+An optional Cordis runtime profile expands adoption by running existing
+TypeScript projects as their Node.js compatibility requirements are met.
+Domain-specific AI/GPU compute inference engines and tensor frameworks belong
+in external ecosystem packages integrated over K's C FFI and package manager,
+rather than in the K language core or standard library.
 [Architecture](architecture.md)
 
 ## Design principles
 
 1. **Compose through the Cordis microkernel.** Keep language semantics and
    safety checks in the compiler core. Give users a project configuration
-   that selects versioned compiler extensions, host services, guest-language
-   runtimes, and device backends. Publish the resolved selection with the
-   build. Support static composition for freestanding deployments and dynamic
-   composition for hosted ones.
-2. **Make resource contracts explicit.** Memory, files, sockets, and device
-   buffers have an owner, a lifetime, and a capacity or access policy. The
+   that selects versioned compiler extensions, host services, and guest-language
+   runtimes. Publish the resolved selection with the build. Support static
+   composition for freestanding deployments and dynamic composition for hosted
+   ones.
+2. **Make resource contracts explicit.** Memory, files, sockets, and foreign
+   handles have an owner, a lifetime, and a capacity or access policy. The
    compiler checks ownership and valid borrows. The host accounts for dynamic
    quotas and grants access through typed handles. A foreign call must state
    whether it copies, borrows, or retains a resource.
 3. **Give the compiler enough information to check behavior.** Preserve the
-   reference and data-stack rules across closures, suspension, C calls, and
-   device operations. Distinguish completion, cancellation, and recoverable
-   errors. Require an operation to finish using a resource before reclamation,
-   including after the caller has been cancelled.
+   reference and data-stack rules across closures, suspension, and C calls.
+   Distinguish completion, cancellation, and recoverable errors. Require an
+   operation to finish using a resource before reclamation, including after the
+   caller has been cancelled.
 4. **Build for explicit targets.** A freestanding program can use a fixed
    memory region supplied at startup. Hosted services can use virtual memory
-   and an event loop. Optional components carry the JavaScript engine and
-   device backends. Each target's available facilities and native dependencies
-   are visible in its build configuration.
+   and an event loop. Optional components carry guest-language runtimes. Each
+   target's available facilities and native dependencies are visible in its
+   build configuration.
 5. **Enforce trust at the execution boundary.** Hosted components get explicit
    capabilities. Native libraries share the host's privileges. Untrusted
    extensions execute across a process or Wasm boundary.
 6. **Reuse existing ecosystems through stable boundaries.** Use C headers and
-   ABI checks for native integration, existing inference engines for the first
-   AI workload, and a conforming JavaScript engine for TypeScript. Verify each
-   boundary with real workloads and explicit compatibility tests.
+   ABI checks for native integration, external packages for domain-specific
+   runtimes or accelerators, and a conforming JavaScript engine for TypeScript.
+   Verify each boundary with real workloads and explicit compatibility tests.
 
 ## Execution priorities
 
@@ -56,19 +59,19 @@ requirements are met.
    control of disk use. Measure builds and runtime workloads separately so
    changes can be attributed to the compiler, backend or service.
 
-Use the CPU inference gateway as the first hosted reference workload for these
-contracts. Its request queue, model call, cancellation and provider
-replacement exercise the same boundaries that the TypeScript runtime and
-agent harness will need. Use a small freestanding image to validate target
-layout and static composition in parallel.
+Use hosted network and storage services as the reference workloads for these
+contracts. Bounded queues, cancellation, and locked provider replacement
+exercise the same boundaries that the TypeScript runtime and external ecosystem
+packages rely on. Use a small freestanding image to validate target layout and
+static composition in parallel.
 
 ### Current implementation
 
 | Area | Verified slice | Next boundary |
 | --- | --- | --- |
-| Release and measurement | The desktop CI matrix defines native and TinyCC coverage across Linux, macOS, and Windows, plus dedicated Linux WASI (`wasm32-wasip1` + Wasmtime) execution and M0 repeatable core release verification (`scripts/reproduce_core.py --profile core` on both macOS and Linux). Repeat-build runs verify byte-identical release archive digests, empty-`K_HOME` isolated installs, and input digests, sizes, and timings. | Extend automated bundled-release reproducibility across cloud profiles and collect ongoing Rust-reference samples. |
-| Cordis | The LSP and native hosts share activation, rollback and provider retirement; Cordis is decoupled under `extensions/cordis/` and verified standalone and integrated in CI. A K application verifies locks for startup and replacement of a TCP provider with a queue policy dependency. Its old connection keeps both generations alive while the replacement serves a new request. `k check` and `k build` verify and record the compile-time diagnostics graph. | Add GPU compute inference providers and extend executable cache coverage. |
-| Concrete functions and C resources | Concrete closures can be stored and returned with checked captures. Borrowed (`fn&`) and bounded owned (`fn[N]`) runtime callables select between different capture layouts at runtime, check read-only reference captures, transfer owned `own` C handles as parameters or sole results, and survive `await` suspension with transitive borrow-owner pinning. Checked `pure fn` / `pure extern fn` statically enforce purity (local mutation and immutable global reads only; rejecting mutable ref/slice params, mutable globals, I/O, and impure calls). Synchronous K `fn` and `extern fn` support non-escaping `borrow` handle forwarding. `klang.h` and `stdlib/ffi.k` provide typed C → K callback thread/re-entry gates (`CallbackGate`, `k_cb_host_api`) and a bounded cross-thread async callback bridge (`CallbackBridge`). C ABI fixtures verify linear handle release and compile-time `sizeof`/`offsetof` layout parity against imported C headers (`pkg_header_abi`) across both 64-bit native targets and 32-bit `wasm32-wasip1` (with Wasmtime CI execution). `stdlib/tensor.k` models tensor element types, shapes, strides, device placement, and linear `own ManagedTensor` ownership with zero-copy DLPack v0.8 (`DLManagedTensor`) and v1.0 (`DLManagedTensorVersioned`) exchange (verified across C peers, Python `ctypes`, JIT, native, `--standalone`, and `wasm32-wasip1`), including retaining buffers alive until asynchronous device completion events finish on request cancellation. Specialized trailing blocks retain their existing call path. | Integrate a GPU compute backend (Metal/CUDA/WebGPU) over the DLPack and device-completion contract. |
+| Release and measurement | The desktop CI matrix defines native and TinyCC coverage across Linux, macOS, and Windows, plus dedicated Linux WASI (`wasm32-wasip1` + Wasmtime) execution and M0 repeatable core release verification (`scripts/reproduce_core.py --profile core` on both macOS and Linux). Repeat-build runs verify byte-identical release archive digests, empty-`K_HOME` isolated installs, and input digests, sizes, and timings. | Extend automated bundled-release reproducibility across platforms and collect ongoing Rust-reference samples. |
+| Cordis | The LSP and native hosts share activation, rollback and provider retirement; Cordis is decoupled under `extensions/cordis/` and verified standalone and integrated in CI. A K application verifies locks for startup and replacement of a TCP provider with a queue policy dependency. Its old connection keeps both generations alive while the replacement serves a new request. `k check` and `k build` verify and record the compile-time diagnostics graph. | Extend executable cache coverage and harden standalone Cordis composition. |
+| Concrete functions and C resources | Concrete closures can be stored and returned with checked captures. Borrowed (`fn&`) and bounded owned (`fn[N]`) runtime callables select between different capture layouts at runtime, check read-only reference captures, transfer owned `own` C handles as parameters or sole results, and survive `await` suspension with transitive borrow-owner pinning. Checked `pure fn` / `pure extern fn` statically enforce purity (local mutation and immutable global reads only; rejecting mutable ref/slice params, mutable globals, I/O, and impure calls). Synchronous K `fn` and `extern fn` support non-escaping `borrow` handle forwarding. `klang.h` and `stdlib/ffi.k` provide typed C → K callback thread/re-entry gates (`CallbackGate`, `k_cb_host_api`) and a bounded cross-thread async callback bridge (`CallbackBridge`). C ABI fixtures verify linear handle release and compile-time `sizeof`/`offsetof` layout parity against imported C headers (`pkg_header_abi`) across both 64-bit native targets and 32-bit `wasm32-wasip1` (with Wasmtime CI execution). Specialized trailing blocks retain their existing call path. | Freeze the `v1.0` C FFI ABI and expand header-import coverage across platforms. |
 | Asynchrony | K tasks support generic `async fn`, multi-return `async fn`, explicit named type-erased task types (`task<T>`, `task<T, U>`, `task<>`, `own_task`, and explicit `.cancel()` for runtime-polymorphic task selection), composable non-blocking nestable combinators (`task_join`, `task_select<E>`, and `stdlib/tasks.k`: `join2`/`join3`, `timeout`/`timeout_any`/`timeout_void`/`timeout_bytes`, `race`/`race_any`, `select2`/`select3`), `own` linear handle results (checked across `.join()`, `await`, `task_scope`, decorators, and cancellation), and variable-size/resizable results (`T[>..]`, frame-object structs, variable arrays, variable-mode ADTs) backed by per-result task data stacks cleaned up on cancel or unjoined scope exit. K tasks yield or await across expressions, branches and loops, C/TCP fixtures verify input cleanup before start and native drain before socket closure, `stdlib/os.k` provides cancellable async timers (`delay_ms`), subprocesses (`spawn_async`), and file I/O (`read_file_async`, `write_file_async`, `write_file_atomic_async`), `stdlib/net.k` provides cancellable async TCP sockets (`accept_async`, `connect_tcp_async`, `wait_readable_async`, `wait_writable_async`, `read_async`, `write_async`) on POSIX (`poll`/cancel pipe) and Windows (Winsock2 `WSAEventSelect`/cancel event), and `stdlib/channel.k` provides bounded FIFO async backpressure channels (`ByteChannel` and generic `Channel<T>` with instant cancellation, cascade wakeups, and cross-OS-thread safety) backed by ABI v1 foreign completion handles across JIT, native, and standalone builds. | Extend async sockets to WASI Preview 2 once WASI Preview 2 socket runtimes stabilize. |
 | Packages and disk | Independent projects share runtime objects and locked native package outputs. The cache reports both and applies one prune budget while preserving active links and JIT libraries. Offline builds recreate reclaimed outputs from retained inputs. | Measure core and optional provider sizes across release profiles. |
 
@@ -96,15 +99,14 @@ pick an incremental change from a track.
 | **P2.1 Locked Cordis graph** | P0.2 | Resolve a selection for `k check` and `k build` and hold that snapshot for the invocation. Record provider versions, configuration and tracked inputs with the build and use the same identity in the artifact cache. Expose the graph and failures through the CLI as structured data. | Changing one provider input invalidates its dependent artifacts. An unchanged graph can build offline from locked inputs. A missing or incompatible provider reports its dependency path before activation. |
 | **P2.2 Bounded hosted services** | P0.2 and P1.3. P2.1 gates release. | Implement one bounded stream service and cancellable I/O. Extend to files, timers, sockets and subprocesses as the reference workloads require them. Carry resource and provider ownership through completion. | A slow consumer reaches the configured queue limit and delays its producer. Cancelling the consumer and replacing the provider with work pending releases every handle once, after completion. |
 | **P2.3 Bounded installation and caches** | P0.1 and P2.1 | Package the core and optional providers separately. Reuse immutable dependencies and build artifacts identified by content and build inputs across projects. Add cache accounting and pruning. | The core runs without optional engines. Multiple projects reuse identical inputs. Pruning meets the configured disk budget, preserves artifacts in use and leaves enough information to rebuild evicted entries. |
-| **P3 Reference releases** | Workload-specific milestones below | Ship the CPU gateway first on the hosted path, then a GPU provider. Pair the TypeScript path with a locked external CLI, then an agent harness. Develop the freestanding path against a bootable target. | Run the reference program from a fresh install and record compatibility, resource bounds, and regression measurements for that profile. |
+| **P3 Reference releases** | Workload-specific milestones below | Ship hosted cloud/network reference services and cross-platform native backend milestones; pair the TypeScript path with a locked external CLI; develop the freestanding path against a bootable target. | Run each reference program from a fresh install and record compatibility, resource bounds, and regression measurements for that profile. |
 
 ### Next mergeable changes
 
-The locked TCP application host serves a bounded CPU inference gateway with
-the ONNX Runtime provider. Extend the ownership boundary to C header imports
-and foreign completion. For guest languages, start a Cordis source transform
-driver with a versioned contract and a fixture that emits ordinary K. Keep
-release, benchmark and freestanding verification in their own tracks.
+Extend the ownership boundary to C header imports, cross-platform pure-K native
+codegen (`--backend=native`), and foreign completion. For guest languages, keep
+the Cordis source transform driver strictly optional outside the core compiler.
+Keep release, benchmark, and freestanding verification in their own tracks.
 [Locked checks and builds](design/cordis_microkernel.md#locked-checks-and-builds) ·
 [Hosted readiness](design/async_and_decorators.md#hosted-readiness) ·
 [Cache usage and pruning](command_line.md#cache-usage-and-pruning)
@@ -114,9 +116,8 @@ release, benchmark and freestanding verification in their own tracks.
 | **Implemented for statement and binding sites** | **P1.3e. Check control flow across suspension** | Structured polls resume within `if`, `while`, `loop`, and integer `for` bodies. Early returns and cancellation use the defers registered on the active path. | Both backends agree on completion and unwind order when a branch skips an await or a loop repeats one. Cancellation drains the active child before running that path's defers. |
 | **Implemented for checked layouts** | **P1.3f. Extend suspension coverage** | Typed sites support staged values, local loans, and resumable sequence walks. Read-only references to whole arrays can observe append across suspension. Direct invocations and lexical task scopes can resize independent local arrays through writable inputs. Forwarded self-relative links retain the backing owner's lease. Copied structs and arrays can borrow from several independent owners. Direct and indirect holder views protect the reachable limited-array slots, including cycles, copied inputs and cancellation cleanup. Earlier arguments staged across an enclosing call borrow from the saved value. Shared leases cover independent root components, and legacy `reusable` pools retain elements and freelists across suspension. | Check evaluation order, bounds, sequence mutation and cancellation in both backends. Scoped writers exclude overlapping loans. Borrowed holders survive growable-array append and cancellation. Limited-array writes can modify independent slots and must reject reuse of a popped holder's slot while its loan lives. The initial liveness sample reduced the C frame from 2,620 bytes to 32 bytes. |
 | **Implemented for fixed-commit native builds** | **P2.3c. Manage locked native package outputs** | Use the Git revision and native build inputs to identify shared artifacts. Count runtime and native entries under one budget. Retain Git checkouts and CMake dependency sources. | Two projects reuse the same native output. Pruning preserves active links and JIT libraries. Plain C and CMake builds recreate reclaimed outputs offline. |
-| **Verified locally on macOS arm64 and Linux arm64 and x64** | **P0.1b. Reproduce the bundled release** | Verify native dependencies and record the toolchain for each profile. The Linux cloud profile delivers a prebuilt inference gateway with a locked CPU provider. | Two independent builds of each profile match by payload and archive digest. Programs from each isolated archive run with an empty `K_HOME` and no dependency fetches. Report bytes and timings by profile. |
+| **Verified locally on macOS arm64 and Linux arm64 and x64** | **P0.1b. Reproduce core and bundled releases** | Verify native dependencies and record the toolchain for each profile. The macOS arm64 and Linux arm64/x64 core profiles deliver reproducible minimal compiler/runtime archives. | Two independent builds of each profile match by payload and archive digest. Programs from each isolated archive run with an empty `K_HOME` and no dependency fetches. Report bytes and timings by profile. |
 | **Baseline verified on macOS arm64** | **Performance baseline for K and Rust** | The paired runner freezes workload inputs and expected results. Profile expression parsing and separate the compiler and C toolchain costs in cold builds, then repeat on Linux. | Equivalent outputs pass in both starting orders. The report records time, peak RSS, build cost, disk use and uncertainty, with a separate TinyCC series. |
-| **First hosted reference workload** | **P3. CPU inference gateway** | The loopback gateway serves framed results with deadlines and bounded admission. The benchmark measures model sizes and allocator overlap. Linux startup can require a cgroup v2 memory boundary. The supervisor rolls back a failed rollout and retries once after a confirmed worker OOM. | A reference client observes the expected output from an isolated hosted release. Admission and memory stay bounded under load, and a cancelled client during a provider switch releases resources after drain. Save startup, throughput, p95/p99, and peak RSS. |
 | **Synchronous forms implemented for checked signatures** | **P1.4. Add runtime-selected callables** | `fn&` borrows a named environment and checks read-only captures across alias writes and generic forwarding. `fn[N]` owns an inline environment and tracks read-only captures of known fixed storage. Generic `map`, `filter`, `fold` and composition fixtures exercise both forms. | Different capture layouts work under one signature. Negative tests cover escaping borrows, mismatched signatures, unstable capture replacement and insufficient storage. Compare the specialized and runtime-selected paths. |
 | **Named lookups and scoped enumeration implemented** | **P1.5. Add typed decorators** | Typed `@` metadata can be read by declaration or enumerated in an explicit namespace or field owner. Synchronous wrappers use checked calls, and asynchronous wrappers use a single-use `await next()` with checked task stages. | Explicit and discovered Cordis registrations agree. Scoped enumeration is deterministic and preserves overload identity. Stacked wrappers preserve argument, return and cleanup order. |
 | **One locked native transform implemented** | **P2.4. Optional Cordis source driver** | Transform explicitly supplied sources outside the core compiler. Extend the host to compose guest adapters and feed the same generated tree to editor analysis. | The fixture produces multiple K modules and a binary artifact. Offline check and build agree, diagnostics map to the original file, and lock or compilation failures preserve existing bundles. |
@@ -126,8 +127,7 @@ release, benchmark and freestanding verification in their own tracks.
 
 #### First implementation steps
 
-1. Verify supervised worker recovery and provider rollback after a process
-   exhausts its [Linux deployment memory budget](design/cordis_microkernel.md#linux-deployment-memory-budget).
+1. Close Enterprise GA gates **GA-1** through **GA-5** with reproducible audit, interop, and 7×24 multi-platform soak evidence.
 2. Record cold and warm build cost, managed bytes and retained input bytes
    for the core release and optional native providers.
 
@@ -147,11 +147,9 @@ are being implemented.
   the target C compiler. Diagnose unsupported declarations at the header
   location and attach ownership and callback rules explicitly at the K
   boundary. Verify the ABI on the development host and one second target.
-- **Cloud and AI.** Call one CPU inference backend through C, with a pinned
-  model and input. Record output tolerance, latency and peak memory. Use the
-  same call in the gateway after the stream and replacement tests pass. Add
-  DLPack and one GPU provider after the CPU gateway passes the overload and
-  cancellation tests. Reuse the completion contract for device buffers.
+- **Pure-K native backend.** Expand `--backend=native` (ARM64 Mach-O, x86_64
+  ELF64 PIE, and Windows PE32+) to reduce remaining fallbacks while maintaining
+  exact parity with the C11 backend.
 - **TypeScript and embedded languages.** Run a multi-module fixture with
   top-level `await` and source maps in the optional Cordis runtime profile.
   Run one `using "python" { ... }` block and one `using "typescript" { ... }` block
@@ -189,14 +187,14 @@ python3 test/run_tests.py --exe build/k --profile baseline --cc native --require
 python3 docs/site/build.py --out build/site --check
 ```
 
-Use the release recipes to reproduce the macOS and Linux cloud profiles
+Use the release recipes to reproduce the macOS and Linux core/bundled profiles
 with their pinned inputs. A new language feature should add
 a running fixture and a failing fixture for each new lifetime rule. Cover
 parser round trips, source diagnostics and native/JIT parity through the
 normal entry points. Run the Linux sanitizer profile for changes that can
 affect memory ownership or ABI layout.
-[macOS release recipe](testing.md#rebuilding-core-and-bundled-releases) ·
-[Linux cloud release recipe](testing.md#rebuilding-the-linux-cloud-release)
+[Core and bundled release recipes](testing.md#rebuilding-core-and-bundled-releases) ·
+[Linux core release recipe](testing.md#rebuilding-the-linux-core-release)
 
 ### Performance and disk budgets
 
@@ -255,7 +253,7 @@ The milestones below are planned. The [language reference](reference.md) and
 | 0 | A versioned release can be rebuilt and measured from locked inputs | Today's compiler, toolchain, and release scripts |
 | 1 | A returned closure completes or cancels a task and closes an owned C handle once | Checked capture layout, resource lifetime, and task frames |
 | 2 | A hosted K service exercises bounded I/O and replaces a locked Cordis provider while calls are in flight | The shared lifecycle already runs in the LSP and a second host. Production I/O uses the resource rules from milestone 1. |
-| 3 | A deployed inference gateway swaps a CPU or GPU provider during a live request | Cordis lifecycle and bounded, cancellable streams |
+| 3 | Cross-platform pure-K native codegen (`--backend=native`) and hosted cloud/network services run under bounded memory and telemetry | Pure-K AArch64/x86_64 codegen, Cordis lifecycle, and bounded async I/O |
 | 4 | An existing TypeScript CLI runs from its locked dependency tree without Node.js installed | An early embedded-engine prototype and the hosted services from milestone 2 |
 | 5 | A freestanding image boots, handles an interrupt, and runs a driver | A QEMU smoke test from milestone 0 and explicit target layout and storage |
 
@@ -316,20 +314,17 @@ The milestones below are planned. The [language reference](reference.md) and
   provider active. Calls already in flight complete or cancel and release
   their handles before the old library is unloaded. [Cordis microkernel](design/cordis_microkernel.md)
 
-### 3 Cloud and AI reference workload
+### 3 Hosted cloud services and native codegen
 
-- Deploy a streaming inference gateway with an existing model backend reached
-  through C. Expose deadlines, tenant quotas, and bounded request queues. Use
-  Cordis to select model providers and swap them while requests are in flight.
-- Model tensor element type, shape, stride, device, and ownership. Use DLPack
-  for tensor exchange with Python frameworks. Keep a buffer alive until its
-  device completion event, including on request cancellation. Add CPU and one
-  GPU backend before expanding backend coverage.
-- Publish an OCI image and collect OpenTelemetry traces, metrics, and logs.
-  Exit when load tests show bounded queues and memory under overload, repeated
-  cancellations release resources, and CPU and GPU results match a defined
-  numerical tolerance. Record startup time, tail latency, throughput, peak
-  memory, and artifact size against a pinned reference setup.
+- Expand pure-K native code generation (`--backend=native`) across macOS ARM64
+  (Mach-O), Linux x86_64 (ELF64 PIE), and Windows x86_64 (PE32+) while
+  preserving exact semantic parity with the C11 backend.
+- Exercise bounded hosted network and storage services with deadlines,
+  cancellation, structured observability (OpenTelemetry traces, metrics, and
+  logs), and locked Cordis provider replacement while requests are in flight.
+- Keep domain-specific AI/GPU compute inference engines and tensor frameworks
+  in external ecosystem packages over K's C FFI and package system rather than
+  inside the K language core or standard library.
 
 ### 4 Optional Cordis TypeScript and guest-language profiles
 
@@ -392,33 +387,22 @@ The milestones below are planned. The [language reference](reference.md) and
 
 ## Path to Enterprise GA (v1.0)
 
-As of `v0.9.1`, K is in **Pre-GA / RC**
-readiness for controlled internal production workloads: 3-stage bit-identical
-pure-K self-hosting, **209** zero-dependency pure-K stdlib modules (**86**
-formally verified core modules / **395** locked obligations), V14–V24
-zero-dependency native formal verification (`k verify`), live TCP PostgreSQL
-(`net.pg` + RFC 7677 SCRAM-SHA-256), MySQL 8 (`net.mysql`) & Redis (`net.redis`)
-clients + bounded pool manager (`net.pool_mgr`), OpenSSL TLS 1.3 + X.509 + OCSP CI interop
-(`test/tls_openssl_interop.py`), SLSA Ed25519 attestation (`security.attest`),
-CycloneDX SBOM (`diag.sbom`), OTLP tracing (`diag.span`), anti-replay webhooks
-(`http.webhook`), liveness watchdog (`diag.watchdog`), crash-safe WAL KV
-(`storage.kv_store`), pure-K mutation fuzzing (`diag.fuzz`), ASan+UBSan and WASI CI,
-100.00% merged 4-OS coverage gates (`59,807 / 59,807`), 45 Z3 + 7 TLA+
-meta-proofs, LSP/DAP/KStudio support, and bilingual documentation with an
-inline K code editor sandbox.
+As of **`v1.0.0-rc.1`**, all in-repo Enterprise GA engineering gates (**Phase 0, GA-1, GA-2a, GA-3, GA-4, GA-5a, GA-5c**) are complete and verified: 3-stage bit-identical pure-K self-hosting (`FIXED_POINT_IDENTICAL`), **208** zero-dependency pure-K stdlib modules (**96+** formally verified core modules / **484** `SMT-Verified` obligations across 135 target groups on K's builtin prover with `0` counterexamples/vacuous/weak-spec/unknown), live Docker 4-engine interop (PostgreSQL 16 TLS 1.3 `prime256v1` + SCRAM-SHA-256, MySQL 8.4 TLS 1.3 cold `caching_sha2_password` full-auth, Redis 7, Apache Kafka 3.8.0 KRaft `ApiVersions` + `Metadata`), bidirectional OpenSSL 3.x + Go `crypto/tls` (incl. mTLS) matrix, constant-time ASM + Welch's t-test audit (`k_ct_eq` & X25519), runtime `ITIMER_PROF` profiler & `k symbolize`, `k sbom` CycloneDX 1.5 + Cosign OIDC + `k update --verify-sig` Ed25519 + air-gapped offline drill, ASan+UBSan clean runs, 51 Z3 theorems + real TLC (`ClaimsCacheProtocol` & `SupplyChainInstall` with all planted mutants caught), and **100.00%** line coverage across `S3/S5/S7/S8` diffs.
 
-To declare general **v1.0 Enterprise GA**, five remaining gates must be closed
-with reproducible evidence:
+To declare general **v1.0.0 Enterprise GA**, five gates track engineering readiness and external sign-off (see [LTS.md](LTS.md), [security_audit_brief.md](security_audit_brief.md), and `verification/ga-v1.0/README.md`):
 
-| Gate | Area | Required deliverables | Exit criteria |
+| Gate | Area | Status | Delivered & exit criteria |
 | --- | --- | --- | --- |
-| **GA-1** | Production database & middleware wire drivers | Pure-K PostgreSQL v3 (SCRAM-SHA-256, TLS upgrade, prepared statements, transactions), MySQL, Redis (RESP3 + pipelining/pub-sub), and Kafka clients wired into `stdlib/sql.k` and `stdlib/context.k`. | End-to-end integration and failover suites pass against live server containers on Linux and macOS with bounded memory, timeout/cancellation cleanup, and 100% line coverage. |
-| **GA-2** | Cryptography & TLS security audit and interop | Constant-time / side-channel verification of pure-K crypto primitives, independent third-party security audit, full TLS 1.3 / X.509 / CRL / OCSP interop matrix against OpenSSL, BoringSSL, and Go `crypto/tls`, plus full platform root-store integration. | Zero high/critical audit findings; automated cross-implementation TLS/PKI handshake, mTLS, and revocation matrix green on every CI run. |
-| **GA-3** | Production profiling, diagnostics & fuzzing | Continuous CPU and memory profiler (`pprof` / flamegraph output), live async task and lock-contention dump, crash/core-dump symbolication, and continuous coverage-guided fuzzing for compiler frontend, parsers, and wire decoders. | Zero unresolved crashes/leaks under sustained fuzzing; live production service profiles and symbolicated crash traces verified on Linux and macOS. |
-| **GA-4** | `v1.0` API/ABI freeze & LTS policy | Freeze K 1.0 language grammar, core stdlib APIs, `k.kcl` manifest schema, and C FFI ABI; publish SemVer 1.0 compatibility guarantees, deprecation windows, and LTS security-patch lifecycle. | Compatibility test suite enforces zero breaking changes across minor releases; formal `v1.0.0` specification and LTS schedule published. |
-| **GA-5** | Supply-chain security & multi-platform soak | Enterprise private package registry/mirror support, signed release and package artifacts, automated SBOM generation, and 7×24 multi-platform (Linux / macOS / Windows) production soak and fault-injection drills. | Reproducible signed releases with SBOM verification pass offline air-gapped install; 7×24 soak tests show bounded RSS, zero leaks, and clean recovery under fault injection. |
+| **GA-1** | Production database & middleware wire drivers | **Complete & Live-Verified** | Pure-K `net.pg` (SCRAM-SHA-256, pure-K TLS 1.3 + NIST P-256 ECDHE, `context::Context`, `sql::Params`/`TxState`), `net.mysql` (TLS 1.3 + MySQL 8.4 `caching_sha2_password` fast/full auth + `query_ctx`), `net.redis` (TLS + `exec_ctx` + Pub/Sub), `net.kafka` (`Client` + `ApiVersions`/`Metadata`/Produce/Fetch + `context`), and `sql::ConnPool` (`acquire_ctx`/`release_or_discard`), verified live against `postgres:16`, `mysql:8.4`, `redis:7`, and `apache/kafka:3.8.0` (`test/ga1_live_containers.py`, CI `ga1_db_interop`). |
+| **GA-2** | Cryptography & TLS security audit and interop | **GA-2a Complete / GA-2b External Audit Pending** | Delivered OS root CA store loader (`k_os_load_system_roots` + `tls::TrustStore`, macOS Keychain/Linux PEM/Windows `crypt32.dll`), NIST P-256 ECDH (`crypto::p256_ecdh`), fail-closed CRL/OCSP `RevocationPolicy`, OpenSSL 3.x + Go `crypto/tls` (incl. mTLS) matrix (`test/tls_matrix_interop.py`), constant-time ASM & Welch's t-test audit (`test/ct_sidechannel_test.py`), and `docs/security_audit_brief.md`. Remaining for `v1.0.0`: independent third-party audit sign-off (**GA-2b**). |
+| **GA-3** | Production profiling, diagnostics & fuzzing | **Complete & ASan/UBSan Verified** | Delivered low-overhead `ITIMER_PROF` CPU sampler, live data/task-region memory JSON snapshot, crash backtrace (`K_BACKTRACE=1`), `k symbolize` DWARF symbolizer (`atos`/`llvm-symbolizer`/`addr2line`), and nightly ASan+UBSan continuous fuzz workflow (`.github/workflows/fuzz.yml` + `test/fuzz_corpus_gate.py`). |
+| **GA-4** | `v1.0` API/ABI freeze & LTS policy | **Complete** | Delivered Tier-1 v1.0 stdlib API lock (`test/compat_v1/stdlib_api_v1.lock`, 31 modules), automated backwards-compatibility gate (`test/compat_v1_gate.py` covering 208 modules, C ABI, `k verify --json`, CycloneDX 1.5 SBOM), and formal [LTS.md](LTS.md) policy (C11 backend GA default; `--backend=native` preview). |
+| **GA-5** | Supply-chain security, air-gapped drill & soak | **GA-5a & GA-5c Complete / GA-5b 7×24 Soak Pending** | Delivered release CycloneDX 1.5 SBOM + Sigstore Cosign OIDC signing (`.github/workflows/release.yml`), `k update --verify-sig` Ed25519 verification, signed `k publish --sign-key --registry`, `k sbom`, real-TLC verified `specs/tla/SupplyChainInstall.tla`, air-gapped offline install drill (**GA-5c**), and soak harness (`test/soak/run_soak.py`). Remaining for `v1.0.0`: 168h multi-platform soak reports archived in `verification/ga-v1.0/` (**GA-5b**). |
 
-### Target cadence
+### Release Roadmap (`v1.0.0` GA LTS -> `v1.2 LTS`)
 
-- **`v0.9.x` (Incremental Pre-GA Hardening):** Ship M10 (`stdlib/sql.k`, `stdlib/crypto/pkcs8.k`, async TLS 1.3 `stdlib/http/server.k`), pure-K PostgreSQL (`net.pg` + SCRAM-SHA-256), Redis (`net.redis`), AMQP/Kafka wire codecs, RFC 6960 OCSP + OpenSSL TLS 1.3 interop (`test/tls_openssl_interop.py`), pure-K fuzzer (`diag.fuzz`), and enterprise security/ops (`security.secret`, `security.policy`, `http.health`, `http.idempotency`, `diag.audit`, `diag.slo`) across small patch releases (`v0.9.1`, `v0.9.2`, …).
-- **`v1.0.0` (Enterprise GA):** Sign off all five gates (**GA-1** through **GA-5**) with published audit, soak, and compatibility evidence.
+| Release | Focus | Scope & Exit Criteria |
+| --- | --- | --- |
+| **`v1.0.0-rc.1 -> v1.0.0` (Enterprise GA LTS — Current)** | Freeze, external audit, 7×24 soak & 4-OS CI sign-off | Strict freeze on breaking syntax/Tier-1 API/ABI changes; merge & pass 4-OS GitHub Actions (`ci.yml`, `coverage.yml` 100.00%, `ga1_db_interop`, `fuzz.yml`); archive **GA-2b** third-party security audit report and **GA-5b** 168h Linux/macOS/Windows soak reports in `verification/ga-v1.0/`; cut signed `v1.0.0` LTS release (24-month security & correctness support). |
+| **`v1.1` (Portable Distribution & Production Ecosystem)** | Additive, 100% `v1.0`-compatible single-file packaging & driver depth | 1. **Native Asset Embedding (`k build --embed <dir>` + `stdlib/embed.k`)**: ZipOS-inspired embedded virtual FS backed by pure-K `stdlib/archive/zip.k`, using native Mach-O `__DATA,__k_assets` / ELF / PE sections so macOS `codesign`/Notarization and Windows Authenticode remain intact.<br>2. **Opt-in Actually Portable Executable target (`k build --target ape`)**: Integrate `cosmocc` (`COSMOCC_PATH`, mirroring `--target wasm32-wasip1`) with a thin `#ifdef __COSMOPOLITAN__` runtime shim to produce Fat x86_64+ARM64 single-file `.com` binaries across Linux/macOS/Windows/BSD without bloating K's core runtime.<br>3. **Protocol & PKI depth**: BoringSSL CI runner parity, live OCSP stapling responder interop, PostgreSQL `COPY` streaming, and Redis Cluster/Sentinel routing. |
+| **`v1.2 LTS` (Pure-K Native Backend Promotion & Cross Packaging)** | 24-month LTS promoting `--backend=native` to Stable | 1. Promote pure-K machine-code backend (`--backend=native`: `mc_x64`/`mc_arm64` + `mc_elf`/`mc_macho`/`mc_pe`) from Preview to Stable with full C11 semantic & differential test parity.<br>2. **Pure-K Multi-Payload Fat Packer (`mc_ape.k` / Mach-O Universal)**: Package native x64/arm64 OS payloads + embedded ZIP assets with zero external C toolchain and without reimplementing a cross-OS libc.<br>3. WASI Preview 2 async sockets & component model integration once host runtimes stabilize. |

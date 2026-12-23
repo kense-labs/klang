@@ -164,8 +164,8 @@ def find_java() -> str:
     return "java"
 
 
-def run_tlc(tla_jar: Path, cfg_path: Path, expect_pass: bool, label: str) -> None:
-    tla = VERIF / "ClaimsCacheProtocol.tla"
+def run_tlc(tla_jar: Path, cfg_path: Path, expect_pass: bool, label: str, tla=None) -> None:
+    tla_file = tla if tla is not None else (VERIF / "ClaimsCacheProtocol.tla")
     with tempfile.TemporaryDirectory(prefix="klang_tlc_") as td:
         cmd = [
             find_java(),
@@ -180,9 +180,9 @@ def run_tlc(tla_jar: Path, cfg_path: Path, expect_pass: bool, label: str) -> Non
             td,
             "-config",
             str(cfg_path),
-            str(tla),
+            str(tla_file),
         ]
-        r = subprocess.run(cmd, cwd=VERIF, capture_output=True, text=True)
+        r = subprocess.run(cmd, cwd=tla_file.parent, capture_output=True, text=True)
         out = r.stdout + "\n" + r.stderr
         if expect_pass:
             if r.returncode != 0 or "Model checking completed. No error has been found." not in out:
@@ -298,6 +298,33 @@ def main() -> None:
         run_tlc(tla_jar, mut_cfg4, expect_pass=False, label="mutant_cross_check_accept_disagree")
     finally:
         mut_cfg4.unlink(missing_ok=True)
+
+    print("== 3. TLA+ TLC Model Checking (GA-5a SupplyChainInstall) ==")
+    sc_tla = ROOT / "specs" / "tla" / "SupplyChainInstall.tla"
+    sc_cfg = ROOT / "specs" / "tla" / "SupplyChainInstall.cfg"
+    run_tlc(tla_jar, sc_cfg, expect_pass=True, label="supply_chain_sound", tla=sc_tla)
+    for m_mode, m_label in [
+        ("mutant_skip_sha", "supply_chain_mutant_skip_sha"),
+        ("mutant_skip_sig", "supply_chain_mutant_skip_sig"),
+        ("mutant_skip_downgrade", "supply_chain_mutant_skip_downgrade"),
+    ]:
+        sc_mut = sc_tla.parent / f"_{m_label}.cfg"
+        sc_mut.write_text(
+            "SPECIFICATION Spec\n"
+            "CONSTANTS\n"
+            "    MaxVer = 3\n"
+            f'    Mode = "{m_mode}"\n'
+            "INVARIANTS\n"
+            "    TypeOK\n"
+            "    SafetyNoTamperedInstall\n"
+            "    SafetyFailClosedOnSignature\n"
+            "    SafetyNoUnauthorizedDowngrade\n",
+            encoding="utf-8",
+        )
+        try:
+            run_tlc(tla_jar, sc_mut, expect_pass=False, label=m_label, tla=sc_tla)
+        finally:
+            sc_mut.unlink(missing_ok=True)
 
     print("ALL FORMAL VERIFICATION CHECKS PASSED (fail-closed + mutants caught)")
 

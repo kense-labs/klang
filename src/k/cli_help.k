@@ -91,9 +91,9 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
                       ext_lsp_usage:    const u8[:],
                       ext_lsp_opts:     const u8[:],
                       ext_help_kv: const u8[:]) -> bool {
-    for cmd in ["add", "remove", "install", "lock", "tree", "audit", "vendor", "publish"] {
+    for cmd in ["add", "remove", "install", "lock", "tree", "audit", "vendor", "publish", "sbom"] {
         if cmd == topic {
-            out.append("k add [--dev] [--name module] (owner/repo | --path dir) [--version range | --ref ref]\nk remove module\nk lock | install | tree | vendor [--offline] [--locked]\nk update --deps    Refresh dependency pins\nk audit            Check offline integrity and constraints\nk verify           Run tests/e2e.k and check verification/model.k rows\nk publish [--dry-run]    Stage a local release in K_HOME/registry\n"); return true;
+            out.append("k add [--dev] [--name module] (owner/repo | --path dir) [--version range | --ref ref]\nk remove module\nk lock | install | tree | vendor [--offline] [--locked]\nk update --deps    Refresh dependency pins\nk audit            Check offline integrity and constraints\nk verify           Run tests/e2e.k and check verification/model.k rows\nk sbom [-o file]   Export CycloneDX 1.5 SBOM JSON for this project\nk publish [--dry-run] [--registry dir] [--sign-key file]  Stage a signed release\n"); return true;
         }
     }
     if topic.len == 0 || sh_bytes_eq(topic, "help") {
@@ -102,8 +102,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
                    k file.k [options] [-- program args...]
 
             Commands:
-              add, remove, lock, install, tree, audit, vendor, verify, publish
-                         Manage k.kcl projects (see k help lock).
+              add, remove, lock, install, tree, audit, vendor, verify, publish, sbom
+                         Manage k.kcl projects and CycloneDX SBOMs (see k help lock).
               task       Run or list declarative justfile-style tasks in k.kcl.
               init       Initialize a K project or library in an existing directory.
               new        Create a new K project or library directory.
@@ -122,6 +122,7 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
         out.append(ext_overview);
         out.append("""
               format     Rewrite K files in the standard layout.
+              symbolize  Symbolize raw PC backtraces or folded CPU profiles using DWARF.
               doctor     Diagnose the local K compiler, runtime, and toolchain setup.
               toolchain  Report the C compiler, cmake and git found, and K_HOME.
               update     Check for or install a newer release of k.
@@ -493,6 +494,17 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
         out.push('\n');
         return true;
     }
+    if sh_bytes_eq(topic, "symbolize") {
+        out.append("""
+            usage: k symbolize <binary> <trace-or-folded-file>
+
+            Resolves raw 0x<hex> instruction addresses in crash backtraces or folded
+            pprof profiles against <binary> using the platform DWARF symbolizer
+            (atos on macOS, llvm-symbolizer or addr2line on Linux/POSIX).
+            """);
+        out.push('\n');
+        return true;
+    }
     if sh_bytes_eq(topic, "doctor") {
         out.append("""
             usage: k doctor [options]
@@ -521,11 +533,12 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
             Options:
               --check               Check whether an update is available without installing.
               --version tag         Install a specific release tag (or KLANG_VERSION).
-              --profile name        Release archive profile: default, core, or cloud.
+              --profile name        Release archive profile: default or core.
               --prerelease          Include pre-releases when resolving the newest tag.
               --dir path            Target installation directory (or KLANG_INSTALL_DIR).
               --base-url url        Override release download base URL (https, http, or file://).
               --api-url url         Override GitHub Releases API base URL.
+              --verify-sig key|file Verify Ed25519 signature of SHA256SUMS (64-hex key or file).
               --force               Reinstall even if already on the target version.
               --json                Report status as JSON.
               -v                    Print detailed download and extraction output.
@@ -771,7 +784,13 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     if sh_bytes_eq(verb, "update") {
         return sh_bytes_eq(arg, "--version") || sh_bytes_eq(arg, "--dir") ||
                sh_bytes_eq(arg, "--profile") || sh_bytes_eq(arg, "--base-url") ||
-               sh_bytes_eq(arg, "--api-url");
+               sh_bytes_eq(arg, "--api-url") || sh_bytes_eq(arg, "--verify-sig");
+    }
+    if sh_bytes_eq(verb, "publish") {
+        return sh_bytes_eq(arg, "--registry") || sh_bytes_eq(arg, "--sign-key");
+    }
+    if sh_bytes_eq(verb, "sbom") {
+        return sh_bytes_eq(arg, "-o");
     }
     if sh_bytes_eq(verb, "claims") {
         return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--diagnostics") ||

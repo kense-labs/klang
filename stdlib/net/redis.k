@@ -7,12 +7,16 @@ namespace redis;
 import std;
 import net;
 import net.resp;
+import tls;
+import context;
 
 root struct Client {
-    fd:              i64     = -1,
-    rx:              u8[>..] = [],
-    rx_pos:          i64     = 0,
-    read_timeout_ms: i32     = 5000,
+    fd:              i64          = -1,
+    use_tls:         bool         = false,
+    tls_ch:          tls::Channel = tls::Channel { .. },
+    rx:              u8[>..]      = [],
+    rx_pos:          i64          = 0,
+    read_timeout_ms: i32          = 5000,
 }
 
 fn redis_valid_port(port: i32) -> bool
@@ -34,6 +38,15 @@ fn redis_buf_avail(total_len: i64, pos: i64) -> i64
     return total_len - pos;
 }
 
+fn redis_effective_timeout_ms(base_ms: i32, has_deadline: bool, rem_ms: i32) -> i32
+    requires 1 <= base_ms && base_ms <= 600000 && 0 <= rem_ms && rem_ms <= 600000
+    ensures bounded: 0 <= result && result <= base_ms && (has_deadline || result == base_ms) && (!has_deadline || result <= rem_ms)
+{
+    if !has_deadline { return base_ms; }
+    if rem_ms < base_ms { return rem_ms; }
+    return base_ms;
+}
+
 fn connect(c: Client&, host: const u8[:], port: i32, timeout_ms: i32 = 5000) -> bool {
     if !redis_valid_port(port) || !redis_valid_timeout(timeout_ms) { return false; }
     close(c);
@@ -47,17 +60,34 @@ fn connect(c: Client&, host: const u8[:], port: i32, timeout_ms: i32 = 5000) -> 
     return true;
 }
 
+fn connect_tls(c: Client&, host: const u8[:], port: i32, ca_cert_der: const u8[:], timeout_ms: i32 = 5000) -> bool {
+    if ca_cert_der.len == 0 || !connect(c, host, port, timeout_ms) { return false; }
+    if !tls::client_handshake(c.fd, host, ca_cert_der, c.tls_ch) { close(c); return false; }
+    c.use_tls = true;
+    return true;
+}
+
 fn is_connected(c: const Client&) -> bool {
     return c.fd > 0;
 }
 
 fn close(c: Client&) {
     if c.fd > 0 {
+        if c.use_tls {
+            let _ = tls::shutdown(c.fd, c.tls_ch);
+            c.use_tls = false;
+        }
         net::close(c.fd);
         c.fd = -1;
     }
     c.rx.clear();
     c.rx_pos = 0;
+}
+
+fn rx_fill(c: Client&) -> bool {
+    if c.fd <= 0 { return false; }
+    if c.use_tls { return tls::receive(c.fd, c.tls_ch, c.rx); }
+    return net::read(c.fd, c.rx, 4096) > 0;
 }
 
 fn read_frame(c: Client&, frame_out: resp::RespFrame&, val_out: u8[>..]&) -> bool {
@@ -80,15 +110,73 @@ fn read_frame(c: Client&, frame_out: resp::RespFrame&, val_out: u8[>..]&) -> boo
                 break;
             }
         }
-        let n = net::read(c.fd, c.rx, 4096);
-        if n <= 0 { break; }
+        if !rx_fill(c) { break; }
     }
     return got;
 }
 
 fn send_raw(c: Client&, wire: const u8[:]) -> bool {
     if c.fd <= 0 { return false; }
+    if c.use_tls { return tls::send(c.fd, c.tls_ch, wire); }
     return net::write_all(c.fd, wire);
+}
+
+fn apply_ctx_timeout(c: Client&, ctx: context::Context&) -> bool {
+    if c.fd <= 0 || context::is_done(ctx) { return false; }
+    let rem, has_dl = context::remaining_ms(ctx);
+    let clamped: i32 = (if rem < 0 { 0 } else if rem > 600000 { 600000 } else { rem }) as! i32;
+    let base = if redis_valid_timeout(c.read_timeout_ms) { c.read_timeout_ms } else { 5000 };
+    let eff = redis_effective_timeout_ms(base, has_dl, clamped);
+    if eff <= 0 { return false; }
+    let _ = net::set_timeout(c.fd, eff, eff);
+    return true;
+}
+
+// Send an encoded RESP command and read one reply frame under `context::Context` deadline/cancel.
+fn exec_ctx(c: Client&, ctx: context::Context&, wire: const u8[:], frame_out: resp::RespFrame&, val_out: u8[>..]&) -> bool {
+    val_out.clear();
+    if !apply_ctx_timeout(c, ctx) { return false; }
+    let ok = send_raw(c, wire) && read_frame(c, frame_out, val_out);
+    if !ok && context::is_done(ctx) {
+        close(c);
+        return false;
+    }
+    if c.fd > 0 { let _ = net::set_timeout(c.fd, c.read_timeout_ms, c.read_timeout_ms); }
+    return ok;
+}
+
+// Subscribe to a Pub/Sub channel and verify server acknowledgement.
+fn subscribe(c: Client&, channel: const u8[:]) -> bool {
+    if channel.len == 0 { return false; }
+    var wire: u8[>..] = [];
+    resp::encode_subscribe(channel, wire);
+    return send_raw(c, wire[..]);
+}
+
+// Read the next Pub/Sub message (`message`, channel, payload) respecting `context::Context`.
+fn read_pubsub_ctx(c: Client&, ctx: context::Context&, chan_out: u8[>..]&, payload_out: u8[>..]&) -> bool {
+    chan_out.clear();
+    payload_out.clear();
+    if !apply_ctx_timeout(c, ctx) { return false; }
+    var got = false;
+    for _ in 64 {
+        if redis_buf_avail(c.rx.len, c.rx_pos) > 0 {
+            var next_pos: i64 = 0;
+            if resp::decode_pubsub_message(c.rx[..], c.rx_pos, chan_out, payload_out, next_pos) {
+                c.rx_pos = next_pos;
+                if c.rx_pos == c.rx.len {
+                    c.rx.clear();
+                    c.rx_pos = 0;
+                }
+                got = true;
+                break;
+            }
+        }
+        if !rx_fill(c) { break; }
+    }
+    if !got && context::is_done(ctx) { close(c); return false; }
+    if c.fd > 0 { let _ = net::set_timeout(c.fd, c.read_timeout_ms, c.read_timeout_ms); }
+    return got;
 }
 
 fn ping(c: Client&) -> bool {

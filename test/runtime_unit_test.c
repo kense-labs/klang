@@ -261,7 +261,7 @@ static void test_impl_tasks_threads(void) {
     chk(k_thread_wait(t2, &msg2, &len2, "t.k", 2) == 1, "wait t2");
 }
 
-/* ---- 4. runtime_os.h: channels, async tasks, proc_spawn_ex, net, dlpack, tty, fifo ---- */
+/* ---- 4. runtime_os.h: channels, async tasks, proc_spawn_ex, net, tty, fifo ---- */
 #ifndef _WIN32
 static void *fifo_writer(void *arg) {
     const char *path = (const char *)arg;
@@ -598,34 +598,11 @@ static void test_runtime_os(void) {
         k_net_poll_task_discard(pt2);
     }
 
-    /* 4i. DLPack v0 & v1 export + deleter callbacks + invalid byte_offset & callback bridge bad id */
+    /* 4i. Callback bridge bad id and short raw message handling */
     {
-        int64_t sh[1] = { 4 };
-        int64_t st[1] = { 1 };
-        sl_u8 sh_sl = { (uint8_t *)sh, sizeof sh };
-        sl_u8 st_sl = { (uint8_t *)st, sizeof st };
-        uint64_t t = k_dlpack_alloc_cpu(2, 32, 1, 1, sh_sl);
-        chk(t != 0, "dlpack alloc");
-        uint8_t dummy[4] = { 0 };
-        sl_u8 dsl = { dummy, 4 };
-        chk(k_dlpack_cpu_write(t, 1024, dsl) == 0, "dlpack write oob");
-        uint64_t v0 = k_dlpack_to_v0(t, 1, sh_sl, st_sl, 0);
-        chk(v0 != 0, "dlpack export v0");
-        k_dlpack_delete_v0(v0);
-
-        uint64_t t2 = k_dlpack_alloc_cpu(2, 32, 1, 1, sh_sl);
-        uint64_t v1 = k_dlpack_to_v1(t2, 1, sh_sl, st_sl, 0, 0);
-        chk(v1 != 0, "dlpack export v1");
-        k_dlpack_delete_v1(v1);
-
         int32_t tag = 99;
         rb = tb_reset(&tb);
         chk(k_cb_bridge_try_recv(0, &tag, rb) == -1, "cb bridge invalid id");
-
-        /* DLPack 0-rank out-of-bounds byte_offset validation */
-        uint64_t t3 = k_dlpack_alloc_cpu(2, 32, 1, 1, sh_sl);
-        sl_u8 empty_sl = { NULL, 0 };
-        chk(k_dlpack_to_v0(t3, 0, empty_sl, empty_sl, 9999) == 0, "dlpack 0-rank oob");
 
         /* cb_bridge receiving a short (<4 byte) raw message sets out_tag = 0 */
         uint64_t br = k_cb_bridge_open(4);
@@ -1172,7 +1149,7 @@ static void test_runtime_wave8(void) {
 
     /* runtime_os.h Wave 8B: sig_cancel_handler, envp realloc >128, proc_poll no-pipes, spawn timeout,
        blocking connect, IPv6 local_port, k_net_read EAGAIN/EBADF, k_net_write/write_some EBADF,
-       accept/connect undelivered finish + arm-when-done, dlpack v1 error paths */
+       accept/connect undelivered finish + arm-when-done */
     {
         /* L3775-3782: signal cancel handler first trigger */
         g_k_cancel_flag = 0;
@@ -1275,17 +1252,9 @@ static void test_runtime_wave8(void) {
             k_net_close(l6);
         }
         chk(k_net_local_port(999999) == -1, "invalid fd local_port -> -1");
-
-        /* L7163, 7215-7217: dlpack from_v1(0) & to_v1 bad shape */
-        chk(k_dlpack_from_v1(0) == 0, "dlpack_from_v1(0)");
-        int64_t sh1[1] = { 2 }, st1[1] = { 1 };
-        uint64_t dv1 = k_dlpack_alloc_cpu(2, 32, 1, 1, (sl_u8){ (uint8_t *)sh1, sizeof sh1 });
-        chk(dv1 != 0, "dlpack alloc for to_v1 err");
-        chk(k_dlpack_to_v1(dv1, 2, (sl_u8){ (uint8_t *)sh1, sizeof sh1 },
-                           (sl_u8){ (uint8_t *)st1, sizeof st1 }, 0, 0) == 0, "dlpack_to_v1 bad shape");
     }
 
-    /* runtime_os.h: child_oom, spawn_thr, k_net_listen_tcp empty host, k_cb_bridge_wait_discard, dlpack negative stride & empty */
+    /* runtime_os.h: child_oom, spawn_thr, k_net_listen_tcp empty host, k_cb_bridge_wait_discard */
     {
         const char *true_bin = access("/usr/bin/true", X_OK) == 0 ? "/usr/bin/true" : "/bin/true";
         k_rt_fi_tag = "rt.os.child_oom";
@@ -1458,42 +1427,6 @@ static void test_runtime_wave8(void) {
         k_cb_bridge_wait_discard(wt);
         k_cb_bridge_close(br);
         k_cb_bridge_release(br);
-
-        /* DLPack empty shape export (L6973) & negative stride (L6999) & to_v0 invalid shape */
-        int64_t shp0[1] = { 0 };
-        int64_t str0[1] = { 1 };
-        uint64_t d0 = k_dlpack_alloc_cpu(2, 32, 1, 1,
-            (sl_u8){ (uint8_t *)shp0, sizeof shp0 });
-        if (d0) {
-            uint64_t v0_emp = k_dlpack_to_v0(d0, 1,
-                (sl_u8){ (uint8_t *)shp0, sizeof shp0 },
-                (sl_u8){ (uint8_t *)str0, sizeof str0 }, 0);
-            if (v0_emp) k_dlpack_delete_v0(v0_emp);
-        }
-        int64_t shp2[1] = { 2 };
-        int64_t str2[1] = { 1 };
-        uint64_t d1 = k_dlpack_alloc_cpu(2, 32, 1, 1,
-            (sl_u8){ (uint8_t *)shp2, sizeof shp2 });
-        chk(d1 != 0, "dlpack alloc d1");
-        int64_t neg_str[1] = { -1 };
-        uint64_t v0_neg = k_dlpack_to_v0(d1, 1,
-            (sl_u8){ (uint8_t *)shp2, sizeof shp2 },
-            (sl_u8){ (uint8_t *)neg_str, sizeof neg_str }, 4);
-        chk(v0_neg != 0, "dlpack_to_v0 negative stride valid");
-        k_dlpack_delete_v0(v0_neg);
-        uint64_t d2 = k_dlpack_alloc_cpu(2, 32, 1, 1,
-            (sl_u8){ (uint8_t *)shp2, sizeof shp2 });
-        chk(d2 != 0, "dlpack alloc d2");
-        uint64_t v0_bad = k_dlpack_to_v0(d2, 2,
-            (sl_u8){ (uint8_t *)shp2, sizeof shp2 },
-            (sl_u8){ (uint8_t *)str2, sizeof str2 }, 0);
-        chk(v0_bad == 0, "dlpack_to_v0 bad shape bytes rejected");
-        uint64_t d3 = k_dlpack_alloc_cpu(2, 32, 1, 1,
-            (sl_u8){ (uint8_t *)shp2, sizeof shp2 });
-        chk(d3 != 0, "dlpack alloc d3");
-        chk(k_dlpack_to_v0(d3, 1,
-            (sl_u8){ (uint8_t *)shp2, sizeof shp2 },
-            (sl_u8){ (uint8_t *)neg_str, sizeof neg_str }, 0) == 0, "dlpack_to_v0 negative stride underflow rejected");
     }
 
     /* runtime_os.h: spawn_worker ECHILD, proc_read_fd EBADF, sig_cancel_handler 2nd sig, poll EINTR, connect timeout */
@@ -1769,6 +1702,11 @@ static int run_win_child_mode(const char *mode) {
         (void)k_reserve_region(&s);
         k_rt_fi_tag = "rt.impl.vfree_fail";
         k_release_region(&k_regions[k_nregions - 1]);
+        return 0;
+    }
+    if (strcmp(mode, "panic_k_backtrace") == 0) {
+        SetEnvironmentVariableA("K_BACKTRACE", "1");
+        k_panic("ga3 win backtrace test");
         return 0;
     }
     if (strcmp(mode, "holder_overflow") == 0) {
@@ -4135,38 +4073,6 @@ static void test_runtime_v081_m3_m4(void) {
         chk(k_ffi_dlsym(1, s) == 0, "v081 dlsym embedded nul");
     }
 
-    /* 3. DLPack fail-closed on span overflow and read-only v0 downgrade. */
-    {
-        int64_t bad_shape[2] = { 0x4000000000000001LL, 4 };
-        int64_t bad_strides[2] = { 0x4000000000000000LL, 1 };
-        uint8_t dummy[16] = {0};
-        k_dl_managed_tensor_versioned mt;
-        memset(&mt, 0, sizeof mt);
-        mt.version.major = 1;
-        mt.dl_tensor.data = dummy;
-        mt.dl_tensor.device.device_type = K_DL_CPU;
-        mt.dl_tensor.ndim = 2;
-        mt.dl_tensor.dtype.code = 2;
-        mt.dl_tensor.dtype.bits = 32;
-        mt.dl_tensor.dtype.lanes = 1;
-        mt.dl_tensor.shape = bad_shape;
-        mt.dl_tensor.strides = bad_strides;
-        chk(k_dlpack_from_v1((uint64_t)(uintptr_t)&mt) == 0, "v081 dlpack overflow adopt rejected");
-
-        /* Read-only v1 tensor MUST NOT downgrade to mutable v0. */
-        int64_t ok_shape[1] = { 4 };
-        int64_t ok_strides[1] = { 1 };
-        sl_u8 sh_b = { (uint8_t *)ok_shape, (int64_t)sizeof ok_shape };
-        sl_u8 st_b = { (uint8_t *)ok_strides, (int64_t)sizeof ok_strides };
-        uint64_t t = k_dlpack_alloc_cpu(2, 32, 1, 1, sh_b);
-        chk(t != 0, "v081 dlpack alloc");
-        uint64_t v1 = k_dlpack_to_v1(t, 1, sh_b, st_b, 0, K_DLPACK_FLAG_READ_ONLY);
-        chk(v1 != 0, "v081 dlpack to_v1 ro");
-        uint64_t ro = k_dlpack_from_v1(v1);
-        chk(ro != 0, "v081 dlpack from_v1 ro");
-        chk(k_dlpack_to_v0(ro, 1, sh_b, st_b, 0) == 0, "v081 dlpack ro v0 downgrade rejected");
-    }
-
 #ifndef _WIN32
     /* 4. POSIX copy_file rejects symlink destination without modifying target. */
     {
@@ -5177,6 +5083,98 @@ static void test_runtime_cov100(void) {
 #endif
 }
 
+static void panic_with_k_backtrace(void) {
+#ifndef _WIN32
+    setenv("K_BACKTRACE", "1", 1);
+#endif
+    k_panic("ga3 backtrace test");
+}
+
+static void test_runtime_ga_apis(void) {
+    /* Use a 4 MiB heap backing buffer so large OS root bundles & profile dumps never overrun TestBuf[512]. */
+    uint8_t *big = (uint8_t *)malloc(4u * 1024u * 1024u);
+    chk(big != NULL, "ga_apis alloc 4M");
+    k_rhdr bhdr = { big, 0 };
+    k_stack bstk = { big };
+    k_rref brb = { &bhdr, &bstk };
+
+    /* k_os_load_system_roots: default OS store + SSL_CERT_FILE valid/missing */
+    {
+        bhdr.len = 0; bstk.top = big;
+        (void)k_os_load_system_roots(brb);
+#ifndef _WIN32
+        char ca_tmp[128];
+        snprintf(ca_tmp, sizeof ca_tmp, "/tmp/k_rt_ga_ca_%d.pem", (int)getpid());
+        if (k_os_write_file(sl_of(ca_tmp), sl_of("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n")) == 1) {
+            setenv("SSL_CERT_FILE", ca_tmp, 1);
+            bhdr.len = 0; bstk.top = big;
+            chk(k_os_load_system_roots(brb) == 1 && bhdr.len > 0, "k_os_load_system_roots SSL_CERT_FILE ok");
+            setenv("SSL_CERT_FILE", "/nonexistent/k_ga_missing_ca.pem", 1);
+            bhdr.len = 0; bstk.top = big;
+            chk(k_os_load_system_roots(brb) == 0, "k_os_load_system_roots missing SSL_CERT_FILE -> 0");
+            unsetenv("SSL_CERT_FILE");
+            unlink(ca_tmp);
+        }
+#else
+        char tdir[260], ca_tmp[320];
+        DWORD td_n = GetTempPathA((DWORD)sizeof tdir, tdir);
+        if (td_n > 0 && td_n < sizeof tdir) {
+            snprintf(ca_tmp, sizeof ca_tmp, "%sk_rt_ga_ca_%lu.pem", tdir, (unsigned long)GetCurrentProcessId());
+            if (k_os_write_file(sl_of(ca_tmp), sl_of("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n")) == 1) {
+                SetEnvironmentVariableA("SSL_CERT_FILE", ca_tmp);
+                bhdr.len = 0; bstk.top = big;
+                chk(k_os_load_system_roots(brb) == 1 && bhdr.len > 0, "win k_os_load_system_roots SSL_CERT_FILE ok");
+                SetEnvironmentVariableA("SSL_CERT_FILE", "C:\\nonexistent_k_ga_missing_ca.pem");
+                bhdr.len = 0; bstk.top = big;
+                chk(k_os_load_system_roots(brb) == 0, "win k_os_load_system_roots missing SSL_CERT_FILE -> 0");
+                SetEnvironmentVariableA("SSL_CERT_FILE", NULL);
+                DeleteFileA(ca_tmp);
+            }
+        }
+#endif
+    }
+    /* k_prof_start / k_prof_stop / k_rt_backtrace / k_rt_mem_snapshot */
+    {
+        bhdr.len = 0; bstk.top = big;
+        chk(k_prof_start(0) == 0, "k_prof_start hz=0 -> 0");
+        chk(k_prof_start(1001) == 0, "k_prof_start hz=1001 -> 0");
+        chk(k_prof_stop(brb) == 0, "k_prof_stop inactive -> 0");
+        if (k_prof_start(500) == 1) {
+            chk(k_prof_start(500) == 0, "k_prof_start double -> 0");
+            /* Burn >=25ms of CPU time so ITIMER_PROF fires multiple samples deterministically. */
+            clock_t t0 = clock();
+            volatile uint64_t sink = 0;
+            while ((double)(clock() - t0) / (double)CLOCKS_PER_SEC < 0.025) {
+                for (int i = 0; i < 200000; i++) sink += (uint64_t)i * 3u;
+            }
+            (void)sink;
+            bhdr.len = 0; bstk.top = big;
+            chk(k_prof_stop(brb) == 1, "k_prof_stop ok");
+        }
+        bhdr.len = 0; bstk.top = big;
+        (void)k_rt_backtrace(brb);
+        /* Exercise k_rt_mem_snapshot with both data regions and an active task region. */
+        char *gav[] = { (char *)"rtunit", NULL };
+        k_rt_start(1, gav, 64u << 20, 64u << 10, 1u << 30, 2, 1);
+        k_stack gs;
+        (void)k_reserve_region(&gs);
+        k_stack *gts = NULL;
+        k_task_stack_open(&gts);
+        bhdr.len = 0; bstk.top = big;
+        chk(k_rt_mem_snapshot(brb) == 1 && bhdr.len > 10 && bhdr.len < 512, "k_rt_mem_snapshot json");
+        big[bhdr.len] = 0;
+        chk(strstr((const char *)big, "\"regions\":1") != NULL &&
+            strstr((const char *)big, "\"taskRegions\":1") != NULL, "k_rt_mem_snapshot has regions+task");
+        k_rt_stop();
+    }
+    free(big);
+#ifndef _WIN32
+    expect_child_exit(panic_with_k_backtrace, "panic_with_k_backtrace");
+#else
+    expect_win_child_exit("panic_k_backtrace", "win panic_k_backtrace");
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -5220,6 +5218,7 @@ int main(int argc, char **argv) {
     test_runtime_v082_pass2();
     test_runtime_v081_native_caps();
     test_runtime_cov100();
+    test_runtime_ga_apis();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");
     return 0;

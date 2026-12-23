@@ -5,6 +5,8 @@
 
 import os;
 import json;
+import hex;
+import crypto.ed25519;
 import .strutil;
 import .fsutil;
 import .sha256;
@@ -35,21 +37,21 @@ fn sh_select_update_asset(out: u8[>..]&, platform: const u8[:], profile: const u
         asset.append("klang-"); asset.append(version); asset.append("-macos-x64.tar.gz");
     } else if sh_bytes_eq(key[..], "linux-x64:default") {
         asset.append("klang-"); asset.append(version); asset.append("-linux-x64.tar.gz");
-    } else if sh_bytes_eq(key[..], "linux-x64:cloud") {
-        asset.append("klang-"); asset.append(version); asset.append("-linux-x64-cloud.tar.gz");
+    } else if sh_bytes_eq(key[..], "linux-x64:core") {
+        asset.append("klang-"); asset.append(version); asset.append("-linux-x64-core.tar.gz");
     } else if sh_bytes_eq(key[..], "linux-arm64:default") {
-        note.append("linux-arm64 publishes the cloud archive; selecting linux-arm64-cloud");
-        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64-cloud.tar.gz");
-    } else if sh_bytes_eq(key[..], "linux-arm64:cloud") {
-        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64-cloud.tar.gz");
+        note.append("linux-arm64 publishes the core archive; selecting linux-arm64-core");
+        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64-core.tar.gz");
+    } else if sh_bytes_eq(key[..], "linux-arm64:core") {
+        asset.append("klang-"); asset.append(version); asset.append("-linux-arm64-core.tar.gz");
     } else if sh_bytes_eq(key[..], "windows-x64:default") {
         asset.append("klang-"); asset.append(version); asset.append("-windows-x64.zip");
-    } else if sh_bytes_eq(profile, "default") || sh_bytes_eq(profile, "core") || sh_bytes_eq(profile, "cloud") {
+    } else if sh_bytes_eq(profile, "default") || sh_bytes_eq(profile, "core") {
         ok = false;
         err.append("profile '"); err.append(profile); err.append("' is not published for "); err.append(platform);
     } else {
         ok = false;
-        err.append("invalid profile '"); err.append(profile); err.append("' (expected default, core, or cloud)");
+        err.append("invalid profile '"); err.append(profile); err.append("' (expected default or core)");
     }
 
     out.append(asset[..]);
@@ -670,11 +672,12 @@ fn sh_run_update(exe: const u8[:], current: const u8[:], args_nul: const u8[:]) 
     var as_json = false;
     var verbose = false;
 
-    var version:  u8[>..] = []; let _ = env("KLANG_VERSION", version);
-    var profile:  u8[>..] = []; if !env("KLANG_PROFILE", profile) || profile.len == 0 { profile.clear(); profile.append("default"); }
-    var dir_arg:  u8[>..] = []; let _ = env("KLANG_INSTALL_DIR", dir_arg);
-    var base_url: u8[>..] = []; let _ = env("KLANG_BASE_URL", base_url);
-    var api_url:  u8[>..] = []; api_url.append("https://api.github.com/repos/kense-labs/klang");
+    var version:    u8[>..] = []; let _ = env("KLANG_VERSION", version);
+    var profile:    u8[>..] = []; if !env("KLANG_PROFILE", profile) || profile.len == 0 { profile.clear(); profile.append("default"); }
+    var dir_arg:    u8[>..] = []; let _ = env("KLANG_INSTALL_DIR", dir_arg);
+    var base_url:   u8[>..] = []; let _ = env("KLANG_BASE_URL", base_url);
+    var verify_key: u8[>..] = []; let _ = env("KLANG_VERIFY_PUBKEY", verify_key);
+    var api_url:    u8[>..] = []; api_url.append("https://api.github.com/repos/kense-labs/klang");
 
     var a_off: i64[>..] = [];
     var a_len: i64[>..] = [];
@@ -705,6 +708,8 @@ fn sh_run_update(exe: const u8[:], current: const u8[:], args_nul: const u8[:]) 
             ai += 1; base_url.clear(); base_url.append(args_nul[a_off[ai]..(a_off[ai] + a_len[ai])]);
         } else if sh_bytes_eq(a, "--api-url") && ai + 1 < a_off.len {
             ai += 1; api_url.clear(); api_url.append(args_nul[a_off[ai]..(a_off[ai] + a_len[ai])]);
+        } else if sh_bytes_eq(a, "--verify-sig") && ai + 1 < a_off.len {
+            ai += 1; verify_key.clear(); verify_key.append(args_nul[a_off[ai]..(a_off[ai] + a_len[ai])]);
         } else {
             write_stderr("k update: unknown option ");
             write_stderr(a);
@@ -937,6 +942,39 @@ fn sh_run_update(exe: const u8[:], current: const u8[:], args_nul: const u8[:]) 
         write_stderr(if err.len == 0 { "cannot read downloaded SHA256SUMS" } else { err[..] });
         write_stderr("\n");
         return 1;
+    }
+    if verify_key.len > 0 {
+        var pub_src: u8[>..] = [];
+        if stat_kind(verify_key[..], true) == 1 {
+            if !fs_read_source(verify_key[..], pub_src) { write_stderr("k update: cannot read --verify-sig public key file\n"); return 1; }
+        } else {
+            pub_src.append(verify_key[..]);
+        }
+        let pa, pb = sh_trim_bounds(pub_src[..]);
+        var pub_bytes: u8[>..] = [];
+        if !hex::decode(pub_bytes, pub_src[pa..pb]) || pub_bytes.len != 32 {
+            write_stderr("k update: invalid Ed25519 --verify-sig public key (expected 64 hex chars)\n");
+            return 1;
+        }
+        var sig_url: u8[>..] = [];
+        sig_url.append(dl_base[..]); sig_url.append("/SHA256SUMS.sig");
+        var sig_path: u8[>..] = [];
+        fs_join_path(dl_dir[..], "SHA256SUMS.sig", sig_path);
+        var sig_txt: u8[>..] = [];
+        err.clear();
+        if !sh_download_url_to_file(sig_url[..], sig_path[..], false, verbose, err) ||
+           !fs_read_source(sig_path[..], sig_txt) {
+            write_stderr("k update: missing or unreadable SHA256SUMS.sig for --verify-sig\n");
+            return 1;
+        }
+        let sa, sb = sh_trim_bounds(sig_txt[..]);
+        var sig_bytes: u8[>..] = [];
+        if !hex::decode(sig_bytes, sig_txt[sa..sb]) || sig_bytes.len != 64 ||
+           !ed25519::verify(pub_bytes[..], sums_text[..], sig_bytes[..]) {
+            write_stderr("k update: Ed25519 signature verification failed for SHA256SUMS\n");
+            return 1;
+        }
+        if !as_json { write_stdout("Verified Ed25519 signature of SHA256SUMS\n"); }
     }
     var expected_sha: u8[>..] = [];
     if !sh_lookup_checksum_in_sums(sums_text[..], asset, expected_sha) {

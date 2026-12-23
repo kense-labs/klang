@@ -276,3 +276,93 @@ jobs:
       - name: Verify byte-identical repeat core release and isolated install smoke test
         run: python scripts/reproduce_core.py --profile core --out "$RUNNER_TEMP/repro-core" --jobs 2
 
+  ga1_db_interop:
+    name: Linux / GA-1 live DB & middleware containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: kense_ga1_pw
+          POSTGRES_DB: kense_ga1
+          POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: kense_ga1_pw
+          MYSQL_DATABASE: kense_ga1
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pkense_ga1_pw --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      kafka:
+        image: apache/kafka:3.8.0
+        env:
+          KAFKA_NODE_ID: '1'
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
+        ports:
+          - 9092:9092
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Ninja and Clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang
+      - name: Build k
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target k --parallel 2
+      - name: Run GA-1 live PostgreSQL, MySQL, Redis, Kafka, and Wave 27 TLS/Context tests
+        env:
+          GA1_PG_HOST: 127.0.0.1
+          GA1_PG_PORT: '5432'
+          GA1_PG_USER: postgres
+          GA1_PG_PASS: kense_ga1_pw
+          GA1_PG_DB: kense_ga1
+          GA1_MYSQL_HOST: 127.0.0.1
+          GA1_MYSQL_PORT: '3306'
+          GA1_MYSQL_USER: root
+          GA1_MYSQL_PASS: kense_ga1_pw
+          GA1_MYSQL_DB: kense_ga1
+          GA1_REDIS_HOST: 127.0.0.1
+          GA1_REDIS_PORT: '6379'
+          GA1_KAFKA_HOST: 127.0.0.1
+          GA1_KAFKA_PORT: '9092'
+        run: |
+          python test/ga1_live_containers.py build/k
+          build/k build -o "$RUNNER_TEMP/wave27" test/stdlib/stdlib_wave27_ga1_tls_ctx_drivers.k
+          "$RUNNER_TEMP/wave27"
+          python test/tls_matrix_interop.py build/k
+          python test/ct_sidechannel_test.py build/k
+          python test/compat_v1_gate.py build/k
+          python test/soak/run_soak.py build/k --duration-sec 2
+
+

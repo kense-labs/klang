@@ -34,10 +34,10 @@ import .compiler.lsp_server;
 const SH_CLI_RC_RUN_JIT: i64 = 256;
 
 const SH_CLI_VERBS_NUL: const u8[:] =
-    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
+    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0publish\0sbom\0symbolize\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
 
 const SH_CLI_VERBS_NL: const u8[:] =
-    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
+    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\npublish\nsbom\nsymbolize\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
 
 struct CliDiagRel {
     msg_o:   i64 = 0, msg_l: i64 = 0,
@@ -63,6 +63,100 @@ root struct CliDiagBag {
     detail_key:  u8[>..]         = [],
     detail_json: u8[>..]         = [],
     err_count:   i64             = 0,
+}
+
+fn cli_is_hex_char(c: u8) -> bool {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+fn cli_symbolize_addr(bin_path: const u8[:], addr: const u8[:], out: u8[>..]&) -> bool {
+    var cmd:  u8[>..] = [];
+    var tool: u8[>..] = [];
+    if fs_find_on_path("atos", tool) {
+        cmd.append(tool[..]); cmd.push(0);
+        cmd.append("-o"); cmd.push(0);
+        cmd.append(bin_path); cmd.push(0);
+        cmd.append(addr); cmd.push(0); cmd.push(0);
+    } else if fs_find_on_path("llvm-symbolizer", tool) {
+        cmd.append(tool[..]); cmd.push(0);
+        cmd.append("-e"); cmd.push(0);
+        cmd.append(bin_path); cmd.push(0);
+        cmd.append("-s"); cmd.push(0);
+        cmd.append("-C"); cmd.push(0);
+        cmd.append(addr); cmd.push(0); cmd.push(0);
+    } else if fs_find_on_path("addr2line", tool) {
+        cmd.append(tool[..]); cmd.push(0);
+        cmd.append("-f"); cmd.push(0);
+        cmd.append("-C"); cmd.push(0);
+        cmd.append("-e"); cmd.push(0);
+        cmd.append(bin_path); cmd.push(0);
+        cmd.append(addr); cmd.push(0); cmd.push(0);
+    } else {
+        return false;
+    }
+    var raw: u8[>..] = [];
+    let code, flags = fs_run_proc_capture(cmd[..], 10000, 65536, raw);
+    if flags != 1 || code != 0 || raw.len == 0 { return false; }
+    // Collapse newlines into " (" ... ")" or single-line symbol description.
+    var line1_end: i64 = 0;
+    while line1_end < raw.len && raw[line1_end] != '\n' && raw[line1_end] != '\r' { line1_end += 1; }
+    if line1_end == 0 { return false; }
+    out.append(raw[..line1_end]);
+    return true;
+}
+
+fn cli_run_symbolize(args_nul: const u8[:]) -> i64 {
+    var bin_path:   u8[>..] = [];
+    var trace_path: u8[>..] = [];
+    var p:          i64     = 0;
+    while p < args_nul.len {
+        let nul = sh_find_byte(args_nul, p, 0);
+        if nul < 0 { break; }
+        let a = args_nul[p..nul];
+        p = nul + 1;
+        if a.len == 0 { continue; }
+        if bin_path.len == 0 { bin_path.append(a); }
+        else if trace_path.len == 0 { trace_path.append(a); }
+        else {
+            write_stderr("k symbolize: too many arguments (usage: k symbolize <binary> <trace-file>)\n");
+            return 1;
+        }
+    }
+    if bin_path.len == 0 || trace_path.len == 0 {
+        write_stderr("usage: k symbolize <binary> <trace-or-folded-file>\n");
+        return 1;
+    }
+    if stat_kind(bin_path[..], true) != 1 {
+        write_stderr("k symbolize: binary not found\n");
+        return 1;
+    }
+    var text: u8[>..] = [];
+    if !read_file(trace_path[..], text) {
+        write_stderr("k symbolize: cannot read trace file\n");
+        return 1;
+    }
+    var out: u8[>..] = [];
+    var i:   i64     = 0;
+    while i < text.len {
+        if i + 2 < text.len && text[i] == '0' && (text[i + 1] == 'x' || text[i + 1] == 'X') && cli_is_hex_char(text[i + 2]) {
+            var j = i + 2;
+            while j < text.len && cli_is_hex_char(text[j]) { j += 1; }
+            let tok = text[i..j];
+            var sym: u8[>..] = [];
+            if cli_symbolize_addr(bin_path[..], tok, sym) {
+                out.append(sym[..]);
+            } else {
+                out.append(tok);
+            }
+            i = j;
+        } else {
+            out.push(text[i]);
+            i += 1;
+        }
+    }
+    write_stdout(out[..]);
+    flush_stdout();
+    return 0;
 }
 
 fn cli_bag_reset(bag: CliDiagBag&) {
@@ -1709,6 +1803,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         klang_sh_host_set_binary_stdio();
         return klang_sh_run_format(rest_nul, if use_color { 1 } else { 0 });
     }
+    if verb[..] == "symbolize" { return cli_run_symbolize(rest_nul); }
     if verb[..] == "toolchain" { return sh_run_toolchain(rest_nul, use_color); }
     if verb.len > 0 && sh_nul_contains(ext_verbs_nul[..], verb[..]) {
         var va: u8[>..] = [];

@@ -423,7 +423,7 @@ fn comp_rank_and_sort_globals() {
 
 // Hash exactly the bytes parsed, including overlays, only for cached verification.
 // Reopening paths later could associate proofs with a different source snapshot.
-var g_prog_hash_inputs: bool = false;
+var g_prog_hash_inputs:  bool     = false;
 var g_prog_input_hashes: u8[>..<] = [];
 
 fn prog_parse_input(src: const u8[:], fidx: i32) {

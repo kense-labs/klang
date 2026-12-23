@@ -1603,6 +1603,49 @@ fn p256_sign_der(secret: const u8[:], pub65: const u8[:], message: const u8[:], 
     return ok;
 }
 
+// Constant-time 4-bit fixed-window scalar multiplication scalar * base_pt (arbitrary point).
+fn p256_scalar_mul(f: const Mont256&, base_pt: P256Point, scalar: U256) -> P256Point {
+    let b_m = p256_b_mont(f);
+    var tbl: P256Point[16] = [P256Point { .. }; 16];
+    tbl[0] = p256_inf(f);
+    tbl[1] = base_pt;
+    for i in 2..16 {
+        tbl[i] = p256_add_mixed_complete(f, b_m, tbl[i - 1], base_pt);
+    }
+    var p = p256_inf(f);
+    for w in 64 {
+        let shift = (63 - w) * 4;
+        let nib = (scalar.v[shift / 64] >> ((shift % 64) as u64)) & 15;
+        p = p256_double_complete(f, b_m, p);
+        p = p256_double_complete(f, b_m, p);
+        p = p256_double_complete(f, b_m, p);
+        p = p256_double_complete(f, b_m, p);
+        var chosen = tbl[0];
+        for idx in 1..16 {
+            chosen = p256_select_point(u64_eq_ct(nib, idx as u64), tbl[idx], chosen);
+        }
+        p = p256_add_complete(f, b_m, p, chosen);
+    }
+    return p;
+}
+
+// Constant-time NIST P-256 ECDH (RFC 8446 §7.4.2): returns 32-byte x-coordinate of secret * peer_pub65.
+fn p256_ecdh(secret: const u8[:], peer_pub65: const u8[:], out32: u8[:]) -> bool {
+    if secret.len != 32 || peer_pub65.len != 65 || out32.len != 32 { return false; }
+    let d = u256_load_be(secret);
+    let n = p256_order_field();
+    if u256_is_zero(d) || u256_cmp(d, n.m) >= 0 { return false; }
+    let f = p256_prime_field();
+    var peer = P256Point { .. };
+    if !p256_parse_pubkey(f, peer_pub65, peer) { return false; }
+    let shared = p256_scalar_mul(f, peer, d);
+    if u256_is_zero(shared.z) { return false; }
+    let inv = mont_inv(f, shared.z);
+    let x = mont_leave(f, mont_mul(f, shared.x, inv));
+    u256_store_be(x, out32);
+    return true;
+}
+
 fn p256_public_from_secret(secret: const u8[:], out65: u8[:]) -> bool {
     if secret.len != 32 || out65.len != 65 { return false; }
     let d = u256_load_be(secret);

@@ -51,8 +51,16 @@ static K_NORETURN void k_end(int code);
 #endif
 #endif
 
+#if (defined(__APPLE__) || (defined(__linux__) && defined(__GLIBC__))) && !defined(__TINYC__) && !defined(__wasi__)
+#include <execinfo.h>
+#define K_HAVE_EXECINFO 1
+#endif
+
+static void k_maybe_dump_backtrace(void);
+
 K_API K_NORETURN void k_panic(const char *msg) {
     fprintf(stderr, "klang runtime error: %s\n", msg);
+    k_maybe_dump_backtrace();
 #ifdef K_HOSTED_JIT
     k_jit_on_error();
 #endif
@@ -108,6 +116,7 @@ static K_NORETURN void k_fail(const void *msg, int64_t len, const char *file, in
     #endif
     fwrite(text, 1, (size_t)(pre + len + loc), stderr);
     free(text);
+    k_maybe_dump_backtrace();
 #ifdef K_HOSTED_JIT
     k_jit_on_error();
 #endif
@@ -831,6 +840,32 @@ static K_NORETURN void k_park(void) {
 #endif
 
 #endif
+
+static void k_maybe_dump_backtrace(void) {
+#ifdef K_HAVE_EXECINFO
+    const char *ev = getenv("K_BACKTRACE");
+    if (!ev || ev[0] != '1') return;
+    void *frames[32];
+    int n = backtrace(frames, 32);
+    if (n > 0) {
+        fputs("stack backtrace (symbolize with `k symbolize <binary> <file>`):\n", stderr);
+        for (int i = 0; i < n; i++) {
+            fprintf(stderr, "  #%d 0x%llx\n", i, (unsigned long long)(uintptr_t)frames[i]);
+        }
+    }
+#elif defined(_WIN32)
+    char ev[8];
+    if (GetEnvironmentVariableA("K_BACKTRACE", ev, (DWORD)sizeof ev) == 0 || ev[0] != '1') return;
+    void *frames[32];
+    USHORT n = CaptureStackBackTrace(0, 32, frames, NULL);
+    if (n > 0) {
+        fputs("stack backtrace (symbolize with `k symbolize <binary> <file>`):\n", stderr);
+        for (USHORT i = 0; i < n; i++) {
+            fprintf(stderr, "  #%u 0x%llx\n", (unsigned)i, (unsigned long long)(uintptr_t)frames[i]);
+        }
+    }
+#endif
+}
 
 static K_NORETURN void k_end(int code) {
 #ifdef K_HOSTED_JIT

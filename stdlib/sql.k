@@ -6,6 +6,7 @@ namespace sql;
 
 import std;
 import hex;
+import context;
 
 const VAL_NULL:  i32 = 0;
 const VAL_INT:   i32 = 1;
@@ -352,6 +353,26 @@ fn discard(pool: ConnPool&, conn_id: i64) -> bool {
     pool.live[idx] = false;
     pool.active_count -= 1;
     return true;
+}
+
+fn sql_pool_has_capacity(active: i64, idle: i64, max_open: i64) -> bool
+    requires 0 <= active && active <= 1000000 && 0 <= idle && idle <= 1000000 && 1 <= max_open && max_open <= 1000000
+    ensures exact: result == (active + idle < max_open)
+{
+    return active + idle < max_open;
+}
+
+// Acquire a connection ID respecting a request `context::Context` cancellation/deadline.
+// Returns 0 immediately when `ctx` is already canceled/expired or pool is closed/full.
+fn acquire_ctx(pool: ConnPool&, ctx: context::Context&, now_ms: i64) -> i64 {
+    if context::is_done(ctx) { return 0; }
+    return acquire(pool, now_ms);
+}
+
+// Return a healthy connection to the idle pool or discard a broken one (e.g. after cancel/timeout).
+fn release_or_discard(pool: ConnPool&, conn_id: i64, healthy: bool, now_ms: i64) -> bool {
+    if healthy { return release(pool, conn_id, now_ms); }
+    return discard(pool, conn_id);
 }
 
 fn close(pool: ConnPool&) {

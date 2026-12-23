@@ -1,0 +1,15 @@
+{
+  "platform": "Linux-aarch64",
+  "duration_target_sec": 60,
+  "elapsed_sec": 60.004,
+  "iterations": 49156103,
+  "ok_ops": 42133803,
+  "fault_ops": 7022300,
+  "runtime_mem_snapshot": {
+    "regions": 26,
+    "taskRegions": 0,
+    "pooledTaskRegions": 0,
+    "reservedBytes": 55861837824
+  },
+  "status": "PASS"
+}

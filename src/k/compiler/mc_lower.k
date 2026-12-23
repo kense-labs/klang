@@ -61,21 +61,21 @@ var g_mc_cur_tail_lbl: u32           = NO_ID; // post-prologue body label for se
 var g_mc_cur_ret_slot: i64           = 0;  // fp-relative slot saving caller's x8 indirect return pointer
 var g_mc_frame_bytes:  i64           = 0;  // positive size of locals+temps below x29 (includes saved callee-saved pairs)
 // Per-function register allocation state (callee-saved x19..x28 on ARM64; RBX/R12..R15 on x86_64)
-var g_mc_reg_cands:    u32[>..<] = [];
-var g_mc_cand_ib_id:   i32[>..<] = [];     // 0=fn-wide, >0=sibling NK_INLINEBLOCK id (disjoint lifetimes!)
-var g_mc_var_badreg:   u8[>..<]  = [];     // 1 = address-taken / ineligible for reg alloc
-var g_mc_save_pairs:   i64       = 0;      // number of callee-saved pairs (ARM64) or regs (x86_64)
-var g_mc_temp_reg_cur: u32       = 29;     // next free callee-saved temp reg (x19..x28)
-var g_mc_temp_reg_lim: u32       = 29;     // exclusive upper bound of saved callee-saved regs
-var g_mc_fn_has_calls: bool      = false;
-var g_mc_need_cs_temps: i64      = 0;      // exact max callee-saved temp depth needed by current fn
-var g_mc_scratch_depth: i64      = 0;      // active caller-saved scratch regs [R_X5, R_X3, R_X2]
-var g_mc_cur_ib_id:    i32       = 0;
-var g_mc_next_ib_id:   i32       = 1;
-var g_mc_ib_depth:     i32       = 0;
-var g_mc_ib_has_defer: bool      = false;
-var g_mc_bin_depth:    i64       = 0;
-var g_mc_in_tail_pos:  bool      = false;
+var g_mc_reg_cands:     u32[>..<] = [];
+var g_mc_cand_ib_id:    i32[>..<] = [];    // 0=fn-wide, >0=sibling NK_INLINEBLOCK id (disjoint lifetimes!)
+var g_mc_var_badreg:    u8[>..<]  = [];    // 1 = address-taken / ineligible for reg alloc
+var g_mc_save_pairs:    i64       = 0;     // number of callee-saved pairs (ARM64) or regs (x86_64)
+var g_mc_temp_reg_cur:  u32       = 29;    // next free callee-saved temp reg (x19..x28)
+var g_mc_temp_reg_lim:  u32       = 29;    // exclusive upper bound of saved callee-saved regs
+var g_mc_fn_has_calls:  bool      = false;
+var g_mc_need_cs_temps: i64       = 0;     // exact max callee-saved temp depth needed by current fn
+var g_mc_scratch_depth: i64       = 0;     // active caller-saved scratch regs [R_X5, R_X3, R_X2]
+var g_mc_cur_ib_id:     i32       = 0;
+var g_mc_next_ib_id:    i32       = 1;
+var g_mc_ib_depth:      i32       = 0;
+var g_mc_ib_has_defer:  bool      = false;
+var g_mc_bin_depth:     i64       = 0;
+var g_mc_in_tail_pos:   bool      = false;
 
 fn mc_scratch_reg(depth: i64) -> u32 {
     if depth == 0 { return R_X5; }
@@ -1937,64 +1937,64 @@ recursive fn mc_eval_scalar_to(nid: u32, want_ty: u32, dst_reg: u32) {
     if k == NK_BINARY && !mc_is_flt(et) &&
        (n.op == TK_PLUS || n.op == TK_MINUS || n.op == TK_MUL || n.op == TK_BITAND ||
         n.op == TK_BITOR || n.op == TK_XOR || n.op == TK_SHL || n.op == TK_SHR) {
-        let op = n.op;
-        let is_signed = et != NO_ID && g_ast_types[et as i64].kind == TY_INT &&
-                        mc_int_signed(g_ast_types[et as i64].storage);
-        let lreg = mc_try_reg_var(n.a, et);
-        let rhs_want = if op == TK_SHL || op == TK_SHR { tc_get_node_ty(n.b) } else { et };
-        let rreg = mc_try_reg_var(n.b, rhs_want);
-        let rc_ok, rc_val = mc_try_const_i64(n.b, rhs_want);
-        if lreg >= 0 && rc_ok {
-            let la = lreg as u32;
-            let imm_lim: i64 = if mi_is_x64() { 2147483647 } else { 4095 };
-            var ok_d = false;
-            if op == TK_PLUS && rc_val >= -imm_lim && rc_val <= imm_lim {
-                if rc_val >= 0 { mi_add_imm(dst_reg, la, rc_val); } else { mi_sub_imm(dst_reg, la, -rc_val); }
-                ok_d = true;
-            } else if op == TK_MINUS && rc_val >= -imm_lim && rc_val <= imm_lim {
-                if rc_val >= 0 { mi_sub_imm(dst_reg, la, rc_val); } else { mi_add_imm(dst_reg, la, -rc_val); }
-                ok_d = true;
-            } else if mi_is_x64() && op == TK_BITAND && rc_val >= -2147483648 && rc_val <= 2147483647 {
-                mi_and_imm(dst_reg, la, rc_val); ok_d = true;
-            } else if mi_is_x64() && op == TK_BITOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
-                mi_or_imm(dst_reg, la, rc_val); ok_d = true;
-            } else if mi_is_x64() && op == TK_XOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
-                mi_xor_imm(dst_reg, la, rc_val); ok_d = true;
-            } else if op == TK_MUL {
-                let psh = mc_pow2_shift(rc_val);
-                if psh >= 0 { mi_lsl_imm(dst_reg, la, psh as u32); ok_d = true; }
-                else if rc_val == 3 { mi_add_reg_lsl(dst_reg, la, la, 1); ok_d = true; }
-                else if rc_val == 5 { mi_add_reg_lsl(dst_reg, la, la, 2); ok_d = true; }
-                else if rc_val == 9 { mi_add_reg_lsl(dst_reg, la, la, 3); ok_d = true; }
-            } else if op == TK_SHL {
-                let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(et)) - 1)) as u32;
-                mi_lsl_imm(dst_reg, la, sh); ok_d = true;
-            } else if op == TK_SHR {
-                let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(et)) - 1)) as u32;
-                if is_signed { mi_asr_imm(dst_reg, la, sh); } else { mi_lsr_imm(dst_reg, la, sh); }
-                ok_d = true;
-            }
-            if ok_d {
-                if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
-                    mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
-                }
-                return;
-            }
-        } else if lreg >= 0 && rreg >= 0 && op != TK_SHL && op != TK_SHR {
-            let la = lreg as u32;
-            let rb = rreg as u32;
-            if op == TK_PLUS { mi_add_reg(dst_reg, la, rb); }
-            else if op == TK_MINUS { mi_sub_reg(dst_reg, la, rb); }
-            else if op == TK_MUL { mi_mul(dst_reg, la, rb); }
-            else if op == TK_BITAND { mi_and_reg(dst_reg, la, rb); }
-            else if op == TK_BITOR { mi_orr_reg(dst_reg, la, rb); }
-            else if op == TK_XOR { mi_eor_reg(dst_reg, la, rb); }
-            if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
-                mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
-            }
-            return;
-        }
-    }
+           let op = n.op;
+           let is_signed = et != NO_ID && g_ast_types[et as i64].kind == TY_INT &&
+                           mc_int_signed(g_ast_types[et as i64].storage);
+           let lreg = mc_try_reg_var(n.a, et);
+           let rhs_want = if op == TK_SHL || op == TK_SHR { tc_get_node_ty(n.b) } else { et };
+           let rreg = mc_try_reg_var(n.b, rhs_want);
+           let rc_ok, rc_val = mc_try_const_i64(n.b, rhs_want);
+           if lreg >= 0 && rc_ok {
+               let la = lreg as u32;
+               let imm_lim: i64 = if mi_is_x64() { 2147483647 } else { 4095 };
+               var ok_d = false;
+               if op == TK_PLUS && rc_val >= -imm_lim && rc_val <= imm_lim {
+                   if rc_val >= 0 { mi_add_imm(dst_reg, la, rc_val); } else { mi_sub_imm(dst_reg, la, -rc_val); }
+                   ok_d = true;
+               } else if op == TK_MINUS && rc_val >= -imm_lim && rc_val <= imm_lim {
+                   if rc_val >= 0 { mi_sub_imm(dst_reg, la, rc_val); } else { mi_add_imm(dst_reg, la, -rc_val); }
+                   ok_d = true;
+               } else if mi_is_x64() && op == TK_BITAND && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                   mi_and_imm(dst_reg, la, rc_val); ok_d = true;
+               } else if mi_is_x64() && op == TK_BITOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                   mi_or_imm(dst_reg, la, rc_val); ok_d = true;
+               } else if mi_is_x64() && op == TK_XOR && rc_val >= -2147483648 && rc_val <= 2147483647 {
+                   mi_xor_imm(dst_reg, la, rc_val); ok_d = true;
+               } else if op == TK_MUL {
+                   let psh = mc_pow2_shift(rc_val);
+                   if psh >= 0 { mi_lsl_imm(dst_reg, la, psh as u32); ok_d = true; }
+                   else if rc_val == 3 { mi_add_reg_lsl(dst_reg, la, la, 1); ok_d = true; }
+                   else if rc_val == 5 { mi_add_reg_lsl(dst_reg, la, la, 2); ok_d = true; }
+                   else if rc_val == 9 { mi_add_reg_lsl(dst_reg, la, la, 3); ok_d = true; }
+               } else if op == TK_SHL {
+                   let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(et)) - 1)) as u32;
+                   mi_lsl_imm(dst_reg, la, sh); ok_d = true;
+               } else if op == TK_SHR {
+                   let sh = ((rc_val as u64) & ((1 << mc_int_shift_mask_bits(et)) - 1)) as u32;
+                   if is_signed { mi_asr_imm(dst_reg, la, sh); } else { mi_lsr_imm(dst_reg, la, sh); }
+                   ok_d = true;
+               }
+               if ok_d {
+                   if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
+                       mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
+                   }
+                   return;
+               }
+           } else if lreg >= 0 && rreg >= 0 && op != TK_SHL && op != TK_SHR {
+               let la = lreg as u32;
+               let rb = rreg as u32;
+               if op == TK_PLUS { mi_add_reg(dst_reg, la, rb); }
+               else if op == TK_MINUS { mi_sub_reg(dst_reg, la, rb); }
+               else if op == TK_MUL { mi_mul(dst_reg, la, rb); }
+               else if op == TK_BITAND { mi_and_reg(dst_reg, la, rb); }
+               else if op == TK_BITOR { mi_orr_reg(dst_reg, la, rb); }
+               else if op == TK_XOR { mi_eor_reg(dst_reg, la, rb); }
+               if et != NO_ID && g_ast_types[et as i64].kind == TY_INT {
+                   mc_narrow_int(dst_reg, g_ast_types[et as i64].storage);
+               }
+               return;
+           }
+       }
     mc_eval_scalar(nid, want_ty);
     if dst_reg != R_X0 { mi_mov(dst_reg, R_X0); }
 }
@@ -3109,33 +3109,33 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
     if g_ast_types[ty as i64].kind == TY_ARRAY && g_ast_types[ty as i64].akind == AK_LIMITED &&
        (g_ast_types[src_ty as i64].kind == TY_SLICE ||
         (g_ast_types[src_ty as i64].kind == TY_ARRAY && src_ty != ty)) {
-        let cap = mc_arr_count(ty);
-        let esz = mc_type_size(g_ast_types[ty as i64].sub);
-        let len_off = mc_align_up(cap * esz, 8);
-        mc_load_view_from_addr(R_X0, src_ty);
-        let sp_s = mc_alloc_slot(8, 8);
-        let sn_s = mc_alloc_slot(8, 8);
-        mi_st_mem(R_X0, R_X29, sp_s, 8);
-        mi_st_mem(R_X1, R_X29, sn_s, 8);
-        let ok_l = mi_new_label();
-        mi_cmp_imm(R_X1, cap);
-        mi_bcond_lbl(CC_LE, ok_l);
-        mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
-        mi_mov_i64(R_X1, 19);
-        mi_bl_lbl(g_mc_rt_abort);
-        mi_bind_label(ok_l);
-        mi_ld_mem(R_X2, R_X29, sn_s, 8, true);
-        mi_st_mem(R_X2, R_X29, dst_slot + len_off, 8);
-        let skip_l = mi_new_label();
-        mi_cbz_lbl(R_X2, skip_l);
-        mi_mov_i64(R_X3, esz);
-        mi_mul(R_X2, R_X2, R_X3);
-        mi_add_off(R_X0, R_X29, dst_slot);
-        mi_ld_mem(R_X1, R_X29, sp_s, 8, false);
-        mi_call_c_i3(g_mc_imp_memmove, 3);
-        mi_bind_label(skip_l);
-        return;
-    }
+           let cap = mc_arr_count(ty);
+           let esz = mc_type_size(g_ast_types[ty as i64].sub);
+           let len_off = mc_align_up(cap * esz, 8);
+           mc_load_view_from_addr(R_X0, src_ty);
+           let sp_s = mc_alloc_slot(8, 8);
+           let sn_s = mc_alloc_slot(8, 8);
+           mi_st_mem(R_X0, R_X29, sp_s, 8);
+           mi_st_mem(R_X1, R_X29, sn_s, 8);
+           let ok_l = mi_new_label();
+           mi_cmp_imm(R_X1, cap);
+           mi_bcond_lbl(CC_LE, ok_l);
+           mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+           mi_mov_i64(R_X1, 19);
+           mi_bl_lbl(g_mc_rt_abort);
+           mi_bind_label(ok_l);
+           mi_ld_mem(R_X2, R_X29, sn_s, 8, true);
+           mi_st_mem(R_X2, R_X29, dst_slot + len_off, 8);
+           let skip_l = mi_new_label();
+           mi_cbz_lbl(R_X2, skip_l);
+           mi_mov_i64(R_X3, esz);
+           mi_mul(R_X2, R_X2, R_X3);
+           mi_add_off(R_X0, R_X29, dst_slot);
+           mi_ld_mem(R_X1, R_X29, sp_s, 8, false);
+           mi_call_c_i3(g_mc_imp_memmove, 3);
+           mi_bind_label(skip_l);
+           return;
+       }
     let sz = mc_type_size(ty);
     mi_mov(R_X1, R_X0);
     mi_add_off(R_X0, R_X29, dst_slot);
@@ -3643,7 +3643,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
     // Optional-chaining method call: `opt?.method(args...)`
     let is_opt_call = n.a != NO_ID && g_ast_nodes[n.a as i64].kind == NK_DOT &&
                       (g_ast_nodes[n.a as i64].flags & NF_FLAG0) != 0 && acnt >= 1;
-    var opt_done_lbl: u32 = NO_ID;
+    var opt_done_lbl:  u32 = NO_ID;
     var opt_recv_slot: i64 = 0;
     if is_opt_call {
         let recv_nid = g_mc_call_args[abase];

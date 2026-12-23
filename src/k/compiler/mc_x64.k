@@ -315,10 +315,10 @@ fn x64_add_r_mem(dst: u32, base: u32, disp: i64) {
 }
 fn x64_sub_rr(dst: u32, src: u32) { x64_alu_rr(0x29, dst, src); }
 fn x64_and_rr(dst: u32, src: u32) { x64_alu_rr(0x21, dst, src); }
-fn x64_or_rr(dst: u32, src: u32)  { x64_alu_rr(0x09, dst, src); }
+fn x64_or_rr(dst: u32, src: u32) { x64_alu_rr(0x09, dst, src); }
 fn x64_xor_rr(dst: u32, src: u32) { x64_alu_rr(0x31, dst, src); }
-fn x64_cmp_rr(a: u32, b: u32)     { x64_alu_rr(0x39, a, b); }
-fn x64_test_rr(a: u32, b: u32)    { x64_alu_rr(0x85, a, b); }
+fn x64_cmp_rr(a: u32, b: u32) { x64_alu_rr(0x39, a, b); }
+fn x64_test_rr(a: u32, b: u32) { x64_alu_rr(0x85, a, b); }
 
 // 64-bit ALU reg, sign-extended imm8 or imm32 (ext: 0=ADD, 4=AND, 5=SUB, 6=XOR, 7=CMP, 1=OR)
 fn x64_alu_imm32(ext: u32, dst: u32, imm: i64) {
@@ -365,7 +365,7 @@ fn x64_sub_rsp_imm32_patchable() -> u32 {
 fn x64_patch_sub_rsp_or_nop(off: i64, bytes: i32) {
     if bytes == 0 && off >= 3 {
         let p = off - 3;
-        g_x64_code[p]     = 0x0F;
+        g_x64_code[p] = 0x0F;
         g_x64_code[p + 1] = 0x1F;
         g_x64_code[p + 2] = 0x80;
         g_x64_code[p + 3] = 0x00;
@@ -719,7 +719,7 @@ fn x64_call_import(sym_idx: u32) {
     x64_u32(0);
     g_x64_relocs.push(X64Reloc {
         disp_off: disp_off, next_off: x64_pc(),
-        kind: REL_STUB_BL, sym_idx: sym_idx, addend: 0,
+        kind:     REL_STUB_BL, sym_idx: sym_idx, addend: 0,
     });
 }
 
@@ -731,7 +731,7 @@ fn x64_lea_rel(dst: u32, rel_kind: u8, addend: i64) {
     x64_u32(0);
     g_x64_relocs.push(X64Reloc {
         disp_off: disp_off, next_off: x64_pc(),
-        kind: rel_kind, sym_idx: 0, addend: addend,
+        kind:     rel_kind, sym_idx: 0, addend: addend,
     });
 }
 

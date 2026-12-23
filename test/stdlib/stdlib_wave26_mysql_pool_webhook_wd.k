@@ -51,7 +51,12 @@ thread_fn mock_mysql_server(lst: i64) {
 
         rx.clear();
         let _ = net::read(s0, rx, 4096); // HandshakeResponse41
-        build_ok_pkt(2, tx);
+        // Exercise MySQL 8.4 caching_sha2_password AuthMoreData 0x01 0x03 (fast-auth ok) -> OK
+        var fast_ok: u8[2] = [0x01, 0x03];
+        tx.clear();
+        let _ = mysql::encode_packet(2, fast_ok[..], tx);
+        let _ = net::write_all(s0, tx[..]);
+        build_ok_pkt(3, tx);
         let _ = net::write_all(s0, tx[..]);
 
         rx.clear();

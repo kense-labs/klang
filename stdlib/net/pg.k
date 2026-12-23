@@ -8,15 +8,20 @@ namespace pg;
 import std;
 import net;
 import net.pgwire;
+import tls;
+import context;
+import sql;
 
 root struct Client {
-    fd:              i64     = -1,
-    rx:              u8[>..] = [],
-    rx_pos:          i64     = 0,
-    read_timeout_ms: i32     = 5000,
-    tx_status:       u8      = 'I',
-    last_err_code:   u8[>..] = [],
-    last_err_msg:    u8[>..] = [],
+    fd:              i64          = -1,
+    use_tls:         bool         = false,
+    tls_ch:          tls::Channel = tls::Channel { .. },
+    rx:              u8[>..]      = [],
+    rx_pos:          i64          = 0,
+    read_timeout_ms: i32          = 5000,
+    tx_status:       u8           = 'I',
+    last_err_code:   u8[>..]      = [],
+    last_err_msg:    u8[>..]      = [],
 }
 
 root struct ResultRows {
@@ -42,6 +47,21 @@ fn pg_buf_avail(total_len: i64, pos: i64) -> i64
     ensures exact: result == total_len - pos && result >= 0
 {
     return total_len - pos;
+}
+
+fn pg_ssl_upgrade_ok(reply_byte: u8) -> bool
+    ensures exact: result == (reply_byte == 'S')
+{
+    return reply_byte == 'S';
+}
+
+fn pg_effective_timeout_ms(base_ms: i32, has_deadline: bool, rem_ms: i32) -> i32
+    requires 1 <= base_ms && base_ms <= 600000 && 0 <= rem_ms && rem_ms <= 600000
+    ensures bounded: 0 <= result && result <= base_ms && (has_deadline || result == base_ms) && (!has_deadline || result <= rem_ms)
+{
+    if !has_deadline { return base_ms; }
+    if rem_ms < base_ms { return rem_ms; }
+    return base_ms;
 }
 
 fn rows_clear(r: ResultRows&) {
@@ -72,11 +92,27 @@ fn is_connected(c: const Client&) -> bool {
     return c.fd > 0;
 }
 
+fn tx_write(c: Client&, data: const u8[:]) -> bool {
+    if c.fd <= 0 { return false; }
+    if c.use_tls { return tls::send(c.fd, c.tls_ch, data); }
+    return net::write_all(c.fd, data);
+}
+
+fn rx_fill(c: Client&) -> bool {
+    if c.fd <= 0 { return false; }
+    if c.use_tls { return tls::receive(c.fd, c.tls_ch, c.rx); }
+    return net::read(c.fd, c.rx, 4096) > 0;
+}
+
 fn close(c: Client&) {
     if c.fd > 0 {
         var term: u8[>..] = [];
         pgwire::encode_terminate(term);
-        let _ = net::write_all(c.fd, term[..]);
+        let _ = tx_write(c, term[..]);
+        if c.use_tls {
+            let _ = tls::shutdown(c.fd, c.tls_ch);
+            c.use_tls = false;
+        }
         net::close(c.fd);
         c.fd = -1;
     }
@@ -104,8 +140,7 @@ fn read_msg(c: Client&, tag_out: u8&, frame_out: u8[>..]&) -> bool {
                 break;
             }
         }
-        let n = net::read(c.fd, c.rx, 4096);
-        if n <= 0 { break; }
+        if !rx_fill(c) { break; }
     }
     return got;
 }
@@ -179,14 +214,36 @@ fn connect_trust(c: Client&, host: const u8[:], port: i32, user: const u8[:], db
     return true;
 }
 
-// Connect to PostgreSQL using RFC 5802 / RFC 7677 SCRAM-SHA-256 authentication.
-fn connect_scram(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
-                 db: const u8[:], c_nonce: const u8[:], timeout_ms: i32 = 5000) -> bool {
-    var bare:   u8[>..] = [];
-    var cfirst: u8[>..] = [];
-    if !pgwire::scram_client_first(user, c_nonce, bare, cfirst) { return false; }
-    if !open_tcp_startup(c, host, port, user, db, timeout_ms) { return false; }
+fn open_tls_startup(c: Client&, host: const u8[:], port: i32, user: const u8[:], db: const u8[:],
+                    ca_cert_der: const u8[:], timeout_ms: i32) -> bool {
+    if !pg_valid_port(port) || !pg_valid_timeout(timeout_ms) || ca_cert_der.len == 0 { return false; }
+    close(c);
+    c.last_err_code.clear();
+    c.last_err_msg.clear();
+    let fd = net::connect_tcp(host, port, timeout_ms);
+    if fd <= 0 { return false; }
+    let _ = net::set_timeout(fd, timeout_ms, timeout_ms);
+    c.fd = fd;
+    c.read_timeout_ms = timeout_ms;
+    var ssl_req: u8[>..] = [];
+    pgwire::encode_ssl_request(ssl_req);
+    if !net::write_all(c.fd, ssl_req[..]) { close(c); return false; }
+    var rep: u8[>..] = [];
+    var accepted = false;
+    if net::read(c.fd, rep, 1) != 1 || !pgwire::parse_ssl_reply(rep[..], accepted) || !pg_ssl_upgrade_ok(rep[0]) {
+        close(c);
+        return false;
+    }
+    if !tls::client_handshake(c.fd, host, ca_cert_der, c.tls_ch) { close(c); return false; }
+    c.use_tls = true;
+    var startup: u8[>..] = [];
+    pgwire::encode_startup(user, db, startup);
+    if !tx_write(c, startup[..]) { close(c); return false; }
+    return true;
+}
 
+fn complete_scram_auth(c: Client&, password: const u8[:], c_nonce: const u8[:],
+                       bare: const u8[:], cfirst: const u8[:]) -> bool {
     var tag:   u8      = 0;
     var frame: u8[>..] = [];
     if !read_msg(c, tag, frame) { close(c); return false; }
@@ -200,8 +257,8 @@ fn connect_scram(c: Client&, host: const u8[:], port: i32, user: const u8[:], pa
     if !pgwire::parse_auth_kind(frame[..], msg, akind) || akind != pgwire::PG_AUTH_SASL { close(c); return false; }
 
     var wire: u8[>..] = [];
-    pgwire::encode_sasl_initial("SCRAM-SHA-256", cfirst[..], wire);
-    if !net::write_all(c.fd, wire[..]) { close(c); return false; }
+    pgwire::encode_sasl_initial("SCRAM-SHA-256", cfirst, wire);
+    if !tx_write(c, wire[..]) { close(c); return false; }
 
     // Read AuthenticationSASLContinue (kind=11)
     if !read_msg(c, tag, frame) { close(c); return false; }
@@ -214,10 +271,10 @@ fn connect_scram(c: Client&, host: const u8[:], port: i32, user: const u8[:], pa
     if !pgwire::scram_parse_server_first(s_first, c_nonce, r_nonce, salt, iters) { close(c); return false; }
     var cfinal:        u8[>..] = [];
     var expected_ssig: u8[>..] = [];
-    if !pgwire::scram_client_final(password, bare[..], s_first, r_nonce[..], salt[..], iters, cfinal, expected_ssig) { close(c); return false; }
+    if !pgwire::scram_client_final(password, bare, s_first, r_nonce[..], salt[..], iters, cfinal, expected_ssig) { close(c); return false; }
     wire.clear();
     pgwire::encode_sasl_response(cfinal[..], wire);
-    if !net::write_all(c.fd, wire[..]) { close(c); return false; }
+    if !tx_write(c, wire[..]) { close(c); return false; }
 
     // Read AuthenticationSASLFinal (kind=12) and verify server signature in constant time
     if !read_msg(c, tag, frame) { close(c); return false; }
@@ -235,13 +292,93 @@ fn connect_scram(c: Client&, host: const u8[:], port: i32, user: const u8[:], pa
     return true;
 }
 
+// Connect to PostgreSQL using RFC 5802 / RFC 7677 SCRAM-SHA-256 authentication.
+fn connect_scram(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
+                 db: const u8[:], c_nonce: const u8[:], timeout_ms: i32 = 5000) -> bool {
+    var bare:   u8[>..] = [];
+    var cfirst: u8[>..] = [];
+    if !pgwire::scram_client_first(user, c_nonce, bare, cfirst) { return false; }
+    if !open_tcp_startup(c, host, port, user, db, timeout_ms) { return false; }
+    return complete_scram_auth(c, password, c_nonce, bare[..], cfirst[..]);
+}
+
+// Connect to PostgreSQL with SSLRequest -> pure-K TLS 1.3 upgrade -> SCRAM-SHA-256 authentication.
+fn connect_scram_tls(c: Client&, host: const u8[:], port: i32, user: const u8[:], password: const u8[:],
+                     db: const u8[:], c_nonce: const u8[:], ca_cert_der: const u8[:],
+                     timeout_ms: i32 = 5000) -> bool {
+    var bare:   u8[>..] = [];
+    var cfirst: u8[>..] = [];
+    if !pgwire::scram_client_first(user, c_nonce, bare, cfirst) { return false; }
+    if !open_tls_startup(c, host, port, user, db, ca_cert_der, timeout_ms) { return false; }
+    return complete_scram_auth(c, password, c_nonce, bare[..], cfirst[..]);
+}
+
+fn apply_ctx_timeout(c: Client&, ctx: context::Context&) -> bool {
+    if c.fd <= 0 || context::is_done(ctx) { return false; }
+    let rem, has_dl = context::remaining_ms(ctx);
+    let clamped: i32 = (if rem < 0 { 0 } else if rem > 600000 { 600000 } else { rem }) as! i32;
+    let base = if pg_valid_timeout(c.read_timeout_ms) { c.read_timeout_ms } else { 5000 };
+    let eff = pg_effective_timeout_ms(base, has_dl, clamped);
+    if eff <= 0 { return false; }
+    let _ = net::set_timeout(c.fd, eff, eff);
+    return true;
+}
+
 fn query_simple(c: Client&, sql: const u8[:], rows_out: ResultRows&) -> bool {
     rows_clear(rows_out);
     if c.fd <= 0 { return false; }
     var wire: u8[>..] = [];
     pgwire::encode_query(sql, wire);
-    if !net::write_all(c.fd, wire[..]) { return false; }
+    if !tx_write(c, wire[..]) { return false; }
     return drain_until_ready(c, rows_out, true);
+}
+
+// Execute a query with `context::Context` cancellation/deadline and typed `sql::Params` binding.
+// Closes `c` on transport/cancellation failure so half-read frames never poison a pool.
+fn query_ctx(c: Client&, ctx: context::Context&, sql_text: const u8[:], params: sql::Params&, rows_out: ResultRows&) -> bool {
+    rows_clear(rows_out);
+    if !apply_ctx_timeout(c, ctx) { return false; }
+    c.last_err_code.clear();
+    c.last_err_msg.clear();
+    var bound: u8[>..] = [];
+    var ok = false;
+    if sql::count(params) > 0 {
+        if !sql::bind_query(sql_text, params, bound) { return false; }
+        ok = query_simple(c, bound[..], rows_out);
+    } else {
+        ok = query_simple(c, sql_text, rows_out);
+    }
+    if !ok && (context::is_done(ctx) || c.last_err_code.len == 0) {
+        close(c);
+        return false;
+    }
+    if c.fd > 0 { let _ = net::set_timeout(c.fd, c.read_timeout_ms, c.read_timeout_ms); }
+    return ok;
+}
+
+fn begin_tx(c: Client&, ctx: context::Context&, tx: sql::TxState&) -> bool {
+    if sql::status(tx) != sql::TX_IDLE { return false; }
+    var empty_p = sql::Params { .. };
+    var dummy = ResultRows { .. };
+    if !query_ctx(c, ctx, "BEGIN", empty_p, dummy) { return false; }
+    return sql::begin(tx);
+}
+
+fn commit_tx(c: Client&, ctx: context::Context&, tx: sql::TxState&) -> bool {
+    if sql::status(tx) != sql::TX_ACTIVE { return false; }
+    var empty_p = sql::Params { .. };
+    var dummy = ResultRows { .. };
+    if !query_ctx(c, ctx, "COMMIT", empty_p, dummy) { return false; }
+    return sql::commit(tx);
+}
+
+fn rollback_tx(c: Client&, ctx: context::Context&, tx: sql::TxState&) -> bool {
+    if sql::status(tx) != sql::TX_ACTIVE { return false; }
+    var empty_p = sql::Params { .. };
+    var dummy = ResultRows { .. };
+    let ok = query_ctx(c, ctx, "ROLLBACK", empty_p, dummy);
+    let _ = sql::rollback(tx);
+    return ok;
 }
 
 fn exec_prepared(c: Client&, stmt: const u8[:], sql: const u8[:], params: const u8[:][:], rows_out: ResultRows&) -> bool {
@@ -252,7 +389,7 @@ fn exec_prepared(c: Client&, stmt: const u8[:], sql: const u8[:], params: const 
     pgwire::encode_bind_text("", stmt, params, wire);
     pgwire::encode_execute("", 0, wire);
     pgwire::encode_sync(wire);
-    if !net::write_all(c.fd, wire[..]) { return false; }
+    if !tx_write(c, wire[..]) { return false; }
     return drain_until_ready(c, rows_out, true);
 }
 
@@ -261,7 +398,7 @@ fn close_stmt(c: Client&, stmt: const u8[:]) -> bool {
     var wire: u8[>..] = [];
     pgwire::encode_close_stmt(stmt, wire);
     pgwire::encode_sync(wire);
-    if !net::write_all(c.fd, wire[..]) { return false; }
+    if !tx_write(c, wire[..]) { return false; }
     var dummy = ResultRows { .. };
     return drain_until_ready(c, dummy, false);
 }

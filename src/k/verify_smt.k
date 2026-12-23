@@ -9756,9 +9756,9 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
 
     // Link checks in source order per owner. Reverse insertion preserves the
     // first occurrence when duplicate checks are emitted by specializations.
-    var first_check: i64[>..] = [];
-    var next_check: i64[>..] = [];
-    var has_spec: bool[>..] = [];
+    var first_check: i64[>..]  = [];
+    var next_check:  i64[>..]  = [];
+    var has_spec:    bool[>..] = [];
     while first_check.len < g_ast_fns.len {
         first_check.push(-1);
         has_spec.push(false);
@@ -9807,8 +9807,8 @@ fn comp_verify_smt(out: u8[>..]&, only_prefix: const u8[:], solver_req: const u8
         return vsmt_batch_error(out, "empty or unreadable verification manifest", true);
     }
     var reports: u8[>..] = [];
-    var start: i64 = 0;
-    var count: i64 = 0;
+    var start:   i64     = 0;
+    var count:   i64     = 0;
     var passed = true;
     while start < manifest.len {
         var end = start;
@@ -9863,7 +9863,7 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                    emit_repro_dir: const u8[:], emit_bmc_path: const u8[:],
                    sarif_path:     const u8[:], cert_path: const u8[:],
                    exe_path:       const u8[:],
-                   opts: VsmtOpts, first_check: const i64[:], next_check: const i64[:],
+                   opts:           VsmtOpts, first_check: const i64[:], next_check: const i64[:],
                    has_spec: const bool[:], prog_ffi: const u32[:], program_key: const u8[:]) -> i64 {
     let use_builtin = !opts.cross_check && (solver_req.len == 0 || sh_bytes_eq(solver_req, "builtin"));
     var solver_path: u8[>..] = [];
@@ -9965,7 +9965,7 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
         let primary_sp = if fn_specs.len > 0 { fn_specs[0] } else { NO_ID };
 
         // Hash a specialization's typed body once, even with many postconditions.
-        var spec_keys: u8[>..] = [];
+        var spec_keys:   u8[>..]            = [];
         var smt_pool:    u8[>..]            = [];
         var smt_results: VsmtClauseRes[>..] = [];
         var smt_lines:   u32[>..]           = [];

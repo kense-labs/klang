@@ -416,15 +416,6 @@ static inline uint64_t k_sub_borrow_u64(uint64_t a, uint64_t b, uint64_t borrow_
 }
 #endif
 
-static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
-    if (a.len != b.len) return 0;
-    volatile uint8_t diff = 0;
-    for (int64_t i = 0; i < a.len; i++) {
-        diff = (uint8_t)(diff | (uint8_t)(a.data[i] ^ b.data[i]));
-    }
-    return diff == 0 ? 1 : 0;
-}
-
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
 #define K_CT_BARRIER_U64(m) __asm__ volatile("" : "+r"(m))
 #define K_CT_MEM_BARRIER(p) __asm__ volatile("" : : "r"(p) : "memory")
@@ -436,6 +427,18 @@ static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
 #define K_CT_BARRIER_U64(m) do { volatile uint64_t _vm = (m); (m) = _vm; } while (0)
 #define K_CT_MEM_BARRIER(p) do { (void)(p); } while (0)
 #endif
+
+static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
+    if (a.len != b.len) return 0;
+    uint64_t diff = 0;
+    const volatile uint8_t *pa = (const volatile uint8_t *)a.data;
+    const volatile uint8_t *pb = (const volatile uint8_t *)b.data;
+    for (int64_t i = 0; i < a.len; i++) {
+        diff |= (uint64_t)(pa[i] ^ pb[i]);
+    }
+    K_CT_BARRIER_U64(diff);
+    return (uint8_t)(1u & (uint32_t)((diff - 1ull) >> 63));
+}
 
 static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {
     uint64_t nz = (cond | (0ull - cond)) >> 63;
@@ -649,32 +652,6 @@ K_API int64_t k_slice_pool_regrow(k_rref nodes, void *tree, int64_t len, int64_t
    `items`, elements of `elem` bytes; 0 means an OS request failed. */
 K_API uint8_t k_slice_pool_trim(k_rref nodes, void *tree, sl_u8 items, int64_t elem,
                                   const k_loc *at);
-/* Tensor & DLPack v0.8 / v1.0 zero-copy C ABI exchange (stdlib/tensor.k). */
-K_API uint64_t k_dlpack_alloc_cpu(uint8_t code, uint8_t bits, uint16_t lanes,
-                                  int32_t ndim, sl_u8 shape_bytes);
-K_API void k_dlpack_release(uint64_t token);
-K_API uint64_t k_dlpack_from_v0(uint64_t ptr);
-K_API uint64_t k_dlpack_from_v1(uint64_t ptr);
-K_API uint64_t k_dlpack_to_v0(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
-                              sl_u8 strides_bytes, uint64_t byte_offset);
-K_API uint64_t k_dlpack_to_v1(uint64_t token, int32_t ndim, sl_u8 shape_bytes,
-                              sl_u8 strides_bytes, uint64_t byte_offset, uint64_t flags);
-K_API void k_dlpack_delete_v0(uint64_t ptr);
-K_API void k_dlpack_delete_v1(uint64_t ptr);
-K_API uint8_t k_dlpack_is_valid(uint64_t token);
-K_API int32_t k_dlpack_device_type(uint64_t token);
-K_API int32_t k_dlpack_device_id(uint64_t token);
-K_API uint8_t k_dlpack_dtype_code(uint64_t token);
-K_API uint8_t k_dlpack_dtype_bits(uint64_t token);
-K_API uint16_t k_dlpack_dtype_lanes(uint64_t token);
-K_API int32_t k_dlpack_ndim(uint64_t token);
-K_API int64_t k_dlpack_shape_at(uint64_t token, int32_t axis);
-K_API int64_t k_dlpack_stride_at(uint64_t token, int32_t axis);
-K_API uint64_t k_dlpack_byte_offset(uint64_t token);
-K_API uint64_t k_dlpack_data_ptr(uint64_t token);
-K_API uint64_t k_dlpack_flags(uint64_t token);
-K_API uint8_t k_dlpack_cpu_read(uint64_t token, uint64_t offset_bytes, sl_u8 dst);
-K_API uint8_t k_dlpack_cpu_write(uint64_t token, uint64_t offset_bytes, sl_u8 src);
 /* Typed C -> K callback thread/re-entry gates and cross-thread bridge (stdlib/ffi.k). */
 K_API void k_cb_bind_thread(void);
 K_API uint8_t k_cb_is_owner_thread(void);
@@ -786,3 +763,9 @@ K_API int64_t k_tls_write_some(uint64_t h, sl_u8 data);
 K_API int32_t k_tls_pending(uint64_t h);
 K_API void k_tls_last_error(uint64_t h, k_rref out);
 K_API void k_tls_close(uint64_t h, uint8_t abortive);
+/* GA-2/GA-3: OS root CA bundle loader, CPU sampling profiler, memory snapshot, backtrace. */
+K_API uint8_t k_os_load_system_roots(k_rref out);
+K_API uint8_t k_prof_start(int32_t hz);
+K_API uint8_t k_prof_stop(k_rref out);
+K_API uint8_t k_rt_mem_snapshot(k_rref out);
+K_API uint8_t k_rt_backtrace(k_rref out);
