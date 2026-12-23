@@ -26,7 +26,7 @@ fn main() { assert(inc(plain(3)) == 4); }
     def verify(*args, prefix="inc", ok=True):
         cmd = [compiler, "verify", source, "--solver", "builtin", "--stats", "--json",
                "--only", prefix, *args]
-        run = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=30)
+        run = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
         assert run.returncode == (0 if ok else 1), (run.stdout, run.stderr)
         report = json.loads(run.stdout)
         assert report["ok"] is ok and report["solver"] == "builtin", report
@@ -77,7 +77,7 @@ fn main() { assert(inc(plain(3)) == 4); }
         manifest.write_bytes(text.encode())
         cmd = [compiler, "verify", source, "--solver", "builtin", "--stats", "--json",
                "--only", selector, *args]
-        result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
         assert result.returncode == (0 if ok else 1), (result.stdout, result.stderr)
         report = json.loads(result.stdout)
         assert report["ok"] is ok, report

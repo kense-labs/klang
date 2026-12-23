@@ -833,7 +833,9 @@ fn ds_find_prev_hashes(prev: const u8[:], kind: const u8[:], qname: const u8[:],
     while pos < prev.len {
         var eol = sh_find_byte(prev, pos, '\n');
         if eol < 0 { eol = prev.len; }
-        let line = prev[pos..eol];
+        var line_end = eol;
+        if line_end > pos && prev[line_end - 1] == '\r' { line_end -= 1; }
+        let line = prev[pos..line_end];
         pos = eol + 1;
         let t1 = sh_find_byte(line, 0, '\t');
         if t1 < 0 { continue; }

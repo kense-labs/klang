@@ -9,6 +9,7 @@
 """
 import json
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_EXE = ROOT / "build" / "k"
+
+
+def supports_native_backend() -> bool:
+    sys_name = platform.system().lower()
+    mach = platform.machine().lower()
+    return (
+        (sys_name == "darwin" and mach in ("arm64", "aarch64"))
+        or (sys_name == "linux" and mach in ("x86_64", "amd64"))
+        or (sys_name == "windows" and mach in ("x86_64", "amd64"))
+    )
 
 
 def run(cmd, cwd):
@@ -165,7 +176,8 @@ def test_positive_backends(exe: str):
         assert_eq(r_jit.stdout.strip(), "M2_OK", f"JIT output mismatch: {r_jit.stdout!r}")
 
         # 2. Native C11 (`k build`)
-        bin_c = root / "m2_c"
+        exe_suf = ".exe" if os.name == "nt" else ""
+        bin_c = root / f"m2_c{exe_suf}"
         r_bc = run([exe, "build", "-o", str(bin_c), str(src)], cwd=root)
         assert_eq(r_bc.returncode, 0, f"C11 build failed:\n{r_bc.stdout}\n{r_bc.stderr}")
         r_rc = run([str(bin_c)], cwd=root)
@@ -173,8 +185,9 @@ def test_positive_backends(exe: str):
         assert_eq(r_rc.stdout.strip(), "M2_OK", "C11 output mismatch")
 
         # 3. Pure-K native backend (`--backend=native`, synchronous subset without async)
-        sync_src = root / "m2_sync.k"
-        sync_src.write_text("""\
+        if supports_native_backend():
+            sync_src = root / "m2_sync.k"
+            sync_src.write_text("""\
 enum E1 { A }
 enum E2 { B { v: i64 } }
 fn f1(x: i64) -> i64 fails { E1 } { if x == 0 { fail E1.A; } return x + 1; }
@@ -190,12 +203,12 @@ fn main() {
     print("M2_NATIVE_OK\\n");
 }
 """)
-        bin_nat = root / "m2_nat"
-        r_bn = run([exe, "build", "--backend=native", "-o", str(bin_nat), str(sync_src)], cwd=root)
-        assert_eq(r_bn.returncode, 0, f"native backend build failed:\n{r_bn.stdout}\n{r_bn.stderr}")
-        r_rn = run([str(bin_nat)], cwd=root)
-        assert_eq(r_rn.returncode, 0, f"native backend run failed: {r_rn.stderr}")
-        assert_eq(r_rn.stdout.strip(), "M2_NATIVE_OK", "native backend output mismatch")
+            bin_nat = root / f"m2_nat{exe_suf}"
+            r_bn = run([exe, "build", "--backend=native", "-o", str(bin_nat), str(sync_src)], cwd=root)
+            assert_eq(r_bn.returncode, 0, f"native backend build failed:\n{r_bn.stdout}\n{r_bn.stderr}")
+            r_rn = run([str(bin_nat)], cwd=root)
+            assert_eq(r_rn.returncode, 0, f"native backend run failed: {r_rn.stderr}")
+            assert_eq(r_rn.stdout.strip(), "M2_NATIVE_OK", "native backend output mismatch")
 
 
 def test_negative_rejections(exe: str):

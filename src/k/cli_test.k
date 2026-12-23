@@ -375,7 +375,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             qcmd.append(fpath); qcmd.push(0);
             qcmd.push(0);
             let qrc, qfl = fs_run_proc_capture(qcmd[..], 30000, 1048576, aff_lines);
-            if (qfl & 1) != 0 && qrc == 0 && !sh_starts_with(aff_lines[..], "*ALL*\n") {
+            if (qfl & 1) != 0 && qrc == 0 && !sh_starts_with(aff_lines[..], "*ALL*\n") &&
+               !sh_starts_with(aff_lines[..], "*ALL*\r\n") {
                 aff_all = false;
             }
         }
@@ -409,7 +410,9 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                     while lp < aff_lines.len {
                         var le = sh_find_byte(aff_lines[..], lp, '\n');
                         if le < 0 { le = aff_lines.len; }
-                        if sh_bytes_eq(aff_lines[lp..le], fnm) { is_aff = true; break; }
+                        var line_end = le;
+                        if line_end > lp && aff_lines[line_end - 1] == '\r' { line_end -= 1; }
+                        if sh_bytes_eq(aff_lines[lp..line_end], fnm) { is_aff = true; break; }
                         lp = le + 1;
                     }
                 }

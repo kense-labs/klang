@@ -6,6 +6,8 @@
   3. Deterministic property testing (`stdlib/testing.k` `Tape`, `MemFs`, `FakeClock`) & `k test --seed <u64>`.
 """
 import json
+import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_EXE = ROOT / "build" / "k"
+
+
+def supports_native_backend() -> bool:
+    sys_name = platform.system().lower()
+    mach = platform.machine().lower()
+    return (
+        (sys_name == "darwin" and mach in ("arm64", "aarch64"))
+        or (sys_name == "linux" and mach in ("x86_64", "amd64"))
+        or (sys_name == "windows" and mach in ("x86_64", "amd64"))
+    )
 
 
 def run(cmd, cwd):
@@ -78,12 +90,14 @@ fn main() {
         assert_eq(r_jit.returncode, 0, f"ref JIT failed: {r_jit.stderr}")
         assert_eq(r_jit.stdout.strip(), "M4_REF_OK", "ref JIT output")
 
-        bin_nat = root / "ref_nat"
-        r_bn = run([exe, "build", "--backend=native", "-o", str(bin_nat), str(ok_src)], cwd=root)
-        assert_eq(r_bn.returncode, 0, f"ref native build failed: {r_bn.stderr}")
-        r_rn = run([str(bin_nat)], cwd=root)
-        assert_eq(r_rn.returncode, 0, f"ref native run failed: {r_rn.stderr}")
-        assert_eq(r_rn.stdout.strip(), "M4_REF_OK", "ref native output")
+        if supports_native_backend():
+            exe_suf = ".exe" if os.name == "nt" else ""
+            bin_nat = root / f"ref_nat{exe_suf}"
+            r_bn = run([exe, "build", "--backend=native", "-o", str(bin_nat), str(ok_src)], cwd=root)
+            assert_eq(r_bn.returncode, 0, f"ref native build failed: {r_bn.stderr}")
+            r_rn = run([str(bin_nat)], cwd=root)
+            assert_eq(r_rn.returncode, 0, f"ref native run failed: {r_rn.stderr}")
+            assert_eq(r_rn.stdout.strip(), "M4_REF_OK", "ref native output")
 
         # 3. Fail-closed: violating refined return type produces a Counterexample!
         bad_src = root / "ref_bad.k"
