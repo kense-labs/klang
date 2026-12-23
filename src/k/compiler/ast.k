@@ -136,6 +136,9 @@ const NK_QUANT:         u8 = 40;
 const NK_PROVE_BY:      u8 = 41; // `prove(cond) by { ... }` (flags=0), `by(compute)` (NF_FLAG0), `by(bit_vector)` (NF_FLAG1)
 const NK_REVEAL:        u8 = 42; // `reveal(fn_path);` local opaque spec fn reveal
 const NK_BROADCAST_USE: u8 = 43; // `broadcast use lemma_path;` ambient lemma activation
+const NK_TRY_PROP:      u8 = 44; // `expr?` checked error / optional propagation
+const NK_FAIL:          u8 = 45; // `fail expr;` typed error return inside `fails { ... }`
+const NK_CATCH:         u8 = 46; // `expr catch [|e|] body` inline error handler
 
 // Node flags (per-kind bit meanings)
 const NF_FLAG0: u16 = 1;  // IntLit.uns, BoolLit.val, StrLit.multiline, AsCast.unchecked, Dot.optchain,
@@ -436,6 +439,11 @@ struct AstFn {
     deco_result_source: u32     = NO_ID, // FnId
     deco_public:        u32     = NO_ID, // FnId
     deco_written:       u32     = NO_ID, // Block NodeId
+    fails_off:          u32     = 0,     // Declared `fails { E1, ... }` types in g_ast_type_ids
+    fails_len:          u32     = 0,
+    fails_res_enum:     u32     = NO_ID, // Synthesized __k_res_<fn> EnumId
+    fails_err_enum:     u32     = NO_ID, // Synthesized __k_err_<fn> EnumId (when fails_len >= 2)
+    fails_ok_ty:        u32     = NO_ID, // Original Ok return TypeId (NO_ID for void)
 }
 
 struct AstStruct {
@@ -495,8 +503,14 @@ struct AstEnum {
     generics_len: u32     = 0,
     vars_off:     u32     = 0,
     vars_len:     u32     = 0,
-    decos_off:    u32     = 0,
-    decos_len:    u32     = 0,
+    decos_off:      u32     = 0,
+    decos_len:      u32     = 0,
+    is_fails_res:   bool    = false,
+    fails_is_void:  bool    = false,
+    fails_err_enum: u32     = NO_ID,
+    fails_ok_ty:    u32     = NO_ID,
+    fails_off:      u32     = 0,
+    fails_len:      u32     = 0,
 }
 
 struct AstAlias {

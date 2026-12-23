@@ -1168,6 +1168,27 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
         dump_operand(out, n.a, ind, false);
         return;
     }
+    if k == NK_TRY_PROP {
+        dump_operand(out, n.a, ind, false);
+        out.push('?');
+        return;
+    }
+    if k == NK_FAIL {
+        out.append("fail ");
+        dump_operand(out, n.a, ind, false);
+        return;
+    }
+    if k == NK_CATCH {
+        dump_operand(out, n.a, ind, false);
+        out.append(" catch ");
+        if n.text.len > 0 {
+            out.push('|');
+            out.append(ast_str(n.text));
+            out.append("| ");
+        }
+        dump_node(out, n.b, ind);
+        return;
+    }
     if k == NK_IFEXPR {
         out.append("if ");
         dump_operand(out, n.a, ind, false);

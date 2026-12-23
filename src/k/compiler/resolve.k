@@ -460,8 +460,13 @@ recursive fn eb_walk_node(nid: u32) {
         eb_walk_node(n.b);
         return;
     }
-    if k == NK_REVEAL || k == NK_BROADCAST_USE {
+    if k == NK_REVEAL || k == NK_BROADCAST_USE || k == NK_TRY_PROP || k == NK_FAIL {
         eb_walk_node(n.a);
+        return;
+    }
+    if k == NK_CATCH {
+        eb_walk_node(n.a);
+        eb_walk_node(n.b);
         return;
     }
     if k == NK_SLICEEXPR || k == NK_IFEXPR || k == NK_QUANT {

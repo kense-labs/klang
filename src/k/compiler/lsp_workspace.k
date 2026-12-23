@@ -10,6 +10,7 @@ import .ast;
 import .parser;
 import .dump;
 import .program;
+import .fails_lower;
 import .resolve;
 import .clone;
 import .tc_state;
@@ -950,6 +951,7 @@ fn lsp_ws_analyze_root(ri: i64, cancellable: bool) {
     let load_errs = comp_load_program_fs_ov(rpath[..], sdirs[..], "", false);
     var parsed = false;
     if load_errs == 0 || g_prog_files.len > 0 {
+        if ast_error_count() == 0 { let _ = comp_lower_fails_all(); }
         if ast_error_count() == 0 { let _ = comp_lower_async_all(); }
         let _ = comp_resolve_types();
         parsed = true;

@@ -41,11 +41,12 @@ recursive fn ps_contains_await(nid: u32) -> bool {
     if k == NK_IFEXPR {
         return ps_contains_await(n.a) || ps_contains_await(n.b) || ps_contains_await(n.c);
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_PROVE_BY {
+    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_PROVE_BY || k == NK_CATCH {
         return ps_contains_await(n.a) || ps_contains_await(n.b);
     }
     if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_EARLYBLOCK ||
-       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC || k == NK_REVEAL || k == NK_BROADCAST_USE {
+       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC || k == NK_REVEAL || k == NK_BROADCAST_USE ||
+       k == NK_TRY_PROP || k == NK_FAIL {
         return ps_contains_await(n.a);
     }
     if k == NK_SLICEEXPR || k == NK_QUANT {
@@ -171,13 +172,14 @@ recursive fn ps_validate_async_node(p: ParseState&, src: const u8[:], nid: u32) 
         ps_validate_async_node(p, src, n.c);
         return;
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_PROVE_BY {
+    if k == NK_WHILE || k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_PROVE_BY || k == NK_CATCH {
         ps_validate_async_node(p, src, n.a);
         ps_validate_async_node(p, src, n.b);
         return;
     }
     if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_EARLYBLOCK ||
-       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC || k == NK_REVEAL || k == NK_BROADCAST_USE {
+       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_INCDEC || k == NK_REVEAL || k == NK_BROADCAST_USE ||
+       k == NK_TRY_PROP || k == NK_FAIL {
         ps_validate_async_node(p, src, n.a);
         return;
     }
@@ -1639,6 +1641,38 @@ recursive fn ps_parse_postfix(p: ParseState&, src: const u8[:]) -> u32 {
             }
             continue;
         }
+        if k == TK_QUESTION {
+            ps_next(p, src);
+            e = ps_finish(p, ast_new_node(AstNode {
+                kind: NK_TRY_PROP,
+                line: line,
+                col:  col,
+                a:    e,
+            }));
+            continue;
+        }
+        if ps_at_ident(p, src, "catch") &&
+           (ps_peek_kind(p, 1) == TK_BITOR || ps_peek_kind(p, 1) == TK_LCURLY) {
+            ps_next(p, src); // 'catch'
+            var binder = AstSpan {};
+            if ps_is_next(p, src, TK_BITOR) {
+                binder = ps_expect_ident(p, src, "catch error binder");
+                if p.failed { return NO_ID; }
+                ps_expect(p, src, TK_BITOR, "catch error binder");
+                if p.failed { return NO_ID; }
+            }
+            let body = ps_parse_expr(p, src);
+            if p.failed { return NO_ID; }
+            e = ps_finish(p, ast_new_node(AstNode {
+                kind: NK_CATCH,
+                line: line,
+                col:  col,
+                a:    e,
+                b:    body,
+                text: binder,
+            }));
+            continue;
+        }
         if k == TK_AS {
             ps_next(p, src);
             if ps_kind(p) == TK_NOT { ps_role(p, TR_GLUE_LEFT); }
@@ -2997,6 +3031,27 @@ recursive fn ps_parse_statement(p: ParseState&, src: const u8[:], blk_base: i64)
         if p.failed { return false, NO_ID; }
         g_tmp_nodes.push(d);
         return true, NO_ID;
+    } else if ps_at_ident(p, src, "fail") {
+        let nk = ps_peek_kind(p, 1);
+        if nk != TK_LPAREN && nk != TK_ASSIGN && nk != TK_DOT && nk != TK_COMMA &&
+           nk != TK_SEMI && nk != TK_RPAREN && nk != TK_RCURLY && nk != TK_LBRACKET &&
+           nk != TK_EQ && nk != TK_NEQ && nk != TK_PLUSEQ && nk != TK_COLON {
+            let fl, fc = ps_cur_line_col(p);
+            ps_next(p, src); // 'fail'
+            let e_val = ps_parse_expr(p, src);
+            if p.failed { return false, NO_ID; }
+            let fn_node = ps_finish(p, ast_new_node(AstNode {
+                kind: NK_FAIL,
+                line: fl,
+                col:  fc,
+                a:    e_val,
+            }));
+            if ps_is_next(p, src, TK_SEMI) {
+                g_tmp_nodes.push(fn_node);
+                return true, NO_ID;
+            }
+            return true, fn_node;
+        }
     }
     return ps_parse_expr_stmt(p, src, true);
 }
@@ -4413,6 +4468,32 @@ recursive fn ps_parse_fn_decl(
             if !ps_is_next(p, src, TK_COMMA) { break; }
         }
     }
+    var roff_pre: u32 = 0;
+    var rlen_pre: u32 = 0;
+    if !p.failed { roff_pre, rlen_pre = ast_commit_types(rbase); }
+    else { ast_pop_tmp_types(rbase); }
+
+    let fbase = g_tmp_types.len;
+    if !p.failed && ps_at_ident(p, src, "fails") && ps_peek_kind(p, 1) == TK_LCURLY {
+        if (fflags & FNF_EXTERN) != 0 {
+            ps_fail(p, src, "extern fn cannot declare fails { ... }");
+        } else if rlen_pre > 1 {
+            ps_fail(p, src, "fails { ... } currently supports single-value or void return functions");
+        } else {
+            ps_next(p, src); // 'fails'
+            ps_expect(p, src, TK_LCURLY, "fails error set");
+            while !p.failed && ps_kind(p) != TK_RCURLY {
+                let et = ps_parse_type(p, src);
+                if p.failed { break; }
+                g_tmp_types.push(et);
+                if !ps_is_next(p, src, TK_COMMA) { break; }
+            }
+            if !p.failed { ps_expect(p, src, TK_RCURLY, "fails error set"); }
+            if !p.failed && g_tmp_types.len == fbase {
+                ps_fail(p, src, "fails { ... } must declare at least one error type");
+            }
+        }
+    }
 
     let cbase = g_tmp_contracts.len;
     var dec_expr = NO_ID;
@@ -4502,7 +4583,7 @@ recursive fn ps_parse_fn_decl(
 
     if p.failed {
         ast_pop_tmp_params(pbase);
-        ast_pop_tmp_types(rbase);
+        ast_pop_tmp_types(fbase);
         ast_pop_tmp_contracts(cbase);
         if nested || inblock || p.tentative > 0 { return NO_ID; }
         if p.pendingdot == NO_ID { ps_report_current_err(p); }
@@ -4519,7 +4600,9 @@ recursive fn ps_parse_fn_decl(
     }
 
     let poff, plen = ast_commit_params(pbase);
-    let roff, rlen = ast_commit_types(rbase);
+    let roff = roff_pre;
+    let rlen = rlen_pre;
+    let foff, flen = ast_commit_types(fbase);
     let coff, clen = ast_commit_contracts(cbase);
     if (fflags & FNF_EXPORT) != 0 && cname.len == 0 { cname = name; }
 
@@ -4547,6 +4630,8 @@ recursive fn ps_parse_fn_decl(
     g_ast_fns[fn_id as i64].params_len = plen;
     g_ast_fns[fn_id as i64].rets_off = roff;
     g_ast_fns[fn_id as i64].rets_len = rlen;
+    g_ast_fns[fn_id as i64].fails_off = foff;
+    g_ast_fns[fn_id as i64].fails_len = flen;
     g_ast_fns[fn_id as i64].contracts_off = coff;
     g_ast_fns[fn_id as i64].contracts_len = clen;
     g_ast_fns[fn_id as i64].decreases = dec_expr;

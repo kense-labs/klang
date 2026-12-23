@@ -2174,13 +2174,25 @@ recursive fn tc_check_conditional_binary(nid: u32, expected: u32, n: AstNode) ->
     }
 
     if op == TK_QQUESTION {
+        let q_lm = g_tc_flow_locs.len;
+        let q_gm = g_tc_flow_glbs.len;
+        let q_km = g_tc_flow_kills.len;
+        let q_snap = tc_flow_save();
         let lv = tc_check_expr(n.a, NO_ID);
-        if tc_stopped() { return tc_val_void(); }
+        if tc_stopped() { tc_flow_pop(q_lm, q_gm, q_km); return tc_val_void(); }
         let lv_isnull = (lv.flags & VALF_ISNULL) != 0;
         let lt = g_ast_types[lv.type_id as i64];
+        // Blood-inspired `fails { ... }` fallback sugar: `fallible_expr ?? default`
+        if !lv_isnull && lt.kind == TY_ENUM && lt.sub != NO_ID && lt.sub < g_ast_enums.len &&
+           g_ast_enums[lt.sub as i64].is_fails_res {
+            tc_flow_restore(q_snap);
+            tc_flow_pop(q_lm, q_gm, q_km);
+            return tc_lower_fails_catch_or_coalesce(nid, n.a, n.b, AstSpan {}, lt.sub, expected);
+        }
+        tc_flow_pop(q_lm, q_gm, q_km);
         let l_narr_opt = tc_is_narrowed_opt(n.a);
         if !lv_isnull && !l_narr_opt && (lt.kind != TY_REF || (lt.flags & TYF_OPTIONAL) == 0) {
-            tc_error_node(nid, "left operand of ?? must be an optional");
+            tc_error_node(nid, "left operand of ?? must be an optional or fallible expression");
             return lv;
         }
         var sub = if lv_isnull { NO_ID } else if lt.kind == TY_REF { lt.sub } else { lv.type_id };
@@ -19847,7 +19859,440 @@ recursive fn tc_check_stmt(nid: u32) -> TcVal {
         tc_error_node(nid, "cannot infer the element type of []: a statement gives it none (§4.2)");
         return tc_val_void();
     }
+    if !tc_stopped() && sv.type_id != NO_ID && sv.type_id < g_ast_types.len {
+        let svt = g_ast_types[sv.type_id as i64];
+        if svt.kind == TY_ENUM && svt.sub != NO_ID && svt.sub < g_ast_enums.len &&
+           g_ast_enums[svt.sub as i64].is_fails_res {
+            tc_error_node(nid, "unhandled error from fallible expression (use '?', 'catch', or '??')");
+            return tc_val_void();
+        }
+    }
     return sv;
+}
+
+// ============================================================================
+// Blood-Inspired Checked Error Sets (`fails { ... }`, `fail`, `?`, `catch`, `??`)
+// ============================================================================
+
+fn tc_cur_fails_res_enum() -> u32 {
+    let sp_id = tc_cur_spec();
+    if sp_id == NO_ID || sp_id >= g_tc_specs.len { return NO_ID; }
+    let sp = g_tc_specs[sp_id as i64];
+    if sp.rets_len != 1 { return NO_ID; }
+    let rt = g_tc_type_ids[sp.rets_off as i64];
+    if rt == NO_ID || rt >= g_ast_types.len { return NO_ID; }
+    let t = g_ast_types[rt as i64];
+    if t.kind == TY_ENUM && t.sub != NO_ID && t.sub < g_ast_enums.len &&
+       g_ast_enums[t.sub as i64].is_fails_res {
+        return t.sub;
+    }
+    return NO_ID;
+}
+
+fn tc_fails_find_err_idx(res_en_id: u32, err_ty: u32) -> i32 {
+    var cmp_ty = err_ty;
+    if cmp_ty != NO_ID && cmp_ty < g_ast_types.len && g_ast_types[cmp_ty as i64].kind == TY_VARIANT {
+        cmp_ty = g_ast_types[cmp_ty as i64].sub;
+    }
+    let en = g_ast_enums[res_en_id as i64];
+    var i: u32 = 0;
+    while i < en.fails_len {
+        let dt = tc_subst(g_ast_type_ids[(en.fails_off + i) as i64]);
+        if tc_type_eq(dt, cmp_ty) { return i as i32; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn tc_make_variant_structlit(en_id: u32, var_idx: u32, fld_name: const u8[:], val_nid: u32,
+                             fileidx: i32, line: u32, col: u32) -> u32 {
+    let en = g_ast_enums[en_id as i64];
+    let vdecl = g_ast_variants[(en.vars_off + var_idx) as i64];
+    let en_ty = ast_new_type(AstType {
+        kind:    TY_ENUM,
+        fileidx: fileidx as i16,
+        line:    line,
+        col:     col,
+        sub:     en_id,
+        name:    en.name,
+        ns:      en.ns,
+    });
+    let vty = ast_new_type(AstType {
+        kind:        TY_VARIANT,
+        fileidx:     fileidx as i16,
+        line:        line,
+        col:         col,
+        sub:         en_ty,
+        variant_idx: var_idx,
+        name:        vdecl.name,
+    });
+    let ibase = g_tmp_inits.len;
+    g_tmp_inits.push(AstFieldInit {
+        name: ast_text_add(fld_name),
+        val:  val_nid,
+    });
+    let ioff, ilen = ast_commit_inits(ibase);
+    let sidx = g_ast_slits.len as u32;
+    g_ast_slits.push(AstStructLitData {
+        type_id:   vty,
+        inits_off: ioff,
+        inits_len: ilen,
+    });
+    return ast_new_node(AstNode {
+        kind:    NK_STRUCTLIT,
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        b:       sidx,
+    });
+}
+
+fn tc_make_pat_dot(vname: AstSpan, fileidx: i32, line: u32, col: u32) -> u32, u32 {
+    let id_node = ast_new_node(AstNode {
+        kind:    NK_IDENT,
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        text:    vname,
+    });
+    let pbase = g_tmp_patitems.len;
+    g_tmp_patitems.push(AstPatItem { lo: id_node, dot: true });
+    return ast_commit_patitems(pbase);
+}
+
+fn tc_make_err_return_stmt(caller_res_en: u32, err_payload_nid: u32,
+                           fileidx: i32, line: u32, col: u32) -> u32 {
+    let res_err = tc_make_variant_structlit(caller_res_en, 1, "err", err_payload_nid, fileidx, line, col);
+    let nbase = g_tmp_nodes.len;
+    g_tmp_nodes.push(res_err);
+    let roff, rlen = ast_commit_nodes(nbase);
+    let ret_n = ast_new_node(AstNode {
+        kind:    NK_RETURN,
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        a:       roff,
+        b:       rlen,
+    });
+    let sbase = g_tmp_nodes.len;
+    g_tmp_nodes.push(ret_n);
+    let soff, slen = ast_commit_nodes(sbase);
+    return ast_new_node(AstNode {
+        kind:    NK_BLOCK,
+        fileidx: fileidx,
+        line:    line,
+        col:     col,
+        a:       soff,
+        b:       slen,
+        c:       NO_ID,
+    });
+}
+
+recursive fn tc_lower_fails_catch_or_coalesce(nid: u32, scr_nid: u32, handler_nid: u32,
+                                              binder: AstSpan, cal_en_id: u32, expected: u32) -> TcVal {
+    let n = g_ast_nodes[nid as i64];
+    let cal_en = g_ast_enums[cal_en_id as i64];
+    let ok_sp = ast_text_add("Ok");
+    let err_sp = ast_text_add("Err");
+
+    // Arm 0: `.Ok => {}` (if void) or `.Ok __k_ok => __k_ok.val`
+    let ok_poff, ok_plen = tc_make_pat_dot(ok_sp, n.fileidx, n.line, n.col);
+    var ok_body = NO_ID;
+    var ok_binder = AstSpan {};
+    if cal_en.fails_is_void {
+        ok_body = ast_new_node(AstNode {
+            kind: NK_BLOCK, fileidx: n.fileidx, line: n.line, col: n.col,
+            a: 0, b: 0, c: NO_ID,
+        });
+    } else {
+        ok_binder = ast_text_add("__k_ok");
+        let ok_id = ast_new_node(AstNode {
+            kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col,
+            text: ok_binder,
+        });
+        ok_body = ast_new_node(AstNode {
+            kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
+            a: ok_id, text: ast_text_add("val"),
+        });
+    }
+
+    // Arm 1: `.Err __k_er => { let <binder> = __k_er.err; <handler> }` (or `.Err => <handler>`)
+    let er_poff, er_plen = tc_make_pat_dot(err_sp, n.fileidx, n.line, n.col);
+    var er_binder = AstSpan {};
+    var er_body = handler_nid;
+    if binder.len > 0 {
+        er_binder = ast_text_add("__k_er");
+        let er_id = ast_new_node(AstNode {
+            kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col,
+            text: er_binder,
+        });
+        let er_field = ast_new_node(AstNode {
+            kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
+            a: er_id, text: ast_text_add("err"),
+        });
+        let sp_base = g_tmp_spans.len;
+        g_tmp_spans.push(binder);
+        let noff, nlen = ast_commit_spans(sp_base);
+        let ibase = g_tmp_nodes.len;
+        g_tmp_nodes.push(er_field);
+        let ioff, ilen = ast_commit_nodes(ibase);
+        let vd_idx = g_ast_vardecls.len as u32;
+        g_ast_vardecls.push(AstVarDeclData {
+            names_off: noff, names_len: nlen,
+            inits_off: ioff, inits_len: ilen,
+        });
+        let vd_node = ast_new_node(AstNode {
+            kind: NK_VARDECL, fileidx: n.fileidx, line: n.line, col: n.col,
+            b: vd_idx,
+        });
+        let sbase = g_tmp_nodes.len;
+        g_tmp_nodes.push(vd_node);
+        let soff, slen = ast_commit_nodes(sbase);
+        er_body = ast_new_node(AstNode {
+            kind: NK_BLOCK, fileidx: n.fileidx, line: n.line, col: n.col,
+            a: soff, b: slen, c: handler_nid,
+        });
+    }
+
+    let abase = g_tmp_arms.len;
+    g_tmp_arms.push(AstMatchArm {
+        items_off: ok_poff, items_len: ok_plen, binder: ok_binder, body: ok_body,
+    });
+    g_tmp_arms.push(AstMatchArm {
+        items_off: er_poff, items_len: er_plen, binder: er_binder, body: er_body,
+    });
+    let aoff, alen = ast_commit_arms(abase);
+
+    g_ast_nodes[nid as i64].kind = NK_MATCHEXPR;
+    g_ast_nodes[nid as i64].a = scr_nid;
+    g_ast_nodes[nid as i64].b = aoff;
+    g_ast_nodes[nid as i64].c = alen;
+    tc_ensure_node_tables();
+    return tc_check_match(nid, expected);
+}
+
+recursive fn tc_check_fail_node(nid: u32) -> TcVal {
+    let n = g_ast_nodes[nid as i64];
+    let caller_res_en = tc_cur_fails_res_enum();
+    if caller_res_en == NO_ID {
+        tc_error_node(nid, "fail can only be used inside a function declaring fails { ... }");
+        return tc_val_void();
+    }
+    let cur_en = g_ast_enums[caller_res_en as i64];
+    let exp_err = if cur_en.fails_err_enum == NO_ID { tc_subst(g_ast_type_ids[cur_en.fails_off as i64]) } else { NO_ID };
+
+    let lm = g_tc_flow_locs.len;
+    let gm = g_tc_flow_glbs.len;
+    let km = g_tc_flow_kills.len;
+    let snap = tc_flow_save();
+    let ev = tc_decay_ref(tc_check_expr(n.a, exp_err));
+    tc_flow_restore(snap);
+    tc_flow_pop(lm, gm, km);
+    if tc_stopped() { return tc_val_void(); }
+
+    var err_payload = n.a;
+    if cur_en.fails_err_enum != NO_ID {
+        let idx = tc_fails_find_err_idx(caller_res_en, ev.type_id);
+        if idx < 0 {
+            g_tc_msg.clear();
+            g_tc_msg.append("unhandled error: fail type ");
+            tc_append_type_str(g_tc_msg, ev.type_id);
+            g_tc_msg.append(" is not declared in fails { ... }");
+            tc_error_node(nid, g_tc_msg[..]);
+            return tc_val_void();
+        }
+        err_payload = tc_make_variant_structlit(cur_en.fails_err_enum, idx as u32, "val", n.a, n.fileidx, n.line, n.col);
+    }
+    let res_lit = tc_make_variant_structlit(caller_res_en, 1, "err", err_payload, n.fileidx, n.line, n.col);
+    let nbase = g_tmp_nodes.len;
+    g_tmp_nodes.push(res_lit);
+    let roff, rlen = ast_commit_nodes(nbase);
+    g_ast_nodes[nid as i64].kind = NK_RETURN;
+    g_ast_nodes[nid as i64].a = roff;
+    g_ast_nodes[nid as i64].b = rlen;
+    g_ast_nodes[nid as i64].c = NO_ID;
+    tc_ensure_node_tables();
+    tc_check_return(nid);
+    return tc_val_void();
+}
+
+recursive fn tc_check_try_prop(nid: u32, expected: u32) -> TcVal {
+    let n = g_ast_nodes[nid as i64];
+    let lm = g_tc_flow_locs.len;
+    let gm = g_tc_flow_glbs.len;
+    let km = g_tc_flow_kills.len;
+    let snap = tc_flow_save();
+    let ev = tc_check_expr(n.a, NO_ID);
+    tc_flow_restore(snap);
+    tc_flow_pop(lm, gm, km);
+    if tc_stopped() { return tc_val_void(); }
+
+    let et = g_ast_types[ev.type_id as i64];
+    // Case A: Optional `T?` propagation inside a `-> U?` function
+    if et.kind == TY_REF && (et.flags & TYF_OPTIONAL) != 0 {
+        let sp_id = tc_cur_spec();
+        var ret_is_opt = false;
+        if sp_id != NO_ID && g_tc_specs[sp_id as i64].rets_len == 1 {
+            let rt = g_tc_type_ids[g_tc_specs[sp_id as i64].rets_off as i64];
+            if rt != NO_ID && g_ast_types[rt as i64].kind == TY_REF && (g_ast_types[rt as i64].flags & TYF_OPTIONAL) != 0 {
+                ret_is_opt = true;
+            }
+        }
+        if !ret_is_opt {
+            tc_error_node(nid, "postfix '?' on optional requires enclosing function to return an optional type (T?)");
+            return tc_val_void();
+        }
+        let opt_nm = ast_text_add("__k_opt");
+        let sp_base = g_tmp_spans.len;
+        g_tmp_spans.push(opt_nm);
+        let noff, nlen = ast_commit_spans(sp_base);
+        let ibase = g_tmp_nodes.len;
+        g_tmp_nodes.push(n.a);
+        let ioff, ilen = ast_commit_nodes(ibase);
+        let vd_idx = g_ast_vardecls.len as u32;
+        g_ast_vardecls.push(AstVarDeclData { names_off: noff, names_len: nlen, inits_off: ioff, inits_len: ilen });
+        let vd_node = ast_new_node(AstNode { kind: NK_VARDECL, fileidx: n.fileidx, line: n.line, col: n.col, b: vd_idx });
+
+        let opt_ref1 = ast_new_node(AstNode { kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col, text: opt_nm });
+        let null_n1 = ast_new_node(AstNode { kind: NK_NULLLIT, fileidx: n.fileidx, line: n.line, col: n.col });
+        let cond_n = ast_new_node(AstNode { kind: NK_BINARY, op: TK_EQ, fileidx: n.fileidx, line: n.line, col: n.col, a: opt_ref1, b: null_n1 });
+        let null_n2 = ast_new_node(AstNode { kind: NK_NULLLIT, fileidx: n.fileidx, line: n.line, col: n.col });
+        let rbase = g_tmp_nodes.len;
+        g_tmp_nodes.push(null_n2);
+        let roff, rlen = ast_commit_nodes(rbase);
+        let ret_null = ast_new_node(AstNode { kind: NK_RETURN, fileidx: n.fileidx, line: n.line, col: n.col, a: roff, b: rlen });
+        let tb_base = g_tmp_nodes.len;
+        g_tmp_nodes.push(ret_null);
+        let tboff, tblen = ast_commit_nodes(tb_base);
+        let then_blk = ast_new_node(AstNode { kind: NK_BLOCK, fileidx: n.fileidx, line: n.line, col: n.col, a: tboff, b: tblen, c: NO_ID });
+        let if_n = ast_new_node(AstNode { kind: NK_IFEXPR, fileidx: n.fileidx, line: n.line, col: n.col, a: cond_n, b: then_blk, c: NO_ID });
+        let tail_ref = ast_new_node(AstNode { kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col, text: opt_nm });
+
+        let sbase = g_tmp_nodes.len;
+        g_tmp_nodes.push(vd_node);
+        g_tmp_nodes.push(if_n);
+        let soff, slen = ast_commit_nodes(sbase);
+        g_ast_nodes[nid as i64].kind = NK_BLOCK;
+        g_ast_nodes[nid as i64].a = soff;
+        g_ast_nodes[nid as i64].b = slen;
+        g_ast_nodes[nid as i64].c = tail_ref;
+        tc_ensure_node_tables();
+        return tc_check_block(nid, expected, true);
+    }
+
+    // Case B: Fallible `fails { ... }` propagation with subset-to-superset error widening
+    if et.kind != TY_ENUM || et.sub == NO_ID || et.sub >= g_ast_enums.len || !g_ast_enums[et.sub as i64].is_fails_res {
+        tc_error_node(nid, "postfix '?' requires a fallible (fails { ... }) or optional (T?) expression");
+        return tc_val_void();
+    }
+    let cal_en_id = et.sub;
+    let cal_en = g_ast_enums[cal_en_id as i64];
+    let caller_res_en = tc_cur_fails_res_enum();
+    if caller_res_en == NO_ID {
+        tc_error_node(nid, "unhandled error: postfix '?' requires enclosing function to declare fails { ... }");
+        return tc_val_void();
+    }
+    let cur_en = g_ast_enums[caller_res_en as i64];
+
+    // Verify subset inclusion: every callee error type must be in caller's fails set
+    var map_idx: i32[64] = [0; 64];
+    var ei: u32 = 0;
+    while ei < cal_en.fails_len && ei < 64 {
+        let cet = tc_subst(g_ast_type_ids[(cal_en.fails_off + ei) as i64]);
+        let found = tc_fails_find_err_idx(caller_res_en, cet);
+        if found < 0 {
+            g_tc_msg.clear();
+            g_tc_msg.append("unhandled error: ");
+            tc_append_type_str(g_tc_msg, cet);
+            g_tc_msg.append(" propagated by '?' is not declared in caller's fails { ... }");
+            tc_error_node(nid, g_tc_msg[..]);
+            return tc_val_void();
+        }
+        map_idx[ei as i64] = found;
+        ei += 1;
+    }
+
+    let ok_sp = ast_text_add("Ok");
+    let err_sp = ast_text_add("Err");
+    let ok_poff, ok_plen = tc_make_pat_dot(ok_sp, n.fileidx, n.line, n.col);
+    var ok_body = NO_ID;
+    var ok_binder = AstSpan {};
+    if cal_en.fails_is_void {
+        ok_body = ast_new_node(AstNode { kind: NK_BLOCK, fileidx: n.fileidx, line: n.line, col: n.col, a: 0, b: 0, c: NO_ID });
+    } else {
+        ok_binder = ast_text_add("__k_ok");
+        let ok_id = ast_new_node(AstNode { kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col, text: ok_binder });
+        ok_body = ast_new_node(AstNode { kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col, a: ok_id, text: ast_text_add("val") });
+    }
+
+    let er_poff, er_plen = tc_make_pat_dot(err_sp, n.fileidx, n.line, n.col);
+    let er_binder = ast_text_add("__k_er");
+    let er_id = ast_new_node(AstNode { kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col, text: er_binder });
+    let er_val = ast_new_node(AstNode { kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col, a: er_id, text: ast_text_add("err") });
+
+    var er_body = NO_ID;
+    if cal_en.fails_err_enum == NO_ID {
+        // Callee has 1 error type
+        var widened = er_val;
+        if cur_en.fails_err_enum != NO_ID {
+            widened = tc_make_variant_structlit(cur_en.fails_err_enum, map_idx[0] as u32, "val", er_val, n.fileidx, n.line, n.col);
+        }
+        er_body = tc_make_err_return_stmt(caller_res_en, widened, n.fileidx, n.line, n.col);
+    } else {
+        // Callee has >=2 error types -> widen each variant into caller's error union
+        let cal_err_en = g_ast_enums[cal_en.fails_err_enum as i64];
+        let wabase = g_tmp_arms.len;
+        var wi: u32 = 0;
+        while wi < cal_err_en.vars_len {
+            let cv = g_ast_variants[(cal_err_en.vars_off + wi) as i64];
+            let wpoff, wplen = tc_make_pat_dot(cv.name, n.fileidx, n.line, n.col);
+            let wb = ast_text_add("__k_ev");
+            let wid = ast_new_node(AstNode { kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col, text: wb });
+            let wv = ast_new_node(AstNode { kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col, a: wid, text: ast_text_add("val") });
+            var widened = wv;
+            if cur_en.fails_err_enum != NO_ID {
+                widened = tc_make_variant_structlit(cur_en.fails_err_enum, map_idx[wi as i64] as u32, "val", wv, n.fileidx, n.line, n.col);
+            }
+            let wret = tc_make_err_return_stmt(caller_res_en, widened, n.fileidx, n.line, n.col);
+            g_tmp_arms.push(AstMatchArm { items_off: wpoff, items_len: wplen, binder: wb, body: wret });
+            wi += 1;
+        }
+        let waoff, walen = ast_commit_arms(wabase);
+        er_body = ast_new_node(AstNode {
+            kind: NK_MATCHEXPR, fileidx: n.fileidx, line: n.line, col: n.col,
+            a: er_val, b: waoff, c: walen,
+        });
+    }
+
+    let abase = g_tmp_arms.len;
+    g_tmp_arms.push(AstMatchArm { items_off: ok_poff, items_len: ok_plen, binder: ok_binder, body: ok_body });
+    g_tmp_arms.push(AstMatchArm { items_off: er_poff, items_len: er_plen, binder: er_binder, body: er_body });
+    let aoff, alen = ast_commit_arms(abase);
+
+    g_ast_nodes[nid as i64].kind = NK_MATCHEXPR;
+    g_ast_nodes[nid as i64].a = n.a;
+    g_ast_nodes[nid as i64].b = aoff;
+    g_ast_nodes[nid as i64].c = alen;
+    tc_ensure_node_tables();
+    return tc_check_match(nid, expected);
+}
+
+recursive fn tc_check_catch_node(nid: u32, expected: u32) -> TcVal {
+    let n = g_ast_nodes[nid as i64];
+    let lm = g_tc_flow_locs.len;
+    let gm = g_tc_flow_glbs.len;
+    let km = g_tc_flow_kills.len;
+    let snap = tc_flow_save();
+    let ev = tc_check_expr(n.a, NO_ID);
+    tc_flow_restore(snap);
+    tc_flow_pop(lm, gm, km);
+    if tc_stopped() { return tc_val_void(); }
+    let et = g_ast_types[ev.type_id as i64];
+    if et.kind != TY_ENUM || et.sub == NO_ID || et.sub >= g_ast_enums.len || !g_ast_enums[et.sub as i64].is_fails_res {
+        tc_error_node(nid, "catch requires a fallible (fails { ... }) expression");
+        return tc_val_void();
+    }
+    return tc_lower_fails_catch_or_coalesce(nid, n.a, n.b, n.text, et.sub, expected);
 }
 
 // Thin expression dispatcher (keeps Debug -O0 stack frames tiny).
@@ -20127,6 +20572,9 @@ recursive fn tc_check_other_expr(nid: u32, expected: u32) -> TcVal {
         return tc_val_of(rty);
     }
     if k == NK_IDENT { return tc_check_ident(nid); }
+    if k == NK_FAIL { return tc_check_fail_node(nid); }
+    if k == NK_TRY_PROP { return tc_check_try_prop(nid, expected); }
+    if k == NK_CATCH { return tc_check_catch_node(nid, expected); }
     if k == NK_MATCHEXPR { return tc_check_match(nid, expected); }
     if k == NK_LOOPEXPR { return tc_check_loop(nid, expected); }
     if k == NK_EARLYBLOCK { return tc_check_earlyblock(nid, expected); }

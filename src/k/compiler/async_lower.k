@@ -83,11 +83,12 @@ recursive fn al_walk_children(nid: u32, mode: u8) {
         return;
     }
     if k == NK_UNARY || k == NK_DOT || k == NK_ASCAST || k == NK_EARLYBLOCK ||
-       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC {
+       k == NK_LOOPEXPR || k == NK_BREAK || k == NK_DEFER || k == NK_INCDEC ||
+       k == NK_TRY_PROP || k == NK_FAIL {
         al_walk(n.a, mode);
         return;
     }
-    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN {
+    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_WHILE || k == NK_ASSIGN || k == NK_CATCH {
         al_walk(n.a, mode);
         al_walk(n.b, mode);
         return;

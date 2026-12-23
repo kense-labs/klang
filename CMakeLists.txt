@@ -387,6 +387,7 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/resolve.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/builtins.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/clone.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/fails_lower.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/async_lower.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/program.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/compiler/tc_state.k"

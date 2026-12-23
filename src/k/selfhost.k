@@ -53,6 +53,7 @@ import .compiler.dump;
 import .compiler.resolve;
 import .compiler.builtins;
 import .compiler.clone;
+import .compiler.fails_lower;
 import .compiler.async_lower;
 import .compiler.program;
 import .compiler.tc_state;
@@ -722,6 +723,9 @@ export fn klang_sh_resolve_program(packed_files: const u8[:]) -> i64 {
         pos = src_end + 1;
     }
     if g_ast_diags.len == 0 {
+        let _ = comp_lower_fails_all();
+    }
+    if g_ast_diags.len == 0 {
         let _ = comp_lower_async_all();
     }
     if g_ast_diags.len == 0 {
@@ -1363,6 +1367,7 @@ export fn klang_sh_frontend_bench(packed_files: const u8[:], iters: i64, do_dump
             let src = packed_files[src_start..src_end];
             let nd = comp_parse_source(src, 0, false);
             if do_dump == 2 && nd == 0 {
+                let _ = comp_lower_fails_all();
                 let _ = comp_lower_async_all();
                 let nd2 = comp_resolve_types();
                 if it == 0 { first_diags += nd2; }

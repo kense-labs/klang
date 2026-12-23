@@ -473,8 +473,13 @@ recursive fn comp_clone_node_inner(nid: u32) -> u32 {
         nn.b = comp_clone_node(n.b);
         return ast_new_node(nn);
     }
-    if k == NK_REVEAL || k == NK_BROADCAST_USE {
+    if k == NK_REVEAL || k == NK_BROADCAST_USE || k == NK_TRY_PROP || k == NK_FAIL {
         nn.a = comp_clone_node(n.a);
+        return ast_new_node(nn);
+    }
+    if k == NK_CATCH {
+        nn.a = comp_clone_node(n.a);
+        nn.b = comp_clone_node(n.b);
         return ast_new_node(nn);
     }
     if k == NK_DOT {
