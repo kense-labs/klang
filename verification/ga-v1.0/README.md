@@ -19,5 +19,5 @@ This directory collects the auditable verification evidence required before tagg
 ## External / Long-Duration Sign-Off Checklist (Required Before Tagging `v1.0.0`)
 
 - [ ] **GA-2b**: External third-party cryptographic & TLS security audit report archived here (`security_audit_report.pdf` / `.md`) with 0 unresolved High/Critical issues.
-- [ ] **GA-5b**: Full 7×24 (168h) multi-platform soak reports archived here (`soak_linux_arm64.json`, `soak_macos_arm64.json`, `soak_windows_x64.json`) via `python3 test/soak/run_soak.py build/k --duration-sec 604800 --report ...` (60s 3-OS baseline soak reports already archived and passed).
+- [ ] **GA-5b**: Full 7×24 (168h) multi-platform soak reports archived here (`soak_linux_arm64.json`, `soak_macos_arm64.json`, `soak_windows_x64.json`) — **currently running across macOS ARM64, OrbStack Linux ARM64, and Windows 11 AMD64 (ETA `2026-12-30 17:05 +08:00`)**; see [SOAK_168H_HANDOFF.md](SOAK_168H_HANDOFF.md) for live PIDs, verification, collection, and GA sign-off runbook.
 - [x] **GA-5c**: Air-gapped offline installation, Ed25519 `SHA256SUMS.sig` verification (`KLANG_VERIFY_PUBKEY`), signed private registry publish, `--offline --locked` build, and CycloneDX 1.5 SBOM drill verified.
