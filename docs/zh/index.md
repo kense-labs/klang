@@ -18,7 +18,7 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 ## 标准库、工具链与实战示例
 
 * [标准库指南（Standard Library）](stdlib.md)：完整收录 **208 个零外部依赖纯 K 模块**（含 96 个经 `k verify --solver builtin` 形式化验证的核心模块，覆盖 HTTP/1.1/H2/TLS 1.3/健康探针/幂等/防重放 Webhook/gRPC/SOCKS5/STOMP/CIDR/RESP/Redis/PGWire/PostgreSQL/MySQL/连接池/MQTT/AMQP/Kafka、B-Tree 页/Cuckoo/WAL/LSM/键值存储、Raft/GCRA/CRDT/退避重试、FFT/几何/插值/卡尔曼、OAuth2 PKCE/RBAC/零泄漏密文/ABAC/SLSA 签名证明、现代密码学与 PKI/OCSP、纯 K 模糊测试器/审计链/SLO/CycloneDX SBOM/OTLP 追踪/看门狗、SQL/缓存/容错/租约/追踪/上下文、函数式组合子、编解码、集合与文本/CLI/测试）及 4 个可选原生包（`gfx`/`audio`/`physics`/`ui`）。
-* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`、`k check`、`k claims`、`k verify`、`k test`、`k task`、`k format`、`k add`/`lock`/`vendor`、`k doctor`、`k lsp` 与 `k dap` 详解。
+* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`、`k check`、`k claims`、`k verify`、`k query`、`k test`、`k task`、`k format`、`k add`/`lock`/`vendor`/`publish`/`sbom`、`k symbolize`、`k doctor`、`k lsp` 与 `k dap` 详解。
 * [包管理与多目标构建](packages.md)：Git 仓库或本地目录依赖、`.build` 原生 C 集成、多目标产物缓存与包发布规范。
 * [编辑器、KStudio IDE 与 LSP 集成](editors.md) · [VS Code 扩展指南](vscode.md)
 * [35 个精选实战示例](samples.md)：从语言导览、算法、JSON 解析器到 HTTP API、CLI 管道、异步 SQL/PKI 微服务与 GPU 小游戏。
@@ -30,7 +30,7 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 * [Kense OS 架构与原理图解中心](diagrams.md)：全部 **18 张中文 Kense OS 架构图解**（数据栈、BCE、并发、基准、前后端、WASI、Cordis）。
 * [K 语言架构设计](architecture.md)：限界上下文、资源所有权、Cordis 组件微内核与宿主目标装配。
 * [编译器实现笔记](implementation.md)：逐阶段解析前端加载、类型检查根分析、优化器、边界检查消除（BCE）、代码生成与运行时。
-* [发展路线图](roadmap.md) · [测试套件指南](testing.md) · [声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md) · [自举测试 `k_in_k`](k_in_k.md) · [文档站生成器说明](site.md)
+* [发展路线图](roadmap.md) · [LTS 长期支持政策](LTS.md) · [安全审计简报](../security_audit_brief.md) · [测试套件指南](testing.md) · [声音性证明台账（Soundness Record）](../SOUNDNESS_RECORD.md) · [自举测试 `k_in_k`](k_in_k.md) · [文档站生成器说明](site.md)
 
 ## 性能与内存基准报告
 

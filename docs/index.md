@@ -20,7 +20,7 @@ specification. The other documents cover the library, tools, and compiler.
 ## Library and tools
 
 * [Standard library](stdlib.md): **208 zero-dependency pure-K modules** under `stdlib/` (including 96 formally verified core modules proved by `k verify --solver builtin`, HTTP/1.1/H2/TLS 1.3/health/idempotency/webhooks/gRPC/SOCKS5/STOMP/CIDR/RESP/Redis/PGWire/PostgreSQL/MySQL/pool_mgr/MQTT/AMQP/Kafka, B-Tree page/Cuckoo/WAL/LSM/KV storage, Raft/GCRA/CRDTs/backoff, FFT/geom2d/interp/Kalman, OAuth2 PKCE/RBAC/zero-leak secrets/ABAC policy/SLSA attestation, modern cryptography & PKI/OCSP, pure-K fuzzer/audit logs/SLO/CycloneDX SBOM/OTLP spans/watchdog, SQL/cache/resilience/leases/trace/context, functional combinators, encodings, collections, text/CLI/testing), plus four optional native packages (`gfx`, `audio`, `physics`, `ui`).
-* [The command line](command_line.md): every command and option of `k`: `new`, `run`, `build`, `check`, `claims`, `verify`, `test`, `task`, `add`/`lock`/`vendor`, `format`, `doctor`, `update`, `lsp`, and `dap`.
+* [The command line](command_line.md): every command and option of `k`: `new`, `run`, `build`, `check`, `claims`, `verify`, `query`, `test`, `task`, `add`/`lock`/`vendor`/`publish`/`sbom`, `symbolize`, `format`, `doctor`, `update`, `lsp`, and `dap`.
 * [Building programs and using packages](packages.md): libraries from git repositories or directories, a program's own C, and how to make a package.
 * [Samples](../samples/README.md): **35 complete programs** in reading order, from a language tour, algorithms, and JSON parser to HTTP/1.1 APIs, CLI pipelines, async SQL/PKI services, and GPU games.
 * [Editors, KStudio IDE & LSP](editors.md) · [VS Code extension](../vscode/README.md): **[KStudio](https://github.com/kense-labs/kstudio)** native desktop IDE, VS Code, Neovim, Helix, Emacs, and `k format`.
@@ -45,7 +45,8 @@ specification. The other documents cover the library, tools, and compiler.
   by pass: the typechecker's roots and provenance, the shrink rules, the
   optimizer, bounds-check elimination, code generation and the runtime.
 * [Testing](testing.md): the test suite, its fixtures and how to run it.
-* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-036`), and the 45 Z3 theorem + 36 mutant + TLA+ TLC verification suite.
+* [Soundness Record](SOUNDNESS_RECORD.md): complete ledger of compiler soundness invariants, resolved findings (`S-001`–`S-046`), and the **61 Z3 theorem + 42 mutant + 2 TLA+ TLC** verification suite.
+* [LTS & Compatibility Policy](LTS.md) · [Security Audit Brief](security_audit_brief.md): v1.0 SemVer freeze guarantees, LTS security patch windows, threat model, and cryptographic TCB inventory.
 
 ### Design notes
 
