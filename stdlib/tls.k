@@ -1310,9 +1310,13 @@ async fn abort_hs_async(fd: i64, hs_tx: Session&, hs_rx: Session&, alert: u8,
 // RFC 8446 TLS 1.3 Handshake (Dual Cipher Suites 0x1301 + 0x1303 & mTLS)
 // ============================================================================
 
-fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
-                      selected_cipher: u16&, want_http11: bool&) -> bool {
-    if ch.len < 42 || ch[0] != 1 || ch[4] != 3 || ch[5] != 3 || peer_x25519.len != 32 { return false; }
+fn parse_client_hello_ex(ch: const u8[:], sid_out: u8[>..]&, peer_key_out: u8[>..]&,
+                         group_out: u16&, selected_cipher: u16&, want_http11: bool&,
+                         want_ocsp: bool&) -> bool {
+    peer_key_out.clear();
+    group_out = 0;
+    want_ocsp = false;
+    if ch.len < 42 || ch[0] != 1 || ch[4] != 3 || ch[5] != 3 { return false; }
     if 4 + big(ch, 1, 3) != ch.len { return false; }
     var off: i64 = 38;
     let sid_len = ch[off] as i64;
@@ -1349,6 +1353,9 @@ fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
 
     var has_tls13 = false;
     var has_x25519 = false;
+    var has_p256 = false;
+    var x25519_key: u8[32] = [0; 32];
+    var p256_key:   u8[65] = [0; 65];
     var seen_sv = false;
     var seen_ks = false;
     var seen_alpn = false;
@@ -1384,8 +1391,12 @@ fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
                 if ko + klen > ks_end { return false; }
                 if grp == 0x001d {
                     if has_x25519 || klen != 32 { return false; }
-                    for i in 32 { peer_x25519[i] = ch[ko + i]; }
+                    for i in 32 { x25519_key[i] = ch[ko + i]; }
                     has_x25519 = true;
+                } else if grp == 0x0017 {
+                    if has_p256 || klen != 65 { return false; }
+                    for i in 65 { p256_key[i] = ch[ko + i]; }
+                    has_p256 = true;
                 }
                 ko += klen;
             }
@@ -1403,16 +1414,54 @@ fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
                 if ch[ao..ao + plen] == "http/1.1" { want_http11 = true; }
                 ao += plen;
             }
+        } else if etype == 0x0005 {
+            if elen >= 1 && ch[off] == 1 { want_ocsp = true; }
         }
         off += elen;
     }
-    return has_tls13 && has_x25519;
+    if !has_tls13 { return false; }
+    if has_x25519 {
+        group_out = 0x001d;
+        peer_key_out.append(x25519_key[..]);
+        return true;
+    }
+    if has_p256 {
+        group_out = 0x0017;
+        peer_key_out.append(p256_key[..]);
+        return true;
+    }
+    return false;
 }
 
-// Encode one or more concatenated DER certificates as a TLS 1.3 Certificate message.
-fn append_certificate_msg(dst: u8[>..]&, ctx: const u8[:], certs_der: const u8[:]) -> bool {
+fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
+                      selected_cipher: u16&, want_http11: bool&) -> bool {
+    if peer_x25519.len != 32 { return false; }
+    var pk:  u8[>..] = [];
+    var grp: u16     = 0;
+    var ocsp = false;
+    if !parse_client_hello_ex(ch, sid_out, pk, grp, selected_cipher, want_http11, ocsp) || grp != 0x001d {
+        return false;
+    }
+    for i in 32 { peer_x25519[i] = pk[i]; }
+    return true;
+}
+
+fn tls_ocsp_status_ext_len(resp_len: i64) -> i64
+    requires 1 <= resp_len && resp_len <= 65527
+    ensures exact: result == 8 + resp_len && result <= 65535
+{
+    return 8 + resp_len;
+}
+
+// Encode one or more concatenated DER certificates as a TLS 1.3 Certificate message,
+// optionally attaching a RFC 8446 §4.4.2.1 stapled OCSP `status_request` (0x0005)
+// extension to the leaf certificate entry.
+fn append_certificate_msg_ocsp(dst: u8[>..]&, ctx: const u8[:], certs_der: const u8[:],
+                               stapled_ocsp: const u8[:]) -> bool {
+    if stapled_ocsp.len > 65527 { return false; }
     var entries: u8[>..] = [];
     var sp = DerSpan { pos: 0, first: 0, end: certs_der.len };
+    var idx: i64 = 0;
     while sp.pos < sp.end {
         let start = sp.pos;
         var seq = DerSpan { .. };
@@ -1420,7 +1469,17 @@ fn append_certificate_msg(dst: u8[>..]&, ctx: const u8[:], certs_der: const u8[:
         let clen = sp.pos - start;
         put24(entries, clen);
         entries.append(certs_der[start..sp.pos]);
-        put16(entries, 0);
+        if idx == 0 && stapled_ocsp.len > 0 {
+            put16(entries, tls_ocsp_status_ext_len(stapled_ocsp.len));
+            put16(entries, 0x0005);
+            put16(entries, 4 + stapled_ocsp.len);
+            entries.push(1); // CertificateStatusType.ocsp
+            put24(entries, stapled_ocsp.len);
+            entries.append(stapled_ocsp);
+        } else {
+            put16(entries, 0);
+        }
+        idx += 1;
     }
     if entries.len == 0 { return false; }
     dst.push(11);
@@ -1430,6 +1489,39 @@ fn append_certificate_msg(dst: u8[>..]&, ctx: const u8[:], certs_der: const u8[:
     put24(dst, entries.len);
     dst.append(entries[..]);
     return true;
+}
+
+// Encode one or more concatenated DER certificates as a TLS 1.3 Certificate message.
+fn append_certificate_msg(dst: u8[>..]&, ctx: const u8[:], certs_der: const u8[:]) -> bool {
+    return append_certificate_msg_ocsp(dst, ctx, certs_der, "");
+}
+
+// Extract a stapled OCSP response (extension 0x0005, status_type=1) from the leaf
+// entry of a TLS 1.3 `Certificate.certificate_list` payload.
+fn extract_stapled_ocsp(cert_list: const u8[:], ocsp_out: u8[>..]&) -> bool {
+    ocsp_out.clear();
+    if cert_list.len < 5 { return false; }
+    let leaf_len = big(cert_list, 0, 3);
+    if leaf_len <= 0 || 3 + leaf_len + 2 > cert_list.len { return false; }
+    let ext_len = big(cert_list, 3 + leaf_len, 2);
+    var off = 3 + leaf_len + 2;
+    let end = off + ext_len;
+    if end > cert_list.len { return false; }
+    while off + 4 <= end {
+        let etype = big(cert_list, off, 2);
+        let elen = big(cert_list, off + 2, 2);
+        off += 4;
+        if off + elen > end { return false; }
+        if etype == 0x0005 && elen >= 5 && cert_list[off] == 1 {
+            let rlen = big(cert_list, off + 1, 3);
+            if rlen > 0 && 4 + rlen == elen {
+                ocsp_out.append(cert_list[off + 4..off + 4 + rlen]);
+                return true;
+            }
+        }
+        off += elen;
+    }
+    return false;
 }
 
 fn validate_encrypted_extensions(msg: const u8[:]) -> bool {
@@ -1447,10 +1539,11 @@ fn validate_encrypted_extensions(msg: const u8[:]) -> bool {
     return true;
 }
 
-// Pure-K RFC 8446 TLS 1.3 Server Handshake (0x1303 + 0x1301, X25519, ECDSA P-256, optional mTLS).
+// Pure-K RFC 8446 TLS 1.3 Server Handshake (0x1303 + 0x1301, X25519 + secp256r1, ECDSA P-256, optional mTLS & OCSP Stapling).
 async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
                                 ca_cert_der: const u8[:], ch: Channel&,
-                                client_cn: u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000) -> bool {
+                                client_cn:   u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000,
+                                stapled_ocsp: const u8[:] = "") -> bool {
     reset(ch);
     if srv_cert_der.len < 64 || srv_sec1_key.len != 121 { return false; }
 
@@ -1479,16 +1572,29 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     if ch_msg.len != ch_total { return false; }
 
     var sid:      u8[>..] = [];
-    var peer_pub: u8[32]  = [0; 32];
+    var peer_key: u8[>..] = [];
+    var grp:      u16     = 0;
     var cipher:   u16     = 0;
     var want_http11 = false;
-    if !parse_client_hello(ch_msg[..], sid, peer_pub[..], cipher, want_http11) { return false; }
+    var want_ocsp = false;
+    if !parse_client_hello_ex(ch_msg[..], sid, peer_key, grp, cipher, want_http11, want_ocsp) { return false; }
 
     var ent: u8[64] = [0; 64];
     if !random_bytes(ent[..]) { return false; }
-    var srv_pub: u8[32] = [0; 32];
-    var shared:  u8[32] = [0; 32];
-    let xok = crypto::x25519_public(ent[32..], srv_pub[..]) && crypto::x25519(ent[32..], peer_pub[..], shared[..]);
+    var srv_key: u8[>..] = [];
+    var shared:  u8[32]  = [0; 32];
+    var xok = false;
+    if grp == 0x001d {
+        var srv_x25519: u8[32] = [0; 32];
+        xok = crypto::x25519_public(ent[32..], srv_x25519[..]) && crypto::x25519(ent[32..], peer_key[..], shared[..]);
+        srv_key.append(srv_x25519[..]);
+    } else {
+        ent[32] &= 0x0f;
+        if ent[63] == 0 { ent[63] = 1; }
+        var srv_p256: u8[65] = [0; 65];
+        xok = crypto::p256_public_from_secret(ent[32..], srv_p256[..]) && crypto::p256_ecdh(ent[32..], peer_key[..], shared[..]);
+        srv_key.append(srv_p256[..]);
+    }
     secure_zero(ent[32..]);
     if !xok { return false; }
 
@@ -1500,10 +1606,10 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     sh_body.append(sid[..]);
     put16(sh_body, cipher);
     sh_body.push(0);
-    put16(sh_body, 46);
+    put16(sh_body, 14 + srv_key.len);
     put16(sh_body, 0x002b); put16(sh_body, 2); put16(sh_body, 0x0304);
-    put16(sh_body, 0x0033); put16(sh_body, 36); put16(sh_body, 0x001d); put16(sh_body, 32);
-    sh_body.append(srv_pub[..]);
+    put16(sh_body, 0x0033); put16(sh_body, 4 + srv_key.len); put16(sh_body, grp); put16(sh_body, srv_key.len);
+    sh_body.append(srv_key[..]);
 
     var sh: u8[>..] = [];
     sh.push(2);
@@ -1552,8 +1658,9 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
         let cr: u8[15] = [13, 0, 0, 11, 0, 0, 8, 0, 13, 0, 4, 0, 2, 4, 3];
         sflight.append(cr[..]);
     }
-    // Certificate (supports single DER cert or concatenated leaf+intermediate chain)
-    if !append_certificate_msg(sflight, "", srv_cert_der) {
+    // Certificate (supports single DER cert or concatenated leaf+intermediate chain + optional OCSP staple)
+    let use_ocsp = if want_ocsp && stapled_ocsp.len > 0 { stapled_ocsp } else { "" };
+    if !append_certificate_msg_ocsp(sflight, "", srv_cert_der, use_ocsp) {
         return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], s_hs[..], c_hs[..]);
     }
 
@@ -1752,6 +1859,8 @@ fn build_client_hello(host: const u8[:], random: const u8[:], pub_x25519: const 
     if pub_p256.len == 65 {
         put16(ext, 0x0017); put16(ext, 65); ext.append(pub_p256);
     }
+    // status_request (0x0005, RFC 6066 / RFC 8446 §4.4.2.1): request OCSP stapling
+    put16(ext, 0x0005); put16(ext, 5); ext.push(1); put16(ext, 0); put16(ext, 0);
 
     var suites: u8[>..] = [];
     if prefer_cipher == CIPHER_AES_128_GCM_SHA256 {
@@ -1849,10 +1958,13 @@ fn parse_server_hello(sh: const u8[:], peer_x25519: u8[:], cipher_out: u16&) -> 
     return true;
 }
 
-// Pure-K RFC 8446 TLS 1.3 Async Client Handshake (0x1301 + 0x1303, X25519 + secp256r1 ECDHE, optional mTLS).
-async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: Channel&,
-                                client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
-                                prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool {
+// Pure-K RFC 8446 TLS 1.3 Async Client Handshake with OCSP Stapling & RevocationPolicy enforcement.
+async fn client_handshake_ocsp_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: Channel&,
+                                     stapled_ocsp_out: u8[>..]&, revocation_policy: i32 = REVOCATION_NONE,
+                                     crl_der:          const u8[:]                      = "", client_cert_der: const u8[:] = "",
+                                     client_sec1_key:  const u8[:]                      = "", prefer_cipher: u16 = 0,
+                                     timeout_ms: i32 = 10000) -> bool {
+    var stapled_ocsp: u8[>..] = [];
     reset(ch);
     // Fail closed: require trust anchor CA and non-empty target hostname.
     if fd < 0 || ca_cert_der.len == 0 || host.len == 0 { return false; }
@@ -1991,9 +2103,19 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_BAD_CERTIFICATE, hand[..], s_hs[..], c_hs[..]);
                 }
                 var scn: u8[>..] = []; var sorg: u8[>..] = [];
-                if !x509_verify_tls_cert_list(msg[clist_off..clist_off + clist_len], ca_cert_der, host,
+                let clist_slice = msg[clist_off..clist_off + clist_len];
+                if !x509_verify_tls_cert_list(clist_slice, ca_cert_der, host,
                                               time::now_unix(), srv_cert_pub, scn, sorg) {
                     return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_BAD_CERTIFICATE, hand[..], s_hs[..], c_hs[..]);
+                }
+                let _ = extract_stapled_ocsp(clist_slice, stapled_ocsp);
+                if revocation_policy != REVOCATION_NONE {
+                    let leaf_len = big(clist_slice, 0, 3);
+                    let leaf_der = clist_slice[3..3 + leaf_len];
+                    if !verify_cert_revocation(leaf_der, ca_cert_der, revocation_policy, crl_der,
+                                               stapled_ocsp[..], time::now_unix()) {
+                        return await abort_hs_async(fd, hs_tx, hs_rx, ALERT_BAD_CERTIFICATE, hand[..], s_hs[..], c_hs[..]);
+                    }
                 }
                 transcript.append(msg);
                 got_cert = true;
@@ -2107,11 +2229,23 @@ async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u
                 secure_zero(c_ap[..]);
                 secure_zero(s_ap[..]);
                 ch.cipher = cipher;
+                stapled_ocsp_out.clear();
+                stapled_ocsp_out.append(stapled_ocsp[..]);
                 return true;
             }
         }
     }
     return await abort_hs_async(fd, hs_tx, hs_rx, 0, hand[..], s_hs[..], c_hs[..]);
+}
+
+// Pure-K RFC 8446 TLS 1.3 Async Client Handshake (0x1301 + 0x1303, X25519 + secp256r1 ECDHE, optional mTLS).
+async fn client_handshake_async(fd: i64, host: const u8[:], ca_cert_der: const u8[:], ch: Channel&,
+                                client_cert_der: const u8[:] = "", client_sec1_key: const u8[:] = "",
+                                prefer_cipher: u16 = 0, timeout_ms: i32 = 10000) -> bool {
+    var ocsp_ignored: u8[>..] = [];
+    return await client_handshake_ocsp_async(fd, host, ca_cert_der, ch, ocsp_ignored,
+                                             REVOCATION_NONE, "", client_cert_der, client_sec1_key,
+                                             prefer_cipher, timeout_ms);
 }
 
 // Add one DER-encoded X.509 trust anchor to `store` after structural validation.

@@ -359,10 +359,18 @@ fn main() {{
                 raise RuntimeError(f"K server did not become READY: {ready2!r} {out} {err}")
             cli_res = subprocess.run(
                 [str(go_bin), "-mode", "client", "-dir", str(work), "-addr", f"127.0.0.1:{port2}"],
-                check=True, text=True, capture_output=True, timeout=15,
+                text=True, capture_output=True, timeout=15,
             )
-            if cli_res.stdout.strip() != "K-TLS13-MTLS-OK":
-                raise RuntimeError(f"unexpected Go client response: {cli_res.stdout!r}")
+            if cli_res.returncode != 0 or cli_res.stdout.strip() != "K-TLS13-MTLS-OK":
+                try:
+                    sout, serr = ksrv_proc.communicate(timeout=3)
+                except Exception:
+                    ksrv_proc.kill()
+                    sout, serr = ksrv_proc.communicate(timeout=3)
+                raise RuntimeError(
+                    f"Go mTLS client failed: rc={cli_res.returncode} stdout={cli_res.stdout!r} "
+                    f"stderr={cli_res.stderr!r} | k_srv rc={ksrv_proc.returncode} out={sout!r} err={serr!r}"
+                )
             out, err = ksrv_proc.communicate(timeout=10)
             if ksrv_proc.returncode != 0:
                 raise RuntimeError(f"K server failed: {out}\n{err}")

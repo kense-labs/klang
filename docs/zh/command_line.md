@@ -155,6 +155,29 @@ wasmtime run hello.wasm
 [WASM 设计](design/wasm.md#wasi-command-target) ·
 [Wasmtime CLI](https://docs.wasmtime.dev/cli.html)
 
+<a id="single-file-embed"></a>
+### 单文件资产嵌入（`--embed`）
+
+向 `k build`（或 `k -o`）传入一个或多个 `--embed <dir>` 参数，即可将目录树确定性地打包进兼容代码签名的只读二进制段（macOS `__DATA,__k_assets`、Linux `.k_assets`、Windows `.kassets`），并在运行时通过 `import embed;` 零文件 I/O 读取：
+
+```sh
+k build --embed ./assets app.k -o app
+```
+
+构建时自动按字典序排序、拒绝符号链接与重名/不安全路径，确保相同输入产出比特级一致的内嵌归档。
+
+<a id="ape-executables"></a>
+### 跨平台单文件可执行体（`--target ape`）
+
+安装 [Cosmopolitan `cosmocc`](https://cosmo.zip/pub/cosmocc/) 并设置 `COSMOCC_PATH`（或将 `cosmocc` 加入 `PATH`），即可一键构建跨 Linux/macOS/Windows/BSD 的 x86_64+ARM64 Fat `.com` 单文件可执行体（可与 `--embed <dir>` 组合使用）：
+
+```sh
+export COSMOCC_PATH=/path/to/cosmocc/bin/cosmocc
+k build --target ape --embed ./assets app.k -o app.com
+```
+
+`cosmopolitan` 是 `ape` 的别名。运行时缓存通过 `-ape` 工具链键独立隔离，并拒绝与 APE 不兼容的 `--shared`、`--coverage`、`--cpu=native` 与 `--lto` 选项。
+
 <a id="4-checking-a-program"></a>
 ## 4. 检查程序
 

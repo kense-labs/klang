@@ -2298,6 +2298,8 @@ static void test_runtime_v051_cov(void) {
 
         uint64_t lfd = k_net_raw_listen_loopback(0, 4, &port);
         chk(k_net_raw_valid(lfd) == 1 && k_net_raw_open(lfd) == 1 && port > 0, "raw listen ok");
+        chk(k_net_raw_listen_loopback((int32_t)port, 4, NULL) == inv, "raw listen bind fail");
+        chk(k_net_raw_send(lfd, (uint64_t)(uintptr_t)"x", 1, &err) == -1 && err != 0, "raw send listener err");
         chk(k_net_raw_accept(lfd, &retry) == inv && retry == 1, "raw accept retry");
         uint64_t cfd = k_net_raw_connect_loopback((int32_t)port);
         chk(k_net_raw_valid(cfd) == 1, "raw connect ok");
@@ -2313,6 +2315,28 @@ static void test_runtime_v051_cov(void) {
         chk(k_net_raw_poll(sfd, 1, 1000, &eintr) > 0, "raw poll read");
         chk(k_net_raw_recv(sfd, (uint64_t)(uintptr_t)buf, 4, 1, &err) == 4, "raw recv peek");
         chk(k_net_raw_recv(sfd, (uint64_t)(uintptr_t)buf, 4, 0, &err) == 4 && memcmp(buf, "ping", 4) == 0, "raw recv");
+        {
+            /* Saturate non-blocking loopback send buffer to exercise EAGAIN (-2) path on POSIX. */
+            uint64_t cfd2 = k_net_raw_connect_loopback((int32_t)port);
+            uint64_t sfd2 = inv;
+            if (k_net_raw_valid(cfd2) && k_net_raw_poll(lfd, 1, 1000, &eintr) > 0) {
+                sfd2 = k_net_raw_accept(lfd, &retry);
+            }
+            if (k_net_raw_valid(cfd2) && k_net_raw_valid(sfd2)) {
+                (void)k_net_raw_set_nonblock(cfd2, 1);
+                char big[65536];
+                memset(big, 'Z', sizeof big);
+                int saw_eagain = 0;
+                for (int tries = 0; tries < 512; tries++) {
+                    int32_t sr = k_net_raw_send(cfd2, (uint64_t)(uintptr_t)big, (int32_t)sizeof big, &err);
+                    if (sr == -2) { saw_eagain = 1; break; }
+                    if (sr < 0) break;
+                }
+                chk(saw_eagain == 1, "raw send eagain");
+            }
+            if (k_net_raw_valid(sfd2)) k_net_raw_close(sfd2);
+            if (k_net_raw_valid(cfd2)) k_net_raw_close(cfd2);
+        }
 
         uint64_t cr = k_net_cancelable_new();
         chk(cr != 0, "cancelable new");
@@ -2332,6 +2356,20 @@ static void test_runtime_v051_cov(void) {
         k_net_raw_close(cfd);
         k_net_raw_close(lfd);
         chk(k_net_raw_connect_loopback((int32_t)port) == inv, "raw connect refused");
+    }
+
+    /* 4b. Embedded single-file asset registry (`k build --embed`) */
+    {
+        TestBuf etb;
+        k_rref er = tb_reset(&etb);
+        k_embed_register(NULL, 0);
+        chk(k_embed_size() == 0, "embed empty size");
+        chk(k_embed_copy(er) == 0, "embed empty copy");
+        static const uint8_t sample_zip[4] = { 'P', 'K', 5, 6 };
+        k_embed_register(sample_zip, 4);
+        chk(k_embed_size() == 4, "embed registered size");
+        chk(k_embed_copy(er) == 1 && etb.hdr.len == 4 && memcmp(etb.buf, sample_zip, 4) == 0, "embed copy ok");
+        k_embed_register(NULL, 0);
     }
 
     /* 5. tty_cols, last_signal, cancel_wait task lifecycle, IPv6 UDP + Win32 hostname UDP */

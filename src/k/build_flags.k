@@ -14,6 +14,7 @@ import .strutil;
 //   bit 7 (128): has_lld_link
 //   bit 8 (256): confirmed GCC banner
 //   bit 9 (512): confirmed Windows MSVC-ABI Clang target
+//   bit 10 (1024): Cosmopolitan APE target (`--target ape`)
 //
 // `host_os`: 0 = darwin, 1 = linux, 2 = windows
 
@@ -41,6 +42,7 @@ fn sh_build_cflags(
     let wasi = (flags_mask & 4) != 0;
     let native_cpu = (flags_mask & 8) != 0;
     let coverage = (flags_mask & 16) != 0;
+    let ape = (flags_mask & 1024) != 0;
 
     if sh_bytes_eq(style, "msvc") {
         sh_build_push_arg(out, "/nologo");
@@ -71,28 +73,28 @@ fn sh_build_cflags(
             sh_build_push_arg(out, "-O3");
             // Match Clang/rustc non-trapping IEEE-754 semantics so GCC vectorizes
             // float-compare loops without relaxing rounding, NaN, Inf, or -0.0.
-            if !wasi {
+            if !wasi && !ape {
                 sh_build_push_arg(out, "-fno-trapping-math");
             }
             // Permit more runtime disjointness checks for multi-row loops.
-            if !wasi && (flags_mask & 256) != 0 {
+            if !wasi && !ape && (flags_mask & 256) != 0 {
                 sh_build_push_arg(out, "--param=vect-max-version-for-alias-checks=64");
             }
         } else {
             sh_build_push_arg(out, "-O2");
         }
         // Match rustc/CMake dynamic UCRT on Windows MSVC-ABI Clang release builds.
-        if !wasi && (flags_mask & 512) != 0 {
+        if !wasi && !ape && (flags_mask & 512) != 0 {
             sh_build_push_arg(out, "-fms-runtime-lib=dll");
         }
-        if lto && !wasi {
+        if lto && !wasi && !ape {
             if sh_bytes_eq(name, "clang") && opt_level < 3 {
                 sh_build_push_arg(out, "-flto=thin");
             } else {
                 sh_build_push_arg(out, "-flto");
             }
         }
-        if native_cpu && !wasi {
+        if native_cpu && !wasi && !ape {
             if is_apple_arm64 != 0 {
                 sh_build_push_arg(out, "-mcpu=native");
             } else {
@@ -108,8 +110,14 @@ fn sh_build_cflags(
 }
 
 fn sh_build_system_libs(style: const u8[:], wasi: i64, host_os: i64, out: u8[>..]&) {
-    if wasi != 0 {
+    if wasi == 1 {
         sh_build_push_arg(out, "-lm");
+        return;
+    }
+    if wasi == 2 {
+        // Cosmopolitan APE (`cosmocc`): portable libc/pthreads/math bundled.
+        sh_build_push_arg(out, "-lm");
+        sh_build_push_arg(out, "-pthread");
         return;
     }
     if host_os == 2 { return; }

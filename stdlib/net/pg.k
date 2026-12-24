@@ -402,3 +402,88 @@ fn close_stmt(c: Client&, stmt: const u8[:]) -> bool {
     var dummy = ResultRows { .. };
     return drain_until_ready(c, dummy, false);
 }
+
+fn copy_start_common(c: Client&, sql: const u8[:], expect_tag: u8, fmt_out: u8&, cols_out: i64&) -> bool {
+    fmt_out = 0;
+    cols_out = 0;
+    if c.fd <= 0 { return false; }
+    var wire: u8[>..] = [];
+    pgwire::encode_query(sql, wire);
+    if !tx_write(c, wire[..]) { return false; }
+    var tag:   u8      = 0;
+    var frame: u8[>..] = [];
+    if !read_msg(c, tag, frame) { return false; }
+    if tag == pgwire::PG_MSG_ERROR {
+        record_error(c, frame[..]);
+        var dummy = ResultRows { .. };
+        let _ = drain_until_ready(c, dummy, false);
+        return false;
+    }
+    let msg = pgwire::decode_msg(frame[..], 0);
+    return tag == expect_tag && pgwire::parse_copy_response(frame[..], msg, fmt_out, cols_out);
+}
+
+// Start a PostgreSQL `COPY ... FROM STDIN` stream; returns overall format (0=text, 1=binary) and column count.
+fn copy_in_start(c: Client&, sql: const u8[:], fmt_out: u8&, cols_out: i64&) -> bool {
+    return copy_start_common(c, sql, pgwire::PG_MSG_COPY_IN, fmt_out, cols_out);
+}
+
+// Send one `CopyData` chunk during an active `COPY ... FROM STDIN` stream.
+fn copy_in_data(c: Client&, chunk: const u8[:]) -> bool {
+    if c.fd <= 0 { return false; }
+    var wire: u8[>..] = [];
+    pgwire::encode_copy_data(chunk, wire);
+    return tx_write(c, wire[..]);
+}
+
+// Finish a `COPY ... FROM STDIN` stream with `CopyDone` and wait for `ReadyForQuery`.
+fn copy_in_done(c: Client&) -> bool {
+    if c.fd <= 0 { return false; }
+    var wire: u8[>..] = [];
+    pgwire::encode_copy_done(wire);
+    if !tx_write(c, wire[..]) { return false; }
+    var dummy = ResultRows { .. };
+    return drain_until_ready(c, dummy, false);
+}
+
+// Abort an active `COPY ... FROM STDIN` stream with `CopyFail` and synchronize to `ReadyForQuery`.
+fn copy_in_fail(c: Client&, reason: const u8[:]) -> bool {
+    if c.fd <= 0 { return false; }
+    var wire: u8[>..] = [];
+    pgwire::encode_copy_fail(reason, wire);
+    if !tx_write(c, wire[..]) { return false; }
+    var dummy = ResultRows { .. };
+    let _ = drain_until_ready(c, dummy, false);
+    return c.last_err_code.len > 0 || c.last_err_msg.len > 0;
+}
+
+// Start a PostgreSQL `COPY ... TO STDOUT` stream; returns overall format and column count.
+fn copy_out_start(c: Client&, sql: const u8[:], fmt_out: u8&, cols_out: i64&) -> bool {
+    return copy_start_common(c, sql, pgwire::PG_MSG_COPY_OUT, fmt_out, cols_out);
+}
+
+// Read the next chunk from an active `COPY ... TO STDOUT` stream.
+// Sets `done_out = true` and returns `true` when `CopyDone` -> `ReadyForQuery` completes cleanly.
+fn copy_out_read(c: Client&, chunk_out: u8[>..]&, done_out: bool&) -> bool {
+    chunk_out.clear();
+    done_out = false;
+    var tag:   u8      = 0;
+    var frame: u8[>..] = [];
+    if !read_msg(c, tag, frame) { return false; }
+    if tag == pgwire::PG_MSG_COPY_DATA {
+        let msg = pgwire::decode_msg(frame[..], 0);
+        if msg.body_len > 0 { chunk_out.append(frame[msg.body_off..msg.body_off + msg.body_len]); }
+        return true;
+    }
+    if tag == pgwire::PG_MSG_COPY_DONE {
+        done_out = true;
+        var dummy = ResultRows { .. };
+        return drain_until_ready(c, dummy, false);
+    }
+    if tag == pgwire::PG_MSG_ERROR {
+        record_error(c, frame[..]);
+        var dummy = ResultRows { .. };
+        let _ = drain_until_ready(c, dummy, false);
+    }
+    return false;
+}

@@ -368,6 +368,7 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/packages.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/program_load.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/build_driver.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/embed_pack.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_main.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/native_tools.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/natvis.k"
@@ -430,6 +431,8 @@ set(K_SELFHOST_STDLIB_DEPS
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/binary.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/os.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/ffi.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/hash.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/archive/zip.k"
 )
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/stage1")
 set(k_selfhost_c "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.c")

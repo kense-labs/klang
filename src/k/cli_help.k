@@ -231,6 +231,10 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --target wasm32-wasip1
                                     Build a WASI command module (.wasm). Set WASI_SDK_PATH
                                     or pass --cc with the WASI SDK clang path.
+              --target ape          Build a cross-OS Fat APE executable (.com) via
+                                    Cosmopolitan cosmocc (set COSMOCC_PATH or --cc).
+              --embed dir           Pack a directory into a deterministic PKZIP section
+                                    inside the binary (readable via stdlib `embed`).
               -O0, -O1, -O2, -O3    Inlining level (default -O2). The C compiler
                                     optimizes at every level, unless --debug (-O3 uses -O3).
               --lto                 Enable link-time optimization across the program and runtime.
@@ -842,6 +846,7 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
        sh_bytes_eq(arg, "--shader-source") || sh_bytes_eq(arg, "--header") ||
        sh_bytes_eq(arg, "--debug-map") || sh_bytes_eq(arg, "--natvis") ||
        sh_bytes_eq(arg, "--include") || sh_bytes_eq(arg, "--target") ||
+       sh_bytes_eq(arg, "--embed") ||
        sh_bytes_eq(arg, "-D") || sh_bytes_eq(arg, "--cordis-lock") {
         return true;
     }

@@ -1362,24 +1362,11 @@ fn cg_store_whole(p: CgStr, tid: u32, x: CgStr) {
     if !cg_is_c_name_str(v) {
         v = cg_fixed_local(tid, cg_t(), x);
     }
-    let w = cg_t();
-    cg_b_ind();
-    cg_b_s(if sz == 8 { "uint64_t " } else if sz == 4 { "uint32_t " } else { "uint16_t " });
-    cg_b_str(w);
-    cg_b_s(";\n");
-    cg_b_ind();
-    cg_b_s("K_MEMCPY(&");
-    cg_b_str(w);
-    cg_b_s(", &");
-    cg_b_str(v);
-    cg_b_s(", ");
-    cg_b_i64(sz);
-    cg_b_s(");\n");
     cg_b_ind();
     cg_b_s("K_MEMCPY(");
     cg_b_str(p);
     cg_b_s(", &");
-    cg_b_str(w);
+    cg_b_str(v);
     cg_b_s(", ");
     cg_b_i64(sz);
     cg_b_s(");\n");

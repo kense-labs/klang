@@ -21,6 +21,7 @@ import .toolchain;
 import .packages;
 import .program_load;
 import .build_driver;
+import .embed_pack;
 import .dap_host;
 import .dap_session;
 import .compiler.ast;
@@ -561,6 +562,7 @@ fn cli_run_lsp(exe: const u8[:], args_nul: const u8[:]) -> i64 {
 
 fn cli_assemble_c(filename: const u8[:], c_predefs: const u8[:], c_head: const u8[:],
                   c_result:    const u8[:], c_code: const u8[:], extra_c_decls: const u8[:],
+                  embed_c:     const u8[:],
                   c_usestasks: bool, separate: bool,
                   embedded:    bool, wasi: bool, coverage: bool, cdefines_nul: const u8[:],
                   includes_nul: const u8[:], outfile: const u8[:], out: u8[>..]&) {
@@ -636,14 +638,28 @@ fn cli_assemble_c(filename: const u8[:], c_predefs: const u8[:], c_head: const u
         out.append("\"\n");
     }
     out.append(c_result);
-    out.append(c_code);
+    if embed_c.len > 0 { out.append(embed_c); }
+    if embed_c.len > 0 {
+        let marker = "k_program_init(argc, argv);\n";
+        let mpos = sh_embed_find_sub(c_code, marker);
+        if mpos >= 0 {
+            let cut = mpos + marker.len;
+            out.append(c_code[0..cut]);
+            out.append("    k_embed_register(k_embedded_assets_zip, (int64_t)sizeof(k_embedded_assets_zip));\n");
+            out.append(c_code[cut..c_code.len]);
+        } else {
+            out.append(c_code);
+        }
+    } else {
+        out.append(c_code);
+    }
     if extra_c_decls.len > 0 { out.append(extra_c_decls); }
     if embedded {
         out.append("\nvoid k_jit_cleanup(void) { free(k_stks); k_stks = NULL; k_nstks = 0; }\n");
     }
 }
 
-fn cli_find_tc(wasi: bool, dryrun: bool, ccrequest: const u8[:],
+fn cli_find_tc(wasi: bool, ape: bool, dryrun: bool, ccrequest: const u8[:],
                tclooked: bool&, havetc: bool&,
                tc: ShTc&, tc_pack: u8[>..]&, tcwhy: u8[>..]&, err: u8[>..]&) -> bool {
     if !tclooked {
@@ -681,6 +697,44 @@ fn cli_find_tc(wasi: bool, dryrun: bool, ccrequest: const u8[:],
                     tc_pack.append(new_id[..]);
                 }
             }
+        } else if ape {
+            var compiler: u8[>..] = [];
+            compiler.append(ccrequest);
+            if compiler.len == 0 {
+                var cpath: u8[>..] = [];
+                if env("COSMOCC_PATH", cpath) && cpath.len > 0 {
+                    if is_dir(cpath[..]) {
+                        fs_join_path(cpath[..], if fs_is_win() { "bin/cosmocc.exe" } else { "bin/cosmocc" }, compiler);
+                    } else {
+                        compiler.append(cpath[..]);
+                    }
+                } else {
+                    let _ = fs_find_on_path("cosmocc", compiler);
+                }
+            }
+            if compiler.len > 0 {
+                let rc = sh_tc_find_toolchain(compiler[..], false, !dryrun, tc_pack, tcwhy, err);
+                if rc < 0 { return false; }
+                havetc = rc > 0;
+            } else {
+                tcwhy.append("Cosmopolitan cosmocc not found. Set COSMOCC_PATH or pass --cc PATH (https://cosmo.zip).");
+                havetc = false;
+            }
+            if havetc {
+                bd_tc_unpack(tc_pack[..], tc);
+                if !sh_bytes_eq(bd_tc_style(tc, tc_pack[..]), "cc") {
+                    tcwhy.clear();
+                    tcwhy.append("the APE target requires a POSIX/cosmocc compiler, not an MSVC-style compiler");
+                    havetc = false;
+                } else {
+                    var new_id: u8[>..] = [];
+                    new_id.append(bd_tc_id(tc, tc_pack[..]));
+                    new_id.append("-ape");
+                    tc.id_o = tc_pack.len;
+                    tc.id_l = new_id.len;
+                    tc_pack.append(new_id[..]);
+                }
+            }
         } else {
             let rc = sh_tc_find_toolchain(ccrequest, false, !dryrun, tc_pack, tcwhy, err);
             if rc < 0 { return false; }
@@ -709,6 +763,7 @@ struct CliConfig {
     build_exe_o:       i64         = 0, build_exe_l: i64 = 0,
     cdefines_o:        i64         = 0, cdefines_l: i64 = 0,
     includes_o:        i64         = 0, includes_l: i64 = 0,
+    embed_dirs_o:      i64         = 0, embed_dirs_l: i64 = 0,
     progargs_o:        i64         = 0, progargs_l: i64 = 0,
     ext_opts_o:        i64         = 0, ext_opts_l: i64 = 0,
     claims_only_o:     i64         = 0, claims_only_l: i64 = 0,
@@ -739,7 +794,7 @@ struct CliConfig {
     query_mode:        bool        = false,
     mc_fb_report:      bool        = false, mc_fb_json: bool = false,
     jit:               bool        = false, standalone: bool = false, shared: bool = false, library: bool = false,
-    wasi:              bool        = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
+    wasi:              bool        = false, ape: bool = false, lto: bool = false, native_cpu: bool = false, coverage: bool = false,
     native_backend:    bool        = false,
     native_target:     u8          = 0,
     debug:             bool        = false, verbose: bool = false, dryrun: bool = false, jsondiag: bool = false,
@@ -890,6 +945,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
     if verb == "build" {
         sh_program_build_dir(file, builddir);
         if cfg.wasi { builddir.append("/wasm32-wasip1"); }
+        else if cfg.ape { builddir.append("/ape"); }
         outfile.clear();
         outfile.append(builddir[..]);
         outfile.push('/');
@@ -1439,19 +1495,26 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                     done = true;
                 }
                 if !done && outfile.len > 0 && !cfg.dryrun {
-                    var csrc: u8[>..] = [];
-                    cli_assemble_c(file, g_cg_predefs[..], g_cg_head[..], g_cg_result[..], g_cg_code[..],
-                                   ext_c_decls[..], usestasks, !cfg.standalone, false, cfg.wasi, cfg.coverage,
-                                   cdefines_nul, includes_nul[..], outfile[..], csrc);
-                    let wrote = if verb == "build" { fs_write_file_if_changed(outfile[..], csrc[..]) }
-                                else { fs_write_making_dirs(outfile[..], csrc[..]) };
-                    if !wrote {
-                        fatal_err.append("cannot write output file: "); fatal_err.append(outfile[..]);
+                    var embed_c: u8[>..] = [];
+                    let edirs = cli_cfg_s(cfg_buf, cfg.embed_dirs_o, cfg.embed_dirs_l);
+                    if edirs.len > 0 && !sh_embed_pack_dirs_c(edirs, embed_c, fatal_err) {
                         code = 1; done = true;
-                    } else if cfg.stats {
-                        var sm: u8[>..] = "wrote "; sm.append(outfile[..]); sm.append(" (");
-                        sh_append_i64(sm, csrc.len); sm.append(" bytes)\n");
-                        bd_write_msg(cfg.msgs_to_stderr, sm[..]);
+                    }
+                    if !done {
+                        var csrc: u8[>..] = [];
+                        cli_assemble_c(file, g_cg_predefs[..], g_cg_head[..], g_cg_result[..], g_cg_code[..],
+                                       ext_c_decls[..], embed_c[..], usestasks, !cfg.standalone, false, cfg.wasi, cfg.coverage,
+                                       cdefines_nul, includes_nul[..], outfile[..], csrc);
+                        let wrote = if verb == "build" { fs_write_file_if_changed(outfile[..], csrc[..]) }
+                                    else { fs_write_making_dirs(outfile[..], csrc[..]) };
+                        if !wrote {
+                            fatal_err.append("cannot write output file: "); fatal_err.append(outfile[..]);
+                            code = 1; done = true;
+                        } else if cfg.stats {
+                            var sm: u8[>..] = "wrote "; sm.append(outfile[..]); sm.append(" (");
+                            sh_append_i64(sm, csrc.len); sm.append(" bytes)\n");
+                            bd_write_msg(cfg.msgs_to_stderr, sm[..]);
+                        }
                     }
                 }
                 if !done && headername.len > 0 {
@@ -1502,7 +1565,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                     } else {
                         if cfg.debug { jit_dbg_fns.append(comp_out[so[8]..(so[8] + sl[8])]); }
                         cli_assemble_c(file, g_cg_predefs[..], g_cg_head[..], g_cg_result[..], g_cg_code[..],
-                                       ext_c_decls[..], usestasks, true, true, cfg.wasi, cfg.coverage,
+                                       ext_c_decls[..], "", usestasks, true, true, cfg.wasi, cfg.coverage,
                                        cdefines_nul, includes_nul[..], outfile[..], program);
                     }
                 }
@@ -1512,7 +1575,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
 
     // `k build` native linking phase.
     if !done && verb == "build" {
-        if !cli_find_tc(cfg.wasi, cfg.dryrun, ccreq, tclooked, havetc, tc, tc_pack, tcwhy, fatal_err) {
+        if !cli_find_tc(cfg.wasi, cfg.ape, cfg.dryrun, ccreq, tclooked, havetc, tc, tc_pack, tcwhy, fatal_err) {
             code = 1; done = true;
         }
         var rsps_nul: u8[>..] = [];
@@ -1586,7 +1649,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                 cache_lk = klang_sh_host_lock_acquire(clp[..], "waiting for the build cache", 1);
                 if cache_lk < 0 { fs_read_host_err(fatal_err); code = 1; done = true; break; }
             }
-            if !cli_find_tc(cfg.wasi, false, ccreq, tclooked, havetc, tc, tc_pack, tcwhy, fatal_err) {
+            if !cli_find_tc(cfg.wasi, cfg.ape, false, ccreq, tclooked, havetc, tc, tc_pack, tcwhy, fatal_err) {
                 code = 1; done = true; break;
             }
             var rsp:   u8[>..] = [];
@@ -1831,22 +1894,23 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     }
 
     // Compile / run / build / check / fetch option parsing.
-    var outname:      u8[>..] = [];
-    var headername:   u8[>..] = [];
-    var debugmapname: u8[>..] = [];
-    var natvisname:   u8[>..] = [];
-    var stdlibdir:    u8[>..] = [];
-    var shaderfile:   u8[>..] = [];
-    var shadersource: u8[>..] = [];
-    var dumpfile:     u8[>..] = [];
-    var ccrequest:    u8[>..] = [];
-    var target:       u8[>..] = [];
-    var cdefines_nul: u8[>..] = [];
-    var progargs_nul: u8[>..] = [];
-    var includes_nul: u8[>..] = [];
-    var ext_opts_nul: u8[>..] = [];
-    var files_nul:    u8[>..] = [];
-    var file_count:   i64     = 0;
+    var outname:        u8[>..] = [];
+    var headername:     u8[>..] = [];
+    var debugmapname:   u8[>..] = [];
+    var natvisname:     u8[>..] = [];
+    var stdlibdir:      u8[>..] = [];
+    var shaderfile:     u8[>..] = [];
+    var shadersource:   u8[>..] = [];
+    var dumpfile:       u8[>..] = [];
+    var ccrequest:      u8[>..] = [];
+    var target:         u8[>..] = [];
+    var cdefines_nul:   u8[>..] = [];
+    var progargs_nul:   u8[>..] = [];
+    var includes_nul:   u8[>..] = [];
+    var embed_dirs_nul: u8[>..] = [];
+    var ext_opts_nul:   u8[>..] = [];
+    var files_nul:      u8[>..] = [];
+    var file_count:     i64     = 0;
 
     var dump = false; var dumpdocs = false; var tokens = false; var parseonly = false; var specs = false;
     var nocgen = false; var roundtrip = false; var multitest = false;
@@ -2117,6 +2181,12 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         else if sh_starts_with(arg, "--target=") {
             target.clear(); target.append(arg[9..]);
         }
+        else if arg == "--embed" && i + 1 < a_off.len {
+            i += 1; embed_dirs_nul.append(args_nul[a_off[i]..(a_off[i] + a_len[i])]); embed_dirs_nul.push(0);
+        }
+        else if sh_starts_with(arg, "--embed=") {
+            embed_dirs_nul.append(arg[8..]); embed_dirs_nul.push(0);
+        }
         else if arg == "--debug" { debug = true; cdefines_nul.append("K_DEBUG=1\0"); }
         else if arg == "--coverage" { coverage = true; }
         else if arg == "-v" { verbose = true; }
@@ -2201,16 +2271,26 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     if (debug || coverage) && !optset { optlevel = 0; }
     if verbose || dryrun { klang_sh_host_progress_plain(); }
     let wasi = target[..] == "wasm32-wasip1" || target[..] == "wasm32-wasi";
+    let ape = target[..] == "ape" || target[..] == "cosmopolitan";
     let nat_tgt_mac = target[..] == "arm64-apple-darwin" || target[..] == "aarch64-apple-darwin" || target[..] == "arm64-macos";
     let nat_tgt_lin = target[..] == "x86_64-unknown-linux-gnu" || target[..] == "x86_64-linux" || target[..] == "amd64-linux";
     let nat_tgt_win = target[..] == "x86_64-pc-windows-msvc" || target[..] == "x86_64-windows" || target[..] == "amd64-windows";
     let nat_tgt_explicit = nat_tgt_mac || nat_tgt_lin || nat_tgt_win;
     if target.len > 0 &&
-       ((verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) || (!wasi && target[..] != "native" && !(native_backend && nat_tgt_explicit))) {
-        return cli_usage_error(verb[..], wants_json, "k build (or k -o) supports --target native, wasm32-wasip1, or (with --backend=native) arm64-apple-darwin / x86_64-unknown-linux-gnu / x86_64-pc-windows-msvc");
+       ((verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) || (!wasi && !ape && target[..] != "native" && !(native_backend && nat_tgt_explicit))) {
+        return cli_usage_error(verb[..], wants_json, "k build (or k -o) supports --target native, wasm32-wasip1, ape, or (with --backend=native) arm64-apple-darwin / x86_64-unknown-linux-gnu / x86_64-pc-windows-msvc");
+    }
+    if embed_dirs_nul.len > 0 && (verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) {
+        return cli_usage_error(verb[..], wants_json, "--embed is an option of k build (or k -o)");
+    }
+    if embed_dirs_nul.len > 0 && shared {
+        return cli_usage_error(verb[..], wants_json, "--embed cannot be combined with --shared");
     }
     if wasi && (shared || forcejit || norfcheck) {
         return cli_usage_error(verb[..], wants_json, "the WASI target requires an executable with safe reference checks");
+    }
+    if ape && (shared || forcejit || coverage || native_cpu || lto) {
+        return cli_usage_error(verb[..], wants_json, "--shared, --lto, --cpu=native and --coverage are not supported for the APE target");
     }
     if shared && verb[..] != "build" {
         return cli_usage_error(verb[..], wants_json, "--shared is an option of k build");
@@ -2286,12 +2366,12 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         if multitest || (headername.len > 0 && !shared) {
             return cli_usage_error(verb[..], wants_json, "k build takes one program, and --header only with --shared");
         }
-        if shared || wasi { standalone = true; }
+        if shared || wasi || ape { standalone = true; }
         var rt_env: u8[>..] = [];
-        let inst_rt = !wasi && env("K_INSTRUMENT_RUNTIME_DIR", rt_env) && rt_env.len > 0;
+        let inst_rt = !wasi && !ape && env("K_INSTRUMENT_RUNTIME_DIR", rt_env) && rt_env.len > 0;
         buildopts = ShBuildOpts {
             debug:  debug, verbose: verbose, dryrun: dryrun, standalone: standalone,
-            shared: shared, offline: fetch_mode == 2, wasi: wasi, opt_level: optlevel,
+            shared: shared, offline: fetch_mode == 2, wasi: wasi, ape: ape, opt_level: optlevel,
             lto:    lto, native_cpu: native_cpu, coverage: coverage, instrument_runtime: inst_rt,
         };
         build_exe.append(outname[..]);
@@ -2392,9 +2472,9 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                 return cli_usage_error(verb[..], wants_json,
                                        "--backend=native supports arm64-apple-darwin, x86_64-unknown-linux-gnu, and x86_64-pc-windows-msvc");
             }
-            if wasi || shared || headername.len > 0 {
+            if wasi || ape || shared || headername.len > 0 || embed_dirs_nul.len > 0 {
                 return cli_usage_error(verb[..], wants_json,
-                                       "--backend=native cannot be combined with --target=wasi, --shared, or --header yet");
+                                       "--backend=native cannot be combined with --target=wasi, --target=ape, --embed, --shared, or --header yet");
             }
         }
     }
@@ -2428,7 +2508,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         query_mode:        verb[..] == "query",
         mc_fb_report:      mc_fb_report, mc_fb_json: mc_fb_json,
         jit:               jit, standalone: standalone, shared: shared, library: library,
-        wasi:              wasi, lto: lto, native_cpu: native_cpu, coverage: coverage,
+        wasi:              wasi, ape: ape, lto: lto, native_cpu: native_cpu, coverage: coverage,
         native_backend:    native_backend,
         native_target:     native_target,
         debug:             debug, verbose: verbose, dryrun: dryrun, jsondiag: wants_json,
@@ -2448,6 +2528,7 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     cfg.build_exe_o = cfg_buf.len; cfg.build_exe_l = build_exe.len; cfg_buf.append(build_exe[..]);
     cfg.cdefines_o = cfg_buf.len; cfg.cdefines_l = cdefines_nul.len; cfg_buf.append(cdefines_nul[..]);
     cfg.includes_o = cfg_buf.len; cfg.includes_l = includes_nul.len; cfg_buf.append(includes_nul[..]);
+    cfg.embed_dirs_o = cfg_buf.len; cfg.embed_dirs_l = embed_dirs_nul.len; cfg_buf.append(embed_dirs_nul[..]);
     cfg.progargs_o = cfg_buf.len; cfg.progargs_l = progargs_nul.len; cfg_buf.append(progargs_nul[..]);
     cfg.ext_opts_o = cfg_buf.len; cfg.ext_opts_l = ext_opts_nul.len; cfg_buf.append(ext_opts_nul[..]);
     cfg.claims_only_o = cfg_buf.len; cfg.claims_only_l = claims_only.len; cfg_buf.append(claims_only[..]);

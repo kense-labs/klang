@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (`v1.1` Portable Distribution, Middleware Depth & CI Hardening)
+
+- **Native Single-File Asset Embedding (`k build --embed <dir>`, `src/k/embed_pack.k`, `stdlib/embed.k`, `src/runtime/runtime_{ext,os}.h`, `test/embed_ape_e2e_test.py`)**:
+  - Added deterministic directory walker & stored PKZIP packer emitting code-sign-safe read-only binary sections (`__DATA,__k_assets` on Apple, `.k_assets` on ELF, `.kassets` on MSVC, `.rodata` on WASI/APE) and zero-I/O pure-K `embed` stdlib module (`has_assets`, `archive_bytes`, `asset_count`, `exists`, `read_bytes`, `read_text`, `list_paths`, `normalize_path`) with `8/8` builtin SMT proofs and `100.00%` LLVM line coverage.
+- **Opt-In Actually Portable Executable Target (`k build --target ape`, `src/k/{build_flags,build_driver,cli_main,cli_doctor,cli_help}.k`)**:
+  - Added `cosmocc` (`COSMOCC_PATH`) toolchain discovery, `-ape` runtime cache isolation, `.com` default output suffix, `#elif defined(__COSMOPOLITAN__)` host-OS reporting, `k doctor` probe, and composability with `--embed <dir>`.
+- **PostgreSQL `COPY IN` / `COPY OUT` Streaming (`stdlib/net/{pgwire,pg}.k`, `test/stdlib/stdlib_wave30_v11_middleware_tls.k`)**:
+  - Added wire v3 `CopyData`/`CopyDone`/`CopyFail`/`CopyInResponse`/`CopyOutResponse` codecs and client streaming APIs (`copy_in_start`/`data`/`done`/`fail`, `copy_out_start`/`read`) with formal format/length contracts (`100.00%` line coverage).
+- **Redis Cluster & Sentinel Support (`stdlib/net/redis.k`)**:
+  - Added CRC16-CCITT `{hashtag}` `hash_slot` (`0 <= slot < 16384` proved), `parse_redirect` (`MOVED`/`ASK`), bounded `exec_cluster` (with `ASKING` handshake), and `sentinel_get_master` (`100.00%` line coverage).
+- **TLS 1.3 Wire OCSP Stapling & Server P-256 Key-Share Fallback (`stdlib/tls.k`)**:
+  - Added `status_request` (`0x0005`) ClientHello advertising, `append_certificate_msg_ocsp`, `extract_stapled_ocsp`, `client_handshake_ocsp_async` (enforcing `RevocationPolicy` during handshake), and `parse_client_hello_ex` + `server_handshake_async` secp256r1 (`0x0017`) ECDHE fallback (`17/17` builtin SMT proofs, `100.00%` line coverage).
+- **CI, ASan & 100% Coverage Hardening (`src/k/compiler/cg_values.k`, `.github/workflows/fuzz.yml`, `test/runtime_unit_test.c`, `test/stdlib/stdlib_tls_security.k`, `test/tls_matrix_interop.py`)**:
+  - Eliminated loop-scoped ASan `stack-use-after-scope` in `cg_store_whole` by emitting direct single `K_MEMCPY(p, &v, sz);` and configured `clang` + `ASAN_OPTIONS=handle_segv=0:allow_user_segv_handler=1` in `.github/workflows/fuzz.yml`.
+  - Closed all 53 missed coverage lines (`stdlib/tls.k` sync path + `src/runtime/runtime_os.h` POSIX bind/send edge cases) and fixed broken spec citation in `stdlib_wave9_xchacha_sha3_html_headers.k` (`0` broken citations).
+
 ## v1.0.1-rc.1 (2026-12-23 — Enterprise GA Release Candidate)
 
 **Enterprise GA (`v1.0.1-rc.1`) Freeze Candidate** — completing all in-repo Enterprise GA engineering gates (**Phase 0, GA-1, GA-2a, GA-3, GA-4, GA-5a, GA-5c**) plus Blood-inspired language & toolchain milestones (**M1–M4**), sharpening K's core scope as a general-purpose systems & cloud infrastructure language (removing domain-specific AI/GPU inference backends, ONNX Runtime, inference gateway, `--profile cloud`, `stdlib/tensor.k`, and `k_dlpack_*` from core/stdlib), fixing a real microarchitectural timing side-channel in `k_ct_eq`, eliminating long-running pool growth in `kv_store`/`http.health`/`http.idempotency`, adding constant-time NIST P-256 ECDHE & MySQL 8.4 `caching_sha2_password` protocol support verified live against all 4 real database/middleware containers, achieving **484 `SMT-Verified` core stdlib obligations across 135 target groups** (plus `134` new compiler/testing obligations with `0` `--cross-check` disagreements), **61 Z3 soundness theorems + 2 real-TLC TLA+ specs (`ClaimsCacheProtocol` & `SupplyChainInstall`)**, **tree-sitter 48/48 corpus & 4,071 repo `.k` files clean**, **3-stage byte-identical self-hosting fixed point (`FIXED_POINT_IDENTICAL`)**, **bit-for-bit two-lane reproducible core release (`SHA-256: 7347bd08...`)**, **ASan+UBSan+LSan clean runs**, **4-platform verification (macOS ARM64, Linux ARM64, Windows 11 AMD64, WASI `wasm32-wasip1`)**, and **100.00% diff coverage** across `S3:runtime`, `S5:stdlib_k`, `S7:vscode`, and `S8:scripts`:

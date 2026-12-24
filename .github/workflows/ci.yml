@@ -94,6 +94,9 @@ jobs:
         if: runner.os != 'Windows'
         run: python3 test/tls_openssl_interop.py build/k
 
+      - name: Test single-file --embed and --target ape E2E
+        run: python3 test/embed_ape_e2e_test.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
+
       - name: Test language server
         run: ctest --test-dir build -C Debug --output-on-failure
 

@@ -59,6 +59,8 @@ struct DapSpan_g {
     int64_t len_g;
 };
 
+typedef struct { uint32_t e[16]; } a16_u32;
+
 typedef struct AstSpan_g AstSpan_g;
 struct AstSpan_g {
     uint32_t off_g;
@@ -1670,6 +1672,11 @@ struct PlDeclPkg_g {
     int64_t line_g;
 };
 
+typedef struct hash_Crc32_g4 hash_Crc32_g4;
+struct hash_Crc32_g4 {
+    uint32_t state_g;
+};
+
 typedef struct ShBuildOpts_g ShBuildOpts_g;
 struct ShBuildOpts_g {
     uint8_t debug_g;
@@ -1679,6 +1686,7 @@ struct ShBuildOpts_g {
     uint8_t shared_g;
     uint8_t offline_g;
     uint8_t wasi_g;
+    uint8_t ape_g;
     int64_t opt_level_g;
     uint8_t lto_g;
     uint8_t native_cpu_g;
@@ -1805,6 +1813,8 @@ struct CliConfig_g {
     int64_t cdefines_l_g;
     int64_t includes_o_g;
     int64_t includes_l_g;
+    int64_t embed_dirs_o_g;
+    int64_t embed_dirs_l_g;
     int64_t progargs_o_g;
     int64_t progargs_l_g;
     int64_t ext_opts_o_g;
@@ -1871,6 +1881,7 @@ struct CliConfig_g {
     uint8_t shared_g;
     uint8_t library_g;
     uint8_t wasi_g;
+    uint8_t ape_g;
     uint8_t lto_g;
     uint8_t native_cpu_g;
     uint8_t coverage_g;
@@ -3201,8 +3212,6 @@ struct VnQBind_g {
     int32_t qid_g;
 };
 
-typedef struct { uint32_t e[16]; } a16_u32;
-
 typedef struct VnUfApp_g VnUfApp_g;
 struct VnUfApp_g {
     uint32_t fid_g;
@@ -4357,6 +4366,23 @@ typedef struct PlFileDylib_g PlFileDylib_g;
 struct PlFileDylib_g {
     int64_t fileidx_g;
     PlSpan_g lib_g;
+};
+
+typedef struct zip_Writer_g3 zip_Writer_g3;
+struct zip_Writer_g3 {
+    k_rref buf_g;
+    k_rref entries_g;
+    k_rref names_g;
+};
+
+typedef hash_Crc32_g4 *r_hash_Crc32_g4 K_ALIGN1;
+typedef struct zip_WriterEntry_g3 zip_WriterEntry_g3;
+struct zip_WriterEntry_g3 {
+    int64_t name_off_g;
+    int64_t name_len_g;
+    int64_t local_off_g;
+    uint32_t crc_g;
+    uint32_t size_g;
 };
 
 typedef struct ByteSet_g ByteSet_g;

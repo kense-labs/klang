@@ -314,6 +314,29 @@ fn sh_run_doctor(probe_nul: const u8[:]) -> i64 {
                          "set WASI_SDK_PATH to build wasm32-wasip1 modules");
     }
 
+    // 6b. APE / Cosmopolitan toolchain (optional)
+    var ape_cc:  u8[>..] = [];
+    var ape_env: u8[>..] = [];
+    if env("COSMOCC_PATH", ape_env) && ape_env.len > 0 {
+        if is_dir(ape_env[..]) {
+            var cand: u8[>..] = [];
+            fs_join_path(ape_env[..], if fs_is_win() { "bin/cosmocc.exe" } else { "bin/cosmocc" }, cand);
+            if file_exists(cand[..]) { ape_cc.append(cand[..]); }
+        } else if file_exists(ape_env[..]) {
+            ape_cc.append(ape_env[..]);
+        }
+    } else {
+        let _ = fs_find_on_path("cosmocc", ape_cc);
+    }
+    if ape_cc.len > 0 {
+        var d: u8[>..] = "cosmocc=";
+        d.append(ape_cc[..]);
+        sh_doc_add_check(items, cnt, "ape", "ok", d[..], "");
+    } else {
+        sh_doc_add_check(items, cnt, "ape", "warn", "COSMOCC_PATH not configured (optional)",
+                         "set COSMOCC_PATH to build cross-OS APE executables (--target ape)");
+    }
+
     // 7. debugger
     if llb > lla {
         var d: u8[>..] = "lldb-dap at ";

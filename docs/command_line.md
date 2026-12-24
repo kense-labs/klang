@@ -230,6 +230,27 @@ work.
 [WASM design](design/wasm.md#wasi-command-target) ·
 [Wasmtime CLI](https://docs.wasmtime.dev/cli.html)
 
+### Single-file asset embedding (`--embed`)
+
+Pass one or more `--embed <dir>` flags to `k build` (or `k -o`) to deterministically pack directory trees into a code-sign-safe read-only binary section (`__DATA,__k_assets` on macOS, `.k_assets` on ELF, `.kassets` on MSVC) and read them at runtime with zero filesystem I/O via `import embed;`:
+
+```sh
+k build --embed ./assets app.k -o app
+```
+
+Paths are sorted lexicographically, symlinks and duplicate/unsafe paths are rejected at build time, and identical inputs produce bit-for-bit reproducible embedded archives.
+
+### Actually Portable Executables (`--target ape`)
+
+Install [Cosmopolitan `cosmocc`](https://cosmo.zip/pub/cosmocc/) and set `COSMOCC_PATH` (or put `cosmocc` on `PATH`) to build cross-OS x86_64+ARM64 Fat `.com` binaries runnable across Linux, macOS, Windows, and BSD:
+
+```sh
+export COSMOCC_PATH=/path/to/cosmocc/bin/cosmocc
+k build --target ape --embed ./assets app.k -o app.com
+```
+
+`cosmopolitan` is an alias for `ape`. Runtime caches are isolated under the `-ape` toolchain key, and `--shared`, `--coverage`, `--cpu=native`, and `--lto` are rejected cleanly for APE builds.
+
 ## 4. Checking a program
 
 ```bash

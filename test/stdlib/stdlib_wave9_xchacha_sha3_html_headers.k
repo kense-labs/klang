@@ -21,7 +21,7 @@ fn from_hex(s: const u8[:], out: u8[>..]&) {
 }
 
 fn test_xchacha20() {
-    // Official draft-irtf-cfrg-xchacha §2.2.1 HChaCha20 vector.
+    // Official draft-irtf-cfrg-xchacha Section 2.2.1 HChaCha20 vector.
     var hk:    u8[>..] = [];
     var hn:    u8[>..] = [];
     var exp_h: u8[>..] = [];

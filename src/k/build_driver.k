@@ -31,6 +31,7 @@ struct ShBuildOpts {
     shared:             bool = false,
     offline:            bool = false,
     wasi:               bool = false,
+    ape:                bool = false,
     opt_level:          i64  = 2,
     lto:                bool = false,
     native_cpu:         bool = false,
@@ -235,6 +236,7 @@ fn bd_flags_mask(opts: ShBuildOpts, has_lld_link: bool, tc: ShTc, tc_str: const 
     if opts.debug { m |= 1; }
     if opts.lto { m |= 2; }
     if opts.wasi { m |= 4; }
+    if opts.ape { m |= 1024; }
     if opts.native_cpu { m |= 8; }
     if opts.coverage { m |= 16; }
     if opts.shared { m |= 32; }
@@ -267,7 +269,8 @@ fn bd_cflags(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, out_nul: u8[>..]&
 }
 
 fn bd_system_libs(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, out_nul: u8[>..]&) {
-    sh_build_system_libs(bd_tc_style(tc, tc_str), if opts.wasi { 1 } else { 0 },
+    let tgt_mode: i64 = if opts.wasi { 1 } else if opts.ape { 2 } else { 0 };
+    sh_build_system_libs(bd_tc_style(tc, tc_str), tgt_mode,
                          fs_host_os_id(), out_nul);
 }
 
@@ -1086,6 +1089,9 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
         if opts.wasi {
             exe.append(rdir); exe.append(stem);
             if !sh_ends_with(stem, ".wasm") { exe.append(".wasm"); }
+        } else if opts.ape {
+            exe.append(rdir); exe.append(stem);
+            if !sh_ends_with(stem, ".com") { exe.append(".com"); }
         } else if opts.shared {
             exe.append(rdir);
             if fs_is_win() {
@@ -1100,7 +1106,7 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
             if fs_is_win() && !sh_ends_with(exe[..], ".exe") { exe.append(".exe"); }
         }
     }
-    if fs_is_win() && !opts.wasi {
+    if fs_is_win() && !opts.wasi && !opts.ape {
         let fname = fs_filename_of(exe[..]);
         if sh_find_byte(fname, 0, '.') < 0 {
             exe.append(if opts.shared { ".dll" } else { ".exe" });

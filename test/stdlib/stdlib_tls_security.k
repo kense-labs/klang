@@ -738,6 +738,107 @@ fn append_cert_entry(list: u8[>..]&, der: const u8[:]) {
     list.push(0);
 }
 
+async fn srv_sync_test(lfd: i64, srv_der: const u8[:], srv_key: const u8[:], mode: i64) -> bool {
+    let cfd = await net::accept_async(lfd, 5000);
+    if cfd < 0 { return false; }
+    defer net::close(cfd);
+    var ch = tls::Channel { .. };
+    var cn:  u8[>..] = [];
+    var org: u8[>..] = [];
+    if !(await tls::server_handshake_async(cfd, srv_der, srv_key, "", ch, cn, org, 3000)) {
+        return false;
+    }
+    if mode == 10 {
+        // Trigger seq-limit guard on sync tls::receive (tls.k L1131-1133).
+        if (await net::wait_readable_async(cfd, 3000)) <= 0 { return false; }
+        ch.rx.seq = tls::cipher_seq_limit(ch.rx.cipher);
+        var tmp: u8[>..] = [];
+        return !tls::receive(cfd, ch, tmp);
+    }
+    if (await net::wait_readable_async(cfd, 3000)) <= 0 { return false; }
+    var req: u8[>..] = [];
+    if !tls::receive(cfd, ch, req) { return false; }
+    if req[..] != "sync-before-ku" { return false; }
+    if !tls::send(cfd, ch, "sync-ack-1") { return false; }
+    // Client sends NST + KeyUpdate(req=1) + "sync-after-ku"
+    if (await net::wait_readable_async(cfd, 3000)) <= 0 { return false; }
+    req.clear();
+    if !tls::receive(cfd, ch, req) { return false; }
+    if req[..] != "sync-after-ku" { return false; }
+    if !tls::send(cfd, ch, "sync-ack-2") { return false; }
+    let _ = tls::shutdown(cfd, ch);
+    return true;
+}
+
+async fn cli_sync_ku_and_attack(port: i32, ca_der: const u8[:], mode: i64) -> bool {
+    let cfd = await net::connect_tcp_async("127.0.0.1", port, 5000);
+    if cfd < 0 { return false; }
+    defer net::close(cfd);
+    var ch = tls::Channel { .. };
+    if !(await tls::client_handshake_async(cfd, "localhost", ca_der, ch, "", "", 0, 3000)) {
+        return false;
+    }
+    if mode == 0 {
+        // Happy path: sync send, NST + sync key_update(true), sync receive
+        if !tls::send(cfd, ch, "sync-before-ku") { return false; }
+        if (await net::wait_readable_async(cfd, 3000)) <= 0 { return false; }
+        var resp: u8[>..] = [];
+        if !tls::receive(cfd, ch, resp) || resp[..] != "sync-ack-1" { return false; }
+        // Send a NewSessionTicket record followed by KeyUpdate(request_peer_update=true)
+        var nst:      u8[10]  = [4, 0, 0, 6, 0, 0, 0, 1, 0, 0];
+        var nst_wire: u8[>..] = [];
+        if !tls::protect_record(ch.tx, 22, nst[..], nst_wire) || !net::write_all(cfd, nst_wire[..]) { return false; }
+        if !tls::key_update(cfd, ch, true) { return false; }
+        if !tls::send(cfd, ch, "sync-after-ku") { return false; }
+        if (await net::wait_readable_async(cfd, 3000)) <= 0 { return false; }
+        resp.clear();
+        if !tls::receive(cfd, ch, resp) || resp[..] != "sync-ack-2" { return false; }
+        let _ = tls::shutdown(cfd, ch);
+        return true;
+    }
+    if mode == 1 {
+        // Plaintext non-23 record -> sync receive L1126-1127 + send_fatal_alert_sync (live)
+        let bad: u8[7] = [22, 3, 3, 0, 2, 1, 0];
+        let _ = net::write_all(cfd, bad[..]);
+    } else if mode == 2 {
+        // Tampered ciphertext -> sync receive L1141-1145 (BAD_RECORD_MAC)
+        let bad_mac: u8[26] = [23, 3, 3, 0, 21, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+        let _ = net::write_all(cfd, bad_mac[..]);
+    } else if mode == 3 {
+        // All-zero inner plaintext -> sync receive L1150-1153
+        var wire: u8[>..] = [];
+        let zeros: u8[4] = [0; 4];
+        let _ = tls::protect_record(ch.tx, 0, zeros[..], wire);
+        let _ = net::write_all(cfd, wire[..]);
+    } else if mode == 4 {
+        // Invalid post-handshake message (mtype=99) -> sync receive L1166-1169
+        var wire: u8[>..] = [];
+        let bad_ph: u8[5] = [99, 0, 0, 1, 0];
+        let _ = tls::protect_record(ch.tx, 22, bad_ph[..], wire);
+        let _ = net::write_all(cfd, wire[..]);
+    } else if mode == 5 {
+        // Valid app record sent when server rx.seq is at cipher_seq_limit -> L1131-1133
+        let _ = tls::send(cfd, ch, "over-seq-limit");
+    } else if mode == 6 {
+        // Unexpected inner content type (20) -> sync receive L1182-1183
+        var wire: u8[>..] = [];
+        let ccs_b: u8[1] = [1];
+        let _ = tls::protect_record(ch.tx, 20, ccs_b[..], wire);
+        let _ = net::write_all(cfd, wire[..]);
+    } else if mode == 7 {
+        // 32 consecutive NewSessionTickets -> exhausts sync receive loop -> L1186-1187
+        var nst:  u8[10]  = [4, 0, 0, 6, 0, 0, 0, 1, 0, 0];
+        var wire: u8[>..] = [];
+        for _ in 0..32 {
+            let _ = tls::protect_record(ch.tx, 22, nst[..], wire);
+        }
+        let _ = net::write_all(cfd, wire[..]);
+    }
+    var drain: u8[>..] = [];
+    let _ = await net::read_async(cfd, drain, 64, 500);
+    return true;
+}
+
 fn main() {
     let now = time::now_unix();
     let nb = now - 3600;
@@ -1074,6 +1175,61 @@ fn main() {
         c_ok = scope.join(1);
     }
     assert(!s_ok && !c_ok);
+
+    // 16. Sync TLS send/receive/key_update/send_fatal_alert_sync unit & loopback coverage.
+    {
+        var dead_s = tls::Session { .. };
+        tls::send_fatal_alert_sync(-1, dead_s, tls::ALERT_UNEXPECTED_MESSAGE);
+        var bad_ch = tls::Channel { .. };
+        assert(!tls::send(-1, bad_ch, "x"));
+        assert(!tls::key_update(-1, bad_ch, false));
+        var live_ch = tls::Channel { .. };
+        live_ch.tx.live = true;
+        live_ch.tx.cipher = tls::CIPHER_AES_128_GCM_SHA256;
+        assert(!tls::key_update(-1, live_ch, true));
+
+        // Plaintext alert on a live loopback fd (!tx.live branch in send_fatal_alert_sync L220-221)
+        let pfd = net::connect_tcp("127.0.0.1", port, 2000);
+        if pfd >= 0 {
+            let afd = net::accept(lfd, 2000);
+            tls::send_fatal_alert_sync(pfd, dead_s, tls::ALERT_UNEXPECTED_MESSAGE);
+            if afd >= 0 { net::close(afd); }
+            net::close(pfd);
+        }
+
+        // Sync bidirectional KeyUpdate + NewSessionTicket happy path
+        task_scope(
+            srv_sync_test(lfd, srv_der[..], leaf_key[..], 0),
+            cli_sync_ku_and_attack(port, ca_der[..], 0),
+        ) { scope =>
+            s_ok = scope.join(0);
+            c_ok = scope.join(1);
+        }
+        assert(s_ok && c_ok);
+
+        // Sync receive error paths: bad header, bad MAC, zero plaintext, invalid post-handshake, unexpected kind, 16-NST flood
+        let err_modes: i64[6] = [1, 2, 3, 4, 6, 7];
+        for sm in err_modes {
+            task_scope(
+                srv_sync_test(lfd, srv_der[..], leaf_key[..], sm),
+                cli_sync_ku_and_attack(port, ca_der[..], sm),
+            ) { scope =>
+                s_ok = scope.join(0);
+                c_ok = scope.join(1);
+            }
+            assert(!s_ok && c_ok);
+        }
+
+        // Sync receive seq-limit guard
+        task_scope(
+            srv_sync_test(lfd, srv_der[..], leaf_key[..], 10),
+            cli_sync_ku_and_attack(port, ca_der[..], 5),
+        ) { scope =>
+            s_ok = scope.join(0);
+            c_ok = scope.join(1);
+        }
+        assert(s_ok && c_ok);
+    }
 
     print("ok");
 }

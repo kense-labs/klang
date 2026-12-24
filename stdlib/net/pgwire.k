@@ -23,6 +23,11 @@ const PG_MSG_ROW:          u8  = 'D';
 const PG_MSG_CMD:          u8  = 'C';
 const PG_MSG_READY:        u8  = 'Z';
 const PG_MSG_ERROR:        u8  = 'E';
+const PG_MSG_COPY_DATA:    u8  = 'd';
+const PG_MSG_COPY_DONE:    u8  = 'c';
+const PG_MSG_COPY_FAIL:    u8  = 'f';
+const PG_MSG_COPY_IN:      u8  = 'G';
+const PG_MSG_COPY_OUT:     u8  = 'H';
 
 const PG_AUTH_OK:         i64 = 0;
 const PG_AUTH_CLEARTEXT:  i64 = 3;
@@ -77,6 +82,19 @@ fn pg_field_slice_ok(pos: i64, flen: i64, end_pos: i64) -> bool
     ensures exact: result == (pos + flen <= end_pos)
 {
     return pos + flen <= end_pos;
+}
+
+fn pg_valid_copy_format(fmt: u8) -> bool
+    ensures valid: result == (fmt == 0 || fmt == 1)
+{
+    return fmt == 0 || fmt == 1;
+}
+
+fn pg_copy_data_len(chunk_len: i64) -> i64
+    requires 0 <= chunk_len && chunk_len <= 1073741820
+    ensures exact: result == 4 + chunk_len && result >= 4
+{
+    return 4 + chunk_len;
 }
 
 fn push_be16(v: u16, out: u8[>..]&) {
@@ -404,4 +422,39 @@ fn scram_client_final(password: const u8[:], c_first_bare: const u8[:], s_first:
 fn scram_verify_server_final(server_final: const u8[:], expected_server_sig_b64: const u8[:]) -> bool {
     if server_final.len < 3 || server_final[0] != 'v' || server_final[1] != '=' { return false; }
     return ct_eq(server_final[2..], expected_server_sig_b64);
+}
+
+// Encode PostgreSQL v3.0 CopyData ('d') message.
+fn encode_copy_data(chunk: const u8[:], out: u8[>..]&) {
+    out.push(PG_MSG_COPY_DATA);
+    push_be32(pg_copy_data_len(chunk.len) as! u32, out);
+    if chunk.len > 0 { out.append(chunk); }
+}
+
+// Encode PostgreSQL v3.0 CopyDone ('c') message.
+fn encode_copy_done(out: u8[>..]&) {
+    out.push(PG_MSG_COPY_DONE);
+    push_be32(4, out);
+}
+
+// Encode PostgreSQL v3.0 CopyFail ('f') message with NUL-terminated reason.
+fn encode_copy_fail(reason: const u8[:], out: u8[>..]&) {
+    out.push(PG_MSG_COPY_FAIL);
+    push_be32((4 + reason.len + 1) as! u32, out);
+    if reason.len > 0 { out.append(reason); }
+    out.push(0);
+}
+
+// Parse CopyInResponse ('G') or CopyOutResponse ('H') overall format and column count.
+fn parse_copy_response(buf: const u8[:], msg: PgMsg, fmt_out: u8&, cols_out: i64&) -> bool {
+    if !msg.ok || (msg.tag != PG_MSG_COPY_IN && msg.tag != PG_MSG_COPY_OUT) || msg.body_len < 3 {
+        return false;
+    }
+    let fmt = buf[msg.body_off];
+    if !pg_valid_copy_format(fmt) { return false; }
+    let ncols = read_be16(buf, msg.body_off + 1) as i64;
+    if 3 + ncols * 2 != msg.body_len { return false; }
+    fmt_out = fmt;
+    cols_out = ncols;
+    return true;
 }

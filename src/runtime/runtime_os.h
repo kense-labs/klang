@@ -4422,6 +4422,8 @@ K_API void k_os_flush_stderr(void) { fflush(stderr); }
 K_API uint8_t k_os_host_os(k_rref out) {
 #ifdef _WIN32
     const char *s = "windows";
+#elif defined(__COSMOPOLITAN__)
+    const char *s = "cosmopolitan";
 #elif defined(__APPLE__)
     const char *s = "darwin";
 #elif defined(__linux__)
@@ -4432,6 +4434,28 @@ K_API uint8_t k_os_host_os(k_rref out) {
     const char *s = "unix";
 #endif
     k_bld_append(out, s, (int64_t)strlen(s));
+    return 1;
+}
+
+static const uint8_t *k_embed_zip_ptr = NULL;
+static int64_t k_embed_zip_len = 0;
+
+K_API void k_embed_register(const uint8_t *data, int64_t len) {
+    k_embed_zip_ptr = (data && len > 0) ? data : NULL;
+    k_embed_zip_len = (data && len > 0) ? len : 0;
+}
+
+K_API void k_embed_register_slice(sl_u8 data) {
+    k_embed_register(data.data, data.len);
+}
+
+K_API int64_t k_embed_size(void) {
+    return (k_embed_zip_ptr && k_embed_zip_len > 0) ? k_embed_zip_len : 0;
+}
+
+K_API uint8_t k_embed_copy(k_rref out) {
+    if (!k_embed_zip_ptr || k_embed_zip_len <= 0) return 0;
+    k_bld_append(out, (const char *)k_embed_zip_ptr, k_embed_zip_len);
     return 1;
 }
 
