@@ -264,29 +264,31 @@ fn test_sys_and_symlink_safety() {
     let _ = os::sysctl_str("kern.ostype", sc_str);
     let _ = sys::apple_gpu_wired_limit_mb();
 
-    // Exercise net_resolve / connect_ip / poll_multi / close_abort / native TLS loopback (zero threads)
+    // Exercise net_resolve / connect_ip / poll_multi / close_abort on all native OSes (incl. Windows)
+    var ips: u8[>..] = [];
+    assert(net::resolve("127.0.0.1", ips) && ips.len > 0);
+    let _ = net::resolve("localhost", ips);
+    assert(net::connect_ip("not-an-ip", 80, 10, 0) < 0);
+    let _ = net::connect_ip("::1", 1, 20, 0);
+    var ctok = sync::cancel_token_new();
+    let cfd = sync::cancel_token_poll_fd(ctok);
+    let lst = net::listen_tcp("127.0.0.1", 0);
+    assert(lst > 0);
+    let lp = net::local_port(lst);
+    let c0 = net::connect_ip("127.0.0.1", lp, 2000, cfd);
+    let s0 = net::accept(lst, 2000);
+    assert(c0 > 0 && s0 > 0);
+    assert(net::poll_multi(c0, 2, cfd, s0, 100) > 0);
+    sync::cancel_token_cancel(ctok);
+    assert((net::poll_multi(s0, 1, cfd, 0, 100) & 2) != 0);
+    net::close_abort(c0);
+    net::close(s0);
+    sync::cancel_token_release(ctok);
+
+    // Native TLS loopback server+client test (POSIX OpenSSL server_open)
     var hos_net: u8[>..] = [];
     let is_win_net = host_os(hos_net) && hos_net[..] == "windows";
     if !is_win_net {
-        var ips: u8[>..] = [];
-        assert(net::resolve("127.0.0.1", ips) && ips.len > 0);
-        let _ = net::resolve("localhost", ips);
-        assert(net::connect_ip("not-an-ip", 80, 10, 0) < 0);
-        let _ = net::connect_ip("::1", 1, 20, 0);
-        var ctok = sync::cancel_token_new();
-        let cfd = sync::cancel_token_poll_fd(ctok);
-        let lst = net::listen_tcp("127.0.0.1", 0);
-        assert(lst > 0);
-        let lp = net::local_port(lst);
-        let c0 = net::connect_ip("127.0.0.1", lp, 2000, cfd);
-        let s0 = net::accept(lst, 2000);
-        assert(c0 > 0 && s0 > 0);
-        assert(net::poll_multi(c0, 2, cfd, s0, 100) > 0);
-        sync::cancel_token_cancel(ctok);
-        assert((net::poll_multi(s0, 1, cfd, 0, 100) & 2) != 0);
-        net::close_abort(c0);
-        net::close(s0);
-        sync::cancel_token_release(ctok);
 
         // Self-contained single-thread non-blocking loopback TLS 1.2/1.3 + mTLS test
         var tls_tmp: u8[>..] = [];
@@ -417,9 +419,9 @@ fn test_sys_and_symlink_safety() {
         }
         net::close(c4);
 
-        net::close(lst);
         let _ = os::remove_dir_all(tls_tmp[..]);
     }
+    net::close(lst);
     var bad_tls = tls::client_open(0, "localhost");
     assert(!tls::conn_valid(bad_tls));
     assert(tls::handshake(bad_tls, 10) == 0);

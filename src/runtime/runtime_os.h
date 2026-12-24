@@ -7995,6 +7995,7 @@ static struct {
     k_ws_event_select_fn wsa_event_select_fn;
     k_ws_enum_events_fn wsa_enum_events_fn;
     const char *(WINAPI *inet_ntop_fn)(int, const void *, char *, size_t);
+    int (WINAPI *inet_pton_fn)(int, const char *, void *);
 } g_ws;
 
 static int k_ws_ensure_init(void) {
@@ -8031,6 +8032,7 @@ static int k_ws_ensure_init(void) {
             g_ws.wsa_event_select_fn = (k_ws_event_select_fn)(void *)GetProcAddress(mod, "WSAEventSelect");
             g_ws.wsa_enum_events_fn = (k_ws_enum_events_fn)(void *)GetProcAddress(mod, "WSAEnumNetworkEvents");
             g_ws.inet_ntop_fn = (const char *(WINAPI *)(int, const void *, char *, size_t))(void *)GetProcAddress(mod, "inet_ntop");
+            g_ws.inet_pton_fn = (int (WINAPI *)(int, const char *, void *))(void *)GetProcAddress(mod, "inet_pton");
             uint8_t wsa_data[512];
             if (startup && g_ws.socket_fn && g_ws.closesocket_fn && g_ws.connect_fn &&
                 g_ws.bind_fn && g_ws.listen_fn && g_ws.accept_fn && g_ws.recv_fn && g_ws.send_fn &&
@@ -13746,13 +13748,93 @@ typedef struct {
     volatile LONG canceled;
     volatile LONG done;
     HANDLE done_ev;
+    int64_t poll_id;
 } k_win_cancel;
+
+#define K_WIN_CANCEL_FD_TAG (1LL << 50)
+typedef struct {
+    int used;
+    uint32_t gen;
+    volatile LONG canceled;
+} k_win_cancel_slot;
+static k_win_cancel_slot *g_win_cancels = NULL;
+static int g_win_cancels_cap = 0;
+static uint32_t g_win_cancels_gen = 0;
+static SRWLOCK g_win_cancels_lock = SRWLOCK_INIT;
+
+static int64_t k_win_cancel_slot_alloc(void) {
+    k_win_spin_lock(&g_win_cancels_lock);
+    int slot = -1;
+    for (int i = 0; i < g_win_cancels_cap; i++) {
+        if (!g_win_cancels[i].used) { slot = i; break; }
+    }
+    if (slot < 0 && g_win_cancels_cap < 65536) {
+        int old_cap = g_win_cancels_cap;
+        int new_cap = old_cap ? old_cap * 2 : 128;
+        if (new_cap > 65536) new_cap = 65536;
+        k_win_cancel_slot *nt = (k_win_cancel_slot *)realloc(g_win_cancels, (size_t)new_cap * sizeof(*nt));
+        if (nt) {
+            memset(nt + old_cap, 0, (size_t)(new_cap - old_cap) * sizeof(*nt));
+            g_win_cancels = nt;
+            g_win_cancels_cap = new_cap;
+            slot = old_cap;
+        }
+    }
+    int64_t id = 0;
+    if (slot >= 0) {
+        uint32_t gen = ++g_win_cancels_gen;
+        if (!gen) gen = ++g_win_cancels_gen;
+        g_win_cancels[slot].used = 1;
+        g_win_cancels[slot].gen = gen;
+        g_win_cancels[slot].canceled = 0;
+        id = K_WIN_CANCEL_FD_TAG | ((int64_t)gen << 17) | (int64_t)(slot + 1);
+    }
+    k_win_spin_unlock(&g_win_cancels_lock);
+    return id;
+}
+
+static void k_win_cancel_slot_trigger(int64_t id) {
+    if ((id & K_WIN_CANCEL_FD_TAG) == 0) return;
+    int slot = (int)((id & 0x1FFFF) - 1);
+    uint32_t gen = (uint32_t)(((uint64_t)(id & ~K_WIN_CANCEL_FD_TAG)) >> 17);
+    k_win_spin_lock(&g_win_cancels_lock);
+    if (slot >= 0 && slot < g_win_cancels_cap && g_win_cancels[slot].used && g_win_cancels[slot].gen == gen) {
+        g_win_cancels[slot].canceled = 1;
+    }
+    k_win_spin_unlock(&g_win_cancels_lock);
+}
+
+static void k_win_cancel_slot_free(int64_t id) {
+    if ((id & K_WIN_CANCEL_FD_TAG) == 0) return;
+    int slot = (int)((id & 0x1FFFF) - 1);
+    uint32_t gen = (uint32_t)(((uint64_t)(id & ~K_WIN_CANCEL_FD_TAG)) >> 17);
+    k_win_spin_lock(&g_win_cancels_lock);
+    if (slot >= 0 && slot < g_win_cancels_cap && g_win_cancels[slot].used && g_win_cancels[slot].gen == gen) {
+        g_win_cancels[slot].used = 0;
+        g_win_cancels[slot].canceled = 1;
+    }
+    k_win_spin_unlock(&g_win_cancels_lock);
+}
+
+static int k_win_cancel_fd_signaled(int64_t id) {
+    if ((id & K_WIN_CANCEL_FD_TAG) == 0) return 0;
+    int slot = (int)((id & 0x1FFFF) - 1);
+    uint32_t gen = (uint32_t)(((uint64_t)(id & ~K_WIN_CANCEL_FD_TAG)) >> 17);
+    int sig = 1;
+    k_win_spin_lock(&g_win_cancels_lock);
+    if (slot >= 0 && slot < g_win_cancels_cap && g_win_cancels[slot].used && g_win_cancels[slot].gen == gen) {
+        sig = g_win_cancels[slot].canceled ? 1 : 0;
+    }
+    k_win_spin_unlock(&g_win_cancels_lock);
+    return sig;
+}
 
 K_API uint64_t k_sync_cancel_new(void) {
     k_win_cancel *c = (k_win_cancel *)calloc(1, sizeof(k_win_cancel));
     if (!c) return 0;
     c->done_ev = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!c->done_ev) { free(c); return 0; }
+    c->poll_id = k_win_cancel_slot_alloc();
     c->refcount = 1;
     return (uint64_t)(uintptr_t)c;
 }
@@ -13766,6 +13848,7 @@ K_API void k_sync_cancel_trigger(uint64_t tok) {
     if (!tok) return;
     k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
     InterlockedExchange(&c->canceled, 1);
+    k_win_cancel_slot_trigger(c->poll_id);
 }
 K_API uint8_t k_sync_cancel_is_canceled(uint64_t tok) {
     if (!tok) return 0;
@@ -13787,11 +13870,16 @@ K_API uint8_t k_sync_cancel_wait_done(uint64_t tok, int64_t timeout_ms) {
     if (c->done_ev) WaitForSingleObject(c->done_ev, ms);
     return InterlockedCompareExchange(&c->done, 0, 0) ? 1 : 0;
 }
-K_API int64_t k_sync_cancel_poll_fd(uint64_t tok) { (void)tok; return 0; }
+K_API int64_t k_sync_cancel_poll_fd(uint64_t tok) {
+    if (!tok) return 0;
+    k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
+    return c->poll_id;
+}
 K_API void k_sync_cancel_release(uint64_t tok) {
     if (!tok) return;
     k_win_cancel *c = (k_win_cancel *)(uintptr_t)tok;
     if (InterlockedDecrement(&c->refcount) == 0) {
+        k_win_cancel_slot_free(c->poll_id);
         if (c->done_ev) CloseHandle(c->done_ev);
         free(c);
     }
@@ -13884,9 +13972,264 @@ K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out) {
 K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *v) { (void)name; if (v) { uint64_t z = 0; memcpy(v, &z, sizeof z); } return 0; }
 K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out) { (void)name; (void)out; return 0; }
 K_API int64_t k_sys_apple_gpu_wired_limit_mb(void) { return -1; }
-K_API uint8_t k_net_resolve(sl_u8 host, k_rref out) { (void)host; (void)out; return 0; }
-K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64_t cfd) { (void)ip; (void)port; (void)timeout_ms; (void)cfd; return -1; }
-K_API int32_t k_net_poll_multi(int64_t s, int32_t e, int64_t c, int64_t p, int32_t t) { (void)s; (void)e; (void)c; (void)p; (void)t; return -1; }
+static int k_ws_fd_set_has(const k_ws_fd_set *s, k_ws_socket sock) {
+    for (unsigned int i = 0; i < s->fd_count; i++) {
+        if (s->fd_array[i] == sock) return 1;
+    }
+    return 0;
+}
+
+static void k_ws_fd_set_add(k_ws_fd_set *s, k_ws_socket sock) {
+    if (s->fd_count < 64 && !k_ws_fd_set_has(s, sock)) {
+        s->fd_array[s->fd_count++] = sock;
+    }
+}
+
+K_API uint8_t k_net_resolve(sl_u8 host, k_rref out) {
+    char h[512];
+    if (!k_ws_ensure_init() || !g_ws.getaddrinfo_fn || !g_ws.freeaddrinfo_fn ||
+        !k_win_copy_cstr(host, h, sizeof h, 0)) return 0;
+    k_ws_addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.family = 0;   /* AF_UNSPEC */
+    hints.socktype = 1; /* SOCK_STREAM */
+    if (g_ws.getaddrinfo_fn(h, NULL, &hints, &res) != 0 || !res) return 0;
+    int count = 0;
+    for (k_ws_addrinfo *ai = res; ai; ai = (k_ws_addrinfo *)ai->next) {
+        char ip[64];
+        const char *fmt = NULL;
+        if (ai->family == 2 /* AF_INET */ && ai->addr && ai->addrlen >= sizeof(k_ws_sockaddr_in)) {
+            const k_ws_sockaddr_in *a4 = (const k_ws_sockaddr_in *)ai->addr;
+            if (g_ws.inet_ntop_fn && g_ws.inet_ntop_fn(2, &a4->addr, ip, sizeof ip)) {
+                fmt = ip;
+            } else {
+                const uint8_t *b = (const uint8_t *)&a4->addr;
+                snprintf(ip, sizeof ip, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+                fmt = ip;
+            }
+        } else if (ai->family == 23 /* AF_INET6 */ && ai->addr && ai->addrlen >= sizeof(k_ws_sockaddr_in6)) {
+            const k_ws_sockaddr_in6 *a6 = (const k_ws_sockaddr_in6 *)ai->addr;
+            if (g_ws.inet_ntop_fn && g_ws.inet_ntop_fn(23, a6->addr, ip, sizeof ip)) {
+                fmt = ip;
+            }
+        }
+        if (fmt && fmt[0]) {
+            k_bld_append(out, fmt, (int64_t)strlen(fmt));
+            char nl = '\n';
+            k_bld_append(out, &nl, 1);
+            count++;
+        }
+    }
+    g_ws.freeaddrinfo_fn(res);
+    return count > 0 ? 1 : 0;
+}
+
+K_API int64_t k_net_connect_ip(sl_u8 ip, int32_t port, int32_t timeout_ms, int64_t cancel_fd) {
+    char ip_s[128];
+    if (!k_ws_ensure_init() || port < 1 || port > 65535 ||
+        !k_win_copy_cstr(ip, ip_s, sizeof ip_s, 0)) return -1;
+    if (cancel_fd > 0 && (cancel_fd & K_WIN_CANCEL_FD_TAG) && k_win_cancel_fd_signaled(cancel_fd)) return -1;
+
+    k_ws_sockaddr_buf sa;
+    memset(&sa, 0, sizeof sa);
+    int fam = 0, slen = 0;
+    if (g_ws.inet_pton_fn) {
+        k_ws_sockaddr_in *a4 = (k_ws_sockaddr_in *)sa.bytes;
+        k_ws_sockaddr_in6 *a6 = (k_ws_sockaddr_in6 *)sa.bytes;
+        if (g_ws.inet_pton_fn(2, ip_s, &a4->addr) == 1) {
+            a4->family = 2;
+            a4->port = g_ws.htons_fn((uint16_t)port);
+            fam = 2;
+            slen = (int)sizeof(*a4);
+        } else if (g_ws.inet_pton_fn(23, ip_s, a6->addr) == 1) {
+            a6->family = 23;
+            a6->port = g_ws.htons_fn((uint16_t)port);
+            fam = 23;
+            slen = (int)sizeof(*a6);
+        } else {
+            return -1;
+        }
+    } else if (g_ws.getaddrinfo_fn && g_ws.freeaddrinfo_fn) {
+        char pbuf[16];
+        snprintf(pbuf, sizeof pbuf, "%d", (int)port);
+        k_ws_addrinfo hints, *res = NULL;
+        memset(&hints, 0, sizeof hints);
+        hints.flags = 4; /* AI_NUMERICHOST */
+        hints.family = 0;
+        hints.socktype = 1;
+        if (g_ws.getaddrinfo_fn(ip_s, pbuf, &hints, &res) != 0 || !res || res->addrlen > sizeof sa) {
+            if (res) g_ws.freeaddrinfo_fn(res);
+            return -1;
+        }
+        fam = res->family;
+        slen = (int)res->addrlen;
+        memcpy(sa.bytes, res->addr, res->addrlen);
+        g_ws.freeaddrinfo_fn(res);
+    } else {
+        return -1;
+    }
+
+    k_ws_socket s = g_ws.socket_fn(fam, 1 /* SOCK_STREAM */, 6 /* IPPROTO_TCP */);
+    if (s == (k_ws_socket)~(uintptr_t)0) return -1;
+    if (g_ws.ioctlsocket_fn) {
+        unsigned long nb = 1;
+        g_ws.ioctlsocket_fn(s, K_WSA_FIONBIO, &nb);
+    }
+    int r = g_ws.connect_fn(s, sa.bytes, slen);
+    int connected = (r == 0);
+    if (!connected && g_ws.getlasterror_fn) {
+        int err = g_ws.getlasterror_fn();
+        if (err == K_WSA_EWOULDBLOCK || err == 10036 /* WSAEINPROGRESS */) {
+            int64_t deadline = timeout_ms > 0 ? k_os_clock_ns() + (int64_t)timeout_ms * 1000000LL : 0;
+            int has_cancel_tag = (cancel_fd > 0 && (cancel_fd & K_WIN_CANCEL_FD_TAG) != 0);
+            for (;;) {
+                if (has_cancel_tag && k_win_cancel_fd_signaled(cancel_fd)) break;
+                int32_t wait_ms = has_cancel_tag ? 5 : timeout_ms;
+                if (timeout_ms == 0) {
+                    wait_ms = 0;
+                } else if (timeout_ms > 0) {
+                    int64_t rem = deadline - k_os_clock_ns();
+                    if (rem <= 0) break;
+                    int64_t rem_ms = (rem + 999999LL) / 1000000LL;
+                    int32_t r32 = rem_ms > 2147483647LL ? 2147483647 : (int32_t)rem_ms;
+                    wait_ms = has_cancel_tag ? (r32 < 5 ? r32 : 5) : r32;
+                }
+                k_ws_fd_set wfds, efds;
+                wfds.fd_count = 1; wfds.fd_array[0] = s;
+                efds.fd_count = 1; efds.fd_array[0] = s;
+                k_ws_timeval tv;
+                tv.tv_sec = wait_ms > 0 ? wait_ms / 1000 : 0;
+                tv.tv_usec = wait_ms > 0 ? (wait_ms % 1000) * 1000 : 0;
+                int sr = g_ws.select_fn(0, NULL, &wfds, &efds, (wait_ms < 0) ? NULL : &tv);
+                if (sr < 0) break;
+                if (sr > 0) {
+                    if (efds.fd_count > 0) break;
+                    if (wfds.fd_count > 0 && g_ws.getsockopt_fn) {
+                        int soerr = -1, elen = (int)sizeof soerr;
+                        if (g_ws.getsockopt_fn(s, K_WSA_SOL_SOCKET, K_WSA_SO_ERROR,
+                                               (char *)&soerr, &elen) == 0 && soerr == 0) {
+                            connected = 1;
+                        }
+                    }
+                    break;
+                }
+                if (timeout_ms == 0) break;
+            }
+        }
+    }
+    if (!connected) {
+        g_ws.closesocket_fn(s);
+        return -1;
+    }
+    if (g_ws.setsockopt_fn) {
+        int one = 1;
+        g_ws.setsockopt_fn(s, 6 /* IPPROTO_TCP */, 1 /* TCP_NODELAY */, (const char *)&one, (int)sizeof one);
+    }
+    int64_t id = k_win_net_alloc(2, NULL, s);
+    if (id < 0) g_ws.closesocket_fn(s);
+    return id;
+}
+
+K_API int32_t k_net_poll_multi(int64_t sock_h, int32_t events, int64_t cancel_h, int64_t peer_h, int32_t timeout_ms) {
+    if (!k_ws_ensure_init() || !g_ws.select_fn) return -1;
+    k_win_net_entry se = {0}, ce = {0}, pe = {0};
+    int has_s = 0, has_c_sock = 0, has_p = 0;
+    int has_c_tag = (cancel_h > 0 && (cancel_h & K_WIN_CANCEL_FD_TAG) != 0);
+
+    if (sock_h > 0 && events != 0) {
+        if (!k_win_net_lookup(sock_h, &se) || se.kind != 2) {
+            if (se.kind != 0) k_win_net_release(sock_h);
+            return -1;
+        }
+        has_s = 1;
+    }
+    if (cancel_h > 0 && !has_c_tag) {
+        if (k_win_net_lookup(cancel_h, &ce)) {
+            if (ce.kind == 2) has_c_sock = 1;
+            else k_win_net_release(cancel_h);
+        }
+    }
+    if (peer_h > 0) {
+        if (!k_win_net_lookup(peer_h, &pe) || pe.kind != 2) {
+            if (pe.kind != 0) k_win_net_release(peer_h);
+            if (has_c_sock) k_win_net_release(cancel_h);
+            if (has_s) k_win_net_release(sock_h);
+            return 4; /* peer handle closed */
+        }
+        has_p = 1;
+    }
+
+    int32_t mask = 0;
+    if (!has_s && !has_c_sock && !has_p && !has_c_tag) {
+        return 0;
+    }
+    int64_t deadline = timeout_ms > 0 ? k_os_clock_ns() + (int64_t)timeout_ms * 1000000LL : 0;
+    for (;;) {
+        if (has_c_tag && k_win_cancel_fd_signaled(cancel_h)) {
+            mask |= 2;
+            break;
+        }
+        int32_t wait_ms = has_c_tag ? 5 : timeout_ms;
+        if (timeout_ms == 0) {
+            wait_ms = 0;
+        } else if (timeout_ms > 0) {
+            int64_t rem = deadline - k_os_clock_ns();
+            if (rem <= 0) {
+                if (mask == 0 && (has_s || has_c_sock || has_p)) wait_ms = 0;
+                else break;
+            } else {
+                int64_t rem_ms = (rem + 999999LL) / 1000000LL;
+                int32_t r32 = rem_ms > 2147483647LL ? 2147483647 : (int32_t)rem_ms;
+                wait_ms = has_c_tag ? (r32 < 5 ? r32 : 5) : r32;
+            }
+        }
+        if (!has_s && !has_c_sock && !has_p) {
+            if (wait_ms == 0) break;
+            Sleep((DWORD)wait_ms);
+            if (timeout_ms > 0 && k_os_clock_ns() >= deadline) break;
+            continue;
+        }
+        k_ws_fd_set rfds, wfds, efds;
+        rfds.fd_count = 0; wfds.fd_count = 0; efds.fd_count = 0;
+        if (has_s) {
+            if (events & 1) k_ws_fd_set_add(&rfds, se.sock);
+            if (events & 2) k_ws_fd_set_add(&wfds, se.sock);
+            k_ws_fd_set_add(&efds, se.sock);
+        }
+        if (has_c_sock) {
+            k_ws_fd_set_add(&rfds, ce.sock);
+            k_ws_fd_set_add(&efds, ce.sock);
+        }
+        if (has_p) {
+            k_ws_fd_set_add(&rfds, pe.sock);
+            k_ws_fd_set_add(&efds, pe.sock);
+        }
+        k_ws_timeval tv;
+        tv.tv_sec = wait_ms > 0 ? wait_ms / 1000 : 0;
+        tv.tv_usec = wait_ms > 0 ? (wait_ms % 1000) * 1000 : 0;
+        int sr = g_ws.select_fn(0,
+                                rfds.fd_count ? &rfds : NULL,
+                                wfds.fd_count ? &wfds : NULL,
+                                efds.fd_count ? &efds : NULL,
+                                (wait_ms < 0) ? NULL : &tv);
+        if (sr < 0) { mask = -1; break; }
+        if (sr > 0) {
+            if (has_s && (((events & 1) && k_ws_fd_set_has(&rfds, se.sock)) ||
+                          ((events & 2) && k_ws_fd_set_has(&wfds, se.sock)) ||
+                          k_ws_fd_set_has(&efds, se.sock))) mask |= 1;
+            if (has_c_sock && (k_ws_fd_set_has(&rfds, ce.sock) || k_ws_fd_set_has(&efds, ce.sock))) mask |= 2;
+            if (has_p && (k_ws_fd_set_has(&rfds, pe.sock) || k_ws_fd_set_has(&efds, pe.sock))) mask |= 4;
+            break;
+        }
+        if (timeout_ms == 0) break;
+        if (timeout_ms > 0 && k_os_clock_ns() >= deadline) break;
+    }
+
+    if (has_p) k_win_net_release(peer_h);
+    if (has_c_sock) k_win_net_release(cancel_h);
+    if (has_s) k_win_net_release(sock_h);
+    return mask;
+}
 K_API void k_net_close_abort(int64_t h) {
     k_win_net_entry e;
     if (k_win_net_lookup(h, &e)) {
@@ -13898,14 +14241,522 @@ K_API void k_net_close_abort(int64_t h) {
     }
     k_net_close(h);
 }
-K_API uint64_t k_tls_client_open(int64_t s, sl_u8 sn, sl_u8 ca, sl_u8 ce, sl_u8 ke, uint8_t vp) { (void)s; (void)sn; (void)ca; (void)ce; (void)ke; (void)vp; return 0; }
-K_API uint64_t k_tls_server_open(int64_t s, sl_u8 ce, sl_u8 ke, sl_u8 ca, uint8_t req) { (void)s; (void)ce; (void)ke; (void)ca; (void)req; return 0; }
-K_API int32_t k_tls_handshake_step(uint64_t h) { (void)h; return -1; }
-K_API int64_t k_tls_read_some(uint64_t h, k_rref o, int64_t m) { (void)h; (void)o; (void)m; return -1; }
-K_API int64_t k_tls_write_some(uint64_t h, sl_u8 d) { (void)h; (void)d; return -1; }
-K_API int32_t k_tls_pending(uint64_t h) { (void)h; return 0; }
-K_API void k_tls_last_error(uint64_t h, k_rref o) { (void)h; (void)o; }
-K_API void k_tls_close(uint64_t h, uint8_t a) { (void)h; (void)a; }
+/* ---- Windows Native TLS 1.2 / 1.3 Client Transport (Dynamic Schannel SSPI) ---- */
+typedef struct { ULONG_PTR dwLower; ULONG_PTR dwUpper; } k_sec_handle;
+typedef struct { unsigned long cbBuffer; unsigned long BufferType; void *pvBuffer; } k_sec_buffer;
+typedef struct { unsigned long ulVersion; unsigned long cBuffers; k_sec_buffer *pBuffers; } k_sec_buffer_desc;
+typedef struct {
+    DWORD dwVersion;
+    DWORD cCreds;
+    void *paCred;
+    void *hRootStore;
+    DWORD cMappers;
+    void *aphMappers;
+    DWORD cSupportedAlgs;
+    DWORD *palgSupportedAlgs;
+    DWORD grbitEnabledProtocols;
+    DWORD dwMinimumCipherStrength;
+    DWORD dwMaximumCipherStrength;
+    DWORD dwSessionLifespan;
+    DWORD dwFlags;
+    DWORD dwCredFormat;
+} k_schannel_cred;
+typedef struct {
+    unsigned long cbHeader;
+    unsigned long cbTrailer;
+    unsigned long cbMaximumMessage;
+    unsigned long cBuffers;
+    unsigned long cbBlockSize;
+} k_sec_stream_sizes;
+
+typedef LONG (WINAPI *k_sspi_acq_cred_w_fn)(LPWSTR, LPWSTR, unsigned long, void *, void *, void *, void *, k_sec_handle *, void *);
+typedef LONG (WINAPI *k_sspi_init_ctx_w_fn)(k_sec_handle *, k_sec_handle *, wchar_t *, unsigned long, unsigned long, unsigned long, k_sec_buffer_desc *, unsigned long, k_sec_handle *, k_sec_buffer_desc *, unsigned long *, void *);
+typedef LONG (WINAPI *k_sspi_encrypt_fn)(k_sec_handle *, unsigned long, k_sec_buffer_desc *, unsigned long);
+typedef LONG (WINAPI *k_sspi_decrypt_fn)(k_sec_handle *, k_sec_buffer_desc *, unsigned long, unsigned long *);
+typedef LONG (WINAPI *k_sspi_query_attr_w_fn)(k_sec_handle *, unsigned long, void *);
+typedef LONG (WINAPI *k_sspi_apply_ctrl_fn)(k_sec_handle *, k_sec_buffer_desc *);
+typedef LONG (WINAPI *k_sspi_del_ctx_fn)(k_sec_handle *);
+typedef LONG (WINAPI *k_sspi_free_cred_fn)(k_sec_handle *);
+typedef LONG (WINAPI *k_sspi_free_buf_fn)(void *);
+
+static struct {
+    volatile LONG init;
+    int ok;
+    k_sspi_acq_cred_w_fn acq_cred_w;
+    k_sspi_init_ctx_w_fn init_ctx_w;
+    k_sspi_encrypt_fn encrypt_msg;
+    k_sspi_decrypt_fn decrypt_msg;
+    k_sspi_query_attr_w_fn query_attr_w;
+    k_sspi_apply_ctrl_fn apply_ctrl;
+    k_sspi_del_ctx_fn del_ctx;
+    k_sspi_free_cred_fn free_cred;
+    k_sspi_free_buf_fn free_buf;
+} g_win_sspi;
+
+static int k_win_sspi_ensure_init(void) {
+    if (InterlockedCompareExchange(&g_win_sspi.init, 0, 0) == 2) return g_win_sspi.ok;
+    if (InterlockedCompareExchange(&g_win_sspi.init, 1, 0) == 0) {
+        HMODULE mod = LoadLibraryA("secur32.dll");
+        if (!mod) mod = LoadLibraryA("sspicli.dll");
+        if (mod) {
+            g_win_sspi.acq_cred_w   = (k_sspi_acq_cred_w_fn)(void *)GetProcAddress(mod, "AcquireCredentialsHandleW");
+            g_win_sspi.init_ctx_w   = (k_sspi_init_ctx_w_fn)(void *)GetProcAddress(mod, "InitializeSecurityContextW");
+            g_win_sspi.encrypt_msg  = (k_sspi_encrypt_fn)(void *)GetProcAddress(mod, "EncryptMessage");
+            g_win_sspi.decrypt_msg  = (k_sspi_decrypt_fn)(void *)GetProcAddress(mod, "DecryptMessage");
+            g_win_sspi.query_attr_w = (k_sspi_query_attr_w_fn)(void *)GetProcAddress(mod, "QueryContextAttributesW");
+            g_win_sspi.apply_ctrl   = (k_sspi_apply_ctrl_fn)(void *)GetProcAddress(mod, "ApplyControlToken");
+            g_win_sspi.del_ctx      = (k_sspi_del_ctx_fn)(void *)GetProcAddress(mod, "DeleteSecurityContext");
+            g_win_sspi.free_cred    = (k_sspi_free_cred_fn)(void *)GetProcAddress(mod, "FreeCredentialsHandle");
+            g_win_sspi.free_buf     = (k_sspi_free_buf_fn)(void *)GetProcAddress(mod, "FreeContextBuffer");
+            if (g_win_sspi.acq_cred_w && g_win_sspi.init_ctx_w && g_win_sspi.encrypt_msg &&
+                g_win_sspi.decrypt_msg && g_win_sspi.query_attr_w && g_win_sspi.del_ctx &&
+                g_win_sspi.free_cred && g_win_sspi.free_buf) {
+                g_win_sspi.ok = 1;
+            }
+        }
+        InterlockedExchange(&g_win_sspi.init, 2);
+    } else {
+        while (InterlockedCompareExchange(&g_win_sspi.init, 0, 0) != 2) Sleep(0);
+    }
+    return g_win_sspi.ok;
+}
+
+typedef struct {
+    int64_t sock_h;
+    k_sec_handle cred;
+    k_sec_handle ctxt;
+    int has_cred;
+    int has_ctxt;
+    int hs_state; /* 0=init, 1=handshaking, 2=established, -1=err */
+    int eof;
+    unsigned long isc_flags;
+    wchar_t target_w[512];
+    int has_target;
+    k_sec_stream_sizes sizes;
+    uint8_t *enc_in;
+    size_t enc_in_len, enc_in_cap;
+    uint8_t *enc_out;
+    size_t enc_out_off, enc_out_len, enc_out_cap;
+    size_t enc_out_plain_len;
+    uint8_t *dec_in;
+    size_t dec_in_off, dec_in_len, dec_in_cap;
+    char err_msg[256];
+} k_win_tls_conn;
+
+static int k_win_buf_reserve(uint8_t **buf, size_t *cap, size_t need) {
+    if (need <= *cap) return 1;
+    size_t ncap = *cap ? *cap * 2 : 16384;
+    while (ncap < need) ncap *= 2;
+    uint8_t *nb = (uint8_t *)realloc(*buf, ncap);
+    if (!nb) return 0;
+    *buf = nb;
+    *cap = ncap;
+    return 1;
+}
+
+static int k_win_tls_queue_out(k_win_tls_conn *tc, const void *data, size_t len) {
+    if (!len) return 1;
+    if (tc->enc_out_off > 0 && tc->enc_out_off == tc->enc_out_len) {
+        tc->enc_out_off = 0;
+        tc->enc_out_len = 0;
+    }
+    if (!k_win_buf_reserve(&tc->enc_out, &tc->enc_out_cap, tc->enc_out_len + len)) return 0;
+    memcpy(tc->enc_out + tc->enc_out_len, data, len);
+    tc->enc_out_len += len;
+    return 1;
+}
+
+/* Flush queued ciphertext to socket. Returns 1 flushed, 0 want_write, -1 error. */
+static int k_win_tls_flush(k_win_tls_conn *tc) {
+    if (tc->enc_out_off >= tc->enc_out_len) {
+        tc->enc_out_off = 0;
+        tc->enc_out_len = 0;
+        return 1;
+    }
+    k_win_net_entry e;
+    if (!k_win_net_lookup(tc->sock_h, &e) || e.kind != 2) {
+        if (e.kind != 0) k_win_net_release(tc->sock_h);
+        snprintf(tc->err_msg, sizeof tc->err_msg, "TLS socket closed");
+        return -1;
+    }
+    int res = 1;
+    while (tc->enc_out_off < tc->enc_out_len) {
+        size_t rem = tc->enc_out_len - tc->enc_out_off;
+        int chunk = rem > 65536 ? 65536 : (int)rem;
+        int n = g_ws.send_fn(e.sock, (const char *)(tc->enc_out + tc->enc_out_off), chunk, 0);
+        if (n > 0) {
+            tc->enc_out_off += (size_t)n;
+        } else {
+            int werr = g_ws.getlasterror_fn ? g_ws.getlasterror_fn() : -1;
+            if (werr == K_WSA_EWOULDBLOCK) { res = 0; break; }
+            snprintf(tc->err_msg, sizeof tc->err_msg, "TLS socket send error %d", werr);
+            res = -1;
+            break;
+        }
+    }
+    k_win_net_release(tc->sock_h);
+    if (tc->enc_out_off >= tc->enc_out_len) {
+        tc->enc_out_off = 0;
+        tc->enc_out_len = 0;
+    }
+    return res;
+}
+
+/* Recv raw ciphertext into enc_in. Returns >0 bytes, 0 EOF, -2 want_read, -1 error. */
+static int64_t k_win_tls_recv_raw(k_win_tls_conn *tc) {
+    if (!k_win_buf_reserve(&tc->enc_in, &tc->enc_in_cap, tc->enc_in_len + 16384)) return -1;
+    k_win_net_entry e;
+    if (!k_win_net_lookup(tc->sock_h, &e) || e.kind != 2) {
+        if (e.kind != 0) k_win_net_release(tc->sock_h);
+        snprintf(tc->err_msg, sizeof tc->err_msg, "TLS socket closed");
+        return -1;
+    }
+    int n = g_ws.recv_fn(e.sock, (char *)(tc->enc_in + tc->enc_in_len), 16384, 0);
+    int werr = (n < 0 && g_ws.getlasterror_fn) ? g_ws.getlasterror_fn() : 0;
+    k_win_net_release(tc->sock_h);
+    if (n > 0) { tc->enc_in_len += (size_t)n; return (int64_t)n; }
+    if (n == 0) return 0;
+    if (werr == K_WSA_EWOULDBLOCK) return -2;
+    snprintf(tc->err_msg, sizeof tc->err_msg, "TLS socket recv error %d", werr);
+    return -1;
+}
+
+K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_file,
+                                 sl_u8 cert_file, sl_u8 key_file, uint8_t verify_peer) {
+    (void)ca_file; (void)cert_file; (void)key_file;
+    if (sock_h <= 0 || !k_ws_ensure_init() || !k_win_sspi_ensure_init()) return 0;
+    k_win_tls_conn *tc = (k_win_tls_conn *)calloc(1, sizeof(k_win_tls_conn));
+    if (!tc) return 0;
+    tc->sock_h = sock_h;
+    if (server_name.len > 0 && server_name.len < 510) {
+        int wn = MultiByteToWideChar(CP_UTF8, 0, (const char *)server_name.data, (int)server_name.len,
+                                     tc->target_w, 511);
+        if (wn > 0) { tc->target_w[wn] = 0; tc->has_target = 1; }
+    }
+    k_schannel_cred sc;
+    memset(&sc, 0, sizeof sc);
+    sc.dwVersion = 4; /* SCHANNEL_CRED_VERSION */
+    if (verify_peer) {
+        sc.dwFlags = 0x00000010u /* SCH_CRED_NO_DEFAULT_CREDS */
+                   | 0x00000020u /* SCH_CRED_AUTO_CRED_VALIDATION */
+                   | 0x00000800u /* SCH_CRED_IGNORE_NO_REVOCATION_CHECK */
+                   | 0x00001000u /* SCH_CRED_IGNORE_REVOCATION_OFFLINE */
+                   | 0x00400000u /* SCH_USE_STRONG_CRYPTO */;
+        tc->isc_flags = 0x00000008u /* ISC_REQ_SEQUENCE_DETECT */
+                      | 0x00000004u /* ISC_REQ_REPLAY_DETECT */
+                      | 0x00000010u /* ISC_REQ_CONFIDENTIALITY */
+                      | 0x00004000u /* ISC_REQ_EXTENDED_ERROR */
+                      | 0x00000100u /* ISC_REQ_ALLOCATE_MEMORY */
+                      | 0x00008000u /* ISC_REQ_STREAM */
+                      | 0x00000080u /* ISC_REQ_USE_SUPPLIED_CREDS */;
+    } else {
+        sc.dwFlags = 0x00000010u /* SCH_CRED_NO_DEFAULT_CREDS */
+                   | 0x00000008u /* SCH_CRED_MANUAL_CRED_VALIDATION */
+                   | 0x00000004u /* SCH_CRED_NO_SERVERNAME_CHECK */
+                   | 0x00400000u /* SCH_USE_STRONG_CRYPTO */;
+        tc->isc_flags = 0x00000008u | 0x00000004u | 0x00000010u | 0x00004000u
+                      | 0x00000100u | 0x00008000u | 0x00000080u | 0x00080000u /* ISC_REQ_MANUAL_CRED_VALIDATION */;
+    }
+    wchar_t pkg[] = L"Microsoft Unified Security Protocol Provider";
+    LONG st = g_win_sspi.acq_cred_w(NULL, pkg, 2 /* SECPKG_CRED_OUTBOUND */, NULL, &sc, NULL, NULL, &tc->cred, NULL);
+    if (st != 0) {
+        free(tc);
+        return 0;
+    }
+    tc->has_cred = 1;
+    return (uint64_t)(uintptr_t)tc;
+}
+
+K_API uint64_t k_tls_server_open(int64_t s, sl_u8 ce, sl_u8 ke, sl_u8 ca, uint8_t req) {
+    (void)s; (void)ce; (void)ke; (void)ca; (void)req;
+    return 0;
+}
+
+K_API int32_t k_tls_handshake_step(uint64_t h) {
+    if (!h) return -1;
+    k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+    if (tc->hs_state < 0) return -1;
+
+    for (;;) {
+        int fl = k_win_tls_flush(tc);
+        if (fl < 0) { tc->hs_state = -1; return -1; }
+        if (fl == 0) return 3; /* WANT_WRITE */
+        if (tc->hs_state == 2) return 1;
+
+        if (tc->hs_state == 0) {
+            k_sec_buffer obuf = { 0, 2 /* SECBUFFER_TOKEN */, NULL };
+            k_sec_buffer_desc odesc = { 0, 1, &obuf };
+            unsigned long attrs = 0;
+            LONG st = g_win_sspi.init_ctx_w(&tc->cred, NULL,
+                                            tc->has_target ? tc->target_w : NULL,
+                                            tc->isc_flags, 0, 0x10 /* SECURITY_NATIVE_DREP */,
+                                            NULL, 0, &tc->ctxt, &odesc, &attrs, NULL);
+            if (obuf.pvBuffer && obuf.cbBuffer > 0) {
+                int qok = k_win_tls_queue_out(tc, obuf.pvBuffer, obuf.cbBuffer);
+                g_win_sspi.free_buf(obuf.pvBuffer);
+                if (!qok) { tc->hs_state = -1; return -1; }
+            } else if (obuf.pvBuffer) {
+                g_win_sspi.free_buf(obuf.pvBuffer);
+            }
+            if (st != (LONG)0x00090312L /* SEC_I_CONTINUE_NEEDED */ && st != 0) {
+                snprintf(tc->err_msg, sizeof tc->err_msg, "Schannel init failed: 0x%08lx", (unsigned long)st);
+                tc->hs_state = -1;
+                return -1;
+            }
+            tc->has_ctxt = 1;
+            tc->hs_state = 1;
+            continue;
+        }
+
+        if (tc->enc_in_len == 0) {
+            int64_t rn = k_win_tls_recv_raw(tc);
+            if (rn == -2) return 2; /* WANT_READ */
+            if (rn <= 0) {
+                if (rn == 0) snprintf(tc->err_msg, sizeof tc->err_msg, "TLS peer closed during handshake");
+                tc->hs_state = -1;
+                return -1;
+            }
+        }
+
+        k_sec_buffer ibufs[2];
+        ibufs[0].cbBuffer = (unsigned long)tc->enc_in_len;
+        ibufs[0].BufferType = 2; /* SECBUFFER_TOKEN */
+        ibufs[0].pvBuffer = tc->enc_in;
+        ibufs[1].cbBuffer = 0;
+        ibufs[1].BufferType = 0; /* SECBUFFER_EMPTY */
+        ibufs[1].pvBuffer = NULL;
+        k_sec_buffer_desc idesc = { 0, 2, ibufs };
+
+        k_sec_buffer obufs[2];
+        obufs[0].cbBuffer = 0; obufs[0].BufferType = 2; obufs[0].pvBuffer = NULL;
+        obufs[1].cbBuffer = 0; obufs[1].BufferType = 0; obufs[1].pvBuffer = NULL;
+        k_sec_buffer_desc odesc = { 0, 2, obufs };
+
+        unsigned long attrs = 0;
+        LONG st = g_win_sspi.init_ctx_w(&tc->cred, &tc->ctxt,
+                                        tc->has_target ? tc->target_w : NULL,
+                                        tc->isc_flags, 0, 0x10,
+                                        &idesc, 0, NULL, &odesc, &attrs, NULL);
+        if (st == (LONG)0x80090318L /* SEC_E_INCOMPLETE_MESSAGE */) {
+            int64_t rn = k_win_tls_recv_raw(tc);
+            if (rn == -2) return 2;
+            if (rn <= 0) {
+                if (rn == 0) snprintf(tc->err_msg, sizeof tc->err_msg, "TLS peer closed during handshake");
+                tc->hs_state = -1;
+                return -1;
+            }
+            continue;
+        }
+
+        for (int i = 0; i < 2; i++) {
+            if (obufs[i].pvBuffer) {
+                if (obufs[i].cbBuffer > 0 && obufs[i].BufferType == 2) {
+                    (void)k_win_tls_queue_out(tc, obufs[i].pvBuffer, obufs[i].cbBuffer);
+                }
+                g_win_sspi.free_buf(obufs[i].pvBuffer);
+            }
+        }
+
+        if (ibufs[1].BufferType == 5 /* SECBUFFER_EXTRA */ && ibufs[1].cbBuffer > 0 &&
+            ibufs[1].cbBuffer <= tc->enc_in_len) {
+            size_t extra = ibufs[1].cbBuffer;
+            memmove(tc->enc_in, tc->enc_in + (tc->enc_in_len - extra), extra);
+            tc->enc_in_len = extra;
+        } else {
+            tc->enc_in_len = 0;
+        }
+
+        if (st == 0 /* SEC_E_OK */) {
+            LONG qst = g_win_sspi.query_attr_w(&tc->ctxt, 4 /* SECPKG_ATTR_STREAM_SIZES */, &tc->sizes);
+            if (qst != 0) {
+                snprintf(tc->err_msg, sizeof tc->err_msg, "Schannel QueryContextAttributes failed: 0x%08lx", (unsigned long)qst);
+                tc->hs_state = -1;
+                return -1;
+            }
+            tc->hs_state = 2;
+            continue; /* flushes any final handshake token, then returns 1 */
+        }
+        if (st == (LONG)0x00090312L /* SEC_I_CONTINUE_NEEDED */) {
+            continue;
+        }
+        snprintf(tc->err_msg, sizeof tc->err_msg, "Schannel handshake failed: 0x%08lx", (unsigned long)st);
+        tc->hs_state = -1;
+        return -1;
+    }
+}
+
+K_API int64_t k_tls_read_some(uint64_t h, k_rref out, int64_t max) {
+    if (!h || max <= 0) return -1;
+    k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+    if (tc->hs_state != 2) return -1;
+
+    if (tc->dec_in_off < tc->dec_in_len) {
+        size_t avail = tc->dec_in_len - tc->dec_in_off;
+        size_t take = (size_t)max < avail ? (size_t)max : avail;
+        k_bld_append(out, tc->dec_in + tc->dec_in_off, (int64_t)take);
+        tc->dec_in_off += take;
+        if (tc->dec_in_off >= tc->dec_in_len) { tc->dec_in_off = 0; tc->dec_in_len = 0; }
+        return (int64_t)take;
+    }
+    if (tc->eof) return 0;
+
+    for (;;) {
+        if (tc->enc_in_len > 0) {
+            k_sec_buffer bufs[4];
+            memset(bufs, 0, sizeof bufs);
+            bufs[0].cbBuffer = (unsigned long)tc->enc_in_len;
+            bufs[0].BufferType = 1; /* SECBUFFER_DATA */
+            bufs[0].pvBuffer = tc->enc_in;
+            k_sec_buffer_desc desc = { 0, 4, bufs };
+            LONG st = g_win_sspi.decrypt_msg(&tc->ctxt, &desc, 0, NULL);
+            if (st == 0 /* SEC_E_OK */ || st == (LONG)0x00090321L /* SEC_I_RENEGOTIATE */) {
+                const uint8_t *plain = NULL;
+                size_t plain_len = 0;
+                const uint8_t *extra = NULL;
+                size_t extra_len = 0;
+                for (int i = 0; i < 4; i++) {
+                    if (bufs[i].BufferType == 1 && bufs[i].cbBuffer > 0) {
+                        plain = (const uint8_t *)bufs[i].pvBuffer;
+                        plain_len = bufs[i].cbBuffer;
+                    } else if (bufs[i].BufferType == 5 && bufs[i].cbBuffer > 0) {
+                        extra = (const uint8_t *)bufs[i].pvBuffer;
+                        extra_len = bufs[i].cbBuffer;
+                    }
+                }
+                if (plain && plain_len > 0) {
+                    if (tc->dec_in_off == tc->dec_in_len) { tc->dec_in_off = 0; tc->dec_in_len = 0; }
+                    if (!k_win_buf_reserve(&tc->dec_in, &tc->dec_in_cap, tc->dec_in_len + plain_len)) return -1;
+                    memcpy(tc->dec_in + tc->dec_in_len, plain, plain_len);
+                    tc->dec_in_len += plain_len;
+                }
+                if (extra && extra_len > 0) {
+                    memmove(tc->enc_in, extra, extra_len);
+                    tc->enc_in_len = extra_len;
+                } else {
+                    tc->enc_in_len = 0;
+                }
+                if (tc->dec_in_off < tc->dec_in_len) {
+                    size_t avail = tc->dec_in_len - tc->dec_in_off;
+                    size_t take = (size_t)max < avail ? (size_t)max : avail;
+                    k_bld_append(out, tc->dec_in + tc->dec_in_off, (int64_t)take);
+                    tc->dec_in_off += take;
+                    if (tc->dec_in_off >= tc->dec_in_len) { tc->dec_in_off = 0; tc->dec_in_len = 0; }
+                    return (int64_t)take;
+                }
+                continue;
+            }
+            if (st == (LONG)0x00090317L /* SEC_I_CONTEXT_EXPIRED */) {
+                tc->eof = 1;
+                tc->enc_in_len = 0;
+                return 0;
+            }
+            if (st != (LONG)0x80090318L /* SEC_E_INCOMPLETE_MESSAGE */) {
+                snprintf(tc->err_msg, sizeof tc->err_msg, "Schannel decrypt failed: 0x%08lx", (unsigned long)st);
+                return -1;
+            }
+        }
+
+        int64_t rn = k_win_tls_recv_raw(tc);
+        if (rn == -2) return -2;
+        if (rn == 0) { tc->eof = 1; return 0; }
+        if (rn < 0) return -1;
+    }
+}
+
+K_API int64_t k_tls_write_some(uint64_t h, sl_u8 data) {
+    if (!h) return -1;
+    k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+    if (tc->hs_state != 2) return -1;
+
+    if (tc->enc_out_off < tc->enc_out_len) {
+        int fl = k_win_tls_flush(tc);
+        if (fl < 0) return -1;
+        if (fl == 0) return -3; /* WANT_WRITE */
+        if (tc->enc_out_plain_len > 0) {
+            int64_t done = (int64_t)tc->enc_out_plain_len;
+            tc->enc_out_plain_len = 0;
+            return done;
+        }
+    }
+    if (data.len <= 0) return 0;
+
+    size_t max_msg = tc->sizes.cbMaximumMessage > 0 ? (size_t)tc->sizes.cbMaximumMessage : 16384;
+    if (max_msg > 16384) max_msg = 16384;
+    size_t chunk = (size_t)data.len < max_msg ? (size_t)data.len : max_msg;
+    size_t total = (size_t)tc->sizes.cbHeader + chunk + (size_t)tc->sizes.cbTrailer;
+    if (!k_win_buf_reserve(&tc->enc_out, &tc->enc_out_cap, total)) return -1;
+    tc->enc_out_off = 0;
+    tc->enc_out_len = 0;
+    memcpy(tc->enc_out + tc->sizes.cbHeader, data.data, chunk);
+
+    k_sec_buffer bufs[4];
+    memset(bufs, 0, sizeof bufs);
+    bufs[0].cbBuffer = tc->sizes.cbHeader;
+    bufs[0].BufferType = 7; /* SECBUFFER_STREAM_HEADER */
+    bufs[0].pvBuffer = tc->enc_out;
+    bufs[1].cbBuffer = (unsigned long)chunk;
+    bufs[1].BufferType = 1; /* SECBUFFER_DATA */
+    bufs[1].pvBuffer = tc->enc_out + tc->sizes.cbHeader;
+    bufs[2].cbBuffer = tc->sizes.cbTrailer;
+    bufs[2].BufferType = 6; /* SECBUFFER_STREAM_TRAILER */
+    bufs[2].pvBuffer = tc->enc_out + tc->sizes.cbHeader + chunk;
+    k_sec_buffer_desc desc = { 0, 4, bufs };
+    LONG st = g_win_sspi.encrypt_msg(&tc->ctxt, 0, &desc, 0);
+    if (st != 0) {
+        snprintf(tc->err_msg, sizeof tc->err_msg, "Schannel encrypt failed: 0x%08lx", (unsigned long)st);
+        return -1;
+    }
+    tc->enc_out_len = (size_t)bufs[0].cbBuffer + (size_t)bufs[1].cbBuffer + (size_t)bufs[2].cbBuffer;
+    int fl = k_win_tls_flush(tc);
+    if (fl < 0) return -1;
+    if (fl == 0) {
+        tc->enc_out_plain_len = chunk;
+        return -3; /* WANT_WRITE */
+    }
+    return (int64_t)chunk;
+}
+
+K_API int32_t k_tls_pending(uint64_t h) {
+    if (!h) return 0;
+    k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+    return tc->dec_in_len > tc->dec_in_off ? (int32_t)(tc->dec_in_len - tc->dec_in_off) : 0;
+}
+
+K_API void k_tls_last_error(uint64_t h, k_rref out) {
+    if (!h) return;
+    k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+    if (tc->err_msg[0]) k_bld_append(out, tc->err_msg, (int64_t)strlen(tc->err_msg));
+}
+
+K_API void k_tls_close(uint64_t h, uint8_t abortive) {
+    if (!h) return;
+    k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+    if (!abortive && tc->has_ctxt && tc->hs_state == 2 && g_win_sspi.apply_ctrl) {
+        DWORD shut = 1; /* SCHANNEL_SHUTDOWN */
+        k_sec_buffer sbuf = { sizeof shut, 2 /* SECBUFFER_TOKEN */, &shut };
+        k_sec_buffer_desc sdesc = { 0, 1, &sbuf };
+        if (g_win_sspi.apply_ctrl(&tc->ctxt, &sdesc) == 0) {
+            k_sec_buffer obuf = { 0, 2, NULL };
+            k_sec_buffer_desc odesc = { 0, 1, &obuf };
+            unsigned long attrs = 0;
+            (void)g_win_sspi.init_ctx_w(&tc->cred, &tc->ctxt,
+                                        tc->has_target ? tc->target_w : NULL,
+                                        tc->isc_flags, 0, 0x10, NULL, 0, NULL, &odesc, &attrs, NULL);
+            if (obuf.pvBuffer) {
+                if (obuf.cbBuffer > 0 && k_win_tls_queue_out(tc, obuf.pvBuffer, obuf.cbBuffer)) {
+                    (void)k_win_tls_flush(tc);
+                }
+                g_win_sspi.free_buf(obuf.pvBuffer);
+            }
+        }
+    }
+    if (tc->has_ctxt) g_win_sspi.del_ctx(&tc->ctxt);
+    if (tc->has_cred) g_win_sspi.free_cred(&tc->cred);
+    free(tc->enc_in);
+    free(tc->enc_out);
+    free(tc->dec_in);
+    free(tc);
+}
 K_API uint8_t k_os_load_system_roots(k_rref out) {
     wchar_t env_ca[4096];
     DWORD env_n = GetEnvironmentVariableW(L"SSL_CERT_FILE", env_ca, 4096);
