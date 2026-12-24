@@ -5340,6 +5340,14 @@ static LONG WINAPI mock_sspi_decrypt(k_sec_handle *ctx, k_sec_buffer_desc *desc,
     }
     if (g_mock_dec_mode == 3) { g_mock_dec_mode = 4; return (LONG)0x80090318L; /* INCOMPLETE */ }
     if (g_mock_dec_mode == 4) { g_mock_dec_mode = 5; return (LONG)0x00090317L; /* CONTEXT_EXPIRED */ }
+    if (g_mock_dec_mode == 6) { /* plain data with NO extra bytes (L14660-14661) */
+        g_mock_dec_mode = 7;
+        uint8_t *base = (uint8_t *)desc->pBuffers[0].pvBuffer;
+        desc->pBuffers[0].BufferType = 1;
+        desc->pBuffers[0].cbBuffer = desc->pBuffers[0].cbBuffer;
+        desc->pBuffers[0].pvBuffer = base;
+        return 0;
+    }
     return (LONG)0x80090304L; /* decrypt error */
 }
 
@@ -5494,6 +5502,11 @@ static void test_runtime_win32_net_schannel_cov(void) {
         chk(h != 0, "win tls open verify=0");
         k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
         chk(k_win_tls_queue_out(tc, "x", 0) == 1, "win queue_out len=0");
+        /* Exercise enc_out_off > 0 && enc_out_off == enc_out_len reset (L14384-14386) */
+        chk(k_win_tls_queue_out(tc, "ab", 2) == 1, "win queue_out seed");
+        tc->enc_out_off = tc->enc_out_len;
+        chk(k_win_tls_queue_out(tc, "cd", 2) == 1 && tc->enc_out_off == 0 && tc->enc_out_len == 2, "win queue_out reset");
+        tc->enc_out_len = 0;
 
         /* WANT_WRITE during initial ClientHello flush (L14415, L14507) */
         g_mock_init_mode = 0;
@@ -5527,8 +5540,10 @@ static void test_runtime_win32_net_schannel_cov(void) {
             chk(k_win_tls_recv_raw(tc2) > 0, "h2 pre-recv");
             g_mock_ws_recv_mode = 1;
             chk(k_tls_handshake_step(h2) == 2, "h2 incomplete->want_read");
-            /* Now mock_init_mode==3: returns CONTINUE + token + EXTRA(2), then mode==4: returns OK */
+            /* Now exercise INCOMPLETE -> recv_raw > 0 -> continue (L14572) -> CONTINUE+EXTRA -> OK (query_attr fail) */
             g_mock_ws_recv_mode = 0;
+            (void)k_net_write(sfd, sl_of("EFGH"));
+            g_mock_init_mode = 2; /* INCOMPLETE -> reads EFGH (>0) -> continue -> mode 3 -> mode 4 */
             g_mock_query_rc = -1; /* hit QueryContextAttributes failure (L14596-14598) */
             chk(k_tls_handshake_step(h2) == -1, "h2 query_attr fail");
             g_mock_query_rc = 0;
@@ -5628,8 +5643,14 @@ static void test_runtime_win32_net_schannel_cov(void) {
         /* dec_mode=4 -> CONTEXT_EXPIRED -> returns 0 and sets eof */
         chk(k_tls_read_some(he, tr, 64) == 0, "he read context expired");
         chk(k_tls_read_some(he, tr, 64) == 0, "he read already eof");
-        /* Clear eof & test decrypt error + recv_raw error & EOF */
+        /* Clear eof & test plain-without-extra (L14660-14661), decrypt error, recv_raw error & EOF */
         k_win_tls_conn *tce = (k_win_tls_conn *)(uintptr_t)he;
+        tce->eof = 0;
+        (void)k_net_write(sfd, sl_of("ZZ"));
+        g_mock_ws_recv_mode = 0;
+        g_mock_dec_mode = 6;
+        tr = tb_reset(&tb);
+        chk(k_tls_read_some(he, tr, 64) == 2 && tce->enc_in_len == 0, "he read plain no extra");
         tce->eof = 0; tce->enc_in_len = 2; g_mock_dec_mode = 9;
         chk(k_tls_read_some(he, tr, 64) == -1, "he read decrypt err");
         tce->enc_in_len = 0; g_mock_ws_recv_mode = 2;

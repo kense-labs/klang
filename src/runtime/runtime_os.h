@@ -14198,14 +14198,10 @@ K_API int32_t k_net_poll_multi(int64_t sock_h, int32_t events, int64_t cancel_h,
             wait_ms = 0;
         } else if (timeout_ms > 0) {
             int64_t rem = deadline - k_os_clock_ns();
-            if (rem <= 0) {
-                if (mask == 0 && (has_s || has_c_sock || has_p)) wait_ms = 0;
-                else break;
-            } else {
-                int64_t rem_ms = (rem + 999999LL) / 1000000LL;
-                int32_t r32 = rem_ms > 2147483647LL ? 2147483647 : (int32_t)rem_ms;
-                wait_ms = has_c_tag ? (r32 < 5 ? r32 : 5) : r32;
-            }
+            if (rem <= 0) break;
+            int64_t rem_ms = (rem + 999999LL) / 1000000LL;
+            int32_t r32 = rem_ms > 2147483647LL ? 2147483647 : (int32_t)rem_ms;
+            wait_ms = has_c_tag ? (r32 < 5 ? r32 : 5) : r32;
         }
         if (!has_s && !has_c_sock && !has_p) {
             if (wait_ms == 0) break;

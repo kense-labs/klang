@@ -1354,6 +1354,8 @@ fn parse_client_hello_ex(ch: const u8[:], sid_out: u8[>..]&, peer_key_out: u8[>.
     var has_tls13 = false;
     var has_x25519 = false;
     var has_p256 = false;
+    var sup_x25519 = false;
+    var sup_p256 = false;
     var x25519_key: u8[32] = [0; 32];
     var p256_key:   u8[65] = [0; 65];
     var seen_sv = false;
@@ -1414,6 +1416,14 @@ fn parse_client_hello_ex(ch: const u8[:], sid_out: u8[>..]&, peer_key_out: u8[>.
                 if ch[ao..ao + plen] == "http/1.1" { want_http11 = true; }
                 ao += plen;
             }
+        } else if etype == 0x000a && elen >= 2 && 2 + big(ch, off, 2) == elen {
+            var gi: i64 = 2;
+            while gi + 2 <= elen {
+                let sg = big(ch, off + gi, 2);
+                if sg == 0x001d { sup_x25519 = true; }
+                if sg == 0x0017 { sup_p256 = true; }
+                gi += 2;
+            }
         } else if etype == 0x0005 {
             if elen >= 1 && ch[off] == 1 { want_ocsp = true; }
         }
@@ -1430,6 +1440,8 @@ fn parse_client_hello_ex(ch: const u8[:], sid_out: u8[>..]&, peer_key_out: u8[>.
         peer_key_out.append(p256_key[..]);
         return true;
     }
+    if sup_x25519 { group_out = 0x001d; return true; }
+    if sup_p256 { group_out = 0x0017; return true; }
     return false;
 }
 
@@ -1439,7 +1451,7 @@ fn parse_client_hello(ch: const u8[:], sid_out: u8[>..]&, peer_x25519: u8[:],
     var pk:  u8[>..] = [];
     var grp: u16     = 0;
     var ocsp = false;
-    if !parse_client_hello_ex(ch, sid_out, pk, grp, selected_cipher, want_http11, ocsp) || grp != 0x001d {
+    if !parse_client_hello_ex(ch, sid_out, pk, grp, selected_cipher, want_http11, ocsp) || grp != 0x001d || pk.len != 32 {
         return false;
     }
     for i in 32 { peer_x25519[i] = pk[i]; }
@@ -1539,17 +1551,17 @@ fn validate_encrypted_extensions(msg: const u8[:]) -> bool {
     return true;
 }
 
-// Pure-K RFC 8446 TLS 1.3 Server Handshake (0x1303 + 0x1301, X25519 + secp256r1, ECDSA P-256, optional mTLS & OCSP Stapling).
-async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
-                                ca_cert_der: const u8[:], ch: Channel&,
-                                client_cn:   u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000,
-                                stapled_ocsp: const u8[:] = "") -> bool {
-    reset(ch);
-    if srv_cert_der.len < 64 || srv_sec1_key.len != 121 { return false; }
-
+async fn receive_client_hello_async(fd: i64, ch_msg: u8[>..]&, timeout_ms: i32,
+                                    hs_deadline: i64, allow_ccs: bool) -> bool {
+    ch_msg.clear();
     var rec: u8[>..] = [];
-    if !(await receive_record_async(fd, rec, timeout_ms)) || rec[0] != 22 { return false; }
-    var ch_msg: u8[>..] = [];
+    let w0 = rem_timeout_ms(timeout_ms, hs_deadline);
+    if (timeout_ms > 0 && w0 <= 0) || !(await receive_record_async(fd, rec, w0)) { return false; }
+    if allow_ccs && rec[0] == 20 {
+        let w1 = rem_timeout_ms(timeout_ms, hs_deadline);
+        if rec.len != 6 || rec[5] != 1 || (timeout_ms > 0 && w1 <= 0) || !(await receive_record_async(fd, rec, w1)) { return false; }
+    }
+    if rec[0] != 22 { return false; }
     ch_msg.append(rec[5..]);
     if ch_msg.len < 4 || ch_msg[0] != 1 { return false; }
     let ch_total = 4 + big(ch_msg, 1, 3);
@@ -1559,7 +1571,6 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
         await send_fatal_alert_async(fd, no_tx, ALERT_DECODE_ERROR, 1000);
         return false;
     }
-    let hs_deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
     var ch_recs: i64 = 1;
     while ch_msg.len < ch_total {
         let wms = rem_timeout_ms(timeout_ms, hs_deadline);
@@ -1569,7 +1580,20 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
         ch_msg.append(rec[5..]);
         ch_recs += 1;
     }
-    if ch_msg.len != ch_total { return false; }
+    return ch_msg.len == ch_total;
+}
+
+// Pure-K RFC 8446 TLS 1.3 Server Handshake (0x1303 + 0x1301, X25519 + secp256r1 + HRR, ECDSA P-256, optional mTLS & OCSP Stapling).
+async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key: const u8[:],
+                                ca_cert_der: const u8[:], ch: Channel&,
+                                client_cn:   u8[>..]&, client_org: u8[>..]&, timeout_ms: i32 = 10000,
+                                stapled_ocsp: const u8[:] = "") -> bool {
+    reset(ch);
+    if srv_cert_der.len < 64 || srv_sec1_key.len != 121 { return false; }
+
+    let hs_deadline = if timeout_ms > 0 { clock_ns() + (timeout_ms as i64) * 1000000 } else { 0 };
+    var ch_msg: u8[>..] = [];
+    if !(await receive_client_hello_async(fd, ch_msg, timeout_ms, hs_deadline, false)) { return false; }
 
     var sid:      u8[>..] = [];
     var peer_key: u8[>..] = [];
@@ -1578,6 +1602,56 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     var want_http11 = false;
     var want_ocsp = false;
     if !parse_client_hello_ex(ch_msg[..], sid, peer_key, grp, cipher, want_http11, want_ocsp) { return false; }
+
+    var transcript: u8[>..] = [];
+    var did_hrr = false;
+    if peer_key.len == 0 {
+        // RFC 8446 §4.1.4 + §4.4.1: emit HelloRetryRequest when ClientHello1 lacks an X25519/P-256 key_share.
+        let hrr_magic: u8[32] = [
+            0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11,
+            0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+            0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e,
+            0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
+        ];
+        var hrr_body: u8[>..] = [];
+        put16(hrr_body, 0x0303);
+        hrr_body.append(hrr_magic[..]);
+        hrr_body.push(sid.len as! u8);
+        hrr_body.append(sid[..]);
+        put16(hrr_body, cipher);
+        hrr_body.push(0);
+        put16(hrr_body, 12);
+        put16(hrr_body, 0x002b); put16(hrr_body, 2); put16(hrr_body, 0x0304);
+        put16(hrr_body, 0x0033); put16(hrr_body, 2); put16(hrr_body, grp);
+
+        var hrr: u8[>..] = [];
+        hrr.push(2);
+        put24(hrr, hrr_body.len);
+        hrr.append(hrr_body[..]);
+
+        var hrr_wire: u8[>..] = [];
+        hrr_wire.push(22); put16(hrr_wire, 0x0303); put16(hrr_wire, hrr.len);
+        hrr_wire.append(hrr[..]);
+        if sid.len > 0 {
+            let ccs: u8[6] = [20, 3, 3, 0, 1, 1];
+            hrr_wire.append(ccs[..]);
+        }
+        let hw_ms = rem_timeout_ms(timeout_ms, hs_deadline);
+        if (timeout_ms > 0 && hw_ms <= 0) || !(await net::write_all_async(fd, hrr_wire[..], hw_ms)) { return false; }
+
+        let ch1_hash = crypto::sha256(ch_msg[..]);
+        transcript.push(254);
+        put24(transcript, 32);
+        transcript.append(ch1_hash[..]);
+        transcript.append(hrr[..]);
+        did_hrr = true;
+
+        let req_grp = grp;
+        let req_cipher = cipher;
+        if !(await receive_client_hello_async(fd, ch_msg, timeout_ms, hs_deadline, true)) { return false; }
+        if !parse_client_hello_ex(ch_msg[..], sid, peer_key, grp, cipher, want_http11, want_ocsp) { return false; }
+        if peer_key.len == 0 || grp != req_grp || cipher != req_cipher { return false; }
+    }
 
     var ent: u8[64] = [0; 64];
     if !random_bytes(ent[..]) { return false; }
@@ -1619,12 +1693,11 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     var out_wire: u8[>..] = [];
     out_wire.push(22); put16(out_wire, 0x0303); put16(out_wire, sh.len);
     out_wire.append(sh[..]);
-    if sid.len > 0 {
+    if sid.len > 0 && !did_hrr {
         let ccs: u8[6] = [20, 3, 3, 0, 1, 1];
         out_wire.append(ccs[..]);
     }
 
-    var transcript: u8[>..] = [];
     transcript.append(ch_msg[..]);
     transcript.append(sh[..]);
 
@@ -1720,6 +1793,7 @@ async fn server_handshake_async(fd: i64, srv_cert_der: const u8[:], srv_sec1_key
     secure_zero(master[..]);
 
     // Client handshake flight
+    var rec:    u8[>..] = [];
     var cplain: u8[>..] = [];
     var cpos:   i64     = 0;
     var got_cert = !want_mtls;

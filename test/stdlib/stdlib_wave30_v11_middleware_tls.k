@@ -486,6 +486,76 @@ fn build_p256_only_client_hello(random: const u8[:], pub_p256: const u8[:], out:
     out.append(body[..]);
 }
 
+fn build_hrr_client_hello(random: const u8[:], sup_grp: u16, x25519_pub: const u8[:], out: u8[>..]&) {
+    var ext: u8[>..] = [];
+    ext.push(0x00); ext.push(0x2b); ext.push(0x00); ext.push(0x03); ext.push(2); ext.push(0x03); ext.push(0x04);
+    ext.push(0x00); ext.push(0x0a); ext.push(0x00); ext.push(0x06); ext.push(0x00); ext.push(0x04);
+    ext.push(0x00); ext.push(0x18);
+    ext.push(((sup_grp >> 8) & 0xff) as! u8); ext.push((sup_grp & 0xff) as! u8);
+    ext.push(0x00); ext.push(0x0d); ext.push(0x00); ext.push(0x04); ext.push(0x00); ext.push(0x02); ext.push(0x04); ext.push(0x03);
+    if x25519_pub.len == 32 {
+        ext.push(0x00); ext.push(0x33); ext.push(0x00); ext.push(38); ext.push(0x00); ext.push(36);
+        ext.push(0x00); ext.push(0x1d); ext.push(0x00); ext.push(32);
+        ext.append(x25519_pub);
+    } else {
+        ext.push(0x00); ext.push(0x33); ext.push(0x00); ext.push(10); ext.push(0x00); ext.push(8);
+        ext.push(0x00); ext.push(0x18); ext.push(0x00); ext.push(4);
+        ext.push(1); ext.push(2); ext.push(3); ext.push(4);
+    }
+
+    var body: u8[>..] = [];
+    body.push(0x03); body.push(0x03);
+    body.append(random);
+    body.push(4); body.push(0xaa); body.push(0xbb); body.push(0xcc); body.push(0xdd);
+    body.push(0x00); body.push(0x02); body.push(0x13); body.push(0x03);
+    body.push(1); body.push(0);
+    body.push(((ext.len >> 8) & 0xff) as! u8);
+    body.push((ext.len & 0xff) as! u8);
+    body.append(ext[..]);
+
+    out.push(1);
+    out.push(((body.len >> 16) & 0xff) as! u8);
+    out.push(((body.len >> 8) & 0xff) as! u8);
+    out.push((body.len & 0xff) as! u8);
+    out.append(body[..]);
+}
+
+async fn tls_hrr_probe_cli_task(p: i32, ch1: const u8[:], ch2: const u8[:]) -> bool {
+    let cfd = net::connect_tcp("127.0.0.1", p, 2000);
+    if cfd <= 0 { return false; }
+    var rec1: u8[>..] = [];
+    rec1.push(22); rec1.push(0x03); rec1.push(0x01);
+    rec1.push(((ch1.len >> 8) & 0xff) as! u8);
+    rec1.push((ch1.len & 0xff) as! u8);
+    rec1.append(ch1);
+    if !(await net::write_all_async(cfd, rec1[..], 2000)) { net::close(cfd); return false; }
+    var hrr_rec: u8[>..] = [];
+    let got_hrr = await net::read_async(cfd, hrr_rec, 256, 2000);
+    if got_hrr < 55 || hrr_rec[0] != 22 || hrr_rec[5] != 2 || hrr_rec[11] != 0xcf || hrr_rec[12] != 0x21 {
+        net::close(cfd);
+        return false;
+    }
+    // Send middlebox-compat ChangeCipherSpec + ClientHello2 with X25519 key_share
+    var rec2: u8[>..] = [];
+    let ccs: u8[6] = [20, 3, 3, 0, 1, 1];
+    rec2.append(ccs[..]);
+    rec2.push(22); rec2.push(0x03); rec2.push(0x03);
+    rec2.push(((ch2.len >> 8) & 0xff) as! u8);
+    rec2.push((ch2.len & 0xff) as! u8);
+    rec2.append(ch2);
+    if !(await net::write_all_async(cfd, rec2[..], 2000)) { net::close(cfd); return false; }
+    var sh_rec: u8[>..] = [];
+    let got_sh = await net::read_async(cfd, sh_rec, 256, 2000);
+    net::close(cfd);
+    if got_sh < 55 || sh_rec[0] != 22 || sh_rec[5] != 2 { return false; }
+    let sh_len = 4 + ((sh_rec[6] as i64) << 16) + ((sh_rec[7] as i64) << 8) + sh_rec[8];
+    if 5 + sh_len > sh_rec.len || sh_len < 90 { return false; }
+    // Echoed 4-byte legacy_session_id [0xaa,0xbb,0xcc,0xdd] and key_share group 0x001d (32 bytes)
+    let sh = sh_rec[5..5 + sh_len];
+    return sh[38] == 4 && sh[39] == 0xaa && sh[42] == 0xdd &&
+           sh[54] == 0x00 && sh[55] == 0x33 && sh[58] == 0x00 && sh[59] == 0x1d && sh[61] == 32;
+}
+
 fn test_tls_ocsp_stapling_and_p256_fallback() {
     let now = time::now_unix();
     let nb = now - 3600;
@@ -584,6 +654,32 @@ fn test_tls_ocsp_stapling_and_p256_fallback() {
     task_scope(
         tls_ocsp_srv_task(lfd, leaf_der[..], leaf_key[..], "", false),
         tls_p256_probe_cli_task(port, p256_ch[..]),
+    ) { sc =>
+        let _ = sc.join(0);
+        assert(sc.join(1));
+    }
+
+    // 4. Live loopback TLS 1.3 HelloRetryRequest (RFC 8446 §4.1.4 + §4.4.1)
+    var x25519_sk: u8[32] = [0; 32];
+    x25519_sk[31] = 9;
+    var x25519_pk: u8[32] = [0; 32];
+    assert(crypto::x25519_public(x25519_sk[..], x25519_pk[..]));
+    var hrr_ch1:      u8[>..] = [];
+    var hrr_ch1_p256: u8[>..] = [];
+    var hrr_ch2:      u8[>..] = [];
+    build_hrr_client_hello(rnd[..], 0x001d, "", hrr_ch1);
+    build_hrr_client_hello(rnd[..], 0x0017, "", hrr_ch1_p256);
+    build_hrr_client_hello(rnd[..], 0x001d, x25519_pk[..], hrr_ch2);
+
+    assert(tls::parse_client_hello_ex(hrr_ch1[..], sid, pk_out, grp, cipher, h11, want_ocsp));
+    assert(grp == 0x001d && pk_out.len == 0);
+    assert(!tls::parse_client_hello(hrr_ch1[..], sid, dummy_x[..], cipher, h11));
+    assert(tls::parse_client_hello_ex(hrr_ch1_p256[..], sid, pk_out, grp, cipher, h11, want_ocsp));
+    assert(grp == 0x0017 && pk_out.len == 0);
+
+    task_scope(
+        tls_ocsp_srv_task(lfd, leaf_der[..], leaf_key[..], "", false),
+        tls_hrr_probe_cli_task(port, hrr_ch1[..], hrr_ch2[..]),
     ) { sc =>
         let _ = sc.join(0);
         assert(sc.join(1));
