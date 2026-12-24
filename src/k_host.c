@@ -546,7 +546,7 @@ static int64_t k_hh_rename(const uint8_t *ap, int64_t al, const uint8_t *bp, int
 
 /* --- Compiler stack runner (64MB/128MB thread) & stack-floor guard ---------- */
 
-#if !defined(NDEBUG) && (defined(_MSC_VER) || defined(K_COVERAGE_BUILD))
+#if !defined(NDEBUG)
 #define K_HOST_COMPILER_STACK ((size_t)128 << 20)
 #else
 #define K_HOST_COMPILER_STACK ((size_t)64 << 20)

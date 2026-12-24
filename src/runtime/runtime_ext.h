@@ -437,7 +437,9 @@ static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
         diff |= (uint64_t)(pa[i] ^ pb[i]);
     }
     K_CT_BARRIER_U64(diff);
-    return (uint8_t)(1u & (uint32_t)((diff - 1ull) >> 63));
+    uint64_t res = 1ull & ((diff - 1ull) >> 63);
+    K_CT_BARRIER_U64(res);
+    return (uint8_t)res;
 }
 
 static inline uint64_t k_ct_select_u64(uint64_t cond, uint64_t a, uint64_t b) {

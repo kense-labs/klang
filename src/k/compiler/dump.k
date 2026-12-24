@@ -356,22 +356,54 @@ recursive fn dump_operand(out: u8[>..]&, nid: u32, ind: i64, postfix: bool) {
 }
 
 recursive fn dump_block_body(out: u8[>..]&, blk_id: u32, ind: i64) {
-    let b = g_ast_nodes[blk_id as i64];
-    var i: u32 = 0;
-    while i < b.b {
-        let st = g_ast_node_ids[(b.a + i) as i64];
-        if st == NO_ID { i += 1; continue; }
-        dump_nl(out, ind + 1);
-        dump_node(out, st, ind + 1);
-        if !dump_ends_in_block(st) { out.push(';'); }
-        i += 1;
+    var cur = blk_id;
+    var depth: i64 = 0;
+    while true {
+        let b = g_ast_nodes[cur as i64];
+        var only_child: u32 = NO_ID;
+        if b.b == 1 && b.c == NO_ID {
+            let st = g_ast_node_ids[b.a as i64];
+            if st != NO_ID && g_ast_nodes[st as i64].kind == NK_BLOCK &&
+               dump_multi_assign_vd(st) == NO_ID {
+                let uvd, _ = dump_using_anon_of(st);
+                if uvd == NO_ID { only_child = st; }
+            }
+        } else if b.b == 0 && b.c != NO_ID {
+            let st = b.c;
+            if g_ast_nodes[st as i64].kind == NK_BLOCK &&
+               dump_multi_assign_vd(st) == NO_ID {
+                let uvd, _ = dump_using_anon_of(st);
+                if uvd == NO_ID { only_child = st; }
+            }
+        }
+        if only_child != NO_ID {
+            dump_nl(out, ind + depth + 1);
+            if (g_ast_nodes[only_child as i64].flags & NF_FLAG6) != 0 { out.append("ghost "); }
+            out.push('{');
+            cur = only_child;
+            depth += 1;
+            continue;
+        }
+        var i: u32 = 0;
+        while i < b.b {
+            let st = g_ast_node_ids[(b.a + i) as i64];
+            if st == NO_ID { i += 1; continue; }
+            dump_nl(out, ind + depth + 1);
+            dump_node(out, st, ind + depth + 1);
+            if !dump_ends_in_block(st) { out.push(';'); }
+            i += 1;
+        }
+        if b.c != NO_ID {
+            dump_nl(out, ind + depth + 1);
+            dump_node(out, b.c, ind + depth + 1);
+        }
+        break;
     }
-    if b.c != NO_ID {
-        dump_nl(out, ind + 1);
-        dump_node(out, b.c, ind + 1);
+    while depth >= 0 {
+        dump_nl(out, ind + depth);
+        out.push('}');
+        depth -= 1;
     }
-    dump_nl(out, ind);
-    out.push('}');
 }
 
 recursive fn dump_arms(out: u8[>..]&, aoff: u32, alen: u32, ind: i64) {

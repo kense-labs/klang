@@ -323,10 +323,15 @@ async fn serve_one(lst: i64, srv_der: const u8[:], srv_key: const u8[:], ca_der:
     var cn:  u8[>..] = [];
     var org: u8[>..] = [];
     let ok = await tls::server_handshake_async(fd, srv_der, srv_key, ca_der, ch, cn, org, 10000);
-    if !ok || cn[..] != "go-mtls-client" {{ net::close(fd); return false; }}
+    if !ok || cn[..] != "go-mtls-client" {{
+        print("k_srv hs_fail ok=", ok, " srv_der=", srv_der.len, " srv_key=", srv_key.len, " ca_der=", ca_der.len, " cn=", cn[..]);
+        net::close(fd);
+        return false;
+    }}
     var msg: u8[>..] = [];
     let rok = await tls::receive_async(fd, ch, msg, 5000);
     let sok = rok && msg[..] == "hello-from-go-mtls" && (await tls::send_async(fd, ch, "K-TLS13-MTLS-OK", 5000));
+    if !sok {{ print("k_srv io_fail rok=", rok, " msg_len=", msg.len); }}
     await tls::shutdown_async(fd, ch, 2000);
     net::close(fd);
     return sok;
@@ -367,8 +372,9 @@ fn main() {{
                 except Exception:
                     ksrv_proc.kill()
                     sout, serr = ksrv_proc.communicate(timeout=3)
+                go_ver = subprocess.run([go, "version"], text=True, capture_output=True).stdout.strip()
                 raise RuntimeError(
-                    f"Go mTLS client failed: rc={cli_res.returncode} stdout={cli_res.stdout!r} "
+                    f"Go mTLS client failed ({go_ver}): rc={cli_res.returncode} stdout={cli_res.stdout!r} "
                     f"stderr={cli_res.stderr!r} | k_srv rc={ksrv_proc.returncode} out={sout!r} err={serr!r}"
                 )
             out, err = ksrv_proc.communicate(timeout=10)

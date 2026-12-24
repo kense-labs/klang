@@ -29,11 +29,13 @@ import std;
 import crypto;
 import crypto.ed25519;
 
+extern fn k_ct_eq_raw(a: const u8[:], b: const u8[:]) -> u8 = "k_ct_eq";
+
 fn bench_ct_eq(a: const u8[:], b: const u8[:], iters: i64) -> i64 {
     let t0 = clock_ns();
     var acc: u64 = 0;
     for _ in iters {
-        acc ^= if ct_eq(a, b) { 1 } else { 2 };
+        acc += k_ct_eq_raw(a, b);
     }
     let dt = clock_ns() - t0;
     if acc == 999999 { print(acc); }

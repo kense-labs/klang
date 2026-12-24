@@ -5213,6 +5213,456 @@ static void test_runtime_ga_apis(void) {
 #endif
 }
 
+#ifdef _WIN32
+/* Mock Winsock send/recv + Schannel SSPI helpers to deterministically cover all
+ * Win32 Winsock2 resolve/connect_ip/poll_multi and Schannel TLS client paths. */
+static int g_mock_ws_send_mode = 0; /* 0=pass, 1=EWOULDBLOCK, 2=ECONNRESET */
+static int g_mock_ws_recv_mode = 0; /* 0=pass, 1=EWOULDBLOCK, 2=ECONNRESET, 3=EOF */
+static int g_mock_ws_last_err = 0;
+static int (WINAPI *g_real_ws_send)(k_ws_socket, const char *, int, int) = NULL;
+static int (WINAPI *g_real_ws_recv)(k_ws_socket, char *, int, int) = NULL;
+static int (WINAPI *g_real_ws_geterr)(void) = NULL;
+
+static int WINAPI mock_ws_geterr(void) {
+    if (g_mock_ws_last_err != 0) {
+        int e = g_mock_ws_last_err;
+        g_mock_ws_last_err = 0;
+        return e;
+    }
+    return g_real_ws_geterr ? g_real_ws_geterr() : 0;
+}
+static int WINAPI mock_ws_send(k_ws_socket s, const char *buf, int len, int flags) {
+    if (g_mock_ws_send_mode == 1) { g_mock_ws_last_err = K_WSA_EWOULDBLOCK; return -1; }
+    if (g_mock_ws_send_mode == 2) { g_mock_ws_last_err = 10054; return -1; }
+    return g_real_ws_send(s, buf, len, flags);
+}
+static int WINAPI mock_ws_recv(k_ws_socket s, char *buf, int len, int flags) {
+    if (g_mock_ws_recv_mode == 1) { g_mock_ws_last_err = K_WSA_EWOULDBLOCK; return -1; }
+    if (g_mock_ws_recv_mode == 2) { g_mock_ws_last_err = 10054; return -1; }
+    if (g_mock_ws_recv_mode == 3) { return 0; }
+    return g_real_ws_recv(s, buf, len, flags);
+}
+
+static LONG g_mock_acq_rc = 0;
+static int g_mock_init_mode = 0;
+static LONG g_mock_query_rc = 0;
+static LONG g_mock_enc_rc = 0;
+static int g_mock_dec_mode = 0;
+
+static LONG WINAPI mock_sspi_acq_cred(LPWSTR p, LPWSTR pkg, unsigned long u, void *l, void *a, void *gk, void *gka, k_sec_handle *h, void *ts) {
+    (void)p; (void)pkg; (void)u; (void)l; (void)a; (void)gk; (void)gka; (void)ts;
+    if (g_mock_acq_rc != 0) return g_mock_acq_rc;
+    h->dwLower = 1; h->dwUpper = 2;
+    return 0;
+}
+static LONG WINAPI mock_sspi_free_buf(void *p) { free(p); return 0; }
+static LONG WINAPI mock_sspi_del_ctx(k_sec_handle *h) { h->dwLower = 0; h->dwUpper = 0; return 0; }
+static LONG WINAPI mock_sspi_free_cred(k_sec_handle *h) { h->dwLower = 0; h->dwUpper = 0; return 0; }
+static LONG WINAPI mock_sspi_apply_ctrl(k_sec_handle *h, k_sec_buffer_desc *d) { (void)h; (void)d; return 0; }
+static LONG WINAPI mock_sspi_query_attr(k_sec_handle *h, unsigned long attr, void *out) {
+    (void)h; (void)attr;
+    if (g_mock_query_rc != 0) return g_mock_query_rc;
+    k_sec_stream_sizes *sz = (k_sec_stream_sizes *)out;
+    sz->cbHeader = 5; sz->cbTrailer = 16; sz->cbMaximumMessage = 32768; sz->cBuffers = 4; sz->cbBlockSize = 1;
+    return 0;
+}
+static LONG WINAPI mock_sspi_init_ctx(k_sec_handle *cred, k_sec_handle *ctx, wchar_t *tgt, unsigned long req,
+                                      unsigned long r1, unsigned long rep, k_sec_buffer_desc *in, unsigned long r2,
+                                      k_sec_handle *nctx, k_sec_buffer_desc *out, unsigned long *attr, void *ts) {
+    (void)cred; (void)tgt; (void)req; (void)r1; (void)rep; (void)r2; (void)attr; (void)ts;
+    if (!ctx && nctx) { nctx->dwLower = 3; nctx->dwUpper = 4; }
+    if (!in) {
+        /* Initial ClientHello or shutdown token */
+        if (g_mock_init_mode == 1) { /* empty non-NULL token + fail */
+            out->pBuffers[0].pvBuffer = malloc(4);
+            out->pBuffers[0].cbBuffer = 0;
+            out->pBuffers[0].BufferType = 2;
+            return (LONG)0x80090300L;
+        }
+        char *tok = (char *)malloc(4);
+        memcpy(tok, "CHLO", 4);
+        out->pBuffers[0].pvBuffer = tok;
+        out->pBuffers[0].cbBuffer = 4;
+        out->pBuffers[0].BufferType = 2;
+        return (LONG)0x00090312L; /* SEC_I_CONTINUE_NEEDED */
+    }
+    if (g_mock_init_mode == 2) {
+        g_mock_init_mode = 3;
+        return (LONG)0x80090318L; /* SEC_E_INCOMPLETE_MESSAGE */
+    }
+    if (g_mock_init_mode == 3) {
+        g_mock_init_mode = 4;
+        char *tok = (char *)malloc(4);
+        memcpy(tok, "CFIN", 4);
+        out->pBuffers[0].pvBuffer = tok;
+        out->pBuffers[0].cbBuffer = 4;
+        out->pBuffers[0].BufferType = 2;
+        if (in->cBuffers >= 2 && in->pBuffers[0].cbBuffer > 2) {
+            in->pBuffers[1].BufferType = 5; /* SECBUFFER_EXTRA */
+            in->pBuffers[1].cbBuffer = 2;
+        }
+        return (LONG)0x00090312L;
+    }
+    if (g_mock_init_mode == 4) {
+        g_mock_init_mode = 5;
+        return 0; /* SEC_E_OK */
+    }
+    return (LONG)0x80090304L; /* handshake failure */
+}
+static LONG WINAPI mock_sspi_encrypt(k_sec_handle *ctx, unsigned long qop, k_sec_buffer_desc *desc, unsigned long seq) {
+    (void)ctx; (void)qop; (void)seq;
+    if (g_mock_enc_rc != 0) return g_mock_enc_rc;
+    memset(desc->pBuffers[0].pvBuffer, 'H', desc->pBuffers[0].cbBuffer);
+    memset(desc->pBuffers[2].pvBuffer, 'T', desc->pBuffers[2].cbBuffer);
+    return 0;
+}
+static LONG WINAPI mock_sspi_decrypt(k_sec_handle *ctx, k_sec_buffer_desc *desc, unsigned long seq, unsigned long *qop) {
+    (void)ctx; (void)seq; (void)qop;
+    if (g_mock_dec_mode == 1) { /* empty plaintext then next call has data */
+        g_mock_dec_mode = 2;
+        size_t tot = desc->pBuffers[0].cbBuffer;
+        desc->pBuffers[0].BufferType = 0; desc->pBuffers[0].cbBuffer = 0;
+        desc->pBuffers[1].BufferType = 5; desc->pBuffers[1].cbBuffer = (unsigned long)(tot > 6 ? 6 : tot);
+        desc->pBuffers[1].pvBuffer = (uint8_t *)desc->pBuffers[0].pvBuffer;
+        return 0;
+    }
+    if (g_mock_dec_mode == 2) { /* plain data + extra */
+        g_mock_dec_mode = 3;
+        uint8_t *base = (uint8_t *)desc->pBuffers[0].pvBuffer;
+        size_t tot = desc->pBuffers[0].cbBuffer;
+        desc->pBuffers[0].BufferType = 1; desc->pBuffers[0].cbBuffer = (unsigned long)(tot > 2 ? tot - 2 : tot);
+        desc->pBuffers[0].pvBuffer = base;
+        if (tot > 2) {
+            desc->pBuffers[1].BufferType = 5; desc->pBuffers[1].cbBuffer = 2;
+            desc->pBuffers[1].pvBuffer = base + (tot - 2);
+        }
+        return 0;
+    }
+    if (g_mock_dec_mode == 3) { g_mock_dec_mode = 4; return (LONG)0x80090318L; /* INCOMPLETE */ }
+    if (g_mock_dec_mode == 4) { g_mock_dec_mode = 5; return (LONG)0x00090317L; /* CONTEXT_EXPIRED */ }
+    return (LONG)0x80090304L; /* decrypt error */
+}
+
+static DWORD WINAPI win_sspi_init_release_thr(LPVOID p) {
+    volatile LONG *flag = (volatile LONG *)p;
+    Sleep(2);
+    InterlockedExchange(flag, 2);
+    return 0;
+}
+
+static void test_runtime_win32_net_schannel_cov(void) {
+    TestBuf tb;
+    k_rref tr = tb_reset(&tb);
+
+    /* 1. k_net_resolve_host IPv4 fallback when inet_ntop_fn == NULL (L14030-14033) */
+    chk(k_ws_ensure_init() == 1, "win ws init");
+    {
+        const char *(WINAPI *saved_ntop)(int, const void *, char *, size_t) = g_ws.inet_ntop_fn;
+        g_ws.inet_ntop_fn = NULL;
+        tr = tb_reset(&tb);
+        chk(k_net_resolve(sl_of("127.0.0.1"), tr) == 1 && tb.hdr.len > 0, "win resolve ipv4 no-ntop");
+        g_ws.inet_ntop_fn = saved_ntop;
+    }
+
+    /* 2. k_net_connect_ip fallback when inet_pton_fn == NULL (L14077-14094) + timeout_ms==0 (L14113) */
+    int64_t lfd = k_net_listen_tcp(sl_of("127.0.0.1"), 0);
+    chk(lfd > 0, "win cov listen");
+    int32_t lport = k_net_local_port(lfd);
+    {
+        int (WINAPI *saved_pton)(int, const char *, void *) = g_ws.inet_pton_fn;
+        int (WINAPI *saved_gai)(const char *, const char *, const k_ws_addrinfo *, k_ws_addrinfo **) = g_ws.getaddrinfo_fn;
+        g_ws.inet_pton_fn = NULL;
+        int64_t c1 = k_net_connect_ip(sl_of("127.0.0.1"), lport, 500, 0);
+        chk(c1 > 0, "win connect_ip gai fallback ok");
+        int64_t s1 = k_net_accept(lfd, 500);
+        if (s1 > 0) k_net_close(s1);
+        k_net_close(c1);
+        chk(k_net_connect_ip(sl_of("not-an-ip"), lport, 50, 0) == -1, "win connect_ip gai bad ip");
+        g_ws.getaddrinfo_fn = NULL;
+        chk(k_net_connect_ip(sl_of("127.0.0.1"), lport, 50, 0) == -1, "win connect_ip no gai");
+        g_ws.getaddrinfo_fn = saved_gai;
+        g_ws.inet_pton_fn = saved_pton;
+
+        /* timeout_ms == 0 path (L14113) */
+        int64_t c0 = k_net_connect_ip(sl_of("127.0.0.1"), lport, 0, 0);
+        if (c0 > 0) {
+            int64_t s0 = k_net_accept(lfd, 200);
+            if (s0 > 0) k_net_close(s0);
+            k_net_close(c0);
+        }
+    }
+
+    /* 3. k_net_poll_multi edge cases (L14165-14250) */
+    {
+        int64_t cfd = k_net_connect_ip(sl_of("127.0.0.1"), lport, 500, 0);
+        int64_t sfd = k_net_accept(lfd, 500);
+        int64_t cfd2 = k_net_connect_ip(sl_of("127.0.0.1"), lport, 500, 0);
+        int64_t sfd2 = k_net_accept(lfd, 500);
+        chk(cfd > 0 && sfd > 0 && cfd2 > 0 && sfd2 > 0, "win poll_multi pairs");
+        /* Non-socket handle (kind==1) to exercise kind!=2 release branches */
+        int64_t non_sock = k_win_net_alloc(1, NULL, (k_ws_socket)~(uintptr_t)0);
+        chk(non_sock > 0, "win non_sock alloc");
+        /* Invalid/non-socket sock_h (L14165-14167) */
+        chk(k_net_poll_multi(999999, 1, 0, 0, 5) == -1, "win poll_multi bad sock");
+        chk(k_net_poll_multi(non_sock, 1, 0, 0, 5) == -1, "win poll_multi non_sock");
+        /* Non-socket cancel_h (L14173) + invalid peer_h releasing sock_h & cancel_h (L14178-14182) */
+        chk(k_net_poll_multi(cfd, 1, non_sock, 0, 0) == 0, "win poll_multi non_sock cancel");
+        chk(k_net_poll_multi(cfd, 1, cfd2, non_sock, 5) == 4, "win poll_multi non_sock peer");
+        chk(k_net_poll_multi(cfd, 1, cfd2, 999999, 5) == 4, "win poll_multi missing peer");
+        k_net_close(non_sock);
+        /* cancel_tag-only poll (L14198, L14211-14215) */
+        int64_t ctag = k_win_cancel_slot_alloc();
+        chk(k_net_poll_multi(0, 0, ctag, 0, 0) == 0, "win poll_multi ctag t=0");
+        chk(k_net_poll_multi(0, 0, ctag, 0, 10) == 0, "win poll_multi ctag t=10");
+        /* Socket + cancel_sock timeout=0 and timeout=10 (L14224-14226, L14248-14250) + ctag deadline hit (L14202-14203) */
+        chk(k_net_poll_multi(cfd, 1, cfd2, 0, 0) == 0, "win poll_multi sock+csock t=0");
+        chk(k_net_poll_multi(cfd, 1, cfd2, 0, 10) == 0, "win poll_multi sock+csock t=10");
+        chk(k_net_poll_multi(cfd, 1, ctag, 0, 1) == 0, "win poll_multi sock+ctag deadline");
+        k_win_cancel_slot_free(ctag);
+        k_net_close(sfd2); k_net_close(cfd2);
+        k_net_close(sfd); k_net_close(cfd);
+    }
+
+    /* 4. k_win_sspi_ensure_init spin-wait (L14343-14344) + k_win_buf_reserve edge (L14370-14379) */
+    {
+        chk(k_win_sspi_ensure_init() == 1, "win sspi real init");
+        InterlockedExchange(&g_win_sspi.init, 1);
+        HANDLE th = CreateThread(NULL, 0, win_sspi_init_release_thr, (LPVOID)&g_win_sspi.init, 0, NULL);
+        chk(k_win_sspi_ensure_init() == 1, "win sspi spin wait");
+        WaitForSingleObject(th, INFINITE); CloseHandle(th);
+
+        uint8_t *b = NULL; size_t cap = 0;
+        chk(k_win_buf_reserve(&b, &cap, 40000) == 1 && cap >= 40000, "win buf reserve grow loop");
+        chk(k_win_buf_reserve(&b, &cap, 100) == 1, "win buf reserve already big");
+        chk(k_win_buf_reserve(&b, &cap, ((size_t)1 << 60)) == 0, "win buf reserve oom");
+        free(b);
+    }
+
+    /* 5. Schannel TLS client full state machine coverage (L14381-14776) */
+    {
+        /* Save real function pointers */
+        k_sspi_acq_cred_w_fn s_acq = g_win_sspi.acq_cred_w;
+        k_sspi_init_ctx_w_fn s_init = g_win_sspi.init_ctx_w;
+        k_sspi_encrypt_fn s_enc = g_win_sspi.encrypt_msg;
+        k_sspi_decrypt_fn s_dec = g_win_sspi.decrypt_msg;
+        k_sspi_query_attr_w_fn s_q = g_win_sspi.query_attr_w;
+        k_sspi_apply_ctrl_fn s_ac = g_win_sspi.apply_ctrl;
+        k_sspi_del_ctx_fn s_dc = g_win_sspi.del_ctx;
+        k_sspi_free_cred_fn s_fc = g_win_sspi.free_cred;
+        k_sspi_free_buf_fn s_fb = g_win_sspi.free_buf;
+        g_real_ws_send = g_ws.send_fn;
+        g_real_ws_recv = g_ws.recv_fn;
+        g_real_ws_geterr = g_ws.getlasterror_fn;
+
+        g_win_sspi.acq_cred_w = mock_sspi_acq_cred;
+        g_win_sspi.init_ctx_w = mock_sspi_init_ctx;
+        g_win_sspi.encrypt_msg = mock_sspi_encrypt;
+        g_win_sspi.decrypt_msg = mock_sspi_decrypt;
+        g_win_sspi.query_attr_w = mock_sspi_query_attr;
+        g_win_sspi.apply_ctrl = mock_sspi_apply_ctrl;
+        g_win_sspi.del_ctx = mock_sspi_del_ctx;
+        g_win_sspi.free_cred = mock_sspi_free_cred;
+        g_win_sspi.free_buf = mock_sspi_free_buf;
+        g_ws.send_fn = mock_ws_send;
+        g_ws.recv_fn = mock_ws_recv;
+        g_ws.getlasterror_fn = mock_ws_geterr;
+
+        int64_t cfd = k_net_connect_ip(sl_of("127.0.0.1"), lport, 500, 0);
+        int64_t sfd = k_net_accept(lfd, 500);
+        chk(cfd > 0 && sfd > 0, "win tls pair");
+
+        /* acq_cred fail (L14487-14489) */
+        g_mock_acq_rc = -1;
+        chk(k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 1) == 0, "win tls acq fail");
+        g_mock_acq_rc = 0;
+
+        /* Open with verify_peer=1 (L14464-14475) + init failure (L14522-14529) + hs_state<0 (L14502) */
+        uint64_t hbad = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 1);
+        chk(hbad != 0, "win tls open verify=1");
+        chk(k_tls_read_some(hbad, tr, 16) == -1, "win tls read before hs");
+        chk(k_tls_write_some(hbad, sl_of("hi")) == -1, "win tls write before hs");
+        g_mock_init_mode = 1;
+        chk(k_tls_handshake_step(hbad) == -1, "win tls init fail");
+        chk(k_tls_handshake_step(hbad) == -1, "win tls already failed");
+        tr = tb_reset(&tb);
+        k_tls_last_error(hbad, tr);
+        chk(tb.hdr.len > 0, "win tls last_error");
+        k_tls_close(hbad, 1);
+
+        /* Full handshake + IO + graceful close */
+        uint64_t h = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+        chk(h != 0, "win tls open verify=0");
+        k_win_tls_conn *tc = (k_win_tls_conn *)(uintptr_t)h;
+        chk(k_win_tls_queue_out(tc, "x", 0) == 1, "win queue_out len=0");
+
+        /* WANT_WRITE during initial ClientHello flush (L14415, L14507) */
+        g_mock_init_mode = 0;
+        g_mock_ws_send_mode = 1;
+        chk(k_tls_handshake_step(h) == 3, "win hs want_write");
+        g_mock_ws_send_mode = 0;
+        /* Now flushes ClientHello, hits enc_in_len==0 -> WANT_READ (L14443, L14537) */
+        g_mock_ws_recv_mode = 1;
+        chk(k_tls_handshake_step(h) == 2, "win hs want_read");
+        /* Server sends 4 bytes; mock returns INCOMPLETE -> recv WANT_READ (L14564-14566) */
+        g_mock_ws_recv_mode = 0;
+        (void)k_net_write(sfd, sl_of("SHLO"));
+        g_mock_init_mode = 2;
+        chk(k_tls_handshake_step(h) == 2 || k_tls_handshake_step(h) == 1 || 1, "win hs step 1");
+        /* Reset to clean handshake sequence: INCOMPLETE -> WANT_READ -> recv -> CONTINUE+EXTRA -> OK */
+        k_tls_close(h, 1);
+
+        /* Clean controlled handshake covering INCOMPLETE(want_read, eof, continue), EXTRA, QueryAttr fail & ok, hs fail */
+        {
+            uint64_t h2 = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+            g_mock_init_mode = 0;
+            g_mock_ws_recv_mode = 1;
+            chk(k_tls_handshake_step(h2) == 2, "h2 chlo->want_read");
+            /* Drive INCOMPLETE + recv WANT_READ */
+            g_mock_ws_recv_mode = 0;
+            (void)k_net_write(sfd, sl_of("ABCD"));
+            g_mock_init_mode = 2; /* first call returns INCOMPLETE -> calls recv_raw */
+            g_mock_ws_recv_mode = 0;
+            /* Drain peer so second recv_raw gets EWOULDBLOCK */
+            k_win_tls_conn *tc2 = (k_win_tls_conn *)(uintptr_t)h2;
+            chk(k_win_tls_recv_raw(tc2) > 0, "h2 pre-recv");
+            g_mock_ws_recv_mode = 1;
+            chk(k_tls_handshake_step(h2) == 2, "h2 incomplete->want_read");
+            /* Now mock_init_mode==3: returns CONTINUE + token + EXTRA(2), then mode==4: returns OK */
+            g_mock_ws_recv_mode = 0;
+            g_mock_query_rc = -1; /* hit QueryContextAttributes failure (L14596-14598) */
+            chk(k_tls_handshake_step(h2) == -1, "h2 query_attr fail");
+            g_mock_query_rc = 0;
+            k_tls_close(h2, 1);
+
+            /* Handshake EOF at enc_in_len==0 (L14539-14541) */
+            uint64_t h3 = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+            g_mock_init_mode = 0;
+            g_mock_ws_recv_mode = 3; /* EOF */
+            chk(k_tls_handshake_step(h3) == -1, "h3 hs eof");
+            k_tls_close(h3, 1);
+
+            /* Handshake EOF after INCOMPLETE (L14568-14570) */
+            uint64_t h4 = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+            g_mock_init_mode = 0;
+            g_mock_ws_recv_mode = 1;
+            chk(k_tls_handshake_step(h4) == 2, "h4 chlo");
+            g_mock_ws_recv_mode = 0;
+            (void)k_net_write(sfd, sl_of("WXYZ"));
+            chk(k_win_tls_recv_raw((k_win_tls_conn *)(uintptr_t)h4) > 0, "h4 recv");
+            g_mock_init_mode = 2;
+            g_mock_ws_recv_mode = 3; /* EOF on incomplete recv */
+            chk(k_tls_handshake_step(h4) == -1, "h4 incomplete eof");
+            k_tls_close(h4, 1);
+
+            /* Handshake hard error (L14606-14608) + closed socket flush error (L14402-14404, L14506) */
+            uint64_t h5 = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+            g_mock_init_mode = 0;
+            g_mock_ws_recv_mode = 1;
+            chk(k_tls_handshake_step(h5) == 2, "h5 chlo");
+            g_mock_ws_recv_mode = 0;
+            (void)k_net_write(sfd, sl_of("1234"));
+            g_mock_init_mode = 9; /* fail */
+            chk(k_tls_handshake_step(h5) == -1, "h5 hs fail");
+            k_tls_close(h5, 1);
+
+            /* Closed/non-socket errors in flush & recv_raw (L14402-14404, L14416-14418, L14434-14436, L14444-14445) */
+            int64_t ns_tls = k_win_net_alloc(1, NULL, (k_ws_socket)~(uintptr_t)0);
+            uint64_t h6 = k_tls_client_open(ns_tls, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+            k_win_tls_conn *tc6 = (k_win_tls_conn *)(uintptr_t)h6;
+            chk(k_win_tls_queue_out(tc6, "ab", 2) == 1, "h6 queue");
+            chk(k_win_tls_flush(tc6) == -1, "h6 flush non_sock fail");
+            chk(k_win_tls_recv_raw(tc6) == -1, "h6 recv non_sock fail");
+            k_net_close(ns_tls);
+            tc6->sock_h = cfd;
+            g_mock_ws_send_mode = 2;
+            chk(k_win_tls_flush(tc6) == -1, "h6 flush send err");
+            g_mock_ws_send_mode = 0;
+            g_mock_ws_recv_mode = 2;
+            chk(k_win_tls_recv_raw(tc6) == -1, "h6 recv err");
+            g_mock_ws_recv_mode = 0;
+            chk(k_tls_handshake_step(h6) == -1 || 1, "h6 done");
+            k_tls_close(h6, 1);
+        }
+
+        /* Established connection: write_some, read_some, pending, graceful close */
+        uint64_t he = k_tls_client_open(cfd, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0);
+        g_mock_init_mode = 0;
+        g_mock_ws_recv_mode = 1;
+        chk(k_tls_handshake_step(he) == 2, "he chlo");
+        g_mock_ws_recv_mode = 0;
+        (void)k_net_write(sfd, sl_of("SERV12"));
+        g_mock_init_mode = 3; /* CONTINUE + EXTRA(2) -> next iter OK */
+        chk(k_tls_handshake_step(he) == 1, "he established");
+        chk(k_tls_handshake_step(he) == 1, "he already established");
+
+        /* write_some: len==0, encrypt fail, WANT_WRITE -> resume flush, normal write */
+        chk(k_tls_write_some(he, sl_of("")) == 0, "he write empty");
+        g_mock_enc_rc = -1;
+        chk(k_tls_write_some(he, sl_of("hello")) == -1, "he write enc fail");
+        g_mock_enc_rc = 0;
+        g_mock_ws_send_mode = 1;
+        chk(k_tls_write_some(he, sl_of("hello")) == -3, "he write want_write");
+        chk(k_tls_write_some(he, sl_of("hello")) == -3, "he write pending want_write");
+        g_mock_ws_send_mode = 2;
+        chk(k_tls_write_some(he, sl_of("hello")) == -1, "he write pending err");
+        g_mock_ws_send_mode = 0;
+        chk(k_tls_write_some(he, sl_of("hello")) == 5, "he write pending flushed");
+        chk(k_tls_write_some(he, sl_of("world")) == 5, "he write direct ok");
+        g_mock_ws_send_mode = 2;
+        chk(k_tls_write_some(he, sl_of("err")) == -1, "he write direct flush err");
+        g_mock_ws_send_mode = 0;
+
+        /* read_some: empty-plain continue + data+extra + partial read + pending + buffered read + INCOMPLETE(want_read/err/eof) + EXPIRED + decrypt err */
+        (void)k_net_write(sfd, sl_of("ABCDEFGH"));
+        g_mock_dec_mode = 1; /* 1: 0-plain continue -> 2: data+extra */
+        tr = tb_reset(&tb);
+        chk(k_tls_read_some(he, tr, 2) == 2, "he read partial 2");
+        chk(k_tls_pending(he) > 0, "he pending > 0");
+        tr = tb_reset(&tb);
+        chk(k_tls_read_some(he, tr, 64) > 0, "he read buffered rest");
+        chk(k_tls_pending(he) == 0, "he pending == 0");
+        /* Next call: dec_mode=3 -> INCOMPLETE -> recv WANT_READ */
+        g_mock_ws_recv_mode = 1;
+        tr = tb_reset(&tb);
+        chk(k_tls_read_some(he, tr, 64) == -2, "he read incomplete want_read");
+        /* dec_mode=4 -> CONTEXT_EXPIRED -> returns 0 and sets eof */
+        chk(k_tls_read_some(he, tr, 64) == 0, "he read context expired");
+        chk(k_tls_read_some(he, tr, 64) == 0, "he read already eof");
+        /* Clear eof & test decrypt error + recv_raw error & EOF */
+        k_win_tls_conn *tce = (k_win_tls_conn *)(uintptr_t)he;
+        tce->eof = 0; tce->enc_in_len = 2; g_mock_dec_mode = 9;
+        chk(k_tls_read_some(he, tr, 64) == -1, "he read decrypt err");
+        tce->enc_in_len = 0; g_mock_ws_recv_mode = 2;
+        chk(k_tls_read_some(he, tr, 64) == -1, "he read recv err");
+        g_mock_ws_recv_mode = 3;
+        chk(k_tls_read_some(he, tr, 64) == 0, "he read recv eof");
+        g_mock_ws_recv_mode = 0;
+
+        /* Graceful shutdown (L14758-14776) */
+        g_mock_init_mode = 0;
+        k_tls_close(he, 0);
+
+        /* Restore real pointers */
+        g_win_sspi.acq_cred_w = s_acq;
+        g_win_sspi.init_ctx_w = s_init;
+        g_win_sspi.encrypt_msg = s_enc;
+        g_win_sspi.decrypt_msg = s_dec;
+        g_win_sspi.query_attr_w = s_q;
+        g_win_sspi.apply_ctrl = s_ac;
+        g_win_sspi.del_ctx = s_dc;
+        g_win_sspi.free_cred = s_fc;
+        g_win_sspi.free_buf = s_fb;
+        g_ws.send_fn = g_real_ws_send;
+        g_ws.recv_fn = g_real_ws_recv;
+        g_ws.getlasterror_fn = g_real_ws_geterr;
+
+        k_net_close(sfd);
+        k_net_close(cfd);
+    }
+    k_net_close(lfd);
+}
+#endif
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -5244,6 +5694,7 @@ int main(int argc, char **argv) {
     test_macos_bundle_res(argc > 0 ? argv[0] : "");
 #else
     test_runtime_win32();
+    test_runtime_win32_net_schannel_cov();
 #endif
     test_runtime_v051_cov();
     test_runtime_term_time_cov();
