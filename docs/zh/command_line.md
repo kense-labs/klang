@@ -40,11 +40,13 @@ k file.k [options] [-- program args...]
 | `k run file.k` | 编译程序并在当前进程中运行（[§2](#2-running-a-program)）。`k file.k` 与其等价。 |
 | `k build file.k` | 使用本机上的 C 编译器构建可执行文件，或配合 `--shared` 构建共享库（[§3](#3-building-an-executable)）。 |
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
-| `k check file.k` | 对程序进行语法解析和类型检查，不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
+| `k check file.k` | 对程序进行语法解析和类型检查（`--diagnostics json` 附带机器可应用 `"fixes"`），不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
+| `k api [file.k\|dir]` | 输出确定性、高信噪比的 `.ki` 契约接口摘要（支持 `--write`、`--check` API 漂移门禁、`--only`、`--include-docs`、`--json`）（[§9](#contract-interface-summary-k-api)）。 |
+| `k ide <subcmd> <target>` | 复用纯 K LSP 分析器提供无状态无头语义导航（`outline`、`def`、`refs`、`hover`、`symbols`、`--json`）（[§10](#headless-cli-navigation-k-ide)）。 |
 | `k claims file.k` | 输出每个函数的编译器安全声明、静态能力需求（`capabilities`）、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
 | `k query <subcmd> [target] file.k` | 查询定义寻址哈希与调用图元数据（`list`/`def`/`callers`/`callees`/`impact`/`caps`/`store-sync`/`store-diff`，支持 `--json`、`--store <dir>`）。 |
 | `k verify file.k` | 使用**内置纯 K 数学形式化证明引擎**（默认 `--solver builtin`，零外部软件依赖；可选 `--solver z3`）进行完整自闭环契约证明：支持跨函数模块化 `requires`/`ensures` 组合、基于良基 `decreases` 的 `recursive fn` 归纳证明、`nowrap fn`/`default nowrap;` 静态无溢出证明、嵌套 `while`/`for` `invariant`/`decreases` 归纳证明（含早退 `return`/`break`/`continue` 与零可信基 Template Houdini 自动不变量综合）、嵌套标量结构体与 `struct invariant` 自动注入、流敏感可空引用 `T&?` 空安全、多返回值 `result_0..result_7` 契约、精确截断转换 `as!`、子切片（`xs[lo..hi]`）、带负载 `enum` ADT 与 `match`、有界浮点 `Real` 契约（`--solver z3`）、零运行时开销 `ghost` 证明块、可变切片 `select`/`store` 与 `old(xs[k])`、位运算/移位/整除取模、`assert(...)`、空洞前置条件检测（`Vacuous`）、植入变异体 `able-to-fail` 自检（`Weak-Spec`）、SHA-256 证明缓存、`--freeze`/`--check-freeze` 防削弱锁、`--sarif`、`--proof-cert`、`--dir` 递归批量验证、`--emit-repro`/`--replay` 反例复现以及 C11 `--emit-bmc`/`--bmc` CBMC 校验桩导出。 |
-| `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k` 及 `fn test_*()` / `async fn test_*()` 测试（[§9](#running-tests)）。 |
+| `k test [file.k\|dir...]` | 自动发现并运行 `*_test.k` / `test_*.k`（`fn test_*()`、`async fn test_*()`、`fn prop_*()`）、可执行 `///` 文档测试（`--doc`）与内联快照（`-u`/`--update`），支持 `-j`/`--jobs`、`--coverage`、`--affected`、`--seed` 与 `--replay`（[§9](#running-tests)）。 |
 | `k doc [file.k\|dir...]` | 提取并以纯文本、Markdown 或 JSON 输出 K 源码的文档注释与签名（[§9](#documentation-generation)）。 |
 | `k fetch file.k` | 拉取程序所声明的包（[§7](#7-packages)）。 |
 | `k cache stats` | 报告共享缓存和项目构建中间产物的磁盘占用情况（[§7](#cache-usage-and-pruning)）。 |
@@ -128,7 +130,7 @@ C 编译器按以下顺序选用第一个指定的选项：
 | 选项 | 说明 |
 |---|---|
 | `-o exe` | 指定可执行文件的输出路径。如有需要会自动创建其父目录。 |
-| `--backend c\|native` | 选择代码生成后端：`c`（默认，通过系统 C 编译器构建）或 `native`（Apple Silicon macOS 阶段一纯 K AArch64 Mach-O 机器码后端，零 C/clang/ld/codesign）。 |
+| `--backend c\|native` | 选择代码生成后端：`c`（默认，通过系统 C 编译器构建）或 `native`（实验性纯 K 原生机器码后端，已覆盖 `arm64-apple-darwin`、`aarch64-unknown-linux-gnu`、`x86_64-unknown-linux-gnu` 与 `x86_64-pc-windows-msvc`，零外部 C 编译器与链接器依赖）。 |
 | `--lto` | 跨程序与运行时启用链接时优化（LTO）。 |
 | `--cpu=native` | 针对宿主 CPU 优化原生代码生成（`-mcpu=native` 或 `-march=native`）。 |
 | `--debug` | 开启溢出、范围和标签检查（`K_DEBUG=1`），生成指向 `.k` 文件的 `#line` 行号映射，保留局部变量并默认将 K 内联级别设为 `-O0`（除非同时显式传入 `-O1`/`-O2`/`-O3`），在关闭优化且附带调试信息的情况下构建 C 代码（`/Od /Zi` 或 `-O0 -g`），并在可执行文件旁写出供 `k dap` 使用的 `<exe>.debug.json` 布局映射。 |
@@ -396,14 +398,33 @@ k init --name custom_mod --lib --force
 
 ```bash
 k test                       # 递归发现并运行当前目录下的 *_test.k / test_*.k
+k test -j auto               # 并行执行测试并按发现顺序确定性输出结果
+k test --coverage            # 汇总测试二进制的 LLVM 行覆盖率（文本与 --json）
+k test -u                    # 原地原子更新 testing::expect_snapshot 内联快照字面量
+k test --doc src/            # 提取并运行 /// 文档注释中的 ```k 可执行文档测试块
 k test --filter async        # 仅运行名称包含 "async" 的测试用例
 k test --list --json         # 以 JSON 列出所有已发现的测试
 k test --build --fail-fast   # 使用本机 C 工具链编译并快速失败
+k test --affected            # 仅运行受 .k/store 定义变更影响的测试用例
+k test --seed 12345          # 注入 K_TEST_SEED 复现确定性 Tape / prop_* 运行
+k test --replay <spec>       # 精确回放 prop_* 缩减后的最小反例选择流
 ```
 
-`k test` 递归扫描指定文件或目录（自动跳过点目录、`build/`、`build-*`、`third_party/` 和 `node_modules/`）。在测试文件中会自动发现所有无参 `fn test_*()` 与 `async fn test_*()`（含命名空间内的函数），并通过内存入口覆盖层在独立子进程中逐个执行——不在源码树中写入任何临时文件。定义了 `fn main()` 的文件则作为单个用例运行。默认使用 TinyCC JIT 执行；传入 `--build` 改为使用本机 C 工具链编译运行。支持 `--filter <substr>`、`--affected`（仅运行 `.k/store` 受影响测试）、`--store <dir>`、`--seed <u64>`（为 `testing::Tape` 注入 `K_TEST_SEED`）、`--list`、`--fail-fast`、`--json`、`-v`、`-O0`..`-O3`、`--debug`、`--offline`、`--stdlib` 与 `--cc`。
+`k test` 递归扫描指定文件或目录（自动跳过点目录、`build/`、`build-*`、`third_party/` 和 `node_modules/`）。在测试文件中会自动发现所有无参 `fn test_*()`、`async fn test_*()` 与属性测试 `fn prop_*()`（含命名空间内的函数），并通过内存入口覆盖层在独立子进程中逐个执行——不在源码树中写入任何临时文件。定义了 `fn main()` 的文件则作为单个用例运行。支持 `-j <1..64|auto>` / `--jobs` 并行执行、`--coverage` 聚合 LLVM `.profraw` 行覆盖率、`-u` / `--update` / `--update-snapshots` 按当前测试函数作用域原子改写内联快照字面量、`--doc` 编译运行 `///` 注释中的 ```` ```k ````（`run`/`check`/`compile_fail`/`ignore`，自动导入宿主源文件）以及 `--prop-iters <N>` / `--replay <spec>` 驱动 `testing::ShrinkTape` 属性测试。默认使用 TinyCC JIT 执行；传入 `--build` 改为使用本机 C 工具链编译运行。同时支持 `--filter <substr>`、`--affected`、`--store <dir>`、`--seed <u64>`、`--list`、`--fail-fast`、`--json`、`-v`、`-O0`..`-O3`、`--debug`、`--offline`、`--stdlib` 与 `--cc`。
 
 单条用例默认限时 120 秒，包含编译时间。`--timeout <秒>` 可调整限时，`--timeout 0` 关闭限时。`--max-output <字节数>` 设置每条用例的日志捕获上限，默认为 1 MiB。JSON 报告会标出超时和日志截断，`--require-tests` 会在未选中任何用例时返回失败。
+
+<a id="contract-interface-summary-k-api"></a>
+### 契约接口摘要（`k api`）
+
+```bash
+k api src/                            # 向 stdout 输出确定性 .ki 契约接口摘要
+k api src/ --write api.ki             # 写入可纳入版本控制的公共 API 与契约快照
+k api src/ --check api.ki             # 检测 API / 契约漂移，若不一致输出行级 diff 并返回 1
+k api src/ --only billing:: --json    # 按前缀过滤并输出结构化 JSON
+```
+
+`k api` 在输出前先执行 fail-closed 全量类型检查，随后输出紧凑、确定性的 `.ki` 契约摘要，涵盖类型、枚举、`readonly` 结构体与 `struct invariant`、全局变量以及函数签名（`pure`、`checkfree`、`abortfree`、`total`、`nowrap`、`fails { ... }`、`needs { ... }`、`requires`、`ensures`、`decreases`），同时自动剔除标准库噪音与编译器生成的 `__k_res_*` 包装符号。传入 `--include-docs` 可保留前置 `///` 文档注释。
 
 <a id="documentation-generation"></a>
 ### 文档生成（`k doc`）
@@ -424,7 +445,7 @@ k doc --format json src/
 k lsp
 ```
 
-`k lsp` 通过标准输入和标准输出上的语言服务器协议（LSP）为编辑器提供服务：支持随文件变更实时更新诊断、悬停提示（hover）、跳转定义、查找引用与重命名、符号列表、语义高亮、签名帮助、代码补全、内嵌提示（inlay hints）、代码折叠、代码透镜（code lenses）以及格式化。它会分析编辑器在 `initializationOptions`（`entryFiles`）中指定的根文件所构成的程序，以及未被其中任何程序导入的所有已打开文件。语言服务器从不自动拉取包：遇到尚未拉取的包时会在其 `import` 处报错，可通过运行 `k fetch` 来解决。
+`k lsp` 通过标准输入和标准输出上的语言服务器协议（LSP）为编辑器提供服务：支持随文件变更实时更新诊断、机器可应用快速修复（`textDocument/codeAction`，覆盖 `cap_missing`、`unhandled_failure` 与冗余 `as T`）、悬停提示（hover）、跳转定义、查找引用与重命名、符号列表、语义高亮、签名帮助、代码补全、内嵌提示（inlay hints）、代码折叠、代码透镜（code lenses）以及格式化。它会分析编辑器在 `initializationOptions`（`entryFiles`）中指定的根文件所构成的程序，以及未被其中任何程序导入的所有已打开文件。语言服务器从不自动拉取包：遇到尚未拉取的包时会在其 `import` 处报错，可通过运行 `k fetch` 来解决。
 
 | 选项 | 说明 |
 |---|---|
@@ -435,6 +456,19 @@ k lsp
 | `--cordis-graph` | *（可选，需以 `-DK_ENABLE_CORDIS=ON` 构建）* 配合 `--cordis-manifest`，解析诊断图并打印 JSON 而不实际激活。若解析失败，则以状态码 1 退出并输出结构化错误。独立 Cordis 构建请使用 `k-cordis resolve`。[图格式](design/cordis_microkernel.md#resolving-a-provider-graph) |
 
 [VS Code 扩展](vscode.md)会自动启动该服务器；[editors.md](editors.md) 提供了 Neovim、Helix 和 Emacs 的配置方法，[设计笔记](design/language_server.md)则记录了其实现细节。
+
+<a id="headless-cli-navigation-k-ide"></a>
+### 无状态 CLI 语义导航（`k ide`）
+
+```bash
+k ide outline src/main.k                    # 列出文件符号大纲与行号范围
+k ide def src/main.k:42:12 --json           # 跳转定义（1-based 行:列）
+k ide refs src/main.k:42:12 --json          # 查找全工作区引用
+k ide hover src/main.k:42:12                # 查看解析后的类型、签名与文档
+k ide symbols Order src/                    # 搜索工作区符号（第 2 参数可选）
+```
+
+`k ide` 以无头单次模式直接复用纯 K LSP 分析引擎（无需常驻 JSON-RPC 守护进程），方便脚本、CI 工具与 AI 智能体在命令行中以纯文本或 `--json` 格式获取编译器精确解析的定义、引用、悬停信息、大纲与符号。
 
 <a id="debug-adapter"></a>
 ### 调试适配器（`k dap`）

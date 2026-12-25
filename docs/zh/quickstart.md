@@ -39,7 +39,8 @@ k --version
 | `k check app.k` | 执行完整类型、生命周期、`checkfree`/`abortfree`/`total`/`nowrap` 与契约静态校验（不生成可执行文件） |
 | `k claims app.k --json` | 审计逐函数安全声明、越界消除证明与可达 FFI 假设清单 |
 | `k verify app.k` | 运行内置零外部依赖纯 K 数学形式化证明引擎（默认 `--solver builtin`，可选 `--solver z3`） |
-| `k test` / `k task <name>` | 运行项目测试或 `k.kcl` 声明式任务配方 |
+| `k api src/` / `k ide outline app.k` | 导出确定性 `.ki` 契约摘要（`--check` 校验 API 漂移）或执行无状态无头 LSP 语义导航 |
+| `k test -j auto --doc` / `k task <name>` | 并行运行单元测试、属性测试 `prop_*`、内联快照（`-u`）与文档测试，或运行 `k.kcl` 任务配方 |
 | `k format --check .` | 按官方规范格式化或检查 `.k` 源码排版 |
 | `k add <repo>` / `k lock` / `k vendor` | 管理 Git 依赖、锁定校验和并离线打包 |
 | `k doctor` / `k update` | 诊断本机工具链健康状态或一键自升级 |
@@ -97,6 +98,6 @@ K 把容器按照所有权与可变性清晰划分为多个轻量形态：
 
 - 阅读 [原生数学形式化验证指南（`k verify`）](formal_verification.md)（零依赖数学证明、契约与无竞态并行）
 - 查阅 [K 语言生产实战手册（Cookbook）](cookbook.md)（全部示例自动编译执行验证）
-- 浏览 [208 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
+- 浏览 [210 个纯 K 标准库模块指南](stdlib.md) 与 [18 张中文 Kense OS 架构图解](diagrams.md)
 - 查看 [35 个精选实战示例](samples.md)
 - 阅读 [零基础入门教程（Tutorial）](tutorial.md) 与 [性能基准报告](bench/summary.md)

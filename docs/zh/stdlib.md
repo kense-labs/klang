@@ -37,7 +37,7 @@
 
 </details>
 
-标准库在 `stdlib/` 下内置 **208 个零外部依赖的纯 K 模块**（含 **96 个经 `k verify --solver builtin` 形式化验证的核心模块**及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
+标准库在 `stdlib/` 下内置 **210 个零外部依赖的纯 K 模块**（含 **100 个经 `k verify --solver builtin` 形式化验证的核心模块** / **502 条契约** / **142 目标组**，以及 4 个可选原生包：`gfx`、`audio`、`physics`、`ui`）。按模块名直接导入，例如 `import std;`、`import embed;`、`import verify.model;`、`import http.server;`、`import crypto.pkcs8;`。编译器会在其源码树中自动定位标准库；也可通过 `--stdlib <dir>` 或 `K_STDLIB` 覆盖。端到端组合示例见 [K 语言生产实战手册（Cookbook）](cookbook.md)。除以下通过 `extern fn`（规范 §7.10）对接的系统原语外，其余全部由 100% 纯 K 实现：
 
 * `os` 背后的 C 实现（`src/runtime/runtime_os.h`）；
 * `std` 中 `find_any` 和 `find_pair` 背后的字节搜索（`src/runtime/runtime_impl.h`）；
@@ -65,11 +65,11 @@
 * `std`、`dictionary`、`slot_pool`、`slice_pool`、`vec`、`mat`、`quat`、`math` 和 `os` 位于全局命名空间；`net`、`channel`、`tasks`、`ffi`、`binary`、`base64`、`csv`、`json`、`regex`、`audio`、`gfx`、`physics`、`ui` 和 `exception` 使用各自的命名空间，同理还有供 `std` 和 `json` 读写浮点文本的辅助模块 `float_text`，以及 `std` 的 ASCII 字符分类模块 `ascii`。名为 `fill` 或 `count` 的局部变量会遮蔽同名的全局函数，因此调用该函数会报错；而同名的全局变量不会遮蔽它，因为函数调用中的名称会越过全局变量解析到函数（规范 §11.1）。切片分配器的实现类型与辅助函数位于 `slice_pool_detail` 中；应用程序应使用公开的池操作。
 
 <a id="module-map"></a>
-## 标准库领域速查表（208 个零外部依赖纯 K 模块）
+## 标准库领域速查表（210 个零外部依赖纯 K 模块）
 
 | 领域 | 核心模块参考（点击直达） | 扩展纯 K 模块明细 |
 |---|---|---|
-| **基础、I/O 与函数式** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `fsm` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `diag.{pprof,histogram}` / `errors`](#ext-core) |
+| **基础、I/O、资产与验证** | [`std`](#std)、[`exception`](#exception)、[`os`](#os)、[`term`](#term)、[`ffi`](#ffi) | [`functional` / `io` / `fmt` / `fs` / `fsm` / `embed` / `verify.model` / `path` / `sys` / `rand` / `testing` / `cli` / `log` / `metrics` / `diag.{pprof,histogram}` / `errors`](#ext-core) |
 | **并发、容错、共识与存储** | [`tasks`](#tasks)、[`channel`](#channel)、[`spsc`](#spsc)、[`mpmc`](#mpmc) | [`sync` / `sync.{lease,crdt,raft_log,gcra}` / `storage.{wal,lsm,btree_page,cuckoo}` / `context` / `trace` / `cache` / `resilience` / `rate` / `sql`](#ext-concurrency) |
 | **网络、HTTP、TLS 与时间** | [`net`](#net)、[`tls`](#tls)、[`time`](#time) | [`http.{client,server,router,pool,h2,cors,cache,etag,problem,signature}` / `net.{grpc,ws,dns,ip,cidr,resp,pgwire,mqtt,socks5,stomp}` / `url` / `uuid` / `time.tz`](#ext-http-net) |
 | **密码学、PKI 与鉴权** | [`crypto`](#crypto)、[`hex`](#hex)、[`base64`](#base64) | [`crypto.{sha256,sha3,blake3,aes256,xchacha20,ed25519,x25519,rsa,x509,crl,pkcs8,argon2}` / `security.{oauth2,rbac}` / `jwt` / `encoding.jwk` / `hash`](#ext-crypto) |
@@ -77,7 +77,7 @@
 | **集合、数学、几何与文本** | [`dictionary`](#dictionary)、[`slot_pool`](#slot_pool)、[`slice_pool`](#slice_pool)、[`math`](#math)、[`vec`](#vec)、[`mat`](#mat)、[`quat`](#quat) | [`collections.*`（B-Tree/Bloom/Trie/Graph/SparseSet/PieceTable/ConsistentHash/SkipList/Rope/BitVec/Treap/LRU-K/DAG）/ `heap` / `fsm` / `math.{checked,linalg,bigint,decimal,fft,geom2d,poly,interp,fixed,kalman}` / `stats` / `semver` / `text.{glob,scanner,aho_corasick,...}`](#ext-ds-math-text) |
 | **可选原生多媒体包** | [`gfx`](#gfx)、[`audio`](#audio)、[`physics`](#physics)、[`ui`](#ui) | 随 K 一同分发，`-DK_BUILTIN_LIBS=all` 可内置编译 |
 
-> **已形式化验证核心标准库（65 模块 / 281 条 `SMT-Verified` 契约，覆盖 99 个目标组）**：`std`、`binary`、`collections.ringbuf`、`collections.fenwick`、`collections.union_find`、`collections.interval`、`heap`、`math.rational`、`time`、`resilience`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema`、`fsm`、`sync.lease`、`rate`（含 V21 `cb_on_success`/`cb_on_failure`）、`encoding.leb128`、`hash`、`http.headers`、`net.resp`、`net.pgwire`、`net.mqtt`、`storage.wal`、`storage.lsm`、`collections.skip_list`、`collections.rope`、`collections.bitvec`、`text.aho_corasick`、`sync.crdt`、`math.fft`、`math.geom2d`、`math.poly`、`security.oauth2`、`diag.pprof`（含 V23 `[0, 10000]` 比例缩放界）、`sql`、`cache`、`slot_pool`、`collections.bloom`、`http.cache`、`net.socks5`、`net.stomp`、`net.cidr`、`http.etag`、`http.problem`、`storage.btree_page`、`storage.cuckoo`、`compress.rle`、`compress.huffman`、`encoding.netstring`、`collections.treap`、`collections.lru_k`、`collections.dag`、`sync.raft_log`、`sync.gcra`、`math.interp`（V23 SOS `smoothstep`）、`math.fixed`、`math.kalman`（V23 卡尔曼增益与方差收缩）、`security.rbac`（V23 `~x` 权限掩码）与 `diag.histogram`（V23 HDR 比例缩放）均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
+> **已形式化验证核心标准库（100 模块 / 502 条 `SMT-Verified` 契约，覆盖 142 个目标组）**：`std`、`embed`、`verify.model`、`testing`、`binary`、`collections.ringbuf`、`collections.fenwick`、`collections.union_find`、`collections.interval`、`heap`、`math.rational`、`time`、`resilience`、`math.checked`、`math.linalg`、`collections.sparse_set`、`collections.piece_table`、`collections.consistent_hash`、`text.glob`、`text.scanner`、`compress.columnar`、`encoding.json_schema`、`fsm`、`sync.lease`、`sync.backoff`、`rate`（含 V21 `cb_on_success`/`cb_on_failure`）、`encoding.leb128`、`hash`、`http.{headers,health,idempotency,webhook,cache,etag,problem}`、`net.{resp,pgwire,pg,mysql,pool_mgr,redis,mqtt,amqp,kafka,socks5,stomp,cidr}`、`storage.{wal,lsm,kv_store,btree_page,cuckoo}`、`collections.{skip_list,rope,bitvec,bloom,treap,lru_k,dag}`、`text.aho_corasick`、`sync.{crdt,raft_log,gcra}`、`math.{fft,geom2d,poly,interp,fixed,kalman}`、`crypto.ocsp`、`security.{oauth2,rbac,secret,policy,attest}`、`diag.{pprof,histogram,fuzz,audit,slo,sbom,span,watchdog}`、`sql`、`cache`、`slot_pool`、`compress.{rle,huffman}` 与 `encoding.netstring` 等 100 个核心模块均已纳入 `test/stdlib_verify.lock`，每次 CI 通过 `test/stdlib_verify_gate.py` 在零外部依赖内置证明器上自动门禁校验。
 
 > 端到端组合示例见[生产实战手册（Cookbook）](cookbook.md)，缓冲区、UFCS 链式构建与错误处理惯用法见[惯用 K 最佳实践（Effective K）](effective_k.md)。
 

@@ -43,11 +43,13 @@ k file.k [options] [-- program args...]
 | `k run file.k` | Compile the program and run it in this process ([§2](#2-running-a-program)). `k file.k` is the same. |
 | `k build file.k` | Build an executable, or with `--shared` a shared library, using a C compiler on this machine ([§3](#3-building-an-executable)). |
 | `k build --target wasm32-wasip1 file.k` | Build a [WebAssembly command module](#webassembly-executables) using WASI SDK Clang. |
-| `k check file.k` | Parse and typecheck the program, and write and run nothing ([§4](#4-checking-a-program)). |
+| `k check file.k` | Parse and typecheck the program (emitting machine-applicable `"fixes"` under `--diagnostics json`), and write and run nothing ([§4](#4-checking-a-program)). |
+| `k api [file.k\|dir]` | Emit deterministic, token-efficient `.ki` contract interface summaries (`--write`, `--check` drift gate, `--only`, `--include-docs`, `--json`) ([§9](#contract-interface-summary-k-api)). |
+| `k ide <subcmd> <target>` | Run stateless headless semantic navigation reusing the pure-K LSP analyzer (`outline`, `def`, `refs`, `hover`, `symbols`, `--json`) ([§10](#headless-cli-navigation-k-ide)). |
 | `k claims file.k` | Emit per-function compiler safety claims, BCE bounds proofs, and reachable FFI assumptions (`--only`, `--json`, `--fail-on-assumed-ffi`). |
 | `k verify file.k` | Run self-closing formal mathematical contract verification using K's **built-in pure-K prover** (`--solver builtin` by default, zero external dependencies; optional `--solver z3`), supporting modular interprocedural `requires`/`ensures` calls, sound inductive `recursive fn` + `decreases`, `nowrap fn`/`default nowrap;` overflow-free verification, nested inductive `while`/`for` `invariant`/`decreases` (with early `return`/`break`/`continue` and Zero-TCB Template Houdini invariant synthesis), nested scalar `struct` params/returns with automatic `struct invariant` injection, flow-sensitive nullable `T&?` null-safety, multi-return `result_0..result_7` contracts, exact wrapping `as!`, sub-slices (`xs[lo..hi]`), payload `enum` ADTs & `match`, finite-float `Real` contracts (`--solver z3`), runtime-erased `ghost` bindings/blocks, mutable slice `select`/`store` & `old(xs[k])`, bitwise/shift/div/mod, `assert(...)`, vacuity checks (`Vacuous`), planted-mutant able-to-fail checks (`Weak-Spec`), SHA-256 proof caching, `--freeze`/`--check-freeze`, `--sarif`, `--proof-cert`, `--dir` recursive verification, `--emit-repro`/`--replay`, and C11 `--emit-bmc`/`--bmc` CBMC harness export. |
 | `k query <subcmd> [target] file.k` | Query the definition-addressed call graph, canonical `sig_hash`/`body_hash`, static capability sets (`caps`), and reverse test impact (`list`, `def`, `callers`, `callees`, `caps`, `impact`, `store-sync`, `store-diff`, `--json`). |
-| `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` files and `fn test_*()` / `async fn test_*()` cases (`--affected`, `--seed <u64>`, [§9](#running-tests)). |
+| `k test [file.k\|dir...]` | Discover and run `*_test.k` / `test_*.k` (`fn test_*()`, `async fn test_*()`, `fn prop_*()`), executable `///` doc tests (`--doc`), and inline snapshots (`-u`/`--update`) with `-j`/`--jobs`, `--coverage`, `--affected`, `--seed`, and `--replay` ([§9](#running-tests)). |
 | `k doc [file.k\|dir...]` | Extract and format K documentation comments as text, Markdown or JSON ([§9](#documentation-generation)). |
 | `k fetch file.k` | Fetch the packages the program declares ([§7](#7-packages)). |
 | `k cache stats` | Report the disk use of shared caches and project build intermediates ([§7](#cache-usage-and-pruning)). |
@@ -181,7 +183,7 @@ of a build, beyond those in [§5](#5-options-for-run-build-and-check):
 | Option | What it does |
 |---|---|
 | `-o exe` | Where the executable goes. Its directory is made if needed. |
-| `--backend c\|native` | Code-generation backend: `c` (default, via system C compiler) or `native` (Phase 1 pure-K AArch64 Mach-O machine-code emitter on Apple Silicon macOS, zero C/clang/ld/codesign). |
+| `--backend c\|native` | Code-generation backend: `c` (default, via system C compiler) or `native` (experimental pure-K machine-code emitter targeting `arm64-apple-darwin`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`, and `x86_64-pc-windows-msvc` with zero external C compiler or linker). |
 | `--lto` | Enable link-time optimization across the program and runtime. |
 | `--cpu=native` | Tune native code generation for the host CPU (`-mcpu=native` or `-march=native`). |
 | `--debug` | Turn on the overflow, range and tag checks (`K_DEBUG=1`), emit `#line` directives mapping generated C back to `.k` files, keep local variables, default the K inliner to `-O0` (unless `-O1`/`-O2`/`-O3` is also given), build the C without optimization and with debug information (`/Od /Zi`, or `-O0 -g`), and write `<exe>.debug.json` beside the executable for `k dap`. |
@@ -597,26 +599,50 @@ module/project identifier derived from the directory name.
 
 ```bash
 k test                       # discover and run *_test.k / test_*.k under .
+k test -j auto               # run tests in parallel with deterministic discovery-ordered output
+k test --coverage            # aggregate LLVM line coverage across test binaries (text & --json)
+k test -u                    # update inline testing::expect_snapshot literals in place
+k test --doc src/            # extract and execute fenced ```k doc-test blocks in /// comments
 k test --filter async        # run only tests whose label contains "async"
 k test --list --json         # list discovered tests as JSON
 k test --build --fail-fast   # compile each test with the native C toolchain
 k test --affected            # run only test_* cases transitively affected by definition edits (.k/store)
-k test --seed 12345          # inject K_TEST_SEED for deterministic stdlib/testing.k Tape runs
+k test --seed 12345          # inject K_TEST_SEED for deterministic Tape / prop_* runs
+k test --replay <spec>       # replay a shrunk prop_* counterexample choice stream
 ```
 
 `k test` recursively scans files or directories (skipping dot-directories,
 `build/`, `build-*`, `third_party/` and `node_modules/`). In each test file,
-every zero-argument `fn test_*()` and `async fn test_*()` (including namespaced
-functions) is discovered and run in an isolated child process using an in-memory
-entry overlay—no temporary files are written into your source tree. Files that
-define `fn main()` run as a single test case. By default tests execute via
-TinyCC JIT; pass `--build` to compile with the native C toolchain. Supports
-`--filter <substr>`, `--list`, `--require-tests`, `--fail-fast`, `--json`, `-v`, `-O0`..`-O3`,
-`--debug`, `--offline`, `--stdlib` and `--cc`.
+every zero-argument `fn test_*()`, `async fn test_*()`, and property-based
+`fn prop_*()` (including namespaced functions) is discovered and run in an
+isolated child process using an in-memory entry overlay—no temporary files are
+written into your source tree. Files that define `fn main()` run as a single
+test case. Pass `-j <1..64|auto>` / `--jobs` for parallel execution, `--coverage`
+for merged LLVM `.profraw` line-coverage summaries, `-u` / `--update` /
+`--update-snapshots` to atomically rewrite inline `testing::expect_snapshot` /
+`suite_expect_snapshot` literals (scoped to the running test function), `--doc`
+to compile and execute ```` ```k ```` (`run`, `check`, `compile_fail`, `ignore`)
+blocks inside `///` doc comments (automatically importing the host source file),
+and `--prop-iters <N>` / `--replay <spec>` for `testing::ShrinkTape` property
+tests. By default tests execute via TinyCC JIT; pass `--build` to compile with
+the native C toolchain. Also supports `--filter <substr>`, `--list`,
+`--require-tests`, `--fail-fast`, `--json`, `-v`, `-O0`..`-O3`, `--debug`,
+`--offline`, `--stdlib` and `--cc`.
 Each case has a 120-second deadline, including compilation. Set `--timeout 0`
 to disable it or `--timeout <seconds>` to change it. `--max-output <bytes>`
 sets the capture limit per case, which defaults to 1 MiB. The JSON report
 marks timed-out cases and indicates when captured output was truncated.
+
+### Contract interface summary (`k api`)
+
+```bash
+k api src/                            # print deterministic .ki contract summary to stdout
+k api src/ --write api.ki             # save committed public API + contract snapshot
+k api src/ --check api.ki             # fail with exit 1 and line diff on API/contract drift
+k api src/ --only billing:: --json    # filter by prefix and emit structured JSON
+```
+
+`k api` runs full fail-closed typechecking and emits a compact, deterministic `.ki` contract interface listing types, enums, `readonly` structs and `struct invariant`s, globals, and function signatures (`pure`, `checkfree`, `abortfree`, `total`, `nowrap`, `fails { ... }`, `needs { ... }`, `requires`, `ensures`, `decreases`), while excluding stdlib declarations and compiler-generated `__k_res_*` wrappers. Pass `--include-docs` to retain leading `///` doc comments.
 
 ### Documentation generation
 
@@ -639,9 +665,11 @@ k lsp
 ```
 
 `k lsp` serves an editor over the Language Server Protocol on stdin
-and stdout: diagnostics as files change, hover, go to definition,
-references and rename, symbols, semantic highlighting, signature help,
-completion, inlay hints, folding, code lenses and formatting. It analyzes
+and stdout: diagnostics as files change, machine-applicable quick fixes
+(`textDocument/codeAction` for `cap_missing`, `unhandled_failure`, and redundant
+`as T`), hover, go to definition, references and rename, symbols, semantic
+highlighting, signature help, completion, inlay hints, folding, code lenses and
+formatting. It analyzes
 the programs whose root files the editor names in its
 `initializationOptions` (`entryFiles`), and every open file that none of
 them imports. It never fetches a package: one that is not fetched yet is an
@@ -658,6 +686,18 @@ error at its import, which `k fetch` resolves.
 The [VS Code extension](../vscode/README.md) starts the server itself;
 [editors.md](editors.md) has the configuration for Neovim, Helix and
 Emacs, and the [design notes](design/language_server.md) the details.
+
+### Headless CLI navigation (`k ide`)
+
+```bash
+k ide outline src/main.k                    # file symbols & line ranges
+k ide def src/main.k:42:12 --json           # go to definition (1-based line:col)
+k ide refs src/main.k:42:12 --json          # find all workspace references
+k ide hover src/main.k:42:12                # resolved type, signature & docs
+k ide symbols Order src/                    # workspace symbol search (2nd arg optional)
+```
+
+`k ide` reuses K's pure-K LSP analyzer in headless one-shot mode (no persistent JSON-RPC daemon) so scripts, CI tools, and AI agents can query exact compiler-resolved definitions, references, hovers, outlines, and workspace symbols from the shell in text or `--json` format.
 
 ### Debug adapter (`k dap`)
 

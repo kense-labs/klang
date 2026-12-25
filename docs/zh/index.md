@@ -17,8 +17,8 @@ K 是一门兼顾内存安全与极致系统性能的编程语言：无需堆分
 
 ## 标准库、工具链与实战示例
 
-* [标准库指南（Standard Library）](stdlib.md)：完整收录 **208 个零外部依赖纯 K 模块**（含 96 个经 `k verify --solver builtin` 形式化验证的核心模块，覆盖 HTTP/1.1/H2/TLS 1.3/健康探针/幂等/防重放 Webhook/gRPC/SOCKS5/STOMP/CIDR/RESP/Redis/PGWire/PostgreSQL/MySQL/连接池/MQTT/AMQP/Kafka、B-Tree 页/Cuckoo/WAL/LSM/键值存储、Raft/GCRA/CRDT/退避重试、FFT/几何/插值/卡尔曼、OAuth2 PKCE/RBAC/零泄漏密文/ABAC/SLSA 签名证明、现代密码学与 PKI/OCSP、纯 K 模糊测试器/审计链/SLO/CycloneDX SBOM/OTLP 追踪/看门狗、SQL/缓存/容错/租约/追踪/上下文、函数式组合子、编解码、集合与文本/CLI/测试）及 4 个可选原生包（`gfx`/`audio`/`physics`/`ui`）。
-* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`、`k check`、`k claims`、`k verify`、`k query`、`k test`、`k task`、`k format`、`k add`/`lock`/`vendor`/`publish`/`sbom`、`k symbolize`、`k doctor`、`k lsp` 与 `k dap` 详解。
+* [标准库指南（Standard Library）](stdlib.md)：完整收录 **210 个零外部依赖纯 K 模块**（含 100 个经 `k verify --solver builtin` 形式化验证的核心模块 / 502 条契约，覆盖 `embed` 单文件内嵌资产、`verify.model` 纯 K BFS 有限状态模型检测器、HTTP/1.1/H2/TLS 1.3（含 HRR 与 OCSP Stapling）/健康探针/幂等/防重放 Webhook/gRPC/SOCKS5/STOMP/CIDR/RESP/Redis Cluster 与 Sentinel/PGWire/PostgreSQL `COPY`/MySQL/连接池/MQTT/AMQP/Kafka、B-Tree 页/Cuckoo/WAL/LSM/键值存储、Raft/GCRA/CRDT/退避重试、FFT/几何/插值/卡尔曼、OAuth2 PKCE/RBAC/零泄漏密文/ABAC/SLSA 签名证明、现代密码学与 PKI/OCSP、纯 K 模糊测试器/审计链/SLO/CycloneDX SBOM/OTLP 追踪/看门狗、SQL/缓存/容错/租约/追踪/上下文、函数式组合子、编解码、集合与文本/CLI/测试（含 `ShrinkTape`、快照与密闭替身））及 4 个可选原生包（`gfx`/`audio`/`physics`/`ui`）。
+* [命令行工具 `k`](command_line.md)：`k new`、`k run`、`k build`（含 `--embed`、`--target ape` 与 4 目标 `--backend=native`）、`k check`（含机器可应用 JSON `"fixes"`）、`k api`、`k ide`、`k claims`、`k verify`、`k query`、`k test`（`-j`、`--coverage`、`-u`/`--update` 内联快照、`--doc` 文档测试与 `prop_*` 属性缩减）、`k task`、`k format`、`k add`/`lock`/`vendor`/`publish`/`sbom`、`k symbolize`、`k doctor`、`k lsp` 与 `k dap` 详解。
 * [包管理与多目标构建](packages.md)：Git 仓库或本地目录依赖、`.build` 原生 C 集成、多目标产物缓存与包发布规范。
 * [编辑器、KStudio IDE 与 LSP 集成](editors.md) · [VS Code 扩展指南](vscode.md)
 * [35 个精选实战示例](samples.md)：从语言导览、算法、JSON 解析器到 HTTP API、CLI 管道、异步 SQL/PKI 微服务与 GPU 小游戏。

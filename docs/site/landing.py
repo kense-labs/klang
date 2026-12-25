@@ -58,8 +58,8 @@ def render_landing(root, zh):
          _t(zh, "全部通过编译器实跑校验的 HTTP/TLS 1.3、SQL 连接池、PKCS#8 PKI 与 CLI 配方。", "Compiler-verified recipes for HTTP/TLS 1.3, SQL pools, PKCS#8 PKI, tracing, and CLIs.")),
         (_t(zh, "惯用 K 最佳实践", "Effective K"), effective_href,
          _t(zh, "调用方缓冲区、UFCS 链式构建器、错误处理矩阵与 checkfree/abortfree 安全工程规范。", "Idiomatic K engineering guide for buffers, UFCS builders, error handling, and checkfree/abortfree.")),
-        (_t(zh, "208 标准库与 35 示例", "208 Stdlib & 35 Samples"), stdlib_href,
-         _t(zh, "零外部依赖纯 K 标准库全量索引，以及可直接 k run 的 35 个完整程序。", "All 208 zero-dependency pure-K stdlib modules plus 35 runnable sample programs.")),
+        (_t(zh, "210 标准库与 35 示例", "210 Stdlib & 35 Samples"), stdlib_href,
+         _t(zh, "零外部依赖纯 K 标准库全量索引（含 embed 与 verify.model），以及可直接 k run 的 35 个完整程序。", "All 210 zero-dependency pure-K stdlib modules (incl. embed & verify.model) plus 35 runnable sample programs.")),
     ]
     gateway_html = "".join(
         f'<a class="k-gateway-card" href="{href}">'
@@ -75,7 +75,7 @@ def render_landing(root, zh):
         <span class="k-title-prefix">{_t(zh, "内存安全的系统速度，编译至", "Zero-GC systems speed for")}</span>
         {_reel(zh)}
       </h1>
-      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify），编译期静态证明生命周期、无越界、无溢出与无竞态并行，自带 208 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency mathematical theorem prover (k verify), compile-time lifetime/bounds/overflow/race-free proofs, and 208 pure-K stdlib modules.")}</p>
+      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify）与 AI 原生工具链（k api / k ide / k test --doc / 内联快照），自带 210 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency theorem prover (k verify), AI-native tooling (k api / k ide / k test --doc / inline snapshots), and 210 pure-K stdlib modules.")}</p>
 
       <div class="k-cta-row">
         <a class="k-cover-btn k-cover-btn--primary" href="{start_href}">{_t(zh, "快速开始", "Get Started")} <span aria-hidden="true">→</span></a>
@@ -88,9 +88,9 @@ def render_landing(root, zh):
         <div class="k-cmd-tabs" role="tablist">
           <button type="button" class="k-cmd-tab" aria-selected="true" data-cmd-target="native" data-cmd="{html.escape(unix_cmd)}">macOS / Linux</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="{html.escape(win_cmd)}">Windows</button>
-          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="k verify --json app.k &amp;&amp; k claims --json app.k">k verify</button>
+          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="k verify --json app.k &amp;&amp; k api src/">k verify &amp; api</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="wasi" data-cmd="{html.escape(wasi_cmd)}">WASI .wasm</button>
-          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="jit" data-cmd="k check hello.k &amp;&amp; k run hello.k">TinyCC JIT</button>
+          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="jit" data-cmd="k test -j auto --doc &amp;&amp; k ide outline src/main.k">k test &amp; ide</button>
         </div>
         <div class="k-cmd-bar">
           <span class="k-cmd-prompt" aria-hidden="true">$</span>
@@ -135,18 +135,18 @@ def render_landing(root, zh):
           <span class="k-pillar-icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/><path d="M9.5 10h5M9.5 14h5"/></svg>
           </span>
-          <h3><a href="{fv_href}">{_t(zh, "安全契约阶梯与无竞态 par for", "Safety ladder & race-free par for")} <span aria-hidden="true">→</span></a></h3>
+          <h3><a href="{fv_href}">{_t(zh, "安全契约、能力与 AI 工具链", "Safety, capabilities & AI toolchain")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "逐级声明 checkfree / abortfree / total / nowrap 与文件级 default nowrap;，零运行时开销 ghost 证明块，以及静态证明无数据竞争的 par for（自动生成 OpenMP / Clang / GCC 并行向量化指令）。", "Climb checkfree / abortfree / total / nowrap and module-wide default nowrap;, zero-cost ghost proof blocks, and statically proven race-free par for emitting OpenMP / Clang / GCC pragmas.")}</p>
+        <p>{_t(zh, "checkfree / abortfree / total / nowrap、fails / errdefer、静态 needs / 跨线程密闭 provide、readonly 封装、字节切片 match、@derive 与无竞态 par for，配合 k api / k ide / k test -j --doc --update 与 LSP 快速修复。", "checkfree / abortfree / total / nowrap, fails / errdefer, static needs / thread-safe provide DI, readonly encapsulation, byte-slice match, @derive, and race-free par for — paired with k api / k ide / k test -j --doc --update and LSP quick fixes.")}</p>
       </article>
       <article class="k-pillar-card">
         <div class="k-pillar-head">
           <span class="k-pillar-icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8-8.2 4.6v9.2L12 21.2l8.2-4.6V7.4L12 2.8Z"/><path d="M12 12 3.8 7.4M12 12l8.2-4.6M12 12v9.2"/></svg>
           </span>
-          <h3><a href="{stdlib_href}">{_t(zh, "208 个零依赖纯 K 标准库", "208 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
+          <h3><a href="{stdlib_href}">{_t(zh, "210 个零依赖纯 K 标准库", "210 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "开箱内置 HTTP/1.1/H2/幂等/Webhook/健康探针、RFC 8446 TLS 1.3、PostgreSQL/MySQL/Redis 真实 TCP 客户端与连接池、WAL KV/B-Tree/LSM、SLSA 签名/ABAC 与 SBOM/OTLP/SLO/看门狗，含 86 个已形式化验证核心模块，全量通过四端 100.00% 覆盖率门禁与 45 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2/idempotency/webhooks/health probes, RFC 8446 TLS 1.3, live TCP PostgreSQL/MySQL/Redis clients & pool manager, WAL KV/B-Tree/LSM, SLSA attest/ABAC, and SBOM/OTLP/SLO/watchdog — with 86 formally verified core modules, a 100% 4-OS coverage gate, and 45 Z3 + TLA+ meta-proofs.")}</p>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2/幂等/Webhook/健康探针、RFC 8446 TLS 1.3（含 HRR 与 OCSP Stapling）、PostgreSQL COPY / MySQL / Redis Cluster / Kafka、WAL KV/B-Tree/LSM、embed 单文件嵌入与 verify.model 模型检测，含 100 个已形式化验证核心模块（502 条契约），通过四端 100.00%（62,605/62,605）覆盖率门禁与 61 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2/idempotency/webhooks, RFC 8446 TLS 1.3 (HRR + OCSP Stapling), PostgreSQL COPY / MySQL / Redis Cluster / Kafka, WAL KV/B-Tree/LSM, embed assets, and verify.model BFS checker — with 100 formally verified core modules (502 obligations), a 100.00% (62,605/62,605) 4-OS coverage gate, and 61 Z3 + TLA+ meta-proofs.")}</p>
       </article>
     </div>
   </section>
@@ -363,7 +363,7 @@ def render_landing(root, zh):
       <div class="k-studio-pane" data-studio-pane="stdlib" hidden>
         <div class="k-pane-head">
           <div class="k-step-pills">
-            <span class="k-cordis-lock-pill">{_t(zh, "208 个零外部依赖纯 K 模块", "208 zero-dependency pure-K modules")}</span>
+            <span class="k-cordis-lock-pill">{_t(zh, "210 个零外部依赖纯 K 模块", "210 zero-dependency pure-K modules")}</span>
             <span class="k-cordis-gen-pill">{_t(zh, "100% 覆盖率门禁 + Z3 / TLA+", "100% coverage gate + Z3 / TLA+")}</span>
           </div>
           <div class="k-pane-actions">
@@ -424,11 +424,11 @@ def render_landing(root, zh):
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">100<span>%</span></strong>
-        <p>{_t(zh, "四端覆盖率门禁 · 45 Z3 + TLA+ 元证明", "4-OS coverage gate · 45 Z3 + TLA+ proofs")}</p>
+        <p>{_t(zh, "四端覆盖率门禁（62,605 行）· 61 Z3 + TLA+ 证明", "4-OS coverage gate (62,605 lines) · 61 Z3 + TLA+ proofs")}</p>
       </div>
       <div class="k-metric-tile">
-        <strong class="k-metric-big">208</strong>
-        <p>{_t(zh, "零外部依赖纯 K 标准库模块", "Zero-dep pure-K stdlib modules")}</p>
+        <strong class="k-metric-big">210</strong>
+        <p>{_t(zh, "零外部依赖纯 K 标准库模块（100 已验证）", "Zero-dep pure-K stdlib modules (100 verified)")}</p>
       </div>
     </div>
 
@@ -514,7 +514,7 @@ def render_landing_footer(root, zh, source_rel):
         <ul>
           <li><a href="{ref}">{_t(zh, "语言参考手册", "Language Reference")}</a></li>
           <li><a href="{spec}">{_t(zh, "形式化语言规范", "Language Specification")}</a></li>
-          <li><a href="{stdlib}">{_t(zh, "标准库（208 模块）", "Standard Library (208)")}</a></li>
+          <li><a href="{stdlib}">{_t(zh, "标准库（210 模块）", "Standard Library (210)")}</a></li>
           <li><a href="{samples}">{_t(zh, "35 个实战示例", "35 Code Samples")}</a></li>
         </ul>
       </div>

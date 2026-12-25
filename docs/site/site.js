@@ -2476,28 +2476,33 @@
         ]
       },
       modern: {
-        file: "modern_systems.k",
-        cmd: "$ k build -O3 --lto modern_systems.k && ./modern_systems",
-        verdictZh: "零 GC · 55 KB",
-        verdictEn: "Zero GC · 55 KB",
-        descZh: "using / defer / errdefer 确定性清理、可选链 ?. 与空合并 ??、结构体更新 ..base、UFCS 链式构建器与结构化 async task_scope，兼具现代表达力与极致性能。",
-        descEn: "Deterministic using / defer / errdefer cleanup, ?. and ?? optionals, ..base struct updates, fluent UFCS pipelines, and structured async task_scope — modern ergonomics at C speed.",
-        chips: ["using + errdefer", "?. / ?? / ..base", "UFCS pipeline", "async task_scope"],
+        file: "protocol_match.k",
+        cmd: "$ k api protocol_match.k && k verify --cross-check --only proto::route protocol_match.k",
+        verdictZh: "零越界 · 契约可验",
+        verdictEn: "Checkfree · Verified",
+        descZh: "readonly 结构体封装、字节切片 match 前缀/字节解构、@derive(Eq, Json) 零宏派生与 k api / k ide / k test --doc 无缝协同，全量直通 checkfree BCE 与内置证明器。",
+        descEn: "readonly encapsulation, byte-slice match prefix & array destructuring, zero-macro @derive(Eq, Json), and k api / k ide / k test --doc — all checkfree BCE and prover-verified.",
+        chips: ["readonly struct", "byte-slice match", "@derive(Eq, Json)", "k api + k ide"],
         code:
-          'import std;\n\n' +
-          'struct Config { host: const u8[:] = "127.0.0.1", port: u16 = 8080 }\n\n' +
-          'fn main() {\n' +
-          '    let prod = Config { ..Config {}, port: 443 };\n' +
-          '    var nums: i64[>..] = [1, 2, 3, 4, 5];\n' +
-          '    defer { print("scope rewound in O(1), port=", prod.port); }\n' +
-          '    let sq = nums.map() { it * it };\n' +
-          '    print("squares=", sq);\n' +
+          'import json;\n' +
+          'namespace proto;\n\n' +
+          '@derive(Eq, Json)\n' +
+          'readonly struct Account { id: i64, readonly balance: i64 = 0 }\n\n' +
+          'checkfree fn route(req: const u8[:]) -> i64\n' +
+          '    ensures valid: 0 <= result && result <= 3\n' +
+          '{\n' +
+          '    return match req {\n' +
+          '        "GET", "HEAD" => 1,\n' +
+          '        "POST ", ..body => if body.len > 0 { 2 } else { 0 },\n' +
+          '        [0x16, 0x03, ver, ..] => if ver >= 1 { 3 } else { 0 },\n' +
+          '        _ => 0,\n' +
+          '    };\n' +
           '}',
         lines: [
-          '<span class="diag-ok">✓ [k build -O3 --lto]</span> built 55 KB native executable (0 GC)',
-          '  • stdout: squares=[1, 4, 9, 16, 25]',
-          '  • stdout: scope rewound in O(1), port=443',
-          '  • heap allocations: 0 · datastack rewind: 1 CPU instruction'
+          '<span class="diag-ok">✓ [k api]</span>           emitted Account &amp; checkfree fn route .ki contract',
+          '<span class="diag-ok">✓ [checkfree BCE]</span>   0 kept bounds checks across all match arms',
+          '<span class="diag-ok">✓ [--cross-check]</span>   builtin + z3: SMT-Verified (0 disagreements)',
+          '  • readonly external mutation rejected with code: readonly_violation'
         ]
       }
     };
