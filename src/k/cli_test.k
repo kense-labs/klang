@@ -23,7 +23,7 @@ fn sh_discover_tests_into(src: const u8[:], out: u8[>..]&) -> i64 {
                 has_main = true;
             } else if (sf.flags & (FNF_EXTERN | FNF_THREAD)) == 0 && sf.params_len == 0 {
                 let nm = ast_str(sf.name);
-                if nm.len >= 5 && sh_bytes_eq(nm[0..5], "test_") {
+                if nm.len >= 5 && (sh_bytes_eq(nm[0..5], "test_") || sh_bytes_eq(nm[0..5], "prop_")) {
                     out.append(ast_str(sf.qname));
                     out.push(0);
                     out.push(if (sf.flags & FNF_ASYNC) != 0 || sf.async_body != NO_ID { '1' } else { '0' });
@@ -77,6 +77,22 @@ fn sh_render_test_list(out: u8[>..]&, as_json: bool, packed: const u8[:]) {
     }
 }
 
+fn sh_extract_line_tag(text: const u8[:], prefix: const u8[:], out: u8[>..]&) -> bool {
+    out.clear();
+    var p: i64 = 0;
+    while p < text.len {
+        var e = p;
+        while e < text.len && text[e] != '\n' && text[e] != '\r' { e += 1; }
+        if e - p > prefix.len && sh_bytes_eq(text[p..p + prefix.len], prefix) {
+            out.append(text[p + prefix.len..e]);
+            return true;
+        }
+        p = e;
+        while p < text.len && (text[p] == '\n' || text[p] == '\r') { p += 1; }
+    }
+    return false;
+}
+
 // Renders `k test` final summary (text or json).
 // Packed format: passed, failed, skipped, filtered_out, total_ms, n_cases,
 // then for each case: label, status, ms, truncated, byte count and output bytes.
@@ -115,6 +131,14 @@ fn sh_render_test_report(out: u8[>..]&, as_json: bool, packed: const u8[:]) {
             sh_json_member_i64(out, true, "duration_ms", ms);
             if truncated { sh_json_member_bool(out, true, "output_truncated", true); }
             if ob > oa {
+                var prop_seed:   u8[>..] = [];
+                var prop_replay: u8[>..] = [];
+                if sh_extract_line_tag(packed[oa..ob], "K_PROP_SEED=", prop_seed) {
+                    sh_json_member_str(out, true, "seed", prop_seed[..]);
+                }
+                if sh_extract_line_tag(packed[oa..ob], "K_PROP_REPLAY=", prop_replay) {
+                    sh_json_member_str(out, true, "replay", prop_replay[..]);
+                }
                 sh_json_member_str(out, true, "output", packed[oa..ob]);
             }
             out.push('}');
@@ -191,7 +215,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         if sh_bytes_eq(a, "--json") { as_json = true; }
         if sh_bytes_eq(a, "--filter") || sh_bytes_eq(a, "--timeout") ||
            sh_bytes_eq(a, "--max-output") || sh_bytes_eq(a, "--stdlib") || sh_bytes_eq(a, "--cc") ||
-           sh_bytes_eq(a, "--store") || sh_bytes_eq(a, "--seed") {
+           sh_bytes_eq(a, "--store") || sh_bytes_eq(a, "--seed") ||
+           sh_bytes_eq(a, "--replay") || sh_bytes_eq(a, "--prop-iters") {
             let n1 = sh_find_byte(args_nul, p0, 0);
             if n1 >= 0 { p0 = n1 + 1; } else { break; }
         }
@@ -212,6 +237,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var filter:          u8[>..] = [];
     var store_dir:       u8[>..] = [];
     var seed_str:        u8[>..] = [];
+    var replay_str:      u8[>..] = [];
+    var prop_iters_str:  u8[>..] = [];
     var stdlibdir:       u8[>..] = [];
     var ccrequest:       u8[>..] = [];
     var optflag:         u8[>..] = [];
@@ -250,6 +277,12 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         } else if sh_bytes_eq(a, "--seed") && pos < args_nul.len {
             let n2 = sh_find_byte(args_nul, pos, 0);
             if n2 >= 0 { seed_str.clear(); seed_str.append(args_nul[pos..n2]); pos = n2 + 1; }
+        } else if sh_bytes_eq(a, "--replay") && pos < args_nul.len {
+            let n2 = sh_find_byte(args_nul, pos, 0);
+            if n2 >= 0 { replay_str.clear(); replay_str.append(args_nul[pos..n2]); pos = n2 + 1; }
+        } else if sh_bytes_eq(a, "--prop-iters") && pos < args_nul.len {
+            let n2 = sh_find_byte(args_nul, pos, 0);
+            if n2 >= 0 { prop_iters_str.clear(); prop_iters_str.append(args_nul[pos..n2]); pos = n2 + 1; }
         } else if sh_bytes_eq(a, "--timeout") || sh_bytes_eq(a, "--max-output") {
             let is_to = sh_bytes_eq(a, "--timeout");
             let max_v: i64 = if is_to { 86400 } else { 67108864 };
@@ -475,6 +508,12 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var saved_seed: u8[>..] = [];
     let had_seed = env("K_TEST_SEED", saved_seed);
     if seed_str.len > 0 { let _ = setenv("K_TEST_SEED", seed_str[..]); }
+    var saved_replay: u8[>..] = [];
+    let had_replay = env("K_TEST_REPLAY", saved_replay);
+    if replay_str.len > 0 { let _ = setenv("K_TEST_REPLAY", replay_str[..]); }
+    var saved_piters: u8[>..] = [];
+    let had_piters = env("K_TEST_PROP_ITERS", saved_piters);
+    if prop_iters_str.len > 0 { let _ = setenv("K_TEST_PROP_ITERS", prop_iters_str[..]); }
 
     var passed:   i64     = 0;
     var failed:   i64     = 0;
@@ -611,6 +650,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     if had_fn { let _ = setenv("K_TEST_CASE_FN", saved_fn[..]); } else { let _ = unsetenv("K_TEST_CASE_FN"); }
     if had_async { let _ = setenv("K_TEST_CASE_ASYNC", saved_async[..]); } else { let _ = unsetenv("K_TEST_CASE_ASYNC"); }
     if had_seed { let _ = setenv("K_TEST_SEED", saved_seed[..]); } else if seed_str.len > 0 { let _ = unsetenv("K_TEST_SEED"); }
+    if had_replay { let _ = setenv("K_TEST_REPLAY", saved_replay[..]); } else if replay_str.len > 0 { let _ = unsetenv("K_TEST_REPLAY"); }
+    if had_piters { let _ = setenv("K_TEST_PROP_ITERS", saved_piters[..]); } else if prop_iters_str.len > 0 { let _ = unsetenv("K_TEST_PROP_ITERS"); }
 
     if affected_only && failed == 0 && !list_only {
         var base_store: u8[>..] = [];

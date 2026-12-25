@@ -253,8 +253,187 @@ static int k_os_read_fd(int fd, k_rref out) {
 }
 #endif
 
+/* Thread-local scoped in-memory VFS stack for `provide { Fs = mem }`. Zero overhead when inactive. */
+typedef struct {
+    char *path;
+    int64_t path_len;
+    uint8_t *data;
+    int64_t data_len;
+    uint8_t is_dir;
+} k_vfs_entry;
+
+typedef struct k_vfs {
+    struct k_vfs *prev;
+    uint64_t id;
+    k_vfs_entry *items;
+    int64_t count, cap;
+} k_vfs;
+
+static K_TLS k_vfs *g_k_tls_vfs;
+static K_TLS uint64_t g_k_provide_seq;
+
+static k_vfs *k_vfs_find_stack(uint64_t id) {
+    for (k_vfs *v = g_k_tls_vfs; v; v = v->prev) if (v->id == id) return v;
+    return NULL;
+}
+
+static int64_t k_vfs_find_path(const k_vfs *v, sl_u8 path) {
+    for (int64_t i = 0; i < v->count; i++) {
+        if (v->items[i].path_len == path.len &&
+            (path.len == 0 || memcmp(v->items[i].path, path.data, (size_t)path.len) == 0)) return i;
+    }
+    return -1;
+}
+
+static uint8_t k_vfs_put_raw(k_vfs *v, sl_u8 path, sl_u8 data, uint8_t append, uint8_t is_dir) {
+    if (!v || path.len <= 0) return 0;
+    int64_t idx = k_vfs_find_path(v, path);
+    if (idx >= 0) {
+        k_vfs_entry *e = &v->items[idx];
+        if (is_dir) return e->is_dir ? 1 : 0;
+        if (e->is_dir) return 0;
+        int64_t base = append ? e->data_len : 0;
+        int64_t nlen = base + data.len;
+        uint8_t *nb = (uint8_t *)malloc((size_t)(nlen > 0 ? nlen : 1));
+        if (!nb) return 0;
+        if (base > 0 && e->data) memcpy(nb, e->data, (size_t)base);
+        if (data.len > 0 && data.data) memcpy(nb + base, data.data, (size_t)data.len);
+        free(e->data);
+        e->data = nb;
+        e->data_len = nlen;
+        return 1;
+    }
+    if (v->count >= v->cap) {
+        int64_t ncap = v->cap ? v->cap * 2 : 16;
+        k_vfs_entry *ni = (k_vfs_entry *)realloc(v->items, (size_t)ncap * sizeof(*ni));
+        if (!ni) return 0;
+        v->items = ni;
+        v->cap = ncap;
+    }
+    char *ps = (char *)malloc((size_t)path.len + 1);
+    uint8_t *db = is_dir ? NULL : (uint8_t *)malloc((size_t)(data.len > 0 ? data.len : 1));
+    if (!ps || (!is_dir && !db)) { free(ps); free(db); return 0; }
+    memcpy(ps, path.data, (size_t)path.len);
+    ps[path.len] = 0;
+    if (!is_dir && data.len > 0 && data.data) memcpy(db, data.data, (size_t)data.len);
+    k_vfs_entry *e = &v->items[v->count++];
+    e->path = ps; e->path_len = path.len;
+    e->data = db; e->data_len = is_dir ? 0 : data.len;
+    e->is_dir = is_dir;
+    return 1;
+}
+
+static uint8_t k_vfs_read_raw(const k_vfs *v, sl_u8 path, k_rref out) {
+    int64_t idx = v ? k_vfs_find_path(v, path) : -1;
+    if (idx < 0 || v->items[idx].is_dir) return 0;
+    if (v->items[idx].data_len > 0) k_bld_append(out, v->items[idx].data, v->items[idx].data_len);
+    return 1;
+}
+
+static uint8_t k_vfs_exists_raw(const k_vfs *v, sl_u8 path, uint8_t want_dir) {
+    int64_t idx = v ? k_vfs_find_path(v, path) : -1;
+    return (idx >= 0 && v->items[idx].is_dir == want_dir) ? 1 : 0;
+}
+
+static uint8_t k_vfs_remove_raw(k_vfs *v, sl_u8 path, uint8_t want_dir) {
+    int64_t idx = v ? k_vfs_find_path(v, path) : -1;
+    if (idx < 0 || v->items[idx].is_dir != want_dir) return 0;
+    free(v->items[idx].path);
+    free(v->items[idx].data);
+    v->items[idx] = v->items[--v->count];
+    return 1;
+}
+
+static uint8_t k_vfs_rename_raw(k_vfs *v, sl_u8 from, sl_u8 to) {
+    int64_t fi = v ? k_vfs_find_path(v, from) : -1;
+    if (fi < 0 || to.len <= 0) return 0;
+    int64_t ti = k_vfs_find_path(v, to);
+    if (ti >= 0 && ti != fi) {
+        free(v->items[ti].path); free(v->items[ti].data);
+        v->items[ti] = v->items[--v->count];
+        if (fi == v->count) fi = ti;
+    }
+    char *np = (char *)malloc((size_t)to.len + 1);
+    if (!np) return 0;
+    memcpy(np, to.data, (size_t)to.len);
+    np[to.len] = 0;
+    free(v->items[fi].path);
+    v->items[fi].path = np;
+    v->items[fi].path_len = to.len;
+    return 1;
+}
+
+static uint8_t k_vfs_list_raw(const k_vfs *v, sl_u8 dir, k_rref out) {
+    if (!v || dir.len <= 0) return 0;
+    int64_t dlen = dir.len;
+    while (dlen > 1 && dir.data[dlen - 1] == '/') dlen--;
+    int is_root = (dlen == 1 && (dir.data[0] == '.' || dir.data[0] == '/'));
+    int found_dir = is_root;
+    for (int64_t i = 0; i < v->count; i++) {
+        const k_vfs_entry *e = &v->items[i];
+        if (e->is_dir && e->path_len == dlen && memcmp(e->path, dir.data, (size_t)dlen) == 0) found_dir = 1;
+        const char *rel = NULL;
+        int64_t rlen = 0;
+        if (dlen == 1 && dir.data[0] == '.') {
+            rel = e->path; rlen = e->path_len;
+        } else if (dlen == 1 && dir.data[0] == '/' && e->path_len > 1 && e->path[0] == '/') {
+            rel = e->path + 1; rlen = e->path_len - 1;
+        } else if (e->path_len > dlen + 1 && e->path[dlen] == '/' && memcmp(e->path, dir.data, (size_t)dlen) == 0) {
+            rel = e->path + dlen + 1; rlen = e->path_len - dlen - 1;
+            found_dir = 1;
+        }
+        if (rel && rlen > 0 && !memchr(rel, '/', (size_t)rlen)) {
+            k_bld_append(out, rel, rlen);
+            k_bld_append(out, "\n", 1);
+        }
+    }
+    return found_dir ? 1 : 0;
+}
+
+K_API uint64_t k_provide_fs_push(void) {
+    k_vfs *v = (k_vfs *)calloc(1, sizeof(*v));
+    if (!v) return 0;
+    v->id = ++g_k_provide_seq;
+    v->prev = g_k_tls_vfs;
+    g_k_tls_vfs = v;
+    return v->id;
+}
+
+K_API void k_provide_fs_pop(uint64_t id) {
+    k_vfs **pp = &g_k_tls_vfs;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return;
+    k_vfs *v = *pp;
+    *pp = v->prev;
+    for (int64_t i = 0; i < v->count; i++) { free(v->items[i].path); free(v->items[i].data); }
+    free(v->items);
+    free(v);
+}
+
+K_API uint8_t k_provide_fs_read(uint64_t id, sl_u8 path, k_rref out) {
+    return k_vfs_read_raw(k_vfs_find_stack(id), path, out);
+}
+K_API uint8_t k_provide_fs_write(uint64_t id, sl_u8 path, sl_u8 data, uint8_t append) {
+    return k_vfs_put_raw(k_vfs_find_stack(id), path, data, append, 0);
+}
+K_API uint8_t k_provide_fs_exists(uint64_t id, sl_u8 path) {
+    return k_vfs_exists_raw(k_vfs_find_stack(id), path, 0);
+}
+K_API int64_t k_provide_fs_count(uint64_t id) {
+    k_vfs *v = k_vfs_find_stack(id);
+    return v ? v->count : 0;
+}
+K_API uint8_t k_provide_fs_entry(uint64_t id, int64_t idx, k_rref path_out, k_rref data_out) {
+    k_vfs *v = k_vfs_find_stack(id);
+    if (!v || idx < 0 || idx >= v->count || v->items[idx].is_dir) return 0;
+    k_bld_append(path_out, v->items[idx].path, v->items[idx].path_len);
+    if (v->items[idx].data_len > 0) k_bld_append(data_out, v->items[idx].data, v->items[idx].data_len);
+    return 1;
+}
+
 /* Appends the whole file; on a failure, nothing. */
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out) {
+    if (g_k_tls_vfs) return k_vfs_read_raw(g_k_tls_vfs, path, out);
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
     int64_t len = out.hdr->len;
@@ -925,16 +1104,24 @@ static uint8_t k_os_put_file(sl_u8 path, sl_u8 data, int append) {
 #endif
 }
 
-K_API uint8_t k_os_write_file(sl_u8 path, sl_u8 data) { return k_os_put_file(path, data, 0); }
+K_API uint8_t k_os_write_file(sl_u8 path, sl_u8 data) {
+    if (g_k_tls_vfs) return k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0);
+    return k_os_put_file(path, data, 0);
+}
 
-K_API uint8_t k_os_append_file(sl_u8 path, sl_u8 data) { return k_os_put_file(path, data, 1); }
+K_API uint8_t k_os_append_file(sl_u8 path, sl_u8 data) {
+    if (g_k_tls_vfs) return k_vfs_put_raw(g_k_tls_vfs, path, data, 1, 0);
+    return k_os_put_file(path, data, 1);
+}
 
 K_API uint8_t k_os_file_exists(sl_u8 path) {
+    if (g_k_tls_vfs) return k_vfs_exists_raw(g_k_tls_vfs, path, 0);
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && k_os_kind(p) == 1;
 }
 
 K_API uint8_t k_os_remove_file(sl_u8 path) {
+    if (g_k_tls_vfs) return k_vfs_remove_raw(g_k_tls_vfs, path, 0);
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -954,6 +1141,7 @@ K_API uint8_t k_os_remove_file(sl_u8 path) {
 /* Replaces `to` if it exists, in one step: `to` names the old file or the
    moved one, never neither. */
 K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to) {
+    if (g_k_tls_vfs) return k_vfs_rename_raw(g_k_tls_vfs, from, to);
     k_os_char f[K_OS_PATH_MAX], t[K_OS_PATH_MAX];
     if (k_os_native(from, f) < 0 || k_os_native(to, t) < 0) return 0;
 #ifdef _WIN32
@@ -972,6 +1160,7 @@ K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to) {
    nothing has that name already: one that does belongs to someone else, and
    another tag is drawn. */
 K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
+    if (g_k_tls_vfs) return k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0);
     k_os_char p[K_OS_PATH_MAX], t[K_OS_PATH_MAX + 21];
     int n = k_os_native(path, p);
     if (n <= 0) return 0;
@@ -1044,6 +1233,7 @@ K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
 /* True where path is a directory afterwards, one that was there already
    included. */
 K_API uint8_t k_os_make_dir(sl_u8 path) {
+    if (g_k_tls_vfs) { sl_u8 empty = { NULL, 0 }; return k_vfs_put_raw(g_k_tls_vfs, path, empty, 0, 1); }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -1201,12 +1391,14 @@ K_API uint8_t k_os_sync_file(sl_u8 path) {
 }
 
 K_API uint8_t k_os_is_dir(sl_u8 path) {
+    if (g_k_tls_vfs) return k_vfs_exists_raw(g_k_tls_vfs, path, 1);
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && k_os_kind(p) == 2;
 }
 
 /* An empty directory. */
 K_API uint8_t k_os_remove_dir(sl_u8 path) {
+    if (g_k_tls_vfs) return k_vfs_remove_raw(g_k_tls_vfs, path, 1);
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -1266,6 +1458,7 @@ static int k_os_names_put(k_os_names *ns, k_rref out) {
    so that a listing does not depend on the file system; on a failure
    appends nothing. */
 K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out) {
+    if (g_k_tls_vfs) return k_vfs_list_raw(g_k_tls_vfs, path, out);
     k_os_char p[K_OS_PATH_MAX + 2];
     int n = k_os_native(path, p);
     if (n <= 0) return 0;
@@ -1703,8 +1896,26 @@ static inline int k_term_utf8_cut(const uint8_t *data, int64_t len, int max_chun
     return chunk;
 }
 
+/* Thread-local virtual clock & deterministic async timer wheel for `provide { Clock = clk }`. */
+typedef struct k_vtimer k_vtimer;
+typedef struct k_vclock {
+    struct k_vclock *prev;
+    uint64_t id;
+    int64_t now_ns;
+    k_vtimer *timers;
+} k_vclock;
+
+static K_TLS k_vclock *g_k_tls_vclock;
+static void k_vclock_wake_due(k_vclock *c);
+
+static int64_t k_vclock_add_sat(int64_t cur, int64_t delta) {
+    if (delta <= 0) return cur;
+    return (delta > INT64_MAX - cur) ? INT64_MAX : (cur + delta);
+}
+
 /* A monotonic clock in nanoseconds, for measuring intervals. */
 K_API int64_t k_os_clock_ns(void) {
+    if (g_k_tls_vclock) return g_k_tls_vclock->now_ns;
 #ifdef _WIN32
     LARGE_INTEGER f, c;
     QueryPerformanceFrequency(&f);
@@ -1721,6 +1932,12 @@ K_API int64_t k_os_clock_ns(void) {
 
 K_API void k_os_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
+    if (g_k_tls_vclock) {
+        int64_t dns = ms <= 9223372036854LL ? ms * 1000000LL : INT64_MAX;
+        g_k_tls_vclock->now_ns = k_vclock_add_sat(g_k_tls_vclock->now_ns, dns);
+        k_vclock_wake_due(g_k_tls_vclock);
+        return;
+    }
 #ifdef _WIN32
     /* Sleep takes 32 bits, the largest of them meaning INFINITE: a longer
        sleep goes in parts. */
@@ -1785,6 +2002,161 @@ typedef struct {
 typedef char k_os_ft_size_chk[sizeof(k_os_foreign_task) == sizeof(k_foreign_task_ready) ? 1 : -1];
 typedef char k_os_ft_arm_chk[offsetof(k_os_foreign_task, arm) == offsetof(k_foreign_task_ready, arm) ? 1 : -1];
 #endif
+
+struct k_vtimer {
+    k_os_foreign_task task;
+    k_vclock *clk;
+    k_vtimer *next;
+    int64_t delay_ms;
+    int64_t deadline_ns;
+    int started;
+    int armed;
+    int cancelled;
+    k_os_task_waker waker;
+};
+
+static void k_vclock_wake_due(k_vclock *c) {
+    if (!c) return;
+    for (k_vtimer *t = c->timers; t; t = t->next) {
+        if (t->armed && !t->cancelled && c->now_ns >= t->deadline_ns) {
+            k_os_task_waker w = t->waker;
+            t->armed = 0;
+            t->waker.signal = NULL;
+            if (w.signal) w.signal(w.context, 1u);
+        }
+    }
+}
+
+static int k_vclock_advance_next(void) {
+    k_vclock *c = g_k_tls_vclock;
+    if (!c) return 0;
+    int found = 0;
+    int64_t min_dl = 0;
+    for (k_vtimer *t = c->timers; t; t = t->next) {
+        if (t->armed && !t->cancelled && (!found || t->deadline_ns < min_dl)) {
+            min_dl = t->deadline_ns;
+            found = 1;
+        }
+    }
+    if (!found) return 0;
+    if (min_dl > c->now_ns) c->now_ns = min_dl;
+    k_vclock_wake_due(c);
+    return 1;
+}
+
+static k_task_poll k_vtimer_poll(void *frame, void *result) {
+    k_vtimer *t = (k_vtimer *)frame;
+    if (t->cancelled || !t->clk) { *(int32_t *)result = -1; return K_TASK_POLL_READY; }
+    if (!t->started) {
+        t->started = 1;
+        int64_t dns = t->delay_ms <= 0 ? 0 : (t->delay_ms <= 9223372036854LL ? t->delay_ms * 1000000LL : INT64_MAX);
+        t->deadline_ns = k_vclock_add_sat(t->clk->now_ns, dns);
+    }
+    if (t->clk->now_ns >= t->deadline_ns) {
+        *(int32_t *)result = 0;
+        return K_TASK_POLL_READY;
+    }
+    return K_TASK_POLL_PENDING;
+}
+
+static void k_vtimer_cancel(void *frame) {
+    k_vtimer *t = (k_vtimer *)frame;
+    t->cancelled = 1;
+    t->armed = 0;
+    k_os_task_waker w = t->waker;
+    t->waker.signal = NULL;
+    if (w.signal) w.signal(w.context, 1u);
+}
+
+static bool k_vtimer_drain(void *frame) { (void)frame; return true; }
+
+static void k_vtimer_finish(void *frame, k_task_state terminal, bool started) {
+    (void)terminal; (void)started;
+    k_vtimer *t = (k_vtimer *)frame;
+    if (t->clk) {
+        k_vtimer **pp = &t->clk->timers;
+        while (*pp && *pp != t) pp = &(*pp)->next;
+        if (*pp) *pp = t->next;
+        t->clk = NULL;
+    }
+    free(t);
+}
+
+static bool k_vtimer_arm(void *frame, const k_os_task_waker *waker) {
+    k_vtimer *t = (k_vtimer *)frame;
+    if (t->cancelled || !t->clk || t->clk->now_ns >= t->deadline_ns) return false;
+    if (waker && waker->signal) {
+        t->waker = *waker;
+        t->armed = 1;
+    }
+    return true;
+}
+
+static uint64_t k_vtimer_open(k_vclock *c, int64_t ms) {
+    k_vtimer *t = (k_vtimer *)calloc(1, sizeof(*t));
+    if (!t) return 0;
+    t->clk = c;
+    t->delay_ms = ms > 0 ? ms : 0;
+    t->task.abi_version = 1;
+    t->task.struct_size = (uint32_t)sizeof(t->task);
+    t->task.result_size = sizeof(int32_t);
+    t->task.frame = t;
+    t->task.poll = k_vtimer_poll;
+    t->task.request_cancel = k_vtimer_cancel;
+    t->task.drain = k_vtimer_drain;
+    t->task.finish = k_vtimer_finish;
+    t->task.arm = k_vtimer_arm;
+    k_vtimer **pp = &c->timers;
+    while (*pp) pp = &(*pp)->next;
+    *pp = t;
+    return (uint64_t)(uintptr_t)&t->task;
+}
+
+static k_vclock *k_vclock_find_stack(uint64_t id) {
+    for (k_vclock *c = g_k_tls_vclock; c; c = c->prev) if (c->id == id) return c;
+    return NULL;
+}
+
+K_API uint64_t k_provide_clock_push(int64_t initial_ns) {
+    k_vclock *c = (k_vclock *)calloc(1, sizeof(*c));
+    if (!c) return 0;
+    c->id = ++g_k_provide_seq;
+    c->now_ns = initial_ns >= 0 ? initial_ns : 0;
+    c->prev = g_k_tls_vclock;
+    g_k_tls_vclock = c;
+#if K_NEED_TASK_WAIT
+    k_task_set_idle_advance(k_vclock_advance_next);
+#endif
+    return c->id;
+}
+
+K_API int64_t k_provide_clock_pop(uint64_t id) {
+    k_vclock **pp = &g_k_tls_vclock;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return 0;
+    k_vclock *c = *pp;
+    *pp = c->prev;
+    int64_t final_ns = c->now_ns;
+    for (k_vtimer *t = c->timers; t; t = t->next) t->clk = NULL;
+    free(c);
+#if K_NEED_TASK_WAIT
+    if (!g_k_tls_vclock) k_task_set_idle_advance(NULL);
+#endif
+    return final_ns;
+}
+
+K_API int64_t k_provide_clock_now(uint64_t id) {
+    k_vclock *c = k_vclock_find_stack(id);
+    return c ? c->now_ns : 0;
+}
+
+K_API int64_t k_provide_clock_advance(uint64_t id, int64_t delta_ns) {
+    k_vclock *c = k_vclock_find_stack(id);
+    if (!c) return 0;
+    c->now_ns = k_vclock_add_sat(c->now_ns, delta_ns);
+    k_vclock_wake_due(c);
+    return c->now_ns;
+}
 
 #define K_OS_POLL_PENDING   K_TASK_POLL_PENDING
 #define K_OS_POLL_READY     K_TASK_POLL_READY
@@ -2849,6 +3221,7 @@ static bool k_os_timer_arm(void *frame, const k_os_task_waker *waker) {
 #endif /* K_HAVE_IO_REACTOR */
 
 K_API uint64_t k_os_timer_open(int64_t ms) {
+    if (g_k_tls_vclock) return k_vtimer_open(g_k_tls_vclock, ms);
     k_os_timer *t = (k_os_timer *)calloc(1, sizeof(*t));
     if (!t) return 0;
 #ifndef K_HAVE_IO_REACTOR
@@ -2875,7 +3248,8 @@ K_API uint64_t k_os_timer_open(int64_t ms) {
 
 K_API void k_os_timer_discard(uint64_t token) {
     if (!token) return;
-    k_os_timer_finish((void *)(uintptr_t)token, 0, false);
+    k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)token;
+    ft->finish(ft->frame, 0, false);
 }
 
 typedef struct {
@@ -3611,6 +3985,7 @@ static k_task_poll k_os_spawn_unsupported_poll(void *frame, void *result) {
 }
 
 K_API uint64_t k_os_timer_open(int64_t ms) {
+    if (g_k_tls_vclock) return k_vtimer_open(g_k_tls_vclock, ms);
     k_os_timer_st *t = (k_os_timer_st *)calloc(1, sizeof(*t));
     if (!t) return 0;
     t->delay_ms = ms > 0 ? ms : 0;
@@ -3625,7 +4000,9 @@ K_API uint64_t k_os_timer_open(int64_t ms) {
     return (uint64_t)(uintptr_t)&t->task;
 }
 K_API void k_os_timer_discard(uint64_t token) {
-    if (token) free((void *)(uintptr_t)token);
+    if (!token) return;
+    k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)token;
+    ft->finish(ft->frame, 0, false);
 }
 K_API uint64_t k_os_spawn_task_open(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
                                     int64_t timeout_ms) {

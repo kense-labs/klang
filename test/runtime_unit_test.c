@@ -5684,6 +5684,40 @@ static void test_runtime_win32_net_schannel_cov(void) {
 }
 #endif
 
+static void test_runtime_provide_v12_cov(void) {
+    /* Invalid-id / NULL-stack defensive branches in k_provide_fs_* and k_provide_clock_* */
+    TestBuf b1, b2;
+    k_rref r1 = tb_reset(&b1), r2 = tb_reset(&b2);
+    chk(k_provide_fs_count(999999) == 0, "provide_fs_count missing");
+    chk(k_provide_fs_read(999999, sl_of("x"), r1) == 0, "provide_fs_read missing");
+    chk(k_provide_fs_write(999999, sl_of("x"), sl_of("y"), 0) == 0, "provide_fs_write missing");
+    chk(k_provide_fs_exists(999999, sl_of("x")) == 0, "provide_fs_exists missing");
+    chk(k_provide_fs_entry(999999, 0, r1, r2) == 0, "provide_fs_entry missing");
+    k_provide_fs_pop(999999);
+    chk(k_provide_clock_now(999999) == 0, "provide_clock_now missing");
+    chk(k_provide_clock_advance(999999, 100) == 0, "provide_clock_advance missing");
+    chk(k_provide_clock_pop(999999) == 0, "provide_clock_pop missing");
+
+    /* Push + overwrite rename + pop covering both valid and edge paths across all OSes */
+    uint64_t fs = k_provide_fs_push();
+    chk(fs != 0, "provide_fs_push ok");
+    chk(k_os_write_file(sl_of("src.txt"), sl_of("A")) == 1, "provide vfs write src");
+    chk(k_os_write_file(sl_of("dst.txt"), sl_of("B")) == 1, "provide vfs write dst");
+    chk(k_os_rename_file(sl_of("src.txt"), sl_of("dst.txt")) == 1, "provide vfs rename overwrite");
+    chk(k_os_make_dir(sl_of("d")) == 1 && k_os_make_dir(sl_of("d")) == 1, "provide vfs mkdir idempotent");
+    chk(k_os_write_file(sl_of("d"), sl_of("nope")) == 0, "provide vfs write on dir fails");
+    tb_reset(&b1);
+    chk(k_os_list_dir(sl_of("."), r1) == 1, "provide vfs list dot");
+    k_provide_fs_pop(fs);
+
+    uint64_t clk = k_provide_clock_push(500);
+    chk(clk != 0 && k_os_clock_ns() == 500, "provide clock push");
+    k_os_sleep_ms(1);
+    chk(k_provide_clock_now(clk) == 1000500, "provide clock sleep");
+    chk(k_provide_clock_advance(clk, -5) == 1000500, "provide clock neg delta noop");
+    chk(k_provide_clock_pop(clk) == 1000500, "provide clock pop");
+}
+
 int main(int argc, char **argv) {
 #ifdef _MSC_VER
     _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE);
@@ -5728,6 +5762,7 @@ int main(int argc, char **argv) {
     test_runtime_v082_pass2();
     test_runtime_v081_native_caps();
     test_runtime_cov100();
+    test_runtime_provide_v12_cov();
     test_runtime_ga_apis();
     run_runtime_debug_tests();
     printf("runtime_unit_test ok\n");

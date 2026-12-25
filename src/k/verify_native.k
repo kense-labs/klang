@@ -1927,7 +1927,8 @@ fn vn_is_scalar_adt_enum(tid: u32) -> bool, u32 {
                 if !fl.is_pad {
                     if fl.type_id == NO_ID || fl.type_id >= g_ast_types.len { return false, NO_ID; }
                     let fk = g_ast_types[fl.type_id as i64].kind;
-                    if fk != TY_INT && fk != TY_BOOL { return false, NO_ID; }
+                    let is_fe, _ = vn_is_fieldless_enum(fl.type_id);
+                    if fk != TY_INT && fk != TY_BOOL && !is_fe { return false, NO_ID; }
                     total_f += 1;
                 }
                 fi += 1;

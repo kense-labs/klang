@@ -1149,6 +1149,8 @@ K_API void k_raw_detach_foreign(void);
 K_API int64_t k_hardware_threads(void);
 
 #if K_NEED_TASK_WAIT
+typedef int (*k_task_idle_advance_fn)(void);
+K_API void k_task_set_idle_advance(k_task_idle_advance_fn fn);
 K_API void *k_task_event_open(void);
 K_API void k_task_event_close(void *event);
 K_API void k_task_event_signal(void *event, uint32_t flags);

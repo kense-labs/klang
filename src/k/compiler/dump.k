@@ -1223,9 +1223,39 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
     }
     if k == NK_PROVIDE {
         out.append("provide { ");
-        ast_append_caps_csv(out, n.flags);
+        let wb = g_ast_nodes[n.a as i64];
+        var emitted: u32 = 0;
+        var first = true;
+        if wb.kind == NK_BLOCK {
+            var si: u32 = 0;
+            while si < wb.b {
+                let sn = g_ast_nodes[g_ast_node_ids[(wb.a + si) as i64] as i64];
+                if sn.kind == NK_VARDECL {
+                    let vd = g_ast_vardecls[sn.b as i64];
+                    if vd.names_len == 1 && vd.inits_len == 1 {
+                        let cn = ast_str(g_ast_spans[vd.names_off as i64]);
+                        emitted = emitted | ast_cap_bit_of_name(cn);
+                        if !first { out.append(", "); }
+                        first = false;
+                        out.append(cn);
+                        out.append(" = ");
+                        dump_node(out, g_ast_node_ids[vd.inits_off as i64], ind);
+                    }
+                }
+                si += 1;
+            }
+        }
+        let rem = n.flags & ~emitted;
+        if rem != 0 {
+            if !first { out.append(", "); }
+            ast_append_caps_csv(out, rem);
+        }
         out.append(" } ");
-        dump_node(out, n.a, ind);
+        if wb.kind == NK_BLOCK && wb.c != NO_ID {
+            dump_node(out, wb.c, ind);
+        } else {
+            dump_node(out, n.a, ind);
+        }
         return;
     }
     if k == NK_IFEXPR {

@@ -1,0 +1,8 @@
+property failed on replay: buggy_pages_one_fail
+K_PROP_SEED=1
+K_PROP_REPLAY=1
+property failed: buggy_pages_auto (shrunk in 11 steps)
+K_PROP_SEED=1
+K_PROP_REPLAY=1
+replay with: k test --filter buggy_pages_auto --replay 1
+stdlib_wave32_prop_shrink_test ok

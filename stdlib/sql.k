@@ -490,3 +490,99 @@ fn rollback(tx: TxState&) -> bool {
 
 fn depth(tx: TxState&) -> i64 { return tx.sp_offs.len; }
 fn status(tx: TxState&) -> i32 { return tx.state; }
+
+// ---- Typed Row View for `@derive(SqlRow)` & driver result hydration ----
+
+const COL_INT:   i32 = 1;
+const COL_FLOAT: i32 = 2;
+const COL_BOOL:  i32 = 3;
+const COL_TEXT:  i32 = 4;
+
+pure fn sql_valid_col_idx(idx: i64, count: i64) -> bool
+    requires count >= 0
+    ensures exact: result == (idx >= 0 && idx < count)
+{
+    return idx >= 0 && idx < count;
+}
+
+root struct Row {
+    names:     u8[>..]  = [],
+    name_offs: i64[>..] = [],
+    name_lens: i64[>..] = [],
+    kinds:     i32[>..] = [],
+    ints:      i64[>..] = [],
+    floats:    f64[>..] = [],
+    text_buf:  u8[>..]  = [],
+    text_offs: i64[>..] = [],
+    text_lens: i64[>..] = [],
+}
+
+fn row_reset(r: Row&) {
+    r.names.clear();
+    r.name_offs.clear();
+    r.name_lens.clear();
+    r.kinds.clear();
+    r.ints.clear();
+    r.floats.clear();
+    r.text_buf.clear();
+    r.text_offs.clear();
+    r.text_lens.clear();
+}
+
+fn row_push_col(r: Row&, name: const u8[:], kind: i32, iv: i64, fv: f64, tv: const u8[:]) {
+    let no = r.names.len;
+    r.names.append(name);
+    r.name_offs.push(no);
+    r.name_lens.push(name.len);
+    r.kinds.push(kind);
+    r.ints.push(iv);
+    r.floats.push(fv);
+    let to = r.text_buf.len;
+    r.text_buf.append(tv);
+    r.text_offs.push(to);
+    r.text_lens.push(tv.len);
+}
+
+fn row_add_int(r: Row&, name: const u8[:], v: i64) { row_push_col(r, name, COL_INT, v, 0.0, ""); }
+fn row_add_float(r: Row&, name: const u8[:], v: f64) { row_push_col(r, name, COL_FLOAT, 0, v, ""); }
+fn row_add_bool(r: Row&, name: const u8[:], v: bool) { row_push_col(r, name, COL_BOOL, if v { 1 } else { 0 }, 0.0, ""); }
+fn row_add_text(r: Row&, name: const u8[:], v: const u8[:]) { row_push_col(r, name, COL_TEXT, 0, 0.0, v); }
+
+fn row_find(r: const Row&, name: const u8[:]) -> i64 {
+    for i in r.name_offs.len {
+        let off = r.name_offs[i];
+        if r.names[off..off + r.name_lens[i]] == name { return i; }
+    }
+    return -1;
+}
+
+fn row_get_int(r: const Row&, name: const u8[:], out: i64&) -> bool {
+    let idx = row_find(r, name);
+    if !sql_valid_col_idx(idx, r.kinds.len) || r.kinds[idx] != COL_INT { return false; }
+    out = r.ints[idx];
+    return true;
+}
+
+fn row_get_float(r: const Row&, name: const u8[:], out: f64&) -> bool {
+    let idx = row_find(r, name);
+    if !sql_valid_col_idx(idx, r.kinds.len) { return false; }
+    if r.kinds[idx] == COL_FLOAT { out = r.floats[idx]; return true; }
+    if r.kinds[idx] == COL_INT { out = r.ints[idx]; return true; }
+    return false;
+}
+
+fn row_get_bool(r: const Row&, name: const u8[:], out: bool&) -> bool {
+    let idx = row_find(r, name);
+    if !sql_valid_col_idx(idx, r.kinds.len) || r.kinds[idx] != COL_BOOL { return false; }
+    out = r.ints[idx] != 0;
+    return true;
+}
+
+fn row_get_text(r: const Row&, name: const u8[:], out: u8[>..]&) -> bool {
+    let idx = row_find(r, name);
+    if !sql_valid_col_idx(idx, r.kinds.len) || r.kinds[idx] != COL_TEXT { return false; }
+    out.clear();
+    let off = r.text_offs[idx];
+    out.append(r.text_buf[off..off + r.text_lens[idx]]);
+    return true;
+}

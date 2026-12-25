@@ -118,6 +118,8 @@ import encoding.base58;
 import encoding.cbor;
 import encoding.bech32;
 import archive.tar;
+import testing;
+import verify.model;
 
 fn main() {
     // 1. std
@@ -519,6 +521,17 @@ fn main() {
     let _ = bech32::bech32_hrp_low('b');
     // 96. archive.tar (v0.9.3 M2.5 — POSIX ustar 512-byte block alignment)
     let _ = tar::tar_padded_size(100);
+    // 97. testing (v1.2 — provide depth, Tape, FakeClock, ShrinkTape & replay bounds)
+    let _ = testing::provide_depth_valid(4);
+    let _ = testing::shrink_mid_u64(0, 100);
+    let _ = testing::prop_valid_iters(200);
+    let _ = testing::replay_hex_nibble(65);
+    // 98. sql (v1.2 — typed Row column index bounds)
+    let _ = sql::sql_valid_col_idx(0, 4);
+    // 99. verify.model (v1.2 — bounded finite-state model checker bounds)
+    let _ = verify::model_config_valid(64, 16);
+    let _ = verify::model_next_depth(0, 16);
+    let _ = verify::model_bucket_index(123, 15);
 }
 """
 
@@ -659,6 +672,12 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("cbor::cbor_", ["cbor::cbor_head_major", "cbor::cbor_head_info", "cbor::cbor_valid_depth"]),
     ("bech32::bech32_", ["bech32::bech32_valid_bits", "bech32::bech32_hrp_high", "bech32::bech32_hrp_low"]),
     ("tar::tar_padded_size", ["tar::tar_padded_size"]),
+    ("testing::provide_depth_valid", ["testing::provide_depth_valid"]),
+    ("testing::shrink_mid_u64", ["testing::shrink_mid_u64"]),
+    ("testing::prop_valid_iters", ["testing::prop_valid_iters"]),
+    ("testing::replay_hex_nibble", ["testing::replay_hex_nibble"]),
+    ("sql::sql_valid_col_idx", ["sql::sql_valid_col_idx"]),
+    ("verify::model_", ["verify::model_config_valid", "verify::model_next_depth", "verify::model_bucket_index"]),
 ]
 
 

@@ -1,7 +1,20 @@
 # Changelog
 
-## Unreleased (`v1.1` Portable Distribution, Middleware Depth & CI Hardening)
+## Unreleased (`v1.2` AI-Native Hermetic Testing, `@derive`, Formal Verification Deepening & `v1.1` Portable Distribution)
 
+- **Transparent Scoped Service Injection & Deterministic Async Scheduling (`src/runtime/runtime_{h,threads.h,ext.h,os.h}`, `src/k/compiler/tc_{check,ownership}.k`, `stdlib/{testing,http/client}.k`, `verification/provide_det_async.tla`)**:
+  - Upgraded `provide { Fs = mem, Clock = &clk, Net = lb } { ... }` to automatically install thread-local scoped providers with `defer` stack restoration (zero overhead when inactive): unmodified `os::*` file ops transparently route to `testing::MemFs`, `clock_ns`/`sleep_ms`/`delay_ms`/`tasks::race`/`tasks::timeout` run instantaneously and deterministically on a virtual timer wheel (`testing::FakeClock`), and `http::request` short-circuits to in-memory `http::Loopback` with zero TCP sockets.
+  - Formally verified deterministic virtual timer advancement, winner-cancels-loser draining, and clock scope restoration with TLC in `verification/provide_det_async.tla` (all 3 planted mutants caught) + `test/stdlib/stdlib_wave31_provide_hermetic_test.k`.
+- **First-Class Property-Based Testing (`prop_*`) with Integrated Choice-Stream Shrinking & `--replay` (`stdlib/testing.k`, `src/k/cli_{test,help}.k`, `test/prop_shrink_e2e_test.py`)**:
+  - Added `testing::ShrinkTape`, 3-phase shrinking (zeroing, overflow-safe `shrink_mid_u64` binary search, suffix trim), `prop_check`/`prop_assert` trailing-block runners, `k test` discovery of `fn prop_*`, `--replay <spec>` / `--prop-iters <n>`, and structured `"seed"`/`"replay"` fields in `k test --json` (`9/9` builtin SMT proofs in `stdlib/testing.k`, `100.00%` line coverage).
+- **Closed, Verifiable Built-in `@derive(Eq, Json, SqlRow)` Pass (`src/k/compiler/derive_lower.k`, `stdlib/sql.k`, `test/stdlib/stdlib_wave33_derive_test.k`)**:
+  - Added zero-proc-macro AST desugaring pass synthesizing `<Struct>_eq`, `<Struct>_to_json`, `<Struct>_from_json` (honoring `@JsonName`), and `<Struct>_from_row` (honoring `@Column` over typed `sql::Row`), verified via `k verify --solver builtin` (`100.00%` line coverage).
+- **Native SMT Prover Support for `fails { ... }` & Pure-K Bounded Model Checker (`src/k/compiler/fails_lower.k`, `src/k/verify_native.k`, `stdlib/verify/model.k`, `test/stdlib/stdlib_wave34_verify_model_test.k`)**:
+  - Rewrote value-returning `fails { ... }` `ensures` contracts into `.Ok __k_ok => P(__k_ok.val)` and extended `vn_is_scalar_adt_enum` to fieldless error enums so `k verify --solver builtin` natively proves Ok-path postconditions and overflow-freedom on `fails` functions.
+  - Added pure-K BFS finite-state model checker `stdlib/verify/model.k` (`verify::check_model` with invariant checking, deadlock detection, and shortest counterexample trace reconstruction; `3/3` SMT proofs, `100.00%` line coverage), bringing `test/stdlib_verify_gate.py` to **503 SMT-verified core stdlib obligations across 141 target groups**.
+- **CI ASan Acceleration & TLS 1.3 RFC 8446 `HelloRetryRequest` (`stdlib/tls.k`, `.github/workflows/{ci,fuzz}.yml`)**:
+  - Added RFC 8446 §4.1.4 / §4.4.1 `HelloRetryRequest` (`HRR`) support in `stdlib/tls.k` (interoperating cleanly with Go 1.26.12 `X25519MLKEM768` + `P-384` initial `key_share`).
+  - Separated uninstrumented `k_stage0` bootstrap host (`-DK_BOOTSTRAP_EXE`) from ASan+UBSan-instrumented Stage-1 `k` + runtime + fuzz targets in CI workflows.
 - **Native Single-File Asset Embedding (`k build --embed <dir>`, `src/k/embed_pack.k`, `stdlib/embed.k`, `src/runtime/runtime_{ext,os}.h`, `test/embed_ape_e2e_test.py`)**:
   - Added deterministic directory walker & stored PKZIP packer emitting code-sign-safe read-only binary sections (`__DATA,__k_assets` on Apple, `.k_assets` on ELF, `.kassets` on MSVC, `.rodata` on WASI/APE) and zero-I/O pure-K `embed` stdlib module (`has_assets`, `archive_bytes`, `asset_count`, `exists`, `read_bytes`, `read_text`, `list_paths`, `normalize_path`) with `8/8` builtin SMT proofs and `100.00%` LLVM line coverage.
 - **Opt-In Actually Portable Executable Target (`k build --target ape`, `src/k/{build_flags,build_driver,cli_main,cli_doctor,cli_help}.k`)**:

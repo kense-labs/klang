@@ -15,6 +15,7 @@ import .token;
 import .ast;
 import .parser;
 import .fails_lower;
+import .derive_lower;
 import .async_lower;
 import .resolve;
 
@@ -812,6 +813,9 @@ fn comp_load_program_fs_ov(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
 
     comp_validate_ns_aliases();
     comp_rank_and_sort_globals();
+    if !g_prog_keep_srcs && ast_error_count() == 0 {
+        let _ = comp_lower_derive_all();
+    }
     if !g_prog_keep_srcs && ast_error_count() == 0 {
         let _ = comp_lower_fails_all();
     }

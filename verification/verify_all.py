@@ -326,6 +326,33 @@ def main() -> None:
         finally:
             sc_mut.unlink(missing_ok=True)
 
+    print("== 3b. TLA+ TLC Model Checking (Track 1 Deterministic Provide Virtual Timer Wheel) ==")
+    pd_tla = VERIF / "provide_det_async.tla"
+    pd_cfg = VERIF / "provide_det_async.cfg"
+    run_tlc(tla_jar, pd_cfg, expect_pass=True, label="provide_det_async_sound", tla=pd_tla)
+    for m_mode, m_label in [
+        ("mutant_advance_max", "provide_det_async_mutant_advance_max"),
+        ("mutant_skip_cancel", "provide_det_async_mutant_skip_cancel"),
+        ("mutant_leak_clock", "provide_det_async_mutant_leak_clock"),
+    ]:
+        pd_mut = VERIF / f"_{m_label}.cfg"
+        pd_mut.write_text(
+            "SPECIFICATION Spec\n"
+            "CONSTANTS\n"
+            f'    Mode = "{m_mode}"\n'
+            "INVARIANTS\n"
+            "    TypeOK\n"
+            "    MonotonicVirtualClock\n"
+            "    EarliestDeadlineWins\n"
+            "    WinnerCancelsLoser\n"
+            "    ScopeExitRestoresClock\n",
+            encoding="utf-8",
+        )
+        try:
+            run_tlc(tla_jar, pd_mut, expect_pass=False, label=m_label, tla=pd_tla)
+        finally:
+            pd_mut.unlink(missing_ok=True)
+
     print("== 4. Z3 SMT Soundness Proofs (Blood-Inspired M1-M4: Store/Fails/Caps/Refinement) ==")
     blood_z3 = ROOT / "test" / "formal" / "blood_optimization_soundness.py"
     rb = subprocess.run([sys.executable, str(blood_z3)], capture_output=True, text=True)

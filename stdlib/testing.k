@@ -214,12 +214,31 @@ fn bench_format(name: const u8[:], b: BenchResult, out: u8[>..]&) {
 }
 
 // ============================================================================
-// Deterministic Testing Primitives (Blood-inspired M4):
+// Deterministic Testing Primitives (Blood-inspired M4 & v1.2 Transparent Provide):
 //   - Tape: seeded xorshift64* PRNG driven by `k test --seed <u64>` (K_TEST_SEED)
-//   - FakeClock: deterministic monotonic nanosecond clock
-//   - MemFs: in-memory key-value filesystem for Hermetic tests
+//   - FakeClock: deterministic monotonic nanosecond clock + virtual async timer wheel
+//   - MemFs: in-memory key-value filesystem for Hermetic tests (`provide { Fs = &mem }`)
 //   - CaptureConsole: in-memory stdout/stderr capture buffer
 // ============================================================================
+
+extern fn rt_provide_fs_push() -> u64 = "k_provide_fs_push";
+extern fn rt_provide_fs_pop(id: u64) = "k_provide_fs_pop";
+extern fn rt_provide_fs_read(id: u64, path: const u8[:], out: u8[>..]&) -> bool = "k_provide_fs_read";
+extern fn rt_provide_fs_write(id: u64, path: const u8[:], data: const u8[:], append: u8) -> bool = "k_provide_fs_write";
+extern fn rt_provide_fs_exists(id: u64, path: const u8[:]) -> bool = "k_provide_fs_exists";
+extern fn rt_provide_fs_count(id: u64) -> i64 = "k_provide_fs_count";
+extern fn rt_provide_fs_entry(id: u64, idx: i64, path_out: u8[>..]&, data_out: u8[>..]&) -> bool = "k_provide_fs_entry";
+extern fn rt_provide_clock_push(initial_ns: i64) -> u64 = "k_provide_clock_push";
+extern fn rt_provide_clock_pop(id: u64) -> i64 = "k_provide_clock_pop";
+extern fn rt_provide_clock_now(id: u64) -> i64 = "k_provide_clock_now";
+extern fn rt_provide_clock_advance(id: u64, delta_ns: i64) -> i64 = "k_provide_clock_advance";
+
+pure fn provide_depth_valid(depth: i64) -> bool
+    requires non_neg: depth >= 0
+    ensures valid_range: result == (depth <= 16)
+{
+    return depth <= 16;
+}
 
 struct Tape {
     state: u64 = 0x9e3779b97f4a7c15,
@@ -314,7 +333,8 @@ fn tape_fill_bytes(t: Tape&, out: u8[>..]&, count: i64) {
 }
 
 struct FakeClock {
-    now_ns: i64 = 0,
+    now_ns:  i64 = 0,
+    vclk_id: u64 = 0,
 }
 
 pure fn fake_clock_add_ns(cur_ns: i64, delta_ns: i64) -> i64
@@ -326,6 +346,10 @@ pure fn fake_clock_add_ns(cur_ns: i64, delta_ns: i64) -> i64
 }
 
 fn fake_clock_advance(c: FakeClock&, delta_ns: i64) -> i64 {
+    if c.vclk_id != 0 {
+        c.now_ns = rt_provide_clock_advance(c.vclk_id, delta_ns);
+        return c.now_ns;
+    }
     if delta_ns > 0 && c.now_ns >= 0 && delta_ns <= 9223372036854775807 - c.now_ns {
         c.now_ns = fake_clock_add_ns(c.now_ns, delta_ns);
     }
@@ -333,6 +357,9 @@ fn fake_clock_advance(c: FakeClock&, delta_ns: i64) -> i64 {
 }
 
 fn fake_clock_now_ns(c: FakeClock&) -> i64 {
+    if c.vclk_id != 0 {
+        c.now_ns = rt_provide_clock_now(c.vclk_id);
+    }
     return c.now_ns;
 }
 
@@ -342,6 +369,18 @@ fn fake_clock_sleep_ms(c: FakeClock&, ms: i64) {
     }
 }
 
+// Scoped runtime install/uninstall hooks automatically wired by `provide { Clock = &clk }`.
+fn provide_clock_enter(c: FakeClock&) -> u64 {
+    let tok = rt_provide_clock_push(c.now_ns);
+    c.vclk_id = tok;
+    return tok;
+}
+
+fn provide_clock_exit(tok: u64, c: FakeClock&) {
+    c.now_ns = rt_provide_clock_pop(tok);
+    c.vclk_id = 0;
+}
+
 root struct MemFs {
     paths:     u8[>..]  = [],
     path_offs: i64[>..] = [],
@@ -349,6 +388,7 @@ root struct MemFs {
     blobs:     u8[>..]  = [],
     blob_offs: i64[>..] = [],
     blob_lens: i64[>..] = [],
+    vfs_id:    u64      = 0,
 }
 
 fn memfs_find(fs: MemFs&, path: const u8[:]) -> i64 {
@@ -361,7 +401,7 @@ fn memfs_find(fs: MemFs&, path: const u8[:]) -> i64 {
     return -1;
 }
 
-fn memfs_write_text(fs: MemFs&, path: const u8[:], content: const u8[:]) -> bool {
+fn memfs_write_local(fs: MemFs&, path: const u8[:], content: const u8[:]) -> bool {
     let idx = memfs_find(fs, path);
     if idx >= 0 {
         if content.len <= fs.blob_lens[idx] {
@@ -387,7 +427,17 @@ fn memfs_write_text(fs: MemFs&, path: const u8[:], content: const u8[:]) -> bool
     return true;
 }
 
+fn memfs_write_text(fs: MemFs&, path: const u8[:], content: const u8[:]) -> bool {
+    if fs.vfs_id != 0 {
+        return rt_provide_fs_write(fs.vfs_id, path, content, 0);
+    }
+    return memfs_write_local(fs, path, content);
+}
+
 fn memfs_read_text(fs: MemFs&, path: const u8[:], out: u8[>..]&) -> bool {
+    if fs.vfs_id != 0 {
+        return rt_provide_fs_read(fs.vfs_id, path, out);
+    }
     let idx = memfs_find(fs, path);
     if idx < 0 { return false; }
     let off = fs.blob_offs[idx];
@@ -396,7 +446,45 @@ fn memfs_read_text(fs: MemFs&, path: const u8[:], out: u8[>..]&) -> bool {
 }
 
 fn memfs_exists(fs: MemFs&, path: const u8[:]) -> bool {
+    if fs.vfs_id != 0 {
+        return rt_provide_fs_exists(fs.vfs_id, path);
+    }
     return memfs_find(fs, path) >= 0;
+}
+
+// Scoped runtime install/uninstall hooks automatically wired by `provide { Fs = &mem }`.
+fn provide_fs_enter(fs: MemFs&) -> u64 {
+    let tok = rt_provide_fs_push();
+    for i in fs.path_offs.len {
+        let po = fs.path_offs[i];
+        let pl = fs.path_lens[i];
+        let bo = fs.blob_offs[i];
+        let bl = fs.blob_lens[i];
+        let _ = rt_provide_fs_write(tok, fs.paths[po..po + pl], fs.blobs[bo..bo + bl], 0);
+    }
+    fs.vfs_id = tok;
+    return tok;
+}
+
+fn provide_fs_exit(tok: u64, fs: MemFs&) {
+    fs.paths.clear();
+    fs.path_offs.clear();
+    fs.path_lens.clear();
+    fs.blobs.clear();
+    fs.blob_offs.clear();
+    fs.blob_lens.clear();
+    let n = rt_provide_fs_count(tok);
+    var pbuf: u8[>..] = [];
+    var dbuf: u8[>..] = [];
+    for i in n {
+        pbuf.clear();
+        dbuf.clear();
+        if rt_provide_fs_entry(tok, i, pbuf, dbuf) {
+            let _ = memfs_write_local(fs, pbuf[..], dbuf[..]);
+        }
+    }
+    fs.vfs_id = 0;
+    rt_provide_fs_pop(tok);
 }
 
 root struct CaptureConsole {
@@ -410,4 +498,279 @@ fn capture_console_write(cc: CaptureConsole&, msg: const u8[:]) {
 
 fn capture_console_write_err(cc: CaptureConsole&, msg: const u8[:]) {
     cc.stderr_buf.append(msg);
+}
+
+// ============================================================================
+// First-Class Property-Based Testing + Integrated Choice-Stream Shrinking (v1.2):
+//   - ShrinkTape: records/replays choice streams driven by K_TEST_SEED / K_TEST_REPLAY
+//   - 3-phase shrinking (zeroing, overflow-safe binary search, suffix trim)
+//   - Emits copy-pasteable `--replay <spec>` (parsed into `k test --json`)
+// ============================================================================
+
+pure fn shrink_mid_u64(lo: u64, hi: u64) -> u64
+    requires ordered: lo <= hi
+    ensures in_bounds: result >= lo && result <= hi && (lo == hi || result < hi)
+{
+    return lo + (hi - lo) / 2;
+}
+
+pure fn prop_valid_iters(iters: i64) -> bool
+    ensures exact: result == (iters >= 1 && iters <= 1000000)
+{
+    return iters >= 1 && iters <= 1000000;
+}
+
+pure fn replay_hex_nibble(ci: i32) -> i32
+    requires byte_range: ci >= 0 && ci <= 255
+    ensures valid: result >= -1 && result <= 15
+{
+    var r: i32 = -1;
+    if ci >= 48 && ci <= 57 { r = ci - 48; }
+    if ci >= 97 && ci <= 102 { r = ci - 87; }
+    if ci >= 65 && ci <= 70 { r = ci - 55; }
+    return r;
+}
+
+root struct ShrinkTape {
+    rng:       Tape     = Tape { .. },
+    recording: bool     = false,
+    replaying: bool     = false,
+    choices:   u64[>..] = [],
+    cursor:    i64      = 0,
+}
+
+fn shrink_tape_pick_u64(t: ShrinkTape&, upper_exclusive: u64) -> u64
+    requires pos: upper_exclusive > 0
+{
+    if t.replaying && t.cursor < t.choices.len {
+        let raw = t.choices[t.cursor];
+        t.cursor += 1;
+        return tape_bound_u64(raw, upper_exclusive);
+    }
+    let v = tape_pick_u64(t.rng, upper_exclusive);
+    if t.recording {
+        t.choices.push(v);
+    }
+    t.cursor += 1;
+    return v;
+}
+
+fn shrink_tape_pick_i64(t: ShrinkTape&, lo: i64, hi: i64) -> i64
+    requires ordered: lo <= hi
+    requires safe_span: lo >= -4611686018427387903 && hi <= 4611686018427387903
+{
+    let span: u64 = ((hi - lo) + 1) as u64;
+    let off = shrink_tape_pick_u64(t, span);
+    return lo + (off as i64);
+}
+
+fn shrink_tape_pick_bool(t: ShrinkTape&) -> bool {
+    return shrink_tape_pick_u64(t, 2) != 0;
+}
+
+fn shrink_tape_pick_bytes(t: ShrinkTape&, max_len: i64, out: u8[>..]&) {
+    out.clear();
+    if max_len <= 0 { return; }
+    let n = shrink_tape_pick_u64(t, (max_len + 1) as u64) as i64;
+    for _ in n {
+        out.push(shrink_tape_pick_u64(t, 256) as u8);
+    }
+}
+
+fn replay_encode(choices: const u64[:], out: u8[>..]&) {
+    let hex = "0123456789abcdef";
+    for i in choices.len {
+        if i > 0 { out.push('-'); }
+        var v = choices[i];
+        if v == 0 {
+            out.push('0');
+        } else {
+            var tmp: u8[16] = [0; 16];
+            var n:   i64    = 0;
+            while v > 0 && n < 16 {
+                tmp[n] = hex[(v & 15) as i64];
+                v = v >> 4;
+                n += 1;
+            }
+            var j = n - 1;
+            while j >= 0 {
+                out.push(tmp[j]);
+                j -= 1;
+            }
+        }
+    }
+}
+
+fn replay_decode(spec: const u8[:], out: u64[>..]&) -> bool {
+    out.clear();
+    if spec.len == 0 { return false; }
+    var i: i64 = 0;
+    while i < spec.len {
+        var acc:    u64 = 0;
+        var digits: i64 = 0;
+        while i < spec.len && spec[i] != '-' {
+            let nib = replay_hex_nibble(spec[i]);
+            if nib < 0 || digits >= 16 { return false; }
+            acc = (acc << 4) | (nib as u64);
+            digits += 1;
+            i += 1;
+        }
+        if digits == 0 { return false; }
+        out.push(acc);
+        if i < spec.len && spec[i] == '-' { i += 1; }
+    }
+    return out.len > 0;
+}
+
+fn prop_eval_replay<Prop>(choices: const u64[:], used_out: i64&) -> bool {
+    var rt = ShrinkTape { rng: tape_from_seed(1), recording: false, replaying: true, cursor: 0, .. };
+    for i in choices.len { rt.choices.push(choices[i]); }
+    let ok = Prop(rt);
+    used_out = rt.cursor;
+    return ok;
+}
+
+fn prop_shrink_choices<Prop>(best: u64[>..]&) -> i64 {
+    var steps: i64 = 0;
+    var used:  i64 = best.len;
+    for _ in 4 {
+        var improved = false;
+        // Phase 1 & 2: zeroing + overflow-safe binary search minimization per choice
+        var i: i64 = 0;
+        while i < best.len {
+            let orig = best[i];
+            if orig > 0 {
+                best[i] = 0;
+                steps += 1;
+                let ok0 = prop_eval_replay(best[..], used) { t => Prop(t) };
+                if !ok0 {
+                    improved = true;
+                } else {
+                    var lo: u64 = 0;
+                    var hi: u64 = orig;
+                    while lo + 1 < hi {
+                        let mid = shrink_mid_u64(lo, hi);
+                        best[i] = mid;
+                        steps += 1;
+                        let okm = prop_eval_replay(best[..], used) { t => Prop(t) };
+                        if !okm {
+                            hi = mid;
+                            improved = true;
+                        } else {
+                            lo = mid;
+                        }
+                    }
+                    best[i] = hi;
+                }
+            }
+            i += 1;
+        }
+        // Phase 3: suffix trim beyond last consumed choice
+        let _ = prop_eval_replay(best[..], used) { t => Prop(t) };
+        if used >= 0 && used < best.len {
+            best.pop_n(best.len - used);
+            improved = true;
+        }
+        if !improved { break; }
+    }
+    return steps;
+}
+
+fn prop_env_iters(fallback: i64) -> i64 {
+    var raw: u8[>..] = [];
+    if !env("K_TEST_PROP_ITERS", raw) || raw.len == 0 { return fallback; }
+    var acc: i64 = 0;
+    var any = false;
+    for i in raw.len {
+        let c = raw[i];
+        if c >= '0' && c <= '9' && acc < 1000000 {
+            acc = acc * 10 + (c - '0');
+            any = true;
+        } else {
+            break;
+        }
+    }
+    return if any && prop_valid_iters(acc) { acc } else { fallback };
+}
+
+fn prop_check<Prop>(name: const u8[:], default_iters: i64) -> bool {
+    let seed = tape_seed_from_env(1);
+    var replay_env: u8[>..] = [];
+    if env("K_TEST_REPLAY", replay_env) && replay_env.len > 0 {
+        var rchoices: u64[>..] = [];
+        if replay_decode(replay_env[..], rchoices) {
+            var used: i64 = 0;
+            let rok = prop_eval_replay(rchoices[..], used) { t => Prop(t) };
+            if rok {
+                return true;
+            }
+            var msg: u8[>..] = "property failed on replay: ";
+            msg.append(name);
+            msg.append("\nK_PROP_SEED=");
+            var sb: u8[>..] = [];
+            var sv = seed;
+            if sv == 0 { sb.push('0'); } else {
+                var td: u8[20] = [0; 20];
+                var tn: i64    = 0;
+                while sv > 0 && tn < 20 { td[tn] = '0' + ((sv % 10) as u8); sv /= 10; tn += 1; }
+                var tj = tn - 1;
+                while tj >= 0 { sb.push(td[tj]); tj -= 1; }
+            }
+            msg.append(sb[..]);
+            msg.append("\nK_PROP_REPLAY=");
+            msg.append(replay_env[..]);
+            msg.append("\n");
+            write_stdout(msg[..]);
+            return false;
+        }
+    }
+
+    let iters = prop_env_iters(if prop_valid_iters(default_iters) { default_iters } else { 200 });
+    var master = tape_from_seed(seed);
+    for iter in iters {
+        let iter_seed = tape_next_u64(master);
+        var st = ShrinkTape { rng: tape_from_seed(iter_seed), recording: true, replaying: false, cursor: 0, .. };
+        if !Prop(st) {
+            let orig_len = st.choices.len;
+            var best: u64[>..] = [];
+            for j in orig_len { best.push(st.choices[j]); }
+            let shrink_steps = prop_shrink_choices(best) { t => Prop(t) };
+            var rep: u8[>..] = [];
+            replay_encode(best[..], rep);
+            var msg: u8[>..] = "property failed: ";
+            msg.append(name);
+            msg.append(" (shrunk in ");
+            var d1: u8[20] = [0; 20];
+            var n1: i64    = 0;
+            var v1 = shrink_steps;
+            if v1 <= 0 { msg.push('0'); } else {
+                while v1 > 0 && n1 < 20 { d1[n1] = '0' + ((v1 % 10) as u8); v1 /= 10; n1 += 1; }
+                var j1 = n1 - 1;
+                while j1 >= 0 { msg.push(d1[j1]); j1 -= 1; }
+            }
+            msg.append(" steps)\nK_PROP_SEED=");
+            var sv = seed;
+            if sv == 0 { msg.push('0'); } else {
+                var td: u8[20] = [0; 20];
+                var tn: i64    = 0;
+                while sv > 0 && tn < 20 { td[tn] = '0' + ((sv % 10) as u8); sv /= 10; tn += 1; }
+                var tj = tn - 1;
+                while tj >= 0 { msg.push(td[tj]); tj -= 1; }
+            }
+            msg.append("\nK_PROP_REPLAY=");
+            msg.append(rep[..]);
+            msg.append("\nreplay with: k test --filter ");
+            msg.append(name);
+            msg.append(" --replay ");
+            msg.append(rep[..]);
+            msg.append("\n");
+            write_stdout(msg[..]);
+            return false;
+        }
+    }
+    return true;
+}
+
+fn prop_assert<Prop>(name: const u8[:], default_iters: i64) {
+    assert(prop_check(name, default_iters) { t => Prop(t) });
 }

@@ -68,6 +68,109 @@ struct ParsedUrl {
     host_header: u8[..300]  = "",
 }
 
+// In-memory HTTP loopback transport for zero-socket tests via `provide { Net = &lb }`.
+struct LoopbackRoute {
+    m_off:  i64 = 0,
+    m_len:  i64 = 0,
+    p_off:  i64 = 0,
+    p_len:  i64 = 0,
+    ct_off: i64 = 0,
+    ct_len: i64 = 0,
+    b_off:  i64 = 0,
+    b_len:  i64 = 0,
+    status: i32 = 200,
+}
+
+root struct Loopback {
+    buf:    u8[>..]            = [],
+    routes: LoopbackRoute[>..] = [],
+    hits:   i64                = 0,
+}
+
+var g_lb_depth:  i64                = 0;
+var g_lb_buf:    u8[>..]            = [];
+var g_lb_routes: LoopbackRoute[>..] = [];
+var g_lb_marks:  i64[>..]           = [];
+var g_lb_hits:   i64                = 0;
+
+fn loopback_route(lb: Loopback&, method: const u8[:], path: const u8[:],
+                  status: i32, content_type: const u8[:], body: const u8[:]) {
+    let mo = lb.buf.len; lb.buf.append(method);
+    let po = lb.buf.len; lb.buf.append(path);
+    let co = lb.buf.len; lb.buf.append(content_type);
+    let bo = lb.buf.len; lb.buf.append(body);
+    lb.routes.push(LoopbackRoute {
+        m_off:  mo, m_len: method.len,
+        p_off:  po, p_len: path.len,
+        ct_off: co, ct_len: content_type.len,
+        b_off:  bo, b_len: body.len,
+        status: status,
+    });
+}
+
+fn provide_net_enter(lb: Loopback&) -> u64 {
+    g_lb_marks.push(g_lb_routes.len);
+    g_lb_marks.push(g_lb_buf.len);
+    g_lb_marks.push(g_lb_hits);
+    let base = g_lb_buf.len;
+    g_lb_buf.append(lb.buf[..]);
+    for i in lb.routes.len {
+        let r = lb.routes[i];
+        g_lb_routes.push(LoopbackRoute {
+            m_off:  base + r.m_off, m_len: r.m_len,
+            p_off:  base + r.p_off, p_len: r.p_len,
+            ct_off: base + r.ct_off, ct_len: r.ct_len,
+            b_off:  base + r.b_off, b_len: r.b_len,
+            status: r.status,
+        });
+    }
+    g_lb_hits = 0;
+    g_lb_depth += 1;
+    return g_lb_depth as u64;
+}
+
+fn provide_net_exit(tok: u64, lb: Loopback&) {
+    if tok == 0 || g_lb_depth <= 0 || g_lb_marks.len < 3 { return; }
+    lb.hits += g_lb_hits;
+    g_lb_hits = g_lb_marks[g_lb_marks.len - 1]; g_lb_marks.pop();
+    let prev_blen = g_lb_marks[g_lb_marks.len - 1]; g_lb_marks.pop();
+    let prev_rlen = g_lb_marks[g_lb_marks.len - 1]; g_lb_marks.pop();
+    if g_lb_routes.len > prev_rlen { g_lb_routes.pop_n(g_lb_routes.len - prev_rlen); }
+    if g_lb_buf.len > prev_blen { g_lb_buf.pop_n(g_lb_buf.len - prev_blen); }
+    g_lb_depth -= 1;
+}
+
+fn loopback_try_dispatch(method: const u8[:], url: const u8[:], resp: Response&, err: u8[>..]&) -> bool {
+    var target = ParsedUrl { .. };
+    if !parse_url(url, target) {
+        err.append("invalid HTTP URL");
+        return false;
+    }
+    let start_r = if g_lb_marks.len >= 3 { g_lb_marks[g_lb_marks.len - 3] } else { 0 };
+    var i = start_r;
+    while i < g_lb_routes.len {
+        let r = g_lb_routes[i];
+        let rm = g_lb_buf[r.m_off..r.m_off + r.m_len];
+        let rp = g_lb_buf[r.p_off..r.p_off + r.p_len];
+        if (rm == "*" || eq_ci(rm, method)) && rp == target.path[..] {
+            resp.status = r.status;
+            resp.content_length = r.b_len;
+            let ct = g_lb_buf[r.ct_off..r.ct_off + r.ct_len];
+            let ct_n = if ct.len < 128 { ct.len } else { 128 };
+            resp.content_type = "";
+            for j in ct_n { resp.content_type.push(ct[j]); }
+            resp.body.append(g_lb_buf[r.b_off..r.b_off + r.b_len]);
+            g_lb_hits += 1;
+            return true;
+        }
+        i += 1;
+    }
+    resp.status = 404;
+    resp.content_length = 0;
+    g_lb_hits += 1;
+    return true;
+}
+
 fn ascii_lower(c: u8) -> u8 {
     return if c >= 'A' && c <= 'Z' { c + 32 } else { c };
 }
@@ -889,6 +992,9 @@ fn reset_stream(out: Stream&) {
 fn request_checked<OnConnectIp>(req: const Request&, resp: Response&, err: u8[>..]&) -> bool {
     reset_response(resp);
     err.clear();
+    if g_lb_depth > 0 {
+        return loopback_try_dispatch(req.method[..], req.url[..], resp, err);
+    }
     let deadline_ns = if req.timeout_ms > 0 {
         time::monotonic_ns() + (req.timeout_ms as i64) * 1000000
     } else { 0 };

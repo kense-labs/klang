@@ -412,9 +412,117 @@ fn comp_lower_fails_all() -> bool {
                 g_ast_nodes[body_nid as i64].c = fl_make_ok_expr(res_en_id, res_ty, false, tail, tn.fileidx, tn.line, tn.col);
             }
         }
+        // 5. Rewrite `ensures` contracts on value-returning `fails { ... }` functions so
+        //    `k verify --solver builtin` natively verifies Ok-path postconditions & overflow safety.
+        if !is_void && f.contracts_len > 0 {
+            var ci: u32 = 0;
+            while ci < f.contracts_len {
+                let cidx = (f.contracts_off + ci) as i64;
+                if g_ast_contracts[cidx].is_ensures {
+                    g_ast_contracts[cidx].expr = fl_wrap_fails_ensures(g_ast_contracts[cidx].expr, f.fileidx, f.line, f.col);
+                }
+                ci += 1;
+            }
+        }
         fi += 1;
     }
     return true;
+}
+
+recursive fn fl_subst_result_ok_val(nid: u32) -> u32 {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return NO_ID; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind == NK_IDENT && n.ns.len == 0 && ast_span_eq_str(n.text, "result") {
+        let base_ok = ast_new_node(AstNode {
+            kind: NK_IDENT, fileidx: n.fileidx, line: n.line, col: n.col,
+            text: ast_text_add("__k_ok"),
+        });
+        return ast_new_node(AstNode {
+            kind: NK_DOT, fileidx: n.fileidx, line: n.line, col: n.col,
+            a:    base_ok, text: ast_text_add("val"),
+        });
+    }
+    if n.kind == NK_BINARY || n.kind == NK_INDEX || n.kind == NK_RANGEEXPR {
+        let la = fl_subst_result_ok_val(n.a);
+        let rb = fl_subst_result_ok_val(n.b);
+        return ast_new_node(AstNode {
+            kind: n.kind, op: n.op, flags: n.flags, fileidx: n.fileidx, line: n.line, col: n.col,
+            a:    la, b: rb, c: n.c, text: n.text, ns: n.ns,
+        });
+    }
+    if n.kind == NK_UNARY || n.kind == NK_DOT || n.kind == NK_ASCAST {
+        let sa = fl_subst_result_ok_val(n.a);
+        return ast_new_node(AstNode {
+            kind: n.kind, op: n.op, flags: n.flags, fileidx: n.fileidx, line: n.line, col: n.col,
+            a:    sa, b: n.b, c: n.c, text: n.text, ns: n.ns,
+        });
+    }
+    if n.kind == NK_IFEXPR {
+        let ca = fl_subst_result_ok_val(n.a);
+        let tb = fl_subst_result_ok_val(n.b);
+        let ec = fl_subst_result_ok_val(n.c);
+        return ast_new_node(AstNode {
+            kind: n.kind, op: n.op, flags: n.flags, fileidx: n.fileidx, line: n.line, col: n.col,
+            a:    ca, b: tb, c: ec, text: n.text, ns: n.ns,
+        });
+    }
+    if n.kind == NK_BLOCK {
+        let nb = g_tmp_nodes.len;
+        var si: u32 = 0;
+        while si < n.b {
+            g_tmp_nodes.push(fl_subst_result_ok_val(g_ast_node_ids[(n.a + si) as i64]));
+            si += 1;
+        }
+        let noff, nlen = ast_commit_nodes(nb);
+        let tc = fl_subst_result_ok_val(n.c);
+        return ast_new_node(AstNode {
+            kind: NK_BLOCK, flags: n.flags, fileidx: n.fileidx, line: n.line, col: n.col,
+            a:    noff, b: nlen, c: tc,
+        });
+    }
+    return nid;
+}
+
+fn fl_wrap_fails_ensures(expr: u32, fileidx: i32, line: u32, col: u32) -> u32 {
+    let ok_body = fl_subst_result_ok_val(expr);
+    let scr = ast_new_node(AstNode {
+        kind: NK_IDENT, fileidx: fileidx, line: line, col: col,
+        text: ast_text_add("result"),
+    });
+    let ok_id = ast_new_node(AstNode {
+        kind: NK_IDENT, fileidx: fileidx, line: line, col: col,
+        text: ast_text_add("Ok"),
+    });
+    let p0b = g_tmp_patitems.len;
+    g_tmp_patitems.push(AstPatItem { lo: ok_id, dot: true });
+    let p0_off, p0_len = ast_commit_patitems(p0b);
+
+    let err_id = ast_new_node(AstNode {
+        kind: NK_IDENT, fileidx: fileidx, line: line, col: col,
+        text: ast_text_add("Err"),
+    });
+    let p1b = g_tmp_patitems.len;
+    g_tmp_patitems.push(AstPatItem { lo: err_id, dot: true });
+    let p1_off, p1_len = ast_commit_patitems(p1b);
+
+    let true_node = ast_new_node(AstNode {
+        kind: NK_BOOLLIT, flags: NF_FLAG0, fileidx: fileidx, line: line, col: col,
+    });
+
+    let ab = g_tmp_arms.len;
+    g_tmp_arms.push(AstMatchArm {
+        items_off: p0_off, items_len: p0_len,
+        binder:    ast_text_add("__k_ok"), body: ok_body,
+    });
+    g_tmp_arms.push(AstMatchArm {
+        items_off: p1_off, items_len: p1_len,
+        binder:    AstSpan {}, body: true_node,
+    });
+    let aoff, alen = ast_commit_arms(ab);
+    return ast_new_node(AstNode {
+        kind: NK_MATCHEXPR, fileidx: fileidx, line: line, col: col,
+        a:    scr, b: aoff, c: alen,
+    });
 }
 
 // ============================================================================

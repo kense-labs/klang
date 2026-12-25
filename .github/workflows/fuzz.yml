@@ -30,8 +30,11 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
+          cmake -S . -B build-stage0 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang
+          cmake --build build-stage0 --target k_stage0 --parallel 4
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_COMPILER=clang \
+            -DK_BOOTSTRAP_EXE="$PWD/build-stage0/k_stage0" \
             -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build --target k --parallel 2

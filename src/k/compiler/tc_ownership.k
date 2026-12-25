@@ -1830,6 +1830,7 @@ fn cap_of_extern(f: AstFn) -> u32 {
     if (f.flags2 & FNF2_HAS_NEEDS) != 0 { return f.caps_mask; }
     if (f.flags & FNF_PURE) != 0 { return 0; }
     let cn = ast_str(f.cname);
+    if sh_starts_with(cn, "k_provide_") { return 0; }
     if sh_starts_with(cn, "k_net_") || sh_starts_with(cn, "k_tls_") { return CAP_NET; }
     if sh_starts_with(cn, "k_os_time") || sh_starts_with(cn, "k_os_clock") ||
        sh_starts_with(cn, "k_os_sleep") || sh_starts_with(cn, "k_os_timer") {

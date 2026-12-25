@@ -94,8 +94,10 @@ jobs:
         if: runner.os != 'Windows'
         run: python3 test/tls_openssl_interop.py build/k
 
-      - name: Test single-file --embed and --target ape E2E
-        run: python3 test/embed_ape_e2e_test.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
+      - name: Test single-file --embed, --target ape, and property shrinking E2E
+        run: |
+          python3 test/embed_ape_e2e_test.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
+          python3 test/prop_shrink_e2e_test.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
 
       - name: Test language server
         run: ctest --test-dir build -C Debug --output-on-failure
@@ -182,11 +184,16 @@ jobs:
       # run the JIT, whose program is uninstrumented and outlives its own
       # allocations.
 
-      # Instrument the compiler host as well as the C it emits. -O1 keeps
-      # useful sanitizer stacks and compiler build time modest.
+      - name: Build uninstrumented Stage-0 bootstrap host
+        run: |
+          cmake -S . -B build-stage0 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-stage0 --target k_stage0 --parallel 4
+
+      # Instrument the Stage-1 self-hosted compiler, runtime, and generated C.
       - name: Configure instrumented compiler
         run: >-
           cmake -S . -B build-sanitize -DCMAKE_BUILD_TYPE=Debug
+          -DK_BOOTSTRAP_EXE="$PWD/build-stage0/k_stage0"
           -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 
       - name: Build instrumented compiler

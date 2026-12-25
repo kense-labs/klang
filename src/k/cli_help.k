@@ -486,6 +486,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --affected            Only run tests impacted by changes since the .k/store snapshot.
               --store dir           Directory for the definition-addressed store (default .k/store).
               --seed u64            Set deterministic K_TEST_SEED for testing::Tape tests.
+              --replay spec         Replay a shrunk property-test counterexample (K_TEST_REPLAY).
+              --prop-iters n        Override property-test iteration budget (K_TEST_PROP_ITERS).
               --list                List discovered tests without running them.
               --require-tests       Fail if no test matches the selection.
               --build               Build each test with the native C compiler instead of TinyCC.
@@ -793,7 +795,8 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     if sh_bytes_eq(verb, "test") {
         return sh_bytes_eq(arg, "--filter") || sh_bytes_eq(arg, "--timeout") ||
                sh_bytes_eq(arg, "--max-output") || sh_bytes_eq(arg, "--store") ||
-               sh_bytes_eq(arg, "--seed");
+               sh_bytes_eq(arg, "--seed") || sh_bytes_eq(arg, "--replay") ||
+               sh_bytes_eq(arg, "--prop-iters");
     }
     if sh_bytes_eq(verb, "query") {
         return sh_bytes_eq(arg, "--store");

@@ -177,12 +177,23 @@ K_API void k_task_event_signal(void *opaque, uint32_t flags) {
     k_mutex_unlock(&event->mutex);
 }
 
+static K_TLS k_task_idle_advance_fn g_k_task_idle_advance;
+
+K_API void k_task_set_idle_advance(k_task_idle_advance_fn fn) {
+    g_k_task_idle_advance = fn;
+}
+
 K_API uint32_t k_task_event_take(void *opaque, int block) {
     k_task_event *event = (k_task_event *)opaque;
 #if !defined(_WIN32) && !defined(__TINYC__)
     if (!block && __atomic_load_n(&event->flags, __ATOMIC_ACQUIRE) == 0) return 0;
 #endif
     k_mutex_lock(&event->mutex);
+    if (block && !event->flags && g_k_task_idle_advance) {
+        k_mutex_unlock(&event->mutex);
+        (void)g_k_task_idle_advance();
+        k_mutex_lock(&event->mutex);
+    }
     if (block && !event->flags) {
         event->waiters++;
         while (!event->flags) k_cond_wait(&event->condition, &event->mutex);

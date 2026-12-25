@@ -19631,7 +19631,138 @@ recursive fn tc_finish_block(nid: u32, tail: u32, expected: u32, push_scope: boo
     return res;
 }
 
-recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal {
+// Synthesize scoped runtime install + `defer` uninstall hooks for `provide { Fs = &mem, Clock = &clk, Net = &lb }`
+// when the bound value's resolved type matches a known stdlib scoped provider struct.
+recursive fn tc_inject_provide_hooks(blk_nid: u32) {
+    let n = g_ast_nodes[blk_nid as i64];
+    if n.b == 0 || n.b > 16 { return; }
+    var new_stmts: u32[48] = [0; 48];
+    var new_len:   i64     = 0;
+    var injected = false;
+    var i: u32 = 0;
+    while i < n.b && !tc_stopped() {
+        let st_id = g_ast_node_ids[(n.a + i) as i64];
+        new_stmts[new_len] = st_id;
+        new_len += 1;
+        let sn = g_ast_nodes[st_id as i64];
+        if sn.kind == NK_VARDECL {
+            let vd = g_ast_vardecls[sn.b as i64];
+            if vd.names_len == 1 {
+                let vspan = g_ast_spans[vd.names_off as i64];
+                let vname = ast_str(vspan);
+                let vid = tc_lookup_local_var(vname);
+                if vid != NO_ID {
+                    var bt = g_tc_vars[vid as i64].type_id;
+                    if bt != NO_ID && g_ast_types[bt as i64].kind == TY_REF {
+                        bt = g_ast_types[bt as i64].sub;
+                    }
+                    if bt != NO_ID && g_ast_types[bt as i64].kind == TY_STRUCT {
+                        let st_qn = ast_str(g_ast_structs[g_ast_types[bt as i64].sub as i64].qname);
+                        var p_ns:    const u8[:] = "";
+                        var p_enter: const u8[:] = "";
+                        var p_exit:  const u8[:] = "";
+                        var p_tok:   const u8[:] = "";
+                        if sh_bytes_eq(st_qn, "testing::MemFs") {
+                            p_ns = "testing"; p_enter = "provide_fs_enter"; p_exit = "provide_fs_exit"; p_tok = "__k_prov_fs";
+                        } else if sh_bytes_eq(st_qn, "testing::FakeClock") {
+                            p_ns = "testing"; p_enter = "provide_clock_enter"; p_exit = "provide_clock_exit"; p_tok = "__k_prov_clk";
+                        } else if sh_bytes_eq(st_qn, "http::Loopback") {
+                            p_ns = "http"; p_enter = "provide_net_enter"; p_exit = "provide_net_exit"; p_tok = "__k_prov_net";
+                        }
+                        if p_enter.len > 0 {
+                            let fi = sn.fileidx;
+                            let ln = sn.line;
+                            let cl = sn.col;
+                            // 1. `var __k_prov_* = <ns>::<enter>(<vname>);`
+                            let cal_e = ast_new_node(AstNode {
+                                kind: NK_IDENT, fileidx: fi, line: ln, col: cl,
+                                text: ast_text_add(p_enter), ns: ast_text_add(p_ns),
+                            });
+                            let arg_e = ast_new_node(AstNode {
+                                kind: NK_IDENT, fileidx: fi, line: ln, col: cl, text: vspan,
+                            });
+                            let ae_base = g_tmp_nodes.len;
+                            g_tmp_nodes.push(arg_e);
+                            let ae_off, ae_len = ast_commit_nodes(ae_base);
+                            let cd_e = g_ast_calls.len as u32;
+                            g_ast_calls.push(AstCallData { args_off: ae_off, args_len: ae_len });
+                            let call_e = ast_new_node(AstNode {
+                                kind: NK_CALL, fileidx: fi, line: ln, col: cl, a: cal_e, b: cd_e,
+                            });
+                            let tok_sp = ast_text_add(p_tok);
+                            let ns_base = g_tmp_spans.len;
+                            g_tmp_spans.push(tok_sp);
+                            let ns_off, ns_len = ast_commit_spans(ns_base);
+                            let iv_base = g_tmp_nodes.len;
+                            g_tmp_nodes.push(call_e);
+                            let iv_off, iv_len = ast_commit_nodes(iv_base);
+                            let vdi = g_ast_vardecls.len as u32;
+                            g_ast_vardecls.push(AstVarDeclData {
+                                names_off: ns_off, names_len: ns_len,
+                                inits_off: iv_off, inits_len: iv_len,
+                            });
+                            let enter_stmt = ast_new_node(AstNode {
+                                kind: NK_VARDECL, fileidx: fi, line: ln, col: cl, b: vdi,
+                            });
+
+                            // 2. `defer <ns>::<exit>(__k_prov_*, <vname>);`
+                            let cal_x = ast_new_node(AstNode {
+                                kind: NK_IDENT, fileidx: fi, line: ln, col: cl,
+                                text: ast_text_add(p_exit), ns: ast_text_add(p_ns),
+                            });
+                            let arg_x0 = ast_new_node(AstNode {
+                                kind: NK_IDENT, fileidx: fi, line: ln, col: cl, text: tok_sp,
+                            });
+                            let arg_x1 = ast_new_node(AstNode {
+                                kind: NK_IDENT, fileidx: fi, line: ln, col: cl, text: vspan,
+                            });
+                            let ax_base = g_tmp_nodes.len;
+                            g_tmp_nodes.push(arg_x0);
+                            g_tmp_nodes.push(arg_x1);
+                            let ax_off, ax_len = ast_commit_nodes(ax_base);
+                            let cd_x = g_ast_calls.len as u32;
+                            g_ast_calls.push(AstCallData { args_off: ax_off, args_len: ax_len });
+                            let call_x = ast_new_node(AstNode {
+                                kind: NK_CALL, fileidx: fi, line: ln, col: cl, a: cal_x, b: cd_x,
+                            });
+                            let ds_base = g_tmp_nodes.len;
+                            g_tmp_nodes.push(call_x);
+                            let ds_off, ds_len = ast_commit_nodes(ds_base);
+                            let defer_blk = ast_new_node(AstNode {
+                                kind: NK_BLOCK, fileidx: fi, line: ln, col: cl, a: ds_off, b: ds_len, c: NO_ID,
+                            });
+                            let defer_stmt = ast_new_node(AstNode {
+                                kind: NK_DEFER, fileidx: fi, line: ln, col: cl, a: defer_blk,
+                            });
+
+                            tc_ensure_node_tables();
+                            let _ = tc_check_stmt(enter_stmt);
+                            if !tc_stopped() { let _ = tc_check_stmt(defer_stmt); }
+                            new_stmts[new_len] = enter_stmt;
+                            new_len += 1;
+                            new_stmts[new_len] = defer_stmt;
+                            new_len += 1;
+                            injected = true;
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    if injected {
+        let nb = g_tmp_nodes.len;
+        for j in new_len { g_tmp_nodes.push(new_stmts[j]); }
+        let noff, nlen = ast_commit_nodes(nb);
+        g_ast_nodes[blk_nid as i64].a = noff;
+        g_ast_nodes[blk_nid as i64].b = nlen;
+        if g_tc_block_pos.len > 0 {
+            g_tc_block_pos[g_tc_block_pos.len - 1].idx = nlen;
+        }
+    }
+}
+
+recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool, is_provide: bool = false) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let is_ghost_blk = (n.flags & NF_FLAG6) != 0;
     if is_ghost_blk { g_tc_in_spec += 1; }
@@ -19646,6 +19777,9 @@ recursive fn tc_check_block(nid: u32, expected: u32, push_scope: bool) -> TcVal 
     let saved_ap_blk = g_tc_arg_path;
     let saved_df_blk = g_tc_defer_icopy;
     tc_check_block_statements(nid, n);
+    if is_provide && !tc_stopped() && g_tc_reachable {
+        tc_inject_provide_hooks(nid);
+    }
     var res = tc_val_void();
     if !tc_stopped() && g_tc_reachable && n.c != NO_ID {
         let tk = g_ast_nodes[n.c as i64].kind;
@@ -20577,7 +20711,7 @@ recursive fn tc_check_other_expr(nid: u32, expected: u32) -> TcVal {
     if k == NK_TRY_PROP { return tc_check_try_prop(nid, expected); }
     if k == NK_CATCH { return tc_check_catch_node(nid, expected); }
     if k == NK_PROVIDE {
-        let pv = tc_check_block(n.a, expected, true);
+        let pv = tc_check_block(n.a, expected, true, true);
         if !tc_stopped() { tc_set_node_ty(nid, pv.type_id); }
         return pv;
     }

@@ -59,6 +59,10 @@ Exit status conventions (`k claims`): `0` verified/ok, `1` checkfree or FFI-gate
 | `u64` index | BCE tracks `i64` / `i32` / `u32` / index types, not `u64` variables | Use `i64` or an index type for loop indices |
 | Cleanup | `defer { ... }`, `errdefer { ... }`, `using` | Deterministic scope-exit cleanup; runs on normal return, error, and async cancel |
 | Recursion | `recursive fn f(...)` | Explicit keyword required; growable locals cannot live across recursive calls |
+| Hermetic `provide` | `provide { Fs = mem, Clock = &clk, Net = lb } { ... }` | Transparently routes `os::*` file ops to `testing::MemFs`, `clock_ns`/`sleep_ms`/`delay_ms`/`tasks::race`/`tasks::timeout` to instant deterministic `testing::FakeClock`, and `http::request` to in-memory `http::Loopback` with automatic `defer` restoration |
+| Property Tests + Shrink | `fn prop_*() { testing::prop_assert("name", 200) { t => ... }; }` + `k test --seed N --replay <spec> --json` | Discovered by `k test`; integrated choice-stream shrinking minimizes counterexamples automatically and emits `"replay"` / `"seed"` in JSON reports |
+| Built-in `@derive` | `@derive(Eq, Json, SqlRow) struct S { @JsonName("camel") @Column("col") ... }` | Closed, zero-proc-macro compiler pass synthesizing `S_eq`, `S_to_json`, `S_from_json`, and `S_from_row` with full ownership, BCE, and `k verify` checking |
+| `fails` SMT & Model Checking | `fn f(...) -> T fails { E } ensures ...` + `import verify.model;` | `k verify --solver builtin` natively verifies Ok-path `ensures` & overflow-freedom on `fails { ... }` functions; `verify::check_model` runs fast in-process BFS state-space model checking with shortest counterexample traces inside `k test` |
 
 ## Reading `kept` Reasons and Fixing Them
 
