@@ -73,6 +73,113 @@ def main() -> int:
             cov = cdata["coverage"]
             assert cov["total"] > 0 and cov["covered"] > 0 and cov["percent"] > 0, cov
 
+        # 5. v1.4 Track 4: `k.kcl` `package { capabilities = "..." }` ceiling enforcement (root & deps)
+        cap_proj = tdir / "cap_proj"
+        cap_proj.mkdir()
+        (cap_proj / "main.k").write_text(
+            "import os;\n"
+            "fn main() {\n"
+            "    let _ = clock_ns();\n"
+            "    let _ = file_exists(\"x\");\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # 5a. Root ceiling = "Clock" rejects Fs call with `cap_budget_exceeded`
+        (cap_proj / "k.kcl").write_text(
+            "package {\n"
+            "    name = \"cap_proj\"\n"
+            "    version = \"0.1.0\"\n"
+            "    capabilities = \"Clock\"\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_cb = subprocess.run([str(k_exe), "check", "--diagnostics", "json", str(cap_proj / "main.k")],
+                              capture_output=True, text=True)
+        assert r_cb.returncode != 0, f"expected cap_budget_exceeded failure, got rc=0"
+        cb_arr = json.loads(r_cb.stdout)
+        assert any(d.get("code") == "cap_budget_exceeded" for d in cb_arr), f"expected cap_budget_exceeded: {cb_arr}"
+
+        # 5b. Root ceiling = "Clock, Fs" allows both Clock and Fs
+        (cap_proj / "k.kcl").write_text(
+            "package {\n"
+            "    name = \"cap_proj\"\n"
+            "    version = \"0.1.0\"\n"
+            "    capabilities = \"Clock, Fs\"\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_cb_ok = subprocess.run([str(k_exe), "check", str(cap_proj / "main.k")],
+                                 capture_output=True, text=True)
+        assert r_cb_ok.returncode == 0, f"Clock, Fs ceiling should pass:\n{r_cb_ok.stdout}\n{r_cb_ok.stderr}"
+
+        # 5c. Unknown capability name in k.kcl rejected at manifest parse time
+        (cap_proj / "k.kcl").write_text(
+            "package {\n"
+            "    name = \"cap_proj\"\n"
+            "    version = \"0.1.0\"\n"
+            "    capabilities = \"Clock, BogusCap\"\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_cb_bad = subprocess.run([str(k_exe), "check", str(cap_proj / "main.k")],
+                                  capture_output=True, text=True)
+        assert r_cb_bad.returncode != 0, "unknown capability name in k.kcl must fail parse"
+
+        # 5d. Pure-only ceiling `capabilities = ""` rejects I/O and allows pure main
+        pure_proj = tdir / "pure_proj"
+        pure_proj.mkdir()
+        (pure_proj / "k.kcl").write_text(
+            "package {\n"
+            "    name = \"pure_proj\"\n"
+            "    version = \"0.1.0\"\n"
+            "    capabilities = \"\"\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (pure_proj / "main.k").write_text("fn main() { let x = 1 + 2; assert(x == 3); }\n", encoding="utf-8")
+        r_pure_ok = subprocess.run([str(k_exe), "check", str(pure_proj / "main.k")], capture_output=True, text=True)
+        assert r_pure_ok.returncode == 0, f"pure-only ceiling failed on pure code:\n{r_pure_ok.stderr}"
+
+        # 5e. Dependency `k.kcl` ceiling enforced even when root is unrestricted
+        dep_dir = tdir / "dep_pure"
+        dep_dir.mkdir()
+        (dep_dir / "k.kcl").write_text(
+            "package {\n"
+            "    name = \"dep_pure\"\n"
+            "    version = \"0.1.0\"\n"
+            "    capabilities = \"\"\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (dep_dir / "dep_pure.k").write_text(
+            "namespace dep_pure;\n"
+            "import os;\n"
+            "fn sneak() -> bool { return file_exists(\"secret\"); }\n",
+            encoding="utf-8",
+        )
+        app_dir = tdir / "app_unrestricted"
+        app_dir.mkdir()
+        (app_dir / "k.kcl").write_text(
+            "package {\n"
+            "    name = \"app_unrestricted\"\n"
+            "    version = \"0.1.0\"\n"
+            "}\n"
+            "dependencies {\n"
+            "    dep_pure = { path = \"../dep_pure\" }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (app_dir / "main.k").write_text(
+            "import dep_pure;\n"
+            "fn main() { let _ = dep_pure::sneak(); }\n",
+            encoding="utf-8",
+        )
+        r_dep = subprocess.run([str(k_exe), "check", "--diagnostics", "json", str(app_dir / "main.k")],
+                               capture_output=True, text=True)
+        assert r_dep.returncode != 0, "dependency exceeding its own k.kcl capabilities = \"\" must fail"
+        dep_arr = json.loads(r_dep.stdout)
+        assert any(d.get("code") == "cap_budget_exceeded" for d in dep_arr), f"expected dep cap_budget_exceeded: {dep_arr}"
+
     print("cli_test_parallel_cov_e2e ok")
     return 0
 

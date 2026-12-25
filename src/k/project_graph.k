@@ -9,9 +9,10 @@ import .host_hooks;
 import .project_manifest;
 
 struct KpNode {
-    name:    u8[..127] = "", path: u8[..4095] = "", source: u8[..2047] = "",
-    version: u8[..255] = "", commit: u8[..40] = "", digest: u8[..64] = "",
-    request: u8[..256] = "", is_root: bool = false, visible: bool = false,
+    name:     u8[..127] = "", path: u8[..4095] = "", source: u8[..2047] = "",
+    version:  u8[..255] = "", commit: u8[..40] = "", digest: u8[..64] = "",
+    request:  u8[..256] = "", is_root: bool = false, visible: bool = false,
+    has_caps: bool      = false, caps_mask: u32 = 0,
 }
 struct KpEdge { parent: i64, child: i64, dev: bool, rule: u8[..255] = "" }
 struct KpChoice { index: i64 = 0, count: i64 = 0 }
@@ -208,6 +209,7 @@ fn kp_root(path: const u8[:], nodes: KpNode[>..<]&, err: u8[>..]&) -> bool {
     if nodes.len > 0 && m.workspace { return kp_fail(err, "nested workspace"); }
     if nodes.len >= 4096 || path.len > 4095 || kp_index(nodes, m.name) >= 0 { return kp_fail(err, str("duplicate project or invalid path ", m.name)); }
     var n = KpNode { .. }; n.is_root = true; n.name = m.name; n.path = path; n.version = m.version[..];
+    n.has_caps = m.has_caps; n.caps_mask = m.caps_mask;
     nodes.push(n); return true;
 }
 fn kp_same_source(local: bool, n: KpNode&, chosen: KpNode&) -> bool {
@@ -232,6 +234,8 @@ fn kp_graph(base: const u8[:], lock: const u8[:], mode: KpMode, nodes: KpNode[>.
             if parent.is_root {
                 if parent.name[..] != meta.name[..] || parent.version[..] != meta.version[..] { return kp_fail(err, "workspace changed"); }
                 nodes[at].digest = meta.snapshot;
+                nodes[at].has_caps = meta.has_caps;
+                nodes[at].caps_mask = meta.caps_mask;
                 for member in members {
                     let dir = kp_join(base, member.path); var canonical = str("");
                     if !realpath(dir, canonical) || !kp_path_eq(canonical[..], dir[..]) { return kp_fail(err, "missing or symlinked workspace member"); }
@@ -271,6 +275,8 @@ fn kp_graph(base: const u8[:], lock: const u8[:], mode: KpMode, nodes: KpNode[>.
                     if !kp_read(n.path, child, nested, more, err) { return false; }
                     if n.version.len > 0 && n.version[..] != child.version[..] { return kp_fail(err, str("release tag disagrees with manifest of ", d.name)); }
                     n.version = child.version[..];
+                    n.has_caps = child.has_caps;
+                    n.caps_mask = child.caps_mask;
                 }
                 nodes.push(n);
             }

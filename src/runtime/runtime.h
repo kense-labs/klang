@@ -1461,6 +1461,8 @@ K_API int64_t k_fmt_quoted(uint8_t *dst, const uint8_t *s, int64_t n);
 
 /* print(...) (§3.7): the whole line, rendered first, in one write. */
 K_API void k_out_bytes(const uint8_t *p, int64_t len);
+typedef int (*k_out_hook_fn)(const uint8_t *p, int64_t len);
+K_API void k_set_out_hook(k_out_hook_fn fn);
 
 /* Byte search behind std's find_any and find_pair (runtime_impl.h): the
    first i < n with p[i] in the set, or with p[i] in a and p[i + d] in b

@@ -19672,6 +19672,8 @@ recursive fn tc_inject_provide_hooks(blk_nid: u32) {
                             p_ns = "testing"; p_enter = "provide_env_enter"; p_exit = "provide_env_exit"; p_tok = "__k_prov_env";
                         } else if sh_bytes_eq(st_qn, "testing::FakeRng") {
                             p_ns = "testing"; p_enter = "provide_rand_enter"; p_exit = "provide_rand_exit"; p_tok = "__k_prov_rand";
+                        } else if sh_bytes_eq(st_qn, "testing::CaptureConsole") {
+                            p_ns = "testing"; p_enter = "provide_console_enter"; p_exit = "provide_console_exit"; p_tok = "__k_prov_con";
                         }
                         if p_enter.len > 0 {
                             let fi = sn.fileidx;
@@ -20112,6 +20114,7 @@ fn tc_make_err_return_stmt(caller_res_en: u32, err_payload_nid: u32,
     let roff, rlen = ast_commit_nodes(nbase);
     let ret_n = ast_new_node(AstNode {
         kind:    NK_RETURN,
+        flags:   NF_FLAG1,
         fileidx: fileidx,
         line:    line,
         col:     col,
@@ -20234,15 +20237,38 @@ recursive fn tc_check_fail_node(nid: u32) -> TcVal {
     tc_flow_pop(lm, gm, km);
     if tc_stopped() { return tc_val_void(); }
 
+    var ev_ty = ev.type_id;
+    if ev_ty != NO_ID && ev_ty < g_ast_types.len && g_ast_types[ev_ty as i64].kind == TY_VARIANT {
+        ev_ty = g_ast_types[ev_ty as i64].sub;
+    }
     var err_payload = n.a;
-    if cur_en.fails_err_enum != NO_ID {
+    let single_mismatch = cur_en.fails_err_enum == NO_ID && ev_ty != NO_ID && ev_ty < g_ast_types.len &&
+                          (g_ast_types[ev_ty as i64].kind == TY_ENUM || g_ast_types[ev_ty as i64].kind == TY_STRUCT) &&
+                          tc_fails_find_err_idx(caller_res_en, ev_ty) < 0;
+    if cur_en.fails_err_enum != NO_ID || single_mismatch {
         let idx = tc_fails_find_err_idx(caller_res_en, ev.type_id);
         if idx < 0 {
+            var etstr: u8[>..<] = [];
+            tc_append_type_str(etstr, ev_ty);
             g_tc_msg.clear();
             g_tc_msg.append("unhandled error: fail type ");
-            tc_append_type_str(g_tc_msg, ev.type_id);
+            g_tc_msg.append(etstr[..]);
             g_tc_msg.append(" is not declared in fails { ... }");
             tc_error_node(nid, g_tc_msg[..]);
+            let cur_sp = tc_cur_spec();
+            if cur_sp != NO_ID && cur_sp < g_tc_specs.len {
+                let cf = g_ast_fns[g_tc_specs[cur_sp as i64].fn_id as i64];
+                if cf.fails_rbrace_ln > 0 {
+                    var ftitle: u8[>..] = "Add '";
+                    ftitle.append(etstr[..]);
+                    ftitle.append("' to fails clause");
+                    var frepl: u8[>..] = ", ";
+                    frepl.append(etstr[..]);
+                    frepl.append(" ");
+                    ast_attach_last_diag_fix(ftitle[..], cf.fileidx, cf.fails_rbrace_ln, cf.fails_rbrace_col,
+                                             cf.fails_rbrace_ln, cf.fails_rbrace_col, frepl[..]);
+                }
+            }
             return tc_val_void();
         }
         err_payload = tc_make_variant_structlit(cur_en.fails_err_enum, idx as u32, "val", n.a, n.fileidx, n.line, n.col);
@@ -20252,6 +20278,7 @@ recursive fn tc_check_fail_node(nid: u32) -> TcVal {
     g_tmp_nodes.push(res_lit);
     let roff, rlen = ast_commit_nodes(nbase);
     g_ast_nodes[nid as i64].kind = NK_RETURN;
+    g_ast_nodes[nid as i64].flags = g_ast_nodes[nid as i64].flags | NF_FLAG1;
     g_ast_nodes[nid as i64].a = roff;
     g_ast_nodes[nid as i64].b = rlen;
     g_ast_nodes[nid as i64].c = NO_ID;
@@ -20304,7 +20331,7 @@ recursive fn tc_check_try_prop(nid: u32, expected: u32) -> TcVal {
         let rbase = g_tmp_nodes.len;
         g_tmp_nodes.push(null_n2);
         let roff, rlen = ast_commit_nodes(rbase);
-        let ret_null = ast_new_node(AstNode { kind: NK_RETURN, fileidx: n.fileidx, line: n.line, col: n.col, a: roff, b: rlen });
+        let ret_null = ast_new_node(AstNode { kind: NK_RETURN, flags: NF_FLAG1, fileidx: n.fileidx, line: n.line, col: n.col, a: roff, b: rlen });
         let tb_base = g_tmp_nodes.len;
         g_tmp_nodes.push(ret_null);
         let tboff, tblen = ast_commit_nodes(tb_base);

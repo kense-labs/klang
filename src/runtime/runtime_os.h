@@ -283,6 +283,7 @@ typedef struct k_vfs {
 
 static K_TLS k_vfs *g_k_tls_vfs;
 static K_TLS uint64_t g_k_provide_seq;
+static int k_vconsole_write(int is_err, const uint8_t *p, int64_t len);
 
 static void k_vfs_release(k_vfs *v) {
     if (!v) return;
@@ -1554,11 +1555,13 @@ K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out) {
 }
 
 K_API void k_os_write_stdout(sl_u8 s) {
-    if (s.len > 0) fwrite(s.data, 1, (size_t)s.len, stdout);
+    if (s.len <= 0 || k_vconsole_write(0, s.data, s.len)) return;
+    fwrite(s.data, 1, (size_t)s.len, stdout);
 }
 
 K_API void k_os_write_stderr(sl_u8 s) {
-    if (s.len > 0) fwrite(s.data, 1, (size_t)s.len, stderr);
+    if (s.len <= 0 || k_vconsole_write(1, s.data, s.len)) return;
+    fwrite(s.data, 1, (size_t)s.len, stderr);
 }
 
 K_API void k_os_flush_stdout(void) { fflush(stdout); }
@@ -5044,16 +5047,216 @@ K_API uint64_t k_provide_rand_state(uint64_t id) {
     return st;
 }
 
+/* Thread-local scoped console capture stack for `provide { Console = cap }`. */
+typedef struct k_vconsole {
+    struct k_vconsole *prev;
+    uint64_t id;
+    int64_t refcount;
+    uint8_t *out_buf; int64_t out_len, out_cap;
+    uint8_t *err_buf; int64_t err_len, err_cap;
+} k_vconsole;
+
+static K_TLS k_vconsole *g_k_tls_vconsole;
+
+static void k_vconsole_release(k_vconsole *c) {
+    if (!c) return;
+    K_PROV_LOCK();
+    int dead = (--c->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    free(c->out_buf);
+    free(c->err_buf);
+    free(c);
+}
+
+static void k_vbuf_append(uint8_t **buf, int64_t *len, int64_t *cap, const uint8_t *p, int64_t n) {
+    if (n <= 0) return;
+    if (*len + n > *cap) {
+        int64_t nc = *cap ? *cap * 2 : 256;
+        while (nc < *len + n) nc *= 2;
+        uint8_t *nb = (uint8_t *)realloc(*buf, (size_t)nc);
+        if (!nb) return;
+        *buf = nb; *cap = nc;
+    }
+    memcpy(*buf + *len, p, (size_t)n);
+    *len += n;
+}
+
+static int k_vconsole_write(int is_err, const uint8_t *p, int64_t len) {
+    k_vconsole *c = g_k_tls_vconsole;
+    if (!c) return 0;
+    K_PROV_LOCK();
+    if (is_err) k_vbuf_append(&c->err_buf, &c->err_len, &c->err_cap, p, len);
+    else k_vbuf_append(&c->out_buf, &c->out_len, &c->out_cap, p, len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+static int k_vconsole_out_hook(const uint8_t *p, int64_t len) {
+    return k_vconsole_write(0, p, len);
+}
+
+K_API uint64_t k_provide_console_push(void) {
+    k_vconsole *c = (k_vconsole *)calloc(1, sizeof(*c));
+    if (!c) return 0;
+    c->id = ++g_k_provide_seq;
+    c->refcount = 1;
+    c->prev = g_k_tls_vconsole;
+    g_k_tls_vconsole = c;
+    k_set_out_hook(k_vconsole_out_hook);
+    k_provide_register_threads();
+    return c->id;
+}
+
+K_API void k_provide_console_pop(uint64_t id, k_rref out_dst, k_rref err_dst) {
+    k_vconsole **pp = &g_k_tls_vconsole;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return;
+    k_vconsole *c = *pp;
+    *pp = c->prev;
+    c->prev = NULL;
+    K_PROV_LOCK();
+    if (c->out_len > 0) k_bld_append(out_dst, c->out_buf, c->out_len);
+    if (c->err_len > 0) k_bld_append(err_dst, c->err_buf, c->err_len);
+    K_PROV_UNLOCK();
+    k_vconsole_release(c);
+}
+
+/* Thread-local scoped loopback HTTP router stack for `provide { Net = lb }`. */
+typedef struct {
+    char *method, *path, *ct;
+    uint8_t *body;
+    int64_t m_len, p_len, ct_len, b_len;
+    int32_t status;
+} k_vnet_route;
+
+typedef struct k_vnet {
+    struct k_vnet *prev;
+    uint64_t id;
+    int64_t refcount;
+    k_vnet_route *routes;
+    int64_t count, cap;
+    int64_t hits;
+} k_vnet;
+
+static K_TLS k_vnet *g_k_tls_vnet;
+
+static void k_vnet_release(k_vnet *n) {
+    if (!n) return;
+    K_PROV_LOCK();
+    int dead = (--n->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (int64_t i = 0; i < n->count; i++) {
+        free(n->routes[i].method);
+        free(n->routes[i].path);
+        free(n->routes[i].ct);
+        free(n->routes[i].body);
+    }
+    free(n->routes);
+    free(n);
+}
+
+static int k_vnet_eq_ci(const char *a, int64_t al, const uint8_t *b, int64_t bl) {
+    if (al != bl) return 0;
+    for (int64_t i = 0; i < al; i++) {
+        uint8_t ca = (uint8_t)a[i], cb = b[i];
+        if (ca >= 'A' && ca <= 'Z') ca = (uint8_t)(ca + 32);
+        if (cb >= 'A' && cb <= 'Z') cb = (uint8_t)(cb + 32);
+        if (ca != cb) return 0;
+    }
+    return 1;
+}
+
+static char *k_vnet_dup(sl_u8 s) {
+    char *p = (char *)malloc((size_t)(s.len > 0 ? s.len : 1));
+    if (p && s.len > 0) memcpy(p, s.data, (size_t)s.len);
+    return p;
+}
+
+K_API uint64_t k_provide_net_push(void) {
+    k_vnet *n = (k_vnet *)calloc(1, sizeof(*n));
+    if (!n) return 0;
+    n->id = ++g_k_provide_seq;
+    n->refcount = 1;
+    n->prev = g_k_tls_vnet;
+    g_k_tls_vnet = n;
+    k_provide_register_threads();
+    return n->id;
+}
+
+K_API uint8_t k_provide_net_add_route(uint64_t id, sl_u8 method, sl_u8 path, int32_t status, sl_u8 content_type, sl_u8 body) {
+    k_vnet *n = g_k_tls_vnet;
+    while (n && n->id != id) n = n->prev;
+    if (!n) return 0;
+    K_PROV_LOCK();
+    if (n->count == n->cap) {
+        int64_t nc = n->cap ? n->cap * 2 : 8;
+        k_vnet_route *nr = (k_vnet_route *)realloc(n->routes, (size_t)nc * sizeof(*nr));
+        if (!nr) { K_PROV_UNLOCK(); return 0; }
+        n->routes = nr; n->cap = nc;
+    }
+    k_vnet_route *r = &n->routes[n->count];
+    r->method = k_vnet_dup(method); r->m_len = method.len;
+    r->path = k_vnet_dup(path); r->p_len = path.len;
+    r->ct = k_vnet_dup(content_type); r->ct_len = content_type.len;
+    r->body = (uint8_t *)k_vnet_dup(body); r->b_len = body.len;
+    r->status = status;
+    n->count++;
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+K_API uint8_t k_provide_net_active(void) {
+    return g_k_tls_vnet != NULL ? 1 : 0;
+}
+
+K_API int32_t k_provide_net_dispatch(sl_u8 method, sl_u8 path, k_rref ct_out, k_rref body_out) {
+    k_vnet *n = g_k_tls_vnet;
+    if (!n) return 0;
+    K_PROV_LOCK();
+    n->hits++;
+    for (int64_t i = 0; i < n->count; i++) {
+        k_vnet_route *r = &n->routes[i];
+        int m_ok = (r->m_len == 1 && r->method[0] == '*') || k_vnet_eq_ci(r->method, r->m_len, method.data, method.len);
+        if (m_ok && r->p_len == path.len && (r->p_len == 0 || memcmp(r->path, path.data, (size_t)r->p_len) == 0)) {
+            if (r->ct_len > 0) k_bld_append(ct_out, r->ct, r->ct_len);
+            if (r->b_len > 0) k_bld_append(body_out, r->body, r->b_len);
+            int32_t st = r->status;
+            K_PROV_UNLOCK();
+            return st;
+        }
+    }
+    K_PROV_UNLOCK();
+    return 404;
+}
+
+K_API int64_t k_provide_net_pop(uint64_t id) {
+    k_vnet **pp = &g_k_tls_vnet;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return 0;
+    k_vnet *n = *pp;
+    *pp = n->prev;
+    n->prev = NULL;
+    K_PROV_LOCK();
+    int64_t hits = n->hits;
+    K_PROV_UNLOCK();
+    k_vnet_release(n);
+    return hits;
+}
+
 #if K_NEED_THREADS
 typedef struct {
     k_vfs *vfs;
     k_vclock *vclk;
     k_venv *venv;
     k_vrand *vrand;
+    k_vconsole *vcon;
+    k_vnet *vnet;
 } k_provide_bundle;
 
 static void *k_provide_thread_capture(void) {
-    if (!g_k_tls_vfs && !g_k_tls_vclock && !g_k_tls_venv && !g_k_tls_vrand) return NULL;
+    if (!g_k_tls_vfs && !g_k_tls_vclock && !g_k_tls_venv && !g_k_tls_vrand && !g_k_tls_vconsole && !g_k_tls_vnet) return NULL;
     k_provide_bundle *b = (k_provide_bundle *)calloc(1, sizeof(*b));
     if (!b) return NULL;
     K_PROV_LOCK();
@@ -5061,6 +5264,8 @@ static void *k_provide_thread_capture(void) {
     if (g_k_tls_vclock) { g_k_tls_vclock->refcount++; b->vclk = g_k_tls_vclock; }
     if (g_k_tls_venv) { g_k_tls_venv->refcount++; b->venv = g_k_tls_venv; }
     if (g_k_tls_vrand) { g_k_tls_vrand->refcount++; b->vrand = g_k_tls_vrand; }
+    if (g_k_tls_vconsole) { g_k_tls_vconsole->refcount++; b->vcon = g_k_tls_vconsole; }
+    if (g_k_tls_vnet) { g_k_tls_vnet->refcount++; b->vnet = g_k_tls_vnet; }
     K_PROV_UNLOCK();
     return b;
 }
@@ -5071,6 +5276,8 @@ static void k_provide_thread_attach(void *p) {
     g_k_tls_vclock = b->vclk;
     g_k_tls_venv = b->venv;
     g_k_tls_vrand = b->vrand;
+    g_k_tls_vconsole = b->vcon;
+    g_k_tls_vnet = b->vnet;
 }
 
 static void k_provide_thread_detach(void *p) {
@@ -5079,10 +5286,14 @@ static void k_provide_thread_detach(void *p) {
     g_k_tls_vclock = NULL;
     g_k_tls_venv = NULL;
     g_k_tls_vrand = NULL;
+    g_k_tls_vconsole = NULL;
+    g_k_tls_vnet = NULL;
     k_vfs_release(b->vfs);
     k_vclock_release(b->vclk);
     k_venv_release(b->venv);
     k_vrand_release(b->vrand);
+    k_vconsole_release(b->vcon);
+    k_vnet_release(b->vnet);
     free(b);
 }
 

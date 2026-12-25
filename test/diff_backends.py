@@ -3636,6 +3636,52 @@ fn main() {
         verify_multi_backend(exe, nat_src, "1\n1\n1\n1", check_native=True)
         print("  [E2E PASS] v1.3 Track 6 native backend (enum ==, nested struct ==, fixed root struct) verified across all 5 backends")
 
+    # 37. v1.4 Track 6: Native backend parity for payload enum ==, composite slice ==, errdefer+fails,
+    #     AND cross-compiling Linux ARM64 ELF64 PIE (`--target aarch64-unknown-linux-gnu`)!
+    with tempfile.TemporaryDirectory(prefix="klang_v14_nat_") as td_v14:
+        v14_src = Path(td_v14) / "v14_native_parity.k"
+        v14_src.write_text(
+            "enum Val { Empty, Num { n: i64 = 0 }, Pair { a: i32 = 0, b: f64 = 0.0 } }\n"
+            "struct Item { id: i32 = 0, v: Val = Val.Empty {} }\n"
+            "enum CalcErr { Neg }\n"
+            "fn run_errdefer(x: i64, log: i64&) -> i64 fails { CalcErr } {\n"
+            "    errdefer { log += 100; }\n"
+            "    if x < 0 { fail CalcErr.Neg; }\n"
+            "    return x + 1;\n"
+            "}\n"
+            "fn main() {\n"
+            "    let e1: Val = Val.Pair { a: 3, b: 1.5 };\n"
+            "    let e2: Val = Val.Pair { a: 3, b: 1.5 };\n"
+            "    let e3: Val = Val.Pair { a: 3, b: 2.5 };\n"
+            "    let e4: Val = Val.Num { n: 3 };\n"
+            "    let s1: Item[2] = [Item { id: 1, v: e1 }, Item { id: 2, v: e4 }];\n"
+            "    let s2: Item[2] = [Item { id: 1, v: e2 }, Item { id: 2, v: Val.Num { n: 3 } }];\n"
+            "    let s3: Item[2] = [Item { id: 1, v: e3 }, Item { id: 2, v: e4 }];\n"
+            "    var log: i64 = 0;\n"
+            "    let r_ok = run_errdefer(5, log) catch |_e| { -1 };\n"
+            "    let r_bad = run_errdefer(-1, log) catch |_e| { -9 };\n"
+            "    print(if e1 == e2 && e1 != e3 && e1 != e4 { 1 } else { 0 });\n"
+            "    print(if s1[..] == s2[..] && s1[..] != s3[..] { 1 } else { 0 });\n"
+            "    print(if r_ok == 6 && r_bad == -9 && log == 100 { 1 } else { 0 });\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(exe, v14_src, "1\n1\n1", check_native=True)
+        # Cross-emit Linux ARM64 ELF64 PIE and validate ELF header (ET_DYN, EM_AARCH64=183, ld-linux-aarch64)
+        elf_a64 = Path(td_v14) / "v14_linux_arm64"
+        r_a64 = subprocess.run(
+            [str(exe), "build", "--backend=native", "--target", "aarch64-unknown-linux-gnu", str(v14_src), "-o", str(elf_a64)],
+            capture_output=True, text=True,
+        )
+        assert r_a64.returncode == 0 and elf_a64.exists(), f"Linux ARM64 ELF64 build failed:\n{r_a64.stdout}\n{r_a64.stderr}"
+        raw_elf = elf_a64.read_bytes()
+        assert raw_elf[:4] == b"\x7fELF" and raw_elf[4] == 2 and raw_elf[5] == 1, "bad ELF64 ident"
+        e_type = int.from_bytes(raw_elf[16:18], "little")
+        e_mach = int.from_bytes(raw_elf[18:20], "little")
+        assert e_type == 3 and e_mach == 183, f"expected ET_DYN(3)+EM_AARCH64(183), got {e_type}/{e_mach}"
+        assert b"/lib/ld-linux-aarch64.so.1\x00" in raw_elf, "missing AArch64 dynamic linker"
+        print("  [E2E PASS] v1.4 Track 6 native backend (payload enum ==, composite slice ==, errdefer+fails, Linux ARM64 ELF64) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

@@ -242,6 +242,8 @@ extern fn rt_provide_env_entry(id: u64, idx: i64, name_out: u8[>..]&, val_out: u
 extern fn rt_provide_rand_push(seed: u64) -> u64 = "k_provide_rand_push";
 extern fn rt_provide_rand_pop(id: u64) -> u64 = "k_provide_rand_pop";
 extern fn rt_provide_rand_state(id: u64) -> u64 = "k_provide_rand_state";
+extern fn rt_provide_console_push() -> u64 = "k_provide_console_push";
+extern fn rt_provide_console_pop(id: u64, out_dst: u8[>..]&, err_dst: u8[>..]&) = "k_provide_console_pop";
 
 pure fn provide_depth_valid(depth: i64) -> bool
     requires non_neg: depth >= 0
@@ -644,6 +646,15 @@ fn capture_console_write(cc: CaptureConsole&, msg: const u8[:]) {
 
 fn capture_console_write_err(cc: CaptureConsole&, msg: const u8[:]) {
     cc.stderr_buf.append(msg);
+}
+
+fn provide_console_enter(cc: CaptureConsole&) -> u64 {
+    let _ = cc;
+    return rt_provide_console_push();
+}
+
+fn provide_console_exit(tok: u64, cc: CaptureConsole&) {
+    rt_provide_console_pop(tok, cc.stdout_buf, cc.stderr_buf);
 }
 
 // ============================================================================

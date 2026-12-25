@@ -871,6 +871,8 @@ struct TcPendingWarn {
     dep_fidx:  i32     = -1, // >= 0 if depends on outer cast
     dep_line:  u32     = 0,
     dep_col:   u32     = 0,
+    fix_line:  u32     = 0,  // start of removable ` as T` span (0 = no quick fix)
+    fix_col:   u32     = 0,
 }
 
 struct TcQueueRecv {

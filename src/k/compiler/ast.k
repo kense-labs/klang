@@ -119,7 +119,7 @@ const NK_FORLOOP:       u8 = 23;
 const NK_CONSTFOR:      u8 = 24;
 const NK_CONSTIF:       u8 = 25;
 const NK_CONSTQUERY:    u8 = 26;
-const NK_RETURN:        u8 = 27;
+const NK_RETURN:        u8 = 27; // NF_FLAG1 = error-path return (fail / ? -> fires errdefer)
 const NK_BREAK:         u8 = 28;
 const NK_CONTINUE:      u8 = 29;
 const NK_DEFER:         u8 = 30;

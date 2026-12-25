@@ -9,13 +9,15 @@ fn read_service_mode(out: u8[>..]&) -> bool needs { Env } {
 
 thread_fn worker_in_sandbox(dummy: i64) {
     let _ = dummy;
-    // Worker inherits parent's MemFs, FakeClock, FakeEnv, and FakeRng!
+    // Worker inherits parent's MemFs, FakeClock, FakeEnv, FakeRng, and CaptureConsole!
     var mv: u8[>..] = [];
     assert(env("K_WAVE36_MODE", mv) && mv[..] == "hermetic");
     assert(clock_ns() == 987654321);
     assert(write_file("worker_note.txt", "from_worker"));
     let r = random_seed();
     assert(r != 0);
+    print("worker_print");
+    write_stderr("worker_err");
 }
 
 fn test_provide_env_and_rand() {
@@ -60,12 +62,16 @@ fn test_provide_env_and_rand() {
     }
     assert(a1 == a2 && b1[..] == b2[..]);
 
-    // Transparent Env + nested shadowing + child-thread inheritance of Fs/Clock/Env/Rand
+    // Transparent Env + Console + nested shadowing + child-thread inheritance of Fs/Clock/Env/Rand/Console
     var mem = testing::MemFs { .. };
     var clk = testing::FakeClock { now_ns: 987654321 };
     var rng = testing::FakeRng { seed: 777 };
+    var cap = testing::CaptureConsole { .. };
 
-    provide { Fs = mem, Clock = &clk, Env = fenv, Rand = &rng } {
+    provide { Fs = mem, Clock = &clk, Env = fenv, Rand = &rng, Console = cap } {
+        print("parent_out");
+        write_stdout("raw_out;");
+        write_stderr("parent_err;");
         v.clear();
         assert(read_service_mode(v) && v[..] == "hermetic");
         assert(setenv("RUNTIME_KEY", "live"));
@@ -84,13 +90,17 @@ fn test_provide_env_and_rand() {
         v.clear();
         assert(env("K_WAVE36_MODE", v) && v[..] == "hermetic");
 
-        // Spawned OS worker thread inherits Fs, Clock, Env, and Rand cleanly!
+        // Spawned OS worker thread inherits Fs, Clock, Env, Rand, and Console cleanly!
         let tid = thread_spawn(worker_in_sandbox, 1);
         thread_wait(tid);
 
         var note: u8[>..] = [];
         assert(read_file("worker_note.txt", note) && note[..] == "from_worker");
     }
+
+    // Console capture collected both parent and child output without leaking to host stdout/stderr
+    assert(cap.stdout_buf[..] == "parent_out\nraw_out;worker_print\n");
+    assert(cap.stderr_buf[..] == "parent_err;worker_err");
 
     // Synced back after provide exits; host process env untouched
     v.clear();

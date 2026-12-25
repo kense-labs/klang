@@ -256,6 +256,39 @@ struct AstPatItem_g {
 };
 
 typedef AstMark_g *r_AstMark_g K_ALIGN1;
+typedef struct AstStruct_g AstStruct_g;
+struct AstStruct_g {
+    AstSpan_g name_g;
+    AstSpan_g ns_g;
+    AstSpan_g qname_g;
+    AstSpan_g doc_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+    int32_t fileidx_g;
+    uint8_t is_root_g;
+    uint8_t broken_g;
+    uint8_t is_unknown_g;
+    uint8_t task_frame_g;
+    uint8_t task_erased_g;
+    uint8_t callable_inline_g;
+    uint8_t deco_target_g;
+    int32_t callable_arity_g;
+    uint32_t closure_fn_g;
+    uint32_t task_join_g;
+    uint32_t deco_sig_g;
+    uint32_t deco_wrapper_g;
+    uint32_t generics_off_g;
+    uint32_t generics_len_g;
+    uint32_t fields_off_g;
+    uint32_t fields_len_g;
+    uint32_t invs_off_g;
+    uint32_t invs_len_g;
+    uint32_t decos_off_g;
+    uint32_t decos_len_g;
+};
+
 typedef struct TcSymSlot_g TcSymSlot_g;
 typedef struct { TcSymSlot_g *data; int64_t len; } sl_TcSymSlot_g;
 
@@ -701,6 +734,10 @@ struct AstFn_g {
     uint32_t fails_err_enum_g;
     uint32_t fails_ok_ty_g;
     uint32_t caps_mask_g;
+    uint32_t needs_rbrace_ln_g;
+    uint32_t needs_rbrace_col_g;
+    uint32_t fails_rbrace_ln_g;
+    uint32_t fails_rbrace_col_g;
 };
 
 typedef uint8_t *r_u8 K_ALIGN1;
@@ -1522,6 +1559,8 @@ struct KpNode_g {
     l256_u8 request_g;
     uint8_t is_root_g;
     uint8_t visible_g;
+    uint8_t has_caps_g;
+    uint32_t caps_mask_g;
 };
 
 typedef struct KpEdge_g KpEdge_g;
@@ -1644,6 +1683,7 @@ struct CliDiagBag_g {
     k_rref str_buf_g;
     k_rref diags_g;
     k_rref rels_g;
+    k_rref fixes_g;
     k_rref warned_nul_g;
     k_rref detail_key_g;
     k_rref detail_json_g;
@@ -1927,6 +1967,8 @@ struct ProgPackage_g {
     AstSpan_g root_g;
     uint8_t is_stdlib_g;
     uint8_t main_thread_only_g;
+    uint8_t has_caps_g;
+    uint32_t caps_mask_g;
 };
 
 typedef struct ProgDylib_g ProgDylib_g;
@@ -1961,6 +2003,8 @@ struct AstDiag_g {
     uint8_t is_warn_g;
     uint32_t rel_off_g;
     uint32_t rel_len_g;
+    uint32_t fix_off_g;
+    uint32_t fix_len_g;
 };
 
 typedef struct ProgFile_g ProgFile_g;
@@ -2053,39 +2097,6 @@ struct AstNsAlias_g {
     int32_t fileidx_g;
     uint32_t target_line_g;
     uint32_t target_col_g;
-};
-
-typedef struct AstStruct_g AstStruct_g;
-struct AstStruct_g {
-    AstSpan_g name_g;
-    AstSpan_g ns_g;
-    AstSpan_g qname_g;
-    AstSpan_g doc_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    uint32_t end_line_g;
-    uint32_t end_col_g;
-    int32_t fileidx_g;
-    uint8_t is_root_g;
-    uint8_t broken_g;
-    uint8_t is_unknown_g;
-    uint8_t task_frame_g;
-    uint8_t task_erased_g;
-    uint8_t callable_inline_g;
-    uint8_t deco_target_g;
-    int32_t callable_arity_g;
-    uint32_t closure_fn_g;
-    uint32_t task_join_g;
-    uint32_t deco_sig_g;
-    uint32_t deco_wrapper_g;
-    uint32_t generics_off_g;
-    uint32_t generics_len_g;
-    uint32_t fields_off_g;
-    uint32_t fields_len_g;
-    uint32_t invs_off_g;
-    uint32_t invs_len_g;
-    uint32_t decos_off_g;
-    uint32_t decos_len_g;
 };
 
 typedef struct AstEnum_g AstEnum_g;
@@ -2618,6 +2629,8 @@ struct TcPendingWarn_g {
     int32_t dep_fidx_g;
     uint32_t dep_line_g;
     uint32_t dep_col_g;
+    uint32_t fix_line_g;
+    uint32_t fix_col_g;
 };
 
 typedef struct { TcRoots_g *data; int64_t len; } sl_TcRoots_g;
@@ -2771,6 +2784,19 @@ struct TcCondRebind_g {
     uint32_t nid_g;
     uint32_t vid_g;
 };
+
+typedef struct AstDiagFix_g AstDiagFix_g;
+struct AstDiagFix_g {
+    AstSpan_g title_g;
+    AstSpan_g replacement_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+};
+
+typedef struct { uint32_t e[48]; } a48_u32;
 
 typedef struct TcDeferMention_g TcDeferMention_g;
 struct TcDeferMention_g {
@@ -3292,14 +3318,14 @@ struct VsmtBind_g {
     int64_t len_g;
 };
 
+typedef struct { int64_t e[16]; } a16_i64;
+
 typedef struct VsmtQBind_g VsmtQBind_g;
 struct VsmtQBind_g {
     uint32_t vid_g;
     AstSpan_g name_g;
     int64_t qid_g;
 };
-
-typedef struct { int64_t e[16]; } a16_i64;
 
 typedef struct McFallbackRec_g McFallbackRec_g;
 struct McFallbackRec_g {
@@ -3875,6 +3901,8 @@ struct KpMeta_g {
     int64_t regular_g;
     int64_t development_g;
     uint8_t workspace_g;
+    uint8_t has_caps_g;
+    uint32_t caps_mask_g;
 };
 
 typedef struct KpMember_g KpMember_g;
@@ -4090,6 +4118,22 @@ struct LspPubDiag_g {
     int32_t root_id_g;
 };
 
+typedef struct LspPubFix_g LspPubFix_g;
+struct LspPubFix_g {
+    uint32_t uri_off_g;
+    uint32_t uri_len_g;
+    uint32_t title_off_g;
+    uint32_t title_len_g;
+    uint32_t repl_off_g;
+    uint32_t repl_len_g;
+    uint32_t diag_line_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+    int32_t root_id_g;
+};
+
 typedef struct LspRefHit_g LspRefHit_g;
 struct LspRefHit_g {
     int32_t snap_id_g;
@@ -4125,6 +4169,8 @@ struct CliDiag_g {
     int64_t ecol_g;
     int64_t rel_start_g;
     int64_t rel_count_g;
+    int64_t fix_start_g;
+    int64_t fix_count_g;
 };
 
 typedef struct PlSource_g PlSource_g;
@@ -4138,6 +4184,19 @@ typedef struct CliDiagRel_g CliDiagRel_g;
 struct CliDiagRel_g {
     int64_t msg_o_g;
     int64_t msg_l_g;
+    int64_t fileidx_g;
+    int64_t line_g;
+    int64_t col_g;
+    int64_t eline_g;
+    int64_t ecol_g;
+};
+
+typedef struct CliDiagFix_g CliDiagFix_g;
+struct CliDiagFix_g {
+    int64_t title_o_g;
+    int64_t title_l_g;
+    int64_t repl_o_g;
+    int64_t repl_l_g;
     int64_t fileidx_g;
     int64_t line_g;
     int64_t col_g;
@@ -4169,6 +4228,8 @@ struct PlPkg_g {
     PlSpan_g exclude_g;
     uint8_t main_thread_only_g;
     PlSpan_g output_g;
+    uint8_t has_caps_g;
+    uint32_t caps_mask_g;
 };
 
 typedef struct PlDylib_g PlDylib_g;
@@ -4205,6 +4266,8 @@ struct crypto_Sha512_g6 {
 };
 
 typedef struct { uint64_t e[9]; } a9_u64;
+
+typedef struct { int64_t e[64]; } a64_i64;
 
 typedef struct DapFn_g DapFn_g;
 struct DapFn_g {

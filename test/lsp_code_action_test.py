@@ -2,6 +2,7 @@
 """E2E tests for v1.3 Track 1 (LSP @derive + refinements) & Track 3 (JSON fixes + LSP codeAction)."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -222,6 +223,70 @@ def main() -> int:
         assert r_bd.returncode != 0 and "@derive does not support field type on 'bad'" in r_bd.stderr, (
             f"expected fail-closed @derive diagnostic, got rc={r_bd.returncode}\n{r_bd.stderr}"
         )
+
+        # 6. v1.4 Track 5: machine-applicable quick fixes for `fail expr;` undeclared error & redundant `as T`
+        fail_decl_src = (
+            "enum ErrA { A }\n"
+            "enum ErrB { B }\n"
+            "fn bad_fail(flag: bool) -> i64 fails { ErrA } {\n"
+            "    if flag { fail ErrB.B; }\n"
+            "    return 1;\n"
+            "}\n"
+            "fn main() { let _ = bad_fail(false) catch |_e| { 0 }; }\n"
+        )
+        fail_decl_file = tdir / "fail_decl_fix.k"
+        fail_decl_file.write_text(fail_decl_src, encoding="utf-8")
+        r_fd = subprocess.run([str(k_exe), "check", "--diagnostics", "json", str(fail_decl_file)],
+                              capture_output=True, text=True)
+        assert r_fd.returncode != 0
+        fd_arr = json.loads(r_fd.stdout)
+        fd_diag = next(d for d in fd_arr if d.get("code") == "unhandled_failure")
+        assert fd_diag.get("fixes"), f"missing fix on fail expr undeclared error: {fd_diag}"
+        fd_ed = fd_diag["fixes"][0]["edits"][0]
+        fixed_fail_decl = apply_1based_edit(
+            fail_decl_src, fd_ed["line"], fd_ed["col"], fd_ed["endLine"], fd_ed["endCol"], fd_ed["replacement"]
+        )
+        fail_decl_file.write_text(fixed_fail_decl, encoding="utf-8")
+        r_fd2 = subprocess.run([str(k_exe), "check", str(fail_decl_file)], capture_output=True, text=True)
+        assert r_fd2.returncode == 0, f"applying fail_decl quick fix failed:\n{fixed_fail_decl}\n{r_fd2.stderr}"
+
+        cast_src = (
+            "fn main() {\n"
+            "    let x: i64 = 7;\n"
+            "    let y: i64 = x as i64;\n"
+            "    assert(y == 7);\n"
+            "}\n"
+        )
+        cast_file = tdir / "cast_fix.k"
+        cast_file.write_text(cast_src, encoding="utf-8")
+        r_cf = subprocess.run([str(k_exe), "check", "--diagnostics", "json", str(cast_file)],
+                              capture_output=True, text=True)
+        assert r_cf.returncode == 0
+        cf_arr = json.loads(r_cf.stdout)
+        cf_diag = next(d for d in cf_arr if "redundant `as i64`" in d.get("message", ""))
+        assert cf_diag.get("fixes"), f"missing fix on redundant cast warning: {cf_diag}"
+        cf_ed = cf_diag["fixes"][0]["edits"][0]
+        fixed_cast = apply_1based_edit(
+            cast_src, cf_ed["line"], cf_ed["col"], cf_ed["endLine"], cf_ed["endCol"], cf_ed["replacement"]
+        )
+        cast_file.write_text(fixed_cast, encoding="utf-8")
+        r_cf2 = subprocess.run([str(k_exe), "check", "--diagnostics", "json", str(cast_file)],
+                               capture_output=True, text=True)
+        assert r_cf2.returncode == 0 and json.loads(r_cf2.stdout) == [], (
+            f"applying redundant cast fix did not eliminate warning:\n{fixed_cast}\n{r_cf2.stdout}"
+        )
+
+        # 7. v1.4 Track 1 & 2: `--cross-check` (builtin+z3) parity on wave37 & wave38 when z3 is on PATH
+        if shutil.which("z3"):
+            w38 = Path(__file__).resolve().parent / "stdlib" / "stdlib_wave38_errdefer_fails_test.k"
+            for wf in (w37, w38):
+                rc_cc = subprocess.run(
+                    [str(k_exe), "verify", str(wf), "--cross-check", "--no-cache", "--stats"],
+                    capture_output=True, text=True,
+                )
+                assert rc_cc.returncode == 0 and "disagreements=0" in (rc_cc.stdout + rc_cc.stderr), (
+                    f"--cross-check failed on {wf.name}:\n{rc_cc.stdout}\n{rc_cc.stderr}"
+                )
 
     print("lsp_code_action_test ok")
     return 0

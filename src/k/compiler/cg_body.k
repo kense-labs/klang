@@ -15699,11 +15699,12 @@ recursive fn cg_gen_stmt2(nid: u32) {
     if k == NK_RETURN {
         let target_fn = g_tc_naux[nid as i64];
         let is_from = n.text.len > 0;
+        let is_err_ret = is_from || (n.flags & NF_FLAG1) != 0;
         var si = g_cg_cscopes.len - 1;
         while si >= 0 {
             if g_cg_cscopes[si].kind == CG_SC_IB && g_cg_cscopes[si].ibsf == target_fn {
                 if n.b > 0 { cg_gen_exit_value(g_ast_node_ids[n.a as i64], si as i32); }
-                cg_emit_exit_restores(si as i32, false, is_from);
+                cg_emit_exit_restores(si as i32, false, is_err_ret);
                 g_cg_cscopes[si].usedbrk = true;
                 cg_b_ind(); cg_b_s("goto "); cg_b_str(g_cg_cscopes[si].brklbl); cg_b_s(";\n");
                 g_cg_termjump = true;
@@ -15713,7 +15714,7 @@ recursive fn cg_gen_stmt2(nid: u32) {
             si -= 1;
         }
         if g_cg_curspec != NO_ID && target_fn == g_tc_specs[g_cg_curspec as i64].fn_id {
-            cg_gen_normal_return(n.a, n.b, is_from);
+            cg_gen_normal_return(n.a, n.b, is_err_ret);
             return;
         }
         cg_gen_from_return(nid);

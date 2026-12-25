@@ -557,6 +557,13 @@ K_API uint8_t k_provide_env_entry(uint64_t id, int64_t idx, k_rref name_out, k_r
 K_API uint64_t k_provide_rand_push(uint64_t seed);
 K_API uint64_t k_provide_rand_pop(uint64_t id);
 K_API uint64_t k_provide_rand_state(uint64_t id);
+K_API uint64_t k_provide_console_push(void);
+K_API void k_provide_console_pop(uint64_t id, k_rref out_dst, k_rref err_dst);
+K_API uint64_t k_provide_net_push(void);
+K_API uint8_t k_provide_net_add_route(uint64_t id, sl_u8 method, sl_u8 path, int32_t status, sl_u8 content_type, sl_u8 body);
+K_API uint8_t k_provide_net_active(void);
+K_API int32_t k_provide_net_dispatch(sl_u8 method, sl_u8 path, k_rref ct_out, k_rref body_out);
+K_API int64_t k_provide_net_pop(uint64_t id);
 K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inherit_env, sl_u8 stdin_data, uint8_t pipe_out, uint8_t pipe_err);
 K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags);
 K_API int32_t k_os_proc_poll(int64_t id, int32_t timeout_ms);

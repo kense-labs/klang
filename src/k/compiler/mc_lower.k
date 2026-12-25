@@ -950,15 +950,27 @@ fn mc_emit_runtime_helpers() {
         return;
     }
 
-    g_mc_imp_write = mc_intern_import("_write");
-    g_mc_imp_exit = mc_intern_import("_exit");
-    g_mc_imp_malloc = mc_intern_import("_malloc");
-    g_mc_imp_realloc = mc_intern_import("_realloc");
-    g_mc_imp_free = mc_intern_import("_free");
-    g_mc_imp_memcpy = mc_intern_import("_memcpy");
-    g_mc_imp_memmove = mc_intern_import("_memmove");
-    g_mc_imp_memset = mc_intern_import("_memset");
-    g_mc_imp_snprintf = mc_intern_import("_snprintf");
+    if mi_is_linux() {
+        g_mc_imp_write = mc_intern_import("write");
+        g_mc_imp_exit = mc_intern_import("exit");
+        g_mc_imp_malloc = mc_intern_import("malloc");
+        g_mc_imp_realloc = mc_intern_import("realloc");
+        g_mc_imp_free = mc_intern_import("free");
+        g_mc_imp_memcpy = mc_intern_import("memcpy");
+        g_mc_imp_memmove = mc_intern_import("memmove");
+        g_mc_imp_memset = mc_intern_import("memset");
+        g_mc_imp_snprintf = mc_intern_import("snprintf");
+    } else {
+        g_mc_imp_write = mc_intern_import("_write");
+        g_mc_imp_exit = mc_intern_import("_exit");
+        g_mc_imp_malloc = mc_intern_import("_malloc");
+        g_mc_imp_realloc = mc_intern_import("_realloc");
+        g_mc_imp_free = mc_intern_import("_free");
+        g_mc_imp_memcpy = mc_intern_import("_memcpy");
+        g_mc_imp_memmove = mc_intern_import("_memmove");
+        g_mc_imp_memset = mc_intern_import("_memset");
+        g_mc_imp_snprintf = mc_intern_import("_snprintf");
+    }
 
     // 1. __k_rt_write_all(x0=fd, x1=ptr, x2=len)
     mc_bind_label(g_mc_rt_write_all);
@@ -2024,77 +2036,158 @@ fn mc_is_fieldless_enum(tid: u32) -> bool {
     return true;
 }
 
-recursive fn mc_emit_struct_eq_at(sa: i64, sb: i64, base_off: i64, st_tid: u32,
-                                  ne_lbl: u32, fileidx: i32, line: u32) {
-    let si = mc_find_sinst(st_tid);
-    if si == NO_ID {
-        mc_fail(fileidx, line, "unresolved struct type in equality");
+recursive fn mc_emit_val_eq_at(sa: i64, sb: i64, base_off: i64, tid: u32,
+                               ne_lbl: u32, fileidx: i32, line: u32) {
+    if tid == NO_ID || tid >= g_ast_types.len {
+        mc_fail(fileidx, line, "unresolved type in equality");
         return;
     }
-    let inst = g_tc_sinsts[si as i64];
-    let st = g_ast_structs[inst.st_id as i64];
-    var fi: u32 = 0;
-    while fi < st.fields_len {
-        let f = g_ast_fields[(st.fields_off + fi) as i64];
-        if !f.is_pad {
-            let foff_rel, ft = mc_field_offset(st_tid, fi as i32);
-            let foff = base_off + foff_rel;
-            let ftk = if ft != NO_ID { g_ast_types[ft as i64].kind } else { 0 };
-            if ftk == TY_INT || ftk == TY_BOOL || ftk == TY_REF {
-                mi_ld_mem(R_X9, R_X29, sa, 8, false);
-                mc_load_scalar_at(R_X0, R_X9, foff, ft);
-                mi_ld_mem(R_X9, R_X29, sb, 8, false);
-                mc_load_scalar_at(R_X1, R_X9, foff, ft);
-                mi_cmp_reg(R_X0, R_X1);
-                mi_bcond_lbl(CC_NE, ne_lbl);
-            } else if ftk == TY_ENUM && mc_is_fieldless_enum(ft) {
-                mi_ld_mem(R_X9, R_X29, sa, 8, false);
-                mi_ld_mem(R_X0, R_X9, foff, 8, false);
-                mi_ld_mem(R_X9, R_X29, sb, 8, false);
-                mi_ld_mem(R_X1, R_X9, foff, 8, false);
-                mi_cmp_reg(R_X0, R_X1);
-                mi_bcond_lbl(CC_NE, ne_lbl);
-            } else if ftk == TY_FLT {
-                mi_ld_mem(R_X9, R_X29, sa, 8, false);
-                mc_load_scalar_at(R_X0, R_X9, foff, ft);
-                mi_ld_mem(R_X9, R_X29, sb, 8, false);
-                mc_load_scalar_at(R_X1, R_X9, foff, ft);
-                mi_flt_cmp_set(TK_EQ, mc_is_f32(ft), R_X0, R_X0, R_X1);
-                mi_cbz_lbl(R_X0, ne_lbl);
-            } else if ftk == TY_SLICE || ftk == TY_ARRAY {
-                let esub = g_ast_types[ft as i64].sub;
-                let esubk = if esub != NO_ID { g_ast_types[esub as i64].kind } else { 0 };
-                if esubk != TY_INT && esubk != TY_BOOL && esubk != TY_REF && esubk != TY_ENUM {
-                    mc_fail(fileidx, line, "struct equality with non-primitive array field not yet implemented in native backend");
-                    return;
-                }
-                mi_ld_mem(R_X9, R_X29, sa, 8, false);
-                if foff != 0 { mi_add_off(R_X9, R_X9, foff); }
-                mc_load_view_from_addr(R_X9, ft);
-                let p1 = mc_alloc_slot(8, 8);
-                let n1 = mc_alloc_slot(8, 8);
-                mi_st_mem(R_X0, R_X29, p1, 8);
-                mi_st_mem(R_X1, R_X29, n1, 8);
-                mi_ld_mem(R_X9, R_X29, sb, 8, false);
-                if foff != 0 { mi_add_off(R_X9, R_X9, foff); }
-                mc_load_view_from_addr(R_X9, ft);
-                mi_mov(R_X2, R_X0);
-                mi_mov(R_X3, R_X1);
-                mi_ld_mem(R_X0, R_X29, p1, 8, false);
-                mi_ld_mem(R_X1, R_X29, n1, 8, true);
-                mi_mov_i64(R_X4, mc_type_size(esub));
-                mi_bl_lbl(g_mc_rt_slice_eq);
-                mi_cbz_lbl(R_X0, ne_lbl);
-            } else if ftk == TY_STRUCT {
-                mc_emit_struct_eq_at(sa, sb, foff, ft, ne_lbl, fileidx, line);
-                if g_mc_failed { return; }
-            } else {
-                mc_fail(fileidx, line, "nested composite struct equality not yet implemented in native backend");
-                return;
-            }
-        }
-        fi += 1;
+    let k = g_ast_types[tid as i64].kind;
+    if k == TY_INT || k == TY_BOOL || k == TY_REF {
+        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+        mc_load_scalar_at(R_X0, R_X9, base_off, tid);
+        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+        mc_load_scalar_at(R_X1, R_X9, base_off, tid);
+        mi_cmp_reg(R_X0, R_X1);
+        mi_bcond_lbl(CC_NE, ne_lbl);
+        return;
     }
+    if k == TY_FLT {
+        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+        mc_load_scalar_at(R_X0, R_X9, base_off, tid);
+        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+        mc_load_scalar_at(R_X1, R_X9, base_off, tid);
+        mi_flt_cmp_set(TK_EQ, mc_is_f32(tid), R_X0, R_X0, R_X1);
+        mi_cbz_lbl(R_X0, ne_lbl);
+        return;
+    }
+    if k == TY_ENUM {
+        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+        mi_ld_mem(R_X0, R_X9, base_off, 4, false);
+        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+        mi_ld_mem(R_X1, R_X9, base_off, 4, false);
+        mi_cmp_reg(R_X0, R_X1);
+        mi_bcond_lbl(CC_NE, ne_lbl);
+        if mc_is_fieldless_enum(tid) { return; }
+        let ei = mc_find_einst(tid);
+        if ei == NO_ID {
+            mc_fail(fileidx, line, "unresolved enum type in equality");
+            return;
+        }
+        let ein = g_tc_einsts[ei as i64];
+        let s_tag = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, s_tag, 8);
+        let eq_done = mi_new_label();
+        var vi: u32 = 0;
+        while vi < ein.vft_len {
+            let run = g_tc_vruns[(ein.vft_off + vi) as i64];
+            if run.fields_len > 0 {
+                let next_v = mi_new_label();
+                mi_ld_mem(R_X0, R_X29, s_tag, 8, false);
+                mi_mov_i64(R_X1, vi);
+                mi_cmp_reg(R_X0, R_X1);
+                mi_bcond_lbl(CC_NE, next_v);
+                var foff: i64 = 8;
+                var fi:   u32 = 0;
+                while fi < run.fields_len {
+                    let ft = g_tc_type_ids[(run.ftypes_off + fi) as i64];
+                    if ft != NO_ID {
+                        let fa = mc_type_align(ft);
+                        foff = mc_align_up(foff, fa);
+                        mc_emit_val_eq_at(sa, sb, base_off + foff, ft, ne_lbl, fileidx, line);
+                        if g_mc_failed { return; }
+                        foff += mc_type_size(ft);
+                    }
+                    fi += 1;
+                }
+                mi_b_lbl(eq_done);
+                mi_bind_label(next_v);
+            }
+            vi += 1;
+        }
+        mi_bind_label(eq_done);
+        return;
+    }
+    if k == TY_STRUCT {
+        let si = mc_find_sinst(tid);
+        if si == NO_ID {
+            mc_fail(fileidx, line, "unresolved struct type in equality");
+            return;
+        }
+        let inst = g_tc_sinsts[si as i64];
+        let st = g_ast_structs[inst.st_id as i64];
+        var fi: u32 = 0;
+        while fi < st.fields_len {
+            let f = g_ast_fields[(st.fields_off + fi) as i64];
+            if !f.is_pad {
+                let foff_rel, ft = mc_field_offset(tid, fi as i32);
+                mc_emit_val_eq_at(sa, sb, base_off + foff_rel, ft, ne_lbl, fileidx, line);
+                if g_mc_failed { return; }
+            }
+            fi += 1;
+        }
+        return;
+    }
+    if k == TY_SLICE || k == TY_ARRAY {
+        let esub = g_ast_types[tid as i64].sub;
+        let esubk = if esub != NO_ID { g_ast_types[esub as i64].kind } else { 0 };
+        let byte_ok = esub != NO_ID && (esubk == TY_INT || esubk == TY_BOOL || esubk == TY_REF ||
+                                        (esubk == TY_ENUM && mc_is_fieldless_enum(esub)));
+        mi_ld_mem(R_X9, R_X29, sa, 8, false);
+        if base_off != 0 { mi_add_off(R_X9, R_X9, base_off); }
+        mc_load_view_from_addr(R_X9, tid);
+        let p1 = mc_alloc_slot(8, 8);
+        let n1 = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, p1, 8);
+        mi_st_mem(R_X1, R_X29, n1, 8);
+        mi_ld_mem(R_X9, R_X29, sb, 8, false);
+        if base_off != 0 { mi_add_off(R_X9, R_X9, base_off); }
+        mc_load_view_from_addr(R_X9, tid);
+        if byte_ok {
+            mi_mov(R_X2, R_X0);
+            mi_mov(R_X3, R_X1);
+            mi_ld_mem(R_X0, R_X29, p1, 8, false);
+            mi_ld_mem(R_X1, R_X29, n1, 8, true);
+            mi_mov_i64(R_X4, mc_type_size(esub));
+            mi_bl_lbl(g_mc_rt_slice_eq);
+            mi_cbz_lbl(R_X0, ne_lbl);
+            return;
+        }
+        let p2 = mc_alloc_slot(8, 8);
+        let idx_s = mc_alloc_slot(8, 8);
+        let ea_s = mc_alloc_slot(8, 8);
+        let eb_s = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, p2, 8);
+        mi_ld_mem(R_X0, R_X29, n1, 8, true);
+        mi_cmp_reg(R_X0, R_X1);
+        mi_bcond_lbl(CC_NE, ne_lbl);
+        mi_st_mem(R_XZR, R_X29, idx_s, 8);
+        let esz = mc_type_size(esub);
+        let lp_lbl = mi_new_label();
+        let dn_lbl = mi_new_label();
+        mi_bind_label(lp_lbl);
+        mi_ld_mem(R_X2, R_X29, idx_s, 8, true);
+        mi_ld_mem(R_X3, R_X29, n1, 8, true);
+        mi_cmp_reg(R_X2, R_X3);
+        mi_bcond_lbl(CC_GE, dn_lbl);
+        mi_mov_i64(R_X4, esz);
+        mi_mul(R_X4, R_X2, R_X4);
+        mi_ld_mem(R_X9, R_X29, p1, 8, false);
+        mi_add_reg(R_X9, R_X9, R_X4);
+        mi_st_mem(R_X9, R_X29, ea_s, 8);
+        mi_ld_mem(R_X9, R_X29, p2, 8, false);
+        mi_add_reg(R_X9, R_X9, R_X4);
+        mi_st_mem(R_X9, R_X29, eb_s, 8);
+        mc_emit_val_eq_at(ea_s, eb_s, 0, esub, ne_lbl, fileidx, line);
+        if g_mc_failed { return; }
+        mi_ld_mem(R_X2, R_X29, idx_s, 8, true);
+        mi_add_imm(R_X2, R_X2, 1);
+        mi_st_mem(R_X2, R_X29, idx_s, 8);
+        mi_b_lbl(lp_lbl);
+        mi_bind_label(dn_lbl);
+        return;
+    }
+    mc_fail(fileidx, line, "composite value equality not yet implemented in native backend");
 }
 
 recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
@@ -2298,8 +2391,9 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
             g_ast_types[lt_raw as i64].sub
         } else { lt_raw };
 
-        // Struct field-by-field equality (== / !=), including nested structs & fieldless enums
-        if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID && g_ast_types[lt as i64].kind == TY_STRUCT {
+        // Struct & enum (both fieldless and payload) structural equality (== / !=)
+        if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID &&
+           (g_ast_types[lt as i64].kind == TY_STRUCT || g_ast_types[lt as i64].kind == TY_ENUM) {
             let _ = mc_eval_addr(n.a, true);
             let sa = mc_alloc_slot(8, 8);
             mi_st_mem(R_X0, R_X29, sa, 8);
@@ -2308,7 +2402,7 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
             mi_st_mem(R_X0, R_X29, sb, 8);
             let ne_lbl = mi_new_label();
             let done_lbl = mi_new_label();
-            mc_emit_struct_eq_at(sa, sb, 0, lt, ne_lbl, n.fileidx, n.line);
+            mc_emit_val_eq_at(sa, sb, 0, lt, ne_lbl, n.fileidx, n.line);
             if g_mc_failed { return; }
             mi_mov_i64(R_X0, if op == TK_EQ { 1 } else { 0 });
             mi_b_lbl(done_lbl);
@@ -2317,34 +2411,14 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
             mi_bind_label(done_lbl);
             return;
         }
-        if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID && g_ast_types[lt as i64].kind == TY_ENUM {
-            if !mc_is_fieldless_enum(lt) {
-                mc_fail(n.fileidx, n.line, "payload enum value equality not yet implemented in native backend");
-                return;
-            }
-            let _ = mc_eval_addr(n.a, true);
-            mi_ld_mem(R_X0, R_X0, 0, 8, false);
-            let sa = mc_alloc_slot(8, 8);
-            mi_st_mem(R_X0, R_X29, sa, 8);
-            let _ = mc_eval_addr(n.b, true);
-            mi_ld_mem(R_X1, R_X0, 0, 8, false);
-            mi_ld_mem(R_X0, R_X29, sa, 8, false);
-            mi_cmp_reg(R_X0, R_X1);
-            mi_cset(R_X0, if op == TK_EQ { CC_EQ } else { CC_NE });
-            return;
-        }
 
-        // Slice / array equality (integers, bools, refs, fieldless enums, and IEEE-754 floats)
+        // Slice / array equality (primitives, floats, structs, payload enums, and nested slices)
         if (op == TK_EQ || op == TK_NEQ) && lt != NO_ID &&
            (g_ast_types[lt as i64].kind == TY_SLICE || g_ast_types[lt as i64].kind == TY_ARRAY) {
             let sub_ty = g_ast_types[lt as i64].sub;
             let sub_k = if sub_ty != NO_ID { g_ast_types[sub_ty as i64].kind } else { 0 };
-            let is_flt_sub = sub_k == TY_FLT;
-            let is_byte_ok = sub_k == TY_INT || sub_k == TY_BOOL || sub_k == TY_REF || sub_k == TY_ENUM;
-            if sub_ty == NO_ID || (!is_byte_ok && !is_flt_sub) {
-                mc_fail(n.fileidx, n.line, "slice equality on composite elements not yet implemented in native backend");
-                return;
-            }
+            let is_byte_ok = sub_ty != NO_ID && (sub_k == TY_INT || sub_k == TY_BOOL || sub_k == TY_REF ||
+                                                 (sub_k == TY_ENUM && mc_is_fieldless_enum(sub_ty)));
             let lty = mc_eval_addr(n.a, true);
             mc_load_view_from_addr(R_X0, lty);
             let s_p1 = mc_alloc_slot(8, 8);
@@ -2353,12 +2427,12 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
             mi_st_mem(R_X1, R_X29, s_n1, 8);
             let rty = mc_eval_addr(n.b, true);
             mc_load_view_from_addr(R_X0, rty);
-            if is_flt_sub {
+            if !is_byte_ok {
                 let s_p2 = mc_alloc_slot(8, 8);
-                let s_n2 = mc_alloc_slot(8, 8);
                 let s_idx = mc_alloc_slot(8, 8);
+                let s_ea = mc_alloc_slot(8, 8);
+                let s_eb = mc_alloc_slot(8, 8);
                 mi_st_mem(R_X0, R_X29, s_p2, 8);
-                mi_st_mem(R_X1, R_X29, s_n2, 8);
                 let f_no = mi_new_label();
                 let f_yes = mi_new_label();
                 let f_loop = mi_new_label();
@@ -2368,7 +2442,6 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 mi_bcond_lbl(CC_NE, f_no);
                 mi_st_mem(R_XZR, R_X29, s_idx, 8);
                 let esz = mc_type_size(sub_ty);
-                let f32m = mc_is_f32(sub_ty);
                 mi_bind_label(f_loop);
                 mi_ld_mem(R_X2, R_X29, s_idx, 8, true);
                 mi_ld_mem(R_X3, R_X29, s_n1, 8, true);
@@ -2378,12 +2451,12 @@ recursive fn mc_eval_scalar(nid: u32, want_ty: u32) {
                 mi_mul(R_X4, R_X2, R_X4);
                 mi_ld_mem(R_X9, R_X29, s_p1, 8, false);
                 mi_add_reg(R_X9, R_X9, R_X4);
-                mc_load_scalar_at(R_X0, R_X9, 0, sub_ty);
+                mi_st_mem(R_X9, R_X29, s_ea, 8);
                 mi_ld_mem(R_X9, R_X29, s_p2, 8, false);
                 mi_add_reg(R_X9, R_X9, R_X4);
-                mc_load_scalar_at(R_X1, R_X9, 0, sub_ty);
-                mi_flt_cmp_set(TK_EQ, f32m, R_X0, R_X0, R_X1);
-                mi_cbz_lbl(R_X0, f_no);
+                mi_st_mem(R_X9, R_X29, s_eb, 8);
+                mc_emit_val_eq_at(s_ea, s_eb, 0, sub_ty, f_no, n.fileidx, n.line);
+                if g_mc_failed { return; }
                 mi_ld_mem(R_X2, R_X29, s_idx, 8, true);
                 mi_add_imm(R_X2, R_X2, 1);
                 mi_st_mem(R_X2, R_X29, s_idx, 8);
@@ -3853,7 +3926,8 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             g_mc_arg_is_addr.pop_n(nparams as i64);
             var imp: u32 = 0;
             {
-                var sym: u8[>..] = "_";
+                var sym: u8[>..] = [];
+                if !mi_is_linux() { sym.push('_'); }
                 if sf.cname.len > 0 { sym.append(ast_str(sf.cname)); } else { sym.append(ast_str(sf.name)); }
                 imp = mc_intern_import(sym[..]);
             }
@@ -4987,6 +5061,7 @@ recursive fn mc_lower_stmt(nid: u32) {
     if k == NK_RETURN {
         let target_fn = g_tc_naux[nid as i64];
         let is_from = n.text.len > 0;
+        let is_err_ret = is_from || (n.flags & NF_FLAG1) != 0;
         var si = g_mc_scopes.len - 1;
         while si >= 0 {
             if g_mc_scopes[si].kind == MC_SC_IB && g_mc_scopes[si].ib_fn == target_fn {
@@ -5004,10 +5079,10 @@ recursive fn mc_lower_stmt(nid: u32) {
                     if keep_x0 {
                         let rs = mc_alloc_slot(8, 8);
                         mi_st_mem(R_X0, R_X29, rs, 8);
-                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base, is_from);
+                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base, is_err_ret);
                         mi_ld_mem(R_X0, R_X29, rs, 8, false);
                     } else {
-                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base, is_from);
+                        mc_emit_defers_down_to(g_mc_scopes[si].defer_base, is_err_ret);
                     }
                 }
                 mi_b_lbl(g_mc_scopes[si].brk_lbl);
@@ -5049,14 +5124,14 @@ recursive fn mc_lower_stmt(nid: u32) {
                 if g_mc_defers.len > 0 {
                     let ret_save = mc_alloc_slot(8, 8);
                     mi_st_mem(R_X0, R_X29, ret_save, 8);
-                    mc_emit_defers_down_to(0, is_from);
+                    mc_emit_defers_down_to(0, is_err_ret);
                     mi_ld_mem(R_X0, R_X29, ret_save, 8, false);
                 }
                 mi_b_lbl(g_mc_cur_epilogue);
                 return;
             }
         }
-        mc_emit_defers_down_to(0, is_from);
+        mc_emit_defers_down_to(0, is_err_ret);
         mi_b_lbl(g_mc_cur_epilogue);
         return;
     }
@@ -5520,6 +5595,24 @@ fn comp_native_program(target: u8, ident: const u8[:], bin_out: u8[>..]&, err_ou
         a64_ret();
         if !mc_emit_macho_arm64(ident, bin_out) {
             mc_fail(-1, 0, "internal: unresolved branch label during Mach-O assembly");
+            err_out.append(g_mc_err[..]);
+            return false;
+        }
+        return true;
+    }
+
+    if target == MC_TGT_LINUX_ARM64 {
+        // Linux ELF64 AArch64 _start entry (kernel enters with SP 16-byte aligned)
+        g_mc_entry_insn = mc_pc();
+        a64_movz(R_X29, 0, 0);
+        a64_movz(R_X30, 0, 0);
+        a64_bl_lbl(g_mc_rt_init_globals);
+        a64_bl_lbl(g_mc_spec_lbl[main_sp as i64]);
+        if msp.rets_len == 0 { a64_mov_i64(R_X0, 0); }
+        a64_bl_import(g_mc_imp_exit);
+        a64_ret();
+        if !mc_emit_elf_arm64(bin_out) {
+            mc_fail(-1, 0, "internal: unresolved branch label during ARM64 ELF64 assembly");
             err_out.append(g_mc_err[..]);
             return false;
         }

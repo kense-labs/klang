@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased (`v1.3` Compiler Correctness, Full Hermetic Sandbox, Machine-Applicable Fixes, Parallel/Coverage `k test`, Modular `fails` SMT & Native Backend Parity)
+## Unreleased (`v1.4` `errdefer` + `fails` Soundness, Z3 Cross-Check Parity, Thread-Safe `provide { Net, Console }`, `k.kcl` Capability Ceilings, Quick Fixes & Linux ARM64 Native ELF64)
+
+- **P0 `errdefer` + `fails { ... }` / `T?` Semantics & Verifier Soundness (`src/k/compiler/{ast,tc_check,cg_body,mc_lower}.k`, `src/k/{verify_native,verify_smt}.k`, `test/stdlib/stdlib_wave38_errdefer_fails_test.k`)**:
+  - Marked error-path `NK_RETURN` nodes (`NF_FLAG1`) across `fail expr;`, `?` error propagation (single & multi-error widening), and `T?` `?` propagation so `errdefer` cleanups fire on every error exit in sync functions, inline blocks, `async fn`, and `--backend=native` while skipping normal `Ok` exits.
+  - Wired `errdefer` (`NF_FLAG0`) awareness into both `verify_native.k` and `verify_smt.k` (`on_error` unwinding), proving Ok-path postconditions skip `errdefer` while error paths execute it in LIFO order.
+- **P0 `--solver z3` & `--cross-check` Parity (`src/k/verify_smt.k`, `src/k/verify_native.k`)**:
+  - Added contiguous nested scalar ADT field layouts, uncontracted `fails` callee summaries, CPS modular `?` propagation, and nested ADT return handling in `verify_smt.k`, plus `NK_MATCHEXPR` recursion in `vn_ast_mentions_result`.
+  - Both `stdlib_wave37_verify_fails_modular_test.k` and `stdlib_wave38_errdefer_fails_test.k` now verify under `--cross-check` (`builtin` + `z3`) with `0 disagreements` and `0 unknowns`.
+- **P0 Thread-Safe `provide { Net }` & Transparent `provide { Console }` (`src/runtime/runtime{_impl,_ext,_os}.h`, `stdlib/{testing,http/client}.k`, `src/k/compiler/tc_check.k`, `verification/provide_det_async.tla`)**:
+  - Migrated `http::Loopback` (`provide { Net = lb }`) from module globals to mutex-protected, refcounted TLS runtime slots (`k_provide_net_*`) and wired `testing::CaptureConsole` (`provide { Console = cap }`) into `k_out_bytes` (`print`), `k_os_write_stdout`, and `k_os_write_stderr` (`k_provide_console_*`).
+  - Added both `vcon` and `vnet` to `k_provide_bundle` so all 6 hermetic capabilities (`Fs`, `Clock`, `Env`, `Rand`, `Net`, `Console`) are thread-safe and inherited cleanly across `thread_spawn` (verified in TLC `verification/provide_det_async.tla` with 6/6 planted mutants caught).
+- **P0 `k.kcl` `package { capabilities = "..." }` Enforcement (`src/k/{project_manifest,project_graph,program_load,cli_diag}.k`, `src/k/compiler/{program,lsp_workspace,tc_ownership}.k`, `test/cli_test_parallel_cov_e2e.py`)**:
+  - Parsed and validated `package { capabilities = "..." }` (rejecting unknown capability names, supporting `""` for pure-only ceilings, preserving unrestricted default when omitted) with SMT-verified `kp_cap_bit`, and enforced per-package capability ceilings for both root packages and dependencies in compiler and LSP (`"code": "cap_budget_exceeded"`).
+- **P1 Machine-Applicable Quick Fixes & 3-Stage Bootstrap Refresh (`src/k/compiler/{tc_check,tc_state,tc_safety}.k`, `bootstrap/k_selfhost.{c,h}`, `test/lsp_code_action_test.py`)**:
+  - Added machine-applicable quick fixes for `fail expr;` undeclared errors (insert `, E` into `fails { ... }`) and redundant `as T` cast warnings (remove ` as T`), and refreshed `bootstrap/k_selfhost.{c,h}` after 3-stage self-hosting fixed-point verification (`sha256(Stage-2) == sha256(Stage-3)`).
+- **P1 Native Backend Linux ARM64 ELF64 PIE & Composite Equality (`src/k/compiler/{mc_isa,mc_elf,mc_lower}.k`, `src/k/cli_main.k`, `test/diff_backends.py`)**:
+  - Added `--backend=native --target aarch64-unknown-linux-gnu` (`linux-arm64`, `EM_AARCH64 = 183`, `/lib/ld-linux-aarch64.so.1`, 64KB segment alignment, `R_AARCH64_GLOB_DAT = 1025`, 12-byte ARM64 PLT stubs, and Linux ARM64 host auto-detect), verified natively on Linux ARM64.
+  - Unified recursive value equality (`mc_emit_val_eq_at`) in `--backend=native` supporting payload `enum` `==`/`!=`, composite-element slices/arrays (structs, payload enums, floats, nested slices), and `errdefer` + `fails`.
+
+## `v1.3` (Compiler Correctness, Full Hermetic Sandbox, Machine-Applicable Fixes, Parallel/Coverage `k test`, Modular `fails` SMT & Native Backend Parity)
 
 - **P0 Compiler Correctness & Extended `@derive` (`src/k/compiler/{lsp_workspace,fails_lower,derive_lower}.k`, `test/stdlib/stdlib_wave35_derive_ext_test.k`, `test/errors_tc/derive_unsupported_field.k`)**:
   - Wired `comp_lower_derive_all()` and `comp_lower_refinements()` into `lsp_workspace.k` so `k lsp` has zero false diagnostics and full hover/completion on `@derive(...)` functions and refinement aliases.

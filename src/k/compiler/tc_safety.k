@@ -6352,6 +6352,14 @@ fn tc_cast_verdict(a: TcCastAlt, redundant: bool, reach: u32, bycast: bool, dep_
             g_tc_warn_buf.append(" implicitly here");
         }
         w.msg = ast_text_add(g_tc_warn_buf[..]);
+        if celn > 0 && cln > 0 {
+            let op_fidx, op_ln, op_col, op_eln, op_ecol = tc_node_loc(ch);
+            if op_fidx == cfidx && op_ln == cln && op_col == ccol && op_eln > 0 &&
+               (op_eln < celn || (op_eln == celn && op_ecol < cecol)) {
+                w.fix_line = op_eln;
+                w.fix_col = op_ecol;
+            }
+        }
         if dep_cast != NO_ID {
             let dn = g_ast_nodes[dep_cast as i64];
             w.dep_fidx = dn.fileidx;
@@ -6568,7 +6576,12 @@ fn tc_report_redundant_casts() {
     var oi: i64 = 0;
     while oi < out.len {
         let w = g_tc_cast_verdicts[out[oi]];
+        let prev_diags = g_ast_diags.len;
         tc_emit_warn_dedup_span(w.fileidx, w.line, w.col, w.end_line, w.end_col, ast_str(w.msg));
+        if g_ast_diags.len > prev_diags && w.fix_line > 0 && w.end_line > 0 {
+            ast_attach_last_diag_fix("Remove redundant cast", w.fileidx, w.fix_line, w.fix_col,
+                                     w.end_line, w.end_col, "");
+        }
         oi += 1;
     }
 }

@@ -2242,6 +2242,53 @@ fn tc_check_capabilities_program() {
             si += 1;
         }
     }
+    // 2b. Enforce k.kcl `package { capabilities = "..." }` ceiling for root & dependencies
+    var any_pkg_budget = false;
+    var pki: i64 = 0;
+    while pki < g_prog_pkgs.len {
+        if g_prog_pkgs[pki].has_caps { any_pkg_budget = true; break; }
+        pki += 1;
+    }
+    if any_pkg_budget {
+        var reported_fn: u8[>..] = [];
+        while reported_fn.len < g_ast_fns.len { reported_fn.push(0); }
+        si = 0;
+        while si < g_tc_specs.len && !tc_stopped() {
+            let sp = g_tc_specs[si];
+            let sf = g_ast_fns[sp.fn_id as i64];
+            if (sp.flags & SPF_FAILED) == 0 && (sf.flags & (FNF_BROKEN | FNF_BROKEN_SIG | FNF_EXTERN)) == 0 &&
+               sp.body != NO_ID && sf.fileidx >= 0 && sf.fileidx < g_prog_files.len &&
+               sp.fn_id < reported_fn.len && reported_fn[sp.fn_id] == 0 {
+                let pkg = g_prog_files[sf.fileidx as i64].pkg;
+                if pkg >= 0 && pkg < g_prog_pkgs.len && g_prog_pkgs[pkg as i64].has_caps {
+                    let allowed = g_prog_pkgs[pkg as i64].caps_mask;
+                    let excess = cap_missing(g_tc_spec_caps[si], allowed);
+                    if excess != 0 {
+                        reported_fn[sp.fn_id] = 1;
+                        g_tc_msg.clear();
+                        g_tc_msg.append("package capability budget exceeded: function ");
+                        g_tc_msg.append(ast_str(sf.qname));
+                        g_tc_msg.append(" uses { ");
+                        var cbuf: u8[>..] = [];
+                        ast_append_caps_csv(cbuf, excess);
+                        g_tc_msg.append(cbuf[..]);
+                        g_tc_msg.append(" } outside k.kcl capabilities");
+                        if allowed == 0 {
+                            g_tc_msg.append(" (none)");
+                        } else {
+                            g_tc_msg.append(" { ");
+                            cbuf.clear();
+                            ast_append_caps_csv(cbuf, allowed);
+                            g_tc_msg.append(cbuf[..]);
+                            g_tc_msg.append(" }");
+                        }
+                        tc_error_at(sf.fileidx, sf.line, sf.col, g_tc_msg[..]);
+                    }
+                }
+            }
+            si += 1;
+        }
+    }
     // 3. Erase NK_PROVIDE wrappers into plain NK_BLOCKs so all downstream passes stay zero-cost
     tc_unwrap_provide_nodes();
 }

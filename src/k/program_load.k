@@ -45,6 +45,8 @@ struct PlPkg {
     exclude:          PlSpan = PlSpan {},
     main_thread_only: bool   = false,
     output:           PlSpan = PlSpan {},
+    has_caps:         bool   = false,
+    caps_mask:        u32    = 0,
 }
 
 struct PlSource {
@@ -384,13 +386,20 @@ fn sh_program_load(rootpath: const u8[:], stdlib_dirs_nul: const u8[:], exedir: 
         let mode = KpMode { offline: fetch_mode == 2, refresh: fetch_mode == 1, write: fetch_mode == 1, strict: locked, test: testing, .. };
         if !kp_resolve(project, mode, nodes, err_out) { return false; }
         for n in nodes {
-            if !n.visible || n.path[..] == project[..] { continue; }
+            if kp_path_eq(n.path[..], project[..]) {
+                g_pl_pkgs[0].has_caps = n.has_caps;
+                g_pl_pkgs[0].caps_mask = n.caps_mask;
+                continue;
+            }
+            if !n.visible { continue; }
             var dir = str(""); sh_pkg_dir(n.path, dir);
             if !pl_check_root(n.name, dir, err_out) { return false; }
             let pi = g_pl_pkgs.len;
             g_pl_pkgs.push(PlPkg { name: pl_intern(n.name), root: pl_intern(dir), stdlib: false });
             g_pl_pkgs[pi].cachekey = pl_intern(n.digest);
             g_pl_pkgs[pi].revision = pl_intern(n.commit);
+            g_pl_pkgs[pi].has_caps = n.has_caps;
+            g_pl_pkgs[pi].caps_mask = n.caps_mask;
             if !pl_load_sidecar(pi, false, err_out) { return false; }
             decls.push(PlDeclPkg { name: pl_intern(n.name), text: pl_intern(n.source), ispath: n.commit.len == 0,
                  dir: pl_intern(dir), url: pl_intern(n.source), ref_s: pl_intern(n.commit), pkg: pi, line: 0 });
@@ -850,6 +859,13 @@ fn sh_pl_build_sdirs_nul(stdlib_dirs_nul: const u8[:], out: u8[>..]&) {
         if pk.main_thread_only {
             out.push(4);
             if pi >= 1 { out.append(pl_slice(pk.name)); }
+            out.push(0);
+        }
+        if pk.has_caps {
+            out.push(6);
+            if pi >= 1 { out.append(pl_slice(pk.name)); }
+            out.push(2);
+            sh_append_i64(out, pk.caps_mask);
             out.push(0);
         }
     }

@@ -24,6 +24,8 @@ struct ProgPackage {
     root:             AstSpan = AstSpan {},
     is_stdlib:        bool    = false,
     main_thread_only: bool    = false,
+    has_caps:         bool    = false,
+    caps_mask:        u32     = 0,
 }
 
 struct ProgDylib {
@@ -542,6 +544,25 @@ fn comp_load_program_fs_ov(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
             let mt_pkg = if mt_pnm.len == 0 { 0 } else { prog_find_declared(mt_pnm) };
             if mt_pkg >= 0 && mt_pkg < g_prog_pkgs.len {
                 g_prog_pkgs[mt_pkg as i64].main_thread_only = true;
+            }
+        } else if pp_end > pp_pos && stdlib_dirs_nul[pp_pos] == 6 {
+            // `\x06pkg_name\x02caps_mask\0`
+            let s1 = sh_find_byte(stdlib_dirs_nul, pp_pos + 1, 2);
+            if s1 >= pp_pos + 1 && s1 < pp_end {
+                let cp_pnm = stdlib_dirs_nul[(pp_pos + 1)..s1];
+                let cp_pkg = if cp_pnm.len == 0 { 0 } else { prog_find_declared(cp_pnm) };
+                if cp_pkg >= 0 && cp_pkg < g_prog_pkgs.len {
+                    let ms = stdlib_dirs_nul[(s1 + 1)..pp_end];
+                    var mv: u32 = 0;
+                    var mk: i64 = 0;
+                    while mk < ms.len {
+                        let ch = ms[mk];
+                        if ch >= '0' && ch <= '9' { mv = mv * 10 + (ch - '0'); }
+                        mk += 1;
+                    }
+                    g_prog_pkgs[cp_pkg as i64].has_caps = true;
+                    g_prog_pkgs[cp_pkg as i64].caps_mask = mv;
+                }
             }
         } else if pp_end > pp_pos && stdlib_dirs_nul[pp_pos] == 5 {
             // `\x05file_path\x02line\x02msg\0`

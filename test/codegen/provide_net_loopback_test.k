@@ -1,6 +1,17 @@
-// Transparent Scoped Service Injection (`provide { Net = lb }`) with `http::Loopback`.
+// Transparent Scoped Service Injection (`provide { Net = lb }`) with `http::Loopback`
+// including thread-local isolation and child-thread inheritance.
 import std;
 import http.client;
+
+thread_fn net_worker(dummy: i64) {
+    let _ = dummy;
+    var req = http::Request { method: "GET", url: "http://local.test/users/42", .. };
+    var resp = http::Response { .. };
+    var err: u8[>..] = [];
+    assert(http::request(req, resp, err));
+    assert(resp.status == 200);
+    assert(resp.body[..] == "{\"id\":42,\"name\":\"Ada\"}");
+}
 
 fn test_provide_http_loopback() {
     var lb = http::Loopback { .. };
@@ -39,8 +50,14 @@ fn test_provide_http_loopback() {
             assert(resp_in.status == 200 && resp_in.body[..] == "shadow");
         }
         assert(inner.hits == 1);
+
+        // Spawned worker thread inherits `provide { Net = lb }` cleanly without data races
+        let t1 = thread_spawn(net_worker, 1);
+        let t2 = thread_spawn(net_worker, 2);
+        thread_wait(t1);
+        thread_wait(t2);
     }
-    assert(lb.hits == 3);
+    assert(lb.hits == 5);
 }
 
 fn main() {

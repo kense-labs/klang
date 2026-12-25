@@ -10,12 +10,13 @@ import .mc_x64;
 const MC_TGT_MACOS_ARM64: u8 = 0;
 const MC_TGT_LINUX_X64:   u8 = 1;
 const MC_TGT_WINDOWS_X64: u8 = 2;
+const MC_TGT_LINUX_ARM64: u8 = 3;
 
 var g_mc_target: u8 = MC_TGT_MACOS_ARM64;
 
-fn mi_is_x64() -> bool { g_mc_target != MC_TGT_MACOS_ARM64 }
+fn mi_is_x64() -> bool { g_mc_target == MC_TGT_LINUX_X64 || g_mc_target == MC_TGT_WINDOWS_X64 }
 fn mi_is_win() -> bool { g_mc_target == MC_TGT_WINDOWS_X64 }
-fn mi_is_linux() -> bool { g_mc_target == MC_TGT_LINUX_X64 }
+fn mi_is_linux() -> bool { g_mc_target == MC_TGT_LINUX_X64 || g_mc_target == MC_TGT_LINUX_ARM64 }
 
 fn mi_max_reg_args() -> u32 { if mi_is_x64() { 6 } else { 8 } }
 fn mi_max_cs_regs() -> i64 { if mi_is_x64() { 5 } else { 10 } }

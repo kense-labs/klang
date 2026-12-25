@@ -6,7 +6,31 @@ import strutil;
 import .mc_arm64;
 import .mc_x64;
 
-const ELF_PAGE: u64 = 4096;
+const ELF_PAGE:     u64 = 4096;
+const ELF_PAGE_A64: u64 = 65536;
+
+fn elf_is_libm_sym(s: const u8[:]) -> bool {
+    s == "sin" || s == "cos" || s == "tan" || s == "asin" || s == "acos" ||
+    s == "atan" || s == "atan2" || s == "sqrt" || s == "pow" || s == "exp" ||
+    s == "exp2" || s == "expm1" || s == "log" || s == "log2" || s == "log10" ||
+    s == "log1p" || s == "logb" || s == "ilogb" || s == "scalbn" || s == "ldexp" ||
+    s == "frexp" || s == "modf" || s == "floor" || s == "ceil" || s == "trunc" ||
+    s == "round" || s == "rint" || s == "nearbyint" || s == "fabs" || s == "fmod" ||
+    s == "remainder" || s == "remquo" || s == "fma" || s == "hypot" || s == "cbrt" ||
+    s == "fmin" || s == "fmax" || s == "fdim" || s == "nextafter" || s == "copysign" ||
+    s == "sinh" || s == "cosh" || s == "tanh" || s == "asinh" || s == "acosh" ||
+    s == "atanh" || s == "erf" || s == "erfc" || s == "tgamma" || s == "lgamma" ||
+    s == "sinf" || s == "cosf" || s == "tanf" || s == "asinf" || s == "acosf" ||
+    s == "atanf" || s == "atan2f" || s == "sqrtf" || s == "powf" || s == "expf" ||
+    s == "exp2f" || s == "expm1f" || s == "logf" || s == "log2f" || s == "log10f" ||
+    s == "log1pf" || s == "logbf" || s == "ilogbf" || s == "scalbnf" || s == "ldexpf" ||
+    s == "frexpf" || s == "modff" || s == "floorf" || s == "ceilf" || s == "truncf" ||
+    s == "roundf" || s == "rintf" || s == "nearbyintf" || s == "fabsf" || s == "fmodf" ||
+    s == "remainderf" || s == "remquof" || s == "fmaf" || s == "hypotf" || s == "cbrtf" ||
+    s == "fminf" || s == "fmaxf" || s == "fdimf" || s == "nextafterf" || s == "copysignf" ||
+    s == "sinhf" || s == "coshf" || s == "tanhf" || s == "asinhf" || s == "acoshf" ||
+    s == "atanhf" || s == "erff" || s == "erfcf" || s == "tgammaf" || s == "lgammaf"
+}
 
 fn elf_align_u64(v: u64, al: u64) -> u64 {
     let rem = v % al;
@@ -338,6 +362,264 @@ fn mc_emit_elf_x64(out: u8[>..]&) -> bool {
     // 12: .bss
     elf_shdr(out, sh_n_bss, 8, 3, bss_vaddr, data_off + data_sz, bss_sz, 0, 0, 16, 0);
     // 13: .shstrtab
+    elf_shdr(out, sh_n_shstr, 3, 0, 0, shstr_off, shstr_sz, 0, 0, 1, 0);
+
+    true
+}
+
+// Assemble final Linux AArch64 (aarch64-unknown-linux-gnu) ELF64 PIE executable
+// from g_mc_code / g_mc_rodata / g_mc_data / g_mc_bss_size buffers.
+fn mc_emit_elf_arm64(out: u8[>..]&) -> bool {
+    out.clear();
+    if !mc_resolve_local_fixups() { return false; }
+
+    let n_imports = g_mc_imp_spans.len;
+    var need_libm = false;
+    var dynstr: u8[>..] = [];
+    dynstr.push(0);
+    let str_libc = elf_strtab_add(dynstr, "libc.so.6");
+    for i in 0..n_imports {
+        let sp = g_mc_imp_spans[i];
+        let s = g_mc_imp_names[(sp.off as i64)..((sp.off + sp.len) as i64)];
+        if elf_is_libm_sym(s) { need_libm = true; }
+    }
+    let str_libm = if need_libm { elf_strtab_add(dynstr, "libm.so.6") } else { 0 };
+    var sym_name_offs: u32[>..] = [];
+    for i in 0..n_imports {
+        let sp = g_mc_imp_spans[i];
+        let s = g_mc_imp_names[(sp.off as i64)..((sp.off + sp.len) as i64)];
+        sym_name_offs.push(elf_strtab_add(dynstr, s));
+    }
+
+    var shstr: u8[>..] = [];
+    shstr.push(0);
+    let sh_n_interp = elf_strtab_add(shstr, ".interp");
+    let sh_n_hash = elf_strtab_add(shstr, ".hash");
+    let sh_n_dynsym = elf_strtab_add(shstr, ".dynsym");
+    let sh_n_dynstr = elf_strtab_add(shstr, ".dynstr");
+    let sh_n_rela = elf_strtab_add(shstr, ".rela.dyn");
+    let sh_n_text = elf_strtab_add(shstr, ".text");
+    let sh_n_plt = elf_strtab_add(shstr, ".plt");
+    let sh_n_rodata = elf_strtab_add(shstr, ".rodata");
+    let sh_n_dynamic = elf_strtab_add(shstr, ".dynamic");
+    let sh_n_got = elf_strtab_add(shstr, ".got");
+    let sh_n_data = elf_strtab_add(shstr, ".data");
+    let sh_n_bss = elf_strtab_add(shstr, ".bss");
+    let sh_n_shstr = elf_strtab_add(shstr, ".shstrtab");
+
+    let interp_str: const u8[:] = "/lib/ld-linux-aarch64.so.1";
+    let interp_sz = (interp_str.len + 1) as u64; // 27 bytes
+
+    let phnum: u64 = 6;
+    let phoff: u64 = 64;
+    let phsz:  u64 = phnum * 56;
+
+    let interp_off = phoff + phsz;
+    let hash_off = elf_align_u64(interp_off + interp_sz, 8);
+    let hash_sz = ((2 + 1 + (n_imports + 1)) * 4) as u64;
+
+    let dynsym_off = elf_align_u64(hash_off + hash_sz, 8);
+    let dynsym_sz = ((n_imports + 1) * 24) as u64;
+
+    let dynstr_off = dynsym_off + dynsym_sz;
+    let dynstr_sz = dynstr.len as u64;
+
+    let rela_off = elf_align_u64(dynstr_off + dynstr_sz, 8);
+    let rela_sz = (n_imports * 24) as u64;
+
+    let text_off = elf_align_u64(rela_off + rela_sz, 16);
+    let text_sz = (g_mc_code.len as u64) * 4;
+
+    let plt_off = elf_align_u64(text_off + text_sz, 16);
+    let plt_sz = (n_imports as u64) * 12; // 3 ARM64 insns (ADRP + LDR + BR) per import
+
+    let rodata_off = elf_align_u64(plt_off + plt_sz, 16);
+    let rodata_sz = g_mc_rodata.len as u64;
+
+    let rx_filesz = rodata_off + rodata_sz;
+
+    // 64KB-aligned R+W segment so the binary runs on 4KB, 16KB, and 64KB Linux ARM64 kernels
+    let rw_off = elf_align_u64(rx_filesz, ELF_PAGE_A64);
+    let rw_vaddr = rw_off;
+
+    var n_dyn: u64 = 9;
+    if need_libm { n_dyn += 1; }
+    if n_imports > 0 { n_dyn += 3; }
+    let dynamic_off = rw_off;
+    let dynamic_sz = n_dyn * 16;
+
+    let got_off = elf_align_u64(dynamic_off + dynamic_sz, 8);
+    let got_sz = (n_imports * 8) as u64;
+
+    let data_off = elf_align_u64(got_off + got_sz, 16);
+    let data_sz = g_mc_data.len as u64;
+
+    let bss_vaddr = elf_align_u64(data_off + data_sz, 16);
+    let bss_sz = g_mc_bss_size as u64;
+
+    let rw_filesz = (data_off + data_sz) - rw_off;
+    let rw_memsz = (bss_vaddr + bss_sz) - rw_vaddr;
+
+    let shstr_off = data_off + data_sz;
+    let shstr_sz = shstr.len as u64;
+    let shoff = elf_align_u64(shstr_off + shstr_sz, 8);
+    let shnum:    u16 = 14;
+    let shstrndx: u16 = 13;
+
+    // Patch all ARM64 section-level relocations (BL to .plt, ADRP+ADD to rodata/data/bss/text)
+    for i in 0..g_mc_relocs.len {
+        let r = g_mc_relocs[i];
+        let idx = r.insn_idx as i64;
+        let pc_vm = text_off + ((r.insn_idx as u64) * 4);
+        if r.kind == REL_STUB_BL {
+            let tgt_vm = plt_off + ((r.sym_idx as u64) * 12);
+            let disp = ((tgt_vm as i64) - (pc_vm as i64)) / 4;
+            g_mc_code[idx] = 0x94000000 | ((disp as u32) & 0x03FFFFFF);
+        } else {
+            var tgt_vm: u64 = rodata_off;
+            if r.kind == REL_DATA { tgt_vm = data_off; }
+            else if r.kind == REL_BSS { tgt_vm = bss_vaddr; }
+            else if r.kind == REL_TEXT_ADDR { tgt_vm = text_off; }
+            tgt_vm = ((tgt_vm as i64) + r.addend) as u64;
+            let rd = r.rd as u32;
+            g_mc_code[idx] = a64_encode_adrp(rd, pc_vm, tgt_vm);
+            let pageoff = (tgt_vm & 4095) as u32;
+            g_mc_code[idx + 1] = 0x91000000 | (pageoff << 10) | ((rd & 31) << 5) | (rd & 31);
+        }
+    }
+
+    // ---- 1. ELF64 Header (64 bytes, EM_AARCH64 = 183) ----
+    out.push(0x7F); out.push('E'); out.push('L'); out.push('F');
+    out.push(2); // ELFCLASS64
+    out.push(1); // ELFDATA2LSB
+    out.push(1); // EV_CURRENT
+    out.push(0); // ELFOSABI_NONE
+    for _ in 0..8 { out.push(0); }
+    elf_u16(out, 3);   // ET_DYN (PIE executable)
+    elf_u16(out, 183); // EM_AARCH64
+    elf_u32(out, 1);   // EV_CURRENT
+    elf_u64(out, text_off + ((g_mc_entry_insn as u64) * 4)); // e_entry
+    elf_u64(out, phoff);
+    elf_u64(out, shoff);
+    elf_u32(out, 0);
+    elf_u16(out, 64);
+    elf_u16(out, 56);
+    elf_u16(out, phnum as u16);
+    elf_u16(out, 64);
+    elf_u16(out, shnum);
+    elf_u16(out, shstrndx);
+
+    // ---- 2. Program Headers ----
+    elf_phdr(out, 6, 4, phoff, phoff, phsz, phsz, 8);
+    elf_phdr(out, 3, 4, interp_off, interp_off, interp_sz, interp_sz, 1);
+    elf_phdr(out, 1, 5, 0, 0, rx_filesz, rx_filesz, ELF_PAGE_A64);
+    elf_phdr(out, 1, 6, rw_off, rw_vaddr, rw_filesz, rw_memsz, ELF_PAGE_A64);
+    elf_phdr(out, 2, 6, dynamic_off, dynamic_off, dynamic_sz, dynamic_sz, 8);
+    elf_phdr(out, 0x6474E551, 6, 0, 0, 0, 0, 16);
+
+    // ---- 3. .interp ----
+    elf_pad_to(out, interp_off as i64);
+    out.append(interp_str);
+    out.push(0);
+
+    // ---- 4. .hash ----
+    elf_pad_to(out, hash_off as i64);
+    elf_u32(out, 1);
+    elf_u32(out, (n_imports + 1) as u32);
+    elf_u32(out, 0);
+    for _ in 0..(n_imports + 1) { elf_u32(out, 0); }
+
+    // ---- 5. .dynsym ----
+    elf_pad_to(out, dynsym_off as i64);
+    for _ in 0..24 { out.push(0); }
+    for i in 0..n_imports {
+        elf_u32(out, sym_name_offs[i]);
+        out.push(0x12); // STB_GLOBAL | STT_FUNC
+        out.push(0);
+        elf_u16(out, 0);
+        elf_u64(out, 0);
+        elf_u64(out, 0);
+    }
+
+    // ---- 6. .dynstr ----
+    elf_pad_to(out, dynstr_off as i64);
+    out.append(dynstr[..]);
+
+    // ---- 7. .rela.dyn (R_AARCH64_GLOB_DAT = 1025) ----
+    elf_pad_to(out, rela_off as i64);
+    for i in 0..n_imports {
+        elf_u64(out, got_off + ((i as u64) * 8));
+        let r_info: u64 = (((i + 1) as u64) << 32) | 1025;
+        elf_u64(out, r_info);
+        elf_u64(out, 0);
+    }
+
+    // ---- 8. .text ----
+    elf_pad_to(out, text_off as i64);
+    for i in 0..g_mc_code.len { elf_u32(out, g_mc_code[i]); }
+
+    // ---- 9. .plt (12-byte ARM64 ADRP+LDR+BR GOT stubs) ----
+    elf_pad_to(out, plt_off as i64);
+    for i in 0..n_imports {
+        let stub_pc = plt_off + ((i as u64) * 12);
+        let got_vm = got_off + ((i as u64) * 8);
+        let adrp_w = a64_encode_adrp(R_X16, stub_pc, got_vm);
+        let imm12 = (((got_vm & 4095) / 8) & 0xFFF) as u32;
+        let ldr_w: u32 = 0xF9400000 | (imm12 << 10) | (R_X16 << 5) | R_X16;
+        let br_w:  u32 = 0xD61F0000 | (R_X16 << 5);
+        elf_u32(out, adrp_w);
+        elf_u32(out, ldr_w);
+        elf_u32(out, br_w);
+    }
+
+    // ---- 10. .rodata ----
+    elf_pad_to(out, rodata_off as i64);
+    out.append(g_mc_rodata[..]);
+
+    // ---- 11. .dynamic ----
+    elf_pad_to(out, dynamic_off as i64);
+    elf_dyn(out, 1, str_libc);
+    if need_libm { elf_dyn(out, 1, str_libm); }
+    elf_dyn(out, 4, hash_off);
+    elf_dyn(out, 5, dynstr_off);
+    elf_dyn(out, 6, dynsym_off);
+    elf_dyn(out, 10, dynstr_sz);
+    elf_dyn(out, 11, 24);
+    if n_imports > 0 {
+        elf_dyn(out, 7, rela_off);
+        elf_dyn(out, 8, rela_sz);
+        elf_dyn(out, 9, 24);
+    }
+    elf_dyn(out, 30, 8);
+    elf_dyn(out, 0x6FFFFFFB, 0x08000001);
+    elf_dyn(out, 0, 0);
+
+    // ---- 12. .got ----
+    elf_pad_to(out, got_off as i64);
+    for _ in 0..n_imports { elf_u64(out, 0); }
+
+    // ---- 13. .data ----
+    elf_pad_to(out, data_off as i64);
+    out.append(g_mc_data[..]);
+
+    // ---- 14. .shstrtab & Section Header Table ----
+    elf_pad_to(out, shstr_off as i64);
+    out.append(shstr[..]);
+    elf_pad_to(out, shoff as i64);
+
+    elf_shdr(out, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    elf_shdr(out, sh_n_interp, 1, 2, interp_off, interp_off, interp_sz, 0, 0, 1, 0);
+    elf_shdr(out, sh_n_hash, 5, 2, hash_off, hash_off, hash_sz, 3, 0, 8, 4);
+    elf_shdr(out, sh_n_dynsym, 11, 2, dynsym_off, dynsym_off, dynsym_sz, 4, 1, 8, 24);
+    elf_shdr(out, sh_n_dynstr, 3, 2, dynstr_off, dynstr_off, dynstr_sz, 0, 0, 1, 0);
+    elf_shdr(out, sh_n_rela, 4, 2, rela_off, rela_off, rela_sz, 3, 0, 8, 24);
+    elf_shdr(out, sh_n_text, 1, 6, text_off, text_off, text_sz, 0, 0, 16, 0);
+    elf_shdr(out, sh_n_plt, 1, 6, plt_off, plt_off, plt_sz, 0, 0, 16, 12);
+    elf_shdr(out, sh_n_rodata, 1, 2, rodata_off, rodata_off, rodata_sz, 0, 0, 16, 0);
+    elf_shdr(out, sh_n_dynamic, 6, 3, dynamic_off, dynamic_off, dynamic_sz, 4, 0, 8, 16);
+    elf_shdr(out, sh_n_got, 1, 3, got_off, got_off, got_sz, 0, 0, 8, 8);
+    elf_shdr(out, sh_n_data, 1, 3, data_off, data_off, data_sz, 0, 0, 16, 0);
+    elf_shdr(out, sh_n_bss, 8, 3, bss_vaddr, data_off + data_sz, bss_sz, 0, 0, 16, 0);
     elf_shdr(out, sh_n_shstr, 3, 0, 0, shstr_off, shstr_sz, 0, 0, 1, 0);
 
     true

@@ -1525,6 +1525,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                         var bm: u8[>..] = "built "; bm.append(nat_out[..]);
                         if cfg.stats || cfg.verbose {
                             if cfg.native_target == MC_TGT_LINUX_X64 { bm.append(" (native x86_64 ELF64, "); }
+                            else if cfg.native_target == MC_TGT_LINUX_ARM64 { bm.append(" (native arm64 ELF64, "); }
                             else if cfg.native_target == MC_TGT_WINDOWS_X64 { bm.append(" (native x86_64 PE32+, "); }
                             else { bm.append(" (native arm64 Mach-O, "); }
                             sh_append_i64(bm, g_mc_bin_out.len);
@@ -2316,11 +2317,12 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     let ape = target[..] == "ape" || target[..] == "cosmopolitan";
     let nat_tgt_mac = target[..] == "arm64-apple-darwin" || target[..] == "aarch64-apple-darwin" || target[..] == "arm64-macos";
     let nat_tgt_lin = target[..] == "x86_64-unknown-linux-gnu" || target[..] == "x86_64-linux" || target[..] == "amd64-linux";
+    let nat_tgt_lin_a64 = target[..] == "aarch64-unknown-linux-gnu" || target[..] == "aarch64-linux" || target[..] == "arm64-linux" || target[..] == "linux-arm64";
     let nat_tgt_win = target[..] == "x86_64-pc-windows-msvc" || target[..] == "x86_64-windows" || target[..] == "amd64-windows";
-    let nat_tgt_explicit = nat_tgt_mac || nat_tgt_lin || nat_tgt_win;
+    let nat_tgt_explicit = nat_tgt_mac || nat_tgt_lin || nat_tgt_lin_a64 || nat_tgt_win;
     if target.len > 0 &&
        ((verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) || (!wasi && !ape && target[..] != "native" && !(native_backend && nat_tgt_explicit))) {
-        return cli_usage_error(verb[..], wants_json, "k build (or k -o) supports --target native, wasm32-wasip1, ape, or (with --backend=native) arm64-apple-darwin / x86_64-unknown-linux-gnu / x86_64-pc-windows-msvc");
+        return cli_usage_error(verb[..], wants_json, "k build (or k -o) supports --target native, wasm32-wasip1, ape, or (with --backend=native) arm64-apple-darwin / aarch64-unknown-linux-gnu / x86_64-unknown-linux-gnu / x86_64-pc-windows-msvc");
     }
     if embed_dirs_nul.len > 0 && (verb[..] != "build" && !(verb.len == 0 && outname.len > 0)) {
         return cli_usage_error(verb[..], wants_json, "--embed is an option of k build (or k -o)");
@@ -2501,6 +2503,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         var host_supported = false;
         if ok_h && sh_bytes_eq(hos[..], "darwin") && is_arm64 {
             native_target = MC_TGT_MACOS_ARM64; host_supported = true;
+        } else if ok_h && sh_bytes_eq(hos[..], "linux") && is_arm64 {
+            native_target = MC_TGT_LINUX_ARM64; host_supported = true;
         } else if ok_h && sh_bytes_eq(hos[..], "linux") && is_x64 {
             native_target = MC_TGT_LINUX_X64; host_supported = true;
         } else if ok_h && sh_bytes_eq(hos[..], "windows") && is_x64 {
@@ -2508,11 +2512,12 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         }
         if nat_tgt_mac { native_target = MC_TGT_MACOS_ARM64; host_supported = true; }
         else if nat_tgt_lin { native_target = MC_TGT_LINUX_X64; host_supported = true; }
+        else if nat_tgt_lin_a64 { native_target = MC_TGT_LINUX_ARM64; host_supported = true; }
         else if nat_tgt_win { native_target = MC_TGT_WINDOWS_X64; host_supported = true; }
         if native_backend {
             if !host_supported {
                 return cli_usage_error(verb[..], wants_json,
-                                       "--backend=native supports arm64-apple-darwin, x86_64-unknown-linux-gnu, and x86_64-pc-windows-msvc");
+                                       "--backend=native supports arm64-apple-darwin, aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu, and x86_64-pc-windows-msvc");
             }
             if wasi || ape || shared || headername.len > 0 || embed_dirs_nul.len > 0 {
                 return cli_usage_error(verb[..], wants_json,

@@ -3329,6 +3329,15 @@ recursive fn vn_ast_mentions_result(nid: u32) -> bool {
     if n.kind == NK_IFEXPR || n.kind == NK_QUANT || n.kind == NK_SLICEEXPR {
         return vn_ast_mentions_result(n.a) || vn_ast_mentions_result(n.b) || vn_ast_mentions_result(n.c);
     }
+    if n.kind == NK_MATCHEXPR {
+        if vn_ast_mentions_result(n.a) { return true; }
+        var mi: u32 = 0;
+        while mi < n.c {
+            if vn_ast_mentions_result(g_ast_arms[(n.b + mi) as i64].body) { return true; }
+            mi += 1;
+        }
+        return false;
+    }
     if n.kind == NK_CALL && n.b < g_ast_calls.len {
         if vn_ast_mentions_result(n.a) { return true; }
         let cd = g_ast_calls[n.b as i64];
@@ -5411,14 +5420,15 @@ recursive fn vn_tr_stmt_or_expr(ctx: VnCtx&, nid: u32) -> bool, bool, u32 {
         if !ctx.ok { return false, false, NO_ID; }
     }
     if n.kind == NK_RETURN {
-        if n.b == 0 { return true, true, NO_ID; }
-        if n.b == 1 {
-            var r = vn_tr_expr(ctx, g_ast_node_ids[n.a as i64]);
-            if r == NO_ID { return false, false, NO_ID; }
-            r = vn_coerce_opt(ctx, r, vn_ret_slot_ty(ctx.fn_id, ctx.sp_id, 0));
-            return true, true, r;
-        }
-        if n.b >= 2 && n.b <= 8 {
+        let is_err_ret = n.text.len > 0 || (n.flags & NF_FLAG1) != 0;
+        var rv_r = NO_ID;
+        if n.b == 0 {
+            rv_r = NO_ID;
+        } else if n.b == 1 {
+            rv_r = vn_tr_expr(ctx, g_ast_node_ids[n.a as i64]);
+            if rv_r == NO_ID { return false, false, NO_ID; }
+            rv_r = vn_coerce_opt(ctx, rv_r, vn_ret_slot_ty(ctx.fn_id, ctx.sp_id, 0));
+        } else if n.b >= 2 && n.b <= 8 {
             var rvals: u32[8] = [0; 8];
             var ri:    u32    = 0;
             while ri < n.b {
@@ -5431,10 +5441,13 @@ recursive fn vn_tr_stmt_or_expr(ctx: VnCtx&, nid: u32) -> bool, bool, u32 {
             let f_off = ctx.sval_fields.len as u32;
             ri = 0;
             while ri < n.b { ctx.sval_fields.push(rvals[ri as i64]); ri += 1; }
-            return true, true, vn_mk_struct_val(ctx, VN_TUPLE_TAG_BASE | n.b, f_off, n.b);
+            rv_r = vn_mk_struct_val(ctx, VN_TUPLE_TAG_BASE | n.b, f_off, n.b);
+        } else {
+            vn_fail(ctx, "native VC supports 0 to 8 return values");
+            return false, false, NO_ID;
         }
-        vn_fail(ctx, "native VC supports 0 to 8 return values");
-        return false, false, NO_ID;
+        if !vn_run_defers(ctx, ctx.defer_base, is_err_ret) { return false, false, NO_ID; }
+        return true, true, rv_r;
     }
     let e = vn_tr_expr(ctx, nid);
     return e != NO_ID, e != NO_ID, e;
@@ -6174,7 +6187,7 @@ recursive fn vn_tr_loop_stmt(ctx: VnCtx&, nid: u32) -> bool, bool {
         return true, false;
     }
     if sk == NK_DEFER {
-        ctx.defer_stack.push(sn.a);
+        ctx.defer_stack.push(nid);
         return true, false;
     }
     if sk == NK_ASSIGN { return vn_tr_assign_stmt(ctx, sn), false; }
@@ -6214,7 +6227,8 @@ recursive fn vn_tr_loop_stmt(ctx: VnCtx&, nid: u32) -> bool, bool {
             vn_fail(ctx, "native VC supports 0 to 8 early return values");
             return false, false;
         }
-        if !vn_run_defers(ctx, ctx.defer_base) { return false, false; }
+        let is_err_ret = sn.text.len > 0 || (sn.flags & NF_FLAG1) != 0;
+        if !vn_run_defers(ctx, ctx.defer_base, is_err_ret) { return false, false; }
         let ret_assump = vn_conjoin_scope_assumps(ctx, ctx.path_cond, ctx.cur_sa_mark);
         let saved_res = ctx.result_vn;
         let saved_sp = ctx.in_spec;
@@ -7545,18 +7559,22 @@ recursive fn vn_tr_for_loop(ctx: VnCtx&, sid: u32) -> bool {
     return true;
 }
 
-recursive fn vn_run_defers(ctx: VnCtx&, to_len: i64) -> bool {
+recursive fn vn_run_defers(ctx: VnCtx&, to_len: i64, on_error: bool = false) -> bool {
     var di = ctx.defer_stack.len - 1;
     while di >= to_len {
-        let dn = ctx.defer_stack[di];
-        let old_cb = ctx.cont_base;
-        let old_db = ctx.defer_base;
-        ctx.cont_base = ctx.cont_blk.len;
-        ctx.defer_base = ctx.defer_stack.len;
-        let ok_d, _, _ = vn_tr_block_ex(ctx, dn, 0, ctx.defer_stack.len);
-        ctx.cont_base = old_cb;
-        ctx.defer_base = old_db;
-        if !ok_d || !ctx.ok { return false; }
+        let dnode = g_ast_nodes[ctx.defer_stack[di] as i64];
+        let erronly = dnode.kind == NK_DEFER && (dnode.flags & NF_FLAG0) != 0;
+        if !erronly || on_error {
+            let dn = if dnode.kind == NK_DEFER { dnode.a } else { ctx.defer_stack[di] };
+            let old_cb = ctx.cont_base;
+            let old_db = ctx.defer_base;
+            ctx.cont_base = ctx.cont_blk.len;
+            ctx.defer_base = ctx.defer_stack.len;
+            let ok_d, _, _ = vn_tr_block_ex(ctx, dn, 0, ctx.defer_stack.len);
+            ctx.cont_base = old_cb;
+            ctx.defer_base = old_db;
+            if !ok_d || !ctx.ok { return false; }
+        }
         di -= 1;
     }
     return true;
@@ -7622,7 +7640,7 @@ recursive fn vn_tr_block_ex(ctx: VnCtx&, blk_nid: u32, start_idx: u32, saved_d: 
         let sk = sn.kind;
         if vn_is_contract_call(sid) { i += 1; continue; }
         if sk == NK_DEFER {
-            ctx.defer_stack.push(sn.a);
+            ctx.defer_stack.push(sid);
             i += 1; continue;
         }
         if sk == NK_REVEAL {
@@ -8110,7 +8128,8 @@ recursive fn vn_tr_block_ex(ctx: VnCtx&, blk_nid: u32, start_idx: u32, saved_d: 
                 ctx.binds.pop_n(ctx.binds.len - saved_b);
                 return false, false, NO_ID;
             }
-            let ok_df = vn_run_defers(ctx, ctx.defer_base);
+            let is_err_ret = sn.text.len > 0 || (sn.flags & NF_FLAG1) != 0;
+            let ok_df = vn_run_defers(ctx, ctx.defer_base, is_err_ret);
             ctx.defer_stack.pop_n(ctx.defer_stack.len - init_d);
             ctx.binds.pop_n(ctx.binds.len - saved_b);
             if !ok_df { return false, false, NO_ID; }

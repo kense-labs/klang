@@ -2332,5 +2332,11 @@ K_API int64_t k_fmt_quoted(uint8_t *dst, const uint8_t *s, int64_t n) {
     return (int64_t)(d - dst);
 }
 
+static k_out_hook_fn g_k_out_hook;
+K_API void k_set_out_hook(k_out_hook_fn fn) { g_k_out_hook = fn; }
+
 /* stdout is unbuffered (k_rt_start): each print is this one write. */
-K_API void k_out_bytes(const uint8_t *p, int64_t len) { fwrite(p, 1, (size_t)len, stdout); }
+K_API void k_out_bytes(const uint8_t *p, int64_t len) {
+    if (g_k_out_hook && g_k_out_hook(p, len)) return;
+    fwrite(p, 1, (size_t)len, stdout);
+}

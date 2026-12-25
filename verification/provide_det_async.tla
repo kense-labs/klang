@@ -6,9 +6,9 @@ CONSTANTS Mode
 Tasks == {1, 2}
 Deadlines == [t \in Tasks |-> IF t = 1 THEN 4 ELSE 1]
 
-VARIABLES now, tState, winner, scopeExited, activeClock, workerState, workerAttached, provRef
+VARIABLES now, tState, winner, scopeExited, activeClock, workerState, workerAttached, provRef, workerNetCon
 
-vars == <<now, tState, winner, scopeExited, activeClock, workerState, workerAttached, provRef>>
+vars == <<now, tState, winner, scopeExited, activeClock, workerState, workerAttached, provRef, workerNetCon>>
 
 Init ==
     /\ now = 0
@@ -19,6 +19,7 @@ Init ==
     /\ workerState = "none"
     /\ workerAttached = FALSE
     /\ provRef = 1
+    /\ workerNetCon = FALSE
 
 ArmedTasks == {t \in Tasks : tState[t] = "armed"}
 
@@ -35,7 +36,7 @@ AdvanceToMinDeadline ==
        IN /\ now' = nextNow
           /\ tState' = [t \in Tasks |->
                 IF tState[t] = "armed" /\ Deadlines[t] <= nextNow THEN "woken" ELSE tState[t]]
-          /\ UNCHANGED <<winner, scopeExited, activeClock, workerState, workerAttached, provRef>>
+          /\ UNCHANGED <<winner, scopeExited, activeClock, workerState, workerAttached, provRef, workerNetCon>>
 
 CompleteWinner(t) ==
     /\ activeClock
@@ -46,19 +47,20 @@ CompleteWinner(t) ==
           IF x = t THEN "finished"
           ELSE IF Mode = "mutant_skip_cancel" THEN tState[x]
           ELSE "cancelled"]
-    /\ UNCHANGED <<now, scopeExited, activeClock, workerState, workerAttached, provRef>>
+    /\ UNCHANGED <<now, scopeExited, activeClock, workerState, workerAttached, provRef, workerNetCon>>
 
 DrainCancelled(t) ==
     /\ activeClock
     /\ tState[t] = "cancelled"
     /\ tState' = [tState EXCEPT ![t] = "finished"]
-    /\ UNCHANGED <<now, winner, scopeExited, activeClock, workerState, workerAttached, provRef>>
+    /\ UNCHANGED <<now, winner, scopeExited, activeClock, workerState, workerAttached, provRef, workerNetCon>>
 
 SpawnWorker ==
     /\ activeClock
     /\ workerState = "none"
     /\ workerState' = "running"
     /\ workerAttached' = IF Mode = "mutant_worker_escape" THEN FALSE ELSE TRUE
+    /\ workerNetCon' = IF Mode = "mutant_drop_net_console" THEN FALSE ELSE TRUE
     /\ provRef' = IF Mode = "mutant_forget_refcount" THEN provRef ELSE provRef + 1
     /\ UNCHANGED <<now, tState, winner, scopeExited, activeClock>>
 
@@ -66,6 +68,7 @@ WorkerExit ==
     /\ workerState = "running"
     /\ workerState' = "done"
     /\ workerAttached' = FALSE
+    /\ workerNetCon' = FALSE
     /\ provRef' = IF provRef > 0 THEN provRef - 1 ELSE 0
     /\ UNCHANGED <<now, tState, winner, scopeExited, activeClock>>
 
@@ -76,7 +79,7 @@ ExitScope ==
     /\ scopeExited' = TRUE
     /\ activeClock' = IF Mode = "mutant_leak_clock" THEN TRUE ELSE FALSE
     /\ provRef' = IF provRef > 0 THEN provRef - 1 ELSE 0
-    /\ UNCHANGED <<now, tState, winner, workerState, workerAttached>>
+    /\ UNCHANGED <<now, tState, winner, workerState, workerAttached, workerNetCon>>
 
 DoneStutter ==
     /\ scopeExited
@@ -103,6 +106,7 @@ TypeOK ==
     /\ workerState \in {"none", "running", "done"}
     /\ workerAttached \in BOOLEAN
     /\ provRef \in 0..2
+    /\ workerNetCon \in BOOLEAN
 
 MonotonicVirtualClock ==
     winner # 0 => now >= Deadlines[winner]
@@ -117,7 +121,7 @@ ScopeExitRestoresClock ==
     scopeExited => (~activeClock /\ \A t \in Tasks : tState[t] = "finished")
 
 WorkerNeverEscapesHost ==
-    workerState = "running" => workerAttached
+    workerState = "running" => (workerAttached /\ workerNetCon)
 
 ProviderRefcountSafe ==
     /\ (workerState = "running" => provRef >= 1)

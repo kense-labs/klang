@@ -968,7 +968,16 @@ fn lsp_ws_build_sdirs(root_path: const u8[:], out: u8[>..]&) {
     let mode = KpMode { offline: true, test: true, lsp: true, .. };
     if kp_resolve(project[..], mode, nodes, err) {
         for n in nodes {
-            if !n.visible || n.path[..] == project[..] { continue; }
+            if kp_path_eq(n.path[..], project[..]) {
+                if n.has_caps {
+                    out.push(6);
+                    out.push(2);
+                    sh_append_i64(out, n.caps_mask);
+                    out.push(0);
+                }
+                continue;
+            }
+            if !n.visible { continue; }
             var dir: u8[>..] = [];
             sh_pkg_dir(n.path[..], dir);
             if n.name.len > 0 && dir.len > 0 {
@@ -977,6 +986,13 @@ fn lsp_ws_build_sdirs(root_path: const u8[:], out: u8[>..]&) {
                 out.push(2);
                 out.append(dir[..]);
                 out.push(0);
+                if n.has_caps {
+                    out.push(6);
+                    out.append(n.name[..]);
+                    out.push(2);
+                    sh_append_i64(out, n.caps_mask);
+                    out.push(0);
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ struct KpMeta {
     entry:    u8[..1023] = "", output: u8[..1023] = "",
     tests:    u8[..1023] = "", verification: u8[..1023] = "",
     regular:  i64        = -1, development: i64 = -1, workspace: bool = false,
+    has_caps: bool       = false, caps_mask: u32 = 0,
 }
 struct KpDep {
     name:  u8[..127] = "", source: u8[..1023] = "", rule: u8[..255] = "", pin: u8[..255] = "",
@@ -140,6 +141,46 @@ fn kp_dependency(s: const u8[:], c: KpCursor&, d: KpDep&) -> bool {
     if d.local { return d.pin.len == 0; }
     return d.source[0] != '-' && ((d.pin.len > 0 && d.pin[0] != '-' && d.rule.len == 0) || (d.pin.len == 0 && d.rule.len > 0));
 }
+pure fn kp_cap_bit(tok: const u8[:]) -> u32
+    ensures valid_bit: result <= 512
+{
+    if tok == "Fs" { return 1; }
+    if tok == "Net" { return 2; }
+    if tok == "Clock" { return 4; }
+    if tok == "Rand" { return 8; }
+    if tok == "Env" { return 16; }
+    if tok == "Proc" { return 32; }
+    if tok == "Console" { return 64; }
+    if tok == "Threads" { return 128; }
+    if tok == "Ffi" { return 256; }
+    if tok == "Async" { return 512; }
+    return 0;
+}
+
+fn kp_parse_caps_csv(raw: const u8[:], out_mask: u32&) -> bool {
+    out_mask = 0;
+    var i: i64 = 0;
+    while i < raw.len {
+        while i < raw.len && (raw[i] == ' ' || raw[i] == '\t') { i += 1; }
+        if i >= raw.len { break; }
+        let start = i;
+        while i < raw.len && raw[i] != ',' { i += 1; }
+        var end = i;
+        while end > start && (raw[end - 1] == ' ' || raw[end - 1] == '\t') { end -= 1; }
+        if end == start { return false; }
+        let bit = kp_cap_bit(raw[start..end]);
+        if bit == 0 { return false; }
+        out_mask = out_mask | bit;
+        if i < raw.len && raw[i] == ',' {
+            i += 1;
+            var j = i;
+            while j < raw.len && (raw[j] == ' ' || raw[j] == '\t') { j += 1; }
+            if j >= raw.len { return false; }
+        }
+    }
+    return true;
+}
+
 fn kp_parse(s: const u8[:], m: KpMeta&, deps: KpDep[>..]&, members: KpMember[>..]&, err: u8[>..]&) -> bool {
     var c = KpCursor { .. }; var seen = str("\n"); var ok = false;
     defer { if !ok { format(err, "k.kcl line ", c.line, ": invalid, duplicate or missing field"); } }
@@ -178,17 +219,27 @@ fn kp_parse(s: const u8[:], m: KpMeta&, deps: KpDep[>..]&, members: KpMember[>..
                     members.push(KpMember { path }); kp_take(s, c, ',');
                 }
             } else {
-                let value = kp_string(s, c); if !kp_safe(value) || value.len > 1023 { return false; }
-                if section == "package" {
-                    if key == "name" && kp_package_name(value) { m.name = value; }
-                    else if key == "version" && value.len <= 127 && kp_valid(value) { m.version = value; }
-                    else if key != "license" && key != "description" && key != "edition" && key != "capabilities" { return false; }
-                } else if section == "build" && key == "entry" { m.entry = value; }
-                else if section == "build" && key == "output" { m.output = value; }
-                else if section == "test" && key == "directory" { m.tests = value; }
-                else if section == "verification" && key == "directory" { m.verification = value; }
-                else if section == "toolchain" && key == "version" && value.len <= 127 && kp_rule(value) { m.toolchain = value; }
-                else { return false; }
+                let p0 = c.pos;
+                let value = kp_string(s, c);
+                if section == "package" && key == "capabilities" {
+                    if c.pos == p0 || value.len > 1023 || (value.len > 0 && !kp_safe(value)) { return false; }
+                    var cmask: u32 = 0;
+                    if !kp_parse_caps_csv(value, cmask) { return false; }
+                    m.has_caps = true;
+                    m.caps_mask = cmask;
+                } else {
+                    if !kp_safe(value) || value.len > 1023 { return false; }
+                    if section == "package" {
+                        if key == "name" && kp_package_name(value) { m.name = value; }
+                        else if key == "version" && value.len <= 127 && kp_valid(value) { m.version = value; }
+                        else if key != "license" && key != "description" && key != "edition" { return false; }
+                    } else if section == "build" && key == "entry" { m.entry = value; }
+                    else if section == "build" && key == "output" { m.output = value; }
+                    else if section == "test" && key == "directory" { m.tests = value; }
+                    else if section == "verification" && key == "directory" { m.verification = value; }
+                    else if section == "toolchain" && key == "version" && value.len <= 127 && kp_rule(value) { m.toolchain = value; }
+                    else { return false; }
+                }
             }
             kp_separator(s, c);
         }

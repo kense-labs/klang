@@ -336,6 +336,7 @@ def main() -> None:
         ("mutant_leak_clock", "provide_det_async_mutant_leak_clock"),
         ("mutant_worker_escape", "provide_det_async_mutant_worker_escape"),
         ("mutant_forget_refcount", "provide_det_async_mutant_forget_refcount"),
+        ("mutant_drop_net_console", "provide_det_async_mutant_drop_net_console"),
     ]:
         pd_mut = VERIF / f"_{m_label}.cfg"
         pd_mut.write_text(

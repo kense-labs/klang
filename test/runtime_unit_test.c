@@ -5760,22 +5760,81 @@ static void test_runtime_provide_v12_cov(void) {
     (void)a1;
     chk(k_provide_rand_pop(rn3) != 0, "provide rand pop replay");
 
-    /* Cover empty capture fast-path + non-empty capture/attach/detach lifecycle */
+    /* v1.4: k_provide_console_* & k_provide_net_* full valid + invalid + growth + thread paths */
+    k_provide_console_pop(999999, r1, r2);
+    chk(k_provide_net_active() == 0, "provide_net inactive");
+    chk(k_provide_net_add_route(999999, sl_of("GET"), sl_of("/"), 200, sl_of(""), sl_of("")) == 0, "provide_net_add missing");
+    chk(k_provide_net_dispatch(sl_of("GET"), sl_of("/"), r1, r2) == 0, "provide_net_dispatch inactive");
+    chk(k_provide_net_pop(999999) == 0, "provide_net_pop missing");
+
+    uint64_t con1 = k_provide_console_push();
+    uint64_t con2 = k_provide_console_push();
+    chk(con1 != 0 && con2 != 0, "provide_console push");
+    k_out_bytes((const uint8_t *)"", 0);
+    uint8_t big_out[300];
+    memset(big_out, 'A', sizeof(big_out));
+    k_out_bytes(big_out, (int64_t)sizeof(big_out));
+    k_os_write_stdout(sl_of("out!"));
+    k_os_write_stderr(sl_of("err!"));
+    tb_reset(&b1); tb_reset(&b2);
+    k_provide_console_pop(con1, r1, r2); /* pop non-top first */
+    k_provide_console_pop(con2, r1, r2);
+    chk(b1.hdr.len == 304 && b2.hdr.len == 4, "provide_console captured stdout+stderr");
+
+    uint64_t net1 = k_provide_net_push();
+    uint64_t net2 = k_provide_net_push();
+    chk(net1 != 0 && net2 != 0 && k_provide_net_active() == 1, "provide_net push");
+    for (int ri = 0; ri < 9; ri++) {
+        char pbuf[16];
+        int pn = snprintf(pbuf, sizeof(pbuf), "/r%d", ri);
+        sl_u8 psl = { (uint8_t *)pbuf, pn };
+        chk(k_provide_net_add_route(net1, sl_of("GET"), psl, 200, sl_of("text/plain"), sl_of("ok")) == 1, "provide_net grow routes");
+    }
+    chk(k_provide_net_add_route(net2, sl_of("GET"), sl_of("/a"), 200, sl_of("text/plain"), sl_of("A")) == 1, "provide_net add GET");
+    chk(k_provide_net_add_route(net2, sl_of("post"), sl_of("/b"), 201, sl_of("application/json"), sl_of("B")) == 1, "provide_net add post");
+    chk(k_provide_net_add_route(net2, sl_of("*"), sl_of("/w"), 202, sl_of(""), sl_of("W")) == 1, "provide_net add wild");
+    tb_reset(&b1); tb_reset(&b2);
+    chk(k_provide_net_dispatch(sl_of("get"), sl_of("/a"), r1, r2) == 200 && b2.hdr.len == 1, "provide_net dispatch ci get");
+    tb_reset(&b1); tb_reset(&b2);
+    chk(k_provide_net_dispatch(sl_of("POST"), sl_of("/b"), r1, r2) == 201 && b2.hdr.len == 1, "provide_net dispatch ci POST");
+    tb_reset(&b1); tb_reset(&b2);
+    chk(k_provide_net_dispatch(sl_of("PUT"), sl_of("/b"), r1, r2) == 404, "provide_net dispatch len mismatch");
+    chk(k_provide_net_dispatch(sl_of("PUTT"), sl_of("/b"), r1, r2) == 404, "provide_net dispatch char mismatch");
+    tb_reset(&b1); tb_reset(&b2);
+    chk(k_provide_net_dispatch(sl_of("DELETE"), sl_of("/w"), r1, r2) == 202, "provide_net dispatch wild");
+    chk(k_provide_net_pop(net1) == 0, "provide_net pop non-top");
+    chk(k_provide_net_pop(net2) == 5, "provide_net pop top hits");
+    chk(k_provide_net_active() == 0, "provide_net inactive after pop");
+
+    /* Cover empty capture fast-path + partial + full 6-cap capture/attach/detach lifecycle */
 #if K_NEED_THREADS
     chk(k_provide_thread_capture() == NULL, "provide capture empty");
+    uint64_t p_only = k_provide_fs_push();
+    void *ctx0 = k_provide_thread_capture();
+    chk(ctx0 != NULL, "provide capture partial");
+    k_provide_fs_pop(p_only);
+    k_provide_thread_attach(ctx0);
+    k_provide_thread_detach(ctx0);
+
     uint64_t p_fs = k_provide_fs_push();
     uint64_t p_ck = k_provide_clock_push(777);
     uint64_t p_ev = k_provide_env_push();
     uint64_t p_rn = k_provide_rand_push(99);
+    uint64_t p_cn = k_provide_console_push();
+    uint64_t p_nt = k_provide_net_push();
     void *ctx = k_provide_thread_capture();
     chk(ctx != NULL, "provide capture non-empty");
-    /* Parent pops before child detaches -> refcount keeps all 4 alive until detach */
+    /* Parent pops before child detaches -> refcount keeps all 6 alive until detach */
     k_provide_fs_pop(p_fs);
     chk(k_provide_clock_pop(p_ck) == 777, "provide clock pop while refd");
     k_provide_env_pop(p_ev);
     chk(k_provide_rand_pop(p_rn) == 99, "provide rand pop while refd");
+    tb_reset(&b1); tb_reset(&b2);
+    k_provide_console_pop(p_cn, r1, r2);
+    chk(k_provide_net_pop(p_nt) == 0, "provide net pop while refd");
     k_provide_thread_attach(ctx);
     chk(k_os_clock_ns() == 777, "child sees refd clock");
+    chk(k_provide_net_active() == 1, "child sees refd net");
     k_provide_thread_detach(ctx);
 #endif
 }

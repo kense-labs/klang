@@ -18,6 +18,9 @@ fn sh_infer_diag_code(msg: const u8[:]) -> const u8[:] {
     if sh_contains(msg, "pure fn") {
         return "purity_violation";
     }
+    if sh_contains(msg, "capability budget exceeded") {
+        return "cap_budget_exceeded";
+    }
     if sh_contains(msg, "needs ") || sh_contains(msg, "capability") {
         return "cap_missing";
     }
