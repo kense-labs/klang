@@ -13,7 +13,7 @@ fn sh_lsp_capabilities_json(utf8_mode: bool, runtime_ver: const u8[:],
     out.append(",\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true");
     out.append(",\"referencesProvider\":true,\"renameProvider\":true,\"documentSymbolProvider\":true");
     out.append(",\"workspaceSymbolProvider\":true,\"callHierarchyProvider\":true,\"inlayHintProvider\":true");
-    out.append(",\"foldingRangeProvider\":true,\"selectionRangeProvider\":true,\"documentFormattingProvider\":true");
+    out.append(",\"foldingRangeProvider\":true,\"selectionRangeProvider\":true,\"documentFormattingProvider\":true,\"codeActionProvider\":true");
     out.append(",\"codeLensProvider\":{\"resolveProvider\":false}");
     out.append(",\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}");
     out.append(",\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"],\"resolveProvider\":false}");

@@ -1150,6 +1150,8 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
                 dpack.push(0);
                 dpack.push('0');
                 dpack.push(0);
+                dpack.push('0');
+                dpack.push(0);
                 cfi += 1;
             }
             comp_format_checkfree_errors(err_txt);

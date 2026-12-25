@@ -334,6 +334,8 @@ def main() -> None:
         ("mutant_advance_max", "provide_det_async_mutant_advance_max"),
         ("mutant_skip_cancel", "provide_det_async_mutant_skip_cancel"),
         ("mutant_leak_clock", "provide_det_async_mutant_leak_clock"),
+        ("mutant_worker_escape", "provide_det_async_mutant_worker_escape"),
+        ("mutant_forget_refcount", "provide_det_async_mutant_forget_refcount"),
     ]:
         pd_mut = VERIF / f"_{m_label}.cfg"
         pd_mut.write_text(
@@ -345,7 +347,9 @@ def main() -> None:
             "    MonotonicVirtualClock\n"
             "    EarliestDeadlineWins\n"
             "    WinnerCancelsLoser\n"
-            "    ScopeExitRestoresClock\n",
+            "    ScopeExitRestoresClock\n"
+            "    WorkerNeverEscapesHost\n"
+            "    ProviderRefcountSafe\n",
             encoding="utf-8",
         )
         try:

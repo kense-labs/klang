@@ -1996,6 +1996,8 @@ recursive fn cap_infer_node(nid: u32, granted: u32) -> u32 {
     return 0;
 }
 
+var g_cap_cur_fn_id: u32 = NO_ID;
+
 fn cap_report_missing(nid: u32, caller_qname: AstSpan, callee_name: const u8[:], req: u32, avail: u32) {
     let miss = cap_missing(req, avail);
     var mbuf: u8[>..] = [];
@@ -2013,6 +2015,26 @@ fn cap_report_missing(nid: u32, caller_qname: AstSpan, callee_name: const u8[:],
     g_tc_msg.append(abuf[..]);
     g_tc_msg.append(" })");
     tc_error_node(nid, g_tc_msg[..]);
+    if g_cap_cur_fn_id != NO_ID && g_cap_cur_fn_id < g_ast_fns.len {
+        let cf = g_ast_fns[g_cap_cur_fn_id as i64];
+        var title: u8[>..] = "Add missing capability { ";
+        title.append(mbuf[..]);
+        title.append(" } to needs clause");
+        var repl: u8[>..] = [];
+        if cf.needs_rbrace_ln > 0 {
+            if cf.caps_mask == 0 { repl.append(" "); } else { repl.append(", "); }
+            repl.append(mbuf[..]);
+            repl.append(" ");
+            ast_attach_last_diag_fix(title[..], cf.fileidx, cf.needs_rbrace_ln, cf.needs_rbrace_col,
+                                     cf.needs_rbrace_ln, cf.needs_rbrace_col, repl[..]);
+        } else if cf.body != NO_ID && cf.body < g_ast_nodes.len {
+            let bn = g_ast_nodes[cf.body as i64];
+            repl.append("needs { ");
+            repl.append(mbuf[..]);
+            repl.append(" } ");
+            ast_attach_last_diag_fix(title[..], cf.fileidx, bn.line, bn.col, bn.line, bn.col, repl[..]);
+        }
+    }
 }
 
 recursive fn cap_check_node(nid: u32, caller_qname: AstSpan, avail: u32) {
@@ -2214,6 +2236,7 @@ fn tc_check_capabilities_program() {
             let sf = g_ast_fns[sp.fn_id as i64];
             if (sp.flags & SPF_FAILED) == 0 && (sf.flags & (FNF_BROKEN | FNF_BROKEN_SIG | FNF_EXTERN | FNF_PURE)) == 0 &&
                (sf.flags2 & FNF2_HAS_NEEDS) != 0 && sp.body != NO_ID {
+                g_cap_cur_fn_id = sp.fn_id;
                 cap_check_node(sp.body, sf.qname, sf.caps_mask);
             }
             si += 1;

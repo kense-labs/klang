@@ -911,6 +911,30 @@ fn comp_pack_structured_diags(out: u8[>..]&) {
             out.push(0);
             ri += 1;
         }
+        sh_append_i64(out, d.fix_len);
+        out.push(0);
+        var fxi: u32 = 0;
+        while fxi < d.fix_len {
+            let fx = g_ast_diag_fixes[(d.fix_off + fxi) as i64];
+            let ffi = fx.fileidx as i64;
+            if ffi >= 0 && ffi < g_prog_files.len {
+                out.append(ast_str(g_prog_files[ffi].path));
+            }
+            out.push(0);
+            sh_append_i64(out, fx.line);
+            out.push(0);
+            sh_append_i64(out, fx.col);
+            out.push(0);
+            sh_append_i64(out, fx.end_line);
+            out.push(0);
+            sh_append_i64(out, fx.end_col);
+            out.push(0);
+            out.append(ast_str(fx.title));
+            out.push(0);
+            out.append(ast_str(fx.replacement));
+            out.push(0);
+            fxi += 1;
+        }
         i += 1;
     }
 }

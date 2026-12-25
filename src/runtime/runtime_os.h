@@ -254,6 +254,17 @@ static int k_os_read_fd(int fd, k_rref out) {
 #endif
 
 /* Thread-local scoped in-memory VFS stack for `provide { Fs = mem }`. Zero overhead when inactive. */
+#if K_NEED_THREADS
+static k_mutex g_k_provide_mu = K_MUTEX_INIT;
+#define K_PROV_LOCK()   k_mutex_lock(&g_k_provide_mu)
+#define K_PROV_UNLOCK() k_mutex_unlock(&g_k_provide_mu)
+static void k_provide_register_threads(void);
+#else
+#define K_PROV_LOCK()   ((void)0)
+#define K_PROV_UNLOCK() ((void)0)
+#define k_provide_register_threads() ((void)0)
+#endif
+
 typedef struct {
     char *path;
     int64_t path_len;
@@ -265,12 +276,24 @@ typedef struct {
 typedef struct k_vfs {
     struct k_vfs *prev;
     uint64_t id;
+    int64_t refcount;
     k_vfs_entry *items;
     int64_t count, cap;
 } k_vfs;
 
 static K_TLS k_vfs *g_k_tls_vfs;
 static K_TLS uint64_t g_k_provide_seq;
+
+static void k_vfs_release(k_vfs *v) {
+    if (!v) return;
+    K_PROV_LOCK();
+    int dead = (--v->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (int64_t i = 0; i < v->count; i++) { free(v->items[i].path); free(v->items[i].data); }
+    free(v->items);
+    free(v);
+}
 
 static k_vfs *k_vfs_find_stack(uint64_t id) {
     for (k_vfs *v = g_k_tls_vfs; v; v = v->prev) if (v->id == id) return v;
@@ -394,8 +417,10 @@ K_API uint64_t k_provide_fs_push(void) {
     k_vfs *v = (k_vfs *)calloc(1, sizeof(*v));
     if (!v) return 0;
     v->id = ++g_k_provide_seq;
+    v->refcount = 1;
     v->prev = g_k_tls_vfs;
     g_k_tls_vfs = v;
+    k_provide_register_threads();
     return v->id;
 }
 
@@ -405,35 +430,48 @@ K_API void k_provide_fs_pop(uint64_t id) {
     if (!*pp) return;
     k_vfs *v = *pp;
     *pp = v->prev;
-    for (int64_t i = 0; i < v->count; i++) { free(v->items[i].path); free(v->items[i].data); }
-    free(v->items);
-    free(v);
+    v->prev = NULL;
+    k_vfs_release(v);
 }
 
 K_API uint8_t k_provide_fs_read(uint64_t id, sl_u8 path, k_rref out) {
-    return k_vfs_read_raw(k_vfs_find_stack(id), path, out);
+    K_PROV_LOCK();
+    uint8_t r = k_vfs_read_raw(k_vfs_find_stack(id), path, out);
+    K_PROV_UNLOCK();
+    return r;
 }
 K_API uint8_t k_provide_fs_write(uint64_t id, sl_u8 path, sl_u8 data, uint8_t append) {
-    return k_vfs_put_raw(k_vfs_find_stack(id), path, data, append, 0);
+    K_PROV_LOCK();
+    uint8_t r = k_vfs_put_raw(k_vfs_find_stack(id), path, data, append, 0);
+    K_PROV_UNLOCK();
+    return r;
 }
 K_API uint8_t k_provide_fs_exists(uint64_t id, sl_u8 path) {
-    return k_vfs_exists_raw(k_vfs_find_stack(id), path, 0);
+    K_PROV_LOCK();
+    uint8_t r = k_vfs_exists_raw(k_vfs_find_stack(id), path, 0);
+    K_PROV_UNLOCK();
+    return r;
 }
 K_API int64_t k_provide_fs_count(uint64_t id) {
+    K_PROV_LOCK();
     k_vfs *v = k_vfs_find_stack(id);
-    return v ? v->count : 0;
+    int64_t n = v ? v->count : 0;
+    K_PROV_UNLOCK();
+    return n;
 }
 K_API uint8_t k_provide_fs_entry(uint64_t id, int64_t idx, k_rref path_out, k_rref data_out) {
+    K_PROV_LOCK();
     k_vfs *v = k_vfs_find_stack(id);
-    if (!v || idx < 0 || idx >= v->count || v->items[idx].is_dir) return 0;
+    if (!v || idx < 0 || idx >= v->count || v->items[idx].is_dir) { K_PROV_UNLOCK(); return 0; }
     k_bld_append(path_out, v->items[idx].path, v->items[idx].path_len);
     if (v->items[idx].data_len > 0) k_bld_append(data_out, v->items[idx].data, v->items[idx].data_len);
+    K_PROV_UNLOCK();
     return 1;
 }
 
 /* Appends the whole file; on a failure, nothing. */
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out) {
-    if (g_k_tls_vfs) return k_vfs_read_raw(g_k_tls_vfs, path, out);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_read_raw(g_k_tls_vfs, path, out); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
     int64_t len = out.hdr->len;
@@ -1105,23 +1143,23 @@ static uint8_t k_os_put_file(sl_u8 path, sl_u8 data, int append) {
 }
 
 K_API uint8_t k_os_write_file(sl_u8 path, sl_u8 data) {
-    if (g_k_tls_vfs) return k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0); K_PROV_UNLOCK(); return r; }
     return k_os_put_file(path, data, 0);
 }
 
 K_API uint8_t k_os_append_file(sl_u8 path, sl_u8 data) {
-    if (g_k_tls_vfs) return k_vfs_put_raw(g_k_tls_vfs, path, data, 1, 0);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, data, 1, 0); K_PROV_UNLOCK(); return r; }
     return k_os_put_file(path, data, 1);
 }
 
 K_API uint8_t k_os_file_exists(sl_u8 path) {
-    if (g_k_tls_vfs) return k_vfs_exists_raw(g_k_tls_vfs, path, 0);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_exists_raw(g_k_tls_vfs, path, 0); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && k_os_kind(p) == 1;
 }
 
 K_API uint8_t k_os_remove_file(sl_u8 path) {
-    if (g_k_tls_vfs) return k_vfs_remove_raw(g_k_tls_vfs, path, 0);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_remove_raw(g_k_tls_vfs, path, 0); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -1141,7 +1179,7 @@ K_API uint8_t k_os_remove_file(sl_u8 path) {
 /* Replaces `to` if it exists, in one step: `to` names the old file or the
    moved one, never neither. */
 K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to) {
-    if (g_k_tls_vfs) return k_vfs_rename_raw(g_k_tls_vfs, from, to);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_rename_raw(g_k_tls_vfs, from, to); K_PROV_UNLOCK(); return r; }
     k_os_char f[K_OS_PATH_MAX], t[K_OS_PATH_MAX];
     if (k_os_native(from, f) < 0 || k_os_native(to, t) < 0) return 0;
 #ifdef _WIN32
@@ -1160,7 +1198,7 @@ K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to) {
    nothing has that name already: one that does belongs to someone else, and
    another tag is drawn. */
 K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
-    if (g_k_tls_vfs) return k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX], t[K_OS_PATH_MAX + 21];
     int n = k_os_native(path, p);
     if (n <= 0) return 0;
@@ -1233,7 +1271,7 @@ K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
 /* True where path is a directory afterwards, one that was there already
    included. */
 K_API uint8_t k_os_make_dir(sl_u8 path) {
-    if (g_k_tls_vfs) { sl_u8 empty = { NULL, 0 }; return k_vfs_put_raw(g_k_tls_vfs, path, empty, 0, 1); }
+    if (g_k_tls_vfs) { K_PROV_LOCK(); sl_u8 empty = { NULL, 0 }; uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, empty, 0, 1); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -1391,14 +1429,14 @@ K_API uint8_t k_os_sync_file(sl_u8 path) {
 }
 
 K_API uint8_t k_os_is_dir(sl_u8 path) {
-    if (g_k_tls_vfs) return k_vfs_exists_raw(g_k_tls_vfs, path, 1);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_exists_raw(g_k_tls_vfs, path, 1); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && k_os_kind(p) == 2;
 }
 
 /* An empty directory. */
 K_API uint8_t k_os_remove_dir(sl_u8 path) {
-    if (g_k_tls_vfs) return k_vfs_remove_raw(g_k_tls_vfs, path, 1);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_remove_raw(g_k_tls_vfs, path, 1); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -1458,7 +1496,7 @@ static int k_os_names_put(k_os_names *ns, k_rref out) {
    so that a listing does not depend on the file system; on a failure
    appends nothing. */
 K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out) {
-    if (g_k_tls_vfs) return k_vfs_list_raw(g_k_tls_vfs, path, out);
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_list_raw(g_k_tls_vfs, path, out); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX + 2];
     int n = k_os_native(path, p);
     if (n <= 0) return 0;
@@ -1800,7 +1838,151 @@ K_API void k_os_arg(int64_t i, k_rref out) {
     k_bld_append(out, a, (int64_t)strlen(a));
 }
 
+/* Thread-local scoped virtual environment stack for `provide { Env = env }`. */
+typedef struct {
+    char *name;
+    int64_t name_len;
+    char *val;
+    int64_t val_len;
+} k_venv_entry;
+
+typedef struct k_venv {
+    struct k_venv *prev;
+    uint64_t id;
+    int64_t refcount;
+    k_venv_entry *items;
+    int64_t count, cap;
+} k_venv;
+
+static K_TLS k_venv *g_k_tls_venv;
+
+static void k_venv_release(k_venv *e) {
+    if (!e) return;
+    K_PROV_LOCK();
+    int dead = (--e->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (int64_t i = 0; i < e->count; i++) { free(e->items[i].name); free(e->items[i].val); }
+    free(e->items);
+    free(e);
+}
+
+static k_venv *k_venv_find_stack(uint64_t id) {
+    for (k_venv *e = g_k_tls_venv; e; e = e->prev) if (e->id == id) return e;
+    return NULL;
+}
+
+static int64_t k_venv_find_name(const k_venv *e, sl_u8 name) {
+    for (int64_t i = 0; i < e->count; i++) {
+        if (e->items[i].name_len == name.len &&
+            (name.len == 0 || memcmp(e->items[i].name, name.data, (size_t)name.len) == 0)) return i;
+    }
+    return -1;
+}
+
+static uint8_t k_venv_set_raw(k_venv *e, sl_u8 name, sl_u8 val) {
+    if (!e || name.len <= 0) return 0;
+    K_PROV_LOCK();
+    int64_t idx = k_venv_find_name(e, name);
+    char *nv = (char *)malloc((size_t)(val.len > 0 ? val.len : 1));
+    if (!nv) { K_PROV_UNLOCK(); return 0; }
+    if (val.len > 0) memcpy(nv, val.data, (size_t)val.len);
+    if (idx >= 0) {
+        free(e->items[idx].val);
+        e->items[idx].val = nv;
+        e->items[idx].val_len = val.len;
+        K_PROV_UNLOCK();
+        return 1;
+    }
+    if (e->count == e->cap) {
+        int64_t nc = e->cap ? e->cap * 2 : 8;
+        k_venv_entry *ni = (k_venv_entry *)realloc(e->items, (size_t)nc * sizeof(*ni));
+        if (!ni) { free(nv); K_PROV_UNLOCK(); return 0; }
+        e->items = ni; e->cap = nc;
+    }
+    char *nn = (char *)malloc((size_t)name.len);
+    if (!nn) { free(nv); K_PROV_UNLOCK(); return 0; }
+    memcpy(nn, name.data, (size_t)name.len);
+    e->items[e->count].name = nn;
+    e->items[e->count].name_len = name.len;
+    e->items[e->count].val = nv;
+    e->items[e->count].val_len = val.len;
+    e->count++;
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+static uint8_t k_venv_get_raw(k_venv *e, sl_u8 name, k_rref out) {
+    if (!e || name.len <= 0) return 0;
+    K_PROV_LOCK();
+    int64_t idx = k_venv_find_name(e, name);
+    if (idx < 0) { K_PROV_UNLOCK(); return 0; }
+    if (e->items[idx].val_len > 0) k_bld_append(out, e->items[idx].val, e->items[idx].val_len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+static uint8_t k_venv_unset_raw(k_venv *e, sl_u8 name) {
+    if (!e || name.len <= 0) return 0;
+    K_PROV_LOCK();
+    int64_t idx = k_venv_find_name(e, name);
+    if (idx < 0) { K_PROV_UNLOCK(); return 0; }
+    free(e->items[idx].name);
+    free(e->items[idx].val);
+    e->items[idx] = e->items[--e->count];
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+K_API uint64_t k_provide_env_push(void) {
+    k_venv *e = (k_venv *)calloc(1, sizeof(*e));
+    if (!e) return 0;
+    e->id = ++g_k_provide_seq;
+    e->refcount = 1;
+    e->prev = g_k_tls_venv;
+    g_k_tls_venv = e;
+    k_provide_register_threads();
+    return e->id;
+}
+
+K_API void k_provide_env_pop(uint64_t id) {
+    k_venv **pp = &g_k_tls_venv;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return;
+    k_venv *e = *pp;
+    *pp = e->prev;
+    e->prev = NULL;
+    k_venv_release(e);
+}
+
+K_API uint8_t k_provide_env_set(uint64_t id, sl_u8 name, sl_u8 val) {
+    return k_venv_set_raw(k_venv_find_stack(id), name, val);
+}
+K_API uint8_t k_provide_env_get(uint64_t id, sl_u8 name, k_rref out) {
+    return k_venv_get_raw(k_venv_find_stack(id), name, out);
+}
+K_API uint8_t k_provide_env_unset(uint64_t id, sl_u8 name) {
+    return k_venv_unset_raw(k_venv_find_stack(id), name);
+}
+K_API int64_t k_provide_env_count(uint64_t id) {
+    K_PROV_LOCK();
+    k_venv *e = k_venv_find_stack(id);
+    int64_t n = e ? e->count : 0;
+    K_PROV_UNLOCK();
+    return n;
+}
+K_API uint8_t k_provide_env_entry(uint64_t id, int64_t idx, k_rref name_out, k_rref val_out) {
+    K_PROV_LOCK();
+    k_venv *e = k_venv_find_stack(id);
+    if (!e || idx < 0 || idx >= e->count) { K_PROV_UNLOCK(); return 0; }
+    k_bld_append(name_out, e->items[idx].name, e->items[idx].name_len);
+    if (e->items[idx].val_len > 0) k_bld_append(val_out, e->items[idx].val, e->items[idx].val_len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
 K_API uint8_t k_os_getenv(sl_u8 name, k_rref out) {
+    if (g_k_tls_venv) return k_venv_get_raw(g_k_tls_venv, name, out);
     k_os_char nm[K_OS_PATH_MAX];
     if (k_os_native(name, nm) < 0) return 0;
 #ifdef _WIN32
@@ -1901,12 +2083,14 @@ typedef struct k_vtimer k_vtimer;
 typedef struct k_vclock {
     struct k_vclock *prev;
     uint64_t id;
+    int64_t refcount;
     int64_t now_ns;
     k_vtimer *timers;
 } k_vclock;
 
 static K_TLS k_vclock *g_k_tls_vclock;
 static void k_vclock_wake_due(k_vclock *c);
+static void k_vclock_release(k_vclock *c);
 
 static int64_t k_vclock_add_sat(int64_t cur, int64_t delta) {
     if (delta <= 0) return cur;
@@ -1915,7 +2099,7 @@ static int64_t k_vclock_add_sat(int64_t cur, int64_t delta) {
 
 /* A monotonic clock in nanoseconds, for measuring intervals. */
 K_API int64_t k_os_clock_ns(void) {
-    if (g_k_tls_vclock) return g_k_tls_vclock->now_ns;
+    if (g_k_tls_vclock) { K_PROV_LOCK(); int64_t ns = g_k_tls_vclock->now_ns; K_PROV_UNLOCK(); return ns; }
 #ifdef _WIN32
     LARGE_INTEGER f, c;
     QueryPerformanceFrequency(&f);
@@ -1934,8 +2118,10 @@ K_API void k_os_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
     if (g_k_tls_vclock) {
         int64_t dns = ms <= 9223372036854LL ? ms * 1000000LL : INT64_MAX;
+        K_PROV_LOCK();
         g_k_tls_vclock->now_ns = k_vclock_add_sat(g_k_tls_vclock->now_ns, dns);
         k_vclock_wake_due(g_k_tls_vclock);
+        K_PROV_UNLOCK();
         return;
     }
 #ifdef _WIN32
@@ -2117,13 +2303,25 @@ static k_vclock *k_vclock_find_stack(uint64_t id) {
     return NULL;
 }
 
+static void k_vclock_release(k_vclock *c) {
+    if (!c) return;
+    K_PROV_LOCK();
+    int dead = (--c->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (k_vtimer *t = c->timers; t; t = t->next) t->clk = NULL;
+    free(c);
+}
+
 K_API uint64_t k_provide_clock_push(int64_t initial_ns) {
     k_vclock *c = (k_vclock *)calloc(1, sizeof(*c));
     if (!c) return 0;
     c->id = ++g_k_provide_seq;
+    c->refcount = 1;
     c->now_ns = initial_ns >= 0 ? initial_ns : 0;
     c->prev = g_k_tls_vclock;
     g_k_tls_vclock = c;
+    k_provide_register_threads();
 #if K_NEED_TASK_WAIT
     k_task_set_idle_advance(k_vclock_advance_next);
 #endif
@@ -2136,9 +2334,11 @@ K_API int64_t k_provide_clock_pop(uint64_t id) {
     if (!*pp) return 0;
     k_vclock *c = *pp;
     *pp = c->prev;
+    c->prev = NULL;
+    K_PROV_LOCK();
     int64_t final_ns = c->now_ns;
-    for (k_vtimer *t = c->timers; t; t = t->next) t->clk = NULL;
-    free(c);
+    K_PROV_UNLOCK();
+    k_vclock_release(c);
 #if K_NEED_TASK_WAIT
     if (!g_k_tls_vclock) k_task_set_idle_advance(NULL);
 #endif
@@ -2146,16 +2346,22 @@ K_API int64_t k_provide_clock_pop(uint64_t id) {
 }
 
 K_API int64_t k_provide_clock_now(uint64_t id) {
+    K_PROV_LOCK();
     k_vclock *c = k_vclock_find_stack(id);
-    return c ? c->now_ns : 0;
+    int64_t ns = c ? c->now_ns : 0;
+    K_PROV_UNLOCK();
+    return ns;
 }
 
 K_API int64_t k_provide_clock_advance(uint64_t id, int64_t delta_ns) {
+    K_PROV_LOCK();
     k_vclock *c = k_vclock_find_stack(id);
-    if (!c) return 0;
+    if (!c) { K_PROV_UNLOCK(); return 0; }
     c->now_ns = k_vclock_add_sat(c->now_ns, delta_ns);
     k_vclock_wake_due(c);
-    return c->now_ns;
+    int64_t ns = c->now_ns;
+    K_PROV_UNLOCK();
+    return ns;
 }
 
 #define K_OS_POLL_PENDING   K_TASK_POLL_PENDING
@@ -4754,8 +4960,140 @@ static int k_os_entropy(uint8_t *p, size_t n) {
 }
 #endif
 
+/* Thread-local scoped deterministic PRNG stack for `provide { Rand = rng }`. */
+typedef struct k_vrand {
+    struct k_vrand *prev;
+    uint64_t id;
+    int64_t refcount;
+    uint64_t state;
+} k_vrand;
+
+static K_TLS k_vrand *g_k_tls_vrand;
+
+static void k_vrand_release(k_vrand *r) {
+    if (!r) return;
+    K_PROV_LOCK();
+    int dead = (--r->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (dead) free(r);
+}
+
+static k_vrand *k_vrand_find_stack(uint64_t id) {
+    for (k_vrand *r = g_k_tls_vrand; r; r = r->prev) if (r->id == id) return r;
+    return NULL;
+}
+
+static uint64_t k_vrand_next_u64_locked(k_vrand *r) {
+    uint64_t z = (r->state += 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+static uint64_t k_vrand_u64_raw(k_vrand *r) {
+    K_PROV_LOCK();
+    uint64_t v = k_vrand_next_u64_locked(r);
+    K_PROV_UNLOCK();
+    return v;
+}
+
+static uint8_t k_vrand_bytes_raw(k_vrand *r, sl_u8 out) {
+    K_PROV_LOCK();
+    int64_t i = 0;
+    while (i < out.len) {
+        uint64_t w = k_vrand_next_u64_locked(r);
+        for (int b = 0; b < 8 && i < out.len; b++, i++) {
+            out.data[i] = (uint8_t)((w >> (b * 8)) & 0xFFu);
+        }
+    }
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+K_API uint64_t k_provide_rand_push(uint64_t seed) {
+    k_vrand *r = (k_vrand *)calloc(1, sizeof(*r));
+    if (!r) return 0;
+    r->id = ++g_k_provide_seq;
+    r->refcount = 1;
+    r->state = seed ? seed : 0x9e3779b97f4a7c15ULL;
+    r->prev = g_k_tls_vrand;
+    g_k_tls_vrand = r;
+    k_provide_register_threads();
+    return r->id;
+}
+
+K_API uint64_t k_provide_rand_pop(uint64_t id) {
+    k_vrand **pp = &g_k_tls_vrand;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return 0;
+    k_vrand *r = *pp;
+    *pp = r->prev;
+    r->prev = NULL;
+    K_PROV_LOCK();
+    uint64_t st = r->state;
+    K_PROV_UNLOCK();
+    k_vrand_release(r);
+    return st;
+}
+
+K_API uint64_t k_provide_rand_state(uint64_t id) {
+    K_PROV_LOCK();
+    k_vrand *r = k_vrand_find_stack(id);
+    uint64_t st = r ? r->state : 0;
+    K_PROV_UNLOCK();
+    return st;
+}
+
+#if K_NEED_THREADS
+typedef struct {
+    k_vfs *vfs;
+    k_vclock *vclk;
+    k_venv *venv;
+    k_vrand *vrand;
+} k_provide_bundle;
+
+static void *k_provide_thread_capture(void) {
+    if (!g_k_tls_vfs && !g_k_tls_vclock && !g_k_tls_venv && !g_k_tls_vrand) return NULL;
+    k_provide_bundle *b = (k_provide_bundle *)calloc(1, sizeof(*b));
+    if (!b) return NULL;
+    K_PROV_LOCK();
+    if (g_k_tls_vfs) { g_k_tls_vfs->refcount++; b->vfs = g_k_tls_vfs; }
+    if (g_k_tls_vclock) { g_k_tls_vclock->refcount++; b->vclk = g_k_tls_vclock; }
+    if (g_k_tls_venv) { g_k_tls_venv->refcount++; b->venv = g_k_tls_venv; }
+    if (g_k_tls_vrand) { g_k_tls_vrand->refcount++; b->vrand = g_k_tls_vrand; }
+    K_PROV_UNLOCK();
+    return b;
+}
+
+static void k_provide_thread_attach(void *p) {
+    k_provide_bundle *b = (k_provide_bundle *)p;
+    g_k_tls_vfs = b->vfs;
+    g_k_tls_vclock = b->vclk;
+    g_k_tls_venv = b->venv;
+    g_k_tls_vrand = b->vrand;
+}
+
+static void k_provide_thread_detach(void *p) {
+    k_provide_bundle *b = (k_provide_bundle *)p;
+    g_k_tls_vfs = NULL;
+    g_k_tls_vclock = NULL;
+    g_k_tls_venv = NULL;
+    g_k_tls_vrand = NULL;
+    k_vfs_release(b->vfs);
+    k_vclock_release(b->vclk);
+    k_venv_release(b->venv);
+    k_vrand_release(b->vrand);
+    free(b);
+}
+
+static void k_provide_register_threads(void) {
+    k_provide_set_thread_hooks(k_provide_thread_capture, k_provide_thread_attach, k_provide_thread_detach);
+}
+#endif
+
 K_API uint8_t k_os_random_bytes(sl_u8 out) {
     if (out.len <= 0) return 1;
+    if (g_k_tls_vrand) return k_vrand_bytes_raw(g_k_tls_vrand, out);
     return (uint8_t)k_os_entropy(out.data, (size_t)out.len);
 }
 
@@ -4770,6 +5108,7 @@ static uint64_t k_os_mix64(uint64_t x) {
 }
 
 K_API uint64_t k_os_random_u64(void) {
+    if (g_k_tls_vrand) return k_vrand_u64_raw(g_k_tls_vrand);
     uint64_t v = 0;
     if (!k_rt_fi("rt.os.entropy_fail") && k_os_entropy((uint8_t *)&v, sizeof v)) return v;
     /* Which call this is, counted atomically: workers calling at once each
@@ -5234,6 +5573,7 @@ K_API uint8_t k_os_env_all(k_rref out) {
 }
 
 K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
+    if (g_k_tls_venv) return k_venv_set_raw(g_k_tls_venv, name, val);
     char n[K_OS_PATH_MAX];
     if (!k_os_cstr(name, n, sizeof n) || !n[0] || strchr(n, '=')) return 0;
     size_t vlen = val.len < 0 ? 0 : (size_t)val.len;
@@ -5248,6 +5588,7 @@ K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
 }
 
 K_API uint8_t k_os_unsetenv(sl_u8 name) {
+    if (g_k_tls_venv) return k_venv_unset_raw(g_k_tls_venv, name);
     char n[K_OS_PATH_MAX];
     if (!k_os_cstr(name, n, sizeof n) || !n[0] || strchr(n, '=')) return 0;
     return unsetenv(n) == 0 ? 1 : 0;
@@ -7780,6 +8121,7 @@ K_API uint8_t k_os_env_all(k_rref out) {
     return 1;
 }
 K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
+    if (g_k_tls_venv) return k_venv_set_raw(g_k_tls_venv, name, val);
     k_os_char n[K_OS_PATH_MAX], v[K_OS_PATH_MAX];
     if (k_os_native(name, n) < 0) return 0;
     if (val.len == 0) return SetEnvironmentVariableW(n, L"") ? 1 : 0;
@@ -7787,6 +8129,7 @@ K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
     return SetEnvironmentVariableW(n, v) ? 1 : 0;
 }
 K_API uint8_t k_os_unsetenv(sl_u8 name) {
+    if (g_k_tls_venv) return k_venv_unset_raw(g_k_tls_venv, name);
     k_os_char n[K_OS_PATH_MAX];
     if (k_os_native(name, n) < 0) return 0;
     return SetEnvironmentVariableW(n, NULL) ? 1 : 0;
@@ -9912,8 +10255,14 @@ K_API int32_t k_os_getuid(void) { return 0; }
 K_API int32_t k_os_getgid(void) { return 0; }
 K_API int32_t k_os_getpid(void) { return 0; }
 K_API uint8_t k_os_env_all(k_rref out) { (void)out; return 0; }
-K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) { (void)name; (void)val; return 0; }
-K_API uint8_t k_os_unsetenv(sl_u8 name) { (void)name; return 0; }
+K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
+    if (g_k_tls_venv) return k_venv_set_raw(g_k_tls_venv, name, val);
+    (void)name; (void)val; return 0;
+}
+K_API uint8_t k_os_unsetenv(sl_u8 name) {
+    if (g_k_tls_venv) return k_venv_unset_raw(g_k_tls_venv, name);
+    (void)name; return 0;
+}
 K_API uint8_t k_os_hostname(k_rref out) { k_bld_append(out, "localhost", 9); return 1; }
 K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inherit_env,
                                  sl_u8 stdin_data, uint8_t pipe_out, uint8_t pipe_err) {

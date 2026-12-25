@@ -272,8 +272,20 @@ typedef struct k_thread {
     void (*release)(void);
     void (*entry)(uint8_t *args);
     uint8_t *args;
+    void *provide_ctx;
     int contained;
 } k_thread;
+
+static k_provide_capture_fn g_k_provide_capture;
+static k_provide_attach_fn g_k_provide_attach;
+static k_provide_detach_fn g_k_provide_detach;
+
+K_API void k_provide_set_thread_hooks(k_provide_capture_fn cap, k_provide_attach_fn att,
+                                      k_provide_detach_fn det) {
+    g_k_provide_capture = cap;
+    g_k_provide_attach = att;
+    g_k_provide_detach = det;
+}
 
 static k_thread *k_threads;
 static int64_t k_numthreads;
@@ -340,12 +352,14 @@ static void *k_thread_main(void *p)
     k_regions_begin(k_workerregions);
     k_native_stack_init();
     k_current_thread_id = t->id;
+    if (t->provide_ctx && g_k_provide_attach) g_k_provide_attach(t->provide_ctx);
     int aborted = 0;
     k_contained contain;
     memset(&contain, 0, sizeof contain);
     if (t->contained) aborted = k_run_contained(t, &contain);
     else t->run(t->entry, t->args);
     t->release();
+    if (t->provide_ctx && g_k_provide_detach) g_k_provide_detach(t->provide_ctx);
     free(t->args);
     k_release_regions();
 
@@ -388,6 +402,7 @@ K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     t->release = release;
     t->entry = entry;
     t->contained = contained;
+    t->provide_ctx = g_k_provide_capture ? g_k_provide_capture() : NULL;
     t->args = k_rt_fi("rt.thr.args_oom") ? NULL : (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);

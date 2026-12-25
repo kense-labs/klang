@@ -232,6 +232,16 @@ extern fn rt_provide_clock_push(initial_ns: i64) -> u64 = "k_provide_clock_push"
 extern fn rt_provide_clock_pop(id: u64) -> i64 = "k_provide_clock_pop";
 extern fn rt_provide_clock_now(id: u64) -> i64 = "k_provide_clock_now";
 extern fn rt_provide_clock_advance(id: u64, delta_ns: i64) -> i64 = "k_provide_clock_advance";
+extern fn rt_provide_env_push() -> u64 = "k_provide_env_push";
+extern fn rt_provide_env_pop(id: u64) = "k_provide_env_pop";
+extern fn rt_provide_env_set(id: u64, name: const u8[:], val: const u8[:]) -> bool = "k_provide_env_set";
+extern fn rt_provide_env_get(id: u64, name: const u8[:], out: u8[>..]&) -> bool = "k_provide_env_get";
+extern fn rt_provide_env_unset(id: u64, name: const u8[:]) -> bool = "k_provide_env_unset";
+extern fn rt_provide_env_count(id: u64) -> i64 = "k_provide_env_count";
+extern fn rt_provide_env_entry(id: u64, idx: i64, name_out: u8[>..]&, val_out: u8[>..]&) -> bool = "k_provide_env_entry";
+extern fn rt_provide_rand_push(seed: u64) -> u64 = "k_provide_rand_push";
+extern fn rt_provide_rand_pop(id: u64) -> u64 = "k_provide_rand_pop";
+extern fn rt_provide_rand_state(id: u64) -> u64 = "k_provide_rand_state";
 
 pure fn provide_depth_valid(depth: i64) -> bool
     requires non_neg: depth >= 0
@@ -485,6 +495,142 @@ fn provide_fs_exit(tok: u64, fs: MemFs&) {
     }
     fs.vfs_id = 0;
     rt_provide_fs_pop(tok);
+}
+
+// Scoped in-memory environment for hermetic `provide { Env = env }` tests.
+root struct FakeEnv {
+    keys:     u8[>..]  = [],
+    key_offs: i64[>..] = [],
+    key_lens: i64[>..] = [],
+    vals:     u8[>..]  = [],
+    val_offs: i64[>..] = [],
+    val_lens: i64[>..] = [],
+    venv_id:  u64      = 0,
+}
+
+fn fake_env_find_local(e: const FakeEnv&, name: const u8[:]) -> i64 {
+    for i in e.key_offs.len {
+        let off = e.key_offs[i];
+        let ln = e.key_lens[i];
+        if ln == name.len && e.keys[off..off + ln] == name { return i; }
+    }
+    return -1;
+}
+
+fn fake_env_set_local(e: FakeEnv&, name: const u8[:], val: const u8[:]) -> bool {
+    if name.len == 0 { return false; }
+    let idx = fake_env_find_local(e, name);
+    let vo = e.vals.len;
+    e.vals.append(val);
+    if idx >= 0 {
+        e.val_offs[idx] = vo;
+        e.val_lens[idx] = val.len;
+        return true;
+    }
+    e.key_offs.push(e.keys.len);
+    e.key_lens.push(name.len);
+    e.keys.append(name);
+    e.val_offs.push(vo);
+    e.val_lens.push(val.len);
+    return true;
+}
+
+fn fake_env_set(e: FakeEnv&, name: const u8[:], val: const u8[:]) -> bool {
+    if e.venv_id != 0 { return rt_provide_env_set(e.venv_id, name, val); }
+    return fake_env_set_local(e, name, val);
+}
+
+fn fake_env_get(e: const FakeEnv&, name: const u8[:], out: u8[>..]&) -> bool {
+    if e.venv_id != 0 { return rt_provide_env_get(e.venv_id, name, out); }
+    let idx = fake_env_find_local(e, name);
+    if idx < 0 { return false; }
+    let vo = e.val_offs[idx];
+    let vl = e.val_lens[idx];
+    out.append(e.vals[vo..vo + vl]);
+    return true;
+}
+
+fn fake_env_unset(e: FakeEnv&, name: const u8[:]) -> bool {
+    if e.venv_id != 0 { return rt_provide_env_unset(e.venv_id, name); }
+    let idx = fake_env_find_local(e, name);
+    if idx < 0 { return false; }
+    let last = e.key_offs.len - 1;
+    if idx != last {
+        e.key_offs[idx] = e.key_offs[last];
+        e.key_lens[idx] = e.key_lens[last];
+        e.val_offs[idx] = e.val_offs[last];
+        e.val_lens[idx] = e.val_lens[last];
+    }
+    e.key_offs.pop();
+    e.key_lens.pop();
+    e.val_offs.pop();
+    e.val_lens.pop();
+    return true;
+}
+
+fn provide_env_enter(e: FakeEnv&) -> u64 {
+    let tok = rt_provide_env_push();
+    for i in e.key_offs.len {
+        let ko = e.key_offs[i];
+        let kl = e.key_lens[i];
+        let vo = e.val_offs[i];
+        let vl = e.val_lens[i];
+        let _ = rt_provide_env_set(tok, e.keys[ko..ko + kl], e.vals[vo..vo + vl]);
+    }
+    e.venv_id = tok;
+    return tok;
+}
+
+fn provide_env_exit(tok: u64, e: FakeEnv&) {
+    e.keys.clear();
+    e.key_offs.clear();
+    e.key_lens.clear();
+    e.vals.clear();
+    e.val_offs.clear();
+    e.val_lens.clear();
+    let n = rt_provide_env_count(tok);
+    var kbuf: u8[>..] = [];
+    var vbuf: u8[>..] = [];
+    for i in n {
+        kbuf.clear();
+        vbuf.clear();
+        if rt_provide_env_entry(tok, i, kbuf, vbuf) {
+            let _ = fake_env_set_local(e, kbuf[..], vbuf[..]);
+        }
+    }
+    e.venv_id = 0;
+    rt_provide_env_pop(tok);
+}
+
+// Scoped deterministic PRNG for hermetic `provide { Rand = rng }` tests.
+struct FakeRng {
+    seed:     u64 = 1,
+    state:    u64 = 0,
+    vrand_id: u64 = 0,
+}
+
+pure fn fake_rng_effective_seed(seed: u64) -> u64
+    ensures non_zero: result != 0
+{
+    return if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
+}
+
+fn fake_rng_state(r: FakeRng&) -> u64 {
+    if r.vrand_id != 0 { r.state = rt_provide_rand_state(r.vrand_id); }
+    return r.state;
+}
+
+fn provide_rand_enter(r: FakeRng&) -> u64 {
+    let eff = fake_rng_effective_seed(r.seed);
+    let tok = rt_provide_rand_push(eff);
+    r.state = eff;
+    r.vrand_id = tok;
+    return tok;
+}
+
+fn provide_rand_exit(tok: u64, r: FakeRng&) {
+    r.state = rt_provide_rand_pop(tok);
+    r.vrand_id = 0;
 }
 
 root struct CaptureConsole {

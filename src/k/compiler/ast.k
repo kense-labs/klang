@@ -505,6 +505,10 @@ struct AstFn {
     fails_err_enum:     u32     = NO_ID, // Synthesized __k_err_<fn> EnumId (when fails_len >= 2)
     fails_ok_ty:        u32     = NO_ID, // Original Ok return TypeId (NO_ID for void)
     caps_mask:          u32     = 0,     // Declared static capability bitmask (`needs { ... }`)
+    needs_rbrace_ln:    u32     = 0,     // 1-based line/col of `}` closing `needs { ... }`
+    needs_rbrace_col:   u32     = 0,
+    fails_rbrace_ln:    u32     = 0,     // 1-based line/col of `}` closing `fails { ... }`
+    fails_rbrace_col:   u32     = 0,
 }
 
 struct AstStruct {
@@ -621,6 +625,16 @@ struct AstDiagRelated {
     end_col:  u32     = 0,
 }
 
+struct AstDiagFix {
+    title:       AstSpan = AstSpan {},
+    replacement: AstSpan = AstSpan {},
+    fileidx:     i32     = -1,
+    line:        u32     = 0,
+    col:         u32     = 0,
+    end_line:    u32     = 0,
+    end_col:     u32     = 0,
+}
+
 struct AstDiag {
     msg:      AstSpan = AstSpan {},
     fileidx:  i32     = 0,
@@ -631,6 +645,8 @@ struct AstDiag {
     is_warn:  bool    = false,
     rel_off:  u32     = 0,
     rel_len:  u32     = 0,
+    fix_off:  u32     = 0,
+    fix_len:  u32     = 0,
 }
 
 // Current source file index being parsed into the shared AST arenas.
@@ -666,20 +682,41 @@ var g_ast_variants:  AstVariant[>..<]       = [];
 var g_ast_contracts: AstContract[>..<]      = [];
 var g_ast_loop_invs: AstLoopInvRange[>..<]  = [];
 
-var g_ast_fns:           AstFn[>..<]          = [];
-var g_ast_structs:       AstStruct[>..<]      = [];
-var g_ast_enums:         AstEnum[>..<]        = [];
-var g_ast_aliases:       AstAlias[>..<]       = [];
-var g_ast_topdecls:      u32[>..<]            = [];
-var g_ast_imports:       AstImport[>..<]      = [];
-var g_ast_nsaliases:     AstNsAlias[>..<]     = [];
-var g_ast_typenames:     AstNameEntry[>..<]   = [];
-var g_ast_globnames:     AstNameEntry[>..<]   = [];
-var g_ast_diags:         AstDiag[>..<]        = [];
-var g_ast_diag_rels:     AstDiagRelated[>..<] = [];
-var g_ast_roles:         TokRoleRec[>..<]     = [];
-var g_ast_has_main:      bool                 = false;
-var g_ast_has_ownership: bool                 = false;
+var g_ast_fns:        AstFn[>..<]          = [];
+var g_ast_structs:    AstStruct[>..<]      = [];
+var g_ast_enums:      AstEnum[>..<]        = [];
+var g_ast_aliases:    AstAlias[>..<]       = [];
+var g_ast_topdecls:   u32[>..<]            = [];
+var g_ast_imports:    AstImport[>..<]      = [];
+var g_ast_nsaliases:  AstNsAlias[>..<]     = [];
+var g_ast_typenames:  AstNameEntry[>..<]   = [];
+var g_ast_globnames:  AstNameEntry[>..<]   = [];
+var g_ast_diags:      AstDiag[>..<]        = [];
+var g_ast_diag_rels:  AstDiagRelated[>..<] = [];
+var g_ast_diag_fixes: AstDiagFix[>..<]     = [];
+
+fn ast_attach_last_diag_fix(title: const u8[:], fileidx: i32, line: u32, col: u32,
+                            end_line: u32, end_col: u32, replacement: const u8[:]) {
+    if g_ast_diags.len == 0 || line == 0 { return; }
+    let didx = g_ast_diags.len - 1;
+    let fidx = g_ast_diag_fixes.len as u32;
+    g_ast_diag_fixes.push(AstDiagFix {
+        title:       ast_text_add(title),
+        replacement: ast_text_add(replacement),
+        fileidx:     fileidx,
+        line:        line,
+        col:         col,
+        end_line:    end_line,
+        end_col:     end_col,
+    });
+    if g_ast_diags[didx].fix_len == 0 {
+        g_ast_diags[didx].fix_off = fidx;
+    }
+    g_ast_diags[didx].fix_len = g_ast_diags[didx].fix_len + 1;
+}
+var g_ast_roles:         TokRoleRec[>..<] = [];
+var g_ast_has_main:      bool             = false;
+var g_ast_has_ownership: bool             = false;
 
 // Global scratch stacks for §7.8 zero-stack-allocation recursion.
 var g_tmp_nodes:     u32[>..<]              = [];
@@ -753,6 +790,7 @@ fn ast_reset() {
     g_ast_globnames.clear();
     g_ast_diags.clear();
     g_ast_diag_rels.clear();
+    g_ast_diag_fixes.clear();
     g_ast_roles.clear();
     g_ast_has_main = false;
     g_ast_has_ownership = false;

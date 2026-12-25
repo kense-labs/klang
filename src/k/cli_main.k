@@ -46,6 +46,13 @@ struct CliDiagRel {
     line:    i64 = 0, col: i64 = 0, eline: i64 = 0, ecol: i64 = 0,
 }
 
+struct CliDiagFix {
+    title_o: i64 = 0, title_l: i64 = 0,
+    repl_o:  i64 = 0, repl_l: i64 = 0,
+    fileidx: i64 = -1,
+    line:    i64 = 0, col: i64 = 0, eline: i64 = 0, ecol: i64 = 0,
+}
+
 struct CliDiag {
     is_warn:   bool = false,
     msg_o:     i64  = 0, msg_l: i64 = 0,
@@ -54,12 +61,14 @@ struct CliDiag {
     fileidx:   i64  = -1,
     line:      i64  = 0, col: i64 = 0, eline: i64 = 0, ecol: i64 = 0,
     rel_start: i64  = 0, rel_count: i64 = 0,
+    fix_start: i64  = 0, fix_count: i64 = 0,
 }
 
 root struct CliDiagBag {
     str_buf:     u8[>..]         = [],
     diags:       CliDiag[>..]    = [],
     rels:        CliDiagRel[>..] = [],
+    fixes:       CliDiagFix[>..] = [],
     warned_nul:  u8[>..]         = [],
     detail_key:  u8[>..]         = [],
     detail_json: u8[>..]         = [],
@@ -242,8 +251,21 @@ fn cli_render_json_diags(bag: CliDiagBag&, out: u8[>..]&) {
             sh_append_i64(packed, r.ecol); packed.push(0);
         }
         packed.append(bag.str_buf[d.txt_o..(d.txt_o + d.txt_l)]); packed.push(0);
+        sh_append_i64(packed, d.fix_count); packed.push(0);
+        for fi in 0..d.fix_count {
+            let fx = bag.fixes[d.fix_start + fi];
+            packed.append(bag.str_buf[fx.title_o..(fx.title_o + fx.title_l)]); packed.push(0);
+            let fvalid = fx.fileidx >= 0 && fx.fileidx < g_pl_srcs.len;
+            if fvalid { packed.append(pl_slice(g_pl_srcs[fx.fileidx].path)); }
+            packed.push(0);
+            sh_append_i64(packed, fx.line); packed.push(0);
+            sh_append_i64(packed, fx.col); packed.push(0);
+            sh_append_i64(packed, fx.eline); packed.push(0);
+            sh_append_i64(packed, fx.ecol); packed.push(0);
+            packed.append(bag.str_buf[fx.repl_o..(fx.repl_o + fx.repl_l)]); packed.push(0);
+        }
     }
-    sh_render_diagnostics_json(out, packed[..]);
+    sh_render_diagnostics_json_v2(out, packed[..]);
 }
 
 fn cli_path_key(path: const u8[:], out: u8[>..]&) {
@@ -317,6 +339,25 @@ fn cli_emit_dpack(dpack: const u8[:], bag: CliDiagBag&, jsondiag: bool, use_colo
                 line:    rln, col: rcol, eline: reln, ecol: recol,
             });
         }
+        let fcnt = sh_cur_i64(dpack, cur);
+        let fix_start = bag.fixes.len;
+        for _ in 0..fcnt {
+            let fpa, fpb = sh_cur_str(dpack, cur);
+            let fln = sh_cur_i64(dpack, cur);
+            let fcol = sh_cur_i64(dpack, cur);
+            let feln = sh_cur_i64(dpack, cur);
+            let fecol = sh_cur_i64(dpack, cur);
+            let fta, ftb = sh_cur_str(dpack, cur);
+            let fra, frb = sh_cur_str(dpack, cur);
+            let fto = bag.str_buf.len; bag.str_buf.append(dpack[fta..ftb]);
+            let fro = bag.str_buf.len; bag.str_buf.append(dpack[fra..frb]);
+            bag.fixes.push(CliDiagFix {
+                title_o: fto, title_l: ftb - fta,
+                repl_o:  fro, repl_l: frb - fra,
+                fileidx: cli_resolve_file(dpack[fpa..fpb]),
+                line:    fln, col: fcol, eline: feln, ecol: fecol,
+            });
+        }
         if is_warn {
             if fileidx >= 0 && pl_pkg_is_fetched_or_builtin(fileidx) && sh_contains(msg, "deprecated") {
                 continue;
@@ -356,6 +397,7 @@ fn cli_emit_dpack(dpack: const u8[:], bag: CliDiagBag&, jsondiag: bool, use_colo
             fileidx:   fileidx,
             line:      ln, col: col, eline: eln, ecol: ecol,
             rel_start: rel_start, rel_count: bag.rels.len - rel_start,
+            fix_start: fix_start, fix_count: bag.fixes.len - fix_start,
         });
         if !is_warn { bag.err_count += 1; }
     }

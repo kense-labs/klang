@@ -1207,7 +1207,7 @@ recursive fn dump_node(out: u8[>..]&, nid: u32, ind: i64) {
     }
     if k == NK_FAIL {
         out.append("fail ");
-        dump_operand(out, n.a, ind, false);
+        dump_node(out, n.a, ind);
         return;
     }
     if k == NK_CATCH {

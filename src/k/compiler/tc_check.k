@@ -19668,6 +19668,10 @@ recursive fn tc_inject_provide_hooks(blk_nid: u32) {
                             p_ns = "testing"; p_enter = "provide_clock_enter"; p_exit = "provide_clock_exit"; p_tok = "__k_prov_clk";
                         } else if sh_bytes_eq(st_qn, "http::Loopback") {
                             p_ns = "http"; p_enter = "provide_net_enter"; p_exit = "provide_net_exit"; p_tok = "__k_prov_net";
+                        } else if sh_bytes_eq(st_qn, "testing::FakeEnv") {
+                            p_ns = "testing"; p_enter = "provide_env_enter"; p_exit = "provide_env_exit"; p_tok = "__k_prov_env";
+                        } else if sh_bytes_eq(st_qn, "testing::FakeRng") {
+                            p_ns = "testing"; p_enter = "provide_rand_enter"; p_exit = "provide_rand_exit"; p_tok = "__k_prov_rand";
                         }
                         if p_enter.len > 0 {
                             let fi = sn.fileidx;
@@ -19999,6 +20003,11 @@ recursive fn tc_check_stmt(nid: u32) -> TcVal {
         if svt.kind == TY_ENUM && svt.sub != NO_ID && svt.sub < g_ast_enums.len &&
            g_ast_enums[svt.sub as i64].is_fails_res {
             tc_error_node(nid, "unhandled error from fallible expression (use '?', 'catch', or '??')");
+            let en = g_ast_nodes[nid as i64];
+            if en.end_line > 0 {
+                ast_attach_last_diag_fix("Propagate error with '?'", en.fileidx, en.end_line, en.end_col,
+                                         en.end_line, en.end_col, "?");
+            }
             return tc_val_void();
         }
     }
@@ -20325,6 +20334,30 @@ recursive fn tc_check_try_prop(nid: u32, expected: u32) -> TcVal {
     let caller_res_en = tc_cur_fails_res_enum();
     if caller_res_en == NO_ID {
         tc_error_node(nid, "unhandled error: postfix '?' requires enclosing function to declare fails { ... }");
+        let cur_sp = tc_cur_spec();
+        if cur_sp != NO_ID && cur_sp < g_tc_specs.len {
+            let cf = g_ast_fns[g_tc_specs[cur_sp as i64].fn_id as i64];
+            if cf.body != NO_ID && cf.body < g_ast_nodes.len {
+                let bn = g_ast_nodes[cf.body as i64];
+                g_tc_msg.clear();
+                var kei: u32 = 0;
+                while kei < cal_en.fails_len {
+                    if kei > 0 { g_tc_msg.append(", "); }
+                    let cet = tc_subst(g_ast_type_ids[(cal_en.fails_off + kei) as i64]);
+                    tc_append_type_str(g_tc_msg, cet);
+                    kei += 1;
+                }
+                var ecsv: u8[>..] = [];
+                ecsv.append(g_tc_msg[..]);
+                var ftitle: u8[>..] = "Add 'fails { ";
+                ftitle.append(ecsv[..]);
+                ftitle.append(" }' to function signature");
+                var frepl: u8[>..] = "fails { ";
+                frepl.append(ecsv[..]);
+                frepl.append(" } ");
+                ast_attach_last_diag_fix(ftitle[..], cf.fileidx, bn.line, bn.col, bn.line, bn.col, frepl[..]);
+            }
+        }
         return tc_val_void();
     }
     let cur_en = g_ast_enums[caller_res_en as i64];
@@ -20337,10 +20370,28 @@ recursive fn tc_check_try_prop(nid: u32, expected: u32) -> TcVal {
         let found = tc_fails_find_err_idx(caller_res_en, cet);
         if found < 0 {
             g_tc_msg.clear();
-            g_tc_msg.append("unhandled error: ");
             tc_append_type_str(g_tc_msg, cet);
+            var etstr: u8[>..] = [];
+            etstr.append(g_tc_msg[..]);
+            g_tc_msg.clear();
+            g_tc_msg.append("unhandled error: ");
+            g_tc_msg.append(etstr[..]);
             g_tc_msg.append(" propagated by '?' is not declared in caller's fails { ... }");
             tc_error_node(nid, g_tc_msg[..]);
+            let cur_sp = tc_cur_spec();
+            if cur_sp != NO_ID && cur_sp < g_tc_specs.len {
+                let cf = g_ast_fns[g_tc_specs[cur_sp as i64].fn_id as i64];
+                if cf.fails_rbrace_ln > 0 {
+                    var ftitle: u8[>..] = "Add '";
+                    ftitle.append(etstr[..]);
+                    ftitle.append("' to fails clause");
+                    var frepl: u8[>..] = ", ";
+                    frepl.append(etstr[..]);
+                    frepl.append(" ");
+                    ast_attach_last_diag_fix(ftitle[..], cf.fileidx, cf.fails_rbrace_ln, cf.fails_rbrace_col,
+                                             cf.fails_rbrace_ln, cf.fails_rbrace_col, frepl[..]);
+                }
+            }
             return tc_val_void();
         }
         map_idx[ei as i64] = found;

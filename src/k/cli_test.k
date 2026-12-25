@@ -7,7 +7,64 @@ import .project_graph;
 import .project_manifest;
 import std;
 import os;
+import json;
 import .compiler.parser;
+
+// Formally verified worker-pool concurrency calculation (`k verify --solver builtin --stats`).
+pure fn test_effective_jobs(req: i64, cores: i64, total: i64) -> i64
+    requires non_neg: req >= 0 && cores >= 1 && total >= 1
+    ensures in_bounds: result >= 1 && result <= total
+{
+    let eff = if req == 0 { cores } else { req };
+    let capped = if eff > 64 { 64 } else { eff };
+    return if capped > total { total } else { capped };
+}
+
+fn sh_test_find_llvm_tool(name: const u8[:], out: u8[>..]&) -> bool {
+    out.clear();
+    if fs_find_on_path(name, out) { return true; }
+    var xcmd: u8[>..] = [];
+    if fs_find_on_path("xcrun", xcmd) {
+        var argv: u8[>..] = [];
+        argv.append(xcmd[..]); argv.push(0);
+        argv.append("-f"); argv.push(0);
+        argv.append(name); argv.push(0);
+        argv.push(0);
+        var buf: u8[>..] = [];
+        let rc, fl = fs_run_proc_capture(argv[..], 5000, 4096, buf);
+        if (fl & 1) != 0 && rc == 0 {
+            var n = buf.len;
+            while n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ') { n -= 1; }
+            if n > 0 {
+                out.append(buf[0..n]);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+fn sh_test_drain_pipe(pid: i64, is_err: bool, max_bytes: i64, cur_bytes: i64&,
+                      out: u8[>..]&, truncated: bool&) -> bool {
+    var sink: u8[>..] = [];
+    while true {
+        let rem = max_bytes - cur_bytes;
+        let before = out.len;
+        let n = if rem > 0 {
+            if is_err { proc_read_err(pid, out, rem) }
+            else { proc_read_out(pid, out, rem) }
+        } else {
+            sink.clear();
+            let dn = if is_err { proc_read_err(pid, sink, 65536) } else { proc_read_out(pid, sink, 65536) };
+            if dn > 0 { truncated = true; }
+            dn
+        };
+        if out.len > before { cur_bytes += out.len - before; }
+        if n == 0 || n == -1 { return false; }
+        if n == -2 { return true; }
+    }
+    return false;
+}
 
 fn sh_discover_tests_into(src: const u8[:], out: u8[>..]&) -> i64 {
     let nd = comp_parse_source(src, 0, false);
@@ -216,7 +273,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         if sh_bytes_eq(a, "--filter") || sh_bytes_eq(a, "--timeout") ||
            sh_bytes_eq(a, "--max-output") || sh_bytes_eq(a, "--stdlib") || sh_bytes_eq(a, "--cc") ||
            sh_bytes_eq(a, "--store") || sh_bytes_eq(a, "--seed") ||
-           sh_bytes_eq(a, "--replay") || sh_bytes_eq(a, "--prop-iters") {
+           sh_bytes_eq(a, "--replay") || sh_bytes_eq(a, "--prop-iters") ||
+           sh_bytes_eq(a, "-j") || sh_bytes_eq(a, "--jobs") {
             let n1 = sh_find_byte(args_nul, p0, 0);
             if n1 >= 0 { p0 = n1 + 1; } else { break; }
         }
@@ -224,6 +282,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
 
     var list_only = false;
     var use_build = false;
+    var with_coverage = false;
     var fail_fast = false;
     var debug = false;
     var locked = false;
@@ -232,6 +291,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var require_tests = false;
     var affected_only = false;
     var literal = false;
+    var jobs_req:        i64     = 1;
     var timeout_seconds: i64     = 120;
     var capture_limit:   i64     = 1048576;
     var filter:          u8[>..] = [];
@@ -258,6 +318,30 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             list_only = true;
         } else if sh_bytes_eq(a, "--build") {
             use_build = true;
+        } else if sh_bytes_eq(a, "--coverage") {
+            with_coverage = true;
+            use_build = true;
+        } else if sh_bytes_eq(a, "-j") || sh_bytes_eq(a, "--jobs") {
+            var ok_j = false;
+            var jval: i64 = 1;
+            if pos < args_nul.len {
+                let n2 = sh_find_byte(args_nul, pos, 0);
+                if n2 >= 0 {
+                    let jarg = args_nul[pos..n2];
+                    pos = n2 + 1;
+                    if sh_bytes_eq(jarg, "auto") {
+                        ok_j = true;
+                        jval = 0;
+                    } else {
+                        ok_j, jval = sh_test_parse_uint(jarg, 64);
+                        if jval == 0 { ok_j = false; }
+                    }
+                }
+            }
+            if !ok_j {
+                return sh_test_error(as_json, "invalid_arguments", "--jobs expects 'auto' or an integer from 1 to 64");
+            }
+            jobs_req = jval;
         } else if sh_bytes_eq(a, "--fail-fast") {
             fail_fast = true;
         } else if sh_bytes_eq(a, "--json") {
@@ -485,13 +569,29 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         return 0;
     }
 
-    var tmp_dir: u8[>..] = [];
+    var tmp_dir:  u8[>..] = [];
+    var prof_dir: u8[>..] = [];
     if use_build && sel_cnt > 0 {
         if !fs_make_temp_dir("k-test-", tmp_dir) {
             return sh_test_error(as_json, "setup_failed", "cannot create a temporary test directory");
         }
+        if with_coverage {
+            fs_join_path(tmp_dir[..], "prof", prof_dir);
+            if !make_dir(prof_dir[..]) {
+                return sh_test_error(as_json, "setup_failed", "cannot create coverage profile directory");
+            }
+        }
     }
     defer { if tmp_dir.len > 0 { fs_remove_all(tmp_dir[..]); } }
+
+    var cov_profdata: u8[>..] = [];
+    var cov_tool:     u8[>..] = [];
+    if with_coverage && sel_cnt > 0 {
+        if !sh_test_find_llvm_tool("llvm-profdata", cov_profdata) ||
+           !sh_test_find_llvm_tool("llvm-cov", cov_tool) {
+            return sh_test_error(as_json, "setup_failed", "coverage requires llvm-profdata and llvm-cov on PATH");
+        }
+    }
 
     if !as_json {
         var hdr: u8[>..] = "running ";
@@ -501,157 +601,401 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         flush_stdout();
     }
 
-    var saved_fn: u8[>..] = [];
-    let had_fn = env("K_TEST_CASE_FN", saved_fn);
-    var saved_async: u8[>..] = [];
-    let had_async = env("K_TEST_CASE_ASYNC", saved_async);
-    var saved_seed: u8[>..] = [];
-    let had_seed = env("K_TEST_SEED", saved_seed);
-    if seed_str.len > 0 { let _ = setenv("K_TEST_SEED", seed_str[..]); }
-    var saved_replay: u8[>..] = [];
-    let had_replay = env("K_TEST_REPLAY", saved_replay);
-    if replay_str.len > 0 { let _ = setenv("K_TEST_REPLAY", replay_str[..]); }
-    var saved_piters: u8[>..] = [];
-    let had_piters = env("K_TEST_PROP_ITERS", saved_piters);
-    if prop_iters_str.len > 0 { let _ = setenv("K_TEST_PROP_ITERS", prop_iters_str[..]); }
-
-    var passed:   i64     = 0;
-    var failed:   i64     = 0;
-    var skipped:  i64     = 0;
-    var res_cnt:  i64     = 0;
-    var res_pack: u8[>..] = [];
-    let suite_t0 = clock_ns();
-
-    var sp2: i64 = 0;
-    for idx in 0..sel_cnt {
+    // Index all selected test cases into flat offset arrays for O(1) parallel dispatch
+    var c_file_o:  i64[>..] = [];
+    var c_file_l:  i64[>..] = [];
+    var c_fn_o:    i64[>..] = [];
+    var c_fn_l:    i64[>..] = [];
+    var c_async_v: u8[>..]  = [];
+    var c_lbl_o:   i64[>..] = [];
+    var c_lbl_l:   i64[>..] = [];
+    var sp2:       i64      = 0;
+    for _ in 0..sel_cnt {
         let n1 = sh_find_byte(sel_buf[..], sp2, 0);
         let n2 = sh_find_byte(sel_buf[..], n1 + 1, 0);
         let n3 = sh_find_byte(sel_buf[..], n2 + 1, 0);
         let n4 = sh_find_byte(sel_buf[..], n3 + 1, 0);
-        let t_file = sel_buf[sp2..n1];
-        let t_fn = sel_buf[(n1 + 1)..n2];
-        let t_async = sel_buf[(n2 + 1)..n3];
-        let t_label = sel_buf[(n3 + 1)..n4];
+        c_file_o.push(sp2); c_file_l.push(n1 - sp2);
+        c_fn_o.push(n1 + 1); c_fn_l.push(n2 - (n1 + 1));
+        c_async_v.push(if n3 > n2 + 1 && sel_buf[n2 + 1] == '1' { 1 } else { 0 });
+        c_lbl_o.push(n3 + 1); c_lbl_l.push(n4 - (n3 + 1));
         sp2 = n4 + 1;
+    }
 
-        var src_arg: u8[>..] = [];
-        if t_file.len > 0 && t_file[0] == '-' { src_arg.append("./"); }
-        src_arg.append(t_file);
+    var common: u8[>..] = [];
+    if optflag.len > 0 { common.append(optflag[..]); common.push(0); }
+    if debug { common.append("--debug"); common.push(0); }
+    if with_coverage { common.append("--coverage"); common.push(0); }
+    common.append("--project-test\0");
+    if locked { common.append("--locked\0"); }
+    if offline { common.append("--offline"); common.push(0); }
+    if stdlibdir.len > 0 {
+        common.append("--stdlib"); common.push(0);
+        common.append(stdlibdir[..]); common.push(0);
+    }
+    if ccrequest.len > 0 {
+        common.append("--cc"); common.push(0);
+        common.append(ccrequest[..]); common.push(0);
+    }
+    common.append("--color"); common.push(0);
+    common.append("never"); common.push(0);
 
-        let _ = setenv("K_TEST_CASE_FN", t_fn);
-        let _ = setenv("K_TEST_CASE_ASYNC", if t_async.len > 0 && t_async[0] == '1' { "1" } else { "0" });
+    var base_env: u8[>..] = [];
+    if seed_str.len > 0 {
+        base_env.append("K_TEST_SEED="); base_env.append(seed_str[..]); base_env.push(0);
+    }
+    if replay_str.len > 0 {
+        base_env.append("K_TEST_REPLAY="); base_env.append(replay_str[..]); base_env.push(0);
+    }
+    if prop_iters_str.len > 0 {
+        base_env.append("K_TEST_PROP_ITERS="); base_env.append(prop_iters_str[..]); base_env.push(0);
+    }
 
-        var common: u8[>..] = [];
-        if optflag.len > 0 { common.append(optflag[..]); common.push(0); }
-        if debug { common.append("--debug"); common.push(0); }
-        common.append("--project-test\0");
-        if locked { common.append("--locked\0"); }
-        if offline { common.append("--offline"); common.push(0); }
-        if stdlibdir.len > 0 {
-            common.append("--stdlib"); common.push(0);
-            common.append(stdlibdir[..]); common.push(0);
+    // Per-case result slots (stored by discovery index for deterministic output ordering)
+    var r_done:         u8[>..]  = [];
+    var r_ok:           u8[>..]  = [];
+    var r_to:           u8[>..]  = [];
+    var r_tr:           u8[>..]  = [];
+    var r_ms:           i64[>..] = [];
+    var r_oo:           i64[>..] = [];
+    var r_ol:           i64[>..] = [];
+    var r_obuf:         u8[>..]  = [];
+    var built_bins_nul: u8[>..]  = [];
+    for _ in 0..sel_cnt {
+        r_done.push(0); r_ok.push(0); r_to.push(0); r_tr.push(0);
+        r_ms.push(0); r_oo.push(0); r_ol.push(0);
+    }
+
+    // Active worker slots (parallel pool bounded by `eff_jobs`)
+    var cores = hardware_threads();
+    if cores < 1 { cores = 1; }
+    let eff_jobs = if sel_cnt > 0 { test_effective_jobs(jobs_req, cores, sel_cnt) } else { 1 };
+    var sl_case:     i64[64]  = [-1; 64];
+    var sl_phase:    i64[64]  = [0; 64]; // 1 = build (if use_build), 2 = run
+    var sl_pid:      i64[64]  = [-1; 64];
+    var sl_t0:       i64[64]  = [0; 64];
+    var sl_out_open: u8[64]   = [0; 64];
+    var sl_err_open: u8[64]   = [0; 64];
+    var sl_trunc:    u8[64]   = [0; 64];
+    var sl_timed:    u8[64]   = [0; 64];
+    var sl_bytes:    i64[64]  = [0; 64];
+    var ch_case:     i64[>..] = [];
+    var ch_phase:    u8[>..]  = [];
+    var ch_off:      i64[>..] = [];
+    var ch_len:      i64[>..] = [];
+    var ch_buf:      u8[>..]  = [];
+    var tmp_chunk:   u8[>..]  = [];
+
+    var passed:   i64 = 0;
+    var failed:   i64 = 0;
+    var skipped:  i64 = 0;
+    var next_idx: i64 = 0;
+    var active:   i64 = 0;
+    var print_at: i64 = 0;
+    let suite_t0 = clock_ns();
+    let to_ms_limit = if timeout_seconds > 0 { timeout_seconds * 1000 } else { 0 };
+
+    while next_idx < sel_cnt || active > 0 {
+        // 1. Fill idle worker slots unless fail_fast tripped
+        while active < eff_jobs && next_idx < sel_cnt && !(fail_fast && failed > 0) {
+            var sidx: i64 = -1;
+            for k in 0..eff_jobs {
+                if sl_case[k] < 0 { sidx = k; break; }
+            }
+            if sidx < 0 { break; }
+            let ci = next_idx;
+            next_idx += 1;
+
+            let t_file = sel_buf[c_file_o[ci]..(c_file_o[ci] + c_file_l[ci])];
+            let t_fn = sel_buf[c_fn_o[ci]..(c_fn_o[ci] + c_fn_l[ci])];
+            var src_arg: u8[>..] = [];
+            if t_file.len > 0 && t_file[0] == '-' { src_arg.append("./"); }
+            src_arg.append(t_file);
+
+            var cenv: u8[>..] = [];
+            cenv.append(base_env[..]);
+            cenv.append("K_TEST_CASE_FN="); cenv.append(t_fn); cenv.push(0);
+            cenv.append("K_TEST_CASE_ASYNC="); cenv.push(if c_async_v[ci] != 0 { '1' } else { '0' }); cenv.push(0);
+
+            var cmd: u8[>..] = [];
+            cmd.append(exe); cmd.push(0);
+            if use_build {
+                var bin:   u8[>..] = [];
+                var cname: u8[>..] = "case_";
+                sh_append_i64(cname, ci);
+                if fs_is_win() { cname.append(".exe"); }
+                fs_join_path(tmp_dir[..], cname[..], bin);
+                cmd.append("build"); cmd.push(0);
+                cmd.append("-o"); cmd.push(0);
+                cmd.append(bin[..]); cmd.push(0);
+            } else {
+                cmd.append("run"); cmd.push(0);
+            }
+            cmd.append(common[..]);
+            cmd.append(src_arg[..]); cmd.push(0);
+            cmd.push(0);
+
+            let pid = proc_spawn_ex(cmd[..fs_child_argv_len(cmd[..])], "", cenv[..], true, "", true, true);
+            if pid < 0 {
+                r_done[ci] = 1;
+                r_ok[ci] = 0;
+                r_ms[ci] = 0;
+                failed += 1;
+            } else {
+                sl_case[sidx] = ci;
+                sl_phase[sidx] = if use_build { 1 } else { 2 };
+                sl_pid[sidx] = pid;
+                sl_t0[sidx] = clock_ns();
+                sl_out_open[sidx] = 1;
+                sl_err_open[sidx] = 1;
+                sl_trunc[sidx] = 0;
+                sl_timed[sidx] = 0;
+                sl_bytes[sidx] = 0;
+                active += 1;
+            }
         }
-        if ccrequest.len > 0 {
-            common.append("--cc"); common.push(0);
-            common.append(ccrequest[..]); common.push(0);
-        }
-        common.append("--color"); common.push(0);
-        common.append("never"); common.push(0);
 
-        let t0 = clock_ns();
-        var out_buf: u8[>..] = [];
-        var r_code:  i64     = -1;
-        var r_flags: i64     = 0;
-
-        if use_build {
-            var bin:   u8[>..] = [];
-            var cname: u8[>..] = "case_";
-            sh_append_i64(cname, idx);
-            if fs_is_win() { cname.append(".exe"); }
-            fs_join_path(tmp_dir[..], cname[..], bin);
-
-            var bcmd: u8[>..] = [];
-            bcmd.append(exe); bcmd.push(0);
-            bcmd.append("build"); bcmd.push(0);
-            bcmd.append("-o"); bcmd.push(0);
-            bcmd.append(bin[..]); bcmd.push(0);
-            bcmd.append(common[..]);
-            bcmd.append(src_arg[..]); bcmd.push(0);
-            bcmd.push(0);
-            let b_to = if timeout_seconds > 0 { timeout_seconds * 1000 } else { 0 };
-            r_code, r_flags = fs_run_proc_capture(bcmd[..], b_to, capture_limit, out_buf);
-            if (r_flags & 1) != 0 && r_code == 0 {
-                let _ = setenv("K_TEST_CASE_FN", "");
-                let _ = setenv("K_TEST_CASE_ASYNC", "");
-                let el_ms = (clock_ns() - t0) / 1000000;
-                let rem = timeout_seconds * 1000 - el_ms;
-                out_buf.clear();
-                if timeout_seconds > 0 && rem <= 0 {
-                    r_code = -1;
-                    r_flags = 3; // started + timed_out
-                } else {
-                    var rcmd: u8[>..] = [];
-                    rcmd.append(bin[..]); rcmd.push(0);
-                    rcmd.push(0);
-                    r_code, r_flags = fs_run_proc_capture(rcmd[..], if timeout_seconds > 0 { rem } else { 0 }, capture_limit, out_buf);
+        // 2. Poll active slots
+        if active > 0 {
+            let poll_wait: i32 = if active == 1 { 20 } else { 5 };
+            for k in 0..eff_jobs {
+                if sl_case[k] < 0 { continue; }
+                let ci = sl_case[k];
+                let pid = sl_pid[k];
+                var finished = false;
+                if to_ms_limit > 0 {
+                    let el = (clock_ns() - sl_t0[k]) / 1000000;
+                    if el >= to_ms_limit {
+                        let _ = proc_kill(pid, 9);
+                        sl_timed[k] = 1;
+                        finished = true;
+                    }
+                }
+                if !finished {
+                    let mask = proc_poll(pid, poll_wait);
+                    if mask < 0 {
+                        finished = true;
+                    } else {
+                        var tr_b = sl_trunc[k] != 0;
+                        var cur_b = sl_bytes[k];
+                        tmp_chunk.clear();
+                        if sl_out_open[k] != 0 && ((mask & 1) != 0 || (mask & 4) != 0) {
+                            if !sh_test_drain_pipe(pid, false, capture_limit, cur_b, tmp_chunk, tr_b) { sl_out_open[k] = 0; }
+                        }
+                        if sl_err_open[k] != 0 && ((mask & 2) != 0 || (mask & 4) != 0) {
+                            if !sh_test_drain_pipe(pid, true, capture_limit, cur_b, tmp_chunk, tr_b) { sl_err_open[k] = 0; }
+                        }
+                        sl_bytes[k] = cur_b;
+                        if tmp_chunk.len > 0 {
+                            ch_case.push(ci);
+                            ch_phase.push(sl_phase[k] as u8);
+                            ch_off.push(ch_buf.len);
+                            ch_len.push(tmp_chunk.len);
+                            ch_buf.append(tmp_chunk[..]);
+                        }
+                        if tr_b { sl_trunc[k] = 1; }
+                        if (mask & 4) != 0 && sl_out_open[k] == 0 && sl_err_open[k] == 0 {
+                            finished = true;
+                        }
+                    }
+                }
+                if finished {
+                    let code = proc_wait(pid) as i64;
+                    proc_close(pid);
+                    let timed_out = sl_timed[k] != 0;
+                    if sl_phase[k] == 1 && !timed_out && code == 0 {
+                        // Phase 1 (build) succeeded -> launch phase 2 (run built binary)
+                        var bin:   u8[>..] = [];
+                        var cname: u8[>..] = "case_";
+                        sh_append_i64(cname, ci);
+                        if fs_is_win() { cname.append(".exe"); }
+                        fs_join_path(tmp_dir[..], cname[..], bin);
+                        if with_coverage {
+                            built_bins_nul.append(bin[..]);
+                            built_bins_nul.push(0);
+                        }
+                        sl_trunc[k] = 0;
+                        sl_bytes[k] = 0;
+                        var renv: u8[>..] = [];
+                        renv.append(base_env[..]);
+                        renv.append("K_TEST_CASE_FN=\0K_TEST_CASE_ASYNC=\0");
+                        if with_coverage {
+                            var pfile: u8[>..] = [];
+                            var pname: u8[>..] = "case_";
+                            sh_append_i64(pname, ci);
+                            pname.append("-%p-%m.profraw");
+                            fs_join_path(prof_dir[..], pname[..], pfile);
+                            renv.append("LLVM_PROFILE_FILE=");
+                            renv.append(pfile[..]);
+                            renv.push(0);
+                        }
+                        var rcmd: u8[>..] = [];
+                        rcmd.append(bin[..]); rcmd.push(0);
+                        rcmd.push(0);
+                        let rpid = proc_spawn_ex(rcmd[..fs_child_argv_len(rcmd[..])], "", renv[..], true, "", true, true);
+                        if rpid >= 0 {
+                            sl_phase[k] = 2;
+                            sl_pid[k] = rpid;
+                            sl_out_open[k] = 1;
+                            sl_err_open[k] = 1;
+                            continue;
+                        }
+                        // Spawn failed
+                        r_done[ci] = 1;
+                        r_ok[ci] = 0;
+                        r_ms[ci] = (clock_ns() - sl_t0[k]) / 1000000;
+                        failed += 1;
+                    } else {
+                        let ok = !timed_out && code == 0;
+                        r_done[ci] = 1;
+                        r_ok[ci] = if ok { 1 } else { 0 };
+                        r_to[ci] = if timed_out { 1 } else { 0 };
+                        r_tr[ci] = sl_trunc[k];
+                        r_ms[ci] = (clock_ns() - sl_t0[k]) / 1000000;
+                        r_oo[ci] = r_obuf.len;
+                        let final_ph = sl_phase[k] as u8;
+                        for chi in 0..ch_case.len {
+                            if ch_case[chi] == ci && ch_phase[chi] == final_ph {
+                                r_obuf.append(ch_buf[ch_off[chi]..(ch_off[chi] + ch_len[chi])]);
+                            }
+                        }
+                        r_ol[ci] = r_obuf.len - r_oo[ci];
+                        if ok { passed += 1; } else { failed += 1; }
+                    }
+                    sl_case[k] = -1;
+                    sl_pid[k] = -1;
+                    active -= 1;
                 }
             }
-        } else {
-            var rcmd: u8[>..] = [];
-            rcmd.append(exe); rcmd.push(0);
-            rcmd.append("run"); rcmd.push(0);
-            rcmd.append(common[..]);
-            rcmd.append(src_arg[..]); rcmd.push(0);
-            rcmd.push(0);
-            let r_to = if timeout_seconds > 0 { timeout_seconds * 1000 } else { 0 };
-            r_code, r_flags = fs_run_proc_capture(rcmd[..], r_to, capture_limit, out_buf);
         }
 
-        let ms = (clock_ns() - t0) / 1000000;
-        let started = (r_flags & 1) != 0;
-        let timed_out = (r_flags & 2) != 0;
-        let truncated = (r_flags & 4) != 0;
-        let ok = started && r_code == 0;
-        if ok { passed += 1; } else { failed += 1; }
-
-        if !as_json {
+        // 3. Flush completed results in strict discovery order when in text mode
+        while !as_json && print_at < sel_cnt && r_done[print_at] != 0 {
+            let t_label = sel_buf[c_lbl_o[print_at]..(c_lbl_o[print_at] + c_lbl_l[print_at])];
+            let ok = r_ok[print_at] != 0;
+            let timed_out = r_to[print_at] != 0;
+            let truncated = r_tr[print_at] != 0;
             var line: u8[>..] = "test ";
             line.append(t_label);
             line.append(" ... ");
             line.append(if ok { "ok" } else if timed_out { "TIMEOUT" } else { "FAILED" });
             line.append(" (");
-            sh_append_i64(line, ms);
+            sh_append_i64(line, r_ms[print_at]);
             line.append(" ms)\n");
             write_stdout(line[..]);
+            let ob = r_obuf[r_oo[print_at]..(r_oo[print_at] + r_ol[print_at])];
             if !ok || verbose {
-                if out_buf.len > 0 {
-                    write_stdout(out_buf[..]);
-                    if out_buf[out_buf.len - 1] != '\n' { write_stdout("\n"); }
+                if ob.len > 0 {
+                    write_stdout(ob);
+                    if ob[ob.len - 1] != '\n' { write_stdout("\n"); }
                 }
                 if truncated { write_stdout("[test output truncated]\n"); }
             }
             flush_stdout();
+            print_at += 1;
         }
 
-        res_pack.append(t_label); res_pack.push(0);
-        sh_append_i64(res_pack, if ok { 1 } else if timed_out { 2 } else { 0 }); res_pack.push(0);
-        sh_append_i64(res_pack, ms); res_pack.push(0);
-        res_pack.push(if truncated { '1' } else { '0' }); res_pack.push(0);
-        sh_append_i64(res_pack, out_buf.len); res_pack.push(0);
-        res_pack.append(out_buf[..]);
-        res_cnt += 1;
-
-        if !ok && fail_fast {
-            skipped = sel_cnt - idx - 1;
+        if fail_fast && failed > 0 && active == 0 {
+            skipped = sel_cnt - next_idx;
             break;
         }
     }
 
-    if had_fn { let _ = setenv("K_TEST_CASE_FN", saved_fn[..]); } else { let _ = unsetenv("K_TEST_CASE_FN"); }
-    if had_async { let _ = setenv("K_TEST_CASE_ASYNC", saved_async[..]); } else { let _ = unsetenv("K_TEST_CASE_ASYNC"); }
-    if had_seed { let _ = setenv("K_TEST_SEED", saved_seed[..]); } else if seed_str.len > 0 { let _ = unsetenv("K_TEST_SEED"); }
-    if had_replay { let _ = setenv("K_TEST_REPLAY", saved_replay[..]); } else if replay_str.len > 0 { let _ = unsetenv("K_TEST_REPLAY"); }
-    if had_piters { let _ = setenv("K_TEST_PROP_ITERS", saved_piters[..]); } else if prop_iters_str.len > 0 { let _ = unsetenv("K_TEST_PROP_ITERS"); }
+    var res_cnt:  i64     = 0;
+    var res_pack: u8[>..] = [];
+    for idx in 0..sel_cnt {
+        if r_done[idx] == 0 { continue; }
+        let t_label = sel_buf[c_lbl_o[idx]..(c_lbl_o[idx] + c_lbl_l[idx])];
+        let ok = r_ok[idx] != 0;
+        let timed_out = r_to[idx] != 0;
+        let truncated = r_tr[idx] != 0;
+        let ob = r_obuf[r_oo[idx]..(r_oo[idx] + r_ol[idx])];
+        res_pack.append(t_label); res_pack.push(0);
+        sh_append_i64(res_pack, if ok { 1 } else if timed_out { 2 } else { 0 }); res_pack.push(0);
+        sh_append_i64(res_pack, r_ms[idx]); res_pack.push(0);
+        res_pack.push(if truncated { '1' } else { '0' }); res_pack.push(0);
+        sh_append_i64(res_pack, ob.len); res_pack.push(0);
+        res_pack.append(ob);
+        res_cnt += 1;
+    }
+
+    // Optional project coverage aggregation (`k test --coverage`)
+    var cov_ok = false;
+    var cov_covered: i64 = 0;
+    var cov_total:   i64 = 0;
+    if with_coverage && built_bins_nul.len > 0 {
+        var prof_list: u8[>..] = [];
+        let _ = list_dir(prof_dir[..], prof_list);
+        var mcmd: u8[>..] = [];
+        mcmd.append(cov_profdata[..]); mcmd.push(0);
+        mcmd.append("merge"); mcmd.push(0);
+        mcmd.append("-sparse"); mcmd.push(0);
+        var pcount: i64 = 0;
+        var lp:     i64 = 0;
+        while lp < prof_list.len {
+            var le = lp;
+            while le < prof_list.len && prof_list[le] != '\n' && prof_list[le] != '\r' { le += 1; }
+            let ent = prof_list[lp..le];
+            if sh_ends_with(ent, ".profraw") {
+                var fullp: u8[>..] = [];
+                fs_join_path(prof_dir[..], ent, fullp);
+                mcmd.append(fullp[..]); mcmd.push(0);
+                pcount += 1;
+            }
+            lp = le;
+            while lp < prof_list.len && (prof_list[lp] == '\n' || prof_list[lp] == '\r') { lp += 1; }
+        }
+        if pcount > 0 {
+            var merged: u8[>..] = [];
+            fs_join_path(tmp_dir[..], "merged.profdata", merged);
+            mcmd.append("-o"); mcmd.push(0);
+            mcmd.append(merged[..]); mcmd.push(0);
+            mcmd.push(0);
+            var msink: u8[>..] = [];
+            let mrc, mfl = fs_run_proc_capture(mcmd[..], 30000, 65536, msink);
+            if (mfl & 1) != 0 && mrc == 0 {
+                var ecmd: u8[>..] = [];
+                ecmd.append(cov_tool[..]); ecmd.push(0);
+                ecmd.append("export"); ecmd.push(0);
+                ecmd.append("--summary-only"); ecmd.push(0);
+                var ipf: u8[>..] = "-instr-profile=";
+                ipf.append(merged[..]);
+                ecmd.append(ipf[..]); ecmd.push(0);
+                var bp: i64 = 0;
+                var bfirst = true;
+                while bp < built_bins_nul.len {
+                    let bn = sh_find_byte(built_bins_nul[..], bp, 0);
+                    if bn < 0 { break; }
+                    if !bfirst { ecmd.append("-object"); ecmd.push(0); }
+                    ecmd.append(built_bins_nul[bp..bn]); ecmd.push(0);
+                    bfirst = false;
+                    bp = bn + 1;
+                }
+                ecmd.push(0);
+                var cov_json: u8[>..] = [];
+                let crc, cfl = fs_run_proc_capture(ecmd[..], 30000, 4194304, cov_json);
+                if (cfl & 1) != 0 && crc == 0 && cov_json.len > 0 {
+                    var jdoc: json::Node[>..] = [];
+                    var jdec: u8[>..]         = [];
+                    let jroot, jerr = json::parse(cov_json[..], jdoc, jdec);
+                    if jroot != null && jerr.len == 0 {
+                        let data_arr = json::member(jroot, "data");
+                        if data_arr != null && data_arr.first != null {
+                            let totals = json::member(data_arr.first, "totals");
+                            let lines = json::member(totals, "lines");
+                            let lc, ok_c = json::as_i64(json::member(lines, "covered"));
+                            let lt, ok_t = json::as_i64(json::member(lines, "count"));
+                            if ok_c && ok_t {
+                                cov_covered = lc;
+                                cov_total = lt;
+                                cov_ok = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     if affected_only && failed == 0 && !list_only {
         var base_store: u8[>..] = [];
@@ -694,6 +1038,38 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
 
     var rep: u8[>..] = [];
     sh_render_test_report(rep, as_json, packed[..]);
+    if cov_ok {
+        let pct_x100: i64 = if cov_total > 0 { (cov_covered * 10000) / cov_total } else { 10000 };
+        let pct_whole = pct_x100 / 100;
+        let pct_frac = pct_x100 % 100;
+        if as_json {
+            // Splice `"coverage":{...}` cleanly before the final `}\n`
+            if rep.len >= 2 && rep[rep.len - 2] == '}' && rep[rep.len - 1] == '\n' {
+                rep.pop(); rep.pop();
+                rep.append(",\"coverage\":{\"covered\":");
+                sh_append_i64(rep, cov_covered);
+                rep.append(",\"total\":");
+                sh_append_i64(rep, cov_total);
+                rep.append(",\"percent\":");
+                sh_append_i64(rep, pct_whole);
+                rep.push('.');
+                if pct_frac < 10 { rep.push('0'); }
+                sh_append_i64(rep, pct_frac);
+                rep.append("}}\n");
+            }
+        } else {
+            rep.append("coverage: ");
+            sh_append_i64(rep, cov_covered);
+            rep.push('/');
+            sh_append_i64(rep, cov_total);
+            rep.append(" lines (");
+            sh_append_i64(rep, pct_whole);
+            rep.push('.');
+            if pct_frac < 10 { rep.push('0'); }
+            sh_append_i64(rep, pct_frac);
+            rep.append("%)\n");
+        }
+    }
     write_stdout(rep[..]);
     flush_stdout();
     if failed == 0 { 0 } else { 1 }

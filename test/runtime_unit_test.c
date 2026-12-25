@@ -5716,6 +5716,68 @@ static void test_runtime_provide_v12_cov(void) {
     chk(k_provide_clock_now(clk) == 1000500, "provide clock sleep");
     chk(k_provide_clock_advance(clk, -5) == 1000500, "provide clock neg delta noop");
     chk(k_provide_clock_pop(clk) == 1000500, "provide clock pop");
+
+    /* v1.3: k_provide_env_* & k_provide_rand_* full valid + invalid + thread inheritance paths */
+    chk(k_provide_env_count(999999) == 0, "provide_env_count missing");
+    chk(k_provide_env_get(999999, sl_of("K"), r1) == 0, "provide_env_get missing");
+    chk(k_provide_env_set(999999, sl_of("K"), sl_of("V")) == 0, "provide_env_set missing");
+    chk(k_provide_env_unset(999999, sl_of("K")) == 0, "provide_env_unset missing");
+    chk(k_provide_env_entry(999999, 0, r1, r2) == 0, "provide_env_entry missing");
+    k_provide_env_pop(999999);
+    chk(k_provide_rand_state(999999) == 0, "provide_rand_state missing");
+    chk(k_provide_rand_pop(999999) == 0, "provide_rand_pop missing");
+
+    uint64_t ev = k_provide_env_push();
+    chk(ev != 0, "provide_env_push ok");
+    chk(k_provide_env_set(ev, sl_of(""), sl_of("x")) == 0, "provide_env empty name fails");
+    chk(k_os_setenv(sl_of("APP_MODE"), sl_of("test")) == 1, "provide env set");
+    chk(k_os_setenv(sl_of("APP_MODE"), sl_of("prod")) == 1, "provide env overwrite");
+    chk(k_os_setenv(sl_of("EXTRA"), sl_of("1")) == 1, "provide env second");
+    tb_reset(&b1);
+    chk(k_os_getenv(sl_of("APP_MODE"), r1) == 1 && b1.hdr.len == 4, "provide env get");
+    tb_reset(&b1);
+    chk(k_os_getenv(sl_of("NO_SUCH"), r1) == 0, "provide env missing key");
+    chk(k_provide_env_count(ev) == 2, "provide env count");
+    tb_reset(&b1); tb_reset(&b2);
+    chk(k_provide_env_entry(ev, 0, r1, r2) == 1, "provide env entry 0");
+    chk(k_provide_env_entry(ev, 9, r1, r2) == 0, "provide env entry oob");
+    chk(k_os_unsetenv(sl_of("EXTRA")) == 1, "provide env unset");
+    chk(k_os_unsetenv(sl_of("EXTRA")) == 0, "provide env unset missing");
+    k_provide_env_pop(ev);
+
+    uint64_t rn1 = k_provide_rand_push(42);
+    uint64_t rn2 = k_provide_rand_push(0);
+    chk(rn1 != 0 && rn2 != 0 && k_provide_rand_state(rn2) != 0, "provide rand push");
+    uint64_t a1 = k_os_random_u64();
+    uint8_t rbuf[11];
+    sl_u8 rsl = { rbuf, 11 };
+    chk(k_os_random_bytes(rsl) == 1, "provide rand bytes");
+    chk(k_provide_rand_pop(rn2) != 0, "provide rand pop inner");
+    uint64_t b_val = k_os_random_u64();
+    chk(k_provide_rand_pop(rn1) != 0, "provide rand pop outer");
+    uint64_t rn3 = k_provide_rand_push(42);
+    chk(k_os_random_u64() == b_val, "provide rand deterministic");
+    (void)a1;
+    chk(k_provide_rand_pop(rn3) != 0, "provide rand pop replay");
+
+    /* Cover empty capture fast-path + non-empty capture/attach/detach lifecycle */
+#if K_NEED_THREADS
+    chk(k_provide_thread_capture() == NULL, "provide capture empty");
+    uint64_t p_fs = k_provide_fs_push();
+    uint64_t p_ck = k_provide_clock_push(777);
+    uint64_t p_ev = k_provide_env_push();
+    uint64_t p_rn = k_provide_rand_push(99);
+    void *ctx = k_provide_thread_capture();
+    chk(ctx != NULL, "provide capture non-empty");
+    /* Parent pops before child detaches -> refcount keeps all 4 alive until detach */
+    k_provide_fs_pop(p_fs);
+    chk(k_provide_clock_pop(p_ck) == 777, "provide clock pop while refd");
+    k_provide_env_pop(p_ev);
+    chk(k_provide_rand_pop(p_rn) == 99, "provide rand pop while refd");
+    k_provide_thread_attach(ctx);
+    chk(k_os_clock_ns() == 777, "child sees refd clock");
+    k_provide_thread_detach(ctx);
+#endif
 }
 
 int main(int argc, char **argv) {

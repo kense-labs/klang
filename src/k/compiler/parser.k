@@ -4527,7 +4527,11 @@ recursive fn ps_parse_fn_decl(
 
     let fbase = g_tmp_types.len;
     var has_needs = false;
-    var caps_mask: u32 = 0;
+    var caps_mask:        u32 = 0;
+    var needs_rbrace_ln:  u32 = 0;
+    var needs_rbrace_col: u32 = 0;
+    var fails_rbrace_ln:  u32 = 0;
+    var fails_rbrace_col: u32 = 0;
     var seen_fails = false;
     while !p.failed &&
           ((ps_at_ident(p, src, "needs") && ps_peek_kind(p, 1) == TK_LCURLY) ||
@@ -4561,7 +4565,12 @@ recursive fn ps_parse_fn_decl(
                       caps_mask = caps_mask | bit;
                       if !ps_is_next(p, src, TK_COMMA) { break; }
                   }
-                  if !p.failed { ps_expect(p, src, TK_RCURLY, "needs capability set"); }
+                  if !p.failed {
+                      if ps_kind(p) == TK_RCURLY {
+                          needs_rbrace_ln, needs_rbrace_col = ps_cur_line_col(p);
+                      }
+                      ps_expect(p, src, TK_RCURLY, "needs capability set");
+                  }
               } else {
                   if seen_fails {
                       ps_fail(p, src, "function can only have one fails { ... } clause");
@@ -4581,7 +4590,12 @@ recursive fn ps_parse_fn_decl(
                           g_tmp_types.push(et);
                           if !ps_is_next(p, src, TK_COMMA) { break; }
                       }
-                      if !p.failed { ps_expect(p, src, TK_RCURLY, "fails error set"); }
+                      if !p.failed {
+                          if ps_kind(p) == TK_RCURLY {
+                              fails_rbrace_ln, fails_rbrace_col = ps_cur_line_col(p);
+                          }
+                          ps_expect(p, src, TK_RCURLY, "fails error set");
+                      }
                       if !p.failed && g_tmp_types.len == fbase {
                           ps_fail(p, src, "fails { ... } must declare at least one error type");
                       }
@@ -4736,6 +4750,10 @@ recursive fn ps_parse_fn_decl(
     g_ast_fns[fn_id as i64].fails_off = foff;
     g_ast_fns[fn_id as i64].fails_len = flen;
     g_ast_fns[fn_id as i64].caps_mask = caps_mask;
+    g_ast_fns[fn_id as i64].needs_rbrace_ln = needs_rbrace_ln;
+    g_ast_fns[fn_id as i64].needs_rbrace_col = needs_rbrace_col;
+    g_ast_fns[fn_id as i64].fails_rbrace_ln = fails_rbrace_ln;
+    g_ast_fns[fn_id as i64].fails_rbrace_col = fails_rbrace_col;
     g_ast_fns[fn_id as i64].contracts_off = coff;
     g_ast_fns[fn_id as i64].contracts_len = clen;
     g_ast_fns[fn_id as i64].decreases = dec_expr;

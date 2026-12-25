@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased (`v1.2` AI-Native Hermetic Testing, `@derive`, Formal Verification Deepening & `v1.1` Portable Distribution)
+## Unreleased (`v1.3` Compiler Correctness, Full Hermetic Sandbox, Machine-Applicable Fixes, Parallel/Coverage `k test`, Modular `fails` SMT & Native Backend Parity)
+
+- **P0 Compiler Correctness & Extended `@derive` (`src/k/compiler/{lsp_workspace,fails_lower,derive_lower}.k`, `test/stdlib/stdlib_wave35_derive_ext_test.k`, `test/errors_tc/derive_unsupported_field.k`)**:
+  - Wired `comp_lower_derive_all()` and `comp_lower_refinements()` into `lsp_workspace.k` so `k lsp` has zero false diagnostics and full hover/completion on `@derive(...)` functions and refinement aliases.
+  - Fixed `comp_lower_refinements()` on `fails { ... }` functions to inspect `f.fails_ok_ty` and wrap injected postconditions with `fl_wrap_fails_ensures` (proving `[SMT-Verified (builtin)]` on refined `fails` returns).
+  - Extended `@derive` with `Debug` (`<Struct>_fmt`) and `Hash` (`pure fn <Struct>_hash`, FNV-1a), added fieldless `enum`, primitive fixed/growable array, and nested struct JSON support, and made unsupported field types fail closed with explicit compile-time diagnostics.
+- **Complete Deterministic Sandbox (`provide { Env, Rand }` + Child-Thread Inheritance) (`src/runtime/runtime_{h,threads.h,ext.h,os.h}`, `src/k/compiler/tc_check.k`, `stdlib/testing.k`, `verification/provide_det_async.tla`, `test/stdlib/stdlib_wave36_provide_env_rand_threads_test.k`)**:
+  - Added `testing::FakeEnv` and `testing::FakeRng` (`provide { Env = fenv, Rand = &rng }`), hooked into `k_os_getenv`/`setenv`/`unsetenv` and `k_os_random_bytes`/`k_os_random_u64` across POSIX, Win32, and WASI.
+  - Made virtual `Fs`/`Clock`/`Env`/`Rand` slots mutex-protected and reference-counted, capturing active `provide` bindings at `thread_spawn` and inheriting them safely inside child OS threads with automatic detach on thread exit (verified in TLC `verification/provide_det_async.tla` with 5/5 planted mutants caught).
+- **Machine-Applicable Diagnostic Fixes & LSP Quick Fixes (`src/k/compiler/{ast,parser,tc_ownership,tc_check,program,lsp_workspace,lsp_server}.k`, `src/k/{cli_main,cli_diag,lsp_features}.k`, `test/lsp_code_action_test.py`)**:
+  - Added additive `"fixes": [{ "title", "edits": [{ "file", "line", "col", "endLine", "endCol", "replacement" }] }]` to `k check --diagnostics json` for `cap_missing` and `unhandled_failure`, and wired `textDocument/codeAction` (`codeActionProvider: true`) in `k lsp`.
+- **Parallel `k test -j / --jobs` & Project-Wide `k test --coverage` (`src/k/cli_{test,help}.k`, `test/cli_test_parallel_cov_e2e.py`)**:
+  - Eliminated global parent `setenv("K_TEST_CASE_FN", ...)` race via per-child `env_nul` in `proc_spawn_ex`, added non-blocking parallel worker pool (`-j <1..64|auto>` / `--jobs`, default `1`) with deterministic discovery-ordered output and `--fail-fast`, and added `k test --coverage` aggregating LLVM `.profraw` data into text & `--json` `"coverage"` summaries (`test_effective_jobs` SMT-verified in `selfhost.k`).
+- **Native SMT Verifier for Multi-Error `fails`, Payload Errors & Modular `?` (`src/k/verify_native.k`, `test/stdlib/stdlib_wave37_verify_fails_modular_test.k`)**:
+  - Extended `vn_is_scalar_adt_enum` to recursive nested scalar ADTs (handling multi-error `fails { E1, E2 }` wrapper enums and payload errors), added CPS modular `?` propagation lowering in `vn_tr_block_ex`, and optimized ITE/boolean cube-splitting in `vn_explore_cubes` so `modular_pipeline` proves `[SMT-Verified (builtin)]` with `0` unknowns while rejecting broken specs with concrete counterexamples.
+- **Pure-K Native Machine Code Backend Parity (`src/k/compiler/mc_lower.k`, `test/diff_backends.py`)**:
+  - Added fieldless `enum` equality, recursive nested composite struct equality, and fixed-layout `root struct` support to `--backend=native` (verified across all 36 E2E suites in `test/diff_backends.py`).
+
+## `v1.2` (AI-Native Hermetic Testing, `@derive`, Formal Verification Deepening & `v1.1` Portable Distribution)
 
 - **Transparent Scoped Service Injection & Deterministic Async Scheduling (`src/runtime/runtime_{h,threads.h,ext.h,os.h}`, `src/k/compiler/tc_{check,ownership}.k`, `stdlib/{testing,http/client}.k`, `verification/provide_det_async.tla`)**:
   - Upgraded `provide { Fs = mem, Clock = &clk, Net = lb } { ... }` to automatically install thread-local scoped providers with `defer` stack restoration (zero overhead when inactive): unmodified `os::*` file ops transparently route to `testing::MemFs`, `clock_ns`/`sleep_ms`/`delay_ms`/`tasks::race`/`tasks::timeout` run instantaneously and deterministically on a virtual timer wheel (`testing::FakeClock`), and `http::request` short-circuits to in-memory `http::Loopback` with zero TCP sockets.

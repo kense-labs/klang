@@ -1163,6 +1163,11 @@ K_API uint32_t k_task_event_take_for(void *event, uint32_t millis);
 K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
                                void (*release)(void), void (*entry)(uint8_t *),
                                const void *args, int64_t argsize, int contained);
+typedef void *(*k_provide_capture_fn)(void);
+typedef void (*k_provide_attach_fn)(void *ctx);
+typedef void (*k_provide_detach_fn)(void *ctx);
+K_API void k_provide_set_thread_hooks(k_provide_capture_fn cap, k_provide_attach_fn att,
+                                      k_provide_detach_fn det);
 /* Whether the worker returned rather than aborted, once it has ended. Where
    `msg` is not NULL, the first such wait for a worker that aborted takes its
    message: `msg` and `len` are set to it, which the caller frees with

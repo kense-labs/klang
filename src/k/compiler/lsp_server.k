@@ -409,6 +409,56 @@ fn lsp_asks_about_docs(method: const u8[:]) -> bool {
     return true;
 }
 
+// Code Actions (`textDocument/codeAction`): machine-applicable Quick Fixes
+fn lsp_q_code_action(params: json::Node?, out: u8[>..]&) -> bool {
+    let td = json::member(params, "textDocument");
+    let uri, ok_u = json::as_string(json::member(td, "uri"));
+    if !ok_u || uri.len == 0 {
+        out.append("[]");
+        return true;
+    }
+    let rng = json::member(params, "range");
+    let sline_i, ok_s = json::as_i64(json::member(json::member(rng, "start"), "line"));
+    let eline_i, ok_e = json::as_i64(json::member(json::member(rng, "end"), "line"));
+    let r_start = if ok_s { sline_i } else { 0 };
+    let r_end = if ok_e { eline_i } else { r_start };
+
+    out.push('[');
+    var count: i64 = 0;
+    var i:     i64 = 0;
+    while i < g_lw_fixes.len {
+        let fx = g_lw_fixes[i];
+        let furi = lsp_ws_fix_str(fx.uri_off, fx.uri_len);
+        let dln0: i64 = if fx.diag_line > 0 { (fx.diag_line as i64) - 1 } else { 0 };
+        if sh_bytes_eq(furi, uri) && dln0 >= r_start && dln0 <= r_end {
+            let sln0:  i64 = if fx.line > 0 { (fx.line as i64) - 1 } else { 0 };
+            let scol0: i64 = if fx.col > 0 { (fx.col as i64) - 1 } else { 0 };
+            let eln0:  i64 = if fx.end_line > 0 { (fx.end_line as i64) - 1 } else { sln0 };
+            let ecol0: i64 = if fx.end_col > 0 { (fx.end_col as i64) - 1 } else { scol0 };
+            if count > 0 { out.push(','); }
+            out.append("{\"title\":");
+            sh_append_json_quoted(out, lsp_ws_fix_str(fx.title_off, fx.title_len));
+            out.append(",\"kind\":\"quickfix\",\"isPreferred\":true,\"edit\":{\"changes\":{");
+            sh_append_json_quoted(out, furi);
+            out.append(":[{\"range\":{\"start\":{\"line\":");
+            sh_append_i64(out, sln0);
+            out.append(",\"character\":");
+            sh_append_i64(out, scol0);
+            out.append("},\"end\":{\"line\":");
+            sh_append_i64(out, eln0);
+            out.append(",\"character\":");
+            sh_append_i64(out, ecol0);
+            out.append("}},\"newText\":");
+            sh_append_json_quoted(out, lsp_ws_fix_str(fx.repl_off, fx.repl_len));
+            out.append("}]}}}");
+            count += 1;
+        }
+        i += 1;
+    }
+    out.push(']');
+    return true;
+}
+
 fn lsp_handle_message(raw_json: const u8[:], is_cancelled: bool) -> bool {
     // Single JSON parse (eliminates redundant lsp_msg_needs_settle re-parse).
     var raw_buf: u8[>..] = [];
@@ -599,6 +649,9 @@ fn lsp_handle_message(raw_json: const u8[:], is_cancelled: bool) -> bool {
         lsp_respond_raw(id_raw[..], res[..], ok);
     } else if sh_bytes_eq(method, "textDocument/codeLens") {
         let ok = lsp_q_code_lenses(params, res);
+        lsp_respond_raw(id_raw[..], res[..], ok);
+    } else if sh_bytes_eq(method, "textDocument/codeAction") {
+        let ok = lsp_q_code_action(params, res);
         lsp_respond_raw(id_raw[..], res[..], ok);
     } else if sh_bytes_eq(method, "textDocument/formatting") {
         var ferr: u8[>..] = [];

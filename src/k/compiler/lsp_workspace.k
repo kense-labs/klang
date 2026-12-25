@@ -10,6 +10,7 @@ import .ast;
 import .parser;
 import .dump;
 import .program;
+import .derive_lower;
 import .fails_lower;
 import .resolve;
 import .clone;
@@ -47,6 +48,21 @@ struct LspPubDiag {
     root_id:  i32 = -1,
 }
 
+struct LspPubFix {
+    uri_off:   u32 = 0,
+    uri_len:   u32 = 0,
+    title_off: u32 = 0,
+    title_len: u32 = 0,
+    repl_off:  u32 = 0,
+    repl_len:  u32 = 0,
+    diag_line: u32 = 0,
+    line:      u32 = 0,
+    col:       u32 = 0,
+    end_line:  u32 = 0,
+    end_col:   u32 = 0,
+    root_id:   i32 = -1,
+}
+
 struct LspRootFile {
     root_id: i32 = -1,
     key_off: u32 = 0,
@@ -81,6 +97,12 @@ var g_lw_roots:        LspRoot[>..<]     = [];
 var g_lw_rfiles:       LspRootFile[>..<] = [];
 var g_lw_pub_buf:      u8[>..<]          = [];
 var g_lw_pubs:         LspPubDiag[>..<]  = [];
+var g_lw_fix_buf:      u8[>..<]          = [];
+var g_lw_fixes:        LspPubFix[>..<]   = [];
+
+fn lsp_ws_fix_str(off: u32, len: u32) -> const u8[:] {
+    return g_lw_fix_buf[(off as i64)..((off + len) as i64)];
+}
 
 fn lsp_ws_reset(stdlib_nul: const u8[:], runtime_ver: const u8[:]) {
     lsp_pools_clear_all();
@@ -694,6 +716,19 @@ fn lsp_ws_publish_root(rid: i32, root_path: const u8[:], snap_id: i32) {
     if g_lw_pubs.len > wi { g_lw_pubs.pop_n(g_lw_pubs.len - wi); }
     if g_lw_pubs.len == 0 { g_lw_pub_buf.clear(); }
 
+    // Evict old Quick Fix entries for this root
+    var fwi: i64 = 0;
+    var fii: i64 = 0;
+    while fii < g_lw_fixes.len {
+        if g_lw_fixes[fii].root_id != rid {
+            if fwi != fii { g_lw_fixes[fwi] = g_lw_fixes[fii]; }
+            fwi += 1;
+        }
+        fii += 1;
+    }
+    if g_lw_fixes.len > fwi { g_lw_fixes.pop_n(g_lw_fixes.len - fwi); }
+    if g_lw_fixes.len == 0 { g_lw_fix_buf.clear(); }
+
     var new_u_buf: u8[>..]  = [];
     var new_u_off: u32[>..] = [];
     var new_u_len: u32[>..] = [];
@@ -737,6 +772,38 @@ fn lsp_ws_publish_root(rid: i32, root_path: const u8[:], snap_id: i32) {
                         key_len:  klen,
                         root_id:  rid,
                     });
+                    var fxi: u32 = 0;
+                    while fxi < d.fix_len {
+                        let fx = g_ast_diag_fixes[(d.fix_off + fxi) as i64];
+                        let fuo = g_lw_fix_buf.len as u32;
+                        let f_uri = if fx.fileidx >= 0 && (fx.fileidx as u32) < snap.files_len {
+                            lsp_str(g_ls_files[(snap.files_off + (fx.fileidx as u32)) as i64].uri)
+                        } else {
+                            uri
+                        };
+                        g_lw_fix_buf.append(f_uri);
+                        let ft_str = ast_str(fx.title);
+                        let fto = g_lw_fix_buf.len as u32;
+                        g_lw_fix_buf.append(ft_str);
+                        let fr_str = ast_str(fx.replacement);
+                        let fro = g_lw_fix_buf.len as u32;
+                        g_lw_fix_buf.append(fr_str);
+                        g_lw_fixes.push(LspPubFix {
+                            uri_off:   fuo,
+                            uri_len:   f_uri.len as u32,
+                            title_off: fto,
+                            title_len: ft_str.len as u32,
+                            repl_off:  fro,
+                            repl_len:  fr_str.len as u32,
+                            diag_line: d.line,
+                            line:      fx.line,
+                            col:       fx.col,
+                            end_line:  fx.end_line,
+                            end_col:   fx.end_col,
+                            root_id:   rid,
+                        });
+                        fxi += 1;
+                    }
                     had = true;
                 }
                 di += 1;
@@ -951,9 +1018,11 @@ fn lsp_ws_analyze_root(ri: i64, cancellable: bool) {
     let load_errs = comp_load_program_fs_ov(rpath[..], sdirs[..], "", false);
     var parsed = false;
     if load_errs == 0 || g_prog_files.len > 0 {
+        if ast_error_count() == 0 { let _ = comp_lower_derive_all(); }
         if ast_error_count() == 0 { let _ = comp_lower_fails_all(); }
         if ast_error_count() == 0 { let _ = comp_lower_async_all(); }
         let _ = comp_resolve_types();
+        if ast_error_count() == 0 { comp_lower_refinements(); }
         parsed = true;
         lsp_index_source();
         let _ = comp_typecheck_program(false, true);

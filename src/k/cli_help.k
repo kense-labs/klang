@@ -491,6 +491,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --list                List discovered tests without running them.
               --require-tests       Fail if no test matches the selection.
               --build               Build each test with the native C compiler instead of TinyCC.
+              -j, --jobs n|auto     Run up to n tests in parallel (default 1; auto uses host cores).
+              --coverage            Build with LLVM source coverage and report line coverage summary.
               --timeout seconds     Time limit per test, including compilation (120; 0 disables).
               --max-output bytes    Limit captured output per test (1048576).
               --fail-fast           Stop after the first failing test.
@@ -796,7 +798,8 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
         return sh_bytes_eq(arg, "--filter") || sh_bytes_eq(arg, "--timeout") ||
                sh_bytes_eq(arg, "--max-output") || sh_bytes_eq(arg, "--store") ||
                sh_bytes_eq(arg, "--seed") || sh_bytes_eq(arg, "--replay") ||
-               sh_bytes_eq(arg, "--prop-iters");
+               sh_bytes_eq(arg, "--prop-iters") || sh_bytes_eq(arg, "-j") ||
+               sh_bytes_eq(arg, "--jobs");
     }
     if sh_bytes_eq(verb, "query") {
         return sh_bytes_eq(arg, "--store");

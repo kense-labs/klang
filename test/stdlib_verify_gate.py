@@ -526,6 +526,7 @@ fn main() {
     let _ = testing::shrink_mid_u64(0, 100);
     let _ = testing::prop_valid_iters(200);
     let _ = testing::replay_hex_nibble(65);
+    let _ = testing::fake_rng_effective_seed(0);
     // 98. sql (v1.2 — typed Row column index bounds)
     let _ = sql::sql_valid_col_idx(0, 4);
     // 99. verify.model (v1.2 — bounded finite-state model checker bounds)
@@ -676,6 +677,7 @@ TARGETS: list[tuple[str, list[str]]] = [
     ("testing::shrink_mid_u64", ["testing::shrink_mid_u64"]),
     ("testing::prop_valid_iters", ["testing::prop_valid_iters"]),
     ("testing::replay_hex_nibble", ["testing::replay_hex_nibble"]),
+    ("testing::fake_rng_effective_seed", ["testing::fake_rng_effective_seed"]),
     ("sql::sql_valid_col_idx", ["sql::sql_valid_col_idx"]),
     ("verify::model_", ["verify::model_config_valid", "verify::model_next_depth", "verify::model_bucket_index"]),
 ]

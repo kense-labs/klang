@@ -631,23 +631,25 @@ fn comp_lower_refinements() {
             }
             pi += 1;
         }
-        if f.rets_len == 1 {
-            let rt = g_ast_type_ids[f.rets_off as i64];
-            if rt != NO_ID && rt < g_ast_types.len {
-                let aid = g_ast_types[rt as i64].alias_id;
-                if aid != NO_ID && aid < g_ast_aliases.len && g_ast_aliases[aid as i64].where_expr != NO_ID {
-                    let al = g_ast_aliases[aid as i64];
-                    let pred = fl_subst_self_expr(al.where_expr, ast_text_add("result"), false);
-                    g_tmp_contracts.push(AstContract {
-                        is_ensures: true,
-                        name:       al.name,
-                        expr:       pred,
-                        fileidx:    f.fileidx,
-                        line:       f.line,
-                        col:        f.col,
-                    });
-                    has_added = true;
+        let is_fails_ok = f.fails_res_enum != NO_ID && f.fails_ok_ty != NO_ID;
+        let rt = if is_fails_ok { f.fails_ok_ty } else if f.rets_len == 1 { g_ast_type_ids[f.rets_off as i64] } else { NO_ID };
+        if rt != NO_ID && rt < g_ast_types.len {
+            let aid = g_ast_types[rt as i64].alias_id;
+            if aid != NO_ID && aid < g_ast_aliases.len && g_ast_aliases[aid as i64].where_expr != NO_ID {
+                let al = g_ast_aliases[aid as i64];
+                var pred = fl_subst_self_expr(al.where_expr, ast_text_add("result"), false);
+                if is_fails_ok {
+                    pred = fl_wrap_fails_ensures(pred, f.fileidx, f.line, f.col);
                 }
+                g_tmp_contracts.push(AstContract {
+                    is_ensures: true,
+                    name:       al.name,
+                    expr:       pred,
+                    fileidx:    f.fileidx,
+                    line:       f.line,
+                    col:        f.col,
+                });
+                has_added = true;
             }
         }
         if has_added {

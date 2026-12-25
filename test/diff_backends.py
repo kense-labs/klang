@@ -3610,6 +3610,32 @@ fn main() {
         assert r_fg.returncode == 0 and "fuzz_corpus_gate: OK" in r_fg.stdout, (r_fg.stdout, r_fg.stderr)
         print("  [E2E PASS] M2.3/M2.4 profiler, LSP verification badges & fuzz corpus gate verified")
 
+    # 36. v1.3 Track 6: Pure-K native backend parity for fieldless enum ==, nested composite struct ==, and fixed root struct
+    with tempfile.TemporaryDirectory(prefix="klang_v13_nat_") as td_nat:
+        nat_src = Path(td_nat) / "v13_native_parity.k"
+        nat_src.write_text(
+            "enum Color { Red, Green, Blue }\n"
+            "struct Inner { x: i32 = 0, c: Color = .Red }\n"
+            "struct Outer { id: i64 = 0, a: Inner = Inner { .. }, b: Inner = Inner { .. } }\n"
+            "root struct FixedCfg { port: i32 = 8080, active: bool = true }\n"
+            "fn main() {\n"
+            "    let c1: Color = .Green;\n"
+            "    let c2: Color = .Green;\n"
+            "    let c3: Color = .Blue;\n"
+            "    var o1 = Outer { id: 7, a: Inner { x: 10, c: .Red }, b: Inner { x: 20, c: .Blue } };\n"
+            "    var o2 = Outer { id: 7, a: Inner { x: 10, c: .Red }, b: Inner { x: 20, c: .Blue } };\n"
+            "    var o3 = Outer { id: 7, a: Inner { x: 10, c: .Red }, b: Inner { x: 20, c: .Green } };\n"
+            "    var cfg = FixedCfg { port: 9090, active: true };\n"
+            "    print(if c1 == c2 { 1 } else { 0 });\n"
+            "    print(if c1 != c3 { 1 } else { 0 });\n"
+            "    print(if o1 == o2 { 1 } else { 0 });\n"
+            "    print(if o1 != o3 && cfg.port == 9090 && cfg.active { 1 } else { 0 });\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(exe, nat_src, "1\n1\n1\n1", check_native=True)
+        print("  [E2E PASS] v1.3 Track 6 native backend (enum ==, nested struct ==, fixed root struct) verified across all 5 backends")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

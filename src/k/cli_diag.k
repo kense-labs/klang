@@ -77,7 +77,7 @@ fn sh_append_diag_where(out: u8[>..]&, has_loc: bool, file: const u8[:], line: i
 //     for each related:
 //       rmessage, rhas_loc(0/1), rfile, rline, rcol, rendline, rendcol,
 //     text
-fn sh_render_diagnostics_json(out: u8[>..]&, packed: const u8[:]) {
+fn sh_render_diagnostics_json_impl(out: u8[>..]&, packed: const u8[:], has_fixes: bool) {
     var cur = ShCursor { pos: 0 };
     let eka, ekb = sh_cur_str(packed, cur);
     let eja, ejb = sh_cur_str(packed, cur);
@@ -135,6 +135,34 @@ fn sh_render_diagnostics_json(out: u8[>..]&, packed: const u8[:]) {
         let ta, tb = sh_cur_str(packed, cur);
         out.append(", \"text\": ");
         sh_append_json_quoted(out, packed[ta..tb]);
+        if has_fixes {
+            let nfix = sh_cur_i64(packed, cur);
+            if nfix > 0 {
+                out.append(", \"fixes\": [");
+                for fi in 0..nfix {
+                    let fta, ftb = sh_cur_str(packed, cur);
+                    let fpa, fpb = sh_cur_str(packed, cur);
+                    let fline = sh_cur_i64(packed, cur);
+                    let fcol = sh_cur_i64(packed, cur);
+                    let feline = sh_cur_i64(packed, cur);
+                    let fecol = sh_cur_i64(packed, cur);
+                    let fra, frb = sh_cur_str(packed, cur);
+                    if fi > 0 { out.append(", {"); } else { out.push('{'); }
+                    out.append("\"title\": ");
+                    sh_append_json_quoted(out, packed[fta..ftb]);
+                    out.append(", \"edits\": [{\"file\": ");
+                    sh_append_json_quoted(out, packed[fpa..fpb]);
+                    out.append(", \"line\": "); sh_append_i64(out, fline);
+                    out.append(", \"col\": "); sh_append_i64(out, fcol);
+                    out.append(", \"endLine\": "); sh_append_i64(out, feline);
+                    out.append(", \"endCol\": "); sh_append_i64(out, fecol);
+                    out.append(", \"replacement\": ");
+                    sh_append_json_quoted(out, packed[fra..frb]);
+                    out.append("}]}");
+                }
+                out.push(']');
+            }
+        }
         out.push('}');
     }
     if n == 0 {
@@ -142,6 +170,14 @@ fn sh_render_diagnostics_json(out: u8[>..]&, packed: const u8[:]) {
     } else {
         out.append("\n]\n");
     }
+}
+
+fn sh_render_diagnostics_json(out: u8[>..]&, packed: const u8[:]) {
+    sh_render_diagnostics_json_impl(out, packed, false);
+}
+
+fn sh_render_diagnostics_json_v2(out: u8[>..]&, packed: const u8[:]) {
+    sh_render_diagnostics_json_impl(out, packed, true);
 }
 
 // Renders a single diagnostic with source line and caret underline (`src/utils.h:RenderDiagnostic`).
