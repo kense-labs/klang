@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - name: macos
-            os: macos-15
+            os: macos-latest
             artifact: coverage-macos
             cc: clang
             cxx: clang++
