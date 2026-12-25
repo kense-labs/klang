@@ -417,6 +417,8 @@ fn lsp_q_code_action(params: json::Node?, out: u8[>..]&) -> bool {
         out.append("[]");
         return true;
     }
+    let loc = lsp_locate(params, false);
+    let canon_uri = if loc.ok { lsp_str(g_ls_files[loc.f_idx].uri) } else { uri };
     let rng = json::member(params, "range");
     let sline_i, ok_s = json::as_i64(json::member(json::member(rng, "start"), "line"));
     let eline_i, ok_e = json::as_i64(json::member(json::member(rng, "end"), "line"));
@@ -430,16 +432,18 @@ fn lsp_q_code_action(params: json::Node?, out: u8[>..]&) -> bool {
         let fx = g_lw_fixes[i];
         let furi = lsp_ws_fix_str(fx.uri_off, fx.uri_len);
         let dln0: i64 = if fx.diag_line > 0 { (fx.diag_line as i64) - 1 } else { 0 };
-        if sh_bytes_eq(furi, uri) && dln0 >= r_start && dln0 <= r_end {
+        let same_doc = sh_bytes_eq(furi, canon_uri) || sh_bytes_eq(furi, uri);
+        if same_doc && dln0 >= r_start && dln0 <= r_end {
             let sln0:  i64 = if fx.line > 0 { (fx.line as i64) - 1 } else { 0 };
             let scol0: i64 = if fx.col > 0 { (fx.col as i64) - 1 } else { 0 };
             let eln0:  i64 = if fx.end_line > 0 { (fx.end_line as i64) - 1 } else { sln0 };
             let ecol0: i64 = if fx.end_col > 0 { (fx.end_col as i64) - 1 } else { scol0 };
+            let edit_uri = if sh_bytes_eq(furi, canon_uri) { uri } else { furi };
             if count > 0 { out.push(','); }
             out.append("{\"title\":");
             sh_append_json_quoted(out, lsp_ws_fix_str(fx.title_off, fx.title_len));
             out.append(",\"kind\":\"quickfix\",\"isPreferred\":true,\"edit\":{\"changes\":{");
-            sh_append_json_quoted(out, furi);
+            sh_append_json_quoted(out, edit_uri);
             out.append(":[{\"range\":{\"start\":{\"line\":");
             sh_append_i64(out, sln0);
             out.append(",\"character\":");

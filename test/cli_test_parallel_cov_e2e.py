@@ -29,12 +29,13 @@ def main() -> int:
         assert r.returncode == 0, f"k test -j 4 failed:\n{r.stdout}\n{r.stderr}"
         data = json.loads(r.stdout)
         assert data["ok"] is True and data["passed"] == 4 and data["failed"] == 0, data
-        names = [t["name"] for t in data["tests"]]
+        names = [t["name"].replace("\\", "/") for t in data["tests"]]
+        tf_norm = tf.as_posix()
         assert names == [
-            f"{tf}::test_alpha",
-            f"{tf}::test_beta",
-            f"{tf}::test_gamma",
-            f"{tf}::test_delta",
+            f"{tf_norm}::test_alpha",
+            f"{tf_norm}::test_beta",
+            f"{tf_norm}::test_gamma",
+            f"{tf_norm}::test_delta",
         ], f"non-deterministic test order: {names}"
 
         # 2. `--jobs auto` works cleanly
