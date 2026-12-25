@@ -3148,7 +3148,10 @@ recursive fn tc_check_dot(nid: u32, expected: u32) -> TcVal {
         if !tc_is_ref_or_slice(raw_ft) && (g_ast_types[raw_ft as i64].flags & TYF_CONST) != 0 {
             out.flags = out.flags | VALF_CONST_CONTENTS;
         }
-        let field_slot_wr = (obj.prov.flags & PRVF_WRITABLE) != 0 && !fld.is_const &&
+        let st_dot = g_ast_structs[ot.sub as i64];
+        let fld_ro_blocked = (st_dot.is_readonly || fld.is_readonly) &&
+                             !tc_in_struct_owner_scope(n.fileidx, st_dot);
+        let field_slot_wr = (obj.prov.flags & PRVF_WRITABLE) != 0 && !fld.is_const && !fld_ro_blocked &&
                             (g_ast_types[obj.type_id as i64].flags & TYF_CONST) == 0 &&
                             (obj.flags & VALF_CONST_CONTENTS) == 0;
         if g_ast_types[raw_ft as i64].kind == TY_SLICE {
@@ -3164,7 +3167,9 @@ recursive fn tc_check_dot(nid: u32, expected: u32) -> TcVal {
             g_tc_assign_slot_ty = raw_ft;
             g_tc_assign_slot_reached = obj.prov.reached;
         }
-        if fld.is_const && !tc_is_ref_or_slice(raw_ft) {
+        if fld_ro_blocked {
+            out.prov.flags = out.prov.flags & (~PRVF_WRITABLE);
+        } else if fld.is_const && !tc_is_ref_or_slice(raw_ft) {
             out.prov.flags = out.prov.flags & (~PRVF_WRITABLE);
         } else if tc_is_ref_or_slice(raw_ft) {
             out.prov.roots = tc_read_back_root(raw_ft, obj.prov.roots,
@@ -4184,6 +4189,22 @@ recursive fn tc_default_value_node(tid: u32, fileidx: i32, line: u32, col: u32) 
     return sl;
 }
 
+fn tc_in_struct_owner_scope(use_fileidx: i32, st: AstStruct) -> bool {
+    if use_fileidx == st.fileidx { return true; }
+    if st.ns.len == 0 { return false; }
+    if use_fileidx >= 0 && use_fileidx < g_prog_files.len &&
+       st.fileidx >= 0 && st.fileidx < g_prog_files.len &&
+       g_prog_files[use_fileidx as i64].pkg != g_prog_files[st.fileidx as i64].pkg {
+        return false;
+    }
+    let cur_sp = tc_cur_spec();
+    if cur_sp != NO_ID && cur_sp < g_tc_specs.len {
+        let cf = g_ast_fns[g_tc_specs[cur_sp as i64].fn_id as i64];
+        return ast_span_eq(cf.ns, st.ns);
+    }
+    return false;
+}
+
 recursive fn tc_check_structlit(nid: u32, expected: u32) -> TcVal {
     let n = g_ast_nodes[nid as i64];
     let sd = g_ast_slits[n.b as i64];
@@ -4272,6 +4293,14 @@ recursive fn tc_check_structlit(nid: u32, expected: u32) -> TcVal {
         }
         if st_decl.callable_arity >= 0 {
             tc_error_node(nid, "use borrow_callable or own_callable to construct a runtime callable");
+            return tc_val_void();
+        }
+        if st_decl.is_readonly && !tc_in_struct_owner_scope(n.fileidx, st_decl) {
+            g_tc_msg.clear();
+            g_tc_msg.append("cannot construct readonly struct ");
+            g_tc_msg.append(ast_str(st_decl.qname));
+            g_tc_msg.append(" outside its defining namespace");
+            tc_error_node(nid, g_tc_msg[..]);
             return tc_val_void();
         }
         if st_decl.task_erased {
@@ -16412,12 +16441,18 @@ recursive fn tc_check_assign(nid: u32) {
                     if g_ast_types[od_e as i64].kind == TY_REF { od_e = g_ast_types[od_e as i64].sub; }
                     let odt_e = g_ast_types[od_e as i64];
                     var is_let_fld = false;
+                    var is_ro_fld = false;
+                    var ro_st_qn = AstSpan {};
                     var let_fnm = AstSpan {};
                     if odt_e.kind == TY_STRUCT && odt_e.sub < g_ast_structs.len {
+                        let st_e = g_ast_structs[odt_e.sub as i64];
                         let fi_e = tc_find_struct_field(odt_e.sub, dn_e.text);
                         if fi_e >= 0 {
-                            let fld_e = g_ast_fields[(g_ast_structs[odt_e.sub as i64].fields_off + (fi_e as u32)) as i64];
+                            let fld_e = g_ast_fields[(st_e.fields_off + (fi_e as u32)) as i64];
                             if fld_e.is_const { is_let_fld = true; let_fnm = fld_e.name; }
+                            else if (st_e.is_readonly || fld_e.is_readonly) && !tc_in_struct_owner_scope(n.fileidx, st_e) {
+                                is_ro_fld = true; let_fnm = fld_e.name; ro_st_qn = st_e.qname;
+                            }
                         }
                     } else if odt_e.kind == TY_VARIANT && odt_e.sub < g_ast_types.len {
                         let et_e = g_ast_types[odt_e.sub as i64];
@@ -16436,6 +16471,16 @@ recursive fn tc_check_assign(nid: u32) {
                                 }
                             }
                         }
+                    }
+                    if is_ro_fld {
+                        g_tc_msg.clear();
+                        g_tc_msg.append("cannot mutate readonly field '");
+                        g_tc_msg.append(ast_str(let_fnm));
+                        g_tc_msg.append("' of ");
+                        g_tc_msg.append(ast_str(ro_st_qn));
+                        g_tc_msg.append(" outside its defining namespace");
+                        tc_error_node(nid, g_tc_msg[..]);
+                        return;
                     }
                     if is_let_fld {
                         g_tc_msg.clear();
@@ -17267,6 +17312,202 @@ recursive fn tc_check_if(nid: u32, expected: u32) -> TcVal {
     return out;
 }
 
+fn tc_sm_int(val: i64, fileidx: i32, line: u32, col: u32) -> u32 {
+    let idx = g_ast_i64s.len as u32;
+    g_ast_i64s.push(val);
+    return ast_new_node(AstNode { kind: NK_INTLIT, fileidx: fileidx, line: line, col: col, a: idx });
+}
+
+fn tc_sm_ident(nm: AstSpan, fileidx: i32, line: u32, col: u32) -> u32 {
+    return ast_new_node(AstNode { kind: NK_IDENT, fileidx: fileidx, line: line, col: col, text: nm });
+}
+
+fn tc_sm_bin(op: u8, lhs: u32, rhs: u32, fileidx: i32, line: u32, col: u32) -> u32 {
+    return ast_new_node(AstNode { kind: NK_BINARY, op: op, fileidx: fileidx, line: line, col: col, a: lhs, b: rhs });
+}
+
+fn tc_sm_len(scr_nm: AstSpan, fileidx: i32, line: u32, col: u32) -> u32 {
+    let base = tc_sm_ident(scr_nm, fileidx, line, col);
+    return ast_new_node(AstNode { kind: NK_DOT, fileidx: fileidx, line: line, col: col, a: base, text: ast_text_add("len") });
+}
+
+fn tc_sm_idx(scr_nm: AstSpan, idx: i64, fileidx: i32, line: u32, col: u32) -> u32 {
+    let base = tc_sm_ident(scr_nm, fileidx, line, col);
+    let in_n = tc_sm_int(idx, fileidx, line, col);
+    return ast_new_node(AstNode { kind: NK_INDEX, fileidx: fileidx, line: line, col: col, a: base, b: in_n });
+}
+
+fn tc_sm_tail(scr_nm: AstSpan, lo_idx: i64, fileidx: i32, line: u32, col: u32) -> u32 {
+    let base = tc_sm_ident(scr_nm, fileidx, line, col);
+    let lo_n = tc_sm_int(lo_idx, fileidx, line, col);
+    return ast_new_node(AstNode { kind: NK_SLICEEXPR, fileidx: fileidx, line: line, col: col, a: base, b: lo_n, c: NO_ID });
+}
+
+fn tc_sm_let(var_nm: AstSpan, init_nid: u32, fileidx: i32, line: u32, col: u32) -> u32 {
+    let sp_base = g_tmp_spans.len;
+    g_tmp_spans.push(var_nm);
+    let noff, nlen = ast_commit_spans(sp_base);
+    let ibase = g_tmp_nodes.len;
+    g_tmp_nodes.push(init_nid);
+    let ioff, ilen = ast_commit_nodes(ibase);
+    let vd_idx = g_ast_vardecls.len as u32;
+    g_ast_vardecls.push(AstVarDeclData { names_off: noff, names_len: nlen, inits_off: ioff, inits_len: ilen });
+    return ast_new_node(AstNode { kind: NK_VARDECL, fileidx: fileidx, line: line, col: col, b: vd_idx });
+}
+
+fn tc_sm_str_guard(scr_nm: AstSpan, sbytes: const u8[:], is_prefix: bool, fileidx: i32, line: u32, col: u32) -> u32 {
+    let op = if is_prefix { TK_GTEQ } else { TK_EQ };
+    var cond = tc_sm_bin(op, tc_sm_len(scr_nm, fileidx, line, col), tc_sm_int(sbytes.len, fileidx, line, col), fileidx, line, col);
+    var bi: i64 = 0;
+    while bi < sbytes.len {
+        let eq = tc_sm_bin(TK_EQ, tc_sm_idx(scr_nm, bi, fileidx, line, col), tc_sm_int(sbytes[bi], fileidx, line, col), fileidx, line, col);
+        cond = tc_sm_bin(TK_ANDAND, cond, eq, fileidx, line, col);
+        bi += 1;
+    }
+    return cond;
+}
+
+// Desugar a byte-slice / byte-array `match` into a length-guarded `if`/`else` chain
+// inside an `NK_BLOCK`, preserving BCE (`checkfree`), all 5 backends, and native SMT.
+fn tc_desugar_slice_match(nid: u32, scr_is_arr: bool, aoff: u32, alen: u32) -> bool {
+    let n = g_ast_nodes[nid as i64];
+    var wi: u32 = 0;
+    while wi < alen {
+        if g_ast_arms[(aoff + wi) as i64].is_wildcard && wi + 1 < alen {
+            tc_error_node(g_ast_arms[(aoff + wi + 1) as i64].body, "_ must be the last match arm");
+            return false;
+        }
+        wi += 1;
+    }
+    let last_arm = g_ast_arms[(aoff + alen - 1) as i64];
+    if !last_arm.is_wildcard {
+        tc_error_node(nid, "byte-slice match requires a wildcard '_' arm");
+        return false;
+    }
+
+    var snm_buf: u8[>..] = "__k_mscr_";
+    sh_append_i64(snm_buf, nid);
+    let scr_nm = ast_text_add(snm_buf[..]);
+    let scr_init = if scr_is_arr { tc_whole_slice(n.a) } else { n.a };
+    let scr_let = tc_sm_let(scr_nm, scr_init, n.fileidx, n.line, n.col);
+
+    var cur_else = ast_new_node(AstNode {
+        kind:    NK_BLOCK,
+        fileidx: n.fileidx,
+        line:    n.line,
+        col:     n.col,
+        a:       0,
+        b:       0,
+        c:       last_arm.body,
+    });
+
+    var ai: i64 = (alen as i64) - 2;
+    while ai >= 0 {
+        let arm = g_ast_arms[aoff + ai];
+        let ab = g_ast_nodes[arm.body as i64];
+        let afi = ab.fileidx;
+        let aln = ab.line;
+        let acl = ab.col;
+        var arm_cond: u32      = NO_ID;
+        var binds:    u32[>..] = [];
+
+        if arm.is_slice_pat {
+            let plen = arm.items_len as i64;
+            let len_op = if arm.has_rest { TK_GTEQ } else { TK_EQ };
+            arm_cond = tc_sm_bin(len_op, tc_sm_len(scr_nm, afi, aln, acl), tc_sm_int(plen, afi, aln, acl), afi, aln, acl);
+            var j: u32 = 0;
+            while j < arm.items_len {
+                let pi = g_ast_patitems[(arm.items_off + j) as i64];
+                let el = g_ast_nodes[pi.lo as i64];
+                if el.kind == NK_IDENT && ast_span_eq_str(el.text, "_") {
+                    // wildcard byte
+                } else if el.kind == NK_IDENT && !ast_span_contains_cc(el.text) {
+                    let cv = tc_lookup_var(ast_str(el.text), ast_str(el.ns));
+                    let is_const_sym = cv != NO_ID &&
+                        ((g_tc_vars[cv as i64].flags & VF_CONSTLIT) != 0 ||
+                         ((g_tc_vars[cv as i64].flags & VF_ISGLOBAL) != 0 && (g_tc_vars[cv as i64].flags & VF_ISVAR) == 0));
+                    if is_const_sym {
+                        let eq = tc_sm_bin(TK_EQ, tc_sm_idx(scr_nm, j, afi, aln, acl), pi.lo, afi, aln, acl);
+                        arm_cond = tc_sm_bin(TK_ANDAND, arm_cond, eq, afi, aln, acl);
+                    } else {
+                        binds.push(tc_sm_let(el.text, tc_sm_idx(scr_nm, j, afi, aln, acl), afi, aln, acl));
+                    }
+                } else if el.kind == NK_INTLIT || el.kind == NK_UNARY || el.kind == NK_IDENT {
+                    let eq = tc_sm_bin(TK_EQ, tc_sm_idx(scr_nm, j, afi, aln, acl), pi.lo, afi, aln, acl);
+                    arm_cond = tc_sm_bin(TK_ANDAND, arm_cond, eq, afi, aln, acl);
+                } else {
+                    tc_error_node(pi.lo, "slice pattern element must be a byte literal, constant, identifier, or '_'");
+                    return false;
+                }
+                j += 1;
+            }
+            if arm.has_rest && arm.binder.len > 0 {
+                binds.push(tc_sm_let(arm.binder, tc_sm_tail(scr_nm, plen, afi, aln, acl), afi, aln, acl));
+            }
+        } else if arm.has_rest {
+            if arm.items_len != 1 {
+                tc_error_node(arm.body, "prefix rest pattern requires a single string literal");
+                return false;
+            }
+            let pi = g_ast_patitems[arm.items_off as i64];
+            if pi.lo == NO_ID || pi.hi != NO_ID || g_ast_nodes[pi.lo as i64].kind != NK_STRLIT {
+                tc_error_node(arm.body, "prefix rest pattern requires a string literal");
+                return false;
+            }
+            let sbytes = ast_str(g_ast_nodes[pi.lo as i64].text);
+            arm_cond = tc_sm_str_guard(scr_nm, sbytes, true, afi, aln, acl);
+            if arm.binder.len > 0 {
+                binds.push(tc_sm_let(arm.binder, tc_sm_tail(scr_nm, sbytes.len, afi, aln, acl), afi, aln, acl));
+            }
+        } else {
+            var j: u32 = 0;
+            while j < arm.items_len {
+                let pi = g_ast_patitems[(arm.items_off + j) as i64];
+                if pi.lo == NO_ID || pi.hi != NO_ID || g_ast_nodes[pi.lo as i64].kind != NK_STRLIT {
+                    tc_error_node(if pi.lo != NO_ID { pi.lo } else { arm.body }, "byte-slice match arm expects string literal, [byte, ...], or '_'");
+                    return false;
+                }
+                let sbytes = ast_str(g_ast_nodes[pi.lo as i64].text);
+                let g = tc_sm_str_guard(scr_nm, sbytes, false, afi, aln, acl);
+                arm_cond = if arm_cond == NO_ID { g } else { tc_sm_bin(TK_OROR, arm_cond, g, afi, aln, acl) };
+                j += 1;
+            }
+        }
+
+        let tb_base = g_tmp_nodes.len;
+        for bi in 0..binds.len { g_tmp_nodes.push(binds[bi]); }
+        let tboff, tblen = ast_commit_nodes(tb_base);
+        let then_blk = ast_new_node(AstNode {
+            kind:    NK_BLOCK,
+            fileidx: afi,
+            line:    aln,
+            col:     acl,
+            a:       tboff,
+            b:       tblen,
+            c:       arm.body,
+        });
+        cur_else = ast_new_node(AstNode {
+            kind:    NK_IFEXPR,
+            fileidx: afi,
+            line:    aln,
+            col:     acl,
+            a:       arm_cond,
+            b:       then_blk,
+            c:       cur_else,
+        });
+        ai -= 1;
+    }
+
+    let sbase = g_tmp_nodes.len;
+    g_tmp_nodes.push(scr_let);
+    let soff, slen = ast_commit_nodes(sbase);
+    g_ast_nodes[nid as i64].kind = NK_BLOCK;
+    g_ast_nodes[nid as i64].a = soff;
+    g_ast_nodes[nid as i64].b = slen;
+    g_ast_nodes[nid as i64].c = cur_else;
+    return true;
+}
+
 recursive fn tc_check_match(nid: u32, expected: u32) -> TcVal {
     let m_dm = g_tc_dests.len;
     defer { if g_tc_dests.len > m_dm { g_tc_dests.pop_n(g_tc_dests.len - m_dm); } }
@@ -17294,6 +17535,10 @@ recursive fn tc_check_match(nid: u32, expected: u32) -> TcVal {
     g_tc_arg_path = NO_ID;
     g_tc_defer_icopy = false;
     g_tc_join_defer = false;
+    let m_sm_lm = g_tc_flow_locs.len;
+    let m_sm_gm = g_tc_flow_glbs.len;
+    let m_sm_km = g_tc_flow_kills.len;
+    let m_sm_snap = tc_flow_save();
     tc_dest_push(TcDest {});
     let scr_raw = tc_check_expr(n.a, NO_ID);
     tc_dest_pop();
@@ -17302,14 +17547,31 @@ recursive fn tc_check_match(nid: u32, expected: u32) -> TcVal {
     g_tc_defer_icopy = saved_df_m;
     g_tc_join_defer = saved_jd_m;
     tc_later_pop_to(m_lm);
-    if tc_stopped() { return tc_val_void(); }
+    if tc_stopped() {
+        tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
+        return tc_val_void();
+    }
     let scr_t0 = g_ast_types[scr_raw.type_id as i64];
     if scr_t0.kind == TY_REF && (scr_t0.flags & TYF_OPTIONAL) != 0 {
+        tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
         tc_error_node(nid, "optional value must be narrowed (if/guard/assert), not matched");
         return tc_val_void();
     }
     let scr = tc_decay_ref(scr_raw);
     let st = g_ast_types[scr.type_id as i64];
+    let is_byte_seq = (st.kind == TY_SLICE || st.kind == TY_ARRAY) && st.sub != NO_ID &&
+                      g_ast_types[st.sub as i64].kind == TY_INT &&
+                      g_ast_types[st.sub as i64].storage == IS_U8;
+    if is_byte_seq {
+        tc_flow_restore(m_sm_snap);
+        tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
+        if !tc_desugar_slice_match(nid, st.kind == TY_ARRAY, aoff, alen) {
+            return tc_val_void();
+        }
+        tc_ensure_node_tables();
+        return tc_check_block(nid, expected, true);
+    }
+    tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
     let is_enum = st.kind == TY_ENUM;
     let is_int = st.kind == TY_INT;
     if !is_enum && !is_int {

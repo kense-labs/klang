@@ -223,8 +223,9 @@ module.exports = grammar({
 
     // --- Declarations ---
 
-    // `root` is a keyword only before `struct`, at the top level.
+    // `root` and `readonly` are contextual keywords before `struct`, at the top level.
     struct_declaration: $ => seq(
+      optional('readonly'),
       optional('root'),
       'struct',
       field('name', $._qualified_name),
@@ -246,8 +247,8 @@ module.exports = grammar({
 
     field_declaration: $ => seq(
       repeat(field('decorator', $.decorator_application)),
-      optional(choice('let', 'const')),
-      field('name', $.identifier),
+      optional(choice('let', 'const', 'readonly')),
+      field('name', choice($.identifier, alias('readonly', $.identifier))),
       ':',
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
@@ -859,6 +860,7 @@ module.exports = grammar({
       alias('prove', $.identifier),
       alias('default', $.identifier),
       alias('fails', $.identifier),
+      alias('readonly', $.identifier),
       alias('fail', $.identifier),
       alias('catch', $.identifier),
       alias('needs', $.identifier),
@@ -1073,11 +1075,24 @@ module.exports = grammar({
 
     _pattern: $ => choice(
       $.wildcard_pattern,
+      $.slice_pattern,
       $.variant_pattern,
       $.pattern_list,
     ),
 
     wildcard_pattern: _ => '_',
+
+    rest_pattern: $ => seq(
+      '..',
+      optional(field('binding', $.identifier)),
+    ),
+
+    // Byte-slice / array destructuring pattern: `[0x16, 0x03, ver, ..body]`.
+    slice_pattern: $ => seq(
+      '[',
+      commaSep(choice($.rest_pattern, $.wildcard_pattern, $._pattern_bound)),
+      ']',
+    ),
 
     // A lone variant binding its payload: `Circle c`, `.Circle c`, `Circle &c`.
     variant_pattern: $ => seq(
@@ -1087,8 +1102,8 @@ module.exports = grammar({
       field('binding', $.identifier),
     ),
 
-    // Variants, constants, literals, and ranges: `A, B`, `.Red, .Blue`, `1..9, -1`.
-    pattern_list: $ => sep1(choice($._pattern_bound, $.range_pattern), ','),
+    // Variants, constants, literals, ranges, and string prefix + rest: `A, B`, `1..9`, `"GET ", ..rest`.
+    pattern_list: $ => sep1(choice($._pattern_bound, $.range_pattern, $.rest_pattern), ','),
 
     range_pattern: $ => seq(
       field('start', $._pattern_bound),
@@ -1101,6 +1116,7 @@ module.exports = grammar({
       seq('.', field('variant', $.identifier)),
       $.int_literal,
       $.char_literal,
+      $.string_literal,
       $.negative_pattern,
     ),
 

@@ -268,6 +268,7 @@ struct AstStruct_g {
     uint32_t end_col_g;
     int32_t fileidx_g;
     uint8_t is_root_g;
+    uint8_t is_readonly_g;
     uint8_t broken_g;
     uint8_t is_unknown_g;
     uint8_t task_frame_g;
@@ -1611,6 +1612,8 @@ struct AstMatchArm_g {
     uint8_t is_wildcard_g;
     uint8_t byref_g;
     uint8_t generated_g;
+    uint8_t is_slice_pat_g;
+    uint8_t has_rest_g;
     uint32_t items_off_g;
     uint32_t items_len_g;
     AstSpan_g binder_g;
@@ -1678,20 +1681,6 @@ struct LspCallGrp_g {
     int64_t f_idx_g;
 };
 
-typedef struct CliDiagBag_g CliDiagBag_g;
-struct CliDiagBag_g {
-    k_rref str_buf_g;
-    k_rref diags_g;
-    k_rref rels_g;
-    k_rref fixes_g;
-    k_rref warned_nul_g;
-    k_rref detail_key_g;
-    k_rref detail_json_g;
-    r_i64 err_count_g;
-};
-
-typedef struct ShTc_g ShTc_g;
-typedef ShTc_g *r_ShTc_g K_ALIGN1;
 typedef struct PlSpan_g PlSpan_g;
 struct PlSpan_g {
     int64_t off_g;
@@ -1712,6 +1701,20 @@ struct PlDeclPkg_g {
     int64_t line_g;
 };
 
+typedef struct CliDiagBag_g CliDiagBag_g;
+struct CliDiagBag_g {
+    k_rref str_buf_g;
+    k_rref diags_g;
+    k_rref rels_g;
+    k_rref fixes_g;
+    k_rref warned_nul_g;
+    k_rref detail_key_g;
+    k_rref detail_json_g;
+    r_i64 err_count_g;
+};
+
+typedef struct ShTc_g ShTc_g;
+typedef ShTc_g *r_ShTc_g K_ALIGN1;
 typedef struct hash_Crc32_g4 hash_Crc32_g4;
 struct hash_Crc32_g4 {
     uint32_t state_g;
@@ -2263,6 +2266,7 @@ struct AstField_g {
     uint32_t decos_len_g;
     int64_t pad_size_g;
     uint8_t is_const_g;
+    uint8_t is_readonly_g;
     uint8_t is_pad_g;
 };
 
@@ -4153,6 +4157,51 @@ struct ShByteRange_g {
     int64_t end_g;
 };
 
+typedef struct PlPkg_g PlPkg_g;
+struct PlPkg_g {
+    PlSpan_g name_g;
+    PlSpan_g root_g;
+    uint8_t stdlib_g;
+    PlSpan_g cachekey_g;
+    PlSpan_g revision_g;
+    int64_t builtin_g;
+    PlSpan_g sidecar_g;
+    uint8_t hassidecar_g;
+    PlSpan_g csources_g;
+    PlSpan_g cincludes_g;
+    PlSpan_g cheaders_g;
+    PlSpan_g cdefines_g;
+    PlSpan_g cflags_cc_g;
+    PlSpan_g cflags_msvc_g;
+    PlSpan_g clibs_g;
+    PlSpan_g cmake_target_g;
+    PlSpan_g cmake_options_g;
+    PlSpan_g exclude_g;
+    uint8_t main_thread_only_g;
+    PlSpan_g output_g;
+    uint8_t has_caps_g;
+    uint32_t caps_mask_g;
+};
+
+typedef struct PlDylib_g PlDylib_g;
+struct PlDylib_g {
+    int64_t pkg_g;
+    PlSpan_g name_g;
+    PlSpan_g any_g;
+    PlSpan_g win_g;
+    PlSpan_g macos_g;
+    PlSpan_g linux_g;
+};
+
+typedef struct { int64_t e[4]; } a4_i64;
+
+typedef struct PlDefErr_g PlDefErr_g;
+struct PlDefErr_g {
+    PlSpan_g file_g;
+    int64_t line_g;
+    PlSpan_g msg_g;
+};
+
 typedef struct CliDiag_g CliDiag_g;
 struct CliDiag_g {
     uint8_t is_warn_g;
@@ -4204,51 +4253,6 @@ struct CliDiagFix_g {
     int64_t ecol_g;
 };
 
-typedef struct { int64_t e[4]; } a4_i64;
-
-typedef struct PlPkg_g PlPkg_g;
-struct PlPkg_g {
-    PlSpan_g name_g;
-    PlSpan_g root_g;
-    uint8_t stdlib_g;
-    PlSpan_g cachekey_g;
-    PlSpan_g revision_g;
-    int64_t builtin_g;
-    PlSpan_g sidecar_g;
-    uint8_t hassidecar_g;
-    PlSpan_g csources_g;
-    PlSpan_g cincludes_g;
-    PlSpan_g cheaders_g;
-    PlSpan_g cdefines_g;
-    PlSpan_g cflags_cc_g;
-    PlSpan_g cflags_msvc_g;
-    PlSpan_g clibs_g;
-    PlSpan_g cmake_target_g;
-    PlSpan_g cmake_options_g;
-    PlSpan_g exclude_g;
-    uint8_t main_thread_only_g;
-    PlSpan_g output_g;
-    uint8_t has_caps_g;
-    uint32_t caps_mask_g;
-};
-
-typedef struct PlDylib_g PlDylib_g;
-struct PlDylib_g {
-    int64_t pkg_g;
-    PlSpan_g name_g;
-    PlSpan_g any_g;
-    PlSpan_g win_g;
-    PlSpan_g macos_g;
-    PlSpan_g linux_g;
-};
-
-typedef struct PlDefErr_g PlDefErr_g;
-struct PlDefErr_g {
-    PlSpan_g file_g;
-    int64_t line_g;
-    PlSpan_g msg_g;
-};
-
 typedef struct { sl_u8 e[9]; } a9_sl_u8;
 
 typedef struct { sl_u8 e[10]; } a10_sl_u8;
@@ -4266,6 +4270,33 @@ struct crypto_Sha512_g6 {
 };
 
 typedef struct { uint64_t e[9]; } a9_u64;
+
+typedef struct ApiEntry_g ApiEntry_g;
+struct ApiEntry_g {
+    uint8_t kind_g;
+    int64_t name_o_g;
+    int64_t name_l_g;
+    int64_t sig_o_g;
+    int64_t sig_l_g;
+    int64_t doc_o_g;
+    int64_t doc_l_g;
+};
+
+typedef struct PlFileDylib_g PlFileDylib_g;
+struct PlFileDylib_g {
+    int64_t fileidx_g;
+    PlSpan_g lib_g;
+};
+
+typedef struct PlWarn_g PlWarn_g;
+struct PlWarn_g {
+    int64_t fileidx_g;
+    int64_t line_g;
+    int64_t col_g;
+    int64_t eline_g;
+    int64_t ecol_g;
+    PlSpan_g msg_g;
+};
 
 typedef struct { int64_t e[64]; } a64_i64;
 
@@ -4413,23 +4444,7 @@ struct DapWatchParser_g {
     int64_t depth_g;
 };
 
-typedef struct PlWarn_g PlWarn_g;
-struct PlWarn_g {
-    int64_t fileidx_g;
-    int64_t line_g;
-    int64_t col_g;
-    int64_t eline_g;
-    int64_t ecol_g;
-    PlSpan_g msg_g;
-};
-
 typedef struct { int64_t e[14]; } a14_i64;
-
-typedef struct PlFileDylib_g PlFileDylib_g;
-struct PlFileDylib_g {
-    int64_t fileidx_g;
-    PlSpan_g lib_g;
-};
 
 typedef struct zip_Writer_g3 zip_Writer_g3;
 struct zip_Writer_g3 {

@@ -18,7 +18,9 @@ k claims file.k                         # per-function claims certificate (prove
 k claims --only fn_name file.k          # inspect one function or prefix
 k claims --json file.k                  # machine-readable certificate for agents/CI
 k claims --fail-on-assumed-ffi file.k   # fail (exit 1) if any reachable extern/FFI is assumed
-k test                                  # discover and run *_test.k / test_*.k / fn test_*
+k api [file.k|dir] [--check file.ki]    # deterministic .ki contract summary & API drift gate
+k ide <outline|def|refs|hover|symbols>  # stateless CLI semantic navigation (text or --json)
+k test [-u|--update] [--doc]            # run tests, update inline snapshots, or run /// ```k doc tests
 k run file.k                            # compile and run in-process via TinyCC JIT
 k build file.k -o out                   # native C-backend build (or --backend=native on Apple Silicon)
 ```
@@ -64,6 +66,10 @@ Exit status conventions (`k claims`): `0` verified/ok, `1` checkfree or FFI-gate
 | Property Tests + Parallel/Coverage | `fn prop_*() { testing::prop_assert("name", 200) { t => ... }; }` + `k test -j auto --coverage --seed N --replay <spec> --json` | Discovered by `k test`; supports parallel worker pool (`-j <N\|auto>`), `--coverage` LLVM summary, integrated choice-stream shrinking, and `"replay"`/`"seed"`/`"coverage"` in JSON reports |
 | Built-in `@derive` | `@derive(Eq, Json, Debug, Hash, SqlRow) struct S { @JsonName("camel") @Column("col") ... }` | Closed, zero-proc-macro compiler pass synthesizing `S_eq`, `S_to_json`, `S_from_json`, `S_fmt`, `S_hash`, and `S_from_row` (with enum/array/nested struct support, fail-closed diagnostics, full LSP support, and `k verify` checking) |
 | `fails` SMT, Quick Fixes & Model Checking | `fn f(...) -> T fails { E1, E2 } ensures ...`, `k check --diagnostics json`, `import verify.model;` | `k verify --solver builtin` & `--cross-check` (`builtin`+`z3`) natively verify multi-error `fails`, payload errors, `errdefer`, refined `fails` returns, and modular `?` pipelines (`0 disagreements`); `--diagnostics json` `"fixes"` + LSP `textDocument/codeAction` emit machine-applicable fixes for `cap_missing`, `unhandled_failure` (`?` & `fail`), and redundant `as T` casts; `verify::check_model` runs fast in-process BFS model checking inside `k test` |
+| `k api` & `k ide` | `k api [file.k\|dir] [--write\|--check out.ki] [--json]`, `k ide <outline\|def\|refs\|hover\|symbols> <target> [--json]` | Deterministic `.ki` contract interface summary + API drift gate (`k api`) and stateless CLI semantic queries (`k ide`) powered by the pure-K LSP engine |
+| Inline Snapshots & Doc Tests | `testing::expect_snapshot(id, actual, "expected")` + `k test -u`, `/// ```k [check\|compile_fail\|ignore]` + `k test --doc` | Atomically rewrites mismatched snapshot literals in place via `k test --update`; `k test --doc` extracts and runs fenced doc-test blocks through the parallel test runner |
+| `readonly` Encapsulation | `readonly struct S { ... }` or `struct S { readonly balance: i64 = 0, ... }` | Contextual modifier allowing external reads while blocking construction/mutation outside the defining namespace/file (`readonly_violation`) |
+| Byte-Slice `match` | `match buf { "GET", "HEAD" => ..., "POST ", ..rest => ..., [0x16, 0x03, ver, ..body] => ..., _ => ... }` | Desugars into length-guarded `if`/`else` chains over `u8[:]`/`u8[N]`/`u8[>..]` with zero kept checks in `checkfree fn`, all 5 backends, and `k verify --cross-check` |
 
 ## Reading `kept` Reasons and Fixing Them
 

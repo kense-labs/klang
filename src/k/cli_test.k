@@ -258,6 +258,362 @@ fn sh_build_test_overlay_file(filename: const u8[:], out: u8[>..]&) -> bool {
     true
 }
 
+// ============================================================================
+// Inline Snapshot Patcher (`k test --update`) & Executable Doc Tests (`k test --doc`)
+// ============================================================================
+
+fn sh_test_hex_digit(v: u8) -> u8 {
+    return if v < 10 { '0' + v } else { 'a' + (v - 10) };
+}
+
+fn sh_test_append_k_str(out: u8[>..]&, s: const u8[:]) {
+    out.push('"');
+    for i in 0..s.len {
+        let c = s[i];
+        if c == '\\' { out.append("\\\\"); }
+        else if c == '"' { out.append("\\\""); }
+        else if c == '\n' { out.append("\\n"); }
+        else if c == '\r' { out.append("\\r"); }
+        else if c == '\t' { out.append("\\t"); }
+        else if c >= 32 && c <= 126 { out.push(c); }
+        else {
+            out.append("\\x");
+            out.push(sh_test_hex_digit((c >> 4) & 0xF));
+            out.push(sh_test_hex_digit(c & 0xF));
+        }
+    }
+    out.push('"');
+}
+
+fn sh_test_skip_ws_comments(src: const u8[:], pos: i64) -> i64 {
+    var p = pos;
+    while p < src.len {
+        let c = src[p];
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+            p += 1;
+        } else if c == '/' && p + 1 < src.len && src[p + 1] == '/' {
+            p += 2;
+            while p < src.len && src[p] != '\n' { p += 1; }
+        } else if c == '/' && p + 1 < src.len && src[p + 1] == '*' {
+            p += 2;
+            while p + 1 < src.len && !(src[p] == '*' && src[p + 1] == '/') { p += 1; }
+            if p + 1 < src.len { p += 2; }
+        } else {
+            break;
+        }
+    }
+    return p;
+}
+
+fn sh_test_scan_str_lit(src: const u8[:], start: i64) -> i64 {
+    if start >= src.len || src[start] != '"' { return -1; }
+    if start + 2 < src.len && src[start + 1] == '"' && src[start + 2] == '"' {
+        var p = start + 3;
+        while p + 2 < src.len {
+            if src[p] == '"' && src[p + 1] == '"' && src[p + 2] == '"' { return p + 3; }
+            p += 1;
+        }
+        return -1;
+    }
+    var p = start + 1;
+    while p < src.len {
+        if src[p] == '\\' { p += 2; continue; }
+        if src[p] == '"' { return p + 1; }
+        p += 1;
+    }
+    return -1;
+}
+
+fn sh_test_decode_str_lit(lit: const u8[:], out: u8[>..]&) -> bool {
+    out.clear();
+    if lit.len < 2 || lit[0] != '"' || lit[lit.len - 1] != '"' { return false; }
+    var p: i64 = 1;
+    let end = lit.len - 1;
+    while p < end {
+        if lit[p] == '\\' && p + 1 < end {
+            let e = lit[p + 1];
+            if e == 'n' { out.push('\n'); p += 2; }
+            else if e == 'r' { out.push('\r'); p += 2; }
+            else if e == 't' { out.push('\t'); p += 2; }
+            else if e == '\\' { out.push('\\'); p += 2; }
+            else if e == '"' { out.push('"'); p += 2; }
+            else { out.push(e); p += 2; }
+        } else {
+            out.push(lit[p]);
+            p += 1;
+        }
+    }
+    return true;
+}
+
+fn sh_test_is_ident_char(c: u8) -> bool {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+// Patch matching `expect_snapshot("id", ..., "OLD")` / `check_snapshot(...)` /
+// `suite_expect_snapshot(s, "id", ..., "OLD")` literal inside `src`.
+fn sh_test_patch_snapshot_in_src(src: u8[>..]&, id: const u8[:], actual: const u8[:]) -> bool {
+    var p: i64 = 0;
+    while p < src.len {
+        let c = src[p];
+        if c == '/' && p + 1 < src.len && src[p + 1] == '/' {
+            p += 2;
+            while p < src.len && src[p] != '\n' { p += 1; }
+            continue;
+        }
+        if c == '/' && p + 1 < src.len && src[p + 1] == '*' {
+            p += 2;
+            while p + 1 < src.len && !(src[p] == '*' && src[p + 1] == '/') { p += 1; }
+            if p + 1 < src.len { p += 2; }
+            continue;
+        }
+        if c == '"' {
+            let se = sh_test_scan_str_lit(src[..], p);
+            if se < 0 { break; }
+            p = se;
+            continue;
+        }
+        if c == '\'' {
+            p += 1;
+            while p < src.len {
+                if src[p] == '\\' { p += 2; continue; }
+                if src[p] == '\'' { p += 1; break; }
+                p += 1;
+            }
+            continue;
+        }
+        if sh_test_is_ident_char(c) {
+            let is = p;
+            while p < src.len && sh_test_is_ident_char(src[p]) { p += 1; }
+            let nm = src[is..p];
+            var id_arg_idx:  i64 = -1;
+            var exp_arg_idx: i64 = -1;
+            if sh_bytes_eq(nm, "expect_snapshot") || sh_bytes_eq(nm, "check_snapshot") {
+                id_arg_idx = 0;
+                exp_arg_idx = 2;
+            } else if sh_bytes_eq(nm, "suite_expect_snapshot") {
+                id_arg_idx = 1;
+                exp_arg_idx = 3;
+            }
+            if id_arg_idx < 0 { continue; }
+            let lp = sh_test_skip_ws_comments(src[..], p);
+            if lp >= src.len || src[lp] != '(' { continue; }
+            // Split top-level call arguments inside `(...)`
+            var arg_s: i64[8] = [0; 8];
+            var arg_e: i64[8] = [0; 8];
+            var argc:  i64    = 0;
+            var cur = lp + 1;
+            var as0 = cur;
+            var depth: i64 = 1;
+            while cur < src.len && depth > 0 {
+                let ch = src[cur];
+                if ch == '/' && cur + 1 < src.len && src[cur + 1] == '/' {
+                    cur += 2;
+                    while cur < src.len && src[cur] != '\n' { cur += 1; }
+                    continue;
+                }
+                if ch == '"' {
+                    let se = sh_test_scan_str_lit(src[..], cur);
+                    if se < 0 { cur = src.len; break; }
+                    cur = se;
+                    continue;
+                }
+                if ch == '\'' {
+                    cur += 1;
+                    while cur < src.len {
+                        if src[cur] == '\\' { cur += 2; continue; }
+                        if src[cur] == '\'' { cur += 1; break; }
+                        cur += 1;
+                    }
+                    continue;
+                }
+                if ch == '(' || ch == '[' || ch == '{' { depth += 1; cur += 1; }
+                else if ch == ')' || ch == ']' || ch == '}' {
+                    depth -= 1;
+                    if depth == 0 {
+                        if argc < 8 { arg_s[argc] = as0; arg_e[argc] = cur; argc += 1; }
+                    }
+                    cur += 1;
+                } else if ch == ',' && depth == 1 {
+                    if argc < 8 { arg_s[argc] = as0; arg_e[argc] = cur; argc += 1; }
+                    cur += 1;
+                    as0 = cur;
+                } else {
+                    cur += 1;
+                }
+            }
+            if argc <= exp_arg_idx { continue; }
+            let ids = sh_test_skip_ws_comments(src[..], arg_s[id_arg_idx]);
+            let ide = sh_test_scan_str_lit(src[..], ids);
+            if ide < 0 || ide > arg_e[id_arg_idx] { continue; }
+            var dec_id: u8[>..] = [];
+            if !sh_test_decode_str_lit(src[ids..ide], dec_id) || !sh_bytes_eq(dec_id[..], id) { continue; }
+            let exs = sh_test_skip_ws_comments(src[..], arg_s[exp_arg_idx]);
+            let exe_end = sh_test_scan_str_lit(src[..], exs);
+            if exe_end < 0 || exe_end > arg_e[exp_arg_idx] { continue; }
+            var next_src: u8[>..] = [];
+            next_src.append(src[0..exs]);
+            sh_test_append_k_str(next_src, actual);
+            next_src.append(src[exe_end..src.len]);
+            src.clear();
+            src.append(next_src[..]);
+            return true;
+        } else {
+            p += 1;
+        }
+    }
+    return false;
+}
+
+fn sh_test_apply_snapshot_file(snap_dat_path: const u8[:], test_src_path: const u8[:]) -> i64 {
+    var dat: u8[>..] = [];
+    if !read_file(snap_dat_path, dat) || dat.len == 0 { return 0; }
+    var src: u8[>..] = [];
+    if !read_file(test_src_path, src) { return 0; }
+    var updated: i64 = 0;
+    var p:       i64 = 0;
+    while p < dat.len {
+        let c1 = sh_find_byte(dat[..], p, ':');
+        if c1 < 0 { break; }
+        let ok1, id_len = sh_test_parse_uint(dat[p..c1], 1048576);
+        if !ok1 || c1 + 1 + id_len > dat.len { break; }
+        let id = dat[(c1 + 1)..(c1 + 1 + id_len)];
+        let p2 = c1 + 1 + id_len;
+        let c2 = sh_find_byte(dat[..], p2, ':');
+        if c2 < 0 { break; }
+        let ok2, val_len = sh_test_parse_uint(dat[p2..c2], 16777216);
+        if !ok2 || c2 + 1 + val_len > dat.len { break; }
+        let actual = dat[(c2 + 1)..(c2 + 1 + val_len)];
+        p = c2 + 1 + val_len;
+        if p < dat.len && dat[p] == '\n' { p += 1; }
+        if sh_test_patch_snapshot_in_src(src, id, actual) {
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        let _ = write_file_atomic(test_src_path, src[..]);
+    }
+    return updated;
+}
+
+fn sh_test_trim_line(s: const u8[:]) -> const u8[:] {
+    var a: i64 = 0;
+    var b: i64 = s.len;
+    while a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r') { a += 1; }
+    while b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r') { b -= 1; }
+    return s[a..b];
+}
+
+// Extract executable `/// ```k` fenced doc-test blocks into `tmp_dir`.
+// Modes: 0 = run (expect exit 0), 1 = check (expect exit 0), 2 = compile_fail (expect non-zero).
+fn sh_test_extract_doc_tests(orig_file: const u8[:], src: const u8[:], tmp_dir: const u8[:],
+                             doc_seq: i64&, filter: const u8[:],
+                             sel_buf: u8[>..]&, sel_cnt: i64&, filtered_out: i64&,
+                             c_doc_mode: u8[>..]&) {
+    var in_fence = false;
+    var mode:       u8      = 0;
+    var start_line: i64     = 0;
+    var body:       u8[>..] = [];
+    var line_no:    i64     = 0;
+    var p:          i64     = 0;
+    while p <= src.len {
+        let nl = if p < src.len { sh_find_byte(src, p, '\n') } else { -1 };
+        let le = if nl >= 0 { nl } else { src.len };
+        line_no += 1;
+        let raw_line = if p <= le { src[p..le] } else { "" };
+        let tr = sh_test_trim_line(raw_line);
+        let is_doc = tr.len >= 3 && tr[0] == '/' && tr[1] == '/' && tr[2] == '/';
+        if is_doc {
+            var after = tr[3..tr.len];
+            if after.len > 0 && after[0] == ' ' { after = after[1..after.len]; }
+            let atr = sh_test_trim_line(after);
+            if !in_fence {
+                if atr.len >= 4 && sh_starts_with(atr, "```") {
+                    let info = sh_test_trim_line(atr[3..atr.len]);
+                    let is_k = sh_bytes_eq(info, "k") || sh_starts_with(info, "k ") || sh_starts_with(info, "k,");
+                    if is_k {
+                        in_fence = true;
+                        start_line = line_no;
+                        body.clear();
+                        if sh_contains(info, "ignore") { mode = 3; }
+                        else if sh_contains(info, "compile_fail") { mode = 2; }
+                        else if sh_contains(info, "check") { mode = 1; }
+                        else { mode = 0; }
+                    }
+                }
+            } else {
+                if atr.len >= 3 && sh_starts_with(atr, "```") {
+                    in_fence = false;
+                    if mode != 3 {
+                        var lbl: u8[>..] = [];
+                        lbl.append(orig_file);
+                        lbl.append(":L");
+                        sh_append_i64(lbl, start_line);
+                        lbl.append(" (doc)");
+                        if filter.len > 0 && !sh_contains(lbl[..], filter) {
+                            filtered_out += 1;
+                        } else {
+                            var syn: u8[>..] = [];
+                            let has_main = sh_contains(body[..], "fn main(") ||
+                                           sh_contains(body[..], "fn ::main(") ||
+                                           sh_contains(body[..], "async fn main(");
+                            if has_main {
+                                syn.append(body[..]);
+                            } else {
+                                var imps:  u8[>..] = [];
+                                var stmts: u8[>..] = [];
+                                var has_std = false;
+                                var bp: i64 = 0;
+                                while bp < body.len {
+                                    var be = sh_find_byte(body[..], bp, '\n');
+                                    if be < 0 { be = body.len; }
+                                    let bl = body[bp..be];
+                                    let btr = sh_test_trim_line(bl);
+                                    if sh_starts_with(btr, "import ") {
+                                        if sh_starts_with(btr, "import std;") { has_std = true; }
+                                        imps.append(bl); imps.push('\n');
+                                    } else {
+                                        stmts.append("    ");
+                                        stmts.append(bl);
+                                        stmts.push('\n');
+                                    }
+                                    bp = if be < body.len { be + 1 } else { body.len };
+                                }
+                                if !has_std { syn.append("import std;\n"); }
+                                syn.append(imps[..]);
+                                syn.append("fn main() {\n");
+                                syn.append(stmts[..]);
+                                syn.append("}\n");
+                            }
+                            var dname: u8[>..] = "doctest_";
+                            sh_append_i64(dname, doc_seq);
+                            dname.append(".k");
+                            doc_seq += 1;
+                            var dpath: u8[>..] = [];
+                            fs_join_path(tmp_dir, dname[..], dpath);
+                            if write_file(dpath[..], syn[..]) {
+                                sel_buf.append(dpath[..]); sel_buf.push(0);
+                                sel_buf.push(0);
+                                sel_buf.push('0'); sel_buf.push(0);
+                                sel_buf.append(lbl[..]); sel_buf.push(0);
+                                c_doc_mode.push(mode);
+                                sel_cnt += 1;
+                            }
+                        }
+                    }
+                } else {
+                    body.append(after);
+                    body.push('\n');
+                }
+            }
+        } else {
+            in_fence = false;
+        }
+        if nl < 0 { break; }
+        p = nl + 1;
+    }
+}
+
 // Pure-K `k test` runner (`src/cli_test.h`).
 fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     // First pass: check `--json` before `--` so invalid-argument errors render as JSON.
@@ -290,6 +646,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var verbose = false;
     var require_tests = false;
     var affected_only = false;
+    var update_snapshots = false;
+    var doc_mode = false;
     var literal = false;
     var jobs_req:        i64     = 1;
     var timeout_seconds: i64     = 120;
@@ -355,6 +713,10 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             require_tests = true;
         } else if sh_bytes_eq(a, "--affected") {
             affected_only = true;
+        } else if sh_bytes_eq(a, "-u") || sh_bytes_eq(a, "--update") || sh_bytes_eq(a, "--update-snapshots") {
+            update_snapshots = true;
+        } else if sh_bytes_eq(a, "--doc") {
+            doc_mode = true;
         } else if sh_bytes_eq(a, "--store") && pos < args_nul.len {
             let n2 = sh_find_byte(args_nul, pos, 0);
             if n2 >= 0 { store_dir.clear(); store_dir.append(args_nul[pos..n2]); pos = n2 + 1; }
@@ -447,16 +809,27 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                 verified.append(project); verified.push(0);
             }
         }
-        if !fs_collect_k_files(inputs[ip..nul], true, files, err) {
+        if !fs_collect_k_files(inputs[ip..nul], !doc_mode, files, err) {
             return sh_test_error(as_json, "discovery_failed", err[..]);
         }
         ip = nul + 1;
+    }
+
+    var tmp_dir:  u8[>..] = [];
+    var prof_dir: u8[>..] = [];
+    defer { if tmp_dir.len > 0 { fs_remove_all(tmp_dir[..]); } }
+    if doc_mode {
+        if !fs_make_temp_dir("k-doctest-", tmp_dir) {
+            return sh_test_error(as_json, "setup_failed", "cannot create temporary doc-test directory");
+        }
     }
 
     // Discover tests per file: pack selected triples `file\0fn_name\0async('1'|'0')\0label\0`
     var sel_buf:      u8[>..] = [];
     var sel_cnt:      i64     = 0;
     var filtered_out: i64     = 0;
+    var c_doc_mode:   u8[>..] = [];
+    var doc_seq:      i64     = 0;
     var fp:           i64     = 0;
     while fp < files.len {
         let nul = sh_find_byte(files[..], fp, 0);
@@ -468,6 +841,11 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             var msg: u8[>..] = "cannot read ";
             msg.append(fpath);
             return sh_test_error(as_json, "discovery_failed", msg[..]);
+        }
+        if doc_mode {
+            sh_test_extract_doc_tests(fpath, src[..], tmp_dir[..], doc_seq, filter[..],
+                                      sel_buf, sel_cnt, filtered_out, c_doc_mode);
+            continue;
         }
         var disc: u8[>..] = [];
         let cnt = sh_discover_tests_into(src[..], disc);
@@ -505,6 +883,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                 sel_buf.push(0);
                 sel_buf.push('0'); sel_buf.push(0);
                 sel_buf.append(fpath); sel_buf.push(0);
+                c_doc_mode.push(0);
                 sel_cnt += 1;
             }
         } else {
@@ -540,6 +919,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                     sel_buf.append(fnm); sel_buf.push(0);
                     sel_buf.append(asy); sel_buf.push(0);
                     sel_buf.append(lbl[..]); sel_buf.push(0);
+                    c_doc_mode.push(0);
                     sel_cnt += 1;
                 }
             }
@@ -569,10 +949,8 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         return 0;
     }
 
-    var tmp_dir:  u8[>..] = [];
-    var prof_dir: u8[>..] = [];
-    if use_build && sel_cnt > 0 {
-        if !fs_make_temp_dir("k-test-", tmp_dir) {
+    if (use_build || update_snapshots) && sel_cnt > 0 {
+        if tmp_dir.len == 0 && !fs_make_temp_dir("k-test-", tmp_dir) {
             return sh_test_error(as_json, "setup_failed", "cannot create a temporary test directory");
         }
         if with_coverage {
@@ -582,7 +960,6 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             }
         }
     }
-    defer { if tmp_dir.len > 0 { fs_remove_all(tmp_dir[..]); } }
 
     var cov_profdata: u8[>..] = [];
     var cov_tool:     u8[>..] = [];
@@ -716,10 +1093,22 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             cenv.append(base_env[..]);
             cenv.append("K_TEST_CASE_FN="); cenv.append(t_fn); cenv.push(0);
             cenv.append("K_TEST_CASE_ASYNC="); cenv.push(if c_async_v[ci] != 0 { '1' } else { '0' }); cenv.push(0);
+            if update_snapshots {
+                var sname: u8[>..] = "snap_";
+                sh_append_i64(sname, ci);
+                sname.append(".dat");
+                var spath: u8[>..] = [];
+                fs_join_path(tmp_dir[..], sname[..], spath);
+                cenv.append("K_TEST_SNAPSHOT_OUT="); cenv.append(spath[..]); cenv.push(0);
+            }
 
+            let dmode = c_doc_mode[ci];
+            let case_build = use_build && dmode == 0;
             var cmd: u8[>..] = [];
             cmd.append(exe); cmd.push(0);
-            if use_build {
+            if dmode == 1 || dmode == 2 {
+                cmd.append("check"); cmd.push(0);
+            } else if case_build {
                 var bin:   u8[>..] = [];
                 var cname: u8[>..] = "case_";
                 sh_append_i64(cname, ci);
@@ -731,7 +1120,17 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             } else {
                 cmd.append("run"); cmd.push(0);
             }
-            cmd.append(common[..]);
+            if dmode == 1 || dmode == 2 {
+                if offline { cmd.append("--offline"); cmd.push(0); }
+                if stdlibdir.len > 0 {
+                    cmd.append("--stdlib"); cmd.push(0);
+                    cmd.append(stdlibdir[..]); cmd.push(0);
+                }
+                cmd.append("--color"); cmd.push(0);
+                cmd.append("never"); cmd.push(0);
+            } else {
+                cmd.append(common[..]);
+            }
             cmd.append(src_arg[..]); cmd.push(0);
             cmd.push(0);
 
@@ -743,7 +1142,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                 failed += 1;
             } else {
                 sl_case[sidx] = ci;
-                sl_phase[sidx] = if use_build { 1 } else { 2 };
+                sl_phase[sidx] = if case_build { 1 } else { 2 };
                 sl_pid[sidx] = pid;
                 sl_t0[sidx] = clock_ns();
                 sl_out_open[sidx] = 1;
@@ -819,6 +1218,14 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                         var renv: u8[>..] = [];
                         renv.append(base_env[..]);
                         renv.append("K_TEST_CASE_FN=\0K_TEST_CASE_ASYNC=\0");
+                        if update_snapshots {
+                            var sname: u8[>..] = "snap_";
+                            sh_append_i64(sname, ci);
+                            sname.append(".dat");
+                            var spath: u8[>..] = [];
+                            fs_join_path(tmp_dir[..], sname[..], spath);
+                            renv.append("K_TEST_SNAPSHOT_OUT="); renv.append(spath[..]); renv.push(0);
+                        }
                         if with_coverage {
                             var pfile: u8[>..] = [];
                             var pname: u8[>..] = "case_";
@@ -846,7 +1253,7 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
                         r_ms[ci] = (clock_ns() - sl_t0[k]) / 1000000;
                         failed += 1;
                     } else {
-                        let ok = !timed_out && code == 0;
+                        let ok = if c_doc_mode[ci] == 2 { !timed_out && code != 0 } else { !timed_out && code == 0 };
                         r_done[ci] = 1;
                         r_ok[ci] = if ok { 1 } else { 0 };
                         r_to[ci] = if timed_out { 1 } else { 0 };
@@ -1026,6 +1433,20 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
         }
     }
 
+    var snapshots_updated: i64 = 0;
+    if update_snapshots && tmp_dir.len > 0 {
+        for ci in 0..sel_cnt {
+            if r_done[ci] == 0 { continue; }
+            var sname: u8[>..] = "snap_";
+            sh_append_i64(sname, ci);
+            sname.append(".dat");
+            var spath: u8[>..] = [];
+            fs_join_path(tmp_dir[..], sname[..], spath);
+            let t_file = sel_buf[c_file_o[ci]..(c_file_o[ci] + c_file_l[ci])];
+            snapshots_updated += sh_test_apply_snapshot_file(spath[..], t_file);
+        }
+    }
+
     let total_ms = (clock_ns() - suite_t0) / 1000000;
     var packed: u8[>..] = [];
     sh_append_i64(packed, passed); packed.push(0);
@@ -1068,6 +1489,20 @@ fn sh_run_test(exe: const u8[:], args_nul: const u8[:]) -> i64 {
             if pct_frac < 10 { rep.push('0'); }
             sh_append_i64(rep, pct_frac);
             rep.append("%)\n");
+        }
+    }
+    if snapshots_updated > 0 {
+        if as_json {
+            if rep.len >= 2 && rep[rep.len - 2] == '}' && rep[rep.len - 1] == '\n' {
+                rep.pop(); rep.pop();
+                rep.append(",\"snapshots_updated\":");
+                sh_append_i64(rep, snapshots_updated);
+                rep.append("}\n");
+            }
+        } else {
+            rep.append("updated ");
+            sh_append_i64(rep, snapshots_updated);
+            rep.append(if snapshots_updated == 1 { " snapshot\n" } else { " snapshots\n" });
         }
     }
     write_stdout(rep[..]);

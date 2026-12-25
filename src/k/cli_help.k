@@ -115,6 +115,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               claims     Print per-function compiler claims, bounds proofs, and FFI assumptions.
               verify     Discharge contracts via pure-K built-in theorem prover (or optional --solver z3).
               query      Query definition-addressed call graph, hashes, and test impact (.k/store).
+              api        Emit or check package contract interface summaries (.ki) for review and AI agents.
+              ide        Run stateless CLI semantic queries (outline, def, refs, hover, symbols).
               doc        Show or export documentation for K files and symbols.
               fetch      Fetch the packages a program declares.
               cache      Report, prune, or clean K_HOME build artifacts.
@@ -277,6 +279,46 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
         out.push('\n');
         sh_append_compile_options(out);
         out.append(ext_compile_opts);
+        return true;
+    }
+    if sh_bytes_eq(topic, "api") {
+        out.append("""
+            usage: k api [file.k|dir] [options]
+
+            Emits a deterministic contract interface summary (.ki) of types, structs
+            (including readonly and invariants), enums, globals, and function signatures
+            (including pure/checkfree/abortfree/total/nowrap, fails, needs, requires/ensures).
+
+            Options:
+              --write file.ki       Write the generated interface summary to a file.
+              --check file.ki       Fail (exit 1) with diff if the API drifted from file.ki.
+              --only prefix         Include only symbols whose qualified name starts with prefix.
+              --include-docs        Include /// doc comments in text and JSON output.
+              --json                Emit machine-readable JSON on stdout.
+              --stdlib dir          Override the standard library directory.
+              --offline             Do not fetch remote dependencies.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "ide") {
+        out.append("""
+            usage: k ide <subcmd> <target> [options]
+
+            Stateless CLI semantic code navigation powered by the pure-K LSP analyzer.
+
+            Subcommands:
+              outline <file.k>              List top-level and nested symbols with line ranges.
+              def <file.k>:<line>:<col>     Jump to the semantic definition (1-based line:col).
+              refs <file.k>:<line>:<col>    Find all semantic references across the workspace.
+              hover <file.k>:<line>:<col>   Print inferred type, contracts, and documentation.
+              symbols <query> <file.k>      Search workspace symbols by substring.
+
+            Options:
+              --json                Emit raw LSP JSON results on stdout.
+              --stdlib dir          Override the standard library directory.
+            """);
+        out.push('\n');
         return true;
     }
     if sh_bytes_eq(topic, "query") {
@@ -491,6 +533,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               --list                List discovered tests without running them.
               --require-tests       Fail if no test matches the selection.
               --build               Build each test with the native C compiler instead of TinyCC.
+              -u, --update          Accept and rewrite mismatched testing::expect_snapshot() literals.
+              --doc                 Extract and execute /// ```k fenced doc-test code blocks.
               -j, --jobs n|auto     Run up to n tests in parallel (default 1; auto uses host cores).
               --coverage            Build with LLVM source coverage and report line coverage summary.
               --timeout seconds     Time limit per test, including compilation (120; 0 disables).
@@ -826,6 +870,13 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     }
     if sh_bytes_eq(verb, "sbom") {
         return sh_bytes_eq(arg, "-o");
+    }
+    if sh_bytes_eq(verb, "api") {
+        return sh_bytes_eq(arg, "--write") || sh_bytes_eq(arg, "--check") ||
+               sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--stdlib");
+    }
+    if sh_bytes_eq(verb, "ide") {
+        return sh_bytes_eq(arg, "--stdlib");
     }
     if sh_bytes_eq(verb, "claims") {
         return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--diagnostics") ||

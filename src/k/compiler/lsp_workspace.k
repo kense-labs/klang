@@ -89,6 +89,7 @@ var g_lw_next_req_id:  i64               = 0;
 var g_lw_stdlib_nul:   u8[>..<]          = [];
 var g_lw_runtime_ver:  u8[>..<]          = [];
 var g_lw_refreshes:    u8                = 0; // bit0=codeLens, bit1=semanticTokens, bit2=inlayHint
+var g_lw_headless:     bool              = false;
 var g_lw_client_cmds:  u8[>..<]          = []; // NUL-delimited client command names
 var g_lw_doc_buf:      u8[>..<]          = [];
 var g_lw_docs:         LspOpenDoc[>..<]  = [];
@@ -116,6 +117,7 @@ fn lsp_ws_reset(stdlib_nul: const u8[:], runtime_ver: const u8[:]) {
     g_lw_runtime_ver.clear();
     g_lw_runtime_ver.append(runtime_ver);
     g_lw_refreshes = 0;
+    g_lw_headless = false;
     g_lw_client_cmds.clear();
     g_lw_doc_buf.clear();
     g_lw_docs.clear();
@@ -285,6 +287,7 @@ fn lsp_ws_pub_str(off: u32, len: u32) -> const u8[:] {
 }
 
 fn lsp_ws_publish_uri(uri: const u8[:]) {
+    if g_lw_headless { return; }
     var out: u8[>..] = [];
     out.append("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
     sh_append_json_quoted(out, uri);
@@ -942,6 +945,7 @@ fn lsp_ws_publish_root(rid: i32, root_path: const u8[:], snap_id: i32) {
 }
 
 fn lsp_ws_send_refresh(method: const u8[:]) {
+    if g_lw_headless { return; }
     g_lw_next_req_id += 1;
     var out: u8[>..] = [];
     out.append("{\"jsonrpc\":\"2.0\",\"id\":");

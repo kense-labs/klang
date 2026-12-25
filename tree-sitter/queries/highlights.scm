@@ -96,6 +96,8 @@
 (type_alias_declaration "where" @keyword)
 "async" @keyword.modifier
 "root" @keyword.modifier
+(struct_declaration "readonly" @keyword.modifier)
+(field_declaration "readonly" @keyword.modifier)
 (extern_block "extern" @keyword.modifier)
 
 ; The queries of a const if condition, keywords there only.

@@ -3682,6 +3682,35 @@ fn main() {
         assert b"/lib/ld-linux-aarch64.so.1\x00" in raw_elf, "missing AArch64 dynamic linker"
         print("  [E2E PASS] v1.4 Track 6 native backend (payload enum ==, composite slice ==, errdefer+fails, Linux ARM64 ELF64) verified")
 
+    # 38. v1.5 Track 5 + Track 6: `readonly` struct/field + byte-slice `match` across all 5 backends (including native!)
+    with tempfile.TemporaryDirectory(prefix="klang_v15_nat_") as td_v15:
+        v15_src = Path(td_v15) / "v15_slice_match_readonly.k"
+        v15_src.write_text(
+            "readonly struct Tag { kind: i64 = 0, len: i64 = 0 }\n"
+            "checkfree fn classify(buf: const u8[:]) -> Tag {\n"
+            "    return match buf {\n"
+            "        \"GET\", \"HEAD\" => Tag { kind: 1, len: buf.len },\n"
+            "        \"PUT \", ..rest => Tag { kind: 2, len: rest.len },\n"
+            "        [0x16, 0x03, ver, ..body] => Tag { kind: ver as i64, len: body.len },\n"
+            "        ['O', 'K'] => Tag { kind: 200, len: 2 },\n"
+            "        _ => Tag { kind: -1, len: 0 },\n"
+            "    };\n"
+            "}\n"
+            "fn main() {\n"
+            "    let a = classify(\"GET\");\n"
+            "    let b = classify(\"PUT /v1\");\n"
+            "    let raw: u8[5] = [0x16, 0x03, 0x04, 0xAA, 0xBB];\n"
+            "    let c = classify(raw[..]);\n"
+            "    let d = classify(\"OK\");\n"
+            "    let e = classify(\"NOPE\");\n"
+            "    print(if a.kind == 1 && a.len == 3 && b.kind == 2 && b.len == 3 { 1 } else { 0 });\n"
+            "    print(if c.kind == 4 && c.len == 2 && d.kind == 200 && e.kind == -1 { 1 } else { 0 });\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(exe, v15_src, "1\n1", check_native=True)
+        print("  [E2E PASS] v1.5 Track 5+6 (readonly struct + checkfree byte-slice match) verified across all 5 backends")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

@@ -348,6 +348,8 @@ set(K_SELFHOST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_graph.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_cli.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/project_tasks.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_api.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_ide.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_doc.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_doctor.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/k/cli_test.k"

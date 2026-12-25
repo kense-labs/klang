@@ -419,6 +419,21 @@ recursive fn dump_arms(out: u8[>..]&, aoff: u32, alen: u32, ind: i64) {
         }
         if arm.is_wildcard {
             out.push('_');
+        } else if arm.is_slice_pat {
+            out.push('[');
+            var j: u32 = 0;
+            while j < arm.items_len {
+                if j > 0 { out.append(", "); }
+                let pi = g_ast_patitems[(arm.items_off + j) as i64];
+                dump_node(out, pi.lo, ind);
+                j += 1;
+            }
+            if arm.has_rest {
+                if arm.items_len > 0 { out.append(", "); }
+                out.append("..");
+                if arm.binder.len > 0 { out.append(ast_str(arm.binder)); }
+            }
+            out.push(']');
         } else {
             var j: u32 = 0;
             while j < arm.items_len {
@@ -432,8 +447,12 @@ recursive fn dump_arms(out: u8[>..]&, aoff: u32, alen: u32, ind: i64) {
                 }
                 j += 1;
             }
+            if arm.has_rest {
+                out.append(", ..");
+                if arm.binder.len > 0 { out.append(ast_str(arm.binder)); }
+            }
         }
-        if arm.binder.len > 0 {
+        if !arm.is_slice_pat && !arm.has_rest && arm.binder.len > 0 {
             out.append(if arm.byref { " &" } else { " " });
             out.append(ast_str(arm.binder));
         }
@@ -531,6 +550,7 @@ recursive fn dump_fields(out: u8[>..]&, foff: u32, flen: u32, ind: i64) {
                 sh_append_i64(out, f.pad_size);
             }
         } else {
+            if f.is_readonly { out.append("readonly "); }
             let sugar = f.is_const && f.type_id != NO_ID &&
                         (g_ast_types[f.type_id as i64].flags & TYF_CONST) != 0;
             if f.is_const { out.append(if sugar { "const " } else { "let " }); }
@@ -944,6 +964,7 @@ recursive fn dump_structdecl(out: u8[>..]&, st_id: u32, ind: i64) {
         }
         return;
     }
+    if st.is_readonly { out.append("readonly "); }
     if st.is_root { out.append("root "); }
     out.append("struct ");
     out.append(ast_str(st.qname));

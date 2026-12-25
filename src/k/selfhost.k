@@ -43,6 +43,8 @@ import .build_flags;
 import .stacks_report;
 import .def_store;
 import .cli_query;
+import .cli_api;
+import .cli_ide;
 import .verify_smt;
 import .compiler.token;
 import .compiler.lexer;

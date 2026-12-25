@@ -400,9 +400,9 @@ fn lsp_vardecl_of_vid(vid: u32) -> u32 {
 // ============================================================================
 
 fn lsp_fmt_type_into(out: u8[>..]&, tid: u32) {
-    g_lb_tmp3.clear();
-    tc_append_type_str(g_lb_tmp3, tid);
-    out.append(g_lb_tmp3[..]);
+    g_tc_msg.clear();
+    tc_append_type_str(g_tc_msg, tid);
+    out.append(g_tc_msg[..]);
 }
 
 fn lsp_fmt_generics(out: u8[>..]&, goff: u32, glen: u32) {

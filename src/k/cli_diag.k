@@ -27,6 +27,9 @@ fn sh_infer_diag_code(msg: const u8[:]) -> const u8[:] {
     if sh_contains(msg, "unhandled error") || sh_contains(msg, "fails {") || sh_contains(msg, "fail ") {
         return "unhandled_failure";
     }
+    if sh_contains(msg, "readonly struct") || sh_contains(msg, "readonly field") {
+        return "readonly_violation";
+    }
     if sh_contains(msg, "refinement") || sh_contains(msg, "where ") {
         return "refinement_violation";
     }

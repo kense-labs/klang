@@ -931,3 +931,65 @@ fn prop_check<Prop>(name: const u8[:], default_iters: i64) -> bool {
 fn prop_assert<Prop>(name: const u8[:], default_iters: i64) {
     assert(prop_check(name, default_iters) { t => Prop(t) });
 }
+
+// ============================================================================
+// Inline Snapshot Testing (`k test --update`, MoonBit `inspect`-inspired):
+//   - `check_snapshot(id, actual, expected) -> bool`
+//   - `expect_snapshot(id, actual, expected)` (1-line asserting wrapper)
+//   - `suite_expect_snapshot(s, id, actual, expected) -> bool`
+// ============================================================================
+
+fn snapshot_append_i64(out: u8[>..]&, v: i64) {
+    var a = fmt::Args { .. };
+    fmt::args_i64(a, v);
+    let _ = fmt::format("{}", a, out);
+}
+
+fn snapshot_record_update(id: const u8[:], actual: const u8[:]) -> bool {
+    var out_path: u8[>..] = [];
+    if !env("K_TEST_SNAPSHOT_OUT", out_path) || out_path.len == 0 { return false; }
+    var rec: u8[>..] = [];
+    snapshot_append_i64(rec, id.len);
+    rec.push(':');
+    rec.append(id);
+    snapshot_append_i64(rec, actual.len);
+    rec.push(':');
+    rec.append(actual);
+    rec.push('\n');
+    return append_file(out_path[..], rec[..]);
+}
+
+fn check_snapshot(id: const u8[:], actual: const u8[:], expected: const u8[:]) -> bool {
+    if actual == expected { return true; }
+    if snapshot_record_update(id, actual) { return true; }
+    var a = fmt::Args { .. };
+    fmt::args_str(a, id);
+    fmt::args_str(a, expected);
+    fmt::args_str(a, actual);
+    var msg: u8[>..] = [];
+    let _ = fmt::format("snapshot '{}' mismatch:\n  expected: \"{}\"\n  actual:   \"{}\"\nhint: run `k test --update` to accept the new snapshot\n", a, msg);
+    write_stdout(msg[..]);
+    return false;
+}
+
+fn expect_snapshot(id: const u8[:], actual: const u8[:], expected: const u8[:]) {
+    assert(check_snapshot(id, actual, expected));
+}
+
+fn suite_expect_snapshot(s: Suite&, id: const u8[:], actual: const u8[:], expected: const u8[:]) -> bool {
+    if actual == expected {
+        s.passed += 1;
+        return true;
+    }
+    if snapshot_record_update(id, actual) {
+        s.passed += 1;
+        return true;
+    }
+    var a = fmt::Args { .. };
+    fmt::args_str(a, expected);
+    fmt::args_str(a, actual);
+    var msg: u8[>..] = [];
+    let _ = fmt::format("snapshot mismatch: expected \"{}\", actual \"{}\" (run `k test --update`)", a, msg);
+    record_fail(s, id, msg[..]);
+    return false;
+}

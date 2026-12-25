@@ -65,7 +65,7 @@ ERROR_CASES = [
     ("parse_async_nested", "fn main() { async fn inner() {} }\n", "async fn requires a plain top-level K function", ()),
     ("parse_borrow_async", "struct H { fd: u64 }\nasync fn f(borrow h: H) {}\nfn main() {}\n", "borrow requires a typed parameter without a default on a synchronous or extern function", ()),
     ("parse_varmode_non_type", "fn f(x: i64..) {}\nfn main() {}\n", "variable mode (..) applies only to ADT type names", ()),
-    ("parse_match_bad_pat", 'fn main() { match 1 { "a" => 1, _ => 2 }; }\n', "integer constant expected in match pattern", ()),
+    ("parse_match_bad_pat", "fn main() { match 1 { 1.5 => 1, _ => 2 }; }\n", "integer constant expected in match pattern", ()),
     ("parse_fields_two_types", "struct S { a: i64 }\nfn main() { const for <f> in fields<S, S> {} }\n", "fields requires exactly one type", ()),
     ("parse_defer_bad_tok", "fn main() { defer fn g() {}; }\n", "takes a statement or a block", ()),
 

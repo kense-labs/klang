@@ -100,6 +100,7 @@ jobs:
           python3 test/prop_shrink_e2e_test.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
           python3 test/lsp_code_action_test.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
           python3 test/cli_test_parallel_cov_e2e.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
+          python3 test/cli_api_ide_e2e.py build/${{ runner.os == 'Windows' && 'Debug/k.exe' || 'k' }}
 
       - name: Test language server
         run: ctest --test-dir build -C Debug --output-on-failure

@@ -336,6 +336,7 @@ struct AstField {
     decos_len:   u32     = 0,
     pad_size:    i64     = -1,
     is_const:    bool    = false,
+    is_readonly: bool    = false,
     is_pad:      bool    = false,
 }
 
@@ -355,14 +356,16 @@ struct AstPatItem {
 }
 
 struct AstMatchArm {
-    is_wildcard: bool    = false,
-    byref:       bool    = false,
-    generated:   bool    = false,
-    items_off:   u32     = 0,
-    items_len:   u32     = 0,
-    binder:      AstSpan = AstSpan {},
-    body:        u32     = NO_ID, // NodeId
-    expansion:   u32     = NO_ID, // NodeId (ConstFor / ConstIf)
+    is_wildcard:  bool    = false,
+    byref:        bool    = false,
+    generated:    bool    = false,
+    is_slice_pat: bool    = false,
+    has_rest:     bool    = false,
+    items_off:    u32     = 0,
+    items_len:    u32     = 0,
+    binder:       AstSpan = AstSpan {},
+    body:         u32     = NO_ID, // NodeId
+    expansion:    u32     = NO_ID, // NodeId (ConstFor / ConstIf)
 }
 
 struct AstConstIfBranch {
@@ -522,6 +525,7 @@ struct AstStruct {
     end_col:         u32     = 0,
     fileidx:         i32     = 0,
     is_root:         bool    = false,
+    is_readonly:     bool    = false,
     broken:          bool    = false,
     is_unknown:      bool    = false,
     task_frame:      bool    = false,

@@ -11203,8 +11203,8 @@ recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn:
             if sn0.kind == VN_OR {
                 let saved_l = ctx.cube_lits.len;
                 let saved_q = ctx.cube_quants.len;
-                ctx.cube_lits[cur] = vn_mk_un(ctx, VN_NOT, sn0.a);
-                ctx.cube_lits.push(vn_mk_un(ctx, VN_NOT, sn0.b));
+                ctx.cube_lits[cur] = vn_mk_un(ctx, VN_NOT, sn0.b);
+                ctx.cube_lits.push(vn_mk_un(ctx, VN_NOT, sn0.a));
                 let r = vn_explore_cubes(ctx, cur, root_formula, body_vn, res_vid, base_vars);
                 ctx.cube_lits.pop_n(ctx.cube_lits.len - saved_l);
                 ctx.cube_quants.pop_n(ctx.cube_quants.len - saved_q);
@@ -12202,16 +12202,29 @@ fn vn_verify_ensure_clause_ex(fn_id: u32, sp_id: u32, c: AstContract,
             post_assump = vn_subst_var(ctx, post_assump, res_vid as u32, body_vn);
         }
     }
-    var bad_vc = vn_mk_un(ctx, VN_NOT, ens_sub);
+    let solve_body_vn = if is_comp_ret { NO_ID } else { body_vn };
+    var p_res:     u8  = VN_RES_UNSAT;
+    var sum_cubes: i64 = 0;
+    // Check overflow/bounds obligations independently so multi-arm functions do not starve one shared cube budget.
     var oi: i64 = 0;
     while oi < ctx.ovf_checks.len {
         let neg_ovf = vn_mk_un(ctx, VN_NOT, ctx.ovf_checks[oi]);
-        bad_vc = vn_mk_bin(ctx, VN_OR, neg_ovf, bad_vc);
+        let ovf_f = vn_mk_bin(ctx, VN_AND, post_assump, neg_ovf);
+        let o_res = vn_solve_formula(ctx, ovf_f, solve_body_vn, res_vid, ctx.vars.len);
+        sum_cubes += ctx.total_cubes;
+        if o_res == VN_RES_SAT { p_res = VN_RES_SAT; break; }
+        if o_res != VN_RES_UNSAT { p_res = VN_RES_UNKNOWN; }
         oi += 1;
     }
-    let proof_formula = vn_mk_bin(ctx, VN_AND, post_assump, bad_vc);
-    let p_res = vn_solve_formula(ctx, proof_formula, if is_comp_ret { NO_ID } else { body_vn }, res_vid, ctx.vars.len);
-    g_vn_last_cubes = ctx.total_cubes;
+    if p_res != VN_RES_SAT {
+        let neg_ens = vn_mk_un(ctx, VN_NOT, ens_sub);
+        let ens_f = vn_mk_bin(ctx, VN_AND, post_assump, neg_ens);
+        let e_res = vn_solve_formula(ctx, ens_f, solve_body_vn, res_vid, ctx.vars.len);
+        sum_cubes += ctx.total_cubes;
+        if e_res == VN_RES_SAT { p_res = VN_RES_SAT; }
+        else if e_res != VN_RES_UNSAT { p_res = VN_RES_UNKNOWN; }
+    }
+    g_vn_last_cubes = sum_cubes;
     g_vn_last_vars = ctx.vars.len;
     g_vn_last_fm_rows = if ctx.lin_rows.len > ctx.fm_rows_pk { ctx.lin_rows.len } else { ctx.fm_rows_pk };
     g_vn_last_quants = ctx.quant_insts;

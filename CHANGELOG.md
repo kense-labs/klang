@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased (`v1.4` `errdefer` + `fails` Soundness, Z3 Cross-Check Parity, Thread-Safe `provide { Net, Console }`, `k.kcl` Capability Ceilings, Quick Fixes & Linux ARM64 Native ELF64)
+## Unreleased (`v1.5` MoonBit-Inspired AI-Native Toolchain: `k api`, `k ide`, Inline Snapshots, Executable Doc Tests, `readonly` Encapsulation & Byte-Slice `match`)
+
+- **P0 Contract Interface Summary & API Diff Gate (`k api`, `src/k/cli_api.k`, `src/k/cli_{main,help}.k`, `test/cli_api_ide_e2e.py`)**:
+  - Added `k api [file.k|dir] [--write out.ki] [--check out.ki] [--only prefix] [--include-docs] [--json] [--stdlib dir] [--offline]` emitting deterministic, token-efficient `.ki` contract summaries of types, enums, `readonly` structs & `struct invariant`s, globals, and function signatures (`pure`/`checkfree`/`abortfree`/`total`/`nowrap`, `fails { ... }`, `needs { ... }`, `requires`/`ensures`/`decreases`), excluding stdlib noise and compiler-generated `__k_res_*` wrappers.
+  - Added `--check <file.ki>` unified line-diff gate failing with exit `1` on API drift, plus SMT-verified `api_entry_kind_valid` in `selfhost.k`.
+- **P0 Stateless CLI Semantic Navigation (`k ide`, `src/k/cli_ide.k`, `src/k/compiler/lsp_workspace.k`, `src/k/cli_{main,help}.k`, `test/cli_api_ide_e2e.py`)**:
+  - Added `k ide <outline|def|refs|hover|symbols> <target> [--json] [--stdlib dir]` reusing the pure-K LSP analyzer headlessly (`g_lw_headless = true`, zero persistent JSON-RPC process, Windows `C:\...` path safe, SMT-verified `ide_to_zero_based`).
+- **P0 Inline Snapshot Testing (`stdlib/testing.k`, `src/k/cli_{test,help}.k`, `test/stdlib/stdlib_wave39_snapshot_readonly_match_test.k`, `test/cli_api_ide_e2e.py`)**:
+  - Added `testing::check_snapshot`, `testing::expect_snapshot`, and `testing::suite_expect_snapshot` with `K_TEST_SNAPSHOT_OUT` recording and `k test -u` / `--update` / `--update-snapshots` atomic inline literal rewriting (reporting `updated N snapshot(s)` and `"snapshots_updated": N` in `--json`; 100.00% line coverage).
+- **P1 Executable Doc Tests (`k test --doc`, `src/k/cli_{test,help}.k`, `test/cli_api_ide_e2e.py`)**:
+  - Added `k test --doc` scanning `///` doc comments for fenced ```` ```k ```` (`run`, `check`, `compile_fail`, `ignore`) blocks, hoisting `import` statements, auto-wrapping snippets without `fn main()`, and executing them through the parallel `k test` runner (`-j`, `--json`, `--filter`, `--fail-fast`, `--timeout`).
+- **P1 `readonly` Struct & Field Encapsulation (`src/k/compiler/{ast,parser,dump,tc_check}.k`, `src/k/cli_diag.k`, `tree-sitter/{grammar.js,queries/highlights.scm}`, `test/stdlib/stdlib_wave39_snapshot_readonly_match_test.k`)**:
+  - Added contextual `readonly` modifier supporting both struct-level (`readonly struct S`, `readonly root struct S`, `@derive(...) readonly struct S`) and field-level (`readonly balance: i64 = 0`) encapsulation while keeping fields literally named `readonly: bool` valid.
+  - Enforced owner-namespace/file construction and mutation rules in `tc_check.k`, emitting structured `"code": "readonly_violation"` diagnostics on external construction or field mutation.
+- **P1 Byte-Slice `match` Pattern Matching + `checkfree` BCE & Native SMT (`src/k/compiler/{ast,parser,dump,tc_check}.k`, `tree-sitter/grammar.js`, `test/stdlib/stdlib_wave39_snapshot_readonly_match_test.k`, `test/diff_backends.py`)**:
+  - Extended `match` on `const u8[:]` / `u8[:]` / `u8[N]` / `u8[..N]` / `u8[>..]` to support exact string literals (`"GET", "HEAD"`), string prefix + tail slice binding (`"POST ", ..rest`), and byte/array destructuring (`[0x16, 0x03, ver, ..body]`, `['O', 'K']`, `[_, b1, ..]`, `[]`).
+  - Desugared in `tc_check_match` into length-guarded `if`/`else` chains so all 5 backends (including `--backend=native`), `checkfree` BCE (0 kept bounds checks), and `k verify --cross-check` (`builtin` + `z3`) work automatically.
+
+## `v1.4` (`errdefer` + `fails` Soundness, Z3 Cross-Check Parity, Thread-Safe `provide { Net, Console }`, `k.kcl` Capability Ceilings, Quick Fixes & Linux ARM64 Native ELF64)
 
 - **P0 `errdefer` + `fails { ... }` / `T?` Semantics & Verifier Soundness (`src/k/compiler/{ast,tc_check,cg_body,mc_lower}.k`, `src/k/{verify_native,verify_smt}.k`, `test/stdlib/stdlib_wave38_errdefer_fails_test.k`)**:
   - Marked error-path `NK_RETURN` nodes (`NF_FLAG1`) across `fail expr;`, `?` error propagation (single & multi-error widening), and `T?` `?` propagation so `errdefer` cleanups fire on every error exit in sync functions, inline blocks, `async fn`, and `--backend=native` while skipping normal `Ok` exits.

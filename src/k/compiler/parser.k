@@ -1134,6 +1134,19 @@ recursive fn ps_parse_pattern_bound(p: ParseState&, src: const u8[:]) -> u32 {
         }
         return idn;
     }
+    if !neg && k == TK_STRLIT {
+        let t = ps_tok(p);
+        let sval = ast_text_add(lex_tok_str_val(src, t));
+        let nflags: u16 = if (t.flags & TF_MULTILINE) != 0 { NF_FLAG0 } else { 0 };
+        ps_next(p, src);
+        return ps_finish(p, ast_new_node(AstNode {
+            kind:  NK_STRLIT,
+            flags: nflags,
+            line:  line,
+            col:   col,
+            text:  sval,
+        }));
+    }
     if k != TK_INTLIT {
         g_err_buf.clear();
         g_err_buf.append("integer constant expected in match pattern, found '");
@@ -1216,6 +1229,32 @@ recursive fn ps_parse_arms(p: ParseState&, src: const u8[:]) -> u32, u32 {
                     break;
                 }
                 arm.is_wildcard = true;
+            } else if ps_is_next(p, src, TK_LBRACKET) {
+                // Byte-slice / array destructuring pattern: `[0x16, 0x03, ver, ..body]`
+                arm.is_slice_pat = true;
+                let pbase = g_tmp_patitems.len;
+                while ps_kind(p) != TK_RBRACKET && !p.failed {
+                    if ps_is_next(p, src, TK_DOTDOT) {
+                        arm.has_rest = true;
+                        if ps_at_ident(p, src, "_") {
+                            ps_next(p, src);
+                        } else if ps_kind(p) == TK_IDENT {
+                            arm.binder = ps_expect_ident(p, src, "rest slice binding");
+                        }
+                        let _ = ps_is_next(p, src, TK_COMMA);
+                        break;
+                    }
+                    let el = ps_parse_pattern_bound(p, src);
+                    if p.failed { break; }
+                    g_tmp_patitems.push(AstPatItem { lo: el, hi: NO_ID, dot: false });
+                    if !ps_is_next(p, src, TK_COMMA) { break; }
+                }
+                if p.failed { ast_pop_tmp_patitems(pbase); break; }
+                ps_expect(p, src, TK_RBRACKET, "slice pattern");
+                if p.failed { ast_pop_tmp_patitems(pbase); break; }
+                let ioff, ilen = ast_commit_patitems(pbase);
+                arm.items_off = ioff;
+                arm.items_len = ilen;
             } else {
                 let pbase = g_tmp_patitems.len;
                 while !p.failed {
@@ -1241,6 +1280,19 @@ recursive fn ps_parse_arms(p: ParseState&, src: const u8[:]) -> u32, u32 {
                         break;
                     }
                     if !ps_is_next(p, src, TK_COMMA) { break; }
+                    if ps_is_next(p, src, TK_DOTDOT) {
+                        if cnt != 1 || pi.lo == NO_ID || g_ast_nodes[pi.lo as i64].kind != NK_STRLIT || pi.hi != NO_ID {
+                            ps_fail(p, src, "'..' rest pattern after comma is only valid after a string literal prefix");
+                            break;
+                        }
+                        arm.has_rest = true;
+                        if ps_at_ident(p, src, "_") {
+                            ps_next(p, src);
+                        } else if ps_kind(p) == TK_IDENT {
+                            arm.binder = ps_expect_ident(p, src, "rest slice binding");
+                        }
+                        break;
+                    }
                     if ps_at_ident(p, src, "_") {
                         ps_fail(p, src, "_ cannot be listed with other patterns");
                         break;
@@ -3738,6 +3790,8 @@ recursive fn ps_parse_field_list_into(p: ParseState&, src: const u8[:], ctx: con
                 ps_next(p, src);
             }
         } else {
+            let ro_q = ps_at_ident(p, src, "readonly") && ps_peek_kind(p, 1) != TK_COLON;
+            if ro_q { ps_next(p, src); f.is_readonly = true; }
             let constq = ps_is_next(p, src, TK_CONST);
             f.is_const = constq || ps_is_next(p, src, TK_LET);
             let fl, fc = ps_cur_line_col(p);
@@ -3781,13 +3835,30 @@ recursive fn ps_parse_field_list(p: ParseState&, src: const u8[:], ctx: const u8
     return ast_commit_fields(fbase);
 }
 
-recursive fn ps_parse_struct_decl(p: ParseState&, src: const u8[:], is_root: bool) -> u32 {
+fn ps_at_readonly_struct(p: ParseState&, src: const u8[:]) -> bool {
+    if !ps_at_ident(p, src, "readonly") { return false; }
+    let k1 = ps_peek_kind(p, 1);
+    if k1 == TK_STRUCT { return true; }
+    if k1 == TK_IDENT && ps_peek_kind(p, 2) == TK_STRUCT {
+        return sh_bytes_eq(ps_raw_at(p.pos + 1, src), "root");
+    }
+    return false;
+}
+
+recursive fn ps_parse_struct_decl(p: ParseState&, src: const u8[:], is_root_in: bool, is_readonly_in: bool = false) -> u32 {
     let first_type = g_ast_types.len;
     let line, col = ps_cur_line_col(p);
     let doc = ast_text_add(lex_tok_doc(src, ps_tok(p)));
     let depth = ps_depth_before(p);
     let start_off = ps_cur_off(p);
+    var is_root = is_root_in;
+    var is_readonly = is_readonly_in;
+    if is_readonly { ps_next(p, src); }
     if is_root { ps_next(p, src); }
+    else if ps_at_ident(p, src, "root") && ps_peek_kind(p, 1) == TK_STRUCT {
+        is_root = true;
+        ps_next(p, src);
+    }
     ps_expect(p, src, TK_STRUCT, "struct declaration");
     if p.failed { return NO_ID; }
     let name = ps_parse_decl_name(p, src, "struct declaration");
@@ -3799,14 +3870,15 @@ recursive fn ps_parse_struct_decl(p: ParseState&, src: const u8[:], is_root: boo
 
     let st_id = g_ast_structs.len as u32;
     g_ast_structs.push(AstStruct {
-        name:    name,
-        ns:      st_ns,
-        qname:   qn,
-        doc:     doc,
-        line:    line,
-        col:     col,
-        fileidx: p.fileidx,
-        is_root: is_root,
+        name:        name,
+        ns:          st_ns,
+        qname:       qn,
+        doc:         doc,
+        line:        line,
+        col:         col,
+        fileidx:     p.fileidx,
+        is_root:     is_root,
+        is_readonly: is_readonly,
     });
     g_ast_typenames.push(AstNameEntry { ns: st_ns, name: name });
 
@@ -5008,8 +5080,12 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
 
     p.declseen = true;
 
+    if ps_at_readonly_struct(p, src) {
+        let _ = ps_parse_struct_decl(p, src, false, true);
+        return;
+    }
     if ps_at_root_struct(p, src) {
-        let _ = ps_parse_struct_decl(p, src, true);
+        let _ = ps_parse_struct_decl(p, src, true, false);
         return;
     }
     if ps_at_decorator(p, src) {
@@ -5028,8 +5104,8 @@ recursive fn ps_parse_top_decl_inner(p: ParseState&, src: const u8[:]) {
         let doff, dlen = ps_parse_deco_apps(p, src);
         if p.failed { return; }
         let nk = ps_kind(p);
-        if nk == TK_STRUCT || ps_at_root_struct(p, src) {
-            let sd = ps_parse_struct_decl(p, src, ps_at_root_struct(p, src));
+        if nk == TK_STRUCT || ps_at_root_struct(p, src) || ps_at_readonly_struct(p, src) {
+            let sd = ps_parse_struct_decl(p, src, ps_at_root_struct(p, src), ps_at_readonly_struct(p, src));
             if p.failed { return; }
             g_ast_nodes[sd as i64].line = line;
             g_ast_nodes[sd as i64].col = col;
