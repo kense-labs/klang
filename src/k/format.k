@@ -222,7 +222,7 @@ fn fmt_space(a: const FmtItem&, b: const FmtItem&) -> i64 {
     if b.tok == FMT_TOK_DOT { return if fmt_operand_end(a) { 0 } else { 1 }; }
     if b.tok == FMT_TOK_COLONCOLON { return if a.tok == FMT_TOK_IDENT { 0 } else { 1 }; }
     if rangeb { return if fmt_operand_end(a) { 0 } else { 1 }; }
-    if rangea { return 0; }
+    if rangea { return if b.tok == FMT_TOK_FATARROW { 1 } else { 0 }; }
     if b.tok == FMT_TOK_COLON { return 0; }
     if b.tok == FMT_TOK_LPAREN {
         return if (fmt_operand_end(a) && (a.roles & FMT_R_USING) == 0) || a.tok == FMT_TOK_FN { 0 } else { 1 };
@@ -603,9 +603,14 @@ fn fmt_lines(src: const u8[:], items: const FmtItem[:], pads: const i64[:],
 
         if indent > 256 { indent = 256; }
 
-        // Table cell detection for `[decl_kw...] ident : type [= ...]`.
+        // Table cell detection for `[decl_kw...|readonly] ident : type [= ...]`.
         var prefix = i;
         while prefix < j && fmt_decl_keyword(items[prefix]) { prefix += 1; }
+        if prefix + 2 < j && fmt_is_tok(items[prefix], FMT_TOK_IDENT) &&
+            fmt_is_tok(items[prefix + 1], FMT_TOK_IDENT) && fmt_is_tok(items[prefix + 2], FMT_TOK_COLON) &&
+            sh_bytes_eq(src[items[prefix].start..items[prefix].end], "readonly") {
+            prefix += 1;
+        }
         if !cont && hascode && prefix + 2 < j && fmt_is_tok(items[prefix], FMT_TOK_IDENT) &&
             fmt_is_tok(items[prefix + 1], FMT_TOK_COLON) && items[prefix + 2].kind == FMT_ITEM_TOKEN {
             L.cell0 = prefix + 2;

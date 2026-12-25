@@ -9,6 +9,7 @@ import json;
 import .strutil;
 import .fsutil;
 import .lsp_rpc;
+import .cli_api;
 import .compiler.lsp_analysis;
 import .compiler.lsp_workspace;
 import .compiler.lsp_queries;
@@ -229,11 +230,18 @@ fn sh_run_ide(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     }
 
     if sh_bytes_eq(subcmd[..], "symbols") {
-        if arg1.len == 0 || arg2.len == 0 {
-            write_stderr("usage: k ide symbols <query> <file.k> [--json]\n");
+        if arg1.len == 0 {
+            write_stderr("usage: k ide symbols <query> [file.k|dir] [--json]\n");
             return 2;
         }
-        if !ide_open_headless(exe, stdlib_opt[..], arg2[..], uri) { return 1; }
+        var sym_entry: u8[>..] = [];
+        var sym_err:   u8[>..] = [];
+        if !api_resolve_entry_target(arg2[..], sym_entry, sym_err) {
+            sym_err.push('\n');
+            write_stderr(sym_err[..]);
+            return 1;
+        }
+        if !ide_open_headless(exe, stdlib_opt[..], sym_entry[..], uri) { return 1; }
         pbuf.append("{\"query\":");
         sh_append_json_quoted(pbuf, arg1[..]);
         pbuf.push('}');

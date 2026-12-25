@@ -1103,7 +1103,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
         let _ = lsp_host_ext_call(10, exe, "", ext_sdirs);
         fs_stdlib_dirs(stdlibdir, exe, ext_sdirs[..], sdirs_base_nul);
         var tf: u8[>..] = [];
-        if env("K_TEST_CASE_FN", tf) && tf.len > 0 {
+        if (env("K_TEST_CASE_FN", tf) && tf.len > 0) || (env("K_TEST_DOC_OVERLAY", tf) && tf.len > 0) {
             has_overlay = sh_build_test_overlay_file(file, test_overlay);
         }
         if !sh_program_load(file, sdirs_base_nul[..], fs_dir_of(exe), cfg.fetch_mode,

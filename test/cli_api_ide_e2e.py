@@ -101,7 +101,12 @@ def test_k_api(exe: Path, td: Path) -> None:
     assert rc_bad.returncode == 1, f"k api --check should fail on drift: {rc_bad.returncode}"
     assert "API contract drift detected" in rc_bad.stderr, rc_bad.stderr
     assert "-" in rc_bad.stderr and "+" in rc_bad.stderr, rc_bad.stderr
-    print("  [PASS] Track 1: k api (.ki, --json, --include-docs, --only, --write, --check drift)")
+    # 5. Ill-typed file fails closed in `k api`
+    bad_api = td / "bad_api.k"
+    bad_api.write_text("fn broken(x: i64) -> i64 { return \"bad\"; }\n", encoding="utf-8")
+    r_bad_api = run_k(exe, ["api", "--stdlib", str(STDLIB), str(bad_api)])
+    assert r_bad_api.returncode != 0, "k api must fail closed on type errors"
+    print("  [PASS] Track 1: k api (.ki, --json, --include-docs, --only, --write, --check drift, fail-closed typecheck)")
 
 
 def test_k_ide(exe: Path, td: Path) -> None:
@@ -146,11 +151,43 @@ def test_k_ide(exe: Path, td: Path) -> None:
     assert r_hov.returncode == 0, r_hov.stderr
     assert "helper_sum" in r_hov.stdout and "i64" in r_hov.stdout, r_hov.stdout
 
-    # symbols workspace query
+    # symbols workspace query (explicit file + optional default `.` dir)
     r_sym = run_k(exe, ["ide", "symbols", "helper", str(f), "--stdlib", str(STDLIB)])
     assert r_sym.returncode == 0, r_sym.stderr
     assert "helper_sum" in r_sym.stdout, r_sym.stdout
-    print("  [PASS] Track 2: k ide (outline, def, refs, hover, symbols in text & --json)")
+
+    # Cross-file def/refs + local shadowing disambiguation + optional root dir for `symbols`
+    ide_dir = td / "ide_proj"
+    ide_dir.mkdir()
+    (ide_dir / "helper_mod.k").write_text(
+        "namespace hm;\n"
+        "fn target_val() -> i64 { return 7; }\n",
+        encoding="utf-8",
+    )
+    main_ide = ide_dir / "main.k"
+    main_ide.write_text(
+        "import std;\n"
+        "import .helper_mod;\n"
+        "fn main() {\n"
+        "    let x = hm::target_val();\n"
+        "    let target_val = x + 1;\n"
+        "    print(target_val);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    # Line 4 col 18 is `hm::target_val` -> must jump to helper_mod.k:2
+    r_xdef = run_k(exe, ["ide", "def", "--stdlib", str(STDLIB), f"{main_ide}:4:18"])
+    assert r_xdef.returncode == 0, r_xdef.stderr
+    assert "helper_mod.k:2:" in r_xdef.stdout, r_xdef.stdout
+    # Line 6 col 12 is local `target_val` -> must jump to main.k:5 (NOT helper_mod.k!)
+    r_sdef = run_k(exe, ["ide", "def", "--stdlib", str(STDLIB), f"{main_ide}:6:12"])
+    assert r_sdef.returncode == 0, r_sdef.stderr
+    assert "main.k:5:" in r_sdef.stdout and "helper_mod.k" not in r_sdef.stdout, r_sdef.stdout
+    # Optional 2nd arg for `k ide symbols` (defaults to `.` -> resolves main.k)
+    r_sym_dir = run_k(exe, ["ide", "symbols", "target_val", "--stdlib", str(STDLIB)], cwd=ide_dir)
+    assert r_sym_dir.returncode == 0, r_sym_dir.stderr
+    assert "target_val" in r_sym_dir.stdout, r_sym_dir.stdout
+    print("  [PASS] Track 2: k ide (outline, def, refs, hover, symbols, cross-file & shadowing disambiguation)")
 
 
 def test_inline_snapshots(exe: Path, td: Path) -> None:
@@ -181,15 +218,36 @@ def test_inline_snapshots(exe: Path, td: Path) -> None:
     # 3. Subsequent normal `k test` now passes without --update
     r3 = run_k(exe, ["test", "--stdlib", str(STDLIB), str(tf)])
     assert r3.returncode == 0, f"k test after --update failed: {r3.stdout}\n{r3.stderr}"
-    print("  [PASS] Track 3: k test --update (inline snapshot mismatch -> atomic rewrite -> pass)")
+
+    # 4. Two distinct test functions sharing the same snapshot id `"out"` must NOT clobber each other
+    tf2 = td / "snap_scoped_test.k"
+    tf2.write_text(
+        "import std;\n"
+        "import testing;\n"
+        "fn test_alpha() {\n"
+        "    testing::expect_snapshot(\"out\", \"alpha-new\", \"alpha-old\");\n"
+        "}\n"
+        "fn test_beta() {\n"
+        "    testing::expect_snapshot(\"out\", \"beta-new\", \"beta-old\");\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    r4 = run_k(exe, ["test", "-u", "--json", "--stdlib", str(STDLIB), str(tf2)])
+    assert r4.returncode == 0, f"scoped snapshot update failed: {r4.stdout}\n{r4.stderr}"
+    j4 = json.loads(r4.stdout)
+    assert j4["ok"] is True and j4.get("snapshots_updated") == 2, j4
+    r5 = run_k(exe, ["test", "--stdlib", str(STDLIB), str(tf2)])
+    assert r5.returncode == 0, f"scoped snapshot re-run failed: {r5.stdout}\n{r5.stderr}"
+    print("  [PASS] Track 3: k test --update (inline snapshot mismatch -> fn-scoped atomic rewrite -> pass)")
 
 
 def test_doc_tests(exe: Path, td: Path) -> None:
     df = td / "doc_lib.k"
     df.write_text(
-        "/// Executable run example (auto-wrapped in main):\n"
+        "namespace mydoc;\n"
+        "/// Executable run example calling documented module function directly:\n"
         "/// ```k\n"
-        "/// let x = 21 + 21;\n"
+        "/// let x = mydoc::double_it(21);\n"
         "/// assert(x == 42);\n"
         "/// ```\n"
         "/// Typecheck-only example:\n"
@@ -203,19 +261,19 @@ def test_doc_tests(exe: Path, td: Path) -> None:
         "/// ```k compile_fail\n"
         "/// let bad: i64 = \"not an int\";\n"
         "/// ```\n"
-        "/// Ignored example (never executed):\n"
+        "/// Ignored example (never executed, counted in skipped):\n"
         "/// ```k ignore\n"
         "/// this is not valid K syntax @@@\n"
         "/// ```\n"
-        "fn dummy() -> i64 { return 1; }\n",
+        "fn double_it(n: i64) -> i64 { return n * 2; }\n",
         encoding="utf-8",
     )
 
     r = run_k(exe, ["test", "--doc", "--json", "--stdlib", str(STDLIB), str(df)])
     assert r.returncode == 0, f"k test --doc failed: {r.stdout}\n{r.stderr}"
     j = json.loads(r.stdout)
-    assert j["ok"] is True and j["passed"] == 3 and j["failed"] == 0, j
-    print("  [PASS] Track 4: k test --doc (run, check, compile_fail, ignore)")
+    assert j["ok"] is True and j["passed"] == 3 and j["failed"] == 0 and j["skipped"] == 1, j
+    print("  [PASS] Track 4: k test --doc (auto-import library fn, run, check, compile_fail, ignore->skipped)")
 
 
 def test_readonly_cross_ns(exe: Path, td: Path) -> None:
@@ -303,7 +361,7 @@ def test_slice_match_errors(exe: Path, td: Path) -> None:
 
 
 def main() -> int:
-    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "k"
+    exe = (Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "k").resolve()
     if not exe.exists():
         print(f"error: compiler not found at {exe}", file=sys.stderr)
         return 2

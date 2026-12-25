@@ -14,7 +14,7 @@ readonly struct Account {
 
 struct MixedWallet {
     readonly balance: i64 = 0,
-    label:            i64 = 0,
+    label: i64 = 0,
 }
 
 // Contextual keyword backwards-compatibility: a field literally named `readonly` stays valid!

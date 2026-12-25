@@ -13,6 +13,10 @@ import .program_load;
 import .compiler.ast;
 import .compiler.dump;
 import .compiler.program;
+import .compiler.async_lower;
+import .compiler.resolve;
+import .compiler.fails_lower;
+import .compiler.tc_check;
 import .compiler.lsp_analysis;
 
 const API_KIND_ALIAS:  u8 = 1;
@@ -348,7 +352,13 @@ fn sh_run_api(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var sdirs_nul: u8[>..] = [];
     sh_pl_build_sdirs_nul(sdirs_base[..], sdirs_nul);
     let lerrs = comp_load_program_fs_ov(entry_file[..], sdirs_nul[..], "", false);
-    if lerrs > 0 {
+    if lerrs == 0 {
+        let _ = comp_lower_async_all();
+        let _ = comp_resolve_types();
+        if ast_error_count() == 0 { comp_lower_refinements(); }
+        if ast_error_count() == 0 { let _ = comp_typecheck_program(false, true); }
+    }
+    if lerrs > 0 || ast_error_count() > 0 {
         var diag_out: u8[>..] = [];
         comp_format_diags(entry_file[..], diag_out);
         write_stderr(diag_out[..]);

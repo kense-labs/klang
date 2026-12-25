@@ -11153,6 +11153,36 @@ fn vn_lit_compl(ctx: const VnCtx&, a: u32, b: u32) -> bool {
     return false;
 }
 
+// Sound prefix-UNSAT pruning: if atomic literals in `cube_lits[0..cur]` are already UNSAT,
+// any conjunction extending them is guaranteed UNSAT without splitting downstream OR/De Morgan trees.
+fn vn_check_prefix_unsat(ctx: VnCtx&, cur: i64) -> bool {
+    if cur <= 0 || cur >= ctx.cube_lits.len { return false; }
+    var tail: u32[>..] = [];
+    var ti = cur;
+    while ti < ctx.cube_lits.len {
+        tail.push(ctx.cube_lits[ti]);
+        ti += 1;
+    }
+    ctx.cube_lits.pop_n(ctx.cube_lits.len - cur);
+    let saved_vars = ctx.vars.len;
+    ctx.lo_cur.clear();
+    ctx.hi_cur.clear();
+    var v: i64 = 0;
+    while v < ctx.vars.len {
+        ctx.lo_cur.push(ctx.vars[v].lo);
+        ctx.hi_cur.push(ctx.vars[v].hi);
+        v += 1;
+    }
+    let is_u = vn_cube_check_unsat_core(ctx, ctx.vars.len);
+    ctx.vars.pop_n(ctx.vars.len - saved_vars);
+    var ri: i64 = 0;
+    while ri < tail.len {
+        ctx.cube_lits.push(tail[ri]);
+        ri += 1;
+    }
+    return is_u;
+}
+
 // Explore all disjunctive path cubes of `formula` (`pending` starts at index `idx` in `cube_lits`?
 // Cleaner: pass a queue of pending boolean assertions stored in `ctx.cube_lits` with `pos` cursor!).
 recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn: u32,
@@ -11272,6 +11302,7 @@ recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn:
 
         // 4. Split disjunctions `a || b`
         if n.kind == VN_OR {
+            if vn_check_prefix_unsat(ctx, cur) { return VN_RES_UNSAT; }
             let saved_l = ctx.cube_lits.len;
             let saved_q = ctx.cube_quants.len;
             ctx.cube_lits[cur] = n.a;
@@ -11297,6 +11328,7 @@ recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn:
         if n.kind == VN_NOT {
             let sn = ctx.nodes[n.a as i64];
             if sn.kind == VN_AND {
+                if vn_check_prefix_unsat(ctx, cur) { return VN_RES_UNSAT; }
                 let saved_l = ctx.cube_lits.len;
                 let saved_q = ctx.cube_quants.len;
                 ctx.cube_lits[cur] = vn_mk_bin(ctx, VN_OR, vn_mk_un(ctx, VN_NOT, sn.a), vn_mk_un(ctx, VN_NOT, sn.b));
