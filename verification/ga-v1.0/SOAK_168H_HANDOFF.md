@@ -10,15 +10,15 @@
   - `9d2975f` / `ab6d673` / `cbd7101` Blood-inspired M1–M4 (definition-addressed store, modular `builtin-v6` proof cache, `fails`/`?`/`catch`/`??`, static capabilities `needs`/`provide`, refinement aliases, `testing::{Tape,FakeClock,MemFs,CaptureConsole}`, 10 Z3 soundness theorems)
   - `83bbd1f` `fix(ga): fix kv_store compaction leak & soak bounds, refresh 3-stage fixed point, wire 61 Z3 theorems` (fixed real `kv_store::compact_wal` in-memory pool leak + `soak_service.k` monotonic clock & SLO window caught during the initial 168h attempt!)
 - **Verified Compiler/Runtime**: `k v0.9.3-10-g83bbd1f (runtime ec213ca8a1ab)` (`FIXED_POINT_IDENTICAL` on macOS ARM64 & Linux ARM64; MSVC 19.44 verified on Windows 11 AMD64)
-- **168h Soak Restart (with fixed O(1)-memory `kv_store` + `soak_service`)**: `2026-12-23 20:30 (+08:00)` (`--duration-sec 604800`)
-- **Expected Completion**: `2026-12-30 20:35 (+08:00)`
+- **168h Soak Restart (with fixed O(1)-memory `kv_store` + `soak_service`)**: `2026-12-23 20:30 (+08:00)` (`--duration-sec 604800`); **Linux ARM64 restarted** `2026-12-26 00:10 (+08:00)` after OrbStack VM reboot on `2026-12-25 17:43`
+- **Expected Completion**: macOS & Windows `2026-12-30 20:35 (+08:00)`; Linux `2027-01-02 00:15 (+08:00)`
 
 ## 2. Active Detached 168h Soak Jobs
 
 | Platform | Host / VM | Wrapper PID → Worker PID | Live Log | Output Report Path |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS ARM64** | Local Mac (`caffeinate -i -w 23533` attached, PID `23534`) | `23533` (`PPID=1`) → `23548` (`soak_service`, ~2.2 MB RSS) | `/tmp/klang_soak_168h_macos.log` | `verification/ga-v1.0/soak_macos_arm64.json` |
-| **Linux ARM64** | OrbStack VM `klang-ga-linux` (Ubuntu 24.04, `setsid -f`) | `4983` (`PPID=1`) → `4991` (`soak_service`, ~2.0 MB RSS) | VM `/root/soak_168h_linux.log` | `verification/ga-v1.0/soak_linux_arm64.json` (mounted via `/mnt/mac/...`) |
+| **macOS ARM64** | Local Mac (`caffeinate -i -w 23533` attached, PID `23534`) | `23533` (`PPID=1`) → `23548` (`soak_service`, ~1.3 MB RSS) | `/tmp/klang_soak_168h_macos.log` | `verification/ga-v1.0/soak_macos_arm64.json` |
+| **Linux ARM64** | OrbStack VM `klang-ga-linux` (Ubuntu 24.04, `setsid -f`) | `392` (`PPID=1`) → `401` (`soak_service`, ~1.8 MB RSS) | VM `/root/soak_168h_linux.log` | `verification/ga-v1.0/soak_linux_arm64.json` (mounted via `/mnt/mac/...`) |
 | **Windows 11 AMD64** | SSH host `4090` (WMI `Win32_Process.Create` detached) | `44924` (`python`) → `45104` (`soak_service_168h.exe`, ~5.0 MB WS) | `4090:C:\Temp\soak_168h_win.log` | `4090:C:\Temp\soak_windows_x64.json` |
 
 ## 3. Mid-Run Health Check Commands
