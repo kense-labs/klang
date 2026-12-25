@@ -179,6 +179,7 @@ fn test_time_and_sync() {
     var hos: u8[>..] = [];
     let is_win = host_os(hos) && hos[..] == "windows";
 
+    assert(!sync::cancel_token_valid(sync::cancel_token_none()));
     var tok = sync::cancel_token_new();
     assert(sync::cancel_token_valid(tok));
     assert(!sync::cancel_token_is_canceled(tok));

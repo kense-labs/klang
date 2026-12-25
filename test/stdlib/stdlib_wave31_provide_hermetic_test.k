@@ -1,13 +1,12 @@
-// Wave 31: Transparent Scoped Service Injection (`provide { Fs, Clock, Net }`)
+// Wave 31: Transparent Scoped Service Injection (`provide { Fs, Clock }`)
 // Verifies zero-overhead-when-inactive hermetic testing across:
-//   1. `provide { Fs = &mem }` transparent VFS hooks for unmodified `os::*` calls + nested shadowing
+//   1. `provide { Fs = mem }` transparent VFS hooks for unmodified `os::*` calls + nested shadowing
 //   2. `provide { Clock = &clk }` virtual clock + instant deterministic `tasks::race` / `tasks::timeout`
-//   3. `provide { Net = &lb }` zero-socket in-memory `http::Loopback` dispatch
+// (`provide { Net = lb }` with `http::Loopback` is covered in `test/codegen/provide_net_loopback_test.k`.)
 import std;
 import os;
 import tasks;
 import testing;
-import http.client;
 
 // Unmodified production helper calling real `os::read_file` & `os::write_file`
 fn read_page_size(path: const u8[:]) -> i64 needs { Fs } {
@@ -155,38 +154,8 @@ fn test_provide_virtual_clock_and_det_async() {
     assert(wall_elapsed_ms < 2000);
 }
 
-fn test_provide_http_loopback() {
-    var lb = http::Loopback { .. };
-    http::loopback_route(lb, "GET", "/users/42", 200, "application/json", "{\"id\":42,\"name\":\"Ada\"}");
-    http::loopback_route(lb, "POST", "/orders", 201, "application/json", "{\"ok\":true}");
-
-    provide { Net = lb } {
-        var req = http::Request { method: "GET", url: "http://local.test/users/42", .. };
-        var resp = http::Response { .. };
-        var err: u8[>..] = [];
-        assert(http::request(req, resp, err));
-        assert(resp.status == 200);
-        assert(resp.content_type[..] == "application/json");
-        assert(resp.body[..] == "{\"id\":42,\"name\":\"Ada\"}");
-
-        var req2 = http::Request { method: "POST", url: "http://local.test/orders", .. };
-        assert(http::request(req2, resp, err));
-        assert(resp.status == 201 && resp.body[..] == "{\"ok\":true}");
-
-        var req404 = http::Request { method: "GET", url: "http://local.test/nope", .. };
-        assert(http::request(req404, resp, err));
-        assert(resp.status == 404);
-
-        var bad = http::Request { method: "GET", url: "not-a-url", .. };
-        assert(!http::request(bad, resp, err));
-        assert(err.len > 0);
-    }
-    assert(lb.hits == 3);
-}
-
 fn main() {
     test_provide_memfs_transparent();
     test_provide_virtual_clock_and_det_async();
-    test_provide_http_loopback();
     print("stdlib_wave31_provide_hermetic_test ok");
 }
