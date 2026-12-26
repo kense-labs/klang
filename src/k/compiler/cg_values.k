@@ -584,12 +584,15 @@ fn cg_str_raw(v: const u8[:]) -> CgStr {
     let key = cg_str_add(v);
     let name = cg_unique(cg_cat_si("k_str", g_cg_strdata_cnt));
     let lit = cg_cstr(v);
-    cg_out_s(g_cg_pdata, "static const uint8_t ");
+    cg_out_s(g_cg_pdata, cg_vis_def());
+    cg_out_s(g_cg_pdata, "const uint8_t ");
     cg_out_str(g_cg_pdata, name);
     cg_out_c(g_cg_pdata, '[');
     cg_out_i64(g_cg_pdata, if v.len > 0 { v.len } else { 1 });
-    cg_out_s(g_cg_pdata, "] = ");
+    cg_out_c(g_cg_pdata, ']');
+    cg_out_s(g_cg_pdata, cg_init_open());
     cg_out_str(g_cg_pdata, lit);
+    cg_out_s(g_cg_pdata, cg_init_close());
     cg_out_s(g_cg_pdata, ";\n");
     let expr = cg_cat_s_str_s("((uint8_t *)", name, ")");
     let _ = cg_strmap_put(g_cg_strdata_tbl, g_cg_strdata_cnt, key, expr);
@@ -601,11 +604,14 @@ fn cg_blob_raw(v: const u8[:]) -> CgStr {
     if ok { return g_cg_str_vals[idx as i64]; }
     let key = cg_str_add(v);
     let name = cg_unique(cg_cat_si("k_blob", g_cg_blobdata_cnt));
-    cg_out_s(g_cg_pdata, "static const uint8_t ");
+    cg_out_s(g_cg_pdata, cg_vis_def());
+    cg_out_s(g_cg_pdata, "const uint8_t ");
     cg_out_str(g_cg_pdata, name);
     cg_out_c(g_cg_pdata, '[');
     cg_out_i64(g_cg_pdata, if v.len > 0 { v.len } else { 1 });
-    cg_out_s(g_cg_pdata, "] = {");
+    cg_out_c(g_cg_pdata, ']');
+    cg_out_s(g_cg_pdata, cg_init_open());
+    cg_out_c(g_cg_pdata, '{');
     var i: i64 = 0;
     while i < v.len {
         if (i % 24) == 0 { cg_out_s(g_cg_pdata, "\n   "); }
@@ -614,7 +620,9 @@ fn cg_blob_raw(v: const u8[:]) -> CgStr {
         cg_out_c(g_cg_pdata, ',');
         i += 1;
     }
-    cg_out_s(g_cg_pdata, "\n};\n");
+    cg_out_s(g_cg_pdata, "\n}");
+    cg_out_s(g_cg_pdata, cg_init_close());
+    cg_out_s(g_cg_pdata, ";\n");
     let expr = cg_cat_s_str_s("((uint8_t *)", name, ")");
     let _ = cg_strmap_put(g_cg_blobdata_tbl, g_cg_blobdata_cnt, key, expr);
     return expr;
@@ -646,12 +654,15 @@ fn cg_gen_str_bytes(sl_nid: u32) -> CgStr {
         }
         g_cg_tmp2.append(sval);
         let lit = cg_cstr(g_cg_tmp2[..]);
-        cg_out_s(g_cg_pdata, "static const uint8_t ");
+        cg_out_s(g_cg_pdata, cg_vis_def());
+        cg_out_s(g_cg_pdata, "const uint8_t ");
         cg_out_str(g_cg_pdata, name);
         cg_out_c(g_cg_pdata, '[');
         cg_out_i64(g_cg_pdata, g_cg_tmp2.len);
-        cg_out_s(g_cg_pdata, "] = ");
+        cg_out_c(g_cg_pdata, ']');
+        cg_out_s(g_cg_pdata, cg_init_open());
         cg_out_str(g_cg_pdata, lit);
+        cg_out_s(g_cg_pdata, cg_init_close());
         cg_out_s(g_cg_pdata, ";\n");
     } else {
         let lit = cg_cstr(sval);

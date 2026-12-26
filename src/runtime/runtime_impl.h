@@ -872,7 +872,10 @@ static K_NORETURN void k_end(int code) {
     k_jit_exit(code);
 #else
     if (!k_end_first()) k_park();
-    fflush(NULL);
+    /* Flush only stdout/stderr: fflush(NULL) locks every FILE* (including
+       stdin on macOS/BSD), deadlocking when a reader thread blocks on stdin. */
+    fflush(stdout);
+    fflush(stderr);
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
         if (k_current_thread_id < 0) exit(code);
         __llvm_profile_write_file();

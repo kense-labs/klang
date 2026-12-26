@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Runtime Safety, Compiler/LSP 6.9× Speedup, Sharded `--split-c` Codegen, Native `f"..."` Parity & Expanded `k fix`
+
+- **Runtime `stdin` Deadlock Fix on Exit/Abort (`src/runtime/runtime_impl.h`, `src/jit_runtime.c`, `test/runtime_kend_stdin_deadlock_test.py`)**:
+  - Replaced `fflush(NULL)` with `fflush(stdout); fflush(stderr);` in `k_end()` and `k_jit_run()`, eliminating permanent macOS/BSD `flockfile(stdin)` deadlocks at 0% CPU when a background thread (such as `k lsp`'s stdin reader) is blocked on `stdin` while the main thread calls `exit()` or `abort()`.
+- **Compiler & LSP Major Performance Optimization (`src/k/compiler/{tc_state,tc_types,tc_safety,tc_shrink,lsp_meta,lsp_finalize}.k`)**:
+  - Added per-`TcStructInst` memoized caches (`reached_*`, `onearr_*`, `gselems_*`, `refpts_*`, `canon_tid`), primitive early-exits (`tc_kind_may_hold_array` / `tc_kind_may_reach_array` SMT-verified in `selfhost.k`), `tc_type_eq` struct/enum fast paths, canonicalized `tc_can_contain` / `tc_grow_shrink_contains_walk` / `tc_reaches_through_refs` keys, full-walk `tc_stable_ready` memoization, intrusive per-container `TcVar.store_head` linked lists for `tc_gr_holds`, intrusive `g_tc_fn_specs[fn_id]` traversal in `lsp_collect_spec_lines`, and lazy per-file `LspFnExtCache` indexing in `lsp_fns_around`.
+  - Measured Release (`-O3`) speedup: `k lsp` analysis on `kgame` dropped from **`26.15s` → `3.77s` (`6.94×` faster)**; `k check src/k/selfhost.k` dropped from **`15.84s` → `7.27s` (`2.18×` faster)**.
+- **Sharded C11 Codegen (`--split-c <N>`) & 8-Shard Parallel Bootstrap (`src/k/compiler/cg_*.k`, `src/k/{selfhost,cli_main,cli_help}.k`, `src/runtime/runtime{,_tasks}.h`, `src/jit_runtime.c`, `bootstrap/k_selfhost_{h,common.h,00..07.c}`, `CMakeLists.txt`, `test/cli_split_c_e2e.py`, `docs/{,zh/}command_line.md`)**:
+  - Added `--split-c <N>` (`1..64`, default `1`, with `cg_split_c_valid` and `cg_shard_bucket` SMT-verified in `selfhost.k`) emitting a shared `<stem>_common.h` plus `N` balanced C translation units (`<stem>_00.c`..`<stem>_{N-1}.c`) for deterministic parallel multi-core C compilation.
+  - Replaced the single `60.64 MB` `bootstrap/k_selfhost.c` seed with 8 shards (`7.0–8.2 MB` each), eliminating GitHub `GH001` >50 MB push warnings and enabling parallel Stage-0 and Stage-1 builds with a verified 10/10 byte-for-byte 3-stage fixed point.
+- **Native Backend `B_STR` / `f"..."` Parity (`src/k/compiler/mc_lower.k`, `test/diff_backends.py`)**:
+  - Implemented `B_STR` (`str(...)` and `f"..."` string interpolation for `const u8[:]`, `u64`, `i64`, `bool`, `f64`) across ARM64 (macOS + Linux AAPCS64) and x86_64 (Linux SysV + Windows x64), plus fixed Linux ARM64 `fmov d0` marshaling in `__k_rt_print_f64`; enabled `check_native=True` on `diff_backends.py` section #39 (39/39 full 5-backend parity).
+- **Expanded `k fix` Machine-Applicable Quick Fixes (`src/k/compiler/{ast,parser,tc_check,tc_safety}.k`, `test/cli_fix_e2e.py`)**:
+  - Added exact `TK_FN` keyword tracking (`fn_kw_line`/`fn_kw_col`) and zero-false-positive auto-fixes for missing `recursive` modifiers on recursive call cycles (`pure fn` → `pure recursive fn`) and unambiguous explicit `as <T>` casts on narrowing/sign/float-to-int/f64-to-f32 conversions.
+
 ## v0.9.4 (2026-12-26)
 
 ### LSP Stability & Runtime Determinism

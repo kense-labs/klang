@@ -10070,6 +10070,11 @@ recursive fn tc_prepare_spec(fn_id: u32, arg_base: i64, arg_cnt: i64, nwritten: 
                     g_tc_msg.append(ast_str(f.name));
                     g_tc_msg.append(", which is not declared `recursive fn` (§7.8)");
                     tc_error_node(call_nid, g_tc_msg[..]);
+                    if f.fn_kw_line > 0 && (f.flags & (FNF_INLINE | FNF_ASYNC | FNF_THREAD | FNF_SPEC)) == 0 {
+                        ast_attach_last_diag_fix("Add 'recursive' modifier", f.fileidx,
+                                                 f.fn_kw_line, f.fn_kw_col,
+                                                 f.fn_kw_line, f.fn_kw_col, "recursive ");
+                    }
                     return NO_ID;
                 }
                 var rfi_c: i64 = g_tc_frames.len - 1;

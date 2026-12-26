@@ -3384,7 +3384,8 @@ fn cg_render_fn(tid: u32, fileidx: i32, line: u32) -> CgStr {
              else if cg_is_bytes_t(tid) { cg_str_add("uint8_t *") }
              else { cg_cat_sc(cg_ct0(tid), " *") };
     let off = cg_str_begin();
-    cg_str_push_s("static void ");
+    cg_str_push_s(cg_vis_fn());
+    cg_str_push_s("void ");
     cg_str_push_str(name);
     cg_str_push_s("(k_rref k_out, ");
     cg_str_push_str(vt);
@@ -4123,9 +4124,13 @@ fn cg_queue_for(tid: u32) -> CgStr {
     let ok, existing = cg_strmap_get(g_cg_queues_tbl[..], m);
     if ok { return existing; }
     let name = cg_unique(cg_cat_ss("k_q_", m));
-    cg_out_s(g_cg_data, "static k_queue ");
+    cg_out_s(g_cg_data, cg_vis_def());
+    cg_out_s(g_cg_data, "k_queue ");
     cg_out_str(g_cg_data, name);
-    cg_out_s(g_cg_data, " = K_QUEUE_INIT;\n");
+    cg_out_s(g_cg_data, cg_init_open());
+    cg_out_s(g_cg_data, "K_QUEUE_INIT");
+    cg_out_s(g_cg_data, cg_init_close());
+    cg_out_s(g_cg_data, ";\n");
     let _ = cg_strmap_put(g_cg_queues_tbl, g_cg_queues_cnt, m, name);
     return name;
 }
@@ -5372,7 +5377,8 @@ fn cg_ensure_thread_thunk(sp: u32) -> CgStr {
     let sf = g_ast_fns[g_tc_specs[sp as i64].fn_id as i64];
     let name = cg_unique(cg_cat_ss("k_tmain_", cg_sanitize_ns_ast(sf.ns, sf.name)));
     g_cg_thunk[sp as i64] = name;
-    cg_out_s(g_cg_protos, "static void ");
+    cg_out_s(g_cg_protos, cg_vis_fn());
+    cg_out_s(g_cg_protos, "void ");
     cg_out_str(g_cg_protos, name);
     cg_out_s(g_cg_protos, "(uint8_t *p);\n");
     return name;
@@ -7756,11 +7762,13 @@ recursive fn cg_task_holder_visitor(tid: u32) -> CgStr {
     if ok { return existing; }
     let name = cg_unique_s("k_task_visit_holder");
     let _ = cg_strmap_put(g_cg_thv_tbl, g_cg_thv_cnt, ct, name);
-    cg_out_s(g_cg_protos, "static void ");
+    cg_out_s(g_cg_protos, cg_vis_fn());
+    cg_out_s(g_cg_protos, "void ");
     cg_out_str(g_cg_protos, name);
     cg_out_s(g_cg_protos, "(k_task_holder_graph *, const void *);\n");
     let mark = cg_nest_mark();
-    cg_nest_s("static void ");
+    cg_nest_s(cg_vis_fn());
+    cg_nest_s("void ");
     cg_nest_str(name);
     cg_nest_s("(k_task_holder_graph *graph, const void *address) {\n    const ");
     cg_nest_str(ct);
@@ -9094,7 +9102,13 @@ fn cg_callable_thunk(target: u32, owning: bool) -> CgStr {
     let sp = g_tc_specs[target as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
     let info = g_cg_sinfo[target as i64];
-    cg_out_s(g_cg_callable_code, "static void ");
+    if g_cg_opts.split_c > 1 {
+        cg_out_s(g_cg_protos, "K_SHARD_FN void ");
+        cg_out_str(g_cg_protos, name);
+        cg_out_s(g_cg_protos, "(const void *environment, void *const *inputs, void *const *results, int64_t sp, const k_loc *at);\n");
+    }
+    cg_out_s(g_cg_callable_code, cg_vis_fn());
+    cg_out_s(g_cg_callable_code, "void ");
     cg_out_str(g_cg_callable_code, name);
     cg_out_s(g_cg_callable_code, "(const void *environment, void *const *inputs, void *const *results, int64_t sp, const k_loc *at) {\n");
     let abase = g_cg_b_str2.len;
@@ -9830,7 +9844,7 @@ fn cg_extern_proto(sp_id: u32, out: u8[>..]&) {
         return;
     }
     let dynamic = sf.dylib.len > 0;
-    if dynamic { cg_out_s(out, "static "); }
+    if dynamic { cg_out_s(out, cg_vis_def()); }
     cg_out_str(out, ret);
     if dynamic {
         cg_out_s(out, " (*");
@@ -10675,7 +10689,7 @@ recursive fn cg_emit_dispatch(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: 
                    }
                    g_cg_disp_entries.push(CgDispEntry { specs_off: soff, specs_len: ci.dispatch_len, cname: dname });
                    let pt_ct = cg_ct0(st);
-                   cg_out_s(g_cg_protos, "static ");
+                   cg_out_s(g_cg_protos, cg_vis_fn());
                    cg_out_str(g_cg_protos, ret);
                    cg_out_c(g_cg_protos, ' ');
                    cg_out_str(g_cg_protos, dname);
@@ -10683,7 +10697,7 @@ recursive fn cg_emit_dispatch(call_nid: u32, d0: CgDst, dst_base: i64, dst_len: 
                    cg_out_str(g_cg_protos, pt_ct);
                    cg_out_s(g_cg_protos, " p);\n");
 
-                   cg_out_s(g_cg_dispcode, "static ");
+                   cg_out_s(g_cg_dispcode, cg_vis_fn());
                    cg_out_str(g_cg_dispcode, ret);
                    cg_out_c(g_cg_dispcode, ' ');
                    cg_out_str(g_cg_dispcode, dname);

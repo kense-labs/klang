@@ -107,6 +107,11 @@ var g_mc_rt_print_f64:    u32 = NO_ID;
 var g_mc_rt_abort:        u32 = NO_ID;
 var g_mc_rt_vec_ensure:   u32 = NO_ID;
 var g_mc_rt_slice_eq:     u32 = NO_ID;
+var g_mc_rt_str_bytes:    u32 = NO_ID;
+var g_mc_rt_str_u64:      u32 = NO_ID;
+var g_mc_rt_str_i64:      u32 = NO_ID;
+var g_mc_rt_str_bool:     u32 = NO_ID;
+var g_mc_rt_str_f64:      u32 = NO_ID;
 var g_mc_rt_init_globals: u32 = NO_ID;
 
 // Rodata offsets for runtime strings
@@ -919,6 +924,171 @@ fn mc_emit_runtime_helpers_x64() {
     x64_bind_label(se_no);
     x64_xor_r32_r32(X64_RAX, X64_RAX);
     x64_ret();
+
+    // 11. __k_rt_str_bytes(V0=hdr_ptr[RAX], V1=src_ptr[RDI], V2=src_len[RSI])
+    x64_bind_label(g_mc_rt_str_bytes);
+    let sb_done = x64_new_label();
+    x64_cmp_imm(X64_RSI, 0);
+    x64_jcc_lbl(XCC_LE, sb_done);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 32);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_st_mem(X64_R12, X64_RBP, -16, 8);
+    x64_st_mem(X64_R13, X64_RBP, -24, 8);
+    x64_mov_rr(X64_RBX, X64_RAX); // hdr
+    x64_mov_rr(X64_R12, X64_RDI); // src
+    x64_mov_rr(X64_R13, X64_RSI); // len
+    x64_ld_mem(X64_R9, X64_RBX, 8, 8, false);
+    x64_mov_rr(X64_RSI, X64_R9);
+    x64_add_rr(X64_RSI, X64_R13); // need_cap = old_len + src_len
+    x64_mov_rr(X64_RAX, X64_RBX);
+    x64_mov_i64(X64_RDI, 1);
+    x64_call_lbl(g_mc_rt_vec_ensure);
+    x64_ld_mem(X64_RAX, X64_RBX, 0, 8, false); // dst_ptr
+    x64_ld_mem(X64_R9, X64_RBX, 8, 8, false);  // old_len
+    x64_mov_rr(X64_R10, X64_R9);
+    x64_add_rr(X64_R10, X64_R13);
+    x64_st_mem(X64_R10, X64_RBX, 8, 8);
+    x64_add_rr(X64_RAX, X64_R9);               // dst = dst_ptr + old_len
+    x64_mov_rr(X64_RDI, X64_R12);              // src
+    x64_mov_rr(X64_RSI, X64_R13);              // len
+    mi_call_c_i3(g_mc_imp_memcpy, 3);
+    x64_ld_mem(X64_R13, X64_RBP, -24, 8, false);
+    x64_ld_mem(X64_R12, X64_RBP, -16, 8, false);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_bind_label(sb_done);
+    x64_ret();
+
+    // 12. __k_rt_str_u64(V0=hdr_ptr[RAX], V1=val[RDI])
+    x64_bind_label(g_mc_rt_str_u64);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 48);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_mov_rr(X64_RBX, X64_RAX);
+    x64_mov_rr(X64_RAX, X64_RDI);
+    x64_lea_disp(X64_RSI, X64_RBP, -16); // end
+    x64_mov_rr(X64_RDI, X64_RSI);        // cur
+    x64_mov_i64(X64_R8, 10);
+    let su_loop = x64_new_label();
+    x64_bind_label(su_loop);
+    x64_xor_r32_r32(X64_RDX, X64_RDX);
+    x64_div(X64_R8);
+    x64_add_imm(X64_RDX, 48);
+    x64_sub_imm(X64_RDI, 1);
+    x64_st_mem(X64_RDX, X64_RDI, 0, 1);
+    x64_test_rr(X64_RAX, X64_RAX);
+    x64_jcc_lbl(XCC_NE, su_loop);
+    x64_sub_rr(X64_RSI, X64_RDI); // len = end - cur
+    x64_mov_rr(X64_RAX, X64_RBX);
+    x64_call_lbl(g_mc_rt_str_bytes);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
+
+    // 13. __k_rt_str_i64(V0=hdr_ptr[RAX], V1=val[RDI])
+    x64_bind_label(g_mc_rt_str_i64);
+    x64_cmp_imm(X64_RDI, 0);
+    x64_jcc_lbl(XCC_GE, g_mc_rt_str_u64);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 32);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_st_mem(X64_R12, X64_RBP, -16, 8);
+    x64_mov_rr(X64_RBX, X64_RAX);
+    x64_neg(X64_RDI);
+    x64_mov_rr(X64_R12, X64_RDI);
+    x64_mov_i64(X64_R9, 45);
+    x64_st_mem(X64_R9, X64_RBP, -24, 1);
+    x64_mov_rr(X64_RAX, X64_RBX);
+    x64_lea_disp(X64_RDI, X64_RBP, -24);
+    x64_mov_i64(X64_RSI, 1);
+    x64_call_lbl(g_mc_rt_str_bytes);
+    x64_mov_rr(X64_RAX, X64_RBX);
+    x64_mov_rr(X64_RDI, X64_R12);
+    x64_call_lbl(g_mc_rt_str_u64);
+    x64_ld_mem(X64_R12, X64_RBP, -16, 8, false);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
+
+    // 14. __k_rt_str_bool(V0=hdr_ptr[RAX], V1=val[RDI])
+    x64_bind_label(g_mc_rt_str_bool);
+    let sbool_f = x64_new_label();
+    x64_test_rr(X64_RDI, X64_RDI);
+    x64_jcc_lbl(XCC_E, sbool_f);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_true);
+    x64_mov_i64(X64_RSI, 4);
+    x64_jmp_lbl(g_mc_rt_str_bytes);
+    x64_bind_label(sbool_f);
+    x64_lea_rel(X64_RDI, REL_RODATA, g_mc_ro_false);
+    x64_mov_i64(X64_RSI, 5);
+    x64_jmp_lbl(g_mc_rt_str_bytes);
+
+    // 15. __k_rt_str_f64(V0=hdr_ptr[RAX], V1=f64_bits[RDI])
+    x64_bind_label(g_mc_rt_str_f64);
+    x64_push(X64_RBP);
+    x64_mov_rr(X64_RBP, X64_RSP);
+    x64_sub_imm(X64_RSP, 80);
+    x64_st_mem(X64_RBX, X64_RBP, -8, 8);
+    x64_mov_rr(X64_RBX, X64_RAX);
+    if mi_is_win() {
+        x64_movq_xmm_gp(3, X64_RDI);
+        x64_mov_rr(X64_R9, X64_RDI);
+        x64_lea_disp(X64_RCX, X64_RBP, -80);
+        x64_mov_i64(X64_RDX, 64);
+        x64_lea_rel(X64_R8, REL_RODATA, g_mc_ro_f64_fmt);
+        x64_sub_imm(X64_RSP, 32);
+        x64_call_import(g_mc_imp_snprintf);
+        x64_add_imm(X64_RSP, 32);
+    } else {
+        x64_movq_xmm_gp(0, X64_RDI);
+        x64_lea_disp(X64_RDI, X64_RBP, -80);
+        x64_mov_i64(X64_RSI, 64);
+        x64_lea_rel(X64_RDX, REL_RODATA, g_mc_ro_f64_fmt);
+        x64_mov_i64(X64_RAX, 1);
+        x64_call_import(g_mc_imp_snprintf);
+    }
+    x64_sxtw(X64_RAX, X64_RAX);
+    let sf_done = x64_new_label();
+    x64_cmp_imm(X64_RAX, 0);
+    x64_jcc_lbl(XCC_LE, sf_done);
+    x64_lea_disp(X64_RDI, X64_RBP, -80);
+    x64_mov_rr(X64_R9, X64_RDI);
+    x64_mov_rr(X64_R10, X64_RAX);
+    let sf_scan = x64_new_label();
+    let sf_write = x64_new_label();
+    x64_bind_label(sf_scan);
+    x64_test_rr(X64_R10, X64_R10);
+    x64_jcc_lbl(XCC_E, sf_write);
+    x64_ld_mem(X64_R11, X64_R9, 0, 1, false);
+    x64_cmp_imm(X64_R11, 46); x64_jcc_lbl(XCC_E, sf_write);
+    x64_cmp_imm(X64_R11, 101); x64_jcc_lbl(XCC_E, sf_write);
+    x64_cmp_imm(X64_R11, 69); x64_jcc_lbl(XCC_E, sf_write);
+    x64_cmp_imm(X64_R11, 110); x64_jcc_lbl(XCC_E, sf_write);
+    x64_cmp_imm(X64_R11, 105); x64_jcc_lbl(XCC_E, sf_write);
+    x64_add_imm(X64_R9, 1);
+    x64_sub_imm(X64_R10, 1);
+    x64_test_rr(X64_R10, X64_R10);
+    x64_jcc_lbl(XCC_NE, sf_scan);
+    x64_mov_i64(X64_R11, 46); x64_st_mem(X64_R11, X64_R9, 0, 1);
+    x64_mov_i64(X64_R11, 48); x64_st_mem(X64_R11, X64_R9, 1, 1);
+    x64_add_imm(X64_RAX, 2);
+    x64_bind_label(sf_write);
+    x64_mov_rr(X64_RSI, X64_RAX);
+    x64_mov_rr(X64_RAX, X64_RBX);
+    x64_lea_disp(X64_RDI, X64_RBP, -80);
+    x64_call_lbl(g_mc_rt_str_bytes);
+    x64_bind_label(sf_done);
+    x64_ld_mem(X64_RBX, X64_RBP, -8, 8, false);
+    x64_mov_rr(X64_RSP, X64_RBP);
+    x64_pop(X64_RBP);
+    x64_ret();
 }
 
 fn mc_emit_runtime_helpers() {
@@ -943,6 +1113,11 @@ fn mc_emit_runtime_helpers() {
     g_mc_rt_abort = mi_new_label();
     g_mc_rt_vec_ensure = mi_new_label();
     g_mc_rt_slice_eq = mi_new_label();
+    g_mc_rt_str_bytes = mi_new_label();
+    g_mc_rt_str_u64 = mi_new_label();
+    g_mc_rt_str_i64 = mi_new_label();
+    g_mc_rt_str_bool = mi_new_label();
+    g_mc_rt_str_f64 = mi_new_label();
     g_mc_rt_init_globals = mi_new_label();
 
     if mi_is_x64() {
@@ -1087,7 +1262,8 @@ fn mc_emit_runtime_helpers() {
     a64_stp_pre(R_X29, R_X30, R_SP, -16);
     a64_mov_sp(R_X29, R_SP);
     a64_sub_imm(R_SP, R_SP, 80, false);
-    a64_str64_uoff(R_X0, R_SP, 0);          // vararg 0: double bits on stack
+    if mi_is_linux() { a64_fmov_d_from_x(0, R_X0); }
+    else { a64_str64_uoff(R_X0, R_SP, 0); } // vararg 0: double bits on stack (Apple ARM64) or d0 (AAPCS64)
     a64_add_imm(R_X0, R_SP, 16, false);     // buf[64]
     a64_mov_i64(R_X1, 64);
     a64_adrp_add(R_X2, REL_RODATA, g_mc_ro_f64_fmt);
@@ -1215,6 +1391,147 @@ fn mc_emit_runtime_helpers() {
     a64_ret();
     mc_bind_label(se_no);
     a64_mov_i64(R_X0, 0);
+    a64_ret();
+
+    // 11. __k_rt_str_bytes(x0=hdr_ptr, x1=src_ptr, x2=src_len)
+    mc_bind_label(g_mc_rt_str_bytes);
+    let sb_done = mc_new_label();
+    a64_cmp_imm(R_X2, 0);
+    a64_bcond_lbl(CC_LE, sb_done);
+    a64_stp_pre(R_X29, R_X30, R_SP, -16);
+    a64_mov_sp(R_X29, R_SP);
+    a64_stp_pre(R_X19, R_X20, R_SP, -16);
+    a64_stp_pre(R_X21, R_X22, R_SP, -16);
+    a64_mov(R_X19, R_X0); // hdr
+    a64_mov(R_X20, R_X1); // src
+    a64_mov(R_X21, R_X2); // len
+    a64_ld_mem(R_X9, R_X19, 8, 8, false);
+    a64_add_reg(R_X2, R_X9, R_X21);
+    a64_mov_i64(R_X1, 1);
+    a64_mov(R_X0, R_X19);
+    a64_bl_lbl(g_mc_rt_vec_ensure);
+    a64_ld_mem(R_X0, R_X19, 0, 8, false);
+    a64_ld_mem(R_X9, R_X19, 8, 8, false);
+    a64_add_reg(R_X10, R_X9, R_X21);
+    a64_st_mem(R_X10, R_X19, 8, 8);
+    a64_add_reg(R_X0, R_X0, R_X9);
+    a64_mov(R_X1, R_X20);
+    a64_mov(R_X2, R_X21);
+    a64_bl_import(g_mc_imp_memcpy);
+    a64_ldp_post(R_X21, R_X22, R_SP, 16);
+    a64_ldp_post(R_X19, R_X20, R_SP, 16);
+    a64_ldp_post(R_X29, R_X30, R_SP, 16);
+    mc_bind_label(sb_done);
+    a64_ret();
+
+    // 12. __k_rt_str_u64(x0=hdr_ptr, x1=val)
+    mc_bind_label(g_mc_rt_str_u64);
+    a64_stp_pre(R_X29, R_X30, R_SP, -16);
+    a64_mov_sp(R_X29, R_SP);
+    a64_stp_pre(R_X19, R_X20, R_SP, -16);
+    a64_sub_imm(R_SP, R_SP, 32, false);
+    a64_mov(R_X19, R_X0); // hdr
+    a64_mov(R_X0, R_X1);  // val
+    a64_add_imm(R_X1, R_SP, 32, false);
+    a64_mov(R_X2, R_X1);
+    a64_mov_i64(R_X3, 10);
+    let su_loop = mc_new_label();
+    mc_bind_label(su_loop);
+    a64_udiv(R_X4, R_X0, R_X3);
+    a64_msub(R_X5, R_X4, R_X3, R_X0);
+    a64_add_imm(R_X5, R_X5, 48, false);
+    a64_sub_imm(R_X2, R_X2, 1, false);
+    a64_st_mem(R_X5, R_X2, 0, 1);
+    a64_mov(R_X0, R_X4);
+    a64_cbnz_lbl(R_X0, su_loop);
+    a64_sub_reg(R_X2, R_X1, R_X2);
+    a64_sub_reg(R_X1, R_X1, R_X2);
+    a64_mov(R_X0, R_X19);
+    a64_bl_lbl(g_mc_rt_str_bytes);
+    a64_add_imm(R_SP, R_SP, 32, false);
+    a64_ldp_post(R_X19, R_X20, R_SP, 16);
+    a64_ldp_post(R_X29, R_X30, R_SP, 16);
+    a64_ret();
+
+    // 13. __k_rt_str_i64(x0=hdr_ptr, x1=val)
+    mc_bind_label(g_mc_rt_str_i64);
+    a64_cmp_imm(R_X1, 0);
+    a64_bcond_lbl(CC_GE, g_mc_rt_str_u64);
+    a64_stp_pre(R_X29, R_X30, R_SP, -16);
+    a64_mov_sp(R_X29, R_SP);
+    a64_stp_pre(R_X19, R_X20, R_SP, -16);
+    a64_sub_imm(R_SP, R_SP, 16, false);
+    a64_mov(R_X19, R_X0);
+    a64_neg(R_X20, R_X1);
+    a64_mov_i64(R_X9, 45);
+    a64_st_mem(R_X9, R_SP, 0, 1);
+    a64_mov(R_X0, R_X19);
+    a64_mov_sp(R_X1, R_SP);
+    a64_mov_i64(R_X2, 1);
+    a64_bl_lbl(g_mc_rt_str_bytes);
+    a64_mov(R_X0, R_X19);
+    a64_mov(R_X1, R_X20);
+    a64_bl_lbl(g_mc_rt_str_u64);
+    a64_add_imm(R_SP, R_SP, 16, false);
+    a64_ldp_post(R_X19, R_X20, R_SP, 16);
+    a64_ldp_post(R_X29, R_X30, R_SP, 16);
+    a64_ret();
+
+    // 14. __k_rt_str_bool(x0=hdr_ptr, x1=val)
+    mc_bind_label(g_mc_rt_str_bool);
+    let sbool_f = mc_new_label();
+    a64_cbz_lbl(R_X1, sbool_f);
+    a64_adrp_add(R_X1, REL_RODATA, g_mc_ro_true);
+    a64_mov_i64(R_X2, 4);
+    a64_b_lbl(g_mc_rt_str_bytes);
+    mc_bind_label(sbool_f);
+    a64_adrp_add(R_X1, REL_RODATA, g_mc_ro_false);
+    a64_mov_i64(R_X2, 5);
+    a64_b_lbl(g_mc_rt_str_bytes);
+
+    // 15. __k_rt_str_f64(x0=hdr_ptr, x1=f64_bits)
+    mc_bind_label(g_mc_rt_str_f64);
+    a64_stp_pre(R_X29, R_X30, R_SP, -16);
+    a64_mov_sp(R_X29, R_SP);
+    a64_stp_pre(R_X19, R_X20, R_SP, -16);
+    a64_sub_imm(R_SP, R_SP, 80, false);
+    a64_mov(R_X19, R_X0);
+    if mi_is_linux() { a64_fmov_d_from_x(0, R_X1); }
+    else { a64_str64_uoff(R_X1, R_SP, 0); }
+    a64_add_imm(R_X0, R_SP, 16, false);
+    a64_mov_i64(R_X1, 64);
+    a64_adrp_add(R_X2, REL_RODATA, g_mc_ro_f64_fmt);
+    a64_bl_import(g_mc_imp_snprintf);
+    let sf_done = mc_new_label();
+    a64_cmp_imm(R_X0, 0);
+    a64_bcond_lbl(CC_LE, sf_done);
+    a64_add_imm(R_X9, R_SP, 16, false);
+    a64_mov(R_X10, R_X0);
+    let sf_scan = mc_new_label();
+    let sf_write = mc_new_label();
+    mc_bind_label(sf_scan);
+    a64_cbz_lbl(R_X10, sf_write);
+    a64_ld_mem(R_X11, R_X9, 0, 1, false);
+    a64_cmp_imm(R_X11, 46); a64_bcond_lbl(CC_EQ, sf_write);
+    a64_cmp_imm(R_X11, 101); a64_bcond_lbl(CC_EQ, sf_write);
+    a64_cmp_imm(R_X11, 69); a64_bcond_lbl(CC_EQ, sf_write);
+    a64_cmp_imm(R_X11, 110); a64_bcond_lbl(CC_EQ, sf_write);
+    a64_cmp_imm(R_X11, 105); a64_bcond_lbl(CC_EQ, sf_write);
+    a64_add_imm(R_X9, R_X9, 1, false);
+    a64_sub_imm(R_X10, R_X10, 1, false);
+    a64_cbnz_lbl(R_X10, sf_scan);
+    a64_mov_i64(R_X11, 46); a64_st_mem(R_X11, R_X9, 0, 1);
+    a64_mov_i64(R_X11, 48); a64_st_mem(R_X11, R_X9, 1, 1);
+    a64_add_imm(R_X0, R_X0, 2, false);
+    mc_bind_label(sf_write);
+    a64_mov(R_X2, R_X0);
+    a64_add_imm(R_X1, R_SP, 16, false);
+    a64_mov(R_X0, R_X19);
+    a64_bl_lbl(g_mc_rt_str_bytes);
+    mc_bind_label(sf_done);
+    a64_add_imm(R_SP, R_SP, 80, false);
+    a64_ldp_post(R_X19, R_X20, R_SP, 16);
+    a64_ldp_post(R_X29, R_X30, R_SP, 16);
     a64_ret();
 }
 
@@ -3398,6 +3715,87 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             g_mc_arg_slots.pop_n(acnt);
             g_mc_arg_is_addr.pop_n(acnt);
             mi_bl_lbl(g_mc_rt_print_nl);
+            g_mc_call_args.pop_n(acnt);
+            return;
+        }
+        if bi == B_STR {
+            let pbase = g_mc_arg_slots.len;
+            var ai: i64 = 0;
+            while ai < acnt {
+                g_mc_arg_slots.push(0);
+                g_mc_arg_is_addr.push(0);
+                ai += 1;
+            }
+            ai = 0;
+            while ai < acnt {
+                let anid = g_mc_call_args[abase + ai];
+                let ty = tc_get_node_ty(anid);
+                if ty != NO_ID {
+                    let t0 = g_ast_types[ty as i64];
+                    let eff_ty = if t0.kind == TY_REF { t0.sub } else { ty };
+                    let t = g_ast_types[eff_ty as i64];
+                    if t.kind == TY_INT {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = if mc_int_signed(t.storage) { 1 } else { 2 };
+                    } else if t.kind == TY_BOOL {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 3;
+                    } else if t.kind == TY_FLT {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        if t.storage == FS_F32 { mi_flt_cvt(R_X0, false); }
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 4;
+                    } else if (t.kind == TY_SLICE || t.kind == TY_ARRAY) &&
+                              g_ast_types[t.sub as i64].kind == TY_INT && g_ast_types[t.sub as i64].storage == IS_U8 {
+                        let sl = mc_alloc_slot(16, 8);
+                        let base_ty = mc_eval_addr(anid, true);
+                        mc_load_view_from_addr(R_X0, base_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        mi_st_mem(R_X1, R_X29, sl + 8, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 5;
+                    } else {
+                        let an = g_ast_nodes[anid as i64];
+                        mc_fail(an.fileidx, an.line, "unsupported argument type for str() in native backend");
+                    }
+                }
+                ai += 1;
+            }
+            if ret_slot != 0 {
+                mi_mov_zero(R_X9);
+                mi_st_mem(R_X9, R_X29, ret_slot, 8);
+                mi_st_mem(R_X9, R_X29, ret_slot + 8, 8);
+                mi_st_mem(R_X9, R_X29, ret_slot + 16, 8);
+                ai = 0;
+                while ai < acnt {
+                    let tag = g_mc_arg_is_addr[pbase + ai];
+                    let sl = g_mc_arg_slots[pbase + ai];
+                    if tag >= 1 && tag <= 4 {
+                        mi_add_off(R_X0, R_X29, ret_slot);
+                        mi_ld_mem(R_X1, R_X29, sl, 8, false);
+                        if tag == 1 { mi_bl_lbl(g_mc_rt_str_i64); }
+                        else if tag == 2 { mi_bl_lbl(g_mc_rt_str_u64); }
+                        else if tag == 3 { mi_bl_lbl(g_mc_rt_str_bool); }
+                        else { mi_bl_lbl(g_mc_rt_str_f64); }
+                    } else if tag == 5 {
+                        mi_add_off(R_X0, R_X29, ret_slot);
+                        mi_ld_mem(R_X1, R_X29, sl, 8, false);
+                        mi_ld_mem(R_X2, R_X29, sl + 8, 8, true);
+                        mi_bl_lbl(g_mc_rt_str_bytes);
+                    }
+                    ai += 1;
+                }
+            }
+            g_mc_arg_slots.pop_n(acnt);
+            g_mc_arg_is_addr.pop_n(acnt);
             g_mc_call_args.pop_n(acnt);
             return;
         }

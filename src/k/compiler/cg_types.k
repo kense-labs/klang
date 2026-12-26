@@ -1355,11 +1355,13 @@ recursive fn cg_size_fn(tid: u32) -> CgStr {
     let name = cg_cat_ss("k_size_", m);
     if cg_sset_has_str(g_cg_sizefns_tbl[..], m) { return name; }
     let _ = cg_sset_insert(g_cg_sizefns_tbl, g_cg_sizefns_cnt, m);
-    cg_out_s(g_cg_protos, "static int64_t ");
+    cg_out_s(g_cg_protos, cg_vis_fn());
+    cg_out_s(g_cg_protos, "int64_t ");
     cg_out_str(g_cg_protos, name);
     cg_out_s(g_cg_protos, "(const uint8_t *p);\n");
     let bmark = cg_nest_mark();
-    cg_nest_s("static int64_t ");
+    cg_nest_s(cg_vis_fn());
+    cg_nest_s("int64_t ");
     cg_nest_str(name);
     cg_nest_s("(const uint8_t *p) {\n    const uint8_t *q = p;\n");
     cg_emit_size_walk_nest(tid, cg_str_add("q"));
@@ -2140,12 +2142,14 @@ fn cg_verify_fn(elem: u32) -> CgStr {
     let name = cg_cat_ss("k_verify_", m);
     if cg_sset_has_str(g_cg_verifyfns_tbl[..], m) { return name; }
     let _ = cg_sset_insert(g_cg_verifyfns_tbl, g_cg_verifyfns_cnt, m);
-    cg_out_s(g_cg_protos, "static int64_t ");
+    cg_out_s(g_cg_protos, cg_vis_fn());
+    cg_out_s(g_cg_protos, "int64_t ");
     cg_out_str(g_cg_protos, name);
     cg_out_s(g_cg_protos, "(const uint8_t *p, int64_t n, uint8_t *bm);\n");
     g_cg_vtmpn = 0;
     let bmark = cg_nest_mark();
-    cg_nest_s("static int64_t ");
+    cg_nest_s(cg_vis_fn());
+    cg_nest_s("int64_t ");
     cg_nest_str(name);
     cg_nest_s("(const uint8_t *p, int64_t n, uint8_t *bm) {\n");
     if cg_min_bytes(elem, false) <= 0 {
@@ -2951,11 +2955,17 @@ recursive fn cg_eq_fn(tid: u32) -> CgStr {
     let bytes = cg_is_bytes_t(tid);
     var sig = CgStr {};
     if bytes {
-        sig = cg_cat_s_str_s("static uint8_t ", name, "(const uint8_t *a, const uint8_t *b)");
+        let off = cg_str_begin();
+        cg_str_push_s(cg_vis_fn());
+        cg_str_push_s("uint8_t ");
+        cg_str_push_str(name);
+        cg_str_push_s("(const uint8_t *a, const uint8_t *b)");
+        sig = cg_str_end(off);
     } else {
         let ct = cg_ct(tid, true);
         let off = cg_str_begin();
-        cg_str_push_s("static uint8_t ");
+        cg_str_push_s(cg_vis_fn());
+        cg_str_push_s("uint8_t ");
         cg_str_push_str(name);
         cg_str_push_s("(const ");
         cg_str_push_str(ct);

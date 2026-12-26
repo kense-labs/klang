@@ -4630,6 +4630,8 @@ recursive fn ps_parse_fn_decl(
         fflags = fflags | FNF_ASYNC;
         ps_next(p, src);
     }
+    var fn_kw_line: u32 = 0;
+    var fn_kw_col:  u32 = 0;
     if ps_kind(p) == TK_THREADFN {
         if ispure { ps_fail(p, src, "thread_fn cannot be pure"); return NO_ID; }
         if (fflags & FNF_INLINE) != 0 { ps_fail(p, src, "thread_fn cannot be inline"); return NO_ID; }
@@ -4637,6 +4639,7 @@ recursive fn ps_parse_fn_decl(
         fflags = fflags | FNF_THREAD;
         ps_next(p, src);
     } else {
+        fn_kw_line, fn_kw_col = ps_cur_line_col(p);
         ps_expect(p, src, TK_FN, "function declaration");
         if p.failed { return NO_ID; }
     }
@@ -4658,18 +4661,20 @@ recursive fn ps_parse_fn_decl(
 
     let fn_id = g_ast_fns.len as u32;
     g_ast_fns.push(AstFn {
-        name:     name,
-        ns:       fn_ns,
-        qname:    qn,
-        doc:      doc,
-        cname:    cname,
-        dylib:    dylib,
-        dep_msg:  dep_msg,
-        line:     line,
-        col:      col,
-        fileidx:  p.fileidx,
-        flags:    fflags,
-        outer_fn: p.curfn,
+        name:       name,
+        ns:         fn_ns,
+        qname:      qn,
+        doc:        doc,
+        cname:      cname,
+        dylib:      dylib,
+        dep_msg:    dep_msg,
+        line:       line,
+        col:        col,
+        fn_kw_line: fn_kw_line,
+        fn_kw_col:  fn_kw_col,
+        fileidx:    p.fileidx,
+        flags:      fflags,
+        outer_fn:   p.curfn,
     });
 
     // Header (with recovery for top-level non-extern-block fns)

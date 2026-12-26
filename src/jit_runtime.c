@@ -12,7 +12,8 @@ static const char *k_jit_resource_dir;
 static KlangJitBacktraceHook k_jit_bt_hook;
 static void k_jit_on_error(void);
 
-#define K_SEPARATE_RUNTIME 1
+/* Keep JIT-hosted runtime functions internal (static) so sharded standalone
+   K libraries linked into the same binary (e.g. libk_selfhost.a) never collide. */
 #define K_RUNTIME_OBJECT 1
 #define K_NEED_THREADS 1
 #define K_HOSTED_JIT 1
@@ -207,7 +208,8 @@ int k_jit_run(int (*entry)(int, char **), void (*cleanup)(void),
     k_jit_active = 1;
     if (!setjmp(k_jit_jump)) k_jit_status = entry(argc, argv);
     k_jit_active = 0;
-    fflush(NULL);
+    fflush(stdout);
+    fflush(stderr);
     /* Main's regions and fault handling, then the program's stack block.
        Workers the program left running are the process's to end, as a
        built program's are (spec 11.2). */

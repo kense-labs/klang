@@ -1657,11 +1657,23 @@ recursive fn tc_type_eq(a_id: u32, b_id: u32) -> bool {
     }
     if k == TY_STRUCT {
         if a.sub != b.sub { return false; }
+        if a.args_len == 0 && b.args_len == 0 { return true; }
+        if a_id < g_tc_ty_inst.len && b_id < g_tc_ty_inst.len {
+            let sia = g_tc_ty_inst[a_id as i64];
+            let sib = g_tc_ty_inst[b_id as i64];
+            if sia != NO_ID && sib != NO_ID { return sia == sib; }
+        }
         return tc_type_args_eq(a.args_off, a.args_len, b.args_off, b.args_len);
     }
     if k == TY_ENUM {
         if a.sub != b.sub { return false; }
         if ((a.flags & TYF_VARMODE) != 0) != ((b.flags & TYF_VARMODE) != 0) { return false; }
+        if a.args_len == 0 && b.args_len == 0 { return true; }
+        if a_id < g_tc_ty_inst.len && b_id < g_tc_ty_inst.len {
+            let eia = g_tc_ty_inst[a_id as i64];
+            let eib = g_tc_ty_inst[b_id as i64];
+            if eia != NO_ID && eib != NO_ID { return eia == eib; }
+        }
         return tc_type_args_eq(a.args_off, a.args_len, b.args_off, b.args_len);
     }
     if k == TY_ARRAY {
@@ -2908,6 +2920,9 @@ recursive fn tc_get_struct_inst(tid: u32) -> u32 {
         let inst = g_tc_sinsts[cur as i64];
         if tc_type_args_eq(inst.args_off, inst.args_len, t.args_off, t.args_len) {
             g_tc_ty_inst[tid as i64] = cur;
+            if inst.canon_tid == NO_ID && (t.flags & (TYF_CONST | TYF_OWNS)) == 0 {
+                g_tc_sinsts[cur as i64].canon_tid = tid;
+            }
             if inst.failed { tc_abandon(); return NO_ID; }
             return cur;
         }
@@ -2925,6 +2940,7 @@ recursive fn tc_get_struct_inst(tid: u32) -> u32 {
     g_tc_sinsts.push(TcStructInst {
         st_id:     st_id,
         next_inst: g_tc_st_insts[st_id as i64],
+        canon_tid: if (t.flags & (TYF_CONST | TYF_OWNS)) == 0 { tid } else { NO_ID },
         args_off:  t.args_off,
         args_len:  t.args_len,
         sclass:    init_sclass,
@@ -3185,6 +3201,9 @@ recursive fn tc_get_enum_inst(tid: u32) -> u32 {
         let inst = g_tc_einsts[cur as i64];
         if tc_type_args_eq(inst.args_off, inst.args_len, t.args_off, t.args_len) {
             g_tc_ty_inst[tid as i64] = cur;
+            if inst.canon_tid == NO_ID && (t.flags & (TYF_CONST | TYF_OWNS | TYF_VARMODE)) == 0 {
+                g_tc_einsts[cur as i64].canon_tid = tid;
+            }
             if inst.failed { tc_abandon(); return NO_ID; }
             return cur;
         }
@@ -3217,6 +3236,7 @@ recursive fn tc_get_enum_inst(tid: u32) -> u32 {
     g_tc_einsts.push(TcEnumInst {
         en_id:      en_id,
         next_inst:  g_tc_en_insts[en_id as i64],
+        canon_tid:  if (t.flags & (TYF_CONST | TYF_OWNS | TYF_VARMODE)) == 0 { tid } else { NO_ID },
         args_off:   t.args_off,
         args_len:   t.args_len,
         vbuilt_off: vbuilt_off,
@@ -3679,15 +3699,15 @@ recursive fn tc_validate_type(tid: u32, fileidx: i32, line: u32, col: u32, pos: 
 recursive fn tc_stable_visit(tid: u32, seen_base: i64) -> bool {
     if tid == NO_ID { return false; }
     if tid < g_tc_stable.len && g_tc_stable[tid as i64] != 0 { return true; }
+    let t = g_ast_types[tid as i64];
+    let k = t.kind;
+    if k == TY_INT || k == TY_FLT || k == TY_BOOL || k == TY_VOID || k == TY_SPEC_SEQ || k == TY_SPEC_MAP { return true; }
     var si = seen_base;
     while si < g_tc_tmp_seen.len {
         if g_tc_tmp_seen[si] == tid { return true; }
         si += 1;
     }
     g_tc_tmp_seen.push(tid);
-    let t = g_ast_types[tid as i64];
-    let k = t.kind;
-    if k == TY_INT || k == TY_FLT || k == TY_BOOL || k == TY_VOID || k == TY_SPEC_SEQ || k == TY_SPEC_MAP { return true; }
     if k == TY_SLICE { return tc_stable_visit(t.sub, seen_base); }
     if k == TY_REF {
         if t.name.len > 0 {
@@ -3752,13 +3772,66 @@ recursive fn tc_stable_visit(tid: u32, seen_base: i64) -> bool {
 
 fn tc_stable_ready(tid: u32) -> bool {
     if tid == NO_ID { return false; }
+    let k0 = g_ast_types[tid as i64].kind;
+    if k0 == TY_INT || k0 == TY_FLT || k0 == TY_BOOL || k0 == TY_VOID || k0 == TY_SPEC_SEQ || k0 == TY_SPEC_MAP {
+        return true;
+    }
     if tid >= g_tc_stable.len { tc_ensure_type_tables(); }
     if g_tc_stable[tid as i64] != 0 { return true; }
     let base = g_tc_tmp_seen.len;
     let ok = tc_stable_visit(tid, base);
+    if ok {
+        var si = base;
+        while si < g_tc_tmp_seen.len {
+            let stid = g_tc_tmp_seen[si];
+            if stid >= g_tc_stable.len { tc_ensure_type_tables(); }
+            if stid < g_tc_stable.len { g_tc_stable[stid as i64] = 1; }
+            si += 1;
+        }
+        g_tc_stable[tid as i64] = 1;
+    }
     if g_tc_tmp_seen.len > base { g_tc_tmp_seen.pop_n(g_tc_tmp_seen.len - base); }
-    if ok { g_tc_stable[tid as i64] = 1; }
     return ok;
+}
+
+fn tc_canon_type(tid: u32) -> u32 {
+    if tid == NO_ID { return NO_ID; }
+    let t = g_ast_types[tid as i64];
+    if (t.flags & (TYF_CONST | TYF_OWNS)) != 0 { return tid; }
+    let k = t.kind;
+    if k == TY_INT {
+        if (t.flags & TYF_HAS_IX) == 0 && t.storage >= 0 && t.storage < 11 {
+            let p = g_tc_prim_ints[t.storage as i64];
+            if p != NO_ID { return p; }
+        }
+        return tid;
+    }
+    if k == TY_FLT {
+        if t.storage == FS_F32 && g_tc_prim_f32 != NO_ID { return g_tc_prim_f32; }
+        if t.storage == FS_F64 && g_tc_prim_f64 != NO_ID { return g_tc_prim_f64; }
+        return tid;
+    }
+    if k == TY_BOOL && g_tc_prim_bool != NO_ID { return g_tc_prim_bool; }
+    if k == TY_VOID && g_tc_prim_void != NO_ID { return g_tc_prim_void; }
+    if k == TY_STRUCT {
+        if tid < g_tc_ty_inst.len {
+            let si = g_tc_ty_inst[tid as i64];
+            if si != NO_ID && g_tc_sinsts[si as i64].canon_tid != NO_ID {
+                return g_tc_sinsts[si as i64].canon_tid;
+            }
+        }
+        return tid;
+    }
+    if k == TY_ENUM && (t.flags & TYF_VARMODE) == 0 {
+        if tid < g_tc_ty_inst.len {
+            let ei = g_tc_ty_inst[tid as i64];
+            if ei != NO_ID && g_tc_einsts[ei as i64].canon_tid != NO_ID {
+                return g_tc_einsts[ei as i64].canon_tid;
+            }
+        }
+        return tid;
+    }
+    return tid;
 }
 
 fn tc_type_or_loaded_eq(tid: u32, of_id: u32) -> bool {
@@ -3825,20 +3898,26 @@ recursive fn tc_can_contain_walk(tid: u32, of_id: u32) -> bool {
 
 recursive fn tc_can_contain(tid: u32, of_id: u32) -> bool {
     if tid == NO_ID || of_id == NO_ID || tc_stopped() { return false; }
-    if tid == of_id { return true; }
-    let k = g_ast_types[tid as i64].kind;
+    let ctid = tc_canon_type(tid);
+    let cofid = tc_canon_type(of_id);
+    if ctid == cofid { return true; }
+    let t = g_ast_types[ctid as i64];
+    let k = t.kind;
+    if k == TY_STRUCT && g_ast_structs[t.sub as i64].is_root {
+        return tc_type_or_loaded_eq(ctid, cofid);
+    }
     if k == TY_STRUCT || k == TY_ENUM || k == TY_VARIANT || k == TY_ARRAY {
-        let key = tc_pair_key(1, tid, of_id);
+        let key = tc_pair_key(1, ctid, cofid);
         let hit = tc_pair_get(key);
         if hit >= 0 { return hit != 0; }
-        if g_tc_typesbuild > 0 || !tc_stable_ready(tid) || !tc_stable_ready(of_id) {
-            return tc_can_contain_walk(tid, of_id);
+        if g_tc_typesbuild > 0 || !tc_stable_ready(ctid) || !tc_stable_ready(cofid) {
+            return tc_can_contain_walk(ctid, cofid);
         }
-        let r = tc_can_contain_walk(tid, of_id);
+        let r = tc_can_contain_walk(ctid, cofid);
         tc_pair_put(key, r);
         return r;
     }
-    return tc_type_or_loaded_eq(tid, of_id);
+    return tc_type_or_loaded_eq(ctid, cofid);
 }
 
 // ============================================================================
@@ -4274,16 +4353,32 @@ fn tc_validate_pools_and_indices() {
     }
 }
 
+pure fn tc_kind_may_hold_array(k: u8) -> bool
+    ensures result == (k == TY_ARRAY || k == TY_STRUCT || k == TY_ENUM || k == TY_VARIANT)
+{
+    return k == TY_ARRAY || k == TY_STRUCT || k == TY_ENUM || k == TY_VARIANT;
+}
+
+pure fn tc_kind_may_reach_array(k: u8) -> bool
+    ensures !(k == TY_ARRAY || k == TY_STRUCT || k == TY_ENUM || k == TY_VARIANT) || result
+    ensures result == (k == TY_REF || k == TY_SLICE || k == TY_ARRAY ||
+                       k == TY_STRUCT || k == TY_ENUM || k == TY_VARIANT)
+{
+    return k == TY_REF || k == TY_SLICE || k == TY_ARRAY ||
+           k == TY_STRUCT || k == TY_ENUM || k == TY_VARIANT;
+}
+
 recursive fn tc_holds_by_value(tid: u32, of_ty: u32, obase: i64) -> bool {
     if tid == NO_ID || of_ty == NO_ID { return false; }
     if tc_type_eq(tid, of_ty) { return true; }
+    let t = g_ast_types[tid as i64];
+    if !tc_kind_may_hold_array(t.kind) { return false; }
     var oi = obase;
     while oi < g_tc_tmp_vis.len {
         if tc_type_eq(g_tc_tmp_vis[oi], tid) { return false; }
         oi += 1;
     }
     g_tc_tmp_vis.push(tid);
-    let t = g_ast_types[tid as i64];
     var holds = false;
     if t.kind == TY_ARRAY {
         holds = tc_holds_by_value(t.sub, of_ty, obase);
@@ -4418,10 +4513,84 @@ recursive fn tc_elem_array_places(tid: u32, of_ty: u32) -> i32 {
     return n;
 }
 
+recursive fn tc_struct_ensure_reached(tid: u32, si: u32) -> bool {
+    if si == NO_ID || tc_stopped() { return false; }
+    if g_tc_sinsts[si as i64].reached_ready { return true; }
+    if g_tc_typesbuild > 0 || !g_tc_sinsts[si as i64].validated || g_tc_in_reached_fill { return false; }
+    g_tc_in_reached_fill = true;
+    defer { g_tc_in_reached_fill = false; }
+    let ob = g_tc_tmp_types2.len;
+    let vb = g_tc_tmp_vis.len;
+    tc_array_elems_reached_walk(tid, ob, vb);
+    if g_tc_tmp_vis.len > vb { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vb); }
+    let rlen = (g_tc_tmp_types2.len - ob) as u32;
+    if tc_stopped() {
+        if rlen > 0 { g_tc_tmp_types2.pop_n(rlen as i64); }
+        return false;
+    }
+    let roff = g_tc_type_ids.len as u32;
+    if rlen > 0 {
+        g_tc_type_ids.append(g_tc_tmp_types2[ob..g_tc_tmp_types2.len]);
+        g_tc_tmp_types2.pop_n(rlen as i64);
+    }
+    g_tc_sinsts[si as i64].reached_off = roff;
+    g_tc_sinsts[si as i64].reached_len = rlen;
+    g_tc_sinsts[si as i64].reached_ready = true;
+    return true;
+}
+
+fn tc_struct_ensure_onearr(tid: u32, si: u32) -> bool {
+    if si == NO_ID || tc_stopped() { return false; }
+    if g_tc_sinsts[si as i64].onearr_ready { return true; }
+    if g_tc_typesbuild > 0 || !g_tc_sinsts[si as i64].validated { return false; }
+    if !tc_struct_ensure_reached(tid, si) { return false; }
+    let roff = g_tc_sinsts[si as i64].reached_off;
+    let rlen = g_tc_sinsts[si as i64].reached_len;
+    let plain_tid = tc_plain_of(tid);
+    let ob = g_tc_tmp_types2.len;
+    var i: u32 = 0;
+    while i < rlen {
+        let e = g_tc_type_ids[(roff + i) as i64];
+        if tc_elem_array_places(plain_tid, e) == 1 {
+            g_tc_tmp_types2.push(e);
+        }
+        i += 1;
+    }
+    let olen = (g_tc_tmp_types2.len - ob) as u32;
+    if tc_stopped() {
+        if olen > 0 { g_tc_tmp_types2.pop_n(olen as i64); }
+        return false;
+    }
+    let ooff = g_tc_type_ids.len as u32;
+    if olen > 0 {
+        g_tc_type_ids.append(g_tc_tmp_types2[ob..g_tc_tmp_types2.len]);
+        g_tc_tmp_types2.pop_n(olen as i64);
+    }
+    g_tc_sinsts[si as i64].onearr_off = ooff;
+    g_tc_sinsts[si as i64].onearr_len = olen;
+    g_tc_sinsts[si as i64].onearr_ready = true;
+    return true;
+}
+
 fn tc_one_array_of(r: u32, elem: u32) -> bool {
     if r == NO_ID || r == ROOT_STATIC || r >= g_tc_vars.len || elem == NO_ID { return false; }
     let vd = g_tc_vars[r as i64];
-    if vd.type_id != NO_ID { return tc_elem_array_places(vd.type_id, elem) == 1; }
+    if vd.type_id != NO_ID {
+        if g_ast_types[vd.type_id as i64].kind == TY_STRUCT {
+            let si = tc_get_struct_inst(vd.type_id);
+            if si != NO_ID && tc_struct_ensure_onearr(vd.type_id, si) {
+                let ooff = g_tc_sinsts[si as i64].onearr_off;
+                let olen = g_tc_sinsts[si as i64].onearr_len;
+                var oi: u32 = 0;
+                while oi < olen {
+                    if tc_type_eq(g_tc_type_ids[(ooff + oi) as i64], elem) { return true; }
+                    oi += 1;
+                }
+                return false;
+            }
+        }
+        return tc_elem_array_places(vd.type_id, elem) == 1;
+    }
     var i: u32 = 0;
     while i < vd.onearr_len {
         if tc_type_eq(g_tc_type_ids[(vd.onearr_off + i) as i64], elem) { return true; }
@@ -4432,13 +4601,50 @@ fn tc_one_array_of(r: u32, elem: u32) -> bool {
 
 recursive fn tc_array_elems_reached_walk(tid: u32, obase: i64, vbase: i64) {
     if tid == NO_ID || tc_stopped() { return; }
+    let t = g_ast_types[tid as i64];
+    if !tc_kind_may_reach_array(t.kind) { return; }
+    if t.kind == TY_STRUCT {
+        let si = tc_get_struct_inst(tid);
+        if si == NO_ID || tc_stopped() { return; }
+        if !g_tc_sinsts[si as i64].reached_ready && !g_tc_in_reached_fill &&
+           g_tc_typesbuild == 0 && g_tc_sinsts[si as i64].validated {
+            let _ = tc_struct_ensure_reached(tid, si);
+        }
+        if g_tc_sinsts[si as i64].reached_ready {
+            let rlen = g_tc_sinsts[si as i64].reached_len;
+            if rlen == 0 { return; }
+            var vi0 = vbase;
+            while vi0 < g_tc_tmp_vis.len {
+                if tc_type_eq(g_tc_tmp_vis[vi0], tid) { return; }
+                vi0 += 1;
+            }
+            g_tc_tmp_vis.push(tid);
+            let roff = g_tc_sinsts[si as i64].reached_off;
+            if g_tc_tmp_types2.len == obase {
+                g_tc_tmp_types2.append(g_tc_type_ids[(roff as i64)..((roff + rlen) as i64)]);
+            } else {
+                var ri: u32 = 0;
+                while ri < rlen {
+                    let re = g_tc_type_ids[(roff + ri) as i64];
+                    var seen = false;
+                    var oi = obase;
+                    while oi < g_tc_tmp_types2.len {
+                        if tc_type_eq(g_tc_tmp_types2[oi], re) { seen = true; break; }
+                        oi += 1;
+                    }
+                    if !seen { g_tc_tmp_types2.push(re); }
+                    ri += 1;
+                }
+            }
+            return;
+        }
+    }
     var vi = vbase;
     while vi < g_tc_tmp_vis.len {
         if tc_type_eq(g_tc_tmp_vis[vi], tid) { return; }
         vi += 1;
     }
     g_tc_tmp_vis.push(tid);
-    let t = g_ast_types[tid as i64];
     if t.kind == TY_REF {
         tc_array_elems_reached_walk(tc_load_type(t.sub), obase, vbase);
     } else if t.kind == TY_SLICE {

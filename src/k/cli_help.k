@@ -729,6 +729,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
 
             Options:
               -o out.c              Write the program's C rather than run it.
+              --split-c N           Split C output into out_common.h + N shards (1..64)
+                                    for parallel C builds and smaller translation units.
               --standalone          Write C that holds the whole runtime and builds alone.
               --header out.h        Also write a header for a C host, which supplies main,
                                     starts the program through k_init and may end it

@@ -325,6 +325,7 @@ struct CgOptions {
     pointer_bytes:       i64  = 8,
     split_code:          bool = false,
     norestrict:          bool = false,
+    split_c:             i64  = 1,
 }
 
 struct CgPairStr {
@@ -504,6 +505,7 @@ var g_cg_disp_entries:   CgDispEntry[>..<]   = [];
 var g_cg_disp_specs:     u32[>..<]           = [];
 var g_cg_spectexts:      CgSpecText[>..<]    = [];
 var g_cg_spectext_names: CgStr[>..<]         = [];
+var g_cg_unit_ends:      i64[>..<]           = [];
 var g_cg_renderqueue:    CgRenderFnReq[>..<] = [];
 var g_cg_rendering:      u32[>..<]           = [];
 
@@ -828,6 +830,7 @@ fn cg_reset() {
     g_cg_disp_specs.clear();
     g_cg_spectexts.clear();
     g_cg_spectext_names.clear();
+    g_cg_unit_ends.clear();
     g_cg_renderqueue.clear();
     g_cg_rendering.clear();
 
@@ -1557,10 +1560,13 @@ fn cg_file_ref(fileidx: i32) -> CgStr {
     let name = cg_unique(cg_cat_si("k_file", g_cg_fileref_n));
     g_cg_fileref_n += 1;
     let lit = cg_cstr(g_cg_tmp2[..]);
-    cg_out_s(g_cg_data, "static const char ");
+    cg_out_s(g_cg_data, cg_vis_def());
+    cg_out_s(g_cg_data, "const char ");
     cg_out_str(g_cg_data, name);
-    cg_out_s(g_cg_data, "[] = ");
+    cg_out_s(g_cg_data, "[]");
+    cg_out_s(g_cg_data, cg_init_open());
     cg_out_str(g_cg_data, lit);
+    cg_out_s(g_cg_data, cg_init_close());
     cg_out_s(g_cg_data, ";\n");
     if fileidx >= 0 && fileidx < g_cg_filerefs.len {
         g_cg_filerefs[fileidx as i64] = name;
@@ -1600,13 +1606,17 @@ fn cg_caller_loc(fileidx: i32, line: u32) -> CgStr {
     }
     let file = cg_file_ref(fileidx);
     let name = cg_unique(cg_cat_si("k_loc", g_cg_locrefs.len));
-    cg_out_s(g_cg_data, "static const k_loc ");
+    cg_out_s(g_cg_data, cg_vis_def());
+    cg_out_s(g_cg_data, "const k_loc ");
     cg_out_str(g_cg_data, name);
-    cg_out_s(g_cg_data, " = { ");
+    cg_out_s(g_cg_data, cg_init_open());
+    cg_out_s(g_cg_data, "{ ");
     cg_out_str(g_cg_data, file);
     cg_out_s(g_cg_data, ", ");
     cg_out_u64(g_cg_data, line);
-    cg_out_s(g_cg_data, " };\n");
+    cg_out_s(g_cg_data, " }");
+    cg_out_s(g_cg_data, cg_init_close());
+    cg_out_s(g_cg_data, ";\n");
     g_cg_locrefs.push(CgLocRef { fileidx: fileidx, line: line, cname: name });
     return cg_cat_ss("&", name);
 }
@@ -1697,10 +1707,44 @@ fn cg_fl_entry_size(vid: u32) -> const u8[:] {
     return "8";
 }
 
+pure fn cg_split_c_valid(n: i64) -> bool
+    ensures exact: result == (1 <= n && n <= 64)
+{
+    return 1 <= n && n <= 64;
+}
+
+pure fn cg_shard_bucket(acc: i64, total: i64, nshards: i64) -> i64
+    requires valid_n: 1 <= nshards && nshards <= 64
+    requires bounded: 0 <= acc && acc <= total && total <= 1073741824
+    ensures in_range: 0 <= result && result < nshards
+{
+    if total <= 0 || nshards == 1 { return 0; }
+    let b = (acc * nshards) / total;
+    if b < 0 { return 0; }
+    if b >= nshards { return nshards - 1; }
+    return b;
+}
+
+fn cg_vis_fn() -> const u8[:] {
+    return if g_cg_opts.split_c > 1 { "K_SHARD_FN " } else { "static " };
+}
+
+fn cg_vis_def() -> const u8[:] {
+    return if g_cg_opts.split_c > 1 { "K_SHARD_DEF " } else { "static " };
+}
+
+fn cg_init_open() -> const u8[:] {
+    return if g_cg_opts.split_c > 1 { " K_SHARD_INIT(" } else { " = " };
+}
+
+fn cg_init_close() -> const u8[:] {
+    return if g_cg_opts.split_c > 1 { ")" } else { "" };
+}
+
 fn cg_fn_attrs(sp: u32) -> const u8[:] {
     let fl = g_tc_specs[sp as i64].flags;
     if (fl & SPF_OUTOFLINE) != 0 { return "K_NOINLINE "; }
-    if (fl & SPF_CINLINE) != 0 { return "K_INLINE "; }
+    if (fl & SPF_CINLINE) != 0 && g_cg_opts.split_c <= 1 { return "K_INLINE "; }
     return "";
 }
 

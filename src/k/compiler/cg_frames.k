@@ -985,7 +985,7 @@ fn cg_ensure_er(sp: u32) -> CgStr {
     g_cg_ername[sp as i64] = name;
     let ret = cg_sig_ret(sp);
     let params = cg_sig_params(sp, false, true);
-    cg_out_s(g_cg_protos, "static ");
+    cg_out_s(g_cg_protos, cg_vis_fn());
     cg_out_s(g_cg_protos, cg_fn_attrs(sp));
     cg_out_str(g_cg_protos, ret);
     cg_out_c(g_cg_protos, ' ');
@@ -1005,7 +1005,8 @@ fn cg_from_channels(t: u32, tid: CgStr) -> CgStr {
         let rt = g_tc_type_ids[(spec.rets_off + i) as i64];
         if cg_is_fix(rt) {
             let ct = cg_ct(rt, true);
-            cg_nest_s("static K_TLS ");
+            cg_nest_s(cg_vis_def());
+            cg_nest_s("K_TLS ");
             cg_nest_str(ct);
             cg_nest_s(if cg_needs_result_location(rt) { " *k_lret_" } else { " k_lret_" });
             cg_nest_str(tid);
@@ -1013,18 +1014,22 @@ fn cg_from_channels(t: u32, tid: CgStr) -> CgStr {
             cg_nest_i64(i);
             cg_nest_s(";\n");
         } else {
-            cg_nest_s("static K_TLS k_stack *k_fdst_");
+            cg_nest_s(cg_vis_def());
+            cg_nest_s("K_TLS k_stack *k_fdst_");
             cg_nest_str(tid);
             cg_nest_c('_');
             cg_nest_i64(i);
-            cg_nest_s(";\nstatic K_TLS uint8_t *k_fval_");
+            cg_nest_s(";\n");
+            cg_nest_s(cg_vis_def());
+            cg_nest_s("K_TLS uint8_t *k_fval_");
             cg_nest_str(tid);
             cg_nest_c('_');
             cg_nest_i64(i);
             cg_nest_s(";\n");
             if cg_is_resz(rt) {
                 let lct = if cg_is_frame_obj(rt) { cg_ct(rt, true) } else { cg_str_add("int64_t") };
-                cg_nest_s("static K_TLS ");
+                cg_nest_s(cg_vis_def());
+                cg_nest_s("K_TLS ");
                 cg_nest_str(lct);
                 cg_nest_s(" k_lret_");
                 cg_nest_str(tid);
@@ -6381,6 +6386,7 @@ fn cg_merge_specs() {
     cg_mg_rebuild_cc();
 
     // Rewrite g_cg_code, g_cg_callable_code, g_cg_dispcode, g_cg_protos, g_cg_data
+    g_cg_unit_ends.clear();
     var merged: u8[>..] = [];
     var p:      i64     = 0;
     u = 0;
@@ -6390,6 +6396,7 @@ fn cg_merge_specs() {
         if group[u] < 0 || kept[group[u] as i64] == (u as i32) {
             cg_mg_rewrite(g_cg_code[st.begin..st.end], group[..], kept[..], merged);
         }
+        g_cg_unit_ends.push(merged.len);
         p = st.end;
         u += 1;
     }

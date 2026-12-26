@@ -100,6 +100,44 @@ def main() -> int:
         fixed3 = f3.read_text(encoding="utf-8")
         assert "load_it(p)?" in fixed3 and "fails { IoErr }" in fixed3 and "Fs" in fixed3, fixed3
 
+        # 4. Missing `recursive` modifier on both plain `fn` and `pure fn`
+        f4 = root / "missing_recursive.k"
+        f4.write_text(
+            "pure fn fact(n: i64) -> i64 {\n"
+            "    if n <= 1 { return 1; }\n"
+            "    return n * fact(n - 1);\n"
+            "}\n\n"
+            "fn main() {\n"
+            "    assert(fact(5) == 120);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_rec = run_k(k_bin, "fix", "--json", "--stdlib", str(STDLIB), str(f4))
+        assert r_rec.returncode == 0, r_rec.stderr + r_rec.stdout
+        d_rec = json.loads(r_rec.stdout)
+        assert d_rec["remaining_errors"] == 0 and d_rec["applied"] >= 1, d_rec
+        fixed4 = f4.read_text(encoding="utf-8")
+        assert "pure recursive fn fact(" in fixed4, fixed4
+
+        # 5. Explicit `as` cast quick fix (int narrowing & f64 -> f32)
+        f5 = root / "explicit_cast.k"
+        f5.write_text(
+            "fn main() {\n"
+            "    let big: i64 = 42;\n"
+            "    let small: i32 = big;\n"
+            "    let d: f64 = 1.5;\n"
+            "    let fl: f32 = d;\n"
+            "    assert(small == 42 && fl > 1.0);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_cast = run_k(k_bin, "fix", "--json", "--stdlib", str(STDLIB), str(f5))
+        assert r_cast.returncode == 0, r_cast.stderr + r_cast.stdout
+        d_cast = json.loads(r_cast.stdout)
+        assert d_cast["remaining_errors"] == 0 and d_cast["applied"] >= 2, d_cast
+        fixed5 = f5.read_text(encoding="utf-8")
+        assert "big as i32" in fixed5 and "d as f32" in fixed5, fixed5
+
     print("cli_fix_e2e: ALL PASSED")
     return 0
 

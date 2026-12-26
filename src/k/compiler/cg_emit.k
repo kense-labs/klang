@@ -497,7 +497,7 @@ fn cg_emit_foreign_task_join(sp_id: u32) {
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, drain);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, finish);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, arm);
-    cg_out_s(g_cg_code, " };\nstatic "); cg_out_str(g_cg_code, ret);
+    cg_out_s(g_cg_code, " };\n"); cg_out_s(g_cg_code, cg_vis_fn()); cg_out_str(g_cg_code, ret);
     cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, name);
     cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, params);
     cg_out_s(g_cg_code, ") {\n    "); cg_out_str(g_cg_code, frame);
@@ -601,7 +601,7 @@ fn cg_emit_erased_task_join(sp_id: u32) {
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, drain);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, finish);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, arm);
-    cg_out_s(g_cg_code, " };\nstatic "); cg_out_str(g_cg_code, ret);
+    cg_out_s(g_cg_code, " };\n"); cg_out_s(g_cg_code, cg_vis_fn()); cg_out_str(g_cg_code, ret);
     cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, name);
     cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, params);
     cg_out_s(g_cg_code, ") {\n    "); cg_out_str(g_cg_code, frame);
@@ -1027,7 +1027,7 @@ recursive fn cg_emit_combinator_task_join(sp_id: u32) {
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, drain);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, finish);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, arm);
-    cg_out_s(g_cg_code, " };\nstatic "); cg_out_str(g_cg_code, ret);
+    cg_out_s(g_cg_code, " };\n"); cg_out_s(g_cg_code, cg_vis_fn()); cg_out_str(g_cg_code, ret);
     cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, name);
     cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, params);
     cg_out_s(g_cg_code, ") {\n    "); cg_out_str(g_cg_code, frame);
@@ -1599,7 +1599,7 @@ recursive fn cg_emit_task_flow_join(owner_id: u32, stage_id: u32) {
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, drain);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, finish);
     cg_out_s(g_cg_code, ", "); cg_out_str(g_cg_code, arm);
-    cg_out_s(g_cg_code, " };\nstatic "); cg_out_str(g_cg_code, cg_sig_ret(owner_id));
+    cg_out_s(g_cg_code, " };\n"); cg_out_s(g_cg_code, cg_vis_fn()); cg_out_str(g_cg_code, cg_sig_ret(owner_id));
     cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, name);
     cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, params);
     cg_out_s(g_cg_code, ") {\n    "); cg_out_str(g_cg_code, frame);
@@ -1804,7 +1804,7 @@ recursive fn cg_emit_task_join(sp_id: u32) {
     cg_out_s(g_cg_code, "static const k_task_ops "); cg_out_str(g_cg_code, ops);
     cg_out_s(g_cg_code, " = { "); cg_out_str(g_cg_code, poll);
     cg_out_s(g_cg_code, ", NULL, k_task_drain_local, "); cg_out_str(g_cg_code, finish);
-    cg_out_s(g_cg_code, ", NULL };\nstatic "); cg_out_str(g_cg_code, ret);
+    cg_out_s(g_cg_code, ", NULL };\n"); cg_out_s(g_cg_code, cg_vis_fn()); cg_out_str(g_cg_code, ret);
     cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, name);
     cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, params);
     cg_out_s(g_cg_code, ") {\n    "); cg_out_str(g_cg_code, frame);
@@ -1930,7 +1930,7 @@ fn cg_emit_task_boxes() {
         cg_out_str(g_cg_code, bcancel); cg_out_s(g_cg_code, ", ");
         cg_out_str(g_cg_code, bdrain); cg_out_s(g_cg_code, ", ");
         cg_out_str(g_cg_code, bfinish); cg_out_s(g_cg_code, ", ");
-        cg_out_str(g_cg_code, barm); cg_out_s(g_cg_code, " };\nstatic ");
+        cg_out_str(g_cg_code, barm); cg_out_s(g_cg_code, " };\n"); cg_out_s(g_cg_code, cg_vis_fn());
         cg_out_str(g_cg_code, rct); cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, bname);
         cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, ict);
         cg_out_s(g_cg_code, " init) {\n    "); cg_out_str(g_cg_code, btype);
@@ -1992,7 +1992,7 @@ fn cg_emit_simd_versions(sp_id: u32, name: CgStr, params: CgStr, fnbody: const u
         lv -= 1;
     }
     cg_out_str(g_cg_code, ldir);
-    cg_out_s(g_cg_code, "static "); cg_out_str(g_cg_code, ret);
+    cg_out_s(g_cg_code, cg_vis_fn()); cg_out_str(g_cg_code, ret);
     cg_out_c(g_cg_code, ' '); cg_out_str(g_cg_code, name);
     cg_out_c(g_cg_code, '('); cg_out_str(g_cg_code, params);
     cg_out_s(g_cg_code, ") {\n#if K_SIMD >= 1\n    switch (k_simd_level()) {\n");
@@ -2258,7 +2258,7 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
         cg_emit_simd_versions(sp_id, name, params, g_cg_e_buf3[..]);
     } else {
         cg_out_str(g_cg_code, cg_line_directive(sf.fileidx, sf.line));
-        cg_out_s(g_cg_code, "static ");
+        cg_out_s(g_cg_code, cg_vis_fn());
         cg_out_s(g_cg_code, cg_fn_attrs(sp_id));
         if !er && !g_cg_tf_active { cg_out_s(g_cg_code, cg_purity_attr(sp_id)); }
         cg_out_str(g_cg_code, ret);
@@ -2323,7 +2323,8 @@ fn cg_emit_thread_thunk(sp_id: u32, stacks: i64) {
     let name = g_cg_thunk[sp_id as i64];
     let ki = g_cg_sinfo[sp_id as i64];
     g_cg_e_buf1.clear();
-    cg_out_s(g_cg_e_buf1, "static void ");
+    cg_out_s(g_cg_e_buf1, cg_vis_fn());
+    cg_out_s(g_cg_e_buf1, "void ");
     cg_out_str(g_cg_e_buf1, name);
     cg_out_s(g_cg_e_buf1, "(uint8_t *p) {\n    k_stack_block(");
     cg_out_i64(g_cg_e_buf1, stacks);
@@ -2715,7 +2716,7 @@ fn cg_emit_global_decls() {
                         g_cg_gnames[d as i64] = cg_str_end(off);
                         done = true;
                     } else if cg_is_flat_fixed(dvd.type_id) {
-                        cg_out_s(g_cg_data, "static ");
+                        cg_out_s(g_cg_data, cg_vis_def());
                         cg_out_str(g_cg_data, cg_var_ct(d));
                         cg_out_c(g_cg_data, ' ');
                         cg_out_str(g_cg_data, name);
@@ -2853,7 +2854,9 @@ fn cg_emit_global_init() {
     g_cg_e_buf1.clear();
     g_cg_e_buf1.append(g_cg_body[..]);
     cg_hoist_aggregate_decls(g_cg_e_buf1, g_cg_e_buf2);
-    cg_out_s(g_cg_code, "static void k_init_globals(void) {\n");
+    if g_cg_opts.split_c > 1 { cg_out_s(g_cg_protos, "K_SHARD_FN void k_init_globals(void);\n"); }
+    cg_out_s(g_cg_code, cg_vis_fn());
+    cg_out_s(g_cg_code, "void k_init_globals(void) {\n");
     g_cg_code.append(g_cg_e_buf2[..]);
     // As for function bodies, pin every generated statement until the
     // next source location. A single initializer can expand to thousands.
@@ -2968,8 +2971,14 @@ fn cg_sort_cgstrs(arr: CgStr[>..<]&) {
 }
 
 fn cg_emit_program_init() {
-    cg_out_s(g_cg_data, "static int k_program_initialized;\nstatic K_TLS int k_entry_state;\n");
-    if g_cg_has_raw_export { cg_out_s(g_cg_data, "static K_TLS int k_raw_depth;\n"); }
+    cg_out_s(g_cg_data, cg_vis_def());
+    cg_out_s(g_cg_data, "int k_program_initialized;\n");
+    cg_out_s(g_cg_data, cg_vis_def());
+    cg_out_s(g_cg_data, "K_TLS int k_entry_state;\n");
+    if g_cg_has_raw_export {
+        cg_out_s(g_cg_data, cg_vis_def());
+        cg_out_s(g_cg_data, "K_TLS int k_raw_depth;\n");
+    }
     cg_bound_stacks();
     cg_main_roots(g_cg_e_u32);
     let mainstacks = cg_program_stacks(g_cg_e_u32[..]);
@@ -4151,7 +4160,10 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
 
     cg_find_known_root_params();
     cg_find_split_root_params();
-    if g_cg_from_next > 0 { cg_out_s(g_cg_data, "static K_TLS int32_t k_rf;\n"); }
+    if g_cg_from_next > 0 {
+        cg_out_s(g_cg_data, cg_vis_def());
+        cg_out_s(g_cg_data, "K_TLS int32_t k_rf;\n");
+    }
     cg_emit_global_decls();
 
     // Prototypes for every live specialization
@@ -4162,7 +4174,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         if (sf.flags2 & FNF2_TASK_FLOW) != 0 { li += 1; continue; }
         let ret = cg_sig_ret(sp_id);
         let params = cg_sig_params(sp_id, false, false);
-        cg_out_s(g_cg_protos, "static ");
+        cg_out_s(g_cg_protos, cg_vis_fn());
         cg_out_s(g_cg_protos, cg_fn_attrs(sp_id));
         cg_out_s(g_cg_protos, cg_purity_attr(sp_id));
         cg_out_str(g_cg_protos, ret);
@@ -4178,7 +4190,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         let tb = g_cg_task_boxes[bi];
         let rct = cg_ct(g_tc_type_ids[g_tc_specs[tb.erased_sp as i64].argtypes_off as i64], true);
         let ict = cg_ct(g_tc_type_ids[g_tc_specs[tb.child_sp as i64].argtypes_off as i64], true);
-        cg_out_s(g_cg_protos, "static ");
+        cg_out_s(g_cg_protos, cg_vis_fn());
         cg_out_str(g_cg_protos, rct);
         cg_out_c(g_cg_protos, ' ');
         cg_out_str(g_cg_protos, tb.cname);
@@ -4236,6 +4248,13 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     cg_emit_exports();
     if !g_cg_opts.library { cg_emit_main(); }
     if !g_cg_opts.debuglines { cg_merge_specs(); }
+    if g_cg_opts.split_c > 1 && g_cg_unit_ends.len == 0 && g_cg_spectexts.len > 0 {
+        var ui_e: i64 = 0;
+        while ui_e < g_cg_spectexts.len {
+            g_cg_unit_ends.push(g_cg_spectexts[ui_e].end);
+            ui_e += 1;
+        }
+    }
     if g_cg_opts.debuglines {
         cg_record_debug_globals();
         cg_build_debug_map();
@@ -4255,7 +4274,9 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     cg_out_s(g_cg_data, "typedef struct {\n");
     if g_cg_gblock.len == 0 { cg_out_s(g_cg_data, "    uint8_t k_none;\n"); }
     else { g_cg_data.append(g_cg_gblock[..]); }
-    cg_out_s(g_cg_data, "} k_globals_t;\nstatic k_globals_t k_globals_main;\n");
+    cg_out_s(g_cg_data, "} k_globals_t;\n");
+    cg_out_s(g_cg_data, cg_vis_def());
+    cg_out_s(g_cg_data, "k_globals_t k_globals_main;\n");
     cg_out_s(g_cg_data, if g_cg_usesthreads { "#define K_GL ((k_globals_t *)k_gl)\n" }
                         else { "#define K_GL (&k_globals_main)\n" });
 
@@ -4328,6 +4349,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
 
     cg_collect_dl_libs();
     if g_cg_e_dllibs.len > 0 {
+        if g_cg_opts.split_c > 1 { cg_out_s(g_cg_e_buf4, "#ifdef K_SHARD_PRIMARY\n"); }
         cg_out_s(g_cg_e_buf4, "static const k_dllib k_dllibs[] = {\n");
         var di: i64 = 0;
         while di < g_cg_e_dllibs.len {
@@ -4368,6 +4390,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
             uei += 1;
         }
         cg_out_s(g_cg_e_buf4, "};\n");
+        if g_cg_opts.split_c > 1 { cg_out_s(g_cg_e_buf4, "#endif\n"); }
     }
 
     if g_cg_opts.library || g_cg_opts.want_header { cg_build_export_header(); }
@@ -4382,13 +4405,15 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     g_cg_result.append(g_cg_e_buf4[..]);
     cg_out_s(g_cg_result, "\n#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)\n#define K_ATTR_CONST __attribute__((const))\n#define K_ATTR_PURE __attribute__((pure))\n#else\n#define K_ATTR_CONST\n#define K_ATTR_PURE\n#endif\n\n/* ---- prototypes ---- */\n");
     g_cg_result.append(g_cg_protos[..]);
-    cg_out_s(g_cg_result, "\n/* ---- code ---- */\n");
-    g_cg_result.append(g_cg_callable_code[..]);
-    g_cg_result.append(g_cg_dispcode[..]);
-    g_cg_result.append(g_cg_task_holder_code[..]);
-    if !g_cg_opts.split_code {
-        g_cg_result.append(g_cg_code[..]);
-        g_cg_code.clear();
+    if g_cg_opts.split_c <= 1 {
+        cg_out_s(g_cg_result, "\n/* ---- code ---- */\n");
+        g_cg_result.append(g_cg_callable_code[..]);
+        g_cg_result.append(g_cg_dispcode[..]);
+        g_cg_result.append(g_cg_task_holder_code[..]);
+        if !g_cg_opts.split_code {
+            g_cg_result.append(g_cg_code[..]);
+            g_cg_code.clear();
+        }
     }
 
     return !g_cg_failed;

@@ -3750,13 +3750,17 @@ fn main() {
             "fn main() {\n"
             "    let who: const u8[:] = \"K\";\n"
             "    let x: i64 = 21;\n"
-            "    let s = f\"hi {who} {{v={x * 2}}}\";\n"
+            "    let neg: i64 = -7;\n"
+            "    let u: u64 = 9;\n"
+            "    let b: bool = true;\n"
+            "    let f: f64 = 2.5;\n"
+            "    let s = f\"hi {who} {{v={x * 2}}} {neg} {u} {b} {f}\";\n"
             "    print(s);\n"
             "}\n",
             encoding="utf-8",
         )
-        verify_multi_backend(exe, v16_fstr, "hi K {v=42}", check_native=False)
-        print("  [E2E PASS] v1.6 (match guards/..= + @derive(Default) across 5 backends + f-string interpolation) verified")
+        verify_multi_backend(exe, v16_fstr, "hi K {v=42} -7 9 true 2.5", check_native=True)
+        print("  [E2E PASS] v1.6 (match guards/..= + @derive(Default) + f-string interpolation across all 5 backends) verified")
 
     print("diff_backends.py: ALL E2E TESTS PASSED")
 

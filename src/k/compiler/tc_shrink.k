@@ -4209,9 +4209,9 @@ recursive fn tc_gr_holds(x: u32, arr: u32, arrtype: u32, set_where: bool = false
         }
         return false;
     }
-    var ei: i64 = 0;
-    while ei < g_tc_stores.len {
-        let e = g_tc_stores[ei];
+    var ei = xvd.store_head;
+    while ei != NO_ID {
+        let e = g_tc_stores[ei as i64];
         if e.container == x {
             let e_ex = (e.flags & SEF_EXACT) != 0;
             let e_bv = (e.flags & SEF_BYTEVIEW) != 0;
@@ -4235,7 +4235,7 @@ recursive fn tc_gr_holds(x: u32, arr: u32, arrtype: u32, set_where: bool = false
                 return true;
             }
         }
-        ei += 1;
+        ei = e.next_container;
     }
     if xvd.type_id != NO_ID && tc_is_ref_or_slice(xvd.type_id) && (xvd.flags & VF_REFROOTKNOWN) != 0 {
         let pt = tc_pointee_of(xvd.type_id);

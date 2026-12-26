@@ -279,6 +279,25 @@ static inline int k_region_size_reduce(size_t *value, size_t observed, size_t re
 #define K_API static
 #endif
 
+/* Linkage of program-level TLS state shared across --split-c shards. */
+#ifdef K_SHARDED
+# ifdef K_SHARD_PRIMARY
+#  if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__TINYC__)
+#   define K_PROG_TLS __attribute__((visibility("hidden"))) K_TLS
+#  else
+#   define K_PROG_TLS K_TLS
+#  endif
+# else
+#  if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__TINYC__)
+#   define K_PROG_TLS __attribute__((visibility("hidden"))) extern K_TLS
+#  else
+#   define K_PROG_TLS extern K_TLS
+#  endif
+# endif
+#else
+# define K_PROG_TLS static K_TLS
+#endif
+
 #define K_CAT_(a, b) a##b
 #define K_CAT(a, b) K_CAT_(a, b)
 #ifdef K_RUNTIME_VERSION
@@ -1207,15 +1226,15 @@ K_API void k_qfree(k_queue *q);
 /* The current thread program's stack block: every stack the compiler
    counted for it, reserved as the program starts (k_stack_block).
    k_sp-relative indices resolve through it. */
-static K_TLS k_stack *k_stks;
-static K_TLS int64_t k_nstks;
+K_PROG_TLS k_stack *k_stks;
+K_PROG_TLS int64_t k_nstks;
 
 /* The current program instance's globals (k_spec.md 11.1), a struct the
    compiler lays out: main's is its one static instance, a worker's a fresh
    copy of the globals its program uses, taken from the spawning instance
    at spawn like the arguments (11.2). No global is shared between program
    instances; the only C statics a program shares are read-only ones. */
-static K_TLS void *k_gl;
+K_PROG_TLS void *k_gl;
 
 #define K_STACK(i) (&k_stks[i])
 

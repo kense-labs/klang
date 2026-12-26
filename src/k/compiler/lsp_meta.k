@@ -617,39 +617,48 @@ fn lsp_fmt_vardef_header(out: u8[>..]&, vid: u32) {
 // Collects distinct specialization signature strings for `fn_id` in creation order.
 fn lsp_collect_spec_lines(fn_id: u32, lines: LspStr[>..]&) {
     let sf = g_ast_fns[fn_id as i64];
-    // g_tc_fn_specs is prepended (newest first), so iterate normal g_tc_specs in order!
     let normal_lim = if g_tc_exemplar_base != NO_ID && g_tc_exemplar_base <= g_tc_specs.len {
         g_tc_exemplar_base as i64
     } else {
         g_tc_specs.len
     };
-    var buf: u8[>..] = [];
-    var si:  i64     = 0;
-    while si < normal_lim {
-        let sp = g_tc_specs[si];
-        if sp.fn_id == fn_id && (sp.flags & SPF_ISFUNVAL) == 0 && sp.exemplar_fn == NO_ID {
-            buf.clear();
-            buf.append(ast_str(sf.qname));
-            buf.push('(');
-            var pi: u32 = 0;
-            while pi < sp.argtypes_len {
-                if pi > 0 { buf.append(", "); }
-                if pi < 64 && (sp.litmask & ((1 as u64) << pi)) != 0 {
-                    buf.append("literal ");
-                }
-                lsp_fmt_type_into(buf, g_tc_type_ids[(sp.argtypes_off + pi) as i64]);
-                pi += 1;
+    // g_tc_fn_specs is prepended (newest first); collect via intrusive list and walk backwards.
+    var sids: u32[>..] = [];
+    if fn_id < g_tc_fn_specs.len {
+        var cur = g_tc_fn_specs[fn_id as i64];
+        while cur != NO_ID {
+            let sp = g_tc_specs[cur as i64];
+            if cur < normal_lim && (sp.flags & SPF_ISFUNVAL) == 0 && sp.exemplar_fn == NO_ID {
+                sids.push(cur);
             }
-            buf.push(')');
-            var dup = false;
-            var li: i64 = 0;
-            while li < lines.len {
-                if lsp_str_eq(lines[li], buf[..]) { dup = true; break; }
-                li += 1;
-            }
-            if !dup { lines.push(lsp_str_add(buf[..])); }
+            cur = sp.next_spec;
         }
-        si += 1;
+    }
+    var buf: u8[>..] = [];
+    var ri = sids.len - 1;
+    while ri >= 0 {
+        let sp = g_tc_specs[sids[ri] as i64];
+        buf.clear();
+        buf.append(ast_str(sf.qname));
+        buf.push('(');
+        var pi: u32 = 0;
+        while pi < sp.argtypes_len {
+            if pi > 0 { buf.append(", "); }
+            if pi < 64 && (sp.litmask & ((1 as u64) << pi)) != 0 {
+                buf.append("literal ");
+            }
+            lsp_fmt_type_into(buf, g_tc_type_ids[(sp.argtypes_off + pi) as i64]);
+            pi += 1;
+        }
+        buf.push(')');
+        var dup = false;
+        var li: i64 = 0;
+        while li < lines.len {
+            if lsp_str_eq(lines[li], buf[..]) { dup = true; break; }
+            li += 1;
+        }
+        if !dup { lines.push(lsp_str_add(buf[..])); }
+        ri -= 1;
     }
 }
 
@@ -757,19 +766,95 @@ fn lsp_start_around(fileidx: i32, line: u32, col: u32, end_line: u32, end_col: u
     return -1;
 }
 
-fn lsp_fns_around(fileidx: i32, offset: u32, out_fns: u32[>..]&) {
-    var starts: i64[>..] = [];
-    var fi:     i64      = 0;
+struct LspFnExtCache {
+    fn_id: u32 = 0,
+    start: u32 = 0,
+    end:   u32 = 0,
+}
+
+var g_lsp_fn_ext_ready: bool                = false;
+var g_lsp_fn_ext_cnt:   i64                 = 0;
+var g_lsp_fn_ext_off:   u32[>..<]           = [];
+var g_lsp_fn_ext_len:   u32[>..<]           = [];
+var g_lsp_fn_exts:      LspFnExtCache[>..<] = [];
+
+fn lsp_fn_ext_reset() {
+    g_lsp_fn_ext_ready = false;
+    g_lsp_fn_ext_cnt = 0;
+    g_lsp_fn_ext_off.clear();
+    g_lsp_fn_ext_len.clear();
+    g_lsp_fn_exts.clear();
+}
+
+fn lsp_fn_ext_ensure() {
+    if g_lsp_fn_ext_ready && g_lsp_fn_ext_cnt == g_ast_fns.len { return; }
+    let nfiles = g_lb_files.len;
+    g_lsp_fn_ext_off.clear();
+    g_lsp_fn_ext_len.clear();
+    g_lsp_fn_exts.clear();
+    var fi_z: i64 = 0;
+    while fi_z < nfiles {
+        g_lsp_fn_ext_off.push(0);
+        g_lsp_fn_ext_len.push(0);
+        fi_z += 1;
+    }
+    var fi: i64 = 0;
     while fi < g_ast_fns.len {
         let sf = g_ast_fns[fi];
-        if sf.fileidx == fileidx {
-            let s = lsp_start_around(fileidx, sf.line, sf.col, sf.end_line, sf.end_col, offset);
-            if s >= 0 {
-                out_fns.push(fi as u32);
-                starts.push(s);
+        if sf.end_line > 0 && sf.fileidx >= 0 && sf.fileidx < nfiles {
+            g_lsp_fn_ext_len[sf.fileidx as i64] += 1;
+        }
+        fi += 1;
+    }
+    var total: u32 = 0;
+    fi_z = 0;
+    while fi_z < nfiles {
+        g_lsp_fn_ext_off[fi_z] = total;
+        total += g_lsp_fn_ext_len[fi_z];
+        g_lsp_fn_ext_len[fi_z] = 0;
+        fi_z += 1;
+    }
+    var ti: u32 = 0;
+    while ti < total {
+        g_lsp_fn_exts.push(LspFnExtCache {});
+        ti += 1;
+    }
+    fi = 0;
+    while fi < g_ast_fns.len {
+        let sf = g_ast_fns[fi];
+        if sf.end_line > 0 && sf.fileidx >= 0 && sf.fileidx < nfiles {
+            let s, e = lsp_lb_extent_in(sf.fileidx, sf.line, sf.col, sf.end_line, sf.end_col);
+            if s >= 0 && e >= s {
+                let slot = g_lsp_fn_ext_off[sf.fileidx as i64] + g_lsp_fn_ext_len[sf.fileidx as i64];
+                g_lsp_fn_exts[slot as i64] = LspFnExtCache {
+                    fn_id: fi as u32,
+                    start: s as u32,
+                    end:   e as u32,
+                };
+                g_lsp_fn_ext_len[sf.fileidx as i64] += 1;
             }
         }
         fi += 1;
+    }
+    g_lsp_fn_ext_cnt = g_ast_fns.len;
+    g_lsp_fn_ext_ready = true;
+}
+
+fn lsp_fns_around(fileidx: i32, offset: u32, out_fns: u32[>..]&) {
+    if fileidx < 0 { return; }
+    lsp_fn_ext_ensure();
+    if fileidx >= g_lsp_fn_ext_off.len { return; }
+    let off = g_lsp_fn_ext_off[fileidx as i64];
+    let cnt = g_lsp_fn_ext_len[fileidx as i64];
+    var starts: u32[>..] = [];
+    var k:      u32      = 0;
+    while k < cnt {
+        let ext = g_lsp_fn_exts[(off + k) as i64];
+        if ext.start <= offset && offset <= ext.end {
+            out_fns.push(ext.fn_id);
+            starts.push(ext.start);
+        }
+        k += 1;
     }
     // Insertion sort descending by start (innermost first)
     var i: i64 = 1;

@@ -473,6 +473,8 @@ struct AstFn {
     dep_msg:            AstSpan = AstSpan {},
     line:               u32     = 0,
     col:                u32     = 0,
+    fn_kw_line:         u32     = 0,
+    fn_kw_col:          u32     = 0,
     end_line:           u32     = 0,
     end_col:            u32     = 0,
     fileidx:            i32     = 0,

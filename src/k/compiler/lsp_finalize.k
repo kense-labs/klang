@@ -1682,6 +1682,7 @@ fn lsp_finalize_snapshot(parsed: bool) -> i32 {
     if !g_lb_indexed { lsp_index_files_only(); }
     if parsed { lsp_build_clones(); }
     g_lb_mem_cache.clear();
+    lsp_fn_ext_reset();
 
     let nfiles = g_lb_files.len;
     let files_off = g_ls_files.len as u32;
@@ -2146,6 +2147,7 @@ fn lsp_finalize_snapshot(parsed: bool) -> i32 {
         all_methods_len: (g_ls_all_meths.len as u32) - all_methods_off,
     });
     g_lb_mem_cache.clear();
+    lsp_fn_ext_reset();
     lsp_build_reset();
     return snap_id;
 }

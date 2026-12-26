@@ -405,13 +405,14 @@ const SEF_INCOMING:  u16 = 64;
 const SEF_SLOTREAD:  u16 = 128;
 
 struct TcStoreEvent {
-    container: u32 = NO_ID,
-    root:      u32 = ROOT_STATIC,
-    src:       u32 = NO_ID,
-    pointee:   u32 = NO_ID,
-    reached:   u32 = NO_ID,
-    at_node:   u32 = NO_ID,
-    flags:     u16 = 0, // SEF_*
+    container:      u32 = NO_ID,
+    next_container: u32 = NO_ID, // Intrusive per-container list in g_tc_stores
+    root:           u32 = ROOT_STATIC,
+    src:            u32 = NO_ID,
+    pointee:        u32 = NO_ID,
+    reached:        u32 = NO_ID,
+    at_node:        u32 = NO_ID,
+    flags:          u16 = 0, // SEF_*
 }
 
 // ============================================================================
@@ -435,23 +436,37 @@ struct TcFnValBind {
 }
 
 struct TcStructInst {
-    st_id:      u32  = NO_ID,
-    next_inst:  u32  = NO_ID, // Intrusive list per AstStruct
-    args_off:   u32  = 0,
-    args_len:   u32  = 0,
-    ftypes_off: u32  = 0,     // Into g_tc_type_ids (NO_ID for pads)
-    ftypes_len: u32  = 0,
-    sclass:     u8   = SC_FIXED,
-    flat:       bool = true,
-    owns:       bool = false,
-    validated:  bool = false,
-    failed:     bool = false,
-    frameobj:   bool = false,
+    st_id:         u32  = NO_ID,
+    next_inst:     u32  = NO_ID, // Intrusive list per AstStruct
+    canon_tid:     u32  = NO_ID, // Canonical plain TypeId for this struct instance
+    args_off:      u32  = 0,
+    args_len:      u32  = 0,
+    ftypes_off:    u32  = 0,     // Into g_tc_type_ids (NO_ID for pads)
+    ftypes_len:    u32  = 0,
+    reached_off:   u32  = 0,     // Cached tc_array_elems_reached_walk slice in g_tc_type_ids
+    reached_len:   u32  = 0,
+    onearr_off:    u32  = 0,     // Cached §3.3 OneArrayOf element slice in g_tc_type_ids
+    onearr_len:    u32  = 0,
+    gselems_off:   u32  = 0,     // Cached tc_grow_shrink_elems_walk slice in g_tc_type_ids
+    gselems_len:   u32  = 0,
+    refpts_off:    u32  = 0,     // Cached tc_collect_ref_pointees slice in g_tc_type_ids
+    refpts_len:    u32  = 0,
+    sclass:        u8   = SC_FIXED,
+    flat:          bool = true,
+    owns:          bool = false,
+    validated:     bool = false,
+    failed:        bool = false,
+    frameobj:      bool = false,
+    reached_ready: bool = false,
+    onearr_ready:  bool = false,
+    gselems_ready: bool = false,
+    refpts_ready:  bool = false,
 }
 
 struct TcEnumInst {
     en_id:      u32  = NO_ID,
     next_inst:  u32  = NO_ID, // Intrusive list per AstEnum
+    canon_tid:  u32  = NO_ID, // Canonical plain non-varmode TypeId for this enum instance
     args_off:   u32  = 0,
     args_len:   u32  = 0,
     vft_off:    u32  = 0,     // Flat per-variant (off, len) into g_tc_vruns
@@ -516,6 +531,8 @@ struct TcVar {
     class_idx:       i32     = -1,
     live_event_base: u32     = 0,
     class_use_head:  u32     = NO_ID,
+    store_head:      u32     = NO_ID, // Intrusive head in g_tc_stores for this container
+    store_tail:      u32     = NO_ID, // Intrusive tail in g_tc_stores for oldest-first order
     thread_why:      AstSpan = AstSpan {},
     const_what:      AstSpan = AstSpan {},
     extent_what:     AstSpan = AstSpan {},
@@ -1379,6 +1396,9 @@ var g_tc_lsp_mode:        bool                   = false;
 var g_tc_cancelled:       bool                   = false;
 var g_tc_exemplars:       bool                   = false;
 var g_tc_in_exemplar:     bool                   = false;
+var g_tc_in_reached_fill: bool                   = false;
+var g_tc_in_gselems_fill: bool                   = false;
+var g_tc_in_refpts_fill:  bool                   = false;
 var g_tc_opaque_member:   u32                    = NO_ID;
 var g_tc_exemplar_base:   u32                    = NO_ID;
 
@@ -1601,6 +1621,9 @@ fn tc_reset() {
     g_tc_cancelled = false;
     g_tc_quiet = false;
     g_tc_in_exemplar = false;
+    g_tc_in_reached_fill = false;
+    g_tc_in_gselems_fill = false;
+    g_tc_in_refpts_fill = false;
     g_tc_opaque_member = NO_ID;
     g_tc_exemplar_base = NO_ID;
     g_tc_item_errs.clear();

@@ -979,6 +979,7 @@ var g_sh_query_target:        u8[>..] = [];
 var g_sh_query_store:         u8[>..] = [];
 var g_sh_query_out:           u8[>..] = [];
 var g_sh_query_rc:            i64     = 0;
+var g_sh_split_c:             i64     = 1;
 
 // Unified pure-K compiler driver entrypoint used by default in live `k`.
 // flags bits:
@@ -1251,6 +1252,7 @@ fn sh_compile_fs_into(root_path: const u8[:], stdlib_dirs_nul: const u8[:],
             pointer_bytes:       if pointer_bytes > 0 { pointer_bytes } else { 8 },
             split_code:          no_pack_cg,
             norestrict:          no_restrict,
+            split_c:             if cg_split_c_valid(g_sh_split_c) { g_sh_split_c } else { 1 },
         };
         let ok = comp_codegen_program(opts, runtime_ext_text);
         if !ok {

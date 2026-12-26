@@ -205,7 +205,8 @@ recursive fn tc_grow_shrink_contains_walk(tid: u32, of_ty: u32, vis_base: i64) -
     let is_top = vis_base == g_tc_tmp_vis.len;
     var cache_key: u64 = 0;
     if is_top {
-        cache_key = if of_ty == NO_ID { tc_pair_key(4, tid, 0) } else { tc_pair_key(3, tid, of_ty) };
+        let ct = tc_canon_type(tid);
+        cache_key = if of_ty == NO_ID { tc_pair_key(4, ct, 0) } else { tc_pair_key(3, ct, tc_canon_type(of_ty)) };
         let hit = tc_pair_get(cache_key);
         if hit >= 0 { return hit != 0; }
     }
@@ -350,13 +351,14 @@ fn tc_is_grow_shrink_root(r: u32) -> bool {
 
 recursive fn tc_grow_shrink_elems_walk(tid: u32, out_base: i64, vis_base: i64) {
     if tid == NO_ID || tc_stopped() { return; }
+    let t = g_ast_types[tid as i64];
+    if !tc_kind_may_hold_array(t.kind) { return; }
     var vi = vis_base;
     while vi < g_tc_tmp_vis.len {
         if g_tc_tmp_vis[vi] == tid { return; }
         vi += 1;
     }
     g_tc_tmp_vis.push(tid);
-    let t = g_ast_types[tid as i64];
     if t.kind == TY_ARRAY {
         if t.akind == AK_GROWSHRINK && t.sub != NO_ID {
             var seen = false;
@@ -411,6 +413,32 @@ recursive fn tc_grow_shrink_elems_walk(tid: u32, out_base: i64, vis_base: i64) {
         }
     }
     g_tc_tmp_vis.pop();
+}
+
+fn tc_struct_ensure_gselems(tid: u32, si: u32) -> bool {
+    if si == NO_ID || tc_stopped() { return false; }
+    if g_tc_sinsts[si as i64].gselems_ready { return true; }
+    if g_tc_typesbuild > 0 || !g_tc_sinsts[si as i64].validated || g_tc_in_gselems_fill { return false; }
+    g_tc_in_gselems_fill = true;
+    defer { g_tc_in_gselems_fill = false; }
+    let ob = g_tc_tmp_types2.len;
+    let vb = g_tc_tmp_vis.len;
+    tc_grow_shrink_elems_walk(tid, ob, vb);
+    if g_tc_tmp_vis.len > vb { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vb); }
+    let glen = (g_tc_tmp_types2.len - ob) as u32;
+    if tc_stopped() {
+        if glen > 0 { g_tc_tmp_types2.pop_n(glen as i64); }
+        return false;
+    }
+    let goff = g_tc_type_ids.len as u32;
+    if glen > 0 {
+        g_tc_type_ids.append(g_tc_tmp_types2[ob..g_tc_tmp_types2.len]);
+        g_tc_tmp_types2.pop_n(glen as i64);
+    }
+    g_tc_sinsts[si as i64].gselems_off = goff;
+    g_tc_sinsts[si as i64].gselems_len = glen;
+    g_tc_sinsts[si as i64].gselems_ready = true;
+    return true;
 }
 
 fn tc_grow_shrink_can_hold(r: u32, of_ty: u32) -> bool {
@@ -576,15 +604,72 @@ fn tc_may_be_viewed(r: u32) -> bool {
     return tc_viewable(tc_load_type(vd.type_id));
 }
 
+recursive fn tc_struct_ensure_refpts(tid: u32, si: u32) -> bool {
+    if si == NO_ID || tc_stopped() { return false; }
+    if g_tc_sinsts[si as i64].refpts_ready { return true; }
+    if g_tc_typesbuild > 0 || !g_tc_sinsts[si as i64].validated || g_tc_in_refpts_fill { return false; }
+    g_tc_in_refpts_fill = true;
+    defer { g_tc_in_refpts_fill = false; }
+    let ob = g_tc_tmp_types2.len;
+    let vb = g_tc_tmp_vis.len;
+    tc_collect_ref_pointees(tid, ob, vb);
+    if g_tc_tmp_vis.len > vb { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vb); }
+    let rlen = (g_tc_tmp_types2.len - ob) as u32;
+    if tc_stopped() {
+        if rlen > 0 { g_tc_tmp_types2.pop_n(rlen as i64); }
+        return false;
+    }
+    let roff = g_tc_type_ids.len as u32;
+    if rlen > 0 {
+        g_tc_type_ids.append(g_tc_tmp_types2[ob..g_tc_tmp_types2.len]);
+        g_tc_tmp_types2.pop_n(rlen as i64);
+    }
+    g_tc_sinsts[si as i64].refpts_off = roff;
+    g_tc_sinsts[si as i64].refpts_len = rlen;
+    g_tc_sinsts[si as i64].refpts_ready = true;
+    return true;
+}
+
 recursive fn tc_collect_ref_pointees(tid: u32, out_base: i64, vis_base: i64) {
     if tid == NO_ID || tc_stopped() { return; }
+    let t = g_ast_types[tid as i64];
+    if !tc_kind_may_reach_array(t.kind) { return; }
+    if t.kind == TY_STRUCT {
+        let si = tc_get_struct_inst(tid);
+        if si == NO_ID || tc_stopped() { return; }
+        if !g_tc_sinsts[si as i64].refpts_ready && !g_tc_in_refpts_fill &&
+           g_tc_typesbuild == 0 && g_tc_sinsts[si as i64].validated {
+            let _ = tc_struct_ensure_refpts(tid, si);
+        }
+        if g_tc_sinsts[si as i64].refpts_ready {
+            let rlen = g_tc_sinsts[si as i64].refpts_len;
+            if rlen == 0 { return; }
+            let roff = g_tc_sinsts[si as i64].refpts_off;
+            if g_tc_tmp_types2.len == out_base {
+                g_tc_tmp_types2.append(g_tc_type_ids[(roff as i64)..((roff + rlen) as i64)]);
+            } else {
+                var ri: u32 = 0;
+                while ri < rlen {
+                    let rp = g_tc_type_ids[(roff + ri) as i64];
+                    var seen = false;
+                    var oi = out_base;
+                    while oi < g_tc_tmp_types2.len {
+                        if tc_type_eq(g_tc_tmp_types2[oi], rp) { seen = true; break; }
+                        oi += 1;
+                    }
+                    if !seen { g_tc_tmp_types2.push(rp); }
+                    ri += 1;
+                }
+            }
+            return;
+        }
+    }
     var vi = vis_base;
     while vi < g_tc_tmp_vis.len {
         if g_tc_tmp_vis[vi] == tid { return; }
         vi += 1;
     }
     g_tc_tmp_vis.push(tid);
-    let t = g_ast_types[tid as i64];
     if t.kind == TY_REF {
         if !tc_is_rel_ref(tid) && t.sub != NO_ID {
             let p = tc_load_type(t.sub);
@@ -652,17 +737,19 @@ recursive fn tc_collect_ref_pointees(tid: u32, out_base: i64, vis_base: i64) {
 
 fn tc_reaches_through_refs(tid: u32, of_ty: u32) -> bool {
     if tid == NO_ID || of_ty == NO_ID || tc_stopped() { return false; }
-    let key = tc_pair_key(2, tid, of_ty);
+    let ctid = tc_canon_type(tid);
+    let cofid = tc_canon_type(of_ty);
+    let key = tc_pair_key(2, ctid, cofid);
     let hit = tc_pair_get(key);
     if hit >= 0 { return hit != 0; }
     let out_base = g_tc_tmp_types2.len;
     let vis_base = g_tc_tmp_vis.len;
-    tc_collect_ref_pointees(tid, out_base, vis_base);
+    tc_collect_ref_pointees(ctid, out_base, vis_base);
     var cur = out_base;
     var found = false;
     while cur < g_tc_tmp_types2.len {
         let p = g_tc_tmp_types2[cur];
-        if tc_can_contain(p, of_ty) {
+        if tc_can_contain(p, cofid) {
             found = true;
             break;
         }
@@ -671,7 +758,7 @@ fn tc_reaches_through_refs(tid: u32, of_ty: u32) -> bool {
     }
     if g_tc_tmp_types2.len > out_base { g_tc_tmp_types2.pop_n(g_tc_tmp_types2.len - out_base); }
     if g_tc_tmp_vis.len > vis_base { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vis_base); }
-    if g_tc_typesbuild == 0 && tc_stable_ready(tid) && tc_stable_ready(of_ty) {
+    if g_tc_typesbuild == 0 && tc_stable_ready(ctid) && tc_stable_ready(cofid) {
         tc_pair_put(key, found);
     }
     return found;
@@ -1755,6 +1842,7 @@ fn tc_record_store(container: u32, roots: TcRoots, byteview: bool, pointee: u32,
             }
         }
         if !dup_loop_ev {
+            let ev_id = g_tc_stores.len as u32;
             let ev = TcStoreEvent {
                 container: container,
                 root:      a.root,
@@ -1765,6 +1853,15 @@ fn tc_record_store(container: u32, roots: TcRoots, byteview: bool, pointee: u32,
                 flags:     fl,
             };
             g_tc_stores.push(ev);
+            if container != NO_ID && container < g_tc_vars.len {
+                let tail = g_tc_vars[container as i64].store_tail;
+                if tail == NO_ID {
+                    g_tc_vars[container as i64].store_head = ev_id;
+                } else {
+                    g_tc_stores[tail as i64].next_container = ev_id;
+                }
+                g_tc_vars[container as i64].store_tail = ev_id;
+            }
         }
         g_tc_vars[container as i64].flags = g_tc_vars[container as i64].flags | VF_STOREDINTO;
         if holds {
@@ -2706,23 +2803,39 @@ fn tc_compute_root_args(fn_id: u32, pt_base: i64, nparams: i64,
             ra.depth = 0;
             ra.depthkey = 0;
             if g_ast_types[pt as i64].kind == TY_REF && g_ast_types[pt as i64].sub != NO_ID {
-                let oa_ob_u = g_tc_tmp_types2.len;
-                let oa_vb_u = g_tc_tmp_vis.len;
-                tc_array_elems_reached_walk(pt, oa_ob_u, oa_vb_u);
-                if g_tc_tmp_vis.len > oa_vb_u { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - oa_vb_u); }
-                let oa_off_u = g_tc_type_ids.len as u32;
                 let sub_u = tc_load_type(g_ast_types[pt as i64].sub);
-                var oai_u = oa_ob_u;
-                while oai_u < g_tc_tmp_types2.len {
-                    let e_oa_u = g_tc_tmp_types2[oai_u];
-                    if tc_elem_array_places(sub_u, e_oa_u) == 1 {
-                        g_tc_type_ids.push(e_oa_u);
+                var cached_oa = false;
+                if sub_u != NO_ID && g_ast_types[sub_u as i64].kind == TY_STRUCT {
+                    let si_u = tc_get_struct_inst(sub_u);
+                    if si_u != NO_ID && tc_struct_ensure_onearr(sub_u, si_u) {
+                        ra.onearr_off = g_tc_sinsts[si_u as i64].onearr_off;
+                        ra.onearr_len = g_tc_sinsts[si_u as i64].onearr_len;
+                        cached_oa = true;
                     }
-                    oai_u += 1;
                 }
-                if g_tc_tmp_types2.len > oa_ob_u { g_tc_tmp_types2.pop_n(g_tc_tmp_types2.len - oa_ob_u); }
-                ra.onearr_off = oa_off_u;
-                ra.onearr_len = (g_tc_type_ids.len as u32) - oa_off_u;
+                if !cached_oa {
+                    let oa_ob_u = g_tc_tmp_types2.len;
+                    let oa_vb_u = g_tc_tmp_vis.len;
+                    tc_array_elems_reached_walk(pt, oa_ob_u, oa_vb_u);
+                    if g_tc_tmp_vis.len > oa_vb_u { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - oa_vb_u); }
+                    let oa_end_u = g_tc_tmp_types2.len;
+                    var keep_u = oa_ob_u;
+                    var oai_u = oa_ob_u;
+                    while oai_u < oa_end_u {
+                        let e_oa_u = g_tc_tmp_types2[oai_u];
+                        if tc_elem_array_places(sub_u, e_oa_u) == 1 {
+                            g_tc_tmp_types2[keep_u] = e_oa_u;
+                            keep_u += 1;
+                        }
+                        oai_u += 1;
+                    }
+                    let oa_off_u = g_tc_type_ids.len as u32;
+                    let oa_len_u = (keep_u - oa_ob_u) as u32;
+                    if oa_len_u > 0 { g_tc_type_ids.append(g_tc_tmp_types2[oa_ob_u..keep_u]); }
+                    if g_tc_tmp_types2.len > oa_ob_u { g_tc_tmp_types2.pop_n(g_tc_tmp_types2.len - oa_ob_u); }
+                    ra.onearr_off = oa_off_u;
+                    ra.onearr_len = oa_len_u;
+                }
             }
             g_tc_tmp_rargs[ra_base + i] = ra;
             i += 1;
@@ -2816,22 +2929,30 @@ fn tc_compute_root_args(fn_id: u32, pt_base: i64, nparams: i64,
             } else {
                 let rvd = g_tc_vars[r as i64];
                 if rvd.type_id != NO_ID {
-                    let obase = g_tc_tmp_types2.len;
-                    let vbase = g_tc_tmp_vis.len;
-                    tc_grow_shrink_elems_walk(rvd.type_id, obase, vbase);
-                    if g_tc_tmp_vis.len > vbase { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vbase); }
-                    let gcnt = g_tc_tmp_types2.len - obase;
-                    if gcnt > 0 {
-                        ra.gselems_off = g_tc_type_ids.len as u32;
-                        ra.gselems_len = gcnt as u32;
-                        var gi = obase;
-                        while gi < g_tc_tmp_types2.len {
-                            g_tc_type_ids.push(g_tc_tmp_types2[gi]);
-                            gi += 1;
+                    var cached_gs = false;
+                    if g_ast_types[rvd.type_id as i64].kind == TY_STRUCT {
+                        let gsi = tc_get_struct_inst(rvd.type_id);
+                        if gsi != NO_ID && tc_struct_ensure_gselems(rvd.type_id, gsi) {
+                            ra.gselems_off = g_tc_sinsts[gsi as i64].gselems_off;
+                            ra.gselems_len = g_tc_sinsts[gsi as i64].gselems_len;
+                            if ra.gselems_len == 0 { ra.flags = ra.flags | RGF_GSVIA; }
+                            cached_gs = true;
                         }
-                        g_tc_tmp_types2.pop_n(gcnt);
-                    } else {
-                        ra.flags = ra.flags | RGF_GSVIA;
+                    }
+                    if !cached_gs {
+                        let obase = g_tc_tmp_types2.len;
+                        let vbase = g_tc_tmp_vis.len;
+                        tc_grow_shrink_elems_walk(rvd.type_id, obase, vbase);
+                        if g_tc_tmp_vis.len > vbase { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vbase); }
+                        let gcnt = g_tc_tmp_types2.len - obase;
+                        if gcnt > 0 {
+                            ra.gselems_off = g_tc_type_ids.len as u32;
+                            ra.gselems_len = gcnt as u32;
+                            g_tc_type_ids.append(g_tc_tmp_types2[obase..g_tc_tmp_types2.len]);
+                            g_tc_tmp_types2.pop_n(gcnt);
+                        } else {
+                            ra.flags = ra.flags | RGF_GSVIA;
+                        }
                     }
                 } else {
                     ra.gselems_off = rvd.gselems_off;
@@ -2921,32 +3042,78 @@ fn tc_compute_root_args(fn_id: u32, pt_base: i64, nparams: i64,
     while oi_oa < nparams && oi_oa < nwritten {
         let ra_oa = g_tc_tmp_rargs[ra_base + oi_oa];
         if ra_oa.cls > 0 && (ra_oa.flags & RGF_EXACT) != 0 &&
-           ra_oa.caller_root != ROOT_STATIC && ra_oa.caller_root != NO_ID {
-            let oa_ob = g_tc_tmp_types2.len;
-            let oa_vb = g_tc_tmp_vis.len;
-            var oj_oa: i64 = 0;
-            while oj_oa < nparams {
-                if g_tc_tmp_rargs[ra_base + oj_oa].cls == ra_oa.cls {
-                    let pt_j = g_tc_tmp_types[pt_base + oj_oa];
-                    if pt_j != NO_ID {
-                        tc_array_elems_reached_walk(pt_j, oa_ob, oa_vb);
+           ra_oa.caller_root != ROOT_STATIC && ra_oa.caller_root != NO_ID &&
+           ra_oa.caller_root < g_tc_vars.len {
+            let rvd_oa = g_tc_vars[ra_oa.caller_root as i64];
+            var handled_oa = false;
+            if rvd_oa.type_id == NO_ID {
+                if rvd_oa.onearr_len == 0 { handled_oa = true; }
+            } else if g_ast_types[rvd_oa.type_id as i64].kind == TY_STRUCT {
+                let rsi = tc_get_struct_inst(rvd_oa.type_id);
+                if rsi != NO_ID && tc_struct_ensure_onearr(rvd_oa.type_id, rsi) {
+                    let r_olen = g_tc_sinsts[rsi as i64].onearr_len;
+                    if r_olen == 0 {
+                        handled_oa = true;
+                    } else {
+                        var same_cnt: i64 = 0;
+                        var same_pt = NO_ID;
+                        var sj: i64 = 0;
+                        while sj < nparams {
+                            if g_tc_tmp_rargs[ra_base + sj].cls == ra_oa.cls {
+                                same_cnt += 1;
+                                same_pt = g_tc_tmp_types[pt_base + sj];
+                            }
+                            sj += 1;
+                        }
+                        if same_cnt == 1 && same_pt != NO_ID {
+                            let sp_t = g_ast_types[same_pt as i64];
+                            let sp_target = if sp_t.kind == TY_REF && sp_t.sub != NO_ID {
+                                tc_load_type(sp_t.sub)
+                            } else {
+                                same_pt
+                            };
+                            if sp_target != NO_ID && g_ast_types[sp_target as i64].kind == TY_STRUCT &&
+                               tc_get_struct_inst(sp_target) == rsi {
+                                g_tc_tmp_rargs[ra_base + oi_oa].onearr_off = g_tc_sinsts[rsi as i64].onearr_off;
+                                g_tc_tmp_rargs[ra_base + oi_oa].onearr_len = r_olen;
+                                handled_oa = true;
+                            }
+                        }
                     }
                 }
-                oj_oa += 1;
             }
-            if g_tc_tmp_vis.len > oa_vb { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - oa_vb); }
-            let oa_off = g_tc_type_ids.len as u32;
-            var oai = oa_ob;
-            while oai < g_tc_tmp_types2.len {
-                let e_oa = g_tc_tmp_types2[oai];
-                if tc_one_array_of(ra_oa.caller_root, e_oa) {
-                    g_tc_type_ids.push(e_oa);
+            if !handled_oa {
+                let oa_ob = g_tc_tmp_types2.len;
+                let oa_vb = g_tc_tmp_vis.len;
+                var oj_oa: i64 = 0;
+                while oj_oa < nparams {
+                    if g_tc_tmp_rargs[ra_base + oj_oa].cls == ra_oa.cls {
+                        let pt_j = g_tc_tmp_types[pt_base + oj_oa];
+                        if pt_j != NO_ID {
+                            tc_array_elems_reached_walk(pt_j, oa_ob, oa_vb);
+                        }
+                    }
+                    oj_oa += 1;
                 }
-                oai += 1;
+                if g_tc_tmp_vis.len > oa_vb { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - oa_vb); }
+                let oa_end = g_tc_tmp_types2.len;
+                var keep_oa = oa_ob;
+                var oai = oa_ob;
+                while oai < oa_end {
+                    let e_oa = g_tc_tmp_types2[oai];
+                    if tc_one_array_of(ra_oa.caller_root, e_oa) {
+                        g_tc_tmp_types2[keep_oa] = e_oa;
+                        keep_oa += 1;
+                    }
+                    oai += 1;
+                }
+                let oa_off = g_tc_type_ids.len as u32;
+                let oa_len = (keep_oa - oa_ob) as u32;
+                if oa_len > 0 { g_tc_type_ids.append(g_tc_tmp_types2[oa_ob..keep_oa]); }
+                if g_tc_tmp_types2.len > oa_ob { g_tc_tmp_types2.pop_n(g_tc_tmp_types2.len - oa_ob); }
+                g_tc_tmp_rargs[ra_base + oi_oa].onearr_off = oa_off;
+                g_tc_tmp_rargs[ra_base + oi_oa].onearr_len = oa_len;
             }
-            if g_tc_tmp_types2.len > oa_ob { g_tc_tmp_types2.pop_n(g_tc_tmp_types2.len - oa_ob); }
-            g_tc_tmp_rargs[ra_base + oi_oa].onearr_off = oa_off;
-            g_tc_tmp_rargs[ra_base + oi_oa].onearr_len = (g_tc_type_ids.len as u32) - oa_off;
         }
         oi_oa += 1;
     }
@@ -3049,22 +3216,30 @@ fn tc_compute_root_args(fn_id: u32, pt_base: i64, nparams: i64,
                         } else {
                             let hvd = g_tc_vars[hr as i64];
                             if hvd.type_id != NO_ID {
-                                let obase = g_tc_tmp_types2.len;
-                                let vbase = g_tc_tmp_vis.len;
-                                tc_grow_shrink_elems_walk(hvd.type_id, obase, vbase);
-                                if g_tc_tmp_vis.len > vbase { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vbase); }
-                                let gcnt = g_tc_tmp_types2.len - obase;
-                                if gcnt > 0 {
-                                    va.gselems_off = g_tc_type_ids.len as u32;
-                                    va.gselems_len = gcnt as u32;
-                                    var gi = obase;
-                                    while gi < g_tc_tmp_types2.len {
-                                        g_tc_type_ids.push(g_tc_tmp_types2[gi]);
-                                        gi += 1;
+                                var cached_vgs = false;
+                                if g_ast_types[hvd.type_id as i64].kind == TY_STRUCT {
+                                    let hgsi = tc_get_struct_inst(hvd.type_id);
+                                    if hgsi != NO_ID && tc_struct_ensure_gselems(hvd.type_id, hgsi) {
+                                        va.gselems_off = g_tc_sinsts[hgsi as i64].gselems_off;
+                                        va.gselems_len = g_tc_sinsts[hgsi as i64].gselems_len;
+                                        if va.gselems_len == 0 { va.flags = va.flags | RGF_GSVIA; }
+                                        cached_vgs = true;
                                     }
-                                    g_tc_tmp_types2.pop_n(gcnt);
-                                } else {
-                                    va.flags = va.flags | RGF_GSVIA;
+                                }
+                                if !cached_vgs {
+                                    let obase = g_tc_tmp_types2.len;
+                                    let vbase = g_tc_tmp_vis.len;
+                                    tc_grow_shrink_elems_walk(hvd.type_id, obase, vbase);
+                                    if g_tc_tmp_vis.len > vbase { g_tc_tmp_vis.pop_n(g_tc_tmp_vis.len - vbase); }
+                                    let gcnt = g_tc_tmp_types2.len - obase;
+                                    if gcnt > 0 {
+                                        va.gselems_off = g_tc_type_ids.len as u32;
+                                        va.gselems_len = gcnt as u32;
+                                        g_tc_type_ids.append(g_tc_tmp_types2[obase..g_tc_tmp_types2.len]);
+                                        g_tc_tmp_types2.pop_n(gcnt);
+                                    } else {
+                                        va.flags = va.flags | RGF_GSVIA;
+                                    }
                                 }
                             } else {
                                 va.gselems_off = hvd.gselems_off;
@@ -3436,20 +3611,22 @@ fn tc_root_args_match(spec_id: u32, ra_base: i64, nparams: i64) -> bool {
         let sa_o = g_tc_root_args[sp.rootargs_off + oi_ch];
         if sa_o.onearr_len > 0 {
             let sb_o = g_tc_tmp_rargs[ra_base + oi_ch];
-            var oe: u32 = 0;
-            while oe < sa_o.onearr_len {
-                let ot = g_tc_type_ids[(sa_o.onearr_off + oe) as i64];
-                var has_oa = false;
-                var of: u32 = 0;
-                while of < sb_o.onearr_len {
-                    if tc_type_eq(ot, g_tc_type_ids[(sb_o.onearr_off + of) as i64]) {
-                        has_oa = true;
-                        break;
+            if !(sa_o.onearr_off == sb_o.onearr_off && sa_o.onearr_len == sb_o.onearr_len) {
+                var oe: u32 = 0;
+                while oe < sa_o.onearr_len {
+                    let ot = g_tc_type_ids[(sa_o.onearr_off + oe) as i64];
+                    var has_oa = false;
+                    var of: u32 = 0;
+                    while of < sb_o.onearr_len {
+                        if tc_type_eq(ot, g_tc_type_ids[(sb_o.onearr_off + of) as i64]) {
+                            has_oa = true;
+                            break;
+                        }
+                        of += 1;
                     }
-                    of += 1;
+                    if !has_oa { return false; }
+                    oe += 1;
                 }
-                if !has_oa { return false; }
-                oe += 1;
             }
         }
         oi_ch += 1;
@@ -3468,22 +3645,26 @@ fn tc_root_args_match(spec_id: u32, ra_base: i64, nparams: i64) -> bool {
         }
         if (a.flags & key_mask) != (b.flags & key_mask) { return false; }
         if a.gselems_len != b.gselems_len { return false; }
-        var gi: u32 = 0;
-        while gi < a.gselems_len {
-            if !tc_type_eq(g_tc_type_ids[(a.gselems_off + gi) as i64],
-                           g_tc_type_ids[(b.gselems_off + gi) as i64]) {
-                return false;
+        if a.gselems_off != b.gselems_off {
+            var gi: u32 = 0;
+            while gi < a.gselems_len {
+                if !tc_type_eq(g_tc_type_ids[(a.gselems_off + gi) as i64],
+                               g_tc_type_ids[(b.gselems_off + gi) as i64]) {
+                    return false;
+                }
+                gi += 1;
             }
-            gi += 1;
         }
         if a.onearr_len != b.onearr_len { return false; }
-        var oi_m: u32 = 0;
-        while oi_m < a.onearr_len {
-            if !tc_type_eq(g_tc_type_ids[(a.onearr_off + oi_m) as i64],
-                           g_tc_type_ids[(b.onearr_off + oi_m) as i64]) {
-                return false;
+        if a.onearr_off != b.onearr_off {
+            var oi_m: u32 = 0;
+            while oi_m < a.onearr_len {
+                if !tc_type_eq(g_tc_type_ids[(a.onearr_off + oi_m) as i64],
+                               g_tc_type_ids[(b.onearr_off + oi_m) as i64]) {
+                    return false;
+                }
+                oi_m += 1;
             }
-            oi_m += 1;
         }
         let va = g_tc_root_args[sp.views_off + i];
         let vb = g_tc_tmp_rargs[ra_base + nparams + i];
@@ -7437,12 +7618,16 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
     } else {
         tc_append_type_str(g_tc_msg, v.type_id);
     }
+    var want_as_fix = false;
     if vt_f.kind == TY_INT && dt_f.kind == TY_INT {
         g_tc_msg.append(" (narrowing and sign changes require an explicit `as`)");
+        want_as_fix = (dt_f.flags & TYF_HAS_IX) == 0 && dt_f.storage >= IS_I8 && dt_f.storage <= IS_U64;
     } else if vt_f.kind == TY_FLT && dt_f.kind == TY_INT {
         g_tc_msg.append(" (a float converts to an integer only with an explicit `as`)");
+        want_as_fix = (dt_f.flags & TYF_HAS_IX) == 0 && dt_f.storage >= IS_I8 && dt_f.storage <= IS_U64;
     } else if vt_f.kind == TY_FLT && vt_f.storage != FS_F32 && dt_f.kind == TY_FLT && dt_f.storage == FS_F32 {
         g_tc_msg.append(" (f64 to f32 requires an explicit `as f32` to round the value)");
+        want_as_fix = true;
         if nid != NO_ID && g_ast_nodes[nid as i64].kind == NK_CALL {
             let csp_f = if nid < g_tc_nsym.len { g_tc_nsym[nid as i64] } else { NO_ID };
             if csp_f != NO_ID && csp_f < g_tc_specs.len && g_tc_specs[csp_f as i64].bindings_len > 0 {
@@ -7451,6 +7636,22 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
         }
     }
     tc_error_node(nid, g_tc_msg[..]);
+    if want_as_fix && nid != NO_ID && nid < g_ast_nodes.len {
+        let en = g_ast_nodes[nid as i64];
+        let ek = en.kind;
+        if en.end_line > 0 &&
+           (ek == NK_IDENT || ek == NK_CALL || ek == NK_DOT || ek == NK_INDEX) {
+            g_tc_msg.clear();
+            g_tc_msg.append("Add explicit cast 'as ");
+            tc_append_type_str(g_tc_msg, dst_id);
+            g_tc_msg.push('\'');
+            g_tc_msg2.clear();
+            g_tc_msg2.append(" as ");
+            tc_append_type_str(g_tc_msg2, dst_id);
+            ast_attach_last_diag_fix(g_tc_msg[..], en.fileidx, en.end_line, en.end_col,
+                                     en.end_line, en.end_col, g_tc_msg2[..]);
+        }
+    }
     if vt_f.kind == TY_ENUM && vt_f.sub != NO_ID && vt_f.sub < g_ast_enums.len &&
        g_ast_enums[vt_f.sub as i64].is_fails_res && !g_ast_enums[vt_f.sub as i64].fails_is_void &&
        nid != NO_ID && nid < g_ast_nodes.len {

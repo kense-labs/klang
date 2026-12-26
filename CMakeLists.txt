@@ -261,16 +261,27 @@ else()
     target_compile_options(k PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 endif()
 
-# Stage-0 -> Stage-1 self-hosting bootstrap: compile the pure-C11 seed under
-# `bootstrap/k_selfhost.{c,h}` into `k_stage0`, compile the K-authored compiler
-# and toolchain under `src/k/*.k` into Stage-1 `k_selfhost`, and link it directly
-# into `k` and its test executables. Cross-builds may pass `-DK_BOOTSTRAP_EXE`.
+# Stage-0 -> Stage-1 self-hosting bootstrap: compile the pure-C11 sharded seed
+# under `bootstrap/k_selfhost_{common.h,h,00..07.c}` into `k_stage0`, compile the
+# K-authored compiler and toolchain under `src/k/*.k` into 8 parallel Stage-1
+# `k_selfhost` shards, and link them directly into `k` and its test executables.
+# Cross-builds may pass `-DK_BOOTSTRAP_EXE`.
 set(K_BOOTSTRAP_EXE "" CACHE FILEPATH "Optional prebuilt Stage-0 k compiler for compiling src/k/*.k")
 if(K_BOOTSTRAP_EXE)
     set(k_bootstrap_cmd "${K_BOOTSTRAP_EXE}")
     set(k_bootstrap_dep "${K_BOOTSTRAP_EXE}")
 else()
-    add_library(k_stage0_selfhost STATIC bootstrap/k_selfhost.c)
+    set(K_STAGE0_SHARDS
+        bootstrap/k_selfhost_00.c
+        bootstrap/k_selfhost_01.c
+        bootstrap/k_selfhost_02.c
+        bootstrap/k_selfhost_03.c
+        bootstrap/k_selfhost_04.c
+        bootstrap/k_selfhost_05.c
+        bootstrap/k_selfhost_06.c
+        bootstrap/k_selfhost_07.c
+    )
+    add_library(k_stage0_selfhost STATIC ${K_STAGE0_SHARDS})
     set_target_properties(k_stage0_selfhost PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
     target_compile_definitions(k_stage0_selfhost PRIVATE K_RUNTIME_PRESERVE_STDIO)
     target_include_directories(k_stage0_selfhost PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap")
@@ -440,20 +451,31 @@ set(K_SELFHOST_STDLIB_DEPS
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/archive/zip.k"
 )
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/stage1")
-set(k_selfhost_c "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.c")
+set(k_selfhost_stem "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.c")
+set(k_selfhost_common_h "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_common.h")
+set(k_selfhost_shards
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_00.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_01.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_02.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_03.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_04.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_05.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_06.c"
+    "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost_07.c"
+)
 set(k_selfhost_h "${CMAKE_BINARY_DIR}/generated/stage1/k_selfhost.h")
 add_custom_command(
-    OUTPUT "${k_selfhost_c}" "${k_selfhost_h}"
+    OUTPUT "${k_selfhost_common_h}" ${k_selfhost_shards} "${k_selfhost_h}"
     # K records source names in generated C. Keep them independent of checkout paths.
-    COMMAND "${k_bootstrap_cmd}" -o "${k_selfhost_c}" --standalone --header "${k_selfhost_h}"
+    COMMAND "${k_bootstrap_cmd}" -o "${k_selfhost_stem}" --split-c 8 --standalone --header "${k_selfhost_h}"
             --stdlib stdlib -O2 src/k/selfhost.k
     DEPENDS ${k_bootstrap_dep} ${K_SELFHOST_SOURCES} ${K_SELFHOST_STDLIB_DEPS}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Stage-1 self-hosting: compiling src/k/*.k into k_selfhost"
+    COMMENT "Stage-1 self-hosting: compiling src/k/*.k into 8 k_selfhost shards"
     VERBATIM
 )
-add_custom_target(k_selfhost_gen DEPENDS "${k_selfhost_c}" "${k_selfhost_h}")
-add_library(k_selfhost STATIC "${k_selfhost_c}")
+add_custom_target(k_selfhost_gen DEPENDS "${k_selfhost_common_h}" ${k_selfhost_shards} "${k_selfhost_h}")
+add_library(k_selfhost STATIC ${k_selfhost_shards})
 add_dependencies(k_selfhost k_selfhost_gen)
 set_target_properties(k_selfhost PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
 # The host owns its streams, including stdin while the LSP reader is blocked.
@@ -524,6 +546,13 @@ if(K_BUILD_LSP_TESTS)
         add_test(NAME term_pty_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/term_pty_test.py" "$<TARGET_FILE:k>")
         set_tests_properties(term_pty_test PROPERTIES TIMEOUT 90)
+        add_test(NAME cli_split_c_e2e_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_split_c_e2e.py" "$<TARGET_FILE:k>")
+        add_test(NAME cli_fix_e2e_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_fix_e2e.py" "$<TARGET_FILE:k>")
+        add_test(NAME runtime_kend_stdin_deadlock_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/runtime_kend_stdin_deadlock_test.py" "$<TARGET_FILE:k>")
+        set_tests_properties(runtime_kend_stdin_deadlock_test PROPERTIES TIMEOUT 30)
         if(NOT WIN32)
             add_test(NAME scripts_test
                 COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/scripts_test.py" --enforce-min 100.0)
