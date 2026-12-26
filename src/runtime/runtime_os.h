@@ -15143,7 +15143,6 @@ K_API int32_t k_net_poll_multi(int64_t sock_h, int32_t events, int64_t cancel_h,
         if (!has_s && !has_c_sock && !has_p) {
             if (wait_ms == 0) break;
             Sleep((DWORD)wait_ms);
-            if (timeout_ms > 0 && k_os_clock_ns() >= deadline) break;
             continue;
         }
         k_ws_fd_set rfds, wfds, efds;

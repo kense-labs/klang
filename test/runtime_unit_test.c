@@ -3307,6 +3307,10 @@ static void test_runtime_v070_cov(void) {
     chk(k_simd_detect() == 0, "simd no_avx2");
     k_rt_fi_tag = "rt.simd.no_avx512";
     chk(k_simd_detect() <= 1, "simd no_avx512");
+#if K_SIMD >= 2
+    k_rt_fi_tag = "rt.simd.sim_avx512";
+    chk(k_simd_detect() == 2, "simd sim_avx512");
+#endif
     k_rt_fi_tag = NULL;
 #endif
 

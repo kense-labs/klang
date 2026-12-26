@@ -459,9 +459,10 @@ static inline int k_simd_detect(void) {
     if (r[0] < 0x80000001u) return 0;
     k_cpuid(0x80000001u, r);
     if (!(r[2] & (1u << 5))) return 0;                  /* LZCNT. */
+    if (k_rt_fi("rt.simd.sim_avx512")) { xcr0 |= 0xe0u; b7 |= (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31); }
+    if (k_rt_fi("rt.simd.no_avx512")) { xcr0 |= 0xe0u; b7 = 0; }
     if (K_SIMD < 2 || (xcr0 & 0xe0) != 0xe0) return 1; /* Opmask and ZMM state. */
-    if (k_rt_fi("rt.simd.no_avx512") ||
-        (b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
+    if ((b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
         (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) /* AVX512F, DQ, CD, BW, VL. */
         return 1;
     return 2;
