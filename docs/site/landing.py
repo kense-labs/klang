@@ -146,7 +146,7 @@ def render_landing(root, zh):
           </span>
           <h3><a href="{stdlib_href}">{_t(zh, "210 个零依赖纯 K 标准库", "210 pure-K stdlib modules")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "开箱内置 HTTP/1.1/H2/幂等/Webhook/健康探针、RFC 8446 TLS 1.3（含 HRR 与 OCSP Stapling）、PostgreSQL COPY / MySQL / Redis Cluster / Kafka、WAL KV/B-Tree/LSM、embed 单文件嵌入与 verify.model 模型检测，含 100 个已形式化验证核心模块（502 条契约），通过四端 100.00%（62,605/62,605）覆盖率门禁与 61 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2/idempotency/webhooks, RFC 8446 TLS 1.3 (HRR + OCSP Stapling), PostgreSQL COPY / MySQL / Redis Cluster / Kafka, WAL KV/B-Tree/LSM, embed assets, and verify.model BFS checker — with 100 formally verified core modules (502 obligations), a 100.00% (62,605/62,605) 4-OS coverage gate, and 61 Z3 + TLA+ meta-proofs.")}</p>
+        <p>{_t(zh, "开箱内置 HTTP/1.1/H2/幂等/Webhook/健康探针、RFC 8446 TLS 1.3（含 HRR 与 OCSP Stapling）、PostgreSQL COPY / MySQL / Redis Cluster / Kafka、WAL KV/B-Tree/LSM、embed 单文件嵌入与 verify.model 模型检测，含 100 个已形式化验证核心模块（502 条契约），通过四端 100.00%（62,644/62,644）覆盖率门禁与 61 条 Z3 + TLA+ 元证明。", "Batteries-included HTTP/1.1/H2/idempotency/webhooks, RFC 8446 TLS 1.3 (HRR + OCSP Stapling), PostgreSQL COPY / MySQL / Redis Cluster / Kafka, WAL KV/B-Tree/LSM, embed assets, and verify.model BFS checker — with 100 formally verified core modules (502 obligations), a 100.00% (62,644/62,644) 4-OS coverage gate, and 61 Z3 + TLA+ meta-proofs.")}</p>
       </article>
     </div>
   </section>
@@ -424,7 +424,7 @@ def render_landing(root, zh):
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">100<span>%</span></strong>
-        <p>{_t(zh, "四端覆盖率门禁（62,605 行）· 61 Z3 + TLA+ 证明", "4-OS coverage gate (62,605 lines) · 61 Z3 + TLA+ proofs")}</p>
+        <p>{_t(zh, "四端覆盖率门禁（62,644 行）· 61 Z3 + TLA+ 证明", "4-OS coverage gate (62,644 lines) · 61 Z3 + TLA+ proofs")}</p>
       </div>
       <div class="k-metric-tile">
         <strong class="k-metric-big">210</strong>

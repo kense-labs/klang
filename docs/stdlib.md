@@ -4374,8 +4374,9 @@ Fast PRNG and statistical sampling (`import rand;`, namespace `rand`):
 
 Structured test suites, micro-benchmark statistics, and deterministic hermetic testing primitives (`import testing;`, namespace `testing`):
 
-- `Suite` (`expect`, `expect_eq_i64`/`u64`/`f64`/`str`, `expect_contains`, `format_summary`) and `BenchResult` (`bench_compute` min/max/mean/P50/P95/P99/ops/MB/s, `bench_format`).
-- Deterministic property & hermetic testing primitives: `Tape` (`tape_from_seed`, `tape_default`, `tape_pick_u64`/`i64`/`bool`, `tape_fill_bytes`, seeded by `k test --seed <u64>` / `K_TEST_SEED`), `FakeClock` (`fake_clock_advance`, `fake_clock_sleep_ms`, `fake_clock_now_ns`), `MemFs` (`memfs_write_text`/`read_text`/`exists`), and `CaptureConsole`.
+- `Suite` (`expect`, `expect_eq_i64`/`u64`/`f64`/`str`, `expect_contains`, `suite_expect_snapshot`, `format_summary`) and `BenchResult` (`bench_compute` min/max/mean/P50/P95/P99/ops/MB/s, `bench_format`).
+- Inline snapshots & structured JSON diffs: `check_snapshot` / `expect_snapshot` (rewritten atomically by `k test -u`/`--update`) and `check_eq_str` / `expect_eq_str` (emitting structured `"diff"` entries in `k test --json`).
+- Deterministic property & hermetic testing primitives: `Tape` / `ShrinkTape` (`prop_check`, `prop_assert`, `shrink_tape_pick_*`, seeded by `k test --seed <u64>` and replayed by `--replay <spec>`), `FakeClock`, `MemFs`, `FakeEnv`, `FakeRng`, and `CaptureConsole` (used transparently with `provide { ... }`).
 
 ## collections.btree
 
