@@ -5386,6 +5386,7 @@ fn cg_ensure_thread_thunk(sp: u32) -> CgStr {
 
 recursive fn cg_emit_thread_spawn(call_nid: u32, ab: i64) -> CgStr {
     g_cg_usesthreads = true;
+    g_cg_has_thread_globals = true;
     let n = g_ast_nodes[call_nid as i64];
     let sp = g_tc_nsym[call_nid as i64];
     let thunk = cg_ensure_thread_thunk(sp);

@@ -69,6 +69,10 @@ fn test_cookie() {
     assert(cookie::get_request_cookie(hdr, "lang", val) && str_eq(val[..], "en"));
     assert(!cookie::get_request_cookie(hdr, "missing", val));
     assert(!cookie::get_request_cookie(hdr, "", val));
+    // Also verify non-empty val_out overwrite when extracting a quoted cookie value.
+    val.clear();
+    val.append("previous-value");
+    assert(cookie::get_request_cookie(hdr, "session", val) && str_eq(val[..], "abc123"));
 
     var c = cookie::SetCookie {
         max_age:   3600,

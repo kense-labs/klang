@@ -3885,12 +3885,21 @@ fn bce_checkfree_spans() {
 var g_bce_cg_uses: i32[>..<] = [];
 var g_bce_cg_vis:  u8[>..<]  = [];
 
+fn bce_rev_cg_add_edge(caller: u32, callee: u32) {
+    if caller == NO_ID || callee == NO_ID { return; }
+    let ci = callee as i64;
+    let idx = g_bce_rev_cg_pool.len as i32;
+    g_bce_rev_cg_pool.push(BceIntNode { val: caller as i32, next: g_bce_rev_cg_head[ci] });
+    g_bce_rev_cg_head[ci] = idx;
+}
+
 fn bce_cg_add_edge(from: u32, to: u32) {
     if from == NO_ID || to == NO_ID { return; }
     let fi = from as i64;
     let idx = g_bce_cg_pool.len as i32;
     g_bce_cg_pool.push(BceIntNode { val: to as i32, next: g_bce_cg_head[fi] });
     g_bce_cg_head[fi] = idx;
+    bce_rev_cg_add_edge(from, to);
 }
 
 recursive fn bce_scan_calls(nid: u32, from: u32) {
@@ -3908,6 +3917,7 @@ recursive fn bce_scan_calls(nid: u32, from: u32) {
                 if from != NO_ID { bce_cg_add_edge(from, sp); }
             } else {
                 g_bce_opaque_sp[sp as i64] = 1;
+                if from != NO_ID { bce_rev_cg_add_edge(from, sp); }
             }
         }
         if bce_has_cinfo(nid) {
@@ -3918,6 +3928,7 @@ recursive fn bce_scan_calls(nid: u32, from: u32) {
                 if fs != NO_ID && fs < g_tc_specs.len {
                     g_bce_opaque_sp[fs as i64] = 1;
                     g_bce_cg_uses[fs as i64] += 1;
+                    if from != NO_ID { bce_rev_cg_add_edge(from, fs); }
                 }
                 i += 1;
             }
@@ -4495,18 +4506,43 @@ fn bce_compute_effects() {
         i += 1;
     }
 
-    var changed = true;
+    // Worklist fixpoint: round 0 summarizes every live spec once (and fuses global addrof
+    // collection into g_bce_gaddr); subsequent rounds only re-summarize callers of specs whose
+    // effect actually grew.
+    var dirty: u8[>..] = [];
+    dirty.resize(n, 1);
+    var round:   i32  = 0;
+    var changed: bool = true;
     while changed {
         changed = false;
         var ci: i64 = 0;
         while ci < g_bce_calleesfirst.len {
             let sp_id = g_bce_calleesfirst[ci];
-            if g_tc_specs[sp_id as i64].body != NO_ID {
+            let spi = sp_id as i64;
+            if dirty[spi] != 0 && g_tc_specs[spi].body != NO_ID {
+                dirty[spi] = 0;
                 bce_summarize_spec_into_cur(sp_id);
-                if bce_eff_merge_and_check(sp_id) { changed = true; }
+                if round == 0 {
+                    var ai: i64 = 0;
+                    while ai < g_bce_addrof_list.len {
+                        g_bce_gaddr[g_bce_addrof_list[ai] as i64] = 1;
+                        ai += 1;
+                    }
+                }
+                if bce_eff_merge_and_check(sp_id) {
+                    changed = true;
+                    var e = g_bce_rev_cg_head[spi];
+                    while e >= 0 {
+                        let nd = g_bce_rev_cg_pool[e as i64];
+                        let caller = nd.val as i64;
+                        if caller >= 0 && caller < n { dirty[caller] = 1; }
+                        e = nd.next;
+                    }
+                }
             }
             ci += 1;
         }
+        round += 1;
     }
 }
 
@@ -4567,19 +4603,11 @@ fn bce_validate_global_invariants() {
     }
     if g_bce_gge0_list.len == 0 { return; }
 
-    var si: i64 = 0;
-    while si < g_tc_specs.len {
-        let sp = g_tc_specs[si];
-        if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
-            bce_setup_spec(si as u32);
-            var ai: i64 = 0;
-            while ai < g_bce_addrof_list.len { g_bce_gaddr[g_bce_addrof_list[ai] as i64] = 1; ai += 1; }
-        }
-        si += 1;
-    }
+    // g_bce_gaddr for all live spec bodies was already populated in round 0 of bce_compute_effects().
     bce_setup_root_trees();
     var ai: i64 = 0;
     while ai < g_bce_addrof_list.len { g_bce_gaddr[g_bce_addrof_list[ai] as i64] = 1; ai += 1; }
+    var si: i64 = 0;
 
     var li: i64 = 0;
     while li < g_bce_gge0_list.len {
@@ -4851,6 +4879,33 @@ fn bce_collect_reachable_ffi(seeds: const u32[:], out_fns: u32[>..]&) {
 
 // Formats a per-function compiler claims certificate (text or JSON).
 // Returns 0 if verified, 1 if any checkfree failure occurred or (fail_on_ffi && any assumed FFI exists).
+pure fn bce_claim_hash_slot(h: u32, mask: u32) -> u32
+    requires mask > 0 && mask <= 0x1000000
+    ensures in_range: result <= mask
+{
+    let m: u32 = h & mask;
+    ghost {
+        prove((h & mask) <= mask) by(bit_vector);
+    }
+    return m;
+}
+
+fn bce_claim_hash(ow: u32, c: BceClaimCheck) -> u32 {
+    var h: u32 = 2166136261;
+    h = (h ^ ow) * 16777619;
+    h = (h ^ (c.fileidx as u32)) * 16777619;
+    h = (h ^ c.line) * 16777619;
+    h = (h ^ c.col) * 16777619;
+    h = (h ^ ((c.kind as u32) | (if c.proven { 256 } else { 0 }))) * 16777619;
+    let s = ast_str(c.why);
+    var i: i64 = 0;
+    while i < s.len {
+        h = (h ^ s[i]) * 16777619;
+        i += 1;
+    }
+    return h;
+}
+
 fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, fail_on_ffi: bool) -> i64 {
     if g_bce_fn_spans.len == 0 {
         var fi0: i64 = 0;
@@ -4859,13 +4914,40 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             fi0 += 1;
         }
     }
+    // Index fn_spans by fileidx (in ascending order) so claim attribution is O(spans_in_file) instead of O(all_fns).
+    var fspan_head: i32[>..] = [];
+    fspan_head.resize(g_prog_files.len, -1);
+    var fspan_next: i32[>..] = [];
+    fspan_next.resize(g_bce_fn_spans.len, -1);
+    var srev = g_bce_fn_spans.len;
+    while srev > 0 {
+        srev -= 1;
+        let fidx = g_bce_fn_spans[srev].fileidx;
+        if fidx >= 0 && fidx < fspan_head.len {
+            fspan_next[srev] = fspan_head[fidx as i64];
+            fspan_head[fidx as i64] = srev as i32;
+        }
+    }
+
     // Attribute each recorded claim check to its written source function (handles inlining).
     var chk_owner: u32[>..] = [];
     var ci:        i64      = 0;
     while ci < g_bce_claim_checks.len {
         let c = g_bce_claim_checks[ci];
-        let w = bce_innermost_span(g_bce_fn_spans[..], c.fileidx, c.line);
-        if w >= 0 { chk_owner.push(g_bce_fn_spans[w].fn_id); }
+        var best: i64 = -1;
+        if c.fileidx >= 0 && c.fileidx < fspan_head.len {
+            var cur = fspan_head[c.fileidx as i64];
+            while cur >= 0 {
+                let sp = g_bce_fn_spans[cur as i64];
+                if c.line >= sp.lo && c.line <= sp.hi {
+                    if best < 0 || (sp.hi - sp.lo) < (g_bce_fn_spans[best].hi - g_bce_fn_spans[best].lo) {
+                        best = cur;
+                    }
+                }
+                cur = fspan_next[cur as i64];
+            }
+        }
+        if best >= 0 { chk_owner.push(g_bce_fn_spans[best].fn_id); }
         else { chk_owner.push(c.fn_id); }
         ci += 1;
     }
@@ -4880,7 +4962,61 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
     var prog_ffi: u32[>..] = [];
     bce_collect_reachable_ffi(all_seeds[..], prog_ffi);
 
-    // Select functions to display.
+    // Deduplicate identical source-level checks in O(C) via open-addressing hash table.
+    var uniq_idx:     i64[>..] = [];
+    var total_proven: i64      = 0;
+    var total_kept:   i64      = 0;
+    var ht_cap:       u32      = 64;
+    let ht_need = (g_bce_claim_checks.len as u32) * 2;
+    while ht_cap < ht_need && ht_cap < 0x1000000 { ht_cap = ht_cap * 2; }
+    let ht_mask = ht_cap - 1;
+    var ht_head: i32[>..] = [];
+    ht_head.resize(ht_cap as i64, -1);
+    var ht_next: i32[>..] = [];
+    var ccnt:    i64      = 0;
+    while ccnt < g_bce_claim_checks.len {
+        let c = g_bce_claim_checks[ccnt];
+        let ow = chk_owner[ccnt];
+        let slot = bce_claim_hash_slot(bce_claim_hash(ow, c), ht_mask) as i64;
+        var dup = false;
+        var cur = ht_head[slot];
+        while cur >= 0 {
+            let ui = uniq_idx[cur as i64];
+            let prev = g_bce_claim_checks[ui];
+            if chk_owner[ui] == ow && prev.fileidx == c.fileidx && prev.line == c.line &&
+               prev.col == c.col && prev.kind == c.kind && prev.proven == c.proven &&
+               ast_span_eq_str(prev.why, ast_str(c.why)) {
+                dup = true;
+                break;
+            }
+            cur = ht_next[cur as i64];
+        }
+        if !dup {
+            let u_pos = uniq_idx.len as i32;
+            uniq_idx.push(ccnt);
+            ht_next.push(ht_head[slot]);
+            ht_head[slot] = u_pos;
+            if c.proven { total_proven += 1; } else { total_kept += 1; }
+        }
+        ccnt += 1;
+    }
+
+    // Group deduplicated checks by owner fn_id in ascending order for O(1) per-function lookup.
+    var fn_chk_head: i32[>..] = [];
+    fn_chk_head.resize(g_ast_fns.len, -1);
+    var fn_chk_next: i32[>..] = [];
+    fn_chk_next.resize(uniq_idx.len, -1);
+    var urev = uniq_idx.len;
+    while urev > 0 {
+        urev -= 1;
+        let ow = chk_owner[uniq_idx[urev]];
+        if ow < fn_chk_head.len {
+            fn_chk_next[urev] = fn_chk_head[ow as i64];
+            fn_chk_head[ow as i64] = urev as i32;
+        }
+    }
+
+    // Select functions to display in O(F + S).
     var sel_fns: u32[>..] = [];
     var fi:      i64      = 0;
     while fi < g_ast_fns.len {
@@ -4897,47 +5033,17 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             fi += 1;
             continue;
         }
-        var has_activity = (f.flags & FNF_CHECKFREE) != 0 || f.contracts_len > 0;
-        var si: i64 = 0;
-        while !has_activity && si < g_tc_specs.len {
-            if g_tc_specs[si].fn_id == fid && (g_tc_specs[si].flags & SPF_STALE) == 0 { has_activity = true; }
-            si += 1;
-        }
-        var cidx: i64 = 0;
-        while !has_activity && cidx < chk_owner.len {
-            if chk_owner[cidx] == fid { has_activity = true; }
-            cidx += 1;
+        var has_activity = (f.flags & FNF_CHECKFREE) != 0 || f.contracts_len > 0 || fn_chk_head[fi] >= 0;
+        if !has_activity && fi < g_tc_fn_specs.len {
+            var sp_cur = g_tc_fn_specs[fi];
+            while sp_cur != NO_ID {
+                let sp = g_tc_specs[sp_cur as i64];
+                if (sp.flags & SPF_STALE) == 0 { has_activity = true; break; }
+                sp_cur = sp.next_spec;
+            }
         }
         if has_activity { sel_fns.push(fid); }
         fi += 1;
-    }
-
-    // Deduplicate identical source-level checks (e.g. when a function is inlined at multiple call sites).
-    var uniq_idx:     i64[>..] = [];
-    var total_proven: i64      = 0;
-    var total_kept:   i64      = 0;
-    var ccnt:         i64      = 0;
-    while ccnt < g_bce_claim_checks.len {
-        let c = g_bce_claim_checks[ccnt];
-        let ow = chk_owner[ccnt];
-        var dup = false;
-        var uj: i64 = 0;
-        while uj < uniq_idx.len {
-            let ui = uniq_idx[uj];
-            let prev = g_bce_claim_checks[ui];
-            if chk_owner[ui] == ow && prev.fileidx == c.fileidx && prev.line == c.line &&
-               prev.col == c.col && prev.kind == c.kind && prev.proven == c.proven &&
-               ast_span_eq_str(prev.why, ast_str(c.why)) {
-                dup = true;
-                break;
-            }
-            uj += 1;
-        }
-        if !dup {
-            uniq_idx.push(ccnt);
-            if c.proven { total_proven += 1; } else { total_kept += 1; }
-        }
-        ccnt += 1;
     }
 
     var may_abort_cnt: i64 = 0;
@@ -5002,37 +5108,49 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
         let is_ma = (f.flags & FNF_MAY_ABORT) != 0;
         let path = if f.fileidx >= 0 && f.fileidx < g_prog_files.len { ast_str(g_prog_files[f.fileidx as i64].path) } else { "<input>" };
 
-        // Gather all specializations of this function (live + inlined).
+        // Gather all specializations of this function via intrusive g_tc_fn_specs list in ascending order.
         fn_seeds.clear();
         var any_opaque = false;
         var any_mut_places = false;
         var any_mut_vars = false;
-        var spi: i64 = 0;
-        while spi < g_tc_specs.len {
-            let sp = g_tc_specs[spi];
-            if sp.fn_id == fid {
-                fn_seeds.push(spi as u32);
-                if spi < g_bce_effects.len {
-                    let ef = g_bce_effects[spi];
-                    if ef.opaque || ef.intopaque { any_opaque = true; }
-                    if ef.p_len > 0 || ef.ip_len > 0 { any_mut_places = true; }
-                    if ef.v_len > 0 || ef.iv_len > 0 { any_mut_vars = true; }
-                }
+        if fid < g_tc_fn_specs.len {
+            var sp_cur = g_tc_fn_specs[fid as i64];
+            while sp_cur != NO_ID {
+                fn_seeds.push(sp_cur);
+                sp_cur = g_tc_specs[sp_cur as i64].next_spec;
             }
-            spi += 1;
+        }
+        // Reverse fn_seeds so order matches ascending spec_id traversal.
+        var rlo: i64 = 0;
+        var rhi = fn_seeds.len - 1;
+        while rlo < rhi {
+            let tmp_s = fn_seeds[rlo];
+            fn_seeds[rlo] = fn_seeds[rhi];
+            fn_seeds[rhi] = tmp_s;
+            rlo += 1;
+            rhi -= 1;
+        }
+        var si_f: i64 = 0;
+        while si_f < fn_seeds.len {
+            let spi = fn_seeds[si_f] as i64;
+            if spi < g_bce_effects.len {
+                let ef = g_bce_effects[spi];
+                if ef.opaque || ef.intopaque { any_opaque = true; }
+                if ef.p_len > 0 || ef.ip_len > 0 { any_mut_places = true; }
+                if ef.v_len > 0 || ef.iv_len > 0 { any_mut_vars = true; }
+            }
+            si_f += 1;
         }
         bce_collect_reachable_ffi(fn_seeds[..], fn_ffi);
 
-        // Count deduplicated proven/kept checks owned by this function.
+        // Count deduplicated proven/kept checks owned by this function in O(checks_of_fn).
         var fn_proven: i64 = 0;
         var fn_kept:   i64 = 0;
-        var k:         i64 = 0;
-        while k < uniq_idx.len {
-            let ui = uniq_idx[k];
-            if chk_owner[ui] == fid {
-                if g_bce_claim_checks[ui].proven { fn_proven += 1; } else { fn_kept += 1; }
-            }
-            k += 1;
+        var ck = fn_chk_head[fid as i64];
+        while ck >= 0 {
+            let ui = uniq_idx[ck as i64];
+            if g_bce_claim_checks[ui].proven { fn_proven += 1; } else { fn_kept += 1; }
+            ck = fn_chk_next[ck as i64];
         }
 
         // Distinct exact root parameter pairs holding across all specs of this function.
@@ -5115,11 +5233,11 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             ast_append_caps_json(out, fn_caps);
             out.append(",\"proven_checks\":[");
             var first_p = true;
-            k = 0;
-            while k < uniq_idx.len {
-                let ui = uniq_idx[k];
+            ck = fn_chk_head[fid as i64];
+            while ck >= 0 {
+                let ui = uniq_idx[ck as i64];
                 let c = g_bce_claim_checks[ui];
-                if chk_owner[ui] == fid && c.proven {
+                if c.proven {
                     if !first_p { out.push(','); }
                     first_p = false;
                     out.append("{\"line\":");
@@ -5132,15 +5250,15 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
                     bce_json_append(out, ast_str(c.why));
                     out.push('}');
                 }
-                k += 1;
+                ck = fn_chk_next[ck as i64];
             }
             out.append("],\"kept_checks\":[");
             var first_k = true;
-            k = 0;
-            while k < uniq_idx.len {
-                let ui = uniq_idx[k];
+            ck = fn_chk_head[fid as i64];
+            while ck >= 0 {
+                let ui = uniq_idx[ck as i64];
                 let c = g_bce_claim_checks[ui];
-                if chk_owner[ui] == fid && !c.proven {
+                if !c.proven {
                     if !first_k { out.push(','); }
                     first_k = false;
                     out.append("{\"line\":");
@@ -5153,7 +5271,7 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
                     bce_json_append(out, ast_str(c.why));
                     out.push('}');
                 }
-                k += 1;
+                ck = fn_chk_next[ck as i64];
             }
             out.append("]}");
         } else {
@@ -5181,21 +5299,19 @@ fn comp_format_claims(out: u8[>..]&, only_prefix: const u8[:], json_mode: bool, 
             sh_append_i64(out, fn_kept);
             out.append(" kept\n");
 
-            k = 0;
-            while k < uniq_idx.len {
-                let ui = uniq_idx[k];
+            ck = fn_chk_head[fid as i64];
+            while ck >= 0 {
+                let ui = uniq_idx[ck as i64];
                 let c = g_bce_claim_checks[ui];
-                if chk_owner[ui] == fid {
-                    out.append(if c.proven { "    proven " } else { "    kept   " });
-                    out.append(bce_check_kind_str(c.kind));
-                    out.append(" L");
-                    sh_append_i64(out, c.line);
-                    if c.col > 0 { out.push(':'); sh_append_i64(out, c.col); }
-                    out.append(": ");
-                    out.append(ast_str(c.why));
-                    out.push('\n');
-                }
-                k += 1;
+                out.append(if c.proven { "    proven " } else { "    kept   " });
+                out.append(bce_check_kind_str(c.kind));
+                out.append(" L");
+                sh_append_i64(out, c.line);
+                if c.col > 0 { out.push(':'); sh_append_i64(out, c.col); }
+                out.append(": ");
+                out.append(ast_str(c.why));
+                out.push('\n');
+                ck = fn_chk_next[ck as i64];
             }
 
             if dist_a.len > 0 {

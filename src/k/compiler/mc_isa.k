@@ -204,18 +204,21 @@ fn mi_madd(rd: u32, rn: u32, rm: u32, ra: u32) {
 }
 
 fn mi_and_imm(rd: u32, rn: u32, imm: i64) {
+    if !mi_is_x64() { a64_mov_i64(R_X16, imm); a64_and_reg(rd, rn, R_X16); return; }
     let d = mi_xr(rd); let a = mi_xr(rn);
     if d != a { x64_mov_rr(d, a); }
     x64_and_imm(d, imm);
 }
 
 fn mi_or_imm(rd: u32, rn: u32, imm: i64) {
+    if !mi_is_x64() { a64_mov_i64(R_X16, imm); a64_orr_reg(rd, rn, R_X16); return; }
     let d = mi_xr(rd); let a = mi_xr(rn);
     if d != a { x64_mov_rr(d, a); }
     x64_or_imm(d, imm);
 }
 
 fn mi_xor_imm(rd: u32, rn: u32, imm: i64) {
+    if !mi_is_x64() { a64_mov_i64(R_X16, imm); a64_eor_reg(rd, rn, R_X16); return; }
     let d = mi_xr(rd); let a = mi_xr(rn);
     if d != a { x64_mov_rr(d, a); }
     x64_xor_imm(d, imm);

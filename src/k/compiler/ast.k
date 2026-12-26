@@ -724,6 +724,7 @@ fn ast_attach_last_diag_fix(title: const u8[:], fileidx: i32, line: u32, col: u3
 }
 var g_ast_roles:         TokRoleRec[>..<] = [];
 var g_ast_has_main:      bool             = false;
+var g_ast_epoch:         u32              = 0;
 var g_ast_has_ownership: bool             = false;
 
 // Global scratch stacks for §7.8 zero-stack-allocation recursion.
@@ -802,6 +803,7 @@ fn ast_reset() {
     g_ast_roles.clear();
     g_ast_has_main = false;
     g_ast_has_ownership = false;
+    g_ast_epoch += 1;
 
     g_tmp_nodes.clear();
     g_tmp_types.clear();

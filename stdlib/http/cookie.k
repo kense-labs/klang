@@ -88,8 +88,10 @@ fn get_request_cookie(header: const u8[:], name: const u8[:], val_out: u8[>..]&)
                 if v.len >= 2 && v[0] == '"' && v[v.len - 1] == '"' {
                     v = v[1..v.len - 1];
                 }
+                var tmp: u8[>..] = [];
+                tmp.append(v);
                 val_out.clear();
-                val_out.append(v);
+                val_out.append(tmp[..]);
                 return true;
             }
         }

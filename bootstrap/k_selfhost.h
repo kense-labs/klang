@@ -3120,6 +3120,20 @@ struct BcePidOff_g {
     int64_t c_g;
 };
 
+typedef struct BceAdjEdge_g BceAdjEdge_g;
+struct BceAdjEdge_g {
+    int32_t to_g;
+    int32_t next_g;
+    int64_t w_g;
+};
+
+typedef struct BceDistCell_g BceDistCell_g;
+struct BceDistCell_g {
+    int64_t dist_g;
+    uint32_t dist_ep_g;
+    uint32_t inq_ep_g;
+};
+
 typedef struct BceDerivedUndo_g BceDerivedUndo_g;
 struct BceDerivedUndo_g {
     int32_t slot_g;

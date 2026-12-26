@@ -4335,7 +4335,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     cg_out_s(g_cg_data, "} k_globals_t;\n");
     cg_out_s(g_cg_data, cg_vis_def());
     cg_out_s(g_cg_data, "k_globals_t k_globals_main;\n");
-    cg_out_s(g_cg_data, if g_cg_usesthreads { "#define K_GL ((k_globals_t *)k_gl)\n" }
+    cg_out_s(g_cg_data, if g_cg_has_thread_globals { "#define K_GL ((k_globals_t *)k_gl)\n" }
                         else { "#define K_GL (&k_globals_main)\n" });
 
     // Emit types for all declared externs (even unused ones) so user headers see their C structs.

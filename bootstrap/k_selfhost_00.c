@@ -21149,6 +21149,7 @@ K_SHARD_FN void comp_begin_program_g(void) {
         t80 = 0;
         K_GL->g_ast_has_main_g = 0;
         K_GL->g_ast_has_ownership_g = 0;
+        K_GL->g_ast_epoch_g = k_add_u32(K_GL->g_ast_epoch_g, 1);
         t81 = (uint8_t *)((K_GL->g_tmp_nodes_g.base));
         t82 = 0;
         t83 = (uint8_t *)((K_GL->g_tmp_types_g.base));
@@ -21414,7 +21415,7 @@ K_SHARD_FN AstSpan_g ast_text_add_g_9(void *s_g_data, int64_t s_g_len) {
         K_GL->g_ast_text_g.len = t9;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t9))), 0, 4294967295LL, "u32", k_file2, 887);
+    off_g = (k_u32)K_RANGE((int64_t)(((t9))), 0, 4294967295LL, "u32", k_file2, 889);
     t2 = s_g;
     int64_t t3 = t2.len;
     k_memcpy(t8, t2.data, (size_t)((t3) * 1));
@@ -21423,12 +21424,12 @@ K_SHARD_FN AstSpan_g ast_text_add_g_9(void *s_g_data, int64_t s_g_len) {
     t8 += t4;
     t9 += t3;
     t6.off_g = off_g;
-    t6.len_g = (k_u32)K_RANGE((int64_t)((s_g.len)), 0, 4294967295LL, "u32", k_file2, 889);
+    t6.len_g = (k_u32)K_RANGE((int64_t)((s_g.len)), 0, 4294967295LL, "u32", k_file2, 891);
     t5 = t6;
     (&K_GL->k_gstk_g_ast_text_g)->top = t8;
     K_GL->g_ast_text_g.len = t9;
     return t5;
-    K_UNREACHABLE(k_file2, 885);
+    K_UNREACHABLE(k_file2, 887);
     t7 = (AstSpan_g){0};
     return t7;
 }
@@ -21470,10 +21471,10 @@ K_SHARD_FN sl_u8 ast_str_g(AstSpan_g sp_g) {
     int64_t t4 = (K_GL->g_ast_text_g.len);
     int64_t t5 = (k_i64)(sp_g.off_g);
     int64_t t6 = (k_i64)(k_add_u32((k_u32)(sp_g.off_g), sp_g.len_g));
-    if (t6 < t5 || t6 > t4) k_abort(K_E_SLICE, k_file2, 882);
+    if (t6 < t5 || t6 > t4) k_abort(K_E_SLICE, k_file2, 884);
     t2.data = (uint8_t *)(t3) + t5; t2.len = t6 - t5;
     return t2;
-    K_UNREACHABLE(k_file2, 880);
+    K_UNREACHABLE(k_file2, 882);
     t7 = (sl_u8){0};
     return t7;
 }
@@ -28097,7 +28098,7 @@ K_SHARD_FN AstMark_g ast_mark_g(void) {
     t1.has_main_g = K_GL->g_ast_has_main_g;
     t0 = t1;
     return t0;
-    K_UNREACHABLE(k_file2, 822);
+    K_UNREACHABLE(k_file2, 824);
     t2 = (AstMark_g){0};
     return t2;
 }
@@ -30535,7 +30536,7 @@ K_SHARD_FN uint8_t ast_find_ns_alias_g_84(void *name_g_data, int64_t name_g_len,
             return t7;
         }
         L2:;
-        i_g = k_add_i64(i_g, 1, k_file2, 1163);
+        i_g = k_add_i64(i_g, 1, k_file2, 1165);
     }
     L0:;
     uint8_t t9;
@@ -30545,7 +30546,7 @@ K_SHARD_FN uint8_t ast_find_ns_alias_g_84(void *name_g_data, int64_t name_g_len,
     t10 = t11;
     *k_r1 = t10;
     return t9;
-    K_UNREACHABLE(k_file2, 1158);
+    K_UNREACHABLE(k_file2, 1160);
     uint8_t t12 = {0};
     return t12;
 }
@@ -30624,14 +30625,14 @@ K_SHARD_FN uint8_t ast_span_eq_g(AstSpan_g a_g, AstSpan_g b_g) {
     uint8_t *t3 = (K_GL->g_ast_text_g.base);
     int64_t t4 = (K_GL->g_ast_text_g.len);
     int64_t t5 = ao_g;
-    int64_t t6 = k_add_i64((k_i64)(ao_g), n_g, k_file2, 940);
-    if (t6 > t4) k_abort(K_E_SLICE, k_file2, 940);
+    int64_t t6 = k_add_i64((k_i64)(ao_g), n_g, k_file2, 942);
+    if (t6 > t4) k_abort(K_E_SLICE, k_file2, 942);
     t7.data = (uint8_t *)(t3) + t5; t7.len = t6 - t5;
     uint8_t *t8 = (K_GL->g_ast_text_g.base);
     int64_t t9 = (K_GL->g_ast_text_g.len);
     int64_t t10 = bo_g;
-    int64_t t11 = k_add_i64((k_i64)(bo_g), n_g, k_file2, 940);
-    if (t11 > t9) k_abort(K_E_SLICE, k_file2, 940);
+    int64_t t11 = k_add_i64((k_i64)(bo_g), n_g, k_file2, 942);
+    if (t11 > t9) k_abort(K_E_SLICE, k_file2, 942);
     t12.data = (uint8_t *)(t8) + t10; t12.len = t11 - t10;
     uint8_t t13 = t7.len == t12.len;
     if (t13) {
@@ -30639,7 +30640,7 @@ K_SHARD_FN uint8_t ast_span_eq_g(AstSpan_g a_g, AstSpan_g b_g) {
     }
     t2 = t13;
     return t2;
-    K_UNREACHABLE(k_file2, 934);
+    K_UNREACHABLE(k_file2, 936);
     uint8_t t14 = {0};
     return t14;
 }
@@ -32604,21 +32605,21 @@ K_SHARD_FN AstSpan_g ast_qname_g(AstSpan_g ns_g, AstSpan_g name_g) {
         K_GL->g_ast_text_g.len = t17;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 920);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 922);
     ns_s_g = (k_i64)(ns_g.off_g);
-    ns_e_g = k_add_i64((k_i64)(ns_s_g), ns_g.len_g, k_file2, 922);
+    ns_e_g = k_add_i64((k_i64)(ns_s_g), ns_g.len_g, k_file2, 924);
     nm_s_g = (k_i64)(name_g.off_g);
-    nm_e_g = k_add_i64((k_i64)(nm_s_g), name_g.len_g, k_file2, 924);
+    nm_e_g = k_add_i64((k_i64)(nm_s_g), name_g.len_g, k_file2, 926);
     i_g = ns_s_g;
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(i_g)) < (k_i64)(ns_e_g)))) goto L1;
-        uint8_t t3 = (*(uint8_t *)(((K_GL->g_ast_text_g.base) + K_IDX((int64_t)(i_g), (t17), k_file2, 926) * 1)));
+        uint8_t t3 = (*(uint8_t *)(((K_GL->g_ast_text_g.base) + K_IDX((int64_t)(i_g), (t17), k_file2, 928) * 1)));
         *(uint8_t *)t16 = t3;
         uint64_t t4 = (uint64_t)(1);
         if (K_UNLIKELY(t4 >= K_STACK_GAP)) k_stack_check_large(t16, t4);
         t16 += t4;
         t17++;
-        i_g = k_add_i64(i_g, 1, k_file2, 926);
+        i_g = k_add_i64(i_g, 1, k_file2, 928);
     }
     L1:;
     uint8_t t5 = 58;
@@ -32636,22 +32637,22 @@ K_SHARD_FN AstSpan_g ast_qname_g(AstSpan_g ns_g, AstSpan_g name_g) {
     i_g = nm_s_g;
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(i_g)) < (k_i64)(nm_e_g)))) goto L9;
-        uint8_t t11 = (*(uint8_t *)(((K_GL->g_ast_text_g.base) + K_IDX((int64_t)(i_g), (t17), k_file2, 930) * 1)));
+        uint8_t t11 = (*(uint8_t *)(((K_GL->g_ast_text_g.base) + K_IDX((int64_t)(i_g), (t17), k_file2, 932) * 1)));
         *(uint8_t *)t16 = t11;
         uint64_t t12 = (uint64_t)(1);
         if (K_UNLIKELY(t12 >= K_STACK_GAP)) k_stack_check_large(t16, t12);
         t16 += t12;
         t17++;
-        i_g = k_add_i64(i_g, 1, k_file2, 930);
+        i_g = k_add_i64(i_g, 1, k_file2, 932);
     }
     L9:;
     t14.off_g = off_g;
-    t14.len_g = k_sub_u32((k_u32)((k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 931)), off_g);
+    t14.len_g = k_sub_u32((k_u32)((k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 933)), off_g);
     t13 = t14;
     (&K_GL->k_gstk_g_ast_text_g)->top = t16;
     K_GL->g_ast_text_g.len = t17;
     return t13;
-    K_UNREACHABLE(k_file2, 918);
+    K_UNREACHABLE(k_file2, 920);
     t15 = (AstSpan_g){0};
     return t15;
 }
@@ -32731,13 +32732,13 @@ K_SHARD_FN uint8_t ast_has_type_name_g(AstSpan_g ns_g, AstSpan_g name_g) {
             return t5;
         }
         L2:;
-        i_g = k_add_i64(i_g, 1, k_file2, 1143);
+        i_g = k_add_i64(i_g, 1, k_file2, 1145);
     }
     L0:;
     uint8_t t6;
     t6 = 0;
     return t6;
-    K_UNREACHABLE(k_file2, 1138);
+    K_UNREACHABLE(k_file2, 1140);
     uint8_t t7 = {0};
     return t7;
 }
@@ -34901,13 +34902,13 @@ K_SHARD_FN k_u32 ast_new_type_g(AstType_g t_g) {
     k_u32 t2;
     uint8_t *t3 = (&K_GL->k_gstk_g_ast_types_g)->top;
     int64_t t4 = K_GL->g_ast_types_g.len;
-    id_g = (k_u32)K_RANGE((int64_t)(((t4))), 0, 4294967295LL, "u32", k_file2, 989);
+    id_g = (k_u32)K_RANGE((int64_t)(((t4))), 0, 4294967295LL, "u32", k_file2, 991);
     nt_g = t_g;
     if ((uint8_t)((k_u32)((k_u32)(nt_g.detail_id_g)) == (k_u32)(4294967295LL))) {
         nt_g.detail_id_g = id_g;
     }
     if ((uint8_t)((k_i16)((k_i16)(nt_g.fileidx_g)) == (k_i16)(0))) {
-        nt_g.fileidx_g = (k_i16)K_RANGE((int64_t)(K_GL->g_cur_fileidx_g), -32768, 32767, "i16", k_file2, 992);
+        nt_g.fileidx_g = (k_i16)K_RANGE((int64_t)(K_GL->g_cur_fileidx_g), -32768, 32767, "i16", k_file2, 994);
     }
     *(AstType_g *)t3 = nt_g;
     uint64_t t0 = (uint64_t)(72);
@@ -34918,7 +34919,7 @@ K_SHARD_FN k_u32 ast_new_type_g(AstType_g t_g) {
     (&K_GL->k_gstk_g_ast_types_g)->top = t3;
     K_GL->g_ast_types_g.len = t4;
     return t1;
-    K_UNREACHABLE(k_file2, 988);
+    K_UNREACHABLE(k_file2, 990);
     t2 = (k_u32){0};
     return t2;
 }
@@ -34939,7 +34940,7 @@ K_SHARD_FN uint8_t ast_int_is_unsigned_g(int8_t st_g) {
     }
     t0 = t3;
     return t0;
-    K_UNREACHABLE(k_file2, 972);
+    K_UNREACHABLE(k_file2, 974);
     uint8_t t4 = {0};
     return t4;
 }
@@ -35092,7 +35093,7 @@ K_SHARD_FN AstSpan_g ast_prefix_cc_g(AstSpan_g name_g) {
     AstSpan_g t10;
     uint8_t *t11 = (&K_GL->k_gstk_g_ast_text_g)->top;
     int64_t t12 = K_GL->g_ast_text_g.len;
-    off_g = (k_u32)K_RANGE((int64_t)(((t12))), 0, 4294967295LL, "u32", k_file2, 908);
+    off_g = (k_u32)K_RANGE((int64_t)(((t12))), 0, 4294967295LL, "u32", k_file2, 910);
     uint8_t t0 = 58;
     *(uint8_t *)t11 = t0;
     uint64_t t1 = (uint64_t)(1);
@@ -35106,26 +35107,26 @@ K_SHARD_FN AstSpan_g ast_prefix_cc_g(AstSpan_g name_g) {
     t11 += t3;
     t12++;
     nm_s_g = (k_i64)(name_g.off_g);
-    nm_e_g = k_add_i64((k_i64)(nm_s_g), name_g.len_g, k_file2, 912);
+    nm_e_g = k_add_i64((k_i64)(nm_s_g), name_g.len_g, k_file2, 914);
     i_g = nm_s_g;
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(i_g)) < (k_i64)(nm_e_g)))) goto L4;
-        uint8_t t6 = (*(uint8_t *)(((K_GL->g_ast_text_g.base) + K_IDX((int64_t)(i_g), (t12), k_file2, 914) * 1)));
+        uint8_t t6 = (*(uint8_t *)(((K_GL->g_ast_text_g.base) + K_IDX((int64_t)(i_g), (t12), k_file2, 916) * 1)));
         *(uint8_t *)t11 = t6;
         uint64_t t7 = (uint64_t)(1);
         if (K_UNLIKELY(t7 >= K_STACK_GAP)) k_stack_check_large(t11, t7);
         t11 += t7;
         t12++;
-        i_g = k_add_i64(i_g, 1, k_file2, 914);
+        i_g = k_add_i64(i_g, 1, k_file2, 916);
     }
     L4:;
     t9.off_g = off_g;
-    t9.len_g = k_sub_u32((k_u32)((k_u32)K_RANGE((int64_t)(((t12))), 0, 4294967295LL, "u32", k_file2, 915)), off_g);
+    t9.len_g = k_sub_u32((k_u32)((k_u32)K_RANGE((int64_t)(((t12))), 0, 4294967295LL, "u32", k_file2, 917)), off_g);
     t8 = t9;
     (&K_GL->k_gstk_g_ast_text_g)->top = t11;
     K_GL->g_ast_text_g.len = t12;
     return t8;
-    K_UNREACHABLE(k_file2, 907);
+    K_UNREACHABLE(k_file2, 909);
     t10 = (AstSpan_g){0};
     return t10;
 }
@@ -35183,7 +35184,7 @@ K_SHARD_FN k_u32 ast_commit_types_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_types_g)->top;
     int64_t t17 = K_GL->g_ast_type_ids_g.len;
     int64_t t18 = K_GL->g_tmp_types_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1016);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1018);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -35194,12 +35195,12 @@ K_SHARD_FN k_u32 ast_commit_types_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_types_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1018);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1020);
     uint8_t *t2 = (K_GL->g_tmp_types_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1019);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1021);
     t6.data = (k_u32 *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -35210,18 +35211,18 @@ K_SHARD_FN k_u32 ast_commit_types_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1020);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1022);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 4;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1021);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1023);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_type_ids_g)->top = t15;
     K_GL->g_ast_type_ids_g.len = t17;
     (&K_GL->k_gstk_g_tmp_types_g)->top = t16;
     K_GL->g_tmp_types_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1015);
+    K_UNREACHABLE(k_file2, 1017);
     t14 = (k_u32){0};
     return t14;
 }
@@ -36538,7 +36539,7 @@ K_SHARD_FN k_u32 ast_new_node_g(AstNode_g n_g) {
     k_u32 t2;
     uint8_t *t3 = (&K_GL->k_gstk_g_ast_nodes_g)->top;
     int64_t t4 = K_GL->g_ast_nodes_g.len;
-    id_g = (k_u32)K_RANGE((int64_t)(((t4))), 0, 4294967295LL, "u32", k_file2, 998);
+    id_g = (k_u32)K_RANGE((int64_t)(((t4))), 0, 4294967295LL, "u32", k_file2, 1000);
     nn_g = n_g;
     if ((uint8_t)((k_i32)((k_i32)(nn_g.fileidx_g)) == (k_i32)(0))) {
         nn_g.fileidx_g = K_GL->g_cur_fileidx_g;
@@ -36552,7 +36553,7 @@ K_SHARD_FN k_u32 ast_new_node_g(AstNode_g n_g) {
     (&K_GL->k_gstk_g_ast_nodes_g)->top = t3;
     K_GL->g_ast_nodes_g.len = t4;
     return t1;
-    K_UNREACHABLE(k_file2, 997);
+    K_UNREACHABLE(k_file2, 999);
     t2 = (k_u32){0};
     return t2;
 }
@@ -40884,9 +40885,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_types_g.len)))) > (k_i64)(m_g.types_g))) {
         uint8_t *t24 = (&K_GL->k_gstk_g_ast_types_g)->top;
         int64_t t25 = K_GL->g_ast_types_g.len;
-        t0 = k_sub_i64((k_i64)(((t25))), m_g.types_g, k_file2, 842);
+        t0 = k_sub_i64((k_i64)(((t25))), m_g.types_g, k_file2, 844);
         int64_t t1 = (t25);
-        if ((uint64_t)(t0) > (uint64_t)t1) k_abort(K_E_POPN, k_file2, 842);
+        if ((uint64_t)(t0) > (uint64_t)t1) k_abort(K_E_POPN, k_file2, 844);
         t25 = (int64_t)(t1 - (int64_t)(t0));
         t24 -= (int64_t)(t0) * 72;
         (&K_GL->k_gstk_g_ast_types_g)->top = t24;
@@ -40895,9 +40896,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_nodes_g.len)))) > (k_i64)(m_g.nodes_g))) {
         uint8_t *t26 = (&K_GL->k_gstk_g_ast_nodes_g)->top;
         int64_t t27 = K_GL->g_ast_nodes_g.len;
-        t2 = k_sub_i64((k_i64)(((t27))), m_g.nodes_g, k_file2, 843);
+        t2 = k_sub_i64((k_i64)(((t27))), m_g.nodes_g, k_file2, 845);
         int64_t t3 = (t27);
-        if ((uint64_t)(t2) > (uint64_t)t3) k_abort(K_E_POPN, k_file2, 843);
+        if ((uint64_t)(t2) > (uint64_t)t3) k_abort(K_E_POPN, k_file2, 845);
         t27 = (int64_t)(t3 - (int64_t)(t2));
         t26 -= (int64_t)(t2) * 56;
         (&K_GL->k_gstk_g_ast_nodes_g)->top = t26;
@@ -40906,9 +40907,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_fns_g.len)))) > (k_i64)(m_g.fns_g))) {
         uint8_t *t28 = (&K_GL->k_gstk_g_ast_fns_g)->top;
         int64_t t29 = K_GL->g_ast_fns_g.len;
-        t4 = k_sub_i64((k_i64)(((t29))), m_g.fns_g, k_file2, 844);
+        t4 = k_sub_i64((k_i64)(((t29))), m_g.fns_g, k_file2, 846);
         int64_t t5 = (t29);
-        if ((uint64_t)(t4) > (uint64_t)t5) k_abort(K_E_POPN, k_file2, 844);
+        if ((uint64_t)(t4) > (uint64_t)t5) k_abort(K_E_POPN, k_file2, 846);
         t29 = (int64_t)(t5 - (int64_t)(t4));
         t28 -= (int64_t)(t4) * 233;
         (&K_GL->k_gstk_g_ast_fns_g)->top = t28;
@@ -40917,9 +40918,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_contracts_g.len)))) > (k_i64)(m_g.contracts_g))) {
         uint8_t *t30 = (&K_GL->k_gstk_g_ast_contracts_g)->top;
         int64_t t31 = K_GL->g_ast_contracts_g.len;
-        t6 = k_sub_i64((k_i64)(((t31))), m_g.contracts_g, k_file2, 845);
+        t6 = k_sub_i64((k_i64)(((t31))), m_g.contracts_g, k_file2, 847);
         int64_t t7 = (t31);
-        if ((uint64_t)(t6) > (uint64_t)t7) k_abort(K_E_POPN, k_file2, 845);
+        if ((uint64_t)(t6) > (uint64_t)t7) k_abort(K_E_POPN, k_file2, 847);
         t31 = (int64_t)(t7 - (int64_t)(t6));
         t30 -= (int64_t)(t6) * 25;
         (&K_GL->k_gstk_g_ast_contracts_g)->top = t30;
@@ -40928,9 +40929,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_loop_invs_g.len)))) > (k_i64)(m_g.loop_invs_g))) {
         uint8_t *t32 = (&K_GL->k_gstk_g_ast_loop_invs_g)->top;
         int64_t t33 = K_GL->g_ast_loop_invs_g.len;
-        t8 = k_sub_i64((k_i64)(((t33))), m_g.loop_invs_g, k_file2, 846);
+        t8 = k_sub_i64((k_i64)(((t33))), m_g.loop_invs_g, k_file2, 848);
         int64_t t9 = (t33);
-        if ((uint64_t)(t8) > (uint64_t)t9) k_abort(K_E_POPN, k_file2, 846);
+        if ((uint64_t)(t8) > (uint64_t)t9) k_abort(K_E_POPN, k_file2, 848);
         t33 = (int64_t)(t9 - (int64_t)(t8));
         t32 -= (int64_t)(t8) * 8;
         (&K_GL->k_gstk_g_ast_loop_invs_g)->top = t32;
@@ -40939,9 +40940,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_structs_g.len)))) > (k_i64)(m_g.structs_g))) {
         uint8_t *t34 = (&K_GL->k_gstk_g_ast_structs_g)->top;
         int64_t t35 = K_GL->g_ast_structs_g.len;
-        t10 = k_sub_i64((k_i64)(((t35))), m_g.structs_g, k_file2, 847);
+        t10 = k_sub_i64((k_i64)(((t35))), m_g.structs_g, k_file2, 849);
         int64_t t11 = (t35);
-        if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 847);
+        if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 849);
         t35 = (int64_t)(t11 - (int64_t)(t10));
         t34 -= (int64_t)(t10) * 112;
         (&K_GL->k_gstk_g_ast_structs_g)->top = t34;
@@ -40950,9 +40951,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_enums_g.len)))) > (k_i64)(m_g.enums_g))) {
         uint8_t *t36 = (&K_GL->k_gstk_g_ast_enums_g)->top;
         int64_t t37 = K_GL->g_ast_enums_g.len;
-        t12 = k_sub_i64((k_i64)(((t37))), m_g.enums_g, k_file2, 848);
+        t12 = k_sub_i64((k_i64)(((t37))), m_g.enums_g, k_file2, 850);
         int64_t t13 = (t37);
-        if ((uint64_t)(t12) > (uint64_t)t13) k_abort(K_E_POPN, k_file2, 848);
+        if ((uint64_t)(t12) > (uint64_t)t13) k_abort(K_E_POPN, k_file2, 850);
         t37 = (int64_t)(t13 - (int64_t)(t12));
         t36 -= (int64_t)(t12) * 95;
         (&K_GL->k_gstk_g_ast_enums_g)->top = t36;
@@ -40961,9 +40962,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_aliases_g.len)))) > (k_i64)(m_g.aliases_g))) {
         uint8_t *t38 = (&K_GL->k_gstk_g_ast_aliases_g)->top;
         int64_t t39 = K_GL->g_ast_aliases_g.len;
-        t14 = k_sub_i64((k_i64)(((t39))), m_g.aliases_g, k_file2, 849);
+        t14 = k_sub_i64((k_i64)(((t39))), m_g.aliases_g, k_file2, 851);
         int64_t t15 = (t39);
-        if ((uint64_t)(t14) > (uint64_t)t15) k_abort(K_E_POPN, k_file2, 849);
+        if ((uint64_t)(t14) > (uint64_t)t15) k_abort(K_E_POPN, k_file2, 851);
         t39 = (int64_t)(t15 - (int64_t)(t14));
         t38 -= (int64_t)(t14) * 60;
         (&K_GL->k_gstk_g_ast_aliases_g)->top = t38;
@@ -40972,9 +40973,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_topdecls_g.len)))) > (k_i64)(m_g.topdecls_g))) {
         uint8_t *t40 = (&K_GL->k_gstk_g_ast_topdecls_g)->top;
         int64_t t41 = K_GL->g_ast_topdecls_g.len;
-        t16 = k_sub_i64((k_i64)(((t41))), m_g.topdecls_g, k_file2, 850);
+        t16 = k_sub_i64((k_i64)(((t41))), m_g.topdecls_g, k_file2, 852);
         int64_t t17 = (t41);
-        if ((uint64_t)(t16) > (uint64_t)t17) k_abort(K_E_POPN, k_file2, 850);
+        if ((uint64_t)(t16) > (uint64_t)t17) k_abort(K_E_POPN, k_file2, 852);
         t41 = (int64_t)(t17 - (int64_t)(t16));
         t40 -= (int64_t)(t16) * 4;
         (&K_GL->k_gstk_g_ast_topdecls_g)->top = t40;
@@ -40983,9 +40984,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_imports_g.len)))) > (k_i64)(m_g.imports_g))) {
         uint8_t *t42 = (&K_GL->k_gstk_g_ast_imports_g)->top;
         int64_t t43 = K_GL->g_ast_imports_g.len;
-        t18 = k_sub_i64((k_i64)(((t43))), m_g.imports_g, k_file2, 851);
+        t18 = k_sub_i64((k_i64)(((t43))), m_g.imports_g, k_file2, 853);
         int64_t t19 = (t43);
-        if ((uint64_t)(t18) > (uint64_t)t19) k_abort(K_E_POPN, k_file2, 851);
+        if ((uint64_t)(t18) > (uint64_t)t19) k_abort(K_E_POPN, k_file2, 853);
         t43 = (int64_t)(t19 - (int64_t)(t18));
         t42 -= (int64_t)(t18) * 37;
         (&K_GL->k_gstk_g_ast_imports_g)->top = t42;
@@ -40994,9 +40995,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_typenames_g.len)))) > (k_i64)(m_g.typenames_g))) {
         uint8_t *t44 = (&K_GL->k_gstk_g_ast_typenames_g)->top;
         int64_t t45 = K_GL->g_ast_typenames_g.len;
-        t20 = k_sub_i64((k_i64)(((t45))), m_g.typenames_g, k_file2, 852);
+        t20 = k_sub_i64((k_i64)(((t45))), m_g.typenames_g, k_file2, 854);
         int64_t t21 = (t45);
-        if ((uint64_t)(t20) > (uint64_t)t21) k_abort(K_E_POPN, k_file2, 852);
+        if ((uint64_t)(t20) > (uint64_t)t21) k_abort(K_E_POPN, k_file2, 854);
         t45 = (int64_t)(t21 - (int64_t)(t20));
         t44 -= (int64_t)(t20) * 16;
         (&K_GL->k_gstk_g_ast_typenames_g)->top = t44;
@@ -41005,9 +41006,9 @@ K_SHARD_FN void ast_drop_since_g(AstMark_g m_g) {
     if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_ast_globnames_g.len)))) > (k_i64)(m_g.globnames_g))) {
         uint8_t *t46 = (&K_GL->k_gstk_g_ast_globnames_g)->top;
         int64_t t47 = K_GL->g_ast_globnames_g.len;
-        t22 = k_sub_i64((k_i64)(((t47))), m_g.globnames_g, k_file2, 853);
+        t22 = k_sub_i64((k_i64)(((t47))), m_g.globnames_g, k_file2, 855);
         int64_t t23 = (t47);
-        if ((uint64_t)(t22) > (uint64_t)t23) k_abort(K_E_POPN, k_file2, 853);
+        if ((uint64_t)(t22) > (uint64_t)t23) k_abort(K_E_POPN, k_file2, 855);
         t47 = (int64_t)(t23 - (int64_t)(t22));
         t46 -= (int64_t)(t22) * 16;
         (&K_GL->k_gstk_g_ast_globnames_g)->top = t46;
@@ -41531,7 +41532,7 @@ K_SHARD_FN k_u32 ast_commit_params_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_params_g)->top;
     int64_t t17 = K_GL->g_ast_params_g.len;
     int64_t t18 = K_GL->g_tmp_params_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1052);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1054);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -41542,12 +41543,12 @@ K_SHARD_FN k_u32 ast_commit_params_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_params_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1054);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1056);
     uint8_t *t2 = (K_GL->g_tmp_params_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1055);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1057);
     t6.data = (AstParam_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -41558,18 +41559,18 @@ K_SHARD_FN k_u32 ast_commit_params_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1056);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1058);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 26;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1057);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1059);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_params_g)->top = t15;
     K_GL->g_ast_params_g.len = t17;
     (&K_GL->k_gstk_g_tmp_params_g)->top = t16;
     K_GL->g_tmp_params_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1051);
+    K_UNREACHABLE(k_file2, 1053);
     t14 = (k_u32){0};
     return t14;
 }
@@ -41583,7 +41584,7 @@ K_SHARD_FN k_u32 ast_commit_contracts_g(k_i64 base_g, k_u32 *k_r1) {
     k_u32 t7;
     k_u32 t8;
     k_u32 t9;
-    off_g = (k_u32)K_RANGE((int64_t)(((K_GL->g_ast_contracts_g.len))), 0, 4294967295LL, "u32", k_file2, 862);
+    off_g = (k_u32)K_RANGE((int64_t)(((K_GL->g_ast_contracts_g.len))), 0, 4294967295LL, "u32", k_file2, 864);
     i_g = base_g;
     uint8_t *t10 = (&K_GL->k_gstk_g_ast_contracts_g)->top;
     int64_t t11 = K_GL->g_ast_contracts_g.len;
@@ -41595,7 +41596,7 @@ K_SHARD_FN k_u32 ast_commit_contracts_g(k_i64 base_g, k_u32 *k_r1) {
         if (K_UNLIKELY(t3 >= K_STACK_GAP)) k_stack_check_large(t10, t3);
         t10 += t3;
         t11++;
-        i_g = k_add_i64(i_g, 1, k_file2, 866);
+        i_g = k_add_i64(i_g, 1, k_file2, 868);
     }
     L0:;
     (&K_GL->k_gstk_g_ast_contracts_g)->top = t10;
@@ -41605,9 +41606,9 @@ K_SHARD_FN k_u32 ast_commit_contracts_g(k_i64 base_g, k_u32 *k_r1) {
         if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_tmp_contracts_g.len)))) > (k_i64)(base_g_2))) {
             uint8_t *t12 = (&K_GL->k_gstk_g_tmp_contracts_g)->top;
             int64_t t13 = K_GL->g_tmp_contracts_g.len;
-            t5 = k_sub_i64((k_i64)(((t13))), base_g_2, k_file2, 858);
+            t5 = k_sub_i64((k_i64)(((t13))), base_g_2, k_file2, 860);
             int64_t t6 = (t13);
-            if ((uint64_t)(t5) > (uint64_t)t6) k_abort(K_E_POPN, k_file2, 858);
+            if ((uint64_t)(t5) > (uint64_t)t6) k_abort(K_E_POPN, k_file2, 860);
             t13 = (int64_t)(t6 - (int64_t)(t5));
             t12 -= (int64_t)(t5) * 25;
             (&K_GL->k_gstk_g_tmp_contracts_g)->top = t12;
@@ -41615,10 +41616,10 @@ K_SHARD_FN k_u32 ast_commit_contracts_g(k_i64 base_g, k_u32 *k_r1) {
         }
     }
     t7 = off_g;
-    t8 = k_sub_u32((k_u32)((k_u32)K_RANGE((int64_t)(((K_GL->g_ast_contracts_g.len))), 0, 4294967295LL, "u32", k_file2, 869)), off_g);
+    t8 = k_sub_u32((k_u32)((k_u32)K_RANGE((int64_t)(((K_GL->g_ast_contracts_g.len))), 0, 4294967295LL, "u32", k_file2, 871)), off_g);
     *k_r1 = t8;
     return t7;
-    K_UNREACHABLE(k_file2, 861);
+    K_UNREACHABLE(k_file2, 863);
     t9 = (k_u32){0};
     return t9;
 }
@@ -43644,7 +43645,7 @@ K_SHARD_FN k_u32 ast_commit_spans_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_spans_g)->top;
     int64_t t17 = K_GL->g_ast_spans_g.len;
     int64_t t18 = K_GL->g_tmp_spans_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1025);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1027);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -43655,12 +43656,12 @@ K_SHARD_FN k_u32 ast_commit_spans_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_spans_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1027);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1029);
     uint8_t *t2 = (K_GL->g_tmp_spans_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1028);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1030);
     t6.data = (AstSpan_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -43671,18 +43672,18 @@ K_SHARD_FN k_u32 ast_commit_spans_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1029);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1031);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 8;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1030);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1032);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_spans_g)->top = t15;
     K_GL->g_ast_spans_g.len = t17;
     (&K_GL->k_gstk_g_tmp_spans_g)->top = t16;
     K_GL->g_tmp_spans_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1024);
+    K_UNREACHABLE(k_file2, 1026);
     t14 = (k_u32){0};
     return t14;
 }
@@ -43702,7 +43703,7 @@ K_SHARD_FN k_u32 ast_commit_spans2_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_spans2_g)->top;
     int64_t t17 = K_GL->g_ast_spans_g.len;
     int64_t t18 = K_GL->g_tmp_spans2_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1034);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1036);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -43713,12 +43714,12 @@ K_SHARD_FN k_u32 ast_commit_spans2_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_spans2_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1036);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1038);
     uint8_t *t2 = (K_GL->g_tmp_spans2_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1037);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1039);
     t6.data = (AstSpan_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -43729,18 +43730,18 @@ K_SHARD_FN k_u32 ast_commit_spans2_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1038);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1040);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 8;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1039);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1041);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_spans_g)->top = t15;
     K_GL->g_ast_spans_g.len = t17;
     (&K_GL->k_gstk_g_tmp_spans2_g)->top = t16;
     K_GL->g_tmp_spans2_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1033);
+    K_UNREACHABLE(k_file2, 1035);
     t14 = (k_u32){0};
     return t14;
 }
@@ -43760,7 +43761,7 @@ K_SHARD_FN k_u32 ast_commit_nodes_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_nodes_g)->top;
     int64_t t17 = K_GL->g_ast_node_ids_g.len;
     int64_t t18 = K_GL->g_tmp_nodes_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1007);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1009);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -43771,12 +43772,12 @@ K_SHARD_FN k_u32 ast_commit_nodes_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_nodes_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1009);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1011);
     uint8_t *t2 = (K_GL->g_tmp_nodes_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1010);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1012);
     t6.data = (k_u32 *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -43787,18 +43788,18 @@ K_SHARD_FN k_u32 ast_commit_nodes_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1011);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1013);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 4;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1012);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1014);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_node_ids_g)->top = t15;
     K_GL->g_ast_node_ids_g.len = t17;
     (&K_GL->k_gstk_g_tmp_nodes_g)->top = t16;
     K_GL->g_tmp_nodes_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1006);
+    K_UNREACHABLE(k_file2, 1008);
     t14 = (k_u32){0};
     return t14;
 }
@@ -43943,13 +43944,13 @@ K_SHARD_FN uint8_t ast_has_global_name_g(AstSpan_g ns_g, AstSpan_g name_g) {
             return t5;
         }
         L2:;
-        i_g = k_add_i64(i_g, 1, k_file2, 1153);
+        i_g = k_add_i64(i_g, 1, k_file2, 1155);
     }
     L0:;
     uint8_t t6;
     t6 = 0;
     return t6;
-    K_UNREACHABLE(k_file2, 1148);
+    K_UNREACHABLE(k_file2, 1150);
     uint8_t t7 = {0};
     return t7;
 }
@@ -47630,7 +47631,7 @@ K_SHARD_FN k_u32 ast_commit_patitems_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_patitems_g)->top;
     int64_t t17 = K_GL->g_ast_patitems_g.len;
     int64_t t18 = K_GL->g_tmp_patitems_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1079);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1081);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -47641,12 +47642,12 @@ K_SHARD_FN k_u32 ast_commit_patitems_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_patitems_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1081);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1083);
     uint8_t *t2 = (K_GL->g_tmp_patitems_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1082);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1084);
     t6.data = (AstPatItem_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -47657,18 +47658,18 @@ K_SHARD_FN k_u32 ast_commit_patitems_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1083);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1085);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 14;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1084);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1086);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_patitems_g)->top = t15;
     K_GL->g_ast_patitems_g.len = t17;
     (&K_GL->k_gstk_g_tmp_patitems_g)->top = t16;
     K_GL->g_tmp_patitems_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1078);
+    K_UNREACHABLE(k_file2, 1080);
     t14 = (k_u32){0};
     return t14;
 }
@@ -47930,7 +47931,7 @@ K_SHARD_FN k_u32 ast_commit_cibr_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_cibr_g)->top;
     int64_t t17 = K_GL->g_ast_cibr_g.len;
     int64_t t18 = K_GL->g_tmp_cibr_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1106);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1108);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -47941,12 +47942,12 @@ K_SHARD_FN k_u32 ast_commit_cibr_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_cibr_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1108);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1110);
     uint8_t *t2 = (K_GL->g_tmp_cibr_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1109);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1111);
     t6.data = (AstConstIfBranch_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -47957,18 +47958,18 @@ K_SHARD_FN k_u32 ast_commit_cibr_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1110);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1112);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 24;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1111);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1113);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_cibr_g)->top = t15;
     K_GL->g_ast_cibr_g.len = t17;
     (&K_GL->k_gstk_g_tmp_cibr_g)->top = t16;
     K_GL->g_tmp_cibr_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1105);
+    K_UNREACHABLE(k_file2, 1107);
     t14 = (k_u32){0};
     return t14;
 }
@@ -47988,7 +47989,7 @@ K_SHARD_FN k_u32 ast_commit_inits_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_inits_g)->top;
     int64_t t17 = K_GL->g_ast_inits_g.len;
     int64_t t18 = K_GL->g_tmp_inits_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1070);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1072);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -47999,12 +48000,12 @@ K_SHARD_FN k_u32 ast_commit_inits_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_inits_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1072);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1074);
     uint8_t *t2 = (K_GL->g_tmp_inits_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1073);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1075);
     t6.data = (AstFieldInit_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -48015,18 +48016,18 @@ K_SHARD_FN k_u32 ast_commit_inits_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1074);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1076);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 21;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1075);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1077);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_inits_g)->top = t15;
     K_GL->g_ast_inits_g.len = t17;
     (&K_GL->k_gstk_g_tmp_inits_g)->top = t16;
     K_GL->g_tmp_inits_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1069);
+    K_UNREACHABLE(k_file2, 1071);
     t14 = (k_u32){0};
     return t14;
 }
@@ -52695,7 +52696,7 @@ K_SHARD_FN k_u32 ast_commit_fields_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_fields_g)->top;
     int64_t t17 = K_GL->g_ast_fields_g.len;
     int64_t t18 = K_GL->g_tmp_fields_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1061);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1063);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -52706,12 +52707,12 @@ K_SHARD_FN k_u32 ast_commit_fields_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_fields_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1063);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1065);
     uint8_t *t2 = (K_GL->g_tmp_fields_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1064);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1066);
     t6.data = (AstField_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -52722,18 +52723,18 @@ K_SHARD_FN k_u32 ast_commit_fields_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1065);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1067);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 51;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1066);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1068);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_fields_g)->top = t15;
     K_GL->g_ast_fields_g.len = t17;
     (&K_GL->k_gstk_g_tmp_fields_g)->top = t16;
     K_GL->g_tmp_fields_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1060);
+    K_UNREACHABLE(k_file2, 1062);
     t14 = (k_u32){0};
     return t14;
 }
@@ -54616,7 +54617,7 @@ K_SHARD_FN k_u32 ast_commit_gparams_g(k_i64 base_g, k_u32 *k_r1) {
     uint8_t *t16 = (&K_GL->k_gstk_g_tmp_gparams_g)->top;
     int64_t t17 = K_GL->g_ast_gparams_g.len;
     int64_t t18 = K_GL->g_tmp_gparams_g.len;
-    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1043);
+    cnt_g = k_sub_i64((k_i64)(((t18))), base_g, k_file2, 1045);
     if ((uint8_t)((k_i64)((k_i64)(cnt_g)) <= (k_i64)(0))) {
         t0 = 0;
         t1 = 0;
@@ -54627,12 +54628,12 @@ K_SHARD_FN k_u32 ast_commit_gparams_g(k_i64 base_g, k_u32 *k_r1) {
         K_GL->g_tmp_gparams_g.len = t18;
         return t0;
     }
-    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1045);
+    off_g = (k_u32)K_RANGE((int64_t)(((t17))), 0, 4294967295LL, "u32", k_file2, 1047);
     uint8_t *t2 = (K_GL->g_tmp_gparams_g.base);
     int64_t t3 = (t18);
     int64_t t4 = base_g;
     int64_t t5 = ((t18));
-    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1046);
+    if (t5 < t4) k_abort(K_E_SLICE, k_file2, 1048);
     t6.data = (AstGenericParam_g *)(t2) + t4; t6.len = t5 - t4;
     t7 = t6;
     int64_t t8 = t7.len;
@@ -54643,18 +54644,18 @@ K_SHARD_FN k_u32 ast_commit_gparams_g(k_i64 base_g, k_u32 *k_r1) {
     t17 += t8;
     t10 = cnt_g;
     int64_t t11 = (t18);
-    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1047);
+    if ((uint64_t)(t10) > (uint64_t)t11) k_abort(K_E_POPN, k_file2, 1049);
     t18 = (int64_t)(t11 - (int64_t)(t10));
     t16 -= (int64_t)(t10) * 20;
     t12 = off_g;
-    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1048);
+    t13 = (k_u32)K_RANGE((int64_t)(cnt_g), 0, 4294967295LL, "u32", k_file2, 1050);
     *k_r1 = t13;
     (&K_GL->k_gstk_g_ast_gparams_g)->top = t15;
     K_GL->g_ast_gparams_g.len = t17;
     (&K_GL->k_gstk_g_tmp_gparams_g)->top = t16;
     K_GL->g_tmp_gparams_g.len = t18;
     return t12;
-    K_UNREACHABLE(k_file2, 1042);
+    K_UNREACHABLE(k_file2, 1044);
     t14 = (k_u32){0};
     return t14;
 }
@@ -57462,14 +57463,14 @@ K_SHARD_FN k_i64 ast_error_count_g(void) {
         if (!((uint8_t)((k_i64)((k_i64)(i_g)) < (k_i64)(((K_GL->g_ast_diags_g.len)))))) goto L0;
         t2 = i_g;
         if ((uint8_t)(!(*(AstDiag_g *)(((K_GL->g_ast_diags_g.base) + t2 * 45))).is_warn_g)) {
-            cnt_g = k_add_i64(cnt_g, 1, k_file2, 1189);
+            cnt_g = k_add_i64(cnt_g, 1, k_file2, 1191);
         }
-        i_g = k_add_i64(i_g, 1, k_file2, 1190);
+        i_g = k_add_i64(i_g, 1, k_file2, 1192);
     }
     L0:;
     t3 = cnt_g;
     return t3;
-    K_UNREACHABLE(k_file2, 1185);
+    K_UNREACHABLE(k_file2, 1187);
     t4 = (k_i64){0};
     return t4;
 }
@@ -103910,9 +103911,9 @@ K_SHARD_FN k_i64 comp_lower_derive_all_g(int64_t k_sp) {
                             base_g = dbase_g_2;
                             {
                                 if ((uint8_t)((k_i64)((k_i64)(((t282)))) > (k_i64)(base_g))) {
-                                    t273 = k_sub_i64((k_i64)(((t282))), base_g, k_file2, 1134);
+                                    t273 = k_sub_i64((k_i64)(((t282))), base_g, k_file2, 1136);
                                     int64_t t274 = (t282);
-                                    if ((uint64_t)(t273) > (uint64_t)t274) k_abort(K_E_POPN, k_file2, 1134);
+                                    if ((uint64_t)(t273) > (uint64_t)t274) k_abort(K_E_POPN, k_file2, 1136);
                                     t282 = (int64_t)(t274 - (int64_t)(t273));
                                     t281 -= (int64_t)(t273) * 20;
                                 }
@@ -103927,9 +103928,9 @@ K_SHARD_FN k_i64 comp_lower_derive_all_g(int64_t k_sp) {
                 base_g_2 = dbase_g;
                 {
                     if ((uint8_t)((k_i64)((k_i64)(((t282)))) > (k_i64)(base_g_2))) {
-                        t276 = k_sub_i64((k_i64)(((t282))), base_g_2, k_file2, 1134);
+                        t276 = k_sub_i64((k_i64)(((t282))), base_g_2, k_file2, 1136);
                         int64_t t277 = (t282);
-                        if ((uint64_t)(t276) > (uint64_t)t277) k_abort(K_E_POPN, k_file2, 1134);
+                        if ((uint64_t)(t276) > (uint64_t)t277) k_abort(K_E_POPN, k_file2, 1136);
                         t282 = (int64_t)(t277 - (int64_t)(t276));
                         t281 -= (int64_t)(t276) * 20;
                     }
@@ -119872,9 +119873,9 @@ K_SHARD_FN void comp_lower_refinements_g(void) {
             base_g = cbase_g;
             {
                 if ((uint8_t)((k_i64)((k_i64)(((t111)))) > (k_i64)(base_g))) {
-                    t83 = k_sub_i64((k_i64)(((t111))), base_g, k_file2, 858);
+                    t83 = k_sub_i64((k_i64)(((t111))), base_g, k_file2, 860);
                     int64_t t84 = (t111);
-                    if ((uint64_t)(t83) > (uint64_t)t84) k_abort(K_E_POPN, k_file2, 858);
+                    if ((uint64_t)(t83) > (uint64_t)t84) k_abort(K_E_POPN, k_file2, 860);
                     t111 = (int64_t)(t84 - (int64_t)(t83));
                     t110 -= (int64_t)(t83) * 25;
                 }
@@ -119975,9 +119976,9 @@ K_SHARD_FN void comp_lower_refinements_g(void) {
             base_g_2 = ibase_g;
             {
                 if ((uint8_t)((k_i64)((k_i64)(((t117)))) > (k_i64)(base_g_2))) {
-                    t108 = k_sub_i64((k_i64)(((t117))), base_g_2, k_file2, 858);
+                    t108 = k_sub_i64((k_i64)(((t117))), base_g_2, k_file2, 860);
                     int64_t t109 = (t117);
-                    if ((uint64_t)(t108) > (uint64_t)t109) k_abort(K_E_POPN, k_file2, 858);
+                    if ((uint64_t)(t108) > (uint64_t)t109) k_abort(K_E_POPN, k_file2, 860);
                     t117 = (int64_t)(t109 - (int64_t)(t108));
                     t116 -= (int64_t)(t108) * 25;
                 }
@@ -149078,9 +149079,9 @@ K_SHARD_FN void tc_check_deco_apps_g(k_u32 decos_off_g, k_u32 decos_len_g, uint8
                 base_g = ibase_g;
                 {
                     if ((uint8_t)((k_i64)((k_i64)(((t178)))) > (k_i64)(base_g))) {
-                        t149 = k_sub_i64((k_i64)(((t178))), base_g, k_file2, 1131);
+                        t149 = k_sub_i64((k_i64)(((t178))), base_g, k_file2, 1133);
                         int64_t t150 = (t178);
-                        if ((uint64_t)(t149) > (uint64_t)t150) k_abort(K_E_POPN, k_file2, 1131);
+                        if ((uint64_t)(t149) > (uint64_t)t150) k_abort(K_E_POPN, k_file2, 1133);
                         t178 = (int64_t)(t150 - (int64_t)(t149));
                         t177 -= (int64_t)(t149) * 21;
                     }
@@ -214432,6 +214433,364 @@ K_SHARD_FN void tc_note_exit_g(k_i32 tf_g, k_u32 added_oe_g) {
     return;
 }
 
+K_SHARD_FN void tc_check_break_g(k_u32 nid_g, int64_t k_sp) {
+    k_i64 t0;
+    AstNode_g n_g;
+    k_i64 si_g;
+    k_i64 t1;
+    k_u32 t2;
+    sl_u8 t3;
+    k_u32 t4;
+    sl_u8 t5;
+    k_i64 dbi_g;
+    k_i64 t8;
+    k_u32 t9;
+    sl_u8 t10;
+    k_i64 t11;
+    k_i64 t13;
+    k_i64 t14;
+    k_i64 t15;
+    k_u32 t18;
+    sl_u8 t19;
+    k_i64 t20;
+    k_u32 t21;
+    sl_u8 t22;
+    k_i64 t23;
+    k_u32 exp_g;
+    k_u32 saved_ap_bk_g;
+    k_i64 bk_dm_g;
+    k_i64 t24;
+    k_i64 t25;
+    k_i64 t26;
+    TcVal_g bv_g;
+    TcVal_g t27;
+    k_i64 t29;
+    k_i64 t33;
+    k_u32 t35;
+    sl_u8 t36;
+    TcVal_g bv_rc_g;
+    TcVal_g t41;
+    TcVal_g t40;
+    k_u32 t42;
+    k_i64 t44;
+    k_u32 bk_ic_g;
+    k_u32 bk_dt_g;
+    k_i64 t45;
+    k_i64 t46;
+    TcVal_g t48;
+    TcVal_g t47;
+    k_i64 t52;
+    TcVal_g av_g;
+    TcVal_g t53;
+    k_i64 t55;
+    k_i64 t57;
+    k_u32 t58;
+    k_i64 t60;
+    k_i64 t63;
+    TcVal_g cur_bv_g;
+    k_i64 t64;
+    k_u32 res_t_g;
+    k_i64 t69;
+    TcVal_g __g;
+    TcVal_g t72;
+    k_i64 t73;
+    TcVal_g __g_2;
+    TcVal_g t74;
+    k_i64 t75;
+    k_i64 t77;
+    k_i64 t80;
+    k_i64 t83;
+    k_i64 t85;
+    k_i64 t87;
+    k_u32 t88;
+    sl_u8 t89;
+    t0 = (k_i64)(nid_g);
+    n_g = (*(AstNode_g *)(((K_GL->g_ast_nodes_g.base) + K_IDX((int64_t)(t0), (K_GL->g_ast_nodes_g.len), k_file13, 20033) * 56)));
+    t1 = tc_find_break_scope_g(0);
+    si_g = t1;
+    if ((uint8_t)((k_i64)((k_i64)(si_g)) == (k_i64)(-2))) {
+        t2 = nid_g;
+        t3.data = ((uint8_t *)k_str1410); t3.len = 49;
+        tc_error_node_g_659(t2, t3.data, t3.len, k_sp + 0);
+        return;
+    }
+    if ((uint8_t)((k_i64)((k_i64)(si_g)) < (k_i64)(0))) {
+        t4 = nid_g;
+        t5.data = ((uint8_t *)k_str1411); t5.len = 30;
+        tc_error_node_g_659(t4, t5.data, t5.len, k_sp + 0);
+        return;
+    }
+    dbi_g = k_sub_i64((k_i64)(((K_GL->g_tc_scopes_g.len))), 1, k_file13, 20043);
+    for (;;) {
+        if (!((uint8_t)((k_i64)((k_i64)(dbi_g)) > (k_i64)(si_g)))) goto L6;
+        t8 = dbi_g;
+        if ((uint8_t)((uint8_t)((uint8_t)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t8), (K_GL->g_tc_scopes_g.len), k_file13, 20045) * 296))).kind_g)) == (uint8_t)(5))) {
+            t9 = nid_g;
+            t10.data = ((uint8_t *)k_str1412); t10.len = 39;
+            tc_error_node_g_659(t9, t10.data, t10.len, k_sp + 0);
+            return;
+        }
+        dbi_g = k_sub_i64(dbi_g, 1, k_file13, 20049);
+    }
+    L6:;
+    (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(si_g), (K_GL->g_tc_scopes_g.len), k_file13, 20051) * 296))).has_break_g = 1;
+    t11 = (k_i64)(nid_g);
+    k_u32 *t12 = &((((k_u32 *)((K_GL->g_tc_nsym_g.base)))[K_IDX((int64_t)(t11), (K_GL->g_tc_nsym_g.len), k_file13, 20052)]));
+    t13 = si_g;
+    (*t12) = (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t13 * 296))).node_id_g;
+    if ((uint8_t)(!((k_u32)((k_u32)(n_g.a_g)) == (k_u32)(4294967295LL)))) {
+        t14 = si_g;
+        t15 = (k_i64)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t14 * 296))).node_id_g);
+        uint8_t bk_tgt_k_g = (*(AstNode_g *)(((K_GL->g_ast_nodes_g.base) + K_IDX((int64_t)(t15), (K_GL->g_ast_nodes_g.len), k_file13, 20054) * 56))).kind_g;
+        if ((uint8_t)((uint8_t)((uint8_t)(bk_tgt_k_g)) == (uint8_t)(21))) goto L17;
+        if (!((uint8_t)((uint8_t)((uint8_t)(bk_tgt_k_g)) == (uint8_t)(23)))) goto L16;
+        L17:;
+        {
+            t18 = nid_g;
+            t19.data = ((uint8_t *)k_str1413); t19.len = 40;
+            tc_error_node_g_659(t18, t19.data, t19.len, k_sp + 0);
+            return;
+        }
+        L16:;
+        t20 = si_g;
+        if ((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t20 * 296))).valueless_break_g) {
+            t21 = nid_g;
+            t22.data = ((uint8_t *)k_str1414); t22.len = 48;
+            tc_error_node_g_659(t21, t22.data, t22.len, k_sp + 0);
+            return;
+        }
+        t23 = si_g;
+        exp_g = (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t23 * 296))).break_expected_g;
+        uint8_t saved_ir_bk_g = K_GL->g_tc_in_return_g;
+        saved_ap_bk_g = K_GL->g_tc_arg_path_g;
+        uint8_t saved_df_bk_g = K_GL->g_tc_defer_icopy_g;
+        bk_dm_g = ((K_GL->g_tc_dests_g.len));
+        t24 = si_g;
+        tc_dest_push_g((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t24 * 296))).break_dest_g);
+        t25 = si_g;
+        K_GL->g_tc_in_return_g = (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t25 * 296))).in_return_g;
+        t26 = si_g;
+        if ((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t26 * 296))).on_arg_path_g) {
+            K_GL->g_tc_arg_path_g = n_g.a_g;
+        } else {
+            K_GL->g_tc_arg_path_g = 4294967295LL;
+        }
+        if ((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL))) {
+            K_GL->g_tc_defer_icopy_g = 1;
+        }
+        t27 = tc_check_expr_g(n_g.a_g, exp_g, k_sp + 0);
+        bv_g = t27;
+        K_GL->g_tc_arg_path_g = saved_ap_bk_g;
+        K_GL->g_tc_defer_icopy_g = saved_df_bk_g;
+        uint8_t t28 = tc_stopped_g();
+        if (t28) {
+            if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_tc_dests_g.len)))) > (k_i64)(bk_dm_g))) {
+                uint8_t *t90 = (&K_GL->k_gstk_g_tc_dests_g)->top;
+                int64_t t91 = K_GL->g_tc_dests_g.len;
+                t29 = k_sub_i64((k_i64)(((t91))), bk_dm_g, k_file13, 20076);
+                int64_t t30 = (t91);
+                if ((uint64_t)(t29) > (uint64_t)t30) k_abort(K_E_POPN, k_file13, 20076);
+                t91 = (int64_t)(t30 - (int64_t)(t29));
+                t90 -= (int64_t)(t29) * 42;
+                (&K_GL->k_gstk_g_tc_dests_g)->top = t90;
+                K_GL->g_tc_dests_g.len = t91;
+            }
+            K_GL->g_tc_in_return_g = saved_ir_bk_g;
+            return;
+        }
+        if (!((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL)))) goto L31;
+        uint8_t t32 = tc_is_untyped_empty_array_g(bv_g.type_id_g);
+        if (!(t32)) goto L31;
+        {
+            if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_tc_dests_g.len)))) > (k_i64)(bk_dm_g))) {
+                uint8_t *t92 = (&K_GL->k_gstk_g_tc_dests_g)->top;
+                int64_t t93 = K_GL->g_tc_dests_g.len;
+                t33 = k_sub_i64((k_i64)(((t93))), bk_dm_g, k_file13, 20081);
+                int64_t t34 = (t93);
+                if ((uint64_t)(t33) > (uint64_t)t34) k_abort(K_E_POPN, k_file13, 20081);
+                t93 = (int64_t)(t34 - (int64_t)(t33));
+                t92 -= (int64_t)(t33) * 42;
+                (&K_GL->k_gstk_g_tc_dests_g)->top = t92;
+                K_GL->g_tc_dests_g.len = t93;
+            }
+            K_GL->g_tc_in_return_g = saved_ir_bk_g;
+            t35 = n_g.a_g;
+            t36.data = ((uint8_t *)k_str1415); t36.len = 31;
+            tc_error_node_g_659(t35, t36.data, t36.len, k_sp + 0);
+            return;
+        }
+        L31:;
+        bv_rc_g = bv_g;
+        if (!((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL)))) goto L37;
+        uint8_t t38 = tc_user_ref_of_g(n_g.a_g);
+        if (!(t38)) goto L37;
+        uint8_t t39 = tc_is_plain_ref_g(bv_g.type_id_g);
+        if (!(t39)) goto L37;
+        t41 = tc_decay_ref_g(bv_g, k_sp + 0);
+        t40 = t41;
+        t42 = t40.type_id_g;
+        uint8_t t43 = tc_class_of_g(t42, k_sp + 0);
+        if (!((uint8_t)((uint8_t)((uint8_t)(t43)) == (uint8_t)(0)))) goto L37;
+        {
+            t44 = si_g;
+            if ((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t44), (K_GL->g_tc_scopes_g.len), k_file13, 20089) * 296))).on_arg_path_g) {
+                tc_refcopy_push_g(&bv_rc_g, n_g.a_g);
+            } else {
+                tc_ref_copy_warning_g(n_g.a_g);
+            }
+        }
+        L37:;
+        bk_ic_g = bv_g.implicit_copy_g;
+        t45 = si_g;
+        if ((uint8_t)(!((k_u32)((k_u32)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t45), (K_GL->g_tc_scopes_g.len), k_file13, 20093) * 296))).break_type_g)) == (k_u32)(4294967295LL)))) {
+            t46 = si_g;
+            bk_dt_g = (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t46 * 296))).break_type_g;
+        } else {
+            t48 = tc_decay_ref_g(bv_g, k_sp + 0);
+            t47 = t48;
+            bk_dt_g = t47.type_id_g;
+        }
+        if (!((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL)))) goto L49;
+        if (!((uint8_t)((k_u32)((k_u32)(bk_ic_g)) == (k_u32)(4294967295LL)))) goto L49;
+        uint8_t t50 = tc_is_ref_or_slice_g(bk_dt_g);
+        if (t50) goto L49;
+        {
+            uint8_t t51 = tc_implicit_copy_g(bv_g, n_g.a_g, bk_dt_g, k_sp + 0);
+            if (t51) {
+                bk_ic_g = n_g.a_g;
+            }
+        }
+        L49:;
+        t52 = si_g;
+        if ((uint8_t)((k_u32)((k_u32)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t52), (K_GL->g_tc_scopes_g.len), k_file13, 20097) * 296))).break_type_g)) == (k_u32)(4294967295LL))) {
+            if ((uint8_t)(!((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL)))) {
+                t53 = tc_adapt_val_g(n_g.a_g, bv_g, exp_g, 0, 0, k_sp + 0);
+                av_g = t53;
+            } else {
+                av_g = bv_rc_g;
+            }
+            if ((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL))) {
+                t55 = si_g;
+                if ((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t55), (K_GL->g_tc_scopes_g.len), k_file13, 20100) * 296))).on_arg_path_g) goto L54;
+                uint8_t t56 = tc_is_plain_ref_g(av_g.type_id_g);
+                if (!(t56)) goto L54;
+                {
+                    t57 = (k_i64)(av_g.type_id_g);
+                    t58 = tc_load_type_g((*(AstType_g *)(((K_GL->g_ast_types_g.base) + K_IDX((int64_t)(t57), (K_GL->g_ast_types_g.len), k_file13, 20101) * 72))).sub_g);
+                    av_g.type_id_g = t58;
+                }
+                L54:;
+                t60 = si_g;
+                if (!((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t60 * 296))).on_arg_path_g)) goto L59;
+                if ((uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(bv_g.flags_g)) & (k_u32)(33563648)))) == (k_u32)(0)))) goto L61;
+                uint8_t t62 = tc_is_plain_ref_g(bv_g.type_id_g);
+                if (!(t62)) goto L59;
+                L61:;
+                {
+                    av_g.flags_g = (k_u32)((k_u32)((k_u32)(av_g.flags_g)) | (k_u32)(33554432));
+                }
+                L59:;
+                av_g.implicit_copy_g = bk_ic_g;
+            }
+            (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(si_g), (K_GL->g_tc_scopes_g.len), k_file13, 20109) * 296))).break_type_g = av_g.type_id_g;
+            (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + si_g * 296))).break_val_g = av_g;
+        } else {
+            t63 = si_g;
+            cur_bv_g = (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t63 * 296))).break_val_g;
+            t64 = si_g;
+            res_t_g = (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t64 * 296))).break_type_g;
+            uint8_t saved_df_b2_g = K_GL->g_tc_defer_icopy_g;
+            if ((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL))) {
+                K_GL->g_tc_defer_icopy_g = 1;
+            }
+            uint8_t t66 = tc_is_literal_val_g(cur_bv_g);
+            if (!(t66)) goto L65;
+            uint8_t t67 = tc_fits_at_g(cur_bv_g, bv_g.type_id_g, k_sp + 0);
+            if (!(t67)) goto L65;
+            {
+                tc_rely_on_named_g(cur_bv_g, nid_g, k_sp + 0);
+                uint8_t t68 = tc_stopped_g();
+                if (t68) {
+                    return;
+                }
+                res_t_g = bv_g.type_id_g;
+                (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(si_g), (K_GL->g_tc_scopes_g.len), k_file13, 20120) * 296))).break_type_g = res_t_g;
+                (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + si_g * 296))).break_val_g = bv_rc_g;
+                t69 = si_g;
+                tc_refcopy_merge_g_1187(&(*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t69 * 296))).break_val_g, cur_bv_g);
+            }
+            goto L70;
+            L65:;
+            {
+                uint8_t t71 = tc_fits_at_g(bv_g, res_t_g, k_sp + 0);
+                if (t71) {
+                    t72 = tc_adapt_val_g(n_g.a_g, bv_g, res_t_g, 0, 0, k_sp + 0);
+                    __g = t72;
+                    t73 = si_g;
+                    tc_refcopy_merge_g_1187(&(*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t73), (K_GL->g_tc_scopes_g.len), k_file13, 20125) * 296))).break_val_g, bv_rc_g);
+                } else {
+                    t74 = tc_adapt_val_g(n_g.a_g, bv_g, res_t_g, 0, 0, k_sp + 0);
+                    __g_2 = t74;
+                    t75 = si_g;
+                    tc_refcopy_merge_g_1187(&(*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t75), (K_GL->g_tc_scopes_g.len), k_file13, 20128) * 296))).break_val_g, bv_rc_g);
+                }
+            }
+            L70:;
+            K_GL->g_tc_defer_icopy_g = saved_df_b2_g;
+            if (!((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL)))) goto L76;
+            t77 = si_g;
+            if (!((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t77), (K_GL->g_tc_scopes_g.len), k_file13, 20131) * 296))).on_arg_path_g)) goto L76;
+            if ((uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(bv_g.flags_g)) & (k_u32)(33563648)))) == (k_u32)(0)))) goto L76;
+            uint8_t t78 = tc_is_plain_ref_g(bv_g.type_id_g);
+            if (t78) goto L76;
+            {
+                k_u32 *t79 = &((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(si_g), (K_GL->g_tc_scopes_g.len), k_file13, 20133) * 296))).break_val_g.flags_g);
+                t80 = si_g;
+                (*t79) = (k_u32)((k_u32)((k_u32)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t80 * 296))).break_val_g.flags_g)) & (k_u32)(4261412863LL));
+            }
+            L76:;
+            if (!((uint8_t)((k_u32)((k_u32)(exp_g)) == (k_u32)(4294967295LL)))) goto L81;
+            uint8_t t82 = tc_is_ref_or_slice_g(res_t_g);
+            if (t82) goto L81;
+            t83 = si_g;
+            if (!((uint8_t)((k_u32)((k_u32)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(t83), (K_GL->g_tc_scopes_g.len), k_file13, 20135) * 296))).break_val_g.implicit_copy_g)) == (k_u32)(4294967295LL)))) goto L81;
+            {
+                (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(si_g), (K_GL->g_tc_scopes_g.len), k_file13, 20136) * 296))).break_val_g.implicit_copy_g = bk_ic_g;
+            }
+            L81:;
+            uint8_t t84 = tc_is_ref_or_slice_g(res_t_g);
+            if (t84) {
+                (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + K_IDX((int64_t)(si_g), (K_GL->g_tc_scopes_g.len), k_file13, 20138) * 296))).break_val_g.implicit_copy_g = 4294967295LL;
+            }
+        }
+        if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_tc_dests_g.len)))) > (k_i64)(bk_dm_g))) {
+            uint8_t *t94 = (&K_GL->k_gstk_g_tc_dests_g)->top;
+            int64_t t95 = K_GL->g_tc_dests_g.len;
+            t85 = k_sub_i64((k_i64)(((t95))), bk_dm_g, k_file13, 20140);
+            int64_t t86 = (t95);
+            if ((uint64_t)(t85) > (uint64_t)t86) k_abort(K_E_POPN, k_file13, 20140);
+            t95 = (int64_t)(t86 - (int64_t)(t85));
+            t94 -= (int64_t)(t85) * 42;
+            (&K_GL->k_gstk_g_tc_dests_g)->top = t94;
+            K_GL->g_tc_dests_g.len = t95;
+        }
+        K_GL->g_tc_in_return_g = saved_ir_bk_g;
+    } else {
+        t87 = si_g;
+        if ((uint8_t)(!((k_u32)((k_u32)((*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + t87 * 296))).break_type_g)) == (k_u32)(4294967295LL)))) {
+            t88 = nid_g;
+            t89.data = ((uint8_t *)k_str1414); t89.len = 48;
+            tc_error_node_g_659(t88, t89.data, t89.len, k_sp + 0);
+            return;
+        }
+        (*(TcScope_g *)(((K_GL->g_tc_scopes_g.base) + si_g * 296))).valueless_break_g = 1;
+    }
+    tc_flow_merge_break_g(si_g);
+    K_GL->g_tc_reachable_g = 0;
+    tc_set_node_ty_g(nid_g, K_GL->g_tc_prim_void_g);
+    return;
+}
+
 K_SHARD_FN void k_init_globals(void) {
     a16_u8 t0;
     sl_u8 t1;
@@ -214571,7 +214930,7 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_lex_errs_g.base = (&K_GL->k_gstk_g_lex_errs_g)->top;
     K_GL->g_lex_errs_g.len = 0;
     K_GL->g_lex_errs_g.len = 0;
-    t1.data = ((uint8_t *)k_str7943); t1.len = 25;
+    t1.data = ((uint8_t *)k_str7962); t1.len = 25;
     K_GL->SH_MULTIMARK_g = t1;
     K_GL->g_tc_vs_probed_g = 0;
     k_stack_init((&K_GL->k_gstk_g_tc_vs_dir_g));
@@ -214592,7 +214951,7 @@ K_SHARD_FN void k_init_globals(void) {
     t2.used_g = 0;
     t2.length_g = 0;
     K_GL->sh_sha256_ctx_g = t2;
-    t5.data = ((uint8_t *)k_str7944); t5.len = 200;
+    t5.data = ((uint8_t *)k_str7963); t5.len = 200;
     K_GL->json_DIGIT_PAIRS_g4 = t5;
     K_GL->json_MAX_I64_g4 = 9223372036854775807LL;
     K_GL->g_cur_fileidx_g = 0;
@@ -214753,6 +215112,7 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_ast_roles_g.len = 0;
     K_GL->g_ast_roles_g.len = 0;
     K_GL->g_ast_has_main_g = 0;
+    K_GL->g_ast_epoch_g = 0;
     K_GL->g_ast_has_ownership_g = 0;
     k_stack_init((&K_GL->k_gstk_g_tmp_nodes_g));
     K_GL->g_tmp_nodes_g.base = (&K_GL->k_gstk_g_tmp_nodes_g)->top;
@@ -216355,10 +216715,10 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_bf_edges_g.base = (&K_GL->k_gstk_g_bf_edges_g)->top;
     K_GL->g_bf_edges_g.len = 0;
     K_GL->g_bf_edges_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_dist_g));
-    K_GL->g_bf_dist_g.base = (&K_GL->k_gstk_g_bf_dist_g)->top;
-    K_GL->g_bf_dist_g.len = 0;
-    K_GL->g_bf_dist_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_bf_dcell_g));
+    K_GL->g_bf_dcell_g.base = (&K_GL->k_gstk_g_bf_dcell_g)->top;
+    K_GL->g_bf_dcell_g.len = 0;
+    K_GL->g_bf_dcell_g.len = 0;
     k_stack_init((&K_GL->k_gstk_g_bf_to_buf_g));
     K_GL->g_bf_to_buf_g.base = (&K_GL->k_gstk_g_bf_to_buf_g)->top;
     K_GL->g_bf_to_buf_g.len = 0;
@@ -216383,34 +216743,18 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_bf_fwd_head_g.base = (&K_GL->k_gstk_g_bf_fwd_head_g)->top;
     K_GL->g_bf_fwd_head_g.len = 0;
     K_GL->g_bf_fwd_head_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_fwd_next_g));
-    K_GL->g_bf_fwd_next_g.base = (&K_GL->k_gstk_g_bf_fwd_next_g)->top;
-    K_GL->g_bf_fwd_next_g.len = 0;
-    K_GL->g_bf_fwd_next_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_fwd_to_g));
-    K_GL->g_bf_fwd_to_g.base = (&K_GL->k_gstk_g_bf_fwd_to_g)->top;
-    K_GL->g_bf_fwd_to_g.len = 0;
-    K_GL->g_bf_fwd_to_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_fwd_w_g));
-    K_GL->g_bf_fwd_w_g.base = (&K_GL->k_gstk_g_bf_fwd_w_g)->top;
-    K_GL->g_bf_fwd_w_g.len = 0;
-    K_GL->g_bf_fwd_w_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_bf_fwd_edges_g));
+    K_GL->g_bf_fwd_edges_g.base = (&K_GL->k_gstk_g_bf_fwd_edges_g)->top;
+    K_GL->g_bf_fwd_edges_g.len = 0;
+    K_GL->g_bf_fwd_edges_g.len = 0;
     k_stack_init((&K_GL->k_gstk_g_bf_rev_head_g));
     K_GL->g_bf_rev_head_g.base = (&K_GL->k_gstk_g_bf_rev_head_g)->top;
     K_GL->g_bf_rev_head_g.len = 0;
     K_GL->g_bf_rev_head_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_rev_next_g));
-    K_GL->g_bf_rev_next_g.base = (&K_GL->k_gstk_g_bf_rev_next_g)->top;
-    K_GL->g_bf_rev_next_g.len = 0;
-    K_GL->g_bf_rev_next_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_rev_to_g));
-    K_GL->g_bf_rev_to_g.base = (&K_GL->k_gstk_g_bf_rev_to_g)->top;
-    K_GL->g_bf_rev_to_g.len = 0;
-    K_GL->g_bf_rev_to_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_rev_w_g));
-    K_GL->g_bf_rev_w_g.base = (&K_GL->k_gstk_g_bf_rev_w_g)->top;
-    K_GL->g_bf_rev_w_g.len = 0;
-    K_GL->g_bf_rev_w_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_bf_rev_edges_g));
+    K_GL->g_bf_rev_edges_g.base = (&K_GL->k_gstk_g_bf_rev_edges_g)->top;
+    K_GL->g_bf_rev_edges_g.len = 0;
+    K_GL->g_bf_rev_edges_g.len = 0;
     k_stack_init((&K_GL->k_gstk_g_bf_q0_g));
     K_GL->g_bf_q0_g.base = (&K_GL->k_gstk_g_bf_q0_g)->top;
     K_GL->g_bf_q0_g.len = 0;
@@ -216419,15 +216763,7 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_bf_q1_g.base = (&K_GL->k_gstk_g_bf_q1_g)->top;
     K_GL->g_bf_q1_g.len = 0;
     K_GL->g_bf_q1_g.len = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_inq_ep_g));
-    K_GL->g_bf_inq_ep_g.base = (&K_GL->k_gstk_g_bf_inq_ep_g)->top;
-    K_GL->g_bf_inq_ep_g.len = 0;
-    K_GL->g_bf_inq_ep_g.len = 0;
     K_GL->g_bf_inq_epoch_g = 0;
-    k_stack_init((&K_GL->k_gstk_g_bf_dist_ep_g));
-    K_GL->g_bf_dist_ep_g.base = (&K_GL->k_gstk_g_bf_dist_ep_g)->top;
-    K_GL->g_bf_dist_ep_g.len = 0;
-    K_GL->g_bf_dist_ep_g.len = 0;
     K_GL->g_bf_dist_epoch_g = 0;
     K_GL->g_bf_graph_valid_g = 0;
     K_GL->g_bf_graph_mode_g = 2;
@@ -216849,6 +217185,14 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_bce_cg_pool_g.base = (&K_GL->k_gstk_g_bce_cg_pool_g)->top;
     K_GL->g_bce_cg_pool_g.len = 0;
     K_GL->g_bce_cg_pool_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_bce_rev_cg_head_g));
+    K_GL->g_bce_rev_cg_head_g.base = (&K_GL->k_gstk_g_bce_rev_cg_head_g)->top;
+    K_GL->g_bce_rev_cg_head_g.len = 0;
+    K_GL->g_bce_rev_cg_head_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_bce_rev_cg_pool_g));
+    K_GL->g_bce_rev_cg_pool_g.base = (&K_GL->k_gstk_g_bce_rev_cg_pool_g)->top;
+    K_GL->g_bce_rev_cg_pool_g.len = 0;
+    K_GL->g_bce_rev_cg_pool_g.len = 0;
     k_stack_init((&K_GL->k_gstk_g_bce_nsites_g));
     K_GL->g_bce_nsites_g.base = (&K_GL->k_gstk_g_bce_nsites_g)->top;
     K_GL->g_bce_nsites_g.len = 0;
@@ -217758,13 +218102,13 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_opt_wrap_map_g.base = (&K_GL->k_gstk_g_opt_wrap_map_g)->top;
     K_GL->g_opt_wrap_map_g.len = 0;
     K_GL->g_opt_wrap_map_g.len = 0;
-    t59.data = ((uint8_t *)k_str7945); t59.len = 11;
+    t59.data = ((uint8_t *)k_str7964); t59.len = 11;
     K_GL->CG_FLUSHMARK_g = t59;
-    t60.data = ((uint8_t *)k_str7946); t60.len = 12;
+    t60.data = ((uint8_t *)k_str7965); t60.len = 12;
     K_GL->CG_RELOADMARK_g = t60;
-    t61.data = ((uint8_t *)k_str7947); t61.len = 10;
+    t61.data = ((uint8_t *)k_str7966); t61.len = 10;
     K_GL->CG_LOOPMARK_g = t61;
-    t62.data = ((uint8_t *)k_str7948); t62.len = 7;
+    t62.data = ((uint8_t *)k_str7967); t62.len = 7;
     K_GL->CG_TOPMARK_g = t62;
     t63.data = ((uint8_t *)k_str121); t63.len = 1;
     K_GL->CG_BLOCKREGION_g = t63;
@@ -217903,6 +218247,7 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_cg_rt_ext_cache_g.len = 0;
     K_GL->g_cg_rt_ext_cache_g.len = 0;
     K_GL->g_cg_usesthreads_g = 0;
+    K_GL->g_cg_has_thread_globals_g = 0;
     K_GL->g_cg_usestasks_g = 0;
     K_GL->g_cg_corebuiltins_g = 0;
     K_GL->g_cg_has_raw_export_g = 0;
@@ -218778,9 +219123,9 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_lw_fixes_g.base = (&K_GL->k_gstk_g_lw_fixes_g)->top;
     K_GL->g_lw_fixes_g.len = 0;
     K_GL->g_lw_fixes_g.len = 0;
-    t66.data = ((uint8_t *)k_str7949); t66.len = 215;
+    t66.data = ((uint8_t *)k_str7968); t66.len = 215;
     K_GL->SH_CLI_VERBS_NUL_g = t66;
-    t67.data = ((uint8_t *)k_str7950); t67.len = 215;
+    t67.data = ((uint8_t *)k_str7969); t67.len = 215;
     K_GL->SH_CLI_VERBS_NL_g = t67;
     k_stack_init((&K_GL->k_gstk_g_mcp_warm_path_g));
     K_GL->g_mcp_warm_path_g.base = (&K_GL->k_gstk_g_mcp_warm_path_g)->top;
@@ -218798,6 +219143,38 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_vn_last_vars_g = 0;
     K_GL->g_vn_last_fm_rows_g = 0;
     K_GL->g_vn_last_quants_g = 0;
+    K_GL->g_vn_cg_epoch_g = 0;
+    K_GL->g_vn_cg_ntop_g = -1;
+    K_GL->g_vn_cg_nvars_g = -1;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_vid_init_g));
+    K_GL->g_vn_cg_vid_init_g.base = (&K_GL->k_gstk_g_vn_cg_vid_init_g)->top;
+    K_GL->g_vn_cg_vid_init_g.len = 0;
+    K_GL->g_vn_cg_vid_init_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_decls_g));
+    K_GL->g_vn_cg_decls_g.base = (&K_GL->k_gstk_g_vn_cg_decls_g)->top;
+    K_GL->g_vn_cg_decls_g.len = 0;
+    K_GL->g_vn_cg_decls_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_fhead_g));
+    K_GL->g_vn_cg_fhead_g.base = (&K_GL->k_gstk_g_vn_cg_fhead_g)->top;
+    K_GL->g_vn_cg_fhead_g.len = 0;
+    K_GL->g_vn_cg_fhead_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_fnext_g));
+    K_GL->g_vn_cg_fnext_g.base = (&K_GL->k_gstk_g_vn_cg_fnext_g)->top;
+    K_GL->g_vn_cg_fnext_g.len = 0;
+    K_GL->g_vn_cg_fnext_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_cglob_vid_g));
+    K_GL->g_vn_cg_cglob_vid_g.base = (&K_GL->k_gstk_g_vn_cg_cglob_vid_g)->top;
+    K_GL->g_vn_cg_cglob_vid_g.len = 0;
+    K_GL->g_vn_cg_cglob_vid_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_ht_head_g));
+    K_GL->g_vn_cg_ht_head_g.base = (&K_GL->k_gstk_g_vn_cg_ht_head_g)->top;
+    K_GL->g_vn_cg_ht_head_g.len = 0;
+    K_GL->g_vn_cg_ht_head_g.len = 0;
+    k_stack_init((&K_GL->k_gstk_g_vn_cg_ht_next_g));
+    K_GL->g_vn_cg_ht_next_g.base = (&K_GL->k_gstk_g_vn_cg_ht_next_g)->top;
+    K_GL->g_vn_cg_ht_next_g.len = 0;
+    K_GL->g_vn_cg_ht_next_g.len = 0;
+    K_GL->g_vn_cg_ht_mask_g = 0;
     k_stack_init((&K_GL->k_gstk_g_vsmt_cur_solver_g));
     K_GL->g_vsmt_cur_solver_g.base = (&K_GL->k_gstk_g_vsmt_cur_solver_g)->top;
     K_GL->g_vsmt_cur_solver_g.len = 0;
@@ -219715,7 +220092,7 @@ K_SHARD_FN void k_init_globals(void) {
 
 static void k_program_init_inner(int argc, char **argv) {
     if (k_program_initialized) return;
-    k_rt_init(argc, argv, 228, 1343, 0);
+    k_rt_init(argc, argv, 228, 1346, 0);
     k_entry_state = 2;
     k_gl = &k_globals_main;
     k_init_globals();
@@ -219743,7 +220120,7 @@ static void k_raw_enter(void) {
     }
     k_raw_once_unlock();
     if (!k_stks) {
-        k_raw_attach_foreign(1343, k_raw_thread_cleanup);
+        k_raw_attach_foreign(1346, k_raw_thread_cleanup);
         k_stack_block(228);
         k_gl = &k_globals_main;
         k_entry_state = 1;

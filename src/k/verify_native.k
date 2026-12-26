@@ -1436,6 +1436,109 @@ recursive fn vn_eval_const_ast(nid: u32, depth: i32) -> bool, bool, I128 {
     return false, false, i128_zero();
 }
 
+// O(1) index of module-level immutable `const` declarations & `VF_CONSTLIT` globals.
+var g_vn_cg_epoch:     u32       = 0;
+var g_vn_cg_ntop:      i64       = -1;
+var g_vn_cg_nvars:     i64       = -1;
+var g_vn_cg_vid_init:  u32[>..<] = [];
+var g_vn_cg_decls:     u32[>..<] = [];
+var g_vn_cg_fhead:     i32[>..<] = [];
+var g_vn_cg_fnext:     i32[>..<] = [];
+var g_vn_cg_cglob_vid: u32[>..<] = [];
+var g_vn_cg_ht_head:   i32[>..<] = [];
+var g_vn_cg_ht_next:   i32[>..<] = [];
+var g_vn_cg_ht_mask:   u32       = 0;
+
+pure fn vn_const_hash_slot(h: u32, mask: u32) -> u32
+    requires mask > 0 && mask <= 0x1000000
+    ensures in_range: result <= mask
+{
+    let m: u32 = h & mask;
+    ghost {
+        prove((h & mask) <= mask) by(bit_vector);
+    }
+    return m;
+}
+
+fn vn_const_name_hash(s: const u8[:]) -> u32 {
+    var h: u32 = 2166136261;
+    var i: i64 = 0;
+    while i < s.len {
+        h = (h ^ s[i]) * 16777619;
+        i += 1;
+    }
+    return h;
+}
+
+fn vn_ensure_const_cache() {
+    if g_vn_cg_epoch == g_ast_epoch && g_vn_cg_ntop == g_ast_topdecls.len && g_vn_cg_nvars == g_tc_vars.len {
+        return;
+    }
+    g_vn_cg_epoch = g_ast_epoch;
+    g_vn_cg_ntop = g_ast_topdecls.len;
+    g_vn_cg_nvars = g_tc_vars.len;
+    g_vn_cg_vid_init.clear();
+    g_vn_cg_vid_init.resize(g_tc_vars.len, NO_ID);
+    g_vn_cg_decls.clear();
+    g_vn_cg_fhead.clear();
+    g_vn_cg_fhead.resize(g_prog_files.len, -1);
+    g_vn_cg_fnext.clear();
+    g_vn_cg_cglob_vid.clear();
+
+    var ti: i64 = 0;
+    while ti < g_ast_topdecls.len {
+        let dnid = g_ast_topdecls[ti];
+        let dn = g_ast_nodes[dnid as i64];
+        if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 && (dn.flags & NF_FLAG1) == 0 {
+            let vd = g_ast_vardecls[dn.b as i64];
+            if vd.names_len > 0 && vd.inits_len > 0 {
+                let dvid = if dnid < g_tc_nsym.len { g_tc_nsym[dnid as i64] } else { NO_ID };
+                if dvid != NO_ID && dvid < g_vn_cg_vid_init.len && g_vn_cg_vid_init[dvid as i64] == NO_ID {
+                    g_vn_cg_vid_init[dvid as i64] = g_ast_node_ids[vd.inits_off as i64];
+                }
+                g_vn_cg_decls.push(dnid);
+                g_vn_cg_fnext.push(-1);
+            }
+        }
+        ti += 1;
+    }
+    // Link per-file chains in reverse so traversal matches ascending g_ast_topdecls order.
+    var di = g_vn_cg_decls.len;
+    while di > 0 {
+        di -= 1;
+        let dn = g_ast_nodes[g_vn_cg_decls[di] as i64];
+        if dn.fileidx >= 0 && dn.fileidx < g_vn_cg_fhead.len {
+            g_vn_cg_fnext[di] = g_vn_cg_fhead[dn.fileidx as i64];
+            g_vn_cg_fhead[dn.fileidx as i64] = di as i32;
+        }
+    }
+
+    var gi: i64 = 0;
+    while gi < g_tc_vars.len {
+        let v = g_tc_vars[gi];
+        if v.owner_spec == NO_ID && (v.flags & VF_CONSTLIT) != 0 && (v.flags & VF_CONSTFLT) == 0 && v.name.len > 0 {
+            g_vn_cg_cglob_vid.push(gi as u32);
+        }
+        gi += 1;
+    }
+    var cap: u32 = 64;
+    let need = (g_vn_cg_cglob_vid.len as u32) * 2;
+    while cap < need && cap < 0x1000000 { cap = cap * 2; }
+    g_vn_cg_ht_mask = cap - 1;
+    g_vn_cg_ht_head.clear();
+    g_vn_cg_ht_head.resize(cap as i64, -1);
+    g_vn_cg_ht_next.clear();
+    g_vn_cg_ht_next.resize(g_vn_cg_cglob_vid.len, -1);
+    var ci = g_vn_cg_cglob_vid.len;
+    while ci > 0 {
+        ci -= 1;
+        let nm = ast_str(g_tc_vars[g_vn_cg_cglob_vid[ci] as i64].name);
+        let slot = vn_const_hash_slot(vn_const_name_hash(nm), g_vn_cg_ht_mask) as i64;
+        g_vn_cg_ht_next[ci] = g_vn_cg_ht_head[slot];
+        g_vn_cg_ht_head[slot] = ci as i32;
+    }
+}
+
 // Resolve module-level immutable `const`/`let` integer/bool declarations by VarId or name.
 recursive fn vn_lookup_const_global_rec(vid: u32, name: AstSpan, depth: i32) -> bool, bool, I128 {
     if depth > 8 { return false, false, i128_zero(); }
@@ -1446,51 +1549,52 @@ recursive fn vn_lookup_const_global_rec(vid: u32, name: AstSpan, depth: i32) -> 
             let iv = if (v.flags & VF_CONSTUNS) != 0 { i128_from_u64(v.const_val as u64) } else { i128_from_i64(v.const_val) };
             return true, is_b, iv;
         }
-        // Typed module-level `const X: T = ...;`: match strictly by VarId or (fileidx, name) so
-        // identically named constants across namespaces (e.g. socks5::CMD_CONNECT vs stomp::CMD_CONNECT) never collide!
-        var ti_v: i64 = 0;
-        while ti_v < g_ast_topdecls.len {
-            let dnid = g_ast_topdecls[ti_v];
-            let dn = g_ast_nodes[dnid as i64];
-            if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 && (dn.flags & NF_FLAG1) == 0 {
+        // Only module-level variables (`owner_spec == NO_ID`) can resolve to top-level `const` declarations.
+        if v.owner_spec != NO_ID { return false, false, i128_zero(); }
+        vn_ensure_const_cache();
+        let direct_init = g_vn_cg_vid_init[vid as i64];
+        if direct_init != NO_ID {
+            return vn_eval_const_ast(direct_init, depth + 1);
+        }
+        if v.fileidx >= 0 && v.fileidx < g_vn_cg_fhead.len {
+            var cur = g_vn_cg_fhead[v.fileidx as i64];
+            while cur >= 0 {
+                let dnid = g_vn_cg_decls[cur as i64];
+                let dn = g_ast_nodes[dnid as i64];
                 let vd = g_ast_vardecls[dn.b as i64];
-                if vd.names_len > 0 && vd.inits_len > 0 {
-                    let dvid = if dnid < g_tc_nsym.len { g_tc_nsym[dnid as i64] } else { NO_ID };
-                    if dvid == vid || (dn.fileidx == v.fileidx && (dn.line == v.line || ast_span_eq(g_ast_spans[vd.names_off as i64], name))) {
-                        return vn_eval_const_ast(g_ast_node_ids[vd.inits_off as i64], depth + 1);
-                    }
+                if dn.line == v.line || ast_span_eq(g_ast_spans[vd.names_off as i64], name) {
+                    return vn_eval_const_ast(g_ast_node_ids[vd.inits_off as i64], depth + 1);
                 }
+                cur = g_vn_cg_fnext[cur as i64];
             }
-            ti_v += 1;
         }
         return false, false, i128_zero();
     }
-    if name.len > 0 {
-        var gi: i64 = 0;
-        while gi < g_tc_vars.len {
-            let v = g_tc_vars[gi];
-            if v.owner_spec == NO_ID && (v.flags & VF_CONSTLIT) != 0 && (v.flags & VF_CONSTFLT) == 0 && ast_span_eq(v.name, name) {
+    vn_ensure_const_cache();
+    if name.len > 0 && g_vn_cg_ht_mask > 0 {
+        let slot = vn_const_hash_slot(vn_const_name_hash(ast_str(name)), g_vn_cg_ht_mask) as i64;
+        var cur = g_vn_cg_ht_head[slot];
+        while cur >= 0 {
+            let v = g_tc_vars[g_vn_cg_cglob_vid[cur as i64] as i64];
+            if ast_span_eq(v.name, name) {
                 let is_b = v.type_id != NO_ID && v.type_id < g_ast_types.len && g_ast_types[v.type_id as i64].kind == TY_BOOL;
                 let iv = if (v.flags & VF_CONSTUNS) != 0 { i128_from_u64(v.const_val as u64) } else { i128_from_i64(v.const_val) };
                 return true, is_b, iv;
             }
-            gi += 1;
+            cur = g_vn_cg_ht_next[cur as i64];
         }
     }
     // Fallback for unresolved AST name references.
-    var ti: i64 = 0;
-    while ti < g_ast_topdecls.len {
-        let dnid = g_ast_topdecls[ti];
-        let dn = g_ast_nodes[dnid as i64];
-        if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 && (dn.flags & NF_FLAG1) == 0 {
+    if name.len > 0 {
+        var di: i64 = 0;
+        while di < g_vn_cg_decls.len {
+            let dn = g_ast_nodes[g_vn_cg_decls[di] as i64];
             let vd = g_ast_vardecls[dn.b as i64];
-            if vd.names_len > 0 && vd.inits_len > 0 {
-                if name.len > 0 && ast_span_eq(g_ast_spans[vd.names_off as i64], name) {
-                    return vn_eval_const_ast(g_ast_node_ids[vd.inits_off as i64], depth + 1);
-                }
+            if ast_span_eq(g_ast_spans[vd.names_off as i64], name) {
+                return vn_eval_const_ast(g_ast_node_ids[vd.inits_off as i64], depth + 1);
             }
+            di += 1;
         }
-        ti += 1;
     }
     return false, false, i128_zero();
 }

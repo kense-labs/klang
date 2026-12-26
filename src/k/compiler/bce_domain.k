@@ -150,6 +150,18 @@ struct BceEdge {
     w: i64 = 0,
 }
 
+struct BceAdjEdge {
+    to:   i32 = 0,
+    next: i32 = -1,
+    w:    i64 = 0,
+}
+
+struct BceDistCell {
+    dist:    i64 = BCE_INF,
+    dist_ep: u32 = 0,
+    inq_ep:  u32 = 0,
+}
+
 struct BceIval {
     ok: bool = false,
     lo: i64  = 0,
@@ -442,47 +454,41 @@ var g_bce_tmpival_hi:   i64[>..<] = [];
 var g_bce_tmplen_pid:   i32[>..<] = [];
 var g_bce_tmplen_slack: i8[>..<]  = [];
 
-// Bellman-Ford scratch tables (zero per-query allocation, adjacency-list worklist)
-var g_bf_nodes:             BceBase[>..<] = [];
-var g_bf_edges:             BceEdge[>..<] = [];
-var g_bf_dist:              i64[>..<]     = [];
-var g_bf_to_buf:            BceBase[>..<] = [];
-var g_bf_res_buf:           i64[>..<]     = [];
-var g_bf_ht_ep:             u32[1024]     = [0; 1024];
-var g_bf_ht_base:           BceBase[1024] = [BceBase {}; 1024];
-var g_bf_ht_idx:            i32[1024]     = [0; 1024];
-var g_bf_ht_epoch:          u32           = 0;
-var g_bf_fwd_head:          i32[>..<]     = [];
-var g_bf_fwd_next:          i32[>..<]     = [];
-var g_bf_fwd_to:            i32[>..<]     = [];
-var g_bf_fwd_w:             i64[>..<]     = [];
-var g_bf_rev_head:          i32[>..<]     = [];
-var g_bf_rev_next:          i32[>..<]     = [];
-var g_bf_rev_to:            i32[>..<]     = [];
-var g_bf_rev_w:             i64[>..<]     = [];
-var g_bf_q0:                i32[>..<]     = [];
-var g_bf_q1:                i32[>..<]     = [];
-var g_bf_inq_ep:            u32[>..<]     = [];
-var g_bf_inq_epoch:         u32           = 0;
-var g_bf_dist_ep:           u32[>..<]     = [];
-var g_bf_dist_epoch:        u32           = 0;
-var g_bf_graph_valid:       bool          = false;
-var g_bf_graph_mode:        u8            = BM_JUDGE;
-var g_bf_graph_spec_ep:     u32           = 0;
-var g_bf_graph_lelen_n:     i64           = 0;
-var g_bf_graph_ix_n:        i64           = 0;
-var g_bf_graph_rebound_tag: u32           = 0;
-var g_bf_graph_seedglobals: bool          = false;
-var g_bf_last_src:          i32           = -1;
-var g_bf_last_rev:          bool          = false;
-var g_bf_last_skip0:        bool          = false;
-var g_bf_d0_fwd:            i64[>..<]     = [];
-var g_bf_d0_rev:            i64[>..<]     = [];
-var g_bf_d0_fwd_valid:      bool          = false;
-var g_bf_d0_rev_valid:      bool          = false;
-var g_bf_d0_has_neg:        bool          = false;
-var g_bm_d0_fwd:            i64[>..<]     = [];
-var g_bm_d0_rev:            i64[>..<]     = [];
+// Bellman-Ford scratch tables (zero per-query allocation, packed adjacency + dist cells)
+var g_bf_nodes:             BceBase[>..<]     = [];
+var g_bf_edges:             BceEdge[>..<]     = [];
+var g_bf_dcell:             BceDistCell[>..<] = [];
+var g_bf_to_buf:            BceBase[>..<]     = [];
+var g_bf_res_buf:           i64[>..<]         = [];
+var g_bf_ht_ep:             u32[1024]         = [0; 1024];
+var g_bf_ht_base:           BceBase[1024]     = [BceBase {}; 1024];
+var g_bf_ht_idx:            i32[1024]         = [0; 1024];
+var g_bf_ht_epoch:          u32               = 0;
+var g_bf_fwd_head:          i32[>..<]         = [];
+var g_bf_fwd_edges:         BceAdjEdge[>..<]  = [];
+var g_bf_rev_head:          i32[>..<]         = [];
+var g_bf_rev_edges:         BceAdjEdge[>..<]  = [];
+var g_bf_q0:                i32[>..<]         = [];
+var g_bf_q1:                i32[>..<]         = [];
+var g_bf_inq_epoch:         u32               = 0;
+var g_bf_dist_epoch:        u32               = 0;
+var g_bf_graph_valid:       bool              = false;
+var g_bf_graph_mode:        u8                = BM_JUDGE;
+var g_bf_graph_spec_ep:     u32               = 0;
+var g_bf_graph_lelen_n:     i64               = 0;
+var g_bf_graph_ix_n:        i64               = 0;
+var g_bf_graph_rebound_tag: u32               = 0;
+var g_bf_graph_seedglobals: bool              = false;
+var g_bf_last_src:          i32               = -1;
+var g_bf_last_rev:          bool              = false;
+var g_bf_last_skip0:        bool              = false;
+var g_bf_d0_fwd:            i64[>..<]         = [];
+var g_bf_d0_rev:            i64[>..<]         = [];
+var g_bf_d0_fwd_valid:      bool              = false;
+var g_bf_d0_rev_valid:      bool              = false;
+var g_bf_d0_has_neg:        bool              = false;
+var g_bm_d0_fwd:            i64[>..<]         = [];
+var g_bm_d0_rev:            i64[>..<]         = [];
 
 // Meet scratch buffers & O(1) hash tables
 var g_bm_phis:      BcePhi[>..<]  = [];
@@ -643,6 +649,8 @@ var g_bce_eff_params:   i32[>..<]        = [];
 var g_bce_eff_vars:     u32[>..<]        = [];
 var g_bce_cg_head:      i32[>..<]        = [];
 var g_bce_cg_pool:      BceIntNode[>..<] = [];
+var g_bce_rev_cg_head:  i32[>..<]        = [];
+var g_bce_rev_cg_pool:  BceIntNode[>..<] = [];
 var g_bce_nsites:       i32[>..<]        = [];
 var g_bce_self_sites:   i32[>..<]        = [];
 var g_bce_opaque_sp:    u8[>..<]         = [];
@@ -725,6 +733,7 @@ fn bce_ensure_spec_tables() {
     let n = g_tc_specs.len;
     while g_bce_effects.len < n { g_bce_effects.push(BceEffects {}); }
     while g_bce_cg_head.len < n { g_bce_cg_head.push(-1); }
+    while g_bce_rev_cg_head.len < n { g_bce_rev_cg_head.push(-1); }
     while g_bce_nsites.len < n { g_bce_nsites.push(0); }
     while g_bce_self_sites.len < n { g_bce_self_sites.push(0); }
     while g_bce_opaque_sp.len < n { g_bce_opaque_sp.push(0); }
@@ -792,9 +801,8 @@ fn bce_reset_all() {
         while zi < BF_MHT_SIZE { g_bf_mht_ep[zi] = 0; zi += 1; }
         g_bf_mht_epoch = 1;
     }
-    g_bf_inq_ep.clear();
+    g_bf_dcell.clear();
     g_bf_inq_epoch = 0;
-    g_bf_dist_ep.clear();
     g_bf_dist_epoch = 0;
     g_bfs_facts.clear();
     g_bfs_vgen.clear();
@@ -922,6 +930,8 @@ fn bce_reset_all() {
     g_bce_eff_vars.clear();
     g_bce_cg_head.clear();
     g_bce_cg_pool.clear();
+    g_bce_rev_cg_head.clear();
+    g_bce_rev_cg_pool.clear();
     g_bce_nsites.clear();
     g_bce_self_sites.clear();
     g_bce_opaque_sp.clear();
@@ -2291,36 +2301,26 @@ fn bce_bf_build_graph(l: BceBase, to: const BceBase[:], build_fwd: bool, build_r
     let ecnt = g_bf_edges.len;
     if build_fwd {
         g_bf_fwd_head.clear();
-        g_bf_fwd_next.clear();
-        g_bf_fwd_to.clear();
-        g_bf_fwd_w.clear();
-        ni = 0;
-        while ni < ncnt { g_bf_fwd_head.push(-1); ni += 1; }
+        g_bf_fwd_head.resize(ncnt, -1);
+        g_bf_fwd_edges.clear();
         var ei: i64 = 0;
         while ei < ecnt {
             let e = g_bf_edges[ei];
             let a = e.a as i64;
-            g_bf_fwd_to.push(e.b);
-            g_bf_fwd_w.push(e.w);
-            g_bf_fwd_next.push(g_bf_fwd_head[a]);
+            g_bf_fwd_edges.push(BceAdjEdge { to: e.b, next: g_bf_fwd_head[a], w: e.w });
             g_bf_fwd_head[a] = ei as i32;
             ei += 1;
         }
     }
     if build_rev {
         g_bf_rev_head.clear();
-        g_bf_rev_next.clear();
-        g_bf_rev_to.clear();
-        g_bf_rev_w.clear();
-        ni = 0;
-        while ni < ncnt { g_bf_rev_head.push(-1); ni += 1; }
+        g_bf_rev_head.resize(ncnt, -1);
+        g_bf_rev_edges.clear();
         var ei: i64 = 0;
         while ei < ecnt {
             let e = g_bf_edges[ei];
             let b = e.b as i64;
-            g_bf_rev_to.push(e.a);
-            g_bf_rev_w.push(e.w);
-            g_bf_rev_next.push(g_bf_rev_head[b]);
+            g_bf_rev_edges.push(BceAdjEdge { to: e.a, next: g_bf_rev_head[b], w: e.w });
             g_bf_rev_head[b] = ei as i32;
             ei += 1;
         }
@@ -2330,8 +2330,8 @@ fn bce_bf_build_graph(l: BceBase, to: const BceBase[:], build_fwd: bool, build_r
 
 fn bce_bf_dist_get(idx: i32) -> i64 {
     if idx < 0 { return BCE_INF; }
-    let i = idx as i64;
-    if g_bf_dist_ep[i] == g_bf_dist_epoch { return g_bf_dist[i]; }
+    let c = g_bf_dcell[idx as i64];
+    if c.dist_ep == g_bf_dist_epoch { return c.dist; }
     return BCE_INF;
 }
 
@@ -2342,20 +2342,24 @@ fn bce_bf_step_fwd(cur_q: const i32[:], nxt_q: i32[>..<]&, dep: u32, iep: u32, s
     while qi < qlen {
         let u = cur_q[qi] as i64;
         qi += 1;
-        let du = g_bf_dist[u];
+        let du = g_bf_dcell[u].dist;
         var e = g_bf_fwd_head[u];
         while e >= 0 {
-            let v = g_bf_fwd_to[e as i64] as i64;
-            let nd = bce_sat_add(du, g_bf_fwd_w[e as i64]);
-            if g_bf_dist_ep[v] != dep || nd < g_bf_dist[v] {
-                g_bf_dist_ep[v] = dep;
-                g_bf_dist[v] = nd;
-                if !(skip_zero && v == 0) && g_bf_inq_ep[v] != iep {
-                    g_bf_inq_ep[v] = iep;
-                    nxt_q.push(v as i32);
+            let ae = g_bf_fwd_edges[e as i64];
+            let v = ae.to as i64;
+            let nd = bce_sat_add(du, ae.w);
+            let vc = g_bf_dcell[v];
+            if vc.dist_ep != dep || nd < vc.dist {
+                var nvc = vc;
+                nvc.dist_ep = dep;
+                nvc.dist = nd;
+                if !(skip_zero && v == 0) && nvc.inq_ep != iep {
+                    nvc.inq_ep = iep;
+                    nxt_q.push(ae.to);
                 }
+                g_bf_dcell[v] = nvc;
             }
-            e = g_bf_fwd_next[e as i64];
+            e = ae.next;
         }
     }
 }
@@ -2367,20 +2371,24 @@ fn bce_bf_step_rev(cur_q: const i32[:], nxt_q: i32[>..<]&, dep: u32, iep: u32, s
     while qi < qlen {
         let u = cur_q[qi] as i64;
         qi += 1;
-        let du = g_bf_dist[u];
+        let du = g_bf_dcell[u].dist;
         var e = g_bf_rev_head[u];
         while e >= 0 {
-            let v = g_bf_rev_to[e as i64] as i64;
-            let nd = bce_sat_add(du, g_bf_rev_w[e as i64]);
-            if g_bf_dist_ep[v] != dep || nd < g_bf_dist[v] {
-                g_bf_dist_ep[v] = dep;
-                g_bf_dist[v] = nd;
-                if !(skip_zero && v == 0) && g_bf_inq_ep[v] != iep {
-                    g_bf_inq_ep[v] = iep;
-                    nxt_q.push(v as i32);
+            let ae = g_bf_rev_edges[e as i64];
+            let v = ae.to as i64;
+            let nd = bce_sat_add(du, ae.w);
+            let vc = g_bf_dcell[v];
+            if vc.dist_ep != dep || nd < vc.dist {
+                var nvc = vc;
+                nvc.dist_ep = dep;
+                nvc.dist = nd;
+                if !(skip_zero && v == 0) && nvc.inq_ep != iep {
+                    nvc.inq_ep = iep;
+                    nxt_q.push(ae.to);
                 }
+                g_bf_dcell[v] = nvc;
             }
-            e = g_bf_rev_next[e as i64];
+            e = ae.next;
         }
     }
 }
@@ -2390,19 +2398,17 @@ fn bce_bf_step_rev(cur_q: const i32[:], nxt_q: i32[>..<]&, dep: u32, iep: u32, s
 // expanded; exact shortest paths through 0 are combined in O(1) via precomputed dist(0, *).
 fn bce_bf_relax_from_ex(src_idx: i32, rev: bool, skip_zero: bool) {
     let ncnt = g_bf_nodes.len;
-    while g_bf_dist.len < ncnt { g_bf_dist.push(BCE_INF); }
-    while g_bf_dist_ep.len < ncnt { g_bf_dist_ep.push(0); }
-    while g_bf_inq_ep.len < ncnt { g_bf_inq_ep.push(0); }
+    if g_bf_dcell.len < ncnt { g_bf_dcell.resize(ncnt, BceDistCell {}); }
     g_bf_dist_epoch += 1;
     if g_bf_dist_epoch == 0 {
         var z: i64 = 0;
-        while z < g_bf_dist_ep.len { g_bf_dist_ep[z] = 0; z += 1; }
+        while z < g_bf_dcell.len { g_bf_dcell[z].dist_ep = 0; z += 1; }
         g_bf_dist_epoch = 1;
     }
     let dep = g_bf_dist_epoch;
     let si = src_idx as i64;
-    g_bf_dist_ep[si] = dep;
-    g_bf_dist[si] = 0;
+    g_bf_dcell[si].dist_ep = dep;
+    g_bf_dcell[si].dist = 0;
     if skip_zero && src_idx == 0 { return; }
     if !rev {
         if g_bf_fwd_head[si] < 0 { return; }
@@ -2420,7 +2426,7 @@ fn bce_bf_relax_from_ex(src_idx: i32, rev: bool, skip_zero: bool) {
             g_bf_inq_epoch += 1;
             if g_bf_inq_epoch == 0 {
                 var z: i64 = 0;
-                while z < g_bf_inq_ep.len { g_bf_inq_ep[z] = 0; z += 1; }
+                while z < g_bf_dcell.len { g_bf_dcell[z].inq_ep = 0; z += 1; }
                 g_bf_inq_epoch = 1;
             }
             if from_q1 {
@@ -2437,7 +2443,7 @@ fn bce_bf_relax_from_ex(src_idx: i32, rev: bool, skip_zero: bool) {
             g_bf_inq_epoch += 1;
             if g_bf_inq_epoch == 0 {
                 var z: i64 = 0;
-                while z < g_bf_inq_ep.len { g_bf_inq_ep[z] = 0; z += 1; }
+                while z < g_bf_dcell.len { g_bf_dcell[z].inq_ep = 0; z += 1; }
                 g_bf_inq_epoch = 1;
             }
             if from_q1 {
@@ -5087,19 +5093,13 @@ fn bce_release_scratch() {
     g_bf_defers.clear();
     g_bf_nodes.clear();
     g_bf_edges.clear();
-    g_bf_dist.clear();
-    g_bf_dist_ep.clear();
+    g_bf_dcell.clear();
     g_bf_fwd_head.clear();
-    g_bf_fwd_next.clear();
-    g_bf_fwd_to.clear();
-    g_bf_fwd_w.clear();
+    g_bf_fwd_edges.clear();
     g_bf_rev_head.clear();
-    g_bf_rev_next.clear();
-    g_bf_rev_to.clear();
-    g_bf_rev_w.clear();
+    g_bf_rev_edges.clear();
     g_bf_q0.clear();
     g_bf_q1.clear();
-    g_bf_inq_ep.clear();
     g_bce_places.clear();
     g_bce_place_paths.clear();
     g_bce_pl_head.clear();

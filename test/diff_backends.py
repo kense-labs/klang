@@ -3801,6 +3801,66 @@ fn main() {
         )
         print("  [E2E PASS] Native backend parity (format, resize, pop_n, array/struct/enum print across all 5 backends) verified")
 
+    # 41. Native backend Wave 2 parity: elementwise struct ops, positional struct/variant inits, nested quoted print,
+    #     .== / index_of / bytes_of, function-value F(...) calls, enum multi-dispatch, bit/math intrinsics & relref fail-closed
+    with tempfile.TemporaryDirectory(prefix="klang_nat_wave2_") as td_nw2:
+        nw2_src = Path(td_nw2) / "native_wave2.k"
+        nw2_src.write_text(
+            "import std;\n"
+            "import math;\n"
+            "struct Pt { x: f64, y: f64 }\n"
+            "struct Player { name: u8[..16], pos: Pt }\n"
+            "enum Shape { Dot, Circle { r: f64 }, Rect { w: f64, h: f64 } }\n"
+            "fn label(c: Shape.Circle) -> const u8[:] { return \"circle\"; }\n"
+            "fn label(r: Shape.Rect) -> const u8[:] { return \"rect\"; }\n"
+            "fn label(d: Shape.Dot) -> const u8[:] { return \"other\"; }\n"
+            "fn area(c: Shape.Circle) -> f64 { return c.r * c.r; }\n"
+            "fn area(r: Shape.Rect) -> f64 { return r.w * r.h; }\n"
+            "fn area(d: Shape.Dot) -> f64 { return 0.0; }\n"
+            "fn each_item<T, F>(xs: const T[:]) { for x in xs { F(x); } }\n"
+            "fn main() {\n"
+            "    var p = Player { name: \"a\\\"b\", pos: Pt { 1.0, 2.0 } };\n"
+            "    p.pos = p.pos + Pt { 0.5, 1.5 };\n"
+            "    p.pos += Pt { 1.0, 0.5 };\n"
+            "    let q = -p.pos * 2.0;\n"
+            "    print(p, \" \", q);\n"
+            "    let parts: const u8[:][3] = [\"hi\", \"x\\ty\", \"\"];\n"
+            "    print(parts);\n"
+            "    var xs: i64[>..] = [10, 20, 30];\n"
+            "    var r .= xs[1];\n"
+            "    print(xs.index_of(r), \" \", r .== xs[1], \" \", r .!= xs[0], \" \", xs.bytes_of().len);\n"
+            "    var sum: i64 = 0;\n"
+            "    each_item(xs[..]) { sum += it; };\n"
+            "    let sh: Shape[3] = [Shape.Circle { 3.0 }, Shape.Rect { 2.0, 4.0 }, Shape.Dot];\n"
+            "    print(sum, \" \", label(sh[0]), \":\", area(sh[0]), \" \", label(sh[1]), \":\", area(sh[1]), \" \", label(sh[2]), \":\", area(sh[2]));\n"
+            "    print(clz(0), \" \", clz(16), \" \", ctz(0), \" \", ctz(24), \" \", popcount(0x55), \" \", sqrt(9.0), \" \", mul_add(2.0, 3.0, 4.0));\n"
+            "    print(rotl(0x12345678 as u32, 8), \" \", rotr(0x12345678 as u32, 8), \" \", byte_swap(0x1234 as u16), \" \", byte_swap(0x12345678 as u32), \" \", bits_detail::f64_to_bits(1.0));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(
+            exe,
+            nw2_src,
+            "Player { \"a\\\"b\", Pt { 2.5, 4.0 } } Pt { -5.0, -8.0 }\n"
+            "[\"hi\", \"x\\ty\", \"\"]\n"
+            "1 true true 24\n"
+            "60 circle:9.0 rect:8.0 other:0.0\n"
+            "64 59 64 3 4 3.0 10.0\n"
+            "878082066 2014458966 13330 2018915346 4607182418800017408",
+            check_native=True,
+        )
+        # Fail-closed guard: relative references (&<u32>) must reject cleanly under --backend=native (no silent miscompile).
+        rel_src = Path(td_nw2) / "relref_guard.k"
+        rel_src.write_text(
+            "struct N { v: i32, next: N&<u32>? }\n"
+            "fn main() { var xs: N[>..] = []; xs.push(N { v: 1 }); print(xs[0].v); }\n",
+            encoding="utf-8",
+        )
+        r_rel = subprocess.run([str(exe), "build", "--backend=native", str(rel_src), "-o", str(Path(td_nw2) / "rel_out")],
+                               capture_output=True, text=True)
+        assert r_rel.returncode != 0 and "relative references" in (r_rel.stdout + r_rel.stderr), (r_rel.returncode, r_rel.stdout, r_rel.stderr)
+        print("  [E2E PASS] Native backend Wave 2 (struct arith, positional init, quoted print, .==/index_of/bytes_of, F-calls, enum dispatch, bit/math intrinsics & relref guard) verified across all 5 backends")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

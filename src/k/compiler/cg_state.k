@@ -388,17 +388,18 @@ var g_cg_runtime_ext_text: u8[>..]  = [];
 var g_cg_rt_ext_cache:     u8[>..<] = [];
 
 // Flags & counters
-var g_cg_usesthreads:    bool = false;
-var g_cg_usestasks:      bool = false;
-var g_cg_corebuiltins:   bool = false;
-var g_cg_has_raw_export: bool = false;
-var g_cg_has_cfnptr:     bool = false;
-var g_cg_raw_mainstacks: i64  = 0;
-var g_cg_raw_stride:     i64  = 0;
-var g_cg_dlbinds:        u32  = 0;
-var g_cg_vtmpn:          i32  = 0;
-var g_cg_relrootmax:     i64  = 0;
-var g_cg_growu8:         u32  = NO_ID;
+var g_cg_usesthreads:        bool = false;
+var g_cg_has_thread_globals: bool = false;
+var g_cg_usestasks:          bool = false;
+var g_cg_corebuiltins:       bool = false;
+var g_cg_has_raw_export:     bool = false;
+var g_cg_has_cfnptr:         bool = false;
+var g_cg_raw_mainstacks:     i64  = 0;
+var g_cg_raw_stride:         i64  = 0;
+var g_cg_dlbinds:            u32  = 0;
+var g_cg_vtmpn:              i32  = 0;
+var g_cg_relrootmax:         i64  = 0;
+var g_cg_growu8:             u32  = NO_ID;
 
 // Debug #line tracking
 var g_cg_lastlinefile: i32 = -1;
@@ -753,6 +754,7 @@ fn cg_reset() {
     g_cg_debugmap.clear();
     g_cg_natvis.clear();
     g_cg_usesthreads = false;
+    g_cg_has_thread_globals = false;
     g_cg_usestasks = false;
     g_cg_corebuiltins = false;
     g_cg_has_raw_export = false;
