@@ -3861,6 +3861,142 @@ fn main() {
         assert r_rel.returncode != 0 and "relative references" in (r_rel.stdout + r_rel.stderr), (r_rel.returncode, r_rel.stdout, r_rel.stderr)
         print("  [E2E PASS] Native backend Wave 2 (struct arith, positional init, quoted print, .==/index_of/bytes_of, F-calls, enum dispatch, bit/math intrinsics & relref guard) verified across all 5 backends")
 
+    # 42. Sprint 4 closure: (a) verifier cast soundness & contract-spec cast typing, (b) builtin signed/negative div/mod parity,
+    #     (c) par-for non-lossless cast race guard, (d) native backend custom format() hook in print/format/str & 08_bignum parity
+    with tempfile.TemporaryDirectory(prefix="klang_sprint4_") as td_s4:
+        td4 = Path(td_s4)
+        has_z3_s4 = bool(shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists())
+        env_s4 = os.environ.copy()
+        if Path("/opt/homebrew/bin").exists():
+            env_s4["PATH"] = "/opt/homebrew/bin:" + env_s4.get("PATH", "")
+
+        # 42a. Narrowing cast body abort MUST be caught even when ensures uses explicit `(result as i64)`;
+        #      valid widening cast in ensures verifies; narrowing cast inside spec fails closed.
+        cast_bad = td4 / "cast_bad.k"
+        cast_bad.write_text(
+            "fn f(x: i64) -> u8\n"
+            "    requires 0 <= x && x <= 300\n"
+            "    ensures bad: (result as i64) == x\n"
+            "{ return x as u8; }\n"
+            "fn main() { print(f(10)); }\n",
+            encoding="utf-8",
+        )
+        cast_ok = td4 / "cast_ok.k"
+        cast_ok.write_text(
+            "fn f(x: i64) -> u8\n"
+            "    requires 0 <= x && x <= 255\n"
+            "    ensures ok: (result as i64) == x\n"
+            "{ return x as u8; }\n"
+            "fn main() { print(f(10)); }\n",
+            encoding="utf-8",
+        )
+        cast_spec_bad = td4 / "cast_spec_bad.k"
+        cast_spec_bad.write_text(
+            "fn f(x: i64) -> i64\n"
+            "    requires 0 <= x && x <= 300\n"
+            "    ensures bad: (x as u8) == 0 || (x as u8) != 0\n"
+            "{ return x; }\n"
+            "fn main() { print(f(10)); }\n",
+            encoding="utf-8",
+        )
+        solvers_s4 = ["builtin", "z3"] if has_z3_s4 else ["builtin"]
+        for slv in solvers_s4:
+            r_cb = subprocess.run([str(exe), "verify", "--no-cache", "--solver", slv, "--json", str(cast_bad)],
+                                  capture_output=True, text=True, env=env_s4)
+            j_cb = json.loads(r_cb.stdout)
+            assert r_cb.returncode == 1 and j_cb["summary"]["counterexamples"] == 1, (slv, j_cb)
+            r_co = subprocess.run([str(exe), "verify", "--no-cache", "--solver", slv, "--json", str(cast_ok)],
+                                  capture_output=True, text=True, env=env_s4)
+            j_co = json.loads(r_co.stdout)
+            assert r_co.returncode == 0 and j_co["summary"]["smt_verified"] == 1, (slv, j_co)
+            r_cs = subprocess.run([str(exe), "verify", "--no-cache", "--solver", slv, "--json", str(cast_spec_bad)],
+                                  capture_output=True, text=True, env=env_s4)
+            j_cs = json.loads(r_cs.stdout)
+            assert r_cs.returncode == 1 and j_cs["ok"] is False and j_cs["summary"]["unknown"] == 1, (slv, j_cs)
+
+        # 42b. Signed & negative divisor truncating division/modulo completeness on builtin (and cross-check with z3)
+        neg_div_k = td4 / "neg_div_mod.k"
+        neg_div_k.write_text(
+            "fn nd1(a: i64, b: i64) -> i64 requires a == 7 && b == -2 ensures ok: result == -3 { return a / b; }\n"
+            "fn nm1(a: i64, b: i64) -> i64 requires a == 7 && b == -2 ensures ok: result == 1 { return a % b; }\n"
+            "fn nd2(a: i64, b: i64) -> i64 requires a == -7 && b == -2 ensures ok: result == 3 { return a / b; }\n"
+            "fn nm2(a: i64, b: i64) -> i64 requires a == -7 && b == -2 ensures ok: result == -1 { return a % b; }\n"
+            "fn cnd(a: i64) -> i64 requires 0 <= a && a <= 100 ensures ok: result <= 0 && result >= -50 { return a / -2; }\n"
+            "fn snd(a: i64, b: i64) -> i64 requires 0 <= a && a <= 1000 && -100 <= b && b <= -1 ensures ok: result <= 0 && result >= -a { return a / b; }\n"
+            "fn snm(a: i64, b: i64) -> i64 requires 0 <= a && a <= 1000 && -100 <= b && b <= -1 ensures ok: 0 <= result && result < -b && result <= a { return a % b; }\n"
+            "fn main() { print(nd1(7, -2), nm1(7, -2), nd2(-7, -2), nm2(-7, -2), cnd(7), snd(10, -3), snm(10, -3)); }\n",
+            encoding="utf-8",
+        )
+        v_args_s4 = [str(exe), "verify", "--no-cache", "--json", str(neg_div_k)]
+        if has_z3_s4:
+            v_args_s4.insert(3, "--cross-check")
+        r_nd = subprocess.run(v_args_s4, capture_output=True, text=True, env=env_s4)
+        j_nd = json.loads(r_nd.stdout)
+        assert r_nd.returncode == 0 and j_nd["ok"] is True and j_nd["summary"]["smt_verified"] == 7, j_nd
+
+        # 42c. par for wrapping cast (`buf[i as! u8] = i`) MUST be rejected (non-injective race guard)
+        pf_race = td4 / "pf_wrap_race.k"
+        pf_race.write_text(
+            "fn main() {\n"
+            "    var buf: i64[256] = [0; 256];\n"
+            "    par for i in 0..300 { buf[i as! u8] = i; }\n"
+            "    print(buf[0]);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        r_pfr = subprocess.run([str(exe), "check", str(pf_race)], capture_output=True, text=True, env=env_s4)
+        assert r_pfr.returncode != 0, f"expected par for wrapping cast race rejection:\n{r_pfr.stdout}\n{r_pfr.stderr}"
+
+        # 42d. Native backend Wave 3: custom format(out, val) hooks in print(), format(), str() across all 5 backends
+        cfmt_src = td4 / "custom_fmt_wave3.k"
+        cfmt_src.write_text(
+            "struct Pair { a: i64, b: i64 }\n"
+            "fn format(out: u8[>..]&, p: Pair) { format(out, \"(\", p.a, \":\", p.b, \")\"); }\n"
+            "fn format(out: u8[>..]&, xs: u32[>..]&) {\n"
+            "    out.append(\"<\");\n"
+            "    var i: i64 = 0;\n"
+            "    while i < xs.len {\n"
+            "        if i > 0 { out.append(\",\"); }\n"
+            "        format(out, xs[i]);\n"
+            "        i += 1;\n"
+            "    }\n"
+            "    out.append(\">\");\n"
+            "}\n"
+            "fn main() {\n"
+            "    let p = Pair { a: 7, b: 9 };\n"
+            "    let xs: u32[>..] = [10, 20, 30];\n"
+            "    print(p);\n"
+            "    print(\"p=\", p, \" xs=\", xs);\n"
+            "    var buf: u8[>..] = [];\n"
+            "    format(buf, \"F:\", p, \"/\", xs);\n"
+            "    print(buf);\n"
+            "    print(\"S:\", str(p), \"|\", str(xs));\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(
+            exe,
+            cfmt_src,
+            "(7:9)\n"
+            "p=(7:9) xs=<10,20,30>\n"
+            "F:(7:9)/<10,20,30>\n"
+            "S:(7:9)|<10,20,30>",
+            check_native=True,
+        )
+        # Also verify samples/08_bignum.k native == C exact match on supported host targets!
+        bignum_k = ROOT / "samples" / "08_bignum.k"
+        if bignum_k.exists():
+            _s4_ext = ".exe" if sys.platform == "win32" else ""
+            bn_c = td4 / f"bn_c{_s4_ext}"
+            bn_n = td4 / f"bn_n{_s4_ext}"
+            assert subprocess.run([str(exe), "build", "--backend=c", str(bignum_k), "-o", str(bn_c)], capture_output=True, text=True).returncode == 0
+            r_bnn = subprocess.run([str(exe), "build", "--backend=native", str(bignum_k), "-o", str(bn_n)], capture_output=True, text=True)
+            assert r_bnn.returncode == 0, r_bnn.stderr
+            o_bnc = subprocess.run([str(bn_c)], capture_output=True, text=True, check=True).stdout
+            o_bnn = subprocess.run([str(bn_n)], capture_output=True, text=True, check=True).stdout
+            assert o_bnc == o_bnn and "100! / 9900 == 98!: true" in o_bnn, (o_bnc, o_bnn)
+        print("  [E2E PASS] Sprint 4 (verifier cast soundness, signed/neg div/mod parity, par-for cast race guard, native custom format() & 08_bignum) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

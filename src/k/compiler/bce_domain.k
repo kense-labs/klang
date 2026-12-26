@@ -596,6 +596,10 @@ var g_bce_ixpid:         i32[>..<] = []; // indexed by VarId (-1 unset)
 var g_bce_gge0:      i8[>..<]  = []; // -1 not cand, 0 dropped, 1 alive (indexed by VarId)
 var g_bce_gge0_list: u32[>..<] = [];
 var g_bce_gaddr:     u8[>..<]  = []; // indexed by VarId
+var g_bce_gdep_on:   bool      = false;
+var g_bce_gdep_ep:   u32       = 0;
+var g_bce_gdep_seen: u32[>..<] = []; // indexed by VarId
+var g_bce_gdep_pool: u32[>..<] = []; // gge0 VarIds queried via bce_ge0 during current tree check
 
 // Compact per-spec derived memoization table (72 KB static vs 16.6 MB per-node!)
 var g_bce_der_nid:    u32[2048]            = [0; 2048];
@@ -704,6 +708,7 @@ fn bce_ensure_var_tables() {
     if g_bce_ixpid.len < n { g_bce_ixpid.resize(n, -1); }
     if g_bce_gge0.len < n { g_bce_gge0.resize(n, -1); }
     if g_bce_gaddr.len < n { g_bce_gaddr.resize(n, 0); }
+    if g_bce_gdep_seen.len < n { g_bce_gdep_seen.resize(n, 0); }
     if g_bce_ks_vk_mark.len < n { g_bce_ks_vk_mark.resize(n, 0); }
     if g_bce_fresh_mark.len < n { g_bce_fresh_mark.resize(n, 0); }
 }
@@ -886,6 +891,10 @@ fn bce_reset_all() {
     g_bce_gge0.clear();
     g_bce_gge0_list.clear();
     g_bce_gaddr.clear();
+    g_bce_gdep_on = false;
+    g_bce_gdep_ep = 0;
+    g_bce_gdep_seen.clear();
+    g_bce_gdep_pool.clear();
     g_bce_der_tag += 1;
     if g_bce_der_tag == 0 {
         var z: i64 = 0;
@@ -2032,7 +2041,15 @@ fn bce_global_cand(vid: u32) -> bool {
 }
 
 fn bce_ge0(vid: u32) -> bool {
-    return bce_vf_has(vid, BVF_GE0) || (g_bce_seedglobals && bce_global_cand(vid));
+    if bce_vf_has(vid, BVF_GE0) { return true; }
+    if g_bce_seedglobals && bce_global_cand(vid) {
+        if g_bce_gdep_on && vid < g_bce_gdep_seen.len && g_bce_gdep_seen[vid as i64] != g_bce_gdep_ep {
+            g_bce_gdep_seen[vid as i64] = g_bce_gdep_ep;
+            g_bce_gdep_pool.push(vid);
+        }
+        return true;
+    }
+    return false;
 }
 
 fn bce_reach(vid: u32) -> bool {

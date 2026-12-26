@@ -2120,6 +2120,34 @@ fn bce_par_has_vid(xs: const u32[:], v: u32) -> bool {
     return false;
 }
 
+pure fn bce_int_range_fits(slo: i64, shi: i64, dlo: i64, dhi: i64) -> bool
+    requires valid_src: slo <= shi
+    requires valid_dst: dlo <= dhi
+    ensures exact_fit: result == (slo >= dlo && shi <= dhi)
+{
+    return slo >= dlo && shi <= dhi;
+}
+
+fn bce_is_lossless_int_cast(nid: u32) -> bool {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    if n.kind != NK_ASCAST || (n.flags & NF_FLAG0) != 0 { return false; }
+    let src_ty = bce_node_ty(n.a);
+    let dst_ty = bce_cast_totype(nid);
+    if src_ty == NO_ID || dst_ty == NO_ID ||
+       g_ast_types[src_ty as i64].kind != TY_INT || g_ast_types[dst_ty as i64].kind != TY_INT {
+        return false;
+    }
+    let sst = g_ast_types[src_ty as i64].storage;
+    let dst = g_ast_types[dst_ty as i64].storage;
+    if sst == IS_U64 || dst == IS_U64 || sst == IS_VARINT || dst == IS_VARINT {
+        return sst == dst && sst != IS_VARINT;
+    }
+    let slo, shi = bce_int_range(sst);
+    let dlo, dhi = bce_int_range(dst);
+    return bce_int_range_fits(slo, shi, dlo, dhi);
+}
+
 recursive fn bce_par_same_expr(a: u32, b: u32) -> bool {
     if a == b { return true; }
     if a == NO_ID || b == NO_ID { return false; }
@@ -2133,8 +2161,13 @@ recursive fn bce_par_same_expr(a: u32, b: u32) -> bool {
     if na.kind == NK_BINARY {
         return bce_par_same_expr(na.a, nb.a) && bce_par_same_expr(na.b, nb.b);
     }
-    if na.kind == NK_UNARY || na.kind == NK_ASCAST {
+    if na.kind == NK_UNARY {
         return bce_par_same_expr(na.a, nb.a);
+    }
+    if na.kind == NK_ASCAST {
+        return (na.flags & NF_FLAG0) == (nb.flags & NF_FLAG0) &&
+               bce_cast_totype(a) == bce_cast_totype(b) &&
+               bce_par_same_expr(na.a, nb.a);
     }
     return false;
 }
@@ -2156,6 +2189,8 @@ recursive fn bce_par_affine(nid: u32, iv: u32, locals: const u32[:]) -> bool, i6
         return true, 0, false, 0;
     }
     if n.kind == NK_ASCAST {
+        // Never treat wrapping (`as!`) or narrowing casts as injective affine transforms!
+        if !bce_is_lossless_int_cast(nid) { return false, 0, false, 0; }
         return bce_par_affine(n.a, iv, locals);
     }
     if n.kind == NK_UNARY && n.op == TK_MINUS {
@@ -4583,6 +4618,27 @@ fn bce_any_gge0_live() -> bool {
     return false;
 }
 
+fn bce_gdep_begin() -> i64 {
+    g_bce_gdep_ep += 1;
+    if g_bce_gdep_ep == 0 {
+        var z: i64 = 0;
+        while z < g_bce_gdep_seen.len { g_bce_gdep_seen[z] = 0; z += 1; }
+        g_bce_gdep_ep = 1;
+    }
+    g_bce_gdep_on = true;
+    return g_bce_gdep_pool.len;
+}
+
+fn bce_gdep_has_dropped(off: i64, len: i64) -> bool {
+    var i: i64 = 0;
+    while i < len {
+        let gv = g_bce_gdep_pool[off + i] as i64;
+        if gv < g_bce_gge0.len && g_bce_gge0[gv] == 0 { return true; }
+        i += 1;
+    }
+    return false;
+}
+
 fn bce_validate_global_invariants() {
     var gi: i64 = 0;
     while gi < g_prog_globals.len {
@@ -4616,41 +4672,70 @@ fn bce_validate_global_invariants() {
         li += 1;
     }
 
+    // Track exact gge0 dependencies read via `bce_ge0()` per spec (and root initializers):
+    // in rounds >= 1, a tree whose previously-read gge0 globals are all still `1` is
+    // guaranteed to produce the exact same result and is skipped in O(1).
+    let nspecs = g_tc_specs.len;
+    var dep_off: i64[>..<] = [];
+    var dep_len: i64[>..<] = [];
+    dep_off.resize(nspecs, 0);
+    dep_len.resize(nspecs, -1); // -1 = not yet checked
+    var root_dep_off: i64 = 0;
+    var root_dep_len: i64 = -1;
+    g_bce_gdep_pool.clear();
+
+    var round: i64 = 0;
     var dropped = true;
     while dropped && bce_any_gge0_live() {
         dropped = false;
-        bce_setup_root_trees();
-        gi = 0;
-        while gi < g_prog_globals.len {
-            let gn = g_ast_nodes[g_prog_globals[gi] as i64];
-            let vd = g_ast_vardecls[gn.b as i64];
-            var ii: u32 = 0;
-            while ii < vd.inits_len {
-                if bce_check_global_tree(g_ast_node_ids[(vd.inits_off + ii) as i64]) { dropped = true; }
-                ii += 1;
+        if round == 0 || bce_gdep_has_dropped(root_dep_off, root_dep_len) {
+            if round > 0 { bce_setup_root_trees(); }
+            let rbase = bce_gdep_begin();
+            gi = 0;
+            while gi < g_prog_globals.len {
+                let gn = g_ast_nodes[g_prog_globals[gi] as i64];
+                let vd = g_ast_vardecls[gn.b as i64];
+                var ii: u32 = 0;
+                while ii < vd.inits_len {
+                    if bce_check_global_tree(g_ast_node_ids[(vd.inits_off + ii) as i64]) { dropped = true; }
+                    ii += 1;
+                }
+                gi += 1;
             }
-            gi += 1;
+            g_bce_gdep_on = false;
+            root_dep_off = rbase;
+            root_dep_len = g_bce_gdep_pool.len - rbase;
         }
         si = 0;
-        while si < g_tc_specs.len {
+        while si < nspecs {
             let sp = g_tc_specs[si];
             if (sp.flags & SPF_LIVE) != 0 && sp.body != NO_ID {
-                let eff = g_bce_effects[si];
-                var here = false;
-                var ei: u32 = 0;
-                while ei < eff.iv_len {
-                    let wv = g_bce_eff_vars[(eff.iv_off + ei) as i64];
-                    if wv < g_bce_gge0.len && g_bce_gge0[wv as i64] == 1 { here = true; break; }
-                    ei += 1;
-                }
-                if here {
-                    bce_setup_spec(si as u32);
-                    if bce_check_global_tree(sp.body) { dropped = true; }
+                let need_check = round == 0 || dep_len[si] < 0 || bce_gdep_has_dropped(dep_off[si], dep_len[si]);
+                if need_check {
+                    let eff = g_bce_effects[si];
+                    var here = false;
+                    var ei: u32 = 0;
+                    while ei < eff.iv_len {
+                        let wv = g_bce_eff_vars[(eff.iv_off + ei) as i64];
+                        if wv < g_bce_gge0.len && g_bce_gge0[wv as i64] == 1 { here = true; break; }
+                        ei += 1;
+                    }
+                    if here {
+                        bce_setup_spec(si as u32);
+                        let sbase = bce_gdep_begin();
+                        if bce_check_global_tree(sp.body) { dropped = true; }
+                        g_bce_gdep_on = false;
+                        dep_off[si] = sbase;
+                        dep_len[si] = g_bce_gdep_pool.len - sbase;
+                    }
                 }
             }
             si += 1;
         }
+        round += 1;
     }
+    g_bce_gdep_on = false;
+    g_bce_gdep_pool.clear();
 }
 
 // ============================================================================

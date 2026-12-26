@@ -1515,6 +1515,39 @@ fn cg_find_kgl(s: const u8[:], from: i64) -> i64 {
     return -1;
 }
 
+fn cg_scan_spaces(b: const u8[:], start: i64) -> i64
+    requires in_bounds: 0 <= start && start <= b.len
+    ensures ordered: start <= result && result <= b.len
+{
+    var p: i64 = start;
+    while p < b.len && b[p] == ' '
+        invariant start <= p && p <= b.len
+        decreases b.len - p
+    {
+        p += 1;
+    }
+    return p;
+}
+
+fn cg_scan_line_eol(b: const u8[:], start: i64, seen_out: u8&) -> i64
+    requires in_bounds: 0 <= start && start <= b.len
+    ensures ordered: start <= result && result <= b.len
+{
+    var q:    i64 = start;
+    var seen: u8  = 0;
+    while q < b.len
+        invariant start <= q && q <= b.len
+        decreases b.len - q
+    {
+        let ch = b[q];
+        if ch == '\n' { break; }
+        seen = seen | CG_EXP_LUT[ch as i64];
+        q += 1;
+    }
+    seen_out = seen;
+    return q;
+}
+
 fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool) -> bool {
     out.clear();
     g_cg_exp_active.clear();
@@ -1557,18 +1590,12 @@ fn cg_expand_top_markers1(b: const u8[:], out: u8[>..]&, simple_gstk_safe: bool)
     let blen = b.len;
     while pos < blen {
         let line_start = pos;
-        var p = pos;
-        while p < blen && b[p] == ' ' { p += 1; }
-        let ind0 = p - pos;
-        var q = p;
+        let p = cg_scan_spaces(b, pos);
         var seen: u8 = 0;
-        while q < blen && b[q] != '\n' {
-            seen = seen | CG_EXP_LUT[b[q] as i64];
-            q += 1;
-        }
-        let eol = q;
-        let has_nl = q < blen;
-        pos = if has_nl { q + 1 } else { blen };
+        let eol = cg_scan_line_eol(b, p, seen);
+        let ind0 = p - pos;
+        let has_nl = eol < blen;
+        pos = if has_nl { eol + 1 } else { blen };
         let rest = b[p..eol];
 
         if rest.len > 0 && rest[0] == '#' && sh_starts_with(rest, "#line ") {
@@ -5986,10 +6013,46 @@ fn cg_mg_rebuild_cc() {
     }
 }
 
-fn cg_mg_digits(s: const u8[:], i: i64) -> i64 {
-    var j = i;
-    while j < s.len && sh_is_digit(s[j]) { j += 1; }
+fn cg_mg_digits(s: const u8[:], i: i64) -> i64
+    requires in_bounds: 0 <= i && i <= s.len
+    ensures valid_len: 0 <= result && result <= s.len - i
+{
+    var j: i64 = i;
+    while j < s.len && sh_is_digit(s[j])
+        invariant i <= j && j <= s.len
+        decreases s.len - j
+    {
+        j += 1;
+    }
     return j - i;
+}
+
+fn cg_mg_skip_cc0(s: const u8[:], start: i64) -> i64
+    requires in_bounds: 0 <= start && start <= s.len
+    ensures ordered: start <= result && result <= s.len
+{
+    var i: i64 = start;
+    while i < s.len && g_cg_mg_cc[s[i] as i64] == 0
+        invariant start <= i && i <= s.len
+        decreases s.len - i
+    {
+        i += 1;
+    }
+    return i;
+}
+
+fn cg_mg_skip_id(s: const u8[:], start: i64) -> i64
+    requires in_bounds: 0 <= start && start <= s.len
+    ensures ordered: start <= result && result <= s.len
+{
+    var i: i64 = start;
+    while i < s.len && CG_ID_LUT[s[i] as i64] != 0
+        invariant start <= i && i <= s.len
+        decreases s.len - i
+    {
+        i += 1;
+    }
+    return i;
 }
 
 fn cg_mg_scan(s: const u8[:]) {
@@ -5997,13 +6060,12 @@ fn cg_mg_scan(s: const u8[:]) {
     let slen = s.len;
     var i: i64 = 0;
     while i < slen {
-        while i < slen && g_cg_mg_cc[s[i] as i64] == 0 { i += 1; }
+        i = cg_mg_skip_cc0(s, i);
         if i >= slen { break; }
         let c = s[i];
         let cc = g_cg_mg_cc[c as i64];
         if cc == 1 {
-            i += 1;
-            while i < slen && CG_ID_LUT[s[i] as i64] != 0 { i += 1; }
+            i = cg_mg_skip_id(s, i + 1);
             continue;
         }
         if cc == 3 {
@@ -6015,13 +6077,16 @@ fn cg_mg_scan(s: const u8[:]) {
             if c == '"' || c == '\'' {
                 i += 1;
                 while i < slen && s[i] != c {
-                    if s[i] == '\\' { i += 1; }
+                    if s[i] == '\\' {
+                        i += 1;
+                        if i >= slen { break; }
+                    }
                     i += 1;
                 }
                 if i < slen { i += 1; }
             } else if i + 1 < slen && s[i + 1] == '*' {
                 let e = sh_find_sub(s, i + 2, "*/");
-                i = if e < 0 { slen } else { e + 2 };
+                if e < 0 || e + 2 > slen { i = slen; } else { i = e + 2; }
             } else {
                 i += 1;
             }
@@ -6029,8 +6094,7 @@ fn cg_mg_scan(s: const u8[:]) {
         }
         // cc == 2: candidate identifier start (or 'k' when has_rf)
         let b = i;
-        i += 1;
-        while i < slen && CG_ID_LUT[s[i] as i64] != 0 { i += 1; }
+        i = cg_mg_skip_id(s, i + 1);
         if b > 0 && (s[b - 1] == '.' || (s[b - 1] == '>' && b > 1 && s[b - 2] == '-')) { continue; }
         let idlen = i - b;
         var hit = false;

@@ -1982,7 +1982,8 @@ recursive fn mc_scan_reg_safety(nid: u32, in_addr: bool) -> bool {
             while ai < acnt {
                 let an = g_mc_call_args[abase + ai];
                 let aty = tc_get_node_ty(an);
-                let need_addr = if bi == B_PRINT || bi == B_COPY { !mc_is_scalar(aty) }
+                let need_addr = if bi == B_PRINT || bi == B_STR || bi == B_COPY { !mc_is_scalar(aty) }
+                                else if bi == B_FORMAT { ai == 0 || !mc_is_scalar(aty) }
                                 else if bi == B_INDEX_OF { ai == 0 || ai == 1 }
                                 else if bi == B_ASSERT || bi == B_PROVE || bi == B_REQUIRE || bi == B_ENSURE || bi == B_EXIT { false }
                                 else { ai == 0 };
@@ -4170,6 +4171,92 @@ recursive fn mc_emit_print_arg(arg_nid: u32, has_custom_fmt: bool) {
     mc_fail(an.fileidx, an.line, "unsupported argument type for print() in native backend");
 }
 
+// Resolve a user-defined `format(out, val)` specialization attached to a `print`/`format`/`str` call.
+fn mc_find_fmtspec(call_nid: u32, fmt_idx: i64, eff_ty: u32) -> u32 {
+    if call_nid == NO_ID || !bce_has_cinfo(call_nid) || eff_ty == NO_ID { return NO_ID; }
+    let ci = g_tc_calls[g_tc_naux[call_nid as i64] as i64];
+    if ci.fmtspecs_len == 0 { return NO_ID; }
+    var rel_off: u32 = 0;
+    var rel_len: u32 = ci.fmtspecs_len;
+    if ci.fmt_arg_len > 0 && fmt_idx >= 0 && (fmt_idx as u32) < ci.fmt_arg_len {
+        let fa = g_tc_fmt_args[(ci.fmt_arg_off + (fmt_idx as u32)) as i64];
+        rel_off = fa.off;
+        rel_len = fa.len;
+    }
+    var i: u32 = 0;
+    while i < rel_len {
+        let ft = g_tc_fmt_tys[(ci.fmttys_off + rel_off + i) as i64];
+        let ft_eff = if ft != NO_ID && g_ast_types[ft as i64].kind == TY_REF { g_ast_types[ft as i64].sub } else { ft };
+        if tc_type_eq(ft, eff_ty) || tc_type_eq(ft_eff, eff_ty) {
+            return g_tc_spec_ids[(ci.fmtspecs_off + rel_off + i) as i64];
+        }
+        i += 1;
+    }
+    return NO_ID;
+}
+
+// Evaluate one argument bound to custom `format(out, val)` `fsp` into a stack slot.
+// Returns (ok, slot, tag): tag 7 = pass &slot as R_X1, tag 8 = load ptr from slot, tag 9 = load scalar from slot.
+fn mc_eval_custom_fmt_arg(anid: u32, eff_ty: u32, fsp: u32) -> bool, i64, u8 {
+    if fsp == NO_ID || fsp >= g_tc_specs.len { return false, 0, 0; }
+    let sp = g_tc_specs[fsp as i64];
+    let sf = g_ast_fns[sp.fn_id as i64];
+    if sp.params_len != 2 || g_mc_spec_lbl[fsp as i64] == NO_ID { return false, 0, 0; }
+    let pty1 = if sp.argtypes_len >= 2 { g_tc_type_ids[(sp.argtypes_off + 1) as i64] }
+               else { g_ast_params[(sf.params_off + 1) as i64].type_id };
+    if pty1 != NO_ID && g_ast_types[pty1 as i64].kind == TY_REF {
+        if mc_is_scalar(eff_ty) {
+            let sl = mc_alloc_slot(8, 8);
+            mc_eval_scalar(anid, eff_ty);
+            mc_store_scalar_at(R_X0, R_X29, sl, eff_ty);
+            return true, sl, 7;
+        }
+        let psl = mc_alloc_slot(8, 8);
+        let _ = mc_eval_addr(anid, true);
+        mi_st_mem(R_X0, R_X29, psl, 8);
+        return true, psl, 8;
+    }
+    if mc_is_scalar(pty1) {
+        let sl = mc_alloc_slot(8, 8);
+        mc_eval_scalar(anid, pty1);
+        mi_st_mem(R_X0, R_X29, sl, 8);
+        return true, sl, 9;
+    }
+    let sz = mc_type_size(pty1);
+    let sl = mc_alloc_slot(sz, mc_type_align(pty1));
+    mc_eval_into(anid, pty1, sl);
+    return true, sl, 7;
+}
+
+// Invoke `fsp(out_hdr_ptr, arg)` with `out_hdr_ptr` already in R_X0 (internal K ABI: V0=out&, V1=val/ptr).
+fn mc_call_custom_fmt(fsp: u32, tag: u8, sl: i64) {
+    if tag == 7 {
+        mi_add_off(R_X1, R_X29, sl);
+    } else {
+        mi_ld_mem(R_X1, R_X29, sl, 8, false);
+    }
+    mi_bl_lbl(g_mc_spec_lbl[fsp as i64]);
+}
+
+// Emit print of a custom-formatted argument using a temporary stack-allocated `u8[>..]` buffer.
+fn mc_emit_print_custom_fmt(fsp: u32, tag: u8, sl: i64) {
+    let bsl = mc_alloc_slot(24, 8);
+    mi_mov_zero(R_X9);
+    mi_st_mem(R_X9, R_X29, bsl, 8);
+    mi_st_mem(R_X9, R_X29, bsl + 8, 8);
+    mi_st_mem(R_X9, R_X29, bsl + 16, 8);
+    mi_add_off(R_X0, R_X29, bsl);
+    mc_call_custom_fmt(fsp, tag, sl);
+    mi_ld_mem(R_X0, R_X29, bsl, 8, false);
+    mi_ld_mem(R_X1, R_X29, bsl + 8, 8, true);
+    mi_bl_lbl(g_mc_rt_print_str);
+    let skip_free = mi_new_label();
+    mi_ld_mem(R_X0, R_X29, bsl, 8, false);
+    mi_cbz_lbl(R_X0, skip_free);
+    mi_call_c_i3(g_mc_imp_free, 1);
+    mi_bind_label(skip_free);
+}
+
 // Map stdlib/math.k `k_*` C-wrapper names to standard C99 libm symbols for standalone native linking.
 fn mc_canonical_extern_name(nm: const u8[:]) -> const u8[:] {
     if nm == "k_mul_add" { return "fma"; }
@@ -4211,7 +4298,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
 
         if bi == B_PRINT {
             let has_custom_fmt = bce_has_cinfo(call_nid) && g_tc_calls[g_tc_naux[call_nid as i64] as i64].fmtspecs_len > 0;
-            if acnt <= 1 {
+            if acnt <= 1 && !has_custom_fmt {
                 if acnt == 1 { mc_emit_print_arg(g_mc_call_args[abase], has_custom_fmt); }
                 mi_bl_lbl(g_mc_rt_print_nl);
                 g_mc_call_args.pop_n(acnt);
@@ -4222,7 +4309,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             var ai: i64 = 0;
             while ai < acnt {
                 g_mc_arg_slots.push(0);
-                g_mc_arg_is_addr.push(0); // kind tag: 1=i64, 2=u64, 3=bool, 4=f64, 5=str_slice(16B), 6=ptr_to_val
+                g_mc_arg_is_addr.push(0); // kind tag: 1=i64, 2=u64, 3=bool, 4=f64, 5=str_slice(16B), 6=ptr_to_val, 7/8/9=custom fmt
                 g_mc_arg_tys.push(NO_ID);
                 ai += 1;
             }
@@ -4234,7 +4321,18 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                     let t0 = g_ast_types[ty as i64];
                     let eff_ty = if t0.kind == TY_REF { t0.sub } else { ty };
                     let t = g_ast_types[eff_ty as i64];
-                    if t.kind == TY_INT {
+                    let fsp = if has_custom_fmt { mc_find_fmtspec(call_nid, ai, eff_ty) } else { NO_ID };
+                    if fsp != NO_ID {
+                        let ok_cf, csl, ctag = mc_eval_custom_fmt_arg(anid, eff_ty, fsp);
+                        if ok_cf {
+                            g_mc_arg_slots[pbase + ai] = csl;
+                            g_mc_arg_is_addr[pbase + ai] = ctag;
+                            g_mc_arg_tys[pbase + ai] = fsp;
+                        } else {
+                            let an = g_ast_nodes[anid as i64];
+                            mc_fail(an.fileidx, an.line, "unsupported custom format() signature for print() in native backend");
+                        }
+                    } else if t.kind == TY_INT {
                         let sl = mc_alloc_slot(8, 8);
                         mc_eval_scalar(anid, eff_ty);
                         mi_st_mem(R_X0, R_X29, sl, 8);
@@ -4290,6 +4388,8 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                     mi_bl_lbl(g_mc_rt_print_str);
                 } else if tag == 6 {
                     mc_emit_print_from_ptr(sl, g_mc_arg_tys[pbase + ai], false);
+                } else if tag >= 7 && tag <= 9 {
+                    mc_emit_print_custom_fmt(g_mc_arg_tys[pbase + ai], tag, sl);
                 }
                 ai += 1;
             }
@@ -4302,7 +4402,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         }
         if bi == B_FORMAT {
             let has_custom_fmt = bce_has_cinfo(call_nid) && g_tc_calls[g_tc_naux[call_nid as i64] as i64].fmtspecs_len > 0;
-            if acnt < 1 || has_custom_fmt {
+            if acnt < 1 {
                 mc_fail(n.fileidx, n.line, "unsupported format() call in native backend");
                 g_mc_call_args.pop_n(acnt);
                 return;
@@ -4321,6 +4421,7 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             while ai < vcnt {
                 g_mc_arg_slots.push(0);
                 g_mc_arg_is_addr.push(0);
+                g_mc_arg_tys.push(NO_ID);
                 ai += 1;
             }
             ai = 0;
@@ -4331,7 +4432,18 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                     let t0 = g_ast_types[ty as i64];
                     let eff_ty = if t0.kind == TY_REF { t0.sub } else { ty };
                     let t = g_ast_types[eff_ty as i64];
-                    if t.kind == TY_INT {
+                    let fsp = if has_custom_fmt { mc_find_fmtspec(call_nid, ai, eff_ty) } else { NO_ID };
+                    if fsp != NO_ID {
+                        let ok_cf, csl, ctag = mc_eval_custom_fmt_arg(anid, eff_ty, fsp);
+                        if ok_cf {
+                            g_mc_arg_slots[pbase + ai] = csl;
+                            g_mc_arg_is_addr[pbase + ai] = ctag;
+                            g_mc_arg_tys[pbase + ai] = fsp;
+                        } else {
+                            let an = g_ast_nodes[anid as i64];
+                            mc_fail(an.fileidx, an.line, "unsupported custom format() signature in native backend");
+                        }
+                    } else if t.kind == TY_INT {
                         let sl = mc_alloc_slot(8, 8);
                         mc_eval_scalar(anid, eff_ty);
                         mi_st_mem(R_X0, R_X29, sl, 8);
@@ -4382,20 +4494,26 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                     mi_ld_mem(R_X1, R_X29, sl, 8, false);
                     mi_ld_mem(R_X2, R_X29, sl + 8, 8, true);
                     mi_bl_lbl(g_mc_rt_str_bytes);
+                } else if tag >= 7 && tag <= 9 {
+                    mi_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
+                    mc_call_custom_fmt(g_mc_arg_tys[pbase + ai], tag, sl);
                 }
                 ai += 1;
             }
             g_mc_arg_slots.pop_n(vcnt);
             g_mc_arg_is_addr.pop_n(vcnt);
+            g_mc_arg_tys.pop_n(vcnt);
             g_mc_call_args.pop_n(acnt);
             return;
         }
         if bi == B_STR {
+            let has_custom_fmt = bce_has_cinfo(call_nid) && g_tc_calls[g_tc_naux[call_nid as i64] as i64].fmtspecs_len > 0;
             let pbase = g_mc_arg_slots.len;
             var ai: i64 = 0;
             while ai < acnt {
                 g_mc_arg_slots.push(0);
                 g_mc_arg_is_addr.push(0);
+                g_mc_arg_tys.push(NO_ID);
                 ai += 1;
             }
             ai = 0;
@@ -4406,7 +4524,18 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                     let t0 = g_ast_types[ty as i64];
                     let eff_ty = if t0.kind == TY_REF { t0.sub } else { ty };
                     let t = g_ast_types[eff_ty as i64];
-                    if t.kind == TY_INT {
+                    let fsp = if has_custom_fmt { mc_find_fmtspec(call_nid, ai, eff_ty) } else { NO_ID };
+                    if fsp != NO_ID {
+                        let ok_cf, csl, ctag = mc_eval_custom_fmt_arg(anid, eff_ty, fsp);
+                        if ok_cf {
+                            g_mc_arg_slots[pbase + ai] = csl;
+                            g_mc_arg_is_addr[pbase + ai] = ctag;
+                            g_mc_arg_tys[pbase + ai] = fsp;
+                        } else {
+                            let an = g_ast_nodes[anid as i64];
+                            mc_fail(an.fileidx, an.line, "unsupported custom format() signature for str() in native backend");
+                        }
+                    } else if t.kind == TY_INT {
                         let sl = mc_alloc_slot(8, 8);
                         mc_eval_scalar(anid, eff_ty);
                         mi_st_mem(R_X0, R_X29, sl, 8);
@@ -4462,12 +4591,16 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                         mi_ld_mem(R_X1, R_X29, sl, 8, false);
                         mi_ld_mem(R_X2, R_X29, sl + 8, 8, true);
                         mi_bl_lbl(g_mc_rt_str_bytes);
+                    } else if tag >= 7 && tag <= 9 {
+                        mi_add_off(R_X0, R_X29, ret_slot);
+                        mc_call_custom_fmt(g_mc_arg_tys[pbase + ai], tag, sl);
                     }
                     ai += 1;
                 }
             }
             g_mc_arg_slots.pop_n(acnt);
             g_mc_arg_is_addr.pop_n(acnt);
+            g_mc_arg_tys.pop_n(acnt);
             g_mc_call_args.pop_n(acnt);
             return;
         }

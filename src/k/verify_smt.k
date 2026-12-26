@@ -2901,10 +2901,10 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
         let ok_s, so0, sl0 = vsmt_expr(ctx, n.a);
         if !ok_s { return false, 0, 0; }
         let so, sl = vsmt_opt_deref(ctx, so0, sl0);
-        let dt = vsmt_node_ty(nid);
+        let dt = vn_cast_dst_ty(nid);
         if dt != NO_ID && dt < g_ast_types.len && g_ast_types[dt as i64].kind == TY_INT {
             if (n.flags & NF_FLAG0) != 0 {
-                let st_ty = vn_unwrap_ref(vsmt_node_ty(n.a));
+                let st_ty = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a);
                 let ok_w, wo, wl = vsmt_wrap_cast_int(ctx, so, sl, st_ty, dt);
                 if ok_w { return true, wo, wl; }
                 vsmt_set_fail(ctx, "unsupported wrapping cast in SMT VC");
@@ -2915,7 +2915,7 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 return true, so, sl;
             }
             if d_st == IS_MATH_NAT {
-                let st_ty = vn_unwrap_ref(vsmt_node_ty(n.a));
+                let st_ty = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a);
                 let s_nonneg = st_ty != NO_ID && st_ty < g_ast_types.len &&
                     g_ast_types[st_ty as i64].kind == TY_INT &&
                     (g_ast_types[st_ty as i64].storage == IS_U8 ||
@@ -2933,21 +2933,23 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 return true, so, sl;
             }
             if ctx.in_spec {
-                let st_ty = vn_unwrap_ref(vsmt_node_ty(n.a));
-                if st_ty != NO_ID && st_ty < g_ast_types.len && g_ast_types[st_ty as i64].kind == TY_INT {
+                let st_ty = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a);
+                let ok_db, dlo, dhi = vn_storage_bounds(d_st);
+                var ok_widen = false;
+                if ok_db && st_ty != NO_ID && st_ty < g_ast_types.len && g_ast_types[st_ty as i64].kind == TY_INT {
                     let ok_sb, slo, shi = vn_storage_bounds(g_ast_types[st_ty as i64].storage);
-                    let ok_db, dlo, dhi = vn_storage_bounds(g_ast_types[dt as i64].storage);
-                    if !ok_sb || !ok_db || i128_lt(slo, dlo) || i128_gt(shi, dhi) {
-                        vsmt_set_fail(ctx, "narrowing or sign-changing cast inside contract spec is unsupported");
-                        return false, 0, 0;
-                    }
+                    if ok_sb && !i128_lt(slo, dlo) && !i128_gt(shi, dhi) { ok_widen = true; }
+                }
+                if !ok_widen {
+                    vsmt_set_fail(ctx, "narrowing or sign-changing cast inside contract spec is unsupported");
+                    return false, 0, 0;
                 }
             }
             vsmt_add_range_ovf(ctx, dt, so, sl);
             return true, so, sl;
         }
         if dt != NO_ID && dt < g_ast_types.len && g_ast_types[dt as i64].kind == TY_FLT {
-            let st_ty = vn_unwrap_ref(vsmt_node_ty(n.a));
+            let st_ty = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a);
             if st_ty != NO_ID && st_ty < g_ast_types.len {
                 let stk = g_ast_types[st_ty as i64].kind;
                 if stk == TY_FLT { return true, so, sl; }
@@ -9115,7 +9117,7 @@ recursive fn vsmt_bmc_emit_expr(out: u8[>..]&, fn_id: u32, sp_id: u32,
         return true;
     }
     if k == NK_ASCAST {
-        let dt = vsmt_node_ty(nid);
+        let dt = vn_cast_dst_ty(nid);
         out.append("((");
         out.append(vsmt_c_int_ty(dt));
         out.append(")(");
@@ -10355,7 +10357,8 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                 } else {
                     cdetail.append("no specialization available for SMT translation");
                 }
-                let use_smt = bce_failed_here || !bce_proved_here ||
+                let spec_err = sh_find_sub(cdetail[..], 0, "narrowing or sign-changing cast inside contract spec") >= 0;
+                let use_smt = bce_failed_here || !bce_proved_here || spec_err ||
                               cstatus == VSMT_SMT_VERIFIED || cstatus == VSMT_BOUNDED_CHECKED ||
                               cstatus == VSMT_COUNTEREXAMPLE ||
                               cstatus == VSMT_VACUOUS || cstatus == VSMT_WEAK_SPEC;

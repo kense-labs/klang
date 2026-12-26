@@ -13,14 +13,18 @@ fn sh_ends_with(s: const u8[:], suffix: const u8[:]) -> bool {
     s.len >= suffix.len && s[(s.len - suffix.len)..s.len] == suffix
 }
 
-fn sh_find_byte(s: const u8[:], from: i64, ch: u8) -> i64 {
-    var i = from;
-    if i < 0 { i = 0; }
-    while i < s.len {
+fn sh_find_byte(s: const u8[:], from: i64, ch: u8) -> i64
+    ensures in_range: result >= -1 && result < s.len
+{
+    var i: i64 = if from < 0 { 0 } else { from };
+    while i < s.len
+        invariant 0 <= i
+        decreases s.len - i
+    {
         if s[i] == ch { return i; }
         i += 1;
     }
-    -1
+    return -1;
 }
 
 fn sh_rfind_byte(s: const u8[:], ch: u8) -> i64 {
@@ -32,9 +36,10 @@ fn sh_rfind_byte(s: const u8[:], ch: u8) -> i64 {
     -1
 }
 
-fn sh_find_sub(s: const u8[:], from: i64, needle: const u8[:]) -> i64 {
-    var start = from;
-    if start < 0 { start = 0; }
+fn sh_find_sub(s: const u8[:], from: i64, needle: const u8[:]) -> i64
+    ensures in_range: result >= -1 && result <= s.len
+{
+    let start: i64 = if from < 0 { 0 } else { from };
     let nlen = needle.len;
     if nlen == 0 {
         if start <= s.len { return start; }
@@ -43,7 +48,7 @@ fn sh_find_sub(s: const u8[:], from: i64, needle: const u8[:]) -> i64 {
     if nlen > s.len { return -1; }
     let limit = s.len - nlen;
     let b0 = needle[0];
-    var i = start;
+    var i: i64 = start;
     if nlen == 1 {
         while i <= limit {
             if s[i] == b0 { return i; }
@@ -59,7 +64,7 @@ fn sh_find_sub(s: const u8[:], from: i64, needle: const u8[:]) -> i64 {
         }
         i += 1;
     }
-    -1
+    return -1;
 }
 
 fn sh_contains(s: const u8[:], needle: const u8[:]) -> bool {
