@@ -722,6 +722,7 @@ var g_lb_fn_exts:     LspRawFnExt[>..<]  = [];
 var g_lb_clone_head:  i32[>..<]          = [];
 var g_lb_clone_tail:  i32[>..<]          = [];
 var g_lb_clones:      LspCloneLink[>..<] = [];
+var g_lb_mark_seen:   u8[>..<]           = [];   // Indexed by clone NodeId (bit 1 = normal, bit 2 = exemplar)
 var g_lb_def_place:   LspPlace[>..<]     = [];   // Indexed by VarId
 var g_lb_var_decl:    u32[>..<]          = [];   // Indexed by VarId -> orig VarDecl NodeId
 var g_lb_pat_enum:    u32[>..<]          = [];   // Indexed by orig NodeId
@@ -746,6 +747,7 @@ fn lsp_build_reset() {
     g_lb_clone_head.clear();
     g_lb_clone_tail.clear();
     g_lb_clones.clear();
+    g_lb_mark_seen.clear();
     g_lb_def_place.clear();
     g_lb_var_decl.clear();
     g_lb_pat_enum.clear();

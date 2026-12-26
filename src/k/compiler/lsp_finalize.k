@@ -612,14 +612,17 @@ fn lsp_finalize_occ(ro: LspRawOcc) -> LspOcc {
         if cd != NO_ID {
             let dfl = g_tc_nflags[cd as i64];
             if (dfl & TCNF_VARIANT_CONST) != 0 {
-                let en_id = g_tc_nsym[cd as i64];
+                let ei = g_tc_nsym[cd as i64];
+                let en_id = if ei < g_tc_einsts.len { g_tc_einsts[ei as i64].en_id } else { NO_ID };
                 let vi = g_tc_naux[cd as i64];
-                o.sem_type = LST_ENUMMEMBER;
-                def = lsp_place_of_variant(en_id, vi);
-                lsp_fmt_variant_header(hdr, en_id, vi);
-                lsp_append_doc_text(doc, g_ast_variants[(g_ast_enums[en_id as i64].vars_off + vi) as i64].doc);
-                lsp_append_exemplar_note(doc, cd_ex);
-                handled = true;
+                if en_id != NO_ID && en_id < g_ast_enums.len && vi < g_ast_enums[en_id as i64].vars_len {
+                    o.sem_type = LST_ENUMMEMBER;
+                    def = lsp_place_of_variant(en_id, vi);
+                    lsp_fmt_variant_header(hdr, en_id, vi);
+                    lsp_append_doc_text(doc, g_ast_variants[(g_ast_enums[en_id as i64].vars_off + vi) as i64].doc);
+                    lsp_append_exemplar_note(doc, cd_ex);
+                    handled = true;
+                }
             } else if g_tc_nbi[cd as i64] >= 0 &&
                       (comp_builtin_meta(g_tc_nbi[cd as i64]).flags & BF_PROPERTY) != 0 {
                 let bi = g_tc_nbi[cd as i64];

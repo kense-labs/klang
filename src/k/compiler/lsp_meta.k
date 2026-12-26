@@ -86,8 +86,19 @@ fn lsp_vardecl_vid_at(nid: u32, idx: u32) -> u32 {
     return NO_ID;
 }
 
+pure fn lsp_mark_bit(exemplar: bool) -> u8
+    ensures exact: result == (if exemplar { 2 } else { 1 })
+{
+    return if exemplar { 2 } else { 1 };
+}
+
 recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
     if nid == NO_ID || nid >= g_ast_nodes.len { return; }
+    let bit = lsp_mark_bit(exemplar);
+    let ni = nid as i64;
+    while g_lb_mark_seen.len <= ni { g_lb_mark_seen.push(0); }
+    if (g_lb_mark_seen[ni] & bit) != 0 { return; }
+    g_lb_mark_seen[ni] = g_lb_mark_seen[ni] | bit;
     let orig = clone_origin_of(nid);
     if orig != nid {
         lsp_clone_push(orig, nid, exemplar);
@@ -160,7 +171,16 @@ recursive fn lsp_mark_clone(nid: u32, exemplar: bool) {
                 let it = g_ast_patitems[(arm.items_off + pi) as i64];
                 if it.lo != NO_ID && it.lo < g_tc_nflags.len &&
                    (g_tc_nflags[it.lo as i64] & TCNF_VARIANT_CONST) != 0 {
-                    lsp_bind_pat_variant(clone_origin_of(it.lo), g_tc_nsym[it.lo as i64], g_tc_naux[it.lo as i64]);
+                    let sym = g_tc_nsym[it.lo as i64];
+                    let pen = if g_ast_nodes[it.lo as i64].kind == NK_DOT {
+                        if sym < g_tc_einsts.len { g_tc_einsts[sym as i64].en_id } else { NO_ID }
+                    } else {
+                        sym
+                    };
+                    if pen != NO_ID && pen < g_ast_enums.len &&
+                       g_tc_naux[it.lo as i64] < g_ast_enums[pen as i64].vars_len {
+                        lsp_bind_pat_variant(clone_origin_of(it.lo), pen, g_tc_naux[it.lo as i64]);
+                    }
                 }
                 lsp_mark_clone(it.lo, exemplar);
                 lsp_mark_clone(it.hi, exemplar);
@@ -461,12 +481,17 @@ fn lsp_fmt_decl_alias(out: u8[>..]&, al_id: u32) {
 }
 
 fn lsp_fmt_variant_header(out: u8[>..]&, en_id: u32, var_idx: u32) {
-    if en_id < g_ast_enums.len {
-        out.append(ast_str(g_ast_enums[en_id as i64].qname));
-    } else {
+    if en_id >= g_ast_enums.len {
         out.push('?');
+        return;
     }
-    let v = g_ast_variants[(g_ast_enums[en_id as i64].vars_off + var_idx) as i64];
+    let en = g_ast_enums[en_id as i64];
+    out.append(ast_str(en.qname));
+    if var_idx >= en.vars_len {
+        out.append(".?");
+        return;
+    }
+    let v = g_ast_variants[(en.vars_off + var_idx) as i64];
     out.push('.');
     out.append(ast_str(v.name));
     if v.has_payload {
