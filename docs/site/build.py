@@ -26,7 +26,7 @@ SITE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SITE))
 if SITE not in sys.path:
     sys.path.insert(0, SITE)
-from kense_nav import render_brand_split, render_unified_footer, render_unified_topnav
+from kense_nav import minify_css, optimize_html_perf, PERF_EXTRA_CSS, render_brand_split, render_unified_footer, render_unified_topnav
 from kui_shell import render_actions
 from landing import (
     render_guide_bot,
@@ -1244,11 +1244,11 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     has_scrolly = out_url in SCROLLY_PAGES or (out_url.startswith("samples/") and out_url.endswith(".k.html"))
     extra_scripts = []
     if has_playground:
-        extra_scripts.append(f'<script src="{root}playground.js?v={PLAYGROUND_VER}"></script>')
+        extra_scripts.append(f'<script src="{root}playground.js?v={PLAYGROUND_VER}" defer></script>')
     if has_bbb:
-        extra_scripts.append(f'<script src="{root}byte_by_byte.js?v={BBB_VER}"></script>')
+        extra_scripts.append(f'<script src="{root}byte_by_byte.js?v={BBB_VER}" defer></script>')
     if has_scrolly:
-        extra_scripts.append(f'<script src="{root}scrollycoding.js?v={SCROLLY_VER}"></script>')
+        extra_scripts.append(f'<script src="{root}scrollycoding.js?v={SCROLLY_VER}" defer></script>')
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
     raw = raw.replace("<!--KUI_TOPNAV-->", render_unified_topnav(zh_mode))
@@ -1264,6 +1264,7 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     raw = raw.replace("<!--KUI_BODY_CLASS-->", " home-readme-body" if is_home else "")
     raw = raw.replace("<!--KUI_PAGER-->", "" if is_home else render_pager(root, out_url, groups))
     raw = raw.replace("<!--KUI_FOOTER-->", render_landing_footer(root, zh_mode, src_rel) if is_home else doc_footer)
+    raw = optimize_html_perf(raw)
     raw = upgrade_inline_diagrams(raw, zh_mode)
     raw = highlight_kcl_blocks(raw)
     if not is_home and not out_url.endswith(".k.html") and out_url != "LICENSE.html":
@@ -1863,7 +1864,13 @@ def main():
     os.makedirs(out_dir)
 
     for asset in ("style.css", "search.js", "site.js", "playground.js", "byte_by_byte.js", "scrollycoding.js"):
-        shutil.copy(os.path.join(SITE, asset), os.path.join(out_dir, asset))
+        if asset == "style.css":
+            with open(os.path.join(SITE, asset), encoding="utf-8") as _f:
+                _css = minify_css(_f.read()) + PERF_EXTRA_CSS
+            with open(os.path.join(out_dir, asset), "w", encoding="utf-8") as _f:
+                _f.write(_css)
+        else:
+            shutil.copy(os.path.join(SITE, asset), os.path.join(out_dir, asset))
 
     fonts_dir = os.path.join(SITE, "fonts")
     if os.path.isdir(fonts_dir):
