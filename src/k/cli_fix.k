@@ -37,9 +37,9 @@ struct FixEditRec {
     end_off:   i64 = 0,
     line:      i64 = 0,
     col:       i64 = 0,
-    path_o:    i64 = 0, path_l:  i64 = 0,
+    path_o:    i64 = 0, path_l: i64 = 0,
     title_o:   i64 = 0, title_l: i64 = 0,
-    repl_o:    i64 = 0, repl_l:  i64 = 0,
+    repl_o:    i64 = 0, repl_l: i64 = 0,
 }
 
 fn fix_line_col_to_off(src: const u8[:], line_1: i64, col_1: i64) -> i64 {
@@ -77,10 +77,10 @@ fn fix_run_pass(exe: const u8[:], entry_file: const u8[:], sdirs_base: const u8[
     rem_errs_out = lerrs + ast_error_count();
 
     // Group candidate fixes per unique target-package file path
-    var file_paths: u8[>..] = []; // NUL-separated unique paths
+    var file_paths: u8[>..]         = []; // NUL-separated unique paths
     var cands:      FixEditRec[>..] = [];
-    var cpool:      u8[>..] = [];
-    var di:         i64 = 0;
+    var cpool:      u8[>..]         = [];
+    var di:         i64             = 0;
     while di < g_ast_diags.len {
         let dg = g_ast_diags[di];
         di += 1;
@@ -103,9 +103,9 @@ fn fix_run_pass(exe: const u8[:], entry_file: const u8[:], sdirs_base: const u8[
             end_off:   e_off,
             line:      fx.line,
             col:       fx.col,
-            path_o:    po, path_l:  fpath.len,
+            path_o:    po, path_l: fpath.len,
             title_o:   to, title_l: fx.title.len,
-            repl_o:    ro, repl_l:  fx.replacement.len,
+            repl_o:    ro, repl_l: fx.replacement.len,
         });
         if !sh_nul_contains(file_paths[..], fpath) {
             file_paths.append(fpath);
@@ -180,9 +180,9 @@ fn fix_run_pass(exe: const u8[:], entry_file: const u8[:], sdirs_base: const u8[
                 end_off:   ed.end_off,
                 line:      ed.line,
                 col:       ed.col,
-                path_o:    po, path_l:  ed.path_l,
+                path_o:    po, path_l: ed.path_l,
                 title_o:   to, title_l: ed.title_l,
-                repl_o:    ro, repl_l:  ed.repl_l,
+                repl_o:    ro, repl_l: ed.repl_l,
             });
             any_applied = true;
         }
@@ -239,10 +239,10 @@ fn sh_run_fix(exe: const u8[:], args_nul: const u8[:]) -> i64 {
     var sdirs_base: u8[>..] = [];
     lsp_host_stdlib_dirs(stdlib_opt[..], sdirs_base);
 
-    var applied: FixEditRec[>..] = [];
-    var pool:    u8[>..]         = [];
-    var rem_errs: i64 = 0;
-    var passes:   i64 = 0;
+    var applied:  FixEditRec[>..] = [];
+    var pool:     u8[>..]         = [];
+    var rem_errs: i64             = 0;
+    var passes:   i64             = 0;
     let limit = if dry_run { 1 } else { fix_clamp_passes(max_passes) };
     while passes < limit {
         passes += 1;

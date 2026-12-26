@@ -17750,7 +17750,7 @@ fn tc_desugar_guarded_match(nid: u32, is_enum: bool, aoff: u32, alen: u32) -> bo
             });
             cur_else = ast_new_node(AstNode {
                 kind: NK_IFEXPR, fileidx: afi, line: aln, col: acl,
-                a: arm.guard_expr, b: then_blk, c: cur_else,
+                a:    arm.guard_expr, b: then_blk, c: cur_else,
             });
         } else if is_enum {
             var body_expr = arm.body;
@@ -17760,7 +17760,7 @@ fn tc_desugar_guarded_match(nid: u32, is_enum: bool, aoff: u32, alen: u32) -> bo
                 });
                 body_expr = ast_new_node(AstNode {
                     kind: NK_IFEXPR, fileidx: afi, line: aln, col: acl,
-                    a: arm.guard_expr, b: tb, c: comp_clone_node(cur_else),
+                    a:    arm.guard_expr, b: tb, c: comp_clone_node(cur_else),
                 });
             }
             let abase = g_tmp_arms.len;
@@ -17825,7 +17825,7 @@ fn tc_desugar_guarded_match(nid: u32, is_enum: bool, aoff: u32, alen: u32) -> bo
                 });
             } else {
                 var arm_cond: u32 = NO_ID;
-                var j: u32 = 0;
+                var j:        u32 = 0;
                 while j < arm.items_len {
                     let pi = g_ast_patitems[(arm.items_off + j) as i64];
                     var ic: u32 = NO_ID;

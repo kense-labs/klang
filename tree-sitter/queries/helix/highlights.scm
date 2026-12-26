@@ -163,6 +163,7 @@
 (int_literal) @constant.numeric.integer
 (float_literal) @constant.numeric.float
 (char_literal) @constant.character
+(fstring_literal) @string
 (string_literal) @string
 (raw_string_literal) @string
 (escape_sequence) @constant.character.escape
