@@ -23,7 +23,7 @@ def compile_c(cc: tc.CC, sources: list[Path], out: Path, inc_dir: Path | None = 
     extra = []
     if inc_dir is not None:
         extra.append(f"/I{inc_dir}" if cc.style == "msvc" else f"-I{inc_dir}")
-    ok, log = cc.compile(sources, out, opt="fast", warn="none", extra=extra)
+    ok, log = cc.compile(sources, out, opt=2, warn="none", extra=extra)
     assert ok, f"compile/link failed for {out.name}:\n{log}"
 
 
