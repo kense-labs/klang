@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased (`v1.6` Vibe-Native K: `k mcp`, `k fix`, AI Repair Hints, Structured Test Diffs, `f"..."`, `match` Guards/`..=`, `@derive(Default)`, `k new --ai` & GA Audit Handoff)
+## v0.9.4 (2026-12-26)
+
+### LSP Stability & Runtime Determinism
+
+- **LSP 2 GB Data Stack Overflow & Variant Header Panic Fix (#1, `src/k/compiler/{lsp_analysis,lsp_meta,lsp_finalize}.k`, `test/lsp_deep_call_chain_regression.py`)**:
+  - Added per-node 2-bit visited table `g_lb_mark_seen` (with `[SMT-Verified (builtin)]` `lsp_mark_bit`) in `lsp_mark_clone` to eliminate $O(2^D)$ duplicate traversal of `ci.val_args` + `cd.args`/`n.a` on deeply nested call and fluent UFCS builder chains (e.g. KGame/KGPUI widget trees).
+  - Fixed `LO_DOT` `TCNF_VARIANT_CONST` finalization to map `g_tc_nsym[cd]` (`EnumInstId`) through `g_tc_einsts[ei].en_id` instead of indexing `g_ast_enums` directly, and bounds-checked `lsp_fmt_variant_header`.
+- **100% Coverage Gate Runtime Determinism (`src/runtime/{runtime,runtime_os}.h`, `test/runtime_unit_test.c`)**:
+  - Removed redundant post-`Sleep` deadline early-break in Win32 poll loop (fixing cancel-vs-deadline race and timer-granularity flake) and added deterministic `rt.simd.sim_avx512` fault-injection coverage in `k_simd_detect` across AVX-512 and non-AVX-512 x86-64 runners.
+
+### Vibe-Native AI Toolchain (`k mcp`, `k fix`, Repair Hints, Test Diffs, `f"..."`, `match` Guards/`..=`, `@derive(Default)` & `k new --ai`)
 
 - **Built-in Pure-K MCP Server (`k mcp`, `src/k/cli_mcp.k`, `src/k/cli_{main,help}.k`, `test/cli_mcp_e2e.py`)**:
   - Added a zero-dependency pure-K stdio JSON-RPC 2.0 MCP server (`k mcp [--workspace dir] [--stdlib dir]`) exposing 9 structured AI tools (`k_api`, `k_check`, `k_fix`, `k_verify`, `k_ide`, `k_query`, `k_test`, `k_claims`, `k_format`) with an in-memory warm `lsp_workspace` cache for fast `k_ide` queries and automatic invalidation on `k_fix` / `k_format` edits (`mcp_tool_id_valid` and `mcp_clamp_timeout_ms` SMT-verified in `selfhost.k`).
@@ -20,7 +30,7 @@
   - Restored **100.0% spec citation hygiene** (`75 / 75`, `0` broken citations across Waves 30, 31, 35, 37).
   - Added `scripts/ga_audit_bundle.py` producing a SHA-256 checksummed 11-artifact GA-2b external security audit handoff bundle, and hardened `test/soak/run_soak.py` with direct file-backed stdout (`--stdout-file` / `--finalize-from-stdout`).
 
-## `v1.5` (MoonBit-Inspired AI-Native Toolchain: `k api`, `k ide`, Inline Snapshots, Executable Doc Tests, `readonly` Encapsulation & Byte-Slice `match`)
+### Contract Interface, Stateless LSP Navigation, Inline Snapshots, Doc Tests, `readonly` & Byte-Slice `match`
 
 - **P0 Contract Interface Summary & API Diff Gate (`k api`, `src/k/cli_api.k`, `src/k/cli_{main,help}.k`, `test/cli_api_ide_e2e.py`)**:
   - Added `k api [file.k|dir] [--write out.ki] [--check out.ki] [--only prefix] [--include-docs] [--json] [--stdlib dir] [--offline]` emitting deterministic, token-efficient `.ki` contract summaries of types, enums, `readonly` structs & `struct invariant`s, globals, and function signatures (`pure`/`checkfree`/`abortfree`/`total`/`nowrap`, `fails { ... }`, `needs { ... }`, `requires`/`ensures`/`decreases`), excluding stdlib noise and compiler-generated `__k_res_*` wrappers.
@@ -38,7 +48,7 @@
   - Extended `match` on `const u8[:]` / `u8[:]` / `u8[N]` / `u8[..N]` / `u8[>..]` to support exact string literals (`"GET", "HEAD"`), string prefix + tail slice binding (`"POST ", ..rest`), and byte/array destructuring (`[0x16, 0x03, ver, ..body]`, `['O', 'K']`, `[_, b1, ..]`, `[]`).
   - Desugared in `tc_check_match` into length-guarded `if`/`else` chains so all 5 backends (including `--backend=native`), `checkfree` BCE (0 kept bounds checks), and `k verify --cross-check` (`builtin` + `z3`) work automatically.
 
-## `v1.4` (`errdefer` + `fails` Soundness, Z3 Cross-Check Parity, Thread-Safe `provide { Net, Console }`, `k.kcl` Capability Ceilings, Quick Fixes & Linux ARM64 Native ELF64)
+### `errdefer` + `fails` Soundness, Z3 Cross-Check Parity, Thread-Safe `provide { Net, Console }`, `k.kcl` Capability Ceilings & Linux ARM64 Native ELF64
 
 - **P0 `errdefer` + `fails { ... }` / `T?` Semantics & Verifier Soundness (`src/k/compiler/{ast,tc_check,cg_body,mc_lower}.k`, `src/k/{verify_native,verify_smt}.k`, `test/stdlib/stdlib_wave38_errdefer_fails_test.k`)**:
   - Marked error-path `NK_RETURN` nodes (`NF_FLAG1`) across `fail expr;`, `?` error propagation (single & multi-error widening), and `T?` `?` propagation so `errdefer` cleanups fire on every error exit in sync functions, inline blocks, `async fn`, and `--backend=native` while skipping normal `Ok` exits.
@@ -57,7 +67,7 @@
   - Added `--backend=native --target aarch64-unknown-linux-gnu` (`linux-arm64`, `EM_AARCH64 = 183`, `/lib/ld-linux-aarch64.so.1`, 64KB segment alignment, `R_AARCH64_GLOB_DAT = 1025`, 12-byte ARM64 PLT stubs, and Linux ARM64 host auto-detect), verified natively on Linux ARM64.
   - Unified recursive value equality (`mc_emit_val_eq_at`) in `--backend=native` supporting payload `enum` `==`/`!=`, composite-element slices/arrays (structs, payload enums, floats, nested slices), and `errdefer` + `fails`.
 
-## `v1.3` (Compiler Correctness, Full Hermetic Sandbox, Machine-Applicable Fixes, Parallel/Coverage `k test`, Modular `fails` SMT & Native Backend Parity)
+### Compiler Correctness, Full Hermetic Sandbox, Machine-Applicable Quick Fixes, Parallel/Coverage `k test` & Modular `fails` SMT
 
 - **P0 Compiler Correctness & Extended `@derive` (`src/k/compiler/{lsp_workspace,fails_lower,derive_lower}.k`, `test/stdlib/stdlib_wave35_derive_ext_test.k`, `test/errors_tc/derive_unsupported_field.k`)**:
   - Wired `comp_lower_derive_all()` and `comp_lower_refinements()` into `lsp_workspace.k` so `k lsp` has zero false diagnostics and full hover/completion on `@derive(...)` functions and refinement aliases.
@@ -75,7 +85,7 @@
 - **Pure-K Native Machine Code Backend Parity (`src/k/compiler/mc_lower.k`, `test/diff_backends.py`)**:
   - Added fieldless `enum` equality, recursive nested composite struct equality, and fixed-layout `root struct` support to `--backend=native` (verified across all 36 E2E suites in `test/diff_backends.py`).
 
-## `v1.2` (AI-Native Hermetic Testing, `@derive`, Formal Verification Deepening & `v1.1` Portable Distribution)
+### Hermetic `provide` DI, Property-Based Testing, `@derive`, Single-File `--embed`, `--target ape`, PG `COPY`, Redis Cluster & TLS 1.3 HRR/OCSP
 
 - **Transparent Scoped Service Injection & Deterministic Async Scheduling (`src/runtime/runtime_{h,threads.h,ext.h,os.h}`, `src/k/compiler/tc_{check,ownership}.k`, `stdlib/{testing,http/client}.k`, `verification/provide_det_async.tla`)**:
   - Upgraded `provide { Fs = mem, Clock = &clk, Net = lb } { ... }` to automatically install thread-local scoped providers with `defer` stack restoration (zero overhead when inactive): unmodified `os::*` file ops transparently route to `testing::MemFs`, `clock_ns`/`sleep_ms`/`delay_ms`/`tasks::race`/`tasks::timeout` run instantaneously and deterministically on a virtual timer wheel (`testing::FakeClock`), and `http::request` short-circuits to in-memory `http::Loopback` with zero TCP sockets.
