@@ -1,3 +1,4 @@
+from kense_nav import render_unified_footer
 """Clean, restrained, 100% pure K Language landing page generator in KUI style."""
 import html
 
@@ -460,77 +461,4 @@ def render_spec_close():
 
 
 def render_landing_footer(root, zh, source_rel):
-    quick = f"{root}docs/zh/quickstart.html" if zh else f"{root}docs/tutorial.html#2-running-something"
-    tut = f"{root}docs/zh/tutorial.html" if zh else f"{root}docs/tutorial.html"
-    cookbook = f"{root}docs/zh/cookbook.html" if zh else f"{root}docs/cookbook.html"
-    effective = f"{root}docs/zh/effective_k.html" if zh else f"{root}docs/effective_k.html"
-    fv = f"{root}docs/zh/formal_verification.html" if zh else f"{root}docs/formal_verification.html"
-    ref = f"{root}docs/zh/reference.html" if zh else f"{root}docs/reference.html"
-    spec = f"{root}docs/zh/k_spec.html" if zh else f"{root}docs/k_spec.html"
-    stdlib = f"{root}docs/zh/stdlib.html" if zh else f"{root}docs/stdlib.html"
-    samples = f"{root}docs/zh/samples.html" if zh else f"{root}samples/index.html"
-    cli = f"{root}docs/zh/command_line.html" if zh else f"{root}docs/command_line.html"
-    pkgs = f"{root}docs/zh/packages.html" if zh else f"{root}docs/packages.html"
-    editors = f"{root}docs/zh/editors.html" if zh else f"{root}docs/editors.html"
-    bench = f"{root}docs/zh/bench/summary.html" if zh else f"{root}bench/summary.html"
-    changelog = f"{root}CHANGELOG.html"
-    return f"""<footer class="k-company-footer k-bounds">
-  <div class="k-footer-card">
-    <div class="k-footer-grid">
-      <div class="k-footer-brand">
-        <a class="k-footer-lockup" href="{root}{"README.zh-CN.html" if zh else "index.html"}">
-          <svg width="22" height="22" viewBox="0 0 100 100" fill="none" aria-hidden="true">
-            <defs>
-              <clipPath id="kense-bars-footer">
-                <path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>
-                <path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>
-                <path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>
-              </clipPath>
-            </defs>
-            <path fill="currentColor" d="M33.8 14.6V46.7L47.0 35.8L52.2 41.3L38.0 54.0H57.4L85.8 86.4H57.3L34.0 61.2V72.5L17.6 86.8H14.2V34.0Z"/>
-            <g fill="currentColor">
-              <path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>
-              <path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>
-              <path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>
-            </g>
-            <path clip-path="url(#kense-bars-footer)" fill="#4D60FD" d="M36 11H86V14.2C83.2 14.2 81.8 14.8 79.8 14.5C77.5 14.1 76.2 13.0 74.0 15.2C71.8 17.4 69.2 17.0 66.8 15.7C64.2 14.4 62.2 16.2 60.0 20.1C57.6 24.0 54.4 16.4 50.8 17.2C47.5 17.9 45.2 21.2 41.8 21.1C39.2 21.0 37.2 18.2 36 16.5Z"/>
-          </svg>
-          <span>{_t(zh, "K 编程语言", "K Language")}</span>
-        </a>
-        <p>{_t(zh, "100% 纯 K 自举、零 C++、无 GC 的内存安全系统编程语言。", "100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language.")}</p>
-      </div>
-      <div class="k-footer-col">
-        <h3>{_t(zh, "学习路径", "Learn")}</h3>
-        <ul>
-          <li><a href="{quick}">{_t(zh, "10 分钟快速上手", "Quick Start")}</a></li>
-          <li><a href="{tut}">{_t(zh, "零基础入门教程", "Tutorial")}</a></li>
-          <li><a href="{cookbook}">{_t(zh, "生产实战手册", "Production Cookbook")}</a></li>
-          <li><a href="{effective}">{_t(zh, "惯用 K 最佳实践", "Effective K")}</a></li>
-          <li><a href="{fv}">{_t(zh, "原生数学形式化验证", "Formal Verification")}</a></li>
-        </ul>
-      </div>
-      <div class="k-footer-col">
-        <h3>{_t(zh, "语言与标准库", "Reference & Stdlib")}</h3>
-        <ul>
-          <li><a href="{ref}">{_t(zh, "语言参考手册", "Language Reference")}</a></li>
-          <li><a href="{spec}">{_t(zh, "形式化语言规范", "Language Specification")}</a></li>
-          <li><a href="{stdlib}">{_t(zh, "标准库（210 模块）", "Standard Library (210)")}</a></li>
-          <li><a href="{samples}">{_t(zh, "35 个实战示例", "35 Code Samples")}</a></li>
-        </ul>
-      </div>
-      <div class="k-footer-col">
-        <h3>{_t(zh, "工具链与 KStudio", "Toolchain & KStudio")}</h3>
-        <ul>
-          <li><a href="{cli}">{_t(zh, "命令行工具 (k)", "Command Line (k)")}</a></li>
-          <li><a href="{pkgs}">{_t(zh, "包管理与 k.kcl 项目", "Packages & k.kcl")}</a></li>
-          <li><a href="{editors}">{_t(zh, "KStudio IDE 与编辑器", "KStudio IDE & Editors")}</a></li>
-          <li><a href="{bench}">{_t(zh, "性能基准报告", "Benchmark Suite")}</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class="k-footer-legal">
-      <span>© K Programming Language · MIT License</span>
-      <a href="{changelog}">{_t(zh, "版本变更日志", "Changelog")}</a>
-    </div>
-  </div>
-</footer>"""
+    return render_unified_footer(zh)

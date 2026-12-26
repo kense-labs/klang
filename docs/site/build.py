@@ -26,6 +26,7 @@ SITE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SITE))
 if SITE not in sys.path:
     sys.path.insert(0, SITE)
+from kense_nav import render_brand_split, render_unified_footer, render_unified_topnav
 from kui_shell import render_actions
 from landing import (
     render_guide_bot,
@@ -1233,47 +1234,11 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
     raw = open(out_path, encoding="utf-8").read()
     is_home = out_url in ("index.html", "README.zh-CN.html")
     zh_mode = is_zh_page(out_url)
-    doc_footer = (
-        '<footer class="doc-footer">'
-        '<span data-en="K Programming Language" data-zh="K 编程语言">'
-        + ("K 编程语言" if zh_mode else "K Programming Language")
-        + "</span>"
-        + (
-            f'<span><span data-en="Built from" data-zh="源文件">{"源文件" if zh_mode else "Built from"}</span> '
-            f'<a href="https://github.com/kense-labs/klang/blob/main/{html.escape(src_rel)}"><code>{html.escape(src_rel)}</code></a></span>'
-            if src_rel else ""
-        )
-        + "</footer>"
-    )
+    doc_footer = render_unified_footer(zh_mode)
     klang_href = f"{root}README.zh-CN.html" if zh_mode else f"{root}index.html"
     klang_title = "返回 K 语言首页" if zh_mode else "K Language home"
     klang_word = "K 语言" if zh_mode else "K Language"
-    brand_lockup = (
-        '<div class="brand-split">'
-        f'<a class="brand-product brand-wordmark" href="{klang_href}" '
-        f'data-en-href="{root}index.html" data-zh-href="{root}README.zh-CN.html" '
-        f'aria-label="{klang_title}" title="{klang_title}" '
-        'data-en-title="K Language home" data-zh-title="返回 K 语言首页">'
-        '<span class="brand-home" aria-hidden="true">'
-        '<svg class="k-brand-emblem" width="24" height="24" viewBox="0 0 100 100" fill="none" aria-hidden="true">'
-        '<defs><clipPath id="kense-bars-top">'
-        '<path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>'
-        '<path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>'
-        '<path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>'
-        '</clipPath></defs>'
-        '<path fill="currentColor" d="M33.8 14.6V46.7L47.0 35.8L52.2 41.3L38.0 54.0H57.4L85.8 86.4H57.3L34.0 61.2V72.5L17.6 86.8H14.2V34.0Z"/>'
-        '<g fill="currentColor">'
-        '<path d="M42.2 12.8H48.4L62.2 31.1L56.7 36.3L38.1 16.9L41.4 13.4Z"/>'
-        '<path d="M55.3 12.8H65.1L72.9 22.8L66.5 27.9L55.3 13.5Z"/>'
-        '<path d="M71.8 12.8H84.1L76.5 18.9L71.8 12.8Z"/>'
-        '</g>'
-        '<path clip-path="url(#kense-bars-top)" fill="#4D60FD" d="M36 11H86V14.2C83.2 14.2 81.8 14.8 79.8 14.5C77.5 14.1 76.2 13.0 74.0 15.2C71.8 17.4 69.2 17.0 66.8 15.7C64.2 14.4 62.2 16.2 60.0 20.1C57.6 24.0 54.4 16.4 50.8 17.2C47.5 17.9 45.2 21.2 41.8 21.1C39.2 21.0 37.2 18.2 36 16.5Z"/>'
-        '</svg>'
-        '</span>'
-        f'<span data-en="K Language" data-zh="K 语言">{klang_word}</span>'
-        '</a>'
-        '</div>'
-    )
+    brand_lockup = render_brand_split('K Language', 'K 语言', f"{root}index.html", f"{root}README.zh-CN.html", zh_mode)
     has_playground = out_url in PLAYGROUND_PAGES or (out_url.startswith("samples/") and out_url.endswith(".k.html"))
     has_bbb = out_url in ("docs/byte_by_byte.html", "docs/zh/byte_by_byte.html")
     has_scrolly = out_url in SCROLLY_PAGES or (out_url.startswith("samples/") and out_url.endswith(".k.html"))
@@ -1286,7 +1251,7 @@ def apply_kui_chrome(out_path, root, out_url, src_rel, groups):
         extra_scripts.append(f'<script src="{root}scrollycoding.js?v={SCROLLY_VER}"></script>')
     raw = raw.replace("<!--KUI_LAYOUT-->", "landing" if is_home else "docs")
     raw = raw.replace("<!--KUI_BRAND_LOCKUP-->", brand_lockup)
-    raw = raw.replace("<!--KUI_TOPNAV-->", "")
+    raw = raw.replace("<!--KUI_TOPNAV-->", render_unified_topnav(zh_mode))
     raw = raw.replace("<!--KUI_ACTIONS-->", render_lang_dropdown(root, out_url))
     raw = raw.replace("<!--KUI_SIDEBAR-->", render_sidebar(root, out_url, groups))
     raw = raw.replace("<!--KUI_LANDING-->", render_landing(root, zh_mode) if is_home else "")

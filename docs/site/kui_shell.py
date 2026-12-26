@@ -1,6 +1,7 @@
 """Pure K Language topbar shell and appearance controls in KUI style."""
 
 import html
+from kense_nav import render_unified_topnav
 
 PRESETS = [
     ("neutral", "Neutral", "中性", 0x000000, 0xFFFFFF),
@@ -38,6 +39,10 @@ def _bi_span(zh, zh_text, en_text, cls=""):
     c = f' class="{cls}"' if cls else ""
     cur = zh_text if zh else en_text
     return f'<span{c} data-en="{html.escape(en_text)}" data-zh="{html.escape(zh_text)}">{html.escape(cur)}</span>'
+
+
+def render_topnav_island(root, out_url, zh_mode, topnav_items):
+    return render_unified_topnav(zh_mode)
 
 
 def render_actions(root, out_url, zh_mode, has_pair, en_href, zh_href):
