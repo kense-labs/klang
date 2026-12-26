@@ -37,6 +37,8 @@ struct ShBuildOpts {
     native_cpu:         bool = false,
     coverage:           bool = false,
     instrument_runtime: bool = false,
+    split_c:            i64  = 1,
+    jobs:               i64  = 0,
 }
 
 fn bd_tc_unpack(packed: const u8[:], tc: ShTc&) {
@@ -1043,6 +1045,350 @@ fn bd_ec_save(dir: const u8[:], key: const u8[:], sdk: const u8[:], tc_dir: cons
     let _ = fs_write_file_if_changed(inp_path[..], saved[..]);
 }
 
+pure fn bd_clamp_shard_jobs(req: i64, cores: i64, nshards: i64) -> i64
+    requires valid_n: 1 <= nshards && nshards <= 64
+    ensures in_range: 1 <= result && result <= nshards
+{
+    let c = if cores < 1 { 1 } else if cores > 64 { 64 } else { cores };
+    let j = if req <= 0 { c } else if req > 64 { 64 } else { req };
+    return if j > nshards { nshards } else { j };
+}
+
+fn bd_shard_base_path(cfile: const u8[:]) -> const u8[:] {
+    return if sh_ends_with(cfile, ".c") { cfile[0..(cfile.len - 2)] } else { cfile };
+}
+
+fn bd_append_shard_c(base: const u8[:], idx: i64, out: u8[>..]&) {
+    out.append(base);
+    out.push('_');
+    out.push(('0' + (idx / 10)) as u8);
+    out.push(('0' + (idx % 10)) as u8);
+    out.append(".c");
+}
+
+fn bd_build_shard_argv(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts,
+                       src: const u8[:], obj: const u8[:], extra_nul: const u8[:],
+                       argv: u8[>..]&) {
+    var packed: u8[>..] = [];
+    packed.append(bd_tc_cc(tc, tc_str)); packed.push(0);
+    packed.append(bd_tc_style(tc, tc_str)); packed.push(0);
+    packed.append(bd_tc_name(tc, tc_str)); packed.push(0);
+    sh_append_i64(packed, opts.opt_level); packed.push(0);
+    sh_append_i64(packed, bd_flags_mask(opts, false, tc, tc_str)); packed.push(0);
+    sh_append_i64(packed, fs_is_apple_arm64()); packed.push(0);
+    packed.append(src); packed.push(0);
+    packed.append(obj); packed.push(0);
+    packed.push(0); // depfile = ""
+    sh_append_i64(packed, bd_nul_count(extra_nul)); packed.push(0);
+    packed.append(extra_nul);
+    sh_build_compile_argv(packed[..], argv);
+}
+
+// Compiles `--split-c N` C shards in parallel with content-hashed `.o`/`.obj` caching.
+// Appends all N object paths (NUL-terminated) in shard order `00..N-1` to `objects_out_nul`.
+// Returns: 1 = ok, 0 = compile failed (diagnostics printed), -1 = fatal error in `err`.
+fn bd_compile_shards(cfile: const u8[:], builddir: const u8[:], tc: ShTc, tc_str: const u8[:],
+                     opts: ShBuildOpts, msgs_to_stderr: bool,
+                     objects_out_nul: u8[>..]&, err: u8[>..]&) -> i64 {
+    let nshards = opts.split_c;
+    if nshards < 2 || nshards > 64 {
+        err.append("internal: invalid split-c shard count");
+        return -1;
+    }
+    let is_msvc = sh_bytes_eq(bd_tc_style(tc, tc_str), "msvc");
+    let obj_ext: const u8[:] = if is_msvc { ".obj" } else { ".o" };
+    let base = bd_shard_base_path(cfile);
+    let inc_dir = fs_parent_of(cfile);
+
+    var shard_extra: u8[>..] = [];
+    if inc_dir.len > 0 {
+        if is_msvc {
+            shard_extra.append("/I"); shard_extra.append(inc_dir); shard_extra.push(0);
+        } else {
+            shard_extra.append("-I\0"); shard_extra.append(inc_dir); shard_extra.push(0);
+        }
+    }
+    if opts.shared && !is_msvc && !fs_is_win() {
+        shard_extra.append("-fPIC\0");
+    }
+
+    var shard_dir: u8[>..] = [];
+    shard_dir.append(builddir);
+    shard_dir.append("/shards");
+
+    if opts.dryrun {
+        var s: i64 = 0;
+        while s < nshards {
+            var spath: u8[>..] = [];
+            bd_append_shard_c(base, s, spath);
+            var obj: u8[>..] = [];
+            obj.append(shard_dir[..]); obj.append("/s");
+            obj.push(('0' + (s / 10)) as u8); obj.push(('0' + (s % 10)) as u8);
+            obj.append(obj_ext);
+            let _ = bd_compile_object(tc, tc_str, opts, msgs_to_stderr, spath[..], obj[..],
+                                      "compiling shard", "", shard_extra[..], false, "");
+            objects_out_nul.append(obj[..]);
+            objects_out_nul.push(0);
+            s += 1;
+        }
+        return 1;
+    }
+
+    if !fs_make_dirs(shard_dir[..]) {
+        err.append("cannot create "); err.append(shard_dir[..]);
+        return -1;
+    }
+
+    // Build shared cache prefix hash: toolchain identity + shard compile flags + <base>_common.h
+    var hdr_path: u8[>..] = [];
+    hdr_path.append(base); hdr_path.append("_common.h");
+    var hdr_bytes: u8[>..] = [];
+    if !read_file(hdr_path[..], hdr_bytes) {
+        err.append("cannot read shard header "); err.append(hdr_path[..]);
+        return -1;
+    }
+    var prefix_in: u8[>..] = [];
+    bd_append_toolchain_identity(prefix_in, tc, tc_str, opts);
+    prefix_in.append(shard_extra[..]);
+    prefix_in.push(0);
+    var hdr_hex: u8[>..] = [];
+    sh_sha256_hex(hdr_bytes[..], hdr_hex);
+    prefix_in.append(hdr_hex[..]);
+    var prefix_hex: u8[>..] = [];
+    sh_sha256_hex(prefix_in[..], prefix_hex);
+
+    // Resolve each shard's content-addressed object path and collect cache misses (`dirty_*`)
+    var dirty_idx: i64[>..] = [];
+    var dirty_src: u8[>..]  = [];
+    var dirty_so:  i64[>..] = [];
+    var dirty_sl:  i64[>..] = [];
+    var dirty_obj: u8[>..]  = [];
+    var dirty_oo:  i64[>..] = [];
+    var dirty_ol:  i64[>..] = [];
+    var dirty_tmp: u8[>..]  = [];
+    var dirty_to:  i64[>..] = [];
+    var dirty_tl:  i64[>..] = [];
+
+    var s: i64 = 0;
+    while s < nshards {
+        var spath: u8[>..] = [];
+        bd_append_shard_c(base, s, spath);
+        var sbytes: u8[>..] = [];
+        if !read_file(spath[..], sbytes) {
+            err.append("cannot read shard "); err.append(spath[..]);
+            return -1;
+        }
+        var sh_in: u8[>..] = [];
+        sh_in.append(prefix_hex[..]);
+        sh_in.push(0);
+        sh_sha256_hex(sbytes[..], sh_in);
+        var sh_hex: u8[>..] = [];
+        sh_sha256_hex(sh_in[..], sh_hex);
+
+        var obj: u8[>..] = [];
+        obj.append(shard_dir[..]); obj.append("/s");
+        obj.push(('0' + (s / 10)) as u8); obj.push(('0' + (s % 10)) as u8);
+        obj.push('_');
+        obj.append(sh_hex[0..16]);
+        obj.append(obj_ext);
+        objects_out_nul.append(obj[..]);
+        objects_out_nul.push(0);
+
+        if stat_kind(obj[..], true) == 0 {
+            var tmp: u8[>..] = [];
+            tmp.append(shard_dir[..]); tmp.append("/tmp_");
+            tmp.push(('0' + (s / 10)) as u8); tmp.push(('0' + (s % 10)) as u8);
+            tmp.push('_'); tmp.append(sh_hex[0..8]);
+            tmp.append(obj_ext);
+            dirty_idx.push(s);
+            dirty_so.push(dirty_src.len); dirty_sl.push(spath.len); dirty_src.append(spath[..]);
+            dirty_oo.push(dirty_obj.len); dirty_ol.push(obj.len);   dirty_obj.append(obj[..]);
+            dirty_to.push(dirty_tmp.len); dirty_tl.push(tmp.len);   dirty_tmp.append(tmp[..]);
+        }
+        s += 1;
+    }
+
+    if dirty_idx.len == 0 {
+        if opts.verbose {
+            var m: u8[>..] = "all "; sh_append_i64(m, nshards);
+            m.append(" C shards cached\n");
+            bd_write_msg(msgs_to_stderr, m[..]);
+        }
+        return 1;
+    }
+
+    let cores = hardware_threads();
+    let eff_jobs = bd_clamp_shard_jobs(opts.jobs, cores, dirty_idx.len);
+    var sl_di:       i64[64]  = [-1; 64];
+    var sl_pid:      i64[64]  = [-1; 64];
+    var sl_out_open: u8[64]   = [0; 64];
+    var sl_err_open: u8[64]   = [0; 64];
+    var sl_log_buf:  u8[>..]  = [];
+    var sl_log_o:    i64[>..] = [];
+    var sl_log_l:    i64[>..] = [];
+    var sl_log_di:   i64[>..] = [];
+
+    var next_d: i64 = 0;
+    var active: i64 = 0;
+    var failed_any = false;
+    var fail_di:   i64 = -1;
+    var fail_code: i64 = 0;
+    var fail_started = true;
+    var fail_argv: u8[>..] = [];
+
+    var step_msg: u8[>..] = "compiling ";
+    sh_append_i64(step_msg, dirty_idx.len);
+    step_msg.append("/");
+    sh_append_i64(step_msg, nshards);
+    step_msg.append(" C shards (");
+    sh_append_i64(step_msg, eff_jobs);
+    step_msg.append(" jobs)");
+    klang_sh_host_progress_step_begin(step_msg[..], 0);
+    defer klang_sh_host_progress_step_end();
+
+    var chunk: u8[>..] = [];
+    while (next_d < dirty_idx.len && !failed_any) || active > 0 {
+        while active < eff_jobs && next_d < dirty_idx.len && !failed_any {
+            var k: i64 = 0;
+            while k < eff_jobs && sl_di[k] >= 0 { k += 1; }
+            if k >= eff_jobs { break; }
+            let di = next_d;
+            next_d += 1;
+            let sp = dirty_src[dirty_so[di]..(dirty_so[di] + dirty_sl[di])];
+            let tp = dirty_tmp[dirty_to[di]..(dirty_to[di] + dirty_tl[di])];
+            var argv: u8[>..] = [];
+            bd_build_shard_argv(tc, tc_str, opts, sp, tp, shard_extra[..], argv);
+            if opts.verbose {
+                var cmd: u8[>..] = [];
+                fs_cmd_line_text(argv[..], cmd);
+                cmd.push('\n');
+                bd_write_msg(msgs_to_stderr, cmd[..]);
+                bd_flush_msg(msgs_to_stderr);
+            }
+            let pid = proc_spawn_ex(argv[..fs_child_argv_len(argv[..])], "", "", true, "", true, true);
+            if pid < 0 {
+                failed_any = true;
+                fail_di = di;
+                fail_code = -1;
+                fail_started = false;
+                fail_argv.clear();
+                fail_argv.append(argv[..]);
+            } else {
+                sl_di[k] = di;
+                sl_pid[k] = pid;
+                sl_out_open[k] = 1;
+                sl_err_open[k] = 1;
+                active += 1;
+            }
+        }
+        if active > 0 {
+            let poll_wait: i32 = if active == 1 { 20 } else { 5 };
+            var k: i64 = 0;
+            while k < eff_jobs {
+                if sl_di[k] < 0 { k += 1; continue; }
+                let di = sl_di[k];
+                let pid = sl_pid[k];
+                let mask = proc_poll(pid, poll_wait);
+                var finished = mask < 0;
+                if !finished {
+                    if sl_out_open[k] != 0 && ((mask & 1) != 0 || (mask & 4) != 0) {
+                        while true {
+                            chunk.clear();
+                            let n = proc_read_out(pid, chunk, 8192);
+                            if n > 0 {
+                                sl_log_di.push(di);
+                                sl_log_o.push(sl_log_buf.len);
+                                sl_log_l.push(chunk.len);
+                                sl_log_buf.append(chunk[..]);
+                            } else {
+                                if n == 0 { sl_out_open[k] = 0; }
+                                break;
+                            }
+                        }
+                    }
+                    if sl_err_open[k] != 0 && ((mask & 2) != 0 || (mask & 4) != 0) {
+                        while true {
+                            chunk.clear();
+                            let n = proc_read_err(pid, chunk, 8192);
+                            if n > 0 {
+                                sl_log_di.push(di);
+                                sl_log_o.push(sl_log_buf.len);
+                                sl_log_l.push(chunk.len);
+                                sl_log_buf.append(chunk[..]);
+                            } else {
+                                if n == 0 { sl_err_open[k] = 0; }
+                                break;
+                            }
+                        }
+                    }
+                    if (mask & 4) != 0 && sl_out_open[k] == 0 && sl_err_open[k] == 0 {
+                        finished = true;
+                    }
+                }
+                if finished {
+                    let code = proc_wait(pid) as i64;
+                    proc_close(pid);
+                    let tp = dirty_tmp[dirty_to[di]..(dirty_to[di] + dirty_tl[di])];
+                    let op = dirty_obj[dirty_oo[di]..(dirty_oo[di] + dirty_ol[di])];
+                    if code != 0 {
+                        let _ = delete_file(tp);
+                        if !failed_any {
+                            failed_any = true;
+                            fail_di = di;
+                            fail_code = code;
+                            fail_started = true;
+                            let sp = dirty_src[dirty_so[di]..(dirty_so[di] + dirty_sl[di])];
+                            fail_argv.clear();
+                            bd_build_shard_argv(tc, tc_str, opts, sp, tp, shard_extra[..], fail_argv);
+                        }
+                    } else {
+                        if klang_sh_host_rename(tp, op) == 0 && stat_kind(op, true) == 0 {
+                            let _ = delete_file(tp);
+                            err.append("cannot publish shard object "); err.append(op);
+                            return -1;
+                        }
+                        if opts.verbose {
+                            var li: i64 = 0;
+                            while li < sl_log_di.len {
+                                if sl_log_di[li] == di {
+                                    bd_write_msg(msgs_to_stderr, sl_log_buf[sl_log_o[li]..(sl_log_o[li] + sl_log_l[li])]);
+                                }
+                                li += 1;
+                            }
+                        }
+                    }
+                    sl_di[k] = -1;
+                    sl_pid[k] = -1;
+                    active -= 1;
+                }
+                k += 1;
+            }
+        }
+    }
+
+    if failed_any {
+        var msg: u8[>..] = "compiling shard ";
+        if fail_di >= 0 { sh_append_i64(msg, dirty_idx[fail_di]); }
+        msg.append(" failed");
+        if fail_started {
+            msg.append(" (exit "); sh_append_i64(msg, fail_code); msg.push(')');
+        }
+        msg.append(":\n    ");
+        fs_cmd_line_text(fail_argv[..], msg);
+        msg.push('\n');
+        var li: i64 = 0;
+        while li < sl_log_di.len {
+            if sl_log_di[li] == fail_di {
+                msg.append(sl_log_buf[sl_log_o[li]..(sl_log_o[li] + sl_log_l[li])]);
+            }
+            li += 1;
+        }
+        klang_sh_host_progress_print(msg[..]);
+        return 0;
+    }
+    1
+}
+
 // --- BuildExecutable (build.h:388-556) ---
 // Returns: 0 = ok, 1 = link/compile failure (already printed), -1 = fatal error in `err`.
 fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: const u8[:],
@@ -1128,7 +1474,7 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
     var ec_tc_dir: u8[>..] = [];
     var ec_inputs: u8[>..] = [];
     if fs_is_macos() && uses_system_headers && nativersps_nul.len == 0 && runtime.len > 0 &&
-       !opts.shared && !opts.debug && !opts.dryrun && !opts.coverage {
+       opts.split_c <= 1 && !opts.shared && !opts.debug && !opts.dryrun && !opts.coverage {
         var cf: u8[>..] = []; bd_cflags(tc, tc_str, opts, cf);
         var sl: u8[>..] = []; bd_system_libs(tc, tc_str, opts, sl);
         ec_active = bd_ec_open(tc, tc_str, builddir, cfile, runtime[..], exe[..],
@@ -1182,6 +1528,11 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
     defer if stage_dir.len > 0 { fs_remove_all(stage_dir[..]); }
 
     var objects_nul: u8[>..] = [];
+    if opts.split_c > 1 {
+        let src_rc = bd_compile_shards(cfile, builddir, tc, tc_str, opts, msgs_to_stderr, objects_nul, err);
+        if src_rc < 0 { return -1; }
+        if src_rc == 0 { return 1; }
+    }
     if runtime.len > 0 {
         let rrc = bd_runtime_object(tc, tc_str, opts, msgs_to_stderr, runtime[..], seed_dir, err);
         if rrc < 0 { return -1; }
@@ -1208,7 +1559,8 @@ fn sh_build_executable(rootfile: const u8[:], cfile: const u8[:], builddir: cons
     }
     var cc_log: u8[>..] = [];
     cc_log.append(builddir); cc_log.append("/cc.log");
-    let linked = bd_link(tc, tc_str, opts, msgs_to_stderr, cfile, objects_nul[..], nativersps_nul,
+    let link_src: const u8[:] = if opts.split_c > 1 { "" } else { cfile };
+    let linked = bd_link(tc, tc_str, opts, msgs_to_stderr, link_src, objects_nul[..], nativersps_nul,
                          destination[..], builddir, cc_log[..], extra_nul[..], natvis_path[..]);
     if !linked {
         if ec_active { bd_ec_remove_reports(builddir); }

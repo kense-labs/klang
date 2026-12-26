@@ -278,7 +278,9 @@ fn sh_build_link_argv(packed: const u8[:], out: u8[>..]&) {
             out.append(".pdb");
             out.push(0);
         }
-        sh_build_push_arg(out, packed[src0..src1]);
+        if src1 > src0 {
+            sh_build_push_arg(out, packed[src0..src1]);
+        }
         for _ in 0..obj_n {
             let o0, o1 = sh_cur_str(packed, cur);
             sh_build_push_arg(out, packed[o0..o1]);
@@ -309,7 +311,9 @@ fn sh_build_link_argv(packed: const u8[:], out: u8[>..]&) {
             }
             sh_build_push_arg(out, "-shared");
         }
-        sh_build_push_arg(out, packed[src0..src1]);
+        if src1 > src0 {
+            sh_build_push_arg(out, packed[src0..src1]);
+        }
         for _ in 0..obj_n {
             let o0, o1 = sh_cur_str(packed, cur);
             sh_build_push_arg(out, packed[o0..o1]);

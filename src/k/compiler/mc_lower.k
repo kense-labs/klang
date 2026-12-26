@@ -55,6 +55,7 @@ var g_mc_defer_is_err: u8[>..<]      = [];
 var g_mc_call_args:    u32[>..<]     = [];
 var g_mc_arg_slots:    i64[>..<]     = [];
 var g_mc_arg_is_addr:  u8[>..<]      = [];
+var g_mc_arg_tys:      u32[>..<]     = [];
 var g_mc_cur_spec:     u32           = NO_ID;
 var g_mc_cur_epilogue: u32           = NO_ID;
 var g_mc_cur_tail_lbl: u32           = NO_ID; // post-prologue body label for self-tail-call opt
@@ -3587,7 +3588,280 @@ recursive fn mc_eval_into(nid: u32, dst_ty: u32, dst_slot: i64) {
 
 // ---- Builtin & Function Calls ----------------------------------------------
 
-recursive fn mc_emit_print_arg(arg_nid: u32) {
+fn mc_emit_print_lit(s: const u8[:]) {
+    if s.len == 0 { return; }
+    let ro = mc_rodata_add(s);
+    mi_lea_rel(R_X0, REL_RODATA, ro);
+    mi_mov_i64(R_X1, s.len);
+    mi_bl_lbl(g_mc_rt_print_str);
+}
+
+recursive fn mc_can_print_ty(ty: u32, nested: bool, depth: i64) -> bool {
+    if ty == NO_ID || depth > 8 { return false; }
+    let t = g_ast_types[ty as i64];
+    if t.kind == TY_INT { return t.storage != IS_VARINT; }
+    if t.kind == TY_BOOL || t.kind == TY_FLT { return true; }
+    if t.kind == TY_ARRAY || t.kind == TY_SLICE {
+        let elem = t.sub;
+        if elem == NO_ID { return false; }
+        let et = g_ast_types[elem as i64];
+        if et.kind == TY_INT && et.storage == IS_U8 { return !nested; }
+        if et.kind == TY_ARRAY && et.akind == AK_VAR { return false; }
+        return mc_can_print_ty(elem, true, depth + 1);
+    }
+    if t.kind == TY_STRUCT {
+        let si = mc_find_sinst(ty);
+        if si == NO_ID { return false; }
+        let inst = g_tc_sinsts[si as i64];
+        let st = g_ast_structs[inst.st_id as i64];
+        if st.generics_len > 0 || st.callable_arity >= 0 || st.task_erased { return false; }
+        var fi: u32 = 0;
+        while fi < st.fields_len && fi < inst.ftypes_len {
+            let f = g_ast_fields[(st.fields_off + fi) as i64];
+            if !f.is_pad {
+                let ft = g_tc_type_ids[(inst.ftypes_off + fi) as i64];
+                if !mc_can_print_ty(ft, true, depth + 1) { return false; }
+            }
+            fi += 1;
+        }
+        return true;
+    }
+    if t.kind == TY_ENUM {
+        let ei = mc_find_einst(ty);
+        if ei == NO_ID { return false; }
+        let ein = g_tc_einsts[ei as i64];
+        let en = g_ast_enums[ein.en_id as i64];
+        if en.generics_len > 0 { return false; }
+        var vi: u32 = 0;
+        while vi < ein.vft_len {
+            let run = g_tc_vruns[(ein.vft_off + vi) as i64];
+            var fi: u32 = 0;
+            while fi < run.fields_len {
+                let ft = g_tc_type_ids[(run.ftypes_off + fi) as i64];
+                if ft != NO_ID && !mc_can_print_ty(ft, true, depth + 1) { return false; }
+                fi += 1;
+            }
+            vi += 1;
+        }
+        return true;
+    }
+    if t.kind == TY_VARIANT {
+        let ei = mc_find_einst(ty);
+        if ei == NO_ID { return false; }
+        let ein = g_tc_einsts[ei as i64];
+        let en = g_ast_enums[ein.en_id as i64];
+        if en.generics_len > 0 { return false; }
+        let run = g_tc_vruns[(ein.vft_off + t.variant_idx) as i64];
+        var fi: u32 = 0;
+        while fi < run.fields_len {
+            let ft = g_tc_type_ids[(run.ftypes_off + fi) as i64];
+            if ft != NO_ID && !mc_can_print_ty(ft, true, depth + 1) { return false; }
+            fi += 1;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Prints a value of type `ty` whose address is stored in stack slot `ptr_slot`.
+recursive fn mc_emit_print_from_ptr(ptr_slot: i64, ty: u32, nested: bool) {
+    if g_mc_failed || ty == NO_ID { return; }
+    let t = g_ast_types[ty as i64];
+    if t.kind == TY_INT {
+        mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+        mc_load_scalar_at(R_X0, R_X9, 0, ty);
+        if mc_int_signed(t.storage) { mi_bl_lbl(g_mc_rt_print_i64); }
+        else { mi_bl_lbl(g_mc_rt_print_u64); }
+        return;
+    }
+    if t.kind == TY_BOOL {
+        mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+        mc_load_scalar_at(R_X0, R_X9, 0, ty);
+        mi_bl_lbl(g_mc_rt_print_bool);
+        return;
+    }
+    if t.kind == TY_FLT {
+        mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+        mc_load_scalar_at(R_X0, R_X9, 0, ty);
+        if t.storage == FS_F32 { mi_flt_cvt(R_X0, false); }
+        mi_bl_lbl(g_mc_rt_print_f64);
+        return;
+    }
+    if t.kind == TY_ARRAY || t.kind == TY_SLICE {
+        let elem = t.sub;
+        let et = g_ast_types[elem as i64];
+        mi_ld_mem(R_X0, R_X29, ptr_slot, 8, false);
+        mc_load_view_from_addr(R_X0, ty);
+        if et.kind == TY_INT && et.storage == IS_U8 && !nested {
+            mi_bl_lbl(g_mc_rt_print_str);
+            return;
+        }
+        let vp_slot = mc_alloc_slot(8, 8);
+        let vn_slot = mc_alloc_slot(8, 8);
+        let vi_slot = mc_alloc_slot(8, 8);
+        let ep_slot = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, vp_slot, 8);
+        mi_st_mem(R_X1, R_X29, vn_slot, 8);
+        mi_mov_zero(R_X9);
+        mi_st_mem(R_X9, R_X29, vi_slot, 8);
+        mc_emit_print_lit("[");
+        let loop_l = mi_new_label();
+        let done_l = mi_new_label();
+        let nosep_l = mi_new_label();
+        let esz = mc_type_size(elem);
+        mi_bind_label(loop_l);
+        mi_ld_mem(R_X9, R_X29, vi_slot, 8, true);
+        mi_ld_mem(R_X10, R_X29, vn_slot, 8, true);
+        mi_cmp_reg(R_X9, R_X10);
+        mi_bcond_lbl(CC_GE, done_l);
+        mi_cbz_lbl(R_X9, nosep_l);
+        mc_emit_print_lit(", ");
+        mi_bind_label(nosep_l);
+        mi_ld_mem(R_X9, R_X29, vi_slot, 8, true);
+        mi_mov_i64(R_X10, esz);
+        mi_mul(R_X9, R_X9, R_X10);
+        mi_ld_mem(R_X10, R_X29, vp_slot, 8, false);
+        mi_add_reg(R_X10, R_X10, R_X9);
+        mi_st_mem(R_X10, R_X29, ep_slot, 8);
+        mc_emit_print_from_ptr(ep_slot, elem, true);
+        mi_ld_mem(R_X9, R_X29, vi_slot, 8, true);
+        mi_add_imm(R_X9, R_X9, 1);
+        mi_st_mem(R_X9, R_X29, vi_slot, 8);
+        mi_b_lbl(loop_l);
+        mi_bind_label(done_l);
+        mc_emit_print_lit("]");
+        return;
+    }
+    if t.kind == TY_STRUCT {
+        let si = mc_find_sinst(ty);
+        let inst = g_tc_sinsts[si as i64];
+        let st = g_ast_structs[inst.st_id as i64];
+        {
+            var hdr: u8[>..] = [];
+            hdr.append(ast_str(st.name));
+            hdr.append(" { ");
+            mc_emit_print_lit(hdr[..]);
+        }
+        let fp_slot = mc_alloc_slot(8, 8);
+        var first = true;
+        var fi: u32 = 0;
+        while fi < st.fields_len && fi < inst.ftypes_len {
+            let f = g_ast_fields[(st.fields_off + fi) as i64];
+            if !f.is_pad {
+                if !first { mc_emit_print_lit(", "); }
+                first = false;
+                let foff, ft = mc_field_offset(ty, fi as i32);
+                mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+                if foff > 0 { mi_add_off(R_X9, R_X9, foff); }
+                mi_st_mem(R_X9, R_X29, fp_slot, 8);
+                mc_emit_print_from_ptr(fp_slot, ft, true);
+            }
+            fi += 1;
+        }
+        mc_emit_print_lit(" }");
+        return;
+    }
+    if t.kind == TY_ENUM {
+        let ei = mc_find_einst(ty);
+        let ein = g_tc_einsts[ei as i64];
+        let en = g_ast_enums[ein.en_id as i64];
+        let end_l = mi_new_label();
+        let fp_slot = mc_alloc_slot(8, 8);
+        var vi: u32 = 0;
+        while vi < ein.vft_len {
+            let next_l = mi_new_label();
+            mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+            mi_ld_mem(R_X10, R_X9, 0, 8, true);
+            mi_cmp_imm(R_X10, vi);
+            mi_bcond_lbl(CC_NE, next_l);
+            let vd = g_ast_variants[(en.vars_off + vi) as i64];
+            let run = g_tc_vruns[(ein.vft_off + vi) as i64];
+            if vd.fields_len == 0 {
+                var lbl: u8[>..] = [];
+                lbl.append(ast_str(en.name));
+                lbl.push('.');
+                lbl.append(ast_str(vd.name));
+                mc_emit_print_lit(lbl[..]);
+            } else {
+                {
+                    var lbl: u8[>..] = [];
+                    lbl.append(ast_str(vd.name));
+                    lbl.append(" { ");
+                    mc_emit_print_lit(lbl[..]);
+                }
+                var pay_off: i64 = 0;
+                var first = true;
+                var fi: u32 = 0;
+                while fi < run.fields_len {
+                    let ft = g_tc_type_ids[(run.ftypes_off + fi) as i64];
+                    if ft != NO_ID {
+                        let fa = mc_type_align(ft);
+                        pay_off = mc_align_up(pay_off, fa);
+                        if !first { mc_emit_print_lit(", "); }
+                        first = false;
+                        mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+                        mi_add_off(R_X9, R_X9, 8 + pay_off);
+                        mi_st_mem(R_X9, R_X29, fp_slot, 8);
+                        mc_emit_print_from_ptr(fp_slot, ft, true);
+                        pay_off += mc_type_size(ft);
+                    }
+                    fi += 1;
+                }
+                mc_emit_print_lit(" }");
+            }
+            mi_b_lbl(end_l);
+            mi_bind_label(next_l);
+            vi += 1;
+        }
+        mi_bind_label(end_l);
+        return;
+    }
+    if t.kind == TY_VARIANT {
+        let ei = mc_find_einst(ty);
+        let ein = g_tc_einsts[ei as i64];
+        let en = g_ast_enums[ein.en_id as i64];
+        let vi = t.variant_idx;
+        let vd = g_ast_variants[(en.vars_off + vi) as i64];
+        let run = g_tc_vruns[(ein.vft_off + vi) as i64];
+        if vd.fields_len == 0 {
+            var lbl: u8[>..] = [];
+            lbl.append(ast_str(en.name));
+            lbl.push('.');
+            lbl.append(ast_str(vd.name));
+            mc_emit_print_lit(lbl[..]);
+        } else {
+            {
+                var lbl: u8[>..] = [];
+                lbl.append(ast_str(vd.name));
+                lbl.append(" { ");
+                mc_emit_print_lit(lbl[..]);
+            }
+            let fp_slot = mc_alloc_slot(8, 8);
+            var pay_off: i64 = 0;
+            var first = true;
+            var fi: u32 = 0;
+            while fi < run.fields_len {
+                let ft = g_tc_type_ids[(run.ftypes_off + fi) as i64];
+                if ft != NO_ID {
+                    let fa = mc_type_align(ft);
+                    pay_off = mc_align_up(pay_off, fa);
+                    if !first { mc_emit_print_lit(", "); }
+                    first = false;
+                    mi_ld_mem(R_X9, R_X29, ptr_slot, 8, false);
+                    if pay_off > 0 { mi_add_off(R_X9, R_X9, pay_off); }
+                    mi_st_mem(R_X9, R_X29, fp_slot, 8);
+                    mc_emit_print_from_ptr(fp_slot, ft, true);
+                    pay_off += mc_type_size(ft);
+                }
+                fi += 1;
+            }
+            mc_emit_print_lit(" }");
+        }
+        return;
+    }
+}
+
+recursive fn mc_emit_print_arg(arg_nid: u32, has_custom_fmt: bool) {
     let ty = tc_get_node_ty(arg_nid);
     if ty == NO_ID { return; }
     let t0 = g_ast_types[ty as i64];
@@ -3619,6 +3893,13 @@ recursive fn mc_emit_print_arg(arg_nid: u32) {
         mi_bl_lbl(g_mc_rt_print_str);
         return;
     }
+    if !has_custom_fmt && mc_can_print_ty(eff_ty, false, 0) {
+        let base_ty = mc_eval_addr(arg_nid, true);
+        let pslot = mc_alloc_slot(8, 8);
+        mi_st_mem(R_X0, R_X29, pslot, 8);
+        mc_emit_print_from_ptr(pslot, base_ty, false);
+        return;
+    }
     let an = g_ast_nodes[arg_nid as i64];
     mc_fail(an.fileidx, an.line, "unsupported argument type for print() in native backend");
 }
@@ -3640,8 +3921,9 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
         let acnt = g_mc_call_args.len - abase;
 
         if bi == B_PRINT {
+            let has_custom_fmt = bce_has_cinfo(call_nid) && g_tc_calls[g_tc_naux[call_nid as i64] as i64].fmtspecs_len > 0;
             if acnt <= 1 {
-                if acnt == 1 { mc_emit_print_arg(g_mc_call_args[abase]); }
+                if acnt == 1 { mc_emit_print_arg(g_mc_call_args[abase], has_custom_fmt); }
                 mi_bl_lbl(g_mc_rt_print_nl);
                 g_mc_call_args.pop_n(acnt);
                 return;
@@ -3651,7 +3933,8 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
             var ai: i64 = 0;
             while ai < acnt {
                 g_mc_arg_slots.push(0);
-                g_mc_arg_is_addr.push(0); // kind tag: 1=i64, 2=u64, 3=bool, 4=f64, 5=str_slice(16B)
+                g_mc_arg_is_addr.push(0); // kind tag: 1=i64, 2=u64, 3=bool, 4=f64, 5=str_slice(16B), 6=ptr_to_val
+                g_mc_arg_tys.push(NO_ID);
                 ai += 1;
             }
             ai = 0;
@@ -3690,6 +3973,13 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                         mi_st_mem(R_X1, R_X29, sl + 8, 8);
                         g_mc_arg_slots[pbase + ai] = sl;
                         g_mc_arg_is_addr[pbase + ai] = 5;
+                    } else if !has_custom_fmt && mc_can_print_ty(eff_ty, false, 0) {
+                        let psl = mc_alloc_slot(8, 8);
+                        let base_ty = mc_eval_addr(anid, true);
+                        mi_st_mem(R_X0, R_X29, psl, 8);
+                        g_mc_arg_slots[pbase + ai] = psl;
+                        g_mc_arg_is_addr[pbase + ai] = 6;
+                        g_mc_arg_tys[pbase + ai] = base_ty;
                     } else {
                         let an = g_ast_nodes[anid as i64];
                         mc_fail(an.fileidx, an.line, "unsupported argument type for print() in native backend");
@@ -3709,12 +3999,105 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                     mi_ld_mem(R_X0, R_X29, sl, 8, false);
                     mi_ld_mem(R_X1, R_X29, sl + 8, 8, true);
                     mi_bl_lbl(g_mc_rt_print_str);
+                } else if tag == 6 {
+                    mc_emit_print_from_ptr(sl, g_mc_arg_tys[pbase + ai], false);
                 }
                 ai += 1;
             }
             g_mc_arg_slots.pop_n(acnt);
             g_mc_arg_is_addr.pop_n(acnt);
+            g_mc_arg_tys.pop_n(acnt);
             mi_bl_lbl(g_mc_rt_print_nl);
+            g_mc_call_args.pop_n(acnt);
+            return;
+        }
+        if bi == B_FORMAT {
+            let has_custom_fmt = bce_has_cinfo(call_nid) && g_tc_calls[g_tc_naux[call_nid as i64] as i64].fmtspecs_len > 0;
+            if acnt < 1 || has_custom_fmt {
+                mc_fail(n.fileidx, n.line, "unsupported format() call in native backend");
+                g_mc_call_args.pop_n(acnt);
+                return;
+            }
+            let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
+            if !mc_is_growable(recv_ty) {
+                mc_fail(n.fileidx, n.line, "format() target must be growable u8 array in native backend");
+                g_mc_call_args.pop_n(acnt);
+                return;
+            }
+            let hdr_slot = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, hdr_slot, 8);
+            let vcnt = acnt - 1;
+            let pbase = g_mc_arg_slots.len;
+            var ai: i64 = 0;
+            while ai < vcnt {
+                g_mc_arg_slots.push(0);
+                g_mc_arg_is_addr.push(0);
+                ai += 1;
+            }
+            ai = 0;
+            while ai < vcnt {
+                let anid = g_mc_call_args[abase + 1 + ai];
+                let ty = tc_get_node_ty(anid);
+                if ty != NO_ID {
+                    let t0 = g_ast_types[ty as i64];
+                    let eff_ty = if t0.kind == TY_REF { t0.sub } else { ty };
+                    let t = g_ast_types[eff_ty as i64];
+                    if t.kind == TY_INT {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = if mc_int_signed(t.storage) { 1 } else { 2 };
+                    } else if t.kind == TY_BOOL {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 3;
+                    } else if t.kind == TY_FLT {
+                        let sl = mc_alloc_slot(8, 8);
+                        mc_eval_scalar(anid, eff_ty);
+                        if t.storage == FS_F32 { mi_flt_cvt(R_X0, false); }
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 4;
+                    } else if (t.kind == TY_SLICE || t.kind == TY_ARRAY) &&
+                              g_ast_types[t.sub as i64].kind == TY_INT && g_ast_types[t.sub as i64].storage == IS_U8 {
+                        let sl = mc_alloc_slot(16, 8);
+                        let base_ty = mc_eval_addr(anid, true);
+                        mc_load_view_from_addr(R_X0, base_ty);
+                        mi_st_mem(R_X0, R_X29, sl, 8);
+                        mi_st_mem(R_X1, R_X29, sl + 8, 8);
+                        g_mc_arg_slots[pbase + ai] = sl;
+                        g_mc_arg_is_addr[pbase + ai] = 5;
+                    } else {
+                        let an = g_ast_nodes[anid as i64];
+                        mc_fail(an.fileidx, an.line, "unsupported argument type for format() in native backend");
+                    }
+                }
+                ai += 1;
+            }
+            ai = 0;
+            while ai < vcnt {
+                let tag = g_mc_arg_is_addr[pbase + ai];
+                let sl = g_mc_arg_slots[pbase + ai];
+                if tag >= 1 && tag <= 4 {
+                    mi_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
+                    mi_ld_mem(R_X1, R_X29, sl, 8, false);
+                    if tag == 1 { mi_bl_lbl(g_mc_rt_str_i64); }
+                    else if tag == 2 { mi_bl_lbl(g_mc_rt_str_u64); }
+                    else if tag == 3 { mi_bl_lbl(g_mc_rt_str_bool); }
+                    else { mi_bl_lbl(g_mc_rt_str_f64); }
+                } else if tag == 5 {
+                    mi_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
+                    mi_ld_mem(R_X1, R_X29, sl, 8, false);
+                    mi_ld_mem(R_X2, R_X29, sl + 8, 8, true);
+                    mi_bl_lbl(g_mc_rt_str_bytes);
+                }
+                ai += 1;
+            }
+            g_mc_arg_slots.pop_n(vcnt);
+            g_mc_arg_is_addr.pop_n(vcnt);
             g_mc_call_args.pop_n(acnt);
             return;
         }
@@ -4141,6 +4524,153 @@ recursive fn mc_eval_call(call_nid: u32, ret_slot: i64, ret_ty: u32) {
                 }
             } else {
                 mc_fail(n.fileidx, n.line, "pop() target not supported in native backend");
+            }
+            g_mc_call_args.pop_n(acnt);
+            return;
+        }
+        if bi == B_POP_N {
+            let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
+            let hdr_slot = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, hdr_slot, 8);
+            let cnt_nid = g_mc_call_args[abase + 1];
+            mc_eval_scalar(cnt_nid, tc_get_node_ty(cnt_nid));
+            let cnt_slot = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, cnt_slot, 8);
+            let elem_ty = g_ast_types[recv_ty as i64].sub;
+            let esz = mc_type_size(elem_ty);
+            let len_off: i64 = if mc_is_growable(recv_ty) { 8 }
+                               else if g_ast_types[recv_ty as i64].kind == TY_ARRAY && g_ast_types[recv_ty as i64].akind == AK_LIMITED {
+                mc_align_up(mc_arr_count(recv_ty) * esz, 8)
+            } else { -1 };
+            if len_off < 0 {
+                mc_fail(n.fileidx, n.line, "pop_n() target not supported in native backend");
+            } else {
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X1, R_X9, len_off, 8, true);
+                mi_ld_mem(R_X2, R_X29, cnt_slot, 8, true);
+                let bad_p = mi_new_label();
+                let ok_p = mi_new_label();
+                mi_cmp_imm(R_X2, 0);
+                mi_bcond_lbl(CC_LT, bad_p);
+                mi_cmp_reg(R_X2, R_X1);
+                mi_bcond_lbl(CC_LE, ok_p);
+                mi_bind_label(bad_p);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(ok_p);
+                mi_sub_reg(R_X1, R_X1, R_X2);
+                mi_st_mem(R_X1, R_X9, len_off, 8);
+            }
+            g_mc_call_args.pop_n(acnt);
+            return;
+        }
+        if bi == B_RESIZE {
+            let recv_ty = mc_eval_addr(g_mc_call_args[abase], true);
+            let hdr_slot = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, hdr_slot, 8);
+            let nlen_nid = g_mc_call_args[abase + 1];
+            mc_eval_scalar(nlen_nid, tc_get_node_ty(nlen_nid));
+            let nlen_slot = mc_alloc_slot(8, 8);
+            mi_st_mem(R_X0, R_X29, nlen_slot, 8);
+            let elem_ty = g_ast_types[recv_ty as i64].sub;
+            let esz = mc_type_size(elem_ty);
+            let has_fill = acnt >= 3;
+            let fill_slot = if has_fill { mc_alloc_slot(esz, mc_type_align(elem_ty)) } else { 0 };
+            if has_fill {
+                mc_eval_into(g_mc_call_args[abase + 2], elem_ty, fill_slot);
+            }
+            let is_grow = mc_is_growable(recv_ty);
+            let is_lim = g_ast_types[recv_ty as i64].kind == TY_ARRAY && g_ast_types[recv_ty as i64].akind == AK_LIMITED;
+            if !is_grow && !is_lim {
+                mc_fail(n.fileidx, n.line, "resize() target not supported in native backend");
+            } else {
+                // Negative length check
+                let nonneg_l = mi_new_label();
+                mi_ld_mem(R_X1, R_X29, nlen_slot, 8, true);
+                mi_cmp_imm(R_X1, 0);
+                mi_bcond_lbl(CC_GE, nonneg_l);
+                mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                mi_mov_i64(R_X1, 19);
+                mi_bl_lbl(g_mc_rt_abort);
+                mi_bind_label(nonneg_l);
+
+                let len_off: i64 = if is_grow { 8 } else { mc_align_up(mc_arr_count(recv_ty) * esz, 8) };
+                if is_lim {
+                    let cap = mc_arr_count(recv_ty);
+                    let cap_ok = mi_new_label();
+                    mi_ld_mem(R_X1, R_X29, nlen_slot, 8, true);
+                    mi_cmp_imm(R_X1, cap);
+                    mi_bcond_lbl(CC_LE, cap_ok);
+                    mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                    mi_mov_i64(R_X1, 19);
+                    mi_bl_lbl(g_mc_rt_abort);
+                    mi_bind_label(cap_ok);
+                }
+
+                let old_slot = mc_alloc_slot(8, 8);
+                mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                mi_ld_mem(R_X10, R_X9, len_off, 8, true);
+                mi_st_mem(R_X10, R_X29, old_slot, 8);
+
+                let done_l = mi_new_label();
+                let grow_l = mi_new_label();
+                mi_ld_mem(R_X11, R_X29, nlen_slot, 8, true);
+                mi_cmp_reg(R_X11, R_X10);
+                mi_bcond_lbl(CC_GT, grow_l);
+                // Shrink or unchanged: update length and finish
+                mi_st_mem(R_X11, R_X9, len_off, 8);
+                mi_b_lbl(done_l);
+
+                // Grow: require fill value, ensure capacity, update length, fill [old_len..new_len)
+                mi_bind_label(grow_l);
+                if !has_fill {
+                    mi_lea_rel(R_X0, REL_RODATA, g_mc_ro_err_oob);
+                    mi_mov_i64(R_X1, 19);
+                    mi_bl_lbl(g_mc_rt_abort);
+                } else {
+                    if is_grow {
+                        mi_ld_mem(R_X0, R_X29, hdr_slot, 8, false);
+                        mi_mov_i64(R_X1, esz);
+                        mi_ld_mem(R_X2, R_X29, nlen_slot, 8, true);
+                        mi_bl_lbl(g_mc_rt_vec_ensure);
+                    }
+                    mi_ld_mem(R_X9, R_X29, hdr_slot, 8, false);
+                    mi_ld_mem(R_X11, R_X29, nlen_slot, 8, true);
+                    mi_st_mem(R_X11, R_X9, len_off, 8);
+                    let base_slot = mc_alloc_slot(8, 8);
+                    if is_grow {
+                        mi_ld_mem(R_X10, R_X9, 0, 8, false);
+                        mi_st_mem(R_X10, R_X29, base_slot, 8);
+                    } else {
+                        mi_st_mem(R_X9, R_X29, base_slot, 8);
+                    }
+                    let idx_slot = mc_alloc_slot(8, 8);
+                    mi_ld_mem(R_X10, R_X29, old_slot, 8, true);
+                    mi_st_mem(R_X10, R_X29, idx_slot, 8);
+                    let fl_l = mi_new_label();
+                    mi_bind_label(fl_l);
+                    mi_ld_mem(R_X9, R_X29, idx_slot, 8, true);
+                    mi_ld_mem(R_X10, R_X29, nlen_slot, 8, true);
+                    mi_cmp_reg(R_X9, R_X10);
+                    mi_bcond_lbl(CC_GE, done_l);
+                    mi_mov_i64(R_X11, esz);
+                    mi_mul(R_X11, R_X9, R_X11);
+                    mi_ld_mem(R_X0, R_X29, base_slot, 8, false);
+                    mi_add_reg(R_X0, R_X0, R_X11);
+                    if mc_is_scalar(elem_ty) {
+                        mc_load_scalar_at(R_X1, R_X29, fill_slot, elem_ty);
+                        mc_store_scalar_at(R_X1, R_X0, 0, elem_ty);
+                    } else {
+                        mi_add_off(R_X1, R_X29, fill_slot);
+                        mc_emit_memcpy(R_X0, R_X1, esz);
+                    }
+                    mi_ld_mem(R_X9, R_X29, idx_slot, 8, true);
+                    mi_add_imm(R_X9, R_X9, 1);
+                    mi_st_mem(R_X9, R_X29, idx_slot, 8);
+                    mi_b_lbl(fl_l);
+                }
+                mi_bind_label(done_l);
             }
             g_mc_call_args.pop_n(acnt);
             return;
@@ -5886,6 +6416,7 @@ fn comp_native_program(target: u8, ident: const u8[:], bin_out: u8[>..]&, err_ou
     g_mc_call_args.clear();
     g_mc_arg_slots.clear();
     g_mc_arg_is_addr.clear();
+    g_mc_arg_tys.clear();
 
     for _ in 0..g_tc_vars.len {
         g_mc_var_off.push(0);

@@ -257,6 +257,9 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
                                     path (or K_CC; by default the first one found).
               --backend native|c    Codegen backend: c (default) or native (direct
                                     pure-K AArch64 Mach-O without a C compiler).
+              --split-c N           Split generated C into N shards (1..64), compiled in
+                                    parallel with per-shard content-hashed object caching.
+              -j, --jobs N|auto     Parallel C compile workers for --split-c (default: auto).
               --standalone          Compile the runtime into the program rather than link
                                     the runtime object built once per C compiler.
               --shared              Build a self-contained shared library (.dll, .dylib or

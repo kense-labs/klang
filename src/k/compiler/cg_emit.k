@@ -2078,6 +2078,23 @@ fn cg_append_function_body(out: u8[>..]&) {
     out.append(g_cg_e_buf1[..]);
 }
 
+fn cg_shard_inline_cand(sp_id: u32) -> bool {
+    if g_cg_opts.split_c <= 1 || g_cg_opts.debuglines { return false; }
+    let sp = g_tc_specs[sp_id as i64];
+    if (sp.flags & SPF_CINLINE) == 0 || (sp.flags & SPF_OUTOFLINE) != 0 { return false; }
+    let sf = g_ast_fns[sp.fn_id as i64];
+    if (sf.flags & (FNF_SIMD | FNF_EXPORT | FNF_THREAD | FNF_EXTERN)) != 0 { return false; }
+    if (sf.flags2 & (FNF2_TASK_FLOW | FNF2_TASK_JOIN | FNF2_TASK_STAGE | FNF2_TASK_ERASED)) != 0 { return false; }
+    if g_cg_fromid[sp_id as i64] != 0 { return false; }
+    return true;
+}
+
+fn cg_body_uses_shard0_only(b: const u8[:]) -> bool {
+    return sh_find_sub(b, 0, "k_call_") >= 0 || sh_find_sub(b, 0, "k_disp_") >= 0 ||
+           sh_find_sub(b, 0, "k_thv_") >= 0 || sh_find_sub(b, 0, "k_lret_") >= 0 ||
+           sh_find_sub(b, 0, "k_dllibs") >= 0 || sh_find_sub(b, 0, "k_dlbinds") >= 0;
+}
+
 recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
     let sp = g_tc_specs[sp_id as i64];
     let sf = g_ast_fns[sp.fn_id as i64];
@@ -2249,6 +2266,46 @@ recursive fn cg_emit_spec(sp_id: u32, er: bool = false) {
                else if er { g_cg_ername[sp_id as i64] }
                else { info.cname };
     let ret = if g_cg_tf_active { cg_str_add("k_task_poll") } else { cg_sig_ret(sp_id) };
+    let sh_inl_cand = !er && !g_cg_tf_active && cg_shard_inline_cand(sp_id);
+    if sh_inl_cand {
+        let can_inl = !cg_body_uses_shard0_only(g_cg_e_buf1[..]) && !cg_body_uses_shard0_only(g_cg_e_buf2[..]);
+        let pdecl = cg_sig_params(sp_id, false, false);
+        if can_inl {
+            cg_out_s(g_cg_inline_protos, "static K_INLINE ");
+            cg_out_s(g_cg_inline_protos, cg_purity_attr(sp_id));
+            cg_out_str(g_cg_inline_protos, ret);
+            cg_out_c(g_cg_inline_protos, ' ');
+            cg_out_str(g_cg_inline_protos, name);
+            cg_out_c(g_cg_inline_protos, '(');
+            cg_out_str(g_cg_inline_protos, pdecl);
+            cg_out_s(g_cg_inline_protos, ");\n");
+
+            cg_out_s(g_cg_inline_code, "static K_INLINE ");
+            cg_out_s(g_cg_inline_code, cg_purity_attr(sp_id));
+            cg_out_str(g_cg_inline_code, ret);
+            cg_out_c(g_cg_inline_code, ' ');
+            cg_out_str(g_cg_inline_code, name);
+            cg_out_c(g_cg_inline_code, '(');
+            cg_out_str(g_cg_inline_code, params);
+            cg_out_s(g_cg_inline_code, ") {\n");
+            cg_append_function_body(g_cg_inline_code);
+            cg_out_s(g_cg_inline_code, "}\n\n");
+            g_cg_curspec = NO_ID;
+            g_cg_emiter = false;
+            g_cg_markers = false;
+            return;
+        } else {
+            cg_out_s(g_cg_protos, cg_vis_fn());
+            cg_out_s(g_cg_protos, cg_fn_attrs(sp_id));
+            cg_out_s(g_cg_protos, cg_purity_attr(sp_id));
+            cg_out_str(g_cg_protos, ret);
+            cg_out_c(g_cg_protos, ' ');
+            cg_out_str(g_cg_protos, name);
+            cg_out_c(g_cg_protos, '(');
+            cg_out_str(g_cg_protos, pdecl);
+            cg_out_s(g_cg_protos, ");\n");
+        }
+    }
     let noff = g_cg_spectext_names.len as u32;
     g_cg_spectext_names.push(name);
     let begin_pos = g_cg_code.len;
@@ -4172,6 +4229,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
         let sp_id = g_cg_livespecs[li];
         let sf = g_ast_fns[g_tc_specs[sp_id as i64].fn_id as i64];
         if (sf.flags2 & FNF2_TASK_FLOW) != 0 { li += 1; continue; }
+        if cg_shard_inline_cand(sp_id) { li += 1; continue; }
         let ret = cg_sig_ret(sp_id);
         let params = cg_sig_params(sp_id, false, false);
         cg_out_s(g_cg_protos, cg_vis_fn());
@@ -4405,6 +4463,11 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     g_cg_result.append(g_cg_e_buf4[..]);
     cg_out_s(g_cg_result, "\n#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)\n#define K_ATTR_CONST __attribute__((const))\n#define K_ATTR_PURE __attribute__((pure))\n#else\n#define K_ATTR_CONST\n#define K_ATTR_PURE\n#endif\n\n/* ---- prototypes ---- */\n");
     g_cg_result.append(g_cg_protos[..]);
+    if g_cg_opts.split_c > 1 && g_cg_inline_code.len > 0 {
+        cg_out_s(g_cg_result, "\n/* ---- inline helpers ---- */\n");
+        g_cg_result.append(g_cg_inline_protos[..]);
+        g_cg_result.append(g_cg_inline_code[..]);
+    }
     if g_cg_opts.split_c <= 1 {
         cg_out_s(g_cg_result, "\n/* ---- code ---- */\n");
         g_cg_result.append(g_cg_callable_code[..]);

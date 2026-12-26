@@ -124,6 +124,59 @@ def main() -> int:
             )
             assert rb.returncode != 0 and "1..64" in (rb.stderr + rb.stdout), (bad, rb.returncode, rb.stderr)
 
+        # 6. `k build --split-c 4 -j 4` parallel sharded build + warm cache hit + incremental edit + --dry-run
+        kb_exe = root / ("kbuild_sharded" + tc.EXE_SUFFIX)
+        env_kb = dict(**__import__("os").environ, K_HOME=str(root / "k_home"))
+        r_dry = subprocess.run(
+            [str(k_bin), "build", "--split-c", "4", "-j", "2", "--dry-run", "--stdlib", str(STDLIB), "-o", str(kb_exe), str(src)],
+            capture_output=True, text=True, env=env_kb,
+        )
+        assert r_dry.returncode == 0, r_dry.stderr + r_dry.stdout
+        assert "00.c" in r_dry.stdout and "03.c" in r_dry.stdout, r_dry.stdout
+
+        r_kb1 = subprocess.run(
+            [str(k_bin), "build", "--split-c", "4", "-j", "4", "-v", "--stdlib", str(STDLIB), "-o", str(kb_exe), str(src)],
+            capture_output=True, text=True, env=env_kb,
+        )
+        assert r_kb1.returncode == 0, f"k build --split-c 4 failed:\n{r_kb1.stdout}\n{r_kb1.stderr}"
+        out_kb1 = subprocess.run([str(kb_exe)], capture_output=True, text=True, check=True).stdout.strip()
+        assert out_kb1 == out_single, f"{out_kb1!r} != {out_single!r}"
+
+        # Warm rebuild: all 4 shards hit content-hashed object cache
+        r_kb2 = subprocess.run(
+            [str(k_bin), "build", "--split-c", "4", "-j", "auto", "-v", "--stdlib", str(STDLIB), "-o", str(kb_exe), str(src)],
+            capture_output=True, text=True, env=env_kb,
+        )
+        assert r_kb2.returncode == 0, r_kb2.stdout + r_kb2.stderr
+        assert "all 4 C shards cached" in (r_kb2.stdout + r_kb2.stderr), r_kb2.stdout + r_kb2.stderr
+
+        # Incremental edit: modify helper_a body and rebuild -> updated output
+        src.write_text(src.read_text(encoding="utf-8").replace("x * 3 + 1", "x * 3 + 2"), encoding="utf-8")
+        r_kb3 = subprocess.run(
+            [str(k_bin), "build", "--split-c", "4", "--stdlib", str(STDLIB), "-o", str(kb_exe), str(src)],
+            capture_output=True, text=True, env=env_kb,
+        )
+        assert r_kb3.returncode == 0, r_kb3.stdout + r_kb3.stderr
+        out_kb3 = subprocess.run([str(kb_exe)], capture_output=True, text=True, check=True).stdout.strip()
+        assert out_kb3 == "acc=29 fact=720 len=5", repr(out_kb3)
+
+        # Standalone `k build --split-c 3 --standalone`
+        kb_st = root / ("kbuild_standalone" + tc.EXE_SUFFIX)
+        r_kbs = subprocess.run(
+            [str(k_bin), "build", "--split-c=3", "--standalone", "--stdlib", str(STDLIB), "-o", str(kb_st), str(src)],
+            capture_output=True, text=True, env=env_kb,
+        )
+        assert r_kbs.returncode == 0, r_kbs.stdout + r_kbs.stderr
+        out_kbs = subprocess.run([str(kb_st)], capture_output=True, text=True, check=True).stdout.strip()
+        assert out_kbs == "acc=29 fact=720 len=5", repr(out_kbs)
+
+        # Invalid --jobs bounds rejected cleanly
+        r_badj = subprocess.run(
+            [str(k_bin), "build", "--split-c", "2", "--jobs", "99", "--stdlib", str(STDLIB), "-o", str(kb_st), str(src)],
+            capture_output=True, text=True, env=env_kb,
+        )
+        assert r_badj.returncode != 0 and "1..64" in (r_badj.stderr + r_badj.stdout), (r_badj.returncode, r_badj.stderr)
+
     print("cli_split_c_e2e: ALL PASSED")
     return 0
 

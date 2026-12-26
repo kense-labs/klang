@@ -370,6 +370,8 @@ var g_cg_pdata:            u8[>..]  = [];
 var g_cg_data:             u8[>..]  = [];
 var g_cg_gblock:           u8[>..]  = [];
 var g_cg_protos:           u8[>..]  = [];
+var g_cg_inline_protos:    u8[>..]  = [];
+var g_cg_inline_code:      u8[>..]  = [];
 var g_cg_callable_code:    u8[>..]  = [];
 var g_cg_dispcode:         u8[>..]  = [];
 var g_cg_task_holder_code: u8[>..]  = [];
@@ -736,6 +738,8 @@ fn cg_reset() {
     g_cg_data.clear();
     g_cg_gblock.clear();
     g_cg_protos.clear();
+    g_cg_inline_protos.clear();
+    g_cg_inline_code.clear();
     g_cg_callable_code.clear();
     g_cg_dispcode.clear();
     g_cg_task_holder_code.clear();

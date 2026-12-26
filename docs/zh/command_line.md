@@ -353,7 +353,7 @@ cc -O2 tour.c k_runtime.o -o tour -lm -pthread
 | 选项 | 说明 |
 |---|---|
 | `-o out.c` | 写出程序的 C 代码，不运行它。 |
-| `--split-c N` | 将生成的 C 代码拆分为共享头文件 `out_common.h` 与 `N` 个均衡编译单元（`out_00.c`..`out_{N-1}.c`，`1 <= N <= 64`），用于多核并行 C 编译与控制单文件体积。 |
+| `--split-c N` | 将生成的 C 代码拆分为共享头文件 `out_common.h` 与 `N` 个均衡编译单元（`out_00.c`..`out_{N-1}.c`，`1 <= N <= 64`），同时支持 `-o out.c` 与 `k build`（多核并行编译各分片并按内容哈希增量缓存目标文件，可用 `-j N` / `--jobs N|auto` 控制并发数）。 |
 | `--standalone` | 写出包含完整运行时的 C 代码，可独立完成编译：`cc -O2 tour.c -o tour -lm -pthread`。 |
 | `--header out.h` | 同时为 C 宿主生成一个头文件，声明程序中的所有 `export fn`（至少需要有一个导出函数）。此时生成的 C 代码不包含 `main`：宿主调用一次 `k_init(argc, argv)` 来运行程序的 `main`，随后即可调用各导出函数；`k_exit()` 用于结束程序，之后仍可再次调用 `k_init` 重新启动它。 |
 | `--include header.h` | 让生成的 C 代码包含该头文件，用于针对生成的类型编写小型垫片代码（规范 §7.10）。可重复指定。 |

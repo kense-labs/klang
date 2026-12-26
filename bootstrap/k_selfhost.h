@@ -89,12 +89,6 @@ typedef struct { uint8_t e[32]; } a32_u8;
 
 typedef struct { int32_t e[32]; } a32_i32;
 
-typedef struct { uint32_t e[32768]; } a32768_u32;
-
-typedef struct { int32_t e[32768]; } a32768_i32;
-
-typedef struct { AstSpan_g e[32768]; } a32768_AstSpan_g;
-
 typedef struct { uint64_t e[128]; } a128_u64;
 
 typedef struct { int32_t e[256]; } a256_i32;
@@ -172,8 +166,6 @@ struct CgStr_g {
 typedef ShSha256State_g *r_ShSha256State_g K_ALIGN1;
 typedef struct { k_u32 *data; int64_t len; } sl_u32;
 
-typedef struct ParseState_g ParseState_g;
-typedef ParseState_g *r_ParseState_g K_ALIGN1;
 typedef struct AstMark_g AstMark_g;
 struct AstMark_g {
     int64_t types_g;
@@ -192,6 +184,8 @@ struct AstMark_g {
     uint8_t has_main_g;
 };
 
+typedef struct ParseState_g ParseState_g;
+typedef ParseState_g *r_ParseState_g K_ALIGN1;
 typedef struct Tok_g Tok_g;
 struct Tok_g {
     uint8_t kind_g;
@@ -398,16 +392,6 @@ struct TcRootCp_g {
     int64_t globs_base_g;
 };
 
-typedef struct TcDest_g TcDest_g;
-struct TcDest_g {
-    TcRoots_g roots_g;
-    uint32_t result_spec_g;
-    int32_t result_index_g;
-    uint32_t reached_g;
-    int32_t used_slot_g;
-    uint8_t flags_g;
-};
-
 typedef struct TcVar_g TcVar_g;
 struct TcVar_g {
     AstSpan_g name_g;
@@ -462,6 +446,16 @@ struct TcVar_g {
 };
 
 typedef TcRoots_g *r_TcRoots_g K_ALIGN1;
+typedef struct TcDest_g TcDest_g;
+struct TcDest_g {
+    TcRoots_g roots_g;
+    uint32_t result_spec_g;
+    int32_t result_index_g;
+    uint32_t reached_g;
+    int32_t used_slot_g;
+    uint8_t flags_g;
+};
+
 typedef struct TcCastAlt_g TcCastAlt_g;
 struct TcCastAlt_g {
     uint32_t node_id_g;
@@ -544,18 +538,6 @@ struct TcDecoEntry_g {
     int32_t fileidx_g;
     uint32_t line_g;
     uint32_t col_g;
-};
-
-typedef struct TcFnValBind_g TcFnValBind_g;
-struct TcFnValBind_g {
-    AstSpan_g name_g;
-    uint32_t fn_id_g;
-    uint32_t fv_node_g;
-    uint32_t lex_spec_g;
-    int32_t lex_frame_g;
-    int32_t depth_g;
-    uint32_t set_off_g;
-    uint32_t set_len_g;
 };
 
 typedef struct AstCallData_g AstCallData_g;
@@ -889,7 +871,6 @@ struct BceLin_g {
     uint8_t exact_g;
 };
 
-typedef BceLin_g *r_BceLin_g K_ALIGN1;
 typedef struct BceSpan_g BceSpan_g;
 typedef struct { BceSpan_g *data; int64_t len; } sl_BceSpan_g;
 
@@ -1024,6 +1005,7 @@ struct VnCtx_g {
     k_rref qid_stack_g;
 };
 
+typedef struct VnVarInfo_g VnVarInfo_g;
 typedef struct I128_g I128_g;
 struct I128_g {
     uint8_t neg_g;
@@ -1031,7 +1013,6 @@ struct I128_g {
     uint64_t lo_g;
 };
 
-typedef struct VnVarInfo_g VnVarInfo_g;
 struct VnVarInfo_g {
     I128_g lo_g;
     I128_g hi_g;
@@ -1046,16 +1027,6 @@ struct VnVarInfo_g {
     uint8_t op_kind_g;
     uint32_t op_a_g;
     uint32_t op_b_g;
-};
-
-typedef struct VnNode_g VnNode_g;
-struct VnNode_g {
-    uint8_t kind_g;
-    uint32_t a_g;
-    uint32_t b_g;
-    uint32_t c_g;
-    int32_t aux_g;
-    I128_g val_g;
 };
 
 typedef struct VnPolyRef_g VnPolyRef_g;
@@ -1210,16 +1181,6 @@ struct CgStrSlot_g {
     uint32_t val_g;
 };
 
-typedef struct TcTaskSlotLoan_g TcTaskSlotLoan_g;
-struct TcTaskSlotLoan_g {
-    uint32_t owner_g;
-    int32_t field_g;
-    uint32_t local_g;
-    int32_t operand_g;
-    uint32_t type_id_g;
-    uint8_t graph_g;
-};
-
 typedef struct CgLoc_g CgLoc_g;
 struct CgLoc_g {
     CgStr_g s_g;
@@ -1241,16 +1202,6 @@ struct CgLoc_g {
 };
 
 typedef CgLoc_g *r_CgLoc_g K_ALIGN1;
-typedef struct CgStackSave_g CgStackSave_g;
-struct CgStackSave_g {
-    CgStr_g stack_g;
-    CgStr_g base_g;
-    uint32_t owner_g;
-    uint8_t task_owned_g;
-    CgStr_g init_base_g;
-    uint8_t initializing_g;
-};
-
 typedef struct CgArrView_g CgArrView_g;
 struct CgArrView_g {
     CgStr_g elems_g;
@@ -1276,19 +1227,6 @@ typedef struct CgRelFacts_g CgRelFacts_g;
 struct CgRelFacts_g {
     uint8_t nonnull_g;
     uint8_t apart_g;
-};
-
-typedef struct CgNrvoDest_g CgNrvoDest_g;
-struct CgNrvoDest_g {
-    uint32_t ep_g;
-    CgStr_g stk_g;
-    CgStr_g lenlv_g;
-    int8_t ls_g;
-    uint8_t prefix_g;
-    uint8_t inlined_g;
-    uint8_t fo_g;
-    CgStr_g pref_g;
-    CgStr_g hdr_g;
 };
 
 typedef struct CgSrcElems_g CgSrcElems_g;
@@ -1604,30 +1542,6 @@ struct LspRawOcc_g {
     uint32_t call_nid_g;
 };
 
-typedef struct AstFieldInit_g AstFieldInit_g;
-struct AstFieldInit_g {
-    AstSpan_g name_g;
-    uint32_t val_g;
-    int32_t ebind_g;
-    uint32_t accessor_owner_g;
-    uint8_t from_default_g;
-};
-
-typedef struct AstMatchArm_g AstMatchArm_g;
-struct AstMatchArm_g {
-    uint8_t is_wildcard_g;
-    uint8_t byref_g;
-    uint8_t generated_g;
-    uint8_t is_slice_pat_g;
-    uint8_t has_rest_g;
-    uint32_t items_off_g;
-    uint32_t items_len_g;
-    AstSpan_g binder_g;
-    uint32_t guard_expr_g;
-    uint32_t body_g;
-    uint32_t expansion_g;
-};
-
 typedef struct LspOcc_g LspOcc_g;
 struct LspOcc_g {
     uint8_t kind_g;
@@ -1722,11 +1636,6 @@ struct CliDiagBag_g {
 
 typedef struct ShTc_g ShTc_g;
 typedef ShTc_g *r_ShTc_g K_ALIGN1;
-typedef struct hash_Crc32_g4 hash_Crc32_g4;
-struct hash_Crc32_g4 {
-    uint32_t state_g;
-};
-
 typedef struct ShBuildOpts_g ShBuildOpts_g;
 struct ShBuildOpts_g {
     uint8_t debug_g;
@@ -1742,6 +1651,8 @@ struct ShBuildOpts_g {
     uint8_t native_cpu_g;
     uint8_t coverage_g;
     uint8_t instrument_runtime_g;
+    int64_t split_c_g;
+    int64_t jobs_g;
 };
 
 typedef struct KpTask_g KpTask_g;
@@ -1772,21 +1683,6 @@ struct ed25519_Point_g7 {
 };
 
 typedef ed25519_Point_g7 *r_ed25519_Point_g7 K_ALIGN1;
-typedef struct DapVarHandle_g DapVarHandle_g;
-struct DapVarHandle_g {
-    int64_t kind_g;
-    int64_t frame_id_g;
-    int64_t fields_off_g;
-    int64_t fields_len_g;
-    uint64_t data_addr_g;
-    int64_t count_g;
-    int64_t elem_size_g;
-    DapSpan_g elem_type_g;
-    uint8_t elem_bytes_g;
-    int64_t var_addrs_off_g;
-    int64_t var_addrs_len_g;
-};
-
 typedef struct DapDecodedVal_g DapDecodedVal_g;
 struct DapDecodedVal_g {
     DapSpan_g text_g;
@@ -2215,6 +2111,21 @@ struct AstForData_g {
     uint32_t invs_len_g;
 };
 
+typedef struct AstMatchArm_g AstMatchArm_g;
+struct AstMatchArm_g {
+    uint8_t is_wildcard_g;
+    uint8_t byref_g;
+    uint8_t generated_g;
+    uint8_t is_slice_pat_g;
+    uint8_t has_rest_g;
+    uint32_t items_off_g;
+    uint32_t items_len_g;
+    AstSpan_g binder_g;
+    uint32_t guard_expr_g;
+    uint32_t body_g;
+    uint32_t expansion_g;
+};
+
 typedef struct AstStructLitData_g AstStructLitData_g;
 struct AstStructLitData_g {
     uint32_t type_id_g;
@@ -2222,6 +2133,15 @@ struct AstStructLitData_g {
     uint32_t inits_off_g;
     uint32_t inits_len_g;
     uint32_t spread_g;
+};
+
+typedef struct AstFieldInit_g AstFieldInit_g;
+struct AstFieldInit_g {
+    AstSpan_g name_g;
+    uint32_t val_g;
+    int32_t ebind_g;
+    uint32_t accessor_owner_g;
+    uint8_t from_default_g;
 };
 
 typedef struct { AstSpan_g *data; int64_t len; } sl_AstSpan_g;
@@ -2447,6 +2367,18 @@ typedef struct TcPairSlot_g TcPairSlot_g;
 struct TcPairSlot_g {
     uint64_t key_g;
     uint8_t val_g;
+};
+
+typedef struct TcFnValBind_g TcFnValBind_g;
+struct TcFnValBind_g {
+    AstSpan_g name_g;
+    uint32_t fn_id_g;
+    uint32_t fv_node_g;
+    uint32_t lex_spec_g;
+    int32_t lex_frame_g;
+    int32_t depth_g;
+    uint32_t set_off_g;
+    uint32_t set_len_g;
 };
 
 typedef struct TcBind_g TcBind_g;
@@ -3008,6 +2940,16 @@ struct TlSavedBorrow_g {
     int32_t operand_g;
 };
 
+typedef struct TcTaskSlotLoan_g TcTaskSlotLoan_g;
+struct TcTaskSlotLoan_g {
+    uint32_t owner_g;
+    int32_t field_g;
+    uint32_t local_g;
+    int32_t operand_g;
+    uint32_t type_id_g;
+    uint8_t graph_g;
+};
+
 typedef struct TlStep_g TlStep_g;
 struct TlStep_g {
     uint32_t read_head_g;
@@ -3187,6 +3129,7 @@ struct BceDerivedUndo_g {
     BceTerm_g term_g;
 };
 
+typedef BceLin_g *r_BceLin_g K_ALIGN1;
 typedef struct BceClaimCheck_g BceClaimCheck_g;
 struct BceClaimCheck_g {
     uint32_t spec_id_g;
@@ -3244,6 +3187,16 @@ typedef struct VnAstBind_g VnAstBind_g;
 struct VnAstBind_g {
     uint32_t vid_g;
     uint32_t vn_id_g;
+};
+
+typedef struct VnNode_g VnNode_g;
+struct VnNode_g {
+    uint8_t kind_g;
+    uint32_t a_g;
+    uint32_t b_g;
+    uint32_t c_g;
+    int32_t aux_g;
+    I128_g val_g;
 };
 
 typedef struct VnLoopVc_g VnLoopVc_g;
@@ -3469,6 +3422,19 @@ struct CgTaskCode_g {
     uint8_t valid_g;
 };
 
+typedef struct CgNrvoDest_g CgNrvoDest_g;
+struct CgNrvoDest_g {
+    uint32_t ep_g;
+    CgStr_g stk_g;
+    CgStr_g lenlv_g;
+    int8_t ls_g;
+    uint8_t prefix_g;
+    uint8_t inlined_g;
+    uint8_t fo_g;
+    CgStr_g pref_g;
+    CgStr_g hdr_g;
+};
+
 typedef struct CgMangleOwner_g CgMangleOwner_g;
 struct CgMangleOwner_g {
     uint32_t type_id_g;
@@ -3550,6 +3516,16 @@ struct CgFieldView_g {
     CgStr_g hbase_g;
     CgStr_g hlen_g;
     uint8_t active_g;
+};
+
+typedef struct CgStackSave_g CgStackSave_g;
+struct CgStackSave_g {
+    CgStr_g stack_g;
+    CgStr_g base_g;
+    uint32_t owner_g;
+    uint8_t task_owned_g;
+    CgStr_g init_base_g;
+    uint8_t initializing_g;
 };
 
 typedef struct CgTopRegion_g CgTopRegion_g;
@@ -4285,6 +4261,11 @@ struct CliDiagFix_g {
     int64_t ecol_g;
 };
 
+typedef struct hash_Crc32_g4 hash_Crc32_g4;
+struct hash_Crc32_g4 {
+    uint32_t state_g;
+};
+
 typedef struct { sl_u8 e[9]; } a9_sl_u8;
 
 typedef struct { sl_u8 e[10]; } a10_sl_u8;
@@ -4355,6 +4336,21 @@ struct DapFn_g {
     int64_t end_line_g;
     int64_t locals_off_g;
     int64_t locals_len_g;
+};
+
+typedef struct DapVarHandle_g DapVarHandle_g;
+struct DapVarHandle_g {
+    int64_t kind_g;
+    int64_t frame_id_g;
+    int64_t fields_off_g;
+    int64_t fields_len_g;
+    uint64_t data_addr_g;
+    int64_t count_g;
+    int64_t elem_size_g;
+    DapSpan_g elem_type_g;
+    uint8_t elem_bytes_g;
+    int64_t var_addrs_off_g;
+    int64_t var_addrs_len_g;
 };
 
 typedef struct DapLocal_g DapLocal_g;

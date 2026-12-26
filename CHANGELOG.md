@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Compiler/Verifier 2.1×–3.9× Additional Speedup, `k build --split-c` Parallel Builds, Native Parity & Runtime Sync
+
+- **Synchronized `src/runtime_inline.h` (`k --gen-runtime-header`)**:
+  - Regenerated `src/runtime_inline.h` (`859,746` bytes) from `src/runtime/*`, removing the stale `fflush(NULL)` copy and synchronizing `K_PROG_TLS`, `k_provide_{net,console}_*`, and `k_simd_detect` fault-injection support.
+- **Compiler & Verifier Second-Wave Performance Optimization (`src/k/compiler/{tc_state,tc_shrink,tc_ownership,tc_safety,cg_state,cg_emit,cg_frames}.k`)**:
+  - Upgraded `tc_blk_last_use_exact` and `tc_loop_mentions_exact` to lazily allocated 4,096-slot / 3,072-ident exact open-addressing tables (`tc_hash12_slot` SMT-verified in `selfhost.k`, also removing `1.2 MB` from `k_globals_t`), added $O(1)$ `g_tc_blk_has_defer` skipping, enabled caching for 2-statement blocks, and rewrote `tc_node_exposes` as a single-pass 3-state walk.
+  - Replaced 16-round full-AST `cap_infer_node` re-walks with single-pass `cap_collect_node` + integer edge-list fixed-point propagation (`cap_propagate_mask` SMT-verified with `prove(...) by(bit_vector)`).
+  - Replaced full `g_tc_vars` scans in `tc_unthread_class` with a compact `g_tc_threaded_vars` index.
+  - Restored `static K_INLINE` (`SPF_CINLINE`, 706 hot helpers) in `<stem>_common.h` for `--split-c > 1` builds (with `cg_merge_specs()` call-site rewriting in `cg_frames.k`), eliminating cross-shard call & TLS prologue overhead.
+  - Measured Release (`-O3`) speedup on `src/k/selfhost.k`: `k check` **`7.27s` → `3.42s`** (`2.13×` faster; `4.63×` vs. pre-optimization `15.84s`), `k verify --solver builtin --stats` **`14.17s` → `3.60s`** (`3.94×` faster), full `-O2 --split-c 8` self-host codegen **`4.77s`**.
+- **Parallel Multi-Core `k build --split-c <N> [-j N|auto]` & Incremental Shard Object Cache (`src/k/{build_flags,build_driver,cli_main,cli_help}.k`, `test/cli_split_c_e2e.py`, `docs/{,zh/}command_line.md`)**:
+  - Enabled `--split-c <N>` (`1..64`) and `-j` / `--jobs N|auto` on `k build`, compiling C shards concurrently via `proc_spawn_ex` (`bd_clamp_shard_jobs` SMT-verified in `selfhost.k`) into content-addressed per-shard `.o`/`.obj` cache entries (`<builddir>/shards/s<ii>_<sha256>.{o,obj}`) across GCC, Clang, MSVC `cl.exe`, `clang-cl`, and WASI.
+- **Native Backend `--backend=native` Parity (`src/k/compiler/mc_lower.k`, `test/diff_backends.py`)**:
+  - Implemented `format(buf, ...)`, `resize(n[, fill])`, `pop_n(count)`, and `print(...)` for non-`u8` arrays/slices (`[e0, e1, ...]`), structs (`Name { v1, v2 }`), enums (`Enum.Var` / `Var { ... }`), and narrowed variants (`TY_VARIANT`) across ARM64 (macOS + Linux) and x86_64 (Linux + Windows); `samples/20_life.k` now compiles 100% natively (0 fallbacks) and `diff_backends.py` passes **40/40** sections across all 5 backends.
+
 ### Runtime Safety, Compiler/LSP 6.9× Speedup, Sharded `--split-c` Codegen, Native `f"..."` Parity & Expanded `k fix`
 
 - **Runtime `stdin` Deadlock Fix on Exit/Abort (`src/runtime/runtime_impl.h`, `src/jit_runtime.c`, `test/runtime_kend_stdin_deadlock_test.py`)**:

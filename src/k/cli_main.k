@@ -714,7 +714,7 @@ fn cli_write_sharded_c(filename: const u8[:], c_predefs: const u8[:], c_head: co
                        extra_c_decls: const u8[:], embed_c: const u8[:],
                        c_usestasks:   bool, separate: bool, wasi: bool, coverage: bool,
                        cdefines_nul:  const u8[:], includes_nul: const u8[:],
-                       outfile:       const u8[:], nshards: i64, stats: bool,
+                       outfile:       const u8[:], nshards: i64, if_changed: bool, stats: bool,
                        msgs_to_stderr: bool, fatal_err: u8[>..]&) -> bool {
     let base = if sh_ends_with(outfile, ".c") { outfile[0..(outfile.len - 2)] } else { outfile };
     var slash: i64 = -1;
@@ -795,7 +795,9 @@ fn cli_write_sharded_c(filename: const u8[:], c_predefs: const u8[:], c_head: co
     }
     hdr.append(c_result);
     hdr.append("\n#endif /* K_SHARD_COMMON_H */\n");
-    if !fs_write_making_dirs(hdr_path[..], hdr[..]) {
+    let wrote_hdr = if if_changed { fs_write_file_if_changed(hdr_path[..], hdr[..]) }
+                    else { fs_write_making_dirs(hdr_path[..], hdr[..]) };
+    if !wrote_hdr {
         fatal_err.append("cannot write shard header: "); fatal_err.append(hdr_path[..]);
         return false;
     }
@@ -870,7 +872,9 @@ fn cli_write_sharded_c(filename: const u8[:], c_predefs: const u8[:], c_head: co
             }
             if extra_c_decls.len > 0 { buf.append(extra_c_decls); }
         }
-        if !fs_write_making_dirs(spath[..], buf[..]) {
+        let wrote_sh = if if_changed { fs_write_file_if_changed(spath[..], buf[..]) }
+                       else { fs_write_making_dirs(spath[..], buf[..]) };
+        if !wrote_sh {
             fatal_err.append("cannot write shard file: "); fatal_err.append(spath[..]);
             return false;
         }
@@ -1737,7 +1741,7 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                                                     g_cg_code[..], g_cg_unit_ends[..],
                                                     ext_c_decls[..], embed_c[..], usestasks, !cfg.standalone,
                                                     cfg.wasi, cfg.coverage, cdefines_nul, includes_nul[..],
-                                                    outfile[..], cfg.split_c, cfg.stats, cfg.msgs_to_stderr, fatal_err) {
+                                                    outfile[..], cfg.split_c, verb == "build", cfg.stats, cfg.msgs_to_stderr, fatal_err) {
                                 code = 1; done = true;
                             }
                         } else {
@@ -2191,7 +2195,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     var debug = false; var verbose = false;
     var optlevel: i64 = 2;
     var optset = false;
-    var split_c: i64 = 1;
+    var split_c:    i64 = 1;
+    var build_jobs: i64 = 0;
     var project_test = false; var locked = false;
     var fetch_mode: i64 = if verb[..] == "check" { 2 } else { 0 };
     var offline_requested = false;
@@ -2342,6 +2347,33 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
                 return cli_usage_error(verb[..], wants_json, m[..]);
             }
             split_c = scv as i64;
+        }
+        else if (arg == "-j" || arg == "--jobs") && i + 1 < a_off.len {
+            i += 1;
+            let raw = args_nul[a_off[i]..(a_off[i] + a_len[i])];
+            if sh_bytes_eq(raw, "auto") {
+                build_jobs = 0;
+            } else {
+                let ok_j, jv = sh_parse_u64_dec(raw);
+                if !ok_j || !cg_split_c_valid(jv as i64) {
+                    var m: u8[>..] = "--jobs takes 'auto' or an integer in 1..64, not "; m.append(raw);
+                    return cli_usage_error(verb[..], wants_json, m[..]);
+                }
+                build_jobs = jv as i64;
+            }
+        }
+        else if sh_starts_with(arg, "--jobs=") {
+            let raw = arg[7..arg.len];
+            if sh_bytes_eq(raw, "auto") {
+                build_jobs = 0;
+            } else {
+                let ok_j, jv = sh_parse_u64_dec(raw);
+                if !ok_j || !cg_split_c_valid(jv as i64) {
+                    var m: u8[>..] = "--jobs takes 'auto' or an integer in 1..64, not "; m.append(raw);
+                    return cli_usage_error(verb[..], wants_json, m[..]);
+                }
+                build_jobs = jv as i64;
+            }
         }
         else if sh_starts_with(arg, "--backend=") {
             let be = arg[10..arg.len];
@@ -2636,9 +2668,10 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         var rt_env: u8[>..] = [];
         let inst_rt = !wasi && !ape && env("K_INSTRUMENT_RUNTIME_DIR", rt_env) && rt_env.len > 0;
         buildopts = ShBuildOpts {
-            debug:  debug, verbose: verbose, dryrun: dryrun, standalone: standalone,
-            shared: shared, offline: fetch_mode == 2, wasi: wasi, ape: ape, opt_level: optlevel,
-            lto:    lto, native_cpu: native_cpu, coverage: coverage, instrument_runtime: inst_rt,
+            debug:   debug, verbose: verbose, dryrun: dryrun, standalone: standalone,
+            shared:  shared, offline: fetch_mode == 2, wasi: wasi, ape: ape, opt_level: optlevel,
+            lto:     lto, native_cpu: native_cpu, coverage: coverage, instrument_runtime: inst_rt,
+            split_c: split_c, jobs: build_jobs,
         };
         build_exe.append(outname[..]);
         outname.clear();
@@ -2752,8 +2785,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         write_stderr("--header requires C output for a single input file\n");
         return 1;
     }
-    if split_c > 1 && (jit || multitest || native_backend || verb[..] == "build") {
-        return cli_usage_error(verb[..], wants_json, "--split-c requires C output (-o out.c) for a single input file");
+    if split_c > 1 && (jit || multitest || native_backend) {
+        return cli_usage_error(verb[..], wants_json, "--split-c requires C output (-o out.c) or k build for a single input file");
     }
     let library = headername.len > 0 || shared;
     if multitest && (tokens || dumpfile.len > 0 || progargs_nul.len > 0 ||

@@ -2039,9 +2039,10 @@ recursive fn tc_unthread_class(cr: u32, why: AstSpan) {
         hi += 1;
     }
     // Also propagate unthreading to any child class roots created from `cr`
-    var vi: i64 = 0;
-    while vi < g_tc_vars.len {
-        if (g_tc_vars[vi].flags2 & VF2_THREADED) != 0 &&
+    var ti: i64 = 0;
+    while ti < g_tc_threaded_vars.len {
+        let vi = g_tc_threaded_vars[ti] as i64;
+        if vi < g_tc_vars.len && (g_tc_vars[vi].flags2 & VF2_THREADED) != 0 &&
            (g_tc_vars[vi].flags2 & VF2_UNTHREADED) == 0 {
             var p = g_tc_vars[vi].class_from;
             var steps: i32 = 0;
@@ -2057,7 +2058,7 @@ recursive fn tc_unthread_class(cr: u32, why: AstSpan) {
                 steps += 1;
             }
         }
-        vi += 1;
+        ti += 1;
     }
 }
 
@@ -3816,6 +3817,7 @@ fn tc_setup_spec_class_roots(spec_id: u32) {
                     thread_why:  cr_why,
                 });
                 g_tc_tmp_cls_vars[slot] = cr_id;
+                if (cr_fl2 & VF2_THREADED) != 0 { g_tc_threaded_vars.push(cr_id); }
                 if heir_of != NO_ID { tc_add_thread_heir(heir_of, cr_id); }
             }
             cr = g_tc_tmp_cls_vars[slot];
@@ -3961,6 +3963,7 @@ fn tc_setup_spec_class_roots(spec_id: u32) {
                         gselems_len: va.gselems_len,
                         class_idx:   va.cls,
                     });
+                    if (vcr_fl2 & VF2_THREADED) != 0 { g_tc_threaded_vars.push(vcr_id); }
                     g_tc_tmp_cls_vars[vslot] = vcr_id;
                 }
                 vr = g_tc_tmp_cls_vars[vslot];

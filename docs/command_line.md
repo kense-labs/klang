@@ -535,7 +535,7 @@ against it (`k version` prints the runtime's hash, which must match).
 | Option | What it does |
 |---|---|
 | `-o out.c` | Write the program's C, and do not run it. |
-| `--split-c N` | Split C output into `out_common.h` plus `N` balanced translation units (`out_00.c`..`out_{N-1}.c`, `1 <= N <= 64`) for parallel C compilation and smaller source files. |
+| `--split-c N` | Split generated C into `out_common.h` plus `N` balanced translation units (`out_00.c`..`out_{N-1}.c`, `1 <= N <= 64`) for parallel C compilation. Works with both `-o out.c` and `k build` (compiling shards in parallel with per-shard content-hashed object caching, controllable with `-j N` / `--jobs N|auto`). |
 | `--standalone` | Write C that holds the whole runtime, and builds on its own: `cc -O2 tour.c -o tour -lm -pthread`. |
 | `--header out.h` | Also write a header for a C host, declaring the program's `export fn`s, of which there must be one at least. The C then has no `main`: the host calls `k_init(argc, argv)` once, which runs the program's `main`, and then calls the exported functions; `k_exit()` ends the program, after which `k_init` may start it again. |
 | `--include header.h` | Have the generated C include this header, for small shims written against the generated types (spec §7.10). May be repeated. |

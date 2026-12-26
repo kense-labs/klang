@@ -3762,6 +3762,45 @@ fn main() {
         verify_multi_backend(exe, v16_fstr, "hi K {v=42} -7 9 true 2.5", check_native=True)
         print("  [E2E PASS] v1.6 (match guards/..= + @derive(Default) + f-string interpolation across all 5 backends) verified")
 
+    # 40. Native backend parity: format(), resize(), pop_n(), and print() of arrays, structs & enums across all 5 backends
+    with tempfile.TemporaryDirectory(prefix="klang_nat_parity_") as td_np:
+        np_src = Path(td_np) / "native_parity.k"
+        np_src.write_text(
+            "struct Pt { x: i64, y: i64 }\n"
+            "enum Shape { Unit, Circle { r: i64 }, Rect { w: i64, h: i64 } }\n"
+            "fn main() {\n"
+            "    var buf: u8[>..] = [];\n"
+            "    format(buf, \"n=\", 42, \" ok=\", true, \" f=\", 2.5);\n"
+            "    print(buf);\n"
+            "    var g: i64[>..] = [];\n"
+            "    g.resize(5, 7);\n"
+            "    g[1] = 9;\n"
+            "    g.resize(3);\n"
+            "    g.pop_n(1);\n"
+            "    var lim: i32[..4] = [1, 2];\n"
+            "    lim.resize(4, 8);\n"
+            "    lim.pop_n(1);\n"
+            "    let fix: i64[3] = [10, 20, 30];\n"
+            "    let sl: const i64[:] = fix[1..3];\n"
+            "    print(g, \" \", lim, \" \", fix, \" \", sl);\n"
+            "    let p = Pt { x: 3, y: 4 };\n"
+            "    let s0 = Shape.Unit;\n"
+            "    let s1 = Shape.Circle { r: 5 };\n"
+            "    let s2 = Shape.Rect { w: 2, h: 6 };\n"
+            "    print(p, \" \", s0, \" \", s1, \" \", s2);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(
+            exe,
+            np_src,
+            "n=42 ok=true f=2.5\n"
+            "[7, 9] [1, 2, 8] [10, 20, 30] [20, 30]\n"
+            "Pt { 3, 4 } Shape.Unit Circle { 5 } Rect { 2, 6 }",
+            check_native=True,
+        )
+        print("  [E2E PASS] Native backend parity (format, resize, pop_n, array/struct/enum print across all 5 backends) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

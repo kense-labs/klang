@@ -6416,6 +6416,12 @@ fn cg_merge_specs() {
         g_cg_dispcode.clear();
         g_cg_dispcode.append(tmpd[..]);
     }
+    if g_cg_inline_code.len > 0 {
+        var tmpi: u8[>..] = [];
+        cg_mg_rewrite(g_cg_inline_code[..], group[..], kept[..], tmpi);
+        g_cg_inline_code.clear();
+        g_cg_inline_code.append(tmpi[..]);
+    }
     cg_mg_droplines(g_cg_protos, group[..], kept[..]);
     cg_mg_droplines(g_cg_data, group[..], kept[..]);
 }

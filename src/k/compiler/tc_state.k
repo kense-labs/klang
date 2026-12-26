@@ -1150,6 +1150,7 @@ var g_tc_tmp_dkeys:             i32[>..<]          = [];
 var g_tc_tmp_cls_vars:          u32[>..<]          = [];
 var g_tc_thread_heirs_p:        u32[>..<]          = [];
 var g_tc_thread_heirs_c:        u32[>..<]          = [];
+var g_tc_threaded_vars:         u32[>..<]          = [];
 var g_tc_thread_bounds:         i32                = 0;
 
 // Wave 4B shrink safety arenas & active stacks
@@ -1318,18 +1319,19 @@ var g_tc_esccont:        u8[>..<]             = []; // 0=unset, 1=false, 2=true
 var g_tc_hpr_cache:      u8[>..<]             = []; // 0=unset, 1=false, 2=true
 var g_tc_blk_lu_node:    u32[32]              = [NO_ID; 32];
 var g_tc_blk_lu_exact:   u8[32]               = [0; 32]; // 1 = exact AstSpan table (0 overflow), 0 = fallback
+var g_tc_blk_has_defer:  u8[32]               = [0; 32]; // 1 = block has at least one NK_DEFER statement
 var g_tc_blk_lu_cnt:     i32[32]              = [0; 32];
 var g_tc_blk_lu_cur_ep:  u32[32]              = [0; 32];
 var g_tc_blk_lu_epoch:   u32                  = 0;
-var g_tc_blk_lu_ep:      u32[32768]           = [0; 32768];
-var g_tc_blk_lu_tbl:     i32[32768]           = [-1; 32768];
-var g_tc_blk_lu_span:    AstSpan[32768]       = [AstSpan {}; 32768];
+var g_tc_blk_lu_ep:      u32[>..]             = [];      // lazily sized to 32 * 4096
+var g_tc_blk_lu_tbl:     i32[>..]             = [];
+var g_tc_blk_lu_span:    AstSpan[>..]         = [];
 var g_tc_loop_bm_node:   u32[32]              = [NO_ID; 32];
 var g_tc_loop_bm_exact:  u8[32]               = [0; 32]; // 1 = exact AstSpan set (0 overflow), 0 = bloom fallback
 var g_tc_loop_bm_cnt:    i32[32]              = [0; 32];
 var g_tc_loop_bm_bits:   u64[128]             = [0; 128];
-var g_tc_loop_ht_span:   AstSpan[32768]       = [AstSpan {}; 32768];
-var g_tc_loop_ht_ep:     u32[32768]           = [0; 32768];
+var g_tc_loop_ht_span:   AstSpan[>..]         = [];      // lazily sized to 32 * 4096
+var g_tc_loop_ht_ep:     u32[>..]             = [];
 var g_tc_loop_ht_cur_ep: u32[32]              = [0; 32];
 var g_tc_loop_ht_epoch:  u32                  = 0;
 // Intrusive O(1) hash chain parallel to g_tc_scope_vars for tc_lookup_local_var
@@ -1687,6 +1689,7 @@ fn tc_reset() {
     g_tc_cls_stores.clear();
     g_tc_thread_heirs_p.clear();
     g_tc_thread_heirs_c.clear();
+    g_tc_threaded_vars.clear();
     g_tc_thread_bounds = 0;
     g_tc_dests.clear();
     g_tc_tmp_rargs.clear();
@@ -1767,6 +1770,7 @@ fn tc_reset() {
     while bsi < 32 {
         g_tc_blk_lu_node[bsi] = NO_ID;
         g_tc_blk_lu_exact[bsi] = 0;
+        g_tc_blk_has_defer[bsi] = 0;
         g_tc_blk_lu_cnt[bsi] = 0;
         g_tc_blk_lu_cur_ep[bsi] = 0;
         g_tc_loop_bm_node[bsi] = NO_ID;

@@ -1860,9 +1860,23 @@ fn cap_of_extern(f: AstFn) -> u32 {
     return CAP_FFI;
 }
 
-// Collects required capability bitmask for `nid` using current `g_tc_spec_caps`,
-// subtracting capabilities lexically granted by enclosing `NK_PROVIDE` blocks.
-recursive fn cap_infer_node(nid: u32, granted: u32) -> u32 {
+pure fn cap_propagate_mask(cur: u32, callee: u32, allow: u32) -> u32
+    ensures exact: result == (cur | (callee & allow))
+{
+    let added: u32 = callee & allow;
+    let u:     u32 = cur | added;
+    ghost {
+        prove(((cur | added) & cur) == cur) by(bit_vector);
+        prove(((cur | added) & added) == added) by(bit_vector);
+    }
+    return u;
+}
+
+// Single-pass capability & call-edge collector for `caller_si`: returns direct capabilities
+// masked by `~granted`, and pushes dynamic callee edges `(caller_si, callee_si, ~granted)`
+// so the transitive fixed-point runs over integer edges without re-walking ASTs.
+recursive fn cap_collect_node(nid: u32, granted: u32, caller_si: u32,
+                              ecaller: u32[>..]&, ecallee: u32[>..]&, eallow: u32[>..]&) -> u32 {
     if nid == NO_ID || nid >= g_ast_nodes.len { return 0; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
@@ -1870,7 +1884,7 @@ recursive fn cap_infer_node(nid: u32, granted: u32) -> u32 {
         return 0;
     }
     if k == NK_PROVIDE {
-        return cap_infer_node(n.a, granted | n.flags);
+        return cap_collect_node(n.a, granted | n.flags, caller_si, ecaller, ecallee, eallow);
     }
     var mask: u32 = 0;
     if k == NK_CALL {
@@ -1891,84 +1905,94 @@ recursive fn cap_infer_node(nid: u32, granted: u32) -> u32 {
                 mask = mask | cap_of_extern(csf);
             } else if (csf.flags2 & FNF2_HAS_NEEDS) != 0 {
                 mask = mask | csf.caps_mask;
-            } else if ci.spec_id < g_tc_spec_caps.len {
-                mask = mask | g_tc_spec_caps[ci.spec_id as i64];
+            } else if ci.spec_id != caller_si {
+                ecaller.push(caller_si);
+                ecallee.push(ci.spec_id);
+                eallow.push(~granted);
             }
         }
         if has_cinfo && ci.dispatch_len > 0 {
             var di: u32 = 0;
             while di < ci.dispatch_len {
                 let dsp = g_tc_spec_ids[(ci.dispatch_off + di) as i64];
-                if dsp != NO_ID && dsp < g_tc_spec_caps.len {
-                    mask = mask | g_tc_spec_caps[dsp as i64];
+                if dsp != NO_ID && dsp < g_tc_specs.len && dsp != caller_si {
+                    ecaller.push(caller_si);
+                    ecallee.push(dsp);
+                    eallow.push(~granted);
                 }
                 di += 1;
             }
         }
-        mask = mask | cap_infer_node(n.a, granted);
+        mask = mask | cap_collect_node(n.a, granted, caller_si, ecaller, ecallee, eallow);
         var ai: u32 = 0;
         while ai < cd.args_len {
-            mask = mask | cap_infer_node(g_ast_node_ids[(cd.args_off + ai) as i64], granted);
+            mask = mask | cap_collect_node(g_ast_node_ids[(cd.args_off + ai) as i64], granted, caller_si, ecaller, ecallee, eallow);
             ai += 1;
         }
         if has_cinfo && ci.fv_body != NO_ID {
-            mask = mask | cap_infer_node(ci.fv_body, granted);
+            mask = mask | cap_collect_node(ci.fv_body, granted, caller_si, ecaller, ecallee, eallow);
         }
         return mask & (~granted);
     }
     if k == NK_BLOCK {
         var i: u32 = 0;
         while i < n.b {
-            mask = mask | cap_infer_node(g_ast_node_ids[(n.a + i) as i64], granted);
+            mask = mask | cap_collect_node(g_ast_node_ids[(n.a + i) as i64], granted, caller_si, ecaller, ecallee, eallow);
             i += 1;
         }
-        mask = mask | cap_infer_node(n.c, granted);
+        mask = mask | cap_collect_node(n.c, granted, caller_si, ecaller, ecallee, eallow);
         return mask & (~granted);
     }
     if k == NK_VARDECL {
         let vd = g_ast_vardecls[n.b as i64];
         var i: u32 = 0;
         while i < vd.inits_len {
-            mask = mask | cap_infer_node(g_ast_node_ids[(vd.inits_off + i) as i64], granted);
+            mask = mask | cap_collect_node(g_ast_node_ids[(vd.inits_off + i) as i64], granted, caller_si, ecaller, ecallee, eallow);
             i += 1;
         }
         return mask & (~granted);
     }
     if k == NK_IFEXPR || k == NK_SLICEEXPR {
-        mask = cap_infer_node(n.a, granted) | cap_infer_node(n.b, granted) | cap_infer_node(n.c, granted);
+        mask = cap_collect_node(n.a, granted, caller_si, ecaller, ecallee, eallow) |
+               cap_collect_node(n.b, granted, caller_si, ecaller, ecallee, eallow) |
+               cap_collect_node(n.c, granted, caller_si, ecaller, ecallee, eallow);
         return mask & (~granted);
     }
     if k == NK_MATCHEXPR {
-        mask = cap_infer_node(n.a, granted);
+        mask = cap_collect_node(n.a, granted, caller_si, ecaller, ecallee, eallow);
         var i: u32 = 0;
         while i < n.c {
-            mask = mask | cap_infer_node(g_ast_arms[(n.b + i) as i64].body, granted);
+            mask = mask | cap_collect_node(g_ast_arms[(n.b + i) as i64].body, granted, caller_si, ecaller, ecallee, eallow);
             i += 1;
         }
         return mask & (~granted);
     }
     if k == NK_WHILE || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
-        return (cap_infer_node(n.a, granted) | cap_infer_node(n.b, granted)) & (~granted);
+        return (cap_collect_node(n.a, granted, caller_si, ecaller, ecallee, eallow) |
+                cap_collect_node(n.b, granted, caller_si, ecaller, ecallee, eallow)) & (~granted);
     }
     if k == NK_FORLOOP {
         let fd = g_ast_fors[n.b as i64];
-        return (cap_infer_node(fd.iter, granted) | cap_infer_node(fd.body, granted)) & (~granted);
+        return (cap_collect_node(fd.iter, granted, caller_si, ecaller, ecallee, eallow) |
+                cap_collect_node(fd.body, granted, caller_si, ecaller, ecallee, eallow)) & (~granted);
     }
     if k == NK_RETURN {
         var i: u32 = 0;
         while i < n.b {
-            mask = mask | cap_infer_node(g_ast_node_ids[(n.a + i) as i64], granted);
+            mask = mask | cap_collect_node(g_ast_node_ids[(n.a + i) as i64], granted, caller_si, ecaller, ecallee, eallow);
             i += 1;
         }
         return mask & (~granted);
     }
     if k == NK_ARRAYLIT {
-        if (n.flags & NF_FLAG1) != 0 { mask = cap_infer_node(n.c, granted); }
-        else if (n.flags & NF_FLAG0) != 0 { mask = cap_infer_node(n.a, granted) | cap_infer_node(n.b, granted); }
-        else {
+        if (n.flags & NF_FLAG1) != 0 { mask = cap_collect_node(n.c, granted, caller_si, ecaller, ecallee, eallow); }
+        else if (n.flags & NF_FLAG0) != 0 {
+            mask = cap_collect_node(n.a, granted, caller_si, ecaller, ecallee, eallow) |
+                   cap_collect_node(n.b, granted, caller_si, ecaller, ecallee, eallow);
+        } else {
             var i: u32 = 0;
             while i < n.b {
-                mask = mask | cap_infer_node(g_ast_node_ids[(n.a + i) as i64], granted);
+                mask = mask | cap_collect_node(g_ast_node_ids[(n.a + i) as i64], granted, caller_si, ecaller, ecallee, eallow);
                 i += 1;
             }
         }
@@ -1976,22 +2000,22 @@ recursive fn cap_infer_node(nid: u32, granted: u32) -> u32 {
     }
     if k == NK_STRUCTLIT {
         let sd = g_ast_slits[n.b as i64];
-        if sd.spread != NO_ID { mask = mask | cap_infer_node(sd.spread, granted); }
+        if sd.spread != NO_ID { mask = mask | cap_collect_node(sd.spread, granted, caller_si, ecaller, ecallee, eallow); }
         var i: u32 = 0;
         while i < sd.inits_len {
-            mask = mask | cap_infer_node(g_ast_inits[(sd.inits_off + i) as i64].val, granted);
+            mask = mask | cap_collect_node(g_ast_inits[(sd.inits_off + i) as i64].val, granted, caller_si, ecaller, ecallee, eallow);
             i += 1;
         }
         return mask & (~granted);
     }
     if k == NK_CONSTFOR || k == NK_CONSTIF {
         let blk = g_tc_naux[nid as i64];
-        if blk != NO_ID { return cap_infer_node(blk, granted); }
+        if blk != NO_ID { return cap_collect_node(blk, granted, caller_si, ecaller, ecallee, eallow); }
         return 0;
     }
     if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY ||
        k == NK_ASCAST || k == NK_DOT || k == NK_BREAK || k == NK_INCDEC {
-        return cap_infer_node(n.a, granted);
+        return cap_collect_node(n.a, granted, caller_si, ecaller, ecallee, eallow);
     }
     return 0;
 }
@@ -2207,25 +2231,36 @@ fn tc_check_capabilities_program() {
         }
         si += 1;
     }
+    // 1. Single AST walk collecting direct capabilities + dynamic callee edges, then integer fixed point
+    var ecaller: u32[>..] = [];
+    var ecallee: u32[>..] = [];
+    var eallow:  u32[>..] = [];
+    si = 0;
+    while si < g_tc_specs.len {
+        let sp = g_tc_specs[si];
+        let sf = g_ast_fns[sp.fn_id as i64];
+        if (sp.flags & SPF_FAILED) == 0 && (sf.flags & (FNF_EXTERN | FNF_BROKEN | FNF_BROKEN_SIG)) == 0 &&
+           sp.body != NO_ID {
+            let direct = cap_collect_node(sp.body, 0, si as u32, ecaller, ecallee, eallow);
+            g_tc_spec_caps[si] = g_tc_spec_caps[si] | direct;
+        }
+        si += 1;
+    }
     var changed = true;
     var rounds: i64 = 0;
-    while changed && rounds < 16 {
+    while changed && rounds < 32 {
         changed = false;
         rounds += 1;
-        si = 0;
-        while si < g_tc_specs.len {
-            let sp = g_tc_specs[si];
-            let sf = g_ast_fns[sp.fn_id as i64];
-            if (sp.flags & SPF_FAILED) == 0 && (sf.flags & (FNF_EXTERN | FNF_BROKEN | FNF_BROKEN_SIG)) == 0 &&
-               sp.body != NO_ID {
-                let req = cap_infer_node(sp.body, 0);
-                let next = g_tc_spec_caps[si] | req;
-                if next != g_tc_spec_caps[si] {
-                    g_tc_spec_caps[si] = next;
-                    changed = true;
-                }
+        var ei: i64 = 0;
+        while ei < ecaller.len {
+            let cs = ecaller[ei] as i64;
+            let ds = ecallee[ei] as i64;
+            let next = cap_propagate_mask(g_tc_spec_caps[cs], g_tc_spec_caps[ds], eallow[ei]);
+            if next != g_tc_spec_caps[cs] {
+                g_tc_spec_caps[cs] = next;
+                changed = true;
             }
-            si += 1;
+            ei += 1;
         }
     }
     // 2. Enforce declared `needs { ... }` subsets (skip FNF_PURE so pure_visit emits exact v1.0 messages)

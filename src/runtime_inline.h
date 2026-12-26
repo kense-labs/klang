@@ -310,6 +310,26 @@ R"KRT(/* The linkage of everything the runtime defines outside this file. */
 #endif
 
 )KRT"
+R"KRT(/* Linkage of program-level TLS state shared across --split-c shards. */
+#ifdef K_SHARDED
+# ifdef K_SHARD_PRIMARY
+#  if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__TINYC__)
+#   define K_PROG_TLS __attribute__((visibility("hidden"))) K_TLS
+#  else
+#   define K_PROG_TLS K_TLS
+#  endif
+# else
+#  if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__TINYC__)
+#   define K_PROG_TLS __attribute__((visibility("hidden"))) extern K_TLS
+#  else
+#   define K_PROG_TLS extern K_TLS
+#  endif
+# endif
+#else
+# define K_PROG_TLS static K_TLS
+#endif
+
+)KRT"
 R"KRT(#define K_CAT_(a, b) a##b
 #define K_CAT(a, b) K_CAT_(a, b)
 #ifdef K_RUNTIME_VERSION
@@ -501,9 +521,10 @@ static inline int k_simd_detect(void) {
     if (r[0] < 0x80000001u) return 0;
     k_cpuid(0x80000001u, r);
     if (!(r[2] & (1u << 5))) return 0;                  /* LZCNT. */
+    if (k_rt_fi("rt.simd.sim_avx512")) { xcr0 |= 0xe0u; b7 |= (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31); }
+    if (k_rt_fi("rt.simd.no_avx512")) { xcr0 |= 0xe0u; b7 = 0; }
     if (K_SIMD < 2 || (xcr0 & 0xe0) != 0xe0) return 1; /* Opmask and ZMM state. */
-    if (k_rt_fi("rt.simd.no_avx512") ||
-        (b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
+    if ((b7 & (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) !=
         (1u << 16 | 1u << 17 | 1u << 28 | 1u << 30 | 1u << 31)) /* AVX512F, DQ, CD, BW, VL. */
         return 1;
     return 2;
@@ -1245,6 +1266,8 @@ R"KRT(K_API int64_t k_hardware_threads(void);
 
 )KRT"
 R"KRT(#if K_NEED_TASK_WAIT
+typedef int (*k_task_idle_advance_fn)(void);
+K_API void k_task_set_idle_advance(k_task_idle_advance_fn fn);
 K_API void *k_task_event_open(void);
 K_API void k_task_event_close(void *event);
 K_API void k_task_event_signal(void *event, uint32_t flags);
@@ -1257,6 +1280,11 @@ K_API uint32_t k_task_event_take_for(void *event, uint32_t millis);
 K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
                                void (*release)(void), void (*entry)(uint8_t *),
                                const void *args, int64_t argsize, int contained);
+typedef void *(*k_provide_capture_fn)(void);
+typedef void (*k_provide_attach_fn)(void *ctx);
+typedef void (*k_provide_detach_fn)(void *ctx);
+K_API void k_provide_set_thread_hooks(k_provide_capture_fn cap, k_provide_attach_fn att,
+                                      k_provide_detach_fn det);
 /* Whether the worker returned rather than aborted, once it has ended. Where
    `msg` is not NULL, the first such wait for a worker that aborted takes its
    message: `msg` and `len` are set to it, which the caller frees with
@@ -1300,8 +1328,8 @@ R"KRT(#ifndef K_RUNTIME_OBJECT
 R"KRT(/* The current thread program's stack block: every stack the compiler
    counted for it, reserved as the program starts (k_stack_block).
    k_sp-relative indices resolve through it. */
-static K_TLS k_stack *k_stks;
-static K_TLS int64_t k_nstks;
+K_PROG_TLS k_stack *k_stks;
+K_PROG_TLS int64_t k_nstks;
 
 )KRT"
 R"KRT(/* The current program instance's globals (k_spec.md 11.1), a struct the
@@ -1309,7 +1337,7 @@ R"KRT(/* The current program instance's globals (k_spec.md 11.1), a struct the
    copy of the globals its program uses, taken from the spawning instance
    at spawn like the arguments (11.2). No global is shared between program
    instances; the only C statics a program shares are read-only ones. */
-static K_TLS void *k_gl;
+K_PROG_TLS void *k_gl;
 
 )KRT"
 R"KRT(#define K_STACK(i) (&k_stks[i])
@@ -1591,6 +1619,8 @@ K_API int64_t k_fmt_quoted(uint8_t *dst, const uint8_t *s, int64_t n);
 )KRT"
 R"KRT(/* print(...) (§3.7): the whole line, rendered first, in one write. */
 K_API void k_out_bytes(const uint8_t *p, int64_t len);
+typedef int (*k_out_hook_fn)(const uint8_t *p, int64_t len);
+K_API void k_set_out_hook(k_out_hook_fn fn);
 
 )KRT"
 R"KRT(/* Byte search behind std's find_any and find_pair (runtime_impl.h): the
@@ -2551,7 +2581,10 @@ R"KRT(static K_NORETURN void k_end(int code) {
     k_jit_exit(code);
 #else
     if (!k_end_first()) k_park();
-    fflush(NULL);
+    /* Flush only stdout/stderr: fflush(NULL) locks every FILE* (including
+       stdin on macOS/BSD), deadlocking when a reader thread blocks on stdin. */
+    fflush(stdout);
+    fflush(stderr);
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
         if (k_current_thread_id < 0) exit(code);
         __llvm_profile_write_file();
@@ -4111,8 +4144,15 @@ R"KRT(K_API int64_t k_fmt_quoted(uint8_t *dst, const uint8_t *s, int64_t n) {
 }
 
 )KRT"
+R"KRT(static k_out_hook_fn g_k_out_hook;
+K_API void k_set_out_hook(k_out_hook_fn fn) { g_k_out_hook = fn; }
+
+)KRT"
 R"KRT(/* stdout is unbuffered (k_rt_start): each print is this one write. */
-K_API void k_out_bytes(const uint8_t *p, int64_t len) { fwrite(p, 1, (size_t)len, stdout); }
+K_API void k_out_bytes(const uint8_t *p, int64_t len) {
+    if (g_k_out_hook && g_k_out_hook(p, len)) return;
+    fwrite(p, 1, (size_t)len, stdout);
+}
 )KRT"
     ) },
     { "runtime_threads.h", string_view(
@@ -4313,12 +4353,25 @@ R"KRT(K_API void k_task_event_signal(void *opaque, uint32_t flags) {
 }
 
 )KRT"
+R"KRT(static K_TLS k_task_idle_advance_fn g_k_task_idle_advance;
+
+)KRT"
+R"KRT(K_API void k_task_set_idle_advance(k_task_idle_advance_fn fn) {
+    g_k_task_idle_advance = fn;
+}
+
+)KRT"
 R"KRT(K_API uint32_t k_task_event_take(void *opaque, int block) {
     k_task_event *event = (k_task_event *)opaque;
 #if !defined(_WIN32) && !defined(__TINYC__)
     if (!block && __atomic_load_n(&event->flags, __ATOMIC_ACQUIRE) == 0) return 0;
 #endif
     k_mutex_lock(&event->mutex);
+    if (block && !event->flags && g_k_task_idle_advance) {
+        k_mutex_unlock(&event->mutex);
+        (void)g_k_task_idle_advance();
+        k_mutex_lock(&event->mutex);
+    }
     if (block && !event->flags) {
         event->waiters++;
         while (!event->flags) k_cond_wait(&event->condition, &event->mutex);
@@ -4402,8 +4455,22 @@ R"KRT(typedef struct k_thread {
     void (*release)(void);
     void (*entry)(uint8_t *args);
     uint8_t *args;
+    void *provide_ctx;
     int contained;
 } k_thread;
+
+)KRT"
+R"KRT(static k_provide_capture_fn g_k_provide_capture;
+static k_provide_attach_fn g_k_provide_attach;
+static k_provide_detach_fn g_k_provide_detach;
+
+)KRT"
+R"KRT(K_API void k_provide_set_thread_hooks(k_provide_capture_fn cap, k_provide_attach_fn att,
+                                      k_provide_detach_fn det) {
+    g_k_provide_capture = cap;
+    g_k_provide_attach = att;
+    g_k_provide_detach = det;
+}
 
 )KRT"
 R"KRT(static k_thread *k_threads;
@@ -4475,12 +4542,14 @@ static void *k_thread_main(void *p)
     k_regions_begin(k_workerregions);
     k_native_stack_init();
     k_current_thread_id = t->id;
+    if (t->provide_ctx && g_k_provide_attach) g_k_provide_attach(t->provide_ctx);
     int aborted = 0;
     k_contained contain;
     memset(&contain, 0, sizeof contain);
     if (t->contained) aborted = k_run_contained(t, &contain);
     else t->run(t->entry, t->args);
     t->release();
+    if (t->provide_ctx && g_k_provide_detach) g_k_provide_detach(t->provide_ctx);
     free(t->args);
     k_release_regions();
 
@@ -4526,6 +4595,7 @@ R"KRT(K_API int64_t k_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     t->release = release;
     t->entry = entry;
     t->contained = contained;
+    t->provide_ctx = g_k_provide_capture ? g_k_provide_capture() : NULL;
     t->args = k_rt_fi("rt.thr.args_oom") ? NULL : (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);
@@ -5244,7 +5314,9 @@ R"KRT(static inline uint8_t k_ct_eq(sl_u8 a, sl_u8 b) {
         diff |= (uint64_t)(pa[i] ^ pb[i]);
     }
     K_CT_BARRIER_U64(diff);
-    return (uint8_t)(1u & (uint32_t)((diff - 1ull) >> 63));
+    uint64_t res = 1ull & ((diff - 1ull) >> 63);
+    K_CT_BARRIER_U64(res);
+    return (uint8_t)res;
 }
 
 )KRT"
@@ -5342,6 +5414,38 @@ K_API uint8_t k_os_unsetenv(sl_u8 name);
 K_API uint8_t k_os_host_os(k_rref out);
 K_API uint8_t k_os_host_arch(k_rref out);
 K_API uint8_t k_os_hostname(k_rref out);
+K_API void k_embed_register(const uint8_t *data, int64_t len);
+K_API void k_embed_register_slice(sl_u8 data);
+K_API int64_t k_embed_size(void);
+K_API uint8_t k_embed_copy(k_rref out);
+K_API uint64_t k_provide_fs_push(void);
+K_API void k_provide_fs_pop(uint64_t id);
+K_API uint8_t k_provide_fs_read(uint64_t id, sl_u8 path, k_rref out);
+K_API uint8_t k_provide_fs_write(uint64_t id, sl_u8 path, sl_u8 data, uint8_t append);
+K_API uint8_t k_provide_fs_exists(uint64_t id, sl_u8 path);
+K_API int64_t k_provide_fs_count(uint64_t id);
+K_API uint8_t k_provide_fs_entry(uint64_t id, int64_t idx, k_rref path_out, k_rref data_out);
+K_API uint64_t k_provide_clock_push(int64_t initial_ns);
+K_API int64_t k_provide_clock_pop(uint64_t id);
+K_API int64_t k_provide_clock_now(uint64_t id);
+K_API int64_t k_provide_clock_advance(uint64_t id, int64_t delta_ns);
+K_API uint64_t k_provide_env_push(void);
+K_API void k_provide_env_pop(uint64_t id);
+K_API uint8_t k_provide_env_set(uint64_t id, sl_u8 name, sl_u8 val);
+K_API uint8_t k_provide_env_get(uint64_t id, sl_u8 name, k_rref out);
+K_API uint8_t k_provide_env_unset(uint64_t id, sl_u8 name);
+K_API int64_t k_provide_env_count(uint64_t id);
+K_API uint8_t k_provide_env_entry(uint64_t id, int64_t idx, k_rref name_out, k_rref val_out);
+K_API uint64_t k_provide_rand_push(uint64_t seed);
+K_API uint64_t k_provide_rand_pop(uint64_t id);
+K_API uint64_t k_provide_rand_state(uint64_t id);
+K_API uint64_t k_provide_console_push(void);
+K_API void k_provide_console_pop(uint64_t id, k_rref out_dst, k_rref err_dst);
+K_API uint64_t k_provide_net_push(void);
+K_API uint8_t k_provide_net_add_route(uint64_t id, sl_u8 method, sl_u8 path, int32_t status, sl_u8 content_type, sl_u8 body);
+K_API uint8_t k_provide_net_active(void);
+K_API int32_t k_provide_net_dispatch(sl_u8 method, sl_u8 path, k_rref ct_out, k_rref body_out);
+K_API int64_t k_provide_net_pop(uint64_t id);
 K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inherit_env, sl_u8 stdin_data, uint8_t pipe_out, uint8_t pipe_err);
 K_API int64_t k_os_proc_spawn_ex_flags(sl_u8 argv, sl_u8 cwd, sl_u8 env, sl_u8 stdin_data, int64_t flags);
 K_API int32_t k_os_proc_poll(int64_t id, int32_t timeout_ms);
@@ -5387,7 +5491,8 @@ K_API int64_t k_net_read_some(int64_t handle, k_rref out, int64_t max);
 K_API int64_t k_net_write(int64_t handle, sl_u8 data);
 K_API int64_t k_net_write_some(int64_t handle, sl_u8 data);
 K_API int32_t k_net_poll_read(int64_t handle, int32_t timeout_ms);
-K_API uint8_t k_net_set_timeout(int64_t handle, int32_t read_ms, int32_t write_ms);
+)KRT"
+R"KRT(K_API uint8_t k_net_set_timeout(int64_t handle, int32_t read_ms, int32_t write_ms);
 K_API uint8_t k_net_shutdown_write(int64_t handle);
 K_API void k_net_close(int64_t handle);
 K_API uint8_t k_net_outbound_ip(k_rref out);
@@ -5421,8 +5526,7 @@ K_API uint8_t k_os_file_buf_take(uint64_t buf_id, k_rref out);
 K_API void k_os_file_buf_free(uint64_t buf_id);
 K_API uint64_t k_os_file_write_open(sl_u8 path, sl_u8 data, uint8_t atomic);
 K_API void k_os_file_write_discard(uint64_t token);
-)KRT"
-R"KRT(/* Bounded async backpressure channels (stdlib/channel.k, ABI v1 foreign tasks). */
+/* Bounded async backpressure channels (stdlib/channel.k, ABI v1 foreign tasks). */
 K_API uint64_t k_os_chan_open(int64_t capacity, int64_t max_chunk_bytes);
 K_API void k_os_chan_close(uint64_t id);
 K_API void k_os_chan_release(uint64_t id);
@@ -5524,7 +5628,8 @@ K_API uint64_t k_net_raw_connect_loopback(int32_t port);
 K_API int32_t k_net_raw_poll(uint64_t raw, int32_t events, int32_t timeout_ms, int32_t *out_eintr);
 K_API int32_t k_net_raw_recv(uint64_t raw, uint64_t dst, int32_t cap, uint8_t peek, int32_t *out_err);
 K_API int32_t k_net_raw_send(uint64_t raw, uint64_t src, int32_t len, int32_t *out_err);
-K_API uint64_t k_net_cancelable_new(void);
+)KRT"
+R"KRT(K_API uint64_t k_net_cancelable_new(void);
 K_API void k_net_cancelable_interrupt(uint64_t cr, uint64_t raw);
 K_API int32_t k_net_cancelable_read(uint64_t cr, uint64_t raw, uint64_t dst, int32_t cap, int32_t *out_err);
 K_API void k_net_cancelable_free(uint64_t cr);
@@ -5557,8 +5662,7 @@ K_API int64_t k_os_mem_total_bytes(void);
 K_API int64_t k_os_mem_available_bytes(void);
 K_API uint8_t k_os_disk_stats(sl_u8 path, int64_t *total_out, int64_t *avail_out);
 K_API uint8_t k_os_host_uuid(k_rref out);
-)KRT"
-R"KRT(K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out);
+K_API uint8_t k_os_lstat(sl_u8 path, int32_t *kind_out, int32_t *mode_out, int64_t *size_out, int64_t *mtime_out);
 K_API uint8_t k_os_read_dir_typed(sl_u8 path, k_rref out);
 K_API uint8_t k_os_sysctl_u64(sl_u8 name, uint64_t *out_val);
 K_API uint8_t k_os_sysctl_str(sl_u8 name, k_rref out);
@@ -5856,8 +5960,242 @@ R"KRT(    /* Keep the full read size when there is less than a block of room.
 #endif
 
 )KRT"
+R"KRT(/* Thread-local scoped in-memory VFS stack for `provide { Fs = mem }`. Zero overhead when inactive. */
+#if K_NEED_THREADS
+static k_mutex g_k_provide_mu = K_MUTEX_INIT;
+#define K_PROV_LOCK()   k_mutex_lock(&g_k_provide_mu)
+#define K_PROV_UNLOCK() k_mutex_unlock(&g_k_provide_mu)
+static void k_provide_register_threads(void);
+#else
+#define K_PROV_LOCK()   ((void)0)
+#define K_PROV_UNLOCK() ((void)0)
+#define k_provide_register_threads() ((void)0)
+#endif
+
+)KRT"
+R"KRT(typedef struct {
+    char *path;
+    int64_t path_len;
+    uint8_t *data;
+    int64_t data_len;
+    uint8_t is_dir;
+} k_vfs_entry;
+
+)KRT"
+R"KRT(typedef struct k_vfs {
+    struct k_vfs *prev;
+    uint64_t id;
+    int64_t refcount;
+    k_vfs_entry *items;
+    int64_t count, cap;
+} k_vfs;
+
+)KRT"
+R"KRT(static K_TLS k_vfs *g_k_tls_vfs;
+static K_TLS uint64_t g_k_provide_seq;
+static int k_vconsole_write(int is_err, const uint8_t *p, int64_t len);
+
+)KRT"
+R"KRT(static void k_vfs_release(k_vfs *v) {
+    if (!v) return;
+    K_PROV_LOCK();
+    int dead = (--v->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (int64_t i = 0; i < v->count; i++) { free(v->items[i].path); free(v->items[i].data); }
+    free(v->items);
+    free(v);
+}
+
+)KRT"
+R"KRT(static k_vfs *k_vfs_find_stack(uint64_t id) {
+    for (k_vfs *v = g_k_tls_vfs; v; v = v->prev) if (v->id == id) return v;
+    return NULL;
+}
+
+)KRT"
+R"KRT(static int64_t k_vfs_find_path(const k_vfs *v, sl_u8 path) {
+    for (int64_t i = 0; i < v->count; i++) {
+        if (v->items[i].path_len == path.len &&
+            (path.len == 0 || memcmp(v->items[i].path, path.data, (size_t)path.len) == 0)) return i;
+    }
+    return -1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vfs_put_raw(k_vfs *v, sl_u8 path, sl_u8 data, uint8_t append, uint8_t is_dir) {
+    if (!v || path.len <= 0) return 0;
+    int64_t idx = k_vfs_find_path(v, path);
+    if (idx >= 0) {
+        k_vfs_entry *e = &v->items[idx];
+        if (is_dir) return e->is_dir ? 1 : 0;
+        if (e->is_dir) return 0;
+        int64_t base = append ? e->data_len : 0;
+        int64_t nlen = base + data.len;
+        uint8_t *nb = (uint8_t *)malloc((size_t)(nlen > 0 ? nlen : 1));
+        if (!nb) return 0;
+        if (base > 0 && e->data) memcpy(nb, e->data, (size_t)base);
+        if (data.len > 0 && data.data) memcpy(nb + base, data.data, (size_t)data.len);
+        free(e->data);
+        e->data = nb;
+        e->data_len = nlen;
+        return 1;
+    }
+    if (v->count >= v->cap) {
+        int64_t ncap = v->cap ? v->cap * 2 : 16;
+        k_vfs_entry *ni = (k_vfs_entry *)realloc(v->items, (size_t)ncap * sizeof(*ni));
+        if (!ni) return 0;
+        v->items = ni;
+        v->cap = ncap;
+    }
+    char *ps = (char *)malloc((size_t)path.len + 1);
+    uint8_t *db = is_dir ? NULL : (uint8_t *)malloc((size_t)(data.len > 0 ? data.len : 1));
+    if (!ps || (!is_dir && !db)) { free(ps); free(db); return 0; }
+    memcpy(ps, path.data, (size_t)path.len);
+    ps[path.len] = 0;
+    if (!is_dir && data.len > 0 && data.data) memcpy(db, data.data, (size_t)data.len);
+    k_vfs_entry *e = &v->items[v->count++];
+    e->path = ps; e->path_len = path.len;
+    e->data = db; e->data_len = is_dir ? 0 : data.len;
+    e->is_dir = is_dir;
+    return 1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vfs_read_raw(const k_vfs *v, sl_u8 path, k_rref out) {
+    int64_t idx = v ? k_vfs_find_path(v, path) : -1;
+    if (idx < 0 || v->items[idx].is_dir) return 0;
+    if (v->items[idx].data_len > 0) k_bld_append(out, v->items[idx].data, v->items[idx].data_len);
+    return 1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vfs_exists_raw(const k_vfs *v, sl_u8 path, uint8_t want_dir) {
+    int64_t idx = v ? k_vfs_find_path(v, path) : -1;
+    return (idx >= 0 && v->items[idx].is_dir == want_dir) ? 1 : 0;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vfs_remove_raw(k_vfs *v, sl_u8 path, uint8_t want_dir) {
+    int64_t idx = v ? k_vfs_find_path(v, path) : -1;
+    if (idx < 0 || v->items[idx].is_dir != want_dir) return 0;
+    free(v->items[idx].path);
+    free(v->items[idx].data);
+    v->items[idx] = v->items[--v->count];
+    return 1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vfs_rename_raw(k_vfs *v, sl_u8 from, sl_u8 to) {
+    int64_t fi = v ? k_vfs_find_path(v, from) : -1;
+    if (fi < 0 || to.len <= 0) return 0;
+    int64_t ti = k_vfs_find_path(v, to);
+    if (ti >= 0 && ti != fi) {
+        free(v->items[ti].path); free(v->items[ti].data);
+        v->items[ti] = v->items[--v->count];
+        if (fi == v->count) fi = ti;
+    }
+    char *np = (char *)malloc((size_t)to.len + 1);
+    if (!np) return 0;
+    memcpy(np, to.data, (size_t)to.len);
+    np[to.len] = 0;
+    free(v->items[fi].path);
+    v->items[fi].path = np;
+    v->items[fi].path_len = to.len;
+    return 1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vfs_list_raw(const k_vfs *v, sl_u8 dir, k_rref out) {
+    if (!v || dir.len <= 0) return 0;
+    int64_t dlen = dir.len;
+    while (dlen > 1 && dir.data[dlen - 1] == '/') dlen--;
+    int is_root = (dlen == 1 && (dir.data[0] == '.' || dir.data[0] == '/'));
+    int found_dir = is_root;
+    for (int64_t i = 0; i < v->count; i++) {
+        const k_vfs_entry *e = &v->items[i];
+        if (e->is_dir && e->path_len == dlen && memcmp(e->path, dir.data, (size_t)dlen) == 0) found_dir = 1;
+        const char *rel = NULL;
+        int64_t rlen = 0;
+        if (dlen == 1 && dir.data[0] == '.') {
+            rel = e->path; rlen = e->path_len;
+        } else if (dlen == 1 && dir.data[0] == '/' && e->path_len > 1 && e->path[0] == '/') {
+            rel = e->path + 1; rlen = e->path_len - 1;
+        } else if (e->path_len > dlen + 1 && e->path[dlen] == '/' && memcmp(e->path, dir.data, (size_t)dlen) == 0) {
+            rel = e->path + dlen + 1; rlen = e->path_len - dlen - 1;
+            found_dir = 1;
+        }
+        if (rel && rlen > 0 && !memchr(rel, '/', (size_t)rlen)) {
+            k_bld_append(out, rel, rlen);
+            k_bld_append(out, "\n", 1);
+        }
+    }
+    return found_dir ? 1 : 0;
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_fs_push(void) {
+    k_vfs *v = (k_vfs *)calloc(1, sizeof(*v));
+    if (!v) return 0;
+    v->id = ++g_k_provide_seq;
+    v->refcount = 1;
+    v->prev = g_k_tls_vfs;
+    g_k_tls_vfs = v;
+    k_provide_register_threads();
+    return v->id;
+}
+
+)KRT"
+R"KRT(K_API void k_provide_fs_pop(uint64_t id) {
+    k_vfs **pp = &g_k_tls_vfs;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return;
+    k_vfs *v = *pp;
+    *pp = v->prev;
+    v->prev = NULL;
+    k_vfs_release(v);
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_provide_fs_read(uint64_t id, sl_u8 path, k_rref out) {
+    K_PROV_LOCK();
+    uint8_t r = k_vfs_read_raw(k_vfs_find_stack(id), path, out);
+    K_PROV_UNLOCK();
+    return r;
+}
+K_API uint8_t k_provide_fs_write(uint64_t id, sl_u8 path, sl_u8 data, uint8_t append) {
+    K_PROV_LOCK();
+    uint8_t r = k_vfs_put_raw(k_vfs_find_stack(id), path, data, append, 0);
+    K_PROV_UNLOCK();
+    return r;
+}
+K_API uint8_t k_provide_fs_exists(uint64_t id, sl_u8 path) {
+    K_PROV_LOCK();
+    uint8_t r = k_vfs_exists_raw(k_vfs_find_stack(id), path, 0);
+    K_PROV_UNLOCK();
+    return r;
+}
+K_API int64_t k_provide_fs_count(uint64_t id) {
+    K_PROV_LOCK();
+    k_vfs *v = k_vfs_find_stack(id);
+    int64_t n = v ? v->count : 0;
+    K_PROV_UNLOCK();
+    return n;
+}
+K_API uint8_t k_provide_fs_entry(uint64_t id, int64_t idx, k_rref path_out, k_rref data_out) {
+    K_PROV_LOCK();
+    k_vfs *v = k_vfs_find_stack(id);
+    if (!v || idx < 0 || idx >= v->count || v->items[idx].is_dir) { K_PROV_UNLOCK(); return 0; }
+    k_bld_append(path_out, v->items[idx].path, v->items[idx].path_len);
+    if (v->items[idx].data_len > 0) k_bld_append(data_out, v->items[idx].data, v->items[idx].data_len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
 R"KRT(/* Appends the whole file; on a failure, nothing. */
 K_API uint8_t k_os_read_file(sl_u8 path, k_rref out) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_read_raw(g_k_tls_vfs, path, out); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
     int64_t len = out.hdr->len;
@@ -6559,19 +6897,27 @@ static uint8_t k_os_put_file(sl_u8 path, sl_u8 data, int append) {
 }
 
 )KRT"
-R"KRT(K_API uint8_t k_os_write_file(sl_u8 path, sl_u8 data) { return k_os_put_file(path, data, 0); }
+R"KRT(K_API uint8_t k_os_write_file(sl_u8 path, sl_u8 data) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0); K_PROV_UNLOCK(); return r; }
+    return k_os_put_file(path, data, 0);
+}
 
 )KRT"
-R"KRT(K_API uint8_t k_os_append_file(sl_u8 path, sl_u8 data) { return k_os_put_file(path, data, 1); }
+R"KRT(K_API uint8_t k_os_append_file(sl_u8 path, sl_u8 data) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, data, 1, 0); K_PROV_UNLOCK(); return r; }
+    return k_os_put_file(path, data, 1);
+}
 
 )KRT"
 R"KRT(K_API uint8_t k_os_file_exists(sl_u8 path) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_exists_raw(g_k_tls_vfs, path, 0); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && k_os_kind(p) == 1;
 }
 
 )KRT"
 R"KRT(K_API uint8_t k_os_remove_file(sl_u8 path) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_remove_raw(g_k_tls_vfs, path, 0); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -6592,6 +6938,7 @@ R"KRT(K_API uint8_t k_os_remove_file(sl_u8 path) {
 R"KRT(/* Replaces `to` if it exists, in one step: `to` names the old file or the
    moved one, never neither. */
 K_API uint8_t k_os_rename_file(sl_u8 from, sl_u8 to) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_rename_raw(g_k_tls_vfs, from, to); K_PROV_UNLOCK(); return r; }
     k_os_char f[K_OS_PATH_MAX], t[K_OS_PATH_MAX];
     if (k_os_native(from, f) < 0 || k_os_native(to, t) < 0) return 0;
 #ifdef _WIN32
@@ -6611,6 +6958,7 @@ R"KRT(/* Writes data to a new file beside path, flushes it to the disk and renam
    nothing has that name already: one that does belongs to someone else, and
    another tag is drawn. */
 K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, data, 0, 0); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX], t[K_OS_PATH_MAX + 21];
     int n = k_os_native(path, p);
     if (n <= 0) return 0;
@@ -6684,6 +7032,7 @@ K_API uint8_t k_os_write_file_atomic(sl_u8 path, sl_u8 data) {
 R"KRT(/* True where path is a directory afterwards, one that was there already
    included. */
 K_API uint8_t k_os_make_dir(sl_u8 path) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); sl_u8 empty = { NULL, 0 }; uint8_t r = k_vfs_put_raw(g_k_tls_vfs, path, empty, 0, 1); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -6845,6 +7194,7 @@ K_API uint8_t k_os_sync_file(sl_u8 path) {
 
 )KRT"
 R"KRT(K_API uint8_t k_os_is_dir(sl_u8 path) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_exists_raw(g_k_tls_vfs, path, 1); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     return k_os_native(path, p) >= 0 && k_os_kind(p) == 2;
 }
@@ -6852,6 +7202,7 @@ R"KRT(K_API uint8_t k_os_is_dir(sl_u8 path) {
 )KRT"
 R"KRT(/* An empty directory. */
 K_API uint8_t k_os_remove_dir(sl_u8 path) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_remove_raw(g_k_tls_vfs, path, 1); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX];
     if (k_os_native(path, p) < 0) return 0;
 #ifdef _WIN32
@@ -6916,6 +7267,7 @@ R"KRT(/* Appends the name of every entry of a directory but "." and "..", sorted
    so that a listing does not depend on the file system; on a failure
    appends nothing. */
 K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out) {
+    if (g_k_tls_vfs) { K_PROV_LOCK(); uint8_t r = k_vfs_list_raw(g_k_tls_vfs, path, out); K_PROV_UNLOCK(); return r; }
     k_os_char p[K_OS_PATH_MAX + 2];
     int n = k_os_native(path, p);
     if (n <= 0) return 0;
@@ -6974,12 +7326,14 @@ K_API uint8_t k_os_list_dir(sl_u8 path, k_rref out) {
 
 )KRT"
 R"KRT(K_API void k_os_write_stdout(sl_u8 s) {
-    if (s.len > 0) fwrite(s.data, 1, (size_t)s.len, stdout);
+    if (s.len <= 0 || k_vconsole_write(0, s.data, s.len)) return;
+    fwrite(s.data, 1, (size_t)s.len, stdout);
 }
 
 )KRT"
 R"KRT(K_API void k_os_write_stderr(sl_u8 s) {
-    if (s.len > 0) fwrite(s.data, 1, (size_t)s.len, stderr);
+    if (s.len <= 0 || k_vconsole_write(1, s.data, s.len)) return;
+    fwrite(s.data, 1, (size_t)s.len, stderr);
 }
 
 )KRT"
@@ -7273,7 +7627,163 @@ R"KRT(K_API void k_os_arg(int64_t i, k_rref out) {
 }
 
 )KRT"
+R"KRT(/* Thread-local scoped virtual environment stack for `provide { Env = env }`. */
+typedef struct {
+    char *name;
+    int64_t name_len;
+    char *val;
+    int64_t val_len;
+} k_venv_entry;
+
+)KRT"
+R"KRT(typedef struct k_venv {
+    struct k_venv *prev;
+    uint64_t id;
+    int64_t refcount;
+    k_venv_entry *items;
+    int64_t count, cap;
+} k_venv;
+
+)KRT"
+R"KRT(static K_TLS k_venv *g_k_tls_venv;
+
+)KRT"
+R"KRT(static void k_venv_release(k_venv *e) {
+    if (!e) return;
+    K_PROV_LOCK();
+    int dead = (--e->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (int64_t i = 0; i < e->count; i++) { free(e->items[i].name); free(e->items[i].val); }
+    free(e->items);
+    free(e);
+}
+
+)KRT"
+R"KRT(static k_venv *k_venv_find_stack(uint64_t id) {
+    for (k_venv *e = g_k_tls_venv; e; e = e->prev) if (e->id == id) return e;
+    return NULL;
+}
+
+)KRT"
+R"KRT(static int64_t k_venv_find_name(const k_venv *e, sl_u8 name) {
+    for (int64_t i = 0; i < e->count; i++) {
+        if (e->items[i].name_len == name.len &&
+            (name.len == 0 || memcmp(e->items[i].name, name.data, (size_t)name.len) == 0)) return i;
+    }
+    return -1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_venv_set_raw(k_venv *e, sl_u8 name, sl_u8 val) {
+    if (!e || name.len <= 0) return 0;
+    K_PROV_LOCK();
+    int64_t idx = k_venv_find_name(e, name);
+    char *nv = (char *)malloc((size_t)(val.len > 0 ? val.len : 1));
+    if (!nv) { K_PROV_UNLOCK(); return 0; }
+    if (val.len > 0) memcpy(nv, val.data, (size_t)val.len);
+    if (idx >= 0) {
+        free(e->items[idx].val);
+        e->items[idx].val = nv;
+        e->items[idx].val_len = val.len;
+        K_PROV_UNLOCK();
+        return 1;
+    }
+    if (e->count == e->cap) {
+        int64_t nc = e->cap ? e->cap * 2 : 8;
+        k_venv_entry *ni = (k_venv_entry *)realloc(e->items, (size_t)nc * sizeof(*ni));
+        if (!ni) { free(nv); K_PROV_UNLOCK(); return 0; }
+        e->items = ni; e->cap = nc;
+    }
+    char *nn = (char *)malloc((size_t)name.len);
+    if (!nn) { free(nv); K_PROV_UNLOCK(); return 0; }
+    memcpy(nn, name.data, (size_t)name.len);
+    e->items[e->count].name = nn;
+    e->items[e->count].name_len = name.len;
+    e->items[e->count].val = nv;
+    e->items[e->count].val_len = val.len;
+    e->count++;
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_venv_get_raw(k_venv *e, sl_u8 name, k_rref out) {
+    if (!e || name.len <= 0) return 0;
+    K_PROV_LOCK();
+    int64_t idx = k_venv_find_name(e, name);
+    if (idx < 0) { K_PROV_UNLOCK(); return 0; }
+    if (e->items[idx].val_len > 0) k_bld_append(out, e->items[idx].val, e->items[idx].val_len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
+R"KRT(static uint8_t k_venv_unset_raw(k_venv *e, sl_u8 name) {
+    if (!e || name.len <= 0) return 0;
+    K_PROV_LOCK();
+    int64_t idx = k_venv_find_name(e, name);
+    if (idx < 0) { K_PROV_UNLOCK(); return 0; }
+    free(e->items[idx].name);
+    free(e->items[idx].val);
+    e->items[idx] = e->items[--e->count];
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_env_push(void) {
+    k_venv *e = (k_venv *)calloc(1, sizeof(*e));
+    if (!e) return 0;
+    e->id = ++g_k_provide_seq;
+    e->refcount = 1;
+    e->prev = g_k_tls_venv;
+    g_k_tls_venv = e;
+    k_provide_register_threads();
+    return e->id;
+}
+
+)KRT"
+R"KRT(K_API void k_provide_env_pop(uint64_t id) {
+    k_venv **pp = &g_k_tls_venv;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return;
+    k_venv *e = *pp;
+    *pp = e->prev;
+    e->prev = NULL;
+    k_venv_release(e);
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_provide_env_set(uint64_t id, sl_u8 name, sl_u8 val) {
+    return k_venv_set_raw(k_venv_find_stack(id), name, val);
+}
+K_API uint8_t k_provide_env_get(uint64_t id, sl_u8 name, k_rref out) {
+    return k_venv_get_raw(k_venv_find_stack(id), name, out);
+}
+K_API uint8_t k_provide_env_unset(uint64_t id, sl_u8 name) {
+    return k_venv_unset_raw(k_venv_find_stack(id), name);
+}
+K_API int64_t k_provide_env_count(uint64_t id) {
+    K_PROV_LOCK();
+    k_venv *e = k_venv_find_stack(id);
+    int64_t n = e ? e->count : 0;
+    K_PROV_UNLOCK();
+    return n;
+}
+K_API uint8_t k_provide_env_entry(uint64_t id, int64_t idx, k_rref name_out, k_rref val_out) {
+    K_PROV_LOCK();
+    k_venv *e = k_venv_find_stack(id);
+    if (!e || idx < 0 || idx >= e->count) { K_PROV_UNLOCK(); return 0; }
+    k_bld_append(name_out, e->items[idx].name, e->items[idx].name_len);
+    if (e->items[idx].val_len > 0) k_bld_append(val_out, e->items[idx].val, e->items[idx].val_len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
 R"KRT(K_API uint8_t k_os_getenv(sl_u8 name, k_rref out) {
+    if (g_k_tls_venv) return k_venv_get_raw(g_k_tls_venv, name, out);
     k_os_char nm[K_OS_PATH_MAX];
     if (k_os_native(name, nm) < 0) return 0;
 #ifdef _WIN32
@@ -7373,8 +7883,31 @@ static inline int k_term_utf8_cut(const uint8_t *data, int64_t len, int max_chun
 }
 
 )KRT"
+R"KRT(/* Thread-local virtual clock & deterministic async timer wheel for `provide { Clock = clk }`. */
+typedef struct k_vtimer k_vtimer;
+typedef struct k_vclock {
+    struct k_vclock *prev;
+    uint64_t id;
+    int64_t refcount;
+    int64_t now_ns;
+    k_vtimer *timers;
+} k_vclock;
+
+)KRT"
+R"KRT(static K_TLS k_vclock *g_k_tls_vclock;
+static void k_vclock_wake_due(k_vclock *c);
+static void k_vclock_release(k_vclock *c);
+
+)KRT"
+R"KRT(static int64_t k_vclock_add_sat(int64_t cur, int64_t delta) {
+    if (delta <= 0) return cur;
+    return (delta > INT64_MAX - cur) ? INT64_MAX : (cur + delta);
+}
+
+)KRT"
 R"KRT(/* A monotonic clock in nanoseconds, for measuring intervals. */
 K_API int64_t k_os_clock_ns(void) {
+    if (g_k_tls_vclock) { K_PROV_LOCK(); int64_t ns = g_k_tls_vclock->now_ns; K_PROV_UNLOCK(); return ns; }
 #ifdef _WIN32
     LARGE_INTEGER f, c;
     QueryPerformanceFrequency(&f);
@@ -7392,6 +7925,14 @@ K_API int64_t k_os_clock_ns(void) {
 )KRT"
 R"KRT(K_API void k_os_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
+    if (g_k_tls_vclock) {
+        int64_t dns = ms <= 9223372036854LL ? ms * 1000000LL : INT64_MAX;
+        K_PROV_LOCK();
+        g_k_tls_vclock->now_ns = k_vclock_add_sat(g_k_tls_vclock->now_ns, dns);
+        k_vclock_wake_due(g_k_tls_vclock);
+        K_PROV_UNLOCK();
+        return;
+    }
 #ifdef _WIN32
     /* Sleep takes 32 bits, the largest of them meaning INFINITE: a longer
        sleep goes in parts. */
@@ -7462,6 +8003,196 @@ R"KRT(#ifdef K_RUNTIME_TASKS_H
 typedef char k_os_ft_size_chk[sizeof(k_os_foreign_task) == sizeof(k_foreign_task_ready) ? 1 : -1];
 typedef char k_os_ft_arm_chk[offsetof(k_os_foreign_task, arm) == offsetof(k_foreign_task_ready, arm) ? 1 : -1];
 #endif
+
+)KRT"
+R"KRT(struct k_vtimer {
+    k_os_foreign_task task;
+    k_vclock *clk;
+    k_vtimer *next;
+    int64_t delay_ms;
+    int64_t deadline_ns;
+    int started;
+    int armed;
+    int cancelled;
+    k_os_task_waker waker;
+};
+
+)KRT"
+R"KRT(static void k_vclock_wake_due(k_vclock *c) {
+    if (!c) return;
+    for (k_vtimer *t = c->timers; t; t = t->next) {
+        if (t->armed && !t->cancelled && c->now_ns >= t->deadline_ns) {
+            k_os_task_waker w = t->waker;
+            t->armed = 0;
+            t->waker.signal = NULL;
+            if (w.signal) w.signal(w.context, 1u);
+        }
+    }
+}
+
+)KRT"
+R"KRT(static int k_vclock_advance_next(void) {
+    k_vclock *c = g_k_tls_vclock;
+    if (!c) return 0;
+    int found = 0;
+    int64_t min_dl = 0;
+    for (k_vtimer *t = c->timers; t; t = t->next) {
+        if (t->armed && !t->cancelled && (!found || t->deadline_ns < min_dl)) {
+            min_dl = t->deadline_ns;
+            found = 1;
+        }
+    }
+    if (!found) return 0;
+    if (min_dl > c->now_ns) c->now_ns = min_dl;
+    k_vclock_wake_due(c);
+    return 1;
+}
+
+)KRT"
+R"KRT(static k_task_poll k_vtimer_poll(void *frame, void *result) {
+    k_vtimer *t = (k_vtimer *)frame;
+    if (t->cancelled || !t->clk) { *(int32_t *)result = -1; return K_TASK_POLL_READY; }
+    if (!t->started) {
+        t->started = 1;
+        int64_t dns = t->delay_ms <= 0 ? 0 : (t->delay_ms <= 9223372036854LL ? t->delay_ms * 1000000LL : INT64_MAX);
+        t->deadline_ns = k_vclock_add_sat(t->clk->now_ns, dns);
+    }
+    if (t->clk->now_ns >= t->deadline_ns) {
+        *(int32_t *)result = 0;
+        return K_TASK_POLL_READY;
+    }
+    return K_TASK_POLL_PENDING;
+}
+
+)KRT"
+R"KRT(static void k_vtimer_cancel(void *frame) {
+    k_vtimer *t = (k_vtimer *)frame;
+    t->cancelled = 1;
+    t->armed = 0;
+    k_os_task_waker w = t->waker;
+    t->waker.signal = NULL;
+    if (w.signal) w.signal(w.context, 1u);
+}
+
+)KRT"
+R"KRT(static bool k_vtimer_drain(void *frame) { (void)frame; return true; }
+
+)KRT"
+R"KRT(static void k_vtimer_finish(void *frame, k_task_state terminal, bool started) {
+    (void)terminal; (void)started;
+    k_vtimer *t = (k_vtimer *)frame;
+    if (t->clk) {
+        k_vtimer **pp = &t->clk->timers;
+        while (*pp && *pp != t) pp = &(*pp)->next;
+        if (*pp) *pp = t->next;
+        t->clk = NULL;
+    }
+    free(t);
+}
+
+)KRT"
+R"KRT(static bool k_vtimer_arm(void *frame, const k_os_task_waker *waker) {
+    k_vtimer *t = (k_vtimer *)frame;
+    if (t->cancelled || !t->clk || t->clk->now_ns >= t->deadline_ns) return false;
+    if (waker && waker->signal) {
+        t->waker = *waker;
+        t->armed = 1;
+    }
+    return true;
+}
+
+)KRT"
+R"KRT(static uint64_t k_vtimer_open(k_vclock *c, int64_t ms) {
+    k_vtimer *t = (k_vtimer *)calloc(1, sizeof(*t));
+    if (!t) return 0;
+    t->clk = c;
+    t->delay_ms = ms > 0 ? ms : 0;
+    t->task.abi_version = 1;
+    t->task.struct_size = (uint32_t)sizeof(t->task);
+    t->task.result_size = sizeof(int32_t);
+    t->task.frame = t;
+    t->task.poll = k_vtimer_poll;
+    t->task.request_cancel = k_vtimer_cancel;
+    t->task.drain = k_vtimer_drain;
+    t->task.finish = k_vtimer_finish;
+    t->task.arm = k_vtimer_arm;
+    k_vtimer **pp = &c->timers;
+    while (*pp) pp = &(*pp)->next;
+    *pp = t;
+    return (uint64_t)(uintptr_t)&t->task;
+}
+
+)KRT"
+R"KRT(static k_vclock *k_vclock_find_stack(uint64_t id) {
+    for (k_vclock *c = g_k_tls_vclock; c; c = c->prev) if (c->id == id) return c;
+    return NULL;
+}
+
+)KRT"
+R"KRT(static void k_vclock_release(k_vclock *c) {
+    if (!c) return;
+    K_PROV_LOCK();
+    int dead = (--c->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (k_vtimer *t = c->timers; t; t = t->next) t->clk = NULL;
+    free(c);
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_clock_push(int64_t initial_ns) {
+    k_vclock *c = (k_vclock *)calloc(1, sizeof(*c));
+    if (!c) return 0;
+    c->id = ++g_k_provide_seq;
+    c->refcount = 1;
+    c->now_ns = initial_ns >= 0 ? initial_ns : 0;
+    c->prev = g_k_tls_vclock;
+    g_k_tls_vclock = c;
+    k_provide_register_threads();
+#if K_NEED_TASK_WAIT
+    k_task_set_idle_advance(k_vclock_advance_next);
+#endif
+    return c->id;
+}
+
+)KRT"
+R"KRT(K_API int64_t k_provide_clock_pop(uint64_t id) {
+    k_vclock **pp = &g_k_tls_vclock;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return 0;
+    k_vclock *c = *pp;
+    *pp = c->prev;
+    c->prev = NULL;
+    K_PROV_LOCK();
+    int64_t final_ns = c->now_ns;
+    K_PROV_UNLOCK();
+    k_vclock_release(c);
+#if K_NEED_TASK_WAIT
+    if (!g_k_tls_vclock) k_task_set_idle_advance(NULL);
+#endif
+    return final_ns;
+}
+
+)KRT"
+R"KRT(K_API int64_t k_provide_clock_now(uint64_t id) {
+    K_PROV_LOCK();
+    k_vclock *c = k_vclock_find_stack(id);
+    int64_t ns = c ? c->now_ns : 0;
+    K_PROV_UNLOCK();
+    return ns;
+}
+
+)KRT"
+R"KRT(K_API int64_t k_provide_clock_advance(uint64_t id, int64_t delta_ns) {
+    K_PROV_LOCK();
+    k_vclock *c = k_vclock_find_stack(id);
+    if (!c) { K_PROV_UNLOCK(); return 0; }
+    c->now_ns = k_vclock_add_sat(c->now_ns, delta_ns);
+    k_vclock_wake_due(c);
+    int64_t ns = c->now_ns;
+    K_PROV_UNLOCK();
+    return ns;
+}
 
 )KRT"
 R"KRT(#define K_OS_POLL_PENDING   K_TASK_POLL_PENDING
@@ -8575,6 +9306,7 @@ R"KRT(static bool k_os_timer_arm(void *frame, const k_os_task_waker *waker) {
 
 )KRT"
 R"KRT(K_API uint64_t k_os_timer_open(int64_t ms) {
+    if (g_k_tls_vclock) return k_vtimer_open(g_k_tls_vclock, ms);
     k_os_timer *t = (k_os_timer *)calloc(1, sizeof(*t));
     if (!t) return 0;
 #ifndef K_HAVE_IO_REACTOR
@@ -8602,7 +9334,8 @@ R"KRT(K_API uint64_t k_os_timer_open(int64_t ms) {
 )KRT"
 R"KRT(K_API void k_os_timer_discard(uint64_t token) {
     if (!token) return;
-    k_os_timer_finish((void *)(uintptr_t)token, 0, false);
+    k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)token;
+    ft->finish(ft->frame, 0, false);
 }
 
 )KRT"
@@ -9375,6 +10108,7 @@ static k_task_poll k_os_spawn_unsupported_poll(void *frame, void *result) {
 
 )KRT"
 R"KRT(K_API uint64_t k_os_timer_open(int64_t ms) {
+    if (g_k_tls_vclock) return k_vtimer_open(g_k_tls_vclock, ms);
     k_os_timer_st *t = (k_os_timer_st *)calloc(1, sizeof(*t));
     if (!t) return 0;
     t->delay_ms = ms > 0 ? ms : 0;
@@ -9389,7 +10123,9 @@ R"KRT(K_API uint64_t k_os_timer_open(int64_t ms) {
     return (uint64_t)(uintptr_t)&t->task;
 }
 K_API void k_os_timer_discard(uint64_t token) {
-    if (token) free((void *)(uintptr_t)token);
+    if (!token) return;
+    k_os_foreign_task *ft = (k_os_foreign_task *)(uintptr_t)token;
+    ft->finish(ft->frame, 0, false);
 }
 K_API uint64_t k_os_spawn_task_open(sl_u8 argv, sl_u8 out_path, sl_u8 err_path,
                                     int64_t timeout_ms) {
@@ -10186,8 +10922,382 @@ static int k_os_entropy(uint8_t *p, size_t n) {
 #endif
 
 )KRT"
+R"KRT(/* Thread-local scoped deterministic PRNG stack for `provide { Rand = rng }`. */
+typedef struct k_vrand {
+    struct k_vrand *prev;
+    uint64_t id;
+    int64_t refcount;
+    uint64_t state;
+} k_vrand;
+
+)KRT"
+R"KRT(static K_TLS k_vrand *g_k_tls_vrand;
+
+)KRT"
+R"KRT(static void k_vrand_release(k_vrand *r) {
+    if (!r) return;
+    K_PROV_LOCK();
+    int dead = (--r->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (dead) free(r);
+}
+
+)KRT"
+R"KRT(static k_vrand *k_vrand_find_stack(uint64_t id) {
+    for (k_vrand *r = g_k_tls_vrand; r; r = r->prev) if (r->id == id) return r;
+    return NULL;
+}
+
+)KRT"
+R"KRT(static uint64_t k_vrand_next_u64_locked(k_vrand *r) {
+    uint64_t z = (r->state += 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+)KRT"
+R"KRT(static uint64_t k_vrand_u64_raw(k_vrand *r) {
+    K_PROV_LOCK();
+    uint64_t v = k_vrand_next_u64_locked(r);
+    K_PROV_UNLOCK();
+    return v;
+}
+
+)KRT"
+R"KRT(static uint8_t k_vrand_bytes_raw(k_vrand *r, sl_u8 out) {
+    K_PROV_LOCK();
+    int64_t i = 0;
+    while (i < out.len) {
+        uint64_t w = k_vrand_next_u64_locked(r);
+        for (int b = 0; b < 8 && i < out.len; b++, i++) {
+            out.data[i] = (uint8_t)((w >> (b * 8)) & 0xFFu);
+        }
+    }
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_rand_push(uint64_t seed) {
+    k_vrand *r = (k_vrand *)calloc(1, sizeof(*r));
+    if (!r) return 0;
+    r->id = ++g_k_provide_seq;
+    r->refcount = 1;
+    r->state = seed ? seed : 0x9e3779b97f4a7c15ULL;
+    r->prev = g_k_tls_vrand;
+    g_k_tls_vrand = r;
+    k_provide_register_threads();
+    return r->id;
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_rand_pop(uint64_t id) {
+    k_vrand **pp = &g_k_tls_vrand;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return 0;
+    k_vrand *r = *pp;
+    *pp = r->prev;
+    r->prev = NULL;
+    K_PROV_LOCK();
+    uint64_t st = r->state;
+    K_PROV_UNLOCK();
+    k_vrand_release(r);
+    return st;
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_rand_state(uint64_t id) {
+    K_PROV_LOCK();
+    k_vrand *r = k_vrand_find_stack(id);
+    uint64_t st = r ? r->state : 0;
+    K_PROV_UNLOCK();
+    return st;
+}
+
+)KRT"
+R"KRT(/* Thread-local scoped console capture stack for `provide { Console = cap }`. */
+typedef struct k_vconsole {
+    struct k_vconsole *prev;
+    uint64_t id;
+    int64_t refcount;
+    uint8_t *out_buf; int64_t out_len, out_cap;
+    uint8_t *err_buf; int64_t err_len, err_cap;
+} k_vconsole;
+
+)KRT"
+R"KRT(static K_TLS k_vconsole *g_k_tls_vconsole;
+
+)KRT"
+R"KRT(static void k_vconsole_release(k_vconsole *c) {
+    if (!c) return;
+    K_PROV_LOCK();
+    int dead = (--c->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    free(c->out_buf);
+    free(c->err_buf);
+    free(c);
+}
+
+)KRT"
+R"KRT(static void k_vbuf_append(uint8_t **buf, int64_t *len, int64_t *cap, const uint8_t *p, int64_t n) {
+    if (n <= 0) return;
+    if (*len + n > *cap) {
+        int64_t nc = *cap ? *cap * 2 : 256;
+        while (nc < *len + n) nc *= 2;
+        uint8_t *nb = (uint8_t *)realloc(*buf, (size_t)nc);
+        if (!nb) return;
+        *buf = nb; *cap = nc;
+    }
+    memcpy(*buf + *len, p, (size_t)n);
+    *len += n;
+}
+
+)KRT"
+R"KRT(static int k_vconsole_write(int is_err, const uint8_t *p, int64_t len) {
+    k_vconsole *c = g_k_tls_vconsole;
+    if (!c) return 0;
+    K_PROV_LOCK();
+    if (is_err) k_vbuf_append(&c->err_buf, &c->err_len, &c->err_cap, p, len);
+    else k_vbuf_append(&c->out_buf, &c->out_len, &c->out_cap, p, len);
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
+R"KRT(static int k_vconsole_out_hook(const uint8_t *p, int64_t len) {
+    return k_vconsole_write(0, p, len);
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_console_push(void) {
+    k_vconsole *c = (k_vconsole *)calloc(1, sizeof(*c));
+    if (!c) return 0;
+    c->id = ++g_k_provide_seq;
+    c->refcount = 1;
+    c->prev = g_k_tls_vconsole;
+    g_k_tls_vconsole = c;
+    k_set_out_hook(k_vconsole_out_hook);
+    k_provide_register_threads();
+    return c->id;
+}
+
+)KRT"
+R"KRT(K_API void k_provide_console_pop(uint64_t id, k_rref out_dst, k_rref err_dst) {
+    k_vconsole **pp = &g_k_tls_vconsole;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return;
+    k_vconsole *c = *pp;
+    *pp = c->prev;
+    c->prev = NULL;
+    K_PROV_LOCK();
+    if (c->out_len > 0) k_bld_append(out_dst, c->out_buf, c->out_len);
+    if (c->err_len > 0) k_bld_append(err_dst, c->err_buf, c->err_len);
+    K_PROV_UNLOCK();
+    k_vconsole_release(c);
+}
+
+)KRT"
+R"KRT(/* Thread-local scoped loopback HTTP router stack for `provide { Net = lb }`. */
+typedef struct {
+    char *method, *path, *ct;
+    uint8_t *body;
+    int64_t m_len, p_len, ct_len, b_len;
+    int32_t status;
+} k_vnet_route;
+
+)KRT"
+R"KRT(typedef struct k_vnet {
+    struct k_vnet *prev;
+    uint64_t id;
+    int64_t refcount;
+    k_vnet_route *routes;
+    int64_t count, cap;
+    int64_t hits;
+} k_vnet;
+
+)KRT"
+R"KRT(static K_TLS k_vnet *g_k_tls_vnet;
+
+)KRT"
+R"KRT(static void k_vnet_release(k_vnet *n) {
+    if (!n) return;
+    K_PROV_LOCK();
+    int dead = (--n->refcount <= 0);
+    K_PROV_UNLOCK();
+    if (!dead) return;
+    for (int64_t i = 0; i < n->count; i++) {
+        free(n->routes[i].method);
+        free(n->routes[i].path);
+        free(n->routes[i].ct);
+        free(n->routes[i].body);
+    }
+    free(n->routes);
+    free(n);
+}
+
+)KRT"
+R"KRT(static int k_vnet_eq_ci(const char *a, int64_t al, const uint8_t *b, int64_t bl) {
+    if (al != bl) return 0;
+    for (int64_t i = 0; i < al; i++) {
+        uint8_t ca = (uint8_t)a[i], cb = b[i];
+        if (ca >= 'A' && ca <= 'Z') ca = (uint8_t)(ca + 32);
+        if (cb >= 'A' && cb <= 'Z') cb = (uint8_t)(cb + 32);
+        if (ca != cb) return 0;
+    }
+    return 1;
+}
+
+)KRT"
+R"KRT(static char *k_vnet_dup(sl_u8 s) {
+    char *p = (char *)malloc((size_t)(s.len > 0 ? s.len : 1));
+    if (p && s.len > 0) memcpy(p, s.data, (size_t)s.len);
+    return p;
+}
+
+)KRT"
+R"KRT(K_API uint64_t k_provide_net_push(void) {
+    k_vnet *n = (k_vnet *)calloc(1, sizeof(*n));
+    if (!n) return 0;
+    n->id = ++g_k_provide_seq;
+    n->refcount = 1;
+    n->prev = g_k_tls_vnet;
+    g_k_tls_vnet = n;
+    k_provide_register_threads();
+    return n->id;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_provide_net_add_route(uint64_t id, sl_u8 method, sl_u8 path, int32_t status, sl_u8 content_type, sl_u8 body) {
+    k_vnet *n = g_k_tls_vnet;
+    while (n && n->id != id) n = n->prev;
+    if (!n) return 0;
+    K_PROV_LOCK();
+    if (n->count == n->cap) {
+        int64_t nc = n->cap ? n->cap * 2 : 8;
+        k_vnet_route *nr = (k_vnet_route *)realloc(n->routes, (size_t)nc * sizeof(*nr));
+        if (!nr) { K_PROV_UNLOCK(); return 0; }
+        n->routes = nr; n->cap = nc;
+    }
+    k_vnet_route *r = &n->routes[n->count];
+    r->method = k_vnet_dup(method); r->m_len = method.len;
+    r->path = k_vnet_dup(path); r->p_len = path.len;
+    r->ct = k_vnet_dup(content_type); r->ct_len = content_type.len;
+    r->body = (uint8_t *)k_vnet_dup(body); r->b_len = body.len;
+    r->status = status;
+    n->count++;
+    K_PROV_UNLOCK();
+    return 1;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_provide_net_active(void) {
+    return g_k_tls_vnet != NULL ? 1 : 0;
+}
+
+)KRT"
+R"KRT(K_API int32_t k_provide_net_dispatch(sl_u8 method, sl_u8 path, k_rref ct_out, k_rref body_out) {
+    k_vnet *n = g_k_tls_vnet;
+    if (!n) return 0;
+    K_PROV_LOCK();
+    n->hits++;
+    for (int64_t i = 0; i < n->count; i++) {
+        k_vnet_route *r = &n->routes[i];
+        int m_ok = (r->m_len == 1 && r->method[0] == '*') || k_vnet_eq_ci(r->method, r->m_len, method.data, method.len);
+        if (m_ok && r->p_len == path.len && (r->p_len == 0 || memcmp(r->path, path.data, (size_t)r->p_len) == 0)) {
+            if (r->ct_len > 0) k_bld_append(ct_out, r->ct, r->ct_len);
+            if (r->b_len > 0) k_bld_append(body_out, r->body, r->b_len);
+            int32_t st = r->status;
+            K_PROV_UNLOCK();
+            return st;
+        }
+    }
+    K_PROV_UNLOCK();
+    return 404;
+}
+
+)KRT"
+R"KRT(K_API int64_t k_provide_net_pop(uint64_t id) {
+    k_vnet **pp = &g_k_tls_vnet;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->prev;
+    if (!*pp) return 0;
+    k_vnet *n = *pp;
+    *pp = n->prev;
+    n->prev = NULL;
+    K_PROV_LOCK();
+    int64_t hits = n->hits;
+    K_PROV_UNLOCK();
+    k_vnet_release(n);
+    return hits;
+}
+
+)KRT"
+R"KRT(#if K_NEED_THREADS
+typedef struct {
+    k_vfs *vfs;
+    k_vclock *vclk;
+    k_venv *venv;
+    k_vrand *vrand;
+    k_vconsole *vcon;
+    k_vnet *vnet;
+} k_provide_bundle;
+
+)KRT"
+R"KRT(static void *k_provide_thread_capture(void) {
+    if (!g_k_tls_vfs && !g_k_tls_vclock && !g_k_tls_venv && !g_k_tls_vrand && !g_k_tls_vconsole && !g_k_tls_vnet) return NULL;
+    k_provide_bundle *b = (k_provide_bundle *)calloc(1, sizeof(*b));
+    if (!b) return NULL;
+    K_PROV_LOCK();
+    if (g_k_tls_vfs) { g_k_tls_vfs->refcount++; b->vfs = g_k_tls_vfs; }
+    if (g_k_tls_vclock) { g_k_tls_vclock->refcount++; b->vclk = g_k_tls_vclock; }
+    if (g_k_tls_venv) { g_k_tls_venv->refcount++; b->venv = g_k_tls_venv; }
+    if (g_k_tls_vrand) { g_k_tls_vrand->refcount++; b->vrand = g_k_tls_vrand; }
+    if (g_k_tls_vconsole) { g_k_tls_vconsole->refcount++; b->vcon = g_k_tls_vconsole; }
+    if (g_k_tls_vnet) { g_k_tls_vnet->refcount++; b->vnet = g_k_tls_vnet; }
+    K_PROV_UNLOCK();
+    return b;
+}
+
+)KRT"
+R"KRT(static void k_provide_thread_attach(void *p) {
+    k_provide_bundle *b = (k_provide_bundle *)p;
+    g_k_tls_vfs = b->vfs;
+    g_k_tls_vclock = b->vclk;
+    g_k_tls_venv = b->venv;
+    g_k_tls_vrand = b->vrand;
+    g_k_tls_vconsole = b->vcon;
+    g_k_tls_vnet = b->vnet;
+}
+
+)KRT"
+R"KRT(static void k_provide_thread_detach(void *p) {
+    k_provide_bundle *b = (k_provide_bundle *)p;
+    g_k_tls_vfs = NULL;
+    g_k_tls_vclock = NULL;
+    g_k_tls_venv = NULL;
+    g_k_tls_vrand = NULL;
+    g_k_tls_vconsole = NULL;
+    g_k_tls_vnet = NULL;
+    k_vfs_release(b->vfs);
+    k_vclock_release(b->vclk);
+    k_venv_release(b->venv);
+    k_vrand_release(b->vrand);
+    k_vconsole_release(b->vcon);
+    k_vnet_release(b->vnet);
+    free(b);
+}
+
+)KRT"
+R"KRT(static void k_provide_register_threads(void) {
+    k_provide_set_thread_hooks(k_provide_thread_capture, k_provide_thread_attach, k_provide_thread_detach);
+}
+#endif
+
+)KRT"
 R"KRT(K_API uint8_t k_os_random_bytes(sl_u8 out) {
     if (out.len <= 0) return 1;
+    if (g_k_tls_vrand) return k_vrand_bytes_raw(g_k_tls_vrand, out);
     return (uint8_t)k_os_entropy(out.data, (size_t)out.len);
 }
 
@@ -10204,6 +11314,7 @@ static uint64_t k_os_mix64(uint64_t x) {
 
 )KRT"
 R"KRT(K_API uint64_t k_os_random_u64(void) {
+    if (g_k_tls_vrand) return k_vrand_u64_raw(g_k_tls_vrand);
     uint64_t v = 0;
     if (!k_rt_fi("rt.os.entropy_fail") && k_os_entropy((uint8_t *)&v, sizeof v)) return v;
     /* Which call this is, counted atomically: workers calling at once each
@@ -10236,6 +11347,8 @@ R"KRT(K_API void k_os_flush_stderr(void) { fflush(stderr); }
 R"KRT(K_API uint8_t k_os_host_os(k_rref out) {
 #ifdef _WIN32
     const char *s = "windows";
+#elif defined(__COSMOPOLITAN__)
+    const char *s = "cosmopolitan";
 #elif defined(__APPLE__)
     const char *s = "darwin";
 #elif defined(__linux__)
@@ -10246,6 +11359,33 @@ R"KRT(K_API uint8_t k_os_host_os(k_rref out) {
     const char *s = "unix";
 #endif
     k_bld_append(out, s, (int64_t)strlen(s));
+    return 1;
+}
+
+)KRT"
+R"KRT(static const uint8_t *k_embed_zip_ptr = NULL;
+static int64_t k_embed_zip_len = 0;
+
+)KRT"
+R"KRT(K_API void k_embed_register(const uint8_t *data, int64_t len) {
+    k_embed_zip_ptr = (data && len > 0) ? data : NULL;
+    k_embed_zip_len = (data && len > 0) ? len : 0;
+}
+
+)KRT"
+R"KRT(K_API void k_embed_register_slice(sl_u8 data) {
+    k_embed_register(data.data, data.len);
+}
+
+)KRT"
+R"KRT(K_API int64_t k_embed_size(void) {
+    return (k_embed_zip_ptr && k_embed_zip_len > 0) ? k_embed_zip_len : 0;
+}
+
+)KRT"
+R"KRT(K_API uint8_t k_embed_copy(k_rref out) {
+    if (!k_embed_zip_ptr || k_embed_zip_len <= 0) return 0;
+    k_bld_append(out, (const char *)k_embed_zip_ptr, k_embed_zip_len);
     return 1;
 }
 
@@ -10683,6 +11823,7 @@ R"KRT(K_API uint8_t k_os_env_all(k_rref out) {
 
 )KRT"
 R"KRT(K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
+    if (g_k_tls_venv) return k_venv_set_raw(g_k_tls_venv, name, val);
     char n[K_OS_PATH_MAX];
     if (!k_os_cstr(name, n, sizeof n) || !n[0] || strchr(n, '=')) return 0;
     size_t vlen = val.len < 0 ? 0 : (size_t)val.len;
@@ -10698,6 +11839,7 @@ R"KRT(K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
 
 )KRT"
 R"KRT(K_API uint8_t k_os_unsetenv(sl_u8 name) {
+    if (g_k_tls_venv) return k_venv_unset_raw(g_k_tls_venv, name);
     char n[K_OS_PATH_MAX];
     if (!k_os_cstr(name, n, sizeof n) || !n[0] || strchr(n, '=')) return 0;
     return unsetenv(n) == 0 ? 1 : 0;
@@ -13361,6 +14503,7 @@ K_API uint8_t k_os_env_all(k_rref out) {
     return 1;
 }
 K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
+    if (g_k_tls_venv) return k_venv_set_raw(g_k_tls_venv, name, val);
     k_os_char n[K_OS_PATH_MAX], v[K_OS_PATH_MAX];
     if (k_os_native(name, n) < 0) return 0;
     if (val.len == 0) return SetEnvironmentVariableW(n, L"") ? 1 : 0;
@@ -13368,6 +14511,7 @@ K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
     return SetEnvironmentVariableW(n, v) ? 1 : 0;
 }
 K_API uint8_t k_os_unsetenv(sl_u8 name) {
+    if (g_k_tls_venv) return k_venv_unset_raw(g_k_tls_venv, name);
     k_os_char n[K_OS_PATH_MAX];
     if (k_os_native(name, n) < 0) return 0;
     return SetEnvironmentVariableW(n, NULL) ? 1 : 0;
@@ -15594,8 +16738,14 @@ K_API int32_t k_os_getuid(void) { return 0; }
 K_API int32_t k_os_getgid(void) { return 0; }
 K_API int32_t k_os_getpid(void) { return 0; }
 K_API uint8_t k_os_env_all(k_rref out) { (void)out; return 0; }
-K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) { (void)name; (void)val; return 0; }
-K_API uint8_t k_os_unsetenv(sl_u8 name) { (void)name; return 0; }
+K_API uint8_t k_os_setenv(sl_u8 name, sl_u8 val) {
+    if (g_k_tls_venv) return k_venv_set_raw(g_k_tls_venv, name, val);
+    (void)name; (void)val; return 0;
+}
+K_API uint8_t k_os_unsetenv(sl_u8 name) {
+    if (g_k_tls_venv) return k_venv_unset_raw(g_k_tls_venv, name);
+    (void)name; return 0;
+}
 K_API uint8_t k_os_hostname(k_rref out) { k_bld_append(out, "localhost", 9); return 1; }
 K_API int64_t k_os_proc_spawn_ex(sl_u8 argv, sl_u8 cwd, sl_u8 env, uint8_t inherit_env,
                                  sl_u8 stdin_data, uint8_t pipe_out, uint8_t pipe_err) {
@@ -20453,19 +21603,14 @@ R"KRT(    int32_t mask = 0;
             wait_ms = 0;
         } else if (timeout_ms > 0) {
             int64_t rem = deadline - k_os_clock_ns();
-            if (rem <= 0) {
-                if (mask == 0 && (has_s || has_c_sock || has_p)) wait_ms = 0;
-                else break;
-            } else {
-                int64_t rem_ms = (rem + 999999LL) / 1000000LL;
-                int32_t r32 = rem_ms > 2147483647LL ? 2147483647 : (int32_t)rem_ms;
-                wait_ms = has_c_tag ? (r32 < 5 ? r32 : 5) : r32;
-            }
+            if (rem <= 0) break;
+            int64_t rem_ms = (rem + 999999LL) / 1000000LL;
+            int32_t r32 = rem_ms > 2147483647LL ? 2147483647 : (int32_t)rem_ms;
+            wait_ms = has_c_tag ? (r32 < 5 ? r32 : 5) : r32;
         }
         if (!has_s && !has_c_sock && !has_p) {
             if (wait_ms == 0) break;
             Sleep((DWORD)wait_ms);
-            if (timeout_ms > 0 && k_os_clock_ns() >= deadline) break;
             continue;
         }
         k_ws_fd_set rfds, wfds, efds;
@@ -21639,7 +22784,7 @@ typedef struct k_task_drive {
     const k_task *task;
     const struct k_task_drive *parent;
 } k_task_drive;
-static K_TLS const k_task_drive *k_task_current_drive;
+K_PROG_TLS const k_task_drive *k_task_current_drive;
 
 )KRT"
 R"KRT(static inline bool k_task_in_drive(const k_task *task) {
@@ -21758,7 +22903,7 @@ typedef struct k_task_loan {
 } k_task_loan;
 
 )KRT"
-R"KRT(static K_TLS k_task_loan *k_task_loans;
+R"KRT(K_PROG_TLS k_task_loan *k_task_loans;
 
 )KRT"
 R"KRT(static inline void k_task_loan_open(k_task_loan *loan, const k_stack *owner,
